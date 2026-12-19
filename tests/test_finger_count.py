@@ -27,7 +27,7 @@ V = np.array([[0, 0, 0], [0.034, 0, 0], [0.068, 0, 0],
 E = np.array([[0, 1], [1, 2], [2, 0],      # 底边把手掌连起来（绕路）
               [3, 4], [4, 5], [5, 3],
               [0, 3]])
-from saliency import build_adj  # noqa: E402
+from tools.geometry.saliency import build_adj  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

@@ -37,7 +37,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from PIL import Image
 
-import pixlib as P   # 纯 numpy 掩膜判据（bbox / IoU / 连通块 / 裂缝候选），与 shotlib 共用一份
+from tools.part import pixlib as P   # 纯 numpy 掩膜判据（bbox / IoU / 连通块 / 裂缝候选），与 shotlib 共用一份
 from proc_io import write_json  # noqa: E402
 
 BG_TOL = 8          # 无 alpha 时，离边框中位色多远算前景

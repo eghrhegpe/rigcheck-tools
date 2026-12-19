@@ -138,7 +138,7 @@ bpy.ops.object.vertex_group_limit_total(limit=4)
 bpy.ops.object.mode_set(mode="OBJECT")
 
 # 8.45) 规则表（显式 --rules 才加载；不加载时行为与本文件 10e4ffc 完全一致）
-import assetrules
+from tools.rig import assetrules
 _rules = assetrules.load(kv("--rules"))
 _allow = (_rules or {}).get("allow_bones")
 _th = (_rules or {}).get("thresholds") or {}

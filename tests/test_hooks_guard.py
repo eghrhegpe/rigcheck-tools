@@ -1,7 +1,7 @@
 """hooks_guard 用例：钉住"进库 ≠ 生效"，并钉住 --fix 之后必须重读状态。"""
 import os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import hooks_guard as h
+from infrastructure.lint import hooks_guard as h
 
 
 def mkrepo(path, versioned=False, executable=True, local=False):

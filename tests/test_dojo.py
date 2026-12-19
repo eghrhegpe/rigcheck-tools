@@ -18,7 +18,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import dojo  # noqa: E402
+from tools.viewer import dojo  # noqa: E402
 
 
 def _write_candidate(path: Path, faces=None):
@@ -94,7 +94,7 @@ class DojoRubric(unittest.TestCase):
 
 class DojoCli(unittest.TestCase):
     def _run(self, *args):
-        return subprocess.run([sys.executable, str(HERE / "dojo.py"), *args],
+        return subprocess.run([sys.executable, str(HERE / "tools" / "viewer" / "dojo.py"), *args],
                               capture_output=True, text=True, cwd=str(HERE))
 
     def test_setup_then_grade_roundtrip(self):

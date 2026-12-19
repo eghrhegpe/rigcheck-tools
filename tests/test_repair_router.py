@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import repair_router as R  # noqa: E402
+from tools.weight import repair_router as R  # noqa: E402
 
 
 def _lesson(sig, route, result="fail", rnd=0, asset="a"):

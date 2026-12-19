@@ -11,7 +11,7 @@ from PIL import Image,ImageDraw,ImageFont,ImageOps
 out=Path('.work/g01')
 sys.path[:0]=['.work/promo/lib','_rigcheck','_rigcheck/core']
 import moderngl as gl
-import clayqa
+from tools.viewer import clayqa
 root=next(Path('rigcheck-assets').glob('*莲/常服'))
 ref=root/'参考图'
 atlas=Image.open(next(root.glob('*/*/*v1*basecolor.jpg'))).convert('RGB')

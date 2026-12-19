@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-import render_common  # noqa: E402
+from tools.viewer import render_common  # noqa: E402
 
 
 def _load_meshes(paths):

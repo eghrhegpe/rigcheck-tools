@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import obj_diff  # noqa: E402
+from tools.geometry import obj_diff  # noqa: E402
 
 FAIL, N = [], [0]
 

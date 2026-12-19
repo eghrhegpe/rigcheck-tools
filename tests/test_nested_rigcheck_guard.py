@@ -70,7 +70,7 @@ def main():
        f"读到 {len(got)} 件")
 
     # ② _note_once 不制造嵌套目录
-    import precommit_paths as pp
+    from infrastructure.ci import precommit_paths as pp
     with tempfile.TemporaryDirectory() as td:
         fake = Path(td) / "_rigcheck"
         fake.mkdir()

@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import criteria as C  # noqa: E402
+from infrastructure.registry import criteria as C  # noqa: E402
 from skirt import skirt_eval as SE    # noqa: E402
 
 CRIT = HERE / "criteria" / "skirt_verdict.json"

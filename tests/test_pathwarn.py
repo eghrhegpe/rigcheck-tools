@@ -16,7 +16,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-import pathwarn as P
+from tools.asset import pathwarn as P
 
 FAIL, N = [], [0]
 

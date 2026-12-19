@@ -97,7 +97,7 @@ def t_orient_width_to_x():
     assert rot == 90 and np.ptp(W[:, 0]) > np.ptp(W[:, 1]), (rot, W)
     W2, rot2 = C.orient(np.array([[-0.4, -0.1, 0.0], [0.4, 0.1, 1.0]]))
     assert rot2 == 0
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

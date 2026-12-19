@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import guard
+from infrastructure.lint import guard
 
 
 class CacheTest(unittest.TestCase):

@@ -7,7 +7,7 @@
 import os, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import topology
+from tools.geometry import topology
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

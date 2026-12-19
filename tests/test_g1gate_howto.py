@@ -22,12 +22,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 
 def blocking_codes() -> set:
     """从 g1gate.py 的 AST 里取出所有 `_row(checks, "CODE", "BLOCKED", ...)` 的 CODE。"""
-    tree = ast.parse((ROOT / "g1gate.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / "tools/gate/g1gate.py").read_text(encoding="utf-8"))
     out = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -60,7 +60,7 @@ class T(unittest.TestCase):
 
     def test_howto_has_no_unknown_codes(self):
         """HOWTO 里的 code 必须真在源码里出现过，防止改名后留下死条目。"""
-        src = (ROOT / "g1gate.py").read_text(encoding="utf-8")
+        src = (ROOT / "tools/gate/g1gate.py").read_text(encoding="utf-8")
         for code in g1gate.HOWTO:
             self.assertIn(f'"{code}"', src, f"HOWTO 里的 {code} 在 g1gate.py 中已不存在（改名了？）")
 
@@ -97,7 +97,7 @@ class T(unittest.TestCase):
         if not os.path.exists(f):
             self.skipTest("测试件不在盘上")  # skip-until: 2026-12-31（临时：等本地资产回盘或改用夹具）
         env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/rig")
-        r = subprocess.run([sys.executable, str(ROOT / "g1gate.py"), f, "--quick"],
+        r = subprocess.run([sys.executable, str(ROOT / "tools/gate/g1gate.py"), f, "--quick"],
                            capture_output=True, text=True, env=env, timeout=280)
         out = r.stdout
         self.assertIn("SELF_INTERSECT", out)

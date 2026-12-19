@@ -29,7 +29,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import dojo_render as R  # noqa: E402
+from tools.viewer import dojo_render as R  # noqa: E402
 
 
 class SilentBug(unittest.TestCase):
@@ -174,7 +174,7 @@ class FixtureSolvable(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            r = subprocess.run([sys.executable, str(HERE / "dojo.py"),
+            r = subprocess.run([sys.executable, str(HERE / "tools" / "viewer" / "dojo.py"),
                                 "setup", "--exam", "render", "--dir", tmp],
                                capture_output=True, text=True, cwd=str(HERE))
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -197,7 +197,7 @@ class FixtureSolvable(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def _run(self, *args):
-        return subprocess.run([sys.executable, str(HERE / "dojo.py"), *args],
+        return subprocess.run([sys.executable, str(HERE / "tools" / "viewer" / "dojo.py"), *args],
                               capture_output=True, text=True, cwd=str(HERE))
 
     def test_setup_grade_roundtrip(self):

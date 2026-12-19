@@ -19,7 +19,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 import argparse
 import json
@@ -33,7 +33,7 @@ from pathlib import Path
 from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
 from rig.rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
 from rig.rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
-from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
+from tools.glb.glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 from proc_io import write_json  # noqa: E402
 
@@ -498,7 +498,7 @@ def main(argv=None):
         roots = None
         if not args.all and os.path.samefile(os.path.abspath(args.path), repo_root):
             from pathlib import Path as _P
-            from status_scan import _is_asset_dir
+            from infrastructure.registry.status_scan import _is_asset_dir
             roots = [d for d in sorted(_P(repo_root).iterdir())
                      if d.is_dir() and not d.name.startswith(("_", ".")) and _is_asset_dir(d)]
             print(f"范围：{len(roots)} 个资产目录（非资产区已排除，--all 扫真实全树）")
@@ -523,7 +523,7 @@ def main(argv=None):
 
     records = [gate(t) for t in sorted(targets)]
     if zone_split:
-        from status_scan import is_model_dir_name
+        from infrastructure.registry.status_scan import is_model_dir_name
         for r in records:
             segs = str(resolve(r["file"]).parent).split(os.sep)
             r["zone"] = "source" if any(is_model_dir_name(s) for s in segs) else "delivery"

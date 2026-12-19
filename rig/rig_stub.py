@@ -510,7 +510,7 @@ def chain_joints(co, H, z0, n):
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 
 def weight_nearest(ob, arm, H, max_infl=4, hard=False):
@@ -811,10 +811,10 @@ def canonical_co(co, H, z0):
     与 `geo_rig.rig_layout` 的 +Y 交付口径不同：biped_joints 的两支假设（脚骨朝 -dep、
     .L=+lat）只在工作系成立，所以这里必须有自己的归一。
     """
-    from axis_guard import canon_rot_deg, rotate_xy
+    from tools.gate.axis_guard import canon_rot_deg, rotate_xy
     front = None
     try:
-        import obj_facing as _of
+        from tools.geometry import obj_facing as _of
         _fi = _of.facing_from_scene()
         if _fi.get("ok"):
             front = _fi.get("front")

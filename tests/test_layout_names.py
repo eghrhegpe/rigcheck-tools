@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio   # noqa: E402  (docs/143 修复 #6)
 ensure_utf8_stdio()
 import run as runmod          # noqa: E402  (_is_model_dir → status_scan.is_model_dir_name)
-import status_scan as ss      # noqa: E402  (_RE_REF_REL / is_model_dir_name)
+from infrastructure.registry import status_scan as ss      # noqa: E402  (_RE_REF_REL / is_model_dir_name)
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

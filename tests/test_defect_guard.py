@@ -44,7 +44,7 @@ check("deform 零选定 ⇒ 不误拒", refused_empty_deform("deform", 0, 0), Fa
 check("结构模式 ⇒ 不受影响", refused_empty_deform("structure", 3, 0), False)
 
 # ── ② 调用点单源（源码断言，防内联回潮）──
-src = (HERE / "defect_export.py").read_text(encoding="utf-8", errors="replace")
+src = (HERE / "defect" / "defect_export.py").read_text(encoding="utf-8", errors="replace")
 check_true("defect_export 调单源判据", "refused_empty_deform(mode, len(sel), len(poses_out))" in src)
 check_true("旧内联合取式已删",
            'if mode == "deform" and sel and not poses_out:' not in src)

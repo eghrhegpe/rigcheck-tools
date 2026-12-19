@@ -73,7 +73,7 @@ def test_resample_count_and_order():
     assert len(R) == 12
     z = np.diff(R[:, 2])
     assert np.all(z > -1e-6) or np.all(z < 1e-6), "沿主轴单调（SVD 主轴正负不定）"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

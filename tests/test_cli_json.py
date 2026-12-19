@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 PY = sys.executable
 sys.path.insert(0, str(HERE))
-from glbchunk import encode_bytes, load_bytes  # noqa: E402
+from tools.glb.glbchunk import encode_bytes, load_bytes  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, rule_rev  # noqa: E402
 ensure_utf8_stdio()
 

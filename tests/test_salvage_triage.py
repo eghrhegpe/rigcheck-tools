@@ -7,9 +7,7 @@ import os
 import sys
 import tempfile
 
-import salvage_triage as T
-
-
+from tools.uv import salvage_triage as T
 def write(d, name, body):
     p = os.path.join(d, name)
     open(p, "w", encoding="utf-8").write(body)

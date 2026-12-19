@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 class _Skip(Exception):
     """「验不了」≠「过了」≠「坏了」：第三种结果必须单独喊出来，并计入汇总。"""
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 RAW = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_tpose_p2_bind.blend")
 WORK = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/.work")
@@ -173,7 +173,7 @@ def t_fixture_source_hash():
 
 def t_rc_classify():
     sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
-    import gate_rc
+    from tools.gate import gate_rc
     cases = [(0, "", "ok"), (1, "", "asset_fail"), (97, "", "infra_crash"),
              (2, "Traceback (most recent call last)", "infra_crash"),
              (2, "usage: x.py [-h]", "usage_error"), (124, "", "timeout"),
@@ -189,7 +189,7 @@ def t_rc_classify():
 def t_rc_resolve():
     """字段优先 / 缺失回退 / 值非法报错——三条路径都要带电。"""
     sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
-    import gate_rc
+    from tools.gate import gate_rc
     tb = "Traceback (most recent call last):"
     cases = [
         ({"rc_class": "ok"}, 0, "", "ok"),
@@ -222,10 +222,10 @@ def t_rc_resolve():
 
 
 def t_shell_def_single_source():
-    """壳连通只能有一份实现：除 topology.py 外不得自己写 edge_keys 并查集。"""
+    """壳连通只能有一份实现：除 tools/geometry/topology.py 外不得自己写 edge_keys 并查集。"""
     top = open(os.path.join(ROOT, "_rigcheck/topology.py"), encoding="utf-8").read()
     assert 'SHELL_DEF = "face"' in top, "默认口径必须是 face（与门禁 islands 一致）"
-    for f in ("preview_parts.py", "split/split_risk.py", "split/split_contract.py"):
+    for f in ("preview/preview_parts.py", "split/split_risk.py", "split/split_contract.py"):
         src = open(os.path.join(ROOT, "_rigcheck", f), encoding="utf-8").read()
         assert "import topology" in src, f"{f} 未接线 topology"
         assert "edge_keys" not in src, f"{f} 仍有自己的共边实现"

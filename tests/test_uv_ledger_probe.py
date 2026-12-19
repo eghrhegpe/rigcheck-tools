@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from uv.uv_ledger_probe import probe  # noqa: E402
-from texture_structure_probe import DIST  # noqa: E402
+from tex.tex_structure_probe import DIST  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -137,7 +137,7 @@ def main() -> int:
             check(lian["effective_px"] < 1500,
                   f"莲有效边长 {lian['effective_px']} <1500（2048 的 67%，降到 1K 无损）")
         # 「coverage<0.60 且 ≥2048」那条线已撤（§16.2）：降档由密度判据给，不看覆盖率
-        import viewing_conditions as vc
+        from diagnostics.probes import viewing_conditions as vc
         plan_drop_1k = sum(1 for r in all_rows
                            if vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"],
                                       "full_1440", usage="minify_only")["can_drop_to"] == 1024)

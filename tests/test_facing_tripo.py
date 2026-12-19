@@ -19,7 +19,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(HERE)
-SRC = os.path.join(HERE, "facing.py")
+SRC = os.path.join(HERE, "tools/geometry/facing.py")
 
 REAL_BLENDS = [
     "/home/user/Doubao/chats/38459753770237186/v5/lian_v19_skirt.blend",

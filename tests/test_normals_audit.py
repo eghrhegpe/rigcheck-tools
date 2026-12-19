@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from normals_audit import FLIP_W, OUT_W, classify_piece, dup_pairs, omega_sum  # noqa: E402
+from tools.geometry.normals_audit import FLIP_W, OUT_W, classify_piece, dup_pairs, omega_sum  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -60,7 +60,7 @@ def main():
     check("顺序无关", dup_pairs(np.array([[0, 1, 2], [2, 1, 0]])), 1)
 
     # 源码守卫：别再用「背离质心」投票（一口气翻 40% 的坑）
-    src = (Path(__file__).resolve().parent.parent / "normals_audit.py").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parent.parent / "tools" / "geometry" / "normals_audit.py").read_text(encoding="utf-8")
     check("用 recalc_face_normals", "bmesh.ops.recalc_face_normals" in src, True)
     check("不再按质心投票", "c - ctr" not in src, True)
     check("连字符参数兼容", "def flag(" in src, True)

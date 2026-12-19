@@ -57,7 +57,7 @@ class TestBackupZone(unittest.TestCase):
         self._tmp.cleanup()
 
     def _run(self, argv):
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = backup_manifest.main(argv, root=str(self.root))
@@ -137,7 +137,7 @@ class TestStatusWriteGate(unittest.TestCase):
     def test_未交付的素材可严格校验且不复用旧判词(self):
         import json
         import run
-        import status_scan
+        from infrastructure.registry import status_scan
         work = self.root / "work"
         work.mkdir()
         (work / "tmp.blend").write_bytes(b"BLEND")

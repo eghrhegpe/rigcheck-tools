@@ -19,7 +19,7 @@ import bpy, sys, os, json, math
 from mathutils import Vector
 
 from core.prebind import DROOP_OK, droop_deg, seg_point_dist
-import limits as LIM
+from infrastructure.registry import limits as LIM
 from core.scene_boot import pick_largest_armature  # noqa: E402
 
 RATIO = dict(uarm=17.5, fore=15.2, hand=10.8)

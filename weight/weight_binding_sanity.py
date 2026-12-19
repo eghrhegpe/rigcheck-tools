@@ -19,7 +19,7 @@ from weight.weight_util import dominant, group_names  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from limb_geom import seg_dist  # noqa: E402
+from tools.geometry.limb_geom import seg_dist  # noqa: E402
 from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 

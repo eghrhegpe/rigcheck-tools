@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 import registry  # noqa: E402
 
-import cel_shader as C  # noqa: E402
+from tools.body import cel_shader as C  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -50,16 +50,17 @@ check("首档 < 末档一半（暗部读得出）", steps[0][0] < base[0] * 0.5,
 check("CONSTANT 档位严格递增", all(C._STEP_POS[i] < C._STEP_POS[i + 1] for i in range(3)))
 
 # ── 「不判验收」必须在代码里 ──
-run_src = (HERE / "run.py").read_text(encoding="utf-8")
+run_src = ((HERE / "infrastructure" / "registry" / "cli_parser.py").read_text(encoding="utf-8")
+           + (HERE / "tools" / "viewer" / "shot_cmd.py").read_text(encoding="utf-8"))
 st_src = registry.find_script(HERE, "shot_turnaround.py").read_text(encoding="utf-8")
-sl_src = (HERE / "shotlib.py").read_text(encoding="utf-8")
+sl_src = (HERE / "tools" / "viewer" / "shotlib.py").read_text(encoding="utf-8")
 check("run.py 有 --cel 入口", 'sh.add_argument("--cel"' in run_src)
 check("run.py 默认落 shots_cel_*", 'f"shots_cel_{p.stem}"' in run_src)
 check("run.py --cel 跳 view_selfcheck", 'mode != "cel"' in run_src)
 check("run.py 校验 manifest acceptance=false", "_cel_manifest(" in run_src and 'doc.get("acceptance") is not False' in run_src)
 check("shot_turnaround 传 acceptance=(not a.cel)", "acceptance=(not a.cel)" in st_src)
 check("cel 材质只改内存（无 save_mainfile 调用）",
-      ".save_mainfile(" not in (HERE / "cel_shader.py").read_text(encoding="utf-8"))
+      ".save_mainfile(" not in (HERE / "tools/body/cel_shader.py").read_text(encoding="utf-8"))
 check("shotlib 条目带 acceptance", '"acceptance": bool(acceptance)' in sl_src)
 check("shotlib 顶层 acceptance=全条目与", 'doc["acceptance"] = all(' in sl_src)
 check("hair 三件套默认关（参数 action=store_true）", 'sh.add_argument("--cel-hair", action="store_true"' in run_src)

@@ -8,7 +8,7 @@
 
 用法: python3 tests/test_ci_gate_chain.py
 """
-import os
+import re
 import sys
 from pathlib import Path
 
@@ -20,7 +20,7 @@ WF = HERE / ".github" / "workflows" / "ci.yml"
 REQUIRED = [
     ("docs 指针", "docs_pointer_fix.py main"),
     ("docs_lint", "docs_lint.py"),
-    ("台账路径", "ledger_paths.py --check"),
+    ("台账路径", "tools/asset/ledger_paths.py --check"),
     ("判据账本", "criteria_audit.py --check"),
     ("同名模块", "dup_gate.py --check"),
     ("生成块", "run.py table main --check"),
@@ -33,9 +33,9 @@ REQUIRED = [
 # push 侧闸链：12-15 一次「同步 .githooks」提交静默删掉过 geom/dep 两段，没有任何测试盯着。
 PREPUSH_REQUIRED = [
     "toollint.py", "pkgcheck", "--tier fast",
-    "geom_contract.py --check", "dep_contract.py --check",
-    "script_inventory.py --check-committed-catalog",
-    "dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
+    "tools/gate/geom_contract.py --check", "tools/gate/dep_contract.py --check",
+    "infrastructure/inventory/script_inventory.py --check-committed-catalog",
+    "infrastructure/lint/dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
 ]
 
 fails = []
@@ -105,6 +105,22 @@ def main():
             or judge.get("continue-on-error")):
         fails.append("required gate 未强制核对三分片覆盖及两路结果")
     gsteps = jobs["gate-checks"]["steps"]
+    # 查 workflow 的实际命令及目标文件，脚本迁移时不维护第二套路径。
+    by_id = {step.get("id"): step for step in gsteps}
+    prebind = next((step for step in jobs["bpy-bind"]["steps"]
+                    if step.get("name", "").startswith("绑前闸门自测")), {})
+    for label, step, prefix, mode in (
+        ("浏览器冒烟", by_id.get("g01", {}), r"^ *python main/_rigcheck/", "--boot-only"),
+        ("浏览器夹具", by_id.get("g02", {}), r"^ *python main/_rigcheck/", "--fixture"),
+        ("绑前自测", prebind, r"^ *\(cd main/_rigcheck && python -W ignore ", None),
+    ):
+        call = re.search(prefix + r"([\w/.-]+\.py)(?=[ )])([^\n]*)", step.get("run", ""), re.M)
+        if not call:
+            fails.append(f"{label} 缺少 Python 入口命令")
+        elif not (HERE / call[1]).is_file():
+            fails.append(f"{label} 指向不存在的脚本：{call[1]}")
+        elif mode and mode not in call[2].split("|", 1)[0].split():
+            fails.append(f"{label} 缺参数：{mode}")
     gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
     if {s["id"] for s in gated} != {f"g{n:02d}" for n in range(1, 25)}:
         fails.append("g01–g24 门禁集合变了")

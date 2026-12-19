@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_metrics_pure.py — metrics 层的两条机械契约
 
-1. **纯读数**：`image_metrics.py` 不许 import bpy、不许有 argparse/main（它是可被 shot_diff /
+1. **纯读数**：`tools/gate/image_metrics.py` 不许 import bpy、不许有 argparse/main（它是可被 shot_diff /
    view_compare / 引擎复用的最小层；一旦它开始解析命令行，就变成了第二个 gate）。
 2. **单一实现**：`view_selfcheck` 暴露的每个 metric 名字必须是 `image_metrics` 里的**同一个对象**
    （`V.deltae2000 is image_metrics.deltae2000`）——防止「拆出来一份、老文件里再留一份」的假拆分。
@@ -14,8 +14,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
-import image_metrics as M  # noqa: E402
-import view_selfcheck as V  # noqa: E402
+from tools.gate import image_metrics as M  # noqa: E402
+from view import view_selfcheck as V  # noqa: E402
 
 METRIC_NAMES = [
     "load_mask", "view_stats", "row_profile", "pixel_mad", "palette_set",
@@ -45,12 +45,12 @@ def test_name_collision_gone():
     """
     assert not os.path.exists(os.path.join(HERE, "metrics.py")), (
         "根级 metrics.py 又出现了：它会和 core/metrics.py 撞名，"
-        "请把图像度量写进 image_metrics.py")
-    assert os.path.exists(os.path.join(HERE, "image_metrics.py"))
+        "请把图像度量写进 tools/gate/image_metrics.py")
+    assert os.path.exists(os.path.join(HERE, "tools/gate/image_metrics.py"))
 
 
 def test_no_bpy_and_no_cli():
-    mods = _imports(os.path.join(HERE, "image_metrics.py"))
+    mods = _imports(os.path.join(HERE, "tools/gate/image_metrics.py"))
     assert "bpy" not in mods, "metrics 不许 import bpy：%s" % sorted(mods)
     assert not hasattr(M, "main"), "metrics 不许有 main()：它只量数，不编排判词"
     assert not hasattr(M, "argparse"), "metrics 不许带 CLI"
@@ -84,7 +84,7 @@ def test_load_mask_roundtrip():
 def test_deltae_zero_for_same_color():
     lab = M.rgb_to_lab(np.array([[200.0, 120.0, 90.0], [10.0, 200.0, 30.0]]))
     assert float(M.deltae2000(lab, lab).max()) < 1e-9
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

@@ -20,7 +20,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import gate_cache as GC  # noqa: E402
+from infrastructure.ci import gate_cache as GC  # noqa: E402
 
 
 class FactsCacheTest(unittest.TestCase):

@@ -24,8 +24,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import slots        # noqa: E402
-import status_scan  # noqa: E402
+from infrastructure.registry import slots        # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
 
 ASSET = "测试资产"
 
@@ -202,7 +202,7 @@ class T5_按线子目录(unittest.TestCase):
     def test_deliver_subdirs_sees_line_suffix(self):
         import tempfile
         from pathlib import Path
-        import slots
+        from infrastructure.registry import slots
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "和服"
             (d / "绑定工作区（tripo-p2.0）").mkdir(parents=True)
@@ -211,7 +211,7 @@ class T5_按线子目录(unittest.TestCase):
         self.assertEqual(names, ["绑定成品", "绑定工作区（tripo-p2.0）"])
 
     def test_is_deliver_dir_prefix_but_is_deliver_exact(self):
-        import slots
+        from infrastructure.registry import slots
         self.assertTrue(slots.is_deliver_dir("绑定工作区（hunyuan3d-3.1）"))
         self.assertTrue(slots.is_deliver_dir("绑定成品"))
         self.assertFalse(slots.is_deliver_dir("绑定成品说明"))
@@ -221,7 +221,7 @@ class T5_按线子目录(unittest.TestCase):
         """服装层只有「参考图 + 绑定工作区（线）」时也要认成服装层（否则件全丢）"""
         import tempfile
         from pathlib import Path
-        import status_scan as ss
+        from infrastructure.registry import status_scan as ss
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "校服"
             (d / "参考图").mkdir(parents=True)

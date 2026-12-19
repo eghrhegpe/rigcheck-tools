@@ -141,7 +141,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/rigcheck-venv"
           py="$RUNNER_TEMP/rigcheck-venv/bin/python"
-          "$py" main/_rigcheck/devcheck.py tools --install
+          "$py" main/_rigcheck/infrastructure/ci/devcheck.py tools --install
           "$py" main/_rigcheck/tests/test_devcheck.py
           echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
 
@@ -165,9 +165,9 @@ jobs:
         continue-on-error: true
         run: |
           echo "python $(python -V 2>&1) | uid=$(id -u) | shm=$(df -h /dev/shm | tail -1)"
-          python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
+          python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import tools.viewer.cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
           set +e
-          python main/_rigcheck/viewer_contract_check.py --boot-only 2>&1 | tee /tmp/boot.log
+          python main/_rigcheck/viewer/viewer_contract_check.py --boot-only 2>&1 | tee /tmp/boot.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             # 匿名看 run 页的人只能看到「exit code 1」——把归因钉进注解，
@@ -182,7 +182,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/viewer_contract_check.py --fixture 2>&1 | tee /tmp/contract.log
+          python main/_rigcheck/viewer/viewer_contract_check.py --fixture 2>&1 | tee /tmp/contract.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::完整契约失败（rc=$rc），红项："
@@ -241,11 +241,11 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
+          python main/_rigcheck/infrastructure/docs/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^docs 指针' /tmp/dpf.log | while IFS= read -r l; do echo "::error::${l}"; done
-            echo "::error::修法：python main/_rigcheck/docs_pointer_fix.py main --write && python main/_rigcheck/run.py table main --write"
+            echo "::error::修法：python main/_rigcheck/infrastructure/docs/docs_pointer_fix.py main --write && python main/_rigcheck/run.py table main --write"
           fi
           exit "$rc"
 
@@ -269,7 +269,7 @@ jobs:
           RIGCHECK_EVIDENCE_PARTIAL: "1"
         run: |
           set +e
-          python main/_rigcheck/docs_lint.py main 2>&1 | tee /tmp/docs_lint.log
+          python main/_rigcheck/infrastructure/docs/docs_lint.py main 2>&1 | tee /tmp/docs_lint.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::docs_lint rc=$rc，红项："
@@ -285,7 +285,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/term_lint.py main 2>&1 | tee /tmp/term_lint.log
+          python main/_rigcheck/infrastructure/lint/term_lint.py main 2>&1 | tee /tmp/term_lint.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::term_lint rc=$rc（新增歧义术语；引用旧词用「」/反引号包起来）："
@@ -298,7 +298,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
+          python main/_rigcheck/infrastructure/docs/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::doc_scale 超预算（删/归档，或写明理由重冻：python _rigcheck/doc_scale.py main --write-baseline）："
@@ -311,7 +311,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          ( cd main && python _rigcheck/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
+          ( cd main && python _rigcheck/infrastructure/docs/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::entry_check 判词=$(grep -oE 'ENTRY_[A-Z]+' /tmp/entry_check.log | tail -1)："
@@ -320,7 +320,7 @@ jobs:
           exit "$rc"
 
       # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
-      # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
+      # 只减不增：搬完一批就 `python _rigcheck/infrastructure/reports/criteria_audit.py --write` 下调基线，
       # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
       # 目标交接账：任一已开工目标有未提交改动 / 证据提交失联 → 红。
       # 未开工目标（files 与 evidence 都空）只登记进 pending，不判红。
@@ -329,7 +329,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          ( cd main/_rigcheck && python goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
+          ( cd main/_rigcheck && python infrastructure/reports/goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             sed -n '/blocked/,$p' /tmp/goals.log | head -30
@@ -362,7 +362,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
+          python main/_rigcheck/infrastructure/ci/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^×|^   - ' /tmp/clean.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -377,7 +377,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
+          python main/_rigcheck/tools/gate/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::函数内 import 遮蔽模块级同名绑定（引用在 import 之前 → 必 UnboundLocalError）："
@@ -390,7 +390,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
+          python main/_rigcheck/infrastructure/ci/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^  × FAIL' /tmp/ism.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -406,7 +406,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
+          python main/_rigcheck/infrastructure/ci/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/rb.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -421,7 +421,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/check_thresholds.py --check 2>&1 | tee /tmp/thr.log
+          python main/_rigcheck/infrastructure/lint/check_thresholds.py --check 2>&1 | tee /tmp/thr.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/thr.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -437,7 +437,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/geom_contract.py --check 2>&1 | tee /tmp/geom.log
+          python main/_rigcheck/tools/gate/geom_contract.py --check 2>&1 | tee /tmp/geom.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/geom.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -455,7 +455,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/dep_contract.py --check 2>&1 | tee /tmp/dep.log
+          python main/_rigcheck/tools/gate/dep_contract.py --check 2>&1 | tee /tmp/dep.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/dep.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -489,7 +489,7 @@ jobs:
         run: |
           set +e
           doc=$(ls main/docs/1204-*.md 2>/dev/null | head -1)
-          python main/_rigcheck/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
+          python main/_rigcheck/infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/uf.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -506,7 +506,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/evidence_summary.py --check 2>&1 | tee /tmp/ev.log
+          python main/_rigcheck/tools/gate/evidence_summary.py --check 2>&1 | tee /tmp/ev.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/ev.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -520,11 +520,11 @@ jobs:
         run: |
           set +e
           echo "::notice::审计根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) 跟踪py $(git -C main/_rigcheck ls-tree -r --name-only HEAD 2>/dev/null | grep -c '\.py$')"
-          python main/_rigcheck/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
+          python main/_rigcheck/infrastructure/reports/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^  \+' /tmp/audit.log | head -20 | while IFS= read -r l; do echo "::error::判据内联新增${l}"; done
-            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 criteria_audit.py 的 SKIP 并说明理由"
+            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 infrastructure/reports/criteria_audit.py 的 SKIP 并说明理由"
           fi
           exit "$rc"
 
@@ -535,7 +535,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/dup_gate.py --check 2>&1 | tee /tmp/dup.log
+          python main/_rigcheck/infrastructure/lint/dup_gate.py --check 2>&1 | tee /tmp/dup.log
           rc=${PIPESTATUS[0]}
           echo "::notice::dup 根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) :: $(grep -E '同名模块账' /tmp/dup.log | head -1)"
           if [ "$rc" -ne 0 ]; then
@@ -634,7 +634,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         working-directory: main/_rigcheck
-        run: python -W ignore testrun.py --shard "$SHARD" --json ../../regression.json
+        run: python -W ignore infrastructure/ci/testrun.py --shard "$SHARD" --json ../../regression.json
       - name: Publish shard report and checkout receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -725,7 +725,7 @@ jobs:
         # 出口 prebind_guard 才看得见；这里用合成骨架把两个判词钉住，不依赖任何 .blend/.glb。
         run: |
           set +e
-          (cd main/_rigcheck && python -W ignore prebind_selftest.py) 2>&1 | tee /tmp/prebind.log
+          (cd main/_rigcheck && python -W ignore bind/bind_prebind_selftest.py) 2>&1 | tee /tmp/prebind.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::绑前闸门自测失败（rc=$rc）："
@@ -814,5 +814,5 @@ jobs:
           exit 1
 
       - name: 单仓试用预检（与本地同一入口）
-        run: python devcheck.py demo
+        run: python infrastructure/ci/devcheck.py demo
         working-directory: rigcheck

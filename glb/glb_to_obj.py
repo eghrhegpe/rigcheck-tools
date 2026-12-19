@@ -6,12 +6,12 @@
 不给 out.obj 时输出到同目录同 stem 的 .obj。重复调用同内容 no-op（临时文件比对 + 原子落盘），
 不刷新目标 mtime，避免误触发按 mtime 缓存的下游（viewer_serve.py 的 obj_three）。
 
-定位（2026-12-04，docs/750）：与 fbx_to_obj.py 同级的按需转档工具——用户给什么格式就当场
+定位（2026-12-04，docs/750）：与 tools/part/fbx_to_obj.py 同级的按需转档工具——用户给什么格式就当场
 转成 OBJ 用什么，不维护 OBJ 库。库无消费者，且会与权威 GLB 分叉出两套事实（与 genintake
 对 FBX 的处理同源）。OBJ 只服务 obj_peek / obj_three / 变体页等素模判读；动作与内嵌贴图
 仍以原 GLB 为准，不拿 OBJ 冒充交付件。
 
-轴口径：与 fbx_to_obj.py 一致（forward_axis=NEGATIVE_Z, up_axis=Y），让导出的 OBJ
+轴口径：与 tools/part/fbx_to_obj.py 一致（forward_axis=NEGATIVE_Z, up_axis=Y），让导出的 OBJ
 与项目里 Tripo 原始 OBJ 同系；glTF 导入 Blender 后是 Z-up，OBJ 导出转回 Y-up。
 
 实测见 docs/750：5 件转出 OBJ 的顶点数 / vt 数 / 岛数与 GLB 读数对齐，obj_three 可直接吃。

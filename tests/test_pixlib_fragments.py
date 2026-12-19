@@ -1,6 +1,6 @@
 """细碎片识别测试：钉住「粘在主体上的细刺能被数出来」这一新能力。"""
 import numpy as np
-import pixlib as P
+from tools.part import pixlib as P
 
 
 def _rect(h=60, w=60):

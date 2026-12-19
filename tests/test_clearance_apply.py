@@ -17,7 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "part"))
-import clearance_apply as CA   # noqa: E402
+from tools.weight import clearance_apply as CA   # noqa: E402
 
 
 # 立方体 0..10 mm（6 个四边面按外法线朝外绕向）+ 一件 12 mm 外的两三角薄片

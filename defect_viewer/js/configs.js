@@ -115,7 +115,7 @@ export const UV_DISPOSE = {
   NO_UV: '零 UV → 当前件没有 UV 可贴图。G2 贴图：单网格走网页 Smart UV（G2 网页 UV，Save 后导出 UV-only 件），拆分件直接拆分补全（G2 拆分→补全）→网页贴图（G2 网页贴图）（602/730）。',
   SAMPLE_FORBIDDEN: '别在本地做采样型取色（立绘投影/岛均值/反投烘）。要花纹回 Tripo 重出；只做部件分色就走结构型逐岛平涂（106，不受岛数限制）。',
   SAMPLE_OK: '岛数在闸门内：可岛选拆件、可反投烘。先跑 `uv_peek.py`（OBJ）或 `glb_uv_peek.py` 复核重叠面积比再动手。',
-  BLUR_MAJOR: '大面积会糊 → 给该部位扩 UV 占比或单独出局部贴图；修不了就写进 `asset.json` 的 known_limits（`manifest.py --note`）。',
+  BLUR_MAJOR: '大面积会糊 → 给该部位扩 UV 占比或单独出局部贴图；修不了就写进 `asset.json` 的 known_limits（`tools/asset/manifest.py --note`）。',
   BLUR_MINOR: '碎贴片低密度（占表面 <0.5%）→ 肉眼不可见，留档不修；别为它重展 UV。',
   NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图由生成端 / G2 网页贴图（G2 网页贴图）提供。',
   DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（拆件可以，逐件小贴图 = 蜂窝 UV + N 个 draw call，119 §五）。',

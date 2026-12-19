@@ -176,7 +176,7 @@ def test_uv_single_part_is_skip_not_pass():
     assert r["ok"]
     msg = {c["code"]: c["msg"] for c in r["codes"]}["G3"]
     assert "SKIP" in msg, msg
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

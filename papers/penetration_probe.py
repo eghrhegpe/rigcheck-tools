@@ -12,7 +12,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
-import penetration_util as pu      # noqa: E402
+from mesh import mesh_penetration_util as pu      # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 NEAR = float(argv[argv.index("--near") + 1]) if "--near" in argv else 0.0015

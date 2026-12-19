@@ -4,7 +4,7 @@
 相机沿 Z 看下去，渲染出空白图，而代码路径完全正常。
 """
 import unittest
-from preview_geom import view_dirs
+from preview.preview_geom import view_dirs
 
 
 class TestPreviewGeom(unittest.TestCase):

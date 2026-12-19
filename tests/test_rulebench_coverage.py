@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import rulebench as rb  # noqa: E402
+from infrastructure.ci import rulebench as rb  # noqa: E402
 
 BASE = {"no_control": ["a", "b"], "min_coverage": 0.4}
 

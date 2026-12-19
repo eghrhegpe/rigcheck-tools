@@ -37,7 +37,7 @@ def ok(name, cond, detail=""):
 
 
 # —— 1) 源码层：g1gate ④ 段真在搬 rigfit 的判定 ——
-s3src = (HERE / "g1gate.py").read_text(encoding="utf-8")
+s3src = (HERE / "tools/gate/g1gate.py").read_text(encoding="utf-8")
 ok("g1gate 调 rigfit.fit()", "rigfit.fit(" in s3src)
 tree = ast.parse(s3src)
 _code_vals = None
@@ -55,7 +55,7 @@ ok("映射覆盖 rigfit 六类判定",
    f"实际 {sorted(_code_vals)}")
 
 # —— 3) 落账层：manifest --g1gate 有必需字段护栏 ——
-mfsrc = (HERE / "manifest.py").read_text(encoding="utf-8")
+mfsrc = (HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
 i = mfsrc.find("_REQUIRED = {")
 j = mfsrc.find("}", mfsrc.find("--split", i))
 ok("manifest --g1gate 进了必需字段护栏", '--g1gate' in mfsrc[i:j + 2000])

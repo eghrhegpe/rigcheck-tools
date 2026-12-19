@@ -49,7 +49,7 @@ def main():
     n_cmp = fail = 0
 
     # ---- sha16：三份旧体 vs riglib.sha256_file(p,16)
-    olds = [old("face_crop.py", "sha16"), old("uv_iris_px.py", "sha16"),
+    olds = [old("tools/uv/face_crop.py", "sha16"), old("uv_iris_px.py", "sha16"),
             old("bone/bone_skeleton_readout.py", "sha16")]
     with tempfile.TemporaryDirectory() as td:
         for i, size in enumerate((0, 1, 1000, 1 << 20, (1 << 20) + 7)):
@@ -66,8 +66,8 @@ def main():
                 fail += 1; print("FAIL sha16 长度 %d" % len(ref))
 
     # ---- longest_run：两份旧体（floor / threshold 两个参数名）vs core.geom
-    o_floor = old("edge_diff.py", "longest_run")
-    o_thr = old("vrt_report.py", "longest_run")
+    o_floor = old("tools/viewer/edge_diff.py", "longest_run")
+    o_thr = old("tools/viewer/vrt_report.py", "longest_run")
     rng = np.random.default_rng(7)
     for _ in range(60):
         dev = np.round(rng.normal(size=rng.integers(5, 80)), 3)

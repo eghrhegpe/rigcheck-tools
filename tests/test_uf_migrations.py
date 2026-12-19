@@ -286,7 +286,7 @@ def legacy_count_shells(V, F):
 
 def test_component_audit_partition_and_sizes():
     """标签从「顶点下标根」换成体积降序编号：比划分 + 每壳计数多重集（消费者只做 np.unique）。"""
-    import component_audit as ca
+    from tools.part import component_audit as ca
     for nv, edges in cases():
         old = legacy_component_audit(nv, edges)
         new = ca.components(nv, edges).tolist()
@@ -298,7 +298,7 @@ def test_component_audit_partition_and_sizes():
 
 def test_dojo_count_shells_quantized():
     """量化到 1e-4 的坐标键：计数必须与旧实现逐例相同（含恰好落在舍入边界的坐标）。"""
-    import dojo
+    from tools.viewer import dojo
     rnd = random.Random(7)
     for _ in range(60):
         nv = rnd.randint(3, 30)

@@ -33,7 +33,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import read_json  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 
 # Rigify DEF-* 骨名 → VRM 1.0 humanoid 语义名。
 # 键 = VRM 语义名，值 = DEF 骨名（不含 DEF- 前缀，匹配时自动补）。

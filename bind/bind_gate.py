@@ -61,7 +61,7 @@ except ModuleNotFoundError:      # pragma: no cover
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import limits as LIM
+from infrastructure.registry import limits as LIM
 import numpy as np
 try:
     import mathutils
@@ -1384,7 +1384,7 @@ def main(argv=None) -> int:
     do_pen = str(o.get("pen-check", "1")) not in ("0", "false", "no")
     g7, pen = "SKIP", {}
     if do_pen:
-        import penetration_util as pu
+        from mesh import mesh_penetration_util as pu
         pen_hair_max = int(o.get("pen-hair-max", 3))
         near = float(o.get("pen-near", 0.0015))
         R, T = pu.rest_state(arm, meshes)
@@ -1434,7 +1434,7 @@ def main(argv=None) -> int:
     do_clip = str(o.get("clip-check", "1")) not in ("0", "false", "no")
     g8, clip_info = "SKIP", {}
     if do_clip:
-        import clip_util as cu
+        from tools.animation import clip_util as cu
         picks = [a.strip() for a in str(o.get("clip-pick", "")).split(",") if a.strip()]
         acts = bpy.data.actions
         if picks:

@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 
 def _write_obj(path):

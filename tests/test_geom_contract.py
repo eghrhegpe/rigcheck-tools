@@ -13,7 +13,7 @@ import numpy as np
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R))
 
-import geom_contract as G  # noqa: E402
+from tools.gate import geom_contract as G  # noqa: E402
 
 CFG = G.load_config()
 

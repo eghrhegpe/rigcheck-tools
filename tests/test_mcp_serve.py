@@ -18,7 +18,7 @@ import unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from agent import agent_api as A  # noqa: E402
-import mcp_serve as SRV  # noqa: E402
+from tools.rig import mcp_serve as SRV  # noqa: E402
 
 
 def _write_csv(d, rows, name="pairs.csv"):

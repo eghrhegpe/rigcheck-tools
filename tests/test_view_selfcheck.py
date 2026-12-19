@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np
 from PIL import Image, ImageFilter
-import view_selfcheck as V
+from view import view_selfcheck as V
 
 FAIL, N = [], [0]
 BG = (86, 87, 95)
@@ -126,7 +126,7 @@ def main():
 
     # ④c 基线配件白名单：同一远端块 pass；新增远端块仍 fail
     _sig = V.far_component_signatures(_m4)
-    import edge_diff as _ED
+    from tools.viewer import edge_diff as _ED
     _l4, _r4 = _ED.row_edges(_m4)
     _base4 = {"left_edges": [None if np.isnan(x) else int(x) for x in _l4],
               "right_edges": [None if np.isnan(x) else int(x) for x in _r4],
@@ -332,7 +332,7 @@ def main():
     ok("C2 恒 pass（record-only）", c2r["level"] == "pass", c2r["level"])
 
     # C2 同帧边缘记录：基线一致 → 0/PASS；整体横移 5px → edge FAIL 但 C2 仍 pass
-    import edge_diff as _E
+    from tools.viewer import edge_diff as _E
     _l, _r = _E.row_edges(m)
     _ent = {"left_edges": [None if np.isnan(x) else int(x) for x in _l],
             "right_edges": [None if np.isnan(x) else int(x) for x in _r], "floor": 2}

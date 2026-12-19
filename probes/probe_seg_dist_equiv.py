@@ -35,18 +35,18 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from core.geom import seg_dist as CANON  # noqa: E402
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 VARIANTS = [
     ("core/geom.py", "seg_dist"),
-    ("fit_probe.py", "seg_dist"),
+    ("diagnostics/probes/fit_probe.py", "seg_dist"),
     ("part_suite.py", "_seg_dist"),
     ("weight/weight_region_rebind.py", "seg_dist"),
-    ("response_core.py", "seg_dist"),
+    ("diagnostics/probes/response_core.py", "seg_dist"),
     ("rig_stub.py", "seg_dist"),
     ("seam_bone_audit.py", "seg_dist"),
     ("weight/weight_shoulder_rebind.py", "seg_dist"),
-    ("tripo_stageb.py", "seg_dist"),
+    ("tripo/tripo_stageb.py", "seg_dist"),
     ("weight_inventory.py", "seg_dist"),
     ("rigcheck_util.py", "seg_dist"),
     ("weight/weight_parts_rewight.py", "dseg"),

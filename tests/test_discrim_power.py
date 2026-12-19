@@ -8,7 +8,7 @@
 """
 import unittest
 
-from discrim_power import audit, corpus_mix, scan
+from tools.gate.discrim_power import audit, corpus_mix, scan
 
 
 def _ab(n, fired_keys, neutral=(), pair_id=0):

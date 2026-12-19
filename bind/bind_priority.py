@@ -47,7 +47,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
-import shotlib as S  # noqa: E402
+from tools.viewer import shotlib as S  # noqa: E402
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from proc_io import write_json  # noqa: E402
 

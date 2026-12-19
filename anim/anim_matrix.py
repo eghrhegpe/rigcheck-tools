@@ -28,7 +28,7 @@ from rigcheck_util import write_json, read_json  # noqa: E402
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 spec_path, out_path = argv[0], argv[1]

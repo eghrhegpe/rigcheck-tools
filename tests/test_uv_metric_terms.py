@@ -175,7 +175,7 @@ def test_markdown_tables_well_formed():
 
 
 def test_docgen_generator_registered_and_same_source():
-    import docgen
+    from infrastructure.docs import docgen
     g = docgen.GENERATORS.get('uv-terms')
     assert g is not None, 'GENERATORS 缺 uv-terms'
     renderer, docglobs = g
@@ -188,7 +188,7 @@ def test_docgen_check_and_write_roundtrip():
     """017 里块被手改 → check 报「已过期」；write 写回后 check 通过。"""
     import tempfile
     from pathlib import Path
-    import docgen
+    from infrastructure.docs import docgen
     td = tempfile.mkdtemp()
     root = Path(td)
     (root / 'docs').mkdir(parents=True)

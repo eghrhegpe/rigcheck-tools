@@ -19,8 +19,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import dead_evidence_report as R
-import docs_lint as L
+from infrastructure.reports import dead_evidence_report as R
+from infrastructure.docs import docs_lint as L
 
 
 class ScanAllSingleSourceTest(unittest.TestCase):

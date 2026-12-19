@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from limb_geom import (  # noqa: E402
+from tools.geometry.limb_geom import (  # noqa: E402
     side_of, bare, split_bone, heat, project, bary_grid, frame_scale, seg_dist,
     dominant_seg_dist,
 )

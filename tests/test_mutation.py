@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mutation.py 的自证：守卫自己也会撒谎，所以它必须被守卫。
+"""tools/geometry/mutation.py 的自证：守卫自己也会撒谎，所以它必须被守卫。
 
 要证明的四件事（对应 D-1 到 D-4）：
   D-1 目标不存在 → 必须报「反证写错了」，不能静默跳过
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import mutation as M  # noqa: E402
+from tools.geometry import mutation as M  # noqa: E402
 from paths_hash import text_digest  # noqa: E402
 
 

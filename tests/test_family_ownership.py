@@ -73,6 +73,48 @@ MOVED = {
     "tripo_move_to_sym": "tripo/tripo_move_to_sym.py",
     "tripo_pipeline": "tripo/tripo_pipeline.py",
     "tripo_stageb": "tripo/tripo_stageb.py",
+    "eye_diag": "eye/eye_diag.py",
+    "eye_diag_core": "eye/eye_diag_core.py",
+    "eye_diag_cover": "eye/eye_diag_cover.py",
+    "eye_diag_draw": "eye/eye_diag_draw.py",
+    "eye_island_probe": "eye/eye_island_probe.py",
+    "eye_ruler": "eye/eye_ruler.py",
+    "readout_abs_baseline": "readout/readout_abs_baseline.py",
+    "readout_audit": "readout/readout_audit.py",
+    "readout_fp_baseline": "readout/readout_fp_baseline.py",
+    "variant_redesign_check": "variant/variant_redesign_check.py",
+    "variant_scan": "variant/variant_scan.py",
+    "variant_selection_check": "variant/variant_selection_check.py",
+    "variant_select": "variant/variant_select.py",
+    "spring_inject": "spring/spring_inject.py",
+    "spring_probe": "spring/spring_probe.py",
+    "defect_export": "defect/defect_export.py",
+    "defect_inv": "defect/defect_inv.py",
+    "view_compare": "view/view_compare.py",
+    "view_contract": "view/view_contract.py",
+    "view_io": "view/view_io.py",
+    "view_selfcheck": "view/view_selfcheck.py",
+    "ref_audit": "tools/asset/ref_audit.py",
+    "ref_overlay": "ref/ref_overlay.py",
+    "ref_overlay_render": "ref/ref_overlay_render.py",
+    "ref_static_check": "ref/ref_static_check.py",
+    "normalize_asset_paths": "normalize/normalize_asset_paths.py",
+    "normalize_views": "normalize/normalize_views.py",
+    "preview_geom": "preview/preview_geom.py",
+    "preview_parts": "preview/preview_parts.py",
+    "rewrite_manifest_paths": "rewrite/rewrite_manifest_paths.py",
+    "rewrite_stored_paths": "rewrite/rewrite_stored_paths.py",
+    "si_cluster": "si/si_cluster.py",
+    "si_split": "si/si_split.py",
+    "joint_loops": "joint/joint_loops.py",
+    "joint_prior": "joint/joint_prior.py",
+    "joints_from_skeleton_core": "joints/joints_from_skeleton_core.py",
+    "joints_symcheck": "joints/joints_symcheck.py",
+    "facing": "tools/geometry/facing.py",
+    "obj_facing": "tools/geometry/obj_facing.py",
+    "shotlib": "tools/viewer/shotlib.py",
+    "render_common": "tools/viewer/render_common.py",
+    "archive": "infrastructure/registry/archive.py",
 }
 
 
@@ -94,7 +136,12 @@ def t_moved_ledger_entries_resolve():
                  "vrm_patch", "asset_contract", "asset_index", "asset_profile",
                  "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist", "viewer_serve",
                  "cloth_bake", "cloth_bake_cluster", "cloth_bake_layers", "cloth_bake_ssd", "cloth_sim",
-                 "tripo_finale"):
+                 "tripo_finale",
+                 "eye_island_probe", "eyediag", "eyediag_cover", "eyediag_draw", "eye_ruler",
+                 "variant_redesign_check", "variant_selection_check",
+                 "spring_probe", "view_compare", "view_io",
+                 "ref_overlay", "ref_static_check", "preview_parts",
+                 "si_cluster", "si_split", "joint_prior"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]
@@ -105,7 +152,7 @@ def t_moved_ledger_entries_resolve():
 
 def t_renamed_family_files_have_no_root_leftovers():
     """改名迁入族目录的旧根级名不得再在根复活：calib_pen→pen/pen_calib、sect_grid→section/section_grid。"""
-    for old in ("calib_pen.py", "sect_grid.py"):
+    for old in ("calib_pen.py", "sect_grid.py", "eyediag.py", "eyediag_core.py", "eyediag_cover.py", "eyediag_draw.py"):
         assert not (ROOT / old).exists(), f"根级旧名残留：{old}"
     assert registry.find_script(ROOT, "pen_calib.py").resolve() == (ROOT / "pen/pen_calib.py").resolve()
     assert registry.find_script(ROOT, "section_grid.py").resolve() == (ROOT / "section/section_grid.py").resolve()
@@ -142,7 +189,7 @@ def t_no_machine_specific_sys_path():
     assert not bad, bad
 
 
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 
 

@@ -161,7 +161,7 @@ def test_write_submesh_obj_roundtrip_with_new_uv():
 def test_run_blender_lscm_unwrap_tube_optional():
     """真实 Blender LSCM 重摊：有 Blender 才跑（无则静默跳过）。"""
     try:
-        import blender_path
+        from infrastructure.registry import blender_path
         blender = blender_path.find()
     except Exception:
         blender = None

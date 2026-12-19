@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from blender_path import require as _require, blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import require as _require, blender_argv  # noqa: E402
 
 
 def _blender():

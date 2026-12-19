@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import readout_fp_baseline  # noqa: E402
+from readout import readout_fp_baseline  # noqa: E402
 import toollint  # noqa: E402
 
 

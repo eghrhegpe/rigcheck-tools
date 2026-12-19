@@ -15,10 +15,10 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from glbchunk import write as write_glb  # noqa: E402
+from tools.glb.glbchunk import write as write_glb  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 ensure_utf8_stdio()
-from multipart_audit import main as audit_main, probe_multipart, probe_obj  # noqa: E402
+from tools.geometry.multipart_audit import main as audit_main, probe_multipart, probe_obj  # noqa: E402
 
 
 def png32(w=32, h=32) -> bytes:

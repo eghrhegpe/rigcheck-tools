@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from blender_path import try_find  # noqa: E402
+from infrastructure.registry.blender_path import try_find  # noqa: E402
 
 _MAKE_TOE = r'''
 import bpy, sys
@@ -134,7 +134,7 @@ class P1Blender(unittest.TestCase):
     def test_apply_align_card_hair_fix_fails_loud(self):
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / 'empty.json'; empty.write_text('{}', encoding='utf-8')
-            r = self._blender(tmp, ROOT / 'apply_align_card.py',
+            r = self._blender(tmp, ROOT / 'tools/viewer/apply_align_card.py',
                               args=['--card', empty, '--head-obj', Path(tmp) / 'h.obj',
                                     '--body-obj', Path(tmp) / 'b.obj', '--out', Path(tmp) / 'o.blend',
                                     '--hair-fix'])
@@ -147,7 +147,7 @@ class P1Blender(unittest.TestCase):
             mk = self._write(tmp, _MAKE_TEXTURE, 'mk.py')
             r = self._blender(tmp, mk, args=[inb]); self.assertEqual(r.returncode, 0, r.stdout[-1000:])
             outg = Path(tmp) / 'out.glb'
-            r = self._blender(tmp, ROOT / 'animlib_export.py', args=[inb, outg])
+            r = self._blender(tmp, ROOT / 'anim/anim_lib_export.py', args=[inb, outg])
             self.assertNotEqual(r.returncode, 0, r.stdout[-1500:])
             self.assertIn('拒绝导出丢贴图', r.stdout)
             self.assertFalse(outg.exists())

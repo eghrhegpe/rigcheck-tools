@@ -8,8 +8,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import read_json, write_json  # noqa: E402
 from datetime import datetime
 from pathlib import Path
-import view_contract as VC
-from schema_constants import SHOT_MANIFEST_SCHEMA, VIEW_EVIDENCE_SCHEMA
+from view import view_contract as VC
+from tools.viewer.schema_constants import SHOT_MANIFEST_SCHEMA, VIEW_EVIDENCE_SCHEMA
 
 
 def _checks(sc):

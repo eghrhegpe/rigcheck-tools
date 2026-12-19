@@ -88,8 +88,8 @@ def case_helper_foreign_not_dual():
 
 
 def case_real_coverage_lian():
-    """真件：coverage_lian.py 就是双模（现走 run_capture(blender_path.blender_argv(...))）。"""
-    return toollint._self_spawns_blender(HERE / "coverage_lian.py") is True
+    """真件：tools/geometry/coverage_lian.py 就是双模（现走 run_capture(blender_path.blender_argv(...))）。"""
+    return toollint._self_spawns_blender(HERE / "tools/geometry/coverage_lian.py") is True
 
 
 def case_tree_no_dual_mismatch():

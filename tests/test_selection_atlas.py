@@ -19,7 +19,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _RIG = os.path.dirname(_HERE)
 sys.path.insert(0, _RIG)
-import selection_atlas as SA  # noqa: E402
+from diagnostics.experiment import selection_atlas as SA  # noqa: E402
 
 
 def _write(text, name="t.obj"):

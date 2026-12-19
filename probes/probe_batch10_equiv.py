@@ -93,7 +93,7 @@ def probe_static():
     dup = re.findall(r'return fn\(self, req\)\n(?:.*\n){0,4}?\s*_oplog\("404 POST', s)
     ck("viewer_serve 无 return 之后的 404 副本", not dup)
     # 审计器视角
-    out = run_capture([sys.executable, "script_audit.py"], cwd=ROOT).stdout
+    out = run_capture([sys.executable, "infrastructure/inventory/script_audit.py"], cwd=ROOT).stdout
     m = re.search(r"DEAD_CODE .*?：(\d+)", out)
     ck("script_audit DEAD_CODE=0", bool(m) and m.group(1) == "0", m.group(0) if m else "未打印")
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import status_scan
+from infrastructure.registry import status_scan
 
 
 def _ent(mtime="2026-12-05T07:02:45"):

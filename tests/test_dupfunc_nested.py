@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from dupfunc_scan import norm_body, walk_with_path  # noqa: E402
+from infrastructure.lint.dupfunc_scan import norm_body, walk_with_path  # noqa: E402
 
 
 class WalkWithPathTest(unittest.TestCase):
@@ -104,7 +104,7 @@ class GitDecodeTest(unittest.TestCase):
         code = (
             "import pathlib, sys;"
             "sys.path.insert(0, %r);"
-            "import dupfunc_scan as d;"
+            "from infrastructure.lint import dupfunc_scan as d;"
             "p = pathlib.Path(%r) / 'README.md';"
             "print(len(d.uf_doc_text(p, index=True)))"
             % (str(HERE.parent), str(HERE.parent))

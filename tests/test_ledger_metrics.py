@@ -32,9 +32,9 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import manifest          # noqa: E402
-import status_scan       # noqa: E402
-import critique_log      # noqa: E402
+from tools.asset import manifest          # noqa: E402
+from infrastructure.registry import status_scan       # noqa: E402
+from infrastructure.reports import critique_log  # noqa: E402
 import rigcheck_util     # noqa: E402
 
 PY = sys.executable
@@ -106,7 +106,7 @@ class FreezeSha(unittest.TestCase):
                    "files": {"blend": None, "glb": str(glb).replace(os.sep, "/"), "glb_mb": 0.0},
                    "known_limits": ["腋下撕"], "checks": {"deform_probe": {"over_total": 7}}}
             aj.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "x",
+            r = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "x",
                                 "--stamp-sha", "--out", str(aj)],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -145,7 +145,7 @@ class RefMetadataSurgical(unittest.TestCase):
         }
 
     def _run(self, aj, *args):
-        return subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t", *args,
+        return subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "t", *args,
                                "--out", str(aj)],
                               capture_output=True, text=True, encoding="utf-8")
 
@@ -251,7 +251,7 @@ class MultiOutfitDelivery(unittest.TestCase):
         return p
 
     def _run_manifest(self, aj, *args):
-        return subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "角色", *args,
+        return subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "角色", *args,
                                "--out", str(aj)],
                               capture_output=True, text=True, encoding="utf-8")
 
@@ -458,7 +458,7 @@ class VariantReadoutNaming(unittest.TestCase):
                     (p / f"{n}.obj").write_text(obj, encoding="utf-8")
             rec = {"dir": "角色", "files": {}, "model_dirs": [
                 {"dir": d, "objs": ["v1/a.obj", "v2/b.obj"], "glbs": []} for d in dirs]}
-            import variant_scan
+            from variant import variant_scan
             r = variant_scan.scan_asset(root, rec, force=True, no_diff=False)
             self.assertEqual((r["parts"], r["diffs"]), (4, 2))
             pdir = root / "_rigcheck" / "reports" / "part" / "角色"
@@ -483,7 +483,7 @@ class VariantReadoutNaming(unittest.TestCase):
                 (p / "x.obj").write_text(obj, encoding="utf-8")
             rec = {"dir": "角色", "files": {}, "model_dirs": [
                 {"dir": md, "objs": ["v1/x.obj", "v2/x.obj"], "glbs": []}]}
-            import variant_scan
+            from variant import variant_scan
             r = variant_scan.scan_asset(root, rec, force=True, no_diff=False)
             self.assertEqual((r["parts"], r["diffs"]), (2, 1))
             pdir = root / "_rigcheck" / "reports" / "part" / "角色"
@@ -599,7 +599,7 @@ class BackfillOver(unittest.TestCase):
             raw = json.dumps({"asset": "t", "checks": {"deform_probe": dp}},
                              ensure_ascii=False, indent=2)
             aj.write_bytes(raw.replace("\n", "\r\n").encode("utf-8"))     # CRLF 件（Windows 存量常态）
-            r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
+            r = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "t",
                                 "--probe", str(pr), "--backfill-over", "--out", str(aj)],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -620,7 +620,7 @@ class BackfillOver(unittest.TestCase):
             dp = {"armature": "T_Rig", "gate_mm": 9.01, "height_m": 1.001, "poses_run": 3,
                   "worst": [{"bone": "DEF-other", "max_mm": 500.0, "gt_edge": 900}]}
             aj.write_text(json.dumps({"checks": {"deform_probe": dp}}, ensure_ascii=False), encoding="utf-8")
-            r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
+            r = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "t",
                                 "--probe", str(pr), "--backfill-over", "--out", str(aj)],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertNotEqual(r.returncode, 0)
@@ -646,7 +646,7 @@ class BackfillVerdict(unittest.TestCase):
               "failed_poses": 3, "worst": probe["worst"][:5]}
         aj.write_text(json.dumps({"asset": "t", "checks": {"deform_probe": dp}},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
-        r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
+        r = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "t",
                             "--probe", str(pr), "--backfill-verdict", "--out", str(aj)],
                            capture_output=True, text=True, encoding="utf-8")
         return r, aj
@@ -786,7 +786,7 @@ class LedgerRobustness(unittest.TestCase):
             self.assertEqual(doc["rounds"], [])
 
     def test_docgen_renderers_degrade_not_crash(self):
-        import docgen
+        from infrastructure.docs import docgen
         with tempfile.TemporaryDirectory() as tmp:
             root = self._broken_root(tmp)
             for fn in ("_render_critique_rounds", "_render_critique_open", "_render_critique_coverage"):
@@ -794,7 +794,7 @@ class LedgerRobustness(unittest.TestCase):
                 self.assertIn("锐评台账读不了", out)
 
     def test_check_reports_cause_not_staleness(self):
-        import docgen
+        from infrastructure.docs import docgen
         with tempfile.TemporaryDirectory() as tmp:
             root = self._broken_root(tmp)
             (root / "docs" / "critiques").mkdir(parents=True)
@@ -1405,7 +1405,7 @@ class GenSourcePointer(unittest.TestCase):
             aj.write_text(json.dumps(base), encoding="utf-8")
             b, g = Path(tmp) / "x.blend", Path(tmp) / "x.glb"
             b.write_bytes(b"b"); g.write_bytes(b"g")
-            r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
+            r = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "t",
                                 "--blend", str(b), "--glb", str(g), "--out", str(aj)],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 2, "缺 --gate 的重建必须拒绝，不许写废账")

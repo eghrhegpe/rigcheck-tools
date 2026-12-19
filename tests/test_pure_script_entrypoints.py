@@ -74,7 +74,7 @@ def test_fix_obj_yup_transform_and_cli():
         a = Path(td) / "in.obj"
         b = Path(td) / "out.obj"
         a.write_text(src, encoding="utf-8")
-        import fix_obj_yup as fy
+        from tools.rig import fix_obj_yup as fy
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             fy.main([str(a), str(b)])
@@ -96,11 +96,11 @@ def test_probe_glb_reads_container_and_main():
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "a.glb"
         p.write_bytes(_tiny_glb(js))
-        import probe_glb as pg
+        from diagnostics.probes import probe_glb as pg
         g = pg.load_glb_json(str(p))
         assert g["asset"]["version"] == "2.0"
         old = sys.argv
-        sys.argv = ["probe_glb.py", "--", str(p)]
+        sys.argv = ["diagnostics/probes/probe_glb.py", "--", str(p)]
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):

@@ -564,14 +564,14 @@ def main(argv=None) -> int:
     _sem_opt = semantic_cli_options(o)
     if _sem_opt["requested"]:
         global CUFF_Z, CUFF_X, SEMANTIC
-        import assetrules
+        from tools.rig import assetrules
         _r = assetrules.load(_sem_opt["rules"])
         if _r:
             SEMANTIC = _r["semantic"]
             _c = _r["regions"]["cuff"]
             CUFF_Z, CUFF_X = tuple(_c["z"]), _c["abs_x"]
         sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
-        import reportlib
+        from infrastructure.reports import reportlib
         reportlib.emit("BIND_AUDIT", sem, _sem_opt["out"], limit=None)
         return 0 if sem["verdict"] == "OK" else 2
 

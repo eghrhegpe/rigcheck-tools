@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-from readout_audit import audit_one  # noqa: E402
+from readout.readout_audit import audit_one  # noqa: E402
 
 
 def write(doc):

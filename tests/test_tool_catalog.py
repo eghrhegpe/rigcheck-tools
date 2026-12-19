@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import docgen
+from infrastructure.docs import docgen
 import registry
-import rule_contract
+from infrastructure.lint import rule_contract
 import toollint
 
 

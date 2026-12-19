@@ -16,7 +16,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-import clayqa as C  # noqa: E402
+from tools.viewer import clayqa as C  # noqa: E402
 
 
 def _png(mask, name):

@@ -18,7 +18,7 @@ def test_non_arm_roles_stay_torso_only():
 def test_bones_argument_only_clips_to_armature():
     p = pp.probes_for("accessory_sleeve", bones={"DEF-spine.003", "DEF-upper_arm.L"})
     assert p == ("DEF-spine.003", "DEF-upper_arm.L")
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

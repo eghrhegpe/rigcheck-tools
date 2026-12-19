@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import dep_meta as D  # noqa: E402
+from diagnostics.probes import dep_meta as D  # noqa: E402
 
 ROWS = [{"f": 1, "depth": 0.0, "n": 0}, {"f": 2, "depth": 4.473, "n": 12}]
 SHA = "a" * 64

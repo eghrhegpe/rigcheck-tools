@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "part"))
 
 from core import si_geom  # noqa: E402
-import selfint_true_depth as TD  # noqa: E402
+from mesh import mesh_selfint_true_depth as TD  # noqa: E402
 
 
 # 外向立方体：mm 坐标（模型单位是米 → 乘 0.001 写入）
@@ -315,7 +315,7 @@ class T(unittest.TestCase):
         self.assertIn("evidence_count_mismatch", meta["incomplete_reasons"])
 
     def test_cached_evidence_needs_matching_obj_fingerprint(self):
-        import self_intersect
+        from tools.geometry import self_intersect
         p = self._obj_with([(10, 10, 10), (30, 10, 10), (10, 30, 10)], [(9, 10, 11)])
         report = self_intersect.check_file(p, max_candidates=None, max_report=10000)
         self.assertEqual(report["src_sha16"], TD._sha16(p))
@@ -605,7 +605,7 @@ class T(unittest.TestCase):
                 self.assertEqual("UNVERIFIED" if p == untrusted else "OK", check["exec"])
 
     def test_area_depth_fallback_budget_and_bad_shell_evidence(self):
-        import g1gate
+        from tools.gate import g1gate
 
         indices = np.array([0, 0, 1, 1, 2])
         unsafe = TD._shells_with_bad_depth_evidence({"evidence": [

@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import doc_scale  # noqa: E402
+from infrastructure.docs import doc_scale  # noqa: E402
 
 
 def _w(p: Path, text: str) -> None:
@@ -85,12 +85,14 @@ class RatchetTest(unittest.TestCase):
     def test_untracked_doc_ignored_in_git_repo(self):
         repo = Path(tempfile.mkdtemp())
         (repo / "docs").mkdir()
-        _w(repo / "docs" / "a.md", "# a\n\n> 服役：现役\n")
+        tracked = "docs/正式 文档.md"
+        _w(repo / tracked, "# a\n\n> 服役：现役\n")
         _w(repo / "docs" / "wip.md", "# wip\n" * 60)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        subprocess.run(["git", "add", "docs/a.md"], cwd=repo, check=True)
+        self.assertEqual(doc_scale.scan(repo), {})  # 空索引不能退回扫描全盘。
+        subprocess.run(["git", "add", tracked], cwd=repo, check=True)
         s = doc_scale.scan(repo)
-        self.assertIn("docs/a.md", s)
+        self.assertIn(tracked, s)
         self.assertNotIn("docs/wip.md", s)
 
     def test_shrink_passes(self):

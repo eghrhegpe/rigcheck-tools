@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import layout_audit as la  # noqa: E402
+from tools.gate import layout_audit as la  # noqa: E402
 
 
 def _touch(p: Path, data: bytes = b"x") -> None:

@@ -28,7 +28,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import riglib  # noqa: E402
-import refintake  # noqa: E402
+from tools.asset import refintake  # noqa: E402
 
 
 def _mk_image(path: Path, color=(200, 50, 50), cx=512, size=1024):

@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import manifest as M
+from tools.asset import manifest as M
 
 FAIL, N = [], []
 

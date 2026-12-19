@@ -30,8 +30,8 @@ def test_read_json_dict_cases():
 
 
 def test_doc_lints_bind_shared_loader():
-    import doc_scale
-    import term_lint
+    from infrastructure.docs import doc_scale
+    from infrastructure.lint import term_lint
     assert doc_scale.read_json_dict is proc_io.read_json_dict
     assert term_lint.read_json_dict is proc_io.read_json_dict
 

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import judge_sources as JS  # noqa: E402
+from tools.weight import judge_sources as JS  # noqa: E402
 
 FIXTURE = {
     "verdict": "FAIL",
@@ -69,7 +69,7 @@ class GateSource(unittest.TestCase):
         self.assertNotIn("G1", JS.GATE_SIG)     # 分件不均没有现成动作，不许硬塞
 
     def test_every_gate_sig_has_route(self):
-        import repair_router as R
+        from tools.weight import repair_router as R
         sigs = R.table()["signatures"]
         for gate, sig in JS.GATE_SIG.items():
             self.assertIn(sig, sigs, "闸 %s 映射到 %s，但路由表没有这条签名" % (gate, sig))

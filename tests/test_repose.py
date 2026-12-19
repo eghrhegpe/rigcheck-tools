@@ -136,7 +136,7 @@ class ShimTest(unittest.TestCase):
         from pathlib import Path
         if not _os.path.exists(self.BPY_PYTHON):
             self.skipTest(f"没有带 bpy 的解释器（{self.BPY_PYTHON}）；设 BPY_PYTHON 或装 bpyenv")
-        shim = Path(__file__).resolve().parent.parent / "blender_shim.py"
+        shim = Path(__file__).resolve().parent.parent / "tools" / "rig" / "blender_shim.py"
         with tempfile.TemporaryDirectory() as d:
             s = Path(d) / "s.py"
             s.write_text("import sys; print('ARGV', sys.argv)\n"

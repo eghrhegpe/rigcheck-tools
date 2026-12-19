@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import dupfunc_scan as D
+from infrastructure.lint import dupfunc_scan as D
 
 DOC = HERE.parent / "docs" / "1204-重复收敛台账_2026-12-11.md"
 
@@ -113,7 +113,7 @@ def test_doc_problem_no_marker():
 
 
 def test_cli_check_rc():
-    r = subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check"],
+    r = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
                        cwd=HERE, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "错误 0" in r.stdout
@@ -378,7 +378,8 @@ def _mini_repo(tmp_path):
     """最小可审仓：只有扫描器 + 空台账，避免依赖真仓 1900 个文件。"""
     import shutil
 
-    shutil.copy(HERE / "dupfunc_scan.py", tmp_path / "dupfunc_scan.py")
+    (tmp_path / "infrastructure" / "lint").mkdir(parents=True, exist_ok=True)
+    shutil.copy(HERE / "infrastructure" / "lint" / "dupfunc_scan.py", tmp_path / "infrastructure" / "lint" / "dupfunc_scan.py")
     (tmp_path / "topo_uf_sites.json").write_text(
         '{"schema": 1, "sites": [], "notes": {}}', encoding="utf-8")
     subprocess.run(["git", "init", "-q", "."], cwd=tmp_path, check=True)
@@ -386,7 +387,7 @@ def _mini_repo(tmp_path):
 
 
 def _ufcheck(root, *args):
-    return subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check", *args],
+    return subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check", *args],
                           cwd=str(root), capture_output=True, text=True)
 
 
@@ -434,7 +435,7 @@ root=$(git rev-parse --show-toplevel)
 log="$root/skips.log"
 python3 "$root/hooks_bl.py" pre --root "$root" --log "$log" >/dev/null 2>&1
 if [ "${SKIP_PRECOMMIT:-0}" != "1" ]; then
-  python3 "$root/dupfunc_scan.py" --uf-ledger check --index >/dev/null 2>&1 || {
+  python3 "$root/infrastructure/lint/dupfunc_scan.py" --uf-ledger check --index >/dev/null 2>&1 || {
     python3 "$root/hooks_bl.py" post --root "$root" --log "$log" >/dev/null 2>&1
     exit 4
   }
@@ -494,7 +495,7 @@ def test_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
 
     # CI 等价：对提交树独立扫一遍 → 必须红
     tree = _tree_of_head(d, tmp_path / "ci_tree")
-    r = subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check"],
+    r = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
                        cwd=str(tree), capture_output=True, text=True)
     assert r.returncode != 0, r.stdout
     assert "bad2.py::g.find" in r.stdout, r.stdout
@@ -508,6 +509,6 @@ def test_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
     }
     led["notes"]["bad2.py::g.find"] = dict(led["notes"]["bad.py::f.find"])
     (tree / "topo_uf_sites.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
-    r2 = subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check"],
+    r2 = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
                         cwd=str(tree), capture_output=True, text=True)
     assert r2.returncode == 0, r2.stdout

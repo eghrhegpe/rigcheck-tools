@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import status_scan as ss  # noqa: E402
+from infrastructure.registry import status_scan as ss  # noqa: E402
 
 ASSET = "千恋万花-丛雨"
 ARCH = "绑定成品/_待分线（无服装token）"

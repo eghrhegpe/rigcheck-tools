@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import import_smoke as ism  # noqa: E402
+from infrastructure.ci import import_smoke as ism  # noqa: E402
 
 HERE = Path(__file__).resolve().parent.parent
 

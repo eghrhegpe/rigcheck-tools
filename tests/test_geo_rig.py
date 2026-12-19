@@ -82,7 +82,7 @@ class DeliveryFacingTest(unittest.TestCase):
     """
 
     def test_four_fronts_to_plus_y(self):
-        from axis_guard import rotate_xy
+        from tools.gate.axis_guard import rotate_xy
         for f in ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)):
             deg = g.canon_deg_for_delivery(f)
             self.assertIsNotNone(deg)

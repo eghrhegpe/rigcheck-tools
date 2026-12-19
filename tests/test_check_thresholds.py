@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import check_thresholds as ct  # noqa: E402
+from infrastructure.lint import check_thresholds as ct  # noqa: E402
 
 
 def _hit(raw, const=False, lit=False):

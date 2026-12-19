@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import tool_registry as tr  # noqa: E402
+from infrastructure.registry import tool_registry as tr  # noqa: E402
 
 
 def _fake(root: Path, files: dict[str, str]) -> Path:
@@ -104,7 +104,7 @@ def test_hints_match_gate_semantics():
         here = _fake(root, {"test_hint_case.py": "print(1)\n"})
         tool_stems, refs = tr._stems(here)
         assert toollint.has_entry("test_hint_case", refs, tool_stems), "test_* 路径与闸门口径不一致"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def _run() -> int:

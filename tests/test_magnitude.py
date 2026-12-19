@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from magnitude import collect, REGRESS_RATIO  # noqa: E402
+from infrastructure.reports.magnitude import collect, REGRESS_RATIO  # noqa: E402
 
 FAILS = []
 

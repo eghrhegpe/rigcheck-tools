@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import edge_metrics as em
+from tools.viewer import edge_metrics as em
 
 
 class TestClassify(unittest.TestCase):

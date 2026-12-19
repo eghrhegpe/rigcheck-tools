@@ -31,7 +31,7 @@
    同页被判成相反结论；改成绝对后前端仍有镜像，只改一边就是复发口子。
 10. **可疑件判据镜像**（`docs/707`）：`configs.js` 的 `FLAG_SPEC` 与 `rigcheck_util.FLAG_SPEC`
    逐字段相等（code/name/tokens/action/rank，且顺序一致）。
-11. **manifest refs 入口保全**（2026-12-01）：`manifest.py --ref-view/--ref-art` 只许改 `refs`；
+11. **manifest refs 入口保全**（2026-12-01）：`tools/asset/manifest.py --ref-view/--ref-art` 只许改 `refs`；
    实测单跑一次就把 `bind: ok→-`、`files.blend/glb` 指针清 null、`geometry/rig/checks` 整段洗掉。
    本闸在临时 fixture 上真跑该入口，逐键比对非 refs 段；同时要求「裸重建」与「refs 混重建参数」都拒绝。
 12. **未绑定名字**（2026-12-02）：脚本里「只被读取、整个文件从未绑定」的名字即硬失败。
@@ -84,7 +84,7 @@ from proc_io import read_json, run_capture, git_argv, git_run, py_argv  # noqa: 
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 import ast
-import fastast
+from tools.animation import fastast
 
 import os
 import re
@@ -183,7 +183,7 @@ def _facts_get(tag, key, sig, mtime_ns, gc=None):
     if abs(time.time_ns() - mtime_ns) < _RACY_NS:
         return None
     if gc is None:
-        import gate_cache as gc
+        from infrastructure.ci import gate_cache as gc
     return gc.facts_get(tag, key, sig)
 
 
@@ -192,7 +192,7 @@ def _facts_put(tag, key, sig, mtime_ns, val, gc=None):
     if abs(time.time_ns() - mtime_ns) < _RACY_NS:
         return
     if gc is None:
-        import gate_cache as gc
+        from infrastructure.ci import gate_cache as gc
     gc.facts_put(tag, key, sig, val)
 
 
@@ -259,7 +259,10 @@ def _script_refs(here: Path):
     _pd = here / "probes"
     if _pd.is_dir():
         _roots += sorted(_pd.glob("*.py"))
-    import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
+    # manifest 声明的分层目录（infrastructure/…）：搬迁后的治理件同样会引用根级
+    # 公共层与彼此；漏扫会让「有引用」变成「未收编新增」或「生产扇入腰斩」。
+    _roots += registry.layered_script_paths(here)
+    from infrastructure.ci import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
     for p in _roots:
         if p.name == "__init__.py":
             continue
@@ -284,7 +287,7 @@ def _mentions_of(p: Path, gate_cache) -> set:
         st = None
     sig = (st.st_mtime_ns, st.st_size) if st else None
     if sig is not None:
-        hit = gate_cache.facts_get("toollint_mentions_v2", rel, sig)
+        hit = gate_cache.facts_get("toollint_mentions_v3", rel, sig)
         if hit is not None:
             return set(hit)
     t = p.read_text(encoding="utf-8", errors="replace")
@@ -294,9 +297,11 @@ def _mentions_of(p: Path, gate_cache) -> set:
     for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+(?:\(\s*)?([A-Za-z0-9_]+|\*)", t, re.M):
         mentioned.add(_m.group(1).split(".")[-1])
         mentioned.add(_m.group(2))
-    mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
+    # 字面量引用：既认根级裸名 `"x.py"`，也认分层后的相对路径 `"diagnostics/probes/x.py"`；
+    # 分层目录里搬迁后的脚本靠后者维持「有入口」口径（2026-12-19）。
+    mentioned |= set(re.findall(r'["\'](?:[A-Za-z0-9_.-]+/)*([A-Za-z0-9_]+)\.py["\']', t))
     if sig is not None:
-        gate_cache.facts_put("toollint_mentions_v2", rel, sig, sorted(mentioned))
+        gate_cache.facts_put("toollint_mentions_v3", rel, sig, sorted(mentioned))
     return mentioned
 
 
@@ -361,7 +366,7 @@ def _entry_kind(here: Path, stem: str) -> str:
         st = path.stat()
     except OSError:
         return "missing"
-    import gate_cache
+    from infrastructure.ci import gate_cache
     key = str(path.resolve())
     sig = (st.st_mtime_ns, st.st_size)
     got = _facts_get("entry_kind_v2", key, sig, st.st_mtime_ns, gate_cache)
@@ -454,12 +459,12 @@ def scan_provenance(here: Path) -> dict:
     口径单源在 `provenance.count`（2026-12-13 收口）：fast 层扫的是
     `ls-files` ∪ `ls-files -o`，CI 检出后后者恒为空，同一读数在两边不同。
     """
-    import provenance as _pv
+    from diagnostics.probes import provenance as _pv
     return _pv.count(here, "*.py")
 
 
 def provenance_label(r: dict) -> str:
-    import provenance as _pv
+    from diagnostics.probes import provenance as _pv
     return _pv.count_label(r)
 
 
@@ -493,7 +498,7 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
         res["skipped"] = "无 run.py：冻结名单不适用于外来树"
         return res
     try:
-        from scripts_root_baseline import FROZEN
+        from infrastructure.ci.scripts_root_baseline import FROZEN
     except Exception as e:  # noqa: BLE001
         res["error"] = f"无法 import scripts_root_baseline：{e}"
         return res
@@ -534,7 +539,7 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
     return res
 
 
-from gate_rc import CheckUnavailable  # noqa: E402  单源：gate_rc（本文件不再自建同类）
+from tools.gate.gate_rc import CheckUnavailable  # noqa: E402  单源：gate_rc（本文件不再自建同类）
 
 
 def _buckets(here: Path, scripts):
@@ -567,7 +572,7 @@ def _buckets(here: Path, scripts):
 
 def _index_repair(canonical: bool) -> str:
     if canonical:
-        return "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
+        return "在工具仓跑 python3 infrastructure/inventory/script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
     return "在主仓跑 python3 _rigcheck/run.py table --write 并提交更新后的索引"
 
 
@@ -695,7 +700,7 @@ def check_def_drift(here: Path):
             files += sorted((here / sub).glob("*.py"))
     # 2026-12-17：按 (mtime_ns, size) + racy 守卫挂 facts 缓存；AST parse + walk 实测
     # 3~6s（含全量读盘），文件没改就复用上次算出的顶层 def/class 签名表。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     for f in files:
         rel = str(f.relative_to(here))
         try:
@@ -759,7 +764,7 @@ def check_rc_wording(here: Path):
     bad = []
     files = sorted(here.glob("*.py")) + sorted((here / "core").glob("*.py")) if (here / "core").is_dir() else sorted(here.glob("*.py"))
     # 2026-12-17：读全根级 591 件≈1.5s；按文件挂 racy 缓存（命中只 stat，不读）。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     for f in files:
         try:
             st = f.stat()
@@ -803,7 +808,7 @@ def check_entry_convention(here: Path, only=None):
     cand = [here / n for n in sorted(only)] if only is not None else sorted(here.glob("*.py"))
     # 2026-12-17：读 591 个根级脚本≈1.3s（本机单次 open ~2ms）。按文件挂 racy 缓存，
     # 未改文件只花 stat 费。判据不变。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     _pending = []
     for p in cand:
         if p.name == "toollint.py" or not p.is_file():
@@ -1001,7 +1006,7 @@ def check_stdio_guard(here: Path, only=None):
     Blender 侧脚本（import bpy）不在名单里：它们的输出走 Blender 自己的 stdio。"""
     hits = []
     # 2026-12-17：同 rc-wording，读全根级 591 件；按文件挂 racy 缓存，命中不读盘。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     _dirty = False
     for p in sorted(here.glob("*.py")):
         if p.name == "toollint.py":
@@ -1064,11 +1069,11 @@ def check_tools_registry(root: Path, here: Path):
         if not (here / m["file"]).is_file():
             res["missing"].append(f"{name} → {m['file']}")
 
-    run_py = here / "run.py"
+    run_py = here / "infrastructure" / "registry" / "cli_parser.py"
     # 子命令表的唯一实现在 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
     # 不认连字符 → `rebuild-lian` 这种真子命令被判成「不是子命令」，而 run.py 里另一份
     # 正则的写法还不一样。两份判据互相打脸时，红绿都不再是信息。
-    import subcommands
+    from infrastructure.registry import subcommands
     for name, m in tools.items():
         ok, why = subcommands.check(m.get("entry"), run_py)
         if not ok:
@@ -1100,7 +1105,7 @@ def check_tools_registry(root: Path, here: Path):
             if other != stem and len(other) >= 4 and (stem.startswith(other) or other.startswith(stem)):
                 res["dup_candidates"].append(f"{stem}（疑似 {other} 的变体/副本）")
                 break
-    import gate_cache
+    from infrastructure.ci import gate_cache
     gate_cache.facts_flush()
     return res
 
@@ -1282,7 +1287,7 @@ def check_family_health(here: Path):
     if not files:
         return res
     import ast as _ast
-    import gate_cache
+    from infrastructure.ci import gate_cache
     BOOT = "import os as _os, sys as _sys"
     abs_to_rel = {}
     pending = []
@@ -1997,13 +2002,13 @@ def check_outfit_source_alignment(here: Path):
     两种写法都认，负向判据（g.primary 退档）仍全文禁。
     """
     bad = []
-    ss = (here / "status_scan.py").read_text(encoding="utf-8")
+    ss = (here / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
     vs = (here / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
     js_files = [here / "defect_viewer" / "app.js"]
     js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
     js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())
     if 'files.get("primary_outfit")' not in ss:
-        bad.append(("status_scan.py", "不再读 files.primary_outfit",
+        bad.append(("infrastructure/registry/status_scan.py", "不再读 files.primary_outfit",
                     "恢复 rec['primary_outfit'] 的显式声明优先"))
     if 'declared_outfit = (aj.get("files") or {}).get("primary_outfit")' not in vs:
         bad.append(("viewer_serve.py", "_refimgs 未接回 files.primary_outfit",
@@ -2028,7 +2033,7 @@ def check_manifest_ref_surgical(here: Path):
     import sys
     import tempfile
 
-    mp = here / "manifest.py"
+    mp = here / "tools/asset/manifest.py"
     if not mp.is_file():
         return None                      # 单独 checkout 工具仓且缺文件时跳过
     base = {
@@ -2162,13 +2167,12 @@ def check_unbound_names(here: Path, only=None):
     循环换成 `riglib.nla_add()`，赋值 `fr = act.frame_range` 随循环一起删了，紧跟的 print 还在读
     `fr` → 该公共脚本当天起一跑即崩，而 `py_compile` 与此前 11 条规则全绿（语法没错，只是名字没绑）。
     `docs/136` §五 写了「改公共脚本先跑 9 件对拍」却没闸兜着，收敛时没人重跑。
-    口径与假阳性控制见 `unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
+    口径与假阳性控制见 `diagnostics/probes/unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
 
     `only` = 只判这些文件名（pre-commit 的 staged 集）；返回 (文件, 行号, 「名字  |  片段」)，
     与 run_fast 里其余行级规则同形（`_new_hits` 按 (文件, 行号) 取本次新增）。
     """
-    import unbound_scan
-
+    from diagnostics.probes import unbound_scan
     hits = []
     # 视野口径与 toollint_rules._scan 同一开关：默认根级（钩子按文件名判本次），
     # `TOOLLINT_SCOPE=all` 递归到子目录（2026-12-12；子目录里 490 个文件曾在视野外）。
@@ -2191,8 +2195,8 @@ def check_unbound_names(here: Path, only=None):
 
 # 渲染口径三消费者（2026-12-03 收口：口径单源 render_common.py，`1007`）
 # 每条都是盘上相对路径（族目录化后必须带前缀，否则判据读不到文件 → 报「不在盘」）
-RENDER_CONSUMERS = ("view_compare.py", "mesh/mesh_render.py", "shot/shot_turnaround.py", "section/section_compare.py",
-                     "stretch_view.py", "riglib.py")
+RENDER_CONSUMERS = ("view/view_compare.py", "mesh/mesh_render.py", "shot/shot_turnaround.py", "section/section_compare.py",
+                     "tools/viewer/stretch_view.py", "riglib.py")
 # 不许在消费者脚本里内联再抄的光照/相机赋值（值域=render_common 的两套 setup + create_ortho_cam）
 RENDER_INLINE_PATTERNS = [
     re.compile(r"\.render\.engine\s*="),
@@ -2218,7 +2222,11 @@ def check_render_common_mirror(here: Path):
     不归本闸管；以后新增渲染消费者就往 RENDER_CONSUMERS 里加。
     返回漂移列表；render_common.py 本体缺失同样算漂移（防删单源退回各自内联）。
     """
-    rc_file = here / "render_common.py"
+    try:
+        import registry as _reg
+        rc_file = Path(_reg.script_file(here, "render_common"))
+    except Exception:  # noqa: BLE001
+        rc_file = here / "render_common.py"
     if not rc_file.is_file():
         if not (here / "run.py").exists():
             return Skipped("无 run.py 且无 render_common.py：口径单源契约不适用")
@@ -2234,7 +2242,7 @@ def check_render_common_mirror(here: Path):
             bad.append(f"{name} 不在盘（登记在册的口径消费者）")
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
-        if "import render_common" not in text:
+        if not any(k in text for k in ("import render_common", "from tools.viewer import render_common", "from tools.viewer.render_common import")):
             bad.append(f"{name} 未 import render_common（口径脱源）")
         for i, ln in enumerate(text.splitlines(), 1):
             s = ln.strip()
@@ -2387,7 +2395,7 @@ def check_reports_root_growth(root: Path):
     rep = reports_root(effective_tool_root(root))
     if not rep.exists():
         return None
-    import reports_root_baseline as rb
+    from infrastructure.ci import reports_root_baseline as rb
     # 点开头的仓库基建件（.gitignore 等）不算散件——账仓分家后 reports/ 自带仓库文件
     names = {p.name for p in rep.iterdir() if p.is_file() and not p.name.startswith(".")}
     # 名单缺项：**运行时产物不计**。检查脚本（v3d_check / vmode_check / vtabs_config_check /
@@ -2412,7 +2420,7 @@ def check_readout_fingerprints(here: Path):
     """
     import fnmatch
     import json as _json
-    import readout_fp_baseline as fpb
+    from readout import readout_fp_baseline as fpb
     rep = here / "reports"
     if not rep.is_dir():
         return None
@@ -2483,7 +2491,7 @@ def check_accounts_missing(here: Path):
     # 口径单源（2026-12-09，D11）：与 `run.py ledger` 同一份读数。原先这里自算一遍
     # （ls-files 全表 + 逐个 exists），ledger 又用 `ls-files --deleted`——两处实现同一判据，
     # 实测两边 14 件同集，但不能保证以后还同集（正是 fastast / docs_lint 收口的同一种病）。
-    import ledger
+    from infrastructure.reports import ledger
     s = ledger.scan(rep)
     if not s.get("ok"):
         return None
@@ -2498,7 +2506,7 @@ def main_rc(root: Path, here: Path, runner=None) -> int:
     历史坑：判据内部抛异常 → 进程 traceback 退出，rc=1；而 rc=1 的语义是「有违规」。
     于是"检查器自己没跑成"被读成"代码有问题"，人去改的是被检查的代码。
     """
-    import gate_rc
+    from tools.gate import gate_rc
     return gate_rc.run_guarded(lambda: (runner or run)(root, here))
 
 
@@ -2515,7 +2523,7 @@ def _prof_wrap() -> None:
     2026-12-13 实测账单：three_cache 14.1s / tools_registry 7.6s / blender_bypass 5.7s /
     readout_abs_paths 5.5s / blender_dep 4.3s / scan_stats 4.1s，总 90.9s。
     """
-    import toollint_rules as _tr
+    from infrastructure.lint import toollint_rules as _tr
 
     def mk(f, n):
         def wrapped(*a, **k):
@@ -2584,7 +2592,7 @@ STOCK_RULE_SPECS = (
 
 def _emit_stock_rules(here: Path, rc: int) -> int:
     """跑 STOCK_RULE_SPECS 中的规则并按其模板打印（命中新增 → rc=1）。"""
-    import toollint_rules as trules
+    from infrastructure.lint import toollint_rules as trules
     for spec in STOCK_RULE_SPECS:
         res = getattr(trules, spec["check"])(here)
         new = res.get("new") or []
@@ -2996,7 +3004,7 @@ def run(root: Path, here: Path) -> int:
     # 证据类豁免（readout_abs_baseline）：日志原文 / 台账叙述里的绝对路径不可相对化，
     # 名单内算存量、名单外算新增；名单里已消失的条目点名要求删掉（不留死名单）。
     try:
-        import readout_abs_baseline as rab
+        from readout import readout_abs_baseline as rab
         frozen = set(rab.FROZEN)
     except ImportError:
         frozen = set()
@@ -3005,7 +3013,7 @@ def run(root: Path, here: Path) -> int:
     if new_abs:
         rc = 1
         print(f"× 读数里含「仓内绝对路径」新增 {len(new_abs)} 份（换机即废；写侧走 "
-              f"rigcheck_util.repo_rel，存量用 relocate_paths.py --write，`217`）：")
+              f"rigcheck_util.repo_rel，存量用 tools/rig/relocate_paths.py --write，`217`）：")
         for rel, ln, seg in new_abs[:15]:
             print(f"   - {rel}:{ln}  …/{seg}")
         if len(new_abs) > 15:
@@ -3105,8 +3113,8 @@ def run(root: Path, here: Path) -> int:
     # ── 规则 18–23：R38 审计派生规则组（实现体 toollint_rules.py；存量按文件计数冻结）──
     # 为什么按「文件计数」而不是逐行白名单：行号会随无关编辑漂移，逐行名单一漂就误报
     # 「新增」；计数只拦「同一文件里这类写法又变多了」。实际 < 允许 ⇒ 提示下调名单。
-    import toollint_rules as trules
-    import toollint_rules_baseline as trbase
+    from infrastructure.lint import toollint_rules as trules
+    from infrastructure.lint import toollint_rules_baseline as trbase
     r38 = [
         ("exit-code", "SystemExit(字符串) 的退出码是 1，而 run.py 只拦 rc≥2（deliver 会假绿）",
          trules.check_exit_code_contract(here)),
@@ -3163,7 +3171,7 @@ def run(root: Path, here: Path) -> int:
     # ── 规则 25：写死资产名（按**字面量**冻结，docs/1017 §七）──
     # 不用「每文件 N 处」的总数口径：名字表从 status 派生，数据一改名，存量代码的旧字面量
     # 会突然多匹配一个名字，总数就变——会对着一行没动过的代码报红（实测 obj_facing 的「和服」注记）。
-    import name_lint_baseline as nlbase
+    from infrastructure.lint import name_lint_baseline as nlbase
     hl = trules.check_hardcoded_asset_name(here)
     new_h, gone_h = trules.name_lint_verdict(hl, nlbase.FROZEN)
     if new_h:
@@ -3271,7 +3279,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
             print("   - " + s)
     print(f"toollint(fast)/stdio-guard：{len(stdio)}")
 
-    import toollint_rules as trules
+    from infrastructure.lint import toollint_rules as trules
     rules = [
         # 收敛时「删了赋值/import，留下消费」是本仓最高频的真 bug 形状（12-02 `fr`、12-09 `out`、
         # 12-11 `_stretch` / `riglib.*` 七处）。以前它只在全量 toollint 里报 15 条存量、
@@ -3340,7 +3348,7 @@ def _prune_text(src: str, block, key: str, value):
     `block == "x.py"` → 只动那个文件块里的 `"literal": N`。
 
     **必须支持单行内联块**：`name_lint_baseline` 里就有
-    `"repack_scale_probe.py": {"千恋万花-鞍马小春": 1, "常服": 1, ...},`
+    `"diagnostics/probes/repack_scale_probe.py": {"千恋万花-鞍马小春": 1, "常服": 1, ...},`
     ——第一版按「一行一条」写，对这类块**静默 no-op**（剪了 6 条却一条没落地），
     正是本项目反复出现的「工具说做了、其实没做」。所以这里返回 `hit`，调用方必须核对。
     """
@@ -3495,7 +3503,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         + "".join(f"- `{n}`\n" for n in moved), encoding="utf-8")
 
     # 名单：把「有引用」的写进 FROZEN，理由随条目写
-    base = here_path = Path(__file__).resolve().parent / "reports_root_baseline.py"
+    base = here_path = Path(__file__).resolve().parent / "infrastructure" / "ci" / "reports_root_baseline.py"
     src_text = base.read_text(encoding="utf-8")
     tail = "])"
     assert src_text.rstrip().endswith(tail), "名单文件尾部不是 ])"
@@ -3535,40 +3543,40 @@ def prune_baselines(here: Path, write: bool = False) -> int:
 
     # ① 根级脚本冻结名单：文件已不在盘
     try:
-        import scripts_root_baseline as srb
+        from infrastructure.ci import scripts_root_baseline as srb
         scripts = set(_scripts(here))
         gone = sorted(set(srb.FROZEN) - scripts)
         for stem in gone:
-            edits.append((here / "scripts_root_baseline.py", None, stem, None,
+            edits.append((here / "infrastructure" / "ci" / "scripts_root_baseline.py", None, stem, None,
                           f"根级脚本已不在盘：{stem}"))
     except Exception as e:  # noqa: BLE001
         print(f"· scripts_root_baseline 跳过：{e}")
 
     # ② 写死资产名：字面量已消失 / 次数变少
     try:
-        import name_lint_baseline as nlbase
-        import toollint_rules as _tr
+        from infrastructure.lint import name_lint_baseline as nlbase
+        from infrastructure.lint import toollint_rules as _tr
         hits = _tr.check_hardcoded_asset_name(here)
         _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
         from collections import Counter
         actual = Counter((f, lit) for f, _no, _n, lit in hits)
         for f, lit in gone_h:
             n = actual.get((f, lit), 0)
-            edits.append((here / "name_lint_baseline.py", f, lit, n or None,
+            edits.append((here / "infrastructure" / "lint" / "name_lint_baseline.py", f, lit, n or None,
                           f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
     except Exception as e:  # noqa: BLE001
         print(f"· name_lint_baseline 跳过：{e}")
 
     # ③ 静默吞异常：名单值可下调
     try:
-        import toollint_rules_baseline as trb
-        import toollint_rules as _tr
+        from infrastructure.lint import toollint_rules_baseline as trb
+        from infrastructure.lint import toollint_rules as _tr
         hit2 = _tr.check_silent_broad_except(here)
         from collections import Counter
         per = Counter(h[0] for h in hit2)
         for fname, cap in list((trb.STOCK.get("silent-broad-except") or {}).items()):
             if per.get(fname, 0) < cap:
-                edits.append((here / "toollint_rules_baseline.py", "silent-broad-except",
+                edits.append((here / "infrastructure" / "lint" / "toollint_rules_baseline.py", "silent-broad-except",
                               fname, per.get(fname, 0) or None,
                               f"{fname}: {cap} → {per.get(fname, 0)}"))
     except Exception as e:  # noqa: BLE001
@@ -3621,7 +3629,7 @@ TREE_RULES = [
 
 
 def _tr():
-    import toollint_rules
+    from infrastructure.lint import toollint_rules
     return toollint_rules
 
 
@@ -3820,7 +3828,7 @@ def check_hook_integrity(here: Path) -> dict:
     2026-12-13：core.hooksPath=.githooks 而装到 .git/hooks ⇒ 文件在、权限对、
     install 报「已安装」，Git 从没读过。故本规则只认「问 git 得到的有效目录」。
     """
-    import hook_integrity_check as _hic
+    from infrastructure.lint import hook_integrity_check as _hic
     # hook 属于**这个仓**（_rigcheck 自己是独立 git 根），不是主仓。
     # 主仓的 core.hooksPath 是它自己的事，不由本规则代管。
     st = _hic.static_check(here, names=("pre-push",))
@@ -3849,7 +3857,7 @@ def check_guard_wiring(here: Path) -> dict:
     # 2026-12-17：整份语料（全仓 tracked py 读入内存）随文件数线性变慢（1.8~4.4s）。
     # 用「路径+大小+mtime_ns」摘要作整规则缓存键：任一被读文件变了/增删了就重算，
     # 否则直接复用上次结果。键里带仓根绝对路径，临时测试仓互不串味。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     import time as _time
     _wkey = str(here.resolve())
     _chunks = [_wkey]
@@ -3931,7 +3939,7 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     rc：0 合格 / 1 有违规 / 2 没判成（含「契约登记了但没接上」）。
     """
-    import rule_contract
+    from infrastructure.lint import rule_contract
     names = sorted(rule_contract.fast_rules() if tier == "fast"
                    else set(rule_contract.RULES))
     orphan = [n for n in names if n not in _TIER_TAG]
@@ -3944,7 +3952,7 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     # 判定输入可信性：扫前/扫后各取一次收据。扫描期间工作树变了 ⇒ 结果不可信。
     # 边界：前后相同**不证明**没发生过「改了又改回」；本检查叫 stability，不叫 atomic。
-    import workspace_stability_check as _wsc
+    from tools.gate import workspace_stability_check as _wsc
     _t1 = _time.perf_counter()
     import registry
     if registry.catalog_applies(here):

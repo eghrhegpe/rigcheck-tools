@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # -P 加载�
 import os
 
 import numpy as np
-from limb_geom import side_of
+from tools.geometry.limb_geom import side_of
 from proc_io import git_text_raw, read_json, run_capture, git_argv  # legacy import path
 
 
@@ -438,7 +438,7 @@ def setup_ortho_camera(scene, center, scale, res=900):
     2026-12-09：口径改走 `render_common`（ADR §二十.41）——这 12 行曾是它之前的一版
     「小单源」，与主单源重复；相机/引擎/底色现在只有一处可改。
     """
-    import render_common as rc
+    from tools.viewer import render_common as rc
 
     cam, cd = rc.create_ortho_cam(scene, "ORTHO", reuse=True)
     cd.type = "ORTHO"
@@ -1023,7 +1023,7 @@ def topn_weight(w, vi):
 def load_glb_or_exit(path):
     """容器解析走 glbchunk；不是 GLB 就打一行并 SystemExit(2)（CLI 探针的统一失败语义）。"""
     import sys as _s
-    import glbchunk
+    from tools.glb import glbchunk
     try:
         return glbchunk.load(path)
     except (OSError, ValueError) as e:
@@ -1061,7 +1061,7 @@ def main_arm():
 
 def blender_bin():
     """Blender 可执行文件路径（唯一来源 blender_path.find，不在 PATH 里）。"""
-    import blender_path
+    from infrastructure.registry import blender_path
     return blender_path.find()
 
 

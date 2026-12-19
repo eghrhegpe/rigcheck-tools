@@ -1,0 +1,135 @@
+# AI生成
+"""render_matrix.py — 批量出图：固定机位 + 陷腿顶点红标 + 每格指标，产出可拼图的等比小图
+
+为什么另起一个：之前的出图脚本一次只渲一张、机位随手改，参数一多就没法横向比。
+这里把所有配置塞进一份清单，机位/灯光/分辨率统一，陷腿顶点用红方块标出来，
+文件名带配置名与帧号，拼图交给 tools/viewer/sheet.py。
+
+    blender -b --factory-startup -P render_matrix.py -- manifest.json <outdir> [step=3]
+
+清单格式：[{"blend": "...", "label": "chain6", "angle": 45, "frames": [22,45,90]}, ...]
+"""
+
+import os
+import sys
+
+import addon_utils
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+_HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from core.cli import payload as _argv  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402  读数落盘单源
+from proc_io import read_json  # noqa: E402
+
+a = _argv()
+man_path, outdir = a[0], a[1]
+STEP = 3
+ZCUT_FRAC = 0.685    # 只看裙区（腰以下）——按身高比例，换件不失效
+STEP = int([x.split("=")[1] for x in a if x.startswith("step=")][0]) if any(x.startswith("step=") for x in a) else 3
+os.makedirs(outdir, exist_ok=True)
+man = read_json(man_path)
+addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
+
+from pen.pen_ruler import DIRS, closed, hit_depth  # noqa: E402  穿透唯一尺子（裙侧）
+from core.poke_studio import setup_poke_studio  # noqa: E402
+
+
+rows = []
+for job in man:
+    bpy.ops.wm.open_mainfile(filepath=job["blend"])
+    sc = bpy.context.scene
+    _v = job.get("view", "front")
+    _L = {"front": (-1.2, -1.4, 1.7), "left": (1.5, -0.9, 1.5), "right": (-1.5, -0.9, 1.5),
+          "q34": (-1.0, -1.4, 1.7), "q34l": (1.0, -1.4, 1.7)}.get(_v, (-1.2, -1.4, 1.7))
+    VIEWS = {"front": (0.0, -1.30, 0.46), "left": (1.30, 0.0, 0.46), "right": (-1.30, 0.0, 0.46),
+             "q34": (-0.92, -0.92, 0.52), "q34l": (0.92, -0.92, 0.52), "back": (0.0, 1.30, 0.46)}
+    setup_poke_studio(sc, ortho=float(job.get("ortho", 0.62)), bg=(0.05, 0.05, 0.06, 1),
+                      resolution=(420, 470), light_location=_L,
+                      camera_location=VIEWS.get(_v, VIEWS["front"]),
+                      target_location=tuple(job.get("target", (0.02, 0, 0.45))))
+
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    from tools.gate.units_contract import Landmarks
+    ZCUT = Landmarks.from_scene().z(ZCUT_FRAC)
+    print("UNIT 身高=%.4f 裙区上限 z<%.3f" % (Landmarks.from_scene().height, ZCUT))
+    mk = bpy.data.meshes.new("MARK")
+    mkob = bpy.data.objects.new("MARK", mk)
+    sc.collection.objects.link(mkob)
+    mat = bpy.data.materials.new("MK")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (1, 0.05, 0.05, 1)
+    bsdf.inputs["Emission Color"].default_value = (1, 0.05, 0.05, 1)
+    bsdf.inputs["Emission Strength"].default_value = 2.0
+    mkob.data.materials.append(mat)
+    mkob.hide_render = True
+
+    for f in job["frames"]:
+        sc.frame_set(f)
+        _c = {}
+        for nm in ("tripo_part_1", "tripo_part_2"):
+            _o = bpy.data.objects[nm]
+            _me = bpy.data.meshes.new_from_object(_o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            _P = [_o.matrix_world @ v.co for v in _me.vertices]
+            _c[nm] = (sum(p.x for p in _P) / len(_P), sum(p.y for p in _P) / len(_P), sum(p.z for p in _P) / len(_P))
+        print("LEGC %s f=%d  part1=(%+.3f,%+.3f,%.3f) part2=(%+.3f,%+.3f,%.3f)" % (
+            job["label"], f, *_c["tripo_part_1"], *_c["tripo_part_2"]))
+        bpy.context.view_layer.update()
+        objs = [bpy.data.objects[n] for n in ("tripo_part_1", "tripo_part_2")]
+        trees = [closed(o) for o in objs]
+        pen, dmax, pts = 0, 0.0, []
+        per = {}
+        for nm in ("tripo_part_7", "tripo_part_4"):
+            ob = bpy.data.objects[nm]
+            dg = bpy.context.evaluated_depsgraph_get()
+            me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+            P = [(ob.matrix_world @ v.co).copy() for v in me.vertices]
+            for p in [q for q in P[::STEP] if q.z < ZCUT]:
+                dd = hit_depth(trees, p)
+                if dd > 0:
+                    pen += 1
+                    dmax = max(dmax, dd)
+                    c, dd2 = per.get(nm, (0, 0.0))
+                    per[nm] = (c + 1, max(dd2, dd))
+                    if nm == "tripo_part_7":     # 只标外层荷叶边；part_4 是骨盆桩重叠的固定底噪
+                        pts.append(p)
+        bm = bmesh.new()
+        for p in pts[:600]:
+            bmesh.ops.create_cube(bm, size=0.0045, matrix=Matrix.Translation(p))
+        bm.to_mesh(mk)
+        bm.free()
+        mkob.hide_render = len(pts) == 0
+        name = "%s_s%g_f%03d" % (job["label"], job["angle"], f)
+        sc.render.filepath = os.path.join(outdir, name + ".png")
+        bpy.ops.render.render(write_still=True)
+        # 红块在腿里面，正常渲染看不见；把腿藏掉单渲一张带透明底的标记层，
+        # 之后用 PIL 叠上去，读数才跟图对得上。
+        if pts:
+            for o in objs:
+                o.hide_render = True
+            mkob.hide_render = False
+            sc.render.film_transparent = True
+            sc.render.filepath = os.path.join(outdir, name + "_mk.png")
+            bpy.ops.render.render(write_still=True)
+            sc.render.film_transparent = False
+            mkob.hide_render = True
+            for o in objs:
+                o.hide_render = False
+        rows.append({"file": name + ".png", "label": job["label"], "angle": job["angle"],
+                     "frame": f, "pen": pen * STEP, "depth_mm": round(dmax * 1000, 1),
+                     "pen7": per.get("tripo_part_7", (0, 0))[0] * STEP,
+                     "d7": round(per.get("tripo_part_7", (0, 0))[1] * 1000, 1),
+                     "pen4": per.get("tripo_part_4", (0, 0))[0] * STEP,
+                     "d4": round(per.get("tripo_part_4", (0, 0))[1] * 1000, 1)})
+        print("TILE %-18s pen=%3d(7:%3d/%.1fmm 4:%3d/%.1fmm)" % (
+            name, pen * STEP, per.get("tripo_part_7", (0, 0))[0] * STEP,
+            per.get("tripo_part_7", (0, 0))[1] * 1000,
+            per.get("tripo_part_4", (0, 0))[0] * STEP, per.get("tripo_part_4", (0, 0))[1] * 1000))
+
+write_json(os.path.join(outdir, "tiles.json"), rows, indent=1)
+print("MATRIX_DONE", outdir)

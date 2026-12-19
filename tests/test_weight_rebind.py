@@ -373,7 +373,7 @@ def test_hair_verdict_thresholds():
     assert w.hair_verdict(0.95, 2.27) == "DISTORT"
     assert w.hair_verdict(0.80, 1.16) == "DISTORT"
     assert w.hair_verdict(None, 1.0) == "NA"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

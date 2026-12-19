@@ -1,0 +1,109 @@
+"""tools/viewer/hilite_render.py — 不能用 GUI 时：把可疑顶点涂色，用正交相机渲染前/后/侧三张
+
+    blender -b asset.blend -P tools/viewer/hilite_render.py -- --outdir _rigcheck/reports --tag hilite [--front-axis +Y]
+
+红 = 主导骨 hand.* 且离骨轴 >80mm；蓝 = 主导骨 thigh.* 且离骨轴 >80mm。
+Workbench 引擎 + MATERIAL 颜色（取材质 viewport 色），不需要灯光，几秒出图。
+正面轴按骨架自动判（facing.py，docs/125），--front-axis 可强制，判不出回退 -Y。
+"""
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
+import sys
+
+import bpy
+
+import numpy as np
+from mathutils import Vector
+
+
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from weight.weight_util import dominant, group_names  # noqa: E402
+
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from core.view_cam import aim_at  # noqa: E402
+
+
+from tools.geometry.limb_geom import dominant_seg_dist  # noqa: E402
+from riglib import (mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera,  # noqa: E402
+                    render_still, rest_coords)  # （R9-F3/R14-F5）
+from tools.geometry import facing as facing_mod  # noqa: E402
+from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
+
+
+def main():
+    o = opts()
+    outdir = o.get("outdir", ".")
+    tag = o.get("tag", "hilite")
+    tol = float(o.get("tol", 0.08))
+    print(f"KEYS red={o.get('red', 'hand')} blue={o.get('blue', 'thigh')} tol={tol}")
+    front_axis = o.get("front-axis")   # 可选强制（+X/-X/+Y/-Y）；不给则按骨架自动判
+
+    arm = pick_armature()
+    segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
+
+    # 关键词匹配而非全名：Rigify 件里顶点组叫 DEF-hand.L，写死 "hand.L" 会一个都匹配不到（旧版静默 0）
+    red_keys = [x.strip().lower() for x in str(o.get("red", "hand")).split(",") if x.strip()]
+    blue_keys = [x.strip().lower() for x in str(o.get("blue", "thigh")).split(",") if x.strip()]
+
+    for ob in mesh_children(arm):
+        me = ob.data
+        n = len(me.vertices)
+        co = rest_coords(ob)
+
+        names = group_names(ob)
+        dom = dominant(names, me.vertices)
+        dist = dominant_seg_dist(co, names, dom, segs)
+        far = dist > tol
+        red_idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in red_keys)]
+        blue_idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in blue_keys)]
+        red = far & np.isin(dom, red_idx)
+        blue = far & np.isin(dom, blue_idx)
+        print(f"  {ob.name}: red={int(red.sum())} blue={int(blue.sum())}")
+
+        # 逐顶点上色（此前是「每个面片投票选材质色」：一三角一半可疑整片就变红，边界粗）
+        cols = np.tile(np.array([0.58, 0.58, 0.60], np.float32), (len(dom), 1))
+        cols[blue] = (0.05, 0.30, 1.00)
+        cols[red] = (1.00, 0.03, 0.03)
+        tint_by_vertex([ob], {ob.name: cols})
+
+    lo_all, hi_all = depsgraph_bbox(mesh_children(arm), bpy.context.evaluated_depsgraph_get())
+    center = (lo_all + hi_all) / 2
+    height = float(hi_all[2] - lo_all[2])
+    width = float(max(hi_all[0] - lo_all[0], hi_all[1] - lo_all[1]))
+    scale = max(height, width) * 1.08
+    print(f"  bbox center={center} height={height:.3f} scale={scale:.3f}")
+
+    cam = setup_ortho_camera(bpy.context.scene, center, scale)
+    use_vertex_color(bpy.context.scene)   # 顶点色：可疑点逐点上色，不再靠面片投票
+
+    # 正面轴：--front-axis 强制 > 骨架自动判 > 回退 -Y（docs/125：硬编码曾让三视图全线渲反）
+    front_dir, side_dir, fsrc = (0.0, -1.0, 0.0), (1.0, 0.0, 0.0), "default(-Y)"
+    if front_axis:
+        m = {"+X": (1, 0), "-X": (-1, 0), "+Y": (0, 1), "-Y": (0, -1)}
+        if front_axis not in m:
+            print(f"BAD_FRONT_AXIS {front_axis}（认 +X/-X/+Y/-Y）")
+            return 2
+        fx, fy = m[front_axis]
+        front_dir, side_dir, fsrc = (fx, fy, 0.0), (-fy, fx, 0.0), f"forced({front_axis})"
+    else:
+        front_dir, side_dir, _back, fsrc, info = facing_mod.front_frame(arm)
+        if not info.get("ok"):
+            print("FACING 自动判失败，回退 -Y:", info.get("reason"))
+    print(f"FRONT_DIR {front_dir} side={side_dir} source={fsrc}")
+
+    dist = max(height, width) * 3 + 1.0
+    for vname, d in (("front", front_dir), ("back", tuple(-x for x in front_dir)),
+                     ("right", side_dir)):
+        cam.location = Vector((center[0], center[1], center[2])) + Vector(d) * dist
+        aim_at(cam, (center[0], center[1], center[2]))
+        render_still(outdir, tag, vname)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

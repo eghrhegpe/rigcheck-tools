@@ -36,7 +36,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 import bind_audit  # noqa: E402
 from bind import bind_flow_support as fs  # noqa: E402  （阶段生命周期纯逻辑：陈旧报告/版本化产物/rc 聚合）
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
@@ -45,7 +45,7 @@ import bind_views  # noqa: E402
 from bind import bind_flow_args as flow_args  # noqa: E402  纯参数拼装
 from part import part_split    # noqa: E402  （PART_SPLIT_REV；拆件决策统一走 split_dispatch）
 from split import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
-import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
+from tools.gate import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 
 _PENDING_MANIFEST = None     # (manifest_path, manifest)：中途退出也要把已产阶段落盘
@@ -166,7 +166,7 @@ def _run_split_contract(blend_path, out_json, src=""):
             if len(m) > 1:
                 crit = [x.strip().rstrip("（只报告）") for x in m[1].replace("（只报告）", "").split(",")]
     gate_doc, crit = _read_gate_json(out_json, crit)
-    import gate_rc
+    from tools.gate import gate_rc
     # 字段优先；缺失才回退（带日志）；字段值非法直接 ValueError，不透传
     rc_class = gate_rc.resolve(gate_doc, p.returncode, p.stdout + p.stderr)
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,
@@ -686,7 +686,7 @@ def main(argv=None) -> int:
             print("FLOW views 异常（%s）；继续收口写 manifest" % _verr, file=sys.stderr)
         vout = vargs[vargs.index("--outdir") + 1]
         sheet = os.path.join(vout, "flow_sheet.png")
-        # sheet.py 默认每 2 行一页：多状态时产物是 flow_sheet_p1..pN.png，不是 flow_sheet.png。
+        # tools/viewer/sheet.py 默认每 2 行一页：多状态时产物是 flow_sheet_p1..pN.png，不是 flow_sheet.png。
         # 旧流程只登记不存在的 flow_sheet.png（sha=None）并报成功 —— 现在按实际产物登记。
         import glob as _glob
         _sheets = ([sheet] if os.path.exists(sheet)

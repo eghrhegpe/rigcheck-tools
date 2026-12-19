@@ -5,26 +5,26 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from pathlib import Path
 
 from proc_io import read_json, run_capture  # noqa: E402
-import slots
-from blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
+from infrastructure.registry import slots
+from infrastructure.registry.blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-import pathwarn
+from tools.asset import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 from paths_hash import sha256_file, sha256_of  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
 from rigcheck_util import implicit_main_outfit
 from rigcheck_util import repo_rel
 from rigcheck_util import resolve
 from rigcheck_util import asset_dir_candidates
-from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
-from jobs import JobQueue  # noqa: E402
+from tools.uv.outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
+from tools.viewer.jobs import JobQueue  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工具仓根（_rigcheck）
 HERE = REPO                                                          # 兼容既有 HERE=仓根引用
@@ -513,7 +513,7 @@ _OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "sheet", "figma"
 
 def _ledger_file(adir):
     """账本 asset.json 的真实落点（2026-12-03 分层定稿"""
-    import status_scan
+    from infrastructure.registry import status_scan
     from pathlib import Path as _P
     _r = _asset_root(adir)
     d = _P(_r) if _r else _P(ROOT) / adir
@@ -738,7 +738,7 @@ def _intake_rows(idir):
             continue
         flags, neutral = [], []
         try:
-            from intake_watch import risk_lines
+            from tools.asset.intake_watch import risk_lines
             flags, neutral = risk_lines(text)
             src_kind = "intake_watch"
         except Exception as e:  # noqa: BLE001
@@ -1473,7 +1473,7 @@ def _uv_mesh(adir, stem):
         return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
                          "读数仍有效，几何视图跳过"}
     try:
-        import glbchunk
+        from tools.glb import glbchunk
         doc, binb = glbchunk.load(glb)
         accs = doc.get("accessors") or []
         positions, uvs, indices = [], [], []
@@ -1831,7 +1831,7 @@ def _post_ref_art(h, req):
             return h._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
                                "registered": False,
                                "note": f"图片已拷入但 asset.json 更新失败（{e}）；"
-                                       f"手工登记: python _rigcheck\\manifest.py --asset {adir} {refview} --out {adir}\\asset.json"})
+                                       f"手工登记: python _rigcheck\\tools/asset/manifest.py --asset {adir} {refview} --out {adir}\\asset.json"})
     return h._json({"ok": True, "rel": rel, "role": role, "outfit": outfit, "registered": False,
                        "note": f"图片已拷入 {adir}/{sub.replace('/', '')}/（该资产暂无 asset.json，refs 未落盘）；"
                                f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})
@@ -1959,7 +1959,7 @@ def _post_analyze(h, req):
     if not path.lower().endswith((".glb", ".obj", ".zip", ".fbx")):
         return h._json({"error": "analyze 只收 .glb/.obj/.zip/.fbx"}, 400)
     try:
-        r = _run([PY, os.path.join(HERE, "intake_watch.py"), "--file", path], 300)
+        r = _run([PY, os.path.join(HERE, "tools", "asset", "intake_watch.py"), "--file", path], 300)
     except subprocess.TimeoutExpired:
         return h._json({"error": "intake 分析超时(>300s)被终止"}, 504)
     if r.returncode != 0:
@@ -1979,7 +1979,7 @@ def _post_new_asset(h, req):
     fmt = (req.get("format") or "").strip()        # E7：导出格式（登记用）
     multi = bool(req.get("multi"))                 # E7：多服饰声明
     plan = (req.get("plan") or "").strip()         # E7：自由备注
-    argv = [PY, os.path.join(HERE, "new_asset.py"), name]
+    argv = [PY, os.path.join(HERE, "tools", "asset", "new_asset.py"), name]
     if series:
         argv += ["--series", series]
     if outfit:
@@ -2181,7 +2181,7 @@ def _post_defect(h, req):
         probe, probe_how = _probe_match(path, stem)
     sys.stderr.write("[serve] probe: %s（%s）\n" % (
         os.path.basename(probe) if probe else "无", probe_how))
-    cmd = blender_argv(BLENDER, os.path.join(HERE, "defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
+    cmd = blender_argv(BLENDER, os.path.join(HERE, "defect", "defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
     if probe:
         cmd += ["--probe", probe]
     _clear_stale_out(out)      # 旧读数冒充成功防线（155）：同上
@@ -2747,7 +2747,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json(_refimgs(_adir) or {})
 
     def _get_critique(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         qs = parse_qs(urlparse(self.path).query)
         view = (qs.get("view", ["index"])[0] or "index")
         fid = qs.get("id", [None])[0]
@@ -2782,7 +2782,7 @@ class Handler(SimpleHTTPRequestHandler):
                 need = True
         if need:
             try:
-                from obj_three import build
+                from tools.part.obj_three import build
                 override = None
                 if pj and os.path.isfile(pj):
                     override = _load_json_checked(pj).get("parts")

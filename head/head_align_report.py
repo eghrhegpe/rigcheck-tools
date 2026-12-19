@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
 
 ensure_utf8_stdio()
-import ref_overlay as R  # noqa: E402
+from ref import ref_overlay as R  # noqa: E402
 
 
 def asset_label(path):

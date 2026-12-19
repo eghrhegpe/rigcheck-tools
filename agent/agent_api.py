@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """agent_api.py — AI 接入层纯函数（MCP 工具的实现体；无 fastmcp 依赖，可直接 import）。
 
-mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/提示；本文件只管「查什么、返回什么」：
+tools/rig/mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/提示；本文件只管「查什么、返回什么」：
   · tools_search          788 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
   · docs_search           项目文档正文检索（根入口 + docs/ + .agents/skills，active/_archive 分层，返回行号+摘录+主张）
   · clearance_pairs       读 true_depth_pairs.csv 口径证据表：按件/阈值过滤 + P50/P95 + 最深对
@@ -41,7 +41,7 @@ CLIENT_CONFIG_HINT = {
     "mcpServers": {
         "rigcheck-review": {
             "command": "python",
-            "args": [str(HERE / "mcp_serve.py")],
+            "args": [str(HERE / "tools/rig/mcp_serve.py")],
         }
     }
 }
@@ -748,7 +748,7 @@ def si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = 
     fd, jp = tempfile.mkstemp(prefix="si_split_", suffix=".json")
     import os
     os.close(fd)
-    cmd = py_argv(HERE / "si_split.py", p, "--json", jp)
+    cmd = py_argv(HERE / "si" / "si_split.py", p, "--json", jp)
     if min_depth_rel is not None:
         cmd.append("--min-depth-rel=%g" % float(min_depth_rel))
     if str(lines_mm).strip():
@@ -793,7 +793,7 @@ def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, out
     if not out.is_absolute():
         out = ROOT / out
     out.mkdir(parents=True, exist_ok=True)
-    cmd = py_argv(HERE / "si_cluster.py", p, "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", out)
+    cmd = py_argv(HERE / "si" / "si_cluster.py", p, "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", out)
     try:
         cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -874,7 +874,7 @@ def evidence_index() -> dict:
 
 def blender_bridge(cmd: str, code: str = "", out: str = "", timeout: float = 60.0) -> dict:
     """转调 bl_bridge 的 socket 协议：cmd ∈ ping / info / exec（--code）/ shot（--out）。GUI Blender 没开时返回引导。"""
-    import bl_bridge
+    from tools.rig import bl_bridge
     try:
         if cmd == "ping":
             r = bl_bridge.call({"type": "ping"}, timeout=timeout)

@@ -1,9 +1,9 @@
 {
  "sites": [
   {
-   "site": "bleed_diag.py",
-   "func": "islands.find",
-   "line": 73
+   "site": "body/body_skin_classify.py",
+   "func": "cluster.find",
+   "line": 60
   },
   {
    "site": "core/topo.py",
@@ -24,6 +24,11 @@
    "site": "core/uv_island.py",
    "func": "_raw_islands.find",
    "line": 44
+  },
+  {
+   "site": "diagnostics/probes/bleed_diag.py",
+   "func": "islands.find",
+   "line": 78
   },
   {
    "site": "hair/hair_seam.py",
@@ -56,12 +61,12 @@
    "line": 378
   },
   {
-   "site": "piece_texture.py",
+   "site": "tools/part/piece_texture.py",
    "func": "shells.f",
    "line": 75
   },
   {
-   "site": "pixlib.py",
+   "site": "tools/part/pixlib.py",
    "func": "components.find",
    "line": 76
   },
@@ -69,11 +74,6 @@
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 58
-  },
-  {
-   "site": "body/body_skin_classify.py",
-   "func": "cluster.find",
-   "line": 60
   },
   {
    "site": "uv/uv_semantic_seam.py",
@@ -108,7 +108,7 @@
    "status": "migrated",
    "why": "焊后 unique 顶点空间上求壳（0.1e-5 量化→unique→inv_p），只喂 in_big 掩码与 detail_shells 计数，不读根值"
   },
-  "bleed_diag.py::islands.find": {
+  "diagnostics/probes/bleed_diag.py::islands.find": {
    "key_space": "vt-index",
    "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成 UV 岛并占号",
    "target_api": "none",
@@ -118,7 +118,7 @@
    "status": "exception",
    "exception_reason": "E3 business identifiers depend on union order; migration offers no net benefit without an explicit identifier-versioning decision"
   },
-  "component_audit.py::components.find": {
+  "tools/part/component_audit.py::components.find": {
    "key_space": "vertex",
    "semantic": "边连通",
    "target_api": "core.topo.components",
@@ -175,7 +175,7 @@
    "status": "pending-uv",
    "baseline": "golden 408 UV 岛 / key 30,775 / 前五 956,904,862,826,769 / 输入指纹 b37349b9…；复现 uv_island_entry_probe.py"
   },
-  "coverage_lian.py::hair_facts.fin": {
+  "tools/geometry/coverage_lian.py::hair_facts.fin": {
    "key_space": "vertex",
    "semantic": "边连通",
    "target_api": "core.topo.components_map",
@@ -195,7 +195,7 @@
    "status": "migrated",
    "why": "唯一消费方是本文件的报告生成：shells[a]/shells[b] 只判 equal、shells.max()+1 取壳数，无跨轮编号依赖"
   },
-  "dojo.py::count_shells.find": {
+  "tools/viewer/dojo.py::count_shells.find": {
    "key_space": "quantized-coord",
    "semantic": "边连通",
    "target_api": "components → len(sizes)",
@@ -330,7 +330,7 @@
    "status": "exception",
    "why": "空间近邻合并（KDTree dist 内成对 union，且同材质组 gkey），不是边/面连通；代表元直接作 bmesh.weld_verts 的 targetmap 目标，属几何焊接契约，不能换成 components 标签"
   },
-  "piece_texture.py::shells.f": {
+  "tools/part/piece_texture.py::shells.f": {
    "key_space": "quantized-vertex",
    "semantic": "round(V/eps) 量化键去重后的唯一位置（eps 默认 1e-4、`--eps` 可配）；面→唯一位置连通",
    "target_api": "不迁（exception）：编号即用户输入契约",
@@ -341,7 +341,7 @@
    "why": "① 量化式 `round(V/eps)` 与 `round(V,4)` 不是同一函数（x=2.5e-4→2 vs 0.0003；3.5e-4→4 vs 0.0003；5e-5→0 vs 0.0001），键语义不可互换；② 合并方向 ra→rb 与 shell_key 相反，根号行为不同；③ 关键区别是 **ID 是用户手输选择器**（CLI `--shells` 与 JSON `shell` 字段是人会抄的号），不是一次运行内的临时标签。故不迁移、不为减少站点数改动，也不强行兼容其它站点的编号。",
    "future": "若将来要迁，必须先设计编号映射/版本化方案（旧号→新号的显式映射表 + 存量 JSON/脚本兼容期），不得只换原语。"
   },
-  "pixlib.py::components.find": {
+  "tools/part/pixlib.py::components.find": {
    "key_space": "pixel",
    "semantic": "像素掩膜 4/8 邻接",
    "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
@@ -507,7 +507,7 @@
    "oracle": "tests/test_uf_migrations.py（14 条绝对夹具含 NaN/±inf/tol=0/恰好阈值/空输入 + 200 组逐位差分 + 非有限坐标两层测试）；负向控制 reports/uf_scan_2026-14/distance_remap_negctl.py（根翻转/严格小于/过滤非有限 3 变体全被抓出）",
    "why": "唯一调用方 tests/test_weld_remap.py 只断言类数、不断言 remap 值；它是对照口径实现，被检验性质是距离 vs 量化格，不是并查集本身，故共享原语不削弱对照"
   },
-  "topology.py::union_find": {
+  "tools/geometry/topology.py::union_find": {
    "key_space": "vertex",
    "semantic": "壳（face/vertex 口径入口）",
    "target_api": "core.topo.UnionFind(n, root_of_a=True)",

@@ -2,7 +2,7 @@
 
 盯三件事：
 
-1. **写入口**：`manifest.py --stage` 只改阶段键、metadata-only，护栏与 `--primary-outfit` 同严
+1. **写入口**：`tools/asset/manifest.py --stage` 只改阶段键、metadata-only，护栏与 `--primary-outfit` 同严
    （带交付参数拒、`--outfit` 指向不存在的块拒、形如 `S3.5` 才收，`s3.5` 归一化）。
 2. **不被洗**：`_file_block` 的保全键集含 `stage` —— 重跑 deliver 只更新读数，不能把阶段指针清没
    （与 `gen_*`、冻结指纹同律；AGENTS「重跑 deliver 洗掉 known_limits」那族教训的延伸）。
@@ -25,8 +25,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import manifest      # noqa: E402
-import status_scan   # noqa: E402
+from tools.asset import manifest      # noqa: E402
+from infrastructure.registry import status_scan   # noqa: E402
 
 PY = sys.executable
 
@@ -52,7 +52,7 @@ def _mk(root: Path, files: dict, stage_txt: int = 4) -> Path:
 
 
 def _run(root: Path, *extra):
-    return subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "作品-角色",
+    return subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "作品-角色",
                            "--out", "作品-角色/asset.json", *extra],
                           cwd=str(root), capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
@@ -119,7 +119,7 @@ class StageRead(unittest.TestCase):
             self.assertIn("STAGE_LEDGER_MISSING", codes)
 
     def test_hint_is_copy_pasteable(self):
-        """提示语照抄必须能跑：`manifest.py` 的 `--asset` 是必填参数，漏了就 argparse 直接退。
+        """提示语照抄必须能跑：`tools/asset/manifest.py` 的 `--asset` 是必填参数，漏了就 argparse 直接退。
 
         2026-12-03 实测踩过：照抄 status 的提示只会得到 `error: the following arguments
         are required: --asset`，等于把修法写成一段跑不通的命令。
@@ -131,7 +131,7 @@ class StageRead(unittest.TestCase):
             hints = [f["msg"] for f in rec["flags"] if f["code"] == "STAGE_LEDGER_MISSING"]
             self.assertTrue(hints)
             for h in hints:
-                if "manifest.py" in h:
+                if "tools/asset/manifest.py" in h:
                     self.assertIn("--asset", h, h)
 
     def test_match_is_quiet(self):

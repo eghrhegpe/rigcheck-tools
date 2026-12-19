@@ -36,9 +36,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
-from texture_structure_probe import island_labels  # noqa: E402
+from tex.tex_structure_probe import island_labels  # noqa: E402
 
 import numpy as np  # noqa: E402
 
@@ -188,7 +188,7 @@ def probe(path: str) -> dict:
         d_p5, d_p50, d_p95 = (round(float(dens_isl[order][np.searchsorted(cum, q / 100)]))
                               for q in (5, 50, 95))
         # 欠密度"体表面积"占比：比 p5 直观——"有 X% 的身体低于该预置要求"
-        import viewing_conditions as vc
+        from diagnostics.probes import viewing_conditions as vc
         for pr in ("full_1440", "close_1440", "hud_1080"):
             need = vc.px_per_m(pr)
             starved[pr] = round(float(wts[dens_isl < need].sum() / wts.sum()), 3)
@@ -273,7 +273,7 @@ def main(argv=None) -> int:
             print(f"  降到 {row['size']}²（÷{row['factor']}）  RMS {row['rms_dn']:>5.2f} DN   p99 {row['p99_dn']:>5.1f}")
         print("  参考：JPEG q90 自身噪声约 1–2 DN；RMS 在这条线以下 = 该档信息在编码噪声底下。")
     if a.usage:
-        import viewing_conditions as vc
+        from diagnostics.probes import viewing_conditions as vc
         uc = vc.load_usage()
         print(f"\n使用方式登记（默认 {uc['_default']['usage']}）：{a.usage} 预置要求 {vc.px_per_m(a.usage):.0f} px/m")
         print(f"  {'资产':<30}{'使用方式':>12}{'现档':>7}{'建议档':>8}{'可省texelM':>11}{'可省MB':>9}")
@@ -298,10 +298,10 @@ def main(argv=None) -> int:
               f"当前已登记 {reg} 件 → 实际可省 0（fail-closed）。")
         print("  注：未登记的代价是显存，误登记的代价是删掉的信息——后者删了就回不来，所以默认不降。")
     if a.plan:
-        import viewing_conditions as vc
+        from diagnostics.probes import viewing_conditions as vc
         ce = None
         if a.content:
-            import content_energy_probe as ce
+            from diagnostics.probes import content_energy_probe as ce
         print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
               f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}"
               + (f"{'DN/cm':>7}{'象限':>8}" if ce else ""))

@@ -23,7 +23,7 @@ def t_palm():
 
 def t_other():
     assert hw.classify_edge(None, None) == "other"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

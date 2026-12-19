@@ -2,9 +2,9 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from pathlib import Path
-import shotlib
-import view_selfcheck
-from view_contract import normalize_view, normalize_views, order, require_pair, DEFAULT_VIEWS, parse_views
+from tools.viewer import shotlib
+from view import view_selfcheck
+from view.view_contract import normalize_view, normalize_views, order, require_pair, DEFAULT_VIEWS, parse_views
 
 
 def test_aliases():
@@ -37,7 +37,7 @@ def test_internal_defaults_have_no_side():
     assert "side" not in shotlib._VIEW
     assert "side" not in view_selfcheck._ORTHO
     root = Path(__file__).parent.parent
-    assert 'default="front,back,side"' not in (root / "view_compare.py").read_text()
+    assert 'default="front,back,side"' not in (root / "view" / "view_compare.py").read_text()
     assert 'default="front,back,side"' not in (root / "run.py").read_text()
     assert '"side": (-90, 0)' not in (root / "bind/bind_views.py").read_text()
 

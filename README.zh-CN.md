@@ -28,8 +28,8 @@ rigcheck quickcheck fixtures/demo/demo_bad_rig.glb --target quest
 ## 工具目录和登记
 
 当前脚本路径见 [TOOL_CATALOG.txt](TOOL_CATALOG.txt)。增删或移动脚本时，先暂存路径，再运行
-`python script_inventory.py --write-catalog`，把更新后的目录一并暂存。不需要修改主仓旧索引。
-`python script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
+`python infrastructure/inventory/script_inventory.py --write-catalog`，把更新后的目录一并暂存。不需要修改主仓旧索引。
+`python infrastructure/inventory/script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
 目录只说明文件存在，不替代脚本入口登记或真实验收。
 
 ### 复跑跨仓 CI
@@ -60,7 +60,7 @@ GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记
 | **朝向** | 导入引擎面朝后，动画全反 | 不靠眼睛猜前后，用骨骼 / GLB 矩阵判 |
 | **骨-网格兼容** | 某根骨头空转，蒙皮没跟上 | 每根 DEF 骨的空骨 / 自身权重顶点最近距离 / 凸包 / 覆盖比。**定位：体检报告，非闸门**——`REVIEW` 由人工摘进 `known_limits`，不阻塞交付 |
 
-最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 [`fit_probe.py`](fit_probe.py) 的 docstring，接入位置见主仓 [`g4-delivery.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/.agents/skills/3d-asset-pipeline/references/g4-delivery.md)。
+最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 [`diagnostics/probes/fit_probe.py`](diagnostics/probes/fit_probe.py) 的 docstring，接入位置见主仓 [`g4-delivery.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/.agents/skills/3d-asset-pipeline/references/g4-delivery.md)。
 
 ### 白模埋入近线复采（可选）
 `python _rigcheck/run.py g1gate sample.obj --buried-area-recheck --json review.json`（也支持 GLB）。
@@ -104,17 +104,17 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 
 | 我要做什么 | 启动前跑什么 |
 |---|---|
-| 单仓试用 | `python devcheck.py demo`：公开样例与打包 |
-| 改工具并跑专项 | 虚拟环境的 Python 跑 `devcheck.py tools --install`：安装并校验开发依赖、检查完整注册表；和 CI 同入口 |
-| 跨仓跑真实资产 | 六仓按 REPO_MAP 选 A 或 B，然后跑 `python devcheck.py assets`：另核独立仓、模型字节和实际选中的 Blender 5.2+ 可执行文件 |
+| 单仓试用 | `python infrastructure/ci/devcheck.py demo`：公开样例与打包 |
+| 改工具并跑专项 | 虚拟环境的 Python 跑 `infrastructure/ci/devcheck.py tools --install`：安装并校验开发依赖、检查完整注册表；和 CI 同入口 |
+| 跨仓跑真实资产 | 六仓按 REPO_MAP 选 A 或 B，然后跑 `python infrastructure/ci/devcheck.py assets`：另核独立仓、模型字节和实际选中的 Blender 5.2+ 可执行文件 |
 
 `--install` 必须用已创建的虚拟环境解释器（`python -m venv .venv`，再用 `.venv/bin/python`；
 Windows 用 `.venv\Scripts\python.exe`）。它不安装系统软件或下载模型。装了兼容 Blender 后可用
 `RIGCHECK_BLENDER` 指定；也可将官方便携版解压到主仓 `.rigcheck-runtime/blender-版本-平台/`。
 显式路径不合格会拒绝；自动查找会跳过旧版。预检和 `run.py` 的资产命令用同一选择器。
 
-复现交给下一台机器时，用 `python devcheck.py assets --json > workspace.json` 保存六仓 HEAD；
-换机检出相同提交后用 `python devcheck.py assets --expect workspace.json` 拒绝缺仓、SHA 漂移或脏树。
+复现交给下一台机器时，用 `python infrastructure/ci/devcheck.py assets --json > workspace.json` 保存六仓 HEAD；
+换机检出相同提交后用 `python infrastructure/ci/devcheck.py assets --expect workspace.json` 拒绝缺仓、SHA 漂移或脏树。
 这不是整仓质量验收，后续仍按需要跑 `doctor` 或资产闸门。`bpy` 环境能读工程并不代表 `blender -b` 可执行文件到位。
 
 ### 跑整仓（需要资源区或成品区仓）

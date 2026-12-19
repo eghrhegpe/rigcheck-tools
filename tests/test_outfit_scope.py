@@ -20,7 +20,7 @@ if str(HERE) not in sys.path:
 import registry  # noqa: E402
 
 import rigcheck_util  # noqa: E402
-import outfit_scope  # noqa: E402
+from tools.uv import outfit_scope  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()   # docs/143 修复 #6：GBK 控制台下中文断言会抛
 

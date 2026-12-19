@@ -349,7 +349,7 @@ def probe_blend(strict=False, use_tier=DEFAULT_USE_TIER):
 
 # ---------------- .glb 适配 ----------------
 def probe_glb(path, strict=False, use_tier=DEFAULT_USE_TIER):
-    from glbchunk import load  # 复用容器解析
+    from tools.glb.glbchunk import load  # 复用容器解析
 
     js, _binc = load(str(path))
     acc = js.get("accessors") or []

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import precommit_paths as P  # noqa: E402
+from infrastructure.ci import precommit_paths as P  # noqa: E402
 
 
 class ArchiveMoveGate(unittest.TestCase):

@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import cleanroom_audit as CA
+from infrastructure.ci import cleanroom_audit as CA
 
 
 def _mkroot(pyproject: str | None, reqs: str | None, body: str) -> Path:

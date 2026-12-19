@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import status_scan as ss  # noqa: E402
+from infrastructure.registry import status_scan as ss  # noqa: E402
 
 FAIL = []
 
@@ -44,11 +44,11 @@ with tempfile.TemporaryDirectory() as td:
     (tex / "朝武芳乃-私服-v4_2K.glb").unlink()
     eq("无同服装候选 → None", ss.final_texture_source(white), None)
 
-src = (Path(__file__).resolve().parent.parent / "status_scan.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parent.parent / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
 for name in ("final_texture_source", "GEN_PTR_STALE"):
     if name not in src:
         FAIL.append(f"源码缺 {name}")
-vs = (Path(__file__).resolve().parent.parent / "variant_select.py").read_text(encoding="utf-8")
+vs = (Path(__file__).resolve().parent.parent / "variant" / "variant_select.py").read_text(encoding="utf-8")
 if 'gen = f.get("gen_obj") or f.get("gen_fbx")' not in vs:
     FAIL.append("variant_select 未把 gen_obj 放在 gen_fbx 前")
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""按 classify_shots 的边界复制目录到新树；默认 dry-run，--copy 才落盘。
+"""按 shot_classify 的边界复制目录到新树；默认 dry-run，--copy 才落盘。
 
 不删旧目录、不移动；先复制并校验，后续再双读/删旧。
 """
@@ -9,7 +9,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import write_json  # noqa: E402
 import argparse, json, os, shutil
 from pathlib import Path
-import classify_shots as C
+from shot import shot_classify as C
 import paths
 
 

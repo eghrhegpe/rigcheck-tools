@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """sidecar_contract 的纯数据快照：cams 归一 + front_source 枚举。"""
-import sidecar_contract as SC
+from tools.gate import sidecar_contract as SC
 
 
 def test_cams_legacy_and_spec_same():

@@ -17,7 +17,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-import selfint_peek as S  # noqa: E402
+from mesh import mesh_selfint_peek as S  # noqa: E402
 
 
 def _mesh_A():

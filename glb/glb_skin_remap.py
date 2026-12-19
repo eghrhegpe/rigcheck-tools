@@ -21,10 +21,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from PIL import Image
 
-import glbchunk  # noqa: E402
-import rebake_probe as rb  # noqa: E402
-from rebake_probe import bake, fidelity  # noqa: E402
-from xatlas_pack import atlas_generate  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
+from diagnostics.probes import rebake_probe as rb  # noqa: E402
+from diagnostics.probes.rebake_probe import bake, fidelity  # noqa: E402
+from tools.uv.xatlas_pack import atlas_generate  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 from proc_io import atomic_write_bytes  # noqa: E402
 

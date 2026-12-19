@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import selfint_visibility as SV  # noqa: E402
+from mesh import mesh_selfint_visibility as SV  # noqa: E402
 
 _V = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0),
       (0, 0, 10), (10, 0, 10), (10, 10, 10), (0, 10, 10)]

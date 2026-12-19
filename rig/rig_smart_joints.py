@@ -1,6 +1,6 @@
 """rig_smart_joints.py — ARP AI 关节反解（smart_metarig 流程第 2 步，系统 python，无 Blender）
 
-读 smart_render.py 产出的 bbox.json + 三张 JPG，调 ARP 的三个推理 exe，
+读 tools/viewer/smart_render.py 产出的 bbox.json + 三张 JPG，调 ARP 的三个推理 exe，
 按 ARP `_set_markers_from_keypoints`（auto_rig_smart.py:3087-3329）的公式
 把 256×256 像素关键点反解成世界坐标，输出 joints.json（ARP 帧：+Z 上、面朝 -Y）。
 

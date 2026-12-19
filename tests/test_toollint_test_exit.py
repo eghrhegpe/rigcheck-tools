@@ -6,11 +6,16 @@
 1) 直接调 test_* 且函数体内 assert/raise 未被吞 ⇒ 豁免；
 2) main() 无退出码 / try 吞掉失败 ⇒ 仍报红。
 """
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import toollint_rules as R
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from infrastructure.lint import toollint_rules as R
 
 
 def _check(src: str):

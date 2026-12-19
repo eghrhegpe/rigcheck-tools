@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import docs_lint  # noqa: E402
+from infrastructure.docs import docs_lint  # noqa: E402
 
 
 class MdLinks(unittest.TestCase):

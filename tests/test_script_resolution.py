@@ -28,6 +28,13 @@ class FindScript(unittest.TestCase):
             self.assertTrue(p.exists(), f"{name} 没找到")
             self.assertEqual(p.parent.name, fam, f"{name} 落到了 {p}")
 
+    def test_resolves_manifest_layers(self):
+        """manifest 声明层里的脚本，按 stem 也要找得到（diagnostics / tools）。"""
+        for name, rel in (("bleed_diag.py", "diagnostics/probes/bleed_diag.py"),
+                          ("redraw_candidates.py", "tools/viewer/redraw_candidates.py")):
+            p = registry.find_script(_ROOT, name)
+            self.assertEqual(p, _ROOT / rel)
+
     def test_root_wins(self):
         """根目录还在的脚本不受影响。"""
         p = registry.find_script(_ROOT, "toollint.py")

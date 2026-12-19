@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import flowcheck  # noqa: E402
+from tools.gate import flowcheck  # noqa: E402
 
 
 def _obj_st(**kw):
@@ -27,12 +27,17 @@ def _obj_st(**kw):
 
 
 def test_table_shape():
-    ids = [cid for cid, _fn in flowcheck.STAGE_CHECKS]
-    files = [fn for _cid, fn in flowcheck.STAGE_CHECKS]
+    ids = [cid for _st, cid, _fn in flowcheck.STAGE_CHECKS]
+    files = [fn for _st, _cid, fn in flowcheck.STAGE_CHECKS]
+    stages = [st for st, _cid, _fn in flowcheck.STAGE_CHECKS]
     assert len(ids) == len(set(ids)) == 10, ids
     assert all(callable(fn) for fn in files)
     assert ids[:2] == ['s0_components', 's1_frag_ratio']
     assert ids[-1] == 's2_glb_absent'
+    # 阶段标签单源：表里的阶段必须都属于 pipeline_spec.FLOWCHECK_STAGES
+    from infrastructure.registry.pipeline_spec import FLOWCHECK_STAGES
+    assert set(stages) <= set(FLOWCHECK_STAGES), stages
+    assert stages == ['S0/S1', 'S1', 'S3', 'S3', 'S2', 'S2', 'S2', 'S3', 'S4', 'S2']
 
 
 def test_obj_only_order():

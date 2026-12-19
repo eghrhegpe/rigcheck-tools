@@ -31,7 +31,7 @@ def test_docs_scope_corpus_and_readme_flag():
 
 
 def test_eye_emit_report_strict_and_normal():
-    import eye_island_probe as eip
+    from eye import eye_island_probe as eip
     r = {"readings": [{"kind": "band", "name": "头", "picked_by": "x", "eye_band": [0, 1],
                        "parts_in_band": [{"name": "脸", "share": 1.0}]}],
          "findings": [{"level": "FAIL", "code": "EYE_PAINTED_NO_ISLAND", "msg": "m"}],

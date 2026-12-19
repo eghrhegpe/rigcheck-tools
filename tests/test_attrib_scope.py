@@ -13,9 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import attrib_scope as A
-
-
+from tools.uv import attrib_scope as A
 def _env():
     env = dict(os.environ)
     for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "SKIP_PRECOMMIT", "PRECOMMIT_SESSION"):

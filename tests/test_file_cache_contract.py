@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import toollint as T          # noqa: E402
-import toollint_rules as R    # noqa: E402
+from infrastructure.lint import toollint_rules as R    # noqa: E402
 
 
 class BpyCache(unittest.TestCase):
@@ -84,7 +84,7 @@ class CriteriaCache(unittest.TestCase):
 
     def test_limits_crit_reloads(self):
         import json
-        import limits
+        from infrastructure.registry import limits
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "probe.json"
             p.write_text(json.dumps({"params": {}, "rules": {}}), encoding="utf-8")
@@ -96,7 +96,7 @@ class CriteriaCache(unittest.TestCase):
 
     def test_repair_router_reloads(self):
         import json
-        import repair_router
+        from tools.weight import repair_router
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "routes.json"
             p.write_text(json.dumps({"signatures": {}, "routes": []}), encoding="utf-8")

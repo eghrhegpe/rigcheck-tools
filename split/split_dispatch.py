@@ -17,12 +17,12 @@ from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保仓库根在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 
 
 import os
 
-ZONE_SCRIPT = "zone_split.py"
+ZONE_SCRIPT = "tools/part/zone_split.py"
 SHELL_SCRIPT = "part_split.py"
 
 
@@ -39,7 +39,7 @@ def split_inprocess(out_blend, out_json=None, mode="auto", hair_chain=None, segm
 
     mode: auto（默认：zone 先，被守卫挡回 rc=2 再 shells）/ zones / shells。
     """
-    import zone_split
+    from tools.part import zone_split
     from part import part_split
     mode = str(mode or "auto").lower()
     if mode in ("auto", "zones"):

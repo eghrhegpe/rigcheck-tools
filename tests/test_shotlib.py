@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np
-import shotlib as S
+from tools.viewer import shotlib as S
 
 
 def eq(a, b, tol=1e-6):

@@ -4,7 +4,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 import json, tempfile
 from pathlib import Path
 from PIL import Image
-import backfill_shot_manifest as B
+from shot import shot_backfill_manifest as B
 
 
 def _png(p):

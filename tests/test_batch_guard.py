@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from batch_guard import diff, frames_look_dead, guard
+from tools.gate.batch_guard import diff, frames_look_dead, guard
 from rigcheck_util import ensure_utf8_stdio
 
 BASE = {

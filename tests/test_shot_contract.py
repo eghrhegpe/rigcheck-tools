@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import shot_root as S  # noqa: E402
+from tools.viewer import shot_root as S  # noqa: E402
 
 
 class EntryTax(unittest.TestCase):
@@ -187,7 +187,7 @@ class HitsSummary(unittest.TestCase):
                 + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                     "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e2",
                     "sidecar_emitted": True, "ts": "2026-12-08T10:00:00"} for _ in range(2)])
-        import shot_root as _S
+        from tools.viewer import shot_root as _S
         old = _S.CURRENT_EPOCH
         _S.CURRENT_EPOCH = "e2"
         try:
@@ -335,7 +335,7 @@ class SpecSelect(unittest.TestCase):
     def test_prefers_more_views(self):
         hits = [{"name": "three_view_gray", "views": ["front", "right", "back"]},
                 {"name": "four_view_gray", "views": ["front", "left", "right", "back"]}]
-        import shot_root as _S
+        from tools.viewer import shot_root as _S
         self.assertEqual(_S.primary_spec_of(hits)["name"], "four_view_gray")
 
 
@@ -344,7 +344,7 @@ class HitsAudit(unittest.TestCase):
 
     def test_audit_script_passes(self):
         import os, subprocess, sys
-        r = subprocess.run([sys.executable, "hits_audit.py", "--quiet"],
+        r = subprocess.run([sys.executable, "tools/gate/hits_audit.py", "--quiet"],
                            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:] + (r.stderr or "")[-300:])
@@ -352,7 +352,7 @@ class HitsAudit(unittest.TestCase):
     def test_audit_selftest_catches_dirty_samples(self):
         """审计脚本自己也要有负向样本：永远 PASS 的审计 = 装饰。"""
         import os, subprocess, sys
-        r = subprocess.run([sys.executable, "hits_audit.py", "--selftest"],
+        r = subprocess.run([sys.executable, "tools/gate/hits_audit.py", "--selftest"],
                            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:])

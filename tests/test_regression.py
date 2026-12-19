@@ -27,33 +27,14 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 
 def src_path(name):
-    """族目录感知的脚本路径（subprocess 调用用）：根 → legacy/ → <fam>/。"""
-    p = HERE / name
-    if p.exists():
-        return p
-    q = HERE / "legacy" / name
-    if q.exists():
-        return q
+    """族目录/声明层感知的脚本路径（subprocess 调用用）：根 → legacy/ → <fam>/ → manifest 层。"""
     import registry
-    for d in registry.family_dirs(HERE):
-        f = d / name
-        if f.exists():
-            return f
-    return p
+    return registry.find_script(HERE, name)
 
 
 def read_src(name):
-    """族目录感知的源码读取（2026-12-12 分层）：根 → legacy/ → <fam>/。"""
-    p = HERE / name
-    if not p.exists():
-        p = HERE / "legacy" / name
-    if not p.exists():
-        import registry
-        for d in registry.family_dirs(HERE):
-            f = d / name
-            if f.exists():
-                return f.read_text(encoding="utf-8")
-    return p.read_text(encoding="utf-8")
+    """族目录/声明层感知的源码读取（2026-12-12 分层）：根 → legacy/ → <fam>/ → manifest 层。"""
+    return src_path(name).read_text(encoding="utf-8")
 
 
 
@@ -73,9 +54,8 @@ def _test_file(stem):
 
 
 def _script(stem):
-    """脚本路径：新件在根、归档件在 legacy/（archive 之后测试不跟着红）。"""
-    p = HERE / f"{stem}.py"
-    return p if p.exists() else HERE / "legacy" / f"{stem}.py"
+    """脚本路径：经 registry 解析根 / legacy / 族目录 / 声明层。"""
+    return src_path(f"{stem}.py")
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -83,16 +63,16 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import rigcheck_util  # noqa: E402
 from viewer import viewer_serve  # noqa: E402
-import status_scan  # noqa: E402
-import manifest  # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
+from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
-import blender_path  # noqa: E402
+from infrastructure.registry import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
-import genintake  # noqa: E402
+from tools.asset import genintake  # noqa: E402
 import toollint  # noqa: E402
-import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
-import docs_lint  # noqa: E402
+from tools.animation import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
+from infrastructure.docs import docs_lint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -549,7 +529,7 @@ class TestFbxGate(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 part_peek.load_mesh(str(self._fbx(tmp)))
             msg = str(ctx.exception)
-            self.assertIn("fbx_to_obj.py", msg)
+            self.assertIn("tools/part/fbx_to_obj.py", msg)
             self.assertIn("Blender", msg)
             self.assertIn("docs/714", msg)
 
@@ -566,7 +546,7 @@ class TestFbxGate(unittest.TestCase):
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, encoding="utf-8", errors="replace")
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("fbx_to_obj.py", r.stdout + r.stderr)
+            self.assertIn("tools/part/fbx_to_obj.py", r.stdout + r.stderr)
             self.assertNotIn("Traceback", r.stderr)
 
     def test_gate_is_extension_based_not_content_sniffing(self):
@@ -1122,7 +1102,7 @@ class TestDistributionPortability(unittest.TestCase):
                     return True
             return git(repo, "ls-files", "--error-unmatch", rel)
 
-        from critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
+        from infrastructure.reports.critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
 
         # 六仓迁移（2026-12-03，docs/1008）：资产账（asset.json/说明.md）搬进主仓根下的
         # 嵌套独立仓（rigcheck-assets 等），台账证据路径已补 `rigcheck-assets/` 前缀。
@@ -1281,7 +1261,7 @@ class TestObjUvEdgeCases(unittest.TestCase):
 
     def test_part_peek_counts_each_edge_once(self):
         """R38-F50：非流形/绕向冲突边按边去重，口径与 obj_peek 一致。"""
-        import obj_peek
+        from diagnostics.probes import obj_peek
         cases = [
             ("flip.obj",
              "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n",
@@ -1397,6 +1377,11 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                 if f.exists():
                     p = f
                     break
+        if not p.exists():                       # architecture.json 声明层（infrastructure/ 等）
+            import registry
+            hit = registry.layered_stems(here).get(Path(name).stem)
+            if hit is not None:
+                p = hit
         return p.read_text(encoding="utf-8")
 
     # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
@@ -1414,7 +1399,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F54：call() 的 RuntimeError 必须被 main() 接住 ----
     def test_bl_bridge_catches_runtime_error(self):
-        t = self._src("bl_bridge.py")
+        t = self._src("tools/rig/bl_bridge.py")
         self.assertIn("RuntimeError", t.split("except")[1] if "except" in t else "",
                       "RuntimeError 不在 except 元组里")
         self.assertRegex(t, r"except\s*\((ConnectionRefusedError,\s*socket\.timeout,\s*RuntimeError|"
@@ -1422,20 +1407,20 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F53：--height-px 裁底部 = 保留上部（行号 0 是底行）----
     def test_crop_turnaround_keeps_upper_rows(self):
-        t = self._src("crop_turnaround.py")
+        t = self._src("tools/part/crop_turnaround.py")
         self.assertIn("px[y_begin:h", t, "裁剪必须从 y_begin 到 h（保留上部）")
         self.assertNotIn("px[0:y_end", t, "旧的 y_end 写法会把底部当上部保留")
 
     # ---- F37：SKIP_DIRS 按路径段比，不整条路径子串匹配 ----
     def test_docdup_skips_by_path_segment(self):
-        t = self._src("docdup.py")
+        t = self._src("infrastructure/docs/docdup.py")
         self.assertIn("split(\"/\")", t, "必须 split 成路径段再比")
         # 含 'upstream' 的文件名（不在 upstream/ 目录）不该被排除
         self.assertNotIn("any(seg in rel for seg", t)
 
     # ---- F60：Blender 版本目录按数字段降序，不是字典序 ----
     def test_blender_path_version_sort(self):
-        import blender_path
+        from infrastructure.registry import blender_path
         # '4.10' 必须排在 '4.9' 前面（字典序下 4.9 > 4.10，会选到旧版）。
         # _ver_key 只读 p.parent.name，所以喂「版本目录 / 可执行文件名」的 Path——
         # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
@@ -1456,7 +1441,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         背景：云主机把 Blender 解到 ~/opt，不在 PATH、不在 /usr/bin，try_find() 全瞎 →
         整套 deliver/拆件闸只能静态验证，误报「本机无 blender」。
         """
-        import blender_path
+        from infrastructure.registry import blender_path
         self.assertEqual(blender_path._dir_version("blender-5.2.5-linux-x64"), (5, 2, 5))
         self.assertEqual(blender_path._dir_version("Blender-4.10"), (4, 10, 0))
         self.assertEqual(blender_path._dir_version("blender"), (-1,))
@@ -1477,7 +1462,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     def test_docs_meta_preserves_crlf_on_roundtrip(self):
         """CRLF 文件经 reclass --dry-run=False 后仍必须是 CRLF（真 diff 不被全文改写淹没）。"""
-        import docs_meta
+        from infrastructure.docs import docs_meta
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "docs"
             d.mkdir()
@@ -1494,7 +1479,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F28：edit_finding 升档守卫读**新** tier ----
     def test_edit_finding_promotion_requires_evidence(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "_rigcheck" / "reports" / "critique").mkdir(parents=True)
@@ -1509,7 +1494,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertIn("已复核", str(cm.exception), "升档到已复核无证据必须被拦")
 
     def test_edit_finding_cannot_demote_adopted_to_clue(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # 隔离：临时树必须自带 _rigcheck/reports，否则 effective_tool_root 回落真工具仓、
@@ -1528,7 +1513,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F20：uv_islands_of 必须判 src_sha，不只是 tool_rev ----
     def test_uv_islands_of_checks_src_sha_not_only_tool_rev(self):
-        import variant_select
+        from variant import variant_select
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             udir = root / "reports" / "uv" / "a"
@@ -1574,13 +1559,13 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         t = self._src("shot_turnaround.py")
         self.assertIn('{"+X", "-X", "+Y", "-Y"}', t,
                       "shot_turnaround --front-axis 手动段必须用水平轴白名单")
-        t2 = self._src("ref_overlay_render.py")
+        t2 = self._src("ref/ref_overlay_render.py")
         self.assertIn('{"+X", "-X", "+Y", "-Y"}', t2,
                       "ref_overlay_render facing_front 手动段必须用水平轴白名单")
 
     # ---- F55：smart_render 缺必需参数给用法提示 + rc=2（不裸 ValueError traceback）----
     def test_smart_render_missing_arg_exits_cleanly(self):
-        t = self._src("smart_render.py")
+        t = self._src("tools/viewer/smart_render.py")
         self.assertIn("def _req", t, "必需参数必须走 _req 收口")
         self.assertIn("sys.exit(2)", t, "缺参以 rc=2 退出")
         self.assertNotIn("argv[argv.index(\"--in\") + 1]", t,
@@ -1588,7 +1573,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F73：home_shot 默认名区分 tab + 落 reports/home_shot/ 子目录（不进根级冻结名单）----
     def test_home_shot_default_name_includes_tab(self):
-        import home_shot
+        from tools.viewer import home_shot
         # 两个 tab 必须落到不同文件名（同资产切页签不互相覆盖）
         import os
         a = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
@@ -1601,7 +1586,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F27：file_dedup 路径限定引用（refs/x.png）必须命中，不误判「无引用/可删」----
     def test_file_dedup_collects_path_qualified_refs(self):
-        import file_dedup
+        from infrastructure.inventory import file_dedup
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sub = root / "refs"
@@ -1635,7 +1620,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F61：同 stem 双格式（v1.obj+v1.glb）读数名必须带格式标记，不互相覆盖 ----
     def test_same_stem_obj_and_glb_get_distinct_readout_stems(self):
-        import variant_scan
+        from variant import variant_scan
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srcdir = root / "src"
@@ -1706,7 +1691,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     # ---- F2：CDP 脚本写死的 reports/ 根级产物必须在冻结名单里（否跑一次规则 14 就红）----
     def test_reports_root_baseline_covers_cdp_outputs(self):
         import re
-        import reports_root_baseline as rb
+        from infrastructure.ci import reports_root_baseline as rb
         pat = re.compile(r'os\.path\.join\(\s*HERE\s*,\s*"reports"\s*,\s*"([^"]*)"\s*([+,)])')
         lits, prefs = set(), set()
         for py in sorted(HERE.glob("*.py")):
@@ -2076,10 +2061,6 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
-    @unittest.expectedFailure
-
-    # xfail(strict)：shell_bbox_match.py 内联一份并查集，应改用 mesh_topo.union_find
-
     def test_union_find_and_facing_single_source(self):
         """并查集 / 骨架正面判据只许各有 1 份实现（2026-12-06 扫描器第二批）。
 
@@ -2094,11 +2075,11 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             src = f.read_text(encoding="utf-8", errors="ignore")
             self.assertNotIn("while parent[a] != a:", src,
                              f"{f.name} 又内联了一份并查集，改用 mesh_topo.union_find/lazy_union_find")
-        for f in ("hilite_render.py", "pose_render.py", "view_compare.py"):
+        for f in ("tools/viewer/hilite_render.py", "pose_render.py", "view_compare.py"):
             self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
         self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
-        self.assertIn("def front_frame(arm", read_src("facing.py"))
+        self.assertIn("def front_frame(arm", read_src("tools/geometry/facing.py"))
 
     def test_ik_fk_switch_via_fk_mode(self):
         """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。
@@ -2280,7 +2261,7 @@ class TestBatch16DeformProvenance(unittest.TestCase):
 
     def test_glb_rerun_not_gated_on_poses(self):
         """旧实现整段包在 `if a.poses:` 里：不带 --poses 的单骨扫描路径连补跑机会都没有。"""
-        src = read_src("run.py")
+        src = read_src("workflows/delivery.py")
         self.assertIn("need_glb, why = deform_needs_glb(pd)", src)
         self.assertNotIn("    if a.poses:\n        try:\n            pd = json.loads", src)
 
@@ -2402,7 +2383,7 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
         src = _test_file("test_stage_strategies.py").read_text(encoding="utf-8")
         self.assertIn("from status_scan import _stage_of as _name_stage", src)
         self.assertNotIn("def _name_stage(", src)
-        import status_scan
+        from infrastructure.registry import status_scan
         import test_stage_strategies as T
         self.assertIs(T._name_stage, status_scan._stage_of,
                       "S1 口径必须与生产同一函数对象（副本又会悄悄漂）")
@@ -2431,7 +2412,7 @@ class TestBatch19StatusCache(unittest.TestCase):
         return root, man
 
     def test_manifest_change_invalidates_cache(self):
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = None
@@ -2443,7 +2424,7 @@ class TestBatch19StatusCache(unittest.TestCase):
 
     def test_same_size_touched_is_reread(self):
         """等长改写（sha 变、行数不变）：只靠 size 检测不出来，mtime_ns 那半必须生效。"""
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = None
@@ -2455,7 +2436,7 @@ class TestBatch19StatusCache(unittest.TestCase):
 
     def test_manifest_created_later_is_picked_up(self):
         """清单从无到有：旧实现把「读不到 ⇒ {}」也缓存了，之后永远读不到。"""
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp)
             status_scan._SHA_MANIFEST = None
@@ -2465,7 +2446,7 @@ class TestBatch19StatusCache(unittest.TestCase):
                              "清单后出现也必须能读到（旧的空结果被永久缓存）")
 
     def test_scan_tree_starts_from_fresh_cache(self):
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, _man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = (("哨兵", 0, 0), {"stale.blend": self.H2})
@@ -2497,7 +2478,7 @@ class _StubWs:
 
 
 def _cdp_stub(exc=None, value=None):
-    import cdp_harness
+    from tools.viewer import cdp_harness
     return cdp_harness.Cdp(_StubWs(exc, value))
 
 
@@ -2716,7 +2697,7 @@ class TestBatch25BackupManifest(unittest.TestCase):
 
     def test_upstream_and_reports_excluded(self):
         """upstream/ 与两处 reports/（现行账仓 + 主仓历史残留）都不进清单。"""
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         with tempfile.TemporaryDirectory() as tmp:
             root = self._mk(tmp, {
                 "upstream/a.glb": b"third-party",
@@ -2733,7 +2714,7 @@ class TestBatch25BackupManifest(unittest.TestCase):
         """上轮清单有、本轮盘上没有 ⇒ [丢件] + rc=1；重写后再跑 rc=0（不重复报警）。"""
         import io as _io
         import contextlib
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         with tempfile.TemporaryDirectory() as tmp:
             root = self._mk(tmp, {"rigcheck-dist/d.glb": b"d", "rigcheck-dist/x.glb": b"x"})
             (root / "_rigcheck" / "reports").mkdir(parents=True)
@@ -2758,7 +2739,7 @@ class TestBatch25BackupManifest(unittest.TestCase):
         """按新规则被排除的旧行（upstream/）不算丢件——否则首次按新口径跑就一片红。"""
         import io as _io
         import contextlib
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         with tempfile.TemporaryDirectory() as tmp:
             root = self._mk(tmp, {"rigcheck-dist/d.glb": b"d"})
             (root / "_rigcheck" / "reports").mkdir(parents=True)
@@ -2820,7 +2801,7 @@ class TestStatePrimitives(unittest.TestCase):
                              "负索引必须归一成 1-based 正索引")
 
     def test_manifest_schema_only_on_full_build_not_surgical(self):
-        import manifest
+        from tools.asset import manifest
         self.assertEqual(manifest.ASSET_SCHEMA, 2)   # docs/1126：新增顶层 selfcheck 块
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "asset.json")
@@ -2831,7 +2812,7 @@ class TestStatePrimitives(unittest.TestCase):
             self.assertNotIn("schema", d2, "外科改必须保持最小 diff，不引入 schema 键")
 
     def test_silent_broad_except_rule_counts_only_silent_swallows(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         with tempfile.TemporaryDirectory() as d:
             Path(d, "bad.py").write_text(
                 "try:\n    x = 1\nexcept Exception:\n    pass\ntry:\n    y = 2\nexcept:\n    continue\n",
@@ -3009,14 +2990,14 @@ class TestLedgerContract(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
             out = tdir / "asset.json"
             r = subprocess.run(
-                [sys.executable, str(src_path("manifest.py")), "--asset", "x", "--gate", str(gate),
+                [sys.executable, str(src_path("tools/asset/manifest.py")), "--asset", "x", "--gate", str(gate),
                  "--glb", str(glb), "--out", str(out)],
                 capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             doc = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(doc["refs"], {}, "空 refs 要写成 {}，不能省键")
             self.assertIsNone(doc["files"]["blend"], "只交付 GLB 时 blend 真就是 null")
-            chk = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(out)],
+            chk = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), "--check", str(out)],
                                  capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
             self.assertIn("0 错 / 0 条提醒", chk.stdout + chk.stderr)
@@ -3038,9 +3019,9 @@ class TestLedgerContract(unittest.TestCase):
             d = self._doc()
             d["geometry"]["triangles"] = "1000"
             bad.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-            ok = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(good)],
+            ok = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), "--check", str(good)],
                                 capture_output=True, text=True, encoding="utf-8")
-            ng = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(bad)],
+            ng = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), "--check", str(bad)],
                                 capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             self.assertEqual(ng.returncode, 2, ng.stdout + ng.stderr)
@@ -3157,7 +3138,7 @@ class TestBrowserDiscovery(unittest.TestCase):
 
     def _mod(self):
         try:
-            import cdp_harness
+            from tools.viewer import cdp_harness
         except SystemExit:
             self.skipTest("本机无 websockets：cdp_harness 在 import 阶段就退出")
         except ImportError:
@@ -3407,7 +3388,7 @@ class TestManifestBuildGolden(unittest.TestCase):
     def _build(self, tag, probe, anim):
         out = Path(tempfile.mkdtemp()) / "asset.json"
         r = subprocess.run(
-            [sys.executable, str(src_path("manifest.py")),
+            [sys.executable, str(src_path("tools/asset/manifest.py")),
              "--asset", f"fixture_{tag}", "--kind", "character", "--source", "tripo",
              "--gate", str(self.FROOT / "gate.json"),
              "--glb", str(self.FROOT / "fake_asset.glb"),
@@ -3439,10 +3420,10 @@ class TestManifestBuildGolden(unittest.TestCase):
         base = ["--asset", "fixture_o", "--kind", "character", "--gate", str(self.FROOT / "gate.json"),
                 "--glb", str(self.FROOT / "fake_asset.glb"),
                 "--probe", str(self.FROOT / "probe_bad.json"), "--bind", "ok", "--out", str(out)]
-        r = subprocess.run([sys.executable, str(src_path("manifest.py")), *base],
+        r = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), *base],
                            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        r = subprocess.run([sys.executable, str(src_path("manifest.py")), *base, "--outfit", "校服"],
+        r = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), *base, "--outfit", "校服"],
                            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         doc = json.loads(out.read_text(encoding="utf-8"))
@@ -3463,7 +3444,7 @@ class TestManifestModes(unittest.TestCase):
     FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
 
     def _run(self, *extra):
-        return subprocess.run([sys.executable, str(src_path("manifest.py")), *extra],
+        return subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), *extra],
                               capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
 
     def test_four_modes(self):
@@ -3658,7 +3639,7 @@ class TestCliJsonContract(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "e1.json"
-            r = subprocess.run([sys.executable, str(src_path("e1_synthetic_test.py")), "--json", str(out)],
+            r = subprocess.run([sys.executable, str(src_path("tools/rig/e1_synthetic_test.py")), "--json", str(out)],
                                capture_output=True, text=True, encoding="utf-8", timeout=300)
             self.assertEqual(r.returncode, 0, (r.stderr or "")[-400:])
             doc = json.loads(out.read_text(encoding="utf-8"))
@@ -3759,7 +3740,7 @@ class TestJobQueue(unittest.TestCase):
     """Blender 长任务队列：提交即返回、串行执行、失败可查、最近列表可轮询。"""
 
     def test_fifo_and_error(self):
-        from jobs import JobQueue
+        from tools.viewer.jobs import JobQueue
         q = JobQueue(keep=8)
         gate = threading.Event()
         order = []
@@ -3795,7 +3776,7 @@ class TestJobQueue(unittest.TestCase):
 
     def test_persist_and_orphaned_on_reload(self):
         """R46-F15：状态落盘 + 重启把 running 标 orphaned（结果不可接，但看得见）。"""
-        from jobs import JobQueue
+        from tools.viewer.jobs import JobQueue
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "jobs.json"
             q = JobQueue(keep=8, persist_path=str(fp))
@@ -3847,7 +3828,7 @@ class TestJobQueue(unittest.TestCase):
 
     def test_broken_persist_file_does_not_block_startup(self):
         """坏盘文件 = 无历史，不许拦服务启动。"""
-        from jobs import JobQueue
+        from tools.viewer.jobs import JobQueue
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "jobs.json"
             fp.write_text("{ not json", encoding="utf-8")
@@ -4338,7 +4319,7 @@ class TestStatusSchema(unittest.TestCase):
     """
 
     def setUp(self):
-        import status_schema
+        from infrastructure.registry import status_schema
         self.sch = status_schema
 
     def _doc(self):
@@ -4408,7 +4389,7 @@ class TestStatusSchema(unittest.TestCase):
 
     def test_snapshot_excludes_scratch_and_does_not_mark_anonymous_as_delivered(self):
         """试验目录不进账；未交付的真实资产可以没有台账 ID，但不能冒充已交付。"""
-        from status_scan import SCRATCH_DIRS
+        from infrastructure.registry.status_scan import SCRATCH_DIRS
         for a in self._snapshot().get("assets", []):
             self.assertNotIn(a["dir"].lower(), SCRATCH_DIRS)
             if str(a.get("asset_id") or "-").strip() in ("", "-"):
@@ -4478,7 +4459,7 @@ class TestOutfitLiteralFree(unittest.TestCase):
     """
 
     LITERALS = ("\u548c\u670d", "\u6821\u670d", "\u5c45\u5bb6\u670d", "\u795e\u5200\u670d")  # 和服/校服/居家服/神刀服
-    FILES = ("dimension_check.py", "render_registry_check.py")
+    FILES = ("tools/gate/dimension_check.py", "tools/viewer/render_registry_check.py")
 
     def test_no_hardcoded_outfit_literal_in_code(self):
         import io, tokenize
@@ -4539,7 +4520,7 @@ class TestTableGate(unittest.TestCase):
         # 不绕开缓存就测不到「过期→rc 1」这段，本机会假绿成 0。
         fake = argparse.Namespace(path=str(HERE.parent), write=False, check=True,
                                   allow_shrink=False, no_cache=True)
-        with mock.patch("docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
+        with mock.patch("infrastructure.docs.docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
             self.assertEqual(run_mod.cmd_table(fake), 1)
 
     def test_ci_runs_the_gate(self):
@@ -4566,7 +4547,7 @@ class TestHardcodedAssetName(unittest.TestCase):
         return tmp
 
     def test_code_literal_is_flagged(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "foo.py").write_text(
             'X = "千恋万花-丛雨/绑定成品/a.glb"\nY = "丛雨"\n', encoding="utf-8")
@@ -4576,7 +4557,7 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_docstring_and_help_text_are_not(self):
         """说明文案里的例子（`help="资产目录名，如 千恋万花-丛雨"`）是写给人看的，不算耦合。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "bar.py").write_text(
             '"""丛雨那条线的历史：丛雨 2026-12-02 起 gen 全挂服装名。"""\n'
@@ -4587,7 +4568,7 @@ class TestHardcodedAssetName(unittest.TestCase):
         self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
 
     def test_whitelist_test_files_baselines_and_name_ok(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "test_x.py").write_text('A = "千恋万花-丛雨"\n', encoding="utf-8")
         (tmp / "readout_fp_baseline.py").write_text('F = ["千恋万花-丛雨"]\n', encoding="utf-8")
@@ -4597,7 +4578,7 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_no_snapshot_means_skip_not_red(self):
         """拿不到 status.json 时判据无从谈起——跳过，不误红（工具仓单独 checkout 场景）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         import tempfile
         tmp = Path(tempfile.mkdtemp())
         (tmp / "foo.py").write_text('X = "千恋万花-丛雨"\n', encoding="utf-8")
@@ -4605,7 +4586,7 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_registered_in_toollint_with_frozen_literals(self):
         """规则必须真挂在 toollint 里，且冻结清单覆盖整个当前实测——否则第一天就红。"""
-        import name_lint_baseline as nlbase
+        from infrastructure.lint import name_lint_baseline as nlbase
         src = read_src("toollint.py")
         self.assertIn("check_hardcoded_asset_name", src)
         self.assertIn("name_lint_verdict", src)
@@ -4613,14 +4594,14 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_freeze_is_by_literal_not_by_count(self):
         """数据改名让**同一行**多匹配一个名字 → 不许报新增（这是按总数冻结的假红）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         frozen = {"a.py": {"参考（旧注：和服 指反）": 1}}
         hits = [("a.py", 7, "和服", "参考（旧注：和服 指反）")]
         self.assertEqual(tr.name_lint_verdict(hits, frozen), ([], []))
 
     def test_same_literal_twice_counts(self):
         """同一条字面量多写一遍 = 新增（冻结的是次数，不是「这个文件里出现过」）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         frozen = {"a.py": {"千恋万花-丛雨/绑定成品/x.glb": 1}}
         hits = [("a.py", 7, "丛雨", "千恋万花-丛雨/绑定成品/x.glb"),
                 ("a.py", 9, "丛雨", "千恋万花-丛雨/绑定成品/x.glb")]
@@ -4630,7 +4611,7 @@ class TestHardcodedAssetName(unittest.TestCase):
         self.assertEqual(gone, [])
 
     def test_removed_literal_suggests_tightening(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         frozen = {"a.py": {"千恋万花-丛雨": 2}}
         new, gone = tr.name_lint_verdict([("a.py", 3, "丛雨", "千恋万花-丛雨")], frozen)
         self.assertEqual(new, [])
@@ -4753,7 +4734,7 @@ class TestTripoPipelineConfig(unittest.TestCase):
 
     def test_scripts_no_longer_inline_the_table(self):
         """脚本里不许再有这张表，也不许再出现资产名（规则 25 对这两个文件必须是 0）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         for fn in ("tripo_anim_apply.py", "tripo_move_to_sym.py"):
             src = read_src(fn)
             self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
@@ -4791,14 +4772,14 @@ class TestJointsSymScan(unittest.TestCase):
         return tmp
 
     def test_legacy_five_are_all_still_scanned(self):
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         tmp = self._tree(self.LEGACY)
         got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
         self.assertEqual(got, self.LEGACY)
 
     def test_new_asset_needs_no_code_change(self):
         """新资产只要落了 `.work/<sub>/joints.json` 就自动进检查——这就是本条的全部意义。"""
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         extra = "千恋万花-蕾娜/.work/tripo_redo/joints.json"
         tmp = self._tree(self.LEGACY | {extra})
         got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
@@ -4808,7 +4789,7 @@ class TestJointsSymScan(unittest.TestCase):
         """有 `.work/` 但没有 joints.json 要打 SKIP：否则「扫到 0 份」会被读成「全对称」。"""
         import contextlib
         import io
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         tmp = self._tree(self.LEGACY)
         (tmp / "千恋万花-朝武芳乃" / ".work" / "tripo_redo").mkdir(parents=True)
         self.assertIn("千恋万花-朝武芳乃", js.orphans(tmp))
@@ -4822,13 +4803,13 @@ class TestJointsSymScan(unittest.TestCase):
 
     def test_tool_dir_work_is_not_an_asset(self):
         """工具仓自己的 `_rigcheck/.work` 不是资产，别在 SKIP 里冒出来。"""
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         tmp = self._tree([])
         (tmp / "_rigcheck" / ".work" / "x").mkdir(parents=True)
         self.assertEqual(js.orphans(tmp), [])
 
     def test_no_asset_name_literal_left(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         hits = [h for h in tr.check_hardcoded_asset_name(HERE) if h[0] == "joints_symcheck.py"]
         self.assertEqual(hits, [])
 
@@ -4842,16 +4823,16 @@ class TestCheckDefaultsDerived(unittest.TestCase):
     """
 
     LEGACY = {
-        "parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
-        "v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "tools/part/parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "tools/gate/v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "variant_selection_check.py": ("max_parts", "千恋万花-朝武芳乃"),
-        "render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
-        "tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
-        "vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/viewer/render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/gate/tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/gate/vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "viewer_a11y_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "viewer_contract_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "variant_redesign_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
-        "dimension_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/gate/dimension_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
     }
 
     def _fixture(self):
@@ -4884,14 +4865,14 @@ class TestCheckDefaultsDerived(unittest.TestCase):
         return tmp
 
     def test_derived_equals_legacy_on_todays_shape(self):
-        import target_pick as tp
+        from tools.part import target_pick as tp
         tmp = self._fixture()
         for fn, (prof, want) in self.LEGACY.items():
             self.assertEqual(tp.pick(prof, tmp), want, f"{fn} 的派生结果变了 → 页面行为会跟着变")
 
     def test_profiles_are_real_properties_on_live_snapshot(self):
         """真快照上不钉名字，只钉「选中的那件确实满足该 profile」。"""
-        import target_pick as tp
+        from tools.part import target_pick as tp
         assets = {a["dir"]: a for a in tp.load(HERE.parent)}
         if not assets:
             self.skipTest("没有 status.json（工具仓单独 checkout）")
@@ -4911,7 +4892,7 @@ class TestCheckDefaultsDerived(unittest.TestCase):
 
     def test_missing_snapshot_refuses_instead_of_guessing(self):
         import tempfile
-        import target_pick as tp
+        from tools.part import target_pick as tp
         with self.assertRaises(SystemExit) as cm:
             tp.pick("first_multi_outfit", Path(tempfile.mkdtemp()))
         self.assertIn("请显式", str(cm.exception))
@@ -4949,7 +4930,7 @@ class TestTargetPickPortability(unittest.TestCase):
 
     def test_env_root_wins(self):
         import os
-        import target_pick as tp
+        from tools.part import target_pick as tp
         lib = self._lib([self._a("某个库的资产", ["私服", "制服"], [("私服", 3)])])
         old = os.environ.get(tp.ENV_ROOT)
         os.environ[tp.ENV_ROOT] = str(lib)
@@ -4964,7 +4945,7 @@ class TestTargetPickPortability(unittest.TestCase):
     def test_tool_repo_library_beats_cwd(self):
         """工具仓住在库里时，cwd 在别的库也不换库（否则同一个检查件两天跑两个资产）。"""
         import os
-        import target_pick as tp
+        from tools.part import target_pick as tp
         other = self._lib([self._a("别的库的资产", ["私服", "制服"], [("私服", 9)])])
         saved = os.getcwd()
         old = os.environ.pop(tp.ENV_ROOT, None)
@@ -4979,7 +4960,7 @@ class TestTargetPickPortability(unittest.TestCase):
                 os.environ[tp.ENV_ROOT] = old
 
     def test_tie_is_ambiguous_and_refused(self):
-        import target_pick as tp
+        from tools.part import target_pick as tp
         lib = self._lib([self._a("甲", ["私服"], [("私服", 5)]),
                          self._a("乙", ["私服"], [("私服", 5)])])
         with self.assertRaises(SystemExit) as cm:
@@ -4992,7 +4973,7 @@ class TestTargetPickPortability(unittest.TestCase):
     def test_missing_snapshot_says_where_it_looked(self):
         import os
         import tempfile
-        import target_pick as tp
+        from tools.part import target_pick as tp
         old = os.environ.pop(tp.ENV_ROOT, None)
         try:
             with self.assertRaises(SystemExit) as cm:
@@ -5140,19 +5121,19 @@ class TestSpecGateVerdict(unittest.TestCase):
     # ---- 复述识别：20 处命中里 18 处是普通数字（12-06 实测），必须先降噪再谈判词 ----
     def test_unit_suffix_is_not_recital(self):
         """「转 20°」「0.1mm 焊」是参数示例，不是阈值复述。"""
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.hits_in_text("split_gate 转 20° 再看", ["20"], "split_gate"), [])
         self.assertEqual(spec.hits_in_text("bone_solid 焊 0.1mm 后", ["0.1"], "bone_solid"), [])
 
     def test_line_must_name_the_tool(self):
         """同一行没提这个工具 → 数字是别的事（016 里「8 例纯函数」不该记到 split_gate 头上）。"""
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.hits_in_text("测试八例，判据钉住", ["8"], "split_gate"), [])
         self.assertEqual(spec.hits_in_text("`split_gate.py` 八例，判据钉住", ["8"], "split_gate"), [])
 
     def test_real_restatement_is_caught(self):
         """真复述：同行有工具名 + 判据语义词 + 数值。"""
-        import spec
+        from infrastructure.registry import spec
         txt = "| `split_gate` | MAX_VERT_SHARE 限 0.45 |"
         self.assertEqual(spec.hits_in_text(txt, ["0.45"], "split_gate"), ["0.45"])
         txt2 = "| G1 | 真实网格件数 | 8 件起 |"
@@ -5160,19 +5141,19 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     # ---- 错值维度：复述检查只看「和当前值一样」，文档留旧值它看不见（12-06）----
     def test_mismatch_catches_stale_value(self):
-        import spec
+        from infrastructure.registry import spec
         hit = spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.44",
                                       {"MAX_VERT_SHARE": 0.45}, "split_gate")
         self.assertEqual(hit[0][0], "MAX_VERT_SHARE")
         self.assertEqual(float(hit[0][2]), 0.44)
 
     def test_mismatch_accepts_current_value(self):
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.45",
                                                  {"MAX_VERT_SHARE": 0.45}, "split_gate"), [])
 
     def test_mismatch_handles_negative(self):
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.mismatches_in_text("normals_audit FLIP_W -0.5",
                                                  {"FLIP_W": -0.5}, "normals_audit"), [])
         self.assertTrue(spec.mismatches_in_text("normals_audit FLIP_W 0.5",
@@ -5180,7 +5161,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_selfcheck_passes_on_real_rows(self):
         """真跑一遍：每个判据抽一个阈值 +1 必须被检出（否则检查器是恒真空转）。"""
-        import spec
+        from infrastructure.registry import spec
         bad, skipped = spec.selfcheck(spec.collect())
         self.assertEqual(bad, [], f"自检失败：{bad}")
         # 跳过 = 「这个工具本来就没有数值阈值」（判词型）。名单固定：新工具若没接 consts
@@ -5191,7 +5172,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_selfcheck_fails_when_checker_ignores_consts(self):
         """把 mismatches_in_text 换成恒空 → 自检必须红。防「自检本身恒过」。"""
-        import spec
+        from infrastructure.registry import spec
         rows = spec.collect()
         orig = spec.mismatches_in_text
         try:
@@ -5203,50 +5184,50 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_readme_index_rows_are_not_drift(self):
         """README 收录行是「那篇讲了什么」的摘要，必然带历史数字；改一次会被并发重写覆盖。"""
-        import spec
+        from infrastructure.registry import spec
         txt = "| [`793-x.md`](793-x.md) | G1–G6（8 件/3 材质/0.45） | 现役 |"
         self.assertNotIn("0.45", spec.strip_index_rows(txt))
         self.assertIn("正文 split_gate 门限", spec.strip_index_rows("正文 split_gate 门限"))
 
     def test_clean_passes(self):
-        import spec
+        from infrastructure.registry import spec
         rc, missing, broken, strict, weak = spec.verdict([self._row()], [])
         self.assertEqual((rc, missing, broken, strict, weak), (0, [], [], [], []))
 
     def test_missing_script_is_refusal(self):
         """AUTHORITY 指向的脚本不在盘上 → 2（拒绝执行），不是 1 也不是 0。"""
-        import spec
+        from infrastructure.registry import spec
         rc, missing, broken, _, _ = spec.verdict([self._row(exists=False)], [])
         self.assertEqual(rc, 2)
         self.assertEqual(missing, ["split_gate"])
         self.assertEqual(broken, [])
 
     def test_parse_error_is_refusal(self):
-        import spec
+        from infrastructure.registry import spec
         rc, _, broken, _, _ = spec.verdict([self._row(parse_err="SyntaxError: bad")], [])
         self.assertEqual(rc, 2, "脚本语法坏 = 读不到阈值，不能判「没复述」")
         self.assertEqual(broken, [("split_gate", "SyntaxError: bad")])
 
     def test_strict_drift_is_one(self):
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["0.45"])]
         self.assertEqual(spec.verdict([self._row()], iss)[0], 1)
 
     def test_count_only_drift_is_zero(self):
         """计数型命中（如「8 件」）只报不拦——与拆前 `strict` 口径一致。"""
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["8"])]
         self.assertEqual(spec.verdict([self._row()], iss)[0], 0)
 
     def test_refusal_beats_drift(self):
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["0.45"])]
         rc = spec.verdict([self._row(exists=False)], iss)[0]
         self.assertEqual(rc, 2, "检查器不可信时，复述问题无从判断，先拒绝执行")
 
     def test_consts_raises_on_broken_syntax(self):
         """_consts 不再静默 {}——把它冒出去，让 collect 记 parse_err。"""
-        import spec
+        from infrastructure.registry import spec
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "broken.py"
             f.write_text("X = (\n", encoding="utf-8")
@@ -5255,7 +5236,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_authority_scripts_all_present(self):
         """当前盘上：AUTHORITY 九个脚本都在（这条红了说明规格表指了不存在的文件）。"""
-        import spec
+        from infrastructure.registry import spec
         missing = [t for t in spec.AUTHORITY if not src_path(f"{t}.py").is_file()]   # 族目录感知（2026-12-12 分层）
         self.assertEqual(missing, [])
 
@@ -5658,15 +5639,15 @@ class TestIntakeRowsHonesty(unittest.TestCase):
     def setUp(self):
         self._saved = dict(viewer_serve._INTAKE_CACHE)
         viewer_serve._INTAKE_CACHE.clear()
-        self._sysmod = sys.modules.get("intake_watch", "ABSENT")
+        self._sysmod = sys.modules.get("tools.asset.intake_watch", "ABSENT")
 
     def tearDown(self):
         viewer_serve._INTAKE_CACHE.clear()
         viewer_serve._INTAKE_CACHE.update(self._saved)
         if self._sysmod == "ABSENT":
-            sys.modules.pop("intake_watch", None)
+            sys.modules.pop("tools.asset.intake_watch", None)
         else:
-            sys.modules["intake_watch"] = self._sysmod
+            sys.modules["tools.asset.intake_watch"] = self._sysmod
 
     def _rows(self, tmp, files):
         for n, body in files.items():
@@ -5678,7 +5659,7 @@ class TestIntakeRowsHonesty(unittest.TestCase):
         return viewer_serve._intake_rows(tmp)
 
     def test_fallback_source_marked_and_not_cached(self):
-        sys.modules["intake_watch"] = None      # 令 `from intake_watch import risk_lines` 抛 ImportError
+        sys.modules["tools.asset.intake_watch"] = None      # 令 `from tools.asset.intake_watch import risk_lines` 抛 ImportError
         with tempfile.TemporaryDirectory() as tmp:
             rows = self._rows(tmp, {"intake_a.txt": "intake 进门分析:/x/m.obj\n本报告无 ⚠ 行\n"})
             self.assertEqual(rows[0]["risk_source"], "fallback")
@@ -6496,14 +6477,14 @@ class TestStabilityCheck(IsolatedGitFixture):
         shutil.rmtree(self._td, ignore_errors=True)
 
     def test_stable_returns_empty(self):
-        import workspace_stability_check as w
+        from tools.gate import workspace_stability_check as w
         rels = ["a.py", "b.py"]
         self.assertEqual([], w.diff_snapshots(w.snapshot(self.root, rels),
                                               w.snapshot(self.root, rels)))
 
     def test_mutation_between_snapshots_is_caught(self):
         """已 modified 的文件再被改：git status 前后一样，只有内容摘要能抓到。"""
-        import workspace_stability_check as w
+        from tools.gate import workspace_stability_check as w
         rels = ["a.py"]
         (self.root / "a.py").write_text("x = 1\n# dirty\n", encoding="utf-8")
         before = w.snapshot(self.root, rels)          # 进来就是 modified
@@ -6513,7 +6494,7 @@ class TestStabilityCheck(IsolatedGitFixture):
         self.assertTrue(any("内容变了" in x for x in why), why)
 
     def test_untracked_appearing_is_caught(self):
-        import workspace_stability_check as w
+        from tools.gate import workspace_stability_check as w
         rels = ["a.py"]
         before = w.snapshot(self.root, rels)
         (self.root / "new.py").write_text("z = 3\n", encoding="utf-8")
@@ -6562,21 +6543,21 @@ class TestHookIntegrity(IsolatedGitFixture):
         return h
 
     def test_relative_hooks_path_is_invoked(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self._install("hooks")
         self.assertEqual("relative", h.resolve_hooks_dir(self.root)[1])
         self.assertFalse(h.static_check(self.root, ("pre-push",))["findings"])
         self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
     def test_absolute_hooks_path_is_invoked(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         d = self.base / "abs hooks"          # 顺便覆盖「路径含空格」
         self._install(str(d))
         self.assertEqual("absolute", h.resolve_hooks_dir(self.root)[1])
         self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
     def test_default_hooks_dir_when_unset(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self.g("config", "--unset", "core.hooksPath")
         d = self.root / ".git" / "hooks"
         h_ = d / "pre-push"
@@ -6588,13 +6569,13 @@ class TestHookIntegrity(IsolatedGitFixture):
 
     def test_relative_path_resolves_against_worktree_not_cwd(self):
         """实测行为：从子目录 push，相对 hooksPath 仍按工作树顶层解析。"""
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self._install("hooks")
         self.assertEqual((self.root / "hooks").resolve(), h.resolve_hooks_dir(self.root)[0])
 
     def test_fixed_probe_is_not_evidence(self):
         """探针必须带**本次 nonce**。固定串会被别的脚本偶然打出，那是假阳性。"""
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self._install("hooks")
         hp = self.root / "hooks" / "pre-push"
         hp.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE]" >&2\nexit 1\n', encoding="utf-8")
@@ -6605,7 +6586,7 @@ class TestHookIntegrity(IsolatedGitFixture):
         self.assertTrue(p["nonce"])
 
     def test_missing_hooks_dir_is_policy(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self.g("config", "core.hooksPath", "no/such/dir")
         st = h.static_check(self.root, ("pre-push",))
         self.assertEqual(h.POLICY, st["status"])
@@ -6613,7 +6594,7 @@ class TestHookIntegrity(IsolatedGitFixture):
 
     def test_non_executable_hook_is_caught(self):
         """负控（对应实测 D）：无 x 位时 Git **静默忽略**、rc 仍 0 —— 必须报红。"""
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         hp = self._install("hooks")
         hp.chmod(0o644)
         st = h.static_check(self.root, ("pre-push",))
@@ -6743,7 +6724,7 @@ class TestG1GateExecStatus(unittest.TestCase):
     """
 
     def setUp(self):
-        import g1gate
+        from tools.gate import g1gate
         self.m = g1gate
 
     def test_unverified_cannot_be_pass(self):
@@ -6786,7 +6767,7 @@ class TestRuleContract(unittest.TestCase):
         return {n for n in vars(toollint) if n.startswith("check_") and callable(getattr(toollint, n))}
 
     def test_covers_every_check(self):
-        import rule_contract
+        from infrastructure.lint import rule_contract
         checks = self._checks()
         table = set(rule_contract.RULES)
         self.assertEqual(set(), checks - table,
@@ -6794,7 +6775,7 @@ class TestRuleContract(unittest.TestCase):
         self.assertEqual(set(), table - checks, "契约表里有已不存在的规则")
 
     def test_fields_valid(self):
-        import rule_contract
+        from infrastructure.lint import rule_contract
         for name, entry in rule_contract.RULES.items():
             kind, tier, cost, dep, why = entry
             self.assertIn(kind, self.KIND_OK, f"{name}: kind 非法")
@@ -6805,7 +6786,7 @@ class TestRuleContract(unittest.TestCase):
                 self.assertTrue(why, f"{name}: 进 full 且不便宜，必须写清为什么不能进 fast")
 
     def test_fast_budget(self):
-        import rule_contract as rc
+        from infrastructure.lint import rule_contract as rc
         self.assertLess(rc.fast_budget(), rc.FAST_BUDGET_S,
                         f"fast 层合计 {rc.fast_budget()}s 超预算 {rc.FAST_BUDGET_S}s"
                         "——往提交路径塞了全局扫描")
@@ -6816,14 +6797,14 @@ class TestRuleContract(unittest.TestCase):
         漏接一条 = 它被静默跳过，而 pre-push 会报 OK——这正是分层最危险的失败方式。
         """
         import toollint
-        import rule_contract as rc
+        from infrastructure.lint import rule_contract as rc
         for n in sorted(rc.fast_rules()):
             self.assertIn(n, toollint._TIER_TAG, f"{n} 在契约 fast 层，但 --tier 入口没接")
         # 反向：接了口却没登记 tier，等于偷偷扩大 fast 面
         self.assertEqual(set(), set(toollint._TIER_TAG) - set(rc.RULES))
 
     def test_tier_split_is_meaningful(self):
-        import rule_contract as rc
+        from infrastructure.lint import rule_contract as rc
         self.assertGreaterEqual(len(rc.fast_rules()), 6, "fast 层规则太少，提交期等于没闸")
         full = set(rc.RULES) - rc.fast_rules()
         self.assertGreaterEqual(len(full), 6, "full 层规则太少，分层没意义")

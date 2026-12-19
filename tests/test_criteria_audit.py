@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import criteria_audit as A  # noqa: E402
+from infrastructure.reports import criteria_audit as A  # noqa: E402
 
 
 def _mk(root: Path, name: str, body: str) -> None:
@@ -25,7 +25,7 @@ class ContentFromHead(unittest.TestCase):
 
     def test_worktree_deletion_does_not_shrink_scan(self):
         import subprocess, tempfile
-        import criteria_audit as CA
+        from infrastructure.reports import criteria_audit as CA
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)
             subprocess.run(["git", "init", "-q"], cwd=r, check=True)
@@ -46,7 +46,7 @@ class TrackedUsesHead(unittest.TestCase):
 
     def test_staged_rename_is_not_counted(self):
         import subprocess, tempfile
-        import criteria_audit as CA
+        from infrastructure.reports import criteria_audit as CA
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)
             subprocess.run(["git", "init", "-q"], cwd=r, check=True)

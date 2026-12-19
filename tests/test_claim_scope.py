@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """claim_scope 的回归测试：绝对化断言必须带适用条件 + 证据。"""
 import os
+import sys
 import unittest
+from pathlib import Path
 
-import claim_scope
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from infrastructure.docs import claim_scope
 
 
 BAD = """# 某卡

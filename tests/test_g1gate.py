@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
 
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()   # 注释/print 含 →（GBK 管道防崩，docs/143 #6）
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 
 def _tetra(ox, oy, oz):
@@ -148,7 +148,7 @@ class TestG1GateVerdicts(unittest.TestCase):
             f.write_bytes(b"Kaydara FBX Binary  \x00\x1a\x00")
             with self.assertRaises(SystemExit) as ctx:
                 g1gate.gate(str(f))
-            self.assertIn("fbx_to_obj.py", str(ctx.exception))
+            self.assertIn("tools/part/fbx_to_obj.py", str(ctx.exception))
             b = Path(tmp) / "x.blend"
             b.write_bytes(b"")
             with self.assertRaises(SystemExit):

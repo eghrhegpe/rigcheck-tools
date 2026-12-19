@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from blender_path import try_find  # noqa: E402
+from infrastructure.registry.blender_path import try_find  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -255,7 +255,7 @@ class P0Blender(unittest.TestCase):
             src = Path(tmp) / 'src.blend'
             outdir = Path(tmp) / 'clips'
             self._blender(tmp, _MAKE_ANIM, args=['source', src])
-            r = self._blender(tmp, (ROOT / 'animlib_extract.py'),
+            r = self._blender(tmp, (ROOT / 'anim/anim_lib_extract.py'),
                               args=[src, '--out', outdir])
             self.assertIn('WARN clip 名冲突 Dance', r.stdout)
             names = sorted(p.name for p in outdir.glob('*.json'))
@@ -276,7 +276,7 @@ class P0Blender(unittest.TestCase):
             clips = Path(tmp) / 'clips'
             self._blender(tmp, _MAKE_ANIM, args=['source', src])
             self._blender(tmp, _MAKE_ANIM, args=['target', target])
-            self._blender(tmp, (ROOT / 'animlib_extract.py'),
+            self._blender(tmp, (ROOT / 'anim/anim_lib_extract.py'),
                           args=[src, '--out', clips, '--clip', 'Dance'])
             dance = json.loads((clips / 'Dance.json').read_text(encoding='utf-8'))
             ident = dict(dance)
@@ -286,7 +286,7 @@ class P0Blender(unittest.TestCase):
             ident_path.write_text(json.dumps(ident), encoding='utf-8')
 
             out_id = Path(tmp) / 'applied_ident.blend'
-            self._blender(tmp, (ROOT / 'animlib_apply.py'),
+            self._blender(tmp, (ROOT / 'anim/anim_lib_apply.py'),
                           args=['--clip', ident_path, '--out', out_id], blend=target)
             acts = _json_after(self._blender(tmp, _PROBE_ACTION, args=[out_id]).stdout, 'ACTIONS')
             ident_fc = acts['ident_retarget']
@@ -299,7 +299,7 @@ class P0Blender(unittest.TestCase):
                                            msg='X 向骨 identity 被改轴：%s[%d] %r' % (path, idx, pts))
 
             out_head = Path(tmp) / 'applied_head.blend'
-            self._blender(tmp, (ROOT / 'animlib_apply.py'),
+            self._blender(tmp, (ROOT / 'anim/anim_lib_apply.py'),
                           args=['--clip', clips / 'Dance.json', '--out', out_head], blend=target)
             acts = _json_after(self._blender(tmp, _PROBE_ACTION, args=[out_head]).stdout, 'ACTIONS')
             head_fc = acts['Dance_retarget']

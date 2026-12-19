@@ -3,7 +3,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json, tempfile
 from pathlib import Path
-import rewrite_stored_paths as R
+from rewrite import rewrite_stored_paths as R
 
 
 def test_dry_and_apply_and_missing():

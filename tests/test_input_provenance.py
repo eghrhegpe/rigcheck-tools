@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import input_provenance as P  # noqa: E402
+from infrastructure.registry import input_provenance as P  # noqa: E402
 
 
 def _repo() -> Path:
@@ -113,16 +113,16 @@ def test_unknown_mode_refused():
 
 def test_cli_stamp_and_verify_roundtrip():
     d = _repo()
-    out = subprocess.run([sys.executable, "-B", str(HERE.parent / "input_provenance.py"),
+    out = subprocess.run([sys.executable, "-B", str(HERE.parent / "infrastructure" / "registry" / "input_provenance.py"),
                           "stamp", str(d), "data.json"], capture_output=True, text=True)
     assert out.returncode == 0
     prov = json.loads(out.stdout)
     pf = d / "prov.json"
     pf.write_text(out.stdout, encoding="utf-8")
-    ok = subprocess.run([sys.executable, "-B", str(HERE.parent / "input_provenance.py"),
+    ok = subprocess.run([sys.executable, "-B", str(HERE.parent / "infrastructure" / "registry" / "input_provenance.py"),
                          "verify", str(d), str(pf)], capture_output=True, text=True)
     assert ok.returncode == 0 and "VERIFIED" in ok.stdout
     (d / "data.json").write_text('{"n": 9}\n', encoding="utf-8")
-    bad = subprocess.run([sys.executable, "-B", str(HERE.parent / "input_provenance.py"),
+    bad = subprocess.run([sys.executable, "-B", str(HERE.parent / "infrastructure" / "registry" / "input_provenance.py"),
                           "verify", str(d), str(pf)], capture_output=True, text=True)
     assert bad.returncode == 1 and "MISMATCH" in bad.stdout

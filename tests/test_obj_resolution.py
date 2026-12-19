@@ -2,7 +2,7 @@
 """分辨率档位回归（ADR-009 §二十.53–55）：顶带判 remesh 封顶，超带判高密度，细节比只描述。"""
 import sys
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from obj_three import resolution_stats
+from tools.part.obj_three import resolution_stats
 
 
 def grid(spacing_mm, n=2):
@@ -59,7 +59,7 @@ def main():
     root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "rigcheck-assets", "千恋万花-鞍马小春")
     bad = os.path.join(root, "制服", "生成源（tripo3d-高精度h3.1）", "参考件", "鞍马小春-制服-全身-h31-原件-v1.glb")
     if os.path.exists(bad):
-        from obj_three import load_raw_mesh
+        from tools.part.obj_three import load_raw_mesh
         (xs, ys, zs), polys = load_raw_mesh(bad)   # faces 是 1-based，转 0-based 再喂
         tris = []
         for p in polys:
@@ -70,7 +70,7 @@ def main():
     good = os.path.join(root, "制服", "生成源（tripo3d-p2）", "智能网格")
     for f in sorted(os.listdir(good)) if os.path.isdir(good) else []:
         if f.endswith(".obj"):
-            from obj_three import load_raw_mesh
+            from tools.part.obj_three import load_raw_mesh
             (xs, ys, zs), polys = load_raw_mesh(os.path.join(good, f))
             tris = []
             for p in polys:

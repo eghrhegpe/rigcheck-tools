@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import docgen  # noqa: E402
+from infrastructure.docs import docgen  # noqa: E402
 
 HEAD = """| 工具 | 形态 | 能力域 | 在用 | 用途（模块 docstring 首句） |
 |---|---|---|---|---|

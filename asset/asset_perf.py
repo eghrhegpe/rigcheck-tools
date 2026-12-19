@@ -31,7 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent   # 仓库根（子脚本按 HERE/script 定位）
 sys.path.insert(0, str(HERE))
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 BASELINE = 3.69          # 人工作者参照件 abs max
 GATE = {"seam40": 3.69, "rot40": 5.00}
@@ -66,7 +66,7 @@ def probe(blend, tmpdir, tag, extra=()):
 
 def topo_gate(blend):
     """拓扑准入（第 49 块校准 + 第 50 块接闸）：臂-裙同壳边密度分档。"""
-    txt = sh("topo_gate.py", blend)
+    txt = sh("mesh/mesh_topo_gate.py", blend)
     for line in txt.splitlines():
         if line.startswith("TOPOGATE "):
             return json.loads(line[len("TOPOGATE "):])

@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
 ROOT = REPO.parent                              # 资产库根（rigcheck-dist 所在层）
 
 from rigcheck_util import auto_bind_root, default_asset_root, repo_rel  # noqa: E402
-import slots  # noqa: E402  （槽位名单一事实源，2026-12-03；别再写第三份「绑定成品」字面量）
+from infrastructure.registry import slots  # noqa: E402  （槽位名单一事实源，2026-12-03；别再写第三份「绑定成品」字面量）
 
 WORKDIR_PREFIX = slots.DELIVER[1]      # `绑定工作区（<生成线>）`：新交付目录
 # 生成线缺省名：AGENTS 的目录约定里生成源叫「生成源（tripo3d-p2）」等，

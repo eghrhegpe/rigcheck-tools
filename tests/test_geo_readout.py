@@ -33,7 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from glb import glb_uv_overlap_peek as uv    # noqa: E402
-import selfint_peek as si  # noqa: E402
+from mesh import mesh_selfint_peek as si  # noqa: E402
 import numpy as np  # noqa: E402
 
 

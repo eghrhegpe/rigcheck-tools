@@ -22,8 +22,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import outfit_new as on  # noqa: E402
-import manifest as M  # noqa: E402
+from tools.asset import outfit_new as on  # noqa: E402
+from tools.asset import manifest as M  # noqa: E402
 
 
 class _Base(unittest.TestCase):
@@ -143,7 +143,7 @@ class TestRejections(_Base):
         doc["checks"] = {"clips_v21_note": "七条"}
         self.write_ledger(doc)
         r = subprocess.run(
-            [sys.executable, str(HERE / "manifest.py"), "--asset", "ch_lian",
+            [sys.executable, str(HERE / "tools/asset/manifest.py"), "--asset", "ch_lian",
              "--out", str(self.ledger), "--repair-notes"],
             capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)

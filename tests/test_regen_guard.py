@@ -10,7 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from regen_guard import diff, gate, plan, snapshot
+from tools.gate.regen_guard import diff, gate, plan, snapshot
 from rigcheck_util import ensure_utf8_stdio, fixture_snapshot, rebind_snapshots
 
 SNAP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", ".work",

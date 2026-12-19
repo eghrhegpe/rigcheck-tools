@@ -1,8 +1,8 @@
 """vrt_report 的单测：连续超差行数判据与自比对。"""
 import json
 import numpy as np
-from sheet import diagnostic_order
-from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, make_family_sheet, make_panel
+from tools.viewer.sheet import diagnostic_order
+from tools.viewer.vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, make_family_sheet, make_panel
 from pathlib import Path
 import paths
 
@@ -116,7 +116,7 @@ def test_contact_geometry_ref_avoids_duplicate():
 
 
 def test_contact_index_v2_rejects_duplicate_geometry():
-    from vrt_report import index_violations
+    from tools.viewer.vrt_report import index_violations
     ok = {"schema": "contact_index/v2",
           "info": {"selfcheck": "/x/selfcheck.json"}}
     bad = {"schema": "contact_index/v2",

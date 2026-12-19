@@ -35,7 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_seam_metrics
 
-import blender_path
+from infrastructure.registry import blender_path
 from proc_io import write_json  # noqa: E402
 # 懒解析：纯几何单测/读 OBJ 等不依赖 Blender 的路径不应因为机器上没装
 # Blender 就在 import 阶段直接 SystemExit（CI 的 regression job 只装 bpy）。

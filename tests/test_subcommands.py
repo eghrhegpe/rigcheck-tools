@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 import rigcheck_tools as RT
-import subcommands as S
+from infrastructure.registry import subcommands as S
 
 FAIL, N = [], [0]
 
@@ -41,6 +41,22 @@ ok("raw 是合法子命令（手写分派）", "raw" in nm)
 ok("gate → cmd_gate", t.get("gate") == "cmd_gate", str(t.get("gate")))
 ok("每个子命令都有处理函数", all(v for v in t.values()))
 ok("表与 names 同源", nm == frozenset(t) | S.SPAWN)
+ok("默认扫描 cli_parser.py 单源", S.DEFAULT_SOURCE.name == "cli_parser.py" and S.DEFAULT_SOURCE.is_file())
+
+# ── 1b. 新单源与 build_parser 的真实 parser / 处理函数一一对上（CLI 拆分回归）
+import run  # noqa: E402
+_ap = run.build_parser()
+_sub_action = next(x for x in _ap._actions if x.__class__.__name__ == "_SubParsersAction")
+ok("parser 子命令集合与表一致", set(_sub_action.choices) == set(t),
+   f"parser={len(_sub_action.choices)} table={len(t)}")
+_bad_func = []
+for _name, _sp in _sub_action.choices.items():
+    _fn = _sp.get_default("func")
+    if _fn is None or getattr(_fn, "__name__", None) != t.get(_name):
+        _bad_func.append(f"{_name}->{getattr(_fn, '__name__', None)}!={t.get(_name)}")
+ok("parser func 与表一致且绑定到 run 的真实处理函数",
+   not _bad_func and all(getattr(run, v, None) is not None for v in t.values()),
+   "；".join(_bad_func[:4]))
 
 # ── 2. 校验函数
 ok("None 合法（run.py 不直接调）", S.check(None)[0])

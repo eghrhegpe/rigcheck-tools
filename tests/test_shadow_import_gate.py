@@ -12,9 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import shadow_import_gate as SIG
-
-
+from tools.gate import shadow_import_gate as SIG
 def _mk(src: str) -> Path:
     d = Path(tempfile.mkdtemp())
     f = d / "m.py"

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import judge_sources as JS  # noqa: E402
+from tools.weight import judge_sources as JS  # noqa: E402
 
 
 class Sources(unittest.TestCase):

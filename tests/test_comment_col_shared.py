@@ -9,8 +9,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import comment_audit as ca  # noqa: E402
-import comment_prune as cp  # noqa: E402
+from infrastructure.lint import comment_audit as ca  # noqa: E402
+from infrastructure.lint import comment_prune as cp  # noqa: E402
 
 
 def test_same_object_and_semantics():

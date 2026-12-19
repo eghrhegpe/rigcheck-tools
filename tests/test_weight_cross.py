@@ -51,7 +51,7 @@ def t_verdict():
     assert wc.verdict(0, 0.40) == "PASS"
     assert wc.verdict(1, 0.40) == "FAIL"
     assert wc.verdict(0, 0.90) == "FAIL", "台阶超线即便零串也不放行"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

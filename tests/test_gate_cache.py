@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import gate_cache as gc  # noqa: E402
+from infrastructure.ci import gate_cache as gc  # noqa: E402
 
 ROOT = gc.ROOT
 
@@ -112,7 +112,7 @@ def test_dirty_content_edit_is_visible():
         assert sig1 != sig2, "脏文件内容改了，_dirty_sig 没变——旧判词会被复用"
     finally:
         probe.unlink()
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def _run() -> int:

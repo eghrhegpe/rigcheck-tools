@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-import viewing_conditions as vc  # noqa: E402
-import repack_scale_probe as rp  # noqa: E402
+from diagnostics.probes import viewing_conditions as vc  # noqa: E402
+from diagnostics.probes import repack_scale_probe as rp  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -171,14 +171,14 @@ def main() -> int:
     check(tk["head_new_starved"] <= 0.01, "但 2048 仍够 785，损失是富余不是信息")
 
     print("\n[重烘焙忠实度：中位忠实，代价落在原来吃肥的碎岛]")
-    import rebake_probe as rb
+    from diagnostics.probes import rebake_probe as rb
     g = __import__("trimesh").load(rb.DEFAULT, process=False)
     geo = max(list(g.geometry.values()), key=lambda x: len(x.faces))
     V = __import__("numpy").asarray(geo.vertices, float)
     F = __import__("numpy").asarray(geo.faces, __import__("numpy").int64)
     UV = __import__("numpy").asarray(geo.visual.uv, float)
     src = __import__("numpy").asarray(geo.visual.material.baseColorTexture.convert("RGB"))[:, :, ::-1].copy()
-    vm, idx, uvb, _ = __import__("xatlas_pack").atlas_generate(
+    vm, idx, uvb, _ = __import__("tools.uv.xatlas_pack", fromlist=["atlas_generate"]).atlas_generate(
         V.astype(__import__("numpy").float32), F.astype(__import__("numpy").uint32),
         resolution=2048, padding=4, brute_force=False)
     VM = __import__("numpy").asarray(vm); IDX = __import__("numpy").asarray(idx)
@@ -199,7 +199,7 @@ def main() -> int:
     print("\n[4096 原生就不需要 brute：低档的差是 padding 税]")
     import trimesh as _tm
     import numpy as _np
-    from xatlas_pack import atlas_generate as _ag
+    from tools.uv.xatlas_pack import atlas_generate as _ag
     from uv.uv_ledger_probe import util as _util
     _g = _tm.load(rp.DEFAULT_CASES["莲·常服"], process=False)
     _geo = max(list(_g.geometry.values()), key=lambda x: len(x.faces))

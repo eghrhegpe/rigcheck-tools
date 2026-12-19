@@ -3,7 +3,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json, tempfile
 from pathlib import Path
-import rewrite_manifest_paths as R
+from rewrite import rewrite_manifest_paths as R
 
 
 def test_manifest_absolute_and_relative():

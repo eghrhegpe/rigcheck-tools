@@ -1,7 +1,7 @@
 """assets_purity_gate 的正负用例（钉住：目录名绕不过、只看字节）。"""
 import json, os, struct, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import assets_purity_gate as g
+from tools.gate import assets_purity_gate as g
 
 
 def write_glb(path, gltf):

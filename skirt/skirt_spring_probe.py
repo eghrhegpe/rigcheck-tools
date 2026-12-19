@@ -31,7 +31,7 @@ import numpy as np
 from mathutils import Vector
 
 from pen import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
-from units_contract import waist_z  # noqa: E402
+from tools.gate.units_contract import waist_z  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]

@@ -1,0 +1,1 @@
+# 族目录包（2026-12-19 归属收敛）：rewrite_* 路径改写脚本移入，命名自证由 registry.family_dirs 校验。

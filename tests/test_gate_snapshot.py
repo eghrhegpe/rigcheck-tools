@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import gate_snapshot as gs  # noqa: E402
+from tools.gate import gate_snapshot as gs  # noqa: E402
 
 
 def test_diff_marks_change_with_domain():
@@ -97,7 +97,7 @@ def test_stale_fence_refuses_write():
             assert not (Path(t) / "snap.json").exists(), "跨树了还把快照写进了盘"
     finally:
         gs.collect = orig
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def _run() -> int:

@@ -339,7 +339,7 @@ def render_tear(arm, meshes, bone, ax, az, path, views="front", limit=2.75):
     import math as _m
 
     from mathutils import Vector
-    import render_common as rc
+    from tools.viewer import render_common as rc
 
     P = tear_marks(arm, meshes, bone, ax, az, limit=limit)
     if not len(P):

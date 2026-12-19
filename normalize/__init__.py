@@ -1,0 +1,1 @@
+# 族目录包（2026-12-19 归属收敛）：normalize_* 路径与三视图规范化脚本移入，命名自证由 registry.family_dirs 校验。

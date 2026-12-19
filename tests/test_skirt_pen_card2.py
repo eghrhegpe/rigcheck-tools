@@ -42,7 +42,7 @@ def _blend():
 def _blender():
     # 路径唯一来源是 blender_path.py（toollint/blender-path 规则）；找不到就 SKIP
     sys.path.insert(0, str(HERE))
-    import blender_path
+    from infrastructure.registry import blender_path
     return blender_path.try_find()
 
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE_PREFIXES = ("tests/", "reports/", "archive/")
-EXCLUDE_FILES = {"json_atomic_baseline.py", "gate_mutation_probe.py", "claim_ledger.py"}
+EXCLUDE_FILES = {"infrastructure/lint/json_atomic_baseline.py", "tools/gate/gate_mutation_probe.py", "claim_ledger.py"}
 
 
 def json_dumps(call):
@@ -78,7 +78,7 @@ def scan():
 # ── 原子写唯一出口：除白名单外，活跃代码不许自己造 tmp + os.replace / tmp.replace()
 ATOMIC_ALLOW = {
     "proc_io.py",                 # 唯一实现（_atomic_output / write_json / atomic_write_text）
-    "fsmemo.py",                  # 内存文件系统 monkeypatch 本体
+    "infrastructure/registry/fsmemo.py",                  # 内存文件系统 monkeypatch 本体
     "run.py",                     # shutil.copy2 二进制产物安装（保留权限/元数据）
     "genintake.py",               # blender/FBX 转换器自己写出的 tmp 再接管
     "glb/glb_to_obj.py",          # 外部导出器写 tmp，这里只做替换
@@ -86,7 +86,7 @@ ATOMIC_ALLOW = {
     "hooks/bypass_log.py",        # mkstemp 占名额后 claim-rename，防并发抢名
     "toollint.py",                # 文件搬迁（git mv / 移动），不是写盘
 }
-ATOMIC_EXCLUDE_FILES = {"gate_mutation_probe.py"}
+ATOMIC_EXCLUDE_FILES = {"tools/gate/gate_mutation_probe.py"}
 
 
 def scan_atomic_replace():

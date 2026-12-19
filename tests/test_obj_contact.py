@@ -10,7 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import obj_three  # noqa: E402
+from tools.part import obj_three  # noqa: E402
 
 
 def plate(z, n=3):

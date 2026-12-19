@@ -43,7 +43,7 @@ if str(HERE) not in sys.path:
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 BOX_V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
          (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
@@ -475,14 +475,14 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertIn("0/0", row["detail"])
 
     def test_missing_pair_counts_on_larger_mesh_is_unverified(self):
-        import self_intersect
+        from tools.geometry import self_intersect
         checks = []
         with patch.object(self_intersect, "check_file", return_value=dict(status="PASS", triangles=2)):
             g1gate.self_intersect_row("unused.obj", checks)
         self.assertEqual(checks[0]["exec"], "UNVERIFIED")
 
     def test_self_intersection_exception_is_unverified(self):
-        import self_intersect
+        from tools.geometry import self_intersect
         _box(os.path.join(self.tmp, "exception.obj"))
         with patch.object(self_intersect, "check_file", side_effect=RuntimeError("negative control")):
             report = self._gate("exception.obj")
@@ -490,7 +490,7 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertEqual(self._row(report, "SELF_INTERSECT")["exec"], "UNVERIFIED")
 
     def test_self_intersection_over_budget_is_unverified(self):
-        import self_intersect
+        from tools.geometry import self_intersect
         _box(os.path.join(self.tmp, "overflow.obj"))
         raw = {"triangles": 12, "candidate_overflow": True, "candidate_pairs_total": 5000000}
         with patch.object(self_intersect, "check_file", return_value=raw):
@@ -673,7 +673,7 @@ class DiscriminationAudit(unittest.TestCase):
     def test_T10_si_split_separates_same_from_cross(self):
         import contextlib
         import io
-        import si_split
+        from si import si_split
         p = os.path.join(self.tmp, "sp.obj")
         _two_boxes(p, rot=math.radians(30))
         out = os.path.join(self.tmp, "sp.json")
@@ -749,7 +749,7 @@ class DiscriminationAudit(unittest.TestCase):
 
     def test_target_audit_flags_self_intersections_and_is_reused(self):
         import numpy as np
-        import self_intersect
+        from tools.geometry import self_intersect
         from core import buried_recheck as br
 
         target = np.array([[BOX_V[q[k]-1] for k in (0,i,i+1)] for q in BOX_F for i in (1,2)], dtype=float)
@@ -776,7 +776,7 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertEqual(d["pairs"][0]["first"], sample["first"])
 
     def test_target_audit_never_calls_unbounded_broad_phase(self):
-        import self_intersect
+        from tools.geometry import self_intersect
 
         for budget, stage in ((0, "bucket_memberships"), (100, "bucket_pair_visits")):
             with self.subTest(stage=stage):
@@ -791,7 +791,7 @@ class DiscriminationAudit(unittest.TestCase):
 
     def test_target_audit_rejects_status_without_complete_evidence(self):
         import numpy as np
-        import self_intersect
+        from tools.geometry import self_intersect
 
         target = np.zeros((12,3,3))
         for raw in (dict(status="PASS"), dict(status="UNVERIFIED", candidate_overflow=True)):
@@ -854,7 +854,7 @@ class DiscriminationAudit(unittest.TestCase):
         # 当前顺序首对约 16 mm，第三对约 68 mm；全量几何不变，只改证据容量。
         _two_boxes(os.path.join(self.tmp, "depth_cap.obj"), s1=.035, s2=.035,
                    rot=.4, off=(.01, .01, .01))
-        import self_intersect
+        from tools.geometry import self_intersect
         path = os.path.join(self.tmp, "depth_cap.obj")
         for cap, level, state in ((1, "PASS_WITH_LIMITS", "UNVERIFIED"),
                                   (3, "BLOCKED", "OK"), (1000, "BLOCKED", "OK")):
@@ -875,7 +875,7 @@ class DiscriminationAudit(unittest.TestCase):
                     self.assertNotIn("证据被截断", row["detail"])
 
     def test_full_depth_summary_survives_small_evidence_budget(self):
-        import self_intersect
+        from tools.geometry import self_intersect
         path = os.path.join(self.tmp, "full_bands.obj")
         _two_boxes(path, s1=.035, s2=.035, rot=.4, off=(.01, .01, .01))
         with patch.object(g1gate, "SELF_INTERSECT_MAX_EV", 1000):
@@ -891,7 +891,7 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertEqual(row["exec"], "UNVERIFIED")
 
     def test_missing_candidate_counts_or_unknown_status_are_unverified(self):
-        import self_intersect
+        from tools.geometry import self_intersect
 
         path = os.path.join(self.tmp, "unexpected.obj")
         _box(path)

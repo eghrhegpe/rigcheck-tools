@@ -167,7 +167,7 @@ def canon_deg_for_delivery(front):
     脚骨（朝 +Y）就指向身后；且多分件时只量最大一件，103 分件被算成 0.3057m 高。
     """
     try:
-        from axis_guard import canon_rot_deg
+        from tools.gate.axis_guard import canon_rot_deg
     except Exception:
         return None
     deg = canon_rot_deg(front)
@@ -228,7 +228,7 @@ def main(argv=None) -> int:
     # 判不出退旧路径：按合并点云的横向宽轴，y 宽才 +90°。多分件必须整组一起转。
     front = None
     try:
-        import obj_facing as _of
+        from tools.geometry import obj_facing as _of
         _fi = _of.facing_from_scene()
         if _fi.get("ok"):
             front = _fi.get("front")

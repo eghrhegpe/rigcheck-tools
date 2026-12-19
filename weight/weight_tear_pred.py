@@ -25,7 +25,7 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 import numpy as np
 from rigcheck_util import parse_kv_argv
-import limits
+from infrastructure.registry import limits
 from core.scene_boot import pick_largest_armature  # noqa: E402
 
 

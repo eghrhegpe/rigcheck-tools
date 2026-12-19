@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import critique_path_fix as F  # noqa: E402
+from infrastructure.reports import critique_path_fix as F  # noqa: E402
 
 
 def _mk(root: Path, files: list[str]) -> Path:
