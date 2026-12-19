@@ -229,7 +229,7 @@ def t_find_overlaps_grid_widephase_matches_bruteforce():
 
 def t_clip_area_pre_matches_clip_area():
     # clip_prep/clip_area_pre 与 clip_area 必须逐值相同（供 find_overlaps 复用同一 t2 预计算）
-    from uv_overlap import clip_area, clip_prep, clip_area_pre
+    from uv.uv_overlap import clip_area, clip_prep, clip_area_pre
     rng = np.random.default_rng(23)
     def flat(t):
         return tuple(float(x) for x in t.reshape(-1))

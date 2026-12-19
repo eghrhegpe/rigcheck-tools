@@ -36,9 +36,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 import uv_seam_metrics
 
 import blender_path
-DEFAULT_BLENDER = blender_path.find()
+# 懒解析：纯几何单测/读 OBJ 等不依赖 Blender 的路径不应因为机器上没装
+# Blender 就在 import 阶段直接 SystemExit（CI 的 regression job 只装 bpy）。
+DEFAULT_BLENDER = blender_path.try_find()
 DEFAULT_UVGAMI = "/home/user/dev/_tools/uvgami"
-BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER)
+BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER) if DEFAULT_BLENDER else None
 
 
 # ---------------------------------------------------------------- obj 读写
@@ -271,6 +273,8 @@ bpy.ops.wm.obj_export(filepath=dst, export_selected_objects=True, export_uv=True
 
 
 def blender_script(script, args, blender):
+    if not blender:
+        blender = blender_path.find()
     fd, path = tempfile.mkstemp(suffix=".py", text=True)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(script)
@@ -292,6 +296,8 @@ def blender_script(script, args, blender):
 def regen(src, dst, engine="optcuts", upper_bound=2.5, pack=True, pack_margin=0.002,
           protect=None, seam_weight=8,
           uvgami=DEFAULT_UVGAMI, blender=DEFAULT_BLENDER, do_tidy=True, log=None):
+    if blender is None:
+        blender = DEFAULT_BLENDER
     steps = []
     tmpdir = tempfile.mkdtemp(prefix="uvregen_")
     try:
@@ -305,6 +311,8 @@ def regen(src, dst, engine="optcuts", upper_bound=2.5, pack=True, pack_margin=0.
             steps.append({"step": "tidy", **rep})
         out = os.path.join(tmpdir, "engine.obj")
         if engine == "optcuts":
+            if not BLENDER_PY:
+                blender_path.find()
             run_optcuts(cur, out, upper_bound, uvgami, log=log,
                         protect=protect, seam_weight=seam_weight)
         elif engine == "xatlas":
