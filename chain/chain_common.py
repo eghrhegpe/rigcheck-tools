@@ -168,23 +168,27 @@ def weight_matrix_multi(meshes, only=None):
     """多网格汇总权重矩阵 (order, W)：列=各网格（过滤后）顶点组名的并集（首现序），行按 meshes 拼接。
 
     拆分件资产（每个小件一份顶点组）只看单件会漏掉大部分覆盖；这里一次读全，仍复用
-    weight_matrix_of（core.weight.weight_matrix）这一份实现。only 见 weight_matrix_of。"""
-    names, col_of, mats = [], {}, []
+    weight_matrix_of（core.weight.weight_matrix）这一份实现。only 见 weight_matrix_of。
+    先按顶点组名建列并分配总矩阵，再逐件读入，峰值只多一份单件权重矩阵（不再把所有件
+    的中间矩阵同时留在内存里）。"""
+    keep = None if only is None else set(only)
+    orders, names, col_of = [], [], {}
     total = 0
     for ob in meshes:
-        order, W = weight_matrix_of(ob, only=only)
+        order = [g.name for g in ob.vertex_groups if keep is None or g.name in keep]
+        orders.append(order)
         for n in order:
             if n not in col_of:
                 col_of[n] = len(names)
                 names.append(n)
-        mats.append((order, W))
-        total += W.shape[0]
+        total += len(ob.data.vertices)
     Wc = np.zeros((total, len(names)), dtype=np.float64)
     r = 0
-    for order, W in mats:
-        if W.shape[1]:
-            Wc[r:r + W.shape[0], [col_of[n] for n in order]] = W
-        r += W.shape[0]
+    for ob, order in zip(meshes, orders):
+        if order:
+            order2, W = weight_matrix_of(ob, only=order)
+            Wc[r:r + W.shape[0], [col_of[n] for n in order2]] = W
+        r += len(ob.data.vertices)
     return names, Wc
 
 

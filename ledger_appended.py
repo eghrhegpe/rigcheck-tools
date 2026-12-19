@@ -1547,6 +1547,8 @@ def apply(T):
         "purpose": "挂件链父表逐位断言 + 骨骼响应矩阵（扰动链骨验参照后代响应/兄弟不串扰）"}
     T["chain_bones"] = {"file": "chain/chain_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "挂件链建骨（两阶段/参照父表/空间转换）+ 分段刚性绑定与回读校验"}
+    T["joint_band_probe"] = {"file": "joint_band_probe.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "只读 GLB 量关节近远骨权重交接带（宽/硬切/梯度）；与 chain_common.joint_band 的几何选区同名不同义，属权重诊断"}
 
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 

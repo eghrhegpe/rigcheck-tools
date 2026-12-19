@@ -16,6 +16,9 @@
 
 判据解读：商用件过渡带应为「宽 + 低 hard + 高 grad」；粗绑件是「窄 + 高 hard + 低 grad」。
 100% 单影响的件（茉子）交接带必然全 0——它硬挂，不在此通道。
+
+归属说明：本脚本是**权重诊断**（只读 GLB），不是 chain 包的几何关节带；
+`chain_common.joint_band` 负责按骨轴选关节带顶点（写权重手术/覆盖统计用），两者同名不同义。
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))

@@ -238,7 +238,7 @@ def _seam_setup(rest, names_all, tol_mm, meshes):
         return None
     vsp = {v: sum(ls) / len(ls) for v, ls in deg.items()}
     bedges = [(ga, gb, glen[k], vsp.get(ga, 0.0), vsp.get(gb, 0.0)) for k, (ga, gb) in enumerate(gedge)]
-    return dict(i0=i0, i1=i1, rest_d=rest_d, bedges=bedges)
+    return dict(i0=i0, i1=i1, rest_d=rest_d, bedges=bedges, vsp=vsp)
 
 
 def _seam_now(cur_all, setup):
@@ -255,9 +255,7 @@ def _seam_now(cur_all, setup):
             if (ga in open_v or gb in open_v) and key not in seen_e:
                 seen_e.add(key)
                 open_len += L
-    vsp = {}
-    for ga, gb, _L, sa, sb in bedges:
-        vsp.setdefault(ga, sa); vsp.setdefault(gb, sb)
+    vsp = setup["vsp"]
     sp = np.array([0.5 * (vsp.get(int(a), 0.0) + vsp.get(int(b), 0.0))
                    for a, b in zip(i0, i1)], dtype=np.float64)
     area = float(np.sum(d[opened] * sp[opened])) if opened.any() else 0.0
@@ -285,7 +283,7 @@ def main():
         bpy.ops.import_scene.gltf(filepath=glb)
     arm = pick_arm_by_meshes()
     meshes = meshes_of(arm, ("skin", "cloth", "hair"))
-    has_extra = any(m.data.attributes.get("JOINTS_1") is not None for m in meshes)
+    has_extra = glb_rep["has_joints_1"]          # 以 GLB JSON 为准（导入后的网格不保留 JOINTS_1 属性）
     print("CHAIN glb %d 件｜%s｜skin+cloth+hair 顶点 %d"
           % (len(meshes), "含 JOINTS_1+（>4 骨）" if has_extra else "4 骨（只有 JOINTS_0）",
              sum(len(m.data.vertices) for m in meshes)))

@@ -122,12 +122,20 @@ def _motion(a, b, tol_mm, tol_deg):
 
 
 def response_matrix(arm, names, deg=20.0, tol_mm=0.05, tol_deg=0.1):
-    """逐骨扰动 → {i: set(发生响应的骨)}；扰动绕局部 X（与骨长垂直，必带动子骨）。"""
+    """逐骨扰动 → {i: set(发生响应的骨)}；扰动绕局部 X（与骨长垂直，必带动子骨）。
+
+    静息基线只快照一次；每根骨测完只复位被扰动的那根，下一根骨头前做一次 update
+    （旧版每根骨都全骨架 reset + 两次 update，骨数多时是主要开销）。"""
     names = [n for n in names if n in arm.pose.bones]
     resp, detail = {}, {}
+    if not names:
+        return resp, detail
+    _reset(arm)
+    base = _state(arm, names)
+    prev = None
     for i in names:
-        _reset(arm)
-        base = _state(arm, names)
+        if prev is not None:
+            arm.pose.bones[prev].matrix_basis.identity()
         pb = arm.pose.bones[i]
         pb.rotation_mode = 'XYZ'
         pb.rotation_euler = (math.radians(deg), 0.0, 0.0)
@@ -140,6 +148,9 @@ def response_matrix(arm, names, deg=20.0, tol_mm=0.05, tol_deg=0.1):
             if _motion(base[j], cur[j], tol_mm, tol_deg):
                 row.add(j)
         resp[i], detail[i] = row, sorted(row)
+        prev = i
+    if prev is not None:
+        arm.pose.bones[prev].matrix_basis.identity()
     _reset(arm)
     return resp, detail
 
