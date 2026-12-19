@@ -141,7 +141,7 @@ def main(argv=None) -> int:
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="交付现状图体检（图/账/交付件三方）")
-    ap.add_argument("--root", default=str(ROOT / "rigcheck-dist"))
+    ap.add_argument("--root", default=str(dist_path("")))
     ap.add_argument("--json", default="")
     ap.add_argument("--historical", default="",
                     help="历史件台账 json（默认 _rigcheck/baselines/deliver_historical.json）")

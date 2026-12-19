@@ -76,7 +76,7 @@ from part.part_commands import (
 from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
 from infrastructure.docs.stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: F401  纯数据单源（2026-12-12，断 docs 3 元环）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
-from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
+from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root, dist_path, asset_path  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
 from rigcheck_util import is_reports_under  # 证据落点闸：只认 _rigcheck/reports/bindgate/
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
@@ -2492,14 +2492,14 @@ def cmd_glb_export(a) -> int:
 def _delivery_blends() -> list:
     """成品区 asset.json 的 files.blend 指针 → 路径（缺件的由调用方只提示不中断）。"""
     out = []
-    for aj in sorted((ROOT / "rigcheck-dist").glob("*/asset.json")):
+    for aj in sorted(dist_path("").glob("*/asset.json")):
         try:
             d = read_json(aj)
         except Exception:
             continue
         f = (d.get("files") or {}).get("blend")
         if f:
-            out.append(ROOT / "rigcheck-dist" / f)
+            out.append(dist_path(f))
     return out
 
 
@@ -3296,11 +3296,11 @@ def _run_archived_plan() -> int:
     只报「旧在 · 新缺」这一种：都在 = 复制未清（可容忍）；都缺 = 件真丢，
     另有 DELIVERABLE_MISSING 管，不在这里重复。
     """
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("")
     if not dist.is_dir():
         print("[SKIP] 无 rigcheck-dist，跳过搬迁账一致性检查")
         return 0
-    bases = [ROOT / "rigcheck-assets", dist, ROOT]
+    bases = [default_asset_root(), dist, ROOT]
 
     def hit(rel: str) -> bool:
         rel = str(rel).replace("\\", "/")
@@ -4521,7 +4521,7 @@ def texlink_plan(blend: Path):
     i = parts.index("rigcheck-dist")
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
-    root = ROOT / "rigcheck-assets" / asset
+    root = default_asset_root() / asset
     odir = root / outfit
     cands = find_texpacks(odir)
     if not cands:
@@ -4568,7 +4568,7 @@ def cmd_texlink(a) -> int:
     i = parts.index("rigcheck-dist")
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
-    root = ROOT / "rigcheck-assets" / asset
+    root = default_asset_root() / asset
     cands = find_texpacks(root / outfit) or [
         c for c in find_texpacks(root) if _pack_scope(c["dir"], root) in ("", outfit)]
     for c in cands:
@@ -4647,7 +4647,7 @@ def cmd_texstamp(a) -> int:
     默认**只报**并打印建议块；`--json` 落一份建议清单；`--write` 才写回，
     且先备份 `.bak`。不动 blend、不动 glb。
     """
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("")
     out, plan = [], {}
     for aj in sorted(dist.glob("*/asset.json")):
         try:
@@ -4815,7 +4815,7 @@ def cmd_assetgate(a) -> int:
 
     # 4) 补证与审批分开：扫描不能改写用于判断历史红项的基线。
     assets = root / "rigcheck-assets"
-    baseline = here / "reports" / "texture" / "textures.json"
+    baseline = REPORTS / "texture" / "textures.json"
     try:
         prev = report_red_keys(read_json(baseline), assets)
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -5122,7 +5122,7 @@ def cmd_relink(a) -> int:
     报和动是两件事：不给 `--write` 只列表（恒 0）；给了才逐条重导，
     并且**不自动改 asset.json**——新 sha 打出来，由人决定要不要更新账。
     """
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("")
     if not dist.exists():
         _die(f"找不到 {dist}")
     if getattr(a, "stamp", None) is True:
@@ -5148,7 +5148,7 @@ def cmd_relink(a) -> int:
                 continue
             # 成品已丢失（deliverable_lost）：账里主动登记过「件不在了」，不是新缺陷
             if fs.get("deliverable_lost"):
-                src = gen_source_of(ROOT / "rigcheck-assets" / aj.parent.name)
+                src = gen_source_of(default_asset_root() / aj.parent.name)
                 if src is not None:
                     st = f"成品丢·源在（可重做 {src.name} {src.stat().st_size / 1e6:.1f}MB）"
                 else:
@@ -5237,7 +5237,7 @@ def cmd_relink_stamp(a) -> int:
     从来没变过。
     """
     import datetime
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("")
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     same, diff, miss = 0, 0, 0
     for aj in sorted(dist.glob("*/asset.json")):
@@ -5566,7 +5566,7 @@ def cmd_bindgate(a) -> int:
             primary = (asset.get("files") or {}).get("blend")
             match = False
             if primary:
-                for cand in (ROOT / primary, ROOT / "rigcheck-dist" / primary):
+                for cand in (ROOT / primary, dist_path(primary)):
                     if cand.exists() and cand.resolve() == blend.resolve():
                         match = True
                         break

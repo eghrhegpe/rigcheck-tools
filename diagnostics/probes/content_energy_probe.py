@@ -28,6 +28,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
+from paths_hash import dist_path  # noqa: E402  成品区根唯一事实源
 from proc_io import write_json  # noqa: E402
 def measure(path: str) -> dict | None:
     try:
@@ -67,7 +68,7 @@ def measure(path: str) -> dict | None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="内容能量账（1cm 尺度颜色变化）")
     ap.add_argument("--all", action="store_true")
-    ap.add_argument("--root", default=os.path.join(os.path.dirname(HERE), "rigcheck-dist"))
+    ap.add_argument("--root", default=str(dist_path("")))
     ap.add_argument("--json-out")
     a = ap.parse_args(argv)
     if a.all:

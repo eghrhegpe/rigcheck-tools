@@ -27,6 +27,7 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import dist_path  # noqa: E402  成品区根唯一事实源
 from proc_io import read_json, py_argv  # noqa: E402
 from proc_io import run_capture, write_json  # noqa: E402
 
@@ -129,7 +130,7 @@ def main(argv=None) -> int:
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="老件重交付白名单（今天过不过拆件闸）")
-    ap.add_argument("--root", default=str(ROOT / "rigcheck-dist"))
+    ap.add_argument("--root", default=str(dist_path("")))
     ap.add_argument("--json", default="")
     ap.add_argument("--blend-probe", dest="blend_probe", action="store_true", default=True,
                     help="实测源 .blend 件数（默认开，7–8s/件）")
