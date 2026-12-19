@@ -36,7 +36,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json, run_capture  # noqa: E402
 import blender_path
+from paths_hash import REPO_ROOT  # noqa: E402
 BLENDER = blender_path.find()
+DEFAULT_WORKDIR = Path(REPO_ROOT) / ".work" / "seam_relax"
 P99_GATE = 1.6
 MAX_TRIES = 6          # 每侧每轮最多起 6 次 Blender（3 候选带 × 2 符号），防止无解时死跑
 
@@ -284,7 +286,7 @@ def main(argv=None):
                 files += sorted(str(x) for x in p.rglob("*.blend") if x.suffix == ".blend")
             elif p.is_file():
                 files.append(str(p))
-        rec = survey(files, a.base, a.baseline, Path(a.workdir) if a.workdir else Path(".work/seam_relax"))
+        rec = survey(files, a.base, a.baseline, Path(a.workdir) if a.workdir else DEFAULT_WORKDIR)
         if a.json:
             Path(a.json).parent.mkdir(parents=True, exist_ok=True)
             write_json(Path(a.json), rec, indent=1)
@@ -297,7 +299,7 @@ def main(argv=None):
         return 0
     if not a.blend or not a.out:
         ap.error("单件模式需要 --blend 与 --out（普查用 --survey）")
-    work = Path(a.workdir) if a.workdir else Path(".work/seam_relax")
+    work = Path(a.workdir) if a.workdir else DEFAULT_WORKDIR
     try:
         rec, verdict = relax(a.blend, a.out, [s for s in a.sides.split(",") if s],
                              a.base, a.band, a.rings, a.iters, a.passes,

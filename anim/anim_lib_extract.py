@@ -42,6 +42,7 @@ import bpy
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402
 from core.cli import payload as _argv, fail  # noqa: E402
 from riglib import import_model, bind_action, clear_pose  # noqa: E402  （导入收口 2026-12-02：工厂重置+按扩展名分发唯一实现）
 
@@ -51,7 +52,7 @@ def argv():
     if not a:
         fail("FAIL 用法: blender -b --python animlib_extract.py -- <src> --out <dir> [--clip 名]")
     src = Path(a[0])
-    out = Path(a[a.index("--out") + 1]) if "--out" in a else Path("_animlib/clips")
+    out = Path(a[a.index("--out") + 1]) if "--out" in a else Path(REPO_ROOT) / "_animlib" / "clips"
     want = a[a.index("--clip") + 1] if "--clip" in a else None
     return src, out, want
 
