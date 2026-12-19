@@ -1,0 +1,735 @@
+# -*- coding: utf-8 -*-
+"""uv_incremental_weld.py — 保留合法 UV 初值的增量式切口缝合求解器（纯 Python/numpy/scipy）。
+
+目标：在不破坏已有合法布局的前提下，沿显式切口把两侧 UV 角点连续拉近并在最终真正合并，
+每一步只接受「无翻转、无三角面重叠、畸变不退化」的候选；局部区域不够大时自动扩大。
+
+不重复造合法性判据：翻转/重叠/退化统一复用 `uv_injectivity.audit_faces`。
+核心接口：
+  resolve_corner_pairs(F, FT, cut_edges)        # 3D 切口边 → (顶点, vt_a, vt_b) 角点对
+  simulate_weld_topology(F, FT, pairs)          # 焊接前拓扑检查（退化/非流形/边界环/欧拉数）
+  region_geodesic_rings(F, FT, seeds, rings)    # 沿 UV 角点边取 k-ring 可动区
+  incremental_seam_weld(V, VT, F, FT, pairs, ...) → dict(status, VT, FT, report)
+
+status: WELDED / LEGAL_UNCHANGED / REJECT_TOPOLOGY / REJECT_ORIGINAL_INVALID
+        / REJECT_FLIP / REJECT_OVERLAP / REJECT_DISTORTION
+"""
+from __future__ import annotations
+
+import collections
+import math
+import os
+import sys
+
+import numpy as np
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.dirname(_HERE)
+for _p in (_REPO, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from uv import uv_injectivity as _inj  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# 角点对 / 拓扑
+# ---------------------------------------------------------------------------
+
+def resolve_corner_pairs(F, FT, cut_edges):
+    """把 3D 无向边集合解析为 UV 角点对 [(vertex, vt_a, vt_b), ...]。
+
+    只接受恰好两个面共享的切口边；两侧对应端点的 vt 不同才成为待焊对。
+    """
+    edge_faces = collections.defaultdict(list)
+    for fi, f in enumerate(F):
+        m = len(f)
+        for k in range(m):
+            a, b = int(f[k]), int(f[(k + 1) % m])
+            key = (a, b) if a < b else (b, a)
+            if fi not in edge_faces[key]:
+                edge_faces[key].append(fi)
+    out = []
+    seen = set()
+    for e in cut_edges:
+        a, b = int(e[0]), int(e[1])
+        key = (a, b) if a < b else (b, a)
+        fs = edge_faces.get(key, ())
+        if len(fs) != 2:
+            continue
+        maps = []
+        for fi in fs:
+            f = [int(x) for x in F[fi]]
+            t = [int(x) for x in FT[fi]]
+            maps.append({v: vt for v, vt in zip(f, t)})
+        for v in key:
+            ta, tb = maps[0].get(v), maps[1].get(v)
+            if ta is None or tb is None or ta == tb:
+                continue
+            if ta > tb:
+                ta, tb = tb, ta
+            rec = (v, int(ta), int(tb))
+            if rec not in seen:
+                seen.add(rec)
+                out.append(rec)
+    return out
+
+
+def _union_find(n):
+    par = list(range(n))
+
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            par[rb] = ra
+
+    return find, union
+
+
+def _pairs_vt(pairs):
+    """归一化 pairs 为 [(vt_a, vt_b), ...]；兼容 (v, a, b) 与 (a, b)。"""
+    out = []
+    for p in pairs or ():
+        if len(p) == 3:
+            _, a, b = p
+        elif len(p) == 2:
+            a, b = p
+        else:
+            raise ValueError("seam pair must be (v, vt_a, vt_b) or (vt_a, vt_b)")
+        a, b = int(a), int(b)
+        if a != b:
+            out.append((a, b))
+    return out
+
+
+def simulate_weld_topology(F, FT, pairs):
+    """模拟 vt 合并后的 UV 拓扑可行性。
+
+    检查：面不退化（合并后仍 ≥3 个不同 vt）、UV 边最多两面（非流形拒绝）、
+    连通分量边界环数与欧拉示性数（仅报告/拦截非盘面异常）。不修改输入。
+    """
+    n_vt = 0
+    for ft in FT:
+        for t in ft:
+            if int(t) >= n_vt:
+                n_vt = int(t) + 1
+    for p in pairs or ():
+        for t in (p[-2], p[-1]):
+            if int(t) >= n_vt:
+                n_vt = int(t) + 1
+    find, union = _union_find(n_vt)
+    for a, b in _pairs_vt(pairs):
+        union(a, b)
+    merged = [[find(int(t)) for t in ft] for ft in FT]
+    deg_faces = []
+    uv_edge_faces = collections.defaultdict(set)
+    for fi, ft in enumerate(merged):
+        if len(set(ft)) < 3 or len(ft) < 3:
+            deg_faces.append(fi)
+            continue
+        for k in range(len(ft)):
+            a, b = ft[k], ft[(k + 1) % len(ft)]
+            if a == b:
+                deg_faces.append(fi)
+                continue
+            key = (a, b) if a < b else (b, a)
+            uv_edge_faces[key].add(fi)
+    nonman_edges = sorted(k for k, fs in uv_edge_faces.items() if len(fs) > 2)
+    # 边界边：只被一个面使用的 UV 边；按顶点连成边界环
+    b_adj = collections.defaultdict(set)
+    for (a, b), fs in uv_edge_faces.items():
+        if len(fs) == 1:
+            b_adj[a].add(b)
+            b_adj[b].add(a)
+    seen_v, loops, bad_loops = set(), 0, 0
+    for v in list(b_adj):
+        if v in seen_v:
+            continue
+        stack = [v]
+        seen_v.add(v)
+        n_edges = 0
+        deg = collections.Counter()
+        while stack:
+            x = stack.pop()
+            deg[len(b_adj[x])] += 1
+            if len(b_adj[x]) != 2:
+                bad_loops += 1
+            for y in b_adj[x]:
+                n_edges += 1
+                if y not in seen_v:
+                    seen_v.add(y)
+                    stack.append(y)
+        loops += 1
+    # 只针对涉及 seam 的连通分量做欧拉数报告（全局 χ 对多岛意义有限）
+    seam_roots = set()
+    for a, b in _pairs_vt(pairs):
+        seam_roots.add(find(a))
+    all_nodes = set()
+    for ft in merged:
+        for t in ft:
+            all_nodes.add(t)
+    comp_faces = collections.defaultdict(list)
+    for fi, ft in enumerate(merged):
+        r = find(int(ft[0]))
+        comp_faces[r].append(fi)
+    euler = {}
+    for r, fids in comp_faces.items():
+        nodes = set()
+        edges = set()
+        for fi in fids:
+            ft = merged[fi]
+            nodes.update(ft)
+            for k in range(len(ft)):
+                a, b = ft[k], ft[(k + 1) % len(ft)]
+                if a != b:
+                    edges.add((a, b) if a < b else (b, a))
+        euler[str(r)] = {"faces": len(fids), "verts": len(nodes), "edges": len(edges),
+                         "euler": len(nodes) - len(edges) + len(fids)}
+    ok = not deg_faces and not nonman_edges
+    reason = ""
+    if deg_faces:
+        reason = "degenerate_face"
+    elif nonman_edges:
+        reason = "nonmanifold_uv_edge"
+    return {
+        "ok": bool(ok), "reason": reason,
+        "degenerate_faces": deg_faces, "nonmanifold_edges": nonman_edges[:32],
+        "nonmanifold_edge_count": len(nonman_edges),
+        "boundary_loops": loops, "bad_boundary_loops": bad_loops,
+        "euler_by_component": euler, "seam_component_roots": sorted(int(x) for x in seam_roots),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 区域 / 畸变 / 合法性
+# ---------------------------------------------------------------------------
+
+def _vt_adjacency(F, FT):
+    adj = collections.defaultdict(set)
+    for ft in FT:
+        m = len(ft)
+        for k in range(m):
+            a, b = int(ft[k]), int(ft[(k + 1) % m])
+            if a != b:
+                adj[a].add(b)
+                adj[b].add(a)
+    return adj
+
+
+def region_geodesic_rings(F, FT, seed_vts, rings):
+    """从 seed_vts 沿 UV 角点边 BFS 取 rings 环闭包；rings=None 返回全图 vt，0 只含 seed。"""
+    adj = _vt_adjacency(F, FT)
+    nodes = set(adj.keys())
+    if rings is None:
+        return sorted(nodes)
+    rings = max(0, int(rings))
+    dist = {int(s): 0 for s in seed_vts if int(s) in nodes}
+    q = collections.deque(dist)
+    while q:
+        x = q.popleft()
+        if dist[x] >= rings:
+            continue
+        for y in adj[x]:
+            if y not in dist:
+                dist[y] = dist[x] + 1
+                q.append(y)
+    return sorted(dist)
+
+
+def _triangles(F, FT):
+    """把面扇区三角化成 (vt_a, vt_b, vt_c)，与 uv_injectivity 同口径。"""
+    tris = []
+    for fi in range(len(F)):
+        ft = [int(x) for x in FT[fi]]
+        for k in range(1, len(ft) - 1):
+            tris.append((ft[0], ft[k], ft[k + 1]))
+    return tris
+
+
+def _tri_signed_area2(uv, tri):
+    a, b, c = tri
+    p0, p1, p2 = uv[a], uv[b], uv[c]
+    return float((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]))
+
+
+def _distortion(uv, rest_uv, tris):
+    """受影响三角形边长拉伸/压缩与面积变形综合分位（只统计非退化 rest）。"""
+    vals = []
+    area_rat = []
+    for tri in tris:
+        a, b, c = tri
+        for i, j in ((a, b), (b, c), (c, a)):
+            l0 = float(np.linalg.norm(rest_uv[i] - rest_uv[j]))
+            if l0 < 1e-12:
+                continue
+            l1 = float(np.linalg.norm(uv[i] - uv[j]))
+            vals.append(l1 / l0)
+        ar0 = abs(_tri_signed_area2(rest_uv, tri))
+        ar1 = abs(_tri_signed_area2(uv, tri))
+        if ar0 > 1e-16:
+            area_rat.append(ar1 / ar0)
+    if not vals:
+        return {"p50": 1.0, "p95": 1.0, "p99": 1.0, "max": 1.0, "area_p99": 1.0, "score": 0.0}
+    v = np.asarray(vals, float)
+    # 偏离 1 的幅度比；压缩与拉伸同罚
+    dev = np.abs(v - 1.0)
+    score = float(np.mean(dev * dev))
+    return {"p50": float(np.quantile(v, 0.5)), "p95": float(np.quantile(v, 0.95)),
+            "p99": float(np.quantile(v, 0.99)), "max": float(v.max()),
+            "area_p99": float(np.quantile(area_rat, 0.99)) if area_rat else 1.0,
+            "score": score}
+
+
+def _legal_on_faces(V, uv, F, FT, faces):
+    """用 uv_injectivity.audit_faces 精确检查面集；返回 (ok, info)。"""
+    if not faces:
+        return True, {"flipped": 0, "degenerate": 0, "overlaps": 0}
+    audit = _inj.audit_faces(V, uv, F, FT, faces=sorted(set(int(x) for x in faces)),
+                             include_pairs=False, compute_overlaps=True)
+    # 整岛镜像不算翻转（与已有 canonical 口径一致）；但逐面 canonical 翻面必须为 0。
+    ok = (audit.get("canonical_flipped_faces", 0) == 0
+          and audit.get("degenerate_triangles", 0) == 0
+          and audit.get("canonical_mixed_sign_faces", 0) == 0
+          and audit.get("overlap_pairs", 0) == 0)
+    return bool(ok), {
+        "flipped": int(audit.get("canonical_flipped_faces", 0)),
+        "degenerate": int(audit.get("degenerate_triangles", 0)),
+        "overlaps": int(audit.get("overlap_pairs", 0)),
+        "mixed": int(audit.get("canonical_mixed_sign_faces", 0)),
+        "whole_island_mirrored": bool(audit.get("canonical_whole_island_mirrored", False)),
+    }
+
+
+def _faces_for_vts(F, FT, vts):
+    vts = set(int(x) for x in vts)
+    return [fi for fi, ft in enumerate(FT) if any(int(t) in vts for t in ft)]
+
+
+# ---------------------------------------------------------------------------
+# 局部 ARAP / preserve / seam 求解
+# ---------------------------------------------------------------------------
+
+def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
+                   preserve=1.0, arap_weight=1.0, iterations=8, seam_target=None):
+    """在 movable 节点上求解 ARAP + seam 弹簧 + preserve（frozen 节点保持 initial）。
+
+    seam_pairs: [(vt_a, vt_b), ...]；接缝目标为两侧相等（seam_target=None），或给定
+    {pair_index: (xa, xb)} 目标位置（用于保持/进一步拉近）。
+    返回新的 VT 副本。
+    """
+    uv = np.asarray(initial, float).copy()
+    rest_uv = np.asarray(rest_uv, float)
+    n_vt = len(uv)
+    movable = sorted(set(int(v) for v in movable if 0 <= int(v) < n_vt))
+    mov_pos = {v: i for i, v in enumerate(movable)}
+    m = len(movable)
+    if m == 0:
+        return uv
+    tris = _triangles(F, FT)
+    pairs = _pairs_vt(seam_pairs)
+    try:
+        from scipy import sparse
+        from scipy.sparse.linalg import spsolve
+    except Exception:  # pragma: no cover - scipy 是本仓库既有依赖
+        raise
+    # 邻接矩阵权重累计（每条无向边在面边中可能出现一次；不相邻面边共享只按边出现次数）
+    edge_terms = []
+    if arap_weight > 0.0:
+        for tri in tris:
+            a, b, c = tri
+            for i, j in ((a, b), (b, c), (c, a)):
+                if i == j:
+                    continue
+                edge_terms.append((i, j, tri))
+    for it in range(max(1, int(iterations))):
+        # 1) local step：每三角形最优 2D 旋转 R_t 拟合 rest edge -> current edge
+        rot = {}
+        for tri in tris:
+            a, b, c = tri
+            # 三边中点中心化更稳健；2D 旋转角度 atan2(Σ cross, Σ dot)
+            cross = dot = 0.0
+            for i, j in ((a, b), (b, c), (c, a)):
+                x = rest_uv[j] - rest_uv[i]
+                y = uv[j] - uv[i]
+                cross += x[0] * y[1] - x[1] * y[0]
+                dot += x[0] * y[0] + x[1] * y[1]
+            ang = math.atan2(cross, dot)
+            cs, sn = math.cos(ang), math.sin(ang)
+            rot[tri] = np.array([[cs, -sn], [sn, cs]], float)
+        rows, cols, data = [], [], []
+        rhs = np.zeros((m, 2), float)
+
+        def add_quad(i, j, w):
+            """给能量 w*||u_i - u_j||^2 加刚度（只对自由度变量）。"""
+            ii, jj = mov_pos.get(i), mov_pos.get(j)
+            if ii is not None:
+                rows.append(ii); cols.append(ii); data.append(data_w[0])
+            if jj is not None:
+                rows.append(jj); cols.append(jj); data.append(data_w[0])
+            if ii is not None and jj is not None:
+                rows.append(ii); cols.append(jj); data.append(-data_w[0])
+                rows.append(jj); cols.append(ii); data.append(-data_w[0])
+
+        data_w = [0.0]
+        if arap_weight > 0.0:
+            # ARAP 边项：|| (u_i - u_j) - R_t (x_i - x_j) ||^2，i<j 只加一次
+            seen_edge = set()
+            for i, j, tri in edge_terms:
+                key = (i, j) if i < j else (j, i)
+                if key in seen_edge:
+                    continue
+                seen_edge.add(key)
+                data_w[0] = float(arap_weight)
+                add_quad(i, j, arap_weight)
+                r = rot[tri] @ (rest_uv[j] - rest_uv[i])
+                # 线性项：-2 r·(u_i-u_j) → 方程中 +(-r) 到 rhs_i，+r 到 rhs_j
+                ii, jj = mov_pos.get(i), mov_pos.get(j)
+                if ii is not None:
+                    rhs[ii] -= r
+                if jj is not None:
+                    rhs[jj] += r
+        # preserve 项
+        if preserve > 0.0:
+            for v in movable:
+                i = mov_pos[v]
+                rows.append(i); cols.append(i); data.append(float(preserve))
+                rhs[i] += float(preserve) * rest_uv[v]
+        # seam 弹簧项；strength 为当前 continuation 强度
+        for pi, (a, b) in enumerate(pairs):
+            w = float(seam_strength)
+            if w <= 0.0:
+                continue
+            if seam_target is not None:
+                tgt = np.asarray(seam_target[pi], float)  # (x_a, x_b)
+                # 能量 w * ( (u_a - u_b) - (tgt_a - tgt_b) )²
+                # 简化：以目标差 d = tgt_a - tgt_b 作为期望 u_a-u_b
+                d = tgt[0] - tgt[1]
+            else:
+                d = np.zeros(2)
+            # 用弹簧力 w*(u_a - u_b - d)
+            data_w[0] = w
+            add_quad(a, b, w)
+            ia, ib = mov_pos.get(a), mov_pos.get(b)
+            # 期望 u_a-u_b=d => 方程中 a 行 -w*d, b 行 +w*d
+            if ia is not None:
+                rhs[ia] -= w * d
+            if ib is not None:
+                rhs[ib] += w * d
+        A = sparse.coo_matrix((data, (rows, cols)), shape=(m, m)).tocsr()
+        # 极小对角正则，避免无锚点平移零空间奇异
+        A = A + sparse.eye(m, format="csr") * 1e-10
+        X = spsolve(A, rhs)
+        if X.ndim == 1:
+            X = X.reshape(m, 2)
+        uv_new = uv.copy()
+        uv_new[movable] = X
+        delta = float(np.max(np.abs(uv_new - uv)))
+        uv = uv_new
+        if delta < 1e-10:
+            break
+    return uv
+
+
+# ---------------------------------------------------------------------------
+# 主流程
+# ---------------------------------------------------------------------------
+
+def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
+                          increments=(0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6),
+                          preserve=0.15, arap_weight=1.0, iterations=6,
+                          overlap_area_tol=1e-12, distortion_tol=0.02,
+                          max_alpha_steps=8):
+    """保留原 UV 初值的增量式切口缝合。
+
+    rings: 初始可动区环数；None=全岛。overlap/flip 时自动扩大 rings 重试。
+    返回 dict(status, VT, FT, report)。
+    """
+    V = np.asarray(V, float) if V is not None else None
+    orig = np.asarray(VT, float).copy()
+    F = [[int(x) for x in f] for f in F]
+    FT = [[int(x) for x in f] for f in FT]
+    pairs = _pairs_vt(seam_pairs)
+    report = {
+        "rings_initial": (None if rings is None else int(rings)),
+        "rings_used": None, "expanded": 0,
+        "pairs": len(pairs), "accepted_steps": 0, "rejected": [],
+        "status": "UNCHANGED", "reason": "",
+        "restoration": None,
+    }
+
+    # 原始合法性基线
+    all_faces = list(range(len(F)))
+    orig_ok, orig_info = _legal_on_faces(V, orig, F, FT, all_faces)
+    report["original_legal"] = bool(orig_ok)
+    report["original_audit"] = orig_info
+    if not orig_ok:
+        # 原始非法则不做任何“修复式”冒险；由调用方对 A0/A1/A2 暴露
+        report["status"] = "REJECT_ORIGINAL_INVALID"
+        report["reason"] = "original_uv_not_legal"
+        return {"status": report["status"], "VT": orig.copy(), "FT": [list(x) for x in FT],
+                "report": report}
+
+    if pairs:
+        topo = simulate_weld_topology(F, FT, pairs)
+        report["topology"] = topo
+        if not topo["ok"]:
+            report["status"] = "REJECT_TOPOLOGY"
+            report["reason"] = topo["reason"]
+            return {"status": report["status"], "VT": orig.copy(), "FT": [list(x) for x in FT],
+                    "report": report}
+    else:
+        report["topology"] = {"ok": True, "reason": "no_seam_pairs"}
+    if not pairs:
+        # 零切缝修改对照（A1/A2）：不闭合任何切口，但仍真实跑一次求解器，
+        # 验证合法初值在 ARAP+preserve 下不被带坏（原合法布局应是不动点）。
+        n_vt = len(orig)
+        cand = solve_local_uv(orig, orig, F, FT, list(range(n_vt)), [], seam_strength=0.0,
+                              preserve=preserve, arap_weight=arap_weight, iterations=iterations)
+        ok, info = _legal_on_faces(V, cand, F, FT, all_faces)
+        delta = float(np.max(np.abs(cand - orig))) if n_vt else 0.0
+        report["control_audit"] = info
+        report["control_delta_max"] = delta
+        if not ok:
+            report["status"] = "REJECT_FLIP" if info.get("flipped") or info.get("degenerate") else "REJECT_OVERLAP"
+            report["reason"] = "zero_cut_control_destroyed_original_uv"
+            return {"status": report["status"], "VT": orig.copy(),
+                    "FT": [list(x) for x in FT], "report": report}
+        report["status"] = "LEGAL_UNCHANGED" if delta < 1e-8 else "LEGAL_OPTIMIZED"
+        report["reason"] = "no_seam_pairs_solver_control"
+        # 不动点数值噪声归零：对照必须逐值保持原合法初值
+        return {"status": report["status"], "VT": (orig.copy() if delta < 1e-8 else cand),
+                "FT": [list(x) for x in FT], "report": report}
+
+    # 相关面：先限制在 seam 两端所在 vt 的连通片（全体面也可以，但真实资产多岛时更快）
+    seeds = sorted({t for p in pairs for t in p})
+    adj = _vt_adjacency(F, FT)
+    comp = set(seeds)
+    stack = list(seeds)
+    while stack:
+        x = stack.pop()
+        for y in adj.get(x, ()):
+            if y not in comp:
+                comp.add(y)
+                stack.append(y)
+    comp_faces = _faces_for_vts(F, FT, comp)
+    tris = _triangles(F, FT)
+    rest_dist = _distortion(orig, orig, tris)
+
+    cur_rings = None if rings is None else max(1, int(rings))
+    if max_rings is None:
+        max_rings = 8 if cur_rings is not None else None
+    best = orig.copy()
+    best_dist = rest_dist
+
+    def region_for(r):
+        return region_geodesic_rings(F, FT, seeds, r)
+
+    def check_candidate(cand_uv, prev_uv, prev_dist, faces):
+        ok, info = _legal_on_faces(V, cand_uv, F, FT, faces)
+        if not ok:
+            if info.get("overlaps", 0):
+                return False, "REJECT_OVERLAP", info
+            if info.get("flipped", 0) or info.get("degenerate", 0) or info.get("mixed", 0):
+                return False, "REJECT_FLIP", info
+            return False, "REJECT_LEGAL", info
+        d = _distortion(cand_uv, orig, tris)
+        # 畸变不退化：允许切口闭合带来有限的局部畸变，但 p99/最大边拉伸不得超出
+        # 「上一合法状态 + 容差」且带有绝对上限；超过则拒绝这一步。
+        if (d["p99"] > max(prev_dist["p99"] * (1.0 + distortion_tol), 1.15)
+                or d["max"] > max(prev_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+                or d["area_p99"] > max(prev_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)):
+            return False, "REJECT_DISTORTION", {"distortion": d, "prev": prev_dist}
+        return True, "OK", {"distortion": d}
+
+    attempts = 0
+    while True:
+        attempts += 1
+        rm = region_for(cur_rings)
+        movable = [v for v in rm]
+        report["rings_used"] = cur_rings
+        # 若区域包含连通片全部节点，frozen 为空：preserve 项充当平移锚
+        cur_best = orig.copy()
+        cur_dist = rest_dist
+        accepted = []
+        rejected = []
+        expanded_needed = False
+        for strength in increments:
+            cand = solve_local_uv(cur_best, orig, F, FT, movable, pairs,
+                                  seam_strength=float(strength),
+                                  preserve=preserve, arap_weight=arap_weight,
+                                  iterations=iterations)
+            # 可行线搜索：只接受相对当前 best 合法且不退化的一步
+            alpha = 1.0
+            step_ok = False
+            step_info = None
+            for _ in range(max(1, int(max_alpha_steps))):
+                trial = cur_best + alpha * (cand - cur_best)
+                ok, code, info = check_candidate(trial, cur_best, cur_dist, all_faces)
+                if ok:
+                    cur_best = trial
+                    cur_dist = info["distortion"]
+                    accepted.append({"strength": float(strength), "alpha": alpha})
+                    step_ok = True
+                    step_info = info
+                    break
+                step_info = info
+                if code in ("REJECT_OVERLAP", "REJECT_FLIP"):
+                    # 不把线搜索的中间失败当成最终失败；缩小步长再试
+                    alpha *= 0.5
+                    continue
+                break
+            if not step_ok:
+                rejected.append({"strength": float(strength), "info": step_info})
+        # accepted 内是否已把 seam 距离收够；如果全程无接受：
+        if not accepted:
+            last_code = None
+            for r in rejected:
+                info = r.get("info") or {}
+                if isinstance(info, dict) and info.get("overlaps", 0):
+                    last_code = "REJECT_OVERLAP"
+                elif isinstance(info, dict) and info.get("flipped", 0):
+                    last_code = "REJECT_FLIP"
+            if last_code in ("REJECT_OVERLAP", "REJECT_FLIP") and cur_rings is not None:
+                if max_rings is None or cur_rings < max_rings:
+                    cur_rings = min((max_rings if max_rings is not None else cur_rings * 2),
+                                    cur_rings * 2)
+                    report["expanded"] += 1
+                    report["rejected"] = rejected
+                    continue
+            report["status"] = last_code or "REJECT_DISTORTION"
+            report["reason"] = "all_increments_rejected"
+            report["rejected"] = rejected
+            if last_code in ("REJECT_OVERLAP", "REJECT_FLIP"):
+                return {"status": report["status"], "VT": orig.copy(),
+                        "FT": [list(x) for x in FT], "report": report}
+            # A1/A2 零修改对照：无可接受步时保留原 UV 且原 UV 合法
+            report["status"] = "LEGAL_UNCHANGED"
+            report["reason"] = "no_improving_legal_step"
+            return {"status": report["status"], "VT": orig.copy(),
+                    "FT": [list(x) for x in FT], "report": report}
+
+        # 若当前状态已有重叠/翻转（不该发生）或 seam 仍有大间距，扩大区域继续
+        seam_gap = max(float(np.linalg.norm(cur_best[a] - cur_best[b])) for a, b in pairs)
+        seam_before = max(float(np.linalg.norm(orig[a] - orig[b])) for a, b in pairs)
+        report["seam_gap_initial"] = round(seam_before, 6)
+        report["seam_gap_before_merge"] = round(seam_gap, 6)
+        best = cur_best
+        best_dist = cur_dist
+        report["accepted_steps"] = len(accepted)
+        report["accepted_increments"] = accepted
+        report["rejected"] = rejected
+        report["distortion_before"] = {k: round(v, 6) if isinstance(v, float) else v
+                                       for k, v in rest_dist.items()}
+        report["distortion_after"] = {k: round(v, 6) if isinstance(v, float) else v
+                                      for k, v in cur_dist.items()}
+        break
+
+    # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等（取平均）
+    find, union = _union_find(max(len(best), max((max(p) for p in pairs), default=0) + 1))
+    for a, b in pairs:
+        union(a, b)
+    merged_uv = best.copy()
+    groups = collections.defaultdict(list)
+    for a, b in pairs:
+        groups[find(a)].extend([a, b])
+    for root, vs in groups.items():
+        # 对同组所有角点取重心，严格消除缝长（并保留各自孤立点不变）
+        uniq = sorted(set(vs))
+        merged_uv[uniq] = best[uniq].mean(axis=0)
+    new_FT = [[find(int(t)) for t in ft] for ft in FT]
+    # 最后整岛合法性复核：若精确合并后不合法，回滚原图
+    final_ok, final_info = _legal_on_faces(V, merged_uv, F, new_FT, all_faces)
+    report["final_audit"] = final_info
+    report["final_legal"] = bool(final_ok)
+    if not final_ok:
+        report["status"] = "REJECT_FLIP" if final_info.get("flipped") or final_info.get("degenerate") else "REJECT_OVERLAP"
+        report["reason"] = "final_weld_not_legal"
+        return {"status": report["status"], "VT": orig.copy(), "FT": [list(x) for x in FT],
+                "report": report}
+    report["status"] = "WELDED"
+    report["reason"] = "seam_closed_and_legal"
+    return {"status": "WELDED", "VT": merged_uv, "FT": new_FT, "report": report}
+
+
+def seam_length_mm(uv, pairs):
+    """切口当前缝长（mm），与既有统计同口径：每对左右 UV 间距求和。"""
+    return float(sum(float(np.linalg.norm(uv[int(a)] - uv[int(b)])) for a, b in _pairs_vt(pairs)) * 1000.0)
+
+
+def _load_uv_obj(path):
+    from uv import uv_semantic_core as core
+    return core.load_obj(path)
+
+
+def main(argv=None):
+    """命令行：对单个 OBJ + 3D 切口边 JSON 跑一次增量缝合，输出候选 OBJ/JSON 报告。
+
+    用法：
+      python3 -m uv.uv_incremental_weld --obj in.obj --cut-edges cut.json \
+          --rings 4 --max-rings 8 --out-obj candidate.obj --report report.json
+    切口边为 0-based 3D 顶点索引列表 [[u,v], ...]（也接受 {"cut_edges": [...]}）。
+    `--cut-edges` 省略时跑零切缝修改对照（不输出新 UV）。绝不覆盖输入 OBJ。
+    """
+    import argparse
+    import json
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--obj", required=True)
+    ap.add_argument("--cut-edges", default=None)
+    ap.add_argument("--rings", type=int, default=4, help="0/省略语义见 --full-island")
+    ap.add_argument("--full-island", action="store_true")
+    ap.add_argument("--max-rings", type=int, default=8)
+    ap.add_argument("--preserve", type=float, default=0.15)
+    ap.add_argument("--iterations", type=int, default=6)
+    ap.add_argument("--distortion-tol", type=float, default=0.02)
+    ap.add_argument("--out-obj", default=None)
+    ap.add_argument("--report", default=None)
+    args = ap.parse_args(argv)
+    V, VT, F, FT = _load_uv_obj(args.obj)
+    cut = None
+    if args.cut_edges:
+        with open(args.cut_edges, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        cut = raw.get("cut_edges", []) if isinstance(raw, dict) else raw
+        cut = [tuple(int(x) for x in e[:2]) for e in cut]
+        pairs = resolve_corner_pairs(F, FT, cut)
+    else:
+        pairs = []
+    rings = None if args.full_island else args.rings
+    res = incremental_seam_weld(V, VT, F, FT, pairs, rings=rings,
+                                max_rings=(None if args.full_island else args.max_rings),
+                                preserve=args.preserve, iterations=args.iterations,
+                                distortion_tol=args.distortion_tol)
+    report = dict(res["report"])
+    report["status"] = res["status"]
+    report["cut_edges"] = len(cut) if cut is not None else 0
+    report["input"] = os.path.abspath(args.obj)
+    report["mode"] = ("zero_cut_control" if not pairs else
+                      ("full_island" if args.full_island else f"local_{args.rings}_ring"))
+    if res["status"] in ("WELDED", "LEGAL_OPTIMIZED") and args.out_obj:
+        if os.path.abspath(args.out_obj) == os.path.abspath(args.obj):
+            raise SystemExit("refusing to overwrite input OBJ")
+        from uv import uv_legalize as lg
+        lg.write_uv_obj(args.out_obj, V, res["VT"], F, res["FT"])
+        V2, VT2, F2, FT2 = _load_uv_obj(args.out_obj)
+        rok, rinfo = _legal_on_faces(V2, VT2, F2, FT2, list(range(len(F2))))
+        report["output"] = os.path.abspath(args.out_obj)
+        report["reload_legal"] = bool(rok)
+        report["reload_audit"] = rinfo
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=2)
+    print(json.dumps({k: report.get(k) for k in
+                      ("status", "reason", "mode", "pairs", "rings_used", "expanded",
+                       "original_legal", "final_legal", "reload_legal")},
+                     ensure_ascii=False))
+    return 0 if res["status"] in ("WELDED", "LEGAL_UNCHANGED", "LEGAL_OPTIMIZED") else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
