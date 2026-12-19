@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 import argparse
-import json
 import os as _os
 import re as _re
 import sys as _sys
@@ -32,7 +31,6 @@ from uv import uv_semantic_core as core  # noqa: E402
 from uv import uv_swap_core as SW  # noqa: E402
 from uv import uv_weld_view as WV  # noqa: E402
 from uv import uv_minimal_repair as MR  # noqa: E402
-from uv import uv_policy as POL  # noqa: E402
 from mesh.mesh_topo import lazy_union_find  # noqa: E402
 import texgen_atlas as TA  # noqa: E402
 
@@ -274,7 +272,6 @@ def run_pipeline(model, out_dir, *, basecolor="", route="min_repair",
         faces = g["faces"]
         # 把该组拆成 (3D 顶点, UV 角点) 成对顶点的三角网格（xatlas packer 要求 V/UV 对齐）
         pairs = {}; tri_uv_ids = []; tri_v_ids = []
-        faceset = set(int(fi) for fi in faces)
         for fi in faces:
             fv = [int(v) for v in F[fi]]; ft = [int(t) for t in FT[fi]]
             ids = []
@@ -422,7 +419,7 @@ def main(argv=None):
     ap.add_argument("--max-groups", type=int, default=5)
     ap.add_argument("--pad-px", type=int, default=2)
     a = ap.parse_args(argv)
-    m = run_pipeline(a.model, a.out_dir, basecolor=a.basecolor, route=a.route,
+    run_pipeline(a.model, a.out_dir, basecolor=a.basecolor, route=a.route,
                      budget_res=a.budget_res, final_res=a.final_res, max_groups=a.max_groups, pad_px=a.pad_px)
     return 0
 

@@ -205,7 +205,14 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend
     src_uv / dst_uv: (m,3,2)；src_img: (h,w,3)，第 0 行 = v≈0。
     aniso=(ax,ay)：膨胀沿 y 每轮走 ay 像素（发丝方向可用 (1,3) 拉长）；blend=N 时，
     岛边界内 N 像素做跨岛软混合（把邻岛采样按距离权重混进来）。
-    返回 (图像, 覆盖掩码)；return_diag 时多给 {"owner","dist","alt","found"}。
+    返回 (图像, 覆盖掩码)；return_diag=True 时返回 (图像, 覆盖掩码, diag)，
+    diag 含：
+      · owner: (res,res) 最近写入的 chart id（padding 外扩后也会更新）；
+      · mask: 覆盖掩码（core ∪ padding）；core: 真实三角形上色的像素掩码；
+      · face_id: (res,res) 最后写入该像素的局部三角索引，padding 像素为 -1；
+      · bary: (res,res,3) 目标三角形重心坐标 (l0,l1,l2)，padding 像素为 0；
+      · src_xy: (res,res,2) 由重心映射回源图的 UV 采样点，padding 像素为 0；
+      · 若 blend>0 另有 dist/alt/found/blend_px。
     """
     out = np.zeros((res, res, 3), np.float32)
     mask = np.zeros((res, res), bool)
