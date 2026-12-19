@@ -8,8 +8,9 @@
   缺任一骨 → NODE-MISSING；链不存在 / joints 为空 / colliderGroups 空 → CHAIN-BAD；全部命中 → OK
 退出码：0 全过；2 有失配（便于 gate 串联）
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import exit_cli  # noqa: E402
 import glbchunk  # noqa: E402

@@ -185,7 +185,6 @@ FROZEN = frozenset(
     "viewer_contract_check",
     "viewer_serve",
     "vmode_check",
-    "vrm_inject",
     "vtabs_config_check",
     "weight_audit",
     "worst_edges",

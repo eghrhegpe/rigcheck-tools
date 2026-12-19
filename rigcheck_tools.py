@@ -1424,7 +1424,7 @@ TOOLS = {
         "purpose": "B4 第三批：谁该接 `RESULT` 末行，**跑出来**再决定，不靠猜。"},
     "verify_weld_mapping": {"file": "verify_weld_mapping.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "离线校验器：未焊 obj（152868 顶点）→ 41 骨 FBX（26344 焊接顶点）的顶点对应是否可建立。"},
-    "vrm_patch": {"file": "vrm_patch.py", "runner": "lib", "digest": None, "entry": None,
+    "vrm_patch": {"file": "vrm/vrm_patch.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "给已导出的 GLB 注入 VRMC_vrm(V1.0) 扩展，产出可被 VRM 生态识别的 .vrm.glb。"},
     "vrt_calib": {"file": "vrt_calib.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "每资产夹具标定 + VRT 出图：自动判左右轴/朝向/踢腿轴，再按自适应相机渲染。"},

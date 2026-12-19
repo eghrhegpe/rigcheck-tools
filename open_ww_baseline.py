@@ -81,8 +81,8 @@ FROZEN = {
     'verdict_plan.py': 1,
     'verify_delivery.py': 1,
     'viewer_serve.py': 2,
-    'vrm_node_audit.py': 1,
-    'vrm_patch.py': 3,
+    'vrm/vrm_node_audit.py': 1,
+    'vrm/vrm_patch.py': 3,
     'xatlas_pack.py': 1,
     'xatlas_quad.py': 1,
 }

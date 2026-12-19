@@ -3980,7 +3980,7 @@ def cmd_vrm(a) -> int:
     """VRM 1.0 骨名映射注入（ADR-001 S6 样板，docs/728）：给已导出的 rigged GLB
     纯 Python 注入 `VRMC_vrm` 扩展（DEF-* → 52 语义骨），不动几何/权重/动画。
     验收口径：注入后重跑 `glb_probe.py --poses` 数字应与注入前逐毫一致。"""
-    import vrm_inject
+    from vrm import vrm_inject
     return vrm_inject.inject(Path(a.glb), Path(a.out), a.name or Path(a.glb).stem,
                              a.author, verbose=a.verbose)
 

@@ -1015,9 +1015,9 @@ viewer_serve.py
 viewing_conditions.py
 vis_strain.py
 vmode_check.py
-vrm_inject.py
-vrm_node_audit.py
-vrm_patch.py
+vrm/vrm_inject.py
+vrm/vrm_node_audit.py
+vrm/vrm_patch.py
 vrt_calib.py
 vrt_report.py
 vtabs_config_check.py
