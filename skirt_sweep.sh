@@ -8,8 +8,6 @@
 #   hip=0.09:0.03  髋球（半径:离髋偏移）
 #   wf=0.49:0.54:0.6  腰口圈跟腿（zlo:zhi:W）
 #   hf=0.41:0.47:0.5  hem 圈跟腿（同上，另一圈）
-#   stiff=2.0      刚度倍数（求 SKIRT_* 链）
-#   drag=0.95      阻尼下限
 # 例：./skirt_sweep.sh base.blend work "r=0.075,hip=0.09:0.03,wf=0.49:0.54:0.6"
 set -u
 
@@ -46,14 +44,8 @@ for V in "$@"; do
       hf=*)    P=${op#hf=}; A=${P%%:*}; R2=${P#*:}; ZL=${A}; ZH=${R2%%:*}; WW=${R2##*:}
                timeout 240 "$B" -b "$cur" --factory-startup -P "$RIG/weight/weight_waist_follow.py" -- "$cur.tmp.blend" "$ZL" "$ZH" "$WW" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
-      stiff=*) K=${op#stiff=}; DR=${DR:-0.95}
-               STIFF=$K DRAG=$DR timeout 240 "$B" -b "$cur" --factory-startup -P "$W/tune3.py" -- "$cur.tmp.blend" >/dev/null 2>&1 || ok=0
-               mv "$cur.tmp.blend" "$cur" ;;
       rt=*)    P=${op#rt=}; R=${P%%:*}; TAIL=${P##*:}
                timeout 240 "$B" -b --factory-startup -P "$RIG/tools/animation/spring_add_thigh_colliders.py" -- "$cur" "$cur.tmp.blend" "$R" "$TAIL" >/dev/null 2>&1 || ok=0
-               mv "$cur.tmp.blend" "$cur" ;;
-      hit=*)   HIT=${op#hit=}
-               HIT=$HIT timeout 240 "$B" -b "$cur" --factory-startup -P "$W/tune3.py" -- "$cur.tmp.blend" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       seg=*)   SE=${op#seg=}
                timeout 280 "$B" -b "$cur" --factory-startup -P "$RIG/skirt/skirt_chain5.py" -- "$cur.tmp.blend" "$SE" >/dev/null 2>&1 || ok=0
