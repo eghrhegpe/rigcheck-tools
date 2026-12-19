@@ -15,6 +15,7 @@ from core import cli
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import show_all_objects  # noqa: E402
 
 import json
 import sys
@@ -37,8 +38,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False); o.hide_viewport = False
+show_all_objects()
 if "--nostretch" in argv:                     # 关 STRETCH_TO：区分「权重梯度」与「拉伸骨过驱动」
     for pb in arm.pose.bones:
         if pb.name.startswith(("DEF-", "MCH-", "ORG-")):

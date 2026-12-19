@@ -20,6 +20,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import show_all_objects  # noqa: E402
 
 import json
 import sys
@@ -42,9 +43,7 @@ arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
 arm = max(arms, key=lambda a: len(a.data.bones))
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+show_all_objects()
 
 PARENTS = [n for n in ("thigh_parent.L", "thigh_parent.R",
                        "upper_arm_parent.L", "upper_arm_parent.R") if arm.pose.bones.get(n)]

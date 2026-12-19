@@ -26,6 +26,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import show_all_objects  # noqa: E402
 import render_common as RC  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -47,9 +48,7 @@ arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
 arm = max(arms, key=lambda a: len(a.data.bones))
 ms = [o for o in bpy.data.objects if o.type == "MESH"
       and (o.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+show_all_objects()
 
 PAR = [n for n in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(n)]
 for n in PAR:

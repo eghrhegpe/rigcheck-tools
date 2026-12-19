@@ -191,7 +191,49 @@ def test_no_inline_largest_selection():
     assert not bad, "最大骨架/蒙皮网格选择内联未收敛: %r" % bad[:8]
 
 
-CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair), ("最大骨架/网格选择守卫", test_no_inline_largest_selection)]
+def _is_unhide_loop(node):
+    """`for o in bpy.data.objects: o.hide_set(False); o.hide_viewport = False` 的整段。"""
+    import ast
+    if not (isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+            and isinstance(node.iter, ast.Attribute) and node.iter.attr == "objects"
+            and "bpy.data.objects" in ast.unparse(node.iter)):
+        return False
+    if not node.body:
+        return False
+    hid = 0
+    for st in node.body:
+        src = ast.unparse(st)
+        if src in (f"{node.target.id}.hide_set(False)", f"{node.target.id}.hide_viewport = False"):
+            hid += 1
+        else:
+            return False
+    return hid == 2
+
+
+def test_no_inline_unhide_all_loop():
+    """原语守卫：全场景取消隐藏只走 core.scene_boot.show_all_objects。"""
+    import ast, warnings
+    assert _is_unhide_loop(ast.parse('for o in bpy.data.objects:\n o.hide_set(False)\n o.hide_viewport = False\n').body[0])
+    bad = []
+    for path in sorted(HERE.rglob("*.py")):
+        rel = path.relative_to(HERE).as_posix()
+        if rel in ("core/scene_boot.py", "tests/test_scene_boot_shared.py") or path.name.startswith("probe"):
+            continue
+        if set(rel.split("/")[:-1]) & SKIP_DIRS:
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if _is_unhide_loop(node):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, "全场景取消隐藏内联未收敛: %r" % bad[:8]
+
+
+CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair), ("最大骨架/网格选择守卫", test_no_inline_largest_selection), ("全场景取消隐藏守卫", test_no_inline_unhide_all_loop)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

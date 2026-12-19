@@ -20,7 +20,7 @@ import sys
 import json
 import numpy as np
 from mathutils import Matrix
-from core.scene_boot import pick_largest_armature  # noqa: E402
+from core.scene_boot import pick_largest_armature, show_all_objects  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]
@@ -43,9 +43,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+show_all_objects()
 for n in [x for x in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(x)]:
     arm.pose.bones[n]["IK_FK"] = 0.0
 
