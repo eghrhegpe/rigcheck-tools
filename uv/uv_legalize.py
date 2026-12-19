@@ -555,8 +555,18 @@ def find_cross_chart_overlaps(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
     return out
 
 
+def _scan_pairs(VT, F, FT, groups, scan_tol, eps=1e-12, max_pairs=200000):
+    """一次 find_overlaps 全图扫描（按 scan_tol 枚举所有正重叠对），供 whole/dormant 共用，
+    避免同一图集在同一阈值口径附近扫两遍。返回 dict(tris, pairs, pair_area, truncated)。"""
+    scan_tol = float(scan_tol)
+    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * scan_tol)
+    pairs, parea, _by = inj.find_overlaps(tris, area_tol=scan_tol, eps=eps, max_pairs=max_pairs)
+    return dict(tris=tris, pairs=pairs, pair_area=float(parea),
+                truncated=bool(len(pairs) >= int(max_pairs)), scan_tol=scan_tol)
+
+
 def subthreshold_overlap_audit(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
-                               flag_frac=0.25, max_pairs=200000):
+                               flag_frac=0.25, max_pairs=200000, scan=None):
     """灰区重叠审计：枚举 0 < 重叠面积 <= area_tol 的「休眠」正重叠对（被绝对容忍阈值放行的对）。
 
     为什么需要：whole_atlas_audit / audit_faces 的合法判定是「重叠面积 > area_tol 才算一对」，
@@ -574,8 +584,11 @@ def subthreshold_overlap_audit(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     area_tol = float(area_tol); flag_frac = float(flag_frac)
     scan_tol = max(1e-30, area_tol * 1e-6)
-    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * scan_tol)
-    pairs, _parea, _by = inj.find_overlaps(tris, area_tol=scan_tol, eps=eps, max_pairs=max_pairs)
+    if scan is not None:
+        tris = scan['tris']; pairs = scan['pairs']
+    else:
+        tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * scan_tol)
+        pairs, _parea, _by = inj.find_overlaps(tris, area_tol=scan_tol, eps=eps, max_pairs=max_pairs)
     items = []
     for a, b, ar in pairs:
         if ar <= 0.0 or ar > area_tol:
@@ -593,7 +606,8 @@ def subthreshold_overlap_audit(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12
                 dormant_max_area=float(mx),
                 dormant_max_frac=float(mx / area_tol if area_tol > 0 else 0.0),
                 dormant_flagged=len(flagged), dormant_flagged_detail=flagged,
-                truncated=bool(len(pairs) >= int(max_pairs)))
+                truncated=(bool(scan['truncated']) if scan is not None
+                           else bool(len(pairs) >= int(max_pairs))))
 
 
 def _chart_tris(VT, F, FT, faces):
@@ -1039,7 +1053,8 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
 
 
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                      include_pairs=True, max_pairs=200000, zero_tol_rel=None, groups=None):
+                      include_pairs=True, max_pairs=200000, zero_tol_rel=None, groups=None,
+                      scan=None):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
 
     性能：全图 find_overlaps 本来就把 chart 内/跨 chart 的对都扫出来了（未截断时是全集），
@@ -1049,9 +1064,20 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     """
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * float(area_tol))
-    pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
-    truncated = len(pairs) >= int(max_pairs)
+    area_tol = float(area_tol)
+    truncated = True
+    tris = None
+    if scan is not None and not scan.get('truncated', True):
+        # 复用外部按更小 scan_tol 扫出的全图对：> area_tol 的子集与单独按 area_tol 扫描
+        # 的对集合同序（重叠面积 > area_tol 的三角自身面积必 > area_tol，不会被 scan_tol 漏掉）。
+        tris = scan['tris']
+        pairs = [p for p in scan['pairs'] if p[2] > area_tol]
+        parea = float(sum(p[2] for p in pairs))
+        truncated = False
+    if truncated:
+        tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * area_tol)
+        pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
+        truncated = len(pairs) >= int(max_pairs)
     per_chart_pairs = collections.Counter()
     if not truncated:
         for a, b, _ar in pairs:
@@ -1073,7 +1099,10 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
         if not exact_legal(r):
             bad.append(ci)
     cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
-    return dict(charts=len(groups), faces=len(F), triangles=len(tris), within=dict(agg),
+    # triangles 口径：参与 area_tol 扫描的三角数（|area2| > 2·area_tol）；scan 复用时 tris 门槛更低，需过滤计数
+    ntri = len(tris) if not (scan is not None and tris is scan['tris']) else \
+        sum(1 for t in tris if abs(inj._tri_area2(t['pts'])) > 2.0 * area_tol)
+    return dict(charts=len(groups), faces=len(F), triangles=int(ntri), within=dict(agg),
                 bad_charts=len(bad), whole_pairs=len(pairs), cross_chart_pairs=cross,
                 whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
 
@@ -1162,8 +1191,14 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
         if created and os.path.exists(tmp_path):
             os.remove(tmp_path)
 
-    tris = inj.triangle_faces(VT, F, FT)
-    a2 = np.array([abs(t['area2']) for t in tris], float) if tris else np.zeros(0)
+    if (len(F) > 0 and all(len(FT[i]) == 3 and len(F[i]) == 3 for i in range(len(F)))):
+        _idx = np.asarray(FT.tolist(), dtype=np.int64)
+        _P = np.asarray(VT, float)[_idx]
+        a2 = np.abs((_P[:, 1, 0] - _P[:, 0, 0]) * (_P[:, 2, 1] - _P[:, 0, 1])
+                    - (_P[:, 1, 1] - _P[:, 0, 1]) * (_P[:, 2, 0] - _P[:, 0, 0]))
+    else:
+        tris = inj.triangle_faces(VT, F, FT)
+        a2 = np.array([abs(t['area2']) for t in tris], float) if tris else np.zeros(0)
     thr = float(margin_mult) * float(area_tol)
     crit = int((a2 <= thr).sum()) if len(a2) else 0
     # 注意：whole_atlas_audit 的结论在 audit_legal 键（exact_legal 判的是单 chart audit_faces 的扁平键，

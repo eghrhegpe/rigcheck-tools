@@ -141,8 +141,13 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     # chart 分组只算一次（写盘回读面序不变，同一 groups 可复用）；whole/dor/risky 共用
     from uv import uv_injectivity as _inj
     groups = _inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    # 一次 scan_tol=area_tol*1e-6 全图扫描同时供 whole（>area_tol 子集）与 dormant（<=area_tol）使用；
+    # 若扫描被 max_pairs 截断，whole 回退自己的 area_tol 扫描 + 逐 chart 精确回退（口径不变）。
+    _scan = LG._scan_pairs(VT, F, FT, groups, scan_tol=max(1e-30, float(area_tol) * 1e-6),
+                           eps=eps, max_pairs=max_pairs)
     wa = LG.whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                              include_pairs=True, max_pairs=max_pairs, groups=groups)
+                              include_pairs=True, max_pairs=max_pairs, groups=groups,
+                              scan=(None if _scan['truncated'] else _scan))
     within = wa.get('within', {})
     legal_stable = None
     if roundtrip:
@@ -150,7 +155,7 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
                                 max_pairs=max_pairs, mem=wa, groups=groups)
         legal_stable = bool(rt['legal_stable'])
     dor = LG.subthreshold_overlap_audit(VT, F, FT, groups=groups, area_tol=area_tol, eps=eps,
-                                        flag_frac=flag_frac, max_pairs=max_pairs)
+                                        flag_frac=flag_frac, max_pairs=max_pairs, scan=_scan)
     # 输出契约固定给 100/1000/10000 三档；自定义 aspect_levels 不能把这几个键抹掉
     # （否则 n1k 恒 0、WARN 永不触发，risky_charts 也跟着空）。
     _levels = tuple(sorted(set(float(x) for x in aspect_levels) | {100.0, 1000.0, 10000.0}))

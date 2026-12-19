@@ -182,3 +182,41 @@ def test_whole_atlas_and_roundtrip_accept_precomputed_groups():
     ra = LG.roundtrip_audit(V, VT, F, FT, mem=a)
     rb = LG.roundtrip_audit(V, VT, F, FT, mem=b, groups=groups)
     assert ra == rb, (ra, rb)
+
+
+def test_shared_scan_matches_separate_whole_and_subthreshold_audits():
+    from uv import uv_legalize as LG
+    from uv import uv_injectivity as inj
+    # 硬重叠对（两个重叠三角）+ 休眠对（微米级浅重叠），验证一次 scan_tol 扫描拆分出的两套口径等价
+    VT = np.array([(0.0, 0.0), (0.4, 0.0), (0.0, 0.4),
+                   (0.1, 0.1), (0.3, 0.1), (0.1, 0.3),
+                   (0.6, -1.0), (0.6, 1.0), (0.5, 0.0)], float)  # 休眠 A（L=1.4e-6 放大/平移到 0.5,0 附近）
+    V = np.zeros((len(VT), 3))
+    F = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8]], dtype=object)
+    FT = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8]], dtype=object)
+    # 第三张是退化大三角（面积为 0 不参与），再加两个构成休眠对的微三角
+    VT = np.vstack([VT, np.array([(0.7, 0.7), (0.7, 0.7000001), (0.7000001, 0.7)])])
+    V = np.zeros((len(VT), 3))
+    F = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11]], dtype=object)
+    FT = F.copy()
+    # 用真实 dormant mesh 的几何：A/B 绕原点 ±1e-6 级
+    L = 1.4e-6
+    Vd, VTd, Fd, FTd = _dormant_pair_mesh(L)
+    off = len(VT)
+    VT = np.vstack([VT, VTd + np.array([0.8, 0.5])])
+    V = np.vstack([np.zeros((off, 3)), np.zeros_like(Vd)])
+    F = np.array([list(r) for r in F] + [[off, off + 1, off + 2], [off + 3, off + 4, off + 5]], dtype=object)
+    FT = np.array([list(r) for r in FT] + [[off, off + 1, off + 2], [off + 3, off + 4, off + 5]], dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    scan = LG._scan_pairs(VT, F, FT, groups, scan_tol=1e-18, eps=1e-12, max_pairs=200000)
+    assert scan['truncated'] is False
+    wa_plain = LG.whole_atlas_audit(V, VT, F, FT, groups=groups)
+    wa_scan = LG.whole_atlas_audit(V, VT, F, FT, groups=groups, scan=scan)
+    assert wa_plain == wa_scan, (wa_plain, wa_scan)
+    dor_plain = LG.subthreshold_overlap_audit(VT, F, FT, groups=groups)
+    dor_scan = LG.subthreshold_overlap_audit(VT, F, FT, groups=groups, scan=scan)
+    assert dor_plain == dor_scan, (dor_plain, dor_scan)
+    # 截断 scan 传给 whole 时必须忽略并走原回退，结果仍与不传一致
+    scan_tr = LG._scan_pairs(VT, F, FT, groups, scan_tol=1e-18, eps=1e-12, max_pairs=1)
+    assert scan_tr['truncated'] is True
+    assert LG.whole_atlas_audit(V, VT, F, FT, groups=groups, scan=scan_tr) == wa_plain
