@@ -21,7 +21,7 @@ def scan(ob=None, arm=None):
     ob=None 时汇总绑定到同一骨架的**全部网格**（拆分件资产只看最大单件会漏掉大部分覆盖）；
     显式传 ob 则只测该件。"""
     if ob is None:
-        seed = pick_largest_skinned_mesh()
+        seed = pick_largest_skinned_mesh(default=None)
         if seed is None:
             raise RuntimeError("CHAINSCAN-NO-MESH 场景里没有蒙皮网格")
         if arm is None:

@@ -30,7 +30,9 @@ BAND_MM = 10.0
 
 
 def body():
-    return pick_largest_skinned_mesh()
+    # default=None：场景有 MESH 但都没挂 Armature 修改器时返回 None（由 analyze 抛
+    # CHAINCOV-NO-MESH → rc2），不再让 max() 空表 ValueError 以 Traceback 形式崩掉
+    return pick_largest_skinned_mesh(default=None)
 
 
 def analyze(ob=None, arm=None, band_mm=BAND_MM):

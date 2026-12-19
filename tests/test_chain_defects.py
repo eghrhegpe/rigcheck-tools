@@ -312,6 +312,38 @@ class TestExecutionContract(unittest.TestCase):
             V.analyze(ob=ob)
         self.assertIn("CHAINCOV-NO-ARM", str(cm.exception))
 
+    def _no_skinned_scene(self):
+        # 场景里有 MESH 但都没挂 Armature 修改器（实战：lian_arm_v1.blend 未绑定部件场景）
+        import bpy
+        old = getattr(bpy, "data", None)
+        bpy.data = types.SimpleNamespace(objects=[_Ob("tripo_part_0")], filepath="x.blend")
+        return bpy, old
+
+    @staticmethod
+    def _restore_bpy(bpy, old):
+        if old is None:
+            del bpy.data
+        else:
+            bpy.data = old
+
+    def test_scan_no_skinned_mesh_raises_runtime_not_valueerror(self):
+        bpy, old = self._no_skinned_scene()
+        try:
+            with self.assertRaises(RuntimeError) as cm:
+                S.scan()
+            self.assertIn("CHAINSCAN-NO-MESH", str(cm.exception))
+        finally:
+            self._restore_bpy(bpy, old)
+
+    def test_cov_no_skinned_mesh_raises_runtime_not_valueerror(self):
+        bpy, old = self._no_skinned_scene()
+        try:
+            with self.assertRaises(RuntimeError) as cm:
+                V.analyze()
+            self.assertIn("CHAINCOV-NO-MESH", str(cm.exception))
+        finally:
+            self._restore_bpy(bpy, old)
+
     def test_bind_part_rejects_unknown_bind_bone(self):
         # --bind-bones 里有不在本次 --chain 里的名字：必须在动 OB/权重前显式失败（不再静默过滤）
         with self.assertRaises(SystemExit) as cm:
