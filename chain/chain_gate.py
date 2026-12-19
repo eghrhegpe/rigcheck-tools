@@ -84,7 +84,7 @@ apply_chain = riglib.apply_chain
 
 
 def _rows(rest, edges, base, cur, part):
-    l0s, l1s, disp = [], [], 0.0
+    l0s, l1s, mids, disp = [], [], [], 0.0
     for n, e in edges.items():
         if not len(e):
             continue
@@ -93,18 +93,26 @@ def _rows(rest, edges, base, cur, part):
             continue
         l0s.append(base[n][k])
         l1s.append(np.linalg.norm(cur[n][e[k][:, 0]] - cur[n][e[k][:, 1]], axis=1))
+        # 最坏边定位：失败时直接给中点坐标（glb 导入后的世界系），不必再单写脚本找
+        mids.append(0.5 * (rest[n][e[k][:, 0]] + rest[n][e[k][:, 1]]))
         disp = max(disp, float(np.linalg.norm(cur[n] - rest[n], axis=1).max()))
     if not l0s:
         return None
-    l0 = np.concatenate(l0s); l1 = np.concatenate(l1s)
+    l0 = np.concatenate(l0s); l1 = np.concatenate(l1s); mid = np.concatenate(mids)
     r = mm.report(l0, l1, min_edge=mm.MIN_EDGE)
     sp = int(((l1 / np.maximum(l0, 1e-9) > mm.SPIKE_RATIO)
               & (l1 - l0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
+    ratio = l1 / np.maximum(l0, 1e-9)
+    worst = [{"ratio": round(float(ratio[t]), 2), "rest_mm": round(float(l0[t]) * 1000, 1),
+              "posed_mm": round(float(l1[t]) * 1000, 1),
+              "mid_mm": [round(float(x) * 1000, 1) for x in mid[t]]}
+             for t in np.argsort(-ratio)[:3]]
     return {"part": part, "p999": round(float(r["p999"]), 3), "els": round(float(r["els"]), 4),
             "abs_p999_mm": round(float(r["abs_p999_mm"]), 1),
             "abs_max_mm": round(float(r["abs_max_mm"]), 1),
             "spike_rate": round(sp / max(len(l1), 1), 5),
-            "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"])}
+            "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"]),
+            "worst_edges": worst}
 
 
 # ---------------------------------------------------------------- GLB JSON chunk 直读

@@ -57,6 +57,14 @@ class ChainGateBlender(ChainBlenderBase):
             self.assertEqual(r["verdict"], "FAIL SKIN", r)
             self.assertGreater(r["p999"], 2.0)
             self.assertIn("FAIL SKIN", out)
+            # 最坏边定位：2mm 短边是被拉爆的那条，坐标应落在夹具的 (0.05, 0, 0.1) 附近
+            we = r["worst_edges"]
+            self.assertTrue(we)
+            self.assertGreater(we[0]["ratio"], 2.0)
+            self.assertAlmostEqual(we[0]["rest_mm"], 2.0, delta=0.2)
+            self.assertGreater(we[0]["posed_mm"], we[0]["rest_mm"] * 2.0)
+            self.assertLess(abs(we[0]["mid_mm"][0] - 50.0), 10.0)
+            self.assertLess(abs(we[0]["mid_mm"][2] - 100.0), 10.0)
 
     def test_chain_gate_class_without_edges_is_no_evidence(self):
         """skin 有有效边但 cloth 全是极小边：不得整体 PASS，必须报 NO_EVIDENCE(cloth)。"""
