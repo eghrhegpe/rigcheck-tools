@@ -53,6 +53,58 @@ class TestSharding(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ci.verify(paths, pins, rs)
 
+    def test_native_blender_lane_fails_closed_without_loosening_legacy_gate(self):
+        paths = ["tests/test_a.py", "tests/test_b.py", "test_c.py"]
+        native = list(ci.NATIVE_BLENDER_TESTS)
+        self.assertIn("tests/test_anim_defect_sweep.py", native)
+        expected = paths + native
+        groups, assigned = ci.lane_plan(ROOT, expected)
+        self.assertCountEqual(sum(groups, []) + assigned, expected)
+        self.assertEqual(assigned, native)
+        pins = {k: "a" * 40 for k in ci.ROLES}
+        reports = {i: ({"shard": i, "count": 3, "expected": [p],
+                        "report": [{"path": p, "status": "PASS"}]}, pins)
+                   for i, p in enumerate(paths, 1)}
+        receipt = ({"lane": "native-blender", "blender_version": "4.3.2", "expected": native,
+                    "report": [{"path": p, "status": "PASS", "n": 1} for p in native]}, pins)
+        self.assertEqual(ci.verify(expected, pins, reports, native=receipt)["PASS"], len(expected))
+        for problem in ("missing", "duplicate", "zero", "unittest_skip", "env", "wrong_pin", "unknown_host"):
+            with self.subTest(problem=problem):
+                rs, rc = copy.deepcopy((reports, receipt))
+                if problem == "missing":
+                    rc[0]["report"].pop()
+                elif problem == "duplicate":
+                    rs[1][0]["report"].append(dict(rc[0]["report"][0]))
+                    rs[1][0]["expected"].append(native[0])
+                elif problem == "zero":
+                    rc[0]["report"][0]["n"] = 0
+                elif problem == "unittest_skip":
+                    rc[0]["report"][0].update(n=2, unittest_skips=1)
+                elif problem == "env":
+                    rc[0]["report"][0]["status"] = "ENV"
+                elif problem == "wrong_pin":
+                    rc[1]["assets"] = "b" * 40
+                else:
+                    rc[0].pop("blender_version")
+                with self.assertRaises(ValueError):
+                    ci.verify(expected, pins, rs, native=rc)
+
+    def test_report_records_partial_unittest_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "test_mixed_native_contract.py"
+            source.write_text(
+                "import unittest\n"
+                "class Mixed(unittest.TestCase):\n"
+                "    def test_pure(self): self.assertTrue(True)\n"
+                "    @unittest.skip('Blender case not executed')\n"
+                "    def test_native(self): pass\n",
+                encoding="utf-8",
+            )
+            rows = []
+            self.assertEqual(testrun.run_file(source, rows), "PASS")
+            self.assertEqual(rows[0]["n"], 2)
+            self.assertEqual(rows[0]["unittest_skips"], 1)
+
     def test_misspelled_target_and_timeout_are_nonzero(self):
         missing = "test_intentionally_missing_ci_contract"
         with patch.object(sys, "argv", ["testrun.py", missing]):
