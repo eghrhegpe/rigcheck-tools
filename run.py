@@ -2643,7 +2643,7 @@ def cmd_overlay(a) -> int:
 
     # ---- 只查新鲜度：不重渲，看现有读数还作不作废（纯读文件，不开 Blender）----
     if a.check:
-        import ref_overlay as _ro
+        from ref import ref_overlay as _ro
         cur_tool = _ro._tool_version()
         rows, seen = [], set()
         # 账本搬家（2026-12-03）：资产目录住 rigcheck-assets / rigcheck-dist，主仓根 iterdir
@@ -3437,7 +3437,7 @@ CHECKS = {
     "redraw-candidates":  ("tools/viewer/redraw_candidates.py", False, False),
     "e1-synthetic":       ("e1_synthetic_test.py", False, False),
     "arp-patch":          ("arp_headless_patch.py", False, True),
-    "normalize-paths":    ("normalize_asset_paths.py", False, True),
+    "normalize-paths":    ("normalize/normalize_asset_paths.py", False, True),
     "parts-tab":          ("tools/part/parts_tab_check.py", True, False),
     "dimension":          ("tools/gate/dimension_check.py", True, False),
     "vtabs-config":       ("vtabs_config_check.py", True, False),

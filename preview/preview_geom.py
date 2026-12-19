@@ -6,6 +6,9 @@ front = 模型正面方向（+Y / -Y / +X / -X / +Z / -Z），默认按上轴给
   up=Z → front +Y（Blender 人物常见）；up=Y → front +X；up=X → front +Y。
 side = up × front（与两者都垂直），用来补侧面视图，防"只看正背漏侧"。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 def _unit(v):
     n = sum(x * x for x in v) ** 0.5 or 1.0

@@ -22,6 +22,9 @@
   * film_transparent + PNG → alpha 即轮廓蒙版（不要 JPEG，会丢 alpha）。
   * Workbench 单色：只要轮廓，不要材质/光照，避免贴图色把判定带偏。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 import os
 import sys
@@ -30,7 +33,6 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
 import facing as facing_mod          # noqa: E402
 from core.weight import group_name_map  # noqa: E402

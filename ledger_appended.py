@@ -1636,7 +1636,7 @@ PUBLIC_LAYER = {
     "paths_hash":      ("仓库路径语义与文件哈希（只依赖 stdlib）", 1),
     "proc_io":         ("进程 / 文件 IO 的最底层原语（零内部依赖）", 1),
     "gate_cache":      ("闸门判词缓存：工作树没动则判词不变", 1),
-    "code_index":      ("代码级反查：符号在哪 / 谁引用了它", 1),
+    "infrastructure/registry/code_index": ("代码级反查：符号在哪 / 谁引用了它", 1),
     "layout_scan":     ("存放规范闸门的实现体", 1),
     "infrastructure/docs/stage_docs": ("阶段 → 该读文档表的唯一数据源", 1),
     "ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),

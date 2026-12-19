@@ -23,6 +23,9 @@
 
 依赖：numpy + PIL（不引新依赖）。数值只认探针/渲染输出，本脚本不产形变指标。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 
 import json
@@ -696,7 +699,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main(sys.argv[1:]))

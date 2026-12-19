@@ -1559,7 +1559,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         t = self._src("shot_turnaround.py")
         self.assertIn('{"+X", "-X", "+Y", "-Y"}', t,
                       "shot_turnaround --front-axis 手动段必须用水平轴白名单")
-        t2 = self._src("ref_overlay_render.py")
+        t2 = self._src("ref/ref_overlay_render.py")
         self.assertIn('{"+X", "-X", "+Y", "-Y"}', t2,
                       "ref_overlay_render facing_front 手动段必须用水平轴白名单")
 

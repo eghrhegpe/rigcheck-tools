@@ -17,15 +17,17 @@
 机位：y-up 模型，手工构造相机基（-Z=forward, +Y=世界 Y, +X=Y×Z），
 不用 to_track_quat('-Z','Y')——它会把 up 对到世界 +Z，y-up 模型整图转 90°。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import argparse, colorsys, json, os, sys, time
 import bpy
 from mathutils import Matrix, Vector
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 
 from shot import shot_meta as SMETA    # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
-import preview_geom
+from preview import preview_geom
 import topology
 from rigcheck_util import write_json, read_json, run_capture, py_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
@@ -168,7 +170,7 @@ def render(a, objs):
 
 def make_sheet(a, meta):
     import shutil
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     py = shutil.which("python3") or "/usr/bin/python3"
     outdir = os.path.abspath(a.outdir)
     views = [v.strip() for v in a.views.split(",") if v.strip()]

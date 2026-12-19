@@ -94,6 +94,14 @@ MOVED = {
     "view_contract": "view/view_contract.py",
     "view_io": "view/view_io.py",
     "view_selfcheck": "view/view_selfcheck.py",
+    "ref_audit": "tools/asset/ref_audit.py",
+    "ref_overlay": "ref/ref_overlay.py",
+    "ref_overlay_render": "ref/ref_overlay_render.py",
+    "ref_static_check": "ref/ref_static_check.py",
+    "normalize_asset_paths": "normalize/normalize_asset_paths.py",
+    "normalize_views": "normalize/normalize_views.py",
+    "preview_geom": "preview/preview_geom.py",
+    "preview_parts": "preview/preview_parts.py",
 }
 
 
@@ -118,7 +126,8 @@ def t_moved_ledger_entries_resolve():
                  "tripo_finale",
                  "eye_island_probe", "eyediag", "eyediag_cover", "eyediag_draw", "eye_ruler",
                  "variant_redesign_check", "variant_selection_check",
-                 "spring_probe", "view_compare", "view_io"):
+                 "spring_probe", "view_compare", "view_io",
+                 "ref_overlay", "ref_static_check", "preview_parts"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

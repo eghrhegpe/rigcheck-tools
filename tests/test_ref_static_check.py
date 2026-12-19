@@ -12,7 +12,7 @@ import tempfile
 import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOL = os.path.join(HERE, "ref_static_check.py")
+TOOL = os.path.join(HERE, "ref", "ref_static_check.py")
 
 
 def _grid(zmax=0.2):

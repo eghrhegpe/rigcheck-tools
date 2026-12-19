@@ -11,6 +11,9 @@ asset.json 里 files.blend/glb 锁死了绝对路径，换机器/挪目录即失
 `files.*` 两键，deliver 链的历史账（`143`）仍指它，故两者都留。
 """
 from __future__ import annotations
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 from proc_io import read_json  # noqa: E402
 
@@ -30,7 +33,7 @@ if "--json" in _argv:
     del _argv[_i:_i + 2]
 DRY_RUN = "--dry-run" in _argv
 _argv = [a for a in _argv if not a.startswith("--") and a != "--dry-run"]
-ROOT = Path(_argv[0]).resolve() if _argv else Path(__file__).resolve().parent.parent
+ROOT = Path(_argv[0]).resolve() if _argv else Path(__file__).resolve().parent.parent.parent
 _REPO = os.path.normcase(str(ROOT))
 
 
@@ -97,7 +100,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     raise SystemExit(main())

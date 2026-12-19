@@ -225,7 +225,7 @@ def t_shell_def_single_source():
     """壳连通只能有一份实现：除 topology.py 外不得自己写 edge_keys 并查集。"""
     top = open(os.path.join(ROOT, "_rigcheck/topology.py"), encoding="utf-8").read()
     assert 'SHELL_DEF = "face"' in top, "默认口径必须是 face（与门禁 islands 一致）"
-    for f in ("preview_parts.py", "split/split_risk.py", "split/split_contract.py"):
+    for f in ("preview/preview_parts.py", "split/split_risk.py", "split/split_contract.py"):
         src = open(os.path.join(ROOT, "_rigcheck", f), encoding="utf-8").read()
         assert "import topology" in src, f"{f} 未接线 topology"
         assert "edge_keys" not in src, f"{f} 仍有自己的共边实现"

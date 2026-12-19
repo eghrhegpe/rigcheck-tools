@@ -50,7 +50,7 @@ FROZEN = {
     'pose_report.py': 1,
     'bind/bind_prebind_check.py': 1,
     'infrastructure/ci/precommit_paths.py': 1,
-    'preview_parts.py': 1,
+    'preview/preview_parts.py': 1,
     'tools/body/ref_proportions.py': 1,
     'rig_name_map.py': 1,
     'rig_stub.py': 2,

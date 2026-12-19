@@ -85,7 +85,6 @@ FROZEN = frozenset(
     "mesh_render",
     "response_core",        # 2026-12-07 本线新件：response_probe 的纯判据（无 bpy，单测钉住）
     "clip_util",            # 2026-12-07 本线新件：G8「动作存在性」判词（NO_MOTION/DEAD/SUSPECT）
-    "normalize_asset_paths",
     "obj_diff",
     "obj_facing",
     "obj_peek",
@@ -107,8 +106,6 @@ FROZEN = frozenset(
     "pose_edge_by_obj",
     "pose_render",
     "redraw_candidates",
-    "ref_overlay",
-    "ref_overlay_render",
     "relocate_paths",
     "render_common",
     "render_registry_check",
