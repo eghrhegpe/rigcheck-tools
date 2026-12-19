@@ -4815,7 +4815,9 @@ def cmd_assetgate(a) -> int:
 
     # 4) 补证与审批分开：扫描不能改写用于判断历史红项的基线。
     assets = root / "rigcheck-assets"
-    baseline = REPORTS / "texture" / "textures.json"
+    # 这里要用 __file__ 推的 here（不是全局 REPORTS）：测试会把 R.__file__ 指到临时仓，
+    # 且 --path 指定的临时资产根也应读它自己的 reports 历史基线。
+    baseline = here / "reports" / "texture" / "textures.json"
     try:
         prev = report_red_keys(read_json(baseline), assets)
     except (OSError, ValueError, KeyError, TypeError) as exc:
