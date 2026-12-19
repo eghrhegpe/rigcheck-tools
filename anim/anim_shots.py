@@ -27,8 +27,12 @@ def main():
         if o.type in ("MESH", "ARMATURE"):
             bpy.data.objects.remove(o, do_unlink=True)
     bpy.ops.import_scene.gltf(filepath=src)
-    o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
-    ao = [x for x in bpy.context.scene.objects if x.type == "ARMATURE"][0]
+    meshes = [x for x in bpy.context.scene.objects if x.type == "MESH"]
+    if not meshes:
+        raise SystemExit("anim_shots: 场景里没有网格")
+    ao = next((x for x in bpy.context.scene.objects if x.type == "ARMATURE"), None)
+    if ao is None:
+        raise SystemExit("anim_shots: 场景里没有骨架")
     ao.animation_data_create()
 
     sc = bpy.context.scene
