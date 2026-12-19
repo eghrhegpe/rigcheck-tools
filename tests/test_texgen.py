@@ -205,6 +205,38 @@ class TestRoutes(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             texgen_plan.build_plan(self.tmp / "missing.obj", [self.ref])
 
+
+    def test_atlas_groups_connected_to_plan(self):
+        # 双材质 OBJ：面按 usemtl 分到 2 个 Atlas Group，预算 DP 接入 plan，渲染出组清单
+        obj = self.tmp / "two_mat.obj"
+        lines = ["o two_mat"]
+        for i in range(2):
+            x = i * 3.0
+            lines += [f"v {x} 0 0", f"v {x + 1} 0 0", f"v {x + 1} 1 0", f"v {x} 1 0"]
+            u0 = 0.05 + i * 0.5
+            lines += [f"vt {u0} 0.05", f"vt {u0 + 0.3} 0.05", f"vt {u0 + 0.3} 0.35", f"vt {u0} 0.35"]
+            a, b, c, d = 4 * i + 1, 4 * i + 2, 4 * i + 3, 4 * i + 4
+            t = 4 * i + 1
+            lines.append("usemtl " + ("face" if i == 0 else "hair"))
+            lines += [f"f {a}/{t} {b}/{t + 1} {c}/{t + 2}", f"f {a}/{t} {c}/{t + 2} {d}/{t + 3}"]
+        obj.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        p = texgen_plan.build_plan(obj, [self.ref], route="ai", res=1024, atlas_budget_res=1024)
+        ap = p["atlas"]
+        self.assertTrue(ap["available"], ap)
+        self.assertEqual(ap["source"]["grouping"], "material")
+        self.assertEqual(ap["texture_count"], 2)
+        self.assertEqual(sum(g["face_count"] for g in ap["groups"]), 4)
+        self.assertEqual({g["kind"] for g in ap["groups"]}, {"face", "hair"})
+        self.assertEqual({g["uv_route"] for g in ap["groups"]}, {"preserve_uv", "direction_field"})
+        self.assertLessEqual(ap["used_texels"], ap["budget_texels"])
+        self.assertIn("Atlas Group 规划", texgen_plan.render_plan(p))
+        self.assertTrue(any("texgen_atlas_pipeline.py" in c for c in p["next_commands"]))
+        p2 = texgen_plan.build_plan(obj, [self.ref], route="ai", atlas=False)
+        self.assertNotIn("atlas", p2)
+        pz = texgen_plan.build_plan(self.zero_obj, [self.ref], route="ai")
+        self.assertFalse(pz["atlas"]["available"])
+        print("OK atlas_groups_connected_to_plan")
+
     def test_render_plan_has_key_sections(self):
         p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai")
         text = texgen_plan.render_plan(p)

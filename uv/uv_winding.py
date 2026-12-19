@@ -59,3 +59,59 @@ def calibrate_winding_to_normals(V, F, FT, face_normal, tol=1e-12):
     log = dict(faces=int(len(F)), reversed=int(len(bad)), already_agree=int(((dot > 0) & ~deg).sum()),
                degenerate=int(deg.sum()))
     return F2, FT2, log
+
+
+def _face_uv_area(VT, F, FT):
+    VT = np.asarray(VT, float)
+    out = np.zeros(len(F), float)
+    for fi in range(len(F)):
+        ft = [int(x) for x in FT[fi]]
+        if len(ft) < 3:
+            continue
+        p = VT[ft]
+        a = 0.0
+        for k in range(1, len(ft) - 1):
+            a += 0.5 * float((p[k, 0] - p[0, 0]) * (p[k + 1, 1] - p[0, 1]) -
+                             (p[k, 1] - p[0, 1]) * (p[k + 1, 0] - p[0, 0]))
+        out[fi] = a
+    return out
+
+
+def roundtrip_compare_meshes(Va, VTa, Fa, FTa, Vb, VTb, Fb, FTb, face_normal=None):
+    """比较同一网格的两份表示（直接解析数组 vs OBJ 导出回读）。
+
+    返回结构化事实：顶点/UV 最大绝对差、面角索引是否逐面一致、有向 UV 面积差、
+    存储法线与几何法线一致/相反数（若给 face_normal），不替调用方判“谁对”。
+    """
+    Va = np.asarray(Va, float); VTa = np.asarray(VTa, float)
+    Vb = np.asarray(Vb, float); VTb = np.asarray(VTb, float)
+    out = dict(n_faces_a=int(len(Fa)), n_faces_b=int(len(Fb)),
+               n_verts_a=int(len(Va)), n_verts_b=int(len(Vb)),
+               n_vt_a=int(len(VTa)), n_vt_b=int(len(VTb)),
+               vertex_max_abs_diff=None, uv_max_abs_diff=None,
+               faces_identical=False, corner_uv_identical=False,
+               signed_uv_area_max_abs_diff=None)
+    if len(Va) == len(Vb):
+        out["vertex_max_abs_diff"] = float(np.max(np.abs(Va - Vb))) if len(Va) else 0.0
+    if len(VTa) == len(VTb):
+        out["uv_max_abs_diff"] = float(np.max(np.abs(VTa - VTb))) if len(VTa) else 0.0
+    if len(Fa) == len(Fb):
+        same_f = True; same_t = True
+        for i in range(len(Fa)):
+            fa = [int(x) for x in Fa[i]]; fb = [int(x) for x in Fb[i]]
+            ta = [int(x) for x in FTa[i]]; tb = [int(x) for x in FTb[i]]
+            if fa != fb:
+                same_f = False
+            if ta != tb:
+                same_t = False
+            if not same_f and not same_t:
+                break
+        out["faces_identical"] = bool(same_f)
+        out["corner_uv_identical"] = bool(same_t)
+        if len(VTa) == len(VTb):
+            aa = _face_uv_area(VTa, Fa, FTa); ab = _face_uv_area(VTb, Fb, FTb)
+            out["signed_uv_area_max_abs_diff"] = float(np.max(np.abs(aa - ab))) if len(aa) else 0.0
+    if face_normal is not None and len(Fa) == len(Fb):
+        ag, dis, deg = normal_agreement(Va, Fa, face_normal)
+        out["normal_agree"] = ag; out["normal_disagree"] = dis; out["normal_degenerate"] = deg
+    return out

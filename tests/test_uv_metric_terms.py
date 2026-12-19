@@ -145,6 +145,43 @@ def test_single_coverage_implementation():
             hits.append(fn)
     assert hits == [], f'重复的覆盖率实现: {hits}'
 
+
+def test_new_structured_diagnostics_match_registry():
+    """本轮新增的结构化诊断/漏斗/往返比较键必须与 uv_terms.DIAGNOSTIC_KEYS 一致。"""
+    from uv import uv_chart_merge as CM, uv_merge_engine as ME
+    from uv import uv_micro_absorb as MA, uv_minimal_repair as MR, uv_winding as W
+    # 1) stitch_pair_diag
+    V, VT, F, FT, groups = _two_squares()
+    cand, d = CM.stitch_pair_diag(V, VT, F, FT, groups[0], groups[1])
+    assert sorted(d.keys()) == sorted(T.DIAGNOSTIC_KEYS['stitch_pair_diag.diag']), d
+    assert d['reason'] == 'no_shared_edges' and cand is None
+    # 2) evaluate_pair 失败结构（无共享边）
+    r = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], groups=groups,
+                         pair_indices=(0, 1), check_cross_overlap=False)
+    assert r['ok'] is False and r['reason'] == 'stitch_failed'
+    assert r['stitch_failure']['stage'] == 'candidate_generation'
+    assert set(T.DIAGNOSTIC_KEYS['evaluate_pair.new_structured']) <= set(r.keys()), sorted(r.keys())
+    assert T.undocumented('evaluate_pair', T.DIAGNOSTIC_KEYS['evaluate_pair.new_structured']) == []
+    # 3) 微岛吸收日志 / 漏斗形状（无微岛时为 0 计数）
+    _, _, _, log = MA.absorb_micro_charts(V, VT, F, FT, max_faces=1)
+    assert sorted(log.keys()) == sorted(T.DIAGNOSTIC_KEYS['absorb_micro_charts.log']), sorted(log.keys())
+    assert sorted(log['funnel'].keys()) == sorted(T.DIAGNOSTIC_KEYS['absorb_micro_charts.funnel']), log['funnel']
+    assert log['funnel']['population'] == 'initial_micro_charts'
+    # 4) 局部松弛日志 + chart 条目形状（两面自交一个 chart）
+    V2 = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0.2, 0.2, 0]]
+    VT2 = [[0.0, 0.0], [0.8, 0.0], [0.0, 0.8], [0.2, 0.2]]
+    F2 = [[0, 1, 2], [0, 3, 2]]; FT2 = [[0, 1, 2], [0, 3, 2]]
+    VT3, rl = MR.relax_self_overlaps(V2, VT2, F2, FT2, res=1024, ring=0, max_sweeps=2)
+    assert sorted(rl.keys()) == sorted(T.DIAGNOSTIC_KEYS['relax_self_overlaps.log']), sorted(rl.keys())
+    if rl['charts']:
+        extra = set(T.DIAGNOSTIC_KEYS['relax_self_overlaps.chart_entry']) - set(rl['charts'][0].keys())
+        assert not extra, (extra, sorted(rl['charts'][0].keys()))
+    # 5) 往返比较形状
+    cmp = W.roundtrip_compare_meshes(V, VT, F, FT, V, VT, F, FT)
+    assert sorted(cmp.keys()) == sorted(T.DIAGNOSTIC_KEYS['roundtrip_compare_meshes']), sorted(cmp.keys())
+    assert cmp['faces_identical'] and cmp['corner_uv_identical']
+    print("OK new_structured_diagnostics_match_registry")
+
 # ── 文档生成块：docs/017 §十二 的 auto:uv-terms 与词表同源 ──────────────────
 
 def _split_row(line):

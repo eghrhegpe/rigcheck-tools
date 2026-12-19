@@ -173,15 +173,22 @@ def _bbox_of_tris(tris):
     return (min(xs), min(ys), max(xs), max(ys)) if xs else (0.0, 0.0, 0.0, 0.0)
 
 
-def _candidate_list(V, VT, F, FT, big, small, max_candidates=2):
-    """stitch_pair 候选：优先相似（允许缩放），再纯刚体；按固定顺序返回。"""
-    out = []
+def _candidate_list_diag(V, VT, F, FT, big, small, max_candidates=2):
+    """stitch_pair 候选 + 每次尝试的结构化诊断；优先相似（允许缩放），再纯刚体。"""
+    out = []; diags = []
     for allow_scale in (True, False):
         if len(out) >= max_candidates:
             break
-        c = CM.stitch_pair(V, VT, F, FT, big, small, allow_scale=allow_scale)
+        c, d = CM.stitch_pair_diag(V, VT, F, FT, big, small, allow_scale=allow_scale)
+        diags.append(dict(d))
         if c is not None:
             out.append(c)
+    return out, diags
+
+
+def _candidate_list(V, VT, F, FT, big, small, max_candidates=2):
+    """stitch_pair 候选：优先相似（允许缩放），再纯刚体；按固定顺序返回。"""
+    out, _ = _candidate_list_diag(V, VT, F, FT, big, small, max_candidates=max_candidates)
     return out
 
 
@@ -200,14 +207,26 @@ def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
     union = sorted(set(facesA) | set(facesB))
     before = core.chart_metrics_raw(V, VT, F, FT, union, None)
     big, small = (facesA, facesB) if len(facesA) >= len(facesB) else (facesB, facesA)
-    cands = _candidate_list(V, VT, F, FT, big, small)
+    cands, stitch_diags = _candidate_list_diag(V, VT, F, FT, big, small)
     if not cands:
-        return dict(ok=False, reason='no_shared_edges')
+        causes = collections.Counter(d['reason'] for d in stitch_diags)
+        return dict(ok=False, reason='stitch_failed', failure_stage='candidate_generation',
+                    reasons=dict(causes), candidate_reasons=dict(causes), stitch_failure=dict(
+                        stage='candidate_generation', causes=dict(causes), attempts=stitch_diags),
+                    attempts=[dict(stage='stitch_pair', **d) for d in stitch_diags],
+                    stitch_diags=stitch_diags,
+                    before=before, union=union, big=big, small=small)
     reasons = collections.Counter()
+    attempts = []
     for cand in cands:
         newVT, newFT = cand['VT'], cand['FT']
+        base_attempt = dict(stage='gate', scale=float(cand['sim']['scale']),
+                            same_direction_edges=cand.get('same_direction_edges', 0),
+                            shared_components=cand.get('shared_components', 1),
+                            components_dropped=cand.get('components_dropped', 0))
         if abs(float(cand['sim']['scale']) - 1.0) > th['max_scale_dev']:
             reasons['scale_gate'] += 1
+            attempts.append(dict(reason='scale_gate', **base_attempt))
             continue
         bounds = th.get('bounds')
         if bounds is not None:
@@ -216,27 +235,39 @@ def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
             if (bb[0] < bounds[0] - tol or bb[1] < bounds[1] - tol
                     or bb[2] > bounds[2] + tol or bb[3] > bounds[3] + tol):
                 reasons['canvas_bounds'] += 1
+                attempts.append(dict(reason='canvas_bounds', bbox=list(bb), **base_attempt))
                 continue
         try:
             ar = inj.audit_faces(V, newVT, F, newFT, union, area_tol=area_tol, include_pairs=False)
-        except Exception:
+        except Exception as exc:
             reasons['audit_error'] += 1
+            attempts.append(dict(reason='audit_error', error=str(exc)[:120], **base_attempt))
             continue
         if not LG.exact_legal(ar):
             reasons['local_audit'] += 1
+            attempts.append(dict(reason='local_audit', flipped=int(ar.get('flipped_faces', 0)),
+                                 degenerate=int(ar.get('degenerate_triangles', 0)),
+                                 whole_mirrored=bool(ar.get('whole_island_mirrored', False)),
+                                 overlap_pairs=int(ar.get('overlap_pairs', 0)), **base_attempt))
             continue
         after = core.chart_metrics_raw(V, newVT, F, newFT, union, None)
         if after.get('dist_p95') is None or before.get('dist_p95') is None:
             reasons['metric_none'] += 1
+            attempts.append(dict(reason='metric_none', **base_attempt))
             continue
         p95_lim = max(before['dist_p95'] * th['p95_ratio'], before['dist_p95'] + th['p95_add'])
         p99_lim = max(before['dist_p99'] * th['p99_ratio'], before['dist_p99'] + th['p99_add'])
         if after['dist_p95'] > p95_lim or after['dist_p99'] > p99_lim:
             reasons['quality_dist'] += 1
+            attempts.append(dict(reason='quality_dist', p95_before=before['dist_p95'],
+                                 p95_after=after['dist_p95'], p99_before=before['dist_p99'],
+                                 p99_after=after['dist_p99'], **base_attempt))
             continue
         uv_slack = max(1e-9, th['uvarea_tol'] * max(abs(before['uvarea']), 1e-9))
         if abs(after['uvarea'] - before['uvarea']) > uv_slack:
             reasons['uvarea'] += 1
+            attempts.append(dict(reason='uvarea', uvarea_before=before['uvarea'],
+                                 uvarea_after=after['uvarea'], **base_attempt))
             continue
         cross = []
         if check_cross_overlap and groups is not None and pair_indices is not None:
@@ -251,11 +282,15 @@ def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
                                          other_bboxes=other_boxes, other_tris=other_tris)
             if cross:
                 reasons['cross_overlap'] += 1
+                attempts.append(dict(reason='cross_overlap', n_pairs=len(cross), **base_attempt))
                 continue
         return dict(ok=True, reason='accepted', cand=cand, before=before, after=after,
                     union=union, cross=cross, big=big, small=small,
-                    candidate_reasons=dict(reasons))
-    return dict(ok=False, reason='all_failed', reasons=dict(reasons), candidate_reasons=dict(reasons))
+                    candidate_reasons=dict(reasons), attempts=attempts,
+                    stitch_diags=stitch_diags)
+    return dict(ok=False, reason='all_failed', reasons=dict(reasons), candidate_reasons=dict(reasons),
+                failure_stage='gate', attempts=attempts, stitch_diags=stitch_diags,
+                before=before, union=union, big=big, small=small)
 
 
 def _merge_loop(V, VT, F, FT, groups, parents, thresholds, check_cross_overlap,

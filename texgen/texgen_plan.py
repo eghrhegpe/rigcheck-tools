@@ -218,6 +218,49 @@ def inspect_model(path) -> dict:
     raise ValueError(f"不支持的模型格式: {suf or '(无后缀)'}（支持 .obj/.glb/.blend）")
 
 
+ATLAS_ROUTE_BY_KIND = {
+    "face": "preserve_uv", "body": "preserve_uv", "face_features": "preserve_uv",
+    "hair": "direction_field", "clothes": "local_repair", "accessories": "local_repair",
+    "other": "preserve_uv",
+}
+
+
+def build_atlas_plan(model, feat, *, budget_res=2048, max_groups=5) -> dict:
+    """把 Atlas Group 规划接入统筹入口：读 OBJ 面/材质 → 部件分组 → 等纹素预算 DP。
+
+    复用 texgen_atlas_pipeline.build_atlas_groups（面映射）+ texgen_atlas.plan_atlas_groups（预算）。
+    返回不可用时给 available=False + reason，不阻塞整份 plan。
+    """
+    if str(Path(model).suffix).lower() != ".obj":
+        return {"available": False, "reason": "仅 OBJ 接入（GLB/Blend 需先导出 OBJ 或走 GPU 阶段 0）"}
+    if not feat.get("has_uv"):
+        return {"available": False, "reason": "模型无 UV，先走 UV 展开再规划 Atlas Group"}
+    try:
+        from uv import uv_semantic_core as core
+        import texgen_atlas_pipeline as TP
+        import texgen_atlas as TA
+        V, VT, F, FT = core.load_obj(str(model))
+        mats, face_mats = TP.obj_material_of_faces(str(model))
+        raw_groups = TP.build_atlas_groups(V, VT, F, FT, material_of_face=face_mats,
+                                           max_groups=max_groups)
+        parts = [dict(name=g["name"], kind=g["kind"], area3=g["area3"],
+                      material=g.get("material"), face_count=len(g["faces"])) for g in raw_groups]
+        ap = TA.plan_atlas_groups(parts, budget_res=int(budget_res), max_groups=max_groups)
+        by_name = {p["name"]: p for p in parts}
+        for g in ap["groups"]:
+            src = by_name.get(g["name"], {})
+            g["face_count"] = int(src.get("face_count", 0))
+            g["material"] = src.get("material")
+            g["uv_route"] = ATLAS_ROUTE_BY_KIND.get(g["kind"], "preserve_uv")
+        ap["available"] = True
+        ap["source"] = {"model": str(Path(model).resolve()), "materials": mats,
+                        "grouping": "material" if len(mats) >= 2 else "weld_shell",
+                        "part_to_faces": {p["name"]: p["face_count"] for p in parts}}
+        return ap
+    except (OSError, ValueError, KeyError, IndexError, ImportError) as exc:
+        return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
 def _next_commands(plan: dict, model: str, refs: list[str]) -> list[str]:
     ch = plan["route"]
     res = plan.get("res", routes.DEFAULT_RES)
@@ -242,7 +285,8 @@ def _next_commands(plan: dict, model: str, refs: list[str]) -> list[str]:
 
 
 def build_plan(model, refs=(), *, route="auto", deliver="texture",
-               target=routes.DEFAULT_TARGET, res=routes.DEFAULT_RES, pbr="basecolor") -> dict:
+               target=routes.DEFAULT_TARGET, res=routes.DEFAULT_RES, pbr="basecolor",
+               atlas=True, atlas_budget_res=None, atlas_max_groups=5) -> dict:
     if pbr not in ("basecolor", "pbr"):
         raise ValueError("pbr 只能是 basecolor / pbr")
     ref_list = collect_refs(refs)
@@ -257,7 +301,17 @@ def build_plan(model, refs=(), *, route="auto", deliver="texture",
         "inspect": feat,
         **decision,
     }
+    if atlas:
+        plan["atlas"] = build_atlas_plan(model, feat,
+                                          budget_res=int(atlas_budget_res or res),
+                                          max_groups=int(atlas_max_groups))
     plan["next_commands"] = _next_commands(plan, str(Path(model).expanduser().resolve()), ref_list)
+    ap = plan.get("atlas") or {}
+    if ap.get("available") and int(ap.get("texture_count") or 0) > 1:
+        bres = int(atlas_budget_res or res)
+        plan["next_commands"].append(
+            f'python _rigcheck/texgen/texgen_atlas_pipeline.py "{model}" --out-dir <资产>/.work/atlas '
+            f'--budget-res {bres} --max-groups {int(atlas_max_groups)}')
     plan["fidelity_note"] = (
         f"目标还原度 {float(target) * 10:g} 成（区间 6–9 成）；"
         "AI 上色不如手动准确，观感由用户四视图按三维度（参考图对齐 / 几何-贴图一致 / 局部质量）目检，不写成机器读数"
@@ -313,6 +367,13 @@ def render_plan(plan: dict) -> str:
     if vp:
         lines.append(f"  视角方案: {vp.get('start')} 标准视图起步（{'/'.join(vp.get('canonical') or [])}），"
                      f"按需 +{vp.get('optional_diagonal')} 对角精修")
+    ap = plan.get("atlas") or {}
+    if ap.get("available"):
+        lines.append(f"  Atlas Group 规划（预算 {ap.get('budget_res')}²，利用率 {ap.get('budget_used_frac')}）:")
+        for g in ap.get("groups") or []:
+            lines.append(f"    - {g['name']} [{g['kind']}] {g['res']}² · {g['face_count']} 面 · UV路线={g['uv_route']}")
+    elif ap:
+        lines.append(f"  Atlas Group 规划: 不可用（{ap.get('reason')}）")
     lines.append("  下一步命令:")
     for c in plan.get("next_commands") or []:
         lines.append(f"    {c}")
@@ -337,12 +398,17 @@ def main(argv=None) -> int:
     ap.add_argument("--res", type=int, default=routes.DEFAULT_RES, help="目标贴图边长，默认 2048")
     ap.add_argument("--pbr", default="basecolor", choices=["basecolor", "pbr"],
                     help="只要底色还是 PBR 四件套（默认 basecolor）")
+    ap.add_argument("--no-atlas", action="store_true", help="不生成 Atlas Group 规划")
+    ap.add_argument("--atlas-budget-res", type=int, default=0, help="Atlas 总预算边长（0=用 --res）")
+    ap.add_argument("--atlas-max-groups", type=int, default=5, help="Atlas Group 最大组数（默认 5）")
     ap.add_argument("--json", default="", help="机读计划落盘路径")
     ap.add_argument("--md", default="", help="人读计划落盘路径")
     a = ap.parse_args(argv)
     try:
         plan = build_plan(a.model, a.ref, route=a.route, deliver=a.deliver,
-                          target=a.target, res=a.res, pbr=a.pbr)
+                          target=a.target, res=a.res, pbr=a.pbr,
+                          atlas=not a.no_atlas, atlas_budget_res=(a.atlas_budget_res or None),
+                          atlas_max_groups=a.atlas_max_groups)
     except (FileNotFoundError, ValueError) as exc:
         print(f"用法/输入错误：{exc}", file=sys.stderr)
         return 2

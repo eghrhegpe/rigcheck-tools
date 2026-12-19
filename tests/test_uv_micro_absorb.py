@@ -28,6 +28,7 @@ def test_absorb_micro_chart_into_neighbor_and_protect_expression():
     VT2, FT2, groups, log = MA.absorb_micro_charts(V, VT, F, FT, max_faces=1)
     assert log["before_charts"] == 2 and log["after_charts"] == 1, log
     assert log["absorbed"] == 1 and log["skipped_protected"] == 0, log
+    assert log["funnel"]["micro_charts_total"] == 1 and log["funnel"]["absorbed"] == 1, log["funnel"]
     r = POL.evaluate_uv(V, VT2, F, FT2, policy="existing_uv_repair", res=2048)
     assert r["facts"]["charts"] == 1 and r["facts"]["flip_faces"] == 0, r["facts"]
     # 受保护的表情卡/透明片不吸收
@@ -37,7 +38,39 @@ def test_absorb_micro_chart_into_neighbor_and_protect_expression():
     print("OK absorb_micro_chart_into_neighbor_and_protect_expression", log["accepted"])
 
 
-CASES = [test_absorb_micro_chart_into_neighbor_and_protect_expression]
+
+def test_multi_micro_absorb_rebuilds_neighbor_and_reports_funnel():
+    # 4 格条带：q0+q1 为 chart A（2 面），q2 为 micro B，q3 为 micro C；B/C 起初各自为 1 面 chart。
+    # B 先并入 A 后，C 的邻岛从 1 面变成 3 面 → 必须能继续吸收（验证不再用过期索引）。
+    V = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0],
+                  [0, 1, 0], [1, 1, 0], [2, 1, 0], [3, 1, 0], [4, 1, 0]], float)
+    F = np.array([[0, 1, 6, 5], [1, 2, 7, 6], [2, 3, 8, 7], [3, 4, 9, 8]], dtype=object)
+    # chart A 的 q0/q1 连续（u 0..0.6）；q2 独立 u 0.65..0.95；q3 独立 u 0.97..1.0 附近（缩窄为 0.3 宽）
+    VT = np.array([
+        [0.0, 0.0], [0.2, 0.0], [0.2, 0.2], [0.0, 0.2],
+        [0.4, 0.0], [0.4, 0.2],
+        [0.45, 0.0], [0.65, 0.0], [0.65, 0.2], [0.45, 0.2],
+        [0.70, 0.3], [0.90, 0.3], [0.90, 0.5], [0.70, 0.5],
+    ], float)
+    FT = np.array([[0, 1, 2, 3], [1, 4, 5, 2],
+                   [6, 7, 8, 9], [10, 11, 12, 13]], dtype=object)
+    VT2, FT2, groups, log = MA.absorb_micro_charts(V, VT, F, FT, max_faces=1)
+    # q2/q3 两个 micro 应都能被吸收（即使修复前邻接缓存会失效）；至少吸收 2 个且不新增 chart
+    assert log["before_charts"] == 3 and log["after_charts"] == 1, log
+    assert log["absorbed"] == 2 and len(groups) == 1, log
+    f = log["funnel"]
+    assert f["population"] == "initial_micro_charts" and f["micro_charts_total"] == 2, f
+    # 初始拓扑上：q2/q3 均有几何邻接；只有 q3 有更大邻岛（q0+q1），q2 的邻岛 q3 同为 1 面
+    assert f["with_geometric_adjacency"] == 2 and f["with_larger_neighbor"] == 1 and f["semantic_allowed"] == 1, f
+    assert f["semantic_blocked"] == 1, f
+    # 过程：q3 先并入 A 后邻岛变大，q2 才获得更大邻岛 → 过程 accepted=2，说明初始漏斗与动态评估分开记账
+    assert f["evaluated_pairs"] == 2 and f["absorbed"] == 2 and f["absorbed"] + f["gate_failed"] == f["evaluated_pairs"], f
+    assert "stitch_causes" in log and "gate_causes" in log, log
+    r = POL.evaluate_uv(V, VT2, F, FT2, policy="existing_uv_repair", res=2048)
+    assert r["facts"]["charts"] == 1 and r["facts"]["flip_faces"] == 0 and r["facts"]["whole_negative_charts"] == 0, r["facts"]
+    print("OK multi_micro_absorb_rebuilds_neighbor_and_reports_funnel", f)
+
+CASES = [test_absorb_micro_chart_into_neighbor_and_protect_expression, test_multi_micro_absorb_rebuilds_neighbor_and_reports_funnel]
 if __name__ == "__main__":
     for c in CASES:
         c()

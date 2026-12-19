@@ -54,6 +54,30 @@ def test_stitch_two_adjacent_quads_single_legal_chart():
     assert np.allclose(cand['VT'][cand['FT'][0][1]], cand['VT'][cand['FT'][1][0]])
     assert np.allclose(cand['VT'][cand['FT'][0][2]], cand['VT'][cand['FT'][1][3]])
 
+
+def test_stitch_pair_diag_structured_exit_paths():
+    V=np.array([[0,0,0],[1,0,0],[1,1,0],[0,1,0],[2,0,0],[2,1,0],
+                [5,0,0],[6,0,0],[5,1,0]],float)
+    F=np.array([[0,1,2,3],[1,4,5,2],[0,1,8],[6,7,8]],dtype=object)
+    VT=np.array([[0.1,0.1],[0.4,0.1],[0.4,0.4],[0.1,0.4],
+                 [0.7,0.12],[1.0,0.12],[1.0,0.42],[0.7,0.42],
+                 [0.2,0.7],[0.4,0.7],[0.2,0.9]],float)
+    FT=np.array([[0,1,2,3],[4,5,6,7],[0,1,10],[8,9,10]],dtype=object)
+    # 1) 面列表重叠/为空 -> invalid_input
+    c,d=CM.stitch_pair_diag(V,VT,F,FT,[0],[0]); assert c is None and d['reason']=='invalid_input', d
+    c,d=CM.stitch_pair_diag(V,VT,F,FT,[],[1]); assert c is None and d['reason']=='invalid_input', d
+    # 2) 不相邻的 3D 面 -> no_shared_edges
+    c,d=CM.stitch_pair_diag(V,VT,F,FT,[0],[3]); assert c is None and d['reason']=='no_shared_edges', d
+    # 3) 角点表比面角点短 -> corner_missing（真实退出路径，不再被吞成 no_shared_edges）
+    FT_bad=np.array([[0,1,2,3],[4,5,6,7],[0],[8,9,10]],dtype=object)
+    c,d=CM.stitch_pair_diag(V,VT,F,FT_bad,[0],[2])
+    assert c is None and d['reason']=='corner_missing' and d['skipped_corner_missing']>=1, d
+    # 正常相邻缝合仍为 ok，并暴露 same_direction_edges / shared_components 诊断
+    c,d=CM.stitch_pair_diag(V,VT,F,FT,[0],[1])
+    assert c is not None and d['reason']=='ok' and d['shared_edges']>=1, d
+    assert 'same_direction_edges' in c and c['shared_components']>=1
+    print('OK stitch_pair_diag_structured_exit_paths', d)
+
 if __name__=='__main__':
     ts=[v for k,v in sorted(globals().items()) if k.startswith('test_')]
     for t in ts: t(); print('OK',t.__name__)

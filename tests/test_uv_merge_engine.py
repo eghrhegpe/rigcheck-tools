@@ -149,6 +149,34 @@ def test_pipeline_merge_same_parent_charts_optional_stage():
     print('OK pipeline_merge_same_parent_charts_optional_stage', r['log']['merge'])
 
 
+
+
+def test_evaluate_pair_structured_failure_and_gate_attempts():
+    V, VT, F, FT = _two_squares()
+    # 无共享边：face 0 与 face 2 不相邻（chart [0,1] vs 单面 2 也不共享 3D 边）
+    r0 = ME.evaluate_pair(V, VT, F, FT, [0], [2], groups=[[0], [2]])
+    assert not r0['ok'] and r0['reason'] == 'stitch_failed', r0
+    assert r0['stitch_failure']['causes'].get('no_shared_edges', 0) >= 1, r0
+    assert r0['attempts'][0]['reason'] == 'no_shared_edges', r0['attempts']
+    # 相邻但缩放超门：应返回 gate 级 attempts，含 scale_gate 与 stitch_diags
+    VT2 = VT.copy(); VT2[4:] = VT2[4:] * 0.5 + 0.05
+    r1 = ME.evaluate_pair(V, VT2, F, FT, [0, 1], [2, 3], groups=[[0, 1], [2, 3]],
+                          pair_indices=(0, 1), check_cross_overlap=False)
+    # 相似候选（scale=2）被 scale_gate 拒后，刚体候选仍可通过（旧行为保留），但 attempts 必须留下门记录
+    assert r1['ok'], r1
+    assert any(a.get('reason') == 'scale_gate' for a in r1['attempts']), r1['attempts']
+    assert r1['candidate_reasons'].get('scale_gate', 0) >= 1, r1
+    assert len(r1['stitch_diags']) >= 2 and r1['stitch_diags'][0]['reason'] == 'ok', r1['stitch_diags']
+    # 两个候选都被 gate 拒：reason=all_failed + failure_stage=gate + attempts 列出每次拒绝原因
+    r2 = ME.evaluate_pair(V, VT2, F, FT, [0, 1], [2, 3], groups=[[0, 1], [2, 3]],
+                          pair_indices=(0, 1), check_cross_overlap=False,
+                          thresholds=dict(bounds=(0.0, 0.0, 0.1, 0.1)))
+    assert not r2['ok'] and r2['reason'] == 'all_failed' and r2['failure_stage'] == 'gate', r2
+    assert r2['candidate_reasons'].get('canvas_bounds', 0) >= 1, r2
+    assert all(a.get('stage') == 'gate' and a.get('reason') for a in r2['attempts']), r2['attempts']
+    print('OK evaluate_pair_structured_failure_and_gate_attempts', r1['candidate_reasons'], r2['candidate_reasons'])
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_') and callable(fn):

@@ -148,6 +148,35 @@ def test_aniso_padding_grows_along_y():
           len(rows3) >= len(rows1), "覆盖行 %d vs %d" % (len(rows3), len(rows1)))
 
 
+def test_tangent_normal_bake_identity_and_rotation():
+    from uv import uv_swap_core as SW
+    # 单三角平面 XY，源/目标 UV 都是平面投影；给源法线一个倾斜常量，目标同 UV 时 RGB 应近似不变
+    P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
+    src_uv = np.array([[[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]]], float)
+    dst_uv = src_uv.copy()
+    n = np.array([0.3, 0.4, np.sqrt(max(1 - 0.09 - 0.16, 0.0))], float)
+    img = np.ones((64, 64, 3), np.float32) * (0.5 + 0.5 * n)[None, None, :]
+    out, mask = SW.bake_tangent_normal_by_faces(P, src_uv, dst_uv, img, 96, pad_iters=0)
+    assert mask.any()
+    got = out[mask].mean(axis=0) * 2.0 - 1.0
+    assert np.allclose(got, n, atol=0.03), (got, n)
+    # 目标 UV 相对源绕 z(UV 平面内)旋转 90°：目标 x 轴对应源 -y 方向，法线 x/y 分量应旋转
+    c = src_uv.mean(axis=1, keepdims=True)
+    rel = src_uv - c
+    rot = np.stack([-rel[..., 1], rel[..., 0]], axis=-1)
+    dst_rot = c + rot
+    out2, mask2 = SW.bake_tangent_normal_by_faces(P, src_uv, dst_rot, img, 96, pad_iters=0)
+    got2 = out2[mask2].mean(axis=0) * 2.0 - 1.0
+    # 法线仍是单位长，且与源法线角度差符合 90° 旋转（world 重建验证）
+    fs = SW.tangent_frame_from_tri(P[0], src_uv[0]); ft = SW.tangent_frame_from_tri(P[0], dst_rot[0])
+    nw_src = n[0] * fs[0] + n[1] * fs[1] + n[2] * fs[2]
+    nw_dst = got2[0] * ft[0] + got2[1] * ft[1] + got2[2] * ft[2]
+    nw_src /= np.linalg.norm(nw_src); nw_dst /= np.linalg.norm(nw_dst)
+    assert float(np.dot(nw_src, nw_dst)) > 0.99, (nw_src, nw_dst, got2)
+    assert not np.allclose(got2[:2], n[:2], atol=0.05), (got2, n)  # 不能直接复制 RGB
+    print("OK tangent_normal_bake_identity_and_rotation", got, got2)
+
+
 for fn in list(globals().values()):
     if callable(fn) and getattr(fn, "__name__", "").startswith("test_"):
         fn()

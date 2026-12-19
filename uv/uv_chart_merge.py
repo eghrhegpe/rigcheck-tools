@@ -172,17 +172,52 @@ def _shared_components(shared):
     return comps
 
 
-def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_boundary=True):
-    """生成两 chart 沿共享边界链缝合的候选（不修改输入）。返回候选 dict 或 None。"""
+def _edge_direction(F, fi, edge):
+    """返回面 fi 沿 edge 的遍历方向 +1（u->v）或 -1（v->u）。"""
+    u, v = edge
+    f = [int(x) for x in F[int(fi)]]
+    m = len(f)
+    for k in range(m):
+        a, b = f[k], f[(k + 1) % m]
+        if (a, b) == (u, v):
+            return 1
+        if (a, b) == (v, u):
+            return -1
+    return 0
+
+
+def stitch_pair_diag(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_boundary=True):
+    """stitch_pair 的可诊断版本：返回 (cand_or_None, diag)。
+
+    diag 至少含 reason（结构化退出路径）、以及各阶段可统计字段：
+      invalid_input / no_shared_edges / corner_missing / boundary_corner_inconsistent /
+      insufficient_boundary_chain / similarity_failed / harmonic_failed / ok。
+    这里只诊断“候选生成”退出路径；畸变/合法性/质量门在 uv_merge_engine.evaluate_pair。
+    """
+    diag = dict(reason='ok', shared_edges=0, chain_edges=0, skipped_corner_missing=0,
+                skipped_corner_inconsistent=0, same_direction_edges=0, shared_components=0,
+                components_dropped=0, allow_scale=bool(allow_scale), detail={})
     facesA = [int(x) for x in facesA]; facesB = [int(x) for x in facesB]
     if not facesA or not facesB or set(facesA) & set(facesB):
-        return None
+        diag.update(reason='invalid_input', detail=dict(nA=len(facesA), nB=len(facesB),
+                                                       overlap_faces=len(set(facesA) & set(facesB))))
+        return None, diag
     shared = find_shared_edges(F, facesA, facesB)
+    diag['shared_edges'] = len(shared)
     if not shared:
-        return None
+        diag['reason'] = 'no_shared_edges'
+        return None, diag
     comps = _shared_components(shared)
+    diag['shared_components'] = len(comps)
     ids = comps[0]
+    diag['chain_edges'] = len(ids)
+    diag['components_dropped'] = len(shared) - len(ids)
     chain = [shared[i] for i in ids]
+    # 记录共享边在 A/B 面中的遍历方向（只做诊断，不在此增设绕序门）
+    for sh in chain:
+        da = _edge_direction(F, sh['fa'], sh['edge']); db = _edge_direction(F, sh['fb'], sh['edge'])
+        if da != 0 and db != 0 and da == db:
+            diag['same_direction_edges'] += 1
     # 逐共享边收集端点角点；要求同一 3D 顶点在 A/B 边界链内各自角点一致
     vtA = {}; vtB = {}
     edge_info = []
@@ -190,23 +225,32 @@ def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_bounda
         fa, fb = sh['fa'], sh['fb']; u, v = sh['edge']
         ma = _face_vt_for_vertex(F, FT, fa); mb = _face_vt_for_vertex(F, FT, fb)
         if u not in ma or v not in ma or u not in mb or v not in mb:
+            diag['skipped_corner_missing'] += 1
             continue
         ok = True
         for x in (u, v):
             if x in vtA and vtA[x] != ma[x]: ok = False
             if x in vtB and vtB[x] != mb[x]: ok = False
         if not ok:
+            diag['skipped_corner_inconsistent'] += 1
             continue
         vtA[u], vtA[v] = ma[u], ma[v]; vtB[u], vtB[v] = mb[u], mb[v]
         edge_info.append(dict(fa=fa, fb=fb, u=u, v=v))
     if len(edge_info) < 1 or len(vtA) < 2:
-        return None
+        if diag['skipped_corner_missing'] or diag['skipped_corner_inconsistent']:
+            diag['reason'] = ('boundary_corner_inconsistent'
+                              if diag['skipped_corner_inconsistent'] else 'corner_missing')
+        else:
+            diag['reason'] = 'insufficient_boundary_chain'
+        diag['detail'].update(edge_info=len(edge_info), boundary_vertices=len(vtA))
+        return None, diag
     verts = sorted(vtA.keys())
     src = np.array([VT[vtB[v]] for v in verts], float)
     dst = np.array([VT[vtA[v]] for v in verts], float)
     sim = similarity_from_pairs(src, dst)
     if sim is None:
-        return None
+        diag.update(reason='similarity_failed', detail=dict(boundary_vertices=len(verts)))
+        return None, diag
     if not allow_scale:
         # 禁用缩放：只用旋转+平移，由单位尺度最小二乘求旋转（复用相似拟合角度/平移近似）
         R = sim['R']; mu_s = src.mean(0); mu_d = dst.mean(0)
@@ -223,8 +267,9 @@ def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_bounda
     # 局部调和：B 共享边界到 A 目标，其余边界固定于刚体变换后位置
     fixed_uv = {vtB[v]: np.asarray(vt_arr[vtA[v]], float) for v in verts}
     node_pos = harmonic_deform(vt_new, F, FT, facesB, fixed_uv, fix_other_boundary=fix_other_boundary)
-    if node_pos is None:
-        return None
+    if node_pos is None or any(not np.all(np.isfinite(p)) for p in node_pos.values()):
+        diag['reason'] = 'harmonic_failed'
+        return None, diag
     for t, p in node_pos.items():
         vt_new[t] = np.asarray(p, float)
     # 统一共享边界 corner 为同一新 VT id（每个共享 3D 顶点一个；更新 A/B 对应旧角点的所有面）
@@ -250,7 +295,18 @@ def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_bounda
                     ft_new[fi][k] = vid
     if extra_uv:
         vt_new = np.vstack([vt_new, np.asarray(extra_uv, float)])
+    diag['detail'].update(boundary_vertices=len(verts), edge_info=len(edge_info),
+                          scale_ratio=float(sim['scale']), residual_rms=float(sim['residual_rms']))
     return dict(VT=vt_new, FT=ft_new,
                 faces=sorted(set(facesA) | set(facesB)), facesA=facesA, facesB=facesB,
                 sim=sim, shared_edges=len(edge_info), boundary_vertices=len(verts),
-                new_vt_ids=new_vt_id, chain_edges=edge_info)
+                new_vt_ids=new_vt_id, chain_edges=edge_info,
+                shared_components=len(comps), components_dropped=len(shared) - len(ids),
+                same_direction_edges=diag['same_direction_edges']), diag
+
+
+def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_boundary=True):
+    """生成两 chart 沿共享边界链缝合的候选（不修改输入）。返回候选 dict 或 None。"""
+    cand, _ = stitch_pair_diag(V, VT, F, FT, facesA, facesB, allow_scale=allow_scale,
+                               fix_other_boundary=fix_other_boundary)
+    return cand

@@ -433,3 +433,104 @@ def gutter_taps(owner, mask, dist, rounds=1):
     bad = sel & (~ok)
     return {"n": int(sel.sum()), "bad": int(bad.sum()),
             "bad_frac": float(bad.sum()) / float(sel.sum())}
+
+
+def tangent_frame_from_tri(p, uv):
+    """由三角 3D 坐标 p(3,3) 与 UV 坐标 uv(3,2) 求切线基底 (T,B,N)。
+
+    T=∂P/∂u 方向，N=几何面法线，B=N×T 并按 UV 手性翻转，使 (T,B,N) 与 UV 参数化一致；
+    同一三角形换一套 UV 参数化（旋转/镜像）会得到对应旋转/镜像的基底，用于法线贴图跨 UV 变换。
+    """
+    p = np.asarray(p, float); uv = np.asarray(uv, float)
+    e1 = p[1] - p[0]; e2 = p[2] - p[0]
+    n = np.cross(e1, e2)
+    ln = np.linalg.norm(n)
+    if ln <= 1e-20:
+        return None
+    n = n / ln
+    d1 = uv[1] - uv[0]; d2 = uv[2] - uv[0]
+    det = float(d1[0] * d2[1] - d2[0] * d1[1])
+    if abs(det) <= 1e-20:
+        return None
+    t_raw = (e1 * d2[1] - e2 * d1[1]) / det
+    b_raw = (-e1 * d2[0] + e2 * d1[0]) / det
+    lt = np.linalg.norm(t_raw)
+    if lt <= 1e-20:
+        return None
+    T = t_raw - n * float(np.dot(n, t_raw))
+    lT = np.linalg.norm(T)
+    if lT <= 1e-20:
+        return None
+    T = T / lT
+    B = np.cross(n, T)
+    if float(np.dot(B, b_raw)) < 0:
+        B = -B
+    return T, B, n
+
+
+def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters=8,
+                                 return_diag=False):
+    """切线空间法线贴图跨 UV 重烘：源 UV 法线 → 世界空间 → 目标 UV 切线空间。
+
+    P_tris (m,3,3) 3D 三角坐标；src_uv/dst_uv (m,3,2) 与 P_tris 同序；
+    src_img (h,w,3) 0..1 法线贴图（行 0=v≈0，RGB 编码 0.5+0.5n）。返回 (res,res,3) 与 mask。
+    旋转、镜像、重参数化会改变目标切线基底；禁止像 basecolor 一样直接复制 RGB。
+    """
+    h, w = src_img.shape[:2]
+    out = np.full((res, res, 3), 0.5, np.float32)
+    mask = np.zeros((res, res), bool)
+    chart = chart_ids_of_faces(dst_uv)
+    owner = np.full((res, res), -1, np.int64)
+    for t3, t_src, t_dst, cid in zip(P_tris, src_uv, dst_uv, chart):
+        fs = tangent_frame_from_tri(t3, t_src)
+        ft = tangent_frame_from_tri(t3, t_dst)
+        if fs is None or ft is None:
+            continue
+        T_s, B_s, N = fs; T_t, B_t, _ = ft
+        x0 = np.floor(t_dst[:, 0].min() * res).astype(int) - 1
+        x1 = np.ceil(t_dst[:, 0].max() * res).astype(int) + 1
+        y0 = np.floor(t_dst[:, 1].min() * res).astype(int) - 1
+        y1 = np.ceil(t_dst[:, 1].max() * res).astype(int) + 1
+        x0 = max(x0, 0); y0 = max(y0, 0); x1 = min(x1, res - 1); y1 = min(y1, res - 1)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        px = xs / res; py = ys / res
+        (ax, ay), (bx, by), (cx, cy) = t_dst
+        d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(d) < 1e-12:
+            continue
+        l0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d
+        l1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d
+        l2 = 1.0 - l0 - l1
+        inside = (l0 >= -1e-6) & (l1 >= -1e-6) & (l2 >= -1e-6)
+        if not inside.any():
+            continue
+        sx = l0 * t_src[0, 0] + l1 * t_src[1, 0] + l2 * t_src[2, 0]
+        sy = l0 * t_src[0, 1] + l1 * t_src[1, 1] + l2 * t_src[2, 1]
+        fx = np.clip(sx * w - 0.5, 0, w - 1); fy = np.clip(sy * h - 0.5, 0, h - 1)
+        ix = np.floor(fx).astype(int); iy = np.floor(fy).astype(int)
+        tx = fx - ix; ty = fy - iy
+        ix1 = np.minimum(ix + 1, w - 1); iy1 = np.minimum(iy + 1, h - 1)
+        col = ((1 - tx)[..., None] * (1 - ty)[..., None] * src_img[iy, ix]
+               + tx[..., None] * (1 - ty)[..., None] * src_img[iy, ix1]
+               + (1 - tx)[..., None] * ty[..., None] * src_img[iy1, ix]
+               + tx[..., None] * ty[..., None] * src_img[iy1, ix1])
+        ns = col * 2.0 - 1.0
+        nw = ns[..., 0:1] * T_s + ns[..., 1:2] * B_s + ns[..., 2:3] * N
+        ln = np.linalg.norm(nw, axis=-1, keepdims=True)
+        nw = nw / np.maximum(ln, 1e-12)
+        nt = np.stack([np.einsum("ijk,k->ij", nw, T_t),
+                       np.einsum("ijk,k->ij", nw, B_t),
+                       np.einsum("ijk,k->ij", nw, N)], axis=-1)
+        nt = nt / np.maximum(np.linalg.norm(nt, axis=-1, keepdims=True), 1e-12)
+        enc = np.clip(nt * 0.5 + 0.5, 0.0, 1.0)
+        gx = xs.astype(int); gy = ys.astype(int)
+        out[gy[inside], gx[inside]] = enc[inside]
+        mask[gy[inside], gx[inside]] = True
+        owner[gy[inside], gx[inside]] = cid
+    core = mask.copy()
+    out, mask, owner = _grow(out, mask, owner, [(1, 0), (-1, 0), (0, 1), (0, -1)], pad_iters)
+    if return_diag:
+        return out, mask, {"owner": owner, "core": core}
+    return out, mask

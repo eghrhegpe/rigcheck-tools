@@ -200,7 +200,11 @@ def measure_uv_facts(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
         signed = LG._chart_signed_uv_area(VTw, Fw, FTw, faces)
         r = inj.audit_faces(Vw, VTw, Fw, FTw, faces, zero_tol=zero_tol, area_tol=area_tol,
                             include_pairs=False, compute_overlaps=False)
-        if signed < 0.0:
+        # 整岛负向判定用相对总|UV面积|的容差：净有向面积接近 0 的“正负抵消/对称折叠”chart
+        # 不能因 float32 与六位小数导出的 ~1e-19 舍入差在 negative/局部翻面之间跳动。
+        abs_area = float(r.get("total_abs_area", 0.0))
+        neg_tol = max(float(zero_tol), 1e-9 * abs_area)
+        if signed < -neg_tol:
             neg_charts.append(dict(chart=int(ci), signed_area=float(signed), faces=int(len(faces)),
                                    flipped_faces=int(r["canonical_flipped_faces"])))
             continue

@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 import argparse
+import collections
 import json
 import os as _os
 import sys as _sys
@@ -170,9 +171,289 @@ def _local_nudge_chart(VT, F, FT, groups, target, res=2048, max_px=16, area_tol=
     VT[ids] = orig
     return VT, None
 
+def _tri_signed2(a, b, c):
+    return float((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+
+
+def _chart_face_edges(FTo, faces):
+    """chart 原始面边（非三角化内对角线），返回 (edges, boundary_nodes)。"""
+    cnt = {}
+    for fi in faces:
+        ft = [int(t) for t in FTo[int(fi)]]
+        n = len(ft)
+        for k in range(n):
+            a, b = ft[k], ft[(k + 1) % n]
+            key = (a, b) if a < b else (b, a)
+            cnt[key] = cnt.get(key, 0) + 1
+    edges = list(cnt.keys())
+    boundary = {u for (a, b), c in cnt.items() if c == 1 for u in (a, b)}
+    return edges, boundary
+
+
+def relax_self_overlaps(V, VT, F, FT, *, res=2048, ring=0, max_sweeps=8,
+                        max_move_px=2.0, area_tol=1e-12, zero_tol=1e-12, verbose=False):
+    """受约束的局部 UV 松弛（P0 自交实验）：只移动重叠局部邻域，锁定其余 UV。
+
+    ring:
+      0 = 仅重叠三角涉及的 UV 顶点；
+      1 = 一环邻域；
+      2 = 二环邻域；
+      3 = 整 chart 内部节点（原始面边界 UV 节点锁定）。
+    目标：overlap_px + λ_d·edge_stretch + λ_m·move_px，硬约束三角不翻面/不退化、节点留在原 chart bbox。
+    每个 chart 独立处理，失败/无改善自动回滚保留原 UV；不改 chart 数。
+    """
+    V = np.asarray(V, float); VT0 = np.asarray(VT, float)
+    VT = np.array(VT0, float, copy=True)
+    F = np.asarray(F, dtype=object); FT = np.asarray(FT, dtype=object)
+    view = WV.weld_topology_view(V, VT0, F, FT, vertex_digits=4, uv_digits=4)
+    groups = view["groups"]; Fw = view["Fw"]; FTo = view["FT_orig"]
+    px = float(res) * float(res)
+    w_dist = 0.05
+    w_move = 0.001
+    chart_logs = []
+
+    def _bbox(p):
+        return np.array([p[:, 0].min(), p[:, 1].min(), p[:, 0].max(), p[:, 1].max()], float)
+
+    def _bbox_hits(box, boxes):
+        eps = 1e-12
+        return np.where((boxes[:, 2] > box[0] + eps) & (boxes[:, 0] < box[2] - eps) &
+                        (boxes[:, 3] > box[1] + eps) & (boxes[:, 1] < box[3] - eps))[0]
+
+    for ci, faces in enumerate(groups):
+        tris = inj.triangle_faces(VT, Fw, FTo, faces)
+        if len(tris) < 2:
+            continue
+        pairs0, area0, _byface = inj.find_overlaps(tris, area_tol=area_tol)
+        if not pairs0 or area0 <= 0.0:
+            continue
+        T = len(tris)
+        tri_uids = [tuple(int(x) for x in t["vt3"]) for t in tris]
+        pts = np.array([t["pts"] for t in tris], float).copy()
+        pts0 = pts.copy()
+        orig_a2 = np.array([_tri_signed2(p[0], p[1], p[2]) for p in pts], float)
+        orig_sign = np.where(orig_a2 < 0.0, -1.0, 1.0)
+        chart_nodes = sorted({u for t in tri_uids for u in t})
+        node_tris = collections.defaultdict(list)
+        for ti, t in enumerate(tri_uids):
+            for u in t:
+                node_tris[u].append(ti)
+        edges, boundary = _chart_face_edges(FTo, faces)
+        # 三元组内所有无向边也加入邻接（三角化内对角线用于邻域扩张）
+        tri_edges = set()
+        for t in tri_uids:
+            for k in range(3):
+                a, b = t[k], t[(k + 1) % 3]
+                tri_edges.add((a, b) if a < b else (b, a))
+        all_edges = sorted(set(edges) | tri_edges)
+        e_index = {e: i for i, e in enumerate(all_edges)}
+        edge_len0 = np.array([float(np.linalg.norm(np.asarray(VT0[e[0]], float) - np.asarray(VT0[e[1]], float)))
+                              for e in all_edges], float)
+        node_edges = collections.defaultdict(list)
+        adj = collections.defaultdict(set)
+        for ei, (a, b) in enumerate(all_edges):
+            node_edges[a].append(ei); node_edges[b].append(ei)
+            adj[a].add(b); adj[b].add(a)
+        # 初始重叠账本
+        ov_pairs = {}
+        for j, i, ar in pairs0:
+            key = (min(int(j), int(i)), max(int(j), int(i)))
+            ov_pairs[key] = float(ar)
+        seed_nodes = set()
+        for (i, j) in ov_pairs:
+            seed_nodes.update(tri_uids[i]); seed_nodes.update(tri_uids[j])
+        if int(ring) <= 2:
+            movable = set(seed_nodes); frontier = set(seed_nodes)
+            for _ in range(int(ring)):
+                nxt = set()
+                for u in frontier:
+                    for w in adj.get(u, ()):
+                        if w not in movable:
+                            nxt.add(w)
+                movable |= nxt; frontier = nxt
+        else:
+            movable = set(chart_nodes) - set(boundary)
+            if not movable:
+                movable = set(chart_nodes)
+        movable = sorted(movable)
+        if not movable:
+            continue
+        orig_pos = {u: np.array(VT0[u], float) for u in chart_nodes}
+        pos = {u: orig_pos[u].copy() for u in chart_nodes}
+        bb = _bbox(np.array([orig_pos[u] for u in chart_nodes], float))
+        # 初始 bboxes / 能量
+        bboxes = np.array([_bbox(pts[i]) for i in range(T)], float)
+        edge_e = 0.0
+        for ei, (a, b) in enumerate(all_edges):
+            if a in movable or b in movable:
+                L = float(np.linalg.norm(pos[a] - pos[b]))
+                L0 = max(float(edge_len0[ei]), 1e-9)
+                edge_e += ((L - L0) / L0) ** 2
+        move_e = 0.0
+        cur_ov = float(sum(ov_pairs.values()))
+        cur_energy = cur_ov * px + w_dist * edge_e + w_move * move_e
+        steps = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125]
+        max_move_uv = float(max_move_px) / float(res)
+        dirs = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+        node_order = sorted(movable, key=lambda u: (-sum(1 for ti in node_tris[u]
+                                                        if any(ti in k for k in ov_pairs)), u))
+        sweeps_done = 0
+        for _sweep in range(int(max_sweeps)):
+            if cur_ov <= area_tol:
+                break
+            sweeps_done += 1
+            any_move = False
+            for u in node_order:
+                if cur_ov <= area_tol:
+                    break
+                p_old = pos[u].copy()
+                best = None
+                # 每步只考虑不超出 chart 原 bbox / 最大位移
+                for step_px in steps:
+                    step = step_px / float(res)
+                    if step > max_move_uv * 1.2:
+                        continue
+                    for dx, dy in dirs:
+                        p_new = p_old + np.array([dx * step, dy * step], float)
+                        if (p_new[0] < bb[0] - 1e-12 or p_new[0] > bb[2] + 1e-12 or
+                                p_new[1] < bb[1] - 1e-12 or p_new[1] > bb[3] + 1e-12):
+                            continue
+                        if float(np.linalg.norm(p_new - orig_pos[u])) > max_move_uv + 1e-12:
+                            continue
+                        changed = node_tris.get(u, [])
+                        if not changed:
+                            continue
+                        changed_set = set(changed)
+                        cand_pts = {}
+                        ok = True
+                        for ti in changed:
+                            t = tri_uids[ti]
+                            arr = np.array([pos[x] for x in t], float)
+                            arr = arr.copy()
+                            for k, x in enumerate(t):
+                                if x == u:
+                                    arr[k] = p_new
+                            a2 = _tri_signed2(arr[0], arr[1], arr[2])
+                            if a2 * orig_sign[ti] <= max(zero_tol, 1e-18):
+                                ok = False; break
+                            cand_pts[ti] = arr
+                        if not ok:
+                            continue
+                        # 旧重叠项：涉及 changed 的所有对
+                        old_sum = sum(ar for (i, j), ar in ov_pairs.items()
+                                      if i in changed_set or j in changed_set)
+                        # 新重叠候选：bbox 过滤 + SAT/裁剪
+                        cand_boxes = bboxes.copy()
+                        for ti, arr in cand_pts.items():
+                            cand_boxes[ti] = np.array([arr[:, 0].min(), arr[:, 1].min(),
+                                                       arr[:, 0].max(), arr[:, 1].max()], float)
+                        new_pairs = {}
+                        seen = set()
+                        for ti in changed:
+                            arr_i = cand_pts[ti]
+                            box_i = cand_boxes[ti]
+                            hits = _bbox_hits(box_i, cand_boxes)
+                            for tj in hits:
+                                tj = int(tj)
+                                if tj == ti:
+                                    continue
+                                key = (ti, tj) if ti < tj else (tj, ti)
+                                if key in seen:
+                                    continue
+                                seen.add(key)
+                                arr_j = cand_pts[tj] if tj in changed_set else pts[tj]
+                                hit_ov, ar = inj.tri_positive_overlap(arr_i, arr_j, area_tol=area_tol)
+                                if hit_ov:
+                                    new_pairs[key] = ar
+                        ov_new = cur_ov - old_sum + sum(new_pairs.values())
+                        if ov_new >= cur_ov - 1e-18:
+                            continue
+                        # 局部畸变/位移能量差（只算受影响的边与节点 u）
+                        new_edge_e = edge_e
+                        for ei in node_edges.get(u, []):
+                            a, b = all_edges[ei]
+                            pao = pos[a]; pbo = pos[b]
+                            pan = p_new if a == u else pos[a]
+                            pbn = p_new if b == u else pos[b]
+                            L0 = max(float(edge_len0[ei]), 1e-9)
+                            e_old = ((float(np.linalg.norm(pao - pbo)) - L0) / L0) ** 2
+                            e_new = ((float(np.linalg.norm(pan - pbn)) - L0) / L0) ** 2
+                            new_edge_e += e_new - e_old
+                        move_new = move_e
+                        d_old = float(np.sum((p_old - orig_pos[u]) ** 2)) * px
+                        d_new = float(np.sum((p_new - orig_pos[u]) ** 2)) * px
+                        move_new += d_new - d_old
+                        e_new_total = ov_new * px + w_dist * new_edge_e + w_move * move_new
+                        gain = cur_energy - e_new_total
+                        if gain > 1e-12 and (best is None or gain > best[0]):
+                            best = (gain, p_new, ov_new, new_edge_e, move_new, new_pairs,
+                                    cand_pts, cand_boxes)
+                if best is None:
+                    continue
+                gain, p_new, ov_new, edge_e, move_e, new_pairs, cand_pts, cand_boxes = best
+                # 应用
+                pos[u] = p_new
+                VT[u] = p_new
+                changed_set = set(node_tris[u])
+                for ti, arr in cand_pts.items():
+                    pts[ti] = arr
+                    bboxes[ti] = cand_boxes[ti]
+                ov_pairs = {k: v for k, v in ov_pairs.items()
+                            if not (k[0] in changed_set or k[1] in changed_set)}
+                ov_pairs.update(new_pairs)
+                cur_ov = ov_new
+                cur_energy = ov_new * px + w_dist * edge_e + w_move * move_e
+                any_move = True
+            if not any_move:
+                break
+        # 最终精确验证：整 chart audit 合法 + 重叠严格下降，否则回滚
+        tris_final = inj.triangle_faces(VT, Fw, FTo, faces)
+        pairs_f, area_f, _ = inj.find_overlaps(tris_final, area_tol=area_tol)
+        ar = inj.audit_faces(Vw := view["Vw"], VT, Fw, FTo, faces, zero_tol=zero_tol,
+                             area_tol=area_tol, include_pairs=False, compute_overlaps=False)
+        # 注意：flipped_faces 是 raw 有向面积符号，3D 绕序局部反置的面本来就可能为负；
+        # 这里约束的是逐三角原始符号不变 + canonical（绕序归一）无翻面/无退化。
+        ok_final = (area_f < area0 - 1e-15 and
+                    int(ar["degenerate_triangles"]) == 0 and int(ar["canonical_flipped_faces"]) == 0)
+        if ok_final:
+            moved_nodes = sum(1 for u in movable if float(np.linalg.norm(pos[u] - orig_pos[u])) > 1e-15)
+            max_move = max((float(np.linalg.norm(pos[u] - orig_pos[u])) * res for u in movable), default=0.0)
+            chart_logs.append(dict(chart=int(ci), ring=int(ring), faces=int(len(faces)),
+                                   movable_nodes=len(movable), moved_nodes=moved_nodes,
+                                   overlap_px_before=round(area0 * px, 3), overlap_px_after=round(area_f * px, 3),
+                                   overlap_reduction_pct=round(100.0 * (1.0 - area_f / max(area0, 1e-30)), 2),
+                                   max_displacement_px=round(max_move, 4), sweeps=int(sweeps_done),
+                                   accepted=True))
+            if verbose:
+                print("  relax chart %d faces=%d movable=%d %.2f->%.2f px sweeps=%d" % (
+                    ci, len(faces), len(movable), area0 * px, area_f * px, sweeps_done), flush=True)
+        else:
+            VT[list({u for t in tri_uids for u in t})] = VT0[list({u for t in tri_uids for u in t})]
+            chart_logs.append(dict(chart=int(ci), ring=int(ring), faces=int(len(faces)),
+                                   movable_nodes=len(movable), moved_nodes=0,
+                                   overlap_px_before=round(area0 * px, 3), overlap_px_after=round(area0 * px, 3),
+                                   overlap_reduction_pct=0.0, max_displacement_px=0.0, sweeps=int(sweeps_done),
+                                   accepted=False,
+                                   reject_reason=dict(area_after=round(area_f * px, 3),
+                                                      flips=int(ar["flipped_faces"]),
+                                                      degenerate=int(ar["degenerate_triangles"]),
+                                                      canonical_flips=int(ar["canonical_flipped_faces"]))))
+    before_px = round(sum(x["overlap_px_before"] for x in chart_logs), 3)
+    after_px = round(sum(x["overlap_px_after"] for x in chart_logs), 3)
+    log = dict(ring=int(ring), res=int(res), max_sweeps=int(max_sweeps), max_move_px_budget=float(max_move_px),
+               charts_attempted=len(chart_logs),
+               charts_accepted=sum(1 for x in chart_logs if x["accepted"]),
+               charts_rejected=sum(1 for x in chart_logs if not x["accepted"]),
+               overlap_px_before=before_px, overlap_px_after=after_px,
+               overlap_reduction_pct=round(100.0 * (1.0 - after_px / max(before_px, 1e-30)), 2) if before_px else 0.0,
+               charts=chart_logs)
+    return VT, log
+
+
 def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
                       fix_neg_charts=True, fix_local_flips=True, fix_zero_area=True,
                       fix_cross_overlaps=True, max_nudge_px=16,
+                      relax_self_ring=None, max_relax_sweeps=8, max_relax_move_px=2.0,
                       policy="existing_uv_repair", policy_overrides=None):
     """返回 dict(V, VT, FT, log, facts_before, facts_after, relations, policy_report)。"""
     V = np.asarray(V, float); VT = np.asarray(VT, float)
@@ -286,6 +567,15 @@ def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
                 view3 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
                 groups = view3["groups"]
 
+    relax_log = None
+    if relax_self_ring is not None:
+        # 第三阶段（可选）：约束局部 UV 松弛，只动重叠局部邻域，不新增岛
+        VT2, relax_log = relax_self_overlaps(
+            V, VT2, F2, FT2, res=res, ring=int(relax_self_ring), max_sweeps=max_relax_sweeps,
+            max_move_px=max_relax_move_px, area_tol=area_tol, zero_tol=zero_tol)
+        view4 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
+        groups = view4["groups"]
+
     facts1 = POL.measure_uv_facts(V, VT2, F2, FT2, res=res, area_tol=area_tol, zero_tol=zero_tol)
     rel = POL.classify_uv_relations(facts1)
     rep = POL.evaluate_uv_policy(facts1, rel, policy=policy, res=res, **(policy_overrides or {}))
@@ -298,6 +588,7 @@ def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
         fixed_degenerate_faces=int(sum(1 for x in fixed_faces if x["reason"] == "degenerate")),
         policy=policy, verdict=rep["verdict"],
         overlap_fixes=overlap_fixes, overlap_unresolved=overlap_unresolved,
+        relax=relax_log,
         overlap_frac_self=round(float(facts1["self_overlap_area"]) / max(1e-18, sum(abs(LG._chart_signed_uv_area(VT2, F2, FT2, g)) for g in groups)), 8),
         residual_self_overlap_px=round(float(facts1["self_overlap_area"] * res * res), 2),
         residual_self_overlap_px_4k=round(float(facts1["self_overlap_area"] * 4096 * 4096), 2),
@@ -320,6 +611,10 @@ def main(argv=None):
     ap.add_argument("--self-overlap-budget-px", type=float, default=None)
     ap.add_argument("--no-cross-overlap-fix", action="store_true")
     ap.add_argument("--max-nudge-px", type=int, default=16)
+    ap.add_argument("--relax-ring", type=int, default=None, choices=[0, 1, 2, 3],
+                    help="可选：对残余自交做受约束局部松弛（0=仅重叠顶点 1/2=环邻域 3=整 chart 内部锁边界）")
+    ap.add_argument("--max-relax-sweeps", type=int, default=8)
+    ap.add_argument("--max-relax-move-px", type=float, default=2.0)
     a = ap.parse_args(argv)
     from uv import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(a.obj)
@@ -327,7 +622,9 @@ def main(argv=None):
     if a.self_overlap_budget_px is not None:
         ov["self_overlap_px_budget"] = float(a.self_overlap_budget_px)
     r = minimal_repair_uv(V, VT, F, FT, res=a.res, policy=a.policy, policy_overrides=ov,
-                          fix_cross_overlaps=not a.no_cross_overlap_fix, max_nudge_px=a.max_nudge_px)
+                          fix_cross_overlaps=not a.no_cross_overlap_fix, max_nudge_px=a.max_nudge_px,
+                          relax_self_ring=a.relax_ring, max_relax_sweeps=a.max_relax_sweeps,
+                          max_relax_move_px=a.max_relax_move_px)
     if a.out:
         LG.write_uv_obj(a.out, r["V"], r["VT"], r["F"], r["FT"])
     if a.json:
