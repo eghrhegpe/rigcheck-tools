@@ -3430,7 +3430,7 @@ CHECKS = {
     # 名字: (脚本, 是否需要先起 serve, 会不会改盘)
     "e1-gate":            ("e1_gate.py", False, False),
     "head-split":         ("head_split_scan.py", False, False),
-    "redraw-candidates":  ("redraw_candidates.py", False, False),
+    "redraw-candidates":  ("tools/viewer/redraw_candidates.py", False, False),
     "e1-synthetic":       ("e1_synthetic_test.py", False, False),
     "arp-patch":          ("arp_headless_patch.py", False, True),
     "normalize-paths":    ("normalize_asset_paths.py", False, True),

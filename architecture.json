@@ -21,6 +21,13 @@
         "probes",
         "experiment"
       ]
+    },
+    "tools": {
+      "role": "tools",
+      "scripts": true,
+      "subdirs": [
+        "viewer"
+      ]
     }
   }
 }

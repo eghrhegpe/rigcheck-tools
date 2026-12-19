@@ -25,7 +25,7 @@ import sys
 import registry
 from pathlib import Path
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 from rigcheck_util import ensure_utf8_stdio, read_json, run_capture  # noqa: E402
 

@@ -27,33 +27,14 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 
 def src_path(name):
-    """族目录感知的脚本路径（subprocess 调用用）：根 → legacy/ → <fam>/。"""
-    p = HERE / name
-    if p.exists():
-        return p
-    q = HERE / "legacy" / name
-    if q.exists():
-        return q
+    """族目录/声明层感知的脚本路径（subprocess 调用用）：根 → legacy/ → <fam>/ → manifest 层。"""
     import registry
-    for d in registry.family_dirs(HERE):
-        f = d / name
-        if f.exists():
-            return f
-    return p
+    return registry.find_script(HERE, name)
 
 
 def read_src(name):
-    """族目录感知的源码读取（2026-12-12 分层）：根 → legacy/ → <fam>/。"""
-    p = HERE / name
-    if not p.exists():
-        p = HERE / "legacy" / name
-    if not p.exists():
-        import registry
-        for d in registry.family_dirs(HERE):
-            f = d / name
-            if f.exists():
-                return f.read_text(encoding="utf-8")
-    return p.read_text(encoding="utf-8")
+    """族目录/声明层感知的源码读取（2026-12-12 分层）：根 → legacy/ → <fam>/ → manifest 层。"""
+    return src_path(name).read_text(encoding="utf-8")
 
 
 

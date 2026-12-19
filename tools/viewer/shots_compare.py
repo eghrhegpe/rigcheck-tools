@@ -25,7 +25,7 @@
 import bpy, bmesh, os, sys, json, math
 from mathutils import Vector
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402

@@ -67,7 +67,7 @@ FROZEN = frozenset(
     #   capability.json  ← _rigcheck/diagnostics/probes/capability_scan.py, _rigcheck/ledger_appended.py, _rigcheck/rig_health.py
     #   hand_snapshot_baseline_2026-12-10.json  ← _rigcheck/tests/test_snapshot.py
     #   lian_arm.json  ← _rigcheck/rig_build_lian.py
-    #   loc_budget.json  ← _rigcheck/ledger_appended.py, _rigcheck/loc_budget.py
+    #   loc_budget.json  ← _rigcheck/ledger_appended.py, _rigcheck/tools/viewer/loc_budget.py
     #   pose_ledger.json  ← _rigcheck/pose_scan.py
     #   pose_shape.json  ← _rigcheck/scripts/pose_shape.py, _rigcheck/scripts/studio_ledger.py
     #   refgraph.json  ← _rigcheck/refgraph.py

@@ -16,7 +16,7 @@
   产物 <前缀>_{ny,py,nx,px}.png；stdout 一行 RV 带 ortho / mm/px / p1-p99 bbox，供下游换算。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, math, os
 import numpy as np

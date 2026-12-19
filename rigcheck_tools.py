@@ -249,7 +249,7 @@ TOOLS = {
     },
     # ── 对照出图（人工复核用，不参与交付判词）───────────────────────────────
     "shots_compare": {
-        "file": "shots_compare.py", "runner": "blender_file",
+        "file": "tools/viewer/shots_compare.py", "runner": "blender_file",
         "digest": ("红线", "PREVIEW", "METRICS", "MUTED", "CAM", "DIST", "PREVIEW_SKIP"), "entry": None,
         "purpose": "同机位静息/现状/预期三态对照图：逐边拉伸差染红橙（gate 9mm，>2x 记尖峰），预期态用带状加环线代理",
     },
@@ -374,7 +374,7 @@ TOOLS = {
         "purpose": "任意骨架命名的配骨盘点：每件有权率/权重和/影响骨数/主导骨分布/总权重 top 骨，不认骨名（docs/1108）",
     },
     "leak_preview": {
-        "file": "leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW", "ISLANDS", "ONLY", "SAVED"),
+        "file": "tools/viewer/leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW", "ISLANDS", "ONLY", "SAVED"),
         "entry": None,
         "purpose": "修权重前的可视化预览：红=将被收走的越区顶点，绿=收回最近躯干/颈骨后（只读不写盘，docs/1106）",
     },
@@ -800,7 +800,7 @@ TOOLS = {
         "purpose": "可见穿透按裙件拆开（外裙 part_7 / 内衬 part_4）+ 写 asset.json measured.overlap_vis；加总会被两层反向抵消",
     },
     "render_poke": {
-        "file": "render_poke.py", "runner": "blender", "digest": ("POKE ", "POKE_OBJ", "SHOT "),
+        "file": "tools/viewer/render_poke.py", "runner": "blender", "digest": ("POKE ", "POKE_OBJ", "SHOT "),
         "entry": "raw",
         "purpose": "把判为「露在外侧」的裙三角涂红渲染：红块藏在大腿后 ⇒ 那批三角正是被腿盖住的布，肉眼可核口径",
     },
@@ -1036,7 +1036,7 @@ TOOLS = {
         "purpose": "从 body_meter 的逐带剖面读头：0.86–0.98H 宽度剖面 + 最大头宽/峰位 + 头身比（条件判据：颈缩两侧各瘦 10%、颈/头宽 ≤0.80、比值落 4–8，否则写 —）；分件件另给 head bbox 口径（含颈圈重叠，偏小）。--png 出叠图。桩在 test_head_ratio.py（4 桩：可判/纯 taper/平剖面/分件污染）",
     },
     "render_ortho_views": {
-        "file": "render_ortho_views.py", "runner": "blender_script", "digest": ("RV",),
+        "file": "tools/viewer/render_ortho_views.py", "runner": "blender_script", "digest": ("RV",),
         "purpose": "四向正交渲染（所有像素尺的取景器）：bbox 用 p1–p99 不用 min/max（min/max 会被游离顶点/薄片撑开，head 曾被 169 顶点腕端片从 262mm 撑到 380mm）；--focus head 取顶部 0.11H、正交宽 max(0.26H, 0.5×水平跨度)；四向 ny/py/nx/px 固定、不猜朝向（人形 glb 的臂展轴与朝向轴会互换，猜错就拿侧影当正影）；FORCETEX 换图集 / NOTEX 出剪影 / FLIPV 翻 V。stdout 一行 RV 带 ortho 与 mm/px，供下游换算",
     },
     "claim_ledger": {
@@ -1044,7 +1044,7 @@ TOOLS = {
         "purpose": "结论台账：把每条读数做成带口径/证据/复跑命令/依赖的节点，撤回一个节点后所有依赖它的节点自动 STALE 并报错（多跳）。check 报 DUP_ID / MISSING_EVIDENCE / NO_REPLAY / DRIFT（同量两套口径并存）/ STALE / EXTREMUM_NO_SPREAD（极值结论没给空间分布）/ BAD_SUPERSEDE，退出码 1 可挂 CI。台账本体 docs/claims/claims.jsonl，CLAIMS.md 由 --md 生成、不手改。桩用 --selftest（干净链 / 撤回传播 / 口径漂移 / 极值无分布 / 证据丢失）",
     },
     "eye_ruler": {
-        "file": "eye_ruler.py", "runner": "python", "digest": ("EYE",),
+        "file": "tools/viewer/eye_ruler.py", "runner": "python", "digest": ("EYE",),
         "purpose": "正视图量虹膜宽/眼距/眼线高，全部折成尺度无关比值（iris_over_dist、iris_per_mille_H、eye_y_from_top_per_mille_H）。不继承原 measure_eye_width.py 的写死像素框（L 250–410 / R 560–720、ortho 0.17634、固定 PASS 文案）——那只对一张图成立；改按连通域自动挑左右对称的一对眼。掩膜两档：dark（默认，亮度阈+开运算去睫毛眉毛，色相无关）/ blue（原 B>R+0.03 规则，复现旧读数）。--overlay 画检出框与宽度线，尺子先过眼睛再谈结论。局限：只吃正视图，侧倾>10° 读数会偏；虹膜若与睫毛同色连成一片会并成一团（调 --thr/--open）。桩用 --selftest（两档各一组同比例双分辨率）",
     },
     "uv_atlas_match": {
@@ -1206,11 +1206,11 @@ TOOLS = {
     },
     # ── 一次性回填工具（run.py 不直接调；docs/754 §二收口后不再需要，留档）──────
     "batch_shots_backfill": {
-        "file": "batch_shots_backfill.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "tools/viewer/batch_shots_backfill.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "批量补 UV 热区底图 front/side/back/grid + facing sidecar（dry-run 默认，--apply 真渲）",
     },
     "hot_sidecar_backfill": {
-        "file": "hot_sidecar_backfill.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "tools/viewer/hot_sidecar_backfill.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "已有三视图但缺 _facing.json 的存量热区件补 sidecar（调 facing.py --json，不重渲）",
     },
     # ── 遗留 DIGEST（run.py 不直接调用，保留原摘要表以免行为变化）──────────────
@@ -1422,7 +1422,7 @@ TOOLS = {
         "purpose": "离线校验器：未焊 obj（152868 顶点）→ 41 骨 FBX（26344 焊接顶点）的顶点对应是否可建立。"},
     "vrm_patch": {"file": "vrm_patch.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "给已导出的 GLB 注入 VRMC_vrm(V1.0) 扩展，产出可被 VRM 生态识别的 .vrm.glb。"},
-    "vrt_calib": {"file": "vrt_calib.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "vrt_calib": {"file": "tools/viewer/vrt_calib.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "每资产夹具标定 + VRT 出图：自动判左右轴/朝向/踢腿轴，再按自适应相机渲染。"},
     "wcompress": {"file": "wcompress.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按高度把「远端骨」的权重斜坡压回去（收窄毛发式的大半径过渡带）。"},

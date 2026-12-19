@@ -133,7 +133,6 @@ FROZEN = frozenset(
     "readout_fp_baseline",
     "redo_idlewalk",
     "redo_weld",
-    "redraw_candidates",
     "ref_overlay",
     "ref_overlay_render",
     "relocate_paths",

@@ -1,7 +1,7 @@
 {
- "files": 505,
- "bytes": 6004078,
- "lines": 125947,
+ "files": 486,
+ "bytes": 5869140,
+ "lines": 122823,
  "history": [
   {
    "date": "2026-12-19",
@@ -44,6 +44,13 @@
    "lines": 125947,
    "date": "2026-12-19",
    "reason": "Phase 3：45 个只读诊断工具迁入 diagnostics/{probes,experiment}（根代码 550→505）"
+  },
+  {
+   "files": 486,
+   "bytes": 5869140,
+   "lines": 122823,
+   "date": "2026-12-19",
+   "reason": "Phase 4: 19 个 SAFE viewer/render 工具迁入 tools/viewer，根代码 505→486"
   }
  ]
 }

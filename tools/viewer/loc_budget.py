@@ -11,7 +11,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 
 import json
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from rigcheck_util import ensure_utf8_stdio
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 CONF = HERE / "configs" / "shot_cluster.json"
 REPORT = HERE / "reports" / "loc_budget.json"
 FIXTURES = HERE / "fixtures" / "shot_golden"

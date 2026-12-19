@@ -221,11 +221,12 @@ def tracked_files(here, *pathspecs):
 
 
 def find_script(here, name: str) -> Path:
-    """按名字找脚本：根 → legacy/ → 各族目录（唯一解析口径）。
+    """按名字找脚本：根 → legacy/ → 各族目录 → architecture 声明层（唯一解析口径）。
 
-    分层搬迁（part/ anim/ uv/ core/ hair/ …）之后，凡是自己拼 `os.path.join(HERE, "x.py")`
-    的调用点都会断——实测 4 处，其中 run.py 的发件权重场一步直接崩子命令。
-    找不到时**原样返回根路径**，让调用方按原有方式报错，不静默。
+    分层搬迁（part/ anim/ uv/ core/ hair/ … 以及 infrastructure / diagnostics / tools）
+    之后，凡是自己拼 `os.path.join(HERE, "x.py")` 的调用点都会断——实测 4 处，其中
+    run.py 的发件权重场一步直接崩子命令。manifest 声明层按 stem 递归查找，与
+    `script_file` 保持同一口径。找不到时**原样返回根路径**，让调用方按原有方式报错，不静默。
     """
     here = Path(here)
     for cand in (here / name, here / "legacy" / name):
@@ -235,6 +236,10 @@ def find_script(here, name: str) -> Path:
         f = d / name
         if f.exists():
             return f
+    stem = name[:-3] if name.endswith(".py") else name
+    hit = layered_stems(here).get(stem)
+    if hit is not None:
+        return hit
     return here / name
 
 

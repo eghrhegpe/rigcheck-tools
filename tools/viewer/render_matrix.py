@@ -19,7 +19,7 @@ import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 from core.cli import payload as _argv  # noqa: E402
@@ -53,7 +53,7 @@ for job in man:
                       camera_location=VIEWS.get(_v, VIEWS["front"]),
                       target_location=tuple(job.get("target", (0.02, 0, 0.45))))
 
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     from units_contract import Landmarks
     ZCUT = Landmarks.from_scene().z(ZCUT_FRAC)
     print("UNIT 身高=%.4f 裙区上限 z<%.3f" % (Landmarks.from_scene().height, ZCUT))

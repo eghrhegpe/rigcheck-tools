@@ -8,7 +8,7 @@
 用法：blender -b -P _rigcheck/vrt_calib.py -- <glb> <zcap> <outdir> TAG=x [SR=0.12] [GROUP=1] [DEG=60]
 """
 import bpy, os, sys, math, os, bmesh
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
@@ -22,7 +22,7 @@ argv = _argv()
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+    _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))))
     from core.cli import opt
     return opt(argv, k, d, eq=True)
 TAG = arg("TAG", "x"); SR = arg("SR", 0.12); GROUP = arg("GROUP", 1); DEG = arg("DEG", 60)

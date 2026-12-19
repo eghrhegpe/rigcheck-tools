@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 FROZEN = {
-    "batch_shots_backfill.py": {
+    "tools/viewer/batch_shots_backfill.py": {
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（2Kpbr）/朝武芳乃-私服-v4_2K.glb": 2,
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4Kpbr）/朝武芳乃-私服-v4-4k.glb": 1,
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4K）/朝武芳乃-私服-v4-4k.glb": 1,
@@ -39,7 +39,7 @@ FROZEN = {
         "战舰少女-独角兽/.work/hy31_trial": 1,
         "战舰少女-独角兽/.work/hy31_trial/lab": 1,
     },
-    "inspect_koharu.py": {
+    "tools/viewer/inspect_koharu.py": {
         "千恋万花-鞍马小春": 1,
         "鞍马小春_四边面测试.glb": 1,
         "鞍马小春_四边面测试_OBJ.zip": 1,

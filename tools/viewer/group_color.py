@@ -19,7 +19,7 @@ import sys
 import bpy
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from riglib import static_bbox as mesh_bbox  # noqa: E402
 
 PALETTE = {

@@ -23,7 +23,7 @@ import os
 import colorsys
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 import shotlib as S                    # noqa: E402
 from pose import pose_util                         # noqa: E402
 from core.weight import group_index_map  # noqa: E402

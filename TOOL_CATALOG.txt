@@ -67,7 +67,6 @@ backfill_shot_manifest.py
 backup_manifest.py
 baseline_store.py
 batch_guard.py
-batch_shots_backfill.py
 bbone_strip_test.py
 bind/bind_audit.py
 bind/bind_contract.py
@@ -240,14 +239,12 @@ edge_diag.py
 edge_diff.py
 edge_metrics.py
 edge_weights.py
-enrich_shot_manifest.py
 entry_check.py
 evidence_summary.py
 export_assert.py
 export_baseline.py
 export_obj_solid.py
 eye_island_probe.py
-eye_ruler.py
 eyediag.py
 eyediag_core.py
 eyediag_cover.py
@@ -312,7 +309,6 @@ glb/glb_uv_peek.py
 glbchunk.py
 goal_ledger.py
 graft_summary.py
-group_color.py
 guard.py
 hair/hair_arc.py
 hair/hair_attr.py
@@ -376,7 +372,6 @@ hits_audit.py
 home_shot.py
 hook_integrity_check.py
 hooks_guard.py
-hot_sidecar_backfill.py
 ik/ik_accept.py
 ik/ik_cross_audit.py
 ik/ik_edge_field.py
@@ -423,7 +418,6 @@ infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/reports/criteria_audit.py
 input_provenance.py
-inspect_koharu.py
 intake_watch.py
 isl_report.py
 island_motion_bind.py
@@ -445,7 +439,6 @@ layout_audit.py
 layout_scan.py
 lbs_bend.py
 lbs_field.py
-leak_preview.py
 ledger.py
 ledger_appended.py
 ledger_paths.py
@@ -457,7 +450,6 @@ limb_geom.py
 limb_probe.py
 limits.py
 link_check.py
-loc_budget.py
 long_edge_cut.py
 long_shell_chain.py
 magnitude.py
@@ -585,7 +577,6 @@ postbind_suite.py
 postbuild_gate.py
 prebind_check.py
 prebind_selftest.py
-preflight.py
 preview_geom.py
 preview_parts.py
 probe_deform.py
@@ -603,7 +594,6 @@ readout_fp_baseline.py
 rebake_probe.py
 redo_idlewalk.py
 redo_weld.py
-redraw_candidates.py
 ref_audit.py
 ref_overlay.py
 ref_overlay_render.py
@@ -618,9 +608,6 @@ relocate_paths.py
 rename_apply.py
 rename_ref_slots.py
 render_common.py
-render_matrix.py
-render_ortho_views.py
-render_poke.py
 render_registry_check.py
 repack_export.py
 repack_scale_probe.py
@@ -666,7 +653,6 @@ rigfit.py
 riglib.py
 rtt_tripo.py
 rule_contract.py
-ruler_compare.py
 run.py
 runtime_accept.py
 saliency.py
@@ -726,7 +712,6 @@ shot/shot_track.py
 shot/shot_turnaround.py
 shot_root.py
 shotlib.py
-shots_compare.py
 shots_compare_sheet.py
 shoulder_band.py
 shoulder_rebind.py
@@ -898,7 +883,6 @@ skirt/skirt_wpattern.py
 skirt/skirt_zero_cross.py
 sleeve_isolate.py
 slots.py
-smart_fingers.py
 smart_joints.py
 smart_metarig.py
 smart_render.py
@@ -926,7 +910,6 @@ status_scan.py
 status_schema.py
 stereo_pair.py
 strain_pick.py
-stress_shot.py
 stretch_view.py
 subcommands.py
 suspect_render.py
@@ -947,6 +930,25 @@ thigh_release.py
 tool_registry.py
 toollint.py
 toollint_rules_baseline.py
+tools/viewer/batch_shots_backfill.py
+tools/viewer/enrich_shot_manifest.py
+tools/viewer/eye_ruler.py
+tools/viewer/group_color.py
+tools/viewer/hot_sidecar_backfill.py
+tools/viewer/inspect_koharu.py
+tools/viewer/leak_preview.py
+tools/viewer/loc_budget.py
+tools/viewer/preflight.py
+tools/viewer/redraw_candidates.py
+tools/viewer/render_matrix.py
+tools/viewer/render_ortho_views.py
+tools/viewer/render_poke.py
+tools/viewer/ruler_compare.py
+tools/viewer/shots_compare.py
+tools/viewer/smart_fingers.py
+tools/viewer/stress_shot.py
+tools/viewer/turntable_render.py
+tools/viewer/vrt_calib.py
 topo_flow.py
 topo_gate.py
 topology.py
@@ -959,7 +961,6 @@ tripo_finale.py
 tripo_move_to_sym.py
 tripo_pipeline.py
 tripo_stageb.py
-turntable_render.py
 unbound_scan.py
 unify.py
 units_contract.py
@@ -1038,7 +1039,6 @@ vmode_check.py
 vrm_inject.py
 vrm_node_audit.py
 vrm_patch.py
-vrt_calib.py
 vrt_report.py
 vtabs_config_check.py
 waist_follow.py

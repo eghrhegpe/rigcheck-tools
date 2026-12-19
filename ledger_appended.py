@@ -813,7 +813,7 @@ def apply(T):
                                  "entry": None,
                                  "purpose": "脚本治理三源对账：盘/registry/docs016 差集与状态分类，只读出 JSON/Markdown（2026-12-09）"}
 
-    T["ruler_compare"] = {"file": "ruler_compare.py", "runner": "blender_file",
+    T["ruler_compare"] = {"file": "tools/viewer/ruler_compare.py", "runner": "blender_file",
                              "digest": ("RULER ", "JSON|"), "entry": None,
                              "purpose": "多参数判尺对比：min_edge × 量尺 × bbone × 姿势，出敏感度表（ADR §二十.45）"}
 
@@ -964,7 +964,7 @@ def apply(T):
     T["dual_evidence_audit"] = {"file": "dual_evidence_audit.py", "runner": "py", "digest": None, "entry": None,
                                    "purpose": "双写并行验证：旧读法 vs view_evidence 新读法。"}
 
-    T["enrich_shot_manifest"] = {"file": "enrich_shot_manifest.py", "runner": "py", "digest": None, "entry": None,
+    T["enrich_shot_manifest"] = {"file": "tools/viewer/enrich_shot_manifest.py", "runner": "py", "digest": None, "entry": None,
                                     "purpose": "给已有 shot_manifest 加法补 view_evidence/check_meta。"}
 
     T["hair_attr"] = {"file": "hair/hair_attr.py", "runner": "py", "digest": None, "entry": None,
@@ -982,7 +982,7 @@ def apply(T):
     T["head_align_viz"] = {"file": "head_align_viz.py", "runner": "py", "digest": None, "entry": None,
                               "purpose": "U1c 对位：锚点检测 + 把怎么算的画出图"}
 
-    T["loc_budget"] = {"file": "loc_budget.py", "runner": "py", "digest": None, "entry": None,
+    T["loc_budget"] = {"file": "tools/viewer/loc_budget.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "截图簇行数预算账本（T0 的一部分，纯 python，不开 Blender）"}
 
     T["manifest_check"] = {"file": "manifest_check.py", "runner": "py", "digest": None, "entry": None,
@@ -1063,7 +1063,7 @@ def apply(T):
     T["frame_heat"] = {"file": "frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "指定动作帧的「边长伸长」热力证据图（逐顶点色 = 相邻边最大伸长 mm）"}
 
-    T["group_color"] = {"file": "group_color.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["group_color"] = {"file": "tools/viewer/group_color.py", "runner": "blender_script", "digest": None, "entry": None,
                            "purpose": "把按壳清单切出的组 OBJ 逐组涂纯色，渲四视图（P6 目检件）。"}
 
     T["leg_probe"] = {"file": "diagnostics/probes/leg_probe.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1111,7 +1111,7 @@ def apply(T):
     T["pose_evidence"] = {"file": "pose/pose_evidence.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "同机位摆一根骨：出图+逐件分布读数（历史推演取证用）"}
 
-    T["preflight"] = {"file": "preflight.py", "runner": "py", "digest": None, "entry": None,
+    T["preflight"] = {"file": "tools/viewer/preflight.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "跑表前硬前置：截图判据链回归全绿才算可跑表"}
 
     T["preview_parts"] = {"file": "preview_parts.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1123,7 +1123,7 @@ def apply(T):
     T["split_risk"] = {"file": "split/split_risk.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "拆件前的结构风险体检（只报数，不判语义）"}
 
-    T["stress_shot"] = {"file": "stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["stress_shot"] = {"file": "tools/viewer/stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "极限姿态特写：把 walk 循环换不出来的破绽用深折姿态逼出来"}
 
     T["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
@@ -1363,7 +1363,7 @@ def apply(T):
         "purpose": "同进程裙骨流水线：载入→选岛→解手骨→插件建骨→内存接管→权重新增→穿模复测，不落中间 .glb。"}
     T["verify_delivery"] = {"file": "verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "交付件复检：重新载入导出的 GLB 独立验权重/骨数/穿模/渲染，抓导出丢权重、拓扑或骨名被改。"}
-    T["render_matrix"] = {"file": "render_matrix.py", "runner": "blender_script",
+    T["render_matrix"] = {"file": "tools/viewer/render_matrix.py", "runner": "blender_script",
         "digest": ("TILE ", "LEGC", "UNIT ", "MATRIX_DONE"), "entry": "raw",
         "purpose": "批量出图矩阵：清单里每套机位/灯光/分辨率统一，逐格报「荷叶边+裙身」两套陷腿数与深度，"
                    "红点单独渲一层再叠（腿里看不见的点也能读）；机位 front/left/right/q34/q34l/back，"

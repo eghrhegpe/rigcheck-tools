@@ -16,7 +16,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402

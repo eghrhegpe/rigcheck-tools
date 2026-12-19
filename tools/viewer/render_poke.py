@@ -13,7 +13,7 @@ import sys
 
 import bpy
 import numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 from mathutils import Vector
