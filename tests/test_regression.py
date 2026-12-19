@@ -2482,7 +2482,7 @@ class _StubWs:
 
 
 def _cdp_stub(exc=None, value=None):
-    import cdp_harness
+    from tools.viewer import cdp_harness
     return cdp_harness.Cdp(_StubWs(exc, value))
 
 
@@ -3142,7 +3142,7 @@ class TestBrowserDiscovery(unittest.TestCase):
 
     def _mod(self):
         try:
-            import cdp_harness
+            from tools.viewer import cdp_harness
         except SystemExit:
             self.skipTest("本机无 websockets：cdp_harness 在 import 阶段就退出")
         except ImportError:

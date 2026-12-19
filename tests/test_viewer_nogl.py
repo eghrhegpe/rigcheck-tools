@@ -87,7 +87,7 @@ if os.environ.get("RIGCHECK_LIVE") == "1":
 
     # 页面内自证：提示节点在、契约对象在、渲染循环没被启动（renderCalls 恒 0 不是"没画面"）
     import asyncio
-    from cdp_harness import cdp_session
+    from tools.viewer.cdp_harness import cdp_session
 
     async def _probe():
         async with cdp_session(8195, 9226, prefix="nogl", viewport=(1280, 900)) as cdp:

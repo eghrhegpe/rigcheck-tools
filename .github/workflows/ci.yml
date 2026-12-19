@@ -165,7 +165,7 @@ jobs:
         continue-on-error: true
         run: |
           echo "python $(python -V 2>&1) | uid=$(id -u) | shm=$(df -h /dev/shm | tail -1)"
-          python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
+          python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import tools.viewer.cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
           set +e
           python main/_rigcheck/viewer/viewer_contract_check.py --boot-only 2>&1 | tee /tmp/boot.log
           rc=${PIPESTATUS[0]}

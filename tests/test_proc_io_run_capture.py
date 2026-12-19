@@ -79,7 +79,7 @@ import ast
 ROOT_DIR = ROOT
 SUBPROCESS_IMPL = {"proc_io.py"}                      # 原语本尊：只有这里能调 subprocess.run
 SUBPROCESS_EXEMPT = {"rigcheck_cli/__init__.py"}      # 安装引导：只依赖标准库
-POPEN_EXEMPT = {"tools/gate/assets_purity_gate.py", "cdp_harness.py"}
+POPEN_EXEMPT = {"tools/gate/assets_purity_gate.py", "tools/viewer/cdp_harness.py"}
 FORBIDDEN_CALLS = {"run", "call", "check_call", "check_output"}
 bad = []
 for fp in ROOT_DIR.rglob("*.py"):

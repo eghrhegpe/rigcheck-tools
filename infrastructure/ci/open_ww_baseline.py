@@ -25,7 +25,7 @@ FROZEN = {
     'bone_ledger.py': 1,
     'tools/rig/build_head_crop.py': 2,
     'tools/rig/build_head_crop_shells.py': 2,
-    'cdp_harness.py': 1,
+    'tools/viewer/cdp_harness.py': 1,
     'infrastructure/docs/claim_ledger.py': 4,
     'infrastructure/docs/claim_scope.py': 1,
     'tools/glb/compact_glb.py': 1,

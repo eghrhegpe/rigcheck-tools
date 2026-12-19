@@ -5,7 +5,7 @@ websocket 连接、cmd/ev/shot/wait、以及 finally 里的 terminate + rmtree�
 脚本侧只留自己的检查逻辑。
 
 用法（脚本里）：
-    from cdp_harness import cdp_session, http_json, HERE
+    from tools.viewer.cdp_harness import cdp_session, http_json, HERE
 
     async def run():
         async with cdp_session(a.serve_port, a.cdp_port, prefix="v3d") as cdp:
@@ -45,7 +45,7 @@ import tempfile
 import time
 import urllib.request
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from rigcheck_util import ensure_utf8_stdio, run_capture, py_argv  # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
 ensure_utf8_stdio()
 
@@ -54,7 +54,7 @@ try:
 except ImportError:
     sys.exit("需要 websockets：pip install websockets（本机通常已有）")
 
-HERE = os.path.dirname(os.path.abspath(__file__))          # _rigcheck
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))          # _rigcheck
 REPO = os.path.dirname(HERE)
 # 浏览器发现（12-05）：原先硬编码 Windows Edge 路径 —— 于是整组「真浏览器契约/截图」脚本
 # 在 Linux（云端第一跳、CI）上全部直接 sys.exit，前端等于没有可跑的闸门。

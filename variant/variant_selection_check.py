@@ -14,7 +14,7 @@ import json
 import os
 import sys
 from urllib.parse import quote
-from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import emit_json
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 

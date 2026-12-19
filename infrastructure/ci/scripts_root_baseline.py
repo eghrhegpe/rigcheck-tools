@@ -45,7 +45,6 @@ FROZEN = frozenset(
     "bend_probe",
     "blender_path",
     "bone_extent",
-    "cdp_harness",
     "component_audit",
     "critique_log",
     "crop_turnaround",

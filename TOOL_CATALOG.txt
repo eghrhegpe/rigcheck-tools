@@ -94,7 +94,6 @@ bone/bone_solid.py
 bone/bone_tags.py
 bone/bone_trim.py
 bone/bone_views.py
-cdp_harness.py
 chain/chain_bones.py
 chain/chain_common.py
 chain/chain_cov.py
@@ -884,6 +883,7 @@ tools/uv/uvmap_backfill.py
 tools/uv/xatlas_pack.py
 tools/uv/xatlas_quad.py
 tools/viewer/apply_align_card.py
+tools/viewer/cdp_harness.py
 tools/viewer/clayqa.py
 tools/viewer/composite_verdict.py
 tools/viewer/dojo.py

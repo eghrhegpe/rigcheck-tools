@@ -19,7 +19,7 @@ from __future__ import annotations
 STOCK = {
     # 规则 19b：`.get(k, {}).get(x)`（值为 None 时 AttributeError）
     "dead-fallback": {
-        "cdp_harness.py": 1,
+        "tools/viewer/cdp_harness.py": 1,
         "flowcheck.py": 1,
         "tools/viewer/home_shot.py": 1,
         "tools/asset/manifest.py": 1,
@@ -34,7 +34,7 @@ STOCK = {
     "silent-broad-except": {
         "rig/rig_add_island_bones.py": 1,
         "diagnostics/probes/bootstrap_assets.py": 1,
-        "cdp_harness.py": 1,
+        "tools/viewer/cdp_harness.py": 1,
         "infrastructure/docs/docdup.py": 1,
         "infrastructure/docs/docgen.py": 1,
         "file_dedup.py": 1,

@@ -23,7 +23,7 @@ import os, sys, time, json, argparse
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 ensure_utf8_stdio()
 
@@ -41,7 +41,7 @@ def main():
     ap.add_argument("--serve-port", type=int, default=8199)
     ap.add_argument("--cdp-port", type=int, default=9222)
     a = ap.parse_args()
-    from cdp_harness import parse_viewport
+    from tools.viewer.cdp_harness import parse_viewport
     vw, vh = parse_viewport(a.viewport or os.environ.get("CDP_VIEWPORT", ""))
     # R38-F73：默认名原为 home_shot_<资产>.png（不含 tab），同资产切 --tab=ledger 与
     # overview 会互相覆盖；且落 reports/ 根级 → 触发 toollint 规则 14 冻结名单（新增即红）。
