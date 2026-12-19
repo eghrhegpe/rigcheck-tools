@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from asset_perf import decide, scale_gate
+from asset.asset_perf import decide, scale_gate
 
 
 def mk(seam=None, ratio=None, footw=None, knee=30.0, verdict="OK", ns_ratio=None, ns_max=None,

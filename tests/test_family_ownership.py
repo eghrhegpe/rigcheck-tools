@@ -48,6 +48,12 @@ MOVED = {
     "vrm_inject": "vrm/vrm_inject.py",
     "vrm_node_audit": "vrm/vrm_node_audit.py",
     "vrm_patch": "vrm/vrm_patch.py",
+    "asset_contract": "asset/asset_contract.py",
+    "asset_index": "asset/asset_index.py",
+    "asset_perf": "asset/asset_perf.py",
+    "asset_precheck": "asset/asset_precheck.py",
+    "asset_profile": "asset/asset_profile.py",
+    "asset_rig_frame": "asset/asset_rig_frame.py",
 }
 
 
@@ -66,7 +72,7 @@ def t_moved_ledger_entries_resolve():
                  "pen_exact", "pen_over_anim", "pen_preflight", "pen_ruler", "calib_pen",
                  "section_compare", "section_matrix", "section_snapshot",
                  "tex_probe", "tex_link", "tex_audit", "tex_normalize", "tex_render_blender",
-                 "vrm_patch"):
+                 "vrm_patch", "asset_contract", "asset_index", "asset_profile"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

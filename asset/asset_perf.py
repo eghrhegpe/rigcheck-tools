@@ -18,8 +18,9 @@ ASYM、FOOT_THIN、KNEE_STIFF。
 用法：python3 _rigcheck/asset_perf.py --blend <x.blend> [--outdir .work/perf] [--fast] [--json out.json]
       （本脚本是宿主侧编排，内部按需起 blender；--fast 跳过 rot/nostretch 两档与 worst_edges）
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 import argparse
 import json
@@ -28,7 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent   # 仓库根（子脚本按 HERE/script 定位）
 sys.path.insert(0, str(HERE))
 import blender_path
 BLENDER = blender_path.find()

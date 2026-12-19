@@ -866,7 +866,7 @@ def apply(T):
                           "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE", "SECTION"), "entry": "bindgate",
                           "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
 
-    T["asset_profile"] = {"file": "asset_profile.py", "runner": "blender_file",
+    T["asset_profile"] = {"file": "asset/asset_profile.py", "runner": "blender_file",
                               "digest": None, "entry": None,
                               "purpose": "一件资产的形态档案：壳数/壳大小/T姿/UV 岛/texel 密度/超长骨 → sidecar JSON"}
 
@@ -1060,7 +1060,7 @@ def apply(T):
     T["shell_map"] = {"file": "shell/shell_map.py", "runner": "blender_script", "digest": None, "entry": None,
                          "purpose": "连通壳着色渲染（分件图实证）"}
 
-    T["asset_index"] = {"file": "asset_index.py", "runner": "py", "digest": None, "entry": None,
+    T["asset_index"] = {"file": "asset/asset_index.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "资产素材索引 / 槽位审计 / 分件图专属检查 / 重复几何检测"}
 
     T["breadth_ab"] = {"file": "breadth_ab.py", "runner": "blender_file", "digest": None, "entry": None,
