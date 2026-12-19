@@ -12,7 +12,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from anim.anim_action_eval import (  # noqa: E402
-    action_window, build_action_plan, measure_edge_deform, nla_references,
+    action_window, build_action_plan, edge_length_ratio, measure_edge_deform, nla_references,
 )
 
 
@@ -91,6 +91,14 @@ def test_measure_edge_deform_shared_metrics():
     assert len(m["worst_edges"]) == 2
     assert m["worst_edges"][0][0] == 1 and abs(m["worst_edges"][0][1] - 15.0) < 1e-9
     assert m["worst_edges"][1][0] == 0 and abs(m["worst_edges"][1][1] - 10.0) < 1e-9
+    ratio = edge_length_ratio(rest, posed)
+    assert np.allclose(ratio, [1.1, 0.925, 1.0])
+    try:
+        edge_length_ratio([1.0], [1.0, 2.0])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("边长比口径也应校验形状")
     empty = measure_edge_deform([], [], gate)
     assert empty["max_mm"] == 0.0 and empty["over_count"] == 0 and empty["worst_edges"] == []
     try:
@@ -112,6 +120,8 @@ def test_three_probes_use_shared_action_and_metric_layer():
         assert "iter_action_frames(" in src or "set_frame(" in src
     for src in (probe, defect, fw):
         assert "measure_edge_deform(" in src
+    clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    assert "edge_length_ratio(" in clip and "l1 / L0k" not in clip
     for src in (probe, defect, fw, rot):
         assert "nla_action_map(" not in src
         assert "solo_action(" not in src

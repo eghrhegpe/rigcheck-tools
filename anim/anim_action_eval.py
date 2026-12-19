@@ -154,6 +154,18 @@ def iter_action_frames(act, step=1, frames=None):
         yield int(f)
 
 
+def edge_length_ratio(rest_lengths, posed_lengths):
+    """统一边长比口径：posed / rest（用于 clip_suite 的相对拉伸 p99/smax 判据）。
+
+    与 measure_edge_deform 共用同一份 rest/posed 形状校验；不改变 mm gate 口径。
+    """
+    rest = np.asarray(rest_lengths, dtype=np.float64)
+    posed = np.asarray(posed_lengths, dtype=np.float64)
+    if rest.shape != posed.shape:
+        raise ValueError(f"rest/posed 边长形状不一致: {rest.shape} vs {posed.shape}")
+    return posed / rest
+
+
 def measure_edge_deform(rest_lengths, posed_lengths, gate, top_n=0):
     """统一形变度量：绝对边长增量（mm）→ max / p95 / 超线数 / 最坏边。
 
