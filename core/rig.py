@@ -130,18 +130,11 @@ def prev_head(rig, bone_name):
 def dominants(o):
     """每个顶点的主导骨名（权重最大者；无权重为 ""）。
 
-    唯一实现：anim 里 `dominants`/`dom_by_weight` 曾各写一遍。只读 `vertex_groups`，
-    不做阈值判定——"低于 0.5 算不算失配"是判据层的事，不是这里。
+    唯一实现下沉到 core.mesh_scope.dominant_names（纯逻辑，不依赖 bpy），
+    anim 与 MeshScope 共用同一份顶点主导骨算法，避免双份口径漂移。
     """
-    gi = {g.index: g.name for g in o.vertex_groups}
-    out = []
-    for v in o.data.vertices:
-        b, w = "", -1.0
-        for g in v.groups:
-            if g.weight > w:
-                w, b = g.weight, gi.get(g.group, "")
-        out.append(b)
-    return out
+    from core.mesh_scope import dominant_names
+    return dominant_names(o)
 
 
 def new_bone(eb, name, head, tail, parent=None):

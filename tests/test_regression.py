@@ -1730,9 +1730,13 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertGreater(comp, gate, "压缩 15mm 必须被判超线（旧口径 this 恒 False）")
 
     def test_probes_share_absolute_delta_helper(self):
+        # 口径单源：直接调用 edge_delta_mm，或经共享度量层 measure_edge_deform（其内部只调 edge_delta_mm）
+        self.assertIn("edge_delta_mm(", read_src("anim_action_eval.py"),
+                      "共享度量层必须走 rigcheck_util.edge_delta_mm")
         for name in ("anim_probe.py", "pose_frame_worst.py", "pose_worst_edges.py", "anim_defect_export.py"):
             src = read_src(name)
-            self.assertIn("edge_delta_mm(", src, f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm")
+            self.assertTrue("edge_delta_mm(" in src or "measure_edge_deform(" in src,
+                            f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm / measure_edge_deform")
             self.assertNotRegex(src, r"\bdelta\s*=\s*\(ln\s*-\s*[^)]*\)\s*\*\s*1000",
                                 f"{name} 又写成带符号增量了（压缩侧整类漏报）")
 
@@ -2177,8 +2181,9 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     # ---- F22：frame_worst 的动作编排必须与 anim_probe 同源（NLA 静音 + 清姿态）----
     def test_frame_worst_reuses_family_pose_orchestration(self):
         src = read_src("pose_frame_worst.py")
-        for need in ("solo_action(arm, act, nla_map)", "nla_action_map(arm)",
+        for need in ("build_action_plan(arm, [act])", "prepare_action(arm, plan)",
                      "clear_pose(arm, keep_mode=True)",
+                     "measure_edge_deform(",
                      "neutralize_double_deform(meshes)",
                      "pick_armature()", "mesh_children(arm)"):
             self.assertIn(need, src, f"frame_worst 缺 {need}（与 anim_probe/worst_edges 同族口径）")

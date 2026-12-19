@@ -43,9 +43,10 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, nla_action_map, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
-from anim_action_eval import action_window, prepare_action  # noqa: E402  （动作绑定/帧窗单源）
-from rigcheck_util import argv_after_ddash, components, edge_delta_mm, gate_mm, keep_posed_positions, repo_rel, sha256_of, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
+from anim_action_eval import (action_window, build_action_plan, iter_action_frames,  # noqa: E402
+                              measure_edge_deform, prepare_action, set_frame)
+from rigcheck_util import argv_after_ddash, components, gate_mm, keep_posed_positions, repo_rel, sha256_of, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 
 # 判据版本（docs/720 freshness 口径）：与 defect_export.DEFECT_TOOL_REV 同型；缺 rev 的旧读数=unpinned
 # 2 = R38-F15 改绝对增量 + R38-F52 真写 posed_positions（旧读数按 revision 重算）
@@ -91,8 +92,7 @@ def main():
         for t in getattr(arm.animation_data, "nla_tracks", []) or []:
             t.mute = True
     clear_pose(arm, keep_mode=True)
-    bpy.context.scene.frame_set(1)
-    bpy.context.view_layer.update()
+    set_frame(1)
     dg = bpy.context.evaluated_depsgraph_get()
     rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
@@ -117,13 +117,15 @@ def main():
                                    lambda m: print(f"  {m}"), dominant=dom)
     print(f"SEAM_PAIRS {len(pi)}")
 
-    # 动作清单：NLA 里的 action 名 → 轨名（与 anim_probe 同一实现）
-    nla_map = nla_action_map(arm)
+    # 动作清单与 NLA/slot 绑定计划：与 anim_probe 同一实现（anim_action_eval）。
     acts = list(bpy.data.actions)
     if a.actions:
         want = {x.strip() for x in a.actions.split(",") if x.strip()}
         acts = [x for x in acts if x.name in want]
-    print(f"ACTIONS {[x.name for x in acts]} nla={list(nla_map)}")
+    plans = build_action_plan(arm, acts)
+    plan_by_name = {p["name"]: p for p in plans}
+    nla_tracks = sorted({r["track"] for p in plans for r in p["refs"]})
+    print(f"ACTIONS {[x.name for x in acts]} nla={nla_tracks}")
 
     sev = np.zeros(nv)
     poses_out = []
@@ -131,11 +133,17 @@ def main():
 
     def bind_for_action(act):
         """NLA 静音 + 绑定：主循环与 `--posed-frames` 二次采样共用（R38-F52，别各抄一份）。"""
-        return prepare_action(arm, act, nla_map)
+        plan = plan_by_name.get(act.name)
+        if plan is None:
+            plan = build_action_plan(arm, [act])[0]
+        return prepare_action(arm, plan)
 
-    for act in acts:
-        in_nla, slot = bind_for_action(act)
-        if not in_nla and slot is None and getattr(act, "slots", None):
+    for plan in plans:
+        act = plan["action"]
+        if plan["ambiguous"]:
+            print(f"  AMBIGUOUS {act.name}: NLA 引用 {len(plan['refs'])} 条 tracks={plan['tracks']} → 选 {plan['track']}")
+        bound = prepare_action(arm, plan)
+        if bound["skip"]:
             print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
             continue
         frames, f0, f1 = action_window(act, a.step)
@@ -144,9 +152,7 @@ def main():
         bbox = {}
         worst = (0.0, None)
         act_frames = []
-        for f in frames:
-            bpy.context.scene.frame_set(f)
-            bpy.context.view_layer.update()
+        for f in iter_action_frames(act, a.step, frames):
             dg = bpy.context.evaluated_depsgraph_get()
             posed = sample_world(meshes, dg)
             frame_rec = {"pose": f"{act.name} f{f}", "label": f"{act.name} · 帧{f}",
@@ -159,22 +165,21 @@ def main():
                 w, ev = posed[n]
                 if ev.shape != rest[n][1].shape:
                     continue
-                # R38-F15：**绝对**增量（拉伸与压缩都计正），口径单源 rigcheck_util.edge_delta_mm。
-                # 旧版带符号：压缩边 d<0 永不 > gate ⇒ 裙摆夹腿/握拳/发丝压缩整类不进超线池，
-                # 与文件头自称的「边长绝对增量（mm）」自相矛盾。
-                d = edge_delta_mm(edge_lengths(w, ev), rest_len[n])
+                # 绝对增量 + max/p95/over/worst_edges 走共享度量层（口径单源 edge_delta_mm）。
+                metric = measure_edge_deform(rest_len[n], edge_lengths(w, ev), gate, top_n=a.top_edges)
+                d = metric["delta"]
                 gi = eoff[n] + np.arange(len(ev))
                 np.maximum.at(sev, edges_g[gi][:, 0], d)
                 np.maximum.at(sev, edges_g[gi][:, 1], d)
-                frame_rec["max_mm"] = max(frame_rec["max_mm"], float(d.max()))
-                over = np.nonzero(d > gate)[0]
-                frame_rec["over"] += int(len(over))
+                frame_rec["max_mm"] = max(frame_rec["max_mm"], metric["max_mm"])
+                over = metric["over_indices"]
+                frame_rec["over"] += metric["over_count"]
                 if not len(over):
                     continue
                 base = voff[n]
-                for oi in over[np.argsort(-d[over])][:a.top_edges]:
+                for oi, mmv in metric["worst_edges"]:
                     ea, eb = int(ev[oi, 0]) + base, int(ev[oi, 1]) + base
-                    frame_rec["edges"].append([ea, eb, round(float(d[oi]), 1),
+                    frame_rec["edges"].append([ea, eb, round(mmv, 1),
                                                str(dom[ea]), str(dom[eb])])
                 for oi in over:
                     # R14：每边算一次 half/mid（原先帧级与动作级、两条归因各重复一遍同值累加）
@@ -255,8 +260,7 @@ def main():
             if act is None:
                 return None
             bind_for_action(act)
-            bpy.context.scene.frame_set(int(rec["frame"]))
-            bpy.context.view_layer.update()
+            set_frame(int(rec["frame"]))
             dg2 = bpy.context.evaluated_depsgraph_get()
             posed2 = sample_world(meshes, dg2)
             pp = np.empty((nv, 3), dtype=np.float64)

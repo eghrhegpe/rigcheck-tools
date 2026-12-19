@@ -1,45 +1,124 @@
 # -*- coding: utf-8 -*-
-"""动画动作绑定/帧窗契约测试：probe 与 defect_export 必须共用同一实现。"""
+"""动画动作执行/形变度量契约测试：三探针共用 anim_action_eval 单源。"""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from anim.anim_action_eval import action_window  # noqa: E402
+from anim.anim_action_eval import (  # noqa: E402
+    action_window, build_action_plan, measure_edge_deform, nla_references,
+)
 
 
 class _Act:
-    def __init__(self, rng):
+    def __init__(self, name="walk_ik", rng=(0.0, 24.0), slots=()):
+        self.name = name
         self.frame_range = rng
+        self.slots = list(slots)
+
+
+class _Strip:
+    def __init__(self, act, name="strip", mute=False):
+        self.action = act
+        self.name = name
+        self.mute = mute
+        self.action_slot = None
+
+
+class _Track:
+    def __init__(self, name, strips, mute=False):
+        self.name = name
+        self.strips = strips
+        self.mute = mute
+
+
+class _AD:
+    def __init__(self, tracks):
+        self.nla_tracks = tracks
+        self.action = None
+
+
+class _Arm:
+    def __init__(self, tracks):
+        self.name = "DEF_Rig"
+        self.animation_data = _AD(tracks)
 
 
 def test_action_window_rounds_and_steps():
-    frames, f0, f1 = action_window(_Act((1.4, 10.6)), step=3)
+    frames, f0, f1 = action_window(_Act(rng=(1.4, 10.6)), step=3)
     assert (f0, f1) == (1, 11)
     assert frames == [1, 4, 7, 10], frames
-    # 非正 step 不得死循环；按 1 帧逐步
-    frames, _, _ = action_window(_Act((0.0, 2.0)), step=0)
+    frames, _, _ = action_window(_Act(rng=(0.0, 2.0)), step=0)
     assert frames == [0, 1, 2], frames
 
 
-def test_probe_and_defect_export_use_shared_action_layer():
+def test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity():
+    act = _Act("walk_ik", slots=["OB_DEF_Rig"])
+    t1 = _Track("old_track", [_Strip(act, "s1")], mute=False)
+    t2 = _Track("walk_ik", [_Strip(act, "s2")], mute=True)
+    arm = _Arm([t1, t2])
+    refs = nla_references(arm)
+    assert len(refs["walk_ik"]) == 2
+    plan = build_action_plan(arm, [act])[0]
+    assert plan["in_nla"] is True
+    assert plan["ambiguous"] is True
+    assert plan["tracks"] == ["old_track", "walk_ik"]
+    assert len(plan["refs"]) == 2
+    # 同名 track 优先（确定性选路）
+    assert plan["track"] == "walk_ik"
+    # 无 NLA 的动作是 direct 计划，不误报歧义
+    direct = build_action_plan(arm, [_Act("idle")])[0]
+    assert direct["in_nla"] is False and direct["ambiguous"] is False and direct["refs"] == []
+
+
+def test_measure_edge_deform_shared_metrics():
+    rest = np.array([0.100, 0.200, 0.300])
+    posed = np.array([0.110, 0.185, 0.300])
+    gate = 9.0  # mm
+    m = measure_edge_deform(rest, posed, gate, top_n=2)
+    # 绝对增量：10mm、15mm、0mm；压缩也算正
+    assert np.allclose(m["delta"], [10.0, 15.0, 0.0])
+    assert abs(m["max_mm"] - 15.0) < 1e-9
+    assert abs(m["p95_mm"] - float(np.percentile([10.0, 15.0, 0.0], 95))) < 1e-9
+    assert m["over_count"] == 2
+    assert m["over_indices"].tolist() == [0, 1]
+    assert len(m["worst_edges"]) == 2
+    assert m["worst_edges"][0][0] == 1 and abs(m["worst_edges"][0][1] - 15.0) < 1e-9
+    assert m["worst_edges"][1][0] == 0 and abs(m["worst_edges"][1][1] - 10.0) < 1e-9
+    empty = measure_edge_deform([], [], gate)
+    assert empty["max_mm"] == 0.0 and empty["over_count"] == 0 and empty["worst_edges"] == []
+    try:
+        measure_edge_deform([1.0], [1.0, 2.0], gate)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("形状不一致应抛 ValueError")
+
+
+def test_three_probes_use_shared_action_and_metric_layer():
     probe = (HERE / "anim/anim_probe.py").read_text(encoding="utf-8")
     defect = (HERE / "anim/anim_defect_export.py").read_text(encoding="utf-8")
-    action = (HERE / "anim/anim_action_eval.py").read_text(encoding="utf-8")
-    assert "from anim_action_eval import action_window, prepare_action" in probe
-    assert "from anim_action_eval import action_window, prepare_action" in defect
-    assert "clear_pose(arm, keep_mode=True)" in action
-    # 两个探针不得各自再写 NLA 映射或 clear_pose + solo_action 编排
-    assert "nla_map = {}" not in probe and "nla_map = {}" not in defect
-    assert "solo_action" not in probe.replace("nla_action_map", "")
-    assert "bind_action(" not in defect
-    assert "nla_action_map(arm)" in probe and "nla_action_map(arm)" in defect
-    assert "action_window(act, step)" in probe
-    assert "action_window(act, a.step)" in defect
+    fw = (HERE / "pose/pose_frame_worst.py").read_text(encoding="utf-8")
+    rot = (HERE / "anim/anim_rot_probe.py").read_text(encoding="utf-8")
+    for src in (probe, defect, fw):
+        assert "build_action_plan(" in src
+        assert "prepare_action(" in src
+        assert "iter_action_frames(" in src or "set_frame(" in src
+    for src in (probe, defect, fw):
+        assert "measure_edge_deform(" in src
+    for src in (probe, defect, fw, rot):
+        assert "nla_action_map(" not in src
+        assert "solo_action(" not in src
+        assert "bind_action(" not in src
+    # 逐帧切帧统一走 action_eval，不再各自 frame_set + update
+    assert "scene.frame_set(" not in probe and "scene.frame_set(" not in defect
+    assert "scene.frame_set(" not in fw and "scene.frame_set(" not in rot
 
 
 def test_clip_suite_has_main_guard_and_pose_probe_imports_package():
@@ -52,7 +131,9 @@ def test_clip_suite_has_main_guard_and_pose_probe_imports_package():
 
 
 CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),
-         ("probe/defect_export 共用动作层", test_probe_and_defect_export_use_shared_action_layer),
+         ("NLA 多引用保留与歧义标记", test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity),
+         ("形变度量单源与压缩口径", test_measure_edge_deform_shared_metrics),
+         ("三探针共用动作执行/度量层", test_three_probes_use_shared_action_and_metric_layer),
          ("clip_suite 入口守卫与标准导入", test_clip_suite_has_main_guard_and_pose_probe_imports_package)]
 
 
@@ -65,7 +146,7 @@ def main():
         except Exception as e:
             print("  FAIL %s: %s: %s" % (name, type(e).__name__, e))
             bad += 1
-    print("动作动作层契约 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
+    print("动作层契约 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
     return 1 if bad else 0
 
 

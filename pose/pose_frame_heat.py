@@ -8,7 +8,7 @@
 2) frame_worst 报的是位移差派生的 edge_delta，与「边长伸长」不是同一个量；
 3) 交付 blend 里带 WGT-* 骨架小件，直接渲图会当漂浮碎块出来，这里按前缀滤掉。
 
-动作编排与 frame_worst 同源（solo_action + clear_pose + neutralize_double_deform），
+动作编排与 frame_worst 同源（anim_action_eval prepare_action + neutralize_double_deform），
 读数才和 gate 可比。视角用轴对齐正交相机（本资产 FRONT_DIR 自动判会反，见 u2-bind-core.md）。
 量程 fixed 0..15mm：0 深蓝 / 6mm 青 / 9mm 绿 / 12mm 黄 / 15mm 红。
 """
@@ -18,7 +18,8 @@ import bpy, numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
-from riglib import pick_armature, solo_action, nla_action_map, clear_pose, neutralize_double_deform, mesh_children
+from riglib import pick_armature, neutralize_double_deform, mesh_children
+from anim.anim_action_eval import build_action_plan, prepare_action, set_frame
 from core.mesh_scan import mesh_edges  # noqa: E402
 
 argv = _argv()
@@ -37,15 +38,10 @@ os.makedirs(out, exist_ok=True)
 
 
 arm = pick_armature()
-clear_pose(arm, keep_mode=True)
 neutralize_double_deform([o for o in bpy.context.scene.objects if o.type=='MESH'])
 act = bpy.data.actions[action]
-if arm.animation_data is None:
-    arm.animation_data_create()
-nm = nla_action_map(arm)
-solo_action(arm, act, nm)
-bpy.context.scene.frame_set(frame)
-bpy.context.view_layer.update()
+prepare_action(arm, build_action_plan(arm, [act])[0])
+set_frame(frame)
 
 dg = bpy.context.evaluated_depsgraph_get()
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.data and not o.name.startswith("WGT-")]
