@@ -8,7 +8,7 @@
 
 用法: python3 tests/test_ci_gate_chain.py
 """
-import os
+import re
 import sys
 from pathlib import Path
 
@@ -105,6 +105,22 @@ def main():
             or judge.get("continue-on-error")):
         fails.append("required gate 未强制核对三分片覆盖及两路结果")
     gsteps = jobs["gate-checks"]["steps"]
+    # 查 workflow 的实际命令及目标文件，脚本迁移时不维护第二套路径。
+    by_id = {step.get("id"): step for step in gsteps}
+    prebind = next((step for step in jobs["bpy-bind"]["steps"]
+                    if step.get("name", "").startswith("绑前闸门自测")), {})
+    for label, step, prefix, mode in (
+        ("浏览器冒烟", by_id.get("g01", {}), r"^ *python main/_rigcheck/", "--boot-only"),
+        ("浏览器夹具", by_id.get("g02", {}), r"^ *python main/_rigcheck/", "--fixture"),
+        ("绑前自测", prebind, r"^ *\(cd main/_rigcheck && python -W ignore ", None),
+    ):
+        call = re.search(prefix + r"([\w/.-]+\.py)(?=[ )])([^\n]*)", step.get("run", ""), re.M)
+        if not call:
+            fails.append(f"{label} 缺少 Python 入口命令")
+        elif not (HERE / call[1]).is_file():
+            fails.append(f"{label} 指向不存在的脚本：{call[1]}")
+        elif mode and mode not in call[2].split("|", 1)[0].split():
+            fails.append(f"{label} 缺参数：{mode}")
     gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
     if {s["id"] for s in gated} != {f"g{n:02d}" for n in range(1, 25)}:
         fails.append("g01–g24 门禁集合变了")
