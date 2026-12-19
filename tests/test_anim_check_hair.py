@@ -12,7 +12,7 @@ if str(HERE) not in sys.path:
 if "bpy" not in sys.modules:
     sys.modules["bpy"] = types.ModuleType("bpy")
 
-from anim.anim_check import HAIR_NEAR_HAND_RATIO, hair_in_hand  # noqa: E402
+from anim.anim_check import HAIR_NEAR_HAND_RATIO, hair_in_hand, hair_mesh_eligible  # noqa: E402
 
 
 def test_hair_weighted_hits():
@@ -31,9 +31,22 @@ def test_hair_far_or_empty_misses():
     assert 0 < HAIR_NEAR_HAND_RATIO <= 1
 
 
+def test_hair_eligibility_follows_bound_rig():
+    from types import SimpleNamespace as NS
+    rig_a, rig_b = object(), object()
+    mod_a = NS(type="ARMATURE", object=rig_a)
+    mod_b = NS(type="ARMATURE", object=rig_b)
+    plain = NS(type="SUBSURF", object=None)
+    assert hair_mesh_eligible(NS(modifiers=[]), rig_a) is True          # 未绑定旧资产仍检查
+    assert hair_mesh_eligible(NS(modifiers=[plain]), rig_a) is True
+    assert hair_mesh_eligible(NS(modifiers=[mod_a]), rig_a) is True
+    assert hair_mesh_eligible(NS(modifiers=[mod_a]), rig_b) is False    # 另一套骨架的头发不能串判
+
+
 CASES = [("权重命中", test_hair_weighted_hits),
          ("无权但几何最近骨命中", test_hair_nearest_geometry_hits_without_weights),
-         ("远手/空采样不误报", test_hair_far_or_empty_misses)]
+         ("远手/空采样不误报", test_hair_far_or_empty_misses),
+         ("多骨架下头发归属被测骨架", test_hair_eligibility_follows_bound_rig)]
 
 
 def main():

@@ -50,12 +50,27 @@ def pose_drift(rig):
     return dict(max_translate_mm=round(mx_t * 1000, 4), max_rotate_deg=round(mx_r, 4), worst_bone=worst)
 
 
+def bound_rigs(obj):
+    """网格 Armature modifier 指向的骨架集合（无 modifier 返回空集）。"""
+    return {m.object for m in getattr(obj, "modifiers", ())
+            if getattr(m, "type", "") == "ARMATURE" and getattr(m, "object", None) is not None}
+
+
+def hair_mesh_eligible(obj, rig):
+    """头发归属被测骨架：显式绑定到该骨架，或未绑定（旧资产裸网格）才参与判定；
+    绑到另一套骨架的网格不能拿被测骨架的手链去判 HAIR_IN_HAND。"""
+    rigs = bound_rigs(obj)
+    return not rigs or rig in rigs
+
+
 def hair_meshes(rig):
     out = []
     chain = [b.name for b in rig.data.bones if any(k in b.name.lower() for k in
              ("hand", "finger", "thumb", "f_", "palm", "wrist"))]
     for o in bpy.data.objects:
         if o.type != "MESH":
+            continue
+        if not hair_mesh_eligible(o, rig):
             continue
         names = " ".join([o.name] + [m.name for m in o.data.materials if m]
                          + [g.name for g in o.vertex_groups])
@@ -88,7 +103,8 @@ def hair_meshes(rig):
                 if bn in chain:
                     near_hand += 1
         out.append(dict(obj=o.name, verts=len(o.data.vertices), hand_weighted=hand_v,
-                        sampled=len(range(0, len(o.data.vertices), 3)), hand_nearest_sampled=near_hand))
+                        sampled=len(range(0, len(o.data.vertices), 3)), hand_nearest_sampled=near_hand,
+                        rig_bound=("modifier" if bound_rigs(o) else "unbound")))
     return out
 
 
