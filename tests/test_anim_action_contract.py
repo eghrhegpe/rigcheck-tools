@@ -128,6 +128,11 @@ def test_clip_suite_has_main_guard_and_pose_probe_imports_package():
     assert 'spec_from_file_location' not in pose
     assert 'from anim import anim_clip_suite as m' in pose
     assert 'out_path = argv[0] if argv else None' in clip
+    # 模块级不做场景/CLI 副作用：初始化必须在显式 init_scene()/main() 内
+    assert "\n_scope = _load_scope()" not in clip
+    assert "\nargv = sys.argv" not in clip
+    assert "\nclear()\n" not in clip
+    assert "def init_scene(" in clip and "m.init_scene()" in pose
 
 
 CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),

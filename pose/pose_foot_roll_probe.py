@@ -16,21 +16,24 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _ROOT)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
-from anim import anim_clip_suite as m  # 标准包导入；clip_suite 已加 __main__ 守卫，import 不执行整段 clips
-arm=m.arm; ob=m.ob; me=m.me
-gn={g.index:g.name for g in ob.vertex_groups}
-def wof(v,n):
-    for g in v.groups:
-        if gn[g.group]==n: return g.weight
-    return 0.0
+from anim import anim_clip_suite as m  # 标准包导入；import 无场景副作用
+m.init_scene()  # 调用方显式初始化（CLI main 也会自己初始化）
+arm=m.arm
 mark={"L":[],"R":[]}
-for s in "LR":
-    Mf=arm.pose.bones[f"DEF-foot.{s}"].bone.matrix_local.inverted()
-    Mt=arm.pose.bones[f"DEF-toe.{s}"].bone.matrix_local.inverted()
-    for v in me.vertices:
-        if v.co.z>0.012: continue
-        if wof(v,f"DEF-toe.{s}")>0.5: mark[s].append(("toe",Mt@v.co))
-        elif wof(v,f"DEF-foot.{s}")>0.3: mark[s].append(("foot",Mf@v.co))
+for info in m.MESH_INFOS:
+    ob=info["obj"]; me=info["me"]
+    gn={g.index:g.name for g in ob.vertex_groups}
+    def wof(v,n,_gn=gn):
+        for g in v.groups:
+            if _gn[g.group]==n: return g.weight
+        return 0.0
+    for s in "LR":
+        Mf=arm.pose.bones[f"DEF-foot.{s}"].bone.matrix_local.inverted()
+        Mt=arm.pose.bones[f"DEF-toe.{s}"].bone.matrix_local.inverted()
+        for v in me.vertices:
+            if v.co.z>0.012: continue
+            if wof(v,f"DEF-toe.{s}")>0.5: mark[s].append(("toe",Mt@v.co))
+            elif wof(v,f"DEF-foot.{s}")>0.3: mark[s].append(("foot",Mf@v.co))
 def sole_minz(s):
     z=1e9
     for kind,pl in mark[s]:
@@ -81,7 +84,9 @@ for f in range(n):
     b=m.measure(); rec["smax1"]=b["smax"]; rec["p99_1"]=b["p99"]
     rec["soleL"]=round(sole_minz("L")*1000,1); rec["soleR"]=round(sole_minz("R")*1000,1)
     rows.append(rec)
-write_json("/home/user/Doubao/chats/38459753770237186/anim/walk_roll.json", rows)
+_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+_out_path = _args[0] if _args else "walk_roll.json"
+write_json(_out_path, rows)
 print("MAXSMAX base=%.2f roll=%.2f  p99 base=%.2f roll=%.2f"%(
     max(r["smax0"] for r in rows),max(r["smax1"] for r in rows),
     max(r["p99_0"] for r in rows),max(r["p99_1"] for r in rows)))
