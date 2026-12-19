@@ -22,7 +22,7 @@ import json
 import math
 import pathlib
 from mathutils import Vector
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402

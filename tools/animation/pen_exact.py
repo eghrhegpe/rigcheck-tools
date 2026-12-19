@@ -7,7 +7,7 @@
 闭合化与穿深在这里重做：可全量、可复跑、与弹簧实现无关。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 import json
 import os

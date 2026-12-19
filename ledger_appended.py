@@ -617,7 +617,7 @@ def apply(T):
         "purpose": "部位归因套件：一档一 DOF（髋屈/外展/膝/踝/肩下放/肩前屈/肘/脊柱扭转前屈/骨盆/颈转），"
                    "逐档读裙×腿/腰口/袖自交/腋下/发丝/腿顶，AXIS_CHECK 自校准，自动 DIFF 归因，可渲染姿态"}
 
-    T["proportion_rings"] = {"file": "proportion_rings.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["proportion_rings"] = {"file": "tools/body/proportion_rings.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "三围光环：按主导骨剔裙/发后量腰围/臀围/腿长，画光环标量点，--apply 按目标围长做径向平滑缩放并复量"}
 
     T["probe_glb"] = {"file": "probe_glb.py", "runner": "python", "digest": None, "entry": None,
@@ -644,7 +644,7 @@ def apply(T):
     T["tex_render_blender"] = {"file": "tex_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "贴图正交全身 + 头部特写渲染，目视判定贴图挂载与 UV 对齐"}
 
-    T["export_obj_solid"] = {"file": "export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["export_obj_solid"] = {"file": "tools/glb/export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "开放壳实心化：补洞 → 统一法线 → 体素重网格，导出可做布尔/体素流程的实心件"}
 
     T["fix_obj_yup"] = {"file": "fix_obj_yup.py", "runner": "python", "digest": None, "entry": None,
@@ -710,7 +710,7 @@ def apply(T):
     T["body_sheet"] = {"file": "body/body_sheet.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "三围量具出处六格图（穿衣/剥衣 × 正/侧/45°）：橙=参与计算顶点、环=周长多边形"}
 
-    T["ref_proportions"] = {"file": "ref_proportions.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["ref_proportions"] = {"file": "tools/body/ref_proportions.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同类参考件「可见比例」对照：未绑定源网格的臀/腰周长比，不涉及权重与动作"}
 
     T["body_metrics"] = {"file": "body/body_metrics.py", "runner": "blender_script",
@@ -887,7 +887,7 @@ def apply(T):
                           "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE", "SECTION"), "entry": "bindgate",
                           "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
 
-    T["asset_profile"] = {"file": "asset_profile.py", "runner": "blender_file",
+    T["asset_profile"] = {"file": "tools/asset/asset_profile.py", "runner": "blender_file",
                               "digest": None, "entry": None,
                               "purpose": "一件资产的形态档案：壳数/壳大小/T姿/UV 岛/texel 密度/超长骨 → sidecar JSON"}
 
@@ -958,7 +958,7 @@ def apply(T):
     T["check_path_literals"] = {"file": "check_path_literals.py", "runner": "py", "digest": None, "entry": None,
                                    "purpose": "源码路径字面量告警：reports/shots、reports/visual_proof、reports/vrt。"}
 
-    T["compact_glb"] = {"file": "compact_glb.py", "runner": "py", "digest": None, "entry": None,
+    T["compact_glb"] = {"file": "tools/glb/compact_glb.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "把 GLB 里没被引用的 bufferView/accessor/image 剥掉，重建 BIN。"}
 
     T["dual_evidence_audit"] = {"file": "dual_evidence_audit.py", "runner": "py", "digest": None, "entry": None,
@@ -985,13 +985,13 @@ def apply(T):
     T["loc_budget"] = {"file": "tools/viewer/loc_budget.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "截图簇行数预算账本（T0 的一部分，纯 python，不开 Blender）"}
 
-    T["manifest_check"] = {"file": "manifest_check.py", "runner": "py", "digest": None, "entry": None,
+    T["manifest_check"] = {"file": "tools/asset/manifest_check.py", "runner": "py", "digest": None, "entry": None,
                               "purpose": "breadth_manifest/1 闭环检查（ADR §十八.5）：切换 klass_for 前必须全绿。"}
 
     T["proof_marks"] = {"file": "proof_marks.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "把超线边打成红点再出图（取证：同一机位、同一姿势）"}
 
-    T["repack_export"] = {"file": "repack_export.py", "runner": "py", "digest": None, "entry": None,
+    T["repack_export"] = {"file": "tools/glb/repack_export.py", "runner": "py", "digest": None, "entry": None,
                              "purpose": "把重打包结果落成文件：新 UV + 重烘焙贴图，导出到独立目录，绝不动原件。"}
 
     T["rig_gate"] = {"file": "rig/rig_gate.py", "runner": "py", "digest": None, "entry": None,
@@ -1048,7 +1048,7 @@ def apply(T):
     T["weight_slot_fix"] = {"file": "weight/weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,
                                "purpose": "热区带权重平滑（「错骨小格」重分配）"}
 
-    T["deliver_snapshot"] = {"file": "deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
+    T["deliver_snapshot"] = {"file": "tools/asset/deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
                                 "purpose": "deliver 四环读数现状快照：改 deliver 前钉基线，改完 --check 判零漂移"}
 
     T["sheet_usage"] = {"file": "sheet_usage.py", "runner": "py", "digest": ("台账",), "entry": None,
@@ -1084,7 +1084,7 @@ def apply(T):
     T["asset_index"] = {"file": "asset_index.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "资产素材索引 / 槽位审计 / 分件图专属检查 / 重复几何检测"}
 
-    T["breadth_ab"] = {"file": "breadth_ab.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["breadth_ab"] = {"file": "tools/body/breadth_ab.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "件级宽/窄白名单 A/B：用判据同款探针给每个布件测两档真实读数（ADR §十八 §4/§5）"}
 
     T["cache_drift"] = {"file": "cache_drift.py", "runner": "py", "digest": None, "entry": None,
@@ -1293,7 +1293,7 @@ def apply(T):
         "purpose": "PMX 参考样本盘点与换机校验：统计全身/材质内面数与 UV 岛，按 selected.json 核对文件哈希和主贴图可达性"}
     T["pose_edge_by_obj"] = {"file": "pose/pose_edge_by_obj.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "摆一根骨，按物体报“边长绝对增量”最坏值"}
-    T["redo_idlewalk"] = {"file": "redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["redo_idlewalk"] = {"file": "tools/animation/redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同构链 idle/walk 打键公共版（docs/120 第 4 步）"}
     T["redo_weld"] = {"file": "redo_weld.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "生成件焊接清理公共版（docs/120 同构链第 1 步）"}
@@ -1318,7 +1318,7 @@ def apply(T):
     T["xfer_weights"] = {"file": "xfer_weights.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "零重绑「搬权重」：新网格 ← 旧 blend 已绑网格（莲 2026-12-02 实测的通用化）。"}
     # ---- 2026-12-11 第二批：docstring 缺失、从文件头注释取到用途的件
-    T["bl_pose"] = {"file": "bl_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["bl_pose"] = {"file": "tools/animation/bl_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Blender 侧同一姿态的形变读数（按三角形边长，规避 GLB 顶点分裂导致的边集差异）"}
     T["chain_cov"] = {"file": "chain/chain_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨链覆盖与段间过渡扫描：找出最容易＂铁板一块＂的件"}
@@ -1381,7 +1381,7 @@ def apply(T):
     T["pen_ruler"] = {"file": "pen_ruler.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "裙穿透唯一尺子（裙侧）：腿件沿大腿骨轴切骨盆桩+补洞 → 三方向射线奇偶判体内、"
                    "最近面取深度；render_matrix 与 pen_over_anim 共用，改一处两边同步。"}
-    T["pen_over_anim"] = {"file": "pen_over_anim.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["pen_over_anim"] = {"file": "tools/animation/pen_over_anim.py", "runner": "blender_file", "digest": None, "entry": None,
         "purpose": "在文件自己的烘焙动画上扫裙穿透峰值（帧号 + 点数 + 最大深度）；skirt_verdict 会清动画，"
                    "所以穿透必须在这里量，否则得到「腿转了裙没转」的假数。"}
     T["paths_hash"] = {"file": "paths_hash.py", "runner": "lib", "digest": None, "entry": None,
@@ -1424,7 +1424,7 @@ def apply(T):
         "purpose": "形变的第二读数：折角突变与三角塌陷（需 Blender 无头运行）"}
     T["fbx_rig_dump"] = {"file": "fbx_rig_dump.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Blender 无头导入 FBX，把「骨架/权重/动画/静止姿」四件事一次读全。"}
-    T["fix_anim_modes"] = {"file": "fix_anim_modes.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["fix_anim_modes"] = {"file": "tools/animation/fix_anim_modes.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把骨架的 rotation_mode 归一为 QUATERNION，保姿态"}
     T["gen3d_fetch"] = {"file": "gen3d_fetch.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "把 gen3d_drive.py 的 JSON 结果落成规范命名的资产件。"}

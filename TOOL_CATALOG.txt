@@ -51,7 +51,6 @@ asset_contract.py
 asset_index.py
 asset_perf.py
 asset_precheck.py
-asset_profile.py
 asset_rig_frame.py
 assetrules.py
 assets_purity_gate.py
@@ -82,7 +81,6 @@ bind/bind_views.py
 binding_sanity.py
 bindlab.py
 bl_bridge.py
-bl_pose.py
 blame_pick.py
 blender_path.py
 blender_shim.py
@@ -113,7 +111,6 @@ bone/bone_views.py
 bootstrap_assets.py
 boundary_step.py
 bpy_piece.py
-breadth_ab.py
 breadth_manifest.py
 build_head_crop.py
 build_head_crop_shells.py
@@ -145,7 +142,6 @@ cloth_bake_layers.py
 cloth_bake_ssd.py
 cloth_sim.py
 code_index.py
-compact_glb.py
 component_audit.py
 composite_verdict.py
 content_energy_probe.py
@@ -170,11 +166,9 @@ deliver_fuse.py
 deliver_layout.py
 deliver_shots.py
 deliver_shots_audit.py
-deliver_snapshot.py
 deliver_whitelist.py
 densify_band.py
 densify_core.py
-densify_strain.py
 dep_contract.py
 dep_meta.py
 detach_hand.py
@@ -242,8 +236,6 @@ edge_weights.py
 entry_check.py
 evidence_summary.py
 export_assert.py
-export_baseline.py
-export_obj_solid.py
 eye_island_probe.py
 eyediag.py
 eyediag_core.py
@@ -257,7 +249,6 @@ fbx_to_obj.py
 file_dedup.py
 finger_count.py
 fit_probe.py
-fix_anim_modes.py
 fix_joints_sym.py
 fix_obj_yup.py
 fix_tiny_islands.py
@@ -455,7 +446,6 @@ long_shell_chain.py
 magnitude.py
 make_pen_sheet.py
 manifest.py
-manifest_check.py
 mcp_serve.py
 measure_metrics.py
 mesh/mesh_figure.py
@@ -472,7 +462,6 @@ mesh/mesh_topo.py
 mesh/mesh_topology.py
 mesh/mesh_view.py
 migrate_shots_layout.py
-minwarp_glb.py
 mirror_band.py
 misbind_audit.py
 multipart_audit.py
@@ -539,8 +528,6 @@ paths.py
 paths_hash.py
 pathwarn.py
 peak_band.py
-pen_exact.py
-pen_over_anim.py
 pen_preflight.py
 pen_ruler.py
 penetration_util.py
@@ -583,7 +570,6 @@ probe_deform.py
 probe_glb.py
 proc_io.py
 proof_marks.py
-proportion_rings.py
 provenance.py
 quad_orient.py
 quad_paint.py
@@ -592,12 +578,10 @@ readout_abs_baseline.py
 readout_audit.py
 readout_fp_baseline.py
 rebake_probe.py
-redo_idlewalk.py
 redo_weld.py
 ref_audit.py
 ref_overlay.py
 ref_overlay_render.py
-ref_proportions.py
 ref_static_check.py
 refgraph.py
 refintake.py
@@ -609,7 +593,6 @@ rename_apply.py
 rename_ref_slots.py
 render_common.py
 render_registry_check.py
-repack_export.py
 repack_scale_probe.py
 repair_router.py
 repair_run.py
@@ -682,7 +665,6 @@ selfint_true_depth.py
 selfint_visibility.py
 semantic_bind_audit.py
 shadow_import_gate.py
-shape_gate.py
 shared_check.py
 sheet.py
 sheet_usage.py
@@ -901,7 +883,6 @@ split/split_head_body.py
 split/split_risk.py
 split/split_shots_tree.py
 split_dispatch.py
-spring_add_thigh_colliders.py
 spring_inject.py
 spring_probe.py
 src_vs_bind.py
@@ -930,6 +911,27 @@ thigh_release.py
 tool_registry.py
 toollint.py
 toollint_rules_baseline.py
+tools/animation/bl_pose.py
+tools/animation/densify_strain.py
+tools/animation/fix_anim_modes.py
+tools/animation/pen_exact.py
+tools/animation/pen_over_anim.py
+tools/animation/redo_idlewalk.py
+tools/animation/spring_add_thigh_colliders.py
+tools/asset/asset_profile.py
+tools/asset/deliver_snapshot.py
+tools/asset/manifest_check.py
+tools/body/breadth_ab.py
+tools/body/proportion_rings.py
+tools/body/ref_proportions.py
+tools/body/shape_gate.py
+tools/body/waist_follow.py
+tools/glb/compact_glb.py
+tools/glb/export_baseline.py
+tools/glb/export_obj_solid.py
+tools/glb/minwarp_glb.py
+tools/glb/repack_export.py
+tools/glb/vrm_patch.py
 tools/viewer/batch_shots_backfill.py
 tools/viewer/enrich_shot_manifest.py
 tools/viewer/eye_ruler.py
@@ -1038,10 +1040,8 @@ vis_strain.py
 vmode_check.py
 vrm_inject.py
 vrm_node_audit.py
-vrm_patch.py
 vrt_report.py
 vtabs_config_check.py
-waist_follow.py
 wcompress.py
 weight/weight_arm.py
 weight/weight_audit.py

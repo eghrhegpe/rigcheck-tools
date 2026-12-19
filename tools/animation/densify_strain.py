@@ -9,7 +9,7 @@
 输出：DENSIFY_STRAIN {edges_hot, edges_sel, verts_before/after, faces_before/after, max_inc_mm}
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json
@@ -19,7 +19,7 @@ import sys
 import bpy
 from core.edit_select import enter_edge_edit  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402

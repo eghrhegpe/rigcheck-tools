@@ -1,6 +1,11 @@
 # 摘自 rigcheck-binding/千恋万花-丛雨/绑定过程石山/asprobe/export_obj_solid.py（绑定区清空，2026-12-10 抽入工具仓）
 # -*- coding: utf-8 -*-
 """把原版 obj 做成实心体：补洞 → 统一法线 → 体素重网格，导出 D。"""
+# architecture: 工具下沉到 tools/glb 后，把工具仓根放回 sys.path 供根级公共层 import。
+import os as _arch_os, sys as _arch_sys
+_ARCH_ROOT = _arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.abspath(__file__))))
+if _ARCH_ROOT not in _arch_sys.path:
+    _arch_sys.path.insert(0, _ARCH_ROOT)
 import bpy, bmesh, numpy as np, math, os, json
 
 SRC = r"D:\GameDev\assets-3d-model\千恋万花-丛雨\生成源（tripo3d-p2）\智能网格\丛雨-和服1.obj"

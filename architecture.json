@@ -26,6 +26,10 @@
       "role": "tools",
       "scripts": true,
       "subdirs": [
+        "animation",
+        "asset",
+        "body",
+        "glb",
         "viewer"
       ]
     }

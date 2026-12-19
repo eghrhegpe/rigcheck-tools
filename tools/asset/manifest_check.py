@@ -9,7 +9,7 @@
    会被误当「可泛化宽档」。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 import json
 import sys

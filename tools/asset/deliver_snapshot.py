@@ -16,7 +16,7 @@ asset.json + reports/legacy 全部交付读数）按 sha 钉住，改完再跑 `
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
@@ -26,7 +26,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 SCHEMA = 1
 

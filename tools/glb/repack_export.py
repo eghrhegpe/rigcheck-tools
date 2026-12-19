@@ -13,7 +13,7 @@ import numpy as np
 import trimesh
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 from core.mesh_io import load_glb_largest_geometry  # noqa: E402

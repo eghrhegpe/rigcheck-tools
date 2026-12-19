@@ -19,7 +19,7 @@ idle（120 帧呼吸）+ walk_cycle（60 帧步态）两 action → NLA 叠放 �
   --tex-dir D：未 pack 的贴图按 图名* 在 D 里找回路（小春 502 refit 特例，默认不开）。
 """
 import sys, os, bpy
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from core.anim_tracks import add_nla_tracks  # noqa: E402
 from riglib import export_glb, nla_add, idlewalk_keys  # noqa: E402  （导出/挂轨/打键唯一实现）

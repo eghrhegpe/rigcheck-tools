@@ -166,7 +166,7 @@ STATIC = {
     "core.geom":  ("seg_dist", ["rig_from_component.py", "rig_from_uvisland.py", "rig_from_obj.py",
                                 "sleeve_isolate.py", "papers/edge_forensics.py",
                                 "papers/owner_dist_probe.py", "tests/test_snapshot.py"]),
-    "core.weight": ("read_weights", ["breadth_ab.py", "diagnostics/experiment/param_sweep.py", "weight_spatial.py"]),
+    "core.weight": ("read_weights", ["tools/body/breadth_ab.py", "diagnostics/experiment/param_sweep.py", "weight_spatial.py"]),
     "core.rig": ("new_bone", ["rig_parts.py", "rig_min_full.py", "skirt_rig_min.py"]),
     "riglib": ("pose_by_world", ["long_edge_cut.py", "diagnostics/probes/procedural_weight_probe.py",
                                  "weight_bind_probe.py", "weight_fix_probe.py"]),

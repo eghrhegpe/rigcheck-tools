@@ -1,7 +1,7 @@
 {
- "files": 486,
- "bytes": 5869140,
- "lines": 122823,
+ "files": 465,
+ "bytes": 5751818,
+ "lines": 120040,
  "history": [
   {
    "date": "2026-12-19",
@@ -51,6 +51,13 @@
    "lines": 122823,
    "date": "2026-12-19",
    "reason": "Phase 4: 19 个 SAFE viewer/render 工具迁入 tools/viewer，根代码 505→486"
+  },
+  {
+   "files": 465,
+   "bytes": 5751818,
+   "lines": 120040,
+   "date": "2026-12-19",
+   "reason": "Phase 5: 21 个 SAFE asset/body/glb/animation 工具迁入 tools 分层"
   }
  ]
 }

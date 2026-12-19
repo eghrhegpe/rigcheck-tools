@@ -3,6 +3,11 @@
 只做减法：引用链从 scenes → nodes → meshes/primitives/skins/animations/materials 出发，
 凡不在这条链上的 accessor、bufferView、image 一律丢弃，BIN 按保留顺序重排。
 """
+# architecture: 工具下沉到 tools/glb 后，把工具仓根放回 sys.path 供根级公共层 import。
+import os as _arch_os, sys as _arch_sys
+_ARCH_ROOT = _arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.abspath(__file__))))
+if _ARCH_ROOT not in _arch_sys.path:
+    _arch_sys.path.insert(0, _ARCH_ROOT)
 import argparse, os, sys, json, struct
 import numpy as np
 from bind import bind_remap as B

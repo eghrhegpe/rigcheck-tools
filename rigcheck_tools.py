@@ -452,7 +452,7 @@ TOOLS = {
         "purpose": "胶囊只沿骨轴向覆盖，髋褶落在骨轴起点之外，只能单独补一颗球",
     },
     "waist_follow": {
-        "file": "waist_follow.py", "runner": "blender_file", "digest": None, "entry": None,
+        "file": "tools/body/waist_follow.py", "runner": "blender_file", "digest": None, "entry": None,
         "doc": "218",
         "what": "把裙腰口下沿一圈顶点按权重 W 分给更近侧大腿骨（默认 z 0.49–0.54、W=0.6）",
         "purpose": "残余穿透全落在紧贴腰口那一圈，而碰撞体只推骨、推不动绑在骨盆上的布",
@@ -542,7 +542,7 @@ TOOLS = {
         "digest": ("裙", "follow", "FOLLOW_READ", "POKE_DBG"),
         "purpose": "一个 blend 一个角度量三件事：位移 / 边长伸长 / 髋部穿模方位格数（半径对比，不做内外判定）；用来扫 follow（ADR 二十.194）",
     },
-    "spring_add_thigh_colliders": {"file": "spring_add_thigh_colliders.py", "runner": "blender", "digest": None, "entry": None,
+    "spring_add_thigh_colliders": {"file": "tools/animation/spring_add_thigh_colliders.py", "runner": "blender", "digest": None, "entry": None,
         "purpose": "给 VRM 弹簧补/改大腿 capsule 碰撞体（对照实验用）；必须两趟——group 引用按 uuid 在加载时解析。"},
     "pen_preflight": {
         "file": "pen_preflight.py", "runner": "blender",
@@ -551,7 +551,7 @@ TOOLS = {
                    "duplicate_verts/nonmanifold；不过则 exit 1，probe 不许出 SKIRT_PEN（假读数的根因是壳坏了）",
     },
     "pen_exact": {
-        "file": "pen_exact.py", "runner": "blender",
+        "file": "tools/animation/pen_exact.py", "runner": "blender",
         "digest": ("EXACT ", "EXACT_SEG", "EXACT_PEAK"), "entry": None,
         "purpose": "离线精确量穿深：读 probe 的 DUMP_GEOM 落盘几何，在这里重做闭合化+全量穿深，"
                    "与弹簧模拟状态解耦（测量中回跳旧帧会拿到废状态，REFINE 因此曾全 0）",
@@ -836,7 +836,7 @@ TOOLS = {
         "purpose": "单位/身高契约：骨锚点量 Head-脚身高（避开撑盒占位体），audit 出各骨 frac 表；1 单位/厘米制判死而非静默算错",
     },
     "minwarp_glb": {
-        "file": "minwarp_glb.py", "runner": "blender", "digest": ("MWG|out", "MWG|"),
+        "file": "tools/glb/minwarp_glb.py", "runner": "blender", "digest": ("MWG|out", "MWG|"),
         "entry": "raw",
         "purpose": "obj→glb 前用 MIN_WARP 定死四边面对角线（导出器 calc_loop_triangles 近半选差），拆边后写回原顶点法线保住着色",
     },
@@ -1260,11 +1260,11 @@ TOOLS = {
         "purpose": "残差归因分解：把「实测偏差」拆成「异骨权重贡献」与「数值/归一化误差」。"},
     "densify_band": {"file": "densify_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给小腿带补环线（接缝峰值软化靠网格密度，不靠继续压权重）。"},
-    "densify_strain": {"file": "densify_strain.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "densify_strain": {"file": "tools/animation/densify_strain.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按应变自适应补环线——只补「抬脚后真的被拉长」的那几圈面。"},
     "endpoint_probe": {"file": "diagnostics/probes/endpoint_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨端点离体探针（§二十.161）：两侧全部 deform 骨，一律查。"},
-    "export_baseline": {"file": "export_baseline.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "export_baseline": {"file": "tools/glb/export_baseline.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把当前 blend 导出成「基准件」三件套（GLB + manifest + 四视图）。"},
     "follow_rate": {"file": "follow_rate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "单件「跟脚率」读数（不换骨架，用件自己的 rig）"},
@@ -1420,7 +1420,7 @@ TOOLS = {
         "purpose": "B4 第三批：谁该接 `RESULT` 末行，**跑出来**再决定，不靠猜。"},
     "verify_weld_mapping": {"file": "verify_weld_mapping.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "离线校验器：未焊 obj（152868 顶点）→ 41 骨 FBX（26344 焊接顶点）的顶点对应是否可建立。"},
-    "vrm_patch": {"file": "vrm_patch.py", "runner": "lib", "digest": None, "entry": None,
+    "vrm_patch": {"file": "tools/glb/vrm_patch.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "给已导出的 GLB 注入 VRMC_vrm(V1.0) 扩展，产出可被 VRM 生态识别的 .vrm.glb。"},
     "vrt_calib": {"file": "tools/viewer/vrt_calib.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "每资产夹具标定 + VRT 出图：自动判左右轴/朝向/踢腿轴，再按自适应相机渲染。"},

@@ -14,7 +14,7 @@ from datetime import datetime
 
 import bpy
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from riglib import clear_pose, pick_biggest_mesh  # noqa: E402
