@@ -15,7 +15,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
-from paths_hash import sha256_file, sha256_of  # noqa: E402
+from paths_hash import sha256_file, sha256_of, reports_root  # noqa: E402
 import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
@@ -30,7 +30,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工具仓
 HERE = REPO                                                          # 兼容既有 HERE=仓根引用
 ROOT = os.path.dirname(REPO)                                         # 资产库根
 _TRAVERSAL_DENIED = ".__denied_traversal__"
-REPORTS = os.path.join(HERE, "reports")
+REPORTS = str(reports_root())
 PY = sys.executable
 VIEWER_SHA = sha256_of(os.path.abspath(__file__), short=12) or "unknown"
 VIEWER_STARTED = time.time()

@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from paths_hash import sha16_file, sha256_file  # noqa: E402
+from paths_hash import sha16_file, sha256_file, reports_root  # noqa: E402
 import slots           # 槽位名单一事实源
 import paths
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
@@ -84,7 +84,7 @@ from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_
 from rigcheck_tools import TOOLS, DELIVER_CHAIN, BLENDER_KINDS, runner_kind  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
 
 HERE = Path(__file__).resolve().parent
-REPORTS = HERE / "reports"
+REPORTS = reports_root()
 ROOT = HERE.parent
 _UNSET = object()  # R8-F5：区分「调用方没传」与「显式传 None」
 _LAST_STATUS_DOC = None  # 同进程内 status 刚现算的 doc；doctor/status_schema 复用它（D8，2026-12-09）
@@ -287,7 +287,7 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     # 会让后续所有消费者读到一份假账（2026-12-07 实测：test_regression 被上一轮临时根污染，
     # 账里多出一个「角色」匿名资产，4 条断言假红）。显式 --json 才写。
     rootp = Path(root).resolve()
-    canonical_reports = (HERE / "reports").resolve()
+    canonical_reports = reports_root().resolve()  # 真实工具仓账根；不随测试 patch REPORTS 漂移
     if (json_out is None and Path(dest).parent.resolve() == canonical_reports
             and rootp != ROOT and ROOT not in rootp.parents):
         print(f"\njson → （跳过写盘：扫描根 {root} 在工具仓外；临时树不写共享账，需要就显式 --json）")
@@ -3278,7 +3278,7 @@ def cmd_serve(a) -> int:
     # 操作日记落盘（155）：暗失败高危项全部只在服务端可观测，不落盘窗口一关证据就没。
     log = a.log
     if log is None:
-        log = os.path.join(HERE, "reports", "serve.log")
+        log = os.path.join(str(REPORTS), "serve.log")
     elif log.lower() == "none":
         log = None
     return viewer_serve.main(a.port, log) or 0
@@ -3507,7 +3507,7 @@ def _run_status_schema() -> int:
     import status_schema
     doc, src = _LAST_STATUS_DOC, "现算"
     if doc is None:
-        path = os.path.join(HERE, "reports", "status.json")
+        path = os.path.join(str(REPORTS), "status.json")
         if not os.path.exists(path):
             print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
             return 0
@@ -6414,7 +6414,7 @@ def _parse_tex(sub, common):
                         parents=[common])
     ta.add_argument("path", nargs="?", default="rigcheck-assets", help="资产树根")
     ta.add_argument("--only", default="", help="只审计这些资产（逗号分隔）")
-    ta.add_argument("--json", default=str(HERE / "reports" / "texture" / "textures.json"),
+    ta.add_argument("--json", default=str(REPORTS / "texture" / "textures.json"),
                     help="机读读数落盘（默认账仓 reports/texture/）")
     ta.add_argument("--md", action="store_true", help="同时写同名 .md 可读版")
     ta.add_argument("--quiet", action="store_true", help="只落盘不打印明细")

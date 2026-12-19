@@ -78,6 +78,21 @@ class T1_单源指向工具仓(unittest.TestCase):
                     offenders.append(f"{name}: {ln.strip()}")
         self.assertEqual(offenders, [], f"还在裸拼 reports 路径：{offenders}")
 
+    def test_migrated_consumers_use_reports_root(self):
+        """本批已收口的消费者不得再按 HERE 拼 reports（含 os.path.join 形式）。"""
+        files = (
+            "run.py", "viewer/viewer_serve.py", "shot_root.py", "guard.py",
+            "status_schema.py", "intake_watch.py", "tools/gate/gate_snapshot.py",
+            "tools/gate/gate_snap.py", "tools/gate/verdict_audit.py",
+            "tex/tex_sources.py", "tools/rig/p1_report.py", "tools/rig/unify.py",
+        )
+        offenders = []
+        for name in files:
+            for no, ln in enumerate((HERE / name).read_text(encoding="utf-8").splitlines(), 1):
+                if "HERE" in ln and '"reports"' in ln and not ln.lstrip().startswith("#"):
+                    offenders.append(f"{name}:{no}: {ln.strip()}")
+        self.assertEqual(offenders, [], f"迁移过的消费者又回到 HERE/reports：{offenders}")
+
 
 class T2_换根不换结果(unittest.TestCase):
     """枢纽根 `status .` 与叶子仓 `status rigcheck-assets` 必须看到同一份读数。"""

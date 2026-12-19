@@ -13,7 +13,7 @@ import bpy, sys, os, json, glob
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
-from paths_hash import dist_path  # noqa: E402  路径唯一事实源
+from paths_hash import dist_path, reports_root  # noqa: E402  路径唯一事实源
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 from hand import hand_region as HR
 from core.rig import bone_segs, mmd_segs, nearest_names
@@ -212,5 +212,5 @@ for f in FILES:
 from collections import Counter
 c = Counter(r["verdict"] for r in out)
 print("UF TOTAL=%d  %s" % (len(out), "  ".join("%s=%d" % kv for kv in sorted(c.items()))))
-os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
-_ru.write_json(os.path.join(HERE, "reports", "unify_audit.json"), out, indent=1)
+reports_root().mkdir(parents=True, exist_ok=True)
+_ru.write_json(str(reports_root() / "unify_audit.json"), out, indent=1)

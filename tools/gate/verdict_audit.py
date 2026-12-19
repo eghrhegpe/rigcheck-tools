@@ -37,12 +37,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
-REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))
 import status_scan as ss  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+
+REPORTS = reports_root()
 
 ensure_utf8_stdio()
 

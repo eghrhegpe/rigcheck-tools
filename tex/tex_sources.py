@@ -37,6 +37,7 @@ for _p in (_ROOT, _SCRIPT_DIR):
         sys.path.insert(0, str(_p))
 from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ensure_utf8_stdio()
@@ -44,7 +45,7 @@ ensure_utf8_stdio()
 HERE = Path(__file__).resolve().parent.parent
 ROOT = HERE.parent
 DIST = ROOT / "rigcheck-dist"
-REPORTS = HERE / "reports"          # 只读 status.json 用；本模块不往根级 reports 落新件
+REPORTS = reports_root()          # 只读 status.json 用；本模块不往根级 reports 落新件
 
 CONFIG = HERE / "configs" / "texture_sources.json"
 

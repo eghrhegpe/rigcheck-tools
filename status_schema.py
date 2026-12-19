@@ -40,7 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from rigcheck_util import emit_json, ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import emit_json, ensure_utf8_stdio, reports_root  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # ── spec 语法（只有四种形态，够用就不再加） ────────────────────────────────
@@ -334,7 +334,7 @@ def validate(doc, *, strict: bool = True, require_all: bool = True) -> list:
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="校验 status.json 的字段契约（docs/773 P0）")
-    ap.add_argument("path", nargs="?", default=os.path.join(HERE, "reports", "status.json"),
+    ap.add_argument("path", nargs="?", default=str(reports_root() / "status.json"),
                     help="默认 _rigcheck/reports/status.json")
     ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（给了就写；stdout 照旧）")
     ap.add_argument("--no-strict", action="store_true", help="只查类型，不查未知键")

@@ -23,6 +23,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 import riglib
 
@@ -38,7 +39,7 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()  # 直跑打印 ✓⚠ 时 Windows/重定向编码兜底（toollint/stdio-guard）
 ROOT = HERE.parent
-CHECKS = HERE / "reports" / "checks"
+CHECKS = reports_root() / "checks"
 DEFAULT_OUT = CHECKS / "snapshot.json"
 HISTORY_KEEP = 10
 
@@ -195,7 +196,7 @@ def collect(run_table: bool = True, _fence_fn=None, run_freeze: bool = True) -> 
         txt = d16.read_text(encoding="utf-8", errors="replace")
         m["tools.index_count"] = _int(r"(\d+) 个脚本", txt)
 
-    s = _read_json(HERE / "reports" / "status.json")
+    s = _read_json(reports_root() / "status.json")
     if s:
         m["status.red"] = s.get("red")
         m["status.yellow"] = s.get("yellow")

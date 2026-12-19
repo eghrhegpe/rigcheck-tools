@@ -14,6 +14,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import append_jsonl, read_json, read_jsonl, write_json, run_capture, git_argv  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from blender_path import blender_argv  # noqa: E402
 import riglib
 
@@ -114,7 +115,7 @@ def spec_argv(s, outdir="", size=0, only="") -> list:
     clean = {k: v for k, v in s.items() if not k.startswith("_")}
     clean["front_axis"] = resolve_front_axis(s)              # 资产属性，解析后落 runtime
     clean["_engine_sha"] = engine_sha()
-    tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
+    tmp = reports_root() / "specs_runtime" / f"{s['name']}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     write_json(tmp, clean, indent=1)
     argv = blender_argv(blender(), str(ENGINE), str(tmp), factory_startup=True, exit_code="2")
@@ -371,7 +372,7 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
            "grid_emitted": grid,          # 全功能与否：None=未知（旧行/未测）
            "sidecar_emitted": sidecar,    # 姿势/相机指纹：缺它 view_selfcheck 会 UNTESTED
            "views": views}
-    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
+    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (reports_root() / "shot_spec_hits.jsonl"))
     append_jsonl(path, row)
     return row
 
@@ -399,7 +400,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
     - 退役要求 covered 四项达标 **且** `full/covered ≥ evidence_ratio`（默认 90%）。
       sidecar 缺失的 covered 行会让这个比例起不来，缺口在 `reasons` 里显式报出来。
     """
-    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
+    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (reports_root() / "shot_spec_hits.jsonl"))
     rows = []
     if path.exists():
         rows = read_jsonl(path, skip_bad=True)  # 坏行不挡统计
@@ -617,7 +618,7 @@ def _pad(s, n: int) -> str:
 
 
 def cmd_assets(a) -> int:
-    root = _reports_path(a.root) if a.root else (HERE / "reports" / "shots")
+    root = _reports_path(a.root) if a.root else (reports_root() / "shots")
     rows = asset_rows(root)
     if not rows:
         print(f"没有资产目录：{root}")
@@ -660,7 +661,7 @@ def cmd_audit(a) -> int:
     elif a.target:
         argv.append(str(_reports_path(a.target)))
     else:
-        argv += ["--root", str(HERE / "reports" / "shots")]
+        argv += ["--root", str(reports_root() / "shots")]
     if a.json:
         argv += ["--json", a.json]
     return shot_audit.main(argv)
