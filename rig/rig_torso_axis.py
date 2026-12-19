@@ -1,4 +1,4 @@
-"""torso_axis.py — 补躯干轴（hips/spine/neck）并把裙/领/腿按 z 分带绑上
+"""rig_torso_axis.py — 补躯干轴（hips/spine/neck）并把裙/领/腿按 z 分带绑上
 
 现状（hair_w2.blend）：只有 chest + 两臂 + Head + 发链，hips/spine/neck 不存在，
 衣裙（part 4）下摆、裙摆荷叶边（part 7）、腰饰（43/44/45/65/66/68/69/70）、腿（1/2）全无权重。
@@ -12,10 +12,11 @@
 4. 腿（part 1/2）暂时刚性绑 hips —— 只为让本轮的"裙 vs 腿"测试有参照，腿骨另做。
 
 用法:
-  blender -b --factory-startup <src.blend> -P torso_axis.py -- <dst.blend>
+  blender -b --factory-startup <src.blend> -P rig/rig_torso_axis.py -- <dst.blend>
 """
 import os as _o
 import sys
+sys.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
 sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
 # 躯干轴补骨：主臂/主网格 rest 顶点与件号

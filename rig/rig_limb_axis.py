@@ -3,12 +3,13 @@
 背景：bone_inside 量到手/脚骨离壳面 0.2–3mm，等于骨头贴着表面走而不是穿在肉里。
 做法：取主导骨=该骨的顶点集，按当前骨轴分箱，取远端 40% 的质心当目标点，
       head 不变，tail 只改方向（长度保留）。关节位置不动 → 不影响 IK/脚掌写回口径。
-用法：blender -b --factory-startup -P limb_axis.py -- <in> <out> [--bones DEF-foot.L,...]
+用法：blender -b --factory-startup -P rig/rig_limb_axis.py -- <in> <out> [--bones DEF-foot.L,...]
 """
 import bpy, sys, json
 import os
 import numpy as np
 from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402

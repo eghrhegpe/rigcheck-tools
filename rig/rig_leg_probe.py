@@ -1,10 +1,12 @@
 """腿姿可靠性探针：摆单骨（可多根）→ 全 62 件边长伸长扫描 + 热力/素模各一张。
 
-    blender -b x.blend -P leg_probe.py -- --poses DEF-thigh.L:90,DEF-shin.L:-90 --tag raiseL \
+    blender -b x.blend -P rig/rig_leg_probe.py -- --poses DEF-thigh.L:90,DEF-shin.L:-90 --tag raiseL \
         --out shots/legs
 """
 import sys, os, math
 import bpy, numpy as np
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) if "__file__" in dir() else os.getcwd()
+sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else os.getcwd())
 from core.cli import payload as _argv  # noqa: E402
 from riglib import pick_armature, clear_pose

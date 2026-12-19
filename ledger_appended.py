@@ -997,7 +997,7 @@ def apply(T):
     T["head_hair_fit"] = {"file": "head_hair_fit.py", "runner": "py", "digest": None, "entry": None,
                              "purpose": "头件与 T-pose 原图的头发轮廓拟合（通用工具）。"}
 
-    T["neck_ramp"] = {"file": "neck_ramp.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["neck_ramp"] = {"file": "rig/rig_neck_ramp.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "颈部过渡带重建：把 head 件里「跨整条脊柱」的宽混合换成 004→005→006 的单链斜坡。"}
 
     T["pis_probe"] = {"file": "pis_probe.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1045,7 +1045,7 @@ def apply(T):
     T["group_color"] = {"file": "group_color.py", "runner": "blender_script", "digest": None, "entry": None,
                            "purpose": "把按壳清单切出的组 OBJ 逐组涂纯色，渲四视图（P6 目检件）。"}
 
-    T["leg_probe"] = {"file": "leg_probe.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["leg_probe"] = {"file": "rig/rig_leg_probe.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "腿姿可靠性探针：摆单骨（可多根）→ 全 62 件边长伸长扫描 + 热力/素模各一张。"}
 
     T["mirror_band"] = {"file": "weight/weight_mirror_band.py", "runner": "blender_file", "digest": None, "entry": None,

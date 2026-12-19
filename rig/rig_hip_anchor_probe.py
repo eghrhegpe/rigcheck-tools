@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""hip_anchor_probe.py — 大腿顶骨有没有锚到臀部曲线：髋屈逐档量「髋褶间隙 + 膝高 + 转轴高」
+"""rig_hip_anchor_probe.py — 大腿顶骨有没有锚到臀部曲线：髋屈逐档量「髋褶间隙 + 膝高 + 转轴高」
 
 用户判断："大腿顶骨部分没锚点到腰部曲线的臀部，导致膝盖也下移了"。
 这句话拆成三个可量的东西：
@@ -9,10 +9,11 @@
     KNEE    膝骨世界高度，随髋屈的位移（用户说"膝盖下移"）
 
 用法：
-    $RIGCHECK_BLENDER -b -P hip_anchor_probe.py -- <rigged.glb> [--out DIR] [--render DIR]
+    $RIGCHECK_BLENDER -b -P rig/rig_hip_anchor_probe.py -- <rigged.glb> [--out DIR] [--render DIR]
 """
 import bpy
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
@@ -51,7 +52,6 @@ def load(path):
     return o, ao, dom, w
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 
 

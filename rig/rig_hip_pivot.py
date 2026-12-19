@@ -1,6 +1,7 @@
 """把 DEF-thigh.L/R 的骨头（髋关节）上下移到指定 z，尾端（膝）不动。
 用于验证髋枢轴高度是否放错：只改关节位置，不动几何与权重（权重随后由 crotch_fan 重算）。"""
 import bpy, sys, json, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.bone_edit import edit_bone_heads  # noqa: E402

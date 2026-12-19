@@ -35,7 +35,7 @@ FROZEN = {
     'leg_halo.py': 1,
     'long_shell_chain.py': 1,
     'manifest.py': 2,
-    'neck_ramp.py': 1,
+    'rig/rig_neck_ramp.py': 1,
     'normalize_asset_paths.py': 1,
     'normalize_views.py': 1,
     'precommit_paths.py': 3,

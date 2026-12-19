@@ -12,11 +12,12 @@
 输出：每侧一行，含各候选肩点 d，以及 tip−shoulder 与 span/2−shoulder 的差。
 
 用法:
-  blender -b --factory-startup -P shoulder_probe.py -- <in.glb|in.blend> [--joints j.json]
+  blender -b --factory-startup -P rig/rig_shoulder_probe.py -- <in.glb|in.blend> [--joints j.json]
 """
 import bpy, sys, os, json
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
