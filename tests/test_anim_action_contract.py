@@ -135,11 +135,32 @@ def test_clip_suite_has_main_guard_and_pose_probe_imports_package():
     assert "def init_scene(" in clip and "m.init_scene()" in pose
 
 
+def test_all_anim_tools_import_without_scene_or_cli_side_effects():
+    """所有 anim_*.py 顶层不得直接解析 CLI、打开/保存场景、写文件或执行渲染/导出。"""
+    import ast
+    forbidden = ("argv", "open_mainfile", "save_as_mainfile", "export_glb",
+                 "write_json", "frame_set", "render.render", "bpy.ops",
+                 "_load_scope", "load_scope", "init_scene", "clear(")
+    bad = []
+    for path in sorted((HERE / "anim").glob("anim_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef,
+                                 ast.AsyncFunctionDef, ast.ClassDef, ast.If)):
+                continue
+            for call in (c for c in ast.walk(node) if isinstance(c, ast.Call)):
+                name = ast.unparse(call.func)
+                if any(k in name for k in forbidden):
+                    bad.append((path.name, node.lineno, name))
+    assert not bad, bad[:10]
+
+
 CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),
          ("NLA 多引用保留与歧义标记", test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity),
          ("形变度量单源与压缩口径", test_measure_edge_deform_shared_metrics),
          ("三探针共用动作执行/度量层", test_three_probes_use_shared_action_and_metric_layer),
-         ("clip_suite 入口守卫与标准导入", test_clip_suite_has_main_guard_and_pose_probe_imports_package)]
+         ("clip_suite 入口守卫与标准导入", test_clip_suite_has_main_guard_and_pose_probe_imports_package),
+         ("全部 anim_* 工具可安全 import", test_all_anim_tools_import_without_scene_or_cli_side_effects)]
 
 
 def main():
