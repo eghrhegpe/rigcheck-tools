@@ -19,7 +19,7 @@ from pathlib import Path
 from infrastructure.registry import criteria as C
 
 DIR = Path(os.environ.get("RIGCHECK_CRITERIA_DIR")
-           or Path(__file__).resolve().parent / "criteria")
+           or Path(__file__).resolve().parents[2] / "criteria")
 _CACHE: dict = {}
 
 

@@ -84,7 +84,7 @@ class CriteriaCache(unittest.TestCase):
 
     def test_limits_crit_reloads(self):
         import json
-        import limits
+        from infrastructure.registry import limits
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "probe.json"
             p.write_text(json.dumps({"params": {}, "rules": {}}), encoding="utf-8")

@@ -26,7 +26,7 @@ import bpy
 import sys
 import json
 import math
-import limits
+from infrastructure.registry import limits
 from mathutils import Vector, Matrix, Quaternion
 
 LEG_TOP_WARN = 0.500      # 仅监控：腿顶越过裙檐不代表穿（裙腔半径更大）

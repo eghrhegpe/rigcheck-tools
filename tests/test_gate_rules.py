@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import limits as L  # noqa: E402
+from infrastructure.registry import limits as L  # noqa: E402
 
 CASES = [
     # 交付自检：身高必须落在 0.5~3.0 m（单件 dimensions 不算，用全件 bbox）

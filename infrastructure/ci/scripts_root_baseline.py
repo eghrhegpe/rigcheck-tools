@@ -94,7 +94,6 @@ FROZEN = frozenset(
     "pose_render",
     "redraw_candidates",
     "relocate_paths",
-    "render_common",
     "render_registry_check",
     "reports_root_baseline",
     "rig_anatomy",

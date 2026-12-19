@@ -2222,7 +2222,11 @@ def check_render_common_mirror(here: Path):
     不归本闸管；以后新增渲染消费者就往 RENDER_CONSUMERS 里加。
     返回漂移列表；render_common.py 本体缺失同样算漂移（防删单源退回各自内联）。
     """
-    rc_file = here / "render_common.py"
+    try:
+        import registry as _reg
+        rc_file = Path(_reg.script_file(here, "render_common"))
+    except Exception:  # noqa: BLE001
+        rc_file = here / "render_common.py"
     if not rc_file.is_file():
         if not (here / "run.py").exists():
             return Skipped("无 run.py 且无 render_common.py：口径单源契约不适用")
@@ -2238,7 +2242,7 @@ def check_render_common_mirror(here: Path):
             bad.append(f"{name} 不在盘（登记在册的口径消费者）")
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
-        if "import render_common" not in text:
+        if not any(k in text for k in ("import render_common", "from tools.viewer import render_common", "from tools.viewer.render_common import")):
             bad.append(f"{name} 未 import render_common（口径脱源）")
         for i, ln in enumerate(text.splitlines(), 1):
             s = ln.strip()

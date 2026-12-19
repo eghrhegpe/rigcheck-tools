@@ -438,7 +438,7 @@ def setup_ortho_camera(scene, center, scale, res=900):
     2026-12-09：口径改走 `render_common`（ADR §二十.41）——这 12 行曾是它之前的一版
     「小单源」，与主单源重复；相机/引擎/底色现在只有一处可改。
     """
-    import render_common as rc
+    from tools.viewer import render_common as rc
 
     cam, cd = rc.create_ortho_cam(scene, "ORTHO", reuse=True)
     cd.type = "ORTHO"

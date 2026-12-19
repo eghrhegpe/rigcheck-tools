@@ -47,7 +47,7 @@ from mathutils import Vector                  # noqa: E402
 from tools.geometry import facing as F                            # noqa: E402
 import pose_hash as PH                        # noqa: E402
 from core import pose as CP                   # noqa: E402
-import limits as LIM
+from infrastructure.registry import limits as LIM
 from proc_io import write_json  # noqa: E402
 
 UP = Vector((0.0, 0.0, 1.0))

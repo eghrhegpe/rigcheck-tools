@@ -369,7 +369,7 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
 
     man = png.parent / "manifest.json"
     if man.is_file():
-        import shotlib as _S
+        from tools.viewer import shotlib as _S
         doc = read_json(man)
         hit = False
         for e in doc.get("entries", []):

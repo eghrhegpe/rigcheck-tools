@@ -294,6 +294,7 @@ infrastructure/registry/criteria.py
 infrastructure/registry/fsmemo.py
 infrastructure/registry/input_provenance.py
 infrastructure/registry/ledger_appended.py
+infrastructure/registry/limits.py
 infrastructure/registry/refgraph.py
 infrastructure/registry/slots.py
 infrastructure/registry/spec.py
@@ -315,7 +316,6 @@ joint/joint_loops.py
 joint/joint_prior.py
 joints/joints_from_skeleton_core.py
 joints/joints_symcheck.py
-limits.py
 measure_metrics.py
 mesh/mesh_backface_probe.py
 mesh/mesh_decimate_mobile.py
@@ -445,7 +445,6 @@ ref/ref_overlay.py
 ref/ref_overlay_render.py
 ref/ref_static_check.py
 registry.py
-render_common.py
 rewrite/rewrite_manifest_paths.py
 rewrite/rewrite_stored_paths.py
 rig/rig_add_island_bones.py
@@ -559,7 +558,6 @@ shot/shot_shadow.py
 shot/shot_ssim.py
 shot/shot_track.py
 shot/shot_turnaround.py
-shotlib.py
 si/si_cluster.py
 si/si_split.py
 skirt/skirt_ab_qa.py
@@ -899,6 +897,7 @@ tools/viewer/loc_budget.py
 tools/viewer/make_pen_sheet.py
 tools/viewer/preflight.py
 tools/viewer/redraw_candidates.py
+tools/viewer/render_common.py
 tools/viewer/render_matrix.py
 tools/viewer/render_ortho_views.py
 tools/viewer/render_poke.py
@@ -908,6 +907,7 @@ tools/viewer/schema_constants.py
 tools/viewer/sheet.py
 tools/viewer/sheet_usage.py
 tools/viewer/shot_root.py
+tools/viewer/shotlib.py
 tools/viewer/shots_compare.py
 tools/viewer/smart_render.py
 tools/viewer/stretch_view.py

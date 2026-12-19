@@ -30,7 +30,7 @@ import numpy as np
 import yaml
 from PIL import Image
 from rigcheck_util import ensure_utf8_stdio
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent

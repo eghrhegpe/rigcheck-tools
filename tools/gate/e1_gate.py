@@ -20,7 +20,7 @@
 产物是 .obj 走 part_peek，是 .glb 走 glb_uv_peek；两者都跑 part_color 全模型正面图（手指靠人眼在图上数）。
 """
 import json
-import limits as LIM
+from infrastructure.registry import limits as LIM
 import os
 import re
 import sys
