@@ -15,7 +15,6 @@
 注意：Weight Inpainting 不会凭空创造裙骨；本脚本只改权重，不改骨架/拓扑/动作。
 """
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -25,6 +24,8 @@ import bpy
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
+from paths_hash import chunks_digest  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from bind.bind_weight_repair import (apply_local_weights, filter_bones,  # noqa: E402
                                      smooth_local_weights, anchor_and_inpaint)
 
@@ -95,15 +96,12 @@ def _neighbors(ob):
 
 
 def _fingerprint(weights):
-    h = hashlib.sha256()
-    for i, w in enumerate(weights):
-        for bn in sorted(w):
-            h.update(("%d:%s:%.8f;" % (i, bn, float(w[bn]))).encode())
-    return h.hexdigest()
+    return chunks_digest(("%d:%s:%.8f;" % (i, bn, float(w[bn]))).encode()
+                         for i, w in enumerate(weights) for bn in sorted(w))
 
 
 def _region_from_clusters(path, clip, mesh, top_n):
-    d = json.load(open(path, encoding="utf-8"))
+    d = read_json(path)
     clips = d.get("clips", d)
     c = clips[clip]
     st = c.get("strain") or {}
@@ -238,9 +236,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out))
     if a.report:
-        os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)
-        with open(a.report, "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=2)
+        write_json(a.report, report, indent=2, allow_nan=True)
     print("CANDIDATE_REPORT " + json.dumps(report, ensure_ascii=False))
     return 0
 

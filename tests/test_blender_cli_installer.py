@@ -16,7 +16,7 @@ from proc_io import run_capture
 
 
 @unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64",
-                     "Linux x86_64 installer")
+                     "Blender 安装器只支持 Linux x86_64")
 class TestBlenderArchive(unittest.TestCase):
     def test_cold_warm_and_corrupt_cache(self):
         with tempfile.TemporaryDirectory() as tmp:

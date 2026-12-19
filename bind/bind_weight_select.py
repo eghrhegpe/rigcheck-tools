@@ -10,13 +10,13 @@
 没有合格候选时 preserve_original=true，正式交付保留原始资产。
 """
 import argparse
-import json
 import os
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
+from proc_io import read_json, write_json  # noqa: E402
 from bind.bind_weight_repair import select_weight_candidate_real  # noqa: E402
 
 
@@ -41,21 +41,19 @@ def main(argv=None):
     ap.add_argument("--min-improve", type=float, default=0.02)
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
-    base = json.load(open(a.baseline, encoding="utf-8"))
+    base = read_json(a.baseline)
     clip_paths = _kv(a.clips)
     rep_paths = _kv(a.reports)
-    clips = {k: json.load(open(v, encoding="utf-8")) for k, v in clip_paths.items()}
+    clips = {k: read_json(v) for k, v in clip_paths.items()}
     reports = []
     for k, p in rep_paths.items():
-        r = json.load(open(p, encoding="utf-8"))
+        r = read_json(p)
         r["candidate"] = k
         reports.append(r)
     decision = select_weight_candidate_real(base, clips, reports, target_clip=a.target_clip,
                                             mesh=a.mesh, tol=a.tol, min_improve_frac=a.min_improve)
     if a.out:
-        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-        with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump(decision, fh, ensure_ascii=False, indent=2)
+        write_json(a.out, decision, indent=2, allow_nan=True)
     print("WEIGHT_SELECT selected=%s preserve_original=%s" % (
         decision["selected"], decision["preserve_original"]))
     for r in decision["candidates"]:

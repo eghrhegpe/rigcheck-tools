@@ -145,12 +145,17 @@ def ledger_path(d, bind_root=None):
 
 def file_digest(path, algo: str = "sha256", short: int | None = None, chunk_size: int = 1 << 20) -> str:
     """文件摘要唯一写法：分块读 + with 关句柄；缺失/不可读按 open 原样抛 OSError。"""
-    h = hashlib.new(algo)
     with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(chunk_size), b""):
-            h.update(chunk)
-    d = h.hexdigest()
+        d = chunks_digest(iter(lambda: f.read(chunk_size), b""), algo)
     return d[:short] if short else d
+
+
+def chunks_digest(chunks, algo: str = "sha256") -> str:
+    """Digest a byte stream without materializing the concatenation."""
+    h = hashlib.new(algo)
+    for chunk in chunks:
+        h.update(chunk)
+    return h.hexdigest()
 
 
 def bytes_digest(data, algo: str = "sha256", short: int | None = None) -> str:
@@ -159,9 +164,7 @@ def bytes_digest(data, algo: str = "sha256", short: int | None = None) -> str:
     收敛此前散落各处的 `hashlib.sha256(b).hexdigest()[:n]`：算法名 / 截断口径只留这一份。
     文件走 file_digest（分块读）。
     """
-    h = hashlib.new(algo)
-    h.update(data)
-    d = h.hexdigest()
+    d = chunks_digest((data,), algo)
     return d if short is None else d[:short]
 
 

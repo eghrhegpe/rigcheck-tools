@@ -2,6 +2,7 @@
 """Animation Regression Runner 契约测试（纯 Python，不启动 Blender）。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -9,12 +10,57 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from tools.gate import anim_regression as AR  # noqa: E402
+
+
+def test_quality_count_uses_existing_detector_verdict():
+    for tool, field, sample in (
+        ("anim_probe", "edges_over_gate", lambda x: {"edge_summary": [{"edges_over_gate": x}]}),
+        ("anim_defect_export", "over_frames", lambda x: {"action_summary": {"walk": {"over_frames": x}}}),
+        ("anim_defect_export", "seam_over_total", lambda x: {"seam_over_total": x}),
+    ):
+        case = AR.RegressionCase(id=field, tool=tool, asset="unused")
+        assert AR.evaluate_quality(case, sample(0))["status"] == "PASS"
+        assert AR.evaluate_quality(case, sample(1))["status"] == "FAIL"
+        assert AR.evaluate_quality(case, sample(float("nan")))["status"] == "FAIL"
+
+
+def test_saved_fingerprint_serialization_stays_compatible():
+    prepared = [{"名字": "动作", "order": 2}]
+    raw = json.dumps(prepared, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert AR.sha256_json(prepared, short=16) == hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td)
+        assert AR.criteria_hash(repo) == ""
+        folder = repo / "criteria"
+        (folder / "nested").mkdir(parents=True)
+        (folder / "nested/z.json").write_bytes(b"{}")
+        (folder / "a.json").write_bytes(b"[]")
+        expected = hashlib.sha256(b"a.json\0[]\0nested/z.json\0{}\0").hexdigest()
+        assert AR.criteria_hash(repo) == expected
+
+
+def test_report_writer_preserves_previous_complete_json_on_failure():
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "run.json"
+        original = {"状态": "ok"}
+        AR._write(path, original)
+        before = path.read_bytes()
+        assert before == json.dumps(original, ensure_ascii=False, indent=1).encode("utf-8")
+        with patch("proc_io.os.replace", side_effect=OSError("publication refused")):
+            try:
+                AR._write(path, {"状态": "new"})
+            except OSError:
+                pass
+            else:
+                raise AssertionError("write must not bypass publication failure")
+        assert path.read_bytes() == before
 
 
 def _proc(rc=0, out="", err=""):

@@ -370,6 +370,11 @@ def evaluate_uv_policy(facts, relations, policy="bake_projection", *, res=None, 
     cfg = dict(POLICIES[policy]); cfg.update(overrides)
     res = int(res or facts["res"]); px = float(res) * float(res)
     defects = []
+    self_px = facts["self_overlap_area"] * px
+    # Presence is a measured fact; the policy's tolerance remains in cfg.
+    has_self_overlap = self_px > 0
+    out_of_canvas_count = facts["out_of_canvas_faces"]
+    has_out_of_canvas_faces = out_of_canvas_count > 0
 
     def add(kind, severity, count, action, detail, charts=None):
         if count and count > 0:
@@ -393,12 +398,11 @@ def evaluate_uv_policy(facts, relations, policy="bake_projection", *, res=None, 
             [d["chart"] for d in relations.get("whole_negative_charts", [])])
 
     # 同 chart 内部（自交/局部重叠）
-    self_px = facts["self_overlap_area"] * px
     self_pairs = max(0, int(facts["overlap_pairs"]) - int(facts["cross_chart_pairs"]))
     if self_px > cfg["self_overlap_px_budget"]:
         add("self_overlap", "FAIL", self_pairs or 1, "local_repair",
             "同 chart 自交面积 %.2f px（预算 %.1f px @%d）" % (self_px, cfg["self_overlap_px_budget"], res))
-    elif self_px > 0:
+    elif has_self_overlap:
         add("self_overlap", "WARN", self_pairs or 1, "record_risk",
             "微小同 chart 自交 %.2f px（≤预算 %.1f px），记录风险区域" % (self_px, cfg["self_overlap_px_budget"]))
 
@@ -429,13 +433,13 @@ def evaluate_uv_policy(facts, relations, policy="bake_projection", *, res=None, 
                 add("unknown_overlap", "FAIL", 1, "resolve_conflict",
                     "未知跨岛重叠 chart %d↔%d，%.2f px 超过容差，标记冲突" % (s["chart_a"], s["chart_b"], pair_px),
                     [s["chart_a"], s["chart_b"]])
-    if facts["out_of_canvas_faces"] > 0:
+    if has_out_of_canvas_faces:
         ok_udim = bool(cfg["udim_allowed"])
         sev = "WARN" if ok_udim or not cfg["strict_out_of_canvas"] else "FAIL"
-        add("out_of_canvas", sev, facts["out_of_canvas_faces"],
+        add("out_of_canvas", sev, out_of_canvas_count,
             "allowed_udim" if ok_udim else "clamp_or_repack",
             "UV 越出 [0,1] 的面数=%d，uv_min=%s uv_max=%s" % (
-                facts["out_of_canvas_faces"], facts["uv_min"], facts["uv_max"]))
+                out_of_canvas_count, facts["uv_min"], facts["uv_max"]))
     if facts["audit_legal"] is False and not defects:
         add("audit_legal_false", "FAIL", 1, "inspect", "whole_atlas_audit.audit_legal=False（未归入已知类别）")
 
