@@ -786,7 +786,95 @@ def test_dual_scan_matches_separate_scans_and_whole():
             assert w_exact[k] == w_rescan[k], (mp, k, w_exact[k], w_rescan[k])
     print('OK dual_scan_matches_separate_scans_and_whole')
 
-CASES = [test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
+def _grid_quad_chart(mirror=False, u0=0.1, u1=0.5, v0=0.1, v1=0.5, xoff=0.0):
+    """3x3 平面网格组成的单个 UV chart；mirror=True 时整岛 signed area 为负。"""
+    nx = ny = 2
+    V = []; VT = []; F = []; FT = []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            V.append([xoff + float(i), float(j), 0.0])
+            u = u0 + (u1 - u0) * i / nx
+            if mirror:
+                u = u0 + (u1 - u0) - (u - u0)
+            VT.append([u, v0 + (v1 - v0) * j / ny])
+    def vid(i, j): return j * (nx + 1) + i
+    for j in range(ny):
+        for i in range(nx):
+            a, b, c, d = vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)
+            F.append([a, b, c]); FT.append([a, b, c])
+            F.append([a, c, d]); FT.append([a, c, d])
+    return (np.array(V, float), np.array(VT, float),
+            np.array(F, dtype=object), np.array(FT, dtype=object))
+
+
+def test_legalize_pipeline_precanonicalizes_whole_negative_chart():
+    V, VT, F, FT = _grid_quad_chart(mirror=True)
+    g = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(g) == 1
+    r0 = inj.audit_faces(V, VT, F, FT, g[0], include_pairs=False)
+    assert r0['canonical_whole_island_mirrored'] is True and not _chart_legal(V, VT, F, FT, g[0]), r0
+    # 旧行为敏感性：直接进 repair 会把整岛镜像逐面修掉（fixed_single_faces>0 / charts 膨胀）
+    _, _, rep_raw = LG.repair_illegal_charts(V, VT, F, FT)
+    assert rep_raw['fixed_single_faces'] > 0 or rep_raw['charts_out'] > 1, rep_raw
+    out = LG.legalize_atlas_pipeline(V, VT, F, FT, padding=1, resolution=256, brute_force=False,
+                                     fill_grid_res=256, fill_pad_px=1, tri_half=0.02, tri_h=0.04)
+    L = out['log']; R = L['final_audit']
+    assert L['pre_canonicalize']['mirrored_charts'] == 1, L['pre_canonicalize']
+    assert L['repair']['bad_in'] == 0 and L['repair']['fixed_single_faces'] == 0, L['repair']
+    assert L['prepack']['charts'] == 1 and len(out['F']) == 8, (L['prepack'], len(out['F']))
+    assert R['audit_legal'] and R['whole_pairs'] == 0 and R['bad_charts'] == 0, R
+    print('OK legalize_pipeline_precanonicalizes_whole_negative_chart', L['pre_canonicalize'], L['repair'])
+
+
+def test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror():
+    # 共享顶点 A,C 的蝴蝶结四边形：一个三角正面积、一个负面积（局部混合翻面，总面积 0）
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    VT = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 0.1], [1.0, 1.0]], float)
+    FT = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    g = inj.chart_groups_from_corners(F, FT, [0, 1])
+    assert len(g) == 1
+    areas = []
+    for fi in range(2):
+        pts = VT[[int(t) for t in FT[fi]]]
+        areas.append((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1]) - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0]))
+    assert areas[0] > 0 and areas[1] < 0, areas
+    out = LG.legalize_atlas_pipeline(V, VT, F, FT, padding=1, resolution=256, brute_force=False,
+                                     fill_grid_res=256, fill_pad_px=1, tri_half=0.02, tri_h=0.04)
+    L = out['log']; R = L['final_audit']
+    assert L['pre_canonicalize']['mirrored_charts'] == 0, L['pre_canonicalize']
+    assert L['legalize']['bad_parents'] >= 1, L['legalize']
+    assert R['audit_legal'] and R['whole_pairs'] == 0 and R['bad_charts'] == 0 and len(out['F']) == 2, R
+    print('OK legalize_pipeline_repairs_mixed_flip_without_whole_mirror', L['legalize'])
+
+
+def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable():
+    # 两个独立 chart 占同一 UV 区域：A 负镜像、B 正常；A 回正后仍与 B 跨岛重叠，后续 pack/relocate 必须清掉
+    Va, VTa, Fa, FTa = _grid_quad_chart(mirror=True, u0=0.1, u1=0.5, v0=0.1, v1=0.5, xoff=0.0)
+    Vb, VTb, Fb, FTb = _grid_quad_chart(mirror=False, u0=0.1, u1=0.5, v0=0.1, v1=0.5, xoff=10.0)
+    na, nb = len(Va), len(Vb); nta = len(VTa)
+    V = np.vstack([Va, Vb])
+    VT = np.vstack([VTa, VTb])
+    F = np.array([list(r) for r in Fa] + [[int(x) + na for x in r] for r in Fb], dtype=object)
+    FT = np.array([list(r) for r in FTa] + [[int(x) + nta for x in r] for r in FTb], dtype=object)
+    out = LG.legalize_atlas_pipeline(V, VT, F, FT, padding=1, resolution=256, brute_force=False,
+                                     fill_grid_res=256, fill_pad_px=1, tri_half=0.02, tri_h=0.04)
+    L = out['log']; R = L['final_audit']
+    assert L['pre_canonicalize']['mirrored_charts'] == 1, L['pre_canonicalize']
+    assert R['audit_legal'] and R['whole_pairs'] == 0 and R['bad_charts'] == 0 and len(out['F']) == 16, R
+    charts1 = len(inj.chart_groups_from_corners(out['F'], out['FT'], list(range(len(out['F'])))))
+    out2 = LG.legalize_atlas_pipeline(out['V'], out['VT'], out['F'], out['FT'], padding=1, resolution=256,
+                                      brute_force=False, fill_grid_res=256, fill_pad_px=1,
+                                      tri_half=0.02, tri_h=0.04)
+    L2 = out2['log']; R2 = L2['final_audit']
+    charts2 = len(inj.chart_groups_from_corners(out2['F'], out2['FT'], list(range(len(out2['F'])))))
+    assert L2['pre_canonicalize']['mirrored_charts'] == 0, L2['pre_canonicalize']
+    assert R2['audit_legal'] and R2['whole_pairs'] == 0 and R2['bad_charts'] == 0, R2
+    assert charts2 <= charts1 + 1, (charts1, charts2)
+    print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
+
+
+CASES = [test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
          test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,

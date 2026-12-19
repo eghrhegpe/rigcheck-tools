@@ -1419,6 +1419,12 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
     zero3 = find_zero_area_triangles(ref_V, ref_F, area_tol=zero3_area_tol) if (ref_V is not None and ref_F is not None) else []
     log = dict(base=dict(F=base_F, V=base_V, zero3_faces_in_white=len(zero3)))
 
+    # 0) 入口契约：裸 xatlas 等候选常把整 chart 在 bbox 内镜像（整岛 signed area 为负）。
+    #    必须在 repair 前整体回正，否则逐面负面积会被当成单面非法拆成大量碎片。
+    _pre_groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    VT, _pre_mirrored = canonicalize_whole_negative_charts(V, VT, F, FT, groups=_pre_groups)
+    log['pre_canonicalize'] = dict(mirrored_charts=len(_pre_mirrored))
+
     # 1) exact audit + fast whole-atlas repair (spatial PCA split for large illegal charts,
     #    positive-area fix for negative/degenerate single faces); align V/VT for xatlas.
     if merge_same_parent_charts:
