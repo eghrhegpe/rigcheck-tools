@@ -83,6 +83,19 @@ class TestExitCode(_Base):
                 "if __name__ == '__main__':\n    for c in CASES:\n        c()\n")
         self.assertTrue(T.check_test_exit_code(self.root))
 
+    def test_main_calls_t_helpers_with_assert_is_clean(self):
+        # 2026-12-20：main() 里逐个调本文件 t_*（uv 4 件实测），t_* 内 assert 失败会抛 ⇒ rc≠0。
+        self._w("test_x.py",
+                "def t_ok():\n    assert True\n\ndef main():\n    t_ok()\n    print('PASS')\n"
+                "if __name__ == '__main__':\n    main()\n")
+        self.assertEqual(T.check_test_exit_code(self.root), [])
+
+    def test_main_calls_noop_helpers_still_reports(self):
+        self._w("test_x.py",
+                "def t_noop():\n    return None\n\ndef main():\n    t_noop()\n"
+                "if __name__ == '__main__':\n    main()\n")
+        self.assertTrue(T.check_test_exit_code(self.root))
+
     def test_unittest_main_is_clean(self):
         self._w("test_x.py",
                 "import unittest\nif __name__ == '__main__':\n    unittest.main()\n")

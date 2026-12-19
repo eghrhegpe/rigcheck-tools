@@ -33,29 +33,30 @@ def read_obj_uv(path):
     多边形扇形三角化；缺 vt 的角点记 (-1, -1)。
     """
     V, VT, F, FT = [], [], [], []
-    for line in open(path, encoding="utf-8", errors="ignore"):
-        if line.startswith("v "):
-            V.append([float(x) for x in line.split()[1:4]])
-        elif line.startswith("vt "):
-            VT.append([float(x) for x in line.split()[1:3]])
-        elif line.startswith("f "):
-            vs, ts = [], []
-            for tok in line.split()[1:]:
-                q = tok.split("/")
-                v = int(q[0])
-                vs.append(v if v > 0 else len(V) + v + 1)
-                if len(q) > 1 and q[1]:
-                    t = int(q[1])
-                    ts.append(t if t > 0 else len(VT) + t + 1)
-                else:
-                    ts.append(0)
-            if len(vs) == 3:
-                F.append(vs)
-                FT.append(ts)
-            elif len(vs) > 3:
-                for k in range(1, len(vs) - 1):
-                    F.append([vs[0], vs[k], vs[k + 1]])
-                    FT.append([ts[0], ts[k], ts[k + 1]])
+    with open(path, encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if line.startswith("v "):
+                V.append([float(x) for x in line.split()[1:4]])
+            elif line.startswith("vt "):
+                VT.append([float(x) for x in line.split()[1:3]])
+            elif line.startswith("f "):
+                vs, ts = [], []
+                for tok in line.split()[1:]:
+                    q = tok.split("/")
+                    v = int(q[0])
+                    vs.append(v if v > 0 else len(V) + v + 1)
+                    if len(q) > 1 and q[1]:
+                        t = int(q[1])
+                        ts.append(t if t > 0 else len(VT) + t + 1)
+                    else:
+                        ts.append(0)
+                if len(vs) == 3:
+                    F.append(vs)
+                    FT.append(ts)
+                elif len(vs) > 3:
+                    for k in range(1, len(vs) - 1):
+                        F.append([vs[0], vs[k], vs[k + 1]])
+                        FT.append([ts[0], ts[k], ts[k + 1]])
     V = np.array(V, float)
     VT = np.array(VT, float)
     F = np.array(F, int) - 1

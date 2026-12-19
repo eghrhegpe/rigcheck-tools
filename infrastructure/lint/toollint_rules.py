@@ -339,9 +339,28 @@ def _test_calls_exit(tree, main_block) -> bool:
     called.update(_case_funcs([main_block], main_body))
     # `if __name__ == "__main__": main()` 且 main() 内部再 `for fn in fns: fn()`（实测
     # test_uv_semantic_policy）：把 main 函数体也当作用例聚合作用域解析一层。
-    for st in tree.body:
-        if isinstance(st, ast.FunctionDef) and st.name in called:
-            called.update(_case_funcs([st], st.body))
+    # 2026-12-20：`main()` 里逐个调 `t_*()` 的常见写法（uv 新增 4 件）同样要把 main
+    # 可达的本文件函数并进 called；否则只看到 main 本身没 assert 而误报。
+    local_funcs = {st.name: st for st in tree.body if isinstance(st, ast.FunctionDef)}
+    frontier = set(called)
+    seen_calls = set()
+    while frontier:
+        fn_name = frontier.pop()
+        if fn_name in seen_calls:
+            continue
+        seen_calls.add(fn_name)
+        called.add(fn_name)
+        st = local_funcs.get(fn_name)
+        if st is None:
+            continue
+        called.update(_case_funcs([st], st.body))
+        for sub in fastast.walk(st):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
+                if sub.func.id in local_funcs and sub.func.id not in called:
+                    frontier.add(sub.func.id)
+                else:
+                    called.add(sub.func.id)
+            # 保持循环变量形态已进 called
     if not called:
         return False
     parents = {id(c): n for n in fastast.walk(tree) for c in ast.iter_child_nodes(n)}
