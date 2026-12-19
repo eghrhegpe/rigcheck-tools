@@ -132,7 +132,8 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     nd = needle_stats(VT, F, FT, res=res, aspect_levels=aspect_levels)
     out_faces = _out_of_canvas_faces(VT, F, FT, eps=eps) if canvas else 0
     max_frac = float(dor['dormant_max_frac'])
-    rescale = (math.sqrt(1.0 / max_frac) if max_frac > 0 else None)
+    # 枚举被截断时样本 max_frac 只是下界，给出的倍率会系统性偏大（误导为可放大），宁可不给。
+    rescale = (math.sqrt(1.0 / max_frac) if (max_frac > 0 and not dor['truncated']) else None)
 
     # 风险 chart 排行：flagged dormant 或 aspect>1000 针状面
     risky = []
@@ -191,7 +192,8 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     if dor['truncated']:
         reasons.append('休眠重叠枚举截断（truncated）：休眠对只是下界（>=%d）' % dor['dormant_pairs'])
     if dor['dormant_pairs'] > 0:
-        risk = ('不可再变换：均匀放大 %.3f× 就越过 area_tol' % rescale) if rescale else ''
+        risk = (('不可再变换：均匀放大 %.3f× 就越过 area_tol' % rescale) if rescale else
+                ('枚举截断：样本仅下界，无法给出安全倍率' if dor['truncated'] else ''))
         reasons.append('灰区/休眠重叠：%d 对（高危 %d 对 >%g×tol，跨 chart %d；最大 %.3f×tol）；%s'
                        % (dor['dormant_pairs'], dor['dormant_flagged'], flag_frac,
                           dor['dormant_cross_chart'], max_frac, risk))

@@ -80,6 +80,16 @@ def test_dormant_pair_is_warn_and_reports_flip_scale():
     assert any('不可再变换' in s for s in r['reasons']), r['reasons']
 
 
+def test_truncated_dormant_does_not_report_unsafe_rescale():
+    V, VT, F, FT = _dormant_pair_mesh()
+    r = SC.semantic_audit(V, VT, F, FT, res=1024, canvas=False, max_pairs=1)
+    assert r['dormant_truncated'] is True and r['dormant_pairs'] == 1
+    assert r['semantic_verdict'] == 'WARN', r['reasons']
+    assert r['rescalable_max_scale'] is None
+    assert any('枚举截断' in s for s in r['reasons']), r['reasons']
+    assert any('无法给出安全倍率' in s for s in r['reasons']), r['reasons']
+
+
 def test_out_of_canvas_is_fail():
     V, VT, F, FT = _two_squares()
     VT = VT + np.array([0.2, 0.0])
