@@ -41,6 +41,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import script_argv, read_json  # noqa: E402
 from paths_hash import sha16_file  # noqa: E402  文件摘要唯一实现
+from proc_io import write_json  # noqa: E402
 
 TOOL_REV = 1
 DEFAULT_HEAD_CENTER = (0.005, 0.026, 0.878)
@@ -565,8 +566,7 @@ def _print_summary(man):
 
 def _dump(obj, path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=2)
+    write_json(path, obj, indent=2)
 
 
 def _argv(argv):

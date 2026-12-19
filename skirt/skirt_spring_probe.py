@@ -32,6 +32,7 @@ from mathutils import Vector
 
 import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
 from units_contract import waist_z  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outd = argv[0], argv[1]
@@ -251,8 +252,7 @@ if pen_curve:
     _pk = max(pen_curve, key=lambda r: (r["n"], r["max_mm"]))
     print("SKIRT_PEN spring=%d peak_f=%d n=%d max=%.1fmm (step=%d)" % (
         SPRING, _pk["f"], _pk["n"], _pk["max_mm"], PEN_STEP))
-    with open(os.path.join(outd, "pen_%s.json" % TAG), "w", encoding="utf-8") as fh:
-        json.dump({"spring": SPRING, "deg": DEG, "peak": _pk, "curve": pen_curve}, fh, indent=1)
+    write_json(os.path.join(outd, "pen_%s.json" % TAG), {"spring": SPRING, "deg": DEG, "peak": _pk, "curve": pen_curve}, indent=1)
 
 # ── 动态穿模：保持帧上按 z 带×方位格比半径（腿在裙外 = 腿 r > 裙 r + 2mm）──
 if os.environ.get("POKE", "0") == "1":
@@ -461,11 +461,9 @@ if SHOTS:
             bpy.ops.render.render(write_still=True)
     print("SKIRT_SHOTS %s" % outd)
 if os.environ.get("TIPSJSON") == "1":
-    import json as _j
     _tj = os.path.join(outd, "tips_s%d.json" % SPRING)
-    with open(_tj + ".tmp", "w", encoding="utf-8") as fh:
-        _j.dump({"spring": SPRING, "deg": DEG, "frames": FRAMES,
-                 "tips": [{k: [round(float(x), 5) for x in v] for k, v in tf.items()} for tf in tips]}, fh)
+    write_json(_tj, {"spring": SPRING, "deg": DEG, "frames": FRAMES,
+                     "tips": [{k: [round(float(x), 5) for x in v] for k, v in tf.items()} for tf in tips]})
     print("TIPSJSON %s" % os.path.join(outd, "tips_s%d.json" % SPRING))
 if os.environ.get("DUMP_GEOM") == "1" and _legV:
     _npz = os.path.join(outd, "geom.npz")

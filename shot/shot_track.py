@@ -38,6 +38,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import shot_diff as D  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def load_entries(dir_path):
@@ -236,8 +237,7 @@ def main(argv=None) -> int:
     res = compare_dirs(a.new, a.prev, a.heatmap_dir, a.same_frame_px, a.over)
     print(text(res))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(a.json, res, indent=1)
         print("JSON", a.json)
     return 0 if res["counts"]["pairs"] else 4
 

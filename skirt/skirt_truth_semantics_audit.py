@@ -29,6 +29,7 @@ import skirt_pen_core as core  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
 import skirt_truth_tags as T  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_truth_semantics/1"
 QUALITY_RADIUS_MM = 25.0
@@ -215,8 +216,7 @@ def main(argv):
                       "surface_crossing_none": sum(1 for r in audit if r["truth_tags"]["surface_crossing"] is None),
                       "deep_interior_true": sum(1 for r in audit if r["truth_tags"]["deep_interior"] is True),
                       "unclassified": sum(1 for r in audit if r["truth_class"] == T.UNCLASSIFIED)}}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("TRUTH_SEMANTICS %s region=%s points=%d depth_max_delta=%.3fmm" % (
         a.out, a.region, len(audit), doc["depth_consistency"]["max_abs_delta_mm"] or 0.0))
     for r in audit:

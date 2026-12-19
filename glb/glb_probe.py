@@ -44,6 +44,7 @@ sys.path.insert(0, HERE)
 from rigcheck_util import argv_after_ddash, sha256_of  # noqa: E402
 import registry  # noqa: E402  （分层后脚本路径唯一入口：anim_probe 已迁入 anim/ 族，不许拼 HERE）
 import riglib  # noqa: E402  （导入收口：工厂重置+按扩展名分发唯一实现，2026-12-02）
+from proc_io import write_json  # noqa: E402
 
 
 def spring_joint_names(glb):
@@ -129,8 +130,7 @@ def main():
         d["measured_from"] = "glb"
         if not d.get("blend"):
             d["blend"] = glb
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=1)
+        write_json(out, d, indent=1)
         print(f"FINGERPRINT src_sha256={d['src_sha256']} tool_rev={d['tool_rev']}")
     except (OSError, ValueError) as e:
         print(f"WARN 指纹补写失败（探针读数本身不受影响）：{e}", file=sys.stderr)

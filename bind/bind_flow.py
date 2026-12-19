@@ -151,6 +151,7 @@ def _run_split_contract(blend_path, out_json, src=""):
 from rig import rig_profile as rp    # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 BIND_FLOW_REV = 1
 
@@ -555,8 +556,7 @@ def main(argv=None) -> int:
         print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
 
     mp = os.path.join(work, "manifest.json")
-    with open(mp, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    write_json(mp, manifest, indent=1)
     print(f"FLOW manifest -> {mp}")
     print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
     views = flow_args.views_enabled(o)

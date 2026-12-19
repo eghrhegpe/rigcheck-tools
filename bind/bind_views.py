@@ -73,6 +73,7 @@ _sd = _os.path.dirname(_os.path.abspath(__file__))
 if _sd not in _sys.path:
     _sys.path.insert(0, _sd)
 from hair.hair_cross import penetration as _penetration  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def preset_states(preset):
@@ -873,8 +874,7 @@ def main(argv=None) -> int:
               % (_unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
 
     idx = os.path.join(outdir, "%s_index.json" % tag)
-    with open(idx, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(idx, doc, indent=1)
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)

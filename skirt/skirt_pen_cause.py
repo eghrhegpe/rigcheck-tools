@@ -26,6 +26,8 @@ import sys
 
 import bpy
 from mathutils import Quaternion, Vector
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def _boot(blend):
@@ -260,8 +262,7 @@ def main(argv=None):
     _reset(L.arm)
     print("CAUSE " + json.dumps(out, ensure_ascii=False))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False, indent=1)
+        write_json(a.out, out, indent=1)
     return 0
 
 

@@ -40,6 +40,7 @@ from core.pose import pose_hinge
 
 import rigcheck_util as ru
 import skirt_metrics as SM
+from proc_io import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if len(argv) < 2:
@@ -129,8 +130,7 @@ over = [k for k, v in rows.items() if v["edge_max_mm"] > GATE]
 res["verdict"] = "FAIL" if over else "PASS"
 res["over_cases"] = over
 os.makedirs(os.path.dirname(os.path.abspath(OUT)) or ".", exist_ok=True)
-with open(OUT, "w", encoding="utf-8") as f:
-    json.dump(res, f, ensure_ascii=False, indent=1)
+write_json(OUT, res, indent=1)
 print("RESULT", json.dumps({k: res[k] for k in ("src", "gate_mm", "max_influences", "verdict", "over_cases")},
                            ensure_ascii=False))
 if STRICT and over:

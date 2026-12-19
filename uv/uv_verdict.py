@@ -38,6 +38,7 @@ from mesh import mesh_guard
 import uv_seam_metrics as M
 import uv_swap_core
 import uv_topology as TOPO
+from proc_io import write_json  # noqa: E402
 
 P95_MAX = getattr(mesh_guard, "P95_MAX", 1.30)
 ABS_P999_MAX = getattr(mesh_guard, "ABS_P999_MAX", 3.0)
@@ -229,13 +230,10 @@ def main(argv=None):
                  100 * d.get("above110", 0)))
         if args.json:
             rows_dens = d
-            with open(args.json + ".dens.json", "w", encoding="utf-8") as fh:
-                json.dump(rows_dens, fh, ensure_ascii=False, indent=1)
+            write_json(args.json + ".dens.json", rows_dens, indent=1)
 
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump([{"name": n, **r} for n, r in rows], fh,
-                      ensure_ascii=False, indent=1)
+        write_json(args.json, [{"name": n, **r} for n, r in rows], indent=1)
         print("UVDEC json=%s" % args.json)
     if args.md:
         lines = ["| 件 | 档 | 片 | 缝/√A | 可见/√A | p95 | p99 | 密度 p5 | 翻面 | 依据 |",

@@ -68,6 +68,7 @@ except ModuleNotFoundError:      # 纯判据单测（系统 python）
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 from rig import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
+from proc_io import write_json  # noqa: E402
 
 GATE_REV = 4
 DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
@@ -1548,8 +1549,7 @@ def main(argv=None) -> int:
                        "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}
                                      for nm, sh, n in sorted(dom_bad, key=lambda x: -x[2])[:10]]},
                "verdict": "FAIL" if fail else "OK"}
-        with open(o["json"], "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
+        write_json(o["json"], doc, indent=1)
         if not quiet:
             print("GATE json -> %s" % o["json"])
     return 1 if fail else 0

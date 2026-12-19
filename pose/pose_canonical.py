@@ -48,6 +48,7 @@ import facing as F                            # noqa: E402
 import pose_hash as PH                        # noqa: E402
 from core import pose as CP                   # noqa: E402
 import limits as LIM
+from proc_io import write_json  # noqa: E402
 
 UP = Vector((0.0, 0.0, 1.0))
 
@@ -352,8 +353,7 @@ def main(argv):
            "facing": fi["facing"], "facing_vec": fi["facing_vec"],
            "facing_spec_ok": fi.get("facing_spec_ok"), "roles": bones, "poses": rows}
     if a.out:
-        with open(os.path.join(a.out, "pose_canonical.json"), "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
+        write_json(os.path.join(a.out, "pose_canonical.json"), doc, indent=1)
     if a.write_golden:
         out = {"asset": os.path.basename(bpy.data.filepath), "facing": fi["facing"], "poses": {}}
         for r in rows:
@@ -365,8 +365,7 @@ def main(argv):
                 if isinstance(sv, dict) and sv.get("max_mm") is not None:
                     g[grp] = sv["max_mm"]
             out["poses"][r["name"]] = g
-        with open(a.write_golden, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(a.write_golden, out, indent=1)
         print("POSE_CANONICAL GOLDEN_WRITTEN %s" % a.write_golden)
     print("POSE_CANONICAL SUMMARY poses=%d fail=%d facing=%s" % (len(rows), bad, fi["facing"]))
     return 1 if bad else 0

@@ -24,6 +24,7 @@ os.makedirs(OUTDIR, exist_ok=True)
 import bpy
 import bmesh
 import mathutils
+from proc_io import write_json  # noqa: E402
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.obj_import(filepath=OBJ)
@@ -100,6 +101,5 @@ export(body, body_path)
 
 res = {"src": os.path.basename(OBJ), "cut_frac": CUT, "cut_at_blender_z": round(z_cut, 4),
        "head": stats(head_path), "body": stats(body_path)}
-with open(os.path.join(OUTDIR, "cut_stats.json"), "w", encoding="utf-8") as f:
-    json.dump(res, f, ensure_ascii=False, indent=1)
+write_json(os.path.join(OUTDIR, "cut_stats.json"), res, indent=1)
 print(json.dumps(res, ensure_ascii=False))

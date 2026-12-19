@@ -16,6 +16,7 @@ import bpy
 
 import bindlab  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 o = parse_kv_argv()
 arm = max([x for x in bpy.data.objects if x.type == "ARMATURE"], key=lambda x: len(x.data.bones))
@@ -27,7 +28,6 @@ out = dict(file=bpy.data.filepath.split("/")[-1], gate=g,
            verts=cov["verts"], unweighted_pct=cov["unweighted_pct"],
            thin_bones=cov["thin_bones"], weak_bones=cov["weak_bones"], per_bone=cov["per_bone"])
 if o.get("json"):
-    with open(o["json"], "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    write_json(o["json"], out, indent=1)
 print("BINDCOV " + json.dumps({k: out[k] for k in ("file", "gate", "verts", "unweighted_pct",
                                                    "thin_bones", "weak_bones")}, ensure_ascii=False))

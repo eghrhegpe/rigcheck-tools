@@ -31,6 +31,7 @@ import skirt_pen_core as core  # noqa: E402
 import skirt_event_identity as EID  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_surface_event/1"
 EVENT_SCOPE_MM = 120.0      # 只提取冻结深埋点附近的边（性能与关注域）
@@ -232,8 +233,7 @@ def main(argv):
            "points": clusters,
            "note": ("事件位置来自边与人体三角面的真实交点，未把深埋顶点投影到表面；"
                     "跨多条边的同一处穿越按 dedup_mm 聚类")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("EVENTS %s raw=%d events=%d rev=%s" % (a.out, len(raw), len(clusters), doc["algorithm_revision"]))
     for c in clusters:
         print("  %s pos=%s dep=%.1f src=%d near=%s" % (

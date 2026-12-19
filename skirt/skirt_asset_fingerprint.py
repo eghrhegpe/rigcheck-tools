@@ -27,6 +27,7 @@ from proc_io import json_sha256  # noqa: E402
 
 from skirt_name_override import parse_argv  # noqa: E402
 from paths_hash import sha256_file, text_digest  # noqa: E402  摘要唯一实现
+from proc_io import write_json  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _TAG, _KV = parse_argv(ARGV, ("--objs", "--legs", "--out"))
@@ -87,8 +88,7 @@ def main():
     }
     p = OPTS["--out"]
     if p:
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(p, out, indent=1)
     print("FINGERPRINT " + json.dumps({"asset": rel, "mesh_fingerprint": out["mesh_fingerprint"],
                                        "file_sha256": out["file_sha256"][:16],
                                        "source_geometry_id": src}, ensure_ascii=False))

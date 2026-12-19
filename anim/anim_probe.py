@@ -37,6 +37,7 @@ ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩�
 # 而不是资产自己的 T-pose。判据用 matrix_basis（与 rotation_mode 无关），
 # 因为 glTF 导入的骨一律 QUATERNION，读 rotation_euler 会永远读到 0。
 from mathutils import Matrix as _M  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 _ANIM_EPS = 1e-4        # matrix_basis 偏离单位矩阵的相对阈值（≈0.1mm/1m）
 
@@ -167,8 +168,7 @@ def main():
                # 是 asset.json 的 checks.anim_probe.tool_rev。
                tool_rev=ANIM_PROBE_REV,
                poses_run=len(res), frames=res, edge_summary=edge_summary)
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(rep, fh, ensure_ascii=False, indent=1)
+    write_json(out, rep, indent=1)
     print("report →", out)
     return 0
 

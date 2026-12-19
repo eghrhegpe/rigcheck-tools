@@ -40,6 +40,7 @@ import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import shotlib as S  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 ensure_utf8_stdio()
 OPT = parse_kv_argv()
@@ -147,8 +148,7 @@ def main():
     doc = {"schema_rev": REV, "tool_rev": REV, "blend": os.path.abspath(bpy.data.filepath or ""),
            "blend_sha": file_digest(bpy.data.filepath, "sha256", short=12) if bpy.data.filepath else None,
            "skeleton_s0": s0, "verdict": verdict, "parts": rows}
-    with open(os.path.join(OUT, "priority.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(OUT, "priority.json"), doc, indent=1)
 
     print("PRIORITY s0=%s verdict=%s parts=%d" % (
         "OK" if s0.get("ok") else ("BLOCKED" if s0 else "NO_SILH"), verdict, len(rows)))

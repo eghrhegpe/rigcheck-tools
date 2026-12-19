@@ -124,10 +124,51 @@ def scan_atomic_replace():
     return bad
 
 
+# ── json.dump 直写：活跃代码一律走 proc_io.write_json（唯一原子 JSON 落盘）
+JSON_DUMP_SKIP_DIRS = {"tests", "reports", "archive", "probes", "probe", "legacy", "papers",
+                       "b1probe", "__pycache__", ".gate_cache", "node_modules"}
+JSON_DUMP_ALLOW = {
+    "proc_io.py",            # write_json 唯一实现内部
+    "pose/pose_pair_delta.py",  # open("x") 独占创建语义：目标已存在必须报错，write_json 走 replace 会覆盖
+}
+
+
+def scan_json_dump_calls():
+    bad = []
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if (rel in JSON_DUMP_ALLOW or rel in EXCLUDE_FILES
+                or set(rel.split("/")[:-1]) & JSON_DUMP_SKIP_DIRS):
+            continue
+        try:
+            src = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if ".dump(" not in src:
+            continue
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        aliases = {"json"}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    if a.name == "json":
+                        aliases.add(a.asname or "json")
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "dump" and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in aliases):
+                bad.append(f"{rel}:{node.lineno} json.dump(...) 直写盘（用 proc_io.write_json）")
+    return bad
+
+
 bad = scan()
 bad += scan_atomic_replace()
+bad += scan_json_dump_calls()
 if bad:
     for line in bad:
         print("BAD", line)
     sys.exit(1)
-print("json write unified 0 处手写；原子替换 0 处自造")
+print("json write unified 0 处手写；原子替换 0 处自造；json.dump 直写 0 处")

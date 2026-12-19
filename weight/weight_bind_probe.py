@@ -31,6 +31,7 @@ from core.xform import world_rot  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
 from pose import pose_util    # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 MIN_MM = 2.0
 
@@ -211,8 +212,7 @@ def main():
 
     data = {"asset": o["asset"], "blend_hygiene": hygiene, "glb_hygiene": g_hyg,
             "min_edge_mm": MIN_MM, "poses": rows}
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+    write_json(out, data, indent=1)
     for r in rows:
         if r.get("missing"):
             continue

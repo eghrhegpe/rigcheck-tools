@@ -21,7 +21,6 @@
   - 只读：不改权重、不存 blend、不动 action。
   - `--poses` 用 `;` 分状态、`+` 拼多骨、`骨:轴:度`（轴只认 x/y/z）。
 """
-import json
 import os
 import sys
 
@@ -36,6 +35,7 @@ import shotlib as SL                  # noqa: E402  出图清单（blend/机位/
 import riglib  # noqa: E402
 from rig import rig_profile as rp
 import palette_util as pu  # noqa: E402
+from proc_io import write_json  # noqa: E402
 import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
@@ -142,8 +142,7 @@ def _paint_heat(objs, rest, thresh=None, fixed_max=None):
 
 def _dump_heat(outdir, tag, heat_json) -> None:
     jp = os.path.join(outdir, f"{tag}_heat.json")
-    with open(jp, "w", encoding="utf-8") as f:
-        json.dump(heat_json, f, ensure_ascii=False, indent=1)
+    write_json(jp, heat_json, indent=1)
     print(f"JSON {jp}")
 
 
@@ -409,10 +408,9 @@ def main(argv=None) -> int:
 
     if auto:
         jp = os.path.join(outdir, f"{tag}_colors.json")
-        with open(jp, "w", encoding="utf-8") as f:
-            _vc = {m.name: len(m.data.vertices) for m in meshes}
-            json.dump({k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
-                       for k, v in sorted(colors.items())}, f, ensure_ascii=False, indent=1)
+        _vc = {m.name: len(m.data.vertices) for m in meshes}
+        write_json(jp, {k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
+                        for k, v in sorted(colors.items())}, indent=1)
         print(f"JSON {jp}（{len(colors)} 件颜色）")
         # 图例工具 `legend_render.py` 已于 2026-12-08 退役（零调用方）；本工具的 bpy 文字版照旧可用
         if str(o.get("legend", "0")).strip().lower() not in ("0", "off", "false", "no"):

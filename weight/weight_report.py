@@ -11,6 +11,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from datetime import datetime
+from proc_io import write_json  # noqa: E402
 
 
 def payload(*, mesh, verts, deform_bones, pairs, conflict_edges, conflict_verts,
@@ -28,6 +29,5 @@ def payload(*, mesh, verts, deform_bones, pairs, conflict_edges, conflict_verts,
 
 def write(path, doc):
     import json
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(path, doc, indent=1)
     return path

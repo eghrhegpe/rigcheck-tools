@@ -25,6 +25,7 @@ from proc_io import json_sha16 as digest, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 A_KEYS = ((1, 0.0), (12, 0.0), (34, 1.0), (52, 1.0), (60, 0.0))  # 幅值位由 --angle 乘上去
 
@@ -112,8 +113,7 @@ def main(argv):
         "proxy_geometry_digest": digest(geom_payload),
         "proxy_radius_revision": digest({c["id"]: c["radius_m"] for c in prox if c["type"] == "capsule"}),
     }
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, out, indent=1)
     print("POSED_SPEC %s frame=%d angle=%.3f pose=%s geom=%s" % (
         a.out, a.frame, a_f, out["pose_binding"]["pose_transform_digest"],
         out["pose_binding"]["proxy_geometry_digest"]))

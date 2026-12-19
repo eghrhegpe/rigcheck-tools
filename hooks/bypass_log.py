@@ -22,10 +22,9 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, git_status, git_argv  # noqa: E402
+from proc_io import read_json, git_status, git_argv, write_json  # noqa: E402
 
 import argparse
-import json
 import os
 import sys
 import tempfile
@@ -176,10 +175,8 @@ def do_pre(root, log, session=""):
                     os.unlink(old)
             except FileNotFoundError:
                 continue
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=gitdir, delete=False) as fp:
-        json.dump(dict(head=head, parents=parents, tree=tree, ts=now, session=session,
-                       gate_off=offs, staged=len(staged.splitlines())), fp)
-    os.replace(fp.name, path)
+    write_json(path, dict(head=head, parents=parents, tree=tree, ts=now, session=session,
+                          gate_off=offs, staged=len(staged.splitlines())))
     return 0
 
 

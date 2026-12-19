@@ -23,6 +23,7 @@ from proc_io import json_sha16 as digest, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_mesh_proxy_candidates/1"
 BAND_MM = 60.0
@@ -144,8 +145,7 @@ def main(argv):
                                         "uv_face_count": len(B_faces), "vertex_count": len(B_verts)}},
            "note": ("开放补片没有闭合体语义：只声明表面邻近查询，不许事后加体积判定；"
                     "deep_interior 能力一律 UNSUPPORTED_CAPABILITY")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("MESH_CANDIDATES %s A=%dv/%df B=%dv/%df" % (
         a.out, len(A_verts), len(A_faces), len(B_verts), len(B_faces)))
     for k, c in doc["candidates"].items():

@@ -17,6 +17,7 @@ import numpy as np
 
 import skirt_proxy_coverage as C
 import skirt_mesh_proxy_eval as M
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_negative_scope_eval/1"
 TOL_MM = 10.0
@@ -113,8 +114,7 @@ def main(argv=None):
                for kind, v in block(uncertain).items()} if uncertain else None,
            "note": ("误覆盖率 = 误命中 / 确认负样本；微平均、宏平均（等权区域）、面积加权三条口径同时给；"
                     "原始顶点级与 20mm 去重级分开，避免顶点密度当独立样本数")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("NEG_SCOPE_EVAL %s confirmed=%d uncertain=%d unclassified_rate=%s" % (
         a.out, len(confirmed), len(uncertain), doc["negatives"]["unclassified_rate"]))
     for kind, v in doc["families"].items():

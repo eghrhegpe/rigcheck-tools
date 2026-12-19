@@ -27,6 +27,7 @@ from proc_io import json_sha16 as digest, read_json  # noqa: E402
 import skirt_pen_core as core  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_negative_scope_set/1"
 REGION_RULE = "rest_pose_anatomical_band/thigh_head=hip,thigh_tail=knee,shin_tail=ankle"
@@ -170,8 +171,7 @@ def main(argv):
                         "depth_mm": r["depth_mm"]} for r in kept],
            "note": ("负样本真值只用人体系几何（depth 与到表面距离），不看代理命中也不看事件邻域；"
                     "20mm 栅格去重 + 顶点面积权重对冲采样密度偏差；权重方案先于代理结果冻结")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("NEG_SCOPE %s raw=%d kept=%d rev=%s" % (a.out, raw, len(kept), doc["rule_revision"]))
     print("  raw", doc["counts_raw"])
     print("  dedup", doc["counts_dedup"], "regions", doc["region_counts_dedup"])

@@ -19,6 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 import limits as LIM
+from proc_io import write_json  # noqa: E402
 
 try:
     import bpy
@@ -151,8 +152,7 @@ def main(argv=None):
         g.get(".03", (0.0, 0.0))[0], res["grasp_ratio"]))
     jp = o.get("json")
     if jp:
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(jp, res, indent=1)
     return 0 if res["verdict"].startswith("OK") else 1
 
 

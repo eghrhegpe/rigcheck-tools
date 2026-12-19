@@ -27,6 +27,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import body_meter_core as C  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def load_set(kind, path, only=None):
@@ -241,8 +242,7 @@ def main():
     out = {"band": a.band, "q": a.q, "sets": sets, "compare": cmp, "compares": cmps}
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(a.json, out, indent=1)
         print("METER JSON", a.json)
     if a.md:
         os.makedirs(os.path.dirname(os.path.abspath(a.md)), exist_ok=True)

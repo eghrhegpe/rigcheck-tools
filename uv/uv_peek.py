@@ -26,6 +26,7 @@ from collections import defaultdict
 
 import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现，R16-F6；sha256_of 源件指纹）
 from mesh.mesh_topo import list_union_find, union_find  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 # 判据版本（docs/720 freshness 口径，与 part_peek.TOOL_REV 同型单源）：
 # 改判据/加字段时 +1，variant_select 靠它判「读数口径是不是现行的」——
@@ -441,8 +442,7 @@ def main(path, json_out=None):
 
 def _write_json(out, rep):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(rep, f, ensure_ascii=False, indent=1)
+    write_json(out, rep, indent=1)
     print("json → " + out)
 
 

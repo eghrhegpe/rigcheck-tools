@@ -29,6 +29,7 @@ from core.xform import world_rot  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
 from pose import pose_util    # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def parse_argv():
@@ -132,8 +133,7 @@ def main():
                           "l1_mean": round(float(np.mean(chg)), 3),
                           "l1_max": round(float(np.max(chg)), 3)},
             "poses": rows}
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+    write_json(out, data, indent=1)
     for r in rows:
         if r.get("missing"):
             print("WBFIX %-17s 缺骨" % r["bone"]); continue

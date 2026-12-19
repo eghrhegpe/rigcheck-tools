@@ -33,6 +33,7 @@ import sys
 import tempfile
 
 import numpy as np
+from proc_io import write_json  # noqa: E402
 
 
 # ------------------------------------------------------------------ 局部网格与边界
@@ -361,10 +362,9 @@ def run_blender_lscm_unwrap(verts, faces, seams, out_obj, method="ANGLE_BASED",
     with tempfile.TemporaryDirectory(prefix="uvsem_seam_") as td:
         inp = os.path.join(td, "in.json")
         scr = os.path.join(td, "lscm.py")
-        with open(inp, "w", encoding="utf-8") as fh:
-            json.dump({"verts": [[float(x) for x in p] for p in verts],
+        write_json(inp, {"verts": [[float(x) for x in p] for p in verts],
                        "faces": [[int(x) for x in f] for f in faces],
-                       "seams": [[int(a), int(b)] for a, b in seams]}, fh)
+                       "seams": [[int(a), int(b)] for a, b in seams]})
         with open(scr, "w", encoding="utf-8") as fh:
             fh.write(_BLENDER_LSCM_SCRIPT)
         cmd = blender_argv(blender, scr, inp, out_obj, method, str(margin), "1" if pack else "0", "1" if pack_rotate else "0", factory_startup=True, exit_code="1", python_flag='--python')

@@ -8,6 +8,7 @@ import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
 import json
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_event_metrics/1"
 SENS = ("5mm", "10mm", "20mm")
@@ -62,8 +63,7 @@ def main(argv=None):
            "families": fams,
            "note": ("膝部事件 Recall = 命中且 ELIGIBLE / 全部 ELIGIBLE；"
                     "范围外与未分类单列；全场景 recall 仅参考，不用于评价膝带局部代理")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("EVENT_METRICS %s eligible=%d out=%d unclassified=%d" % (
         a.out, len(eligible), len(out_of_scope), len(unclassified)))
     for n, f in fams.items():

@@ -29,6 +29,7 @@ import bpy
 import bmesh
 
 from weld_remap import round4_remap_obj  # noqa: E402  焊映射纯逻辑（round4，docs/1069）
+from proc_io import write_json  # noqa: E402
 
 TOOL_REV = 2
 
@@ -123,8 +124,7 @@ def main():
     man = dict(tool="uv_weld_pack", rev=TOOL_REV, src=a["dir"], weld="round4",
                margin=a["margin"], rotate=a["rotate"], mode=a["mode"], groups=recs)
     mp = os.path.join(a["outdir"], "weld_pack_manifest.json")
-    with open(mp, "w", encoding="utf-8") as f:
-        json.dump(man, f, ensure_ascii=False, indent=1)
+    write_json(mp, man, indent=1)
     print("manifest →", mp)
 
 

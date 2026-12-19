@@ -35,6 +35,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_swap_core
+from proc_io import write_json  # noqa: E402
 
 # 判「是不是真开口」只看环**围住的面积**占壳表面积的比例——不是周长，也不是边数。
 # 这批件的边界几乎全是发梢锯齿：周长可以很长（锯齿来回走），围住的面积却接近零。
@@ -298,8 +299,7 @@ def main(argv=None):
                      s["open_u"], s["nonmanifold_edges"], s["bowtie_verts"],
                      "None" if s["genus_formula"] is None else "%d" % s["genus_formula"]))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(out if len(out) > 1 else out[0], fh, ensure_ascii=False, indent=1)
+        write_json(args.json, out if len(out) > 1 else out[0], indent=1)
         print("TOPO json=%s" % args.json)
     return 0
 

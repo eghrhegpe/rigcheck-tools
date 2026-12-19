@@ -1098,8 +1098,7 @@ def cmd_route(a) -> int:
     out = diagnose(doc, leaves=a.leaves)
     print("ROUTE " + _json.dumps(out, ensure_ascii=False))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
-            _json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(a.out, out, indent=1)
     return 2 if out["escalate"] else 0
 
 

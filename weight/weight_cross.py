@@ -96,6 +96,7 @@ def geo_dijkstra(n_vert, edges, seeds, coords):
 
 
 import limits as LIM  # noqa: E402  判据外置：界在 criteria/weight_cross.json
+from proc_io import write_json  # noqa: E402
 
 _STEP_P95_MAX = LIM.param("weight_cross", "step_p95_max")   # 界外置（2026-12-12），默认值不再写死在签名里
 _FAM_W_MIN = LIM.param("weight_cross", "fam_w_min")
@@ -414,8 +415,7 @@ def main(argv=None):
         ("｜" + json.dumps(res["pairs"], ensure_ascii=False)) if res["pairs"] else ""))
     jp = o.get("json")
     if jp:
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(jp, res, indent=1)
         print("WEIGHT_CROSS json -> " + jp)
     return 0 if (res.get("verdict_after") or res["verdict_before"]) == "PASS" else 1
 

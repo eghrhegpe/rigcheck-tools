@@ -106,6 +106,7 @@ def contact_sheet(paths, out_png, cols=4):
 
 # —— 以下需要 bpy ——
 from core.eval import world_co32 as _co
+from proc_io import write_json  # noqa: E402
 
 
 def _hand_verts(m, bone):
@@ -269,8 +270,7 @@ def main(argv=None):
                  ", ".join(os.path.basename(v) for v in r["sheets"].values() if v)))
     jp = o.get("json")
     if jp:
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(jp, res, indent=1)
         print("HAND json -> %s" % jp)
     return 0
 

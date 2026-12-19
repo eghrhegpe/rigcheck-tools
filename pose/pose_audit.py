@@ -23,6 +23,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys
+from proc_io import write_json  # noqa: E402
 
 
 T_PITCH = 10.0
@@ -109,8 +110,7 @@ def main(argv):
         else:
             print(f"AUDIT {r['verdict']:9s} {r['file']:52s}")
     if out_json:
-        with open(out_json, "w", encoding="utf-8") as f:
-            json.dump(rows, f, ensure_ascii=False, indent=1)
+        write_json(out_json, rows, indent=1)
     bad = [r for r in rows if r["verdict"] in ("NONCANON", "NO_ARM", "BONES?")]
     print(f"AUDIT_SUMMARY total={len(rows)} noncanon={len(bad)}")
     return 1 if bad else 0

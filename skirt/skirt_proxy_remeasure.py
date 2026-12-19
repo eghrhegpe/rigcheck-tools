@@ -21,6 +21,7 @@ from proc_io import json_sha16 as digest, read_json  # noqa: E402
 import json
 
 import skirt_proxy_coverage as C
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_proxy_coverage/3"
 VALIDITY_SCHEMA = "skirt_measurement_validity/1"
@@ -160,8 +161,7 @@ def main(argv=None):
             "knee_proxy_research": "APPROVED_RESEARCH_ONLY", "knee_proxy_integration": "NOT_APPROVED",
         },
     }
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
 
     def flat(d):
         return {("%s/%s" % (r, p)): (None if v is None else round(v, 3))

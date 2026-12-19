@@ -30,6 +30,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_peek
+from proc_io import write_json  # noqa: E402
 
 
 def load_obj(path):
@@ -147,8 +148,7 @@ def main(argv=None):
               % (r["file"], r["charts"], r["uv_area_frac"] * 100,
                  r["compactness_wmed"], r["fill_wmed"], r["elong_wmed"]))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(rows, fh, ensure_ascii=False, indent=1)
+        write_json(args.json, rows, indent=1)
     return 0
 
 

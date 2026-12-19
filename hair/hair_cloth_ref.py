@@ -20,6 +20,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 from core.topo import components_map   # 并查集唯一实现（2026-12-14 收编）
+from proc_io import write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -161,8 +162,7 @@ def main():
         if f % 25 == 0:
             print("REF frame %d p=(%.3f,%.3f,%.3f)" % (f, p.x, p.y, p.z))
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump({"mode": mode, "tip": tip, "traj": traj}, fh)
+    write_json(out, {"mode": mode, "tip": tip, "traj": traj})
     print("REF_SAVED", out, len(traj))
     return 0
 

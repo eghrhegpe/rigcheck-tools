@@ -38,6 +38,7 @@ import sys
 import shot_track as T  # noqa: E402
 from paths_hash import sha256_file as _sha256  # noqa: E402  文件摘要唯一实现
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 DEFAULT_STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "shots_baseline")
 RC_OK, RC_DIFF, RC_BAD_BASE, RC_NO_PAIRS = 0, 1, 2, 4
@@ -116,8 +117,7 @@ def accept(shots, name, store=DEFAULT_STORE, force=False, note="", guard=True):
             "created": _dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
             "source_dir": os.path.abspath(shots), "blend": blend, "note": note or "",
             "frames": frames}
-    with open(os.path.join(src, "baseline.json"), "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, ensure_ascii=False, indent=1)
+    write_json(os.path.join(src, "baseline.json"), meta, indent=1)
     return {"ok": True, "path": src, "frames": len(frames)}
 
 
@@ -271,13 +271,11 @@ def main(argv=None) -> int:
     if res.get("error"):
         print("BASELINE %s：%s" % (name, res.get("message")))
         if ns.json:
-            with open(ns.json, "w", encoding="utf-8") as fh:
-                json.dump(res, fh, ensure_ascii=False, indent=1)
+            write_json(ns.json, res, indent=1)
         return RC_BAD_BASE if res["error"] in ("no_baseline", "baseline_tampered") else RC_NO_PAIRS
     print(text(res))
     if ns.json:
-        with open(ns.json, "w", encoding="utf-8") as fh:
-            json.dump(res, fh, ensure_ascii=False, indent=1)
+        write_json(ns.json, res, indent=1)
         print("JSON", ns.json)
     if getattr(ns, "selfcheck", False):
         sc, sc_text = cross_view(ns.shots)

@@ -22,6 +22,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
+from proc_io import write_json  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -101,8 +102,7 @@ def main():
              r["over4"], r["sum_ne1"], r["zero"], r["unbound"], r["badname"],
              r["sum_range"][0], r["sum_range"][1]))
     if o["out"]:
-        with open(o["out"], "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(o["out"], r, indent=1)
 
 
 if __name__ == "__main__":

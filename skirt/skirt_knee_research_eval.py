@@ -18,6 +18,7 @@ import json
 import math
 
 import skirt_proxy_coverage as C
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_knee_candidate_eval/1"
 OUT_OF_SCOPE = ("waist", "thigh", "hip")
@@ -116,8 +117,7 @@ def main(argv=None):
            "verdict_rule": ("任何候选只要把膝部 recall 从 0 提上去、同时把 waist/thigh/hip 误覆盖推高，"
                             "就不能算改进；radius 口径敏感性（p50）只用于判断 P90 是否被异常宽顶点抬高"),
            "note": "研究副本，不接求解器、不改基线；正式接入需单独批准"}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("KNEE_EVAL %s base_vol=%.0fmm3" % (a.out, base_vol))
     for tag, r in rows.items():
         print("  %-34s knee=%s total=%s r=%s extraFP=%s vol+%s%% cross=%s" % (

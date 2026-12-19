@@ -44,6 +44,7 @@ rigcheck_util.ensure_utf8_stdio()  # Windows 直跑控制台编码兜底（docs/
 
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 TOOL_REV = 1
 
@@ -420,8 +421,7 @@ def main():
         print("  … 共 %d 壳，完整表见 JSON" % len(rows))
 
     if json_out:
-        with open(json_out, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(json_out, out, indent=1)
         print("json →", json_out)
     return 0
 

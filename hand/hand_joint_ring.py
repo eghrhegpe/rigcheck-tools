@@ -17,6 +17,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
+from proc_io import write_json  # noqa: E402
 
 try:
     import bpy
@@ -148,8 +149,7 @@ def main(argv=None):
         res["saved"] = os.path.abspath(sp)
     jp = o.get("json")
     if jp:
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(jp, res, indent=1)
     return 0 if res["verdict"] == "PASS" else 1
 
 
