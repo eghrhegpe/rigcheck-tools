@@ -15,12 +15,14 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 from infrastructure.ci import testrun as T  # noqa: E402
+import blender_path  # noqa: E402
 
 
 def _mk(td, name, body):
@@ -153,6 +155,29 @@ class EnvAndLoops(unittest.TestCase):
     def test_main_loop_counts_as_live(self):
         with tempfile.TemporaryDirectory() as td:
             self.assertNotEqual(T._judgement_counts(_mk(td, "t.py", LOOP_MAIN)), (0, 0))
+
+    def _via_blender(self, rc, out):
+        fake = mock.Mock(returncode=rc, stdout=out, stderr="")
+        with mock.patch.object(blender_path, "try_find", return_value="/fake/blender"), \
+             mock.patch.object(blender_path, "blender_argv", return_value=["blender"]), \
+             mock.patch.object(T, "run_capture", return_value=fake):
+            rep = []
+            st = T._run_via_blender(HERE / "fake_test.py", rep, 10)
+        return st, rep[0]
+
+    def test_blender_skip_marker_is_env_not_fail(self):
+        st, r = self._via_blender(0, "跳过（不算通过）：未给 EYEDIAG_BLEND")
+        self.assertEqual(st, "ENV")
+        self.assertIn("拒绝算通过", r.get("why", ""))
+
+    def test_blender_missing_fixture_rc2_is_env(self):
+        st, r = self._via_blender(2, "跳过（不算通过）：文件不存在 /x/.work/foo.blend")
+        self.assertEqual(st, "ENV")
+
+    def test_blender_real_failure_stays_fail(self):
+        st, r = self._via_blender(2, "Traceback (most recent call last):\nRuntimeError: boom")
+        self.assertEqual(st, "FAIL")
+        self.assertTrue(r.get("detail"))
 
     def test_zero_coverage_glb_is_env(self):
         self.assertIn("GLB", T._env_missing("一件 GLB 侧报告都没读到 —— 本测试零覆盖（R38-F64）"))

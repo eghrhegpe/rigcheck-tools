@@ -26,7 +26,7 @@ if os.path.isfile(SNAP):
     if body["unweighted"] != 0: fails.append("未加权顶点 %s" % body["unweighted"])
     if len(snap["armatures"]) != 2: fails.append("骨架数漂移 %s" % snap["armatures"])
 else:
-    print("SKIP 快照文件不存在：%s" % SNAP)
+    print("跳过（不算通过）：快照文件不存在：%s" % SNAP)
 
 # seg_dist 与参考实现比对
 
@@ -58,7 +58,7 @@ if os.path.isfile(BLEND):
         if (n, dg) != want[side]:
             fails.append("MASK-v1 %s 漂移 n=%d sha=%s（应 %s）" % (side, n, dg, want[side]))
 else:
-    print("SKIP 参照 blend 不存在：%s" % BLEND)
+    print("跳过（不算通过）：参照 blend 不存在：%s" % BLEND)
 
 print("TEST snapshot MASK", got)
 print("TEST snapshot %s" % ("PASS" if not fails else "FAIL"))

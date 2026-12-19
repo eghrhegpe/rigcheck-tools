@@ -41,7 +41,7 @@ THRESHOLDS = {
 
 def main():
     if not os.path.exists(REF):
-        print("SKIP 参照模型不存在：%s" % REF)
+        print("跳过（不算通过）：参照模型不存在：%s" % REF)
         return 0
     import bpy
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

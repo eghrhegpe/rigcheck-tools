@@ -46,10 +46,10 @@ def main() -> int:
     blend = os.environ.get("EYEDIAG_BLEND", "")
     golden = os.environ.get("EYEDIAG_GOLDEN", "")
     if not (blend and golden):
-        print("SKIP：未给 EYEDIAG_BLEND / EYEDIAG_GOLDEN（快照回归默认不跑）")
+        print("跳过（不算通过）：未给 EYEDIAG_BLEND / EYEDIAG_GOLDEN（快照回归默认不跑）")
         return 0
     if not (Path(blend).is_file() and Path(golden).is_file()):
-        print(f"SKIP：件不存在 blend={blend} golden={golden}")
+        print(f"跳过（不算通过）：件不存在 blend={blend} golden={golden}")
         return 0
 
     with tempfile.TemporaryDirectory() as td:

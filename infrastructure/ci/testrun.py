@@ -123,8 +123,17 @@ def _run_via_blender(path, report, timeout):
     blob = (cp.stdout or "") + (cp.stderr or "")
     n = len(re.findall(r"^(?:ok |PASS |\.\.\. ok)", blob, re.M))
     if cp.returncode == 0:
+        if "跳过（不算通过）" in blob:
+            report.append({"file": path.name, "status": "ENV", "n": n, "mode": "blender",
+                           "why": "自报跳过（本机缺输入，拒绝算通过）"})
+            return "ENV"
         report.append({"file": path.name, "status": "PASS", "n": n, "mode": "blender"})
         return "PASS"
+    env = _env_missing(blob)
+    if env:
+        report.append({"file": path.name, "status": "ENV", "n": n, "mode": "blender",
+                       "why": env})
+        return "ENV"
     tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
     report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "blender",
                    "detail": tail or [blob.strip().split("\n")[-1][:120]]})

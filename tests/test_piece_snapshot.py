@@ -108,7 +108,7 @@ def main():
     a = ap.parse_args()
 
     if not CHAT or not _os.path.isfile(_os.path.join(CHAT, "face_pack.json")):
-        print("SKIP 缺 T3_face_atlas 夹具（设 RIGCHECK_T3_FACE_ATLAS）")
+        print("跳过（不算通过）：缺 T3_face_atlas 夹具（设 RIGCHECK_T3_FACE_ATLAS）")
         sys.exit(0)
 
     V, VT, F = parse_obj(SRC)

@@ -31,7 +31,7 @@ def main() -> int:
     from pathlib import Path as _P
     _cal = _P(__file__).resolve().parents[1] / ".." / "rigcheck-dist" / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo-p2.0）" / "lian_tri_atlas_animated.glb"
     if not _cal.exists():
-        print("SKIP：校准件 lian_tri_atlas_animated.glb 已删除（§二十.151），阈值无从对齐")
+        print("跳过（不算通过）：校准件 lian_tri_atlas_animated.glb 已删除（§二十.151），阈值无从对齐")
         return
     bad = []
 

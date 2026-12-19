@@ -42,7 +42,7 @@ def main():
     path = argv[0]
     thr = float(argv[1]) if len(argv) > 1 else 20.0
     if not os.path.exists(path):
-        print("SKIP 文件不存在 %s" % path)
+        print("跳过（不算通过）：文件不存在 %s" % path)
         return 2
     bpy.ops.wm.open_mainfile(filepath=path)
     rigs = [o for o in bpy.data.objects if o.type == 'ARMATURE']
@@ -54,19 +54,19 @@ def main():
 
     ik = next((n for n in FOOT_IK if n in names), None)
     if ik is None:
-        print("SKIP 无足 IK 骨 %s" % os.path.basename(path))
+        print("跳过（不算通过）：无足 IK 骨 %s" % os.path.basename(path))
         return 2
     toe = next((n for n in TOE_IK if n in names), None)
     grp = next((g for g in FOOT_GROUP if g in mesh.vertex_groups), None)
     wmin = float(os.environ.get("RIGID_WMIN", "0.2"))
     if grp is None:
-        print("SKIP 无足变形组 %s" % os.path.basename(path))
+        print("跳过（不算通过）：无足变形组 %s" % os.path.basename(path))
         return 2
 
     region = [i for i, v in enumerate(mesh.data.vertices)
               if any(mesh.vertex_groups[g.group].name == grp and g.weight >= wmin for g in v.groups)]
     if len(region) < 50:
-        print("SKIP 足区顶点过少 n=%d" % len(region))
+        print("跳过（不算通过）：足区顶点过少 n=%d" % len(region))
         return 2
 
     rh.force_ik(rig)

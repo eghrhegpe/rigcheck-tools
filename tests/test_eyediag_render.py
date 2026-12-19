@@ -64,10 +64,10 @@ def _numeric_payload(payload: dict) -> str:
 def main() -> int:
     blend = os.environ.get("EYEDIAG_BLEND", "")
     if not blend:
-        print("SKIP：未给 EYEDIAG_BLEND（渲染复现性默认不跑）")
+        print("跳过（不算通过）：未给 EYEDIAG_BLEND（渲染复现性默认不跑）")
         return 0
     if not Path(blend).is_file():
-        print(f"SKIP：找不到 {blend}")
+        print(f"跳过（不算通过）：找不到 {blend}")
         return 0
 
     with tempfile.TemporaryDirectory() as td:
