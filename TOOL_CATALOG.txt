@@ -83,12 +83,14 @@ bind/bind_check.py
 bind/bind_clav_yoke.py
 bind/bind_contract.py
 bind/bind_cov.py
+bind/bind_ctrl.py
 bind/bind_defrig_build.py
 bind/bind_flow.py
 bind/bind_flow_args.py
 bind/bind_flow_support.py
 bind/bind_gate.py
 bind/bind_lab.py
+bind/bind_pair_scan.py
 bind/bind_prebind_check.py
 bind/bind_priority.py
 bind/bind_scope.py
@@ -178,7 +180,6 @@ critique_path_fix.py
 crop_turnaround.py
 cross_contrib_probe.py
 crotch_fan.py
-ctrl_bind.py
 cut_head.py
 dead_evidence_report.py
 decimate_mobile.py
@@ -478,7 +479,6 @@ outfit_scope.py
 p1_report.py
 pack_textures.py
 paint_by_bone.py
-pair_scan.py
 palette_util.py
 param_sweep.py
 part/part_adjudicate.py

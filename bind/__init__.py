@@ -17,4 +17,6 @@
 - bind_views          视觉联审：姿态矩阵、热力/xray、汇总表与 index
 - bind_priority       对象优先级 S0/P0–P4 与件级违规判词
 - bind_sweep          候选件批量过同一骨架/heat 的分布扫描
+- bind_ctrl           受控绑定 CLI：同骨架同算法只换网格，输出 coverage/gate
+- bind_pair_scan      多对候选件批量绑定 + 覆盖 + 形变读数
 """

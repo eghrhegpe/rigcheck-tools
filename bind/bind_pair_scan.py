@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""pair_scan.py — 一个进程里跑完多对候选：绑定 + 覆盖 + 双侧 40mm 形变读数
+"""bind_pair_scan.py — 一个进程里跑完多对候选：绑定 + 覆盖 + 双侧 40mm 形变读数
 
-    blender -b <骨架源.blend> -P _rigcheck/pair_scan.py -- \
+    blender -b <骨架源.blend> -P _rigcheck/bind/bind_pair_scan.py -- \
         --src <骨架源.blend> --pairs "标签:文件|标签:文件|..." --out /tmp/pairs.jsonl
 
 读数口径与 strain_scan 完全一致（推 foot_ik 40mm、边增量、l0>=2.5mm 才计），
 但不再为每个件起一次 Blender。绑定一律走 bindlab（含朝向对齐），报告里带 rot_deg。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import riglib
 import json
@@ -19,7 +19,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from bind import bind_lab as bindlab  # noqa: E402
 from rigcheck_util import jsonl_line, parse_kv_argv  # noqa: E402

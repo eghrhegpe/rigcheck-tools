@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""ctrl_bind.py — 受控绑定：同一骨架 + 同一权重算法 + 同一探针，只换网格（CLI）
+"""bind_ctrl.py — 受控绑定：同一骨架 + 同一权重算法 + 同一探针，只换网格（CLI）
 
-    blender -b -P _rigcheck/ctrl_bind.py -- --src <已绑定骨架.blend> --cand <候选.fbx|glb|obj> \
+    blender -b -P _rigcheck/bind/bind_ctrl.py -- --src <已绑定骨架.blend> --cand <候选.fbx|glb|obj> \
         --out <输出.blend> [--tag T] [--weights heat|transfer] [--json <报告.json>]
 
 为什么存在：局部重试/换代的收益只能用「只换网格」的对照来量；heat 在多壳件上会
@@ -14,7 +14,7 @@ import sys
 
 import bpy
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from bind import bind_lab as bindlab  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
