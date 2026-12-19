@@ -26,6 +26,7 @@ import json
 import os as _os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 _R = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
@@ -284,9 +285,306 @@ def _next_commands(plan: dict, model: str, refs: list[str]) -> list[str]:
     return cmds
 
 
+AUTO_SCHEMA = "texgen_auto_route/1"
+AUTO_POLICY = "existing_uv_repair"
+AUTO_MAX_CHART_INCREASE_FRAC = 0.10
+AUTO_UNMEASURED = [
+    "L1 密度/覆盖率/接缝/微岛等扩展指标（本闭环只用 uv_policy 事实与判词）",
+    "L2 纹理保真、透明 Alpha、mipmap 渗色与渲染观感",
+    "L3 引擎显存/draw call/加载耗时",
+    "候选的真实画质收益（接受只代表通过当前硬约束，不等于画质验收通过）",
+]
+
+
+def _quality_summary(facts: dict, rep: dict, res: int) -> dict:
+    """把 uv_policy 的事实/判词压成自动路线决策可比较的公开质量画像。"""
+    px = float(res) * float(res)
+    defects = [dict(kind=d.get("kind"), severity=d.get("severity"),
+                    count=int(d.get("count") or 0), detail=d.get("detail"))
+               for d in (rep.get("defects") or [])]
+    hard = [d for d in defects if d.get("severity") == "FAIL"]
+    return {
+        "verdict": rep.get("verdict"),
+        "hard_fail_defects": len(hard),
+        "hard_fail_units": int(sum(d["count"] for d in hard)),
+        "hard_fail_kinds": sorted({str(d["kind"]) for d in hard}),
+        "warn_defects": int(sum(1 for d in defects if d.get("severity") == "WARN")),
+        "counts": rep.get("counts"),
+        "facts": {
+            "res": int(res),
+            "charts": int(facts.get("charts") or 0),
+            "audit_legal": bool(facts.get("audit_legal")),
+            "zero_area": int(facts.get("zero_area") or 0),
+            "flip_faces": int(facts.get("flip_faces") or 0),
+            "whole_negative_charts": int(facts.get("whole_negative_charts") or 0),
+            "nonfinite": int(facts.get("nonfinite_uv_vertices") or 0) + int(facts.get("nonfinite_vertices") or 0),
+            "invalid_faces": int(facts.get("invalid_faces") or 0),
+            "overlap_pairs": int(facts.get("overlap_pairs") or 0),
+            "overlap_px": round(float(facts.get("overlap_area") or 0.0) * px, 4),
+            "self_overlap_px": round(float(facts.get("self_overlap_area") or 0.0) * px, 4),
+            "cross_chart_pairs": int(facts.get("cross_chart_pairs") or 0),
+            "cross_chart_px": round(float(facts.get("cross_chart_area") or 0.0) * px, 4),
+            "out_of_canvas_faces": int(facts.get("out_of_canvas_faces") or 0),
+        },
+        "defects": defects,
+    }
+
+
+def _evaluate_uv_arrays(V, VT, F, FT, res: int):
+    from uv import uv_policy as POL
+    facts = POL.measure_uv_facts(V, VT, F, FT, res=res)
+    rel = POL.classify_uv_relations(facts)
+    rep = POL.evaluate_uv_policy(facts, rel, policy=AUTO_POLICY, res=res)
+    return facts, rel, rep
+
+
+def _change_cost(V0, VT0, F0, FT0, V1, VT1, F1, FT1, res: int,
+                 charts_before: int, charts_after: int) -> dict:
+    """变更成本（横向维度）：位移、受影响面、UV 顶点增量与岛数变化。"""
+    import numpy as np
+    VT0a = np.asarray(VT0, float)
+    VT1a = np.asarray(VT1, float)
+    n_common = min(len(VT0a), len(VT1a))
+    moved = moved_gt1 = 0
+    max_delta_px = 0.0
+    if n_common > 0:
+        d = np.linalg.norm(VT1a[:n_common] - VT0a[:n_common], axis=1) * float(res)
+        moved = int((d > 0.01).sum())
+        moved_gt1 = int((d > 1.0).sum())
+        if len(d):
+            max_delta_px = float(d.max())
+    affected_faces = 0
+    same_faces = len(F0) == len(F1)
+    if same_faces:
+        for fi in range(len(F0)):
+            v0 = [int(x) for x in F0[fi]]
+            v1 = [int(x) for x in F1[fi]]
+            if v0 != v1:
+                affected_faces += 1
+                continue
+            t0 = FT0[fi]
+            t1 = FT1[fi]
+            if len(t0) != len(t1):
+                affected_faces += 1
+                continue
+            hit = False
+            for k in range(len(v0)):
+                i0, i1 = int(t0[k]), int(t1[k])
+                if i1 >= len(VT0a) or i0 != i1:
+                    hit = True
+                    break
+                a = VT0a[i0]
+                b = VT1a[i1]
+                if (abs(float(a[0] - b[0])) * res > 0.01
+                        or abs(float(a[1] - b[1])) * res > 0.01):
+                    hit = True
+                    break
+            if hit:
+                affected_faces += 1
+    Va = np.asarray(V0, float)
+    Vb = np.asarray(V1, float)
+    geometry_unchanged = (Va.shape == Vb.shape and bool(np.allclose(Va, Vb))) if Va.size else True
+    return {
+        "charts_before": int(charts_before),
+        "charts_after": int(charts_after),
+        "charts_delta": int(charts_after - charts_before),
+        "charts_delta_pct": round(100.0 * (charts_after - charts_before) / max(charts_before, 1), 3),
+        "vt_added": int(max(0, len(VT1a) - len(VT0a))),
+        "moved_vt_gt_0_01px": int(moved),
+        "moved_vt_gt_1px": int(moved_gt1),
+        "max_uv_delta_px": round(max_delta_px, 4),
+        "affected_faces": int(affected_faces),
+        "affected_faces_pct": round(100.0 * affected_faces / max(len(F0), 1), 3),
+        "geometry_unchanged": bool(geometry_unchanged),
+    }
+
+
+def _accept_candidate(q_before: dict, q_after: dict, cost: dict) -> tuple[bool, list[str]]:
+    """硬约束优先：候选必须先没有 FAIL，再检查收益与不可退化约束。"""
+    reasons = []
+    if q_after.get("verdict") == "FAIL":
+        reasons.append("硬约束未通过：仍有 FAIL 缺陷 " + ",".join(q_after.get("hard_fail_kinds") or ["unknown"]))
+    if int(q_after.get("hard_fail_defects") or 0) >= int(q_before.get("hard_fail_defects") or 0):
+        reasons.append("没有减少硬失败缺陷数，收益不足")
+    fb = q_before["facts"]; fa = q_after["facts"]
+    if fa["out_of_canvas_faces"] > fb["out_of_canvas_faces"]:
+        reasons.append("越出画布面数增加")
+    if fa["zero_area"] > fb["zero_area"] or fa["flip_faces"] > fb["flip_faces"]:
+        reasons.append("零面积/翻面未改善反而退化")
+    if int(fa["charts"]) > max(int(fb["charts"]) * (1.0 + AUTO_MAX_CHART_INCREASE_FRAC), int(fb["charts"]) + 2):
+        reasons.append(f"岛数代价超过预算（{fb['charts']}→{fa['charts']}，允许 +{int(AUTO_MAX_CHART_INCREASE_FRAC * 100)}%）")
+    return (len(reasons) == 0), reasons
+
+
+def _write_candidate_atomic(out_path, V, VT, F, FT) -> str:
+    from uv import uv_legalize as LG
+    out = Path(out_path).expanduser().resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".auto_route_", suffix=".obj", dir=str(out.parent))
+    _os.close(fd)
+    try:
+        LG.write_uv_obj(tmp, V, VT, F, FT)
+        _os.replace(tmp, out)
+    except Exception:
+        if _os.path.exists(tmp):
+            try:
+                _os.unlink(tmp)
+            except OSError:
+                pass
+        raise
+    return str(out)
+
+
+def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
+                      relax_sweeps=8, relax_move_px=2.0) -> dict:
+    """texgen_plan 自动路线选择最小闭环（OBJ）。
+
+    输入资产 → 质量画像（L0/L1 policy 事实与 FAIL/WARN 判词）→ 候选路线：
+      1) 保留：输入无 FAIL（WARN 仅记录残余风险，不假装通过 L2/L3）；
+      2) 最小修复：修整岛负向/翻面/零面积/跨岛重叠，接受条件是修复后无 FAIL 且无岛数/画布退化；
+      3) 最小修复 + 局部自交松弛：仅当剩余硬缺陷包含 self_overlap 时尝试。
+    候选失败→记录诊断并回滚（不写输出），预算耗尽→needs_rebuild_or_manual。
+    输出只会在候选被接受后通过临时文件原子落盘；原输入文件永不原地覆盖。
+    """
+    p = Path(model).expanduser().resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"模型不存在: {model}")
+    base = {
+        "schema": AUTO_SCHEMA, "rev": REV, "model": str(p),
+        "policy": AUTO_POLICY, "supported": True, "status": "retained",
+        "selected_route": "retain", "accepted": True, "applied": False,
+        "output": str(p), "attempts": [], "unmeasured": list(AUTO_UNMEASURED),
+    }
+    if p.suffix.lower() != ".obj":
+        base.update({
+            "supported": False, "status": "unsupported", "selected_route": "unsupported",
+            "accepted": False, "reason": "自动路线最小闭环当前只支持 OBJ（GLB/Blend 需先导出 OBJ）",
+        })
+        return base
+    out_p = None
+    if out_path:
+        out_p = Path(out_path).expanduser().resolve()
+        if out_p == p:
+            raise ValueError("auto_out 不能与输入模型同路径（事务式输出不能覆盖原输入）")
+    from uv import uv_semantic_core as core
+    from uv import uv_minimal_repair as MR
+    V, VT, F, FT = core.load_obj(str(p))
+    if len(F) == 0 or len(VT) == 0:
+        base.update({
+            "status": "no_uv", "selected_route": "needs_rebuild_or_manual",
+            "accepted": False, "reason": "模型无面或无 UV（vt=0）：不在 UV 最小修复闭环内",
+        })
+        return base
+
+    facts0, rel0, rep0 = _evaluate_uv_arrays(V, VT, F, FT, res)
+    q0 = _quality_summary(facts0, rep0, res)
+    base["quality_before"] = q0
+    base["budget"] = {"max_attempts": 2, "attempted": 0}
+    if q0["verdict"] != "FAIL":
+        base["reason"] = "输入硬约束已通过（无 FAIL）；保留是正式路线，WARN/未测项按风险记录"
+        base["budget"]["stop_reason"] = "retain_authorized"
+        return base
+
+    attempts = []
+    accepted = None  # (route_name, V, VT, F, FT)
+
+    def _run_attempt(route_name, params, Vt, VTt, Ft, FTt, q_after, extra=None, elapsed_s=0.0):
+        q = q_after
+        cost = _change_cost(V, VT, F, FT, Vt, VTt, Ft, FTt, res,
+                            q0["facts"]["charts"], q["facts"]["charts"])
+        ok, reasons = _accept_candidate(q0, q, cost)
+        rec = {
+            "route": route_name, "params": params,
+            "quality_after": q, "change_cost": cost,
+            "quality_delta": {
+                "hard_fail_defects": q["hard_fail_defects"] - q0["hard_fail_defects"],
+                "hard_fail_units": q["hard_fail_units"] - q0["hard_fail_units"],
+                "zero_area": q["facts"]["zero_area"] - q0["facts"]["zero_area"],
+                "flip_faces": q["facts"]["flip_faces"] - q0["facts"]["flip_faces"],
+                "whole_negative_charts": q["facts"]["whole_negative_charts"] - q0["facts"]["whole_negative_charts"],
+                "self_overlap_px": round(q["facts"]["self_overlap_px"] - q0["facts"]["self_overlap_px"], 4),
+                "cross_chart_px": round(q["facts"]["cross_chart_px"] - q0["facts"]["cross_chart_px"], 4),
+            },
+            "accepted": bool(ok), "reason": "接受：通过硬约束且收益成立" if ok else "；".join(reasons),
+            "elapsed_s": round(float(elapsed_s), 3),
+        }
+        if extra:
+            rec.update(extra)
+        attempts.append(rec)
+        return ok
+
+    # 尝试 1：最小干预修复（不重排、不拆合法 chart）
+    t1 = time.monotonic()
+    r1 = MR.minimal_repair_uv(V, VT, F, FT, res=res, fix_cross_overlaps=True,
+                              max_nudge_px=16, relax_self_ring=None)
+    q1 = _quality_summary(r1["facts_after"], r1["policy_report"], res)
+    t1_elapsed = time.monotonic() - t1
+    if _run_attempt("minimal_repair", {"relax": False, "max_nudge_px": 16,
+                                       "fix_cross_overlaps": True},
+                    r1["V"], r1["VT"], r1["F"], r1["FT"], q1,
+                    {"repair_log": {k: r1["log"].get(k) for k in (
+                        "charts_before", "charts_after", "charts_delta", "mirrored_charts",
+                        "fixed_faces", "fixed_flip_faces", "fixed_degenerate_faces",
+                        "overlap_fixes", "overlap_unresolved")}}, elapsed_s=t1_elapsed):
+        accepted = ("minimal_repair", r1["V"], r1["VT"], r1["F"], r1["FT"])
+    else:
+        still_self = "self_overlap" in (q1.get("hard_fail_kinds") or [])
+        if still_self and int(relax_sweeps) > 0:
+            # 尝试 2：在尝试 1 的候选上做受约束局部自交松弛（只动重叠局部邻域）
+            t2 = time.monotonic()
+            VT2, relax_log = MR.relax_self_overlaps(
+                V, r1["VT"], r1["F"], r1["FT"], res=res, ring=int(relax_ring),
+                max_sweeps=int(relax_sweeps), max_move_px=float(relax_move_px))
+            facts2, rel2, rep2 = _evaluate_uv_arrays(V, VT2, r1["F"], r1["FT"], res)
+            q2 = _quality_summary(facts2, rep2, res)
+            t2_elapsed = time.monotonic() - t2
+            rl = {k: relax_log.get(k) for k in (
+                "ring", "max_sweeps", "max_move_px_budget", "charts_attempted",
+                "charts_accepted", "charts_rejected", "overlap_px_before",
+                "overlap_px_after", "overlap_reduction_pct")}
+            if _run_attempt("minimal_repair+relax", {
+                    "relax_ring": int(relax_ring), "relax_sweeps": int(relax_sweeps),
+                    "relax_move_px": float(relax_move_px)},
+                    V, VT2, r1["F"], r1["FT"], q2, {"relax_log": rl}, elapsed_s=t2_elapsed):
+                accepted = ("minimal_repair+relax", V, VT2, r1["F"], r1["FT"])
+        else:
+            attempts.append({
+                "route": "minimal_repair+relax", "skipped": True,
+                "reason": "尝试 1 未收敛且剩余硬缺陷不是 self_overlap，无需松弛",
+            })
+
+    base["attempts"] = attempts
+    base["budget"]["attempted"] = len([a for a in attempts if not a.get("skipped")])
+    if accepted is None:
+        base.update({
+            "status": "rejected", "selected_route": "needs_rebuild_or_manual",
+            "accepted": False, "applied": False, "output": str(p),
+            "reason": "所有候选均未通过硬约束/收益门禁；已回滚，未写输出，需换重建路线或人工处理",
+        })
+        base["budget"]["stop_reason"] = "budget_exhausted_no_acceptable_candidate"
+        return base
+
+    route_name, Va, VTa, Fa, FTa = accepted
+    q_final = attempts[-1]["quality_after"]
+    base.update({
+        "status": "accepted", "selected_route": route_name,
+        "accepted": True, "quality_after": q_final,
+        "quality_delta": attempts[-1]["quality_delta"],
+        "change_cost": attempts[-1]["change_cost"],
+        "reason": "候选通过硬约束且收益成立；已接受" + ("并原子写出" if out_p else "（未指定输出路径）"),
+    })
+    if out_p:
+        base["output"] = _write_candidate_atomic(out_p, Va, VTa, Fa, FTa)
+        base["applied"] = True
+    base["budget"]["stop_reason"] = "accepted"
+    return base
+
+
 def build_plan(model, refs=(), *, route="auto", deliver="texture",
                target=routes.DEFAULT_TARGET, res=routes.DEFAULT_RES, pbr="basecolor",
-               atlas=True, atlas_budget_res=None, atlas_max_groups=5) -> dict:
+               atlas=True, atlas_budget_res=None, atlas_max_groups=5,
+               auto_route=False, auto_out=None, auto_relax_sweeps=8,
+               auto_relax_move_px=2.0) -> dict:
     if pbr not in ("basecolor", "pbr"):
         raise ValueError("pbr 只能是 basecolor / pbr")
     ref_list = collect_refs(refs)
@@ -305,12 +603,20 @@ def build_plan(model, refs=(), *, route="auto", deliver="texture",
         plan["atlas"] = build_atlas_plan(model, feat,
                                           budget_res=int(atlas_budget_res or res),
                                           max_groups=int(atlas_max_groups))
-    plan["next_commands"] = _next_commands(plan, str(Path(model).expanduser().resolve()), ref_list)
+    effective_model = str(Path(model).expanduser().resolve())
+    if auto_route:
+        plan["auto_route"] = decide_auto_route(
+            model, out_path=auto_out, res=int(res),
+            relax_sweeps=int(auto_relax_sweeps), relax_move_px=float(auto_relax_move_px))
+        ar = plan["auto_route"]
+        if ar.get("accepted") and ar.get("applied") and ar.get("output"):
+            effective_model = str(ar["output"])
+    plan["next_commands"] = _next_commands(plan, effective_model, ref_list)
     ap = plan.get("atlas") or {}
     if ap.get("available") and int(ap.get("texture_count") or 0) > 1:
         bres = int(atlas_budget_res or res)
         plan["next_commands"].append(
-            f'python _rigcheck/texgen/texgen_atlas_pipeline.py "{model}" --out-dir <资产>/.work/atlas '
+            f'python _rigcheck/texgen/texgen_atlas_pipeline.py "{effective_model}" --out-dir <资产>/.work/atlas '
             f'--budget-res {bres} --max-groups {int(atlas_max_groups)}')
     plan["fidelity_note"] = (
         f"目标还原度 {float(target) * 10:g} 成（区间 6–9 成）；"
@@ -374,6 +680,31 @@ def render_plan(plan: dict) -> str:
             lines.append(f"    - {g['name']} [{g['kind']}] {g['res']}² · {g['face_count']} 面 · UV路线={g['uv_route']}")
     elif ap:
         lines.append(f"  Atlas Group 规划: 不可用（{ap.get('reason')}）")
+    ar = plan.get("auto_route")
+    if ar:
+        lines.append("  质量路线决策（auto）:")
+        lines.append(f"    状态={ar.get('status')} · 路线={ar.get('selected_route')} · 接受={ar.get('accepted')} · 输出={ar.get('output')}")
+        if ar.get("reason"):
+            lines.append(f"    理由: {ar['reason']}")
+        qb = ar.get("quality_before") or {}
+        qa = ar.get("quality_after") or {}
+        if qb:
+            lines.append(f"    修复前: verdict={qb.get('verdict')} FAIL缺陷={qb.get('hard_fail_defects')} "
+                         f"self_overlap={qb.get('facts', {}).get('self_overlap_px')}px")
+        if qa:
+            lines.append(f"    修复后: verdict={qa.get('verdict')} FAIL缺陷={qa.get('hard_fail_defects')} "
+                         f"self_overlap={qa.get('facts', {}).get('self_overlap_px')}px")
+        for a in ar.get("attempts") or []:
+            if a.get("skipped"):
+                lines.append(f"    - [跳过] {a.get('route')}: {a.get('reason')}")
+                continue
+            cc = a.get("change_cost") or {}
+            lines.append(f"    - [{'接受' if a.get('accepted') else '拒绝'}] {a.get('route')}: "
+                         f"{a.get('reason')} | 岛数 {cc.get('charts_before')}→{cc.get('charts_after')} "
+                         f"位移VT {cc.get('moved_vt_gt_0_01px')} 受影响面 {cc.get('affected_faces')} "
+                         f"({cc.get('affected_faces_pct')}%) 耗时 {a.get('elapsed_s')}s")
+        if ar.get("unmeasured"):
+            lines.append("    未测量（不等于通过）: " + "；".join(ar["unmeasured"]))
     lines.append("  下一步命令:")
     for c in plan.get("next_commands") or []:
         lines.append(f"    {c}")
@@ -401,6 +732,11 @@ def main(argv=None) -> int:
     ap.add_argument("--no-atlas", action="store_true", help="不生成 Atlas Group 规划")
     ap.add_argument("--atlas-budget-res", type=int, default=0, help="Atlas 总预算边长（0=用 --res）")
     ap.add_argument("--atlas-max-groups", type=int, default=5, help="Atlas Group 最大组数（默认 5）")
+    ap.add_argument("--auto-route", action="store_true",
+                    help="运行质量驱动自动路线最小闭环（保留/最小修复/局部松弛；拒绝即回滚）")
+    ap.add_argument("--auto-out", default="", help="自动路线被接受且发生变换后才原子写出的候选 OBJ（保留路线不复制）")
+    ap.add_argument("--auto-relax-sweeps", type=int, default=8, help="自动路线局部自交松弛最大 sweep 数")
+    ap.add_argument("--auto-relax-move-px", type=float, default=2.0, help="自动路线局部松弛单点位移预算（px）")
     ap.add_argument("--json", default="", help="机读计划落盘路径")
     ap.add_argument("--md", default="", help="人读计划落盘路径")
     a = ap.parse_args(argv)
@@ -408,7 +744,9 @@ def main(argv=None) -> int:
         plan = build_plan(a.model, a.ref, route=a.route, deliver=a.deliver,
                           target=a.target, res=a.res, pbr=a.pbr,
                           atlas=not a.no_atlas, atlas_budget_res=(a.atlas_budget_res or None),
-                          atlas_max_groups=a.atlas_max_groups)
+                          atlas_max_groups=a.atlas_max_groups,
+                          auto_route=(a.auto_route or bool(a.auto_out)), auto_out=(a.auto_out or None),
+                          auto_relax_sweeps=a.auto_relax_sweeps, auto_relax_move_px=a.auto_relax_move_px)
     except (FileNotFoundError, ValueError) as exc:
         print(f"用法/输入错误：{exc}", file=sys.stderr)
         return 2

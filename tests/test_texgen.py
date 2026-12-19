@@ -17,6 +17,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
@@ -264,6 +266,140 @@ class TestRoutes(unittest.TestCase):
         plan = texgen_brief.build_brief(plan_path=jp)
         self.assertEqual(plan["route"], "E_AI_TEXTURE")
         self.assertIn("贴图生成任务书", texgen_brief.render_brief(plan))
+
+
+class TestAutoRoute(unittest.TestCase):
+    """质量驱动自动路线最小闭环：保留 / 最小修复 / 拒绝回滚 / 原子写。"""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory(prefix="texgen_auto_")
+        self.tmp = Path(self.td.name)
+        self.ref = self.tmp / "ref.png"
+        self.ref.write_bytes(_png_header(8, 8))
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _mesh(self, name, V, VT, F, FT):
+        from uv import uv_legalize as LG
+        p = self.tmp / name
+        LG.write_uv_obj(p, np.asarray(V, float), np.asarray(VT, float),
+                        np.asarray(F, dtype=object), np.asarray(FT, dtype=object))
+        return p
+
+    def _clean(self):
+        V = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+        VT = [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]
+        F = [[0, 1, 2, 3]]; FT = [[0, 1, 2, 3]]
+        return self._mesh("clean.obj", V, VT, F, FT)
+
+    def _degenerate(self):
+        V = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+        VT = [[0, 0], [0, 0], [0, 0], [0, 0]]
+        F = [[0, 1, 2, 3]]; FT = [[0, 1, 2, 3]]
+        return self._mesh("deg.obj", V, VT, F, FT)
+
+    def _unresolved_overlap(self):
+        V = [[0, 0, 0], [1, 0, 0], [0, 1, 0],
+             [5, 0.2, 0.1], [6.1, 0.1, 0.2], [5.2, 1.3, 0.4]]
+        VT = [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5],
+              [0.1, 0.1], [0.6, 0.1], [0.1, 0.6]]
+        F = [[0, 1, 2], [3, 4, 5]]; FT = [[0, 1, 2], [3, 4, 5]]
+        return self._mesh("ov.obj", V, VT, F, FT)
+
+    def test_retains_clean_without_writing(self):
+        obj = self._clean()
+        out = self.tmp / "should_not_exist.obj"
+        dec = texgen_plan.decide_auto_route(obj, out_path=out, res=512)
+        self.assertEqual(dec["status"], "retained")
+        self.assertEqual(dec["selected_route"], "retain")
+        self.assertTrue(dec["accepted"])
+        self.assertFalse(dec["applied"])
+        self.assertEqual(dec["output"], str(obj.resolve()))
+        self.assertEqual(dec["attempts"], [])
+        self.assertEqual(dec["budget"]["stop_reason"], "retain_authorized")
+        self.assertFalse(out.exists())
+        self.assertEqual(dec["quality_before"]["verdict"], "PASS")
+        self.assertTrue(dec["unmeasured"])
+
+    def test_accepts_minimal_repair_and_writes_atomically(self):
+        obj = self._degenerate()
+        before_bytes = obj.read_bytes()
+        out = self.tmp / "deg_fixed.obj"
+        dec = texgen_plan.decide_auto_route(obj, out_path=out, res=512)
+        self.assertEqual(dec["status"], "accepted", dec)
+        self.assertEqual(dec["selected_route"], "minimal_repair")
+        self.assertTrue(dec["accepted"] and dec["applied"])
+        self.assertTrue(out.is_file())
+        self.assertEqual(obj.read_bytes(), before_bytes, "输入件必须保持原样")
+        self.assertEqual(dec["quality_before"]["verdict"], "FAIL")
+        self.assertEqual(dec["quality_after"]["verdict"], "PASS")
+        self.assertEqual(dec["quality_before"]["facts"]["zero_area"], 2)
+        self.assertEqual(dec["quality_after"]["facts"]["zero_area"], 0)
+        cc = dec["change_cost"]
+        self.assertGreaterEqual(cc["vt_added"], 1)
+        self.assertGreaterEqual(cc["affected_faces"], 1)
+        self.assertTrue(cc["geometry_unchanged"])
+        self.assertEqual(dec["attempts"][0]["route"], "minimal_repair")
+        self.assertTrue(dec["attempts"][0]["accepted"])
+        from uv import uv_semantic_core as core
+        V2, VT2, F2, FT2 = core.load_obj(str(out))
+        self.assertEqual(len(V2), 4)
+        self.assertGreater(len(VT2), 4)
+
+    def test_rejects_unresolved_and_rolls_back(self):
+        obj = self._unresolved_overlap()
+        out = self.tmp / "ov_out.obj"
+        out.write_text("PREEXISTING\n", encoding="utf-8")
+        before_bytes = obj.read_bytes()
+        dec = texgen_plan.decide_auto_route(obj, out_path=out, res=512)
+        self.assertEqual(dec["status"], "rejected", dec)
+        self.assertEqual(dec["selected_route"], "needs_rebuild_or_manual")
+        self.assertFalse(dec["accepted"] or dec["applied"])
+        self.assertEqual(dec["output"], str(obj.resolve()))
+        self.assertEqual(out.read_text(encoding="utf-8"), "PREEXISTING\n", "拒绝候选不能覆盖已有输出")
+        self.assertEqual(obj.read_bytes(), before_bytes)
+        self.assertTrue(dec["attempts"])
+        self.assertTrue(all(not a.get("accepted") for a in dec["attempts"] if not a.get("skipped")))
+        self.assertEqual(dec["budget"]["stop_reason"], "budget_exhausted_no_acceptable_candidate")
+        self.assertIn("unknown_overlap", dec["attempts"][0]["quality_after"]["hard_fail_kinds"])
+
+    def test_refuses_in_place_output(self):
+        obj = self._degenerate()
+        with self.assertRaises(ValueError):
+            texgen_plan.decide_auto_route(obj, out_path=obj, res=512)
+
+    def test_unsupported_non_obj(self):
+        g = self.tmp / "a.glb"
+        _write_glb(g)
+        dec = texgen_plan.decide_auto_route(g)
+        self.assertFalse(dec["supported"])
+        self.assertEqual(dec["status"], "unsupported")
+        self.assertFalse(dec["accepted"])
+
+    def test_cli_and_render_section(self):
+        obj = self._degenerate()
+        out = self.tmp / "cli_out.obj"
+        jp = self.tmp / "plan.json"
+        r = subprocess.run(
+            [sys.executable, "-X", "utf8", str(PLAN), str(obj), "--ref", str(self.ref),
+             "--no-atlas", "--res", "512", "--auto-route", "--auto-out", str(out),
+             "--json", str(jp)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("质量路线决策（auto）", r.stdout)
+        self.assertIn("未测量（不等于通过）", r.stdout)
+        plan = json.loads(jp.read_text(encoding="utf-8"))
+        ar = plan["auto_route"]
+        self.assertEqual(ar["status"], "accepted")
+        self.assertTrue(out.is_file())
+        self.assertTrue(any(str(out.resolve()) in c for c in plan["next_commands"]),
+                        "接受后的下一步命令必须指向候选产物")
+        piped = texgen_plan.render_plan(
+            texgen_plan.build_plan(obj, [self.ref], res=512, atlas=False,
+                                   auto_route=True, auto_out=self.tmp / "render_out.obj"))
+        self.assertIn("路线=minimal_repair", piped)
+        self.assertIn("未测量（不等于通过）", piped)
 
 
 class TestCheck(unittest.TestCase):
