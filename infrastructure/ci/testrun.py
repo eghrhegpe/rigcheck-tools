@@ -503,8 +503,10 @@ def _run_script(path, timeout):
     env = _env_missing(blob)
     if env:
         return {"file": path.name, "status": "ENV", "n": 0, "mode": "script", "why": env}
-    return {"file": path.name, "status": "FAIL", "n": 0, "mode": "script",
-            "detail": [(tail[0][:160] or (cp.stderr or "").strip().split("\n")[-1][:160])]}
+    stderr_tail = (cp.stderr or "").strip().split("\n")[-1]
+    # A success-looking stdout footer must not hide the actual failure on stderr.
+    detail = list(dict.fromkeys(line[:160] for line in (stderr_tail, tail[0]) if line))
+    return {"file": path.name, "status": "FAIL", "n": 0, "mode": "script", "detail": detail or [""]}
 
 
 def _run_isolated(path, timeout):

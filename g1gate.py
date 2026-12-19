@@ -1174,8 +1174,6 @@ def self_intersect_row(path, checks):
            "position": e.get("position")} for e in _all_ev[:5]]
     ev = [e for e in ev if e["face_a"] is not None
           and e["type"] != "DEGENERATE_GEOMETRY"] or ev
-    _ev_depth = {id(e): float(e.get("depth") or 0) for e in _all_ev if isinstance(e, dict)}
-    _all_ev = sorted(_all_ev, key=lambda e: -_ev_depth.get(id(e), 0.0))
     if r["status"] == "FAIL":
         summary = _si_depth_summary(r, SI.summarize_depth)
         bands = summary["bands"]
