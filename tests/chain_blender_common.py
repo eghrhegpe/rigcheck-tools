@@ -112,7 +112,7 @@ bpy.context.scene.collection.objects.link(arm)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 eb = ad.edit_bones
-if mode in ('good', 'mixed'):
+if mode in ('good', 'mixed', 'stretch'):
     for i in range(6):
         b = eb.new('DEF-spine.%03d' % (i + 1)); b.head = (0, 0, 0.05 * i); b.tail = (0, 0, 0.05 * (i + 1))
 bpy.ops.object.mode_set(mode='OBJECT')
@@ -120,6 +120,11 @@ if mode in ('good', 'mixed'):
     zs = [0.025 + 0.05 * i for i in range(6)]
     verts = [(0.0, 0.0, z) for z in zs] + [(0.02, 0.0, z) for z in zs]
     faces = [(i, i + 1, 6 + i + 1, 6 + i) for i in range(5)]
+elif mode == 'stretch':
+    # 复刻真实 koharu8k 肩/背权重断层：2mm 短边两端点分别挂 spine.001 / spine.006，
+    # 链弯 10° 时两端相对位移数毫米 → p999 拉伸比远超 limit，必须 FAIL SKIN
+    verts = [(0.05, 0.0, 0.1), (0.052, 0.0, 0.1), (0.05, 0.05, 0.1)]
+    faces = [(0, 1, 2)]
 else:
     # 极小三角形：边全部 < MIN_EDGE(2mm) → 导出仍在，但没有任何有效样本边
     verts = [(0.0, 0.0, 0.1), (0.0005, 0.0, 0.1), (0.0, 0.0005, 0.1)]
@@ -132,6 +137,9 @@ if mode in ('good', 'mixed'):
     for i in range(6):
         g = ob.vertex_groups.new(name='DEF-spine.%03d' % (i + 1))
         g.add([i, 6 + i], 1.0, 'REPLACE')
+elif mode == 'stretch':
+    ob.vertex_groups.new(name='DEF-spine.001').add([0], 1.0, 'REPLACE')
+    ob.vertex_groups.new(name='DEF-spine.006').add([1, 2], 1.0, 'REPLACE')
 if mode == 'mixed':
     # 另一类（cloth）只有 0.5mm 极小三角：网格在、有效边 0 → 该类零证据必须计入 NO_EVIDENCE
     cme = bpy.data.meshes.new('cloth_tiny')

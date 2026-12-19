@@ -41,6 +41,23 @@ class ChainGateBlender(ChainBlenderBase):
             self.assertTrue(r["verdict"].startswith("FAIL"))
             self.assertIn("FAIL", out)
 
+    def test_chain_gate_short_edge_weight_discontinuity_fails_skin(self):
+        """2mm 短边两端挂链首/链尾骨（真实 koharu8k 肩背权重断层形态）：必须 FAIL SKIN + rc2。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            mk = self._script(tmp, _MAKE_GATE, "mk_gate_stretch.py")
+            b = Path(tmp) / "stretch.blend"
+            self._run(tmp, mk, args=[b, "stretch"])
+            gate = ROOT / "chain" / "chain_gate.py"
+            oj = Path(tmp) / "stretch.json"
+            _, out = self._run(tmp, gate, blend=b,
+                               args=["--totals", "10", "--joints", "6", "--limit", "2.0",
+                                     "--out", oj], expect=2)
+            d = json.loads(oj.read_text(encoding="utf-8"))
+            r = d["rows"][0]
+            self.assertEqual(r["verdict"], "FAIL SKIN", r)
+            self.assertGreater(r["p999"], 2.0)
+            self.assertIn("FAIL SKIN", out)
+
     def test_chain_gate_class_without_edges_is_no_evidence(self):
         """skin 有有效边但 cloth 全是极小边：不得整体 PASS，必须报 NO_EVIDENCE(cloth)。"""
         with tempfile.TemporaryDirectory() as tmp:
