@@ -6,8 +6,4 @@
 """
 from __future__ import annotations
 
-FROZEN = {
-    'tools/viewer/cdp_harness.py': 7,
-    'new_asset.py': 3,
-    'rig_build_tpose.py': 2,
-}
+FROZEN = {}

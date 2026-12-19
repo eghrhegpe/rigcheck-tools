@@ -62,6 +62,19 @@ class ScopeTest(unittest.TestCase):
         hits = tr.check_dead_fallback(self.d, only=["anim/anim_x.py"])
         self.assertTrue(hits, "pre-commit 传相对路径时必须能在子目录找到被改文件")
 
+    def test_rule_scan_default_covers_nested_family(self):
+        # 2026-12-20：_scan 默认口径 = registry.script_paths，不再默认 root。
+        fam = self.d / "anim"; fam.mkdir()
+        (fam / "anim_x.py").write_text(
+            "def g(d):\n    return d.get('k', {}).get('x')\n", encoding="utf-8")
+        hits = tr.check_dead_fallback(self.d)
+        self.assertEqual([h[0] for h in hits], ["anim/anim_x.py"], hits)
+        os.environ["TOOLLINT_SCOPE"] = "root"
+        try:
+            self.assertEqual(tr.check_dead_fallback(self.d), [])
+        finally:
+            os.environ.pop("TOOLLINT_SCOPE", None)
+
     def test_family_health_covers_layered_tree(self):
         fam = self.d / "anim"; fam.mkdir()
         (fam / "anim_ok.py").write_text('"""ok."""\n', encoding="utf-8")

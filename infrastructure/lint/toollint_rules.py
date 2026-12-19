@@ -38,22 +38,33 @@ def _tree_of(p):
         return None
 
 
-def _scan(here: Path, pattern: str, only=None):
-    """判据扫描的文件集：`only` 给文件名集合时只扫这些（pre-commit 只判本次，D7-7c）。
+def _rel(here: Path, p: Path) -> str:
+    """规则命中一律回**相对仓根路径**：基线冻结表、去重和报告都用同一把钥匙。
 
-    2026-12-12：加了 `TOOLLINT_SCOPE=all` 才递归。默认仍只扫根级——因为钩子按文件名
-    判「本次改动」，递归会把 `tests/` 里的同名文件也拉进来。但**默认口径必须可数**：
-    `toollint.scan_stats()` 会报「根级 847 / 全树 1337」，让那 490 个子目录文件显形，
-    而不是安静地不存在于每个判据的视野里（hello-3dneko 上 168 个文件全在子目录，
-    20 条判据里 16 条给出「空 = 绿」）。
+    旧规则回 `p.name`，而 `toollint_rules_baseline.STOCK` 的键是 `tools/viewer/...`；
+    分层后子目录文件永远匹配不上基线 → 要么重复报红、要么整条规则在根级失明。
     """
-    import os
+    try:
+        return p.relative_to(here).as_posix()
+    except ValueError:
+        return p.name
+
+
+def _scan(here: Path, pattern: str, only=None):
+    """判据扫描的文件集（单一语义源）。
+
+    口径（2026-12-19 收口）：
+      · 默认 = 规范脚本 `registry.script_paths(here)`（根级 + 族目录 + 分层目录）；
+        `test_*.py` 模式额外包含 `tests/`（测试退出码规则要能看到分层后的测试）。
+      · `only` = pre-commit 增量，按 basename / 相对路径 / stem 解析规范脚本 + tests。
+      · `TOOLLINT_SCOPE=root` / `all` 仅作显式调试逃生口（`--tree` 用 all 量任意外部树）。
+    旧默认 root 让分类到子目录后的 20 条规则只扫根级 10 件，读数绿但整套失明。
+    """
     import fnmatch
-    scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    import os
+    import registry
+    scope = (os.environ.get("TOOLLINT_SCOPE") or "").strip().lower()
     if only:
-        # pre-commit 增量：只在被改文件上判，但必须能解析子目录脚本（2026-12-19：
-        # 族/分层后 2093/2103 在子目录，旧 here.glob 让 only 一个也匹配不到）。
-        import registry
         pool = list(registry.script_paths(here))
         td = here / "tests"
         if td.is_dir():
@@ -69,9 +80,22 @@ def _scan(here: Path, pattern: str, only=None):
             if p.name in names or p.stem in names or rel in names or rel[:-3] in names:
                 matched.append(p)
         return sorted(set(matched))
-    it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
-    it = (p for p in it if p.is_file() and ".git" not in p.parts)
-    return sorted(it)
+    if scope == "all":
+        return sorted(p for p in here.rglob(pattern) if p.is_file() and ".git" not in p.parts)
+    if scope == "root":
+        return sorted(p for p in here.glob(pattern) if p.is_file())
+    pool = list(registry.script_paths(here))
+    if pattern.startswith("test_"):
+        td = here / "tests"
+        if td.is_dir():
+            pool += sorted(td.glob("*.py"))
+    out = []
+    for p in pool:
+        if not p.is_file() or ".git" in p.parts:
+            continue
+        if fnmatch.fnmatch(p.name, pattern):
+            out.append(p)
+    return sorted(set(out))
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -261,7 +285,7 @@ def check_test_exit_code(here: Path, only=None):
         if not has_exit and _test_calls_exit(tree, main_block):
             has_exit = True
         if not has_exit:
-            hits.append((p.name, main_block.lineno, "__main__ 块没有 sys.exit / raise SystemExit ⇒ 失败也退 0"))
+            hits.append((_rel(here, p), main_block.lineno, "__main__ 块没有 sys.exit / raise SystemExit ⇒ 失败也退 0"))
     return sorted(hits)
 
 
@@ -285,6 +309,37 @@ def _test_calls_exit(tree, main_block) -> bool:
                 return True
     called = {sub.func.id for sub in fastast.walk(main_block)
               if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)}
+    # 2026-12-20：`for c in CASES: c()` 的测试聚合写法（uv/texgen 的 test_*.py 实测 10 件）。
+    # 循环变量本身不是函数名，旧口径只看 `called` 会漏掉 CASE 列表里的 test_*；
+    # 只要列表字面量可静态解析（模块级 Assign 或内联 List/Tuple），元素函数有未吞 assert/raise
+    # 即与直接调用等价 ⇒ 豁免。无法解析（运行时生成/被 try 包住）仍保守不放行。
+    def _case_funcs(scope_nodes, assign_body):
+        out = set()
+        lists = {}
+        for st in list(tree.body) + list(assign_body):
+            if (isinstance(st, ast.Assign)
+                    and isinstance(st.value, (ast.List, ast.Tuple))
+                    and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name)):
+                lists[st.targets[0].id] = st.value.elts
+        for scope in scope_nodes:
+            for sub in fastast.walk(scope):
+                if not isinstance(sub, ast.For):
+                    continue
+                it = sub.iter
+                elems = it.elts if isinstance(it, (ast.List, ast.Tuple)) else None
+                if elems is None and isinstance(it, ast.Name):
+                    elems = lists.get(it.id)
+                if elems:
+                    out.update(e.id for e in elems if isinstance(e, ast.Name))
+        return out
+
+    main_body = main_block.body if isinstance(main_block, ast.If) else []
+    called.update(_case_funcs([main_block], main_body))
+    # `if __name__ == "__main__": main()` 且 main() 内部再 `for fn in fns: fn()`（实测
+    # test_uv_semantic_policy）：把 main 函数体也当作用例聚合作用域解析一层。
+    for st in tree.body:
+        if isinstance(st, ast.FunctionDef) and st.name in called:
+            called.update(_case_funcs([st], st.body))
     if not called:
         return False
     parents = {id(c): n for n in fastast.walk(tree) for c in ast.iter_child_nodes(n)}
@@ -376,7 +431,7 @@ def check_dead_fallback(here: Path, only=None):
                             and n.slice.value == 0)
                 for left, right in zip(node.values, node.values[1:]):
                     if _is_idx0(left) and _is_idx0(right):
-                        hits.append((p.name, node.lineno,
+                        hits.append((_rel(here, p), node.lineno,
                                      "死兜底：seq[0] or cand[0] —— 左空时先抛 IndexError，右半永不求值"))
                         break
             # (b) Call(func=Attribute(attr='get'), args=[..., Constant({})]) 的结果再接 .get
@@ -400,7 +455,7 @@ def check_dead_fallback(here: Path, only=None):
                                 gparent = gp
                                 break
                         if gparent is not None:
-                            hits.append((p.name, node.lineno,
+                            hits.append((_rel(here, p), node.lineno,
                                          "空值不设防：d.get(k, {}).get(x) —— 默认 {} 只管键缺失，值为 None 时 AttributeError"))
                             break
     return sorted(hits)
@@ -511,7 +566,7 @@ def check_polygon_area_fan(here: Path, only=None):
                 for s in fastast.walk(inner))
             if has_adjacent:
                 continue
-            hits.append((p.name, node.lineno,
+            hits.append((_rel(here, p), node.lineno,
                          "多边形面积疑为「全部顶点对求和」——应只累加相邻对 (i, i+1)"))
     return sorted(hits)
 
@@ -585,7 +640,7 @@ def check_atomic_tmp_unique(here: Path, only=None):
                     used_by_replace = True
                     break
             if used_by_replace:
-                hits.append((p.name, node.lineno,
+                hits.append((_rel(here, p), node.lineno,
                              f"原子写临时名 '{tgt.id}' 是定值 —— 并发写同一目标会互踩（应含 pid/uuid）"))
     return sorted(hits)
 
@@ -680,7 +735,7 @@ def check_silent_broad_except(here: Path, only=None):
                             and isinstance(getattr(b, "value", None), ast.Constant)
                             and isinstance(b.value.value, str))]
             if acts and all(isinstance(b, (ast.Pass, ast.Continue)) for b in acts):
-                hits.append((p.name, node.lineno, "except Exception 后仅 pass/continue（静默吞未知异常）"))
+                hits.append((_rel(here, p), node.lineno, "except Exception 后仅 pass/continue（静默吞未知异常）"))
     return hits
 
 
@@ -797,7 +852,7 @@ def check_hardcoded_asset_name(here: Path, only=None):
             line = lines[no - 1] if 0 <= no - 1 < len(lines) else ""
             if ESC in line:
                 continue
-            hits.append((p.name, no, hit, val))
+            hits.append((_rel(here, p), no, hit, val))
     return sorted(hits)
 
 
@@ -881,7 +936,7 @@ def check_import_order(here: Path, only=None):
             nxt = body[1]
             if (isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant)
                     and isinstance(nxt.value.value, str)):
-                hits.append((p.name, body[0].lineno,
+                hits.append((_rel(here, p), body[0].lineno,
                              "import 排在模块 docstring 之前（docstring 会被当成普通表达式）"))
         # 是否真的 import 了 bpy —— 必须看 AST：`"import bpy"` 出现在**字符串/文档**里不算
         # （rigcheck_util.py 的 docstring 提到过这句，被旧逻辑当成 blender 脚本，连累 1458 行的自举当基准）
@@ -956,10 +1011,10 @@ def check_import_order(here: Path, only=None):
             if not (mods & locale_names):
                 continue
             if boot is None:
-                hits.append((p.name, node.lineno,
+                hits.append((_rel(here, p), node.lineno,
                              "blender 脚本 import 仓内模块，但全文件没有 sys.path 自举"))
             elif node.lineno < boot:
-                hits.append((p.name, node.lineno,
+                hits.append((_rel(here, p), node.lineno,
                              f"import 仓内模块({','.join(sorted(mods & locale_names))}) 早于路径自举（第 {boot} 行）"))
     return hits
 

@@ -2718,8 +2718,10 @@ def run(root: Path, here: Path) -> int:
 
     # 视野先报出来：静态判据只看根级，子目录文件数必须显形（2026-12-12，§二十二）。
     st = scan_stats(here)
+    _scope_all = (__import__("os").environ.get("TOOLLINT_SCOPE") or "").strip().lower() == "all"
     print(f"[scope] 根级 {st['root']} / 规范脚本 {st.get('canonical', st['root'])} / 全树 {st['all']} 个 .py"
-          + (f"（TOOLLINT_SCOPE=all 递归全树；语义规则统一走规范脚本口径）" if st['hidden'] else ""))
+          + (("（TOOLLINT_SCOPE=all 递归全树调试）" if _scope_all else "（语义规则按规范脚本口径）")
+             if st['hidden'] else ""))
     print("· " + provenance_label(scan_provenance(here)))
     catalog = _read_catalog(here)
     doc_name, scripts, missing, temps = check_index(root, here, catalog=catalog)

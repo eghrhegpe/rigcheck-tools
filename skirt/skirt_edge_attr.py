@@ -204,7 +204,7 @@ for k, r in sorted(peaks.items(), key=lambda kv: -kv[1]["ratio"])[:5]:
 
 out = os.path.join(os.path.dirname(bpy.data.filepath), "%s_edges.csv" % TAG)
 if rows:
-    with open(out, "w", newline="") as fh:
+    with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
