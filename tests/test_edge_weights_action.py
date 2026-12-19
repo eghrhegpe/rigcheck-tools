@@ -1,6 +1,7 @@
 """真实 Blender 入口：拉伸探针不得把未播放的动作报告成零拉伸。"""
 from __future__ import annotations
 
+import json
 import re
 import sys
 import tempfile
@@ -92,6 +93,44 @@ class EdgeWeights(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("<blend> <action> <frame>", p.stdout + p.stderr)
         self.assertNotIn("IndexError", p.stdout + p.stderr)
+
+    def test_island_route_writes_separate_candidate_only_when_changed(self):
+        cli = HERE / "tools/gate/repair_run.py"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dst = root / "candidate"
+            def run(src, out, sig="skirt.tear"):
+                return run_capture([sys.executable, str(cli), sig, "--blend", str(src),
+                                    "--candidate-dir", str(out)], cwd=HERE, timeout=45)
+
+            before = self.fixture.read_bytes()
+            p = run(self.fixture, dst)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(json.loads(p.stdout)["status"], "candidate")
+            self.assertEqual(self.fixture.read_bytes(), before)
+            artifact = dst / "candidate.blend"
+            self.assertTrue(artifact.is_file())
+            self.assertEqual(json.loads((dst / "report.json").read_text())["tiny_faces_deleted"], 1)
+
+            expr = "import bpy; print('CANDIDATE_FACES', len(bpy.data.objects['Patch'].data.polygons))"
+            opened = run_capture([self.blender, "-b", "-t", "2", str(artifact),
+                                  "--python-exit-code", "2", "--python-expr", expr],
+                                 cwd=HERE, timeout=30)
+            self.assertEqual(opened.returncode, 0, opened.stdout + opened.stderr)
+            self.assertIn("CANDIDATE_FACES 1", opened.stdout)
+            saved = artifact.read_bytes()
+            self.assertNotEqual(run(self.fixture, dst).returncode, 0)
+            self.assertEqual(artifact.read_bytes(), saved)
+
+            noop = root / "no change"
+            p = run(artifact, noop)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(json.loads(p.stdout)["status"], "no_change")
+            self.assertFalse(noop.exists())
+
+            unsupported = root / "unsupported"
+            self.assertNotEqual(run(self.fixture, unsupported, "foot.cross").returncode, 0)
+            self.assertFalse(unsupported.exists())
 
     def test_unknown_action_fails_instead_of_printing_measurements(self):
         p = self.launch(HERE / "weight/weight_edge_weights.py",

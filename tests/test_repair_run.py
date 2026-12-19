@@ -13,6 +13,8 @@ import sys
 import json
 import tempfile
 import unittest
+from subprocess import CompletedProcess
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -145,6 +147,33 @@ class Executor(unittest.TestCase):
             self.assertEqual(r["rc"], 0)
             self.assertIn("a.blend", r["stdout"])
             self.assertIn("--report", r["stdout"])
+
+    def test_candidate_rejects_guard_failure_or_missing_report_even_with_rc_zero(self):
+        from infrastructure.registry import blender_path
+
+        for report in (None, {"guard_rejected": [{"reason": "拓扑变差"}],
+                              "tiny_faces_deleted": 1, "zero_faces_deleted": 0}):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                src = root / "source.blend"
+                src.write_bytes(b"original")
+                dst = root / "candidate"
+                route = RUN.router.plan("skirt.tear")["route"]
+
+                def fake_blender(argv, **kwargs):
+                    args = argv[argv.index("--") + 1:]
+                    Path(args[args.index("--out") + 1]).write_bytes(b"unverified")
+                    if report is not None:
+                        Path(args[args.index("--json") + 1]).write_text(
+                            json.dumps(report), encoding="utf-8")
+                    return CompletedProcess(argv, 0, "", "")
+
+                with patch.object(blender_path, "try_find", return_value="blender"), \
+                     patch.object(RUN, "run_capture", side_effect=fake_blender):
+                    with self.assertRaises(ValueError):
+                        RUN.island_candidate(route, src, dst)
+                self.assertFalse(dst.exists())
+                self.assertEqual(src.read_bytes(), b"original")
 
     def test_missing_weight_does_not_run_unrelated_tool(self):
         f = Fake([{"cards": [{"name": "零权重", "state": "FAIL"}]}])

@@ -22,7 +22,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture, py_argv  # noqa: E402
+from proc_io import read_json, run_capture, py_argv  # noqa: E402
 
 
 from pathlib import Path
@@ -181,22 +181,78 @@ def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
     return execute
 
 
-def main(argv=None) -> int:
-    """CLI 只做 dry-run 说明：真正的执行器要按工件接（blender/python 各不同）。
+def island_candidate(route, asset, output_dir, *, timeout=300):
+    """生成待复核的 .blend 和报告；不替换源件，也不产生 repaired 判词。"""
+    from tempfile import TemporaryDirectory
+    from infrastructure.registry import blender_path
 
-    `python3 tools/gate/repair_run.py skirt.drag` → 打印这条签名会走哪条 route、为什么。
-    """
-    import argparse, json
-    ap = argparse.ArgumentParser(prog="tools/gate/repair_run.py", description="修复执行器（dry-run）")
+    tool = "mesh/mesh_fix_tiny_islands.py"
+    if (route.get("id"), (route.get("action") or {}).get("tool")) != ("skirt.tear.islands", tool):
+        raise ValueError("目前只有裙片碎面清理支持单独生成候选")
+    src = Path(asset).resolve()
+    dst = Path(output_dir).absolute()
+    if src.suffix.lower() != ".blend" or not src.is_file():
+        raise ValueError("需要存在的 .blend 源件")
+    if dst.exists() or dst.is_symlink() or not dst.parent.is_dir():
+        raise ValueError("候选目录必须不存在，且其上级目录必须存在")
+    blender = blender_path.try_find()
+    if not blender:
+        raise ValueError("找不到 Blender；请设置 RIGCHECK_BLENDER")
+    root = Path(__file__).resolve().parents[2]
+
+    # 暂存目录与最终目录同级，保留 Blender 另存时对相对资源路径的重映射。
+    with TemporaryDirectory(prefix=".repair-", dir=dst.parent) as temp:
+        candidate = Path(temp) / "candidate.blend"
+        report = Path(temp) / "report.json"
+        cmd = blender_path.blender_argv(
+            blender, root / tool, "--out", candidate, "--json", report,
+            blend=src, factory_startup=True, exit_code=2,
+        )
+        p = run_capture(cmd, timeout=timeout)
+        if p.returncode != 0:
+            raise ValueError(f"Blender 执行失败 (rc={p.returncode})：{(p.stderr or p.stdout or '')[-600:]}")
+        if not candidate.is_file() or not report.is_file():
+            raise ValueError("Blender 未同时生成候选和报告")
+        stats = read_json(report)
+        if not isinstance(stats, dict) or stats.get("guard_rejected"):
+            raise ValueError(f"清理闸未通过：{stats.get('guard_rejected') if isinstance(stats, dict) else '报告无效'}")
+        counts = [stats.get(key) for key in ("tiny_faces_deleted", "zero_faces_deleted")]
+        if any(type(n) is not int or n < 0 for n in counts):
+            raise ValueError("报告缺少有效的删除面数")
+        if not any(counts):
+            return {"status": "no_change", "route": route["id"]}
+        dst.mkdir(exist_ok=False)
+        candidate.rename(dst / candidate.name)
+        report.rename(dst / report.name)
+    return {"status": "candidate", "route": route["id"],
+            "blend": str(dst / candidate.name), "report": str(dst / report.name)}
+
+
+def main(argv=None) -> int:
+    """默认只看路由；显式指定输入和新目录才生成待复核的碎面清理候选。"""
+    import argparse, json, sys
+    from subprocess import TimeoutExpired
+
+    ap = argparse.ArgumentParser(prog="tools/gate/repair_run.py", description="修复路由及候选")
     ap.add_argument("signature", nargs="?")
     ap.add_argument("--lessons", default="")
+    ap.add_argument("--blend", help="生成候选时使用的 .blend 源件")
+    ap.add_argument("--candidate-dir", help="不存在的输出目录；不会覆盖源件")
     a = ap.parse_args(argv)
     if not a.signature:
-        print("用法：repair_run.repair(asset, judge, execute, lessons_path=...)；"
-              "CLI 仅用于看路由：python3 tools/gate/repair_run.py skirt.drag")
+        print("用法：python3 tools/gate/repair_run.py skirt.drag")
         return 2
+    if bool(a.blend) != bool(a.candidate_dir):
+        ap.error("--blend 与 --candidate-dir 必须同时给出")
     les = router.lessons(a.lessons) if a.lessons else []
-    print(json.dumps(router.plan(a.signature, lessons=les), ensure_ascii=False, indent=2))
+    plan = router.plan(a.signature, lessons=les)
+    if a.candidate_dir:
+        try:
+            plan = island_candidate(plan.get("route") or {}, a.blend, a.candidate_dir)
+        except (OSError, TimeoutExpired, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+    print(json.dumps(plan, ensure_ascii=False, indent=2))
     return 0
 
 
