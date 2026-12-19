@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""leg_ledger.py — 网格腿长与骨骼腿长对账：髋关节到底有没有落在腿上。
+"""rig_leg_ledger.py — 网格腿长与骨骼腿长对账：髋关节到底有没有落在腿上。
 
 **为什么有它**（2026-12-12 用户的原问题）：
 「我们没有算过腿长、腿粗、腿根、多角色腿比例对比吗，担心你一直花时间在错误的
@@ -28,8 +28,8 @@
   · `hip_crotch` 低于下限 → **髋关节掉了**（骨腿比网格腿短），抬腿会带不动腿根。
 
 用法：
-    blender -b -P leg_ledger.py -- <blend> [--json out.json] [--tol 0.02]
-    blender -b -P leg_ledger.py -- <src.obj> --ref [--json out.json]
+    blender -b -P rig/rig_leg_ledger.py -- <blend> [--json out.json] [--tol 0.02]
+    blender -b -P rig/rig_leg_ledger.py -- <src.obj> --ref [--json out.json]
 
     --ref  参考件模式：只吃**未绑定源网格**（用户口径：参考件不碰绑定），只出网格侧比例。
 
@@ -51,8 +51,10 @@ import sys
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
+ROOT = os.path.dirname(HERE)
+for _p in (ROOT, HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
@@ -69,7 +71,7 @@ ANKLE_BAND = (0.015, 0.080)  # 踝高/H 的**实测**带：MMD 成品 7 个模�
                              # 真人内踝 0.039/外踝 0.050 不能直接套 ACG 件——初音 0.063、
                              # 芭芭拉 0.046、丛雨(月鸢) 0.044 都超真人上限，说明 ACG 踝骨
                              # 普遍比真人高。旧带 [0.025,0.055] 会把正常件判 TOO_HIGH。
-MMD_ROOT = os.path.join(os.path.dirname(HERE), "upstream", "blender_mmd_tools")
+MMD_ROOT = os.path.join(os.path.dirname(ROOT), "upstream", "blender_mmd_tools")
 # 7 个 MMD 成品实测（2026-12-12，PMX 标准骨 足/ひざ/足首）：
 #   hip/H   0.5001–0.5415  中位 0.5305
 #   knee/H  0.2841–0.3156  中位 0.3000

@@ -1,8 +1,9 @@
 """把 DEF-thigh.L/R 的骨头沿 X（前后）平移，尾端（膝）不动。
 用途：圆拟合量到 thigh 骨比腿截面圆心靠后 9–17mm，试一版前移看变形是否更好。
-用法：blender -b --factory-startup -P hip_shift.py -- <in> <out> <dx_m>
+用法：blender -b --factory-startup -P rig/rig_hip_shift.py -- <in> <out> <dx_m>
 """
 import bpy, sys, json, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.bone_edit import edit_bone_heads  # noqa: E402

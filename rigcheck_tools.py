@@ -990,7 +990,7 @@ TOOLS = {
         "purpose": "UV 缝/畸变轨的共享判决：一条命令出八件一张表（片数/缝与可见缝除√A/p95/p99/逐面纹素密度/翻面），码 SEAM_CLEAN|OK|KNOWN|WARN|FAIL_GEOM|INVALID_SCALE；闸门值一律取 mesh_guard，--base 加回归轨（二十.118 十五）",
     },
     "leg_ledger": {
-        "file": "leg_ledger.py", "runner": "blender", "digest": ("腿长对账", "LEG"),
+        "file": "rig/rig_leg_ledger.py", "runner": "blender", "digest": ("腿长对账", "LEG"),
         "purpose": "网格腿长与骨骼腿长对账：主判据 髋−裆 / H（生理 0.04–0.08H，股骨头 0.53H − 会阴高 0.47H）。"
                    "先判腿部是否被衣件包住（裙摆围长是腿段的 ≥2.5 倍 → LEG_COVERED，裆膝都不可测，只出踝→地面），"
                    "因为裙装件上任何「切片找双腿分叉」都会把裙摆下缘当裆线，量出 0.1mm 精度的假读数。"
@@ -1272,7 +1272,7 @@ TOOLS = {
         "purpose": "单件「跟脚率」读数（不换骨架，用件自己的 rig）"},
     "foot_claim": {"file": "weight/weight_foot_claim.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "让「脚骨主导脚」：把踝下区域的脚骨权重抬到下限，其余组按比例让位。"},
-    "foot_roll_probe": {"file": "foot_roll_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "foot_roll_probe": {"file": "pose/pose_foot_roll_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "走路脚掌滚动（heel strike → flat → toe-off → swing）探针。"},
     "glb_motion_probe": {"file": "glb/glb_motion_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "glb 动作/蒙皮探针（§二十.160）：只读 JSON chunk，不起 Blender。"},
@@ -1288,7 +1288,7 @@ TOOLS = {
         "purpose": "大腿顶骨有没有锚到臀部曲线：髋屈逐档量「髋褶间隙 + 膝高 + 转轴高」"},
     "hip_pivot": {"file": "hip_pivot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-thigh.L/R 的骨头（髋关节）上下移到指定 z，尾端（膝）不动。"},
-    "hip_shift": {"file": "hip_shift.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hip_shift": {"file": "rig/rig_hip_shift.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-thigh.L/R 的骨头沿 X（前后）平移，尾端（膝）不动。"},
     "ik_shot": {"file": "ik/ik_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把小腿/踝带在 40mm 抬脚姿态下真渲出来（灰模 + 脚骨权重带两张口径）。"},

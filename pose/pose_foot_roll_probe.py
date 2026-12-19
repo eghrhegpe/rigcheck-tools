@@ -6,15 +6,17 @@
 输出每帧 pitch / 鞋底 z / smax（滚动前后各一次），用于确认滚动不增加边拉伸。
 
 用法：
-  blender -b --factory-startup <blend> -P foot_roll_probe.py -- <out.json> [--render DIR]
+  blender -b --factory-startup <blend> -P pose/pose_foot_roll_probe.py -- <out.json> [--render DIR]
 """
 import sys, importlib.util, math, json
 import bpy, numpy as np
 from mathutils import Matrix, Vector
 import os as _os, sys as _sys  # noqa: E402
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _ROOT)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
-spec=importlib.util.spec_from_file_location("acs", __import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "anim", "anim_clip_suite.py"))  # 2026-12-13：原为硬编码本机绝对路径
+spec=importlib.util.spec_from_file_location("acs", _os.path.join(_ROOT, "anim", "anim_clip_suite.py"))  # 2026-12-13：原为硬编码本机绝对路径
 sys.argv=["blender","--","/tmp/rp3.json","--clips","idle"]
 m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 arm=m.arm; ob=m.ob; me=m.me

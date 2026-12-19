@@ -11,7 +11,7 @@ FROZEN = {
     'bind/bind_attribute_deform.py': 1,
     'docgen.py': 1,
     'fsmemo.py': 1,
-    'leg_ledger.py': 1,
+    'rig/rig_leg_ledger.py': 1,
     'part_suite.py': 1,
     'pmx_fit.py': 1,
     'rig_view.py': 1,

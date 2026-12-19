@@ -239,7 +239,6 @@ fix_joints_sym.py
 fix_obj_yup.py
 flowcheck.py
 foot_dual_probe.py
-foot_roll_probe.py
 framing_rev.py
 freeze_prune.py
 fsmemo.py
@@ -338,7 +337,6 @@ hilite_render.py
 hip_anchor_probe.py
 hip_flare.py
 hip_pivot.py
-hip_shift.py
 hits_audit.py
 home_shot.py
 hook_integrity_check.py
@@ -380,7 +378,6 @@ ledger.py
 ledger_appended.py
 ledger_paths.py
 leg_halo.py
-leg_ledger.py
 leg_probe.py
 limb_axis.py
 limb_geom.py
@@ -520,6 +517,7 @@ pose/pose_deform_extreme_probe.py
 pose/pose_deform_ledger.py
 pose/pose_edge_by_obj.py
 pose/pose_evidence.py
+pose/pose_foot_roll_probe.py
 pose/pose_frame_heat.py
 pose/pose_frame_worst.py
 pose/pose_hash.py
@@ -604,7 +602,9 @@ rig/rig_from_shell.py
 rig/rig_from_uvisland.py
 rig/rig_gate.py
 rig/rig_health.py
+rig/rig_hip_shift.py
 rig/rig_leg_axis.py
+rig/rig_leg_ledger.py
 rig/rig_leg_repair.py
 rig/rig_min_full.py
 rig/rig_name_map.py
