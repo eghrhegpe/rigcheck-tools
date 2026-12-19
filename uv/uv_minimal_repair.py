@@ -103,8 +103,76 @@ def _face_area3(V, F, fi):
     return a
 
 
+
+def _chart_bbox(VT, F, FT, faces):
+    ids = sorted({int(t) for fi in faces for t in FT[int(fi)]})
+    pts = VT[ids]
+    return float(pts[:, 0].min()), float(pts[:, 1].min()), float(pts[:, 0].max()), float(pts[:, 1].max())
+
+
+def _bbox_hit(a, b, eps=1e-12):
+    return not (a[2] <= b[0] + eps or b[2] <= a[0] + eps or a[3] <= b[1] + eps or b[3] <= a[1] + eps)
+
+
+def _collides_target(VT, F, FT, groups, target, boxes=None, area_tol=1e-12):
+    """target chart 是否与任何其他 chart 有正面积重叠（bbox 预筛 + 精确 SAT）。"""
+    if boxes is None:
+        boxes = [_chart_bbox(VT, F, FT, g) for g in groups]
+    tb = boxes[target]
+    ta = LG._chart_tris(VT, F, FT, groups[target])
+    for oc, g in enumerate(groups):
+        if oc == target or not _bbox_hit(tb, boxes[oc]):
+            continue
+        tc = LG._chart_tris(VT, F, FT, g)
+        n, _s = LG._pair_overlap(ta, tc, area_tol=area_tol)
+        if n:
+            return True
+    return False
+
+
+def _local_nudge_chart(VT, F, FT, groups, target, res=2048, max_px=16, area_tol=1e-12,
+                       allow_shrink=True):
+    """局部顶点松弛第一阶段：小尺寸平移/微缩目标 chart，只做几像素级改动并全图精确避碰。"""
+    VT = np.array(VT, float, copy=True)
+    ids = sorted({int(t) for fi in groups[target] for t in FT[int(fi)]})
+    pts = VT[ids]
+    orig = pts.copy()
+    boxes0 = [_chart_bbox(VT, F, FT, g) for g in groups]
+    bb = boxes0[target]
+    dirs = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+    for r in range(1, int(max_px) + 1):
+        for dx, dy in sorted(dirs, key=lambda d: d[0] * d[0] + d[1] * d[1]):
+            du, dv = dx * r / float(res), dy * r / float(res)
+            if bb[0] + du < -1e-12 or bb[1] + dv < -1e-12 or bb[2] + du > 1.0 + 1e-12 or bb[3] + dv > 1.0 + 1e-12:
+                continue
+            VT[ids] = orig + np.array([du, dv])
+            boxes = list(boxes0)
+            boxes[target] = (bb[0] + du, bb[1] + dv, bb[2] + du, bb[3] + dv)
+            if not _collides_target(VT, F, FT, groups, target, boxes=boxes, area_tol=area_tol):
+                return VT, dict(action="relocate", target=int(target), delta=[float(du), float(dv)],
+                                max_px_used=int(r), source="phase2_local_nudge")
+    # 平移无解：局部微缩（保持质心；保证在画布内且不碰其他 chart）
+    if not allow_shrink:
+        VT[ids] = orig
+        return VT, None
+    ctr = orig.mean(0)
+    for sc in (0.999, 0.995, 0.99, 0.98, 0.96, 0.94, 0.92, 0.9):
+        cand = ctr + (orig - ctr) * sc
+        if cand[:, 0].min() < -1e-12 or cand[:, 1].min() < -1e-12 or cand[:, 0].max() > 1.0 + 1e-12 or cand[:, 1].max() > 1.0 + 1e-12:
+            continue
+        VT[ids] = cand
+        boxes = list(boxes0)
+        cp = VT[ids]
+        boxes[target] = (float(cp[:, 0].min()), float(cp[:, 1].min()), float(cp[:, 0].max()), float(cp[:, 1].max()))
+        if not _collides_target(VT, F, FT, groups, target, boxes=boxes, area_tol=area_tol):
+            return VT, dict(action="shrink", target=int(target), factor=float(sc),
+                            max_px_used=0, source="phase2_local_shrink")
+    VT[ids] = orig
+    return VT, None
+
 def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
                       fix_neg_charts=True, fix_local_flips=True, fix_zero_area=True,
+                      fix_cross_overlaps=True, max_nudge_px=16,
                       policy="existing_uv_repair", policy_overrides=None):
     """返回 dict(V, VT, FT, log, facts_before, facts_after, relations, policy_report)。"""
     V = np.asarray(V, float); VT = np.asarray(VT, float)
@@ -172,6 +240,52 @@ def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
     FT2 = np.array(FT_list, dtype=object)
     F2 = np.array(F_list, dtype=object)
 
+    facts_mid = POL.measure_uv_facts(V, VT2, F2, FT2, res=res, area_tol=area_tol, zero_tol=zero_tol)
+    rel_mid = POL.classify_uv_relations(facts_mid)
+    rep_mid = POL.evaluate_uv_policy(facts_mid, rel_mid, policy=policy, res=res, **(policy_overrides or {}))
+    overlap_fixes = []
+    overlap_unresolved = []
+    if fix_cross_overlaps:
+        # 第二阶段：只处理策略判为 resolve_conflict 的未知跨岛重叠（保护有意堆叠）
+        targets = []
+        for d in rep_mid.get("defects", []):
+            if d.get("kind") == "unknown_overlap" and d.get("action") == "resolve_conflict" and len(d.get("charts") or []) == 2:
+                a, b = int(d["charts"][0]), int(d["charts"][1])
+                targets.append((a, b))
+        if targets:
+            view2 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
+            groups2 = view2["groups"]
+            for a, b in targets:
+                if a >= len(groups2) or b >= len(groups2):
+                    continue
+                # 先试无损小位移（两个方向都试），再试局部微缩；保护其余 chart 不动
+                def _area(c):
+                    bb = _chart_bbox(VT2, F2, FT2, groups2[c]); return (bb[2] - bb[0]) * (bb[3] - bb[1])
+                order = sorted([a, b], key=lambda c: (len(groups2[c]), _area(c)))
+                fixed = False
+                for allow_shrink in (False, True):
+                    for tgt in order:
+                        VT_try, fix = _local_nudge_chart(VT2, F2, FT2, groups2, tgt, res=res,
+                                                         max_px=max_nudge_px, area_tol=area_tol,
+                                                         allow_shrink=allow_shrink)
+                        if fix is None:
+                            continue
+                        boxes = [_chart_bbox(VT_try, F2, FT2, g) for g in groups2]
+                        if not _collides_target(VT_try, F2, FT2, groups2, tgt, boxes=boxes, area_tol=area_tol):
+                            VT2 = VT_try
+                            fix["pair"] = [a, b]
+                            overlap_fixes.append(fix)
+                            fixed = True
+                            break
+                    if fixed:
+                        break
+                if fixed:
+                    continue
+                overlap_unresolved.append(dict(pair=[a, b], detail="局部平移/微缩无解，保留风险待约束重展或拆岛"))
+            if overlap_fixes:
+                view3 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
+                groups = view3["groups"]
+
     facts1 = POL.measure_uv_facts(V, VT2, F2, FT2, res=res, area_tol=area_tol, zero_tol=zero_tol)
     rel = POL.classify_uv_relations(facts1)
     rep = POL.evaluate_uv_policy(facts1, rel, policy=policy, res=res, **(policy_overrides or {}))
@@ -183,7 +297,11 @@ def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
         fixed_flip_faces=int(sum(1 for x in fixed_faces if x["reason"] == "flip")),
         fixed_degenerate_faces=int(sum(1 for x in fixed_faces if x["reason"] == "degenerate")),
         policy=policy, verdict=rep["verdict"],
+        overlap_fixes=overlap_fixes, overlap_unresolved=overlap_unresolved,
+        overlap_frac_self=round(float(facts1["self_overlap_area"]) / max(1e-18, sum(abs(LG._chart_signed_uv_area(VT2, F2, FT2, g)) for g in groups)), 8),
         residual_self_overlap_px=round(float(facts1["self_overlap_area"] * res * res), 2),
+        residual_self_overlap_px_4k=round(float(facts1["self_overlap_area"] * 4096 * 4096), 2),
+        residual_cross_overlap_px=round(float(facts1["cross_chart_area"] * res * res), 2),
         fixed_face_details=fixed_faces[:20],
         note="只修整岛负向+局部翻面/零面积坏面；未整图重排、未拆分合法 chart；重叠作为风险区域保留。",
     )
@@ -200,13 +318,16 @@ def main(argv=None):
     ap.add_argument("--res", type=int, default=2048)
     ap.add_argument("--policy", default="existing_uv_repair", choices=sorted(POL.POLICIES))
     ap.add_argument("--self-overlap-budget-px", type=float, default=None)
+    ap.add_argument("--no-cross-overlap-fix", action="store_true")
+    ap.add_argument("--max-nudge-px", type=int, default=16)
     a = ap.parse_args(argv)
     from uv import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(a.obj)
     ov = {}
     if a.self_overlap_budget_px is not None:
         ov["self_overlap_px_budget"] = float(a.self_overlap_budget_px)
-    r = minimal_repair_uv(V, VT, F, FT, res=a.res, policy=a.policy, policy_overrides=ov)
+    r = minimal_repair_uv(V, VT, F, FT, res=a.res, policy=a.policy, policy_overrides=ov,
+                          fix_cross_overlaps=not a.no_cross_overlap_fix, max_nudge_px=a.max_nudge_px)
     if a.out:
         LG.write_uv_obj(a.out, r["V"], r["VT"], r["F"], r["FT"])
     if a.json:
@@ -214,10 +335,11 @@ def main(argv=None):
                                 facts_after=r["facts_after"], relations=r["relations"],
                                 policy_report=r["policy_report"]))
     L = r["log"]
-    print("UVMIN %s charts %d->%d mirrored=%d fixed_faces=%d (flip=%d deg=%d) verdict=%s residual_self_px=%.1f" % (
+    print("UVMIN %s charts %d->%d mirrored=%d fixed_faces=%d (flip=%d deg=%d) overlap_fixes=%d unresolved=%d verdict=%s residual_self_px=%.1f residual_cross_px=%.2f" % (
         _os.path.basename(a.obj), L["charts_before"], L["charts_after"], L["mirrored_charts"],
-        L["fixed_faces"], L["fixed_flip_faces"], L["fixed_degenerate_faces"], L["verdict"],
-        L["residual_self_overlap_px"]))
+        L["fixed_faces"], L["fixed_flip_faces"], L["fixed_degenerate_faces"], len(L.get("overlap_fixes", [])),
+        len(L.get("overlap_unresolved", [])), L["verdict"], L["residual_self_overlap_px"],
+        L.get("residual_cross_overlap_px", 0.0)))
     return 0 if L["verdict"] == "PASS" else (2 if L["verdict"] == "WARN" else 1)
 
 

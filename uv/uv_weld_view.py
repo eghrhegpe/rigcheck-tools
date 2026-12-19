@@ -150,6 +150,94 @@ def weld_topology_view(V, VT, F, FT, vertex_digits=4, uv_digits=4):
     )
 
 
+
+def topology_views(V, VT, F, FT, *, material_of_face=None, normal_of_face=None,
+                   normal_cos=-1.0, vertex_digits=4, uv_digits=4):
+    """三种拓扑视图（同时返回，避免把统计邻接当成修改权限）：
+
+      index_groups    : 原始索引拓扑（不焊顶点，只按原始 V 索引 + UV 角点连续连面）
+      weld_groups     : 几何焊接拓扑（round4 三维焊接，用于统一统计/寻找潜在邻接）
+      semantic_groups : 语义约束拓扑（几何焊接 + 材质边界 + 可选法线夹角；用于合并/切缝/参数化）
+
+    第 3 种不会跨不同 material_of_face 连面；传入 normal_of_face(N,3) 时还要求
+    dot(n_a, n_b) >= normal_cos。没有语义信息时退化为 weld_groups。
+    """
+    V = np.asarray(V, float); VT = np.asarray(VT, float)
+    nf = len(F)
+    view = weld_topology_view(V, VT, F, FT, vertex_digits=vertex_digits, uv_digits=uv_digits)
+    uv_q = []
+    for row in VT:
+        if not np.all(np.isfinite(row)):
+            uv_q.append(None)
+        else:
+            uv_q.append(tuple(np.round(row, int(uv_digits)).tolist()))
+    remap = view["remap_vertex"]
+
+    def _groups(use_weld, barrier=None):
+        from mesh.mesh_topo import lazy_union_find
+        find, union, _cnt = lazy_union_find()
+        for i in range(nf):
+            find(i)
+        owner = {}
+        for fi in range(nf):
+            fv = [int(x) for x in F[fi]]; ft = [int(x) for x in FT[fi]]
+            if len(fv) < 3 or len(ft) != len(fv):
+                continue
+            ws = [int(remap[v]) if use_weld else int(v) for v in fv]
+            n = len(ws)
+            for k in range(n):
+                va, vb = ws[k], ws[(k + 1) % n]
+                if va == vb:
+                    continue
+                ca, cb = uv_q[ft[k]], uv_q[ft[(k + 1) % n]]
+                if ca is None or cb is None:
+                    continue
+                key = (va, vb, ca, cb) if va < vb else (vb, va, cb, ca)
+                own = owner.get(key)
+                if own is None:
+                    owner[key] = fi
+                elif barrier is None or barrier(own, fi):
+                    union(fi, own)
+        buckets = {}
+        for fi in range(nf):
+            buckets.setdefault(find(fi), []).append(fi)
+        return sorted([sorted(v) for v in buckets.values()], key=lambda xs: (len(xs), min(xs)))
+
+    # 原始索引拓扑：共享同一原始顶点索引 + 两端 UV 连续才同 chart
+    index_groups = _groups(False)
+    weld_groups = [list(g) for g in view["groups"]]
+
+    # 语义屏障
+    mat = None
+    if material_of_face is not None and len(material_of_face) == nf:
+        mat = [str(x) for x in material_of_face]
+    nrm = None
+    if normal_of_face is not None and len(normal_of_face) == nf:
+        nrm = np.asarray(normal_of_face, float)
+        ln = np.linalg.norm(nrm, axis=1, keepdims=True); ln[ln <= 1e-12] = 1.0
+        nrm = nrm / ln
+    if mat is None and nrm is None:
+        semantic_groups = [list(g) for g in weld_groups]
+    else:
+        def _compat(a, b):
+            if mat is not None and mat[a] != mat[b]:
+                return False
+            if nrm is not None:
+                if float(np.dot(nrm[a], nrm[b])) < float(normal_cos):
+                    return False
+            return True
+        semantic_groups = _groups(True, barrier=_compat)
+
+    return dict(
+        view=view,
+        index_groups=index_groups, weld_groups=weld_groups, semantic_groups=semantic_groups,
+        n_index_charts=len(index_groups), n_weld_charts=len(weld_groups),
+        n_semantic_charts=len(semantic_groups),
+        n_orig_verts=int(len(V)), n_welded_verts=int(len(view["Vw"])),
+        dup_vert_pct=float(view["dup_vert_pct"]),
+    )
+
+
 def weld_obj_file(path, **kw):
     from uv import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(str(path))

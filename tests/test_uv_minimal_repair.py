@@ -97,9 +97,27 @@ def test_concave_quad_fan_rotation_preserves_mapping():
     print("OK concave_quad_fan_rotation_preserves_mapping")
 
 
+def test_phase2_nudges_unknown_cross_overlap():
+    # 两个不同几何的合法 chart 仅有几像素宽的重叠；第二阶段应小位移解决而不是拆岛/缩图
+    V = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+         [2, 0.1, 0.2], [2.7, 0.1, 0.2], [2.5, 0.8, 0.5], [2.1, 0.6, 0.3]]
+    VT = [[0.0, 0.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5],
+          [0.494, 0.0], [0.8, 0.0], [0.8, 0.5], [0.494, 0.5]]
+    F = [[0, 1, 2, 3], [4, 5, 6, 7]]
+    FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
+    r = MR.minimal_repair_uv(V, VT, F, FT, res=512, max_nudge_px=16)
+    L = r["log"]
+    assert len(L["overlap_fixes"]) == 1, L
+    fx = L["overlap_fixes"][0]
+    assert fx["action"] == "relocate" and fx["max_px_used"] <= 8 and fx["pair"] == [0, 1], fx
+    assert r["facts_after"]["cross_chart_px"] < 1e-6, r["facts_after"]["cross_chart_px"]
+    assert r["facts_after"]["charts"] == 2 and r["facts_after"]["flip_faces"] == 0
+    assert _check_policy(r)["verdict"] == "PASS", _check_policy(r)
+    print("OK phase2_nudges_unknown_cross_overlap", fx)
+
 CASES = [test_mirrored_chart_canonicalized_without_split, test_local_flip_only_detaches_bad_face,
          test_tiny_overlap_is_not_globally_rebuilt, test_degenerate_quad_repaired_inside_canvas,
-         test_concave_quad_fan_rotation_preserves_mapping]
+         test_concave_quad_fan_rotation_preserves_mapping, test_phase2_nudges_unknown_cross_overlap]
 
 if __name__ == "__main__":
     for c in CASES:

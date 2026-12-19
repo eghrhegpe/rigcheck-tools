@@ -127,6 +127,32 @@ def _geometry_relation(P, Q, *, tol_frac=0.02):
     if best[0] <= tol_frac * diag:
         ev["mirror_axis"] = int(best[1][0]); ev["mirror_plane"] = float(best[1][1])
         return "mirror", ev
+    # 3) 旋转/尺度相似（PCA 帧 + 轴置换与符号枚举，最多 48 种正交映射），用于识别旋转复用件
+    try:
+        cP = P - ctrP; cQ = Q - ctrQ
+        rP = float(np.sqrt(np.mean(np.sum(cP * cP, axis=1))))
+        rQ = float(np.sqrt(np.mean(np.sum(cQ * cQ, axis=1))))
+        if rP > 1e-12 and rQ > 1e-12:
+            Pn = cP / rP; Qn = cQ / rQ
+            _, U = np.linalg.eigh(Pn.T @ Pn)
+            _, Vb = np.linalg.eigh(Qn.T @ Qn)
+            best_sim = (float("inf"), None, None)
+            import itertools
+            for perm in itertools.permutations((0, 1, 2)):
+                Vp = Vb[:, perm]
+                for signs in itertools.product((1.0, -1.0), repeat=3):
+                    Rm = Vp @ np.diag(signs) @ U.T
+                    ch = _chamfer(Pn @ Rm.T, Qn) * rQ
+                    if ch < best_sim[0]:
+                        best_sim = (ch, float(np.linalg.det(Rm)), Rm)
+            ev["similarity_chamfer_rel"] = best_sim[0] / diag
+            ev["scale_ratio"] = round(rQ / rP, 5)
+            ev["similarity_det"] = round(best_sim[1], 3)
+            if best_sim[0] <= tol_frac * diag and abs(rQ / rP - 1.0) <= 0.10:
+                ev["transform"] = "rotation" if best_sim[1] > 0 else "rotation_reflection"
+                return ("duplicate" if best_sim[1] > 0 else "mirror"), ev
+    except (ValueError, np.linalg.LinAlgError):
+        pass
     return None, ev
 
 
@@ -265,6 +291,72 @@ def classify_uv_relations(facts, *, material_of_face=None, tol_frac=0.02):
         counts=dict(counts),
     )
     return rel
+
+
+def build_equivalence_groups(V, VT, F, FT, facts, relations, *, grid=512):
+    """把已验证的镜像/重复堆叠 chart pair 聚成 UV 等价组，并统计实例数、最大堆叠深度、实际共享面积。"""
+    view = facts.get("_view")
+    if not view:
+        view = WV.weld_topology_view(V, VT, F, FT, vertex_digits=4, uv_digits=4)
+    VTw = np.asarray(VT, float); Fw = view["Fw"]; FTw = view["FT_orig"]
+    groups = view["groups"]
+    stacks = [s for s in relations.get("stacks", []) if s.get("kind") in ("intentional_mirror_stack", "intentional_duplicate_stack")]
+    if not stacks:
+        return dict(groups=[], n_groups=0, max_instances=0, max_stack_depth=0)
+    from mesh.mesh_topo import lazy_union_find
+    find, union, _c = lazy_union_find()
+    involved = set()
+    for s in stacks:
+        a, b = int(s["chart_a"]), int(s["chart_b"])
+        involved.add(a); involved.add(b); union(a, b)
+    buckets = collections.defaultdict(list)
+    for c in involved:
+        buckets[find(c)].append(c)
+    try:
+        import cv2
+    except Exception:
+        cv2 = None
+    out = []
+    for gi, (root, charts) in enumerate(sorted(buckets.items(), key=lambda kv: -len(kv[1]))):
+        if len(charts) < 2:
+            continue
+        charts = sorted(charts)
+        kinds = collections.Counter()
+        shared_area = 0.0; max_depth = 1; shared_frac = 0.0
+        for s in stacks:
+            if int(s["chart_a"]) in charts and int(s["chart_b"]) in charts:
+                kinds[s["kind"]] += 1; shared_area += float(s.get("overlap_area") or 0.0)
+        if cv2 is not None and len(Fw):
+            depth = np.zeros((grid, grid), np.uint8)
+            for c in charts:
+                masks = []
+                for fi in groups[c]:
+                    ft = [int(t) for t in FTw[int(fi)]]
+                    if len(ft) < 3:
+                        continue
+                    pts = VTw[ft]
+                    if any((not np.isfinite(p).all()) for p in pts):
+                        continue
+                    poly = np.round(pts * grid).astype(np.int32)
+                    canvas = np.zeros((grid, grid), np.uint8)
+                    cv2.fillPoly(canvas, [poly], 1)
+                    masks.append(canvas)
+                if masks:
+                    m = np.zeros((grid, grid), np.uint8)
+                    for x in masks:
+                        m |= x
+                    depth += m
+            covered = int((depth >= 1).sum()); shared = int((depth >= 2).sum())
+            max_depth = int(depth.max()) if depth.size else 1
+            shared_frac = float(shared) / max(covered, 1)
+            # 实际共享 UV 面积（按三角形 UV 面积和估算，避免栅格离散误差）：用 overlap_area 总和
+        out.append(dict(group_id=gi, charts=charts, instances=len(charts), max_stack_depth=max_depth,
+                        shared_uv_area=round(shared_area, 8),
+                        shared_frac_of_group_uv=round(shared_frac, 4),
+                        relation_counts=dict(kinds)))
+    return dict(groups=out, n_groups=len(out),
+                max_instances=max((g["instances"] for g in out), default=0),
+                max_stack_depth=max((g["max_stack_depth"] for g in out), default=0))
 
 
 def evaluate_uv_policy(facts, relations, policy="bake_projection", *, res=None, **overrides):

@@ -4,6 +4,7 @@ import os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
 from uv import uv_policy as P
+P_module = P
 
 
 def _panel(x0, x1, y0=0.0, y1=1.0, uv_box=(0.1, 0.5, 0.1, 0.5), uv_flip=False, u_shift=0.0):
@@ -159,12 +160,40 @@ def test_weld_view_unifies_duplicate_vertices_and_keeps_uv_precision():
     print("OK weld_view_unifies_duplicate_vertices_and_keeps_uv_precision")
 
 
+def test_rotated_duplicate_stack_and_equivalence_group():
+    base = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.2, 0.8, 0.1]], float)
+    th = np.pi / 2.0
+    R = np.array([[np.cos(th), -np.sin(th), 0], [np.sin(th), np.cos(th), 0], [0, 0, 1.0]])
+    P = base
+    Q = base @ R.T + np.array([5.0, 0.2, 0.0])
+    F = np.array([[0, 1, 2]], dtype=object)
+    FT = np.array([[0, 1, 2]], dtype=object)
+    VT = np.array([[0.1, 0.1], [0.4, 0.1], [0.2, 0.4]], float)
+    r = P_module.evaluate_uv(np.vstack([P, Q]), np.vstack([VT, VT]), np.vstack([F, [[3, 4, 5]]]),
+                             np.vstack([FT, FT]), policy="bake_projection", res=2048)
+    rel = r["relations"]
+    assert rel["counts"].get("intentional_duplicate_stack") == 1, rel
+    st = rel["intentional_duplicate_stacks"][0]
+    assert st["evidence"].get("transform") in ("rotation", "rotation_reflection"), st
+    assert r["verdict"] == "PASS", r["policy_report"]
+    # 三份平移重复件 → 一个等价组，实例数 3，深度 3
+    Vs = [base + [3.0 * k, 0.0, 0.0] for k in range(3)]
+    V = np.vstack(Vs); VT3 = np.vstack([VT] * 3)
+    F3 = np.array([[0 + 3 * k, 1 + 3 * k, 2 + 3 * k] for k in range(3)], dtype=object)
+    r3 = P_module.evaluate_uv(V, VT3, F3, np.array(F3), policy="bake_projection", res=2048)
+    eq = P_module.build_equivalence_groups(V, VT3, F3, np.array(F3), r3["facts"], r3["relations"], grid=128)
+    assert eq["n_groups"] == 1 and eq["groups"][0]["instances"] == 3, eq
+    assert eq["groups"][0]["max_stack_depth"] == 3, eq
+    assert eq["groups"][0]["shared_uv_area"] > 0 and eq["groups"][0]["shared_frac_of_group_uv"] > 0.5, eq
+    print("OK rotated_duplicate_stack_and_equivalence_group", st["evidence"].get("transform"), eq["groups"][0]["max_stack_depth"])
+
 CASES = [test_clean_two_charts_pass, test_unknown_overlap_fails_and_conflict_action,
          test_mirror_stack_allowed_for_bake_but_conflict_for_generation,
          test_duplicate_part_stack_detected, test_overlap_tolerance_scales_with_resolution,
          test_flip_and_zero_area_are_fail_with_local_repair,
          test_whole_negative_chart_and_out_of_canvas_policy,
-         test_weld_view_unifies_duplicate_vertices_and_keeps_uv_precision]
+         test_weld_view_unifies_duplicate_vertices_and_keeps_uv_precision,
+         test_rotated_duplicate_stack_and_equivalence_group]
 
 if __name__ == "__main__":
     for c in CASES:

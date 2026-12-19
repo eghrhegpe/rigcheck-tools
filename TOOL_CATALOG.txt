@@ -743,6 +743,7 @@ tex/tex_sources.py
 tex/tex_structure_probe.py
 tex/tex_transfer.py
 texgen/texgen_atlas.py
+texgen/texgen_atlas_pipeline.py
 texgen/texgen_brief.py
 texgen/texgen_check.py
 texgen/texgen_plan.py
@@ -955,6 +956,7 @@ uv/uv_layout_png.py
 uv/uv_ledger_probe.py
 uv/uv_legalize.py
 uv/uv_merge_engine.py
+uv/uv_micro_absorb.py
 uv/uv_minimal_repair.py
 uv/uv_overlap.py
 uv/uv_pack_groups.py
@@ -986,6 +988,7 @@ uv/uv_transfer.py
 uv/uv_verdict.py
 uv/uv_weld_pack.py
 uv/uv_weld_view.py
+uv/uv_winding.py
 variant/variant_redesign_check.py
 variant/variant_scan.py
 variant/variant_select.py
