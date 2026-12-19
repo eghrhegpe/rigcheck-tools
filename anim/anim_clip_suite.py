@@ -102,6 +102,20 @@ def clear():
         pb.location = (0, 0, 0)
 
 
+def _maybe_skirt_follow():
+    """实验开关：场景含 SKIRT-* 裙骨且 CLIP_SKIRT_FOLLOW=1 时，把大腿旋转分发给裙骨链。
+
+    默认关闭，不影响无裙骨资产和原基线；复用 skirt.skirt_follow.apply 的确定性跟随层。
+    """
+    if os.environ.get("CLIP_SKIRT_FOLLOW", "") not in ("1", "true", "yes", "on"):
+        return
+    try:
+        from skirt import skirt_follow
+        skirt_follow.apply(arm)
+    except Exception as exc:
+        print("SKIRT_FOLLOW_FAIL %s" % exc)
+
+
 def init_scene():
     """显式初始化场景（MeshScope / 骨骼 rest / 逐网格几何 / 裙骨表）。
 
@@ -667,6 +681,8 @@ def apply_pose(t, cfg, stride, duty, lift):
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
     bpy.context.view_layer.update()
+    _maybe_skirt_follow()
+    bpy.context.view_layer.update()
     return fails
 
 
@@ -795,6 +811,8 @@ def apply_pose_turn(t, cfg):
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
     bpy.context.view_layer.update()
+    _maybe_skirt_follow()
+    bpy.context.view_layer.update()
     return fails
 
 
@@ -851,6 +869,8 @@ def apply_pose_jump(t, cfg):
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    _maybe_skirt_follow()
     bpy.context.view_layer.update()
     return fails
 
@@ -971,6 +991,8 @@ def apply_pose_stance(t, cfg):
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    _maybe_skirt_follow()
     bpy.context.view_layer.update()
     return fails
 

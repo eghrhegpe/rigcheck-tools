@@ -90,3 +90,13 @@
   而不是继续局部平滑或把裙摆统一绑定到骨盆。
 
 完整证据、命令、截图与风险见项目目录 `lena_weight_repair/README.md`。
+
+
+## 2026-12-19 L2 专用裙骨探索（真实 lena）
+
+- 复用 `skirt/skirt_rig.py` + `skirt/skirt_follow.py`：直接 8 链×3 层 + follow 权重失败（walk cloth p99=3.37），
+  根因是内层靠近中心轴的极坐标权重跳变及 4 影响截断。
+- 单层 8 链（`--segs 1 --follow 0`）+ 中心两片内层绑 hips + `CLIP_SKIRT_FOLLOW=1`：
+  walk cloth p99 2.540→1.1515（低于 1.2），整体 gate 2.540→1.385；四动作 cloth 均约减半。
+- 整体仍 GATE，剩余瓶颈为未改动身体肢体（leg_R 1.595 等）；外层运动响应 30° 大腿→p95 24.56 mm，
+  内层当前 0 mm 为待解决风险。证据见项目目录 `lena_skirt_bone_L2/README.md`。
