@@ -1616,6 +1616,8 @@ PUBLIC_LAYER = {
     "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
     "riglib":          ("几个 Blender 探针共用的小工具", 60),
     "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
+    "workflows/delivery": ("deliver 出库编排链（步骤执行/并联探针/范围重跑）", 2),
+    "infrastructure/registry/run_runtime": ("run.py 公共执行/审计运行时（子进程/Blender/崩溃护栏）", 1),
     "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),
     "infrastructure/registry/blender_path": ("Blender 可执行文件的唯一发现逻辑", 15),
     "infrastructure/ci/testkit": ("测试脚手架的唯一实现（扫判定函数 → 逐条跑 → 退出码）", 1),

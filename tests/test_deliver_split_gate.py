@@ -53,7 +53,7 @@ check("统计原样保留", blk["stats"]["parts"] == 3)
 check("只留非 PASS 行", [c["code"] for c in blk["codes"]] == ["G1"], str(blk["codes"]))
 check("空 codes 不炸", mf.split_block({"verdict": "SPLIT_PASS", "stats": {}})["codes"] == [])
 
-run_src = (HERE / "run.py").read_text(encoding="utf-8")
+run_src = (HERE / "workflows" / "delivery.py").read_text(encoding="utf-8")
 check("deliver 有 1/5 拆件闸", "1/5 拆件闸" in run_src)
 check("拆件 FAIL 拒绝交付", "SPLIT_FAIL" in run_src and "拒绝交付：拆件形态未过门" in run_src)
 check("拆件闸在结构闸门之前",

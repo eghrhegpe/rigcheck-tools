@@ -297,6 +297,7 @@ infrastructure/registry/ledger_appended.py
 infrastructure/registry/limits.py
 infrastructure/registry/pipeline_spec.py
 infrastructure/registry/refgraph.py
+infrastructure/registry/run_runtime.py
 infrastructure/registry/slots.py
 infrastructure/registry/spec.py
 infrastructure/registry/status_scan.py
@@ -1092,3 +1093,4 @@ workflows/binding/graft_summary.py
 workflows/binding/heat_dump.py
 workflows/binding/heat_figs.py
 workflows/binding/heat_legend.py
+workflows/delivery.py

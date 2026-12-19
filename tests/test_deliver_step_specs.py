@@ -36,7 +36,7 @@ def test_report_keys_match_chain():
 
 def test_handlers_exist_for_each_step():
     """每个 spec 必须有同名的 _step_<name> 闭包，否则执行循环 KeyError。"""
-    tree = ast.parse((HERE / "run.py").read_text(encoding="utf-8"))
+    tree = ast.parse((HERE / "workflows" / "delivery.py").read_text(encoding="utf-8"))
     fn_names = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
     missing = [s["name"] for s in R.DELIVER_STEP_SPECS if ("_step_" + s["name"]) not in fn_names]
     assert not missing, missing
