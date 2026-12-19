@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 4639,
-  "total_lines": 13215
+  "total_lines": 13314
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -42,7 +42,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/g1-generation.md": {
    "cls": "skill",
-   "lines": 251
+   "lines": 282
   },
   ".agents/skills/3d-asset-pipeline/references/g1-inspection.md": {
    "cls": "skill",
@@ -154,7 +154,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/web-ui-dual-use.md": {
    "cls": "skill",
-   "lines": 202
+   "lines": 210
   },
   ".agents/skills/3d-asset-pipeline/references/web-uv-texture.md": {
    "cls": "skill",
@@ -363,6 +363,10 @@
   "docs/2026-12-19-tutorial_huanmao_openagi_toolchain.md": {
    "cls": "现役",
    "lines": 27
+  },
+  "docs/2026-12-19-uv-auto-plan.md": {
+   "cls": "无头",
+   "lines": 60
   },
   "docs/900-pipeline_overview_2026-11-29.md": {
    "cls": "现役",
