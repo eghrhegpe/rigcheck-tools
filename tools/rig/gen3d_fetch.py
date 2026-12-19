@@ -95,7 +95,7 @@ def fetch(json_path, out_dir, name):
     # 且体检指引只打一半。按实际落下的件出命令。
     print("\n下一步体检（有件就都要跑）：")
     if obj_name:
-        print(f'   python _rigcheck\\obj_peek.py "{os.path.join(out_dir, obj_name)}"')
+        print(f'   python _rigcheck\\diagnostics/probes/obj_peek.py "{os.path.join(out_dir, obj_name)}"')
         print(f'   python _rigcheck\\run.py rigfit "{os.path.join(out_dir, obj_name)}"')
     else:
         print("   （包内无 OBJ，跳过 obj_peek / rigfit）")

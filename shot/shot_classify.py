@@ -15,7 +15,7 @@ from proc_io import write_json  # noqa: E402
 import argparse, csv, json
 from pathlib import Path
 import paths
-import view_contract as VC
+from view import view_contract as VC
 
 TEST_PREFIXES = ("bound_", "inject_", "stress_", "gap_", "pose_std_", "shoulder45_",
                  "pose_w_", "healthy_", "contact_", "manifest_", "test_", "trial_",

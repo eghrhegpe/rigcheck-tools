@@ -32,7 +32,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import view_selfcheck as V  # noqa: E402
+from view import view_selfcheck as V  # noqa: E402
 import edge_diff as E  # noqa: E402
 from core.geom import longest_run as core_longest_run
 
@@ -104,7 +104,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     sheet.py 渲染信息卡时从该文件读 views。独立调用没有 ref 时保留旧快照。
     """
     import sheet as CS
-    import view_contract as VC
+    from view import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
     if not views:

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""peak_band.py — 给 40mm 抬脚的峰值边打「分带 + 左右」标签（先验，零成本）
+"""tools/weight/peak_band.py — 给 40mm 抬脚的峰值边打「分带 + 左右」标签（先验，零成本）
 
-    blender -b <blend> -P _rigcheck/peak_band.py -- [--mm 40] [--minl0 2.5] [--top 8]
+    blender -b <blend> -P _rigcheck/tools/weight/peak_band.py -- [--mm 40] [--minl0 2.5] [--top 8]
 
 输出：每条 over5 边落在哪个带（头/颈肩/躯干/膝裙/小腿/脚）、哪一侧（L/R/中），
 以及该边两端权重最大的骨。用来先判断「瘦骨」和「峰值」是不是同一个地方，
@@ -9,6 +9,12 @@
 
 口径与 strain_scan 完全一致：推同侧 foot_ik +40mm、l0>=minl0 才计、焊点后坐标、权重取自文件现状。
 """
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 

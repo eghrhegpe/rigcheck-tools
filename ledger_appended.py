@@ -176,13 +176,13 @@ def apply(T):
     }
     # —— 并发提交归属（2026-12-14，GIT-ISOLATION-001）——
     T["attrib_scope"] = {
-        "file": "attrib_scope.py", "runner": "python", "digest": None,
+        "file": "tools/uv/attrib_scope.py", "runner": "python", "digest": None,
         "doc": "docs/decisions/ADR-015",
         "what": "归属作用域：claim（一人一份清单）/ check（staged 越界与「已被别人提交」）/ commit（只提交认领路径并核 HEAD）/ drift（base..HEAD 里我方文件落在无标记提交）",
         "purpose": "precommit_paths 只拦下一个提交，救不了正在发生的那次；这一步让「内容在、归属丢」变成可查记录，而不是靠人记得",
     }
     T["dep_meta"] = {
-        "file": "dep_meta.py", "runner": "python", "digest": ("v2", "meta "),
+        "file": "diagnostics/probes/dep_meta.py", "runner": "python", "digest": ("v2", "meta "),
         "doc": "docs/909",
         "what": "旁挂 meta 的写与判：原子写主文件→算 sha→写 meta；inspect_pair 判 PASS/LEGACY/FAIL",
         "purpose": "不改主文件形状与四个读者，先把口径身份落到盘上；删 meta 即回滚",
@@ -671,7 +671,7 @@ def apply(T):
     T["leg_halo"] = {"file": "rig/rig_leg_halo.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "腿链关节高度光环渲染，出 3/4 正背两视图，作台账视觉凭证（只读）"}
 
-    T["peak_band"] = {"file": "peak_band.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["peak_band"] = {"file": "tools/weight/peak_band.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "40mm 抬脚的峰值边打「分带 + 左右」标签，定位拉伸落点（先验，零成本）"}
 
     T["pose_pair_delta"] = {"file": "pose/pose_pair_delta.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1272,13 +1272,13 @@ def apply(T):
 
     # ---- 判定/修复闭环三件（2026-12-12 本会话新增）----
     # 全部纯 Python（不碰 bpy），无 run.py 子命令：lib 层，由判据/执行器直接 import。
-    T["repair_router"] = {"file": "repair_router.py", "runner": "lib", "digest": None, "entry": None,
+    T["repair_router"] = {"file": "tools/weight/repair_router.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "判据签名 → 下一步动作：route 表、按族拉黑、learned 优先、轮数封顶；只决策不执行"}
     T["repair_run"] = {"file": "tools/gate/repair_run.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "修复执行器：跑一轮→重判→记 lessons；bpy_executor 按 {blend} 开档跑脚本，rc≠0 记 fail"}
-    T["judge_tiers"] = {"file": "judge_tiers.py", "runner": "lib", "digest": None, "entry": None,
+    T["judge_tiers"] = {"file": "tools/weight/judge_tiers.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "判词成本分级：轻判常态/重判按需/证据 JSON 指纹缓存；UNKNOWN 不算绿"}
-    T["judge_sources"] = {"file": "judge_sources.py", "runner": "lib", "digest": None, "entry": None,
+    T["judge_sources"] = {"file": "tools/weight/judge_sources.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "工具产物→判词：fix_weights 报告有冲突边→FAIL，没测拖拽→UNKNOWN（不冒充绿）"}
     T["goal_ledger"] = {"file": "goal_ledger.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "目标交接账：切目标前验「文件收口了没/证据提交还在不在/测试还过不过」，不过就拦"}
@@ -1478,7 +1478,7 @@ def apply(T):
         "purpose": "T23 烘焙口径：Smart UV（诊断用）同构到 A/B/M 三体，Cycles 烘 AO 对比翻面前后；掩膜用 EMIT 烘（自写栅格化在亚像素三角上只剩 1/15 面积）；记录 UV 填充率与翻面区 AO 绝对值，回答「翻面会不会毁贴图」",
     }
     T["clearance_apply"] = {
-        "file": "clearance_apply.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "tools/weight/clearance_apply.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "按件做 clearance 位移：取一个连通壳按 away/radial±/translate 整体移动顶点，"
                    "只改坐标不改拓扑（面表、件数、UV 状态写回后自验）；单次上限 15mm，"
                    "批 D 禁区的深穿须 --force；对应 S3d 卡第 0 步「方向筛选」",

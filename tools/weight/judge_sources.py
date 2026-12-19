@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""judge_sources.py — 把工具产物翻译成判词（轻判目前只有 fix_weights 诊断）。
+"""tools/weight/judge_sources.py — 把工具产物翻译成判词（轻判目前只有 fix_weights 诊断）。
 
 轻判只做「能证伪」的那半：诊断报告里有冲突顶点 → 判 FAIL（该修）；
 没有冲突顶点 → 判 UNKNOWN，**不是 PASS**——这份报告根本没测拖拽，
@@ -7,6 +7,12 @@
 累计到阈值自动升级到重判（五姿 / bind_gate）。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402

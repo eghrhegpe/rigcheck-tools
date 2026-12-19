@@ -96,7 +96,7 @@ class CriteriaCache(unittest.TestCase):
 
     def test_repair_router_reloads(self):
         import json
-        import repair_router
+        from tools.weight import repair_router
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "routes.json"
             p.write_text(json.dumps({"signatures": {}, "routes": []}), encoding="utf-8")

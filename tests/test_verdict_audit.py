@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_tools/gate/verdict_audit.py — 出口体检的自检：出口表、覆盖判定、死出口能不能被抓到
+"""test_verdict_audit.py — 出口体检的自检：出口表、覆盖判定、死出口能不能被抓到
 
 钉三件事：
   1) 出口表来自 AST，不是人抄的：`_verdict` 有 11 条 return、12 个标签，

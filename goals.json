@@ -9,13 +9,13 @@
     },
     "G2": {
       "title": "修复路由器（route 表 + 拉黑 + lessons）",
-      "files": ["repair_router.py", "criteria/repair_routes.json"],
+      "files": ["tools/weight/repair_router.py", "criteria/repair_routes.json"],
       "evidence": "e4512c6",
       "tests": ["python3", "-m", "unittest", "tests.test_repair_router"]
     },
     "G3": {
       "title": "执行器 + 判词源（bpy 接线 / 分级 / 阈值无关）",
-      "files": ["tools/gate/repair_run.py", "judge_tiers.py", "judge_sources.py", "weight_report.py"],
+      "files": ["tools/gate/repair_run.py", "tools/weight/judge_tiers.py", "tools/weight/judge_sources.py", "weight_report.py"],
       "evidence": "cc9e6ef",
       "tests": ["python3", "-m", "unittest", "tests.test_repair_run", "tests.test_judge_sources", "tests.test_judge_tiers", "tests.test_judge_sources_gate"]
     },

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """response_core 单测：把「该不该报」的规则钉死，别靠手感调。
 
-跑法：python3 _rigcheck/test_diagnostics/probes/response_core.py
+跑法：python3 _rigcheck/test_response_core.py
 """
 import sys
 from pathlib import Path

@@ -12,11 +12,11 @@
 （人手动跑），不装钩子、不改索引语义，清单格式与它完全一致（一行一个前缀，`*` 结尾为目录前缀）。
 
 用法：
-    python3 attrib_scope.py claim --line uf-gov uv/uv_swap_core.py tests/test_uf_migrations.py
-    python3 attrib_scope.py check --line uf-gov
-    python3 attrib_scope.py commit --line uf-gov -m "uf(R4): ..." -- uv/uv_swap_core.py
-    python3 attrib_scope.py drift --line uf-gov --n 40
-    python3 attrib_scope.py show  --line uf-gov
+    python3 tools/uv/attrib_scope.py claim --line uf-gov uv/uv_swap_core.py tests/test_uf_migrations.py
+    python3 tools/uv/attrib_scope.py check --line uf-gov
+    python3 tools/uv/attrib_scope.py commit --line uf-gov -m "uf(R4): ..." -- uv/uv_swap_core.py
+    python3 tools/uv/attrib_scope.py drift --line uf-gov --n 40
+    python3 tools/uv/attrib_scope.py show  --line uf-gov
 
 判据三档（rc）：
     0 = 干净或未启用（未启用会明说，不静默放行）
@@ -24,6 +24,12 @@
     2 = 工具没跑成（git 失败、清单读不出）——而不是「你违规」
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture, git_run, git_argv  # noqa: E402

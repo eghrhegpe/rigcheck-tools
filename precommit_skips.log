@@ -163,3 +163,4 @@ SKIP_PRECOMMIT=1 _rigcheck doc_scale_baseline: 三篇日志型改判证据后重
 SKIP_PRECOMMIT=1 _rigcheck Merge remote-tracking branch 'origin/master' 2026-12-18T21:16:12+08:00 staged=131
 BYPASS _wt_bone_p0 ownership: 新增 tex 族并归位 6 件(贴图审计/链路/归一/探针/重链/渲染)，路径常量改族目录相对定位 2026-12-19T16:02:59+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
 BYPASS _wt_arch2 Merge origin/master layout convergence into master (keep layered architecture) 2026-12-19T17:25:33+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
+BYPASS _wt_arch2 chore(layout): 归位 probes/weight/uv 剩余 12 个工具到架构层目录 2026-12-19T17:59:05+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）

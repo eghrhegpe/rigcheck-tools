@@ -17,7 +17,7 @@ import os
 import unittest
 from pathlib import Path
 
-import spring_probe as sp
+from spring import spring_probe as sp
 
 FIXTURE_DIR = Path(__file__).parent.parent / "fixtures" / "spring"
 GLB = FIXTURE_DIR / "min_hair_4j.vrm.glb"

@@ -858,7 +858,7 @@ def cmd_eyeprobe(a) -> int:
 
 def cmd_spring(a) -> int:
     """VRM SpringBone 探针（docs/1114）：纯 Python 解析 humanoid/链节/collider；--run 调 node 无头测垂落/超调/收敛。"""
-    import spring_probe as sp
+    from spring import spring_probe as sp
     path = Path(a.path)
     if not path.is_file() or path.suffix.lower() not in (".glb", ".vrm"):
         print(f"用法错误：spring 只接受存在的单个 .glb/.vrm，收到 {path}", file=sys.stderr)
@@ -890,7 +890,7 @@ def cmd_spring(a) -> int:
 
 def cmd_springinject(a) -> int:
     """给 VRM 补 VRMC_springBone（ADR 二十.208）：发链拓扑反推 + 逐节参数 + 回读自检。"""
-    import spring_inject as si
+    from spring import spring_inject as si
     return si.main([a.src, a.dst, "--preset", a.preset])
 
 
@@ -1249,7 +1249,7 @@ def _deliver_defects(a, asset, tag, rep_dir, glb):
         err_log = rep_dir / f"{asset}{tag}_defects_error.log"
         print(f"  defects {a.defects} → {d_json.name}")
         try:
-            import defect_inv as _di
+            from defect import defect_inv as _di
             _r = _di.measure(str(glb))
             write_json(d_json, _r, indent=1)
             if err_log.exists():
@@ -2312,7 +2312,7 @@ def cmd_shots(a) -> int:
         """N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过。返回 gate_rc。"""
         gate_rc = 0
         if r.returncode == 0 and mode != "cel":
-            import view_selfcheck as VS
+            from view import view_selfcheck as VS
             baseline_edges = None
             bs = getattr(a, "baseline_store", None)
             side_path = outdir / "pose_sidecar.json"
@@ -2872,7 +2872,7 @@ def cmd_objdiff(a) -> int:
 
 def cmd_viewselfcheck(a) -> int:
     """N 视图自洽闸（跨视角，不渲图）：标定/剖面/镜像/连通块/反重复/色域。"""
-    import view_selfcheck as V
+    from view import view_selfcheck as V
     argv = (["--shots", a.shots] if a.shots else ["--map", a.map])
     if getattr(a, "json", None):
         argv += ["--json", a.json]
@@ -6135,7 +6135,7 @@ def _parse_bind(sub, common):
     bc.add_argument("--smooth", type=int, default=8, help="重绑后件内 Laplacian 迭代数（0=关）")
     bc.set_defaults(func=cmd_bindchain)
 
-    import spring_probe as _spring
+    from spring import spring_probe as _spring
 
     mp = sub.add_parser("multipart", help="原生多部件 GLB/OBJ：L0 结构闸 + 逐件 UV/岛/贴图/POT/小图/draw call（docs/751）",
                         parents=[common])
@@ -6337,7 +6337,7 @@ def _parse_bind(sub, common):
 
 def _parse_skirt(sub, common):
     """skirt —— 4 个命令的声明（从 build_parser 按域切出，纯搬家）。"""
-    import spring_probe as _spring   # 原来这条 import 落在 bindchain 块旁，切组后跟过来
+    from spring import spring_probe as _spring   # 原来这条 import 落在 bindchain 块旁，切组后跟过来
     sp = sub.add_parser("spring", help="VRM SpringBone 探针：链节参数解析 + node 无头垂落/超调测量（docs/1114）",
                         parents=[common],
                         epilog="依赖安装（node_modules 不入库）：" + _spring.INSTALL_CMD)

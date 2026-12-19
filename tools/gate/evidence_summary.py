@@ -163,7 +163,7 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
          "status": "ENFORCED"},
         {"id": "L02d", "claim": "账本读数自报门牌（HEAD 与工作树同 blob 才算已入库）",
          "limitation": "只比 HEAD 与工作树；index 自身的陈旧不参与判定（它本来就会撒假 MM）",
-         "gate": "provenance.py", "owner": "tools",
+         "gate": "diagnostics/probes/provenance.py", "owner": "tools",
          "state": "EXECUTED" if _prov >= PROV_GATES else "FAILED",
          "metric": {"name": "接入 provenance 的账本工具", "current": _prov, "target": 3},
          "status": "MEASURED"},

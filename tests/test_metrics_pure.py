@@ -15,7 +15,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 import image_metrics as M  # noqa: E402
-import view_selfcheck as V  # noqa: E402
+from view import view_selfcheck as V  # noqa: E402
 
 METRIC_NAMES = [
     "load_mask", "view_stats", "row_profile", "pixel_mad", "palette_set",

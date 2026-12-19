@@ -11,7 +11,7 @@
 三者干的是同一件事：**对（壳, 方向, 位移量）生成试件 → 复测 → 记一行**。
 本工具把这条回路收成一处：
 
-  1. 调 `clearance_apply.py` 生成试件（读它 `--json` 的机器账，不解析 stdout 文案）；
+  1. 调 `tools/weight/clearance_apply.py` 生成试件（读它 `--json` 的机器账，不解析 stdout 文案）；
   2. 位移向量账（moved / 幅度分位 / dx·dy·dz 范围 / 平均单位方向 / 与最近伙伴法线点积）
      —— 2026-12-16 `--mode cluster` 掉进 translate 默认轴 (0,0,1) 的 bug 靠它能当场看见；
   3. 全量重跑 `self_intersect` 重新分类（同件/跨件、旧口径过线对、**新增对/消失对**），
@@ -226,7 +226,7 @@ def _pair_key_table(si, tri_part, line_mm):
 
 
 def _run_clearance_apply(base, dst, args_list, json_path):
-    cmd = py_argv(_HERE / "clearance_apply.py", base, dst, *args_list) + ["--json", str(json_path)]
+    cmd = py_argv(_HERE / "tools/weight/clearance_apply.py", base, dst, *args_list) + ["--json", str(json_path)]
     p = run_capture(cmd)
     if p.returncode != 0:
         return None, (p.stdout or "") + (p.stderr or "")

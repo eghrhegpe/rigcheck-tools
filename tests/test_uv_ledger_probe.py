@@ -137,7 +137,7 @@ def main() -> int:
             check(lian["effective_px"] < 1500,
                   f"莲有效边长 {lian['effective_px']} <1500（2048 的 67%，降到 1K 无损）")
         # 「coverage<0.60 且 ≥2048」那条线已撤（§16.2）：降档由密度判据给，不看覆盖率
-        import viewing_conditions as vc
+        from diagnostics.probes import viewing_conditions as vc
         plan_drop_1k = sum(1 for r in all_rows
                            if vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"],
                                       "full_1440", usage="minify_only")["can_drop_to"] == 1024)

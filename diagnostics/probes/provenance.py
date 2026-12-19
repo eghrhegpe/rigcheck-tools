@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""provenance.py — 读数从哪棵树来的？（账本工具的证据前缀）
+"""diagnostics/probes/provenance.py — 读数从哪棵树来的？（账本工具的证据前缀）
 
 为什么要有这个：
     2026-12-13 CI 连红三次，本地三次全绿。查下去不是判据写错，
@@ -22,6 +22,12 @@ CI 口径：CI 的工作树必须等于检出的那个提交，所以非 commit-
 本地改动是合法的日常，只 warn，不阻断。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import git_text, git_bytes, git_argv  # noqa: E402

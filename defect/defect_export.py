@@ -22,6 +22,9 @@ edges 是真实拓扑边（me.edges）——四边面源不含对角线，viewer
 components = 顶点连通块 id（BFS/并查集），碎块诊断用。
 severity = 该顶点在本次导出的最坏姿态里最大的边长增量(mm)，只覆盖被选中的姿态（top-N），不是全姿态包络。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from pathlib import Path
 import argparse
 import json
@@ -37,8 +40,6 @@ import numpy as np
 DEFECT_TOOL_REV = 1
 from mathutils import Euler
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
 from rigcheck_util import argv_after_ddash, components, gate_mm, refused_empty_deform, repo_rel, sha256_of, stitch, to_gltf, write_json, read_json  # noqa: E402
 from seam import seam_slip as SS    # noqa: E402

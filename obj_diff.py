@@ -37,7 +37,7 @@ _METRICS = [
 
 
 def diff(a_path: str, b_path: str) -> str:
-    from obj_peek import peek
+    from diagnostics.probes.obj_peek import peek
     A, B = peek(a_path), peek(b_path)
     lines = [f"== objdiff {os.path.basename(a_path)} → {os.path.basename(b_path)} =="]
 
@@ -77,7 +77,7 @@ def diff_json(a_path: str, b_path: str, mode: str = "rev", judge_direction: bool
     只输出 `dir`（↑/↓/空）与 `delta`。只有受控扰动标定台（criterion_probe）传
     `judge_direction=True` 才用 direction 常量算出布尔 `worse`。
     """
-    from obj_peek import peek
+    from diagnostics.probes.obj_peek import peek
     A, B = peek(a_path), peek(b_path)
     metrics = []
     for key, label, fmt, direction in _METRICS:

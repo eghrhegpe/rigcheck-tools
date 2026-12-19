@@ -96,7 +96,7 @@ _EVIDENCE_MUST_EXIST_FOR = "已复核"
 # 没做的写 plan，plan 允许文件还不存在）。
 _PY_REF_RE = re.compile(r"[A-Za-z0-9_][\w./\\-]*\.py")
 # R11-F2：三类漏网/误报的预处理——URL（http://a.com/x.py）整个剥掉；
-# 「obj_peek.py/uv_peek.py」这类散文连写把 .py/ 拆成两个 token；
+# 「diagnostics/probes/obj_peek.py/uv_peek.py」这类散文连写把 .py/ 拆成两个 token；
 # 裸名 rglob 跳过第三方/临时目录，避免 upstream/ 里的同名文件让本地缺件蒙混通过。
 _URL_RE = re.compile(r"https?://\S+")
 _CONCAT_RE = re.compile(r"\.py[/\\]")

@@ -11,6 +11,9 @@
     python -m spring_inject <in.vrm.glb> <out.vrm.glb> [--preset soft|mid|stiff]
 """
 from __future__ import annotations
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from pathlib import Path
 
 import argparse
@@ -18,8 +21,6 @@ import json
 import re
 import struct
 import sys
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
 import glbchunk  # noqa: E402
 

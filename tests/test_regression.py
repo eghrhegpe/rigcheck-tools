@@ -1261,7 +1261,7 @@ class TestObjUvEdgeCases(unittest.TestCase):
 
     def test_part_peek_counts_each_edge_once(self):
         """R38-F50：非流形/绕向冲突边按边去重，口径与 obj_peek 一致。"""
-        import obj_peek
+        from diagnostics.probes import obj_peek
         cases = [
             ("flip.obj",
              "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n",

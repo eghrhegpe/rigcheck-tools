@@ -16,6 +16,12 @@
 推定件在 UI 上必须带「推定」字样，不能当已登记证据。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import read_json  # noqa: E402
 
@@ -168,7 +174,7 @@ def asset_from_outpath(out_path):
 
 def status_index(asset_dir, reports_dir=None):
     """读 status.json 里指定资产记录 → build_index。缺文件/缺资产返回空 index（判据退化为路径 token）。"""
-    rd = reports_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports")
+    rd = reports_dir or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "reports")
     fp = os.path.join(rd, "status.json")
     if not os.path.exists(fp):
         return build_index({})

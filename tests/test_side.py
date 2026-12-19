@@ -37,7 +37,7 @@ def no_local_side_copies():
     #   weight_joint_band_probe   多认"左/右"中文字样，是超集之外的另一类
     #   weight_xside_legs.side_of_e 查已建好的 bone_side 字典，不解析名字
     ALLOW = {"part_split.py", "weight_rebind.py", "rigcheck_util.py", "side.py",
-             "peak_band.py", "weight_joint_band_probe.py", "weight_xside_legs.py",
+             "tools/weight/peak_band.py", "weight_joint_band_probe.py", "weight_xside_legs.py",
              # TODO(批31)：这两处是**漏判**不是语义不同（批30 实测：foot_cross_repair 漏 101 个、
              # piece_split 漏 803 个名字，全部是"旧体说 C/None、core 说 L/R"，反向冲突 0）。
              # 换成 core 会移动拆分/修复结果，必须各自单批 A/B 后再并，故先留在白名单里。

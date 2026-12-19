@@ -1,6 +1,6 @@
-"""obj_peek.py — 不开 Blender 读 OBJ：面数/四边形占比/连通块/边界边/UV/材质
+"""diagnostics/probes/obj_peek.py — 不开 Blender 读 OBJ：面数/四边形占比/连通块/边界边/UV/材质
 
-    python _rigcheck\\obj_peek.py x.obj [y.obj ...] [--json out.json]
+    python _rigcheck\\diagnostics/probes/obj_peek.py x.obj [y.obj ...] [--json out.json]
 
 为什么单写一个：智能网格（quad remesh）的卖点是「四边形 + 面数可控」，这两条决定了
 能不能进预算闸门。Blender 导入一次要十几秒，这里纯 Python 读文本，一个文件 2–3 秒。
@@ -8,6 +8,12 @@
 读得懂的就这些字段，读不懂的不猜：v/vt/vn/f、面片边数直方图、包围盒、连通块数、
 边界边（只用一次）与非流形边（用超过两次）、是否有 UV、引用的 mtllib。
 """
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import json
 import os
 import sys

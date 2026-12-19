@@ -26,7 +26,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     readout 是 g1gate 已算好的共享读数：{"peek": obj_peek.peek(...), "parts": part_peek.analyze(...)}。
     给了就只消费，不再重复解析；单独跑 rigfit 时可省略，行为与旧版一致。
     """
-    from obj_peek import peek
+    from diagnostics.probes.obj_peek import peek
     from rigcheck_util import (BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
                                S3_COMPONENT_GATE, S3_WELDED_OK_GATE, face_pressure)
 

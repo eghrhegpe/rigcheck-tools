@@ -459,12 +459,12 @@ def scan_provenance(here: Path) -> dict:
     口径单源在 `provenance.count`（2026-12-13 收口）：fast 层扫的是
     `ls-files` ∪ `ls-files -o`，CI 检出后后者恒为空，同一读数在两边不同。
     """
-    import provenance as _pv
+    from diagnostics.probes import provenance as _pv
     return _pv.count(here, "*.py")
 
 
 def provenance_label(r: dict) -> str:
-    import provenance as _pv
+    from diagnostics.probes import provenance as _pv
     return _pv.count_label(r)
 
 
@@ -2195,7 +2195,7 @@ def check_unbound_names(here: Path, only=None):
 
 # 渲染口径三消费者（2026-12-03 收口：口径单源 render_common.py，`1007`）
 # 每条都是盘上相对路径（族目录化后必须带前缀，否则判据读不到文件 → 报「不在盘」）
-RENDER_CONSUMERS = ("view_compare.py", "mesh/mesh_render.py", "shot/shot_turnaround.py", "section/section_compare.py",
+RENDER_CONSUMERS = ("view/view_compare.py", "mesh/mesh_render.py", "shot/shot_turnaround.py", "section/section_compare.py",
                      "stretch_view.py", "riglib.py")
 # 不许在消费者脚本里内联再抄的光照/相机赋值（值域=render_common 的两套 setup + create_ortho_cam）
 RENDER_INLINE_PATTERNS = [

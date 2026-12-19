@@ -220,7 +220,7 @@ def main(argv=None) -> int:
         print(f"× {e}")
     print(f"skip-audit：{'OK' if not errors else 'FAIL'}（新增 {len(errors)} / 超期 {len(warns)}）")
     # 基线自己报门牌：这份「OK」读的是 HEAD 里的基线，还是只在本机成立
-    import provenance as PR
+    from diagnostics.probes import provenance as PR
     print("skip_audit/provenance：")
     rc = PR.report([BASELINE], root=root)
     return rc or (0 if not errors else 1)

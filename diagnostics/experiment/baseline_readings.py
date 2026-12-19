@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
-import view_selfcheck as V  # noqa: E402
+from view import view_selfcheck as V  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""clearance_apply.py — 按件做 clearance 位移（只动顶点坐标，不动拓扑）
+"""tools/weight/clearance_apply.py — 按件做 clearance 位移（只动顶点坐标，不动拓扑）
 
 ## 为什么单独一件
 
@@ -29,10 +29,10 @@
 
 ## 用法
 
-    python _rigcheck/clearance_apply.py <in.obj> <out.obj> --part 18 --mode radial --mm 2.0
-    python _rigcheck/clearance_apply.py <in.obj> <out.obj> --part 18 --mode away --from-part 0 --mm 3.0
-    python _rigcheck/clearance_apply.py <in.obj> <out.obj> --part 23 --mode translate --axis 0,1,0 --mm 3.0
-    python _rigcheck/clearance_apply.py <in.obj> <out.obj> --part 15 --mode cluster --cid P0-15#0 \
+    python _rigcheck/tools/weight/clearance_apply.py <in.obj> <out.obj> --part 18 --mode radial --mm 2.0
+    python _rigcheck/tools/weight/clearance_apply.py <in.obj> <out.obj> --part 18 --mode away --from-part 0 --mm 3.0
+    python _rigcheck/tools/weight/clearance_apply.py <in.obj> <out.obj> --part 23 --mode translate --axis 0,1,0 --mm 3.0
+    python _rigcheck/tools/weight/clearance_apply.py <in.obj> <out.obj> --part 15 --mode cluster --cid P0-15#0 \
         --evidence .work/clearance_audit_2026-12-15/cluster_evidence.json --mm 2.0
 
 可选：`--no-y` 径向时先把竖直分量清零（只做水平外扩，避免把裙/袜上下拉长）；
@@ -44,6 +44,12 @@
 · 位移量由人给，工具不猜；`--mm` 是**位移距离**，不是目标间隙；
 · 输出路径已存在时拒绝覆盖（要覆盖加 `--force`），避免把上一批的结果当基线。
 """
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import read_json, atomic_write_text  # noqa: E402
 import json
@@ -51,7 +57,7 @@ import math
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "part"))
 from core.cli import parse_probe_args as parse_args  # noqa: E402
@@ -150,7 +156,7 @@ def main(argv=None):
     pos, kv = parse_args(argv if argv is not None else sys.argv[1:])
     if len(pos) < 2:
         print(__doc__.strip().splitlines()[0])
-        print("用法：python _rigcheck/clearance_apply.py <in.obj> <out.obj> --part N "
+        print("用法：python _rigcheck/tools/weight/clearance_apply.py <in.obj> <out.obj> --part N "
               "--mode radial|translate --mm X [--axis 0,0,1] [--no-y] [--dry-run] [--json out.json]")
         return 2
     src, dst = Path(pos[0]), Path(pos[1])

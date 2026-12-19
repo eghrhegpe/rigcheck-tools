@@ -41,7 +41,7 @@ def analyze_glb(p):
     return out
 
 def analyze_obj(p):
-    out = [run_probe("obj_peek.py", p), run_probe("uv_peek.py", p)]
+    out = [run_probe("diagnostics/probes/obj_peek.py", p), run_probe("uv_peek.py", p)]
     return [x for x in out if x]
 
 def analyze_zip(p):

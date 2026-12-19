@@ -10,10 +10,13 @@ CLI 用 baseline_store 读基线）。把底层那半下沉到这里后依赖变
 本模块只依赖 pathlib 与 view_contract.normalize_view。
 """
 from __future__ import annotations
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 from pathlib import Path
 
-from view_contract import normalize_view as _normalize_view
+from view.view_contract import normalize_view as _normalize_view
 
 
 def _buckets(shots: Path) -> dict:

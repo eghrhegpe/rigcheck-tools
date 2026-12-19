@@ -930,7 +930,7 @@ TOOLS = {
         "doc": "docs/1003", "what": "头到底跟不跟颈：读生成器开关 torso[head_follow] 并实测三向判据（颈吃旋转=NECK_EATEN）",
     "purpose": "头到底跟不跟颈：读/改生成器留的开关并实测判据"},
     "obj_peek": {
-        "file": "obj_peek.py", "runner": "python", "digest": ("OBJ", "焊"),
+        "file": "diagnostics/probes/obj_peek.py", "runner": "python", "digest": ("OBJ", "焊"),
         "doc": "docs/714", "what": "OBJ 焊接三数：顶点/边/碎块（技能包 s3 检查在直调）",
     "purpose": "不开 Blender 读 OBJ：面数/四边形占比/连通块/边界边/UV/材质"},
     "glb_uv_peek": {
@@ -1012,7 +1012,7 @@ TOOLS = {
         "purpose": "串色类型诊断：岛内像素按离岛边像素距分层（0-2/2-4/4-8/8-16/16-32/32+），与岛核中位色比欧氏距（DEV=60）算脏占比；判码 EDGE_BLEED(padding 可修)|GHOST(内层被邻岛盖写，回生成端)|CLEAN|NOT_APPLICABLE(内层>30% 脏=岛内不止一色，判据不适用)。原在绑定区 uvfix，算法与常量未改，手撸 argv 换 argparse、写死岛 164 改 --island、判读规则落成码。局限：1024 栅格像素距，换 4096 图集阈值要÷4；一次只诊断一个岛",
     },
     "salvage_triage": {
-        "file": "salvage_triage.py", "runner": "python", "digest": ("清点", "TRIAGE"),
+        "file": "tools/uv/salvage_triage.py", "runner": "python", "digest": ("清点", "TRIAGE"),
         "purpose": "绑定区/归档区脚本清点：按可判事实分成已上图(PROMOTED)/一次性(ONESHOT)/待抽(CANDIDATE)三档——出证用 argparse、写死资产名、写死绝对路径、写盘调用、短探针、能力词撞共享台账；撞到 ≥2 个共享工具且无写死资产路径即判已上图。桩在 test_salvage_triage.py（4 桩）",
     },
     "cut_head": {

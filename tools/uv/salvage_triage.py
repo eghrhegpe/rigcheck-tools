@@ -20,8 +20,14 @@
   CANDIDATE 其余（含"撞到 1 个但仍有 CLI/多函数"的）
 
 用法：
-  python3 salvage_triage.py <dir> [<dir> ...] --md out.md --json out.json [--top 20]
+  python3 tools/uv/salvage_triage.py <dir> [<dir> ...] --md out.md --json out.json [--top 20]
 """
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from pathlib import Path
 import argparse
 import glob
@@ -148,7 +154,7 @@ def table(rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
-    ap.add_argument("--ledger", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+    ap.add_argument("--ledger", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                                      "rigcheck_tools.py"))
     ap.add_argument("--md", default=None)
     ap.add_argument("--json", dest="js", default=None)

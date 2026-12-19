@@ -25,7 +25,7 @@
     "id": "skirt.stiff.spring",
     "family": "spring_share",
     "action": {
-     "tool": "spring_inject.py"
+     "tool": "spring/spring_inject.py"
     },
     "why": "僵 = 裙像硬壳：给裙链挂 spring，让它相对骨盆能动"
    },

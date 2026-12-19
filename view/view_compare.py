@@ -30,6 +30,9 @@
 布局 --layout rows：参考图一行置顶（若给了 --ref-*），其下每版一行、行内各视角横向并排，多版纵向堆叠。
 同一批次各版尽量同尺寸（同 --size 正交），行高按内容对齐。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os
 import sys
 import glob
@@ -39,13 +42,12 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  骨架正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
 from core.view_cam import aim_at  # noqa: E402
 import shotlib as S                   # noqa: E402
-import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
+from view import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio, repo_rel  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现

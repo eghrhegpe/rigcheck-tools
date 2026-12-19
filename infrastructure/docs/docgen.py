@@ -123,7 +123,7 @@ def _source_tri(asset_dir: Path) -> int | None:
     **版本优先**：同一资产常有多个版本件（百可花 v1 / v2-多视图），
     取**版本号最高**的那个——与人工约定一致（百可花的「下一步」写明用 v2）。
     """
-    import obj_peek
+    from diagnostics.probes import obj_peek
     # R18-F1（继 R17-F4）：文件系统事实口径仍只扫一层——v3 三层（生成源（…）/智能网格/v1/）
     # 实测漏掉全部嵌套件，且退到 GLB 时错把 `.work`/`绑定成品` 的交付件当生成件
     # （丛雨 src_dirs=['.work','绑定成品']，读交付 GLB 49692 冒充生成件）。改调

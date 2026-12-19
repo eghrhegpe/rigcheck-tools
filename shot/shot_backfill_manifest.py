@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import paths
-import view_contract as VC
+from view import view_contract as VC
 
 REPORTS = paths.REPORTS
 

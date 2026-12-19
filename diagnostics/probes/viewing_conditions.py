@@ -1,5 +1,5 @@
 # AI生成
-"""viewing_conditions.py — 观看条件：把"够不够清晰"从感觉变成一条除法
+"""diagnostics/probes/viewing_conditions.py — 观看条件：把"够不够清晰"从感觉变成一条除法
 
 **为什么要有这个文件**：本轮之前四个悬着的决策——8K 能否降 4K、莲 1369px 降 1K 是否无损、
 spread 闸画 24 还是 30、texel density 区间——其实都是同一个问题的四个投影：
@@ -32,14 +32,20 @@ spread 闸画 24 还是 30、texel density 区间——其实都是同一个问�
 "4 件不足"的清单长度直接依赖它，藏着的假设一旦变，改的不是预置名而是一个没人看见的数。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
 import json
 from pathlib import Path
 
-CONFIG = Path(__file__).parent / "configs" / "viewing_conditions.json"
-USAGE_CONFIG = Path(__file__).parent / "configs" / "asset_usage.json"
+CONFIG = Path(__file__).resolve().parents[2] / "configs" / "viewing_conditions.json"
+USAGE_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "asset_usage.json"
 USAGES = ("minify_only", "inspectable", "undecided")
 
 DEFAULT_HEIGHT_M = 1.65

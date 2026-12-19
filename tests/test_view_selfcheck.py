@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np
 from PIL import Image, ImageFilter
-import view_selfcheck as V
+from view import view_selfcheck as V
 
 FAIL, N = [], [0]
 BG = (86, 87, 95)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_tools/gate/repair_run.py — 执行器判据（TDD：先红后绿）。
+"""test_repair_run.py — 执行器判据（TDD：先红后绿）。
 
 路由器只选路；执行器负责「真的跑一次 → 重新判 → 写教训」，并且守住三条底线：
     1) 只有判词全绿才叫 repaired（自报/rc=0 都不算）

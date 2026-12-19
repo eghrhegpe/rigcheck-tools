@@ -33,8 +33,9 @@
 rc：0 = 全 pass（warn 不算红）；1 = 有 fail；2 = 输入不足/有 untested。
 """
 from __future__ import annotations
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import json_sha16, write_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
@@ -70,8 +71,8 @@ C4_HAIR_ZONE = 0.25   # 远端块起点落在主体顶部 25% 内 → 发型/发
 C4_HAIR_MAX_FRAC = 0.05 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
 BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right")
-from view_contract import normalize_view as _normalize_view, order as _view_order
-from view_io import (  # noqa: F401  re-export：认视角下沉（2026-12-12，断 3 元环）
+from view.view_contract import normalize_view as _normalize_view, order as _view_order
+from view.view_io import (  # noqa: F401  re-export：认视角下沉（2026-12-12，断 3 元环）
     _buckets, resolve_views, ambiguous_views, auto_views,
 )
 

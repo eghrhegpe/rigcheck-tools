@@ -749,7 +749,7 @@
      "id": "R11-F2",
      "category": "工具",
      "tier": "已复核",
-     "claim": "R10-F1 的 landed 校验只认 .py 后缀：「新增 status_consistency 模块」「新增 xxx 检查器」漏网；反向误伤——散文连写 obj_peek.py/uv_peek.py 被并成一个 token、URL 被当路径；裸名 rglob 会扫进 upstream/.git/.work，第三方同名 .py 让不存在的本地脚本蒙混通过。",
+     "claim": "R10-F1 的 landed 校验只认 .py 后缀：「新增 status_consistency 模块」「新增 xxx 检查器」漏网；反向误伤——散文连写 diagnostics/probes/obj_peek.py/uv_peek.py 被并成一个 token、URL 被当路径；裸名 rglob 会扫进 upstream/.git/.work，第三方同名 .py 让不存在的本地脚本蒙混通过。",
      "evidence": [
       "_rigcheck/critique_log.py"
      ],
@@ -1001,7 +1001,7 @@
      "status": "采纳",
      "evidence": [
       "_rigcheck/flowcheck.py",
-      "_rigcheck/obj_peek.py"
+      "_rigcheck/diagnostics/probes/obj_peek.py"
      ],
      "landed": "工具仓 commit 943aebb flowcheck.obj_stats",
      "status_history": [

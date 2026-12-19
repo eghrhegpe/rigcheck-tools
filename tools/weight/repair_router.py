@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""repair_router.py — 判据签名 → 下一步动作（只做决策，不执行）。
+"""tools/weight/repair_router.py — 判据签名 → 下一步动作（只做决策，不执行）。
 
 为什么有这一层：
     判据外置之后，闸门能说清"哪一格红"，但"红了之后改什么"还散在会话里：
@@ -18,6 +18,12 @@
     record(path, entry) / lessons(path)           → failure_lessons.jsonl 追加与回读
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import append_jsonl, read_json, read_jsonl  # noqa: E402
@@ -27,7 +33,7 @@ import os
 from pathlib import Path
 
 DIR = Path(os.environ.get("RIGCHECK_CRITERIA_DIR")
-           or Path(__file__).resolve().parent / "criteria")
+           or Path(__file__).resolve().parents[2] / "criteria")
 ROUTES = Path(os.environ.get("REPAIR_ROUTES") or DIR / "repair_routes.json")
 _CACHE: dict = {}
 
@@ -154,7 +160,7 @@ def lessons(path) -> list:
 def main(argv=None) -> int:
     """CLI：只读决策，方便在会话里手动问「下一步试哪条」。"""
     import argparse
-    ap = argparse.ArgumentParser(prog="repair_router.py", description="签名 → 下一步动作")
+    ap = argparse.ArgumentParser(prog="tools/weight/repair_router.py", description="签名 → 下一步动作")
     ap.add_argument("signature", nargs="?")
     ap.add_argument("--history", default="", help="JSON 数组文件（可选）")
     ap.add_argument("--lessons", default="", help="failure_lessons.jsonl（可选）")

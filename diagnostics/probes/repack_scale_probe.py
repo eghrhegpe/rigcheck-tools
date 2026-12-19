@@ -161,7 +161,7 @@ def transfer_cost(path: str, res: int = 2048, preset: str = "full_1440") -> dict
     - `head` = 头部（高度上方 15%）单独看一遍：脸是注视区，不能被均分牺牲。
     """
     import trimesh
-    import viewing_conditions as vc
+    from diagnostics.probes import viewing_conditions as vc
     from tools.uv.xatlas_pack import atlas_generate
 
     sc = trimesh.load(path, process=False)

@@ -23,7 +23,7 @@ from rigcheck_util import implicit_main_outfit
 from rigcheck_util import repo_rel
 from rigcheck_util import resolve
 from rigcheck_util import asset_dir_candidates
-from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
+from tools.uv.outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
 from jobs import JobQueue  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工具仓根（_rigcheck）
@@ -2181,7 +2181,7 @@ def _post_defect(h, req):
         probe, probe_how = _probe_match(path, stem)
     sys.stderr.write("[serve] probe: %s（%s）\n" % (
         os.path.basename(probe) if probe else "无", probe_how))
-    cmd = blender_argv(BLENDER, os.path.join(HERE, "defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
+    cmd = blender_argv(BLENDER, os.path.join(HERE, "defect", "defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
     if probe:
         cmd += ["--probe", probe]
     _clear_stale_out(out)      # 旧读数冒充成功防线（155）：同上

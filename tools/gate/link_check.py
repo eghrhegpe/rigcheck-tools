@@ -67,7 +67,7 @@ def scan(root="."):
         if "__pycache__" in f:
             continue
         # 本工具自己的测试必须**含有**示例断链（否则测不到），扫它就是自指假阳。
-        if os.path.basename(f) == "test_tools/gate/link_check.py":
+        if os.path.basename(f) == "test_link_check.py":
             continue
         try:
             with open(f, encoding="utf-8") as fh:
@@ -122,7 +122,7 @@ def same_dir_joins(root="."):
     subs = _resolve_families(root)
     out = []
     for f in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
-        if "__pycache__" in f or os.path.basename(f) == "test_tools/gate/link_check.py":
+        if "__pycache__" in f or os.path.basename(f) == "test_link_check.py":
             continue
         try:
             with open(f, encoding="utf-8") as fh:
@@ -192,7 +192,7 @@ def arch_refs(root="."):
             tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:
             continue
-        if rel.name == "test_tools/gate/link_check.py":   # 本工具的测试必须含示例断链，扫它就是自指假阳
+        if rel.name == "test_link_check.py":   # 本工具的测试必须含示例断链，扫它就是自指假阳
             continue
         if rel.name in _TEXT_ONLY or rel.parent.name == "tests" and rel.name.startswith("test_docs_"):
             continue

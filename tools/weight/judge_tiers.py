@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""judge_tiers.py — 判词成本分级：轻判常态、重判按需、结果按指纹缓存。
+"""tools/weight/judge_tiers.py — 判词成本分级：轻判常态、重判按需、结果按指纹缓存。
 
     light  = 单工具诊断（秒级，如 fix_weights --report / mesh_health）
     heavy  = 五姿 + bind_gate（分钟级）
@@ -14,6 +14,12 @@
 判词里写 tier，账上能看出这轮到底靠哪档证据下的结论。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (layered migration)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import canonical_json, read_json  # noqa: E402
@@ -128,7 +134,7 @@ class TieredJudge:
 def main(argv=None) -> int:
     """CLI：只打印两档的登记情况（真判词要接具体工具，命令行给不出读数）。"""
     import argparse, json
-    ap = argparse.ArgumentParser(prog="judge_tiers.py", description="判词分级（自检）")
+    ap = argparse.ArgumentParser(prog="tools/weight/judge_tiers.py", description="判词分级（自检）")
     ap.add_argument("--path", default="")
     a = ap.parse_args(argv)
     print(json.dumps({"tiers": list(TIERS), "escalate_after": 2,

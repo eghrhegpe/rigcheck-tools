@@ -8,7 +8,7 @@
         judge()      → skirt_eval 形状的判词 {"cards":[{name,state}...]}
         execute()    → 跑这条 route（子进程/bpy/任何东西），返回 {"rc": int, ...}
 
-三条底线（tests/test_tools/gate/repair_run.py 钉住）：
+三条底线（tests/test_repair_run.py 钉住）：
     1) 只有判词全绿才叫 repaired：rc=0、工具说自己成功，都不算。
     2) 轮数到顶即停（默认取路由表的 max_rounds=4），失败资产不许留作交付。
     3) 执行 rc≠0 如实记 fail——吞掉就等于把「没跑起来」记成「修过了」。
@@ -27,8 +27,7 @@ from proc_io import run_capture, py_argv  # noqa: E402
 
 from pathlib import Path
 
-import repair_router as router
-
+from tools.weight import repair_router as router
 CARD_SIG = dict(router.CARD_SIG)
 
 

@@ -28,8 +28,9 @@ node 依赖解析顺序：`--node-modules` 参数 → 环境变量 `RIGCHECK_SPR
 退出码：0 读数正常；1 node 运行时失败；2 用法错误 / 依赖缺失 / 文件坏了。
 """
 from __future__ import annotations
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json, run_capture  # noqa: E402
 import glbchunk  # noqa: E402
 
@@ -44,7 +45,7 @@ from pathlib import Path
 
 REV = 1
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 REPO_ROOT = HERE.parent
 DEFAULT_MODULES = REPO_ROOT / ".work" / "spring_node_deps" / "node_modules"
 NODE_SCRIPT = HERE / "spring_node" / "measure.mjs"

@@ -210,7 +210,7 @@ toollint/shim-copies：2
    - geodesic_bind.py
    - glb_probe.py
    - island_motion_bind.py
-   - obj_peek.py
+   - diagnostics/probes/obj_peek.py
    - part_peek.py
    - rig_anatomy.py
    - selfint_peek.py
