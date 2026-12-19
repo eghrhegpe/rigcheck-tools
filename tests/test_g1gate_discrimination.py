@@ -673,7 +673,7 @@ class DiscriminationAudit(unittest.TestCase):
     def test_T10_si_split_separates_same_from_cross(self):
         import contextlib
         import io
-        import si_split
+        from si import si_split
         p = os.path.join(self.tmp, "sp.obj")
         _two_boxes(p, rot=math.radians(30))
         out = os.path.join(self.tmp, "sp.json")

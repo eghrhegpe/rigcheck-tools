@@ -78,8 +78,6 @@ FROZEN = frozenset(
     "hy31_bind_lab",
     "inspect_koharu",
     "intake_watch",
-    "joint_loops",
-    "joints_symcheck",
     "long_shell_chain",
     "manifest",
     "mesh_render",

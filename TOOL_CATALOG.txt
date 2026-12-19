@@ -316,10 +316,10 @@ infrastructure/reports/goal_ledger.py
 infrastructure/reports/reportlib.py
 input_provenance.py
 intake_watch.py
-joint_loops.py
-joint_prior.py
-joints_from_skeleton_core.py
-joints_symcheck.py
+joint/joint_loops.py
+joint/joint_prior.py
+joints/joints_from_skeleton_core.py
+joints/joints_symcheck.py
 layout_scan.py
 ledger.py
 ledger_appended.py
@@ -462,8 +462,8 @@ ref/ref_static_check.py
 registry.py
 relocate_paths.py
 render_common.py
-rewrite_manifest_paths.py
-rewrite_stored_paths.py
+rewrite/rewrite_manifest_paths.py
+rewrite/rewrite_stored_paths.py
 rig/rig_add_island_bones.py
 rig/rig_add_toe_bones.py
 rig/rig_align.py
@@ -579,8 +579,8 @@ shot/shot_ssim.py
 shot/shot_track.py
 shot/shot_turnaround.py
 shotlib.py
-si_cluster.py
-si_split.py
+si/si_cluster.py
+si/si_split.py
 skirt/skirt_ab_qa.py
 skirt/skirt_abduction_diag.py
 skirt/skirt_action_util.py

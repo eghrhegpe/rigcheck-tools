@@ -25,6 +25,9 @@
 
     python _rigcheck/si_cluster.py <v3.obj> [--line-mm=5] [--radius-mm=10] [--outdir DIR]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import collections
 import csv
 import json
@@ -32,9 +35,7 @@ import math
 import os
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.join(_HERE, "part") not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 

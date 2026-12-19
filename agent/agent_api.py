@@ -748,7 +748,7 @@ def si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = 
     fd, jp = tempfile.mkstemp(prefix="si_split_", suffix=".json")
     import os
     os.close(fd)
-    cmd = py_argv(HERE / "si_split.py", p, "--json", jp)
+    cmd = py_argv(HERE / "si" / "si_split.py", p, "--json", jp)
     if min_depth_rel is not None:
         cmd.append("--min-depth-rel=%g" % float(min_depth_rel))
     if str(lines_mm).strip():
@@ -793,7 +793,7 @@ def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, out
     if not out.is_absolute():
         out = ROOT / out
     out.mkdir(parents=True, exist_ok=True)
-    cmd = py_argv(HERE / "si_cluster.py", p, "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", out)
+    cmd = py_argv(HERE / "si" / "si_cluster.py", p, "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", out)
     try:
         cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:

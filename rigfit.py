@@ -150,7 +150,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
 
     # ⑧ 关节带布线（002 §三 的可测化：quad 流连通/密度，见 joint_loops.py）
     try:
-        import joint_loops
+        from joint import joint_loops
         jr = joint_loops.analyze(path, cloud=_cloud, geom=_geom)
         if not jr.get("ok"):
             row("WARN", "关节带", f"判不出：{jr.get('reason')}", "")

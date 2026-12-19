@@ -102,7 +102,7 @@ def mesh_closest(mesh, stageA):
 
 def main(argv=None):
     import numpy as np
-    import joints_from_skeleton_core as core
+    from joints import joints_from_skeleton_core as core
 
     a = _parse(argv if argv is not None else argv_after_dashdash())
     bones = fbx_bones(a["fbx"])

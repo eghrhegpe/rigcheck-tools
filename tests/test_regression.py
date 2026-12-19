@@ -4776,14 +4776,14 @@ class TestJointsSymScan(unittest.TestCase):
         return tmp
 
     def test_legacy_five_are_all_still_scanned(self):
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         tmp = self._tree(self.LEGACY)
         got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
         self.assertEqual(got, self.LEGACY)
 
     def test_new_asset_needs_no_code_change(self):
         """新资产只要落了 `.work/<sub>/joints.json` 就自动进检查——这就是本条的全部意义。"""
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         extra = "千恋万花-蕾娜/.work/tripo_redo/joints.json"
         tmp = self._tree(self.LEGACY | {extra})
         got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
@@ -4793,7 +4793,7 @@ class TestJointsSymScan(unittest.TestCase):
         """有 `.work/` 但没有 joints.json 要打 SKIP：否则「扫到 0 份」会被读成「全对称」。"""
         import contextlib
         import io
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         tmp = self._tree(self.LEGACY)
         (tmp / "千恋万花-朝武芳乃" / ".work" / "tripo_redo").mkdir(parents=True)
         self.assertIn("千恋万花-朝武芳乃", js.orphans(tmp))
@@ -4807,7 +4807,7 @@ class TestJointsSymScan(unittest.TestCase):
 
     def test_tool_dir_work_is_not_an_asset(self):
         """工具仓自己的 `_rigcheck/.work` 不是资产，别在 SKIP 里冒出来。"""
-        import joints_symcheck as js
+        from joints import joints_symcheck as js
         tmp = self._tree([])
         (tmp / "_rigcheck" / ".work" / "x").mkdir(parents=True)
         self.assertEqual(js.orphans(tmp), [])

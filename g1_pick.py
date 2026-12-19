@@ -217,7 +217,7 @@ def measure(path, si_dir=None):
     # 关节带（变形准备度）：八条软指标原先全是「整模统计」，没有一条看关节——
     # 而绑骨后出问题的位置恰好是膝/肘/肩。joint_loops 是纯 Python，几秒可跑，直接接。
     try:
-        import joint_loops
+        from joint import joint_loops
         jl = joint_loops.analyze(path)
         js = jl.get("joints") or []
         if js:

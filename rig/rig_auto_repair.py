@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from joint_prior import KNEE_FRAC, TOL  # noqa: E402
+from joint.joint_prior import KNEE_FRAC, TOL  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 from rig.rig_leg_repair import repair  # noqa: E402
 

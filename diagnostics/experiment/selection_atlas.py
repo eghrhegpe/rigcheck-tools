@@ -254,7 +254,7 @@ def compute_clusters(V, evidence, depths, seen_map, label, *, line_mm=DEFAULT_CL
     t2p（三角→多边形索引）给出时，每簇附 `polys`（簇内 ≥line 深穿多边形）与 `visible_polys`（其中可见子集），
     可按簇直接选区清理；不给则为空列表。
     """
-    from si_cluster import band_of, cluster_points
+    from si.si_cluster import band_of, cluster_points
     ys = V[:, 1]
     y0, y1 = float(ys.min()), float(ys.max())
     span = (y1 - y0) or 1.0

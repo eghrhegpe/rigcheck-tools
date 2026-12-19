@@ -15,6 +15,9 @@
 渲染/剪影只用来找肢体轴（轮廓给方向），关节在轮廓内部，剪影宽度极小值给不出关节——
 实测同一件 4 个极小值里只有 1 个贴近真值，其余是裙摆、靴口、大腿根（`landmark.json`）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 HUMAN = {"up": 0.186, "fore": 0.146, "hand": 0.108, "thigh": 0.245, "shin": 0.246}
 ELBOW_FRAC = HUMAN["up"] / (HUMAN["up"] + HUMAN["fore"])   # 0.560
 KNEE_FRAC = HUMAN["thigh"] / (HUMAN["thigh"] + HUMAN["shin"])  # 0.499

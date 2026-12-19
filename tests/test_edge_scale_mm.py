@@ -31,8 +31,8 @@ def test_invalid_vertices_and_empty():
 
 
 def test_scripts_use_shared_impl():
-    import si_split
-    import si_cluster
+    from si import si_split
+    from si import si_cluster
     assert si_split._edge_scale_mm is edge_scale_mm
     assert si_cluster._edge_scale_mm(verts=[(0, 0, 0), (0, 5, 0)], faces=[[1, 2]]) == 5000.0
 

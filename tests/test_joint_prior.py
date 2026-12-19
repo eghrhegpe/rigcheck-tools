@@ -9,7 +9,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from joint_prior import (BROKEN, ELBOW_FRAC, KNEE_FRAC, TOL, audit, frac,
+from joint.joint_prior import (BROKEN, ELBOW_FRAC, KNEE_FRAC, TOL, audit, frac,
                          place)
 from rigcheck_util import ensure_utf8_stdio, fixture_snapshot, rebind_snapshots
 

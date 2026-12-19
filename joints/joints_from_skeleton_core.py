@@ -12,6 +12,9 @@
     例外是 42 骨 GLB 系谱（莲）：朝向差 180°、L_* 落 +X——用 --yaw 180 --swap yes 两个
     显式逃生舱处理，**不自动判**（对称网格上 x 符号与几何分都会骗人，docs/2026-12-08-joints_from_skeleton §四）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 
 

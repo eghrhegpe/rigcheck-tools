@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-from joint_prior import BROKEN, KNEE_FRAC, frac
+from joint.joint_prior import BROKEN, KNEE_FRAC, frac
 
 
 def eligible(lengths):

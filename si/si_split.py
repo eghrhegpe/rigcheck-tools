@@ -50,14 +50,15 @@
 输出（stdout）：一版一行总览 + TOP 跨件对；`--json` 落全量。
 """
 from __future__ import annotations
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 import collections
 import os
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PARTS = os.path.join(_HERE, "part")
 if _PARTS not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
@@ -171,7 +172,7 @@ def _site_clusters(ev, radius_mm=DEFAULT_SITE_RADIUS_MM, deep_mm=DEFAULT_SITE_DE
     真穿透位点只对 pen≥deep_mm 的事件单独聚类——不能借浅事件链式连接把两个深穿
     位点并成一个（单链聚类会被中间浅事件桥接，2026-12-18 常服 v1 实测 3→2）。
     """
-    import si_cluster as SC
+    from si import si_cluster as SC
     pts, meta = [], []
     for e in ev:
         pos = e.get("position")

@@ -2842,7 +2842,7 @@ def cmd_objface(a) -> int:
 
 def cmd_loops(a) -> int:
     """关节带布线体检（002 §三「≥3 圈循环边」的可测化，纯 Python）。"""
-    import joint_loops
+    from joint import joint_loops
     p = Path(a.path)
     if not p.exists():
         _die(f"找不到 {p}")
