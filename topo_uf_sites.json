@@ -1,9 +1,9 @@
 {
  "sites": [
   {
-   "site": "diagnostics/probes/bleed_diag.py",
-   "func": "islands.find",
-   "line": 73
+   "site": "body/body_skin_classify.py",
+   "func": "cluster.find",
+   "line": 60
   },
   {
    "site": "core/topo.py",
@@ -24,6 +24,11 @@
    "site": "core/uv_island.py",
    "func": "_raw_islands.find",
    "line": 44
+  },
+  {
+   "site": "diagnostics/probes/bleed_diag.py",
+   "func": "islands.find",
+   "line": 78
   },
   {
    "site": "hair/hair_seam.py",
@@ -69,11 +74,6 @@
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 58
-  },
-  {
-   "site": "body/body_skin_classify.py",
-   "func": "cluster.find",
-   "line": 60
   },
   {
    "site": "uv/uv_semantic_seam.py",
