@@ -45,9 +45,14 @@ def load(path):
     return load_rig(path, reset_actions=True, deselect=True)   # 兼容旧调用方
 
 
-def load_scope(path):
-    """默认 all_bound：按材质拆分的角色（lena 等）全部绑定网格参与。"""
-    return load_rig_scope(path, mode=MODE_ALL_BOUND, reset_actions=True, deselect=True)
+def load_scope(path, strict=True, allow_legacy_fallback=False):
+    """默认 all_bound：按材质拆分的角色（lena 等）全部绑定网格参与。
+
+    正式步态工具走严格作用域：无绑定/多骨架歧义/空作用域会显式抛判词，
+    不静默回退「首个网格」。
+    """
+    return load_rig_scope(path, mode=MODE_ALL_BOUND, reset_actions=True, deselect=True,
+                          strict=strict, allow_legacy_fallback=allow_legacy_fallback)
 
 
 def clear(ao):
