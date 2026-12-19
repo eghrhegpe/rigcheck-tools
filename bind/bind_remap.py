@@ -250,8 +250,9 @@ def main(argv=None):
         raise ValueError("关节索引上限 %d >= 骨数 %d（蒙皮越界）" % (int(Jv.max()), nj))
     if len(Wn) and (not np.isfinite(Wn).all() or float(Wn.max()) > 4.0 + 1e-3 or float(Wn.min()) < 0.0):
         raise ValueError("权重和越界（min %.3f max %.3f，应为 [0, 4]）" % (float(Wn.min()), float(Wn.max())))
-    if len(Wn) and float((Wn <= 0).sum()):
-        print("WARN 有 %d 个顶点权重和为 0（原件的绑定洞，重映射不掩盖）" % int((Wn <= 0).sum()))
+    zero_w = int((Wn == 0).sum())
+    if len(Wn) and zero_w:
+        print("WARN 有 %d 个顶点权重和为 0（原件的绑定洞，重映射不掩盖）" % zero_w)
     if _sha256_file(a.glb) != before:
         raise RuntimeError("写入前原件 sha256 已变（并发被改？）")
 

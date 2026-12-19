@@ -16,7 +16,6 @@ import argparse
 import os
 import sys
 
-import cv2
 import numpy as np
 import trimesh
 
@@ -30,6 +29,7 @@ RES = 2048
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 def bake(src, src_uv, dst_uv, res):
     """逐三角仿射把 src 图集搬到 dst_uv 布局；最后用最近有效像素补缝。"""
+    import cv2
     H = res
 
     def px(uv):
@@ -87,6 +87,7 @@ def fidelity(src, baked, src_uv, dst_uv, n=60000, seed=0):
 
 def crops(mesh, V, F, UV, src, baked, dst_uv, out_dir, span=0.09, n=256, label=""):
     """3D 对齐的旧/新对照：同物理窗口、同显示尺寸，差别只在有效分辨率。"""
+    import cv2
     from PIL import Image, ImageDraw, ImageFont
     yl = V[:, 1]
     anchors = {
@@ -145,6 +146,7 @@ def crops(mesh, V, F, UV, src, baked, dst_uv, out_dir, span=0.09, n=256, label="
 
 
 def main(argv=None) -> int:
+    import cv2
     ap = argparse.ArgumentParser(description="重烘焙忠实度与 1:1 对照")
     ap.add_argument("--glb", default=DEFAULT)
     ap.add_argument("--res", type=int, default=RES)
