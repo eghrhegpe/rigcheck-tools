@@ -125,9 +125,8 @@ class HashInvariantTest(unittest.TestCase):
 
 
 class ShimTest(unittest.TestCase):
-    #: shim 的 shebang 是 bpyenv 的解释器，它 `import bpy` —— 拿 sys.executable 起必然
-    #: ModuleNotFoundError（系统 python 没 bpy；blender 内的 sys.executable 指向的
-    #: 解释器也不带 bpy）。2026-12-11 实测：这条用例此前从没真跑过，跑起来当场红。
+    #: shim 需要带 bpy 的解释器（直接执行时 shebang 只是 env python3，会自动换到
+    #: BPY_PYTHON 或 ~/bpyenv/bin/python）。测试里显式用同一解释器启动，避免反复 re-exec。
     BPY_PYTHON = (_os.environ.get("BPY_PYTHON")
                   or _os.path.expanduser("~/bpyenv/bin/python"))
 

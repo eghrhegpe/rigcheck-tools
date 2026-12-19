@@ -233,6 +233,11 @@ print('ASYM5_DONE')
         # 第三轮：ROOT 不再硬编码个人机器路径；--root / RIGCHECK_DIST 可覆盖
         self.assertNotIn("/home/user/dev/", led)
         self.assertIn("RIGCHECK_DIST", led)
+        # 归位回归：bone_ledger 在 bone/ 下，输出必须走 reports_root()（工具仓根），
+        # 不能再按 HERE（脚本所在族目录）拼 reports，否则会落到 bone/reports。
+        self.assertIn("reports_root()", led)
+        self.assertNotIn('os.path.join(HERE, "reports")', led)
+        self.assertIn("dist_path", led)
         geo = (BONE / "bone_geom_audit.py").read_text(encoding="utf-8")
         self.assertIn("expect_connected", geo)
         self.assertIn("gaps_skipped", geo)

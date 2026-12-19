@@ -5,8 +5,10 @@
 """
 from pathlib import Path
 
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源（与 paths_hash 同源）
+
 HERE = Path(__file__).resolve().parent
-REPORTS = HERE / "reports"
+REPORTS = reports_root()
 SHOTS = REPORTS / "shots"
 FIXTURES_SHOTS = REPORTS / "fixtures" / "shots"
 FIXTURES_VRT = REPORTS / "fixtures" / "vrt"
