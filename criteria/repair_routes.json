@@ -15,7 +15,7 @@
     "id": "skirt.drag.refill",
     "family": "weight_cleanup",
     "action": {
-     "tool": "fix_weights.py"
+     "tool": "tools/weight/fix_weights.py"
     },
     "why": "平滑没能收住的漏权重，按邻域重填"
    }
@@ -97,7 +97,7 @@
     "id": "bind.zero.refill",
     "family": "weight_cleanup",
     "action": {
-     "tool": "fix_weights.py"
+     "tool": "tools/weight/fix_weights.py"
     },
     "why": "零权重顶点会被甩到原点：按最近骨/邻域补"
    },
@@ -172,7 +172,7 @@
     "id": "bind.STRETCH.evidence",
     "family": "diagnose",
     "action": {
-     "tool": "edge_weights.py"
+     "tool": "tools/weight/edge_weights.py"
     },
     "why": "先取证：超线边两端的权重构成，区分硬跳变与梯度，再谈改不改"
    },

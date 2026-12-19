@@ -63,7 +63,7 @@ FROZEN = frozenset(
     #   anim_check.json  ← _rigcheck/anim_check.py, _rigcheck/readout_abs_baseline.py, _rigcheck/rigcheck_tools.py
     #   autorig_graft_summary.json  ← _rigcheck/graft_summary.py
     #   baseline_edges.json  ← _rigcheck/baseline_store.py, _rigcheck/paths.py, _rigcheck/rewrite_stored_paths.py
-    #   bone_ledger.json  ← _rigcheck/bone_ledger.py, _rigcheck/p1_report.py, _rigcheck/rigcheck_tools.py
+    #   bone_ledger.json  ← _rigcheck/bone_ledger.py, _rigcheck/tools/rig/p1_report.py, _rigcheck/rigcheck_tools.py
     #   capability.json  ← _rigcheck/diagnostics/probes/capability_scan.py, _rigcheck/ledger_appended.py, _rigcheck/rig_health.py
     #   hand_snapshot_baseline_2026-12-10.json  ← _rigcheck/tests/test_snapshot.py
     #   lian_arm.json  ← _rigcheck/rig_build_lian.py
@@ -76,9 +76,9 @@ FROZEN = frozenset(
     #   shadow.json  ← _rigcheck/shot_shadow.py
     #   shot_spec_hits.jsonl  ← _rigcheck/hits_audit.py, _rigcheck/shot.py
     #   testrun_baseline.json  ← _rigcheck/testrun.py
-    #   unify_audit.json  ← _rigcheck/_b4old_script_snapshot.py, _rigcheck/script_snapshot.py, _rigcheck/unify.py
-    #   verdict_apply.json  ← _rigcheck/verdict_plan.py
-    #   verdict_plan.json  ← _rigcheck/probe_verdict_batch3.py, _rigcheck/rigcheck_tools.py, _rigcheck/verdict_plan.py
+    #   unify_audit.json  ← _rigcheck/_b4old_script_snapshot.py, _rigcheck/script_snapshot.py, _rigcheck/tools/rig/unify.py
+    #   verdict_apply.json  ← _rigcheck/tools/rig/verdict_plan.py
+    #   verdict_plan.json  ← _rigcheck/probe_verdict_batch3.py, _rigcheck/rigcheck_tools.py, _rigcheck/tools/rig/verdict_plan.py
     #   bone_side_2026-12-11.json  ← docs/2026-12-10-脚本大统一方案.md
     #   cel_preview_timing_2026-12-08.md  ← INDEX.md, docs/1108-cxp_gap_task_plan_2026-12-07.md
     #   g6_arm_L_upper_arm.L_-60.png  ← docs/decisions/ADR-009-无骨架优先与权重降级.md

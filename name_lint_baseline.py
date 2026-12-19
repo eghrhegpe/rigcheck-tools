@@ -77,8 +77,8 @@ FROZEN = {
 # 2026-12-09 冻结登记：并发会话脚本新增字面量（owner: 现场脚本组）。
 # 只登记、不代表认可；各自收编时改成从 status 派生，再把这里对应条目删掉。
 FROZEN.update({
-    "build_head_crop.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
-    "build_head_crop_shells.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
+    "tools/rig/build_head_crop.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
+    "tools/rig/build_head_crop_shells.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
     "classify_shots.py": {"朝武芳乃": 1},
     "uv_diag_viz.py": {"丛雨·刀服": 1, "刀服": 1, "千恋万花-丛雨": 1,
                        "千恋万花-鞍马小春": 1, "常服": 1,

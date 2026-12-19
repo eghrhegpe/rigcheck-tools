@@ -1,7 +1,7 @@
 {
- "files": 430,
- "bytes": 5552405,
- "lines": 115424,
+ "files": 347,
+ "bytes": 5106147,
+ "lines": 104848,
  "history": [
   {
    "date": "2026-12-19",
@@ -65,6 +65,13 @@
    "lines": 115424,
    "date": "2026-12-19",
    "reason": "Phase 6: 35 个 SAFE geometry/gate/part 工具迁入 tools 分层；run 解析统一走 registry"
+  },
+  {
+   "files": 347,
+   "bytes": 5106147,
+   "lines": 104848,
+   "date": "2026-12-19",
+   "reason": "Phase 7: 83 个 SAFE rig/weight/uv 工具迁入 tools 分层"
   }
  ]
 }

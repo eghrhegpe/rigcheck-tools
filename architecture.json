@@ -33,7 +33,10 @@
         "geometry",
         "glb",
         "part",
-        "viewer"
+        "rig",
+        "uv",
+        "viewer",
+        "weight"
       ]
     }
   }

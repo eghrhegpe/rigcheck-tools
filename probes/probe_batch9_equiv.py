@@ -88,7 +88,7 @@ def build(rng, nv, ngroups, dup=True):
 # ---------- 1) weight_vec 对 wgeo.wget ----------
 def probe_weight_vec():
     rng = random.Random(20261211)
-    src = old_src("wgeo.py", "    def wget(name):")
+    src = old_src("tools/weight/wgeo.py", "    def wget(name):")
     ns = {"np": np}
     exec(src, ns)                                     # 定义 wget，读 globals 里的 vg/me
     worst = 0.0
@@ -116,7 +116,7 @@ def probe_weight_vec():
 # ---------- 2) weight_matrix 对 wharmonic / wgrad / wshort 的建 W 块 ----------
 def probe_weight_matrix():
     rng = random.Random(20261211)
-    block = old_src("wharmonic.py", "order = [b for b in BONES if mesh.vertex_groups.get(b)]", 8)
+    block = old_src("tools/weight/wharmonic.py", "order = [b for b in BONES if mesh.vertex_groups.get(b)]", 8)
     worst = 0.0
     orders_ok = True
     for trial in range(30):
@@ -209,8 +209,8 @@ def probe_real():
     path = argv[0]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=path)
-    src = old_src("wgeo.py", "    def wget(name):")
-    block = old_src("wharmonic.py", "order = [b for b in BONES if mesh.vertex_groups.get(b)]", 8)
+    src = old_src("tools/weight/wgeo.py", "    def wget(name):")
+    block = old_src("tools/weight/wharmonic.py", "order = [b for b in BONES if mesh.vertex_groups.get(b)]", 8)
     best = max([o for o in bpy.data.objects if o.type == "MESH"],
                key=lambda o: len(o.data.vertices))
     me = best.data

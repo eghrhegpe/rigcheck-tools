@@ -30,7 +30,7 @@ def ck(name, ok, detail=""):
         fails.append(name)
 
 
-REST_FILES = ("atlas_batch.py", "bindlab.py", "diagnostics/experiment/clavicle_lab.py", "influence_matrix.py",
+REST_FILES = ("tools/uv/atlas_batch.py", "bindlab.py", "diagnostics/experiment/clavicle_lab.py", "tools/weight/influence_matrix.py",
               "diagnostics/experiment/puff_lab.py", "rig_view.py", "tools/body/shape_gate.py", "weight_arm.py")
 EVAL_FILES = ("diagnostics/experiment/clavicle_lab.py", "diagnostics/experiment/puff_lab.py", "tools/body/shape_gate.py")
 

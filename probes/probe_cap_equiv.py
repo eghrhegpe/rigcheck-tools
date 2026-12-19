@@ -29,8 +29,8 @@ DEF = "HEAD"          # 改造未提交时用 HEAD；已提交则改钉 <提交>
 
 def old_funcs(base):
     out = {}
-    for f, name in (("build_head_crop.py", "cap_hair"),
-                    ("build_head_crop_shells.py", "hair_cap")):
+    for f, name in (("tools/rig/build_head_crop.py", "cap_hair"),
+                    ("tools/rig/build_head_crop_shells.py", "hair_cap")):
         src = run_capture(["git", "show", "%s:%s" % (base, f)], cwd=shell_key.ROOT
                              if hasattr(shell_key, "ROOT") else ".").stdout
         if not src:

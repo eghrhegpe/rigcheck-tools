@@ -59,7 +59,7 @@ STOCK = {
         "toollint.py": 1,
         "tools/viewer/turntable_render.py": 1,
         "uv_conncomp_probe.py": 1,
-        "uvmap_backfill.py": 1,
+        "tools/uv/uvmap_backfill.py": 1,
         "variant_select.py": 1,
         "viewer_serve.py": 11,
     },
