@@ -49,6 +49,66 @@ def _face_areas(V, F, UV):
     return a3, a2, aspect
 
 
+def _tri_fill_mask(uv, G):
+    """返回三角 UV 在 G×G 栅格内的填充掩膜（重心判定，与 uv_raster_coverage 同口径）。"""
+    if np.any(np.isnan(uv)):
+        return None
+    minx, maxx = uv[:, 0].min(), uv[:, 0].max()
+    miny, maxy = uv[:, 1].min(), uv[:, 1].max()
+    if maxx < 0 or minx > 1 or maxy < 0 or miny > 1:
+        return None
+    x0 = max(0, int(np.floor(minx * G)))
+    x1 = min(G - 1, int(np.ceil(maxx * G)))
+    y0 = max(0, int(np.floor(miny * G)))
+    y1 = min(G - 1, int(np.ceil(maxy * G)))
+    if x1 < x0 or y1 < y0:
+        return None
+    xs = (np.arange(x0, x1 + 1) + 0.5) / G
+    ys = (np.arange(y0, y1 + 1) + 0.5) / G
+    XX, YY = np.meshgrid(xs, ys)
+    ax, ay = uv[0]
+    bx, by = uv[1]
+    cx, cy = uv[2]
+    d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    if abs(d) < 1e-12:
+        return None
+    l1 = ((by - cy) * (XX - cx) + (cx - bx) * (YY - cy)) / d
+    l2 = ((cy - ay) * (XX - cx) + (ax - cx) * (YY - cy)) / d
+    l3 = 1 - l1 - l2
+    m = (l1 >= -1e-9) & (l2 >= -1e-9) & (l3 >= -1e-9)
+    return (y0, y1, x0, x1, m)
+
+
+def _overlap_mask(F, UV, res=256, frac_thr=0.3):
+    """三角填充堆叠口径的面级重叠掩码：面自身填充栅格中堆叠 ≥2 占比 > frac_thr。
+
+    与 `uv_raster_coverage` 同重心填充口径，不使用包围盒高估；精确图集重叠率仍以
+    raster_coverage 的全局读数为准，这里只挑出需要局部重展的面。
+    """
+    n = len(F)
+    stack = np.zeros((res, res), np.uint16)
+    fills = []
+    for fi in range(n):
+        if np.any((UV[fi] < -1e-6) | (UV[fi] > 1 + 1e-6)):
+            fills.append(None)
+            continue
+        fill = _tri_fill_mask(UV[fi], res)
+        fills.append(fill)
+        if fill is not None:
+            y0, y1, x0, x1, m = fill
+            stack[y0:y1 + 1, x0:x1 + 1][m] += 1
+    overlap = np.zeros(n, bool)
+    for fi, fill in enumerate(fills):
+        if fill is None:
+            continue
+        y0, y1, x0, x1, m = fill
+        cell = stack[y0:y1 + 1, x0:x1 + 1][m]
+        if cell.size == 0:
+            continue
+        overlap[fi] = bool((cell >= 2).sum() / cell.size > frac_thr)
+    return overlap
+
+
 def probe(V, F, UV, aspect_thr=1000.0, distort_thr=3.0, canvas_eps=1e-6):
     """逐面缺陷判定。
 
@@ -77,9 +137,10 @@ def probe(V, F, UV, aspect_thr=1000.0, distort_thr=3.0, canvas_eps=1e-6):
     flipped = signed2 < -EPS
     out_canvas = np.zeros(n, bool)
     for fi in range(n):
-        if np.any((UV[fi] < -canvas_eps) | (UV[fi] > 1.0 + canvas_eps)):
+        if np.any(np.isnan(UV[fi])) or np.any((UV[fi] < -canvas_eps) | (UV[fi] > 1.0 + canvas_eps)):
             out_canvas[fi] = True
     needle = aspect > aspect_thr
+    overlap = _overlap_mask(F, UV)
 
     good = (a3 > EPS) & (a2 > EPS)
     ratio = np.ones(n)
@@ -90,14 +151,14 @@ def probe(V, F, UV, aspect_thr=1000.0, distort_thr=3.0, canvas_eps=1e-6):
     distorted = good & ((ratio > distort_thr) | (ratio < 1.0 / distort_thr))
     distorted = distorted | ((~good) & ((a3 > EPS)))
 
-    defect = flipped | out_canvas | needle | distorted
+    defect = flipped | out_canvas | needle | distorted | overlap
     defect_faces = sorted(np.flatnonzero(defect).tolist())
     total_area = float(a3.sum())
     defect_area_frac = float(a3[defect].sum() / total_area) if total_area > EPS else 0.0
 
     return dict(
         faces=dict(flipped=flipped, out_canvas=out_canvas, needle=needle,
-                   distorted=distorted, defect=defect),
+                   distorted=distorted, overlap=overlap, defect=defect),
         defect_faces=defect_faces,
         defect_area_frac=defect_area_frac,
         area3=a3, area2=a2, aspect=aspect, ratio=ratio,

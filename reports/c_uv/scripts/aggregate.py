@@ -10,7 +10,8 @@ MEAS = os.path.join(ROOT, "measurements")
 
 METRICS = [
     "face_reuse_frac", "area_weighted_reuse", "texel_valid_hit",
-    "seam_preserved_frac", "uncovered", "charts", "flipped_faces",
+    "seam_preserved_frac", "seam_destroyed_frac", "seam_added_frac",
+    "cross_chart_frac", "uncovered", "charts", "flipped_faces",
     "out_canvas", "covered_frac", "overlap_frac", "dev_rms",
     "defect_area_frac", "reuse_dev_texel_median",
 ]
@@ -56,22 +57,24 @@ def main():
 
     json.dump(summary, open(os.path.join(MEAS, "summary.json"), "w"), ensure_ascii=False, indent=1)
 
-    lines = ["| 路线 | n | 面复用中位 | 面积加权复用 | texel 命中 | 缝保留 | 缝新增 | charts | 翻转面 | 越界面 | 覆盖 | 重叠 | 几何 RMS |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    def g(e, m, k="median"):
+        x = e.get(m)
+        return "-" if x is None else x[k]
+
+    lines = ["| 路线 | n | 面复用中位 | 面积加权复用 | texel 命中 | 缝保留 | 缝破坏 | 缝新增 | 跨缝面 | charts | 翻转面 | 覆盖 | 重叠 | 缺陷面积 | 几何 RMS |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for route in ROUTES:
         e = summary[route]
         if not e:
             continue
-
-        def g(m, k="median"):
-            x = e[m]
-            return "-" if x is None else x[k]
-
-        lines.append("| %s | %d | %.3f | %.3f | %.3f | %.3f | %.3f | %.0f | %.1f | %.1f | %.3f | %.3f | %.4f |" % (
-            route, e["n"], g("face_reuse_frac"), g("area_weighted_reuse"),
-            g("texel_valid_hit"), g("seam_preserved_frac"), g("seam_destroyed_frac") if "seam_destroyed_frac" in e else 0,
-            g("charts"), g("flipped_faces"), g("out_canvas"), g("covered_frac"),
-            g("overlap_frac"), g("dev_rms")))
+        lines.append("| %s | %d | %.3f | %.3f | %.3f | %s | %s | %.3f | %.3f | %.0f | %.1f | %.3f | %.3f | %.3f | %.4f |" % (
+            route, e["n"], g(e, "face_reuse_frac"), g(e, "area_weighted_reuse"),
+            g(e, "texel_valid_hit"),
+            ("N/A" if e["seam_preserved_frac"] is None else "%.3f" % g(e, "seam_preserved_frac")),
+            ("N/A" if e["seam_destroyed_frac"] is None else "%.3f" % g(e, "seam_destroyed_frac")),
+            g(e, "seam_added_frac"), g(e, "cross_chart_frac"),
+            g(e, "charts"), g(e, "flipped_faces"), g(e, "covered_frac"),
+            g(e, "overlap_frac"), g(e, "defect_area_frac"), g(e, "dev_rms")))
     open(os.path.join(MEAS, "summary.md"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print("WROTE summary.json / summary.md")
 

@@ -3,10 +3,10 @@
 
 路线定义（同一低模几何、同一测量口径）：
   R1 Decimate + 原 UV 属性保留：Blender COLLAPSE 塌陷，UV 属性插值保留；
-  R2 Decimate + 高模表面 UV 对应迁移：纯几何低模，表面最近点 + 重心迁移高模可信 UV；
+  R2 Decimate + 高模表面 UV 对应迁移：纯几何低模，面内 chart 种子一致投影迁移；
   R3 Decimate + UV 接缝保护：顶点组保护原 UV 接缝顶点，再做表面迁移；
   R4 可信 UV 保留 + 缺陷区域局部重展：R2 基础上探针挑缺陷面，xatlas 局部重展；
-  R5 全量 uvunwrap 对照：同一纯几何低模全量重展。
+  R5 全量 uvunwrap 对照：同一纯几何低模全量重展（新图集，接缝口径 N/A）。
 
 输出：
   models/<uid>__<route>.obj
@@ -18,7 +18,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 
 import numpy as np
 
@@ -98,7 +97,9 @@ def nearest_deviation(Vh, Fh, Vl, Fl):
                 p95=round(float(np.percentile(d, 95)), 5), rms=round(float(np.sqrt((d ** 2).mean())), 5))
 
 
-def measure_route(uid, route, Vh, Fh, UVh, Vl, Fl, UVc, route_obj, transfer=None):
+def measure_route(uid, route, Vh, Fh, UVh, Vl, Fl, UVc, route_obj,
+                  transfer=None, atlas_new=False, defect_area_frac=None,
+                  defect_faces=None):
     if UVc is None:
         Vl, Fl, UVc = ts.read_obj_uv(route_obj)
     UVc = np.where(np.isnan(UVc), 0.0, UVc)  # 未覆盖角点按越界处理，避免栅格化 NaN 崩溃
@@ -109,7 +110,7 @@ def measure_route(uid, route, Vh, Fh, UVh, Vl, Fl, UVc, route_obj, transfer=None
     reuse_f = reuse.face_reuse(Vh, Fh, UVh, Vl, Fl, UVc, alpha_texel=1.0, res=512,
                                transfer=transfer)
     reuse_t = reuse.texel_reuse(Fl, UVc, Fh, UVh, res=512)
-    seam = reuse.seam_breakage(Vh, Fh, UVh, Vl, Fl, UVc, uv_thresh=1e-4)
+    seam = reuse.seam_breakage(Vh, Fh, UVh, Vl, Fl, UVc, atlas_new=atlas_new)
     dev = nearest_deviation(Vh, Fh, Vl, Fl)
     return dict(
         uid=uid, route=route,
@@ -130,9 +131,13 @@ def measure_route(uid, route, Vh, Fh, UVh, Vl, Fl, UVc, route_obj, transfer=None
         reuse_dev_texel_mean=reuse_f["dev_texel_mean"],
         reuse_dev_texel_median=reuse_f["dev_texel_median"],
         uncovered=reuse_f["uncovered"], cross_chart_faces=reuse_f["cross_chart_faces"],
-        seam_preserved_frac=seam["preserved_frac"], seam_destroyed_frac=seam["destroyed_frac"],
-        seam_added_frac=seam["added_frac"], source_seams=seam["source_seams"],
-        low_seams=seam["low_seams"],
+        cross_chart_frac=reuse_f["cross_chart_faces"] / max(len(Fl), 1),
+        seam_preserved_frac=seam["preserved_frac"],
+        seam_destroyed_frac=seam["destroyed_frac"],
+        seam_added_frac=seam["added_frac"],
+        seam_unmatched=seam["unmatched"],
+        source_seams=seam["source_seams"], low_seams=seam["low_seams"],
+        defect_area_frac=defect_area_frac, defect_faces=defect_faces,
         dev_mean=dev["mean"], dev_median=dev["median"], dev_rms=dev["rms"], dev_p95=dev["p95"],
     )
 
@@ -162,45 +167,62 @@ def main():
             decimate(src, geo_prot, r3, protect=1)
 
         Vl, Fl, _ = ts.read_obj_uv(geo)
-        # R2 表面迁移
+        # R2 表面迁移（面内 chart 种子一致投影）
         tr2 = ts.transfer_surface(Vh, Fh, UVh, Vl, Fl)
-        uv2 = tr2["low_uv"][Fl]
+        uv2 = tr2["low_uvc"]
         # R3 保护几何 + 表面迁移
         Vl3, Fl3, _ = ts.read_obj_uv(geo_prot)
         tr3 = ts.transfer_surface(Vh, Fh, UVh, Vl3, Fl3)
-        uv3 = tr3["low_uv"][Fl3]
-        # R4：R2 缺陷探针 + 局部重展
-        rep = probe.probe(Vl, Fl, uv2)
-        r4 = rewrap.rewrap_local(Vl, Fl, uv2, rep["defect_faces"], density_match=True)
+        uv3 = tr3["low_uvc"]
+        # R4：修好的 R2 场上探针挑真正缺陷面，xatlas 局部重展
+        rep2 = probe.probe(Vl, Fl, uv2)
+        r4 = rewrap.rewrap_local(Vl, Fl, uv2, rep2["defect_faces"], density_match=True)
         uv4 = r4["UV"]
+        rep4 = probe.probe(Vl, Fl, uv4)
 
-        routes = {"R1": (r1, None), "R2": (os.path.join(MODELS, "%s__R2.obj" % uid), uv2),
-                  "R3": (r3, uv3), "R4": (os.path.join(MODELS, "%s__R4.obj" % uid), uv4)}
+        routes = {"R1": (r1, None, None, False),
+                  "R2": (os.path.join(MODELS, "%s__R2.obj" % uid), uv2, tr2, False),
+                  "R3": (r3, uv3, tr3, False),
+                  "R4": (os.path.join(MODELS, "%s__R4.obj" % uid), uv4, None, False)}
         r5 = os.path.join(MODELS, "%s__R5.obj" % uid)
         if not os.path.exists(r5):
             subprocess.run([UVENV_PY, os.path.join(ROOT, "scripts", "uvunwrap_run.py"),
                             geo, r5], check=True, timeout=600,
                            env=dict(os.environ, OPENBLAS_NUM_THREADS="1"))
-        routes["R5"] = (r5, None)
+        routes["R5"] = (r5, None, None, True)
 
-        for route, (obj, uvc) in routes.items():
+        for route, (obj, uvc, tr, new_atlas) in routes.items():
             if route == "R3":
                 Vl_r, Fl_r, uv_r = Vl3, Fl3, uv3
             else:
                 Vl_r, Fl_r, uv_r = Vl, Fl, uvc
+            if uv_r is None:
+                Vl_r, Fl_r, uv_r = ts.read_obj_uv(obj)
             if route in ("R2", "R3", "R4"):
                 write_uv_obj(obj, Vl_r, Fl_r, uv_r)
             if route == "R5":
                 V5, F5, UV5 = ts.read_obj_uv(obj)
-                m = measure_route(uid, route, Vh, Fh, UVh, V5, F5, UV5, obj)
-            else:
+                rep5 = probe.probe(V5, F5, UV5)
+                m = measure_route(uid, route, Vh, Fh, UVh, V5, F5, UV5, obj,
+                                  atlas_new=True,
+                                  defect_area_frac=rep5["defect_area_frac"],
+                                  defect_faces=len(rep5["defect_faces"]))
+            elif route == "R4":
                 m = measure_route(uid, route, Vh, Fh, UVh, Vl_r, Fl_r, uv_r, obj,
-                                   transfer=tr2 if route == "R2" else None)
-            m["defect_area_frac"] = rep["defect_area_frac"]
-            m["defect_faces"] = len(rep["defect_faces"])
+                                  transfer=tr2,
+                                  defect_area_frac=rep4["defect_area_frac"],
+                                  defect_faces=len(rep4["defect_faces"]))
+            else:
+                rep = probe.probe(Vl_r, Fl_r, uv_r) if uv_r is not None else None
+                m = measure_route(uid, route, Vh, Fh, UVh, Vl_r, Fl_r, uv_r, obj,
+                                  transfer=tr,
+                                  defect_area_frac=(rep["defect_area_frac"] if rep else None),
+                                  defect_faces=(len(rep["defect_faces"]) if rep else None))
             results.append(m)
-            print("  %s charts=%d reuse=%.3f seam_preserved=%.3f dev_rms=%.4f"
-                  % (route, m["charts"], m["face_reuse_frac"], m["seam_preserved_frac"], m["dev_rms"]),
+            print("  %s charts=%d reuse=%.3f seam_keep=%s seam_add=%.3f defect=%.3f dev_rms=%.4f"
+                  % (route, m["charts"], m["face_reuse_frac"],
+                     ("NA" if m["seam_preserved_frac"] is None else "%.3f" % m["seam_preserved_frac"]),
+                     m["seam_added_frac"], m["defect_area_frac"] or 0.0, m["dev_rms"]),
                   flush=True)
 
     fields = list(results[0].keys())

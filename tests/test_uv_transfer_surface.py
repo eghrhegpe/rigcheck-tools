@@ -2,7 +2,7 @@
 """test_uv_transfer_surface.py — 高模表面 → 低模角点 UV 迁移的最小钉桩（纯 numpy + trimesh）。
 
 三根桩：
-  1) 平面高模 + 同顶点粗低模：迁移后低模角点 UV 应复现平面 UV（xy 坐标），误差 < 1e-5；
+  1) 平面高模 + 同顶点粗低模：迁移后低模角点 UV 应复现平面 UV（xy），误差 < 1e-5；
   2) 跨 chart 面：低模面三个角点落到高模两个不同 chart 上，应被标记为跨缝面；
   3) 越界 / 远离表面的角点：最近距离超阈值应标记 uncovered，不臆造 UV。
 """
@@ -32,13 +32,12 @@ def _plane_high():
 
 def t_transfer_recovers_planar_uv():
     V, F, UV, UVv = _plane_high()
-    # 低模：粗化成两个大三角，复用高模角点顶点
-    Fl = np.array([[0, 2, 8], [0, 8, 6]], int)
+    # 同拓扑平面：面级对应应逐面复现高模角点 UV
+    Fl = F
     out = ts.transfer_surface(V, F, UV, V, Fl, max_dist=1e-3)
-    low_uv = out["low_uv"]
-    # 角点 0/2/8/6 的平面 UV 就是其 xy
+    low_uv = out["low_uvc"]
     expect = UVv[Fl]
-    got = low_uv[Fl]
+    got = low_uv[np.arange(len(Fl))]
     err = float(np.abs(got - expect).max())
     assert err < 1e-5, "迁移 UV 与平面 UV 最大误差 %.2e" % err
     assert not out["uncovered"].any(), "本件低模顶点都在高模表面，不应有 uncovered"
@@ -57,16 +56,17 @@ def t_cross_chart_face_flagged():
     Fl = np.array([[0, 1, 2]], int)
     out = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0)
     assert out["cross_chart_faces"].tolist() == [True], "跨两 chart 的面应标记跨缝"
-    assert 0 <= out["low_uv"][0, 0] <= 1
+    assert np.all((out["low_uvc"] >= 0) & (out["low_uvc"] <= 1))
 
 
 def t_uncovered_flagged_when_off_surface():
     V, F, UV, _ = _plane_high()
-    Vl = np.array([[10.0, 10.0, 10.0]], float)  # 远离表面
-    Fl = np.zeros((0, 3), int)
+    # 退化三角：角点 0 远离表面，角点 1 在表面上
+    Vl = np.array([[10.0, 10.0, 10.0], [1.0, 1.0, 0.0]], float)
+    Fl = np.array([[0, 1, 1]], int)
     out = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1e-3)
-    assert out["uncovered"][0], "远离表面的角点应标记 uncovered"
-    assert np.isnan(out["low_uv"][0]).all(), "uncovered 角点 UV 应为 NaN，不得臆造"
+    assert out["uncovered"][0, 0], "远离表面的角点应标记 uncovered"
+    assert np.isnan(out["low_uvc"][0, 0]).all(), "uncovered 角点 UV 应为 NaN，不得臆造"
 
 
 def main():

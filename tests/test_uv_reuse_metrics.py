@@ -4,7 +4,9 @@
 桩：
   1) 高低同拓扑、UV 一致 → 面复用率 1.0，texel 有效命中高；
   2) 低模 UV 整体平移 0.3 → 一致面接近 0；
-  3) 双 chart 平面：中间一条源缝在粗低模上仍应判为保留缝。
+  3) 双 chart 平面：中间一条源缝在粗低模上仍应判为保留缝；
+  4) 低模两侧 UV 并成连续 → 源缝判破坏；
+  5) 新图集（atlas_new）→ preserved/destroyed 为 N/A。
 """
 import os
 import sys
@@ -29,6 +31,17 @@ def _plane():
     return V, F, UV, UVv
 
 
+def _two_chart():
+    V = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0],
+                  [0, 1, 0], [1, 1, 0], [2, 1, 0]], float)
+    F = np.array([[0, 1, 4], [1, 2, 5], [3, 4, 1], [4, 5, 2]], int)
+    UV = np.array([[[0.0, 0.0], [0.5, 0.0], [0.5, 0.5]],
+                   [[0.5, 0.0], [1.0, 0.0], [1.0, 0.5]],
+                   [[0.0, 1.0], [0.5, 1.0], [0.5, 0.5]],
+                   [[0.5, 1.0], [1.0, 1.0], [1.0, 0.5]]], float)
+    return V, F, UV
+
+
 def t_reuse_full_when_identical():
     V, F, UV, UVv = _plane()
     rep = rm.face_reuse(V, F, UV, V, F, UV, alpha_texel=1.0, res=512)
@@ -45,18 +58,30 @@ def t_reuse_near_zero_when_shifted():
 
 
 def t_seam_preserved_on_coarse_mesh():
-    # 两个 chart：左半 UV ∈ [0,0.5]，右半 UV ∈ [0.5,1]，中间一条源缝
-    V = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0],
-                  [0, 1, 0], [1, 1, 0], [2, 1, 0]], float)
-    F = np.array([[0, 1, 4], [1, 2, 5], [3, 4, 1], [4, 5, 2]], int)
-    UV = np.array([[[0.0, 0.0], [0.5, 0.0], [0.5, 0.5]],
-                   [[0.5, 0.0], [1.0, 0.0], [1.0, 0.5]],
-                   [[0.0, 1.0], [0.5, 1.0], [0.5, 0.5]],
-                   [[0.5, 1.0], [1.0, 1.0], [1.0, 0.5]]], float)
-    rep = rm.seam_breakage(V, F, UV, V, F, UV, uv_thresh=1e-4)
+    V, F, UV = _two_chart()
+    rep = rm.seam_breakage(V, F, UV, V, F, UV, uv_sep=0.02)
     assert rep["source_seams"] >= 1
     assert rep["preserved_frac"] > 0.5
     assert rep["destroyed_frac"] < 0.5
+
+
+def t_seam_destroyed_when_continuous():
+    V, F, UV = _two_chart()
+    # 低模两侧都压到左半 chart 的连续 UV（缝被抹掉）
+    flat = np.array([[[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]],
+                     [[0.2, 0.1], [0.3, 0.1], [0.3, 0.2]],
+                     [[0.1, 0.3], [0.2, 0.3], [0.2, 0.2]],
+                     [[0.2, 0.3], [0.3, 0.3], [0.3, 0.2]]], float)
+    rep = rm.seam_breakage(V, F, UV, V, F, flat, uv_sep=0.02)
+    assert rep["destroyed"] >= 1, rep
+    assert rep["preserved"] == 0
+
+
+def t_seam_na_for_new_atlas():
+    V, F, UV = _two_chart()
+    rep = rm.seam_breakage(V, F, UV, V, F, UV, atlas_new=True)
+    assert rep["preserved"] is None and rep["destroyed"] is None
+    assert rep["added_frac"] is not None
 
 
 def main():
@@ -66,7 +91,11 @@ def main():
     print("PASS t_reuse_near_zero_when_shifted")
     t_seam_preserved_on_coarse_mesh()
     print("PASS t_seam_preserved_on_coarse_mesh")
-    print("3/3 PASS")
+    t_seam_destroyed_when_continuous()
+    print("PASS t_seam_destroyed_when_continuous")
+    t_seam_na_for_new_atlas()
+    print("PASS t_seam_na_for_new_atlas")
+    print("5/5 PASS")
 
 
 if __name__ == "__main__":
