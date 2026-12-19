@@ -51,7 +51,7 @@ class ScopeTest(unittest.TestCase):
             'if __name__ == "__main__":\n    print("✓ ok")\n', encoding="utf-8")
         (fam / "anim_dup.py").write_text(
             'def f(a):\n    return a\n\ndef f(a, b):\n    return b\n', encoding="utf-8")
-        self.assertIn("anim_print.py", toollint.check_stdio_guard(self.d))
+        self.assertIn("anim/anim_print.py", toollint.check_stdio_guard(self.d))
         drift, _ = toollint.check_def_drift(self.d)
         self.assertTrue(any(h["file"].endswith("anim_dup.py") for h in drift), drift)
 
@@ -74,6 +74,14 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(tr.check_dead_fallback(self.d), [])
         finally:
             os.environ.pop("TOOLLINT_SCOPE", None)
+
+    def test_entry_convention_covers_nested_family(self):
+        (self.d / "run.py").write_text("# entry\n", encoding="utf-8")
+        fam = self.d / "anim"; fam.mkdir()
+        (fam / "anim_bad.py").write_text(
+            "import sys\ndef main():\n    return int(sys.argv[1])\n", encoding="utf-8")
+        hits = toollint.check_entry_convention(self.d)
+        self.assertIn("anim/anim_bad.py", hits, hits)
 
     def test_family_health_covers_layered_tree(self):
         fam = self.d / "anim"; fam.mkdir()
@@ -98,9 +106,9 @@ class ScopeTest(unittest.TestCase):
         (fam / "anim_y.py").write_text("y = 2\n", encoding="utf-8")
         subprocess.run(git + ["add", "anim/anim_y.py"], check=True)
         files, newf, added = toollint._diff_py(d)
-        self.assertIn("anim_y.py", files, files)
-        self.assertIn("anim_y.py", newf, newf)
-        self.assertIn(1, added["anim_y.py"])
+        self.assertIn("anim/anim_y.py", files, files)
+        self.assertIn("anim/anim_y.py", newf, newf)
+        self.assertIn(1, added["anim/anim_y.py"])
 
     def test_full_tier_uses_run_not_orphan_failure(self):
         with mock.patch.object(toollint, "run", return_value=0) as m:

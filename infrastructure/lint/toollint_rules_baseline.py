@@ -36,21 +36,7 @@ STOCK = {
     },
     # 规则 19b：`.get(k, {}).get(x)`（值为 None 时 AttributeError）
     "dead-fallback": {
-        'anim/anim_clip_suite.py': 2,
-        'anim/anim_ik_gait.py': 1,
-        'hair/hair_pen_shot.py': 1,
-        'part/part_binding.py': 1,
-        'part/part_classify.py': 1,
-        'part/part_region.py': 2,
-        'part/part_review.py': 2,
-        'skirt/skirt_abduction_diag.py': 1,
-        'skirt/skirt_anatomical_side.py': 2,
-        'skirt/skirt_calib_audit.py': 5,
-        'skirt/skirt_calib_matrix.py': 8,
-        'skirt/skirt_mesh_proxy_eval.py': 1,
-        'skirt/skirt_proxy_remeasure.py': 1,
-        'skirt/skirt_side_fix.py': 2,
-        'weight/weight_rebind.py': 1,
+        # 2026-12-20：31 处 `.get(k, {}).get(x)` 已全部改为 `(d.get(k) or {}).get(x)`，清零。
     },
     # 规则 24（R43-F5）：`except Exception/BaseException`（或裸 except）后仅 pass/continue 的
     # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。

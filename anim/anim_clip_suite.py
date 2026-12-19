@@ -280,7 +280,7 @@ def init_scene():
         _mats = [g.name for g in (getattr(_info["me"], "materials", None) or ()) if g is not None]
         _bones = sorted({b for b in _info["dom"] if b})
         _sk_meshes.append({"name": _info["name"], "materials": _mats, "bones": _bones})
-    _hem_counts = {_info["name"]: len(_info.get("skirt", {}).get("hem", ())) for _info in MESH_INFOS}
+    _hem_counts = {_info["name"]: len((_info.get("skirt") or {}).get("hem", ())) for _info in MESH_INFOS}
     SKIRT_SEMANTICS = diagnose_skirt(
         _sk_meshes, [pb.name for pb in arm.pose.bones], _hem_counts)
     print("SKIRT_SEMANTICS " + json.dumps(SKIRT_SEMANTICS, ensure_ascii=False))
@@ -524,7 +524,7 @@ def measure(frame=0, return_edge_samples=False):
         out["_edge_samples"] = {
             info["name"]: {"ratio": edge_samples[info["name"]]["stretch"],
                            "edges": info["E"], "dom": info["dom"], "rest": info["rest"]}
-            for info in MESH_INFOS if edge_samples.get(info["name"], {}).get("stretch") is not None}
+            for info in MESH_INFOS if (edge_samples.get(info["name"]) or {}).get("stretch") is not None}
     return out
 
 

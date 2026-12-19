@@ -44,7 +44,7 @@ def validate_binding_plan(plan, rec, man=None) -> list:
     probs = []
     regions = {r.get("region_id"): r for r in rec.get("regions", [])}
     asset_sha = rec.get("manifest_sha256")
-    if man is not None and man.get("asset", {}).get("source_sha256") != asset_sha:
+    if man is not None and (man.get("asset") or {}).get("source_sha256") != asset_sha:
         probs.append(("PROVENANCE", "plan 用的 reconciled 不属于当前 manifest（sha 不同）"))
     items = plan.get("items") or []
     if not items:

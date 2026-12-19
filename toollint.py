@@ -835,11 +835,20 @@ def check_entry_convention(here: Path, only=None):
     # `only`（2026-12-15）：提交期只关心**本次新增**的文件，而这里原来把全仓 586 个 .py
     # 读一遍再交给调用方 `if n in newf` 过滤——1.5s 里 99% 是读完就扔。
     # 判据一个字没改，只是不再算用不上的那些。
-    cand = [here / n for n in sorted(only)] if only is not None else sorted(here.glob("*.py"))
+    # 2026-12-20：默认也走规范脚本口径（根级 + 族 + 分层），不再只看根级 10 件。
+    cand = ([here / n for n in sorted(only)] if only is not None
+            else list(_canonical_py(here)))
     # 2026-12-17：读 591 个根级脚本≈1.3s（本机单次 open ~2ms）。按文件挂 racy 缓存，
     # 未改文件只花 stat 费。判据不变。
     from infrastructure.ci import gate_cache
     _pending = []
+
+    def _rel(p):
+        try:
+            return p.relative_to(here).as_posix()
+        except ValueError:
+            return p.name
+
     for p in cand:
         if p.name == "toollint.py" or not p.is_file():
             continue
@@ -853,7 +862,7 @@ def check_entry_convention(here: Path, only=None):
         if got is None:
             _pending.append((p, st, key, sig))
         elif got:
-            hits.append(p.name)
+            hits.append(_rel(p))
     if _pending:
         for p, st, key, sig in _pending:
             t = p.read_text(encoding="utf-8", errors="replace")
@@ -861,7 +870,7 @@ def check_entry_convention(here: Path, only=None):
             hit = bool(m and re.search(r"sys\.argv", t[m.end():m.end() + 2000]))
             _facts_put("entry_conv_v2", key, sig, st.st_mtime_ns, hit, gate_cache)
             if hit:
-                hits.append(p.name)
+                hits.append(_rel(p))
         gate_cache.facts_flush()
     return hits
 
@@ -995,7 +1004,7 @@ def check_docs_refs(root: Path, here: Path):
     dec = docs / "decisions"
     adrs = {p.name for p in dec.glob("*.md")} if dec.is_dir() else set()
     bad = []
-    for p in sorted(here.glob("*.py")):
+    for p in _canonical_py(here):
         if p.name.startswith("test_"):
             continue
         for no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -1064,7 +1073,10 @@ def check_stdio_guard(here: Path, only=None):
             _facts_put("stdio_guard_v2", key, sig, st.st_mtime_ns, got, gate_cache)
             _dirty = True
         if got:
-            hits.append(p.name)
+            try:
+                hits.append(p.relative_to(here).as_posix())
+            except ValueError:
+                hits.append(p.name)
     if _dirty:
         gate_cache.facts_flush()
     return hits
@@ -3310,12 +3322,15 @@ def _diff_py(here: Path, since: str = ""):
         return (p.endswith(".py") and p != "__init__.py" and (here / p).is_file())
 
     rels = [_p for _p in _ls("AM") if _keep(_p)]
-    files = [Path(p).name for p in rels]   # 规则/基线按 stem 对齐；全仓 1109 脚本 stem 唯一
-    newf = {Path(p).name for p in _ls("A") if _keep(p)}
+    # 2026-12-20：统一为**相对仓根路径**。规则命中已是 `族/x.py`，旧代码把 files/added
+    # 压成 basename，`_new_hits` 拿 `h[0] in files` 永远对不上 ⇒ 子目录新增违规在 pre-commit
+    # 全部漏掉（分类后增量闸再次失明）。调用方需要 stem 的自己 Path(...).stem。
+    files = rels
+    newf = {p for p in _ls("A") if _keep(p)}
     added = {}
     for rel in rels:
         r = run_capture(git_argv(str(here), "diff", *rng, "-U0", "--no-color", "--", rel))
-        added[Path(rel).name] = added_line_numbers(r.stdout)
+        added[rel] = added_line_numbers(r.stdout)
     return files, newf, added
 
 
@@ -3345,7 +3360,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     def _new_hits(hits):
         return [h for h in hits if h[0] in files and h[1] in (added.get(h[0]) or set())]
 
-    nf_stems = sorted(p[:-3] for p in newf)
+    nf_stems = sorted(Path(p).stem for p in newf)
     sinc = check_scripts_increment(root, here, extra=nf_stems, only=set(nf_stems))
     if sinc["error"]:
         rc = 1

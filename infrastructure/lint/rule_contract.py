@@ -42,7 +42,7 @@ RULES = {
     "check_unbound_names":        ("static-analysis", "full", 3.71, "根级+族+分层 全规范脚本 *.py",
                                    "作用域分析要建符号表，按文件全量"),
     "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级+族+分层 全规范脚本 *.py", ""),
-    "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级公共入口 *.py（仅 run.py 同层）", ""),
+    "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级+族+分层 全规范脚本 *.py", ""),
     "check_stdio_guard":          ("static-analysis", "fast", 0.11, "根级+族+分层 全规范脚本 *.py", ""),
     # 2026-12-13 事故：装到 git 不读的目录，闸形同虚设还报「已安装」。
     # 静态三级（解析/存在/可执行）很便宜 ⇒ fast；真实调用证明要跑 push --dry-run，

@@ -60,7 +60,7 @@ def scoped_precision(cov, negatives, caps):
     neg_all = [n for n in negatives.get("points", []) if n.get("validity", "VALID") == "VALID"]
     for c in caps:
         scope = PROXY_SCOPE.get(c.get("segment"), ("thigh", "knee", "hip"))
-        tp = sum(v.get(c["id"], {}).get(C.HIT, 0) for r, v in cov["matrix"].items() if r in scope)
+        tp = sum((v.get(c["id"]) or {}).get(C.HIT, 0) for r, v in cov["matrix"].items() if r in scope)
         negs = [n["world_position"] for n in neg_all if n["region"] in scope]
         fp = len(C._catch_hits(negs, [c])[c["id"]]) if negs else 0
         waist = [n["world_position"] for n in neg_all if n["region"] == "waist"]

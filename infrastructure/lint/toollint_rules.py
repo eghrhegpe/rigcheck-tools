@@ -171,7 +171,9 @@ def check_exit_code_contract(here: Path, only=None):
     # 这里改成**按台账清单逐个看**：清单就是「被 run.py 子进程调用的脚本」的唯一真源。
     if only:
         names = {n if n.endswith(".py") else n + ".py" for n in only}
-        rels = [r for r in sorted(called) if Path(r).name in names]
+        stems = {Path(n).stem for n in names}
+        rels = [r for r in sorted(called)
+                if Path(r).name in names or Path(r).stem in stems or r in names]
     else:
         rels = sorted(called)
     for rel in rels:
@@ -900,9 +902,14 @@ def local_mods(here: Path) -> set:
     `ModuleNotFoundError: No module named 'limits'` 才暴露。名单必须从盘上取，不能靠人记。
     """
     names = set(LOCAL_MODS)
-    # 不写 `try: … except OSError: pass`——规则 28 上一个跑次刚把它自己抓了（本文件第 760 行）。
-    # `is_dir()` 先判，目录不存在就只用硬编码名单。
-    for f in (sorted(here.glob("*.py")) if here.is_dir() else ()):
+    # 2026-12-20：族/分层后不只根级模块可 import；从规范脚本清单取 stem（temp 仓无布局时
+    # registry.script_paths 仍包含根级 *.py，旧测试不破）。
+    try:
+        import registry
+        cand = list(registry.script_paths(here)) if here.is_dir() else []
+    except Exception:  # noqa: BLE001
+        cand = sorted(here.glob("*.py")) if here.is_dir() else []
+    for f in cand:
         if f.stem not in ("setup", "conftest"):
             names.add(f.stem)
     return names
@@ -1005,9 +1012,14 @@ def check_import_order(here: Path, only=None):
         for node in body:
             mods = set()
             if isinstance(node, ast.Import):
-                mods = {a.name.split(".")[0] for a in node.names}
+                for a in node.names:
+                    mods.add(a.name.split(".")[0])
+                    mods.add(a.name.split(".")[-1])
             elif isinstance(node, ast.ImportFrom):
-                mods = {(node.module or "").split(".")[0]}
+                mp = (node.module or "").split(".")
+                if mp and mp[0]:
+                    mods.add(mp[0])
+                    mods.add(mp[-1])
             if not (mods & locale_names):
                 continue
             if boot is None:
@@ -1347,10 +1359,7 @@ def exit_in_library(here: Path, only=None):
     一次参数错误会把调用方的进程直接杀掉，或者 `input()` 把无人值守的管线挂住。
     首版不看「是否被 import」这一层，根级报 150 处 / 110 文件，绝大多数是脚本自己的 usage 退出。
     """
-    if only is None and os.environ.get("TOOLLINT_SCOPE") != "all":
-        files = sorted(here.glob("*.py"))
-    else:
-        files = sorted(set(_scan(here, "*.py", only)))
+    files = sorted(set(_scan(here, "*.py", only)))
     trees = {}
     imported = set()
     for p in files:
@@ -1362,9 +1371,12 @@ def exit_in_library(here: Path, only=None):
         trees[p] = tree
         for n in fastast.walk(trees[p]):
             if isinstance(n, ast.Import):
-                imported.update(a.name.split(".")[0] for a in n.names)
-            elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
+                for a in n.names:
+                    imported.add(a.name.split(".")[0])
+                    imported.add(a.name.split(".")[-1])
+            elif isinstance(n, ast.ImportFrom) and n.module:
                 imported.add(n.module.split(".")[0])
+                imported.add(n.module.split(".")[-1])
     hits = []
     for p, tree in trees.items():
         if p.stem not in imported:

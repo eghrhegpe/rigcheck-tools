@@ -664,7 +664,7 @@ def run_gait(mode):
         rpt = pathlib.Path(outdir) / spec["report"]
         parts_report = {}
         for part, slot in scope.parts_summary().items():
-            foot_names = [n for n in slot["meshes"] if mesh_stats.get(n, {}).get("has_foot")]
+            foot_names = [n for n in slot["meshes"] if (mesh_stats.get(n) or {}).get("has_foot")]
             part_sole = max((mesh_stats[n]["sole_max_mm"] or 0.0 for n in foot_names), default=None)
             parts_report[part] = {
                 "meshes": slot["meshes"],

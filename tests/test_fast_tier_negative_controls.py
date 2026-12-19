@@ -45,6 +45,11 @@ class ExitCodeContract(_Base):
         self._w("tools/asset/manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit(2)\n")
         self.assertEqual(T.check_exit_code_contract(self.root), [])
 
+    def test_relative_path_only_filter_works(self):
+        self._w("tools/asset/manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit('校验失败')\n")
+        hits = T.check_exit_code_contract(self.root, only=["tools/asset/manifest.py"])
+        self.assertEqual([h[0] for h in hits], ["tools/asset/manifest.py"], hits)
+
     def test_standalone_cli_is_out_of_scope(self):
         # 人直接跑的独立 CLI 不在子进程契约里，不该报
         self._w("some_standalone.py", "import sys\nsys.exit('done')\n")
