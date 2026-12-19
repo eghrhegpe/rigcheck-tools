@@ -9,8 +9,15 @@
 """
 import os, glob, json, re
 
-ROOT = "/home/user/dev/AI-3d-model-library"
-ASSETS = os.path.join(ROOT, "rigcheck-assets")
+# 主仓根 = _rigcheck 的上一级；资产区按“嵌套/平级”两种布局探测，不写死本机绝对路径。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_RIGCHECK_ROOT = os.path.dirname(_HERE)
+ROOT = os.path.dirname(_RIGCHECK_ROOT)
+ASSETS = next(
+    (c for c in (os.path.join(ROOT, "rigcheck-assets"), os.path.join(os.path.dirname(ROOT), "rigcheck-assets"))
+     if os.path.isdir(c)),
+    os.path.join(ROOT, "rigcheck-assets"),
+)
 OUT = os.path.join(ROOT, "bind-studio", "SOURCES.json")
 
 # 服装族 → 袖口粘连风险
