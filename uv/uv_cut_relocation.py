@@ -42,8 +42,10 @@ def yukina(lo, hi, point):
 
 
 def save(path, data):
-    with path.open('x', encoding='utf8') as out:
-        json.dump(data, out, ensure_ascii=False, indent=1, allow_nan=False)
+    from proc_io import write_json
+    if path.exists():
+        raise FileExistsError(str(path))
+    write_json(path, data, indent=1)
 
 
 def ledger(source, reference, out, png):
