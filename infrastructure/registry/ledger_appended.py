@@ -655,6 +655,9 @@ def apply(T):
     T["anim_probe_nonla"] = {"file": "anim/anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "旧版兼容入口，委托 anim_probe（真实动作逐帧形变标准实现）"}
 
+    T["anim_defect_protocol"] = {"file": "anim/anim_defect_protocol.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "缺陷注入协议、独立物理 Oracle 与检测灵敏度分析（纯 Python；被 tools/gate/anim_defect_sweep 与 tests/anim_oracle 消费）"}
+
     T["shell_render_blender"] = {"file": "shell/shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按连通壳染色渲染并出逐壳高度/面积表——无 UV 白模也能看结构，专治不封闭壳资产"}
 
