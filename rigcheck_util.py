@@ -86,7 +86,7 @@ def texture_verdict_path(base):
     return p if p.is_file() else None
 
 
-def default_asset_root() -> Path:
+def default_asset_root(root=None) -> Path:
     """新角色/生成件的默认落点 = 资源区仓 rigcheck-assets（12-04 六仓口径）。
 
     此前 new_asset 与 run.py genintake 各有一份：前者 12-04 已改为探测资源区，
@@ -103,10 +103,11 @@ def default_asset_root() -> Path:
     _env = os.environ.get("RIGCHECK_ASSET_ROOT", "").strip()
     if _env:
         return Path(_env)
-    for cand in (REPO_ROOT / "rigcheck-assets", REPO_ROOT.parent / "rigcheck-assets"):
+    base = Path(root or REPO_ROOT)
+    for cand in (base / "rigcheck-assets", base.parent / "rigcheck-assets"):
         if cand.is_dir():
             return cand
-    return REPO_ROOT / "rigcheck-assets"
+    return base / "rigcheck-assets"
 
 
 # 六仓分卷短名唯一来源。此前 18 个文件各抄一遍名单，抄出的长度有 2 / 3 / 4 / 5 / 6 项

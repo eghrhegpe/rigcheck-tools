@@ -4338,7 +4338,7 @@
   },
   {
    "action": "_StoreAction",
-   "default": "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful",
+   "default": "",
    "dest": "dest",
    "flags": [
     "--dest"

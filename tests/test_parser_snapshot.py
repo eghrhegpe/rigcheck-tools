@@ -68,7 +68,14 @@ def _portable(v):
 def snapshot():
     """把 build_parser() 摊平成 {命令名或 __top__: [参数指纹...]} + __commands__ 清单。"""
     import run
-    ap = run.build_parser()
+    # --dest 默认值读取 RIGCHECK_LIAN_DEST；若录制环境带了这个变量，会把本机路径写进基线、
+    # 换机就红。快照只记录结构，临时清空环境变量后再取参数表。
+    old_dest = os.environ.pop("RIGCHECK_LIAN_DEST", None)
+    try:
+        ap = run.build_parser()
+    finally:
+        if old_dest is not None:
+            os.environ["RIGCHECK_LIAN_DEST"] = old_dest
     snap = {"__top__": []}
     for a in ap._actions:
         if a.__class__.__name__ != "_SubParsersAction":

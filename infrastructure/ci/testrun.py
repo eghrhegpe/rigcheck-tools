@@ -77,6 +77,20 @@ DEFAULT_HEAVY = (
     "test_facing_tripo.py", "test_content_energy.py", "test_doctor_readonly.py",
     "test_obj_three_uv.py", "test_ledger_metrics.py", "test_ledger_reach.py",
     "test_toollint_scripts_increment.py", "test_cli_json.py", "test_g1gate_glb.py",
+    # 2026-12-20 实测：这三件起大量真 Blender 子进程（116s / 45s / 33s），
+    # 不在 quick 的 HEAVY 层里会把 --quick 直接拖到 3 分钟以上；默认层/CI 照跑。
+    "test_bone_p0_blender.py", "test_bone_p0_blender_cover_trim.py",
+    "test_bone_p0_blender_live_map.py",
+    "test_argv_scanners_spec.py", "test_b1probe_eye_width.py",
+    # chain_*_blender 四件各起多次真 Blender 子进程（test_chain_gap_blender 实测 54s）；
+    # test_cli_fuzz 逐个起 24 个子进程（实测 25s）。
+    "test_chain_gap_blender.py", "test_chain_gate_blender.py",
+    "test_chain_p0_blender.py", "test_chain_p1_blender.py", "test_cli_fuzz.py",
+    # 2026-12-20 预算实测 >8s 的活跃测试（此前漏登记，--quick 会在它们身上卡住）。
+    "test_p0_blender.py", "test_p1_blender.py", "test_parse_argv_spec.py",
+    "test_json_write_unified.py", "test_cross_family_import.py",
+    "test_foot_pose_shared.py", "test_bypass_log.py", "test_cleanroom_audit.py",
+    "test_cli_fail_shared.py", "test_gate_regression.py",
 )
 
 # 断言「墙钟耗时」的测试：它们验的是单次调用 <3s、2048 耗时 ≥ 2×512 这类时间关系。
@@ -593,7 +607,11 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 # 三件拆分后单件实测 core 84s / cover+trim 33s / live+map 30s，默认 90s 太贴边。
                 "test_bone_p0_blender.py": 240,
                 "test_bone_p0_blender_cover_trim.py": 180,
-                "test_bone_p0_blender_live_map.py": 180}
+                "test_bone_p0_blender_live_map.py": 180,
+                # chain_*_blender 同样起多次真 Blender：gap 单跑 54s，并发/慢盘下 90s 会误判 TIMEOUT。
+                "test_chain_gap_blender.py": 180, "test_chain_gate_blender.py": 180,
+                "test_chain_p0_blender.py": 180, "test_chain_p1_blender.py": 180,
+                "test_p0_blender.py": 180, "test_p1_blender.py": 180}
 
 
 def staged_tests():

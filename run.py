@@ -2492,14 +2492,14 @@ def cmd_glb_export(a) -> int:
 def _delivery_blends() -> list:
     """成品区 asset.json 的 files.blend 指针 → 路径（缺件的由调用方只提示不中断）。"""
     out = []
-    for aj in sorted(dist_path("").glob("*/asset.json")):
+    for aj in sorted(dist_path("", root=ROOT).glob("*/asset.json")):
         try:
             d = read_json(aj)
         except Exception:
             continue
         f = (d.get("files") or {}).get("blend")
         if f:
-            out.append(dist_path(f))
+            out.append(dist_path(f, root=ROOT))
     return out
 
 
@@ -3296,11 +3296,11 @@ def _run_archived_plan() -> int:
     只报「旧在 · 新缺」这一种：都在 = 复制未清（可容忍）；都缺 = 件真丢，
     另有 DELIVERABLE_MISSING 管，不在这里重复。
     """
-    dist = dist_path("")
+    dist = dist_path("", root=ROOT)
     if not dist.is_dir():
         print("[SKIP] 无 rigcheck-dist，跳过搬迁账一致性检查")
         return 0
-    bases = [default_asset_root(), dist, ROOT]
+    bases = [default_asset_root(ROOT), dist, ROOT]
 
     def hit(rel: str) -> bool:
         rel = str(rel).replace("\\", "/")
@@ -4521,7 +4521,7 @@ def texlink_plan(blend: Path):
     i = parts.index("rigcheck-dist")
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
-    root = default_asset_root() / asset
+    root = default_asset_root(ROOT) / asset
     odir = root / outfit
     cands = find_texpacks(odir)
     if not cands:
@@ -4568,7 +4568,7 @@ def cmd_texlink(a) -> int:
     i = parts.index("rigcheck-dist")
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
-    root = default_asset_root() / asset
+    root = default_asset_root(ROOT) / asset
     cands = find_texpacks(root / outfit) or [
         c for c in find_texpacks(root) if _pack_scope(c["dir"], root) in ("", outfit)]
     for c in cands:
@@ -4647,7 +4647,7 @@ def cmd_texstamp(a) -> int:
     默认**只报**并打印建议块；`--json` 落一份建议清单；`--write` 才写回，
     且先备份 `.bak`。不动 blend、不动 glb。
     """
-    dist = dist_path("")
+    dist = dist_path("", root=ROOT)
     out, plan = [], {}
     for aj in sorted(dist.glob("*/asset.json")):
         try:
@@ -5124,7 +5124,7 @@ def cmd_relink(a) -> int:
     报和动是两件事：不给 `--write` 只列表（恒 0）；给了才逐条重导，
     并且**不自动改 asset.json**——新 sha 打出来，由人决定要不要更新账。
     """
-    dist = dist_path("")
+    dist = dist_path("", root=ROOT)
     if not dist.exists():
         _die(f"找不到 {dist}")
     if getattr(a, "stamp", None) is True:
@@ -5150,7 +5150,7 @@ def cmd_relink(a) -> int:
                 continue
             # 成品已丢失（deliverable_lost）：账里主动登记过「件不在了」，不是新缺陷
             if fs.get("deliverable_lost"):
-                src = gen_source_of(default_asset_root() / aj.parent.name)
+                src = gen_source_of(default_asset_root(ROOT) / aj.parent.name)
                 if src is not None:
                     st = f"成品丢·源在（可重做 {src.name} {src.stat().st_size / 1e6:.1f}MB）"
                 else:
@@ -5239,7 +5239,7 @@ def cmd_relink_stamp(a) -> int:
     从来没变过。
     """
     import datetime
-    dist = dist_path("")
+    dist = dist_path("", root=ROOT)
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     same, diff, miss = 0, 0, 0
     for aj in sorted(dist.glob("*/asset.json")):
@@ -5568,7 +5568,7 @@ def cmd_bindgate(a) -> int:
             primary = (asset.get("files") or {}).get("blend")
             match = False
             if primary:
-                for cand in (ROOT / primary, dist_path(primary)):
+                for cand in (ROOT / primary, dist_path(primary, root=ROOT)):
                     if cand.exists() and cand.resolve() == blend.resolve():
                         match = True
                         break
@@ -7109,7 +7109,7 @@ def _parse_misc(sub, common):
                          "FBX 为权威源，入库自动转焊后 OBJ，docs/714）")
     gi.add_argument("--dst", default=None, help="入库子目录（默认 生成源（tripo3d-p2）/智能网格）")
     gi.add_argument("--force", action="store_true", help="允许覆盖同名异内容件")
-    gi.add_argument("--root", default=str(default_asset_root()),
+    gi.add_argument("--root", default=str(default_asset_root(ROOT)),
                     help="资产根（默认自动探测资源区 rigcheck-assets：嵌套 B / 平级 A 都认；"
                          "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
     gi.set_defaults(func=cmd_genintake)
@@ -7134,7 +7134,7 @@ def _parse_misc(sub, common):
     ri.add_argument("--force", action="store_true",
                     help="覆盖已提交槽位（篡改已入库台账，需人工签收）")
     ri.add_argument("--accept-mismatch", action="store_true", help="放行疑似串槽（记录进读数）")
-    ri.add_argument("--root", default=str(default_asset_root()),
+    ri.add_argument("--root", default=str(default_asset_root(ROOT)),
                     help="资产根（默认自动探测资源区 rigcheck-assets；参考图放错仓会被落点自检拦下）")
     ri.set_defaults(func=cmd_refintake)
 

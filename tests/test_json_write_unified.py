@@ -7,12 +7,38 @@ proc_io.write_json（UTF-8 + 原子替换 + 统一缩进/尾换行），否则 o
 允许清单只保留 JSONL 测试夹具（claim_ledger）与冻结探针本体。
 """
 import ast
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE_PREFIXES = ("tests/", "reports/", "archive/")
 EXCLUDE_FILES = {"infrastructure/lint/json_atomic_baseline.py", "tools/gate/gate_mutation_probe.py", "claim_ledger.py"}
+
+
+_CATALOG = None
+
+
+def _catalog():
+    """一次性读源码；三个巡检函数各 rglob 一遍在慢盘上要 24s，共享目录解读一次约 7s。"""
+    global _CATALOG
+    if _CATALOG is None:
+        rows = []
+        skip = {"tests", "reports", "archive", ".git", "__pycache__"}
+        for d, dirs, names in os.walk(ROOT):
+            dirs[:] = [x for x in dirs if x not in skip]
+            for name in names:
+                if not name.endswith(".py"):
+                    continue
+                path = Path(d, name)
+                rel = path.relative_to(ROOT).as_posix()
+                try:
+                    src = path.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                rows.append((path, rel, src))
+        _CATALOG = rows
+    return _CATALOG
 
 
 def json_dumps(call):
@@ -25,11 +51,9 @@ def json_dumps(call):
 
 def scan():
     bad = []
-    for path in sorted(ROOT.rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for path, rel, src in _catalog():
         if rel.startswith(EXCLUDE_PREFIXES) or rel in EXCLUDE_FILES:
             continue
-        src = path.read_text(encoding="utf-8")
         if not any(tok in src for tok in ("json.dump", "_json.dump", "write_text", ".write(")):
             continue
         try:
@@ -91,18 +115,13 @@ ATOMIC_EXCLUDE_FILES = {"tools/gate/gate_mutation_probe.py"}
 
 def scan_atomic_replace():
     bad = []
-    for path in sorted(ROOT.rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for path, rel, src in _catalog():
         if (rel.startswith(EXCLUDE_PREFIXES) or rel in EXCLUDE_FILES
                 or rel in ATOMIC_ALLOW or rel in ATOMIC_EXCLUDE_FILES
                 or path.name.startswith("probe")):
             continue
         parts = set(rel.split("/")[:-1])
         if parts & {"probes", "probe", "__pycache__", ".gate_cache"}:
-            continue
-        try:
-            src = path.read_text(encoding="utf-8")
-        except OSError:
             continue
         if "replace" not in src:
             continue
@@ -135,14 +154,9 @@ JSON_DUMP_ALLOW = {
 
 def scan_json_dump_calls():
     bad = []
-    for path in sorted(ROOT.rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for path, rel, src in _catalog():
         if (rel in JSON_DUMP_ALLOW or rel in EXCLUDE_FILES
                 or set(rel.split("/")[:-1]) & JSON_DUMP_SKIP_DIRS):
-            continue
-        try:
-            src = path.read_text(encoding="utf-8")
-        except OSError:
             continue
         if ".dump(" not in src:
             continue
