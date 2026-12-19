@@ -1054,7 +1054,7 @@
    }
   }
  ],
- "procedural_weight_probe": [
+ "weight_procedural_probe": [
   {
    "argv": [],
    "out": {
@@ -1429,7 +1429,7 @@
    }
   }
  ],
- "shoulder_rebind": [
+ "weight_shoulder_rebind": [
   {
    "argv": [],
    "out": {
