@@ -1,7 +1,7 @@
-"""island_motion_bind.py — 几何孤岛（壳）归属用「装配接缝处运动最小」定，不用距离
+"""weight_island_motion_bind.py — 几何孤岛（壳）归属用「装配接缝处运动最小」定，不用距离
 
-    blender -b asset.blend -P island_motion_bind.py -- --dry-run
-    blender -b asset.blend -P island_motion_bind.py -- --out x-v2.blend [--step 5]
+    blender -b asset.blend -P weight/weight_island_motion_bind.py -- --dry-run
+    blender -b asset.blend -P weight/weight_island_motion_bind.py -- --out x-v2.blend [--step 5]
 
 为什么不用距离：丛雨那两块发束离所有骨都 0.25~0.35m，离头皮和离袖子几乎一样近，
 几何上没有答案。但它们内部绑哪根骨都不会自撕——撕裂只发生在它与身体的接缝。
@@ -16,7 +16,7 @@ import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
-_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__))))
 from core.region_patch import load_patch_masks  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402
 
@@ -37,8 +37,8 @@ def main():
     # 等于「写了一半又不落盘」。凡是非 dry-run，必须在碰任何顶点组之前就拒。
     if not dry and not o.get("out"):
         print("缺参数：非 --dry-run 必须给 --out x-v2.blend（本脚本会改权重，凭空跑等于只污染内存）")
-        print("用法: blender -b asset.blend -P island_motion_bind.py -- --out x-v2.blend [--step 5]")
-        print("      blender -b asset.blend -P island_motion_bind.py -- --dry-run")
+        print("用法: blender -b asset.blend -P weight/weight_island_motion_bind.py -- --out x-v2.blend [--step 5]")
+        print("      blender -b asset.blend -P weight/weight_island_motion_bind.py -- --dry-run")
         return 2
 
     arm = next((a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)), None)

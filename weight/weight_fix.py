@@ -1,6 +1,6 @@
-"""fix_weights.py — 定点修硬分段绑定的交界权重（P1，需 Blender 无头运行）
+"""weight_fix.py — 定点修硬分段绑定的交界权重（P1，需 Blender 无头运行）
 
-    blender -b "asset.blend" --python fix_weights.py -- --out "asset-v2.blend" [--alpha 0.4] [--report out.json]
+    blender -b "asset.blend" --python weight/weight_fix.py -- --out "asset-v2.blend" [--alpha 0.4] [--report out.json]
 
 病根（丛雨 2026-11-27 实测）：硬分段绑定，95% 顶点单骨 100%，几乎没有过渡权重。
 worst_edges 钉死了典型爆点——hand.R 绕 Y 转 15°，最坏边是
@@ -26,7 +26,7 @@ import bpy
 import numpy as np
 
 import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from riglib import pick_armature, mesh_children, clear_pose  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
 from weight import weight_report as WR    # noqa: E402

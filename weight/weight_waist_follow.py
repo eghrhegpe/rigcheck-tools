@@ -1,6 +1,6 @@
-"""把裙"腰口下沿"那一圈顶点按 W 分给更近侧的大腿骨（默认 z 0.49–0.54、W=0.6）。
+"""weight_waist_follow.py — 把裙"腰口下沿"那一圈顶点按 W 分给更近侧的大腿骨（默认 z 0.49–0.54、W=0.6）。
 
-    blender -b <in.blend> --factory-startup -P work/waist_follow.py -- <out.blend> [ZLO=0.49] [ZHI=0.54] [W=0.6]
+    blender -b <in.blend> --factory-startup -P weight/weight_waist_follow.py -- <out.blend> [ZLO=0.49] [ZHI=0.54] [W=0.6]
 
 为什么：60°/90° 的残余穿透全部落在 z 0.521–0.526 这一圈（紧贴腰口 0.545）。
 这一圈权重几乎全在骨盆/SKIRT-ROOT 上，而 VRM 的碰撞体只推**骨**，
@@ -16,7 +16,7 @@ import os
 import bpy
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group  # noqa: E402
 

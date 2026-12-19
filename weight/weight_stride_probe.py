@@ -1,4 +1,4 @@
-"""分腿探针：先把两腿一前一后拉开，再逐顶点对照自己的足骨。
+"""weight_stride_probe.py — 分腿探针：先把两腿一前一后拉开，再逐顶点对照自己的足骨。
 
 绑定姿态下双脚贴合时，跨侧错权重会被"对侧表面就在旁边"掩盖；分腿后，
 错顶点会明显留在原地。因此：
@@ -8,13 +8,13 @@
   4) 期望位移 = L 足骨（DEF-foot.L / 足.L）的刚性变换；逐顶点算残差
   5) 顺带统计：L 足区顶点里，位移方向与 R 足一致（即被对侧拖走）的个数
 
-用法： blender -b --factory-startup --python stride_probe.py -- <blend> [阈值mm]
+用法： blender -b --factory-startup --python weight/weight_stride_probe.py -- <blend> [阈值mm]
 退出码 0/1/2。
 """
 import bpy, sys, os
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402

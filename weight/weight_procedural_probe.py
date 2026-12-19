@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""procedural_weight_probe.py — 算法权重对照：按「顶点到骨段距离」重算权重，量 glb 形变。
+"""weight_procedural_probe.py — 算法权重对照：按「顶点到骨段距离」重算权重，量 glb 形变。
 
-    blender -b chain_koharu_pin3.blend --python procedural_weight_probe.py -- \
+    blender -b chain_koharu_pin3.blend --python weight/weight_procedural_probe.py -- \
         --sigma 40 --top 3 --poses "DEF-spine.002:70" --out reports/.../koharu_proc40.json
 
 用途（ADR §二十.49）：判断 3.03 的应变是「作者权重差」还是「LBS 在 70° 的物理上限」。
@@ -16,7 +16,7 @@ import bpy
 import numpy as np
 import mathutils
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402

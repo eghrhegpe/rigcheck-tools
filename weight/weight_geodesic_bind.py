@@ -1,7 +1,7 @@
-"""geodesic_bind.py — 用「沿表面的距离」重新分骨，替代「空间直线距离」
+"""weight_geodesic_bind.py — 用「沿表面的距离」重新分骨，替代「空间直线距离」
 
-    blender -b asset.blend -P geodesic_bind.py -- --dry-run
-    blender -b asset.blend -P geodesic_bind.py -- --out x-v2.blend --report r.json [--blend]
+    blender -b asset.blend -P weight/weight_geodesic_bind.py -- --dry-run
+    blender -b asset.blend -P weight/weight_geodesic_bind.py -- --out x-v2.blend --report r.json [--blend]
 
 为什么：这份资产 98.9% 的顶点「主导骨 == 空间最近骨」，也就是它是标准的就近分骨。
 挂在身后的长发末端、垂下的袖口、裙摆，空间上离手/腿最近，就全被划给了手和腿——
@@ -26,7 +26,7 @@ import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
-_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__))))
 from core.region_patch import load_patch_masks  # noqa: E402
 from weight.weight_util import dominant, group_names  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402

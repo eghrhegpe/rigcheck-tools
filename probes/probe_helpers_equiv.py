@@ -168,7 +168,7 @@ STATIC = {
                                 "papers/owner_dist_probe.py", "tests/test_snapshot.py"]),
     "core.weight": ("read_weights", ["breadth_ab.py", "param_sweep.py", "weight_spatial.py"]),
     "core.rig": ("new_bone", ["rig_parts.py", "rig_min_full.py", "skirt_rig_min.py"]),
-    "riglib": ("pose_by_world", ["long_edge_cut.py", "procedural_weight_probe.py",
+    "riglib": ("pose_by_world", ["long_edge_cut.py", "weight/weight_procedural_probe.py",
                                  "weight_bind_probe.py", "weight_fix_probe.py"]),
 }
 

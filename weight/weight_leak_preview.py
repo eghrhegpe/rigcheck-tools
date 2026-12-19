@@ -1,6 +1,6 @@
-"""leak_preview.py — 动手修权重之前，先把「要改哪块」画出来，确认了再落盘
+"""weight_leak_preview.py — 动手修权重之前，先把「要改哪块」画出来，确认了再落盘
 
-    blender -b x.blend -P _rigcheck/leak_preview.py -- --outdir <dir> [--tol 0.12] \
+    blender -b x.blend -P _rigcheck/weight/weight_leak_preview.py -- --outdir <dir> [--tol 0.12] \
             [--pose "upper_arm_fk.L:y:-90"] [--views front,side] [--res 640x900] \
             [--reclaim point|island] [--island-min 0.9] [--color verts|island] \
             [--apply --out-blend x.fixed.blend] [--out r.json]
@@ -23,7 +23,7 @@ import os
 import colorsys
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shotlib as S                    # noqa: E402
 from pose import pose_util                         # noqa: E402
 from core.weight import group_index_map  # noqa: E402

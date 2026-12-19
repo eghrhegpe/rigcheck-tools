@@ -816,7 +816,7 @@ def apply(T):
                               "digest": ("CUT ", "JSON|"), "entry": None,
                               "purpose": "拓扑侧实验：切 >阈值 长边后量 glb 形变与面数代价（ADR §二十.49）"}
 
-    T["procedural_weight_probe"] = {"file": "procedural_weight_probe.py", "runner": "blender_file",
+    T["procedural_weight_probe"] = {"file": "weight/weight_procedural_probe.py", "runner": "blender_file",
                                         "digest": ("PROC ", "JSON|"), "entry": None,
                                         "purpose": "算法权重对照：按顶点到骨段距离 exp(-(d/σ)²) 重算权重，验「换权重能否救」（ADR §二十.49）"}
 
@@ -1096,7 +1096,7 @@ def apply(T):
     T["preview_parts"] = {"file": "preview_parts.py", "runner": "blender_file", "digest": None, "entry": None,
                             "purpose": "分件/拆除预览：对象/壳/面集三模式+三视图原生拼图（--shell-def face|v…）"}
 
-    T["region_rebind"] = {"file": "region_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["region_rebind"] = {"file": "weight/weight_region_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
                              "purpose": "按肢体分区重绑整模权重（不依赖件名白名单）"}
 
     T["split_risk"] = {"file": "split/split_risk.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1120,7 +1120,7 @@ def apply(T):
     T["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                     "purpose": "岛级语义体检：裙摆绑手骨（SKIRT_ON_ARM）/头绑腿（HEAD_ON_LEG），一次扫全库"}
 
-    T["stride_probe"] = {"file": "stride_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["stride_probe"] = {"file": "weight/weight_stride_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                              "purpose": "分腿探针：±0.6D 分腿 + 单挪本侧足 IK，逐顶点对本侧足骨 pose∘rest⁻¹ 残差（比站立口径灵敏约 3×）"}
 
     T["foot_scale_probe"] = {"file": "foot_scale_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",

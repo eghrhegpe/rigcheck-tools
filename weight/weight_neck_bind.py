@@ -1,4 +1,4 @@
-"""neck_bind：把 DEF-neck 从"零权重结构骨"变成能弯的脖子。
+"""weight_neck_bind.py — 把 DEF-neck 从"零权重结构骨"变成能弯的脖子。
 
 背景：这件资产 DEF-chest 是零长骨（head=tail=0.640），DEF-neck 0.640→0.780，Head 0.780→0.950。
 但权重全在 chest / Head 上，neck 一个顶点都没有 → 转 Head 时整段脖子跟着头做刚体旋转（HEAD_NOD smax=1.00），
@@ -6,14 +6,14 @@
 
 做法：只动「当前由 chest 主导」的脖子柱面顶点（z 0.642–0.745 且离颈轴 < r），
 按 z 做 chest→neck 的 smoothstep，从 chest 的份额里"偷"，Head 的份额不动（下巴已归 Head，不能重复转）。
-用法：blender -b --factory-startup -P neck_bind.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_neck_bind.py -- <in.blend> <out.blend>
       [--z0 0.642] [--z1 0.674] [--zmax 0.745] [--r 0.055] [--minchest 0.4]
 """
 import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根
 from core.cli import payload as _argv  # noqa: E402
 
 from core.weight import group_index_map  # noqa: E402

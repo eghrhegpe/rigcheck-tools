@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""shoulder_rebind.py — 袖窿带按骨距重绑（只改躯干上距缝 ≤band 的一圈，臂侧不动）。
+"""weight_shoulder_rebind.py — 袖窿带按骨距重绑（只改躯干上距缝 ≤band 的一圈，臂侧不动）。
 
-    blender -b x.blend --python shoulder_rebind.py -- \
+    blender -b x.blend --python weight/weight_shoulder_rebind.py -- \
         --band 8 --sigma 20 --out x_rebind.blend [--dry]
 
 为什么（ADR §二十.59）：肩缝 81mm 的主因是 body 袖窿沿被绑去了 spine.002/.003（下胸/腰），
@@ -18,7 +18,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 

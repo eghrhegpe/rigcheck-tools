@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""follow_rate.py — 单件「跟脚率」读数（不换骨架，用件自己的 rig）
+"""weight_follow_rate.py — 单件「跟脚率」读数（不换骨架，用件自己的 rig）
 
-    blender -b <blend> -P _rigcheck/follow_rate.py -- [--mm 40]
+    blender -b <blend> -P _rigcheck/weight/weight_follow_rate.py -- [--mm 40]
 
 判词口径：推同侧 foot_ik，同侧顶点位移 >0.5mm 的占比。
 用途是给 bind_sweep 当对照——生产件若也读不出高跟脚率，说明是尺子坏了，不是件坏了。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import riglib
 import json
@@ -18,7 +18,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import pick_largest_pair  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402

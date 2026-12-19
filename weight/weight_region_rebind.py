@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""region_rebind.py — 按肢体分区重绑整模权重（不依赖「件名白名单」）
+"""weight_region_rebind.py — 按肢体分区重绑整模权重（不依赖「件名白名单」）
 
-    blender -b asset.blend --python region_rebind.py -- --out out.blend [--json r.json]
+    blender -b asset.blend --python weight/weight_region_rebind.py -- --out out.blend [--json r.json]
                                                          [--power 4] [--smooth 3] [--max-inf 4]
 
 为什么：
@@ -19,6 +19,9 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
 import bpy
 from mathutils import Vector

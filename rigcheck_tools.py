@@ -374,7 +374,7 @@ TOOLS = {
         "purpose": "任意骨架命名的配骨盘点：每件有权率/权重和/影响骨数/主导骨分布/总权重 top 骨，不认骨名（docs/1108）",
     },
     "leak_preview": {
-        "file": "leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW", "ISLANDS", "ONLY", "SAVED"),
+        "file": "weight/weight_leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW", "ISLANDS", "ONLY", "SAVED"),
         "entry": None,
         "purpose": "修权重前的可视化预览：红=将被收走的越区顶点，绿=收回最近躯干/颈骨后（只读不写盘，docs/1106）",
     },
@@ -436,7 +436,7 @@ TOOLS = {
         "doc": "001", "what": "连通块拆分：错绑的点是成片的还是散点",
     "purpose": "把网格拆成连通块，看「错绑的顶点」到底是哪些片"},
     "geodesic_bind": {
-        "file": "geodesic_bind.py", "runner": "blender_file", "digest": ("islands=", "孤岛 n="),
+        "file": "weight/weight_geodesic_bind.py", "runner": "blender_file", "digest": ("islands=", "孤岛 n="),
         "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
     "purpose": "用「沿表面的距离」重新分骨，替代「空间直线距离」"},
     "add_island_bones": {
@@ -452,7 +452,7 @@ TOOLS = {
         "purpose": "胶囊只沿骨轴向覆盖，髋褶落在骨轴起点之外，只能单独补一颗球",
     },
     "waist_follow": {
-        "file": "waist_follow.py", "runner": "blender_file", "digest": None, "entry": None,
+        "file": "weight/weight_waist_follow.py", "runner": "blender_file", "digest": None, "entry": None,
         "doc": "218",
         "what": "把裙腰口下沿一圈顶点按权重 W 分给更近侧大腿骨（默认 z 0.49–0.54、W=0.6）",
         "purpose": "残余穿透全落在紧贴腰口那一圈，而碰撞体只推骨、推不动绑在骨盆上的布",
@@ -464,7 +464,7 @@ TOOLS = {
         "purpose": "重建 spring 会丢 uuid 引用，只清 joints 再按新骨重填即可保留 center 与原引用",
     },
     "fix_weights": {
-        "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
+        "file": "weight/weight_fix.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
         "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
     "purpose": "定点修硬分段绑定的交界权重（P1，需 Blender 无头运行）"},
     "smoke_start": {
@@ -841,7 +841,7 @@ TOOLS = {
         "purpose": "obj→glb 前用 MIN_WARP 定死四边面对角线（导出器 calc_loop_triangles 近半选差），拆边后写回原顶点法线保住着色",
     },
     "weld_part4": {
-        "file": "weld_part4.py", "runner": "blender", "digest": ("WELD ", "WELDED"),
+        "file": "mesh/mesh_weld_part4.py", "runner": "blender", "digest": ("WELD ", "WELDED"),
         "entry": "raw",
         "purpose": "焊连衣裙本体 split seams：part_4 3577 点碎成 437 个连通体→0.2mm 焊后 1587 点/1 体，蒙皮才撕不出细丝",
     },
@@ -1266,7 +1266,7 @@ TOOLS = {
         "purpose": "骨端点离体探针（§二十.161）：两侧全部 deform 骨，一律查。"},
     "export_baseline": {"file": "export_baseline.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把当前 blend 导出成「基准件」三件套（GLB + manifest + 四视图）。"},
-    "follow_rate": {"file": "follow_rate.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "follow_rate": {"file": "weight/weight_follow_rate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "单件「跟脚率」读数（不换骨架，用件自己的 rig）"},
     "foot_roll_probe": {"file": "foot_roll_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "走路脚掌滚动（heel strike → flat → toe-off → swing）探针。"},
@@ -1288,10 +1288,14 @@ TOOLS = {
         "purpose": "把 DEF-thigh.L/R 的骨头沿 X（前后）平移，尾端（膝）不动。"},
     "ik_shot": {"file": "ik/ik_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把小腿/踝带在 40mm 抬脚姿态下真渲出来（灰模 + 脚骨权重带两张口径）。"},
+    "island_motion_bind": {"file": "weight/weight_island_motion_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "几何孤岛（壳）归属用「装配接缝处运动最小」定，不用距离。"},
     "island_pick": {"file": "island_pick.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "UV 岛浏览器 / 点选器（§二十.156）。"},
     "island_plot": {"file": "island_plot.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "岛级点选图（§二十.156）：读 island_pick.py 的 npz，出带编号的双视图。"},
+    "shoulder_rebind": {"file": "weight/weight_shoulder_rebind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "袖窿带按骨距重绑（只改躯干上距缝 ≤band 的一圈，臂侧不动）。"},
     "joint_band": {"file": "joint_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "沿关节轴加宽「上段骨 ↔ 下段骨」的过渡带（膝/髋/肘通用）。"},
     "joint_probe": {"file": "joint_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1300,7 +1304,7 @@ TOOLS = {
         "purpose": "补腿链（thigh/shin/foot L/R）并把腿从＂刚性 hips＂改成分段权重"},
     "limb_axis": {"file": "limb_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把手/脚骨的方向重指到各自体块的＂中轴＂上（骨头不动，只改尾端方向）。"},
-    "neck_bind": {"file": "neck_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "neck_bind": {"file": "weight/weight_neck_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-neck 从＂零权重结构骨＂变成能弯的脖子。"},
     "obj_scan": {"file": "obj_scan.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "obj 侧体检（纯 Python，不起 Blender）。"},
