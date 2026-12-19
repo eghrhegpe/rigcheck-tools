@@ -36,6 +36,7 @@ from chain import chain_gate as G  # noqa: E402
 from chain import chain_prune as P  # noqa: E402
 from chain import chain_scan as S  # noqa: E402
 from chain import chain_cov as V  # noqa: E402
+from chain import chain_bones as B  # noqa: E402
 
 
 class _M4:
@@ -310,6 +311,12 @@ class TestExecutionContract(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             V.analyze(ob=ob)
         self.assertIn("CHAINCOV-NO-ARM", str(cm.exception))
+
+    def test_bind_part_rejects_unknown_bind_bone(self):
+        # --bind-bones 里有不在本次 --chain 里的名字：必须在动 OB/权重前显式失败（不再静默过滤）
+        with self.assertRaises(SystemExit) as cm:
+            B.bind_part(None, None, ["G01"], {"G01": (0, 0, 0)}, ["G01", "G02"])
+        self.assertIn("CHAIN-BIND", str(cm.exception))
 
     def test_gate_applied_strength_readback(self):
         class _Q:

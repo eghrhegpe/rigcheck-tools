@@ -16,7 +16,8 @@
   - 骨是否属于该件：z 区间相交且骨段到件顶点的最近距离 ≤ max(0.035·S, 1.5·件半径)，
     粗壮肢体（半径>35mm）不再把正确的骨排除；
   - 零覆盖不再是 OK：一个肢体长件都没筛出来 → VERDICT NO_EVIDENCE + 退出码 2，
-    并逐个件打印排除原因（Scope Contract）；形态像长件但 z/距离都够不到同侧腿骨的件
+    并逐个件打印排除原因（Scope Contract）；只有一侧有腿链骨时 missing_sides 记入结果并判 FAIL
+    （另一侧零证据不能因「没查到缺链」而 OK）；形态像长件但 z/距离都够不到同侧腿骨的件
     （手臂/裙片等）记 SKIP 而不是「want 为空 → 0 缺失 → OK」的假绿。
 退出码：0 VERDICT OK；2 FAIL / NO_EVIDENCE。
 """
@@ -56,7 +57,8 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
     H = float(allco[:, 2].max() - allco[:, 2].min()) or 1.0
     S = H / REF_H
     chains = {s: CC.leg_segments(arm, s, world=False) for s in ("L", "R")}
-    if not chains["L"] and not chains["R"]:
+    missing_sides = [s for s in ("L", "R") if not chains[s]]
+    if len(missing_sides) == 2:
         raise RuntimeError("CHAIN-GAP-NO-CHAIN 骨架没有 thigh/shin/foot/toe 腿链骨（零证据）")
 
     rows, bad, excluded = [], [], []
@@ -114,9 +116,12 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
 
     if not rows:
         verdict = "NO_EVIDENCE"
+    elif bad or missing_sides:
+        verdict = "FAIL"
     else:
-        verdict = "FAIL" if bad else "OK"
+        verdict = "OK"
     return dict(rows=rows, missing=bad, excluded=excluded, verdict=verdict,
+                missing_sides=missing_sides,
                 scale={"height_m": round(H, 3), "min_span_m": round(min_span_frac * H, 3),
                        "max_lat_m": round(max_lat_frac * H, 3)})
 
@@ -143,8 +148,12 @@ def main():
         return 2
     rows, bad = res["rows"], res["missing"]
     sc = res["scale"]
-    print("GATE CHAIN_GAP｜H=%.2fm 阈值 span≥%.2fm lat≤%.2fm｜肢体长件 %d 个｜缺链 %d 个｜排除 %d 个"
-          % (sc["height_m"], sc["min_span_m"], sc["max_lat_m"], len(rows), len(bad), len(res["excluded"])))
+    print("GATE CHAIN_GAP｜H=%.2fm 阈值 span≥%.2fm lat≤%.2fm｜肢体长件 %d 个｜缺链 %d 个｜排除 %d 个%s"
+          % (sc["height_m"], sc["min_span_m"], sc["max_lat_m"], len(rows), len(bad), len(res["excluded"]),
+             ("｜缺腿链骨侧 " + ",".join(res["missing_sides"])) if res.get("missing_sides") else ""))
+    if res.get("missing_sides") and rows:
+        print("  GATE CHAIN_GAP FAIL｜缺少腿链骨侧：%s（该侧无法验证，零证据不得判 OK）"
+              % ",".join(res["missing_sides"]))
     for r in res["excluded"]:
         print("  SKIP %s：%s" % (r["part"], r["why"]))
     for r in rows:

@@ -106,10 +106,13 @@ def create_chain_bones(arm, REF, chains, root_map, parent_auto=True, replace=Fal
 
 def bind_part(ob, arm, made, REF, bind_names, expect=0):
     """刚性分段绑定：最近骨段 1.0；只清理形变骨旧权重（非蒙皮顶点组不碰）；写后回读校验。"""
+    unknown = [n for n in bind_names if n not in REF or n not in made]
+    if unknown:
+        raise SystemExit("CHAIN-BIND 绑定骨不在本次 --chain 新建骨里：%s" % ",".join(unknown))
+    if not bind_names:
+        raise SystemExit("CHAIN-BIND 没有可用的分段骨（--bind-bones 为空且本次未建骨）")
     inv = arm.matrix_world.inverted()
-    segs = [(n, inv @ REF[n][0], inv @ REF[n][1]) for n in bind_names if n in REF]
-    if not segs:
-        raise SystemExit("CHAIN-BIND 没有可用的分段骨（--bind-bones 给的骨不在本次 --chain 里）")
+    segs = [(n, inv @ REF[n][0], inv @ REF[n][1]) for n in bind_names]
     M_ob = inv @ ob.matrix_world
     for g in list(ob.vertex_groups):
         if g.name in made:

@@ -330,7 +330,7 @@ def main():
             if o["mode"] == "single":
                 requested = ["DEF-spine.002"]
             else:
-                requested = ([b.strip() for b in o["bones"].split(",") if b.strip()]
+                requested = (list(dict.fromkeys(b.strip() for b in o["bones"].split(",") if b.strip()))
                              if o["bones"] else SPINE[:o["joints"]])
             applied = [b for b in requested if b in arm.pose.bones]
             missing = [b for b in requested if b not in arm.pose.bones]

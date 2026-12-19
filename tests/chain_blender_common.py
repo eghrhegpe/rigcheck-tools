@@ -183,6 +183,8 @@ bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 eb = ad.edit_bones
 for sx, side in ((-0.1, 'L'), (0.1, 'R')):
+    if mode == 'left_only' and side == 'R':
+        continue
     t = eb.new('DEF-thigh.' + side); t.head = (sx, 0, 0.9); t.tail = (sx, 0, 0.5)
     s = eb.new('DEF-shin.' + side); s.head = (sx, 0, 0.5); s.tail = (sx, 0, 0.1); s.parent = t
     f = eb.new('DEF-foot.' + side); f.head = (sx, 0, 0.1); f.tail = (sx, 0.05, 0.05); f.parent = s
@@ -212,7 +214,7 @@ leg.parent = arm
 m = leg.modifiers.new('Armature', 'ARMATURE'); m.object = arm
 box('torso', -0.25, 0.25, -0.1, 0.1, 0.9, 1.8)
 box('armbox', 0.25, 0.29, -0.05, 0.05, 1.0, 1.6)   # 像长件但远离腿链：应 SKIP 而不是空 want 假绿
-if mode in ('full', 'missing_foot'):
+if mode in ('full', 'missing_foot', 'left_only'):
     names = ['DEF-thigh.L', 'DEF-shin.L'] + ([] if mode == 'missing_foot' else ['DEF-foot.L'])
     for n in names:
         leg.vertex_groups.new(name=n).add(list(range(len(vs))), 1.0, 'REPLACE')

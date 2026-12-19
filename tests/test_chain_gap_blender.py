@@ -58,6 +58,20 @@ class ChainGapBlender(ChainBlenderBase):
             d2 = json.loads(oj2.read_text(encoding="utf-8"))
             self.assertEqual(d2["rows"][0]["part"], "legskin")
 
+    def test_chain_gap_missing_side_is_not_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mk = self._script(tmp, _MAKE_GAP, "mk_gap.py")
+            b = Path(tmp) / "left_only.blend"
+            self._run(tmp, mk, args=[b, "left_only"])
+            gap = ROOT / "chain" / "chain_gap.py"
+            oj = Path(tmp) / "lonely.json"
+            _, out = self._run(tmp, gap, args=["--blend", b, "--json", oj], expect=2)
+            d = json.loads(oj.read_text(encoding="utf-8"))
+            self.assertEqual(d["missing_sides"], ["R"])
+            self.assertEqual(d["verdict"], "FAIL")
+            self.assertEqual([r["part"] for r in d["rows"]], ["legskin"])
+            self.assertIn("缺少腿链骨侧", out)
+
     def test_chain_gap_no_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             other = self._script(tmp, _MAKE_OTHER, "mk_other.py")
