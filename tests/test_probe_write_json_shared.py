@@ -2,6 +2,7 @@
 """探针报告写盘复用 proc_io.write_json：防再抄手写 open+makedirs+json.dump。"""
 from __future__ import annotations
 
+import importlib
 import json
 import sys
 import tempfile
@@ -15,16 +16,12 @@ import proc_io  # noqa: E402
 
 
 def test_scripts_bind_canonical_writer():
-    for name in ("nonmanifold_vertex", "quad_orient"):
-        mod = __import__(name, fromlist=["_"]) if name != "nonmanifold_vertex" else __import__("mesh.mesh_nonmanifold_vertex", fromlist=["_"])
-        assert getattr(mod, "write_probe_results") is proc_io.write_probe_results, name
-    for name in ("g1_pick", "si_split"):
-        mod = __import__(name)
-        assert getattr(mod, "write_json") is proc_io.write_json, name
-    for name in ("nonmanifold_vertex", "quad_orient", "g1_pick", "si_split"):
-        rel = "mesh/mesh_" + name + ".py" if name == "nonmanifold_vertex" else name + ".py"
-        src = (HERE / rel).read_text(encoding="utf-8")
-        assert "json.dump(" not in src, name
+    for name, writer in (("mesh.mesh_nonmanifold_vertex", proc_io.write_probe_results),
+                         ("mesh.mesh_quad_orient", proc_io.write_probe_results),
+                         ("g1_pick", proc_io.write_json), ("si_split", proc_io.write_json)):
+        mod = importlib.import_module(name)
+        assert getattr(mod, writer.__name__) is writer, name
+        assert "json.dump(" not in Path(mod.__file__).read_text(encoding="utf-8"), name
 
 
 def test_probe_payload_single_and_multi():

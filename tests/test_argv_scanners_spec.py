@@ -20,8 +20,14 @@ sys.path.insert(0, str(TOOL))
 import registry
 
 
+def _source(path):
+    # 夹具键保留旧工具 ID；实际路径以台账为准。
+    rel = registry.tools().get(Path(path).stem, {}).get("file", path)
+    return registry.find_script(TOOL, rel).read_text(encoding="utf-8")
+
+
 def _fn_src(path, name):
-    s = registry.find_script(TOOL, path).read_text(encoding="utf-8")
+    s = _source(path)
     t = ast.parse(s)
     for f in ast.walk(t):
         if isinstance(f, ast.FunctionDef) and f.name == name:
@@ -81,7 +87,7 @@ class ArgvScannersEquivalent(unittest.TestCase):
             path, _ = key.split("::")
             if path in ("shot_compare.py", "hand_finger_bones.py"):
                 continue
-            src = registry.find_script(TOOL, path).read_text(encoding="utf-8")
+            src = _source(path)
             if 'sys.argv.index("--")' in src:
                 left.append(path)
         self.assertEqual(left, [])
