@@ -32,6 +32,7 @@ from core.ik import aim, set_orientation  # noqa: E402
 from core.rig import dominants  # noqa: E402
 from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
 from core.deform_rollup import rollup_deformation  # noqa: E402  （global/part 拆分不变口径）
+from core.skirt_semantics import diagnose_skirt  # noqa: E402
 import anim_verdict  # noqa: E402
 from anim_ik_math import (ankle_target, derive_pole, solve_knee, resolve_forward,  # noqa: E402
                            horizontal_unit, collect_forward_candidates, knee_forward_offset)
@@ -104,7 +105,7 @@ def init_scene():
     """
     global SCOPE, arm, ob, me, REST, THIGH, SHIN, FOOT, HIP, ANK, L1, L2
     global FOOT_REST_Q, TOE, HAS_TOE, HEAD_NAME, TOE_REST_Q, POLE, MESH_INFOS, H, FOOT_Z
-    global SKIRT_PLAN, SKIRT_INFOS, FWD, LAT, FWD3, LAT3, FORWARD_INFO
+    global SKIRT_PLAN, SKIRT_INFOS, SKIRT_SEMANTICS, FWD, LAT, FWD3, LAT3, FORWARD_INFO
     SCOPE = _load_scope()
     arm = SCOPE.armature
     clear()
@@ -245,6 +246,15 @@ def init_scene():
                  if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
         _info["skirt"] = {"hem": _hem, "seam": _seam, "rest_len": {}}
     SKIRT_INFOS = [info for info in MESH_INFOS if info.get("skirt")]
+    _sk_meshes = []
+    for _info in MESH_INFOS:
+        _mats = [g.name for g in (getattr(_info["me"], "materials", None) or ()) if g is not None]
+        _bones = sorted({b for b in _info["dom"] if b})
+        _sk_meshes.append({"name": _info["name"], "materials": _mats, "bones": _bones})
+    _hem_counts = {_info["name"]: len(_info.get("skirt", {}).get("hem", ())) for _info in MESH_INFOS}
+    SKIRT_SEMANTICS = diagnose_skirt(
+        _sk_meshes, [pb.name for pb in arm.pose.bones], _hem_counts)
+    print("SKIRT_SEMANTICS " + json.dumps(SKIRT_SEMANTICS, ensure_ascii=False))
     print("SCOPE " + json.dumps(SCOPE.summary(), ensure_ascii=False))
     return SCOPE
 
@@ -865,20 +875,31 @@ def main(argv=None):
                         hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
                         foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
             if name == "skirt_swing":
-                hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
-                seam = np.array([fr["seam"] for fr in frames], dtype=float)
-                r0 = float(hem[0]) if len(hem) else 0.0
-                gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
-                info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
-                info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
-                info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
-                info["seam_max_mm"] = round(float(seam.max()), 2)
-                info["seam_mm"] = [round(float(x), 2) for x in seam]
-                info["seam_gate_mm"] = round(gate, 1)
-                # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
-                # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
-                info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
-                                           and info["seam_max_mm"] <= gate) else "GATE"
+                info["skirt_semantics"] = dict(SKIRT_SEMANTICS)
+                _sk_status = SKIRT_SEMANTICS["status"]
+                if _sk_status != "OK":
+                    info["hem_r_mm"] = []
+                    info["hem_closed_pct"] = None
+                    info["hem_overshoot_pct"] = None
+                    info["seam_max_mm"] = None
+                    info["seam_mm"] = []
+                    info["seam_gate_mm"] = round(GATE_HEIGHT_RATIO * float(H) * 1000.0, 1)
+                    info["verdict"] = _sk_status
+                else:
+                    hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
+                    seam = np.array([fr["seam"] for fr in frames], dtype=float)
+                    r0 = float(hem[0]) if len(hem) else 0.0
+                    gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
+                    info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
+                    info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
+                    info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
+                    info["seam_max_mm"] = round(float(seam.max()), 2)
+                    info["seam_mm"] = [round(float(x), 2) for x in seam]
+                    info["seam_gate_mm"] = round(gate, 1)
+                    # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
+                    # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
+                    info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
+                                               and info["seam_max_mm"] <= gate) else "GATE"
                 # 量具统一记录（2026-12-11 夜修）：接口从 `m.vertices[_vi[idx]]` 改成 `m.vertices[idx]`，
                 # 逐帧恒定 54.09 → 4.39mm，与独立探针（skirt_curl_num）逐帧一致（0/1.11/2.32/3.25/
                 # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
