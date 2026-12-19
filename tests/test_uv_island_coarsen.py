@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -9,6 +10,259 @@ from uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):
+    def test_local_weld_preserves_distant_corners_and_input(self):
+        faces = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]])
+        old = np.array([[[0., 0], [1, 0], [1, 1]],
+                        [[0., 0], [.9, 1], [0, 1]],
+                        [[3., 0], [4, 0], [3, 1]]])
+        saved = old.copy()
+        self.assertEqual(list(map(len, tool.slit_candidates(faces, old, paths_only=True))), [1])
+        trial = tool.local_weld(faces, old, rings=1)
+        np.testing.assert_array_equal(old, saved)
+        np.testing.assert_array_equal(old[2], trial[2])
+        np.testing.assert_array_equal(trial[0, 2], trial[1, 1])
+        self.assertTrue(tool.panels.acceptable(np.ones(3), trial, 2))
+
+    def test_local_weld_skips_protected_chart(self):
+        faces = np.array([[0, 1, 2], [0, 2, 3]])
+        layout = np.array([[[0., 0], [1, 0], [1, 1]], [[0., 0], [.9, 1], [0, 1]]])
+        saved = layout.copy()
+        row = tool.shorten_longest(None, faces, layout, np.zeros(2, int),
+                                   np.array([True, False]), np.ones(2), 2, None)
+        self.assertEqual(row['accepted'], 0)
+        np.testing.assert_array_equal(saved, layout)
+
+    def test_skirt_partial_weld_stays_on_connected_border(self):
+        rows = [(5, (0, 1)), (4, (5, 6)), (3, (2, 3)), (2, (1, 2))]
+        full, *partial = tool.skirt_bridges(rows)
+        self.assertEqual(full, {0, 1, 2, 3, 5, 6})
+        self.assertEqual(partial[:3], [{0, 1, 2, 3}, {0, 1, 2}, {0, 1}])
+        self.assertTrue(all(s <= {0, 1, 2, 3} or s == {5, 6} for s in partial))
+
+    def test_shoe_shells_require_two_sides_and_ignore_small_trim(self):
+        v = np.array([[0., 0, -2], [2, 0, -2], [0, 1, -1],
+                      [0, 0, 2], [2, 0, 2], [0, 1, 1],
+                      [0, 0, 1], [.1, 0, 1], [0, .1, 1], [0, 10, 0]])
+        f = np.arange(9).reshape(3, 3)
+        adj = tool.panels.metrics.build_edges(f)[1]
+        np.testing.assert_array_equal(tool.shoe_shells(v, f, np.arange(3), adj), [0, 1])
+        with self.assertRaises(ValueError):
+            tool.shoe_shells(v, f, np.array([0, 2]), adj)
+        v[7, 0] = 2
+        with self.assertRaises(ValueError):
+            tool.shoe_shells(v, f, np.arange(3), adj)
+
+    def test_fold_pairing_is_opt_in_and_rejects_opposite_normals(self):
+        v = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [0, .5, .866], [0, 0, 1]])
+        f = np.array([[0, 1, 2], [1, 0, 3], [0, 1, 4]])
+        uv = np.array([[[0., 0], [1, 0], [0, 1]], [[1., 0], [0, 0], [0, -1]],
+                       [[0., 0], [1, 0], [0, 1]]])
+        edges, adj = tool.panels.metrics.build_edges(f)
+        def pair(**opts):
+            return tool.pair_details(v, f, uv.copy(), np.arange(3), edges, adj,
+                                     {'footwear': [0, 1]}, 2., **opts)
+        self.assertEqual(pair(), {})
+        self.assertEqual(pair(min_dot=-np.sqrt(.5)), {'footwear': 1})
+        v[3] = [0, 1, 0]
+        self.assertEqual(pair(min_dot=-np.sqrt(.5)), {})
+
+    def test_palm_cut_is_scale_independent(self):
+        p = np.array([[0., 0., 0.], [1., 0., 0.], [0., .1, 2.], [0., -.1, 2.]])
+        q = np.array([[0, 1, 2], [1, 0, 3]])
+        for scale in (.001, 1., 1000.):
+            self.assertEqual(tool.palm_cuts(p * scale, q, .5), {(0, 1)})
+            self.assertFalse(tool.palm_cuts(p * scale, q, 5.))
+
+    def test_palm_keeps_coplanar_faces(self):
+        p = np.array([[0., 0., 0.], [1., 0., 0.], [0., 0., 2.], [0., 0., -2.]])
+        self.assertFalse(tool.palm_cuts(p, np.array([[0, 1, 2], [1, 0, 3]]), 1.))
+
+    def test_crown_fans_keep_geometry_and_separate_ambiguous_edges(self):
+        for faces, count in (([[0, 1, 2]], 3),
+                             ([[0, 1, 2], [1, 0, 3]], 4),
+                             ([[0, 1, 2], [1, 0, 3], [0, 1, 4]], 9),
+                             ([[0, 1, 2], [0, 3, 4]], 6)):
+            f = np.asarray(faces)
+            used, mesh = tool.manifold_fans(f)
+            np.testing.assert_array_equal(used[mesh], f)
+            self.assertEqual(len(used), count)
+
+    def test_crown_borders_include_internal_slits(self):
+        faces = np.array([[0, 1, 2], [1, 0, 3]])
+        edges, adj = tool.panels.metrics.build_edges(faces)
+        tri = np.array([[0., 0.], [1., 0.], [0., 1.], [0., -1.]])[faces]
+        def cuts(labels):
+            return list(tool.cap_borders(faces, edges, adj, tri, labels))
+        self.assertEqual(cuts([0, 0]), [])
+        self.assertEqual(cuts([0, 1]), [(0, 1)])
+        tri[1, 0, 0] += .1
+        self.assertEqual(cuts([0, 0]), [(0, 1)])
+
+    def test_cap_prefers_closing_visible_smooth_transverse_seams(self):
+        x, y, z = np.eye(3)
+        score = tool.cap_priority
+        for edge, flow in ((x, y), (y, z), (z, x)):
+            self.assertGreater(score(edge, 1, flow, True), score(edge, 1, flow, False))
+            self.assertGreater(score(edge, 1, flow, False), score(edge, 0, flow, False))
+            self.assertGreater(score(edge, 0, flow, False), score(edge, 0, -edge, False))
+            self.assertEqual(score(edge, 1, edge, False), score(edge, 1, -edge, False))
+            self.assertTrue(np.isfinite(score(edge, 1, 0*flow, False)))
+
+    def test_cap_rotation_respects_reversal_budget(self):
+        radians = np.deg2rad([10., 15., 145.])
+        weights = np.array([4., 2., 1.])
+        angle = tool.cap_rotation(radians, weights, dict(rev90=0., rev120=0.))
+        stats = tool.plan.cut.hair.stats(radians + angle, weights)
+        self.assertEqual(stats['rev90'], 0.)
+        self.assertEqual(stats['rev120'], 0.)
+        self.assertAlmostEqual(tool.cap_rotation(np.zeros(3), weights,
+                                                dict(rev90=0., rev120=0.)), 0.)
+
+    def test_torso_rejects_disk_and_zero_area_only(self):
+        self.assertEqual(list(tool.torso_paths(np.eye(3), [[0, 1, 2]])), [])
+        layout = np.ones((1, 3, 2))
+        with self.assertRaisesRegex(ValueError, 'no usable torso'):
+            tool.unwrap_torso(None, None, np.array([0]), layout, np.zeros(1), None, None, 2)
+        np.testing.assert_array_equal(layout, 1)
+
+    def test_leg_paths_reject_disk_and_empty_region(self):
+        self.assertEqual(list(tool.leg_paths(np.eye(3), [[0, 1, 2]])), [])
+        with self.assertRaisesRegex(ValueError, 'no lower body'):
+            tool.unwrap_legs(None, None, [], None, None, None, None, 2)
+
+    def test_leg_paths_reject_disconnected_shells(self):
+        with self.assertRaisesRegex(ValueError, 'connected'):
+            tool.unwrap_legs(np.zeros((6, 3)), np.arange(6).reshape(2, 3),
+                             [0, 1], None, None, None, None, 2)
+
+    def test_stretch_delta_separate_source_scales(self):
+        tri = np.array([[0., 0], [1, 0], [0, 1]])
+        old = np.stack([tri, 3 * tri])
+        args = np.ones(2), old
+        labels = np.array([0, 1])
+        self.assertFalse(tool.stretch_ok(*args, old, labels, .05))
+        self.assertTrue(tool.stretch_ok(*args, np.stack([tri, tri]), labels, 0.))
+
+    def test_local_slit_bias_and_continuity(self):
+        mesh = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 1]])
+        old = np.array([[[0., 0], [1, 0], [0, 1]], [[0, 0], [0, 1], [-1, 0]],
+                        [[0, 0], [-1, 0], [0, -1]]])
+        saved = old.copy()
+        trial = next(tool.relax_slit(mesh, old, .9))
+        self.assertTrue(tool.panels.continuous(mesh, trial))
+        np.testing.assert_allclose(trial[0, 1], [.1, -.9])
+        np.testing.assert_array_equal(saved, old)
+
+    def test_slit_closes_only_matching_fan(self):
+        faces = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 4, 5]])
+        uv = np.array([[[0., 0], [1, 0], [0, 1]], [[0, 0], [0, 1], [-1, 0]],
+                       [[0, 0], [-1, 0], [0, -1]], [[2, 2], [3, 2], [2, 3]]])
+        (vertices, mesh, depth), = tool.slit_candidates(faces, uv)
+        np.testing.assert_array_equal(vertices[mesh], faces)
+        self.assertEqual(depth, 1)
+        self.assertEqual(mesh[0, 1], mesh[2, 2])
+        self.assertNotEqual(mesh[0, 1], mesh[3, 0])
+        uv[2, 2] = uv[0, 1]
+        self.assertFalse(list(tool.slit_candidates(faces, uv)))
+
+    def test_no_tip_across_open_boundary(self):
+        faces = np.array([[0, 1, 2], [1, 0, 3]])
+        uv = np.arange(12.).reshape(2, 3, 2)
+        self.assertFalse(list(tool.slit_candidates(faces, uv)))
+
+    def test_nonmanifold_matching(self):
+        v = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0],
+                      [0, 0, 1], [0, 0, -1]])
+        f = np.array([[0, 1, 2], [1, 0, 3], [0, 1, 4], [1, 0, 5]])
+        original = f.copy()
+        uv = np.array([[[0., 0], [1, 0], [0, 1]], [[1., 0], [0, 0], [0, -1]]] * 2)
+        uv += np.arange(4)[:, None, None] * 3
+        labels = np.arange(4)
+        edges, adj = tool.panels.metrics.build_edges(f)
+
+        def run(groups):
+            return tool.pair_details(v, f, uv, labels, edges, adj, groups, 2.)
+
+        self.assertEqual(run({'a': [0, 2], 'b': [1, 3]}), {})
+        self.assertEqual(run({'a': [0, 2]}), {})
+        self.assertEqual(run({'a': np.arange(4)}), {'a': 2})
+        self.assertEqual(run({'a': np.arange(4)}), {})
+        np.testing.assert_array_equal(labels, [0, 0, 2, 2])
+        np.testing.assert_array_equal(original, f)
+        np.testing.assert_array_equal(uv[0, :2], uv[1, 1::-1])
+        np.testing.assert_array_equal(uv[2, :2], uv[3, 1::-1])
+        # Even when all regions are excluded on a second pass, the packing
+        # mesh must keep both joins and must not weld the two sheets together.
+        with patch.object(tool.panels, 'adjacency', return_value=(np.full(4, 'other'), [])), \
+                patch.object(tool.plan, 'discover', return_value={}), \
+                patch.object(tool, 'detail_regions', return_value={}), \
+                patch.object(tool.plan.cut, 'pack') as pack:
+            tool.merge(v, f, np.arange(12).reshape(4, 3), uv.reshape(-1, 2),
+                       None, None, 0, 2., pair_nonmanifold=True)
+        mesh = pack.call_args.args[1]
+        np.testing.assert_array_equal(mesh[0, :2], mesh[1, 1::-1])
+        np.testing.assert_array_equal(mesh[2, :2], mesh[3, 1::-1])
+        self.assertFalse(set(mesh[0]) & set(mesh[2]))
+
+    def test_edge_fit_keeps_shape(self):
+        original = self.t[:2].copy()
+        trial = tool.edge_fit(self.f[:2], original, 1, [1, 2])
+        np.testing.assert_array_equal(trial[0, 1:], trial[1, [1, 0]])
+        self.assertAlmostEqual(tool.area(trial), tool.area(original))
+        self.assertTrue(tool.panels.acceptable(np.ones(2), trial, 2.))
+        np.testing.assert_array_equal(original, self.t[:2])
+        original[1] *= 2
+        self.assertIsNone(tool.edge_fit(self.f[:2], original, 1, [1, 2]))
+        self.assertIsNone(tool.edge_fit(self.f[:2], original, 1, [0, 2]))
+
+    def test_detail_exclusions(self):
+        v = np.array([[0., 0, 0], [1, .05, 0], [0, .1, 1], [1, 1, 1]])
+        f = np.array([[0, 1, 2], [0, 2, 3]])
+        parts = np.array(['other', 'other'])
+        r = tool.detail_regions(v, f, [], parts, np.array([False, False]))
+        np.testing.assert_array_equal(r['footwear'], [0])
+        self.assertFalse(tool.detail_regions(v, f, [], parts, np.array([True, False])))
+
+    def test_regions_exclude_mixed_and_crossing(self):
+        labels = np.array([0, 1, 2, 3, 3, 4])
+        regions = {'cap': [0, 1, 3], 'tail': [2, 5]}
+        links = [(0, 1, 1.), (0, 2, 1.), (1, 3, 1.), (2, 5, 1.)]
+        kept, owner = tool.region_links(labels, links, regions)
+        self.assertEqual(kept, [links[0], links[3]])
+        self.assertEqual(owner[3], -1)
+
+    def test_sleeve_rotation_and_mismatch(self):
+        rotated = self.t @ np.array([[0., 1.], [-1., 0.]])
+        np.testing.assert_allclose(tool.sleeve_fit(self.t, rotated, np.ones(4)), self.t, atol=1e-12)
+        rotated[0] *= -1
+        self.assertIsNone(tool.sleeve_fit(self.t, rotated, np.ones(4)))
+
+    def test_align_with_nonlocal_face_ids(self):
+        v = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
+        aligned, stats = tool.direction_fit(v, self.f[:2], [1], self.t[1:2], {1: np.array([1., 0, 0])})
+        self.assertAlmostEqual(stats['error_deg'], 0.)
+        self.assertAlmostEqual(tool.area(aligned), 1.)
+
+    def test_connected_groups(self):
+        options = {(i, i+1): [(1., (0, 1))] for i in range(9)}
+        for size in (3, 4, 5):
+            groups = list(tool.groups(options, size, set()))
+            self.assertEqual(len(groups), 10 // size)
+            self.assertEqual(len(set().union(*groups)), size * len(groups))
+            for g in groups:
+                self.assertEqual(g, tuple(range(g[0], g[0]+size)))
+            self.assertNotIn(groups[0], list(tool.groups(options, size, {groups[0]})))
+
+    def test_no_cross_component(self):
+        options = {(0, 1): [(2., (0, 1))], (2, 3): [(3., (2, 3))]}
+        self.assertFalse(list(tool.groups(options, 3, set())))
+
+    def test_small_first(self):
+        options = {(i, i+1): [(10.-i, (0, 1))] for i in range(3)}
+        members = [range(40), range(1), range(2), range(3)]
+        self.assertEqual(list(tool.groups(options, 3, set())), [(0, 1, 2)])
+        self.assertEqual(list(tool.groups(options, 3, set(), members)), [(1, 2, 3)])
+
     def setUp(self):
         self.f = np.array([[0, 1, 2], [2, 1, 3], [2, 3, 4], [4, 3, 5]])
         self.t = np.array([[0., 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]])[self.f]
@@ -30,6 +284,27 @@ class CoarsenTests(unittest.TestCase):
     def test_keep_area(self):
         self.assertAlmostEqual(tool.area(self.t), 4.)
         self.assertAlmostEqual(tool.area(self.t * 2), 16.)
+
+    def test_move_slit_to_short_radius(self):
+        v = np.array([[0., 0, 0], [2, 0, 0], [0, .2, 0], [-2, 0, 0], [0, -1, 0]])
+        f = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1]])
+        layout = v[f, :2].copy()
+        layout[2:] += 5
+        vertices, joined = next(tool.recuts(v, f, layout, [{0, 1, 3}], weld=True))
+        self.assertEqual(len(vertices), 5)
+        np.testing.assert_array_equal(vertices[joined], f)
+        variants = list(tool.recuts(v, f, layout, [(0, 1)]))
+        self.assertTrue(variants)
+        for vertices, mesh in variants:
+            np.testing.assert_array_equal(vertices[mesh], f)
+        self.assertTrue(any(mesh[0, 2] != mesh[1, 1] and mesh[0, 1] == mesh[3, 2]
+                            for _, mesh in variants))
+
+    def test_no_improvement_or_disconnected(self):
+        v = np.column_stack((np.arange(6), np.zeros((6, 2))))
+        for ids in ([0, 1], [0, 3]):
+            f = self.f[ids]
+            self.assertFalse(list(tool.recuts(v, f, v[f, :2], [(1, 2)])))
 
     def test_same_edge_winding_hidden_by_slit(self):
         v = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])

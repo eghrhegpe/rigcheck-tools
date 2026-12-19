@@ -76,6 +76,11 @@
    "line": 82
   },
   {
+   "site": "uv/uv_island_coarsen.py",
+   "func": "recuts.root",
+   "line": 75
+  },
+  {
    "site": "uv/uv_semantic_seam.py",
    "func": "dijkstra_seam",
    "line": 141
@@ -87,6 +92,16 @@
   }
  ],
  "notes": {
+  "uv/uv_island_coarsen.py::recuts.root": {
+   "key_space": "face-index",
+   "semantic": "对偶图并查集：节点=三角面，边=同一 recut 组内相邻面对（mode 决定 weld/swap/open 触发集合），局部 recut 分组用",
+   "target_api": "none",
+   "root_policy": "half-path 压缩，先 root 后接线，顺序合并",
+   "output_policy": "分组 only：root 值只用于 recut 组内配对/分组，不落盘不对外",
+   "compatibility": "分组 only：标签编号不外泄，迁 core.topo.components 划分一致",
+   "status": "exception",
+   "exception_reason": "recut 内嵌局部循环、分组消费即弃；分组 only 迁移无净收益"
+  },
   "b1probe/repack.py::_assign_components.find": {
    "key_space": "vertex",
    "semantic": "面共享顶点",

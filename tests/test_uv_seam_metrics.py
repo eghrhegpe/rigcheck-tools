@@ -118,14 +118,28 @@ def t_all_degenerate_faces_measure_returns_zero_dist_not_crash():
         assert res[k] == 0.0, (k, res[k])
 
 
+def t_reference_matching():
+    p = P6[F6[::-1]].reshape(-1, 3) * .5
+    g = np.arange(12).reshape(-1, 3)[:, ::-1]
+    match, proof = m.matched_faces(P6, F6, p, g)
+    assert match.tolist() == [3, 2, 1, 0] and proof['reference_scale'] == 2
+    duplicate = np.vstack([F6, F6[0]])
+    match, proof = m.matched_faces(P6, F6, P6, duplicate)
+    assert match.tolist() == [-1, 1, 2, 3] and proof['excluded_reference'] == 2
+    changed = P6.copy()
+    changed[0, 2] += .01
+    with np.testing.assert_raises(ValueError):
+        m.matched_faces(P6, F6, changed, F6)
+
+
 def main():
     for fn in (t_no_seam_single_chart, t_split_uv_makes_seam, t_duplicate_vertices_are_welded,
                t_visible_faces_zbuffer, t_seam_vis_counts_only_hidden,
                t_uv_gap_second_caliber_on_split, t_same_island_internal_gap_counted,
-               t_all_degenerate_faces_measure_returns_zero_dist_not_crash):
+               t_all_degenerate_faces_measure_returns_zero_dist_not_crash, t_reference_matching):
         fn()
         print("PASS %s" % fn.__name__)
-    print("8/8 PASS")
+    print("9/9 PASS")
 
 
 if __name__ == "__main__":
