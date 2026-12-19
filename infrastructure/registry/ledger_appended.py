@@ -940,7 +940,7 @@ def apply(T):
                                "entry": None,
                                "purpose": "绑定后「无脑跑一轮」总编排：9 阶段顺序与判词归属写死一次，致命 FAIL 退 1，出 suite.json/suite.md"}
 
-    T["shotlib"] = {"file": "shotlib.py", "runner": None, "digest": None, "entry": None,
+    T["shotlib"] = {"file": "tools/viewer/shotlib.py", "runner": None, "digest": None, "entry": None,
                         "purpose": "Blender 侧出图公共底座（相机/清 basis/取景并集/剪影/拼图唯一实现 + 出图清单 manifest），papers 三脚本共用"}
 
     T["shot_audit"] = {"file": "shot/shot_audit.py", "runner": "py", "digest": ("SHOT_AUDIT",),

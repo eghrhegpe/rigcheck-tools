@@ -42,7 +42,7 @@ FROZEN = {
     'tools/asset/ref_audit.py': 1,
     'ref/ref_overlay.py': 2,
     'tools/part/rename_ref_slots.py': 1,
-    'render_common.py': 3,
+    'tools/viewer/render_common.py': 3,
     'infrastructure/ci/repo_hygiene.py': 2,
     'proc_io.py': 3,
     'rigcheck_util.py': 3,

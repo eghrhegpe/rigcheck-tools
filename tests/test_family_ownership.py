@@ -110,6 +110,11 @@ MOVED = {
     "joint_prior": "joint/joint_prior.py",
     "joints_from_skeleton_core": "joints/joints_from_skeleton_core.py",
     "joints_symcheck": "joints/joints_symcheck.py",
+    "facing": "tools/geometry/facing.py",
+    "obj_facing": "tools/geometry/obj_facing.py",
+    "shotlib": "tools/viewer/shotlib.py",
+    "render_common": "tools/viewer/render_common.py",
+    "archive": "infrastructure/registry/archive.py",
 }
 
 

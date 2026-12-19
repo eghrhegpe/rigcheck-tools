@@ -28,6 +28,9 @@ arr = render_common.load_plane("path/to/img.png", 800)  # float32 RGBA
 被 toollint/render-common-mirror 硬检：三支脚本必须 import 本模块，
 且不得内联硬编码光照参数（`single_color` / `background_color` 等），只在本模块出现。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                                      # 族内互引
 import os
 import sys
 from math import radians
