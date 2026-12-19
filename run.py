@@ -2946,7 +2946,7 @@ def cmd_dead_evidence(a) -> int:
 
     退出码 1 = 还有未自陈的死链（还有债没销）。
     """
-    import dead_evidence_report
+    from infrastructure.reports import dead_evidence_report
     return dead_evidence_report.main(["--root", str(a.path)] +
                                       (["--json"] if getattr(a, "json", False) else []))
 
@@ -4257,7 +4257,7 @@ def cmd_guard(a) -> int:
 
 def cmd_freeze(a) -> int:
     """三份冻结名单的体检与裁剪（D12）：缺项率 = 名单在豁免旧账的比例。"""
-    import freeze_prune
+    from infrastructure.lint import freeze_prune
     argv = []
     if getattr(a, "check", False):
         argv.append("--check")

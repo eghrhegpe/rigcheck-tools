@@ -909,7 +909,7 @@ def apply(T):
                        "entry": "ledger",
                        "purpose": "账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / RED·YELLOW 判词（D11）"}
 
-    T["freeze"] = {"file": "freeze_prune.py", "runner": "py", "digest": ("freeze_prune",),
+    T["freeze"] = {"file": "infrastructure/lint/freeze_prune.py", "runner": "py", "digest": ("freeze_prune",),
                        "entry": "freeze",
                        "purpose": "三份冻结名单的体检与裁剪：缺项率判失真 / --prune 逐行删已失效条目（D12）"}
 

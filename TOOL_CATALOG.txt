@@ -63,9 +63,7 @@ bind/bind_scope.py
 bind/bind_src_vs_bind.py
 bind/bind_sweep.py
 bind/bind_views.py
-bl_bridge.py
 blender_path.py
-blender_shim.py
 body/body_adjust.py
 body/body_anthropometry.py
 body/body_meter.py
@@ -114,7 +112,6 @@ cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
 criteria.py
 critique_log.py
-dead_evidence_report.py
 defect/defect_export.py
 defect/defect_inv.py
 deliver/deliver_fuse.py
@@ -173,7 +170,6 @@ eye/eye_ruler.py
 facing.py
 file_dedup.py
 flowcheck.py
-freeze_prune.py
 fsmemo.py
 g1_pick.py
 g1gate.py
@@ -292,6 +288,7 @@ infrastructure/lint/comment_prune_py.py
 infrastructure/lint/dup_gate.py
 infrastructure/lint/dupe_audit.py
 infrastructure/lint/dupfunc_scan.py
+infrastructure/lint/freeze_prune.py
 infrastructure/lint/hook_integrity_check.py
 infrastructure/lint/hooks_guard.py
 infrastructure/lint/json_atomic_baseline.py
@@ -308,6 +305,7 @@ infrastructure/registry/refgraph.py
 infrastructure/registry/tool_registry.py
 infrastructure/reports/criteria_audit.py
 infrastructure/reports/critique_path_fix.py
+infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
 infrastructure/reports/reportlib.py
 input_provenance.py
@@ -856,6 +854,8 @@ tools/part/zone_split.py
 tools/rig/add_sphere.py
 tools/rig/arm_mirror_fix.py
 tools/rig/assetrules.py
+tools/rig/bl_bridge.py
+tools/rig/blender_shim.py
 tools/rig/build_head_crop.py
 tools/rig/build_head_crop_shells.py
 tools/rig/cut_head.py

@@ -70,7 +70,7 @@ class T1_单源指向工具仓(unittest.TestCase):
         offenders = []
         consumers = ("status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
                      "infrastructure/docs/docs_lint.py", "toollint.py", "critique_log.py",
-                     "dead_evidence_report.py", "infrastructure/docs/docgen.py", "magnitude.py")
+                     "infrastructure/reports/dead_evidence_report.py", "infrastructure/docs/docgen.py", "magnitude.py")
         for name in consumers:
             for ln in (HERE / name).read_text(encoding="utf-8").splitlines():
                 if ('root / "_rigcheck" / "reports"' in ln

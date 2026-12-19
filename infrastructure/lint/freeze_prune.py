@@ -27,9 +27,11 @@ import json
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+_HERE = Path(__file__).resolve().parents[2]
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 from proc_io import write_json  # noqa: E402
+HERE = _HERE
 ROOT = HERE.parent
 
 

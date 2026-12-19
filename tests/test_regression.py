@@ -1399,7 +1399,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F54：call() 的 RuntimeError 必须被 main() 接住 ----
     def test_bl_bridge_catches_runtime_error(self):
-        t = self._src("bl_bridge.py")
+        t = self._src("tools/rig/bl_bridge.py")
         self.assertIn("RuntimeError", t.split("except")[1] if "except" in t else "",
                       "RuntimeError 不在 except 元组里")
         self.assertRegex(t, r"except\s*\((ConnectionRefusedError,\s*socket\.timeout,\s*RuntimeError|"
