@@ -13,6 +13,9 @@
 
 产物：<outdir>/baked_s45.blend（含烘焙骨动画、布料件已删）+ bake_45.json（每帧残差/链间隙/陷腿数）+ 渲染帧
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import math
 import os
@@ -20,8 +23,6 @@ import sys
 
 import bpy
 import numpy as np
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.cloth_scene import configure_cloth_settings  # noqa: E402
@@ -136,7 +137,6 @@ add_cloth(cloth, "PIN", 8, 0.25, 0.5)
 legs = make_leg_colliders(sc, arm, 0.006)
 
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.bvh import closed_bvh  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
 
 

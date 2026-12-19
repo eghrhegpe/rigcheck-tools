@@ -9,6 +9,9 @@
 
 产物：<outdir>/cluster_s45_k64.blend + cluster_45_k64.json（gap / 陷腿 / 每簇点数）
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import math
 import os
@@ -17,7 +20,6 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
@@ -74,7 +76,6 @@ cmod.collision_settings.distance_min = 0.004
 legs = make_leg_colliders(sc, arm, THICK)
 
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.bvh import closed_bvh, inside_depth  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
 from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402
 
@@ -181,8 +182,6 @@ bake_fit_frames(arm, sc, names, FITT, RESTM, FRAMES)
 
 # ---------- 量 gap 与陷腿 ----------
 from mathutils.kdtree import KDTree
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 res = {"gap": {}, "pen": {}}
 for f in [x for x in (1, 22, 45, 60, FRAMES) if x <= FRAMES]:

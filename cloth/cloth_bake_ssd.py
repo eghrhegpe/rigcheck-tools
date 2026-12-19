@@ -15,6 +15,9 @@
 
 产物：<outdir>/ssd_s45.blend + ssd_45.json（gap 统计、每帧陷腿顶点）
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import math
 import os
@@ -23,7 +26,6 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
@@ -85,7 +87,6 @@ cm.collision_settings.use_self_collision = False
 legs = make_leg_colliders(sc, arm, 0.006)
 
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.bvh import closed_bvh, ray_inside  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
 
 
@@ -255,8 +256,6 @@ for f in range(1, FRAMES + 1):
 
 # ---------- 量 gap：交付网格 vs 仿真布面 ----------
 from mathutils.kdtree import KDTree
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 gaps = {}
 for f in range(1, FRAMES + 1, 10):

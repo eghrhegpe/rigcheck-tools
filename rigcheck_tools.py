@@ -770,17 +770,17 @@ TOOLS = {
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
     "cloth_bake_ssd": {
-        "file": "cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP", "SIM"),
+        "file": "cloth/cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP", "SIM"),
         "entry": "raw", "experimental": True,
         "purpose": "负向记录：SSD 交替最小二乘（旋转+平移+权重）解不出可用结果，45° 重建 190-220mm",
     },
     "cloth_bake": {
-        "file": "cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED", "SIM", "SET"),
+        "file": "cloth/cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED", "SIM", "SET"),
         "entry": "raw",
         "purpose": "布料解算当求解器，Kabsch 旋转拟合回裙骨，产普通骨骼动画（输入 blend+outdir ang=45 fit=kabsch_rot）",
     },
     "cloth_sim": {
-        "file": "cloth_sim.py", "runner": "blender", "digest": ("CLOTH f=", "CLOTH_JSON", "SHOT "),
+        "file": "cloth/cloth_sim.py", "runner": "blender", "digest": ("CLOTH f=", "CLOTH_JSON", "SHOT "),
         "entry": "raw",
         "purpose": "离线布料仿真：裙自由下垂+腿做碰撞体，量「陷进腿里的布顶点」；对照关碰撞为 256 点，开碰撞恒 0",
     },
@@ -846,7 +846,7 @@ TOOLS = {
         "purpose": "焊连衣裙本体 split seams：part_4 3577 点碎成 437 个连通体→0.2mm 焊后 1587 点/1 体，蒙皮才撕不出细丝",
     },
     "cloth_bake_layers": {
-        "file": "cloth_bake_layers.py", "runner": "blender", "digest": ("LAYER ", "INNER", "SIM ", "STRETCH", "LAYER0 重建", "BAKED"),
+        "file": "cloth/cloth_bake_layers.py", "runner": "blender", "digest": ("LAYER ", "INNER", "SIM ", "STRETCH", "LAYER0 重建", "BAKED"),
         "entry": "raw",
         "purpose": "双层顺序烘焙：内层裙身先烤成骨并接管为碰撞体，外层荷叶边再烤；pass=inner|outer",
     },

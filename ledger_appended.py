@@ -1316,7 +1316,7 @@ def apply(T):
         "purpose": "跨侧串扰扫描：以两脚质心中点为中轴，量一侧权重落进另一侧的量（朝向不假设）。"}
     # ---- 2026-12-12 收编：并行会话新写的 13 件未登记，主线 toollint 曾红「新增未收编 14」
     #      （phantom_calib.py 工作区已删，不进台账；其余按 docstring 一句职责登记）
-    T["cloth_bake_cluster"] = {"file": "cloth_bake_cluster.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["cloth_bake_cluster"] = {"file": "cloth/cloth_bake_cluster.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "布料解算→骨骼：先按运动聚类配骨，再在每簇上解刚体变换（SSD 多骨混合不可用的替代路线）。"}
     T["hair_bind"] = {"file": "hair/hair_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给 join 过的单网格按束建发骨链（hair_lock 的可移植版：不写死骨名，按束归属）。"}

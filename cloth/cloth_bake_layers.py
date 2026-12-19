@@ -11,6 +11,9 @@
 
     blender -b --factory-startup -P cloth_bake_layers.py -- <blend> <outdir> ang=45 frames=90 k4=48 k7=64
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import math
 import os
 import sys
@@ -21,11 +24,6 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-argv = _argv()
-src, outdir = argv[0], argv[1]
-
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
@@ -35,6 +33,10 @@ from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_le
 from core.eval import vert_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 from core.edit_select import activate_only
+
+argv = _argv()
+src, outdir = argv[0], argv[1]
+
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
 

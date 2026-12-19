@@ -13,22 +13,20 @@ Blender 的 Cloth 是真网格碰撞（有厚度、有自碰撞），能回答�
 
     blender -b --factory-startup -P cloth_sim.py -- <blend> <outdir> [ang=45] [mode=animate|static] [frames=140] [render=1]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import math
 import os
 import sys
 
-import os
-import sys
-
 import bpy
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 import bmesh
 import numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from core.poke_studio import setup_poke_studio  # noqa: E402

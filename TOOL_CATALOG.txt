@@ -158,11 +158,11 @@ cleanroom_audit.py
 clearance_apply.py
 clearance_screen.py
 clip_util.py
-cloth_bake.py
-cloth_bake_cluster.py
-cloth_bake_layers.py
-cloth_bake_ssd.py
-cloth_sim.py
+cloth/cloth_bake.py
+cloth/cloth_bake_cluster.py
+cloth/cloth_bake_layers.py
+cloth/cloth_bake_ssd.py
+cloth/cloth_sim.py
 code_index.py
 comment_audit.py
 comment_prune.py

@@ -11,7 +11,7 @@ import numpy as np
 
 def _run_weld(vertices, faces):
     # Importing the CLI would load a blend and run physics; execute only its weld function.
-    src = Path(__file__).resolve().parents[1] / "cloth_bake_ssd.py"
+    src = Path(__file__).resolve().parents[1] / "cloth" / "cloth_bake_ssd.py"
     tree = ast.parse(src.read_text(encoding="utf-8"), filename=str(src))
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "weld")
 
