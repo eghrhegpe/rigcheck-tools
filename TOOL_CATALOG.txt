@@ -960,6 +960,7 @@ unify.py
 units_contract.py
 uv/uv_area_budget.py
 uv/uv_atlas_match.py
+uv/uv_auto_plan.py
 uv/uv_chart_merge.py
 uv/uv_chart_shape.py
 uv/uv_conncomp_probe.py
@@ -971,6 +972,8 @@ uv/uv_global_pack.py
 uv/uv_hot_check.py
 uv/uv_injectivity.py
 uv/uv_iris_px.py
+uv/uv_island_coarsen.py
+uv/uv_island_retry.py
 uv/uv_island_size.py
 uv/uv_island_stats.py
 uv/uv_layout_png.py

@@ -33,7 +33,7 @@
   {
    "site": "hair/hair_wind_test.py",
    "func": "run_inside.find",
-   "line": 63
+   "line": 64
   },
   {
    "site": "mesh/mesh_topo.py",
@@ -200,7 +200,7 @@
    "semantic": "边连通",
    "target_api": "components → len(sizes)",
    "root_policy": "rb→ra",
-   "output_policy": "只看块数",
+   "output_policy": "只看几何壳数",
    "compatibility": "E1（计数逐例相同，含 1e-4 舍入边界）",
    "status": "migrated",
    "why": "键是 np.round(V,4) 的坐标（先焊后连通），不是网格边；只数含面的连通块，孤立顶点不算壳。迁到 components 后 dtype/计数不变"
@@ -261,7 +261,7 @@
    "semantic": "边连通",
    "target_api": "core.topo.components",
    "root_policy": "rb→ra",
-   "output_policy": "块数",
+   "output_policy": "几何壳数",
    "compatibility": "块数",
    "status": "migrated",
    "migrated": "B2-1 / 2026-12-14",
@@ -466,10 +466,10 @@
   },
   "uv/uv_topology.py::bowties.find": {
    "key_space": "vertex",
-   "semantic": "顶点扇面分叉聚类（每点对含该点的面按「共该边且共邻居」分块，块数>1 即蝴蝶结）",
+   "semantic": "顶点扇面分叉聚类（每点对含该点的面按「共该边且共邻居」分块，连通分量数>1 即蝴蝶结）",
    "target_api": "保留本地（每点一次局部小并查，不建全局图）",
    "root_policy": "ra→rb",
-   "output_policy": "分组 only（只输出 (v, 块数)）",
+   "output_policy": "分组 only（只输出 (v, 连通分量数)）",
    "compatibility": "E2 分组 only；消费方 report() 只把 v 收进 bowtie_set 计成员数，不看块序",
    "status": "exception",
    "why": "不是重复实现：全仓只有这一处算顶点扇面，没有第二份可并。2026-12-14 实测用一次全局 components（节点=(顶点,面) 关联对）改写可逐位复现——400 组随机网格 0 差异、golden 70 个蝴蝶结列表逐位相同——但耗时 0.40s→1.09s（约 2.7 倍）：每点局部并查规模只有几个面，换成 149,685 节点的全局图反而更贵。收益为负，保留本地；若将来扇面口径要跨模块复用，再按 metric 而非 primitive 抽"
@@ -527,10 +527,10 @@
   },
   "rigcheck_util.py::components": {
    "key_space": "vertex",
-   "semantic": "稠密 id + 块数",
+   "semantic": "稠密 id + 几何壳数",
    "target_api": "core.topo.components + 最小下标重映射",
    "root_policy": "id 按壳内最小顶点下标",
-   "output_policy": "int32 / (ids, 块数)",
+   "output_policy": "int32 / (ids, 几何壳数)",
    "compatibility": "逐位 ids",
    "status": "migrated"
   },

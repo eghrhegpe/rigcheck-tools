@@ -1,0 +1,59 @@
+"""Serve only the public playground files on loopback. Run with Python 3.10+."""
+import argparse
+import json
+import shutil
+import sys
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+from rigcheck_util import BUDGET_TIERS, BIND_BLOCK_TRI, BONES_MIN
+from rig.rig_families import TOO_DOMINANT_PCT
+
+
+def stage(out):
+    viewer = ROOT / "defect_viewer"
+    for name in ("index.html", "style.css", "inspect.mjs", "view.mjs", "app.mjs"):
+        shutil.copyfile(HERE / name, out / name)
+    shutil.copyfile(viewer / "viewer.css", out / "viewer.css")
+    for name in ("three.module.js", "three.core.js", "OrbitControls.js"):
+        src = viewer / "vendor" / name
+        if not src.is_file():
+            version = (viewer / "THREE_VERSION").read_text().strip()
+            raise SystemExit(f"Missing {src}. Install viewer dependencies from three@{version}.")
+        shutil.copyfile(src, out / name)
+    shutil.copyfile(ROOT / "fixtures/demo/demo_bad_rig.glb", out / "demo_bad_rig.glb")
+    rules = dict(tiers=BUDGET_TIERS, block=BIND_BLOCK_TRI, minBones=BONES_MIN,
+                 dominant=TOO_DOMINANT_PCT)
+    (out / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
+
+
+class Static(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mjs": "text/javascript"}
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="rigcheck-web-") as temp:
+        stage(Path(temp))
+        with ThreadingHTTPServer(("127.0.0.1", args.port), partial(Static, directory=temp)) as server:
+            print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+
+
+if __name__ == "__main__":
+    main()
