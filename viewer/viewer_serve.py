@@ -6,7 +6,7 @@ from pathlib import Path
 
 from proc_io import read_json, run_capture  # noqa: E402
 from infrastructure.registry import slots
-from blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
+from infrastructure.registry.blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
@@ -16,7 +16,7 @@ from tools.asset import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 from paths_hash import sha256_file, sha256_of  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
 from rigcheck_util import implicit_main_outfit
@@ -1473,7 +1473,7 @@ def _uv_mesh(adir, stem):
         return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
                          "读数仍有效，几何视图跳过"}
     try:
-        import glbchunk
+        from tools.glb import glbchunk
         doc, binb = glbchunk.load(glb)
         accs = doc.get("accessors") or []
         positions, uvs, indices = [], [], []

@@ -25,7 +25,7 @@ sys.path.insert(0, str(RIG))
 
 from part import part_peek     # noqa: E402
 from tools.geometry import obj_facing  # noqa: E402
-from glbchunk import mesh_cloud  # noqa: E402
+from tools.glb.glbchunk import mesh_cloud  # noqa: E402
 from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

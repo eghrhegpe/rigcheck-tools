@@ -32,7 +32,7 @@ from rigcheck_util import ensure_utf8_stdio, read_json, run_capture  # noqa: E40
 
 ensure_utf8_stdio()
 
-from blender_path import try_find, blender_argv  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
+from infrastructure.registry.blender_path import try_find, blender_argv  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
 
 SHOTS_DIR = HERE / "reports"
 ROOT_DEFAULT = HERE.parent  # 主仓根；平级布局（资源区在 ../rigcheck-assets）由 --root 指定

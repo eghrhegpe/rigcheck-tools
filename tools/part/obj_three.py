@@ -259,7 +259,7 @@ def glb_uv_by_vertex(path, nv):
     必须按同样顺序遍历 mesh/primitive（part_peek 的 faces 就是这个顺序），
     否则 UV 索引与几何顶点错位——比没有 UV 更糟。无 TEXCOORD_0 的 primitive 填零。
     """
-    import glbchunk
+    from tools.glb import glbchunk
     js, binc = glbchunk.load(path)
     out, off = [], 0
     for mesh in js.get("meshes", []):

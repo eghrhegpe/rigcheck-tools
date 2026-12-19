@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.viewer import make_pen_sheet as pen  # noqa: E402
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 import proc_io  # noqa: E402
 
 

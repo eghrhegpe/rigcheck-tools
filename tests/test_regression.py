@@ -67,7 +67,7 @@ from infrastructure.registry import status_scan  # noqa: E402
 from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
-import blender_path  # noqa: E402
+from infrastructure.registry import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
 from tools.asset import genintake  # noqa: E402
 import toollint  # noqa: E402
@@ -1420,7 +1420,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F60：Blender 版本目录按数字段降序，不是字典序 ----
     def test_blender_path_version_sort(self):
-        import blender_path
+        from infrastructure.registry import blender_path
         # '4.10' 必须排在 '4.9' 前面（字典序下 4.9 > 4.10，会选到旧版）。
         # _ver_key 只读 p.parent.name，所以喂「版本目录 / 可执行文件名」的 Path——
         # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
@@ -1441,7 +1441,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         背景：云主机把 Blender 解到 ~/opt，不在 PATH、不在 /usr/bin，try_find() 全瞎 →
         整套 deliver/拆件闸只能静态验证，误报「本机无 blender」。
         """
-        import blender_path
+        from infrastructure.registry import blender_path
         self.assertEqual(blender_path._dir_version("blender-5.2.5-linux-x64"), (5, 2, 5))
         self.assertEqual(blender_path._dir_version("Blender-4.10"), (4, 10, 0))
         self.assertEqual(blender_path._dir_version("blender"), (-1,))

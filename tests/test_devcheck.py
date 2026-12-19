@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from infrastructure.ci import devcheck as D
-import blender_path as BP
+from infrastructure.registry import blender_path as BP
 
 
 class DevcheckTests(unittest.TestCase):

@@ -22,7 +22,7 @@ import unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import registry
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 GOOD = "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend"
 GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")

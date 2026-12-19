@@ -13,7 +13,7 @@ import json
 import sys
 
 sys.path.insert(0, ".")
-import glbchunk
+from tools.glb import glbchunk
 
 import core.cli as CL
 import core.partclass as PC

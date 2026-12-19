@@ -34,7 +34,7 @@ import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8
 rigcheck_util.ensure_utf8_stdio()
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from blender_path import try_find as _try_find_blender, blender_argv  # noqa: E402  （R9-F4：Blender 发现唯一实现）
+from infrastructure.registry.blender_path import try_find as _try_find_blender, blender_argv  # noqa: E402  （R9-F4：Blender 发现唯一实现）
 BLENDER = _try_find_blender() or ""   # 空串时下面的 os.path.exists 走「跳过 part_color」分支
 
 

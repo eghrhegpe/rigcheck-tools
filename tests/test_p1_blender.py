@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from blender_path import try_find  # noqa: E402
+from infrastructure.registry.blender_path import try_find  # noqa: E402
 
 _MAKE_TOE = r'''
 import bpy, sys

@@ -11,7 +11,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-from blender_path import asset_runtime
+from infrastructure.registry.blender_path import asset_runtime
 
 TOOLS = Path(__file__).resolve().parents[2]
 PROFILES = ("demo", "tools", "assets")

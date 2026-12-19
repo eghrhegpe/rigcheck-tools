@@ -1023,7 +1023,7 @@ def topn_weight(w, vi):
 def load_glb_or_exit(path):
     """容器解析走 glbchunk；不是 GLB 就打一行并 SystemExit(2)（CLI 探针的统一失败语义）。"""
     import sys as _s
-    import glbchunk
+    from tools.glb import glbchunk
     try:
         return glbchunk.load(path)
     except (OSError, ValueError) as e:
@@ -1061,7 +1061,7 @@ def main_arm():
 
 def blender_bin():
     """Blender 可执行文件路径（唯一来源 blender_path.find，不在 PATH 里）。"""
-    import blender_path
+    from infrastructure.registry import blender_path
     return blender_path.find()
 
 

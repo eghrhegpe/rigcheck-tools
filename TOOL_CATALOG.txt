@@ -60,7 +60,6 @@ bind/bind_scope.py
 bind/bind_src_vs_bind.py
 bind/bind_sweep.py
 bind/bind_views.py
-blender_path.py
 body/body_adjust.py
 body/body_anthropometry.py
 body/body_meter.py
@@ -175,7 +174,6 @@ glb/glb_to_obj.py
 glb/glb_unpack.py
 glb/glb_uv_overlap_peek.py
 glb/glb_uv_peek.py
-glbchunk.py
 hair/hair_arc.py
 hair/hair_attr.py
 hair/hair_bind.py
@@ -289,6 +287,7 @@ infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
 infrastructure/registry/archive.py
+infrastructure/registry/blender_path.py
 infrastructure/registry/code_index.py
 infrastructure/registry/criteria.py
 infrastructure/registry/fsmemo.py
@@ -826,6 +825,7 @@ tools/geometry/topology.py
 tools/glb/compact_glb.py
 tools/glb/export_assert.py
 tools/glb/export_baseline.py
+tools/glb/glbchunk.py
 tools/glb/repack_export.py
 tools/part/align_workbench.py
 tools/part/bpy_piece.py

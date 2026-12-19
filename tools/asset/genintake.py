@@ -27,7 +27,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, run_capture, write_json  # noqa: E402
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 
 import subprocess
 import riglib
@@ -244,7 +244,7 @@ def _convert_fbx(fbx, obj, force):
     先写临时文件再比对：同内容 no-op；异内容无 --force 拒绝；失败不留半个 OBJ。
     FBX 保留原样（权威几何源），OBJ 是派生物。
     """
-    import blender_path
+    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         raise SystemExit("[genintake] FBX 入库需要 Blender（tools/part/fbx_to_obj.py 走 bpy）——"

@@ -40,7 +40,7 @@ import paths
 from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 from infrastructure.registry import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
 from infrastructure.ci import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
-import blender_path  # Blender 可执行文件发现的唯一实现
+from infrastructure.registry import blender_path  # Blender 可执行文件发现的唯一实现
 from viewer.viewer_checks import (
     _RE_JS_FETCH,
     _RE_JS_API_LITERAL,
@@ -256,7 +256,7 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         # 2026-12-09：本机 Blender 在 ~/opt 但不在 PATH，`which blender` 为空 → 连续五轮
         # 文档写「本机无 Blender」，实际渲染链一直可用。这一行给每次体检一个可核对的答案。
         try:
-            import blender_path as _bp
+            from infrastructure.registry import blender_path as _bp
             _exe = _bp.try_find()
         except Exception as e:
             _exe = None
@@ -622,7 +622,7 @@ def cmd_morph(a) -> int:
 def _unpack_meshopt(path: Path) -> Path:
     """把 meshopt 压缩的 glb 归一化成 `<stem>_plain.glb`（调 glb_unpack.py）。"""
     import subprocess
-    import blender_path
+    from infrastructure.registry import blender_path
     dst = path.with_name(path.stem + "_plain.glb")
     if dst.exists() and dst.stat().st_mtime >= path.stat().st_mtime:
         return dst
@@ -643,7 +643,7 @@ def cmd_unpack(a) -> int:
     if not path.is_file() or path.suffix.lower() != ".glb":
         print(f"用法错误：unpack 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
         return 2
-    import glbchunk
+    from tools.glb import glbchunk
     js, _ = None, None
     try:
         js, _ = glbchunk.load(path)
@@ -655,7 +655,7 @@ def cmd_unpack(a) -> int:
     dst = Path(a.out) if a.out else path.with_name(path.stem + "_plain.glb")
     try:
         import subprocess
-        import blender_path
+        from infrastructure.registry import blender_path
         exe = blender_path.try_find()
         if not exe:
             print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
@@ -703,7 +703,7 @@ def cmd_bindchain(a) -> int:
     w1 = dst.with_name(dst.stem + "_w.blend")
     w2 = dst.with_name(dst.stem + "_skirt.blend")
     import subprocess
-    import blender_path
+    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
@@ -838,8 +838,8 @@ def cmd_bindchain(a) -> int:
 def cmd_eyeprobe(a) -> int:
     """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
     from eye import eye_island_probe as eip
-    import glbchunk
-    from glbchunk import MeshoptCompressed as glbchunk_meshopt
+    from tools.glb import glbchunk
+    from tools.glb.glbchunk import MeshoptCompressed as glbchunk_meshopt
     path = Path(a.path)
     if not path.is_file() or path.suffix.lower() != ".glb":
         print(f"用法错误：eyeprobe 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
@@ -919,7 +919,7 @@ def cmd_rebuild_lian(a) -> int:
     import tempfile
     import time
 
-    import blender_path
+    from infrastructure.registry import blender_path
     blender = blender_path.find()
     base = a.base
     if not os.path.exists(base):

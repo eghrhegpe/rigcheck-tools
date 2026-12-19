@@ -107,7 +107,7 @@ def _run_via_blender(path, report, timeout):
 
     用 `--python-exit-code 1` 让脚本内异常不被 Blender 吞成 rc=0（这正是本轮补的那批）。
     """
-    import blender_path
+    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         report.append({"file": path.name, "status": "SKIP", "why": "needs bpy（本机无 blender）", "n": 0})

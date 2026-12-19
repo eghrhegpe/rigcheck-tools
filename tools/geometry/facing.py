@@ -45,7 +45,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 from riglib import in_blender  # noqa: E402
@@ -247,7 +247,7 @@ def analyze_scene():
 
 def _find_blender():
     """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
-    from blender_path import try_find
+    from infrastructure.registry.blender_path import try_find
     return try_find()
 
 

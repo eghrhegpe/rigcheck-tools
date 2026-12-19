@@ -37,7 +37,7 @@ import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
@@ -188,7 +188,7 @@ def measure(path, front=None, ratio=ARM_RATIO):
 
 
 def _blender():
-    from blender_path import try_find
+    from infrastructure.registry.blender_path import try_find
 
     return try_find()
 

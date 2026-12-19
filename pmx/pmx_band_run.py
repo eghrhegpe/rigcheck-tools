@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from blender_path import try_find, blender_argv  # Blender 发现唯一实现（R9-F4，别硬编码安装路径）
+from infrastructure.registry.blender_path import try_find, blender_argv  # Blender 发现唯一实现（R9-F4，别硬编码安装路径）
 
 HERE = Path(__file__).resolve().parent.parent   # 族目录：脚本的「仓库根」是 _rigcheck/，不是本文件所在目录
 ROOT = HERE.parent

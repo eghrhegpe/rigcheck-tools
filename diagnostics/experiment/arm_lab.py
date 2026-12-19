@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 from proc_io import append_jsonl, read_jsonl, run_capture, py_argv  # noqa: E402
 import registry
-import blender_path
+from infrastructure.registry import blender_path
 
 
 def main():

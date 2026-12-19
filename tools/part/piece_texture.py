@@ -39,7 +39,7 @@ import numpy as np
 
 ROOT = _rc_ROOT
 sys.path.insert(0, _rc_ROOT)
-import blender_path
+from infrastructure.registry import blender_path
 from proc_io import py_argv  # noqa: E402
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 BLENDER = blender_path.find()

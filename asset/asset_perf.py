@@ -31,7 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent   # 仓库根（子脚本按 HERE/script 定位）
 sys.path.insert(0, str(HERE))
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 BASELINE = 3.69          # 人工作者参照件 abs max
 GATE = {"seam40": 3.69, "rot40": 5.00}
