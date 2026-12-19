@@ -757,12 +757,12 @@ def apply(T):
                        "digest": ("AUDIT after", "EXPORTED", "MANIFEST", "MATERIALS", "SKELETON"), "entry": "repose",
                        "purpose": "姿态重生：A 类只拉直骨架（网格/权重哈希断言不变）+ B 类拿无动作 OBJ 重绑"}
 
-    T["section_compare"] = {"file": "section_compare.py", "runner": "blender_file",
+    T["section_compare"] = {"file": "section/section_compare.py", "runner": "blender_file",
                                 "digest": ("SECTION ", "section 找不到"),
                                 "entry": "section",
                                 "purpose": "横切面对比：沿水平面切开布料、从上往下拍切口，撕裂处会飞出一圈尖刺（ADR §二十.15）"}
 
-    T["section_matrix"] = {"file": "section_matrix.py", "runner": "blender_file",
+    T["section_matrix"] = {"file": "section/section_matrix.py", "runner": "blender_file",
                                "digest": ("MATRIX ", "matrix 找不到"),
                                "entry": None,
                                "purpose": "多骨×多角度切片矩阵：一次跑完 18 格切片+读数，供一眼扫全（ADR §二十.20）"}
@@ -1006,7 +1006,7 @@ def apply(T):
     T["seam_band_probe"] = {"file": "seam_band_probe.py", "runner": "blender_file", "digest": None, "entry": None,
                                "purpose": "切缝权重台阶的量化 + 「窄带重分配」离线试算（不改文件）"}
 
-    T["section_snapshot"] = {"file": "section_snapshot.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["section_snapshot"] = {"file": "section/section_snapshot.py", "runner": "blender_file", "digest": None, "entry": None,
                                 "purpose": "切面出图的现状快照（改口径前先钉一张基线）"}
 
     T["shot_compare"] = {"file": "shot/shot_compare.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1357,10 +1357,10 @@ def apply(T):
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"}
     T["check_thresholds"] = {"file": "check_thresholds.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "阈值散落扫描：同一批数字在几处各写一遍，列出字面量出现位置防判据分叉到两条。"}
-    T["pen_ruler"] = {"file": "pen_ruler.py", "runner": "lib", "digest": None, "entry": None,
+    T["pen_ruler"] = {"file": "pen/pen_ruler.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "裙穿透唯一尺子（裙侧）：腿件沿大腿骨轴切骨盆桩+补洞 → 三方向射线奇偶判体内、"
                    "最近面取深度；render_matrix 与 pen_over_anim 共用，改一处两边同步。"}
-    T["pen_over_anim"] = {"file": "pen_over_anim.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["pen_over_anim"] = {"file": "pen/pen_over_anim.py", "runner": "blender_file", "digest": None, "entry": None,
         "purpose": "在文件自己的烘焙动画上扫裙穿透峰值（帧号 + 点数 + 最大深度）；skirt_verdict 会清动画，"
                    "所以穿透必须在这里量，否则得到「腿转了裙没转」的假数。"}
     T["paths_hash"] = {"file": "paths_hash.py", "runner": "lib", "digest": None, "entry": None,

@@ -132,7 +132,7 @@ if DRAW:
 # ════════════════════════════════════════════════════════════ blender 模式
 import bpy  # noqa: E402
 
-import pen_ruler as pl
+from pen import pen_ruler as pl
 import rigcheck_util as ru
 import skirt_metrics as SM  # noqa: E402
 
@@ -217,7 +217,7 @@ if SINGLE:
     LEGS = ["thigh_L", "thigh_R"]
 
 # ── BVH 体内射线穿透（ADR 二十.237；胶囊 pen_of 已证伪）────────────────
-# 语义由 calib_pen.py 校准台钉死：inner=(d-30mm, d-1.5mm)、outer>=d-1mm、多层取最深。
+# 语义由 pen/pen_calib.py 校准台钉死：inner=(d-30mm, d-1.5mm)、outer>=d-1mm、多层取最深。
 _MESH0 = bpy.data.objects[SKIRTS[0]]
 LEG_IDS = sorted(set(np.where(SUBSET.get("thigh_L", np.zeros(0, bool)))[0].tolist())
                  | set(np.where(SUBSET.get("thigh_R", np.zeros(0, bool)))[0].tolist()))

@@ -5493,7 +5493,7 @@ def _compose_gate_matrix(a) -> None:
         cdir = Path(cells)
         if not cdir.is_absolute():
             cdir = ROOT / cdir
-        import sect_grid
+        from section import section_grid as sect_grid
         tup = [(r["tag"], r["bone"], float(r["deg"]), 0.0, float(r["p999"]), 0.0, 0,
                 str(cdir / (r["tag"] + ".png"))) for r in rows]
         out = str(jp.with_suffix("")) + "_matrix.png"

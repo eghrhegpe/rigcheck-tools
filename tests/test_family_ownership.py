@@ -30,6 +30,15 @@ MOVED = {
     "weight_misbind_audit": "weight/weight_misbind_audit.py",
     "mesh_nonmanifold_vertex": "mesh/mesh_nonmanifold_vertex.py",
     "shot_compare_sheet": "shot/shot_compare_sheet.py",
+    "pen_exact": "pen/pen_exact.py",
+    "pen_over_anim": "pen/pen_over_anim.py",
+    "pen_preflight": "pen/pen_preflight.py",
+    "pen_ruler": "pen/pen_ruler.py",
+    "pen_calib": "pen/pen_calib.py",
+    "section_compare": "section/section_compare.py",
+    "section_matrix": "section/section_matrix.py",
+    "section_snapshot": "section/section_snapshot.py",
+    "section_grid": "section/section_grid.py",
 }
 
 
@@ -44,12 +53,23 @@ def t_moved_files_live_in_families():
 
 def t_moved_ledger_entries_resolve():
     for stem in ("part_features_probe", "hand_closeup", "uv_fill_audit", "anthropometry",
-                 "nonmanifold_vertex", "misbind_audit", "calib_metrics", "shots_compare_sheet"):
+                 "nonmanifold_vertex", "misbind_audit", "calib_metrics", "shots_compare_sheet",
+                 "pen_exact", "pen_over_anim", "pen_preflight", "pen_ruler", "calib_pen",
+                 "section_compare", "section_matrix", "section_snapshot"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]
         assert "/" in f, f"{stem} 的 file 仍在根：{f}"
         assert (ROOT / f).exists(), f"TOOLS {stem} 指向不存在的文件：{f}"
+        assert (ROOT / f).parent.name == f.split("/")[0], f"{stem} 的 file 不在自有族：{f}"
+
+
+def t_renamed_family_files_have_no_root_leftovers():
+    """改名迁入族目录的旧根级名不得再在根复活：calib_pen→pen/pen_calib、sect_grid→section/section_grid。"""
+    for old in ("calib_pen.py", "sect_grid.py"):
+        assert not (ROOT / old).exists(), f"根级旧名残留：{old}"
+    assert registry.find_script(ROOT, "pen_calib.py").resolve() == (ROOT / "pen/pen_calib.py").resolve()
+    assert registry.find_script(ROOT, "section_grid.py").resolve() == (ROOT / "section/section_grid.py").resolve()
 
 
 def t_families_are_packages():

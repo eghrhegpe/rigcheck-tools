@@ -545,13 +545,13 @@ TOOLS = {
     "spring_add_thigh_colliders": {"file": "spring_add_thigh_colliders.py", "runner": "blender", "digest": None, "entry": None,
         "purpose": "给 VRM 弹簧补/改大腿 capsule 碰撞体（对照实验用）；必须两趟——group 引用按 uuid 在加载时解析。"},
     "pen_preflight": {
-        "file": "pen_preflight.py", "runner": "blender",
+        "file": "pen/pen_preflight.py", "runner": "blender",
         "digest": ("PREFLIGHT ", "PREFLIGHT_HINT"), "entry": None,
         "purpose": "穿透测量前置体检：复用 quad-retopology 的 retopo_core 判 components/boundary_loops/"
                    "duplicate_verts/nonmanifold；不过则 exit 1，probe 不许出 SKIRT_PEN（假读数的根因是壳坏了）",
     },
     "pen_exact": {
-        "file": "pen_exact.py", "runner": "blender",
+        "file": "pen/pen_exact.py", "runner": "blender",
         "digest": ("EXACT ", "EXACT_SEG", "EXACT_PEAK"), "entry": None,
         "purpose": "离线精确量穿深：读 probe 的 DUMP_GEOM 落盘几何，在这里重做闭合化+全量穿深，"
                    "与弹簧模拟状态解耦（测量中回跳旧帧会拿到废状态，REFINE 因此曾全 0）",
@@ -652,7 +652,7 @@ TOOLS = {
                    "共 30 个解析用例（含短边豁免边界、disp 单位是米、verdict 13.5/13.51 分界）",
     },
     "calib_pen": {
-        "file": "calib_pen.py", "runner": "python",
+        "file": "pen/pen_calib.py", "runner": "python",
         "digest": ("SUMMARY ", "Traceback"), "entry": None,  # 校准台不是 run.py 子命令（entry 只收真子命令或 None）
         "purpose": "穿透检测器校准台：10 个解析真值场景（内侧 20/5/2、容差 0.5、外侧 0.2/2/10、"
                    "双层遮挡、多层取最深、空集），`--strict` 失败退出 1。"

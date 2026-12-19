@@ -1,4 +1,4 @@
-"""度量族校准台（与 calib_pen.py 同思路：解析真值，不碰资产，秒级）。
+"""度量族校准台（与 pen/pen_calib.py 同思路：解析真值，不碰资产，秒级）。
 
 覆盖 `skirt_metrics` 里全部会进判词的函数：
   edge_delta_mm / stretch_stats / disp_stats / per_vertex_max / verdict_of

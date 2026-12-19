@@ -17,9 +17,9 @@ from pathlib import Path
 
 import bpy
 
-HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 from pose import pose_sweep as ps    # noqa: E402
 import section_compare as sc  # noqa: E402
@@ -60,7 +60,7 @@ def render_cells(part, bones, degs, outdir, px=240, scale=0.34, z_default=None):
     return res
 
 
-from sect_grid import compose_grid  # noqa: E402,F401（拼图在纯 python 侧跑）
+from section_grid import compose_grid  # noqa: E402,F401（拼图在纯 python 侧跑）
 
 def main(argv=None):
     o = parse_kv_argv(argv)

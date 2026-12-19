@@ -35,7 +35,7 @@ os.makedirs(outdir, exist_ok=True)
 man = read_json(man_path)
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 
-from pen_ruler import DIRS, closed, hit_depth  # noqa: E402  穿透唯一尺子（裙侧）
+from pen.pen_ruler import DIRS, closed, hit_depth  # noqa: E402  穿透唯一尺子（裙侧）
 from core.poke_studio import setup_poke_studio  # noqa: E402
 
 

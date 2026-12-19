@@ -11,9 +11,12 @@
   BVHTree 的正确性由「合成场景在 blender 内复跑 + v23 实测交叉」兜底。
 
 用法：
-  python3 calib_pen.py            # 打印 9 项，全过退出 0
-  python3 calib_pen.py --strict   # 同上，任一失败退出 1（供 testrun 调用）
+  python3 pen/pen_calib.py        # 打印 9 项，全过退出 0
+  python3 pen/pen_calib.py --strict   # 同上，任一失败退出 1（供 testrun 调用）
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys
 
 import numpy as np

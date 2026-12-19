@@ -197,7 +197,7 @@ def test_section_temp_objects_cleaned_up():
     """bind_gate 判红出切面图后，SECTION_CUT/HOT 等临时体不能留在场景里。
     否则同一进程后续 bind_audit 会把它们当未绑定网格报 UNBOUND（真实链路实测）。"""
     import bpy
-    import section_compare as sc2
+    from section import section_compare as sc2
     from mathutils import Vector
     me = bpy.data.meshes.new("CLEAN_BOX_MESH")
     me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0),

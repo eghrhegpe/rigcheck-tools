@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
-"""sect_grid.py — 把切片格子拼成网格图（纯 PIL，不 import bpy）。
+"""section_grid.py — 把切片格子拼成网格图（纯 PIL，不 import bpy）。
 
 为什么单独一文件：Blender 自带 python 没有 PIL（闸门里 `import PIL` 直接
 `No module named 'PIL'`），所以「出格子」留在 Blender 侧、**拼图回到系统 python**。
 两个调用方：`section_matrix.py`（手动跑矩阵）与 `run.py bindgate`（判红自动拼）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from pathlib import Path
 def compose_grid(rows, out, title, subtitle="", degs=None):
     """把格子拼成网格（PIL）：行=骨、列=角度，每格下标 OK/FAIL + p999。"""

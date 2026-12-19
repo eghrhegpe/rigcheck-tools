@@ -10,8 +10,9 @@
 - ink_frac：与四角底色差异 > 2% 的像素占比（主体有没有铺满画幅）；
 - sig：量化像素的 sha1（同一 blend 同参数两次跑应当一致）。
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
 import json
@@ -20,10 +21,6 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-
-HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
 
 import section_compare as sc  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402

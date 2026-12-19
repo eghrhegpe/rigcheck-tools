@@ -6,8 +6,9 @@
 所以模拟只跑一遍、只落盘「每帧裙顶点 + 每帧腿原始几何 + 每帧髋平面」，
 闭合化与穿深在这里重做：可全量、可复跑、与弹簧实现无关。
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 import json
 import os
