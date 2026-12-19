@@ -11,7 +11,7 @@ import os
 import re
 import sys as _sys
 
-_sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from rigcheck_util import pad as _pad, sha256_of   # noqa: E402  （显示宽度补空格/读数指纹唯一实现）
 
 # 读数指纹（2026-12-02 普查 top3①）：Δ 读数 167 份全缺指纹 → mtime 门控下「判据升级前

@@ -57,7 +57,7 @@ class TestBackupZone(unittest.TestCase):
         self._tmp.cleanup()
 
     def _run(self, argv):
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = backup_manifest.main(argv, root=str(self.root))

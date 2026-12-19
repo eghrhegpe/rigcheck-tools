@@ -39,7 +39,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
-import critique_log as CL  # noqa: E402
+from infrastructure.reports import critique_log as CL  # noqa: E402
 from infrastructure.registry import input_provenance as PV  # noqa: E402
 
 RULES = {

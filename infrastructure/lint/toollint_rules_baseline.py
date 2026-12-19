@@ -20,7 +20,7 @@ STOCK = {
     # 规则 19b：`.get(k, {}).get(x)`（值为 None 时 AttributeError）
     "dead-fallback": {
         "tools/viewer/cdp_harness.py": 1,
-        "flowcheck.py": 1,
+        "tools/gate/flowcheck.py": 1,
         "tools/viewer/home_shot.py": 1,
         "tools/asset/manifest.py": 1,
         "status_scan.py": 1,
@@ -37,8 +37,8 @@ STOCK = {
         "tools/viewer/cdp_harness.py": 1,
         "infrastructure/docs/docdup.py": 1,
         "infrastructure/docs/docgen.py": 1,
-        "file_dedup.py": 1,
-        "flowcheck.py": 1,
+        "infrastructure/inventory/file_dedup.py": 1,
+        "tools/gate/flowcheck.py": 1,
         "tools/asset/gen_into_outfit.py": 1,
         "genintake.py": 1,
         "tools/viewer/home_shot.py": 1,

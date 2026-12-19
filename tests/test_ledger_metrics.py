@@ -34,7 +34,7 @@ if str(HERE) not in sys.path:
 
 from tools.asset import manifest          # noqa: E402
 import status_scan       # noqa: E402
-import critique_log      # noqa: E402
+from infrastructure.reports import critique_log  # noqa: E402
 import rigcheck_util     # noqa: E402
 
 PY = sys.executable

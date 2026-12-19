@@ -1102,7 +1102,7 @@ class TestDistributionPortability(unittest.TestCase):
                     return True
             return git(repo, "ls-files", "--error-unmatch", rel)
 
-        from critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
+        from infrastructure.reports.critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
 
         # 六仓迁移（2026-12-03，docs/1008）：资产账（asset.json/说明.md）搬进主仓根下的
         # 嵌套独立仓（rigcheck-assets 等），台账证据路径已补 `rigcheck-assets/` 前缀。
@@ -1479,7 +1479,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F28：edit_finding 升档守卫读**新** tier ----
     def test_edit_finding_promotion_requires_evidence(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "_rigcheck" / "reports" / "critique").mkdir(parents=True)
@@ -1494,7 +1494,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertIn("已复核", str(cm.exception), "升档到已复核无证据必须被拦")
 
     def test_edit_finding_cannot_demote_adopted_to_clue(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # 隔离：临时树必须自带 _rigcheck/reports，否则 effective_tool_root 回落真工具仓、
@@ -1586,7 +1586,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F27：file_dedup 路径限定引用（refs/x.png）必须命中，不误判「无引用/可删」----
     def test_file_dedup_collects_path_qualified_refs(self):
-        import file_dedup
+        from infrastructure.inventory import file_dedup
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sub = root / "refs"
@@ -2701,7 +2701,7 @@ class TestBatch25BackupManifest(unittest.TestCase):
 
     def test_upstream_and_reports_excluded(self):
         """upstream/ 与两处 reports/（现行账仓 + 主仓历史残留）都不进清单。"""
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         with tempfile.TemporaryDirectory() as tmp:
             root = self._mk(tmp, {
                 "upstream/a.glb": b"third-party",
@@ -2718,7 +2718,7 @@ class TestBatch25BackupManifest(unittest.TestCase):
         """上轮清单有、本轮盘上没有 ⇒ [丢件] + rc=1；重写后再跑 rc=0（不重复报警）。"""
         import io as _io
         import contextlib
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         with tempfile.TemporaryDirectory() as tmp:
             root = self._mk(tmp, {"rigcheck-dist/d.glb": b"d", "rigcheck-dist/x.glb": b"x"})
             (root / "_rigcheck" / "reports").mkdir(parents=True)
@@ -2743,7 +2743,7 @@ class TestBatch25BackupManifest(unittest.TestCase):
         """按新规则被排除的旧行（upstream/）不算丢件——否则首次按新口径跑就一片红。"""
         import io as _io
         import contextlib
-        import backup_manifest
+        from infrastructure.reports import backup_manifest
         with tempfile.TemporaryDirectory() as tmp:
             root = self._mk(tmp, {"rigcheck-dist/d.glb": b"d"})
             (root / "_rigcheck" / "reports").mkdir(parents=True)

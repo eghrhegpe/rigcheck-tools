@@ -2601,7 +2601,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json(_refimgs(_adir) or {})
 
     def _get_critique(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         qs = parse_qs(urlparse(self.path).query)
         view = (qs.get("view", ["index"])[0] or "index")
         fid = qs.get("id", [None])[0]

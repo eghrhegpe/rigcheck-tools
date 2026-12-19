@@ -17,7 +17,7 @@ import sys, os, json, argparse, subprocess, re
 from collections import defaultdict
 from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from proc_io import py_argv  # noqa: E402

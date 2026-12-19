@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import obj_diff  # noqa: E402
+from tools.geometry import obj_diff  # noqa: E402
 from variant import variant_scan as vs  # noqa: E402
 
 FAIL, N = [], [0]

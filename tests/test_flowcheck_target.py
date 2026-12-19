@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import flowcheck  # noqa: E402
+from tools.gate import flowcheck  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 ensure_utf8_stdio()
 

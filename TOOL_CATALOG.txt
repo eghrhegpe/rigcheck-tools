@@ -37,7 +37,6 @@ asset/asset_perf.py
 asset/asset_precheck.py
 asset/asset_profile.py
 asset/asset_rig_frame.py
-backup_manifest.py
 bind/bind_attribute_deform.py
 bind/bind_audit.py
 bind/bind_check.py
@@ -108,7 +107,6 @@ cloth/cloth_bake_layers.py
 cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
 criteria.py
-critique_log.py
 defect/defect_export.py
 defect/defect_inv.py
 deliver/deliver_fuse.py
@@ -164,8 +162,6 @@ eye/eye_diag_draw.py
 eye/eye_island_probe.py
 eye/eye_ruler.py
 facing.py
-file_dedup.py
-flowcheck.py
 g1gate.py
 gate_cache.py
 glb/glb_anim_peek.py
@@ -272,6 +268,7 @@ infrastructure/docs/docs_meta.py
 infrastructure/docs/docs_pointer_fix.py
 infrastructure/docs/entry_check.py
 infrastructure/docs/stage_docs.py
+infrastructure/inventory/file_dedup.py
 infrastructure/inventory/script_audit.py
 infrastructure/inventory/script_inventory.py
 infrastructure/inventory/script_snapshot.py
@@ -301,8 +298,10 @@ infrastructure/registry/refgraph.py
 infrastructure/registry/status_schema.py
 infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
+infrastructure/reports/backup_manifest.py
 infrastructure/reports/baseline_store.py
 infrastructure/reports/criteria_audit.py
+infrastructure/reports/critique_log.py
 infrastructure/reports/critique_path_fix.py
 infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
@@ -354,7 +353,6 @@ mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
 normalize/normalize_asset_paths.py
 normalize/normalize_views.py
-obj_diff.py
 obj_facing.py
 part/part_adjudicate.py
 part/part_audit.py
@@ -778,6 +776,7 @@ tools/gate/discrim_power.py
 tools/gate/dual_evidence_audit.py
 tools/gate/e1_gate.py
 tools/gate/evidence_summary.py
+tools/gate/flowcheck.py
 tools/gate/g1_pick.py
 tools/gate/gate_audit.py
 tools/gate/gate_mutation_probe.py
@@ -820,6 +819,7 @@ tools/geometry/long_shell_chain.py
 tools/geometry/multipart_audit.py
 tools/geometry/mutation.py
 tools/geometry/normals_audit.py
+tools/geometry/obj_diff.py
 tools/geometry/orient_audit.py
 tools/geometry/saliency.py
 tools/geometry/self_intersect.py

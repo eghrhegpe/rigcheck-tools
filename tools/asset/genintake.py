@@ -478,7 +478,7 @@ def run(a) -> int:
         rows.append(row)
     objs = [s["path"] for s in staged if s["path"].suffix.lower() == ".obj"]
     if len(objs) >= 2:
-        import obj_diff
+        from tools.geometry import obj_diff
         import itertools
         pairs = (list(itertools.combinations(objs, 2)) if len(objs) <= 6
                  else list(zip(objs, objs[1:])))  # >6 版只比相邻对（同 variant_scan 防组合爆炸）

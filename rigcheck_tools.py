@@ -1201,7 +1201,7 @@ TOOLS = {
         "purpose": "资产控制台服务本体（run.py serve 正式入口）",
     },
     "backup_manifest": {
-        "file": "backup_manifest.py", "runner": "py", "digest": None, "entry": "doctor",
+        "file": "infrastructure/reports/backup_manifest.py", "runner": "py", "digest": None, "entry": "doctor",
         "purpose": "重算不进 git 的大文件指纹 sha256（doctor 串跑）",
     },
     # ── 一次性回填工具（run.py 不直接调；docs/754 §二收口后不再需要，留档）──────

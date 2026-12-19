@@ -29,11 +29,13 @@
 的模块级代码，`hasattr(module,'main')` 恒 False，doctor 靠 import 副作用跑，补个 __main__ 守卫就会静默空跑）。
 """
 
-from proc_io import read_json  # noqa: E402
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _TOOL_ROOT not in sys.path:
+    sys.path.insert(0, _TOOL_ROOT)
+from proc_io import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分块读，防大文件爆内存）
@@ -114,7 +116,7 @@ def _diff(old: dict, new: dict, root: str = ""):
 def main(argv=None, root=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     dry = "--dry-run" in argv
-    root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = root or os.path.dirname(_TOOL_ROOT)
     files = _collect(root)
     # sha256_of 分块读盘 + hashlib（CPython 对 >2KB 的 update 释放 GIL），
     # docs/188 预哈希同款并行口径：实测 489 文件/5.34GB 串行 15.6s → 4 线程 4.6s。
@@ -207,6 +209,6 @@ def main(argv=None, root=None) -> int:
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

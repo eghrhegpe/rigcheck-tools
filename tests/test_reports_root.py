@@ -69,7 +69,7 @@ class T1_单源指向工具仓(unittest.TestCase):
         """
         offenders = []
         consumers = ("status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
-                     "infrastructure/docs/docs_lint.py", "toollint.py", "critique_log.py",
+                     "infrastructure/docs/docs_lint.py", "toollint.py", "infrastructure/reports/critique_log.py",
                      "infrastructure/reports/dead_evidence_report.py", "infrastructure/docs/docgen.py", "infrastructure/reports/magnitude.py")
         for name in consumers:
             for ln in (HERE / name).read_text(encoding="utf-8").splitlines():
@@ -269,7 +269,7 @@ class T5_A档跨根读数一致(unittest.TestCase):
                                  (self.tool / "reports").resolve())
 
     def test_critique_ledger_root_stable(self):
-        import critique_log
+        from infrastructure.reports import critique_log
         from unittest import mock
         import paths_hash
         want = (self.tool / "reports" / "critique" / "ledger.json").resolve()

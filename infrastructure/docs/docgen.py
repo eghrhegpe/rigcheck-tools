@@ -382,7 +382,7 @@ def _render_adr_table(root: Path, truth: dict) -> str:
 # 生成块名 → (渲染函数, 期望所在文件的 glob 相对模式)
 def _ledger_for(root: Path):
     """读锐评台账（不崩版）：返回 (doc, error_or_None)。见 critique_log.load 的 strict=False。"""
-    import critique_log
+    from infrastructure.reports import critique_log
     doc = critique_log.load(Path(root), strict=False)
     return doc, doc.get("_error")
 
@@ -394,7 +394,7 @@ _LEDGER_BROKEN = ("> ⚠ **锐评台账读不了，本表未生成**：`_rigchec
 
 def _render_critique_rounds(root: Path, truth: dict) -> str:
     """锐评台账的轮次索引表：轮次|日期|覆盖域|发现数|档位分布|状态分布。"""
-    import critique_log
+    from infrastructure.reports import critique_log
     ledger, err = _ledger_for(root)
     if err:
         return _LEDGER_BROKEN.format(err=err)
@@ -548,7 +548,7 @@ def _render_docs_index(root: Path, truth: dict) -> str:
 
 def _render_critique_open(root: Path, truth: dict) -> str:
     """未结清的锐评发现清单（挂起 / 待复核 / 线索）——**这是台账的真正用途**。"""
-    import critique_log
+    from infrastructure.reports import critique_log
     ledger, err = _ledger_for(root)
     if err:
         return _LEDGER_BROKEN.format(err=err)
@@ -579,7 +579,7 @@ def _render_critique_open(root: Path, truth: dict) -> str:
 
 def _render_critique_coverage(root: Path, truth: dict) -> str:
     """分类覆盖统计：每个主题域被锐评碰过几次、还有多少未结清。"""
-    import critique_log
+    from infrastructure.reports import critique_log
     ledger, err = _ledger_for(root)
     if err:
         return _LEDGER_BROKEN.format(err=err)

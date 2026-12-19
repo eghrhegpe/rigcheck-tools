@@ -37,7 +37,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 单一来源（docs/148）
 from paths_hash import sha256_of  # noqa: E402
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402

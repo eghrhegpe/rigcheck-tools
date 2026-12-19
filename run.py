@@ -2855,7 +2855,7 @@ def cmd_loops(a) -> int:
 
 
 def cmd_objdiff(a) -> int:
-    import obj_diff
+    from tools.geometry import obj_diff
     for p in (a.a, a.b):
         if not Path(p).exists():
             _die(f"找不到 {p}")
@@ -3054,7 +3054,7 @@ def cmd_dedup(a) -> int:
     三层：① 文件级内容重复（file_dedup，给去留建议）② 文档结论重复（docdup）
           ③ 接手「这活干过没」/ 悬空引用（status.json 现成读数，不重跑 status 写盘）。
     """
-    import file_dedup as fd
+    from infrastructure.inventory import file_dedup as fd
     from infrastructure.docs import docdup as dd
 
     root = Path(a.path).resolve()
@@ -3234,7 +3234,7 @@ def cmd_critique(a) -> int:
     锐评的结论必须落在**预先声明**的主题域里、三档之一、挂得住证据，
     否则下一轮就没人知道当初提过什么、实现了没有。
     """
-    import critique_log
+    from infrastructure.reports import critique_log
     from infrastructure.registry import input_provenance as IP
     root = Path(a.path).resolve()
     problems, infos = critique_log.check(root)
@@ -3660,7 +3660,7 @@ def _run_flowcheck(asset=None, extra_args=None) -> int:
         print("[SKIP] flowcheck 需要单资产 target（取件策略还会抓 .work/生成源里的废弃件）")
         print("       └ 指定后才会查：run.py doctor . --asset <资产目录名>")
         return 0
-    import flowcheck
+    from tools.gate import flowcheck
     return flowcheck.main([str(target)] + list(extra_args or []))
 
 
@@ -3687,7 +3687,7 @@ def _run_backup(dry: bool = False) -> int:
     try:
         for m in ("backup_manifest",):
             sys.modules.pop(m, None)          # 确保拿到本次工作树里的实现
-        import backup_manifest as _bm
+        from infrastructure.reports import backup_manifest as _bm
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc_in = _bm.main(["--dry-run"] if dry else [])
