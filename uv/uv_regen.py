@@ -46,36 +46,14 @@ BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER) if DEFAULT_BLENDER els
 
 # ---------------------------------------------------------------- obj 读写
 def read_obj(path):
-    """读 OBJ（顶点 / 主 UV / 面）。
+    """读 OBJ（顶点 / 主 UV / 三角化面），1-based 索引，缺 vt 记 0。
 
-    **多边形必须扇形三角化**（2026-12-18 修）：旧版只收 `len(vs)==3` 的面，
-    四边面被静默丢弃。Tripo 白模是四边面主导（雪菜-休闲裙 v2-腰身带重试：
-    28,638 面 = 三角 5,009 + 四边 23,629），旧版只读到 5,009 面 ——
-    后面整条 UV 链都在给 18% 的几何做图，且读数不报错，是最坏的那种失败。
-    现在按扇形 (v0, vk, vk+1) 展开：拓扑不变、面积不变，vt 一一对应。
+    解析单源在 ``core.mesh_io.load_obj_uv_tri``（负索引按当前计数归一，多边形
+    扇形三角化）；这里只保留 uv_regen 的 1-based/缺 vt=0 兼容契约。
     """
-    V, VT, F = [], [], []
-    for line in open(path, encoding="utf-8", errors="ignore"):
-        if line.startswith("v "):
-            V.append([float(x) for x in line.split()[1:4]])
-        elif line.startswith("vt "):
-            VT.append([float(x) for x in line.split()[1:3]])
-        elif line.startswith("f "):
-            vs, ts = [], []
-            for token in line.split()[1:]:
-                q = token.split("/")
-                v = int(q[0])
-                vs.append(v if v > 0 else len(V) + v + 1)
-                if len(q) > 1 and q[1]:
-                    t = int(q[1])
-                    ts.append(t if t > 0 else len(VT) + t + 1)
-                else:
-                    ts.append(0)
-            if len(vs) == 3:
-                F.append((vs, ts))
-            elif len(vs) > 3:
-                for k in range(1, len(vs) - 1):     # 扇形三角化
-                    F.append(([vs[0], vs[k], vs[k + 1]], [ts[0], ts[k], ts[k + 1]]))
+    from core.mesh_io import load_obj_uv_tri
+    V, VT, tris = load_obj_uv_tri(path)
+    F = [(vs, [t if t is not None else 0 for t in ts]) for vs, ts in tris]
     return np.array(V, float), np.array(VT, float), F
 
 

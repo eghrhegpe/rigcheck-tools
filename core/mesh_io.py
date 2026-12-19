@@ -116,6 +116,27 @@ def load_obj_vt(path):
     return verts, vts, faces
 
 
+def load_obj_uv_tri(path):
+    """读 OBJ 的 v / vt / f 并扇形三角化，返回 (verts, vts, faces)。
+
+    唯一三角化 UV 解析入口：verts=[(x,y,z)...]、vts=[(u,v)...]、faces=[(vs, ts)]；
+    vs / ts 均为 **1-based 正索引**，无 vt 的角在 ts 中为 None。负索引在读取该 f 行时
+    按当时的 v/vt 数归一（见 load_obj_vt / R38-F45），多边形按 (v0, vk, vk+1) 展开，
+    少于 3 角的 f 行跳过。
+    """
+    verts, vts, faces = load_obj_vt(path)
+    tris = []
+    for fv, ft in faces:
+        if len(fv) < 3:
+            continue
+        if len(fv) == 3:
+            tris.append((fv, ft))
+            continue
+        for k in range(1, len(fv) - 1):
+            tris.append(([fv[0], fv[k], fv[k + 1]], [ft[0], ft[k], ft[k + 1]]))
+    return verts, vts, tris
+
+
 def components(nv: int, edges):
     """顶点连通块 id（并查集）。返回 (ids: int32 数组, 块数)。
 

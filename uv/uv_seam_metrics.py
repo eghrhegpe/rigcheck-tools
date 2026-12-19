@@ -37,27 +37,15 @@ from proc_io import write_json  # noqa: E402
 
 
 def load_obj(path):
-    V, F, UV = [], [], []
-    vs, vts = [], []
-    with open(path, "r", encoding="utf-8", errors="ignore") as fh:
-        for line in fh:
-            if line.startswith("v "):
-                vs.append([float(x) for x in line.split()[1:4]])
-            elif line.startswith("vt "):
-                vts.append([float(x) for x in line.split()[1:3]])
-            elif line.startswith("f "):
-                vi, ti = [], []
-                for tok in line.split()[1:]:
-                    a = tok.split("/")
-                    vi.append(int(a[0]) - 1 if int(a[0]) > 0 else len(vs) + int(a[0]))
-                    ti.append(int(a[1]) - 1 if len(a) > 1 and a[1] and int(a[1]) > 0
-                              else (len(vts) + int(a[1]) if len(a) > 1 and a[1] else -1))
-                    if len(a) > 1 and a[1] and int(a[1]) > 0:
-                        ti[-1] = int(a[1]) - 1
-                # 三角化多边形
-                for k in range(1, len(vi) - 1):
-                    F.append([vi[0], vi[k], vi[k + 1]])
-                    UV.append([ti[0], ti[k], ti[k + 1]])
+    """读 OBJ 为 (V, F, UV_index, VT)，0-based 三角化面，缺 vt 记 -1。
+
+    解析/三角化/负索引归一单源在 ``core.mesh_io.load_obj_uv_tri``；本包装只做
+    1-based → 0-based 与缺 vt 占位转换，保持既有四元组契约不变。
+    """
+    from core.mesh_io import load_obj_uv_tri
+    vs, vts, tris = load_obj_uv_tri(path)
+    F = [[vi - 1 for vi in fv] for fv, _ft in tris]
+    UV = [[(ti - 1 if ti is not None else -1) for ti in ft] for _fv, ft in tris]
     return np.array(vs, float), np.array(F, int), np.array(UV, int), np.array(vts, float)
 
 

@@ -34,27 +34,16 @@ from proc_io import write_json  # noqa: E402
 
 
 def load_obj(path):
-    V, UV, F = [], [], []
-    for line in open(path, encoding="utf-8", errors="ignore"):
-        if line.startswith("v "):
-            V.append([float(x) for x in line.split()[1:4]])
-        elif line.startswith("vt "):
-            UV.append([float(x) for x in line.split()[1:3]])
-        elif line.startswith("f "):
-            corners = []
-            for token in line.split()[1:]:
-                q = token.split("/")
-                rv = int(q[0])
-                vi = rv - 1 if rv > 0 else len(V) + rv
-                if len(q) > 1 and q[1]:
-                    rt = int(q[1])
-                    ti = rt - 1 if rt > 0 else len(UV) + rt
-                else:
-                    ti = -1
-                corners.append((vi, ti))
-            if len(corners) == 3:
-                F.append(corners)
-    return np.array(V, float), np.array(UV, float), F
+    """读 OBJ 为 (V, UV, F)，0-based 三角化 corners，缺 vt 记 -1。
+
+    解析/三角化/负索引归一单源在 ``core.mesh_io.load_obj_uv_tri``；旧版只收三角面，
+    现四边形白模同样按扇形展开，不再静默丢面。
+    """
+    from core.mesh_io import load_obj_uv_tri
+    vs, vts, tris = load_obj_uv_tri(path)
+    F = [[(vi - 1, ti - 1 if ti is not None else -1) for vi, ti in zip(fv, ft)]
+         for fv, ft in tris]
+    return np.array(vs, float), np.array(vts, float), F
 
 
 def chart_stats(UV, tris, labels, pos, vkey):
@@ -111,18 +100,22 @@ def weighted_median(values, weights):
 
 
 def measure(path):
+    from core.mesh_io import weld_remap
     V, UV, F = load_obj(path)
     if len(UV) == 0:
         raise SystemExit("%s 没有 vt" % path)
     tris = np.array([[c[1] for c in f] for f in F], np.int64)
-    # 岛判定走 uv_peek，和闸门同源
     pos = np.array([[c[0] for c in f] for f in F], np.int64)
-    # 岛判定走 uv_peek 的唯一实现，与闸门同源（入参是 1-based 索引）
-    roots, n_chart = uv_peek.uv_island_labels(pos + 1, tris + 1, UV, len(V))
+    # 岛判定与闸门同源：0.1mm 虚拟焊接后走 uv_peek 唯一拓扑口径；
+    # 边界周长也按焊后顶点键算，避免未焊重复顶点把每条共享边误算成边界。
+    remap = weld_remap(V[:, 0], V[:, 1], V[:, 2])
+    pos_w = np.array([[remap.get(int(v) + 1, int(v) + 1) - 1 for v in row] for row in pos], np.int64)
+    roots, n_chart = uv_peek.uv_island_labels((pos + 1).tolist(), (tris + 1).tolist(),
+                                              UV.tolist(), len(V), weld_remap=remap)
     keep = [i for i, r in enumerate(roots) if r]
     labels = np.array([roots[i][0] for i in keep], np.int64)
     tris = tris[keep]
-    pos = pos[keep]
+    pos = pos_w[keep]
     ck = [[(int(pos[fi, i]), round(float(UV[tris[fi, i], 0]), 5), round(float(UV[tris[fi, i], 1]), 5))
            for i in range(3)] for fi in range(len(tris))]
     stats = chart_stats(UV, tris, labels, pos, lambda fi, i: ck[fi][i])

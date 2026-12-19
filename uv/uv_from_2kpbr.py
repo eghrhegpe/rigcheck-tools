@@ -41,28 +41,16 @@ TEXDIR = os.path.dirname(os.path.abspath(OBJ))
 
 
 def load_obj(path):
-    V, VT, F = [], [], []
-    for line in open(path, errors="ignore", encoding="utf-8"):
-        if line.startswith("v "):
-            a = line.split()
-            V.append((float(a[1]), float(a[2]), float(a[3])))
-        elif line.startswith("vt "):
-            a = line.split()
-            VT.append((float(a[1]), float(a[2])))
-        elif line.startswith("f "):
-            face = []
-            for tok in line.split()[1:]:
-                s = tok.split("/")
-                rv = int(s[0])
-                vi = rv - 1 if rv > 0 else len(V) + rv
-                if len(s) > 1 and s[1]:
-                    rt = int(s[1])
-                    ti = rt - 1 if rt > 0 else len(VT) + rt
-                else:
-                    ti = -1
-                face.append((vi, ti))
-            F.append(face)
-    return V, VT, F
+    """读 OBJ 为 (V, VT, F)，0-based 面角表、缺 vt 记 -1；保留原多边形角序。
+
+    本脚本按 Blender 多边形集合匹配，不能扇形三角化；解析单源是
+    ``core.mesh_io.load_obj_vt``（与 uv_semantic_core 同契约）。
+    """
+    from core.mesh_io import load_obj_vt
+    vs, vts, faces = load_obj_vt(path)
+    F = [[(vi - 1, ti - 1 if ti is not None else -1) for vi, ti in zip(fv, ft)]
+         for fv, ft in faces]
+    return vs, vts, F
 
 
 def to_bl(pos, nd):

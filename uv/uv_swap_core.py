@@ -12,26 +12,14 @@ import numpy as np
 
 
 def read_obj(path):
-    V, VT, F = [], [], []
-    for line in open(path, encoding="utf-8", errors="ignore"):
-        if line.startswith("v "):
-            V.append([float(x) for x in line.split()[1:4]])
-        elif line.startswith("vt "):
-            VT.append([float(x) for x in line.split()[1:3]])
-        elif line.startswith("f "):
-            vs, ts = [], []
-            for tok in line.split()[1:]:
-                q = tok.split("/")
-                v = int(q[0])
-                # OBJ 负索引相对「当前已读顶点/vt 数」（-1 = 最后一个）；保留负数会被下游 -1 误读成别的顶点
-                vs.append(v if v > 0 else len(V) + v + 1)
-                if len(q) > 1 and q[1]:
-                    t = int(q[1])
-                    ts.append(t if t > 0 else len(VT) + t + 1)
-                else:
-                    ts.append(0)
-            if len(vs) == 3:
-                F.append((vs, ts))
+    """读 OBJ 为 (V, VT, F)，1-based 顶点/vt 索引、缺 vt 记 0。
+
+    解析单源在 ``core.mesh_io.load_obj_uv_tri``；旧版只收三角面、静默丢四边形，
+    现与 uv_regen / uv_seam_metrics 共用同一三角化与负索引归一。
+    """
+    from core.mesh_io import load_obj_uv_tri
+    V, VT, tris = load_obj_uv_tri(path)
+    F = [(vs, [t if t is not None else 0 for t in ts]) for vs, ts in tris]
     return np.array(V, float), np.array(VT, float), F
 
 
@@ -157,6 +145,59 @@ def border_distance(owner, mask, steps=None, rounds=6):
     return dist
 
 
+def _rasterize_uv_tri(t_dst, res):
+    """把目标 UV 三角形栅格化到像素中心：返回 (gx, gy, l0, l1, l2, inside) 或 None。
+
+    逐面重采样唯一光栅化实现：basecolor/roughness 与切线空间法线回烘共用，保证
+    两者的像素中心约定、包围盒、重心容差与边界覆盖一致。
+    """
+    x0 = np.floor(t_dst[:, 0].min() * res).astype(int) - 1
+    x1 = np.ceil(t_dst[:, 0].max() * res).astype(int) + 1
+    y0 = np.floor(t_dst[:, 1].min() * res).astype(int) - 1
+    y1 = np.ceil(t_dst[:, 1].max() * res).astype(int) + 1
+    x0 = max(x0, 0); y0 = max(y0, 0); x1 = min(x1, res - 1); y1 = min(y1, res - 1)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+    px = xs / res
+    py = ys / res
+    (ax, ay), (bx, by), (cx, cy) = t_dst
+    d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    if abs(d) < 1e-12:
+        return None
+    l0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d
+    l1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d
+    l2 = 1.0 - l0 - l1
+    inside = (l0 >= -1e-6) & (l1 >= -1e-6) & (l2 >= -1e-6)
+    if not inside.any():
+        return None
+    return xs.astype(int), ys.astype(int), l0, l1, l2, inside
+
+
+def _bilinear_uv(img, sx, sy):
+    """按 UV 归一坐标 (u,v; 行 0 = v≈0) 做 2×2 双线性采样，边界夹紧。
+
+    纹理采样唯一实现：逐面重采样与 seam_step 标量取色共用同一坐标/过滤策略。
+    """
+    h, w = img.shape[:2]
+    fx = np.clip(sx * w - 0.5, 0, w - 1)
+    fy = np.clip(sy * h - 0.5, 0, h - 1)
+    ix = np.floor(fx).astype(int); iy = np.floor(fy).astype(int)
+    tx = fx - ix; ty = fy - iy
+    ix1 = np.minimum(ix + 1, w - 1); iy1 = np.minimum(iy + 1, h - 1)
+    return ((1 - tx)[..., None] * (1 - ty)[..., None] * img[iy, ix]
+            + tx[..., None] * (1 - ty)[..., None] * img[iy, ix1]
+            + (1 - tx)[..., None] * ty[..., None] * img[iy1, ix]
+            + tx[..., None] * ty[..., None] * img[iy1, ix1])
+
+
+def _barycentric_sample(t_src, l0, l1, l2):
+    """目标像素重心坐标映射回源 UV 坐标 (sx, sy)。"""
+    sx = l0 * t_src[0, 0] + l1 * t_src[1, 0] + l2 * t_src[2, 0]
+    sy = l0 * t_src[0, 1] + l1 * t_src[1, 1] + l2 * t_src[2, 1]
+    return sx, sy
+
+
 def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend=0,
                   return_diag=False):
     """同一批面在两套 UV 下的逐面重采样：像素的 (a,b) 直接搬到旧 UV 上取样。
@@ -166,44 +207,17 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend
     岛边界内 N 像素做跨岛软混合（把邻岛采样按距离权重混进来）。
     返回 (图像, 覆盖掩码)；return_diag 时多给 {"owner","dist","alt","found"}。
     """
-    h, w = src_img.shape[:2]
     out = np.zeros((res, res, 3), np.float32)
     mask = np.zeros((res, res), bool)
     chart = chart_ids_of_faces(dst_uv)
     owner = np.full((res, res), -1, np.int64)
     for t_src, t_dst, cid in zip(src_uv, dst_uv, chart):
-        x0 = np.floor(t_dst[:, 0].min() * res).astype(int) - 1
-        x1 = np.ceil(t_dst[:, 0].max() * res).astype(int) + 1
-        y0 = np.floor(t_dst[:, 1].min() * res).astype(int) - 1
-        y1 = np.ceil(t_dst[:, 1].max() * res).astype(int) + 1
-        x0 = max(x0, 0); y0 = max(y0, 0); x1 = min(x1, res - 1); y1 = min(y1, res - 1)
-        if x1 <= x0 or y1 <= y0:
+        raster = _rasterize_uv_tri(t_dst, res)
+        if raster is None:
             continue
-        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-        px = xs / res
-        py = ys / res
-        (ax, ay), (bx, by), (cx, cy) = t_dst
-        d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
-        if abs(d) < 1e-12:
-            continue
-        l0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d
-        l1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d
-        l2 = 1.0 - l0 - l1
-        inside = (l0 >= -1e-6) & (l1 >= -1e-6) & (l2 >= -1e-6)
-        if not inside.any():
-            continue
-        sx = l0 * t_src[0, 0] + l1 * t_src[1, 0] + l2 * t_src[2, 0]
-        sy = l0 * t_src[0, 1] + l1 * t_src[1, 1] + l2 * t_src[2, 1]
-        fx = np.clip(sx * w - 0.5, 0, w - 1)
-        fy = np.clip(sy * h - 0.5, 0, h - 1)
-        ix = np.floor(fx).astype(int); iy = np.floor(fy).astype(int)
-        tx = fx - ix; ty = fy - iy
-        ix1 = np.minimum(ix + 1, w - 1); iy1 = np.minimum(iy + 1, h - 1)
-        col = ((1 - tx)[..., None] * (1 - ty)[..., None] * src_img[iy, ix]
-               + tx[..., None] * (1 - ty)[..., None] * src_img[iy, ix1]
-               + (1 - tx)[..., None] * ty[..., None] * src_img[iy1, ix]
-               + tx[..., None] * ty[..., None] * src_img[iy1, ix1])
-        gx = xs.astype(int); gy = ys.astype(int)
+        gx, gy, l0, l1, l2, inside = raster
+        sx, sy = _barycentric_sample(t_src, l0, l1, l2)
+        col = _bilinear_uv(src_img, sx, sy)
         out[gy[inside], gx[inside]] = col[inside]
         mask[gy[inside], gx[inside]] = True
         owner[gy[inside], gx[inside]] = cid
@@ -355,11 +369,7 @@ def feather_across_seams(out, src_uv, dst_uv, src_img, pos, res, blend_px=3, max
     return out, filled
 
 def _sample(img, su, sw, sh):
-    fx = np.clip(su[0] * sw - 0.5, 0, sw - 1); fy = np.clip(su[1] * sh - 0.5, 0, sh - 1)
-    ix, iy = int(np.floor(fx)), int(np.floor(fy)); tx, ty = fx - ix, fy - iy
-    ix1, iy1 = min(ix + 1, sw - 1), min(iy + 1, sh - 1)
-    return ((1 - tx) * (1 - ty) * img[iy, ix] + tx * (1 - ty) * img[iy, ix1]
-            + (1 - tx) * ty * img[iy1, ix] + tx * ty * img[iy1, ix1])
+    return _bilinear_uv(img, su[0], su[1])
 
 
 def seam_step(img, dst_uv, pos, res, eps_px=0.5):
@@ -507,35 +517,12 @@ def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters
         if fs is None or ft is None:
             continue
         T_s, B_s, N = fs; T_t, B_t, _ = ft
-        x0 = np.floor(t_dst[:, 0].min() * res).astype(int) - 1
-        x1 = np.ceil(t_dst[:, 0].max() * res).astype(int) + 1
-        y0 = np.floor(t_dst[:, 1].min() * res).astype(int) - 1
-        y1 = np.ceil(t_dst[:, 1].max() * res).astype(int) + 1
-        x0 = max(x0, 0); y0 = max(y0, 0); x1 = min(x1, res - 1); y1 = min(y1, res - 1)
-        if x1 <= x0 or y1 <= y0:
+        raster = _rasterize_uv_tri(t_dst, res)
+        if raster is None:
             continue
-        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-        px = xs / res; py = ys / res
-        (ax, ay), (bx, by), (cx, cy) = t_dst
-        d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
-        if abs(d) < 1e-12:
-            continue
-        l0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d
-        l1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d
-        l2 = 1.0 - l0 - l1
-        inside = (l0 >= -1e-6) & (l1 >= -1e-6) & (l2 >= -1e-6)
-        if not inside.any():
-            continue
-        sx = l0 * t_src[0, 0] + l1 * t_src[1, 0] + l2 * t_src[2, 0]
-        sy = l0 * t_src[0, 1] + l1 * t_src[1, 1] + l2 * t_src[2, 1]
-        fx = np.clip(sx * w - 0.5, 0, w - 1); fy = np.clip(sy * h - 0.5, 0, h - 1)
-        ix = np.floor(fx).astype(int); iy = np.floor(fy).astype(int)
-        tx = fx - ix; ty = fy - iy
-        ix1 = np.minimum(ix + 1, w - 1); iy1 = np.minimum(iy + 1, h - 1)
-        col = ((1 - tx)[..., None] * (1 - ty)[..., None] * src_img[iy, ix]
-               + tx[..., None] * (1 - ty)[..., None] * src_img[iy, ix1]
-               + (1 - tx)[..., None] * ty[..., None] * src_img[iy1, ix]
-               + tx[..., None] * ty[..., None] * src_img[iy1, ix1])
+        gx, gy, l0, l1, l2, inside = raster
+        sx, sy = _barycentric_sample(t_src, l0, l1, l2)
+        col = _bilinear_uv(src_img, sx, sy)
         ns = col * 2.0 - 1.0
         nw = ns[..., 0:1] * T_s + ns[..., 1:2] * B_s + ns[..., 2:3] * N
         ln = np.linalg.norm(nw, axis=-1, keepdims=True)
@@ -545,7 +532,6 @@ def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters
                        np.einsum("ijk,k->ij", nw, N)], axis=-1)
         nt = nt / np.maximum(np.linalg.norm(nt, axis=-1, keepdims=True), 1e-12)
         enc = np.clip(nt * 0.5 + 0.5, 0.0, 1.0)
-        gx = xs.astype(int); gy = ys.astype(int)
         out[gy[inside], gx[inside]] = enc[inside]
         mask[gy[inside], gx[inside]] = True
         owner[gy[inside], gx[inside]] = cid
