@@ -5,30 +5,12 @@
     python _rigcheck/multipart_audit.py x.glb|x.obj [--json 读数.json]
     python _rigcheck/run.py multipart x.glb|x.obj [--out 读数.json]
 
-背景：G2 拆分→补全 的 partmap 预测的是「白模能拆成几件」，服务对象是整模白模；Tripo 生成端
-`Generate in Parts` 出来的 `tripo_part_N` 是**既成事实**，每件自带 UV + 贴图，预测体系
-在它的定义域外（docs/119/139/701）。本工具不预测拆分，只回答既成部件的两个可机器判问题：
+按已拆分的部件逐件审计，不预测拆分。GLB L0 只查结构与引用边界，不替代完整 glTF validator；
+OBJ L0 查索引和 MTL 文件引用。保留原格式，避免经 OBJ 转换丢失 GLB 材质证据。
 
-1. **L0 能不能被引擎加载**：glTF 结构自洽（版本/chunk/accessor 越界/索引越界/材质贴图
-   引用/场景节点引用）。不是 Khronos 全量 validator 的替代品——只做「引用闭合 + 边界」
-   这一层，shader / extension / KHR 语义不查。
-2. **逐件贴图资产是否好用**：每件有没有 UV、几岛、用的什么材质、baseColor 尺寸、
-   是不是 2 的幂、外链没外链、小到 32² 的件有几件。draw call 按 primitive 数出。
-
-**为什么直接读 GLB 不转 OBJ**：OBJ 只存几何 + UV，`glb_to_obj.py` 还显式
-`export_materials=False`（docs/750）——103 件各自的材料/贴图/PBR 槽正好是本工具要判的对象，
-转一道 OBJ 等于先把证据扔了。GLB 侧容器与 accessor 已收敛在 `glbchunk`（R9-F5/R16-F7），
-贴图尺寸复用的 `glb_uv_peek.image_size`，PBR 槽位复用的 `glb_texture_peek.PBR_SLOTS`，这里不重写。
-
-**别混的三件事**（沿用 glb_uv_peek 三问）：
-- 岛数 200 闸只管「能不能本地采样取色」，不评价逐件贴图好坏；逐件的岛数只是事实读数；
-- 本工具出的是**结构/成本**判词，观感密度（会糊岛/px·m）仍归 `glb_uv_peek`；
-- `verdict_code` 不是 S3 闸门，不写进 asset.json，不自动改交付状态。
-
-退出码：0 = L0 结构无 ERROR（即便成本判词是 DRAWCALL_BAD）；1 = L0 有 ERROR；2 = 用法错误。
-
-REV 变更史：
-- 2026-12-04a 首版：L0 引用闭合 + 逐件 UV/贴图读数。
+逐件读数为 UV、岛数、材质及贴图；整体成本按已引用且尺寸可读的图像估算 RGBA8 基础层，
+不代表实际显存。岛数不作交付判断，观感密度另查 glb_uv_peek。判词不写入 asset.json。
+退出码：0 = L0 无 ERROR（成本警告不改变退出码）；1 = L0 有 ERROR；2 = 用法错误。
 """
 from __future__ import annotations
 
@@ -51,7 +33,7 @@ from uv.uv_peek import uv_island_labels  # noqa: E402  OBJ 岛数口径唯一实
 
 rigcheck_util.ensure_utf8_stdio()
 
-REV = "2026-12-19g"
+REV = "2026-12-19j"
 TINY_TEX_SIDE = 128  # docs/701：莲 103 件中 55 件 32²、88 件 ≤128² —— 逐件像素预算红线
 FLAG_ORDER = ("L0_ERROR", "EXTERNAL_TEX", "MISSING_TEX_FILE", "NON_POT", "DRAWCALL_BAD",
               "DRAWCALL_WARN", "TINY_TEX", "NO_UV", "NO_TEX", "IMAGE_SIZE_UNKNOWN")
@@ -222,18 +204,17 @@ def _uv_islands(wm, pos, uv, tris) -> int:
     glb_uv_peek 把这段逻辑嵌在 main 里（还与密度/uvmap 耦合），这里只取「岛数」这一读数，
     不复制密度计算；口径保持一致：round(..., 5) + 世界矩阵。
     """
-    find, union, count_roots = lazy_union_find()
+    _, union, count_roots = lazy_union_find()
+    index_of = {}
 
     def corner(k):
         key = (_world_key(wm, (pos[3 * k], pos[3 * k + 1], pos[3 * k + 2])),
                (round(uv[2 * k], 5), round(uv[2 * k + 1], 5)))
-        i = corner.index_of.setdefault(key, len(corner.index_of))
-        find(i)          # 建根（懒并查集里 find 会 setdefault）
-        return i
+        return index_of.setdefault(key, len(index_of))
 
-    corner.index_of = {}
     for a, b, c in tris:
-        if max(a, b, c) * 2 + 1 >= len(uv) or max(a, b, c) * 3 + 2 >= len(pos):
+        top = max(a, b, c)
+        if top * 2 + 1 >= len(uv) or top * 3 + 2 >= len(pos):
             continue
         ia, ib, ic = corner(a), corner(b), corner(c)
         union(ia, ib)
@@ -241,23 +222,31 @@ def _uv_islands(wm, pos, uv, tris) -> int:
     return count_roots()
 
 
-def _texture_flags(slots, source_flag, available):
-    known_source = [s for s in slots.values() if available(s)]
-    flags = [source_flag] if len(known_source) < len(slots) else []
-    if any(s["pot"] is False for s in known_source):
-        flags.append("NON_POT")
-    base = slots.get("baseColor")
-    if base and available(base) and base["pot"] is not None and max(base["w"], base["h"]) <= TINY_TEX_SIDE:
-        flags.append("TINY_TEX")
-    if any(s["pot"] is None for s in known_source):
-        flags.append("IMAGE_SIZE_UNKNOWN")
-    return flags
+def _texture_flags(bindings, source_flag, available):
+    flags = set()
+    for slot, meta in bindings:
+        if not available(meta):
+            flags.add(source_flag)
+            continue
+        pot = meta["pot"]
+        if pot is None:
+            flags.add("IMAGE_SIZE_UNKNOWN")
+            continue
+        if pot is False:
+            flags.add("NON_POT")
+        if slot == "baseColor" and max(meta["w"], meta["h"]) <= TINY_TEX_SIDE:
+            flags.add("TINY_TEX")
+    return [code for code in (source_flag, "NON_POT", "TINY_TEX", "IMAGE_SIZE_UNKNOWN") if code in flags]
 
 
-def _finish_report(out, parts, sizes, n_materials, n_drawcalls, source_flag):
+def _texels(sources):
+    return sum(w * h for w, h in sources.values())
+
+
+def _finish_report(out, parts, sources, n_materials, n_drawcalls, source_flag):
     """汇总共同判词，源文件发现及 draw call 计算仍归各格式。"""
     flags = Counter(f for p in parts for f in p["flags"])
-    total_texels = sum(w * h for w, h in sizes)
+    total_texels = _texels(sources)
     summary = {
         "rev": REV, "file": out["file"],
         "n_parts": len(parts), "n_materials_used": n_materials, "n_primitives": len(parts),
@@ -267,7 +256,7 @@ def _finish_report(out, parts, sizes, n_materials, n_drawcalls, source_flag):
         "n_verts": sum(p["verts"] for p in parts), "n_tris": sum(p["tris"] for p in parts),
         "n_tiny_tex": flags["TINY_TEX"], "n_non_pot": flags["NON_POT"],
         "n_external_tex": flags[source_flag], "n_unknown_size": flags["IMAGE_SIZE_UNKNOWN"],
-        "unique_tex_sizes": [{"w": w, "h": h} for w, h in sizes],
+        "unique_tex_sizes": [{"w": w, "h": h} for w, h in sorted(set(sources.values()))],
         "total_texels": total_texels, "vram_mb": round(total_texels * 4 / 1024**2, 1),
     }
     codes = ["L0_ERROR"] if not out["l0"]["ok"] else []
@@ -309,16 +298,12 @@ def probe_multipart(path: str) -> dict:
         w, h = image_size(blob) if blob is not None else (0, 0)
         image_info.append({"w": w, "h": h, "pot": pot_dimensions(w, h), "external": glbchunk.external_image(im)})
     absent = {"w": 0, "h": 0, "pot": None, "external": False}
-    tex_info = [glbchunk.object_at(image_info, t.get("source")) or absent for t in js.get("textures", [])]
+    textures = js.get("textures", [])
 
     wms = glbchunk.node_world_matrices(js)
-    mesh_node = {}
-    for ni, nd in enumerate(js.get("nodes", [])):
-        if "mesh" in nd:
-            mesh_node.setdefault(nd["mesh"], ni)
     mats = js.get("materials", [])
 
-    parts = []
+    parts, sources = [], {}
     for ni, nd in enumerate(js.get("nodes", [])):
         if "mesh" not in nd or not _valid_idx(nd["mesh"], len(js.get("meshes", []))):
             continue
@@ -347,36 +332,34 @@ def probe_multipart(path: str) -> dict:
             mat_i = pr.get("material")
             mat = mats[mat_i] if _valid_idx(mat_i, len(mats)) else {}
             slots = {}
-            used_tex = set()
+            used = {}
             for slot, slot_path, _desc in PBR_SLOTS:
                 ref = _slot_at(mat, slot_path)
                 if ref is None:
                     continue
-                tix = ref.get("index")
-                info = tex_info[tix] if _valid_idx(tix, len(tex_info)) else absent
+                image = (glbchunk.object_at(textures, ref.get("index")) or {}).get("source")
+                info = glbchunk.object_at(image_info, image) or absent
                 slots[slot] = {"w": info["w"], "h": info["h"], "pot": info["pot"], "external": info["external"]}
-                if _valid_idx(tix, len(tex_info)):
-                    used_tex.add(tix)
+                if not info["external"] and info["pot"] is not None:
+                    used[image] = info["w"], info["h"]
+            sources.update(used)
             flags = []
             if "TEXCOORD_0" not in attrs:
                 flags.append("NO_UV")
             if "baseColor" not in slots:
                 flags.append("NO_TEX")
-            flags.extend(_texture_flags(slots, "EXTERNAL_TEX", lambda s: not s["external"]))
+            flags.extend(_texture_flags(slots.items(), "EXTERNAL_TEX", lambda s: not s["external"]))
             parts.append({
                 "part": len(parts), "name": nd.get("name") or js["meshes"][mi].get("name", f"mesh{mi}"),
                 "node": ni, "mesh": mi, "primitive": pi,
                 "verts": len(pos) // 3, "tris": len(tris), "uv_layers": uv_layers,
                 "islands": islands, "material": mat_i,
                 "material_name": mat.get("name", ""), "slots": slots,
-                "texels": sum(tex_info[t]["w"] * tex_info[t]["h"] for t in used_tex
-                              if not tex_info[t]["external"]), "flags": flags,
+                "texels": _texels(used), "flags": flags,
             })
 
     mats_used = {p["material"] for p in parts if p["material"] is not None}
-    sizes = sorted({(s["w"], s["h"]) for p in parts for s in p["slots"].values()
-                    if not s["external"] and s["pot"] is not None})
-    return _finish_report(out, parts, sizes, len(mats_used), len(parts), "EXTERNAL_TEX")
+    return _finish_report(out, parts, sources, len(mats_used), len(parts), "EXTERNAL_TEX")
 
 
 def probe_obj(path: str) -> dict:
@@ -451,7 +434,6 @@ def probe_obj(path: str) -> dict:
 
     # MTL → 贴图文件；键是 OBJ/MTL 语义，不是 glTF 的 PBR 槽
     mat_tex = {}
-    used_imgs = set()
     if mtllib:
         mp = os.path.join(d, mtllib.replace("\\", os.sep))
         if not os.path.isfile(mp):
@@ -479,23 +461,24 @@ def probe_obj(path: str) -> dict:
     if not objects:
         add(_issue("ERROR", "NO_OBJECT", "obj", "OBJ 无有效面"))
 
-    tex_meta = {}   # filename -> {w,h,pot,ok}
+    tex_meta, dims = {}, {}
     for names in mat_tex.values():
         for slot, fn in names.items():
             if fn in tex_meta:
                 continue
             fp = os.path.join(d, fn.replace("\\", os.sep))
-            if not os.path.isfile(fp):
-                tex_meta[fn] = {"w": 0, "h": 0, "pot": None, "ok": False}
+            ok = os.path.isfile(fp)
+            source = os.path.normcase(os.path.realpath(fp)) if ok else None
+            if source is None:
                 add(_issue("ERROR", "TEXTURE_MISSING", f"mtl.{slot}", f"找不到贴图 {fn}"))
-            else:
+            elif source not in dims:
                 try:
                     with open(fp, "rb") as fh:
-                        w, h = image_size(fh.read())
+                        dims[source] = image_size(fh.read())
                 except OSError:
-                    w, h = 0, 0
-                tex_meta[fn] = {"w": w, "h": h, "pot": pot_dimensions(w, h), "ok": True}
-                used_imgs.add(fn)
+                    dims[source] = (0, 0)
+            w, h = dims.get(source, (0, 0))
+            tex_meta[fn] = source, {"w": w, "h": h, "pot": pot_dimensions(w, h), "file": fn, "ok": ok}
     order = {"ERROR": 0, "WARN": 1}
     issues.sort(key=lambda x: (order[x["severity"]], x["code"], x["where"]))
     out["l0"] = {"ok": not any(i["severity"] == "ERROR" for i in issues),
@@ -503,41 +486,44 @@ def probe_obj(path: str) -> dict:
                  "n_warnings": sum(i["severity"] == "WARN" for i in issues),
                  "issues": issues}
 
-    parts = []
+    parts, sources, mats_used, n_drawcalls = [], {}, set(), 0
     for obj in objects:
         fv, fvt = obj["faces_v"], obj["faces_vt"]
         islands = uv_island_labels(fv, fvt, vt, n_v)[1] if vt and fv else 0
         mats = sorted(obj["mats"])
-        slots = {}
-        part_files = set()
+        mats_used.update(mats)
+        n_drawcalls += max(1, len(mats))
+        material_name = ",".join(mats)
+        slots, material_slots, used = {}, {}, {}
         for mn in mats:
             for slot, fn in mat_tex.get(mn, {}).items():
-                meta = tex_meta[fn]
-                part_files.add(fn)
-                slots[slot] = {"w": meta["w"], "h": meta["h"], "pot": meta["pot"], "file": fn, "ok": meta["ok"]}
+                source, row = tex_meta[fn]
+                material_slots.setdefault(mn, {})[slot] = slots[slot] = row
+                if row["pot"] is not None:
+                    used[source] = dims[source]
+        sources.update(used)
         flags = []
         used_v = {v for face in fv for v in face}
-        if not any(i is not None for face in fvt for i in face):
+        has_uv = any(i is not None for face in fvt for i in face)
+        if not has_uv:
             flags.append("NO_UV")
         if "baseColor" not in slots:
             flags.append("NO_TEX")
-        flags.extend(_texture_flags(slots, "MISSING_TEX_FILE", lambda s: s["ok"]))
-        parts.append({
+        bindings = [(slot, row) for group in material_slots.values() for slot, row in group.items()]
+        flags.extend(_texture_flags(bindings, "MISSING_TEX_FILE", lambda s: s["ok"]))
+        part = {
             "part": len(parts), "name": obj["name"], "node": None, "mesh": None, "primitive": None,
             "verts": len(used_v), "tris": sum(len(face) - 2 for face in fv),
-            "uv_layers": ["TEXCOORD_0"] if any(i is not None for face in fvt for i in face) else [],
-            "islands": islands, "material": ",".join(mats) or None, "material_name": ",".join(mats),
-            "slots": slots, "texels": sum(tex_meta[fn]["w"] * tex_meta[fn]["h"] for fn in part_files
-                                           if tex_meta[fn]["ok"]),
+            "uv_layers": ["TEXCOORD_0"] if has_uv else [],
+            "islands": islands, "material": material_name or None, "material_name": material_name,
+            "slots": slots, "texels": _texels(used),
             "flags": flags,
-        })
+        }
+        if len(bindings) > len(slots):
+            part["material_slots"] = material_slots
+        parts.append(part)
 
-    sizes = sorted({(tex_meta[fn]["w"], tex_meta[fn]["h"]) for fn in used_imgs
-                    if tex_meta[fn]["pot"] is not None})
-    names_by_part = [p["material_name"].split(",") if p["material_name"] else [] for p in parts]
-    n_materials = len({m for names in names_by_part for m in names if m})
-    n_drawcalls = sum(max(1, len(names)) for names in names_by_part)
-    return _finish_report(out, parts, sizes, n_materials, n_drawcalls, "MISSING_TEX_FILE")
+    return _finish_report(out, parts, sources, len(mats_used), n_drawcalls, "MISSING_TEX_FILE")
 
 
 def print_part_summary(r):
