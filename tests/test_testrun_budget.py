@@ -21,7 +21,7 @@ PY = sys.executable
 
 
 def _run(*argv):
-    return subprocess.run([PY, str(HERE / "testrun.py")] + list(argv),
+    return subprocess.run([PY, str(HERE / "infrastructure" / "ci" / "testrun.py")] + list(argv),
                           capture_output=True, text=True, cwd=str(HERE), timeout=180)
 
 

@@ -36,18 +36,18 @@ run_gate() {  # $1=根级脚本名，其余=参数
     exit 1
   fi
 }
-run_gate script_inventory.py --check-committed-catalog
+run_gate infrastructure/inventory/script_inventory.py --check-committed-catalog
 run_gate geom_contract.py --check
 run_gate dep_contract.py --check
 ufdoc=$(ls "$root"/../docs/1204-*.md "$root"/docs/1204-*.md 2>/dev/null | head -1)
 if [ -n "$ufdoc" ]; then
-  run_gate dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc"
+  run_gate infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc"
 else
-  run_gate dupfunc_scan.py --uf-ledger check --index
+  run_gate infrastructure/lint/dupfunc_scan.py --uf-ledger check --index
 fi
 # 术语歧义（全量棘轮，~0.2s）：只判工具仓自己的 .md；主仓文档由主仓的 pre-push 判。
-if [ -f "$root/term_lint.py" ]; then
-  run_gate term_lint.py "$root"
+if [ -f "$root/infrastructure/lint/term_lint.py" ]; then
+  run_gate infrastructure/lint/term_lint.py "$root"
 fi
 
 tool="$root/_rigcheck/toollint.py"

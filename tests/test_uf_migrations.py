@@ -324,7 +324,7 @@ def test_coverage_lian_shell_partition():
 # ---------------- B2-4（2/3）：forensics / domain / seam_zones
 def test_forensics_shells_partition_and_count():
     """壳标签从 np.unique(root) 换成体积降序：划分/壳数/dtype 必须一致。"""
-    import deform_edge_forensics as fx
+    from pose import pose_deform_edge_forensics as fx
     for nv, edges in cases():
         if nv == 0:
             continue

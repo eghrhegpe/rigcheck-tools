@@ -1,7 +1,7 @@
 {
  "sites": [
   {
-   "site": "bleed_diag.py",
+   "site": "diagnostics/probes/bleed_diag.py",
    "func": "islands.find",
    "line": 73
   },
@@ -108,7 +108,7 @@
    "status": "migrated",
    "why": "焊后 unique 顶点空间上求壳（0.1e-5 量化→unique→inv_p），只喂 in_big 掩码与 detail_shells 计数，不读根值"
   },
-  "bleed_diag.py::islands.find": {
+  "diagnostics/probes/bleed_diag.py::islands.find": {
    "key_space": "vt-index",
    "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成 UV 岛并占号",
    "target_api": "none",

@@ -33,7 +33,7 @@ composite_verdict.py parts_tab_check.py bind/bind_probe_deform.py probe_seg_dist
 uv_hot_check.py v3d_check.py variant_redesign_check.py vmode_check.py""".split()
 
 # 纯 python、不需要资产就能跑的（其余要 bpy / 资产，只做静态证明）
-RUNNABLE = ["script_snapshot.py"]
+RUNNABLE = ["infrastructure/inventory/script_snapshot.py"]
 
 
 def ck(name, ok, detail=""):

@@ -141,7 +141,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/rigcheck-venv"
           py="$RUNNER_TEMP/rigcheck-venv/bin/python"
-          "$py" main/_rigcheck/devcheck.py tools --install
+          "$py" main/_rigcheck/infrastructure/ci/devcheck.py tools --install
           "$py" main/_rigcheck/tests/test_devcheck.py
           echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
 
@@ -285,7 +285,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/term_lint.py main 2>&1 | tee /tmp/term_lint.log
+          python main/_rigcheck/infrastructure/lint/term_lint.py main 2>&1 | tee /tmp/term_lint.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::term_lint rc=$rc（新增歧义术语；引用旧词用「」/反引号包起来）："
@@ -298,7 +298,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
+          python main/_rigcheck/infrastructure/docs/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::doc_scale 超预算（删/归档，或写明理由重冻：python _rigcheck/doc_scale.py main --write-baseline）："
@@ -320,7 +320,7 @@ jobs:
           exit "$rc"
 
       # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
-      # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
+      # 只减不增：搬完一批就 `python _rigcheck/infrastructure/reports/criteria_audit.py --write` 下调基线，
       # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
       # 目标交接账：任一已开工目标有未提交改动 / 证据提交失联 → 红。
       # 未开工目标（files 与 evidence 都空）只登记进 pending，不判红。
@@ -362,7 +362,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
+          python main/_rigcheck/infrastructure/ci/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^×|^   - ' /tmp/clean.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -390,7 +390,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
+          python main/_rigcheck/infrastructure/ci/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^  × FAIL' /tmp/ism.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -406,7 +406,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
+          python main/_rigcheck/infrastructure/ci/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/rb.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -489,7 +489,7 @@ jobs:
         run: |
           set +e
           doc=$(ls main/docs/1204-*.md 2>/dev/null | head -1)
-          python main/_rigcheck/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
+          python main/_rigcheck/infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/uf.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -520,11 +520,11 @@ jobs:
         run: |
           set +e
           echo "::notice::审计根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) 跟踪py $(git -C main/_rigcheck ls-tree -r --name-only HEAD 2>/dev/null | grep -c '\.py$')"
-          python main/_rigcheck/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
+          python main/_rigcheck/infrastructure/reports/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^  \+' /tmp/audit.log | head -20 | while IFS= read -r l; do echo "::error::判据内联新增${l}"; done
-            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 criteria_audit.py 的 SKIP 并说明理由"
+            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 infrastructure/reports/criteria_audit.py 的 SKIP 并说明理由"
           fi
           exit "$rc"
 
@@ -634,7 +634,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         working-directory: main/_rigcheck
-        run: python -W ignore testrun.py --shard "$SHARD" --json ../../regression.json
+        run: python -W ignore infrastructure/ci/testrun.py --shard "$SHARD" --json ../../regression.json
       - name: Publish shard report and checkout receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -814,5 +814,5 @@ jobs:
           exit 1
 
       - name: 单仓试用预检（与本地同一入口）
-        run: python devcheck.py demo
+        run: python infrastructure/ci/devcheck.py demo
         working-directory: rigcheck

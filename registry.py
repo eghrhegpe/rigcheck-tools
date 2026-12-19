@@ -22,6 +22,7 @@ from proc_io import run_capture, git_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -29,18 +30,81 @@ HERE = Path(__file__).resolve().parent
 
 
 _TRACKED_CACHE: dict = {}
+_ARCH_CACHE: dict = {}
+_LAYERED_STEMS: dict = {}
 _CACHE_ERRORS: list = []      # tracked_texts 缓存写失败的痕迹（仅供排查，不参与判定）
 
 
-def _catalog_scope(names):
-    """根级与族目录，按 Git 快照识别，不受盘上临时件影响。"""
+def architecture_manifest(here):
+    """读根 `architecture.json`（缺省/坏文件都回空表，不阻断无配置的临时仓库测试）。"""
+    key = str(Path(here).resolve())
+    if key in _ARCH_CACHE:
+        return _ARCH_CACHE[key]
+    p = Path(here) / "architecture.json"
+    data = {}
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                data = raw
+        except (OSError, ValueError):
+            data = {}
+    _ARCH_CACHE[key] = data
+    return data
+
+
+def layered_roots(here):
+    """manifest 中声明为「可脚本化层」的顶层目录（如 infrastructure）。"""
+    layers = architecture_manifest(here).get("layers", {})
+    if not isinstance(layers, dict):
+        return ()
+    out = []
+    for name, spec in layers.items():
+        if not isinstance(name, str) or not name or "/" in name or name.startswith("."):
+            continue
+        if isinstance(spec, dict) and spec.get("scripts", True):
+            out.append(name)
+    return tuple(sorted(out))
+
+
+def layered_script_paths(here):
+    """盘上各层里的脚本（递归、排除 __init__.py）；未声明层时为空。"""
+    out = []
+    for layer in layered_roots(here):
+        d = Path(here) / layer
+        if not d.is_dir():
+            continue
+        out += [p for p in d.rglob("*.py") if p.name != "__init__.py"]
+    return sorted(out)
+
+
+def layered_stems(here):
+    key = str(Path(here).resolve())
+    hit = _LAYERED_STEMS.get(key)
+    if hit is None:
+        hit = {}
+        for p in layered_script_paths(here):
+            hit.setdefault(p.stem, p)
+        _LAYERED_STEMS[key] = hit
+    return hit
+
+
+def _catalog_scope(names, layered=()):
+    """根级与族目录，按 Git 快照识别，不受盘上临时件影响。
+
+    manifest 声明的层（默认没有，现由 `architecture.json` 显式打开）按整棵子树收，
+    不受「目录内文件要以目录名开头」的一层族规则限制；`__init__.py` 仍排除。
+    """
+    layered = set(layered)
     groups = {}
     result = set()
     for name in names:
         parts = name.split("/")
         if not name.endswith(".py") or parts[-1] == "__init__.py":
             continue
-        if len(parts) == 1:
+        if len(parts) >= 2 and parts[0] in layered:
+            result.add(name)
+        elif len(parts) == 1:
             result.add(name)
         elif len(parts) == 2:
             groups.setdefault(parts[0], []).append(name)
@@ -63,7 +127,7 @@ def tracked_rels(here, *, staged=False):
         view = ["ls-files", "-z", "--cached"] if staged else ["ls-tree", "-r", "-z", "--name-only", "HEAD"]
         raw = run_capture(git_argv(key, *view),
                           timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
-        out = _catalog_scope(raw.split("\0"))
+        out = _catalog_scope(raw.split("\0"), layered_roots(key))
     except (OSError, subprocess.SubprocessError):
         out = None
     if not staged:
@@ -87,6 +151,8 @@ def invalidate():
     _FAMILY_CACHE.clear()
     _FAMILY_STEMS.clear()
     _TRACKED_CACHE.clear()
+    _ARCH_CACHE.clear()
+    _LAYERED_STEMS.clear()
 
 
 def family_stems(here) -> dict:
@@ -116,6 +182,9 @@ def script_file(root, name):
     for dname, stems in family_stems(root).items():
         if stem in stems:
             return root / dname / f"{stem}.py"
+    hit = layered_stems(root).get(stem)
+    if hit is not None:
+        return hit
     t = root / "tests" / f"{stem}.py"
     return t if t.exists() else p
 
@@ -152,11 +221,12 @@ def tracked_files(here, *pathspecs):
 
 
 def find_script(here, name: str) -> Path:
-    """按名字找脚本：根 → legacy/ → 各族目录（唯一解析口径）。
+    """按名字找脚本：根 → legacy/ → 各族目录 → architecture 声明层（唯一解析口径）。
 
-    分层搬迁（part/ anim/ uv/ core/ hair/ …）之后，凡是自己拼 `os.path.join(HERE, "x.py")`
-    的调用点都会断——实测 4 处，其中 run.py 的发件权重场一步直接崩子命令。
-    找不到时**原样返回根路径**，让调用方按原有方式报错，不静默。
+    分层搬迁（part/ anim/ uv/ core/ hair/ … 以及 infrastructure / diagnostics / tools）
+    之后，凡是自己拼 `os.path.join(HERE, "x.py")` 的调用点都会断——实测 4 处，其中
+    run.py 的发件权重场一步直接崩子命令。manifest 声明层按 stem 递归查找，与
+    `script_file` 保持同一口径。找不到时**原样返回根路径**，让调用方按原有方式报错，不静默。
     """
     here = Path(here)
     for cand in (here / name, here / "legacy" / name):
@@ -166,6 +236,10 @@ def find_script(here, name: str) -> Path:
         f = d / name
         if f.exists():
             return f
+    stem = name[:-3] if name.endswith(".py") else name
+    hit = layered_stems(here).get(stem)
+    if hit is not None:
+        return hit
     return here / name
 
 
@@ -216,6 +290,7 @@ def script_paths(root=None):
     out = [p for p in here.glob("*.py") if p.name != "__init__.py"]
     for d in family_dirs(here, include_partial=True):
         out += [q for q in d.glob("*.py") if q.name != "__init__.py"]
+    out += layered_script_paths(here)
     return sorted(out)
 
 
@@ -345,7 +420,7 @@ def unregistered(root=None):
 
 
 CATALOG_NAME = "TOOL_CATALOG.txt"
-CATALOG_HEADER = "# Generated: python script_inventory.py --write-catalog\n"
+CATALOG_HEADER = "# Generated: python infrastructure/inventory/script_inventory.py --write-catalog\n"
 
 
 def catalog_applies(here):

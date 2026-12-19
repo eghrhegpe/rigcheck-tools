@@ -464,7 +464,7 @@ def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbo
     # `--python-exit-code` 让异常改报 2；脚本自己 sys.exit(1) 表判定失败的不受影响。
     # blend 必须紧跟 -b：写成 "-b --python-exit-code 2 x.blend" 会让 Blender 认不出
     # 场景文件、静默起空场景（12-06 实测）；顺序由 blender_argv 统一保证
-    cmd = blender_path.blender_argv(find_blender(), str(HERE / script), *args,
+    cmd = blender_path.blender_argv(find_blender(), str(registry.find_script(HERE, script)), *args,
                                     blend=str(blend) if blend else None,
                                     exit_code="2", python_flag="--python")
     if keep is _UNSET:
@@ -1977,7 +1977,7 @@ def cmd_forensics(a) -> int:
     **只有 asset.json 的失败计数、没有 GLB、也没有边的身份**；本命令只吃 GLB，
     用于回答「这条边为什么会撕」——两端顶点、top3 权重、权重缺口、是否跨壳。
     """
-    import deform_edge_forensics as fx
+    from pose import pose_deform_edge_forensics as fx
     argv = ["--top", str(a.top), "--deg", str(a.deg)]
     if a.bone:
         argv += ["--bone", a.bone]
@@ -3430,7 +3430,7 @@ CHECKS = {
     # 名字: (脚本, 是否需要先起 serve, 会不会改盘)
     "e1-gate":            ("e1_gate.py", False, False),
     "head-split":         ("head_split_scan.py", False, False),
-    "redraw-candidates":  ("redraw_candidates.py", False, False),
+    "redraw-candidates":  ("tools/viewer/redraw_candidates.py", False, False),
     "e1-synthetic":       ("e1_synthetic_test.py", False, False),
     "arp-patch":          ("arp_headless_patch.py", False, True),
     "normalize-paths":    ("normalize_asset_paths.py", False, True),
@@ -3473,7 +3473,7 @@ def cmd_check(a) -> int:
         print(f"× `{a.name}` 会改盘（{script}），确认要跑请加 --allow-write")
         return 2
     out = Path(a.json_out) if a.json_out else (REPORTS / "checks" / f"{a.name}.json")
-    cmd = py_argv(HERE / script, *list(a.args or [])) + ["--json", str(out)]
+    cmd = py_argv(registry.find_script(HERE, script), *list(a.args or [])) + ["--json", str(out)]
     if a.print_cmd:
         print(" ".join(cmd))
         if need_serve:
@@ -4796,7 +4796,7 @@ def cmd_assetgate(a) -> int:
         print("[PASS] toollint")
 
     # 3) 结论台账（证据闸）
-    rc, out = _run("claim_ledger", py_argv(here / "claim_ledger.py", "check",
+    rc, out = _run("claim_ledger", py_argv(here / "infrastructure" / "docs" / "claim_ledger.py", "check",
                                            "--file", root / "docs" / "claims" / "claims.jsonl",
                                            "--md", root / "docs" / "claims" / "CLAIMS.md"))
     if rc:

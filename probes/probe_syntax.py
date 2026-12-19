@@ -262,7 +262,7 @@ PROBES.update({
 # ─────────────────────────────── 第六轮：文本编码 / 格式化 / 返回值 / 除法（2026-12-12 追加）
 def open_no_encoding(root: Path):
     """转发到规则 30（唯一实现）——探针与闸门不许各写一份。"""
-    from toollint_rules import open_no_encoding as _real
+    from infrastructure.lint.toollint_rules import open_no_encoding as _real
     return [(root / rel, ln, why) for rel, ln, why in _real(root)]
 
 
@@ -296,7 +296,7 @@ def format_arity(root: Path):
 
 def mixed_return(root: Path):
     """转发到规则 31（唯一实现）。"""
-    from toollint_rules import mixed_return as _real
+    from infrastructure.lint.toollint_rules import mixed_return as _real
     return [(root / rel, ln, why) for rel, ln, why in _real(root)]
 
 

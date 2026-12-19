@@ -28,6 +28,8 @@ _bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/byp
 staged_acm=$(git diff --cached --name-only --diff-filter=ACM)
 staged_py=$(printf '%s\n' "$staged_acm" | grep -E '\.py$')
 staged_add_root=$(git diff --cached --name-only --diff-filter=A | grep -E '^[^/]+\.py$')
+staged_add_layer=$(git diff --cached --name-only --diff-filter=A | grep -E '^infrastructure/.*\.py$' | grep -v '/__init__\.py$' || true)
+staged_add_tool=$(printf '%s\n%s\n' "$staged_add_root" "$staged_add_layer" | grep -v '^$' || true)
 staged_uf=$(printf '%s\n' "$staged_acm" | grep -E '(\.py$|topo_uf_sites\.json|docs/1204-)')
 
 tmp="${TMPDIR:-/tmp}/precommit.$$"
@@ -40,7 +42,8 @@ stage_testrun() {
   # ── 定向测试（2026-12-11）── 放在拦截段之前：否则 toollint 一红就 exit，测试永远跑不到
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
   [ -n "$staged_py" ] || return 0
-  tr="$root/_rigcheck/testrun.py"
+  tr="$root/_rigcheck/infrastructure/ci/testrun.py"
+  [ -f "$tr" ] || tr="$root/_rigcheck/testrun.py"
   [ -f "$tr" ] || tr="$root/testrun.py"
   [ -f "$tr" ] || return 0
   # 测试自己要建临时仓：GIT_DIR / GIT_INDEX_FILE 一旦漏进子进程，临时仓的 `git add`
@@ -59,24 +62,28 @@ stage_uf() {
   # `--index`：判词对着**要提交的快照**，工作区里没暂存的实现不该拦人。
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
   [ -n "$staged_uf" ] || return 0
-  uf="$root/_rigcheck/dupfunc_scan.py"
+  uf="$root/_rigcheck/infrastructure/lint/dupfunc_scan.py"
+  [ -f "$uf" ] || uf="$root/infrastructure/lint/dupfunc_scan.py"
+  [ -f "$uf" ] || uf="$root/_rigcheck/dupfunc_scan.py"
   [ -f "$uf" ] || uf="$root/dupfunc_scan.py"
   [ -f "$uf" ] || return 0
-  ufdir=$(cd "$(dirname "$uf")" && pwd)
+  ufroot=$(cd "$(dirname "$uf")/../../.." && pwd)
   ufmain=""
-  [ -d "$ufdir/../docs" ] && ufmain=$(cd "$ufdir/.." && pwd)
+  [ -d "$ufroot/../docs" ] && ufmain=$(cd "$ufroot/.." && pwd)
   [ -z "$ufmain" ] && [ -d "$root/docs" ] && ufmain="$root"
   ufdoc=""
   [ -n "$ufmain" ] && for f in "$ufmain"/docs/1204-*.md; do [ -f "$f" ] && ufdoc="$f" && break; done
   if [ -n "$ufdoc" ]; then
-    (cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc" 2>&1)
+    (cd "$ufroot" && python3 "$uf" --uf-ledger check --index --doc "$ufdoc" 2>&1)
   else
-    (cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --index 2>&1)
+    (cd "$ufroot" && python3 "$uf" --uf-ledger check --index 2>&1)
   fi
 }
 
 stage_paths() {
-  tool="$root/_rigcheck/precommit_paths.py"
+  tool="$root/_rigcheck/infrastructure/ci/precommit_paths.py"
+  [ -f "$tool" ] || tool="$root/infrastructure/ci/precommit_paths.py"
+  [ -f "$tool" ] || tool="$root/_rigcheck/precommit_paths.py"
   [ -f "$tool" ] || tool="$root/precommit_paths.py"
   [ -f "$tool" ] || return 0
   python3 "$tool" "$root" 2>&1
@@ -103,7 +110,9 @@ stage_smoke() {
 
 stage_table() {
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
-  inv="$root/script_inventory.py"
+  inv="$root/_rigcheck/infrastructure/inventory/script_inventory.py"
+  [ -f "$inv" ] || inv="$root/infrastructure/inventory/script_inventory.py"
+  [ -f "$inv" ] || inv="$root/script_inventory.py"
   [ -f "$inv" ] || return 0
   if git diff --cached --no-renames --name-only --diff-filter=AD | grep -qE '\.py$' ||
      git diff --cached --name-only -- TOOL_CATALOG.txt | grep -q .; then
@@ -112,7 +121,7 @@ stage_table() {
 }
 
 stage_inventory() {
-  [ -n "$staged_add_root" ] || return 0
+  [ -n "$staged_add_tool" ] || return 0
   tool="$root/toollint.py"
   [ -f "$tool" ] || return 0
   python3 "$tool" --fast 2>&1
@@ -182,7 +191,7 @@ report_smoke() {
 report_table() {
   if [ "$(rc_of table)" -ne 0 ]; then
     printf '%s\n' "$(out_of table)" >&2
-    echo "工具目录不匹配：在工具仓运行 python script_inventory.py --write-catalog，再暂存 TOOL_CATALOG.txt。" >&2
+    echo "工具目录不匹配：在工具仓运行 python infrastructure/inventory/script_inventory.py --write-catalog，再暂存 TOOL_CATALOG.txt。" >&2
     [ "${TABLE_GATE:-1}" = "1" ] && exit 2
   fi
   return 0

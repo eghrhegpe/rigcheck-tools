@@ -259,6 +259,9 @@ def _script_refs(here: Path):
     _pd = here / "probes"
     if _pd.is_dir():
         _roots += sorted(_pd.glob("*.py"))
+    # manifest 声明的分层目录（infrastructure/…）：搬迁后的治理件同样会引用根级
+    # 公共层与彼此；漏扫会让「有引用」变成「未收编新增」或「生产扇入腰斩」。
+    _roots += registry.layered_script_paths(here)
     import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
     for p in _roots:
         if p.name == "__init__.py":
@@ -284,7 +287,7 @@ def _mentions_of(p: Path, gate_cache) -> set:
         st = None
     sig = (st.st_mtime_ns, st.st_size) if st else None
     if sig is not None:
-        hit = gate_cache.facts_get("toollint_mentions_v2", rel, sig)
+        hit = gate_cache.facts_get("toollint_mentions_v3", rel, sig)
         if hit is not None:
             return set(hit)
     t = p.read_text(encoding="utf-8", errors="replace")
@@ -294,9 +297,11 @@ def _mentions_of(p: Path, gate_cache) -> set:
     for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+(?:\(\s*)?([A-Za-z0-9_]+|\*)", t, re.M):
         mentioned.add(_m.group(1).split(".")[-1])
         mentioned.add(_m.group(2))
-    mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
+    # 字面量引用：既认根级裸名 `"x.py"`，也认分层后的相对路径 `"diagnostics/probes/x.py"`；
+    # 分层目录里搬迁后的脚本靠后者维持「有入口」口径（2026-12-19）。
+    mentioned |= set(re.findall(r'["\'](?:[A-Za-z0-9_.-]+/)*([A-Za-z0-9_]+)\.py["\']', t))
     if sig is not None:
-        gate_cache.facts_put("toollint_mentions_v2", rel, sig, sorted(mentioned))
+        gate_cache.facts_put("toollint_mentions_v3", rel, sig, sorted(mentioned))
     return mentioned
 
 
@@ -493,7 +498,7 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
         res["skipped"] = "无 run.py：冻结名单不适用于外来树"
         return res
     try:
-        from scripts_root_baseline import FROZEN
+        from infrastructure.ci.scripts_root_baseline import FROZEN
     except Exception as e:  # noqa: BLE001
         res["error"] = f"无法 import scripts_root_baseline：{e}"
         return res
@@ -567,7 +572,7 @@ def _buckets(here: Path, scripts):
 
 def _index_repair(canonical: bool) -> str:
     if canonical:
-        return "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
+        return "在工具仓跑 python3 infrastructure/inventory/script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
     return "在主仓跑 python3 _rigcheck/run.py table --write 并提交更新后的索引"
 
 
@@ -2387,7 +2392,7 @@ def check_reports_root_growth(root: Path):
     rep = reports_root(effective_tool_root(root))
     if not rep.exists():
         return None
-    import reports_root_baseline as rb
+    from infrastructure.ci import reports_root_baseline as rb
     # 点开头的仓库基建件（.gitignore 等）不算散件——账仓分家后 reports/ 自带仓库文件
     names = {p.name for p in rep.iterdir() if p.is_file() and not p.name.startswith(".")}
     # 名单缺项：**运行时产物不计**。检查脚本（v3d_check / vmode_check / vtabs_config_check /
@@ -2515,7 +2520,7 @@ def _prof_wrap() -> None:
     2026-12-13 实测账单：three_cache 14.1s / tools_registry 7.6s / blender_bypass 5.7s /
     readout_abs_paths 5.5s / blender_dep 4.3s / scan_stats 4.1s，总 90.9s。
     """
-    import toollint_rules as _tr
+    from infrastructure.lint import toollint_rules as _tr
 
     def mk(f, n):
         def wrapped(*a, **k):
@@ -2584,7 +2589,7 @@ STOCK_RULE_SPECS = (
 
 def _emit_stock_rules(here: Path, rc: int) -> int:
     """跑 STOCK_RULE_SPECS 中的规则并按其模板打印（命中新增 → rc=1）。"""
-    import toollint_rules as trules
+    from infrastructure.lint import toollint_rules as trules
     for spec in STOCK_RULE_SPECS:
         res = getattr(trules, spec["check"])(here)
         new = res.get("new") or []
@@ -3105,7 +3110,7 @@ def run(root: Path, here: Path) -> int:
     # ── 规则 18–23：R38 审计派生规则组（实现体 toollint_rules.py；存量按文件计数冻结）──
     # 为什么按「文件计数」而不是逐行白名单：行号会随无关编辑漂移，逐行名单一漂就误报
     # 「新增」；计数只拦「同一文件里这类写法又变多了」。实际 < 允许 ⇒ 提示下调名单。
-    import toollint_rules as trules
+    from infrastructure.lint import toollint_rules as trules
     import toollint_rules_baseline as trbase
     r38 = [
         ("exit-code", "SystemExit(字符串) 的退出码是 1，而 run.py 只拦 rc≥2（deliver 会假绿）",
@@ -3271,7 +3276,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
             print("   - " + s)
     print(f"toollint(fast)/stdio-guard：{len(stdio)}")
 
-    import toollint_rules as trules
+    from infrastructure.lint import toollint_rules as trules
     rules = [
         # 收敛时「删了赋值/import，留下消费」是本仓最高频的真 bug 形状（12-02 `fr`、12-09 `out`、
         # 12-11 `_stretch` / `riglib.*` 七处）。以前它只在全量 toollint 里报 15 条存量、
@@ -3495,7 +3500,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         + "".join(f"- `{n}`\n" for n in moved), encoding="utf-8")
 
     # 名单：把「有引用」的写进 FROZEN，理由随条目写
-    base = here_path = Path(__file__).resolve().parent / "reports_root_baseline.py"
+    base = here_path = Path(__file__).resolve().parent / "infrastructure" / "ci" / "reports_root_baseline.py"
     src_text = base.read_text(encoding="utf-8")
     tail = "])"
     assert src_text.rstrip().endswith(tail), "名单文件尾部不是 ])"
@@ -3535,11 +3540,11 @@ def prune_baselines(here: Path, write: bool = False) -> int:
 
     # ① 根级脚本冻结名单：文件已不在盘
     try:
-        import scripts_root_baseline as srb
+        from infrastructure.ci import scripts_root_baseline as srb
         scripts = set(_scripts(here))
         gone = sorted(set(srb.FROZEN) - scripts)
         for stem in gone:
-            edits.append((here / "scripts_root_baseline.py", None, stem, None,
+            edits.append((here / "infrastructure" / "ci" / "scripts_root_baseline.py", None, stem, None,
                           f"根级脚本已不在盘：{stem}"))
     except Exception as e:  # noqa: BLE001
         print(f"· scripts_root_baseline 跳过：{e}")
@@ -3547,7 +3552,7 @@ def prune_baselines(here: Path, write: bool = False) -> int:
     # ② 写死资产名：字面量已消失 / 次数变少
     try:
         import name_lint_baseline as nlbase
-        import toollint_rules as _tr
+        from infrastructure.lint import toollint_rules as _tr
         hits = _tr.check_hardcoded_asset_name(here)
         _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
         from collections import Counter
@@ -3562,7 +3567,7 @@ def prune_baselines(here: Path, write: bool = False) -> int:
     # ③ 静默吞异常：名单值可下调
     try:
         import toollint_rules_baseline as trb
-        import toollint_rules as _tr
+        from infrastructure.lint import toollint_rules as _tr
         hit2 = _tr.check_silent_broad_except(here)
         from collections import Counter
         per = Counter(h[0] for h in hit2)
@@ -3621,7 +3626,7 @@ TREE_RULES = [
 
 
 def _tr():
-    import toollint_rules
+    from infrastructure.lint import toollint_rules
     return toollint_rules
 
 

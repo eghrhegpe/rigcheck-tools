@@ -202,7 +202,7 @@ def _cmd_owner(here: Path, stem: str) -> str | None:
 
 def _asset_names() -> list[str]:
     try:
-        import toollint_rules
+        from infrastructure.lint import toollint_rules
         return sorted(toollint_rules.asset_names(HERE), key=len, reverse=True)
     except Exception:                       # noqa: BLE001  账仓缺失 → 判据无从谈起，不抹
         return []

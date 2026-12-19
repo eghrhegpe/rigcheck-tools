@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import reports_root_baseline as rb  # noqa: E402
+from infrastructure.ci import reports_root_baseline as rb  # noqa: E402
 import toollint  # noqa: E402
 
 

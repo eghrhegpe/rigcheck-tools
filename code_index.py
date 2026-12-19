@@ -83,6 +83,8 @@ def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
         d = here / fam
         if d.is_dir():
             _files += sorted(d.glob("*.py"))
+    import registry
+    _files += registry.layered_script_paths(here)
     for p in _files:
         if p.stem in mods:
             continue          # 根级与族级同名时以先扫到的为准（同名本身就是 dup_gate 的事）

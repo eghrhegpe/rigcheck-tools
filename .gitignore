@@ -51,6 +51,10 @@ reports/*_deform.json
 # 三仓分治（2026-12-02，docs/219 §五）：reports/ 整体升级为独立账仓（嵌套分仓，路径不变）。
 # 本库=rigcheck-tools 纯代码；账 push 到 reports/ 自己的库；料依旧不进任何库。
 reports/
+# architecture.json 的 infrastructure/reports/ 是代码层（判据账本等），不是三仓分治里的账仓；
+# 只放行 Python 源文件，产物/账料仍按上方 reports/ 规则处理。
+!infrastructure/reports/
+!infrastructure/reports/*.py
 .gate_cache/
 
 # 会话路径清单（precommit_paths.py）：一人一份、本机有效，不进库。

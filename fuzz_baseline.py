@@ -10,7 +10,7 @@
         print(f"× 输入不存在：{p}", file=sys.stderr)
         return 2
 
-清单只减不增；`python _rigcheck/fuzz_census.py --check` 会拿它比对。
+清单只减不增；`python _rigcheck/diagnostics/probes/fuzz_census.py --check` 会拿它比对。
 """
 from __future__ import annotations
 

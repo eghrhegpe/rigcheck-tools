@@ -490,7 +490,7 @@ def _render_docs_index(root: Path, truth: dict) -> str:
     搬进各篇头部后，改哪篇只改哪篇；漏写头部由 `docs_lint` 判红，缺件的后果是**这条不上索引**，
     而「未收录」本来就有双向闸拦着——不会静默消失。
     """
-    import docs_meta
+    from infrastructure.docs import docs_meta
     import registry
     entries = {}
     # 名单与头部都读 HEAD：索引是「仓库里有哪些文档」的声明，不该被本机未提交草稿改写

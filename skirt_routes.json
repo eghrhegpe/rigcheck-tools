@@ -23,7 +23,7 @@
     {
       "id": "export_glb_truncate",
       "what": "VRM/glTF 导出硬截 top-4（按权重大小，非策略选择）",
-      "tool": "export_baseline.py",
+      "tool": "tools/glb/export_baseline.py",
       "max_inf": 4,
       "readings": {"wave_fwd": 11.76, "wave_back": 12.13, "wave_alt": 14.77, "root60": 12.71},
       "verdict": "FAIL",
@@ -33,7 +33,7 @@
     {
       "id": "weights_priority_top4",
       "what": "非裙骨优先（先保 hips/spine/腿，再按大小补裙骨），EPS=0",
-      "tool": "weights_trim.py STRATEGY=priority EPS=0",
+      "tool": "tools/weight/weights_trim.py STRATEGY=priority EPS=0",
       "max_inf": 4,
       "readings": {"wave_fwd": 9.35, "wave_back": 9.01, "wave_alt": 8.71, "root60": 11.33},
       "verdict": "BEST_4INF",
@@ -43,7 +43,7 @@
     {
       "id": "weights_column",
       "what": "按列轮转（每列先取 1 个），保证 8 列都有代表",
-      "tool": "weights_trim.py STRATEGY=column",
+      "tool": "tools/weight/weights_trim.py STRATEGY=column",
       "max_inf": 4,
       "readings": {"wave_fwd": 10.04, "wave_back": 10.04, "wave_alt": 12.85, "root60": 11.33},
       "verdict": "FAIL",
@@ -53,7 +53,7 @@
     {
       "id": "weights_relax",
       "what": "priority + Gauss-Seidel 松弛 30 步（max_grad 3.2/m）",
-      "tool": "weights_trim.py STRATEGY=priority RELAX=30 GRAD=3.2",
+      "tool": "tools/weight/weights_trim.py STRATEGY=priority RELAX=30 GRAD=3.2",
       "max_inf": 4,
       "readings": {"wave_fwd": 10.49, "wave_back": 9.76, "wave_alt": 11.83, "root60": 7.69},
       "verdict": "FAIL",
@@ -63,7 +63,7 @@
     {
       "id": "lod_layers2_soft_hips",
       "what": "减层 3→2（17 骨）+ 列间软插值 + 裙腰 hips 渐变 HIPS_TOP=0.35",
-      "tool": "skirt_lod.py LAYERS=2",
+      "tool": "skirt/skirt_lod.py LAYERS=2",
       "max_inf": 4,
       "readings": {"wave_fwd": 19.81, "wave_back": 19.68, "wave_alt": 13.2, "root60": 71.88},
       "verdict": "FAIL",
@@ -73,7 +73,7 @@
     {
       "id": "lod_layers2_nohips",
       "what": "减层 2 但裙顶点 100% 归裙骨（清掉 hips）",
-      "tool": "skirt_lod.py LAYERS=2 HIPS_TOP=0",
+      "tool": "skirt/skirt_lod.py LAYERS=2 HIPS_TOP=0",
       "max_inf": 4,
       "readings": {"wave_fwd": 30.6, "wave_back": 30.4, "wave_alt": 20.35, "root60": 111.33},
       "verdict": "FAIL",
@@ -83,7 +83,7 @@
     {
       "id": "lod_layers3_hardcol",
       "what": "3 层但列硬归属（最近列）+ 三层宽核 LAYER_KERNEL=1.5",
-      "tool": "skirt_lod.py LAYERS=3 COL_MODE=hard LAYER_KERNEL=1.5",
+      "tool": "skirt/skirt_lod.py LAYERS=3 COL_MODE=hard LAYER_KERNEL=1.5",
       "max_inf": 4,
       "readings": {"wave_fwd": 38.9, "wave_back": 38.62, "wave_alt": 104.52, "root60": 71.88},
       "verdict": "FAIL",

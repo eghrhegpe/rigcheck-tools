@@ -1,7 +1,7 @@
 {
- "files": 582,
- "bytes": 6667089,
- "lines": 140895,
+ "files": 334,
+ "bytes": 5012480,
+ "lines": 102716,
  "history": [
   {
    "date": "2026-12-19",
@@ -9,6 +9,76 @@
    "bytes": 6667089,
    "lines": 140895,
    "reason": "初始基线：13 个等价性/策略探针迁入 probes/ 后冻结根目录代码体量，只减不增"
+  },
+  {
+   "files": 571,
+   "bytes": 6532298,
+   "lines": 137868,
+   "date": "2026-12-19",
+   "reason": "Phase 1: 11 个治理工具迁入 infrastructure/{lint,inventory,ci}，同步收紧根目录代码预算"
+  },
+  {
+   "files": 563,
+   "bytes": 6471844,
+   "lines": 136402,
+   "date": "2026-12-19",
+   "reason": "Phase 1 Batch 2: 8 个治理工具迁入 infrastructure/{ci,docs,lint}，继续收紧根目录代码预算"
+  },
+  {
+   "files": 562,
+   "bytes": 6442541,
+   "lines": 135818,
+   "date": "2026-12-19",
+   "reason": "Phase 1 Batch 3: precommit_paths 迁入 infrastructure/ci 并让提交闸识别声明层脚本"
+  },
+  {
+   "files": 550,
+   "bytes": 6245260,
+   "lines": 131768,
+   "date": "2026-12-19",
+   "reason": "Phase 2 收尾：剩余 12 个 P0 治理脚本迁入 infrastructure/{ci,docs,reports,lint}（根代码 562→550）"
+  },
+  {
+   "files": 505,
+   "bytes": 6004078,
+   "lines": 125947,
+   "date": "2026-12-19",
+   "reason": "Phase 3：45 个只读诊断工具迁入 diagnostics/{probes,experiment}（根代码 550→505）"
+  },
+  {
+   "files": 486,
+   "bytes": 5869140,
+   "lines": 122823,
+   "date": "2026-12-19",
+   "reason": "Phase 4: 19 个 SAFE viewer/render 工具迁入 tools/viewer，根代码 505→486"
+  },
+  {
+   "files": 465,
+   "bytes": 5751818,
+   "lines": 120040,
+   "date": "2026-12-19",
+   "reason": "Phase 5: 21 个 SAFE asset/body/glb/animation 工具迁入 tools 分层"
+  },
+  {
+   "files": 430,
+   "bytes": 5552405,
+   "lines": 115424,
+   "date": "2026-12-19",
+   "reason": "Phase 6: 35 个 SAFE geometry/gate/part 工具迁入 tools 分层；run 解析统一走 registry"
+  },
+  {
+   "files": 347,
+   "bytes": 5106147,
+   "lines": 104848,
+   "date": "2026-12-19",
+   "reason": "Phase 7: 83 个 SAFE rig/weight/uv 工具迁入 tools 分层"
+  },
+  {
+   "files": 334,
+   "bytes": 5012480,
+   "lines": 102716,
+   "date": "2026-12-19",
+   "reason": "Phase 8: 13 个 SAFE binding 工具迁入 workflows/binding"
   }
  ]
 }

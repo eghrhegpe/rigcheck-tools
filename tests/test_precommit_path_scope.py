@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import precommit_paths as P  # noqa: E402
+from infrastructure.ci import precommit_paths as P  # noqa: E402
 
 GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
             "GIT_COMMON_DIR", "GIT_PREFIX", "SKIP_PRECOMMIT", "PRECOMMIT_SESSION")
@@ -95,7 +95,7 @@ class PathScope(TempRepo):
         code = (
             "import sys;"
             "sys.path.insert(0, %r);"
-            "import precommit_paths as p;"
+            "from infrastructure.ci import precommit_paths as p;"
             "paths = p.staged_paths(%r);"
             "assert %r in paths, paths"
             % (str(HERE), self.repo, name)
@@ -235,7 +235,7 @@ class RealCommitSweep(TempRepo):
     def _install_hook(self):
         hook = Path(self.repo, ".git", "hooks", "pre-commit")
         hook.write_text('#!/bin/sh\nexec "%s" "%s" "%s"\n'
-                        % (sys.executable, HERE / "precommit_paths.py",
+                        % (sys.executable, HERE / "infrastructure" / "ci" / "precommit_paths.py",
                            subprocess.run(["git", "-C", self.repo, "rev-parse", "--show-toplevel"],
                                           capture_output=True, text=True, encoding="utf-8",
                                           errors="replace", check=True).stdout.strip()),

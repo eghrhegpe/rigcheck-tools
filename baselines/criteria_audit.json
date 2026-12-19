@@ -6,27 +6,24 @@
   "anim/anim_min.py": [
    291
   ],
-  "asset_precheck.py": [
-   84
+  "asset/asset_precheck.py": [
+   86
   ],
   "assets_purity_gate.py": [
    146
   ],
-  "attach_mat.py": [
-   88
-  ],
   "bind/bind_flow.py": [
-   143
+   166
   ],
   "bind/bind_gate.py": [
-   156,
-   1193
+   178,
+   1231
   ],
   "body/body_metrics.py": [
-   223
+   224
   ],
-  "calib_pen.py": [
-   112
+  "chain/chain_gate.py": [
+   386
   ],
   "composite_verdict.py": [
    94
@@ -37,23 +34,17 @@
   "eye_island_probe.py": [
    201
   ],
-  "eye_ruler.py": [
-   166
-  ],
   "finger_count.py": [
    122
   ],
   "flowcheck.py": [
    261
   ],
-  "geodesic_bind.py": [
-   388
-  ],
   "glb/glb_morph_peek.py": [
    162
   ],
   "glb/glb_uv_peek.py": [
-   214
+   216
   ],
   "intake_watch.py": [
    98
@@ -62,19 +53,19 @@
    78
   ],
   "multipart_audit.py": [
-   141
+   125
   ],
   "part/part_adjudicate.py": [
-   462
+   458
   ],
   "part/part_peek.py": [
-   207
+   208
   ],
   "part/part_suite.py": [
    438
   ],
-  "postbind_suite.py": [
-   71
+  "pen/pen_calib.py": [
+   115
   ],
   "probes/probe_b15_helpers.py": [
    65,
@@ -85,27 +76,39 @@
    154
   ],
   "run.py": [
-   1905
-  ],
-  "semantic_bind_audit.py": [
-   31
+   1885
   ],
   "sheet.py": [
-   497
+   496
   ],
   "shot/shot_ssim.py": [
    149
   ],
+  "tools/gate/semantic_bind_audit.py": [
+   31
+  ],
+  "tools/uv/postbind_suite.py": [
+   71
+  ],
+  "tools/viewer/eye_ruler.py": [
+   171
+  ],
   "uv/uv_semantic_check.py": [
-   178,
-   221,
-   222
+   185,
+   228,
+   229
   ],
   "uv/uv_verdict.py": [
-   177
+   178
   ],
   "vmode_check.py": [
    120
+  ],
+  "weight/weight_geodesic_bind.py": [
+   388
+  ],
+  "workflows/binding/attach_mat.py": [
+   88
   ]
  },
  "total": 40

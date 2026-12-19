@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import toollint as T          # noqa: E402
-import toollint_rules as R    # noqa: E402
+from infrastructure.lint import toollint_rules as R    # noqa: E402
 
 
 class BpyCache(unittest.TestCase):

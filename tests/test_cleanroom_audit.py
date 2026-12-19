@@ -16,7 +16,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import cleanroom_audit as cr  # noqa: E402
+from infrastructure.ci import cleanroom_audit as cr  # noqa: E402
 
 
 class DepsDeclarationTest(unittest.TestCase):

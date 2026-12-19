@@ -364,7 +364,7 @@ def run_case(c: dict, fn_obj=None, env: dict | None = None) -> dict:
         out["ok"] = True
         return out
 
-    import toollint_rules as R
+    from infrastructure.lint import toollint_rules as R
     fn = fn_obj if fn_obj is not None else getattr(R, c["fn"], None)
     if fn is None:
         out["detail"] = f"toollint_rules 里没有 {c['fn']}"

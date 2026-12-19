@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import script_inventory as si  # noqa: E402
+from infrastructure.inventory import script_inventory as si  # noqa: E402
 
 
 def build(tmp):

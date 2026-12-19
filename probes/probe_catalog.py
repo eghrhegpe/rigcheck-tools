@@ -134,7 +134,7 @@ def abs_path_literal(p: Path):
 
 def open_without_with(p: Path):
     """口径单源：AST 判据在 toollint_rules.open_without_with（规则 26），这里只做转发。"""
-    import toollint_rules as _tr
+    from infrastructure.lint import toollint_rules as _tr
     return _tr.open_without_with(p.parent, only={p.name})
 
 

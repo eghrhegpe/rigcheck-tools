@@ -75,7 +75,7 @@ if not XSIGN:
     gi_foot = {g.index for g in mesh.vertex_groups if g.name == f"DEF-foot.{SIDE}"}
     fv = [v for v in me.vertices
           if any(g.group in gi_foot and g.weight > 0.5 for g in v.groups)]
-    import strain_pick
+    from pose import pose_strain_pick as strain_pick
     picked = strain_pick.pick_xsign(xs, [v.index for v in fv])
     XSIGN = picked["xsign"]
     if XSIGN is None:

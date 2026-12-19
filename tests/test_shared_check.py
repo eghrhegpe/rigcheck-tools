@@ -13,7 +13,7 @@ import tempfile
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import shared_check as SC
+from tools.gate import shared_check as SC
 
 
 def t_all_core_paths_resolve():

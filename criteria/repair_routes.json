@@ -15,7 +15,7 @@
     "id": "skirt.drag.refill",
     "family": "weight_cleanup",
     "action": {
-     "tool": "fix_weights.py"
+     "tool": "tools/weight/fix_weights.py"
     },
     "why": "平滑没能收住的漏权重，按邻域重填"
    }
@@ -43,7 +43,7 @@
     "id": "skirt.tear.islands",
     "family": "geometry",
     "action": {
-     "tool": "fix_tiny_islands.py"
+     "tool": "tools/geometry/fix_tiny_islands.py"
     },
     "why": "撕多半从小岛/碎面起：先焊掉独立小岛再谈权重"
    },
@@ -97,7 +97,7 @@
     "id": "bind.zero.refill",
     "family": "weight_cleanup",
     "action": {
-     "tool": "fix_weights.py"
+     "tool": "tools/weight/fix_weights.py"
     },
     "why": "零权重顶点会被甩到原点：按最近骨/邻域补"
    },
@@ -143,7 +143,7 @@
     "id": "anim.constant.mode",
     "family": "anim_mode",
     "action": {
-     "tool": "fix_anim_modes.py"
+     "tool": "tools/animation/fix_anim_modes.py"
     },
     "why": "≤2 帧常量动作：欧拉骨上四元数键被静默忽略，重设 rotation_mode 再导出（docs/133）"
    }
@@ -172,7 +172,7 @@
     "id": "bind.STRETCH.evidence",
     "family": "diagnose",
     "action": {
-     "tool": "edge_weights.py"
+     "tool": "tools/weight/edge_weights.py"
     },
     "why": "先取证：超线边两端的权重构成，区分硬跳变与梯度，再谈改不改"
    },
