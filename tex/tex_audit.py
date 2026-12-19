@@ -678,7 +678,35 @@ def audit_root(root: Path, only=None):
                 c = r["code"].lower()
                 summary[{"no_texture": "no_texture", "incomplete": "incomplete",
                          "version_mismatch": "version_mismatch"}[c]].append(key)
-    return {"rev": REV, "root": repo_rel(root), "assets": assets, "summary": summary}
+    return {"rev": REV, "root": repo_rel(root), "scope": "filtered" if only else "full",
+            "assets": assets, "summary": summary}
+
+
+def report_red_keys(doc, root):
+    """仅可比较同资产根、同判据版本的全量审计。"""
+    if (doc["root"] != repo_rel(root) or doc["rev"] != REV or doc["scope"] != "full"):
+        raise ValueError("资产根、判据版本或审计范围不符")
+    assets = doc["assets"]
+    if not isinstance(assets, list) or any(not isinstance(a["outfits"], list) for a in assets):
+        raise ValueError("审计明细不是资产/服装列表")
+    keys = set()
+    outfits = red_outfits = 0
+    for asset in assets:
+        for outfit in asset["outfits"]:
+            outfits += 1
+            red = outfit["red"]
+            if (not isinstance(red, list) or outfit["status"] not in ("OK", "YELLOW", "RED")
+                    or bool(red) != (outfit["status"] == "RED")):
+                raise ValueError("服装红项不完整")
+            red_outfits += bool(red)
+            for issue in red:
+                key = (asset["asset"], outfit["outfit"], issue["code"])
+                if not all(isinstance(k, str) and k.strip() for k in key):
+                    raise ValueError("红项缺资产、服装或判词")
+                keys.add(key)
+    if doc["summary"]["outfits"] != outfits or doc["summary"]["RED"] != red_outfits:
+        raise ValueError("审计总计与明细不符")
+    return keys
 
 
 def _flag_msg(flag, pack):

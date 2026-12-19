@@ -20,6 +20,7 @@ import sys
 import tempfile
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "_rigcheck"))
@@ -70,7 +71,29 @@ def _write_glb(path: Path, side=2048, channels=3):
     path.write_bytes(out)
 
 
+def _test_generation_index():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        asset = root / "A"
+        partial, bare, complete = [asset / name / "生成源（tripo3d-p2）" for name in ("partial", "bare", "complete")]
+        for i, chan in enumerate(CH):
+            _write_png(partial / ("partial-x" if i < 2 else "partial-y") / f"x-v1_{chan}.png")
+            _write_png(complete / "loose" / f"x-v1_{chan}.png")
+        for gen in (partial, bare, complete):
+            _write_glb(gen / "source.glb")
+        count = sum(len(N.collect(gen.parent)[0]) for gen in (partial, bare, complete))
+        with patch.object(N, "_生成源_ancestor", wraps=N._生成源_ancestor) as ancestor, \
+                patch.object(N, "_glb_mime", wraps=N._glb_mime) as mime:
+            plan = N.plan_root(root)
+        extracts = [x for x in plan["ops"] if x["kind"] == "extract"]
+        assert len(extracts) == 4 and {x["src"] for x in extracts} == {str(bare / "source.glb")}, extracts
+        assert {x["chan"] for x in extracts} == set(CH)
+        assert {Path(c.args[0]).parent for c in mime.call_args_list} == {partial, bare}
+        assert ancestor.call_count == count, (ancestor.call_count, count)
+
+
 def main() -> int:
+    _test_generation_index()
     bad = []
 
     def check(cond: bool, msg: str) -> None:

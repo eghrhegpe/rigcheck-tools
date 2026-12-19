@@ -202,6 +202,7 @@ def _plan_file(old: Path, base: str, chan: str, target_dir: Path, used: set, ext
 
 def plan_root(root: Path, only=None):
     ops, warnings = [], []
+    planned_dirs, moves = set(), {}
     for asset in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if only and asset.name not in only:
             continue
@@ -210,32 +211,28 @@ def plan_root(root: Path, only=None):
                    if d.is_dir() and not d.name.startswith(".") and d.name not in ("参考图", "设定集", "选稿池")]
         for outfit in outfits:
             packs, mtls = collect(outfit)
-            used = set()
-            loose_gens = {_生成源_ancestor(pk["dir"]) for pk in packs
-                          if pk.get("glb") is None and len(pk["files"]) >= 4}
-            loose_gens.discard(None)
-            for pack in packs:
+            used, start = set(), len(ops)
+            located = [(pk, _生成源_ancestor(pk["dir"])) for pk in packs]
+            covered_by_gen, loose_gens = {}, set()
+            for pack, gen in located:
+                if gen is not None and pack.get("glb") is None:
+                    covered_by_gen.setdefault(gen, set()).update(pack["files"])
+                    if len(pack["files"]) >= 4:
+                        loose_gens.add(gen)  # 只有单个完整散图包才跳过整份 GLB
+            for pack, gen in located:
                 prefix, label = _label(pack, f"{short}-{outfit.name}")
-                if pack.get("glb") is not None:
-                    root_src = pack["dir"]
-                else:
-                    root_src = pack["dir"]
-                gen = _生成源_ancestor(root_src)
                 if gen is None:
-                    warnings.append(f"{asset.name}/{outfit.name}: 找不到 生成源 祖先（{root_src}）")
+                    warnings.append(f"{asset.name}/{outfit.name}: 找不到 生成源 祖先（{pack['dir']}）")
                     continue
                 tdir = gen / f"{prefix}（{label}）"
-                if tdir != pack["dir"] and not tdir.exists() and not any(
-                        o["kind"] == "mkdir" and o["dst"] == str(tdir) for o in ops):
+                if tdir != pack["dir"] and tdir not in planned_dirs and not tdir.exists():
+                    planned_dirs.add(tdir)
                     ops.append({"kind": "mkdir", "dst": str(tdir), "why": f"{prefix}（{label}）"})
                 if pack.get("glb") is not None:
-                    if _生成源_ancestor(pack["dir"]) in loose_gens:
+                    if gen in loose_gens:
                         continue        # 同源已有四通道散图，抽出来只会多一份同名件
                     # 同源散图已经覆盖的通道不重复抽；单通道 glb 在别处没有散图时照样要抽
-                    covered = set()
-                    for pk in packs:
-                        if pk.get("glb") is None and _生成源_ancestor(pk["dir"]) == gen:
-                            covered |= set(pk["files"])
+                    covered = covered_by_gen.get(gen, ())
                     gmime = _glb_mime(pack["glb"])
                     for chan, sz in pack["glb_chans"].items():
                         if chan in covered:
@@ -261,8 +258,8 @@ def plan_root(root: Path, only=None):
                         ops.append({"kind": "move", "src": str(old), "dst": str(dst), "chan": chan,
                                     "why": f"{chan} → {tdir.name}"})
             # mtl 改写：只要它引用的图被搬/改名，就重写相对路径
-            moves = {Path(o["src"]).resolve(): Path(o["dst"]).resolve()
-                     for o in ops if o["kind"] in ("move", "extract") and "src" in o}
+            moves.update((Path(o["src"]).resolve(), Path(o["dst"]).resolve())
+                         for o in ops[start:] if o["kind"] in ("move", "extract"))
             for m in mtls:
                 refs = T.parse_mtl(m)
                 hits = {chan: info for chan, info in refs.items()

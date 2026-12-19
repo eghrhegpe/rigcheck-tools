@@ -4766,7 +4766,7 @@ def cmd_assetgate(a) -> int:
       BLOCK  贴图布局违规、工具台账红、结论台账错 —— 都是「这次改动造成的」
       WARN   贴图审计的既有红项；只有**新增**红项才升级 BLOCK
     """
-    import subprocess, sys as _sys
+    from tex.tex_audit import report_red_keys
     ok, blocks, warns = True, [], []
 
     def _run(label, argv, timeout=900):
@@ -4806,44 +4806,42 @@ def cmd_assetgate(a) -> int:
     else:
         print("[PASS] claim_ledger")
 
-    # 4) 贴图审计：只把「新增红项」当阻断
-    prev = set()
-    prev_file = here / "reports" / "texture" / "textures.json"
-    if prev_file.exists():
-        try:
-            import json as _json
-            d = read_json(prev_file)
-            for as_ in d.get("assets", []):
-                for o in as_.get("outfits", []):
-                    for r_ in o.get("red", []):
-                        prev.add((as_["asset"], o["outfit"], r_["code"]))
-        except Exception:
-            prev = set()
-    rc, out = _run("texaudit", py_argv(here / _script("tex_audit"),
-                                       "--root", root / "rigcheck-assets", "--quiet",
-                                       "--json", here / "reports" / "texture" / "textures.json"))
-    cur = set()
+    # 4) 补证与审批分开：扫描不能改写用于判断历史红项的基线。
+    assets = root / "rigcheck-assets"
+    baseline = here / "reports" / "texture" / "textures.json"
     try:
-        import json as _json
-        d = read_json(prev_file)
-        for as_ in d.get("assets", []):
-            for o in as_.get("outfits", []):
-                for r_ in o.get("red", []):
-                    cur.add((as_["asset"], o["outfit"], r_["code"]))
-    except Exception:
-        cur = set()
-    new_reds = sorted(cur - prev)
-    kept = sorted(cur & prev)
-    if new_reds:
+        prev = report_red_keys(read_json(baseline), assets)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        prev = None
+        print(f"[WARN] texaudit 没有可用历史基线：{exc}")
+    try:
+        with tempfile.TemporaryDirectory(prefix="assetgate-") as scratch:
+            receipt = Path(scratch) / "texture.json"
+            rc, out = _run("texaudit", py_argv(here / _script("tex_audit"), "--root", assets,
+                                               "--quiet", "--json", receipt))
+            if rc not in (0, 1):
+                raise ValueError(f"rc={rc}：{out.strip()}")
+            cur = report_red_keys(read_json(receipt), assets)
+            if rc != int(bool(cur)):
+                raise ValueError(f"rc={rc} 与报告红项不符")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
         ok = False
-        blocks.append(("texaudit", f"新增红项 {len(new_reds)}"))
-        print(f"[FAIL] texaudit  新增红项 {len(new_reds)}：")
-        for t in new_reds:
-            print("       " + " / ".join(t))
+        blocks.append(("texaudit", "本轮贴图审计未验证"))
+        print(f"[FAIL] texaudit 未验证：{exc}")
     else:
-        print(f"[PASS] texaudit  既有红项 {len(kept)} 条（记着不阻断）")
-    if kept:
-        warns.append(("texaudit", f"既有红项 {len(kept)} 条"))
+        new = sorted(cur - (prev or set()))
+        kept = len(cur & (prev or set()))
+        if new:
+            ok = False
+            label = "新增红项" if prev is not None else "无历史依据的红项"
+            blocks.append(("texaudit", f"{label} {len(new)}"))
+            print(f"[FAIL] texaudit  {label} {len(new)}：")
+            for key in new:
+                print("       " + " / ".join(key))
+        else:
+            print(f"[PASS] texaudit  既有红项 {kept} 条（记着不阻断）")
+        if kept:
+            warns.append(("texaudit", f"既有红项 {kept} 条"))
 
     print("-" * 30)
     if ok:
