@@ -282,7 +282,7 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
         return False, ""
     if not any(p.endswith((".md", ".markdown")) for p in cached):
         return False, ""
-    tool = os.path.join(repo, "_rigcheck", "term_lint.py")
+    tool = os.path.join(repo, "_rigcheck", "infrastructure", "lint", "term_lint.py")
     if not os.path.exists(tool):
         return False, ""
     r = run_capture(py_argv(tool, repo, "--staged"), cwd=repo)

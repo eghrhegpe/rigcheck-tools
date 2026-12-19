@@ -1,7 +1,7 @@
 {
- "files": 571,
- "bytes": 6532298,
- "lines": 137868,
+ "files": 563,
+ "bytes": 6471844,
+ "lines": 136402,
  "history": [
   {
    "date": "2026-12-19",
@@ -16,6 +16,13 @@
    "lines": 137868,
    "date": "2026-12-19",
    "reason": "Phase 1: 11 个治理工具迁入 infrastructure/{lint,inventory,ci}，同步收紧根目录代码预算"
+  },
+  {
+   "files": 563,
+   "bytes": 6471844,
+   "lines": 136402,
+   "date": "2026-12-19",
+   "reason": "Phase 1 Batch 2: 8 个治理工具迁入 infrastructure/{ci,docs,lint}，继续收紧根目录代码预算"
   }
  ]
 }

@@ -737,7 +737,7 @@ def apply(T):
                               "entry": "raw",
                               "purpose": "查看器注释体量体检：按文件量注释字数/均长/编号引用，给文本预算一个可复算的口径"}
 
-    T["comment_prune_py"] = {"file": "comment_prune_py.py", "runner": "py", "digest": None,
+    T["comment_prune_py"] = {"file": "infrastructure/lint/comment_prune_py.py", "runner": "py", "digest": None,
                                 "entry": "raw",
                                 "purpose": "Python 注释预算：docstring 只留第一句、整行 # 删掉（指令行保留），只动文本不动代码"}
 
@@ -1458,10 +1458,10 @@ def apply(T):
         "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测（默认 all_cross 候选 + buried_gt/buried_delta_gt 去重埋点）、落 screen.csv+screen.json；不表 pass/fail",
     }
     T["devcheck"] = {
-        "file": "devcheck.py", "runner": "python", "entry": "raw", "digest": None,
+        "file": "infrastructure/ci/devcheck.py", "runner": "python", "entry": "raw", "digest": None,
         "purpose": "开发环境只读预检：按试用、工具开发、全资产列出缺项；资产档回报六仓提交和 Blender 版本。",
     }
-    T["doc_scale"] = {"file": "doc_scale.py", "runner": "py", "digest": None, "entry": "raw",
+    T["doc_scale"] = {"file": "infrastructure/docs/doc_scale.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "文档规模预算：docs+skills 总行数/现役行数只减不增棘轮，超基线退 1；--write-baseline 重冻"}
     T["face_probe"] = {
         "file": "face_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1524,7 +1524,7 @@ def apply(T):
         "file": "si_split.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 g1gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
     }
-    T["term_lint"] = {"file": "term_lint.py", "runner": "py", "digest": None, "entry": "raw",
+    T["term_lint"] = {"file": "infrastructure/lint/term_lint.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "术语歧义 lint：裸「岛」/裸「canonical」/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"}
     T["uv_fill_audit"] = {
         "file": "uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",

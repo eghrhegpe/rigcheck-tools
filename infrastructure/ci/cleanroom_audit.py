@@ -29,7 +29,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
 
 import argparse
@@ -42,7 +42,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 BASE = HERE / "baselines" / "cleanroom.json"
 
 SKIP_PARTS = {"reports", "__pycache__", ".git", ".work", "archive", "vendor", "node_modules"}

@@ -46,8 +46,8 @@ else
   run_gate infrastructure/lint/dupfunc_scan.py --uf-ledger check --index
 fi
 # 术语歧义（全量棘轮，~0.2s）：只判工具仓自己的 .md；主仓文档由主仓的 pre-push 判。
-if [ -f "$root/term_lint.py" ]; then
-  run_gate term_lint.py "$root"
+if [ -f "$root/infrastructure/lint/term_lint.py" ]; then
+  run_gate infrastructure/lint/term_lint.py "$root"
 fi
 
 tool="$root/_rigcheck/toollint.py"

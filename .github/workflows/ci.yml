@@ -141,7 +141,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/rigcheck-venv"
           py="$RUNNER_TEMP/rigcheck-venv/bin/python"
-          "$py" main/_rigcheck/devcheck.py tools --install
+          "$py" main/_rigcheck/infrastructure/ci/devcheck.py tools --install
           "$py" main/_rigcheck/tests/test_devcheck.py
           echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
 
@@ -285,7 +285,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/term_lint.py main 2>&1 | tee /tmp/term_lint.log
+          python main/_rigcheck/infrastructure/lint/term_lint.py main 2>&1 | tee /tmp/term_lint.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::term_lint rc=$rc（新增歧义术语；引用旧词用「」/反引号包起来）："
@@ -298,7 +298,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
+          python main/_rigcheck/infrastructure/docs/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::doc_scale 超预算（删/归档，或写明理由重冻：python _rigcheck/doc_scale.py main --write-baseline）："
@@ -362,7 +362,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
+          python main/_rigcheck/infrastructure/ci/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^×|^   - ' /tmp/clean.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -390,7 +390,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
+          python main/_rigcheck/infrastructure/ci/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^  × FAIL' /tmp/ism.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -814,5 +814,5 @@ jobs:
           exit 1
 
       - name: 单仓试用预检（与本地同一入口）
-        run: python devcheck.py demo
+        run: python infrastructure/ci/devcheck.py demo
         working-directory: rigcheck

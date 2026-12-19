@@ -7,6 +7,8 @@
   3) 基线 JSON / 测试源码里没有该旧路径引用
 """
 import argparse, json, re
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from pathlib import Path
 from shot.shot_audit import _load
 import paths
@@ -23,7 +25,7 @@ def _refs(reports: Path):
                 sd = e.get("shots_dir") or ""
                 if "visual_proof" in sd:
                     names.add(Path(sd).name)
-    for p in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
+    for p in sorted((Path(__file__).resolve().parents[2] / "tests").glob("test_*.py")):
         for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
             if "visual_proof" not in line:
                 continue

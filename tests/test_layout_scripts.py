@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from PIL import Image
 from shot.shot_audit import audit_root
-import prune_compat_links as P
+from infrastructure.ci import prune_compat_links as P
 
 
 def _png(p): Image.new("RGB", (8, 8), "gray").save(p)

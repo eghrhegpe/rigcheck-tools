@@ -81,8 +81,8 @@ class ExitCliUnit(unittest.TestCase):
 
 class CliBadArg(unittest.TestCase):
     CASES = [
-        "claim_scope.py",       # __main__ 里 sys.exit(main(...))
-        "comment_prune_py.py",  # 裸 main()
+        "infrastructure/docs/claim_scope.py",       # __main__ 里 sys.exit(main(...))
+        "infrastructure/lint/comment_prune_py.py",  # 裸 main()
         "suspect_render.py",    # 单引号 __main__
         "uv_topology.py",       # 自带 BrokenPipeError 分支
         "xatlas_pack.py",       # 顶层直写、无 __main__（本轮重构出 main）

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import devcheck as D
+from infrastructure.ci import devcheck as D
 import blender_path as BP
 
 
@@ -79,7 +79,7 @@ class DevcheckTests(unittest.TestCase):
         self.assertEqual(demo[-2:], ["-e", str(D.TOOLS)])
 
     def test_bootstrap_starts_without_third_party_packages(self):
-        p = subprocess.run([sys.executable, "-S", str(D.TOOLS / "devcheck.py"), "--help"],
+        p = subprocess.run([sys.executable, "-S", str(D.TOOLS / "infrastructure" / "ci" / "devcheck.py"), "--help"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("--install", p.stdout)

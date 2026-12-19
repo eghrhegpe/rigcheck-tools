@@ -9,6 +9,8 @@
 只动注释，不动代码。用法：
     python _rigcheck/comment_prune_py.py _rigcheck/viewer_serve.py --module-doc "一句话" [--write]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import ast

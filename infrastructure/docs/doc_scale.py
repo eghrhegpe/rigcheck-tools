@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
 from proc_io import read_json_dict, write_json  # noqa: E402

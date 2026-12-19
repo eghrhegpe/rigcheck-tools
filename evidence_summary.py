@@ -93,7 +93,7 @@ def _threshold_literal_total():
 
 def _cleanroom_open() -> int:
     try:
-        import cleanroom_audit as ca
+        from infrastructure.ci import cleanroom_audit as ca
         ev = ca.evaluate(HERE)
         return len(ev["deps"]) + len(ev["new_bare"]) + len(ev["untracked"])
     except Exception:  # noqa: BLE001

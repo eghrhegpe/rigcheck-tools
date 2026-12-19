@@ -115,7 +115,8 @@ with tempfile.TemporaryDirectory() as td:
     import shutil
     os.makedirs(os.path.join(repo, "_rigcheck"), exist_ok=True)
     src_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    shutil.copy(os.path.join(src_dir, "term_lint.py"), os.path.join(repo, "_rigcheck", "term_lint.py"))
+    os.makedirs(os.path.join(repo, "_rigcheck", "infrastructure", "lint"), exist_ok=True)
+    shutil.copy(os.path.join(src_dir, "infrastructure", "lint", "term_lint.py"), os.path.join(repo, "_rigcheck", "infrastructure", "lint", "term_lint.py"))
     shutil.copy(os.path.join(src_dir, "proc_io.py"), os.path.join(repo, "_rigcheck", "proc_io.py"))
     os.makedirs(os.path.join(repo, "_rigcheck", "core"), exist_ok=True)
     shutil.copy(

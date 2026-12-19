@@ -104,17 +104,17 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 
 | 我要做什么 | 启动前跑什么 |
 |---|---|
-| 单仓试用 | `python devcheck.py demo`：公开样例与打包 |
-| 改工具并跑专项 | 虚拟环境的 Python 跑 `devcheck.py tools --install`：安装并校验开发依赖、检查完整注册表；和 CI 同入口 |
-| 跨仓跑真实资产 | 六仓按 REPO_MAP 选 A 或 B，然后跑 `python devcheck.py assets`：另核独立仓、模型字节和实际选中的 Blender 5.2+ 可执行文件 |
+| 单仓试用 | `python infrastructure/ci/devcheck.py demo`：公开样例与打包 |
+| 改工具并跑专项 | 虚拟环境的 Python 跑 `infrastructure/ci/devcheck.py tools --install`：安装并校验开发依赖、检查完整注册表；和 CI 同入口 |
+| 跨仓跑真实资产 | 六仓按 REPO_MAP 选 A 或 B，然后跑 `python infrastructure/ci/devcheck.py assets`：另核独立仓、模型字节和实际选中的 Blender 5.2+ 可执行文件 |
 
 `--install` 必须用已创建的虚拟环境解释器（`python -m venv .venv`，再用 `.venv/bin/python`；
 Windows 用 `.venv\Scripts\python.exe`）。它不安装系统软件或下载模型。装了兼容 Blender 后可用
 `RIGCHECK_BLENDER` 指定；也可将官方便携版解压到主仓 `.rigcheck-runtime/blender-版本-平台/`。
 显式路径不合格会拒绝；自动查找会跳过旧版。预检和 `run.py` 的资产命令用同一选择器。
 
-复现交给下一台机器时，用 `python devcheck.py assets --json > workspace.json` 保存六仓 HEAD；
-换机检出相同提交后用 `python devcheck.py assets --expect workspace.json` 拒绝缺仓、SHA 漂移或脏树。
+复现交给下一台机器时，用 `python infrastructure/ci/devcheck.py assets --json > workspace.json` 保存六仓 HEAD；
+换机检出相同提交后用 `python infrastructure/ci/devcheck.py assets --expect workspace.json` 拒绝缺仓、SHA 漂移或脏树。
 这不是整仓质量验收，后续仍按需要跑 `doctor` 或资产闸门。`bpy` 环境能读工程并不代表 `blender -b` 可执行文件到位。
 
 ### 跑整仓（需要资源区或成品区仓）

@@ -1,7 +1,7 @@
 """本地和 CI 共用的只读开发环境预检。默认只报告；显式 --install 只安装到所选虚拟环境。"""
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import argparse
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from blender_path import asset_runtime
 
-TOOLS = Path(__file__).resolve().parent
+TOOLS = Path(__file__).resolve().parents[2]
 PROFILES = ("demo", "tools", "assets")
 
 

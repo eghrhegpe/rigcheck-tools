@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import term_lint  # noqa: E402
+from infrastructure.lint import term_lint  # noqa: E402
 
 
 def _git(cwd, *args, env=None):
