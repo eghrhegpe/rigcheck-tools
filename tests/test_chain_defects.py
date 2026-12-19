@@ -231,6 +231,49 @@ class TestScopeContract(unittest.TestCase):
         np.testing.assert_allclose(segs_w[0][1], [10.0, 0.0, 0.0])
 
 
+class TestJointBandGeometry(unittest.TestCase):
+    def test_deep_bent_joint_band_includes_surface_not_point_sphere(self):
+        # 弯 90° 关节：父段 (0,0,0)->(100,0,0)，子段 (100,0,0)->(100,100,0)，单位 mm
+        ha, ta, hb, tb = (0, 0, 0), (100, 0, 0), (100, 0, 0), (100, 100, 0)
+        live_pts = [(100, y, 40) for y in (0, 30, 60, 90)] + [(100, y, -40) for y in (0, 30, 60, 90)]
+        probes = [(120, 5, 30), (100, 0, 200), (120, 20, 0), (95, 0, 30)]
+        P = np.array(live_pts + probes, dtype=float)
+        live = np.zeros(len(P), dtype=bool)
+        live[:len(live_pts)] = True
+        mask, R = CC.joint_band(P, ha, ta, hb, tb, live, 10.0)
+        self.assertAlmostEqual(R, 46.0, places=3)          # 40 * 1.15
+        i = len(live_pts)
+        # 皮肤点距关节点 36mm（旧关节球会漏）：弧长 ~0/5mm、径向 30~36mm ≤46 → 带内
+        self.assertTrue(mask[i])
+        # 同高但径向 200mm 的另一条腿/别处 → 径向 R 排除
+        self.assertFalse(mask[i + 1])
+        # 弧长 20mm 超出 band → 排除
+        self.assertFalse(mask[i + 2])
+        # 父段一侧弧长 -5mm → 带内
+        self.assertTrue(mask[i + 3])
+
+    def test_joint_band_empty_live_fallback_radius(self):
+        P = np.array([[100.0, 0.0, 30.0], [100.0, 0.0, 200.0]])
+        mask, R = CC.joint_band(P, (0, 0, 0), (100, 0, 0), (100, 0, 0), (100, 100, 0),
+                                np.zeros(2, dtype=bool), 10.0)
+        self.assertEqual(R, 40.0)                          # 空 live 退回 4×band
+        self.assertTrue(mask[0])
+        self.assertFalse(mask[1])
+
+
+# 关节带的纯几何实现在 chain_common.joint_band；cov 已改用它。
+
+
+class TestScanSeverity(unittest.TestCase):
+    def test_unbalanced_is_warn_not_hard_fail(self):
+        out = {"sides": {"L": {"shin": {"verdict": "CHAIN_UNBALANCED", "why": "x"},
+                               "toe": {"verdict": "CHAIN_ABSENT", "why": "y"}},
+                         "R": {"foot": {"verdict": "CHAIN_OK", "why": ""}}}}
+        bad, warn = S.summarize(out)
+        self.assertEqual([x[:3] for x in bad], [("L", "toe", "CHAIN_ABSENT")])
+        self.assertEqual([x[:3] for x in warn], [("L", "shin", "CHAIN_UNBALANCED")])
+
+
 class TestMutationContract(unittest.TestCase):
     def test_live_closure_keeps_zero_weight_ancestors(self):
         names = ["h01_1", "h01_2", "h01_3"]

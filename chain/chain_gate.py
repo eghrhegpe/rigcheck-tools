@@ -53,6 +53,7 @@ from riglib import pick_arm_by_meshes  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
 from proc_io import write_json  # noqa: E402
+from chain import chain_common as CC  # noqa: E402
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]
@@ -75,8 +76,8 @@ def parse_argv():
 
 
 def meshes_of(arm, classes=("skin",)):
-    return [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
-            and ps.klass(m.name) in classes]
+    """挂到 arm 的受测网格：统一走 chain_common.bound_meshes（parent==arm 或 Armature 修改器指向 arm）。"""
+    return [m for m in CC.bound_meshes(arm) if ps.klass(m.name) in classes]
 
 
 apply_chain = riglib.apply_chain
@@ -289,7 +290,7 @@ def main():
         out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
         write_json(out, {"asset": o["asset"], "mode": o["mode"], "joints": o["joints"],
                          "influences": o["influences"], "rows": [], "parts": [], "glb": glb_rep,
-                         "seam_status": "no_mesh", "limit": o["limit"],
+                         "classes_present": [], "seam_status": "no_mesh", "limit": o["limit"],
                          "verdict": "FAIL NO_EVIDENCE"}, indent=1)
         return 2
 

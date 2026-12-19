@@ -182,6 +182,48 @@ def weight_matrix_multi(meshes):
     return names, Wc
 
 
+def seg_project(P, h, t):
+    """点到骨段的投影：返回 (dist, u, L)，u∈[0,1] 为最近点在段上的参数，L 为段长（与 P 同单位）。"""
+    P = np.asarray(P, dtype=np.float64)
+    h = np.asarray(h, dtype=np.float64)
+    t = np.asarray(t, dtype=np.float64)
+    d = t - h
+    L = float(np.linalg.norm(d))
+    if L < 1e-12:
+        return np.linalg.norm(P - h, axis=1), np.zeros(len(P), dtype=np.float64), 0.0
+    u = np.clip(((P - h) @ d) / (L * L), 0.0, 1.0)
+    nearest = h + u[:, None] * d
+    return np.linalg.norm(P - nearest, axis=1), u, L
+
+
+def joint_band(P, head_a, tail_a, head_b, tail_b, live, band_mm, radial_q=95.0,
+               radial_mul=1.15, min_r_mul=2.0, empty_r_mul=4.0):
+    """关节过渡带（定向管状带）：返回 (mask, radius_mm)。
+
+    以 parent(a)→child(b) 关节点为弧长 0：顶点投影到两骨段折线的最近段，
+    弧长距关节点 < band_mm 且到折线径向距离 ≤ R 才在带内。
+    R 由 live（该两骨合计权重 >0.5 的顶点）到两骨段的距离分位数自适应：
+        R = max(quantile(live 距离, radial_q) * radial_mul, min_r_mul * band_mm)
+    live 为空时退回 empty_r_mul * band_mm。
+    这样：弯曲关节按骨轴定向而非水平截面；粗壮肢体/深层关节（皮肤离骨轴远于 band_mm）
+    也能取到真正的关节环；左右腿同高时由径向 R 相互排除。
+    """
+    P = np.asarray(P, dtype=np.float64)
+    live = np.asarray(live, dtype=bool)
+    if len(live) != len(P):
+        raise ValueError("live 掩码长度必须与 P 一致")
+    da, ua, La = seg_project(P, head_a, tail_a)
+    db, ub, Lb = seg_project(P, head_b, tail_b)
+    arc = np.where(db < da, ub * Lb, (ua - 1.0) * La)
+    rad = np.minimum(da, db)
+    if live.any():
+        R = max(float(np.percentile(rad[live], radial_q)) * radial_mul, min_r_mul * band_mm)
+    else:
+        R = empty_r_mul * band_mm
+    mask = (np.abs(arc) < band_mm) & (rad <= R)
+    return mask, float(R)
+
+
 def point_seg_dist(P, a, b):
     """点到骨段距离（转发 core.geom.seg_dist，全仓唯一实现；P 为 N×3 或单点）。"""
     from core.geom import seg_dist

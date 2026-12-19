@@ -81,9 +81,13 @@ mk('h01_3', (0, 0, 0.3), (0, 0, 0.4), 'h01_2')
 mk('h02_1', (0.1, 0, 0.1), (0.1, 0, 0.2), 'DEF-root')
 mk('h02_2', (0.1, 0, 0.2), (0.1, 0, 0.3), 'h02_1')
 mk('h03_1', (0.2, 0, 0.1), (0.2, 0, 0.2), 'DEF-root')
+mk('h04_1', (0.3, 0, 0.1), (0.3, 0, 0.2), 'DEF-root')
 bpy.ops.object.mode_set(mode='OBJECT')
 pb = arm.pose.bones['DEF-root']
 c = pb.constraints.new('COPY_LOCATION'); c.target = arm; c.subtarget = 'h03_1'
+# 外部对象指向 h04_1 的约束：被引用的模式骨也必须保活（旧版只扫骨架自身约束会漏）
+ext = bpy.data.objects.new('ext_target', None); bpy.context.scene.collection.objects.link(ext)
+ec = ext.constraints.new('COPY_LOCATION'); ec.target = arm; ec.subtarget = 'h04_1'
 me = bpy.data.meshes.new('body'); me.from_pydata([(0, 0, 0.1), (0, 0, 0.35)], [(0, 1)], []); me.update()
 ob = bpy.data.objects.new('body', me); bpy.context.scene.collection.objects.link(ob)
 ob.parent = arm

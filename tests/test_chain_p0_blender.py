@@ -61,13 +61,14 @@ class ChainP0Blender(ChainBlenderBase):
             self.assertIn("PRUNE dead_list=h02_1,h02_2", out)
             self.assertIn("DRY-RUN", out)
             self.assertFalse(outb.exists())
-            # 真实执行：中间零权重祖先 h01_1/h01_2 保活（h01_3 有权重）、约束引用 h03_1 保活、h02 链删除
+            # 真实执行：中间零权重祖先 h01_1/h01_2 保活（h01_3 有权重）、约束引用 h03_1 保活、
+            # 外部对象约束引用的 h04_1 也保活、h02 链删除
             _, out = self._run(tmp, prune, blend=inb, args=[outb], expect=0)
             self.assertIn("PRUNE dead_list=h02_1,h02_2", out)
             probe = self._script(tmp, _PROBE_BONES, "probe_bones.py")
             _, po = self._run(tmp, probe, blend=outb, expect=0)
             bones = _json_after(po, "BONES")
-            for keep in ("DEF-root", "h01_1", "h01_2", "h01_3", "h03_1"):
+            for keep in ("DEF-root", "h01_1", "h01_2", "h01_3", "h03_1", "h04_1"):
                 self.assertIn(keep, bones)
             for gone in ("h02_1", "h02_2"):
                 self.assertNotIn(gone, bones)

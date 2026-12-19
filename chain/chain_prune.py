@@ -71,14 +71,12 @@ def _action_paths(act):
 def _protected(arm, tags_text):
     """约束目标 / 动画与驱动器引用 / --tags 外部引用（springBone 等）里出现的骨名。"""
     names = set()
-    for pb in arm.pose.bones:
-        for c in pb.constraints:
-            tgt = getattr(c, "target", None)
-            if tgt is arm or tgt is arm.data:
-                sub = getattr(c, "subtarget", "") or ""
-                if sub:
-                    names.add(sub)
-    for c in arm.constraints:
+    # 约束引用：自身骨约束 + 骨架对象约束 + **场景里其它对象**指向本骨架骨的约束（IK/FollowPath/外部挂点等）
+    cons = [c for pb in arm.pose.bones for c in pb.constraints] + list(arm.constraints)
+    for ob in bpy.data.objects:
+        if ob is not arm:
+            cons.extend(getattr(ob, "constraints", []) or [])
+    for c in cons:
         tgt = getattr(c, "target", None)
         if tgt is arm or tgt is arm.data:
             sub = getattr(c, "subtarget", "") or ""

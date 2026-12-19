@@ -4,7 +4,11 @@
 锐评整改（2026-12-19）：
   - 骨链解析改用 chain.resolve/full_chain（实际存在的任意 .NNN 段，不再写死到 .002）；
   - 顶点坐标统一转到**骨架局部空间**（mesh 世界坐标 → arm.matrix_world⁻¹），不再拿网格局部坐标比骨坐标；
-  - 关节过渡带改为「到关节点的 3D 距离 < band_mm」（默认 10mm），弯曲关节不再用 Z 截面近似；
+  - 关节过渡带改为**定向管状带**（chain_common.joint_band）：沿 parent→child 骨段折线的弧长
+    距关节点 < band_mm，且径向距离 ≤ R（R 由该两骨 live 顶点到折线的 95% 分位自适应）。
+    旧版 Z 水平截面在弯曲关节取错区域；改成关节球（到关节点 3D 距离）后，真实粗壮肢体
+    皮肤离骨轴 60~180mm，10mm 球里取不到顶点（koharu 实测多数关节 n=0）。定向管状带同时
+    解决弯曲关节与深层关节，左右腿同高时由径向 R 互相排除；
   - blend 分母改为**带内全部顶点**，另给 covered_pct（带内被这两段驱动的顶点占比）——
     旧版只在 live 顶点里算 blend，完全没有正确骨驱动的顶点会被排除；
   - 每侧 single_pct 只统计「该侧腿链主导（合计权重>0.5）」的顶点，左右侧不再共用同一份数据；
@@ -69,17 +73,23 @@ def analyze(ob=None, arm=None, band_mm=BAND_MM):
                                  wratio=None, absent=True, why="缺顶点组"))
                 continue
             wa, wb = W[:, ja], W[:, jb]
-            joint = np.array(arm.data.bones[nb].head_local[:], dtype=np.float64) * 1000.0
-            band = np.linalg.norm(co - joint, axis=1) < band_mm
+            ba, bb = arm.data.bones[na], arm.data.bones[nb]
+            ha = np.array(ba.head_local[:], dtype=np.float64) * 1000.0
+            ta = np.array(ba.tail_local[:], dtype=np.float64) * 1000.0
+            hb = np.array(bb.head_local[:], dtype=np.float64) * 1000.0
+            tb = np.array(bb.tail_local[:], dtype=np.float64) * 1000.0
+            wab = wa + wb
+            live = wab > 0.5
+            band, R = CC.joint_band(co, ha, ta, hb, tb, live, band_mm)
             nb_band = int(band.sum())
             if nb_band == 0:
                 rows.append(dict(pair=na + "|" + nb, n=0, blend=None, covered_pct=None, live=0,
-                                 wratio=None, absent=True, why="关节带内无顶点"))
+                                 wratio=None, absent=True, why="关节带内无顶点",
+                                 band_r_mm=round(R, 1)))
                 continue
-            wab = wa + wb
-            live = wab > 0.5
             both = (np.minimum(wa, wb) > 0.08) & live
-            rows.append(dict(pair=na + "|" + nb, joint_mm=[round(float(x), 1) for x in joint], n=nb_band,
+            rows.append(dict(pair=na + "|" + nb, joint_mm=[round(float(x), 1) for x in hb], n=nb_band,
+                             band_r_mm=round(R, 1),
                              blend=round(float(both[band].mean()) * 100, 1),
                              covered_pct=round(float(live[band].mean()) * 100, 1),
                              live=int(live[band].sum()),

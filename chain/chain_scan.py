@@ -2,8 +2,9 @@
 """chain_scan.py — 骨链覆盖速报（CHAINSCAN JSON）：逐侧逐段给出 resolve/coverage 判词。
 
 用法: blender -b <x.blend> -P chain_scan.py [-- <x.blend>]
-只读；覆盖 thigh/shin/foot/toe 四类骨链（旧版漏 toe）。退出码：0 全部 CHAIN_OK，
-2 存在 CHAIN_BROKEN / CHAIN_ABSENT / CHAIN_UNBALANCED。
+只读；覆盖 thigh/shin/foot/toe 四类骨链（旧版漏 toe）。默认汇总绑定到同一骨架的全部网格
+（拆分件资产只看最大单件会漏掉大部分覆盖）。退出码：0 没有硬缺陷（CHAIN_UNBALANCED 只作
+提示——占比不均匀不等于蒙皮错误，是否处理由调用方决定）；2 存在 CHAIN_BROKEN / CHAIN_ABSENT。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -53,6 +54,23 @@ def scan(ob=None, arm=None):
     return out
 
 
+FAIL_VERDICTS = ("CHAIN_BROKEN", "CHAIN_ABSENT")   # 硬缺陷：链断/无有效覆盖
+WARN_VERDICTS = ("CHAIN_UNBALANCED",)               # 提示：占比悬殊，不定性为错
+
+
+def summarize(out):
+    """按判词分类：返回 (bad, warn)，元素为 (side, kind, verdict, why)。"""
+    bad, warn = [], []
+    for side, res in out["sides"].items():
+        for kind, r in res.items():
+            item = (side, kind, r["verdict"], r.get("why", ""))
+            if r["verdict"] in FAIL_VERDICTS:
+                bad.append(item)
+            elif r["verdict"] in WARN_VERDICTS:
+                warn.append(item)
+    return bad, warn
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if a:                      # 显式路径优先：已打开别的文件时也必须切过去，不静默沿用
@@ -63,8 +81,10 @@ def main():
         print("CHAINSCAN FAIL｜%s" % e)
         return 2
     print("CHAINSCAN " + json.dumps(out, ensure_ascii=False))
-    bad = [k for s in out["sides"].values() for k, r in s.items()
-           if r["verdict"] in ("CHAIN_BROKEN", "CHAIN_ABSENT", "CHAIN_UNBALANCED")]
+    bad, warn = summarize(out)
+    if warn:
+        print("CHAINSCAN WARN 段占比不均（仅提示，不判失败）："
+              + ", ".join("%s/%s=%s" % (s, k, w) for s, k, _v, w in warn))
     return 2 if bad else 0
 
 
