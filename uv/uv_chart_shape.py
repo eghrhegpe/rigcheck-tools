@@ -43,8 +43,13 @@ def load_obj(path):
             corners = []
             for token in line.split()[1:]:
                 q = token.split("/")
-                vi = int(q[0]) - 1
-                ti = int(q[1]) - 1 if len(q) > 1 and q[1] else -1
+                rv = int(q[0])
+                vi = rv - 1 if rv > 0 else len(V) + rv
+                if len(q) > 1 and q[1]:
+                    rt = int(q[1])
+                    ti = rt - 1 if rt > 0 else len(UV) + rt
+                else:
+                    ti = -1
                 corners.append((vi, ti))
             if len(corners) == 3:
                 F.append(corners)

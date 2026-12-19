@@ -22,8 +22,14 @@ def read_obj(path):
             vs, ts = [], []
             for tok in line.split()[1:]:
                 q = tok.split("/")
-                vs.append(int(q[0]))
-                ts.append(int(q[1]) if len(q) > 1 and q[1] else 0)
+                v = int(q[0])
+                # OBJ 负索引相对「当前已读顶点/vt 数」（-1 = 最后一个）；保留负数会被下游 -1 误读成别的顶点
+                vs.append(v if v > 0 else len(V) + v + 1)
+                if len(q) > 1 and q[1]:
+                    t = int(q[1])
+                    ts.append(t if t > 0 else len(VT) + t + 1)
+                else:
+                    ts.append(0)
             if len(vs) == 3:
                 F.append((vs, ts))
     return np.array(V, float), np.array(VT, float), F

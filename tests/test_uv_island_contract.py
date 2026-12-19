@@ -169,14 +169,32 @@ def t_chart_shape_skipped_face_keeps_pos_aligned():
         assert abs(r["compactness_wmed"] - 0.785398) < 1e-3, r
 
 
+def t_chart_shape_negative_obj_indices():
+    # OBJ 负索引（-1=最后一个）不得被原样减 1 成 -2（Python 会读到倒数第二点）
+    from uv import uv_chart_shape as CS
+    verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    uvs = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "neg.obj"
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+                     "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+                     "f -4/-4 -3/-3 -2/-2\nf -4/-4 -2/-2 -1/-1\n")
+        r = CS.measure(str(p))
+        assert r["charts"] == 1, r
+        assert abs(r["fill_wmed"] - 1.0) < 1e-6, r
+        assert abs(r["compactness_wmed"] - 0.785398) < 1e-3, r
+
+
 def main():
     for fn in (t_coincident_shells_overlap, t_mirror_and_uv_discontinuous_edge,
                t_vertex_touch_not_merged, t_pack_preserves_topo,
                t_peek_json_contract_fields, t_same_island_self_overlap,
-               t_boundary_touch_not_overlap, t_chart_shape_skipped_face_keeps_pos_aligned):
+               t_boundary_touch_not_overlap, t_chart_shape_skipped_face_keeps_pos_aligned,
+               t_chart_shape_negative_obj_indices):
         fn()
         print("PASS %s" % fn.__name__)
-    print("8/8 PASS")
+    print("9/9 PASS")
     return 0
 
 

@@ -52,6 +52,21 @@ def test_read_obj_roundtrip(tmp="/tmp/_uvswap_test.obj"):
     os.remove(tmp)
 
 
+def test_read_obj_normalizes_negative_indices():
+    tmp = "/tmp/_uvswap_neg_test.obj"
+    with open(tmp, "w") as fh:
+        fh.write("v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                 "vt 0 0\nvt 1 0\nvt 0 1\n"
+                 "f -3/-3 -2/-2 -1/-1\n")
+    try:
+        V, VT, F = C.read_obj(tmp)
+    finally:
+        os.remove(tmp)
+    check("read_obj 负索引按当前顶点数归一", F == [([1, 2, 3], [1, 2, 3])], repr(F))
+    check("read_obj 负索引后坐标可用", V[F[0][0][2] - 1].tolist() == [0.0, 1.0, 0.0]
+          and VT[F[0][1][1] - 1].tolist() == [1.0, 0.0])
+
+
 def test_bake_row_order():
     """左半黑右半白，整幅 UV 一面；新 UV 不动 → 搬完必须还是左黑右白（第 0 行 = 底边）"""
     res = 64
@@ -137,5 +152,7 @@ for fn in list(globals().values()):
     if callable(fn) and getattr(fn, "__name__", "").startswith("test_"):
         fn()
 
-print("\n%d/%d PASS" % (11 - len(FAIL), 11) if not FAIL else "\nFAILED: %s" % FAIL)
+_NTESTS = sum(1 for _v in globals().values()
+              if callable(_v) and getattr(_v, "__name__", "").startswith("test_"))
+print("\n%d/%d PASS" % (_NTESTS - len(FAIL), _NTESTS) if not FAIL else "\nFAILED: %s" % FAIL)
 sys.exit(1 if FAIL else 0)

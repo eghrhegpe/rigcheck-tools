@@ -44,7 +44,8 @@ def read_obj_uv(path):
             for tok in line.split()[1:]:
                 parts = tok.split("/")
                 if len(parts) > 1 and parts[1]:
-                    idx.append(int(parts[1]) - 1)
+                    rt = int(parts[1])
+                    idx.append(rt - 1 if rt > 0 else len(vt) + rt)
             if len(idx) >= 3:
                 faces.append(idx)
     return vt, faces

@@ -53,8 +53,13 @@ def load_obj(path):
             face = []
             for tok in line.split()[1:]:
                 s = tok.split("/")
-                vi = int(s[0]) - 1
-                ti = int(s[1]) - 1 if len(s) > 1 and s[1] else -1
+                rv = int(s[0])
+                vi = rv - 1 if rv > 0 else len(V) + rv
+                if len(s) > 1 and s[1]:
+                    rt = int(s[1])
+                    ti = rt - 1 if rt > 0 else len(VT) + rt
+                else:
+                    ti = -1
                 face.append((vi, ti))
             F.append(face)
     return V, VT, F

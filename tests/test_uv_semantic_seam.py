@@ -38,6 +38,19 @@ def _tube(nt=8, ny=4, tilt=0.2, x0=0.5, r=0.5, y0=0.0, dy=0.25, zshift=0.3):
     return np.array(V, float), F
 
 
+def test_wrap_angle_range_and_edge_angle_dev_short_arc():
+    for a in (-3 * math.pi, -math.pi, math.pi, 3 * math.pi):
+        w = SS.wrap_angle(a)
+        assert -math.pi < w <= math.pi and abs(abs(w) - math.pi) < 1e-12, (a, w)
+    # 跨 ±π 的两端角：短弧中点约 2.892 rad，角差不能超过 π
+    th = np.array([2.0, -2.5, 0.0])
+    dev = SS._edge_angle_dev(th, 0, 1, 0.0)
+    assert dev <= math.pi + 1e-12, dev
+    assert abs(dev - 2.89159) < 1e-3, dev
+    # 同侧两端取平均偏差
+    assert abs(SS._edge_angle_dev(np.array([0.4, 0.6]), 0, 1, 0.1) - 0.4) < 1e-12
+
+
 def test_build_local_mesh_edge_info_and_boundary_loops():
     V, F = _tube()
     verts, faces, vmap = SS.build_local_mesh(V, F, list(range(len(F))))

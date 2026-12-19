@@ -93,6 +93,26 @@ def test_atlas_texel_stats_ignores_uv_degenerate_triangles():
     assert at['fraction_rho_min_below_1'] is None, at
 
 
+def test_mip_bleed_unique_chart_pairs_are_per_radius_not_cumulative():
+    # 两块竖条相隔约 2px：r=2 时 A-B 串色 1 对；r=7 偏移已越过 B（0 对）。
+    # 旧实现把各半径的 chart 对累计在同一个 set 里，r=7 会错报 1 对。
+    def box(x0, x1, y0=2, y1=20):
+        return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float) / 64.0
+    VT, F, FT, groups = [], [], [], []
+    for gi, (x0, x1) in enumerate([(5, 7), (9, 11)]):
+        base = len(VT)
+        VT.extend(box(x0, x1).tolist())
+        tri = [[base, base + 1, base + 2], [base, base + 2, base + 3]]
+        F.extend(tri); FT.extend(tri); groups.append([2 * gi, 2 * gi + 1])
+    r = TM.mip_bleed_stats(np.array(VT), np.array(F, dtype=object),
+                           np.array(FT, dtype=object), groups=groups,
+                           res=64, radii=(2, 7))
+    assert r['mip_bleed']['2']['bleed_pixel_pairs'] > 0, r
+    assert r['mip_bleed']['2']['bleed_unique_chart_pairs'] == 1, r
+    assert r['mip_bleed']['7']['bleed_pixel_pairs'] == 0, r
+    assert r['mip_bleed']['7']['bleed_unique_chart_pairs'] == 0, r
+
+
 def test_effective_interior_pixels_empty_faces_keeps_schema():
     VT = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
     F = np.array([[0, 1, 2]], dtype=object); FT = F.copy()

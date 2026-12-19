@@ -38,7 +38,8 @@ import numpy as np
 # ------------------------------------------------------------------ 局部网格与边界
 def wrap_angle(a):
     """把角度归一到 (-π, π]。"""
-    return (a + math.pi) % (2 * math.pi) - math.pi
+    r = (a + math.pi) % (2 * math.pi) - math.pi
+    return math.pi if r == -math.pi else r
 
 
 def build_local_mesh(V, F, face_ids):
@@ -131,7 +132,9 @@ def _edge_angle_dev(theta, a, b, t0):
             ra -= 2 * math.pi
         else:
             rb -= 2 * math.pi
-    return abs(0.5 * (ra + rb))
+    # 折叠后均值可能越过 -π（如 ra=2.0, rb=-2.5 → 均值 -3.39），须 wrap 回短弧；
+    # 否则角度偏差可超过 π，把「近正对面」的边按比实际更大的角差罚权。
+    return abs(wrap_angle(0.5 * (ra + rb)))
 
 
 def dijkstra_seam(verts, edges, weight_fn, start, end):

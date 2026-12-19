@@ -61,8 +61,13 @@ def read_obj(path):
             vs, ts = [], []
             for token in line.split()[1:]:
                 q = token.split("/")
-                vs.append(int(q[0]))
-                ts.append(int(q[1]) if len(q) > 1 and q[1] else 0)
+                v = int(q[0])
+                vs.append(v if v > 0 else len(V) + v + 1)
+                if len(q) > 1 and q[1]:
+                    t = int(q[1])
+                    ts.append(t if t > 0 else len(VT) + t + 1)
+                else:
+                    ts.append(0)
             if len(vs) == 3:
                 F.append((vs, ts))
             elif len(vs) > 3:

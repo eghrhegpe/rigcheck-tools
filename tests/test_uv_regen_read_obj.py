@@ -50,3 +50,17 @@ def test_write_obj_without_vt_emits_no_vt_slash():
         text = open(obj, encoding="utf-8").read()
         assert "f 1 2 3" in text
         assert "/0" not in text
+
+
+def test_negative_indices_are_resolved_against_current_counts():
+    """OBJ 负索引相对当前已读顶点/vt 数（-1 = 最后一个）；不得原样进入面表。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        obj = os.path.join(tmp, "neg.obj")
+        with open(obj, "w", encoding="utf-8") as fh:
+            fh.write("v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                     "vt 0 0\nvt 1 0\nvt 0 1\n"
+                     "f -3/-3 -2/-2 -1/-1\n")
+        V, VT, F = uv_regen.read_obj(obj)
+        assert len(F) == 1
+        assert F[0] == ([1, 2, 3], [1, 2, 3]), F
+

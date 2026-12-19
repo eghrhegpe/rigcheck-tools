@@ -228,7 +228,7 @@ def mip_bleed_stats(VT, F, FT, groups=None, res=2048, radii=(1, 2, 4, 8, 16), di
         r = int(r)
         if r <= 0:
             raise ValueError('radii must be positive integers')
-        cnt = 0; tot = 0; pairs = set()
+        cnt = 0; tot = 0; pairs = set()   # 每个半径独立去重，不能把上一档的 chart 对累计进来
         for dy, dx in ((0, r), (r, 0), (r, r), (r, -r)):
             if dy >= N or abs(dx) >= N:
                 continue
