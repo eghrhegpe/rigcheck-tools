@@ -1013,6 +1013,7 @@ uv/uv_transfer_surface.py
 uv/uv_verdict.py
 uv/uv_weld_matrix.py
 uv/uv_weld_pack.py
+uv/uv_weld_reference.py
 uv/uv_weld_view.py
 uv/uv_winding.py
 variant/variant_redesign_check.py

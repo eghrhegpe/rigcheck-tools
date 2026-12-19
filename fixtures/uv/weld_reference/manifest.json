@@ -1,0 +1,50 @@
+{
+ "schema": "uv_weld_reference/v1",
+ "name": "lian_casual_skirt_v4_local_ref",
+ "kind": "local_reference_fixture",
+ "is_original_target": false,
+ "note": "本机真实资产抽离的固定参照物；不是原始 392 岛基线，也不能替代原目标资产验收。",
+ "source": {
+  "path": "/home/user/Doubao/chats/38461212209686018/uv_tuning/v4_welded_legalized.obj",
+  "sha256": "b36c9a5b7e11d15ce9b0969219ccbe46e7345ab3ae9a5e5387ccbc688e881ada",
+  "faces": 50269,
+  "vertices_raw": 38785,
+  "vertices_welded": 25748,
+  "islands": 1699,
+  "weld": "0.1mm quantized (core.mesh_io.weld_key)"
+ },
+ "extract": {
+  "island_ids": [
+   1089,
+   29375,
+   4519,
+   3152,
+   227,
+   3494
+  ],
+  "target_cut_mm": 500.0,
+  "tool": "uv/uv_weld_reference.py"
+ },
+ "files": {
+  "obj": "ref.obj",
+  "cut_edges": "cut.json"
+ },
+ "stats": {
+  "faces": 2364,
+  "vertices": 1210,
+  "vt": 1365,
+  "islands": 6,
+  "island_ids": [
+   227,
+   1089,
+   3152,
+   3494,
+   4519,
+   29375
+  ],
+  "cut_edges": 40,
+  "cut_length_mm": 501.244
+ },
+ "generated_at": "2026-12-20T01:14:35+0800",
+ "runtime_s": 3.796
+}

@@ -4,6 +4,7 @@
 除本文件外，源码不要直接拼 reports/shots、reports/visual_proof、reports/vrt。
 """
 from pathlib import Path
+import os
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
@@ -13,6 +14,8 @@ FIXTURES_VRT = REPORTS / "fixtures" / "vrt"
 ANALYSIS = REPORTS / "analysis"
 LEGACY = REPORTS / "legacy"
 BASELINE_COMPAT = HERE / "baselines" / "c2" / "baseline_edges.json"
+# UV 增量缝合的本机固定参照物（脱钩路径：默认仓库内，可用环境变量指向外置挂载）。
+UV_WELD_REFERENCE = HERE / "fixtures" / "uv" / "weld_reference"
 
 
 def asset_root(asset: str) -> Path:
@@ -48,6 +51,17 @@ def compat_vrt_root(reports: Path | None = None) -> Path:
 def baseline_compat_path() -> Path:
     """旧 C2 baseline；只给迁移/兼容清理读，不是新基线真源。"""
     return BASELINE_COMPAT
+
+
+def uv_weld_reference_dir() -> Path:
+    """UV 缝合参照物目录；不把外部资产绝对路径写进代码。"""
+    raw = os.environ.get("RIGCHECK_UV_WELD_REFERENCE", "").strip()
+    return Path(raw).expanduser() if raw else UV_WELD_REFERENCE
+
+
+def uv_weld_reference_manifest() -> Path:
+    """UV 缝合参照物清单（固定入口）；调用方按 manifest 相对路径解析 OBJ/切口。"""
+    return uv_weld_reference_dir() / "manifest.json"
 
 
 def classify(name: str) -> str:

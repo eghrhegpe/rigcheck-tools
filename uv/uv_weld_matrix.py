@@ -15,8 +15,12 @@
   B5 500mm 切口，原始 UV，自适应区域（从 2-ring 起按非法/畸变自动扩环）
   C1 500mm 切口，原始 UV，全岛优化
 用法：
+  python3 -m uv.uv_weld_matrix --out matrix.json
+    （默认读取 paths.uv_weld_reference_manifest() 指向的本机固定参照物；
+      可用 --reference manifest.json 或环境变量 RIGCHECK_UV_WELD_REFERENCE 覆盖路径）
   python3 -m uv.uv_weld_matrix --obj island.obj --cut-edges cut.json --out matrix.json
-  （cut.json = [[u,v],...] 0-based 3D 顶点边；或 {"cut_edges": [...]}。可另给 --short-cut-edges。）
+    （显式指定 OBJ / 切口边；cut.json = [[u,v],...] 0-based 3D 顶点边或 {"cut_edges": [...]}）
+  可另给 --short-cut-edges。
 """
 from __future__ import annotations
 
@@ -35,6 +39,8 @@ for _p in (_REPO, _HERE):
         sys.path.insert(0, _p)
 
 from uv import uv_incremental_weld as W  # noqa: E402
+from uv import uv_weld_reference as R  # noqa: E402
+import paths  # noqa: E402
 
 
 def _load_obj(path):
@@ -216,27 +222,64 @@ def fmt_table(summary):
     return "\n".join(lines)
 
 
+def _resolve_inputs(args):
+    """统一解析「参照物 manifest 默认入口」与显式 OBJ/切口参数。"""
+    ref_meta = None
+    ref_manifest = None
+    obj_path, cut_path, short_path = args.obj, args.cut_edges, args.short_cut_edges
+    if bool(obj_path) != bool(cut_path):
+        raise SystemExit("--obj and --cut-edges must be provided together")
+    if not obj_path:
+        manifest = args.reference or str(paths.uv_weld_reference_manifest())
+        if args.reference and os.path.isdir(manifest):
+            manifest = os.path.join(manifest, "manifest.json")
+        if not os.path.isfile(manifest):
+            raise SystemExit("UV 参照物 manifest 不存在: %s（设置 RIGCHECK_UV_WELD_REFERENCE 或传 --reference/--obj）" % manifest)
+        ref = R.load_manifest(manifest)
+        if not ref["obj"] or not ref["cut_edges"] or not os.path.isfile(ref["obj"]) or not os.path.isfile(ref["cut_edges"]):
+            raise SystemExit("UV 参照物 manifest 文件缺失: %s" % manifest)
+        obj_path, cut_path = ref["obj"], ref["cut_edges"]
+        ref_meta, ref_manifest = ref["meta"], ref["manifest"]
+        if short_path is None:
+            short_path = ref["short_cut_edges"]
+    elif args.reference:
+        raise SystemExit("--reference cannot be combined with --obj/--cut-edges")
+    return obj_path, cut_path, short_path, ref_meta, ref_manifest
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--obj", required=True)
-    ap.add_argument("--cut-edges", required=True, help="0-based 3D 顶点边 JSON")
+    ap.add_argument("--reference", default=None,
+                    help="参照物 manifest.json 或其目录；省略时走 paths.uv_weld_reference_manifest()")
+    ap.add_argument("--obj", default=None)
+    ap.add_argument("--cut-edges", default=None, help="0-based 3D 顶点边 JSON")
     ap.add_argument("--short-cut-edges", default=None, help="B1 的 191mm 切口边 JSON；省略则按输入顺序累加到 191mm")
     ap.add_argument("--experiments", default="A0,A1,A2,B1,B2,B3,B4,B5,C1")
     ap.add_argument("--out", required=True)
     ap.add_argument("--save-obj-dir", default=None)
     args = ap.parse_args(argv)
-    V, VT, F, FT = _load_obj(args.obj)
-    with open(args.cut_edges, encoding="utf-8") as fh:
+    obj_path, cut_path, short_path, ref_meta, ref_manifest = _resolve_inputs(args)
+    V, VT, F, FT = _load_obj(obj_path)
+    with open(cut_path, encoding="utf-8") as fh:
         cut = _edges(json.load(fh))
     short = None
-    if args.short_cut_edges:
-        with open(args.short_cut_edges, encoding="utf-8") as fh:
+    if short_path:
+        with open(short_path, encoding="utf-8") as fh:
             short = _edges(json.load(fh))
     summary = run_matrix(V, VT, F, FT, cut, short_cut=short,
                          experiments=[x.strip() for x in args.experiments.split(",") if x.strip()],
                          save_obj_dir=args.save_obj_dir,
-                         obj_stem=os.path.splitext(os.path.basename(args.obj))[0])
-    summary["input"] = os.path.abspath(args.obj)
+                         obj_stem=os.path.splitext(os.path.basename(obj_path))[0])
+    summary["input"] = os.path.abspath(obj_path)
+    if ref_meta is not None:
+        summary["reference"] = {
+            "name": ref_meta.get("name"),
+            "kind": ref_meta.get("kind"),
+            "is_original_target": ref_meta.get("is_original_target"),
+            "manifest": ref_manifest,
+            "source": ref_meta.get("source"),
+            "note": ref_meta.get("note"),
+        }
     from proc_io import write_json
     write_json(args.out, summary, indent=1, allow_nan=True)
     print(fmt_table(summary))
