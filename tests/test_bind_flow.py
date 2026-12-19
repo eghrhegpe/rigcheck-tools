@@ -224,6 +224,63 @@ def test_section_temp_objects_cleaned_up():
             bpy.data.meshes.remove(me)
 
 
+def test_xray_render_restores_state_on_success_and_failure():
+    """xray 两遍合成渲染：无论中途渲染/拼图是否抛错，film_transparent、show_xray、
+    网格与骨架 overlay 的 hide_render 都必须还原，不能污染后续格。"""
+    import bpy
+    from bind import bind_views as bv
+    sc = bpy.context.scene
+    me = bpy.data.meshes.new("XRAY_MESH")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    mesh = bpy.data.objects.new("XRAY_MESH_OB", me)
+    bm = bpy.data.meshes.new("OVERLAY_MESH")
+    ov = bpy.data.objects.new("XRAY_OVERLAY_OB", bm)
+    sc.collection.objects.link(mesh)
+    sc.collection.objects.link(ov)
+    film0, xray0 = sc.render.film_transparent, sc.display.shading.show_xray
+    mesh_h0, ov_h0 = mesh.hide_render, ov.hide_render
+    try:
+        sc.render.film_transparent = False
+        sc.display.shading.show_xray = True
+        mesh.hide_render = True
+        ov.hide_render = False
+        calls = []
+        r = "/tmp/xray_test_tile.png"
+        bv._render_xray_pair(sc, [mesh], ([("b", ov)], []), r + "_body.png",
+                             r + "_bone.png", r,
+                             render=lambda **kw: calls.append(kw),
+                             blend=lambda *a: None)
+        assert len(calls) == 2
+        assert sc.render.film_transparent is False
+        assert sc.display.shading.show_xray is True
+        assert mesh.hide_render is True
+        assert ov.hide_render is False
+
+        def boom(**kw):
+            raise RuntimeError("render boom")
+        try:
+            bv._render_xray_pair(sc, [mesh], ([("b", ov)], []), r + "_body.png",
+                                 r + "_bone.png", r, render=boom)
+            raise AssertionError("预期异常")
+        except RuntimeError:
+            pass
+        assert sc.render.film_transparent is False
+        assert sc.display.shading.show_xray is True
+        assert mesh.hide_render is True
+        assert ov.hide_render is False
+    finally:
+        sc.render.film_transparent = film0
+        sc.display.shading.show_xray = xray0
+        mesh.hide_render = mesh_h0
+        ov.hide_render = ov_h0
+        bpy.data.objects.remove(mesh, do_unlink=True)
+        bpy.data.objects.remove(ov, do_unlink=True)
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+        if bm.users == 0:
+            bpy.data.meshes.remove(bm)
+
+
 import testkit  # noqa: E402
 
 

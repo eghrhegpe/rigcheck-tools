@@ -259,5 +259,39 @@ class TestP1Convergence(unittest.TestCase):
         self.assertEqual([x for x in os.listdir(d) if x.endswith(".tmp")], [])
 
 
+
+
+class TestG6HealDecision(unittest.TestCase):
+    def test_over_limit_only_when_g6_fails_and_skin(self):
+        gate = {"g6": {"verdict": "FAIL SKIN+CLOTH", "parts": [
+            {"part": "arm_L", "class": "skin", "p999": 1.7},
+            {"part": "leg_R", "class": "skin", "p999": 2.55},
+            {"part": "leg_L", "class": "skin", "p999": 2.41},
+            {"part": "skirt", "class": "cloth", "p999": 5.0},
+            {"part": "hair", "class": "hair", "p999": 3.1},
+        ]}}
+        self.assertEqual(fs.g6_over_skin_parts(gate, 2.0), ["leg_R", "leg_L"])
+        self.assertEqual(fs.g6_over_skin_parts(gate, 2.5), ["leg_R"])
+        self.assertAlmostEqual(fs.g6_skin_worst_p999(gate), 2.55)
+
+    def test_warn_verdict_stops_healing(self):
+        gate = {"g6": {"verdict": "WARN SKIN", "parts": [
+            {"part": "leg_R", "class": "skin", "p999": 2.01}]}}
+        self.assertEqual(fs.g6_over_skin_parts(gate, 2.0), [])
+        self.assertAlmostEqual(fs.g6_skin_worst_p999(gate), 2.01)
+
+    def test_missing_or_malformed_parts_are_safe(self):
+        self.assertEqual(fs.g6_over_skin_parts({}, 2.0), [])
+        self.assertEqual(fs.g6_over_skin_parts({"g6": {"verdict": "FAIL", "parts": [
+            {"part": "x", "class": "skin", "p999": "bad"}]}}, 2.0), [])
+        self.assertEqual(fs.g6_skin_worst_p999({"g6": {"verdict": "FAIL"}}), 0.0)
+
+    def test_continue_only_when_rounds_left_and_metric_improved(self):
+        self.assertTrue(fs.g6_should_continue_heal(1, 3, 2.55, 2.20))
+        self.assertFalse(fs.g6_should_continue_heal(3, 3, 2.20, 2.01))
+        self.assertFalse(fs.g6_should_continue_heal(1, 3, 2.55, 2.55))
+        self.assertFalse(fs.g6_should_continue_heal(1, 3, 2.55, 2.56))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

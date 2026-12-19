@@ -508,37 +508,57 @@ def main(argv=None) -> int:
                                    "sha256": _sha256(gate_path) if gdoc is not None else None})
         manifest["gate"] = (gdoc or {}).get("verdict")
         return gdoc or {}
-    # ── 段 3.7：G6 皮肤拉伸自愈（整件平滑，最多 1 轮）──
-    # 真实蕾娜（2026-12-17）：zone_split 修掉 forearm→head 误归族后 XTALK 清零，但 heat 在
-    # 肩/肘过渡带的权重陡坎让 G6 还剩 skin p99.9 4.25×（阈值 2.00）；对 G6 超阈的 skin 件
-    # 整件拉普拉斯平滑（16 轮 lam 0.5）后 4.25×→2.42×（G6 降 WARN、闸门 OK）。只动权重，
-    # 不改几何/骨架；平滑后重跑 audit（STRETCH_SKIN 判词同源）与 gate 取新读数。
+    # ── 段 3.7：G6 皮肤拉伸自愈（整件平滑，可多轮，默认最多 3 轮）──
+    # 真实蕾娜（2026-12-19 复测）：单轮 16 轮平滑 4.25×→2.555× 仍高于 2.00；
+    # 第二轮腿 2.20×、第三轮 2.01×（绝对位移 <8mm 降 WARN）后闸门 OK、audit OK。
+    # 每轮只对当前仍超阈的 skin 件平滑，整轮后重跑 audit+gate；最坏值不再下降就停手，
+    # 避免为了追阈值无限糊权重。每轮产物/报告按轮次留档，manifest 可逐轮追溯。
     from rig import rig_profile as _rp
-    _g6 = gate.get("g6") or {}
     _lim_skin = float(o.get("limit-skin", _rp.ACCEPT_STRETCH_SKIN))
-    _bad_skin = [str(x.get("part")) for x in (_g6.get("parts") or [])
-                 if x.get("class") == "skin" and float(x.get("p999") or 0.0) > _lim_skin
-                 and x.get("part") in bpy.data.objects]
-    _sk_verdict = str(_g6.get("verdict") or "")
-    if _bad_skin and "FAIL" in _sk_verdict:
+    _smooth_iters = int(o.get("smooth-iters", 16))
+    _smooth_lam = float(o.get("smooth-lam", 0.5))
+    _max_rounds = max(1, int(o.get("g6-heal-rounds", 3)))
+    _prev_worst = fs.g6_skin_worst_p999(gate)
+    for _r in range(1, _max_rounds + 1):
+        _bad_skin = [p for p in fs.g6_over_skin_parts(gate, _lim_skin)
+                     if p in bpy.data.objects]
+        if not _bad_skin:
+            break
         from weight import weight_smooth as ws2
-        _out_s = fs.versioned_path(_base_reheat, "g6_smooth")
+        _tag = "g6_smooth" if _r == 1 else f"g6_smooth_r{_r}"
+        _out_s = fs.versioned_path(_base_reheat, _tag)
         sargs = ["--", "--whole", "1", "--piece", ",".join(_bad_skin),
-                 "--iters", str(o.get("smooth-iters", 16)),
-                 "--lam", str(o.get("smooth-lam", 0.5)), "--out", _out_s]
+                 "--iters", str(_smooth_iters), "--lam", str(_smooth_lam), "--out", _out_s]
         rc_s = ws2.main(sargs)
-        if rc_s == 0:
-            _prev = fs.archive_canonical(reheat_path, "g6_smooth", manifest["stages"])
-            _pub = fs.publish_file(_out_s, reheat_path)
-            manifest["stages"].append({"stage": "g6_smooth", "tool_rev": ws2.SMOOTH_REV,
+        if rc_s != 0:
+            msg = f"weight_smooth rc={rc_s}"
+            print(f"FLOW {_tag} 失败（{msg}）；保留上一版权重，不再自愈", file=sys.stderr)
+            manifest["stages"].append({"stage": _tag, "tool_rev": ws2.SMOOTH_REV,
                                        "params": {"pieces": _bad_skin, "whole": True,
-                                                  "iters": int(o.get("smooth-iters", 16)),
-                                                  "lam": float(o.get("smooth-lam", 0.5))},
-                                       "out": reheat_path, "artifact": _out_s,
-                                       "previous": _prev, "sha256": _pub})
-            print(f"FLOW g6_smooth {','.join(_bad_skin)}（{o.get('smooth-iters', 16)} 轮）")
-            gate = _rerun_after_heal("g6_smooth")
-            print(f"FLOW gate(修后) {gate.get('verdict')}｜g6 {((gate.get('g6') or {}).get('verdict'))}")
+                                                  "iters": _smooth_iters, "lam": _smooth_lam},
+                                       "error": msg})
+            break
+        _prev = fs.archive_canonical(reheat_path, _tag, manifest["stages"])
+        _pub = fs.publish_file(_out_s, reheat_path)
+        _sidx = len(manifest["stages"])
+        manifest["stages"].append({"stage": _tag, "tool_rev": ws2.SMOOTH_REV,
+                                   "params": {"pieces": _bad_skin, "whole": True,
+                                              "iters": _smooth_iters, "lam": _smooth_lam,
+                                              "round": _r},
+                                   "before_worst_p999": round(_prev_worst, 3),
+                                   "out": reheat_path, "artifact": _out_s,
+                                   "previous": _prev, "sha256": _pub})
+        print(f"FLOW {_tag} {','.join(_bad_skin)}（{_smooth_iters} 轮，第 {_r}/{_max_rounds} 次）")
+        gate = _rerun_after_heal(_tag)
+        _after_worst = fs.g6_skin_worst_p999(gate)
+        manifest["stages"][_sidx]["after_worst_p999"] = round(_after_worst, 3)
+        print(f"FLOW gate(修后 {_tag}) {gate.get('verdict')}｜g6 "
+              f"{((gate.get('g6') or {}).get('verdict'))}｜skin worst "
+              f"{_prev_worst:.3f}×→{_after_worst:.3f}×")
+        if _after_worst <= 0 or not fs.g6_should_continue_heal(
+                _r, _max_rounds, _prev_worst, _after_worst):
+            break
+        _prev_worst = _after_worst
     # ── 段 3.75：G6t 躯干弯折自愈（轻量 1 轮整件平滑，最多 1 轮）──
     # 真实莲（tripo_part_4 1587v 长裙/袍身上段，锁躯干链后）：audit 四肢拉伸已 OK（cloth 1.81×），
     # 但 G6t 脊柱弯 70° 仍 3.31× / +32.3mm（rebuild power=8 的过渡带过陡）。整件平滑 1 轮
@@ -554,6 +574,13 @@ def main(argv=None) -> int:
                  "--iters", str(_t_it), "--lam", str(o.get("smooth-lam", 0.5)),
                  "--out", _out_s]
         rc_s = ws3.main(sargs)
+        if rc_s != 0:
+            msg = f"weight_smooth rc={rc_s}"
+            print(f"FLOW g6t_smooth 失败（{msg}）；保留上一版权重", file=sys.stderr)
+            manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
+                                       "params": {"pieces": [str(_g6t_worst)], "whole": True,
+                                                  "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
+                                       "error": msg})
         if rc_s == 0:
             _prev = fs.archive_canonical(reheat_path, "g6t_smooth", manifest["stages"])
             _pub = fs.publish_file(_out_s, reheat_path)

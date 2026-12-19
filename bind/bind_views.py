@@ -307,6 +307,46 @@ def _blend_passes(body_png, bone_png, out_png, bg=(0.96, 0.96, 0.97)):
     bpy.data.images.remove(img)
 
 
+def _render_xray_pair(sc, meshes, overlay, body_png, bone_png, out_png,
+                      render=None, blend=None):
+    """xray 两遍合成渲染：无论渲染/拼图是否抛错，场景可见性、透明底与 xray 开关都要还原。
+
+    旧实现把状态恢复写在顺序代码里：渲染一旦抛错，film_transparent=True / 网格隐藏 /
+    show_xray 切换会泄漏到后续格甚至同一进程后续阶段（flow 里 views 与其它工具同进程）。
+    """
+    render = render or (lambda **kw: bpy.ops.render.render(**kw))
+    blend = blend or _blend_passes
+    film0 = sc.render.film_transparent
+    xray0 = sc.display.shading.show_xray
+    ovs = [ob for _, ob in list(overlay[0]) + list(overlay[1])]
+    mesh_hide = [(m, m.hide_render) for m in meshes]
+    ov_hide = [(ob, ob.hide_render) for ob in ovs]
+    try:
+        sc.render.film_transparent = True
+        for m in meshes:
+            m.hide_render = False
+        for ob in ovs:
+            ob.hide_render = True
+        sc.display.shading.show_xray = True
+        sc.render.filepath = body_png
+        render(write_still=True)
+        for m in meshes:
+            m.hide_render = True
+        for ob in ovs:
+            ob.hide_render = False
+        sc.display.shading.show_xray = False   # 骨架必须不透明，否则等于没画
+        sc.render.filepath = bone_png
+        render(write_still=True)
+        blend(body_png, bone_png, out_png)
+    finally:
+        sc.render.film_transparent = film0
+        sc.display.shading.show_xray = xray0
+        for m, v in mesh_hide:
+            m.hide_render = v
+        for ob, v in ov_hide:
+            ob.hide_render = v
+
+
 def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
     """把指定骨画成「棍 + 关节球」，作为渲染里的骨架参照。
 
@@ -800,25 +840,7 @@ def main(argv=None) -> int:
             if o.get("xray") and bones_opt:
                 body_p = path.replace(".png", "_body.png")
                 bone_p = path.replace(".png", "_bone.png")
-                sc.render.film_transparent = True
-                for m in meshes:
-                    m.hide_render = False
-                for _, ob in overlay[0] + overlay[1]:
-                    ob.hide_render = True
-                sc.display.shading.show_xray = True
-                sc.render.filepath = body_p
-                bpy.ops.render.render(write_still=True)
-                for m in meshes:
-                    m.hide_render = True
-                for _, ob in overlay[0] + overlay[1]:
-                    ob.hide_render = False
-                sc.display.shading.show_xray = False   # 骨架必须不透明，否则等于没画
-                sc.render.filepath = bone_p
-                bpy.ops.render.render(write_still=True)
-                _blend_passes(body_p, bone_p, path)
-                for m in meshes:
-                    m.hide_render = False
-                sc.render.film_transparent = False
+                _render_xray_pair(sc, meshes, overlay, body_p, bone_p, path)
             else:
                 render_common.render_to(sc, path)   # 出图守门：空图/裁边
             tiles[v] = path

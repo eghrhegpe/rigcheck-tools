@@ -191,6 +191,55 @@ def archive_canonical(path, tag, stages):
     return arch
 
 
+def _finite_float(v):
+    """把报告里的数值安全转 float（非数/缺失返回 None，不让脏读数误触发自愈）。"""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def g6_over_skin_parts(gate, limit):
+    """G6 判 FAIL 时仍超过皮肤拉伸阈值的件名（顺序按报告）。
+    只认 verdict 含 FAIL 的 skin 件：WARN（例如绝对位移已降到 floor 以下）不该继续糊权重。"""
+    g6 = gate.get("g6") if isinstance(gate, dict) else None
+    if not isinstance(g6, dict) or "FAIL" not in str(g6.get("verdict") or ""):
+        return []
+    out = []
+    for x in (g6.get("parts") or []):
+        if not isinstance(x, dict) or x.get("class") != "skin":
+            continue
+        v = _finite_float(x.get("p999"))
+        if v is not None and v > float(limit) and x.get("part"):
+            out.append(str(x["part"]))
+    return out
+
+
+def g6_skin_worst_p999(gate):
+    """G6 报告里 skin 件最坏 p99.9 拉伸值（没有读数返回 0.0）。"""
+    g6 = gate.get("g6") if isinstance(gate, dict) else None
+    if not isinstance(g6, dict):
+        return 0.0
+    worst = 0.0
+    for x in (g6.get("parts") or []):
+        if not isinstance(x, dict) or x.get("class") != "skin":
+            continue
+        v = _finite_float(x.get("p999"))
+        if v is not None and v > worst:
+            worst = v
+    return worst
+
+
+def g6_should_continue_heal(round_done, max_rounds, before_worst, after_worst):
+    """已做完一轮后是否还值得继续：轮数未满且最坏 skin p99.9 有实质下降。
+    平台期不再叠平滑，避免为了追阈值把权重越糊越烂。"""
+    try:
+        return int(round_done) < int(max_rounds) and float(after_worst) < float(before_worst) - 1e-3
+    except (TypeError, ValueError):
+        return False
+
+
 def sheet_records(paths):
     """汇总表逐张留完整 sha256（真实链路会出 p1..pN 多页，只记首张不够可追溯）。"""
     return [{"path": p, "sha256": file_sha256(p)} for p in paths if p and os.path.isfile(p)]
