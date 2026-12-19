@@ -3,6 +3,7 @@ import { esc, uvReadKind } from './util.js';
 import { normalizeG2Observations, groupG2Observations, obsNoteFor,
   obsViewLabel, obsConfLabel } from './g2_observations.js';
 import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
+import { matchUvFaces } from './selection.js';
 import { createUv3d } from './uv3d.js';
 import { computeUvIslands, hitUvTriangle } from './uv_islands.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson, cacheEpoch } from './cache.js';
@@ -11,6 +12,36 @@ import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_ISLAND_GATE, UV_REV,
   UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
   BAND5, BAND_EDGES, glbStemOf } from './configs.js';
+
+export function renderFaceSelection(host, source, d, triIsland, count, isCurrent, selectUvIsland, proof) {
+  if (!host) return;
+  host.replaceChildren();
+  host.hidden = !source;
+  if (!source) return;
+  const result = matchUvFaces(source, d, triIsland, count, proof);
+  if (!result.ok) {
+    host.textContent = 'G1 自相交面无法定位到 UV 岛 · ' + result.reason;
+    return;
+  }
+  host.textContent = (source.sha === d.src_sha ? 'G1 自相交面涉及 ' :
+    '跨版本几何对应（仅定位，当前版本需另跑 G1）· ') + result.islands.length + ' 个 UV 岛 · ';
+  for (const id of result.islands) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sum-link';
+    button.textContent = '岛 #' + (id + 1);
+    button.onclick = () => {
+      if (!isCurrent()) {
+        selectUvIsland(-1);
+        host.hidden = true;
+        return;
+      }
+      selectUvIsland(id);
+    };
+    host.append(button);
+  }
+  selectUvIsland(result.islands[0]);
+}
 
 export function createUvPane(ctx) {
   const { $, noAsset, hdrAge, vlog, drawUV, bandLabel } = ctx;
@@ -638,6 +669,29 @@ export function createUvPane(ctx) {
     _uv3d?.setSelectedIsland(_uvIslandSel);
   }
 
+  async function showFaceSelection(d) {
+    const host = $('uvFaceSelection'), source = ctx.faceSelection?.(), seq = _uvRenderSeq;
+    const current = () => seq === _uvRenderSeq && ctx.faceSelection?.() === source &&
+      _uv2dData === d && host === $('uvFaceSelection');
+    let proof;
+    if (host && source?.obj && source.dir === ctx.curAsset()?.dir && _uvIslandTri &&
+        d.src_sha && source.sha !== d.src_sha && d.truncated === false && d.stem &&
+        source.indices?.length === d.indices?.length) {
+      host.hidden = false;
+      host.textContent = '正在核对跨版本三角面…';
+      const query = new URLSearchParams({dir:source.dir, obj:source.obj, uv_stem:d.stem});
+      try {
+        proof = await fetchJson('/api/g1-evidence?' + query, {cache:'no-store'});
+      } catch {
+        if (current()) host.textContent = '跨版本核对请求失败，未定位';
+        return;
+      }
+      if (!current()) return;
+    }
+    renderFaceSelection(host, source, d, _uvIslandTri, _uvIslandCount,
+      current, selectUvIsland, proof);
+  }
+
   function buildUv2D(d) {
     const c = $('uv2dPairCanvas');
     if (!c) return;
@@ -670,6 +724,7 @@ export function createUvPane(ctx) {
     }
     const r = computeUvIslands(d);
     _uvIslandTri = r.tri; _uvIslandCount = r.count; _uvIslandCounts = r.counts;
+    if (!_uvIslandTri) showFaceSelection(d);
     const truncNote = $('uvTruncNote');
     if (truncNote) {
       truncNote.hidden = !_uvMeshTruncated;
@@ -686,6 +741,7 @@ export function createUvPane(ctx) {
       return;
     }
     _uv3d?.setIslandMap(_uvIslandTri, _uvIslandCount);
+    showFaceSelection(d);
     syncUv2dModes(document);
     drawUv2D();
     if (_uv2dRO) _uv2dRO.disconnect();
@@ -956,6 +1012,7 @@ export function createUvPane(ctx) {
            <button type="button" data-uv2d-mode="mix" data-testid="vw-uv-2d-mode-mix"
              aria-pressed="${_uv2dMode === 'mix' ? 'true' : 'false'}">叠加</button>
          </span>
+         <span id="uvFaceSelection" role="status" hidden></span>
          <span class="uv-3d-tip">点 2D 岛或右侧角色，两边同步高亮</span>
          <span class="uv-3d-jumps" data-testid="vw-uv-3d-jumps" role="group" aria-label="热区岛跳定位">
            ${(r.worst_islands_world || []).map((h, i) =>
@@ -1165,11 +1222,13 @@ export function createUvPane(ctx) {
           _uvHotSrc = _uv3dCtx.i; _uvHotDir = _uv3dCtx.dir; _uvHotIdx = i;
           ctx.setUvTab?.('locate');
           renderUVHot(_uv3dCtx.rs, _uv3dCtx.dir);
-        }, id => selectUvIsland(id), d => buildUv2D(d));
+        }, id => selectUvIsland(id), d => {
+          if (c3 === $('uv3dCanvas') && _uv3dCtx?.seq === _uvRenderSeq) buildUv2D(d);
+        });
         _uv3dCanvas = c3;
         _uvIslandTri = null; _uv2dData = null; _uv2dCanvas = null;
       }
-      _uv3dCtx = { rs, dir, i: _uvSel };
+      _uv3dCtx = { rs, dir, i: _uvSel, seq };
       const idn = r.island_density || {};
       const hotColors = (r.worst_islands_world || []).map(h => {
         const px = h.px_per_m || 0;

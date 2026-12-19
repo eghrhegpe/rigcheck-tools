@@ -1,4 +1,6 @@
 /* UV 的 3D 判读：宽屏与数据并排、窄屏单列；离开就停画。 */
+import { members } from './selection.js';
+import { aim, fitDistance } from './camera.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { fetchJson } from './fetch_json.js';
@@ -105,14 +107,9 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
 
   function onResize() {
     dirty = true;
-    // 机位随宽高比外推：模型归一化后最宽 ~1.6 单位（半径 ~0.8+标记），水平半 FOV = atan(tan(21°)·aspect)。
-    // 窄 pane（aspect<1）水平 FOV 塌到 ~18°，模型角宽 ~37° 被横向裁——按 tan(halfW) 反推所需距离，
-    // 保证 0.8/sin(halfW) 容得下。aspect≥1 时维持原机位 2.35。
-    const halfW = Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) * camera.aspect);
-    const dist = Math.max(2.35, 0.8 / Math.max(Math.tan(halfW), 1e-3));
+    const dist = fitDistance(camera, 0.8, 2.35);
     if (Math.abs(dist - fitDist) > 0.05) {
-      const dir = camera.position.clone().normalize();
-      camera.position.copy(dir.multiplyScalar(dist));
+      aim(camera, controls, controls.target, dist);
       fitDist = dist;
       controls.update();
     }
@@ -128,10 +125,8 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     note.classList.toggle('err', !!err);
   };
 
-  const base = createBaseStage({ canvas, scene, camera, controls, minSize: 160, onResize });
+  const base = createBaseStage({ canvas, camera, minSize: 160, onResize });
   const { renderer } = base;
-  // 上下文丢失监视已由 stage_core 挂接；这里的 dispose 句柄保留给调用链（回归守卫读这行）。
-  const contextWatch = base.contextWatch ?? { dispose() {} };
   if (!renderer) {
     if (note) {
       note.hidden = false;
@@ -152,11 +147,13 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
           onData?.({ error: '几何接口不可达：' + (err?.message || err) });
         }
       },
-      setHot() {}, setSelectedIsland() {}, setIslandMap() {}, clear() {}, dispose() {},
+      setHot() {}, setSelectedIsland() {}, setIslandMap() {}, clear() {}, dispose() { ++token; controls.dispose(); base.dispose(); },
     };
   }
 
   function clearOverlay() {
+    canvas.dataset.island = '';
+    canvas.dataset.islandFaces = '0';
     if (!overlay) return;
     scene.remove(overlay);
     overlay.geometry.dispose();
@@ -216,25 +213,22 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     selectedIsland = Number.isInteger(id) ? id : -1;
     clearOverlay();
     dirty = true;
-    if (!mesh || !triIsland) return;
+    if (!mesh) return;
     const mat = mesh.material;
-    if (selectedIsland < 0) {
-      mat.transparent = false; mat.opacity = 1; mat.needsUpdate = true;
-      canvas.dataset.island = '';
-      return;
-    }
     const idx = mesh.geometry.index?.array;
     const pos = mesh.geometry.attributes.position?.array;
-    if (!idx || !pos) return;
+    const selected = members(triIsland, idx?.length / 3, islandCount, selectedIsland);
+    if (!selected || !pos) {
+      selectedIsland = -1;
+      mat.transparent = false; mat.opacity = 1; mat.needsUpdate = true;
+      return;
+    }
     const arr = [];
-    let faces = 0;
-    for (let t = 0; t < triIsland.length; t++) {
-      if (triIsland[t] !== selectedIsland) continue;
+    for (const t of selected) {
       for (let k = 0; k < 3; k++) {
         const vi = idx[t * 3 + k] * 3;
         arr.push(pos[vi], pos[vi + 1], pos[vi + 2]);
       }
-      faces++;
     }
     if (!arr.length) return;
     const g = new THREE.BufferGeometry();
@@ -247,11 +241,11 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     scene.add(overlay);
     mat.transparent = true; mat.opacity = 0.28; mat.needsUpdate = true;
     canvas.dataset.island = String(selectedIsland);
-    canvas.dataset.islandFaces = String(faces);
+    canvas.dataset.islandFaces = String(selected.length);
   }
 
   function setIslandMap(map, count) {
-    triIsland = map || null;
+    triIsland = map && map.length === mesh?.geometry.index?.count / 3 ? map : null;
     islandCount = count || 0;
     setSelectedIsland(-1);
   }
@@ -392,7 +386,9 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     ray.setFromCamera(p, camera);
     return ray;
   };
-  canvas.addEventListener('pointerdown', e => {
+  const events = new AbortController();
+  const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: events.signal });
+  listen('pointerdown', e => {
     down = { x: e.clientX, y: e.clientY }; downHitMark = false;
     if (!marks.length) return;
     const hit = rayFromEvent(e).intersectObjects(marks, false)[0];
@@ -401,7 +397,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
       onPick(hit.object.userData.i);
     }
   });
-  canvas.addEventListener('pointerup', e => {
+  listen('pointerup', e => {
     const d0 = down; down = null;
     if (!d0 || downHitMark || !mesh || !triIsland) return;
     if (Math.hypot(e.clientX - d0.x, e.clientY - d0.y) > 5) return;   // 拖动旋转不算点击
@@ -410,10 +406,19 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     const island = triIsland[hit.faceIndex];
     if (island != null && typeof onIslandPick === 'function') onIslandPick(island);
   });
-  canvas.addEventListener('pointercancel', () => { down = null; downHitMark = false; });
+  listen('pointercancel', () => { down = null; downHitMark = false; });
 
   return {
-    setData, setMeshData, setMarks, setHot, setIslandMap, setSelectedIsland, clear, resize,
-    dispose() { disposed = true; cancelAnimationFrame(raf); contextWatch.dispose(); ro.disconnect(); clear(); controls.dispose(); renderer.dispose(); }
+    setData, setMeshData, setMarks, setHot, setIslandMap, setSelectedIsland, clear, resize: base.resize,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(raf);
+      events.abort();
+      ro.disconnect();
+      clear();
+      controls.dispose();
+      base.dispose();
+    }
   };
 }

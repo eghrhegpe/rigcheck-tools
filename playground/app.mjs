@@ -96,17 +96,25 @@ function draw() {
     return el;
   }));
   const f = items[selected], ids = f?.where?.verts ?? f?.where?.rows ?? [];
-  view?.mark(ids);
-  $('legend').className = ids.length && view ? 'marked' : '';
-  $('legend').textContent = !view ? t('graphics') : (ids.length ? ids.length+' '+t('pins')+' · ' : '')+t('drag');
+  const mapped = view?.mark(ids);
+  $('legend').className = ids.length && mapped ? 'marked' : '';
+  $('legend').textContent = !view ? t('graphics') : !mapped ?
+    ['Vertex mapping unavailable', '顶点映射不可用'][lang] : (ids.length ? ids.length+' '+t('pins')+' · ' : '')+t('drag');
   const detail = $('detail');
   detail.replaceChildren();
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
     if (f.where?.bones) detail.append(node('p',f.where.bones[0]));
-    if (ids.length && view) {
+    if (ids.length && mapped) {
       const focus = node('button',t('focus')+' ↗');
-      focus.onclick = view.focus;
+      let restore;
+      focus.onclick = () => {
+        if (restore) {
+          restore();
+          restore = null;
+        } else restore = view.focus();
+        focus.textContent = restore ? ['Return to previous view', '返回原视角'][lang] : t('focus')+' ↗';
+      };
       detail.append(focus);
     }
   }
@@ -150,7 +158,7 @@ $('preset').value = 'quest';
 $('preset').onchange = () => {selected=0; draw();};
 $('lang').onclick = () => {lang=1-lang; translate();};
 $('wire').onclick = () => $('wire').setAttribute('aria-pressed',view.toggle());
-$('home').onclick = () => view.home();
+$('home').onclick = () => { view.home(); draw(); };
 $('plus').onclick = () => view.zoom(0.8);
 $('minus').onclick = () => view.zoom(1.25);
 $('bend').onclick = () => {

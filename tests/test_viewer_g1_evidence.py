@@ -250,6 +250,44 @@ class TestTriangulationOrderConsistency(unittest.TestCase):
             self.assertEqual(g1[0].tolist(), [0, 1, 2])
             self.assertEqual(g1[1].tolist(), [0, 2, 3])
 
+    def test_exact_uv_correspondence(self):
+        a, b, c, d = (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)
+        src = ([a, b, c, d], [[0, 1, 2], [0, 2, 3]])
+        dst = ([c, d, a, b, c, a], [[0, 1, 2], [3, 4, 5]])
+        self.assertEqual(vs._exact_uv_faces(src, dst, [0]), {0: 1})
+        for bad in ([[0, 2, 1], [3, 4, 5]], [[0, 1, 2]] * 2, [[0, 1, 2]]):
+            self.assertIsNone(vs._exact_uv_faces(src, (dst[0], bad), [0]))
+        moved = ([(0, 0, 1e-9), b, c, d], src[1])
+        self.assertIsNone(vs._exact_uv_faces(src, moved, [0]))
+
+    def test_obj_to_uv_glb(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "tri.glb")
+            _write_glb(path)
+            obj = Path(td) / "white.obj"
+            obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 2 3 1\n")
+            g = dict(dir="demo", obj=obj.name, src_sha=vs._src_sha(str(obj)),
+                     faces=[0], face_count=1)
+            with mock.patch.object(vs, "_status_asset", return_value={}), \
+                    mock.patch.object(vs, "_whitelist_obj", return_value=str(obj)), \
+                    mock.patch.object(vs, "_uv_glb_for", return_value=(path, "exact")):
+                proof = vs._uv_correspondence(g, "tri")
+                self.assertEqual(proof, dict(target_sha=vs._src_sha(path), mapping={0: 0}))
+                g["src_sha"] = SHA
+                self.assertIsNone(vs._uv_correspondence(g, "tri"))
+
+    def test_uv_mesh_keeps_g1_source_and_triangle_order(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "tri.glb")
+            _write_glb(path)
+            with mock.patch.object(vs, "_uv_glb_for", return_value=(path, "exact")), \
+                    mock.patch.object(vs, "_uv_pbr_maps", return_value=None):
+                mesh = vs._uv_mesh("demo", "tri")
+            self.assertNotIn("error", mesh)
+            self.assertEqual(mesh["indices"], [0, 1, 2])
+            self.assertFalse(mesh["truncated"])
+            self.assertEqual(vs._compact_uv_mesh(mesh)["src_sha"], vs._src_sha(path))
+
     def test_glb_triangle_order(self):
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, "tri.glb")
