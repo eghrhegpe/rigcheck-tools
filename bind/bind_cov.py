@@ -52,7 +52,7 @@ def unbound_meshes(objs):
         if getattr(o, "type", None) != "MESH" or id(o) in bound:
             continue
         nm = getattr(o, "name", "") or ""
-        if nm.startswith(("WGT-", "VIS-")):
+        if nm.startswith(("WGT-", "VIS-", "SECTION_CUT", "SECTION_HOT", "SECTION_VIEW")):
             continue
         out.append(nm)
     return sorted(out)

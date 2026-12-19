@@ -155,7 +155,8 @@ def test_audit_mesh_scope_splits_unbound():
             self.name = name
             self.modifiers = [type("Mod", (), {"type": "ARMATURE"})()] if bound else []
     bound, unbound = b.audit_mesh_scope(
-        [M("body", True), M("skirt", False), M("WGT-ctrl", False), M("VIS-ref", False)])
+        [M("body", True), M("skirt", False), M("WGT-ctrl", False), M("VIS-ref", False),
+         M("SECTION_CUT", False), M("SECTION_HOT", False)])
     assert bound == ["body"]
     assert unbound == ["skirt"]
 

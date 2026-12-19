@@ -136,7 +136,8 @@ class TestConvergence(unittest.TestCase):
         m_loss = _Mesh("skirt", 50, [])
         m_other = _Mesh("hat", 30, [_Mod(a2)])
         helper = _Mesh("WGT-helper", 10, [])
-        objs = [a1, a2, m_loss, m_other, helper]
+        sec = _Mesh("SECTION_CUT", 10, [])
+        objs = [a1, a2, m_loss, m_other, helper, sec]
         self.assertEqual(bcv.unbound_meshes(objs), ["skirt"])
         self.assertEqual(bcv.other_arm_meshes(objs, a1), {"A2": ["hat"]})
 

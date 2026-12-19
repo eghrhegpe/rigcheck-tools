@@ -167,6 +167,47 @@ def _add_hot_bars(segs, width=0.0025):
     return ob
 
 
+def _cleanup_temp_objects(objs):
+    """移除切面/热边临时对象及其独占 mesh 数据块；清不掉就报错但不吞。"""
+    for ob in objs:
+        if ob is None:
+            continue
+        me = ob.data if getattr(ob, "type", None) == "MESH" else None
+        try:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        except Exception as e:
+            print("section 清理对象失败 %s: %s" % (getattr(ob, "name", "?"), e), file=sys.stderr)
+            continue
+        if me is not None and me.users == 0:
+            try:
+                bpy.data.meshes.remove(me)
+            except Exception as e:
+                print("section 清理 mesh 失败 %s: %s" % (getattr(me, "name", "?"), e), file=sys.stderr)
+
+
+def _restore_scene_meshes(saved):
+    for m, val in saved:
+        try:
+            m.hide_render = val
+        except Exception as e:
+            print("section 恢复 hide_render 失败 %s: %s" % (getattr(m, "name", "?"), e), file=sys.stderr)
+
+
+def _teardown(saved, temp, cam, cam_existed, prev_cam, sc):
+    """还原场景：hide_render、临时对象、仅当本次新建时才删 SECTION_CAM 并还原场景相机。"""
+    _restore_scene_meshes(saved)
+    _cleanup_temp_objects(temp)
+    if cam is not None and not cam_existed:
+        try:
+            cdata = cam.data
+            bpy.data.objects.remove(cam, do_unlink=True)
+            if cdata.users == 0:
+                bpy.data.cameras.remove(cdata)
+        except Exception as e:
+            print("section 清理 SECTION_CAM 失败: %s" % e, file=sys.stderr)
+        sc.camera = prev_cam
+
+
 def render_view(part_name, out, px=300, hot=False, hot_thr=2.5, hot_top=60, margin=8):
     """不动刀：整件正面 45° 正交拍一张，热边描成红棒（实战视角）。"""
     import mathutils
@@ -179,32 +220,44 @@ def render_view(part_name, out, px=300, hot=False, hot_thr=2.5, hot_top=60, marg
     bpy.context.scene.collection.objects.link(ob)
     ob.matrix_world = tgt.matrix_world.copy()
     ob.color = (0.78, 0.42, 0.40, 1.0)
+    temp = [ob]
     hots = []
-    if hot:
-        segs = hot_edges_now(part_name, hot_thr)
-        if segs:
-            hots.append(_add_hot_bars(segs[:hot_top]))
-    # 包围盒定相机：正交宽度按最宽方向 + margin
-    vs = [ob.matrix_world @ v.co for v in me.vertices]
-    if not vs:
-        return ""
-    lo = mathutils.Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
-    hi = mathutils.Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
-    ctr = (lo + hi) * 0.5
-    span = max((hi - lo).x, (hi - lo).y, (hi - lo).z)
-    for m in bpy.data.objects:
-        if m.type == "MESH":
-            m.hide_render = (m is not ob) and (m not in hots)
+    saved = []
     sc = bpy.context.scene
-    cam, cd = rc.create_ortho_cam(sc, "SECTION_CAM", reuse=True)
-    cd.type = "ORTHO"
-    cd.ortho_scale = span * (1.0 + margin / 100.0) * 1.05
-    d = mathutils.Vector((0.55, -1.0, 0.35)).normalized()
-    cam.location = ctr + d * (span * 3.0)
-    cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
-    rc.setup_section_workbench(sc, px, px)
-    rc.render_to(sc, out, guard=False)
-    return out
+    prev_cam = sc.camera
+    cam_existed = bpy.data.objects.get("SECTION_CAM") is not None
+    cam = None
+    try:
+        if hot:
+            segs = hot_edges_now(part_name, hot_thr)
+            if segs:
+                hb = _add_hot_bars(segs[:hot_top])
+                hots.append(hb)
+                temp.append(hb)
+        # 包围盒定相机：正交宽度按最宽方向 + margin
+        vs = [ob.matrix_world @ v.co for v in me.vertices]
+        if not vs:
+            return ""
+        lo = mathutils.Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+        hi = mathutils.Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+        ctr = (lo + hi) * 0.5
+        span = max((hi - lo).x, (hi - lo).y, (hi - lo).z)
+        saved = [(m, m.hide_render) for m in bpy.data.objects
+                 if m.type == "MESH" and m not in temp]
+        for m in bpy.data.objects:
+            if m.type == "MESH":
+                m.hide_render = (m is not ob) and (m not in hots)
+        cam, cd = rc.create_ortho_cam(sc, "SECTION_CAM", reuse=True)
+        cd.type = "ORTHO"
+        cd.ortho_scale = span * (1.0 + margin / 100.0) * 1.05
+        d = mathutils.Vector((0.55, -1.0, 0.35)).normalized()
+        cam.location = ctr + d * (span * 3.0)
+        cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+        rc.setup_section_workbench(sc, px, px)
+        rc.render_to(sc, out, guard=False)
+        return out
+    finally:
+        _teardown(saved, temp, cam, cam_existed, prev_cam, sc)
 
 
 def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=False, hot_thr=2.5,
@@ -219,57 +272,71 @@ def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=F
     cut = bpy.data.objects.new("SECTION_CUT", me)
     bpy.context.scene.collection.objects.link(cut)
     cut.matrix_world = tgt.matrix_world.copy()
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    res = bmesh.ops.bisect_plane(
-        bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
-        plane_co=(0.0, 0.0, zcut), plane_no=(0.0, 0.0, 1.0), clear_outer=True)
-    cut_edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
-    if cut_edges:
-        bmesh.ops.holes_fill(bm, edges=cut_edges, sides=0)
-        # 封口面的朝向由 holes_fill 自己定，斜切时常整片反过来；不重算就会透出背景
-        # （2026-12-09 矩阵图 +50°/+70° 那几格的正中大洞就是它）
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(me)
-    bm.free()
-    cut.color = (1.0, 0.30, 0.30, 1.0)
+    temp = [cut]
     hots = []
-    if hot:
-        segs = hot_edges_now(part_name, hot_thr)
-        if segs:
-            hots.append(_add_hot_overlay(segs, zcut, width=max(0.0012, 0.0016 * scale / 0.34),
-                                        top=int(hot_top)))
-    for m in bpy.data.objects:
-        if m.type == "MESH":
-            m.hide_render = (not show_all) and (m is not cut) and (m not in hots)
+    saved = []
     sc = bpy.context.scene
-    cam, cd = rc.create_ortho_cam(sc, "SECTION_CAM", reuse=True)
-    cd.type = "ORTHO"
-    if fit:
-        # 单件自适应：小件（拆件后的 cloth_top/袖片）用固定 0.34 画幅会只剩一角。
-        # 按**切开后**的包围盒定画幅与相机中心；clip 也跟着包围盒走，别让件被前后裁掉。
-        xs = [v.co.x for v in me.vertices]
-        ys = [v.co.y for v in me.vertices]
-        if xs:
-            cx, cy = (min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5
-            span = max(max(xs) - min(xs), max(ys) - min(ys), 1e-4)
-            cd.ortho_scale = span * 1.15
-            cam.location = (cx, cy, zcut + 1.0)
+    prev_cam = sc.camera
+    cam_existed = bpy.data.objects.get("SECTION_CAM") is not None
+    cam = None
+    try:
+        bm = bmesh.new()
+        try:
+            bm.from_mesh(me)
+            res = bmesh.ops.bisect_plane(
+                bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+                plane_co=(0.0, 0.0, zcut), plane_no=(0.0, 0.0, 1.0), clear_outer=True)
+            cut_edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
+            if cut_edges:
+                bmesh.ops.holes_fill(bm, edges=cut_edges, sides=0)
+                # 封口面的朝向由 holes_fill 自己定，斜切时常整片反过来；不重算就会透出背景
+                # （2026-12-09 矩阵图 +50°/+70° 那几格的正中大洞就是它）
+                bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            bm.to_mesh(me)
+        finally:
+            bm.free()
+        cut.color = (1.0, 0.30, 0.30, 1.0)
+        if hot:
+            segs = hot_edges_now(part_name, hot_thr)
+            if segs:
+                hb = _add_hot_overlay(segs, zcut, width=max(0.0012, 0.0016 * scale / 0.34),
+                                      top=int(hot_top))
+                hots.append(hb)
+                temp.append(hb)
+        saved = [(m, m.hide_render) for m in bpy.data.objects
+                 if m.type == "MESH" and m not in temp]
+        for m in bpy.data.objects:
+            if m.type == "MESH":
+                m.hide_render = (not show_all) and (m is not cut) and (m not in hots)
+        cam, cd = rc.create_ortho_cam(sc, "SECTION_CAM", reuse=True)
+        cd.type = "ORTHO"
+        if fit:
+            # 单件自适应：小件（拆件后的 cloth_top/袖片）用固定 0.34 画幅会只剩一角。
+            # 按**切开后**的包围盒定画幅与相机中心；clip 也跟着包围盒走，别让件被前后裁掉。
+            xs = [v.co.x for v in me.vertices]
+            ys = [v.co.y for v in me.vertices]
+            if xs:
+                cx, cy = (min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5
+                span = max(max(xs) - min(xs), max(ys) - min(ys), 1e-4)
+                cd.ortho_scale = span * 1.15
+                cam.location = (cx, cy, zcut + 1.0)
+            else:
+                cd.ortho_scale = scale
+                cam.location = (0.0, 0.0, zcut + 1.0)
+            cd.clip_start = 0.01
+            cd.clip_end = 10.0
         else:
             cd.ortho_scale = scale
+            cd.clip_start = 0.01
+            cd.clip_end = 10.0
             cam.location = (0.0, 0.0, zcut + 1.0)
-        cd.clip_start = 0.01
-        cd.clip_end = 10.0
-    else:
-        cd.ortho_scale = scale
-        cd.clip_start = 0.01
-        cd.clip_end = 10.0
-        cam.location = (0.0, 0.0, zcut + 1.0)
-    cam.rotation_euler = (0.0, 0.0, 0.0)
-    # 口径单源：引擎/光照/底色/分辨率走 render_common（原先这里是第四份内联副本）
-    rc.setup_section_workbench(sc, px, px)
-    rc.render_to(sc, out, guard=False)
-    return out
+        cam.rotation_euler = (0.0, 0.0, 0.0)
+        # 口径单源：引擎/光照/底色/分辨率走 render_common（原先这里是第四份内联副本）
+        rc.setup_section_workbench(sc, px, px)
+        rc.render_to(sc, out, guard=False)
+        return out
+    finally:
+        _teardown(saved, temp, cam, cam_existed, prev_cam, sc)
 
 
 def main():

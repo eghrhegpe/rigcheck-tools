@@ -237,6 +237,16 @@ class TestP1Convergence(unittest.TestCase):
         self.assertIn("archive_canonical", src)
         self.assertIn("publish_file", src)
 
+    def test_sheet_records_hash_every_sheet(self):
+        d = tempfile.mkdtemp()
+        a, b = os.path.join(d, "p1.png"), os.path.join(d, "p2.png")
+        open(a, "wb").write(b"1")
+        open(b, "wb").write(b"2")
+        recs = fs.sheet_records([a, b])
+        self.assertEqual([r["path"] for r in recs], [a, b])
+        self.assertEqual([r["sha256"] for r in recs], [fs.file_sha256(a), fs.file_sha256(b)])
+        self.assertTrue(all(len(r["sha256"]) == 64 for r in recs))
+
     def test_publish_file_replaces_canonical_atomically(self):
         d = tempfile.mkdtemp()
         src = os.path.join(d, "02_reheat_g6_smooth.blend")

@@ -376,7 +376,7 @@ def audit_mesh_scope(meshes):
     """体检网格范围（纯函数）：返回 (绑定件名, 未绑定件名)。
 
     只收有 Armature modifier 的网格会让「丢修改器」的件从权重和/串扰/拉伸里整体消失；
-    未绑定件必须单列并进 UNBOUND 判词（WGT-/VIS- 辅助件除外）。
+    未绑定件必须单列并进 UNBOUND 判词（WGT-/VIS- 与 SECTION_* 渲染辅助体除外）。
     """
     bound, unbound = [], []
     for ob in meshes:
@@ -386,7 +386,7 @@ def audit_mesh_scope(meshes):
         mods = getattr(ob, "modifiers", None) or ()
         if any(getattr(md, "type", None) == "ARMATURE" for md in mods):
             bound.append(nm)
-        elif not nm.startswith(("WGT-", "VIS-")):
+        elif not nm.startswith(("WGT-", "VIS-", "SECTION_CUT", "SECTION_HOT", "SECTION_VIEW")):
             unbound.append(nm)
     return bound, sorted(unbound)
 

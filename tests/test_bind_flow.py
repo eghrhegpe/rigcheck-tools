@@ -193,6 +193,37 @@ def test_parse_warn_does_not_flip_gate_classify():
     log = "FLOW split -> x.blend\n[WARN][PARSER] D2 基线行解析失败：…（ValueError）\n"
     assert gate_rc.classify(0, log) == "ok"
     assert gate_rc.classify(2, log) == "usage_error"
+def test_section_temp_objects_cleaned_up():
+    """bind_gate 判红出切面图后，SECTION_CUT/HOT 等临时体不能留在场景里。
+    否则同一进程后续 bind_audit 会把它们当未绑定网格报 UNBOUND（真实链路实测）。"""
+    import bpy
+    import section_compare as sc2
+    from mathutils import Vector
+    me = bpy.data.meshes.new("CLEAN_BOX_MESH")
+    me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0),
+                    (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)], [],
+                   [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1),
+                    (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)])
+    ob = bpy.data.objects.new("CLEAN_BOX", me)
+    bpy.context.scene.collection.objects.link(ob)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            sc2.render_slice("CLEAN_BOX", os.path.join(td, "cut.png"), px=64) if False else None
+            sc2.render_slice("CLEAN_BOX", 0.5, os.path.join(td, "cut.png"), px=64)
+            sc2.render_view("CLEAN_BOX", os.path.join(td, "view.png"), px=64)
+        left = [o.name for o in bpy.data.objects
+                if o.name.startswith(("SECTION_CUT", "SECTION_HOT", "SECTION_VIEW"))]
+        assert left == [], left
+        assert ob.hide_render is False
+    finally:
+        try:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        except Exception:
+            pass
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+
+
 import testkit  # noqa: E402
 
 

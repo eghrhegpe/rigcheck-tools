@@ -597,6 +597,7 @@ def main(argv=None) -> int:
                              "heat": "--heat" in vargs},
                   "out": _sheets[0] if _sheets else sheet,
                   "sheets": _sheets,
+                  "sheet_records": fs.sheet_records(_sheets),
                   "sha256": _sha256(_sheets[0]) if _sheets else None}
         if _verr:
             vstage["error"] = _verr

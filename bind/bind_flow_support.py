@@ -191,6 +191,11 @@ def archive_canonical(path, tag, stages):
     return arch
 
 
+def sheet_records(paths):
+    """汇总表逐张留完整 sha256（真实链路会出 p1..pN 多页，只记首张不够可追溯）。"""
+    return [{"path": p, "sha256": file_sha256(p)} for p in paths if p and os.path.isfile(p)]
+
+
 def publish_file(src, canonical):
     """把已产出的版本化文件原子发布到标准路径，返回标准路径的完整 sha256。"""
     parent = os.path.dirname(os.path.abspath(canonical))
