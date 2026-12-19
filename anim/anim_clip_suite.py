@@ -33,7 +33,7 @@ from core.rig import dominants  # noqa: E402
 from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
 import anim_verdict  # noqa: E402
 from anim_ik_math import ankle_target, derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole / 踝轨迹单源）
-from anim_action_eval import edge_length_ratio  # noqa: E402  （边长比口径单源）
+from anim_action_eval import measure_edge_metrics  # noqa: E402  （几何原始测量单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
 FPS = 30
@@ -256,8 +256,9 @@ def measure():
         dom = info["dom"]
         if len(E):
             l1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
-            ratio = edge_length_ratio(L0k, l1)
-            mp99, msmax = float(np.percentile(ratio, 99)), float(ratio.max())
+            raw = measure_edge_metrics(L0k, l1)
+            ratio = raw["ratio"]
+            mp99, msmax = raw["p99_ratio"], raw["max_ratio"]
             if os.environ.get("CLIP_DUMP_WORST"):
                 ei = int(np.argmax(ratio))
                 me, gi = info["me"], info["gi"]

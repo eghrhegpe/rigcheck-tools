@@ -33,8 +33,43 @@ def action_window(act, step=1):
     return list(range(f0, f1 + 1, step)), f0, f1
 
 
+def slot_matches_arm(slot, arm):
+    """Action Slot 是否属于当前 Armature；slot=None 表示无 slot（旧动作/无槽位）。"""
+    if slot is None:
+        return True
+    target = getattr(slot, "target_id", None)
+    if target is not None:
+        return target == arm
+    ident = getattr(slot, "identifier", None)
+    if ident:
+        return ident == ("OB" + getattr(arm, "name", ""))
+    return True
+
+
+def _strip_timing(strip):
+    """NLA Strip 的时间映射事实（不同 strip 可有不同偏移/缩放/循环）。"""
+    def _num(name):
+        v = getattr(strip, name, None)
+        if v is None:
+            return None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+    return {
+        "frame_start": _num("frame_start"),
+        "frame_end": _num("frame_end"),
+        "action_frame_start": _num("action_frame_start"),
+        "action_frame_end": _num("action_frame_end"),
+        "repeat": _num("repeat"),
+        "scale": _num("scale"),
+        "extrapolation": getattr(strip, "extrapolation", None),
+        "blend_type": getattr(strip, "blend_type", None),
+    }
+
+
 def nla_references(arm):
-    """Action 名 → 全部 NLA 引用（track + strip + 静音状态）。
+    """Action 名 → 全部 NLA 引用（track + strip + 静音状态 + 时间映射 + slot 归属）。
 
     不把 action→track 压成单值 dict：同一个 Action 可以被多条 track/strip 引用，
     压平会静默丢掉其余引用并掩盖歧义。list 顺序即 Blender 集合遍历顺序。
@@ -56,6 +91,8 @@ def nla_references(arm):
                 "track_mute": bool(getattr(track, "mute", False)),
                 "strip_mute": bool(getattr(strip, "mute", False)),
                 "slot": getattr(slot, "identifier", None) if slot is not None else None,
+                "slot_matches_arm": slot_matches_arm(slot, arm),
+                "timing": _strip_timing(strip),
             })
     return dict(refs)
 
@@ -86,17 +123,25 @@ def build_action_plan(arm, actions):
                 if key not in seen:
                     seen.add(key)
                     tracks.append(r["track"])
+            timings = {repr(sorted(r["timing"].items())) for r in rlist}
             plans.append({
                 "action": act, "name": name, "in_nla": True,
                 "track": chosen["track"], "track_index": chosen["track_index"],
                 "tracks": tracks, "refs": rlist,
+                "strip": chosen["strip"], "strip_index": chosen["strip_index"],
+                "timing": dict(chosen["timing"]),
+                "slot": chosen["slot"],
+                "slot_matches_arm": chosen["slot_matches_arm"],
                 "ambiguous": len(rlist) > 1,
+                "timing_differs": len(timings) > 1,
             })
         else:
             plans.append({
                 "action": act, "name": name, "in_nla": False,
                 "track": None, "track_index": None,
                 "tracks": [], "refs": [], "ambiguous": False,
+                "strip": None, "strip_index": None, "timing": None,
+                "slot": None, "slot_matches_arm": True, "timing_differs": False,
             })
     return plans
 
@@ -121,13 +166,24 @@ def prepare_action(arm, plan):
         ad.action = None
         want_idx = plan.get("track_index")
         want_name = plan.get("track")
+        chosen_track = None
         for i, t in enumerate(tracks):
-            if want_idx is not None:
-                t.mute = (i != want_idx)
-            else:
-                t.mute = (getattr(t, "name", "") != want_name)
-        return {"in_nla": True, "track": want_name, "slot": None,
-                "skip": False, "ambiguous": bool(plan.get("ambiguous"))}
+            hit = (i == want_idx) if want_idx is not None else (getattr(t, "name", "") == want_name)
+            t.mute = not hit
+            if hit:
+                chosen_track = t
+        # 同一 track 里可能有多个 strip：锁定选定 strip，其余 strip 静音，
+        # 避免其它动作/时间偏移的同轨 strip 混入单动作采样。
+        want_strip_idx = plan.get("strip_index")
+        if chosen_track is not None and want_strip_idx is not None:
+            for j, st in enumerate(getattr(chosen_track, "strips", []) or []):
+                st.mute = (j != int(want_strip_idx))
+        slot_ok = bool(plan.get("slot_matches_arm", True))
+        return {"in_nla": True, "track": want_name, "slot": plan.get("slot"),
+                "strip": plan.get("strip"), "slot_matches_arm": slot_ok,
+                "skip": not slot_ok, "skip_reason": None if slot_ok else "slot_not_for_arm",
+                "ambiguous": bool(plan.get("ambiguous")),
+                "timing_differs": bool(plan.get("timing_differs"))}
     for t in tracks:
         t.mute = True
     act = plan["action"]
@@ -154,43 +210,69 @@ def iter_action_frames(act, step=1, frames=None):
         yield int(f)
 
 
+def _edge_length_arrays(rest_lengths, posed_lengths):
+    rest = np.asarray(rest_lengths, dtype=np.float64)
+    posed = np.asarray(posed_lengths, dtype=np.float64)
+    if rest.shape != posed.shape:
+        raise ValueError(f"rest/posed 边长形状不一致: {rest.shape} vs {posed.shape}")
+    return rest, posed
+
+
 def edge_length_ratio(rest_lengths, posed_lengths):
-    """统一边长比口径：posed / rest（用于 clip_suite 的相对拉伸 p99/smax 判据）。
+    """统一边长比口径：posed / rest（相对拉伸判据的原始事实，零边保护为 1.0）。"""
+    rest, posed = _edge_length_arrays(rest_lengths, posed_lengths)
+    out = np.ones_like(posed, dtype=np.float64)
+    np.divide(posed, rest, out=out, where=rest > 0)
+    return out
 
-    与 measure_edge_deform 共用同一份 rest/posed 形状校验；不改变 mm gate 口径。
+
+def measure_edge_metrics(rest_lengths, posed_lengths, gate=None, top_n=0):
+    """统一几何原始测量事实（不判定、不套阈值策略）。
+
+    同时返回绝对毫米增量与双向边长比，以及 p95/p99/max/超线边集合；
+    clip_suite / probe / defect_export 各自只消费自己需要的指标与判定策略。
     """
-    rest = np.asarray(rest_lengths, dtype=np.float64)
-    posed = np.asarray(posed_lengths, dtype=np.float64)
-    if rest.shape != posed.shape:
-        raise ValueError(f"rest/posed 边长形状不一致: {rest.shape} vs {posed.shape}")
-    return posed / rest
-
-
-def measure_edge_deform(rest_lengths, posed_lengths, gate, top_n=0):
-    """统一形变度量：绝对边长增量（mm）→ max / p95 / 超线数 / 最坏边。
-
-    入参为同一批边的 rest/posed 长度数组；返回 dict 中 `delta` 保留全量绝对增量，
-    供逐边跨帧最大、骨归因、空间证据等消费端复用，不改变各工具输出目标。
-    """
-    rest = np.asarray(rest_lengths, dtype=np.float64)
-    posed = np.asarray(posed_lengths, dtype=np.float64)
-    if rest.shape != posed.shape:
-        raise ValueError(f"rest/posed 边长形状不一致: {rest.shape} vs {posed.shape}")
+    rest, posed = _edge_length_arrays(rest_lengths, posed_lengths)
     delta = np.asarray(edge_delta_mm(posed, rest), dtype=np.float64)
+    ratio = edge_length_ratio(rest, posed)
     if delta.size == 0:
-        return {"max_mm": 0.0, "p95_mm": 0.0, "over_count": 0,
-                "over_indices": np.empty(0, dtype=np.int64),
-                "worst_edges": [], "delta": delta}
-    over_idx = np.nonzero(delta > float(gate))[0]
+        return {
+            "edge_count": 0,
+            "delta": delta, "delta_mm": delta, "ratio": ratio,
+            "max_mm": 0.0, "p95_mm": 0.0,
+            "p99_ratio": 1.0, "max_ratio": 1.0,
+            "over_count": 0, "over_indices": np.empty(0, dtype=np.int64),
+            "worst_edges": [], "gate": gate,
+        }
+    if gate is None:
+        over_idx = np.empty(0, dtype=np.int64)
+    else:
+        over_idx = np.nonzero(delta > float(gate))[0]
     worst_edges = []
     if top_n and len(over_idx):
         order = over_idx[np.argsort(-delta[over_idx])][:max(0, int(top_n))]
         worst_edges = [(int(i), float(delta[i])) for i in order]
     return {
+        "edge_count": int(delta.size),
+        "delta": delta, "delta_mm": delta, "ratio": ratio,
         "max_mm": float(delta.max()),
         "p95_mm": float(np.percentile(delta, 95)),
+        "p99_ratio": float(np.percentile(ratio, 99)),
+        "max_ratio": float(ratio.max()),
         "over_count": int(len(over_idx)),
         "over_indices": over_idx,
         "worst_edges": worst_edges,
-        "delta": delta,
+        "gate": gate,
+    }
+
+
+def measure_edge_deform(rest_lengths, posed_lengths, gate, top_n=0):
+    """绝对边长增量（mm）口径的兼容包装：策略 gate 与 raw facts 分离。"""
+    metrics = measure_edge_metrics(rest_lengths, posed_lengths, gate=gate, top_n=top_n)
+    return {
+        "max_mm": metrics["max_mm"], "p95_mm": metrics["p95_mm"],
+        "over_count": metrics["over_count"],
+        "over_indices": metrics["over_indices"],
+        "worst_edges": metrics["worst_edges"],
+        "delta": metrics["delta"],
     }

@@ -12,7 +12,8 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from anim.anim_action_eval import (  # noqa: E402
-    action_window, build_action_plan, edge_length_ratio, measure_edge_deform, nla_references,
+    action_window, build_action_plan, edge_length_ratio, measure_edge_deform,
+    measure_edge_metrics, nla_references, slot_matches_arm,
 )
 
 
@@ -23,12 +24,28 @@ class _Act:
         self.slots = list(slots)
 
 
+class _Slot:
+    def __init__(self, identifier=None, target_id=None):
+        self.identifier = identifier
+        self.target_id = target_id
+
+
 class _Strip:
-    def __init__(self, act, name="strip", mute=False):
+    def __init__(self, act, name="strip", mute=False, action_slot=None,
+                 frame_start=1.0, frame_end=24.0, action_frame_start=1.0,
+                 action_frame_end=24.0, repeat=1.0, scale=1.0):
         self.action = act
         self.name = name
         self.mute = mute
-        self.action_slot = None
+        self.action_slot = action_slot
+        self.frame_start = frame_start
+        self.frame_end = frame_end
+        self.action_frame_start = action_frame_start
+        self.action_frame_end = action_frame_end
+        self.repeat = repeat
+        self.scale = scale
+        self.extrapolation = "HOLD"
+        self.blend_type = "REPLACE"
 
 
 class _Track:
@@ -77,6 +94,41 @@ def test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity():
     assert direct["in_nla"] is False and direct["ambiguous"] is False and direct["refs"] == []
 
 
+def test_nla_multiref_same_action_timing_and_slot_ownership():
+    act = _Act("walk_ik", slots=["OBOTHER"])
+    # 1) 同一 Action 被两条 NLA Track 引用
+    s1 = _Strip(act, "early", frame_start=1, frame_end=24,
+                action_frame_start=1, action_frame_end=24, repeat=1, scale=1)
+    s2 = _Strip(act, "late", frame_start=100, frame_end=123,
+                action_frame_start=1, action_frame_end=24, repeat=2, scale=0.5)
+    arm = _Arm([_Track("track_a", [s1]), _Track("track_b", [s2])])
+    refs = nla_references(arm)["walk_ik"]
+    assert len(refs) == 2
+    assert refs[0]["timing"]["frame_start"] == 1 and refs[1]["timing"]["frame_start"] == 100
+    plan = build_action_plan(arm, [act])[0]
+    assert plan["ambiguous"] is True and len(plan["tracks"]) == 2
+    assert plan["track"] == "track_a"
+    # 2) 两个 Strip 的时间偏移/范围不同，计划完整保留所选 timing 且标记 timing_differs
+    assert plan["timing_differs"] is True
+    assert plan["timing"]["frame_start"] == 1 and plan["timing"]["repeat"] == 1
+    assert refs[1]["timing"]["repeat"] == 2 and refs[1]["timing"]["scale"] == 0.5
+    # 同一 Track 内两个 Strip 引用同一 Action 也要保留 strip_index
+    same_track = _Arm([_Track("track_a", [s1, s2])])
+    plan2 = build_action_plan(same_track, [act])[0]
+    assert plan2["strip_index"] == 0 and len(plan2["refs"]) == 2
+    assert plan2["refs"][1]["strip_index"] == 1 and plan2["timing_differs"] is True
+    # 3) Action Slot 不属于当前 Armature
+    bad_slot = _Slot("OBCamera_Showcase")
+    ok_slot = _Slot("OBDEF_Rig")
+    assert slot_matches_arm(bad_slot, arm) is False
+    assert slot_matches_arm(ok_slot, arm) is True
+    assert slot_matches_arm(None, arm) is True
+    bad_arm = _Arm([_Track("track_a", [_Strip(act, action_slot=bad_slot)])])
+    bad_plan = build_action_plan(bad_arm, [act])[0]
+    assert bad_plan["slot"] == "OBCamera_Showcase"
+    assert bad_plan["slot_matches_arm"] is False
+
+
 def test_measure_edge_deform_shared_metrics():
     rest = np.array([0.100, 0.200, 0.300])
     posed = np.array([0.110, 0.185, 0.300])
@@ -93,6 +145,13 @@ def test_measure_edge_deform_shared_metrics():
     assert m["worst_edges"][1][0] == 0 and abs(m["worst_edges"][1][1] - 10.0) < 1e-9
     ratio = edge_length_ratio(rest, posed)
     assert np.allclose(ratio, [1.1, 0.925, 1.0])
+    raw = measure_edge_metrics(rest, posed)
+    assert raw["edge_count"] == 3 and raw["gate"] is None
+    assert raw["over_count"] == 0 and np.allclose(raw["delta_mm"], [10.0, 15.0, 0.0])
+    assert abs(raw["max_ratio"] - 1.1) < 1e-9
+    assert abs(raw["p99_ratio"] - float(np.percentile(ratio, 99))) < 1e-9
+    raw_gate = measure_edge_metrics(rest, posed, gate=gate, top_n=2)
+    assert raw_gate["over_count"] == 2 and raw_gate["worst_edges"][0][0] == 1
     try:
         edge_length_ratio([1.0], [1.0, 2.0])
     except ValueError:
@@ -121,7 +180,7 @@ def test_three_probes_use_shared_action_and_metric_layer():
     for src in (probe, defect, fw):
         assert "measure_edge_deform(" in src
     clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
-    assert "edge_length_ratio(" in clip and "l1 / L0k" not in clip
+    assert "measure_edge_metrics(" in clip and "l1 / L0k" not in clip
     for src in (probe, defect, fw, rot):
         assert "nla_action_map(" not in src
         assert "solo_action(" not in src
@@ -175,6 +234,7 @@ def test_all_anim_tools_import_without_scene_or_cli_side_effects():
 
 CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),
          ("NLA 多引用保留与歧义标记", test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity),
+         ("NLA 多引用/时间偏移/Slot 归属", test_nla_multiref_same_action_timing_and_slot_ownership),
          ("形变度量单源与压缩口径", test_measure_edge_deform_shared_metrics),
          ("三探针共用动作执行/度量层", test_three_probes_use_shared_action_and_metric_layer),
          ("clip_suite 入口守卫与标准导入", test_clip_suite_has_main_guard_and_pose_probe_imports_package),
