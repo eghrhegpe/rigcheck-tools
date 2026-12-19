@@ -1,4 +1,4 @@
-"""fbx_rig_dump.py — Blender 无头导入 FBX，把「骨架/权重/动画/静止姿」四件事一次读全。
+"""rig_fbx_dump.py — Blender 无头导入 FBX，把「骨架/权重/动画/静止姿」四件事一次读全。
 
     blender -b --python _rigcheck/fbx_rig_dump.py -- <file.fbx> [--json out.json]
 
@@ -17,7 +17,7 @@ from pathlib import Path
 import bpy
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
 
@@ -123,7 +123,7 @@ def action_report():
 def main():
     args = argv_after_dashdash()
     if not args:
-        print("用法: blender -b --python fbx_rig_dump.py -- <file.fbx> [--json out]", file=sys.stderr)
+        print("用法: blender -b --python rig/rig_fbx_dump.py -- <file.fbx> [--json out]", file=sys.stderr)
         raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     src = Path(args[0])
     out_json = None

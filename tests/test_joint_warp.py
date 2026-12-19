@@ -9,7 +9,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from joint_warp import alpha_at, alpha_profile, remap_alpha, remap_param, split
+from weight.weight_joint_warp import alpha_at, alpha_profile, remap_alpha, remap_param, split
 from rigcheck_util import ensure_utf8_stdio, fixture_snapshot, rebind_snapshots
 
 SNAP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", ".work",

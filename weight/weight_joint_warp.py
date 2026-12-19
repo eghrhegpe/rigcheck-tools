@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""保权改骨位（ADR-009 §二十.63）：挪关节必须连权重过渡带一起挪，但不必重算权重。
+"""weight_joint_warp.py — 保权改骨位（ADR-009 §二十.63）：挪关节必须连权重过渡带一起挪，但不必重算权重。
 
 §二十.62 已证：骨骼挪了、权重过渡带留在原处 = 白挪；清空重算（heat）会丢掉手工权重、
 且过渡带更抖（台阶 0.083 vs 源 0.019）。这里的做法是**只重排权重归属、不改权重总量**：
@@ -13,6 +13,9 @@
 骨链本身必须是**重新生成**的（改 metarig → rigify generate），手工挪骨会留下约束
 不一致：实测同一套权重，手挪骨后摆膝 60° 最坏边拉伸 11.5×，重生成后仅 3.17×（=源件水平）。
 """
+
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 
 def remap_param(z, old, new):

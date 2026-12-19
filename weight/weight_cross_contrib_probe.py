@@ -1,4 +1,4 @@
-"""跨侧贡献探针：直接量化「对侧权重把顶点挪动了多少」，不依赖「单骨刚性」前提。
+"""weight_cross_contrib_probe.py — 跨侧贡献探针：直接量化「对侧权重把顶点挪动了多少」，不依赖「单骨刚性」前提。
 
 对每个足区顶点 v：
   p_all  = Σ_i w_i · M_i R_i⁻¹ v            （全权重 LBS）
@@ -7,11 +7,11 @@
   D_single = |p_all − M_foot R_foot⁻¹ v|    ← 旧口径（单骨刚性残差），含本侧多段混合
 
 输出（每侧）：p99(D_cross)/chain、>0 顶点数、对侧权重质量、p99(D_single)/chain 作对照。
-用法： blender -b --factory-startup --python cross_contrib_probe.py -- <blend>
+用法： blender -b --factory-startup --python weight/weight_cross_contrib_probe.py -- <blend>
 """
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402

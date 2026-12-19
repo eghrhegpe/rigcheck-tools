@@ -34,7 +34,7 @@ import json
 
 HERE = str(Path(__file__).resolve().parent.parent)   # _rigcheck 根（本文件在 glb/ 族目录里，旧写法少剥了一层 → 拼出 glb/anim_probe.py）
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
-PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
+PROBES = {"deform": "bind/bind_probe_deform.py", "anim": "anim_probe.py"}
 # 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。
 # 被包装探针在 .blend 路径下 blend 字段有值、GLB 路径下为空（bpy.data.filepath 空），
 # 所以由包装器统一补：源件指纹认 --glb，判据版本随本文件。改判据 = GLB_PROBE_REV+1。

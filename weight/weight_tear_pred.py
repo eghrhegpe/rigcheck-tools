@@ -1,5 +1,5 @@
 
-"""tear_pred.py — 撕裂预判：不动画、先摆探针骨，按边拉伸 + 权重跳变给风险读数
+"""weight_tear_pred.py — 撕裂预判：不动画、先摆探针骨，按边拉伸 + 权重跳变给风险读数
 
 为什么要它：撕裂不是「网格坏」，是**同一条边两端权重差太大**——摆姿势时两端走不同
 骨，边被拉长。G6 只看 p99.9 全局比，抓不出「哪条边、差多少」。这里给三档证据：
@@ -9,14 +9,14 @@
   3. 定位：列出最差 5 条边的坐标、所属件、两端主骨。
 
 判词：任一边 >3.0× 或 >1% 边 >2.0× → TEAR_RISK；否则 CLEAN。
-用法：blender -b x.blend --python tear_pred.py -- [--probe DEF-thigh.L:70|...] [--part cloth_long]
+用法：blender -b x.blend --python weight/weight_tear_pred.py -- [--probe DEF-thigh.L:70|...] [--part cloth_long]
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from riglib import weight_vec  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 try:

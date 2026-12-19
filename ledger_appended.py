@@ -898,7 +898,7 @@ def apply(T):
     T["fastast"] = {"file": "fastast.py", "runner": "module", "digest": None, "entry": None,
                         "purpose": "AST 复用：按内容 sha 一只文件只 parse 一次、一棵树只 walk 一次（6 条 AST 规则共用）"}
 
-    T["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",
+    T["skel_readout"] = {"file": "bone/bone_skeleton_readout.py", "runner": "blender_script",
                              "digest": ("SKEL ",), "entry": "skel",
                              "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}
 
@@ -1132,7 +1132,7 @@ def apply(T):
     T["bbone_strip_test"] = {"file": "bbone_strip_test.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                  "purpose": "B-Bone 剥离单侧实验：原状 vs bbone_segments=1 的 e_own/e_full 对照，验证关段后 e_full→0"}
 
-    T["cross_contrib_probe"] = {"file": "cross_contrib_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["cross_contrib_probe"] = {"file": "weight/weight_cross_contrib_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                     "purpose": "足区跨侧贡献 D_cross=|p_all−p_same|：纯权重项，干净件恒 0，与足骨段数/B-Bone 无关"}
 
     T["foot_cross_repair"] = {"file": "weight/weight_foot_cross_repair.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1168,7 +1168,7 @@ def apply(T):
     T["mesh_struct"] = {"file": "mesh/mesh_struct.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "网格结构统计：壳/开口/非流形 + 每带环距与可容纳带宽(need=ring×disp/target) + 权重硬切边分带"}
 
-    T["spine_probe"] = {"file": "spine_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["spine_probe"] = {"file": "weight/weight_spine_probe.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "躯干骨对硬切的只读定位：骨对/左右/壳/z 跨度/边长/worst 明细（先不动权重）"}
 
     T["weight_spine_blend"] = {"file": "weight/weight_spine_blend.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1397,11 +1397,11 @@ def apply(T):
         "purpose": "ARP（Auto-Rig Pro）对照实验：把 ARP 生成的整套人形骨架套到已交付的同一份网格上。"}
     T["attach_mat"] = {"file": "attach_mat.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 Tripo 打包 MTL 的 PBR 材质接到已绑网格上，出带贴图 GLB。"}
-    T["attribute_deform"] = {"file": "attribute_deform.py", "runner": "py", "digest": None, "entry": "raw",
+    T["attribute_deform"] = {"file": "bind/bind_attribute_deform.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "形变归因（绑定 vs 动作）：输出临界角 θ_crit / 峰值角 / 比值"}
     T["bend_probe"] = {"file": "bend_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "形变的第二读数：折角突变与三角塌陷（需 Blender 无头运行）"}
-    T["fbx_rig_dump"] = {"file": "fbx_rig_dump.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["fbx_rig_dump"] = {"file": "rig/rig_fbx_dump.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Blender 无头导入 FBX，把「骨架/权重/动画/静止姿」四件事一次读全。"}
     T["fix_anim_modes"] = {"file": "fix_anim_modes.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把骨架的 rotation_mode 归一为 QUATERNION，保姿态"}

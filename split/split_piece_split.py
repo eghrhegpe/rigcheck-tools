@@ -1,4 +1,4 @@
-"""piece_split：在 Tripo 的 part 之上派生一层 `piece`（语义件），不改几何、不改权重。
+"""split_piece_split.py — piece_split：在 Tripo 的 part 之上派生一层 `piece`（语义件），不改几何、不改权重。
 
 为什么需要：Tripo 的 103 件粒度呈双峰——12 件占 69% 顶点，29 件不足 50 顶点；
 而且 P1/P2 跨 z 0.01–0.62（踝→腰）、P4 跨 0.46–0.80（腰→肩）、P5/P6 跨肘，
@@ -8,7 +8,7 @@
 piece = (part, zone, side)：
   zone 用「主导骨」判（不是纯 z），所以肘/腕这种横着的关节也能切；
   side 用主导骨后缀判，没有再退回最近肢骨，不看 y 符号。
-用法：blender -b --factory-startup -P piece_split.py -- <blend> <out.json>
+用法：blender -b --factory-startup -P split/split_piece_split.py -- <blend> <out.json>
 """
 import json
 import os
@@ -17,7 +17,7 @@ import sys
 import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402

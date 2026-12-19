@@ -59,7 +59,6 @@ atlas_class.py
 atlas_summary.py
 attach_mat.py
 attrib_scope.py
-attribute_deform.py
 axis_guard.py
 back_panel_fix.py
 backface_probe.py
@@ -73,6 +72,7 @@ batch_link_probe.py
 batch_shots_backfill.py
 bbone_strip_test.py
 bend_probe.py
+bind/bind_attribute_deform.py
 bind/bind_audit.py
 bind/bind_check.py
 bind/bind_clav_yoke.py
@@ -89,6 +89,7 @@ bind/bind_pair_scan.py
 bind/bind_prebind_check.py
 bind/bind_prebind_selftest.py
 bind/bind_priority.py
+bind/bind_probe_deform.py
 bind/bind_repose.py
 bind/bind_response_probe.py
 bind/bind_scope.py
@@ -97,7 +98,6 @@ bind/bind_sweep.py
 bind/bind_views.py
 bl_bridge.py
 bl_pose.py
-blame_pick.py
 bleed_diag.py
 blender_path.py
 blender_shim.py
@@ -124,6 +124,8 @@ bone/bone_ledger.py
 bone/bone_liveness.py
 bone/bone_map_check.py
 bone/bone_skeleton_chain_check.py
+bone/bone_skeleton_link.py
+bone/bone_skeleton_readout.py
 bone/bone_solid.py
 bone/bone_tags.py
 bone/bone_trim.py
@@ -178,7 +180,6 @@ criterion_probe.py
 critique_log.py
 critique_path_fix.py
 crop_turnaround.py
-cross_contrib_probe.py
 cut_head.py
 dead_evidence_report.py
 defect_export.py
@@ -235,7 +236,6 @@ face_crop.py
 face_probe.py
 facing.py
 fastast.py
-fbx_rig_dump.py
 fbx_to_obj.py
 file_dedup.py
 finger_count.py
@@ -376,7 +376,6 @@ jobs.py
 joint_loops.py
 joint_prior.py
 joint_probe.py
-joint_warp.py
 joints_from_skeleton.py
 joints_from_skeleton_core.py
 joints_symcheck.py
@@ -505,7 +504,6 @@ pen/pen_over_anim.py
 pen/pen_preflight.py
 pen/pen_ruler.py
 penetration_util.py
-piece_split.py
 piece_texture.py
 pis_probe.py
 pixlib.py
@@ -542,7 +540,6 @@ precommit_paths.py
 preflight.py
 preview_geom.py
 preview_parts.py
-probe_deform.py
 probe_glb.py
 proc_io.py
 proof_marks.py
@@ -593,6 +590,7 @@ rig/rig_bind_semantics.py
 rig/rig_build_lian.py
 rig/rig_build_tpose.py
 rig/rig_families.py
+rig/rig_fbx_dump.py
 rig/rig_fixup.py
 rig/rig_from_component.py
 rig/rig_from_joints.py
@@ -693,8 +691,6 @@ si_cluster.py
 si_split.py
 side_audit.py
 sidecar_contract.py
-skeleton_link.py
-skeleton_readout.py
 skill_cmd_check.py
 skill_route_check.py
 skip_audit.py
@@ -861,7 +857,6 @@ smoke_start.py
 source_scan.py
 spec.py
 spike_saliency.py
-spine_probe.py
 spine_split_probe.py
 split/split_atlas.py
 split/split_atlas_plot.py
@@ -870,6 +865,7 @@ split/split_contract.py
 split/split_dispatch.py
 split/split_gate.py
 split/split_head_body.py
+split/split_piece_split.py
 split/split_risk.py
 split/split_shots_tree.py
 spring_add_thigh_colliders.py
@@ -888,7 +884,6 @@ subcommands.py
 suspect_render.py
 tab_insights_check.py
 target_pick.py
-tear_pred.py
 term_lint.py
 testkit.py
 testrun.py
@@ -1006,9 +1001,11 @@ weight/weight_audit.py
 weight/weight_bind_contract.py
 weight/weight_bind_probe.py
 weight/weight_binding_sanity.py
+weight/weight_blame_pick.py
 weight/weight_breadth_manifest.py
 weight/weight_compress.py
 weight/weight_cross.py
+weight/weight_cross_contrib_probe.py
 weight/weight_crotch_fan.py
 weight/weight_decomp_probe.py
 weight/weight_densify_band.py
@@ -1040,6 +1037,7 @@ weight/weight_inventory.py
 weight/weight_island_motion_bind.py
 weight/weight_joint_band.py
 weight/weight_joint_band_probe.py
+weight/weight_joint_warp.py
 weight/weight_lbs_bend.py
 weight/weight_lbs_field.py
 weight/weight_leak_preview.py
@@ -1070,7 +1068,9 @@ weight/weight_smooth_worst.py
 weight/weight_spatial.py
 weight/weight_spine_blend.py
 weight/weight_spine_chain.py
+weight/weight_spine_probe.py
 weight/weight_stride_probe.py
+weight/weight_tear_pred.py
 weight/weight_thigh_release.py
 weight/weight_torso_densify.py
 weight/weight_torso_field.py

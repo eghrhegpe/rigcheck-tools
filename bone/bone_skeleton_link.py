@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-"""skeleton_link.py — 把 Tripo 扁平骨架的散根骨挂回语义父骨（不改骨位、不改权重）
+"""bone_skeleton_link.py — 把 Tripo 扁平骨架的散根骨挂回语义父骨（不改骨位、不改权重）
 
 Tripo 交付骨架有 11 个根：thigh/pelvis/breast/shoulder/upper_arm 六对外加 spine。
 单腿抬起、单臂抬起都正常，但转根/弯腰时腿和臂留在原地（pose_probe 判 ROOT_NO_LEG）。
 本工具按语义表补父子边，保持每根骨的 armature-space 矩阵不变，再导出 GLB。
 
-    blender -b -P _rigcheck/skeleton_link.py -- --glb x.glb --out y.glb [--json r.json]
-    blender -b -P _rigcheck/skeleton_link.py -- --glb x.glb --dump     # 只报告怎么挂
+    blender -b -P _rigcheck/bone/bone_skeleton_link.py -- --glb x.glb --out y.glb [--json r.json]
+    blender -b -P _rigcheck/bone/bone_skeleton_link.py -- --glb x.glb --dump     # 只报告怎么挂
 """
 import sys, os, json, argparse
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import bpy
 from rigcheck_util import write_json  # noqa: E402

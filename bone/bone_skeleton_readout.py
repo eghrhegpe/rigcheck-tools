@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
-"""skeleton_readout.py — 骨骼读数：把 rest 骨树与逐件权重摘要落成可 diff 的 JSON。
+"""bone_skeleton_readout.py — 骨骼读数：把 rest 骨树与逐件权重摘要落成可 diff 的 JSON。
 
 .blend 是二进制，改一根骨和改十根骨在 git 眼里都是「文件变了」。这份 sidecar 只记
 结构：蒙皮骨的 rest 头尾/朝向、每件绑到哪些骨、权重占比、左右镜像偏差、保存态是否
 停在 pose 上。只收「被网格绑定的骨架 + 形变骨」，Rigify 控制骨只留计数，
 所以重新生成 Rigify 不会刷新这份读数，diff 只反映真改动。
 
-    blender -b x.blend --python skeleton_readout.py -- --out x.skel.json
+    blender -b x.blend --python bone/bone_skeleton_readout.py -- --out x.skel.json
 """
 
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # -P 不把脚本目录放进 sys.path
 from proc_io import write_json  # noqa: E402
 import json
 import os

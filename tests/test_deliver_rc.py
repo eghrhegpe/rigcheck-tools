@@ -150,7 +150,7 @@ class Stub:
                 return _proc([], 0)
             _out_of(args).write_text(json.dumps(FRESH_BIND), encoding="utf-8")
             return _proc([], 0)
-        if script == "probe_deform.py":
+        if script == "bind/bind_probe_deform.py":
             if self.crash == "deform":
                 return _proc([], 2, "", "Traceback: simulated probe_deform crash")
             if self.crash == "deform_glb":
@@ -221,7 +221,7 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
     recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
     bind, _ = R.parse_bind_records(recs)   # records=[] → "-"（有值，但旧逻辑不因此中止）
 
-    stub.in_blender(a.blend, "probe_deform.py", ["--out", str(deform_rep), "--deg", "45", "--poses"])
+    stub.in_blender(a.blend, "bind/bind_probe_deform.py", ["--out", str(deform_rep), "--deg", "45", "--poses"])
     try:
         pd = json.loads(deform_rep.read_text(encoding="utf-8"))
         skipped = sum(1 for r in pd.get("named_poses", []) if r.get("skipped"))

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""blame_pick.py — 给一条超线边挑「责任骨」：不是权重大，而是「权重差 × 该骨实际位移」最大。
+"""weight_blame_pick.py — 给一条超线边挑「责任骨」：不是权重大，而是「权重差 × 该骨实际位移」最大。
 
     from blame_pick import pick_blame
     bone, dw, score = pick_blame(w_a, w_b, disp_mm)   # w: {骨名: 权重}, disp_mm: {骨名: 位移 mm}
@@ -11,6 +11,9 @@
   顶点钉住、另半边跟腰一起走，差值全由它造成——消融实验证实（删 DEF-skirt 后 48.7 → 1.5mm）。
   全军对比都为 0（整块一起动）时才退回纯权重差，避免除零。
 """
+
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 
 def pick_blame(wa, wb, disp_mm):

@@ -1,4 +1,4 @@
-"""attribute_deform.py — 形变归因（绑定 vs 动作）：输出临界角 θ_crit / 峰值角 / 比值
+"""bind_attribute_deform.py — 形变归因（绑定 vs 动作）：输出临界角 θ_crit / 峰值角 / 比值
 
 用法：
   python -I _rigcheck/attribute_deform.py <glb_probe.json> [anim_probe.json] \\
@@ -27,7 +27,7 @@ import json
 import sys
 import argparse
 import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from rigcheck_util import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
@@ -147,7 +147,7 @@ def analyze(glb_path, anim_path=None, rot_path=None, top_n=10, output_json=False
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     ap = argparse.ArgumentParser(description="形变归因（绑定 vs 动作）：θ_crit/峰值角/比值")
     ap.add_argument("glb_probe", help="glb_probe.py 输出的 JSON")

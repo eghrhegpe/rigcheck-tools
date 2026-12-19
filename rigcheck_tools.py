@@ -130,7 +130,7 @@ TOOLS = {
     "promo": {"file": "ren_film/promo.py", "runner": "py", "digest": None, "entry": "raw", "purpose": "程序化宣传短片管线：Pillow 出 5 张主题卡帧 → ffmpeg 合成 RigCheck 宣传片（ren_film 的配套渲染器）"},
     "shot_report": {"file": "shot/shot_report.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "渲染帧→报告图：自动裁主体、metrics 角标、缺陷热区投影点、部位框标注"},
-    "skeleton_link": {"file": "skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skeleton_link": {"file": "bone/bone_skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 扁平骨架缝回语义父骨（10 条边，保世界矩阵），导出 GLB；--groups legs|arms 归因"},
     "batch_link_probe": {"file": "batch_link_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "15 件批量缝合+前后三项读数（转根脚/转腿脚/转脊柱手）对比"},
@@ -295,7 +295,7 @@ TOOLS = {
         "purpose": "绑定体检：顶点组/权重覆盖/修改器（deliver 第 2 步）",
     },
     "probe_deform": {
-        "file": "probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "VERDICT_BLOCKED", "max=", "report →", "NAMED_POSE_UNMATCHED"),
+        "file": "bind/bind_probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "VERDICT_BLOCKED", "max=", "report →", "NAMED_POSE_UNMATCHED"),
         "entry": "deliver", "purpose": "单骨/复合姿态形变探针（deliver 第 3 步）",
     },
     "glb_probe": {
@@ -523,7 +523,7 @@ TOOLS = {
         "purpose": "网格级大统计：探针姿态下逐边拉伸/权重跳变分布（p50–p99.9、>2x 占比、>10mm 尖刺）",
     },
     "tear_pred": {
-        "file": "tear_pred.py", "runner": "blender_file", "digest": ("TEAR verdict", "worst="),
+        "file": "weight/weight_tear_pred.py", "runner": "blender_file", "digest": ("TEAR verdict", "worst="),
         "entry": None,
         "purpose": "撕裂预判：探针骨逐边拉伸 + 权重跳变 + 近重合缝，动画前给 TEAR_RISK/CLEAN",
     },

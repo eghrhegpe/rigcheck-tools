@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""spine_probe.py — 躯干骨对硬切的只读定位（先不动权重）
+"""weight_spine_probe.py — 躯干骨对硬切的只读定位（先不动权重）
 
 mesh_struct 的 hard_pairs 只给骨对和条数，看不出这 703 条落在哪。
 本脚本把指定骨对（默认 spine.005|spine.006）的硬切边逐条取坐标、壳号、边长、两端权重，
 并给出 z 带分布与「是不是一圈环线」的判据（同 z 带内 x 跨度 vs y 跨度）。
 
-用法：blender -b --factory-startup -P spine_probe.py -- <blend> [--pair A|B] [--top 10] [--json out]
+用法：blender -b --factory-startup -P weight/weight_spine_probe.py -- <blend> [--pair A|B] [--top 10] [--json out]
 """
 import bpy
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core import topo  # noqa: E402

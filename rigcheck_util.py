@@ -466,7 +466,7 @@ RULE_SOURCES = {
     "split_gate": ("split_gate.py", "SPLIT_GATE_REV"),
     "glb_gate": ("glb_gate.py", "GLB_GATE_REV"),
     "rig_families": ("rig_families.py", "RIG_FAMILIES_REV"),
-    "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
+    "probe_deform": ("bind/bind_probe_deform.py", "PROBE_DEFORM_REV"),
     "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
     # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 g1gate 的 verdict 只进 stdout/--json，

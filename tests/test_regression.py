@@ -2286,7 +2286,7 @@ class TestBatch16DeformProvenance(unittest.TestCase):
 
     def test_probes_stamp_measured_from(self):
         """探针侧必须自报出处：.blend 直跑 = blend，glb_probe 包装后 = glb（不改数字、不 bump rev）。"""
-        dsrc = read_src("probe_deform.py")
+        dsrc = read_src("bind/bind_probe_deform.py")
         gsrc = read_src("glb_probe.py")
         self.assertIn('"measured_from": "blend"', dsrc)
         self.assertIn('d["measured_from"] = "glb"', gsrc)
