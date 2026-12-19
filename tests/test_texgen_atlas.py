@@ -81,9 +81,82 @@ def test_cli_simulate_and_parts(tmp_path=None):
     print("OK cli_simulate_and_parts", d["budget"]["total_texels"])
 
 
+def test_plan_quality_weights_flip_choice_under_same_budget():
+    parts = [
+        {"name": "a", "kind": "other", "area3": 20.0},
+        {"name": "b", "kind": "other", "area3": 20.0},
+        {"name": "c", "kind": "other", "area3": 20.0},
+        {"name": "d", "kind": "other", "area3": 20.0},
+        {"name": "hair", "kind": "hair", "area3": 1.0},
+    ]
+    base = A.plan_atlas_groups(parts, budget_res=2048, min_res=512)
+    by0 = {g["name"]: g["res"] for g in base["groups"]}
+    assert base["used_texels"] == 3 * 1024 * 1024 + 2 * 512 * 512, base
+    q = A.plan_atlas_groups(parts, budget_res=2048, min_res=512,
+                            quality_weights={"hair": 25.0})
+    by = {g["name"]: g["res"] for g in q["groups"]}
+    assert by["hair"] == 1024 and by0["hair"] == 512, (by0, by)
+    assert q["used_texels"] == base["used_texels"], (base["used_texels"], q["used_texels"])
+    assert q["quality_weighted"] is True and base["quality_weighted"] is False, (q["quality_weighted"], base["quality_weighted"])
+    assert q["quality_weights"]["hair"] == 25.0 and by["hair"] >= 512, q
+    # part 内联字段也能生效，无需单独 mapping
+    p2 = [dict(x) for x in parts]
+    p2[4]["quality_weight"] = 25.0
+    inline = A.plan_atlas_groups(p2, budget_res=2048, min_res=512)
+    assert {g["name"]: g["res"] for g in inline["groups"]} == by, inline
+    print("OK plan_quality_weights_flip_choice_under_same_budget", by0, "->", by)
+
+
+def test_plan_quality_min_res_hard_constraint_and_validation():
+    parts = [
+        {"name": "body", "kind": "body", "area3": 100.0},
+        {"name": "clothes", "kind": "clothes", "area3": 50.0},
+        {"name": "small", "kind": "accessories", "area3": 10.0},
+        {"name": "tiny", "kind": "other", "area3": 1.0},
+        {"name": "face", "kind": "face", "area3": 0.5},
+    ]
+    p = A.plan_atlas_groups(parts, budget_res=4096, min_res=512,
+                            min_res_by_name={"face": 2048})
+    by = {g["name"]: g for g in p["groups"]}
+    assert by["face"]["res"] == 2048 and by["face"]["min_res"] == 2048, by
+    assert p["min_res_by_name"]["face"] == 2048 and p["used_texels"] <= p["budget_texels"], p
+    assert sum(g["texels"] for g in p["groups"]) == p["used_texels"], p
+    p_inline = [dict(x) for x in parts]
+    p_inline[4]["min_res"] = 2048
+    pi = A.plan_atlas_groups(p_inline, budget_res=4096, min_res=512)
+    assert {g["name"]: g["res"] for g in pi["groups"]} == {g["name"]: g["res"] for g in p["groups"]}, pi
+    # 所有 5 组强制 2048 → 5*16=80 units > 64，必须不可行
+    try:
+        A.plan_atlas_groups(parts, budget_res=4096, min_res=512,
+                            min_res_by_name={x["name"]: 2048 for x in parts})
+        raise AssertionError("should reject infeasible min_res constraints")
+    except ValueError as e:
+        assert "无可行" in str(e) or "预算" in str(e), e
+    for bad in ({"quality_weight": 0.0}, {"quality_weight": -1.0}, {"quality_weight": float("nan")}):
+        pp = [dict(x) for x in parts]
+        pp[0].update(bad)
+        try:
+            A.plan_atlas_groups(pp, budget_res=2048)
+            raise AssertionError("should reject bad quality_weight %r" % (bad,))
+        except ValueError as e:
+            assert "quality_weight" in str(e), e
+    try:
+        A.plan_atlas_groups(parts, budget_res=2048, quality_weights={"missing": 2.0})
+        raise AssertionError("should reject unknown part name")
+    except ValueError as e:
+        assert "未知部件" in str(e), e
+    try:
+        A.plan_atlas_groups(parts, budget_res=2048, min_res_by_name={"face": 1000})
+        raise AssertionError("should reject non-allowed min_res")
+    except ValueError as e:
+        assert "allowed_res" in str(e), e
+    print("OK plan_quality_min_res_hard_constraint_and_validation", by["face"]["res"], p["used_texels"])
+
+
 CASES = [test_simulate_budget_user_example, test_plan_atlas_groups_respects_budget_and_priorities,
          test_plan_rejects_impossible_budget, test_infer_kind_chinese_english,
-         test_cli_simulate_and_parts]
+         test_cli_simulate_and_parts, test_plan_quality_weights_flip_choice_under_same_budget,
+         test_plan_quality_min_res_hard_constraint_and_validation]
 
 if __name__ == "__main__":
     for c in CASES:
