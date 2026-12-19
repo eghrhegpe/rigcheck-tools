@@ -270,6 +270,119 @@ METRICS = {
         formula="FAIL=硬非法|回读不稳|越界；WARN=休眠重叠>0|枚举截断|aspect>1000 针状面>0；否则 PASS",
         source="uv/uv_semantic_check.py::semantic_audit",
         note="audit_legal=True 不等于 PASS；交付请报 semantic_verdict + reasons"),
+    # ---- 本轮新增：最小干预 / 局部松弛（repair）----
+    "self_overlap_px": dict(
+        zh="同 chart 自交重叠（面积等效纹素）", unit="px（面积等效：UV 重叠面积 × res²）", stage="repair",
+        formula="Σ 精确裁剪的同 chart 重叠三角对交集面积（UV²）× res²；按面积等效纹素计，非栅格计数",
+        source="uv/uv_minimal_repair.py::minimal_repair_uv / relax_self_overlaps",
+        note="同一几何重叠在 4K 下是 2K 的 4 倍；跨分辨率比较用 overlap_pair_area_frac_of_uv / 归一化 UV 面积"),
+    "cross_overlap_px": dict(
+        zh="跨 chart 超容差重叠（面积等效纹素）", unit="px（面积等效：UV 重叠面积 × res²）", stage="repair",
+        formula="Σ 精确裁剪的跨 chart 重叠三角对交集面积（仅计 > area_tol 的对，UV²）× res²",
+        source="uv/uv_minimal_repair.py::minimal_repair_uv",
+        note="与 self_overlap_px 分开统计，不许合并成一个「重叠 px」"),
+    "overlap_budget_px": dict(
+        zh="重叠预算（面积等效纹素）", unit="px（面积等效）", stage="repair",
+        formula="调用方传入的 self-overlap-budget-px；仅决定 WARN/FAIL 风险档位，不改变几何事实",
+        source="uv/uv_minimal_repair.py / uv_policy.py 参数",
+        note="预算只能改风险标签，不能当放宽闸门；跨分辨率结论须看归一化重叠面积"),
+    "overlap_reduction_pct": dict(
+        zh="重叠减少百分比", unit="%", stage="repair",
+        formula="100 × (1 − overlap_px_after / overlap_px_before)",
+        source="uv/uv_minimal_repair.py::relax_self_overlaps 日志",
+        note="同 res 下比较；4K/2K 同几何的百分比不变但绝对 px 变 4 倍"),
+    "overlap_px_before": dict(
+        zh="松弛前重叠面积（面积等效纹素）", unit="px（面积等效：UV 面积 × res²）", stage="repair",
+        formula="逐 chart：松弛前该 chart 同 chart 重叠交集面积 × res²；顶层为各 chart 求和",
+        source="uv/uv_minimal_repair.py::relax_self_overlaps", note="与 overlap_px_after 同口径"),
+    "overlap_px_after": dict(
+        zh="松弛后重叠面积（面积等效纹素）", unit="px（面积等效：UV 面积 × res²）", stage="repair",
+        formula="逐 chart：接受/回滚后的同 chart 重叠交集面积 × res²；顶层为各 chart 求和",
+        source="uv/uv_minimal_repair.py::relax_self_overlaps", note=""),
+    "max_displacement_px": dict(
+        zh="局部松弛最大节点位移", unit="px（res 下）", stage="repair",
+        formula="max over 可动节点 ||pos − pos_orig||₂ × res；chart 级为实际位移，顶层预算键为 max_move_px_budget",
+        source="uv/uv_minimal_repair.py::relax_self_overlaps",
+        note="与顶层预算 max_move_px_budget 分开命名，避免同名异义"),
+    "movable_nodes": dict(zh="可动 UV 节点数", unit="个", stage="repair",
+                          formula="按 ring 邻域选取且非锁定边界的节点数",
+                          source="uv/uv_minimal_repair.py::relax_self_overlaps", note=""),
+    "moved_nodes": dict(zh="实际移动的 UV 节点数", unit="个", stage="repair",
+                        formula="最终位移 > 1e-15 的可动节点数",
+                        source="uv/uv_minimal_repair.py::relax_self_overlaps", note=""),
+    "charts_attempted": dict(zh="尝试松弛的 chart 数", unit="个", stage="repair",
+                             formula="含自交重叠的 chart 数（有重叠才会进入松弛）",
+                             source="uv/uv_minimal_repair.py::relax_self_overlaps", note=""),
+    "charts_accepted": dict(zh="松弛被接受的 chart 数", unit="个", stage="repair",
+                            formula="严格重叠下降且无翻面/无退化、位移在预算与 bbox 内",
+                            source="uv/uv_minimal_repair.py::relax_self_overlaps", note=""),
+    "charts_rejected": dict(zh="松弛被回滚的 chart 数", unit="个", stage="repair",
+                            formula="charts_attempted − charts_accepted",
+                            source="uv/uv_minimal_repair.py::relax_self_overlaps", note="失败自动回滚原 chart，不改变岛数"),
+    # ---- 本轮新增：缝合诊断 / 微岛吸收漏斗 ----
+    "shared_edges": dict(zh="共享网格边数", unit="条", stage="repair",
+                         formula="两个 chart 面集合间共享的无向 3D 边数（按顶点索引对）",
+                         source="uv/uv_chart_merge.py::stitch_pair_diag", note=""),
+    "chain_edges": dict(zh="边界链边数", unit="条", stage="repair",
+                        formula="最大共享边连通分量内、角点收集后进入链的边数",
+                        source="uv/uv_chart_merge.py::stitch_pair_diag", note=""),
+    "same_direction_edges": dict(zh="共享边同向数", unit="条", stage="repair",
+                                 formula="共享边在两 chart 面绕序中遍历方向相同的条数",
+                                 source="uv/uv_chart_merge.py::stitch_pair_diag", note="镜像/翻面对称的早期信号，暂不设门"),
+    "shared_components": dict(zh="共享边连通分量数", unit="个", stage="repair",
+                              formula="共享边按 chart 内连通性分组的组数",
+                              source="uv/uv_chart_merge.py::stitch_pair_diag", note=""),
+    "components_dropped": dict(zh="未纳入主链的共享边数", unit="条", stage="repair",
+                               formula="shared_edges − chain_edges（只取最大分量）",
+                               source="uv/uv_chart_merge.py::stitch_pair_diag", note=""),
+    "skipped_corner_missing": dict(zh="缺角点而跳过的链边数", unit="条", stage="repair",
+                                   formula="共享边端点不在对应面角点表里的条数",
+                                   source="uv/uv_chart_merge.py::stitch_pair_diag", note=""),
+    "skipped_corner_inconsistent": dict(zh="角点不一致而跳过的链边数", unit="条", stage="repair",
+                                        formula="同一 3D 顶点在 A/B 边界链内对应多个不同 VT 角点",
+                                        source="uv/uv_chart_merge.py::stitch_pair_diag", note=""),
+    "before_charts": dict(zh="输入 chart 数（微岛吸收）", unit="个", stage="repair",
+                          formula="吸收前按 UV 连通域计的 chart 数",
+                          source="uv/uv_micro_absorb.py::absorb_micro_charts", note="同 charts_in"),
+    "after_charts": dict(zh="输出 chart 数（微岛吸收）", unit="个", stage="repair",
+                         formula="吸收后 chart 数",
+                         source="uv/uv_micro_absorb.py::absorb_micro_charts", note="同 actual_charts"),
+    "absorbed": dict(zh="吸收微岛数", unit="个 chart", stage="repair",
+                     formula="成功并入邻岛并计入 log.accepted 的合并次数",
+                     source="uv/uv_micro_absorb.py::absorb_micro_charts", note="log.accepted 为前 50 条明细，长度为 absorbed 但截断存储"),
+    "micro_charts_total": dict(zh="初始微岛 chart 总数", unit="个", stage="repair",
+                               formula="初始 groups 中面数 ≤ max_faces 的 chart 数（固定漏斗分母）",
+                               source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note=""),
+    "with_geometric_adjacency": dict(zh="有几何邻接的初始微岛数", unit="个", stage="repair",
+                                     formula="初始拓扑上存在共享焊接 3D 边的邻 chart 的微岛数",
+                                     source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note="在初始拓扑一次性分类"),
+    "with_larger_neighbor": dict(zh="有更大邻岛的初始微岛数", unit="个", stage="repair",
+                                 formula="初始邻岛中面数严格大于自身的微岛数",
+                                 source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note=""),
+    "semantic_allowed": dict(zh="语义/材质允许的初始微岛数", unit="个", stage="repair",
+                             formula="未被保护规则命中、且存在非保护且材质一致的更大邻岛的微岛数",
+                             source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note=""),
+    "semantic_blocked": dict(zh="语义/材质被拒的初始微岛数", unit="个", stage="repair",
+                             formula="无更大邻岛，或目标/全部更大邻岛被保护规则或材质不一致拦下",
+                             source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note=""),
+    "evaluated_pairs": dict(zh="进入 merge_engine 的候选对数", unit="次/对", stage="repair",
+                            formula="实际调用 evaluate_pair 的 (微岛, 邻岛) 对次数（过程计数）",
+                            source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note="可与固定分母微岛数不同"),
+    "stitch_candidates": dict(zh="通过缝合生成进入 gate 的候选数", unit="次", stage="repair",
+                              formula="absorbed + gate_failed（stitch_failed 不计入）",
+                              source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note=""),
+    "stitch_failed": dict(zh="候选生成失败次数", unit="次", stage="repair",
+                          formula="evaluate_pair 返回 reason=stitch_failed 的评估次数",
+                          source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note="按原因拆到 stitch_causes"),
+    "gate_failed": dict(zh="质量门拒绝次数", unit="次", stage="repair",
+                        formula="候选生成成功但全部被 gate 拒绝（reason=all_failed）的评估次数",
+                        source="uv/uv_micro_absorb.py::absorb_micro_charts → log.funnel", note="按原因拆到 gate_causes"),
+    "skipped_protected": dict(zh="保护规则跳过次数", unit="次", stage="repair",
+                              formula="目标或邻 island 命中保护正则（表情/眼高光/透明/特殊材质）而跳过的计数",
+                              source="uv/uv_micro_absorb.py::absorb_micro_charts", note="按邻岛候选尝试计次，不是去重 chart 数"),
+    "skipped_material": dict(zh="材质不一致跳过次数", unit="次", stage="repair",
+                             formula="候选邻岛材质集合与目标不一致的跳过计数",
+                             source="uv/uv_micro_absorb.py::absorb_micro_charts", note="按候选对计次"),
 }
 
 # 禁用/易混别名 → (规范名, 说明)。规范名必须是 METRICS 的键，--check 校验。
@@ -352,6 +465,47 @@ API_KEYS = {
                           "effective_uv_area_pad2"],
 }
 
+# 本轮新增结构化诊断/漏斗的输出键契约：测试逐项检查运行时键集合，新增/改名必须同步这里。
+# 每个键都必须是 METRICS 规范名或 STRUCTURAL_KEYS 中的结构键（check() 校验）。
+DIAGNOSTIC_KEYS = {
+    "stitch_pair_diag.diag": [
+        "reason", "shared_edges", "chain_edges", "skipped_corner_missing",
+        "skipped_corner_inconsistent", "same_direction_edges", "shared_components",
+        "components_dropped", "allow_scale", "detail",
+    ],
+    "evaluate_pair.new_structured": [
+        "reason", "stitch_failure", "failure_stage", "attempts", "stitch_diags",
+        "candidate_reasons",
+    ],
+    "absorb_micro_charts.log": [
+        "before_charts", "after_charts", "absorbed", "skipped_protected", "skipped_material",
+        "rejects", "accepted", "funnel", "stitch_causes", "gate_causes", "attempt_reasons", "note",
+    ],
+    "absorb_micro_charts.funnel": [
+        "population", "micro_charts_total", "with_geometric_adjacency", "with_larger_neighbor",
+        "semantic_allowed", "semantic_blocked", "evaluated_pairs", "stitch_candidates",
+        "stitch_failed", "gate_failed", "absorbed",
+    ],
+    "absorb_micro_charts.accepted_entry": [
+        "target_faces", "neighbor_faces", "union_faces", "ratio", "dist_p95_before",
+        "dist_p95_after", "same_direction_edges",
+    ],
+    "relax_self_overlaps.log": [
+        "ring", "res", "max_sweeps", "max_move_px_budget", "charts_attempted",
+        "charts_accepted", "charts_rejected", "overlap_px_before", "overlap_px_after",
+        "overlap_reduction_pct", "charts",
+    ],
+    "relax_self_overlaps.chart_entry": [
+        "chart", "ring", "faces", "movable_nodes", "moved_nodes", "overlap_px_before",
+        "overlap_px_after", "overlap_reduction_pct", "max_displacement_px", "sweeps", "accepted",
+    ],
+    "roundtrip_compare_meshes": [
+        "n_faces_a", "n_faces_b", "n_verts_a", "n_verts_b", "n_vt_a", "n_vt_b",
+        "vertex_max_abs_diff", "uv_max_abs_diff", "faces_identical", "corner_uv_identical",
+        "signed_uv_area_max_abs_diff",
+    ],
+}
+
 # 已在注册表里给出中文名的键之外，允许出现的结构性/标识类键（不是指标，不需要口径）
 STRUCTURAL_KEYS = {
     "VT", "FT", "groups", "scales", "split", "per_chart", "pads", "res", "unit_to_mm",
@@ -377,6 +531,17 @@ STRUCTURAL_KEYS = {
     "scanned_triangles", "area_tol", "flag_frac", "dormant_max_frac",
     "dormant_flagged_detail", "truncated",
     "reasons", "risky_charts", "dormant_truncated",
+    # 新一轮结构化诊断的容器/枚举键（非指标，已在下方 DIAGNOSTIC_KEYS 登记形状）
+    "population", "reason", "detail", "allow_scale", "stage", "causes", "attempts",
+    "stitch_failure", "stitch_diags", "failure_stage", "ok", "cand", "before", "after",
+    "union", "cross", "big", "small", "candidate_reasons", "rejects", "gate_causes",
+    "stitch_causes", "attempt_reasons", "note", "accepted", "ring", "max_sweeps",
+    "res", "max_move_px_budget", "charts", "chart", "sweeps", "reject_reason",
+    "target_faces", "neighbor_faces", "union_faces", "ratio", "dist_p95_before",
+    "dist_p95_after", "funnel",
+    "n_faces_a", "n_faces_b", "n_verts_a", "n_verts_b", "n_vt_a", "n_vt_b",
+    "vertex_max_abs_diff", "uv_max_abs_diff", "faces_identical", "corner_uv_identical",
+    "signed_uv_area_max_abs_diff",
 }
 
 
@@ -429,6 +594,10 @@ def check():
         for k in keys:
             if not documented(k):
                 bad.append(f"{api}.{k}: 既未登记指标也未列为结构键")
+    for api, keys in DIAGNOSTIC_KEYS.items():
+        for k in keys:
+            if not documented(k):
+                bad.append(f"{api}.{k}: 诊断契约键未登记为指标/结构键")
     return bad
 
 

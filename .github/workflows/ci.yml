@@ -634,7 +634,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         working-directory: main/_rigcheck
-        run: python -W ignore infrastructure/ci/testrun.py --shard "$SHARD" --json ../../regression.json
+        run: python -W ignore infrastructure/ci/testrun.py --shard "$SHARD" --json ../../regression.json --native-blender
       - name: Publish shard report and checkout receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -645,11 +645,66 @@ jobs:
             workspace.json
           if-no-files-found: error
 
+  regression-native-blender:
+    name: regression (native Blender CLI)
+    needs: checkout-refs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout_docs
+      - *checkout_tools
+      - *checkout_reports
+      - *checkout_dist
+      - *checkout_assets
+      - name: Verify native regression inputs
+        env: *checkout_pins
+        run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: main/_rigcheck/requirements-ci.txt
+      - uses: actions/cache/restore@v4
+        continue-on-error: true
+        id: blender-archive
+        with:
+          path: ${{ runner.temp }}/rigcheck-blender-archive
+          key: blender-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('main/_rigcheck/infrastructure/ci/blender-linux-x64.lock') }}
+      - name: Check digest and unpack the pinned Blender CLI
+        shell: bash
+        run: |
+          test -f main/_rigcheck/infrastructure/ci/blender-linux-x64.lock
+          blender=$(bash main/_rigcheck/infrastructure/ci/install_blender_cli.sh \
+            main/_rigcheck/infrastructure/ci/blender-linux-x64.lock \
+            "$RUNNER_TEMP/rigcheck-blender-archive" "$RUNNER_TEMP")
+          "$blender" --version
+          echo "RIGCHECK_BLENDER=$blender" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        if: steps.blender-archive.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        with:
+          path: ${{ runner.temp }}/rigcheck-blender-archive
+          key: ${{ steps.blender-archive.outputs.cache-primary-key }}
+      - name: Run native Blender CLI suites once
+        working-directory: main/_rigcheck
+        run: |
+          python -m pip install -q -r requirements-ci.txt -e .
+          python -W ignore infrastructure/ci/testrun.py --native-blender --json ../../regression.json
+      - name: Publish native regression and checkout receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ github.run_attempt }}-native-blender
+          path: |
+            regression.json
+            workspace.json
+          if-no-files-found: error
+
   # Keep the stable required check name. No downstream consumer can accept
   # gate-checks by itself, and a missing/skipped shard cannot turn gate green.
   gate:
     if: always()
-    needs: [checkout-refs, gate-checks, regression]
+    needs: [checkout-refs, gate-checks, regression, regression-native-blender]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -669,17 +724,18 @@ jobs:
           PIN_ASSETS: ${{ needs.checkout-refs.outputs.assets }}
           CHECKS_RESULT: ${{ needs.gate-checks.result }}
           REGRESSION_RESULT: ${{ needs.regression.result }}
+          NATIVE_RESULT: ${{ needs.regression-native-blender.result }}
           ATTEMPT: ${{ github.run_attempt }}
         run: |
           set +e
-          python3 core/ci_regression.py --root . --reports shard-results --attempt "$ATTEMPT"
+          python3 core/ci_regression.py --root . --reports shard-results --attempt "$ATTEMPT" --native-blender
           coverage_rc=$?
-          echo "gate-checks=$CHECKS_RESULT regression=$REGRESSION_RESULT coverage_rc=$coverage_rc"
-          if [ "$CHECKS_RESULT" != success ] || [ "$REGRESSION_RESULT" != success ] || [ "$coverage_rc" -ne 0 ]; then
-            echo "::error::Gate failed: check gate-checks and the three regression shards for details"
+          echo "gate-checks=$CHECKS_RESULT regression=$REGRESSION_RESULT native_blender=$NATIVE_RESULT coverage_rc=$coverage_rc"
+          if [ "$CHECKS_RESULT" != success ] || [ "$REGRESSION_RESULT" != success ] || [ "$NATIVE_RESULT" != success ] || [ "$coverage_rc" -ne 0 ]; then
+            echo "::error::Gate failed: check gate-checks, the three regression shards and native Blender CLI"
             exit 1
           fi
-          echo "全量报告：25 道闸全部绿（含三分片覆盖对账）"
+          echo "全量报告：25 道闸全部绿（含三分片与 Blender CLI 覆盖对账）"
 
   bpy-bind:
     needs: checkout-refs
