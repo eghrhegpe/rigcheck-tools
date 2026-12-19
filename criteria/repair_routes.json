@@ -43,9 +43,9 @@
     "id": "skirt.tear.islands",
     "family": "geometry",
     "action": {
-     "tool": "tools/geometry/fix_tiny_islands.py"
+     "tool": "mesh/mesh_fix_tiny_islands.py"
     },
-    "why": "撕多半从小岛/碎面起：先焊掉独立小岛再谈权重"
+    "why": "先清理微小单面孤岛和零面积面，不焊点、不改权重"
    },
    {
     "id": "skirt.tear.wsmooth",
@@ -153,9 +153,9 @@
     "id": "foot.cross.repair",
     "family": "geometry",
     "action": {
-     "tool": "foot_cross_repair.py"
+     "tool": "weight/weight_foot_cross_repair.py"
     },
-    "why": "左右脚穿插：按中线分离后重算接触"
+    "why": "分腿姿态下定位足区跨侧错绑；默认只报告，确认后才改权重"
    }
   ],
   "pose.knee_behind": [
@@ -172,7 +172,7 @@
     "id": "bind.STRETCH.evidence",
     "family": "diagnose",
     "action": {
-     "tool": "tools/weight/edge_weights.py"
+     "tool": "weight/weight_edge_weights.py"
     },
     "why": "先取证：超线边两端的权重构成，区分硬跳变与梯度，再谈改不改"
    },

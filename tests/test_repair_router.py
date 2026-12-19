@@ -98,6 +98,19 @@ class Routes(unittest.TestCase):
         ev = {"cards": [{"name": "拖", "state": "PASS"}, {"name": "穿", "state": "PASS"}]}
         self.assertEqual(R.queue(ev), [])
 
+    def test_migrated_routes_select_their_own_tools(self):
+        for sig, route_id, tool in (
+            ("skirt.tear", "skirt.tear.islands", "mesh/mesh_fix_tiny_islands.py"),
+            ("foot.cross", "foot.cross.repair", "weight/weight_foot_cross_repair.py"),
+            ("bind.STRETCH", "bind.STRETCH.evidence", "weight/weight_edge_weights.py"),
+        ):
+            with self.subTest(signature=sig):
+                plan = R.plan(sig)
+                self.assertEqual(plan["status"], "route")
+                self.assertEqual(plan["route"]["id"], route_id)
+                self.assertEqual(plan["route"]["action"]["tool"], tool)
+                self.assertTrue((HERE / tool).is_file(), tool)
+
     def test_route_tools_exist_on_disk(self):
         for sig, routes in R.table()["signatures"].items():
             for r in routes:
