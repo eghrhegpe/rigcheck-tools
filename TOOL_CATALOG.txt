@@ -963,6 +963,7 @@ uv/uv_diag_viz.py
 uv/uv_disk_param.py
 uv/uv_fill_audit.py
 uv/uv_from_2kpbr.py
+uv/uv_gate_tier.py
 uv/uv_global_pack.py
 uv/uv_hot_check.py
 uv/uv_incremental_weld.py

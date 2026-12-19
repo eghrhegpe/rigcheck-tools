@@ -463,6 +463,15 @@ API_KEYS = {
                           "filled_px_pad1", "interior_ratio_pad1", "effective_uv_area_pad1",
                           "interior_px_pad2", "filled_px_pad2", "interior_ratio_pad2",
                           "effective_uv_area_pad2"],
+    "gate_tier": ["schema", "raw", "defects", "verdict", "thresholds",
+                  "faces", "zero_uv", "charts", "flipped_faces", "canonical_flipped_faces",
+                  "mixed_sign_faces", "degenerate_triangles", "overlap_pairs",
+                  "cross_chart_pairs", "overlap_pair_area", "total_signed_area",
+                  "total_abs_area", "flip_uv_area", "dist_p50", "dist_p95", "dist_p99",
+                  "coverage_analytical", "density_p5_ratio", "defect_area_frac",
+                  "out_of_canvas_faces", "needle_faces_gt_1000", "needle_uv_area_frac",
+                  "collapsed_faces", "islands", "micro_islands", "micro_island_rate",
+                  "island_quality_target", "seam_len_mm", "part_complete"],
 }
 
 # 本轮新增结构化诊断/漏斗的输出键契约：测试逐项检查运行时键集合，新增/改名必须同步这里。
@@ -542,6 +551,16 @@ STRUCTURAL_KEYS = {
     "n_faces_a", "n_faces_b", "n_verts_a", "n_verts_b", "n_vt_a", "n_vt_b",
     "vertex_max_abs_diff", "uv_max_abs_diff", "faces_identical", "corner_uv_identical",
     "signed_uv_area_max_abs_diff",
+    # uv_gate_tier 结构与缺陷类别/定位字段
+    "schema", "raw", "defects", "verdict", "thresholds",
+    "category", "severity", "face_ids", "chart_ids", "bbox", "evidence",
+    "zero_uv", "nonfinite_uv", "nonfinite_vertex", "missing_corner", "illegal_index",
+    "invalid_face", "local_fold", "degenerate", "unexpected_overlap",
+    "whole_island_mirror", "legal_reuse", "out_of_canvas", "needle", "dormant_overlap",
+    "reuse_candidate", "pair_count", "dist_p50", "dist_p95", "dist_p99",
+    "coverage_analytical", "density_p5_ratio", "defect_area_frac",
+    "needle_faces_gt_1000", "micro_islands", "micro_island_rate",
+    "island_quality_target", "seam_len_mm", "part_complete", "islands",
 }
 
 
