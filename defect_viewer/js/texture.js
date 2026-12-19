@@ -67,7 +67,7 @@ export function createTexturePane(ctx) {
     const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;
 
     const slotRow = (label, s) => s?.present
-      ? `<span class="tex-slot on" title="${esc(s.desc)}">✓ ${label}${s.external ? ' ⚠外链' : ''}</span>`
+      ? `<span class="tex-slot on" title="${esc(s.desc)}">${s.reference_issue ? '⚠' : '✓'} ${label}${s.reference_issue ? (s.reference_issue === 'extension_source' ? ' 扩展来源未验证' : ' 引用无效') : ''}${s.external ? ' ⚠外链' : ''}</span>`
       : `<span class="tex-slot off" title="${esc(s?.desc || '')}">— ${label}</span>`;
     const blocks = TEX_Q.map(q => {
       const nums = q.key === 'slots'
@@ -75,7 +75,8 @@ export function createTexturePane(ctx) {
         : num('材质数(≈draw call)', r.n_materials)
           + num('尺寸', (r.unique_sizes || []).map(u => `${u.w}×${u.h}${u.pot ? '✓' : '⚠'}`).join(' ') || '无')
           + num('总 texel', r.total_texels == null ? '—' : (r.total_texels / 1e6).toFixed(1), r.total_texels == null ? '' : 'M')
-          + num('显存(RGBA8)', r.vram_mb, ' MB')
+          + num('内嵌图基础层(RGBA8)', r.vram_mb, ' MiB')
+          + (r.unknown_size_images ? num('尺寸未验证（成本为部分值）', r.unknown_size_images) : '')
           + num('2 的幂', r.pot_ok == null ? '—' : (r.pot_ok ? '✓' : '⚠'));
       const detail = q.key === 'slots'
         ? (r.materials || []).map(m => `<div class="tex-mat"><b>${esc(m.name)}</b> `

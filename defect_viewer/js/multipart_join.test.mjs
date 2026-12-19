@@ -40,6 +40,11 @@ assert.equal(semTargetIndex(pm, mp, null), -1, '未选中连通块 → 不定位
 // 顶点数相同的对称件在更后面：不能按 verts 搜索把它当成本件
 assert.equal(semTargetIndex([{ verts: 50 }, { verts: 50 }], [{ verts: 50 }, { verts: 50 }], 0), 0);
 
+const unknown = multipartRow(pm, [{ ...mp[0], slots: { baseColor: { w: 0, h: 0, pot: null } } }], 0);
+assert.equal(unknown.baseTex, '尺寸未验证');
+const npot = multipartRow(pm, [{ ...mp[0], slots: { baseColor: { w: 256, h: 192, pot: false } } }], 0);
+assert.equal(npot.baseTex, '256×192 非POT');
+
 // —— chip 渲染：未登记 flag 退化为原样码，不吞 ——
 const chips = flagChipsHtml(['TINY_TEX', 'SOME_NEW_CODE']);
 assert.ok(chips.includes('小图') || chips.includes('TINY_TEX'), 'TINY_TEX 应有 chip');

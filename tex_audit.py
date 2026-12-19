@@ -42,11 +42,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from core.image_header import png_dimensions  # noqa: E402
 from proc_io import read_json  # noqa: E402
 import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json  # noqa: E402
 
-REV = "texaudit=1"
+REV = "texaudit=3"
 
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tga", ".exr", ".bmp", ".webp"}
 MESH_EXT = {".obj", ".fbx", ".glb", ".blend"}
@@ -93,12 +94,6 @@ RES_EXTRA = re.compile(r"(基色|法线|粗糙|金属)(\d)K")
 # ---------------------------------------------------------------- 图像尺寸
 
 
-def _png_size(b: bytes):
-    if len(b) >= 24 and b[:8] == b"\x89PNG\r\n\x1a\n" and b[12:16] == b"IHDR":
-        return struct.unpack(">II", b[16:24])
-    return None
-
-
 def _jpeg_size(b: bytes):
     if len(b) < 4 or b[:2] != b"\xff\xd8":
         return None
@@ -135,11 +130,12 @@ def image_size(path: Path):
             head = f.read(65536)
     except OSError:
         return None
-    return _png_size(head) or _jpeg_size(head) or _tga_size(head)
+    return png_dimensions(head) or _jpeg_size(head) or _tga_size(head)
 
 
 def _size_of_bytes(b: bytes):
-    return _png_size(b[:65536]) or _jpeg_size(b[:65536]) or None
+    head = b[:65536]
+    return png_dimensions(head) or _jpeg_size(head)
 
 
 # ---------------------------------------------------------------- GLB
@@ -176,19 +172,7 @@ def glb_textures(path: Path):
         return None
     doc, binchunk = parts
     images = doc.get("images") or []
-    views = doc.get("bufferViews") or []
     textures = doc.get("textures") or []
-
-    def img_size(idx: int):
-        if not (0 <= idx < len(images)):
-            return None
-        im = images[idx]
-        if "bufferView" in im and binchunk:
-            bv = views[im["bufferView"]]
-            start = bv.get("byteOffset", 0)
-            body = binchunk[start:start + bv.get("byteLength", 0)]
-            return _size_of_bytes(body)
-        return None
 
     chans = {}
     for mat in doc.get("materials") or []:
@@ -202,12 +186,12 @@ def glb_textures(path: Path):
         for chan, ti in pairs:
             if chan in chans or ti is None:
                 continue
-            if not (0 <= ti < len(textures)):
-                continue
-            src = textures[ti].get("source")
+            tex = glbchunk.object_at(textures, ti)
+            src = tex.get("source")
             if src is None:
                 continue
-            sz = img_size(src)
+            blob = glbchunk.embedded_image_bytes(doc, binchunk, glbchunk.object_at(images, src))
+            sz = _size_of_bytes(blob) if blob is not None else None
             chans[chan] = {"w": sz[0], "h": sz[1]} if sz else {"w": 0, "h": 0}
     return chans
 

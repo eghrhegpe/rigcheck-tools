@@ -36,6 +36,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from collections import Counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import struct  # noqa: E402
@@ -44,15 +45,16 @@ import glbchunk  # noqa: E402  容器/accessor 唯一实现
 from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 glb_uv_peek 同源）
 import rigcheck_util  # noqa: E402
 from glb.glb_uv_peek import image_size  # noqa: E402  JPEG SOF / PNG IHDR 唯一实现
+from core.image_header import pot_dimensions  # noqa: E402
 from glb.glb_texture_peek import PBR_SLOTS, _slot_at  # noqa: E402  PBR 槽位唯一清单
 from uv.uv_peek import uv_island_labels  # noqa: E402  OBJ 岛数口径唯一实现
 
 rigcheck_util.ensure_utf8_stdio()
 
-REV = "2026-12-04a"
+REV = "2026-12-19g"
 TINY_TEX_SIDE = 128  # docs/701：莲 103 件中 55 件 32²、88 件 ≤128² —— 逐件像素预算红线
 FLAG_ORDER = ("L0_ERROR", "EXTERNAL_TEX", "MISSING_TEX_FILE", "NON_POT", "DRAWCALL_BAD",
-              "DRAWCALL_WARN", "TINY_TEX", "NO_UV", "NO_TEX")
+              "DRAWCALL_WARN", "TINY_TEX", "NO_UV", "NO_TEX", "IMAGE_SIZE_UNKNOWN")
 
 # OBJ/MTL 的贴图键 → 语义槽（与 glTF 槽名不同，别混；map_Ns 是 specular 不是 normal）
 OBJ_SLOTS = {"map_Kd": "baseColor", "map_Bump": "normal", "map_Ns": "specular",
@@ -65,7 +67,7 @@ def _issue(severity: str, code: str, where: str, msg: str) -> dict:
 
 
 def _valid_idx(value, count: int) -> bool:
-    return isinstance(value, int) and 0 <= value < count
+    return type(value) is int and 0 <= value < count
 
 
 def _rows(js: dict, binb: bytes, idx) -> list:
@@ -183,9 +185,11 @@ def check_structure(js: dict, binb: bytes) -> list:
         if "bufferView" in im:
             if not _valid_idx(im["bufferView"], len(bvs)):
                 add(_issue("ERROR", "IMAGE_VIEW_OOR", f"images[{ii}]", "bufferView 越界"))
+            elif glbchunk.embedded_image_bytes(js, binb, im) is None:
+                add(_issue("ERROR", "IMAGE_VIEW_UNREADABLE", f"images[{ii}]", "声明的内嵌图字节无法读取"))
         elif not im.get("uri"):
             add(_issue("ERROR", "IMAGE_NO_SOURCE", f"images[{ii}]", "既无 bufferView 也无 uri"))
-        else:
+        elif glbchunk.external_image(im):
             add(_issue("WARN", "EXTERNAL_IMAGE", f"images[{ii}]", "外链贴图不在 GLB 内，尺寸读不到"))
     for mi, m in enumerate(mats):
         # 循环变量别叫 path：check_structure 没有同名参数，但 probe_multipart/probe_obj 有，
@@ -237,6 +241,47 @@ def _uv_islands(wm, pos, uv, tris) -> int:
     return count_roots()
 
 
+def _texture_flags(slots, source_flag, available):
+    known_source = [s for s in slots.values() if available(s)]
+    flags = [source_flag] if len(known_source) < len(slots) else []
+    if any(s["pot"] is False for s in known_source):
+        flags.append("NON_POT")
+    base = slots.get("baseColor")
+    if base and available(base) and base["pot"] is not None and max(base["w"], base["h"]) <= TINY_TEX_SIDE:
+        flags.append("TINY_TEX")
+    if any(s["pot"] is None for s in known_source):
+        flags.append("IMAGE_SIZE_UNKNOWN")
+    return flags
+
+
+def _finish_report(out, parts, sizes, n_materials, n_drawcalls, source_flag):
+    """汇总共同判词，源文件发现及 draw call 计算仍归各格式。"""
+    flags = Counter(f for p in parts for f in p["flags"])
+    total_texels = sum(w * h for w, h in sizes)
+    summary = {
+        "rev": REV, "file": out["file"],
+        "n_parts": len(parts), "n_materials_used": n_materials, "n_primitives": len(parts),
+        "n_drawcalls": n_drawcalls, "n_uv_parts": len(parts) - flags["NO_UV"],
+        "n_tex_parts": len(parts) - flags["NO_TEX"],
+        "n_islands": sum(p["islands"] for p in parts),
+        "n_verts": sum(p["verts"] for p in parts), "n_tris": sum(p["tris"] for p in parts),
+        "n_tiny_tex": flags["TINY_TEX"], "n_non_pot": flags["NON_POT"],
+        "n_external_tex": flags[source_flag], "n_unknown_size": flags["IMAGE_SIZE_UNKNOWN"],
+        "unique_tex_sizes": [{"w": w, "h": h} for w, h in sizes],
+        "total_texels": total_texels, "vram_mb": round(total_texels * 4 / 1024**2, 1),
+    }
+    codes = ["L0_ERROR"] if not out["l0"]["ok"] else []
+    codes.extend(c for c in (source_flag, "NON_POT") if flags[c])
+    if n_drawcalls > rigcheck_util.UV_DRAWCALL_BAD:
+        codes.append("DRAWCALL_BAD")
+    elif n_drawcalls > rigcheck_util.UV_DRAWCALL_WARN:
+        codes.append("DRAWCALL_WARN")
+    codes.extend(c for c in ("TINY_TEX", "NO_UV", "NO_TEX", "IMAGE_SIZE_UNKNOWN") if flags[c])
+    out.update(parts=parts, summary=summary, codes=codes,
+               verdict_code=next((c for c in FLAG_ORDER if c in codes), "PASS"))
+    return out
+
+
 def probe_multipart(path: str) -> dict:
     """不打印、不写盘，产出逐件 + L0 聚合读数（供 CLI / run.py / 测试共用）。"""
     out = {"rev": REV, "file": rigcheck_util.repo_rel(str(path))}
@@ -257,24 +302,14 @@ def probe_multipart(path: str) -> dict:
         "issues": issues,
     }
 
-    # 贴图尺寸缓存：复用 glb_uv_peek.image_size，不重复解 PNG/JPEG 头
-    tex_info = []   # texture index -> {w,h,pot,external,image}
-    img_blob = {}
+    # 按 image 索引读一次尺寸，多条 texture 引用共享结果。
+    image_info = []
     for im in js.get("images", []):
-        bi = im.get("bufferView")
-        if bi is None:
-            img_blob[id(im)] = None
-        else:
-            bv = js["bufferViews"][bi]
-            off = bv.get("byteOffset", 0)
-            img_blob[id(im)] = binb[off:off + bv.get("byteLength", 0)]
-    for t in js.get("textures", []):
-        im = js.get("images", [])[t["source"]] if _valid_idx(t.get("source"), len(js.get("images", []))) else None
-        blob = img_blob.get(id(im)) if im is not None else None
+        blob = glbchunk.embedded_image_bytes(js, binb, im)
         w, h = image_size(blob) if blob is not None else (0, 0)
-        tex_info.append({"w": w, "h": h,
-                         "pot": (w > 0 and h > 0 and (w & (w - 1)) == 0 and (h & (h - 1)) == 0) or None,
-                         "external": blob is None})
+        image_info.append({"w": w, "h": h, "pot": pot_dimensions(w, h), "external": glbchunk.external_image(im)})
+    absent = {"w": 0, "h": 0, "pot": None, "external": False}
+    tex_info = [glbchunk.object_at(image_info, t.get("source")) or absent for t in js.get("textures", [])]
 
     wms = glbchunk.node_world_matrices(js)
     mesh_node = {}
@@ -318,22 +353,16 @@ def probe_multipart(path: str) -> dict:
                 if ref is None:
                     continue
                 tix = ref.get("index")
-                info = tex_info[tix] if _valid_idx(tix, len(tex_info)) else {"w": 0, "h": 0, "pot": None, "external": True}
+                info = tex_info[tix] if _valid_idx(tix, len(tex_info)) else absent
                 slots[slot] = {"w": info["w"], "h": info["h"], "pot": info["pot"], "external": info["external"]}
                 if _valid_idx(tix, len(tex_info)):
                     used_tex.add(tix)
-            base = slots.get("baseColor")
             flags = []
             if "TEXCOORD_0" not in attrs:
                 flags.append("NO_UV")
-            if not base:
+            if "baseColor" not in slots:
                 flags.append("NO_TEX")
-            if any(s["external"] for s in slots.values()):
-                flags.append("EXTERNAL_TEX")
-            if any(s["pot"] is False for s in slots.values()):
-                flags.append("NON_POT")
-            if base and base["external"] is False and max(base["w"], base["h"]) <= TINY_TEX_SIDE:
-                flags.append("TINY_TEX")
+            flags.extend(_texture_flags(slots, "EXTERNAL_TEX", lambda s: not s["external"]))
             parts.append({
                 "part": len(parts), "name": nd.get("name") or js["meshes"][mi].get("name", f"mesh{mi}"),
                 "node": ni, "mesh": mi, "primitive": pi,
@@ -344,50 +373,10 @@ def probe_multipart(path: str) -> dict:
                               if not tex_info[t]["external"]), "flags": flags,
             })
 
-    mats_used = sorted({p["material"] for p in parts if p["material"] is not None})
-    sizes = sorted({(p["w"], p["h"]) for s in parts for p in s["slots"].values()
-                    if not p["external"] and p["w"] > 0})
-    total_texels = sum(w * h for w, h in sizes)
-    summary = {
-        # rev/file 冗余进 summary：读侧（viewer_serve._multipart_for）只取 summary 组装
-        # 前端块，不必为拿版本信息去读顶层——读数独立可溯源（docs/738 判据版本随读数固化同款）。
-        "rev": REV, "file": rigcheck_util.repo_rel(str(path)),
-        "n_parts": len(parts),
-        "n_materials_used": len(mats_used),
-        "n_primitives": len(parts),
-        "n_drawcalls": len(parts),
-        "n_uv_parts": sum("NO_UV" not in p["flags"] for p in parts),
-        "n_tex_parts": sum("NO_TEX" not in p["flags"] for p in parts),
-        "n_islands": sum(p["islands"] for p in parts),
-        "n_verts": sum(p["verts"] for p in parts),
-        "n_tris": sum(p["tris"] for p in parts),
-        "n_tiny_tex": sum("TINY_TEX" in p["flags"] for p in parts),
-        "n_non_pot": sum("NON_POT" in p["flags"] for p in parts),
-        "n_external_tex": sum("EXTERNAL_TEX" in p["flags"] for p in parts),
-        "unique_tex_sizes": [{"w": w, "h": h} for w, h in sizes],
-        "total_texels": total_texels,
-        "vram_mb": round(total_texels * 4 / 1024 / 1024, 1),
-    }
-    codes = []
-    if not out["l0"]["ok"]:
-        codes.append("L0_ERROR")
-    if summary["n_external_tex"]:
-        codes.append("EXTERNAL_TEX")
-    if summary["n_non_pot"]:
-        codes.append("NON_POT")
-    if summary["n_drawcalls"] > rigcheck_util.UV_DRAWCALL_BAD:
-        codes.append("DRAWCALL_BAD")
-    elif summary["n_drawcalls"] > rigcheck_util.UV_DRAWCALL_WARN:
-        codes.append("DRAWCALL_WARN")
-    if summary["n_tiny_tex"]:
-        codes.append("TINY_TEX")
-    if any("NO_UV" in p["flags"] for p in parts):
-        codes.append("NO_UV")
-    if any("NO_TEX" in p["flags"] for p in parts):
-        codes.append("NO_TEX")
-    out.update({"parts": parts, "summary": summary, "codes": codes,
-                "verdict_code": next((c for c in FLAG_ORDER if c in codes), "PASS")})
-    return out
+    mats_used = {p["material"] for p in parts if p["material"] is not None}
+    sizes = sorted({(s["w"], s["h"]) for p in parts for s in p["slots"].values()
+                    if not s["external"] and s["pot"] is not None})
+    return _finish_report(out, parts, sizes, len(mats_used), len(parts), "EXTERNAL_TEX")
 
 
 def probe_obj(path: str) -> dict:
@@ -500,11 +489,12 @@ def probe_obj(path: str) -> dict:
                 tex_meta[fn] = {"w": 0, "h": 0, "pot": None, "ok": False}
                 add(_issue("ERROR", "TEXTURE_MISSING", f"mtl.{slot}", f"找不到贴图 {fn}"))
             else:
-                with open(fp, "rb") as fh:
-                    w, h = image_size(fh.read())
-                tex_meta[fn] = {"w": w, "h": h,
-                                "pot": (w > 0 and h > 0 and (w & (w - 1)) == 0 and (h & (h - 1)) == 0) or None,
-                                "ok": True}
+                try:
+                    with open(fp, "rb") as fh:
+                        w, h = image_size(fh.read())
+                except OSError:
+                    w, h = 0, 0
+                tex_meta[fn] = {"w": w, "h": h, "pot": pot_dimensions(w, h), "ok": True}
                 used_imgs.add(fn)
     order = {"ERROR": 0, "WARN": 1}
     issues.sort(key=lambda x: (order[x["severity"]], x["code"], x["where"]))
@@ -531,13 +521,7 @@ def probe_obj(path: str) -> dict:
             flags.append("NO_UV")
         if "baseColor" not in slots:
             flags.append("NO_TEX")
-        if any(not s["ok"] for s in slots.values()):
-            flags.append("MISSING_TEX_FILE")
-        if any(s["pot"] is False for s in slots.values()):
-            flags.append("NON_POT")
-        base = slots.get("baseColor")
-        if base and base["ok"] and max(base["w"], base["h"]) <= TINY_TEX_SIDE:
-            flags.append("TINY_TEX")
+        flags.extend(_texture_flags(slots, "MISSING_TEX_FILE", lambda s: s["ok"]))
         parts.append({
             "part": len(parts), "name": obj["name"], "node": None, "mesh": None, "primitive": None,
             "verts": len(used_v), "tris": sum(len(face) - 2 for face in fv),
@@ -548,47 +532,22 @@ def probe_obj(path: str) -> dict:
             "flags": flags,
         })
 
-    sizes = sorted({(tex_meta[fn]["w"], tex_meta[fn]["h"]) for fn in used_imgs})
-    total_texels = sum(w * h for w, h in sizes)
-    summary = {
-        "rev": REV, "file": rigcheck_util.repo_rel(str(path)),   # 同 GLB 路：summary 自带版本溯源
-        "n_parts": len(parts),
-        "n_materials_used": len({m for p in parts for m in p["material_name"].split(",") if m}),
-        "n_primitives": len(parts),
-        "n_drawcalls": sum(max(1, len(p["material_name"].split(","))) if p["material_name"] else 1
-                           for p in parts),
-        "n_uv_parts": sum("NO_UV" not in p["flags"] for p in parts),
-        "n_tex_parts": sum("NO_TEX" not in p["flags"] for p in parts),
-        "n_islands": sum(p["islands"] for p in parts),
-        "n_verts": sum(p["verts"] for p in parts),
-        "n_tris": sum(p["tris"] for p in parts),
-        "n_tiny_tex": sum("TINY_TEX" in p["flags"] for p in parts),
-        "n_non_pot": sum("NON_POT" in p["flags"] for p in parts),
-        "n_external_tex": sum("MISSING_TEX_FILE" in p["flags"] for p in parts),
-        "unique_tex_sizes": [{"w": w, "h": h} for w, h in sizes],
-        "total_texels": total_texels,
-        "vram_mb": round(total_texels * 4 / 1024 / 1024, 1),
-    }
-    codes = []
-    if not out["l0"]["ok"]:
-        codes.append("L0_ERROR")
-    if summary["n_external_tex"]:
-        codes.append("MISSING_TEX_FILE")
-    if summary["n_non_pot"]:
-        codes.append("NON_POT")
-    if summary["n_drawcalls"] > rigcheck_util.UV_DRAWCALL_BAD:
-        codes.append("DRAWCALL_BAD")
-    elif summary["n_drawcalls"] > rigcheck_util.UV_DRAWCALL_WARN:
-        codes.append("DRAWCALL_WARN")
-    if summary["n_tiny_tex"]:
-        codes.append("TINY_TEX")
-    if any("NO_UV" in p["flags"] for p in parts):
-        codes.append("NO_UV")
-    if any("NO_TEX" in p["flags"] for p in parts):
-        codes.append("NO_TEX")
-    out.update({"parts": parts, "summary": summary, "codes": codes,
-                "verdict_code": next((c for c in FLAG_ORDER if c in codes), "PASS")})
-    return out
+    sizes = sorted({(tex_meta[fn]["w"], tex_meta[fn]["h"]) for fn in used_imgs
+                    if tex_meta[fn]["pot"] is not None})
+    names_by_part = [p["material_name"].split(",") if p["material_name"] else [] for p in parts]
+    n_materials = len({m for names in names_by_part for m in names if m})
+    n_drawcalls = sum(max(1, len(names)) for names in names_by_part)
+    return _finish_report(out, parts, sizes, n_materials, n_drawcalls, "MISSING_TEX_FILE")
+
+
+def print_part_summary(r):
+    s = r["summary"]
+    print(f"  parts={s['n_parts']}  drawcalls={s['n_drawcalls']}  材质={s['n_materials_used']}"
+          f"  有UV={s['n_uv_parts']}  有贴图={s['n_tex_parts']}")
+    ext_label = "缺贴图件" if r.get("format") == "obj" else "外链"
+    print(f"  UV岛合计={s['n_islands']}  小贴图≤{TINY_TEX_SIDE}²={s['n_tiny_tex']}"
+          f"  非POT={s['n_non_pot']}  {ext_label}={s['n_external_tex']}"
+          f"  尺寸未验证件={s['n_unknown_size']}  已知尺寸估算≈{s['vram_mb']}MiB")
 
 
 def main(argv=None) -> int:
@@ -615,11 +574,7 @@ def main(argv=None) -> int:
         print(f"== 多部件逐件审计 {r['file']} (rev {REV}) ==")
         print(f"  L0: {'OK' if r['l0']['ok'] else 'ERROR'}  errors={r['l0']['n_errors']} warnings={r['l0']['n_warnings']}")
         if s:
-            print(f"  parts={s['n_parts']}  drawcalls={s['n_drawcalls']}  材质={s['n_materials_used']}"
-                  f"  有UV={s['n_uv_parts']}  有贴图={s['n_tex_parts']}")
-            ext_label = "缺贴图件" if r.get("format") == "obj" else "外链"
-            print(f"  UV岛合计={s['n_islands']}  小贴图≤{TINY_TEX_SIDE}²={s['n_tiny_tex']}"
-                  f"  非POT={s['n_non_pot']}  {ext_label}={s['n_external_tex']}  显存≈{s['vram_mb']}MB")
+            print_part_summary(r)
         print(f"  判词: {r['verdict_code']}  码: {r['codes']}")
         print(f"  → 读数 {json_out}")
     else:

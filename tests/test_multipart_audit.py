@@ -21,9 +21,9 @@ ensure_utf8_stdio()
 from multipart_audit import main as audit_main, probe_multipart, probe_obj  # noqa: E402
 
 
-def png32() -> bytes:
+def png32(w=32, h=32) -> bytes:
     return (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
-            + struct.pack(">II5B", 32, 32, 8, 6, 0, 0, 0) + b"\x00" * 4)
+            + struct.pack(">II5B", w, h, 8, 6, 0, 0, 0) + b"\x00" * 4)
 
 
 def write_glb(path: Path, js: dict, binb: bytes = b"") -> None:
@@ -117,7 +117,7 @@ def main() -> int:
             ("B 件 NO_UV", "NO_UV" in r["parts"][1]["flags"], True),
             ("B 件 NO_TEX", "NO_TEX" in r["parts"][1]["flags"], True),
             ("裸件不计岛", r["parts"][1].get("islands"), 0),
-            ("summary 自带 rev", s.get("rev"), "2026-12-04a"),
+            ("summary 自带 rev", s.get("rev"), "2026-12-19g"),
             ("summary 自带 file 溯源", s.get("file", "").endswith("good.glb"), True),
         ]
         for name, got, want in cases:
@@ -175,13 +175,76 @@ def main() -> int:
             ("OBJ 小图件数(32²)", so.get("n_tiny_tex"), 2),
             ("OBJ 断链件数", so.get("n_external_tex"), 2),
             ("OBJ 判词含 MISSING_TEX_FILE", "MISSING_TEX_FILE" in ro["codes"], True),
-            ("OBJ summary 自带 rev", so.get("rev"), "2026-12-04a"),
+            ("OBJ summary 自带 rev", so.get("rev"), "2026-12-19g"),
             ("OBJ summary 自带 file 溯源", so.get("file", "").endswith("x.obj"), True),
         ]
         for name, got, want in obj_cases:
             ok = got == want
             fail += 0 if ok else 1
             print(f"  {'PASS' if ok else 'FAIL'}  {name}: {got!r} (期望 {want!r})")
+
+        # 相同图像前缀，同一套已测规则。OBJ 缺文件与 GLB 外链仍各报各的。
+        obj_path = od / "x.obj"
+        texture = od / "a.png"
+        (od / "m.mtl").write_text("newmtl Material\nmap_Kd a.png\n", encoding="utf-8")
+        for name, dims, want in (
+                ("正常", (256, 256), set()),
+                ("非POT", (256, 192), {"NON_POT"}),
+                ("小POT", (128, 128), {"TINY_TEX"}),
+                ("小非POT", (64, 48), {"NON_POT", "TINY_TEX"}),
+                ("尺寸未知", None, {"IMAGE_SIZE_UNKNOWN"})):
+            g, data = doc(with_uv=True, with_tex=True)
+            view = g["bufferViews"][g["images"][0]["bufferView"]]
+            off = view["byteOffset"]
+            payload = png32(*dims) if dims else b"\x89PNG\r\n\x1a\n"
+            data = data[:off] + payload
+            view["byteLength"] = len(payload)
+            g["buffers"][0]["byteLength"] = len(data)
+            write_glb(good, g, data)
+            texture.write_bytes(payload)
+            for report in (probe_multipart(str(good)), probe_obj(str(obj_path))):
+                a = report["parts"][0]
+                counts = report["summary"]
+                actual = set(a["flags"]) & {"NON_POT", "TINY_TEX", "IMAGE_SIZE_UNKNOWN"}
+                ok = (report["l0"]["ok"] and actual == want and a["islands"] == 1
+                      and counts["n_drawcalls"] == 2 and a["texels"] == (dims[0] * dims[1] if dims else 0)
+                      and counts["n_external_tex"] == 0
+                      and counts.get("n_unknown_size") == (0 if dims else counts["n_tex_parts"]))
+                print(f"  {'PASS' if ok else 'FAIL'}  {name} [{report.get('format', 'glb')}]: {actual}")
+                fail += not ok
+
+        # 同一个部件同时有已证实的非 POT 与读不出的图，两个证据都保留。
+        g, data = doc(with_uv=True, with_tex=True)
+        view = g["bufferViews"][g["images"][0]["bufferView"]]
+        image = png32(256, 192)
+        data = data[:view["byteOffset"]] + image
+        g["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": 8})
+        g["images"].append({"bufferView": len(g["bufferViews"]) - 1, "mimeType": "image/png"})
+        g["textures"].append({"source": 1})
+        g["materials"][0]["normalTexture"] = {"index": 1}
+        data += image[:8]
+        g["buffers"][0]["byteLength"] = len(data)
+        write_glb(good, g, data)
+        texture.write_bytes(image)
+        (od / "bad.png").write_bytes(image[:8])
+        (od / "m.mtl").write_text("newmtl Material\nmap_Kd a.png\nmap_Bump bad.png\n", encoding="utf-8")
+        for report in (probe_multipart(str(good)), probe_obj(str(obj_path))):
+            ok = {"NON_POT", "IMAGE_SIZE_UNKNOWN"} <= set(report["parts"][0]["flags"])
+            fail += not ok
+            print(f"  {'PASS' if ok else 'FAIL'}  混合证据 [{report.get('format', 'glb')}]")
+
+        # 外链不是小图或尺寸读取失败；OBJ 缺文件既有 L0 错误不降级。
+        texture.unlink()
+        g["materials"][0].pop("normalTexture")
+        (od / "m.mtl").write_text("newmtl Material\nmap_Kd a.png\n", encoding="utf-8")
+        g["images"][0] = {"uri": "a.png"}
+        write_glb(good, g, data)
+        for report, code in ((probe_multipart(str(good)), "EXTERNAL_TEX"),
+                             (probe_obj(str(obj_path)), "MISSING_TEX_FILE")):
+            flags = set(report["parts"][0]["flags"])
+            ok = code in flags and not flags & {"NON_POT", "TINY_TEX", "IMAGE_SIZE_UNKNOWN"}
+            fail += not ok
+            print(f"  {'PASS' if ok else 'FAIL'}  {code} 保留: {flags}")
 
     print(f"multipart_audit: {'全部通过' if fail == 0 else f'{fail} 项失败'}")
     return 1 if fail else 0

@@ -1027,10 +1027,10 @@ def cmd_texture(a) -> int:
 
     退出码三档（R38-F39：原先「用法错误」与「结构硬伤」同为 1，CI 分不清是件坏了还是命令写错了）：
       0 = 通过（或只有纯提示档：PBR 缺 normal/emissive、DRAWCALL_*）
-      1 = 结构硬伤（NO_IMAGE / EXTERNAL_IMG / NON_POT）
-      2 = 用法错误（路径不存在、给了目录、不是 .glb、探针拒绝解析）—— 与项目 `rc>=2 = 没跑成` 契约一致
+      1 = 结构硬伤（NO_IMAGE / EXTERNAL_IMG / NON_POT / BROKEN_TEXTURE_REF）
+      2 = 未验证（用法错误 / 探针拒绝解析 / IMAGE_SIZE_UNKNOWN / TEXTURE_SOURCE_UNVERIFIED）
     """
-    from glb.glb_texture_peek import probe_texture, _verdict  # 延迟 import，避免拖慢 run.py 启动
+    from glb.glb_texture_peek import probe_texture, _verdict, print_texture_summary  # 延迟 import，避免拖慢 run.py 启动
     path = Path(a.path)
     if path.is_dir():
         print(f"用法错误：texture 只接受单个 .glb 文件，收到目录 {path}。"
@@ -1049,31 +1049,14 @@ def cmd_texture(a) -> int:
         print(f"用法错误：{e}", file=sys.stderr)
         return 2
     r["verdict"] = _verdict(r)
-    # 打印判读（与探针 main 同款，但这里走库函数避免双解析）
-    from glb.glb_texture_peek import REV
-    print(f"== 贴图/材质结构检查 {r['file']} (rev {REV}) ==")
-    print(f"  materials={r['n_materials']}  textures={r['n_textures']}  images={r['n_images']}"
-          f"  external={r['external_images']}")
-    if r["unique_sizes"]:
-        sizes_desc = " ".join(f"{u['w']}x{u['h']}{'✓POT' if u['pot'] else '✗非2幂'}"
-                              for u in r["unique_sizes"])
-        print(f"  贴图尺寸: {sizes_desc}")
-        print(f"  总 texel={r['total_texels']:,}  显存≈{r['vram_mb']} MB (RGBA8)")
-    miss = {k: v for k, v in r["slot_missing"].items() if v > 0}
-    ext = {k: v for k, v in r["slot_external"].items() if v > 0}
-    if miss:
-        print(f"  ⚠ PBR 槽位缺失: {miss}")
-    if ext:
-        print(f"  ⚠ 外链贴图（未 pack）影响槽位: {ext}")
-    if not miss and not ext:
-        print(f"  ✓ PBR 槽位齐全、无外链")
+    print_texture_summary(r)
     cap = int(getattr(a, "tex_max", 2048) or 0)
     if cap and r["unique_sizes"]:
         over = [u for u in r["unique_sizes"] if max(u["w"], u["h"]) > cap]
         if over:
             big = max(max(u["w"], u["h"]) for u in over)
             print(f"  ⚠ 贴图超 {cap}px 上限：{big}px（{len(over)} 种尺寸）"
-                  f"  解码≈{r['vram_mb']} MB —— 默认口径 2K（docs/210 §默认 2K）")
+                  f"  内嵌图基础层≈{r['vram_mb']} MiB —— 默认口径 2K（docs/210 §默认 2K）")
             r["tex_oversize"] = {"cap": cap, "max_side": big, "n_sizes": len(over)}
     print(f"  主判词: {r['verdict']}")
     if a.out:
@@ -1083,7 +1066,9 @@ def cmd_texture(a) -> int:
         write_json(out, r)
         print(f"  → 读数 {out}")
     # 结构硬伤退 1（结构闸门口径），纯提示档（PBR 缺 normal/emissive、DRAWCALL_*）退 0
-    return 1 if r["verdict"] in ("NO_IMAGE", "EXTERNAL_IMG", "NON_POT") else 0
+    if r["verdict"] in ("IMAGE_SIZE_UNKNOWN", "TEXTURE_SOURCE_UNVERIFIED"):
+        return 2
+    return 1 if r["verdict"] in ("NO_IMAGE", "EXTERNAL_IMG", "NON_POT", "BROKEN_TEXTURE_REF") else 0
 
 
 def cmd_route(a) -> int:
@@ -1108,7 +1093,7 @@ def cmd_multipart(a) -> int:
     退出码同探针：0 = L0 无 ERROR（成本判词 DRAWCALL_BAD 不算结构坏）；1 = L0 有 ERROR；
     2 = 用法错误。观感密度仍归 glb_uv_peek，本命令不产 S3 闸门判词。
     """
-    from multipart_audit import REV, TINY_TEX_SIDE, probe_multipart, probe_obj  # 延迟 import
+    from multipart_audit import REV, print_part_summary, probe_multipart, probe_obj  # 延迟 import
     path = Path(a.path)
     if path.is_dir() or not path.exists() or path.suffix.lower() not in (".glb", ".obj"):
         print(f"用法错误：multipart 只接受存在的单个 .glb / .obj 文件，收到 {path}", file=sys.stderr)
@@ -1123,11 +1108,7 @@ def cmd_multipart(a) -> int:
     if l0["n_errors"] + l0["n_warnings"] > 10:
         print(f"    … 另有 {l0['n_errors'] + l0['n_warnings'] - 10} 条，详见 --out 读数")
     if s:
-        print(f"  parts={s['n_parts']}  drawcalls={s['n_drawcalls']}  材质={s['n_materials_used']}"
-              f"  有UV={s['n_uv_parts']}  有贴图={s['n_tex_parts']}")
-        ext_label = "缺贴图件" if r.get("format") == "obj" else "外链"
-        print(f"  UV岛合计={s['n_islands']}  小贴图≤{TINY_TEX_SIDE}²={s['n_tiny_tex']}"
-              f"  非POT={s['n_non_pot']}  {ext_label}={s['n_external_tex']}  显存≈{s['vram_mb']}MB")
+        print_part_summary(r)
         for p in r["parts"][:12]:
             print(f"    {p['name']}: {p['verts']}v/{p['tris']}t 岛={p['islands']}"
                   f" 贴图={(p['slots'].get('baseColor') or {}).get('w', 0)}px"
@@ -4609,10 +4590,9 @@ def cmd_texlink(a) -> int:
 def _img_size(p: Path):
     """读 jpg/png 实际像素（只读文件头，不解码）。返回 (w,h) 或 None。"""
     import struct as _st
-    b = p.read_bytes()[:2_000_000]
-    if b[:8] == b"\x89PNG\r\n\x1a\n":
-        w, h = _st.unpack(">II", b[16:24])
-        return w, h
+    from core.image_header import png_dimensions
+    with p.open("rb") as f:
+        b = f.read(2_000_000)
     if b[:2] == b"\xff\xd8":
         i = 2
         while i < len(b) - 9:
@@ -4624,7 +4604,7 @@ def _img_size(p: Path):
                 h, w = _st.unpack(">HH", b[i + 5:i + 9])
                 return w, h
             i += 2 + _st.unpack(">H", b[i + 2:i + 4])[0]
-    return None
+    return png_dimensions(b)
 
 
 def texstamp_block(blend: Path):

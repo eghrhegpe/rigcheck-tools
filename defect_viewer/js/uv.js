@@ -400,7 +400,7 @@ export function createUvPane(ctx) {
   const CODE_LABEL = {
     PASS: '通过', OK: '通过', SAMPLE_OK: '可直接取色', SAMPLE_FORBIDDEN: '不做本地取色',
     NO_UV: '没有 UV', NO_TEX: '没有贴图', BLUR_MAJOR: '大面积会糊', BLUR_MINOR: '少量会糊',
-    DRAWCALL_BAD: '材质太碎', DRAWCALL_WARN: '材质偏碎', NON_POT: '尺寸不合规',
+    DRAWCALL_BAD: '材质太碎', DRAWCALL_WARN: '材质偏碎', NON_POT: '尺寸不合规', IMAGE_SIZE_UNKNOWN: '尺寸未验证',
   };
   const codeLabel = code => CODE_LABEL[code] || code || '—';
 
@@ -875,7 +875,7 @@ export function createUvPane(ctx) {
           tile('贴图', costRes, `${costR.textures ?? 1} 张`),
           tile('贴图像素', costR.total_texels == null ? '—' : (costR.total_texels / 1e4).toLocaleString(undefined, { maximumFractionDigits: 0 }), '万'),
           tile('显存', fmt(costR.vram_mb, 1), 'MB'),
-          tile('贴图尺寸', costR.pot_ok == null ? '—' : (costR.pot_ok ? '合规' : '不合规'), '',
+          tile('贴图尺寸', costR.pot_ok == null ? (costR.unknown_size_textures ? '未验证' : '—') : (costR.pot_ok ? '合规' : '不合规'), '',
             costR.pot_ok === false ? 'warn' : ''),
           tile('零面积三角', fmt(costR.degenerate_tri), '个'),
         ],

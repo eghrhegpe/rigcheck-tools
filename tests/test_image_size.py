@@ -20,12 +20,16 @@ from __future__ import annotations
 import os
 import struct
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 ensure_utf8_stdio()
 from glb.glb_uv_peek import image_size               # noqa: E402
+from pmx.pmx_peek import _img_size as pmx_image_size  # noqa: E402
+from run import _img_size as texstamp_image_size  # noqa: E402
+from tex_audit import image_size as audit_image_size  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
@@ -68,9 +72,38 @@ CASES = [
 
 MAGIC_GUARD = (769, 257)   # (ncomp<<8|comp0id) 对 3 分量 / 1 分量的魔数值，任何一侧出现都算回归
 
+def png_prefix_regression() -> int:
+    good = png(96, 64)
+    cases = {
+        "PNG 24 字节尺寸前缀": (good[:24], (96, 64)),
+        "PNG 8 字节截断": (good[:8], None),
+        "PNG 23 字节截断": (good[:23], None),
+        "PNG 非 IHDR 首块": (good[:12] + b"IDAT" + good[16:], None),
+        "PNG IHDR 长度错误": (good[:8] + b"\0\0\0\x08" + good[12:], None),
+        "PNG 零高": (png(96, 0), None),
+        "PNG 宽度带高位": (png(2**31, 64), None),
+        "PNG 最大合法宽度": (png(2**31 - 1, 64), (2**31 - 1, 64)),
+    }
+    fail = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "header.png"
+        for name, (blob, want) in cases.items():
+            path.write_bytes(blob)
+            for reader, source in ((image_size, blob), (texstamp_image_size, path),
+                                   (pmx_image_size, path), (audit_image_size, path)):
+                expected = (0, 0) if reader is image_size and want is None else want
+                try:
+                    got = reader(source)
+                except struct.error as exc:
+                    got = repr(exc)
+                if got != expected:
+                    print(f"  FAIL {name} [{reader.__module__}]: {got!r} != {expected!r}")
+                    fail += 1
+    return fail
+
 
 def main() -> int:
-    fail = 0
+    fail = png_prefix_regression()
     for name, blob, want in CASES:
         got = image_size(blob)
         ok = got == want

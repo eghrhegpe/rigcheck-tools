@@ -9,8 +9,6 @@ baseColor / normal / metallicRoughness 三槽，交给 texlink 接回材质。
 """
 from __future__ import annotations
 
-import json
-import struct
 import subprocess
 import sys
 import tempfile
@@ -18,12 +16,14 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+from glbchunk import encode_bytes  # noqa: E402
 SCRIPT = HERE / "glb" / "glb_tex_dump.py"
 
 
-def _make_glb(tex: bool) -> bytes:
+def _make_glb(tex: bool, trim_declared=0) -> bytes:
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
-    js = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(png)}],
+    js = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(png) - trim_declared}],
           "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(png)}],
           "images": [{"bufferView": 0, "mimeType": "image/png"}],
           "textures": [{"source": 0}]}
@@ -33,13 +33,7 @@ def _make_glb(tex: bool) -> bytes:
                                      "metallicRoughnessTexture": {"index": 0}}
         m["normalTexture"] = {"index": 0}
     js["materials"] = [m]
-    jb = json.dumps(js).encode()
-    jb += b" " * ((4 - len(jb) % 4) % 4)
-    bb = png + b"\x00" * ((4 - len(png) % 4) % 4)
-    total = 12 + 8 + len(jb) + 8 + len(bb)
-    return (b"glTF" + struct.pack("<II", 2, total)
-            + struct.pack("<II", len(jb), 0x4E4F534A) + jb
-            + struct.pack("<II", len(bb), 0x004E4942) + bb)
+    return encode_bytes(js, png)
 
 
 class GlbTexDump(unittest.TestCase):
@@ -57,6 +51,11 @@ class GlbTexDump(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         names = {p.stem for p in out.iterdir()}
         self.assertEqual(names, {"basecolor", "normal", "mr"})
+
+    def test_declared_end_cannot_borrow_padding(self):
+        r, out = self._run(_make_glb(True, trim_declared=1))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(list(out.iterdir()), [])
 
     def test_no_texture_is_rc2(self):
         r, _ = self._run(_make_glb(False))

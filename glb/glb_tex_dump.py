@@ -39,15 +39,6 @@ def parse_glb(path: Path):
     return js, bin_
 
 
-def _image_bytes(g, bin_, img_index):
-    img = g["images"][img_index]
-    if "bufferView" not in img:
-        return None, None
-    bv = g["bufferViews"][img["bufferView"]]
-    start = bv.get("byteOffset", 0)
-    return bin_[start:start + bv["byteLength"]], img.get("mimeType", "image/png")
-
-
 def main() -> int:
     argv = sys.argv[1:]
     if not argv:
@@ -77,13 +68,13 @@ def main() -> int:
     textures = g.get("textures", [])
     wrote = 0
     for name, ti in slots.items():
-        src_img = textures[ti].get("source")
-        if src_img is None:
+        tex = glbchunk.object_at(textures, ti)
+        img = glbchunk.object_at(g.get("images"), tex.get("source"))
+        data = glbchunk.embedded_image_bytes(g, bin_, img)
+        if data is None:
+            print(f"TEXDUMP_SKIP {name}: 没有可读取的内嵌图字节")
             continue
-        data, mime = _image_bytes(g, bin_, src_img)
-        if not data:
-            continue
-        ext = MIME_EXT.get(mime, "png")
+        ext = MIME_EXT.get(img.get("mimeType"), "png")
         dest = outdir / f"{name}.{ext}"
         dest.write_bytes(data)
         print(f"TEXDUMP {name:<10} {len(data) / 1024:.0f}KB  {dest.name}")

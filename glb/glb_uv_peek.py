@@ -29,6 +29,7 @@ import sys, os, json, struct, math
 
 import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
+from core.image_header import png_dimensions, pot_dimensions, pot_summary  # noqa: E402
 from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
 from proc_io import write_json  # noqa: E402
 
@@ -37,7 +38,7 @@ rigcheck_util.ensure_utf8_stdio()
 # 读数指纹：改解析/改判据必须 +1（viewer 与 doctor 据此判「重导过没重固化」，同 overlay 的 tool_version 口径）
 # 2026-12-01a: JPEG SOF 偏移修正（旧版把「分量数<<8|首分量id」读成宽=769）→ tex_desc / texel 密度 / total_texels 全重算
 # 2026-12-01b: 判词拆成三问（方法/观感/成本）+ 会糊改按**面积**判 + 阈值收进 rigcheck_util → 旧 rev 读数不可横比
-REV = "2026-12-01b"
+REV = "2026-12-19e"
 
 
 def load_glb(path):
@@ -57,9 +58,6 @@ def image_size(blob):
     真高整个丢掉（docs/139 的 texel 普查表即在此错尺子下出）。密度用 `sqrt(uva*tw*th/p3a)`，
     方图按 sqrt(769/真宽) 系统性低估（4096² → ×0.433），小图方向不定。单测见 test_image_size.py。
     """
-    if blob[:8] == b"\x89PNG\r\n\x1a\n":
-        w, h = struct.unpack_from(">II", blob, 16)
-        return int(w), int(h)
     if blob[:3] == b"\xff\xd8\xff":
         i = 2
         while i + 9 < len(blob):
@@ -78,8 +76,7 @@ def image_size(blob):
                 continue
             seg = struct.unpack_from(">H", blob, i + 2)[0]
             i += 2 + (seg if seg >= 2 else 2)    # 畸形长度也要前进，否则死循环
-        return 0, 0
-    return 0, 0
+    return png_dimensions(blob) or (0, 0)
 
 
 def acc(js, binb, i):
@@ -182,7 +179,11 @@ def grade(m):
         out["method"], out["method_code"] = f"岛数 {m['islands']} ≤ {rigcheck_util.UV_ISLAND_GATE}：采样型取色可用", "SAMPLE_OK"
 
     # —— 问二：观感（会糊面积优先于岛数）——
-    if m.get("total_texels"):
+    unread = m.get("unknown_size_textures", 0)
+    if unread and not m.get("blur_n"):
+        out["quality"], out["quality_code"] = (
+            f"{unread} 条纹理尺寸未验证，不能据已知子集断言整体清晰度", "IMAGE_SIZE_UNKNOWN")
+    elif m.get("total_texels"):
         bn, bp = m.get("blur_n", 0), m.get("blur_area_pct", 0.0)
         wm, worst = m.get("worst_major"), m.get("isl_worst")
         if bn == 0:
@@ -204,7 +205,7 @@ def grade(m):
     # —— 问三：成本（draw call vs 显存，两笔分开说）——
     nm, tex = m.get("materials", 0), m.get("total_texels", 0)
     vram = tex * 4 / 1e6  # RGBA8 解码后占显存，1 texel = 4 B（JPEG/PNG 只省包体与带宽，不省显存）
-    bits = [f"{tex / 1e6:.1f}M texel ≈ {vram:.0f} MB 显存(RGBA8)" if tex else "无贴图"]
+    bits = [f"{tex / 1e6:.1f}M texel ≈ {vram:.0f} MB 显存(RGBA8)" if tex else "无已知贴图尺寸" if unread else "无贴图"]
     if nm > rigcheck_util.UV_DRAWCALL_BAD:
         bits.append(f"{nm} 材质 ≈ {nm} draw call → 严重碎片化")
         out["cost_code"] = "DRAWCALL_BAD"
@@ -214,12 +215,16 @@ def grade(m):
     else:
         bits.append(f"{nm} 材质" + ("（单图集 ✓）" if nm <= 1 else ""))
         out["cost_code"] = "OK"
+    if unread:
+        bits.append(f"{unread} 条纹理尺寸未验证；成本仅计已读尺寸")
+        if out["cost_code"] == "OK":
+            out["cost_code"] = "IMAGE_SIZE_UNKNOWN"
     if m.get("pot_ok") is False:
-        bits.append("⚠ 边长非 2 的幂 → mipmap 不生效（AGENTS 硬规矩）")
+        bits.append("⚠ 实测边长不符合项目的 2 的幂尺寸要求")
         out["cost_code"] = "NON_POT"
     out["cost"], out["vram_mb"] = " · ".join(bits), round(vram, 1)
 
-    order = ["NO_UV", "BLUR_MAJOR", "NON_POT", "DRAWCALL_BAD", "DRAWCALL_WARN", "BLUR_MINOR"]
+    order = ["NO_UV", "BLUR_MAJOR", "NON_POT", "DRAWCALL_BAD", "DRAWCALL_WARN", "IMAGE_SIZE_UNKNOWN", "BLUR_MINOR"]
     # 方法轨（岛数）与 NO_TEX 不进主判词：它们是「能不能本地取色」与「贴图还没来」两种状态，不是缺陷。
     # SPREAD（极差 >3×）同样**故意不进排序**——16 份真读数极差全在 6.9~11.7×，一旦当红线就又变成
     # 人人相同的常量（旧 verdict 的病因）。它只作为观感轨的一句说明保留。
@@ -232,7 +237,8 @@ def grade(m):
     out["verdict"] = {"PASS": "PASS（观感与成本无红线；取色方法见「①方法」）",
                       "BLUR_MINOR": "PASS（仅碎贴片低密度，占表面 <0.5%，观感可不修）",
                       "BLUR_MAJOR": "PASS_WITH_LIMITS（大面积会糊，须扩 UV 或写 known_limits）",
-                      "NON_POT": "PASS_WITH_LIMITS（贴图边长非 2 的幂，mipmap 不生效）",
+                      "NON_POT": "PASS_WITH_LIMITS（实测贴图边长非 2 的幂）",
+                      "IMAGE_SIZE_UNKNOWN": "PASS_WITH_LIMITS（贴图尺寸未验证，不代表非 2 的幂）",
                       "DRAWCALL_WARN": "PASS_WITH_LIMITS（材质数偏高，建议合图集）",
                       "DRAWCALL_BAD": "PASS_WITH_LIMITS（材质严重碎片化，引擎侧 draw call 超标）",
                       "NO_UV": "BLOCKED（零 UV：当前件无 UV 可采样，先补 UV 再贴图）"}[prim]
@@ -247,16 +253,9 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
     # 解贴图真尺寸: GLB images 是 bufferView 里的 PNG/JPG, 抠头
     tex_sizes = {}
     for ti, t in enumerate(js.get("textures", [])):
-        src = t.get("source")
-        if src is None:
-            continue
-        im = js["images"][src]
-        if "bufferView" not in im:          # 外链贴图（未 pack，135 的丢贴图坑同族）→ 读不到尺寸
-            tex_sizes[ti] = (0, 0)
-            continue
-        bv = js["bufferViews"][im["bufferView"]]
-        blob = binb[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv.get("byteLength", 0)]
-        tex_sizes[ti] = image_size(blob)
+        im = glbchunk.object_at(imgs, t.get("source"))
+        blob = glbchunk.embedded_image_bytes(js, binb, im)
+        tex_sizes[ti] = image_size(blob) if blob is not None else (0, 0)
 
     # 材质 → 贴图尺寸映射 (用 baseColorTexture 当代表)
     mat_tex = {}
@@ -463,13 +462,10 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
 
     iden = (lambda p: isl_dens[min(int(len(isl_dens) * p), len(isl_dens) - 1)]) if isl_dens else (lambda p: 0)
 
-    total_texels = sum(w * h for w, h in tex_sizes.values())
-    tex_desc = "×".join("%dx%d" % (w, h) for w, h in sorted(set(tex_sizes.values()))) if tex_sizes else "无"
-
-    pot_ok = None
-    if tex_sizes:
-        ws = [w for w, h in tex_sizes.values() if w and h]
-        pot_ok = bool(ws) and all(w & (w - 1) == 0 and h & (h - 1) == 0 for w, h in tex_sizes.values() if w and h)
+    known = [(w, h) for w, h in tex_sizes.values() if w > 0 and h > 0]
+    total_texels = sum(w * h for w, h in known)
+    tex_desc = "×".join("%dx%d" % dims for dims in sorted(set(known))) or ("未知" if tex_sizes else "无")
+    pot_ok, unread = pot_summary(pot_dimensions(w, h) for w, h in tex_sizes.values())
 
     g = grade({"vt": n_vt, "islands": islands,
                "spread_x": round(pct(0.9) / max(pct(0.1), 1), 1) if dens else 0,
@@ -477,7 +473,8 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                "isl_worst": round(isl_dens[0], 1) if isl_dens else None,
                "worst_major": worst_major, "blur_n": len(blur),
                "blur_area_pct": round(blur_area_pct, 3),
-               "materials": len(used_mats), "total_texels": total_texels, "pot_ok": pot_ok})
+               "materials": len(used_mats), "total_texels": total_texels, "pot_ok": pot_ok,
+               "unknown_size_textures": unread})
 
     print("glb_uv_peek:", os.path.basename(path), "rev", REV)
     print(f"  vt={n_vt} (uv-tri={n_tri})")
@@ -548,7 +545,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                              f"{len(used_mats)} 材质各有独立 0-1 空间，叠算的填充率无意义；按材质分开算再取均值"),
             "materials": len(used_mats), "textures": len(tex_sizes),
             "tex_desc": tex_desc, "total_texels": total_texels, "images": len(imgs),
-            "pot_ok": pot_ok, "vram_mb": g["vram_mb"],
+            "pot_ok": pot_ok, "vram_mb": g["vram_mb"], "unknown_size_textures": unread,
             "uvmap": _rel_to_root(uvmap_out) if uvmap_bytes else None,
             "uvmap_bytes": uvmap_bytes or None,
             # 多材质件每个材质都有自己的 0~1 贴图空间，叠在同一张图上必然重合——

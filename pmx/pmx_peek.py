@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 族目录：上提一层
 from proc_io import write_json  # noqa: E402
+from core.image_header import png_dimensions  # noqa: E402
 from core.topo import UnionFind, lazy_union_find  # noqa: E402  并查集原语真源（与 uv_peek/uv_conncomp 同源）
 
 WEIGHT_NAMES = {0: "BDEF1", 1: "BDEF2", 2: "BDEF4", 3: "SDEF", 4: "QDEF"}
@@ -158,7 +159,7 @@ def _img_size(p: Path):
         with open(p, "rb") as f:
             head = f.read(32)
             if head[:8] == b"\x89PNG\r\n\x1a\n":
-                return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+                return png_dimensions(head)
             if head[:2] == b"\xff\xd8":          # JPEG：扫到 SOF 段
                 f.seek(2)
                 while True:

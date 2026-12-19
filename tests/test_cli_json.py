@@ -20,11 +20,13 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 PY = sys.executable
 sys.path.insert(0, str(HERE))
+from glbchunk import encode_bytes, load_bytes  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, rule_rev  # noqa: E402
 ensure_utf8_stdio()
 
@@ -102,32 +104,52 @@ f 5 1 4 8
 # ── ③ texture 退出码三档（R38-F39） ──
 # 病根：原先「用法错误」（路径不存在 / 给了目录 / 不是 GLB）与「结构硬伤」同为 rc=1，
 # CI 分不清「这件贴图坏了」还是「命令写错了」。现约定 0 通过、1 结构硬伤、2 用法错误。
-def _tex_glb(w, h, normal_key="normalTexture"):
-    """最小 GLB：一张 w×h 的 PNG 挂满 5 个 PBR 槽（够 _verdict 判到 NON_POT / OK 一层）。
+def _png(w, h, value):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
-    `normal_key` 默认用 glTF 规范名 `normalTexture`；传 `normalMap` 验历史别名的兼容路径
-    （R42-F4：原先只认 `normalMap`，带法线贴图的真件被报假缺失）。
-    """
-    png = (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR"
-           + struct.pack(">II", w, h) + b"\x08\x06\x00\x00\x00")
-    bin_ = png + b"\x00" * ((4 - len(png) % 4) % 4)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + bytes([value, 0, 0, 255]) * w) * h))
+            + chunk(b"IEND", b""))
+
+
+def _tex_glb(w, h, normal_key="normalTexture", *, embedded=1, external=False, unreadable=False):
+    """真实 PNG 嵌入 GLB：不同图像可同尺寸，多个 texture/槽位可复用同一图像。"""
+    images, views = [], []
+    bin_ = bytearray()
+    for i in range(embedded):
+        png = b"\x89PNG\r\n\x1a\n" if unreadable and i == 0 else _png(w, h, i + 1)
+        images.append({"bufferView": i, "mimeType": "image/png"})
+        views.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(png)})
+        bin_ += png + b"\0" * (-len(png) % 4)
+    textures = [{"source": 0}, {"source": 0}] + [{"source": i} for i in range(1, embedded)]
+    if external:
+        textures.append({"source": len(images)})
+        images.append({"uri": "unread.png"})
     tex = {"index": 0}
     gltf = {
         "asset": {"version": "2.0"},
-        "images": [{"bufferView": 0, "mimeType": "image/png"}],
-        "textures": [{"source": 0}],
+        "images": images,
+        "textures": textures,
         "materials": [{"name": "m", "pbrMetallicRoughness": {
-            "baseColorTexture": tex, "metallicRoughnessTexture": tex},
-            normal_key: tex, "emissiveTexture": tex, "occlusionTexture": tex}],
-        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(png)}],
+            "baseColorTexture": tex, "metallicRoughnessTexture": {"index": 1}},
+            normal_key: tex, "emissiveTexture": tex, "occlusionTexture": {"index": len(textures) - 1}}],
+        "bufferViews": views,
         "buffers": [{"byteLength": len(bin_)}],
     }
-    js = json.dumps(gltf).encode()
-    js += b" " * ((4 - len(js) % 4) % 4)
-    total = 12 + 8 + len(js) + 8 + len(bin_)
-    return (struct.pack("<III", 0x46546C67, 2, total)
-            + struct.pack("<II", len(js), 0x4E4F534A) + js
-            + struct.pack("<II", len(bin_), 0x004E4942) + bin_)
+    for values, kind, bounds in (
+            ((0, 0, 0, 1, 0, 0, 0, 1, 0), "VEC3", {"min": [0, 0, 0], "max": [1, 1, 0]}),
+            ((0, 0, 1, 0, 0, 1), "VEC2", {})):
+        data = struct.pack(f"<{len(values)}f", *values)
+        gltf.setdefault("accessors", []).append(
+            {"bufferView": len(views), "componentType": 5126, "type": kind, "count": 3, **bounds})
+        views.append({"buffer": 0, "byteOffset": len(bin_), "byteLength": len(data)})
+        bin_ += data
+    gltf["buffers"][0]["byteLength"] = len(bin_)
+    gltf["meshes"] = [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}]
+    gltf.update(scene=0, scenes=[{"nodes": [0]}], nodes=[{"mesh": 0}])
+    return encode_bytes(gltf, bytes(bin_))
 
 
 with tempfile.TemporaryDirectory() as td:
@@ -170,7 +192,118 @@ with tempfile.TemporaryDirectory() as td:
     bare.write_bytes(_tex_glb(128, 128, normal_key="不存在的键"))
     check("texture normal 真缺仍要报", gtp.probe_texture(str(bare))["slot_missing"]["normal"], 1)
 
-    # ④ 三档互斥：三种结局不能撞码（F39 的全部要求就是这一条）
+    # ④ 不同图像同尺寸要分开计；重复 texture/槽位不增加计数。
+    same_size = d / "same_size.glb"
+    same_size.write_bytes(_tex_glb(1024, 1024, embedded=2))
+    out, raw = d / "texture.json", d / "raw.json"
+    p = run("texture", str(same_size), "--tex-max", "512", "--out", str(out))
+    check("双贴图 rc", p.returncode, 0)
+    r = json.loads(out.read_text(encoding="utf-8"))
+    check("双贴图 texel", r["total_texels"], 2 * 1024**2)
+    check("双贴图 RGBA8 MiB", r["vram_mb"], 8.0)
+    check("尺寸列表仍去重", r["unique_sizes"], [{"w": 1024, "h": 1024, "pot": True}])
+    check("超限仍按尺寸种类", r.pop("tex_oversize", None),
+          {"cap": 512, "max_side": 1024, "n_sizes": 1})
+    q = subprocess.run([PY, str(HERE / "glb/glb_texture_peek.py"), str(same_size), "--json", str(raw)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    check("独立入口 rc", q.returncode, 0)
+    check("双入口共用同份读数", json.loads(raw.read_text(encoding="utf-8")), r)
+
+    mixed = d / "external.glb"
+    mixed.write_bytes(_tex_glb(1024, 1024, external=True))
+    p = run("texture", str(mixed), "--out", str(out))
+    r = json.loads(out.read_text(encoding="utf-8"))
+    check("反复引用一个内嵌图 + 外链", (r["total_texels"], r["vram_mb"]), (1024**2, 4.0))
+    check("外链原判词/rc/影响槽位", (r["verdict"], p.returncode, r["slot_external"]["occlusion"]),
+          ("EXTERNAL_IMG", 1, 1))
+
+    for name, side, n, malformed, pot, tex_rc, tex_verdict in (
+            ("pot", 64, 1, False, True, 0, "OK"),
+            ("unknown", 64, 1, True, None, 2, "IMAGE_SIZE_UNKNOWN"),
+            ("pot-and-unknown", 64, 2, True, None, 2, "IMAGE_SIZE_UNKNOWN"),
+            ("nonpot-and-unknown", 48, 2, True, False, 1, "NON_POT")):
+        path = d / f"{name}.glb"
+        path.write_bytes(_tex_glb(64, side, embedded=n, unreadable=malformed))
+        p = run("texture", str(path), "--out", str(out))
+        report = json.loads(out.read_text(encoding="utf-8"))
+        check(name + " texture POT/rc/code/count",
+              (report["pot_ok"], p.returncode, report["verdict"], report.get("unknown_size_images")),
+              (pot, tex_rc, tex_verdict, int(malformed)))
+        check(name + " texture known texels", report["total_texels"], 64 * side * (n - int(malformed)))
+        p = subprocess.run([PY, str(HERE / "glb/glb_uv_peek.py"), str(path), "--json", str(raw)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        check(name + " UV CLI", p.returncode, 0)
+        uv = json.loads(raw.read_text(encoding="utf-8"))
+        check(name + " UV POT/count/结构", (uv["pot_ok"], uv.get("unknown_size_textures"), uv["uv_islands"]),
+              (pot, 2 if malformed else 0, 1))
+        check(name + " UV 成本轨", uv["check_cost"]["code"], tex_verdict)
+        if malformed and n == 1:
+            check(name + " UV 未冒充未贴图", uv["check_quality"]["code"], "IMAGE_SIZE_UNKNOWN")
+
+    # 不触碰像素/几何，只更改引用或 BIN 元数据。
+    for name, invalid in (
+            ("负索引", lambda g: g["images"][0].update(bufferView=-1)),
+            ("越界索引", lambda g: g["images"][0].update(bufferView=999)),
+            ("布尔索引", lambda g: g["images"][0].update(bufferView=True)),
+            ("非内嵌 buffer", lambda g: g["bufferViews"][0].update(buffer=1)),
+            ("负偏移", lambda g: g["bufferViews"][0].update(byteOffset=-1)),
+            ("布尔长度", lambda g: g["bufferViews"][0].update(byteLength=True)),
+            ("实际边界", lambda g: g["bufferViews"][0].update(byteLength=g["buffers"][0]["byteLength"] + 1)),
+            ("声明边界", lambda g: g["buffers"][0].update(byteLength=(g["bufferViews"][1]["byteOffset"]
+                                                          + g["bufferViews"][1]["byteLength"] - 1)))):
+        # 两张正常贴图能保证错读别的 image 时真的得到可识别尺寸。
+        g, blob = load_bytes(_tex_glb(64, 64, embedded=2))
+        # 最后一个视图也指向一张有效图，旧 Python 负索引会误读成功。
+        g["bufferViews"].append(g["bufferViews"][1].copy())
+        invalid(g)
+        bad_view = d / "bad-view.glb"
+        bad_view.write_bytes(encode_bytes(g, blob))
+        out.unlink(missing_ok=True)
+        p = run("texture", str(bad_view), "--out", str(out))
+        check(name + " 退出码", p.returncode, 2)
+        check_true(name + " JSON 已落盘", out.is_file(), p.stderr[-160:])
+        if out.is_file():
+            r = json.loads(out.read_text(encoding="utf-8"))
+            check(name + " 不借图、不计为外链",
+                  (r["total_texels"], r["external_images"], r["unknown_size_images"], r["verdict"]),
+                  (64**2, 0, 1, "IMAGE_SIZE_UNKNOWN"))
+
+    # 两级引用都不能把错误类型或坏索引借给同级正常槽。
+    for tier in ("slot", "source"):
+        for value in (-1, True, 0.0, [], 99, None):
+            g, blob = load_bytes(_tex_glb(64, 64, embedded=2))
+            if tier == "slot":
+                g["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = value
+            else:
+                g["textures"][0]["source"] = value
+            bad_view.write_bytes(encode_bytes(g, blob))
+            p = run("texture", str(bad_view), "--out", str(out))
+            r = json.loads(out.read_text(encoding="utf-8"))
+            slot = r["materials"][0]["slots"]
+            label = f"{tier}/{value!r}"
+            check(label, (p.returncode, r["verdict"], r["slot_external"]["baseColor"]),
+                  (1, "BROKEN_TEXTURE_REF", 0))
+            check(label + " 坏槽仍声明", (slot["baseColor"]["present"], slot["baseColor"]["w"]),
+                  (True, 0))
+            check(label + " 正常同级槽保留", slot["metalRough"]["w"], 64)
+
+    for fallback, want in ((False, (2, "TEXTURE_SOURCE_UNVERIFIED")), (True, (2, "IMAGE_SIZE_UNKNOWN"))):
+        g, blob = load_bytes(_tex_glb(64, 64, embedded=2))
+        key = "KHR_texture_basisu"
+        g["extensionsUsed"] = [key]
+        if not fallback:
+            g["extensionsRequired"] = [key]
+            g["textures"][0].pop("source")
+        g["textures"][0]["extensions"] = {key: {"source": 1}}
+        g["images"][1]["mimeType"] = "image/ktx2"  # 只测声明和索引，不宣称可解码。
+        g["bufferViews"][1]["byteLength"] = 8
+        bad_view.write_bytes(encode_bytes(g, blob))
+        p = run("texture", str(bad_view), "--out", str(out))
+        r = json.loads(out.read_text(encoding="utf-8"))
+        check(f"扩展来源 fallback={fallback}", (p.returncode, r["verdict"]), want)
+        check("扩展不得掩盖可读的 fallback", r["materials"][0]["slots"]["baseColor"]["w"], 64 if fallback else 0)
+
+    # ⑤ 三档互斥：三种结局不能撞码（F39 的全部要求就是这一条）
     check("texture 三档取值", sorted(seen_codes), [0, 1, 2])
 
 if FAILS:
@@ -178,4 +311,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("PASS（28 项：budget/rigfit 机读出口结构、判据版本与退出码；texture 的 0/1/2 三档 + normal 槽键名）")
+print("PASS（budget/rigfit 机读出口结构、判据版本与退出码；texture 的退出码、normal 槽与同尺寸多图）")

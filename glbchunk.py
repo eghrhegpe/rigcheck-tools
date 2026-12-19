@@ -29,6 +29,35 @@ NUM_COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4,
                   "MAT2": 4, "MAT3": 9, "MAT4": 16}
 
 
+def object_at(items, index):
+    """按 glTF 对象索引取项；不接受 Python 的负索引或布尔索引。"""
+    if isinstance(items, list) and type(index) is int and 0 <= index < len(items):
+        item = items[index]
+        return item if isinstance(item, dict) else {}
+    return {}
+
+
+def external_image(image):
+    uri = image.get("uri")
+    return "bufferView" not in image and isinstance(uri, str) and bool(uri) and not uri.lower().startswith("data:")
+
+
+def embedded_image_bytes(js, binb, image):
+    """只看 GLB 内嵌图的有效 BIN 范围；不借用填充、外部文件或支持未知编解码。"""
+    view = object_at(js.get("bufferViews"), image.get("bufferView"))
+    buffer = object_at(js.get("buffers"), view.get("buffer"))
+    if type(view.get("buffer")) is not int or view["buffer"] != 0 or "uri" in buffer or "uri" in image:
+        return None
+    ext = view.get("extensions", {})
+    if not isinstance(ext, dict) or {"EXT_meshopt_compression", "KHR_meshopt_compression"} & ext.keys():
+        return None
+    offset, length, declared = view.get("byteOffset", 0), view.get("byteLength"), buffer.get("byteLength")
+    if (type(offset) is not int or type(length) is not int or type(declared) is not int
+            or offset < 0 or length <= 0 or offset + length > min(declared, len(binb))):
+        return None
+    return memoryview(binb)[offset:offset + length]
+
+
 def read_accessor(js, binc, idx):
     """把 accessor idx 读成 list[tuple]（每元素 n 个分量）；sparse 返回 None。
 

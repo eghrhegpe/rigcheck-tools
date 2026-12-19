@@ -120,13 +120,14 @@ export const UV_DISPOSE = {
   NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图由生成端 / G2 网页贴图（G2 网页贴图）提供。',
   DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（拆件可以，逐件小贴图 = 蜂窝 UV + N 个 draw call，119 §五）。',
   DRAWCALL_WARN: '材质数偏高 → 考虑合图集；先确认不是被盖住的静物件。',
-  NON_POT: '贴图边长非 2 的幂 → mipmap 不生效（AGENTS 贴图硬规矩），回生成端重出 2 的幂尺寸。',
+  NON_POT: '实测贴图边长不符项目 2 的幂要求，按目标平台尺寸要求检查。',
+  IMAGE_SIZE_UNKNOWN: '探针没有测到全部纹理尺寸；先检查来源与格式，不把未知当成非 2 的幂。',
   OK: '本轨无红线，不必动。',
 };
 /* 极差只作说明，不再单列一码。 */
 export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', NO_TEX: 'warn',
   SAMPLE_FORBIDDEN: 'warn', SAMPLE_OK: 'ok', NO_UV: 'bad', BLUR_MAJOR: 'bad',
-  NON_POT: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+  NON_POT: 'bad', IMAGE_SIZE_UNKNOWN: 'warn', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
 /* 没登记的码不许默认判绿，要显式说不知道。 */
 export const uvDispose = code => (code in UV_DISPOSE ? UV_DISPOSE[code]
   : `未知判据码 ${code}（前端处置表缺项）——重跑 \`toollint.py --write-viewer-contract\` 并补 configs.js`);
@@ -137,19 +138,22 @@ export const TEX_Q = [
     ask: '看 baseColor/metalRough（必选）与 normal/emissive/occlusion（可选）齐不齐；外链未 pack 显式报。' },
   { key: 'cost', code: 'check_cost', testid: 'vw-tex-q-cost',
     title: '② 成本 · 引擎侧付的是 draw call 还是显存',
-    ask: '看材质数（≈draw call）、每张贴图尺寸与 2 的幂、总 texel→显存(RGBA8)。' },
+    ask: '看材质数（≈draw call）、每张贴图尺寸与 2 的幂、内嵌图的 RGBA8 基础层估算。' },
 ];
 export const TEX_DISPOSE = {
   NO_IMAGE: '零贴图 → 灰模/白模态，属正常（芳乃私服 v4-uv 同款）。贴图等生成端（AGENTS 生成侧入口）。',
   EXTERNAL_IMG: '外链贴图未 pack → GLB 里只有 uri 引用、读不到字节，引擎可能丢贴图。回生成端重导成 pack 内嵌。',
-  NON_POT: '贴图边长非 2 的幂 → mipmap 不生效，多远都吃最高精度。回生成端重出 2 的幂尺寸。',
-  PBR_INCOMPLETE: 'baseColor 或 metalRough 缺 → 引擎渲不出正确色/粗糙度（glTF 必选槽位）。回生成端补。',
+  NON_POT: '实测贴图边长不符项目 2 的幂要求，按目标平台尺寸要求检查。',
+  IMAGE_SIZE_UNKNOWN: '有内嵌图尺寸未验证，先检查图像头或格式；已知成本只覆盖测到的图片。',
+  BROKEN_TEXTURE_REF: '材质槽已声明，但纹理或图像引用无效；检查报告标出的槽位。',
+  TEXTURE_SOURCE_UNVERIFIED: '只找到扩展贴图来源，当前探针未验证该来源；不能据此判定贴图损坏。',
+  PBR_INCOMPLETE: '缺少项目要求的 baseColor 或 metalRough 贴图槽；glTF 本身也允许用材质常量。',
   DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（逐件小贴图 = 蜂窝 UV + N draw call，119 §五）。',
   DRAWCALL_WARN: '材质数偏高 → 考虑合图集；先确认不是被盖住的静物件。',
   OK: '结构无红线。normal/emissive 缺失只登记（生成端 --enable-pbr 进 GLB 普遍只给 baseColor+metalRough），不判负。',
 };
-export const TEX_CODE_CLASS = { NO_IMAGE: 'warn', EXTERNAL_IMG: 'bad', NON_POT: 'bad',
-  PBR_INCOMPLETE: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+export const TEX_CODE_CLASS = { NO_IMAGE: 'warn', EXTERNAL_IMG: 'bad', NON_POT: 'bad', IMAGE_SIZE_UNKNOWN: 'warn',
+  PBR_INCOMPLETE: 'bad', BROKEN_TEXTURE_REF: 'bad', TEXTURE_SOURCE_UNVERIFIED: 'warn', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
 /* 没登记的码不许默认判绿，要显式说不知道。 */
 export const texDispose = code => (code in TEX_DISPOSE ? TEX_DISPOSE[code]
   : `未知判据码 ${code}（前端处置表缺项）——重跑 \`toollint.py --write-viewer-contract\` 并补 configs.js`);
