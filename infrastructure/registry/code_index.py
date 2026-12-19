@@ -27,7 +27,9 @@ import sys
 import warnings
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+HERE = Path(__file__).resolve().parents[2]
 
 # 工具族目录：分层后的真源位置（2026-12-12）。
 # 不写死名单：族是「顶层目录 + __init__.py」这个结构事实，写死就等着下一次搬家漏掉
@@ -43,7 +45,6 @@ def families(here: Path = HERE) -> list:
 ROOT = HERE.parent
 
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 _MAX_MENTIONS = 60
@@ -105,6 +106,9 @@ def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
                     imports.add(a.name.split(".")[0])
             elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
                 imports.add(n.module.split(".")[0])
+                for a in n.names:
+                    if a.name != "*":
+                        imports.add(a.name.split(".")[0])
         defs = []
         for n in tree.body:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

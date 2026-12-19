@@ -24,7 +24,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent.parent
 PY = sys.executable
 sys.path.insert(0, str(HERE))
-import code_index  # noqa: E402
+from infrastructure.registry import code_index  # noqa: E402
 
 FAILS = []
 

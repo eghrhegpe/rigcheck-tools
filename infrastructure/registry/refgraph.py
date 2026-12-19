@@ -14,6 +14,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
 
 import ast
@@ -24,7 +25,7 @@ from collections import defaultdict
 from pathlib import Path
 from rigcheck_util import ensure_utf8_stdio
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 REPORT = HERE / "reports" / "refgraph.json"
 CLUSTER_RE = re.compile(

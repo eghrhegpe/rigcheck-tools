@@ -166,3 +166,4 @@ BYPASS _wt_arch2 Merge origin/master layout convergence into master (keep layere
 BYPASS _wt_arch2 chore(layout): 归位 probes/weight/uv 剩余 12 个工具到架构层目录 2026-12-19T17:59:05+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
 BYPASS _wt_arch2 chore(layout): 归位 probes/weight/uv 与 defect/spring/view 族工具到架构层目录 2026-12-19T18:00:50+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
 SKIP_PREPUSH=1 _wt_arch2 chore(layout): 归位 probes/weight/uv 与 defect/spring/view 族工具到架构层目录 2026-12-19T18:01:04+08:00
+SKIP_PREPUSH=1 _wt_asset chore(layout): 归位资产脚手架/入库四件到 tools/asset 并同步引用 2026-12-19T18:13:37+08:00

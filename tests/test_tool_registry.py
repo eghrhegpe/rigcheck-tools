@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import tool_registry as tr  # noqa: E402
+from infrastructure.registry import tool_registry as tr  # noqa: E402
 
 
 def _fake(root: Path, files: dict[str, str]) -> Path:

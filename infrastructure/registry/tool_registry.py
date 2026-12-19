@@ -22,12 +22,15 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+
 import time
 from pathlib import Path
 
 from proc_io import append_jsonl  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ADDED = HERE / "scripts_root_added.txt"
 LOG = HERE / "reports" / "checks" / "tools_register_log.jsonl"
 

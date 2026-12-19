@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import refgraph as RG  # noqa: E402
+from infrastructure.registry import refgraph as RG  # noqa: E402
 
 
 def row(name, inbound=0, docs=0):

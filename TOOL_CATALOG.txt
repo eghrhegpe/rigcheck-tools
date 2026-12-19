@@ -122,7 +122,6 @@ cloth/cloth_bake_cluster.py
 cloth/cloth_bake_layers.py
 cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
-code_index.py
 component_audit.py
 composite_verdict.py
 coverage_lian.py
@@ -334,6 +333,9 @@ infrastructure/lint/style_census.py
 infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
+infrastructure/registry/code_index.py
+infrastructure/registry/refgraph.py
+infrastructure/registry/tool_registry.py
 infrastructure/reports/criteria_audit.py
 input_provenance.py
 intake_watch.py
@@ -494,7 +496,6 @@ ref_audit.py
 ref_overlay.py
 ref_overlay_render.py
 ref_static_check.py
-refgraph.py
 registry.py
 relocate_paths.py
 rename_ref_slots.py
@@ -813,7 +814,6 @@ tex/tex_render_blender.py
 tex/tex_sources.py
 tex/tex_structure_probe.py
 tex/tex_transfer.py
-tool_registry.py
 toollint.py
 tools/animation/bl_pose.py
 tools/animation/spring_add_thigh_colliders.py

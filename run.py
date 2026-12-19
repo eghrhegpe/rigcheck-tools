@@ -38,7 +38,7 @@ from paths_hash import sha16_file, sha256_file  # noqa: E402
 import slots           # 槽位名单一事实源
 import paths
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
-import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
+from infrastructure.registry import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
 import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from viewer.viewer_checks import (
@@ -4300,7 +4300,7 @@ def cmd_snapshot(a) -> int:
 
 def cmd_tools(a) -> int:
     """脚本登记（规则 17 的执行端）：先验入口，再决定能不能写名单。"""
-    import tool_registry
+    from infrastructure.registry import tool_registry
     if getattr(a, "tree", False):
         return tool_registry.tree(getattr(a, "family", "") or "", verbose=a.verbose)
     if getattr(a, "draft", False):
