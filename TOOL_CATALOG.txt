@@ -86,6 +86,7 @@ bind/bind_flow_support.py
 bind/bind_gate.py
 bind/bind_priority.py
 bind/bind_remap.py
+bind/bind_scope.py
 bind/bind_sweep.py
 bind/bind_views.py
 binding_sanity.py

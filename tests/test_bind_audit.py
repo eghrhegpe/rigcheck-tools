@@ -153,7 +153,8 @@ def test_audit_mesh_scope_splits_unbound():
         def __init__(self, name, bound):
             self.type = "MESH"
             self.name = name
-            self.modifiers = [type("Mod", (), {"type": "ARMATURE"})()] if bound else []
+            self.modifiers = ([type("Mod", (), {"type": "ARMATURE", "object": object()})()]
+                              if bound else [])
     bound, unbound = b.audit_mesh_scope(
         [M("body", True), M("skirt", False), M("WGT-ctrl", False), M("VIS-ref", False),
          M("SECTION_CUT", False), M("SECTION_HOT", False)])

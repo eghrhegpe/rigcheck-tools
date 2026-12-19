@@ -71,6 +71,7 @@ except ModuleNotFoundError:      # 纯判据单测（系统 python）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 from rig import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 from proc_io import write_json  # noqa: E402
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 
 GATE_REV = 4
 DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
@@ -453,9 +454,7 @@ def max_disp(a, b):
 
 # ── bpy 侧 ─────────────────────────────────────────────────────────────────
 def _meshes(arm):
-    return [o for o in bpy.context.view_layer.objects
-            if o.type == "MESH" and any(m.type == "ARMATURE" and m.object is arm
-                                        for m in o.modifiers)]
+    return bs.meshes_for_arm(bpy.context.view_layer.objects, arm)
 
 
 def _deform_names(arm):
@@ -819,8 +818,10 @@ def main(argv=None) -> int:
             print("GATE arm 找不到骨架 %s（有：%s）" % (want, ", ".join(x.name for x in arms)))
             return 2
     else:
-        arm = max(arms, key=lambda x: (sum(len(m.data.vertices) for m in _meshes(x)),
-                                       len(_deform_names(x))))
+        _objs = list(bpy.context.view_layer.objects)
+        arm = bs.pick_primary_armature(_objs, tie_break=lambda x: len(_deform_names(x)))
+        if arm is None:   # 没有任何绑定网格时仍先选骨架，下面走「没有网格」的明确拒跑
+            arm = max(arms, key=lambda x: len(_deform_names(x)))
     meshes = _meshes(arm)
     _bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
     if not meshes:

@@ -22,64 +22,18 @@ except ModuleNotFoundError:      # 纯逻辑可单测
     bpy = None
 
 import bindlab  # noqa: E402
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 SUMMARY_KEYS = ("verts", "unweighted_pct", "thin_bones", "weak_bones")
 
 
-def bound_pairs(objs):
-    """[(mesh, armature)]：只认 Armature modifier 真正指向的骨架。"""
-    out = []
-    for o in objs:
-        if getattr(o, "type", None) != "MESH":
-            continue
-        arm = None
-        for m in (getattr(o, "modifiers", None) or ()):
-            if getattr(m, "type", None) == "ARMATURE" and getattr(m, "object", None) is not None:
-                arm = m.object
-                break
-        if arm is not None:
-            out.append((o, arm))
-    return out
-
-
-def unbound_meshes(objs):
-    """没有任何 Armature modifier 指向骨架的网格（忽略 WGT-/VIS- 辅助件）。"""
-    bound = {id(m) for m, _ in bound_pairs(objs)}
-    out = []
-    for o in objs:
-        if getattr(o, "type", None) != "MESH" or id(o) in bound:
-            continue
-        nm = getattr(o, "name", "") or ""
-        if nm.startswith(("WGT-", "VIS-", "SECTION_CUT", "SECTION_HOT", "SECTION_VIEW")):
-            continue
-        out.append(nm)
-    return sorted(out)
-
-
-def other_arm_meshes(objs, primary):
-    """绑定到非主骨架的网格：按骨架名分组（主骨架体检不能静默漏掉它们）。"""
-    out = {}
-    for mesh, arm in bound_pairs(objs):
-        if arm is primary:
-            continue
-        key = getattr(arm, "name", None) or str(id(arm))
-        out.setdefault(key, []).append(mesh.name)
-    return {k: sorted(v) for k, v in sorted(out.items())}
-
-
-def pick_targets(objs):
-    """(主骨架, 绑定到它的全部网格)。主骨架 = 绑定在其上的网格顶点总数最多者（不是骨数最多者）。"""
-    groups = {}
-    for mesh, arm in bound_pairs(objs):
-        key = getattr(arm, "name", None) or id(arm)
-        g = groups.setdefault(key, [arm, []])
-        g[1].append(mesh)
-    if not groups:
-        return None, []
-    arm, ms = max(groups.values(), key=lambda t: sum(len(m.data.vertices) for m in t[1]))
-    return arm, sorted(ms, key=lambda m: getattr(m, "name", ""))
+# 兼容旧调用：作用域函数唯一实现在 bind/bind_scope.py
+bound_pairs = bs.bound_pairs
+unbound_meshes = bs.unbound_meshes
+other_arm_meshes = bs.other_arm_meshes
+pick_targets = bs.pick_targets
 
 
 def cover(arm, meshes):

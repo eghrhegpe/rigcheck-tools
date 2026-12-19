@@ -45,6 +45,8 @@ from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json, _finite_json  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
+
 BIND_AUDIT_REV = 2
 
 # 单骨极值测试（与 measure.py 同一套，别改轴/度数，否则历史读数不可比）
@@ -378,17 +380,8 @@ def audit_mesh_scope(meshes):
     只收有 Armature modifier 的网格会让「丢修改器」的件从权重和/串扰/拉伸里整体消失；
     未绑定件必须单列并进 UNBOUND 判词（WGT-/VIS- 与 SECTION_* 渲染辅助体除外）。
     """
-    bound, unbound = [], []
-    for ob in meshes:
-        if getattr(ob, "type", None) != "MESH":
-            continue
-        nm = getattr(ob, "name", "") or ""
-        mods = getattr(ob, "modifiers", None) or ()
-        if any(getattr(md, "type", None) == "ARMATURE" for md in mods):
-            bound.append(nm)
-        elif not nm.startswith(("WGT-", "VIS-", "SECTION_CUT", "SECTION_HOT", "SECTION_VIEW")):
-            unbound.append(nm)
-    return bound, sorted(unbound)
+    bound, unbound = bs.mesh_scope(meshes)
+    return [getattr(ob, "name", "") or "" for ob in bound], unbound
 
 
 def semantic_cli_options(o):
@@ -512,8 +505,10 @@ def main(argv=None) -> int:
          "stretch_hair": float(o.get("stretch_hair", rp.ACCEPT_STRETCH_HAIR)),
          "sum": float(o.get("sum", rp.ACCEPT_SUM_UNDER)),
          "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
-    arm = riglib.pick_armature() or wr._pick_arm()
-    _all_meshes = [m for m in bpy.context.view_layer.objects if m.type == "MESH"]
+    _objects = list(bpy.context.view_layer.objects)
+    # 主骨架口径与 cov/gate/views 统一：被绑定顶点最多的骨架；无绑定网格才回退旧选法
+    arm = bs.pick_primary_armature(_objects) or riglib.pick_armature() or wr._pick_arm()
+    _all_meshes = [m for m in _objects if m.type == "MESH"]
     _bound_names, unbound = audit_mesh_scope(_all_meshes)
     _bound_set = set(_bound_names)
     meshes = [m for m in _all_meshes if m.name in _bound_set]

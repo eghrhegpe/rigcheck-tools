@@ -1,1 +1,15 @@
 # 族目录包（2026-12-12 分层）：bind_* 移入，命名自证由 registry.family_dirs 校验。
+"""bind/ — 绑定工具链职责地图（2026-12-19 作用域口径收敛）。
+
+- bind_scope          统一「骨架 × 网格 × 辅助件」作用域选择（纯逻辑，无 bpy）
+- bind_cov            绑定覆盖风险闸：逐件未加权/瘦弱骨，PASS / BIND_RISK
+- bind_audit          绑定体检判词：权重和、串扰、拉伸、头发、leak、未绑定件
+- bind_gate           机器闸门 G1–G10（含 G6/G6t 形变探针与报告图）
+- bind_contract       形变契约：权重预测 vs 实际形变 + 控制骨覆盖矩阵
+- bind_flow           全链编排：拆件→契约→重建→audit/gate→自愈/回滚→views→manifest
+- bind_flow_support   编排阶段生命周期纯逻辑（报告、sha、自愈验收/版本化）
+- bind_views          视觉联审：姿态矩阵、热力/xray、汇总表与 index
+- bind_priority       对象优先级 S0/P0–P4 与件级违规判词
+- bind_remap          GLB UV 重打包时顶点属性/JOINTS/WEIGHTS 重映射（fail-closed）
+- bind_sweep          候选件批量过同一骨架/heat 的分布扫描
+"""

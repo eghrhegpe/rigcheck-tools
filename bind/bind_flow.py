@@ -39,6 +39,7 @@ import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半
 from blender_path import blender_argv  # noqa: E402
 import bind_audit  # noqa: E402
 from bind import bind_flow_support as fs  # noqa: E402  （阶段生命周期纯逻辑：陈旧报告/版本化产物/rc 聚合）
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 import flow_args  # noqa: E402
@@ -200,8 +201,7 @@ def parse_defrig(spec):
 
 
 def _mesh_total(arm):
-    ms = [o for o in bpy.context.view_layer.objects
-          if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
+    ms = bs.meshes_for_arm(bpy.context.view_layer.objects, arm)
     return ms, sum(len(o.data.vertices) for o in ms)
 
 
@@ -270,7 +270,7 @@ def main(argv=None) -> int:
                                          for i in manifest["scope_issues"]),
               file=sys.stderr)
 
-    arm = wr._pick_arm()
+    arm = bs.pick_primary_armature(bpy.context.view_layer.objects) or wr._pick_arm()
     if arm is None:
         print("NO_ARMATURE")
         return _flow_exit(2, "input_error", "no-armature")
@@ -439,9 +439,9 @@ def main(argv=None) -> int:
     import bind_contract as bc, assetrules
     _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
     _th = (_rules or {}).get("thresholds") or {}
-    _rig = pick_largest_armature(default=None)
+    _rig = bs.pick_primary_armature(bpy.data.objects) or pick_largest_armature(default=None)
     _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
-               and not x.name.startswith(("WGT-", "VIS-"))]
+               and not bs.is_helper_mesh(x)]
     _bone = o.get("contract-bone", "head")
     if _rig is not None and _bone in _rig.pose.bones:
         _tol, _tol_src = bc.resolve_tol(_rules, _meshes)

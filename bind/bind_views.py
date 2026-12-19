@@ -43,6 +43,7 @@ from proc_io import run_capture, py_argv  # noqa: E402
 import numpy as np
 
 import palette_util as pu  # noqa: E402
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from core import heat_palette  # noqa: E402  热力色标唯一实现（图例脚本共用同一份）
 from pose import pose_util    # noqa: E402
 import render_common  # noqa: E402  出图守门单源（docs/1164）
@@ -89,11 +90,6 @@ def preset_states(preset):
 def view_angle(view):
     """视角 → (yaw_deg, pitch_deg)，绕 Z 转，0°=从 +Y 看（正面）。纯函数。"""
     return VIEW_ANGLES.get(view, (0, 0))
-
-
-def _meshes(arm):
-    """绑到该骨架的件（唯一实现在 shotlib.skinned）。"""
-    return S.skinned(arm)
 
 
 def _pts(objs, dg=None):
@@ -630,15 +626,15 @@ def main(argv=None) -> int:
     vmax = float(o.get("heat-max", 0))     # 默认自动量程（与 flow_args/注释口径一致）
     quiet = "quiet" in o
 
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    # 多骨架文件（Tripo 件常见 Metarig + RIG-*）：挑真正带网格子件的那副，
-    # 不按 data.objects 顺序抓第一根（12-07 实测第一根常是空 Metarig → NO_MESH_UNDER_ARMATURE）。
-    arm = max(arms, key=lambda a: len(_meshes(a)), default=None)
-    if arm is None:
+    _objs = list(bpy.data.objects)
+    arms = [x for x in _objs if x.type == "ARMATURE"]
+    if not arms:
         print("NO_ARMATURE")
         return 2
-    meshes = _meshes(arm)
-    if not meshes:
+    # 多骨架文件（Tripo 件常见 Metarig + RIG-*）：与 cov/gate 同口径，挑绑定顶点最多的骨架
+    # （旧实现按网格件数，3 个小配件就能把主骨架骗走）。
+    arm, meshes = bs.pick_targets(_objs)
+    if arm is None or not meshes:
         print("NO_MESH_UNDER_ARMATURE")
         return 2
     # 渲染可见性归一（2026-12-17 莲实测）：源件常把绑定件全部 hide_render=True（只剩

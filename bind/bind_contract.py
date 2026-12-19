@@ -28,6 +28,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 import numpy as np
 
 import reportlib, assetrules
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 try:
     import riglib                    # 探针侧唯一几何内核（2026-08 起 17 个脚本共用）
 except ModuleNotFoundError:
@@ -344,9 +345,9 @@ def main(argv=None):
     deg = float(kv("--deg", 10.0))
     meshes_sel = kv("--mesh")
     do_coverage = "--coverage" in args
-    rig = pick_largest_armature()
+    rig = bs.pick_primary_armature(bpy.data.objects) or pick_largest_armature()
     meshes = [o for o in bpy.data.objects if o.type == 'MESH'
-              and not o.name.startswith(("WGT-", "VIS-"))
+              and not bs.is_helper_mesh(o)
               and (not meshes_sel or o.name in meshes_sel.split(","))]
     tol, _tol_src = resolve_tol(rules, meshes,
                                 float(kv("--tol-mm")) if "--tol-mm" in args else None)

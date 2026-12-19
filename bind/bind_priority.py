@@ -48,6 +48,7 @@ import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import shotlib as S  # noqa: E402
+from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from proc_io import write_json  # noqa: E402
 
 REV = 2
@@ -183,7 +184,7 @@ def meshes():
     for o in bpy.data.objects:
         if o.type != "MESH":
             continue
-        if o.name.endswith("_src") or not o.name:
+        if o.name.endswith("_src") or not o.name or bs.is_helper_mesh(o):
             continue
         out.append(o)
     return out
@@ -202,7 +203,8 @@ def main():
         print("PRIORITY 输入读取失败：%s" % e, file=sys.stderr)
         return 2
     resp = {p["part"]: p for p in resp_raw.get("parts", [])}
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
+    arm = (bs.pick_primary_armature(bpy.data.objects)
+           or next((x for x in bpy.data.objects if x.type == "ARMATURE"), None))
     axis, mid = side_axis(arm)
 
     rows = []
