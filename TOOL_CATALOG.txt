@@ -6,6 +6,8 @@ anim/anim_check.py
 anim/anim_clip_suite.py
 anim/anim_cycle_test.py
 anim/anim_defect_export.py
+anim/anim_defect_fixture.py
+anim/anim_defect_protocol.py
 anim/anim_diag_suite.py
 anim/anim_fix_modes.py
 anim/anim_fkwalk.py
@@ -23,6 +25,7 @@ anim/anim_matrix.py
 anim/anim_min.py
 anim/anim_nla_diag.py
 anim/anim_playback.py
+anim/anim_playback_fixture.py
 anim/anim_prep.py
 anim/anim_probe.py
 anim/anim_probe_nonla.py
@@ -775,6 +778,7 @@ tools/body/cel_shader.py
 tools/body/proportion_rings.py
 tools/body/ref_proportions.py
 tools/gate/action_gate.py
+tools/gate/anim_defect_sweep.py
 tools/gate/anim_regression.py
 tools/gate/assets_purity_gate.py
 tools/gate/axis_guard.py
