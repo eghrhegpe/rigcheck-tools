@@ -3,6 +3,9 @@
 
 walk/run 的差异只剩 GAIT_SPECS 参数与几条显式分支（run 用解析 IK2 + 摆动离地 + 肘屈）。
 入口脚本 anim_ik_walk.py / anim_ik_run.py 只负责选 mode 调用 run_gait(mode)。
+
+多网格资产：默认用 MeshScope(all_bound) 收集全部绑定到主骨架的资产网格，
+保留逐网格/逐部件证据（脚底最低点、顶点数、部件归属），不是只取第一个 MESH。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -14,7 +17,8 @@ import bpy
 from core.ik import aim, set_orientation  # noqa: E402  （唯一实现在 core/ik.py）
 from core.ik import bone_world_matrix as wmat  # noqa: E402  （唯一实现：core/ik.py）
 from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
-from core.io import load_rig  # noqa: E402  （唯一实现：core/io.py）
+from core.io import load_rig, load_rig_scope  # noqa: E402  （唯一实现：core/io.py）
+from core.mesh_scope import MODE_ALL_BOUND  # noqa: E402  （角色级 MeshScope）
 from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
 from core.geom import sole_z          # noqa: E402  （支撑脚掌最低点，唯一实现）
 from core.skirt_bvh import skirt_pairs as _skirt_pairs   # noqa: E402  （裙穿模计数，唯一实现）
@@ -36,19 +40,12 @@ ARM_DOWN = 45.0
 
 
 def load(path):
-    return load_rig(path, reset_actions=True, deselect=True)   # 唯一实现：core/io.py
+    return load_rig(path, reset_actions=True, deselect=True)   # 兼容旧调用方
 
 
-from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
-
-
-from core.io import load_rig  # noqa: E402  （唯一实现：core/io.py）
-from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
-from core.geom import sole_z          # 支撑脚掌最低点，唯一实现
-from core.skirt_bvh import skirt_pairs as _skirt_pairs   # 裙穿模计数，唯一实现
-from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
-
-
+def load_scope(path):
+    """默认 all_bound：按材质拆分的角色（lena 等）全部绑定网格参与。"""
+    return load_rig_scope(path, mode=MODE_ALL_BOUND, reset_actions=True, deselect=True)
 
 
 def clear(ao):
@@ -70,11 +67,36 @@ def run_gait(mode):
     ARM = spec["arm"]
     ELBOW = spec["elbow"] or 70.0
 
-    o, ao = load(src)
+    scope, ao = load_scope(src)
+    if ao is None or not scope.meshes:
+        raise SystemExit("no bound meshes found in source: %s" % src)
     PELVIS = next((n for n in ("DEF-pelvis", "DEF-hips") if n in ao.pose.bones), "DEF-pelvis")
-    dom = dominants(o)
     clear(ao)
-    vs0 = evald(o)
+    bpy.context.view_layer.update()
+
+    # 逐网格保存顶点/主导骨/部件，同时为脚掌接触和裙穿模分别建立按需聚合视图。
+    mesh_infos = []
+    offset = 0
+    for m in scope.meshes:
+        d = dominants(m)
+        n = len(d)
+        info = {"obj": m, "name": m.name, "off": offset, "n": n, "dom": d,
+                "part": scope.part_of(m),
+                "foot_local_ids": [i for i, b in enumerate(d) if b.startswith("DEF-foot")]}
+        mesh_infos.append(info)
+        offset += n
+    foot_meshes = [x for x in mesh_infos if x["foot_local_ids"]]
+    if not foot_meshes:
+        raise SystemExit("no DEF-foot vertices in MeshScope meshes=%s" % scope.mesh_names)
+    print("SCOPE " + json.dumps(scope.summary(), ensure_ascii=False))
+    print("SCOPE_PART_MESHES " + json.dumps({p: v["meshes"] for p, v in scope.parts_summary().items()},
+                                           ensure_ascii=False))
+    mesh_stats = {
+        info["name"]: {"part": info["part"], "vertices": info["n"],
+                       "has_foot": bool(info["foot_local_ids"]),
+                       "sole_max_mm": 0.0 if info["foot_local_ids"] else None}
+        for info in mesh_infos
+    }
 
     # 静息量：骨长、踝/脚朝向、脚掌 z
     H0, A0, footq = {}, {}, {}
@@ -142,21 +164,38 @@ def run_gait(mode):
         pb.rotation_quaternion = basis.to_quaternion()
         bpy.context.view_layer.update()
 
-    from mathutils.bvhtree import BVHTree
-    _, tris0 = evald_full(o)
-    sk_f = [t for t in tris0 if all(dom[i].startswith(SKIRT) for i in t)]
-    lg_f = [t for t in tris0 if all(dom[i].startswith(("DEF-thigh.", "DEF-shin.", "DEF-foot.")) for i in t)]
-    tr_f = [t for t in tris0 if all(dom[i].startswith(("DEF-pelvis", "DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck")) for i in t)]
+    # 裙穿模：只对含裙/腿/躯干三角面的网格建紧凑聚合视图（局部索引→统一偏移），
+    # 逐帧只 eval 相关网格；保留每件网格既有三角面归属，不做全局顶点糊合后重算 p95。
+    skirt_pending = []
+    for info in mesh_infos:
+        _, tris_m = evald_full(info["obj"])
+        d = info["dom"]
+        l_sk = [t for t in tris_m if all(d[i].startswith(SKIRT) for i in t)]
+        l_lg = [t for t in tris_m if all(d[i].startswith(("DEF-thigh.", "DEF-shin.", "DEF-foot.")) for i in t)]
+        l_tr = [t for t in tris_m if all(d[i].startswith(
+            ("DEF-pelvis", "DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck")) for i in t)]
+        if l_sk or l_lg or l_tr:
+            skirt_pending.append((info, l_sk, l_lg, l_tr))
+    skirt_bundle, sk_f, lg_f, tr_f = [], [], [], []
+    skirt_off = 0
+    for info, l_sk, l_lg, l_tr in skirt_pending:
+        info["skirt_off"] = skirt_off
+        skirt_bundle.append(info)
+        skirt_off += info["n"]
+        sk_f += [tuple(i + info["skirt_off"] for i in t) for t in l_sk]
+        lg_f += [tuple(i + info["skirt_off"] for i in t) for t in l_lg]
+        tr_f += [tuple(i + info["skirt_off"] for i in t) for t in l_tr]
 
     def skirt_pairs():
-        return _skirt_pairs(evald_full(o)[0], sk_f, lg_f, tr_f)
+        vs_all = []
+        for info in skirt_bundle:
+            vs_all.extend(evald(info["obj"]))
+        return _skirt_pairs(vs_all, sk_f, lg_f, tr_f)
 
-    foot_ids = [i for i in range(len(dom)) if dom[i].startswith("DEF-foot")]
     # 左右在 y 的哪一侧是量出来的，不是默认 L=负（本件 L 在 y=+0.075，之前写反了 → 量错脚）
     SIDESIGN = {"L": 1.0 if H0["L"].y > 0 else -1.0}
     SIDESIGN["R"] = -SIDESIGN["L"]
     print("SIDESIGN", SIDESIGN)
-    skirt_ids_f = [i for i in range(len(dom)) if dom[i].startswith(SKIRT)]
 
     def target(s, t):
         """踝目标：支撑相锁地后滑，摆动相前摆抬脚。forward = +X。"""
@@ -261,8 +300,28 @@ def run_gait(mode):
         # 3) 接触分配：髋按「没有脚穿地」抬高；悬空那只脚用脚踝滚筒角找补。
         #    方向由解剖定：后脚可抬脚跟（正 pitch），前脚只能翘脚尖（负 pitch），
         #    不给前脚压脚尖——那会做出踮脚的接触帧，比几毫米悬空更假。
+        def foot_parts(s_):
+            """当前帧该侧脚掌：逐网格最低点 + 采样点（供质心计算）。"""
+            sg = SIDESIGN[s_]
+            per_mesh, pts = {}, []
+            for info in foot_meshes:
+                vs_m = evald(info["obj"])
+                try:
+                    mz = sole_z(vs_m, info["foot_local_ids"], sg)
+                except ValueError:
+                    continue
+                per_mesh[info["name"]] = mz
+                for i in info["foot_local_ids"]:
+                    v = vs_m[i]
+                    if v.y * sg > 0:
+                        pts.append(v)
+            return per_mesh, pts
+
         def sole_of(s_):
-            return sole_z(evald(o), foot_ids, SIDESIGN[s_])
+            per_mesh, _ = foot_parts(s_)
+            if not per_mesh:
+                raise ValueError("no foot vertices for side %s in scope" % s_)
+            return min(per_mesh.values())
 
         def set_pitch(s, deg):
             roll_foot(s, target(s, t)[2], deg)
@@ -386,17 +445,22 @@ def run_gait(mode):
         # 5) 量读数
         pl, pt = skirt_pairs()
         skirt_log.append((f, pl, pt))
-        vs = evald(o)
         sole = {}
         cen = {}
         for s in "LR":
-            sg = SIDESIGN[s]
-            pts = [vs[i] for i in foot_ids if vs[i].y * sg > 0]
-            sole[s] = min(v.z for v in pts)
-            cen[s] = sum((v for v in pts), Vector()) / len(pts)
+            per_mesh, pts = foot_parts(s)
+            if not per_mesh:
+                raise ValueError("no foot vertices for side %s in scope" % s)
+            sole[s] = min(per_mesh.values())
+            cen[s] = sum(pts, Vector()) / len(pts)
             # 支撑滑移看「踝骨」而不是「脚掌质心」：脚踝滚筒会让质心随 pitch 前后跑，
             # 那是脚在滚，不是脚在打滑（旧读数 36.3mm/f 有一部分是这条量具错）
             cen[s].x = wmat(ao, "DEF-foot." + s).to_translation().x
+            if target(s, t)[1]:
+                for nm, mz in per_mesh.items():
+                    st = mesh_stats.get(nm)
+                    if st is not None:
+                        st["sole_max_mm"] = round(max(st["sole_max_mm"] or 0.0, abs(mz) * 1000.0), 3)
         n_planted = sum(1 for s in "LR" if target(s, t)[1])
         for s in "LR":
             A, planted, p = target(s, t)
@@ -508,7 +572,20 @@ def run_gait(mode):
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
         rpt = pathlib.Path(outdir) / spec["report"]
+        parts_report = {}
+        for part, slot in scope.parts_summary().items():
+            foot_names = [n for n in slot["meshes"] if mesh_stats.get(n, {}).get("has_foot")]
+            part_sole = max((mesh_stats[n]["sole_max_mm"] or 0.0 for n in foot_names), default=None)
+            parts_report[part] = {
+                "meshes": slot["meshes"],
+                "vertex_count": slot["vertex_count"],
+                "has_foot": bool(foot_names),
+                "sole_max_mm": None if part_sole is None else round(part_sole, 3),
+            }
         write_json(rpt, {"frames": frames, "stride": stride, "lift": lift, "stance": STANCE,
+             "scope": scope.summary(),
+             "parts": parts_report,
+             "meshes": {k: dict(v) for k, v in sorted(mesh_stats.items())},
              "sole_max_mm": round(mx_ground * 1000, 2),
              "sole_dual_max_mm": round(mx_dual * 1000, 2),
              "slide_max_mm": round(mx_slide * 1000, 2),

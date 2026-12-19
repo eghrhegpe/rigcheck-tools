@@ -29,6 +29,8 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 from core.ik import aim, set_orientation  # noqa: E402
+from core.rig import dominants  # noqa: E402
+from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
 import anim_verdict  # noqa: E402
 from anim_ik_math import ankle_target, derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole / 踝轨迹单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
@@ -51,9 +53,18 @@ crit_path = (argv[argv.index("--criteria") + 1] if "--criteria" in argv
              else _crit_path())
 
 FPS = 30
-arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
-ob = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 1000][0]
-me = ob.data
+
+
+def _load_scope():
+    """角色级 MeshScope：默认 all_bound，多网格按材质拆件时不再只取第一个 MESH。"""
+    scope = build_mesh_scope(bpy.context.scene.objects, arm=None, mode=MODE_ALL_BOUND)
+    if scope.armature is None or not scope.meshes:
+        raise SystemExit("anim_clip_suite: 找不到绑定到骨架的网格")
+    return scope
+
+
+_scope = _load_scope()
+arm = _scope.armature
 
 # crouch 必须给：rest 腿几乎伸直（髋 0.50 → 踝 0.07 = 0.43，与腿长相等），
 # 不给屈膝余量时 IK 每一帧都够不到，脚只能原地不动（实测 ikfail=64/64）。
@@ -75,11 +86,6 @@ CLIPS = {
     "skirt_swing": dict(frames=13, amp={1: 4.0, 2: 10.0, 3: 17.0, 4: 24.0}, lag=1.2),
 }
 
-# ---------- 几何缓存 ----------
-H = max(v.co.z for v in me.vertices)  # 1.0 左右
-FOOT_Z = float(min(v.co.z for v in me.vertices))   # 鞋底最低点就是地面（实测 −18mm，不是 0）
-
-
 def clear():
     for pb in arm.pose.bones:
         pb.rotation_mode = "QUATERNION"
@@ -100,6 +106,10 @@ L2 = {s: float(np.linalg.norm(REST[SHIN[s]][1] - REST[SHIN[s]][0])) for s in "LR
 FOOT_REST_Q = {s: arm.pose.bones[FOOT[s]].bone.matrix_local.to_quaternion() for s in "LR"}
 TOE = {s: f"DEF-toe.{s}" for s in "LR"}
 HAS_TOE = all(TOE[s] in arm.pose.bones for s in "LR")
+HEAD_NAME = next((n for n in ("Head", "DEF-head", "head") if n in arm.pose.bones), None)
+if HEAD_NAME is None:
+    _heads = sorted(b.name for b in arm.pose.bones if "head" in b.name.lower())
+    HEAD_NAME = _heads[0] if _heads else None
 TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s in "LR"}
               if HAS_TOE else {})
 
@@ -110,24 +120,35 @@ for _s in "LR":
     _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
     POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _f), dtype=np.float64)
 print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
+print("SCOPE " + json.dumps(_scope.summary(), ensure_ascii=False))
 
-# foot 顶点（按主导骨）
-gi = {g.index: g.name for g in ob.vertex_groups}
-foot_idx = {s: [] for s in "LR"}
-for v in me.vertices:
-    best, bw = None, -1
-    for g in v.groups:
-        if g.weight > bw:
-            bw, best = g.weight, gi.get(g.group)
-    if best in (FOOT["L"], FOOT["R"]):
-        foot_idx[best[-1]].append(v.index)
+# ---------- 逐网格几何缓存（MeshScope all_bound；每件独立保留，不糊成一个全局数组） ----------
+MESH_INFOS = []
+for _m in _scope.meshes:
+    _me = _m.data
+    _dom = dominants(_m)
+    _gi = {g.index: g.name for g in _m.vertex_groups}
+    _rest = np.array([(_m.matrix_world @ v.co)[:] for v in _me.vertices], dtype=np.float64)
+    _foot_idx = {"L": [], "R": []}
+    for _i, _b in enumerate(_dom):
+        if _b == FOOT["L"]:
+            _foot_idx["L"].append(_i)
+        elif _b == FOOT["R"]:
+            _foot_idx["R"].append(_i)
+    _edges = np.array([[e.vertices[0], e.vertices[1]] for e in _me.edges], dtype=np.int64).reshape(-1, 2)
+    if len(_edges):
+        _l0 = np.linalg.norm(_rest[_edges[:, 0]] - _rest[_edges[:, 1]], axis=1)
+        _keep = _l0 >= 0.0015
+        _E, _L0k = _edges[_keep], _l0[_keep]
+    else:
+        _E = np.zeros((0, 2), dtype=np.int64)
+        _L0k = np.zeros((0,), dtype=np.float64)
+    MESH_INFOS.append({"obj": _m, "name": _m.name, "me": _me, "part": _scope.part_of(_m),
+                       "gi": _gi, "dom": _dom, "rest": _rest, "foot_idx": _foot_idx,
+                       "E": _E, "L0k": _L0k, "vertices": len(_me.vertices)})
 
-# 网格度量用
-verts_np = np.array([v.co[:] for v in me.vertices], dtype=np.float64)
-edges = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
-L0 = np.linalg.norm(verts_np[edges[:, 0]] - verts_np[edges[:, 1]], axis=1)
-keep = L0 >= 0.0015
-E, L0k = edges[keep], L0[keep]
+H = max(float(info["rest"][:, 2].max()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
+FOOT_Z = min(float(info["rest"][:, 2].min()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
 
 
 def move_hips(dx, dy, dz):
@@ -177,13 +198,51 @@ def ankle_traj(side, phase, stride, duty, lift, ground_z):
 
 def measure():
     deps = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(deps)
-    m = ev.to_mesh()
-    P = np.array([(ev.matrix_world @ v.co)[:] for v in m.vertices], dtype=np.float64)
-    ev.to_mesh_clear()
-    l1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
-    ratio = l1 / L0k
-    fz = {s: float(P[foot_idx[s]][:, 2].min()) if foot_idx[s] else 0.0 for s in "LR"}
+    mesh_metrics = {}
+    worst_candidates = []
+    foot_pts = {"L": [], "R": []}
+    for info in MESH_INFOS:
+        ev = info["obj"].evaluated_get(deps)
+        m = ev.to_mesh()
+        P = np.array([(ev.matrix_world @ v.co)[:] for v in m.vertices], dtype=np.float64)
+        ev.to_mesh_clear()
+        E, L0k = info["E"], info["L0k"]
+        dom = info["dom"]
+        if len(E):
+            l1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
+            ratio = l1 / L0k
+            mp99, msmax = float(np.percentile(ratio, 99)), float(ratio.max())
+            if os.environ.get("CLIP_DUMP_WORST"):
+                ei = int(np.argmax(ratio))
+                me, gi = info["me"], info["gi"]
+                for vv in (int(E[ei, 0]), int(E[ei, 1])):
+                    w = sorted(((gi.get(g.group, "?"), round(g.weight, 3)) for g in me.vertices[vv].groups),
+                               key=lambda x: -x[1])
+                    print("DUMP mesh=%s r=%.2f v%d L0=%.2fmm w=%s" % (
+                        info["name"], ratio[ei], vv, L0k[ei] * 1000, w[:4]))
+            for ei in np.argsort(-ratio)[:5]:
+                a, b = int(E[ei, 0]), int(E[ei, 1])
+                worst_candidates.append(dict(
+                    ratio=round(float(ratio[ei]), 2), mesh=info["name"],
+                    z=round(float(0.5 * (P[a][2] + P[b][2])), 3),
+                    v=[dom[a] if a < len(dom) else "?", dom[b] if b < len(dom) else "?"]))
+        else:
+            mp99, msmax = 1.0, 1.0
+        mesh_metrics[info["name"]] = dict(p99=round(mp99, 4), smax=round(msmax, 4),
+                                          vertices=info["vertices"], part=info["part"])
+        for s in "LR":
+            ids = info["foot_idx"][s]
+            if ids:
+                foot_pts[s].append(P[ids])
+    if not mesh_metrics:
+        raise RuntimeError("anim_clip_suite.measure: MeshScope 为空")
+    # 角色级判据取「每网格 p99 的最大值」而不是把全部顶点/边糊在一起算全局 p95：
+    # 否则大身体网格会稀释小部件（发/配件）的严重拉伸。
+    p99 = max(v["p99"] for v in mesh_metrics.values())
+    smax = max(v["smax"] for v in mesh_metrics.values())
+    worst_candidates.sort(key=lambda x: -x["ratio"])
+    worst = worst_candidates[:5]
+    fz = {s: (float(np.vstack(foot_pts[s])[:, 2].min()) if foot_pts[s] else 0.0) for s in "LR"}
     ank = {s: np.array((arm.matrix_world @ arm.pose.bones[FOOT[s]].head)[:]) for s in "LR"}
     knee = {}
     for s in "LR":
@@ -192,25 +251,6 @@ def measure():
         c = np.array((arm.matrix_world @ arm.pose.bones[SHIN[s]].tail)[:])
         u, v = (b - a), (c - b)
         knee[s] = math.degrees(math.acos(max(-1, min(1, u.dot(v) / (np.linalg.norm(u) * np.linalg.norm(v) + 1e-12)))))
-    worst = []
-
-    def _dom(vv):
-        gs = me.vertices[vv].groups
-        if not gs:
-            return "?"
-        g = max(gs, key=lambda x: x.weight)
-        return gi.get(g.group, "?")
-    if os.environ.get("CLIP_DUMP_WORST"):
-        ei = int(np.argmax(ratio))
-        for vv in (int(E[ei, 0]), int(E[ei, 1])):
-            w = sorted(((gi.get(g.group, "?"), round(g.weight, 3)) for g in me.vertices[vv].groups),
-                       key=lambda x: -x[1])
-            print("DUMP r=%.2f v%d L0=%.2fmm w=%s" % (ratio[ei], vv, L0k[ei] * 1000, w[:4]))
-    for ei in np.argsort(-ratio)[:5]:
-        a, b = int(E[ei, 0]), int(E[ei, 1])
-        worst.append(dict(ratio=round(float(ratio[ei]), 2),
-                          z=round(float(0.5 * (P[a][2] + P[b][2])), 3),
-                          v=[_dom(a), _dom(b)]))
     kf = {}
     for s_ in "LR":
         hh = np.array((arm.matrix_world @ arm.pose.bones[THIGH[s_]].head)[:])
@@ -218,10 +258,35 @@ def measure():
         aa = np.array((arm.matrix_world @ arm.pose.bones[FOOT[s_]].head)[:])
         kf[s_] = float((kk - 0.5 * (hh + aa))[0])
     hips = np.array((arm.matrix_world @ arm.pose.bones["DEF-hips"].head)[:])
-    head = np.array((arm.matrix_world @ arm.pose.bones["Head"].head)[:])
-    return dict(head=head, p99=float(np.percentile(ratio, 99)), smax=float(ratio.max()),
+    head = (np.array((arm.matrix_world @ arm.pose.bones[HEAD_NAME].head)[:])
+            if HEAD_NAME else hips.copy())
+    return dict(head=head, p99=p99, smax=smax, meshes=mesh_metrics,
                 fz=fz, ank=ank, knee=knee, hips=hips, knee_fwd=kf, worst=worst)
 
+
+def _rollup_mesh_frames(frames):
+    """逐 clip 聚合：保留每网格/每部件的最坏证据，不丢小件。"""
+    meshes = {}
+    for fr in frames:
+        for name, mm in (fr.get("meshes") or {}).items():
+            slot = meshes.setdefault(name, {"part": mm.get("part", "body"),
+                                            "vertices": mm.get("vertices", 0),
+                                            "p99": 1.0, "smax": 1.0})
+            slot["p99"] = max(slot["p99"], mm.get("p99", 1.0))
+            slot["smax"] = max(slot["smax"], mm.get("smax", 1.0))
+    for v in meshes.values():
+        v["p99"] = round(v["p99"], 4); v["smax"] = round(v["smax"], 4)
+    parts = {}
+    for name, mm in meshes.items():
+        part = mm["part"]
+        slot = parts.setdefault(part, {"meshes": [], "p99": 1.0, "smax": 1.0})
+        slot["meshes"].append(name)
+        slot["p99"] = max(slot["p99"], mm["p99"])
+        slot["smax"] = max(slot["smax"], mm["smax"])
+    for v in parts.values():
+        v["meshes"].sort()
+    return {"meshes": dict(sorted(meshes.items())),
+            "parts": {k: dict(v) for k, v in sorted(parts.items())}}
 
 if render_dir:
     os.makedirs(render_dir, exist_ok=True)
@@ -492,81 +557,68 @@ for _pb in arm.pose.bones:
     _axis.normalize()
     SKIRT_PLAN[_pb.name] = (_axis, _skirt_depth(_pb))
 
-# 裙摆下缘顶点（最低 18% 高度段）与「裙骨/非裙骨」跨界边——接缝撕裂只可能发生在跨界边上
-_gi = {g.index: g.name for g in ob.vertex_groups}
-_sk = {i for i, n in _gi.items() if n.startswith("SKIRT")}
-
-
-def _dom(v):
-    best, bw = None, 0.0
-    for g in v.groups:
-        if g.weight > bw:
-            best, bw = g.group, g.weight
-    return best
-
-
-SKIRT_V = [v.index for v in me.vertices if _dom(v) in _sk]
-if SKIRT_V:
-    _zs = [me.vertices[i].co.z for i in SKIRT_V]
+# 裙摆下缘顶点（最低 18% 高度段）与「裙骨/非裙骨」跨界边——按网格各自保留，
+# 接缝撕裂只可能发生在跨界边上；多网格时逐件测接缝再取最坏，不把不同网格索引混在一起。
+for _info in MESH_INFOS:
+    _skv = [i for i, n in enumerate(_info["dom"]) if n.startswith("SKIRT")]
+    if not _skv:
+        continue
+    _me = _info["me"]
+    _zs = [_me.vertices[i].co.z for i in _skv]
     _zlo = min(_zs) + (max(_zs) - min(_zs)) * 0.18
-    HEM_V = [i for i in SKIRT_V if me.vertices[i].co.z <= _zlo]
-    _sv = set(SKIRT_V)
-    SEAM_E = [(e.vertices[0], e.vertices[1]) for e in me.edges
-              if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
-    REST_EDGE_LEN = {}      # 由 skirt_baseline() 在 clip 开始时填（不能在这里算：此时 pose 未清零）
-else:
-    HEM_V, SEAM_E = [], []
-    REST_EDGE_LEN = {}
+    _hem = [i for i in _skv if _me.vertices[i].co.z <= _zlo]
+    _sv = set(_skv)
+    _seam = [(e.vertices[0], e.vertices[1]) for e in _me.edges
+             if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
+    _info["skirt"] = {"hem": _hem, "seam": _seam, "rest_len": {}}
+SKIRT_INFOS = [info for info in MESH_INFOS if info.get("skirt")]
 
 
 def skirt_baseline():
     """在当前（应为 rest）姿态下重建接缝基线边长。必须在 clear()+update 之后调用。"""
-    global REST_EDGE_LEN
-    if not SEAM_E:
-        REST_EDGE_LEN = {}
-        return
-    _ev0 = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    _m0 = _ev0.to_mesh()
-    if len(_m0.vertices) != len(me.vertices):
-        print("WARN skirt seam baseline: evaluated vert count %d != mesh %d"
-              % (len(_m0.vertices), len(me.vertices)))
-    REST_EDGE_LEN = {e: (_m0.vertices[e[0]].co - _m0.vertices[e[1]].co).length for e in SEAM_E}
-    _ev0.to_mesh_clear()
+    for info in SKIRT_INFOS:
+        sk = info["skirt"]
+        sk["rest_len"] = {}
+        if not sk["seam"]:
+            continue
+        ev0 = info["obj"].evaluated_get(bpy.context.evaluated_depsgraph_get())
+        m0 = ev0.to_mesh()
+        if len(m0.vertices) != len(info["me"].vertices):
+            print("WARN skirt seam baseline [%s]: evaluated vert count %d != mesh %d"
+                  % (info["name"], len(m0.vertices), len(info["me"].vertices)))
+        sk["rest_len"] = {e: (m0.vertices[e[0]].co - m0.vertices[e[1]].co).length for e in sk["seam"]}
+        ev0.to_mesh_clear()
 
 
 def skirt_metrics():
-    """当前姿态的裙摆平均半径、最低点、接缝最大边增量(mm)。无裙骨时返回 None。"""
+    """当前姿态的多网格裙摆平均半径、最低点、接缝最大边增量(mm)。无裙骨时返回 None。"""
     dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    m = ev.to_mesh()
-    if HEM_V:
-        rs = [math.hypot(m.vertices[i].co.x, m.vertices[i].co.y) for i in HEM_V]
-        r = sum(rs) / len(rs)
-        zm = min(m.vertices[i].co.z for i in HEM_V)
-    else:
-        r, zm = None, None
-    if SEAM_E:
-        mx = 0.0
+    rs, zms = [], []
+    mx = 0.0
+    for info in SKIRT_INFOS:
+        sk = info["skirt"]
+        ev = info["obj"].evaluated_get(dg)
+        m = ev.to_mesh()
+        for i in sk["hem"]:
+            rs.append(math.hypot(m.vertices[i].co.x, m.vertices[i].co.y))
+            zms.append(m.vertices[i].co.z)
         worst = None
-        for e in SEAM_E:
-            l0 = REST_EDGE_LEN.get(e)
+        for e in sk["seam"]:
+            l0 = sk["rest_len"].get(e)
             if not l0:
                 continue
-            # 直接用顶点索引：eval mesh 与原始 mesh 顶点数/顺序一致（skirt_baseline 里有 WARN 兜底）。
-            # 曾经写 m.vertices[_vi[e[0]]] —— _vi 是「顶点索引→序号」，当索引用就取到了别的顶点，
-            # 结果接缝读数逐帧恒定 54.09mm（实际 4.4mm），且和独立探针差 12 倍。
             cur = (m.vertices[e[0]].co - m.vertices[e[1]].co).length
             d = abs(cur - l0) * 1000.0
             if d > mx:
                 mx = d
                 worst = (e[0], e[1], round(l0 * 1000, 3), round(cur * 1000, 3))
         if os.environ.get("CLIP_DEBUG"):
-            print("SEAMDBG n=%d max=%.2f worst=%s" % (len(SEAM_E), mx, worst))
-    else:
-        mx = 0.0
-    ev.to_mesh_clear()
+            print("SEAMDBG mesh=%s n=%d max=%.2f worst=%s" % (
+                info["name"], len(sk["seam"]), mx, worst))
+        ev.to_mesh_clear()
+    r = sum(rs) / len(rs) if rs else None
+    zm = min(zms) if zms else None
     return r, zm, mx
-
 
 def apply_pose_skirt_swing(t, cfg):
     """裙摆蜷缩：逐层角、梢晚 lag 帧；6 帧蜷 → 2 帧停 → 2 帧回正 → 1 帧外弹 → 归位。"""
@@ -640,7 +692,7 @@ def main():
     """执行所选 clips 并落盘；仅作为 CLI 入口运行，import 时不再跑整套动作。"""
     if not out_path:
         raise SystemExit("anim_clip_suite: 缺少输出 JSON 路径参数")
-    out = {"rig": os.path.basename(bpy.data.filepath), "clips": {}}
+    out = {"rig": os.path.basename(bpy.data.filepath), "scope": _scope.summary(), "clips": {}}
     # 能力曲线：CLIP_SWEEP="0.16,0.20,0.26,0.32" 会把 walk 的几何按不同步幅各跑一遍（不渲染），
     # 量出"步幅 → 必须蹲多深 → 支撑膝多大"，用来画能力边界而不是拍脑袋。
     for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
@@ -731,6 +783,7 @@ def main():
             info["note"] = {"turn": "原地转身（两步 90°，支撑脚地面 pivot，两踝中点回中）", "jump": "原地起跳（腾空段不走 IK）",
                             "stance": "岔腿下蹲（两踝外移，IK 跟目标）",
                             "skirt_swing": "裙摆蜷缩（逐层 4/10/17/24°，梢晚 1.2 帧，快速回正 + 外弹）"}[name]
+            info.update(_rollup_mesh_frames(frames))
             out["clips"][name] = info
             print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
             if render_dir:
@@ -808,7 +861,7 @@ def main():
         why = [f"{r['id']}={r['value']}" for r in ev["rows"] if r["violated"]]
 
         wf = max(frames, key=lambda x: x["p99"])["worst"]
-        out["clips"][name] = dict(worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
+        out["clips"][name] = dict(**_rollup_mesh_frames(frames), worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
                                   ik_fail=ik_fail, rom_deg=rom, phase_corr=round(corr, 3),
                                   knee_corr=round(corr_knee, 3), stance_knee_deg=stance_knee,
                                   foot_minz_mm={s: [round(float(fz[s].min() * 1000), 1)] for s in "LR"},
