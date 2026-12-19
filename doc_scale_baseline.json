@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6486,
-  "total_lines": 27627
+  "active_lines": 6499,
+  "total_lines": 27642
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -150,7 +150,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/voice.md": {
    "cls": "skill",
-   "lines": 59
+   "lines": 60
   },
   ".agents/skills/3d-asset-pipeline/references/web-ui-dual-use.md": {
    "cls": "skill",
@@ -302,7 +302,7 @@
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
-   "lines": 274
+   "lines": 287
   },
   "docs/018-novice_3dgen_pipeline_scipop_2026-12-01.md": {
    "cls": "现役",
@@ -430,7 +430,7 @@
   },
   "docs/1069-术语口径表_壳与UV岛_反幻觉_2026-12-07.md": {
    "cls": "证据",
-   "lines": 68
+   "lines": 69
   },
   "docs/107-genref_prompts_2026-11-28.md": {
    "cls": "证据",

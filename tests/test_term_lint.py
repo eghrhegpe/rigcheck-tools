@@ -2,8 +2,8 @@
 """test_term_lint.py — 术语歧义 lint（017 / 1069）的语义钉。
 
 盯五件事：
-1. 正例必中：裸「岛」、裸 canonical（含中文紧邻）都命中；
-2. 负例不误伤：UV 岛 / UV 岛（带空格）/ 孤岛 / 岛屿 / `canonical_facing` / 反引号内示例 / 引号内引用；
+1. 正例必中：裸「岛」、裸 canonical（含中文紧邻）、裸「利用率」、旧写「UV 块」都命中；
+2. 负例不误伤：UV 岛 / UV 岛（带空格）/ 孤岛 / 岛屿 / `canonical_facing` / 可疑块 / 反引号内示例 / 引号内引用；
 3. 围栏代码块不判（JSON / 示例里的字符串不是叙述）；
 4. `--staged` 只判本次 `+` 行，存量行不连坐（与 docs_lint --staged 同一纪律）；
 5. 全量棘轮：超基线 = rc 1，低于基线 = 只提示「可下调」，持平 = 0。
@@ -65,6 +65,15 @@ class ScanLineTest(unittest.TestCase):
         for line in ("UV 利用率 76%", "UV利用率", "图集利用率 9.96%", "信息利用率账",
                      "xatlas 利用率 0.871", "xatlas 自报利用率", "面板 Utilization 75.4%",
                      "写成「利用率」是引用", "反引号里 `利用率` 是举例"):
+            self.assertEqual(term_lint.scan_line(line), [], line)
+
+    def test_uv_block_hits(self):
+        hits = term_lint.scan_line("焊后 UV 块数 155，UV块也要写全。")
+        self.assertEqual([h["rule"] for h in hits], ["uv_block", "uv_block"])
+
+    def test_uv_block_passes(self):
+        for line in ("UV 岛数 155", "UV岛 12 个", "可疑块 / 色块 / 代码块 / 连通块不算",
+                     "写成「UV 块」是引用", "反引号里 `UV 块` 是旧写法"):
             self.assertEqual(term_lint.scan_line(line), [], line)
 
     def test_fenced_code_block_skipped(self):

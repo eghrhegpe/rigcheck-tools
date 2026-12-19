@@ -1,21 +1,24 @@
 # -*- coding: utf-8 -*-
-"""term_lint.py — 术语歧义 lint：裸「岛」/ 裸 canonical / 指针件 / 裸「利用率」只拦新增行（017 / 1069 的机检落地）。
+"""term_lint.py — 术语歧义 lint：裸「岛」/ 裸 canonical / 指针件 / 裸「利用率」/ 「UV 块」只拦新增行（017 / 1069 的机检落地）。
 
 为什么存在：`docs/017-GLOSSARY.md` 定了规范词与别名映射，`docs/1069` 写了「壳 / UV 岛」
 的写作规则，但两张表都只是文档——新写的句子照样会把「UV 岛」写成裸「岛」、把
 「朝向轴合规 / 左右标注」写成裸 canonical，读者按自己的默认理解就能读出另一个数
 （1069 实测：同一份独角兽网格，边连通算 426 壳、顶点连通算 355 壳，差 71）。
 
-本工具只做两条最高危、且能用上下文判定的规则：
+本工具只做能用上下文判定的高危规则：
 
   · 岛      → 写「UV 岛」（UV 单位）或「壳」（几何单位）；孤岛/半岛/岛屿等词与引号内引用除外
   · canonical → 写「朝向轴合规」（facing_spec_ok）、「左右标注」（l_side）或「绕序归一」；
                 `canonical_facing` 等标识符不算（UV 层 canonical_* 是绕序归一，见 017 §七）
   · 指针件  → 写「交付指针」（asset.json 的 files.glb / files.blend）；旧别名（017 §一）
   · 利用率  → 写「UV 利用率」/「图集利用率」/「面板 Utilization」/「xatlas 利用率」（017 §十二）
+  · UV 块   → 写「UV 岛」；只拦带 UV 限定的「UV 块」「UV 块数」（017 §十一/§十三），
+                裸「块」跨壳（连通块）/诊断色块/代码块，不拦
 
 为什么不拦 覆盖率 / 密度 / 合法（2026-12-19 实测）：它们跨义项太散（现役 51 / 69 / 61 处、
 37 / 30 / 26 个文件），限定词是开放集合，词形规则会成误报机；UV 指标口径由 uv_terms 别名表管。
+翻面 / 接缝 / 指纹 / 块数同样只做口径登记（017 §十三），不上整词机检。
 
 口径（学本项目既有棘轮，不做全仓一次性改写——历史文档 = 证据快照，017 用法明确不改）：
   · `--staged`         只判本次 staged 的 md `+` 行：有命中即报，rc=1
@@ -61,6 +64,10 @@ RULES = {
         "label": "利用率",
         "hint": "写「UV 利用率」（打包/图集）或「面板 Utilization」/「xatlas 利用率」；裸「利用率」读不出是哪把尺子（017 §十二）",
     },
+    "uv_block": {
+        "label": "UV 块",
+        "hint": "写「UV 岛」；「UV 块」「UV 块数」是旧写法，读不出是 UV 岛还是几何连通块（017 §十三）",
+    },
 }
 
 # 岛 的合法复合词 / 已带限定写法（落在这些 span 内的「岛」不判）
@@ -69,6 +76,7 @@ _ALLOW_UTILIZATION = re.compile(r"UV ?利用率|图集利用率|信息利用率|
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _CANONICAL = re.compile(r"(?<![A-Za-z0-9_])canonical(?![A-Za-z0-9_])")
 _POINTER_ALIAS = re.compile(r"指针件")
+_UV_BLOCK = re.compile(r"UV ?块")
 _QUOTES_OPEN = "「『“\"'‘"
 _QUOTES_CLOSE = "」』”\"'’"
 
@@ -113,6 +121,10 @@ def scan_line(line: str) -> list[dict]:
         if _quoted(masked, m.start(), m.end()):
             continue
         hits.append({"rule": "pointer_alias", "term": "指针件", "col": m.start() + 1})
+    for m in _UV_BLOCK.finditer(masked):
+        if _quoted(masked, m.start(), m.end()):
+            continue
+        hits.append({"rule": "uv_block", "term": m.group(0), "col": m.start() + 1})
     hits.sort(key=lambda h: h["col"])
     return hits
 
@@ -250,7 +262,7 @@ def _write_baseline(root: Path) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="术语歧义 lint（裸「岛」/ 裸 canonical / 指针件 / 裸「利用率」）")
+    ap = argparse.ArgumentParser(description="术语歧义 lint（裸「岛」/ 裸 canonical / 指针件 / 裸「利用率」/ 「UV 块」）")
     ap.add_argument("root", nargs="?", default=".")
     ap.add_argument("--staged", action="store_true", help="只判本次 staged 的 md 新增行")
     ap.add_argument("--write-baseline", action="store_true", help="按当前全量重写基线")
