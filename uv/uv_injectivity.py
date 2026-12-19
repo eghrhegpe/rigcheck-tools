@@ -173,13 +173,26 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     if n < 2:
         return [], 0.0, collections.Counter()
     from uv_overlap import clip_area
-    pts_l = [t['pts'] for t in tris]
     faces_l = [int(t['face']) for t in tris]
-    boxes = [_aabb(p) for p in pts_l]
-    flat_l = [(float(p[0, 0]), float(p[0, 1]),
-               float(p[1, 0]), float(p[1, 1]),
-               float(p[2, 0]), float(p[2, 1])) for p in pts_l]
-    area2 = [float(_tri_area2(p)) for p in pts_l]
+    # 预取扁平坐标并直接用 Python float 算 bbox/|area2|（省掉 51k 次 numpy _aabb/_tri_area2 小数组调用）
+    flat_l = []
+    boxes = []
+    area2 = []
+    for t in tris:
+        f = tuple(t['pts'].ravel().tolist())
+        flat_l.append(f)
+        x0, x1 = (f[0], f[2]) if f[0] < f[2] else (f[2], f[0])
+        if f[4] < x0:
+            x0 = f[4]
+        elif f[4] > x1:
+            x1 = f[4]
+        y0, y1 = (f[1], f[3]) if f[1] < f[3] else (f[3], f[1])
+        if f[5] < y0:
+            y0 = f[5]
+        elif f[5] > y1:
+            y1 = f[5]
+        boxes.append((x0, x1, y0, y1))
+        area2.append((f[2] - f[0]) * (f[5] - f[1]) - (f[3] - f[1]) * (f[4] - f[0]))
     eligible = [0.5 * abs(a2) > area_tol for a2 in area2]
     sat_l = [_sat_axes(f) if eligible[i] else None for i, f in enumerate(flat_l)]
     order = sorted([i for i in range(n) if eligible[i]],
@@ -189,13 +202,50 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     pair_area_sum = 0.0
     byface = collections.Counter()
     npairs = 0
-    for i in order:
+    # 自适应宽相：bbox 均匀（无跨 >64 格大三角）时用二维均匀网格收候选，否则回退原 sweep-line。
+    # 两条路径候选都按「已插入秩升序」遍历并做同一套 bbox/SAT/clip 判定，保证 pairs 顺序与面积逐值一致。
+    m = len(order)
+    grid_ok = False
+    cell = 0.0
+    spans = []
+    cells = {}
+    if m >= 64:
+        exts = sorted(max(boxes[i][1] - boxes[i][0], boxes[i][3] - boxes[i][2]) for i in order)
+        cell = 2.0 * exts[m // 2]
+        if cell > 0.0:
+            grid_ok = True
+            for i in order:
+                x0, x1, y0, y1 = boxes[i]
+                cx0 = int(x0 // cell); cx1 = int(x1 // cell)
+                cy0 = int(y0 // cell); cy1 = int(y1 // cell)
+                if cx1 - cx0 + 1 > 64 or cy1 - cy0 + 1 > 64:
+                    grid_ok = False
+                    break
+                spans.append((cx0, cx1, cy0, cy1))
+    for r, i in enumerate(order):
         x0, x1, y0, y1 = boxes[i]
         fi = flat_l[i]; sat_i = sat_l[i]
         ix0, iy0, ix1, iy1, ix2, iy2 = fi
-        # drop boxes with maxx < x0 - eps
-        active = [j for j in active if boxes[j][1] >= x0 - eps]
-        for j in active:
+        if grid_ok:
+            qx0 = int((x0 - eps) // cell); qx1 = int((x1 + eps) // cell)
+            qy0 = int((y0 - eps) // cell); qy1 = int((y1 + eps) // cell)
+            seen = set(); cands = []
+            for cx in range(qx0, qx1 + 1):
+                for cy in range(qy0, qy1 + 1):
+                    lst = cells.get((cx, cy))
+                    if lst:
+                        for jr in lst:
+                            if jr not in seen:
+                                seen.add(jr); cands.append(jr)
+            if len(cands) > 1:
+                cands.sort()
+            cand_iter = cands
+        else:
+            # drop boxes with maxx < x0 - eps
+            active = [j for j in active if boxes[j][1] >= x0 - eps]
+            cand_iter = active
+        for jr in cand_iter:
+            j = order[jr] if grid_ok else jr
             bx0, bx1, by0, by1 = boxes[j]
             if bx1 < x0 - eps or x1 < bx0 - eps or by1 < y0 - eps or y1 < by0 - eps:
                 continue
@@ -243,7 +293,18 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
             npairs += 1
             if npairs >= max_pairs:
                 break
-        active.append(i)
+        if grid_ok:
+            cx0, cx1, cy0, cy1 = spans[r]
+            for cx in range(cx0, cx1 + 1):
+                for cy in range(cy0, cy1 + 1):
+                    key = (cx, cy)
+                    lst = cells.get(key)
+                    if lst is None:
+                        cells[key] = [r]
+                    else:
+                        lst.append(r)
+        else:
+            active.append(i)
     return pairs, pair_area_sum, byface
 
 

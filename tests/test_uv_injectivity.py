@@ -188,7 +188,39 @@ def t_find_overlaps_matches_bruteforce_tri_positive_overlap():
     print('OK find_overlaps_matches_bruteforce_tri_positive_overlap', len(fast))
 
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap]
+def t_find_overlaps_grid_widephase_matches_bruteforce():
+    # 触发二维均匀网格宽相（m>=64 且无跨 >64 格大三角），与逐对 tri_positive_overlap 同集合同面积；
+    # 再塞一个跨全图的大三角强制回退 sweep-line，同样对拍。
+    rng = np.random.default_rng(11)
+    tris = []
+    for k in range(160):
+        c = rng.random(2) * 0.98
+        r = rng.uniform(0.005, 0.03, size=(3, 2))
+        pts = c + r * rng.uniform(-1, 1, size=(3, 2))
+        tris.append(dict(face=k, pts=pts))
+
+    def check(ts, tag):
+        pairs, ssum, byface = inj.find_overlaps(ts, area_tol=1e-16, eps=1e-12, max_pairs=100000)
+        fast = {(min(a, b), max(a, b)): ar for a, b, ar in pairs}
+        brute = {}
+        for i in range(len(ts)):
+            for j in range(i + 1, len(ts)):
+                ok, ar = inj.tri_positive_overlap(ts[i]['pts'], ts[j]['pts'], area_tol=1e-16, eps=1e-12)
+                if ok:
+                    brute[(i, j)] = ar
+        assert set(fast) == set(brute), (tag, sorted(set(fast) ^ set(brute))[:10], len(fast), len(brute))
+        for k in brute:
+            assert abs(fast[k] - brute[k]) <= 1e-14 + 1e-6 * brute[k], (tag, k, fast[k], brute[k])
+        assert abs(ssum - sum(brute.values())) <= 1e-14 + 1e-6 * abs(sum(brute.values()))
+        assert sum(byface.values()) == 2 * len(brute)
+        print('OK find_overlaps_grid_widephase_matches_bruteforce', tag, len(fast))
+
+    check(tris, 'grid')
+    huge = np.array([[-5.0, -5.0], [5.0, -5.0], [0.0, 5.0]], float)
+    tris.append(dict(face=160, pts=huge))
+    check(tris, 'fallback-sweep')
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))
