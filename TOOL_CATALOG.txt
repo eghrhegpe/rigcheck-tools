@@ -119,7 +119,6 @@ chain/chain_parent_audit.py
 chain/chain_prune.py
 chain/chain_resolve.py
 chain/chain_scan.py
-check_thresholds.py
 clayqa.py
 clearance_apply.py
 clearance_screen.py
@@ -315,6 +314,7 @@ infrastructure/ci/repo_hygiene.py
 infrastructure/ci/reports_root_baseline.py
 infrastructure/ci/rulebench.py
 infrastructure/ci/scripts_root_baseline.py
+infrastructure/ci/smoke_start.py
 infrastructure/ci/testrun.py
 infrastructure/docs/claim_ledger.py
 infrastructure/docs/claim_scope.py
@@ -323,6 +323,7 @@ infrastructure/docs/docs_meta.py
 infrastructure/inventory/script_audit.py
 infrastructure/inventory/script_inventory.py
 infrastructure/inventory/script_snapshot.py
+infrastructure/lint/check_thresholds.py
 infrastructure/lint/comment_audit.py
 infrastructure/lint/comment_prune.py
 infrastructure/lint/comment_prune_py.py
@@ -884,7 +885,6 @@ tools/rig/gen3d_fetch.py
 tools/rig/obj_xform.py
 tools/rig/p1_report.py
 tools/rig/paint_by_bone.py
-tools/rig/smoke_start.py
 tools/rig/stereo_pair.py
 tools/rig/unify.py
 tools/rig/verdict_plan.py

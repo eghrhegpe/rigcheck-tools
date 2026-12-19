@@ -22,12 +22,12 @@
 · SINGLE / NO_HIT
 
 用法：
-    python3 _rigcheck/check_thresholds.py          # 人读
-    python3 _rigcheck/check_thresholds.py --json   # 机读
+    python3 infrastructure/lint/check_thresholds.py          # 人读
+    python3 infrastructure/lint/check_thresholds.py --json   # 机读
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
@@ -39,7 +39,7 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # 阈值清单：名字 → {const, literal, hint, note}
 #   const   —— 权威常量名（None = 该阈值尚无权威常量）
@@ -221,7 +221,7 @@ def summarize(name: str, hits: list[dict]) -> dict:
 
 
 FAILING = {"LITERAL_SPREAD", "DUP_DEF", "MISSING_CONST", "UNDEFINED_SPREAD"}
-BASE = pathlib.Path(__file__).resolve().parent / "baselines" / "thresholds.json"
+BASE = ROOT / "baselines" / "thresholds.json"
 
 
 def _load_base() -> dict:

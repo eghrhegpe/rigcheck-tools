@@ -263,7 +263,7 @@ def cached(name: str, fn) -> int:
 
 # ── 按文件事实的通用小缓存（2026-12-15）──
 # 背景：`toollint --fast` 的 `_script_refs`（读 1070 个 .py 找 import/字面量引用，5s）与
-# `check_thresholds.scan_all`（逐行套 3 条正则，5s）**各自把整棵工具仓读了一遍**，
+# `infrastructure/lint/check_thresholds.scan_all`（逐行套 3 条正则，5s）**各自把整棵工具仓读了一遍**，
 # 而这两份事实只跟单个文件的内容有关。这里按 (相对路径, mtime_ns, size) 记下来：
 # 只重算改过的文件，命中率在提交期接近 100%（一个提交动不了几个 .py）。
 #

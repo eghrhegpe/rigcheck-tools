@@ -1379,7 +1379,7 @@ def apply(T):
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"}
     T["exit_library_baseline"] = {"file": "infrastructure/ci/exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"}
-    T["check_thresholds"] = {"file": "check_thresholds.py", "runner": "py", "digest": None, "entry": None,
+    T["check_thresholds"] = {"file": "infrastructure/lint/check_thresholds.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "阈值散落扫描：同一批数字在几处各写一遍，列出字面量出现位置防判据分叉到两条。"}
     T["pen_ruler"] = {"file": "pen/pen_ruler.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "裙穿透唯一尺子（裙侧）：腿件沿大腿骨轴切骨盆桩+补洞 → 三方向射线奇偶判体内、"

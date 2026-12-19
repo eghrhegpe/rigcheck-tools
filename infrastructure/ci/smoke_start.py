@@ -12,9 +12,9 @@
 空参本来就跑不完业务，我们要的只是「模块能装进来」。
 
 用法：
-  python3 smoke_start.py                 # 只跑 py/python runner（快）
-  python3 smoke_start.py --blender       # 加上 blender_script / blender_file（慢，约 3s/个）
-  python3 smoke_start.py --only X.py --json out.json
+  python3 infrastructure/ci/smoke_start.py                 # 只跑 py/python runner（快）
+  python3 infrastructure/ci/smoke_start.py --blender       # 加上 blender_script / blender_file（慢，约 3s/个）
+  python3 infrastructure/ci/smoke_start.py --only X.py --json out.json
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))

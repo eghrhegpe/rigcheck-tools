@@ -468,7 +468,7 @@ TOOLS = {
         "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
     "purpose": "定点修硬分段绑定的交界权重（P1，需 Blender 无头运行）"},
     "smoke_start": {
-        "file": "tools/rig/smoke_start.py", "runner": "python", "digest": ("SMOKESTART", "启动冒烟"),
+        "file": "infrastructure/ci/smoke_start.py", "runner": "python", "digest": ("SMOKESTART", "启动冒烟"),
         "doc": "1203",
         "what": "启动冒烟：每个登记脚本空参跑一次，只判「起不起来」。"
                 "testrun 按文件 import 测不到 CLI 启动路径，这条补的是导入期错误"
