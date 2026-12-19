@@ -106,6 +106,40 @@ def stat(vals, idx):
             "frac_lt_0.1": round(sum(1 for x in v if x < 0.1) / n, 3)}
 
 
+def _cyclic_equal(a, b):
+    n = len(a)
+    if n != len(b):
+        return False
+    return any(all(a[(i + k) % n] == b[i] for i in range(n)) for k in range(n))
+
+
+def validate_flip(V, F, Vf, Ff, tol=1e-5):
+    """翻面副本必须与原件同顶点坐标、同面数，且逐面是原环序或反向环序的循环移位。
+
+    否则 UV loop 位置和 AO 采样面号对不上，B 组读数就是错的对照，必须拒绝烘焙。
+    """
+    issues = []
+    if len(V) != len(Vf):
+        issues.append("顶点数不一致：%d vs %d" % (len(V), len(Vf)))
+    else:
+        bad = []
+        for i, (a, b) in enumerate(zip(V, Vf)):
+            if max(abs(float(x) - float(y)) for x, y in zip(a, b)) > tol:
+                bad.append(i)
+        if bad:
+            issues.append("顶点坐标不一致 %d 个（前几例 %s）" % (len(bad), bad[:5]))
+    if len(F) != len(Ff):
+        issues.append("面数不一致：%d vs %d" % (len(F), len(Ff)))
+    else:
+        bad = []
+        for fi, (f, g) in enumerate(zip(F, Ff)):
+            if len(f) != len(g) or not (_cyclic_equal(f[::-1], g) or _cyclic_equal(f, g)):
+                bad.append(fi)
+        if bad:
+            issues.append("面环序/顶点对应不一致 %d 面（前几例 %s）" % (len(bad), bad[:5]))
+    return issues
+
+
 def main():
     kv = _kv(_argv())
     src, outdir = kv.get("src"), kv.get("outdir")
@@ -123,6 +157,12 @@ def main():
     groups = read_json(groups_path)
     V, F = load_obj(src)
     Vf, Ff = (load_obj(flip) if flip else (None, None))
+    if flip:
+        issues = validate_flip(V, F, Vf, Ff)
+        if issues:
+            print("AO_FLIP_INVALID " + "; ".join(issues))
+            return 2
+        print("AO_FLIP_OK verts=%d faces=%d" % (len(Vf), len(Ff)))
 
     # UV 只展开一次，所有条件共用（换条件不换 UV，读数才可比）
     bpy.ops.wm.read_factory_settings(use_empty=True)

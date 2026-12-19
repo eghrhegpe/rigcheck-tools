@@ -42,9 +42,9 @@ m = (d > 3.69) & (l0 >= 4.0) & (midz < knee_z - 0.03)
 print("N", int(m.sum()))
 if NPZ:
     np.savez(NPZ, mids=(rest[E[:,0]]+rest[E[:,1]])/2, dd=d, mask=m, co=rest)
-idx = np.argsort(-d * m)[:10]
+cand = np.where(m & (d > 3.69))[0]
+idx = cand[np.argsort(-d[cand])[:10]]
 for i in idx:
-    if d[i] <= 3.69: continue
     a, b = int(E[i,0]), int(E[i,1])
     wa = [(names[g.group], round(g.weight,2)) for g in ob.data.vertices[a].groups]
     wb = [(names[g.group], round(g.weight,2)) for g in ob.data.vertices[b].groups]

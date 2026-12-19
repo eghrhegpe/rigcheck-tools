@@ -59,9 +59,19 @@ def _imported(files, src=None):
     out = set()
     for p in files:
         s = src[p]
-        for m in re.finditer(r"^\s*(?:from|import)\s+([a-z_][a-z0-9_]*)", s, re.M):
-            if (HERE / (m.group(1) + ".py")).exists() and m.group(1) != p.stem:
-                out.add(m.group(1))
+        # `import a, b as c` 旧正则只抓到 a，漏掉 b 会把仍被调用的库误归档。
+        for m in re.finditer(r"^\s*(from\s+([a-z_][a-z0-9_.]*)\s+import|import\s+([^\n#]+))", s, re.M):
+            if m.group(2):
+                names = [m.group(2).split(".")[0]]
+            else:
+                names = []
+                for part in m.group(3).split(","):
+                    nm = part.strip().split()[0].split(".")[0] if part.strip() else ""
+                    if re.match(r"^[a-z_][a-z0-9_]*$", nm):
+                        names.append(nm)
+            for nm in names:
+                if (HERE / (nm + ".py")).exists() and nm != p.stem:
+                    out.add(nm)
     return out
 
 

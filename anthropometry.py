@@ -180,10 +180,14 @@ def one(path, bind=None):
     cp = crotch_pct(co, z0, H)
     if cp:
         r["crotch"] = round(cp, 3)
-    kn = argmax_pct(co, z0, H, 0.20, 0.36)
-    if kn:
-        r["knee_pct"] = round(kn[0], 3)
-        r["knee_w"] = round(kn[1], 3)
+    if pp["lateral_polluted"]:
+        # 举手/横展姿态下膝部切面同样会被手臂污染；与肩共用同一姿态判据，报 None
+        r["knee_skipped"] = "POSE_POLLUTED(shoulder_w=%.3f)" % (pp["shoulder_w"] or 0)
+    else:
+        kn = argmax_pct(co, z0, H, 0.20, 0.36)
+        if kn:
+            r["knee_pct"] = round(kn[0], 3)
+            r["knee_w"] = round(kn[1], 3)
     an = argmin_pct(co, z0, H, 0.02, 0.12)
     if an:
         r["ankle"] = round(an[0], 3)
@@ -205,7 +209,7 @@ def one(path, bind=None):
                     delta_pct=round(mb["crotch"] - r["crotch"], 3),
                     delta_mm=round((mb["crotch"] - r["crotch"]) * mb["H"] * 1000, 1),
                     ratio=round(mb["crotch"] / r["crotch"], 3))
-            if mb.get("bone_leg_mm") and r.get("crotch"):
+            if mb.get("bone_leg_mm") and r.get("crotch") and r.get("pull"):
                 mesh_leg_mm = r["crotch"] * mb["H"] * 1000
                 r["pull"]["mesh_leg_mm"] = round(mesh_leg_mm, 1)
                 r["pull"]["gap_to_bone_mm"] = round(mb["bone_leg_mm"] - mesh_leg_mm, 1)

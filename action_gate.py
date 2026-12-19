@@ -26,6 +26,15 @@ from core import topo          # noqa: E402
 
 
 
+def _obj_vertex_index(tok, n_verts):
+    raw = int(tok.split("/")[0])
+    if raw > 0:
+        return raw - 1
+    if raw < 0:                           # OBJ 负索引是相对当前已读顶点数的倒数
+        return n_verts + raw
+    raise ValueError("OBJ 面使用非法顶点索引 0")
+
+
 def _read_obj(path):
     V, F, vt = [], [], []
     with open(path, encoding="utf-8", errors="ignore") as fh:
@@ -37,7 +46,7 @@ def _read_obj(path):
         elif line.startswith("vt "):
             vt.append(1)
         elif line.startswith("f "):
-            F.append([int(t.split("/")[0]) - 1 for t in line.split()[1:]])
+            F.append([_obj_vertex_index(t, len(V)) for t in line.split()[1:]])
     return V, F, bool(vt)
 
 
@@ -67,14 +76,15 @@ def gate_plan(plan, root, verbose=True):
                 ok, final, why = False, ag.DOWNGRADE, "原网格水密，删面必然开洞"
             else:
                 fi = it["face"]
-                own = 0
-                if 0 <= fi < len(F):
+                if not (0 <= fi < len(F)):
+                    ok, final, why = False, "保留待人工（面号越界）", f"面号 {fi} 越界（faces={len(F)}）"
+                else:
                     f = F[fi]
                     own = sum(1 for i in range(len(f))
                               if tuple(sorted((int(f[i]), int(f[(i + 1) % len(f)])))) in bad)
-                ok = own == 0
-                final = act if ok else "翻回/重建（自身挂非法边，交二分逐个验证）"
-                why = "非水密、自身无非法边" if ok else f"面自身挂 {own} 条非法边"
+                    ok = own == 0
+                    final = act if ok else "翻回/重建（自身挂非法边，交二分逐个验证）"
+                    why = "非水密、自身无非法边" if ok else f"面自身挂 {own} 条非法边"
             items.append({**it, "permitted": ok, "final_action": final, "gate_reason": why})
 
         # 逐面许可清单：不在「整批一刀」上收口，用二分把能删的挑出来
@@ -82,13 +92,36 @@ def gate_plan(plan, root, verbose=True):
         dp = ag.plan_deletes(len(V), F, allowed) if allowed else {
             "accepted": [], "rejected": [], "unresolved": [],
             "invalid_ids": [], "duplicate_ids": 0, "batches": 0}
+        # 逐面二分才是最终许可：把已被拒/未验证的面回写到 items，避免
+        # 「permitted=True/final_action=删面重建」与 deletion_plan 自相矛盾。
+        acc = set(dp["accepted"])
+        rej = {r["face"]: r["reason"] for r in dp["rejected"]}
+        unres = set(dp["unresolved"])
+        for it in items:
+            if it["action"] != "删面重建" or not it["permitted"]:
+                continue
+            fi = it["face"]
+            if fi in rej:
+                it["permitted"] = False
+                it["final_action"] = ag.DOWNGRADE
+                it["gate_reason"] = "逐面二分拒绝：%s" % rej[fi]
+            elif fi in unres:
+                it["permitted"] = False
+                it["final_action"] = ag.UNKNOWN_ACTION_FALLBACK
+                it["gate_reason"] = "逐面二分预算耗尽，尚未验证，不得当成可删"
+            elif fi in acc:
+                it["gate_reason"] = (it.get("gate_reason") or "") + "；逐面二分通过"
+            else:
+                # 理论上 plan_deletes 三态覆盖全部 allowed；留一道兜底，绝不默认放行
+                it["permitted"] = False
+                it["final_action"] = ag.UNKNOWN_ACTION_FALLBACK
+                it["gate_reason"] = "deletion_plan 未覆盖该面，保守拒绝"
         out[name] = {"file": v["file"], "snapshot": snap, "items": items,
                      "deletion_plan": dp,
                      "summary": {
                          "candidates": len(items),
                          "permitted": sum(1 for i in items if i["permitted"]),
-                         "deletion_candidates": sum(
-                             1 for i in items if i["permitted"] and i["action"] == "删面重建"),
+                         "deletion_candidates": len(allowed),
                          "accepted": len(dp["accepted"]),
                          "rejected": len(dp["rejected"]),
                          "unresolved": len(dp["unresolved"]),

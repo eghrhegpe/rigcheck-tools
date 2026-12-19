@@ -47,6 +47,9 @@ SHIN = [n for n in (f"DEF-shin.{SIDE}.001", f"DEF-shin.{SIDE}", f"DEF-shin.{SIDE
 print("ANKLE groups foot", FOOT, "shin", SHIN)
 FS = {gi[n] for n in FOOT}
 SS = {gi[n] for n in SHIN}
+if not FOOT or not SHIN:
+    print("ANKLEBLEND ERROR 缺少目标骨组 foot=%r shin=%r" % (FOOT, SHIN), file=sys.stderr)
+    raise SystemExit(2)
 
 # 种子：z 带内且同时沾 foot/shin 的顶点（硬切两侧都在这里）
 seed = [v.index for v in ob.data.vertices if Z0 <= z[v.index] <= Z1 and
@@ -69,6 +72,7 @@ for _ in range(RINGS):
     front = nxt
 
 touched, dsum = 0, 0.0
+_expected = {}
 for vi in sorted(sel):
     v = ob.data.vertices[vi]
     tw = {}
@@ -93,33 +97,49 @@ for vi in sorted(sel):
         elif k in SS:
             tgt[k] = tgt.get(k, 0.0) + w / sh * W * t
     if not any(k in SS for k in tgt):
-        tgt[gi[SHIN[0]]] = W * t * 0.999
-        tgt[gi[FOOT[0]]] = tgt.get(gi[FOOT[0]], 0.0) + W * (1 - t)
+        # 旧实现把已有 foot 份额再加一遍，归一后变 66.7/33.3；缺哪边只补哪边
+        tgt[gi[SHIN[0]]] = W * t
     if not any(k in FS for k in tgt):
-        tgt[gi[FOOT[0]]] = W * (1 - t) * 0.999
-        tgt[gi[SHIN[0]]] = tgt.get(gi[SHIN[0]], 0.0) + W * t
+        tgt[gi[FOOT[0]]] = W * (1 - t)
     tot = sum(tgt.values())
     for k in list(tgt):
         tgt[k] = tgt[k] / tot * W
+    # FS/SS 存的是顶点组 index（不是名字）；旧代码 `k in gi` 拿 index 去比 {
+    # name:index} 的 key，恒为 False，旧权重从未清除 —— 再 REPLACE/add 后被归一凑成假 1.0
     for k in FS | SS:
-        if k in gi:
-            vg = ob.vertex_groups[k]
-            vg.remove([vi])
-    for k, w in tgt.items():
-        if w > 1e-4:
-            ob.vertex_groups[k].add([vi], w, "REPLACE")
+        ob.vertex_groups[k].remove([vi])
+    written = {k: w for k, w in tgt.items() if w > 1e-4}
+    for k, w in written.items():
+        ob.vertex_groups[k].add([vi], w, "REPLACE")
     # 兜底归一：band 里混着别的骨（极少）时，确保该点总权重仍是 1，别出现 1.3 这种
     tot_now = sum(g.weight for g in v.groups)
     if abs(tot_now - 1.0) > 1e-3 and tot_now > 1e-6:
         snap = [(g.group, g.weight) for g in v.groups]
         for kk, ww in snap:
             ob.vertex_groups[kk].add([vi], ww / tot_now, "REPLACE")
+        written = {k: w / tot_now for k, w in written.items()}
+    _expected[vi] = written
     touched += 1
     dsum += float(abs(t - (old.get(list(FS)[0], 0.0) / max(W, 1e-6))))
 
+# 回读校验：被改顶点在 FS|SS 上的总权重必须等于原 W；超差禁止保存
+touched_err = 0
+_bad_details = []
+for vi, exp in _expected.items():
+    v = ob.data.vertices[vi]
+    got = {g.group: g.weight for g in v.groups if g.group in FS or g.group in SS}
+    keys = set(exp) | {k for k, w in got.items() if w > 1e-6}
+    if any(abs(got.get(k, 0.0) - exp.get(k, 0.0)) > 1e-4 for k in keys):
+        touched_err += 1
+        _bad_details.append((vi, {ob.vertex_groups[k].name: round(got.get(k, 0.0), 4) for k in sorted(keys)},
+                             {ob.vertex_groups[k].name: round(w, 4) for k, w in exp.items()}))
 res = dict(input=SRC.split("/")[-1], side=SIDE, z0=Z0, z1=Z1, rings=RINGS,
-           seed_n=len(seed), band_n=len(alone), touched=touched, H_note="weight-only")
+           seed_n=len(seed), band_n=len(alone), touched=touched, H_note="weight-only",
+           weight_err=touched_err)
 print("ANKLEBLEND " + json.dumps(res, ensure_ascii=False))
+if touched_err:
+    raise RuntimeError("ankle_blend: 写回后 FS|SS 组权重总量不守恒，%d 个顶点超差：%s"
+                       % (touched_err, _bad_details[:5]))
 if not DRY:
     bpy.ops.wm.save_as_mainfile(filepath=OUT)
     print("ANKLEBLEND saved", OUT)

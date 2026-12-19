@@ -6,8 +6,8 @@
 为什么不直接复用 rtt_tripo（FBX 直转）：
   rtt_tripo 要吃源 FBX + 手工 map.json，map 是按某一套 DEF 编号写死的（`115` 芦花版）。
   12 个资产的 Rigify DEF 链长度各不相同（spine.000–.006 / .000–.005 …），写死就不可复用。
-  这里改成**按解剖族 + 左右侧 + 链内高度比例**自动解析，clips 里只存旋转增量，
-  应用时不必带源骨架和源网格。
+  这里改成**按解剖族 + 左右侧 + 链内高度比例**自动解析，clips 里存稀疏旋转增量 + 完整 rest 骨架（rest_bones），
+  应用时不必带源骨架和源网格；映射按完整 rest 骨架做，不能按哪些骨在动推解剖位置。
 
 映射规则（全部打印，可肉眼核）：
   - 脊柱族（Root/Hip/Pelvis/Waist/Spine**/Neck**/Head）：源与目标各按 rest 高度排序，
@@ -108,7 +108,7 @@ def rest_height(bone, z0, span):
     return (bone.head_local.z - z0) / span if span else 0.0
 
 
-def build_map(src_bones: list[str], tgt_arm):
+def build_map(src_bones: list[str], tgt_arm, src_z=None):
     bones = [b for b in tgt_arm.data.bones if b.name.startswith("DEF-")] or list(tgt_arm.data.bones)
     zs = [b.head_local.z for b in bones]
     z0, z1 = min(zs), max(zs)
@@ -132,7 +132,12 @@ def build_map(src_bones: list[str], tgt_arm):
         num = re.search(r"(\d+)$", low)
         return (rank, int(num.group(1)) if num else 0)
 
-    src_spine.sort(key=src_key)
+    # 有完整 rest 骨架高度时优先按静止姿态高度排序（与目标同口径）；
+    # 旧 clip 只有稀疏 bones 时退回命名序。绝不能用「哪些骨刚好在动」推解剖排名。
+    if src_z:
+        src_spine.sort(key=lambda n: (float(src_z.get(n, 0.0)), src_key(n)))
+    else:
+        src_spine.sort(key=src_key)
 
     mapping, notes = {}, []
     for i, sn in enumerate(src_spine):
@@ -170,7 +175,15 @@ def main():
     arm = pick_armature(a["arm"])
     print(f"TGT {arm.name}  bones={len(arm.data.bones)}  clip={clip['clip']}  frames={clip['frames']}")
 
-    mapping, notes = build_map(list(clip["bones"]), arm)
+    rest_meta = clip.get("rest_bones")
+    if rest_meta:
+        src_names = [b["name"] if isinstance(b, dict) else str(b) for b in rest_meta]
+        src_z = {b["name"]: float(b["head"][2]) for b in rest_meta
+                 if isinstance(b, dict) and b.get("name") and len(b.get("head") or []) >= 3}
+    else:
+        src_names = list(clip["bones"])
+        src_z = None
+    mapping, notes = build_map(src_names, arm, src_z=src_z)
     for n in notes:
         print("  " + n)
     assert mapping, "没有一条骨映射成功"
@@ -195,6 +208,8 @@ def main():
             frames = clip["bones"].get(sn)
             if not frames:
                 continue
+            if len(frames) < n:
+                raise ValueError("clip bone %s 只有 %d 帧，少于 frames=%d" % (sn, len(frames), n))
             w, x, y, z = frames[f - 1]
             d = Quaternion((w, x, y, z))
             acc[tname] = acc[tname] @ d if tname in acc else d
@@ -202,8 +217,10 @@ def main():
             tpb = arm.pose.bones.get(tname)
             if tpb is None:
                 continue
-            rt = tpb.bone.matrix_local.to_3x3().to_quaternion()
-            tpb.rotation_quaternion = d @ rt
+            # clip 存的是源骨相对自身 rest 的局部旋转增量（identity 即零旋转）。
+            # Blender pose_bone.rotation_quaternion 就在该骨局部 rest 坐标系里，直接赋值；
+            # 旧实现再乘目标 rest 朝向 rt，会把 identity 也转成 rt（X 向骨 90°）并整体错轴。
+            tpb.rotation_quaternion = d
             tpb.keyframe_insert("rotation_quaternion", frame=f)
 
     arm.animation_data.action = None

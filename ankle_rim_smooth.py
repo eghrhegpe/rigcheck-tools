@@ -105,7 +105,9 @@ for s in [c for c in SIDES if c in "LR"]:
         np.clip(W1, 0.0, None, out=W1)
         tot = W1.sum(axis=1)
         ok = sel & (tot > 1e-9)
-        W1[ok] *= (S0[ok] / tot[ok])[:, None]
+        # 迭代里 Wn 的口径始终是「本组内归一化（行和=1）」；最终写回才乘回 S0。
+        # 旧实现这里乘 S0/tot，写回又乘一次 S0，参与平滑的顶点总权重变成 S0²（P0）。
+        W1[ok] /= tot[ok][:, None]
     # 硬切要"直接抹平"而不是扩散：靴口那道 cut 的两侧是两个权重平台，
     # Jacobi 扩散每遍只挪半格，8 遍下来 cut 还在（实测 dw 0.30→0.23，等于没修）。
     for _ in range(15):
@@ -119,7 +121,7 @@ for s in [c for c in SIDES if c in "LR"]:
         W1[H[:, 1]] = m
         tot = W1.sum(axis=1)
         ok = sel & (tot > 1e-9)
-        W1[ok] *= (S0[ok] / tot[ok])[:, None]
+        W1[ok] /= tot[ok][:, None]
     d1 = float(np.abs(W1[E[:, 0]] - W1[E[:, 1]]).max())
     Wn = W1
     report["sides"][s] = {"short_edges": int(len(E)), "l0_mm": [round(float(l0s.min()), 2), round(float(l0s.max()), 2)],
@@ -136,11 +138,17 @@ for j, b in enumerate(BONES):
         if w > 1e-6:
             g.add([i], w, 'REPLACE')
 
-# 回读校验：总权重仍为 1
+# 回读校验：每个顶点的四根骨总权重必须回到写前 S0；任一超差拒绝保存（不能只打印）
 chk = np.zeros(len(me.vertices))
 for v in me.vertices:
     tot = sum(g.weight for g in v.groups if g.group in set(gidx.tolist()))
     chk[v.index] = tot
+bad = np.where(np.abs(chk - S0) > 1e-4)[0]
 print("RIM " + json.dumps(report))
-print("RIM total_after p1=%.3f min=%.3f" % (float(np.percentile(chk, 1)), float(chk.min())))
+print("RIM total_after p1=%.3f min=%.3f max_abs_err=%.6f"
+      % (float(np.percentile(chk, 1)), float(chk.min()),
+         float(np.abs(chk - S0).max()) if len(chk) else 0.0))
+if len(bad):
+    raise RuntimeError("ankle_rim_smooth: 写回后骨组权重总量不守恒，%d 个顶点超差（首个 %d: %.6f vs %.6f）"
+                       % (len(bad), int(bad[0]), float(chk[bad[0]]), float(S0[bad[0]])))
 bpy.ops.wm.save_as_mainfile(filepath=OUT)

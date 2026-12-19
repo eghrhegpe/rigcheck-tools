@@ -17,13 +17,34 @@ from core.cli import payload as _argv  # noqa: E402
 from core.vrm_spring import enable_vrm_addon, spring_bone1, relink_collider_uuids  # noqa: E402
 
 
+
+def _fail(msg):
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
 def run(src, dst, r, off, bones, spec=None):
     """spec: [(r, off), ...] 多个球；给定时忽略 r/off，球名 coll_sph<i>_<bone>。"""
     bpy.ops.wm.open_mainfile(filepath=src)
     enable_vrm_addon()
     sb = spring_bone1()
-    src_c = next(c for c in sb.colliders if c.ui_collider_type.endswith("Sphere"))
+    if sb is None:
+        _fail("add_sphere: 未取到 VRM spring bone 设置（VRM addon 未启用/场景无 VRM）")
+    arm_bones = set()
+    for arm in bpy.data.objects:
+        if arm.type == "ARMATURE":
+            arm_bones.update(b.name for b in arm.data.bones)
+    missing = [b for b in bones if b not in arm_bones]
+    if missing:
+        _fail("add_sphere: 目标骨不存在于任何 ARMATURE：%s" % missing)
+    src_c = next((c for c in sb.colliders if c.ui_collider_type.endswith("Sphere")), None)
+    if src_c is None:
+        _fail("add_sphere: 没有可参照的 Sphere collider，无法确定 shape 模板")
+    if not sb.collider_groups:
+        _fail("add_sphere: 没有 collider group，无法挂接新碰撞体")
     spec = spec or [(r, off)]
+    for rr, oo in spec:
+        if rr <= 0:
+            _fail("add_sphere: 球半径必须 > 0（得到 %r）" % (rr,))
     made = []
     for bone in bones:
         for i, (rr, oo) in enumerate(spec):

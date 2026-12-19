@@ -25,7 +25,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
-from riglib import clear_pose, mesh_children, neutralize_double_deform, pick_armature, rest_coords  # noqa: E402
+from riglib import clear_pose, mesh_children, neutralize_double_deform, pick_armature, rest_coords, xform  # noqa: E402
 from rigcheck_util import argv_after_ddash, components  # noqa: E402  （并查集唯一实现，计数自己 bincount）
 from core.weight import ensure_group  # noqa: E402
 
@@ -49,7 +49,8 @@ def main():
     me = ob.data
     N = len(me.vertices)
 
-    co = rest_coords(ob)
+    # 网格局部坐标 → 世界坐标：孤岛主轴/范围与 armature 世界空间换算必须在同一空间
+    co = xform(ob.matrix_world, rest_coords(ob))
     ed = np.empty(len(me.edges) * 2, dtype=np.int64)
     me.edges.foreach_get("vertices", ed)
     ed = ed.reshape(-1, 2)
@@ -108,6 +109,7 @@ def main():
     for k, pl in enumerate(plan):
         root = pl["root"]
         if root is None:
+            # 计划里保留但 created 不追加；后面按 label 查表，绝不 zip(plan, created) 错位
             print(f"WARN island {pl['label']}: 找不到根骨，跳过")
             continue
         rootb = eb.get(root)
@@ -117,31 +119,44 @@ def main():
         axis_w = np.array(pl["axis"])
         c_w = np.array(pl["center"])
         # 沿轴从中心向两端铺：先取孤岛沿轴范围
-        proj = [co[pl["sel"]] @ axis_w]
-        lo = float(proj[0].min()); hi = float(proj[0].max())
-        pts = []
-        for j in range(seg + 1):
-            f = j / seg
-            wpos = c_w + axis_w * (lo + (hi - lo) * f - float(c_w @ axis_w))
-            pts.append(mw.inverted() @ __import__("mathutils").Vector(wpos.tolist()))
-        prev = rootb
-        names = []
-        for j in range(seg):
-            bn = f"isl{pl['label']}_{j+1:02d}"
-            b = eb.new(bn)
-            b.head = pts[j]
-            b.tail = pts[j + 1]
-            b.parent = prev
-            b.use_connect = False
-            b.use_deform = True
-            prev = b
-            names.append(bn)
+        proj = co[pl["sel"]] @ axis_w
+        lo = float(proj.min()); hi = float(proj.max())
+        wanted = [f"isl{pl['label']}_{j+1:02d}" for j in range(seg)]
+        have_chain = [n for n in wanted if eb.get(n) is not None]
+        if len(have_chain) == len(wanted):
+            # 重复执行：复用已建骨链，不叠新骨（权重稍后重算），幂等
+            names = wanted
+            print(f"  =chain island {pl['label']}: 复用已有 {root} -> {' -> '.join(names)}")
+        elif have_chain:
+            print(f"WARN island {pl['label']}: 已有部分派生骨 {have_chain}，跳过以免重名/错链")
+            continue
+        else:
+            pts = []
+            for j in range(seg + 1):
+                f = j / seg
+                wpos = c_w + axis_w * (lo + (hi - lo) * f - float(c_w @ axis_w))
+                pts.append(mw.inverted() @ __import__("mathutils").Vector(wpos.tolist()))
+            prev = rootb
+            names = []
+            for j, bn in enumerate(wanted):
+                b = eb.new(bn)
+                b.head = pts[j]
+                b.tail = pts[j + 1]
+                b.parent = prev
+                b.use_connect = False
+                b.use_deform = True
+                prev = b
+                names.append(bn)
+            print(f"  +chain island {pl['label']}: {root} -> {' -> '.join(names)}")
         created.append(dict(label=pl["label"], root=root, bones=names, verts=pl["verts"]))
-        print(f"  +chain island {pl['label']}: {root} -> {' -> '.join(names)}")
     bpy.ops.object.mode_set(mode="OBJECT")
 
     # 建顶点组并沿轴线性分配（相邻两段骨之间过渡）
-    for pl, cr in zip(plan, created):
+    cr_by_label = {cr["label"]: cr for cr in created}
+    for pl in plan:
+        cr = cr_by_label.get(pl["label"])
+        if cr is None:
+            continue
         sel = pl["sel"]; t = pl["t"]; seg = args.segments
         vgs = []
         for bn in cr["bones"]:

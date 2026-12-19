@@ -24,6 +24,11 @@ from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 
+
+def _fail(msg):
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
 argv = _argv()
 SRC, OUT = argv[0], argv[1]
 ZMAX, SIDE = 0.072, "L"
@@ -40,7 +45,11 @@ names = group_name_map(ob)
 co = rest_world_array(ob)
 z = co[:, 2]
 FB = gi.get(f"DEF-foot.{SIDE}")
+if FB is None:
+    _fail(f"ankle_reclaim: 找不到目标脚骨权重组 DEF-foot.{SIDE}（现有组含 foot 的：{sorted(k for k in gi if 'foot' in k)}）")
 SS = {gi[n] for n in (f"DEF-shin.{SIDE}", f"DEF-shin.{SIDE}.001", f"DEF-shin.{SIDE}.002") if n in gi}
+if not SS:
+    _fail(f"ankle_reclaim: 找不到同侧小腿骨权重组 DEF-shin.{SIDE}(.001/.002)")
 
 hits, buckets = 0, {}
 for v in ob.data.vertices:

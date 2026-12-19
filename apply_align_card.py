@@ -19,7 +19,13 @@ from mathutils import Matrix
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+from core.cli import payload as _argv  # noqa: E402
 
+
+
+def _fail(msg):
+    print(msg, file=_sys.stderr)
+    raise SystemExit(2)
 
 def load_obj(path):
     bpy.ops.wm.obj_import(filepath=path)
@@ -49,11 +55,17 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--glb", action="store_true")
     ap.add_argument("--no-render", action="store_true")
-    ap.add_argument("--hair-fix", action="store_true", help="刘海下沿上提（仅本资产口径，默认关）")
+    ap.add_argument("--hair-fix", action="store_true", help="刘海下沿上提（尚未实现；开启即报错退出，不静默空操作）")
     ap.add_argument("--tex-head")
     ap.add_argument("--tex-body")
-    a = ap.parse_args()
+    # 仓库约定 `script -- <args>`：经 Blender -P 调用时 sys.argv 前面还有 blender 自己的参数；
+    # 直接 `bpyenv/bin/python script.py --card ...` 调用则没有 `--`，退回 sys.argv[1:]。
+    payload = _argv()
+    a = ap.parse_args(payload if payload else None)
 
+    if a.hair_fix:
+        _fail("apply_align_card: --hair-fix 尚无资产级实现（旧版为空操作会让人误以为已修刘海）；"
+                         "请关闭该开关或先在资产专用脚本里实现后再调用")
     card = read_json(a.card)
     s, dz, dy, dx, src = raw_from_card(card)
     print("card %s  s=%.4f dz=%.4f dy=%+.4f dx=%+.4f  [%s]" % (card.get("asset", "?"), s, dz, dy, dx, src))
@@ -73,10 +85,6 @@ def main():
         tex(head, "head_base", a.tex_head)
         tex(body, "body_base", a.tex_body)
 
-    if a.hair_fix:
-        # 只对“本资产”的刘海壳做下沿上提，通用资产不要开
-        pass
-
     head.scale = (s, s, s)
     head.location = (dx, dy, dz)
     bpy.context.view_layer.update()
@@ -91,10 +99,16 @@ def main():
     bpy.context.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode='EDIT')
+    # 通用比例：以实际落地高度 [zmin,zmax] 归一，不假定脚底在 z=0 或身高=1
+    zmin = min(min(bz), min(hz))
+    zmax = max(max(hz), max(bz))
+    span = max(zmax - zmin, 1e-6)
     spec = [("root", 0.0, 0.10, None), ("hips", 0.44, 0.56, "root"), ("spine", 0.56, 0.72, "hips"),
-            ("chest", 0.72, 0.86, "spine"), ("neck", 0.86, 0.98, "chest"), ("head", 0.98, max(hz), "neck")]
-    for n, zb, zt, p in spec:
-        b = ad.edit_bones.new(n); b.head = (0, 0, zb); b.tail = (0, 0, zt)
+            ("chest", 0.72, 0.86, "spine"), ("neck", 0.86, 0.98, "chest"), ("head", 0.98, 1.0, "neck")]
+    for n, fb, ft, p in spec:
+        zb = zmin + fb * span
+        zt = zmax if n == "head" else zmin + ft * span
+        b = ad.edit_bones.new(n); b.head = (0, 0, zb); b.tail = (0, 0, max(zt, zb + 0.005 * span))
         if p: b.parent = ad.edit_bones[p]
     bpy.ops.object.mode_set(mode='OBJECT')
 

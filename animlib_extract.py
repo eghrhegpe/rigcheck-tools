@@ -8,12 +8,17 @@
   会员已过期、重下不下来。这批曲线是全项目唯一无法再生的生成端资产，必须先抽出来固化。
 
 存什么：
-  每骨每帧一个**相对 rest 的局部旋转增量** d = L(f) @ R⁻¹（与 `115` 的重定向公式同源）。
-  d 与骨架无关，所以应用时只需 tgt.rotation_quaternion = d @ R_tgt，不必带源骨架。
+  每骨每帧一个**相对 rest 的局部姿态旋转**，直接取 Blender pose bone 的
+  `rotation_quaternion`（identity 即零旋转）；它已经在骨局部 rest 坐标系里。
+  应用时直接写目标骨 `tgt.rotation_quaternion = d`，不要再乘目标 rest 朝向
+  （旧版 `d @ R_tgt` 会把 X 向骨上的恒等旋转也转成 90°，见 animlib_apply 注释）。
+  稀疏曲线不记录未动骨，所以另存完整 rest_bones（名字/父子/头尾/matrix_local）
+  供下游映射解剖位置，且全骨架不依赖 active action 里碰巧有运动的骨。
 
 clip JSON 结构：
   {clip, source_file, source_asset, fps, frame_start, frame_end, frames,
-   bones: {bone: [[w,x,y,z] × frames]}}
+   coordinate_system, rest_bones: [{name,parent,head,tail,matrix_local}],
+   bones: {bone: [[w,x,y,z] × frames]}}  # bones 仅存有动的稀疏曲线，rest_bones 存完整骨架
 
 注意：`bpy.context.scene.frame_set` 必须在插 action 之后才有意义——这里反过来，只读取
 （源骨架的动作已经在 bpy.data.actions 里），所以每帧 frame_set + view_layer.update 后读
@@ -76,6 +81,16 @@ def extract(src: Path, out_dir: Path, want: str | None):
     print(f"SRC {src.name} arm={arm.name} bones={len(arm.data.bones)} actions={len(acts)}")
     fps = bpy.context.scene.render.fps
     made, skipped, empty = [], [], []
+    rest_bones = []
+    for b in arm.data.bones:
+        rest_bones.append({
+            "name": b.name,
+            "parent": b.parent.name if b.parent else None,
+            "head": [round(float(x), 6) for x in b.head_local],
+            "tail": [round(float(x), 6) for x in b.tail_local],
+            "matrix_local": [[round(float(v), 6) for v in row] for row in b.matrix_local],
+        })
+    used_names = set()
     for act in acts:
         clip = act.name.split("|")[-1].strip()
         clip = re.sub(r"\.\d{3}$", "", clip)          # Blender 去重后缀 .001
@@ -122,6 +137,15 @@ def extract(src: Path, out_dir: Path, want: str | None):
                   f"（slot={getattr(slot, 'identifier', None)}），未写盘")
             empty.append(clip)
             continue
+        # 同一源里 stripping .001 后同名 action 不能静默覆盖前一条
+        base_clip = clip
+        if clip in used_names:
+            k = 2
+            while "%s_%d" % (base_clip, k) in used_names:
+                k += 1
+            clip = "%s_%d" % (base_clip, k)
+            print("  WARN clip 名冲突 %s，改存 %s" % (base_clip, clip))
+        used_names.add(clip)
         rec = {
             "clip": clip,
             "source_file": str(src),
@@ -132,6 +156,9 @@ def extract(src: Path, out_dir: Path, want: str | None):
             "frames": f1 - f0 + 1,
             "source_bones": len(arm.data.bones),
             "bones_moved": len(keep),
+            # 完整 rest 骨架（含未动骨）：下游映射/重定向必须按它做，不能看 keep 里的骨猜解剖位置
+            "coordinate_system": "blender_armature_local_z_up_right_handed",
+            "rest_bones": rest_bones,
             # 判据出处：这条 clip 是靠哪个 slot 读出来的（R38-F62 之前这个信息完全没留，
             # 空 clip 无法追查是「源没动」还是「绑错 slot」）。
             "slot": getattr(slot, "identifier", None),

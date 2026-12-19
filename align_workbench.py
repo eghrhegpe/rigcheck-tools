@@ -66,6 +66,8 @@ def _head_w(im, top, band_px, thr=12):
 
 def _bbox(im, thr=18):
     import numpy as np
+    if getattr(im, "mode", None) != "RGBA":
+        im = im.convert("RGBA")            # RGB refs（key_bg != white）没有 alpha 通道
     al = np.asarray(im)[:, :, 3]
     ys, xs = np.where(al > thr)
     if len(xs) == 0:

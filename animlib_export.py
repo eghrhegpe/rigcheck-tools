@@ -24,6 +24,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh  # noqa: E402  （交付导出与主网格挑选唯一实现）
 
+
+def _fail(msg):
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
 a = _argv()
 if len(a) < 2:
     print("用法: -- <in.blend> <out.glb> [--mesh NAME] [--arm NAME]", file=sys.stderr)
@@ -37,11 +42,27 @@ ARM = opt("--arm", None)
 bpy.ops.wm.open_mainfile(filepath=SRC)
 
 arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-arm = bpy.data.objects.get(ARM) if ARM else max(
-    arms, key=lambda o: sum(1 for b in o.data.bones if b.name.startswith("DEF-")))
+if ARM:
+    arm = bpy.data.objects.get(ARM)
+    if arm is None or arm.type != "ARMATURE":
+        _fail("animlib_export: --arm=%r 不是场景里的 ARMATURE" % ARM)
+else:
+    if not arms:
+        _fail("animlib_export: 场景里没有 ARMATURE，无法导出蒙皮 GLB")
+    arm = max(arms, key=lambda o: sum(1 for b in o.data.bones if b.name.startswith("DEF-")))
 skinned = [o for o in bpy.data.objects if o.type == "MESH"
-           and any(m.type == "ARMATURE" for m in o.modifiers)]
-mesh = bpy.data.objects.get(MESH) if MESH else pick_biggest_mesh(skinned)
+           and any(m.type == "ARMATURE" and m.object is arm for m in o.modifiers)]
+if MESH:
+    mesh = bpy.data.objects.get(MESH)
+    if mesh is None or mesh.type != "MESH":
+        _fail("animlib_export: --mesh=%r 不是场景里的 MESH" % MESH)
+else:
+    if not skinned:
+        _fail("animlib_export: 没有绑定到骨架 %r 的 MESH，拒绝导出空皮" % arm.name)
+    mesh = pick_biggest_mesh(skinned)
+if not any(m.type == "ARMATURE" and m.object is arm for m in mesh.modifiers):
+    _fail("animlib_export: 选中网格 %r 没有指向骨架 %r 的 Armature 修改器，绑定不成立"
+                     % (mesh.name, arm.name))
 print(f"PICK|arm={arm.name} bones={len(arm.data.bones)} mesh={mesh.name} verts={len(mesh.data.vertices)}")
 
 packed = failed = 0
@@ -55,6 +76,10 @@ for img in bpy.data.images:
     img.pack()
     packed += 1
 print(f"PACK|packed={packed} failed={failed}")
+if failed:
+    # 贴图缺失/不可达时导出会静默丢图；宁可失败也不产出看似成功的坏交付件
+    _fail("animlib_export: %d 个贴图无法 pack（仅 %d 个成功），拒绝导出丢贴图 GLB"
+                     % (failed, packed))
 
 # 残留检查：交付件只允许 1 个 skin 网格
 stray = [o.name for o in bpy.data.objects if o.type == "MESH" and o not in skinned]

@@ -58,3 +58,14 @@ for s, k, m in rows:
 best, k, m = rows[0]
 second = rows[1][0]
 print("AL BEST z=%d mirror=%s A0sum=%d  margin=%.1fx" % (k, m, best, best / max(second, 1)))
+
+if OUT:
+    # 最佳候选是作用在骨架世界坐标上的变换：先镜像 X（若选中），再绕 Z 旋 k；
+    # 只摆骨架，网格保持原位（评分时顶点 co 就是固定的参照）。
+    R = Matrix.Rotation(math.radians(k), 4, 'Z')
+    S = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
+    M = R @ S if m else R
+    rig.matrix_world = M @ rig.matrix_world
+    bpy.context.view_layer.update()
+    bpy.ops.wm.save_as_mainfile(filepath=bpy.path.abspath(OUT), copy=True)
+    print("AL APPLIED out=%s z=%d mirror=%s" % (OUT, k, m))
