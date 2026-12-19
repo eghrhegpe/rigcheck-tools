@@ -65,5 +65,23 @@ class TestBatchVerdict(unittest.TestCase):
         self.assertEqual(len(bc.effective_results(rows)), 1)
 
 
+class TestConvergence(unittest.TestCase):
+    def test_custom_control_bones_are_candidates(self):
+        names = ["torso", "root", "chest", "upper_arm_fk.L",
+                 "DEF-spine", "ORG-x", "MCH-y", "VIS-z", "WGT-a"]
+        got = bc.coverage_candidates(names)
+        self.assertEqual(got, ["torso", "root", "chest", "upper_arm_fk.L"])
+
+    def test_batch_coverage_counts_effective_not_functional(self):
+        rows = [{"bone": "head", "verdict": "OK"},
+                {"bone": "thigh_fk.L", "verdict": "UNTESTED"},
+                {"bone": "forearm_fk.L", "verdict": "SKIP_NO_DEFORM"},
+                {"bone": "spine_fk.002", "verdict": "SKIP_NO_BONE"}]
+        cnt = bc.batch_coverage_counts(rows)
+        self.assertEqual(cnt["covered"], 1)
+        self.assertEqual(cnt["with_bone"], 3)
+        self.assertEqual(cnt["skipped"], 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -4,7 +4,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from pathlib import Path
 import shotlib
 import view_selfcheck
-from view_contract import normalize_view, normalize_views, order, require_pair, DEFAULT_VIEWS
+from view_contract import normalize_view, normalize_views, order, require_pair, DEFAULT_VIEWS, parse_views
 
 
 def test_aliases():
@@ -42,6 +42,13 @@ def test_internal_defaults_have_no_side():
     assert '"side": (-90, 0)' not in (root / "bind/bind_views.py").read_text()
 
 
+def test_parse_views_rejects_unknown_without_silent_default():
+    assert parse_views("front,side") == (["front", "right"], [])
+    assert parse_views("front,frotn") == (["front"], ["frotn"])
+    assert parse_views("") == (list(DEFAULT_VIEWS), [])
+
+
 if __name__ == "__main__":
     test_aliases(); test_collision(); test_order(); test_pair_from_legacy(); test_internal_defaults_have_no_side()
-    print("test_view_contract 5/5 ok")
+    test_parse_views_rejects_unknown_without_silent_default()
+    print("test_view_contract 6/6 ok")

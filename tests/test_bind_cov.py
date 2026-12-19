@@ -107,6 +107,40 @@ class TestCoverAggregate(unittest.TestCase):
         self.assertEqual(res["gate"]["verdict"], "PASS")
 
 
+class TestConvergence(unittest.TestCase):
+    def test_worst_part_comes_from_failing_part(self):
+        arm = _Arm("A", 10)
+        m1, m2 = _Mesh("body", 100, []), _Mesh("skirt", 50, [])
+        orig_cov, orig_gate = bcv.bindlab.bone_coverage, bcv.bindlab.gate
+        try:
+            def fake_cov(mesh, a):
+                return {"verts": len(mesh.data.vertices),
+                        "unweighted_pct": 3.0 if mesh.name == "body" else 0.0,
+                        "thin_bones": [] if mesh.name == "body" else ["DEF-arm.L"],
+                        "weak_bones": [], "per_bone": {}}
+            def fake_gate(cov):
+                if cov["thin_bones"]:
+                    return {"verdict": "BIND_RISK", "hits": ["瘦骨 1 根"]}
+                return {"verdict": "PASS", "hits": []}
+            bcv.bindlab.bone_coverage, bcv.bindlab.gate = fake_cov, fake_gate
+            res = bcv.cover(arm, [m1, m2])
+        finally:
+            bcv.bindlab.bone_coverage, bcv.bindlab.gate = orig_cov, orig_gate
+        self.assertEqual(res["gate"]["verdict"], "BIND_RISK")
+        self.assertEqual(res["worst_part"], "skirt")
+        self.assertEqual(res["thin_bones"], ["DEF-arm.L"])
+        self.assertEqual(res["unweighted_pct"], 0.0)
+
+    def test_unbound_and_other_arm_meshes_reported(self):
+        a1, a2 = _Arm("A1", 5), _Arm("A2", 5)
+        m_loss = _Mesh("skirt", 50, [])
+        m_other = _Mesh("hat", 30, [_Mod(a2)])
+        helper = _Mesh("WGT-helper", 10, [])
+        objs = [a1, a2, m_loss, m_other, helper]
+        self.assertEqual(bcv.unbound_meshes(objs), ["skirt"])
+        self.assertEqual(bcv.other_arm_meshes(objs, a1), {"A2": ["hat"]})
+
+
 class TestExitCode(unittest.TestCase):
     def test_main_returns_nonzero_on_risk(self):
         src = (os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

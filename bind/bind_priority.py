@@ -56,14 +56,16 @@ SKIN = ("body", "head", "neck", "hand", "foot", "leg", "arm_skin")
 INNER = ("cloth_top", "cloth_long", "cloth_in", "under")
 OUTER = ("coat", "cloak", "sleeve", "skirt", "cape")
 DECO = ("eye", "brow", "lash", "decal")
+ACCESSORY = ("arm_", "flower", "floral", "accessor", "ornament", "ribbon", "bow", "pin", "花", "饰")
+TINY_VERTS = 20
 
 TIER_R = {"P0": 1.0, "P1": 2.0, "P2": 3.0, "P3": 2.0, "P4": 1.5}
 
 
 def tier_of(name, n):
-    """件名 → 层级。未命中任何词表的件落 P3（饰品默认档，仍按 R≤2.0 与挂点规则判）。"""
-    low = name.lower()
-    if any(k in low for k in DECO):
+    """件名/顶点数 → 层级：P4 贴画或极小件(<20v)；已知大件按词表；其余饰品/花簇落 P3。"""
+    low = str(name).lower()
+    if any(k in low for k in DECO) or int(n) < TINY_VERTS:
         return "P4"
     if any(k in low for k in OUTER):
         return "P2"
@@ -71,6 +73,7 @@ def tier_of(name, n):
         return "P1"
     if any(k in low for k in SKIN):
         return "P0"
+    # P3 饰品/花簇（arm_*/flower 等）与未命中词表的件同档：刚性可接受，仍受 R≤2.0 约束
     return "P3"
 
 
@@ -125,17 +128,50 @@ _TIER_HARD = ("OWNER_OFF", "R_OVER", "SINGLE_BONE_BIG", "DECO_ON_EXTREMITY")
 
 
 def verdict_of(rows, s0):
-    """最终判词（纯函数）：S0 不过 > 件级硬违规 > SHELL_MIXED > S0 未测 > OK。"""
-    if s0 and not s0.get("ok"):
+    """最终判词（纯函数）：S0 不过 > 件级硬违规 > SHELL_MIXED > S0 未测 > OK。
+
+    s0 带 untested=True（给了 silhouette 但没有 IoU 键）时没有可判事实，不许当成
+    BLOCKED；件级硬违规仍优先于 UNTESTED，保证真实缺陷不被「未测」掩盖。
+    """
+    if s0 and not s0.get("ok") and not s0.get("untested"):
         return "PRIORITY_BLOCKED"
     flags = [f for x in rows for f in (x.get("flags") or [])]
     if any(str(f).startswith(_TIER_HARD) for f in flags):
         return "PRIORITY_FAIL"
     if any(f == "SHELL_MIXED" for f in flags):
         return "PRIORITY_NEEDS_SPLIT"
-    if not s0:
+    if not s0 or s0.get("untested"):
         return "PRIORITY_UNTESTED"
     return "PRIORITY_OK"
+
+
+def s0_label_of(s0):
+    """CLI 展示用 S0 标签：与 verdict_of 同一口径（untested 优先于 blocked）。"""
+    if not s0:
+        return "NO_SILH"
+    if s0.get("untested"):
+        return "UNTESTED"
+    return "OK" if s0.get("ok") else "BLOCKED"
+
+
+def load_optional_input(path, reader):
+    """可选 JSON 输入：没给路径 → {}；给了但文件不存在 → 明确 FileNotFoundError，
+    拼错路径不再静默当「没给 silhouette」误导成 UNTESTED。"""
+    if not path:
+        return {}
+    if not os.path.isfile(path):
+        raise FileNotFoundError("输入文件不存在：%s" % path)
+    d = reader(path)
+    if not isinstance(d, dict):
+        raise ValueError("输入文件顶层不是对象：%s" % path)
+    return d
+
+
+def input_record(path):
+    """输入文件来源记录（完整 64 位 sha256）；未给路径返回 None。"""
+    if not path:
+        return None
+    return {"path": os.path.abspath(path), "sha256": file_digest(path, "sha256")}
 
 
 VERDICT_RC = {"PRIORITY_OK": 0, "PRIORITY_FAIL": 1, "PRIORITY_NEEDS_SPLIT": 1,
@@ -159,13 +195,13 @@ def main():
     out_dir = S.outdir(opt.get("out", "/tmp/bind_priority"))
     resp_path = opt.get("response", "")
     silh_path = opt.get("silhouette", "")
-    resp = {}
-    if resp_path and os.path.exists(resp_path):
-        d = read_json(resp_path)
-        resp = {p["part"]: p for p in d.get("parts", [])}
-    silh = {}
-    if silh_path and os.path.exists(silh_path):
-        silh = read_json(silh_path)
+    try:
+        resp_raw = load_optional_input(resp_path, read_json)
+        silh = load_optional_input(silh_path, read_json)
+    except (OSError, ValueError) as e:
+        print("PRIORITY 输入读取失败：%s" % e, file=sys.stderr)
+        return 2
+    resp = {p["part"]: p for p in resp_raw.get("parts", [])}
     arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
     axis, mid = side_axis(arm)
 
@@ -207,11 +243,12 @@ def main():
 
     s0 = s0_of(silh)
     verdict = verdict_of(rows, s0)
-    s0_label = ("UNTESTED" if s0.get("untested") else
-                ("OK" if s0.get("ok") else ("BLOCKED" if s0 else "NO_SILH")))
+    s0_label = s0_label_of(s0)
 
     doc = {"schema_rev": REV, "tool_rev": REV, "blend": os.path.abspath(bpy.data.filepath or ""),
            "blend_sha": file_digest(bpy.data.filepath, "sha256", short=12) if bpy.data.filepath else None,
+           "blend_sha256": file_digest(bpy.data.filepath, "sha256") if bpy.data.filepath else None,
+           "inputs": {"response": input_record(resp_path), "silhouette": input_record(silh_path)},
            "skeleton_s0": s0, "verdict": verdict, "parts": rows}
     write_json(os.path.join(out_dir, "priority.json"), doc, indent=1)
 

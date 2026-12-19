@@ -148,6 +148,32 @@ def test_worst_bucket_matches_classify():
         assert set(verdict) == expect, "%s: verdict %s 与读数推出的 %s 不一致" % (
             name, verdict, expect)
 
+def test_audit_mesh_scope_splits_unbound():
+    class M:
+        def __init__(self, name, bound):
+            self.type = "MESH"
+            self.name = name
+            self.modifiers = [type("Mod", (), {"type": "ARMATURE"})()] if bound else []
+    bound, unbound = b.audit_mesh_scope(
+        [M("body", True), M("skirt", False), M("WGT-ctrl", False), M("VIS-ref", False)])
+    assert bound == ["body"]
+    assert unbound == ["skirt"]
+
+
+def test_verdict_unbound_fails():
+    bad, _ = b.verdict(_st(), [], _worst(), None, {"near": []}, A, unbound=["skirt"])
+    assert "UNBOUND" in bad
+
+
+def test_semantic_cli_uses_parsed_kv_not_sys_argv():
+    opt = b.semantic_cli_options({"semantic": "1", "rules": "r.json", "out": "o.json"})
+    assert opt == {"requested": True, "rules": "r.json", "out": "o.json"}
+    assert not b.semantic_cli_options({})["requested"]
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "bind", "bind_audit.py"), encoding="utf-8").read()
+    assert 'if "--semantic" in sys.argv' not in src
+
+
 import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

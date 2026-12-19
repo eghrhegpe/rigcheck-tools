@@ -52,6 +52,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 
 try:
     import bpy
@@ -149,14 +150,20 @@ def fail_codes(pairs):
 
 
 def gate_verdict_summary(fail_pairs, warn_pairs):
-    """最终闸门汇总（纯函数）：fail 按 FAIL 前缀收；warns 收非 OK 的代号（排序去重）。
+    """最终闸门汇总（纯函数）：fail 按 FAIL 前缀收；warns 只收 WARN* 的代号（排序去重）。
 
-    每个闸门代号必须显式出现在清单里——G6t 曾经只靠 `if g6t FAIL: g6 = "FAIL"`
-    隐式合并（2026-12-19 锐评指出的口子：归因丢失、新增闸门容易漏改）。
+    SKIP 表示没跑/不适用，不是警告；把它混进 warns 会让无头发/无手/无 clip 的资产
+    每条都带一串假 WARN。每个闸门代号仍必须显式出现在清单里。
     """
     fail = fail_codes(fail_pairs)
-    warns = sorted({str(w).split()[0] for w, v in warn_pairs if v != "OK"})
+    warns = sorted({str(w).split()[0] for w, v in warn_pairs if str(v).startswith("WARN")})
     return {"fail": fail, "warns": warns}
+
+
+def engine_tmp_path(pid=None):
+    """--engine 复导用的 GLB 临时路径：带 pid，避免并行两个 gate 互相覆盖。"""
+    return os.path.join(tempfile.gettempdir(),
+                        "bind_gate_engine_%s.glb" % (os.getpid() if pid is None else pid))
 
 
 def abs_floor_verdict(verdict, worst, floor_mm, classes=("skin", "hair", "cloth")):
@@ -783,12 +790,18 @@ def main(argv=None) -> int:
     # 直接掰 DEF 得到的是「局部动、链路不动」的读数（G6 skin 2.58× 就是这么来的）；
     # 引擎看到的是烘进层级后的骨架，和 chain_gate / seam_audit / SKCHK --glb 1 同源。
     if engine:
-        tmp = "/tmp/bind_gate_engine.glb"
-        bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", export_skins=True,
-                                  export_all_influences=False, export_materials="NONE",
-                                  use_selection=False)
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath=tmp)
+        tmp = engine_tmp_path()
+        try:
+            bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", export_skins=True,
+                                      export_all_influences=False, export_materials="NONE",
+                                      use_selection=False)
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.import_scene.gltf(filepath=tmp)
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
         print("GATE ENGINE glb 复导（约束烘进层级，B-Bone 折单段）｜顶点会按 UV/法线拆分，"
               "件内绝对数不可与 blend 口径直接对比")
 
@@ -972,6 +985,12 @@ def main(argv=None) -> int:
     # 挂架 876v 整件挂一根骨盆骨是**正确**结构（原件就是分段刚挂件），G6r 却按"单骨=缺陷"计。
     # 豁免只对标签里登记的前缀生效，并带两条反断言：命中 0 件 → EMPTY-MATCH；
     # 摘掉的件必须**逐个前缀匹配**，非豁免件的分子/分母逐位不变。
+    # 真正的「原口径（不豁免）」严格读数：在任何 tags/头部/配件/远端豁免之前留档，
+    # 策略豁免只能影响 g6r，不能抹掉证据。
+    g6r_raw, raw_share, raw_parts = rigid_part_verdict(
+        rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
+        fail=float(o.get("rigid-fail", 0.10)),
+        min_part_verts=float(o.get("rigid-part-min", 8)))
     if o.get("tags"):
         from bone import bone_tags
         _td = bone_tags.load(o["tags"])
@@ -1002,11 +1021,6 @@ def main(argv=None) -> int:
     rigid_rows, dom_rows = _r_rest, _d_rest
     # 配件尺度豁免（默认 0.15H；传 0 关闭）：只拆出实际 bbox 很小的刚性挂件，
     # 保留在 G6r accessories 行里 WARN 报告，不参与按件 FAIL（见 split_rigid_accessories）。
-    # 先留一份「原口径」严格读数：配件分型是策略，不得覆盖/抹掉原口径证据。
-    g6r_raw, raw_share, raw_parts = rigid_part_verdict(
-        rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
-        fail=float(o.get("rigid-fail", 0.10)),
-        min_part_verts=float(o.get("rigid-part-min", 8)))
     acc_rows = []
     _ax = float(o.get("rigid-accessory-ext", 0.10))
     if _ax > 0 and rigid_rows:
@@ -1092,21 +1106,26 @@ def main(argv=None) -> int:
             moves.append((bn, None, 0, None, kind))
             continue
         cons = [(c, c.mute) for c in pb.constraints]
-        for c, _ in cons:
-            c.mute = True
-        muted_n += len(cons)
-        pb.rotation_mode = "XYZ"
+        old_mode = pb.rotation_mode
+        old_basis = pb.matrix_basis.copy()
         old = list(pb.rotation_euler)
-        pb.rotation_euler = (old[0] + math.radians(probe_deg), old[1], old[2])
-        bpy.context.view_layer.update()
-        dg = bpy.context.evaluated_depsgraph_get()
-        now = _eval_pts(meshes, dg)
-        mm = max((max_disp(a, b) for a, b in zip(rest, now)), default=0.0)
-        nv = sum(moved_count(a, b, min_move) for a, b in zip(rest, now))
-        pb.rotation_euler = old
-        for c, m0 in cons:
-            c.mute = m0
-        bpy.context.view_layer.update()
+        try:
+            for c, _ in cons:
+                c.mute = True
+            muted_n += len(cons)
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (old[0] + math.radians(probe_deg), old[1], old[2])
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            now = _eval_pts(meshes, dg)
+            mm = max((max_disp(a, b) for a, b in zip(rest, now)), default=0.0)
+            nv = sum(moved_count(a, b, min_move) for a, b in zip(rest, now))
+        finally:
+            pb.rotation_mode = old_mode
+            pb.matrix_basis = old_basis
+            for c, m0 in cons:
+                c.mute = m0
+            bpy.context.view_layer.update()
         moves.append((bn, mm, nv, actual, kind))
         if mm < min_move or nv < min_verts:
             dead.append(bn)
@@ -1125,6 +1144,8 @@ def main(argv=None) -> int:
         names = [g.name for g in m.vertex_groups]
         for v in m.data.vertices:
             for gr in v.groups:
+                if not (0 <= gr.group < len(names)):
+                    continue
                 nm = names[gr.group]
                 if nm in deform and gr.weight > 0:
                     tot[nm] = tot.get(nm, 0.0) + gr.weight
@@ -1469,6 +1490,8 @@ def main(argv=None) -> int:
     if o.get("json"):
         doc = {"rev": GATE_REV,
                "weights_source": wsrc,
+               "fail": fail,
+               "warns": warns,
                "thresholds": {"max_share": max_share, "min_cov": min_cov,
                               "min_move_mm": min_move, "min_moved_verts": min_verts,
                               "max_owner": max_owner,

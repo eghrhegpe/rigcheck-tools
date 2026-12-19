@@ -462,8 +462,11 @@ def _tpose(o, outdir, arm, meshes, rw, rh):
     """真 T 姿出图（原 papers/tpose_shot.py 的唯一实现）：清 basis→全静音→臂链逐根世界对齐→
     Workbench 单色灰→front/side 两视。输出名保持 tpose_<view>.png，像素与原脚本一致。"""
     from mathutils import Vector
-    views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right")).split(",") if v.strip()]
-    views = [v for v in views if v in VIEW_ANGLES] or ["front", "right"]
+    views, bad_views = VC.parse_views(o.get("views", "front,right"), default=("front", "right"))
+    if bad_views:
+        print("VIEWS 未知视角：%s（支持：%s）" % (", ".join(bad_views), ", ".join(VC.CANONICAL)),
+              file=sys.stderr)
+        return 2
     S.clear_basis(arm)
     if o.get("nomute", "0") != "1":
         S.mute_all(arm)
@@ -572,15 +575,19 @@ def main(argv=None) -> int:
         (a, b, x, 0.0, z) for a, b, x, z in preset_states(preset)]
     if o.get("states"):
         print("VIEWS  STATES 自定义 %d 条" % len(states))
-    views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right,back")).split(",") if v.strip()]
-    views = [v for v in views if v in VIEW_ANGLES] or ["front", "right", "back"]
+    views, bad_views = VC.parse_views(o.get("views", "front,right,back"),
+                                      default=("front", "right", "back"))
+    if bad_views:
+        print("VIEWS 未知视角：%s（支持：%s）" % (", ".join(bad_views), ", ".join(VC.CANONICAL)),
+              file=sys.stderr)
+        return 2
     # tpose 并入前（papers/tpose_shot.py）默认 720x900；不给 --res 时保持旧默认，
     # 否则 postbind_suite 的 T 姿图会静默换尺寸，两轮对比直接 INVALID。
     default_res = "720x900" if str(o.get("preset", "arms")) == "tpose" else "420x600"
     rw, rh = (int(x) for x in str(o.get("res", default_res)).lower().split("x"))
     heat = bool(o.get("heat"))
     thresh = float(o.get("heat-thresh", 5))
-    vmax = float(o.get("heat-max", 60))
+    vmax = float(o.get("heat-max", 0))     # 默认自动量程（与 flow_args/注释口径一致）
     quiet = "quiet" in o
 
     arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
@@ -747,9 +754,12 @@ def main(argv=None) -> int:
     for state, bones, ax, ay, az in states:
         moved = 0
         unmatched = False
+        missing_bones = []
         if bones:
+            requested = [b for b in str(bones).split("+") if b]
             dg, applied = apply_state(bones, ax, az, ay)
             unmatched = not applied
+            missing_bones = [b for b in requested if b not in applied]
             now = _pts(meshes, dg)
             if hmode == "stretch":
                 pv, maxmm, over = _stretch(topo, now, gate_mm)
@@ -814,7 +824,7 @@ def main(argv=None) -> int:
             tiles[v] = path
         doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
                             "az": az if bones else None, "read": read,
-                            "unmatched": unmatched,
+                            "unmatched": unmatched, "missing_bones": missing_bones,
                             "max_mm": (None if maxmm is None else round(float(maxmm), 1)),
                             "tiles": tiles})
         print("TILE %-10s %s" % (state, read or "rest"))
@@ -836,6 +846,10 @@ def main(argv=None) -> int:
     if _misall:
         print("PRESET_MISMATCH 全部 %d 个姿态一根骨都没匹配上——这张图不能当「全零=绑得好」读，"
               "改用 --states \"骨名:45X\"" % _n_bone, file=sys.stderr)
+    elif any(r.get("missing_bones") for r in doc["rows"]):
+        print("PRESET_PARTIAL 部分状态有骨名缺失（见 index.json 的 missing_bones）：%s"
+              % ", ".join(sorted({b for r in doc["rows"] for b in (r.get("missing_bones") or [])})),
+              file=sys.stderr)
     rows_mm = [(r.get("max_mm") or 0.0, r.get("state")) for r in doc["rows"] if r.get("bone")]
     worst_mm, worst_state = max(rows_mm) if rows_mm else (0.0, "")
     _unit = "伸长" if hmode == "stretch" else "位移"

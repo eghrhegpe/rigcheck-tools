@@ -55,21 +55,29 @@ def side_bound(mesh, mm=40.0):
     _axis = (_bl - _br).normalized()
     _mid = (_bl + _br) / 2
     xs = (base - np.array(_mid)) @ np.array(_axis)
-    for side, sgn in (("L", 1.0), ("R", -1.0)):
-        pb = arm.pose.bones.get(f"foot_ik.{side}")
-        if pb is None:
-            res[side] = dict(err="NO_IK")
-            continue
+    # 中线排除带宽按件宽比例（2%），不再硬编码 20mm（小件会把整侧都排掉）
+    span = float(np.ptp(xs)) if len(xs) else 0.0
+    eps = max(1e-5, 0.02 * span)
+    try:
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            pb = arm.pose.bones.get(f"foot_ik.{side}")
+            if pb is None:
+                res[side] = dict(err="NO_IK")
+                continue
+            reset_pose()
+            b2 = snap(mesh)
+            try:
+                pb.matrix = Matrix.Translation((0, 0, mm / 1000.0)) @ pb.matrix
+                bpy.context.view_layer.update()
+                d = np.linalg.norm(snap(mesh) - b2, axis=1) * 1000.0
+                m = (xs * sgn) > eps
+                res[side] = dict(n=int(m.sum()),
+                                 follow=round(float((d[m] > 0.5).mean()), 3) if m.any() else None,
+                                 max_mm=round(float(d[m].max()), 2) if m.any() else None)
+            finally:
+                reset_pose()          # 单侧异常也不能把脚骨留在偏移姿态污染下一候选
+    finally:
         reset_pose()
-        b2 = snap(mesh)
-        pb.matrix = Matrix.Translation((0, 0, mm / 1000.0)) @ pb.matrix
-        bpy.context.view_layer.update()
-        d = np.linalg.norm(snap(mesh) - b2, axis=1) * 1000.0
-        m = (xs * sgn) > 0.02
-        res[side] = dict(n=int(m.sum()),
-                         follow=round(float((d[m] > 0.5).mean()), 3) if m.any() else None,
-                         max_mm=round(float(d[m].max()), 2) if m.any() else None)
-    reset_pose()
     return res
 
 
@@ -78,7 +86,7 @@ with open(out_path, "w", encoding="utf-8") as fh:
     for path in [c for c in cands if c.strip()]:
         tag = os.path.basename(os.path.dirname(os.path.dirname(path))) or os.path.basename(path)
         before = {ob.name for ob in bpy.data.objects}
-        row = dict(cand=tag, file=os.path.basename(path))
+        row = dict(cand=tag, file=os.path.basename(path), path=os.path.abspath(path))
         try:
             mesh, imp = bindlab.import_candidate(path)
             row.update(norm=bindlab.normalize_to(mesh, src_mesh), **imp)
@@ -105,4 +113,14 @@ with open(out_path, "w", encoding="utf-8") as fh:
         for ob in [x for x in bpy.data.objects if x.name not in before]:
             bpy.data.objects.remove(ob, do_unlink=True)
 
+errors = [r for r in rows if r.get("err")]
+not_pass = [r for r in rows if not r.get("err")
+            and (r.get("gate") or {}).get("verdict") != "PASS"]
+summary = {"rows": len(rows), "errors": len(errors), "not_pass": len(not_pass),
+           "pass": len(rows) - len(errors) - len(not_pass)}
+print("SWEEP_SUMMARY " + json.dumps(summary, ensure_ascii=False))
 print("WROTE " + out_path)
+if not rows or len(errors) == len(rows):
+    sys.exit(2)
+if errors or not_pass:
+    sys.exit(1)

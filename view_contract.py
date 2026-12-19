@@ -33,6 +33,22 @@ def normalize_views(names) -> dict:
     return out
 
 
+def parse_views(spec, default=DEFAULT_VIEWS):
+    """逗号分隔视角串 → (合法标准名列表, 未知原名列表)。
+
+    空串给默认视图；未知视角（如拼写 frotn）必须返回 bad 由调用方拒跑，
+    不再静默回落默认三视图把「请求了却没渲」伪装成正常产物。
+    """
+    raw = [x.strip() for x in str(spec or "").split(",") if x.strip()]
+    if not raw:
+        return list(default), []
+    good, bad = [], []
+    for orig in raw:
+        n = normalize_view(orig)
+        (good if n in CANONICAL else bad).append(n if n in CANONICAL else orig)
+    return good, bad
+
+
 def order(names) -> list:
     """按标准顺序排；q34 末尾；未知名按字典序附后。"""
     ns = {normalize_view(n) for n in names}

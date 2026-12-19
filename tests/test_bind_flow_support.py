@@ -141,5 +141,95 @@ class TestGateCliArgs(unittest.TestCase):
         self.assertNotIn("--max-owner", args)
 
 
+class TestP1Convergence(unittest.TestCase):
+    def test_copy_source_snapshot_creates_00_src(self):
+        d = tempfile.mkdtemp()
+        src = os.path.join(d, "src.blend")
+        with open(src, "wb") as f:
+            f.write(b"SOURCE-BYTES")
+        work = os.path.join(d, "work")
+        got = fs.copy_source_snapshot(src, work)
+        self.assertEqual(got, os.path.join(work, "00_src.blend"))
+        with open(got, "rb") as f:
+            self.assertEqual(f.read(), b"SOURCE-BYTES")
+        with open(src, "wb") as f:
+            f.write(b"SOURCE-BYTES-2")
+        fs.copy_source_snapshot(src, work)
+        with open(got, "rb") as f:
+            self.assertEqual(f.read(), b"SOURCE-BYTES-2")
+
+    def test_contract_stage_record_has_out_and_full_sha(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "01_parts_contract.json")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write('{"rc": 0}')
+        rec = fs.contract_stage_record({"rc": 0, "verdict": "OK", "critical": [],
+                                        "new_islands": 0, "lost_islands": 0,
+                                        "rc_class": "ok"}, p)
+        self.assertEqual(rec["out"], p)
+        self.assertEqual(len(rec["sha256"]), 64)
+        self.assertEqual(rec["sha256"], fs.file_sha256(p))
+        self.assertIs(rec["report_only"], False)
+
+    def test_contract_stage_record_missing_file_sha_none(self):
+        rec = fs.contract_stage_record({"rc": 2, "verdict": "SKIP", "critical": [],
+                                        "new_islands": 0, "lost_islands": 0,
+                                        "rc_class": "error"}, "/no/such/x.json")
+        self.assertIsNone(rec["sha256"])
+        self.assertEqual(rec["out"], "/no/such/x.json")
+
+    def test_head_follow_without_property_is_recorded_not_silent(self):
+        d = fs.head_follow_decision(None, False, False)
+        self.assertTrue(d["ok"])
+        self.assertFalse(d["applied"])
+        self.assertEqual(d["value"], 1.0)
+        d2 = fs.head_follow_decision("0.5", False, False)
+        self.assertFalse(d2["ok"])
+        self.assertIn("torso", d2.get("error", ""))
+        d3 = fs.head_follow_decision("0.5", True, True)
+        self.assertTrue(d3["ok"] and d3["applied"])
+        self.assertEqual(d3["value"], 0.5)
+        self.assertFalse(fs.head_follow_decision("nan", True, True)["ok"])
+
+    def test_old_rc_preserves_input_error_two(self):
+        self.assertEqual(fs.old_rc_of(2, 0, False, 0), 2)
+        self.assertEqual(fs.old_rc_of(0, 2, False, 0), 2)
+        self.assertEqual(fs.old_rc_of(1, 0, False, 0), 3)
+        self.assertEqual(fs.old_rc_of(0, 1, False, 0), 4)
+
+    def test_archive_canonical_preserves_old_and_supersedes_stage(self):
+        d = tempfile.mkdtemp()
+        canonical = os.path.join(d, "03_audit.json")
+        with open(canonical, "w", encoding="utf-8") as f:
+            f.write("OLD")
+        stages = [{"stage": "audit", "out": canonical, "sha256": "x"}]
+        arch = fs.archive_canonical(canonical, "g6_smooth", stages)
+        self.assertEqual(arch, os.path.join(d, "03_audit_pre_g6_smooth.json"))
+        self.assertEqual(open(arch, encoding="utf-8").read(), "OLD")
+        self.assertEqual(stages[0]["out"], arch)
+        self.assertEqual(stages[0]["sha256"], fs.file_sha256(arch))
+        self.assertEqual(stages[0]["superseded_by"], canonical)
+
+    def test_bind_flow_wires_canonical_helpers(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "bind", "bind_flow.py"), encoding="utf-8").read()
+        self.assertIn("copy_source_snapshot", src)
+        self.assertIn("contract_stage_record", src)
+        self.assertIn("head_follow_decision", src)
+        self.assertIn("archive_canonical", src)
+        self.assertIn("publish_file", src)
+
+    def test_publish_file_replaces_canonical_atomically(self):
+        d = tempfile.mkdtemp()
+        src = os.path.join(d, "02_reheat_g6_smooth.blend")
+        canonical = os.path.join(d, "02_reheat.blend")
+        open(src, "wb").write(b"NEW")
+        open(canonical, "wb").write(b"OLD")
+        sha = fs.publish_file(src, canonical)
+        self.assertEqual(open(canonical, "rb").read(), b"NEW")
+        self.assertEqual(sha, fs.file_sha256(canonical))
+        self.assertEqual([x for x in os.listdir(d) if x.endswith(".tmp")], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

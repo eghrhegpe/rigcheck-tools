@@ -372,8 +372,36 @@ def xtalk_hits(xtalk, a):
     return out
 
 
-def verdict(st, hits, worst, hair, cls, a, strict=False):
+def audit_mesh_scope(meshes):
+    """体检网格范围（纯函数）：返回 (绑定件名, 未绑定件名)。
+
+    只收有 Armature modifier 的网格会让「丢修改器」的件从权重和/串扰/拉伸里整体消失；
+    未绑定件必须单列并进 UNBOUND 判词（WGT-/VIS- 辅助件除外）。
+    """
+    bound, unbound = [], []
+    for ob in meshes:
+        if getattr(ob, "type", None) != "MESH":
+            continue
+        nm = getattr(ob, "name", "") or ""
+        mods = getattr(ob, "modifiers", None) or ()
+        if any(getattr(md, "type", None) == "ARMATURE" for md in mods):
+            bound.append(nm)
+        elif not nm.startswith(("WGT-", "VIS-")):
+            unbound.append(nm)
+    return bound, sorted(unbound)
+
+
+def semantic_cli_options(o):
+    """`--semantic` 分支参数唯一解析入口：只看 parse_kv_argv 的结果，不读 sys.argv。"""
+    flag = str(o.get("semantic", "")).strip().lower()
+    return {"requested": flag not in ("", "0", "false", "no", "off"),
+            "rules": o.get("rules"), "out": o.get("out")}
+
+
+def verdict(st, hits, worst, hair, cls, a, strict=False, unbound=None):
     bad, warn = [], []
+    if unbound:
+        bad.append("UNBOUND")
     if st["lt_090"] > a["sum"]:
         bad.append("WEIGHT_SUM")
     if hits:
@@ -485,33 +513,33 @@ def main(argv=None) -> int:
          "sum": float(o.get("sum", rp.ACCEPT_SUM_UNDER)),
          "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
     arm = riglib.pick_armature() or wr._pick_arm()
-    meshes = [m for m in bpy.context.view_layer.objects
-              if m.type == "MESH" and any(md.type == "ARMATURE" for md in m.modifiers)]
+    _all_meshes = [m for m in bpy.context.view_layer.objects if m.type == "MESH"]
+    _bound_names, unbound = audit_mesh_scope(_all_meshes)
+    _bound_set = set(_bound_names)
+    meshes = [m for m in _all_meshes if m.name in _bound_set]
     if arm is None or not meshes:
         print("NO_ARMATURE_WITH_MESH")
         return 2
+    if unbound:
+        print("AUDIT 未绑定网格（无 Armature modifier）：" + ", ".join(unbound))
     try:
         riglib.fk_mode(arm)
     except Exception as e:                     # 非 rigify 骨不需要切
         print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
     _flush()
 
-    if "--semantic" in sys.argv:
+    _sem_opt = semantic_cli_options(o)
+    if _sem_opt["requested"]:
         global CUFF_Z, CUFF_X, SEMANTIC
         import assetrules
-        _rp = sys.argv[sys.argv.index("--rules") + 1] if "--rules" in sys.argv else None
-        _r = assetrules.load(_rp)
+        _r = assetrules.load(_sem_opt["rules"])
         if _r:
             SEMANTIC = _r["semantic"]
             _c = _r["regions"]["cuff"]
             CUFF_Z, CUFF_X = tuple(_c["z"]), _c["abs_x"]
-        import json as _json
         sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
-        _o = None
-        if "--out" in sys.argv and sys.argv.index("--out") + 1 < len(sys.argv):
-            _o = sys.argv[sys.argv.index("--out") + 1]
         import reportlib
-        reportlib.emit("BIND_AUDIT", sem, _o, limit=None)
+        reportlib.emit("BIND_AUDIT", sem, _sem_opt["out"], limit=None)
         return 0 if sem["verdict"] == "OK" else 2
 
     print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "
@@ -570,7 +598,7 @@ def main(argv=None) -> int:
             print("VERDICT REFUSED 姿态表一根骨都对不上/全线空转，0.0mm 只是没动，不是没事")
             return 2
 
-    bad, warn = verdict(st, hits, worst, hair, cls, a, strict)
+    bad, warn = verdict(st, hits, worst, hair, cls, a, strict, unbound=unbound)
     if NOOP:
         warn.append("POSE_NOOP(%d/%d)" % (len({n[0] for n in NOOP}), len(TESTS)))
     if leaks["verts"] >= a["leak_min"]:
@@ -584,6 +612,7 @@ def main(argv=None) -> int:
            "pose_noop": [{"bone": n[0], "real": n[1], "move_mm": n[2]} for n in NOOP],
            "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
            "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
+           "unbound_meshes": unbound,
            "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
     if o.get("out"):
         # 非有限 float（如退化短边 L0=0 的 stretch 比值 inf）→ null：严格 JSON 落盘不许炸

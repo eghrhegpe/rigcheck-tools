@@ -318,6 +318,12 @@ check("G6abs 混合类有一类超线就 FAIL",
 check("G6abs OK 不动", bg.abs_floor_verdict("OK", _w(1.0), 8.0) == "OK")
 
 # G6 探针预设（ADR §二十.65 十三）：默认两骨不变，core/wide 才覆盖腿与腰
+_sum4 = _bg.gate_verdict_summary((("G9", "SKIP"),),
+                                 (("G9", "SKIP"), ("G10", "SKIP"), ("G6", "WARN SKIN")))
+check("SKIP 不进 warns，WARN 才进", _sum4["warns"] == ["G6"], str(_sum4))
+check("G3/G6 并发临时文件名按 pid 隔离",
+      _bg.engine_tmp_path(111) != _bg.engine_tmp_path(222)
+      and "111" in _bg.engine_tmp_path(111) and _bg.engine_tmp_path(111).endswith(".glb"))
 check("G6 默认探针预设覆盖四肢与腰（wide）",
       bg.DEFAULT_DEFORM_BONES == "wide" and len(bg.expand_probes(bg.DEFAULT_DEFORM_BONES)) == 10)
 check("探针预设 arm 两骨", bg.expand_probes("arm") == ["DEF-upper_arm.L", "DEF-upper_arm.R"])

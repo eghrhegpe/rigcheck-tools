@@ -8,7 +8,9 @@
   - `old_rc_of`   最终退出码聚合：闸门(4) > 审计(3) > 视图(3) > 0；
   - `versioned_path`  自愈阶段产物不覆盖旧文件（manifest 里每个 sha 都对应一份可复现产物）。
 """
+import math
 import os
+import shutil
 import sys
 
 from proc_io import read_json
@@ -46,13 +48,14 @@ def report_rc(rc, doc):
 
 
 def old_rc_of(rc, grc, views_enabled, vrc):
-    """最终退出码（未启用严格六档时）：闸门(4) > 审计(3) > 视图(3) > 0。"""
+    """最终退出码（未启用严格六档时）：闸门(4) > 审计(3) > 视图(3) > 0；
+    任一阶段 rc=2（输入/用法错误）保留为 2，不再被压成资产失败 3/4。"""
     if grc != 0:
-        return 4
+        return 2 if grc == 2 else 4
     if rc != 0:
-        return 3
+        return 2 if rc == 2 else 3
     if views_enabled and vrc != 0:
-        return 3
+        return 2 if vrc == 2 else 3
     return 0
 
 
@@ -94,6 +97,108 @@ def gate_cli_args(o, gate_json):
         if v is not None and str(v) != "":
             args += ["--" + k, str(v)]
     return args
+
+
+def copy_source_snapshot(src, work):
+    """把整模复制到 `<work>/00_src.blend`（split_contract --src 的自带零面积面基线）。
+
+    不复制的话 bind_flow 传的 00_src.blend 根本不存在，split_contract 的 `isfile` 判断
+    会让源/切件归因整段静默失效。原子替换，复用 work 目录时不会留半截文件。
+    """
+    dst = os.path.join(work, "00_src.blend")
+    os.makedirs(work, exist_ok=True)
+    if os.path.exists(dst):
+        try:
+            if os.path.samefile(src, dst):
+                return dst
+        except OSError:
+            pass
+    tmp = f"{dst}.{os.getpid()}.tmp"
+    try:
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return dst
+
+
+def contract_stage_record(gate, gate_json):
+    """拆件出口契约的阶段记录：与其它 stage 同 schema（out + 完整 sha256）。"""
+    return {"stage": "split_contract", "tool": "split_contract.py",
+            "report_only": False, "block": "zero_area,transforms,material",
+            "rc": gate.get("rc"), "json": gate_json,
+            "out": gate_json,
+            "sha256": file_sha256(gate_json) if os.path.isfile(gate_json) else None,
+            "critical": gate.get("critical"), "new_islands": gate.get("new_islands"),
+            "lost_islands": gate.get("lost_islands"), "rc_class": gate.get("rc_class")}
+
+
+def head_follow_decision(requested, has_bone, has_prop):
+    """解析 --head-follow：有 torso[head_follow] 就写；缺属性时 1.0 记录未施加，
+    非 1.0 明确报错（不能静默降级成默认值假装生效）。"""
+    try:
+        hf = float(1.0 if requested is None else requested)
+    except (TypeError, ValueError):
+        return {"ok": False, "value": None, "applied": False,
+                "error": "head-follow 不是数字：%r" % (requested,)}
+    if not math.isfinite(hf):
+        return {"ok": False, "value": hf, "applied": False,
+                "error": "head-follow 必须是有限数：%r" % (requested,)}
+    if has_bone and has_prop:
+        return {"ok": True, "value": hf, "applied": True, "reason": ""}
+    if hf != 1.0:
+        return {"ok": False, "value": hf, "applied": False,
+                "error": "骨架没有 torso[head_follow] 属性，无法施加 --head-follow=%g" % hf}
+    return {"ok": True, "value": hf, "applied": False,
+            "reason": "骨架没有 torso[head_follow] 属性（默认 1.0，无需写入）"}
+
+
+def archive_canonical(path, tag, stages):
+    """覆盖标准产物前留档：把旧内容复制到 `<name>_pre_<tag><ext>`，并把 manifest 里
+    指向标准路径的最近一条 stage 改成指向留档（sha 同步重算、标 superseded_by）。
+    这样「标准路径永远是最新」与「旧 stage 的 sha 永远可复现」同时成立。
+    """
+    if not os.path.isfile(path):
+        return None
+    arch = versioned_path(path, "pre_" + tag)
+    tmp = f"{arch}.{os.getpid()}.tmp"
+    try:
+        shutil.copyfile(path, tmp)
+        os.replace(tmp, arch)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    for rec in reversed(stages):
+        if rec.get("out") == path:
+            rec["out"] = arch
+            rec["sha256"] = file_sha256(arch)
+            rec["superseded_by"] = path
+            break
+    return arch
+
+
+def publish_file(src, canonical):
+    """把已产出的版本化文件原子发布到标准路径，返回标准路径的完整 sha256。"""
+    parent = os.path.dirname(os.path.abspath(canonical))
+    os.makedirs(parent, exist_ok=True)
+    tmp = f"{canonical}.{os.getpid()}.tmp"
+    try:
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, canonical)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return file_sha256(canonical)
 
 
 def versioned_path(path, tag):

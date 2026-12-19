@@ -5,8 +5,9 @@
                                                         [--deg 10] [--tol-mm 2] [--max-bad-ratio 0.05]
 
 两类判据（互补，覆盖「看一层漏一层」）：
-  1. NO_BIND：摆一根骨后，由矩阵变化识别**受影响骨链**；若某件有 >50 个顶点权重挂在这条链上，
-     整件位移却 ≈0 → 该件没绑定（modifier 丢失 / 骨名对不上）。这一条能抓 a2 那种「全 0 假通过」。
+  1. NO_BIND：摆一根骨后，由矩阵变化识别**受影响骨链**；若某件有 ≥50 个顶点（MIN_EXPECT）
+     权重挂在这条链上，整件位移却 ≈0 → 该件没绑定（modifier 丢失 / 骨名对不上）。
+     少于 50 顶点的小件不参与 NO_BIND（避免零碎饰件噪声）。这一条能抓 a2 那种「全 0 假通过」。
   2. CONTRACT：逐顶点解析预测 pred = Σ w_i · (M_i^pose · M_rest,i^-1) · p，与 depsgraph 实测比。
      预测≠实测（> tol）→ 权重语义与形变不一致（死骨、约束架空、归属错）。
 
@@ -212,9 +213,7 @@ def _run_impl(rig, meshes, bone, deg, tol_mm, min_move_mm, max_bad_ratio):
     }
 
 
-import re as _re
 from core.scene_boot import pick_largest_armature  # noqa: E402
-_CAND_RE = _re.compile(r"(_fk|_ik|_tweak|_parent|_master|^head|^neck|^spine_fk|^tweak_spine)")
 _SKIP_PRE = ("DEF-", "ORG-", "MCH-", "VIS-", "WGT-", "VIS_")
 
 
@@ -228,13 +227,21 @@ def _used_deform(rig, meshes):
     return {n for n in used if n in rig.data.bones and rig.data.bones[n].use_deform}
 
 
+def coverage_candidates(names):
+    """控制骨候选（纯函数）：排除 DEF-/ORG-/MCH-/VIS-/WGT- 等实现骨，其余全试。
+
+    旧实现只认 `_fk|_ik|...` 正则名，root/torso/chest/pelvis 等自定义控制器永远不试，
+    驱动这些控制骨的形变骨会被误判 uncovered（false FAIL）。
+    """
+    return [n for n in names if not str(n).startswith(_SKIP_PRE)]
+
+
 def run_coverage(rig, meshes, deg=10.0):
-    """覆盖矩阵：每根能用到的形变骨，是否至少有一根控制骨能真正驱动它。"""
+    """覆盖矩阵：每根能用到的形变骨，是否至少有一根非实现骨能真正驱动它。"""
     import math
     deform = {b.name for b in rig.data.bones if b.use_deform}
     used = _used_deform(rig, meshes)
-    cands = [b.name for b in rig.data.bones
-             if not b.name.startswith(_SKIP_PRE) and _CAND_RE.search(b.name)]
+    cands = coverage_candidates([b.name for b in rig.data.bones])
     ikbak = {}
     for pb in rig.pose.bones:
         if 'IK_FK' in pb.keys():
@@ -288,6 +295,13 @@ def batch_verdict(results):
     return "OK"
 
 
+def batch_coverage_counts(results):
+    """批量覆盖计数（纯函数）：covered 只数有效探针（OK/FAIL_*），不把 SKIP/UNTESTED 混进去。"""
+    eff = effective_results(results)
+    return {"covered": len(eff), "with_bone": len(functional_all(results)),
+            "skipped": len(results) - len(eff)}
+
+
 def run_batch(rig, meshes, bones=DEFAULT_BONES, deg=10.0, **kw):
     results = []
     for b in bones:
@@ -298,13 +312,15 @@ def run_batch(rig, meshes, bones=DEFAULT_BONES, deg=10.0, **kw):
         results.append(r)
     _reset(rig)
     fails = [r for r in results if str(r.get("verdict", "")).startswith("FAIL")]
-    effective = effective_results(results)
+    cnt = batch_coverage_counts(results)
     return {
         "verdict": batch_verdict(results),
         "fails": [{"bone": r["bone"], "verdict": r["verdict"]} for r in fails],
         "bones": results,
-        "covered": len(functional_all(results)),
-        "covered_effective": len(effective),
+        "covered": cnt["covered"],
+        "covered_with_bone": cnt["with_bone"],
+        "covered_effective": cnt["covered"],
+        "skipped": cnt["skipped"],
         "no_deform_channels": [r["bone"] for r in results if r.get("verdict") == "SKIP_NO_DEFORM"],
     }
 

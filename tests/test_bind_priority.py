@@ -67,6 +67,40 @@ class TestVerdictOf(unittest.TestCase):
                          "PRIORITY_NEEDS_SPLIT")
 
 
+class TestP1Convergence(unittest.TestCase):
+    def test_silhouette_without_iou_is_untested_not_blocked(self):
+        s0 = bp.s0_of({"threshold": 0.95})
+        self.assertEqual(bp.verdict_of([_row()], s0), "PRIORITY_UNTESTED")
+        self.assertEqual(bp.s0_label_of(s0), "UNTESTED")
+        self.assertEqual(bp.s0_label_of({}), "NO_SILH")
+        self.assertEqual(bp.s0_label_of(S0_BAD), "BLOCKED")
+        self.assertEqual(bp.s0_label_of(S0_OK), "OK")
+
+    def test_untested_does_not_hide_tier_fail(self):
+        s0 = bp.s0_of({"threshold": 0.95})
+        self.assertEqual(bp.verdict_of([_row(flags=["OWNER_OFF"])], s0), "PRIORITY_FAIL")
+
+    def test_tier_uses_vertex_count(self):
+        self.assertEqual(bp.tier_of("mystery_tiny", 12), "P4")
+        self.assertEqual(bp.tier_of("arm_ornament", 80), "P3")
+        self.assertEqual(bp.tier_of("flower_01", 100), "P3")
+        self.assertEqual(bp.tier_of("arm_skin", 400), "P0")
+
+    def test_optional_input_missing_raises(self):
+        self.assertEqual(bp.load_optional_input("", lambda p: {}), {})
+        with self.assertRaises(FileNotFoundError):
+            bp.load_optional_input("/no/such/response.json", lambda p: {})
+
+    def test_input_record_full_sha(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"abc"); f.flush()
+            rec = bp.input_record(f.name)
+            self.assertEqual(len(rec["sha256"]), 64)
+            self.assertEqual(rec["path"], os.path.abspath(f.name))
+        self.assertIsNone(bp.input_record(""))
+
+
 class TestS0Of(unittest.TestCase):
     def test_no_silh(self):
         self.assertEqual(bp.s0_of({}), {})

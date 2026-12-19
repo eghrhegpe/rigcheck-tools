@@ -281,29 +281,37 @@ def main(argv=None) -> int:
                                    "out": parts_path, "sha256": _sha256(parts_path)})
         print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
 
-        # ── 段 1.2：拆件出口契约（L0 五项 + 两条诊断，只报告不阻断）──
+        # ── 段 1.2：拆件出口契约（L0 五项 critical 阻断；两条诊断只报告）──
         # 成品态多是合并单体、区分力全在拆件态；这里挂上才有读数。docs/1137
+        # --src 必须指向真实存在的源快照 00_src.blend，否则「零面积面是源自带还是切件产生」归因失效。
         gate_json = os.path.join(work, "01_parts_contract.json")
-        gate = _run_split_contract(parts_path, gate_json, src=os.path.join(work, "00_src.blend"))
-        manifest["stages"].append({"stage": "split_contract", "tool": "split_contract.py",
-                                   "report_only": False, "block": "zero_area,transforms,material",
-                                   "rc": gate["rc"], "json": gate_json,
-                                   "critical": gate["critical"], "new_islands": gate["new_islands"],
-                                   "lost_islands": gate["lost_islands"],
-                                   "rc_class": gate["rc_class"]})
+        try:
+            contract_src = fs.copy_source_snapshot(src_path, work)
+        except OSError as e:
+            print(f"FLOW 源快照 00_src.blend 失败：{type(e).__name__}: {e}", file=sys.stderr)
+            return _flow_exit(2, "input_error", "split-contract-src")
+        gate = _run_split_contract(parts_path, gate_json, src=contract_src)
+        manifest["stages"].append(fs.contract_stage_record(gate, gate_json))
         print(f"FLOW split_contract -> {gate['verdict']} rc={gate['rc']}")
         if gate["rc"] != 0:
             print(f"FLOW split_contract 阻断：critical={gate['critical']}，拒绝进绑定", file=sys.stderr)
             return _flow_exit(1, vm.from_gate(gate["rc"], gate["verdict"]), "split_contract")
 
-    # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死）──
-    hf = float(o.get("head-follow", 1.0))
-    if arm.pose.bones.get("torso") and "head_follow" in arm.pose.bones["torso"]:
-        arm.pose.bones["torso"]["head_follow"] = hf
-        manifest["head_follow"] = hf
-        print(f"FLOW head_follow = {hf}")
-    elif hf != 1.0:
-        print("WARN 没有 torso[head_follow] 属性，跳过", file=sys.stderr)
+    # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死；缺属性不许静默降级）──
+    _hf_pb = arm.pose.bones.get("torso")
+    _hf_dec = fs.head_follow_decision(o.get("head-follow"), _hf_pb is not None,
+                                      _hf_pb is not None and "head_follow" in _hf_pb)
+    if not _hf_dec["ok"]:
+        print(f"FLOW head_follow 失败：{_hf_dec.get('error')}", file=sys.stderr)
+        return _flow_exit(2, "input_error", "head-follow")
+    manifest["head_follow"] = _hf_dec["value"]
+    manifest["head_follow_applied"] = _hf_dec["applied"]
+    if _hf_dec["applied"]:
+        _hf_pb["head_follow"] = _hf_dec["value"]
+        print(f"FLOW head_follow = {_hf_dec['value']}")
+    else:
+        manifest["head_follow_note"] = _hf_dec["reason"]
+        print(f"FLOW head_follow = {_hf_dec['value']}（未写入：{_hf_dec['reason']}）")
 
     # ── 段 1.8：可选 —— 丢掉 rigify，按网格重建 DEF-only 手臂（docs/1003 §十六之二）──
     if o.get("defrig"):
@@ -371,11 +379,13 @@ def main(argv=None) -> int:
         if rc != 0:
             print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)
             return _flow_exit(rc, vm.from_gate(rc, "rigid"), "rigid")
-        reheat_path = _out
+        _prev = fs.archive_canonical(reheat_path, "rigid", manifest["stages"])
+        _pub = fs.publish_file(_out, reheat_path)
         manifest["stages"].append({"stage": "rigid", "tool_rev": ws.SMOOTH_REV,
                                    "params": {"rigid": rigid_spec},
-                                   "out": reheat_path, "sha256": _sha256(reheat_path)})
-        print(f"FLOW rigid -> {reheat_path} sha={_sha256(reheat_path)}")
+                                   "out": reheat_path, "artifact": _out, "previous": _prev,
+                                   "sha256": _pub})
+        print(f"FLOW rigid -> {reheat_path} sha={_pub}")
 
     # ── 段 2.6：锁骨修正（`--clav`）──
     # `DEF-shoulder` 出厂 head 在脖子上（z 0.958，比肩关节高 22cm），heat 把前襟肩部
@@ -393,12 +403,14 @@ def main(argv=None) -> int:
         if rc != 0:
             print(f"FLOW clav 失败 rc={rc}", file=sys.stderr)
             return _flow_exit(rc, vm.from_gate(rc, "clav"), "clav")
-        reheat_path = _out
+        _prev = fs.archive_canonical(reheat_path, "clav", manifest["stages"])
+        _pub = fs.publish_file(_out, reheat_path)
         manifest["stages"].append({"stage": "clav", "tool_rev": cy.CLAV_REV,
                                    "params": {"pieces": str(o.get("clav-pieces", "cloth_top_01")),
                                               "share": float(o.get("clav-share", 0.55))},
-                                   "out": reheat_path, "sha256": _sha256(reheat_path)})
-        print(f"FLOW clav -> {reheat_path} sha={_sha256(reheat_path)}")
+                                   "out": reheat_path, "artifact": _out, "previous": _prev,
+                                   "sha256": _pub})
+        print(f"FLOW clav -> {reheat_path} sha={_pub}")
 
     # ── 段 2.9：形变契约（docs/1173）权重说该走多远，实测必须走多远 ──
     import bind_contract as bc, assetrules
@@ -451,25 +463,26 @@ def main(argv=None) -> int:
                                "sha256": _sha256(gate_path) if gate else None})
 
     def _rerun_after_heal(tag):
-        """自愈后重跑 audit + gate：报告写版本化路径，旧阶段 sha 保持可复现；rc/grc/rep 同步更新。"""
+        """自愈后重跑 audit + gate：先留档旧标准报告（旧 stage 改指留档，sha 仍可复现），
+        新报告写回标准路径 03_audit.json / 04_gate.json，下游读标准名永远是最终判词。"""
         nonlocal rc, grc, rep
-        a2 = fs.versioned_path(audit_path, tag)
-        aargs2 = [a2 if x == audit_path else x for x in args]
-        rc, rep = fs.run_report(bind_audit.main, aargs2, a2)
+        a_prev = fs.archive_canonical(audit_path, tag, manifest["stages"])
+        rc, rep = fs.run_report(bind_audit.main, args, audit_path)
         rc = fs.report_rc(rc, rep)
         if rep is not None:
             manifest["verdict"] = rep.get("verdict")
             manifest["thresholds"] = rep.get("thresholds")
         manifest["stages"].append({"stage": "audit_after_" + tag,
                                    "tool_rev": bind_audit.BIND_AUDIT_REV,
-                                   "out": a2, "sha256": _sha256(a2) if rep is not None else None})
-        g2 = fs.versioned_path(gate_path, tag)
-        gargs2 = [g2 if x == gate_path else x for x in gargs]
-        grc2, gdoc = fs.run_report(bind_gate.main, gargs2, g2)
+                                   "out": audit_path, "previous": a_prev,
+                                   "sha256": _sha256(audit_path) if rep is not None else None})
+        g_prev = fs.archive_canonical(gate_path, tag, manifest["stages"])
+        grc2, gdoc = fs.run_report(bind_gate.main, gargs, gate_path)
         grc = fs.report_rc(grc2, gdoc)
         manifest["stages"].append({"stage": "gate_after_" + tag,
                                    "tool_rev": bind_gate.GATE_REV,
-                                   "out": g2, "sha256": _sha256(g2) if gdoc is not None else None})
+                                   "out": gate_path, "previous": g_prev,
+                                   "sha256": _sha256(gate_path) if gdoc is not None else None})
         manifest["gate"] = (gdoc or {}).get("verdict")
         return gdoc or {}
     # ── 段 3.7：G6 皮肤拉伸自愈（整件平滑，最多 1 轮）──
@@ -492,12 +505,14 @@ def main(argv=None) -> int:
                  "--lam", str(o.get("smooth-lam", 0.5)), "--out", _out_s]
         rc_s = ws2.main(sargs)
         if rc_s == 0:
-            reheat_path = _out_s
+            _prev = fs.archive_canonical(reheat_path, "g6_smooth", manifest["stages"])
+            _pub = fs.publish_file(_out_s, reheat_path)
             manifest["stages"].append({"stage": "g6_smooth", "tool_rev": ws2.SMOOTH_REV,
                                        "params": {"pieces": _bad_skin, "whole": True,
                                                   "iters": int(o.get("smooth-iters", 16)),
                                                   "lam": float(o.get("smooth-lam", 0.5))},
-                                       "out": reheat_path, "sha256": _sha256(reheat_path)})
+                                       "out": reheat_path, "artifact": _out_s,
+                                       "previous": _prev, "sha256": _pub})
             print(f"FLOW g6_smooth {','.join(_bad_skin)}（{o.get('smooth-iters', 16)} 轮）")
             gate = _rerun_after_heal("g6_smooth")
             print(f"FLOW gate(修后) {gate.get('verdict')}｜g6 {((gate.get('g6') or {}).get('verdict'))}")
@@ -517,15 +532,18 @@ def main(argv=None) -> int:
                  "--out", _out_s]
         rc_s = ws3.main(sargs)
         if rc_s == 0:
-            reheat_path = _out_s
+            _prev = fs.archive_canonical(reheat_path, "g6t_smooth", manifest["stages"])
+            _pub = fs.publish_file(_out_s, reheat_path)
             manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
                                        "params": {"pieces": [str(_g6t_worst)], "whole": True,
                                                   "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
                                        "before": _g6t_before,
-                                       "out": reheat_path, "sha256": _sha256(reheat_path)})
+                                       "out": reheat_path, "artifact": _out_s,
+                                       "previous": _prev, "sha256": _pub})
             print(f"FLOW g6t_smooth {_g6t_worst}（{_t_it} 轮）")
             gate = _rerun_after_heal("g6t_smooth")
     manifest["gate"] = gate.get("verdict")
+    manifest["reports"] = {"audit": audit_path, "gate": gate_path}
     if os.path.isfile(reheat_path):
         manifest["final_blend"] = {"path": reheat_path, "sha256": _sha256(reheat_path)}
     print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
