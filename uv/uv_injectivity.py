@@ -159,7 +159,7 @@ def _sat_axes(flat):
     return out
 
 
-def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
+def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000, second_tol=None):
     """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
 
     性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
@@ -171,6 +171,8 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     """
     n = len(tris)
     if n < 2:
+        if second_tol is not None:
+            return [], [], collections.Counter(), [], 0.0, collections.Counter()
         return [], 0.0, collections.Counter()
     from uv_overlap import clip_area_pre, clip_prep
     faces_l = [int(t['face']) for t in tris]
@@ -194,6 +196,11 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
         boxes.append((x0, x1, y0, y1))
         area2.append((f[2] - f[0]) * (f[5] - f[1]) - (f[3] - f[1]) * (f[4] - f[0]))
     eligible = [0.5 * abs(a2) > area_tol for a2 in area2]
+    dual = second_tol is not None
+    tol2 = float(second_tol) if dual else None
+    if dual and tol2 < area_tol:
+        raise ValueError('second_tol must be >= area_tol')
+    eligible2 = [0.5 * abs(a2) > tol2 for a2 in area2] if dual else None
     sat_l = [_sat_axes(f) if eligible[i] else None for i, f in enumerate(flat_l)]
     x1s = [b[1] for b in boxes]
     order = sorted([i for i in range(n) if eligible[i]],
@@ -203,6 +210,8 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     pair_area_sum = 0.0
     byface = collections.Counter()
     npairs = 0
+    if dual:
+        pairs2 = []; pair_area_sum2 = 0.0; byface2 = collections.Counter(); npairs2 = 0
     # 自适应宽相：bbox 均匀（无跨 >64 格大三角）时用二维均匀网格收候选，否则回退原 sweep-line。
     # 两条路径候选都按「已插入秩升序」遍历并做同一套 bbox/SAT/clip 判定，保证 pairs 顺序与面积逐值一致。
     m = len(order)
@@ -260,6 +269,13 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
                         lst.append(r)
         if probe_cand > 64 * pk:
             grid_ok = False
+    if grid_ok:
+        # 网格 key 用单个整数（cx*stride+cy）+ 标记数组去重，避开每对/每 i 的 tuple 哈希与 set 分配
+        mincy = min(sp[2] for sp in spans)
+        maxcy = max(sp[3] for sp in spans)
+        stride = maxcy - mincy + 1
+        seen_marks = [0] * m
+        grid_tok = 0
     for r, i in enumerate(order):
         x0, x1, y0, y1 = boxes[i]
         fi = flat_l[i]; sat_i = sat_l[i]
@@ -267,14 +283,16 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
         if grid_ok:
             qx0 = int((x0 - eps) // cell); qx1 = int((x1 + eps) // cell)
             qy0 = int((y0 - eps) // cell); qy1 = int((y1 + eps) // cell)
-            seen = set(); cands = []
+            grid_tok += 1
+            cands = []
             for cx in range(qx0, qx1 + 1):
+                base = cx * stride
                 for cy in range(qy0, qy1 + 1):
-                    lst = cells.get((cx, cy))
+                    lst = cells.get(base + cy)
                     if lst:
                         for jr in lst:
-                            if jr not in seen:
-                                seen.add(jr); cands.append(jr)
+                            if seen_marks[jr] != grid_tok:
+                                seen_marks[jr] = grid_tok; cands.append(jr)
             if len(cands) > 1:
                 cands.sort()
             cand_iter = cands
@@ -283,6 +301,8 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
             active = [j for j in active if x1s[j] >= x0 - eps]
             cand_iter = active
         clip_pre_i = None
+        act1 = True
+        act2 = bool(dual and eligible2[i])
         for jr in cand_iter:
             j = order[jr] if grid_ok else jr
             bx0, bx1, by0, by1 = boxes[j]
@@ -327,18 +347,39 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
             ar = float(clip_area_pre(fj, clip_pre_i))
             if ar <= area_tol:
                 continue
-            pairs.append((j, i, ar))
-            pair_area_sum += ar
-            byface[faces_l[j]] += 1
-            byface[faces_l[i]] += 1
-            npairs += 1
-            if npairs >= max_pairs:
-                break
+            if not dual:
+                pairs.append((j, i, ar))
+                pair_area_sum += ar
+                byface[faces_l[j]] += 1
+                byface[faces_l[i]] += 1
+                npairs += 1
+                if npairs >= max_pairs:
+                    break
+            else:
+                if act1:
+                    pairs.append((j, i, ar))
+                    pair_area_sum += ar
+                    byface[faces_l[j]] += 1
+                    byface[faces_l[i]] += 1
+                    npairs += 1
+                    if npairs >= max_pairs:
+                        act1 = False
+                if act2 and eligible2[j] and ar > tol2:
+                    pairs2.append((j, i, ar))
+                    pair_area_sum2 += ar
+                    byface2[faces_l[j]] += 1
+                    byface2[faces_l[i]] += 1
+                    npairs2 += 1
+                    if npairs2 >= max_pairs:
+                        act2 = False
+                if not act1 and not act2:
+                    break
         if grid_ok:
             cx0, cx1, cy0, cy1 = spans[r]
             for cx in range(cx0, cx1 + 1):
+                base = cx * stride
                 for cy in range(cy0, cy1 + 1):
-                    key = (cx, cy)
+                    key = base + cy
                     lst = cells.get(key)
                     if lst is None:
                         cells[key] = [r]
@@ -346,6 +387,8 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
                         lst.append(r)
         else:
             active.append(i)
+    if dual:
+        return pairs, pair_area_sum, byface, pairs2, pair_area_sum2, byface2
     return pairs, pair_area_sum, byface
 
 

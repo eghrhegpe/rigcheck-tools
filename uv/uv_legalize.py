@@ -580,6 +580,24 @@ def _scan_pairs(VT, F, FT, groups, scan_tol, eps=1e-12, max_pairs=200000):
                 truncated=bool(len(pairs) >= int(max_pairs)), scan_tol=scan_tol)
 
 
+def _scan_pairs_dual(VT, F, FT, groups, scan_tol, area_tol, eps=1e-12, max_pairs=200000):
+    """一趟扫描同时得到 scan_tol（低门槛）与 area_tol（whole 门槛）两份全图对；口径与分别调
+    _scan_pairs 逐项一致（各自 max_pairs 软上限 break 行为独立保持）。返回 (scan, area_scan)：
+    scan 供 dormant；area_scan 带 exact=True（pairs 已是 area_tol 扫描结果，whole 直接复用不再重扫）。
+    仅当两门槛都触发截断/高密度重叠时省一次全图扫描；否则额外开销只是对 >area_tol 的对计数。"""
+    scan_tol = float(scan_tol); area_tol = float(area_tol)
+    if scan_tol > area_tol:
+        raise ValueError('scan_tol must be <= area_tol')
+    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * scan_tol)
+    p1, s1, _b1, p2, s2, _b2 = inj.find_overlaps(
+        tris, area_tol=scan_tol, eps=eps, max_pairs=max_pairs, second_tol=area_tol)
+    scan = dict(tris=tris, pairs=p1, pair_area=float(s1),
+                truncated=bool(len(p1) >= int(max_pairs)), scan_tol=scan_tol)
+    area_scan = dict(tris=tris, pairs=p2, pair_area=float(s2),
+                     truncated=bool(len(p2) >= int(max_pairs)), scan_tol=area_tol, exact=True)
+    return scan, area_scan
+
+
 def subthreshold_overlap_audit(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
                                flag_frac=0.25, max_pairs=200000, scan=None):
     """灰区重叠审计：枚举 0 < 重叠面积 <= area_tol 的「休眠」正重叠对（被绝对容忍阈值放行的对）。
@@ -1169,15 +1187,30 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     area_tol = float(area_tol)
     truncated = True
     tris = None
-    if scan is not None and not scan.get('truncated', True):
-        # 复用外部按更小 scan_tol 扫出的全图对：> area_tol 的子集与单独按 area_tol 扫描
-        # 的对集合同序（重叠面积 > area_tol 的三角自身面积必 > area_tol，不会被 scan_tol 漏掉）。
-        tris = scan['tris']
-        pairs = [p for p in scan['pairs'] if p[2] > area_tol]
-        parea = float(sum(p[2] for p in pairs))
-        truncated = False
-    if truncated:
-        tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * area_tol)
+    exact_scan = False
+    if scan is not None:
+        if scan.get('exact', False):
+            # 双门槛一次扫描得到的 area_tol 结果（可能已截断）：直接采用，不再重扫。
+            tris = scan['tris']
+            pairs = scan['pairs']
+            parea = float(scan.get('pair_area', 0.0))
+            truncated = bool(scan.get('truncated', len(pairs) >= int(max_pairs)))
+            exact_scan = True
+        elif not scan.get('truncated', True):
+            # 复用外部按更小 scan_tol 扫出的全图对：> area_tol 的子集与单独按 area_tol 扫描
+            # 的对集合同序（重叠面积 > area_tol 的三角自身面积必 > area_tol，不会被 scan_tol 漏掉）。
+            tris = scan['tris']
+            pairs = [p for p in scan['pairs'] if p[2] > area_tol]
+            parea = float(sum(p[2] for p in pairs))
+            truncated = False
+        elif scan.get('tris') is not None:
+            # scan 截断时仍需按 area_tol 重扫，但三角记录可直接复用 scan 的低门槛 tris：
+            # find_overlaps 内部按 0.5*|area2| > area_tol 过滤，与 _tri_records(min_area2=2*area_tol)
+            # 的合格子集及相对顺序完全一致（省一次全图 _tri_records）。
+            tris = scan['tris']
+    if truncated and not exact_scan:
+        if tris is None:
+            tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * area_tol)
         pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
         truncated = len(pairs) >= int(max_pairs)
     per_chart_pairs = collections.Counter()

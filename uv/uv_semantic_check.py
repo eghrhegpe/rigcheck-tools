@@ -143,11 +143,12 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     groups = _inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     # 一次 scan_tol=area_tol*1e-6 全图扫描同时供 whole（>area_tol 子集）与 dormant（<=area_tol）使用；
     # 若扫描被 max_pairs 截断，whole 回退自己的 area_tol 扫描 + 逐 chart 精确回退（口径不变）。
-    _scan = LG._scan_pairs(VT, F, FT, groups, scan_tol=max(1e-30, float(area_tol) * 1e-6),
-                           eps=eps, max_pairs=max_pairs)
+    _scan, _area_scan = LG._scan_pairs_dual(VT, F, FT, groups,
+                                            scan_tol=max(1e-30, float(area_tol) * 1e-6),
+                                            area_tol=area_tol, eps=eps, max_pairs=max_pairs)
     wa = LG.whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
                               include_pairs=True, max_pairs=max_pairs, groups=groups,
-                              scan=(None if _scan['truncated'] else _scan))
+                              scan=(_area_scan if _scan['truncated'] else _scan))
     within = wa.get('within', {})
     legal_stable = None
     if roundtrip:

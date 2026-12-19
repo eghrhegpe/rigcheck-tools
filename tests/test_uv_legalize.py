@@ -757,7 +757,36 @@ def test_whole_chart_aggregate_fast_path_matches_per_chart_audit():
         assert '角点缺失' in str(e)
 
 
-CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
+def test_dual_scan_matches_separate_scans_and_whole():
+    # 一趟双门槛扫描（scan_tol 低门槛 + area_tol）必须与分别调 _scan_pairs 逐对逐面积一致，
+    # 且 whole_atlas_audit 接收 exact area_scan 与自行重扫结果逐键一致（含截断/未截断两种）。
+    rng = np.random.default_rng(5)
+    m = 90
+    VT = []; F = []; FT = []
+    for k in range(m):
+        c = rng.random(2) * 0.02
+        tri = c + rng.uniform(-0.01, 0.01, size=(3, 2))
+        base = len(VT)
+        VT.extend([list(p) for p in tri]); F.append([base, base + 1, base + 2]); FT.append([base, base + 1, base + 2])
+    VT = np.array(VT); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    V = np.array([[p[0], p[1], 0.0] for p in VT])
+    groups = [list(range(m))]
+    def faces_pairs(sc):
+        return [(sc['tris'][j]['face'], sc['tris'][i]['face'], ar) for j, i, ar in sc['pairs']]
+    for mp in (40, 100000):
+        s1, s2 = LG._scan_pairs_dual(VT, F, FT, groups, scan_tol=1e-18, area_tol=1e-6, eps=1e-12, max_pairs=mp)
+        a = LG._scan_pairs(VT, F, FT, groups, scan_tol=1e-18, eps=1e-12, max_pairs=mp)
+        b = LG._scan_pairs(VT, F, FT, groups, scan_tol=1e-6, eps=1e-12, max_pairs=mp)
+        assert s1['pairs'] == a['pairs'] and s1['pair_area'] == a['pair_area'] and s1['truncated'] == a['truncated']
+        assert faces_pairs(s2) == faces_pairs(b) and s2['pair_area'] == b['pair_area'] and s2['truncated'] == b['truncated']
+        assert s2['exact'] is True and s2['tris'] is s1['tris']
+        w_exact = LG.whole_atlas_audit(V, VT, F, FT, groups=groups, area_tol=1e-6, max_pairs=mp, scan=s2)
+        w_rescan = LG.whole_atlas_audit(V, VT, F, FT, groups=groups, area_tol=1e-6, max_pairs=mp)
+        for k in w_exact:
+            assert w_exact[k] == w_rescan[k], (mp, k, w_exact[k], w_rescan[k])
+    print('OK dual_scan_matches_separate_scans_and_whole')
+
+CASES = [test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
          test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,
