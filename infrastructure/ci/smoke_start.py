@@ -84,7 +84,30 @@ def runner_of(src):
 BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usage:|Usage:|Add-on not loaded")
 
 
+def run_import(path, timeout):
+    """有 __main__ 守卫的脚本：只执行顶层（import/常量/函数定义），不跑 main。
+
+    判据本来就只要「导入期不许崩」；真跑空参 main 会落盘（如 build_strata 改写
+    baselines/g1/strata.json）或等待输入，冒烟把仓库写脏后再算 OK 没有意义。
+    """
+    code = ("import os, runpy, sys; p = sys.argv[1]; "
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(p))); "
+            "runpy.run_path(p, run_name='smoke_start')")
+    try:
+        cp = run_capture(py_argv("-c", code, str(path)), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
 def run_py(path, timeout):
+    try:
+        # 读全文：__main__ 守卫常在 6000 字以后（长脚本底部），截断会误判成无守卫。
+        src = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        src = ""
+    if HAS_MAIN.search(src):
+        return run_import(path, timeout)
     try:
         cp = run_capture(py_argv(path), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
