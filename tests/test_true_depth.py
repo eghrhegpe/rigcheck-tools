@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -471,6 +472,176 @@ class T(unittest.TestCase):
         m1 = max(x["true_depth_w_mm"] for x in r1["rows"]) / r1["summary"]["diag_mm"]
         m2 = max(x["true_depth_w_mm"] for x in r2["rows"]) / r2["summary"]["diag_mm"]
         self.assertAlmostEqual(m1, m2, 4, "真深度/对角线 与绝对尺度无关（容差按对角线派生）")
+
+
+    def test_sheet_depth_crosscheck_distinguishes_no_candidates_from_clean(self):
+        # Seam at x=0,20 turns the same box crossing into boundary contacts.
+        # The independent interior strip has 1/3 of the sheet area and reaches 10 mm.
+        for case, xs, y, expected in [
+            ("seam", [-20, 0, 20, 40], 10, "no_candidates"),
+            ("contained", [5, 15], 10, "no_candidates"),
+            ("outside", [-20, 0, 20, 40], 24, None),
+        ]:
+            with self.subTest(case=case):
+                extra_v = [(x, y, z) for x in xs for z in (5, 15)]
+                extra_f = [(9 + 2*i, 11 + 2*i, 12 + 2*i, 10 + 2*i)
+                           for i in range(len(xs) - 1)]
+                p = self._obj_with(extra_v, extra_f)
+                with tempfile.TemporaryDirectory() as out:
+                    self.assertEqual(0, TD.main([p, "--samples", "full", "--outdir", out,
+                                                 "--check-buried-sheets"]))
+                    s = json.loads((Path(out) / "true_depth_summary.json").read_text())
+                self.assertTrue(s["candidate_generation"]["complete"])
+                self.assertEqual(0, s["pairs"])
+                self.assertEqual("no_candidates", s["depth_measurement"]["status"])
+                self.assertIsNone(s["depth_measurement"]["sampled_max_mm"])
+                check = s["buried_sheet_crosscheck"]
+                self.assertEqual("UNVERIFIED" if expected else "OK", check["exec"])
+                if expected:
+                    pair, = check["pairs"]
+                    self.assertEqual(expected, pair["depth_status"])
+                    self.assertIsNone(pair["sampled_max_mm"])
+                    self.assertAlmostEqual(1.0 if case == "contained" else 1/3,
+                                           pair["area_fraction"], delta=0.01)
+                else:
+                    self.assertEqual([], check["pairs"])
+
+    def test_sheet_depth_crosscheck_distinguishes_vertex_and_face_sampling(self):
+        # The same plane/area as the aligned fixture, but not split at the box faces.
+        p = self._obj_with([(-20, 10, 5), (-20, 10, 15), (40, 10, 5), (40, 10, 15)],
+                           [(9, 11, 12, 10)])
+        for samples, status, expected_exec, expected_mm in [
+            ("vertices", "no_positive_sample", "UNVERIFIED", None),
+            ("full", "sampled_positive", "OK", 10.0),
+        ]:
+            with self.subTest(samples=samples):
+                s = TD.analyze(p, write=False, samples=samples,
+                               check_buried_sheets=True)["summary"]
+                self.assertGreater(s["pairs"], 0)
+                check = s["buried_sheet_crosscheck"]
+                self.assertEqual(expected_exec, check["exec"])
+                pair, = check["pairs"]
+                self.assertEqual(status, pair["depth_status"])
+                self.assertEqual(expected_mm, pair["sampled_max_mm"])
+                self.assertAlmostEqual(1/3, pair["area_fraction"], delta=0.03)  # 壳面接触点按 g1gate 口径不计埋入
+
+    def test_sheet_depth_crosscheck_keeps_candidate_prefilter_unverified(self):
+        p = self._obj_with([(-20, 10, 5), (-20, 10, 15), (40, 10, 5), (40, 10, 15)],
+                           [(9, 11, 12, 10)])
+        s = TD.analyze(p, write=False, samples="full", line_mm=0.0,
+                       candidate_mode="old_gt_line", check_buried_sheets=True)["summary"]
+        check = s["buried_sheet_crosscheck"]
+        self.assertEqual("UNVERIFIED", check["exec"])
+        self.assertEqual("OK", check["area_exec"])
+        self.assertEqual(0, check["unmeasured_pairs"])
+        self.assertEqual(10.0, check["pairs"][0]["sampled_max_mm"])
+
+    def test_sheet_depth_crosscheck_keeps_untrusted_area_unverified(self):
+        p = self._obj_with([(5, 10, 5), (5, 10, 15), (15, 10, 5), (15, 10, 15)],
+                           [(9, 11, 12, 10)])
+        text = Path(p).read_text()
+        Path(p).write_text(text.replace("f 1 3 2\n", "f 1 2 3\n"))
+        s = TD.analyze(p, write=False, check_buried_sheets=True)["summary"]
+        check = s["buried_sheet_crosscheck"]
+        self.assertEqual("UNVERIFIED", check["exec"])
+        self.assertEqual("UNVERIFIED", check["area_exec"])
+        self.assertEqual([], check["pairs"])
+
+    def test_area_depth_fallback_recovers_full_sampling_blind_spot(self):
+        for name, xs, y, expectation in [
+            ("seam", [-20, 0, 20, 40], 10, 9.583),
+            ("contained", [5, 15], 10, 9.792),
+            ("outside", [-20, 0, 20, 40], 24, None),
+            ("touching", [5, 15], 0, None),
+        ]:
+            with self.subTest(name=name):
+                p = self._obj_with([(x, y, z) for x in xs for z in (5, 15)],
+                                   [(9 + 2*i, 11 + 2*i, 12 + 2*i, 10 + 2*i)
+                                    for i in range(len(xs) - 1)])
+                original = TD.analyze(p, write=False, samples="full",
+                                      check_buried_sheets=True)
+                with tempfile.TemporaryDirectory() as out:
+                    self.assertEqual(0, TD.main([p, "--samples", "full", "--outdir", out,
+                                                 "--buried-sheet-depth-fallback"]))
+                    summary = json.loads((Path(out) / "true_depth_summary.json").read_text())
+                for key in ("pairs", "depth_measurement", "true_w_max_mm", "true_w_mm",
+                            "candidate_generation"):
+                    self.assertEqual(original["summary"][key], summary[key])
+                check = summary["buried_sheet_crosscheck"]
+                if expectation is None:
+                    self.assertFalse(any(p.get("area_depth_fallback") for p in check["pairs"]))
+                else:
+                    pair, = check["pairs"]
+                    fallback = pair["area_depth_fallback"]
+                    self.assertIsNone(pair["sampled_max_mm"], "不混用两种口径")
+                    self.assertEqual("UNVERIFIED", check["exec"], "只补证据，不改变覆盖结论")
+                    self.assertGreater(fallback["strict_inside_samples"], 0)
+                    self.assertAlmostEqual(expectation, fallback["sampled_lower_bound_mm"], places=3)
+                    self.assertLessEqual(fallback["sampled_lower_bound_mm"], 10.0)
+
+    def test_area_depth_fallback_rejects_shifted_boundary_hits(self):
+        V, _, tris = _cube_arrays()
+        P = np.asarray([[10., 0., 10.], [10., -0.000001, 10.], [10., 10., 10.]]) * _MM
+        result = TD._area_sample_depth(P, V[tris])
+        self.assertEqual(1, result["strict_inside_samples"])
+        self.assertAlmostEqual(10.0, result["sampled_lower_bound_mm"], places=4)
+        result = TD._area_sample_depth(P[:2], V[tris])
+        self.assertEqual(0, result["strict_inside_samples"])
+        self.assertIsNone(result["sampled_lower_bound_mm"])
+
+    def test_area_depth_fallback_does_not_run_for_measured_or_untrusted(self):
+        measured = self._obj_with([(-20, 10, 5), (-20, 10, 15), (40, 10, 5), (40, 10, 15)],
+                                   [(9, 11, 12, 10)])
+        untrusted = self._obj_with([(5, 10, 5), (5, 10, 15), (15, 10, 5), (15, 10, 15)],
+                                    [(9, 11, 12, 10)])
+        path = Path(untrusted)
+        path.write_text(path.read_text().replace("f 1 3 2\n", "f 1 2 3\n"))
+        with patch.object(TD, "_area_sample_depth", side_effect=AssertionError("不该补采")):
+            for p in (measured, untrusted):
+                s = TD.analyze(p, write=False, samples="full",
+                               buried_sheet_depth_fallback=True)["summary"]
+                check = s["buried_sheet_crosscheck"]
+                self.assertFalse(any(r.get("area_depth_fallback") for r in check["pairs"]))
+                self.assertEqual("UNVERIFIED" if p == untrusted else "OK", check["exec"])
+
+    def test_area_depth_fallback_budget_and_bad_shell_evidence(self):
+        import g1gate
+
+        indices = np.array([0, 0, 1, 1, 2])
+        unsafe = TD._shells_with_bad_depth_evidence({"evidence": [
+            dict(face_a=0, face_b=1, type="EDGE_PIERCE"),
+            dict(face_a=2, face_b=3, type="CONTACT"),
+            dict(face_a=4, face_b=None, type="DEGENERATE_GEOMETRY"),
+        ]}, indices)
+        self.assertEqual({0, 2}, unsafe)
+
+        def many_positive(_parts, _checks, *, on_positive):
+            result = [(0.5, source, 0 if source == 3 else 1, 2, (0, 0, 0))
+                      for source in range(3, 13)]
+            for _, source, target, _, _ in result:
+                on_positive(source, target, (), ())
+            return result
+
+        with patch.object(g1gate, "buried_sheet_rows", side_effect=many_positive), \
+             patch.object(TD, "_area_sample_depth", return_value={"sampled_lower_bound_mm": 1.0}) as depth:
+            r = TD._buried_sheet_crosscheck({}, [], [], [], "winding", True,
+                                            fallback=True, unsafe_shells=unsafe)
+            self.assertEqual(TD.AREA_DEPTH_MAX_PAIRS, depth.call_count)
+            self.assertEqual("target_shell_evidence_untrusted",
+                             r["pairs"][0]["area_depth_fallback"]["status"])
+            self.assertEqual("budget_exhausted", r["pairs"][-1]["area_depth_fallback"]["status"])
+            depth.reset_mock()
+            r = TD._buried_sheet_crosscheck({}, [], [], [], "winding", False, fallback=True)
+            depth.assert_not_called()
+            self.assertEqual("candidate_evidence_incomplete",
+                             r["pairs"][-1]["area_depth_fallback"]["status"])
+
+    def test_depth_report_only_claims_observed_samples(self):
+        p = self._obj_with([(10, 10, 10), (30, 10, 10), (10, 30, 10)], [(9, 10, 11)])
+        s = TD.analyze(p, write=False)["summary"]
+        self.assertNotIn("buried_sheet_crosscheck", s, "交叉检查不应增加默认几何开销")
+        self.assertEqual("sampled_positive", s["depth_measurement"]["status"])
+        self.assertAlmostEqual(10.0, s["depth_measurement"]["sampled_max_mm"], places=2)
 
 
 if __name__ == "__main__":

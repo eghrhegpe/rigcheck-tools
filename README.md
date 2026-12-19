@@ -47,6 +47,12 @@ GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记
 
 最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 [`fit_probe.py`](fit_probe.py) 的 docstring，接入位置见主仓 [`g4-delivery.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/.agents/skills/3d-asset-pipeline/references/g4-delivery.md)。
 
+### 白模埋入近线复采（可选）
+`python _rigcheck/run.py g1gate sample.obj --buried-area-recheck --json review.json`（也支持 GLB）。
+仅复采旧读数在 [3%, 5%) 的件对，优先接近 5% 的候选，每模型最多 8 对，绕数预算按实际送入的点×目标三角形计。
+JSON 只新增 `buried_area_recheck`，不改检查行、门禁判词或退出码；`above` 须经目标壳局部自交检查后才保留，仍不是几何确证。
+跨线区间、未可信壳和预算限制都不能作干净结论，不以本报告替代独立几何复测或目检。
+
 ## 快速开始
 
 **以下命令都在资产根目录执行**（clone 完成后 `cd` 到仓根；路径统一用 `/`，Windows 下同样可用）。

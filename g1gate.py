@@ -377,25 +377,54 @@ def _point_in_mesh(pt, tris, diag):
     return sum(1 for ax in range(3) if _point_in_tris(q, tris, diag, ax)) >= 2
 
 
-def _points_in_closed_shell(points, tris):
-    """Strict interior of a consistently oriented closed shell; surface contact is not burial."""
+def _shell_boundary_band(vertices):
+    """Radius of the scale-relative tie-break for G1 occupancy."""
+    import numpy as np
+    return float(np.linalg.norm(np.ptp(vertices, axis=0))) * 1e-7
+
+
+def _points_in_closed_shell(points, tris, *, reserve=None):
+    """Strict interior of a consistently oriented closed shell; surface contact is not burial.
+
+    reserve(cost)：可选预算回调，只在样点真正进入绕数计算前上报「样点数 × 目标三角形数」。
+    """
     import numpy as np
     from core.si_geom import closest_dists, winding_numbers
 
     vertices = tris.reshape(-1, 3)
     lo, hi = vertices.min(axis=0), vertices.max(axis=0)
-    band = float(np.linalg.norm(hi - lo)) * 1e-7
+    band = _shell_boundary_band(vertices)
     # An enclosing shell's box is a necessary condition. Do not nudge a sample
     # to one arbitrarily chosen side of its wall.
     near_box = ((points >= lo) & (points <= hi)).all(axis=1)
     inside = np.zeros(len(points), dtype=bool)
     if near_box.any():
+        if reserve is not None:
+            reserve(int(near_box.sum()) * len(tris))
         indices = np.arange(len(vertices)).reshape(-1, 3)
         inside[near_box] = np.abs(winding_numbers(points[near_box], vertices, indices)) > 0.5
         if inside.any():
             dist, _, _, _ = closest_dists(points[inside], vertices, indices)
             inside[inside] = dist > band
     return inside
+
+
+class _PartFaceIndex:
+    """Lazily bucket polygon references by the first valid vertex's component."""
+
+    def __init__(self, faces):
+        self.faces = faces
+        self.by_part = None
+
+    def for_part(self, component, nverts, vc):
+        if self.by_part is None:
+            buckets = {}
+            for face in self.faces:
+                first = next((v for v in face if 0 < v <= nverts), None)
+                if first is not None:
+                    buckets.setdefault(vc[first - 1], []).append(face)
+            self.by_part = buckets
+        return self.by_part.get(component, ())
 
 
 def _mesh_parts(pa, faces):
@@ -409,7 +438,7 @@ def _mesh_parts(pa, faces):
         if 0 <= vi < len(coords):
             bins.setdefault(ci, []).append(vi)
     pts = {ci: np.array([coords[v] for v in vs], dtype=float) for ci, vs in bins.items()}
-    return coords, vc, parts, faces, pts
+    return coords, vc, parts, _PartFaceIndex(faces), pts
 
 
 def _part_tris(faces, coords, vc, ci):
@@ -417,7 +446,8 @@ def _part_tris(faces, coords, vc, ci):
     import numpy as np
     out = []
     n = len(coords)
-    for fv in faces:
+    selected = faces.for_part(ci, n, vc) if isinstance(faces, _PartFaceIndex) else faces
+    for fv in selected:
         vs = [v - 1 for v in fv if 0 < v <= n]
         if not vs or vc[vs[0]] != ci:
             continue
@@ -515,7 +545,7 @@ def _buried_sheet_samples(triangles):
     x = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
     triangles = triangles[(x != 0).any(axis=1)]
     if not len(triangles):
-        return np.empty((0, 3)), np.empty(0)
+        return np.empty((0, 3)), np.empty(0), 0.0
 
     depth = 0
     while (len(triangles) << (2 * depth)) < BURIED_MAX_SAMPLES and depth < 4:
@@ -526,8 +556,9 @@ def _buried_sheet_samples(triangles):
     valid = area > 0
     tris, area = tris[valid], area[valid]
     centers = tris.mean(axis=1)
+    total_area = float(area.sum())
     if len(area) <= BURIED_MAX_SAMPLES:
-        return centers, area
+        return centers, area, total_area
 
     # Geometry order rather than OBJ face order; canonical vertices break tied centers.
     vertex_order = np.lexsort((tris[:, :, 2], tris[:, :, 1], tris[:, :, 0]), axis=1)
@@ -539,10 +570,17 @@ def _buried_sheet_samples(triangles):
     selected = np.searchsorted(cumulative, steps)
     # Every stratum represents the same area. Unit weights make hit / sample count
     # independent of model scale, including exactly 30/600 and 180/600.
-    return centers[order[selected]], np.ones(BURIED_MAX_SAMPLES, dtype=np.int64)
+    return centers[order[selected]], np.ones(BURIED_MAX_SAMPLES, dtype=np.int64), total_area
 
 
-def buried_sheet_rows(mesh_parts, checks):
+BURIED_RECHECK_MIN_FRAC = 0.03  # 诊断范围，不是门禁阈值
+BURIED_RECHECK_MAX_PAIRS = 8
+BURIED_RECHECK_MAX_WORK = 24_000_000  # 每模型实际送入绕数的点×目标三角形数预算
+BURIED_TARGET_MAX_TRIANGLES = 2_000
+BURIED_TARGET_MAX_BROAD_WORK = 250_000
+
+
+def buried_sheet_rows(mesh_parts, checks, *, on_positive=None, recheck_candidates=None):
     """开放片穿进闭合件体内（含「两端都在体外、中段埋在体内」的夹墙）。
 
     缺口来源：自交只抓「面互相穿过」的接触对，闭合件内部的夹墙没有接触面；内含壳要求
@@ -569,27 +607,27 @@ def buried_sheet_rows(mesh_parts, checks):
             return all(b1[k] < b2[k + 1] and b2[k] < b1[k + 1] for k in range(0, 6, 2))
 
         rows = []
+        buried_mm2 = {}
         untrusted = set()
         measured = False
-        targets = [(i, pi["bbox"]) for i, pi in enumerate(parts)
+        targets = [(i, pi, pi["bbox"]) for i, pi in enumerate(parts)
                    if i in pts and is_closed(i) and bbox_ok(pi.get("bbox"))]
         for j, pj in enumerate(parts):
             bj = pj.get("bbox")
             if j not in pts or not bbox_ok(bj) or is_closed(j):
                 continue
             # 检测不到闭合候选件时，不扫描面表，也不生成细分样点。
-            overlapping = [i for i, bi in targets if overlap(bj, bi)]
+            overlapping = [(i, pi, bi) for i, pi, bi in targets if overlap(bj, bi)]
             if not overlapping:
                 continue
             tris_j = _part_tris(faces, coords, vc, j)
             if tris_j is None or not len(tris_j):
                 continue
-            cen, ar = _buried_sheet_samples(tris_j)
+            cen, ar, source_area = _buried_sheet_samples(tris_j)
             tot = float(ar.sum())
             if tot <= 0:
                 continue
-            for i in overlapping:
-                pi = parts[i]
+            for i, pi, _bi in overlapping:
                 if (pi.get("flip_edges") != 0 or pi.get("nonmanifold_edges") != 0
                         or not pi.get("volume")):
                     untrusted.add(i)
@@ -601,7 +639,12 @@ def buried_sheet_rows(mesh_parts, checks):
                 hit = _points_in_closed_shell(cen, tris_i)
                 measured = True
                 frac = float(ar[hit].sum()) / tot
+                if recheck_candidates is not None and BURIED_RECHECK_MIN_FRAC <= frac < BURIED_MIN_FRAC:
+                    recheck_candidates.append((frac, j, i, source_area * UNIT_MM ** 2))
                 if frac >= BURIED_MIN_FRAC:
+                    if on_positive is not None:
+                        on_positive(j, i, cen[hit], tris_i)
+                    buried_mm2[j, i] = (frac * source_area) * UNIT_MM ** 2
                     bj_ = pj.get("bbox")
                     rows.append((frac, j, i, len(tris_j),
                                  tuple(round((bj_[k] + bj_[k + 1]) / 2, 3) for k in range(0, 6, 2))))
@@ -624,23 +667,119 @@ def buried_sheet_rows(mesh_parts, checks):
         return []
     sig = [r for r in rows if r[0] >= 0.30]
     top = "；".join(f"件 #{j}（{n} 三角，@({c[0]},{c[1]},{c[2]})）{f * 100:.0f}% 面积在闭合件 #{i} 体内"
+                    f"（约 {buried_mm2[j, i]:.3g} mm²）"
                     for f, j, i, n, c in rows[:3])
     _row(checks, "BURIED_SHEET", "PASS_WITH_LIMITS",
          f"{len(rows)} 对「开放片×闭合件」超线（显著 {len(sig)} 对）：{top}",
          ("按件号优先目检显著项，核对是否露穿或妨碍动作；@ 是开放片包围盒中心，不是穿入点"
           if sig else "按件号复核是否为正常搭接；不要仅按面积比例返工；@ 是开放片包围盒中心，不是穿入点"))
-    return []
+    return rows
 
 
-def _shell_rows(pa, coords, faces, checks):
+def _buried_target_audit(tris):
+    """Local, bounded self-intersection check for a sampled-above target shell."""
+    import numpy as np
+    from self_intersect import check_mesh
+
+    if not 4 <= len(tris) <= BURIED_TARGET_MAX_TRIANGLES:
+        return dict(exec="UNVERIFIED", reason="target_triangle_limit", triangles=len(tris))
+    try:
+        verts, ix = np.unique(tris.reshape(-1, 3), axis=0, return_inverse=True)
+        raw = check_mesh(verts, ix.reshape(-1, 3) + 1, max_report=0,
+                         max_broad_work=BURIED_TARGET_MAX_BROAD_WORK)
+    except Exception as exc:
+        return dict(exec="UNVERIFIED", reason="target_audit_error", error_type=type(exc).__name__)
+    zero = ("candidate_overflow", "unprocessed_pairs", "evidence_defect_count", "intersection_pairs",
+            "edge_pierce_pairs", "coplanar_pairs", "contact_pairs", "degenerate_faces")
+    counts = ("candidate_pairs_total", "candidate_pairs_tested", "skipped_adjacent_pairs", "skipped_aabb_pairs")
+    vals = [raw.get(k) for k in counts]
+    valid_counts = all(isinstance(v, int) and v >= 0 for v in vals) and vals[0] == sum(vals[1:])
+    details = {k: raw[k] for k in (*zero, *counts, "broad_limit_stage") if k in raw}
+    if (raw.get("status") == "PASS" and raw.get("triangles") == len(tris) and valid_counts
+            and raw.get("candidate_counts_complete") is not False and raw.get("evidence_truncated") is False
+            and all(raw.get(k) == 0 for k in zero)):
+        return dict(exec="OK", **details)
+    reason = ("target_audit_budget" if raw.get("candidate_overflow") else
+              "target_self_intersection_evidence" if raw.get("status") in ("FAIL", "WARN") else
+              "target_audit_incomplete")
+    return dict(exec="UNVERIFIED", reason=reason, **details)
+
+
+def _buried_area_recheck_report(candidates, triangles_for, base_exec):
+    """Bounded opt-in sampling report, deliberately outside checks/verdict/rc."""
+    from core import buried_recheck as br
+
+    cap = BURIED_RECHECK_MAX_PAIRS
+    ordered = sorted(candidates, key=lambda p: (-p[0], -p[3], p[1], p[2]))[:cap]
+    rows = []
+    target_audits = {}
+    work_used = 0
+
+    def reserve(cost):
+        nonlocal work_used
+        if cost > BURIED_RECHECK_MAX_WORK - work_used:
+            raise br.BudgetExceeded()
+        work_used += cost
+
+    def occupancy(points, tris):
+        return _points_in_closed_shell(points, tris, reserve=reserve)
+
+    for frac, source, target, area in ordered:
+        row = dict(source_part=source, target_shell=target, baseline_fraction=frac,
+                   source_area_mm2=area, target_shell_assurance="topology_only")
+        try:
+            target_tris = triangles_for(target)
+            if target_tris is None or not len(target_tris):
+                raise ValueError("no target triangles")
+            source_tris = triangles_for(source)
+            if source_tris is None or not len(source_tris):
+                raise ValueError("no source triangles")
+            row.update(br.recheck(source_tris, target_tris, occupancy, BURIED_MIN_FRAC))
+        except Exception as exc:
+            # An optional readout cannot turn a usable gate result into a crash.
+            row.update(status="measurement_error", error_type=type(exc).__name__)
+        if row["status"] == "above":
+            if target not in target_audits:
+                target_audits[target] = _buried_target_audit(target_tris)
+            audit = target_audits[target]
+            row.update(sampling_status="above", target_audit=audit)
+            if audit["exec"] == "OK":
+                row["target_shell_assurance"] = "local_self_intersection_checked"
+            else:
+                row.update(status="target_unverified", target_shell_assurance="unverified")
+        rows.append(row)
+
+    omitted = len(candidates) - len(rows)
+    budget_skipped = sum(p["status"] == "budget_skipped" for p in rows)
+    incomplete = base_exec == "UNVERIFIED" or omitted or any(
+        p["status"] not in ("above", "below") for p in rows)
+    return dict(version=1, mode="sampling_only", source_exec=base_exec,
+                exec="UNVERIFIED" if incomplete else "OK",
+                baseline_range=[BURIED_RECHECK_MIN_FRAC, BURIED_MIN_FRAC],
+                candidates=len(candidates), pair_budget=cap, omitted_pairs=omitted,
+                budget_skipped=budget_skipped, work_used=work_used,
+                work_limit=BURIED_RECHECK_MAX_WORK, target_audits=len(target_audits), pairs=rows)
+
+
+def _shell_rows(pa, coords, faces, checks, *, buried_area_recheck=False):
     """The same three predicates run for OBJ and GLB."""
     dup_shell_rows(coords, faces, checks)
     mesh_parts = _mesh_parts(pa, faces)
     inner_shell_rows(mesh_parts, checks)
-    buried_sheet_rows(mesh_parts, checks)
+    if not buried_area_recheck:
+        buried_sheet_rows(mesh_parts, checks)
+        return None
+    candidates = []
+    before = len(checks)
+    buried_sheet_rows(mesh_parts, checks, recheck_candidates=candidates)
+    source_exec = ("UNVERIFIED" if any(c["exec"] == "UNVERIFIED" for c in checks[before:])
+                   else "OK" if len(checks) > before else "NOT_APPLICABLE")
+    local_coords, vc, _, index, _ = mesh_parts
+    return _buried_area_recheck_report(candidates, lambda i: _part_tris(index, local_coords, vc, i),
+                                      source_exec)
 
 
-def gate_obj(path, intent="bind"):
+def gate_obj(path, intent="bind", *, buried_area_recheck=False):
     """OBJ 白模：三数 obj_peek、逐件 part_peek、岛数 uv_peek、预算 rigfit——全部既有实现。"""
     import obj_peek
     from part import part_peek
@@ -695,7 +834,9 @@ def gate_obj(path, intent="bind"):
         ro["strata"] = _sb
     r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
-    _shell_rows(pa, topo.coords, topo.faces, checks)
+    diag = _shell_rows(pa, topo.coords, topo.faces, checks, buried_area_recheck=buried_area_recheck)
+    if diag is not None:
+        r["buried_area_recheck"] = diag
 
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
@@ -796,7 +937,7 @@ def gate_obj(path, intent="bind"):
     return checks, r
 
 
-def gate_glb(path, intent="bind"):
+def gate_glb(path, intent="bind", *, buried_area_recheck=False):
     """GLB 进门件（纯 GLB 生成源，docs/704）：几何面 part_peek、岛数 glb_uv_peek。
     glb_gate 的 FAIL 面向交付口径——未绑生成件 RIG_NO_SKIN 是预期状态，不搬进 S3 闸门；
     已绑件（有 skin）只提醒拓扑冻结，交付判定走 deliver/glb_probe。"""
@@ -825,7 +966,9 @@ def gate_glb(path, intent="bind"):
         ro["strata"] = _sb
     r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
-    _shell_rows(pa, list(zip(*xyz)), faces, checks)
+    diag = _shell_rows(pa, list(zip(*xyz)), faces, checks, buried_area_recheck=buried_area_recheck)
+    if diag is not None:
+        r["buried_area_recheck"] = diag
 
     lv, note, act = face_pressure(tri, intent)
     _row(checks, "TRI_BUDGET", {"OK": "PASS"}.get(lv, lv),
@@ -955,6 +1098,15 @@ def _si_event_out_mm(e):
     return float(v) * UNIT_MM if v is not None else 0.0
 
 
+def _si_summary_spec():
+    return {"scale": UNIT_MM, "limits": (SI_SHALLOW_MM, SI_MID_MM, SI_DEEP_MM)}
+
+
+def _si_depth_summary(r, summarize_depth):
+    return r.get("depth_summary") or summarize_depth(
+        r.get("evidence") or [], **_si_summary_spec(), incomplete=bool(r.get("evidence_truncated")))
+
+
 def _si_depth_bands(r):
     """按绝对毫米给真穿透分档（逐对 pen_depth，不靠分位数；外凸单列不计入深穿）。
 
@@ -962,42 +1114,8 @@ def _si_depth_bands(r):
     只报 p50/max 会让「37 处深穿」藏在「max 40.9mm」一个数字里。分档就是把形状说出来。
     外凸（out_depth）语义是壳层擦边/翻边鼓出，另列 `out_bulge`/`out_only`，不冒充穿透。
     """
-    ev = [e for e in (r.get("evidence") or [])
-          if e.get("face_b") is not None and e.get("depth") is not None
-          and e.get("type") in ("TRANSVERSE", "EDGE_PIERCE")]
-    b = {"deep": 0, "mid": 0, "shallow": 0, "touch": 0, "max_mm": 0.0,
-         "out_bulge": 0, "out_only": 0, "max_out_mm": 0.0}
-    ys = []
-    for e in ev:
-        d = _si_event_pen_mm(e)
-        od = _si_event_out_mm(e)
-        b["max_mm"] = max(b["max_mm"], d)
-        b["max_out_mm"] = max(b["max_out_mm"], od)
-        if od >= SI_DEEP_MM:
-            b["out_bulge"] += 1
-            if d < SI_DEEP_MM:
-                b["out_only"] += 1
-        if d >= SI_DEEP_MM:
-            b["deep"] += 1
-            if e.get("position"):
-                ys.append(float(e["position"][1]))
-        elif d >= SI_MID_MM:
-            b["mid"] += 1
-        elif d >= SI_SHALLOW_MM:
-            b["shallow"] += 1
-        else:
-            b["touch"] += 1
-    # 深穿落在哪一段高度：集中在一处（如脚/鞋内外层）与散在全身，处理方式完全不同
-    if ys:
-        ys.sort()
-        b["deep_y"] = (round(ys[0], 3), round(ys[-1], 3))
-        b["deep_y_med"] = round(ys[len(ys) // 2], 3)
-    else:
-        b["deep_y"] = None
-        b["deep_y_med"] = None
-    # 证据被截断时不能说「没有深穿」——如实标注
-    b["incomplete"] = bool(r.get("evidence_truncated"))
-    return b
+    import self_intersect as SI
+    return _si_depth_summary(r, SI.summarize_depth)["bands"]
 
 
 def self_intersect_row(path, checks):
@@ -1021,7 +1139,7 @@ def self_intersect_row(path, checks):
     try:
         import self_intersect as SI
         r = SI.check_file(path, max_candidates=SELF_INTERSECT_MAX_CAND,
-                          max_report=SELF_INTERSECT_MAX_EV)
+                          max_report=SELF_INTERSECT_MAX_EV, depth_summary_spec=_si_summary_spec())
     except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过", exec="UNVERIFIED")
@@ -1076,19 +1194,13 @@ def self_intersect_row(path, checks):
     _ev_depth = {id(e): float(e.get("depth") or 0) for e in _all_ev if isinstance(e, dict)}
     _all_ev = sorted(_all_ev, key=lambda e: -_ev_depth.get(id(e), 0.0))
     if r["status"] == "FAIL":
-        bands = _si_depth_bands(r)
-        top_deep = [{"face_a": e.get("face_a"), "face_b": e.get("face_b"),
-                     "type": e.get("type"), "position": e.get("position"),
-                     "depth_mm": round(float(e.get("depth") or 0) * UNIT_MM, 2),
-                     "pen_mm": round(_si_event_pen_mm(e), 2),
-                     "out_mm": round(_si_event_out_mm(e), 2)}
-                    for e in (r.get("evidence") or [])
-                    if e.get("face_b") is not None and e.get("depth") is not None
-                    and _si_event_pen_mm(e) >= SI_MID_MM]
-        top_deep.sort(key=lambda e: -e["pen_mm"])
-        top_deep = top_deep[:5]
-        if ev and top_deep:
-            ev = top_deep
+        summary = _si_depth_summary(r, SI.summarize_depth)
+        bands = summary["bands"]
+        partial = (f"证据被截断（上限 {SELF_INTERSECT_MAX_EV} 条）"
+                   if r.get("evidence_truncated") and not r.get("depth_summary")
+                   else "部分穿透缺少深度读数")
+        if summary["top"]:
+            ev = summary["top"]
         band_txt = (f"真穿透 ≥{SI_DEEP_MM:g}mm {bands['deep']} 处 / "
                     f"{SI_MID_MM:g}–{SI_DEEP_MM:g}mm {bands['mid']} 处 / "
                     f"{SI_SHALLOW_MM:g}–{SI_MID_MM:g}mm {bands['shallow']} 处 / "
@@ -1099,13 +1211,23 @@ def self_intersect_row(path, checks):
                        f"（其中纯外凸 {bands['out_only']} 处，最深 {bands['max_out_mm']:.1f}mm；"
                        "out_depth 不计入深穿）")
         if bands["deep"]:
+            lead = (f"{partial}；至少确认深穿 {bands['deep']} 处（真扎入 pen_depth ≥{SI_DEEP_MM:g}mm，"
+                    f"已见最深 {bands['max_mm']:.1f}mm）；已见分档："
+                    if bands["incomplete"] else
+                    f"深穿 {bands['deep']} 处（真扎入 pen_depth ≥{SI_DEEP_MM:g}mm，最深 {bands['max_mm']:.1f}mm）；分档：")
             _row(checks, "SELF_INTERSECT", "BLOCKED",
-                 f"深穿 {bands['deep']} 处（真扎入 pen_depth ≥{SI_DEEP_MM:g}mm，最深 {bands['max_mm']:.1f}mm）；"
-                 f"分档：{band_txt}{_si_y_txt(bands)}{out_txt}{depth}{note}"
+                 lead + f"{band_txt}{_si_y_txt(bands)}{out_txt}{depth}{note}"
                  + (f"；首处位置 {ev[0]['position']}（face_a={ev[0]['face_a']}）" if ev else ""),
                  f"先修深穿那 {bands['deep']} 处（evidence 已按真穿透深度排序），"
                  f"5–20mm 的 {bands['mid']} 处目检后记 known_limits" + tip_full,
                  evidence=ev)
+        elif bands["incomplete"]:
+            # 保留已见证据；检测器按相交类型和面编号排序，不保证最深的证据在前。
+            _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+                 f"{partial}：已见最深 {bands['max_mm']:.1f}mm，"
+                 f"无法排除 ≥{SI_DEEP_MM:g}mm 深穿；已见分档：{band_txt}{out_txt}",
+                 f"全量复判：python3 self_intersect.py {path} --max-candidates=0 --max-report=0",
+                 evidence=ev, exec="UNVERIFIED")
         elif bands["mid"]:
             _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
                  f"无 ≥{SI_DEEP_MM:g}mm 真穿透；中档 {bands['mid']} 处需目检（{SI_MID_MM:g}–{SI_DEEP_MM:g}mm，"
@@ -1119,13 +1241,6 @@ def self_intersect_row(path, checks):
                  f"分档：{band_txt}{out_txt}{depth}{note}",
                  "外凸是壳层擦边/翻边鼓出，按 out_bulge 逐处目检；不要记作穿透深穿" + tip_full,
                  evidence=ev)
-        elif bands["incomplete"]:
-            # 证据被截断时不能说「没有深穿」：截断发生在排序之后，理论上深的不该被切掉，
-            # 但上限是人设的，一旦撞上就如实降级，不给 PASS。
-            _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
-                 f"证据被截断（上限 {SELF_INTERSECT_MAX_EV} 对）：已见最高真穿透 {bands['max_mm']:.1f}mm，"
-                 "深穿是否为零无法确认", "提高 SELF_INTERSECT_MAX_EV 或独立跑 self_intersect.py 复判",
-                 exec="UNVERIFIED")
         else:
             _row(checks, "SELF_INTERSECT", "PASS",
                  f"无 ≥{SI_MID_MM:g}mm 真穿透；全部 {bands['shallow'] + bands['touch']} 处 ≤{SI_MID_MM:g}mm"
@@ -1152,14 +1267,14 @@ def self_intersect_row(path, checks):
              "复查检测器输出，不要当通过", exec="UNVERIFIED")
 
 
-def gate(path, intent="bind"):
+def gate(path, intent="bind", *, buried_area_recheck=False):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
-        checks, r = gate_obj(path, intent)
+        checks, r = gate_obj(path, intent, buried_area_recheck=buried_area_recheck)
     elif ext in (".glb", ".gltf"):
         if ext == ".gltf":
             raise SystemExit("[g1gate] .gltf+外部分体走 Blender/convert；g1gate 吃 .obj / .glb（docs/114）")
-        checks, r = gate_glb(path, intent)
+        checks, r = gate_glb(path, intent, buried_area_recheck=buried_area_recheck)
     elif ext == ".fbx":
         raise SystemExit("[g1gate] FBX 不能直接进体检链——先 "
                          "blender -b -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>（docs/714 §五）")
@@ -1219,6 +1334,24 @@ def render(r):
             lines.append(f"     #{t['part']} 面{t.get('faces')} 非流形{t.get('nm_edges')}（同线分位 {npct}）"
                          f" 破口{t.get('hole_ratio')} 带{t.get('y_band')} {pos}"
                          f"{(' [' + t['suspect'] + ']') if t.get('suspect') else ''}")
+    diag = r.get("buried_area_recheck")
+    if diag is not None:
+        lines.append(f" 埋入复采（只读，不改判定）：{diag['candidates']} 对候选，"
+                     f"{diag['omitted_pairs']} 对超数量上限，{diag['budget_skipped']} 对超计算预算；{diag['exec']}")
+        for q in diag["pairs"]:
+            latest = q.get("second", q.get("first"))
+            interval = f" [{latest['low']:.2%}, {latest['high']:.2%}]" if latest else ""
+            assurance = q["target_shell_assurance"]
+            if assurance == "local_self_intersection_checked":
+                note = "目标壳局部自交检查无异常"
+            elif assurance == "unverified":
+                audit = q["target_audit"]
+                count = audit.get("intersection_pairs")
+                note = f"目标壳自交 {count} 对，未验证" if count else f"目标壳未验证：{audit['reason']}"
+            else:
+                note = "未单独验证目标壳自交"
+            lines.append(f"     #{q['source_part']}→#{q['target_shell']}：原 {q['baseline_fraction']:.2%}，"
+                         f"{q['status']}{interval}（{note}）")
     tail = {"PASS": "G1 出口成立：G2 贴图——网页 UV（G2 网页 UV）/ 拆分补全（G2 拆分→补全）二选一，不得跳过贴图直接绑定（G1 出口硬闸）",
             "PASS_WITH_LIMITS": f"{n_w} 项提醒——known_limits 记明后按出口继续",
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
@@ -1288,6 +1421,9 @@ def main(argv=None):
             return 2
         out = argv[i + 1]
         del argv[i:i + 2]
+    area_recheck = "--buried-area-recheck" in argv
+    if area_recheck:
+        argv.remove("--buried-area-recheck")
     require_struct = "--require-structure" in argv
     if require_struct:
         argv.remove("--require-structure")
@@ -1306,7 +1442,7 @@ def main(argv=None):
     if not os.path.exists(p):
         raise SystemExit(f"找不到 {p}")
     t0 = time.time()
-    r = gate(p, intent)
+    r = gate(p, intent, buried_area_recheck=area_recheck)
     if require_struct:
         _escalate_structure(r, accept_struct)
     print(render(r))

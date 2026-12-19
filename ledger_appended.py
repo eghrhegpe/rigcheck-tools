@@ -1510,7 +1510,7 @@ def apply(T):
     }
     T["selfint_true_depth"] = {
         "file": "selfint_true_depth.py", "runner": "python", "digest": None, "entry": "raw",
-        "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：默认 --candidates all_cross 取 si 全部跨件候选（old_gt_line 可复现旧过滤口径），每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含 buried_w 去重埋点、shell_audit 水密账、指纹）；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
+        "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：默认 --candidates all_cross 取 si 全部跨件候选（old_gt_line 可复现旧过滤口径），每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含 buried_w 去重埋点、shell_audit 水密账、指纹）；无深度读数不等于无埋入；--check-buried-sheets 对照 S3 埋入面积；--buried-sheet-depth-fallback 独立补采深度下界；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
     }
     T["selfint_visibility"] = {
         "file": "selfint_visibility.py", "runner": "python", "digest": None, "entry": "raw",

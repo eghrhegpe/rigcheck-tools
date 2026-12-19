@@ -382,7 +382,7 @@ class DiscriminationAudit(unittest.TestCase):
 
         triangles = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
                               [[2., 0., 0.], [5., 0., 0.], [2., 1., 0.]]])
-        centers, weights = g1gate._buried_sheet_samples(triangles)
+        centers, weights, _total = g1gate._buried_sheet_samples(triangles)
         self.assertLess(len(centers), g1gate.BURIED_MAX_SAMPLES)
         self.assertEqual(0.25, float(weights[centers[:, 0] < 2].sum()) / float(weights.sum()))
 
@@ -451,10 +451,10 @@ class DiscriminationAudit(unittest.TestCase):
         import numpy as np
 
         face = np.array([[[0., -.04, -.03], [0., 0., 0.], [0., .04, .03]]])
-        _, bad = g1gate._buried_sheet_samples(face)
+        _, bad, _b = g1gate._buried_sheet_samples(face)
         self.assertEqual(len(bad), 0)
         face[0, 1, 2] += .0001
-        _, good = g1gate._buried_sheet_samples(face)
+        _, good, _g = g1gate._buried_sheet_samples(face)
         self.assertGreater(float(good.sum()), 0.)
 
     def test_single_triangle_cli_writes_self_intersection_report(self):
@@ -683,6 +683,224 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertGreater(j["cross"], 0)
         self.assertEqual(j["same"], 0)
         self.assertTrue(0.0 <= j["depth_rel_p50"] <= j["depth_rel_rel_max"])
+
+
+    def test_optional_buried_recheck_keeps_obj_and_glb_gate_unchanged(self):
+        import trimesh
+        from part import part_peek
+        name = self._sheet_in_box("probe.obj", [(0., 0., -.05), (2.6, 0., -.05),
+                                                (2.6, 0., .05), (0., 0., .05)])
+        p = Path(self.tmp) / name
+        _, coords, polygons = part_peek.load_obj(str(p))
+        faces = [[x[0] - 1, x[i] - 1, x[i + 1] - 1] for x in polygons for i in range(1, len(x)-1)]
+        trimesh.Trimesh(vertices=list(zip(*coords)), faces=faces, process=False).export(str(p.with_suffix(".glb")))
+        for path in (p, p.with_suffix(".glb")):
+            with self.subTest(ext=path.suffix):
+                baseline = g1gate.gate(str(path))
+                observed = g1gate.gate(str(path), buried_area_recheck=True)
+                diag = observed.pop("buried_area_recheck")
+                self.assertEqual(baseline, observed)
+                self.assertEqual(diag["candidates"], 1)
+                self.assertEqual(diag["pairs"][0]["status"], "below")
+                self.assertEqual(diag["pairs"][0]["target_shell_assurance"], "topology_only")
+                self.assertEqual(self._row(baseline, "BURIED_SHEET")["level"], "PASS")
+
+    def test_optional_buried_recheck_is_bounded_and_fails_open_for_gate(self):
+        import numpy as np
+        import core.buried_recheck as br
+
+        tri = np.zeros((12, 3, 3))
+        near = [(0.031+j*.001, j, 99, 1.) for j in range(10)]
+        with patch.object(br, "recheck", side_effect=ValueError("unreliable")):
+            d = g1gate._buried_area_recheck_report(near, lambda _: tri, "OK")
+        self.assertEqual(d["candidates"], 10)
+        self.assertEqual(d["omitted_pairs"], 2)
+        self.assertEqual(d["exec"], "UNVERIFIED")
+        self.assertEqual(d["pairs"][0]["source_part"], 9)
+        self.assertTrue(all(p["status"] == "measurement_error" for p in d["pairs"]))
+        target = np.array([[BOX_V[q[k]-1] for k in (0,i,i+1)] for q in BOX_F for i in (1,2)], dtype=float)
+        source = np.array([[[0.,0.,0.],[.5,0.,0.],[0.,.5,0.]]])
+        with patch.object(g1gate, "BURIED_RECHECK_MAX_WORK", 0):
+            d = g1gate._buried_area_recheck_report(near, lambda i: target if i == 99 else source, "OK")
+        self.assertEqual(d["budget_skipped"], 8)
+        self.assertEqual(d["work_used"], 0)
+        self.assertEqual(d["exec"], "UNVERIFIED")
+
+    def test_buried_budget_only_charges_samples_that_reach_winding(self):
+        import numpy as np
+
+        target = np.array([[BOX_V[q[k]-1] for k in (0,i,i+1)] for q in BOX_F for i in (1,2)], dtype=float)
+        points = np.array([[0.,0.,0.], [8.,0.,0.], [-5.,-8.,0.]])
+        charged = []
+        result = g1gate._points_in_closed_shell(points, target, reserve=charged.append)
+        np.testing.assert_array_equal(result, [True, False, False])
+        self.assertEqual(charged, [len(target)])
+
+    def test_buried_recheck_preserves_first_estimate_when_stage_two_exceeds_budget(self):
+        from core import buried_recheck as br
+
+        first = dict(frac=.05, low=.04, high=.06)
+        with patch.object(br, "estimate", side_effect=[first, br.BudgetExceeded()]):
+            result = br.recheck(None, None, None, .05)
+        self.assertEqual(result["status"], "budget_skipped")
+        self.assertEqual(result["budget_stage"], 2)
+        self.assertEqual(result["first"], first)
+        self.assertNotIn("second", result)
+
+    def test_target_audit_flags_self_intersections_and_is_reused(self):
+        import numpy as np
+        import self_intersect
+        from core import buried_recheck as br
+
+        target = np.array([[BOX_V[q[k]-1] for k in (0,i,i+1)] for q in BOX_F for i in (1,2)], dtype=float)
+        source = target[:1]
+        near = [(0.047, 0, 99, 1.), (0.048, 1, 99, 2.), (0.049, 2, 88, 1.)]
+        sample = dict(status="above", first=dict(frac=.055, low=.052, high=.058))
+        real_audit = self_intersect.check_mesh
+        def audit(v, t, **kwargs):
+            value = real_audit(v, t, **kwargs)
+            if audit.calls == 0:
+                value.update(status="FAIL", intersection_pairs=7)
+            audit.calls += 1
+            return value
+        audit.calls = 0
+        with patch.object(br, "recheck", return_value=sample), \
+             patch.object(self_intersect, "check_mesh", side_effect=audit):
+            d = g1gate._buried_area_recheck_report(near, lambda i: target if i > 10 else source, "OK")
+        self.assertEqual(d["exec"], "UNVERIFIED")
+        self.assertEqual(audit.calls, 2)
+        self.assertEqual(d["target_audits"], 2)
+        self.assertEqual([p["status"] for p in d["pairs"]], ["target_unverified", "above", "above"])
+        self.assertEqual(d["pairs"][0]["sampling_status"], "above")
+        self.assertEqual(d["pairs"][0]["target_audit"]["intersection_pairs"], 7)
+        self.assertEqual(d["pairs"][0]["first"], sample["first"])
+
+    def test_target_audit_never_calls_unbounded_broad_phase(self):
+        import self_intersect
+
+        for budget, stage in ((0, "bucket_memberships"), (100, "bucket_pair_visits")):
+            with self.subTest(stage=stage):
+                r = self_intersect.check_mesh(BOX_V, BOX_F, max_broad_work=budget)
+                self.assertEqual(r["status"], "UNVERIFIED")
+                self.assertTrue(r["candidate_overflow"])
+                self.assertEqual(r["broad_limit_stage"], stage)
+                self.assertEqual(r["candidate_pairs_tested"], 0)
+                self.assertFalse(r["candidate_counts_complete"])
+        self.assertEqual(self_intersect.check_mesh(BOX_V, BOX_F),
+                         self_intersect.check_mesh(BOX_V, BOX_F, max_broad_work=250_000))
+
+    def test_target_audit_rejects_status_without_complete_evidence(self):
+        import numpy as np
+        import self_intersect
+
+        target = np.zeros((12,3,3))
+        for raw in (dict(status="PASS"), dict(status="UNVERIFIED", candidate_overflow=True)):
+            with self.subTest(raw=raw), patch.object(self_intersect, "check_mesh", return_value=raw):
+                self.assertEqual(g1gate._buried_target_audit(target)["exec"], "UNVERIFIED")
+
+    def test_optional_buried_resampling_is_deterministic_at_model_scale(self):
+        import numpy as np
+        from core.buried_recheck import draw, wilson
+
+        tris = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+                         [[9., 0., 0.], [15., 0., 0.], [9., 3., 0.]]])
+        bbox = np.array([[-2., -2., -2.], [2., 2., 2.]])
+        pts, share = draw(tris, bbox, 100, 13)
+        q, share_reordered = draw(tris[::-1, ::-1] * 2, bbox * 2, 100, 13)
+        np.testing.assert_array_equal(pts * 2, q)
+        self.assertEqual(share, share_reordered)
+        self.assertAlmostEqual(share, 1 / 19)
+        self.assertLessEqual(wilson(100, 100, share)[1], share)
+
+    def test_optional_buried_recheck_cli_writes_additive_json(self):
+        import subprocess
+        p = Path(self.tmp) / self._sheet_in_box("cli-probe.obj", [
+            (0.,0.,-.05), (2.6,0.,-.05), (2.6,0.,.05), (0.,0.,.05)])
+        out = Path(self.tmp) / "gate.json"
+        proc = subprocess.run([sys.executable, str(HERE / "run.py"), "g1gate", str(p),
+                               "--buried-area-recheck", "--json", str(out)],
+                              capture_output=True, encoding="utf-8", timeout=25)
+        self.assertEqual(proc.returncode, g1gate.gate(str(p))["rc"], proc.stderr)
+        data = json.loads(out.read_text())
+        self.assertIn("buried_area_recheck", data)
+        self.assertEqual(data["buried_area_recheck"]["candidates"], 1)
+        self.assertIn("只读", proc.stdout)
+
+    def test_part_triangle_queries_index_polygons_once_and_preserve_fan_order(self):
+        import numpy as np
+
+        class CountedFaces(list):
+            scans = 0
+
+            def __iter__(self):
+                self.scans += 1
+                return super().__iter__()
+
+        coords = [(i, i * i, 0) for i in range(8)]
+        vc = [0] * 4 + [1] * 4
+        raw = [[5, 6, 7], [1, 2, 3, 4], [0, 99, 5, 7, 8], [1, 4, 2]]
+        counted = CountedFaces(raw)
+        _, _, _, faces, _ = g1gate._mesh_parts(dict(vertex_comp=vc, coords=coords), counted)
+        self.assertEqual(0, counted.scans, "不需要三角形时无需分桶")
+        for part, fan in [(1, [[4, 5, 6], [4, 6, 7]]),
+                          (0, [[0, 1, 2], [0, 2, 3], [0, 3, 1]]),
+                          (1, [[4, 5, 6], [4, 6, 7]])]:
+            expected = np.asarray(coords)[fan]
+            np.testing.assert_array_equal(expected, g1gate._part_tris(faces, coords, vc, part))
+        self.assertIsNone(g1gate._part_tris(faces, coords, vc, 8))
+        self.assertEqual(1, counted.scans, "多个件不能反复扫描整个模型")
+
+    def test_truncated_self_intersection_never_rules_out_hidden_deep_pair(self):
+        # 当前顺序首对约 16 mm，第三对约 68 mm；全量几何不变，只改证据容量。
+        _two_boxes(os.path.join(self.tmp, "depth_cap.obj"), s1=.035, s2=.035,
+                   rot=.4, off=(.01, .01, .01))
+        import self_intersect
+        path = os.path.join(self.tmp, "depth_cap.obj")
+        for cap, level, state in ((1, "PASS_WITH_LIMITS", "UNVERIFIED"),
+                                  (3, "BLOCKED", "OK"), (1000, "BLOCKED", "OK")):
+            raw = self_intersect.check_file(path, max_report=cap)
+            with self.subTest(cap=cap), patch.object(g1gate, "SELF_INTERSECT_MAX_EV", cap), \
+                    patch.object(self_intersect, "check_file", return_value=raw):
+                report = self._gate("depth_cap.obj")
+                row = self._row(report, "SELF_INTERSECT")
+                self.assertEqual((row["level"], row["exec"]), (level, state), row)
+                if cap == 1:
+                    self.assertIn("无法排除", row["detail"])
+                    self.assertIn("SELF_INTERSECT", report["unverified"])
+                    self.assertTrue(row["evidence"])
+                elif cap == 3:
+                    self.assertIn("至少", row["detail"])
+                    self.assertIn("证据被截断", row["detail"])
+                else:
+                    self.assertNotIn("证据被截断", row["detail"])
+
+    def test_full_depth_summary_survives_small_evidence_budget(self):
+        import self_intersect
+        path = os.path.join(self.tmp, "full_bands.obj")
+        _two_boxes(path, s1=.035, s2=.035, rot=.4, off=(.01, .01, .01))
+        with patch.object(g1gate, "SELF_INTERSECT_MAX_EV", 1000):
+            full = self._row(self._gate("full_bands.obj"), "SELF_INTERSECT")
+        for cap in (0, 1, 3):
+            with self.subTest(cap=cap), patch.object(g1gate, "SELF_INTERSECT_MAX_EV", cap):
+                row = self._row(self._gate("full_bands.obj"), "SELF_INTERSECT")
+                self.assertEqual(row, full)
+        legacy = self_intersect.check_file(path, max_report=1)
+        self.assertNotIn("depth_summary", legacy)
+        with patch.object(self_intersect, "check_file", return_value=legacy):
+            row = self._row(self._gate("full_bands.obj"), "SELF_INTERSECT")
+        self.assertEqual(row["exec"], "UNVERIFIED")
+
+    def test_missing_candidate_counts_or_unknown_status_are_unverified(self):
+        import self_intersect
+
+        path = os.path.join(self.tmp, "unexpected.obj")
+        _box(path)
+        for status in ("PASS", "NEW_UNHANDLED_STATE"):
+            raw = {"status": status, "triangles": 12}
+            with self.subTest(status=status), patch.object(self_intersect, "check_file", return_value=raw):
+                report = self._gate("unexpected.obj")
+            row = self._row(report, "SELF_INTERSECT")
+            self.assertEqual((row["level"], row["exec"]), ("PASS_WITH_LIMITS", "UNVERIFIED"))
 
 
 if __name__ == "__main__":

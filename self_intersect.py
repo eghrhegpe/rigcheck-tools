@@ -555,11 +555,74 @@ def validate_finding(f):
     return p
 
 
+def summarize_depth(findings, *, scale, limits, incomplete=False):
+    """分档与定位样本共用原始读数；输入按检测器顺序，深度相等时保持该顺序。
+
+    口径与 g1gate._si_depth_bands 一致：真穿透优先取 pen_depth（旧证据缺字段才回落 depth）；
+    外凸 out_depth 单独计入 out_bulge / out_only，不冒充深穿。
+    """
+    import heapq
+    import math
+
+    shallow, mid, deep = limits
+    bands = {"deep": 0, "mid": 0, "shallow": 0, "touch": 0, "max_mm": 0.0,
+             "out_bulge": 0, "out_only": 0, "max_out_mm": 0.0}
+    heights = []
+    locations = []
+    for hit in findings:
+        if hit.get("face_b") is None or hit.get("type") not in ("TRANSVERSE", "EDGE_PIERCE"):
+            continue
+        raw = hit.get("pen_depth")
+        if raw is None:
+            raw = hit.get("depth")
+        if raw is None or not math.isfinite(float(raw)):
+            incomplete = True
+            continue
+        d = float(raw) * scale
+        od = float(hit.get("out_depth") or 0.0) * scale
+        bands["max_mm"] = max(bands["max_mm"], d)
+        bands["max_out_mm"] = max(bands["max_out_mm"], od)
+        if od >= deep:
+            bands["out_bulge"] += 1
+            if d < deep:
+                bands["out_only"] += 1
+        if d >= deep:
+            bands["deep"] += 1
+            if hit.get("position"):
+                heights.append(float(hit["position"][1]))
+        elif d >= mid:
+            bands["mid"] += 1
+        elif d >= shallow:
+            bands["shallow"] += 1
+        else:
+            bands["touch"] += 1
+        if d >= mid:
+            locations.append((round(d, 2), hit, od))
+    heights.sort()
+    bands["deep_y"] = (round(heights[0], 3), round(heights[-1], 3)) if heights else None
+    bands["deep_y_med"] = round(heights[len(heights) // 2], 3) if heights else None
+    bands["incomplete"] = bool(incomplete)
+    top = []
+    for d, hit, od in heapq.nlargest(5, locations, key=lambda item: item[0]):
+        top.append({"face_a": hit["face_a"], "face_b": hit["face_b"], "type": hit["type"],
+                    "position": hit.get("position"),
+                    "depth_mm": round(float(hit.get("depth") or 0.0) * scale, 2),
+                    "pen_mm": round(d, 2), "out_mm": round(od, 2)})
+    return {"bands": bands, "top": top}
+
+
+def _broad_limit_result(n, stage):
+    return dict(check="mesh_self_intersection", status="UNVERIFIED",
+                triangles=int(n), candidate_overflow=True, candidate_pairs_tested=0,
+                candidate_counts_complete=False, broad_limit_stage=stage, evidence=[])
+
+
 def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=200,
-               max_candidates=MAX_CANDIDATES):
+               max_candidates=MAX_CANDIDATES, depth_summary_spec=None, max_broad_work=None):
     """单件自交。返回 dict（含证据与容差），不是布尔值。
 
     `only` 可给三角形子集（0-based 下标）只查这些——供探针与分块排查。
+    `max_broad_work` 为可选的桶写入与桶内对访问总上限；超限不产生完整判词。
     """
     V = _as_xyz(verts)
     T = triangulate(faces)
@@ -598,6 +661,16 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     keys = np.floor(aabb_min / cell).astype(np.int64)
     keys2 = np.floor(aabb_max / cell).astype(np.int64)
 
+    if max_broad_work is not None:
+        # Count memberships before expanding cell ranges. Python ints avoid overflow in products.
+        broad_work = 0
+        for i in range(n):
+            if i not in dead:
+                x, y, z = (int(hi) - int(lo) + 1 for lo, hi in zip(keys[i], keys2[i]))
+                broad_work += x * y * z
+                if broad_work > max_broad_work:
+                    return _broad_limit_result(n, "bucket_memberships")
+
     buckets: dict = {}
     for i in range(n):
         if i in dead:
@@ -606,6 +679,12 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
             for iy in range(keys[i, 1], keys2[i, 1] + 1):
                 for iz in range(keys[i, 2], keys2[i, 2] + 1):
                     buckets.setdefault((ix, iy, iz), []).append(i)
+
+    if max_broad_work is not None:
+        for members in buckets.values():
+            broad_work += len(members) * (len(members) - 1) // 2
+            if broad_work > max_broad_work:
+                return _broad_limit_result(n, "bucket_pair_visits")
 
     # ── 候选枚举与精判合一：逐桶处理，用「字典序最小共现桶」去重 ──
     # 不建全局 pair 表，也不建全局 seen。
@@ -755,7 +834,7 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     def _q(a, p):
         return round(a[min(len(a) - 1, int(p * (len(a) - 1)))], 8) if a else None
 
-    return dict(
+    report = dict(
         check="mesh_self_intersection",
         status=status,
         algorithm="SPATIAL_HASH_EDGE_TRIANGLE",
@@ -798,6 +877,10 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
         evidence=(degen_ev + hits)[:max_report],
         evidence_truncated=(len(degen_ev) + len(hits)) > max_report,
     )
+    # 只对确有需要的内部调用给全量分档。不改默认 CLI 报告，也不在候选断档时补假统计。
+    if depth_summary_spec is not None and status == "FAIL" and not overflow and report["evidence_truncated"]:
+        report["depth_summary"] = summarize_depth(hits, **depth_summary_spec)
+    return report
 
 
 def check_parts(parts, *, eps_rel=DEFAULT_EPS_REL, max_report=100):
@@ -862,7 +945,7 @@ def load(path):
 
 
 def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
-               max_report=200):
+               max_report=200, depth_summary_spec=None):
     """单文件入口：返回单件自交报告（含文件路径与容差）。
 
     `max_candidates=None` 表示**不限**，全量精判。大件会慢（90k 面约 60s），
@@ -876,7 +959,7 @@ def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
     src_sha16 = sha256_of(path, short=16)
     nv, (xs, ys, zs), faces = load(path)
     r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates,
-                   max_report=max_report)
+                   max_report=max_report, depth_summary_spec=depth_summary_spec)
     r["src_sha16"] = src_sha16
     r["file"] = str(path)
     return r

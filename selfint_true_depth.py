@@ -28,7 +28,11 @@
 - 内外：默认 `winding`（广义绕数 w > 0.5，对非水密壳平滑）；同时输出 `parity`（射线奇偶）
   与法线符号两列对照。`true_depth_mm` 默认 = 绕数口径；`--inside parity` 可切主口径。
 - 壳面 = 与顶点所属件不同的「对方件」全部三角（`vertex_comp` 连通件号，多数票归属）。
-- 零 = 没有采样点在对方壳内（只是擦过）；不是「测不了」。
+- 旧数值字段的零保留供兼容；未纳入候选或没有量到正深度时，`depth_measurement.sampled_max_mm`
+  为 null。候选完整不是全模型深度覆盖；`--check-buried-sheets` 可交叉检查 S3 已检出的开放片埋入。
+  抽到的最大深度不代表全局最大深度。
+- `--buried-sheet-depth-fallback` 隐含面积对照。只对常规采样没有正深度且面积已超线的件对，补测可信闭壳
+  内的面积样点。每次最多补 8 个件对，输出独立的 `area_depth_fallback` 字段，不改 S3、候选统计或退出码。
 - 模型单位按米：obj 坐标 ×1000 = mm（与 si_split / g1gate 同口径）。
 
 ## 证据资格
@@ -42,7 +46,7 @@
         [--thresholds 5,13] [--samples vertices|full] [--inside winding|parity]
         [--include-same] [--audit] [--si-json pre.json] [--max-pairs N]
         [--candidates all_cross|old_gt_line] [--classify-visible]
-        [--vis-dirs 64] [--boundary-near-mm 20]
+        [--vis-dirs 64] [--boundary-near-mm 20] [--check-buried-sheets] [--buried-sheet-depth-fallback]
 
 输出到 `--outdir`（默认 `<obj 同目录>/selfint_true_depth/`）：
     true_depth_pairs.csv    每对一行（新旧口径 + pen/out + 绕数/奇偶/法线）
@@ -68,8 +72,8 @@ if _HERE not in sys.path:
 _PARTS = os.path.join(_HERE, "part")
 if _PARTS not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
-from proc_io import write_json  # noqa: E402
 
+from proc_io import write_json  # noqa: E402
 from core.cli import parse_probe_args as parse_kv_argv
 from paths_hash import sha16_file as _sha16  # noqa: E402
 
@@ -78,7 +82,8 @@ import numpy as np
 from core import si_geom
 
 TOOL = "selfint_true_depth"
-REV = 3
+REV = 5
+AREA_DEPTH_MAX_PAIRS = 8
 DEFAULT_LINE_MM = 5.0
 DEFAULT_THRESHOLDS = (5.0, 13.0)
 
@@ -509,11 +514,116 @@ def check_invariants(summ, brows, thresholds):
                         "threshold_monotone", "rows_n==brows"])
 
 
+def _area_sample_depth(points, target_tris):
+    """Measure only original samples strictly away from the shell boundary."""
+    from g1gate import _shell_boundary_band
+
+    vertices = target_tris.reshape(-1, 3)
+    indices = np.arange(len(vertices)).reshape(-1, 3)
+    dists = si_geom.closest_dists(points, vertices, indices)[0]
+    # S3 chooses a deterministic side for boundary ties. Do not measure shifted points
+    # or trust any point inside the radius of that displacement.
+    clearance = max(4.0 * _shell_boundary_band(vertices), 1e-12)
+    away = dists > clearance
+    accepted = dists[away]
+    if len(accepted):
+        inside = np.abs(si_geom.winding_numbers(points[away], vertices, indices)) > 0.5
+        accepted = accepted[inside]
+    best = float(accepted.max() * 1000.0) if len(accepted) else None
+    return dict(status="sampled_lower_bound" if best is not None else "no_strict_inside_samples",
+                s3_inside_samples=len(points), strict_inside_samples=len(accepted),
+                sampled_lower_bound_mm=best, excluded_near_boundary=int((~away).sum()))
+
+
+def _shells_with_bad_depth_evidence(si, tri_part):
+    """Do not infer depth into a shell with known self-crossing or degenerate faces."""
+    distrust = set()
+    for item in si.get("evidence") or ():
+        a = tri_part[item["face_a"]]
+        b = item.get("face_b")
+        if item.get("type") == "DEGENERATE_GEOMETRY" or (
+                b is not None and tri_part[b] == a and item.get("type") != "CONTACT"):
+            distrust.add(a)
+    return distrust
+
+
+def _buried_sheet_crosscheck(pk, faces, rows, vrows, inside_mode, candidates_complete,
+                             *, fallback=False, unsafe_shells=()):
+    """Compare positive S3 area evidence to depth observations for the same directed part pair."""
+    from g1gate import _mesh_parts, buried_sheet_rows
+
+    has_candidate = set()
+    sampled_max = {}
+    indexed = False
+
+    def index_depth_observations():
+        nonlocal indexed
+        if indexed:
+            return
+        indexed = True
+        inside_key = "inside_w" if inside_mode == "winding" else "inside_p"
+        for row in rows:
+            a, b = row["part_a"], row["part_b"]
+            has_candidate.update(((a, b), (b, a)))
+        for point in vrows:
+            if not point[inside_key] or point["dist_mm"] <= 0:
+                continue
+            row = rows[point["pair"]]
+            source = row["part_a"] if point["side"] == "a" else row["part_b"]
+            key = (source, point["part_other"])
+            sampled_max[key] = max(sampled_max.get(key, 0.0), point["dist_mm"])
+
+    fallback_rows = {}
+    attempts = 0
+
+    def sample_missing(source, target, points, triangles):
+        nonlocal attempts
+        index_depth_observations()
+        key = (source, target)
+        if key in sampled_max:
+            return
+        if not candidates_complete:
+            result = dict(status="candidate_evidence_incomplete")
+        elif target in unsafe_shells:
+            result = dict(status="target_shell_evidence_untrusted")
+        elif attempts >= AREA_DEPTH_MAX_PAIRS:
+            result = dict(status="budget_exhausted")
+        else:
+            attempts += 1
+            try:
+                result = _area_sample_depth(points, triangles)
+            except (ValueError, IndexError, FloatingPointError) as exc:
+                result = dict(status="measurement_error", error_type=type(exc).__name__)
+        result.setdefault("sampled_lower_bound_mm", None)
+        fallback_rows[key] = result
+
+    checks = []
+    areas = buried_sheet_rows(_mesh_parts(pk, [[v + 1 for v in f] for f in faces]), checks,
+                              on_positive=sample_missing if fallback else None)
+    if areas:
+        index_depth_observations()
+    pairs = []
+    for fraction, source, target, _, position in areas:
+        key = (source, target)
+        depth = sampled_max.get(key)
+        status = ("sampled_positive" if depth is not None else
+                  "no_positive_sample" if key in has_candidate else "no_candidates")
+        pairs.append(dict(source_part=source, target_shell=target, area_fraction=fraction,
+                          position=position, depth_status=status, sampled_max_mm=depth))
+        if key in fallback_rows:
+            pairs[-1]["area_depth_fallback"] = fallback_rows[key]
+    area_unverified = any(row.get("exec") == "UNVERIFIED" for row in checks)
+    missing = sum(row["sampled_max_mm"] is None for row in pairs)
+    return dict(scope="s3_buried_sheet_warnings", pairs=pairs, unmeasured_pairs=missing,
+                area_exec="UNVERIFIED" if area_unverified else "OK",
+                exec="UNVERIFIED" if missing or area_unverified or not candidates_complete else "OK")
+
+
 def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THRESHOLDS,
             samples="vertices", inside_mode="winding", include_same=False, audit=False,
             si_json=None, max_pairs=None, write=True, progress=None,
             candidate_mode="all_cross", classify_visible=False, vis_dirs=64,
-            boundary_near_mm=20.0):
+            boundary_near_mm=20.0, check_buried_sheets=False, buried_sheet_depth_fallback=False):
     import self_intersect as SI
     import part_peek
 
@@ -601,9 +711,20 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                                        if abs(r["true_depth_w_mm"] - r["true_depth_p_mm"]) > 0.05)),
         buried_w=buried_vertices(vrows, thresholds, "inside_w", vpart=vc),
         buried_p=buried_vertices(vrows, thresholds, "inside_p", vpart=vc),
-        note="true_depth = 采样点到对方件壳面最近距离的最大值（在对方壳内才计）；0=只是擦过；mm=模型单位×1000；"
+        note="true_depth = 采样点到对方件壳面最近距离的最大值（在对方壳内才计）；旧零值不代表无穿透；mm=模型单位×1000；"
              "pair 计数有扇出：一个深埋顶点会连到对方多个三角，缺陷数以 buried_w（去重顶点）为准",
     )
+    sampled_max = summ["true_w_max_mm" if inside_mode == "winding" else "true_p_max_mm"]
+    summ["depth_measurement"] = dict(
+        scope="candidate_samples_only", inside_mode=inside_mode,
+        status=("sampled_positive" if sampled_max > 0 else
+                "no_positive_sample" if rows else "no_candidates"),
+        sampled_max_mm=sampled_max if sampled_max > 0 else None)
+    if check_buried_sheets or buried_sheet_depth_fallback:
+        unsafe = _shells_with_bad_depth_evidence(si, tri_part) if buried_sheet_depth_fallback and complete else ()
+        summ["buried_sheet_crosscheck"] = _buried_sheet_crosscheck(
+            pk, faces, rows, vrows, inside_mode, complete,
+            fallback=buried_sheet_depth_fallback, unsafe_shells=unsafe)
     if audit:
         summ["audit_winding"] = audit_winding(vrows, thresholds)
 
@@ -688,7 +809,7 @@ def main(argv=None):
         print(__doc__.strip().splitlines()[0])
         print("用法：python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT "
               "[--line-mm 5] [--thresholds 5,13] [--samples vertices|full] [--audit] "
-              "[--candidates old_gt_line|all_cross]")
+              "[--candidates old_gt_line|all_cross] [--check-buried-sheets] [--buried-sheet-depth-fallback]")
         return 2
     obj = pos[0]
     if not os.path.exists(obj):
@@ -707,6 +828,8 @@ def main(argv=None):
                 boundary_near_mm=float(kv.get("boundary_near_mm", 20.0)),
                 include_same="include_same" in kv,
                 audit="audit" in kv,
+                check_buried_sheets="check_buried_sheets" in kv,
+                buried_sheet_depth_fallback="buried_sheet_depth_fallback" in kv,
                 si_json=kv.get("si_json"),
                 max_pairs=int(kv["max_pairs"]) if kv.get("max_pairs") else None,
                 progress=lambda a, b: print("  … %d/%d 对" % (a, b), flush=True))
@@ -721,14 +844,31 @@ def main(argv=None):
                  ", ".join("件%s(边%d)" % (k, v["boundary_edges"])
                            for k, v in (sa.get("nonwatertight") or {}).items())[:160]))
     print("  旧口径 >阈值 mm：%s" % s["old_mm"])
-    print("  真深度 绕数>5/13 mm：%s（=0 %d 对，最深 %.2f mm）"
-          % (s["true_w_mm"], s["true_w_zero"], s["true_w_max_mm"]))
-    print("  真深度 奇偶口径：%s（最深 %.2f mm，与绕数不一致 %d 对）"
-          % (s["true_p_mm"], s["true_p_max_mm"], s["parity_vs_winding_diff"]))
+
+    def sampled_label(value):
+        return "%.2f mm（仅采样）" % value if value > 0 else "未量到正深度"
+
+    if not s["pairs"]:
+        print("  真深度未测：无严格相交候选，不代表 0 mm 或无埋入")
+    else:
+        print("  真深度 绕数>阈值 mm：%s（零值 %d 对，最大读数 %s）"
+              % (s["true_w_mm"], s["true_w_zero"], sampled_label(s["true_w_max_mm"])))
+        print("  真深度 奇偶口径：%s（最大读数 %s，与绕数不一致 %d 对）"
+              % (s["true_p_mm"], sampled_label(s["true_p_max_mm"]), s["parity_vs_winding_diff"]))
+    area = s.get("buried_sheet_crosscheck")
+    if area is not None:
+        print("  S3 埋入交叉检查：%s，面积超线 %d 对，其中 %d 对没有正深度读数"
+              % (area["exec"], len(area["pairs"]), area["unmeasured_pairs"]))
+        for pair in area["pairs"]:
+            extra = pair.get("area_depth_fallback")
+            if extra and extra["sampled_lower_bound_mm"] is not None:
+                print("    件 #%d → 壳 #%d 补采下界 %.3f mm（%d 个严格体内点；不改变验收）"
+                      % (pair["source_part"], pair["target_shell"], extra["sampled_lower_bound_mm"],
+                         extra["strict_inside_samples"]))
     bw = s.get("buried_w") or {}
-    if bw:
-        print("  去重埋入顶点（顶点×目标壳，pair 扇出已消除）：>阈值 %s（最深 %.2f mm，涉及目标壳 %s）"
-              % (bw["gt"], bw["max_mm"],
+    if bw and s["pairs"]:
+        print("  去重埋入顶点（顶点×目标壳，pair 扇出已消除）：>阈值 %s（最大读数 %s，涉及目标壳 %s）"
+              % (bw["gt"], sampled_label(bw["max_mm"]),
                  ",".join("%s:%d" % (k, v) for k, v in list(bw["by_target_shell"].items())[:8])))
         bst = bw.get("by_source_target") or {}
         if bst:

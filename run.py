@@ -2844,6 +2844,8 @@ def cmd_g1gate(a) -> int:
         argv += ["--require-structure"]
     if getattr(a, "accept_struct", ""):
         argv += ["--accept-struct", a.accept_struct]
+    if getattr(a, "buried_area_recheck", False):
+        argv += ["--buried-area-recheck"]
     return g1gate.main(argv)
 
 
@@ -6019,6 +6021,8 @@ def _parse_gate(sub, common):
                     help="结构层（L1）三行无证据即 BLOCKED：S3 出口真闸；缺省只提醒不拦")
     s3.add_argument("--accept-struct", dest="accept_struct", default="",
                     help="逗号分隔的 STRUCT_* 代码：人工签收，签字进 JSON（配合 --require-structure）")
+    s3.add_argument("--buried-area-recheck", action="store_true",
+                    help="只读复采埋入比例在 [3%%, 5%%) 的件对，不改退出码或正式判词")
     s3.set_defaults(func=cmd_g1gate)
 
     of = sub.add_parser("objface",
