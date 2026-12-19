@@ -22,8 +22,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 
-from riglib import clear_pose, nla_action_map, pick_armature, solo_action  # noqa: E402
+from riglib import pick_armature  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from anim_action_eval import action_window, build_action_plan, iter_action_frames, prepare_action  # noqa: E402
 
 
 def main():
@@ -43,22 +44,21 @@ def main():
     acts = list(bpy.data.actions)
     print("ACTIONS:", [a.name for a in acts])
 
-    # NLA 静音编排收敛进 riglib（147 B2；「存 track 名不存对象」坑见 nla_action_map docstring）
-    nla_map = nla_action_map(arm)
-
+    plans = build_action_plan(arm, acts)
     out_d = {}   # bone -> {action: peak_deg}
-    for act in acts:
-        clear_pose(arm, keep_mode=True)   # 四元数动画不能强设 XYZ，否则 rotation_quaternion 通道失效
-        in_nla, slot = solo_action(arm, act, nla_map)
-        if not in_nla and act.slots and slot is None and len(act.slots) > 1:
+    for plan in plans:
+        act = plan["action"]
+        if plan["ambiguous"]:
+            print(f"  ROT {act.name:<18} NLA 多重引用 {len(plan['refs'])} 条 → 选 {plan['track']}")
+        bound = prepare_action(arm, plan)
+        if bound["skip"]:
             print(f"  ROT {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
             continue
-        f0, f1 = (int(round(x)) for x in act.frame_range)
+        _, f0, f1 = action_window(act, 1)
         step = max(1, (f1 - f0) // 24)
+        frames, f0, f1 = action_window(act, step)
         peak = {}
-        for f in range(f0, f1 + 1, step):
-            bpy.context.scene.frame_set(f)
-            bpy.context.view_layer.update()   # 5.2 后台 frame_set 不自动刷 depsgraph
+        for f in iter_action_frames(act, step, frames):
             for pb in arm.pose.bones:
                 q = pb.rotation_quaternion
                 ang = 2 * math.acos(max(-1.0, min(1.0, rest[pb.name].rotation_difference(q).w)))

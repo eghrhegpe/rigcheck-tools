@@ -18,12 +18,12 @@ from datetime import datetime
 import bpy
 import numpy as np
 
-from riglib import (edge_lengths, mesh_children, nla_action_map,  # noqa: E402  （edge_lengths：探针规范实现）
-                    neutralize_double_deform, pick_armature, rest_arrays, xform)
+from riglib import (edge_lengths, mesh_children, neutralize_double_deform,  # noqa: E402  （edge_lengths：探针规范实现）
+                    pick_armature, rest_arrays, xform)
 
 
 import os as _rcu_os, sys as _rcu_sys
-from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
+from rigcheck_util import parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的采样步长、采样姿态集或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。
@@ -38,7 +38,8 @@ ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩�
 # 因为 glTF 导入的骨一律 QUATERNION，读 rotation_euler 会永远读到 0。
 from mathutils import Matrix as _M  # noqa: E402
 from proc_io import write_json  # noqa: E402
-from anim_action_eval import action_window, prepare_action  # noqa: E402  （动作绑定/帧窗单源）
+from anim_action_eval import (action_window, build_action_plan, iter_action_frames,  # noqa: E402
+                              measure_edge_deform, prepare_action)
 
 _ANIM_EPS = 1e-4        # matrix_basis 偏离单位矩阵的相对阈值（≈0.1mm/1m）
 
@@ -108,13 +109,15 @@ def main():
     res = []
     edge_summary = []   # 每动作一条：逐边跨帧最坏增量的汇总（真值主判据，docs/123）
     # 动作可能挂在 NLA track（glTF 导出器要求，见芳乃 anim_roundtrip）而非 current action。
-    # 分层动作下 ad.action 与 NLA strip 双引用同一 action 会互相不驱动，所以优先按 NLA 走。
-    # 静音编排收敛进 riglib（147 B2；「存 track 名不存对象」坑见 nla_action_map docstring）。
-    nla_map = nla_action_map(arm)
+    # 绑定计划（含全部 NLA 引用/歧义/slot 校验）唯一实现：anim_action_eval。
+    plans = build_action_plan(arm, acts)
 
-    for act in acts:
-        in_nla, slot = prepare_action(arm, act, nla_map)
-        if not in_nla and act.slots and slot is None and len(act.slots) > 1:
+    for plan in plans:
+        act = plan["action"]
+        if plan["ambiguous"]:
+            print(f"  AMBIGUOUS {act.name:<18} NLA 引用 {len(plan['refs'])} 条 tracks={plan['tracks']} → 选 {plan['track']}")
+        bound = prepare_action(arm, plan)
+        if bound["skip"]:
             print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
             continue
         frames, f0, f1 = action_window(act, step)
@@ -126,9 +129,7 @@ def main():
         for p in parts:
             edge_slices.append(slice(edge_offset, edge_offset + len(p["rest"])))
             edge_offset += len(p["rest"])
-        for f in frames:
-            bpy.context.scene.frame_set(f)
-            bpy.context.view_layer.update()   # 5.2 後台模式 frame_set 不自动刷 depsgraph，缺了会冻结在打开时的那一帧
+        for f in iter_action_frames(act, step, frames):
             dg = bpy.context.evaluated_depsgraph_get()
             mx, over = 0.0, 0
             for i, p in enumerate(parts):
@@ -137,11 +138,11 @@ def main():
                 ev.vertices.foreach_get("co", pos)
                 pos = xform(p["ob"].matrix_world, pos.reshape(-1, 3))
                 ln = edge_lengths(pos, p["ed"])
-                # R38-F15：绝对增量（拉伸与压缩都计正）。带符号口径下压缩型撕裂 delta<0
-                # 恒不 > gate ⇒ 裙摆夹腿/握拳/发丝压缩整类漏报；口径单源 rigcheck_util.edge_delta_mm。
-                delta = edge_delta_mm(ln, p["rest"])
-                mx = max(mx, float(delta.max()))
-                over += int((delta > gate).sum())
+                # 绝对增量与 max/over 由共享度量层给出（口径单源 rigcheck_util.edge_delta_mm）。
+                metric = measure_edge_deform(p["rest"], ln, gate)
+                delta = metric["delta"]
+                mx = max(mx, metric["max_mm"])
+                over += metric["over_count"]
                 sl = edge_slices[i]
                 np.maximum(worst_edge_delta[sl], delta, out=worst_edge_delta[sl])
             if mx > worst[0]:
