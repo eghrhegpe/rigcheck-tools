@@ -80,7 +80,7 @@ class Fixture:
         return self.tool_root / "_rigcheck" / "reports" / sub / ASSET
 
     def gate(self, v, verdict="BLOCKED", blocked=("SELF_INTERSECT",), struct=("SKIPPED", "UNVERIFIED", "UNVERIFIED")):
-        from g1gate import STRUCT_CODES
+        from tools.gate.g1gate import STRUCT_CODES
         checks = [{"code": c, "level": "BLOCKED", "exec": "OK"} for c in blocked]
         for code, ex in zip(STRUCT_CODES, struct):
             checks.append({"code": code, "level": "PASS_WITH_LIMITS", "exec": ex})

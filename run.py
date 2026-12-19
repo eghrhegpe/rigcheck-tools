@@ -1197,7 +1197,7 @@ def _deliver_g1gate(a, asset, tag, rep_dir, glb):
         err_log = rep_dir / f"{asset}{tag}_g1gate_error.log"
         print(f"  g1gate auto → {s3_json.name}（只记录，不拦交付）")
         try:
-            import g1gate as _s3
+            from tools.gate import g1gate as _s3
             _s3.main([str(glb), "--json", str(s3_json)])
             if err_log.exists():
                 err_log.unlink()          # 上一轮崩溃日志已过时，别让旧坑冒充新坑
@@ -2813,7 +2813,7 @@ def cmd_rigfit(a) -> int:
 def cmd_g1gate(a) -> int:
     """G1 白模出口体检总判定：三数+逐件+UV+预算一条链，pass/fail 进退出码与 JSON。
     人工出口（目视/参考图对照）由工具点名提示，不冒充判完（g1-inspection §对照闸）。"""
-    import g1gate
+    from tools.gate import g1gate
     p = Path(a.path)
     if not p.exists():
         _die(f"找不到 {p}")
@@ -4246,7 +4246,7 @@ def cmd_archive(a) -> int:
 
 def cmd_guard(a) -> int:
     """仓库级守卫编排（docs/796）：注册表逐个跑，一张总表，聚合退出码。"""
-    import guard
+    from infrastructure.lint import guard
     argv = []
     if getattr(a, "fast", False):
         argv.append("--fast")
@@ -5004,7 +5004,7 @@ def skill_xref_report(root: Path | None = None) -> dict:
     # 不是「manifest 里有没有同名参数」——rigfit 就栽在这条字面判定上：它没有
     # `--rigfit`，但 g1gate ④ 段把六行判定直搬进 checks.g1gate.checks，再经
     # `--g1gate` 进账（真读数由 test_ledger_reach.py 端到端验）。
-    s3src = (HERE / "g1gate.py").read_text(encoding="utf-8")
+    s3src = (HERE / "tools/gate/g1gate.py").read_text(encoding="utf-8")
     _reach = {
         "rigfit": "checks.g1gate" if "rigfit.fit(" in s3src else None,
         "splitgate": "manifest --split" if ("splitgate" in prod or "split" in prod) else None,

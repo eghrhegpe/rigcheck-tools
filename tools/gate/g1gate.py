@@ -28,7 +28,7 @@ import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import rigcheck_util  # noqa: E402
@@ -147,7 +147,7 @@ def _escalate(worst, level):
 #   ② 报"同线分位"（同 lineage 的 P50/P95/P99），不改判定；
 #   ③ top-k 待核清单带 bbox/y_band——"计数不是位置"的落地。
 # 基线由存量读数生成（baselines/g1/strata.json，132 份 / 8,328 件），不重算几何。
-G1_STRATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+G1_STRATA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                               "baselines", "g1", "strata.json")
 _STRATA = None
 TOPK_N = 3

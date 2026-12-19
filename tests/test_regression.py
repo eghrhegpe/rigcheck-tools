@@ -6722,7 +6722,7 @@ class TestG1GateExecStatus(unittest.TestCase):
     """
 
     def setUp(self):
-        import g1gate
+        from tools.gate import g1gate
         self.m = g1gate
 
     def test_unverified_cannot_be_pass(self):

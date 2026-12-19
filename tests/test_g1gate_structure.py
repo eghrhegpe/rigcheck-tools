@@ -24,7 +24,7 @@ if str(HERE) not in sys.path:
 
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 CUBE = [(-0.05, -0.05, 0.0), (0.05, -0.05, 0.0), (0.05, 0.05, 0.0), (-0.05, 0.05, 0.0),
         (-0.05, -0.05, 1.0), (0.05, -0.05, 1.0), (0.05, 0.05, 1.0), (-0.05, 0.05, 1.0)]

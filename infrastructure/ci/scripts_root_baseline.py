@@ -105,7 +105,6 @@ FROZEN = frozenset(
     "rigfit",
     "riglib",
     "run",
-    "g1gate",
     "samecheck",
     "scripts_root_baseline",
     "seam_slip",

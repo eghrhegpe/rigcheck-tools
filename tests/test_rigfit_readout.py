@@ -79,7 +79,7 @@ fx = joint_loops.face_index([[1, 2, 5, 4], [2, 3, 6, 5],
                              [4, 5, 8, 7], [5, 6, 9, 8]])
 eq("quad_ok 2x2 四格全真", int(fx["quad_ok"].sum()), 4)
 
-src = (HERE / "g1gate.py").read_text(encoding="utf-8")
+src = (HERE / "tools/gate/g1gate.py").read_text(encoding="utf-8")
 for needle in ('"peek": pk', '"parts": pa', '"topo": topo'):
     if needle not in src:
         FAIL.append(f"g1gate 未把共享读数 {needle} 传给 rigfit")

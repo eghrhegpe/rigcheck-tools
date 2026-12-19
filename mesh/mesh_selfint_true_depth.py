@@ -515,7 +515,7 @@ def check_invariants(summ, brows, thresholds):
 
 def _area_sample_depth(points, target_tris):
     """Measure only original samples strictly away from the shell boundary."""
-    from g1gate import _shell_boundary_band
+    from tools.gate.g1gate import _shell_boundary_band
 
     vertices = target_tris.reshape(-1, 3)
     indices = np.arange(len(vertices)).reshape(-1, 3)
@@ -549,7 +549,7 @@ def _shells_with_bad_depth_evidence(si, tri_part):
 def _buried_sheet_crosscheck(pk, faces, rows, vrows, inside_mode, candidates_complete,
                              *, fallback=False, unsafe_shells=()):
     """Compare positive S3 area evidence to depth observations for the same directed part pair."""
-    from g1gate import _mesh_parts, buried_sheet_rows
+    from tools.gate.g1gate import _mesh_parts, buried_sheet_rows
 
     has_candidate = set()
     sampled_max = {}

@@ -159,7 +159,6 @@ eye/eye_diag_cover.py
 eye/eye_diag_draw.py
 eye/eye_island_probe.py
 eye/eye_ruler.py
-g1gate.py
 glb/glb_anim_peek.py
 glb/glb_export.py
 glb/glb_gate.py
@@ -177,7 +176,6 @@ glb/glb_unpack.py
 glb/glb_uv_overlap_peek.py
 glb/glb_uv_peek.py
 glbchunk.py
-guard.py
 hair/hair_arc.py
 hair/hair_attr.py
 hair/hair_bind.py
@@ -278,6 +276,7 @@ infrastructure/lint/dup_gate.py
 infrastructure/lint/dupe_audit.py
 infrastructure/lint/dupfunc_scan.py
 infrastructure/lint/freeze_prune.py
+infrastructure/lint/guard.py
 infrastructure/lint/hook_integrity_check.py
 infrastructure/lint/hooks_guard.py
 infrastructure/lint/json_atomic_baseline.py
@@ -776,6 +775,7 @@ tools/gate/e1_gate.py
 tools/gate/evidence_summary.py
 tools/gate/flowcheck.py
 tools/gate/g1_pick.py
+tools/gate/g1gate.py
 tools/gate/gate_audit.py
 tools/gate/gate_mutation_probe.py
 tools/gate/gate_rc.py

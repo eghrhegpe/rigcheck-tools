@@ -471,7 +471,7 @@ RULE_SOURCES = {
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
     # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 g1gate 的 verdict 只进 stdout/--json，
     # 固化侧没人消费——绑定 U1 开绑没有机器证据「G1 出口体检已过」。
-    "g1gate": ("g1gate.py", "G1GATE_REV"),
+    "g1gate": ("tools/gate/g1gate.py", "G1GATE_REV"),
     "part_map": ("part_map.py", "PART_MAP_REV"),
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
     # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。

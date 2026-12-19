@@ -2521,7 +2521,7 @@ def render(doc: dict) -> str:
     if doc.get("binding_root"):
         p(f"  绑定根：{doc['binding_root']}（交付指针第三、四个候选）")
     try:
-        import guard as _guard
+        from infrastructure.lint import guard as _guard
         p(f"  {_guard.status_line()}")
     except ImportError:
         pass   # guard 可选：没装就少一行抬头，不算错

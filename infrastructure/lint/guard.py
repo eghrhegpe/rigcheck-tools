@@ -13,7 +13,7 @@
     python3 _rigcheck/run.py guard --only spec,docs
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json, run_capture, git_argv, py_argv  # noqa: E402
 import json
 import subprocess
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from rigcheck_util import ensure_utf8_stdio
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 REPORTS = HERE / "reports" / "checks"
 

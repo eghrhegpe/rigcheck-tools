@@ -435,7 +435,7 @@ class T(unittest.TestCase):
         import shutil
         import tempfile
 
-        import g1gate
+        from tools.gate import g1gate
 
         flat = tri((-10, -10, 0), (10, -10, 0), (0, 10, 0))
         spikes = [tri((i * 0.5, 0, -1), (i * 0.5, 0, 1), (i * 0.5 + 0.2, 0, 0)) for i in range(6)]
