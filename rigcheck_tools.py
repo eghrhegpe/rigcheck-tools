@@ -348,9 +348,9 @@ TOOLS = {
     },
     "hair_pen_shot": {
         "file": "hair/hair_pen_shot.py", "runner": "blender_file",
-        "digest": ("PENSHOT", "PENSHOT_FAIL", "SHOT", "SHEET_RC"),
+        "digest": ("PENSHOT", "PENSHOT_FAIL", "SHOT", "SHEET_RC", "SHEET ", "SHEET_FONT_"),
         "entry": None,
-        "purpose": "穿插取证图：穿透顶点放红球（越大越深）+ 最深点标尺，实体图与标记图两遍渲染后 X 光叠加；拼表交 make_pen_sheet.py（系统 python3，Blender 无 PIL）",
+        "purpose": "穿插取证图：穿透顶点放红球（越大越深）+ 最深点标尺，实体图与标记图两遍渲染后 X 光叠加；拼表由带 Pillow 的独立 Python 执行",
     },
     "hair_cross": {
         "file": "hair/hair_cross.py", "runner": "blender_file", "digest": ("CROSS", "CROSS_POSE", "CROSS_BANDS", "CROSS_FAIL"),

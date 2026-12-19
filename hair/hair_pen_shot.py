@@ -1,6 +1,6 @@
 """hair_pen_shot.py — 穿插取证图：把"发丝扎进躯干"画成能一眼看懂的尺寸图
 
-    blender -b --factory-startup -P hair_pen_shot.py -- <blend> [--hair tripo_part_0]
+    blender -b --factory-startup --python-exit-code 1 -P hair/hair_pen_shot.py -- <blend> [--hair tripo_part_0]
         [--torso tripo_part_4] [--pose Head:45X] [--min-mm 8] [--out <dir>]
 
 为什么要有这个：热力图和数字表回答"多少顶点"，回答不了"扎在哪、扎多深"。
@@ -9,17 +9,25 @@
 
 注意口径：本图量的是**刚性摆姿**（骨骼摆好、无弹簧）。弹簧模拟后的网格数是另一把尺
 （`spring_node/penetrate.mjs`），两者数值接近但不等，caption 里分开写。
+
+--out 可重用；pen_delivery.json 的 READY + run_id 指向本轮证据（files 路径相对 --out）。
+根目录七张 PNG 是兼容副本，不是原子批次。失败时 .pen-runs 保留诊断图，不自动删旧批次。
 """
 import math
 import os
+from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 from mathutils import Vector
-from proc_io import py_argv  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
+from proc_io import ensure_utf8_stdio, file_lock, py_argv, python_for_module, read_json, run_capture, write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 from hair.hair_cross import penetration_multi  # noqa: E402
@@ -79,14 +87,116 @@ def settle_frames(settle, hold):
         sc.frame_set(f)
 
 
+def _render_png(scene, output):
+    # 每张图先写新文件，CANCELLED 时不能把上一次的同名图算作本次产物。
+    with tempfile.TemporaryDirectory(prefix=".pen-render-", dir=os.path.dirname(output)) as stage:
+        temp_png = os.path.join(stage, os.path.basename(output))
+        scene.render.filepath = temp_png
+        try:
+            status = bpy.ops.render.render(write_still=True)
+            if "FINISHED" not in status or not os.path.isfile(temp_png):
+                raise RuntimeError(f"{os.path.basename(output)} not generated (render status: {status})")
+            os.replace(temp_png, output)
+        finally:
+            scene.render.filepath = output
+
+
+def _write_sheet(outdir, pose, count, deepest, minimum, mode):
+    helper = os.path.join(os.path.dirname(HERE), "make_pen_sheet.py")
+    try:
+        if not os.path.isfile(helper):
+            raise FileNotFoundError(helper)
+        exe = python_for_module("PIL.Image")
+        proc = run_capture(py_argv(helper, outdir, pose, count, f"{deepest:.1f}", f"{minimum:.0f}", mode,
+                                   "--require-complete", exe=exe), timeout=120)
+        rc = proc.returncode
+        for line in proc.stdout.splitlines():
+            if not line.startswith("SHEET "):
+                print(line)
+        for line in proc.stderr.splitlines():
+            # raw 的成功摘要只读 stdout；只把可预期的字体降级说明送过去。
+            stream = sys.stdout if not rc and line.startswith("SHEET_FONT_") else sys.stderr
+            print(line, file=stream)
+        if rc:
+            print(f"PENSHOT_FAIL sheet helper rc={rc}; renders retained in {outdir}", file=sys.stderr)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        rc = 2
+        print(f"PENSHOT_FAIL {exc}; renders retained in {outdir}", file=sys.stderr)
+    return 2 if rc else 0
+
+
+_VIEWS = ("front", "side", "back")
+_DELIVERY_FILES = tuple(f"pen_{layer}{view}.png" for view in _VIEWS
+                        for layer in ("", "marks_")) + ("pen_sheet.png",)
+
+
+def _publish_compat(stage, out):
+    """先复制齐，再逐件原子刷新旧命名；取证只认受清单引用的独立批次。"""
+    with tempfile.TemporaryDirectory(prefix=".pen-publish-", dir=out) as tmp:
+        tmp = Path(tmp)
+        for name in _DELIVERY_FILES:
+            shutil.copyfile(stage / name, tmp / name)
+        for name in _DELIVERY_FILES:
+            os.replace(tmp / name, out / name)
+
+
+def _deliver(outdir, meta, produce):
+    """同目录排他；READY 只在完整本轮通过后单点发布。"""
+    out = Path(outdir).resolve()
+    receipt = out / "pen_delivery.json"
+    with file_lock(receipt, timeout=0):
+        prev = read_json(receipt, default={})
+        last_ready = prev.get("run_id") if prev.get("status") == "READY" else prev.get("last_ready")
+        runs = out / ".pen-runs"
+        runs.mkdir(exist_ok=True)
+        # 生产与验收用同一规范目录；拒绝预先将 .pen-runs 指向别处。
+        if runs.resolve(strict=True) != runs:
+            raise ValueError(f"noncanonical .pen-runs directory: {runs}")
+        stage = Path(tempfile.mkdtemp(prefix="run-", dir=runs))
+        run_dir = stage.relative_to(out).as_posix()
+        info = dict(schema_version=1, run_id=stage.name, run_dir=run_dir, last_ready=last_ready, **meta)
+        write_json(receipt, dict(info, status="RUNNING"), indent=2)
+        phase = "render_or_compose"
+        try:
+            rc = produce(stage)
+            if rc:
+                raise RuntimeError(f"render or compose rc={rc}")
+            files = {}
+            for name in _DELIVERY_FILES:
+                png = stage / name
+                if not png.is_file() or not png.stat().st_size:
+                    raise RuntimeError(f"current run did not produce {name}")
+                files[name] = dict(path=f"{run_dir}/{name}", sha256=sha256_file(png))
+            phase = "publish"
+            _publish_compat(stage, out)
+            write_json(receipt, dict(info, status="READY", files=files), indent=2)
+        except Exception as exc:
+            write_json(receipt, dict(info, status="FAILED", phase=phase, error=str(exc)), indent=2)
+            print(f"PENSHOT_FAIL {phase}: {exc}; run retained in {stage}", file=sys.stderr)
+            print("SHEET_RC", 2)
+            return 2
+        for view in _VIEWS:
+            print("SHOT", out / f"pen_{view}.png", out / f"pen_marks_{view}.png")
+        print("SHEET", out / "pen_sheet.png")
+        print("PENSHOT_READY", stage.name, receipt)
+        print("SHEET_RC", 0)
+    return 0
+
+
 def main():
-    src = sys.argv[sys.argv.index("--") + 1]
+    args = sys.argv[sys.argv.index("--") + 1:]
+    src = args[0]
+    pose = arg("--pose", "Head:45X")
+    outdir = arg("--out", "/tmp/lian/pen_shot")
+    return _deliver(outdir, dict(source=os.path.abspath(src), pose=pose, args=args[1:],
+                                 blender=bpy.app.version_string),
+                    lambda stage: _capture(stage, src, pose))
+
+
+def _capture(outdir, src, pose):
     hair_name = arg("--hair", "tripo_part_0")
     torso_name = arg("--torso", "tripo_part_4")
-    pose = arg("--pose", "Head:45X")
     min_mm = float(arg("--min-mm", "8"))
-    outdir = arg("--out", "/tmp/lian/pen_shot")
-    os.makedirs(outdir, exist_ok=True)
 
     spring_settle = int(arg("--spring", "0"))
     if spring_settle:
@@ -118,9 +228,10 @@ def main():
 
     sc = bpy.context.scene
     # 只留发件、躯干、标记球
-    for o in bpy.data.objects:
-        if o.type == "MESH" and o.name not in (hair.name, torso_name):
-            o.hide_render = True
+    solids = (hair, torso[0])
+    for o in sc.objects:
+        if o.type == "MESH":
+            o.hide_render = o not in solids
     colorize(hair, (0.93, 0.92, 0.90))
     colorize(torso[0], (0.55, 0.68, 0.82), 1.0)
     # 躯干画成线框（X 光）：穿点本来就在壳**里面**，实心渲染会把红球全挡住
@@ -130,6 +241,7 @@ def main():
     proto.data.materials.clear()
     proto.hide_render = True
     base_r = 0.0045
+    mark_objs = []
     for i in marks:
         d = depth[i]
         s = base_r * (1.0 + min(d, 60.0) / 25.0)
@@ -138,21 +250,20 @@ def main():
         ob.location = verts_w[i]
         ob.scale = (s, s, s)
         colorize(ob, (0.90, 0.10, 0.10))
-        ob.hide_render = False
+        mark_objs.append(ob)
 
-    # 标尺：最深点 → 该点沿 -穿透方向到躯干表面（用最近点近似，竖直朝下画到躯干下缘更直观）
+    # 竖直黄杆只作等长参考，不表示进入方向或最近表面路径。
     if marks:
         deep_i = marks[0]
         dp = verts_w[deep_i]
         bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.0016, depth=1.0, location=(0, 0, 0))
         rod = bpy.context.object
         rod.name = "ruler"
-        rod.scale = (1, 1, 0.001)  # 占位，下面按长度重设
         length = depth[deep_i] / 1000.0
         rod.scale = (1, 1, length)
         rod.location = (dp.x, dp.y - 0.028, dp.z - length / 2.0)
         colorize(rod, (0.95, 0.62, 0.05))
-        rod.hide_render = False
+        mark_objs.append(rod)
 
     sc.render.engine = "BLENDER_WORKBENCH"
     sc.display.shading.light = "STUDIO"
@@ -178,10 +289,6 @@ def main():
     cam_data.ortho_scale = (zhi - zlo) * 1.12
     # 两遍渲染再合成：实体图（好看）+ 标记图（穿透可见）。
     # 单遍做不到——穿透点在壳**里面**，实体渲染必然被挡，只能做 X 光叠加。
-    mark_objs = [o for o in bpy.data.objects if o.name.startswith("mark_") or o.name == "ruler"]
-    solids = [o for o in bpy.data.objects if o.type == "MESH" and not o.name.startswith("mark_")
-              and o.name not in ("ruler", "Sphere")]
-    shots = []
     # 该模型面朝 +X（实测：相机在 +X 看到五官），故 front 取 +X
     for view, loc, rot in (("front", (2.0, 0.0, cz), (math.pi / 2, 0, math.pi / 2)),
                            ("side", (0.0, 2.0, cz), (math.pi / 2, 0, math.pi)),
@@ -189,35 +296,30 @@ def main():
         cam.location = loc
         cam.rotation_euler = rot
         sc.render.film_transparent = False
+        for o in solids:
+            o.hide_render = False
         for o in mark_objs:
             o.hide_render = True
         fp = os.path.join(outdir, "pen_%s.png" % view)
-        sc.render.filepath = fp
-        bpy.ops.render.render(write_still=True)
-        shots.append(fp)
+        _render_png(sc, fp)
         sc.render.film_transparent = True
         for o in solids:
             o.hide_render = True
         for o in mark_objs:
             o.hide_render = False
         mp = os.path.join(outdir, "pen_marks_%s.png" % view)
-        sc.render.filepath = mp
-        bpy.ops.render.render(write_still=True)
-        for o in solids:
-            o.hide_render = False
-        print("SHOT", fp, mp)
+        _render_png(sc, mp)
 
-    # 拼表 + caption
-    import subprocess
-    helper = os.path.join(HERE, "make_pen_sheet.py")
-    # bpy 宿主里 sys.executable 是 blender 本体：子进程必须显式要 CPython
-    rc = subprocess.call(py_argv(helper, outdir, pose, len(inside),
-                                 "%.1f" % (max(depth.values()) if depth else 0), "%.0f" % min_mm, mode,
-                                 exe="python3"))
-    print("SHEET_RC", rc)
-    return 0
+    return _write_sheet(outdir, pose, len(inside), max(depth.values(), default=0), min_mm, mode)
 
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    ensure_utf8_stdio()
+    try:
+        rc = main()
+    except (RuntimeError, OSError, ValueError) as exc:
+        print(f"PENSHOT_FAIL {exc}", file=sys.stderr)
+        print("SHEET_RC", 2)
+        rc = 2
+    raise SystemExit(rc)
