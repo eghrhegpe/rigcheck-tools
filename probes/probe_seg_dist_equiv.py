@@ -15,7 +15,7 @@
     blender -b -P _rigcheck/probe_seg_dist_equiv.py
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 import ast
@@ -31,7 +31,7 @@ from mathutils import Vector
 
 # 一次 bootstrap：B4 的 verdictify 曾在这里插过一行 `sys.path.insert(...)`，而本文件那时
 # 还没有 `import sys`，于是这个「等价性证据」脚本自己在导入期就 NameError（证据跑不起来）。
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from core.geom import seg_dist as CANON  # noqa: E402

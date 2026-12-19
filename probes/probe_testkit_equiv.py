@@ -19,7 +19,7 @@
 """
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 
@@ -29,7 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 BASE = "HEAD"
 TMPDIR_RE = re.compile(r"/tmp/tmp[A-Za-z0-9_]+")
 # 时间戳天生随运行时刻变（test_gate_snapshot 会打"盘上一条 <mtime>"），比之前先归一

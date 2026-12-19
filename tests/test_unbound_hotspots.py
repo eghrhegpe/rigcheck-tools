@@ -23,13 +23,13 @@ FIXED = (
     "bind_gate.py",            # out
     "body_adjust.py",          # _stretch
     "bindlab.py",              # sys / os（bootstrap）
-    "probe_seg_dist_equiv.py",  # sys / os（bootstrap）
+    "probes/probe_seg_dist_equiv.py",  # sys / os（bootstrap）
     "pmx_roundtrip.py",        # riglib
     "tripo_anim_apply.py",     # riglib
     "tripo_move_to_sym.py",    # riglib
     "weight_fix_apply.py",     # riglib
     "weight_fix_probe.py",     # riglib
-    "probe_batch8_equiv.py",   # Image / save_png（死函数）
+    "probes/probe_batch8_equiv.py",   # Image / save_png（死函数）
 )
 
 

@@ -20,7 +20,7 @@ import bpy
 import numpy as np
 
 import measure_metrics as mm
-import probe_policy as pp
+from probes import probe_policy as pp
 
 from pose import pose_util
 from part import part_roles as pr

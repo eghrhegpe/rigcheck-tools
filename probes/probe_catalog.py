@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import ast
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import re
 from pathlib import Path
 

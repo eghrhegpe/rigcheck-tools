@@ -14,7 +14,6 @@ FROZEN = {
     'leg_ledger.py': 1,
     'part_suite.py': 1,
     'pmx_fit.py': 1,
-    'probe_batch9_equiv.py': 1,
     'rig_view.py': 1,
     'script_snapshot.py': 1,
     'status_scan.py': 1,

@@ -1205,7 +1205,7 @@ def main(argv=None) -> int:
     sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
     if do_deform:
         from pose import pose_sweep as ps
-        import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
+        from probes import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
         pbones = expand_probes(o.get("deform-bones", DEFAULT_DEFORM_BONES))
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))

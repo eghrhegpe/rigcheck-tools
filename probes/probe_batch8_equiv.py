@@ -10,7 +10,7 @@
 `_co` 特意不比 float64：这两处下游阈值按 float32 标定过，换精度等于换阈值。
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 import hashlib
@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 ROOT = Path("/tmp/rebuild6/base3.glb")
 

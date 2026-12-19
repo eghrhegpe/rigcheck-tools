@@ -12,7 +12,7 @@
 用法：python3 probe_verdict_equiv.py      （纯 python，不需要 Blender）
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 from pathlib import Path
@@ -21,7 +21,7 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from core import verdict as V       # noqa: E402
@@ -88,7 +88,7 @@ def probe_emit():
     ck("verdict/rc 字段不许覆盖", len(caught) == 2)
 
 
-PROBES = ("probe_batch9_equiv.py", "probe_batch10_equiv.py", "probe_batch11_equiv.py")
+PROBES = ("probes/probe_batch9_equiv.py", "probes/probe_batch10_equiv.py", "probes/probe_batch11_equiv.py")
 
 
 def probe_migrated():
@@ -96,7 +96,7 @@ def probe_migrated():
         s = Path(os.path.join(ROOT, f)).read_text(encoding="utf-8")
         ck(f + " 保留老 VERDICT 行", 'print("VERDICT"' in s)
         ck(f + " 末行由 emit 出", "raise SystemExit(emit(" in s)
-    for f in ("probe_batch9_equiv.py", "probe_batch11_equiv.py"):     # 纯 python，能直接跑
+    for f in ("probes/probe_batch9_equiv.py", "probes/probe_batch11_equiv.py"):     # 纯 python，能直接跑
         p = run_capture([sys.executable, f], cwd=ROOT)
         last = [ln for ln in p.stdout.splitlines() if ln.strip()][-1]
         ok = last.startswith("RESULT ") and json.loads(last[7:])["verdict"] == "pass" and p.returncode == 0

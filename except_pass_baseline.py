@@ -39,7 +39,6 @@ FROZEN = {
     'normalize_asset_paths.py': 1,
     'normalize_views.py': 1,
     'precommit_paths.py': 3,
-    'probe_batch7_equiv.py': 1,
     'ref_audit.py': 1,
     'ref_overlay.py': 2,
     'rename_ref_slots.py': 1,

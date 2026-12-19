@@ -9,7 +9,7 @@
   $RIGCHECK_BLENDER -b -P probe_batch9_equiv.py -- <rig.glb>   # 追加真资产读数
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 import os
@@ -21,7 +21,7 @@ import textwrap
 import numpy as np
 
 BASE = os.environ.get("BASE", "e1a8794~1")   # 第九批前（HEAD 已含新实现，基线必须钉住）
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from core.weight import group_index_map  # noqa: E402
 from core import cli, weight  # noqa: E402

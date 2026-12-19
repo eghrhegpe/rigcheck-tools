@@ -253,6 +253,12 @@ def _script_refs(here: Path):
         _d = here / _sub
         if _d.is_dir():
             _roots += sorted(_d.glob("test_*.py"))
+    # probes/ 不是族目录（文件名是 probe_ 单数，族目录按 dirname + "_" 判定），
+    # 但里面的等价性探针确实在引用根级脚本与公共层；漏扫会把「有引用」误判成
+    # 「未收编新增」/「生产扇入腰斩」。
+    _pd = here / "probes"
+    if _pd.is_dir():
+        _roots += sorted(_pd.glob("*.py"))
     import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
     for p in _roots:
         if p.name == "__init__.py":

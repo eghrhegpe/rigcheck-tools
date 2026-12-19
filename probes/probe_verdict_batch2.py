@@ -11,7 +11,7 @@
 用法：python3 probe_verdict_batch2.py
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 from pathlib import Path
@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 BASE = os.environ.get("BASE", "a2eb666")   # B4 第一批之后、第二批之前；钉死，别跟 HEAD
 fails = []
@@ -110,7 +110,10 @@ def probe_static():
         if old is None:
             ck(f + " 基线可取", False, "git show 失败")
             continue
-        new = Path(os.path.join(ROOT, f)).read_text(encoding="utf-8")
+        cur = Path(os.path.join(ROOT, f))
+        if not cur.exists():
+            cur = Path(os.path.join(ROOT, "probes", f))
+        new = cur.read_text(encoding="utf-8")
         ob = [n for n in body(f, old) if not is_added(n)]
         nn = [n for n in body(f, new) if not is_added(n)]
         mo, mn = _Mark(True), _Mark(False)
