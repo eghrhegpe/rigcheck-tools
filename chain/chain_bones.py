@@ -33,6 +33,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import sys, os  # noqa: E402
 
 import bpy  # noqa: E402
+import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 from chain import chain_common as CC  # noqa: E402
 
@@ -105,53 +106,68 @@ def create_chain_bones(arm, REF, chains, root_map, parent_auto=True, replace=Fal
 
 
 def bind_part(ob, arm, made, REF, bind_names, expect=0):
-    """刚性分段绑定：最近骨段 1.0；只清理形变骨旧权重（非蒙皮顶点组不碰）；写后回读校验。"""
+    """刚性分段绑定：最近骨段 1.0；只清理形变骨旧权重（非蒙皮顶点组不碰）；写后回读校验。
+
+    性能：最近段计算/顶点组写入/旧权重清理全部向量化或按组批量，避免大网格逐顶点 bpy 调用。"""
     unknown = [n for n in bind_names if n not in REF or n not in made]
     if unknown:
         raise SystemExit("CHAIN-BIND 绑定骨不在本次 --chain 新建骨里：%s" % ",".join(unknown))
     if not bind_names:
         raise SystemExit("CHAIN-BIND 没有可用的分段骨（--bind-bones 为空且本次未建骨）")
-    inv = arm.matrix_world.inverted()
-    segs = [(n, inv @ REF[n][0], inv @ REF[n][1]) for n in bind_names]
-    M_ob = inv @ ob.matrix_world
+    dup = sorted({n for n in bind_names if bind_names.count(n) > 1})
+    if dup:
+        raise SystemExit("CHAIN-BIND 绑定骨重复：%s" % ",".join(dup))
+    inv = np.array(arm.matrix_world.inverted(), dtype=np.float64)
+    def _local(p):
+        return inv[:3, :3] @ np.asarray(p, dtype=np.float64) + inv[:3, 3]
+    segs = [(n, _local(REF[n][0]), _local(REF[n][1])) for n in bind_names]
     for g in list(ob.vertex_groups):
         if g.name in made:
             ob.vertex_groups.remove(g)
     groups = {n: ob.vertex_groups.new(name=n) for n, _h, _t in segs}
-    counts = {n: 0 for n, _h, _t in segs}
     deform_arm = {b.name for b in arm.data.bones if b.use_deform}
-    assigned = {}
-    def _dist(p, seg):
-        return float(CC.point_seg_dist(p, seg[1], seg[2]))
-
-    for vi, v in enumerate(ob.data.vertices):
-        p = M_ob @ v.co
-        best = min(segs, key=lambda s: _dist(p, s))
-        groups[best[0]].add([vi], 1.0, 'REPLACE')
-        counts[best[0]] += 1
-        assigned[vi] = best[0]
+    P = CC.mesh_coords_in_space(ob, arm)            # 骨架局部空间，与 segs 同一空间
+    nv = len(P)
+    best = (np.argmin(np.stack([CC.seg_project(P, h, t)[0] for _n, h, t in segs], axis=1), axis=1)
+            if nv else np.zeros(0, dtype=int))
+    seg_names_arr = np.array([s[0] for s in segs], dtype=object)
+    assigned = [str(x) for x in seg_names_arr[best]] if nv else []
+    counts = {}
+    for k, (n, _h, _t) in enumerate(segs):
+        idx = np.nonzero(best == k)[0].tolist()
+        counts[n] = len(idx)
+        if idx:
+            groups[n].add(idx, 1.0, 'REPLACE')
+    # 只清形变骨旧权重：按顶点组一次性批量 remove（非形变组如 pin_mask / 遮罩不碰）
     keep = set(made)
-    for vi in range(len(ob.data.vertices)):
-        for g in list(ob.data.vertices[vi].groups):
+    clear_idx = {}
+    for vi in range(nv):
+        for g in ob.data.vertices[vi].groups:
             name = ob.vertex_groups[g.group].name
             if name not in keep and g.weight > 0 and name in deform_arm:
-                ob.vertex_groups[name].remove([vi])
+                clear_idx.setdefault(name, []).append(vi)
+    for name, idx in clear_idx.items():
+        vg = ob.vertex_groups.get(name)
+        if vg is not None:
+            vg.remove(idx)
     print("CHAIN seg counts=%s" % sorted(counts.items(), key=lambda kv: kv[1]))
     bad_w, bad_left, bad_near = [], [], []
-    for vi, v in enumerate(ob.data.vertices):
-        seg_sum, left = 0.0, []
+    for vi in range(nv):
+        v = ob.data.vertices[vi]
+        seg_sum, left, got = 0.0, [], []
         for g in v.groups:
             nm = ob.vertex_groups[g.group].name
             if nm in groups:
                 seg_sum += g.weight
+                if g.weight > 0:
+                    got.append(nm)
             elif g.weight > 0 and nm in deform_arm:
                 left.append(nm)
         if abs(seg_sum - 1.0) > 1e-4:
             bad_w.append(vi)
         if left:
             bad_left.append((vi, left))
-        p = M_ob @ v.co
-        if assigned[vi] != min(segs, key=lambda s: _dist(p, s))[0]:
+        if got != [assigned[vi]]:
             bad_near.append(vi)
     if bad_w or bad_left or bad_near:
         raise SystemExit("CHAIN-BIND-VERIFY 绑定回读校验失败：权重和异常 %d 顶点 / 残留形变权重 %d / 归属非最近 %d"

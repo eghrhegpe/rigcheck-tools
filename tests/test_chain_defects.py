@@ -356,6 +356,12 @@ class TestExecutionContract(unittest.TestCase):
         bad3 = A.impulse_cfg_bad("", ["G44"], ["G03_L"], {"G03_L": 1})
         self.assertIn("FORK-MISSING G44", bad3)
 
+    def test_bind_part_rejects_duplicate_bind_bones(self):
+        # 重复 --bind-bones 会让同名顶点组被 new 两次（第二组被改名 .001）→ 权重和/校验混乱，建组前显式拒绝
+        with self.assertRaises(SystemExit) as cm:
+            B.bind_part(None, None, ["G01"], {"G01": (0, 0, 0)}, ["G01", "G01"])
+        self.assertIn("重复", str(cm.exception))
+
     def test_bind_part_rejects_unknown_bind_bone(self):
         # --bind-bones 里有不在本次 --chain 里的名字：必须在动 OB/权重前显式失败（不再静默过滤）
         with self.assertRaises(SystemExit) as cm:
