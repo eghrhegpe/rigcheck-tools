@@ -100,15 +100,16 @@
    149
   ],
   "uv/uv_semantic_check.py": [
-   206,
-   207
+   178,
+   221,
+   222
   ],
   "uv/uv_verdict.py": [
-   172
+   177
   ],
   "vmode_check.py": [
    120
   ]
  },
- "total": 39
+ "total": 40
 }
