@@ -41,17 +41,17 @@ class DevcheckTests(unittest.TestCase):
             self.assertTrue(D.has_payload(root, {".blend"}))
 
     def test_auto_selection_skips_old_executable_and_deduplicates(self):
-        old = "/old/blender"
-        good = "/workspace-new/blender"
+        old = "/old/blender"  # noqa: B2
+        good = "/workspace-new/blender"  # noqa: B2
         with patch.dict(BP.os.environ, {}, clear=True), \
                 patch.object(BP, "_auto_cands", return_value=iter([old, old, good])), \
                 patch.object(BP, "_probe_version", side_effect=[
                     ((4, 3, 2), "Blender 4.3.2"), ((5, 2, 5), "Blender 5.2.5")]) as probe:
             self.assertEqual(BP.asset_runtime(), (good, "Blender 5.2.5"))
-            self.assertEqual([c.args[0] for c in probe.call_args_list], [old, good])
+            self.assertEqual([c.args[0] for c in probe.call_args_list], [old, good])  # noqa: B2
 
     def test_explicit_old_executable_does_not_silently_fall_back(self):
-        old = "/old/blender"
+        old = "/old/blender"  # noqa: B2
         with patch.dict(BP.os.environ, {"RIGCHECK_BLENDER": old}, clear=True), \
                 patch.object(BP, "_auto_cands") as auto, \
                 patch.object(BP.subprocess, "run") as run:

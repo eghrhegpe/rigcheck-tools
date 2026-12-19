@@ -16,10 +16,10 @@ def test_basic_order_and_args():
 
 
 def test_flag_variants_and_none_exit():
-    cmd = blender_argv(Path("/opt/blender"), Path("/x/s.py"), blend=Path("/x/a.blend"),
-                       factory_startup=True, exit_code=None, python_flag="--python")
-    assert cmd == ["/opt/blender", "-b", "--factory-startup", "/x/a.blend",
-                   "--python", "/x/s.py", "--"], cmd
+    cmd = blender_argv(Path("/opt/blender"), Path("/x/s.py"), blend=Path("/x/a.blend"),  # noqa: B2
+                       factory_startup=True, exit_code=None, python_flag="--python")  # noqa: B2
+    assert cmd == ["/opt/blender", "-b", "--factory-startup", "/x/a.blend",  # noqa: B2
+                   "--python", "/x/s.py", "--"], cmd  # noqa: B2
 
 
 def test_exit_code_before_python_flags():
