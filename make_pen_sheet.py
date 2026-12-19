@@ -50,21 +50,28 @@ def _ascii_mode(mode):
     return mode.encode("ascii", "backslashreplace").decode("ascii")
 
 
-def _captions(pose, count, deepest, minimum, mode, zh):
+def _captions(pose, count, deepest, minimum, mode, zh, marker_count=None):
     if not zh:
         pose = pose.encode("ascii", "backslashreplace").decode("ascii")
         axes = {"front": "A: +X view", "side": "B: side view", "back": "C: -X view"}
+        legend = (f"No markers at >= {minimum} mm. Gray: hair. Blue: torso."
+                  if marker_count == 0 else
+                  f"Red: penetration >= {minimum} mm (X-ray). Yellow: depth ruler. Gray: hair. Blue: torso.")
         lines = (
             f"{pose}: {count} penetrating vertices, deepest {deepest} mm",
-            f"Red: penetration >= {minimum} mm (X-ray). Yellow: depth ruler. Gray: hair. Blue: torso.",
+            legend,
             f"Mode: {_ascii_mode(mode)}. Spring metrics: spring_node/penetrate.mjs.",
         )
         return axes, lines
     axes = {"front": "视 A · +X 侧", "side": "视 B · 侧面", "back": "视 C · −X 侧"}
     angle = pose.replace("Head:", "").replace("X", "°")
+    legend = (f"无达标标记（≥{minimum}mm）；灰=发件，蓝=上衣+手袖"
+              if marker_count == 0 else
+              f"红球=穿透点（越大越深，仅标 ≥{minimum}mm）；黄尺=最深点 {deepest}mm；"
+              "灰=发件，蓝=上衣+手袖；红点走 X 光叠加（否则被壳挡住）")
     lines = (
         f"低头 {angle} · 发丝扎进躯干：{count} 个顶点，最深 {deepest} mm",
-        f"红球=穿透点（越大越深，仅标 ≥{minimum}mm）；黄尺=最深点 {deepest}mm；灰=发件，蓝=上衣+手袖；红点走 X 光叠加（否则被壳挡住）",
+        legend,
         f"口径：{mode}。弹簧数另见 spring_node/penetrate.mjs / ADR 二十.177",
     )
     return axes, lines
@@ -164,7 +171,10 @@ def main():
     parser.add_argument("mode", nargs="?", default=_RIGID_MODE)
     parser.add_argument("--require-complete", action="store_true",
                         help="Require all three views and their overlays at a common size.")
+    parser.add_argument("--marker-count", type=int, help="Number of penetration markers actually requested.")
     args = parser.parse_args()
+    if args.marker_count is not None and args.marker_count < 0:
+        parser.error("--marker-count must be nonnegative")
     outdir = args.outdir
     all_views = _VIEWS
     if args.require_complete:
@@ -209,7 +219,7 @@ def main():
     d = ImageDraw.Draw(sheet)
     d.line([(0, h + 1), (sheet.width, h + 1)], fill=(200, 200, 205), width=2)
     f_big, f_small, zh = _caption_fonts()
-    axes, (head, sub, sub2) = _captions(args.pose, args.n_inside, args.dmax, args.min_mm, args.mode, zh)
+    axes, (head, sub, sub2) = _captions(args.pose, args.n_inside, args.dmax, args.min_mm, args.mode, zh, args.marker_count)
     for k, v in enumerate(views):
         # 只按相机轴向标，不猜前后。
         d.text((k * w + 12, 8), axes[v], font=f_small, fill=(40, 40, 48))

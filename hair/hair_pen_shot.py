@@ -2,6 +2,7 @@
 
     blender -b --factory-startup --python-exit-code 1 -P hair/hair_pen_shot.py -- <blend> [--hair tripo_part_0]
         [--torso tripo_part_4] [--pose Head:45X] [--min-mm 8] [--out <dir>]
+    python run.py raw hair_pen_shot --blend <blend> -- --pose Head:45X --out <dir>
 
 为什么要有这个：热力图和数字表回答"多少顶点"，回答不了"扎在哪、扎多深"。
 这里把每个穿透顶点放一颗红球（深度越大球越大），再从最深点画一条标尺到躯干外表面，
@@ -27,7 +28,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 from mathutils import Vector
 from paths_hash import sha256_file  # noqa: E402
-from proc_io import ensure_utf8_stdio, file_lock, py_argv, python_for_module, read_json, run_capture, write_json  # noqa: E402
+from proc_io import (argv_after_ddash, ensure_utf8_stdio, file_lock, py_argv,
+                     python_for_module, read_json, run_capture, write_json)  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 from hair.hair_cross import penetration_multi  # noqa: E402
@@ -101,14 +103,14 @@ def _render_png(scene, output):
             scene.render.filepath = output
 
 
-def _write_sheet(outdir, pose, count, deepest, minimum, mode):
+def _write_sheet(outdir, pose, count, deepest, minimum, mode, marker_count):
     helper = os.path.join(os.path.dirname(HERE), "make_pen_sheet.py")
     try:
         if not os.path.isfile(helper):
             raise FileNotFoundError(helper)
         exe = python_for_module("PIL.Image")
         proc = run_capture(py_argv(helper, outdir, pose, count, f"{deepest:.1f}", f"{minimum:.0f}", mode,
-                                   "--require-complete", exe=exe), timeout=120)
+                                   "--require-complete", "--marker-count", marker_count, exe=exe), timeout=120)
         rc = proc.returncode
         for line in proc.stdout.splitlines():
             if not line.startswith("SHEET "):
@@ -184,16 +186,21 @@ def _deliver(outdir, meta, produce):
 
 
 def main():
-    args = sys.argv[sys.argv.index("--") + 1:]
-    src = args[0]
+    args = argv_after_ddash()
+    # 直调兼容显式 <blend>；run.py raw --blend 则由 Blender 在执行脚本前打开文件。
+    explicit = bool(args and not args[0].startswith("-"))
+    src = args[0] if explicit else bpy.data.filepath
+    if not src:
+        raise ValueError("specify <blend> after --, or preload it with raw --blend")
+    src = os.path.abspath(src)
     pose = arg("--pose", "Head:45X")
     outdir = arg("--out", "/tmp/lian/pen_shot")
-    return _deliver(outdir, dict(source=os.path.abspath(src), pose=pose, args=args[1:],
+    return _deliver(outdir, dict(source=src, pose=pose, args=args[1:] if explicit else args,
                                  blender=bpy.app.version_string),
-                    lambda stage: _capture(stage, src, pose))
+                    lambda stage: _capture(stage, src, pose, preloaded=not explicit))
 
 
-def _capture(outdir, src, pose):
+def _capture(outdir, src, pose, *, preloaded=False):
     hair_name = arg("--hair", "tripo_part_0")
     torso_name = arg("--torso", "tripo_part_4")
     min_mm = float(arg("--min-mm", "8"))
@@ -202,7 +209,9 @@ def _capture(outdir, src, pose):
     if spring_settle:
         import addon_utils
         addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-    bpy.ops.wm.open_mainfile(filepath=src)
+    # 弹簧模式保留先启用扩展、再打开文件的顺序；普通预载不重复读取。
+    if not preloaded or spring_settle:
+        bpy.ops.wm.open_mainfile(filepath=src)
     hair = bpy.data.objects[hair_name]
     torso = [o for o in bpy.data.objects if o.type == "MESH" and o.name == torso_name]
     mode = "刚性摆姿（无弹簧）"
@@ -274,6 +283,8 @@ def _capture(outdir, src, pose):
     sc.display.shading.color_type = "OBJECT"
     sc.render.image_settings.file_format = "PNG"
     sc.render.resolution_x, sc.render.resolution_y = 720, 900
+    sc.render.resolution_percentage = 100
+    sc.render.pixel_aspect_x = sc.render.pixel_aspect_y = 1.0
     sc.render.film_transparent = False
     sc.render.image_settings.color_mode = "RGBA"
 
@@ -310,7 +321,7 @@ def _capture(outdir, src, pose):
         mp = os.path.join(outdir, "pen_marks_%s.png" % view)
         _render_png(sc, mp)
 
-    return _write_sheet(outdir, pose, len(inside), max(depth.values(), default=0), min_mm, mode)
+    return _write_sheet(outdir, pose, len(inside), max(depth.values(), default=0), min_mm, mode, len(marks))
 
 
 

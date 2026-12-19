@@ -57,6 +57,16 @@ class PenSheetFonts(unittest.TestCase):
             self.assertIn(token, text)
         self.assertIn("SHEET_FONT_FALLBACK", warnings.getvalue())
 
+    def test_no_markers_caption_does_not_claim_a_ruler(self):
+        for zh in (False, True):
+            with self.subTest(zh=zh):
+                _, lines = pen._captions("Head:0X", "2", "90.0", "1000", pen._RIGID_MODE,
+                                         zh=zh, marker_count=0)
+                self.assertIn("90.0", lines[0])
+                self.assertIn("1000", lines[1])
+                self.assertNotIn("depth ruler" if not zh else "黄尺=", lines[1])
+                self.assertIn("No markers" if not zh else "无达标标记", lines[1])
+
     def test_bad_override_does_not_hide_next_system_candidate(self):
         # Simulate Pillow finding Microsoft YaHei via the system's font directory.
         readable = ImageFont.load_default()
@@ -372,6 +382,8 @@ class PenSheetBlender(unittest.TestCase):
                 arm.data.edit_bones[0].name="Head"
                 bpy.ops.object.mode_set(mode="OBJECT")
                 if sys.argv[-2]=="decoy":
+                    bpy.context.scene.render.resolution_percentage=50
+                    bpy.context.scene.render.pixel_aspect_x=1.8
                     for name, xyz in (("ordinary_extra", (0,.48,.76)),
                                       ("mark_authored", (.48,0,.76)),
                                       ("Sphere", (-.48,0,.76))):
@@ -411,6 +423,19 @@ class PenSheetBlender(unittest.TestCase):
                         with Image.open(out / "pen_sheet.png") as sheet:
                             self.assertEqual(sheet.size, (2160, 1020))
                             sheet.verify()
+
+            raw = d / "preloaded"
+            argv = blender_argv(blender, root / "hair" / "hair_pen_shot.py", "--pose", "Head:0X",
+                                "--min-mm", "1000", "--out", raw, blend=blend, factory_startup=True)
+            loaded = proc_io.run_capture(argv, env=dict(os.environ, RIGCHECK_PY=sys.executable), timeout=90)
+            self.assertEqual(loaded.returncode, 0, loaded.stdout + loaded.stderr)
+            self.assertIn("inside=2 标出(>=1000mm)=0", loaded.stdout)
+            stamp = proc_io.read_json(raw / "pen_delivery.json")
+            self.assertEqual(Path(stamp["source"]), blend)
+            self.assertEqual(stamp["args"][0], "--pose")
+            self.assertEqual(pen.verify_delivery(raw, stamp["run_id"])["status"], "READY")
+            with Image.open(raw / "pen_marks_front.png") as markers:
+                self.assertEqual(markers.getchannel("A").getextrema(), (0, 0))
 
             out = d / "pass"
             previous = proc_io.read_json(out / "pen_delivery.json")
