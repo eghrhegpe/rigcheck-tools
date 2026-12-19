@@ -150,7 +150,7 @@ class Stub:
                 return _proc([], 0)
             _out_of(args).write_text(json.dumps(FRESH_BIND), encoding="utf-8")
             return _proc([], 0)
-        if script == "bind/bind_probe_deform.py":
+        if script == "bind_probe_deform.py":
             if self.crash == "deform":
                 return _proc([], 2, "", "Traceback: simulated probe_deform crash")
             if self.crash == "deform_glb":
