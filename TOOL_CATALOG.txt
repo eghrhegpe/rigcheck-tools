@@ -38,9 +38,6 @@ apply_align_card.py
 archive.py
 arm_pose_sweep.py
 armpit_constraint_probe.py
-arp_graft.py
-arp_headless_patch.py
-arp_trial.py
 asset_contract.py
 asset_index.py
 asset_perf.py
@@ -48,14 +45,12 @@ asset_precheck.py
 asset_rig_frame.py
 assetrules.py
 assets_purity_gate.py
-attach_mat.py
 attrib_scope.py
 axis_guard.py
 backfill_shot_manifest.py
 backup_manifest.py
 baseline_store.py
 batch_guard.py
-bbone_strip_test.py
 bind/bind_audit.py
 bind/bind_contract.py
 bind/bind_cov.py
@@ -67,7 +62,6 @@ bind/bind_remap.py
 bind/bind_scope.py
 bind/bind_sweep.py
 bind/bind_views.py
-binding_sanity.py
 bindlab.py
 bl_bridge.py
 blame_pick.py
@@ -135,7 +129,6 @@ criterion_probe.py
 critique_log.py
 critique_path_fix.py
 crop_turnaround.py
-ctrl_bind.py
 dead_evidence_report.py
 defect_export.py
 defect_inv.py
@@ -231,7 +224,6 @@ foot_claim.py
 foot_cross_repair.py
 foot_roll_probe.py
 foreign_weight_probe.py
-frame_heat.py
 frame_worst.py
 framing_rev.py
 freeze_prune.py
@@ -247,7 +239,6 @@ gate_snapshot.py
 gen_into_outfit.py
 genintake.py
 geo_rig.py
-geodesic_bind.py
 geom_contract.py
 glb/glb_anim_peek.py
 glb/glb_export.py
@@ -265,7 +256,6 @@ glb/glb_uv_overlap_peek.py
 glb/glb_uv_peek.py
 glbchunk.py
 goal_ledger.py
-graft_summary.py
 guard.py
 hair/hair_arc.py
 hair/hair_attr.py
@@ -318,8 +308,6 @@ head/head_split.py
 head/head_split_scan.py
 head/head_synth.py
 heat_dump.py
-heat_figs.py
-heat_legend.py
 hilite_render.py
 hip_shift.py
 hits_audit.py
@@ -795,7 +783,6 @@ split/split_shots_tree.py
 split_dispatch.py
 spring_inject.py
 spring_probe.py
-src_vs_bind.py
 stage_docs.py
 status_scan.py
 status_schema.py
@@ -1080,6 +1067,19 @@ weight/weight_spatial.py
 weight/weight_util.py
 weld_remap.py
 wnorm.py
+workflows/binding/arp_graft.py
+workflows/binding/arp_headless_patch.py
+workflows/binding/arp_trial.py
+workflows/binding/attach_mat.py
+workflows/binding/bbone_strip_test.py
+workflows/binding/binding_sanity.py
+workflows/binding/ctrl_bind.py
+workflows/binding/frame_heat.py
+workflows/binding/geodesic_bind.py
+workflows/binding/graft_summary.py
+workflows/binding/heat_figs.py
+workflows/binding/heat_legend.py
+workflows/binding/src_vs_bind.py
 workspace_stability_check.py
 worst_edges.py
 wsmooth_band.py

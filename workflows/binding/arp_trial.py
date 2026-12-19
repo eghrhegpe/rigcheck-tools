@@ -29,7 +29,7 @@ import addon_utils
 from mathutils import Matrix, Vector
 
 import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 
 # 自建 24 骨 → ARP 参考骨的对应关系。ARP 的 spine 是两段（spine_01/02），我们的是

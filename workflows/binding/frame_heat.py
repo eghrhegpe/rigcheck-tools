@@ -30,7 +30,7 @@ frame = int(kv(argv, "frame", "12"))
 out = kv(argv, "out", "/tmp/heat")
 os.makedirs(out, exist_ok=True)
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from riglib import pick_armature, solo_action, nla_action_map, clear_pose, neutralize_double_deform, mesh_children
 from core.mesh_scan import mesh_edges  # noqa: E402

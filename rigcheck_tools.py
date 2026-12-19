@@ -428,7 +428,7 @@ TOOLS = {
         "doc": "001", "what": "每根骨实际占了哪块空间（顶点数 / 离骨轴距离 / 包围盒），改判权重前先看它",
     "purpose": "每根骨「实际占了哪块空间」：顶点数 + 包围盒(mm) + 离骨轴均值"},
     "binding_sanity": {
-        "file": "binding_sanity.py", "runner": "blender_file", "digest": ("主导骨 == 最近骨: ", "BONES (head"),
+        "file": "workflows/binding/binding_sanity.py", "runner": "blender_file", "digest": ("主导骨 == 最近骨: ", "BONES (head"),
         "doc": "001", "what": "权重到底是不是「就近分骨」：主导骨 vs 空间最近骨对照表",
     "purpose": "权重到底是不是「就近分骨」：骨架几何 + 主导骨 vs 最近骨的对照表"},
     "component_audit": {
@@ -436,7 +436,7 @@ TOOLS = {
         "doc": "001", "what": "连通块拆分：错绑的点是成片的还是散点",
     "purpose": "把网格拆成连通块，看「错绑的顶点」到底是哪些片"},
     "geodesic_bind": {
-        "file": "geodesic_bind.py", "runner": "blender_file", "digest": ("islands=", "孤岛 n="),
+        "file": "workflows/binding/geodesic_bind.py", "runner": "blender_file", "digest": ("islands=", "孤岛 n="),
         "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
     "purpose": "用「沿表面的距离」重新分骨，替代「空间直线距离」"},
     "add_island_bones": {
@@ -1254,7 +1254,7 @@ TOOLS = {
         "purpose": "删除＂零权重发链＂：骨建了、网格没跟上（骨在转、顶点不动）。"},
     "crotch_fan": {"file": "tools/weight/crotch_fan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裆区对称扇形权重（＂虚拟裆骨＂的 LBS 等价写法）。"},
-    "ctrl_bind": {"file": "ctrl_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "ctrl_bind": {"file": "workflows/binding/ctrl_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "受控绑定：同一骨架 + 同一权重算法 + 同一探针，只换网格（CLI）"},
     "decomp_probe": {"file": "diagnostics/probes/decomp_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "残差归因分解：把「实测偏差」拆成「异骨权重贡献」与「数值/归一化误差」。"},

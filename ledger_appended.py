@@ -1060,7 +1060,7 @@ def apply(T):
     T["deliver_whitelist"] = {"file": "deliver_whitelist.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
                                     "purpose": "老件重交付白名单：每件今天过不过拆件闸（GLB + 源 blend 都实测），决定补图分母"}
 
-    T["frame_heat"] = {"file": "frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["frame_heat"] = {"file": "workflows/binding/frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "指定动作帧的「边长伸长」热力证据图（逐顶点色 = 相邻边最大伸长 mm）"}
 
     T["group_color"] = {"file": "tools/viewer/group_color.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1093,7 +1093,7 @@ def apply(T):
     T["fit_probe"] = {"file": "fit_probe.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "骨-网格兼容性体检（预警器，不是裁判）"}
 
-    T["heat_figs"] = {"file": "heat_figs.py", "runner": "py", "digest": None, "entry": None,
+    T["heat_figs"] = {"file": "workflows/binding/heat_figs.py", "runner": "py", "digest": None, "entry": None,
                          "purpose": "读 heat_data.json 出热力图（PIL，系统 python 直跑）"}
 
     T["part_join"] = {"file": "part/part_join.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1150,7 +1150,7 @@ def apply(T):
     T["foot_dual_probe"] = {"file": "diagnostics/probes/foot_dual_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                 "purpose": "足部双口径：shipped（B-Bone 生效）与 lbs（关段纯 LBS）同件对照，附 e_full 量化 B-Bone 干扰"}
 
-    T["bbone_strip_test"] = {"file": "bbone_strip_test.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["bbone_strip_test"] = {"file": "workflows/binding/bbone_strip_test.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                  "purpose": "B-Bone 剥离单侧实验：原状 vs bbone_segments=1 的 e_own/e_full 对照，验证关段后 e_full→0"}
 
     T["cross_contrib_probe"] = {"file": "diagnostics/probes/cross_contrib_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1171,7 +1171,7 @@ def apply(T):
                               "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
                                          "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}
 
-    T["src_vs_bind"] = {"file": "src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["src_vs_bind"] = {"file": "workflows/binding/src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "源件/绑定件同口径形状差：裆高、可见腿长拉长比、臂高、逐层宽度差（顶点不配对，只走形状）"}
 
     T["anthropometry"] = {"file": "anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1412,11 +1412,11 @@ def apply(T):
         "purpose": "把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）"}
     T["animlib_export"] = {"file": "animlib_export.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从 .blend 导交付 GLB（装完 clip 之后的最后一步）"}
-    T["arp_graft"] = {"file": "arp_graft.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["arp_graft"] = {"file": "workflows/binding/arp_graft.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 ARP 的自动权重「接回」自建 24 骨骨架。"}
-    T["arp_trial"] = {"file": "arp_trial.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["arp_trial"] = {"file": "workflows/binding/arp_trial.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "ARP（Auto-Rig Pro）对照实验：把 ARP 生成的整套人形骨架套到已交付的同一份网格上。"}
-    T["attach_mat"] = {"file": "attach_mat.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["attach_mat"] = {"file": "workflows/binding/attach_mat.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 Tripo 打包 MTL 的 PBR 材质接到已绑网格上，出带贴图 GLB。"}
     T["attribute_deform"] = {"file": "tools/weight/attribute_deform.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "形变归因（绑定 vs 动作）：输出临界角 θ_crit / 峰值角 / 比值"}
@@ -1493,7 +1493,7 @@ def apply(T):
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
     }
     T["heat_legend"] = {
-        "file": "heat_legend.py", "runner": "python", "digest": ("LEGEND ",),
+        "file": "workflows/binding/heat_legend.py", "runner": "python", "digest": ("LEGEND ",),
         "doc": "1003",
         "what": "位移热力图色标条（图例），直接 import core/heat_palette，确保与 bind_views 热力同源",
         "purpose": "位移热力图色标条（图例）：与 core/heat_palette 同源"}

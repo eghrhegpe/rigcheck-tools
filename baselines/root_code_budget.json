@@ -1,7 +1,7 @@
 {
- "files": 347,
- "bytes": 5106147,
- "lines": 104848,
+ "files": 334,
+ "bytes": 5012480,
+ "lines": 102716,
  "history": [
   {
    "date": "2026-12-19",
@@ -72,6 +72,13 @@
    "lines": 104848,
    "date": "2026-12-19",
    "reason": "Phase 7: 83 个 SAFE rig/weight/uv 工具迁入 tools 分层"
+  },
+  {
+   "files": 334,
+   "bytes": 5012480,
+   "lines": 102716,
+   "date": "2026-12-19",
+   "reason": "Phase 8: 13 个 SAFE binding 工具迁入 workflows/binding"
   }
  ]
 }

@@ -26,7 +26,7 @@ import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
-_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))))
 from core.region_patch import load_patch_masks  # noqa: E402
 from weight.weight_util import dominant, group_names  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402

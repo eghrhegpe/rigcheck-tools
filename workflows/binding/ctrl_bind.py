@@ -14,7 +14,7 @@ import sys
 
 import bpy
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
 import bindlab  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402

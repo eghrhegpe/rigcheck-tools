@@ -61,7 +61,7 @@ FROZEN = frozenset(
     "status.json",
     # 2026-12-12 分诊入名单（19 件代码契约 + 6 件文档证据）：挪走会让工具/引用失效，保留根级并写明是谁在引用。
     #   anim_check.json  ← _rigcheck/anim_check.py, _rigcheck/readout_abs_baseline.py, _rigcheck/rigcheck_tools.py
-    #   autorig_graft_summary.json  ← _rigcheck/graft_summary.py
+    #   autorig_graft_summary.json  ← _rigcheck/workflows/binding/graft_summary.py
     #   baseline_edges.json  ← _rigcheck/baseline_store.py, _rigcheck/paths.py, _rigcheck/rewrite_stored_paths.py
     #   bone_ledger.json  ← _rigcheck/bone_ledger.py, _rigcheck/tools/rig/p1_report.py, _rigcheck/rigcheck_tools.py
     #   capability.json  ← _rigcheck/diagnostics/probes/capability_scan.py, _rigcheck/ledger_appended.py, _rigcheck/rig_health.py

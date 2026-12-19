@@ -20,7 +20,7 @@ ARP 实测（100-AUTORIG_TRIALS.md §6）结论是：单关节超线边 586，�
 口径：只比单关节（16 语义关节 ±45°）。复合姿态跨骨架不可比，见 §六结论 3。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core import cli

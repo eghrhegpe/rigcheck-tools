@@ -38,6 +38,13 @@
         "viewer",
         "weight"
       ]
+    },
+    "workflows": {
+      "role": "workflows",
+      "scripts": true,
+      "subdirs": [
+        "binding"
+      ]
     }
   }
 }
