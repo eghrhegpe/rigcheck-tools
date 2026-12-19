@@ -1155,6 +1155,25 @@ def write_uv_obj(path, V, VT, F, FT):
             fh.write('f ' + ' '.join('%d/%d' % (vs[j], ts[j]) for j in range(len(vs))) + '\n')
 
 
+def _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):
+    """落盘回读后的四个几何数组是否与内存逐值相同（用于 roundtrip_audit 的无损快路径）。"""
+    if (len(F) != len(F2)) or (len(FT) != len(FT2)):
+        return False
+    if np.asarray(VT).shape != np.asarray(VT2).shape or np.asarray(V).shape != np.asarray(V2).shape:
+        return False
+    if not np.array_equal(np.asarray(V, float), np.asarray(V2, float)):
+        return False
+    if not np.array_equal(np.asarray(VT, float), np.asarray(VT2, float)):
+        return False
+    for a, b in zip(F, F2):
+        if [int(x) for x in a] != [int(x) for x in b]:
+            return False
+    for a, b in zip(FT, FT2):
+        if [int(x) for x in a] != [int(x) for x in b]:
+            return False
+    return True
+
+
 def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                     include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None,
                     mem=None, groups=None):
@@ -1169,6 +1188,9 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     不修改输入；临时 OBJ 用完即删（或写到 tmp_path）。
     mem：调用方已用同一组 (V,VT,F,FT,zero_tol,area_tol,eps,include_pairs,max_pairs) 算好的
     whole_atlas_audit 结果；传入则复用，省掉一次内存全图重扫（结果逐键一致）。
+    无损快路径：write_uv_obj 的 8/12 位小数写出再读回若使四个几何数组逐值相同（大多数管线产物
+    坐标本就在 12 位小数内），回读审计与内存审计是同一输入上的同一纯函数 → 直接复用 mem，
+    不再重跑回读 whole_atlas_audit（结果逐键一致；有舍入差时自动回退全量重扫）。
     返回 dict(...) 键由 uv_terms.API_KEYS['roundtrip_audit'] 登记。
     """
     import os
@@ -1185,8 +1207,13 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     try:
         write_uv_obj(tmp_path, V, VT, F, FT)
         V2, VT2, F2, FT2 = core.load_obj(tmp_path)
-        rel = whole_atlas_audit(V2, VT2, F2, FT2, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                               include_pairs=include_pairs, max_pairs=max_pairs, groups=groups)
+        if _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):
+            # 落盘回读逐值无损（坐标在 8/12 位小数内可精确表示）：回读审计与内存审计是
+            # 同一输入上的同一个纯函数 → 直接复用 mem，不必再跑一遍全图 whole_atlas_audit。
+            rel = mem
+        else:
+            rel = whole_atlas_audit(V2, VT2, F2, FT2, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                                   include_pairs=include_pairs, max_pairs=max_pairs, groups=groups)
     finally:
         if created and os.path.exists(tmp_path):
             os.remove(tmp_path)

@@ -669,6 +669,48 @@ def test_roundtrip_audit_accepts_precomputed_mem():
     assert b['in_memory_legal'] is True and b['reload_legal'] is True and b['legal_stable'] is True
 
 
+def test_roundtrip_audit_identity_fast_path_matches_full_reload():
+    """回读几何逐值无损（≤12 位小数）时走快路径；结果与强制全量回读审计逐键一致。"""
+    V, VT, F, FT = _legal_square_and_micro()
+    mem = LG.whole_atlas_audit(V, VT, F, FT)
+    fast = LG.roundtrip_audit(V, VT, F, FT, mem=mem)
+    orig = LG._same_geometry
+    LG._same_geometry = lambda *a, **k: False
+    try:
+        slow = LG.roundtrip_audit(V, VT, F, FT, mem=mem)
+    finally:
+        LG._same_geometry = orig
+    assert fast == slow
+    assert fast['in_memory_legal'] and fast['reload_legal'] and fast['legal_stable']
+
+
+def test_roundtrip_audit_skips_reload_rescan_when_geometry_identical():
+    """逐值无损时复用 mem：不再对回读数据调 whole_atlas_audit；有 13 位小数舍入时仍必须重扫。"""
+    V, VT, F, FT = _two_squares_fixture()
+    mem = LG.whole_atlas_audit(V, VT, F, FT)
+    calls = []
+    orig = LG.whole_atlas_audit
+
+    def counting(*a, **k):
+        calls.append(1)
+        return orig(*a, **k)
+
+    LG.whole_atlas_audit = counting
+    try:
+        r_fast = LG.roundtrip_audit(V, VT, F, FT, mem=mem)
+        n_fast = len(calls)
+        calls.clear()
+        VT13 = np.array(VT, float, copy=True)
+        VT13[0, 0] = 0.05000000000004          # 13 位有效位：%.12f 回读必舍入 → 数组不再相同
+        r_slow = LG.roundtrip_audit(V, VT13, F, FT)
+        n_slow = len(calls)
+    finally:
+        LG.whole_atlas_audit = orig
+    assert n_fast == 0, n_fast
+    assert n_slow == 2, n_slow   # mem 未传时算一次内存审计 + 回读几何不同再算一次
+    assert r_fast['legal_stable'] is True and r_slow['in_memory_legal'] is True
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -696,7 +738,9 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_nudge_degenerate_faces_rejects_non_triangles,
          test_whole_atlas_fast_path_matches_per_chart_overlap_counts,
          test_audit_faces_compute_overlaps_false_skips_scan,
-         test_roundtrip_audit_accepts_precomputed_mem]
+         test_roundtrip_audit_accepts_precomputed_mem,
+         test_roundtrip_audit_identity_fast_path_matches_full_reload,
+         test_roundtrip_audit_skips_reload_rescan_when_geometry_identical]
 if __name__ == '__main__':
     for c in CASES:
         c()
