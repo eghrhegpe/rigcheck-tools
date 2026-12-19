@@ -481,9 +481,29 @@ def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters
     mask = np.zeros((res, res), bool)
     chart = chart_ids_of_faces(dst_uv)
     owner = np.full((res, res), -1, np.int64)
-    for t3, t_src, t_dst, cid in zip(P_tris, src_uv, dst_uv, chart):
+    m = len(P_tris)
+    if return_diag:
+        face_id = np.full((res, res), -1, np.int32)
+        bary = np.zeros((res, res, 3), np.float32)
+        src_xy = np.zeros((res, res, 2), np.float32)
+        frames_src = np.full((m, 3, 3), np.nan, np.float64)
+        frames_dst = np.full((m, 3, 3), np.nan, np.float64)
+        handedness = np.zeros(m, np.float64)
+        uv_area_src = np.zeros(m, np.float64)
+        uv_area_dst = np.zeros(m, np.float64)
+    for ti, (t3, t_src, t_dst, cid) in enumerate(zip(P_tris, src_uv, dst_uv, chart)):
         fs = tangent_frame_from_tri(t3, t_src)
         ft = tangent_frame_from_tri(t3, t_dst)
+        if return_diag:
+            d_src = (t_src[1, 0]-t_src[0, 0])*(t_src[2, 1]-t_src[0, 1])-(t_src[2, 0]-t_src[0, 0])*(t_src[1, 1]-t_src[0, 1])
+            d_dst = (t_dst[1, 0]-t_dst[0, 0])*(t_dst[2, 1]-t_dst[0, 1])-(t_dst[2, 0]-t_dst[0, 0])*(t_dst[1, 1]-t_dst[0, 1])
+            handedness[ti] = 1.0 if d_src * d_dst > 0 else -1.0
+            uv_area_src[ti] = 0.5 * abs(float(d_src))
+            uv_area_dst[ti] = 0.5 * abs(float(d_dst))
+            if fs is not None:
+                frames_src[ti] = np.stack(fs, axis=0)
+            if ft is not None:
+                frames_dst[ti] = np.stack(ft, axis=0)
         if fs is None or ft is None:
             continue
         T_s, B_s, N = fs; T_t, B_t, _ = ft
@@ -529,8 +549,17 @@ def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters
         out[gy[inside], gx[inside]] = enc[inside]
         mask[gy[inside], gx[inside]] = True
         owner[gy[inside], gx[inside]] = cid
+        if return_diag:
+            face_id[gy[inside], gx[inside]] = ti
+            bary[gy[inside], gx[inside]] = np.stack([l0[inside], l1[inside], l2[inside]], axis=-1)
+            src_xy[gy[inside], gx[inside]] = np.stack([sx[inside], sy[inside]], axis=-1)
     core = mask.copy()
     out, mask, owner = _grow(out, mask, owner, [(1, 0), (-1, 0), (0, 1), (0, -1)], pad_iters)
     if return_diag:
-        return out, mask, {"owner": owner, "core": core}
+        return out, mask, {"owner": owner, "core": core,
+                           "face_id": face_id, "bary": bary, "src_xy": src_xy,
+                           "frames_src": frames_src, "frames_dst": frames_dst,
+                           "handedness": handedness,
+                           "uv_area_src": uv_area_src, "uv_area_dst": uv_area_dst,
+                           "src_img_size": (int(w), int(h))}
     return out, mask
