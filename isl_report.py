@@ -1,5 +1,5 @@
 # 摘自 rigcheck-binding/千恋万花-朝武芳乃/绑定过程石山/isl_report.py（绑定区清空，2026-12-10 抽入工具仓）
-"""列出交付网格的连通块（岛）画像：顶点数 / bbox / 优势骨分布。"""
+"""列出交付网格的连通块（壳）画像：顶点数 / bbox / 优势骨分布。"""
 import bpy, sys, json
 from collections import defaultdict
 import numpy as np

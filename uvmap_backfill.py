@@ -1,4 +1,4 @@
-"""补 UV 判读页缺失的岛分色图（reports/uv/<资产>/<读数stem>_uvmap.png）。
+"""补 UV 判读页缺失的 UV 岛分色图（reports/uv/<资产>/<读数stem>_uvmap.png）。
 
 背景（docs/749）：全模型 17 条三问几何件里 9 条当年只写了 JSON 没出 uvmap，
 three 视图呈白剪影。reports 是账仓、PNG 是可重跑「料」不进 git（reports/.gitignore:16），

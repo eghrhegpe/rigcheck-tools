@@ -1,11 +1,11 @@
-"""把自动裙骨的权重裁回裙片岛内，其它顶点清零并重新归一化。
+"""把自动裙骨的权重裁回裙片壳内，其它顶点清零并重新归一化。
 
 背景：ColeHu/skirt_bone_generator 在「单 mesh 全身 + 只选一部分顶点」的资产上，
 会把 AutoSkirt 权重写到整张网格（实测 30578 / 30904 顶点带权重，z 跨度 0.000–0.972）。
 后果是转裙骨时上身/腿一起被拖，单链 30° 就 271 条红线。
 
 用法：blender -b -P _rigcheck/skirt_weight_clip.py -- <in.glb> <out.glb> <zmin_cap> <zmax_cap> <rmin> [keep]
-  keep=island（默认，按岛筛裙片）| sel（保留原有非零权重顶点）
+  keep=island（默认，按壳筛裙片）| sel（保留原有非零权重顶点）
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根

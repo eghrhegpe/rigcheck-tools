@@ -1,4 +1,4 @@
-"""fix_tiny_islands.py — 一次性修复：单面碎屑岛 + 零面积面（第一刀）
+"""fix_tiny_islands.py — 一次性修复：单面碎屑壳 + 零面积面（第一刀）
 
     blender -b x.blend -P _rigcheck/fix_tiny_islands.py -- --out y.blend [--dry]
 

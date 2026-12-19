@@ -1,4 +1,4 @@
-"""岛级点选图（§二十.156）：读 island_pick.py 的 npz，出带编号的双视图。
+"""UV 岛级点选图（§二十.156）：读 island_pick.py 的 npz，出带编号的双视图。
 
 为什么单独一个脚本：matplotlib 不在 Blender 自带 Python 里，所以"算"和"画"分开。
 这里只用系统 python3 + numpy/matplotlib，不依赖 bpy。

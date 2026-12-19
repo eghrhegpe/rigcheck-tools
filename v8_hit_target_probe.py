@@ -1,4 +1,4 @@
-"""v8 命中目标探针：把 525 个命中的「目标面」按连通岛归类，判是裙片互穿还是插进身体。"""
+"""v8 命中目标探针：把 525 个命中的「目标面」按连通壳归类，判是裙片互穿还是插进身体。"""
 import os
 import bpy, sys, math, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

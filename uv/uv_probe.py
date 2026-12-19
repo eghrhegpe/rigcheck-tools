@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""uv_probe.py — 逐件 UV 体检：岛数 / 占图比 / texel 密度 / 跨件重叠
+"""uv_probe.py — 逐件 UV 体检：UV 岛数 / 占图比 / texel 密度 / 跨件重叠
 
 回答一个问题：拆件（含 --merge-zones）之后，UV 还是不是「人做的样子」。
 三项判据（纯几何，不猜语义）：
