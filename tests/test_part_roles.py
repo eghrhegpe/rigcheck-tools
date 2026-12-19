@@ -109,6 +109,34 @@ check("control/unknown → None（宁可不判，不许兜底）",
 p = pr.propose(FIX["koharu:kimono_03"])
 check("kimono_03 的判定会给出理由", bool(p["why"]))
 
+# 5) 文档同步闸：part-roles.md 的角色表必须与机器真源一致（真源在代码，文档不许各抄一份）
+import re  # noqa: E402
+from part import part_map as pm  # noqa: E402
+
+DOC = (Path(__file__).resolve().parents[2] / ".agents" / "skills" / "3d-asset-pipeline"
+       / "references" / "part-roles.md")
+if not DOC.exists():
+    print("SKIP 文档同步闸（part-roles.md 不在本检出内）")
+else:
+    text = DOC.read_text(encoding="utf-8")
+    sec = text.split("## 角色表", 1)[1].split("\n## ", 1)[0]
+    doc_roles = re.findall(r"^\|\s*`([a-z_]+)`\s*\|", sec, re.M)
+    code_roles = set(pr._ROLE_FAMILIES)
+    check("文档角色表 = 机器真源集合", set(doc_roles) == code_roles,
+          "文档缺 %s / 多 %s" % (sorted(code_roles - set(doc_roles)),
+                                sorted(set(doc_roles) - code_roles)))
+    check("文档角色表无重复行", len(doc_roles) == len(set(doc_roles)), str(doc_roles))
+    check("part_map.ALLOWED_ROLES 与真源一致", set(pm.ALLOWED_ROLES) == code_roles,
+          str(sorted(set(pm.ALLOWED_ROLES) ^ code_roles)))
+    check("文档声明的角色数量与实际一致", ("（%d 个）" % len(code_roles)) in text,
+          "实际 %d 个" % len(code_roles))
+    # 负控：文档删掉任意一行后这条闸必须判红（证明它不是恒真）
+    probe = text.replace("| `shoe` | 鞋 |", "", 1)
+    probe_sec = probe.split("## 角色表", 1)[1].split("\n## ", 1)[0]
+    probe_roles = set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", probe_sec, re.M))
+    check("负控：文档删一行即判红", probe_roles != code_roles and "shoe" in code_roles,
+          str(sorted(code_roles ^ probe_roles)))
+
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:
