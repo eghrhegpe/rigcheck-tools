@@ -3311,40 +3311,59 @@ def run(root: Path, here: Path) -> int:
 
 
 def _diff_py(here: Path, since: str = ""):
-    """本次改动的根级 `_rigcheck/*.py`：文件名、其中**新增**的文件名、每文件新增行号。
+    """本次改动的规范脚本：路径、**新增**路径、每文件新增行号（含重命名/复制）。
 
-    `since` 为空 = 只看 staged（pre-commit 形态）；给了 rev = `rev...HEAD` 加 staged
+    `since` 为空 = 只看 staged（pre-commit 形态）；给了 rev = `rev...HEAD`
     （CI 形态：分支相对基线的全部改动）。
 
     为什么行号：改了老文件的一行，不该被这文件里的历史违规连坐（7a/7b 同一个坑）。
+    2026-12-20：旧 `--diff-filter=AM` 漏掉重命名（git 默认检测为 R），族目录里
+    `git mv old.py new.py && 改内容` 的提交在 pre-commit 整件跳过；现按 `--name-status -z -M`
+    解析 R/C 的目标路径，并用旧+新两路径做行级 diff，避免把重命名误判成「整份新文件」。
     """
     import subprocess
 
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
 
-    def _ls(flag: str) -> list:
-        r = run_capture(git_argv(str(here), "diff", *rng,
-                                 "--name-only", "-z", "--diff-filter=" + flag))
-        return [p for p in (r.stdout or "").split("\0") if p]
-
     def _keep(p: str) -> bool:
-        # 存在性也判：区间里被加又被删的件（并行会话常见）不该参与行级判据
-        # 2026-12-19：不再要求 `"/" not in p`——族/分层目录化后 2093/2103 脚本在子目录，
-        # 旧过滤让 pre-commit 对子目录改动整条「跳」，增量闸形同虚设。
-        return (p.endswith(".py") and p != "__init__.py" and (here / p).is_file())
+        # 存在性也判：区间里被加又被删的件（并行会话常见）不该参与行级判据；
+        # 2026-12-19：不再要求 `"/" not in p`——族/分层目录化后脚本都在子目录。
+        return (p.endswith(".py") and p.split("/")[-1] != "__init__.py"
+                and (here / p).is_file())
 
-    rels = [_p for _p in _ls("AM") if _keep(_p)]
-    # 2026-12-20：统一为**相对仓根路径**。规则命中已是 `族/x.py`，旧代码把 files/added
-    # 压成 basename，`_new_hits` 拿 `h[0] in files` 永远对不上 ⇒ 子目录新增违规在 pre-commit
-    # 全部漏掉（分类后增量闸再次失明）。调用方需要 stem 的自己 Path(...).stem。
-    files = rels
-    newf = {p for p in _ls("A") if _keep(p)}
+    r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-z", "--name-status",
+                             "--diff-filter=AMCRT"))
+    toks = [t for t in (r.stdout or "").split("\0") if t != ""]
+    files, newf, olds = [], set(), {}
+    i = 0
+    while i < len(toks):
+        st = toks[i]; i += 1
+        if st[:1] in ("R", "C"):
+            if i + 1 >= len(toks):
+                break
+            old, new = toks[i], toks[i + 1]; i += 2
+            if _keep(new):
+                files.append(new)
+                if st[:1] == "R":
+                    olds[new] = old
+                else:
+                    newf.add(new)
+        else:
+            if i >= len(toks):
+                break
+            path = toks[i]; i += 1
+            if _keep(path):
+                files.append(path)
+                if st == "A":
+                    newf.add(path)
+    files = sorted(set(files))
     added = {}
-    for rel in rels:
-        r = run_capture(git_argv(str(here), "diff", *rng, "-U0", "--no-color", "--", rel))
+    for rel in files:
+        paths = [rel] + ([olds[rel]] if rel in olds else [])
+        r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-U0", "--no-color",
+                                 "--", *paths))
         added[rel] = added_line_numbers(r.stdout)
     return files, newf, added
-
 
 def _staged_py(here: Path):
     """兼容旧名：pre-commit 形态（等价 `_diff_py(here, "")`）。"""

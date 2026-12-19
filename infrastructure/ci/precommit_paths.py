@@ -294,12 +294,31 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
 
 
 def _script_in_scope(repo: str, rel: str) -> bool:
-    """根级脚本，或 architecture.json 声明层的脚本（__init__.py 不算）。"""
-    if not rel.endswith(".py") or rel.endswith("/__init__.py"):
+    """规范脚本：根级 / 族目录 / architecture.json 声明层 / tests/test_*.py（__init__.py 不算）。
+
+    2026-12-20：旧实现只认根级与声明层（infrastructure/diagnostics/tools/workflows），
+    族目录（anim/ bind/ uv/ skirt/…）下的脚本改动不会触发 toollint --fast——分类后
+    提交期增量闸对大部分脚本再次失明。族目录判定与 registry.script_paths 同源。
+    """
+    if not rel.endswith(".py") or rel.endswith("/__init__.py") or rel == "__init__.py":
         return False
     if "/" not in rel:
         return True
-    mf = Path(repo) / "architecture.json"
+    if rel.startswith("tests/") and Path(rel).name.startswith("test_"):
+        return True
+    parts = rel.split("/")
+    if len(parts) >= 2 and Path(rel).name.startswith(parts[0] + "_"):
+        return True
+    root = Path(repo)
+    fams = set()
+    try:
+        import registry
+        fams = {d.name for d in registry.family_dirs(root, include_partial=True)}
+    except Exception:  # noqa: BLE001 - 工具仓旧快照可能没有 registry，退回声明层判定
+        fams = set()
+    if parts[0] in fams:
+        return True
+    mf = root / "architecture.json"
     try:
         data = json.loads(mf.read_text(encoding="utf-8")) if mf.is_file() else {}
         layers = data.get("layers", {})
@@ -307,7 +326,7 @@ def _script_in_scope(repo: str, rel: str) -> bool:
             return False
         roots = {n for n, spec in layers.items()
                  if isinstance(n, str) and isinstance(spec, dict) and spec.get("scripts", True)}
-        return rel.split("/", 1)[0] in roots
+        return parts[0] in roots
     except (OSError, ValueError):
         return False
 

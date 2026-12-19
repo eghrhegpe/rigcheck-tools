@@ -110,6 +110,40 @@ class ScopeTest(unittest.TestCase):
         self.assertIn("anim/anim_y.py", newf, newf)
         self.assertIn(1, added["anim/anim_y.py"])
 
+    def test_diff_py_sees_renamed_file_changes_only(self):
+        # 2026-12-20：git mv + 追加一行；R 状态必须进 files，但不能把整份旧内容算成新增行。
+        d = self.d
+        git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false"]
+        subprocess.run(git + ["init", "-q"], check=True)
+        fam = d / "anim"; fam.mkdir()
+        (fam / "anim_old.py").write_text("".join(f"v{i}=1\n" for i in range(1, 11)), encoding="utf-8")
+        subprocess.run(git + ["add", "."], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        subprocess.run(git + ["mv", "anim/anim_old.py", "anim/anim_new.py"], check=True)
+        with open(fam / "anim_new.py", "a", encoding="utf-8") as f:
+            f.write("v11=1\n")
+        subprocess.run(git + ["add", "anim/anim_new.py"], check=True)
+        files, newf, added = toollint._diff_py(d)
+        self.assertIn("anim/anim_new.py", files, files)
+        self.assertNotIn("anim/anim_new.py", newf, newf)
+        self.assertEqual(added["anim/anim_new.py"], {11}, added)
+
+    def test_precommit_script_scope_covers_family_and_tests(self):
+        from infrastructure.ci import precommit_paths as P
+        (self.d / "anim").mkdir()
+        (self.d / "anim" / "anim_x.py").write_text("x=1\n", encoding="utf-8")
+        (self.d / "tests").mkdir()
+        (self.d / "tests" / "test_x.py").write_text("x=1\n", encoding="utf-8")
+        self.assertTrue(P._script_in_scope(str(self.d), "anim/anim_x.py"))
+        self.assertTrue(P._script_in_scope(str(self.d), "tests/test_x.py"))
+        self.assertFalse(P._script_in_scope(str(self.d), "sub/x.py"))
+        # 真正走 gate：族目录脚本必须调用 toollint --fast；非规范目录仍跳过。
+        (self.d / "toollint.py").write_text(
+            "import sys\nprint('FAKE_FAIL')\nsys.exit(1)\n", encoding="utf-8")
+        ok, msg = P.toollint_gate(str(self.d), ["anim/anim_x.py"])
+        self.assertTrue(ok); self.assertIn("FAKE_FAIL", msg)
+        self.assertEqual(P.toollint_gate(str(self.d), ["sub/x.py"]), (False, ""))
+
     def test_run_fast_catches_nested_new_violation(self):
         # 2026-12-20：_diff_py 返回相对路径后，run_fast 的 _new_hits 必须真能命中族目录新违规。
         import io

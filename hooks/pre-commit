@@ -25,7 +25,7 @@ _bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/byp
 # ── 一次算清「本次暂存了什么」 ──
 # 原来每个阶段各跑一次 `git diff --cached`（7 次子进程）。pre-commit 期间 index 不会变，
 # 算一次就够；也保证七个阶段看到的是同一份名单（并行时这点尤其重要）。
-staged_acm=$(git diff --cached --name-only --diff-filter=ACM)
+staged_acm=$(git diff --cached --name-only --diff-filter=ACMRT)
 staged_py=$(printf '%s\n' "$staged_acm" | grep -E '\.py$')
 # 2026-12-19：族/分层目录化后 2093/2103 脚本在子目录，旧写法只看根级 + infrastructure/
 # 让 anim/、tools/、workflows/… 新增件不触发增量闸。所有新增 .py（除 __init__）都算。
