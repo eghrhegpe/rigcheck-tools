@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 4639,
-  "total_lines": 13213
+  "total_lines": 13215
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -370,7 +370,7 @@
   },
   "docs/README.md": {
    "cls": "无头",
-   "lines": 132
+   "lines": 134
   }
  },
  "frozen_at": "2026-12-19"
