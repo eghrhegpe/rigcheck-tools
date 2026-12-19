@@ -84,6 +84,27 @@ def t_seam_na_for_new_atlas():
     assert rep["added_frac"] is not None
 
 
+
+def t_added_seam_uses_low_vertex_coords():
+    """新增缝判定必须用低模自己的顶点坐标：低模仅重排顶点编号时，同几何同缝
+    不应因为拿高模同号顶点坐标而误报新增缝（曾误用 Vh_w[a]/Vh_w[b]）。"""
+    V, F, UV = _two_chart()
+    # 低模同几何同拓扑但顶点重排：把低模 seam 端点 1,2,4,5 重排到别的编号
+    perm = np.array([1, 4, 5, 2, 3, 0], int)
+    inv = np.argsort(perm)
+    Vl = V[perm]
+    Fl = inv[F]
+    # 原坐标 UV 按新顶点重排（保持与 _two_chart 相同的 chart 划分）
+    UVv = np.zeros((len(V), 2))
+    for f in range(len(F)):
+        for k in range(3):
+            UVv[F[f, k]] = UV[f, k]
+    UVl = UVv[perm][Fl]
+    rep_fixed = rm.seam_breakage(V, F, UV, Vl, Fl, UVl, uv_sep=0.02)
+    assert rep_fixed["added_seams"] == 0, rep_fixed
+    assert rep_fixed["preserved_frac"] > 0.5, rep_fixed
+
+
 def main():
     t_reuse_full_when_identical()
     print("PASS t_reuse_full_when_identical")
@@ -95,7 +116,9 @@ def main():
     print("PASS t_seam_destroyed_when_continuous")
     t_seam_na_for_new_atlas()
     print("PASS t_seam_na_for_new_atlas")
-    print("5/5 PASS")
+    t_added_seam_uses_low_vertex_coords()
+    print("PASS t_added_seam_uses_low_vertex_coords")
+    print("6/6 PASS")
 
 
 if __name__ == "__main__":
