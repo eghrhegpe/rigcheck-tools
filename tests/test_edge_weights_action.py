@@ -1,0 +1,105 @@
+"""真实 Blender 入口：拉伸探针不得把未播放的动作报告成零拉伸。"""
+from __future__ import annotations
+
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+
+from infrastructure.registry import blender_path
+from proc_io import run_capture
+
+FIXTURE = """
+import bpy, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+data = bpy.data.armatures.new("Rig")
+arm = bpy.data.objects.new("Rig", data)
+bpy.context.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode="EDIT")
+for name, x in (("DEF-A", 0), ("DEF-B", 0.1)):
+    bone = data.edit_bones.new(name)
+    bone.head = (x, 0, 0)
+    bone.tail = (x, 0, 1)
+bpy.ops.object.mode_set(mode="OBJECT")
+mesh = bpy.data.meshes.new("Patch")
+mesh.from_pydata([(0,0,0), (0.1,0,0), (0,0,0.1),
+                 (0.2,0,0), (0.2005,0,0), (0.2,0,0.0005)],
+                [], [(0,1,2), (3,4,5)])
+obj = bpy.data.objects.new("Patch", mesh)
+bpy.context.collection.objects.link(obj)
+mod = obj.modifiers.new("Armature", "ARMATURE")
+mod.object = arm
+obj.vertex_groups.new(name="DEF-A").add([0,2,3,4,5], 1, "REPLACE")
+obj.vertex_groups.new(name="DEF-B").add([1], 1, "REPLACE")
+bone = arm.pose.bones["DEF-B"]
+def make_action(name, dx):
+    arm.animation_data_create().action = None
+    for frame, value in ((1, 0), (12, dx)):
+        bone.location.x = value
+        bone.keyframe_insert(data_path="location", index=0, frame=frame)
+    action = arm.animation_data.action
+    action.name = name
+    action.use_fake_user = True
+    return action
+action = make_action("InNla", 0.1)
+track = arm.animation_data.nla_tracks.new()
+track.strips.new("InNla", 1, action)
+track.mute = True
+make_action("Direct", 0.2)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+
+
+class EdgeWeights(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.blender = blender_path.try_find()
+        if not cls.blender:
+            raise unittest.SkipTest("需要真实 Blender")
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        cls.fixture = root / "fixture.blend"
+        create = root / "make_fixture.py"
+        create.write_text(FIXTURE, encoding="utf-8")
+        p = cls.launch(create, cls.fixture)
+        if p.returncode or not cls.fixture.is_file():
+            raise RuntimeError(p.stdout + p.stderr)
+
+    @classmethod
+    def launch(cls, tool, *args):
+        return run_capture([cls.blender, "-b", "-t", "2", "--factory-startup",
+                            "--python-exit-code", "2", "-P", str(tool), "--",
+                            *map(str, args)], cwd=HERE, timeout=30)
+
+    def test_direct_action_and_nla_both_move_the_mesh(self):
+        for action, expected in (("Direct", 200.0), ("InNla", 100.0)):
+            with self.subTest(action=action):
+                p = self.launch(HERE / "weight/weight_edge_weights.py",
+                                self.fixture, action, "12")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                match = re.search(r"^\s+([\d.]+)mm\s+pos=", p.stdout, re.M)
+                self.assertIsNotNone(match, p.stdout)
+                self.assertAlmostEqual(float(match[1]), expected, places=1)
+
+    def test_missing_action_or_frame_reports_the_required_arguments(self):
+        p = self.launch(HERE / "weight/weight_edge_weights.py", self.fixture)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("<blend> <action> <frame>", p.stdout + p.stderr)
+        self.assertNotIn("IndexError", p.stdout + p.stderr)
+
+    def test_unknown_action_fails_instead_of_printing_measurements(self):
+        p = self.launch(HERE / "weight/weight_edge_weights.py",
+                        self.fixture, "DoesNotExist", "12")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("DoesNotExist", p.stdout + p.stderr)
+        self.assertNotIn("gate-ish", p.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

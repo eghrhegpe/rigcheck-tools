@@ -14,6 +14,8 @@ from core.weight import vertex_weight_dict  # noqa: E402
 from anim.anim_action_eval import build_action_plan, prepare_action, set_frame  # noqa: E402
 
 argv = _argv()
+if not 3 <= len(argv) <= 4:
+    raise SystemExit("用法：weight_edge_weights.py -- <blend> <action> <frame> [n]")
 BLEND, ACT, FR = argv[0], argv[1], int(argv[2])
 N = int(argv[3]) if len(argv) > 3 else 12
 
@@ -24,8 +26,12 @@ meshes = [o for o in bpy.data.objects if o.type == "MESH" and any(
     m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
 riglib.neutralize_double_deform(meshes)
 
-act = bpy.data.actions[ACT]
-prepare_action(arm, build_action_plan(arm, [act])[0])
+act = bpy.data.actions.get(ACT)
+if act is None:
+    raise SystemExit(f"找不到动作：{ACT}")
+binding = prepare_action(arm, build_action_plan(arm, [act])[0])
+if binding["skip"]:
+    raise SystemExit(f"动作 {ACT} 没有属于骨架 {arm.name} 的 slot")
 set_frame(FR)
 dg = bpy.context.evaluated_depsgraph_get()
 
