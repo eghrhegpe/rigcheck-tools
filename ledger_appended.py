@@ -683,7 +683,7 @@ def apply(T):
     T["vis_strain"] = {"file": "vis_strain.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "形变拉伸取证：给指定姿态/模式的顶点应变量打标签出图"}
 
-    T["xside_legs"] = {"file": "xside_legs.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["weight_xside_legs"] = {"file": "weight/weight_xside_legs.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "跨侧对打修正：站在左侧却带右腿骨权重的顶点改判回同侧同名骨（--apply 落盘）"}
 
     T["body_sheet"] = {"file": "body/body_sheet.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1174,7 +1174,7 @@ def apply(T):
     T["spine_blend"] = {"file": "spine_blend.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "脊柱相邻两段建单带渐变（只改权重，走 add REPLACE）"}
 
-    T["spine_chain"] = {"file": "spine_chain.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["weight_spine_chain"] = {"file": "weight/weight_spine_chain.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "脊柱链每处骨交界 ±band 线性重分配，--only 可只对指定交界建带（只改权重，段内不动）"}
 
     T["lbs_bend"] = {"file": "lbs_bend.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1547,7 +1547,7 @@ def apply(T):
         "purpose": "挂件链父表逐位断言 + 骨骼响应矩阵（扰动链骨验参照后代响应/兄弟不串扰）"}
     T["chain_bones"] = {"file": "chain/chain_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "挂件链建骨（两阶段/参照父表/空间转换）+ 分段刚性绑定与回读校验"}
-    T["joint_band_probe"] = {"file": "joint_band_probe.py", "runner": "py", "digest": None, "entry": "raw",
+    T["weight_joint_band_probe"] = {"file": "weight/weight_joint_band_probe.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "只读 GLB 量关节近远骨权重交接带（宽/硬切/梯度）；与 chain_common.joint_band 的几何选区同名不同义，属权重诊断"}
 
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致

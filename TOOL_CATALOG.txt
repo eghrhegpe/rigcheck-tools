@@ -3,7 +3,6 @@ action_gate.py
 action_probe.py
 add_island_bones.py
 add_sphere.py
-add_toe_bones.py
 agent/agent_api.py
 agent/agent_cli.py
 align_rig.py
@@ -389,8 +388,6 @@ island_motion_bind.py
 island_pick.py
 island_plot.py
 jobs.py
-joint_band.py
-joint_band_probe.py
 joint_loops.py
 joint_prior.py
 joint_probe.py
@@ -409,7 +406,6 @@ leak_preview.py
 ledger.py
 ledger_appended.py
 ledger_paths.py
-leg_axis.py
 leg_halo.py
 leg_ledger.py
 leg_probe.py
@@ -624,6 +620,7 @@ response_core.py
 response_probe.py
 rewrite_manifest_paths.py
 rewrite_stored_paths.py
+rig/rig_add_toe_bones.py
 rig/rig_anatomy.py
 rig/rig_arm_build.py
 rig/rig_audit.py
@@ -640,6 +637,7 @@ rig/rig_from_shell.py
 rig/rig_from_uvisland.py
 rig/rig_gate.py
 rig/rig_health.py
+rig/rig_leg_axis.py
 rig/rig_leg_repair.py
 rig/rig_min_full.py
 rig/rig_name_map.py
@@ -906,7 +904,6 @@ source_scan.py
 spec.py
 spike_saliency.py
 spine_blend.py
-spine_chain.py
 spine_probe.py
 spine_split_probe.py
 split/split_atlas.py
@@ -1062,6 +1059,8 @@ weight/weight_heat.py
 weight/weight_hist_probe.py
 weight/weight_influence_audit.py
 weight/weight_inventory.py
+weight/weight_joint_band.py
+weight/weight_joint_band_probe.py
 weight/weight_move.py
 weight/weight_ops.py
 weight/weight_probe.py
@@ -1072,7 +1071,9 @@ weight/weight_shell_envelope.py
 weight/weight_slot_fix.py
 weight/weight_smooth.py
 weight/weight_spatial.py
+weight/weight_spine_chain.py
 weight/weight_util.py
+weight/weight_xside_legs.py
 weights_trim.py
 weld_part4.py
 weld_remap.py
@@ -1089,6 +1090,5 @@ wsmooth_worst.py
 xatlas_pack.py
 xatlas_quad.py
 xfer_weights.py
-xside_legs.py
 xside_scan.py
 zone_split.py

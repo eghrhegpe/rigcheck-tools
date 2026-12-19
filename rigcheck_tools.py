@@ -1223,7 +1223,7 @@ TOOLS = {
     },
     # ---- 2026-12-11 自动草稿入账：purpose 取自各脚本 docstring 首句（run.py tools --draft 生成）
     # 生成判据见 test_tool_draft.py；缺 docstring 的 8 个未入账，补一句再跑同一命令。
-    "add_toe_bones": {"file": "add_toe_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "rig_add_toe_bones": {"file": "rig/rig_add_toe_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给单刚体脚加 toe 骨（DEF-toe.L/R）并按＂脚骨局部前向比例＂拆前掌权重。"},
     "align_rig": {"file": "align_rig.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架朝向拟合：在 4 个 Z 旋 × 2 个镜像里按远端手链 A0 总和选最优（§二十.134）。"},
@@ -1291,11 +1291,11 @@ TOOLS = {
         "purpose": "UV 岛浏览器 / 点选器（§二十.156）。"},
     "island_plot": {"file": "island_plot.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "岛级点选图（§二十.156）：读 island_pick.py 的 npz，出带编号的双视图。"},
-    "joint_band": {"file": "joint_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "weight_joint_band": {"file": "weight/weight_joint_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "沿关节轴加宽「上段骨 ↔ 下段骨」的过渡带（膝/髋/肘通用）。"},
     "joint_probe": {"file": "joint_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "关节接缝探针（§二十.169）。"},
-    "leg_axis": {"file": "leg_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "rig_leg_axis": {"file": "rig/rig_leg_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "补腿链（thigh/shin/foot L/R）并把腿从＂刚性 hips＂改成分段权重"},
     "limb_axis": {"file": "limb_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把手/脚骨的方向重指到各自体块的＂中轴＂上（骨头不动，只改尾端方向）。"},

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""xside_legs.py — 跨侧对打：把「站在左侧却带右腿骨权重」的顶点改判回同侧同名骨
+"""weight_xside_legs.py — 跨侧对打：把「站在左侧却带右腿骨权重」的顶点改判回同侧同名骨
 
-    blender -b <blend> -P _rigcheck/xside_legs.py -- [--apply] [--out x.blend] [--min-mm 20]
+    blender -b <blend> -P _rigcheck/weight/weight_xside_legs.py -- [--apply] [--out x.blend] [--min-mm 20]
 
 口径：
   · 左右分界用两髋头连线投影（件可能整体转过 90°，世界 X 不可靠）
@@ -18,7 +18,8 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 族内互引
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh
 from core.weight import weight_matrix
