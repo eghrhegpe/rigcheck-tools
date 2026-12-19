@@ -21,13 +21,20 @@ def test_clip_suite_uses_mesh_scope_and_mesh_part_rollup():
     src = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
     assert "build_mesh_scope" in src and "MODE_ALL_BOUND" in src
     assert "MESH_INFOS" in src and "_rollup_mesh_frames" in src
-    assert '"scope": _scope.summary()' in src
+    assert ('"scope": scope.summary()' in src) or ('"scope": _scope.summary()' in src)
     assert 'max(v["p99"] for v in mesh_metrics.values())' in src
     # 旧的「第一个 ARMATURE / 第一个 >1000 顶点 MESH」选择必须消失
     assert 'o.type == "ARMATURE"][0]' not in src
     assert 'len(o.data.vertices) > 1000][0]' not in src
     # lena 等资产没有 Head 骨时不能 KeyError
     assert "HEAD_NAME" in src and 'arm.pose.bones["Head"]' not in src
+    # import 不再读取 argv / 清姿态 / 建相机：场景初始化只在显式 init_scene()/main() 内
+    assert "def init_scene():" in src and "scope = init_scene()" in src
+    assert '\nargv = sys.argv' not in src
+    assert '\nif render_dir:\n    os.makedirs' not in src
+    assert "_scope = _load_scope()" not in src
+    pose = (HERE / "pose/pose_foot_roll_probe.py").read_text(encoding="utf-8")
+    assert "m.init_scene()" in pose
 
 
 def test_core_load_rig_uses_mesh_scope_largest_with_fallback():

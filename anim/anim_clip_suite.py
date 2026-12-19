@@ -35,6 +35,9 @@ import anim_verdict  # noqa: E402
 from anim_ik_math import ankle_target, derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole / 踝轨迹单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
+FPS = 30
+
+
 def _crit_path():
     h = os.path.dirname(os.path.abspath(__file__))
     for p in (os.path.join(h, "criteria", "anim_clip.json"),
@@ -44,9 +47,16 @@ def _crit_path():
     return os.path.join(os.path.dirname(h), "criteria", "anim_clip.json")
 
 
-
-
-FPS = 30
+def _parse_args(argv=None):
+    argv = (list(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+            if argv is None else list(argv))
+    out_path = argv[0] if argv else None
+    render_dir = argv[argv.index("--render") + 1] if "--render" in argv else None
+    clips_wanted = (argv[argv.index("--clips") + 1].split(",") if "--clips" in argv
+                    else ["walk", "run", "idle"])
+    crit_path = (argv[argv.index("--criteria") + 1] if "--criteria" in argv
+                 else _crit_path())
+    return out_path, render_dir, clips_wanted, crit_path
 
 
 def _load_scope():
@@ -55,7 +65,6 @@ def _load_scope():
     if scope.armature is None or not scope.meshes:
         raise SystemExit("anim_clip_suite: 找不到绑定到骨架的网格")
     return scope
-
 
 
 # crouch 必须给：rest 腿几乎伸直（髋 0.50 → 踝 0.07 = 0.43，与腿长相等），
@@ -85,6 +94,107 @@ def clear():
         pb.location = (0, 0, 0)
 
 
+def init_scene():
+    """显式初始化场景（MeshScope / 骨骼 rest / 逐网格几何 / 裙骨表）。
+
+    只在 CLI 入口或 pose 探针显式调用；import 本模块不再读取 argv、清姿态或创建相机。
+    """
+    global SCOPE, arm, ob, me, REST, THIGH, SHIN, FOOT, HIP, ANK, L1, L2
+    global FOOT_REST_Q, TOE, HAS_TOE, HEAD_NAME, TOE_REST_Q, POLE, MESH_INFOS, H, FOOT_Z
+    global SKIRT_PLAN, SKIRT_INFOS
+    SCOPE = _load_scope()
+    arm = SCOPE.armature
+    clear()
+    bpy.context.view_layer.update()
+    REST = {b.name: (np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in arm.data.bones}
+    THIGH = {s: f"DEF-thigh.{s}" for s in "LR"}
+    SHIN = {s: f"DEF-shin.{s}" for s in "LR"}
+    FOOT = {s: f"DEF-foot.{s}" for s in "LR"}
+    HIP = {s: np.array(arm.pose.bones[THIGH[s]].head[:]) for s in "LR"}   # armature 空间 rest 髋点
+    ANK = {s: np.array(arm.pose.bones[FOOT[s]].head[:]) for s in "LR"}
+    L1 = {s: float(np.linalg.norm(REST[THIGH[s]][1] - REST[THIGH[s]][0])) for s in "LR"}
+    L2 = {s: float(np.linalg.norm(REST[SHIN[s]][1] - REST[SHIN[s]][0])) for s in "LR"}
+    FOOT_REST_Q = {s: arm.pose.bones[FOOT[s]].bone.matrix_local.to_quaternion() for s in "LR"}
+    TOE = {s: f"DEF-toe.{s}" for s in "LR"}
+    HAS_TOE = all(TOE[s] in arm.pose.bones for s in "LR")
+    HEAD_NAME = next((n for n in ("Head", "DEF-head", "head") if n in arm.pose.bones), None)
+    if HEAD_NAME is None:
+        _heads = sorted(b.name for b in arm.pose.bones if "head" in b.name.lower())
+        HEAD_NAME = _heads[0] if _heads else None
+    TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s in "LR"}
+                  if HAS_TOE else {})
+
+    # 屈膝方向不写死坐标轴：脚趾朝哪边，膝盖就朝哪边（人形不变式）。
+    # 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
+    POLE = {}
+    for _s in "LR":
+        _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
+        POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _f), dtype=np.float64)
+    print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
+
+    # ---------- 逐网格几何缓存（MeshScope all_bound；每件独立保留，不糊成一个全局数组） ----------
+    MESH_INFOS = []
+    for _m in SCOPE.meshes:
+        _me = _m.data
+        _dom = dominants(_m)
+        _gi = {g.index: g.name for g in _m.vertex_groups}
+        _rest = np.array([(_m.matrix_world @ v.co)[:] for v in _me.vertices], dtype=np.float64)
+        _foot_idx = {"L": [], "R": []}
+        for _i, _b in enumerate(_dom):
+            if _b == FOOT["L"]:
+                _foot_idx["L"].append(_i)
+            elif _b == FOOT["R"]:
+                _foot_idx["R"].append(_i)
+        _edges = np.array([[e.vertices[0], e.vertices[1]] for e in _me.edges], dtype=np.int64).reshape(-1, 2)
+        if len(_edges):
+            _l0 = np.linalg.norm(_rest[_edges[:, 0]] - _rest[_edges[:, 1]], axis=1)
+            _keep = _l0 >= 0.0015
+            _E, _L0k = _edges[_keep], _l0[_keep]
+        else:
+            _E = np.zeros((0, 2), dtype=np.int64)
+            _L0k = np.zeros((0,), dtype=np.float64)
+        MESH_INFOS.append({"obj": _m, "name": _m.name, "me": _me, "part": SCOPE.part_of(_m),
+                           "gi": _gi, "dom": _dom, "rest": _rest, "foot_idx": _foot_idx,
+                           "E": _E, "L0k": _L0k, "vertices": len(_me.vertices)})
+
+    H = max(float(info["rest"][:, 2].max()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
+    FOOT_Z = min(float(info["rest"][:, 2].min()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
+
+    ob = max(MESH_INFOS, key=lambda info: (info["vertices"], info["name"]))["obj"] if MESH_INFOS else None
+    me = ob.data if ob is not None else None
+
+    # 裙骨的「向内倒」旋转轴：切向 = Z × 径向。绕骨本地 X 转是错的——8 根辐射骨 roll 不一致，
+    # 各自的本地 X 指向不同，转起来互相抵消（实测裙摆半径几乎不动），必须先换成统一的世界切向轴。
+    SKIRT_PLAN = {}
+    for _pb in arm.pose.bones:
+        if not _pb.name.startswith("SKIRT"):
+            continue
+        _v = _pb.bone.tail_local - _pb.bone.head_local
+        _out = Vector((_v.x, _v.y, 0.0))
+        if _out.length < 1e-6:            # SKIRT-ROOT 是竖直骨，没有径向 → 不参与卷
+            continue
+        _out.normalize()
+        _axis = _pb.bone.matrix_local.to_3x3().inverted() @ Vector((0.0, 0.0, 1.0)).cross(_out)
+        _axis.normalize()
+        SKIRT_PLAN[_pb.name] = (_axis, _skirt_depth(_pb))
+
+    # 裙摆下缘顶点（最低 18% 高度段）与「裙骨/非裙骨」跨界边——按网格各自保留，
+    # 接缝撕裂只可能发生在跨界边上；多网格时逐件测接缝再取最坏，不把不同网格索引混在一起。
+    for _info in MESH_INFOS:
+        _skv = [i for i, n in enumerate(_info["dom"]) if n.startswith("SKIRT")]
+        if not _skv:
+            continue
+        _me = _info["me"]
+        _zs = [_me.vertices[i].co.z for i in _skv]
+        _zlo = min(_zs) + (max(_zs) - min(_zs)) * 0.18
+        _hem = [i for i in _skv if _me.vertices[i].co.z <= _zlo]
+        _sv = set(_skv)
+        _seam = [(e.vertices[0], e.vertices[1]) for e in _me.edges
+                 if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
+        _info["skirt"] = {"hem": _hem, "seam": _seam, "rest_len": {}}
+    SKIRT_INFOS = [info for info in MESH_INFOS if info.get("skirt")]
+    print("SCOPE " + json.dumps(SCOPE.summary(), ensure_ascii=False))
+    return SCOPE
 
 def move_hips(dx, dy, dz):
     pb = arm.pose.bones["DEF-hips"]
@@ -223,10 +333,10 @@ def _rollup_mesh_frames(frames):
     return {"meshes": dict(sorted(meshes.items())),
             "parts": {k: dict(v) for k, v in sorted(parts.items())}}
 
-
-def setup_render(render_dir):
-    """渲染配置延迟到显式调用（import 不建相机/改场景）。"""
-    global sc
+def _setup_render(render_dir):
+    """按需初始化工作台渲染相机（import 时不创建对象）。"""
+    if not render_dir:
+        return None
     os.makedirs(render_dir, exist_ok=True)
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_WORKBENCH"
@@ -245,8 +355,7 @@ def setup_render(render_dir):
     cam.location = loc
     cam.rotation_euler = (tgt - loc).to_track_quat("-Z", "Y").to_euler()
     sc.render.fps = FPS
-
-
+    return sc
 
 def apply_pose(t, cfg, stride, duty, lift):
     """一帧完整姿态：髋位移 → 双腿 IK → 手臂（放下+摆）→ 躯干呼吸。
@@ -481,9 +590,6 @@ def _skirt_depth(pb):
     return d
 
 
-# 裙骨的「向内倒」旋转轴：切向 = Z × 径向。绕骨本地 X 转是错的——8 根辐射骨 roll 不一致，
-# 各自的本地 X 指向不同，转起来互相抵消（实测裙摆半径几乎不动），必须先换成统一的世界切向轴。
-
 
 def skirt_baseline():
     """在当前（应为 rest）姿态下重建接缝基线边长。必须在 clear()+update 之后调用。"""
@@ -600,18 +706,13 @@ def hips_yaw_now():
 
 
 def main(argv=None):
-    """执行所选 clips 并落盘；仅作为 CLI 入口运行，import 时不再跑整套动作。"""
-    args = parse_cli(argv)
-    out_path = args["out_path"]
+    """执行所选 clips 并落盘；仅作为 CLI 入口运行，import 时只定义函数/常量。"""
+    out_path, render_dir, clips_wanted, crit_path = _parse_args(argv)
     if not out_path:
         raise SystemExit("anim_clip_suite: 缺少输出 JSON 路径参数")
-    init_scene()
-    render_dir = args["render_dir"]
-    clips_wanted = list(args["clips_wanted"])
-    crit_path = args["crit_path"]
-    if render_dir:
-        setup_render(render_dir)
-    out = {"rig": os.path.basename(bpy.data.filepath), "scope": _scope.summary(), "clips": {}}
+    scope = init_scene()
+    sc = _setup_render(render_dir)
+    out = {"rig": os.path.basename(bpy.data.filepath), "scope": scope.summary(), "clips": {}}
     # 能力曲线：CLIP_SWEEP="0.16,0.20,0.26,0.32" 会把 walk 的几何按不同步幅各跑一遍（不渲染），
     # 量出"步幅 → 必须蹲多深 → 支撑膝多大"，用来画能力边界而不是拍脑袋。
     for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
@@ -811,114 +912,6 @@ def main(argv=None):
     clear()
     write_json(out_path, out, indent=1)
     print("CLIP wrote " + out_path)
-
-
-def init_scene(scope=None):
-    """显式绑定当前 Blender 场景（仅 CLI 或调用方主动初始化；import 无场景副作用）。"""
-    global _scope, arm, REST, THIGH, SHIN, FOOT, HIP, ANK, L1, L2, FOOT_REST_Q, TOE, HAS_TOE, HEAD_NAME, TOE_REST_Q, POLE, MESH_INFOS, H, FOOT_Z, SKIRT_PLAN, SKIRT_INFOS
-    _scope = scope if scope is not None else _load_scope()
-    arm = _scope.armature
-    clear()
-    bpy.context.view_layer.update()
-    REST = {b.name: (np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in arm.data.bones}
-    THIGH = {s: f"DEF-thigh.{s}" for s in "LR"}
-    SHIN = {s: f"DEF-shin.{s}" for s in "LR"}
-    FOOT = {s: f"DEF-foot.{s}" for s in "LR"}
-    HIP = {s: np.array(arm.pose.bones[THIGH[s]].head[:]) for s in "LR"}   # armature 空间 rest 髋点
-    ANK = {s: np.array(arm.pose.bones[FOOT[s]].head[:]) for s in "LR"}
-    L1 = {s: float(np.linalg.norm(REST[THIGH[s]][1] - REST[THIGH[s]][0])) for s in "LR"}
-    L2 = {s: float(np.linalg.norm(REST[SHIN[s]][1] - REST[SHIN[s]][0])) for s in "LR"}
-    FOOT_REST_Q = {s: arm.pose.bones[FOOT[s]].bone.matrix_local.to_quaternion() for s in "LR"}
-    TOE = {s: f"DEF-toe.{s}" for s in "LR"}
-    HAS_TOE = all(TOE[s] in arm.pose.bones for s in "LR")
-    HEAD_NAME = next((n for n in ("Head", "DEF-head", "head") if n in arm.pose.bones), None)
-    if HEAD_NAME is None:
-        _heads = sorted(b.name for b in arm.pose.bones if "head" in b.name.lower())
-        HEAD_NAME = _heads[0] if _heads else None
-    TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s in "LR"}
-                  if HAS_TOE else {})
-
-    # 屈膝方向不写死坐标轴：脚趾朝哪边，膝盖就朝哪边（人形不变式）。
-    # 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
-    POLE = {}
-    for _s in "LR":
-        _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
-        POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _f), dtype=np.float64)
-    print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
-    print("SCOPE " + json.dumps(_scope.summary(), ensure_ascii=False))
-
-    # ---------- 逐网格几何缓存（MeshScope all_bound；每件独立保留，不糊成一个全局数组） ----------
-    MESH_INFOS = []
-    for _m in _scope.meshes:
-        _me = _m.data
-        _dom = dominants(_m)
-        _gi = {g.index: g.name for g in _m.vertex_groups}
-        _rest = np.array([(_m.matrix_world @ v.co)[:] for v in _me.vertices], dtype=np.float64)
-        _foot_idx = {"L": [], "R": []}
-        for _i, _b in enumerate(_dom):
-            if _b == FOOT["L"]:
-                _foot_idx["L"].append(_i)
-            elif _b == FOOT["R"]:
-                _foot_idx["R"].append(_i)
-        _edges = np.array([[e.vertices[0], e.vertices[1]] for e in _me.edges], dtype=np.int64).reshape(-1, 2)
-        if len(_edges):
-            _l0 = np.linalg.norm(_rest[_edges[:, 0]] - _rest[_edges[:, 1]], axis=1)
-            _keep = _l0 >= 0.0015
-            _E, _L0k = _edges[_keep], _l0[_keep]
-        else:
-            _E = np.zeros((0, 2), dtype=np.int64)
-            _L0k = np.zeros((0,), dtype=np.float64)
-        MESH_INFOS.append({"obj": _m, "name": _m.name, "me": _me, "part": _scope.part_of(_m),
-                           "gi": _gi, "dom": _dom, "rest": _rest, "foot_idx": _foot_idx,
-                           "E": _E, "L0k": _L0k, "vertices": len(_me.vertices)})
-
-    H = max(float(info["rest"][:, 2].max()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
-    FOOT_Z = min(float(info["rest"][:, 2].min()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
-
-    SKIRT_PLAN = {}
-    for _pb in arm.pose.bones:
-        if not _pb.name.startswith("SKIRT"):
-            continue
-        _v = _pb.bone.tail_local - _pb.bone.head_local
-        _out = Vector((_v.x, _v.y, 0.0))
-        if _out.length < 1e-6:            # SKIRT-ROOT 是竖直骨，没有径向 → 不参与卷
-            continue
-        _out.normalize()
-        _axis = _pb.bone.matrix_local.to_3x3().inverted() @ Vector((0.0, 0.0, 1.0)).cross(_out)
-        _axis.normalize()
-        SKIRT_PLAN[_pb.name] = (_axis, _skirt_depth(_pb))
-
-    # 裙摆下缘顶点（最低 18% 高度段）与「裙骨/非裙骨」跨界边——按网格各自保留，
-    # 接缝撕裂只可能发生在跨界边上；多网格时逐件测接缝再取最坏，不把不同网格索引混在一起。
-    for _info in MESH_INFOS:
-        _skv = [i for i, n in enumerate(_info["dom"]) if n.startswith("SKIRT")]
-        if not _skv:
-            continue
-        _me = _info["me"]
-        _zs = [_me.vertices[i].co.z for i in _skv]
-        _zlo = min(_zs) + (max(_zs) - min(_zs)) * 0.18
-        _hem = [i for i in _skv if _me.vertices[i].co.z <= _zlo]
-        _sv = set(_skv)
-        _seam = [(e.vertices[0], e.vertices[1]) for e in _me.edges
-                 if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
-        _info["skirt"] = {"hem": _hem, "seam": _seam, "rest_len": {}}
-    SKIRT_INFOS = [info for info in MESH_INFOS if info.get("skirt")]
-
-
-def parse_cli(argv=None):
-    """解析 CLI 参数（仅由 main 调用；模块 import 不读 sys.argv）。"""
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    else:
-        argv = list(argv)
-    out_path = argv[0] if argv else None
-    render_dir = argv[argv.index("--render") + 1] if "--render" in argv else None
-    clips_wanted = (argv[argv.index("--clips") + 1].split(",") if "--clips" in argv
-                    else ["walk", "run", "idle"])
-    crit_path = (argv[argv.index("--criteria") + 1] if "--criteria" in argv
-                 else _crit_path())
-    return {"out_path": out_path, "render_dir": render_dir,
-            "clips_wanted": clips_wanted, "crit_path": crit_path}
 
 
 if __name__ == "__main__":
