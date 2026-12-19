@@ -560,8 +560,8 @@ def subthreshold_overlap_audit(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12
     """灰区重叠审计：枚举 0 < 重叠面积 <= area_tol 的「休眠」正重叠对（被绝对容忍阈值放行的对）。
 
     为什么需要：whole_atlas_audit / audit_faces 的合法判定是「重叠面积 > area_tol 才算一对」，
-    于是 (0, area_tol] 的正重叠静默通过。实测蛋糕合法图集有 39 对（全在同 chart 内，最大 0.98×tol，
-    集中在 chart 2715/2861/2272/2119 等 10 张）；其中 chart 2119 的 face 17402（|area2|=1.32×tol）
+    于是 (0, area_tol] 的正重叠静默通过。实测蛋糕合法图集有 49 对（全在同 chart 内，最大 0.98×tol，
+    集中在 chart 2715/2861/2272/2502/2119 等 11 张；修复 SAT/clip_area eps 浅重叠漏判前为 39 对）；其中 chart 2119 的 face 17402（|area2|=1.32×tol）
     与 2009 重叠 0.66×tol——它一半面积埋在 2009 里，放大 1.24× 即翻成非法。这类对在放大/重摊/舍入
     任何改动下最先翻车，应在「合法」之外单独报告。
 
@@ -1040,19 +1040,37 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
 
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                       include_pairs=True, max_pairs=200000, zero_tol_rel=None):
-    """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。"""
+    """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
+
+    性能：全图 find_overlaps 本来就把 chart 内/跨 chart 的对都扫出来了（未截断时是全集），
+    因此先扫全图、再按 chart 回填 overlap_pairs，逐 chart 调 audit_faces(compute_overlaps=False)；
+    省掉 N_chart 次逐 chart sweep-line（春琉 2,611 chart 实测 whole_atlas_audit 9.3s → ~1/3）。
+    全图扫描被 max_pairs 截断时回退旧的逐 chart 精确扫描，保证 bad_charts 口径不因截断变松。
+    """
     groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * float(area_tol))
+    pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
+    truncated = len(pairs) >= int(max_pairs)
+    per_chart_pairs = collections.Counter()
+    if not truncated:
+        for a, b, _ar in pairs:
+            ga, gb = tris[a]['gi'], tris[b]['gi']
+            if ga == gb:
+                per_chart_pairs[ga] += 1
     agg = collections.Counter(); bad = []
     for ci, faces in enumerate(groups):
-        r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                            include_pairs=include_pairs, zero_tol_rel=zero_tol_rel)
+        if not truncated:
+            r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                                include_pairs=False, zero_tol_rel=zero_tol_rel, compute_overlaps=False)
+            r['overlap_pairs'] = int(per_chart_pairs.get(ci, 0))
+        else:
+            r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                                include_pairs=include_pairs, zero_tol_rel=zero_tol_rel)
         for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
                   'overlap_pairs', 'canonical_whole_island_mirrored'):
             agg[k] += int(r[k])
         if not exact_legal(r):
             bad.append(ci)
-    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * float(area_tol))
-    pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
     cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
     return dict(charts=len(groups), faces=len(F), triangles=len(tris), within=dict(agg),
                 bad_charts=len(bad), whole_pairs=len(pairs), cross_chart_pairs=cross,
@@ -1108,7 +1126,8 @@ def write_uv_obj(path, V, VT, F, FT):
 
 
 def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                    include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None):
+                    include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None,
+                    mem=None):
     """落盘回读复算守卫（artifact → reload 可复现性）：内存精确审计 vs write_uv_obj(12 位)→load_obj 重读审计。
 
     为什么需要：1e-6 网格上的 UV，最小非零 |area2| 恰是 1e-12 = 绝对退化阈值，内存略高于阈值判合法，
@@ -1118,14 +1137,17 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
       - bad_charts_in_memory / bad_charts_reload、degenerate_in_memory / degenerate_reload、whole_pairs_reload；
       - min_abs_area2 与 critical_triangles（0 < |area2| <= margin_mult*area_tol 的刀锋三角数，含已退化）。
     不修改输入；临时 OBJ 用完即删（或写到 tmp_path）。
+    mem：调用方已用同一组 (V,VT,F,FT,zero_tol,area_tol,eps,include_pairs,max_pairs) 算好的
+    whole_atlas_audit 结果；传入则复用，省掉一次内存全图重扫（结果逐键一致）。
     返回 dict(...) 键由 uv_terms.API_KEYS['roundtrip_audit'] 登记。
     """
     import os
     import tempfile
     from uv import uv_semantic_core as core
 
-    mem = whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                            include_pairs=include_pairs, max_pairs=max_pairs)
+    if mem is None:
+        mem = whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                                include_pairs=include_pairs, max_pairs=max_pairs)
     created = tmp_path is None
     if created:
         fd, tmp_path = tempfile.mkstemp(suffix='.obj', prefix='uv_roundtrip_')

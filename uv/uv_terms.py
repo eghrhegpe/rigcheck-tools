@@ -123,14 +123,14 @@ METRICS = {
         formula="0 < 精确 2D 相交面积 ≤ area_tol 的三角对（被绝对容忍阈值放行的正重叠）",
         source="uv/uv_legalize.py::subthreshold_overlap_audit",
         note="whole_atlas_audit 只把 >area_tol 的对计入 whole_pairs，这类对仍判「合法」但确有重叠；"
-             "实测蛋糕合法图集 39 对（全在同 chart 内，最大 0.98×tol；chart 2119 的 17402×2009=0.66×tol，"
-             "17402 一半面积埋在 2009 里，放大 1.24× 即翻非法）；"
+             "实测蛋糕合法图集 49 对（全在同 chart 内，最大 0.98×tol；chart 2119 的 17402×2009=0.66×tol，"
+             "17402 一半面积埋在 2009 里，放大 1.24× 即翻非法；修复 SAT/clip_area 浅重叠漏判前 39 对）；"
              "⚠ truncated=True 时是枚举到 max_pairs 的下界不是全量"),
     "dormant_cross_chart": dict(
         zh="跨 chart 灰区重叠对", unit="对", stage="any",
         formula="dormant_pairs 中 chart_a != chart_b 的对数",
         source="uv/uv_legalize.py::subthreshold_overlap_audit",
-        note="同 chart 折叠 vs 跨 chart 贴边；蛋糕合法图集 39 对全为同 chart（0 跨 chart）"),
+        note="同 chart 折叠 vs 跨 chart 贴边；蛋糕合法图集 49 对全为同 chart（0 跨 chart）"),
     "dormant_max_area": dict(
         zh="最大灰区重叠面积", unit="UV²", stage="any",
         formula="max(area) over 0 < area ≤ area_tol 的相交对；无则 0",

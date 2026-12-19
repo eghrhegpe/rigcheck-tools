@@ -6,7 +6,7 @@
       - 内存合法但写 12 位小数落盘后个别刀锋三角退化成非法（roundtrip_audit）；
       - (0, area_tol] 的正重叠被容差放行（休眠/灰区重叠），一放大或重摊就翻（subthreshold_overlap_audit）；
       - 针状退化三角（aspect = 最长边²/面积 极大，常见 1e6+，宽 ~1e-4 px）是上游 xatlas repack 输入债，
-        它把 dormant 重叠和视觉采样垃圾一起带进来（蛋糕 38/39 对休眠重叠涉及 aspect>100 的面）；
+        它把 dormant 重叠和视觉采样垃圾一起带进来（蛋糕 48/49 对休眠重叠涉及 aspect>100 的面）；
       - UV 超出 [0,1] 画布不是合法性问题，但贴图/采样直接不成立。
   本模块把这些检查收成一条命令，给出 PASS / WARN / FAIL 档位与中文原因，不再让人自己拼五个审计。
 
@@ -125,7 +125,7 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     legal_stable = None
     if roundtrip:
         rt = LG.roundtrip_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                max_pairs=max_pairs)
+                                max_pairs=max_pairs, mem=wa)
         legal_stable = bool(rt['legal_stable'])
     dor = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=area_tol, eps=eps,
                                         flag_frac=flag_frac, max_pairs=max_pairs)

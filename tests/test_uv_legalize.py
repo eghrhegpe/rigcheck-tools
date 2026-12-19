@@ -606,6 +606,69 @@ def test_nudge_degenerate_faces_rejects_non_triangles():
         assert "三角面" in str(exc), exc
 
 
+def _within_and_cross_overlap_mesh():
+    """chart A：方块 [0,1,2],[0,2,3] + 同 chart 重叠三角 [0,1,4]（共享 (v0,t0),(v1,t1)）；
+    chart B：独立方块 [5,6,7],[5,7,8]（与 A 不重叠）。"""
+    VT = np.array([(0.1, 0.1), (0.4, 0.1), (0.4, 0.4), (0.1, 0.4),
+                   (0.2, 0.35),                       # 三角 [0,1,4] 的第三点（与 A 重叠）
+                   (0.55, 0.55), (0.95, 0.55), (0.95, 0.95), (0.55, 0.95)], float)
+    V = np.hstack([VT, np.zeros((len(VT), 1))])
+    F = np.array([[0, 1, 2], [0, 2, 3], [0, 1, 4], [5, 6, 7], [5, 7, 8]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3], [0, 1, 4], [5, 6, 7], [5, 7, 8]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_whole_atlas_fast_path_matches_per_chart_overlap_counts():
+    """whole_atlas_audit 的快路径（全图扫描按 chart 回填）与逐 chart audit_faces 口径一致。"""
+    V, VT, F, FT = _within_and_cross_overlap_mesh()
+    groups = LG.inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    manual = [LG.inj.audit_faces(V, VT, F, FT, g, include_pairs=True) for g in groups]
+    manual_pairs = sum(int(r['overlap_pairs']) for r in manual)
+    manual_bad = sum(1 for r in manual if not LG.exact_legal(r))
+    wa = LG.whole_atlas_audit(V, VT, F, FT, include_pairs=True)
+    assert wa['within']['overlap_pairs'] == manual_pairs > 0, (wa['within'], manual_pairs)
+    assert wa['bad_charts'] == manual_bad == 1, (wa['bad_charts'], manual_bad)
+    assert wa['whole_pairs'] == manual_pairs and wa['cross_chart_pairs'] == 0
+    # 截断触发回退逐 chart 扫描：within 口径必须与快路径一致
+    wa_tr = LG.whole_atlas_audit(V, VT, F, FT, include_pairs=True, max_pairs=1)
+    assert wa_tr['whole_pairs'] == 1
+    assert wa_tr['within']['overlap_pairs'] == manual_pairs
+    assert wa_tr['bad_charts'] == manual_bad
+
+
+def test_audit_faces_compute_overlaps_false_skips_scan():
+    V, VT, F, FT = _within_and_cross_overlap_mesh()
+    groups = LG.inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    g = max(groups, key=len)  # chart A（3 面，含重叠）
+    full = LG.inj.audit_faces(V, VT, F, FT, g, include_pairs=True)
+    skip = LG.inj.audit_faces(V, VT, F, FT, g, include_pairs=False, compute_overlaps=False)
+    assert full['overlap_pairs'] > 0 and 'overlap_pairs_detail' in full
+    assert skip['overlap_pairs'] == 0 and skip['overlap_faces'] == 0
+    assert 'overlap_pairs_detail' not in skip
+    assert skip['flipped_faces'] == full['flipped_faces'] == 0
+    # compute_overlaps=False 只跳过重叠键；回填 overlap_pairs 后 exact_legal 恢复原判
+    skip['overlap_pairs'] = full['overlap_pairs']
+    assert LG.exact_legal(skip) == LG.exact_legal(full) is False
+
+
+def _two_squares_fixture():
+    V = np.zeros((8, 3))
+    VT = np.array([(0.05, 0.05), (0.45, 0.05), (0.45, 0.45), (0.05, 0.45),
+                   (0.55, 0.55), (0.95, 0.55), (0.95, 0.95), (0.55, 0.95)], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_roundtrip_audit_accepts_precomputed_mem():
+    V, VT, F, FT = _two_squares_fixture()
+    mem = LG.whole_atlas_audit(V, VT, F, FT)
+    a = LG.roundtrip_audit(V, VT, F, FT)
+    b = LG.roundtrip_audit(V, VT, F, FT, mem=mem)
+    assert a == b
+    assert b['in_memory_legal'] is True and b['reload_legal'] is True and b['legal_stable'] is True
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -630,7 +693,10 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_subthreshold_overlap_audit_flag_frac_threshold,
          test_subthreshold_overlap_audit_clean_mesh_has_zero,
          test_subthreshold_overlap_audit_sees_micro_shallow_overlap,
-         test_nudge_degenerate_faces_rejects_non_triangles]
+         test_nudge_degenerate_faces_rejects_non_triangles,
+         test_whole_atlas_fast_path_matches_per_chart_overlap_counts,
+         test_audit_faces_compute_overlaps_false_skips_scan,
+         test_roundtrip_audit_accepts_precomputed_mem]
 if __name__ == '__main__':
     for c in CASES:
         c()

@@ -127,31 +127,55 @@ def _aabb(pts):
 
 
 def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
-    """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face)."""
+    """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
+
+    性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s：
+      · 循环内不再每对调 tri_positive_overlap（每次重算 area2/np.asarray），预取 pts/area2/flat 复用；
+      · 去掉内层循环每对调 len(pairs) 的 11M 次开销，改用计数到 max_pairs 才 break；
+      · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）。
+    返回对的顺序与旧实现一致（i 按 x0 序，j 按 active 插入序）。
+    """
     n = len(tris)
-    boxes = [_aabb(t['pts']) for t in tris]
-    order = sorted(range(n), key=lambda i: (boxes[i][0], boxes[i][2], i))
+    if n < 2:
+        return [], 0.0, collections.Counter()
+    from uv_overlap import clip_area
+    pts_l = [t['pts'] for t in tris]
+    faces_l = [int(t['face']) for t in tris]
+    boxes = [_aabb(p) for p in pts_l]
+    area2 = [float(_tri_area2(p)) for p in pts_l]
+    eligible = [0.5 * abs(a2) > area_tol for a2 in area2]
+    flat_l = []
+    for p in pts_l:
+        flat_l.append((float(p[0, 0]), float(p[0, 1]),
+                       float(p[1, 0]), float(p[1, 1]),
+                       float(p[2, 0]), float(p[2, 1])))
+    order = sorted([i for i in range(n) if eligible[i]],
+                   key=lambda i: (boxes[i][0], boxes[i][2], i))
     active = []
     pairs = []
     pair_area_sum = 0.0
     byface = collections.Counter()
+    npairs = 0
     for i in order:
         x0, x1, y0, y1 = boxes[i]
         # drop boxes with maxx < x0 - eps
         active = [j for j in active if boxes[j][1] >= x0 - eps]
         for j in active:
-            if len(pairs) >= max_pairs:
-                break
             bx0, bx1, by0, by1 = boxes[j]
             if bx1 < x0 - eps or x1 < bx0 - eps or by1 < y0 - eps or y1 < by0 - eps:
                 continue
-            ok, ar = tri_positive_overlap(tris[j]['pts'], tris[i]['pts'], eps=eps, area_tol=area_tol)
-            if not ok:
+            if _sat_separated(pts_l[j], pts_l[i], eps=eps):
+                continue
+            ar = float(clip_area(flat_l[j], flat_l[i]))
+            if ar <= area_tol:
                 continue
             pairs.append((j, i, ar))
             pair_area_sum += ar
-            byface[int(tris[j]['face'])] += 1
-            byface[int(tris[i]['face'])] += 1
+            byface[faces_l[j]] += 1
+            byface[faces_l[i]] += 1
+            npairs += 1
+            if npairs >= max_pairs:
+                break
         active.append(i)
     return pairs, pair_area_sum, byface
 
@@ -205,8 +229,14 @@ def face_orientation_parity(F, faces):
     return par, bad, nonman, reversed_faces, comps
 
 def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                include_pairs=True, zero_tol_rel=None):
-    """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。"""
+                include_pairs=True, zero_tol_rel=None, compute_overlaps=True):
+    """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。
+
+    compute_overlaps=False：跳过本面集的 find_overlaps（省掉逐 chart sweep-line 开销）；
+    overlap_pairs/overlap_pair_area/overlap_faces/face_overlap_counts 返回 0/空，且不给 detail。
+    只给 whole_atlas_audit 这类「全图已扫描、按 chart 回填重叠对数」的聚合调用方使用；
+    exact_legal 依赖 overlap_pairs，调用方必须自行回填后再判合法。
+    """
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
@@ -247,7 +277,10 @@ def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e
     canonical_total_signed = float(sum(sum(signs) for signs in canon_signs.values())) * 0.5
     total_signed = float(sum(t['area2'] for t in tris)) * 0.5
     total_abs = float(sum(t['area'] for t in tris))
-    pairs, pair_area_sum, byface = find_overlaps(tris, area_tol=area_tol, eps=eps)
+    if compute_overlaps:
+        pairs, pair_area_sum, byface = find_overlaps(tris, area_tol=area_tol, eps=eps)
+    else:
+        pairs, pair_area_sum, byface = [], 0.0, {}
     overlap_faces = sorted(int(fi) for fi in byface)
     flip_area = 0.0
     if V is not None:
