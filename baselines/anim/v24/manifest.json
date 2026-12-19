@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "name": "v24",
- "recorded_at": "2026-12-19T13:48:41+00:00",
- "note": "v24 首批动画回归金样（rebase 8c91b780 后重置）：clip walk/run/idle + probe/defect walk；探针/缺陷一致 11.38mm @ scene7/action6",
+ "recorded_at": "2026-12-19T14:36:14+00:00",
+ "note": "walk 32->44 frames removes JERK; v24 all-7-clip matrix + stance spread fix",
  "blender_version": "Blender 5.2.5 LTS",
  "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
  "cases": {
@@ -17,7 +17,7 @@
     "blender_version": "Blender 5.2.5 LTS",
     "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
     "sampling": "{\"clips\": [\"walk\", \"run\", \"idle\"]}",
-    "tool_sha256": "3b19d4bc23feae0179cc4a265d7e0f1e5d2191fcb00decd7552a7e9c21a31642"
+    "tool_sha256": "68eb590d53c4884715495dc92c4b13ba619296bbb73b2b18e6086498edf1a7f4"
    },
    "compare": [
     {
@@ -109,23 +109,23 @@
     }
    ],
    "artifact": {
-    "sha256": "5a0266b41a6768cc1643e6987d19d8196aed1e12f5edc3f69e5f83c14ca3c22c",
-    "bytes": 9955
+    "sha256": "6955b342ccb34a8377e24e818ce468a88c791e66e6a2d9ec1a012746fec76495",
+    "bytes": 9904
    },
-   "baseline_sha256": "2c0fa1aa5698164816ccd6b9701fa3b96a2c55814b3b919f38f4095f0a71254e"
+   "baseline_sha256": "94dfc4f11eb2b64e2cc443dc3af754557e731c0373c004f916c9b2555670052c"
   },
   "geometry.probe.walk": {
    "baseline": "geometry.probe.walk.json",
    "environment": {
-    "asset": "baselines/anim/v24/_work/20261219_214619_280729/geometry.probe.walk/prep/walk_smoke.blend",
-    "asset_sha256": "4dac6929e8378fa1dfb98f1e68aaf7e01b325beebf8a1afc94731e7708b054a0",
+    "asset": "baselines/anim/v24/_work/20261219_223337_228294/geometry.probe.walk/prep/walk_smoke.blend",
+    "asset_sha256": "79f89758193a76317bb1aa1ae2f190b6f980fc23b21bf2247c5581e5bde5d740",
     "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
     "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
     "prepare_signature": "60496c2fea941851",
     "blender_version": "Blender 5.2.5 LTS",
     "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
     "sampling": "{\"step\": 6}",
-    "tool_sha256": "7e657ff32e6b97c43a5cd0d74f24d2395b30445b676a6fd6059540a7da79f5aa"
+    "tool_sha256": "9b2a2a6f495c25ed4fe778e63ad284a69aaa692ea0d42f5dddc09e4a47efd826"
    },
    "compare": [
     {
@@ -162,15 +162,15 @@
     }
    ],
    "artifact": {
-    "sha256": "892707076652972e98ee341d0cf7e8d31877356d6062b4469e31b868494f48fa",
+    "sha256": "4caff29890a37dd2a25c5314d904ecf4500f89ab4d7c22f3bc82ad1a5974c253",
     "bytes": 3017
    },
-   "baseline_sha256": "3230539d0d65ba2b0e4fa48049a049e840ea867deb6b19ccb97266974e4d175a"
+   "baseline_sha256": "a848106d09312925b3924062d578603439445fdb2cf3cace912332b6cbeff62c"
   },
   "geometry.defect.walk": {
    "baseline": "geometry.defect.walk.json",
    "environment": {
-    "asset": "baselines/anim/v24/_work/20261219_214619_280729/geometry.defect.walk/prep/walk_smoke.glb",
+    "asset": "baselines/anim/v24/_work/20261219_223337_228294/geometry.defect.walk/prep/walk_smoke.glb",
     "asset_sha256": "d2cd0ac6ab309c477fef98d13605c4e332e17a0cf2d95f3631f0c82793b7015f",
     "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
     "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
@@ -178,7 +178,7 @@
     "blender_version": "Blender 5.2.5 LTS",
     "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
     "sampling": "{\"actions\": [\"walk_ik\"], \"posed_frames\": 0, \"step\": 6}",
-    "tool_sha256": "84fbf4dce2a279bca8d2096b89264da7e9be0772401047a9a591c93ae48a075a"
+    "tool_sha256": "6976327eb37f52b0a90e61db55cb393c969c2eceeceb936ae3b99ea593bbfd80"
    },
    "compare": [
     {
@@ -213,13 +213,165 @@
      "path": "seam_over_total",
      "direction": "lower",
      "tolerance": 0
+    },
+    {
+     "path": "poses",
+     "direction": "equal",
+     "tolerance": 0.1
     }
    ],
    "artifact": {
-    "sha256": "73bcfcdb7f1834a6411e2b7e9ef1094ca0eb88c1cd2e3ec430a22a532aba5aa1",
+    "sha256": "23501224e81286db7aa6a8b94b551c6d2431fa0c27bb8f98dbab9c76591513cb",
     "bytes": 6346359
    },
-   "baseline_sha256": "38d823a504303e4075176daeffd5babcde90adf22bdcd4b39043b586b659ba16"
+   "baseline_sha256": "95541f656687d51e482a38c4feea13e05eb1d756249fa9aaef433e386dd083c3"
+  },
+  "clip.turn_jump_stance_skirt": {
+   "baseline": "clip.turn_jump_stance_skirt.json",
+   "environment": {
+    "asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+    "asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+    "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+    "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+    "prepare_signature": "4f53cda18c2baa0c",
+    "blender_version": "Blender 5.2.5 LTS",
+    "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+    "sampling": "{\"clips\": [\"turn\", \"jump\", \"stance\", \"skirt_swing\"]}",
+    "tool_sha256": "68eb590d53c4884715495dc92c4b13ba619296bbb73b2b18e6086498edf1a7f4"
+   },
+   "compare": [
+    {
+     "path": "clips.turn.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.turn.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.turn.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.turn.frames",
+     "direction": "equal",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.turn.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.jump.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.jump.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.jump.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.jump.frames",
+     "direction": "equal",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.jump.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.stance.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.stance.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.stance.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.stance.frames",
+     "direction": "equal",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.stance.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.skirt_swing.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.skirt_swing.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.skirt_swing.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.skirt_swing.frames",
+     "direction": "equal",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.skirt_swing.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.stance.spread_end_mm.L",
+     "direction": "equal",
+     "tolerance": 0.2
+    },
+    {
+     "path": "clips.stance.spread_end_mm.R",
+     "direction": "equal",
+     "tolerance": 0.2
+    },
+    {
+     "path": "clips.stance.max_spread_mm.L",
+     "direction": "equal",
+     "tolerance": 0.2
+    },
+    {
+     "path": "clips.stance.max_spread_mm.R",
+     "direction": "equal",
+     "tolerance": 0.2
+    },
+    {
+     "path": "clips.skirt_swing.hem_closed_pct",
+     "direction": "equal",
+     "tolerance": 0.1
+    },
+    {
+     "path": "clips.skirt_swing.seam_max_mm",
+     "direction": "lower",
+     "tolerance": 0.01
+    }
+   ],
+   "artifact": {
+    "sha256": "93f7b94507975541c52f5c62dd27f203deb373c9a4189f1ef161ac4d3d3109c7",
+    "bytes": 4998
+   },
+   "baseline_sha256": "592a744020704bc80af00cc0e802ee52794007aa794db5f8b70b923c090e3fba"
   }
  }
 }

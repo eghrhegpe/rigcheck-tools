@@ -63,7 +63,9 @@ bind/bind_scope.py
 bind/bind_src_vs_bind.py
 bind/bind_sweep.py
 bind/bind_views.py
+bind/bind_weight_candidate.py
 bind/bind_weight_repair.py
+bind/bind_weight_select.py
 body/body_adjust.py
 body/body_anthropometry.py
 body/body_meter.py
@@ -767,6 +769,7 @@ tools/body/cel_shader.py
 tools/body/proportion_rings.py
 tools/body/ref_proportions.py
 tools/gate/action_gate.py
+tools/gate/anim_regression.py
 tools/gate/assets_purity_gate.py
 tools/gate/axis_guard.py
 tools/gate/batch_guard.py

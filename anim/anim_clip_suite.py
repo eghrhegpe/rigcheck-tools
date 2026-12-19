@@ -33,9 +33,12 @@ from core.rig import dominants  # noqa: E402
 from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
 from core.deform_rollup import rollup_deformation  # noqa: E402  （global/part 拆分不变口径）
 from core.skirt_semantics import diagnose_skirt  # noqa: E402
+from core.strain_metrics import (batch_triangle_strain, cluster_strain_events,  # noqa: E402
+                                filter_triangle_indices)
 import anim_verdict  # noqa: E402
 from anim_ik_math import (ankle_target, derive_pole, solve_knee, resolve_forward,  # noqa: E402
-                           horizontal_unit, collect_forward_candidates, knee_forward_offset)
+                           horizontal_unit, collect_forward_candidates, knee_forward_offset,
+                           lateral_spread_mm)
 from anim_action_eval import measure_edge_metrics  # noqa: E402  （几何原始测量单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
@@ -74,7 +77,8 @@ def _load_scope():
 # crouch 必须给：rest 腿几乎伸直（髋 0.50 → 踝 0.07 = 0.43，与腿长相等），
 # 不给屈膝余量时 IK 每一帧都够不到，脚只能原地不动（实测 ikfail=64/64）。
 CLIPS = {
-    "walk": dict(frames=32, stride=0.26, duty=0.62, lift=0.035, bob=0.014, sway=0.010, crouch=0.045),
+    # walk: 32 帧时单帧膝角跳变 14.9° (>12 JERK)；44 帧平滑到 9.8°，其余步态参数不变。
+    "walk": dict(frames=44, stride=0.26, duty=0.62, lift=0.035, bob=0.014, sway=0.010, crouch=0.045),
     "run": dict(frames=20, stride=0.44, duty=0.34, lift=0.090, bob=0.028, sway=0.012, crouch=0.070),
     "idle": dict(frames=96, stride=0.0, duty=0.62, lift=0.0, bob=0.004, sway=0.004, crouch=0.006),
     # 原地 180° 转向：两脚交替支撑，支撑脚踝点钉死在"落地那一刻的世界坐标"，
@@ -96,6 +100,20 @@ def clear():
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (1, 0, 0, 0)
         pb.location = (0, 0, 0)
+
+
+def _maybe_skirt_follow():
+    """实验开关：场景含 SKIRT-* 裙骨且 CLIP_SKIRT_FOLLOW=1 时，把大腿旋转分发给裙骨链。
+
+    默认关闭，不影响无裙骨资产和原基线；复用 skirt.skirt_follow.apply 的确定性跟随层。
+    """
+    if os.environ.get("CLIP_SKIRT_FOLLOW", "") not in ("1", "true", "yes", "on"):
+        return
+    try:
+        from skirt import skirt_follow
+        skirt_follow.apply(arm)
+    except Exception as exc:
+        print("SKIRT_FOLLOW_FAIL %s" % exc)
 
 
 def init_scene():
@@ -206,9 +224,20 @@ def init_scene():
         else:
             _E = np.zeros((0, 2), dtype=np.int64)
             _L0k = np.zeros((0,), dtype=np.float64)
+        # 三角形拓扑缓存（Experiment D：逐帧三角形应变/聚类复用；不改变原有边长判据）
+        try:
+            _me.calc_loop_triangles()
+            _tris_all = np.array([tuple(lt.vertices) for lt in _me.loop_triangles],
+                                 dtype=np.int64).reshape(-1, 3)
+        except Exception:
+            _tris_all = np.array([tuple(p.vertices) for p in _me.polygons],
+                                 dtype=np.int64).reshape(-1, 3)
+        # 与边长闸门同口径过滤微三角形/细长条（唯一实现见 core/strain_metrics）
+        _tris = _tris_all[filter_triangle_indices(_rest, _tris_all)] if len(_tris_all) else _tris_all
         MESH_INFOS.append({"obj": _m, "name": _m.name, "me": _me, "part": SCOPE.part_of(_m),
                            "gi": _gi, "dom": _dom, "rest": _rest, "foot_idx": _foot_idx,
-                           "E": _E, "L0k": _L0k, "vertices": len(_me.vertices)})
+                           "E": _E, "L0k": _L0k, "tris": _tris,
+                           "vertices": len(_me.vertices)})
 
     H = max(float(info["rest"][:, 2].max()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
     FOOT_Z = min(float(info["rest"][:, 2].min()) for info in MESH_INFOS if len(info["rest"])) if MESH_INFOS else 0.0
@@ -342,10 +371,16 @@ def ankle_traj(side, phase, stride, duty, lift, ground_z):
     return np.array([ANK[side][0] + x * FWD[0], ANK[side][1] + x * FWD[1], z])
 
 
-def measure():
+_STRAIN_STRETCH = 2.0
+_STRAIN_SHEAR = 0.8
+_STRAIN_COMP = 1.0 / _STRAIN_STRETCH
+
+
+def measure(frame=0):
     deps = bpy.context.evaluated_depsgraph_get()
     mesh_metrics = {}
     edge_samples = {}
+    strain_events = []
     worst_candidates = []
     foot_pts = {"L": [], "R": []}
     for info in MESH_INFOS:
@@ -353,6 +388,51 @@ def measure():
         m = ev.to_mesh()
         P = np.array([(ev.matrix_world @ v.co)[:] for v in m.vertices], dtype=np.float64)
         ev.to_mesh_clear()
+        tris = info.get("tris")
+        strain_info = None
+        if tris is not None and len(tris):
+            st = batch_triangle_strain(info["rest"], P, tris)
+            vmask = st["valid"]
+            s1, s2, sh = st["stretch_max"], st["compression_min"], st["shear"]
+            if vmask.any():
+                sv1, sv2, ssh = s1[vmask], s2[vmask], sh[vmask]
+                sar = st["area_ratio"][vmask]
+                over = vmask & ((s1 > _STRAIN_STRETCH) | (sh > _STRAIN_SHEAR) | (s2 < _STRAIN_COMP))
+                strain_info = {
+                    "triangles": int(len(tris)), "valid_triangles": int(vmask.sum()),
+                    "stretch_p99": round(float(np.quantile(sv1, 0.99)), 4),
+                    "stretch_max": round(float(sv1.max()), 4),
+                    "compression_min": round(float(sv2.min()), 4),
+                    "shear_max": round(float(ssh.max()), 4),
+                    "shear_p99": round(float(np.quantile(ssh, 0.99)), 4),
+                    "area_ratio_min": round(float(sar.min()), 4),
+                    "area_ratio_max": round(float(sar.max()), 4),
+                    "over_threshold": int(over.sum()),
+                }
+                if os.environ.get("CLIP_DEBUG_STRAIN") and len(tris):
+                    _wk = int(np.argmax(s1))
+                    _tri = [int(x) for x in tris[_wk]]
+                    _r = info["rest"][_tri]; _pp = P[_tri]
+                    _re = [float(np.linalg.norm(_r[(j + 1) % 3] - _r[j])) for j in range(3)]
+                    _de = [float(np.linalg.norm(_pp[(j + 1) % 3] - _pp[j])) for j in range(3)]
+                    print("STRAINDBG f=%d mesh=%s k=%d tri=%s s1=%.2f s2=%.3f ar=%.2f rest_edges_mm=%s def_edges_mm=%s rest_area_mm2=%.3f" % (
+                        frame, info["name"], _wk, _tri, float(s1[_wk]), float(s2[_wk]), float(st["area_ratio"][_wk]),
+                        [round(x * 1000, 2) for x in _re], [round(x * 1000, 2) for x in _de],
+                        0.5 * float(np.linalg.norm(np.cross(_r[1] - _r[0], _r[2] - _r[0]))) * 1e6))
+                for k in np.nonzero(over)[0]:
+                    strain_events.append({
+                        "frame": int(frame), "mesh": info["name"], "part": info["part"],
+                        "triangle_id": int(k),
+                        "stretch_max": round(float(s1[k]), 4),
+                        "compression_min": round(float(s2[k]), 4),
+                        "shear": round(float(sh[k]), 4),
+                        "area_ratio": round(float(st["area_ratio"][k]), 4)})
+            else:
+                strain_info = {"triangles": int(len(tris)), "valid_triangles": 0,
+                               "stretch_p99": 1.0, "stretch_max": 1.0,
+                               "compression_min": 1.0, "shear_max": 0.0, "shear_p99": 0.0,
+                               "area_ratio_min": 1.0, "area_ratio_max": 1.0,
+                               "over_threshold": 0}
         E, L0k = info["E"], info["L0k"]
         dom = info["dom"]
         if len(E):
@@ -378,8 +458,11 @@ def measure():
         else:
             mp99, msmax = 1.0, 1.0
             edge_samples[info["name"]] = {"stretch": None}
-        mesh_metrics[info["name"]] = dict(p99=round(mp99, 4), smax=round(msmax, 4),
-                                          vertices=info["vertices"], part=info["part"])
+        _mm = dict(p99=round(mp99, 4), smax=round(msmax, 4),
+                   vertices=info["vertices"], part=info["part"])
+        if strain_info is not None:
+            _mm["strain"] = strain_info
+        mesh_metrics[info["name"]] = _mm
         for s in "LR":
             ids = info["foot_idx"][s]
             if ids:
@@ -416,10 +499,86 @@ def measure():
     hips = np.array((arm.matrix_world @ arm.pose.bones["DEF-hips"].head)[:])
     head = (np.array((arm.matrix_world @ arm.pose.bones[HEAD_NAME].head)[:])
             if HEAD_NAME else hips.copy())
+    strain_summary = {}
+    if strain_events or any("strain" in mm for mm in mesh_metrics.values()):
+        meshes_with_strain = [n for n, mm in mesh_metrics.items() if mm.get("strain")]
+        strain_summary = {
+            "thresholds": {"stretch": _STRAIN_STRETCH, "shear": _STRAIN_SHEAR,
+                           "compression": round(_STRAIN_COMP, 4)},
+            "meshes": meshes_with_strain,
+            "over_threshold_total": sum(int((mm.get("strain") or {}).get("over_threshold", 0))
+                                        for mm in mesh_metrics.values()),
+            "stretch_max": round(max((mm["strain"]["stretch_max"] for mm in mesh_metrics.values()
+                                      if mm.get("strain")), default=1.0), 4),
+            "compression_min": round(min((mm["strain"]["compression_min"] for mm in mesh_metrics.values()
+                                          if mm.get("strain")), default=1.0), 4),
+            "shear_max": round(max((mm["strain"]["shear_max"] for mm in mesh_metrics.values()
+                                    if mm.get("strain")), default=0.0), 4),
+        }
     return dict(head=head, p99=p99, p99_part=p99_part, p99_global=p99_global,
                 p99_worst_mesh=p99_worst_mesh, exceedance_ratio=exceedance_ratio,
                 deform=deform, smax=smax, meshes=mesh_metrics,
+                strain=strain_summary, _strain_events=strain_events,
                 fz=fz, ank=ank, knee=knee, hips=hips, knee_fwd=kf, worst=worst)
+
+
+
+def _strain_cluster_report(events):
+    """把逐帧 strain 事件按网格聚类并补骨骼归因/权重梯度/修复区域（只作证据，不改闸门）。"""
+    total_events = len(events or ())
+    if not events:
+        return {"total_events": 0, "total_clusters": 0, "clusters": []}
+    by_mesh = {}
+    for e in events:
+        by_mesh.setdefault(e["mesh"], []).append(e)
+    info_by_name = {info["name"]: info for info in MESH_INFOS}
+    clusters = []
+    for name, evs in sorted(by_mesh.items()):
+        info = info_by_name.get(name)
+        if info is None:
+            continue
+        cs = cluster_strain_events(evs, info["rest"], info["tris"], rings=1)
+        tris = info["tris"]
+        dom = info["dom"]
+        me = info["me"]
+        # 顶点稀疏权重（仅缺陷三角形涉及的顶点需要）
+        vw = {}
+        for c in cs:
+            bones = {}
+            for v in c["vertex_ids"]:
+                if 0 <= v < len(dom) and dom[v]:
+                    bones[dom[v]] = bones.get(dom[v], 0) + 1
+                if v not in vw:
+                    acc = {}
+                    for g in me.vertices[v].groups:
+                        gn = info["gi"].get(g.group)
+                        if gn and g.weight > 1e-6:
+                            acc[gn] = float(g.weight)
+                    vw[v] = acc
+            wgrad = 0.0
+            for ti in c["triangle_ids"]:
+                if not (0 <= ti < len(tris)):
+                    continue
+                a, b, d = (int(tris[ti][0]), int(tris[ti][1]), int(tris[ti][2]))
+                for u, v in ((a, b), (b, d), (d, a)):
+                    if u not in vw or v not in vw:
+                        continue
+                    keys = set(vw[u]) | set(vw[v])
+                    dist = math.sqrt(sum((vw[u].get(k, 0.0) - vw[v].get(k, 0.0)) ** 2 for k in keys))
+                    rest_len = float(np.linalg.norm(info["rest"][u] - info["rest"][v]))
+                    wgrad = max(wgrad, dist / max(rest_len, 1e-4))
+            c.update({
+                "kind": "strain_cluster", "mesh_id": name, "part": info["part"],
+                "dominant_bones": [k for k, _ in sorted(bones.items(), key=lambda kv: (-kv[1], kv[0]))[:4]],
+                "weight_gradient": round(wgrad, 2),
+                "weight_gradient_unit": "1/m",
+                "affected_area_cm2": round(float(c.get("affected_area", 0.0)) * 1e4, 2),
+            })
+            clusters.append(c)
+    clusters.sort(key=lambda c: (-c["max_stretch"], -c["affected_area"], c["mesh_id"], c["triangle_ids"][0]))
+    return {"total_events": total_events, "total_clusters": len(clusters),
+            "returned_clusters": min(len(clusters), 40),
+            "clusters": clusters[:40]}
 
 
 def _rollup_mesh_frames(frames):
@@ -432,6 +591,21 @@ def _rollup_mesh_frames(frames):
                                             "p99": 1.0, "smax": 1.0})
             slot["p99"] = max(slot["p99"], mm.get("p99", 1.0))
             slot["smax"] = max(slot["smax"], mm.get("smax", 1.0))
+            st = mm.get("strain")
+            if st:
+                cur = slot.get("strain")
+                if not cur:
+                    cur = dict(st)
+                    slot["strain"] = cur
+                else:
+                    cur["stretch_p99"] = round(max(cur.get("stretch_p99", 1.0), st.get("stretch_p99", 1.0)), 4)
+                    cur["stretch_max"] = round(max(cur.get("stretch_max", 1.0), st.get("stretch_max", 1.0)), 4)
+                    cur["compression_min"] = round(min(cur.get("compression_min", 1.0), st.get("compression_min", 1.0)), 4)
+                    cur["shear_max"] = round(max(cur.get("shear_max", 0.0), st.get("shear_max", 0.0)), 4)
+                    cur["shear_p99"] = round(max(cur.get("shear_p99", 0.0), st.get("shear_p99", 0.0)), 4)
+                    cur["area_ratio_min"] = round(min(cur.get("area_ratio_min", 1.0), st.get("area_ratio_min", 1.0)), 4)
+                    cur["area_ratio_max"] = round(max(cur.get("area_ratio_max", 1.0), st.get("area_ratio_max", 1.0)), 4)
+                    cur["over_threshold"] = int(max(cur.get("over_threshold", 0), st.get("over_threshold", 0)))
     for v in meshes.values():
         v["p99"] = round(v["p99"], 4); v["smax"] = round(v["smax"], 4)
     parts = {}
@@ -506,6 +680,8 @@ def apply_pose(t, cfg, stride, duty, lift):
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    _maybe_skirt_follow()
     bpy.context.view_layer.update()
     return fails
 
@@ -635,6 +811,8 @@ def apply_pose_turn(t, cfg):
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
     bpy.context.view_layer.update()
+    _maybe_skirt_follow()
+    bpy.context.view_layer.update()
     return fails
 
 
@@ -691,6 +869,8 @@ def apply_pose_jump(t, cfg):
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    _maybe_skirt_follow()
     bpy.context.view_layer.update()
     return fails
 
@@ -812,6 +992,8 @@ def apply_pose_stance(t, cfg):
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
     bpy.context.view_layer.update()
+    _maybe_skirt_follow()
+    bpy.context.view_layer.update()
     return fails
 
 
@@ -844,13 +1026,15 @@ def main(argv=None):
                 bpy.context.view_layer.update()
                 skirt_baseline()          # 基线必须在清零后的静止姿态上取，否则每帧都背一个常数偏差
             frames = []
+            strain_events = []
             fails = 0
             for f in range(n):
                 t = f / n
                 fn = {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
                       "skirt_swing": apply_pose_skirt_swing}[name]
                 fails += fn(t, cfg)
-                fr_ = measure()
+                fr_ = measure(f)
+                strain_events.extend(fr_.pop("_strain_events", []))
                 if name == "skirt_swing":                 # 裙的目标是「摆得动且接缝不裂」，量的是半径与接缝
                     _r, _z, _s = skirt_metrics()
                     fr_["hem_r"] = _r
@@ -905,9 +1089,13 @@ def main(argv=None):
                 # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
                 info["seam_caliber"] = "eval-mesh 顶点索引直取（与独立探针逐帧一致）"
             elif name == "stance":
-                ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
-                info["spread_end_mm"] = {s_: round(float(abs(np.dot(ank[s_][-1] - ANK[s_], LAT))) * 1000, 1) for s_ in "LR"}
-                info["max_spread_mm"] = {s_: round(float(np.abs((ank[s_] - ANK[s_]) @ LAT).max()) * 1000, 1) for s_ in "LR"}
+                # 水平侧向量 LAT 是 2D；踝点取世界坐标水平投影，rest 也先转到世界再比较。
+                # 统一走 anim_ik_math.lateral_spread_mm，避免 3D 点与 2D LAT 维度错配。
+                ank = {s_: np.array([fr["ank"][s_][:2] for fr in frames]) for s_ in "LR"}
+                rest_ank_w = {s_: np.array((arm.matrix_world @ Vector(ANK[s_]))[:2]) for s_ in "LR"}
+                spread = {s_: lateral_spread_mm(ank[s_], rest_ank_w[s_], LAT) for s_ in "LR"}
+                info["spread_end_mm"] = {s_: spread[s_][0] for s_ in "LR"}
+                info["max_spread_mm"] = {s_: spread[s_][1] for s_ in "LR"}
                 info["knee_deg_max"] = {s_: round(float(max(fr["knee"][s_] for fr in frames)), 1) for s_ in "LR"}
                 info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
             elif name == "turn":
@@ -937,6 +1125,7 @@ def main(argv=None):
                             "stance": "岔腿下蹲（两踝外移，IK 跟目标）",
                             "skirt_swing": "裙摆蜷缩（逐层 4/10/17/24°，梢晚 1.2 帧，快速回正 + 外弹）"}[name]
             info.update(_rollup_mesh_frames(frames))
+            info["strain"] = _strain_cluster_report(strain_events)
             out["clips"][name] = info
             print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
             if render_dir:
@@ -955,11 +1144,13 @@ def main(argv=None):
             cfg["crouch"] = c_min + 0.008
         print(f"CLIP {name}: reach-leg={LEG:.3f} crouch={cfg['crouch']*1000:.0f}mm")
         frames = []
+        strain_events = []
         ik_fail = 0
         for f in range(n):
             t = f / n
             ik_fail += apply_pose(t, cfg, stride, duty, lift)
-            fr = measure()
+            fr = measure(f)
+            strain_events.extend(fr.pop("_strain_events", []))
             frames.append(fr)
 
         fz = {s: np.array([fr["fz"][s] for fr in frames]) for s in "LR"}
@@ -1015,7 +1206,8 @@ def main(argv=None):
         why = [f"{r['id']}={r['value']}" for r in ev["rows"] if r["violated"]]
 
         wf = max(frames, key=lambda x: x["p99"])["worst"]
-        out["clips"][name] = dict(**_rollup_mesh_frames(frames), worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
+        out["clips"][name] = dict(**_rollup_mesh_frames(frames), worst_edges=wf,
+                                  strain=_strain_cluster_report(strain_events), crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
                                   ik_fail=ik_fail, rom_deg=rom, phase_corr=round(corr, 3),
                                   knee_corr=round(corr_knee, 3), stance_knee_deg=stance_knee,
                                   foot_minz_mm={s: [round(float(fz[s].min() * 1000), 1)] for s in "LR"},

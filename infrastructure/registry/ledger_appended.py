@@ -140,6 +140,18 @@ def _normalize_files(T) -> None:
 def apply(T):
     _build_stem_index(_TOOL_ROOT)
 
+    # —— lena 真实权重修复闭环（2026-12-19）——
+    T["bind_weight_candidate"] = {
+        "file": "bind/bind_weight_candidate.py", "runner": "blender_file",
+        "digest": ("CANDIDATE_REPORT ",), "entry": "raw",
+        "purpose": "在真实 lena blend 上按缺陷簇 repair_region 生成 W0-W4 权重候选并记录指纹/修改范围",
+    }
+    T["bind_weight_select"] = {
+        "file": "bind/bind_weight_select.py", "runner": "python",
+        "digest": ("WEIGHT_SELECT ",), "entry": "raw",
+        "purpose": "消费真实 clip_suite 多动作结果与候选报告，按目标改善/保留动作非回归/非目标网格约束选择或保留原资产",
+    }
+
     # —— 纯几何合同（2026-12-15，docs/909 第二轮 level 1）——
     T["geom_contract"] = {
         "file": "tools/gate/geom_contract.py", "runner": "python", "digest": ("7/7", "夹具 "),

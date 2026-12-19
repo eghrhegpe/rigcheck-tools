@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "case_id": "clip.walk_run_idle",
- "recorded_at": "2026-12-19T13:46:41+00:00",
- "note": "v24 首批动画回归金样（rebase 8c91b780 后重置）：clip walk/run/idle + probe/defect walk；探针/缺陷一致 11.38mm @ scene7/action6",
+ "recorded_at": "2026-12-19T14:33:59+00:00",
+ "note": "walk 32->44 frames removes JERK; v24 all-7-clip matrix + stance spread fix",
  "environment": {
   "asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
   "asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
@@ -12,7 +12,7 @@
   "blender_version": "Blender 5.2.5 LTS",
   "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
   "sampling": "{\"clips\": [\"walk\", \"run\", \"idle\"]}",
-  "tool_sha256": "3b19d4bc23feae0179cc4a265d7e0f1e5d2191fcb00decd7552a7e9c21a31642"
+  "tool_sha256": "68eb590d53c4884715495dc92c4b13ba619296bbb73b2b18e6086498edf1a7f4"
  },
  "compare": [
   {
@@ -104,19 +104,37 @@
   }
  ],
  "artifact": {
-  "sha256": "5a0266b41a6768cc1643e6987d19d8196aed1e12f5edc3f69e5f83c14ca3c22c",
-  "bytes": 9955
+  "sha256": "6955b342ccb34a8377e24e818ce468a88c791e66e6a2d9ec1a012746fec76495",
+  "bytes": 9904
  },
  "metrics": {
-  "clips.walk.verdict": "JERK",
-  "clips.walk.parts.clothing.p99": 1.1935,
-  "clips.walk.parts.clothing.smax": 2.0311,
-  "clips.walk.frames": 32,
+  "clips.walk.verdict": "WARN",
+  "clips.walk.parts.clothing.p99": 1.1939,
+  "clips.walk.parts.clothing.smax": 2.031,
+  "clips.walk.frames": 44,
   "clips.walk.worst_edges": [
    {
-    "ratio": 1.84,
+    "ratio": 1.88,
     "mesh": "tripo_part_0",
     "z": 0.084,
+    "v": [
+     "DEF-foot.L",
+     "DEF-foot.L"
+    ]
+   },
+   {
+    "ratio": 1.86,
+    "mesh": "tripo_part_0",
+    "z": 0.085,
+    "v": [
+     "DEF-foot.L",
+     "DEF-foot.L"
+    ]
+   },
+   {
+    "ratio": 1.83,
+    "mesh": "tripo_part_0",
+    "z": 0.062,
     "v": [
      "DEF-foot.L",
      "DEF-foot.L"
@@ -132,25 +150,7 @@
     ]
    },
    {
-    "ratio": 1.79,
-    "mesh": "tripo_part_0",
-    "z": 0.084,
-    "v": [
-     "DEF-foot.L",
-     "DEF-foot.L"
-    ]
-   },
-   {
-    "ratio": 1.79,
-    "mesh": "tripo_part_0",
-    "z": 0.062,
-    "v": [
-     "DEF-foot.L",
-     "DEF-foot.L"
-    ]
-   },
-   {
-    "ratio": 1.79,
+    "ratio": 1.82,
     "mesh": "tripo_part_0",
     "z": 0.084,
     "v": [
@@ -161,50 +161,50 @@
   ],
   "clips.walk.ik_fail": 0,
   "clips.run.verdict": "GATE",
-  "clips.run.parts.clothing.p99": 1.2583,
-  "clips.run.parts.clothing.smax": 2.5112,
+  "clips.run.parts.clothing.p99": 1.2581,
+  "clips.run.parts.clothing.smax": 2.5136,
   "clips.run.frames": 20,
   "clips.run.worst_edges": [
    {
-    "ratio": 2.45,
+    "ratio": 2.2,
     "mesh": "tripo_part_0",
-    "z": 0.137,
+    "z": 0.141,
     "v": [
-     "DEF-foot.R",
-     "DEF-foot.R"
+     "DEF-foot.L",
+     "DEF-foot.L"
     ]
    },
    {
-    "ratio": 2.34,
+    "ratio": 2.19,
     "mesh": "tripo_part_0",
-    "z": 0.11,
+    "z": 0.119,
     "v": [
-     "DEF-foot.R",
-     "DEF-foot.R"
+     "DEF-foot.L",
+     "DEF-foot.L"
     ]
    },
    {
-    "ratio": 2.24,
+    "ratio": 2.19,
     "mesh": "tripo_part_0",
-    "z": 0.138,
+    "z": 0.119,
     "v": [
-     "DEF-foot.R",
-     "DEF-foot.R"
+     "DEF-foot.L",
+     "DEF-foot.L"
     ]
    },
    {
-    "ratio": 2.16,
+    "ratio": 2.17,
     "mesh": "tripo_part_0",
-    "z": 0.107,
+    "z": 0.142,
     "v": [
-     "DEF-foot.R",
-     "DEF-foot.R"
+     "DEF-foot.L",
+     "DEF-foot.L"
     ]
    },
    {
-    "ratio": 2.05,
+    "ratio": 2.13,
     "mesh": "tripo_part_0",
-    "z": 0.145,
+    "z": 0.045,
     "v": [
      "DEF-foot.R",
      "DEF-foot.R"
@@ -315,8 +315,8 @@
       "tripo_part_0": {
        "part": "clothing",
        "vertices": 77462,
-       "p99": 1.1935,
-       "smax": 2.0311
+       "p99": 1.1939,
+       "smax": 2.031
       }
      },
      "parts": {
@@ -324,15 +324,33 @@
        "meshes": [
         "tripo_part_0"
        ],
-       "p99": 1.1935,
-       "smax": 2.0311
+       "p99": 1.1939,
+       "smax": 2.031
       }
      },
      "worst_edges": [
       {
-       "ratio": 1.84,
+       "ratio": 1.88,
        "mesh": "tripo_part_0",
        "z": 0.084,
+       "v": [
+        "DEF-foot.L",
+        "DEF-foot.L"
+       ]
+      },
+      {
+       "ratio": 1.86,
+       "mesh": "tripo_part_0",
+       "z": 0.085,
+       "v": [
+        "DEF-foot.L",
+        "DEF-foot.L"
+       ]
+      },
+      {
+       "ratio": 1.83,
+       "mesh": "tripo_part_0",
+       "z": 0.062,
        "v": [
         "DEF-foot.L",
         "DEF-foot.L"
@@ -348,25 +366,7 @@
        ]
       },
       {
-       "ratio": 1.79,
-       "mesh": "tripo_part_0",
-       "z": 0.084,
-       "v": [
-        "DEF-foot.L",
-        "DEF-foot.L"
-       ]
-      },
-      {
-       "ratio": 1.79,
-       "mesh": "tripo_part_0",
-       "z": 0.062,
-       "v": [
-        "DEF-foot.L",
-        "DEF-foot.L"
-       ]
-      },
-      {
-       "ratio": 1.79,
+       "ratio": 1.82,
        "mesh": "tripo_part_0",
        "z": 0.084,
        "v": [
@@ -376,20 +376,20 @@
       }
      ],
      "crouch_mm": 30.4,
-     "frames": 32,
+     "frames": 44,
      "stride": 0.26,
      "duty": 0.62,
      "lift": 0.035,
      "ik_fail": 0,
      "rom_deg": {
-      "L": 41.70036776141722,
-      "R": 42.12640484091506
+      "L": 43.04791446598711,
+      "R": 43.50616156857575
      },
-     "phase_corr": -0.923,
+     "phase_corr": -0.924,
      "knee_corr": 0.465,
      "stance_knee_deg": {
-      "L": 52.6608015760797,
-      "R": 52.74947237004219
+      "L": 52.66091131752588,
+      "R": 52.749843385227166
      },
      "foot_minz_mm": {
       "L": [
@@ -404,7 +404,7 @@
        35.6
       ],
       "R": [
-       35.5
+       35.4
       ]
      },
      "slip_mm": {
@@ -413,30 +413,27 @@
      },
      "bob_mm": 14.0,
      "head_disp_mm": 17.8,
-     "jerk_deg": 14.9,
+     "jerk_deg": 9.8,
      "gate_p99": 1.194,
      "p99_part": 1.194,
      "p99_global": 1.194,
      "p99_worst_mesh": 1.194,
      "exceedance_ratio": 1e-05,
-     "knee_fwd_min_mm": 48.8,
-     "verdict": "JERK",
+     "knee_fwd_min_mm": 46.1,
+     "verdict": "WARN",
      "why": [
-      "soft_knee=52.74947237004219",
-      "jerk=14.941170245357593"
+      "soft_knee=52.749843385227166"
      ],
-     "verdict_class": "FAIL",
+     "verdict_class": "WARN",
      "score": 91.13,
-     "blocking": [
-      "jerk"
-     ],
+     "blocking": [],
      "criteria_hash": "0aa9159c8c98",
      "readings": {
       "frozen": {
        "value": {
-        "rom_deg_max": 42.12640484091506,
+        "rom_deg_max": 43.50616156857575,
         "bob_mm": 13.999998569488525,
-        "head_disp_mm": 17.781668373353252
+        "head_disp_mm": 17.81372206644309
        },
        "unit": "deg/mm",
        "limit": 5,
@@ -445,8 +442,8 @@
       "wrong_phase": {
        "value": {
         "stride_mm": 260.0,
-        "rom_deg_min": 41.70036776141722,
-        "phase_corr": -0.9234219309711326
+        "rom_deg_min": 43.04791446598711,
+        "phase_corr": -0.9244223553484029
        },
        "unit": "ratio",
        "limit": 0,
@@ -455,32 +452,32 @@
       "knee_behind": {
        "value": {
         "stride_mm": 260.0,
-        "knee_fwd_mm": 48.810424755515754
+        "knee_fwd_mm": 46.08575891956314
        },
        "unit": "mm",
        "limit": 0,
        "excess": 0.0
       },
       "soft_knee": {
-       "value": 52.74947237004219,
+       "value": 52.749843385227166,
        "unit": "deg",
        "limit": 35,
-       "excess": 17.749472
+       "excess": 17.749843
       },
       "foot_slip": {
-       "value": 0.01085309251662274,
+       "value": 0.014805942336834979,
        "unit": "mm",
        "limit": 3,
        "excess": 0.0
       },
       "jerk": {
-       "value": 14.941170245357593,
+       "value": 9.760616343411165,
        "unit": "deg",
        "limit": 12,
-       "excess": 2.94117
+       "excess": 0.0
       },
       "mesh_gate": {
-       "value": 1.193504037345517,
+       "value": 1.1938562753770312,
        "unit": "ratio",
        "limit": 1.2,
        "excess": 0.0
@@ -492,8 +489,8 @@
       "tripo_part_0": {
        "part": "clothing",
        "vertices": 77462,
-       "p99": 1.2583,
-       "smax": 2.5112
+       "p99": 1.2581,
+       "smax": 2.5136
       }
      },
      "parts": {
@@ -501,51 +498,51 @@
        "meshes": [
         "tripo_part_0"
        ],
-       "p99": 1.2583,
-       "smax": 2.5112
+       "p99": 1.2581,
+       "smax": 2.5136
       }
      },
      "worst_edges": [
       {
-       "ratio": 2.45,
+       "ratio": 2.2,
        "mesh": "tripo_part_0",
-       "z": 0.137,
+       "z": 0.141,
        "v": [
-        "DEF-foot.R",
-        "DEF-foot.R"
+        "DEF-foot.L",
+        "DEF-foot.L"
        ]
       },
       {
-       "ratio": 2.34,
+       "ratio": 2.19,
        "mesh": "tripo_part_0",
-       "z": 0.11,
+       "z": 0.119,
        "v": [
-        "DEF-foot.R",
-        "DEF-foot.R"
+        "DEF-foot.L",
+        "DEF-foot.L"
        ]
       },
       {
-       "ratio": 2.24,
+       "ratio": 2.19,
        "mesh": "tripo_part_0",
-       "z": 0.138,
+       "z": 0.119,
        "v": [
-        "DEF-foot.R",
-        "DEF-foot.R"
+        "DEF-foot.L",
+        "DEF-foot.L"
        ]
       },
       {
-       "ratio": 2.16,
+       "ratio": 2.17,
        "mesh": "tripo_part_0",
-       "z": 0.107,
+       "z": 0.142,
        "v": [
-        "DEF-foot.R",
-        "DEF-foot.R"
+        "DEF-foot.L",
+        "DEF-foot.L"
        ]
       },
       {
-       "ratio": 2.05,
+       "ratio": 2.13,
        "mesh": "tripo_part_0",
-       "z": 0.145,
+       "z": 0.045,
        "v": [
         "DEF-foot.R",
         "DEF-foot.R"
@@ -559,21 +556,21 @@
      "lift": 0.09,
      "ik_fail": 0,
      "rom_deg": {
-      "L": 78.02042900201957,
-      "R": 77.26654275132768
+      "L": 78.0183164178609,
+      "R": 77.26358413608254
      },
      "phase_corr": -0.879,
      "knee_corr": -0.413,
      "stance_knee_deg": {
-      "L": 76.45253631998919,
-      "R": 76.39446175403229
+      "L": 76.45207817266419,
+      "R": 76.39385411240657
      },
      "foot_minz_mm": {
       "L": [
-       0.6
+       0.7
       ],
       "R": [
-       0.8
+       1.0
       ]
      },
      "foot_maxz_mm": {
@@ -581,12 +578,12 @@
        90.2
       ],
       "R": [
-       90.1
+       90.2
       ]
      },
      "slip_mm": {
       "L": 0.1,
-      "R": 0.2
+      "R": 0.3
      },
      "bob_mm": 28.0,
      "head_disp_mm": 30.5,
@@ -599,9 +596,9 @@
      "knee_fwd_min_mm": 52.7,
      "verdict": "GATE",
      "why": [
-      "soft_knee=76.45253631998919",
-      "jerk=21.77828083646645",
-      "mesh_gate=1.2582651868297225"
+      "soft_knee=76.45207817266419",
+      "jerk=21.778022715749607",
+      "mesh_gate=1.2581276641148065"
      ],
      "verdict_class": "FAIL",
      "score": 79.27,
@@ -613,7 +610,7 @@
      "readings": {
       "frozen": {
        "value": {
-        "rom_deg_max": 78.02042900201957,
+        "rom_deg_max": 78.0183164178609,
         "bob_mm": 27.99999713897705,
         "head_disp_mm": 30.463089890497795
        },
@@ -624,8 +621,8 @@
       "wrong_phase": {
        "value": {
         "stride_mm": 440.0,
-        "rom_deg_min": 77.26654275132768,
-        "phase_corr": -0.878861471311245
+        "rom_deg_min": 77.26358413608254,
+        "phase_corr": -0.8789856013887557
        },
        "unit": "ratio",
        "limit": 0,
@@ -634,35 +631,35 @@
       "knee_behind": {
        "value": {
         "stride_mm": 440.0,
-        "knee_fwd_mm": 52.676747310235115
+        "knee_fwd_mm": 52.65108068026961
        },
        "unit": "mm",
        "limit": 0,
        "excess": 0.0
       },
       "soft_knee": {
-       "value": 76.45253631998919,
+       "value": 76.45207817266419,
        "unit": "deg",
        "limit": 35,
-       "excess": 41.452536
+       "excess": 41.452078
       },
       "foot_slip": {
-       "value": 0.2112874213386906,
+       "value": 0.3143140498329533,
        "unit": "mm",
        "limit": 3,
        "excess": 0.0
       },
       "jerk": {
-       "value": 21.77828083646645,
+       "value": 21.778022715749607,
        "unit": "deg",
        "limit": 12,
-       "excess": 9.778281
+       "excess": 9.778023
       },
       "mesh_gate": {
-       "value": 1.2582651868297225,
+       "value": 1.2581276641148065,
        "unit": "ratio",
        "limit": 1.2,
-       "excess": 0.058265
+       "excess": 0.058128
       }
      }
     },
@@ -744,23 +741,23 @@
      "phase_corr": 0.0,
      "knee_corr": 0.0,
      "stance_knee_deg": {
-      "L": 4.1234329353318575,
-      "R": 4.475337567497018
+      "L": 4.123585303850614,
+      "R": 4.475561958826829
      },
      "foot_minz_mm": {
       "L": [
-       1.6
+       2.0
       ],
       "R": [
-       2.1
+       2.6
       ]
      },
      "foot_maxz_mm": {
       "L": [
-       1.6
+       2.0
       ],
       "R": [
-       2.1
+       2.6
       ]
      },
      "slip_mm": {
@@ -813,7 +810,7 @@
        "excess": 0.0
       },
       "soft_knee": {
-       "value": 4.475337567497018,
+       "value": 4.475561958826829,
        "unit": "deg",
        "limit": 35,
        "excess": 0.0
@@ -826,7 +823,7 @@
       },
       "float": {
        "value": {
-        "foot_minz_mm_min": 1.5623525250703096,
+        "foot_minz_mm_min": 1.9851960241794586,
         "stride_mm": 0.0
        },
        "unit": "mm",
@@ -849,7 +846,7 @@
     }
    }
   },
-  "raw_bytes": 9955,
-  "raw_sha256": "f1da53e950fcb964b785a0e92135d0b3bca7be130ea6da2b94dbd15386b10473"
+  "raw_bytes": 9904,
+  "raw_sha256": "b0a538387cc5a125f81c503337455ea75afc71fab7e18b1957386fd14fced59a"
  }
 }

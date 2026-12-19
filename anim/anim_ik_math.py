@@ -202,3 +202,17 @@ def ankle_target(phase, stride, stance, lift, ground_z):
         return float(stride) * (0.5 - k), float(ground_z), True
     k = (p - st) / (1.0 - st)
     return float(stride) * (-0.5 + k), float(ground_z) + float(lift) * math.sin(math.pi * k), False
+
+def lateral_spread_mm(ank_xy, rest_xy, lat):
+    """岔腿水平侧向位移（mm）：返回 (末帧有符号位移绝对值, 全帧最大绝对位移)。
+
+    LAT 是二维单位向量；ank_xy 必须是水平投影（2D，不是 3D 世界点），
+    rest_xy 也应是同一坐标空间的世界水平投影。
+    """
+    lat0, lat1 = float(lat[0]), float(lat[1])
+    r0, r1 = float(rest_xy[0]), float(rest_xy[1])
+    vals = [(float(p[0]) - r0) * lat0 + (float(p[1]) - r1) * lat1 for p in ank_xy]
+    if not vals:
+        return 0.0, 0.0
+    return round(abs(vals[-1]) * 1000.0, 1), round(max(abs(v) for v in vals) * 1000.0, 1)
+

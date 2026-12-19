@@ -10,8 +10,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from core.strain_metrics import (triangle_strain, mesh_triangle_strains,
-                                 strain_stats, strain_defects)  # noqa: E402
+from core.strain_metrics import (triangle_strain, mesh_triangle_strains, strain_stats, strain_defects,
+                                batch_triangle_strain, cluster_strain_events, expand_vertex_region, filter_triangle_indices)  # noqa: E402
 
 
 def _rot(axis, deg):
@@ -86,10 +86,62 @@ def test_strain_degenerate_neutral_and_defects_evidence():
     assert defects[0]["weight_gradient"] == 0.42
 
 
+def test_batch_matches_loop():
+    rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 0, 0]], float)
+    dv = rest.copy(); dv[2, 0] = 0.4; dv[3, 1] = 1.5; dv[4, 0] = 2.2
+    tris = [(0, 1, 2), (1, 3, 2), (1, 4, 3)]
+    rows = mesh_triangle_strains(rest, dv, tris)
+    b = batch_triangle_strain(rest, dv, tris)
+    for k, r in enumerate(rows):
+        assert abs(b["stretch_max"][k] - r["stretch_max"]) < 1e-9
+        assert abs(b["compression_min"][k] - r["compression_min"]) < 1e-9
+        assert abs(b["shear"][k] - r["shear"]) < 1e-9
+        assert abs(b["area_ratio"][k] - r["area_ratio"]) < 1e-9
+        assert bool(b["valid"][k]) is r["valid"]
+
+
+def test_cluster_spatial_temporal_and_repair_region():
+    # 4 个三角形连成条带：tri0/1 相邻，tri2 与 tri1 共边，tri3 孤立
+    rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 0, 0], [2, 1, 0],
+                     [0, 2, 0], [1, 2, 0], [2, 2, 0]], float)
+    tris = [(0, 1, 2), (1, 3, 2), (1, 4, 3), (4, 5, 3), (6, 7, 8)]
+    events = [
+        {"frame": 1, "triangle_id": 0, "stretch_max": 2.2, "compression_min": 1.0, "shear": 1.2, "area_ratio": 2.0},
+        {"frame": 3, "triangle_id": 1, "stretch_max": 1.8, "compression_min": 0.9, "shear": 0.9, "area_ratio": 1.6},
+        {"frame": 2, "triangle_id": 4, "stretch_max": 1.5, "compression_min": 0.6, "shear": 0.9, "area_ratio": 0.9},
+        {"frame": 5, "triangle_id": 4, "stretch_max": 1.3, "compression_min": 0.5, "shear": 0.8, "area_ratio": 0.8},
+    ]
+    cs = cluster_strain_events(events, rest, tris, rings=1)
+    assert len(cs) == 2
+    main = max(cs, key=lambda c: len(c["triangle_ids"]))
+    assert main["triangle_ids"] == [0, 1]
+    assert main["affected_frames"] == [1, 3]
+    assert main["worst_frame"] == 1 and main["worst_triangle_id"] == 0
+    assert main["max_stretch"] == 2.2 and main["max_shear"] == 1.2
+    assert main["affected_area"] > 0
+    # 修复区域必须严格大于缺陷核心（不是只改坏顶点）
+    assert len(main["repair_region"]) > len(main["vertex_ids"])
+    isolated = min(cs, key=lambda c: len(c["triangle_ids"]))
+    assert isolated["triangle_ids"] == [4]
+    assert isolated["worst_frame"] == 2 and isolated["max_compression"] == 0.5
+
+
+def test_filter_triangle_indices_rejects_slivers_and_tiny():
+    rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],       # 正常三角形
+                     [0, 0, 0], [1, 0, 0], [0.5, 0.0001, 0], # 细长条
+                     [0, 0, 0], [0.001, 0, 0], [0, 0.001, 0]], float)  # 过小
+    tris = [(0, 1, 2), (3, 4, 5), (6, 7, 8)]
+    mask = filter_triangle_indices(rest, tris)
+    assert list(mask) == [True, False, False]
+
+
 CASES = [("刚体变换旋转不变性", test_strain_rigid_transform_invariance),
          ("剪切与压缩分离", test_strain_shear_and_compression),
          ("材质拆件不变性", test_strain_material_split_invariance),
-         ("退化三角形与缺陷证据结构", test_strain_degenerate_neutral_and_defects_evidence)]
+         ("退化三角形与缺陷证据结构", test_strain_degenerate_neutral_and_defects_evidence),
+         ("批量应变与逐三角同口径", test_batch_matches_loop),
+         ("聚类时空合并与修复区域外扩", test_cluster_spatial_temporal_and_repair_region),
+         ("过滤微短边/细长条三角形", test_filter_triangle_indices_rejects_slivers_and_tiny)]
 
 
 def main():

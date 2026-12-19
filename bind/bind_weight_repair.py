@@ -102,16 +102,25 @@ def inpaint_weights(weights, trusted, neighbors, iterations=200, tol=1e-6):
     return out
 
 
-def smooth_local_weights(weights, neighbors, region, iterations=1, factor=0.5):
-    """只对 region 内顶点做局部拉普拉斯权重平滑，其余顶点逐字保留。"""
+def smooth_local_weights(weights, neighbors, region, iterations=1, factor=0.5,
+                         protect_boundary=False):
+    """只对 region 内顶点做局部拉普拉斯权重平滑，其余顶点逐字保留。
+
+    protect_boundary=True 时，region 边界层（存在 region 外邻居的顶点）保持冻结，
+    只平滑完全被 region 包围的内部顶点，避免边界处产生新的权重不连续。
+    """
     n = len(weights or ())
     reg = {int(i) for i in (region or ()) if 0 <= int(i) < n}
     W = [dict(_sanitize(weights[i]) if i < n else {}) for i in range(n)]
     a = max(0.0, min(1.0, float(factor)))
     nb = [list(neighbors[i]) if i < len(neighbors or ()) else [] for i in range(n)]
+    if protect_boundary:
+        movable = {i for i in reg if nb[i] and all(j in reg for j in nb[i])}
+    else:
+        movable = set(reg)
     for _ in range(max(0, int(iterations))):
         nxt = [dict(w) for w in W]
-        for i in reg:
+        for i in movable:
             if not nb[i]:
                 continue
             acc = {}
@@ -192,3 +201,116 @@ def select_non_regressing_candidate(candidates, baselines, tol=0.02):
     # 优先最大改善（mean_delta 最小）；并列按名字确定性排序
     ok.sort(key=lambda kv: (kv[0], str(kv[1].get("name", ""))))
     return ok[0][1], report
+
+def filter_bones(weights, allowed_bones=None):
+    """只保留允许骨族的权重并归一化；空则返回空（不凭空造权重）。"""
+    w = _sanitize(weights)
+    if allowed_bones is not None:
+        allow = {str(b) for b in allowed_bones}
+        w = {k: v for k, v in w.items() if k in allow}
+    return _normalize(w)
+
+
+def anchor_and_inpaint(original_weights, neighbors, region, anchors,
+                       iterations=200, tol=1e-6):
+    """边界外固定原权重，region 内 anchors 固定为迁移权重，其余做调和补全。
+
+    非 region 顶点逐字保留原字典；返回 (new_weights, trusted_mask)。
+    """
+    n = len(original_weights or ())
+    reg = {int(i) for i in (region or ()) if 0 <= int(i) < n}
+    anc = {int(i): _normalize(w) for i, w in (anchors or {}).items()
+           if int(i) in reg and w}
+    init = [dict(w or {}) for w in original_weights]
+    for i in reg:
+        init[i] = dict(anc[i]) if i in anc else {}
+    trusted = [(i not in reg) or (i in anc) for i in range(n)]
+    solved = inpaint_weights(init, trusted, neighbors, iterations=iterations, tol=tol)
+    out = apply_local_weights(original_weights, sorted(reg), solved)
+    return out, trusted
+
+def _clip_metrics(clip, mesh):
+    meshes = clip.get("meshes") or {}
+    tgt = meshes.get(mesh) or {}
+    # gate_p99 与 p99_worst_mesh 同源；turn 等非步态 clip 只有 p99_worst_mesh
+    gate = clip.get("gate_p99")
+    if gate is None:
+        gate = clip.get("p99_worst_mesh", clip.get("p99", 1.0))
+    return {"mesh_gate": float(gate),
+            "exceedance_ratio": float(clip.get("exceedance_ratio", 0.0)),
+            "target_p99": float(tgt.get("p99", 1.0)),
+            "target_smax": float(tgt.get("smax", 1.0))}
+
+
+def select_weight_candidate_real(baseline_clips, candidate_clips, reports,
+                                 target_clip="walk", mesh="", tol=0.02,
+                                 min_improve_frac=0.02):
+    """消费真实 clip_suite 基线/候选 JSON + 候选报告，执行非回归选择。
+
+    - 训练 clip（默认 walk）必须显著改善目标网格/部件 mesh_gate，且不恶化超线占比；
+    - holdout clips（其余已评估动作）任一指标变差超过 tol 即淘汰；
+    - 非目标网格的 p99/smax 必须与基线一致（权重修复只允许动目标件）；
+    - outside_region_changed 必须为 0；没有合格候选时返回 selected=None（保留原始资产）。
+    """
+    base_clips = baseline_clips.get("clips", baseline_clips) if isinstance(baseline_clips, dict) else {}
+    holdouts = [c for c in sorted(base_clips) if c != target_clip]
+    rows, accepted = [], []
+    for rep in reports or ():
+        name = rep.get("candidate") or rep.get("name") or "?"
+        reasons = []
+        if int(rep.get("outside_region_changed", 0)) != 0:
+            reasons.append("changed_outside_region")
+        if int(rep.get("changed_vertices", 0)) <= 0:
+            reasons.append("no_weights_changed")
+        c_raw = candidate_clips.get(name, {})
+        c_clips = c_raw.get("clips", c_raw) if isinstance(c_raw, dict) else {}
+        if target_clip not in base_clips or target_clip not in c_clips:
+            reasons.append("missing_target_clip")
+        if not reasons:
+            bm = _clip_metrics(base_clips[target_clip], mesh)
+            cm = _clip_metrics(c_clips[target_clip], mesh)
+            if cm["mesh_gate"] > bm["mesh_gate"] * (1.0 - float(min_improve_frac)) + 1e-12:
+                reasons.append("target_not_improved:%.4g>=%.4g" % (
+                    cm["mesh_gate"], bm["mesh_gate"] * (1.0 - float(min_improve_frac))))
+            if cm["exceedance_ratio"] > bm["exceedance_ratio"] * (1.0 + float(tol)) + 1e-12:
+                reasons.append("exceedance_worse")
+            if cm["target_p99"] > bm["target_p99"] * (1.0 + float(tol)) + 1e-12:
+                reasons.append("target_p99_worse")
+            # 非目标网格不应因局部权重修复变化
+            b_meshes = base_clips[target_clip].get("meshes") or {}
+            c_meshes = c_clips[target_clip].get("meshes") or {}
+            for mn, mm in b_meshes.items():
+                if mesh and mn == mesh:
+                    continue
+                cmm = c_meshes.get(mn)
+                if cmm is None:
+                    reasons.append("missing_mesh:" + mn); continue
+                if abs(float(cmm.get("p99", 0)) - float(mm.get("p99", 0))) > 1e-5 or \
+                   abs(float(cmm.get("smax", 0)) - float(mm.get("smax", 0))) > 1e-5:
+                    reasons.append("non_target_mesh_changed:" + mn)
+                    break
+            for hc in holdouts:
+                if hc not in c_clips:
+                    reasons.append("missing_holdout:" + hc)
+                    continue
+                hb = _clip_metrics(base_clips[hc], mesh)
+                hcm = _clip_metrics(c_clips[hc], mesh)
+                for key in ("mesh_gate", "exceedance_ratio", "target_p99"):
+                    if hcm[key] > hb[key] * (1.0 + float(tol)) + 1e-12:
+                        reasons.append("holdout_regressed:%s.%s %.4g>%.4g" % (
+                            hc, key, hcm[key], hb[key] * (1.0 + float(tol))))
+        row = {"name": name, "accepted": not reasons, "reasons": reasons,
+               "meshes": {c: _clip_metrics(c_clips[c], mesh) for c in c_clips if isinstance(c_clips[c], dict)}}
+        rows.append(row)
+        if not reasons:
+            accepted.append((_clip_metrics(c_clips[target_clip], mesh)["mesh_gate"], rep))
+    selected = None
+    if accepted:
+        accepted.sort(key=lambda kv: (kv[0], str(kv[1].get("candidate", ""))))
+        selected = accepted[0][1]
+    return {"target_clip": target_clip, "mesh": mesh, "tol": float(tol),
+            "min_improve_frac": float(min_improve_frac),
+            "selected": (selected.get("candidate") if selected else None),
+            "preserve_original": selected is None,
+            "candidates": rows}
+

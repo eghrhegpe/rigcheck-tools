@@ -49,7 +49,7 @@ class TestBlenderOracle(unittest.TestCase):
         facts = oracle_edge_facts(ORACLE_SPIKE_REST_MM, ORACLE_SPIKE_POSED_MM)
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
-            fixture = HERE / "tests" / "blender_anim_oracle_fixture.py"
+            fixture = HERE / "anim" / "anim_defect_fixture.py"
             r = _run([BLENDER, "-b", "--factory-startup", "--python-exit-code", "1",
                       "-P", str(fixture), "--", str(d)])
             self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-1500:])

@@ -312,6 +312,26 @@ def _skeleton_digest(arm):
     return bytes_digest("".join(parts).encode("utf-8"))
 
 
+def _action_fcurves(act):
+    """Blender 5.2 分层 Action（layers/strips/channelbags）兼容；旧版 action.fcurves 也支持。
+
+    返回 [(slot_tag, fcurve)]；无法读取 fcurves 时仍保留 action 名称/范围，避免指纹缺失。
+    """
+    out = []
+    direct = getattr(act, "fcurves", None)
+    if direct:
+        for fcu in direct:
+            out.append(("", fcu))
+        return out
+    for li, layer in enumerate(getattr(act, "layers", ()) or ()):
+        for si, strip in enumerate(getattr(layer, "strips", ()) or ()):
+            for cb in getattr(strip, "channelbags", ()) or ():
+                tag = "L%d.S%d.H%s" % (li, si, getattr(cb, "slot_handle", ""))
+                for fcu in getattr(cb, "fcurves", ()) or ():
+                    out.append((tag, fcu))
+    return out
+
+
 def _actions_digest():
     """动作指纹：仅在 Blender 运行时且有 action 时计算；纯逻辑测试无 bpy 返回空串。"""
     import sys as _sys
@@ -329,8 +349,12 @@ def _actions_digest():
             parts.append("range:%.4f,%.4f;" % (float(fr[0]), float(fr[1])))
         except Exception:
             pass
-        fcus = list(getattr(act, "fcurves", ()) or ())
-        for fcu in sorted(fcus, key=lambda f: (getattr(f, "data_path", ""), getattr(f, "array_index", 0))):
+        fcus = _action_fcurves(act)
+        for slot_tag, fcu in sorted(fcus, key=lambda tf: (tf[0],
+                                                           getattr(tf[1], "data_path", ""),
+                                                           getattr(tf[1], "array_index", 0))):
+            if slot_tag:
+                parts.append("slot:%s;" % slot_tag)
             parts.append("%s[%s]:" % (getattr(fcu, "data_path", ""), getattr(fcu, "array_index", 0)))
             for kp in getattr(fcu, "keyframe_points", ()) or ():
                 try:
