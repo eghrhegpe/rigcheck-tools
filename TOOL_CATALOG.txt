@@ -30,7 +30,6 @@ anim/anim_rtt_tripo.py
 anim/anim_shots.py
 anim/anim_verdict.py
 anim/anim_walkgen.py
-archive.py
 asset/asset_contract.py
 asset/asset_index.py
 asset/asset_perf.py
@@ -163,7 +162,6 @@ eye/eye_island_probe.py
 eye/eye_ruler.py
 facing.py
 g1gate.py
-gate_cache.py
 glb/glb_anim_peek.py
 glb/glb_export.py
 glb/glb_gate.py
@@ -247,6 +245,7 @@ infrastructure/ci/devcheck.py
 infrastructure/ci/dir_hygiene.py
 infrastructure/ci/except_pass_baseline.py
 infrastructure/ci/exit_library_baseline.py
+infrastructure/ci/gate_cache.py
 infrastructure/ci/import_smoke.py
 infrastructure/ci/mixed_return_baseline.py
 infrastructure/ci/open_ww_baseline.py
@@ -257,6 +256,7 @@ infrastructure/ci/reports_root_baseline.py
 infrastructure/ci/rulebench.py
 infrastructure/ci/scripts_root_baseline.py
 infrastructure/ci/smoke_start.py
+infrastructure/ci/testkit.py
 infrastructure/ci/testrun.py
 infrastructure/docs/claim_ledger.py
 infrastructure/docs/claim_scope.py
@@ -291,10 +291,12 @@ infrastructure/lint/style_census.py
 infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
+infrastructure/registry/archive.py
 infrastructure/registry/code_index.py
 infrastructure/registry/fsmemo.py
 infrastructure/registry/input_provenance.py
 infrastructure/registry/refgraph.py
+infrastructure/registry/status_scan.py
 infrastructure/registry/status_schema.py
 infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
@@ -730,8 +732,6 @@ split/split_risk.py
 split/split_shots_tree.py
 spring/spring_inject.py
 spring/spring_probe.py
-status_scan.py
-testkit.py
 tex/tex_audit.py
 tex/tex_link.py
 tex/tex_normalize.py

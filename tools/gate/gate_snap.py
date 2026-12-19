@@ -105,7 +105,7 @@ def diff(gates: list[str], verbose: bool) -> int:
 
 def _audit() -> int:
     """对拍之前先查缓存键：指纹漏了判据代码，对拍比出来的也可能是旧判词。"""
-    import gate_cache
+    from infrastructure.ci import gate_cache
     errs = gate_cache.audit()
     for e in errs:
         print(f"× 缓存键自查：{e}")

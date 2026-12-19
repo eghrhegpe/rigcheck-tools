@@ -37,9 +37,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths_hash import sha16_file, sha256_file  # noqa: E402
 import slots           # 槽位名单一事实源
 import paths
-import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
+from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 from infrastructure.registry import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
-import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
+from infrastructure.ci import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from viewer.viewer_checks import (
     _RE_JS_FETCH,
@@ -4238,7 +4238,7 @@ def cmd_viewcompare(a) -> int:
 
 def cmd_archive(a) -> int:
     """退役候选与归档（docs/797 §五）：--list 只读；给 stem 才 git mv 到 legacy/。"""
-    import archive
+    from infrastructure.registry import archive
     argv = ["--list"] if a.list else []
     argv += a.stems or []
     return archive.main(argv)
@@ -4945,7 +4945,7 @@ def ledger_drift(root: Path | None = None) -> dict:
     「账比屏乐观、0 一致、0 更保守」——说明账本只会写一次 PASS，之后证据变坏
     也无人回写。这是**单向账本**，不是噪声。
     """
-    import status_scan
+    from infrastructure.registry import status_scan
     tree = status_scan.scan_tree(Path(root or ROOT))
     return ledger_drift_rows(tree.get("assets") or [])
 
@@ -4983,7 +4983,7 @@ def skill_xref_report(root: Path | None = None) -> dict:
     used = set(re.findall(r"run\.py\s+([a-z][a-z0-9_-]*)", text))
     cmd_missing = sorted(s for s in used if s not in subs)
 
-    st = (HERE / "status_scan.py").read_text(encoding="utf-8")
+    st = (HERE / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
     i = st.find("def _verdict(")
     j = st.find("\ndef ", i + 5)
     verdicts = set(re.findall(r'return "([A-Z][A-Z0-9_]+)"', st[i:j]))

@@ -84,7 +84,7 @@ def test_load_mask_roundtrip():
 def test_deltae_zero_for_same_color():
     lab = M.rgb_to_lab(np.array([[200.0, 120.0, 90.0], [10.0, 200.0, 30.0]]))
     assert float(M.deltae2000(lab, lab).max()) < 1e-9
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

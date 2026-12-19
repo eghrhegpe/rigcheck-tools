@@ -183,7 +183,7 @@ def _facts_get(tag, key, sig, mtime_ns, gc=None):
     if abs(time.time_ns() - mtime_ns) < _RACY_NS:
         return None
     if gc is None:
-        import gate_cache as gc
+        from infrastructure.ci import gate_cache as gc
     return gc.facts_get(tag, key, sig)
 
 
@@ -192,7 +192,7 @@ def _facts_put(tag, key, sig, mtime_ns, val, gc=None):
     if abs(time.time_ns() - mtime_ns) < _RACY_NS:
         return
     if gc is None:
-        import gate_cache as gc
+        from infrastructure.ci import gate_cache as gc
     gc.facts_put(tag, key, sig, val)
 
 
@@ -262,7 +262,7 @@ def _script_refs(here: Path):
     # manifest 声明的分层目录（infrastructure/…）：搬迁后的治理件同样会引用根级
     # 公共层与彼此；漏扫会让「有引用」变成「未收编新增」或「生产扇入腰斩」。
     _roots += registry.layered_script_paths(here)
-    import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
+    from infrastructure.ci import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
     for p in _roots:
         if p.name == "__init__.py":
             continue
@@ -366,7 +366,7 @@ def _entry_kind(here: Path, stem: str) -> str:
         st = path.stat()
     except OSError:
         return "missing"
-    import gate_cache
+    from infrastructure.ci import gate_cache
     key = str(path.resolve())
     sig = (st.st_mtime_ns, st.st_size)
     got = _facts_get("entry_kind_v2", key, sig, st.st_mtime_ns, gate_cache)
@@ -700,7 +700,7 @@ def check_def_drift(here: Path):
             files += sorted((here / sub).glob("*.py"))
     # 2026-12-17：按 (mtime_ns, size) + racy 守卫挂 facts 缓存；AST parse + walk 实测
     # 3~6s（含全量读盘），文件没改就复用上次算出的顶层 def/class 签名表。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     for f in files:
         rel = str(f.relative_to(here))
         try:
@@ -764,7 +764,7 @@ def check_rc_wording(here: Path):
     bad = []
     files = sorted(here.glob("*.py")) + sorted((here / "core").glob("*.py")) if (here / "core").is_dir() else sorted(here.glob("*.py"))
     # 2026-12-17：读全根级 591 件≈1.5s；按文件挂 racy 缓存（命中只 stat，不读）。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     for f in files:
         try:
             st = f.stat()
@@ -808,7 +808,7 @@ def check_entry_convention(here: Path, only=None):
     cand = [here / n for n in sorted(only)] if only is not None else sorted(here.glob("*.py"))
     # 2026-12-17：读 591 个根级脚本≈1.3s（本机单次 open ~2ms）。按文件挂 racy 缓存，
     # 未改文件只花 stat 费。判据不变。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     _pending = []
     for p in cand:
         if p.name == "toollint.py" or not p.is_file():
@@ -1006,7 +1006,7 @@ def check_stdio_guard(here: Path, only=None):
     Blender 侧脚本（import bpy）不在名单里：它们的输出走 Blender 自己的 stdio。"""
     hits = []
     # 2026-12-17：同 rc-wording，读全根级 591 件；按文件挂 racy 缓存，命中不读盘。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     _dirty = False
     for p in sorted(here.glob("*.py")):
         if p.name == "toollint.py":
@@ -1105,7 +1105,7 @@ def check_tools_registry(root: Path, here: Path):
             if other != stem and len(other) >= 4 and (stem.startswith(other) or other.startswith(stem)):
                 res["dup_candidates"].append(f"{stem}（疑似 {other} 的变体/副本）")
                 break
-    import gate_cache
+    from infrastructure.ci import gate_cache
     gate_cache.facts_flush()
     return res
 
@@ -1287,7 +1287,7 @@ def check_family_health(here: Path):
     if not files:
         return res
     import ast as _ast
-    import gate_cache
+    from infrastructure.ci import gate_cache
     BOOT = "import os as _os, sys as _sys"
     abs_to_rel = {}
     pending = []
@@ -2002,13 +2002,13 @@ def check_outfit_source_alignment(here: Path):
     两种写法都认，负向判据（g.primary 退档）仍全文禁。
     """
     bad = []
-    ss = (here / "status_scan.py").read_text(encoding="utf-8")
+    ss = (here / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
     vs = (here / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
     js_files = [here / "defect_viewer" / "app.js"]
     js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
     js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())
     if 'files.get("primary_outfit")' not in ss:
-        bad.append(("status_scan.py", "不再读 files.primary_outfit",
+        bad.append(("infrastructure/registry/status_scan.py", "不再读 files.primary_outfit",
                     "恢复 rec['primary_outfit'] 的显式声明优先"))
     if 'declared_outfit = (aj.get("files") or {}).get("primary_outfit")' not in vs:
         bad.append(("viewer_serve.py", "_refimgs 未接回 files.primary_outfit",
@@ -3853,7 +3853,7 @@ def check_guard_wiring(here: Path) -> dict:
     # 2026-12-17：整份语料（全仓 tracked py 读入内存）随文件数线性变慢（1.8~4.4s）。
     # 用「路径+大小+mtime_ns」摘要作整规则缓存键：任一被读文件变了/增删了就重算，
     # 否则直接复用上次结果。键里带仓根绝对路径，临时测试仓互不串味。
-    import gate_cache
+    from infrastructure.ci import gate_cache
     import time as _time
     _wkey = str(here.resolve())
     _chunks = [_wkey]

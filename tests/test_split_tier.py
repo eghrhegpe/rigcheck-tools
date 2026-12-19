@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
 
 from split import split_gate as g    # noqa: E402
 from tools.asset import manifest as mf                # noqa: E402
-import status_scan as ss             # noqa: E402
+from infrastructure.registry import status_scan as ss             # noqa: E402
 
 PY = sys.executable
 

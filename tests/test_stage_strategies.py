@@ -36,7 +36,7 @@ ensure_utf8_stdio()
 # S1「现行实现」必须是**生产函数本身**（R38-F68）：此前这里复制了一份 _stage_of 的逐字副本，
 # 注释还写「修生产时这里必须同步改才绿」——但没有任何东西强制同步，改生产这份副本照旧绿，
 # 直到副本自己过期也不会红。改成 import 生产函数：S1 策略的分数从此就是生产的分数。
-from status_scan import _stage_of as _name_stage   # noqa: E402
+from infrastructure.registry.status_scan import _stage_of as _name_stage   # noqa: E402
 
 # ── 真值表：资产目录名 → 盘上是否真有 ≥S{pointer} 的成品件（人工核对，非任何策略输出）──
 # 核对依据：说明.md 原文 + 绑定成品/ 盘上文件 + glbchunk 摸底（img/anim/skin 计数）。

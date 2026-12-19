@@ -31,7 +31,7 @@ def t_broken_report():
 def t_explicit_task():
     # 只用于确认 import 路径正常（mode 参数目前只影响调用方是否阻断）
     assert hand_block_state(rep("FAIL", []), mode="warn")[0] == "FAIL"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

@@ -25,7 +25,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import slots        # noqa: E402
-import status_scan  # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
 
 ASSET = "测试资产"
 
@@ -221,7 +221,7 @@ class T5_按线子目录(unittest.TestCase):
         """服装层只有「参考图 + 绑定工作区（线）」时也要认成服装层（否则件全丢）"""
         import tempfile
         from pathlib import Path
-        import status_scan as ss
+        from infrastructure.registry import status_scan as ss
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "校服"
             (d / "参考图").mkdir(parents=True)

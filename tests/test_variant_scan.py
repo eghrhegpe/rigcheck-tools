@@ -37,7 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio   # noqa: E402  (docs/143 修复 #6)
-import status_scan                            # noqa: E402  口径唯一来源，不复制实现
+from infrastructure.registry import status_scan                            # noqa: E402  口径唯一来源，不复制实现
 
 ensure_utf8_stdio()
 

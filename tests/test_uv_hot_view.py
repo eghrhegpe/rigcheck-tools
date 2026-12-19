@@ -201,7 +201,7 @@ def test_uvmap_fallback_fills_path_without_touching_source():
             assert vs._uv_map_fallback("assetX", "part_uv.json", {"uvmap": "kept"})["uvmap"] == "kept"
     finally:
         vs.REPORTS = old_reports
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

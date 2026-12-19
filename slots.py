@@ -1,7 +1,7 @@
 """slots.py — 槽位名单一事实源（2026-12-03，纯 stdlib、零依赖）。
 
 **为什么要这个文件**：`绑定成品` 这一层目录名此前在 5 个模块里各写一遍字面量
-（`docs_lint.py` / `new_asset.py` / `rigcheck_util.py` / `run.py` / `status_scan.py`），
+（`docs_lint.py` / `new_asset.py` / `rigcheck_util.py` / `run.py` / `infrastructure/registry/status_scan.py`），
 `参考图` 的槽位名单又是另一份（`rigcheck_util` 的四元组）。改一个漏四个，实测已经漂过一次：
 `run.py` 的 `LAYOUT_DELIVERY_DIRS` 与 `status_scan` 的 `_ASSET_MARKERS` 各判各的。
 这里只放**目录名/前缀**这一层常量与两个纯函数，判据（判定次序、退出码）仍留在各模块。

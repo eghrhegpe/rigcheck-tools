@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""archive.py — 退役候选与归档动作（纯 stdlib）
+"""infrastructure/registry/archive.py — 退役候选与归档动作（纯 stdlib）
 
 为什么有它：`toollint` 只罚「未挂索引」，不罚「该退役」。于是每轮实验留下的 probe
 只要在 016 有一行就永久合法，266 个脚本里 33 个是「有 main、没人 import、不在 TOOLS、
@@ -19,6 +19,10 @@
      移进 legacy 等于让说明书指向退役件（12-06 实测 14 个候选全部命中此条）
 仅列根级可搬脚本，并要求有 __main__。族目录继续参与引用检查，不纳入根级归档。
 """
+import os as _os, sys as _sys  # layout bootstrap
+_rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _rc_ROOT not in _sys.path:
+    _sys.path.insert(0, _rc_ROOT)
 import functools
 import re
 import subprocess
@@ -27,7 +31,7 @@ from pathlib import Path
 
 from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 LEGACY = HERE / "legacy"
 

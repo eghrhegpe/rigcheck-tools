@@ -16,7 +16,7 @@ FROZEN = {
     'pmx_fit.py': 1,
     'rig_view.py': 1,
     'infrastructure/inventory/script_snapshot.py': 1,
-    'status_scan.py': 1,
+    'infrastructure/registry/status_scan.py': 1,
     'infrastructure/registry/status_schema.py': 1,
     'infrastructure/ci/testrun.py': 1,
     'toollint.py': 1,

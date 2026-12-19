@@ -513,7 +513,7 @@ _OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "sheet", "figma"
 
 def _ledger_file(adir):
     """账本 asset.json 的真实落点（2026-12-03 分层定稿"""
-    import status_scan
+    from infrastructure.registry import status_scan
     from pathlib import Path as _P
     _r = _asset_root(adir)
     d = _P(_r) if _r else _P(ROOT) / adir

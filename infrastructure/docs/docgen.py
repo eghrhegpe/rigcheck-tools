@@ -58,7 +58,7 @@ for _p in (str(_ROOT), str(_HERE)):
         sys.path.insert(0, _p)
 from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
-import status_scan  # 机读真源：扫全树 → asset.json + 目录
+from infrastructure.registry import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 from tools.animation import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
 from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
@@ -745,7 +745,7 @@ _FACTS_DIRTY = [False]
 
 
 def _facts_path():
-    import gate_cache
+    from infrastructure.ci import gate_cache
     return gate_cache.CACHE_DIR / "ast_facts.json"
 
 

@@ -6,7 +6,7 @@
   ② 基线本体：accept 落盘 / check 通过 / 漂移拒收 / 基线被手改 / 缺基线 / 新帧未入基线。
 """
 import json
-from testkit import save_png as save  # noqa: E402
+from infrastructure.ci.testkit import save_png as save  # noqa: E402
 import sys
 import tempfile
 from pathlib import Path

@@ -63,7 +63,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import rigcheck_util  # noqa: E402
 from viewer import viewer_serve  # noqa: E402
-import status_scan  # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
 from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
@@ -2387,7 +2387,7 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
         src = _test_file("test_stage_strategies.py").read_text(encoding="utf-8")
         self.assertIn("from status_scan import _stage_of as _name_stage", src)
         self.assertNotIn("def _name_stage(", src)
-        import status_scan
+        from infrastructure.registry import status_scan
         import test_stage_strategies as T
         self.assertIs(T._name_stage, status_scan._stage_of,
                       "S1 口径必须与生产同一函数对象（副本又会悄悄漂）")
@@ -2416,7 +2416,7 @@ class TestBatch19StatusCache(unittest.TestCase):
         return root, man
 
     def test_manifest_change_invalidates_cache(self):
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = None
@@ -2428,7 +2428,7 @@ class TestBatch19StatusCache(unittest.TestCase):
 
     def test_same_size_touched_is_reread(self):
         """等长改写（sha 变、行数不变）：只靠 size 检测不出来，mtime_ns 那半必须生效。"""
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = None
@@ -2440,7 +2440,7 @@ class TestBatch19StatusCache(unittest.TestCase):
 
     def test_manifest_created_later_is_picked_up(self):
         """清单从无到有：旧实现把「读不到 ⇒ {}」也缓存了，之后永远读不到。"""
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp)
             status_scan._SHA_MANIFEST = None
@@ -2450,7 +2450,7 @@ class TestBatch19StatusCache(unittest.TestCase):
                              "清单后出现也必须能读到（旧的空结果被永久缓存）")
 
     def test_scan_tree_starts_from_fresh_cache(self):
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, _man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = (("哨兵", 0, 0), {"stale.blend": self.H2})
@@ -4393,7 +4393,7 @@ class TestStatusSchema(unittest.TestCase):
 
     def test_snapshot_excludes_scratch_and_does_not_mark_anonymous_as_delivered(self):
         """试验目录不进账；未交付的真实资产可以没有台账 ID，但不能冒充已交付。"""
-        from status_scan import SCRATCH_DIRS
+        from infrastructure.registry.status_scan import SCRATCH_DIRS
         for a in self._snapshot().get("assets", []):
             self.assertNotIn(a["dir"].lower(), SCRATCH_DIRS)
             if str(a.get("asset_id") or "-").strip() in ("", "-"):

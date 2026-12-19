@@ -184,7 +184,7 @@ def t_no_machine_specific_sys_path():
     assert not bad, bad
 
 
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 
 

@@ -11,7 +11,7 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import testkit as tk
+from infrastructure.ci import testkit as tk
 
 FAILS = []
 

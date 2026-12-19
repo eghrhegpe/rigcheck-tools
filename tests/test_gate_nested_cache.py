@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import gate_cache  # noqa: E402
+from infrastructure.ci import gate_cache  # noqa: E402
 import run  # noqa: E402
 
 

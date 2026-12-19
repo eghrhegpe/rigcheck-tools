@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""testkit.py — 测试脚手架的**唯一实现**（扫本模块判定函数 → 逐条跑 → 报告 + 退出码）。
+"""infrastructure/ci/testkit.py — 测试脚手架的**唯一实现**（扫本模块判定函数 → 逐条跑 → 报告 + 退出码）。
 
 此前 25 个 `test_*.py` 各自抄一份 runner，差异只在四件事：扫哪个前缀、失败要不要中断、
 末行怎么措辞、是逐条打还是攒到最后打。这四件事参数化之后只剩本文件一份实现。
@@ -16,7 +16,7 @@
 
 用法：
 
-    import testkit
+    from infrastructure.ci import testkit
     def main():
         return testkit.sweep(globals())                     # t_* → PASS/FAIL → r"n/N PASS"
 
@@ -24,6 +24,10 @@
 与本地的每个文件做 stdout+exit 对比，Δ 非 0 即判红）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys  # layout bootstrap
+_rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _rc_ROOT not in _sys.path:
+    _sys.path.insert(0, _rc_ROOT)
 
 import tempfile
 from pathlib import Path

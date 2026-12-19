@@ -152,7 +152,7 @@ def t_snapshot_koharu(d: Path):
     assert r["verdict"] == "EYE_PAINTED_NO_ISLAND", r["verdict"]
     parts = {p["name"] for p in r["readings"][0]["eye_parts"]}
     assert "iris_L" in parts and "iris_R" in parts, parts
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

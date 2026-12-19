@@ -222,7 +222,7 @@ def t_skin_meshes_filters_wgt_hidden_and_empty():
         riglib.mesh_children, riglib.is_hidden = oc, oh
 
 
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

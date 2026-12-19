@@ -26,7 +26,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from tools.asset import manifest      # noqa: E402
-import status_scan   # noqa: E402
+from infrastructure.registry import status_scan   # noqa: E402
 
 PY = sys.executable
 

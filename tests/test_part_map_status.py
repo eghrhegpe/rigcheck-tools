@@ -14,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import status_scan  # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
 
 
 def _make_glb(parts):

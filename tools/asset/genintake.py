@@ -498,7 +498,7 @@ def run(a) -> int:
     print(f"[genintake] 溯源账（v 号来源/顺序）→ {prov_rel}")
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
-    import status_scan
+    from infrastructure.registry import status_scan
     from variant import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"

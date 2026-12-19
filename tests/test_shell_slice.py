@@ -71,7 +71,7 @@ def test_切片面守恒且uv保留():
         assert man["p1"]["ok"] and man["p1"]["group_faces"] == 2
         a = s.read_obj(str(out / "A.obj"))
         assert len(a["faces"]) == 1 and a["vts"] and a["faces"][0][0].split("/")[1] == "1"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

@@ -913,7 +913,7 @@ def apply(T):
                        "entry": "freeze",
                        "purpose": "三份冻结名单的体检与裁剪：缺项率判失真 / --prune 逐行删已失效条目（D12）"}
 
-    T["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
+    T["gate_cache"] = {"file": "infrastructure/ci/gate_cache.py", "runner": "module", "digest": None, "entry": None,
                            "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
 
     T["fsmemo"] = {"file": "infrastructure/registry/fsmemo.py", "runner": "module", "digest": None, "entry": None,

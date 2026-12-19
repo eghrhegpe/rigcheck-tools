@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import status_scan  # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
 
 ASSET = "测试资产"
 

@@ -1,7 +1,7 @@
 # AI生成
 """rigcheck_util.py — 纯 Python 侧的共用小工具（不 import bpy，任何脚本都能用）。
 
-为什么存在：`run.py` 与 `status_scan.py` 各有一份 `_pad()`，注释写着「反向 import 会成环，
+为什么存在：`run.py` 与 `infrastructure/registry/status_scan.py` 各有一份 `_pad()`，注释写着「反向 import 会成环，
 故复制」。复制就是两处会漂移的口径——抽到这里，两边 import 同一份。
 """
 from __future__ import annotations

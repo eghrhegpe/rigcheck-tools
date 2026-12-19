@@ -40,7 +40,7 @@ ROOT = HERE.parent
 REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))
-import status_scan as ss  # noqa: E402
+from infrastructure.registry import status_scan as ss  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
 from proc_io import read_json, write_json  # noqa: E402
 
@@ -63,7 +63,7 @@ DATAS = (None,
 
 def sites(src: str | None = None) -> list[dict]:
     """`_verdict` 的所有出口：[(行号, 这条出口能返回的标签们)]，按行号排。"""
-    src = src or (HERE / "status_scan.py").read_text(encoding="utf-8")
+    src = src or (HERE / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
     fn = next(n for n in ast.walk(ast.parse(src))
               if isinstance(n, ast.FunctionDef) and n.name == "_verdict")
     out = []

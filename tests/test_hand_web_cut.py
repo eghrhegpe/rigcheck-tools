@@ -16,7 +16,7 @@ def t_not_web():
     assert not hwc.is_web_face(["DEF-f6", "DEF-f6", "DEF-f6"])
     assert not hwc.is_web_face(["DEF-f6", None, None]), "单链+空权重不是蹼面"
     assert not hwc.is_web_face([None, None])
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

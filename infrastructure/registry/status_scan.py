@@ -10,6 +10,10 @@ obj 输入、说明.md 阶段指针；再扫 AGENTS.md / docs/*.md / 说明.md �
 输出：render() 人读摘要；scan_tree() 返回 dict 供 json 落盘（run.py 默认写
 _rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_scan.py [root]
 """
+import os as _os, sys as _sys  # layout bootstrap
+_rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _rc_ROOT not in _sys.path:
+    _sys.path.insert(0, _rc_ROOT)
 
 from proc_io import read_json  # noqa: E402
 # sha 已走 rigcheck_util.sha256_of（收敛 run._sha16/status_scan._sha256/backup_manifest 三份）
@@ -61,7 +65,7 @@ def _load_sha_manifest(tool_root: Path) -> dict:
     """
     global _SHA_MANIFEST
     cands = [reports_root(tool_root) / "backup_manifest.sha256",
-             Path(__file__).resolve().parent / "reports" / "backup_manifest.sha256"]
+             Path(_rc_ROOT) / "reports" / "backup_manifest.sha256"]
     for cand in cands:
         try:
             st = cand.stat()
@@ -2146,7 +2150,7 @@ def _split_summary(d, data):
         return ch
     try:
         import json as _json
-        p = Path(__file__).resolve().parent / "reports" / "split" / f"{d.name}.json"
+        p = Path(_rc_ROOT) / "reports" / "split" / f"{d.name}.json"
         if p.exists():
             return read_json(p)
     except Exception:

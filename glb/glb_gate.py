@@ -498,7 +498,7 @@ def main(argv=None):
         roots = None
         if not args.all and os.path.samefile(os.path.abspath(args.path), repo_root):
             from pathlib import Path as _P
-            from status_scan import _is_asset_dir
+            from infrastructure.registry.status_scan import _is_asset_dir
             roots = [d for d in sorted(_P(repo_root).iterdir())
                      if d.is_dir() and not d.name.startswith(("_", ".")) and _is_asset_dir(d)]
             print(f"范围：{len(roots)} 个资产目录（非资产区已排除，--all 扫真实全树）")
@@ -523,7 +523,7 @@ def main(argv=None):
 
     records = [gate(t) for t in sorted(targets)]
     if zone_split:
-        from status_scan import is_model_dir_name
+        from infrastructure.registry.status_scan import is_model_dir_name
         for r in records:
             segs = str(resolve(r["file"]).parent).split(os.sep)
             r["zone"] = "source" if any(is_model_dir_name(s) for s in segs) else "delivery"

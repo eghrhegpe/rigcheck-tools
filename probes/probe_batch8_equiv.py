@@ -110,7 +110,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 sys.path.insert(0, sys.argv[1])
-from testkit import save_png
+from infrastructure.ci.testkit import save_png
 bad = 0
 with tempfile.TemporaryDirectory() as td:
     d = Path(td)

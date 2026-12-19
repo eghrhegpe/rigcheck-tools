@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""gate_cache.py — 闸门判词缓存：六仓工作树没动，同一套工具跑出的判词不会变。
+"""infrastructure/ci/gate_cache.py — 闸门判词缓存：六仓工作树没动，同一套工具跑出的判词不会变。
 
 体检是「同一棵树反复跑同一条命令」的典型（改一行脚本、再跑一次 doctor），而每次
 都要把 2.4GB 资源仓走一遍、78MB 读数读一遍。这里只做一件事：把**判词文本**连同
@@ -10,10 +10,14 @@
 
 不缓存「耗时」类输出：命中的时候就打一行 `cache hit`，耗时本来就没意义。
 
-    from gate_cache import cached
+    from infrastructure.ci.gate_cache import cached
     rc = cached("toollint", lambda: cmd_toollint(a))
 """
 from __future__ import annotations
+import os as _os, sys as _sys  # layout bootstrap
+_rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _rc_ROOT not in _sys.path:
+    _sys.path.insert(0, _rc_ROOT)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
@@ -31,7 +35,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 REPOS = (".", "_rigcheck", "_rigcheck/reports") + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
