@@ -27,6 +27,8 @@ class _Base(unittest.TestCase):
         self.td.cleanup()
 
     def _w(self, name, src):
+        # 分层后脚本在族目录里（如 tools/asset/manifest.py），临时根下要先建目录
+        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
         (self.root / name).write_text(src, encoding="utf-8")
 
 

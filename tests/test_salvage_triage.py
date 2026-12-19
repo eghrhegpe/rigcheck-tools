@@ -7,6 +7,10 @@ import os
 import sys
 import tempfile
 
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
 from tools.uv import salvage_triage as T
 def write(d, name, body):
     p = os.path.join(d, name)
@@ -33,10 +37,12 @@ def main():
     big += "x = [1,2,3]\n" * 30
     write(d, "island_audit_generic.py", big)
 
-    ledger = T.ledger_purposes(os.path.join(os.path.dirname(os.path.abspath(T.__file__)),
-                                            "rigcheck_tools.py"))
+    # 台账与共享区都以**仓库根**为准（rigcheck_tools.py 在根；共享区 = 根级 + 各族目录）。
+    # 分层布局前本模块在根级，用 T.__file__ 的 dirname 恰好等于根；迁到 tools/uv/ 后
+    # 那里没有台账，必须显式指根。
+    ledger = T.ledger_purposes(os.path.join(HERE, "rigcheck_tools.py"))
     assert ledger, "台账读不到"
-    shared = T.shared_stems(os.path.dirname(os.path.abspath(T.__file__)))
+    shared = T.shared_stems(HERE)
     got = {}
     for f in sorted(os.listdir(d)):
         rec = T.scan(os.path.join(d, f))

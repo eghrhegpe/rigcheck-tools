@@ -30,7 +30,8 @@ def ok(name, cond, extra=""):
 
 rows = [ca.audit_one(p) for p in ca.targets(ca.VIEWER)]
 # 生成文件（readout_contract.js）的头是 toollint 写的合约，不算"手写注释"，超长检查跳过它
-_rows = [r for r in rows if r["file"] != "js/readout_contract.js"]
+# （路径比较统一成正斜杠：Windows 上 r["file"] 是 "js\readout_contract.js"，按原字符串比会漏掉它）
+_rows = [r for r in rows if Path(r["file"]).as_posix() != "js/readout_contract.js"]
 tot = {k: sum(r[k] for r in _rows) for k in ("comment_lines", "comment_chars", "refs", "jargon", "long")}
 
 # 总量改「棘轮」而不是一刀切（2026-12-11）：12-06 压到 8,664 后，工具页/阶段车道/

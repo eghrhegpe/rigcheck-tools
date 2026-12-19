@@ -21,12 +21,29 @@ import registry
 
 
 def _fn_src(path, name):
-    s = registry.find_script(TOOL, path).read_text(encoding="utf-8")
+    s = _resolve(path).read_text(encoding="utf-8")
     t = ast.parse(s)
     for f in ast.walk(t):
         if isinstance(f, ast.FunctionDef) and f.name == name:
             return "\n".join(s.splitlines()[f.lineno - 1:f.end_lineno])
     return None
+
+
+def _resolve(name):
+    """脚本真实路径：先问工具台账（key → file），再退回按名查找。
+
+    分层布局后族件改名为 `<族>_<词干>.py`（`sleeve_isolate.py` →
+    `weight/weight_sleeve_isolate.py`），按旧文件名找会 FileNotFoundError。
+    台账 `rigcheck_tools.TOOLS` 是 key→file 的唯一真源，golden 里的键仍是旧名，
+    所以先查台账再退回。
+    """
+    stem = name[:-3] if name.endswith(".py") else name
+    entry = registry.tools().get(stem)
+    if entry and entry.get("file"):
+        p = TOOL / entry["file"]
+        if p.is_file():
+            return p
+    return registry.find_script(TOOL, name)
 
 
 def _call(path, name, argv):
@@ -81,7 +98,7 @@ class ArgvScannersEquivalent(unittest.TestCase):
             path, _ = key.split("::")
             if path in ("shot_compare.py", "hand_finger_bones.py"):
                 continue
-            src = registry.find_script(TOOL, path).read_text(encoding="utf-8")
+            src = _resolve(path).read_text(encoding="utf-8")
             if 'sys.argv.index("--")' in src:
                 left.append(path)
         self.assertEqual(left, [])

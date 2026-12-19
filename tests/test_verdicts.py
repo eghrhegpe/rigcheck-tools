@@ -29,7 +29,10 @@ LABEL_RE = re.compile(r'verdict["\']?\s*[:=]\s*["\']([A-Z][A-Z0-9_]{2,})["\']')
 def repo_labels() -> dict[str, int]:
     out: dict[str, int] = {}
     for f in HERE.rglob("*.py"):
-        if "/tests/" in str(f) or "/archive/" in str(f):
+        # 路径统一成正斜杠再判前缀：Windows 上 str(f) 是 "C:\\...\tests\\x.py"，
+        # 按 "/tests/" 判永远不成立 → 测试目录被扫进去，labels 多出一批（本地假红）。
+        rel = f.as_posix()
+        if "/tests/" in rel or "/archive/" in rel:
             continue
         t = f.read_text(encoding="utf-8", errors="ignore")
         for m in LABEL_RE.finditer(t):

@@ -19,12 +19,29 @@ import registry
 
 
 def _parse_argv_of(name):
-    src = registry.find_script(TOOL, f"{name}.py").read_text(encoding="utf-8")
+    src = _resolve(f"{name}.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "parse_argv"]
     if not fn:
         return None
     return "\n".join(src.splitlines()[fn[0].lineno - 1:fn[0].end_lineno])
+
+
+def _resolve(name):
+    """脚本真实路径：先问工具台账（key → file），再退回按名查找。
+
+    分层布局后族件改名为 `<族>_<词干>.py`（`long_edge_cut.py` →
+    `mesh/mesh_long_edge_cut.py`），按旧文件名找会 FileNotFoundError。
+    台账 `rigcheck_tools.TOOLS` 是 key→file 的唯一真源，golden 里的键仍是旧名，
+    所以先查台账再退回。
+    """
+    stem = name[:-3] if name.endswith(".py") else name
+    entry = registry.tools().get(stem)
+    if entry and entry.get("file"):
+        p = TOOL / entry["file"]
+        if p.is_file():
+            return p
+    return registry.find_script(TOOL, name)
 
 
 def _call(name, argv):
@@ -73,7 +90,7 @@ class ParseArgvEquivalent(unittest.TestCase):
         """这 16 个文件里不许再有 `argv[i] == "--` 这种手写链。"""
         left = []
         for name in GOLD:
-            src = registry.find_script(TOOL, f"{name}.py").read_text(encoding="utf-8")
+            src = _resolve(f"{name}.py").read_text(encoding="utf-8")
             if 'argv[i] == "--' in src:
                 left.append(name)
         self.assertEqual(left, [])

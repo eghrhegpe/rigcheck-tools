@@ -2297,12 +2297,7 @@ def _resolve_any(raw):
 
 
 def _g1_evidence_payload(adir, rel):
-    """G1 SELF_INTERSECT evidence → 当前登记源件的面定位。
-
-    只有同一字节源件才允许把 G1 的 face_a/face_b 套到 viewer 的三角化序上。
-    缺读数、缺面数或证据结构坏时返回 UNKNOWN；SHA/格式不符或证据越界面号时
-    返回 REJECT。调用方不得把 UNKNOWN 当成 SAFE。
-    """
+    """G1 SELF_INTERSECT evidence → 当前登记源件的面定位；UNKNOWN/REJECT 都不得当 SAFE。"""
     adir = str(adir or "").strip()
     rel = str(rel or "").replace("\\", "/").strip()
     base = {

@@ -46,6 +46,13 @@ FAMILY = {
     "trim":          {"layer": "修复",     "kind": "edit",    "question": "收长 shoulder/breast/pelvis 尾端"},
     "views":         {"layer": "可视化",   "kind": "render",  "question": "骨链渲染图 + 跨区权重检查"},
     "tags":          {"layer": "配置",     "kind": "lib",     "question": "资产标签单源（G6r 豁免/spring 链）"},
+    # 下面 4 件是分层布局时迁入 bone/ 的（b4b6760a / 3825839c / 3e334056），
+    # 迁入时没同步补族职责登记表，骨族覆盖闸（test_bone_p0_pure）因此判红。
+    # 四件都无 CLI 判决出口（不走 emit_rc），按现有约定归 lib。
+    "measure_joints":       {"layer": "内核", "kind": "lib", "question": "焊接导入 + 从顶点分布反推关节位置（只打印读数）"},
+    "skeleton_chain_check": {"layer": "骨架结构", "kind": "lib", "question": "骨架摊派体检：带权重的骨必须挂在带权重的骨下"},
+    "skeleton_link":        {"layer": "骨架结构", "kind": "lib", "question": "把 Tripo 扁平骨架的散根骨挂回语义父骨（不改骨位、不改权重）"},
+    "skeleton_readout":     {"layer": "跨件", "kind": "lib", "question": "把 rest 骨树与逐件权重摘要落成可 diff 的 JSON"},
 }
 
 CLI_KINDS = ("gate", "verdict", "report", "edit", "render")

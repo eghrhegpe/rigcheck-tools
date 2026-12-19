@@ -15,7 +15,7 @@
     "id": "skirt.drag.refill",
     "family": "weight_cleanup",
     "action": {
-     "tool": "tools/weight/fix_weights.py"
+     "tool": "weight/weight_fix.py"
     },
     "why": "平滑没能收住的漏权重，按邻域重填"
    }
@@ -43,7 +43,7 @@
     "id": "skirt.tear.islands",
     "family": "geometry",
     "action": {
-     "tool": "tools/geometry/fix_tiny_islands.py"
+     "tool": "mesh/mesh_fix_tiny_islands.py"
     },
     "why": "撕多半从小岛/碎面起：先焊掉独立小岛再谈权重"
    },
@@ -97,7 +97,7 @@
     "id": "bind.zero.refill",
     "family": "weight_cleanup",
     "action": {
-     "tool": "tools/weight/fix_weights.py"
+     "tool": "weight/weight_fix.py"
     },
     "why": "零权重顶点会被甩到原点：按最近骨/邻域补"
    },
@@ -153,7 +153,7 @@
     "id": "foot.cross.repair",
     "family": "geometry",
     "action": {
-     "tool": "foot_cross_repair.py"
+     "tool": "weight/weight_foot_cross_repair.py"
     },
     "why": "左右脚穿插：按中线分离后重算接触"
    }
@@ -172,7 +172,7 @@
     "id": "bind.STRETCH.evidence",
     "family": "diagnose",
     "action": {
-     "tool": "tools/weight/edge_weights.py"
+     "tool": "weight/weight_edge_weights.py"
     },
     "why": "先取证：超线边两端的权重构成，区分硬跳变与梯度，再谈改不改"
    },

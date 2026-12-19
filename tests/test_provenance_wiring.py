@@ -96,7 +96,9 @@ class RealRepoWiring(unittest.TestCase):
 
     def setUp(self):
         self.root = HERE.parent
-        self.rels = IP.corpus(self.root, ["_rigcheck/*.py", "docs/016-*.md"])
+        # 分层布局后脚本进了族目录（tools/ infrastructure/ anim/ …），只 glob 顶层
+        # `_rigcheck/*.py` 只能收到 11 个根级件，覆盖数断言必然不成立——递归收。
+        self.rels = IP.corpus(self.root, ["_rigcheck/**/*.py", "docs/016-*.md"])
         self.prov = IP.bulk_stamp(self.root, self.rels, "worktree")
         self.dm = IP.diff_modes(self.root, self.rels)
 
@@ -106,7 +108,8 @@ class RealRepoWiring(unittest.TestCase):
 
     def test_nested_repo_paths_resolve(self):
         # 账仓/嵌套仓若按前缀猜子路径，这些文件会全部落到 missing
-        for rel in ("_rigcheck/critique_log.py", "_rigcheck/reports/critique/ledger.json"):
+        for rel in ("_rigcheck/infrastructure/reports/critique_log.py",
+                    "_rigcheck/reports/critique/ledger.json"):
             self.assertIn(rel, self.rels if rel in self.rels else IP.corpus(self.root, [rel]))
 
     def test_three_mode_counts_sane(self):

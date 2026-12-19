@@ -40,7 +40,7 @@ class TestBindchainContract(unittest.TestCase):
                     Path(argv[argv.index("--out") + 1]).touch()
                 return SimpleNamespace(returncode=1 if "bindgate" in argv else 0, stdout="", stderr="")
 
-            with patch("blender_path.try_find", return_value="blender"), \
+            with patch("infrastructure.registry.blender_path.try_find", return_value="blender"), \
                  patch("subprocess.run", side_effect=fake_run) as spawn:
                 self.assertEqual(run.cmd_bindchain(a), 1)
             gate = spawn.call_args.args[0]
@@ -64,7 +64,7 @@ class TestBindchainContract(unittest.TestCase):
                     Path(argv[argv.index("--out") + 1]).touch()
                 return SimpleNamespace(returncode=int("bindgate" in argv), stdout="", stderr="")
 
-            with patch("blender_path.try_find", return_value="blender"), \
+            with patch("infrastructure.registry.blender_path.try_find", return_value="blender"), \
                  patch("subprocess.run", side_effect=fake_run) as spawn:
                 self.assertEqual(run.cmd_bindchain(a), 1)
             invoked = [c.args[0] for c in spawn.call_args_list]
@@ -93,7 +93,7 @@ class TestBindchainContract(unittest.TestCase):
                     Path(argv[argv.index("--out") + 1]).touch()
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-            with patch("blender_path.try_find", return_value="blender"), \
+            with patch("infrastructure.registry.blender_path.try_find", return_value="blender"), \
                  patch("subprocess.run", side_effect=fake_run):
                 self.assertEqual(run.cmd_bindchain(a), 1)
 

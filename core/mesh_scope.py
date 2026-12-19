@@ -20,7 +20,6 @@ WGT-/VIS-/SECTION_* 辅助体不参与资产统计；顺序一律按网格名排
 """
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import Counter
 
@@ -32,6 +31,7 @@ from bind.bind_scope import (
     pick_targets,
     unbound_meshes,
 )
+from paths_hash import bytes_digest
 
 MODE_LARGEST = "largest"
 MODE_ALL_BOUND = "all_bound"
@@ -224,12 +224,11 @@ def _spatial_region(center_z, scope_bounds):
 
 
 def _mesh_fingerprint(name, points, profile):
-    h = hashlib.sha256()
-    h.update(name.encode("utf-8"))
-    h.update(("|%d|%s|" % (len(points), profile["primary"])).encode("utf-8"))
+    # 口径统一走 paths_hash.bytes_digest（哈希只有一份实现，见 tests/test_sha256_unified.py）。
+    parts = [name, "|%d|%s|" % (len(points), profile["primary"])]
     for p in points:
-        h.update(("%.6f,%.6f,%.6f;" % (p[0], p[1], p[2])).encode("ascii"))
-    return h.hexdigest()
+        parts.append("%.6f,%.6f,%.6f;" % (p[0], p[1], p[2]))
+    return bytes_digest("".join(parts).encode("utf-8"))
 
 
 class MeshScope:
@@ -366,10 +365,8 @@ def build_mesh_scope(scene_or_objs, arm=None, mode=MODE_ALL_BOUND, tie_break=Non
     mesh_groups = dict(sorted(mesh_groups.items()))
     selected_bounds = _union_bounds([profiles[_name(m)]["bounds"] for m in selected_meshes])
     if hashes:
-        h = hashlib.sha256()
-        for name, digest in sorted(hashes):
-            h.update(name.encode("utf-8") + b":" + digest.encode("ascii") + b";")
-        source_hash = h.hexdigest()
+        blob = "".join("%s:%s;" % (name, digest) for name, digest in sorted(hashes))
+        source_hash = bytes_digest(blob.encode("utf-8"))
     else:
         source_hash = ""
 

@@ -1590,6 +1590,16 @@ def apply(T):
         "purpose": "中袖塌陷对照实验：baseline / 保体积(DQ) / 刚性权重逐变体读数"}
     T["mesh_shape_gate"] = {"file": "mesh/mesh_shape_gate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "形状保真门：臂包络覆盖率（该动的没动）与刚体残差（动了但剪坏）"}
+    T["wcompress"] = {"file": "weight/weight_compress.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按高度把「远端骨」的权重斜坡压回去（收窄毛发式的大半径过渡带）。"}
+    T["wgrad_limit"] = {"file": "weight/weight_grad_limit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按边长限幅权重的空间梯度（Lipshitz 投影）。"}
+    T["wprofile"] = {"file": "weight/weight_profile.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把小腿带权重换成「纯 z 的设计剖面」再测接缝——单进程扫描，不反复载入 blend。"}
+    T["wshort_avg"] = {"file": "weight/weight_short_avg.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。"}
+    T["wsmooth_worst"] = {"file": "weight/weight_smooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
@@ -1616,8 +1626,11 @@ PUBLIC_LAYER = {
     "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
     "riglib":          ("几个 Blender 探针共用的小工具", 60),
     "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
-    "workflows/delivery": ("deliver 出库编排链（步骤执行/并联探针/范围重跑）", 2),
+    # 下界 = 实测生产扇入：编排层由 run.py 一处调用（b83fb6ee 下沉后只有 run.py 引用它）。
+    # 原登记 2 是下沉当时的乐观值，实际扇入一直为 1 —— 登记值必须等于实测，否则闸永远红。
+    "workflows/delivery": ("deliver 出库编排链（步骤执行/并联探针/范围重跑）", 1),
     "infrastructure/registry/run_runtime": ("run.py 公共执行/审计运行时（子进程/Blender/崩溃护栏）", 1),
+    "infrastructure/registry/pipeline_spec": ("出库长链步骤的单一声明（run.py 顶层依赖，必登记）", 3),
     "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),
     "infrastructure/registry/blender_path": ("Blender 可执行文件的唯一发现逻辑", 15),
     "infrastructure/ci/testkit": ("测试脚手架的唯一实现（扫判定函数 → 逐条跑 → 退出码）", 1),

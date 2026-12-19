@@ -124,13 +124,24 @@ def check_exit_code_contract(here: Path, only=None):
 
     called = _scripts_called_by_run_py(here)
     hits = []
-    for p in _scan(here, "*.py", only):
+    # 台账登记的是**相对路径**（"tools/asset/manifest.py"）。分层后脚本都在族目录里，
+    # 而 _scan 默认只看根级 → 规则扫不到任何被调用脚本（恒真空转）。
+    # 这里改成**按台账清单逐个看**：清单就是「被 run.py 子进程调用的脚本」的唯一真源。
+    if only:
+        names = {n if n.endswith(".py") else n + ".py" for n in only}
+        rels = [r for r in sorted(called) if Path(r).name in names]
+    else:
+        rels = sorted(called)
+    for rel in rels:
+        p = here / rel
+        if not p.is_file():
+            continue
         if p.name in ("toollint.py", "toollint_rules.py", "run.py"):
             continue
-        if p.name not in called:
-            continue   # 独立 CLI，不参与子进程约定 → 豁免
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
+            if "exit" not in src.lower():      # 便宜的文本预筛：没有 exit 字样就不用解析
+                continue
             tree = _tree_of(p)
             if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
                 continue
@@ -139,7 +150,7 @@ def check_exit_code_contract(here: Path, only=None):
         vis = _SystemExitStrVisitor()
         vis.visit(tree)
         for ln, what in vis.hits:
-            hits.append((p.name, ln, what))
+            hits.append((rel, ln, what))
     return sorted(hits)
 
 

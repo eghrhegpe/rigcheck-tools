@@ -74,16 +74,21 @@ def _consts(path: Path):
 
 
 def tool_path(tool: str) -> Path:
-    """工具源码路径：根 → 族目录（2026-12-12 分层后 weight_probe 等在 weight/ 下）。"""
+    """工具源码路径：根 → 族目录 → 分层目录（台账是「键 → 文件」的唯一真源）。
+
+    为什么改用 registry.script_file：族目录是**一级**子目录（mesh/ rig/ uv/ …），
+    但分层后还有 tools/<类>/ 这种两级目录（tools/geometry/normals_audit.py）——
+    只按 family_dirs 找会漏掉它们，于是该工具「没有阈值可复述」被 --check 判成合格
+    （恒真空转的盲区）。script_file 走台账 + 族目录 + 分层目录，命中才认。
+    """
     p = HERE / f"{tool}.py"
     if p.exists():
         return p
     try:
         import registry
-        for d in registry.family_dirs(HERE):
-            f = d / f"{tool}.py"
-            if f.exists():
-                return f
+        hit = registry.script_file(HERE, tool)
+        if hit is not None and Path(hit).exists():
+            return Path(hit)
     except ImportError:                                  # 单文件拷出去跑时没有 registry
         return p
     return p

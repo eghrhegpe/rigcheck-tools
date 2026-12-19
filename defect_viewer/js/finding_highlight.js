@@ -44,10 +44,7 @@ export function buildHighlightPoints(positions, nVerts, verts, mappingSafe) {
   return { ok: true, points: pts, count: verts.length, georef: 'GLB 全局顶点索引' };
 }
 
-/** 面片构造结果：{ok, positions?: Float32Array, count?, reason?}。
- *  positions 是舞台顶点坐标（D.positions.flat() 同序），trisFlat 是索引表（D.triangles.flat()），
- *  face 号 = trisFlat 里的三角形序号（同 self_intersect._tri_fan 的 tri 序）。
- *  映射判据用 face_mapping_safe（顶点同序 + 三角形一一对应），比 vertex_mapping_safe 更严。 */
+/** 面片构造结果：{ok, positions?, count?, reason?}。face 号 = 三角化序（self_intersect._tri_fan 同序）。 */
 export function buildHighlightFaces(positions, trisFlat, faces, faceMappingSafe) {
   if (!positions || !positions.length) return { ok: false, reason: '3D 几何未加载（先选数据源）' };
   if (!trisFlat || !trisFlat.length) return { ok: false, reason: '3D 几何未加载（无三角形表）' };
@@ -79,8 +76,7 @@ export function buildHighlightFaces(positions, trisFlat, faces, faceMappingSafe)
   return { ok: true, positions: pts, count: faces.length, georef: '舞台三角化序面号' };
 }
 
-/** where/evidence 定位的口径标签：where 词表同 glb_gate.add() 注释与 README「判词带定位」；
- *  faces 同 self_intersect._tri_fan 三角化序（g1gate evidence 的 face_a/face_b 就是这个号）。 */
+/** where/evidence 定位标签：where 词表同 glb_gate.add()；faces 同三角化序（g1gate face_a/face_b）。 */
 const WHERE_LABEL = {
   verts: ['where.verts', 'GLB 全局'],
   rows: ['where.rows', 'GLB 全局'],

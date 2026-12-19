@@ -17,6 +17,23 @@ parts_tab_check 不在名单里）。其余按「潜伏」冻结：触碰对应�
 from __future__ import annotations
 
 STOCK = {
+    # 规则 18：`raise SystemExit("msg")` / `sys.exit("msg")` ⇒ 退出码 1，而 run.py 只拦 rc≥2
+    # ⇒ 校验失败被当成正常（deliver 假绿）。
+    # 2026-12-19：分层后脚本都搬进了族目录，而规则 18 当时只扫根级 → 规则恒真空转，
+    # 下面这 12 处存量一直没人看见。规则按台账清单修好后，现状按「文件计数」冻结（只减不增）：
+    # 谁改到这些文件，顺手把 raise SystemExit("msg") 改成 rc=2（消息仍走 stderr），
+    # 然后把本表对应数字下调。
+    "exit-code": {
+        "anim/anim_clip_suite.py": 2,
+        "anim/anim_matrix.py": 2,
+        "chain/chain_bones.py": 2,
+        "skirt/skirt_blend_actions.py": 1,
+        "skirt/skirt_bridge_edges.py": 1,
+        "skirt/skirt_leg_timing.py": 1,
+        "skirt/skirt_merge_best.py": 1,
+        "skirt/skirt_reachability.py": 1,
+        "skirt/skirt_reachability_audit.py": 1,
+    },
     # 规则 19b：`.get(k, {}).get(x)`（值为 None 时 AttributeError）
     "dead-fallback": {
         "tools/viewer/cdp_harness.py": 1,

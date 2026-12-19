@@ -2386,7 +2386,7 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
     def test_stage_strategies_uses_production_stage_of(self):
         """F68：S1「现行实现」必须是生产函数本身，副本删掉且不许回来。"""
         src = _test_file("test_stage_strategies.py").read_text(encoding="utf-8")
-        self.assertIn("from status_scan import _stage_of as _name_stage", src)
+        self.assertIn("from infrastructure.registry.status_scan import _stage_of as _name_stage", src)
         self.assertNotIn("def _name_stage(", src)
         from infrastructure.registry import status_scan
         import test_stage_strategies as T

@@ -2754,8 +2754,7 @@ async function loadMappingGate() {
   }
 }
 
-/* finding 高亮：只读 where.verts/rows（GLB 全局索引）或 where.faces/evidence（舞台三角化序面号），
-   独立叠加层，不动原网格；越界或对拍 REJECT 拒涂，原因写进追溯块。 */
+/* finding 高亮：只读 where.verts/rows 或 where.faces/evidence；独立叠加层，不动原网格。 */
 function clearFindingHighlight() {
   if (hlPts) { scene.remove(hlPts); disposeObj(hlPts); hlPts = null; }
   hlKey = '';
