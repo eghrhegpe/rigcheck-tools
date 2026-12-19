@@ -1,5 +1,5 @@
 # AI生成
-"""eyediag_cover.py — 覆盖量：件按设定行程露出来后，自己的投影框里"真的有卡"的比例。
+"""eye_diag_cover.py — 覆盖量：件按设定行程露出来后，自己的投影框里"真的有卡"的比例。
 
 为什么单独一件：渲染两版（无卡 / 有卡推出去）在 Blender 侧出图，逐像素差要 PIL，
 而 Blender 里没有 PIL。所以本件跑在系统 python，只做一件事：
@@ -18,13 +18,13 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import read_json, write_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-from eyediag_core import cover_ratio, hull2d  # noqa: E402
-from eyediag_core import classify as core_classify  # noqa: E402
+from eye.eye_diag_core import cover_ratio, hull2d  # noqa: E402
+from eye.eye_diag_core import classify as core_classify  # noqa: E402
 
 from PIL import Image, ImageChops, ImageDraw
 

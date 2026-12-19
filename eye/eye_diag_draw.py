@@ -1,5 +1,5 @@
 # AI生成
-"""eyediag_draw.py — 把 eyediag.py 的读数画成「带颜色/描边/数值」的诊断图。
+"""eye_diag_draw.py — 把 eyediag.py 的读数画成「带颜色/描边/数值」的诊断图。
 
 分工（docs/1007 目视判定规范）：AI 只渲不判。
   - 图 = 现象（件轮廓、逐点深度色标、覆盖百分比、骨通道位移）
@@ -21,12 +21,12 @@ import os
 
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import read_json, write_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-from eyediag_core import hull2d  # noqa: E402  单源：凸包不与工具各写一份
+from eye.eye_diag_core import hull2d  # noqa: E402  单源：凸包不与工具各写一份
 from shot import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/判词/sha/rev/时间）
 
 FONT_CANDIDATES = (

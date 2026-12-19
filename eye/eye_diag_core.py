@@ -1,5 +1,5 @@
 # AI生成
-"""eyediag_core.py — eyediag 的纯逻辑核（不 import bpy，可被系统 python 与测试直接读）。
+"""eye_diag_core.py — eyediag 的纯逻辑核（不 import bpy，可被系统 python 与测试直接读）。
 
 为什么单独拆出来：
   eyediag.py 是 Blender 脚本，跑一次要开场景 35s；判据（哪些码算 FAIL、行程怎么算够）

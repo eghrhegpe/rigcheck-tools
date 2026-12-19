@@ -16,6 +16,8 @@
 
 自检：`--selftest` 现搓两张同比例不同分辨率的合成图，比值必须一致。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import argparse
 import json
 import sys

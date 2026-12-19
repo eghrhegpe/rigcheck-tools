@@ -1,5 +1,5 @@
 # AI生成
-"""eyediag.py — 眼部闭合件诊断（四边形口径：深度 / 骨通道 / 屏幕坐标）
+"""eye_diag.py — 眼部闭合件诊断（四边形口径：深度 / 骨通道 / 屏幕坐标）
 
 问题：睑卡片这类「贴在已成型的脸上」的补件，靠渲染图看不出三件事——
   1) 卡片到底在脸壳内还是外（差 1mm 就穿帮）；
@@ -28,10 +28,10 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
-import eyediag_core as core  # noqa: E402
+from eye import eye_diag_core as core  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
 import bpy

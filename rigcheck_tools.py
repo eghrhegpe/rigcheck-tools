@@ -227,7 +227,7 @@ TOOLS = {
         "purpose": "单骨/单链绑定三视图：骨笼（xray 蒙皮+骨轴锥柱）与权重热图×俯/侧/轴向视角，出 sheet",
     },
     "eye_island_probe": {
-        "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
+        "file": "eye/eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
     },
     "spring_probe": {
@@ -235,16 +235,16 @@ TOOLS = {
         "purpose": "VRM SpringBone 探针：解析 humanoid/链节参数/collider；node 无头测垂落/阶跃超调/收敛（docs/1114）",
     },
     "eyediag": {
-        "file": "eyediag.py", "runner": "blender_file",
+        "file": "eye/eye_diag.py", "runner": "blender_file",
         "digest": ("眼部诊断", "深度 min", "位移", "判读", "JACCARD", "R0_MM"), "entry": "eyediag",
         "purpose": "眼部闭合件诊断：件到头壳的有符号深度(mm)、骨通道实测位移(px)、出标注图（docs/842）",
     },
     "eyediag_cover": {
-        "file": "eyediag_cover.py", "runner": "py", "digest": ("覆盖", "用法错误"), "entry": None,
+        "file": "eye/eye_diag_cover.py", "runner": "py", "digest": ("覆盖", "用法错误"), "entry": None,
         "purpose": "覆盖量：件按行程露出来后投影框内真有卡的像素占比（PIL 两版差，docs/842）",
     },
     "eyediag_draw": {
-        "file": "eyediag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
+        "file": "eye/eye_diag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
         "purpose": "eyediag 读数画成带描边/色标/数值的诊断图（PIL，跑在系统 python）",
     },
     # ── 对照出图（人工复核用，不参与交付判词）───────────────────────────────
@@ -1044,7 +1044,7 @@ TOOLS = {
         "purpose": "结论台账：把每条读数做成带口径/证据/复跑命令/依赖的节点，撤回一个节点后所有依赖它的节点自动 STALE 并报错（多跳）。check 报 DUP_ID / MISSING_EVIDENCE / NO_REPLAY / DRIFT（同量两套口径并存）/ STALE / EXTREMUM_NO_SPREAD（极值结论没给空间分布）/ BAD_SUPERSEDE，退出码 1 可挂 CI。台账本体 docs/claims/claims.jsonl，CLAIMS.md 由 --md 生成、不手改。桩用 --selftest（干净链 / 撤回传播 / 口径漂移 / 极值无分布 / 证据丢失）",
     },
     "eye_ruler": {
-        "file": "eye_ruler.py", "runner": "python", "digest": ("EYE",),
+        "file": "eye/eye_ruler.py", "runner": "python", "digest": ("EYE",),
         "purpose": "正视图量虹膜宽/眼距/眼线高，全部折成尺度无关比值（iris_over_dist、iris_per_mille_H、eye_y_from_top_per_mille_H）。不继承原 measure_eye_width.py 的写死像素框（L 250–410 / R 560–720、ortho 0.17634、固定 PASS 文案）——那只对一张图成立；改按连通域自动挑左右对称的一对眼。掩膜两档：dark（默认，亮度阈+开运算去睫毛眉毛，色相无关）/ blue（原 B>R+0.03 规则，复现旧读数）。--overlay 画检出框与宽度线，尺子先过眼睛再谈结论。局限：只吃正视图，侧倾>10° 读数会偏；虹膜若与睫毛同色连成一片会并成一团（调 --thr/--open）。桩用 --selftest（两档各一组同比例双分辨率）",
     },
     "uv_atlas_match": {
