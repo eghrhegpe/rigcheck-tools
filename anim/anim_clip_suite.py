@@ -30,10 +30,11 @@ from mathutils import Matrix, Quaternion, Vector
 
 from core.ik import aim, set_orientation  # noqa: E402
 import anim_verdict  # noqa: E402
+from anim_ik_math import ankle_target, derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole / 踝轨迹单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-out_path = argv[0]
+out_path = argv[0] if argv else None
 render_dir = argv[argv.index("--render") + 1] if "--render" in argv else None
 clips_wanted = (argv[argv.index("--clips") + 1].split(",") if "--clips" in argv
                 else ["walk", "run", "idle"])
@@ -106,17 +107,8 @@ TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s
 # 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
 POLE = {}
 for _s in "LR":
-    _h = np.array(REST[THIGH[_s]][0])
-    _a = np.array(REST[SHIN[_s]][0])
-    _u = (_a - _h) / (np.linalg.norm(_a - _h) + 1e-12)
     _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
-    _p = _f - float(_f.dot(_u)) * _u
-    _n = np.linalg.norm(_p)
-    if _n < 1e-6:
-        _p = np.array([1.0, 0.0, 0.0]) - float(np.array([1.0, 0.0, 0.0]).dot(_u)) * _u
-        _n = np.linalg.norm(_p)
-        print(f"POLE {_s}: 脚骨与腿同向，退化，回退 +X")
-    POLE[_s] = _p / _n
+    POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _f), dtype=np.float64)
 print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
 
 # foot 顶点（按主导骨）
@@ -156,19 +148,12 @@ def two_bone_ik(side, ankle_target):
     l1, l2 = L1[side], L2[side]
     if d > 0.995 * (l1 + l2):
         return False
-    u = (A - hip) / d
     # 方向由脚骨推出（见 POLE）；CLIP_POLE=back 只用于对照实验复现反关节那版读数
     pole = POLE[side] * (-1.0 if os.environ.get("CLIP_POLE") == "back" else 1.0)
-    v = pole - np.dot(pole, u) * u
-    nv = np.linalg.norm(v)
-    if nv < 1e-6:
-        v = np.array([0.0, 0.0, -1.0]) - np.dot([0, 0, -1], u) * u
-        nv = np.linalg.norm(v)
-    v /= nv
-    cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
-    cosA = max(-1.0, min(1.0, cosA))
-    ang = math.acos(cosA)
-    knee = hip + l1 * (math.cos(ang) * u + math.sin(ang) * v)
+    kt = solve_knee(hip, A, l1, l2, pole, reach_ratio=0.995)
+    if kt is None:
+        return False
+    knee = np.array(kt, dtype=np.float64)
     aim(arm, THIGH[side], knee - hip)
     aim(arm, SHIN[side], A - np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:]))
     set_orientation(arm, FOOT[side], FOOT_REST_Q[side])
@@ -186,16 +171,7 @@ def ankle_traj(side, phase, stride, duty, lift, ground_z):
     """phase ∈ [0,1)。支撑相从 +stride/2 线性后滑到 −stride/2；摆动相抬弧前摆。"""
     if stride <= 1e-6:
         return None  # 原 `ANK[s] if False` 是死分支（s 未定义），pyflakes F821
-    sgn = 1.0 if side == "L" else -1.0
-    x = 0.0
-    if phase < duty:
-        f = phase / duty
-        x = stride * (0.5 - f)
-        z = ground_z
-    else:
-        f = (phase - duty) / (1.0 - duty)
-        x = stride * (-0.5 + f)
-        z = ground_z + lift * math.sin(math.pi * f)
+    x, z, _planted = ankle_target(phase, stride, duty, lift, ground_z)
     return np.array([x, ANK[side][1], z])
 
 
@@ -660,202 +636,210 @@ def hips_yaw_now():
     return math.degrees(math.atan2(m[1][0], m[0][0]))
 
 
-out = {"rig": os.path.basename(bpy.data.filepath), "clips": {}}
-# 能力曲线：CLIP_SWEEP="0.16,0.20,0.26,0.32" 会把 walk 的几何按不同步幅各跑一遍（不渲染），
-# 量出"步幅 → 必须蹲多深 → 支撑膝多大"，用来画能力边界而不是拍脑袋。
-for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
-    _nm = f"walk_s{float(_v):.2f}"
-    CLIPS[_nm] = dict(CLIPS["walk"])
-    CLIPS[_nm]["stride"] = float(_v)
-    clips_wanted.append(_nm)
-for name in clips_wanted:
-    cfg = CLIPS[name]
-    if name in ("turn", "jump", "stance", "skirt_swing"):
-        n = cfg["frames"]
-        if name == "skirt_swing":
-            clear()
-            bpy.context.view_layer.update()
-            skirt_baseline()          # 基线必须在清零后的静止姿态上取，否则每帧都背一个常数偏差
-        frames = []
-        fails = 0
-        for f in range(n):
-            t = f / n
-            fn = {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
-                  "skirt_swing": apply_pose_skirt_swing}[name]
-            fails += fn(t, cfg)
-            fr_ = measure()
-            if name == "skirt_swing":                 # 裙的目标是「摆得动且接缝不裂」，量的是半径与接缝
-                _r, _z, _s = skirt_metrics()
-                fr_["hem_r"] = _r
-                fr_["hem_z"] = _z
-                fr_["seam"] = _s
-            fr_["contact"] = {s_: (float((arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].tail)[0]),
-                                   float((arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].tail)[1])) for s_ in "LR"}
-            frames.append(fr_)
-        fz = {s_: np.array([fr["fz"][s_] for fr in frames]) for s_ in "LR"}
-        hips_z = np.array([fr["hips"][2] for fr in frames])
-        p99 = np.array([fr["p99"] for fr in frames])
-        smax = max(fr["smax"] for fr in frames)
-        info = dict(frames=n, ik_fail=fails, smax=round(float(smax), 2),
-                    p99=round(float(p99.max()), 3),
-                    hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
-                    foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
-        if name == "skirt_swing":
-            hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
-            seam = np.array([fr["seam"] for fr in frames], dtype=float)
-            r0 = float(hem[0]) if len(hem) else 0.0
-            gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
-            info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
-            info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
-            info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
-            info["seam_max_mm"] = round(float(seam.max()), 2)
-            info["seam_mm"] = [round(float(x), 2) for x in seam]
-            info["seam_gate_mm"] = round(gate, 1)
-            # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
-            # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
-            info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
-                                       and info["seam_max_mm"] <= gate) else "GATE"
-            # 量具统一记录（2026-12-11 夜修）：接口从 `m.vertices[_vi[idx]]` 改成 `m.vertices[idx]`，
-            # 逐帧恒定 54.09 → 4.39mm，与独立探针（skirt_curl_num）逐帧一致（0/1.11/2.32/3.25/
-            # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
-            info["seam_caliber"] = "eval-mesh 顶点索引直取（与独立探针逐帧一致）"
-        elif name == "stance":
-            ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
-            info["spread_end_mm"] = {s_: round(float(abs(ank[s_][-1, 1] - ANK[s_][1])) * 1000, 1) for s_ in "LR"}
-            info["max_spread_mm"] = {s_: round(float(np.abs(ank[s_][:, 1] - ANK[s_][1]).max()) * 1000, 1) for s_ in "LR"}
-            info["knee_deg_max"] = {s_: round(float(max(fr["knee"][s_] for fr in frames)), 1) for s_ in "LR"}
-            info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
-        elif name == "turn":
-            info["yaw_end"] = round(hips_yaw_now(), 1)
-            con = {s_: np.array([fr["contact"][s_] for fr in frames]) for s_ in "LR"}
-            ank = {s_: np.array([fr["ank"][s_][:2] for fr in frames]) for s_ in "LR"}
-            info["contact_travel_mm"] = {s_: round(float(np.linalg.norm(np.diff(con[s_], axis=0), axis=1).sum()) * 1000, 1) for s_ in "LR"}
-            info["ankle_travel_mm"] = {s_: round(float(np.linalg.norm(np.diff(ank[s_], axis=0), axis=1).sum()) * 1000, 1) for s_ in "LR"}
-            creep = {}
-            for s_ in "LR":
-                gz = np.array([fr["fz"][s_] for fr in frames])
-                step = np.linalg.norm(np.diff(con[s_], axis=0), axis=1)
-                grounded = (gz[:-1] <= FOOT_Z + 0.003) & (gz[1:] <= FOOT_Z + 0.003)
-                creep[s_] = round(float(step[grounded].max() * 1000) if grounded.any() else 0.0, 2)
-            info["planted_creep_mm"] = creep
-            info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0
-                                       and min(info["foot_z_mm"].values()) >= -2.0) else "GATE"
-        else:
-            air = fz["L"] > FOOT_Z + 0.005            # 米制，5mm 离地
-            info["air_frames"] = int(np.sum(air))
-            info["air_frames_LR"] = {s_: int(np.sum(fz[s_] > FOOT_Z + 0.005)) for s_ in "LR"}
-            info["max_foot_z_mm"] = {s_: round(float(fz[s_].max()) * 1000, 1) for s_ in "LR"}
-            info["land_min_foot_z_mm"] = {s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"}
-            info["verdict"] = "OK" if (info["air_frames"] >= 6 and fails == 0 and info["p99"] <= 1.25
-                                       and min(info["land_min_foot_z_mm"].values()) >= -2.0) else "GATE"
-        info["note"] = {"turn": "原地转身（两步 90°，支撑脚地面 pivot，两踝中点回中）", "jump": "原地起跳（腾空段不走 IK）",
-                        "stance": "岔腿下蹲（两踝外移，IK 跟目标）",
-                        "skirt_swing": "裙摆蜷缩（逐层 4/10/17/24°，梢晚 1.2 帧，快速回正 + 外弹）"}[name]
-        out["clips"][name] = info
-        print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
-        if render_dir:
+def main():
+    """执行所选 clips 并落盘；仅作为 CLI 入口运行，import 时不再跑整套动作。"""
+    if not out_path:
+        raise SystemExit("anim_clip_suite: 缺少输出 JSON 路径参数")
+    out = {"rig": os.path.basename(bpy.data.filepath), "clips": {}}
+    # 能力曲线：CLIP_SWEEP="0.16,0.20,0.26,0.32" 会把 walk 的几何按不同步幅各跑一遍（不渲染），
+    # 量出"步幅 → 必须蹲多深 → 支撑膝多大"，用来画能力边界而不是拍脑袋。
+    for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
+        _nm = f"walk_s{float(_v):.2f}"
+        CLIPS[_nm] = dict(CLIPS["walk"])
+        CLIPS[_nm]["stride"] = float(_v)
+        clips_wanted.append(_nm)
+    for name in clips_wanted:
+        cfg = CLIPS[name]
+        if name in ("turn", "jump", "stance", "skirt_swing"):
+            n = cfg["frames"]
+            if name == "skirt_swing":
+                clear()
+                bpy.context.view_layer.update()
+                skirt_baseline()          # 基线必须在清零后的静止姿态上取，否则每帧都背一个常数偏差
+            frames = []
+            fails = 0
             for f in range(n):
                 t = f / n
-                {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
-                 "skirt_swing": apply_pose_skirt_swing}[name](t, cfg)
-                bpy.context.scene.render.filepath = os.path.join(render_dir, "%s_%02d.png" % (name, f))
-                bpy.ops.render.render(write_still=True)
-        continue
-    n, stride, duty, lift = cfg["frames"], cfg["stride"], cfg["duty"], cfg["lift"]
-    # 蹲深由"够得到"反解：rest 腿是伸直的（髋踝距 = 腿长），任何步幅都必须先降髋。
-    LEG = float(np.linalg.norm(ANK["L"] - HIP["L"]))
-    if stride > 1e-6:
-        c_min = LEG - math.sqrt(max((LEG * 0.995) ** 2 - (stride / 2) ** 2, 1e-6))
-        cfg["crouch"] = c_min + 0.008
-    print(f"CLIP {name}: reach-leg={LEG:.3f} crouch={cfg['crouch']*1000:.0f}mm")
-    frames = []
-    ik_fail = 0
-    for f in range(n):
-        t = f / n
-        ik_fail += apply_pose(t, cfg, stride, duty, lift)
-        fr = measure()
-        frames.append(fr)
-
-    fz = {s: np.array([fr["fz"][s] for fr in frames]) for s in "LR"}
-    ank = {s: np.array([fr["ank"][s] for fr in frames]) for s in "LR"}
-    knee = {s: np.array([fr["knee"][s] for fr in frames]) for s in "LR"}
-    hips_z = np.array([fr["hips"][2] for fr in frames])
-    p99 = np.array([fr["p99"] for fr in frames])
-
-    # 支撑相由轨迹定义（phase<duty），不是"目测离地"——摆动相的起始几帧本来就贴地，
-    # 用离地判会把整个摆动弧算进滑移（实测 R 腿 256mm 假滑）。
-    stance_knee = {}
-    slip = {}
-    for side, off in (("L", 0.0), ("R", 0.5)):
-        ph = (np.arange(n) / n + off) % 1.0
-        sup = ph < duty
-        stance_knee[side] = float(knee[side][sup].max()) if sup.any() else float("nan")
-        v_exp = -stride / (duty * n)               # 原地片：支撑脚应当匀速后滑
-        worst = 0.0
-        run = []
-        for fi in range(n):
-            if sup[fi]:
-                run.append(fi)
-            elif run:
-                xs = ank[side][run, 0]
-                if len(xs) > 1:
-                    worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
-                run = []
-        if run and len(run) > 1:
-            xs = ank[side][run, 0]
-            worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
-        slip[side] = worst
-    # 相位看踝的 x 轨迹（两脚应当反相），膝角只用来测 ROM
-    corr = float(np.corrcoef(ank["L"][:, 0], ank["R"][:, 0])[0, 1]) \
-        if ank["L"][:, 0].std() > 1e-6 else 0.0
-    corr_knee = float(np.corrcoef(knee["L"], knee["R"])[0, 1]) \
-        if knee["L"].std() > 1e-6 and knee["R"].std() > 1e-6 else 0.0
-    rom = {s: float(knee[s].max() - knee[s].min()) for s in "LR"}
-    bob = float(hips_z.max() - hips_z.min())
-    head = np.array([fr["head"] for fr in frames])
-    head_disp = float(np.linalg.norm(head - head[0], axis=1).max())
-    jerk = float(np.abs(np.diff(knee["L"])).max())
-    kfw = min(fr["knee_fwd"][s_] for fr in frames for s_ in "LR") if stride > 1e-6 else 0.0
-
-    # 判据外置（criteria/anim_clip.json）：阈值不再写死在 if 链里，
-    # 换口径只改 JSON；判定结果仍保留旧判词字段，下游不用改。
-    ev = anim_verdict.decide(
-        rom=rom, bob=bob, head_disp=head_disp, stride=stride, phase_corr=corr,
-        knee_fwd=kfw, stance_knee=stance_knee, slip=slip,
-        foot_minz={s: float(np.nanmin(fz[s])) for s in "LR"},
-        jerk=jerk, p99=float(p99.max()), crit_path=crit_path)
-    verdict = ev["verdict"]
-    why = [f"{r['id']}={r['value']}" for r in ev["rows"] if r["violated"]]
-
-    wf = max(frames, key=lambda x: x["p99"])["worst"]
-    out["clips"][name] = dict(worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
-                              ik_fail=ik_fail, rom_deg=rom, phase_corr=round(corr, 3),
-                              knee_corr=round(corr_knee, 3), stance_knee_deg=stance_knee,
-                              foot_minz_mm={s: [round(float(fz[s].min() * 1000), 1)] for s in "LR"},
-                              foot_maxz_mm={s: [round(float(fz[s].max() * 1000), 1)] for s in "LR"},
-                              slip_mm={s: (None if math.isnan(v) else round(v, 1)) for s, v in slip.items()},
-                              bob_mm=round(bob * 1000, 1), head_disp_mm=round(head_disp * 1000, 1), jerk_deg=round(jerk, 1),
-                              gate_p99=round(float(p99.max()), 3), knee_fwd_min_mm=round(kfw * 1000, 1),
-                              verdict=verdict, why=why,
-                              verdict_class=ev["verdict_class"], score=ev["score"],
-                              blocking=ev["failure_classes"], criteria_hash=ev["criteria_hash"],
-                              readings={r["id"]: {"value": r["value"], "unit": r["unit"],
-                                                  "limit": r["limit"], "excess": r["excess"]}
-                                        for r in ev["rows"]})
-    print(f"CLIP {name:5s} {verdict:12s} rom={rom['L']:.0f}/{rom['R']:.0f}° corr={corr:+.2f} "
-          f"bob={bob*1000:.1f}mm jerk={jerk:.1f}° slipL={slip['L']} slipR={slip['R']} "
-          f"fzMin={fz['L'].min()*1000:.0f}/{fz['R'].min()*1000:.0f}mm p99={p99.max():.2f} kfwd={kfw*1000:+.0f}mm ikfail={ik_fail} "
-          + (" ".join(why)))
-
-    if render_dir:
-        sc.frame_start, sc.frame_end = 1, n
+                fn = {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
+                      "skirt_swing": apply_pose_skirt_swing}[name]
+                fails += fn(t, cfg)
+                fr_ = measure()
+                if name == "skirt_swing":                 # 裙的目标是「摆得动且接缝不裂」，量的是半径与接缝
+                    _r, _z, _s = skirt_metrics()
+                    fr_["hem_r"] = _r
+                    fr_["hem_z"] = _z
+                    fr_["seam"] = _s
+                fr_["contact"] = {s_: (float((arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].tail)[0]),
+                                       float((arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].tail)[1])) for s_ in "LR"}
+                frames.append(fr_)
+            fz = {s_: np.array([fr["fz"][s_] for fr in frames]) for s_ in "LR"}
+            hips_z = np.array([fr["hips"][2] for fr in frames])
+            p99 = np.array([fr["p99"] for fr in frames])
+            smax = max(fr["smax"] for fr in frames)
+            info = dict(frames=n, ik_fail=fails, smax=round(float(smax), 2),
+                        p99=round(float(p99.max()), 3),
+                        hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
+                        foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
+            if name == "skirt_swing":
+                hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
+                seam = np.array([fr["seam"] for fr in frames], dtype=float)
+                r0 = float(hem[0]) if len(hem) else 0.0
+                gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
+                info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
+                info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
+                info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
+                info["seam_max_mm"] = round(float(seam.max()), 2)
+                info["seam_mm"] = [round(float(x), 2) for x in seam]
+                info["seam_gate_mm"] = round(gate, 1)
+                # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
+                # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
+                info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
+                                           and info["seam_max_mm"] <= gate) else "GATE"
+                # 量具统一记录（2026-12-11 夜修）：接口从 `m.vertices[_vi[idx]]` 改成 `m.vertices[idx]`，
+                # 逐帧恒定 54.09 → 4.39mm，与独立探针（skirt_curl_num）逐帧一致（0/1.11/2.32/3.25/
+                # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
+                info["seam_caliber"] = "eval-mesh 顶点索引直取（与独立探针逐帧一致）"
+            elif name == "stance":
+                ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
+                info["spread_end_mm"] = {s_: round(float(abs(ank[s_][-1, 1] - ANK[s_][1])) * 1000, 1) for s_ in "LR"}
+                info["max_spread_mm"] = {s_: round(float(np.abs(ank[s_][:, 1] - ANK[s_][1]).max()) * 1000, 1) for s_ in "LR"}
+                info["knee_deg_max"] = {s_: round(float(max(fr["knee"][s_] for fr in frames)), 1) for s_ in "LR"}
+                info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
+            elif name == "turn":
+                info["yaw_end"] = round(hips_yaw_now(), 1)
+                con = {s_: np.array([fr["contact"][s_] for fr in frames]) for s_ in "LR"}
+                ank = {s_: np.array([fr["ank"][s_][:2] for fr in frames]) for s_ in "LR"}
+                info["contact_travel_mm"] = {s_: round(float(np.linalg.norm(np.diff(con[s_], axis=0), axis=1).sum()) * 1000, 1) for s_ in "LR"}
+                info["ankle_travel_mm"] = {s_: round(float(np.linalg.norm(np.diff(ank[s_], axis=0), axis=1).sum()) * 1000, 1) for s_ in "LR"}
+                creep = {}
+                for s_ in "LR":
+                    gz = np.array([fr["fz"][s_] for fr in frames])
+                    step = np.linalg.norm(np.diff(con[s_], axis=0), axis=1)
+                    grounded = (gz[:-1] <= FOOT_Z + 0.003) & (gz[1:] <= FOOT_Z + 0.003)
+                    creep[s_] = round(float(step[grounded].max() * 1000) if grounded.any() else 0.0, 2)
+                info["planted_creep_mm"] = creep
+                info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0
+                                           and min(info["foot_z_mm"].values()) >= -2.0) else "GATE"
+            else:
+                air = fz["L"] > FOOT_Z + 0.005            # 米制，5mm 离地
+                info["air_frames"] = int(np.sum(air))
+                info["air_frames_LR"] = {s_: int(np.sum(fz[s_] > FOOT_Z + 0.005)) for s_ in "LR"}
+                info["max_foot_z_mm"] = {s_: round(float(fz[s_].max()) * 1000, 1) for s_ in "LR"}
+                info["land_min_foot_z_mm"] = {s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"}
+                info["verdict"] = "OK" if (info["air_frames"] >= 6 and fails == 0 and info["p99"] <= 1.25
+                                           and min(info["land_min_foot_z_mm"].values()) >= -2.0) else "GATE"
+            info["note"] = {"turn": "原地转身（两步 90°，支撑脚地面 pivot，两踝中点回中）", "jump": "原地起跳（腾空段不走 IK）",
+                            "stance": "岔腿下蹲（两踝外移，IK 跟目标）",
+                            "skirt_swing": "裙摆蜷缩（逐层 4/10/17/24°，梢晚 1.2 帧，快速回正 + 外弹）"}[name]
+            out["clips"][name] = info
+            print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
+            if render_dir:
+                for f in range(n):
+                    t = f / n
+                    {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
+                     "skirt_swing": apply_pose_skirt_swing}[name](t, cfg)
+                    bpy.context.scene.render.filepath = os.path.join(render_dir, "%s_%02d.png" % (name, f))
+                    bpy.ops.render.render(write_still=True)
+            continue
+        n, stride, duty, lift = cfg["frames"], cfg["stride"], cfg["duty"], cfg["lift"]
+        # 蹲深由"够得到"反解：rest 腿是伸直的（髋踝距 = 腿长），任何步幅都必须先降髋。
+        LEG = float(np.linalg.norm(ANK["L"] - HIP["L"]))
+        if stride > 1e-6:
+            c_min = LEG - math.sqrt(max((LEG * 0.995) ** 2 - (stride / 2) ** 2, 1e-6))
+            cfg["crouch"] = c_min + 0.008
+        print(f"CLIP {name}: reach-leg={LEG:.3f} crouch={cfg['crouch']*1000:.0f}mm")
+        frames = []
+        ik_fail = 0
         for f in range(n):
-            if f % max(1, n // 8) != 0:
-                continue
-            apply_pose(f / n, cfg, stride, duty, lift)
-            sc.render.filepath = os.path.join(render_dir, f"{name}_{f:03d}.png")
-            bpy.ops.render.render(write_still=True)
+            t = f / n
+            ik_fail += apply_pose(t, cfg, stride, duty, lift)
+            fr = measure()
+            frames.append(fr)
 
-clear()
-write_json(out_path, out, indent=1)
-print("CLIP wrote " + out_path)
+        fz = {s: np.array([fr["fz"][s] for fr in frames]) for s in "LR"}
+        ank = {s: np.array([fr["ank"][s] for fr in frames]) for s in "LR"}
+        knee = {s: np.array([fr["knee"][s] for fr in frames]) for s in "LR"}
+        hips_z = np.array([fr["hips"][2] for fr in frames])
+        p99 = np.array([fr["p99"] for fr in frames])
+
+        # 支撑相由轨迹定义（phase<duty），不是"目测离地"——摆动相的起始几帧本来就贴地，
+        # 用离地判会把整个摆动弧算进滑移（实测 R 腿 256mm 假滑）。
+        stance_knee = {}
+        slip = {}
+        for side, off in (("L", 0.0), ("R", 0.5)):
+            ph = (np.arange(n) / n + off) % 1.0
+            sup = ph < duty
+            stance_knee[side] = float(knee[side][sup].max()) if sup.any() else float("nan")
+            v_exp = -stride / (duty * n)               # 原地片：支撑脚应当匀速后滑
+            worst = 0.0
+            run = []
+            for fi in range(n):
+                if sup[fi]:
+                    run.append(fi)
+                elif run:
+                    xs = ank[side][run, 0]
+                    if len(xs) > 1:
+                        worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
+                    run = []
+            if run and len(run) > 1:
+                xs = ank[side][run, 0]
+                worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
+            slip[side] = worst
+        # 相位看踝的 x 轨迹（两脚应当反相），膝角只用来测 ROM
+        corr = float(np.corrcoef(ank["L"][:, 0], ank["R"][:, 0])[0, 1]) \
+            if ank["L"][:, 0].std() > 1e-6 else 0.0
+        corr_knee = float(np.corrcoef(knee["L"], knee["R"])[0, 1]) \
+            if knee["L"].std() > 1e-6 and knee["R"].std() > 1e-6 else 0.0
+        rom = {s: float(knee[s].max() - knee[s].min()) for s in "LR"}
+        bob = float(hips_z.max() - hips_z.min())
+        head = np.array([fr["head"] for fr in frames])
+        head_disp = float(np.linalg.norm(head - head[0], axis=1).max())
+        jerk = float(np.abs(np.diff(knee["L"])).max())
+        kfw = min(fr["knee_fwd"][s_] for fr in frames for s_ in "LR") if stride > 1e-6 else 0.0
+
+        # 判据外置（criteria/anim_clip.json）：阈值不再写死在 if 链里，
+        # 换口径只改 JSON；判定结果仍保留旧判词字段，下游不用改。
+        ev = anim_verdict.decide(
+            rom=rom, bob=bob, head_disp=head_disp, stride=stride, phase_corr=corr,
+            knee_fwd=kfw, stance_knee=stance_knee, slip=slip,
+            foot_minz={s: float(np.nanmin(fz[s])) for s in "LR"},
+            jerk=jerk, p99=float(p99.max()), crit_path=crit_path)
+        verdict = ev["verdict"]
+        why = [f"{r['id']}={r['value']}" for r in ev["rows"] if r["violated"]]
+
+        wf = max(frames, key=lambda x: x["p99"])["worst"]
+        out["clips"][name] = dict(worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
+                                  ik_fail=ik_fail, rom_deg=rom, phase_corr=round(corr, 3),
+                                  knee_corr=round(corr_knee, 3), stance_knee_deg=stance_knee,
+                                  foot_minz_mm={s: [round(float(fz[s].min() * 1000), 1)] for s in "LR"},
+                                  foot_maxz_mm={s: [round(float(fz[s].max() * 1000), 1)] for s in "LR"},
+                                  slip_mm={s: (None if math.isnan(v) else round(v, 1)) for s, v in slip.items()},
+                                  bob_mm=round(bob * 1000, 1), head_disp_mm=round(head_disp * 1000, 1), jerk_deg=round(jerk, 1),
+                                  gate_p99=round(float(p99.max()), 3), knee_fwd_min_mm=round(kfw * 1000, 1),
+                                  verdict=verdict, why=why,
+                                  verdict_class=ev["verdict_class"], score=ev["score"],
+                                  blocking=ev["failure_classes"], criteria_hash=ev["criteria_hash"],
+                                  readings={r["id"]: {"value": r["value"], "unit": r["unit"],
+                                                      "limit": r["limit"], "excess": r["excess"]}
+                                            for r in ev["rows"]})
+        print(f"CLIP {name:5s} {verdict:12s} rom={rom['L']:.0f}/{rom['R']:.0f}° corr={corr:+.2f} "
+              f"bob={bob*1000:.1f}mm jerk={jerk:.1f}° slipL={slip['L']} slipR={slip['R']} "
+              f"fzMin={fz['L'].min()*1000:.0f}/{fz['R'].min()*1000:.0f}mm p99={p99.max():.2f} kfwd={kfw*1000:+.0f}mm ikfail={ik_fail} "
+              + (" ".join(why)))
+
+        if render_dir:
+            sc.frame_start, sc.frame_end = 1, n
+            for f in range(n):
+                if f % max(1, n // 8) != 0:
+                    continue
+                apply_pose(f / n, cfg, stride, duty, lift)
+                sc.render.filepath = os.path.join(render_dir, f"{name}_{f:03d}.png")
+                bpy.ops.render.render(write_still=True)
+
+    clear()
+    write_json(out_path, out, indent=1)
+    print("CLIP wrote " + out_path)
+
+
+if __name__ == "__main__":
+    main()

@@ -176,3 +176,4 @@ SKIP_PREPUSH=1 _wt_next chore(layout): 归位 clayqa/dojo/vrt_report 到 tools/v
 SKIP_PREPUSH=1 _wt_next chore(layout): 归位 CDP 验证样板 cdp_harness 到 tools/viewer 并同步全部消费者 2026-12-19T19:14:59+08:00
 SKIP_PREPUSH=1 _wt_next chore(layout): 归位形变读数与基线存储到 infrastructure/reports 2026-12-19T19:15:55+08:00
 SKIP_PREPUSH=1 _wt_next refactor(orchestration): 抽出 run_runtime 公共执行层并下沉 deliver 编排到 workflows/delivery. 2026-12-19T19:49:43+08:00
+SKIP_PREPUSH=1 _wt_next refactor(orchestration): flowcheck 阶段标签改表内单源并接入 pipeline_spec，收敛 CLI common 参数 h 2026-12-19T19:54:24+08:00

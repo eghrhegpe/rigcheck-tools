@@ -25,6 +25,7 @@ import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()
 from tools.gate import g1gate  # noqa: E402
 from tools.gate import g1_pick  # noqa: E402
+from tools.geometry import self_intersect as SI  # noqa: E402
 from si import si_split  # noqa: E402
 from mesh import mesh_topology  # noqa: E402
 
@@ -69,10 +70,14 @@ class PenDepthBandTest(unittest.TestCase):
             ],
         }
         checks = []
-        with patch("self_intersect.check_file", return_value=fake):
+        with patch.object(SI, "check_file", return_value=fake) as detector, \
+                patch.dict(os.environ, {"SKIP_SELF_INTERSECT": ""}):
             g1gate.self_intersect_row("dummy.obj", checks)
+        detector.assert_called_once()
+        self.assertEqual(detector.call_args.args, ("dummy.obj",))
         row = [c for c in checks if c["code"] == "SELF_INTERSECT"][0]
-        self.assertNotEqual(row["level"], "BLOCKED", row)
+        self.assertEqual(row["level"], "PASS_WITH_LIMITS", row)
+        self.assertEqual(row["exec"], "OK", row)
         self.assertIn("外凸", row["detail"])
 
 
