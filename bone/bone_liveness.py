@@ -50,7 +50,9 @@ def run(path, probes=None):
     probes = list(PROBES if probes is None else probes)
     _open(path)
     scene = bpy.context.scene
-    arm = next((o for o in scene.objects if o.type == "ARMATURE"), None)
+    # 第四轮：原来取场景里第一个 ARMATURE，多骨架时和族内其它工具选的不是同一个
+    from bone_geom import pick_armature
+    arm = pick_armature(default=None)
     out = {"file": os.path.basename(path)}
     if arm is None:
         out["error"] = "no armature"

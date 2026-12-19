@@ -59,14 +59,13 @@ def _args():
 
 def main() -> int:
     json_out, samples = _args()
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not arms:
+    from riglib import mesh_children
+    from bone_geom import bvh_from_world, mesh_topology, pick_armature, world_seg
+
+    arm = pick_armature(default=None)          # 骨族统一选骨架（形变骨最多且有绑定优先）
+    if arm is None:
         print("NO_ARMATURE", file=sys.stderr)
         return 2
-    arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
-
-    from riglib import mesh_children
-    from bone_geom import bvh_from_world, mesh_topology, world_seg
 
     def _usable(m):
         if m.type != "MESH" or m.name.startswith("WGT-"):

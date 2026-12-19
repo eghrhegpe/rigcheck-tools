@@ -120,12 +120,15 @@ def confidence_of(verdict, n_out, closed_piece):
     return "high" if closed_piece else "mid"
 
 
-def winding_batch(A, B, C, Q, tri_piece=None, n_pieces=0, chunk=16384):
+def winding_batch(A, B, C, Q, tri_piece=None, n_pieces=0, chunk=1024):
     """多个查询点对同一三角汤的广义缠绕数（按三角块分块、块内批量算）。
 
     返回 (w (S,), per_piece (S,P) 或 None)。Q 是 (S,3) 世界坐标查询点。
     2026-12-19 第二轮：原来逐查询点跑一遍全三角汤（每点 6 次 N 长数组运算 × 7 点），
-    现在按 16384 三角一块、块内一次算全部采样点，Python/数组调度次数降一个量级。
+    现在按三角块、块内一次算全部采样点，Python/数组调度次数降一个量级。
+    2026-12-19 第四轮（实测调参）：块 16384 时工作集溢出缓存（micro-bench 0.082s/骨），
+    1024 时落进缓存 0.065s；叉积/点积改显式分量乘加（省掉 np.cross 临时数组与 einsum
+    调度）再降到 0.057s/骨（76k 三角×7 采样，比第二轮快 1.4×），与旧式逐位差 ~1e-14。
     """
     Q = np.asarray(Q, dtype=float)
     S = len(Q)
@@ -133,22 +136,24 @@ def winding_batch(A, B, C, Q, tri_piece=None, n_pieces=0, chunk=16384):
     per = np.zeros((S, n_pieces), dtype=float) if tri_piece is not None else None
     N = len(A)
     for lo in range(0, N, chunk):
-        a0, b0, c0 = A[lo:lo + chunk], B[lo:lo + chunk], C[lo:lo + chunk]
-        a = a0[None, :, :] - Q[:, None, :]
-        bb = b0[None, :, :] - Q[:, None, :]
-        cc = c0[None, :, :] - Q[:, None, :]
+        hi = lo + chunk if lo + chunk < N else N
+        a = A[lo:hi][None, :, :] - Q[:, None, :]
+        bb = B[lo:hi][None, :, :] - Q[:, None, :]
+        cc = C[lo:hi][None, :, :] - Q[:, None, :]
         la = np.linalg.norm(a, axis=2)
         lb = np.linalg.norm(bb, axis=2)
         lc = np.linalg.norm(cc, axis=2)
-        num = np.einsum("snj,snj->sn", a, np.cross(bb, cc))
-        den = (la * lb * lc + np.einsum("snj,snj->sn", a, bb) * lc
-               + np.einsum("snj,snj->sn", a, cc) * lb + np.einsum("snj,snj->sn", bb, cc) * la)
+        ax, ay, az = a[..., 0], a[..., 1], a[..., 2]
+        bx, by, bz = bb[..., 0], bb[..., 1], bb[..., 2]
+        cx, cy, cz = cc[..., 0], cc[..., 1], cc[..., 2]
+        num = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+        den = (la * lb * lc + (ax * bx + ay * by + az * bz) * lc
+               + (ax * cx + ay * cy + az * cz) * lb + (bx * cx + by * cy + bz * cz) * la)
         om = 2.0 * np.arctan2(num, den)            # (S, n) 立体角
         tot += om.sum(axis=1)
         if per is not None:
-            n = lo + chunk if lo + chunk < N else N
             for si in range(S):
-                per[si] += np.bincount(tri_piece[lo:n], weights=om[si], minlength=n_pieces)
+                per[si] += np.bincount(tri_piece[lo:hi], weights=om[si], minlength=n_pieces)
     w = tot / (4 * np.pi)
     if per is None:
         return w
@@ -156,10 +161,14 @@ def winding_batch(A, B, C, Q, tri_piece=None, n_pieces=0, chunk=16384):
 
 
 def _main(o):
-    from riglib import mesh_children, pick_armature
+    from riglib import mesh_children
+    from bone_geom import pick_armature
 
     quiet = "quiet" in o
     arm = pick_armature()
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
     meshes = mesh_children(arm)
     if not meshes:
         print("NO_MESH")

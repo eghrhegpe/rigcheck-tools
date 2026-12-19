@@ -27,7 +27,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
-from bone_geom import world_seg  # noqa: E402
+from bone_geom import pick_armature, world_seg  # noqa: E402
 try:                      # 纯函数（expect_connected）给 selftest 用
     import bpy            # noqa: F401
 except ModuleNotFoundError:  # pragma: no cover
@@ -67,11 +67,10 @@ def _args():
 
 def main() -> int:
     json_out, gap_mm = _args()
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not arms:                      # 空场景 max() 会抛 ValueError（不是崩溃/堆栈，是用法错误）
+    arm = pick_armature(default=None)  # 空场景 max() 会抛 ValueError；统一选骨架口径
+    if arm is None:
         print("NO_ARMATURE", file=sys.stderr)
         return 2
-    arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
     bones = {b.name: b for b in arm.data.bones if b.name.startswith("DEF-")}
 
     asym, gaps, gaps_skipped = [], [], 0

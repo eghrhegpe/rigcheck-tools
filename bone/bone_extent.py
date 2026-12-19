@@ -28,16 +28,22 @@ from bone_geom import point_seg_dist, world_segs, world_verts  # noqa: E402
 def main():
     o = opts()
     tol = float(o.get("tol", 0.08))
-    arms = [a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)]
-    arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
-    arm = arms[0]
+    from bone_geom import pick_armature
+    arm = pick_armature(default=None)         # 骨族统一选骨架
+    if arm is None:
+        print("NO_ARMATURE", file=sys.stderr)
+        return 2
+    bound = mesh_children(arm)
+    if not bound:
+        print("NO_MESH", file=sys.stderr)
+        return 2
     # 2026-12-19 统一坐标：骨端与顶点都换算到**世界**（原来骨用骨架局部、顶点用网格局部，
     # 两个对象各自带变换时距离/包围盒都会算错）。
     segs = world_segs(arm)                    # 骨端世界坐标（bone_geom 唯一口径）
 
     print(f"{'bone':<14}{'verts':>8}{'far>%dmm' % int(tol * 1000):>10}"
           f"{'mean_d':>8}{'max_d':>8}   bbox mm (x / y / z)")
-    for ob in mesh_children(arm):
+    for ob in bound:
         me = ob.data
         n = len(me.vertices)
         co = world_verts(ob)                    # 局部 → 世界（riglib.rest_coords + xform，bone_geom 转发）

@@ -71,6 +71,21 @@ def main():
                  ("DEF-spine", "DEF-thigh.L")):
         check("非连接骨 %s→%s" % (p, c), expect_connected(p, c), False)
 
+    # 第四轮：骨族骨架选择口径统一（bone_geom.pick_armature），不再各写各的选法
+    root = Path(__file__).resolve().parent.parent
+    geom_src = (root / "bone" / "bone_geom.py").read_text(encoding="utf-8")
+    check("bone_geom 暴露 pick_armature", "def pick_armature(default=None)" in geom_src, True)
+    check("bone_geom pick_armature 导出", '"pick_armature"' in geom_src, True)
+    for nm in ("inside", "cover", "solid", "align_audit", "extent", "geom_audit",
+               "inside_parity", "liveness"):
+        src = (root / "bone" / ("bone_%s.py" % nm)).read_text(encoding="utf-8")
+        check("%s 用统一 pick_armature" % nm, "pick_armature" in src, True)
+        check("%s 不再 arms[0] 硬取" % nm, "arms[0]" not in src, True)
+        check("%s 不再自排 DEF- 骨选骨架" % nm,
+              'key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-"))' not in src, True)
+        if nm != "liveness":
+            check("%s 无骨架提前退出" % nm, "NO_ARMATURE" in src, True)
+
     if FAIL:
         print("FAIL %d" % len(FAIL))
         for f in FAIL:

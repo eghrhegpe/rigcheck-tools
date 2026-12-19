@@ -238,12 +238,16 @@ def _points_of(meshes, keep_groups=None):
 
 
 def _main(o):
-    from riglib import is_hidden, mesh_children, pick_armature
+    from riglib import is_hidden, mesh_children
+    from bone_geom import pick_armature
 
     bins = int(o.get("bins", BINS))
     rfix = o.get("radius")
     quiet = "quiet" in o
     arm = pick_armature()
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
     cand = [m for m in mesh_children(arm) if not m.name.startswith("WGT-")]
     meshes = [m for m in cand if not is_hidden(m)]
     hidden_skipped = len(cand) - len(meshes)

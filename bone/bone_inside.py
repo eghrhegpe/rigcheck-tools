@@ -122,11 +122,15 @@ def pick_owner(counts):
 def _main(o):
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
-    from riglib import mesh_children, pick_armature
+    from riglib import mesh_children
+    from bone_geom import pick_armature
 
     skin = float(o.get("skin", SKIN_MM))
     quiet = "quiet" in o
     arm = pick_armature()
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
     meshes = mesh_children(arm)
     if not meshes:
         print("NO_MESH")

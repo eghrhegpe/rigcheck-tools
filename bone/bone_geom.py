@@ -29,7 +29,7 @@ __all__ = [
     "SAMPLE_T", "SAMPLE_T_ENDS", "sample_points", "world_seg", "world_segs",
     "world_verts", "evaluated_world_verts", "world_mesh", "bvh_from_world",
     "bvh_world", "island_of_faces", "shell_closed", "mesh_topology", "axis_frame",
-    "point_seg_dist",
+    "point_seg_dist", "pick_armature",
 ]
 
 
@@ -51,6 +51,25 @@ def world_segs(arm, bones=None):
     """{骨名: (head_world, tail_world)}；bones 给定时只取这些对象。"""
     src = arm.data.bones if bones is None else bones
     return {b.name: world_seg(arm, b) for b in src}
+
+
+def pick_armature(default=None):
+    """骨族统一选骨架：优先 riglib.pick_armature（形变骨最多且有网格绑定）；
+    场景里没有「有绑定网格的骨架」但存在骨架对象时，退回形变骨最多的 ARMATURE；
+    一个骨架都没有返回 default。
+
+    2026-12-19 第四轮：族里原来 4 套选法（有的按 DEF- 名字数、有的按 use_deform、
+    liveness 直接取场景里第一个 ARMATURE），多骨架场景会各看各的。
+    """
+    from riglib import pick_armature as _rig_pick
+    arm = _rig_pick()
+    if arm is not None:
+        return arm
+    import bpy
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if not arms:
+        return default
+    return max(arms, key=lambda a: sum(1 for b in a.data.bones if getattr(b, "use_deform", False)))
 
 
 def world_verts(ob):

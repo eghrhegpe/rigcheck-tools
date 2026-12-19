@@ -123,11 +123,11 @@ def main(argv=None):
     from riglib import mesh_children
     src, dst = a[0], (a[1] if len(a) > 1 else "")
     bpy.ops.wm.open_mainfile(filepath=src)
-    arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
-    if not arms:
+    from bone_geom import pick_armature
+    arm = pick_armature(default=None)         # 骨族统一选骨架（无骨架 → None）
+    if arm is None:
         print("NO_ARMATURE", file=sys.stderr)
         return 2
-    arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
     bound = mesh_children(arm)
     cand = bound or [o for o in bpy.data.objects if o.type == 'MESH']
     mesh = max(cand, key=lambda m: len(m.data.vertices))
