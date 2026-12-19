@@ -44,6 +44,15 @@ def _install_fakes(zone_rc=2, shell_rc=0):
         return zone_rc
 
     zm.main = zmain
+    tm = types.ModuleType("tools")
+    tm.__path__ = []
+    tpm = types.ModuleType("tools.part")
+    tpm.__path__ = []
+    tm.part = tpm
+    tpm.zone_split = zm
+    sys.modules["tools"] = tm
+    sys.modules["tools.part"] = tpm
+    sys.modules["tools.part.zone_split"] = zm
     pm = types.ModuleType("part")
     psm = types.ModuleType("part.part_split")
 
@@ -57,7 +66,6 @@ def _install_fakes(zone_rc=2, shell_rc=0):
     psm.main = pmain
     psm.PART_SPLIT_REV = 2
     pm.part_split = psm
-    sys.modules["zone_split"] = zm
     sys.modules["part"] = pm
     sys.modules["part.part_split"] = psm
     return calls
