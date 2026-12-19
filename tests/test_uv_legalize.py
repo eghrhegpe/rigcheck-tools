@@ -711,6 +711,52 @@ def test_roundtrip_audit_skips_reload_rescan_when_geometry_identical():
     assert r_fast['legal_stable'] is True and r_slow['in_memory_legal'] is True
 
 
+def test_whole_chart_aggregate_fast_path_matches_per_chart_audit():
+    """whole_atlas_audit 非截断快路径（批量 area2 聚合）与逐 chart audit_faces 聚合逐键一致。
+
+    夹具含：合法 chart、反向绕序（镜像）chart、近阈值微三角 chart、退化三角 chart、四边形面；
+    并验证 zero_tol_rel / area_tol 变体与缺 UV 角点时的回退报错。
+    """
+    a = 1.42e-6
+    V = np.zeros((14, 3))
+    VT = np.array([
+        (0.05, 0.05), (0.45, 0.05), (0.45, 0.45), (0.05, 0.45),       # chart A 正常方
+        (0.55, 0.55), (0.95, 0.55), (0.95, 0.95), (0.55, 0.95),       # chart B 镜像方（FT 反向）
+        (0.05, 0.60), (0.05 + a, 0.60), (0.05, 0.60 + a),             # chart C 微三角 area2≈2e-12
+        (0.20, 0.80), (0.20, 0.80), (0.20, 0.80),                     # chart D 退化三角
+    ], float)
+    F = [[0, 1, 2], [0, 2, 3],
+         [4, 5, 6], [4, 6, 7],
+         [8, 9, 10],
+         [11, 12, 13]]
+    FT = [[0, 1, 2], [0, 2, 3],
+          [4, 6, 5], [4, 7, 6],
+          [8, 9, 10],
+          [11, 12, 13]]
+    F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    for kw in (dict(), dict(zero_tol_rel=0.01), dict(area_tol=1e-13)):
+        fast = LG.whole_atlas_audit(V, VT, F, FT, **kw)
+        orig = LG._whole_chart_aggregate
+        LG._whole_chart_aggregate = lambda *ar, **k: None
+        try:
+            slow = LG.whole_atlas_audit(V, VT, F, FT, **kw)
+        finally:
+            LG._whole_chart_aggregate = orig
+        assert fast == slow, (kw, fast, slow)
+        assert fast['charts'] == 4 and fast['bad_charts'] == 2, fast   # 镜像(chart B) + 退化(chart D)
+        assert fast['within']['degenerate_triangles'] == 1, fast
+        assert fast['within']['flipped_faces'] == 2, fast              # chart B 两面负面积
+        assert fast['within']['canonical_whole_island_mirrored'] == 1, fast
+    # 缺 UV 角点：快路径返回 None 回退旧路径，报错文案与原路径一致
+    FT_bad = np.array(FT, dtype=object)
+    FT_bad[0] = [0, -1, 2]
+    try:
+        LG.whole_atlas_audit(V, VT, F, FT_bad)
+        raise AssertionError('应报 UV 角点缺失')
+    except ValueError as e:
+        assert '角点缺失' in str(e)
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -740,7 +786,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_audit_faces_compute_overlaps_false_skips_scan,
          test_roundtrip_audit_accepts_precomputed_mem,
          test_roundtrip_audit_identity_fast_path_matches_full_reload,
-         test_roundtrip_audit_skips_reload_rescan_when_geometry_identical]
+         test_roundtrip_audit_skips_reload_rescan_when_geometry_identical,
+         test_whole_chart_aggregate_fast_path_matches_per_chart_audit]
 if __name__ == '__main__':
     for c in CASES:
         c()

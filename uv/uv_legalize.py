@@ -527,18 +527,33 @@ def _tri_records(VT, F, FT, groups, min_area2=2e-12):
     （不能写死 2e-12，否则 area_tol 调小后会把本可判出重叠的三角静默漏掉）。
     返回的条数即 whole_atlas_audit.triangles（“参与扫描的三角数”，不是网格总三角数）。
     """
-    tris = []
     thr = float(min_area2)
+    VT = np.asarray(VT, float)
+    # 先把全部扇区三角的角点索引收齐，再用一次 numpy 花式索引 + 向量化鞋带公式算 area2，
+    # 避免逐三角构造 (3,2) numpy 小数组（51k 次）。顺序仍为 chart → face → fan，逐值与旧实现相同。
+    gi_l = []; face_l = []; t0 = []; t1 = []; t2 = []
     for ci, faces in enumerate(groups):
         for fi in faces:
             fi = int(fi)
-            f = [int(x) for x in F[fi]]; ft = [int(x) for x in FT[fi]]
-            for k in range(1, len(f) - 1):
-                pts = np.array([VT[ft[0]], VT[ft[k]], VT[ft[k + 1]]], float)
-                if abs((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1])
-                       - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0])) > thr:
-                    tris.append(dict(face=fi, gi=ci, pts=pts))
-    return tris
+            n = len(F[fi])
+            if n < 3:
+                continue
+            ft = [int(x) for x in FT[fi]]
+            a = ft[0]
+            for k in range(1, n - 1):
+                gi_l.append(ci); face_l.append(fi)
+                t0.append(a); t1.append(ft[k]); t2.append(ft[k + 1])
+    if not t0:
+        return []
+    P = VT[np.array([t0, t1, t2], np.int64)]          # (3, m, 2)
+    a2 = ((P[1, :, 0] - P[0, :, 0]) * (P[2, :, 1] - P[0, :, 1])
+          - (P[1, :, 1] - P[0, :, 1]) * (P[2, :, 0] - P[0, :, 0]))
+    keep = np.nonzero(np.abs(a2) > thr)[0]
+    if keep.size == 0:
+        return []
+    pts = np.stack([P[0], P[1], P[2]], axis=1)        # (m, 3, 2)
+    a2l = a2.tolist()
+    return [dict(face=face_l[t], gi=gi_l[t], pts=pts[t], a2=a2l[t]) for t in keep.tolist()]
 
 
 def find_cross_chart_overlaps(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12, max_pairs=200000):
@@ -1052,6 +1067,93 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
                 meta=dict(utilization=float(atlas.utilization), xatlas_charts=int(atlas.chart_count)))
 
 
+def _whole_chart_aggregate(VT, F, FT, groups, zero_tol=1e-12, zero_tol_rel=None,
+                           per_chart_pairs=None):
+    """whole_atlas_audit 非截断路径的批量等价聚合：一次向量化算全图三角 area2，再按 chart 统计。
+
+    与逐 chart 调 audit_faces(..., include_pairs=False, compute_overlaps=False) 后按
+    canonical_flipped_faces / flipped_faces / degenerate_triangles / overlap_pairs /
+    canonical_whole_island_mirrored 五键聚合、并以 exact_legal 判 bad_charts 逐值等价
+    （同一鞋带公式、同一求和顺序、同一 face_orientation_parity 来源）。
+    返回 (agg, bad_charts)；若 FT 存在缺失 UV 角点（-1）返回 None，交调用方走原路径保留报错文案。
+    """
+    if per_chart_pairs is None:
+        per_chart_pairs = {}
+    VT = np.asarray(VT, float)
+    fan_counts = [max(len(F[fi]) - 2, 0) for fi in range(len(F))]
+    t0 = []; t1 = []; t2 = []; ranges = []
+    for ci, faces in enumerate(groups):
+        s0 = len(t0)
+        for fi in faces:
+            fi = int(fi)
+            ft = [int(x) for x in FT[fi]]
+            if any(v < 0 for v in ft):
+                return None
+            cn = fan_counts[fi]
+            if cn <= 0:
+                continue
+            a = ft[0]
+            for k in range(1, cn + 1):
+                t0.append(a); t1.append(ft[k]); t2.append(ft[k + 1])
+        ranges.append((s0, len(t0)))
+    if t0:
+        P = VT[np.array([t0, t1, t2], np.int64)]
+        vals_all = (((P[1, :, 0] - P[0, :, 0]) * (P[2, :, 1] - P[0, :, 1])
+                     - (P[1, :, 1] - P[0, :, 1]) * (P[2, :, 0] - P[0, :, 0])).tolist())
+    else:
+        vals_all = []
+    rel = None if zero_tol_rel is None else float(zero_tol_rel)
+    agg = collections.Counter(); bad = []
+    for ci, faces in enumerate(groups):
+        s0, e0 = ranges[ci]
+        vals = vals_all[s0:e0]
+        if rel is not None:
+            Aabs = sum(0.5 * abs(x) for x in vals)
+            zt = rel * Aabs if (Aabs > 0.0 and rel > 0.0) else float(zero_tol)
+        else:
+            zt = float(zero_tol)
+        _par, _be, _nm, rev, _comps = inj.face_orientation_parity(F, faces)
+        pos = 0
+        deg = 0
+        flipped = set(); canon_flipped = set()
+        face_canon_sums = []
+        for fi in faces:
+            fi = int(fi)
+            cn = fan_counts[fi]
+            if cn <= 0:
+                continue
+            seg = vals[pos:pos + cn]; pos += cn
+            is_rev = fi in rev
+            neg = False; cneg = False; fsum = 0.0
+            for x in seg:
+                if x < -zt:
+                    neg = True
+                if abs(x) <= zt:
+                    deg += 1
+                c = -x if is_rev else x
+                if c < -zt:
+                    cneg = True
+                fsum += c
+            if neg:
+                flipped.add(fi)
+            if cneg:
+                canon_flipped.add(fi)
+            face_canon_sums.append(fsum)
+        total_signed = float(sum(vals)) * 0.5
+        canon_total = float(sum(face_canon_sums)) * 0.5
+        whole_mirrored = bool(len(vals) > 0 and total_signed < 0.0)
+        canon_mirrored = bool(len(vals) > 0 and canon_total < 0.0)
+        op = int(per_chart_pairs.get(ci, 0))
+        agg['canonical_flipped_faces'] += len(canon_flipped)
+        agg['flipped_faces'] += len(flipped)
+        agg['degenerate_triangles'] += deg
+        agg['overlap_pairs'] += op
+        agg['canonical_whole_island_mirrored'] += int(canon_mirrored)
+        if len(canon_flipped) or len(flipped) or deg or op or canon_mirrored or whole_mirrored:
+            bad.append(ci)
+    return agg, bad
+
+
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                       include_pairs=True, max_pairs=200000, zero_tol_rel=None, groups=None,
                       scan=None):
@@ -1085,23 +1187,32 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
             if ga == gb:
                 per_chart_pairs[ga] += 1
     agg = collections.Counter(); bad = []
-    for ci, faces in enumerate(groups):
-        if not truncated:
-            r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                include_pairs=False, zero_tol_rel=zero_tol_rel, compute_overlaps=False)
-            r['overlap_pairs'] = int(per_chart_pairs.get(ci, 0))
-        else:
-            r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                include_pairs=include_pairs, zero_tol_rel=zero_tol_rel)
-        for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
-                  'overlap_pairs', 'canonical_whole_island_mirrored'):
-            agg[k] += int(r[k])
-        if not exact_legal(r):
-            bad.append(ci)
+    fast_done = False
+    if not truncated:
+        _fast = _whole_chart_aggregate(VT, F, FT, groups, zero_tol=zero_tol,
+                                       zero_tol_rel=zero_tol_rel, per_chart_pairs=per_chart_pairs)
+        if _fast is not None:
+            agg, bad = _fast
+            fast_done = True
+    if not fast_done:
+        for ci, faces in enumerate(groups):
+            if not truncated:
+                r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                                    include_pairs=False, zero_tol_rel=zero_tol_rel, compute_overlaps=False)
+                r['overlap_pairs'] = int(per_chart_pairs.get(ci, 0))
+            else:
+                r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                                    include_pairs=include_pairs, zero_tol_rel=zero_tol_rel)
+            for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
+                      'overlap_pairs', 'canonical_whole_island_mirrored'):
+                agg[k] += int(r[k])
+            if not exact_legal(r):
+                bad.append(ci)
     cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
     # triangles 口径：参与 area_tol 扫描的三角数（|area2| > 2·area_tol）；scan 复用时 tris 门槛更低，需过滤计数
     ntri = len(tris) if not (scan is not None and tris is scan['tris']) else \
-        sum(1 for t in tris if abs(inj._tri_area2(t['pts'])) > 2.0 * area_tol)
+        sum(1 for t in tris
+            if abs(t['a2'] if 'a2' in t else inj._tri_area2(t['pts'])) > 2.0 * area_tol)
     return dict(charts=len(groups), faces=len(F), triangles=int(ntri), within=dict(agg),
                 bad_charts=len(bad), whole_pairs=len(pairs), cross_chart_pairs=cross,
                 whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
@@ -1156,15 +1267,26 @@ def write_uv_obj(path, V, VT, F, FT):
 
 
 def _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):
-    """落盘回读后的四个几何数组是否与内存逐值相同（用于 roundtrip_audit 的无损快路径）。"""
+    """落盘回读后的四个几何数组是否与内存逐值相同（用于 roundtrip_audit 的无损快路径）。
+
+    用 tolist() 走 C 级列表比较（46k 面逐元素 Python 循环实测 0.12s → 0.03s）；
+    F/FT 元素不是普通列表时回退逐面比较。NaN 比较为不等 → 返回 False 走全量审计，偏安全。
+    """
     if (len(F) != len(F2)) or (len(FT) != len(FT2)):
         return False
-    if np.asarray(VT).shape != np.asarray(VT2).shape or np.asarray(V).shape != np.asarray(V2).shape:
+    V = np.asarray(V); VT = np.asarray(VT); V2 = np.asarray(V2); VT2 = np.asarray(VT2)
+    if VT.shape != VT2.shape or V.shape != V2.shape:
         return False
-    if not np.array_equal(np.asarray(V, float), np.asarray(V2, float)):
+    if V.tolist() != V2.tolist() or VT.tolist() != VT2.tolist():
         return False
-    if not np.array_equal(np.asarray(VT, float), np.asarray(VT2, float)):
-        return False
+    try:
+        if F.tolist() != F2.tolist():
+            return False
+        if FT.tolist() != FT2.tolist():
+            return False
+        return True
+    except Exception:
+        pass
     for a, b in zip(F, F2):
         if [int(x) for x in a] != [int(x) for x in b]:
             return False
