@@ -199,9 +199,12 @@ def box(name, x0, x1, y0, y1, z0, z1):
     m = ob.modifiers.new('Armature', 'ARMATURE'); m.object = arm
     return ob
 zs = [0.0, 0.1, 0.5, 0.9]
+# wide：宽腿件（lat≈0.32m / span 0.9m，lat>0.084H 但 lat/span=0.36）——
+# 复刻真实 lenag6t3 的 leg_L_material（lat=0.121H, span=0.386H, lat/span=0.31），旧横向阈值会漏检
+vx0, vx1 = (-0.30, 0.02) if mode == 'wide' else (-0.16, -0.04)
 vs = []
 for z in zs:
-    vs += [(-0.16, -0.05, z), (-0.04, -0.05, z), (-0.04, 0.05, z), (-0.16, 0.05, z)]
+    vs += [(vx0, -0.05, z), (vx1, -0.05, z), (vx1, 0.05, z), (vx0, 0.05, z)]
 fs = []
 for i in range(len(zs) - 1):
     a, b = i * 4, (i + 1) * 4
@@ -214,10 +217,40 @@ leg.parent = arm
 m = leg.modifiers.new('Armature', 'ARMATURE'); m.object = arm
 box('torso', -0.25, 0.25, -0.1, 0.1, 0.9, 1.8)
 box('armbox', 0.25, 0.29, -0.05, 0.05, 1.0, 1.6)   # 像长件但远离腿链：应 SKIP 而不是空 want 假绿
-if mode in ('full', 'missing_foot', 'left_only'):
+if mode in ('full', 'missing_foot', 'left_only', 'wide'):
     names = ['DEF-thigh.L', 'DEF-shin.L'] + ([] if mode == 'missing_foot' else ['DEF-foot.L'])
     for n in names:
         leg.vertex_groups.new(name=n).add(list(range(len(vs))), 1.0, 'REPLACE')
+bpy.ops.wm.save_as_mainfile(filepath=out)
+'''
+
+_MAKE_WHOLE = r'''
+# 全身单件：高 1.0H、横向 0.5m（>0.084H 但 lat/span≈0.28 会被细长度通道放进来），
+# 权重只挂 L 腿三骨。不是单肢件，必须排除成 NO_EVIDENCE 而不是当成腿件 PASS/FAIL。
+import bpy, sys
+argv = sys.argv[sys.argv.index('--') + 1:]
+out = argv[0]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+ad = bpy.data.armatures.new('Rig'); arm = bpy.data.objects.new('Rig', ad)
+bpy.context.scene.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+eb = ad.edit_bones
+for sx, side in ((-0.1, 'L'), (0.1, 'R')):
+    t = eb.new('DEF-thigh.' + side); t.head = (sx, 0, 0.9); t.tail = (sx, 0, 0.5)
+    s = eb.new('DEF-shin.' + side); s.head = (sx, 0, 0.5); s.tail = (sx, 0, 0.1); s.parent = t
+    f = eb.new('DEF-foot.' + side); f.head = (sx, 0, 0.1); f.tail = (sx, 0.05, 0.05); f.parent = s
+bpy.ops.object.mode_set(mode='OBJECT')
+x0, x1, y0, y1, z0, z1 = -0.25, 0.25, -0.1, 0.1, 0.0, 1.8
+vs = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+      (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+fs = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+me = bpy.data.meshes.new('wholebody'); me.from_pydata(vs, [], fs); me.update()
+ob = bpy.data.objects.new('wholebody', me); bpy.context.scene.collection.objects.link(ob)
+ob.parent = arm
+m = ob.modifiers.new('Armature', 'ARMATURE'); m.object = arm
+for n in ('DEF-thigh.L', 'DEF-shin.L', 'DEF-foot.L'):
+    ob.vertex_groups.new(name=n).add(list(range(len(vs))), 1.0, 'REPLACE')
 bpy.ops.wm.save_as_mainfile(filepath=out)
 '''
 

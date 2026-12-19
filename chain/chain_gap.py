@@ -11,7 +11,9 @@
   - 骨链用 chain_common.discover_seg_names（根骨 + 任意 .NNN，与 resolve/cov 同一条链）；
   - 网格与骨骼统一到**骨架局部空间**（各自 matrix_world 显式转换），对象旋转/位移不再失真；
   - 尺度用资产自身高度 H 归一（默认阈值按 H=1.9m 标定的比例：span≥0.158H、lat≤0.084H），
-    可用 --min-span-frac / --max-lat-frac 覆盖；
+    可用 --min-span-frac / --max-lat-frac 覆盖；横向判据另有细长度通道 lat≤0.45×span（真实
+    lenag6t3 的宽腿件 lat/span≈0.31 不再被绝对横宽误排成 NO_EVIDENCE），跨身高 >0.70H 的整身
+    单件单独排除（不被细长度通道误当腿件）；
   - 左右侧由「顶点到左/右腿骨链的平均最近距离」决定，不再假设左右沿 Y 轴；
   - 骨是否属于该件：z 区间相交且骨段到件顶点的最近距离 ≤ max(0.035·S, 1.5·件半径)，
     粗壮肢体（半径>35mm）不再把正确的骨排除；
@@ -32,6 +34,14 @@ from chain import chain_common as CC  # noqa: E402
 REF_H = 1.9              # 默认阈值标定时的参照身高（m）
 MIN_SPAN_FRAC = 0.30 / REF_H
 MAX_LAT_FRAC = 0.16 / REF_H
+# 横向绝对阈值只适配「细长独立肢体件」；真实资产里的腿件常是宽裙摆/粗腿（如 lenag6t3 的
+# leg_L_material：span=0.386H、lat=0.121H，lat/span=0.31），会被 0.084H 误排除成 NO_EVIDENCE。
+# 横向阈值再加一条「相对自身长度的细长度」通道：lat <= 0.45×span 也算长件候选（躯干/裙片/手臂
+# 的 lat/span 约 0.6~1.2，仍被排除；是否算腿件还由后面的同侧腿骨近邻判定把关）。
+SLENDER_RATIO = 0.45
+# 全身单件（如 Matsuri_Tripo_Body 高 0.95H、首尾窄）不是「单肢长件」：不设上限会被细长度通道放进来，
+# 再用整件均值权重判缺链（实测把有 shin 权重的全身件误判 FAIL）。单肢（腿/手臂）实际都 <0.6H。
+MAX_SPAN_FRAC = 0.70
 
 
 def parse_argv(argv):
@@ -75,8 +85,12 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
         lat = float(max(P[:, 0].max() - P[:, 0].min(), P[:, 1].max() - P[:, 1].min()))
         if span < min_span_frac * H:
             excl("span %.3fm < %.3fm(%.1f%%H)" % (span, min_span_frac * H, 100 * min_span_frac)); continue
-        if lat > max_lat_frac * H:
-            excl("lat %.3fm > %.3fm(%.1f%%H)" % (lat, max_lat_frac * H, 100 * max_lat_frac)); continue
+        if span > MAX_SPAN_FRAC * H:
+            excl("整身/跨身高 %.2fH > %.2fH，不是单肢件" % (span / H, MAX_SPAN_FRAC)); continue
+        lat_lim = max(max_lat_frac * H, SLENDER_RATIO * span)
+        if lat > lat_lim:
+            excl("lat %.3fm > %.3fm（%.1f%%H 或 %.2f×span）"
+                 % (lat, lat_lim, 100 * lat_lim / H, SLENDER_RATIO)); continue
         # 左右侧：顶点到左/右腿骨链的平均最近距离，谁近算谁（不假设左右沿 Y 轴）
         dside = {}
         for s, ch in chains.items():
@@ -123,7 +137,8 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
     return dict(rows=rows, missing=bad, excluded=excluded, verdict=verdict,
                 missing_sides=missing_sides,
                 scale={"height_m": round(H, 3), "min_span_m": round(min_span_frac * H, 3),
-                       "max_lat_m": round(max_lat_frac * H, 3)})
+                       "max_lat_m": round(max_lat_frac * H, 3),
+                       "slender_ratio": SLENDER_RATIO, "max_span_m": round(MAX_SPAN_FRAC * H, 3)})
 
 
 def main():

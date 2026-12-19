@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from chain_blender_common import (  # noqa: E402,F401
     ChainBlenderBase, _json_after, _MAKE_PARENT, _RUN_PARENT, _MAKE_PRUNE, _PROBE_BONES,
-    _MAKE_GATE, _MAKE_GAP, _MAKE_OTHER, _MAKE_COV, _MAKE_SCAN, _MAKE_BONES, _RUN_BONES)
+    _MAKE_GATE, _MAKE_GAP, _MAKE_OTHER, _MAKE_WHOLE, _MAKE_COV, _MAKE_SCAN, _MAKE_BONES, _RUN_BONES)
 
 
 class ChainGapBlender(ChainBlenderBase):
@@ -57,6 +57,35 @@ class ChainGapBlender(ChainBlenderBase):
             _, out = self._run(tmp, gap, blend=otherb, args=["--blend", fullb, "--json", oj2], expect=0)
             d2 = json.loads(oj2.read_text(encoding="utf-8"))
             self.assertEqual(d2["rows"][0]["part"], "legskin")
+
+    def test_chain_gap_wide_leg_part_not_missed(self):
+        # 真实 lenag6t3 的 leg_L_material：span=0.386H、lat=0.121H（超旧 0.084H 横向阈值），
+        # 但 lat/span=0.31 明显是腿件；必须进入覆盖判定（旧版直接排除 → NO_EVIDENCE 假阴性）
+        with tempfile.TemporaryDirectory() as tmp:
+            mk = self._script(tmp, _MAKE_GAP, "mk_gap.py")
+            b = Path(tmp) / "wide.blend"
+            self._run(tmp, mk, args=[b, "wide"])
+            gap = ROOT / "chain" / "chain_gap.py"
+            oj = Path(tmp) / "wide.json"
+            _, out = self._run(tmp, gap, args=["--blend", b, "--json", oj], expect=0)
+            d = json.loads(oj.read_text(encoding="utf-8"))
+            self.assertEqual(d["verdict"], "OK")
+            self.assertEqual([r["part"] for r in d["rows"]], ["legskin"])
+            self.assertEqual(set(d["rows"][0]["want"]),
+                             {"DEF-thigh.L", "DEF-shin.L", "DEF-foot.L"})
+
+    def test_chain_gap_whole_body_not_treated_as_limb(self):
+        # 真实 flow_matsuri2 的整身件：高 0.95H、lat/span 小，会被细长度通道误当腿件；
+        # 必须按「整身」排除 → NO_EVIDENCE rc2，而不是拿整件均值判缺链
+        with tempfile.TemporaryDirectory() as tmp:
+            mk = self._script(tmp, _MAKE_WHOLE, "mk_whole.py")
+            b = Path(tmp) / "whole.blend"
+            self._run(tmp, mk, args=[b])
+            gap = ROOT / "chain" / "chain_gap.py"
+            _, out = self._run(tmp, gap, args=["--blend", b], expect=2)
+            self.assertIn("VERDICT NO_EVIDENCE", out)
+            self.assertIn("SKIP wholebody", out)
+            self.assertIn("整身", out)
 
     def test_chain_gap_missing_side_is_not_ok(self):
         with tempfile.TemporaryDirectory() as tmp:
