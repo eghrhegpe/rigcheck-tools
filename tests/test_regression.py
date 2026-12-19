@@ -4683,22 +4683,22 @@ class TestTripoPipelineConfig(unittest.TestCase):
     }
 
     def test_anim_table_matches_snapshot(self):
-        import tripo_pipeline as tp
+        import tripo.tripo_pipeline as tp
         self.assertEqual(tp.section("anim"), self.ANIM)
 
     def test_sym_table_matches_snapshot(self):
-        import tripo_pipeline as tp
+        import tripo.tripo_pipeline as tp
         self.assertEqual(tp.section("sym"), self.SYM)
 
     def test_legs_are_independent(self):
         """`sym` 只有 4 件（茉子没跑这一腿）——段缺 = 没跑，不是错，别把两腿的键强行对齐。"""
-        import tripo_pipeline as tp
+        import tripo.tripo_pipeline as tp
         self.assertEqual(set(tp.section("anim")), set(self.ANIM))
         self.assertEqual(set(tp.section("sym")), set(self.SYM))
         self.assertNotEqual(set(self.ANIM), set(self.SYM))
 
     def test_unknown_asset_lists_available(self):
-        import tripo_pipeline as tp
+        import tripo.tripo_pipeline as tp
         with self.assertRaises(SystemExit) as cm:
             tp.cfg("不存在的资产", "sym")
         self.assertIn("可用：", str(cm.exception))
@@ -4737,8 +4737,8 @@ class TestTripoPipelineConfig(unittest.TestCase):
         saved_argv, saved_path = sys.argv[:], sys.path[:]
         sys.path.insert(0, str(tmp))
         try:
-            for script, want in (("tripo_anim_apply.py", "congyu_tripo_angry.blend"),
-                                 ("tripo_move_to_sym.py", "stageB_sym.blend")):
+            for script, want in (("tripo/tripo_anim_apply.py", "congyu_tripo_angry.blend"),
+                                 ("tripo/tripo_move_to_sym.py", "stageB_sym.blend")):
                 sys.argv = ["blender", "--", "--asset", "千恋万花-丛雨", "--repo", str(tmp)]
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
@@ -4759,7 +4759,7 @@ class TestTripoPipelineConfig(unittest.TestCase):
             self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
             self.assertIn("tripo_pipeline", src, f"{fn} 没从数据读")
         hits = [h for h in tr.check_hardcoded_asset_name(HERE)
-                if h[0] in ("tripo_anim_apply.py", "tripo_move_to_sym.py")]
+                if h[0] in ("tripo/tripo_anim_apply.py", "tripo/tripo_move_to_sym.py")]
         self.assertEqual(hits, [])
 
 
@@ -5008,7 +5008,7 @@ class TestTargetPickPortability(unittest.TestCase):
         """config 的键改名后没跟着改 = 那件资产永远不被跑，而表里看着还在。"""
         import json
         import tempfile
-        import tripo_pipeline as tp
+        import tripo.tripo_pipeline as tp
         lib = self._lib([self._a("当前资产", ["私服"], [("私服", 1)])])
         cfg = lib / "_rigcheck" / "configs"
         cfg.mkdir(parents=True)

@@ -21,12 +21,14 @@
 （`*_tripo_animated.blend`）必须已存在——它们由 `tripo_anim_apply.py` 与
 `tripo_stageb` 链产出。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, os, sys, argparse
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import export_glb, nla_add  # noqa: E402  （导出参数/NLA 挂轨唯一实现）
 import riglib  # noqa: E402  （argv_after_dashdash 走模块名调用：from import 不绑 riglib）
-from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
+from tripo.tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
 
 # 动作帧长（用于 frame_end = max + 1；与原始脚本的 CYC 表一致）
 CYC = {"idle": 120, "walk_cycle": 60, "afraid_retarget": 63, "angry_01_retarget": 85}
@@ -45,7 +47,7 @@ def _argv():
 def main():
     a = _argv()
     cfg = _cfg(a.asset, "sym")   # 不认识的资产在数据层就报错（列出可用件）
-    repo = a.repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo = a.repo or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     asset_root = os.path.join(repo, a.asset)
     NEW_BLEND = os.path.join(asset_root, cfg["new"])
     OLD_BLEND = os.path.join(asset_root, cfg["old"])

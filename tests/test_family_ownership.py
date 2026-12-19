@@ -68,6 +68,11 @@ MOVED = {
     "cloth_bake_layers": "cloth/cloth_bake_layers.py",
     "cloth_bake_ssd": "cloth/cloth_bake_ssd.py",
     "cloth_sim": "cloth/cloth_sim.py",
+    "tripo_anim_apply": "tripo/tripo_anim_apply.py",
+    "tripo_finale": "tripo/tripo_finale.py",
+    "tripo_move_to_sym": "tripo/tripo_move_to_sym.py",
+    "tripo_pipeline": "tripo/tripo_pipeline.py",
+    "tripo_stageb": "tripo/tripo_stageb.py",
 }
 
 
@@ -88,7 +93,8 @@ def t_moved_ledger_entries_resolve():
                  "tex_probe", "tex_link", "tex_audit", "tex_normalize", "tex_render_blender",
                  "vrm_patch", "asset_contract", "asset_index", "asset_profile",
                  "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist", "viewer_serve",
-                 "cloth_bake", "cloth_bake_cluster", "cloth_bake_layers", "cloth_bake_ssd", "cloth_sim"):
+                 "cloth_bake", "cloth_bake_cluster", "cloth_bake_layers", "cloth_bake_ssd", "cloth_sim",
+                 "tripo_finale"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

@@ -14,9 +14,11 @@ rtt_tripo.py 的超集: 重定向 + 贴图回接 + 清源 action + GLB 导出 + 
   - ACTIONS 导出前清非 _retarget action（117 教训1）; use_fake_user（教训2）
   - 先存 blend 再导 GLB（su_purge 不存盘导致 blend 里残留源 action 的返工）
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, mathutils, json
 
-sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh, retarget_fbx_onto  # noqa: E402  （导出/主网格/重定向编排唯一实现）
