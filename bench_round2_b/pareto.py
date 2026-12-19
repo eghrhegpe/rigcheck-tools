@@ -79,14 +79,26 @@ def main():
     # 图 1：配对实验 墙钟 vs 倾角 / AO 黑占 / 曲率漏投
     pair_pts = [p for p in pts if p['source'] == 'pair']
     colors = {'B0': '#999999', 'B1': '#1f77b4', 'B2': '#2ca02c', 'B3': '#d62728'}
+    rec = {}
+    summ_path = os.path.join(DATA, 'pair_summary.json')
+    if os.path.exists(summ_path):
+        rec = {a: v['recommend'] for a, v in
+               json.load(open(summ_path))['per_asset'].items()}
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.6))
     for ax, metric, title in zip(axes, ['tilt_mean', 'ao_black_pct', 'curv_missed_pct'],
                                  ['法线倾角均值 (°)', 'AO 黑占比 (%)', '曲率漏投 (%)']):
         for cfg in ['B0', 'B1', 'B2', 'B3']:
-            xs = [p['wall'] for p in pair_pts if p['config'] == cfg and p['wall'] is not None]
-            ys = [p[metric] for p in pair_pts if p['config'] == cfg and p['wall'] is not None]
-            ax.scatter(xs, ys, label=cfg, color=colors[cfg], s=34, alpha=0.8)
-        ax.set_xlabel('烘焙墙钟 (s)'); ax.set_ylabel(title); ax.legend(); ax.grid(alpha=0.3)
+            sub = [p for p in pair_pts if p['config'] == cfg and p['wall'] is not None]
+            xs = [p['wall'] for p in sub]; ys = [p[metric] for p in sub]
+            ax.scatter(xs, ys, label=cfg, color=colors[cfg], s=30, alpha=0.55)
+        # 推荐点：按 pair_summary 分流结果，金色星标叠在对应配置上
+        rx, ry = [], []
+        for p in pair_pts:
+            if p['wall'] is not None and rec.get(p['asset']) == p['config']:
+                rx.append(p['wall']); ry.append(p[metric])
+        ax.scatter(rx, ry, marker='*', s=150, facecolor='#ffd21f',
+                   edgecolor='black', linewidth=0.8, label='推荐点', zorder=5)
+        ax.set_xlabel('烘焙墙钟 (s)'); ax.set_ylabel(title); ax.legend(fontsize=8); ax.grid(alpha=0.3)
         ax.set_title(f'成本–质量：{title}')
     fig.tight_layout(); fig.savefig(os.path.join(FIGS, 'pareto_pair_wall.png'), dpi=130)
     plt.close(fig)
