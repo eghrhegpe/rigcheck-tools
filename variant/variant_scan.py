@@ -20,6 +20,10 @@ part_peek / obj_diff.diff_json / glb_uv_peek 的既有读数按契约路径扫�
 2026-12-01（docs/704）：GLB 变体也进逐件体检（Tripo 智能网格纯 GLB 源）；Δ 表暂只做 OBJ 对。
 纯 Python、不开 Blender；OBJ 上万顶点时 part_peek 焊接模拟秒级，全树一轮 <1min。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 import argparse
 import itertools
 import json
@@ -28,9 +32,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
+ROOT = Path(__file__).resolve().parents[2]
 from proc_io import write_json  # noqa: E402
 
 from part import part_peek            # noqa: E402  analyze(path) -> dict
@@ -41,7 +43,7 @@ def diff_mode(ra: str, rb: str) -> str:
     return obj_diff.pair_mode(ra, rb)
 from uv import uv_peek  # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 from glb import glb_uv_peek          # noqa: E402  main(path, json_out=...)
-import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
+from variant import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
 from rigcheck_util import (duplicate_variant_scope, pair_readout_name, repo_rel,  # noqa: E402
                            reports_root, resolve, variant_readout_stem)
@@ -215,7 +217,5 @@ def main():
 
 
 if __name__ == "__main__":
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

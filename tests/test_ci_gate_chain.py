@@ -33,7 +33,7 @@ REQUIRED = [
 # push 侧闸链：12-15 一次「同步 .githooks」提交静默删掉过 geom/dep 两段，没有任何测试盯着。
 PREPUSH_REQUIRED = [
     "toollint.py", "pkgcheck", "--tier fast",
-    "geom_contract.py --check", "dep_contract.py --check",
+    "tools/gate/geom_contract.py --check", "tools/gate/dep_contract.py --check",
     "infrastructure/inventory/script_inventory.py --check-committed-catalog",
     "infrastructure/lint/dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
 ]

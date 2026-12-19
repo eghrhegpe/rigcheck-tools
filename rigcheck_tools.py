@@ -119,7 +119,7 @@ TOOLS = {
         "purpose": "注入式反证守卫：证明「注入真的发生过」——防止改错位置后测试仍绿，把空转读成反证通过"},
     "import_smoke": {"file": "infrastructure/ci/import_smoke.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "导入可达性：逐个 import 族包，区分 OK / SKIP(needs bpy) / FAIL（AST 证明不了装没装上）"},
-    "evidence_summary": {"file": "evidence_summary.py", "runner": "py", "digest": None, "entry": "raw",
+    "evidence_summary": {"file": "tools/gate/evidence_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "证据摘要五态（EXECUTED/UNPROVEN/SKIPPED/FAILED/NOT_INTEGRATED），状态由探测得出，棘轮防新增未接入"},
     "skip_audit": {"file": "skip_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "skip 债四分类（environmental/temporary/obsolete/unclassified）+ skip-until 期限 + 伪 skip 检出"},

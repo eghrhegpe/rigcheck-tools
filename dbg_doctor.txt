@@ -239,15 +239,15 @@ toollint/entry-conv：13
    …… 其余 19 条略
 toollint/docs-work-refs：39
 × 直跑件打印 ✓⚠→ 却没有 stdio 编码兜底 10 个（入口加 rigcheck_util.ensure_utf8_stdio()，见 docs/143 修复 #6）：
-   - dimension_check.py
+   - tools/gate/dimension_check.py
    - home_shot.py
    - parts_tab_check.py
    - selfint_peek.py
-   - tab_insights_check.py
+   - tools/gate/tab_insights_check.py
    - uv_hot_check.py
    - viewer_a11y_check.py
    - viewer_contract_check.py
-   - vmode_check.py
+   - tools/gate/vmode_check.py
    - vtabs_config_check.py
 toollint/stdio-guard：缺兜底 10
 · 未收编且疑似重复的脚本 1 个（只告警；R15-F4——两套实现干同一件事，收编/合并/确认留档）：

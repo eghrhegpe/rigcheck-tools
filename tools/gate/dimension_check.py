@@ -1,9 +1,15 @@
 """验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封面角标、
 参考图推测图不串台、URL 深链可复现、台账主档仍 12 项不变。
 
-用法：python _rigcheck/dimension_check.py
+用法：python _rigcheck/tools/gate/dimension_check.py
 只读浏览器交互，截图落 reports/dimension_*.png，JSON 结果打 stdout。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import asyncio
 import os, sys, time, json, argparse
 from urllib.parse import quote

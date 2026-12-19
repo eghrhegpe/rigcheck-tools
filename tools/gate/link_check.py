@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""link_check.py — 族目录搬迁后的"会真执行但路径已失效"清单（只读，不改代码）。
+"""tools/gate/link_check.py — 族目录搬迁后的"会真执行但路径已失效"清单（只读，不改代码）。
 
 为什么需要：分层改造把脚本搬进 part/ anim/ uv/ core/ hair/ head/ bone/ … 之后，
 凡是自己拼 `os.path.join(HERE, "x.py")` 的调用点都会静默指向不存在的文件——
@@ -14,10 +14,16 @@ Blender 里变成一句 `Python file ... could not be opened`。
 只报告，不自动改写：改法取决于调用方（多数应换成 `registry.find_script`）。
 
 用法：
-    python3 _rigcheck/link_check.py            # 人读
-    python3 _rigcheck/link_check.py --json     # 机读
+    python3 _rigcheck/tools/gate/link_check.py            # 人读
+    python3 _rigcheck/tools/gate/link_check.py --json     # 机读
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import glob
@@ -26,7 +32,7 @@ import os
 import re
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [_HERE]
 
 
@@ -61,7 +67,7 @@ def scan(root="."):
         if "__pycache__" in f:
             continue
         # 本工具自己的测试必须**含有**示例断链（否则测不到），扫它就是自指假阳。
-        if os.path.basename(f) == "test_link_check.py":
+        if os.path.basename(f) == "test_tools/gate/link_check.py":
             continue
         try:
             with open(f, encoding="utf-8") as fh:
@@ -116,7 +122,7 @@ def same_dir_joins(root="."):
     subs = _resolve_families(root)
     out = []
     for f in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
-        if "__pycache__" in f or os.path.basename(f) == "test_link_check.py":
+        if "__pycache__" in f or os.path.basename(f) == "test_tools/gate/link_check.py":
             continue
         try:
             with open(f, encoding="utf-8") as fh:
@@ -186,7 +192,7 @@ def arch_refs(root="."):
             tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:
             continue
-        if rel.name == "test_link_check.py":   # 本工具的测试必须含示例断链，扫它就是自指假阳
+        if rel.name == "test_tools/gate/link_check.py":   # 本工具的测试必须含示例断链，扫它就是自指假阳
             continue
         if rel.name in _TEXT_ONLY or rel.parent.name == "tests" and rel.name.startswith("test_docs_"):
             continue

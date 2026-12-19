@@ -3,11 +3,13 @@
 用法：python _rigcheck/variant_redesign_check.py [--asset <资产目录名>] [--serve-port 8205]
 只读浏览器交互，截图落 reports/variant_redesign_*.png，JSON 结果打 stdout。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import emit_json
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）

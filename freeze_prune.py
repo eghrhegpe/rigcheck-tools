@@ -44,7 +44,7 @@ def _module(name: str):
 def _check_readout():
     import toollint
     new, gone, unattributed = toollint.check_readout_fingerprints(HERE)
-    total = len(_module("readout_fp_baseline").FROZEN_FILES)
+    total = len(_module("readout.readout_fp_baseline").FROZEN_FILES)
     return total, total - len(gone), gone
 
 
@@ -65,7 +65,7 @@ def _check_scripts():
 
 # (键, baseline 文件名, 变量名, 取缺项的函数)
 LISTS = [
-    ("readout", "readout_fp_baseline.py", "FROZEN_FILES", _check_readout),
+    ("readout", "readout/readout_fp_baseline.py", "FROZEN_FILES", _check_readout),
     ("reports_root", "infrastructure/ci/reports_root_baseline.py", "FROZEN", _check_reports_root),
     ("scripts", "infrastructure/ci/scripts_root_baseline.py", "FROZEN", _check_scripts),
 ]

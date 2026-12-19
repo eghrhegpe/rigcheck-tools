@@ -377,7 +377,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
+          python main/_rigcheck/tools/gate/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::函数内 import 遮蔽模块级同名绑定（引用在 import 之前 → 必 UnboundLocalError）："
@@ -437,7 +437,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/geom_contract.py --check 2>&1 | tee /tmp/geom.log
+          python main/_rigcheck/tools/gate/geom_contract.py --check 2>&1 | tee /tmp/geom.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/geom.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -455,7 +455,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/dep_contract.py --check 2>&1 | tee /tmp/dep.log
+          python main/_rigcheck/tools/gate/dep_contract.py --check 2>&1 | tee /tmp/dep.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/dep.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
@@ -506,7 +506,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/evidence_summary.py --check 2>&1 | tee /tmp/ev.log
+          python main/_rigcheck/tools/gate/evidence_summary.py --check 2>&1 | tee /tmp/ev.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/ev.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done

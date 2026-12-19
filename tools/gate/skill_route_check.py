@@ -3,9 +3,15 @@
 """skill_route_check：检查阶段卡的入口路由是否完整、链接是否失效、硬闸是否齐全、
 以及关键话术边界是否还在（重写 SKILL.md 后防止漏条）。
 
-用法：python _rigcheck/skill_route_check.py .agents/skills/3d-asset-pipeline
+用法：python _rigcheck/tools/gate/skill_route_check.py .agents/skills/3d-asset-pipeline
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os
 import re
 import sys
@@ -72,7 +78,7 @@ def check(skill_dir):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        print("用法：python _rigcheck/skill_route_check.py <skill目录>")
+        print("用法：python _rigcheck/tools/gate/skill_route_check.py <skill目录>")
         return 2
     r = check(argv[0])
     print("skill_route_check: %s（问题 %d / 提醒 %d）" % ("OK" if r["ok"] else "FAIL", len(r["issues"]), len(r["warnings"])))

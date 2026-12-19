@@ -343,7 +343,7 @@
    "kind": "test",
    "loc": 72
   },
-  "hits_audit.py": {
+  "tools/gate/hits_audit.py": {
    "kind": "test",
    "loc": 199
   }

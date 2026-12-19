@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""repair_run.py — 修复执行器：真的跑一轮、重新判、写教训。
+"""tools/gate/repair_run.py — 修复执行器：真的跑一轮、重新判、写教训。
 
 路由器（repair_router）只回答「下一步试哪条」，本层回答「试完到底有没有变好」。
 两条判词、一个执行器都从外面注入，所以这层不依赖 Blender、可纯函数测：
@@ -8,12 +8,18 @@
         judge()      → skirt_eval 形状的判词 {"cards":[{name,state}...]}
         execute()    → 跑这条 route（子进程/bpy/任何东西），返回 {"rc": int, ...}
 
-三条底线（tests/test_repair_run.py 钉住）：
+三条底线（tests/test_tools/gate/repair_run.py 钉住）：
     1) 只有判词全绿才叫 repaired：rc=0、工具说自己成功，都不算。
     2) 轮数到顶即停（默认取路由表的 max_rounds=4），失败资产不许留作交付。
     3) 执行 rc≠0 如实记 fail——吞掉就等于把「没跑起来」记成「修过了」。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture, py_argv  # noqa: E402
@@ -131,7 +137,7 @@ def bpy_executor(tool_root=None, python="/home/user/bpyenv/bin/python", timeout=
     所以 argv 由 route.action.argv 提供，执行器只做 {blend}/{asset} 替换。
     """
     import subprocess
-    root = Path(tool_root or Path(__file__).resolve().parent)
+    root = Path(tool_root or Path(__file__).resolve().parents[2])
 
     def execute(route, asset):
         act = route.get("action") or {}
@@ -160,7 +166,7 @@ def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
     工具不存在 → rc=3（不是 0），否则等于把「没跑」记成「修过」。
     """
     import subprocess, sys
-    root = Path(tool_root or Path(__file__).resolve().parent)
+    root = Path(tool_root or Path(__file__).resolve().parents[2])
     extra = list(extra_args or [])
 
     def execute(route, asset):
@@ -179,16 +185,16 @@ def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
 def main(argv=None) -> int:
     """CLI 只做 dry-run 说明：真正的执行器要按工件接（blender/python 各不同）。
 
-    `python3 repair_run.py skirt.drag` → 打印这条签名会走哪条 route、为什么。
+    `python3 tools/gate/repair_run.py skirt.drag` → 打印这条签名会走哪条 route、为什么。
     """
     import argparse, json
-    ap = argparse.ArgumentParser(prog="repair_run.py", description="修复执行器（dry-run）")
+    ap = argparse.ArgumentParser(prog="tools/gate/repair_run.py", description="修复执行器（dry-run）")
     ap.add_argument("signature", nargs="?")
     ap.add_argument("--lessons", default="")
     a = ap.parse_args(argv)
     if not a.signature:
         print("用法：repair_run.repair(asset, judge, execute, lessons_path=...)；"
-              "CLI 仅用于看路由：python3 repair_run.py skirt.drag")
+              "CLI 仅用于看路由：python3 tools/gate/repair_run.py skirt.drag")
         return 2
     les = router.lessons(a.lessons) if a.lessons else []
     print(json.dumps(router.plan(a.signature, lessons=les), ensure_ascii=False, indent=2))

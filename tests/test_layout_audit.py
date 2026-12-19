@@ -1,4 +1,4 @@
-"""test_layout_audit.py — 资产区结构摸底判据的期望值回归（纯 stdlib，2026-12-03）。
+"""test_tools/gate/layout_audit.py — 资产区结构摸底判据的期望值回归（纯 stdlib，2026-12-03）。
 
 盯两件事，判据错的方向各对应一件：
 

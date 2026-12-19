@@ -1,4 +1,4 @@
-"""verdict_audit.py — 首屏判定 `_verdict()` 的出口体检：哪条 return 真的会被走到
+"""tools/gate/verdict_audit.py — 首屏判定 `_verdict()` 的出口体检：哪条 return 真的会被走到
 
 为什么存在：整个仓库最后只有 `status_scan._verdict()` 一个函数，把一堆 check 压成一个
 人读的标签（PASS / SPLIT_BLOCKED / S3_PASS…）。它里面十来个 `return` 就是「判决书」的
@@ -20,6 +20,12 @@
 只读：不开 Blender、不改任何资产、不重算读数。体检件只报不红（同 discrim_power）。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import ast
@@ -29,7 +35,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 REPORTS = HERE / "reports"
 

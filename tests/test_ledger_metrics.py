@@ -458,7 +458,7 @@ class VariantReadoutNaming(unittest.TestCase):
                     (p / f"{n}.obj").write_text(obj, encoding="utf-8")
             rec = {"dir": "角色", "files": {}, "model_dirs": [
                 {"dir": d, "objs": ["v1/a.obj", "v2/b.obj"], "glbs": []} for d in dirs]}
-            import variant_scan
+            from variant import variant_scan
             r = variant_scan.scan_asset(root, rec, force=True, no_diff=False)
             self.assertEqual((r["parts"], r["diffs"]), (4, 2))
             pdir = root / "_rigcheck" / "reports" / "part" / "角色"
@@ -483,7 +483,7 @@ class VariantReadoutNaming(unittest.TestCase):
                 (p / "x.obj").write_text(obj, encoding="utf-8")
             rec = {"dir": "角色", "files": {}, "model_dirs": [
                 {"dir": md, "objs": ["v1/x.obj", "v2/x.obj"], "glbs": []}]}
-            import variant_scan
+            from variant import variant_scan
             r = variant_scan.scan_asset(root, rec, force=True, no_diff=False)
             self.assertEqual((r["parts"], r["diffs"]), (2, 1))
             pdir = root / "_rigcheck" / "reports" / "part" / "角色"

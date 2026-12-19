@@ -14,6 +14,12 @@
 
 纯字典运算，不依赖 bpy，便于单测；bpy 适配在文件末尾、按需导入。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 RIG_NOISE_PROPS = {"rig_id", "rig_ui"}   # 重生成必然变，不计入漂移
 

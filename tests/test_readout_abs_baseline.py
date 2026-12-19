@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 ROOT = os.path.dirname(HERE)
 
-import readout_abs_baseline as rab
+from readout import readout_abs_baseline as rab
 
 fails = []
 for rel, reason in rab.FROZEN.items():

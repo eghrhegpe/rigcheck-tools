@@ -1,9 +1,7 @@
 # -*- coding: utf-8 -*-
 import os, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import skill_route_check as SC
-
-
+from tools.gate import skill_route_check as SC
 def _make_skill(break_gate=False, break_link=False):
     d = tempfile.mkdtemp(prefix="skill_")
     ref = os.path.join(d, "references"); os.makedirs(ref)

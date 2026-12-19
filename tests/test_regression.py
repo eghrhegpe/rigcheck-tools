@@ -1513,7 +1513,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F20：uv_islands_of 必须判 src_sha，不只是 tool_rev ----
     def test_uv_islands_of_checks_src_sha_not_only_tool_rev(self):
-        import variant_select
+        from variant import variant_select
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             udir = root / "reports" / "uv" / "a"
@@ -1620,7 +1620,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F61：同 stem 双格式（v1.obj+v1.glb）读数名必须带格式标记，不互相覆盖 ----
     def test_same_stem_obj_and_glb_get_distinct_readout_stems(self):
-        import variant_scan
+        from variant import variant_scan
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srcdir = root / "src"
@@ -4463,7 +4463,7 @@ class TestOutfitLiteralFree(unittest.TestCase):
     """
 
     LITERALS = ("\u548c\u670d", "\u6821\u670d", "\u5c45\u5bb6\u670d", "\u795e\u5200\u670d")  # 和服/校服/居家服/神刀服
-    FILES = ("dimension_check.py", "render_registry_check.py")
+    FILES = ("tools/gate/dimension_check.py", "render_registry_check.py")
 
     def test_no_hardcoded_outfit_literal_in_code(self):
         import io, tokenize
@@ -4828,15 +4828,15 @@ class TestCheckDefaultsDerived(unittest.TestCase):
 
     LEGACY = {
         "parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
-        "v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "tools/gate/v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "variant_selection_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
-        "tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
-        "vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/gate/tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/gate/vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "viewer_a11y_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "viewer_contract_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "variant_redesign_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
-        "dimension_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/gate/dimension_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
     }
 
     def _fixture(self):

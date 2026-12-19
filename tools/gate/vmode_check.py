@@ -1,8 +1,14 @@
 """验证变体页 3D 诊断模式（162）：五种单选着色、动态图例/指导栏、点件联动分件预期。
 
-用法：python _rigcheck/vmode_check.py [--asset <资产目录名>] [--serve-port 9000]
+用法：python _rigcheck/tools/gate/vmode_check.py [--asset <资产目录名>] [--serve-port 9000]
 只读浏览器交互，截图落 _rigcheck/reports/vmode_*.png，结果 JSON 打 stdout。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote

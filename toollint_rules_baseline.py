@@ -25,8 +25,8 @@ STOCK = {
         "manifest.py": 1,
         "status_scan.py": 1,
         "test_deliver_rc.py": 5,
-        "v3d_check.py": 4,
-        "vmode_check.py": 12,
+        "tools/gate/v3d_check.py": 4,
+        "tools/gate/vmode_check.py": 12,
     },
     # 规则 24（R43-F5）：`except Exception/BaseException`（或裸 except）后仅 pass/continue 的
     # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。
@@ -44,7 +44,7 @@ STOCK = {
         "home_shot.py": 1,
         "shot/shot_hot_sidecar_backfill.py": 1,
         "intake_watch.py": 1,
-        "layout_audit.py": 1,
+        "tools/gate/layout_audit.py": 1,
         "long_shell_chain.py": 1,
         "normalize_views.py": 1,
         "ref_audit.py": 1,
@@ -60,7 +60,7 @@ STOCK = {
         "tools/viewer/turntable_render.py": 1,
         "uv_conncomp_probe.py": 1,
         "tools/uv/uvmap_backfill.py": 1,
-        "variant_select.py": 1,
+        "variant/variant_select.py": 1,
         "viewer/viewer_serve.py": 11,
     },
     # 规则 25（2026-12-09，R44）：判词横幅首字面量不在台账 digest 里 —— `run.py` 的 keep

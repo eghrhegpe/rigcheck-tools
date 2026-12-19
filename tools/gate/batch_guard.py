@@ -12,6 +12,12 @@ action，然后**原样save**——5 件动画件被存成了静音。事后靠�
     ok, changes = guard(old, new, allow=("frame",))
     assert ok, changes
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 POSE_EPS = 1e-5
 

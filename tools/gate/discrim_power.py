@@ -1,4 +1,4 @@
-"""discrim_power.py — 判据判别力体检：数「这条判据在真读数里到底分不分得开」
+"""tools/gate/discrim_power.py — 判据判别力体检：数「这条判据在真读数里到底分不分得开」
 
 为什么存在：docs/738 只给了「形变闸门 8/8 全红、零区分力」一个断言，没有可复算的度量，
 也没覆盖别的判据族。本件把 `reports/` 里已落盘的判据结果当样本，对每条判据算三件事：
@@ -15,6 +15,12 @@
     python _rigcheck/run.py raw discrim_power -- --write
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import json
@@ -22,7 +28,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 REPORTS = HERE / "reports"
 

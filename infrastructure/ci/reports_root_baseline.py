@@ -74,7 +74,7 @@ FROZEN = frozenset(
     #   script_snapshot.json  ← _rigcheck/_b4old_script_snapshot.py, _rigcheck/ledger_appended.py, _rigcheck/probe_verdict_batch2.py
     #   script_unify.json  ← _rigcheck/dupfunc_scan.py, _rigcheck/ledger_appended.py, _rigcheck/script_audit.py
     #   shadow.json  ← _rigcheck/shot_shadow.py
-    #   shot_spec_hits.jsonl  ← _rigcheck/hits_audit.py, _rigcheck/shot.py
+    #   shot_spec_hits.jsonl  ← _rigcheck/tools/gate/hits_audit.py, _rigcheck/shot.py
     #   testrun_baseline.json  ← _rigcheck/testrun.py
     #   unify_audit.json  ← _rigcheck/_b4old_script_snapshot.py, _rigcheck/script_snapshot.py, _rigcheck/tools/rig/unify.py
     #   verdict_apply.json  ← _rigcheck/tools/rig/verdict_plan.py
@@ -119,9 +119,9 @@ RUNTIME_OUT = frozenset({
     "parts_tab_legacy.png",       # parts_tab.py --out
     "parts_tab_parts.png",        # parts_tab.py --out
     "uv_hot.png",                 # uv_hot_check.py（R38-F2 已记）
-    "v3d_check.png",              # v3d_check.py --out
+    "v3d_check.png",              # tools/gate/v3d_check.py --out
     "variant_selection_fail.png", # variant_selection_check.py
-    "vmode_flags.png",            # vmode_check.py
-    "vmode_link.png",             # vmode_check.py
+    "vmode_flags.png",            # tools/gate/vmode_check.py
+    "vmode_link.png",             # tools/gate/vmode_check.py
     "vtabs_config_check.json",    # vtabs_config_check.py（R38-F2 已记）
 })

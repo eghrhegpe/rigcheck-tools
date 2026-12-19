@@ -140,7 +140,7 @@ def apply(T):
 
     # —— 纯几何合同（2026-12-15，docs/909 第二轮 level 1）——
     T["geom_contract"] = {
-        "file": "geom_contract.py", "runner": "python", "digest": ("7/7", "夹具 "),
+        "file": "tools/gate/geom_contract.py", "runner": "python", "digest": ("7/7", "夹具 "),
         "doc": "docs/909",
         "what": "纯几何合同：非流形/退化面/超阈折边/拉伸 p95/包围盒合同，含 7 个已知缺陷夹具",
         "purpose": "把几何判据本身钉住（不依赖 bpy、不读真实资产），先证明判得对再谈判资产",
@@ -161,7 +161,7 @@ def apply(T):
     }
     # —— 读数旁挂元数据协议（2026-12-14，Expand 期）——
     T["dep_contract"] = {
-        "file": "dep_contract.py", "runner": "python", "digest": ("LEGACY 5", "读数 "),
+        "file": "tools/gate/dep_contract.py", "runner": "python", "digest": ("LEGACY 5", "读数 "),
         "doc": "docs/909",
         "what": "读数契约闸：dep_*.json 必须带同指纹 meta（data_sha256 + rest/edge + stat/unit/sample）",
         "purpose": "让「两次读数同一口径」可机器证明；历史件走精确白名单，脱钩/伪造/中断一律判红",
@@ -517,7 +517,7 @@ def apply(T):
         "entry": None,
         "purpose": "PART 特征语义量对拍：11 条带真值攻击（尺度/侧别/退化输入），红=找到漏洞"}
 
-    T["link_check"] = {"file": "link_check.py", "runner": "py", "digest": None,
+    T["link_check"] = {"file": "tools/gate/link_check.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "族目录搬迁后'会真执行但路径已失效'的调用点清单（只读；判据三条，排除同目录/已走 find_script/夹具字符串）"}
 
@@ -741,11 +741,11 @@ def apply(T):
                           "digest": ("IK_ACCEPT", "IK_SKIP"), "entry": None,
                           "what": "IK 交付验收四条（跟手/拉伸/闭合/对称），输出双侧结论 res[both]","purpose": "按「IK 交付验收目标」四条量一次临时 2 骨 IK（不写回文件）。"}
 
-    T["discrim_power"] = {"file": "discrim_power.py", "runner": "py", "digest": None,
+    T["discrim_power"] = {"file": "tools/gate/discrim_power.py", "runner": "py", "digest": None,
                               "entry": "raw",
                               "purpose": "判据判别力：命中率/饱和/结构死字段（哪条判据真能分辨两件资产）"}
 
-    T["verdict_audit"] = {"file": "verdict_audit.py", "runner": "py", "digest": None,
+    T["verdict_audit"] = {"file": "tools/gate/verdict_audit.py", "runner": "py", "digest": None,
                               "entry": "raw",
                               "purpose": "首屏判定出口体检：每条 return 有没有真读数/网格反例，同标签几条来路"}
 
@@ -1274,7 +1274,7 @@ def apply(T):
     # 全部纯 Python（不碰 bpy），无 run.py 子命令：lib 层，由判据/执行器直接 import。
     T["repair_router"] = {"file": "repair_router.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "判据签名 → 下一步动作：route 表、按族拉黑、learned 优先、轮数封顶；只决策不执行"}
-    T["repair_run"] = {"file": "repair_run.py", "runner": "py", "digest": None, "entry": None,
+    T["repair_run"] = {"file": "tools/gate/repair_run.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "修复执行器：跑一轮→重判→记 lessons；bpy_executor 按 {blend} 开档跑脚本，rc≠0 记 fail"}
     T["judge_tiers"] = {"file": "judge_tiers.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "判词成本分级：轻判常态/重判按需/证据 JSON 指纹缓存；UNKNOWN 不算绿"}

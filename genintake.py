@@ -498,7 +498,7 @@ def run(a) -> int:
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
     import status_scan
-    import variant_scan
+    from variant import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"
     # 临时根（测试夹具 / 一次性试跑）不写共享账：做一次 intake 就把 /tmp 的树写进

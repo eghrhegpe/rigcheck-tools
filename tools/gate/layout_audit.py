@@ -1,4 +1,4 @@
-"""layout_audit.py — 资产区结构摸底（只读，纯 stdlib，不依赖 Blender）。
+"""tools/gate/layout_audit.py — 资产区结构摸底（只读，纯 stdlib，不依赖 Blender）。
 
 存在理由：`status` 判的是「这个资产做到哪一步」，此件判的是「这棵树长得对不对」。
 两者的失败方式不同——结构歪了 status 往往还是绿的（指针能解析、文件都在），
@@ -30,11 +30,17 @@ code 稳定、可 `--json` 落地，供 skill 或脚本推导改名 / 搬迁计�
 这是推断而非掩盖，落在 json 的 `inferred_outfit` 里可核。
 
 用法（**在工具仓内跑**，槽位名来自 slots.py 单一事实源，不自己写字面量）：
-    python _rigcheck\\layout_audit.py D:\\GameDev\\assets-3d-model
-    python _rigcheck\\layout_audit.py <根> --json out.json
+    python _rigcheck\\tools/gate/layout_audit.py D:\\GameDev\\assets-3d-model
+    python _rigcheck\\tools/gate/layout_audit.py <根> --json out.json
 退出码：0 无硬问题（可能有提醒）；1 有 A/B/C/E 级结构硬问题。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402

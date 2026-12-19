@@ -9,9 +9,6 @@
   "asset/asset_precheck.py": [
    86
   ],
-  "tools/gate/assets_purity_gate.py": [
-   150
-  ],
   "bind/bind_flow.py": [
    166
   ],
@@ -32,10 +29,10 @@
    195
   ],
   "eye/eye_island_probe.py": [
-   201
+   203
   ],
   "eye/eye_ruler.py": [
-   168
+   169
   ],
   "flowcheck.py": [
    261
@@ -87,8 +84,14 @@
   "shot/shot_ssim.py": [
    149
   ],
+  "tools/gate/assets_purity_gate.py": [
+   150
+  ],
   "tools/gate/semantic_bind_audit.py": [
    31
+  ],
+  "tools/gate/vmode_check.py": [
+   126
   ],
   "tools/uv/postbind_suite.py": [
    71
@@ -100,9 +103,6 @@
   ],
   "uv/uv_verdict.py": [
    178
-  ],
-  "vmode_check.py": [
-   120
   ],
   "weight/weight_geodesic_bind.py": [
    388

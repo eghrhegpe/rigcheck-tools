@@ -29,7 +29,7 @@ TOOL = HERE.parent
 if str(TOOL) not in sys.path:
     sys.path.insert(0, str(TOOL))
 
-import variant_select as V                      # noqa: E402
+from variant import variant_select as V                      # noqa: E402
 from rigcheck_util import sha256_of             # noqa: E402
 
 ASSET = "测试资产"

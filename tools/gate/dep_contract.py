@@ -12,11 +12,17 @@
     于是只能靠人肉在文档里写 INCOMPARABLE。协议进闸之后，脱钩与伪造会自己红。
 
 用法：
-    python3 dep_contract.py --check                 # 默认根 = 工具仓
-    python3 dep_contract.py --check --root /path    # 判别的树
-    python3 dep_contract.py --json                  # 机读
+    python3 tools/gate/dep_contract.py --check                 # 默认根 = 工具仓
+    python3 tools/gate/dep_contract.py --check --root /path    # 判别的树
+    python3 tools/gate/dep_contract.py --json                  # 机读
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, run_capture, git_argv  # noqa: E402
@@ -27,7 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 
 import dep_meta as D  # noqa: E402

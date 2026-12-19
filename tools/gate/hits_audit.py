@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""hits_audit.py — 计数口径的机械自证（不靠人读文档）
+"""tools/gate/hits_audit.py — 计数口径的机械自证（不靠人读文档）
 
 同一列（covered）两次出现「定义 ≠ 想证明的事实」：先被 grid 卡死、再被 legacy 灌满。
 靠人工逐条推理太慢。这里把「谁能写、写时带不带路径证据、读时信不信自称」全部枚举成断言。
@@ -26,6 +26,12 @@ A7 计数等式：审计**独立重算**各桶（covered/partial/legacy/bare/unm
 自带负向样本（--selftest）：干净台账 PASS 只证明「没坏」，不证明「能抓坏」。三条 fixture
 分别构造 A4/A2/A1 的脏样本，审计必须报 FAIL —— 否则审计本身就是装饰。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse
 import json
 import os
@@ -34,7 +40,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402

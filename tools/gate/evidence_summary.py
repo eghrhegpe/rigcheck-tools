@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""evidence_summary.py — 「CI 绿」到底证明了什么：五态证据摘要（2026-12-13）。
+"""tools/gate/evidence_summary.py — 「CI 绿」到底证明了什么：五态证据摘要（2026-12-13）。
 
 为什么要有：CI run 49069801823 全绿，但同一时刻仓库里仍有 29 条规则没有负控、
 skip_audit 没接流水线、action_gate 没做生命周期验收、Blender 侧只在本机跑过。
@@ -19,12 +19,18 @@ skip_audit 没接流水线、action_gate 没做生命周期验收、Blender 侧�
   · 棘轮：NOT_INTEGRATED / UNPROVEN 的条数不得高于基线（baselines/evidence.json）
 
 用法：
-  python3 evidence_summary.py            # 人读
-  python3 evidence_summary.py --json     # 机读
-  python3 evidence_summary.py --check    # 超出基线 → rc=1（CI 用）
-  python3 evidence_summary.py --write    # 冻结当前读数（新增未接入会被拦）
+  python3 tools/gate/evidence_summary.py            # 人读
+  python3 tools/gate/evidence_summary.py --json     # 机读
+  python3 tools/gate/evidence_summary.py --check    # 超出基线 → rc=1（CI 用）
+  python3 tools/gate/evidence_summary.py --write    # 冻结当前读数（新增未接入会被拦）
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
@@ -36,7 +42,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 CI_YML = HERE / ".github" / "workflows" / "ci.yml"
 BASE = HERE / "baselines" / "evidence.json"

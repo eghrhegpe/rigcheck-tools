@@ -344,7 +344,7 @@ class HitsAudit(unittest.TestCase):
 
     def test_audit_script_passes(self):
         import os, subprocess, sys
-        r = subprocess.run([sys.executable, "hits_audit.py", "--quiet"],
+        r = subprocess.run([sys.executable, "tools/gate/hits_audit.py", "--quiet"],
                            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:] + (r.stderr or "")[-300:])
@@ -352,7 +352,7 @@ class HitsAudit(unittest.TestCase):
     def test_audit_selftest_catches_dirty_samples(self):
         """审计脚本自己也要有负向样本：永远 PASS 的审计 = 装饰。"""
         import os, subprocess, sys
-        r = subprocess.run([sys.executable, "hits_audit.py", "--selftest"],
+        r = subprocess.run([sys.executable, "tools/gate/hits_audit.py", "--selftest"],
                            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:])

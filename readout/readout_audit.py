@@ -24,8 +24,9 @@ limits / playback / silhouette / part_sweep index / suite），字段名与单�
 退出码：0 全过；1 有违规（`--strict` 时 WARN 也算违规）。
 """
 from __future__ import annotations
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
 
 import json
@@ -38,7 +39,6 @@ def _stdio_guard():
     """直跑时统一 utf-8（docs/143 修复 #6）；作为库被 import 时不动 stdio。"""
     if __name__ != "__main__":
         return
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
 

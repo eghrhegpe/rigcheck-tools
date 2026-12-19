@@ -48,7 +48,7 @@ src = (Path(__file__).resolve().parent.parent / "status_scan.py").read_text(enco
 for name in ("final_texture_source", "GEN_PTR_STALE"):
     if name not in src:
         FAIL.append(f"源码缺 {name}")
-vs = (Path(__file__).resolve().parent.parent / "variant_select.py").read_text(encoding="utf-8")
+vs = (Path(__file__).resolve().parent.parent / "variant" / "variant_select.py").read_text(encoding="utf-8")
 if 'gen = f.get("gen_obj") or f.get("gen_fbx")' not in vs:
     FAIL.append("variant_select 未把 gen_obj 放在 gen_fbx 前")
 

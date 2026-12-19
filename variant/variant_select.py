@@ -22,15 +22,17 @@
 - **同读数簇 `dup_n`/`dup_of`**（docs/720 §三）：同批里 `-uv / -2K / _副本 / 带动作` 这类派生件与本版
   排序键全等，会占掉多个名次；#1 有簇时写进 `warn`，说明「并列由文件名字典序决出」。不删条目。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 import argparse
 import json
 import os
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
+ROOT = Path(__file__).resolve().parents[2]
 from proc_io import write_json, read_json  # noqa: E402
 
 from rigcheck_util import (duplicate_variant_scope, reports_root, resolve, sha256_of,  # noqa: E402

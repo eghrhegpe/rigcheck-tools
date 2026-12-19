@@ -1,4 +1,4 @@
-"""shadow_import_gate.py — 函数内 import 不得遮蔽模块级同名绑定（防 UnboundLocalError）。
+"""tools/gate/shadow_import_gate.py — 函数内 import 不得遮蔽模块级同名绑定（防 UnboundLocalError）。
 
 为什么要有：`viewer_serve.py` 的 do_GET 里两次写过 `from urllib.parse import parse_qs`。
 函数内 import 让 parse_qs 变成**该函数的局部名**；同函数里在 import 之前的调用
@@ -21,11 +21,17 @@
   · 名字只在本函数导入、模块顶层没有（真正的惰性导入）
 
 用法：
-  python3 shadow_import_gate.py            # 人读
-  python3 shadow_import_gate.py --check    # 有命中 → rc=1（CI 用）
-  python3 shadow_import_gate.py --json
+  python3 tools/gate/shadow_import_gate.py            # 人读
+  python3 tools/gate/shadow_import_gate.py --check    # 有命中 → rc=1（CI 用）
+  python3 tools/gate/shadow_import_gate.py --json
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import ast
@@ -33,7 +39,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {"archive", ".work", "node_modules", "testdata", "reports", "vendor"}
 
 

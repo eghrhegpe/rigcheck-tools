@@ -15,7 +15,7 @@
     },
     "G3": {
       "title": "执行器 + 判词源（bpy 接线 / 分级 / 阈值无关）",
-      "files": ["repair_run.py", "judge_tiers.py", "judge_sources.py", "weight_report.py"],
+      "files": ["tools/gate/repair_run.py", "judge_tiers.py", "judge_sources.py", "weight_report.py"],
       "evidence": "cc9e6ef",
       "tests": ["python3", "-m", "unittest", "tests.test_repair_run", "tests.test_judge_sources", "tests.test_judge_tiers", "tests.test_judge_sources_gate"]
     },

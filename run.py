@@ -3439,12 +3439,12 @@ CHECKS = {
     "arp-patch":          ("arp_headless_patch.py", False, True),
     "normalize-paths":    ("normalize_asset_paths.py", False, True),
     "parts-tab":          ("parts_tab_check.py", True, False),
-    "dimension":          ("dimension_check.py", True, False),
+    "dimension":          ("tools/gate/dimension_check.py", True, False),
     "vtabs-config":       ("vtabs_config_check.py", True, False),
     "render-registry":    ("render_registry_check.py", True, False),
-    "tab-insights":       ("tab_insights_check.py", True, False),
-    "variant-selection":  ("variant_selection_check.py", True, False),
-    "variant-redesign":   ("variant_redesign_check.py", True, False),
+    "tab-insights":       ("tools/gate/tab_insights_check.py", True, False),
+    "variant-selection":  ("variant/variant_selection_check.py", True, False),
+    "variant-redesign":   ("variant/variant_redesign_check.py", True, False),
     "status-schema":      ("status_schema.py", False, False),
 }
 

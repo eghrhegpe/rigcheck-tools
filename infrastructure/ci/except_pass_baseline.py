@@ -31,7 +31,7 @@ FROZEN = {
     'hair_motion_shot.py': 1,
     'home_shot.py': 1,
     'jobs.py': 1,
-    'layout_audit.py': 2,
+    'tools/gate/layout_audit.py': 2,
     'rig/rig_leg_halo.py': 1,
     'long_shell_chain.py': 1,
     'manifest.py': 2,

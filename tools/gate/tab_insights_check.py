@@ -1,9 +1,15 @@
 """验证 167 三项「补进现有 tab」的运行时行为：预算汇总 / 跨关节跨度预警 / 边界边色阶。
 
-用法：python _rigcheck/tab_insights_check.py [--asset <资产目录名>]
+用法：python _rigcheck/tools/gate/tab_insights_check.py [--asset <资产目录名>]
 只读浏览器交互，截图落 _rigcheck/reports/tab_insights.png，结果 JSON 打 stdout。
 12-04：预算归类到概览页「读数摘要」——A/B 在概览页验，C/D/E 回变体页。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote

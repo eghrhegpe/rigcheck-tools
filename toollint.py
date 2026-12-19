@@ -2417,7 +2417,7 @@ def check_readout_fingerprints(here: Path):
     """
     import fnmatch
     import json as _json
-    import readout_fp_baseline as fpb
+    from readout import readout_fp_baseline as fpb
     rep = here / "reports"
     if not rep.is_dir():
         return None
@@ -3001,7 +3001,7 @@ def run(root: Path, here: Path) -> int:
     # 证据类豁免（readout_abs_baseline）：日志原文 / 台账叙述里的绝对路径不可相对化，
     # 名单内算存量、名单外算新增；名单里已消失的条目点名要求删掉（不留死名单）。
     try:
-        import readout_abs_baseline as rab
+        from readout import readout_abs_baseline as rab
         frozen = set(rab.FROZEN)
     except ImportError:
         frozen = set()

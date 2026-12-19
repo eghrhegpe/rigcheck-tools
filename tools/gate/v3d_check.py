@@ -1,8 +1,14 @@
 """验证「变体页就地 3D」：点白模变体的 🧊 3D 不跳页、自动勾 S1 图层、切回形变页归还 DOM。
 
-用法：python _rigcheck/v3d_check.py [--asset <资产目录名>] [--out reports/v3d_check.png]
+用法：python _rigcheck/tools/gate/v3d_check.py [--asset <资产目录名>] [--out reports/v3d_check.png]
 只读浏览器交互，不改交付件；结果以 JSON 打到 stdout。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote

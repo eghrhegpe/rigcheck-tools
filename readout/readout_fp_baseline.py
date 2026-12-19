@@ -11,6 +11,10 @@
     重跑/补指纹后随手从名单删掉。
 """
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 # 单文件白名单（逐件列，同样只减不增）。规则 16 只管【逐件实读数】四域：
 # parts / _diff_* / uv / defect（+texture/g1gate 前瞻）；聚合台账（selection/provenance/critique）
 # 与点云料（three/selfint/deform/根级散件/legacy）不在此域。

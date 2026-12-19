@@ -42,7 +42,7 @@ CORE = [
     ("chain_bones", "chain_bones.py", "blender", "建挂件链（--parent-auto/--expect-seg）"),
     ("chain_parent_audit", "chain_parent_audit.py", "blender", "父表断言 + 分叉脉冲（--tags 派生）"),
     ("runtime_swing", "runtime_swing.mjs", "node", "spring 逐帧甩测（轴×链×帧）"),
-    ("runtime_accept", "runtime_accept.py", "py", "甩测判词派生（run/table）"),
+    ("runtime_accept", "tools/gate/runtime_accept.py", "py", "甩测判词派生（run/table）"),
     ("ref_static_check", "ref_static_check.py", "blender", "参照静止位对齐"),
     ("pose_transfer", "pose_transfer.py", "blender", "参照姿态增量传递（dump/apply）"),
     ("weight_influence_audit", "weight_influence_audit.py", "blender", "影响数分布（只数骨）"),

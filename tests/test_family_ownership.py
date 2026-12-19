@@ -79,6 +79,13 @@ MOVED = {
     "eye_diag_draw": "eye/eye_diag_draw.py",
     "eye_island_probe": "eye/eye_island_probe.py",
     "eye_ruler": "eye/eye_ruler.py",
+    "readout_abs_baseline": "readout/readout_abs_baseline.py",
+    "readout_audit": "readout/readout_audit.py",
+    "readout_fp_baseline": "readout/readout_fp_baseline.py",
+    "variant_redesign_check": "variant/variant_redesign_check.py",
+    "variant_scan": "variant/variant_scan.py",
+    "variant_selection_check": "variant/variant_selection_check.py",
+    "variant_select": "variant/variant_select.py",
 }
 
 
@@ -101,7 +108,8 @@ def t_moved_ledger_entries_resolve():
                  "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist", "viewer_serve",
                  "cloth_bake", "cloth_bake_cluster", "cloth_bake_layers", "cloth_bake_ssd", "cloth_sim",
                  "tripo_finale",
-                 "eye_island_probe", "eyediag", "eyediag_cover", "eyediag_draw", "eye_ruler"):
+                 "eye_island_probe", "eyediag", "eyediag_cover", "eyediag_draw", "eye_ruler",
+                 "variant_redesign_check", "variant_selection_check"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

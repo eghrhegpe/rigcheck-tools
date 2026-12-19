@@ -68,7 +68,7 @@ class T1_单源指向工具仓(unittest.TestCase):
         主仓根恰好对、资产根/成品根静默读空（magnitude 实测 44→0）。
         """
         offenders = []
-        consumers = ("status_scan.py", "variant_scan.py", "variant_select.py",
+        consumers = ("status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
                      "docs_lint.py", "toollint.py", "critique_log.py",
                      "dead_evidence_report.py", "docgen.py", "magnitude.py")
         for name in consumers:
@@ -135,8 +135,8 @@ class T4_variant读数不随资产根漂(unittest.TestCase):
     """variant_scan/select 的 root 是资产根；parts/uv/selection 只落工具仓的报告根。"""
 
     def test_variant_readouts_land_in_tool_root_for_both_asset_roots(self):
-        import variant_scan
-        import variant_select
+        from variant import variant_scan
+        from variant import variant_select
         obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
