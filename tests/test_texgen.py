@@ -1,0 +1,287 @@
+# -*- coding: utf-8 -*-
+"""test_texgen.py — 贴图生成统筹族（texgen_plan / texgen_brief / texgen_check）。
+
+覆盖:
+- 路线选择：可用 UV / 零 UV / UV 岛 >200 / 缺参考图 / 已有完整贴图 / AI 程序化 vs 贴图；
+- 规划器输入读数复用 uv_peek（OBJ）、glb_texture_peek（GLB）；
+- 任务书含四阶段（阶段 0 先分析等确认）、7.5 成、2K、不改拓扑/UV 红线；
+- 验收闸：GLB/OBJ 的 pass / fail / conditional pass 与末行 RESULT。
+"""
+from __future__ import annotations
+
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+
+from texgen import texgen_brief, texgen_check, texgen_plan, texgen_routes  # noqa: E402
+
+PLAN = HERE / "texgen" / "texgen_plan.py"
+BRIEF = HERE / "texgen" / "texgen_brief.py"
+CHECK = HERE / "texgen" / "texgen_check.py"
+
+
+def _png_header(w: int, h: int) -> bytes:
+    return (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR"
+            + struct.pack(">II", w, h) + b"\x08\x02\x00\x00\x00")
+
+
+def _write_obj(path: Path, n_quads: int, uv: bool = True, spread: bool = True) -> None:
+    lines = ["o test"]
+    vi = ti = 1
+    for i in range(n_quads):
+        x = i * 2.0
+        lines += [f"v {x} 0 0", f"v {x + 1} 0 0", f"v {x + 1} 1 0", f"v {x} 1 0"]
+        a, b, c, d = vi, vi + 1, vi + 2, vi + 3
+        vi += 4
+        if uv:
+            if spread:
+                u0, v0 = (i % 25) * 0.04, (i // 25) * 0.04
+                s = 0.03
+            else:
+                u0 = v0 = 0.0
+                s = 1.0
+            lines += [f"vt {u0} {v0}", f"vt {u0 + s} {v0}", f"vt {u0 + s} {v0 + s}", f"vt {u0} {v0 + s}"]
+            t0, t1, t2, t3 = ti, ti + 1, ti + 2, ti + 3
+            ti += 4
+            lines += [f"f {a}/{t0} {b}/{t1} {c}/{t2}", f"f {a}/{t0} {c}/{t2} {d}/{t3}"]
+        else:
+            lines += [f"f {a} {b} {c}", f"f {a} {c} {d}"]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _write_glb(path: Path, side: int = 2048, with_base: bool = True, with_normal: bool = False) -> None:
+    """最小 GLB：只带内嵌 PNG 头（尺寸可读）+ material 槽位，不含网格。"""
+    buf = _png_header(side, side)
+    if len(buf) % 4:
+        buf += b"\x00" * (4 - len(buf) % 4)
+    images, textures = [{"bufferView": 0, "mimeType": "image/png"}], [{"source": 0}]
+    pbr = {}
+    mat = {"name": "m0"}
+    if with_base:
+        pbr["baseColorTexture"] = {"index": 0}
+    if with_normal:
+        images.append({"bufferView": 0, "mimeType": "image/png"})
+        textures.append({"source": 1})
+        mat["normalTexture"] = {"index": 1}
+    mat["pbrMetallicRoughness"] = pbr
+    doc = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(buf)}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(buf)}],
+        "images": images, "textures": textures, "materials": [mat],
+    }
+    js = json.dumps(doc).encode()
+    js += b" " * ((4 - len(js) % 4) % 4)
+    total = 12 + 8 + len(js) + 8 + len(buf)
+    out = b"glTF" + struct.pack("<II", 2, total)
+    out += struct.pack("<I4s", len(js), b"JSON") + js
+    out += struct.pack("<I4s", len(buf), b"BIN\x00") + buf
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(out)
+
+
+def _write_textured_obj(folder: Path, side: int = 2048, base: bool = True) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    if base:
+        (folder / "tex_basecolor.png").write_bytes(_png_header(side, side))
+    (folder / "m.mtl").write_text("newmtl m\n" + ("map_Kd tex_basecolor.png\n" if base else ""), encoding="utf-8")
+    obj = folder / "m.obj"
+    _write_obj(obj, 1, uv=True, spread=False)
+    obj.write_text("mtllib m.mtl\nusemtl m\n" + obj.read_text(encoding="utf-8"), encoding="utf-8")
+    return obj
+
+
+class TestRoutes(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory(prefix="texgen_test_")
+        self.tmp = Path(self.td.name)
+        self.ref = self.tmp / "ref.png"
+        self.ref.write_bytes(_png_header(64, 64))
+        self.ok_obj = self.tmp / "ok.obj"
+        _write_obj(self.ok_obj, 1, uv=True, spread=False)
+        self.zero_obj = self.tmp / "zero.obj"
+        _write_obj(self.zero_obj, 1, uv=False)
+        self.many_obj = self.tmp / "many.obj"
+        _write_obj(self.many_obj, 210, uv=True, spread=True)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_usable_uv_routes(self):
+        p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="auto")
+        self.assertEqual(p["route"], "A_TRIPO_PBR")
+        self.assertEqual(p["blocking"], [])
+        p2 = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai")
+        self.assertEqual(p2["route"], "E_AI_TEXTURE")
+        self.assertEqual(p2["blocking"], [])
+        p3 = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai", deliver="procedural")
+        self.assertEqual(p3["route"], "E_AI_PROCEDURAL")
+        self.assertEqual(p3["deliver"], "procedural")
+
+    def test_zero_uv_routes(self):
+        p = texgen_plan.build_plan(self.zero_obj, [self.ref], route="auto")
+        self.assertEqual(p["route"], "D_ZERO_UV_BAKE")
+        self.assertFalse(p["inspect"]["has_uv"])
+        p2 = texgen_plan.build_plan(self.zero_obj, [self.ref], route="ai")
+        self.assertEqual(p2["route"], "E_AI_TEXTURE")
+        self.assertIn("uv_present", {g["id"] for g in p2["blocking"]})
+        p3 = texgen_plan.build_plan(self.zero_obj, [self.ref], route="ai", deliver="procedural")
+        self.assertEqual(p3["route"], "E_AI_PROCEDURAL")
+
+    def test_many_islands_gate(self):
+        p = texgen_plan.build_plan(self.many_obj, [self.ref], route="auto")
+        self.assertEqual(p["route"], "A_TRIPO_PBR")
+        self.assertGreater(p["inspect"]["uv_islands_welded"], 200)
+        gates = {g["id"]: g for g in p["gates"]}
+        self.assertFalse(gates["uv_islands"]["ok"])
+        p2 = texgen_plan.build_plan(self.many_obj, [self.ref], route="project")
+        self.assertEqual(p2["route"], "B_PROJECT_BAKE")
+        self.assertIn("uv_islands", {g["id"] for g in p2["blocking"]})
+        p3 = texgen_plan.build_plan(self.many_obj, [self.ref], route="ai")
+        self.assertIn("uv_islands", {g["id"] for g in p3["blocking"]})
+
+    def test_missing_refs_needs_input(self):
+        p = texgen_plan.build_plan(self.ok_obj, [], route="auto")
+        self.assertEqual(p["route"], "NEEDS_INPUT")
+        self.assertIn("references", {g["id"] for g in p["blocking"]})
+        p2 = texgen_plan.build_plan(self.ok_obj, [], route="ai")
+        self.assertIn("references", {g["id"] for g in p2["blocking"]})
+
+    def test_existing_complete_texture_patch(self):
+        feat = {
+            "references": [str(self.ref)], "has_uv": True, "vt": 4,
+            "uv_islands_welded": 3, "uv_overlap": 0.1,
+            "texture_present": True, "texture_complete": True, "texture_images": 4,
+        }
+        d = texgen_routes.choose_route(feat, route="auto")
+        self.assertEqual(d["route"], "PATCH_EXISTING")
+        self.assertEqual(d["blocking"], [])
+
+    def test_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            texgen_routes.normalize_route("nope")
+        with self.assertRaises(ValueError):
+            texgen_routes.choose_route({"references": [], "has_uv": False}, target=0.2)
+        with self.assertRaises(FileNotFoundError):
+            texgen_plan.build_plan(self.tmp / "missing.obj", [self.ref])
+
+    def test_render_plan_has_key_sections(self):
+        p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai")
+        text = texgen_plan.render_plan(p)
+        for key in ("贴图生成统筹", "路线: E_AI_TEXTURE", "门禁:", "产出:", "验收:", "下一步命令:", "7.5 成"):
+            self.assertIn(key, text)
+
+    def test_brief_four_stages(self):
+        p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai", target=0.75)
+        text = texgen_brief.render_brief(p)
+        for key in ("阶段 0", "等确认", "阶段 1", "阶段 2", "阶段 3",
+                    "7.5 成", "2048", "不改网格拓扑", "UV 冻结", "不得修改任何颜色"):
+            self.assertIn(key, text)
+        text2 = texgen_brief.render_brief(
+            texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai", deliver="procedural"))
+        self.assertIn("烘成 UV 贴图", text2)
+
+    def test_plan_json_from_file_brief(self):
+        p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai")
+        jp = self.tmp / "plan.json"
+        jp.write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
+        plan = texgen_brief.build_brief(plan_path=jp)
+        self.assertEqual(plan["route"], "E_AI_TEXTURE")
+        self.assertIn("贴图生成任务书", texgen_brief.render_brief(plan))
+
+
+class TestCheck(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory(prefix="texgen_check_")
+        self.tmp = Path(self.td.name)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_glb_basecolor_pass(self):
+        g = self.tmp / "a.glb"
+        _write_glb(g, side=2048)
+        rep = texgen_check.check(g, "basecolor", 2048)
+        self.assertEqual(texgen_check.decide(rep), "pass")
+
+    def test_glb_pbr_fail_and_res_warn(self):
+        g = self.tmp / "a.glb"
+        _write_glb(g, side=1024)
+        rep = texgen_check.check(g, "pbr", 2048)
+        self.assertEqual(texgen_check.decide(rep), "fail")
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertIn("PBR_INCOMPLETE", codes)
+        self.assertIn("RES_MISMATCH", codes)
+
+    def test_glb_no_image_fail(self):
+        g = self.tmp / "empty.glb"
+        _write_glb(g, side=2048, with_base=False)
+        rep = texgen_check.check(g, "basecolor", 2048)
+        self.assertEqual(texgen_check.decide(rep), "fail")
+        self.assertIn("NO_BASECOLOR", {i["code"] for i in rep["issues"]})
+
+    def test_obj_pass_warn_fail(self):
+        ok = _write_textured_obj(self.tmp / "ok", side=2048)
+        self.assertEqual(texgen_check.decide(texgen_check.check(ok, "basecolor", 2048)), "pass")
+        small = _write_textured_obj(self.tmp / "small", side=1024)
+        self.assertEqual(texgen_check.decide(texgen_check.check(small, "basecolor", 2048)), "conditional pass")
+        nobase = _write_textured_obj(self.tmp / "nobase", side=2048, base=False)
+        self.assertEqual(texgen_check.decide(texgen_check.check(nobase, "basecolor", 2048)), "fail")
+
+
+class TestCli(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory(prefix="texgen_cli_")
+        self.tmp = Path(self.td.name)
+        self.ref = self.tmp / "ref.png"
+        self.ref.write_bytes(_png_header(64, 64))
+        self.obj = self.tmp / "ok.obj"
+        _write_obj(self.obj, 1, uv=True, spread=False)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _run(self, script, *args):
+        return subprocess.run([sys.executable, "-X", "utf8", str(script), *args],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def test_plan_cli_json(self):
+        out = self.tmp / "plan.json"
+        r = self._run(PLAN, str(self.obj), "--ref", str(self.ref), "--route", "ai", "--json", str(out))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("贴图生成统筹", r.stdout)
+        plan = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(plan["route"], "E_AI_TEXTURE")
+        self.assertEqual(plan["target_fidelity"], 0.75)
+
+    def test_brief_cli_out(self):
+        out = self.tmp / "brief.md"
+        r = self._run(BRIEF, str(self.obj), "--ref", str(self.ref), "--route", "ai", "--out", str(out))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("阶段 0", text)
+        self.assertIn("7.5 成", text)
+
+    def test_check_cli_result_line(self):
+        g = self.tmp / "a.glb"
+        _write_glb(g, side=2048)
+        r = self._run(CHECK, str(g), "--expect", "basecolor", "--res", "2048")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        last = [x for x in r.stdout.strip().splitlines() if x.strip()][-1]
+        self.assertTrue(last.startswith("RESULT "), last)
+        self.assertEqual(json.loads(last[len("RESULT "):])["verdict"], "pass")
+        r2 = self._run(CHECK, str(g), "--expect", "pbr")
+        self.assertEqual(r2.returncode, 1, r2.stderr)
+        last2 = [x for x in r2.stdout.strip().splitlines() if x.strip()][-1]
+        self.assertEqual(json.loads(last2[len("RESULT "):])["verdict"], "fail")
+
+
+if __name__ == "__main__":
+    unittest.main()

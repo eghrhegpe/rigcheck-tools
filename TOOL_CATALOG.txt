@@ -742,6 +742,10 @@ tex/tex_render_blender.py
 tex/tex_sources.py
 tex/tex_structure_probe.py
 tex/tex_transfer.py
+texgen/texgen_brief.py
+texgen/texgen_check.py
+texgen/texgen_plan.py
+texgen/texgen_routes.py
 toollint.py
 tools/animation/bl_pose.py
 tools/animation/clip_util.py
