@@ -1039,7 +1039,7 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
 
 
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                      include_pairs=True, max_pairs=200000, zero_tol_rel=None):
+                      include_pairs=True, max_pairs=200000, zero_tol_rel=None, groups=None):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
 
     性能：全图 find_overlaps 本来就把 chart 内/跨 chart 的对都扫出来了（未截断时是全集），
@@ -1047,7 +1047,8 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     省掉 N_chart 次逐 chart sweep-line（春琉 2,611 chart 实测 whole_atlas_audit 9.3s → ~1/3）。
     全图扫描被 max_pairs 截断时回退旧的逐 chart 精确扫描，保证 bad_charts 口径不因截断变松。
     """
-    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    if groups is None:
+        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * float(area_tol))
     pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
     truncated = len(pairs) >= int(max_pairs)
@@ -1127,7 +1128,7 @@ def write_uv_obj(path, V, VT, F, FT):
 
 def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                     include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None,
-                    mem=None):
+                    mem=None, groups=None):
     """落盘回读复算守卫（artifact → reload 可复现性）：内存精确审计 vs write_uv_obj(12 位)→load_obj 重读审计。
 
     为什么需要：1e-6 网格上的 UV，最小非零 |area2| 恰是 1e-12 = 绝对退化阈值，内存略高于阈值判合法，
@@ -1147,7 +1148,7 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
 
     if mem is None:
         mem = whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                include_pairs=include_pairs, max_pairs=max_pairs)
+                                include_pairs=include_pairs, max_pairs=max_pairs, groups=groups)
     created = tmp_path is None
     if created:
         fd, tmp_path = tempfile.mkstemp(suffix='.obj', prefix='uv_roundtrip_')
@@ -1156,7 +1157,7 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
         write_uv_obj(tmp_path, V, VT, F, FT)
         V2, VT2, F2, FT2 = core.load_obj(tmp_path)
         rel = whole_atlas_audit(V2, VT2, F2, FT2, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                               include_pairs=include_pairs, max_pairs=max_pairs)
+                               include_pairs=include_pairs, max_pairs=max_pairs, groups=groups)
     finally:
         if created and os.path.exists(tmp_path):
             os.remove(tmp_path)

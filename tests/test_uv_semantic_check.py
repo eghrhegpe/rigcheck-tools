@@ -157,3 +157,28 @@ def test_cli_exit_codes_and_json():
     assert cp.returncode == 0, (cp.returncode, cp.stdout[-300:], cp.stderr[-300:])
     d = json.load(open(out, encoding='utf-8'))
     assert d['semantic_verdict'] == 'PASS'
+
+def test_needle_stats_polygon_fallback_and_collapsed():
+    # 非三角面走逐面回退：0.3×0.001 细长矩形 aspect=150 >100；共线“面”记 collapsed
+    VT = np.array([(0.0, 0.0), (0.3, 0.0), (0.3, 0.001), (0.0, 0.001),
+                   (0.5, 0.5), (0.6, 0.5), (0.7, 0.5), (0.8, 0.5)], float)
+    F = np.array([[0, 1, 2, 3], [4, 5, 6, 7]], dtype=object)
+    FT = np.array([[0, 1, 2, 3], [4, 5, 6, 7]], dtype=object)
+    n = SC.needle_stats(VT, F, FT, res=1024)
+    assert n['faces'] == 2 and n['collapsed_faces'] == 1, n
+    assert n['needle_faces_aspect_gt_100'] == 1 and n['needle_faces_aspect_gt_1000'] == 0, n
+    assert abs(n['needle_max_aspect'] - 150.0) < 1e-6, n
+    assert n['needle_uv_area_frac'] == 1.0, n
+
+
+def test_whole_atlas_and_roundtrip_accept_precomputed_groups():
+    from uv import uv_legalize as LG
+    from uv import uv_injectivity as inj
+    V, VT, F, FT = _two_squares()
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    a = LG.whole_atlas_audit(V, VT, F, FT)
+    b = LG.whole_atlas_audit(V, VT, F, FT, groups=groups)
+    assert a == b, (a, b)
+    ra = LG.roundtrip_audit(V, VT, F, FT, mem=a)
+    rb = LG.roundtrip_audit(V, VT, F, FT, mem=b, groups=groups)
+    assert ra == rb, (ra, rb)

@@ -38,7 +38,49 @@ def _aspect_key(level):
     return "needle_faces_aspect_gt_%s" % (str(int(round(lv))) if abs(lv - round(lv)) < 1e-9 else ("%g" % lv))
 
 
-def needle_stats(VT, F, FT, res=2048, aspect_levels=(100.0, 1000.0, 10000.0)):
+def _needle_arrays(VT, F, FT, res=2048):
+    """逐面面积/最长边/aspect 数组（三角全等长时 numpy 向量化，多边形回退逐面循环）。
+    返回 dict：valid（len>=3）、collapsed（valid 且 area2<=0）、area2、max_edge_px、aspect（非正面积为 0）。"""
+    VT = np.asarray(VT, float)
+    n = len(F)
+    lengths = [len(FT[i]) for i in range(n)]
+    if n == 0:
+        z = np.zeros(0, float)
+        return dict(valid=np.zeros(0, bool), collapsed=np.zeros(0, bool), area2=z, max_edge_px=z, aspect=z)
+    if all(l == 3 for l in lengths):
+        idx = np.asarray(FT.tolist(), dtype=np.int64)
+        P = VT[idx]                                  # (n,3,2)
+        x = P[:, :, 0]; y = P[:, :, 1]
+        area2 = np.abs((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0])
+                       - (y[:, 1] - y[:, 0]) * (x[:, 2] - x[:, 0]))
+        dx = P[:, [1, 2, 0], :] - P
+        L = np.max(np.hypot(dx[:, :, 0], dx[:, :, 1]), axis=1)
+        pos = area2 > 0.0
+        asp = np.zeros(n, float)
+        asp[pos] = (L[pos] * L[pos]) / area2[pos]
+        return dict(valid=np.ones(n, bool), collapsed=~pos, area2=area2,
+                    max_edge_px=L * float(res), aspect=asp)
+    area2 = np.zeros(n, float); Lpx = np.zeros(n, float); asp = np.zeros(n, float)
+    valid = np.zeros(n, bool)
+    for fi in range(n):
+        ft = [int(x) for x in FT[fi]]
+        if len(ft) < 3:
+            continue
+        valid[fi] = True
+        pts = VT[ft]
+        x = pts[:, 0]; y = pts[:, 1]
+        a2 = abs(float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)))
+        area2[fi] = a2
+        d = np.diff(np.vstack([pts, pts[0]]), axis=0)
+        L = float(np.max(np.hypot(d[:, 0], d[:, 1])))
+        Lpx[fi] = L * float(res)
+        if a2 > 0.0:
+            asp[fi] = (L * L) / a2
+    return dict(valid=valid, collapsed=valid & (area2 <= 0.0), area2=area2,
+                max_edge_px=Lpx, aspect=asp)
+
+
+def needle_stats(VT, F, FT, res=2048, aspect_levels=(100.0, 1000.0, 10000.0), _arrays=None):
     """针状/退化三角统计（逐面，UV 单位下算 aspect 再换算 px）。
 
     aspect = 最长 UV 边² / |UV 面积²|（对三角即 最长边/最小高；对多边形是统一代理），
@@ -47,60 +89,37 @@ def needle_stats(VT, F, FT, res=2048, aspect_levels=(100.0, 1000.0, 10000.0)):
     返回键：faces / collapsed_faces / needle_max_aspect / needle_max_edge_px / needle_faces_aspect_gt_<L>... /
     needle_uv_area_frac（默认阈值 100/1000/10000）。
     """
-    VT = np.asarray(VT, float)
+    arr = _arrays if _arrays is not None else _needle_arrays(VT, F, FT, res=res)
     levels = [float(x) for x in aspect_levels]
-    counts = {lv: 0 for lv in levels}
-    faces = len(F)
-    collapsed = 0
-    max_aspect = None
-    max_edge_px = 0.0
-    uv_area_total = 0.0
-    uv_area_needle = 0.0
+    a2 = arr['area2']; asp = arr['aspect']; Lpx = arr['max_edge_px']
+    pos = arr['valid'] & (arr['area2'] > 0.0)
+    pos_asp = asp[pos]
+    pos_a2 = a2[pos]
+    counts = {lv: int(np.count_nonzero(pos_asp > lv)) for lv in levels}
+    max_aspect = float(pos_asp.max()) if pos_asp.size else None
+    max_edge_px = float(Lpx[pos].max()) if pos_asp.size else 0.0
+    uv_area_total = float(pos_a2.sum())
     amin_lv = min(levels) if levels else None
-    for fi in range(faces):
-        ft = [int(x) for x in FT[fi]]
-        if len(ft) < 3:
-            continue
-        pts = VT[ft]
-        # 鞋带公式（绝对值 *2 面积）
-        x = pts[:, 0]; y = pts[:, 1]
-        area2 = abs(float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)))
-        if area2 <= 0.0:
-            collapsed += 1
-            continue
-        d = np.diff(np.vstack([pts, pts[0]]), axis=0)
-        L = float(np.max(np.hypot(d[:, 0], d[:, 1])))
-        max_edge_px = max(max_edge_px, L * res)
-        asp = (L * L) / area2
-        if max_aspect is None or asp > max_aspect:
-            max_aspect = asp
-        uv_area_total += area2
-        for lv in levels:
-            if asp > lv:
-                counts[lv] += 1
-        if amin_lv is not None and asp > amin_lv:
-            uv_area_needle += area2
-    out = dict(faces=faces, collapsed_faces=collapsed,
-               needle_max_aspect=(float(max_aspect) if max_aspect is not None else None),
-               needle_max_edge_px=float(max_edge_px),
+    uv_area_needle = (float(pos_a2[pos_asp > amin_lv].sum()) if amin_lv is not None else 0.0)
+    out = dict(faces=len(F), collapsed_faces=int(np.count_nonzero(arr['collapsed'])),
+               needle_max_aspect=max_aspect,
+               needle_max_edge_px=max_edge_px,
                needle_uv_area_frac=float(uv_area_needle / uv_area_total if uv_area_total > 0 else 0.0))
     for lv in levels:
-        out[_aspect_key(lv)] = int(counts[lv])
+        out[_aspect_key(lv)] = counts[lv]
     return out
-
 
 def _out_of_canvas_faces(VT, F, FT, eps=1e-12):
     VT = np.asarray(VT, float)
-    n = 0
-    for fi in range(len(F)):
-        ft = [int(x) for x in FT[fi]]
-        if not ft:
-            continue
-        p = VT[ft]
-        if np.any(p < -eps) or np.any(p > 1.0 + eps):
-            n += 1
-    return n
-
+    lengths = [len(FT[i]) for i in range(len(F))]
+    total = sum(lengths)
+    if total == 0:
+        return 0
+    owner = np.repeat(np.arange(len(F), dtype=np.int64), lengths)
+    idx = np.fromiter((int(t) for row in FT for t in row), dtype=np.int64, count=total)
+    p = VT[idx]
+    bad = np.any((p < -eps) | (p > 1.0 + eps), axis=1)
+    return int(len(np.unique(owner[bad])))
 
 def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1e-12,
                    flag_frac=0.25, aspect_levels=(100.0, 1000.0, 10000.0),
@@ -119,20 +138,24 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     """
     V = np.asarray(V, float); VT = np.asarray(VT, float)
     F = np.asarray(F, dtype=object); FT = np.asarray(FT, dtype=object)
+    # chart 分组只算一次（写盘回读面序不变，同一 groups 可复用）；whole/dor/risky 共用
+    from uv import uv_injectivity as _inj
+    groups = _inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     wa = LG.whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                              include_pairs=True, max_pairs=max_pairs)
+                              include_pairs=True, max_pairs=max_pairs, groups=groups)
     within = wa.get('within', {})
     legal_stable = None
     if roundtrip:
         rt = LG.roundtrip_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                max_pairs=max_pairs, mem=wa)
+                                max_pairs=max_pairs, mem=wa, groups=groups)
         legal_stable = bool(rt['legal_stable'])
-    dor = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=area_tol, eps=eps,
+    dor = LG.subthreshold_overlap_audit(VT, F, FT, groups=groups, area_tol=area_tol, eps=eps,
                                         flag_frac=flag_frac, max_pairs=max_pairs)
     # 输出契约固定给 100/1000/10000 三档；自定义 aspect_levels 不能把这几个键抹掉
     # （否则 n1k 恒 0、WARN 永不触发，risky_charts 也跟着空）。
     _levels = tuple(sorted(set(float(x) for x in aspect_levels) | {100.0, 1000.0, 10000.0}))
-    nd = needle_stats(VT, F, FT, res=res, aspect_levels=_levels)
+    _narr = _needle_arrays(VT, F, FT, res=res)
+    nd = needle_stats(VT, F, FT, res=res, aspect_levels=_levels, _arrays=_narr)
     out_faces = _out_of_canvas_faces(VT, F, FT, eps=eps) if canvas else 0
     max_frac = float(dor['dormant_max_frac'])
     # 枚举被截断时样本 max_frac 只是下界，给出的倍率会系统性偏大（误导为可放大），宁可不给。
@@ -141,12 +164,9 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     # 风险 chart 排行：flagged dormant 或 aspect>1000 针状面
     risky = []
     if dor['dormant_flagged'] or nd.get('needle_faces_aspect_gt_1000', 0) > 0:
-        from uv import uv_injectivity as _inj
-        groups = _inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-        f2c = {}
+        f2c = np.full(len(F), -1, np.int64)
         for gi, fs in enumerate(groups):
-            for fi in fs:
-                f2c[int(fi)] = gi
+            f2c[np.asarray(fs, dtype=np.int64)] = gi
         per = {}
         for d in dor['dormant_flagged_detail']:
             gi = int(d['chart_a'])
@@ -154,23 +174,13 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
             e['dormant_flagged'] += 1
             if d['frac_of_tol'] > e['max_frac']:
                 e['max_frac'] = float(d['frac_of_tol'])
-        needle_by_chart = {}
         thr = 1000.0   # 与 canonical needle_faces_aspect_gt_1000 / WARN 阈值同口径
-        for fi in range(len(F)):
-            ft = [int(x) for x in FT[fi]]
-            if len(ft) < 3:
-                continue
-            pts = VT[ft]
-            x = pts[:, 0]; y = pts[:, 1]
-            a2 = abs(float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)))
-            if a2 <= 0:
-                continue
-            dd = np.diff(np.vstack([pts, pts[0]]), axis=0)
-            L = float(np.max(np.hypot(dd[:, 0], dd[:, 1])))
-            if (L * L) / a2 > thr:
-                gi = f2c.get(fi)
-                if gi is not None:
-                    needle_by_chart[gi] = needle_by_chart.get(gi, 0) + 1
+        nmask = (_narr['aspect'] > thr) & (_narr['area2'] > 0.0) & (f2c >= 0)
+        cids = f2c[nmask]
+        needle_by_chart = {}
+        if cids.size:
+            u, cnt = np.unique(cids, return_counts=True)
+            needle_by_chart = {int(k): int(v) for k, v in zip(u, cnt)}
         nkey = 'needle_faces_aspect_gt_1000'
         for gi in set(per) | set(needle_by_chart):
             e = per.get(gi, dict(dormant_flagged=0, max_frac=0.0))
