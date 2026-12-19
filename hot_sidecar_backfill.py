@@ -26,7 +26,7 @@ from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
 
 ensure_utf8_stdio()
-import viewer_serve as vs                                # noqa: E402
+from viewer import viewer_serve as vs                                # noqa: E402
 
 # blender front_dir 标签 → (fx, fy, side_dir, back_dir)
 AXIS_VEC = {

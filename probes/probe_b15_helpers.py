@@ -50,7 +50,7 @@ def main():
 
     # ---- sha16：三份旧体 vs riglib.sha256_file(p,16)
     olds = [old("face_crop.py", "sha16"), old("uv_iris_px.py", "sha16"),
-            old("skeleton_readout.py", "sha16")]
+            old("bone/bone_skeleton_readout.py", "sha16")]
     with tempfile.TemporaryDirectory() as td:
         for i, size in enumerate((0, 1, 1000, 1 << 20, (1 << 20) + 7)):
             p = os.path.join(td, "f%d.bin" % i)

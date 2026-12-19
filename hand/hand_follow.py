@@ -57,7 +57,7 @@ def main(argv=None):
     side = str(o.get("side", "R"))
     part = str(o.get("part", ""))
     if not part:
-        import finger_count as fc
+        from hand import hand_finger_count as fc
         part = fc.pick_part("DEF-hand." + side, "arm_" + side)
     deg = float(o.get("deg", 30))
     m = bpy.data.objects.get(part)

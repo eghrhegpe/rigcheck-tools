@@ -2,7 +2,7 @@
 """责任骨选择器的快照测试：只看权重差会选错，必须乘位移。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from blame_pick import pick_blame
+from weight.weight_blame_pick import pick_blame
 
 CASES = [
     # (说明, wa, wb, disp, 期望骨)

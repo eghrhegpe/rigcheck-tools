@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from weld_remap import distance_remap, round4_remap, round4_remap_obj  # noqa: E402
+from mesh.mesh_weld_remap import distance_remap, round4_remap, round4_remap_obj  # noqa: E402
 
 BODY = Path(__file__).resolve().parent.parent / ".work/trials/t3_shells/fanai_私服/body.obj"
 

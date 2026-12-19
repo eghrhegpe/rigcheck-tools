@@ -14,8 +14,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import vrm_inject as vi  # noqa: E402
-import vrm_node_audit as vna  # noqa: E402
+from vrm import vrm_inject as vi  # noqa: E402
+from vrm import vrm_node_audit as vna  # noqa: E402
 
 
 def _glb(path, nodes, verts_per_joint, humanoid=None):

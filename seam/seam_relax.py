@@ -105,7 +105,7 @@ def worst(blend: str, side: str, top: int = 3, base: float = 40):
 
 def foot_claim(blend: str, out: str, side, floor, band):
     """脚骨主导下限：NO_FOOT_VERTS 类缺陷在权重源头补一刀（只动踝下区域）。"""
-    rc, txt = _blender("foot_claim.py", blend, out, "--side", side,
+    rc, txt = _blender("weight/weight_foot_claim.py", blend, out, "--side", side,
                        "--floor", str(floor), "--band", str(band))
     for line in txt.splitlines():
         if line.startswith("FOOTCLAIM "):
@@ -118,7 +118,7 @@ def smooth(blend: str, out: str, zmin, zmax, side, rings, iters, xsign=None):
             "--rings", str(rings), "--iters", str(iters)]
     if xsign:
         args += ["--xsign", str(int(xsign))]
-    rc, txt = _blender("wsmooth_band.py", *args)
+    rc, txt = _blender("weight/weight_smooth_band.py", *args)
     for line in txt.splitlines():
         if line.startswith("WSBAND "):
             return json.loads(line[7:])

@@ -8,18 +8,21 @@
   范围：docs/*.md（不含 docs/_archive/）+ .agents/skills/**/*.md + AGENTS.md / ACTIVE.md / README.md
   口径：物理行数（splitlines）；docs 按头部 `服役：` 分 现役 / 证据 / 归档（无头单列）；
         skills 单列（没有服役头）；入口三件按各自服役字段归类。
-  预算：冻结时的「总行数」与「现役行数」是天花板，只减不增（棘轮）。
+  预算（2026-12-19 调）：现役行数越线硬拦（阅读成本核心）；总行数越线只提示不拦
+       （技能卡/证据补实测是正常增长，不该每次重冻基线）；基线只收 git 跟踪文件，
+       未提交 WIP 不进预算；缩减时可跑 --write-baseline 下调。
        单篇 >1200 行只提示不拦（拆不拆是内容判断，不是机器能替的）。
 
 用法：
   python _rigcheck/doc_scale.py                 # 报告：现算 vs 基线 + 最大篇 + 增长源
-  python _rigcheck/doc_scale.py --check         # 超预算 rc=1（总行数 / 现役行数任一越线）
-  python _rigcheck/doc_scale.py --write-baseline  # 重新冻结（清理/归档后应下调；确有理由的新增在提交信息写明）
+  python _rigcheck/doc_scale.py --check         # 现役行数超预算 rc=1；总行数增长只警告
+  python _rigcheck/doc_scale.py --write-baseline  # 重新冻结（只统计 git 跟踪文件；清理/归档后应下调）
 """
 from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -47,12 +50,25 @@ def _cls_of(rel: str, text: str) -> str:
     return m.group(1) if m else "无头"
 
 
+def _tracked_files(root: Path) -> set[str] | None:
+    """git 仓库里返回跟踪文件相对路径集合；非 git 目录返回 None（测试/临时目录用全量）。"""
+    try:
+        r = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
+                           capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return {x for x in r.stdout.decode("utf-8", "ignore").split("\0") if x}
+
+
 def scan(root: Path) -> dict:
-    """返回 {相对路径: {"lines": n, "cls": ...}}（按路径排序）。"""
+    """返回 {相对路径: {"lines": n, "cls": ...}}（按路径排序）；git 仓库只统计跟踪文件。"""
     root = Path(root)
+    tracked = _tracked_files(root)
     out = {}
     for p in corpus(root):
         rel = p.resolve().relative_to(root.resolve()).as_posix()
+        if tracked is not None and rel not in tracked:
+            continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         out[rel] = {"lines": len(text.splitlines()), "cls": _cls_of(rel, text)}
     return dict(sorted(out.items()))
@@ -152,13 +168,16 @@ def report(root: Path, check: bool = False) -> int:
             print(f"  {n:>5}  [{cls}] {rel}")
 
     problems = []
+    warnings = []
     if check and budget:
         if tot["total_lines"] > int(budget.get("total_lines", 0)):
-            problems.append(f"文档总行数 {tot['total_lines']} > 预算 {budget.get('total_lines')}"
-                            f"（+{dt}）——先删/归档/合并，或 --write-baseline 并写明理由")
+            warnings.append(f"文档总行数 {tot['total_lines']} > 基线 {budget.get('total_lines')}"
+                            f"（+{dt}）——仅提示；技能卡/证据增补不拦，缩减后可跑 --write-baseline 下调")
         if tot["active_lines"] > int(budget.get("active_lines", 0)):
             problems.append(f"现役文档行数 {tot['active_lines']} > 预算 {budget.get('active_lines')}"
                             f"（+{da}）——把只作证据的篇改成「服役：证据」或删减")
+    for w in warnings:
+        print("⚠ " + w)
     for p in problems:
         print("× " + p)
     if check:

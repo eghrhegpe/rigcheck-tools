@@ -4,11 +4,13 @@
 盯四件事：
 1. 范围：docs/*.md（不含 _archive）+ skill references + 入口三件；其它 md 不进来；
 2. 分类： docs 按头部 `服役：` 分现役/证据/归档/无头，skills 单列（没有服役头）；
-3. 棘轮： 总行数或现役行数超过基线 → rc=1；缩减 → rc=0；
-4. 换类： 总行数不变但把「证据」改成「现役」→ 现役预算越线，要红。
+3. 分层： 现役行数超过基线 → rc=1；总行数（技能/证据增补）超过基线只警告 → rc=0；
+4. 换类： 总行数不变但把「证据」改成「现役」→ 现役预算越线，要红；
+5. 跟踪： git 仓库里未跟踪的 WIP 文档不进基线。
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -68,11 +70,28 @@ class RatchetTest(unittest.TestCase):
         self.assertEqual(doc_scale.write_baseline(self.tmp), 0)
         self.assertEqual(doc_scale.report(self.tmp, check=True), 0)
 
-    def test_growth_blocks(self):
+    def test_active_growth_blocks(self):
         doc_scale.write_baseline(self.tmp)
         with self.a.open("a", encoding="utf-8") as f:
             f.write("多写一行\n")
         self.assertEqual(doc_scale.report(self.tmp, check=True), 1)
+
+    def test_evidence_growth_warns_not_blocks(self):
+        doc_scale.write_baseline(self.tmp)
+        with self.b.open("a", encoding="utf-8") as f:
+            f.write("证据增补\n")
+        self.assertEqual(doc_scale.report(self.tmp, check=True), 0)
+
+    def test_untracked_doc_ignored_in_git_repo(self):
+        repo = Path(tempfile.mkdtemp())
+        (repo / "docs").mkdir()
+        _w(repo / "docs" / "a.md", "# a\n\n> 服役：现役\n")
+        _w(repo / "docs" / "wip.md", "# wip\n" * 60)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "docs/a.md"], cwd=repo, check=True)
+        s = doc_scale.scan(repo)
+        self.assertIn("docs/a.md", s)
+        self.assertNotIn("docs/wip.md", s)
 
     def test_shrink_passes(self):
         doc_scale.write_baseline(self.tmp)

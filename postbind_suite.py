@@ -142,7 +142,7 @@ def main(argv=None) -> int:
                 d = d.parent
         elif sid == "contract":
             # 签名口径（docs/1137 §四）：1.0mm² / 1.0mm，scope=delivery，按位退出码
-            cmd = blender_path.blender_argv(BLENDER, os.path.join(script, "asset_contract.py"), "--tiny-mode", "strict", "--tiny-scope", "delivery", "--tiny-area", str(a.contract_tiny_area), "--tiny-diag", str(a.contract_tiny_diag), "--skip-transforms", "--rc-mode", "mask", "--json", os.path.join(out, "contract.json"), blend=a.blend, exit_code="2")
+            cmd = blender_path.blender_argv(BLENDER, registry.find_script(script, "asset_contract.py"), "--tiny-mode", "strict", "--tiny-scope", "delivery", "--tiny-area", str(a.contract_tiny_area), "--tiny-diag", str(a.contract_tiny_diag), "--skip-transforms", "--rc-mode", "mask", "--json", os.path.join(out, "contract.json"), blend=a.blend, exit_code="2")
         elif sid == "partgap":
             cmd = blender_path.blender_argv(BLENDER, os.path.join(script, "part_gap.py"), "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json"), blend=a.blend, exit_code="2")
             if a.part_gap_class_tol:

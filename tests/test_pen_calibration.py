@@ -17,7 +17,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import calib_pen as C  # noqa: E402
+from pen import pen_calib as C  # noqa: E402
 
 FAILS = []
 

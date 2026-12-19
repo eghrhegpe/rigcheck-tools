@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-import viewer_serve as vs  # noqa: E402
+from viewer import viewer_serve as vs  # noqa: E402
 ensure_utf8_stdio()
 
 _ORIG_ASSET_FILE = vs._asset_file

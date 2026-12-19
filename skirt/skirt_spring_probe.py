@@ -30,7 +30,7 @@ import bpy, sys, os, math, json
 import numpy as np
 from mathutils import Vector
 
-import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
+from pen import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
 from units_contract import waist_z  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
@@ -149,7 +149,7 @@ def snap(f):
 # 第 0 步：尺子体检（PREFLIGHT=1 才开；默认关，避免老资产直接跑不动）
 if os.environ.get("PREFLIGHT", "0") == "1":
     try:
-        import pen_preflight as _pf
+        from pen import pen_preflight as _pf
         _names = [nm for _, nm in PARTS]
         if not _pf.check(_names):
             print("SKIRT_PREFLIGHT FAIL 数据不可信：先焊成单壳再量（components/duplicate_verts 见上）")

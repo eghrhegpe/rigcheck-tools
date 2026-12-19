@@ -355,7 +355,7 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
         # 不知道是起不来还是 /api/status 报错——run 306~308 连瞎三次）。
         serve_log = tempfile.NamedTemporaryFile(prefix="serve_", suffix=".log", delete=False)
         serve = subprocess.Popen(
-            serve_cmd or py_argv(os.path.join(HERE, "viewer_serve.py"), "--port", serve_port),
+            serve_cmd or py_argv(os.path.join(HERE, "viewer", "viewer_serve.py"), "--port", serve_port),
             cwd=serve_cwd or (HERE if serve_cmd else REPO),
             stdout=serve_log, stderr=subprocess.STDOUT)
     edge = errlog = None

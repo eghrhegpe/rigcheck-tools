@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_skin_classify.py — skin_classify 的纯函数判据（不需要 bpy）。"""
+"""test_skin_classify.py — body_skin_classify 的纯函数判据（不需要 bpy）。"""
 import os
 import sys
 
@@ -7,7 +7,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import skin_classify as sk  # noqa: E402
+from body import body_skin_classify as sk  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL = []

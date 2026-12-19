@@ -724,7 +724,7 @@ def main(argv=None) -> int:
     finger_rows = []
     if finger_mode.lower() != "off":
         try:
-            import finger_count as fc
+            from hand import hand_finger_count as fc
         except Exception as e:
             fc = None
             print("GATE G10 finger SKIP（finger_count 不可用：%s）" % e)
@@ -1190,7 +1190,7 @@ def main(argv=None) -> int:
     # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
     def _auto_section(part, bone, deg, out_png, hot_edges=False):
         try:
-            import section_compare as _sc
+            from section import section_compare as _sc
         except Exception:
             return "", None
         z, n_hot = _sc.hottest_z(part, bone, deg)
@@ -1367,7 +1367,7 @@ def main(argv=None) -> int:
             # 只出格子，拼图回 run.py（Blender 自带 python 没 PIL；ADR §二十.21）
             if sect_png and str(o.get("section-matrix", "1")).lower() not in ("0", "no", "false"):
                 try:
-                    import section_matrix as _sm
+                    from section import section_matrix as _sm
                     _cdir = str(base.with_suffix("")) + ".sect"
                     _rows = _sm.render_cells(wpart, [wbone], list(degs), _cdir,
                                              px=int(o.get("section-px", 200)), z_default=_z)

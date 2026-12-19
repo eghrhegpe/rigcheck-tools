@@ -4,7 +4,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "pose"))
 from rigcheck_util import write_json  # noqa: E402
 import sys, json, os
-import bpy, numpy as np, pose_sweep as ps, measure_metrics as mm, section_compare as sc
+import bpy, numpy as np, pose_sweep as ps, measure_metrics as mm
+from section import section_compare as sc
 from core import pose as core_pose
 from rigcheck_util import parse_kv_argv
 o = parse_kv_argv()

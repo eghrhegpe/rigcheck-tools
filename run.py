@@ -1175,7 +1175,7 @@ def _deliver_shots(a, glb: Path, out_path: str) -> str:
     失败不拦交付（照 --g1gate auto 的口径）：打印 + 落 error.log，返回 ""，
     manifest 就不写 checks.shots——「没留下图」要在日志里可见，不能装成留下过。
     """
-    import deliver_shots as _dsh
+    from deliver import deliver_shots as _dsh
     od = _dsh.outdir_for(Path(out_path))
     print(f"复检：交付现状图（--shots auto）→ {od}")
     r = _dsh.render(glb, od, size=getattr(a, "shots_size", 512),
@@ -1440,7 +1440,7 @@ def cmd_deliver(a) -> int:
     # **只提醒、不拦、不搬**：老件重跑 deliver 是常态（重跑会洗 known_limits），
     # 在这里拦等于把老件的正常维护路径堵死。搬件由人决定（deliver_layout 给落点）。
     try:
-        import deliver_layout as _dl
+        from deliver import deliver_layout as _dl
         _flat = [f for f in (blend, glb) if _dl.is_flat(f)]
         if _flat:
             print("  注意： 交付件在**平铺**的 绑定成品/ 里——新规约是 绑定成品/<服装>/<生成线>/：")
@@ -1977,7 +1977,7 @@ def cmd_forensics(a) -> int:
     **只有 asset.json 的失败计数、没有 GLB、也没有边的身份**；本命令只吃 GLB，
     用于回答「这条边为什么会撕」——两端顶点、top3 权重、权重缺口、是否跨壳。
     """
-    import deform_edge_forensics as fx
+    from pose import pose_deform_edge_forensics as fx
     argv = ["--top", str(a.top), "--deg", str(a.deg)]
     if a.bone:
         argv += ["--bone", a.bone]
@@ -3267,7 +3267,7 @@ def cmd_critique(a) -> int:
 def cmd_serve(a) -> int:
     """资产控制台正式启动（R13-F10）：入口原先是裸脚本路径 `python _rigcheck\\viewer_serve.py`，
     收进编排器后 run.py 的命令表就是唯一入口清单，版本/契约检查也有落点。"""
-    import viewer_serve
+    from viewer import viewer_serve
     # 操作日记落盘（155）：暗失败高危项全部只在服务端可观测，不落盘窗口一关证据就没。
     log = a.log
     if log is None:
@@ -3873,7 +3873,7 @@ def cmd_wforeign(a) -> int:
     except FileNotFoundError:
         pass
     env_note = "（采样前静音 action）"
-    p = run_blender("foreign_weight_probe.py", [],
+    p = run_blender("weight/weight_foreign_probe.py", [],
                     blend=a.blend, verbose=a.verbose, env={"REGION": a.region, "FOREIGN_OUT": str(out)})
     if _crash("异链权重探针", p, out):
         return 2
@@ -3980,7 +3980,7 @@ def cmd_vrm(a) -> int:
     """VRM 1.0 骨名映射注入（ADR-001 S6 样板，docs/728）：给已导出的 rigged GLB
     纯 Python 注入 `VRMC_vrm` 扩展（DEF-* → 52 语义骨），不动几何/权重/动画。
     验收口径：注入后重跑 `glb_probe.py --poses` 数字应与注入前逐毫一致。"""
-    import vrm_inject
+    from vrm import vrm_inject
     return vrm_inject.inject(Path(a.glb), Path(a.out), a.name or Path(a.glb).stem,
                              a.author, verbose=a.verbose)
 
@@ -4583,7 +4583,7 @@ def cmd_texlink(a) -> int:
         return 0
     if not a.out:
         _die("--apply 必须给 --out（另存，不动原 blend）")
-    r = run_blender("tex_link.py", ["--out", str(a.out)] + targs, blend=blend, label="tex_link")
+    r = run_blender(_script("tex_link"), ["--out", str(a.out)] + targs, blend=blend, label="tex_link")
     return r.returncode
 
 
@@ -4726,7 +4726,7 @@ def cmd_texprobe(a) -> int:
     # 2026-12-11：读数落盘（--json）。此前 texprobe 是唯一跑完不留痕的 U1 门禁，
     # 下次没人证得出"贴图验过"（skillxref 的 ledger_gaps）。
     _args = ["--json", str(Path(a.json))] if getattr(a, "json", None) else []
-    r = run_blender("tex_probe.py", _args, blend=Path(a.blend), label="tex_probe")
+    r = run_blender(_script("tex_probe"), _args, blend=Path(a.blend), label="tex_probe")
     rc, msg = tex_absence_verdict(r.stdout, Path(a.blend))
     if msg:
         print("  " + msg)
@@ -4742,7 +4742,7 @@ def cmd_texaudit(a) -> int:
     本命令只认字节（mtl + 图像头 + GLB material→texture→image），产出
     `reports/textures.json` 供 texprobe/status 复用。
     """
-    import tex_audit
+    from tex import tex_audit
     argv = ["--root", str(a.path)]
     if getattr(a, "only", ""):
         argv += ["--only", a.only]
@@ -4766,7 +4766,7 @@ def cmd_assetgate(a) -> int:
       BLOCK  贴图布局违规、工具台账红、结论台账错 —— 都是「这次改动造成的」
       WARN   贴图审计的既有红项；只有**新增**红项才升级 BLOCK
     """
-    import subprocess, sys as _sys
+    from tex.tex_audit import report_red_keys
     ok, blocks, warns = True, [], []
 
     def _run(label, argv, timeout=900):
@@ -4777,7 +4777,7 @@ def cmd_assetgate(a) -> int:
     here = Path(__file__).parent
 
     # 1) 贴图布局（改名闸）
-    rc, out = _run("texnormalize", py_argv(here / "tex_normalize.py",
+    rc, out = _run("texnormalize", py_argv(here / _script("tex_normalize"),
                                            "--root", root / "rigcheck-assets", "--check"))
     if rc:
         ok = False
@@ -4806,44 +4806,42 @@ def cmd_assetgate(a) -> int:
     else:
         print("[PASS] claim_ledger")
 
-    # 4) 贴图审计：只把「新增红项」当阻断
-    prev = set()
-    prev_file = here / "reports" / "texture" / "textures.json"
-    if prev_file.exists():
-        try:
-            import json as _json
-            d = read_json(prev_file)
-            for as_ in d.get("assets", []):
-                for o in as_.get("outfits", []):
-                    for r_ in o.get("red", []):
-                        prev.add((as_["asset"], o["outfit"], r_["code"]))
-        except Exception:
-            prev = set()
-    rc, out = _run("texaudit", py_argv(here / "tex_audit.py",
-                                       "--root", root / "rigcheck-assets", "--quiet",
-                                       "--json", here / "reports" / "texture" / "textures.json"))
-    cur = set()
+    # 4) 补证与审批分开：扫描不能改写用于判断历史红项的基线。
+    assets = root / "rigcheck-assets"
+    baseline = here / "reports" / "texture" / "textures.json"
     try:
-        import json as _json
-        d = read_json(prev_file)
-        for as_ in d.get("assets", []):
-            for o in as_.get("outfits", []):
-                for r_ in o.get("red", []):
-                    cur.add((as_["asset"], o["outfit"], r_["code"]))
-    except Exception:
-        cur = set()
-    new_reds = sorted(cur - prev)
-    kept = sorted(cur & prev)
-    if new_reds:
+        prev = report_red_keys(read_json(baseline), assets)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        prev = None
+        print(f"[WARN] texaudit 没有可用历史基线：{exc}")
+    try:
+        with tempfile.TemporaryDirectory(prefix="assetgate-") as scratch:
+            receipt = Path(scratch) / "texture.json"
+            rc, out = _run("texaudit", py_argv(here / _script("tex_audit"), "--root", assets,
+                                               "--quiet", "--json", receipt))
+            if rc not in (0, 1):
+                raise ValueError(f"rc={rc}：{out.strip()}")
+            cur = report_red_keys(read_json(receipt), assets)
+            if rc != int(bool(cur)):
+                raise ValueError(f"rc={rc} 与报告红项不符")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
         ok = False
-        blocks.append(("texaudit", f"新增红项 {len(new_reds)}"))
-        print(f"[FAIL] texaudit  新增红项 {len(new_reds)}：")
-        for t in new_reds:
-            print("       " + " / ".join(t))
+        blocks.append(("texaudit", "本轮贴图审计未验证"))
+        print(f"[FAIL] texaudit 未验证：{exc}")
     else:
-        print(f"[PASS] texaudit  既有红项 {len(kept)} 条（记着不阻断）")
-    if kept:
-        warns.append(("texaudit", f"既有红项 {len(kept)} 条"))
+        new = sorted(cur - (prev or set()))
+        kept = len(cur & (prev or set()))
+        if new:
+            ok = False
+            label = "新增红项" if prev is not None else "无历史依据的红项"
+            blocks.append(("texaudit", f"{label} {len(new)}"))
+            print(f"[FAIL] texaudit  {label} {len(new)}：")
+            for key in new:
+                print("       " + " / ".join(key))
+        else:
+            print(f"[PASS] texaudit  既有红项 {kept} 条（记着不阻断）")
+        if kept:
+            warns.append(("texaudit", f"既有红项 {kept} 条"))
 
     print("-" * 30)
     if ok:
@@ -4864,7 +4862,7 @@ def cmd_texnormalize(a) -> int:
     + `<件>-v<n>_<basecolor|normal|roughness|metallic>.<ext>`。三个动作分开跑：
     `--plan` 只出账、`--apply` 执行并落改名账、`--check` 只判违规（能进闸门）。
     """
-    import tex_normalize
+    from tex import tex_normalize
     argv = ["--root", str(a.path)]
     for flag in ("plan", "apply", "check"):
         if getattr(a, flag, False):
@@ -5196,13 +5194,13 @@ def cmd_relink(a) -> int:
                 texblend = blend
             else:
                 print(f"  texlink ← {pick['name']}")
-                r = run_blender("tex_link.py", ["--out", str(texblend)] + targs,
+                r = run_blender(_script("tex_link"), ["--out", str(texblend)] + targs,
                                 blend=blend, label=f"texlink:{name}")
                 if r.returncode != 0:
                     print(f"  × texlink 失败 rc={r.returncode}")
                     skip += 1
                     continue
-            tp = run_blender("tex_probe.py", [], blend=Path(texblend), label=f"tex:{name}")
+            tp = run_blender(_script("tex_probe"), [], blend=Path(texblend), label=f"tex:{name}")
             if tp.returncode != 0:
                 print("  × 贴图仍 MISSING，跳过导出（否则白模 GLB，docs/808）")
                 skip += 1
@@ -5493,7 +5491,7 @@ def _compose_gate_matrix(a) -> None:
         cdir = Path(cells)
         if not cdir.is_absolute():
             cdir = ROOT / cdir
-        import sect_grid
+        from section import section_grid as sect_grid
         tup = [(r["tag"], r["bone"], float(r["deg"]), 0.0, float(r["p999"]), 0.0, 0,
                 str(cdir / (r["tag"] + ".png"))) for r in rows]
         out = str(jp.with_suffix("")) + "_matrix.png"
@@ -7189,7 +7187,7 @@ def _dispatch_command(a):
     # 拒绝本身不计数（否则熔断会自我续期，永远解不开）。RIGCHECK_NO_FUSE=1 整条关掉。
     # **范围必须进键**：`--to gate`（rc=0）若与全链共用计数，一次半程成功就把全链的失败清了。
     if getattr(a, "cmd", "") == "deliver" and getattr(a, "asset", ""):
-        import deliver_fuse as _fuse
+        from deliver import deliver_fuse as _fuse
         _chash = _fuse.code_hash(Path(__file__).resolve())
         _scope = _fuse_scope(a)
         _ok, _n = _fuse.check(ROOT, a.asset, _chash, _scope)

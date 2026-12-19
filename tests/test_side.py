@@ -34,14 +34,14 @@ def no_local_side_copies():
     # core/side.py 是实现本体；rigcheck_util/part_split/weight_rebind 是薄壳；
     # 三个"名字撞了但语义不同"的（批30 实测，不并）：
     #   peak_band.side_of(x)      几何口径（沿两髋连线投影），参数是 x 不是名字
-    #   joint_band_probe          多认"左/右"中文字样，是超集之外的另一类
-    #   xside_legs.side_of_e      查已建好的 bone_side 字典，不解析名字
+    #   weight_joint_band_probe   多认"左/右"中文字样，是超集之外的另一类
+    #   weight_xside_legs.side_of_e 查已建好的 bone_side 字典，不解析名字
     ALLOW = {"part_split.py", "weight_rebind.py", "rigcheck_util.py", "side.py",
-             "peak_band.py", "joint_band_probe.py", "xside_legs.py",
+             "peak_band.py", "weight_joint_band_probe.py", "weight_xside_legs.py",
              # TODO(批31)：这两处是**漏判**不是语义不同（批30 实测：foot_cross_repair 漏 101 个、
              # piece_split 漏 803 个名字，全部是"旧体说 C/None、core 说 L/R"，反向冲突 0）。
              # 换成 core 会移动拆分/修复结果，必须各自单批 A/B 后再并，故先留在白名单里。
-             "foot_cross_repair.py", "piece_split.py"}
+             "weight_foot_cross_repair.py", "split_piece_split.py"}
     # HERE.rglob 在 846M 的 reports/ 上要 21s（只为了找 .py）；os.walk + 剪枝 6.5s。
     # 剪掉的这几处不会有 `def side_of`：reports/ 是读数产物，archive/ 是已归档，
     # .work/ 与 rigcheck-assets/ 是料不是工具。

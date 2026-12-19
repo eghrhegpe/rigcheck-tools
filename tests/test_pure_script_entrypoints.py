@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib
 import io
 import json
 import struct
@@ -14,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import registry  # noqa: E402
 
 SCRIPTS = [
     "heat_figs", "vrm_patch", "face_crop", "island_plot", "atlas_summary",
@@ -34,11 +36,13 @@ def _has_main_guard(tree):
 
 def test_entrypoint_shape_and_import_safe():
     for name in SCRIPTS:
-        src = (HERE / (name + ".py")).read_text(encoding="utf-8")
+        path = registry.script_file(HERE, name + ".py")
+        src = path.read_text(encoding="utf-8")
         tree = ast.parse(src)
         assert _has_main_guard(tree), name
         assert any(isinstance(st, ast.FunctionDef) and st.name == "main" for st in tree.body), name
-        mod = __import__(name)
+        modname = path.relative_to(HERE).with_suffix("").as_posix().replace("/", ".")
+        mod = importlib.import_module(modname)
         assert callable(getattr(mod, "main", None)), name
         # 顶层不能有裸 argv 解析/文件读写调用
         bad = []

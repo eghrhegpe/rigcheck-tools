@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from fix_joints_sym import check  # noqa: E402  （判据唯一实现，含 PAIRS/X_TOL/Z_TOL）
+from rig.rig_fix_joints_sym import check  # noqa: E402  （判据唯一实现，含 PAIRS/X_TOL/Z_TOL）
 _sys = sys
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
 from rigcheck_util import ensure_utf8_stdio as _u8, asset_dir_candidates, read_json  # noqa: E402

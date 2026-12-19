@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import deliver_shots as D  # noqa: E402
+from deliver import deliver_shots as D  # noqa: E402
 import manifest as M  # noqa: E402
 import run as R  # noqa: E402
 

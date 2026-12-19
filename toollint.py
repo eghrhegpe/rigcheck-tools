@@ -1076,7 +1076,7 @@ def check_tools_registry(root: Path, here: Path):
 
     scripts = _scripts(here)
     res["n_scripts"] = len(scripts)
-    tool_stems = {m["file"][:-3] for m in tools.values()}
+    tool_stems = {Path(m["file"]).stem for m in tools.values()}   # 族目录下 file 带子路径，统一取词干
     refs = _script_refs(here)
     orphans_all = []
     for stem in scripts:
@@ -1998,7 +1998,7 @@ def check_outfit_source_alignment(here: Path):
     """
     bad = []
     ss = (here / "status_scan.py").read_text(encoding="utf-8")
-    vs = (here / "viewer_serve.py").read_text(encoding="utf-8")
+    vs = (here / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
     js_files = [here / "defect_viewer" / "app.js"]
     js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
     js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())
@@ -2125,7 +2125,7 @@ def check_three_cache_freshness(here: Path):
     给「可疑件」计数与颜色——实测修前 24 组活跃变体里 12 组 suspect 分叉。
     """
     import json
-    import viewer_serve as vs
+    from viewer import viewer_serve as vs
 
     status = here / "reports" / "status.json"
     if not status.is_file():
@@ -2191,7 +2191,7 @@ def check_unbound_names(here: Path, only=None):
 
 # 渲染口径三消费者（2026-12-03 收口：口径单源 render_common.py，`1007`）
 # 每条都是盘上相对路径（族目录化后必须带前缀，否则判据读不到文件 → 报「不在盘」）
-RENDER_CONSUMERS = ("view_compare.py", "mesh/mesh_render.py", "shot/shot_turnaround.py", "section_compare.py",
+RENDER_CONSUMERS = ("view_compare.py", "mesh/mesh_render.py", "shot/shot_turnaround.py", "section/section_compare.py",
                      "stretch_view.py", "riglib.py")
 # 不许在消费者脚本里内联再抄的光照/相机赋值（值域=render_common 的两套 setup + create_ortho_cam）
 RENDER_INLINE_PATTERNS = [

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""skeleton_chain_check 的纯函数测试（不跑 bpy）。"""
+"""bone_skeleton_chain_check 的纯函数测试（不跑 bpy）。"""
 import unittest
 
-import skeleton_chain_check as sc
+from bone import bone_skeleton_chain_check as sc
 
 
 class Audit(unittest.TestCase):

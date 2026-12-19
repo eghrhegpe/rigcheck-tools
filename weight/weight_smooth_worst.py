@@ -1,0 +1,110 @@
+"""weight_smooth_worst.py — 只在最差装配接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。
+
+流程：IK 置 IK 态 → 抬 40mm 找该侧 abs 位移最大的 K 条边 → 复位 → 从这些边两端 BFS R 环
+→ 在这些环顶点上跑 k 次「自身 50% + 邻点均值 50%」的权重平滑 → 归一 → 存盘。
+同侧、同肢体优先：平滑时只动被命中顶点，邻点仅在网格拓扑上取，不做跨侧跳。
+用法：blender -b --factory-startup -P weight/weight_smooth_worst.py -- <blend> <out.blend> [--side R] [--rings 2] [--iters 2] [--edges 6] [--mm 40]
+"""
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from core.cli import payload as _argv  # noqa: E402
+from core.scene_boot import open_rig_scene  # noqa: E402
+from core.ring_expand import ring_ball  # noqa: E402
+from core.eval import vert_array  # noqa: E402
+from core.mesh_scan import edge_adjacency, mesh_edges  # noqa: E402
+from core.weight_blend import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
+from core import cli
+import json
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix
+
+argv = _argv()
+SRC, OUT = argv[0], argv[1]
+opt = cli.opt_in(argv)
+SIDE = opt("--side", "R")
+RINGS = opt("--rings", 2)
+ITERS = opt("--iters", 2)
+KEDGE = opt("--edges", 6)
+MM = opt("--mm", 40.0)
+
+arm, _meshes = open_rig_scene(SRC, include_parent=False, unhide=True)
+for n in ("thigh_parent.L", "thigh_parent.R"):
+    pb = arm.pose.bones.get(n)
+    if pb and "IK_FK" in pb.keys():
+        pb["IK_FK"] = 0.0
+bpy.context.view_layer.update()
+
+vgname = {}
+mesh = None
+best_n = 0
+for m in [o for o in bpy.data.objects if o.type == 'MESH']:
+    gi = m.vertex_groups.get(f"DEF-foot.{SIDE}")
+    if gi is None:
+        continue
+    n = sum(1 for v in m.data.vertices if any(g.group == gi.index and g.weight > 0.5 for g in v.groups))
+    if n > best_n:
+        best_n, mesh = n, m
+if mesh is None:
+    print("WSMOOTH", json.dumps({"error": "NO_MESH"}))
+    sys.exit(0)
+
+def settle():
+    for _ in range(2):
+        bpy.context.view_layer.update()
+        bpy.context.evaluated_depsgraph_get().update()
+
+
+def snap(mat):
+    settle()
+    return vert_array(mat)
+
+for pb in arm.pose.bones:
+    pb.matrix_basis = Matrix.Identity(4)
+snap(mesh)  # 丢弃首帧，避免存盘姿态残留
+P0 = snap(mesh)
+ik = arm.pose.bones[f"foot_ik.{SIDE}"]
+ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ ik.matrix
+P1 = snap(mesh)
+# 用位移方向判左右侧符号，避免写死
+sgn = 1 if np.abs(P1 - P0)[np.abs(P1 - P0).sum(1) > 0].shape[0] else 0
+edges = mesh_edges(mesh.data)
+mid = (P0[edges[:, 0]] + P0[edges[:, 1]]) / 2
+dd = np.linalg.norm(P1 - P0, axis=1)
+side_pos = dd[P0[:, 0] > 0].mean() if (P0[:, 0] > 0).any() else 0
+side_neg = dd[P0[:, 0] < 0].mean() if (P0[:, 0] < 0).any() else 0
+sign = 1 if side_pos > side_neg else -1
+keep = (mid[:, 0] * sign) > 0
+d = np.linalg.norm(P1[edges[:, 0]] - P0[edges[:, 0]], axis=1) + np.linalg.norm(P1[edges[:, 1]] - P0[edges[:, 1]], axis=1)
+order = np.where(keep)[0]
+order = order[np.argsort(-d[order])][:KEDGE]
+seed = set()
+for i in order:
+    seed.update(int(x) for x in edges[i])
+for pb in arm.pose.bones:
+    pb.matrix_basis = Matrix.Identity(4)
+
+adj = edge_adjacency(edges, as_set=True)
+ball = ring_ball(seed, adj, RINGS)
+
+def wvec(vi):
+    return {g.group: g.weight for g in mesh.data.vertices[vi].groups if g.weight > 0}
+
+W = {vi: wvec(vi) for vi in ball}
+before = {vi: dict(W[vi]) for vi in ball}
+W = neighbor_blend_weights(W, adj, iterations=ITERS)
+touched_groups = {k for vi in ball for k in W[vi]}
+write_vertex_weight_map(mesh, W)
+
+def topw(vi, n=3):
+    return [(mesh.vertex_groups[g].name, round(w, 3)) for g, w in sorted(W[vi].items(), key=lambda x: -x[1])[:n]]
+rec = {"file": SRC.split("/")[-1], "side": SIDE, "seed_edges": int(len(seed)), "ring_verts": len(ball),
+       "iters": ITERS, "touched_groups": len(touched_groups),
+       "worst_edges_before": [round(float(d[i]), 2) for i in order[:4]],
+       "weight_changed_max": round(max((abs(W[vi].get(k, 0) - before[vi].get(k, 0))
+                                        for vi in ball for k in set(W[vi]) | set(before[vi])), default=0), 3),
+       "sample_after": topw(sorted(seed)[0])}
+print("WSMOOTH", json.dumps(rec, ensure_ascii=False))
+bpy.ops.wm.save_as_mainfile(filepath=OUT)

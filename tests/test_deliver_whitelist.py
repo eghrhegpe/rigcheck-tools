@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import deliver_whitelist as W  # noqa: E402
+from deliver import deliver_whitelist as W  # noqa: E402
 
 OK_GLB = {"ok": True, "verdict": "SPLIT_PASS", "stats": {"parts": 58}, "codes": []}
 FAIL_GLB = {"ok": False, "verdict": "SPLIT_FAIL_REGEN", "stats": {"parts": 1},

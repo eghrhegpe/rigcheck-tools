@@ -34,7 +34,7 @@ def pen_of(sk_l: np.ndarray, leg_l: np.ndarray, u_tol: float = 0.030,
     rest 假阳 103 点/7.4mm（真值 0）、stride 假阳 685 点/46.7mm（真值 0）、
     deep_squat 低估 12.8×（2059→161）。**不要用于新判据**。
     替代：`skirt_verdict.pen_bvh_mm()` / `skirt_stress_pose.pen_bvh()`，
-    语义由 `calib_pen.py` 校准台钉死。保留本函数只为旧探针能跑，勿新增调用。
+    语义由 `pen/pen_calib.py` 校准台钉死。保留本函数只为旧探针能跑，勿新增调用。
     """
     su, _, sr = cyl(sk_l)
     pen = np.zeros(len(su))

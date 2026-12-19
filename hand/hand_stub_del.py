@@ -42,7 +42,7 @@ def main(argv=None):
     from mathutils import Vector
     from pose import pose_sweep as ps
     import hand_views as hv
-    import finger_count as fc
+    from hand import hand_finger_count as fc
 
     side = str(o.get("side", "R")).upper()[:1]
     bone = "DEF-hand." + side

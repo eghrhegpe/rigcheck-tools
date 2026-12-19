@@ -1,0 +1,276 @@
+# AI生成
+"""cloth_bake_ssd.py  [EXPERIMENTAL / 未达标]
+
+⚠ 2026-12-12 实测：按「旋转+平移+权重」交替最小二乘解不出可用结果——
+45° 段重建误差 190–220mm（逐骨旋转拟合是 19mm），比被替代的方案更差。
+待验证因素：运动聚类与配骨；焊点中心旧版误用坐标和，修正后尚未复跑整段。
+保留作负向记录，不要当交付工具用。
+ — 布料解算 → 骨骼动画，用 SSD（Smooth Skinning Decomposition）联合求解
+
+为什么不用逐骨旋转拟合：逐骨 Kabsch 只解旋转、权重按距离猜，实测 48 骨仍有 19mm 平均误差；
+业界同名工具（BoneBake）在 32 骨做到 12.7mm，做法是交替最小二乘解「每顶点权重」与「每骨每帧旋转+平移」。
+算法出处：Le & Deng 2012, Smooth Skinning Decomposition with Rigid Bones（块坐标下降）。
+
+    blender -b --factory-startup -P cloth_bake_ssd.py -- <blend> <outdir> [ang=45] [frames=140] [seg=2] [outer=3]
+
+产物：<outdir>/ssd_s45.blend + ssd_45.json（gap 统计、每帧陷腿顶点）
+"""
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from core.cli import payload as _argv  # noqa: E402
+from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
+from core.cloth_weld import weld_for_cloth
+from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose  # noqa: E402
+from core.eval import evald, frame_evald, vert_array  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
+from core.cloth_chain import split_chains  # noqa: E402
+
+argv = _argv()
+src, outdir = argv[0], argv[1]
+os.makedirs(outdir, exist_ok=True)
+
+
+def arg(name, default):
+    return opt(argv, name, default, eq=True)   # 唯一实现：core/cli.py（name=value 一段式）
+
+
+ANG = arg("ang", 45.0)
+FRAMES = arg("frames", 140)
+SEG = arg("seg", 2)
+OUTER = arg("outer", 3)
+K_CAND = 6
+MAX_INFL = 4                     # Unity 上限
+LIFT, SETTLE0 = 12, 10
+
+sc, arm = init_cloth_scene(src, FRAMES)
+SRC = bpy.data.objects["tripo_part_7"]
+
+
+BONES = split_chains(arm, SRC, SEG if SEG > 1 else 1, keep_connect=False)
+print("BONES", len(BONES))
+
+
+# ---------- 焊点 + 权重映射 ----------
+def weld(ob, tol=5e-5):
+    # 网格准备统一走 core/cloth_weld；39f5b0e8 决定 SSD 焊点取组均值 → average=True
+    new, centers, inv = weld_for_cloth(ob, sc.collection, tol, average=True)
+    members = {}
+    for vi, wi in enumerate(inv):
+        members.setdefault(int(wi), []).append(vi)
+    return new, centers, members
+
+
+cloth, REST, MEMB = weld(SRC)
+ME = cloth.data
+vg = cloth.vertex_groups.new(name="PIN")
+zmax = max(v.co.z for v in ME.vertices)
+vg.add([v.index for v in ME.vertices if v.co.z > zmax - 0.018], 1.0, "REPLACE")
+for m in list(cloth.modifiers):
+    cloth.modifiers.remove(m)
+cm = cloth.modifiers.new("Cloth", "CLOTH")
+cs = cm.settings
+configure_cloth_settings(cs)
+cm.collision_settings.use_collision = True
+cm.collision_settings.distance_min = 0.004
+cm.collision_settings.use_self_collision = False
+
+# ---------- 腿 ----------
+legs = make_leg_colliders(sc, arm, 0.006)
+
+
+from core.bvh import closed_bvh, ray_inside  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
+
+
+LEGBVH = [closed_bvh(lg) for _o, lg in legs]
+DIRS = [Vector((1, 0, 0)), Vector((0.37, 0.93, 0.11)), Vector((-0.62, 0.28, 0.73))]
+
+
+# ---------- 抬腿 ----------
+raise_leg_pose(sc, arm, ANG, LIFT, SETTLE0)
+
+# ---------- 仿真 ----------
+P = np.zeros((FRAMES + 1, len(REST), 3))
+PEN = {}
+for f in range(1, FRAMES + 1):
+    sc.frame_set(f)
+    P[f] = vert_array(cloth)
+    PEN[f] = sum(1 for p in P[f][::2] if ray_inside(LEGBVH, Vector(p), DIRS)) * 2
+    if f % 30 == 0:
+        print("SIM f=%3d 陷腿=%3d" % (f, PEN[f]))
+
+# ---------- 候选骨（每顶点最近 K_CAND 条）----------
+SEGS = []
+for b in BONES:
+    bb = arm.data.bones[b]
+    SEGS.append((np.array(bb.head_local[:]), np.array(bb.tail_local[:])))
+NB = len(BONES)
+
+
+def seg_dists(Pts):
+    d = np.zeros((len(Pts), NB))
+    for j, (h, t) in enumerate(SEGS):
+        ax = t - h
+        u = ((Pts - h) @ ax) / max(ax @ ax, 1e-12)
+        u = np.clip(u, 0, 1)
+        d[:, j] = np.linalg.norm(Pts - (h + u[:, None] * ax), axis=1)
+    return d
+
+
+D = seg_dists(REST)
+CAND = np.argsort(D, axis=1)[:, :K_CAND]                  # (n, K)
+SUB = CAND
+W0 = np.zeros((len(REST), NB))
+for v in range(len(REST)):
+    ds = D[v, CAND[v]] + 1e-6
+    w = 1.0 / ds ** 2
+    W0[v, CAND[v]] = w / w.sum()
+
+REST0 = {b: arm.data.bones[b].matrix_local.copy() for b in BONES}
+NB = len(BONES)
+
+
+def solve_transforms(Wd, P_f):
+    """给定权重（n,NB），解该帧每骨刚体运动 R,t（加权 Kabsch，含平移）。"""
+    Rm = np.zeros((NB, 3, 3))
+    Tv = np.zeros((NB, 3))
+    for j in range(NB):
+        w = Wd[:, j]
+        sel = w > 1e-4
+        if sel.sum() < 4:
+            Rm[j] = np.eye(3)
+            continue
+        p, sv, ww = REST[sel], P_f[sel], w[sel]
+        ww = ww / ww.sum()
+        cp = (p * ww[:, None]).sum(0)
+        csp = (sv * ww[:, None]).sum(0)
+        H = ((p - cp) * ww[:, None]).T @ (sv - (sv * ww[:, None]).sum(0))
+        U, _s, Vt = np.linalg.svd(H)
+        d = np.sign(np.linalg.det(Vt.T @ U.T))
+        R = Vt.T @ np.diag([1.0, 1.0, d]) @ U.T
+        Rm[j] = R
+        Tv[j] = csp - R @ cp
+    return Rm, Tv
+
+
+def cand_positions(Rm, Tv):
+    """X[v,k] = R_{SUB[v,k]} p_v + t"""
+    Rg = Rm[SUB]                                    # (n,K,3,3)
+    Tg = Tv[SUB]                                    # (n,K,3)
+    return np.einsum("nkij,nj->nki", Rg, REST) + Tg
+
+
+def dense(Ws):
+    Wd = np.zeros((len(REST), NB))
+    rows = np.repeat(np.arange(len(REST)), K_CAND)
+    Wd[rows, SUB.ravel()] = Ws.ravel()
+    return Wd
+
+
+def project_rows(Wq):
+    Wq = np.clip(Wq, 0, None)
+    ssum = Wq.sum(1, keepdims=True)
+    empty = (ssum[:, 0] <= 0)
+    if empty.any():
+        Wq[empty] = 0.0
+        Wq[empty, 0] = 1.0
+        ssum = Wq.sum(1, keepdims=True)
+    Wq = Wq / ssum
+    # 保留前 MAX_INFL
+    thresh = -np.sort(-Wq, axis=1)[:, MAX_INFL - 1:MAX_INFL]
+    Wq = np.where(Wq >= thresh, Wq, 0.0)
+    ssum = Wq.sum(1, keepdims=True)
+    ssum[ssum <= 0] = 1.0
+    return Wq / ssum
+
+
+Wsub = np.zeros((len(REST), K_CAND))
+D0 = seg_dists(REST)
+for v in range(len(REST)):
+    ds = D0[v, CAND[v]] + 1e-6
+    w = 1.0 / ds ** 2
+    Wsub[v] = w / w.sum()
+
+print("SSD：骨=%d 顶点=%d 帧=%d outer=%d" % (NB, len(REST), FRAMES, OUTER))
+for it in range(OUTER + 1):
+    Wd = dense(Wsub)
+    RMs, TVs = {}, {}
+    rec_err = 0.0
+    for f in range(1, FRAMES + 1):
+        Rm, Tv = solve_transforms(Wd, P[f])
+        RMs[f], TVs[f] = Rm, Tv
+        acc = sum((REST @ Rm[j].T + Tv[j]) * Wd[:, j][:, None] for j in range(NB))
+        rec_err += float(np.linalg.norm(acc - P[f], axis=1).mean())
+    for _f in range(1, 2):
+        acc2 = sum((REST @ RMs[_f][j].T + TVs[_f][j]) * Wd[:, j][:, None] for j in range(NB))
+        print("   DBG f=%d err=%.1fmm  P.mean=%s REST.mean=%s" % (
+            _f, float(np.linalg.norm(acc2 - P[_f], axis=1).mean()) * 1000,
+            np.round(P[_f].mean(0), 3), np.round(REST.mean(0), 3)))
+    _pe = []
+    for _f in (5, 30, 60, FRAMES):
+        if _f > FRAMES:
+            continue
+        _acc = sum((REST @ RMs[_f][j].T + TVs[_f][j]) * Wd[:, j][:, None] for j in range(NB))
+        _pe.append((_f, round(float(np.linalg.norm(_acc - P[_f], axis=1).mean()) * 1000, 1)))
+    print("  iter %d 重建 mean=%.2fmm  单帧=%s" % (it, rec_err / FRAMES * 1000, _pe))
+    if it == OUTER:
+        break
+    # 权重更新（simplex + ≤MAX_INFL），跨帧最小二乘
+    X = np.stack([cand_positions(RMs[f], TVs[f]) for f in range(1, FRAMES + 1)])   # (F,n,K,3)
+    AtA = np.einsum("fnki,fnli->nkl", X, X)
+    Atb = np.einsum("fnki,fni->nk", X, P[1:])
+    w = Wsub.copy()
+    AtA = AtA + 1e-9 * np.eye(K_CAND)[None]
+    for _ in range(60):
+        g = np.einsum("nkl,nl->nk", AtA, w) - Atb
+        w = project_rows(w - 0.01 * g)
+    Wsub = w
+    print("  iter %d 权重：非零影响均值 %.2f" % (it, (Wsub > 1e-4).sum(1).mean()))
+
+W = dense(Wsub)
+FITT = {f: solve_transforms(W, P[f]) for f in range(1, FRAMES + 1)}
+
+# ---------- 烘焙 ----------
+for b in BONES:
+    arm.pose.bones[b].rotation_mode = "QUATERNION"
+for f in range(1, FRAMES + 1):
+    sc.frame_set(f)
+    for b in BONES:
+        R, t = FITT[f][b]
+        T = Matrix(([R[0][0], R[0][1], R[0][2], t[0]],
+                    [R[1][0], R[1][1], R[1][2], t[1]],
+                    [R[2][0], R[2][1], R[2][2], t[2]], [0, 0, 0, 1]))
+        pb = arm.pose.bones[b]
+        pb.matrix = T @ REST0[b]
+        pb.keyframe_insert("location", frame=f)
+        pb.keyframe_insert("rotation_quaternion", frame=f)
+    bpy.context.view_layer.update()
+
+# ---------- 量 gap：交付网格 vs 仿真布面 ----------
+from mathutils.kdtree import KDTree
+from rigcheck_util import write_json  # noqa: E402
+gaps = {}
+for f in range(1, FRAMES + 1, 10):
+    pts = frame_evald(sc, SRC, f)
+    kd = build_kdtree(pts)
+    ds = np.array([kd.find(Vector(p))[2] for p in P[f][::3]])
+    gaps[f] = (round(float(ds.mean()) * 1000, 2), round(float(np.percentile(ds, 95)) * 1000, 2))
+    print("GAP f=%3d mean=%.1fmm p95=%.1fmm" % (f, gaps[f][0], gaps[f][1]))
+
+for o in [cloth] + [lg for _o, lg in legs]:
+    bpy.data.objects.remove(o, do_unlink=True)
+for o, _lg in legs:
+    o.hide_render = o.hide_viewport = False
+out = os.path.join(outdir, "ssd_s%g.blend" % ANG)
+bpy.ops.wm.save_as_mainfile(filepath=out)
+print("BAKED", out)
+write_json(os.path.join(outdir, "ssd_%g.json" % ANG), {"ang": ANG, "bones": NB, "gap": {str(k): v for k, v in gaps.items()},
+           "pen_sim": {str(k): v for k, v in PEN.items()}}, indent=1)

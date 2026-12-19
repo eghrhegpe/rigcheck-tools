@@ -30,6 +30,44 @@ MOVED = {
     "weight_misbind_audit": "weight/weight_misbind_audit.py",
     "mesh_nonmanifold_vertex": "mesh/mesh_nonmanifold_vertex.py",
     "shot_compare_sheet": "shot/shot_compare_sheet.py",
+    "pen_exact": "pen/pen_exact.py",
+    "pen_over_anim": "pen/pen_over_anim.py",
+    "pen_preflight": "pen/pen_preflight.py",
+    "pen_ruler": "pen/pen_ruler.py",
+    "pen_calib": "pen/pen_calib.py",
+    "section_compare": "section/section_compare.py",
+    "section_matrix": "section/section_matrix.py",
+    "section_snapshot": "section/section_snapshot.py",
+    "section_grid": "section/section_grid.py",
+    "tex_audit": "tex/tex_audit.py",
+    "tex_link": "tex/tex_link.py",
+    "tex_normalize": "tex/tex_normalize.py",
+    "tex_probe": "tex/tex_probe.py",
+    "tex_relink": "tex/tex_relink.py",
+    "tex_render_blender": "tex/tex_render_blender.py",
+    "vrm_inject": "vrm/vrm_inject.py",
+    "vrm_node_audit": "vrm/vrm_node_audit.py",
+    "vrm_patch": "vrm/vrm_patch.py",
+    "asset_contract": "asset/asset_contract.py",
+    "asset_index": "asset/asset_index.py",
+    "asset_perf": "asset/asset_perf.py",
+    "asset_precheck": "asset/asset_precheck.py",
+    "asset_profile": "asset/asset_profile.py",
+    "asset_rig_frame": "asset/asset_rig_frame.py",
+    "deliver_fuse": "deliver/deliver_fuse.py",
+    "deliver_layout": "deliver/deliver_layout.py",
+    "deliver_shots_audit": "deliver/deliver_shots_audit.py",
+    "deliver_shots": "deliver/deliver_shots.py",
+    "deliver_snapshot": "deliver/deliver_snapshot.py",
+    "deliver_whitelist": "deliver/deliver_whitelist.py",
+    "viewer_serve": "viewer/viewer_serve.py",
+    "viewer_a11y_check": "viewer/viewer_a11y_check.py",
+    "viewer_contract_check": "viewer/viewer_contract_check.py",
+    "cloth_bake": "cloth/cloth_bake.py",
+    "cloth_bake_cluster": "cloth/cloth_bake_cluster.py",
+    "cloth_bake_layers": "cloth/cloth_bake_layers.py",
+    "cloth_bake_ssd": "cloth/cloth_bake_ssd.py",
+    "cloth_sim": "cloth/cloth_sim.py",
 }
 
 
@@ -44,12 +82,27 @@ def t_moved_files_live_in_families():
 
 def t_moved_ledger_entries_resolve():
     for stem in ("part_features_probe", "hand_closeup", "uv_fill_audit", "anthropometry",
-                 "nonmanifold_vertex", "misbind_audit", "calib_metrics", "shots_compare_sheet"):
+                 "nonmanifold_vertex", "misbind_audit", "calib_metrics", "shots_compare_sheet",
+                 "pen_exact", "pen_over_anim", "pen_preflight", "pen_ruler", "calib_pen",
+                 "section_compare", "section_matrix", "section_snapshot",
+                 "tex_probe", "tex_link", "tex_audit", "tex_normalize", "tex_render_blender",
+                 "vrm_patch", "asset_contract", "asset_index", "asset_profile",
+                 "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist", "viewer_serve",
+                 "cloth_bake", "cloth_bake_cluster", "cloth_bake_layers", "cloth_bake_ssd", "cloth_sim"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]
         assert "/" in f, f"{stem} 的 file 仍在根：{f}"
         assert (ROOT / f).exists(), f"TOOLS {stem} 指向不存在的文件：{f}"
+        assert (ROOT / f).parent.name == f.split("/")[0], f"{stem} 的 file 不在自有族：{f}"
+
+
+def t_renamed_family_files_have_no_root_leftovers():
+    """改名迁入族目录的旧根级名不得再在根复活：calib_pen→pen/pen_calib、sect_grid→section/section_grid。"""
+    for old in ("calib_pen.py", "sect_grid.py"):
+        assert not (ROOT / old).exists(), f"根级旧名残留：{old}"
+    assert registry.find_script(ROOT, "pen_calib.py").resolve() == (ROOT / "pen/pen_calib.py").resolve()
+    assert registry.find_script(ROOT, "section_grid.py").resolve() == (ROOT / "section/section_grid.py").resolve()
 
 
 def t_families_are_packages():
