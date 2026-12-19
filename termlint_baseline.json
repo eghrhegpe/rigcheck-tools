@@ -1,29 +1,6 @@
 {
- ".agents/skills/3d-asset-pipeline/references/tutorial-facing-axis.md": {
-  "canonical": 5
- },
- ".agents/skills/3d-asset-pipeline/references/tutorial-rig-mesh-frame.md": {
-  "canonical": 1,
-  "pointer_alias": 1
- },
- ".agents/skills/rig-binding/references/u2-bind-core.md": {
-  "canonical": 1
- },
- "docs/002-ASSET_STANDARD.md": {
-  "pointer_alias": 1
- },
- "docs/016-tool_index_2026-11-29.md": {
-  "canonical": 1,
-  "pointer_alias": 2
- },
  "docs/017-GLOSSARY.md": {
   "canonical": 2,
   "pointer_alias": 2
- },
- "docs/149-agents_slim_2026-11-30.md": {
-  "canonical": 2
- },
- "docs/900-pipeline_overview_2026-11-29.md": {
-  "pointer_alias": 1
  }
 }
