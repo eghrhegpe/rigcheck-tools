@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import defrig_build as d  # noqa: E402
+from bind import bind_defrig_build as d  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -79,6 +79,6 @@ from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.p
 
 
 def main():
-    return testkit.sweep_or_raise(globals(), "defrig_build", utf8=False)
+    return testkit.sweep_or_raise(globals(), "bind_defrig_build", utf8=False)
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))

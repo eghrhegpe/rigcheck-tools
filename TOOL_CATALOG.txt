@@ -79,13 +79,15 @@ batch_shots_backfill.py
 bbone_strip_test.py
 bend_probe.py
 bind/bind_audit.py
+bind/bind_clav_yoke.py
 bind/bind_contract.py
 bind/bind_cov.py
+bind/bind_defrig_build.py
 bind/bind_flow.py
+bind/bind_flow_args.py
 bind/bind_flow_support.py
 bind/bind_gate.py
 bind/bind_priority.py
-bind/bind_remap.py
 bind/bind_scope.py
 bind/bind_sweep.py
 bind/bind_views.py
@@ -148,7 +150,6 @@ check_thresholds.py
 claim_ledger.py
 claim_scope.py
 classify_shots.py
-clav_yoke.py
 clavicle_lab.py
 clayqa.py
 cleanroom_audit.py
@@ -188,7 +189,6 @@ deform_controls_sweep.py
 deform_edge_forensics.py
 deform_extreme_probe.py
 deform_ledger.py
-defrig_build.py
 deliver_fuse.py
 deliver_layout.py
 deliver_shots.py
@@ -252,7 +252,6 @@ fix_joints_sym.py
 fix_obj_yup.py
 fix_tiny_islands.py
 fix_weights.py
-flow_args.py
 flowcheck.py
 follow_rate.py
 foot_claim.py
@@ -293,6 +292,7 @@ glb/glb_motion_probe.py
 glb/glb_probe.py
 glb/glb_rig_probe.py
 glb/glb_ruler.py
+glb/glb_skin_remap.py
 glb/glb_tex_dump.py
 glb/glb_texture_peek.py
 glb/glb_to_obj.py
@@ -903,11 +903,11 @@ split/split_atlas.py
 split/split_atlas_plot.py
 split/split_audit.py
 split/split_contract.py
+split/split_dispatch.py
 split/split_gate.py
 split/split_head_body.py
 split/split_risk.py
 split/split_shots_tree.py
-split_dispatch.py
 spring_add_thigh_colliders.py
 spring_inject.py
 spring_probe.py

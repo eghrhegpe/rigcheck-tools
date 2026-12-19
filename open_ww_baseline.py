@@ -19,7 +19,7 @@ FROZEN = {
     'atlas_batch.py': 2,
     'atlas_class.py': 1,
     'atlas_summary.py': 1,
-    'bind_remap.py': 2,
+    'glb/glb_skin_remap.py': 2,
     'bleed_diag.py': 2,
     'bone_fit.py': 1,
     'bone_ledger.py': 1,

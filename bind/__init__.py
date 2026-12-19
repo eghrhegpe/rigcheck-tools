@@ -7,9 +7,11 @@
 - bind_gate           机器闸门 G1–G10（含 G6/G6t 形变探针与报告图）
 - bind_contract       形变契约：权重预测 vs 实际形变 + 控制骨覆盖矩阵
 - bind_flow           全链编排：拆件→契约→重建→audit/gate→自愈/回滚→views→manifest
+- bind_flow_args      bind_flow 的纯参数拼装（默认带截图、views argv，无 bpy）
 - bind_flow_support   编排阶段生命周期纯逻辑（报告、sha、自愈验收/版本化）
+- bind_defrig_build   绑定链的 DEF-only 手臂骨架重建（--defrig 段）
+- bind_clav_yoke      绑定链的肩轭修骨/分权重（--clav 段）
 - bind_views          视觉联审：姿态矩阵、热力/xray、汇总表与 index
 - bind_priority       对象优先级 S0/P0–P4 与件级违规判词
-- bind_remap          GLB UV 重打包时顶点属性/JOINTS/WEIGHTS 重映射（fail-closed）
 - bind_sweep          候选件批量过同一骨架/heat 的分布扫描
 """

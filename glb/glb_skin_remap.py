@@ -1,4 +1,4 @@
-"""把重打包（新 UV）搬进绑定件：按 xatlas vmapping 重映射顶点属性，保留骨骼/动画/蒙皮。
+"""glb_skin_remap.py — 把重打包（新 UV）搬进绑定件：按 xatlas vmapping 重映射顶点属性，保留骨骼/动画/蒙皮。
 
 原理：xatlas 返回 vmapping（新顶点 → 原顶点）。所以新网格的 JOINTS_0/WEIGHTS_0 就是原数组在
 vmapping 上取一遍，skeleton / inverseBindMatrices / 动画（作用在节点 TRS 上）原样保留。

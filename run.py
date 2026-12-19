@@ -789,7 +789,7 @@ def cmd_bindchain(a) -> int:
     if split_mode in ("auto", "zones", "shells"):
         # 决策只在 split_dispatch 一处（与 bind_flow 的 split 段同源）：zone_split 先，
         # 被单壳守卫挡回（rc=2）再 part_split --merge-zones。
-        import split_dispatch
+        from split import split_dispatch
         sp_out = dst.with_name(dst.stem + "_split.blend")
         sp_json = dst.with_name(dst.stem + "_parts.json")
         ok, _rc, log, tool = split_dispatch.run_via_blender(

@@ -42,9 +42,9 @@ from bind import bind_flow_support as fs  # noqa: E402  （阶段生命周期纯
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
-import flow_args  # noqa: E402
+from bind import bind_flow_args as flow_args  # noqa: E402  纯参数拼装
 from part import part_split    # noqa: E402  （PART_SPLIT_REV；拆件决策统一走 split_dispatch）
-import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
+from split import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
 import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 
@@ -346,7 +346,7 @@ def main(argv=None) -> int:
         if missing:
             print(f"× --defrig 的件不在场景里：{missing}", file=sys.stderr)
             return _flow_exit(2, "input_error", "defrig-missing")
-        import defrig_build as drb
+        from bind import bind_defrig_build as drb
         arm, _rows = drb.build(sides["L"], sides["R"])
         defrig_path = os.path.join(work, "01b_defrig.blend")
         bpy.ops.wm.save_as_mainfile(filepath=defrig_path)
@@ -415,7 +415,7 @@ def main(argv=None) -> int:
     # 整片判给 upper_arm（肩区均 0.92、shoulder 0.00）→ 抬臂整块肩线跟着抬。
     # 挪成锁骨 + 把肩轭份额交给 shoulder：p99.9 2.27→1.80、肩线位移点 734→335。
     if o.get("clav"):
-        import clav_yoke as cy
+        from bind import bind_clav_yoke as cy
         _out = fs.versioned_path(_base_reheat, "clav")
         cargs = ["--", "--pieces", str(o.get("clav-pieces", "cloth_top_01")),
                  "--share", str(o.get("clav-share", 0.55)),

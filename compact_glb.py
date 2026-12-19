@@ -5,7 +5,7 @@
 """
 import argparse, os, sys, json, struct
 import numpy as np
-from bind import bind_remap as B
+from glb import glb_skin_remap as B
 import glbchunk
 
 

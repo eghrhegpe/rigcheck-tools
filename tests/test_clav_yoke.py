@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-import clav_yoke as cy
+from bind import bind_clav_yoke as cy
 
 
 class Window(unittest.TestCase):

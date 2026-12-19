@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_bind_remap_guard.py — GLB 重映射的源件保护与格式校验（不跑 bpy / xatlas）。
+"""test_glb_skin_remap_guard.py — GLB 重映射的源件保护与格式校验（不跑 bpy / xatlas）。
 
 2026-12-19（锐评整改 P0）：
   - 写入前就拒绝 --out == --glb（原件保护不是事后报警）；
@@ -15,7 +15,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bind import bind_remap as br
+from glb import glb_skin_remap as br
 
 
 def _js(**prim_over):

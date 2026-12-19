@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""defrig_build.py — 按静态网格重建一条 DEF-only 手臂骨架（docs/1003 §十六之二）
+"""bind_defrig_build.py — 按静态网格重建一条 DEF-only 手臂骨架（docs/1003 §十六之二）
 
-    blender -b 01_parts.blend -P _rigcheck/defrig_build.py -- \
+    blender -b 01_parts.blend -P _rigcheck/bind/bind_defrig_build.py -- \
         [--sleeve-l cloth_top_03] [--sleeve-r cloth_top_04] [--out 04_defrig.blend] [--shot p.png]
 
 为什么要有（2026-12-06）：
@@ -48,9 +48,10 @@ except ModuleNotFoundError:           # pragma: no cover
     Vector = None
     BVHTree = None
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+HERE = ROOT          # bone_inside.py 仍在仓根
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 import skin_classify  # noqa: E402

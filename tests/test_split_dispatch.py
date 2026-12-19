@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import split_dispatch  # noqa: E402
+from split import split_dispatch  # noqa: E402
 
 PASS = FAIL = 0
 

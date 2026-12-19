@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""clav_yoke.py — 把 `DEF-shoulder` 挪到锁骨位置，并把肩轭（前襟肩部）分一部分权重给它。
+"""bind_clav_yoke.py — 把 `DEF-shoulder` 挪到锁骨位置，并把肩轭（前襟肩部）分一部分权重给它。
 
-    blender -b 02_reheat.blend -P _rigcheck/clav_yoke.py -- \
+    blender -b 02_reheat.blend -P _rigcheck/bind/bind_clav_yoke.py -- \
         --pieces cloth_top_01 --share 0.55 --x 0.10,0.26 --z 0.66,0.74 \
         --out 02_clav.blend [--json r.json]
 
@@ -37,9 +37,9 @@ try:
 except ModuleNotFoundError:          # pragma: no cover
     bpy = None
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 from core.weight import group_name_map  # noqa: E402
 from core.geom import smoothstep_range as smoothstep  # noqa: E402
