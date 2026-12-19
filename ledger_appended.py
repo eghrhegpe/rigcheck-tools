@@ -1293,7 +1293,7 @@ def apply(T):
         "purpose": "ARP AI 关节 → Rigify metarig 自动摆位（smart_metarig 流程第 3 步）"}
     T["split_head_body"] = {"file": "split/split_head_body.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "本地头身分离（Blender bisect + 补洞），产出可单独上传 Tripo 的头件。"}
-    T["tripo_finale"] = {"file": "tripo_finale.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["tripo_finale"] = {"file": "tripo/tripo_finale.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 重做线 finale 通用管线（2026-11-29 收拢）"}
     T["uv_layout_png"] = {"file": "uv/uv_layout_png.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "OBJ 的 UV 布局图导出（Blender 5.2 uv.export_layout）。"}

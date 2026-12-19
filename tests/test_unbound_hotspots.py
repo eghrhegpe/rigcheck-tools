@@ -25,8 +25,8 @@ FIXED = (
     "bind/bind_lab.py",        # sys / os（bootstrap）
     "probes/probe_seg_dist_equiv.py",  # sys / os（bootstrap）
     "pmx_roundtrip.py",        # riglib
-    "tripo_anim_apply.py",     # riglib
-    "tripo_move_to_sym.py",    # riglib
+    "tripo/tripo_anim_apply.py",     # riglib
+    "tripo/tripo_move_to_sym.py",    # riglib
     "weight_fix_apply.py",     # riglib
     "weight_fix_probe.py",     # riglib
     "probes/probe_batch8_equiv.py",   # Image / save_png（死函数）

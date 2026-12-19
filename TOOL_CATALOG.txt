@@ -909,11 +909,11 @@ topo_flow.py
 topo_gate.py
 topo_probe.py
 topology.py
-tripo_anim_apply.py
-tripo_finale.py
-tripo_move_to_sym.py
-tripo_pipeline.py
-tripo_stageb.py
+tripo/tripo_anim_apply.py
+tripo/tripo_finale.py
+tripo/tripo_move_to_sym.py
+tripo/tripo_pipeline.py
+tripo/tripo_stageb.py
 turntable_render.py
 unbound_scan.py
 unify.py

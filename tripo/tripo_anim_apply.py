@@ -26,13 +26,15 @@ GLB 烘出恒定假轨道（`docs/102`）。本脚本在打键前显式置 1.0�
 **为什么源骨架对象名都叫 "Matsuri_Rig"**：Tripo FBX 导入的对象名由导出端固定，
 五件都一样（第一件做完沿用了这个名字）。改名在脚本里统一改成 `RIG-<资产>_Tripo_Rig`。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, math, os, sys, glob, argparse
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.anim_tracks import add_nla_tracks  # noqa: E402
 from riglib import export_glb, idlewalk_keys  # noqa: E402  （导出参数/打键体唯一实现，R16-F5）
 import riglib  # noqa: E402  （下面还有 riglib.argv_after_dashdash()：只 from ... import 不绑 riglib）
-from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
+from tripo.tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
 
 SRC_ARM_OBJ = "Matsuri_Rig"   # Tripo 导出端固定的对象名（五件一致）
 SRC_MESH_OBJ = "Body"
@@ -52,7 +54,7 @@ def _argv():
 def main():
     a = _argv()
     cfg = _cfg(a.asset, "anim")   # 不认识的资产在数据层就报错（列出可用件）
-    repo = a.repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo = a.repo or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ROOT = os.path.join(repo, a.asset, ".work", "tripo_redo")
     SRC = os.path.join(ROOT, cfg["src"])
     OUT_GLB = a.out_glb or os.path.join(ROOT, cfg["base"] + ".glb")
