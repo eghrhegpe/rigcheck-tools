@@ -47,8 +47,29 @@ import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
 import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 
+_PENDING_MANIFEST = None     # (manifest_path, manifest)：中途退出也要把已产阶段落盘
+
+
+def _flush_manifest():
+    """把当前 manifest 写盘；中途拒跑也保留已完成的 stage 与 sha，便于追溯。"""
+    global _PENDING_MANIFEST
+    if _PENDING_MANIFEST is None:
+        return None
+    mp, mf = _PENDING_MANIFEST
+    write_json(mp, mf, indent=1)
+    return mp
+
+
 def _flow_exit(old_rc, qa, stage):
-    """所有 main() 出口统一走这里：打印影子行，再按开关决定返回旧 rc 还是新 rc。"""
+    """所有 main() 出口统一走这里：先落盘 manifest（标记中止阶段），打印影子行并按开关返回。"""
+    global _PENDING_MANIFEST
+    if _PENDING_MANIFEST is not None:
+        fs.mark_abort(_PENDING_MANIFEST[1], stage, old_rc, qa)
+        try:
+            mp = _flush_manifest()
+            print(f"FLOW manifest(中止) -> {mp}")
+        except Exception as e:
+            print(f"FLOW manifest 中止写盘失败：{type(e).__name__}: {e}", file=sys.stderr)
     print(vm.shadow_line("bind_flow:" + stage, old_rc, qa))
     return _flow_rc(old_rc, qa)
 
@@ -240,6 +261,8 @@ def main(argv=None) -> int:
     manifest = {"rev": BIND_FLOW_REV, "profile_rev": rp.RIG_PROFILE_REV,
                 "src": {"path": src_path, "sha256": fs.file_sha256(src_path)},
                 "stages": [], "params": {k: v for k, v in o.items() if k != "src"}}
+    global _PENDING_MANIFEST
+    _PENDING_MANIFEST = (os.path.join(work, "manifest.json"), manifest)
     manifest["scope"] = vm.file_scope(src_path)  # full SHA256；manifest.src.sha256 同样是完整 64 位
     manifest["scope_issues"] = vm.scope_issues(manifest["scope"], "suite")
     if manifest["scope_issues"]:
@@ -592,8 +615,7 @@ def main(argv=None) -> int:
     else:
         print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
 
-    mp = os.path.join(work, "manifest.json")
-    write_json(mp, manifest, indent=1)
+    mp = _flush_manifest()
     print(f"FLOW manifest -> {mp}")
     print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
     views = flow_args.views_enabled(o)

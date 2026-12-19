@@ -29,9 +29,10 @@ _WIN_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
 # 不在 PATH 也不在 /usr/bin。此前 try_find() 只认 PATH + 四个固定位 → 本机明明有
 # /home/user/opt/blender-5.2.5-linux-x64/blender，却被报「找不到 blender」，
 # 整条 deliver 只能靠静态单测（连拆件闸真跑都被这条挡住）。
-_OPT_PATTERNS = ("opt/blender*/blender", "blender*/blender", "opt/Blender*/blender")
-# 与项目齐平的顶层目录（2026-12-09 迁位）：云电脑的后续会话很少读全文档，但会 `ls ~/dev`。
-# 把可执行文件放在 `~/dev/_tools/blender-*`，探测顺序也放到 ~/opt 之前——显眼位置即当前版本。
+# 2026-12-19 迁位：安装目录直接放 `~/blender-*`，home 顶层一眼可见；探测也把 home 顶层
+# 排在 `~/opt` 软链之前，`try_find()` 返回的就是用户看得到的真实路径。
+_OPT_PATTERNS = ("blender*/blender", "opt/blender*/blender", "opt/Blender*/blender")
+# 历史位置（兼容旧机器）：`~/dev/_tools/blender-*` 或 `~/dev/blender-*` 仍认。
 _DEV_PATTERNS = ("dev/_tools/blender*/blender", "dev/blender*/blender")
 _OPT_ROOTS = (Path("/opt"),)
 WORKSPACE_RUNTIME_DIR = ".rigcheck-runtime"

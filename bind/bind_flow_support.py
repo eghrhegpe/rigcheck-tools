@@ -48,6 +48,15 @@ def report_rc(rc, doc):
     return rc
 
 
+def mark_abort(manifest, stage, rc, qa):
+    """中途拒跑/阻断时把原因写进 manifest：不留「只有半截产物、没有清单」的黑洞。"""
+    manifest["aborted_stage"] = stage
+    manifest["aborted_rc"] = rc
+    manifest["aborted_qa"] = qa
+    manifest.setdefault("verdict", "ABORTED")
+    return manifest
+
+
 def old_rc_of(rc, grc, views_enabled, vrc):
     """最终退出码（未启用严格六档时）：闸门(4) > 审计(3) > 视图(3) > 0；
     任一阶段 rc=2（输入/用法错误）保留为 2，不再被压成资产失败 3/4。"""

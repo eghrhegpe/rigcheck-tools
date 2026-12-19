@@ -290,7 +290,7 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 ## 兼容性
 
 - **Python 3.10+**；`status` / `doctor` / `gate` / `quickcheck` / `toollint` 为纯标准库，**不需要 Blender**。
-- **Blender 5.x 仅渲染 / 形变 / 动作探针需要**（当前基线 5.2.5）。查找顺序：`RIGCHECK_BLENDER` → `BLENDER_EXE` → 主仓便携版 → `PATH` → `~/dev/_tools/blender*` → `~/opt/blender*` → `/opt/blender*` → `/usr/local/bin`·`/snap/bin`。没装不影响 quickcheck，相关检查会明写「跳过」。
+- **Blender 5.x 仅渲染 / 形变 / 动作探针需要**（当前基线 5.2.5）。查找顺序：`RIGCHECK_BLENDER` → `BLENDER_EXE` → 主仓便携版 → `PATH` → `~/dev/_tools/blender*` → `~/blender*` → `~/opt/blender*` → `/opt/blender*` → `/usr/local/bin`·`/snap/bin`。没装不影响 quickcheck，相关检查会明写「跳过」。
 - 输入：Tripo / 混元生成的 OBJ / GLB，以及 VRM 1.0（容器即 glTF 二进制，读数口径不变）。
 - **`numpy` 是运行依赖**（`pip install -e` 会自动装）：全链路几何与权重扫描都要它；`rigcheck_util` 对缺少 numpy 的环境做了兜底，保证报错出现在真正用到它的功能上，而不是启动期。`glb` 单文件闸门本身不依赖 numpy。
 

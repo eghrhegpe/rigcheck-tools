@@ -210,6 +210,24 @@ class TestP1Convergence(unittest.TestCase):
         self.assertEqual(stages[0]["sha256"], fs.file_sha256(arch))
         self.assertEqual(stages[0]["superseded_by"], canonical)
 
+    def test_mark_abort_records_stage_and_keeps_existing_verdict(self):
+        m = {"stages": [{"stage": "split"}]}
+        fs.mark_abort(m, "split_contract", 1, "fail")
+        self.assertEqual(m["aborted_stage"], "split_contract")
+        self.assertEqual(m["aborted_rc"], 1)
+        self.assertEqual(m["aborted_qa"], "fail")
+        self.assertEqual(m["verdict"], "ABORTED")
+        m2 = {"verdict": ["FAIL"]}
+        fs.mark_abort(m2, "rerun", 4, "fail")
+        self.assertEqual(m2["verdict"], ["FAIL"])
+        self.assertEqual(m2["aborted_stage"], "rerun")
+
+    def test_bind_flow_flushes_manifest_on_abort(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "bind", "bind_flow.py"), encoding="utf-8").read()
+        self.assertIn("mark_abort", src)
+        self.assertIn("_flush_manifest", src)
+
     def test_bind_flow_wires_canonical_helpers(self):
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "bind", "bind_flow.py"), encoding="utf-8").read()
