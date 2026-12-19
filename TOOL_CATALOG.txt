@@ -60,7 +60,6 @@ bind/bind_scope.py
 bind/bind_src_vs_bind.py
 bind/bind_sweep.py
 bind/bind_views.py
-blender_path.py
 body/body_adjust.py
 body/body_anthropometry.py
 body/body_meter.py
@@ -159,8 +158,6 @@ eye/eye_diag_cover.py
 eye/eye_diag_draw.py
 eye/eye_island_probe.py
 eye/eye_ruler.py
-facing.py
-g1gate.py
 glb/glb_anim_peek.py
 glb/glb_export.py
 glb/glb_gate.py
@@ -177,8 +174,6 @@ glb/glb_to_obj.py
 glb/glb_unpack.py
 glb/glb_uv_overlap_peek.py
 glb/glb_uv_peek.py
-glbchunk.py
-guard.py
 hair/hair_arc.py
 hair/hair_attr.py
 hair/hair_bind.py
@@ -279,6 +274,7 @@ infrastructure/lint/dup_gate.py
 infrastructure/lint/dupe_audit.py
 infrastructure/lint/dupfunc_scan.py
 infrastructure/lint/freeze_prune.py
+infrastructure/lint/guard.py
 infrastructure/lint/hook_integrity_check.py
 infrastructure/lint/hooks_guard.py
 infrastructure/lint/json_atomic_baseline.py
@@ -291,11 +287,17 @@ infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
 infrastructure/registry/archive.py
+infrastructure/registry/blender_path.py
+infrastructure/registry/cli_parser.py
 infrastructure/registry/code_index.py
 infrastructure/registry/criteria.py
 infrastructure/registry/fsmemo.py
 infrastructure/registry/input_provenance.py
+infrastructure/registry/ledger_appended.py
+infrastructure/registry/limits.py
+infrastructure/registry/pipeline_spec.py
 infrastructure/registry/refgraph.py
+infrastructure/registry/run_runtime.py
 infrastructure/registry/slots.py
 infrastructure/registry/spec.py
 infrastructure/registry/status_scan.py
@@ -304,20 +306,19 @@ infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
 infrastructure/reports/backup_manifest.py
 infrastructure/reports/baseline_store.py
+infrastructure/reports/brief.py
 infrastructure/reports/criteria_audit.py
 infrastructure/reports/critique_log.py
 infrastructure/reports/critique_path_fix.py
 infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
+infrastructure/reports/ledger.py
 infrastructure/reports/magnitude.py
 infrastructure/reports/reportlib.py
 joint/joint_loops.py
 joint/joint_prior.py
 joints/joints_from_skeleton_core.py
 joints/joints_symcheck.py
-ledger.py
-ledger_appended.py
-limits.py
 measure_metrics.py
 mesh/mesh_backface_probe.py
 mesh/mesh_decimate_mobile.py
@@ -357,7 +358,6 @@ mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
 normalize/normalize_asset_paths.py
 normalize/normalize_views.py
-obj_facing.py
 part/part_adjudicate.py
 part/part_audit.py
 part/part_axis.py
@@ -448,7 +448,6 @@ ref/ref_overlay.py
 ref/ref_overlay_render.py
 ref/ref_static_check.py
 registry.py
-render_common.py
 rewrite/rewrite_manifest_paths.py
 rewrite/rewrite_stored_paths.py
 rig/rig_add_island_bones.py
@@ -514,7 +513,6 @@ rig/rig_view.py
 rig/rig_xside_scan.py
 rigcheck_tools.py
 rigcheck_util.py
-rigfit.py
 riglib.py
 run.py
 seam/seam_audit.py
@@ -563,7 +561,6 @@ shot/shot_shadow.py
 shot/shot_ssim.py
 shot/shot_track.py
 shot/shot_turnaround.py
-shotlib.py
 si/si_cluster.py
 si/si_split.py
 skirt/skirt_ab_qa.py
@@ -778,6 +775,7 @@ tools/gate/e1_gate.py
 tools/gate/evidence_summary.py
 tools/gate/flowcheck.py
 tools/gate/g1_pick.py
+tools/gate/g1gate.py
 tools/gate/gate_audit.py
 tools/gate/gate_mutation_probe.py
 tools/gate/gate_rc.py
@@ -812,6 +810,7 @@ tools/gate/vmode_check.py
 tools/gate/vtabs_config_check.py
 tools/gate/workspace_stability_check.py
 tools/geometry/coverage_lian.py
+tools/geometry/facing.py
 tools/geometry/island_pick.py
 tools/geometry/island_plot.py
 tools/geometry/limb_geom.py
@@ -820,6 +819,7 @@ tools/geometry/multipart_audit.py
 tools/geometry/mutation.py
 tools/geometry/normals_audit.py
 tools/geometry/obj_diff.py
+tools/geometry/obj_facing.py
 tools/geometry/orient_audit.py
 tools/geometry/saliency.py
 tools/geometry/self_intersect.py
@@ -829,6 +829,7 @@ tools/geometry/topology.py
 tools/glb/compact_glb.py
 tools/glb/export_assert.py
 tools/glb/export_baseline.py
+tools/glb/glbchunk.py
 tools/glb/repack_export.py
 tools/part/align_workbench.py
 tools/part/bpy_piece.py
@@ -866,6 +867,7 @@ tools/rig/obj_xform.py
 tools/rig/p1_report.py
 tools/rig/paint_by_bone.py
 tools/rig/relocate_paths.py
+tools/rig/rigfit.py
 tools/rig/stereo_pair.py
 tools/rig/unify.py
 tools/rig/verdict_plan.py
@@ -897,8 +899,10 @@ tools/viewer/inspect_koharu.py
 tools/viewer/jobs.py
 tools/viewer/loc_budget.py
 tools/viewer/make_pen_sheet.py
+tools/viewer/overlay_cmd.py
 tools/viewer/preflight.py
 tools/viewer/redraw_candidates.py
+tools/viewer/render_common.py
 tools/viewer/render_matrix.py
 tools/viewer/render_ortho_views.py
 tools/viewer/render_poke.py
@@ -907,7 +911,9 @@ tools/viewer/ruler_compare.py
 tools/viewer/schema_constants.py
 tools/viewer/sheet.py
 tools/viewer/sheet_usage.py
+tools/viewer/shot_cmd.py
 tools/viewer/shot_root.py
+tools/viewer/shotlib.py
 tools/viewer/shots_compare.py
 tools/viewer/smart_render.py
 tools/viewer/stretch_view.py
@@ -1085,8 +1091,10 @@ workflows/binding/arp_headless_patch.py
 workflows/binding/arp_trial.py
 workflows/binding/attach_mat.py
 workflows/binding/bbone_strip_test.py
+workflows/binding/bindchain.py
 workflows/binding/boundary_step.py
 workflows/binding/graft_summary.py
 workflows/binding/heat_dump.py
 workflows/binding/heat_figs.py
 workflows/binding/heat_legend.py
+workflows/delivery.py

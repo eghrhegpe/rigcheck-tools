@@ -30,8 +30,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import numpy as np
 
-import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
-import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
+from tools.viewer import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
+from tools.viewer import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
 import riglib  # noqa: E402
 from rig import rig_profile as rp
 from tools.part import palette_util as pu  # noqa: E402

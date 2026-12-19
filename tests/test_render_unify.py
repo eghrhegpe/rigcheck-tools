@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np          # noqa: E402
-import render_common as rc  # noqa: E402
+from tools.viewer import render_common as rc  # noqa: E402
 import toollint             # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -67,7 +67,7 @@ check("riglib 走 create_ortho_cam（不再 cameras.new）",
 check("riglib 走 setup_mat_workbench", "setup_mat_workbench" in rig)
 check("riglib 不再内联 engine/光照", "render.engine" not in rig and "lights.new(" not in rig)
 check("MATERIAL 口径显式透明底（修过的回归，别退回去）",
-      'film_transparent = True' in (HERE / "render_common.py").read_text(encoding="utf-8"))
+      'film_transparent = True' in (HERE / "tools/viewer/render_common.py").read_text(encoding="utf-8"))
 
 if FAIL:
     print("FAILED %d" % len(FAIL))

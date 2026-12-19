@@ -67,7 +67,7 @@ from infrastructure.registry import status_scan  # noqa: E402
 from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
-import blender_path  # noqa: E402
+from infrastructure.registry import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
 from tools.asset import genintake  # noqa: E402
 import toollint  # noqa: E402
@@ -1420,7 +1420,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F60：Blender 版本目录按数字段降序，不是字典序 ----
     def test_blender_path_version_sort(self):
-        import blender_path
+        from infrastructure.registry import blender_path
         # '4.10' 必须排在 '4.9' 前面（字典序下 4.9 > 4.10，会选到旧版）。
         # _ver_key 只读 p.parent.name，所以喂「版本目录 / 可执行文件名」的 Path——
         # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
@@ -1441,7 +1441,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         背景：云主机把 Blender 解到 ~/opt，不在 PATH、不在 /usr/bin，try_find() 全瞎 →
         整套 deliver/拆件闸只能静态验证，误报「本机无 blender」。
         """
-        import blender_path
+        from infrastructure.registry import blender_path
         self.assertEqual(blender_path._dir_version("blender-5.2.5-linux-x64"), (5, 2, 5))
         self.assertEqual(blender_path._dir_version("Blender-4.10"), (4, 10, 0))
         self.assertEqual(blender_path._dir_version("blender"), (-1,))
@@ -2061,10 +2061,6 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
-    @unittest.expectedFailure
-
-    # xfail(strict)：shell_bbox_match.py 内联一份并查集，应改用 mesh_topo.union_find
-
     def test_union_find_and_facing_single_source(self):
         """并查集 / 骨架正面判据只许各有 1 份实现（2026-12-06 扫描器第二批）。
 
@@ -2083,7 +2079,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
         self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
-        self.assertIn("def front_frame(arm", read_src("facing.py"))
+        self.assertIn("def front_frame(arm", read_src("tools/geometry/facing.py"))
 
     def test_ik_fk_switch_via_fk_mode(self):
         """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。
@@ -2265,7 +2261,7 @@ class TestBatch16DeformProvenance(unittest.TestCase):
 
     def test_glb_rerun_not_gated_on_poses(self):
         """旧实现整段包在 `if a.poses:` 里：不带 --poses 的单骨扫描路径连补跑机会都没有。"""
-        src = read_src("run.py")
+        src = read_src("workflows/delivery.py")
         self.assertIn("need_glb, why = deform_needs_glb(pd)", src)
         self.assertNotIn("    if a.poses:\n        try:\n            pd = json.loads", src)
 
@@ -6726,7 +6722,7 @@ class TestG1GateExecStatus(unittest.TestCase):
     """
 
     def setUp(self):
-        import g1gate
+        from tools.gate import g1gate
         self.m = g1gate
 
     def test_unverified_cannot_be_pass(self):

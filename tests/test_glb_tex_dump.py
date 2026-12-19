@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-from glbchunk import encode_bytes  # noqa: E402
+from tools.glb.glbchunk import encode_bytes  # noqa: E402
 SCRIPT = HERE / "glb" / "glb_tex_dump.py"
 
 

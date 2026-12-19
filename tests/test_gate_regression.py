@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 class _Skip(Exception):
     """「验不了」≠「过了」≠「坏了」：第三种结果必须单独喊出来，并计入汇总。"""
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 RAW = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_tpose_p2_bind.blend")
 WORK = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/.work")

@@ -18,7 +18,7 @@ import numpy as np
 ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 SRC = ROOT + "/rigcheck-assets/千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/智能UV/朝武芳乃-私服-v4-uv.obj"
 CHAT = "/home/user/Doubao/chats/38458842878137346/T3_face_atlas"
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 
 FAIL = []

@@ -123,7 +123,7 @@
    "kind": "prod",
    "loc": 260
   },
-  "render_common.py": {
+  "tools/viewer/render_common.py": {
    "kind": "prod",
    "loc": 270
   },
@@ -163,7 +163,7 @@
    "kind": "prod",
    "loc": 286
   },
-  "shotlib.py": {
+  "tools/viewer/shotlib.py": {
    "kind": "prod",
    "loc": 577
   },

@@ -22,7 +22,7 @@ import unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import registry
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 GOOD = "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend"
 GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")
@@ -31,7 +31,7 @@ WRONG_AXIS = r'''
 import bpy, sys, math
 from mathutils import Matrix, Vector
 sys.path.insert(0, r"__HERE__")
-import facing as F
+from tools.geometry import facing as F
 arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
 th = [b for b in arm.pose.bones if 'thigh' in b.name.lower() and not 'twist' in b.name.lower()
       and ('.L' in b.name or b.name.startswith('L_'))][0]

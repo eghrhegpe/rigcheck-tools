@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 from proc_io import write_json  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()

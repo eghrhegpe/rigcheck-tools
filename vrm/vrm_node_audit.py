@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import exit_cli  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 import argparse
 import json
 import sys

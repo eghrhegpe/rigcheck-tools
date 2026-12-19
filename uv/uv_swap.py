@@ -31,7 +31,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import uv_seam_metrics
 
-import blender_path
+from infrastructure.registry import blender_path
 from proc_io import write_json  # noqa: E402
 DEFAULT_BLENDER = blender_path.find()
 BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")

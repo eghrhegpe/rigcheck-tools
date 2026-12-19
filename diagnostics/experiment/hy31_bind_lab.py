@@ -10,7 +10,7 @@ from proc_io import read_json, write_json, py_argv, run_capture  # noqa: E402
 import argparse, csv, json, sys
 from pathlib import Path
 
-from blender_path import find as _find_blender, blender_argv
+from infrastructure.registry.blender_path import find as _find_blender, blender_argv
 
 ROOT = Path(__file__).resolve().parents[3]
 

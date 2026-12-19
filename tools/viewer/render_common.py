@@ -18,7 +18,7 @@
 
 使用方式：
 ```python
-import render_common
+from tools.viewer import render_common
 render_common.setup_gray_workbench(scene, 800, 800)   # 灰模口径
 render_common.setup_tex_eevee(scene, 800, 800)        # 带材质口径
 cam, cam_data = render_common.create_ortho_cam(scene, "cam")
@@ -28,6 +28,9 @@ arr = render_common.load_plane("path/to/img.png", 800)  # float32 RGBA
 被 toollint/render-common-mirror 硬检：三支脚本必须 import 本模块，
 且不得内联硬编码光照参数（`single_color` / `background_color` 等），只在本模块出现。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                                      # 族内互引
 import os
 import sys
 from math import radians
@@ -157,7 +160,7 @@ def relink_missing_images(root=None, verbose=True):
     仍无同名件就留着缺（不猜、不换别的图）。返回接回的张数。
     """
     base = root or os.environ.get("RIGCHECK_ASSET_ROOT", "") or os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rigcheck-assets")
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "rigcheck-assets")
     missing = [i for i in bpy.data.images
                if i.source == "FILE" and i.filepath and 0 in tuple(i.size)]
     if not missing:

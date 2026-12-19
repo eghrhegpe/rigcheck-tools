@@ -36,7 +36,7 @@ _OPT_PATTERNS = ("blender*/blender", "opt/blender*/blender", "opt/Blender*/blend
 _DEV_PATTERNS = ("dev/_tools/blender*/blender", "dev/blender*/blender")
 _OPT_ROOTS = (Path("/opt"),)
 WORKSPACE_RUNTIME_DIR = ".rigcheck-runtime"
-_WORKSPACE = Path(__file__).resolve().parent.parent / WORKSPACE_RUNTIME_DIR
+_WORKSPACE = Path(__file__).resolve().parents[3] / WORKSPACE_RUNTIME_DIR
 MIN_ASSET_VERSION = (5, 2, 0)
 
 # 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。
@@ -233,6 +233,6 @@ def require(code: int = 2) -> str:
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     print(try_find() or "")

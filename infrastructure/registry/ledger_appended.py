@@ -22,6 +22,8 @@ from __future__ import annotations
 import json
 import os
 
+_TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 _BUCKET_CLI_12_05 = {
     "dimension_check": "验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封",
@@ -71,7 +73,7 @@ def _script_rel(stem: str) -> str:
     默认写 `f"{stem}.py"` 会让 `toollint/tools-registry` 判「台账里的脚本不在盘上」。
     不用 registry.script_file：本模块被 rigcheck_tools import，registry 又反向依赖，易成环。
     """
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = _TOOL_ROOT
     rel = _STEM_INDEX.get((here, stem))
     return rel if rel else f"{stem}.py"
 
@@ -136,7 +138,7 @@ def _normalize_files(T) -> None:
 
 
 def apply(T):
-    _build_stem_index(os.path.dirname(os.path.abspath(__file__)))
+    _build_stem_index(_TOOL_ROOT)
 
     # —— 纯几何合同（2026-12-15，docs/909 第二轮 level 1）——
     T["geom_contract"] = {
@@ -905,7 +907,7 @@ def apply(T):
     T["gate_snap"] = {"file": "tools/gate/gate_snap.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
 
-    T["ledger"] = {"file": "ledger.py", "runner": "py", "digest": ("ledger",),
+    T["ledger"] = {"file": "infrastructure/reports/ledger.py", "runner": "py", "digest": ("ledger",),
                        "entry": "ledger",
                        "purpose": "账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / RED·YELLOW 判词（D11）"}
 
@@ -938,7 +940,7 @@ def apply(T):
                                "entry": None,
                                "purpose": "绑定后「无脑跑一轮」总编排：9 阶段顺序与判词归属写死一次，致命 FAIL 退 1，出 suite.json/suite.md"}
 
-    T["shotlib"] = {"file": "shotlib.py", "runner": None, "digest": None, "entry": None,
+    T["shotlib"] = {"file": "tools/viewer/shotlib.py", "runner": None, "digest": None, "entry": None,
                         "purpose": "Blender 侧出图公共底座（相机/清 basis/取景并集/剪影/拼图唯一实现 + 出图清单 manifest），papers 三脚本共用"}
 
     T["shot_audit"] = {"file": "shot/shot_audit.py", "runner": "py", "digest": ("SHOT_AUDIT",),
@@ -1614,21 +1616,23 @@ PUBLIC_LAYER = {
     "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
     "riglib":          ("几个 Blender 探针共用的小工具", 60),
     "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
+    "workflows/delivery": ("deliver 出库编排链（步骤执行/并联探针/范围重跑）", 2),
+    "infrastructure/registry/run_runtime": ("run.py 公共执行/审计运行时（子进程/Blender/崩溃护栏）", 1),
     "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),
-    "blender_path":    ("Blender 可执行文件的唯一发现逻辑", 15),
+    "infrastructure/registry/blender_path": ("Blender 可执行文件的唯一发现逻辑", 15),
     "infrastructure/ci/testkit": ("测试脚手架的唯一实现（扫判定函数 → 逐条跑 → 退出码）", 1),
     "toollint":        ("工具仓静态规则闸门", 5),
-    "limits":          ("门限读取器：闸门代码写「越线了吗」，不写数字", 13),
+    "infrastructure/registry/limits": ("门限读取器：闸门代码写「越线了吗」，不写数字", 13),
     "infrastructure/registry/spec": ("判据口径的唯一出口（纯 stdlib，不开 Blender）", 13),
     "infrastructure/registry/status_scan": ("全树状态扫描（run.py status 的实现体）", 5),
-    "render_common":   ("渲染口径单源（灰模 / EEVEE / 正交相机 / 像素读取）", 10),
-    "glbchunk":        ("GLB 容器的唯一解析实现（纯 stdlib）", 8),
+    "tools/viewer/render_common": ("渲染口径单源（灰模 / EEVEE / 正交相机 / 像素读取）", 10),
+    "tools/glb/glbchunk": ("GLB 容器的唯一解析实现（纯 stdlib）", 8),
     "rigcheck_tools":  ("run.py 编排工具的集中台账（纯数据）", 5),
     "cdp_harness":     ("CDP 无头 Edge 验证脚本的共用样板", 7),
-    "facing":          ("判定角色正面轴与 rig 约定是否 canonical", 7),
+    "tools/geometry/facing": ("判定角色正面轴与 rig 约定是否 canonical", 7),
     "measure_metrics": ("薄壳：实现在 core.metrics", 7),
     "infrastructure/registry/slots": ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
-    "obj_facing":      ("无骨架白模 OBJ 的几何朝向判据", 6),
+    "tools/geometry/obj_facing": ("无骨架白模 OBJ 的几何朝向判据", 6),
     # ── 环 1/2：run.py 一启动就 import 的（断供半径 1-2；扇入低，但坏了每条子命令全挂）──
     # 这批不是靠扇入抓出来的——从 run.py 的顶层 import 图 BFS 才看得见（904 件里只 17 件可达）。
     # 规则 36 第四判据自动断言「run.py 顶层 import 的仓内件必须都在本表」，新增即红。
@@ -1639,5 +1643,5 @@ PUBLIC_LAYER = {
     "infrastructure/registry/code_index": ("代码级反查：符号在哪 / 谁引用了它", 1),
     "tools/asset/layout_scan": ("存放规范闸门的实现体", 1),
     "infrastructure/docs/stage_docs": ("阶段 → 该读文档表的唯一数据源", 1),
-    "ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),
+    "infrastructure/registry/ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),
 }

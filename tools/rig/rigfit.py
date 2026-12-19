@@ -10,6 +10,11 @@ UV 路线判据在 602/603。生成件进门时四样都得看，没人拦着你
 （002 预算档位 / 400·600 焊接 / 601 heat 全零 / 耀星「有权重禁焊」）。只预检，不修。
 """
 import os
+import sys
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
 # 判据版本：改本文件的预检门槛（或它引用的 BUDGET_TIERS/RATIO_BAND_*）必须 +1，
 # 否则 --json 读数的判词会在阈值改动后静默过期（docs/738 方案 A、R41-F2）。
@@ -131,7 +136,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     _cloud = None
     _geom = None
     try:
-        import obj_facing
+        from tools.geometry import obj_facing
         _cloud = obj_facing.load_cloud(path, topo=_topo)
         fr = obj_facing.analyze(path, cloud=_cloud, return_geom=True)
         _geom = fr.pop("_geom", None)

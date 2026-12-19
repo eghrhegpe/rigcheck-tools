@@ -35,7 +35,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from core.geom import seg_dist as CANON  # noqa: E402
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 VARIANTS = [
     ("core/geom.py", "seg_dist"),

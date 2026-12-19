@@ -39,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 IMPORT_ERR = re.compile(r"(ModuleNotFoundError|ImportError|SyntaxError|No module named)")
 # 「要 blender 才能 import」的正则：`import bpy` / `import sys, os, bpy` / `from mathutils import V`

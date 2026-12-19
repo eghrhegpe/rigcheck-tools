@@ -37,7 +37,7 @@ if _TOOL_ROOT not in sys.path:
     sys.path.insert(0, _TOOL_ROOT)
 from proc_io import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
-from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
+from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分块读，防大文件爆内存）
 
 EXTS = {".blend", ".glb", ".fbx", ".npz"}

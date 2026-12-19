@@ -279,7 +279,7 @@ def test_eval_mesh_world_array():
 
 
 def test_glbchunk_encode_bytes_roundtrip():
-    from glbchunk import encode_bytes, iter_chunks, CHUNK_JSON, CHUNK_BIN
+    from tools.glb.glbchunk import encode_bytes, iter_chunks, CHUNK_JSON, CHUNK_BIN
     js = {"asset": {"version": "2.0"}, "name": "测试"}
     raw = encode_bytes(js, b"\x01\x02\x03", ensure_ascii=False, pad_bin=True)
     assert len(raw) % 4 == 0 and len(raw) >= 20
@@ -322,7 +322,7 @@ def test_riglib_world_co_clears_mesh():
 
 def test_glbchunk_read_stream_json():
     import io
-    from glbchunk import (encode_bytes, read_stream_json, GlbStreamError,
+    from tools.glb.glbchunk import (encode_bytes, read_stream_json, GlbStreamError,
                           CHUNK_JSON, CHUNK_BIN, MAGIC)
     raw = encode_bytes({"asset": {"version": "2.0"}, "skins": [{"name": "A"}]},
                        b"\x01\x02\x03\x04", ensure_ascii=False)

@@ -147,7 +147,7 @@ class TestCompareDefect(unittest.TestCase):
     def _dump(self, glb, defect):
         import json
         from viewer.viewer_vertex_correspondence import glb_primitives, _world_positions
-        from glbchunk import mesh_cloud
+        from tools.glb.glbchunk import mesh_cloud
         gprims = glb_primitives(str(glb))
         pos = _world_positions(gprims)
         meshes, off = [], 0

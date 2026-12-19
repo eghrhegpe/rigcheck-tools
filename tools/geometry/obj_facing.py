@@ -34,8 +34,8 @@
 """
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from blender_path import blender_argv  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 from riglib import in_blender  # noqa: E402
@@ -142,7 +142,7 @@ def load_glb_cloud(path, weld=True):
     """
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
         raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 --in-blender）")
-    from glbchunk import mesh_cloud as _mesh_cloud
+    from tools.glb.glbchunk import mesh_cloud as _mesh_cloud
     raw_nv, (xs, ys, zs), faces = _mesh_cloud(path, require_tri=True)
     verts = [(xs[i], ys[i], zs[i]) for i in range(raw_nv)]
     if not verts:
@@ -683,7 +683,7 @@ def render(r):
 
 def _via_blender(src, extra):
     """纯 Python 侧要 Blender 口径/渲图时，自己拉一次子进程（同 facing.py 的路数）。"""
-    from blender_path import try_find
+    from infrastructure.registry.blender_path import try_find
     bl = try_find()
     if not bl:
         return {"ok": False, "reason": "找不到 blender.exe（设 RIGCHECK_BLENDER 环境变量）"}

@@ -23,7 +23,7 @@ if HERE not in sys.path:
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 from tools.gate import g1_pick  # noqa: E402
 from tools.geometry import self_intersect as SI  # noqa: E402
 from si import si_split  # noqa: E402

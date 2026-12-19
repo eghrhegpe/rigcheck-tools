@@ -37,7 +37,7 @@ def ok(name, cond, detail=""):
 
 
 # —— 1) 源码层：g1gate ④ 段真在搬 rigfit 的判定 ——
-s3src = (HERE / "g1gate.py").read_text(encoding="utf-8")
+s3src = (HERE / "tools/gate/g1gate.py").read_text(encoding="utf-8")
 ok("g1gate 调 rigfit.fit()", "rigfit.fit(" in s3src)
 tree = ast.parse(s3src)
 _code_vals = None

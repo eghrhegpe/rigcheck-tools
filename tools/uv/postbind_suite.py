@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 RUN = os.path.join(HERE, "run.py")
 sys.path.insert(0, HERE)
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 
 # (id, 级别, 说明)——顺序即执行顺序，便宜在前

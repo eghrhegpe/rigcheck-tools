@@ -480,7 +480,7 @@ def _isolated_verify(names, outdir, tag="iso"):
     """
     import bpy
     import numpy as np
-    import shotlib as S
+    from tools.viewer import shotlib as S
     os.makedirs(outdir, exist_ok=True)
     sc = bpy.context.scene
     prev = {o.name: o.hide_render for o in bpy.data.objects if o.type == "MESH"}

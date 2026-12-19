@@ -515,7 +515,7 @@ def check_invariants(summ, brows, thresholds):
 
 def _area_sample_depth(points, target_tris):
     """Measure only original samples strictly away from the shell boundary."""
-    from g1gate import _shell_boundary_band
+    from tools.gate.g1gate import _shell_boundary_band
 
     vertices = target_tris.reshape(-1, 3)
     indices = np.arange(len(vertices)).reshape(-1, 3)
@@ -549,7 +549,7 @@ def _shells_with_bad_depth_evidence(si, tri_part):
 def _buried_sheet_crosscheck(pk, faces, rows, vrows, inside_mode, candidates_complete,
                              *, fallback=False, unsafe_shells=()):
     """Compare positive S3 area evidence to depth observations for the same directed part pair."""
-    from g1gate import _mesh_parts, buried_sheet_rows
+    from tools.gate.g1gate import _mesh_parts, buried_sheet_rows
 
     has_candidate = set()
     sampled_max = {}
@@ -624,7 +624,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             candidate_mode="all_cross", classify_visible=False, vis_dirs=64,
             boundary_near_mm=20.0, check_buried_sheets=False, buried_sheet_depth_fallback=False):
     from tools.geometry import self_intersect as SI
-    import part_peek
+    from part import part_peek
 
     if samples not in ("vertices", "full"):
         raise ValueError("samples 只认 vertices / full")

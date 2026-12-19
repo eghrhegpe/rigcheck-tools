@@ -605,7 +605,7 @@ class T(unittest.TestCase):
                 self.assertEqual("UNVERIFIED" if p == untrusted else "OK", check["exec"])
 
     def test_area_depth_fallback_budget_and_bad_shell_evidence(self):
-        import g1gate
+        from tools.gate import g1gate
 
         indices = np.array([0, 0, 1, 1, 2])
         unsafe = TD._shells_with_bad_depth_evidence({"evidence": [

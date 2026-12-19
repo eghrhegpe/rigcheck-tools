@@ -26,7 +26,7 @@ REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, run_capture, write_json  # noqa: E402
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 import skirt_calib_matrix as M  # noqa: E402
@@ -273,7 +273,7 @@ def main(argv=None):
         for e in errs:
             print("× %s" % e)
         return 2
-    import blender_path
+    from infrastructure.registry import blender_path
     bl = blender_path.try_find()
     if not bl:
         print("× blender_path.try_find() 没找到 Blender")

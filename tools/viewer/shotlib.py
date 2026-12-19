@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 直跑/被 -P 加载时都能找到仓内模块
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 直跑/被 -P 加载时都能找到仓内模块
 from proc_io import read_json, write_json  # noqa: E402
 from diagnostics.probes.img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe（2026-12-12，断 2 元环）
     coverage, foreground_mask, framed, assert_framed, blank_cover,
@@ -221,7 +221,7 @@ def ortho(scene, name="shotcam", dist=4.0):
     （仓里已有 `riglib.setup_ortho_camera` 与 `render_common.create_ortho_cam` 两处正当实现，
     前者偏「整场景样板」、后者偏「裸机位」）。
     """
-    import render_common
+    from tools.viewer import render_common
     cam, cam_data = render_common.create_ortho_cam(scene, name)
     return cam, cam_data, Vector((0, 0, dist))
 
@@ -673,7 +673,7 @@ def views(lo, hi, radius=None, at=None):
 
 def ortho_setup(scene, lo, hi, name="C", margin=1.06, at=None):
     """正交相机：创建复用 render_common.create_ortho_cam（唯一实现），这里只补 ortho_scale。"""
-    from render_common import create_ortho_cam
+    from tools.viewer.render_common import create_ortho_cam
     obj = bpy.data.objects.get(name)
     if obj is not None and obj.type == "CAMERA":
         cam_data = obj.data

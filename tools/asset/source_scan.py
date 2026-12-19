@@ -34,7 +34,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 from diagnostics.probes import obj_peek  # noqa: E402
 from rigcheck_util import repo_rel  # noqa: E402
 

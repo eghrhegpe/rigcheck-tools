@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import shotlib as s  # noqa: E402
+from tools.viewer import shotlib as s  # noqa: E402
 
 
 def test_正视相机欧拉角():
@@ -146,7 +146,7 @@ def test_触边口径与edge_touch可换算():
     """
     import numpy as np
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    import shotlib as L
+    from tools.viewer import shotlib as L
     bg = 0.25
     for name, mask in (
         ("贴顶", np.pad(np.ones((6, 8), bool), ((0, 58), (10, 46))),),

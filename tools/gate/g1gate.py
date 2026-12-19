@@ -28,7 +28,7 @@ import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import rigcheck_util  # noqa: E402
@@ -147,7 +147,7 @@ def _escalate(worst, level):
 #   ② 报"同线分位"（同 lineage 的 P50/P95/P99），不改判定；
 #   ③ top-k 待核清单带 bbox/y_band——"计数不是位置"的落地。
 # 基线由存量读数生成（baselines/g1/strata.json，132 份 / 8,328 件），不重算几何。
-G1_STRATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+G1_STRATA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                               "baselines", "g1", "strata.json")
 _STRATA = None
 TOPK_N = 3
@@ -901,7 +901,7 @@ def gate_obj(path, intent="bind", *, buried_area_recheck=False):
                  f"源 UV 塌陷未验证 {type(e).__name__}：{e}", exec="UNVERIFIED")
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
-    import rigfit
+    from tools.rig import rigfit
     # 2026-12-06：pk/pa 已经在上面算过，直接共享给 rigfit；别让 ⑨ 逐件健康再解析一遍。
     rows, _verdict, _head = rigfit.fit(
         path, intent=intent,

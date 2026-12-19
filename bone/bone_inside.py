@@ -357,9 +357,9 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
     from mathutils import Vector
     import numpy as np
 
-    import render_common as rc
+    from tools.viewer import render_common as rc
     import riglib
-    from facing import resolve_front
+    from tools.geometry.facing import resolve_front
 
     draw = list(names or [])
     if all_bones:

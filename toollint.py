@@ -1069,7 +1069,7 @@ def check_tools_registry(root: Path, here: Path):
         if not (here / m["file"]).is_file():
             res["missing"].append(f"{name} → {m['file']}")
 
-    run_py = here / "run.py"
+    run_py = here / "infrastructure" / "registry" / "cli_parser.py"
     # 子命令表的唯一实现在 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
     # 不认连字符 → `rebuild-lian` 这种真子命令被判成「不是子命令」，而 run.py 里另一份
     # 正则的写法还不一样。两份判据互相打脸时，红绿都不再是信息。
@@ -2222,7 +2222,11 @@ def check_render_common_mirror(here: Path):
     不归本闸管；以后新增渲染消费者就往 RENDER_CONSUMERS 里加。
     返回漂移列表；render_common.py 本体缺失同样算漂移（防删单源退回各自内联）。
     """
-    rc_file = here / "render_common.py"
+    try:
+        import registry as _reg
+        rc_file = Path(_reg.script_file(here, "render_common"))
+    except Exception:  # noqa: BLE001
+        rc_file = here / "render_common.py"
     if not rc_file.is_file():
         if not (here / "run.py").exists():
             return Skipped("无 run.py 且无 render_common.py：口径单源契约不适用")
@@ -2238,7 +2242,7 @@ def check_render_common_mirror(here: Path):
             bad.append(f"{name} 不在盘（登记在册的口径消费者）")
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
-        if "import render_common" not in text:
+        if not any(k in text for k in ("import render_common", "from tools.viewer import render_common", "from tools.viewer.render_common import")):
             bad.append(f"{name} 未 import render_common（口径脱源）")
         for i, ln in enumerate(text.splitlines(), 1):
             s = ln.strip()
@@ -2487,7 +2491,7 @@ def check_accounts_missing(here: Path):
     # 口径单源（2026-12-09，D11）：与 `run.py ledger` 同一份读数。原先这里自算一遍
     # （ls-files 全表 + 逐个 exists），ledger 又用 `ls-files --deleted`——两处实现同一判据，
     # 实测两边 14 件同集，但不能保证以后还同集（正是 fastast / docs_lint 收口的同一种病）。
-    import ledger
+    from infrastructure.reports import ledger
     s = ledger.scan(rep)
     if not s.get("ok"):
         return None

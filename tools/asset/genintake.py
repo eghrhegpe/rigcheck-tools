@@ -27,7 +27,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, run_capture, write_json  # noqa: E402
-from blender_path import blender_argv  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 
 import subprocess
 import riglib
@@ -244,7 +244,7 @@ def _convert_fbx(fbx, obj, force):
     先写临时文件再比对：同内容 no-op；异内容无 --force 拒绝；失败不留半个 OBJ。
     FBX 保留原样（权威几何源），OBJ 是派生物。
     """
-    import blender_path
+    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         raise SystemExit("[genintake] FBX 入库需要 Blender（tools/part/fbx_to_obj.py 走 bpy）——"
@@ -401,14 +401,14 @@ def analyze_one(p):
     band = [x.get("y_band") or 0 for x in parts] or [0]
     row.update(part_top=max(band), foot_parts=sum(1 for b in band if b < 0.15),
                suspect=sum(1 for x in parts if x.get("suspect")))
-    import obj_facing
+    from tools.geometry import obj_facing
     fr = obj_facing.analyze(str(p))
     if fr.get("ok"):
         row.update(front=fr.get("front"), cand="/".join(fr.get("candidates") or []),
                    sign_conf=fr.get("sign_confidence"), height_m=fr.get("height_m"))
     else:
         row["front"] = f"判不出({fr.get('reason','?')[:40]})"
-    import rigfit
+    from tools.rig import rigfit
     _, verdict, _ = rigfit.fit(str(p))
     row["rigfit"] = verdict
     return row, pp

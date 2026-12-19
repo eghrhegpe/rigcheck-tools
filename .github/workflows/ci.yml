@@ -344,11 +344,11 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/ledger_paths.py --check 2>&1 | tee /tmp/lp.log
+          python main/_rigcheck/tools/asset/ledger_paths.py --check 2>&1 | tee /tmp/lp.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^台账路径' /tmp/lp.log | while IFS= read -r l; do echo "::error::${l}"; done
-            echo "::error::修法：python main/_rigcheck/ledger_paths.py --write（多义的会列出来，人工定）"
+            echo "::error::修法：python main/_rigcheck/tools/asset/ledger_paths.py --write（多义的会列出来，人工定）"
           fi
           exit "$rc"
 
