@@ -993,9 +993,12 @@ def cmd_rebuild_lian(a) -> int:
         return 1
 
     if not a.install:
-        print("REBUILD PASS 产物在 %s（未安装，加 --install 落到 %s）" % (work, a.dest))
+        print("REBUILD PASS 产物在 %s（未安装，加 --install 落到 %s）" % (work, a.dest or "<--dest>"))
         return 0
 
+    if not a.dest:
+        print("REBUILD REFUSED 安装需要显式 --dest（或设 RIGCHECK_LIAN_DEST）")
+        return 2
     dest = a.dest
     os.makedirs(dest, exist_ok=True)
     for src_name, dst_name in ((os.path.join(work, "LIN_rigged.vrm"), "LIN_rigged.vrm"),
@@ -6365,7 +6368,7 @@ def _parse_skirt(sub, common):
 
     cv = sub.add_parser("coverage-lian", help="覆盖表：哪些交付声明真的有判据（GAP 显式列出）",
                         parents=[common])
-    cv.add_argument("--blend", default="", help="默认 ship_faithful/LIN_rigged_spring.blend")
+    cv.add_argument("--blend", default="", help="默认取 RIGCHECK_LIAN_BLEND（或显式给 blend 路径）")
     cv.add_argument("--no-pose", action="store_true", help="跳过 9 姿势方向不变量")
     cv.add_argument("--strict", action="store_true", help="GAP 也算失败（rc=3）")
     cv.set_defaults(func=cmd_coverage_lian)
@@ -6375,8 +6378,8 @@ def _parse_skirt(sub, common):
                         parents=[common])
     rl.add_argument("--base", required=True, help="T-pose 基座 blend（如 lian_tpose/_work/lk3.blend）")
     rl.add_argument("--out", default="", help="中间件目录（默认临时目录）")
-    rl.add_argument("--dest", default="/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful",
-                    help="安装目标目录")
+    rl.add_argument("--dest", default=os.environ.get("RIGCHECK_LIAN_DEST", ""),
+                    help="安装目标目录（安装时必填或设 RIGCHECK_LIAN_DEST）")
     rl.add_argument("--install", action="store_true", help="闸 PASS 后安装（默认只跑不装）")
     rl.add_argument("--force", action="store_true", help="覆盖已存在件（先备份到 _work/prev_<时间>）")
     rl.add_argument("--follow", type=float, default=0.18)

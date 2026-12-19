@@ -21,6 +21,7 @@ _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
 from proc_io import write_json  # noqa: E402
+from paths_hash import REPO_ROOT, reports_root  # noqa: E402  仓库根与报告根唯一事实源
 import os, sys, glob, json
 
 def measure(path):
@@ -68,9 +69,9 @@ def measure(path):
 
 
 if __name__ == "__main__":
-    ROOT = "/home/user/dev/AI-3d-model-library"
+    ROOT = str(REPO_ROOT)
     files = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else \
-        sorted(glob.glob(ROOT + "/rigcheck-assets/**/*.obj", recursive=True))
+        sorted(glob.glob(os.path.join(ROOT, "rigcheck-assets", "**", "*.obj"), recursive=True))
     out = []
     from collections import Counter
     for p in files:
@@ -84,4 +85,4 @@ if __name__ == "__main__":
             r["shape"], "", r["umax"], r["med_v"], r["span_v"], r["verts"],
             os.path.basename(r["path"])[:34]))
     print("SHAPE", dict(Counter(r["shape"] for r in out)))
-    write_json("/home/user/dev/AI-3d-model-library/_rigcheck/reports/pose_shape.json", out, indent=1)
+    write_json(str(reports_root() / "pose_shape.json"), out, indent=1)

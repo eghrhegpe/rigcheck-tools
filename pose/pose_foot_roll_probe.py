@@ -16,6 +16,7 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _ROOT)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 spec=importlib.util.spec_from_file_location("acs", _os.path.join(_ROOT, "anim", "anim_clip_suite.py"))  # 2026-12-13：原为硬编码本机绝对路径
 sys.argv=["blender","--","/tmp/rp3.json","--clips","idle"]
 m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -83,7 +84,9 @@ for f in range(n):
     b=m.measure(); rec["smax1"]=b["smax"]; rec["p99_1"]=b["p99"]
     rec["soleL"]=round(sole_minz("L")*1000,1); rec["soleR"]=round(sole_minz("R")*1000,1)
     rows.append(rec)
-write_json("/home/user/Doubao/chats/38459753770237186/anim/walk_roll.json", rows)
+walk_out = _os.environ.get("RIGCHECK_WALK_ROLL_OUT") or str(reports_root() / "walk_roll.json")
+_os.makedirs(_os.path.dirname(walk_out), exist_ok=True)
+write_json(walk_out, rows)
 print("MAXSMAX base=%.2f roll=%.2f  p99 base=%.2f roll=%.2f"%(
     max(r["smax0"] for r in rows),max(r["smax1"] for r in rows),
     max(r["p99_0"] for r in rows),max(r["p99_1"] for r in rows)))

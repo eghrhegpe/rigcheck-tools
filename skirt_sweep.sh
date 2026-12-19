@@ -14,8 +14,15 @@
 set -u
 
 BASE=$1; W=$2; shift 2
-B=${B:-/home/user/dev/_tools/blender-5.2.5-linux-x64/blender}
-RIG=${RIG:-/home/user/dev/AI-3d-model-library/_rigcheck}
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RIG=${RIG:-$SELF_DIR}
+if [ -z "${B:-}" ]; then
+  for cand in "$SELF_DIR/../.rigcheck-runtime"/blender-*/blender \
+              "$SELF_DIR/../_tools"/blender-*/blender; do
+    if [ -x "$cand" ]; then B="$cand"; break; fi
+  done
+fi
+B=${B:-$(command -v blender 2>/dev/null || echo blender)}
 DEGS=${DEGS:-45 60 90}
 mkdir -p "$W/runs"
 
@@ -28,10 +35,10 @@ for V in "$@"; do
   for op in "${OPS[@]}"; do
     case $op in
       r=*)     R=${op#r=}
-               timeout 240 "$B" -b --factory-startup -P "$RIG/spring_add_thigh_colliders.py" -- "$cur" "$cur.tmp.blend" "$R" 0.26 >/dev/null 2>&1 || ok=0
+               timeout 240 "$B" -b --factory-startup -P "$RIG/tools/animation/spring_add_thigh_colliders.py" -- "$cur" "$cur.tmp.blend" "$R" 0.26 >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       hip=*)   RS=${op#hip=}; RH=${RS%%:*}; OFF=${RS##*:}
-               timeout 240 "$B" -b --factory-startup -P "$RIG/add_sphere.py" -- "$cur" "$cur.tmp.blend" "$RH" "$OFF" >/dev/null 2>&1 || ok=0
+               timeout 240 "$B" -b --factory-startup -P "$RIG/tools/rig/add_sphere.py" -- "$cur" "$cur.tmp.blend" "$RH" "$OFF" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       wf=*)    P=${op#wf=}; A=${P%%:*}; R2=${P#*:}; ZL=${A}; ZH=${R2%%:*}; WW=${R2##*:}
                timeout 240 "$B" -b "$cur" --factory-startup -P "$RIG/waist_follow.py" -- "$cur.tmp.blend" "$ZL" "$ZH" "$WW" >/dev/null 2>&1 || ok=0
@@ -43,16 +50,16 @@ for V in "$@"; do
                STIFF=$K DRAG=$DR timeout 240 "$B" -b "$cur" --factory-startup -P "$W/tune3.py" -- "$cur.tmp.blend" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       rt=*)    P=${op#rt=}; R=${P%%:*}; TAIL=${P##*:}
-               timeout 240 "$B" -b --factory-startup -P "$RIG/spring_add_thigh_colliders.py" -- "$cur" "$cur.tmp.blend" "$R" "$TAIL" >/dev/null 2>&1 || ok=0
+               timeout 240 "$B" -b --factory-startup -P "$RIG/tools/animation/spring_add_thigh_colliders.py" -- "$cur" "$cur.tmp.blend" "$R" "$TAIL" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       hit=*)   HIT=${op#hit=}
                HIT=$HIT timeout 240 "$B" -b "$cur" --factory-startup -P "$W/tune3.py" -- "$cur.tmp.blend" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       seg=*)   SE=${op#seg=}
-               timeout 280 "$B" -b "$cur" --factory-startup -P "$RIG/skirt_chain5.py" -- "$cur.tmp.blend" "$SE" >/dev/null 2>&1 || ok=0
+               timeout 280 "$B" -b "$cur" --factory-startup -P "$RIG/skirt/skirt_chain5.py" -- "$cur.tmp.blend" "$SE" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       sph=*)   SP="${op#sph=}"; SPHERES=$(printf '%s' "$SP" | tr '|' ',') SPHERES=$SPHERES \
-               timeout 240 "$B" -b --factory-startup -P "$RIG/add_sphere.py" -- "$cur" "$cur.tmp.blend" 0.09 0.03 >/dev/null 2>&1 || ok=0
+               timeout 240 "$B" -b --factory-startup -P "$RIG/tools/rig/add_sphere.py" -- "$cur" "$cur.tmp.blend" 0.09 0.03 >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       *) echo "SKIRT_SWEEP unknown op $op"; ok=0 ;;
     esac
@@ -61,7 +68,7 @@ for V in "$@"; do
 
   for D in $DEGS; do
     out="$W/runs/${tag}_$D"
-    DEG=$D timeout 260 "$B" -b --factory-startup -P "$RIG/skirt_spring_probe.py" -- "$cur" "$out" \
+    DEG=$D timeout 260 "$B" -b --factory-startup -P "$RIG/skirt/skirt_spring_probe.py" -- "$cur" "$out" \
       SPRING=1 FRAMES=60 SHOTS=0 PEN_STEP=3 2>&1 | grep -E "SKIRT_PEN" >/dev/null
     python3 - "$out" "$tag" "$D" "$V" <<'PY'
 import json, sys, os

@@ -128,14 +128,15 @@ class ShimTest(unittest.TestCase):
     #: shim 的 shebang 是 bpyenv 的解释器，它 `import bpy` —— 拿 sys.executable 起必然
     #: ModuleNotFoundError（系统 python 没 bpy；blender 内的 sys.executable 指向的
     #: 解释器也不带 bpy）。2026-12-11 实测：这条用例此前从没真跑过，跑起来当场红。
-    BPY_PYTHON = _os.environ.get("BPY_PYTHON") or "/home/user/bpyenv/bin/python"
+    BPY_PYTHON = (_os.environ.get("BPY_PYTHON")
+                  or _os.path.expanduser("~/bpyenv/bin/python"))
 
     def test_exit_code_and_argv(self):
         import subprocess
         import tempfile
         from pathlib import Path
-        if not _os.path.exists(self.BPY_PYTHON):
-            self.skipTest(f"没有带 bpy 的解释器（{self.BPY_PYTHON}）；设 BPY_PYTHON 或装 bpyenv")
+        if not self.BPY_PYTHON or not _os.path.exists(self.BPY_PYTHON):
+            self.skipTest("没有带 bpy 的解释器；设 BPY_PYTHON 指向带 bpy 的 python")
         shim = Path(__file__).resolve().parent.parent / "blender_shim.py"
         with tempfile.TemporaryDirectory() as d:
             s = Path(d) / "s.py"

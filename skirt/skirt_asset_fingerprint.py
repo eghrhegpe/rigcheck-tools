@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import json_sha256  # noqa: E402
 
 from skirt_name_override import parse_argv  # noqa: E402
-from paths_hash import sha256_file, text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import sha256_file, text_digest, REPO_ROOT  # noqa: E402  摘要唯一实现 / 仓库根唯一事实源
 from proc_io import write_json  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
 
@@ -68,7 +68,7 @@ def mesh_geometry(obj):
 
 
 def main():
-    rel = os.path.relpath(bpy.data.filepath, "/home/user/dev/AI-3d-model-library")
+    rel = os.path.relpath(bpy.data.filepath, str(REPO_ROOT))
     names = (OPTS["--objs"] or "").split(",") + (OPTS["--legs"] or "").split(",")
     names = [n for n in names if n in bpy.data.objects]
     arm = pick_largest_armature(default=None)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+import os
 from pathlib import Path
 
 import numpy as np
@@ -20,8 +21,8 @@ if str(HERE) not in sys.path:
 
 from b1probe import eye_width as metrics  # noqa: E402  （2026-12-13 改名：原 b1probe/metrics.py）
 
-REAL = Path("/home/user/dev/AI-3d-model-library/_rigcheck/.work/trials/"
-            "t3_features/b1_v3_on_head_scale295_1024.png")
+REAL = Path(os.environ.get("RIGCHECK_B1_IMAGE") or
+            (HERE / ".work" / "trials" / "t3_features" / "b1_v3_on_head_scale295_1024.png"))
 
 
 def synthetic(width_l=37, width_r=31, dist=295, y=487, size=1024):

@@ -16,7 +16,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REAL = "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend"
+REAL = os.environ.get("RIGCHECK_LIAN_BLEND", "")
 SRC = os.path.join(HERE, "axis_guard.py")
 
 sys.path.insert(0, HERE)

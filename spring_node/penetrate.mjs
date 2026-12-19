@@ -2,8 +2,10 @@
 // 用法：NODE_OPTIONS=--import=<shim> node penetrate.mjs <vrm> [hair件前缀] [torso件前缀] [Head角度]
 // 为什么必须做这一层：collider 只推骨，骨在体外不等于发丝片在体外（实测 6/6 骨余量 11.3mm，
 // 而网格仍有 700+ 顶点在躯干内）。Blender 侧的 hair_cross 量的是刚性姿态，量不到弹簧结果。
-import fs from 'node:fs'; import path from 'node:path';
-const M='/home/user/dev/AI-3d-model-library/.work/spring_node_deps/node_modules';
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(HERE, '..', '..');
+const M = process.env.RIGCHECK_SPRING_NODE_DEPS || path.join(REPO_ROOT, '.work', 'spring_node_deps', 'node_modules');
 const THREE = await import(path.join(M,'three','build','three.module.js'));
 const { GLTFLoader } = await import(path.join(M,'three','examples','jsm','loaders','GLTFLoader.js'));
 const { VRMLoaderPlugin } = await import(path.join(M,'@pixiv','three-vrm','lib','three-vrm.module.js'));

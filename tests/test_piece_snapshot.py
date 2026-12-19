@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 SRC = ROOT + "/rigcheck-assets/千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/智能UV/朝武芳乃-私服-v4-uv.obj"
-CHAT = "/home/user/Doubao/chats/38458842878137346/T3_face_atlas"
+CHAT = _os.environ.get("RIGCHECK_T3_FACE_ATLAS", "")
 import blender_path
 BLENDER = blender_path.find()
 
@@ -106,6 +106,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slow", action="store_true")
     a = ap.parse_args()
+
+    if not CHAT or not _os.path.isfile(_os.path.join(CHAT, "face_pack.json")):
+        print("SKIP 缺 T3_face_atlas 夹具（设 RIGCHECK_T3_FACE_ATLAS）")
+        sys.exit(0)
 
     V, VT, F = parse_obj(SRC)
     chk("源顶点数", len(V), 40117)

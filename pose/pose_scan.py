@@ -16,9 +16,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 from rigcheck_util import write_json  # noqa: E402
+from paths_hash import dist_path, reports_root  # noqa: E402  路径唯一事实源
 from core.pose import classify
 
-ROOT = "/home/user/dev/AI-3d-model-library/rigcheck-dist"
+ROOT = str(dist_path(""))
 QDIR = os.path.join(ROOT, "_quarantine_apose")
 A = sys.argv[sys.argv.index("--") + 1:]
 FILES = [x for x in A if x.endswith(".blend")] if "--all" not in A else sorted(
@@ -56,6 +57,7 @@ print("PS TOTAL=%d  %s" % (len(rows), "  ".join("%s=%d" % kv for kv in sorted(c.
 
 blocked = [r for r in rows if r["pose"] != "T_POSE"]
 write_json(os.path.join(QDIR, 'MANIFEST.json'), dict(generated_from='pose_scan.py', tol_T=15, tol_A=60, blocked=blocked, allowed=[r for r in rows if r['pose'] == 'T_POSE']), indent=1)
-os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
-_ru.write_json(os.path.join(HERE, "reports", "pose_ledger.json"), rows, indent=1)
+ledger_path = str(reports_root() / "pose_ledger.json")
+os.makedirs(os.path.dirname(ledger_path), exist_ok=True)
+_ru.write_json(ledger_path, rows, indent=1)
 print("PS WROTE %s" % os.path.join(QDIR, "MANIFEST.json"))
