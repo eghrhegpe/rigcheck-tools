@@ -420,8 +420,12 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
     return None, ginfo
 
 
-def _snap_merge_seam(uv, FT, pairs2):
-    """把切口两侧角点投影到同一平均 UV 坐标，并合并 VT 索引；用于刚体预对齐后的精确复核。"""
+def _snap_merge_seam_mode(uv, FT, pairs2, mode="mean"):
+    """按指定代表坐标合并切口两侧 vt：mean/median/first/last。
+
+    mean 保持两侧对称；first/last 保留某一侧角点原坐标，适用于极小三角形上
+    平均位置刚好压翻另一侧的情况（最终合法性/畸变口径仍严格审计，不降低门槛）。
+    """
     n = max(len(uv), max((max(p) for p in pairs2), default=0) + 1)
     find, union = _union_find(n)
     for a, b in pairs2:
@@ -432,9 +436,25 @@ def _snap_merge_seam(uv, FT, pairs2):
         groups[find(a)].extend([a, b])
     for root, vs in groups.items():
         uniq = sorted(set(vs))
-        merged[uniq] = merged[uniq].mean(axis=0)
+        vals = merged[uniq]
+        if mode == "mean":
+            p = vals.mean(axis=0)
+        elif mode == "median":
+            p = np.median(vals, axis=0)
+        elif mode == "first":
+            p = vals[0]
+        elif mode == "last":
+            p = vals[-1]
+        else:
+            raise ValueError("unknown snap merge mode: %s" % (mode,))
+        merged[uniq] = p
     new_FT = [[find(int(t)) for t in ft] for ft in FT]
     return merged, new_FT
+
+
+def _snap_merge_seam(uv, FT, pairs2):
+    """把切口两侧角点投影到同一平均 UV 坐标，并合并 VT 索引；用于刚体预对齐后的精确复核。"""
+    return _snap_merge_seam_mode(uv, FT, pairs2, "mean")
 
 
 def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
@@ -842,21 +862,43 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
     # 许多真实岛对只差很小的边界离散误差，局部 ARAP 的 preserve 项反而会把边界拉回旧位置；
     # 直接 snap 若仍合法且畸变在预算内，就是零额外变形的严格闭合解。
     if pre_info.get("accepted_alpha", 0.0) > 0.0:
-        snap_uv, snap_FT = _snap_merge_seam(work_uv, FT, pairs)
-        snap_ok, snap_info = _legal_on_faces(V, snap_uv, F, snap_FT, all_faces)
-        snap_dist = _distortion(snap_uv, orig, tris)
-        snap_dist_ok = (
-            snap_dist["p99"] <= max(rest_dist["p99"] * (1.0 + distortion_tol), 1.15)
-            and snap_dist["max"] <= max(rest_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
-            and snap_dist["area_p99"] <= max(rest_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
-        )
-        report["prealign_snap"] = {
-            "legal": bool(snap_ok), "distortion_ok": bool(snap_dist_ok),
-            "gap_before_merge": round(pre_gap_max, 8),
-            "distortion": {k: round(v, 8) if isinstance(v, float) else v
-                           for k, v in snap_dist.items()},
-        }
-        if snap_ok and snap_dist_ok:
+        snap_tried = []
+        snap_choice = None
+        for mode in ("mean", "median", "first", "last"):
+            u_mode, ft_mode = _snap_merge_seam_mode(work_uv, FT, pairs, mode)
+            ok_mode, info_mode = _legal_on_faces(V, u_mode, F, ft_mode, all_faces)
+            dist_mode = _distortion(u_mode, orig, tris)
+            dist_ok_mode = (
+                dist_mode["p99"] <= max(rest_dist["p99"] * (1.0 + distortion_tol), 1.15)
+                and dist_mode["max"] <= max(rest_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+                and dist_mode["area_p99"] <= max(rest_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+            )
+            snap_tried.append({"mode": mode, "legal": bool(ok_mode),
+                               "distortion_ok": bool(dist_ok_mode),
+                               "distortion": {k: round(v, 8) if isinstance(v, float) else v
+                                              for k, v in dist_mode.items()}})
+            if ok_mode and dist_ok_mode:
+                snap_choice = (mode, u_mode, ft_mode, info_mode, dist_mode)
+                break
+        if snap_choice is None:
+            # 记录 mean 口径供已有报告/测试读取
+            first = snap_tried[0]
+            report["prealign_snap"] = {
+                "legal": bool(first["legal"]), "distortion_ok": bool(first["distortion_ok"]),
+                "gap_before_merge": round(pre_gap_max, 8),
+                "distortion": dict(first["distortion"]),
+                "closed_modes_tried": [t["mode"] for t in snap_tried],
+            }
+        else:
+            mode, snap_uv, snap_FT, snap_info, snap_dist = snap_choice
+            report["prealign_snap"] = {
+                "legal": True, "distortion_ok": True,
+                "gap_before_merge": round(pre_gap_max, 8),
+                "closure_mode": mode,
+                "closed_modes_tried": [t["mode"] for t in snap_tried],
+                "distortion": {k: round(v, 8) if isinstance(v, float) else v
+                               for k, v in snap_dist.items()},
+            }
             report["status"] = "WELDED"
             report["reason"] = "rigid_prealign_snap_closed_and_legal"
             report["rings_used"] = (None if rings is None else max(1, int(rings)))
@@ -971,27 +1013,38 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
         report["distortion_after"] = {k: round(v, 8) if isinstance(v, float) else v
                                       for k, v in cur_dist.items()}
 
-        # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等（取平均）
-        find, union = _union_find(max(len(cur_best), max((max(p) for p in pairs), default=0) + 1))
-        for a, b in pairs:
-            union(a, b)
-        merged_uv = cur_best.copy()
-        groups = collections.defaultdict(list)
-        for a, b in pairs:
-            groups[find(a)].extend([a, b])
-        for root, vs in groups.items():
-            uniq = sorted(set(vs))
-            merged_uv[uniq] = cur_best[uniq].mean(axis=0)
-        new_FT = [[find(int(t)) for t in ft] for ft in FT]
-        final_ok, final_info = _legal_on_faces(V, merged_uv, F, new_FT, all_faces)
-        final_dist = _distortion(merged_uv, orig, tris)
+        # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等。
+        # 依次尝试 mean / median / first / last 代表坐标；极小三角形上 mean 可能刚好压翻，
+        # 改取某一侧原角点即可合法闭合，但始终走同一严格合法性+畸变门槛。
+        final_options = []
+        merged_uv = None
+        new_FT = None
+        final_ok = False
+        final_info = None
+        final_dist = None
+        final_dist_ok = False
+        for mode in ("mean", "median", "first", "last"):
+            u_mode, ft_mode = _snap_merge_seam_mode(cur_best, FT, pairs, mode)
+            ok_mode, info_mode = _legal_on_faces(V, u_mode, F, ft_mode, all_faces)
+            dist_mode = _distortion(u_mode, orig, tris)
+            dist_ok_mode = (dist_mode["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
+                            and dist_mode["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+                            and dist_mode["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0))
+            final_options.append({"mode": mode, "legal": bool(ok_mode),
+                                  "distortion_ok": bool(dist_ok_mode)})
+            if merged_uv is None:
+                merged_uv, new_FT = u_mode, ft_mode
+                final_ok, final_info, final_dist, final_dist_ok = ok_mode, info_mode, dist_mode, dist_ok_mode
+            if ok_mode and dist_ok_mode:
+                merged_uv, new_FT = u_mode, ft_mode
+                final_ok, final_info, final_dist, final_dist_ok = ok_mode, info_mode, dist_mode, dist_ok_mode
+                report["final_closure_mode"] = mode
+                break
+        report["final_closure_options"] = final_options
         report["final_audit"] = final_info
         report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v
                                       for k, v in final_dist.items()}
         report["final_legal"] = bool(final_ok)
-        final_dist_ok = (final_dist["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
-                         and final_dist["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
-                         and final_dist["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0))
         if not final_ok or not final_dist_ok:
             # 最终合并（精确相等）才暴露重叠/翻转/畸变 → 先扩大可动区重试，而不是直接判切缝不可收
             if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
@@ -1011,6 +1064,7 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                     "FT": [list(x) for x in FT], "report": report}
         report["status"] = "WELDED"
         report["reason"] = "seam_closed_and_legal"
+        report.setdefault("final_closure_mode", "mean")
         return {"status": "WELDED", "VT": merged_uv, "FT": new_FT, "report": report}
 
 

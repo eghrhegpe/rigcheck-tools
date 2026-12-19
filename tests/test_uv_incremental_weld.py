@@ -219,6 +219,25 @@ class TestIncrementalWeld(unittest.TestCase):
         self.assertEqual(r["report"]["reason"], "rigid_prealign_snap_closed_and_legal")
         self.assertLess(r["report"]["final_distortion"]["max"], 1.001)
 
+    def test_snap_merge_modes_preserve_selected_side_coords(self):
+        uv = np.array([[0, 0], [0, 1], [2, 0], [2, 1]], float)
+        FT = [[0, 2, 1, 3]]
+        pairs = [(0, 2), (1, 3)]
+        mean_uv, mean_ft = W._snap_merge_seam_mode(uv, FT, pairs, "mean")
+        np.testing.assert_allclose(mean_uv[0], [1, 0])
+        np.testing.assert_allclose(mean_uv[1], [1, 1])
+        self.assertEqual(mean_ft, [[0, 0, 1, 1]])
+        first_uv, first_ft = W._snap_merge_seam_mode(uv, FT, pairs, "first")
+        np.testing.assert_allclose(first_uv[0], [0, 0])
+        np.testing.assert_allclose(first_uv[1], [0, 1])
+        self.assertEqual(first_ft, mean_ft)
+        last_uv, last_ft = W._snap_merge_seam_mode(uv, FT, pairs, "last")
+        np.testing.assert_allclose(last_uv[0], [2, 0])
+        np.testing.assert_allclose(last_uv[1], [2, 1])
+        self.assertEqual(last_ft, mean_ft)
+        median_uv, _ = W._snap_merge_seam_mode(uv, FT, pairs, "median")
+        np.testing.assert_allclose(median_uv[0], [1, 0])
+
     def test_region_rings_grow_with_distance(self):
         V, VT, F, FT = two_quads(gap=0.5)
         pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
