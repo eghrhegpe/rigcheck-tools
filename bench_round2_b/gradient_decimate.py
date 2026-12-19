@@ -5,6 +5,11 @@
 用法：blender -b --python gradient_decimate.py
 """
 import bpy, json, os, time
+import sys as _sys
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from proc_io import write_json  # noqa: E402
 
 REMESH = '/tmp/bench_full/remesh'
 ASSETS = '/tmp/bench_full/assets'
@@ -38,5 +43,5 @@ for aid in AIDS:
         rec.append(dict(asset=aid, target=target, in_faces=n0, out_faces=len(ob.data.polygons),
                         wall=round(time.time() - t0, 2), obj=out))
         print('DEC', aid, target, len(ob.data.polygons), flush=True)
-        json.dump(rec, open(OUT_JSON, 'w'), indent=1)
+        write_json(OUT_JSON, rec, indent=1)
 print('gradient decimate done', len(rec))

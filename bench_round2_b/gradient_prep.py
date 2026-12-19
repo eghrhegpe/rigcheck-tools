@@ -2,8 +2,14 @@
 max_chart_angle=60 回退）。5k 已有 UV 复用。
 用法：/tmp/uvenv/bin/python gradient_prep.py
 """
-import sys, json, time, os
-import numpy as np, uvunwrap
+import sys, json, time, os, importlib
+import numpy as np
+# uvunwrap 只装在 /tmp/uvenv 外部环境（不进仓库依赖），按需加载
+uvunwrap = importlib.import_module('uvunwrap')
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+from proc_io import write_json  # noqa: E402
 
 REMESH = '/tmp/bench_full/remesh'
 BAKE = '/tmp/bench_full/bake'
@@ -57,6 +63,6 @@ for aid in AIDS:
         rec.append(dict(asset=aid, target=target, tag=tag, time=round(dt, 2), tris=len(idx),
                         area=round(float(np.abs(a).sum() / 2), 4), neg=int((a < -1e-12).sum()),
                         zero=int((np.abs(a) <= 1e-12).sum()), obj=path))
-        json.dump(rec, open(OUT_JSON, 'w'), indent=1)
+        write_json(OUT_JSON, rec, indent=1)
         print('UV', aid, target, len(idx), flush=True)
 print('gradient uv done', len(rec))

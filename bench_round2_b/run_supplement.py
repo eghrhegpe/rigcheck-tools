@@ -25,7 +25,7 @@ def main():
         if 'B3' not in out[aid]:
             print('B3', aid, flush=True)
             out[aid]['B3'] = R.bake_b3(aid, analysis)
-        json.dump(out, open(out_path, 'w'), ensure_ascii=False, indent=1)
+        common.write_json(out_path, out, indent=1)
     print('supplement done', aids)
 
 

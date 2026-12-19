@@ -5,7 +5,12 @@ tb_Sxxx / tb_tight_Sxxx 缓存。所有新烘焙结果写入 /tmp/bench_full/bak
 
 线程约束：重计算单进程，OMP/OPENBLAS/RAYON 线程数 1–2。
 """
-import os, re, json, time, subprocess
+import os, re, json, time, subprocess, sys
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+from proc_io import run_capture, write_json  # noqa: E402
 
 ROOT = '/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19'
 FULL = os.path.join(ROOT, 'full')
@@ -130,7 +135,7 @@ def bake(low, high, out_dir, flags=(), keep=('normal', 'ao', 'curvature'), force
         if m not in keep:
             cmd.append('--no-' + m)
     t0 = time.time()
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=ENV)
+    p = run_capture(cmd, timeout=600, env=ENV)
     dt = time.time() - t0
     open(os.path.join(out_dir, 'bake.log'), 'w').write(p.stdout + p.stderr)
     return dict(wall=round(dt, 2), rc=p.returncode, skipped=False)

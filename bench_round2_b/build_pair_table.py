@@ -96,7 +96,7 @@ def main():
             B3_ao_dist=(r['B3'].get('ao_selected') or {}).get('dist'),
             B3_curv=(r['B3'].get('curv_selected') or {}))
 
-    json.dump(summary, open(os.path.join(DATA, 'pair_summary.json'), 'w'), ensure_ascii=False, indent=1)
+    common.write_json(os.path.join(DATA, 'pair_summary.json'), summary, indent=1)
     print('rows', len(rows), 'csv', csv_path)
     for cfg in CONFIGS:
         s = summary['per_config'][cfg]

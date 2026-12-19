@@ -66,7 +66,7 @@ def main():
                 print('GRAD', aid, label, cfg, 'faces', nfaces,
                       'tilt', rec.get('tilt_mean'), 'ao_black', rec.get('ao_black_pct'),
                       'curv_miss', rec.get('curv_missed_pct'), flush=True)
-            json.dump(out, open(out_path, 'w'), ensure_ascii=False, indent=1)
+            common.write_json(out_path, out, indent=1)
     print('gradient bake done')
 
 

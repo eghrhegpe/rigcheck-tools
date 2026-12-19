@@ -128,7 +128,7 @@ def main():
             if not p['dominated_' + m]:
                 key = p['config'] if p['source'] == 'pair' else p['config'].split(':')[1]
                 frontier[m][key] = frontier[m].get(key, 0) + 1
-    json.dump(frontier, open(os.path.join(DATA, 'pareto_frontier_summary.json'), 'w'), indent=1)
+    common.write_json(os.path.join(DATA, 'pareto_frontier_summary.json'), frontier, indent=1)
     print('pareto points', len(pts))
     print(json.dumps(frontier, indent=1))
 

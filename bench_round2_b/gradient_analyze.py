@@ -76,7 +76,7 @@ def main():
     with open(os.path.join(DATA, 'gradient_table.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader(); w.writerows(rows)
-    json.dump(summary, open(os.path.join(DATA, 'gradient_summary.json'), 'w'), ensure_ascii=False, indent=1)
+    common.write_json(os.path.join(DATA, 'gradient_summary.json'), summary, indent=1)
     for aid, s in summary.items():
         print(aid, s['attribution'])
 
