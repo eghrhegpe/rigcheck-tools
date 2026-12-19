@@ -1,4 +1,4 @@
-"""xfer_weights.py — 零重绑「搬权重」：新网格 ← 旧 blend 已绑网格（莲 2026-12-02 实测的通用化）。
+"""weight_xfer.py — 零重绑「搬权重」：新网格 ← 旧 blend 已绑网格（莲 2026-12-02 实测的通用化）。
 
 判据出处：AGENTS 死路表「骨架是负担，权重才是值」+ docs/722 分流（same/near 件免重绑）。
 流程：开旧 blend（REST 位）→ 导新焊件 → 轴差四候选最近点择优（朝向别靠眼睛）→
@@ -6,7 +6,7 @@
 出 GLB（只选 mesh+rig，def 骨）。缺权顶点只报数不吸附，uncovered 比例高就该怀疑不同批网格。
 
 用法（cwd 主仓根）：
-    blender -b --factory-startup --python _rigcheck/xfer_weights.py -- \
+    blender -b --factory-startup --python weight/weight_xfer.py -- \
         --blend <旧.blend> --obj <焊后新.obj> --glb <出.glb> [--save <出.blend>] \
         [--old-mesh 名] [--maxdist 0.010]
 """
@@ -16,7 +16,7 @@ import sys
 import bpy
 from mathutils import kdtree, Matrix
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import riglib  # clear_pose 单源
 from core.geom import build_kdtree  # noqa: E402

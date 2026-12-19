@@ -118,7 +118,7 @@ def smooth(blend: str, out: str, zmin, zmax, side, rings, iters, xsign=None):
             "--rings", str(rings), "--iters", str(iters)]
     if xsign:
         args += ["--xsign", str(int(xsign))]
-    rc, txt = _blender("wsmooth_band.py", *args)
+    rc, txt = _blender("weight/weight_smooth_band.py", *args)
     for line in txt.splitlines():
         if line.startswith("WSBAND "):
             return json.loads(line[7:])

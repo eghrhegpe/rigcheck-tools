@@ -671,7 +671,7 @@ def apply(T):
     T["thigh_release"] = {"file": "thigh_release.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按 z 渐变把 thigh 权重让给 pelvis（cz/hw 扫描；已验证对 abs_max 无效，留作对照）"}
 
-    T["lbs_field"] = {"file": "lbs_field.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["lbs_field"] = {"file": "weight/weight_lbs_field.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "手工 LBS 位移场（不依赖 pose 求值），定位 pose.bones.matrix 被约束覆盖时的替代量具"}
 
     T["topo_gate"] = {"file": "topo_gate.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1138,7 +1138,7 @@ def apply(T):
     T["foot_cross_repair"] = {"file": "foot_cross_repair.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                   "purpose": "足区跨侧权重定点修复：关段量 D_cross→移对侧组→本侧归一→限 4 影响，APPLY=1 落盘"}
 
-    T["foreign_weight_probe"] = {"file": "foreign_weight_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["foreign_weight_probe"] = {"file": "weight/weight_foreign_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                      "purpose": "肢体异链权重探针 REGION=foot|hand：D_foreign=|p_all−p_local| + 三桶质量（对侧/他肢/躯干），"
                                                 "run_probe() 返 dict 供 run.py wforeign 与参照回归共用"}
 
@@ -1177,7 +1177,7 @@ def apply(T):
     T["spine_chain"] = {"file": "spine_chain.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "脊柱链每处骨交界 ±band 线性重分配，--only 可只对指定交界建带（只改权重，段内不动）"}
 
-    T["lbs_bend"] = {"file": "lbs_bend.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["lbs_bend"] = {"file": "weight/weight_lbs_bend.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "手工 LBS 位移场量具：上半身绕枢轴旋 X，出 d_p99/d_max/over_3.69 与最差边两端权重"}
 
     T["arm_torso_probe"] = {"file": "arm_torso_probe.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1294,7 +1294,7 @@ def apply(T):
         "purpose": "Tripo 重做线 finale 通用管线（2026-11-29 收拢）"}
     T["uv_layout_png"] = {"file": "uv/uv_layout_png.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "OBJ 的 UV 布局图导出（Blender 5.2 uv.export_layout）。"}
-    T["xfer_weights"] = {"file": "xfer_weights.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["xfer_weights"] = {"file": "weight/weight_xfer.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "零重绑「搬权重」：新网格 ← 旧 blend 已绑网格（莲 2026-12-02 实测的通用化）。"}
     # ---- 2026-12-11 第二批：docstring 缺失、从文件头注释取到用途的件
     T["bl_pose"] = {"file": "bl_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",

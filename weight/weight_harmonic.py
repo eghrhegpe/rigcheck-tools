@@ -1,13 +1,13 @@
-"""wharmonic：小腿带内解调和方程重构权重（固定带边界，Dirichlet 边界条件）。
+"""weight_harmonic.py — 小腿带内解调和方程重构权重（固定带边界，Dirichlet 边界条件）。
 
 为什么比「迭代平滑」靠谱：`wsmooth_band` 是对整条带做平均，边界也在动，台阶会被推到带边；
 调和重构只解带内未知量、把带边界权重钉死，解满足最大值原理——非负、和为 1、无局部极值，
 天然不会造新台阶。R 侧「越平滑越差」正是边界在动导致的。
-用法：blender -b --factory-startup -P wharmonic.py -- <blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_harmonic.py -- <blend> <out.blend>
        --side L|R --z0 60 --z1 220 [--zfix 6] [--bones ...]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json
@@ -17,8 +17,8 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.weight import weight_matrix
 from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402

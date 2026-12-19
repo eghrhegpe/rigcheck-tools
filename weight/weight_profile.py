@@ -1,17 +1,18 @@
-"""wprofile：把小腿带权重换成「纯 z 的设计剖面」再测装配接缝差——单进程扫描，不反复载入 blend。
+"""weight_profile.py — 把小腿带权重换成「纯 z 的设计剖面」再测装配接缝差——单进程扫描，不反复载入 blend。
 
 剖面 f(z)=0.5*(1-tanh(k*(z-z_end)/bw))，f=脚骨份额（踝下 1.0，向上收到 0），
 其余留给 shin；toe 的现状权重先扣出来，避免脚掌变形被牵连。
 z_end 是 f=0.5 的位置（mm，从地面量），bw 是过渡半宽，k 是 tanh 陡度。
-用法：blender -b --factory-startup -P wprofile.py -- <blend> --side R|L|both
+用法：blender -b --factory-startup -P weight/weight_profile.py -- <blend> --side R|L|both
        --zends 90,107,125,145 --bws 40,60,80 --ks 1.0 [--save <out.blend> --best]
 输出：PROFSWEEP 一行（每参数一组 R/L 的 abs max、p99、短边单列）
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import itertools
+import os
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import best_weighted_mesh, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
@@ -57,7 +58,7 @@ def snap():
 
 
 rest = snap()
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chain as CH                                        # BoneChainResolver：不再硬编码 DEF-shin
 
 _bgeo = {}
@@ -248,8 +249,8 @@ for zend, bw, k in itertools.product(ZENDS, BWS, KS):
 print("PROFSWEEP", json.dumps({"src": SRC.split("/")[-1], "sides": SIDES, "rows": rows}, ensure_ascii=False))
 
 if SAVE:
-    sys.path.insert(0, __file__.rsplit("/", 1)[0])
-    import wnorm
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from weight import weight_wnorm as wnorm
     for _o in ms:
         wnorm.enforce(_o, tag=_o.name)
     # --best：取两侧绝对值之和最小的参数重放到目标文件

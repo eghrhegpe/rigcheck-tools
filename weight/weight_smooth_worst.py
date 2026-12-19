@@ -1,12 +1,12 @@
-"""wsmooth_worst：只在最差装配接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。
+"""weight_smooth_worst.py — 只在最差装配接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。
 
 流程：IK 置 IK 态 → 抬 40mm 找该侧 abs 位移最大的 K 条边 → 复位 → 从这些边两端 BFS R 环
 → 在这些环顶点上跑 k 次「自身 50% + 邻点均值 50%」的权重平滑 → 归一 → 存盘。
 同侧、同肢体优先：平滑时只动被命中顶点，邻点仅在网格拓扑上取，不做跨侧跳。
-用法：blender -b --factory-startup -P wsmooth_worst.py -- <blend> <out.blend> [--side R] [--rings 2] [--iters 2] [--edges 6] [--mm 40]
+用法：blender -b --factory-startup -P weight/weight_smooth_worst.py -- <blend> <out.blend> [--side R] [--rings 2] [--iters 2] [--edges 6] [--mm 40]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_scene  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402

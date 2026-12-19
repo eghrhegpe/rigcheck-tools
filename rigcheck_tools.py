@@ -666,7 +666,7 @@ TOOLS = {
                    "补 probe_deform 单骨驱动测不到的跨骨冲突（裙随 hips 刚转 -> 边长恒 0 假绿）",
     },
     "weights_trim": {
-        "file": "weights_trim.py", "runner": "blender",
+        "file": "weight/weight_trim.py", "runner": "blender",
         "digest": ("WEIGHTS_TRIM ", "Traceback"), "entry": None,
         "purpose": "骨权重影响数裁剪：每顶点最多 4 影响。STRATEGY=priority（非裙骨优先，默认）/top/column；"
                    "EPS 默认 0（不要照搬参考项目 0.004，会在裙-腿过渡区引入真实形变）；RELAX=N 可加 Gauss-Seidel 松弛。"
@@ -1428,16 +1428,22 @@ TOOLS = {
         "purpose": "给已导出的 GLB 注入 VRMC_vrm(V1.0) 扩展，产出可被 VRM 生态识别的 .vrm.glb。"},
     "vrt_calib": {"file": "vrt_calib.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "每资产夹具标定 + VRT 出图：自动判左右轴/朝向/踢腿轴，再按自适应相机渲染。"},
-    "wcompress": {"file": "wcompress.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "wcompress": {"file": "weight/weight_compress.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按高度把「远端骨」的权重斜坡压回去（收窄毛发式的大半径过渡带）。"},
-    "wgrad_limit": {"file": "wgrad_limit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "wgrad_limit": {"file": "weight/weight_grad_limit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按边长限幅权重的空间梯度（Lipshitz 投影）。"},
-    "wprofile": {"file": "wprofile.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "wprofile": {"file": "weight/weight_profile.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把小腿带权重换成「纯 z 的设计剖面」再测接缝——单进程扫描，不反复载入 blend。"},
-    "wshort_avg": {"file": "wshort_avg.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "wshort_avg": {"file": "weight/weight_short_avg.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。"},
-    "wsmooth_worst": {"file": "wsmooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "wsmooth_worst": {"file": "weight/weight_smooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"},
+    "wharmonic": {"file": "weight/weight_harmonic.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "小腿带内解调和方程重构权重（固定带边界，Dirichlet 边界条件）。"},
+    "wsmooth_band": {"file": "weight/weight_smooth_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "在指定「z 带 + 侧别」的顶点上做局部权重平滑（邻接环扩展 R 层）。"},
+    "influence_matrix": {"file": "weight/weight_influence_matrix.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "部件 × 骨骼 影响矩阵：标出头发吃臂骨、布料吃臂骨等可疑项。"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。

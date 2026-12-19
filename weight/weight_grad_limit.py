@@ -1,15 +1,15 @@
-"""wgrad_limit：按边长限幅权重的空间梯度（Lipshitz 投影）。
+"""weight_grad_limit.py — 按边长限幅权重的空间梯度（Lipshitz 投影）。
 
 为什么需要它：`densify_band`/`densify_strain` 只把「绝对毫米」按边长同比切小，
 相对应变（inc/l0）几乎不变——补线前后同一条位置 54.1% → 54.8%。真正决定折痕软硬的是
 相邻顶点的权重差 dw 与边长 l0 的比值。本支对带内每条边的每个腿骨权重做
 |w_a - w_b| <= G * l0 的投影（G 单位 1/mm），迭代若干轮后按顶点重归一。
 
-用法：blender -b --factory-startup -P wgrad_limit.py -- <blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_grad_limit.py -- <blend> <out.blend>
        --side L|R --g 0.012 --passes 6 [--zmax 260] [--bones DEF-foot.L,DEF-shin.L,DEF-toe.L]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json
@@ -19,8 +19,8 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.weight import weight_matrix
 from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402

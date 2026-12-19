@@ -190,7 +190,6 @@ FROZEN = frozenset(
     "vtabs_config_check",
     "weight_audit",
     "worst_edges",
-    "xfer_weights",
 ])
 
 # ── 增量登记旁路（2026-12-09）────────────────────────────────────────────────

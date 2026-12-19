@@ -1,14 +1,14 @@
-"""wcompress：按高度把「远端骨」的权重斜坡压回去（收窄毛发式的大半径过渡带）。
+"""weight_compress.py — 按高度把「远端骨」的权重斜坡压回去（收窄毛发式的大半径过渡带）。
 
 动机：自动权重常把 DEF-foot 的权重一路拖到踝上 140–200mm（本件踝高只有 57mm），
 抬脚时整段小腿被脚骨拽着走，峰值不在踝而在小腿中段。neighbor_scan 的 z 剖面能量出
 这个渗透深度；本支负责把超出的那段斜坡按 smoothstep 收回，再重归一。
 
-用法：blender -b --factory-startup -P wcompress.py -- <blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_compress.py -- <blend> <out.blend>
        --side L|R --bone DEF-foot.L --z0 76 --z1 160 [--power 1]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json
@@ -18,7 +18,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1]

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""lbs_field.py — 手工 LBS 位移场与腿区应变（不依赖 pose 求值/约束/NLA）
+"""weight_lbs_field.py — 手工 LBS 位移场与腿区应变（不依赖 pose 求值/约束/NLA）
 
 为什么不用 leg_strain 那条路：茉子上直设 pose.bones[...].matrix 被约束/求值覆盖，
 depsgraph 求出的顶点纹丝不动（strain 恒 0）。这里自己算线性混合蒙皮：
@@ -13,7 +13,7 @@ depsgraph 求出的顶点纹丝不动（strain 恒 0）。这里自己算线性�
 import bpy
 import os
 import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402

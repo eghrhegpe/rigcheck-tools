@@ -1,6 +1,6 @@
-"""weights_trim.py — 骨权重上限裁剪：每顶点最多 4 个影响，先砍 <eps 噪声再排序
+"""weight_trim.py — 骨权重上限裁剪：每顶点最多 4 个影响，先砍 <eps 噪声再排序
 
-    blender -b --factory-startup <in.blend> -P weights_trim.py -- <out.blend> \
+    blender -b --factory-startup <in.blend> -P weight/weight_trim.py -- <out.blend> \
         [STRATEGY=priority|top] [EPS=0] [RELAX=0] [GRAD=3.0] [REPORT=<json>]
 
 为什么要有这把剪子
@@ -39,7 +39,7 @@ import sys
 import bpy
 import bmesh
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]

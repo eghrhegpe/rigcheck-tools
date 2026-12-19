@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
-import foreign_weight_probe as fwp
+from weight import weight_foreign_probe as fwp
 from core.scene_boot import rig_mesh_rest  # noqa: E402
 from core.weight import vertex_weight_dict, group_name_map  # noqa: E402
 

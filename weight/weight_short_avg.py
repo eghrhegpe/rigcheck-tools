@@ -1,10 +1,10 @@
-"""wshort_avg：只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。
+"""weight_short_avg.py — 只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。
 
 为什么需要它：`neighbor_scan` 量到左腿残差那条边 l0=2.19mm，两端 foot 权重差 0.077，
 绝对只 1.20mm，相对却是 54.8%。补线把长边切成短边后，绝对毫米减半而百分比不动；
 短边两端的顶点在空间上只差 2mm，权重本就该几乎相等。本支只在 l0 < TH 的边上做平均
 （平均是收缩算子，不会像投影式那样发散），迭代 N 遍后按顶点恢复这几根骨的总量。
-用法：blender -b --factory-startup -P wshort_avg.py -- <blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_short_avg.py -- <blend> <out.blend>
        --side L|R --th 4.0 --passes 8 [--zmax 260] [--bones ...]
 """
 import json
@@ -14,9 +14,9 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.weight import weight_matrix
 from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402

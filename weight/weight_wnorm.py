@@ -1,8 +1,11 @@
-"""wnorm：权重防弹衣——写入后强制归一 + 4 骨上限 + 落盘前自检。
+"""weight_wnorm.py — 权重防弹衣：写入后强制归一 + 4 骨上限 + 落盘前自检。
 
 判据（第 39 块）：任何权重注入/平滑脚本，落盘前顶点权重和 max 须 <= 1.05，否则读数作废。
 >4 骨时按 glTF 约定先砍最小影响项，再归一一次（与引擎侧 4 骨上限一致）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导：仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy
 
 

@@ -1,13 +1,13 @@
-"""部件 × 骨骼 影响矩阵：替代"逐件肉眼过一遍"。
+"""weight_influence_matrix.py — 部件 × 骨骼 影响矩阵：替代"逐件肉眼过一遍"。
 
-用法: blender -b --factory-startup <w.blend> -P influence_matrix.py -- [--json out.json]
+用法: blender -b --factory-startup <w.blend> -P weight/weight_influence_matrix.py -- [--json out.json]
 
 输出：每个 part 被哪些骨吃到、权重和/最大权重/顶点数，并标出可疑项
 （头发件吃臂骨、布料件吃臂骨、非对称件）。规则故意保守：只报"人需要看一眼"的格子。
 """
 import bpy, sys, os, json
 import numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402

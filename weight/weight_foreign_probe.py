@@ -1,4 +1,4 @@
-"""肢体区「异链权重」探针：把 D_cross 从足推广到任意肢体段。
+"""weight_foreign_probe.py — 肢体区「异链权重」探针：把 D_cross 从足推广到任意肢体段。
 
   local  = 该肢体段的解剖链（足：胫+足+趾；手：前臂+掌+五指），按骨名族匹配并限本侧
   p_all  = 全权重 LBS 预测
@@ -16,7 +16,7 @@
 """
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 from core.rigid import pose_matrices  # noqa: E402

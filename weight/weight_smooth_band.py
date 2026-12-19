@@ -1,11 +1,11 @@
-"""wsmooth_band：在指定「z 带 + 侧别」的顶点上做局部权重平滑（邻接环扩展 R 层）。
+"""weight_smooth_band.py — 在指定「z 带 + 侧别」的顶点上做局部权重平滑（邻接环扩展 R 层）。
 
 用于验证「最差接缝边的单点权重台阶」是否可以靠局部平滑削掉。
 种子：x 符号匹配且 z ∈ [zmin, zmax]，再向外 BFS R 层。平滑核：自身 50% + 邻点均值 50%，k 次，最后一次归一。
-用法：blender -b --factory-startup -P wsmooth_band.py -- <blend> <out.blend> --zmin 90 --zmax 130 --side R [--rings 2] [--iters 2]
+用法：blender -b --factory-startup -P weight/weight_smooth_band.py -- <blend> <out.blend> --zmin 90 --zmax 130 --side R [--rings 2] [--iters 2]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_scene  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402

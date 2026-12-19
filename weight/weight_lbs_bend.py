@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""lbs_bend.py — 手工 LBS 弯腰读数（不依赖 pose 求值/约束/NLA）
+"""weight_lbs_bend.py — 手工 LBS 弯腰读数（不依赖 pose 求值/约束/NLA）
 
 为什么不用 bend_probe：那支走 glb→depsgraph→逐骨扫轴，重且要求导出件；
 躯干硬切只需要一个动作——上半身绕腰线旋 20°——用手工 LBS 直接算，权重结构变了就跟着变。
@@ -14,7 +14,7 @@ import bpy
 import json
 import os
 import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
