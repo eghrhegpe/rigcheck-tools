@@ -21,6 +21,17 @@ import bpy, sys, os, json, math
 from rigcheck_util import write_json, read_json  # noqa: E402
 
 HAIR_KEYS = ("hair", "髪", "发", "发型", "bangs", "ponytail", "braid", "ahoge", "sidelock")
+HAIR_NEAR_HAND_RATIO = 0.5   # 未加权但采样顶点过半最近骨落在手链 → 仍按 HAIR_IN_HAND
+
+
+def hair_in_hand(entry):
+    """头发网格是否落在手部作用域：权重命中和几何最近骨两侧都算。"""
+    if (entry.get("hand_weighted") or 0) > 0:
+        return True
+    sampled = entry.get("sampled") or 0
+    if sampled <= 0:
+        return False
+    return (entry.get("hand_nearest_sampled") or 0) / float(sampled) >= HAIR_NEAR_HAND_RATIO
 
 
 def pose_drift(rig):
@@ -146,8 +157,10 @@ def check(path):
     h = hair_meshes(rig)
     if h:
         res["hair"] = h
-        if any(x["hand_weighted"] > 0 for x in h):
+        hits = [x["obj"] for x in h if hair_in_hand(x)]
+        if hits:
             res["flags"].append("HAIR_IN_HAND")
+            res["hair_in_hand"] = hits
 
     res["flags"] = sorted(set(res["flags"]))
     res["verdict"] = "CLEAN" if not [f for f in res["flags"] if f not in ("ACTION",)] else res["flags"][0]
