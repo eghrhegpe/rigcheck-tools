@@ -57,7 +57,7 @@ def main(argv=None) -> int:
     dens = a.res * (u["coverage_geo"] / 1.251) ** 0.5
     p5 = None
     try:
-        from texture_structure_probe import density_spread  # noqa: F401
+        from tex.tex_structure_probe import density_spread  # noqa: F401
         r, w = u.get("_isl_ratio"), u.get("_isl_w")
         d = a.res * np.sqrt(r)
         o = np.argsort(d)

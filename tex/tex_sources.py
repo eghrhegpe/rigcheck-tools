@@ -1,5 +1,5 @@
 # AI生成
-"""texture_sources.py — 贴图来源登记册（texture_source 的单一事实源）
+"""tex_sources.py — 贴图来源登记册（texture_source 的单一事实源）
 
 **为什么需要**：缝判据（颜色不连续）只在"同一 UV 空间里是一张连续的画"时有效。
 跨拓扑投影烘焙（`baked_transfer`）和碎片重打包（`repacked_atlas`）的跨岛不连续是**构造性质**，
@@ -21,8 +21,8 @@
 | （未登记）      | run  | 默认不豁免 |
 
 用法：
-    python _rigcheck/texture_sources.py            # 打印登记册 + 自动候选
-    python _rigcheck/texture_sources.py --status   # 核对 status.json 的 unjudgeable 是否同源
+    python _rigcheck/tex/tex_sources.py            # 打印登记册 + 自动候选
+    python _rigcheck/tex/tex_sources.py --status   # 核对 status.json 的 unjudgeable 是否同源
 """
 from __future__ import annotations
 import argparse
@@ -30,15 +30,18 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_ROOT = _SCRIPT_DIR.parent
+for _p in (_ROOT, _SCRIPT_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ensure_utf8_stdio()
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 ROOT = HERE.parent
 DIST = ROOT / "rigcheck-dist"
 REPORTS = HERE / "reports"          # 只读 status.json 用；本模块不往根级 reports 落新件

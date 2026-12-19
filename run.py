@@ -243,7 +243,7 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     # 缝判据豁免登记（2026-12-08）：重采样贴图的跨岛不连续是构造性质，判据对它们必然恒红。
     # 单列成 unjudgeable：不记红、也不记合格——免得红条被学会忽略。登记册见 texture_sources.py。
     try:
-        import texture_sources as _ts
+        from tex import tex_sources as _ts
         doc["unjudgeable"] = _ts.collect()["unjudgeable"]
     except Exception as e:                       # 登记册坏了不该拖垮 status
         doc["unjudgeable"] = []

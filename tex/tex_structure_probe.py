@@ -1,5 +1,5 @@
 # AI生成
-"""texture_structure_probe.py — 贴图**结构**指标：不依赖"跨 UV 岛颜色连续"就能量的三样东西
+"""tex_structure_probe.py — 贴图**结构**指标：不依赖"跨 UV 岛颜色连续"就能量的三样东西
 
 **为什么**：缝判据（颜色不连续）在重采样贴图上恒红（§九/§十一）。要判这类件，得换证据类型——
 不问"缝两边颜色像不像"，只问"这张图是什么形态"：
@@ -14,8 +14,8 @@
 n=2 的任何分离都不足以立闸——先量方向，再谈阈值。所以本工具只出表。
 
 用法：
-    python _rigcheck/texture_structure_probe.py --all
-    python _rigcheck/texture_structure_probe.py <某个.glb>
+    python _rigcheck/tex/tex_structure_probe.py --all
+    python _rigcheck/tex/tex_structure_probe.py <某个.glb>
 """
 from __future__ import annotations
 import argparse
@@ -23,7 +23,11 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_ROOT = _SCRIPT_DIR.parent
+for _p in (_ROOT, _SCRIPT_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from seam.seam_real_probe import _tex, DIST  # noqa: E402

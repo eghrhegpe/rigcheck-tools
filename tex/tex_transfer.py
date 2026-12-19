@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""texture_transfer.py — 跨拓扑贴图迁移（R46）：把 A 网格的贴图烘到 B 网格的 UV 上。
+"""tex_transfer.py — 跨拓扑贴图迁移（R46）：把 A 网格的贴图烘到 B 网格的 UV 上。
 
 场景：生成件（obj + 8K atlas）与绑定件（refit 网格）不是同一拓扑，UV 不通用，
 直接换贴图 → 灰白/花屏；Data Transfer 迁 UV → 身体灰、局部叠个小彩人。
@@ -14,7 +14,7 @@
   4. 合成：射线结果与投影结果逐像素差 < 0.14 才采信射线，其余用投影；最后 6 轮膨胀补洞。
 
 用法（blender 无头）：
-  blender -b --factory-startup --python _rigcheck/texture_transfer.py -- \
+  blender -b --factory-startup --python _rigcheck/tex/tex_transfer.py -- \
       --blend <绑定工程.blend> --obj <生成件.obj> --basecolor <atlas.jpg|png> \
       --out-tex <输出贴图.png> [--res 2048] [--no-ray] [--save-blend <带图工程.blend>]
 
@@ -27,11 +27,6 @@
   - 源 atlas 岛屿极多（tripo 8K 有 6,432 岛）时岛缝处会出现细黑线；
   - 分辨率受内存限制，2048 在全身像上眼睛细节偏软。
 """
-# architecture: 工具下沉到 tools/uv 后，把工具仓根放回 sys.path 供根级公共层 import。
-import os as _arch_os, sys as _arch_sys
-_ARCH_ROOT = _arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.abspath(__file__))))
-if _ARCH_ROOT not in _arch_sys.path:
-    _arch_sys.path.insert(0, _ARCH_ROOT)
 import bpy
 import os
 import sys

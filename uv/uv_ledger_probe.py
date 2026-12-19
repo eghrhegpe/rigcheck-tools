@@ -38,7 +38,7 @@ from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
-from texture_structure_probe import island_labels  # noqa: E402
+from tex.tex_structure_probe import island_labels  # noqa: E402
 
 import numpy as np  # noqa: E402
 

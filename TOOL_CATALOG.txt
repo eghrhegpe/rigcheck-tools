@@ -835,11 +835,13 @@ testkit.py
 tex/tex_audit.py
 tex/tex_link.py
 tex/tex_normalize.py
+tex/tex_pack_textures.py
 tex/tex_probe.py
 tex/tex_relink.py
 tex/tex_render_blender.py
-texture_sources.py
-texture_structure_probe.py
+tex/tex_sources.py
+tex/tex_structure_probe.py
+tex/tex_transfer.py
 tool_registry.py
 toollint.py
 toollint_rules_baseline.py
@@ -891,9 +893,7 @@ tools/uv/atlas_class.py
 tools/uv/atlas_summary.py
 tools/uv/back_panel_fix.py
 tools/uv/face_crop.py
-tools/uv/pack_textures.py
 tools/uv/postbind_suite.py
-tools/uv/texture_transfer.py
 tools/uv/uvmap_backfill.py
 tools/uv/xatlas_quad.py
 tools/viewer/inspect_koharu.py
