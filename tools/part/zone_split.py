@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""zone_split.py — 单壳全身件按**主导骨族 + 高度带**切成可测的件
+"""tools/part/zone_split.py — 单壳全身件按**主导骨族 + 高度带**切成可测的件
 
-    blender -b X.blend --python zone_split.py -- --out Y.blend --json z.json [--dry-run]
+    blender -b X.blend --python tools/part/zone_split.py -- --out Y.blend --json z.json [--dry-run]
 
 为什么要有（ADR-009 §二十.32/33）：koharu 的绑定体是一个 29912 顶点的**连通单壳**
 （1 个材质、59968 面），`part_split` 只能按连通岛切 → 出 1 件 → G1 永远 100% FAIL、
@@ -15,6 +15,12 @@ G6t 因为「无 cloth/skin 件」永远 SKIP。它和权重路径无关，是�
 输出件名直接对齐 `pose_sweep.klass` 的桶：`head` / `body` / `arm_L` / `leg_L` / `hip` /
 `cloth_skirt`，这样闸门的分类不用再教一遍。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import json
 import re
 import sys

@@ -881,7 +881,7 @@ def apply(T):
                               "entry": None,
                               "purpose": "按判定格出拉伸图（只动一根骨、顶点按最大边比上色），让图与判词对齐（ADR §二十.38）"}
 
-    T["zone_split"] = {"file": "zone_split.py", "runner": "blender_file",
+    T["zone_split"] = {"file": "tools/part/zone_split.py", "runner": "blender_file",
                            "digest": ("ZONE ", "PART ", "→ ", "ARM ", "SKIP "),
                            "entry": None,
                            "purpose": "单壳全身件按主导骨族+高度带切成可测件，破 G1 单件 100%（ADR §二十.33）"}
@@ -952,7 +952,7 @@ def apply(T):
     T["seam_core"] = {"file": "seam_core.py", "runner": None, "digest": None, "entry": None,
                           "purpose": "切袖缝三条几何口径 + 缝长统计的唯一实现（纯 numpy），sleeve_seam_probe/cut 共用"}
 
-    T["align_workbench"] = {"file": "align_workbench.py", "runner": "py", "digest": None, "entry": None,
+    T["align_workbench"] = {"file": "tools/part/align_workbench.py", "runner": "py", "digest": None, "entry": None,
                                "purpose": "生成「分件对位工牌·图版」单文件 HTML（免 OBJ 兜底）。"}
 
     T["baseline_readings"] = {"file": "diagnostics/experiment/baseline_readings.py", "runner": "py", "digest": None, "entry": None,
@@ -1267,7 +1267,7 @@ def apply(T):
         "purpose": "合成髋屈循环下的裙穿透（连续摆动里是擦过还是滞留），静态扫描答不了的那部分。"}
     # bpy_piece：2026-12-11 由 `_bpy_piece.py` 改名（原名被判「临时脚本」，实为 piece_texture 的
     # Blender 侧内核）。三子命令 probe/pack/render 都在 Blender 里跑 —— blender_script / entry None。
-    T["bpy_piece"] = {"file": "bpy_piece.py", "runner": "blender_script", "digest": ("BPYPIECE", "PACK", "AXES"), "entry": None,
+    T["bpy_piece"] = {"file": "tools/part/bpy_piece.py", "runner": "blender_script", "digest": ("BPYPIECE", "PACK", "AXES"), "entry": None,
         "purpose": "拆件流水线的 Blender 侧内核：量单件包围盒（probe）、带 margin 打包（pack）、出正交对照图（render）。"}
 
     # ---- 判定/修复闭环三件（2026-12-12 本会话新增）----

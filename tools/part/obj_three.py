@@ -1,6 +1,6 @@
-"""obj_three.py — 白模 .obj|.glb → three.js 几何 JSON（纯 Python，不开 Blender）
+"""tools/part/obj_three.py — 白模 .obj|.glb → three.js 几何 JSON（纯 Python，不开 Blender）
 
-    python _rigcheck\\obj_three.py x.obj|x.glb [--out reports/part/<资产>/<件名>_three.json]
+    python _rigcheck\\tools/part/obj_three.py x.obj|x.glb [--out reports/part/<资产>/<件名>_three.json]
 
     GLB 支持（2026-12-01，docs/704）：纯 GLB 生成源（Tripo 智能网格）也要能在变体页看 3D；
     读取复用 part_peek.load_mesh（OBJ 解析 / glbchunk accessor/node 世界矩阵），不另写一套。
@@ -32,6 +32,12 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
 坐标：按 OBJ 原样输出（与 part_peek 的 bbox/y_band 同系，显示自洽即可）。
 缓存：--out 已存在且比源 obj 新 → 跳过（同 viewer_serve._want 判据）。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import json
 import math
 import os
@@ -457,7 +463,7 @@ def build(path, parts_override=None):
 def out_default(path):
     """默认落盘路径：reports/part/<资产>/<件名>_three.json（沿用 E2 契约目录）。
     资产名从 obj 路径里找仓内一级目录；找不到退回件名同级。"""
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     root = os.path.dirname(here)
     ap = os.path.abspath(path)
     rel = os.path.relpath(ap, root).replace("\\", "/")

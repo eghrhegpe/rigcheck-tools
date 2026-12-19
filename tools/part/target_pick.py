@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""target_pick.py — 浏览器检查件的「默认查哪一件」，从 `status.json` 派生（docs/1017）
+"""tools/part/target_pick.py — 浏览器检查件的「默认查哪一件」，从 `status.json` 派生（docs/1017）
 
 浏览器检查件（`parts_tab_check` / `v3d_check` / `dimension_check` …）原来各自在 argparse 里
 写死 `default="千恋万花-丛雨"`。这类写死的毛病和 `joints_symcheck` 的名单同源（docs/1016）：
@@ -18,6 +18,12 @@
 猜出来的绿比红更贵（`docs/1016` §一）。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
@@ -26,7 +32,7 @@ import json
 import os
 from pathlib import Path
 
-DEFAULT_ROOT = Path(__file__).resolve().parent.parent      # _rigcheck 的上一级 = 资产库根
+DEFAULT_ROOT = Path(__file__).resolve().parents[3]      # _rigcheck 的上一级 = 资产库根
 ENV_ROOT = "RIGCHECK_ROOT"                                 # 换工作目录/换工程时显式指定
 
 PROFILES = {

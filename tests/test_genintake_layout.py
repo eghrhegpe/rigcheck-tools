@@ -4,7 +4,7 @@
 1) genintake 默认 dst 是资产级 `生成源（tripo3d-p2）/智能网格`。多服装资产再按默认收件，
    生成源会落在服装层之外（layout_audit A2 硬红、变体归属分不开）。本测试钉住：
    资产已有 ≥2 个服装层时，默认/资产级 dst 必须在写盘前被拦下；显式 `<服装>/…` 放行。
-2) fbx_to_obj.py 曾写死 `export_uv=False`，FBX 原生 UV 在入库转换时被丢掉（UV 件读成白模）。
+2) tools/part/fbx_to_obj.py 曾写死 `export_uv=False`，FBX 原生 UV 在入库转换时被丢掉（UV 件读成白模）。
    本测试静态钉住导出参数，防止再把 UV 关回去。
 
 跑法：python _rigcheck\\run.py selftest --only genintake_layout
@@ -68,7 +68,7 @@ class T1_多服装禁止资产级生成源(unittest.TestCase):
 
 class T2_FBX转换保留UV(unittest.TestCase):
     def test_export_uv_enabled(self):
-        src = (HERE / "fbx_to_obj.py").read_text(encoding="utf-8")
+        src = (HERE / "tools/part/fbx_to_obj.py").read_text(encoding="utf-8")
         self.assertIn("export_uv=True", src)
         self.assertNotIn("export_uv=False", src)
 

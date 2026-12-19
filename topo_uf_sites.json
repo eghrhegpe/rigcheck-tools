@@ -61,12 +61,12 @@
    "line": 378
   },
   {
-   "site": "piece_texture.py",
+   "site": "tools/part/piece_texture.py",
    "func": "shells.f",
    "line": 75
   },
   {
-   "site": "pixlib.py",
+   "site": "tools/part/pixlib.py",
    "func": "components.find",
    "line": 76
   },
@@ -118,7 +118,7 @@
    "status": "exception",
    "exception_reason": "E3 business identifiers depend on union order; migration offers no net benefit without an explicit identifier-versioning decision"
   },
-  "component_audit.py::components.find": {
+  "tools/part/component_audit.py::components.find": {
    "key_space": "vertex",
    "semantic": "边连通",
    "target_api": "core.topo.components",
@@ -330,7 +330,7 @@
    "status": "exception",
    "why": "空间近邻合并（KDTree dist 内成对 union，且同材质组 gkey），不是边/面连通；代表元直接作 bmesh.weld_verts 的 targetmap 目标，属几何焊接契约，不能换成 components 标签"
   },
-  "piece_texture.py::shells.f": {
+  "tools/part/piece_texture.py::shells.f": {
    "key_space": "quantized-vertex",
    "semantic": "round(V/eps) 量化键去重后的唯一位置（eps 默认 1e-4、`--eps` 可配）；面→唯一位置连通",
    "target_api": "不迁（exception）：编号即用户输入契约",
@@ -341,7 +341,7 @@
    "why": "① 量化式 `round(V/eps)` 与 `round(V,4)` 不是同一函数（x=2.5e-4→2 vs 0.0003；3.5e-4→4 vs 0.0003；5e-5→0 vs 0.0001），键语义不可互换；② 合并方向 ra→rb 与 shell_key 相反，根号行为不同；③ 关键区别是 **ID 是用户手输选择器**（CLI `--shells` 与 JSON `shell` 字段是人会抄的号），不是一次运行内的临时标签。故不迁移、不为减少站点数改动，也不强行兼容其它站点的编号。",
    "future": "若将来要迁，必须先设计编号映射/版本化方案（旧号→新号的显式映射表 + 存量 JSON/脚本兼容期），不得只换原语。"
   },
-  "pixlib.py::components.find": {
+  "tools/part/pixlib.py::components.find": {
    "key_space": "pixel",
    "semantic": "像素掩膜 4/8 邻接",
    "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",

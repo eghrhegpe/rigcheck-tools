@@ -71,7 +71,7 @@ def drift(root=None) -> list:
     """
     keys = set(load(_config_path(root)))
     try:
-        import target_pick
+        from tools.part import target_pick
         dirs = {a.get("dir") for a in target_pick.load(root or Path(__file__).resolve().parent.parent.parent)}
     except Exception:
         return []

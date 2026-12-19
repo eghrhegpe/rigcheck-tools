@@ -12,7 +12,7 @@ import os, sys, json, argparse
 from urllib.parse import quote
 from rigcheck_util import emit_json
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
-import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
+from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

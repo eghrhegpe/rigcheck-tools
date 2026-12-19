@@ -313,7 +313,7 @@ def mesh_cloud(path, require_tri=True):
     indices sparse 也跳过该块面但仍计 off（与两处旧实现逐位一致）。
     多 mesh/多 primitive 按 node 世界矩阵拼成一份云（拆件 GLB 各件带独立变换，必须对齐）。
     `xs/ys/zs` 是**纯 Python list**（不是 numpy——part_peek 既有契约是 list，
-    obj_three.py 的消费方不能被换成 ndarray）。
+    tools/part/obj_three.py 的消费方不能被换成 ndarray）。
     """
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
         raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 Blender）")

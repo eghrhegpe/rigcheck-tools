@@ -912,12 +912,12 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn_animated.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -945,17 +945,17 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/千恋万花-丛雨/defect_congyu_textured.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/千恋万花-朝武芳乃/defect_fangnai_obj.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -1842,7 +1842,7 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -1906,7 +1906,7 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/千恋万花-丛雨/defect_congyu_sym_seamverify.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -1932,7 +1932,7 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/千恋万花-朝武芳乃/animdefect_fangnai_seamverify.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -1970,7 +1970,7 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/永不枯萎的世界与终焉之花-莲/defect_lian_tri.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -2001,12 +2001,12 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/千恋万花-丛雨/defect_congyu_textured.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/千恋万花-朝武芳乃/defect_fangnai_obj.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ],
@@ -2033,12 +2033,12 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/永不枯萎的世界与终焉之花-莲/defect_lian_tri.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/千恋万花-朝武芳乃/defect_fangnai_sym.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -2075,27 +2075,27 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/千恋万花-常陆茉子/defect_matsuri_tri.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/千恋万花-鞍马小春/defect_koharu_sym.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/千恋万花-马庭芦花/defect_luhua_sym.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/战舰少女-独角兽/defect_unicorn_tripo_seam.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       },
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn_animated.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ]
@@ -2125,7 +2125,7 @@
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn_animated.json",
-       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / obj_three.py 重跑（命名重出规则见 docs/703 §九）",
+       "reason": "219 账/料分治：探针 dump 不入任何库，读数可由 defect_export.py / anim_defect_export.py / tools/part/obj_three.py 重跑（命名重出规则见 docs/703 §九）",
        "date": "2026-12-02"
       }
      ],

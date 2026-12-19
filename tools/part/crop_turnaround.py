@@ -7,6 +7,12 @@
 
 输入 PNG 尺寸 1536x1024，三视图并排。输出 front/side/back 三张 PNG。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse
 import os
 import sys

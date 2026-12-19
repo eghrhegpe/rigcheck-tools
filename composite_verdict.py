@@ -36,7 +36,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-import pixlib as P
+from tools.part import pixlib as P
 from shot import shot_diff as SD
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402

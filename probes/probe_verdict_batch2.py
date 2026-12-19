@@ -29,7 +29,7 @@ fails = []
 
 # 这批接的 14 个（见 docs §20 名单）
 COHORT = """anim_idle_control.py anim_ik_run.py anim_ik_walk.py anim_min.py bind_audit.py
-composite_verdict.py parts_tab_check.py bind/bind_probe_deform.py probe_seg_dist_equiv.py script_snapshot.py
+composite_verdict.py tools/part/parts_tab_check.py bind/bind_probe_deform.py probe_seg_dist_equiv.py script_snapshot.py
 uv_hot_check.py tools/gate/v3d_check.py variant_redesign_check.py tools/gate/vmode_check.py""".split()
 
 # 纯 python、不需要资产就能跑的（其余要 bpy / 资产，只做静态证明）

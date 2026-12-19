@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""rename_ref_slots.py — 参考图分区改名 + 指针跟随 + 记账（2026-12-03）。
+"""tools/part/rename_ref_slots.py — 参考图分区改名 + 指针跟随 + 记账（2026-12-03）。
 
 只做两件机械事，不改语义、不删图、不挪单张：
     参考图/原始立绘/  -> 参考图/权威源立绘/
@@ -13,10 +13,16 @@ asset.json 里 `refs` 的字符串值同步替换（asset 相对写法），改�
 备份 `.bak6`，`--write` 才动盘；干跑打印完整清单。
 
 跑法：
-    python rename_ref_slots.py D:\\GameDev\\assets-3d-model            # 干跑
-    python rename_ref_slots.py D:\\GameDev\\assets-3d-model --write
+    python tools/part/rename_ref_slots.py D:\\GameDev\\assets-3d-model            # 干跑
+    python tools/part/rename_ref_slots.py D:\\GameDev\\assets-3d-model --write
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402

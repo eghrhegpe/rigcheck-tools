@@ -286,7 +286,7 @@ def legacy_count_shells(V, F):
 
 def test_component_audit_partition_and_sizes():
     """标签从「顶点下标根」换成体积降序编号：比划分 + 每壳计数多重集（消费者只做 np.unique）。"""
-    import component_audit as ca
+    from tools.part import component_audit as ca
     for nv, edges in cases():
         old = legacy_component_audit(nv, edges)
         new = ca.components(nv, edges).tolist()

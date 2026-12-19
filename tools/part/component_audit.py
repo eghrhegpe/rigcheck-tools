@@ -1,6 +1,6 @@
-"""component_audit.py — 把网格拆成连通块，看「错绑的顶点」到底是哪些片
+"""tools/part/component_audit.py — 把网格拆成连通块，看「错绑的顶点」到底是哪些片
 
-    blender -b asset.blend -P component_audit.py -- [--tol 0.08] [--top 15]
+    blender -b asset.blend -P tools/part/component_audit.py -- [--tol 0.08] [--top 15]
 
 为什么要这一步：misbind_audit 只告诉你「hand.R 有 18417 个顶点离骨轴 >80mm」，
 但没说这些顶点是头发、是袖子、还是散在全身的碎片。改判权重前必须知道它们是否成片、
@@ -9,6 +9,12 @@
 判据不变：顶点到其主导骨线段的距离 > tol 记为可疑。
 输出按「可疑顶点数」排序的连通块，每块给出尺寸、可疑数、以及该块内部的主导骨直方图。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import sys
 
 import numpy as np

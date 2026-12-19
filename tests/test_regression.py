@@ -529,7 +529,7 @@ class TestFbxGate(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 part_peek.load_mesh(str(self._fbx(tmp)))
             msg = str(ctx.exception)
-            self.assertIn("fbx_to_obj.py", msg)
+            self.assertIn("tools/part/fbx_to_obj.py", msg)
             self.assertIn("Blender", msg)
             self.assertIn("docs/714", msg)
 
@@ -546,7 +546,7 @@ class TestFbxGate(unittest.TestCase):
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, encoding="utf-8", errors="replace")
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("fbx_to_obj.py", r.stdout + r.stderr)
+            self.assertIn("tools/part/fbx_to_obj.py", r.stdout + r.stderr)
             self.assertNotIn("Traceback", r.stderr)
 
     def test_gate_is_extension_based_not_content_sniffing(self):
@@ -1407,7 +1407,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F53：--height-px 裁底部 = 保留上部（行号 0 是底行）----
     def test_crop_turnaround_keeps_upper_rows(self):
-        t = self._src("crop_turnaround.py")
+        t = self._src("tools/part/crop_turnaround.py")
         self.assertIn("px[y_begin:h", t, "裁剪必须从 y_begin 到 h（保留上部）")
         self.assertNotIn("px[0:y_end", t, "旧的 y_end 写法会把底部当上部保留")
 
@@ -4827,7 +4827,7 @@ class TestCheckDefaultsDerived(unittest.TestCase):
     """
 
     LEGACY = {
-        "parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "tools/part/parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "tools/gate/v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "variant_selection_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
@@ -4869,14 +4869,14 @@ class TestCheckDefaultsDerived(unittest.TestCase):
         return tmp
 
     def test_derived_equals_legacy_on_todays_shape(self):
-        import target_pick as tp
+        from tools.part import target_pick as tp
         tmp = self._fixture()
         for fn, (prof, want) in self.LEGACY.items():
             self.assertEqual(tp.pick(prof, tmp), want, f"{fn} 的派生结果变了 → 页面行为会跟着变")
 
     def test_profiles_are_real_properties_on_live_snapshot(self):
         """真快照上不钉名字，只钉「选中的那件确实满足该 profile」。"""
-        import target_pick as tp
+        from tools.part import target_pick as tp
         assets = {a["dir"]: a for a in tp.load(HERE.parent)}
         if not assets:
             self.skipTest("没有 status.json（工具仓单独 checkout）")
@@ -4896,7 +4896,7 @@ class TestCheckDefaultsDerived(unittest.TestCase):
 
     def test_missing_snapshot_refuses_instead_of_guessing(self):
         import tempfile
-        import target_pick as tp
+        from tools.part import target_pick as tp
         with self.assertRaises(SystemExit) as cm:
             tp.pick("first_multi_outfit", Path(tempfile.mkdtemp()))
         self.assertIn("请显式", str(cm.exception))
@@ -4934,7 +4934,7 @@ class TestTargetPickPortability(unittest.TestCase):
 
     def test_env_root_wins(self):
         import os
-        import target_pick as tp
+        from tools.part import target_pick as tp
         lib = self._lib([self._a("某个库的资产", ["私服", "制服"], [("私服", 3)])])
         old = os.environ.get(tp.ENV_ROOT)
         os.environ[tp.ENV_ROOT] = str(lib)
@@ -4949,7 +4949,7 @@ class TestTargetPickPortability(unittest.TestCase):
     def test_tool_repo_library_beats_cwd(self):
         """工具仓住在库里时，cwd 在别的库也不换库（否则同一个检查件两天跑两个资产）。"""
         import os
-        import target_pick as tp
+        from tools.part import target_pick as tp
         other = self._lib([self._a("别的库的资产", ["私服", "制服"], [("私服", 9)])])
         saved = os.getcwd()
         old = os.environ.pop(tp.ENV_ROOT, None)
@@ -4964,7 +4964,7 @@ class TestTargetPickPortability(unittest.TestCase):
                 os.environ[tp.ENV_ROOT] = old
 
     def test_tie_is_ambiguous_and_refused(self):
-        import target_pick as tp
+        from tools.part import target_pick as tp
         lib = self._lib([self._a("甲", ["私服"], [("私服", 5)]),
                          self._a("乙", ["私服"], [("私服", 5)])])
         with self.assertRaises(SystemExit) as cm:
@@ -4977,7 +4977,7 @@ class TestTargetPickPortability(unittest.TestCase):
     def test_missing_snapshot_says_where_it_looked(self):
         import os
         import tempfile
-        import target_pick as tp
+        from tools.part import target_pick as tp
         old = os.environ.pop(tp.ENV_ROOT, None)
         try:
             with self.assertRaises(SystemExit) as cm:

@@ -1,7 +1,7 @@
-"""fbx_to_obj.py — FBX（四边面默认导出）→ 焊后 OBJ，供工具链消费（docs/714）
+"""tools/part/fbx_to_obj.py — FBX（四边面默认导出）→ 焊后 OBJ，供工具链消费（docs/714）
 
 用法（cwd 任意，Blender 5.2+）：
-  blender -b --factory-startup -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>
+  blender -b --factory-startup -P _rigcheck\\tools/part/fbx_to_obj.py -- <in.fbx> <out.obj>
 
 背景：FBX 是 Kaydara 二进制，纯 stdlib 读不了；工具链（status_scan/part_peek/
 变体页）只认 OBJ/GLB。本工具用 Blender 的 bpy.ops.import_scene.fbx 解析，再
@@ -20,6 +20,12 @@ uv_peek/g1gate 只能读到 vt=0，白模和 UV 件的读数分不出来（甜�
 轴变换：FBX 导入后按 FBX 内记录的轴信息处理；导出用 NEGATIVE_Z forward /
 Y up 抵消，实测包围盒与原 OBJ 一致（docs/714 第三节）。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
@@ -29,7 +35,7 @@ import sys
 
 argv = _argv()
 if len(argv) < 2:
-    print("用法: blender -b --factory-startup -P fbx_to_obj.py -- <in.fbx> <out.obj>",
+    print("用法: blender -b --factory-startup -P tools/part/fbx_to_obj.py -- <in.fbx> <out.obj>",
           file=sys.stderr)
     raise SystemExit(2)          # rc=2 才是硬失败（SystemExit(字符串) 会退成 1 假绿）
 src, dst = os.path.abspath(argv[0]), os.path.abspath(argv[1])

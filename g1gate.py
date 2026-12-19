@@ -1277,7 +1277,7 @@ def gate(path, intent="bind", *, buried_area_recheck=False):
         checks, r = gate_glb(path, intent, buried_area_recheck=buried_area_recheck)
     elif ext == ".fbx":
         raise SystemExit("[g1gate] FBX 不能直接进体检链——先 "
-                         "blender -b -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>（docs/714 §五）")
+                         "blender -b -P _rigcheck\\tools/part/fbx_to_obj.py -- <in.fbx> <out.obj>（docs/714 §五）")
     elif ext == ".blend":
         raise SystemExit("[g1gate] blend 走 run.py audit/budget；g1gate 吃生成件 .obj / .glb")
     else:

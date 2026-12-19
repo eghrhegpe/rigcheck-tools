@@ -4,6 +4,12 @@
 用法：python _rigcheck/parts_tab_check.py [--asset <资产目录名>] [--serve-port 9000]
 只读浏览器交互，不改交付件；截图落 _rigcheck/reports/parts_tab_*.png，结果 JSON 打 stdout。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote
@@ -11,7 +17,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
-import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
+from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 ensure_utf8_stdio()
 

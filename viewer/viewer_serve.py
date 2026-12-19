@@ -2636,7 +2636,7 @@ class Handler(SimpleHTTPRequestHandler):
                 need = True
         if need:
             try:
-                from obj_three import build
+                from tools.part.obj_three import build
                 override = None
                 if pj and os.path.isfile(pj):
                     override = _load_json_checked(pj).get("parts")

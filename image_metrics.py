@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter  # noqa: F401  (load_mask 读 PNG)
 
-import pixlib as P  # bbox / components / iou 的单一实现（本层不再自己算）
+from tools.part import pixlib as P  # bbox / components / iou 的单一实现（本层不再自己算）
 
 # 判级阈值（C6 侧由 CLI 覆盖时走参数默认值，不在此处 global 改写）
 PALETTE_WARN = 0.45       # 量化色集合 Jaccard 只记录（2026-12-08 起不判级，仅作 gate 门控）

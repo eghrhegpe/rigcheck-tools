@@ -21,7 +21,7 @@
 
 FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是工具链消费的派生物。
 `--zip` 吃 `.fbx`（单文件/目录/zip 成员均可）：FBX 原样归档，同 stem 的原始 OBJ 不再入库，
-改为当场调 `fbx_to_obj.py`（Blender 5.2 headless）生成焊后 OBJ 再体检。人手不碰 OBJ。
+改为当场调 `tools/part/fbx_to_obj.py`（Blender 5.2 headless）生成焊后 OBJ 再体检。人手不碰 OBJ。
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -239,7 +239,7 @@ def _fix_refs(text, mapping):
 
 
 def _convert_fbx(fbx, obj, force):
-    """调 Blender headless 跑 fbx_to_obj.py，产出焊后 OBJ（docs/714 §五）。
+    """调 Blender headless 跑 tools/part/fbx_to_obj.py，产出焊后 OBJ（docs/714 §五）。
 
     先写临时文件再比对：同内容 no-op；异内容无 --force 拒绝；失败不留半个 OBJ。
     FBX 保留原样（权威几何源），OBJ 是派生物。
@@ -247,9 +247,9 @@ def _convert_fbx(fbx, obj, force):
     import blender_path
     exe = blender_path.try_find()
     if not exe:
-        raise SystemExit("[genintake] FBX 入库需要 Blender（fbx_to_obj.py 走 bpy）——"
+        raise SystemExit("[genintake] FBX 入库需要 Blender（tools/part/fbx_to_obj.py 走 bpy）——"
                          "设 RIGCHECK_BLENDER 或把 blender 放进 PATH")
-    script = HERE / "fbx_to_obj.py"
+    script = HERE / "tools/part/fbx_to_obj.py"
     if not script.exists():
         raise SystemExit(f"[genintake] 找不到 FBX 转换工具 {script}")
     tmp = obj.with_name(obj.name + f".tmp{os.getpid()}")
@@ -275,7 +275,7 @@ def stage(srcs, dst, force):
     """解包/改名进 dst，返回 [{path, tag, fbx?}]（仅下游可消费的网格件）。
 
     同内容视为 no-op，异内容无 --force 拒绝。FBX 同 stem 的原始 OBJ 被判为派生物，
-    不当输入收——改由 fbx_to_obj.py 现场生成，避免「权威 FBX + 手改 OBJ」两套事实。
+    不当输入收——改由 tools/part/fbx_to_obj.py 现场生成，避免「权威 FBX + 手改 OBJ」两套事实。
     """
     dst.mkdir(parents=True, exist_ok=True)
     # R38-F21：补号必须避让同批的显式 -vN。旧实现 auto 从 1 逐个递增、完全不看别的源，
@@ -380,7 +380,7 @@ def analyze_one(p):
     from part import part_peek
     if p.suffix.lower() in FBX:
         raise SystemExit(f"[genintake] {p.name} 是 FBX 二进制，不能进体检链——"
-                         "应由 fbx_to_obj.py 先转 OBJ（docs/714 §五）")
+                         "应由 tools/part/fbx_to_obj.py 先转 OBJ（docs/714 §五）")
     row = {"file": p.name}
     if p.suffix.lower() == ".obj":
         pk = obj_peek.peek(str(p))

@@ -329,7 +329,7 @@ def iou(a, b) -> float:
     别拿它判「前景可不可信」：空前景要的是「未测」（None），那是 `pixlib.iou_fg`。
     2026-12-07 收口到 `pixlib`，本仓只剩这一处语义定义，shot_diff 与这里不再各写一份。
     """
-    import pixlib
+    from tools.part import pixlib
     return pixlib.iou_geom(a, b)
 
 
@@ -357,7 +357,7 @@ def edge_touch(mask) -> int:
 
 def _mask_bbox(mask):
     """[x0,y0,x1,y1] / None —— 委托 `pixlib.bbox`（本仓不再有第二份 bbox）。"""
-    import pixlib
+    from tools.part import pixlib
     return pixlib.bbox(mask)
 
 
@@ -368,7 +368,7 @@ def _mask_components(mask):
     形状字段还没人给——`geom_diff` 只要 px/bbox，但 `shot_diff` 的裂缝候选要长宽比，
     两边口径必须同源，否则"是不是一条裂缝"在两处会给出两种答案。
     """
-    import pixlib
+    from tools.part import pixlib
     return pixlib.components(mask)["components"]
 
 

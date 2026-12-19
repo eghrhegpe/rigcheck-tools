@@ -101,7 +101,7 @@ def load_glb_mesh(path):
 
     2026-12-03 收口：读面逻辑单源到 glbchunk.mesh_cloud（require_tri=True，与旧行为
     逐位一致——旧实现显式检查 mode != 4 跳过）。mesh_cloud 出 **0-based** 面，
-    这里 +1 转成 load_obj 的 1-based 契约 ⇒ 对外契约一字不变（obj_three.py 依赖 1-based）。
+    这里 +1 转成 load_obj 的 1-based 契约 ⇒ 对外契约一字不变（tools/part/obj_three.py 依赖 1-based）。
     """
     from glbchunk import mesh_cloud as _mesh_cloud
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
@@ -113,7 +113,7 @@ def load_glb_mesh(path):
 
 _FBX_HINT = ("FBX 是 Kaydara 二进制，按 OBJ 文本读会 errors=ignore 静默吐垃圾。"
              "先用 Blender 转焊后 OBJ："
-             "blender -b --factory-startup -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>，"
+             "blender -b --factory-startup -P _rigcheck\\tools/part/fbx_to_obj.py -- <in.fbx> <out.obj>，"
              "再体检生成的 OBJ（docs/714 §五；genintake 入库会自动做这一步）。")
 
 
@@ -241,7 +241,7 @@ def severity_tag_of(p, severity):
 def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="character", *, mesh=None):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
-    vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
+    vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 tools/part/obj_three.py 纯 Python 出
     three.js 几何（连通件分色 = components 每件一个下标，与 parts[] 同序）：
       vertex_comp[v] = 该原始顶点所属件在 parts 里的下标（0..len(parts)-1）
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""palette_util.py — 分件上色的纯函数（无 bpy，可在系统 python 下测）
+"""tools/part/palette_util.py — 分件上色的纯函数（无 bpy，可在系统 python 下测）
 
 为什么单开一个件：`pose_shot.py` 顶层 `import bpy`，系统 python 进不去；
 而「每个件一个可区分的颜色」是纯算术，能单测，就不该埋在渲染脚本里靠眼睛验。
@@ -10,6 +10,12 @@
     真撞了就沿色相微调直到不撞（有上限，撞满直接报错，不悄悄复用）。
   - **不隐身份**：颜色只跟「第几个件」有关，不跟件名语义有关，免得看起来像在断言分件质量。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import colorsys
 
 PALETTE_REV = 1

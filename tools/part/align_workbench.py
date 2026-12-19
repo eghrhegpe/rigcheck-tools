@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""align_workbench.py — 生成「分件对位工牌·图版」单文件 HTML（免 OBJ 兜底）。
+"""tools/part/align_workbench.py — 生成「分件对位工牌·图版」单文件 HTML（免 OBJ 兜底）。
 
 用法:
     python3 _rigcheck/align_workbench.py --config cfg.json --out out.html [--max-ref-h 1400]
@@ -23,13 +23,19 @@
 
 约定：plate 一律正交、同 ppm、同中心，四张同机位；ppm = 图幅 px / 正交高(m)。
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from pathlib import Path
 import argparse, base64, io, json, os, sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
 
-TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "align_workbench.html")
+TPL = os.path.join(_rc_ROOT, "templates", "align_workbench.html")
 
 
 def _load_ref(path, max_h):

@@ -1,7 +1,6 @@
 # Generated: python infrastructure/inventory/script_inventory.py --write-catalog
 agent/agent_api.py
 agent/agent_cli.py
-align_workbench.py
 analysis_manifest.py
 anim/anim_check.py
 anim/anim_clip_suite.py
@@ -102,7 +101,6 @@ bone/bone_tags.py
 bone/bone_trim.py
 bone/bone_views.py
 boundary_step.py
-bpy_piece.py
 cdp_harness.py
 cel_shader.py
 chain/chain_bones.py
@@ -122,13 +120,11 @@ cloth/cloth_bake_cluster.py
 cloth/cloth_bake_layers.py
 cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
-component_audit.py
 composite_verdict.py
 coverage_lian.py
 criteria.py
 critique_log.py
 critique_path_fix.py
-crop_turnaround.py
 dead_evidence_report.py
 defect/defect_export.py
 defect/defect_inv.py
@@ -190,7 +186,6 @@ eye/eye_island_probe.py
 eye/eye_ruler.py
 facing.py
 fastast.py
-fbx_to_obj.py
 file_dedup.py
 fix_obj_yup.py
 flowcheck.py
@@ -399,9 +394,7 @@ normalize_views.py
 normals_audit.py
 obj_diff.py
 obj_facing.py
-obj_three.py
 orient_audit.py
-palette_util.py
 part/part_adjudicate.py
 part/part_audit.py
 part/part_axis.py
@@ -436,7 +429,6 @@ part/part_sym_missing.py
 part/part_symmetry.py
 part/part_viewer.py
 part/part_zone_rebind.py
-parts_tab_check.py
 paths.py
 paths_hash.py
 pathwarn.py
@@ -445,8 +437,6 @@ pen/pen_exact.py
 pen/pen_over_anim.py
 pen/pen_preflight.py
 pen/pen_ruler.py
-piece_texture.py
-pixlib.py
 pmx/pmx_band_run.py
 pmx/pmx_band_summary.py
 pmx/pmx_fit.py
@@ -497,7 +487,6 @@ ref_overlay_render.py
 ref_static_check.py
 registry.py
 relocate_paths.py
-rename_ref_slots.py
 render_common.py
 render_registry_check.py
 reportlib.py
@@ -801,7 +790,6 @@ status_schema.py
 stretch_view.py
 subcommands.py
 suspect_render.py
-target_pick.py
 testkit.py
 tex/tex_audit.py
 tex/tex_link.py
@@ -866,12 +854,25 @@ tools/geometry/show_island.py
 tools/glb/compact_glb.py
 tools/glb/export_baseline.py
 tools/glb/repack_export.py
+tools/part/align_workbench.py
+tools/part/bpy_piece.py
 tools/part/cache_drift.py
+tools/part/component_audit.py
+tools/part/crop_turnaround.py
+tools/part/fbx_to_obj.py
 tools/part/gap_offset.py
+tools/part/obj_three.py
 tools/part/orient_components.py
+tools/part/palette_util.py
+tools/part/parts_tab_check.py
+tools/part/piece_texture.py
+tools/part/pixlib.py
 tools/part/poke_split.py
 tools/part/proof_marks.py
+tools/part/rename_ref_slots.py
 tools/part/spike_saliency.py
+tools/part/target_pick.py
+tools/part/zone_split.py
 tools/rig/add_sphere.py
 tools/rig/arm_mirror_fix.py
 tools/rig/build_head_crop.py
@@ -1089,4 +1090,3 @@ workflows/binding/graft_summary.py
 workflows/binding/heat_figs.py
 workflows/binding/heat_legend.py
 workspace_stability_check.py
-zone_split.py

@@ -41,7 +41,7 @@ FROZEN = {
     'infrastructure/ci/precommit_paths.py': 3,
     'ref_audit.py': 1,
     'ref_overlay.py': 2,
-    'rename_ref_slots.py': 1,
+    'tools/part/rename_ref_slots.py': 1,
     'render_common.py': 3,
     'infrastructure/ci/repo_hygiene.py': 2,
     'proc_io.py': 3,

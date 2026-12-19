@@ -48,7 +48,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-import pixlib as P
+from tools.part import pixlib as P
 import verdict_map as qa  # 六档 QA 结论（docs/1157，additive）
 from rigcheck_util import ensure_utf8_stdio
 

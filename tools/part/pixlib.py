@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""pixlib.py — 纯 numpy 像素掩膜判据（**不含 bpy**，系统 python 可直接单测）
+"""tools/part/pixlib.py — 纯 numpy 像素掩膜判据（**不含 bpy**，系统 python 可直接单测）
 
 为什么存在（2026-12-07）：同一套 bbox / 连通块 / IoU 此前在两侧各写一份——
 `shotlib`（Blender 侧，给 silhouette_regress / part_sweep 用）与 `shot_diff`（系统 python 侧，
@@ -16,6 +16,12 @@
 判据函数一律不读盘、不碰 bpy、不打印，返回值可 JSON 化。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import numpy as np
 

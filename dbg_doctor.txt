@@ -241,7 +241,7 @@ toollint/docs-work-refs：39
 × 直跑件打印 ✓⚠→ 却没有 stdio 编码兜底 10 个（入口加 rigcheck_util.ensure_utf8_stdio()，见 docs/143 修复 #6）：
    - tools/gate/dimension_check.py
    - home_shot.py
-   - parts_tab_check.py
+   - tools/part/parts_tab_check.py
    - selfint_peek.py
    - tools/gate/tab_insights_check.py
    - uv_hot_check.py

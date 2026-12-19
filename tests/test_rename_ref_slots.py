@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import rename_ref_slots as rr  # noqa: E402
+from tools.part import rename_ref_slots as rr  # noqa: E402
 
 OUTFIT = "和服"
 

@@ -432,7 +432,7 @@ TOOLS = {
         "doc": "001", "what": "权重到底是不是「就近分骨」：主导骨 vs 空间最近骨对照表",
     "purpose": "权重到底是不是「就近分骨」：骨架几何 + 主导骨 vs 最近骨的对照表"},
     "component_audit": {
-        "file": "component_audit.py", "runner": "blender_file", "digest": ("坏点骨", "块内骨"),
+        "file": "tools/part/component_audit.py", "runner": "blender_file", "digest": ("坏点骨", "块内骨"),
         "doc": "001", "what": "连通块拆分：错绑的点是成片的还是散点",
     "purpose": "把网格拆成连通块，看「错绑的顶点」到底是哪些片"},
     "geodesic_bind": {
@@ -1067,7 +1067,7 @@ TOOLS = {
         "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
     "purpose": "下垂长壳自动手术（docs/173/174 方法的工具化，2026-12-01 某资产裙摆验证）"},
     "fbx_to_obj": {
-        "file": "fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊", "IMPORT"),
+        "file": "tools/part/fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊", "IMPORT"),
         "doc": "docs/714", "what": "FBX → 焊后 OBJ（工具链输入，技能包 s2 在用）",
     "purpose": "FBX（四边面默认导出）→ 焊后 OBJ，供工具链消费（docs/714）"},
     "view_compare": {

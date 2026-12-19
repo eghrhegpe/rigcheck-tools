@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()   # docs/143 修复 #6
-import obj_three  # noqa: E402
+from tools.part import obj_three  # noqa: E402
 
 
 def _write_obj(path, with_vt=True):

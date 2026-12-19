@@ -152,7 +152,7 @@ def compare(glb_path, stage_path=None, eps_rel=EPS_REL) -> dict:
     # 舞台几何：默认走查看器真正消费的 obj_three.build
     target = stage_path or glb_path
     try:
-        from obj_three import build
+        from tools.part.obj_three import build
         b = build(str(target))
     except Exception as e:                        # noqa: BLE001 - 生成失败=没数据，不是通过
         reasons.append(f"obj_three.build 失败：{type(e).__name__}: {e}")

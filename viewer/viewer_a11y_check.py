@@ -33,7 +33,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import write_json  # noqa: E402
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
-import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
+from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 # 页面里跑的可访问名近似（浏览器没有暴露 accname，用 ARIA 优先级手写一份）

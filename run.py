@@ -3438,7 +3438,7 @@ CHECKS = {
     "e1-synthetic":       ("e1_synthetic_test.py", False, False),
     "arp-patch":          ("arp_headless_patch.py", False, True),
     "normalize-paths":    ("normalize_asset_paths.py", False, True),
-    "parts-tab":          ("parts_tab_check.py", True, False),
+    "parts-tab":          ("tools/part/parts_tab_check.py", True, False),
     "dimension":          ("tools/gate/dimension_check.py", True, False),
     "vtabs-config":       ("vtabs_config_check.py", True, False),
     "render-registry":    ("render_registry_check.py", True, False),
@@ -5995,7 +5995,7 @@ def _parse_gate(sub, common):
                         help="G1 白模出口体检总判定：焊接三数+逐件suspect+UV岛闸门+预算一条链，"
                              "pass/fail 进退出码与 --json（目视/参考图对照仍是人工出口，工具点名）",
                         parents=[common])
-    s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 fbx_to_obj.py，docs/714）")
+    s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 tools/part/fbx_to_obj.py，docs/714）")
     s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/g1gate/<件名>.json）")
     s3.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                     help="这件要不要绑：bind（默认，超 100 万面关绑定路线）/ static（静态高模，不判绑定死线）")

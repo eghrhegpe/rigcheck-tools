@@ -11,19 +11,25 @@
   7. 渲染 Standard 视图变换 + 自动 ortho_scale
 
 用法：
-  piece_texture.py shells --obj X.obj [--eps 1e-4] [--json out.json]
-  piece_texture.py export --obj X.obj --out Y.obj --shells 16401,22986
-  piece_texture.py pack   --obj Y.obj --out Y.json [--margin 0.002]
-  piece_texture.py bake   --pack Y.json --image front.png --atlas A.png [--obj-out A.obj] \
+  tools/part/piece_texture.py shells --obj X.obj [--eps 1e-4] [--json out.json]
+  tools/part/piece_texture.py export --obj X.obj --out Y.obj --shells 16401,22986
+  tools/part/piece_texture.py pack   --obj Y.obj --out Y.json [--margin 0.002]
+  tools/part/piece_texture.py bake   --pack Y.json --image front.png --atlas A.png [--obj-out A.obj] \
                           [--size 512] [--global S=1036,cx0=408,bt=1059] \
                           [--mask skin,forward] [--parts parts.json] [--base 252,233,223]
-  piece_texture.py render --out R.png --pair A.obj:A.png [--pair B.obj:B.png] [--res 600]
-  piece_texture.py verify [--slow]
+  tools/part/piece_texture.py render --out R.png --pair A.obj:A.png [--pair B.obj:B.png] [--res 600]
+  tools/part/piece_texture.py verify [--slow]
 
 parts.json 结构（分件独立标定，B1 用）：
   [{"name":"eyeR","z":[0.0183,0.0349],"y":[0.8618,0.8843],
     "src":[374,128,420,178],"cell":[0.5,0.0,1.0,1.0]}]
 """
+# path bootstrap: repo root + script dir (moved into tools/part)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse
 import json
 import os
@@ -31,15 +37,15 @@ import sys
 
 import numpy as np
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
+ROOT = _rc_ROOT
+sys.path.insert(0, _rc_ROOT)
 import blender_path
 from proc_io import py_argv  # noqa: E402
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 BLENDER = blender_path.find()
 # 2026-12-11 改名：原名 `_bpy_piece.py` 被 toollint 当「临时脚本」扣红，
-# 而它是本脚本真正依赖的 Blender 侧内核（有 `piece_texture.py` 调用）——临时的是名字不是文件。
-BPY = os.path.join(ROOT, "_rigcheck", "bpy_piece.py")
+# 而它是本脚本真正依赖的 Blender 侧内核（有 `tools/part/piece_texture.py` 调用）——临时的是名字不是文件。
+BPY = os.path.join(_rc_ROOT, "tools", "part", "bpy_piece.py")
 
 
 # ---------------- 几何 ----------------
@@ -413,7 +419,7 @@ def main():
         print([l for l in out.splitlines() if l.startswith(("RENDER", "Error"))])
 
     elif a.op == "verify":
-        args = py_argv(os.path.join(ROOT, "_rigcheck", "tests", "test_piece_snapshot.py"))
+        args = py_argv(os.path.join(_rc_ROOT, "tests", "test_piece_snapshot.py"))
         if a.slow:
             args.append("--slow")
         run_capture(args, inherit=True)

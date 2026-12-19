@@ -15,7 +15,7 @@ from pathlib import Path
 from paths_hash import sha256_file as _sha256_file   # 文件摘要唯一实现
 import argparse, json, os
 import numpy as np
-from piece_texture import parse_obj, write_obj
+from tools.part.piece_texture import parse_obj, write_obj
 from shell import shell_key
 from rigcheck_util import write_json  # noqa: E402
 

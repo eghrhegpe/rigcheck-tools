@@ -148,7 +148,7 @@ class TestG1GateVerdicts(unittest.TestCase):
             f.write_bytes(b"Kaydara FBX Binary  \x00\x1a\x00")
             with self.assertRaises(SystemExit) as ctx:
                 g1gate.gate(str(f))
-            self.assertIn("fbx_to_obj.py", str(ctx.exception))
+            self.assertIn("tools/part/fbx_to_obj.py", str(ctx.exception))
             b = Path(tmp) / "x.blend"
             b.write_bytes(b"")
             with self.assertRaises(SystemExit):
