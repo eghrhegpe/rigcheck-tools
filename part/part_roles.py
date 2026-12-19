@@ -16,6 +16,8 @@
             accessory_waist / accessory_sleeve / shoe / control / unknown
   - `conf`：high / mid / low（低置信必须由资产清单声明，不许静默猜）
   - `zone_for(role, side, bones)`：角色 → 骨集合（按骨名族表达式算，不再按件名写死）
+  - `zone_of(f, bounds)` / `zones_for(features)`：件 → 几何 zone（命名初判，
+    判据 `_ZONE_RULES`，优先级 `_ZONE_PRIORITY`，判不出返回 ""）
 
 纯函数，无 bpy。
 """
@@ -290,6 +292,94 @@ def mirrored(wl, bones) -> set:
 
 CLOTH_ROLES = ("cloth_upper", "cloth_coat", "cloth_skirt",
                "accessory_waist", "accessory_sleeve")
+
+# ── 几何 zone 圈定（单一真源；文档 part-roles.md 的 zone 表逐条对齐这里）────
+# 坐标口径（本仓 part_features.py 导出）：x = 左右、y = 前后、z = 上下。
+# z 按「模型 z 跨度」归一（bounds=(zmin,zmax)），不是按绝对世界坐标；
+# 站立 T-pose 且脚底在 0 时 bounds 退化为 (0,1)。
+# 判定顺序即优先级：先命中的 zone 生效；都不命中返回 ""（不猜）。
+_ZONE_RULES = {
+    "eye":       dict(z=(0.82, 0.91), y=0.08, x=0.04, max_verts=64),
+    "foot":      dict(z=(0.00, 0.15)),
+    "arm":       dict(z=(0.65, 0.80), x=0.30, zspan_max=0.45),
+    "hair_long": dict(z=(0.50, 0.99), zmax_min=0.90, xspan_max=0.20),
+    "head":      dict(z=(0.80, 1.00)),
+    "skirt":     dict(z=(0.45, 0.60), zmin_min=0.30),
+    "cloth_top": dict(z=(0.60, 0.85), zmin_min=0.45),
+}
+
+_ZONE_PRIORITY = ("eye", "foot", "arm", "hair_long", "head", "skirt", "cloth_top")
+
+
+def zone_tokens(zone: str) -> list:
+    """zone → 文档必须逐字出现的判据 token（同步闸用；文档抄错值即判红）。"""
+    r = _ZONE_RULES[zone]
+    out = ["z=(%.2f,%.2f)" % r["z"]]
+    for key, fmt in (("zmax_min", "zmax≥%.2f"), ("zmin_min", "zmin≥%.2f"),
+                     ("xspan_max", "xspan≤%.2f"), ("x", "x≥%.2f"),
+                     ("y", "y≤%.2f"), ("max_verts", "verts≤%d"),
+                     ("zspan_max", "zspan≤%.2f")):
+        if key in r:
+            out.append(fmt % r[key])
+    return out
+
+
+def zone_of(f: dict, bounds=None) -> str:
+    """件 → zone 名（命名初判）。判据在 _ZONE_RULES，优先级 _ZONE_PRIORITY。
+
+    bounds: (zmin, zmax) 模型 z 跨度；缺省按 (0, 件高) 归一。
+    返回 "" 表示判不出——命名时留给 role/名称提示，不硬套。
+    """
+    xmin, xmax, ymin, ymax, zmin, zmax = f["bbox"]
+    h = f.get("height") or 1.0
+    if bounds is None:
+        bounds = (0.0, h)
+    span = bounds[1] - bounds[0]
+    if span <= 0:
+        return ""
+
+    def zn(z):
+        return (z - bounds[0]) / span
+
+    zl, zh = zn(zmin), zn(zmax)
+    zc = (zl + zh) / 2.0
+    xspan = (xmax - xmin) / h
+    y_max = max(abs(ymin), abs(ymax))
+    x_max = max(abs(xmin), abs(xmax))
+    for zone in _ZONE_PRIORITY:
+        r = _ZONE_RULES[zone]
+        z0, z1 = r["z"]
+        if zone == "eye":
+            if (f["verts"] <= r["max_verts"] and z0 <= zl and zh <= z1
+                    and y_max <= r["y"] and xmax >= r["x"]):
+                return zone
+        elif zone == "foot":
+            if zh <= z1:
+                return zone
+        elif zone == "arm":
+            if (x_max >= r["x"] and zl <= z1 and zh >= z0
+                    and (zh - zl) <= r.get("zspan_max", 1e9)):
+                return zone
+        elif zone == "hair_long":
+            if zl >= z0 and zh >= r["zmax_min"] and xspan <= r["xspan_max"]:
+                return zone
+        elif zone == "head":
+            if zl >= z0:
+                return zone
+        else:  # skirt / cloth_top：按件中心落带，跨带的件取靠下那条
+            if zl >= r["zmin_min"] and zh >= z0 and zc <= z1:
+                return zone
+    return ""
+
+
+def zones_for(features) -> dict:
+    """整批件 → {件名: zone}。bounds 由这批件的 z 跨度现算（覆盖面要够，见卡内说明）。"""
+    feats = list(features)
+    if not feats:
+        return {}
+    zs = [f["bbox"][4] for f in feats] + [f["bbox"][5] for f in feats]
+    bounds = (min(zs), max(zs))
+    return {f["name"]: zone_of(f, bounds) for f in feats}
 
 
 def klass_for(role: str) -> str:

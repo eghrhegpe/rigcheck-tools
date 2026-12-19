@@ -153,6 +153,50 @@ else:
         if missing:
             bone_bad.append("%s 缺 %s" % (role_name, missing))
     check("文档骨族列 = 代码骨族集合", not bone_bad, "；".join(bone_bad))
+    # zone 表：判据 token 必须与代码逐字一致（抄错一个数即判红）
+    zsec = text.split("## 几何 zone 圈定", 1)[1].split("\n## ", 1)[0]
+    zrows = {}
+    for line in zsec.splitlines():
+        m = re.match(r"^\|\s*`([a-z_]+)`\s*\|(.*)\|\s*$", line)
+        if m:
+            zrows[m.group(1)] = m.group(2)
+    zbad = []
+    for zn in pr._ZONE_PRIORITY:
+        cell = zrows.get(zn, "")
+        for tok in pr.zone_tokens(zn):
+            if tok not in cell:
+                zbad.append("%s 缺 %s" % (zn, tok))
+    check("文档 zone 表 = 代码 zone 判据", not zbad, "；".join(zbad))
+    check("文档 zone 表没有多余 zone 行",
+          set(zrows) == set(pr._ZONE_PRIORITY),
+          str(sorted(set(zrows) ^ set(pr._ZONE_PRIORITY))))
+    # 负控：改错一个 zone token 即判红
+    probe2 = text.replace("`z=(0.45,0.60)`", "`z=(0.46,0.60)`", 1)
+    zsec2 = probe2.split("## 几何 zone 圈定", 1)[1].split("\n## ", 1)[0]
+    miss2 = [t for t in pr.zone_tokens("skirt")
+             if t not in probe2.split("## 几何 zone 圈定", 1)[1].split("\n## ", 1)[0]]
+    check("负控：zone token 写错即判红", bool(miss2), str(miss2))
+
+# 6) zone 判定器：真实件特征上的落区（koharu 一组覆盖全身，可直接归一）
+KH = {k: v for k, v in FIX.items() if k.startswith("koharu:")}
+zs = pr.zones_for(KH.values())
+check("koharu 发尾 → hair_long", zs["hair_tail_L"] == "hair_long", zs["hair_tail_L"])
+check("koharu 鞋 → foot", zs["shoe_L_01"] == "foot", zs["shoe_L_01"])
+check("koharu 袴下摆 → skirt", zs["kimono_03"] == "skirt", zs["kimono_03"])
+check("koharu 上衣 → cloth_top", zs["kimono_01"] == "cloth_top", zs["kimono_01"])
+check("koharu 身体壳判不出（不硬套 zone）", zs["body"] == "", zs["body"])
+check("koharu 袖口 → cloth_top（归属标记）", zs["sleeve_trim_L_01"] == "cloth_top",
+      zs["sleeve_trim_L_01"])
+check("unicorn 眼皮碎片 → eye", pr.zone_of(FIX["unicorn:lid_L"]) == "eye",
+      pr.zone_of(FIX["unicorn:lid_L"]))
+check("整身壳不判成 arm（zspan 护栏）",
+      pr.zone_of(FIX["c2:Body"]) != "arm", pr.zone_of(FIX["c2:Body"]))
+# 负控：整身壳若去掉 zspan 护栏就会误判成 arm
+_saved = dict(pr._ZONE_RULES["arm"])
+pr._ZONE_RULES["arm"].pop("zspan_max", None)
+_bad_arm = pr.zone_of(FIX["c2:Body"])
+pr._ZONE_RULES["arm"].update(_saved)
+check("负控：去掉 arm 的 zspan 护栏即误判", _bad_arm == "arm", _bad_arm)
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))
