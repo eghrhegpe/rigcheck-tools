@@ -10,13 +10,14 @@
         --obs-bone DEF-thigh.L --obs-angle 50 --obs-axis lat --obs-frame 30
 """
 import json
+import os
 import sys
 
 import bpy
 from mathutils import Quaternion, Vector
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import json_sha16 as dg, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402

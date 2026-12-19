@@ -22,7 +22,7 @@ FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
     "/usr/share/fonts/truetype/arphic/uming.ttc",
-    "/home/user/dev/AI-3d-model-library/_rigcheck/assets/fonts/NotoSansSC.ttf",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "NotoSansSC.ttf"),
 ]
 
 

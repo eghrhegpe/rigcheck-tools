@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from skirt_pen_fix_lib import depths, measure as _measure, snap  # noqa: E402
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]

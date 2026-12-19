@@ -17,13 +17,14 @@
         --topology <geometry_identity>
 """
 import json
+import os
 import sys
 
 import bpy
 from mathutils.kdtree import KDTree
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402

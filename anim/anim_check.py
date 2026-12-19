@@ -174,7 +174,7 @@ if __name__ == "__main__":
                     x["obj"], x["verts"], x["hand_weighted"],
                     x.get("hand_nearest_sampled", -1), x.get("sampled", -1)))
     # 按文件名合并，避免分批跑时相互覆盖（首版会整份重写，已修）
-    p = "/home/user/dev/AI-3d-model-library/_rigcheck/reports/anim_check.json"
+    p = os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "reports", "anim_check.json")
     try:
         old = {r["file"]: r for r in read_json(p)}
     except Exception:

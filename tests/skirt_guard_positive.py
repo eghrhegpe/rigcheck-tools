@@ -11,7 +11,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skirt"))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 ARM_BONES = (

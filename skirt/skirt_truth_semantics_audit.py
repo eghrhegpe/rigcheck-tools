@@ -16,13 +16,14 @@
         --truth gt.json --out audit.json --bone DEF-thigh.L --angle 50 --axis lat --frame 30 --region knee
 """
 import json
+import os
 import sys
 
 import bpy
 from mathutils import Vector, Quaternion
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
 
 import skirt_pen_core as core  # noqa: E402

@@ -63,6 +63,18 @@ def t_skirt_proxies_no_absolute_machine_path():
         assert "core.geom import seg_dist" in src, f"{fn} 未复用 core.geom.seg_dist"
 
 
+def t_no_machine_specific_sys_path():
+    """sys.path 不得写死某台机器的 _rigcheck 绝对路径（应走 __file__ 相对引导）。"""
+    bad = []
+    for p in list(ROOT.glob("*.py")) + [q for d in ("agent", "anim", "ik", "mesh", "pose", "skirt", "tests") for q in (ROOT / d).glob("*.py")]:
+        src = p.read_text(encoding="utf-8", errors="ignore")
+        for i, line in enumerate(src.splitlines(), 1):
+            needle = "/home/user/dev/" + "AI-3d-model-library/_rigcheck"
+            if "sys.path.insert" in line and needle in line:
+                bad.append(f"{p.relative_to(ROOT)}:{i}")
+    assert not bad, bad
+
+
 import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 

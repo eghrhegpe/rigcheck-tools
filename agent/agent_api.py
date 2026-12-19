@@ -41,7 +41,7 @@ CLIENT_CONFIG_HINT = {
     "mcpServers": {
         "rigcheck-review": {
             "command": "python",
-            "args": ["/home/user/dev/AI-3d-model-library/_rigcheck/mcp_serve.py"],
+            "args": [str(HERE / "mcp_serve.py")],
         }
     }
 }

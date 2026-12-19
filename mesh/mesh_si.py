@@ -28,7 +28,7 @@ import numpy as np
 import bpy
 from mathutils.bvhtree import BVHTree
 
-HERE = "/home/user/dev/AI-3d-model-library/_rigcheck"
+HERE = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 from hand import hand_pose as hp
 from weight import weight_cross as wc
 from rigcheck_util import parse_kv_argv

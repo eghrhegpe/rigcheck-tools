@@ -13,12 +13,13 @@ C0（现状 thigh/shin 胶囊）不在这里生成——它是基线，由 posed
         --bone DEF-thigh.L --angle 50 --axis lat --frame 30 --mesh leg_R
 """
 import json
+import os
 import sys
 
 import bpy
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import json_sha16 as digest, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
