@@ -79,10 +79,9 @@ def run(path, probes=None):
     for bname, mode, axis in probes:
         pb = arm.pose.bones.get(bname)
         if pb is None:
+            out.setdefault("probes_skipped", []).append(bname)
             continue
         head = np.array(arm.matrix_world @ pb.head)
-        axis_world = np.array(arm.matrix_world.to_3x3() @ Vector(axis))
-        axis_world = axis_world / max(float(np.linalg.norm(axis_world)), 1e-9)
         mode_bak = pb.rotation_mode
         euler_bak = tuple(pb.rotation_euler)
         pb.rotation_mode = mode
@@ -140,6 +139,9 @@ def main(argv=None):
         print(json.dumps(r, ensure_ascii=False, indent=1))
     if outp:
         print("WROTE", write_json(outp, rep, indent=1))
+    # 输入打不开 / 没骨架 / 没网格 → 没测到，返 2（untested）；原来静默返 0 等于假绿
+    if any(r.get("error") for r in rep):
+        return 2
     return 0
 
 

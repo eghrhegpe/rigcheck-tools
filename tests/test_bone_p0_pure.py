@@ -86,6 +86,22 @@ def main():
         if nm != "liveness":
             check("%s 无骨架提前退出" % nm, "NO_ARMATURE" in src, True)
 
+    # 第五轮：族职责登记表（bone/__init__.FAMILY）覆盖全部脚本且 kind 与源码一致
+    from bone import FAMILY, CLI_KINDS
+    root = Path(__file__).resolve().parent.parent
+    files = sorted(x.stem[len("bone_"):] for x in (root / "bone").glob("bone_*.py"))
+    check("FAMILY 覆盖全部 bone_*.py", sorted(FAMILY), files)
+    kinds = {"lib", "gate", "verdict", "report", "edit", "render"}
+    for k, v in FAMILY.items():
+        check("FAMILY %s kind 合法" % k, v["kind"] in kinds, True)
+        check("FAMILY %s 有 question" % k, bool(v.get("question")) and bool(v.get("layer")), True)
+    for k, v in FAMILY.items():
+        src = (root / "bone" / ("bone_%s.py" % k)).read_text(encoding="utf-8")
+        if v["kind"] in CLI_KINDS:
+            check("%s CLI 有 RESULT 出口" % k, "emit_rc(" in src, True)
+        if v["kind"] == "gate":
+            check("%s gate 支持 --strict" % k, '"strict"' in src, True)
+
     if FAIL:
         print("FAIL %d" % len(FAIL))
         for f in FAIL:

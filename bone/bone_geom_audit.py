@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """bone_geom_audit.py — 骨架几何体检：左右骨长不对称 + 骨链断开
 
-    blender -b asset.blend --python bone_geom_audit.py -- [--json r.json] [--mm 3]
+    blender -b asset.blend --python bone_geom_audit.py -- [--json r.json] [--mm 3] [--strict]
+
+    --strict：有 ASYM 或 GAP 即返 1（asset_fail）；不给时只报数返 0。
 
 为什么：
   权重修好了形变还是一团，先要看骨本身对不对。Tripo 系绑定常出现「左右骨长不一致」
@@ -61,12 +63,14 @@ def expect_connected(parent_name, child_name):
 
 def _args():
     from core.cli import spec   # 本地导入：脚本自举顺序不受影响
-    o = spec(defaults={'json': '', 'mm': 3.0}, options={'json': 'json', 'mm': 'mm'}, casts={'mm': float})
-    return o["json"], o["mm"]
+    o = spec(defaults={'json': '', 'mm': 3.0, 'strict': False},
+             options={'json': 'json', 'mm': 'mm'}, flags={'strict': ('strict', True)},
+             casts={'mm': float})
+    return o["json"], o["mm"], bool(o["strict"])
 
 
 def main() -> int:
-    json_out, gap_mm = _args()
+    json_out, gap_mm, strict = _args()
     arm = pick_armature(default=None)  # 空场景 max() 会抛 ValueError；统一选骨架口径
     if arm is None:
         print("NO_ARMATURE", file=sys.stderr)
@@ -110,7 +114,7 @@ def main() -> int:
         print("  GAP  %-20s <- %-18s %5.1fmm" % (g["bone"], g["parent"], g["gap_mm"]))
     if json_out:
         write_json(Path(json_out), rep, indent=1)
-    return 0
+    return 1 if (strict and (asym or gaps)) else 0
 
 
 if __name__ == "__main__":

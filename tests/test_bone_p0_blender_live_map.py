@@ -189,6 +189,42 @@ class BoneP0BlenderLiveMap(unittest.TestCase):
             self.assertNotIn("animation_data_clear", src)
             self.assertNotIn("Vector(v.co) for v in me.vertices", src)
 
+    def test_geom_audit_strict_liveness_error_rc(self):
+        """第五轮：geom_audit --strict 有 ASYM 返 1（不给只报数返 0）；
+        liveness 空场景（没骨架/没网格）返 2 而不是假绿 0；bone_fit 空场景返 2 不崩。"""
+        script = r'''
+import bpy, sys
+outdir = sys.argv[sys.argv.index('--')+1:][0]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+bpy.ops.wm.save_as_mainfile(filepath=outdir + '/empty5.blend')
+ad = bpy.data.armatures.new('Rig'); arm = bpy.data.objects.new('Rig', ad); sc.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+l = ad.edit_bones.new('DEF-arm.L'); l.head = (0.1, 0, 0.5); l.tail = (0.1, 0, 0.7)
+r = ad.edit_bones.new('DEF-arm.R'); r.head = (-0.1, 0, 0.5); r.tail = (-0.1, 0, 0.9)
+bpy.ops.object.mode_set(mode='OBJECT')
+me = bpy.data.meshes.new('Body')
+me.from_pydata([(-0.3,0,0.5),(0.3,0,0.5),(0.3,0,0.9),(-0.3,0,0.9)], [], [(0,1,2,3)])
+me.update()
+ob = bpy.data.objects.new('Body', me); sc.collection.objects.link(ob)
+ob.modifiers.new('Armature', 'ARMATURE').object = arm
+bpy.ops.wm.save_as_mainfile(filepath=outdir + '/asym5.blend')
+print('ASYM5_DONE')
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self._blender(tmp, script, args=[tmp])
+            self.assertIn("ASYM5_DONE", out)
+            asym = Path(tmp) / "asym5.blend"
+            empty = Path(tmp) / "empty5.blend"
+            out = self._blender(tmp, BONE / "bone_geom_audit.py", args=["--json", Path(tmp) / "g.json"],
+                                blend=asym, expect=0)
+            self.assertIn("ASYM_COUNT 1", out)
+            self._blender(tmp, BONE / "bone_geom_audit.py", args=["--strict", "--json", Path(tmp) / "g2.json"],
+                          blend=asym, expect=1)
+            self._blender(tmp, BONE / "bone_liveness.py", args=[empty, "--out", Path(tmp) / "lv.json"], expect=2)
+            self._blender(tmp, BONE / "bone_fit.py", args=[empty], expect=2)
+
     def test_source_guards(self):
         led = (BONE / "bone_ledger.py").read_text(encoding="utf-8")
         self.assertNotIn("use_scripts_auto_execute = True", led)

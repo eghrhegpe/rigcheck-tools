@@ -27,11 +27,14 @@ SRC = argv[0]
 OUT = argv[argv.index("--json") + 1] if "--json" in argv else None
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = pick_largest_armature()
+arm = pick_largest_armature(default=None)   # 空场景不传 default 会 max() 抛 ValueError
+if arm is None:
+    print("BONEFIT_NO_ARMATURE")
+    raise SystemExit(2)
 from riglib import mesh_children
 cand = mesh_children(arm)          # 只认绑到这具骨架的网格（原来不看 modifier 指向谁）
 if not cand:
-    _m = pick_largest_skinned_mesh()
+    _m = pick_largest_skinned_mesh(default=None)   # 有骨架无网格时也不抛 ValueError
     cand = [_m] if _m is not None else []
 ob = max(cand, key=lambda o: len(o.data.vertices)) if cand else None
 if ob is None:
