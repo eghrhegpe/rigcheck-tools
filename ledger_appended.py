@@ -1588,6 +1588,15 @@ def apply(T):
         "purpose": "中袖塌陷对照实验：baseline / 保体积(DQ) / 刚性权重逐变体读数"}
     T["mesh_shape_gate"] = {"file": "mesh/mesh_shape_gate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "形状保真门：臂包络覆盖率（该动的没动）与刚体残差（动了但剪坏）"}
+    # ---- 字面量区瘦身：末尾 4 条迁入追加区（保持字面量区 ≤1350 行棘轮）
+    T["wgrad_limit"] = {"file": "weight/weight_grad_limit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按边长限幅权重的空间梯度（Lipshitz 投影）。"}
+    T["wprofile"] = {"file": "weight/weight_profile.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把小腿带权重换成「纯 z 的设计剖面」再测接缝——单进程扫描，不反复载入 blend。"}
+    T["wshort_avg"] = {"file": "weight/weight_short_avg.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。"}
+    T["wsmooth_worst"] = {"file": "weight/weight_smooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

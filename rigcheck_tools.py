@@ -1434,14 +1434,6 @@ TOOLS = {
         "purpose": "每资产夹具标定 + VRT 出图：自动判左右轴/朝向/踢腿轴，再按自适应相机渲染。"},
     "wcompress": {"file": "weight/weight_compress.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按高度把「远端骨」的权重斜坡压回去（收窄毛发式的大半径过渡带）。"},
-    "wgrad_limit": {"file": "weight/weight_grad_limit.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "按边长限幅权重的空间梯度（Lipshitz 投影）。"},
-    "wprofile": {"file": "weight/weight_profile.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "把小腿带权重换成「纯 z 的设计剖面」再测接缝——单进程扫描，不反复载入 blend。"},
-    "wshort_avg": {"file": "weight/weight_short_avg.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。"},
-    "wsmooth_worst": {"file": "weight/weight_smooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。
