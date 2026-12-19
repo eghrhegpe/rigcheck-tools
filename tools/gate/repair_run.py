@@ -216,15 +216,15 @@ def island_candidate(route, asset, output_dir, *, timeout=300):
         stats = read_json(report)
         if not isinstance(stats, dict) or stats.get("guard_rejected"):
             raise ValueError(f"清理闸未通过：{stats.get('guard_rejected') if isinstance(stats, dict) else '报告无效'}")
-        counts = [stats.get(key) for key in ("tiny_faces_deleted", "zero_faces_deleted")]
-        if any(type(n) is not int or n < 0 for n in counts):
-            raise ValueError("报告缺少有效的删除面数")
-        if not any(counts):
+        faces_removed = stats.get("faces_removed")
+        if type(faces_removed) is not int or faces_removed < 0:
+            raise ValueError("报告缺少有效的实际删除面数")
+        if faces_removed == 0:
             return {"status": "no_change", "route": route["id"]}
         dst.mkdir(exist_ok=False)
         candidate.rename(dst / candidate.name)
         report.rename(dst / report.name)
-    return {"status": "candidate", "route": route["id"],
+    return {"status": "candidate", "route": route["id"], "faces_removed": faces_removed,
             "blend": str(dst / candidate.name), "report": str(dst / report.name)}
 
 

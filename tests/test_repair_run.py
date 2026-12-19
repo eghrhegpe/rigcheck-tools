@@ -148,11 +148,15 @@ class Executor(unittest.TestCase):
             self.assertIn("a.blend", r["stdout"])
             self.assertIn("--report", r["stdout"])
 
-    def test_candidate_rejects_guard_failure_or_missing_report_even_with_rc_zero(self):
+    def test_candidate_requires_actual_changes_and_acceptance_even_with_rc_zero(self):
         from infrastructure.registry import blender_path
 
-        for report in (None, {"guard_rejected": [{"reason": "拓扑变差"}],
-                              "tiny_faces_deleted": 1, "zero_faces_deleted": 0}):
+        for report in (
+            None,
+            {"guard_rejected": [{"reason": "拓扑变差"}], "faces_removed": 1},
+            {"tiny_faces_deleted": 1, "zero_faces_deleted": 1},
+            {"tiny_faces_deleted": 1, "zero_faces_deleted": 1, "faces_removed": 0},
+        ):
             with self.subTest(report=report), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 src = root / "source.blend"
@@ -170,8 +174,11 @@ class Executor(unittest.TestCase):
 
                 with patch.object(blender_path, "try_find", return_value="blender"), \
                      patch.object(RUN, "run_capture", side_effect=fake_blender):
-                    with self.assertRaises(ValueError):
-                        RUN.island_candidate(route, src, dst)
+                    if report and report.get("faces_removed") == 0:
+                        self.assertEqual(RUN.island_candidate(route, src, dst)["status"], "no_change")
+                    else:
+                        with self.assertRaises(ValueError):
+                            RUN.island_candidate(route, src, dst)
                 self.assertFalse(dst.exists())
                 self.assertEqual(src.read_bytes(), b"original")
 
