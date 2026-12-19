@@ -8,8 +8,7 @@
   - coverage 保留原始 share_raw，chain_verdict 只用原始精度判定（round 后的 share 只做展示）；
   - 有效覆盖顶点为 0 / 全部段无权重 → CHAIN_ABSENT，不再对 1e-6 权重给出 CHAIN_OK。
 """
-from .chain_common import (KINDS_ORDER, SUFFIXES, discover_seg_names, order_segments,  # noqa: F401
-                           seg_names, seg_suffix_num)
+from .chain_common import KINDS_ORDER, discover_seg_names, order_segments
 
 
 def resolve(kind, side, bone_geo, groups, parent_of=None):

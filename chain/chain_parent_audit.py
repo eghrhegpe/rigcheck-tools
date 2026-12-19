@@ -18,6 +18,9 @@
 
 用法: blender -b our.blend -P chain_parent_audit.py -- our.blend ref.pmx --tags tags.json
       [--impulse-deg 20] [--impulse-bone G03_L] [--fork G04_L,G05_L]
+
+--impulse-bone：标签/命令行指定的脉冲骨必须在本链骨表且目标骨架存在（防笔误被“全骨矩阵”静默吞掉）；
+响应矩阵仍逐骨扰动求行，不只测这一根。--fork：分叉兄弟列表，用于额外检查互不响应（FORK-SERIAL）。
 """
 import math
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
@@ -63,6 +66,22 @@ def _parse_opt(argv, key, cur):
     if ("--" + key) in argv:
         return argv[argv.index("--" + key) + 1]
     return cur
+
+
+def impulse_cfg_bad(impulse, fork, names, pose_names):
+    """校验 --impulse-bone / --fork 配置：返回错误列表（空=配置可用）。
+
+    响应矩阵本身逐骨全测，impulse-bone 的职责是「必须存在于链骨表且目标骨架里确有这根骨」
+    （标签写错/骨名笔误立刻报错，而不是静默被全测矩阵覆盖）。"""
+    bad = []
+    if impulse and impulse not in pose_names:
+        bad.append("IMPULSE-MISSING %s" % impulse)
+    elif impulse and impulse not in names:
+        bad.append("IMPULSE-NOT-IN-CHAIN %s" % impulse)
+    for n in fork:
+        if n not in pose_names:
+            bad.append("FORK-MISSING %s" % n)
+    return bad
 
 
 def audit_parents(arm, names, ref, root_map):
@@ -157,13 +176,8 @@ def main(argv):
     bad, want_parent = audit_parents(arm, names, REF, root_map)
     print("CPAR checked=%d mismatch=%d %s" % (len(names), len(bad), "OK" if not bad else " | ".join(bad[:6])))
 
-    # 骨骼响应矩阵（替代旧的三帧分叉脉冲）
-    cfg_bad = []
-    if impulse and impulse not in arm.pose.bones:
-        cfg_bad.append("IMPULSE-MISSING %s" % impulse)
-    for n in fork:
-        if n not in arm.pose.bones:
-            cfg_bad.append("FORK-MISSING %s" % n)
+    # 骨骼响应矩阵（替代旧的三帧分叉脉冲）；impulse/fork 只做配置校验，矩阵逐骨全测
+    cfg_bad = impulse_cfg_bad(impulse, fork, names, arm.pose.bones)
     resp_names = [n for n in names if n in arm.pose.bones]
     if not resp_names:
         print("CPAR RESP SKIP (没有任何链骨可扰动)")

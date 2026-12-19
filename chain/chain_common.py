@@ -272,6 +272,32 @@ def largest_armature():
     return max(arms, key=lambda a: len(a.data.bones)) if arms else None
 
 
+def skinned_target(ob=None, arm=None, tag="CHAIN"):
+    """选被测蒙皮目标：返回 (label, arm, meshes)。
+
+    职责单源：scan / cov 等检测器不再各写一份「种子网格 → 骨架 → 汇总哪些网格」的选择与报错。
+    ob=None：取场景里顶点最多的带 Armature 修改器网格当种子（没有 → RuntimeError tag-NO-MESH）；
+      未给 arm 时用种子网格的 Armature 修改器（没有 → tag-NO-ARM）；meshes 汇总绑定到该骨架的
+      全部网格（拆分件资产必须看全部件；bound_meshes 意外为空时退回 [seed]）。
+    ob!=None：只测该件；未给 arm 时用它的 Armature 修改器。
+    """
+    if ob is None:
+        from core.scene_boot import pick_largest_skinned_mesh
+        seed = pick_largest_skinned_mesh(default=None)
+        if seed is None:
+            raise RuntimeError("%s-NO-MESH 场景里没有蒙皮网格" % tag)
+        if arm is None:
+            arm = armature_of_mesh(seed)
+            if arm is None:
+                raise RuntimeError("%s-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % (tag, seed.name))
+        return seed.name, arm, (bound_meshes(arm) or [seed])
+    if arm is None:
+        arm = armature_of_mesh(ob)
+        if arm is None:
+            raise RuntimeError("%s-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % (tag, ob.name))
+    return ob.name, arm, [ob]
+
+
 def leg_segments(arm, side, world=True):
     """该侧腿链（thigh→shin→foot→toe，任意 .NNN）骨段：[(name, head, tail)]（numpy float64）。
 

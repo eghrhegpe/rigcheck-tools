@@ -37,6 +37,7 @@ from chain import chain_prune as P  # noqa: E402
 from chain import chain_scan as S  # noqa: E402
 from chain import chain_cov as V  # noqa: E402
 from chain import chain_bones as B  # noqa: E402
+from chain import chain_parent_audit as A  # noqa: E402
 
 
 class _M4:
@@ -343,6 +344,17 @@ class TestExecutionContract(unittest.TestCase):
             self.assertIn("CHAINCOV-NO-MESH", str(cm.exception))
         finally:
             self._restore_bpy(bpy, old)
+
+    def test_parent_audit_impulse_must_be_chain_bone(self):
+        # 标签写了不在链骨表里的 impulse_bone：必须显式报错，不能被全骨响应矩阵静默吞掉
+        self.assertEqual(A.impulse_cfg_bad("G03_L", ["G04_L"], ["G01", "G03_L", "G04_L"],
+                                           {"G01": 1, "G03_L": 1, "G04_L": 1}), [])
+        bad = A.impulse_cfg_bad("G99", ["G04_L"], ["G03_L"], {"G03_L": 1, "G04_L": 1})
+        self.assertIn("IMPULSE-MISSING G99", bad)
+        bad2 = A.impulse_cfg_bad("X1", [], ["G03_L"], {"G03_L": 1, "X1": 1})
+        self.assertIn("IMPULSE-NOT-IN-CHAIN X1", bad2)
+        bad3 = A.impulse_cfg_bad("", ["G44"], ["G03_L"], {"G03_L": 1})
+        self.assertIn("FORK-MISSING G44", bad3)
 
     def test_bind_part_rejects_unknown_bind_bone(self):
         # --bind-bones 里有不在本次 --chain 里的名字：必须在动 OB/权重前显式失败（不再静默过滤）

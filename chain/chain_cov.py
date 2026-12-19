@@ -24,36 +24,13 @@ import bpy, sys, json  # noqa: E402
 import numpy as np  # noqa: E402
 import chain as CH  # noqa: E402
 from chain import chain_common as CC  # noqa: E402
-from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 BAND_MM = 10.0
 
 
-def body():
-    # default=None：场景有 MESH 但都没挂 Armature 修改器时返回 None（由 analyze 抛
-    # CHAINCOV-NO-MESH → rc2），不再让 max() 空表 ValueError 以 Traceback 形式崩掉
-    return pick_largest_skinned_mesh(default=None)
-
-
 def analyze(ob=None, arm=None, band_mm=BAND_MM):
     """ob=None 时汇总绑定到同一骨架的全部网格（拆分件资产不再只看最大单件）；显式传 ob 只测该件。"""
-    if ob is None:
-        seed = body()
-        if seed is None:
-            raise RuntimeError("CHAINCOV-NO-MESH 场景里没有蒙皮网格")
-        if arm is None:
-            arm = CC.armature_of_mesh(seed)
-            if arm is None:
-                raise RuntimeError("CHAINCOV-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % seed.name)
-        meshes = CC.bound_meshes(arm) or [seed]
-        mesh_label = seed.name
-    else:
-        if arm is None:
-            arm = CC.armature_of_mesh(ob)
-            if arm is None:
-                raise RuntimeError("CHAINCOV-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % ob.name)
-        meshes = [ob]
-        mesh_label = ob.name
+    mesh_label, arm, meshes = CC.skinned_target(ob=ob, arm=arm, tag="CHAINCOV")
     order, W = CC.weight_matrix_multi(meshes)
     col = {n: j for j, n in enumerate(order)}
     pm = CC.parent_map(arm.data.bones)

@@ -12,7 +12,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy, sys, json  # noqa: E402
 import chain as CH  # noqa: E402
 from chain import chain_common as CC  # noqa: E402
-from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 
 def scan(ob=None, arm=None):
@@ -20,26 +19,12 @@ def scan(ob=None, arm=None):
 
     ob=None 时汇总绑定到同一骨架的**全部网格**（拆分件资产只看最大单件会漏掉大部分覆盖）；
     显式传 ob 则只测该件。"""
-    if ob is None:
-        seed = pick_largest_skinned_mesh(default=None)
-        if seed is None:
-            raise RuntimeError("CHAINSCAN-NO-MESH 场景里没有蒙皮网格")
-        if arm is None:
-            arm = CC.armature_of_mesh(seed)
-            if arm is None:
-                raise RuntimeError("CHAINSCAN-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % seed.name)
-        meshes = CC.bound_meshes(arm) or [seed]
-    else:
-        if arm is None:
-            arm = CC.armature_of_mesh(ob)
-            if arm is None:
-                raise RuntimeError("CHAINSCAN-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % ob.name)
-        meshes = [ob]
+    label, arm, meshes = CC.skinned_target(ob=ob, arm=arm, tag="CHAINSCAN")
     order, W = CC.weight_matrix_multi(meshes)
     groups = {n: j for j, n in enumerate(order)}       # 列号 = weight_matrix 的列序
     bone_geo = CC.bone_geo_mm(arm)
     pm = CC.parent_map(arm.data.bones)
-    out = {"file": bpy.data.filepath.split("/")[-1], "mesh": seed.name if ob is None else ob.name,
+    out = {"file": bpy.data.filepath.split("/")[-1], "mesh": label,
            "meshes": [m.name for m in meshes], "sides": {}}
     for side in ("L", "R"):
         res = {}
