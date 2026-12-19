@@ -18,10 +18,9 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
-import riglib
+from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
 import argparse
-import hashlib
 import json
 import sys
 from datetime import datetime
@@ -32,16 +31,12 @@ ROOT = HERE.parent
 SCHEMA = 1
 
 
-def _sha(path):
-    return riglib.sha256_file(path)
-
-
 def _asset_row(asset_json: Path) -> dict:
     data = read_json(asset_json)
     checks = data.get("checks") or {}
     return {
         "path": str(asset_json.relative_to(ROOT)).replace("\\", "/"),
-        "sha256": _sha(asset_json),
+        "sha256": _sha256_file(asset_json),
         # 这三项只用于「变了但可能是别路在交付」的人读归因，不参与判等
         "status": data.get("status"),
         "bind": data.get("bind"),
@@ -61,7 +56,7 @@ def collect(dist: Path = ROOT / "rigcheck-dist", legacy: Path = ROOT / "reports"
     legacy_rows = []
     if legacy.exists():
         for p in sorted(legacy.glob("*.json")):
-            legacy_rows.append({"name": p.name, "sha256": _sha(p)})
+            legacy_rows.append({"name": p.name, "sha256": _sha256_file(p)})
     return {
         "schema": SCHEMA,
         "taken_at": datetime.now().isoformat(timespec="seconds"),

@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 import skirt_follow as F       # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 AXES = {"world_y": (0.0, -1.0, 0.0), "lat": (1.0, 0.0, 0.0), "up": (0.0, 0.0, 1.0)}
 THRESH_MM = 10.0
@@ -134,8 +135,7 @@ def main(argv=None):
     res = measure(a.blend, a.bone, a.axis, a.angle, a.follow)
     print("GAP " + json.dumps(res, ensure_ascii=False))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump(res, fh, ensure_ascii=False, indent=1)
+        write_json(a.out, res, indent=1)
     return 0
 
 

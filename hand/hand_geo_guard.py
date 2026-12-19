@@ -32,6 +32,7 @@ except ModuleNotFoundError:                     # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 from mesh import mesh_guard as mg
+from proc_io import write_json  # noqa: E402
 
 
 def _edges(ob):
@@ -87,8 +88,7 @@ def main(argv=None):
         print("HAND_GEO SKIP %s 拓扑已变 顶点 %d→%d｜边 %d→%d（索引不可比，需配准）"
               % (pn, len(P0), len(P1), len(E0), len(E1)))
         if o.get("json"):
-            with open(o["json"], "w", encoding="utf-8") as f:
-                json.dump(res, f, ensure_ascii=False, indent=1)
+            write_json(o["json"], res, indent=1)
             print("HAND_GEO json -> " + str(o["json"]))
         return 0
 
@@ -101,8 +101,7 @@ def main(argv=None):
           + ("｜" + "；".join(str(x) for x in res["why"]) if res["why"] else ""))
     res["part"] = pn
     if o.get("json"):
-        with open(o["json"], "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(o["json"], res, indent=1)
         print("HAND_GEO json -> " + str(o["json"]))
     return 0 if res["ok"] else 1
 

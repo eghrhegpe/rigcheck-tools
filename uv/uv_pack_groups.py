@@ -23,6 +23,7 @@ import os
 import sys
 
 import bpy
+from proc_io import write_json  # noqa: E402
 
 
 def parse_args():
@@ -132,8 +133,7 @@ def main():
                rec["gain"] or 0, rec["bbox_after"]))
     man = dict(src=a["dir"], margin=a["margin"], rotate=a["rotate"], mode=a["mode"], groups=recs)
     mp = os.path.join(a["outdir"], "pack_manifest.json")
-    with open(mp, "w", encoding="utf-8") as f:
-        json.dump(man, f, ensure_ascii=False, indent=1)
+    write_json(mp, man, indent=1)
     print("manifest →", mp)
 
 

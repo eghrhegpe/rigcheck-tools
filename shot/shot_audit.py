@@ -27,7 +27,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import read_json  # noqa: E402
 
 import riglib
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import file_digest  # noqa: E402  文件摘要唯一实现（sha256 前 short 位）
 
 import json
 import os
@@ -46,10 +46,6 @@ def _guard():
 
 
 _guard()
-
-
-def sha_of(path, short=16):
-    return _sha256_file(path)[:short]
 
 
 def load_manifest(outdir: Path):
@@ -82,14 +78,14 @@ def audit(outdir: Path, check_blend=None):
         fp = outdir / name
         if not fp.exists():
             continue
-        if e.get("sha") and sha_of(fp) != e["sha"]:
+        if e.get("sha") and file_digest(fp, "sha256", short=16) != e["sha"]:
             res["errors"].append("%s 指纹不符（图被改过但清单没更新）" % name)
         b = e.get("blend") or {}
         src = e.get("source") or {}
         der = (e.get("extra") or {}).get("derived_from")
         if not b.get("path"):
             if src.get("path"):
-                if src.get("sha") and os.path.exists(src["path"]) and sha_of(src["path"], 12) != src["sha"]:
+                if src.get("sha") and os.path.exists(src["path"]) and file_digest(src["path"], "sha256", short=12) != src["sha"]:
                     res["warns"].append("%s 的模型源已改（清单 sha 对不上）" % name)
                 if str(src["path"]).lower().endswith(".glb"):
                     res["notes"].append("%s 由 .glb 直接渲染，无 blend 血缘（设计如此）" % name)
@@ -127,7 +123,7 @@ def compare(old: Path, new: Path):
         #    旧实现于是报 same——像素指纹是**清单里存的**，没人从盘上重算。
         stale = False
         for p, e in ((old / f, a), (new / f, b)):
-            if p.exists() and e.get("sha") and sha_of(p) != e["sha"]:
+            if p.exists() and e.get("sha") and file_digest(p, "sha256", short=16) != e["sha"]:
                 stale = True
                 break
         if stale:

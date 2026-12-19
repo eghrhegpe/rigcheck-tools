@@ -14,10 +14,10 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 import argparse
 import ast
-import hashlib
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -34,7 +34,7 @@ def norm_body(node):
     body = [n for n in node.body
             if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
                     and isinstance(n.value.value, str))]
-    return hashlib.sha1(ast.dump(ast.Module(body=body, type_ignores=[])).encode()).hexdigest()[:12]
+    return text_digest(ast.dump(ast.Module(body=body, type_ignores=[])), "sha1", short=12)
 
 
 def depth(node, d=0):

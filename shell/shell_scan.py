@@ -2,8 +2,8 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, bmesh, json, numpy as np
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
+ob = pick_largest_skinned_mesh()
 me = ob.data
 N = len(me.vertices)
 bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()

@@ -14,6 +14,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
@@ -33,7 +34,7 @@ MAX = opt("--max", 0.50)
 DRY = "--dry" in argv
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.vertex_groups
           and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
 obj = max(meshes, key=lambda o: len(o.data.vertices))

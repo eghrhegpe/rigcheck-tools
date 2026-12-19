@@ -3,11 +3,11 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, json, numpy as np
 import chain as CH
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 _a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if _a:
     bpy.ops.wm.open_mainfile(filepath=_a[0])
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+ob = pick_largest_skinned_mesh()
 arm = [m for m in ob.modifiers if m.type == 'ARMATURE'][0].object
 groups = {g.name: g.index for g in ob.vertex_groups}
 W = np.zeros((len(ob.data.vertices), len(ob.vertex_groups)))

@@ -15,7 +15,6 @@
     mesh_fingerprint     参与判重的网格集合摘要（裙件 + 腿件）
     source_geometry_id   可选：派生来源声明（对象自定义属性），没有就 null → 判重只能到 UNKNOWN
 """
-import hashlib
 import json
 import os
 import sys
@@ -27,15 +26,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import json_sha256  # noqa: E402
 
 from skirt_name_override import parse_argv  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import sha256_file, text_digest  # noqa: E402  摘要唯一实现
+from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _TAG, _KV = parse_argv(ARGV, ("--objs", "--legs", "--out"))
 ROUND = 5
-
-
-def sha256_file(p):
-    return _sha256_file(p)
 
 
 def _h(obj):
@@ -44,7 +41,7 @@ def _h(obj):
 
 def skeleton_signature(arm):
     bn = sorted(b.name for b in arm.data.bones)
-    inner = hashlib.sha1("\n".join(bn).encode()).hexdigest()[:16]
+    inner = text_digest("\n".join(bn), "sha1", short=16)
     skirt = [b for b in bn if b.startswith("SKIRT-") and b != "SKIRT-ROOT"]
     cols = len({b.split("-")[1] for b in skirt}) if skirt else 0
     layers = len({b.split("-")[2] for b in skirt}) if skirt else 0
@@ -74,8 +71,7 @@ def main():
     rel = os.path.relpath(bpy.data.filepath, "/home/user/dev/AI-3d-model-library")
     names = (OPTS["--objs"] or "").split(",") + (OPTS["--legs"] or "").split(",")
     names = [n for n in names if n in bpy.data.objects]
-    arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"],
-              key=lambda o: len(o.data.bones), default=None)
+    arm = pick_largest_armature(default=None)
     meshes = {n: mesh_geometry(bpy.data.objects[n]) for n in names}
     src = None
     for n in names:
@@ -92,8 +88,7 @@ def main():
     }
     p = OPTS["--out"]
     if p:
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(p, out, indent=1)
     print("FINGERPRINT " + json.dumps({"asset": rel, "mesh_fingerprint": out["mesh_fingerprint"],
                                        "file_sha256": out["file_sha256"][:16],
                                        "source_geometry_id": src}, ensure_ascii=False))

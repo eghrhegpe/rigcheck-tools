@@ -20,6 +20,7 @@ import numpy as np
 from mathutils import Matrix
 
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 import bindlab  # noqa: E402
 from rigcheck_util import jsonl_line, parse_kv_argv  # noqa: E402
 
@@ -40,12 +41,8 @@ def snap(mesh):
 
 
 def reset_pose():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    for n in ("thigh_parent.L", "thigh_parent.R"):
-        if arm.pose.bones.get(n):
-            arm.pose.bones[n]["IK_FK"] = 0.0
-    bpy.context.view_layer.update()
+    zero_thigh_parent_ik_fk(arm)
+    reset_pose_basis(arm)
 
 
 def side_bound(mesh, mm=40.0):

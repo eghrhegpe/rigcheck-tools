@@ -121,10 +121,16 @@ def run_module(path, timeout):
 
     viewer_serve 这类启动就是 listen 一个端口，跑它等于挂住不返回；
     真正要查的是它 import 期会不会崩。
+    包内模块（core/xxx.py，带相对导入）按文件相对仓根的 dotted path 导，不能只拿 stem。
     """
-    stem = Path(path).stem
+    p = Path(path).resolve()
     try:
-        cp = run_capture(py_argv("-c", f"import {stem}"), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
+        mod = p.relative_to(HERE).with_suffix("").as_posix().replace("/", ".")
+    except ValueError:
+        mod = p.stem
+    try:
+        cp = run_capture(py_argv("-c", f"import importlib; importlib.import_module({mod!r})"),
+                         cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""
@@ -198,7 +204,8 @@ def main():
         if not p0.exists():
             continue
         src = p0.read_text(encoding="utf-8", errors="replace")[:4000]
-        kind = runner_of(src) or "py"        # --files 显式点名就跑，不因库模块跳过
+        # --files 显式点名就跑：包内相对导入模块只验 import 期（直跑必 ImportError），其余按猜的 runner
+        kind = runner_of(src) or "module"
         specs[f"__file__{f}"] = {"file": f, "runner": kind}
 
     jobs = []

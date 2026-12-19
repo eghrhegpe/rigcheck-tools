@@ -94,8 +94,8 @@ def argv_after_ddash(argv=None) -> list:
 
 def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=None,
                 shell=False, encoding="utf-8", errors="replace", text=True,
-                stdout=None, stderr=None, **kwargs):
-    """子进程捕获唯一写法：默认 UTF-8 + errors=replace + 双管道；也支持字节流与重定向。
+                stdout=None, stderr=None, inherit=False, **kwargs):
+    """子进程捕获唯一写法：默认 UTF-8 + errors=replace + 双管道；也支持字节流、重定向与继承。
 
     返回 subprocess.CompletedProcess；默认编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
     避免子进程输出非 UTF-8 字节时在解码处把判词流程打断。
@@ -103,10 +103,19 @@ def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=No
     - `stdout` / `stderr`：传 `subprocess.DEVNULL` / `subprocess.STDOUT` / `subprocess.PIPE`
       时只管道另一侧（如合并 stderr 到 stdout 或静默输出）；两侧都 None 时等价旧
       `capture_output=True` 行为。
+    - `inherit=True`：不捕获，子进程直接继承当前 stdout/stderr（终端进度/交互式工具），
+      返回的 CompletedProcess 里 stdout/stderr 都是 None；等价旧 `subprocess.run(cmd)`。
+      与 `stdout`/`stderr` 重定向互斥（传了就是 ValueError，别静默丢掉一边）。
     """
     import subprocess
     if cwd is not None:
         cwd = os.fspath(cwd)
+    if inherit:
+        if stdout is not None or stderr is not None:
+            raise ValueError("run_capture: inherit=True 与 stdout/stderr 重定向互斥")
+        opts = dict(timeout=timeout, cwd=cwd, env=env, check=check, input=input,
+                    shell=shell, stdout=None, stderr=None)
+        return subprocess.run(argv, **opts, **kwargs)
     opts = dict(timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell)
     if stdout is None and stderr is None:
         opts["capture_output"] = True
@@ -276,10 +285,9 @@ def canonical_json(obj, *, ensure_ascii=False, sort_keys=True, compact=True):
 
 def json_sha256(obj, *, n=None, ensure_ascii=False, sort_keys=True, compact=True):
     """对象指纹唯一写法：canonical_json → UTF-8 → sha256 hex；`n` 给定时截前 n 位。"""
-    import hashlib
-    h = hashlib.sha256(canonical_json(obj, ensure_ascii=ensure_ascii,
-                                      sort_keys=sort_keys, compact=compact).encode("utf-8")).hexdigest()
-    return h if n is None else h[:n]
+    from paths_hash import text_digest
+    return text_digest(canonical_json(obj, ensure_ascii=ensure_ascii,
+                                      sort_keys=sort_keys, compact=compact), short=n)
 
 
 def json_sha16(obj, *, ensure_ascii=False, sort_keys=True, compact=True):
@@ -332,8 +340,31 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool 
 
 
 @contextlib.contextmanager
+def _binary_output(path, *, atomic):
+    """Stream bytes to the destination or replace it only after a successful write."""
+    with _atomic_output(path, atomic=atomic, binary=True) as stream:
+        yield stream
+
+
+@contextlib.contextmanager
 def _text_output(path, *, atomic, newline=None):
     """Stream UTF-8 to the destination or replace it only after a successful write."""
+    with _atomic_output(path, atomic=atomic, binary=False, newline=newline) as stream:
+        yield stream
+
+
+@contextlib.contextmanager
+def _open_target(tmp, *, binary, newline=None):
+    if binary:
+        with open(tmp, "wb") as stream:
+            yield stream
+    else:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as stream:
+            yield stream
+
+
+@contextlib.contextmanager
+def _atomic_output(path, *, atomic, binary, newline=None):
     import uuid
     target = os.fspath(path)
     directory = os.path.dirname(target)
@@ -342,7 +373,7 @@ def _text_output(path, *, atomic, newline=None):
     # Threads share the PID, so concurrent writers also need a unique suffix.
     tmp = f"{target}.tmp.{os.getpid()}.{uuid.uuid4().hex}" if atomic else target
     try:
-        with open(tmp, "w", encoding="utf-8", newline=newline) as stream:
+        with _open_target(tmp, binary=binary, newline=newline) as stream:
             yield stream
             stream.flush()
             with contextlib.suppress(OSError):  # best effort on unsupported filesystems
@@ -428,6 +459,13 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     """
     with _text_output(path, atomic=True, newline=newline) as stream:
         stream.write(text)
+    return os.fspath(path)
+
+
+def atomic_write_bytes(path, data: bytes) -> str:
+    """原子写二进制：唯一临时名 → flush+fsync → os.replace（与 atomic_write_text 同纪律）。"""
+    with _binary_output(path, atomic=True) as stream:
+        stream.write(data)
     return os.fspath(path)
 
 

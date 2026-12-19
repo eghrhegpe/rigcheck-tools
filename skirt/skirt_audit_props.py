@@ -9,7 +9,7 @@ _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
 from proc_io import write_json  # noqa: E402
-import hashlib
+from paths_hash import bytes_digest, text_digest  # noqa: E402  摘要唯一实现
 import json
 import sys
 
@@ -20,7 +20,7 @@ TAG = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "x"
 
 
 def h(arr):
-    return hashlib.sha256(np.ascontiguousarray(arr).tobytes()).hexdigest()[:16]
+    return bytes_digest(np.ascontiguousarray(arr).tobytes(), short=16)
 
 
 out = {"objects": {}, "armature": {}, "spring": {}}
@@ -40,7 +40,7 @@ for ob in bpy.data.objects:
             "v": len(me.vertices),
             "f": len(me.polygons),
             "co": h(co),
-            "wt": hashlib.sha256("|".join(rows).encode()).hexdigest()[:16],
+            "wt": text_digest("|".join(rows), short=16),
             "mods": [(m.type, getattr(m, "object", None).name if getattr(m, "object", None) else "")
                      for m in ob.modifiers],
             "parent": ob.parent_type,
@@ -56,7 +56,7 @@ if arm:
     out["armature"] = {
         "name": arm.name,
         "n_bones": len(bones),
-        "bones": hashlib.sha256("|".join(sorted(rest)).encode()).hexdigest()[:16],
+        "bones": text_digest("|".join(sorted(rest)), short=16),
         "constraints": sum(len(b.constraints) for b in arm.pose.bones),
     }
     for k in arm.keys():
@@ -72,8 +72,7 @@ for ob in bpy.data.objects:
                 if "spring" in k.lower() or "stiff" in k.lower() or "drag" in k.lower() or "gravity" in k.lower():
                     sb[b.name + "." + k] = str(b[k])
         if sb:
-            out["spring"]["bones"] = hashlib.sha256(
-                "|".join("%s=%s" % kv for kv in sorted(sb.items())).encode()).hexdigest()[:16]
+            out["spring"]["bones"] = text_digest("|".join("%s=%s" % kv for kv in sorted(sb.items())), short=16)
             out["spring"]["n_bone_props"] = len(sb)
 
 out["actions"] = sorted(a.name for a in bpy.data.actions)

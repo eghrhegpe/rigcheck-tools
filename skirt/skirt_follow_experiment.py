@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, run_capture, write_json  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 import skirt_calib_matrix as M  # noqa: E402
 import skirt_anatomical_side as AS  # noqa: E402
@@ -60,7 +61,7 @@ def asset_identity(blender, blend):
             "geometry_identity": d["geometry"]["identity"],
             "weight_identity": d["weight"]["identity"],
             "binding_revision": d["binding_revision"],
-            "asset_sha256": XI.sha256_file(blend)}
+            "asset_sha256": sha256_file(blend)}
 
 
 def _cell_identity(lock, ident, proto_id, fam_id, mode, follow_id, axis):
@@ -101,7 +102,7 @@ def run(plan, blender, only_asset=None, log=print, identity_lock=None, require_i
     sides = AS.load(side_table) if side_table else None
     out = {"schema": "skirt_follow_experiment/1",
            "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-           "drive_script_sha256": P.sha256_file(M.POSE_FRAMES),
+           "drive_script_sha256": sha256_file(M.POSE_FRAMES),
            "follow": {"driver": "skirt_follow.apply", "params": F.DEFAULT_PARAMS,
                       "config_id": follow_id, "modes": list(MODES)},
            "assets": []}
@@ -181,7 +182,7 @@ def run(plan, blender, only_asset=None, log=print, identity_lock=None, require_i
         out["assets"].append(rec)
     out["identity_gate"] = {
         "required": bool(require_identity),
-        "lock": (XI.sha256_file(identity_lock) if require_identity else None),
+        "lock": (sha256_file(identity_lock) if require_identity else None),
         "lock_path": (str(identity_lock) if require_identity else None),
     }
     out["summary"] = _summary(out)
@@ -295,9 +296,7 @@ def main(argv=None):
     exp = run(plan, bl, only_asset=a.asset, require_identity=a.require_identity,
               identity_lock=(lock if a.require_identity else None), side_table=a.side_table)
     out = Path(a.out)
-    tmp = out.with_suffix(".tmp")
-    write_json(tmp, exp, indent=1, newline=True)
-    tmp.replace(out)
+    write_json(out, exp, indent=1, newline=True)
     rep = exp["summary"]["reproducibility"]
     print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f status=%s measurement=%s identity=%s" % (
         out, exp["summary"].get("cells", 0),

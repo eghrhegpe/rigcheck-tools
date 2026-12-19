@@ -116,9 +116,7 @@ def load_disk_cache(path, fingerprint):
 
 def save_disk_cache(path, fingerprint, entries):
     """原子写缓存：先写临时文件再替换，避免半成品文件被下次读进。"""
-    tmp = "%s.%d.tmp" % (path, os.getpid())
-    write_json(tmp, {"fingerprint": fingerprint, "entries": _cache_encode(entries)})
-    os.replace(tmp, path)
+    write_json(path, {"fingerprint": fingerprint, "entries": _cache_encode(entries)})
 
 
 

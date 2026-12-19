@@ -26,6 +26,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_seam_metrics as M  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def read_rgb(path):
@@ -100,8 +101,7 @@ def main(argv=None):
           % dict(rep, gt_010=rep["gt_010"] * 100, gt_025=rep["gt_025"] * 100,
                  gt_050=rep["gt_050"] * 100))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        write_json(args.json, rep, indent=1)
     return 0
 
 

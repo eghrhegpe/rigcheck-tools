@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
@@ -58,10 +58,6 @@ ALLOWED_SIDES = ("L", "R", "M", "")
 ALLOWED_CONF = ("high", "mid", "low")
 
 _COMPONENT = glbchunk.COMPONENT_FORMAT
-
-
-def _sha256_file(path: str) -> str:
-    return sha256_file(path)
 
 
 def read_glb(path: str) -> tuple[dict, bytes]:
@@ -292,7 +288,7 @@ def validate(glb_path: str, map_doc: dict) -> dict:
         res["verdict"] = "FAIL"
         return res
 
-    glb_sha = _sha256_file(glb_path)
+    glb_sha = sha256_file(glb_path)
     res["glb_sha256"] = glb_sha
     want_sha = map_doc.get("glb_sha256")
     if not isinstance(want_sha, str) or len(want_sha) != 64:
@@ -493,9 +489,7 @@ def main(argv=None) -> int:
         parts = [int(x) for x in p_arg.split(",") if x] if p_arg is not None else None
         res = select(glb, doc, roles=roles, parts=parts)
         if out:
-            with open(out, "w", encoding="utf-8") as fh:
-                json.dump(res, fh, ensure_ascii=False, indent=2)
-                fh.write("\n")
+            write_json(out, res, indent=2, newline=True)
         print("PART_SELECT %s  parts=%s verts=%s tris=%s" % (
             res.get("verdict"), res.get("selected_parts"),
             res.get("total_selected_vertices", 0), res.get("total_selected_triangles", 0)))
@@ -504,9 +498,7 @@ def main(argv=None) -> int:
         return 0 if res.get("verdict") == "PASS" else 1
     res = check(glb, mp)
     if out:
-        with open(out, "w", encoding="utf-8") as fh:
-            json.dump(res, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
+        write_json(out, res, indent=2, newline=True)
     print("PART_MAP %s  parts=%d mapped=%d verts=%d/%d coverage=%.1f%% sha=%s" % (
         res.get("verdict"), res.get("total_parts", 0), res.get("mapped_parts", 0),
         res.get("mapped_vertices", 0), res.get("total_vertices", 0),

@@ -38,6 +38,7 @@ import numpy as np
 from PIL import Image
 
 import pixlib as P   # 纯 numpy 掩膜判据（bbox / IoU / 连通块 / 裂缝候选），与 shotlib 共用一份
+from proc_io import write_json  # noqa: E402
 
 BG_TOL = 8          # 无 alpha 时，离边框中位色多远算前景
 LAP_MASK_MIN = 50   # 分区 mask 至少这么多像素才做 Laplacian，否则标未测
@@ -288,8 +289,7 @@ def main(argv=None) -> int:
         except Exception as e:
             print("HEATMAP_ERROR %s" % e)
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=1)
+        write_json(a.json, rep, indent=1)
         print("JSON", a.json)
     return 3 if rep["verdict"] == "INVALID_FRAME" else 0
 

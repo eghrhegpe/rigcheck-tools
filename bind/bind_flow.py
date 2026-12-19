@@ -22,7 +22,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture  # noqa: E402
-import hashlib
+from paths_hash import sha16_file as _sha256  # noqa: E402  文件摘要唯一实现（短 16 位，严格口径）
 import json
 import os
 import sys
@@ -152,6 +152,8 @@ def _run_split_contract(blend_path, out_json, src=""):
 from rig import rig_profile as rp    # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 BIND_FLOW_REV = 1
 
@@ -174,17 +176,6 @@ def parse_defrig(spec):
             return None
         out[k] = v
     return out if set(out) == {"L", "R"} else None
-
-
-def _sha256(path, chunk=1 << 20) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(chunk)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()[:16]
 
 
 def _mesh_total(arm):
@@ -413,8 +404,7 @@ def main(argv=None) -> int:
     import bind_contract as bc, assetrules
     _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
     _th = (_rules or {}).get("thresholds") or {}
-    _rig = max([x for x in bpy.data.objects if x.type == 'ARMATURE'],
-               key=lambda x: len(x.data.bones), default=None)
+    _rig = pick_largest_armature(default=None)
     _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
                and not x.name.startswith(("WGT-", "VIS-"))]
     _bone = o.get("contract-bone", "head")
@@ -590,8 +580,7 @@ def main(argv=None) -> int:
         print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
 
     mp = os.path.join(work, "manifest.json")
-    with open(mp, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    write_json(mp, manifest, indent=1)
     print(f"FLOW manifest -> {mp}")
     print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
     views = flow_args.views_enabled(o)

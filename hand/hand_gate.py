@@ -7,7 +7,7 @@ mask.json 只作交叉校验：门禁按冻结参数独立重算，不一致直�
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import bpy, sys, math, os, json, hashlib
+import bpy, sys, math, os, json
 from rigcheck_util import read_json, run_capture, git_argv  # noqa: E402
 import hand_region as HR
 from core.geom import bone_available

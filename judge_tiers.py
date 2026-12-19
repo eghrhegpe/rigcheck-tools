@@ -17,6 +17,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import canonical_json, read_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 import json
 from pathlib import Path
@@ -41,7 +42,7 @@ def fingerprint_json(path, drop=("generated",)) -> str:
 
     文件不在 → 返回每次都不同的值：宁可重跑，也不让旧重判给「没有证据」背书。
     """
-    import hashlib, time
+    import time
     if not path:
         return "none:%d" % time.time_ns()
     p = Path(path)
@@ -52,7 +53,7 @@ def fingerprint_json(path, drop=("generated",)) -> str:
     if isinstance(d, dict) and drop:
         d = {k: v for k, v in d.items() if k not in drop}
     blob = canonical_json(d, compact=False)
-    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+    return text_digest(blob, "sha1")
 
 
 GREEN = {"PASS", "OK"}

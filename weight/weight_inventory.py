@@ -22,14 +22,14 @@ import os
 import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 o = parse_kv_argv() if "--" in sys.argv else {}
 TOP = int(o.get("top", 12))
 FAR = float(o.get("far", 0.20))      # 远挂口径（米，世界空间）
 ensure_utf8_stdio()
 
-arm = max((ob for ob in bpy.data.objects if ob.type == "ARMATURE"),
-          key=lambda ob: len(ob.data.bones), default=None)
+arm = pick_largest_armature(default=None)
 if arm is None:
     print("NO_ARMATURE")
     raise SystemExit(2)

@@ -17,9 +17,7 @@
    这张图就是无血缘图，view_signature 无从认领。
 """
 from __future__ import annotations
-import riglib
 
-import hashlib
 import json
 import os
 import subprocess
@@ -28,14 +26,11 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
+from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT_NAME = "交付现状"
-
-
-def _sha(path):
-    return riglib.sha256_file(path)
 
 
 def _epoch() -> str:
@@ -77,7 +72,7 @@ def render(glb: Path, outdir: Path, size: int = 512, front_axis: str = "",
     if not glb.exists():
         row["error"] = f"找不到 {glb}"
         return _persist(row, outdir)
-    row["source_sha256"] = _sha(glb)
+    row["source_sha256"] = _sha256_file(glb)
     # 临时账本：渲完即弃，生产台账一行都不加（文件名故意不带台账名，A1 唯一入口不吃旁路）
     with tempfile.NamedTemporaryFile(prefix="deliver_shots_hits_", suffix=".jsonl",
                                      delete=False) as tf:
@@ -113,7 +108,7 @@ def render(glb: Path, outdir: Path, size: int = 512, front_axis: str = "",
                          if p.name != "contact_sheet.png"
                          and any(p.stem.endswith("_" + d) for d in _DIR))
     if contact.exists():
-        row["contact_sha256"] = _sha(contact)
+        row["contact_sha256"] = _sha256_file(contact)
     row["elapsed_s"] = round((datetime.now() - t0).total_seconds(), 1)
     row["ok"] = p.returncode == 0 and contact.exists()
     if not row["ok"]:

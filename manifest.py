@@ -14,7 +14,6 @@ from __future__ import annotations
 from proc_io import json_sha16, read_json, write_json  # noqa: E402
 
 import argparse
-import hashlib
 import json
 import os
 import re

@@ -32,6 +32,7 @@ import asset_contract as ac  # noqa: E402  五项的唯一实现
 import verdict_map as qa       # noqa: E402  六档 QA 结论（docs/1157，additive）
 import gate_rc                # noqa: E402  退出码语义唯一事实源
 import topology               # noqa: E402  壳连通唯一实现
+from proc_io import write_json  # noqa: E402
 
 
 def parse():
@@ -241,8 +242,7 @@ def main():
                    "report_only": a.report_only}
         payload["qa_verdict"] = qa.from_contract(
             {"blocking": crit, "warning": warn, "report_only": a.report_only})
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=1)
+        write_json(a.json, payload, indent=1)
     raise SystemExit(0 if (a.report_only or not crit) else 1)
 
 

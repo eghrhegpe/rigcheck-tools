@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from hand import hand_region as HR
 from core.rig import mmd_segs, nearest_names
 from core.geom import seg_dist
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 CTRL_PRE = ("WGT-", "WGT_", "VIS-", "VIS_", "ORG-", "ORG_", "RIG-", "RIG_")
 C_GRAY = (0.58, 0.60, 0.63)
@@ -56,7 +57,7 @@ def main():
     path, tag, out = argv[0], argv[1], argv[2]
     os.makedirs(out, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda r: len(r.data.bones))
+    rig = pick_largest_armature()
     mw = rig.matrix_world
 
     body = None

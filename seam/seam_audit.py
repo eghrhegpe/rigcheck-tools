@@ -24,6 +24,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from pose import pose_sweep as ps    # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]
@@ -138,12 +139,11 @@ def main():
               % (t["pair"], t["gap_mm"], t["wL1"], t["top_bones"]))
 
     out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"total": o["total"], "influences": o["influences"],
+    write_json(out, {"total": o["total"], "influences": o["influences"],
                    "summary": {"pairs": len(a), "gt1": int((gap > 1).sum()),
                                "gap_p99": round(float(np.quantile(gap, .99)), 2),
                                "gap_max": round(float(gap.max()), 2)},
-                   "pairs": rows, "top": top}, f, ensure_ascii=False, indent=1)
+                   "pairs": rows, "top": top}, indent=1)
 
 
 if __name__ == "__main__":

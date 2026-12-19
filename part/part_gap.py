@@ -19,6 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
+from proc_io import write_json  # noqa: E402
 
 
 def parse():
@@ -88,8 +89,7 @@ def main():
     worst = sorted(out.items(), key=lambda t: -t[1])[:3]
     print("  最远三件:", ", ".join("%s %.1fmm" % t for t in worst))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"tol_mm": a.tol, "class_tol": a.class_tol, "gaps_mm": out, "fails": fails}, f, ensure_ascii=False, indent=1)
+        write_json(a.json, {"tol_mm": a.tol, "class_tol": a.class_tol, "gaps_mm": out, "fails": fails}, indent=1)
     raise SystemExit(1 if fails else 0)
 
 

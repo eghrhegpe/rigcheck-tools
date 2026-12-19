@@ -24,7 +24,6 @@ dupfunc 当时报 3 份并查集，实际 45 处。
 """
 import argparse
 import ast
-import hashlib
 import json
 import os
 import sys
@@ -35,6 +34,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 
 
@@ -599,7 +599,7 @@ def main():
                 b = norm_body(fn)
                 if len(b.splitlines()) < 2:
                     continue
-                h = hashlib.sha1(b.encode()).hexdigest()[:12]
+                h = text_digest(b, "sha1", short=12)
                 groups[(path, h)].append(f"{rel}::{path}")
         else:
             for n in t.body:
@@ -607,7 +607,7 @@ def main():
                     b = norm_body(n)
                     if len(b.splitlines()) < 2:      # 一行工具不收
                         continue
-                    h = hashlib.sha1(b.encode()).hexdigest()[:12]
+                    h = text_digest(b, "sha1", short=12)
                     groups[(n.name, h)].append(str(rel))
 
     hoisted = set()

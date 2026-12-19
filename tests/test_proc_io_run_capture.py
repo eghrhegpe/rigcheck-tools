@@ -46,70 +46,60 @@ quiet = run_capture([sys.executable, "-c", "print('x')"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 assert quiet.stdout is None and quiet.stderr is None
 
+# inherit=True：继承当前 stdio（终端直出），等效旧 `subprocess.run(cmd)`，返回里没有捕获流
+inh = run_capture([sys.executable, "-c", "import sys; sys.exit(5)"], inherit=True)
+assert inh.returncode == 5 and inh.stdout is None and inh.stderr is None, inh
+try:
+    run_capture([sys.executable, "-c", "import sys; sys.exit(7)"], inherit=True, check=True)
+    raise AssertionError("inherit+check=True should raise")
+except subprocess.CalledProcessError as exc:
+    assert exc.returncode == 7, exc.returncode
+try:
+    run_capture([sys.executable, "-c", "pass"], inherit=True, stdout=subprocess.DEVNULL)
+    raise AssertionError("inherit + stdout redirect should raise ValueError")
+except ValueError:
+    pass
+
 print("run_capture 全过")
 
 
-# AST 守卫：已导入 run_capture 的活跃脚本不得再出现简单 capture_output+text True 的 subprocess.run
+# AST 守卫：run_capture 是活跃脚本起子进程的唯一入口——
+# ① 不得直调 subprocess.run / call / check_call / check_output（已导入 run_capture 也要走它）；
+# ② Popen 只留给两处「长驻/流式」登记豁免（读 git blob 流、起浏览器/服务器进程），
+#    新加 Popen 必须先进豁免表并在注释里写明为什么不走 run_capture。
+# 唯一豁免文件：rigcheck_cli/__init__.py 是可安装引导入口，不能 import 源码树里的 proc_io。
 import ast
 
 ROOT_DIR = ROOT
+SUBPROCESS_IMPL = {"proc_io.py"}                      # 原语本尊：只有这里能调 subprocess.run
+SUBPROCESS_EXEMPT = {"rigcheck_cli/__init__.py"}      # 安装引导：只依赖标准库
+POPEN_EXEMPT = {"assets_purity_gate.py", "cdp_harness.py"}
+FORBIDDEN_CALLS = {"run", "call", "check_call", "check_output"}
 bad = []
 for fp in ROOT_DIR.rglob("*.py"):
     rel = fp.relative_to(ROOT_DIR).as_posix()
     if (rel.startswith(("tests/", "reports/", "archive/", "_archive/")) or "/tests/" in rel
             or "/reports/" in rel or "/archive/" in rel or "/_archive/" in rel or "egg-info" in rel
-            or rel.startswith(".")):
+            or rel.startswith(".") or rel in SUBPROCESS_IMPL or rel in SUBPROCESS_EXEMPT):
         continue
     try:
         src = fp.read_text(encoding="utf-8")
         tree = ast.parse(src)
     except Exception:
         continue
-    imports_run = any(
-        isinstance(n, ast.ImportFrom) and n.module in ("proc_io", "rigcheck_util")
-        and any((a.asname or a.name) == "run_capture" for a in n.names)
-        for n in tree.body
-    )
-    if not imports_run:
-        continue
+    aliases = {"subprocess"}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name == "subprocess" and a.asname:
+                    aliases.add(a.asname)
     for n in ast.walk(tree):
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                and n.func.attr == "run" and isinstance(n.func.value, ast.Name)
-                and n.func.value.id == "subprocess"):
+                and isinstance(n.func.value, ast.Name) and n.func.value.id in aliases):
             continue
-        kws = {k.arg: k for k in n.keywords if k.arg}
-        if "capture_output" in kws and "text" in kws:
-            if (isinstance(kws["capture_output"].value, ast.Constant)
-                    and kws["capture_output"].value.value is True
-                    and isinstance(kws["text"].value, ast.Constant)
-                    and kws["text"].value.value is True):
-                bad.append(f"{rel}:{n.lineno}")
-assert not bad, "仍有脚本导入 run_capture 但保留简单 subprocess.run 捕获: " + ", ".join(bad)
-print("run_capture AST 守卫通过")
-
-
-# AST 守卫 2：活跃脚本不得再用 subprocess.check_output / 带捕获或重定向参数的 subprocess.run
-bad2 = []
-for fp in ROOT.rglob("*.py"):
-    rel = fp.relative_to(ROOT).as_posix()
-    if (rel.startswith(("tests/", "reports/", "archive/", "_archive/")) or "/tests/" in rel
-            or "/reports/" in rel or "/archive/" in rel or "/_archive/" in rel or "egg-info" in rel
-            or rel.startswith(".")):
-        continue
-    try:
-        tree2 = ast.parse(fp.read_text(encoding="utf-8"))
-    except Exception:
-        continue
-    for n in ast.walk(tree2):
-        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                and isinstance(n.func.value, ast.Name) and n.func.value.id == "subprocess"):
-            continue
-        if n.func.attr == "check_output":
-            bad2.append(f"{rel}:{n.lineno}")
-            continue
-        if n.func.attr == "run":
-            kws = {k.arg for k in n.keywords if k.arg}
-            if kws & {"capture_output", "stdout", "stderr"}:
-                bad2.append(f"{rel}:{n.lineno}")
-assert not bad2, "仍有直调 subprocess 捕获/重定向: " + ", ".join(bad2)
-print("subprocess 捕获统一 AST 守卫通过")
+        if n.func.attr in FORBIDDEN_CALLS:
+            bad.append(f"{rel}:{n.lineno} subprocess.{n.func.attr}")
+        elif n.func.attr == "Popen" and rel not in POPEN_EXEMPT:
+            bad.append(f"{rel}:{n.lineno} subprocess.Popen（不在豁免表）")
+assert not bad, "子进程调用没走 run_capture: " + ", ".join(bad)
+print("subprocess 唯一入口 AST 守卫通过")

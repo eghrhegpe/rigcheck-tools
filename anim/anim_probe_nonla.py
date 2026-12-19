@@ -22,6 +22,7 @@ import numpy as np
 from core.cli import kv_opts  # noqa: E402  （唯一实现：core/cli.py）
 from riglib import (bind_action, clear_pose, mesh_children, neutralize_double_deform,  # noqa: E402
                     pick_armature, rest_arrays, xform)
+from proc_io import write_json  # noqa: E402
 
 
 def main():
@@ -110,8 +111,7 @@ def main():
                armature=arm.name, meshes=[p["ob"].name for p in parts],
                height_m=round(height, 4), gate_mm=round(gate, 2),
                poses_run=len(res), frames=res)
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(rep, fh, ensure_ascii=False, indent=1)
+    write_json(out, rep, indent=1)
     print("report →", out)
     return 0
 

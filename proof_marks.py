@@ -12,13 +12,14 @@ from pose import pose_util
 from rigcheck_util import parse_kv_argv
 from core.eval import rest_world_array, vert_array  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 o = parse_kv_argv()
 out = Path(o.get("out", "marks")).resolve(); out.mkdir(parents=True, exist_ok=True)
 part = o.get("part", "")
 limit = float(o.get("limit", 2.5))
 pose = o.get("pose") or "DEF-spine.003:70"
-arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 meshes = [x for x in bpy.context.scene.objects if x.type == "MESH" and x.data]
 name, deg = pose.rsplit(":", 1)
 pb = arm.pose.bones[name]; pose_util.mute(pb); pose_util.set_world(pb, "x", float(deg))

@@ -1,9 +1,9 @@
-"""无头调用 ColeHu/skirt_bone_generator：选裙片岛 -> 生成控制链 -> 建骨 -> 导出 GLB。
+"""无头调用 ColeHu/skirt_bone_generator：选裙片壳 -> 生成控制链 -> 建骨 -> 导出 GLB。
 
 用法：blender -b -P _rigcheck/skirt_autobone.py -- \
   <in.glb> <out.glb> <chains> <levels> <bones_per_chain> <parent_bone> <zmin_cap> <zmax_cap> <rmin>
 
-选点规则：按网格连通岛筛，要求 island 最低点 <= zmin_cap、最高点 <= zmax_cap、
+选点规则：按网格连通壳筛，要求 island 最低点 <= zmin_cap、最高点 <= zmax_cap、
 高度 >= 0.10m、最大水平半径 >= rmin。这样能排除腿/袜（半径小）与上衣（不延伸到底部）。
 
 坑（2026-12-10 实测）：

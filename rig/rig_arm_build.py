@@ -22,6 +22,7 @@ if os.environ.get("ALLOW_APOSE") != "1":
 from core.domain import components, pick_hand_component, reach_mm
 from core.prefilter import chain_metrics
 from mathutils import Vector
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 JOINTS = ["DEF-upper_arm.%s", "DEF-forearm.%s", "DEF-hand.%s", "DEF-f_middle.01.%s"]
 
@@ -31,7 +32,7 @@ def main():
     src, dst = A[0], A[1]
     rdir = A[A.index("--render") + 1] if "--render" in A else None
     bpy.ops.wm.open_mainfile(filepath=src)
-    rig = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda r: len(r.data.bones))
+    rig = pick_largest_armature()
     mw = rig.matrix_world
     body = max((o for o in bpy.data.objects if o.type == "MESH"
                 and not o.name.startswith(("WGT-", "VIS-", "ORG-")) and "Metarig" not in o.name),

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""uv_chart_shape.py — 岛「形状」读数：紧凑度、长宽比、包围盒填充率、图集利用率
+"""uv_chart_shape.py — UV 岛「形状」读数：紧凑度、长宽比、包围盒填充率、图集利用率
 
 为什么单独量这个：片数降下来以后，下一个卡点是「岛长什么样」。
 OptCuts 把缝压到最短，代价常常是把岛拉成细长条——片少不等于好打包，
@@ -30,6 +30,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_peek
+from proc_io import write_json  # noqa: E402
 
 
 def load_obj(path):
@@ -153,8 +154,7 @@ def main(argv=None):
               % (r["file"], r["charts"], r["uv_area_frac"] * 100,
                  r["compactness_wmed"], r["fill_wmed"], r["elong_wmed"]))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(rows, fh, ensure_ascii=False, indent=1)
+        write_json(args.json, rows, indent=1)
     return 0
 
 

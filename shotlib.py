@@ -28,7 +28,7 @@ from img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe�
     assert_not_blank, assert_sequence_samples,
 )
 from core.view_cam import aim_at  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402
+from paths_hash import file_digest, bytes_digest  # noqa: E402  摘要唯一实现
 
 import numpy as np
 from schema_constants import RENDER_MANIFEST_SCHEMA_REV
@@ -495,21 +495,16 @@ def outdir(path):
 
 # ── 出图清单（manifest）：让每张图能自证"哪份 blend / 哪个机位 / 哪版工具" ──
 
-def file_sha(path, short=16):
-    return sha256_file(path)[:short]
-
-
 def pixel_sha(path, short=16):
     """像素指纹（不是文件指纹）：PNG 元数据/压缩每次可能不同，画面相同才是真的相同。"""
     if bpy is None:
         return None
-    import hashlib
     img = bpy.data.images.load(path, check_existing=False)
     try:
         w, h = img.size
         buf = np.empty(w * h * 4, dtype=np.float32)
         img.pixels.foreach_get(buf)
-        return hashlib.sha256(buf.tobytes()).hexdigest()[:short]
+        return bytes_digest(buf.tobytes(), short=short)
     finally:
         bpy.data.images.remove(img)
 
@@ -548,7 +543,6 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     `acceptance=False` 给迭代预览（如 `shots --cel`）用：**写进条目与文档顶层**，不靠
     目录名区分——目录名会被复制粘贴带走，字段不会（T6 的交付要求）。
     """
-    import hashlib
     import json
     fp = os.path.join(outdir, "manifest.json")
     doc = {"schema_rev": RENDER_MANIFEST_SCHEMA_REV}
@@ -563,7 +557,7 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     if blend:
         base_blend = {"path": _rel_paths(os.path.abspath(blend))}
         if os.path.exists(blend):
-            base_blend["sha"] = file_sha(blend, 12)
+            base_blend["sha"] = file_digest(blend, "sha256", short=12)
     common = {"tool": tool, "tool_rev": tool_rev, "blend": base_blend,
               "cam": cam_state(cam), "view": view, "pose": pose,
               "res": list(res) if res else None, "acceptance": bool(acceptance),
@@ -575,8 +569,9 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
         e = dict(common)
         src = (extra or {}).get("source") if isinstance(extra, dict) else None
         if src and os.path.exists(src):
-            e["source"] = {"path": _rel_paths(os.path.abspath(src)), "sha": file_sha(src, 12)}
-        e.update({"file": os.path.basename(ap), "sha": file_sha(ap, 16),
+            e["source"] = {"path": _rel_paths(os.path.abspath(src)),
+                           "sha": file_digest(src, "sha256", short=12)}
+        e.update({"file": os.path.basename(ap), "sha": file_digest(ap, "sha256", short=16),
                   "pix": pixel_sha(ap), "bytes": os.path.getsize(ap)})
         entries[:] = [x for x in entries if x.get("file") != e["file"]] + [e]
     doc["entries"] = sorted(entries, key=lambda x: x.get("file", ""))

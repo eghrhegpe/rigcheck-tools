@@ -36,12 +36,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from part import part_map as pm  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402
-
-
-
-def _sha256_file(path):
-    return sha256_file(path)
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 
 def parse_args(argv=None):
@@ -119,7 +114,7 @@ def main(argv=None):
         return _fail(args, [{"code": "BLEND_UNREADABLE", "msg": "源 blend 不存在: %s" % src}],
                      requested={"roles": sel["roles"], "parts": sel["parts"]})
     want_blend_sha = map_doc.get("source_blend_sha256")
-    cur_blend_sha = _sha256_file(src)
+    cur_blend_sha = sha256_file(src)
     if want_blend_sha is not None and not isinstance(want_blend_sha, str):
         return _fail(args, [{"code": "MAP_SHAPE_BAD",
                              "msg": "source_blend_sha256 必须是字符串"}])

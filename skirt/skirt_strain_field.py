@@ -101,6 +101,7 @@ import numpy as np
 
 import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # 共用 edge_delta_mm / per_vertex_max / verdict_of（口径与 probe_deform 同源）
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:
@@ -123,7 +124,7 @@ NO_RENDER = "--NO_RENDER" in argv or "NO_RENDER" in argv
 BONES_ARG = str(arg("BONES", "auto"))
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 obj = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
 me = obj.data
 

@@ -26,12 +26,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 BLENDER_CMD = "blender -b --factory-startup -P skirt/%s -- %s"
-
-
-def sha(p):
-    return _sha256_file(p)
 
 
 def _audit(raw):
@@ -94,7 +90,7 @@ def _audit(raw):
             "R1 忽略 z，单独不能当覆盖边界证据",
             "本审计只测 2 号列相关区域，不外推到整圈",
         ],
-        "provenance": {"raw": "audit4.json", "raw_sha256": sha(os.path.join(raw, "audit4.json"))},
+        "provenance": {"raw": "audit4.json", "raw_sha256": sha256_file(os.path.join(raw, "audit4.json"))},
     }
 
 
@@ -151,7 +147,7 @@ def _abduction(raw):
         },
         "not_concluded": ["不给阈值", "不解剖学判读左右优劣（左右不对称只作 DIAGNOSTIC_ONLY）"],
         "provenance": {"raw": ["abd_R.json", "abd_L.json", "abduct_R.json", "abduct_L.json"],
-                       "sha256": {n: sha(os.path.join(raw, n)) for n in
+                       "sha256": {n: sha256_file(os.path.join(raw, n)) for n in
                                   ("abd_R.json", "abd_L.json", "abduct_R.json", "abduct_L.json")
                                   if os.path.exists(os.path.join(raw, n))}},
     }
@@ -180,7 +176,7 @@ def _binding(raw, verdict_path, report_path):
                      "<card2_chain_skirt.blend> --follow bone_follow --config-id 7fb0f07055166269 "
                      "--driver DEF-thigh.L DEF-thigh.R --out report.json",
             "judge": "python3 skirt/skirt_binding_gate.py --report report.json --out verdict.json",
-            "report_sha256": sha(report_path), "verdict_sha256": sha(verdict_path),
+            "report_sha256": sha256_file(report_path), "verdict_sha256": sha256_file(verdict_path),
         },
     }
 
@@ -202,10 +198,10 @@ def _freeze(out, assets):
     for rel in FREEZE_CODE + FREEZE_DOCS:
         p = os.path.join(ROOT, rel)
         if os.path.exists(p):
-            items[rel] = sha(p)
+            items[rel] = sha256_file(p)
     for name, p in assets.items():
         if os.path.exists(p):
-            items["asset:" + name] = sha(p)
+            items["asset:" + name] = sha256_file(p)
     return {
         "schema": "skirt_freeze/1",
         "round": "SKIRT-FOLLOW-GATE-V1 / P2a-1",
@@ -233,11 +229,11 @@ def main():
                       ("skirt_binding_gate_card2.json", bind)):
         p = os.path.join(a.out, name)
         write_json(p, doc, indent=1)
-        print("WROTE %s %s" % (name, sha(p)[:16]))
+        print("WROTE %s %s" % (name, sha256_file(p)[:16]))
     fr = _freeze(a.out, {os.path.basename(p): p for p in a.assets})
     p = os.path.join(a.out, "skirt_freeze_v1.json")
     write_json(p, fr, indent=1)
-    print("WROTE skirt_freeze_v1.json %s (%d items)" % (sha(p)[:16], len(fr["items"])))
+    print("WROTE skirt_freeze_v1.json %s (%d items)" % (sha256_file(p)[:16], len(fr["items"])))
     return 0
 
 

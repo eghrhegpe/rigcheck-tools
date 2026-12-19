@@ -15,6 +15,7 @@ import json
 import time
 
 import numpy as np
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_mesh_proxy_eval/1"
 TOL_MM = 10.0
@@ -136,8 +137,7 @@ def main(argv=None):
                                 "DEEP_INTERIOR": "UNSUPPORTED_CAPABILITY",
                                 "PELVIS_GLUTE": "UNQUERYABLE"},
            "production_integration": "NOT_APPROVED"}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("MESH_PROXY_EVAL %s" % a.out)
     for name, r in result.items():
         fpv = {k: (None if v is None else v["hits"]) for k, v in r["false_positive_by_region"].items()}

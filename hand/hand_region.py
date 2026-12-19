@@ -11,7 +11,8 @@ DOMAIN-v1 只用于"哪些顶点算 crosstalk"，不可用来判"该归手链"�
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import math, hashlib, json
+import math, json
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from mathutils import Vector
 
 VERSION = "MASK-v1"
@@ -97,7 +98,7 @@ def mask_indices(co, fr):
 
 
 def digest(idx):
-    return hashlib.sha256(",".join(map(str, sorted(idx))).encode()).hexdigest()[:16]
+    return text_digest(",".join(map(str, sorted(idx))), short=16)
 
 
 def palm_frame_v2(co, head, axis, Lpalm_hint):

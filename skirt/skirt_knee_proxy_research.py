@@ -12,7 +12,6 @@ C0（现状 thigh/shin 胶囊）不在这里生成——它是基线，由 posed
         --out knee_candidates.json --pose-spec posed_spec.json \
         --bone DEF-thigh.L --angle 50 --axis lat --frame 30 --mesh leg_R
 """
-import hashlib
 import json
 import sys
 
@@ -24,6 +23,7 @@ from proc_io import json_sha16 as digest, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 BAND_MM = 60.0
 SCHEMA = "skirt_knee_candidates/1"
@@ -157,8 +157,7 @@ def main(argv):
            "pose_binding": pb,
            "candidate_geometry_digest": digest(payload),
            "note": "研究用候选：不改 spec、不进求解器、不写 baselines"}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("KNEE_CANDIDATES %s band=%d axis=bisector" % (a.out, len(band)))
     for c in [c1, c1b] + c2:
         print("  %-22s r=%.1fmm L=%.1fmm n=%d" % (

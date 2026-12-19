@@ -13,6 +13,7 @@ from proc_io import read_json  # noqa: E402
 import json
 
 import skirt_truth_tags as T
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_truth_semantics_report/1"
 SENSITIVITY = (20.0, 30.0, 50.0)
@@ -80,8 +81,7 @@ def main(argv=None):
         "note": ("本报告只给分母对照与分类证据，不改变正式 Recall 口径；"
                  "分类变更需人工审查后另行冻结"),
     }
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("TRUTH_REPORT %s points=%d surface=%d deep=%d both=%d unclassified=%d" % (
         a.out, len(rows), doc["denominators"]["surface_crossing_denominator"],
         doc["denominators"]["deep_interior_denominator"], doc["denominators"]["both"],

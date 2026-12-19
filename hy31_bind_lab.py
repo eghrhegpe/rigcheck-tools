@@ -6,8 +6,8 @@ Usage:
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json, py_argv  # noqa: E402
-import argparse, csv, json, subprocess, sys
+from proc_io import read_json, write_json, py_argv, run_capture  # noqa: E402
+import argparse, csv, json, sys
 from pathlib import Path
 
 from blender_path import find as _find_blender, blender_argv
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def run(cmd, cwd=ROOT):
     print("+ " + " ".join(map(str, cmd)), flush=True)
-    return subprocess.run(cmd, cwd=cwd, check=False, text=True, encoding="utf-8", errors="replace")
+    return run_capture(cmd, cwd=cwd, check=False)
 
 def gate(glb, out):
     rc = run(py_argv(ROOT/"_rigcheck"/"glb/glb_gate.py", glb, "--out", out))

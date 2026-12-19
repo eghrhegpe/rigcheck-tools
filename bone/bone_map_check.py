@@ -25,6 +25,7 @@ import bpy, sys, os, json, math
 from mathutils import Vector, Quaternion
 
 from riglib import import_model, pick_armature, clear_pose
+from proc_io import write_json  # noqa: E402
 
 # VRM 1.0 的 15 根核心骨（shoulder 是可选，单列）。每项：直名候选 / 推演候选。
 CORE = {
@@ -441,8 +442,7 @@ def main(argv=None):
         "L2": struct, "L3": ratio, "L4": drive,
         "verdict": verdict, "reasons": reasons,
     }
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(res_obj, f, ensure_ascii=False, indent=1)
+    write_json(out_path, res_obj, indent=1)
     print("BONEMAP", verdict, json.dumps({"L1": f"{res_obj['L1']['hit']}/15+{res_obj['L1']['hit_rec']}/{len(REQ_EXCLUDE)}", "L2": len(struct),
                                          "L4": len(drive)}, ensure_ascii=False))
     sys.exit(0 if verdict in ("OK", "PARTIAL") else 1)

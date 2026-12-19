@@ -31,6 +31,7 @@ sys.path.insert(0, HERE)
 import wnorm  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 DEF_PREFIXES = ("DEF-",)
 # 这些骨在 Tripo 件上「本来就没有几何」或只是末端细节：手指、掌、
@@ -55,7 +56,7 @@ def load_skeleton(src_blend):
         if src_mesh is not None:
             break
     if arm is None:
-        arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda x: len(x.data.bones))
+        arm = pick_largest_armature()
     return arm, src_mesh, arm.name
 
 

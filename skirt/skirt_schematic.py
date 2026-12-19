@@ -10,11 +10,13 @@
   python3 skirt_schematic.py --draw <out.json> <out.png>
 """
 
-from rigcheck_util import write_json, read_json
 # -*- coding: utf-8 -*-
 
 import json
-import sys
+import os as _os, sys
+sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json, read_json
 
 if "--draw" in sys.argv:
     import matplotlib
@@ -65,16 +67,14 @@ if "--draw" in sys.argv:
     print("SKIRT_SCHEMA %s" % dst)
     sys.exit(0)
 
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 part = argv[0] if argv else "tripo_part_7"
 out = argv[1] if len(argv) > 1 else "/tmp/skirt_bones.json"
 
 ob = bpy.data.objects[part]
-arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 bones = []
 for b in arm.data.bones:
     n = b.name

@@ -25,6 +25,7 @@ sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_ground_truth/1"
 REGION_RULE = "rest_pose_anatomical_band/thigh_head=hip,thigh_tail=knee,shin_tail=ankle"
@@ -138,8 +139,7 @@ def main(argv):
            "landmarks_z": {k: round(v, 4) for k, v in landmarks().items()},
            "counts": {"points": len(points)},
            "points": points}
-    with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(out_path, doc, indent=1)
     print("GT %s points=%d frame=%d bone=%s angle=%.1f" % (out_path, len(points), frame, bone, angle))
     return 0
 

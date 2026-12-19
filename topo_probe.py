@@ -2,9 +2,10 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, bmesh, sys, json, numpy as np
 from core.eval import rest_world_array  # noqa: E402
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 SRC=''
 # 文件已由 -b 打开
-ob=max([o for o in bpy.data.objects if o.type=='MESH' and any(m.type=='ARMATURE' for m in o.modifiers)],key=lambda o:len(o.data.vertices))
+ob=pick_largest_skinned_mesh()
 me=ob.data
 bm=bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
 # 连通块

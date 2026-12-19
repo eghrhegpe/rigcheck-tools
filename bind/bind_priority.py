@@ -31,6 +31,7 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
+from paths_hash import file_digest  # noqa: E402  文件摘要唯一实现
 
 import json
 import os
@@ -47,6 +48,7 @@ import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import shotlib as S  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 REV = 2
 
@@ -209,10 +211,9 @@ def main():
                 ("OK" if s0.get("ok") else ("BLOCKED" if s0 else "NO_SILH")))
 
     doc = {"schema_rev": REV, "tool_rev": REV, "blend": os.path.abspath(bpy.data.filepath or ""),
-           "blend_sha": S.file_sha(bpy.data.filepath, 12) if bpy.data.filepath else None,
+           "blend_sha": file_digest(bpy.data.filepath, "sha256", short=12) if bpy.data.filepath else None,
            "skeleton_s0": s0, "verdict": verdict, "parts": rows}
-    with open(os.path.join(out_dir, "priority.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(out_dir, "priority.json"), doc, indent=1)
 
     print("PRIORITY s0=%s verdict=%s parts=%d" % (s0_label, verdict, len(rows)))
     for x in rows:

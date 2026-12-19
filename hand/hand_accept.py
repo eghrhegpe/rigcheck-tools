@@ -24,6 +24,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import limits as LIM
 import os
 import sys
+from proc_io import write_json  # noqa: E402
 
 try:
     import bpy                                    # noqa: F401
@@ -165,8 +166,7 @@ def main(argv=None):
     print("HAND_ACCEPT 总判 %s" % res["verdict"])
     jp2 = o.get("json")
     if jp2:
-        with open(jp2, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(jp2, res, indent=1)
         print("HAND_ACCEPT json -> " + jp2)
     return 0 if res["verdict"] == "PASS" else 1
 

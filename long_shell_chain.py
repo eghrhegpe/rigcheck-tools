@@ -45,6 +45,7 @@ import numpy as np
 from rigcheck_util import write_json  # noqa: E402
 from collections import defaultdict
 from mathutils import Vector
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 ARGS = _argv()
 def kv(k, d=None):
@@ -69,8 +70,7 @@ _ref = next((m.object for m in mesh.modifiers if m.type == "ARMATURE" and m.obje
 if _ref is not None:
     arm = _ref
 else:
-    arm = max((o for o in bpy.data.objects if o.type == "ARMATURE"),
-              key=lambda o: len(o.data.bones))
+    arm = pick_largest_armature()
 print("[long_shell] arm=%s mesh=%s" % (arm.name, mesh.name))
 me = mesh.data; n = len(me.vertices)
 assert all(abs(mesh.matrix_world[i][j] - (1.0 if i==j else 0.0)) < 1e-9 for i in range(4) for j in range(4)), "matrix_world 非 identity（docs/174 坑）"

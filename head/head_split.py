@@ -22,6 +22,7 @@ import sys
 import argparse
 import numpy as np
 import bmesh
+from proc_io import write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -520,8 +521,7 @@ def main():
 
     if a.report:
         os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)
-        with open(a.report, "w", encoding="utf-8") as f:
-            json.dump(info, f, ensure_ascii=False, indent=1)
+        write_json(a.report, info, indent=1)
         print("SPLIT REPORT", a.report)
 
 

@@ -23,11 +23,7 @@ import glbchunk  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 from xatlas_pack import atlas_generate  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
-
-
-def sha256(p):
-    return _sha256_file(p)
+from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
 
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -156,7 +152,7 @@ def main(argv=None):
     out = a.out or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}",
                                 "lian_repack2048_rigged.glb")
     guard_out_path(a.glb, out)           # 先于任何读/写：原件保护不是事后报警
-    before = sha256(a.glb)
+    before = _sha256_file(a.glb)
     js, bin_ = read_glb(a.glb)
     prim = scene_prim(js)
     attrs = prim["attributes"]
@@ -256,7 +252,7 @@ def main(argv=None):
         raise ValueError("权重和越界（min %.3f max %.3f，应为 [0, 4]）" % (float(Wn.min()), float(Wn.max())))
     if len(Wn) and float((Wn <= 0).sum()):
         print("WARN 有 %d 个顶点权重和为 0（原件的绑定洞，重映射不掩盖）" % int((Wn <= 0).sum()))
-    if sha256(a.glb) != before:
+    if _sha256_file(a.glb) != before:
         raise RuntimeError("写入前原件 sha256 已变（并发被改？）")
 
     # 原子写：先写 .tmp → 回读校验 → os.replace
@@ -267,7 +263,7 @@ def main(argv=None):
         os.remove(tmp)
         raise RuntimeError("回读校验失败：产物顶点数与预期不符")
     os.replace(tmp, out)
-    after = sha256(a.glb)
+    after = _sha256_file(a.glb)
     assert before == after, "原件被改动"
 
     print("新件 顶点 %d 面 %d  权重和 p50 %.3f  min %.3f max %.3f  关节上限 %d (骨数 %d)" %

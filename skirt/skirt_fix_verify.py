@@ -28,6 +28,7 @@ THRESH = float(KV.get("THRESH", os.environ.get("THRESH", "1.0")))
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 
 import skirt_pen_fix_lib as L  # noqa: E402  （不主动清动画，所以能读到烘焙 action）
+from proc_io import write_json  # noqa: E402
 
 if OPTS["--objs"]:
     apply_names(L, bpy, *split_names(OPTS))
@@ -83,6 +84,5 @@ print("VERIFY %s max=%.2fmm@f%d n_peak=%d  edges150_max=%d stretch_max=%.2fx dis
 print("VERIFY_TOTAL n_sum=%d" % sum(r["n"] for r in rows), flush=True)
 
 out = os.path.join(os.path.dirname(bpy.data.filepath), "verify_%s.json" % TAG)
-with open(out, "w") as fh:
-    json.dump(rows, fh, indent=1)
+write_json(out, rows, indent=1)
 print("VERIFY_JSON", out, flush=True)

@@ -1,17 +1,18 @@
 # 摘自 rigcheck-binding/千恋万花-朝武芳乃/绑定过程石山/isl_report.py（绑定区清空，2026-12-10 抽入工具仓）
-"""列出交付网格的连通块（岛）画像：顶点数 / bbox / 优势骨分布。"""
+"""列出交付网格的连通块（壳）画像：顶点数 / bbox / 优势骨分布。"""
 import bpy, sys, json
 from collections import defaultdict
 import numpy as np
+import os as _o
+sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
+from core.cli import payload as _argv  # noqa: E402
 
 argv = _argv()
 bpy.ops.wm.open_mainfile(filepath=argv[0])
 arm = next(o for o in bpy.data.objects if o.type=="ARMATURE" and any(b.name.startswith("DEF-") for b in o.data.bones))
-mesh = max((o for o in bpy.data.objects if o.type=="MESH" and any(m.type=="ARMATURE" and m.object==arm for m in o.modifiers)), key=lambda o: len(o.data.vertices))
+mesh = pick_largest_skinned_mesh(arm)
 N=len(mesh.data.vertices)
-import os as _o
-sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
 from core.topo import components  # 唯一实现：core/topo.py（并查集）
 from riglib import rest_coords  # noqa: E402
 lab, _isl_sizes = components(N, [(e.vertices[0], e.vertices[1]) for e in mesh.data.edges])

@@ -26,6 +26,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import rigcheck_util  # noqa: E402
 import numpy as np  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 TOOL_REV = 1
 
@@ -132,9 +133,7 @@ def main():
             "Y" if r["head_separable_by_connectivity"] else "N",
             r["largest_shell_area_share"] * 100))
     if out_json:
-        with open(out_json, "w", encoding="utf-8") as f:
-            json.dump({"tool": "head_split_scan.py", "rev": TOOL_REV, "results": res},
-                      f, ensure_ascii=False, indent=1)
+        write_json(out_json, {"tool": "head_split_scan.py", "rev": TOOL_REV, "results": res}, indent=1)
         print("json →", out_json)
     return 0
 

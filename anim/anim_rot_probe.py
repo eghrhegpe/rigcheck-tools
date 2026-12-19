@@ -23,6 +23,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 
 from riglib import clear_pose, nla_action_map, pick_armature, solo_action  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def main():
@@ -71,8 +72,7 @@ def main():
     for t in getattr(arm.animation_data, "nla_tracks", []) or []:
         t.mute = False
 
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(out_d, f, ensure_ascii=False, indent=1)
+    write_json(out, out_d, indent=1)
     print("SAVED", out)
     return 0
 

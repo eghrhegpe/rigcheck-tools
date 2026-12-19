@@ -15,6 +15,8 @@ from core import cli
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import pick_largest_armature, show_all_objects  # noqa: E402
+from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 
 import json
 import sys
@@ -33,23 +35,18 @@ opt = cli.opt_in(argv)
 SIDE = opt("--side", "R"); MM = opt("--mm", 40.0); BIN = opt("--bin", 5.0)
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False); o.hide_viewport = False
+show_all_objects()
 if "--nostretch" in argv:                     # 关 STRETCH_TO：区分「权重梯度」与「拉伸骨过驱动」
     for pb in arm.pose.bones:
         if pb.name.startswith(("DEF-", "MCH-", "ORG-")):
             for c in pb.constraints:
                 if c.type == "STRETCH_TO" and not c.mute:
                     c.mute = True
-for n in ("thigh_parent.L", "thigh_parent.R"):
-    if arm.pose.bones.get(n):
-        arm.pose.bones[n]["IK_FK"] = 0.0
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+zero_thigh_parent_ik_fk(arm)
+reset_pose_basis(arm)
 
 dg = bpy.context.evaluated_depsgraph_get()
 

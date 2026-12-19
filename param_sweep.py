@@ -62,6 +62,7 @@ def part_obj():
 from core.weight import read_weights as weights  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 
 def wstats(ob, names, edges=None):
@@ -218,7 +219,7 @@ for cfg in grid:
     else:
         top1, contrast0, grad0 = wstats(ob, names, [(e.vertices[0], e.vertices[1]) for e in ob.data.edges])
         label = "base"
-    arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a_: len(a_.data.bones))
+    arm = pick_largest_armature()
     r = dict(cfg=cfg, label=label, radius_mm=float(rad_mm), iters=iters,
              groups=len(names), contrast=round(contrast0, 3), top1=round(top1, 3),
              grad_in=round(grad0, 3))

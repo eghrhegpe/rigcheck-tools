@@ -13,6 +13,7 @@ import json
 import math
 
 import skirt_event_identity as EID
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_event_cluster_audit/1"
 
@@ -51,8 +52,7 @@ def main(argv=None):
            "more_than_one_member": sum(1 for r in rows if r["members"] > 1),
            "note": ("去重规则是 5mm 贪心聚类，按 event_id 排序，确定性；"
                     "成员映射全量保留在 events 文件的 member_event_ids 里")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("CLUSTER_AUDIT %s events=%d mismatch=%d max_on_surface=%.2e merged=%d" % (
         a.out, len(rows), bad_id, doc["on_surface"]["max_mm"] or 0.0, doc["more_than_one_member"]))
     return 0

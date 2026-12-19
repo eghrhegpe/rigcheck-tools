@@ -12,14 +12,13 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from proc_io import write_json  # noqa: E402
-import hashlib
 import json
 import os
 import sys
 
 import bpy
 from core.weight import group_name_map  # noqa: E402
-from riglib import sha256_file
+from paths_hash import sha16_file  # noqa: E402  文件摘要唯一实现
 
 READOUT_REV = 2
 DIGITS = 4               # 0.1mm 量化
@@ -29,10 +28,6 @@ WEIGHT_MIN_RATIO = 0.01  # 占比低于 1% 的组不记，避免零点抖成噪�
 def q(v):
     x = round(float(v), DIGITS)
     return 0.0 if x == 0 else x  # -0.0 和 0.0 是同一个数，别让它进 diff
-
-
-def sha16(path):
-    return sha256_file(path, 16)   # 唯一实现：riglib.sha256_file
 
 
 def quat_of(mat):
@@ -158,7 +153,7 @@ def main(argv):
     doc = {
         "readout_rev": READOUT_REV,
         "blend": os.path.basename(src) if src else "",
-        "sha16": sha16(src) if src and os.path.exists(src) else "",
+        "sha16": sha16_file(src) if src and os.path.exists(src) else "",
         "armatures": [x.name for x in arms],
         "other_armatures": sorted(o.name for o in bpy.data.objects
                                   if o.type == "ARMATURE" and o.name not in {x.name for x in arms}),

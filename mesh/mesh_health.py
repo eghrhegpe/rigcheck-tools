@@ -7,6 +7,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy,sys,json,os,math
 import limits as LIM
 from core.topo import components as _components   # 并查集唯一实现（2026-12-14 收编）
+from proc_io import write_json  # noqa: E402
 
 def _argv():
     a=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
@@ -81,7 +82,7 @@ def main():
     r["note"]="只读报告；weld 须在资产入口显式决定，不自动改网格"
     print("HEALTH "+json.dumps(r,ensure_ascii=False))
     if out_path:
-        with open(out_path,"w", encoding="utf-8") as f: json.dump(r,f,ensure_ascii=False,indent=2)
+        write_json(out_path, r, indent=2)
 
 if __name__ == "__main__":
     main()

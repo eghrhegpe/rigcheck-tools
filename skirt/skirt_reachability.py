@@ -9,7 +9,6 @@
         --config configs/skirt_reachability.json --out reach.json \
         --obs-bone DEF-thigh.L --obs-angle 50 --obs-axis lat --obs-frame 30
 """
-import hashlib
 import json
 import sys
 
@@ -22,6 +21,7 @@ from proc_io import json_sha16 as dg, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_reachability_set/1"
 
@@ -122,8 +122,7 @@ def main(argv):
            "concrete": sorted(list(union)), "ring": sorted(list(ring)),
            "note": ("声明可达域来自冻结包络的扫掠并集，不是当前帧的实际占据；"
                     "边界一圈标 UNKNOWN 不并入可达；留出姿态只用于覆盖率自检")}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False)
+    write_json(a.out, doc)
     print("REACH %s rev=%s concrete=%d ring=%d obs=%d obs_outside=%d holdout=%.4f %s" % (
         a.out, doc["rule_revision"], len(union), len(ring), len(obs),
         doc["observed_occupancy"]["cells_not_in_reachability"], cover, doc["holdout_check"]["verdict"]))

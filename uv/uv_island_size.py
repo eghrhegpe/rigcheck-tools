@@ -25,6 +25,7 @@ import numpy as np
 
 from rigcheck_util import exit_cli, load_obj_faces, load_obj_vt
 import uv_peek
+from proc_io import write_json  # noqa: E402
 
 BUCKET_NAMES = ["≥101 面 · 大岛", "31–100 面", "11–30 面", "3–10 面", "1–2 面 · 微岛"]
 BUCKET_SHORT = ["大岛 ≥101面", "31–100面", "11–30面", "3–10面", "微岛 1–2面"]
@@ -217,8 +218,7 @@ def main(argv=None):
         data["small_area3_frac"] * 100))
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)) or ".", exist_ok=True)
-        with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=1)
+        write_json(a.json, data, indent=1)
     if a.png:
         plot_summary(data, a.png)
         print("  图: %s" % a.png)

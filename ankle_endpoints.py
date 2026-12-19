@@ -12,6 +12,7 @@ from riglib import clear_pose  # noqa: E402
 import bpy, sys, json
 import numpy as np
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.foot_pose import zero_thigh_parent_ik_fk  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 from mathutils import Matrix
 argv = _argv()
@@ -19,8 +20,7 @@ SRC = argv[0]; SIDE = "L"; MM = 40.0
 for i, a in enumerate(argv):
     if a == "--side": SIDE = argv[i + 1]
 arm, ob = open_rig_pair(SRC)
-for n in [x for x in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(x)]:
-    arm.pose.bones[n]["IK_FK"] = 0.0
+zero_thigh_parent_ik_fk(arm)
 def snap():
 
     return vert_array(ob)   # 唯一实现：core/eval.py

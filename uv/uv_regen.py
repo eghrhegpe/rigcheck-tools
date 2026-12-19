@@ -36,6 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 import uv_seam_metrics
 
 import blender_path
+from proc_io import write_json  # noqa: E402
 DEFAULT_BLENDER = blender_path.find()
 DEFAULT_UVGAMI = "/home/user/dev/_tools/uvgami"
 BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER)
@@ -361,8 +362,7 @@ def main(argv=None):
              m["seam_per_sqrt_area"], m["dist_p95"], m["dist_max"],
              m["seam_on_crease_frac"] * 100))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        write_json(args.json, rep, indent=1)
     return 0
 
 

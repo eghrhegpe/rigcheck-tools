@@ -8,6 +8,7 @@
   还是同一个旧值，旧实现因此说「没变」）；
   changed_geometry：blend/机位/姿势都同、清单也同步更新了、画面确实变了 → 才归这一类。
 """
+import hashlib
 import json
 import sys
 import tempfile
@@ -21,6 +22,11 @@ from shot import shot_audit as A
 FAIL, N = [], [0]
 
 
+def sha_of(p):
+    """测试自带：sha256 前 16 位（shot_audit.sha_of 薄封装已收，改由 paths_hash.file_digest 直算）。"""
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
+
+
 def ok(name, cond, extra=""):
     N[0] += 1
     if not cond:
@@ -31,7 +37,7 @@ def mk_shot(dir_path, name, data, pix, cam_z=1.0, blend_sha="b1", view="front"):
     dir_path.mkdir(parents=True, exist_ok=True)
     fp = dir_path / name
     fp.write_bytes(data)
-    return {"file": name, "sha": A.sha_of(fp), "pix": pix,
+    return {"file": name, "sha": sha_of(fp), "pix": pix,
             "view": view, "pose": "as-saved",
             "blend": {"path": str(BLEND), "sha": blend_sha},
             "cam": {"ortho_scale": 1.0, "loc": [0.0, 0.0, cam_z], "rot": [0.0, 0.0, 0.0]}}
@@ -94,7 +100,7 @@ with tempfile.TemporaryDirectory() as td:
     d3 = td / "derived"
     d3.mkdir();
     (d3 / "sheet.png").write_bytes(b"PNG-SHEET")
-    ed = {"file": "sheet.png", "sha": A.sha_of(d3 / "sheet.png"), "pix": "p",
+    ed = {"file": "sheet.png", "sha": sha_of(d3 / "sheet.png"), "pix": "p",
           "blend": None, "cam": None, "extra": {"derived_from": ["x.png"]}}
     (d3 / "manifest.json").write_text(json.dumps({"entries": [ed]}), encoding="utf-8")
     r = A.audit(d3)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""uv_probe.py — 逐件 UV 体检：岛数 / 占图比 / texel 密度 / 跨件重叠
+"""uv_probe.py — 逐件 UV 体检：UV 岛数 / 占图比 / texel 密度 / 跨件重叠
 
 回答一个问题：拆件（含 --merge-zones）之后，UV 还是不是「人做的样子」。
 三项判据（纯几何，不猜语义）：
@@ -27,6 +27,7 @@ import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from core.topo import lazy_union_find  # noqa: E402  连通机制唯一实现（键语义仍在本文件）
+from proc_io import write_json  # noqa: E402
 
 UV_PROBE_REV = 1
 
@@ -184,8 +185,7 @@ def main(argv=None):
           % (len(rows), doc["density_median"], 100 * cov, overlap,
              "" if not doc["junk"] else "｜疑似垃圾体 %s" % ", ".join(doc["junk"])))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
+        write_json(a.json, doc, indent=1)
         print("UV json →", a.json)
     return 0
 

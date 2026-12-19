@@ -40,13 +40,13 @@ import riglib                          # noqa: E402
 from pose import pose_util                         # noqa: E402
 from weight import weight_rebind as wr               # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 o = parse_kv_argv() if "--" in sys.argv else {}
 HAIR = o.get("hair", "Hair")
 ensure_utf8_stdio()
 
-arm = max((ob for ob in bpy.data.objects if ob.type == "ARMATURE"),
-          key=lambda x: len(x.data.bones))
+arm = pick_largest_armature()
 hair = bpy.data.objects[HAIR]
 BONES = {b.name for b in arm.data.bones}
 MOVE = [b for b in ("mixamorig:Spine2", "mixamorig:Spine1") if b in BONES]

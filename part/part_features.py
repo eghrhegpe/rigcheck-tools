@@ -23,6 +23,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import parse_kv_argv
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 def features_for(m, H, bones):
     n = len(m.data.vertices)
@@ -71,7 +72,7 @@ def main(argv=None) -> int:
     """
     o = parse_kv_argv(argv)
     out = o.get("json")
-    arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+    arm = pick_largest_armature()
     bones = [b.name for b in arm.data.bones if b.use_deform]
     meshes = [x for x in bpy.context.scene.objects if x.type == "MESH" and x.data]
 

@@ -15,18 +15,17 @@ from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里
     ensure_utf8_stdio, parse_kv_argv, argv_after_ddash, read_json, read_jsonl, write_json,
     jsonl_line, write_jsonl, append_jsonl, run_capture,
     git_argv, git_run, git_text, git_text_raw, git_bytes, git_status, py_argv,
-    file_lock, atomic_write_text, _lock_acquire, _lock_release,
+    file_lock, atomic_write_text, atomic_write_bytes, _lock_acquire, _lock_release,
     cliop, _UNSET, _fsync_dir, exit_cli,
 )
 
 from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-12-12）
     REPO_ROOT, repo_rel, resolve, reports_root, effective_tool_root, auto_bind_root,
-    asset_dir_candidates, ledger_path, sha256_of, file_digest,
+    asset_dir_candidates, ledger_path, sha256_of, file_digest, bytes_digest, text_digest,
 )
 
 import slots
 
-import hashlib
 import re
 import os
 from functools import lru_cache
@@ -394,10 +393,8 @@ def pair_readout_name(sa: str, sb: str, budget: int = PAIR_NAME_BUDGET) -> str:
     if len(name.encode("utf-8")) <= budget:
         return name
 
-    import hashlib
-
     def _short(s: str) -> str:
-        h = hashlib.sha1(s.encode("utf-8")).hexdigest()[:8]
+        h = text_digest(s, "sha1", short=8)
         return f"{_cut_bytes(s, 24)}~{_cut_bytes(s, 40, from_end=True)}~{h}"
 
     return f"_diff_{_short(sa)}__{_short(sb)}.json"

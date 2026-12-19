@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+from proc_io import write_json  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
@@ -110,8 +111,7 @@ def main():
     out = diagnose(doc, leaves=leaves)
     print("ROUTE " + json.dumps(out, ensure_ascii=False))
     if opts.get("JSON_OUT"):
-        with open(opts["JSON_OUT"], "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(opts["JSON_OUT"], out, indent=1)
     raise SystemExit(2 if out["escalate"] else 0)
 
 

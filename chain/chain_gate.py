@@ -34,6 +34,7 @@ from riglib import pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]
@@ -202,8 +203,7 @@ def main():
     data = {"asset": o["asset"], "mode": o["mode"], "joints": o["joints"],
             "influences": o["influences"], "rows": rows,
             "parts": part_rows, "limit": o["limit"]}
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+    write_json(out, data, indent=1)
     print("CHAIN -> %s" % out)
 
 

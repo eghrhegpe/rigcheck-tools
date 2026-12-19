@@ -22,6 +22,7 @@ import sys
 from rig.rig_names import resolver
 import numpy as np
 from mathutils import Euler, Vector
+from proc_io import write_json  # noqa: E402
 
 # 骨名族：语义 → 候选（顺序即优先）
 FAMILIES = {
@@ -260,8 +261,7 @@ def main(argv):
     if a.write:
         bpy.ops.wm.save_as_mainfile(filepath=a.write)
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False, indent=1)
+        write_json(a.out, out, indent=1)
     print("FKWALK " + json.dumps({k: out[k] for k in ("status", "axis", "foot_z_mm", "slip_mm")}, ensure_ascii=False))
     return 0
 

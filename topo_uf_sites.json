@@ -58,7 +58,7 @@
   {
    "site": "piece_texture.py",
    "func": "shells.f",
-   "line": 76
+   "line": 75
   },
   {
    "site": "pixlib.py",
@@ -78,12 +78,12 @@
   {
    "site": "uv/uv_semantic_seam.py",
    "func": "dijkstra_seam",
-   "line": 137
+   "line": 138
   },
   {
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
-   "line": 168
+   "line": 169
   }
  ],
  "notes": {
@@ -110,7 +110,7 @@
   },
   "bleed_diag.py::islands.find": {
    "key_space": "vt-index",
-   "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成岛并占号",
+   "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成 UV 岛并占号",
    "target_api": "none",
    "root_policy": "ra→rb（parent[ra]=rb，后出现的角胜出）",
    "output_policy": "编号即对外接口：rasterize 写进 own 栅格、pick_face_island 按 range(N) 取值且并列时大编号优先、CLI --island 是选择器、bleed_diag.json 落 face_island、docs/721 有 island 164 的读数 → E3；直接迁 components 划分相同但标签 30,650/30,742 位不同",
@@ -170,10 +170,10 @@
    "semantic": "R1 顶点×量化 UV：节点 key=(vertex_index, round(u,4), round(v,4))；同面内星形并到首角、跨面传递。不做坐标焊接、不按 vt 索引判等（同坐标异 vt 且异顶点才算不同 key）",
    "target_api": "lazy_union_find + UV 岛 id 规则",
    "root_policy": "ra→rb",
-   "output_policy": "输出 root→顶点集合（不是顶点划分：key 折成顶点后 2,906 个顶点跨多岛、最多 13 个）；对外编号 L01/R01 = side + 顶点数降序 + 并列按 root（root 是合并顺序产物，E 级未裁）",
+   "output_policy": "输出 root→顶点集合（不是顶点划分：key 折成顶点后 2,906 个顶点跨多 UV 岛、最多 13 个）；对外编号 L01/R01 = side + 顶点数降序 + 并列按 root（root 是合并顺序产物，E 级未裁）",
    "compatibility": "未定：算法层已证与 uv_peek.uv_island_labels 逐块相同（golden 408/408、对称差 0）；输入层（bpy 面序/角序/顶点索引）无 bpy 不可验，见 audits/uv_island_r1_entry_audit_2026-12-15.md",
    "status": "pending-uv",
-   "baseline": "golden 408 岛 / key 30,775 / 前五 956,904,862,826,769 / 输入指纹 b37349b9…；复现 uv_island_entry_probe.py"
+   "baseline": "golden 408 UV 岛 / key 30,775 / 前五 956,904,862,826,769 / 输入指纹 b37349b9…；复现 uv_island_entry_probe.py"
   },
   "coverage_lian.py::hair_facts.fin": {
    "key_space": "vertex",
@@ -356,7 +356,7 @@
    "target_api": "3D 壳→core.topo.UnionFind(n_pos, root_of_a=True)；UV 岛→core.topo.lazy_union_find；两域分别迁、不合并成一个函数",
    "root_policy": "ra→rb（两域同）；路径减半",
    "output_policy": "E1：只出 uv_islands_total / welded_shells / bins / pct / 两个比值，无编号、无成员表；实测面序反转·打乱·面内旋转四项全等 → 顺序不敏感",
-   "compatibility": "5 语料计数逐字段相同（167/246/169/396/566 岛，77/50/81/186/240 壳，bins 全等）；同件全流程 1.20s→0.93s；双读数 uv_islands_total 与 uv_islands_material_sum 都保留",
+   "compatibility": "5 语料计数逐字段相同（UV 岛 167/246/169/396/566，壳 77/50/81/186/240，bins 全等）；同件全流程 1.20s→0.93s；双读数 uv_islands_total 与 uv_islands_material_sum 都保留",
    "status": "migrated",
    "migrated": "B2-6 / 2026-12-15",
    "oracle": "tests/test_uf_migrations.py（冻结旧实现 150 组随机整字典逐位 diff + 两域独立四夹具 + 面序三扰动 + pos_ids 单一源 + 未引用顶点不计入）"
@@ -424,12 +424,12 @@
    "why": "本次只当 comps 分组键；下游 per-comp 找最高点补 pin，比的是划分不是编号"
   },
   "uv/uv_area_budget.py::find": {
-   "key_space": "两种关系：vertex（壳段）/ uv-corner（岛段）",
+   "key_space": "两种关系：vertex（壳段）/ uv-corner（UV 岛段）",
    "semantic": "原 class UF —— 动态开点的通用并查集，被 shell_of_vertices（面共享顶点）与 UV 岛段（焊后 id + round4 uv）共用；迁移后整个类删除，两段各自委派 core.topo.components",
    "target_api": "core.topo.components（两段各自）",
    "root_policy": "—（两段都按首见序重排，不读代表元）",
-   "output_policy": "壳段：vmap{焊后1-based顶点: 壳号}，壳号=面遍历首见序（跨版本硬契约，对存量 JSON）；岛段：{面下标: 岛号}，岛号只进 set/计数",
-   "compatibility": "E2 + E3：CLI JSON 逐字节相同（41 壳 / 408 岛）；golden vmap 与面→岛表与冻结实现完全相等",
+   "output_policy": "壳段：vmap{焊后1-based顶点: 壳号}，壳号=面遍历首见序（跨版本硬契约，对存量 JSON）；UV 岛段：{面下标: UV 岛号}，UV 岛号只进 set/计数",
+   "compatibility": "E2 + E3：CLI JSON 逐字节相同（41 壳 / 408 UV 岛）；golden vmap 与面→岛表与冻结实现完全相等",
    "status": "migrated",
    "why": "domain 必须只含面引用顶点（全顶点→44 壳，多 3 个空壳）；壳号必须按首见重排（components 体积降序仅 2/41 同号，33/41 会挂错存量色）。测试：随机 120 组 + 边界 + 真实件；CLI 输出与迁移前 cmp 逐字节一致"
   },
@@ -437,8 +437,8 @@
    "key_space": "uv-corner（R2：纯量化坐标键，无顶点身份）",
    "semantic": "角键 = (round(u/eps), round(v/eps))，eps 默认 1e-4，调用点未显式传；同面角相连 + 同键角相连。与 R1 差在丢掉顶点身份 → 把 UV 重叠当连通",
    "target_api": "core.topo.lazy_union_find（只借 find/union/count；键仍是本文件的 round(u/eps)）",
-   "root_policy": "ra→rb（由 lazy_union_find 给，方向不影响岛数）",
-   "output_policy": "只返回岛数（int）；asset_profile 跨对象累加后写 uv.islands",
+   "root_policy": "ra→rb（由 lazy_union_find 给，方向不影响 UV 岛数）",
+   "output_policy": "只返回 UV 岛数（int）；asset_profile 跨对象累加后写 uv.islands",
    "compatibility": "迁移等价：旧内联并查集 vs lazy_union_find，8 条夹具逐例同、golden 396/396（eps=1e-4/1e-3/1e-5 三档同）。口径不变：仍是 R2 纯坐标键（396 < R1 的 408），**没有并入 R1**",
    "status": "migrated",
    "why": "消费方只有 asset_profile.py:107，输出 x.profile.json 全仓无读取方；文档（docs/002 >200 闸门、docs/723 双口径、e1_gate 只认 uv_islands_welded）都指向 R1，无一处提到这个字段 → 不是有意接受的口径。2026-12-15：连通机制已收到 lazy_union_find（这站无编号身份，是最小代价的 E2 验证）；**键语义仍与 R1 不同**，业务口径待定（R2 粗于 R1），不要因为共用原语就把它当 R1",
@@ -492,7 +492,7 @@
    "output_policy": "root→[v] 字典",
    "compatibility": "仅划分等价 + 值升序；键编号不可比",
    "status": "migrated",
-   "why": "现存唯一消费方 back_panel_fix 只取 .values() 看岛大小（<8 顶点小岛计数），不读键"
+   "why": "现存唯一消费方 back_panel_fix 只取 .values() 看壳大小（<8 顶点小壳计数），不读键"
   },
   "weight/weight_rebind.py::vertex_islands.find": {
    "key_space": "vertex",
@@ -502,7 +502,7 @@
    "output_policy": "root ids",
    "compatibility": "划分等价 + dtype int32 + 形状不变；编号不可比",
    "status": "migrated",
-   "why": "leak_preview 只用 ids==r 做掩码、行序按 flagged/nv 排，稳定身份走 island_signature(nv,bbox)；tests 只断言同岛同 id"
+   "why": "leak_preview 只用 ids==r 做掩码、行序按 flagged/nv 排，稳定身份走 island_signature(nv,bbox)；tests 只断言同壳同 id"
   },
   "weld_remap.py::distance_remap.find": {
    "key_space": "vertex（无键层）",

@@ -25,7 +25,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from functools import lru_cache
@@ -52,11 +51,7 @@ def head(root: Path) -> str | None:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import read_json, run_capture, git_argv  # noqa: E402
-from paths_hash import sha256_of  # noqa: E402
-
-
-def file_sha256(path: Path) -> str | None:
-    return sha256_of(Path(path))
+from paths_hash import sha256_of, bytes_digest, text_digest  # noqa: E402
 
 
 def rev_sha256(root: Path, rel: str, rev: str) -> str | None:
@@ -67,7 +62,7 @@ def rev_sha256(root: Path, rel: str, rev: str) -> str | None:
         b = run_capture(git_argv(str(root), "show", "%s:%s" % (rev, rel)), text=False)
     if b.returncode != 0:
         return None
-    return hashlib.sha256(b.stdout).hexdigest()
+    return bytes_digest(b.stdout)
 
 
 def state(root: Path, rel: str) -> dict:
@@ -78,7 +73,7 @@ def state(root: Path, rel: str) -> dict:
     """
     root = Path(root)
     pr = PR.probe(root / rel, root=root)
-    wt = file_sha256(root / rel)
+    wt = sha256_of(root / rel)
     ix = rev_sha256(root, rel, ":index")
     cm = rev_sha256(root, rel, "HEAD")
     return {"path": rel, "worktree": wt, "index": ix, "committed": cm,
@@ -246,7 +241,7 @@ def manifest(root: Path, rels: list[str], mode: str = "worktree") -> dict:
     payload = "\n".join("%s\t%s" % (k, o[k]) for k in sorted(o))
     return {"mode": mode, "count": len(o),
             "missing": sorted(set(rels) - set(o)),
-            "digest": hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]}
+            "digest": text_digest(payload, short=16)}
 
 
 def diff_modes(root: Path, rels: list[str], modes=READ_MODES) -> dict:

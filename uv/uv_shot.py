@@ -37,6 +37,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_swap_core as C  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 # ---------------------------------------------------------------- 纯函数（可单测）
 def face_dist(P, F, UV, UVp):
@@ -394,8 +395,7 @@ def main(argv=None):
             _d, rr = face_dist(P, F0, UV, UVp)
             rr["obj"] = os.path.basename(o)
             rec.append(rr)
-        with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump(rec, fh, ensure_ascii=False, indent=2)
+        write_json(a.json, rec, indent=2)
         print("UVSHOT json %s" % a.json)
     print("UVSHOT %s" % a.out)
     return 0

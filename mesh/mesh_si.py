@@ -32,6 +32,7 @@ HERE = "/home/user/dev/AI-3d-model-library/_rigcheck"
 from hand import hand_pose as hp
 from weight import weight_cross as wc
 from rigcheck_util import parse_kv_argv
+from proc_io import write_json  # noqa: E402
 
 
 def finger_key(name, side):
@@ -134,8 +135,7 @@ def main():
     print("SI " + json.dumps(res, ensure_ascii=False))
     out = str(o.get("json", ""))
     if out:
-        with open(out, "w", encoding="utf-8") as fh:
-            json.dump(res, fh, ensure_ascii=False, indent=1)
+        write_json(out, res, indent=1)
     ev.to_mesh_clear()
 
 

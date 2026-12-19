@@ -23,7 +23,10 @@ import json
 import math
 import sys
 
+import os as _rjo
+sys.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 import bpy
+from proc_io import write_json  # noqa: E402
 
 
 def _rest_vec(b):
@@ -108,8 +111,7 @@ def main(argv=None):
     rep = measure(a.src)
     print("HIPDOF " + json.dumps(rep, ensure_ascii=False))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as fp:
-            json.dump(rep, fp, ensure_ascii=False, indent=1)
+        write_json(a.out, rep, indent=1)
         print("HIPDOFJSON %s" % a.out)
     return 0
 

@@ -18,7 +18,6 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import sys
@@ -27,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import part_classify as PC  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_region as PR  # noqa: E402
@@ -125,10 +125,6 @@ def review_problems(region, asset_sha) -> list:
     if st != "confirmed" and region.get("binding_role") not in (None, "unknown"):
         probs.append((rid, "PREMATURE_BINDING", f"{rid}: 未 confirmed 却已给 binding_role={region.get('binding_role')}"))
     return probs
-
-
-def _sha_of_text(t: str) -> str:
-    return hashlib.sha256(t.encode("utf-8")).hexdigest()
 
 
 def _unknown_region(faces, f2s):
@@ -447,7 +443,7 @@ def main(argv=None) -> int:
     ver = int(rec.get("version") or 1)
     new["version"] = ver + 1
     new["supersedes"] = {"version": ver, "file": src.name,
-                         "sha256": _sha_of_text(src.read_text(encoding="utf-8"))}
+                         "sha256": text_digest(src.read_text(encoding="utf-8"))}
     history = new.get("history") or []
     new["history"] = history
     new, probs = apply_decision(new, man, decision, history)

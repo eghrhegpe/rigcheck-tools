@@ -29,12 +29,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
+from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
 
 DUMP_SCRIPT = r'''
-import bpy, bmesh, sys, json, hashlib, struct
+import bpy, bmesh, sys, json, struct
+from paths_hash import bytes_digest
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 obj_path, out_json, weld_mm = argv[0], argv[1], float(argv[2])
@@ -50,12 +52,10 @@ me = obs[0].data if obs else None
 res = {"file": obj_path, "blender": bpy.app.version_string, "n_objects": len(obs)}
 if me is not None:
     vs = [tuple(v.co) for v in me.vertices]
-    h = hashlib.sha256()
-    for x, y, z in vs:
-        h.update(struct.pack("<3f", x, y, z))
+    raw = b"".join(struct.pack("<3f", x, y, z) for x, y, z in vs)
     res.update({
         "nverts": len(vs), "npolys": len(me.polygons),
-        "verts_f32_sha": h.hexdigest()[:16],
+        "verts_f32_sha": bytes_digest(raw, short=16),
         "bbox": [min(v[k] for v in vs) for k in range(3)] + [max(v[k] for v in vs) for k in range(3)],
         "polys": [[int(i) for i in p.vertices] for p in me.polygons],
     })
@@ -246,8 +246,9 @@ def blender_exe():
 def _run_script(script_src, args, sentinel, timeout=900):
     """跑 Blender 脚本；blender 对脚本内异常仍返回 0，所以必须靠末尾哨兵行判成败。"""
     exe = blender_exe()
+    root = Path(__file__).resolve().parent.parent
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
-        f.write(script_src)
+        f.write(f"import sys\nsys.path.insert(0, {str(root)!r})\n" + script_src)
         script = f.name
     cmd = blender_argv(exe, script, factory_startup=True, exit_code=None, python_flag='--python') + [str(a) for a in args]
     r = run_capture(cmd, timeout=timeout)
@@ -296,11 +297,10 @@ def compare(obj, dump, manifest=None, sample=0, seed=0):
 
     # 顶点坐标：两边都按 float32 取 sha，round-trip 相同则逐点相等
     import struct
-    h = __import__("hashlib").sha256()
-    for x, y, z in zip(xs, ys, zs):
-        h.update(struct.pack("<3f", x, y, z))
-    add("VERT_BITS", h.hexdigest()[:16] == dump["verts_f32_sha"],
-        f"顶点 float32 逐点哈希 {dump['verts_f32_sha']} vs {h.hexdigest()[:16]}")
+    raw = b"".join(struct.pack("<3f", x, y, z) for x, y, z in zip(xs, ys, zs))
+    bits = bytes_digest(raw, short=16)
+    add("VERT_BITS", bits == dump["verts_f32_sha"],
+        f"顶点 float32 逐点哈希 {dump['verts_f32_sha']} vs {bits}")
 
     bb = dump["bbox"]
     d = max(abs(bb[0] - min(xs)), abs(bb[1] - min(ys)), abs(bb[2] - min(zs)),
@@ -357,7 +357,7 @@ def main(argv=None) -> int:
     bad = [c for c in checks if not c["ok"]]
     for c in checks:
         print(("[ok]  " if c["ok"] else "[FAIL] ") + c["code"] + " · " + c["msg"])
-    rep = {"asset": repo_rel(obj), "sha": PM.sha256_of(obj), "blender": dump["blender"],
+    rep = {"asset": repo_rel(obj), "sha": PM.sha256_file(obj), "blender": dump["blender"],
            "weld_mm": dump["shells"]["weld_mm"], "checks": checks,
            "verdict": "PASS" if not bad else "FAIL"}
     if opt("--render"):

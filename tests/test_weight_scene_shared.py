@@ -22,6 +22,7 @@ class _PoseBone:
         self.matrix_basis = "old"
     def __getitem__(self, k): return self.vals[k]
     def __setitem__(self, k, v): self.vals[k] = v
+    def get(self, k, default=None): return self.vals.get(k, default)
 
 
 class _Bones(dict):

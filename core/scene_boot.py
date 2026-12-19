@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+_NO_DEFAULT = object()
+
 
 def blend_exists(path):
     """参数文件存在性守卫：不存在打印统一 SKIP 文案并返回 False。"""
@@ -13,13 +15,16 @@ def blend_exists(path):
     return True
 
 
-def pick_largest_armature():
-    """骨数最多的 ARMATURE 对象。"""
+def pick_largest_armature(default=_NO_DEFAULT):
+    """骨数最多的 ARMATURE 对象（空表默认抛 ValueError；传 `default=` 才返回缺省）。"""
     import bpy
-    return max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda o: len(o.data.bones))
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if default is _NO_DEFAULT:
+        return max(arms, key=lambda o: len(o.data.bones))
+    return max(arms, key=lambda o: len(o.data.bones), default=default)
 
 
-def pick_largest_skinned_mesh(arm=None):
+def pick_largest_skinned_mesh(arm=None, default=_NO_DEFAULT):
     """顶点最多的带 Armature 修改器网格；给 arm 时要求修改器 object 指向 arm。"""
     import bpy
     if arm is None:
@@ -28,7 +33,9 @@ def pick_largest_skinned_mesh(arm=None):
     else:
         objs = [o for o in bpy.data.objects if o.type == "MESH"
                 and any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
-    return max(objs, key=lambda o: len(o.data.vertices))
+    if default is _NO_DEFAULT:
+        return max(objs, key=lambda o: len(o.data.vertices))
+    return max(objs, key=lambda o: len(o.data.vertices), default=default)
 
 
 def rig_meshes(arm, include_parent=False):

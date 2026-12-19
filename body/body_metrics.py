@@ -33,6 +33,7 @@ import math
 from mathutils import Vector
 from core.proportions import (hull2d as _hull2d, hull_perim as _hull_perim,
                               section_girth as _section_girth, section_poly as _section_poly)
+from proc_io import write_json  # noqa: E402
 
 CENTER = Vector((0.01, 0.0))
 
@@ -242,8 +243,7 @@ def main():
     print("PROF " + " ".join("%.3f:%.0f" % p for p in res.get("profile", [])[::4]))
     print("METRICS " + json.dumps({k: v for k, v in res.items() if k != "profile"}, ensure_ascii=False))
     if g("json"):
-        with open(g("json"), "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(g("json"), res, indent=1)
 
 
 if __name__ == "__main__":

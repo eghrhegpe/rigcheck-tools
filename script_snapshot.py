@@ -14,13 +14,13 @@
 from pathlib import Path
 import argparse
 import ast
-import hashlib
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from script_audit import norm_body, walk, ROOT  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -72,10 +72,10 @@ def _parse_all():
         for n in ast.walk(tree):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 body = norm_body(n)
-                h = hashlib.sha1(body.encode()).hexdigest()[:12]
+                h = text_digest(body, "sha1", short=12)
                 # 原文哈希：与规范化口径无关。CHANGED 时用它归因——
                 # src 同、body 变 ⇒ 是 norm_body 改了（口径变更），不是有人动了代码。
-                src = hashlib.sha1(ast.unparse(n).encode()).hexdigest()[:12]
+                src = text_digest(ast.unparse(n), "sha1", short=12)
                 args = ",".join(a.arg for a in n.args.args)
                 funcs[n.name] = [h, len(n.body), args, src]
         files[rel] = funcs

@@ -105,9 +105,7 @@ def main():
         if a.clips:
             cl = read_json(a.clips)
             checks[a.clips_key] = cl
-        tmp = f"{a.asset}.tmp.{os.getpid()}"
-        write_json(tmp, asset, indent=1, newline=True)
-        os.replace(tmp, a.asset)
+        write_json(a.asset, asset, indent=1, newline=True)
         print(f"wrote {a.asset}")
 
     dp = derived["deform_probe"]

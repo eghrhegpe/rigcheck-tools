@@ -18,21 +18,13 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 import argparse
-import hashlib
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def sha(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for c in iter(lambda: f.read(1 << 20), b""):
-            h.update(c)
-    return h.hexdigest()
 
 
 def main():
@@ -61,7 +53,7 @@ def main():
     def dump(name, doc):
         p = os.path.join(out, name)
         write_json(p, doc, indent=1)
-        print("WROTE %s %s" % (name, sha(p)[:16]))
+        print("WROTE %s %s" % (name, sha256_file(p)[:16]))
 
     dump("skirt_side_fix_card2_v2.json", {
         "schema": "skirt_side_fix/2",
@@ -155,8 +147,8 @@ def main():
     for rel in code + docs:
         p = os.path.join(ROOT, rel)
         if os.path.exists(p):
-            items[rel] = sha(p)
-    items["asset:card2_repaired_v2"] = sha(a.repaired)
+            items[rel] = sha256_file(p)
+    items["asset:card2_repaired_v2"] = sha256_file(a.repaired)
     dump("skirt_freeze_v3.json", {
         "schema": "skirt_freeze/1", "round": "可逆性 + 指标语义 + 三身份",
         "items": items,

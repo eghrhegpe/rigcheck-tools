@@ -4,11 +4,14 @@
 cls: OUT(骨在网格外) TRUNK(骨穿躯干) OK(覆盖连续)
 """
 import bpy, sys, math
+import os as _o
+sys.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
+from core.scene_boot import pick_largest_armature  # noqa: E402
 def main():
     argv = sys.argv[sys.argv.index("--")+1:]
     f = argv[0]; tag = argv[1] if len(argv) > 1 else f.split("/")[-1]
     bpy.ops.wm.open_mainfile(filepath=f)
-    rig = max((o for o in bpy.data.objects if o.type=="ARMATURE"), key=lambda r: len(r.data.bones))
+    rig = pick_largest_armature()
     mw = rig.matrix_world
     segs = {}
     for b in rig.data.bones:

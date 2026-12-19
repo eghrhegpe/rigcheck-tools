@@ -21,7 +21,6 @@ import argparse
 import ast
 import copy
 import difflib
-import hashlib
 import json
 import re
 import sys
@@ -31,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 ENTRY = {"main", "parse_argv", "parse_args", "parse_opt", "argparse", "__init__", "opt", "arg"}
 FIX_RE = re.compile(r"R\d+-F\d+|§[一二三四五六七八九十]+\.\d+|病根|修复|修过|已修")
@@ -104,8 +104,8 @@ def main():
                 b = body_of(n)
                 if len(b.splitlines()) < 3:
                     continue
-                by_name[n.name].append((str(rel), b, hashlib.sha1(b.encode()).hexdigest()[:12],
-                                        hashlib.sha1(sem_body(n).encode()).hexdigest()[:12]))
+                by_name[n.name].append((str(rel), b, text_digest(b, "sha1", short=12),
+                                        text_digest(sem_body(n), "sha1", short=12)))
 
     rows = []
     for name, items in by_name.items():

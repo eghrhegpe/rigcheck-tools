@@ -1182,9 +1182,8 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
                         and len(arm_sides & {"L", "R"}) < 2):
                     evidence["warnings"] = ["BILATERAL_SLEEVE_UNDERMODELED"]
             rows[o.name] = trace_part(**d, written_zero=actual["zero"]) | evidence | {"written": actual}
-        from hashlib import file_digest
-        with open(bpy.data.filepath, "rb") as source:
-            source_sha = file_digest(source, "sha256").hexdigest()
+        from paths_hash import file_digest
+        source_sha = file_digest(bpy.data.filepath)
         write_json(trace_path, {"rev": 1, "source_sha256": source_sha, "rig": rig, "parts": rows, "smooth": smooth,
                                 "stitch": bool(stitch), "candidate_limit": k, "semantic_mode": bool(semantic)})
     stats = sum_stats(sums_all)

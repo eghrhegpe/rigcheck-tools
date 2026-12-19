@@ -32,17 +32,13 @@ from proc_io import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (ensure_utf8_stdio, load_obj_faces,  # noqa: E402
                            repo_rel, uf_find, uf_union, WELD_TOL_DIGITS)
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 SCHEMA_VERSION = 1
 WELD_MM = 10 ** (3 - WELD_TOL_DIGITS)     # digits=4 → 0.1 mm（由单源常量推导，不硬写）
 
 
-# ---------------------------------------------------------------- 基础：哈希 / 区间压缩
-def sha256_of(path) -> str:
-    return _sha256_file(path)
-
-
+# ---------------------------------------------------------------- 基础：区间压缩
 def encode_runs(faces) -> list:
     """升序面号 → [[first, last], ...] 连续区间（闭区间）。无损可还原（见 decode_runs）。"""
     runs, faces = [], sorted(faces)
@@ -135,7 +131,7 @@ def build_manifest(path, asset_id=None) -> dict:
         "asset": {
             "asset_id": asset_id,
             "source_path": repo_rel(path) if path.exists() else str(path),
-            "source_sha256": sha256_of(path),
+            "source_sha256": sha256_file(path),
             "weld_tolerance_mm": WELD_MM,
             "weld_quant_digits": WELD_TOL_DIGITS,
             "source_vertex_count": nv,
@@ -166,7 +162,7 @@ def check_manifest(manifest, obj_path=None) -> list:
         probs.append(("SCHEMA_VERSION", f"schema_version={manifest.get('schema_version')} != {SCHEMA_VERSION}"))
     obj = obj_path or asset.get("source_path")
     if obj and Path(obj).exists():
-        if sha256_of(obj) != asset.get("source_sha256"):
+        if sha256_file(obj) != asset.get("source_sha256"):
             probs.append(("STALE", f"源文件哈希已变（{obj}）：旧 manifest 不得绑新网格，请重建"))
         try:
             _, faces, _, _ = shells_of(obj)[0:4]

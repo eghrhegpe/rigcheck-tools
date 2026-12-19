@@ -30,10 +30,10 @@ from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 
 import contextlib
-import hashlib
 import io
 from pathlib import Path
 
@@ -42,16 +42,12 @@ class MutationError(AssertionError):
     """反证本身无效（目标不存在 / 没改变 / 恢复失败 / 留残留）。"""
 
 
-def _sha(s: str) -> str:
-    return hashlib.sha256(s.encode("utf-8")).hexdigest()
-
-
 class Mutation:
     """一次注入的凭据：注入前后的 sha、以及恢复后的 sha（用于断言）。"""
 
     def __init__(self, path: Path, before: str, after_sha: str):
         self.path = path
-        self.before_sha = _sha(before)
+        self.before_sha = text_digest(before)
         self.injected_sha = after_sha
         self.restored_sha = ""
 
@@ -85,16 +81,16 @@ def inject(path, old: str, new: str, *, count: int = 1, encoding: str = "utf-8")
     if after == before:
         raise MutationError(f"{p.name}：替换后内容未变（new 与 old 等价？）")
 
-    m = Mutation(p, before, _sha(after))
+    m = Mutation(p, before, text_digest(after))
     m.assert_injected()
     p.write_text(after, encoding=encoding)
     try:
         yield m
     finally:
         cur = p.read_text(encoding=encoding)
-        if _sha(cur) != m.before_sha:
+        if text_digest(cur) != m.before_sha:
             p.write_text(before, encoding=encoding)       # 无条件恢复：哪怕回调里又改过
-        m.restored_sha = _sha(p.read_text(encoding=encoding))
+        m.restored_sha = text_digest(p.read_text(encoding=encoding))
         m.assert_restored()
 
 

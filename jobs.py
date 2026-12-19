@@ -181,22 +181,15 @@ class JobQueue:
         """状态原子落盘；调用方必须已持有 _lock。失败只报不炸（队列是主业务）。"""
         if not self._persist_path:
             return
-        import os
         recs = []
         for rec in self._jobs.values():
             snap = {k: v for k, v in rec.items() if k not in ("_fn", "payload")}
             snap["kind"] = str(snap.get("kind", ""))
             recs.append(snap)
-        tmp = self._persist_path + f".tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
-            write_json(tmp, {"version": 1, "jobs": recs})
-            os.replace(tmp, self._persist_path)
+            write_json(self._persist_path, {"version": 1, "jobs": recs})
         except OSError as e:
             print(f"[jobs] 状态落盘失败 {self._persist_path}: {e}", flush=True)
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
 
     def _load_locked(self) -> None:
         """启动加载旧状态；`running` → `orphaned`（子进程已死，不可续跑）。"""

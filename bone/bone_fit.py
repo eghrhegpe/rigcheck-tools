@@ -15,15 +15,16 @@ import bpy
 import sys
 import json
 import numpy as np
+from core.scene_boot import pick_largest_armature  # noqa: E402
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC = argv[0]
 OUT = argv[argv.index("--json") + 1] if "--json" in argv else None
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm = pick_largest_armature()
+ob = pick_largest_skinned_mesh()
 MW = arm.matrix_world
 b = {x.name: x for x in arm.data.bones}
 segs = {}

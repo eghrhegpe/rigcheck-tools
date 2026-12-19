@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import mutation as M  # noqa: E402
+from paths_hash import text_digest  # noqa: E402
 
 
 class T(unittest.TestCase):
@@ -53,7 +54,7 @@ class T(unittest.TestCase):
             seen["sha_in"] = m.injected_sha
             m.assert_injected()
         self.assertIn("min(", seen["during"], "回调期间文件必须是注入态")
-        self.assertNotEqual(M._sha(self.orig), seen["sha_in"])
+        self.assertNotEqual(text_digest(self.orig), seen["sha_in"])
         self.assertEqual(self.orig, self.f.read_text(encoding="utf-8"), "退出后必须复原")
         m.assert_restored()
 

@@ -28,7 +28,6 @@
 import json
 import math
 import os
-import subprocess
 import sys
 
 try:
@@ -40,7 +39,7 @@ except ModuleNotFoundError:      # pragma: no cover
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, py_argv  # noqa: E402
 import numpy as np
 
 import palette_util as pu  # noqa: E402
@@ -74,6 +73,7 @@ _sd = _os.path.dirname(_os.path.abspath(__file__))
 if _sd not in _sys.path:
     _sys.path.insert(0, _sd)
 from hair.hair_cross import penetration as _penetration  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def preset_states(preset):
@@ -501,7 +501,7 @@ def _sheet_python() -> str:
         cands.append(sys.executable)
     cands += [shutil.which("python3.12"), shutil.which("python3")]
     for c in cands:
-        if c and run_capture([c, "-c", "import PIL"]).returncode == 0:
+        if c and run_capture(py_argv("-c", "import PIL", exe=c)).returncode == 0:
             return c
     return "python3"
 
@@ -532,7 +532,7 @@ def _run_sheet(index, out, tile_w, root, sheet_py):
         except Exception as e:           # 进程内异常：回退子进程再试，别丢交付表
             print("VIEWS  SHEET inproc failed（%s: %s），回退子进程"
                   % (type(e).__name__, e), file=sys.stderr)
-    return subprocess.run([_sheet_python(), sheet_py] + argv).returncode
+    return run_capture(py_argv(sheet_py, *argv, exe=_sheet_python()), inherit=True).returncode
 
 
 def main(argv=None) -> int:
@@ -874,8 +874,7 @@ def main(argv=None) -> int:
               % (_unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
 
     idx = os.path.join(outdir, "%s_index.json" % tag)
-    with open(idx, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(idx, doc, indent=1)
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)

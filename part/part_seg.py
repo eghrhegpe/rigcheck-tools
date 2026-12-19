@@ -363,7 +363,7 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None, focus=None, ring=6, c
     for c in out:
         c["adjacent_mm"] = dict(sorted(adj[c["candidate_id"]].items(), key=lambda kv: -kv[1])[:6])
     rep = {
-        "asset": repo_rel(obj), "sha256": PM.sha256_of(obj), "faces": nf,
+        "asset": repo_rel(obj), "sha256": PM.sha256_file(obj), "faces": nf,
         "params": {"crease_deg": crease_deg, "min_faces": min_faces, "weld_mm": PM.WELD_MM,
                    "up_axis": "xyz"[up_i], "height_mm": round(up_h * 1000, 1),
                    "axis_audit": {"declared_up_axis": (color or {}).get("declared_up") if color else None,

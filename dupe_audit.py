@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import builtins
-import hashlib
 import io
 import json
 import keyword
@@ -41,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -151,7 +151,7 @@ def scan(files, size, mode):
     for p in files:
         seq = norm_lines(p) if mode == "raw" else alpha_lines(p)
         for start, win in windows(seq, size):
-            h = hashlib.sha1("\n".join(t for _, t in win).encode()).hexdigest()
+            h = text_digest("\n".join(t for _, t in win), "sha1")
             buckets[h].append((p.name, start, win))
     clusters = [occ for occ in buckets.values() if len({o[0] for o in occ}) >= 2]
     # 整窗都是样板/说明 → 不算「同一段逻辑」

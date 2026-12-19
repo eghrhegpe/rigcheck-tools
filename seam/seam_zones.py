@@ -30,6 +30,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 from uv import uv_seam_metrics as M
+from proc_io import write_json  # noqa: E402
 ZONES = ["眼周L", "眼周R", "眉骨", "鼻", "嘴", "发际", "耳侧L", "耳侧R",
          "头顶", "后脑", "面部其余", "下颌/颈"]
 
@@ -314,8 +315,7 @@ def main(argv=None):
               % (r["zone"], r["all_mm"], r["all_pct"], r["vis_mm"], r["vis_pct"],
                  r["vis_area_pct"], r["enrich"]))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        write_json(a.json, rep, indent=1)
     return 0
 
 

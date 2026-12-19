@@ -22,6 +22,8 @@ import sys
 import json
 import numpy as np
 from mathutils import Matrix
+from core.scene_boot import pick_largest_armature, show_all_objects  # noqa: E402
+from core.foot_pose import zero_thigh_parent_ik_fk  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]
@@ -33,14 +35,11 @@ for i, a in enumerate(argv):
         SIDE = argv[i + 1]
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
-for n in [x for x in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(x)]:
-    arm.pose.bones[n]["IK_FK"] = 0.0
+show_all_objects()
+zero_thigh_parent_ik_fk(arm)
 
 
 def snap():

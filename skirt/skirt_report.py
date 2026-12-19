@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from proc_io import write_json  # noqa: E402
 
 try:
     from . import skirt_thresholds as TH
@@ -111,5 +112,4 @@ def compare(rep, expected):
 
 
 def dump(rep, path):
-    with open(path, "w") as fh:
-        json.dump(rep, fh, ensure_ascii=False, indent=1)
+    write_json(path, rep, indent=1)

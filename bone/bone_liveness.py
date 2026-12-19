@@ -11,6 +11,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy, json, os, sys
 import numpy as np
 from mathutils import Vector
+from proc_io import write_json  # noqa: E402
 
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 
@@ -99,6 +100,5 @@ for tag, rel in CASES:
     print(json.dumps(r, ensure_ascii=False, indent=1))
 
 outp = os.path.join(ROOT, ".work", "koharu_bone_liveness.json")
-with open(outp, "w", encoding="utf-8") as f:
-    json.dump(rep, f, ensure_ascii=False, indent=1)
+write_json(outp, rep, indent=1)
 print("WROTE", outp)

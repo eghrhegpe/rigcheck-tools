@@ -19,7 +19,6 @@ _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file
 from proc_io import json_sha16 as _h, read_json, write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 import argparse
-import hashlib
 import json
 import os
 import sys

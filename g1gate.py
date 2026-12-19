@@ -30,6 +30,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # noqa: E402
                            S3_WELDED_OK_GATE, repo_rel, sha256_of, face_pressure, read_json)
@@ -312,7 +313,6 @@ def dup_shell_rows(coords, faces, checks):
     OBJ/GLB 共用同一坐标和面索引口径（原始顶点，面索引 1-based）。
     """
     try:
-        import hashlib
         if not faces:
             _row(checks, "DUP_SHELL", "PASS", "无面可查")
             return
@@ -325,7 +325,7 @@ def dup_shell_rows(coords, faces, checks):
                                for v in fv if 0 < v <= len(coords)))
             if len(pts) < 3:
                 continue
-            h = hashlib.sha1(("%d|" % len(pts) + "|".join("%d,%d,%d" % q for q in pts)).encode()).hexdigest()
+            h = text_digest("%d|" % len(pts) + "|".join("%d,%d,%d" % q for q in pts), "sha1")
             if h in seen:
                 dup_faces += 1
                 if example is None:

@@ -29,6 +29,7 @@ import bpy
 import numpy as np
 
 from rigcheck_util import filter_targets  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
@@ -161,8 +162,7 @@ def main():
 
     rep["moved_mass_total"] = round(total_moved, 1)
     if REPORT and not DRY:
-        with open(REPORT, "w", encoding="utf-8") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=1)
+        write_json(REPORT, rep, indent=1)
         print("REPORT %s" % REPORT)
     if SAVE and not DRY:
         bpy.ops.wm.save_as_mainfile(filepath=SAVE)

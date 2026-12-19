@@ -27,6 +27,7 @@ from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现�
 from rigcheck_util import ASSET_VOLUMES, VOLUME_DIST  # noqa: E402  资产卷名单（binding 卷不在其中，见 util 注释）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
+from rigcheck_util import sha256_of  # noqa: E402  文件摘要唯一实现（缺件返回 None）
 from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
 from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
@@ -84,11 +85,6 @@ def _load_sha_manifest(tool_root: Path) -> dict:
         _SHA_MANIFEST = (key, out)
         return out
     return {}
-
-
-def _sha256(p: Path) -> str | None:
-    from rigcheck_util import sha256_of
-    return sha256_of(p)
 
 
 def _stage_of(stem: str) -> int:
@@ -832,7 +828,7 @@ def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, genera
     p = ent["path"]
     if not touched and not frozen:
         return
-    actual = pre_sha.get(p) or _sha256(resolve(p))
+    actual = pre_sha.get(p) or sha256_of(resolve(p))
     if not actual:
         ent["stale"] = "unreadable" if touched else None
         return
@@ -1297,7 +1293,7 @@ def _collect_judgement(ctx):
                         try:
                             _want_bsha = _mdoc.get("source_blend_sha256")
                             if isinstance(_want_bsha, str) and _want_bsha:
-                                _cur_bsha = _pm._sha256_file(str(_bl_hit))
+                                _cur_bsha = _pm.sha256_file(str(_bl_hit))
                                 if _want_bsha.lower() != _cur_bsha:
                                     flag("yellow", "PART_BLEND_STALE",
                                          f"part_map.source_blend_sha256 与当前 blend 不一致"

@@ -32,6 +32,7 @@ from pose import pose_sweep as ps    # noqa: E402
 from pose import pose_util    # noqa: E402
 import os, sys
 from core.xform import world_rot as _world_rot
+from proc_io import write_json  # noqa: E402
 
 MIN_EDGES_MM = (0.0, 2.0, 4.0)
 
@@ -152,8 +153,7 @@ def main():
             "counts": {"blend_verts": blend_meta["verts"], "glb_verts": glb_meta["verts"],
                        "blend_edges": blend_meta["edges"], "glb_edges": glb_meta["edges"]},
             "min_edges_mm": list(MIN_EDGES_MM)}
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+    write_json(out, data, indent=1)
     print("GLB %s blend(v%d/e%d) glb(v%d/e%d) -> %s"
           % (o["asset"], blend_meta["verts"], blend_meta["edges"],
              glb_meta["verts"], glb_meta["edges"], out))

@@ -13,14 +13,12 @@
 若把网格指纹并进 family，card1 与 card2 会被判成两个 family，五件资产永远拼不成一组。
 同一 family、不同 protocol 的读数可以并列**逐格**比较；**禁止**摊平成同一条统计曲线。
 """
-import hashlib
 import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import json_sha256, read_json  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 # 测量实现版本：改 `skirt_pen_core.depths` 的口径（法线方向/符号/单位）必须改这里。
 MEASUREMENT_VERSION = "skirt_pen_core.depths/vertex-normal/v1"
@@ -52,10 +50,6 @@ SCHEMA_V2 = "skirt_pen_protocol/2"
 
 class ProtocolError(ValueError):
     """协议字段缺失 / 类型不对 —— 不许拿半个协议当可追溯。"""
-
-
-def sha256_file(path):
-    return _sha256_file(path)
 
 
 def _hash(obj):

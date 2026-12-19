@@ -24,6 +24,7 @@ from mathutils import Vector
 import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
 from mesh.mesh_topo import union_find  # noqa: E402
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
+from proc_io import write_json  # noqa: E402
 
 
 def parse_args():
@@ -161,7 +162,6 @@ def main():
     # 此前「有图无 JSON」：PNG 在盘但件数只 print 到 stdout，viewer F3 分件页无法图↔件对应。
     outdir = os.path.abspath(a["outdir"])
     if a["meta"]:
-        import json as _json
         os.makedirs(outdir, exist_ok=True)
         meta = {"in": os.path.basename(a["in"]), "tag": a["tag"],
                 "total_parts": total_parts, "top_sizes": sizes[:a["max_parts"]],
@@ -169,8 +169,7 @@ def main():
                 "weld": a["weld"], "views": a["views"].split(","),
                 "pngs": ["%s_%s.png" % (a["tag"], v) for v in a["views"].split(",")]}
         mp = os.path.join(outdir, "%s_meta.json" % a["tag"])
-        with open(mp, "w", encoding="utf-8") as f:
-            _json.dump(meta, f, ensure_ascii=False, indent=1)
+        write_json(mp, meta, indent=1)
         print("meta →", mp)
     setup_and_render(a, objs)
 

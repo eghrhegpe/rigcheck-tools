@@ -23,6 +23,9 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 
 import bindlab  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
+from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 SUMMARY_KEYS = ("verts", "unweighted_pct", "thin_bones", "weak_bones")
 
@@ -98,8 +101,7 @@ def main():
                    per_bone=worst.get("per_bone", {}), worst_part=res["worst_part"],
                    parts=[{k: v for k, v in p.items() if k != "per_bone"} for p in res["parts"]])
     if o.get("json"):
-        with open(o["json"], "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(o["json"], out, indent=1)
     print("BINDCOV " + json.dumps(
         {k: out[k] for k in ("file", "arm", "gate", "verts", "unweighted_pct",
                              "thin_bones", "weak_bones", "worst_part")}

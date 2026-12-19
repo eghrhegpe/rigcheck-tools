@@ -6,6 +6,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 """xside_scan：全库「对侧串权」普查。
 侧判定用脚质心中点定中轴（该批资产身体不在 x=0），不用坐标正负拍脑袋。
 输出：强串权边（两端主导侧相反且权重≥0.30）的数量、其 inc 峰值、全件峰值是否落在串权边上。
@@ -40,12 +41,8 @@ sR = W @ colR
 dom = np.where(sR > sL, 1, np.where(sL > sR, -1, 0))     # +1 = R 主导, -1 = L 主导
 strength = np.maximum(sL, sR)
 
-for nm in ("thigh_parent.L", "thigh_parent.R"):
-    if arm.pose.bones.get(nm):
-        arm.pose.bones[nm]["IK_FK"] = 0.0
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+zero_thigh_parent_ik_fk(arm)
+reset_pose_basis(arm)
 
 
 def snap():
@@ -91,9 +88,7 @@ for SIDE in ("L", "R"):
     if pbik is None:
         res["sides"][SIDE] = {"err": "NO_IK"}
         continue
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose_basis(arm)
     R0 = snap()
     pbik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ pbik.matrix
     bpy.context.view_layer.update()

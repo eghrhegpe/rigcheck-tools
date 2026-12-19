@@ -1,12 +1,12 @@
-"""torso_field：把躯干（hips→spine→chest）权重改成「位置的连续函数」，覆盖所有岛。
+"""torso_field：把躯干（hips→spine→chest）权重改成「位置的连续函数」，覆盖所有壳。
 
 为什么：`SPINE_FLEX_45` 的最差边落在 z 0.63–0.67，同一高度层里 chest=1.0 与 spine=0.98 的顶点
-交错共存（std 0.48）。原因是权重按岛赋——衣身上半岛绑 chest、下半岛走 spine ramp，两岛在腰后
-穿插，岛界必然产生阶跃。按岛补（短边平均）只能抹 1mm 微边，抹不动 6–9mm 的岛界边（th 一放大就 59×/1436）。
+交错共存（std 0.48）。原因是权重按壳赋——衣身上半壳绑 chest、下半壳走 spine ramp，两壳在腰后
+穿插，壳界必然产生阶跃。按壳补（短边平均）只能抹 1mm 微边，抹不动 6–9mm 的壳界边（th 一放大就 59×/1436）。
 
 做法：只对「带少量躯干权重」的顶点（hips/spine/chest 三者之一为该顶点最大权重），
 用 z 的 smoothstep 双 ramp 重写三骨分配，并保留该顶点原有的躯干权重总量 t，
-非躯干骨（肩/臂/腿）一律不动。这样岛界两侧按同一函数取值，阶跃消失。
+非躯干骨（肩/臂/腿）一律不动。这样壳界两侧按同一函数取值，阶跃消失。
 
 两段 ramp 的中心取「实测 0.5 穿越高度」而非骨关节高度（衣面距轴远，距离场把 0.5 推高）：
   hips→spine 0.5 穿越 z≈0.624；spine→chest 0.5 穿越 z≈0.657（chest 是零长骨，head=tail=0.6397）。
@@ -26,6 +26,7 @@ import numpy as np
 from core.eval import rest_world_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 from core.geom import smoothstep_array as smoothstep  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
@@ -47,7 +48,7 @@ DRY = "--dry" in argv
 BONES = ("DEF-hips", "DEF-spine", "DEF-chest")
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.vertex_groups
           and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
 obj = max(meshes, key=lambda o: len(o.data.vertices))

@@ -30,6 +30,7 @@ import sys, os, json, struct, math
 import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
 from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
+from proc_io import write_json  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -562,8 +563,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
             "check_cost": {"text": g["cost"], "code": g["cost_code"]},
         }
         os.makedirs(os.path.dirname(os.path.abspath(json_out)), exist_ok=True)
-        with open(json_out, "w", encoding="utf-8") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=1)
+        write_json(json_out, rep, indent=1)
         print(f"json → {json_out}")
 
 

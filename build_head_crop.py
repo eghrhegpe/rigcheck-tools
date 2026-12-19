@@ -7,8 +7,8 @@ tight = face + 头部发帽（hair 壳 bbox_min.y >= 0.83）+ 12 features（面�
 """
 from __future__ import annotations
 from pathlib import Path
-import riglib
-import argparse, hashlib, json, os
+from paths_hash import sha256_file as _sha256_file   # 文件摘要唯一实现
+import argparse, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
 from shell import shell_key
@@ -18,9 +18,6 @@ BASE = os.path.join(os.path.dirname(__file__), '.work/trials/t3_shells/fanai_私
 FEAT = os.path.join(os.path.dirname(__file__), '.work/trials/t3_features/b1_v2_features.obj')
 OUTDIR = os.path.join(os.path.dirname(__file__), '.work/trials/t3_w0b/head_crop')
 
-def sha(path):
-    return riglib.sha256_file(path)
-
 cap_hair = shell_key.cap_top      # 唯一实现在 shell_key.cap_top（原两处同名不同大小写副本）
 
 def build(mode, outpath):
@@ -29,7 +26,7 @@ def build(mode, outpath):
     vo = to = 0
     for name, path in pieces:
         V, VT, F = parse_obj(path)
-        src_sha[name] = sha(path)
+        src_sha[name] = _sha256_file(path)
         if name == 'hair' and mode == 'tight':
             F = cap_hair(V, F)
         stats.append({'name': name, 'verts': int(len(V)), 'uvs': int(len(VT)), 'faces': int(len(F)),
@@ -50,7 +47,7 @@ def build(mode, outpath):
     fv = V_all[0]; fmin, fmax = fv.min(0), fv.max(0)
     # 正面相机沿 x，像平面为 z(横) × y(竖)；不是 x 宽
     face_frac = float((fmax[2]-fmin[2])/(bbox_max[2]-bbox_min[2]) * (fmax[1]-fmin[1])/(bbox_max[1]-bbox_min[1]))
-    manifest = {'mode': mode, 'out': os.path.abspath(outpath), 'sha256': sha(outpath), 'bytes': os.path.getsize(outpath),
+    manifest = {'mode': mode, 'out': os.path.abspath(outpath), 'sha256': _sha256_file(outpath), 'bytes': os.path.getsize(outpath),
                 'faces': int(n), 'verts': int(len(Vo)), 'uvs': int(len(parse_obj(outpath)[1])),
                 'bbox_min': bbox_min.round(6).tolist(), 'bbox_max': bbox_max.round(6).tolist(),
                 'pieces': stats, 'source_sha256': src_sha,

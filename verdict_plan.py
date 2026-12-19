@@ -22,11 +22,11 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import run_capture, git_argv, py_argv  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from core import cli
 
 import argparse
 import ast
-import hashlib
 import json
 import os
 import shutil
@@ -116,10 +116,6 @@ def run_one(root, rel, timeout):
     return res
 
 
-def md5(s):
-    return hashlib.md5(s.encode("utf-8", "replace")).hexdigest()[:12]
-
-
 def build_worktree(path):
     if os.path.isdir(os.path.join(path, ".git")) or os.path.isfile(os.path.join(path, ".git")):
         return path
@@ -160,7 +156,7 @@ def main(argv=None):
         (rc1, o1), (rc2, o2) = out
         r["rc"] = rc1
         r["stable"] = (rc1 == rc2 and o1 == o2)
-        r["stdout_md5"] = md5(o1)
+        r["stdout_md5"] = text_digest(o1, "md5", short=12, errors="replace")
         r["stdout_lines"] = len(o1.splitlines())
         r["ok"] = (r["stable"] and rc1 in (0, 1, 2) and "RESULT " not in o1)
         if not r["stable"]:

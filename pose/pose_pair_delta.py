@@ -11,7 +11,6 @@
   --contact-ab 是独立的多骨接触诊断模式，见 README。
 """
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -21,6 +20,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import file_digest  # noqa: E402  摘要唯一实现
 import numpy as np
 
 
@@ -246,8 +246,7 @@ def measure_asset(path, spec, expected=None):
     import pose_util
     from self_intersect import DEFAULT_EPS_REL
 
-    with path.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    digest = file_digest(path)
     bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
     scene = bpy.context.scene
     objects = {o.name: o for o in scene.objects if o.type == "MESH" and len(o.data.polygons)}

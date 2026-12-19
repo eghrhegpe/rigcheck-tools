@@ -27,9 +27,8 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import sha256_file, bytes_digest, text_digest  # noqa: E402  摘要唯一实现（模块名保留给 `D.sha256_file` 的调用方）
 
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -43,14 +42,6 @@ STAT_KEYS = ("frames", "nonzero_frames", "depth_max", "threshold_mm")
 SAMPLE_KEYS = ("frames", "stride", "space")
 
 PASS, LEGACY, FAIL = "PASS", "LEGACY", "FAIL"
-
-
-def sha256_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def sha256_file(p) -> str:
-    return _sha256_file(Path(p))
 
 
 def meta_path_for(dep_path) -> Path:
@@ -67,7 +58,7 @@ def build_meta(data: bytes, *, rest_sha: str, edge_set_sha: str, unit: str,
                stat: dict, sample: dict) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
-        "data_sha256": sha256_bytes(data),
+        "data_sha256": bytes_digest(data),
         "rest_sha": rest_sha,
         "edge_set_sha": edge_set_sha,
         "stat": stat,
@@ -205,12 +196,12 @@ def rest_and_edge_hashes(objs, arm) -> tuple:
     for b in sorted(arm.data.bones, key=lambda x: x.name):
         m = b.matrix_local
         lines.append(b.name + "|" + "|".join("%.6f" % v for row in m for v in row))
-    rest_sha = sha256_bytes("\n".join(lines).encode("utf-8"))
+    rest_sha = text_digest("\n".join(lines))
     from core.mesh_scan import mesh_edges
     el = []
     for o in sorted(objs, key=lambda x: x.name):
         for a, b in mesh_edges(o.data):
             a, b = int(a), int(b)
             el.append("%s:%d-%d" % (o.name, min(a, b), max(a, b)))
-    edge_set_sha = sha256_bytes("\n".join(sorted(el)).encode("utf-8"))
+    edge_set_sha = text_digest("\n".join(sorted(el)))
     return rest_sha, edge_set_sha

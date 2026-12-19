@@ -1,325 +1,30 @@
 {
- ".agents/skills/3d-asset-pipeline/SKILL.md": {
-  "island": 4
- },
- ".agents/skills/3d-asset-pipeline/references/doc-map.md": {
-  "island": 1
- },
- ".agents/skills/3d-asset-pipeline/references/export-naming.md": {
-  "island": 1
- },
- ".agents/skills/3d-asset-pipeline/references/hard-rules.md": {
-  "island": 3
- },
- ".agents/skills/3d-asset-pipeline/references/head-part-texture.md": {
-  "island": 8
- },
- ".agents/skills/3d-asset-pipeline/references/g1-variant-selection.md": {
-  "island": 4
- },
- ".agents/skills/3d-asset-pipeline/references/g1-white-model-check.md": {
-  "island": 1
- },
- ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md": {
-  "island": 52
- },
- ".agents/skills/3d-asset-pipeline/references/g2-uv-area-budget.md": {
-  "island": 9
- },
- ".agents/skills/3d-asset-pipeline/references/g2-cloud-split.md": {
-  "island": 9
- },
- ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md": {
-  "island": 10
- },
- ".agents/skills/3d-asset-pipeline/references/g2-texture-patch.md": {
-  "island": 10
- },
- ".agents/skills/3d-asset-pipeline/references/tutorial-binding-routes.md": {
-  "island": 2
- },
  ".agents/skills/3d-asset-pipeline/references/tutorial-facing-axis.md": {
   "canonical": 5
- },
- ".agents/skills/3d-asset-pipeline/references/tutorial-map.md": {
-  "island": 2
- },
- ".agents/skills/3d-asset-pipeline/references/tutorial-refimg.md": {
-  "island": 7
  },
  ".agents/skills/3d-asset-pipeline/references/tutorial-rig-mesh-frame.md": {
   "canonical": 1,
   "pointer_alias": 1
  },
- ".agents/skills/3d-asset-pipeline/references/tutorial-texture-routes.md": {
-  "island": 42
- },
- ".agents/skills/3d-asset-pipeline/references/web-ui-dual-use.md": {
-  "island": 5
- },
- ".agents/skills/3d-asset-pipeline/references/web-uv-texture.md": {
-  "island": 1
- },
  ".agents/skills/rig-binding/references/u2-bind-core.md": {
   "canonical": 1
  },
- ".agents/skills/rig-binding/references/u2-bind-ladder.md": {
-  "island": 5
- },
- "ACTIVE.md": {
-  "island": 4
- },
  "docs/002-ASSET_STANDARD.md": {
-  "island": 8,
   "pointer_alias": 1
  },
- "docs/010-huanmao-crawler-modeling-uv.md": {
-  "island": 21
- },
- "docs/011-huanmao-node-workstation-pipeline.md": {
-  "island": 9
- },
- "docs/012-huanmao-morph-texturelayer-anim.md": {
-  "island": 2
- },
- "docs/013-huanmao-texcoords-perf.md": {
-  "island": 2
- },
- "docs/014-huanmao-texture-alignment-ue-deploy.md": {
-  "island": 7
- },
  "docs/016-tool_index_2026-11-29.md": {
-  "canonical": 2,
-  "island": 34,
+  "canonical": 1,
   "pointer_alias": 2
  },
  "docs/017-GLOSSARY.md": {
   "canonical": 4,
-  "island": 3,
   "pointer_alias": 2
- },
- "docs/1003-part_split_bind_guide_2026-12-02.md": {
-  "canonical": 10,
-  "island": 11
- },
- "docs/1005-project_limitations_census_2026-12-02.md": {
-  "island": 2,
-  "pointer_alias": 2
- },
- "docs/1006-asset_identification_gaps_2026-12-02.md": {
-  "island": 13,
-  "pointer_alias": 1
- },
- "docs/1008-oversize_bind_purge_2026-12-03.md": {
-  "island": 1,
-  "pointer_alias": 1
- },
- "docs/1012-unicorn_rebind_p2_runbook_2026-12-05.md": {
-  "island": 5
- },
- "docs/1013-autorig_unirig_skintokens_eval_2026-12-05.md": {
-  "island": 4
  },
  "docs/1020-入口收敛_单一事实源_2026-12-05.md": {
   "pointer_alias": 1
  },
- "docs/1022-技能工具对账_部位特写探针_2026-12-05.md": {
-  "island": 1
- },
- "docs/1026-viewer_stage_modes_2026-12-06.md": {
-  "island": 3
- },
- "docs/1027-defect_summary_single_source_2026-12-06.md": {
-  "pointer_alias": 1
- },
- "docs/1030-viewer_dock_consolidation_2026-12-06.md": {
-  "island": 38,
-  "pointer_alias": 1
- },
- "docs/1031-判据选择表_2026-12-06.md": {
-  "island": 7
- },
- "docs/1032-empty_stats_single_source_2026-12-06.md": {
-  "pointer_alias": 1
- },
- "docs/1045-uv_missing_map_hint_2026-12-06.md": {
-  "island": 2
- },
- "docs/1046-首屏判定出口体检_2026-12-06.md": {
-  "pointer_alias": 1
- },
- "docs/1050-viewer_payload_perf_2026-12-06.md": {
-  "island": 1
- },
- "docs/1060-papers_and_feasibility_2026-12-06.md": {
-  "island": 2
- },
- "docs/1063-tripo_hair_curve_ab_2026-12-07.md": {
-  "island": 18
- },
- "docs/1067-voxelbind_feasibility_2026-12-06.md": {
-  "island": 8
- },
- "docs/1069-术语口径表_壳与UV岛_反幻觉_2026-12-07.md": {
-  "island": 8
- },
- "docs/107-genref_prompts_2026-11-28.md": {
-  "island": 2
- },
- "docs/1071-骨骼映射五层判据.md": {
-  "island": 88
- },
- "docs/1077-quad_uv_three_way_2026-12-07.md": {
-  "island": 14
- },
- "docs/1078-自制UV路线结案_2026-12-07.md": {
-  "island": 10
- },
  "docs/1085-pmx_baseline_band_2026-12-08.md": {
   "pointer_alias": 1
- },
- "docs/1106-limb_leak_survey_2026-12-07.md": {
-  "island": 13
- },
- "docs/111-rigfit_objdiff_docslint_2026-11-28.md": {
-  "island": 3
- },
- "docs/1112-component_texture_methods_2026-12-07.md": {
-  "island": 70
- },
- "docs/1115-deepseek_deformer_enable_2026-12-07.md": {
-  "island": 1
- },
- "docs/1120-shell_list_audit_and_slice_2026-12-07.md": {
-  "island": 16
- },
- "docs/1121-view_selfcheck_gate_2026-12-07.md": {
-  "island": 13
- },
- "docs/1123-uv-seam_dupvert_cause_2026-12-07.md": {
-  "island": 14
- },
- "docs/1125-uv_next_actions_2026-12-07.md": {
-  "island": 8
- },
- "docs/1126-shot_gate_pipeline_design_2026-12-07.md": {
-  "canonical": 3
- },
- "docs/1127-cut_plane_first_cut_2026-12-07.md": {
-  "island": 10
- },
- "docs/1128-hair_attribution_v2_2026-12-07.md": {
-  "island": 20
- },
- "docs/1129-hair_ang50_hand_correction_2026-12-07.md": {
-  "island": 8
- },
- "docs/1130-v2_criteria_layered_parts_closed_2026-12-07.md": {
-  "island": 16
- },
- "docs/1131-unresolved_five_rounds_2026-12-07.md": {
-  "island": 17
- },
- "docs/1132-island52_classify_w0_checks_2026-12-07.md": {
-  "island": 29
- },
- "docs/1133-verdict42_w0_three_states_2026-12-07.md": {
-  "island": 18
- },
- "docs/1134-green_zone_closeup_and_uvsplit_edges_2026-12-07.md": {
-  "island": 15
- },
- "docs/1135-mip_preview_v2_2026-12-07.md": {
-  "island": 6
- },
- "docs/1136-hair_seam_3d_distribution_2026-12-07.md": {
-  "island": 10
- },
- "docs/1137-asset_contract_five_checks_2026-12-07.md": {
-  "island": 12
- },
- "docs/1138-w0_deltae_first_pass_2026-12-07.md": {
-  "island": 9
- },
- "docs/1139-w0_verdict_2k_structural_2026-12-07.md": {
-  "island": 33
- },
- "docs/1140-repack_gain_and_split_atlas_2026-12-07.md": {
-  "island": 21
- },
- "docs/1141-a2_quantified_acceptance_2026-12-07.md": {
-  "island": 14
- },
- "docs/1142-a2_pack_bake_run_2026-12-07.md": {
-  "island": 10
- },
- "docs/1143-asset_source_confirmation_2026-12-07.md": {
-  "island": 3
- },
- "docs/1144-w0_render_fixed_4k_plus_mip4_2026-12-07.md": {
-  "island": 5
- },
- "docs/1145-ai_shattered_asset_sop_2026-12-08.md": {
-  "island": 4
- },
- "docs/1146-w0_evidence_correction_v3_2026-12-08.md": {
-  "island": 12
- },
- "docs/1149-hair_npr_proto_2026-12-08.md": {
-  "island": 1
- },
- "docs/1150-npr_first_sop_2026-12-08.md": {
-  "island": 4
- },
- "docs/1151-hair_texture_semantics_correction_2026-12-08.md": {
-  "island": 8
- },
- "docs/1152-hair_skin_inpaint_2026-12-08.md": {
-  "island": 1
- },
- "docs/1153-hair_split_scheme_compare_2026-12-08.md": {
-  "island": 5
- },
- "docs/1154-hair_geometry_extraction_2026-12-08.md": {
-  "island": 2
- },
- "docs/1157-tiered_test_conclusion_rationale_2026-12-08.md": {
-  "island": 8
- },
- "docs/117-lian_tripo_rig_retarget_2026-11-29.md": {
-  "island": 10
- },
- "docs/1183-longhair_candidate_stats_2026-12-08.md": {
-  "island": 20
- },
- "docs/1184-manifest_closure_and_uv_commit_audit_2026-12-08.md": {
-  "island": 2
- },
- "docs/1186-uv_area_verdict_2026-12-08.md": {
-  "island": 2
- },
- "docs/119-route_generation_part_policy_2026-11-29.md": {
-  "island": 6
- },
- "docs/1197-white_model_vs_uv_relationship_2026-12-09.md": {
-  "island": 21
- },
- "docs/1204-重复收敛台账_2026-12-11.md": {
-  "island": 26
- },
- "docs/125-facing_axis_2026-11-29.md": {
-  "canonical": 28,
-  "pointer_alias": 5
- },
- "docs/127-ref_overlay_2026-11-29.md": {
-  "canonical": 17,
-  "pointer_alias": 5
- },
- "docs/129-rig_mesh_frame_check_2026-11-29.md": {
-  "pointer_alias": 5
- },
- "docs/132-rig_weight_gate_2026-11-29.md": {
-  "pointer_alias": 3
  },
  "docs/149-agents_slim_2026-11-30.md": {
   "canonical": 2
@@ -328,184 +33,22 @@
   "canonical": 1,
   "pointer_alias": 1
  },
- "docs/185-autorig_paper_landscape_2026-12-01.md": {
-  "island": 1
- },
- "docs/191-perf_round3_viewer_probe_2026-12-01.md": {
-  "pointer_alias": 2
- },
- "docs/192-uv_page_three_questions_2026-12-01.md": {
-  "island": 39
- },
- "docs/2026-12-08-bind_pipeline_hub.md": {
-  "island": 1
- },
- "docs/2026-12-08-docs_convergence_plan.md": {
-  "island": 1
- },
- "docs/2026-12-08-external_mesh_qa_checkers.md": {
-  "island": 1
- },
- "docs/2026-12-08-hair_a_prime_hub.md": {
-  "island": 1
- },
- "docs/2026-12-08-joints_from_skeleton.md": {
-  "island": 1
- },
- "docs/2026-12-08-metric_consumer_ledger_cases.md": {
-  "island": 81
- },
- "docs/2026-12-08-shot_code_convergence_plan.md": {
-  "canonical": 1
- },
- "docs/2026-12-08-split_shell_hub.md": {
-  "island": 11
- },
- "docs/2026-12-08-texture_uv_hub.md": {
-  "island": 17
- },
- "docs/2026-12-08-w0_final.md": {
-  "island": 8
- },
- "docs/2026-12-08-w0_texture_gate_hub.md": {
-  "island": 9
- },
- "docs/2026-12-08-white_model_intake_hub.md": {
-  "island": 4,
-  "pointer_alias": 1
- },
- "docs/2026-12-09-deliver_shots_auto.md": {
-  "island": 1
- },
- "docs/2026-12-10-bone-naming.md": {
-  "island": 128
- },
- "docs/2026-12-11-defect_census.md": {
-  "island": 1
- },
- "docs/2026-12-15-asset_acceptance_matrix.md": {
-  "island": 8
- },
- "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
-  "island": 3
- },
  "docs/223-white_model_backview_contrast_calibration_2026-12-02.md": {
-  "pointer_alias": 1
- },
- "docs/602-luhua_texture_trials_2026-11-28.md": {
-  "island": 49
- },
- "docs/603-generation_defects_ledger_2026-11-28.md": {
-  "island": 3
- },
- "docs/702-lian_atlas_delivery_2026-11-29.md": {
-  "island": 1
- },
- "docs/704-GLB_variant_check_2026-12-01.md": {
-  "pointer_alias": 1
- },
- "docs/705-genintake_batch_registration_2026-12-01.md": {
-  "island": 1
- },
- "docs/706-uv_overlap_peek_2026-12-01.md": {
-  "island": 5,
-  "pointer_alias": 3
- },
- "docs/712-topology_b_chi_readouts_2026-12-01.md": {
-  "island": 1
- },
- "docs/721-face_crosstalk_shell_fragmentation_2026-12-02.md": {
-  "island": 28
- },
- "docs/724-pmx_texture_uv_survey_2026-12-02.md": {
-  "island": 35
- },
- "docs/726-uv_conncomp_trial_2026-12-02.md": {
-  "island": 30
- },
- "docs/727-uv_generation_design_survey_2026-12-02.md": {
-  "island": 35
- },
- "docs/730-split_skip_uv_2026-12-02.md": {
-  "island": 6
- },
- "docs/731-vrm_morph_texture_route_blocked_2026-12-02.md": {
-  "island": 4,
-  "pointer_alias": 2
- },
- "docs/732-head_part_texture_pilot_2026-12-02.md": {
-  "island": 9
- },
- "docs/733-vrm_engine_test_2026-12-02.md": {
-  "pointer_alias": 1
- },
- "docs/734-part_prompt_landscape_2026-12-02.md": {
-  "island": 6
- },
- "docs/736-eye_pixel_budget_hair_face_split_2026-12-02.md": {
-  "island": 12
- },
- "docs/737-vrm_browser_gui_face_fix_2026-12-02.md": {
-  "island": 1
- },
- "docs/738-bloat_and_judgment_audit_2026-12-03.md": {
-  "pointer_alias": 2
- },
- "docs/739-script_defect_audit_2026-12-03.md": {
-  "island": 7,
   "pointer_alias": 1
  },
  "docs/740-dist_deliverable_split_2026-12-04.md": {
   "pointer_alias": 1
  },
- "docs/741-papers_landscape_full_pipeline_2026-12-03.md": {
-  "island": 2
- },
  "docs/746-读数服装归属单一判据与顶栏收敛.md": {
   "pointer_alias": 1
  },
- "docs/747-ai_defense_words_and_project_scan_2026-12-04.md": {
-  "island": 1
- },
- "docs/748-uv_readout_three_view_2026-12-04.md": {
-  "island": 13,
-  "pointer_alias": 1
- },
- "docs/749-uv_three_fleet_compatibility_2026-12-04.md": {
-  "island": 3
- },
- "docs/751-multipart_part_audit_2026-12-04.md": {
-  "island": 13
- },
- "docs/754-uv_fleet_uvmap_backfill_and_hot_facing_boundary_2026-12-04.md": {
-  "island": 4
- },
  "docs/755-koharu_tripo_split_bind_capability_2026-12-05.md": {
-  "pointer_alias": 3
+  "pointer_alias": 2
  },
  "docs/757-viewer_contract_fixture_2026-12-05.md": {
   "pointer_alias": 1
  },
- "docs/777-整件生成模型的表情预算与眼部准入_2026-12-05.md": {
-  "island": 2
- },
- "docs/789-split_gate_missing_2026-12-05.md": {
-  "island": 1
- },
- "docs/815-unicorn_source_alive_2026-12-06.md": {
-  "island": 1
- },
- "docs/828-command_block_single_source_2026-12-06.md": {
-  "island": 1
- },
  "docs/900-pipeline_overview_2026-11-29.md": {
-  "island": 1,
   "pointer_alias": 1
- },
- "docs/911-蕾娜结构候选与全身资产事实_2026-12-14.md": {
-  "island": 2
- },
- "docs/917-左右不对称检测与可判定夹具_2026-12-15.md": {
-  "island": 2
  }
 }

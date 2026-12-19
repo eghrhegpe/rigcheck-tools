@@ -33,6 +33,7 @@ import sys
 import numpy as np
 
 import uv_peek as up          # 岛口径唯一实现（round(uv,4) 坐标键 + 可焊），不要另立一套
+from proc_io import write_json  # noqa: E402
 
 
 def load_obj(path):
@@ -443,8 +444,7 @@ def main(argv=None):
                  r["dist_p50"], r["dist_p95"], r["dist_p99"], r["dist_max"],
                  r["seam_on_crease_frac"] * 100))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump(rows, fh, ensure_ascii=False, indent=1)
+        write_json(a.json, rows, indent=1)
     return 0
 
 

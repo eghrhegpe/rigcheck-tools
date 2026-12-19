@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from paths_hash import file_digest, md5_of, sha1_of, sha16_file, sha256_file  # noqa: E402
+from paths_hash import bytes_digest, file_digest, md5_of, sha1_of, sha16_file, sha256_file, text_digest  # noqa: E402
 from rigcheck_util import sha256_of  # noqa: E402
 
 FAILS = []
@@ -64,6 +64,12 @@ try:
     check("file_digest md5", file_digest(p, "md5", short=10), hashlib.md5(data).hexdigest()[:10])
     check("md5_of", md5_of(p, short=10), hashlib.md5(data).hexdigest()[:10])
     check("sha1_of", sha1_of(p, short=12), hashlib.sha1(data).hexdigest()[:12])
+    check("bytes_digest", bytes_digest(data), ref(data))
+    check("bytes_digest md5 short", bytes_digest(data, "md5", short=10), hashlib.md5(data).hexdigest()[:10])
+    check("bytes_digest sha1 short", bytes_digest(bytearray(data), "sha1", short=12), hashlib.sha1(data).hexdigest()[:12])
+    check("text_digest utf8", text_digest("中文-abc"), ref("中文-abc".encode("utf-8")))
+    check("text_digest short/errors", text_digest("a\udcffb", "sha1", short=12, errors="replace"),
+          hashlib.sha1("a\udcffb".encode("utf-8", "replace")).hexdigest()[:12])
     check("md5_of 缺件 None", md5_of(tmp / "nope.bin"), None)
     check("sha1_of 缺件 None", sha1_of(tmp / "nope.bin"), None)
     try:

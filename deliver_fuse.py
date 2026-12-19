@@ -25,7 +25,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import file_digest  # noqa: E402
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -59,10 +58,7 @@ def _load(root) -> dict:
 
 def _save(root, state: dict) -> None:
     p = _state_path(root)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    write_json(tmp, state, indent=1)
-    tmp.replace(p)
+    write_json(p, state, indent=1)
 
 
 def disabled() -> bool:

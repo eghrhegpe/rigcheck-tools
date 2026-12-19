@@ -32,6 +32,7 @@ def parse_argv():
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
+from proc_io import write_json  # noqa: E402
 
 
 def main():
@@ -113,11 +114,10 @@ def main():
               % (r["part_a"], r["part_b"], r["pos"], r["dist_mm"], r["a_top"], r["b_top"]))
 
     out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"pair": o["pair"], "n": len(rows),
+    write_json(out, {"pair": o["pair"], "n": len(rows),
                    "nearest": side_stats([(r, r["nearest"]) for r in rows]),
                    "a_dom": side_stats(A), "b_dom": side_stats(B),
-                   "mismatch": len(mism), "rows": rows}, f, ensure_ascii=False, indent=1)
+                   "mismatch": len(mism), "rows": rows}, indent=1)
 
 
 if __name__ == "__main__":

@@ -80,7 +80,8 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
+from proc_io import read_json, run_capture, git_argv, git_run, py_argv  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 import ast
 import fastast
@@ -2317,15 +2318,13 @@ def check_readout_abs_paths(root: Path):
     # ① 4 线程（纯读 + 纯正则，同 backup_manifest 口径），ex.map 保序 ⇒ 命中清单与串行一致；
     # ② 逐件结果缓存（键 = 路径 + size + mtime_ns，mtime 距今 <2s 一律重算）：
     #    读数大多一次写成很少改，重复体检不必再读 78MB。缓存落 .gate_cache/，不进账。
-    import hashlib, json, time
+    import json, time
     cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".gate_cache")
     cpath = os.path.join(cdir, "readout_abs.json")
     # 前缀（仓根字符串）变了，判定结论可能整体变 → 一并算进缓存头
     # RULE_VER 改动即必须 +1：判据口径变了但前缀没变时，旧缓存会继续给出旧结论
     # （2026-12-11 实测：口径改窄后 lint 仍报 3 份，绕过缓存实为 88 份）。
-    prefix_sig = hashlib.sha1(
-        json.dumps(["v2", slash, roots], ensure_ascii=False).encode("utf-8")
-    ).hexdigest()[:12]
+    prefix_sig = text_digest(json.dumps(["v2", slash, roots], ensure_ascii=False), "sha1", short=12)
     cache = {}
     try:
         blob = read_json(cpath)
@@ -3469,7 +3468,6 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
     dest = rep / "legacy" / "root_dump_2026-12-12"
     dest.mkdir(parents=True, exist_ok=True)
     moved, miss = [], []
-    import subprocess
     for name in orphan:
         src = rep / name
         if not src.exists():
@@ -3478,7 +3476,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         tracked = run_capture(git_argv(str(rep), "ls-files", "--error-unmatch", name)).returncode == 0
         tgt = dest / name
         if tracked:
-            subprocess.run(git_argv(str(rep), "mv", name, str(tgt.relative_to(rep))), check=True)
+            git_run(str(rep), "mv", name, str(tgt.relative_to(rep)), check=True)
         else:
             _os.replace(src, tgt)
         moved.append(name)
@@ -3845,21 +3843,20 @@ def check_guard_wiring(here: Path) -> dict:
     # 2026-12-17：整份语料（全仓 tracked py 读入内存）随文件数线性变慢（1.8~4.4s）。
     # 用「路径+大小+mtime_ns」摘要作整规则缓存键：任一被读文件变了/增删了就重算，
     # 否则直接复用上次结果。键里带仓根绝对路径，临时测试仓互不串味。
-    import hashlib as _hashlib
     import gate_cache
     import time as _time
-    _h = _hashlib.sha1(str(here.resolve()).encode("utf-8"))
+    _wkey = str(here.resolve())
+    _chunks = [_wkey]
     _racy_any = False
     for _rel in sorted(rels):
         try:
             _st = (here / _rel).stat()
-            _h.update(f"{_rel}|{_st.st_size}|{_st.st_mtime_ns}\n".encode("utf-8"))
+            _chunks.append(f"{_rel}|{_st.st_size}|{_st.st_mtime_ns}\n")
             if abs(_time.time_ns() - _st.st_mtime_ns) < _RACY_NS:
                 _racy_any = True
         except OSError:
-            _h.update(f"{_rel}|missing\n".encode("utf-8"))
-    _wkey = str(here.resolve())
-    _wsig = (_h.hexdigest(),)
+            _chunks.append(f"{_rel}|missing\n")
+    _wsig = (text_digest("".join(_chunks), "sha1"),)
     _hit = None if _racy_any else gate_cache.facts_get("guard_wiring_v2", _wkey, _wsig)
     if _hit is not None:
         return _hit

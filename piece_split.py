@@ -22,12 +22,13 @@ from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from riglib import pick_biggest_mesh  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1]
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 mesh = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 me = mesh.data
 gi = group_name_map(mesh)

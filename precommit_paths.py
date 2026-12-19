@@ -19,6 +19,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
 from proc_io import read_jsonl, run_capture, git_argv, py_argv  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import datetime
 import os
 import subprocess
@@ -411,14 +412,13 @@ def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
 
 def _note_once(repo: str, text: str) -> None:
     """同一条提示：该仓库首次出现时打印，之后只落日志（把「安静」与「失明」分开）。"""
-    import hashlib
     import time
     # 缓存根认两种布局：`main(repo=".")` 在工具仓里跑时 repo 已经是 `_rigcheck`，
     # 再拼一层会落到 `_rigcheck/_rigcheck/.gate_cache`（实测留下过这个空壳目录）。
     _base_root = repo if os.path.basename(os.path.abspath(repo)) == "_rigcheck" else os.path.join(repo, "_rigcheck")
     base = os.path.join(_base_root, ".gate_cache")
     os.makedirs(base, exist_ok=True)
-    key = hashlib.sha256(os.path.abspath(repo).encode()).hexdigest()[:10]
+    key = text_digest(os.path.abspath(repo), short=10)
     seen = os.path.join(base, f"path_gate_notice_{key}.seen")
     try:
         with open(os.path.join(base, "precommit_path_gate.log"), "a", encoding="utf-8") as f:

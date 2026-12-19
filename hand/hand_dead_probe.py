@@ -20,6 +20,7 @@ import bpy
 import numpy as np
 
 from rig import rig_health as rh
+from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh  # noqa: E402
 
 SD = os.environ.get("SIDE", "L")
 DISP = float(os.environ.get("DISP", 60.0)) / 1000.0
@@ -41,10 +42,8 @@ def base(n):
 def main():
     path = sys.argv[sys.argv.index("--") + 1]
     bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)],
-               key=lambda o: len(o.data.vertices))
+    rig = pick_largest_armature()
+    mesh = pick_largest_skinned_mesh(rig)
     killed = []
     for o in (rig,) + tuple(bpy.data.objects):
         ad = getattr(o, "animation_data", None)

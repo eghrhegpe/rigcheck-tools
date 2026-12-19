@@ -83,7 +83,7 @@ def _source_changed(man) -> bool:
     p = Path(src)
     if not p.exists():
         return False
-    return PM.sha256_of(p) != man["asset"]["source_sha256"]
+    return PM.sha256_file(p) != man["asset"]["source_sha256"]
 
 
 def _runs(faces):

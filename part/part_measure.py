@@ -294,7 +294,7 @@ def measure(obj, step_mm=5.0, waist_band=(0.50, 0.75), min_verts=30, sections_mm
             low = min(cands, key=lambda r: r["perimeter_mm"])
 
     return {
-        "asset": repo_rel(obj), "sha256": PM.sha256_of(obj), "faces": len(faces),
+        "asset": repo_rel(obj), "sha256": PM.sha256_file(obj), "faces": len(faces),
         "axis": {"up_axis": "xyz"[up_i],
                  "asymmetry": {k: round(asym[i], 3) for i, k in enumerate("xyz")},
                  "height_mm": round(h, 1)},

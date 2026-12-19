@@ -20,7 +20,6 @@
 from proc_io import append_jsonl, read_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 import argparse
-import hashlib
 import os
 import sys
 from datetime import datetime

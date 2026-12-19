@@ -32,6 +32,7 @@ from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS, 
 from mesh import mesh_topology as mt    # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
 from rigcheck_util import BAND_EDGES, BAND_NAMES  # noqa: E402  （身高带判据单源，docs/211）
+from proc_io import write_json  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -631,8 +632,7 @@ def main():
 
     if out:
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(results, f, ensure_ascii=False, indent=1)
+        write_json(out, results, indent=1)
         print(f"\njson → {out}")
     return 0
 

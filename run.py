@@ -374,7 +374,7 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
         hit = False
         for e in doc.get("entries", []):
             if e.get("file") == png.name:
-                e["sha"] = _S.file_sha(str(png), 16)
+                e["sha"] = sha16_file(str(png))
                 e["pix"] = _S.pixel_sha(str(png))
                 e["bytes"] = png.stat().st_size
                 hit = True
@@ -831,7 +831,7 @@ def cmd_bindchain(a) -> int:
         if sm != "auto":
             gate_args += ["--section-matrix", sm]
         gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
-        return subprocess.run(gate_args).returncode or static_rc
+        return run_capture(gate_args, inherit=True).returncode or static_rc
     return static_rc
 
 
@@ -903,7 +903,7 @@ def cmd_coverage_lian(a) -> int:
         args.append("--no-pose")
     if a.strict:
         args.append("--strict")
-    return subprocess.run(args).returncode
+    return run_capture(args, inherit=True).returncode
 
 
 def cmd_rebuild_lian(a) -> int:
@@ -1098,8 +1098,7 @@ def cmd_route(a) -> int:
     out = diagnose(doc, leaves=a.leaves)
     print("ROUTE " + _json.dumps(out, ensure_ascii=False))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
-            _json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(a.out, out, indent=1)
     return 2 if out["escalate"] else 0
 
 
@@ -2654,11 +2653,6 @@ def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
     return res.returncode, data, (res.stdout or "")
 
 
-def _sha16(path) -> str:
-    from rigcheck_util import sha256_of
-    return sha256_of(path, short=16) or ""
-
-
 def cmd_overlay(a) -> int:
     """设定图正视图 叠 模型正视图：轮廓对照 + 辅助读数（**不进闸门**，见 docs/127）"""
     if getattr(a, "outfit", "") and (a.check or a.all):
@@ -2692,9 +2686,9 @@ def cmd_overlay(a) -> int:
                     rows.append((ad.name, "读数损坏", str(jf)))
                     continue
                 why = []
-                if d.get("glb_sha256") and d["glb_sha256"] != _sha16(glb):
+                if d.get("glb_sha256") and d["glb_sha256"] != (sha256_of(glb, short=16) or ""):
                     why.append("交付件已换")
-                if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != _sha16(ref):
+                if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != (sha256_of(ref, short=16) or ""):
                     why.append("基准立绘已换")
                 if d.get("tool_version") and d["tool_version"] != cur_tool:
                     why.append(f"工具已变({d['tool_version']}→{cur_tool})，跨版本读数不可比")
@@ -2736,7 +2730,7 @@ def cmd_overlay(a) -> int:
                     last = [x for x in out.splitlines() if x.strip()][-1:] or ["（无输出）"]
                     skips.append((ad.name, f"拒出数/失败：{last[0][:70]}"))
                     continue
-                cur = _sha16(glb)
+                cur = sha256_of(glb, short=16) or ""
                 stale = bool(cur and data.get("glb_sha256") and cur != data["glb_sha256"])
                 rows.append({"asset": ad.name, "iou": data.get("iou"),
                              "torso_mean": data.get("torso_width_err_mean"),
@@ -3504,7 +3498,7 @@ def cmd_check(a) -> int:
         return 0
     out.parent.mkdir(parents=True, exist_ok=True)
     print(f"→ {' '.join(cmd)}", flush=True)
-    r = subprocess.run(cmd, cwd=str(HERE.parent))
+    r = run_capture(cmd, cwd=str(HERE.parent), inherit=True)
     if r.returncode == 0:
         print(f"√ {a.name}：读数 {out}" if out.exists() else f"⚠ {a.name} rc=0 但没有落读数：{out}")
     return r.returncode
@@ -4637,7 +4631,6 @@ def texstamp_block(blend: Path):
     为什么有（docs/811）：重建结果取决于「用哪套贴图」，而账里没有这个字段——
     同件有 2K/4K/8K 三套时，重建选哪套取决于目录名排序。记下来才能复现。
     """
-    import hashlib
     pick, _ = texlink_plan(blend)
     if pick is None:
         return None
@@ -5257,7 +5250,6 @@ def cmd_relink_stamp(a) -> int:
     从来没变过。
     """
     import datetime
-    import hashlib
     dist = ROOT / "rigcheck-dist"
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     same, diff, miss = 0, 0, 0

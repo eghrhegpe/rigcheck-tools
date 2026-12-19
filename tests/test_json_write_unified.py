@@ -75,9 +75,100 @@ def scan():
     return bad
 
 
+# ── 原子写唯一出口：除白名单外，活跃代码不许自己造 tmp + os.replace / tmp.replace()
+ATOMIC_ALLOW = {
+    "proc_io.py",                 # 唯一实现（_atomic_output / write_json / atomic_write_text）
+    "fsmemo.py",                  # 内存文件系统 monkeypatch 本体
+    "run.py",                     # shutil.copy2 二进制产物安装（保留权限/元数据）
+    "genintake.py",               # blender/FBX 转换器自己写出的 tmp 再接管
+    "glb/glb_to_obj.py",          # 外部导出器写 tmp，这里只做替换
+    "mesh/mesh_hygiene.py",       # bpy save_as_mainfile 写 tmp，非 Python 写盘
+    "hooks/bypass_log.py",        # mkstemp 占名额后 claim-rename，防并发抢名
+    "toollint.py",                # 文件搬迁（git mv / 移动），不是写盘
+}
+ATOMIC_EXCLUDE_FILES = {"gate_mutation_probe.py"}
+
+
+def scan_atomic_replace():
+    bad = []
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if (rel.startswith(EXCLUDE_PREFIXES) or rel in EXCLUDE_FILES
+                or rel in ATOMIC_ALLOW or rel in ATOMIC_EXCLUDE_FILES
+                or path.name.startswith("probe")):
+            continue
+        parts = set(rel.split("/")[:-1])
+        if parts & {"probes", "probe", "__pycache__", ".gate_cache"}:
+            continue
+        try:
+            src = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "replace" not in src:
+            continue
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            fn = node.func
+            recv = fn.value
+            if (fn.attr == "replace" and isinstance(recv, ast.Name)
+                    and recv.id in ("os", "_os")):
+                bad.append(f"{rel}:{node.lineno} os.replace(...) 自造原子替换（用 proc_io.write_json / atomic_write_text / atomic_write_bytes）")
+            elif (fn.attr == "replace" and isinstance(recv, ast.Name)
+                    and "tmp" in recv.id.lower()):
+                bad.append(f"{rel}:{node.lineno} {recv.id}.replace(...) 自造临时件替换")
+    return bad
+
+
+# ── json.dump 直写：活跃代码一律走 proc_io.write_json（唯一原子 JSON 落盘）
+JSON_DUMP_SKIP_DIRS = {"tests", "reports", "archive", "probes", "probe", "legacy", "papers",
+                       "b1probe", "__pycache__", ".gate_cache", "node_modules"}
+JSON_DUMP_ALLOW = {
+    "proc_io.py",            # write_json 唯一实现内部
+    "pose/pose_pair_delta.py",  # open("x") 独占创建语义：目标已存在必须报错，write_json 走 replace 会覆盖
+}
+
+
+def scan_json_dump_calls():
+    bad = []
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if (rel in JSON_DUMP_ALLOW or rel in EXCLUDE_FILES
+                or set(rel.split("/")[:-1]) & JSON_DUMP_SKIP_DIRS):
+            continue
+        try:
+            src = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if ".dump(" not in src:
+            continue
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        aliases = {"json"}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    if a.name == "json":
+                        aliases.add(a.asname or "json")
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "dump" and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in aliases):
+                bad.append(f"{rel}:{node.lineno} json.dump(...) 直写盘（用 proc_io.write_json）")
+    return bad
+
+
 bad = scan()
+bad += scan_atomic_replace()
+bad += scan_json_dump_calls()
 if bad:
     for line in bad:
         print("BAD", line)
     sys.exit(1)
-print("json write unified 0 处手写")
+print("json write unified 0 处手写；原子替换 0 处自造；json.dump 直写 0 处")

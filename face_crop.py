@@ -8,6 +8,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core import cli
+from paths_hash import sha16_file  # noqa: E402  文件摘要唯一实现
 import os, sys, json, math
 
 
@@ -108,16 +109,12 @@ def main():
         mask[y0:y1, x0:x1] |= ins
 
     face_px = int(mask.sum())
-    import hashlib
-    from riglib import sha256_file
-    def sha16(path):
-        return sha256_file(path, 16)   # 唯一实现：riglib.sha256_file
 
     res = {
         "tool": "face_crop.py",
         "rev": 1,
-        "src_sha": sha16(obj),
-        "tex_sha": sha16(tex),
+        "src_sha": sha16_file(obj),
+        "tex_sha": sha16_file(tex),
         "file": obj.split("/")[-1], "texture": tex.split("/")[-1], "tex_size": [TW, TH],
         "face_shells": sorted(face_shells), "face_shell_count": len(face_shells),
         "face_area3_share": round(sum(area[s] for s in face_shells)/tot, 5),

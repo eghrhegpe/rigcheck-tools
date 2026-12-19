@@ -5,7 +5,6 @@
   所以这个件只能用于 UV/贴图核对，不能直接替换绑定件；要落地绑定件还需按 vmapping 重映射权重。
 """
 import argparse
-import hashlib
 import json
 import os
 import sys

@@ -26,6 +26,8 @@ from mathutils.bvhtree import BVHTree
 
 import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # noqa: E402
+from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:
@@ -40,7 +42,7 @@ RENDER = "NO_RENDER" not in argv
 # ── 场景对象与权重掩码 ────────────────────────────────────────────────
 MESHES = [o for o in bpy.data.objects if o.type == "MESH"]
 obj = max(MESHES, key=lambda o: len(o.data.vertices))
-arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 for pb in arm.pose.bones:
     pb.rotation_mode = "XYZ"
 
@@ -223,6 +225,5 @@ for name, ops in POSES.items():
 
 reset_pose()
 res = {"gate_mm": GATE, "n_skirt_edges": int(len(E)), "n_leg_verts": len(LEG_IDS), "poses": rows}
-with open(os.path.join(OUT, "stress_pose.json"), "w", encoding="utf-8") as f:
-    json.dump(res, f, ensure_ascii=False, indent=1)
+write_json(os.path.join(OUT, "stress_pose.json"), res, indent=1)
 print("RESULT", json.dumps(res, ensure_ascii=False))

@@ -19,6 +19,7 @@ import numpy as np
 
 import skirt_proxy_coverage as C
 import skirt_mesh_proxy_eval as M
+from proc_io import write_json  # noqa: E402
 
 SCHEMA = "skirt_event_eval/1"
 TOL_MM = 10.0
@@ -118,8 +119,7 @@ def main(argv=None):
                           "不作为事件坐标"),
            "families": out,
            "production_integration": "NOT_APPROVED"}
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, ensure_ascii=False, indent=1)
+    write_json(a.out, doc, indent=1)
     print("EVENT_EVAL %s events=%d" % (a.out, len(events)))
     for name, r in out.items():
         print("  %-22s recall=%s miss=%s precision=%s(%s) sens=%s" % (

@@ -32,6 +32,7 @@ from rigcheck_util import argv_after_ddash  # noqa: E402
 import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
 import shot_framing as SF  # noqa: E402  纯计算取景/方向（不 import bpy，可单测）
 import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/判词/关键数/sha/rev/时间）
+from proc_io import write_json  # noqa: E402
 
 
 _AXIS_VEC = {"+X": (1.0, 0.0, 0.0), "-X": (-1.0, 0.0, 0.0),
@@ -295,8 +296,7 @@ def main():
                    "source": fsrc, "manual_override": fsrc == "manual_override",
                    "reason": manual[1] if manual and fsrc == "manual_override" else "",
                    "blender_axis": f"{front_dir[0]:+.0f}X {front_dir[1]:+.0f}Y".strip()}
-    with open(os.path.join(a.outdir, f"{stem}_facing.json"), "w", encoding="utf-8") as f:
-        json.dump(facing_side, f, ensure_ascii=False, indent=2)
+    write_json(os.path.join(a.outdir, f"{stem}_facing.json"), facing_side, indent=2)
 
     tags = []
     cams = {}
@@ -420,8 +420,7 @@ def main():
         "rig": rig,
     }
     side_path = os.path.join(a.outdir, "pose_sidecar.json")
-    with open(side_path, "w", encoding="utf-8") as f:
-        json.dump(sidecar, f, ensure_ascii=False, indent=1)
+    write_json(side_path, sidecar, indent=1)
     print("POSE_SIDECAR " + side_path)
     print(f"SHOTS_DONE {a.outdir}")
     return 0

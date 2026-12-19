@@ -15,7 +15,6 @@
 from pathlib import Path
 import argparse
 import ast
-import hashlib
 import io
 import json
 import os
@@ -27,6 +26,7 @@ from collections import Counter, defaultdict
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 # archive/ 是墓地（archive/dead_tools/<日期>/）：归档的件不该继续算进"盘上脚本数"，
 # 否则归档等于没减量。_archive 是历史口径，一并留着。
 SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "archive", "rigcheck-dist"}
@@ -166,7 +166,7 @@ def analyse(path):
                     if owner is None or m.lineno > owner.lineno:
                         owner = m
             sites.append((owner.name if owner else "<module>",
-                          hashlib.md5(re.sub(r"\s+", "", ast.unparse(owner)).encode()).hexdigest()[:8]
+                          text_digest(re.sub(r"\s+", "", ast.unparse(owner)), "md5", short=8)
                           if owner else "-"))
     info["bvh_sites"] = sites
     funcs = []

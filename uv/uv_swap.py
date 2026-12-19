@@ -32,6 +32,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import uv_seam_metrics
 
 import blender_path
+from proc_io import write_json  # noqa: E402
 DEFAULT_BLENDER = blender_path.find()
 BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")
 
@@ -124,8 +125,7 @@ def main(argv=None):
                 rep["target"]["charts"], rep["target"]["seam_len_mm"],
                 " ✓" if rep["verify_ok"] else " ✗")))
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        write_json(args.json, rep, indent=1)
     return 0 if rep.get("verify_ok", True) else 1
 
 

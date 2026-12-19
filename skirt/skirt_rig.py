@@ -34,6 +34,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
     Vector = None
 from rigcheck_util import parse_kv_argv
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 def sector_weights(angle_deg: float, chains: int = 8, k: int = 1) -> dict:
     """角度扇区权重。
@@ -255,7 +256,7 @@ def main() -> int:
         follow_front = follow_back = follow
     sector_k = int(o.get("sector-k", 1))
     part_name = o.get("part", "cloth_long")
-    arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+    arm = pick_largest_armature()
     # 件名既有 `cloth_long.001`（点分）也有 `cloth_long_L_01`（本仓 part_split 的 zone_侧_序号），
     # 两种都要认，否则本仓 428 件产物的裙件一个都匹配不上（2026-12-10 实测芭芭拉 SKIP）。
     # 件规格：`tripo_part_7,tripo_part_4@0.535`（@ 后面是 z 上界，只改这一带）

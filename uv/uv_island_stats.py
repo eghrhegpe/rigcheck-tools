@@ -1,4 +1,4 @@
-"""UV 岛面积分布读数：逐岛面积、Top-N 覆盖率、唯一覆盖率栅格、布局 PNG。
+"""UV 岛面积分布读数：逐 UV 岛面积、Top-N 覆盖率、唯一覆盖率栅格、布局 PNG。
 
 用法:
   python -I uv_island_stats.py <obj> [--png out.png] [--json out.json] [--res 2048]
