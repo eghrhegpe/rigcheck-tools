@@ -1540,6 +1540,14 @@ def apply(T):
         "purpose": "把 partmap 的角色/ID 选择写成源 blend 的 PSEL_* 顶点组（不拆件、不覆写源件）。",
     }
 
+    # ---- 2026-12-19 chain 族收口：补齐三个 CLI 的台账登记（此前只有 resolve/gap/prune/cov/gate）----
+    T["chain_scan"] = {"file": "chain/chain_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "骨链覆盖速报（CHAINSCAN JSON）：逐侧逐段 resolve/coverage 判词；拆分件汇总全部网格，toe 纳入"}
+    T["chain_parent_audit"] = {"file": "chain/chain_parent_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "挂件链父表逐位断言 + 骨骼响应矩阵（扰动链骨验参照后代响应/兄弟不串扰）"}
+    T["chain_bones"] = {"file": "chain/chain_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "挂件链建骨（两阶段/参照父表/空间转换）+ 分段刚性绑定与回读校验"}
+
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

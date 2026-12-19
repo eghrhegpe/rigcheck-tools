@@ -137,6 +137,8 @@ class ChainP1Blender(ChainBlenderBase):
             self.assertEqual(r["weights"]["1"].get("G03"), 1.0)
             self.assertEqual(r["weights"]["0"].get("pin_mask"), 0.5)
             self.assertNotIn("DEF-root", r["weights"]["0"])
+            self.assertNotIn("DEF-old", r["weights"]["0"])
+            self.assertNotIn("DEF-old", r["weights"]["1"])
 
 
 if __name__ == "__main__":

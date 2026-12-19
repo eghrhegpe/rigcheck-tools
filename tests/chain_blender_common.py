@@ -340,6 +340,7 @@ bpy.context.scene.collection.objects.link(arm)
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 b = ad.edit_bones.new('DEF-root'); b.head = (0, 0, 0); b.tail = (0, 0, 0.1)
+bo = ad.edit_bones.new('DEF-old'); bo.head = (0, 0, 0.2); bo.tail = (0, 0, 0.3)
 bpy.ops.object.mode_set(mode='OBJECT')
 me = bpy.data.meshes.new('Torpedo')
 # 网格对象再带位移：世界坐标 = 0.5 + local_x；两个顶点世界 (0.5,0,0.25) / (0.5,0,0.55)
@@ -349,6 +350,7 @@ ob.location = (0.3, 0.0, 0.0)
 ob.parent = arm
 m = ob.modifiers.new('Armature', 'ARMATURE'); m.object = arm
 ob.vertex_groups.new(name='DEF-root').add([0, 1], 1.0, 'REPLACE')
+ob.vertex_groups.new(name='DEF-old').add([0, 1], 0.35, 'REPLACE')
 ob.vertex_groups.new(name='pin_mask').add([0, 1], 0.5, 'REPLACE')
 bpy.ops.wm.save_as_mainfile(filepath=out)
 '''

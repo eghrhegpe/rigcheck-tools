@@ -66,3 +66,5 @@ _abh_*.py
 /skel.json
 /long_edge.json
 /sweep.json
+# gap_offset.py 默认输出名落在仓库根，别把试跑产物再提交进来
+/gap.blend

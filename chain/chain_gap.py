@@ -119,7 +119,7 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
             # 形态像长件但没有任何同侧腿骨落在 z 窗口/近邻阈值内 → 不是腿件（手臂/裙片等）
             excl("无腿链骨匹配（z %.3f~%.3f，距同侧腿骨均 > %.3fm）" % (zmin, zmax, far_lim))
             continue
-        order, W = CC.weight_matrix_of(o)
+        order, W = CC.weight_matrix_of(o, only=want)   # 只读本件需要的腿链组列，避免大件全组稠密矩阵
         have = {n: float(W[:, j].mean()) for j, n in enumerate(order)}
         miss = [n for n in want if have.get(n, 0.0) < 0.01]
         rows.append({"part": o.name, "side": side, "z": [round(zmin, 3), round(zmax, 3)],

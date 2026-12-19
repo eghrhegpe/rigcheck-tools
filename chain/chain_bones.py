@@ -114,9 +114,13 @@ def bind_part(ob, arm, made, REF, bind_names, expect=0):
         raise SystemExit("CHAIN-BIND 绑定骨不在本次 --chain 新建骨里：%s" % ",".join(unknown))
     if not bind_names:
         raise SystemExit("CHAIN-BIND 没有可用的分段骨（--bind-bones 为空且本次未建骨）")
-    dup = sorted({n for n in bind_names if bind_names.count(n) > 1})
+    seen_bind, dup = set(), set()
+    for n in bind_names:
+        if n in seen_bind:
+            dup.add(n)
+        seen_bind.add(n)
     if dup:
-        raise SystemExit("CHAIN-BIND 绑定骨重复：%s" % ",".join(dup))
+        raise SystemExit("CHAIN-BIND 绑定骨重复：%s" % ",".join(sorted(dup)))
     inv = np.array(arm.matrix_world.inverted(), dtype=np.float64)
     def _local(p):
         return inv[:3, :3] @ np.asarray(p, dtype=np.float64) + inv[:3, 3]
@@ -130,46 +134,39 @@ def bind_part(ob, arm, made, REF, bind_names, expect=0):
     nv = len(P)
     best = (np.argmin(np.stack([CC.seg_project(P, h, t)[0] for _n, h, t in segs], axis=1), axis=1)
             if nv else np.zeros(0, dtype=int))
-    seg_names_arr = np.array([s[0] for s in segs], dtype=object)
-    assigned = [str(x) for x in seg_names_arr[best]] if nv else []
-    counts = {}
-    for k, (n, _h, _t) in enumerate(segs):
-        idx = np.nonzero(best == k)[0].tolist()
-        counts[n] = len(idx)
-        if idx:
-            groups[n].add(idx, 1.0, 'REPLACE')
-    # 只清形变骨旧权重：按顶点组一次性批量 remove（非形变组如 pin_mask / 遮罩不碰）
+    seg_names = [s[0] for s in segs]
+    cnt = np.bincount(best, minlength=len(segs)) if nv else np.zeros(len(segs), dtype=int)
+    counts = {n: int(cnt[k]) for k, n in enumerate(seg_names)}
+    for k, n in enumerate(seg_names):
+        if counts[n]:
+            groups[n].add(np.nonzero(best == k)[0].tolist(), 1.0, 'REPLACE')
+    # 权重矩阵一次读全（只读形变组 + 本次绑定组），清理与回读校验都走 numpy，避免逐顶点 bpy 调用
+    from core.weight import weight_matrix
+    gi_map = {g.name: g.index for g in ob.vertex_groups
+              if g.name in deform_arm or g.name in groups}
     keep = set(made)
-    clear_idx = {}
-    for vi in range(nv):
-        for g in ob.data.vertices[vi].groups:
-            name = ob.vertex_groups[g.group].name
-            if name not in keep and g.weight > 0 and name in deform_arm:
-                clear_idx.setdefault(name, []).append(vi)
-    for name, idx in clear_idx.items():
-        vg = ob.vertex_groups.get(name)
-        if vg is not None:
-            vg.remove(idx)
+    _order, W = weight_matrix(ob.data, gi_map)
+    col = {n: j for j, n in enumerate(_order)}
+    for n, j in col.items():
+        if n in keep or n not in deform_arm:
+            continue
+        idx = np.nonzero(W[:, j] > 0)[0]
+        if len(idx):
+            vg = ob.vertex_groups.get(n)
+            if vg is not None:
+                vg.remove(idx.tolist())
     print("CHAIN seg counts=%s" % sorted(counts.items(), key=lambda kv: kv[1]))
-    bad_w, bad_left, bad_near = [], [], []
-    for vi in range(nv):
-        v = ob.data.vertices[vi]
-        seg_sum, left, got = 0.0, [], []
-        for g in v.groups:
-            nm = ob.vertex_groups[g.group].name
-            if nm in groups:
-                seg_sum += g.weight
-                if g.weight > 0:
-                    got.append(nm)
-            elif g.weight > 0 and nm in deform_arm:
-                left.append(nm)
-        if abs(seg_sum - 1.0) > 1e-4:
-            bad_w.append(vi)
-        if left:
-            bad_left.append((vi, left))
-        if got != [assigned[vi]]:
-            bad_near.append(vi)
-    if bad_w or bad_left or bad_near:
+    _order, W = weight_matrix(ob.data, gi_map)       # 清理后回读实际落盘状态再验
+    col = {n: j for j, n in enumerate(_order)}
+    segW = W[:, [col[n] for n in seg_names]]
+    bad_w = np.nonzero(np.abs(segW.sum(axis=1) - 1.0) > 1e-4)[0]
+    other_cols = [j for n, j in col.items() if n in deform_arm and n not in groups]
+    bad_left = (np.nonzero(np.any(W[:, other_cols] > 0, axis=1))[0]
+                if other_cols else np.zeros(0, dtype=int))
+    nz = (segW > 0).sum(axis=1)
+    owner = np.argmax(segW, axis=1)
+    bad_near = np.nonzero((nz != 1) | (owner != best))[0]
+    if len(bad_w) or len(bad_left) or len(bad_near):
         raise SystemExit("CHAIN-BIND-VERIFY 绑定回读校验失败：权重和异常 %d 顶点 / 残留形变权重 %d / 归属非最近 %d"
                          % (len(bad_w), len(bad_left), len(bad_near)))
     if expect:
