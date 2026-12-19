@@ -66,7 +66,7 @@ def probe(blend, tmpdir, tag, extra=()):
 
 def topo_gate(blend):
     """拓扑准入（第 49 块校准 + 第 50 块接闸）：臂-裙同壳边密度分档。"""
-    txt = sh("topo_gate.py", blend)
+    txt = sh("mesh/mesh_topo_gate.py", blend)
     for line in txt.splitlines():
         if line.startswith("TOPOGATE "):
             return json.loads(line[len("TOPOGATE "):])

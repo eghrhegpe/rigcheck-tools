@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""topo_gate.py — 白模拓扑准入（第 49 块校准后的口径）
+"""mesh_topo_gate.py — 白模拓扑准入（第 49 块校准后的口径）
 
 判据只有一条设阈：**臂-裙同壳边密度**（臂/手顶点与腿/裙顶点直接相邻的同壳边数 / 千顶点）。
 阈值来自全库 14 件 + 1 件人工作者参照的分布，不是从单件搬：
@@ -23,6 +23,7 @@ KNOWN_LIMIT 台账：known_limits.json，按 blend 文件名登记已判决件�
 已判决件再红一次会把闸变成噪声（第 45 块「6 红压到 2 红」的同一精神）。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
 from paths_hash import md5_of  # noqa: E402
@@ -34,7 +35,7 @@ import os
 from pathlib import Path
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 REGISTRY = HERE / "known_limits.json"
 
 RED_DENS, RED_EDGES = 10.0, 100

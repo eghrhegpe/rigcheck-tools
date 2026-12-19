@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""backface_probe.py — 用「可见性」独立判外露面的朝向（不碰邻域、不碰 Jacobian）
+"""mesh_backface_probe.py — 用「可见性」独立判外露面的朝向（不碰邻域、不碰 Jacobian）
 
 ## 为什么还要一把尺
 
@@ -21,7 +21,7 @@
 
 ## 用法
 
-    blender -b --factory-startup -P _rigcheck/backface_probe.py -- \
+    blender -b --factory-startup -P _rigcheck/mesh/mesh_backface_probe.py -- \
         --src x.obj --outdir D --tag v4 [--dirs 12] [--codes codes.json] [--render]
 
 `--codes` 给 `orient_audit` 的 face_codes（V/I/J/U 字符串），用来分组统计。
@@ -37,8 +37,10 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_ROOT = os.path.dirname(_HERE)
+for _p in (_ROOT, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from proc_io import read_json, write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv

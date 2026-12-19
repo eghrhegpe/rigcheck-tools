@@ -1,6 +1,6 @@
 """形状保真门：补上"数字绿、图不绿"的两类漏检。
 
-用法：blender -b --factory-startup -P shape_gate.py -- <w.blend> [--json out.json]
+用法：blender -b --factory-startup -P mesh/mesh_shape_gate.py -- <w.blend> [--json out.json]
 
 A 覆盖率：几何定义的臂包络（肩点外侧 + 肩带高度）里，位移 < 1mm 的顶点按 part 计数。
            抓到"该动的没动"（实测莲：披在袖上的头发 part_0 2597 顶点 0 位移）。
@@ -8,6 +8,7 @@ B 刚体残差：臂区各件相对"绕自己主骨 head 整体旋转"的偏差 
            抓到"动了但被剪坏"（实测莲中袖 p95 17.9 / max 33.6；DQ 无改善 18.5）。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
@@ -15,6 +16,7 @@ from rigcheck_util import write_json  # noqa: E402
 import riglib
 import bpy, sys, os, json, math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Quaternion

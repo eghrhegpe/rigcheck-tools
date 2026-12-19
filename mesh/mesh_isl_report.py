@@ -4,6 +4,7 @@ import bpy, sys, json
 from collections import defaultdict
 import numpy as np
 import os as _o
+sys.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
 sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402

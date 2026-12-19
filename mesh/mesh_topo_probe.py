@@ -1,4 +1,5 @@
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, bmesh, sys, json, numpy as np
 from core.eval import rest_world_array  # noqa: E402

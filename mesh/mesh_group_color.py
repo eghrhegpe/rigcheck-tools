@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""group_color.py — 把按壳清单切出的组 OBJ 逐组涂纯色，渲四视图（P6 目检件）。
+"""mesh_group_color.py — 把按壳清单切出的组 OBJ 逐组涂纯色，渲四视图（P6 目检件）。
 
-    blender -b --factory-startup -P _rigcheck/group_color.py -- \
+    blender -b --factory-startup -P _rigcheck/mesh/mesh_group_color.py -- \
         --dir _rigcheck/.work/trials/t3_shells/fanai_私服 --outdir .../group_color \
         --tag fanai_groups [--views front,back,right,q34] [--res 1024x1024] [--facing +X]
 
@@ -19,6 +19,7 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import static_bbox as mesh_bbox  # noqa: E402
 

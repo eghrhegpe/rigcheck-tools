@@ -611,7 +611,7 @@ def apply(T):
     T["side_audit"] = {"file": "side_audit.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "左右标注审计：每根 DEF 骨的命名侧 vs 顶点实际所在侧，抓 L/R 写反"}
 
-    T["isl_report"] = {"file": "isl_report.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["isl_report"] = {"file": "mesh/mesh_isl_report.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "连通块画像：每岛顶点数/bbox/优势骨分布，判断哪些岛是没有骨链的裸壳"}
 
     T["edge_weights"] = {"file": "weight/weight_edge_weights.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -626,7 +626,7 @@ def apply(T):
     T["tex_render_blender"] = {"file": "tex/tex_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "贴图正交全身 + 头部特写渲染，目视判定贴图挂载与 UV 对齐"}
 
-    T["export_obj_solid"] = {"file": "export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["export_obj_solid"] = {"file": "mesh/mesh_export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "开放壳实心化：补洞 → 统一法线 → 体素重网格，导出可做布尔/体素流程的实心件"}
 
     T["fix_obj_yup"] = {"file": "fix_obj_yup.py", "runner": "python", "digest": None, "entry": None,
@@ -677,10 +677,10 @@ def apply(T):
     T["lbs_field"] = {"file": "weight/weight_lbs_field.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "手工 LBS 位移场（不依赖 pose 求值），定位 pose.bones.matrix 被约束覆盖时的替代量具"}
 
-    T["topo_gate"] = {"file": "topo_gate.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["topo_gate"] = {"file": "mesh/mesh_topo_gate.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "白模拓扑准入：臂-裙同壳边密度阈值（全库 14 件分布定阈，不搬单件）"}
 
-    T["topo_probe"] = {"file": "topo_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["topo_probe"] = {"file": "mesh/mesh_topo_probe.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "拓扑探针：臂-裙同壳边计数与分布原始读数（供 topo_gate 定阈）"}
 
     T["vis_strain"] = {"file": "pose/pose_vis_strain.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1045,7 +1045,7 @@ def apply(T):
     T["frame_heat"] = {"file": "pose/pose_frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "指定动作帧的「边长伸长」热力证据图（逐顶点色 = 相邻边最大伸长 mm）"}
 
-    T["group_color"] = {"file": "group_color.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["group_color"] = {"file": "mesh/mesh_group_color.py", "runner": "blender_script", "digest": None, "entry": None,
                            "purpose": "把按壳清单切出的组 OBJ 逐组涂纯色，渲四视图（P6 目检件）。"}
 
     T["leg_probe"] = {"file": "rig/rig_leg_probe.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1449,7 +1449,7 @@ def apply(T):
         "purpose": "AO 条件扫描：UV 展开一次后换 AO 距离/面组重烘，逐面在 UV 三角形内取 3 内点采 AO（不栅格化）；AO 距离必须走 AO 节点 Distance（world.light_settings.distance 对 Cycles 烘焙无效，实测 md5 相同）；--flip 给翻面副本出前后对照",
     }
     T["backface_probe"] = {
-        "file": "backface_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_backface_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "可见性判外露面朝向（唯一不依赖邻域/角点的判据）：8 方向射线，第一个命中面=外露面，dot(n,-d)>0 记「外露却背面」按面积加权；--render 出开/关背面剔除四视图做像素对比；--pair 沿±法向找最近面判双层配对（只证「贴着东西」，不证是什么）；机位按包围盒定轴（最长=身高/次长=臂展/最短=厚度，面朝+厚度轴）+显式上方向矩阵，alpha 当剪影",
     }
     T["bake_probe"] = {
@@ -1492,7 +1492,7 @@ def apply(T):
                    "碰非流形边的面判 UNVERIFIED。退出码不表 pass/fail",
     }
     T["normal_path_probe"] = {
-        "file": "normal_path_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_normal_path_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "T21-b 法线路径归因：A原/Ap对照组(钉自己法线)/B翻绕序+重算法线/Bp翻绕序+钉旧法线 四个体，量顶点法线夹角 p50/p95/max 与平滑着色像素差；--cull 切双面/单面口径（双面会把背面法线翻回来，只测单口径会误判「翻不翻都行」）",
     }
     T["orient_audit"] = {
@@ -1565,6 +1565,8 @@ def apply(T):
         "purpose": "锁骨角度分配实验：中袖刚体残差、袖根缝宽、躯干位移与最大边拉伸对比"}
     T["rig_puff_lab"] = {"file": "rig/rig_puff_lab.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "中袖塌陷对照实验：baseline / 保体积(DQ) / 刚性权重逐变体读数"}
+    T["mesh_shape_gate"] = {"file": "mesh/mesh_shape_gate.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "形状保真门：臂包络覆盖率（该动的没动）与刚体残差（动了但剪坏）"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

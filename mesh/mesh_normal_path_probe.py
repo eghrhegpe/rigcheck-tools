@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""normal_path_probe.py — T21-b：面绕序翻转对「法线路径」的影响（三种操作分开归因）
+"""mesh_normal_path_probe.py — T21-b：面绕序翻转对「法线路径」的影响（三种操作分开归因）
 
 ## 为什么单独做这一条
 
@@ -25,7 +25,7 @@
 
 ## 用法
 
-    blender -b --factory-startup -P _rigcheck/normal_path_probe.py -- \
+    blender -b --factory-startup -P _rigcheck/mesh/mesh_normal_path_probe.py -- \
         --src v4.obj --flip v4_flip.obj --outdir D --tag v4b [--render 1]
 
 `--flip` 必须与 `--src` 顶点顺序一致、只改面绕序。
@@ -42,8 +42,10 @@ VIEW_NAMES = ("front", "back", "left", "right")
 CULL = ["0"]       # 背面剔除开关（--cull 1 时开；双面着色会翻转背面法线，两种口径必须分开量）
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_ROOT = os.path.dirname(_HERE)
+for _p in (_ROOT, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from proc_io import write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv
