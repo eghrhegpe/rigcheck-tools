@@ -203,6 +203,70 @@ def clip_area(t1, t2):
     return 0.5 * abs(s)
 
 
+def clip_prep(t2):
+    """预计算 clip_area_pre 所需的 t2 原点平移、三条边向量与半平面符号（同一 t2 被多对裁剪时复用）。
+
+    与 clip_area 内部对 a2 的构造及 side 公式逐运算一致，只把与 t1 无关的部分提到循环外。
+    """
+    ox, oy = t2[0], t2[1]
+    x1, y1 = t2[2] - ox, t2[3] - oy
+    x2, y2 = t2[4] - ox, t2[5] - oy
+    s0 = x1 * y2 - y1 * x2
+    qpx = x2 - x1; qpy = y2 - y1
+    s1 = qpx * (-y1) - qpy * (-x1)
+    qpx2 = -x2; qpy2 = -y2
+    s2 = qpx2 * (y1 - y2) - qpy2 * (x1 - x2)
+    return (ox, oy, ((0.0, 0.0, x1, y1, s0),
+                     (x1, y1, qpx, qpy, s1),
+                     (x2, y2, qpx2, qpy2, s2)))
+
+
+def clip_area_pre(t1, pre):
+    """clip_area 的预计算版本：输入 clip_prep(t2) 的结果，逐值与 clip_area(t1, t2) 相同。"""
+    ox, oy = pre[0], pre[1]
+    poly = [(t1[0] - ox, t1[1] - oy), (t1[2] - ox, t1[3] - oy), (t1[4] - ox, t1[5] - oy)]
+    for px, py, qpx, qpy, side in pre[2]:
+        if side == 0.0:
+            continue
+        newp = []
+        n = len(poly)
+        for i in range(n):
+            a = poly[i]
+            ax = a[0]; ay = a[1]
+            b = poly[i + 1] if i + 1 < n else poly[0]
+            bx = b[0]; by = b[1]
+            da = qpx * (ay - py) - qpy * (ax - px)
+            db = qpx * (by - py) - qpy * (bx - px)
+            if da * side >= 0.0:
+                newp.append(a)
+                if db * side < 0.0:
+                    ex = bx - ax; ey = by - ay
+                    den = qpx * ey - qpy * ex
+                    if den == 0.0:
+                        newp.append(b)
+                    else:
+                        tt = ((ax - px) * ey - (ay - py) * ex) / den
+                        newp.append((px + tt * qpx, py + tt * qpy))
+            elif db * side >= 0.0:
+                ex = bx - ax; ey = by - ay
+                den = qpx * ey - qpy * ex
+                if den == 0.0:
+                    newp.append(b)
+                else:
+                    tt = ((ax - px) * ey - (ay - py) * ex) / den
+                    newp.append((px + tt * qpx, py + tt * qpy))
+        poly = newp
+        if not poly:
+            return 0.0
+    s = 0.0
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[i + 1] if i + 1 < n else poly[0]
+        s += x1 * y2 - x2 * y1
+    return 0.5 * abs(s)
+
+
 def aabb_candidate_pairs(data, tol=1e-9):
     """同材质 AABB 候选对（x sweep-line + y 粗筛），逐对产出 (i, j)。
 

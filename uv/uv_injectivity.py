@@ -172,7 +172,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     n = len(tris)
     if n < 2:
         return [], 0.0, collections.Counter()
-    from uv_overlap import clip_area
+    from uv_overlap import clip_area_pre, clip_prep
     faces_l = [int(t['face']) for t in tris]
     # 预取扁平坐标并直接用 Python float 算 bbox/|area2|（省掉 51k 次 numpy _aabb/_tri_area2 小数组调用）
     flat_l = []
@@ -195,6 +195,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
         area2.append((f[2] - f[0]) * (f[5] - f[1]) - (f[3] - f[1]) * (f[4] - f[0]))
     eligible = [0.5 * abs(a2) > area_tol for a2 in area2]
     sat_l = [_sat_axes(f) if eligible[i] else None for i, f in enumerate(flat_l)]
+    x1s = [b[1] for b in boxes]
     order = sorted([i for i in range(n) if eligible[i]],
                    key=lambda i: (boxes[i][0], boxes[i][2], i))
     active = []
@@ -279,8 +280,9 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
             cand_iter = cands
         else:
             # drop boxes with maxx < x0 - eps
-            active = [j for j in active if boxes[j][1] >= x0 - eps]
+            active = [j for j in active if x1s[j] >= x0 - eps]
             cand_iter = active
+        clip_pre_i = None
         for jr in cand_iter:
             j = order[jr] if grid_ok else jr
             bx0, bx1, by0, by1 = boxes[j]
@@ -320,7 +322,9 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
                     break
             if separated:
                 continue
-            ar = float(clip_area(fj, fi))
+            if clip_pre_i is None:
+                clip_pre_i = clip_prep(fi)
+            ar = float(clip_area_pre(fj, clip_pre_i))
             if ar <= area_tol:
                 continue
             pairs.append((j, i, ar))

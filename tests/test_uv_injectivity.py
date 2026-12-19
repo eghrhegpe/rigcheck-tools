@@ -227,7 +227,27 @@ def t_find_overlaps_grid_widephase_matches_bruteforce():
         dense.append(dict(face=k, pts=pts))
     check(dense, 'dense-fallback')
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce]
+def t_clip_area_pre_matches_clip_area():
+    # clip_prep/clip_area_pre 与 clip_area 必须逐值相同（供 find_overlaps 复用同一 t2 预计算）
+    from uv_overlap import clip_area, clip_prep, clip_area_pre
+    rng = np.random.default_rng(23)
+    def flat(t):
+        return tuple(float(x) for x in t.reshape(-1))
+    for _ in range(300):
+        a = rng.uniform(-1, 1, size=(3, 2))
+        b = rng.uniform(-1, 1, size=(3, 2))
+        if rng.random() < 0.3:
+            b = a + rng.uniform(-0.2, 0.2, size=(3, 2))
+        fa, fb = flat(a), flat(b)
+        assert clip_area(fa, fb) == clip_area_pre(fa, clip_prep(fb)), (fa, fb)
+    # 退化边（side==0）与非有限小面积也走同一路径
+    for a, b in [((0., 0., 1., 0., 0., 1.), (0., 0., 1., 0., 0., 1.)),
+                 ((0., 0., 1., 0., 0., 1.), (0., 0., 2., 0., 0., 2.)),
+                 ((0., 0., 1., 0., 0., 1.), (0.5, 0., 1.5, 0., 0.5, 1.))]:
+        assert clip_area(a, b) == clip_area_pre(a, clip_prep(b))
+    print('OK clip_area_pre_matches_clip_area')
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce,t_clip_area_pre_matches_clip_area]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))
