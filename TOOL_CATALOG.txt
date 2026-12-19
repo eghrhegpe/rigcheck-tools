@@ -959,6 +959,7 @@ uv/uv_chart_merge.py
 uv/uv_chart_shape.py
 uv/uv_conncomp_probe.py
 uv/uv_cut_relocation.py
+uv/uv_defect_probe.py
 uv/uv_diag_viz.py
 uv/uv_disk_param.py
 uv/uv_fill_audit.py
@@ -976,6 +977,7 @@ uv/uv_island_stats.py
 uv/uv_layout_png.py
 uv/uv_ledger_probe.py
 uv/uv_legalize.py
+uv/uv_local_rewrap.py
 uv/uv_merge_engine.py
 uv/uv_micro_absorb.py
 uv/uv_minimal_repair.py
@@ -986,6 +988,7 @@ uv/uv_policy.py
 uv/uv_probe.py
 uv/uv_raster_coverage.py
 uv/uv_regen.py
+uv/uv_reuse_metrics.py
 uv/uv_seam_atlas.py
 uv/uv_seam_metrics.py
 uv/uv_semantic_check.py
@@ -1006,6 +1009,7 @@ uv/uv_tex_check.py
 uv/uv_texel_metrics.py
 uv/uv_topology.py
 uv/uv_transfer.py
+uv/uv_transfer_surface.py
 uv/uv_verdict.py
 uv/uv_weld_pack.py
 uv/uv_weld_view.py

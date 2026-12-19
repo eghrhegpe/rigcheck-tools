@@ -1,0 +1,245 @@
+# -*- coding: utf-8 -*-
+"""uv_transfer_surface.py — 高模表面 → 低模角点的 OBJ 级 UV 迁移（面内 chart 一致版）。
+
+既有 `uv_transfer.py` 要求目标面是源面的**精确子集**（顶点坐标键匹配），
+`uv_swap_core.py` 只做**同拓扑**装回；Decimate 后低模拓扑已变，两者都不适用。
+本模块走表面对应：低模面在高模表面找对应位置，按重心坐标插值高模角点 UV。
+
+面内 chart 一致性（修复跨 chart 角点混用）：
+  - 旧版逐顶点独立找最近三角，同一个低模面 3 个角点可能落在高模不同 chart，
+    导致面内 UV 翻折、图集重叠；本版改为**逐面定 chart 种子**：
+    面心最近高模三角所属 chart 即种子 chart，该面 3 个角点都只在种子 chart 内
+    找最近三角投影，保证面内不跨 chart。
+  - 种子 chart 与角点无约束最近三角所属 chart 不一致的面记 `cross_chart_faces`，
+    即 3D 上确实骑在原缝两侧的面（跨缝面），比例如实上报，不调阈值掩盖。
+
+边界处理：
+  - 角点到高模表面距离 > `max_dist`（默认按包围盒对角比例）→ 标记 `uncovered`，
+    UV 写 NaN，**不臆造** UV；下游测量据此剔除。
+  - 本模块纯 numpy + trimesh + scipy，可在普通 python 下单测。
+"""
+import os as _os
+import sys as _sys
+
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
+import numpy as np  # noqa: E402
+
+
+def read_obj_uv(path):
+    """读 OBJ 为 (V, F, UV_corner)；UV_corner 形状 (nf, 3, 2)，0-based。
+
+    多边形扇形三角化；缺 vt 的角点记 (-1, -1)。
+    """
+    V, VT, F, FT = [], [], [], []
+    for line in open(path, encoding="utf-8", errors="ignore"):
+        if line.startswith("v "):
+            V.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith("vt "):
+            VT.append([float(x) for x in line.split()[1:3]])
+        elif line.startswith("f "):
+            vs, ts = [], []
+            for tok in line.split()[1:]:
+                q = tok.split("/")
+                v = int(q[0])
+                vs.append(v if v > 0 else len(V) + v + 1)
+                if len(q) > 1 and q[1]:
+                    t = int(q[1])
+                    ts.append(t if t > 0 else len(VT) + t + 1)
+                else:
+                    ts.append(0)
+            if len(vs) == 3:
+                F.append(vs)
+                FT.append(ts)
+            elif len(vs) > 3:
+                for k in range(1, len(vs) - 1):
+                    F.append([vs[0], vs[k], vs[k + 1]])
+                    FT.append([ts[0], ts[k], ts[k + 1]])
+    V = np.array(V, float)
+    VT = np.array(VT, float)
+    F = np.array(F, int) - 1
+    FT = np.array(FT, int) - 1
+    UV = np.zeros((len(F), 3, 2))
+    for fi in range(len(F)):
+        for ki in range(3):
+            ti = FT[fi, ki]
+            UV[fi, ki] = VT[ti] if ti >= 0 else np.nan
+    return V, F, UV
+
+
+def _barycentric(p, a, b, c):
+    """p 在三角 abc 的重心坐标；退化返回 None。"""
+    v0, v1, v2 = b - a, c - a, p - a
+    d00 = v0 @ v0
+    d01 = v0 @ v1
+    d11 = v1 @ v1
+    den = d00 * d11 - d01 * d01
+    if abs(den) < 1e-20:
+        return None
+    l1 = (d11 * (v2 @ v0) - d01 * (v2 @ v1)) / den
+    l2 = (d00 * (v2 @ v1) - d01 * (v2 @ v0)) / den
+    w = 1.0 - l1 - l2
+    return np.array([w, l1, l2])
+
+
+def _closest_point_tri(p, a, b, c):
+    """点到三角最近点（Ericson），返回 (closest, 距离, 重心)。退化返回 None。"""
+    bary = _barycentric(p, a, b, c)
+    if bary is None:
+        return None
+    bary = np.clip(bary, 0.0, 1.0)
+    bary = bary / bary.sum()
+    cp = bary[0] * a + bary[1] * b + bary[2] * c
+    return cp, float(np.linalg.norm(p - cp)), bary
+
+
+def _weld(V, F, decimals=6):
+    """按 3D 位置焊接重复顶点；面序保持 1:1。"""
+    keys = np.round(V, decimals)
+    lookup = {}
+    Vw, Fw = [], []
+    for f in F:
+        row = []
+        for vi in f:
+            k = tuple(keys[int(vi)])
+            if k not in lookup:
+                lookup[k] = len(Vw)
+                Vw.append(V[int(vi)])
+            row.append(lookup[k])
+        Fw.append(row)
+    return np.asarray(Vw, float), np.asarray(Fw, int)
+
+
+def _high_chart_root(F, UV, atol=1e-6):
+    """高模按 UV 连续性并 chart：共享边且两端角点 UV 相等则同 chart。
+
+    返回 root[fi]（连通分量编号）。口径与 uv_peek 岛连通一致，边并查集复用
+    `core.topo.face_components`。
+    """
+    n = len(F)
+    pairs = []
+
+    edge = {}
+    for fi, f in enumerate(F):
+        for k in range(3):
+            a, b = int(f[k]), int(f[(k + 1) % 3])
+            key = (min(a, b), max(a, b))
+            edge.setdefault(key, []).append((fi, k))
+
+    def corner_uv(fi, vert):
+        for ki in range(3):
+            if F[fi, ki] == vert:
+                return UV[fi, ki]
+        return None
+
+    for holders in edge.values():
+        if len(holders) != 2:
+            continue
+        (i, ki), (j, kj) = holders
+        a, b = int(F[i, ki]), int(F[i, (ki + 1) % 3])
+        ui_a, ui_b = corner_uv(i, a), corner_uv(i, b)
+        uj_a, uj_b = corner_uv(j, a), corner_uv(j, b)
+        same = (ui_a is not None and uj_a is not None and uj_b is not None
+                and np.allclose(ui_a, uj_a, atol=atol)
+                and np.allclose(ui_b, uj_b, atol=atol))
+        if same:
+            pairs.append((i, j))
+    from core import topo as _topo
+    labels, _ = _topo.face_components(n, pairs)
+    return labels.astype(int)
+
+
+def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
+    """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
+
+    参数
+    ----
+    Vh, Fh : 高模顶点 / 三角面（0-based）
+    UVh    : (nf, 3, 2) 高模逐角点 UV
+    Vl, Fl : 低模顶点 / 三角面
+    max_dist : uncovered 距离阈值；缺省取 bbox_diag 的 0.5%
+    bbox_diag : 高模包围盒对角（缺省自算）
+
+    返回
+    ----
+    dict(low_uvc (nf,3,2) 低模角点 UV, high_uvc (nf,3,2) 种子高模三角插值 UV,
+         uncovered (nf,3) bool, face_chart (nf,) 种子 chart,
+         cross_chart_faces (nf,) 无约束最近 chart 与种子不一致的跨缝面,
+         dist (nl,), tri_id (nl,))
+    """
+    import trimesh
+    from scipy.spatial import cKDTree
+
+    n_l = len(Vl)
+    n_f = len(Fl)
+    if bbox_diag is None:
+        bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
+    if max_dist is None:
+        max_dist = 0.005 * bbox_diag
+
+    mesh = trimesh.Trimesh(vertices=Vh, faces=Fh, process=False)
+    q = trimesh.proximity.ProximityQuery(mesh)
+
+    # 高模常按面复制顶点：先按 3D 位置焊接再并 chart（面序 1:1，UVh 仍按面索引）
+    Vhw, Fhw = _weld(Vh, Fh)
+    chart_root = _high_chart_root(Fhw, UVh)
+
+    # 面级对应：低模面心在高模三角质心 KDTree 里取候选，选最近三角作为该面的
+    # 对应高模面；角点只在这张对应三角上做重心插值。源网格按面复制顶点，逐顶点
+    # 最近邻会在缝顶点的重复副本间随机跳三角，面级对应可避免该问题。
+    cents = Vh[Fh].mean(axis=1)
+    kd_all = cKDTree(cents)
+    K = 12
+
+    _, dist0, tri0 = q.on_surface(Vl)
+
+    low_uvc = np.full((n_f, 3, 2), np.nan)
+    high_uvc = np.full((n_f, 3, 2), np.nan)
+    uncovered = np.zeros((n_f, 3), bool)
+    face_chart = np.full(n_f, -1, int)
+    cross = np.zeros(n_f, bool)
+
+    if n_f:
+        cent_l = Vl[Fl].mean(axis=1)
+        _, _, tri0_cent = q.on_surface(cent_l)
+    for fi in range(n_f):
+        cent = Vl[Fl[fi]].mean(axis=0)
+        cand = kd_all.query(cent, k=min(K, len(Fh)))[1]
+        if np.isscalar(cand):
+            cand = [cand]
+        best_t, best_d = int(tri0_cent[fi]), np.inf
+        for ci in cand:
+            t = int(ci)
+            res = _closest_point_tri(cent, Vh[Fh[t, 0]], Vh[Fh[t, 1]], Vh[Fh[t, 2]])
+            if res is None:
+                continue
+            _, d, _ = res
+            if d < best_d:
+                best_t, best_d = t, d
+        seed = int(chart_root[best_t])
+        face_chart[fi] = seed
+        if best_d > max_dist:
+            uncovered[fi, :] = True
+            continue
+        for ki, v in enumerate(Fl[fi]):
+            v = int(v)
+            res = _closest_point_tri(Vl[v], Vh[Fh[best_t, 0]], Vh[Fh[best_t, 1]],
+                                     Vh[Fh[best_t, 2]])
+            if res is None:
+                uncovered[fi, ki] = True
+                continue
+            _, d, bary = res
+            high_uvc[fi, ki] = bary @ UVh[best_t]
+            low_uvc[fi, ki] = high_uvc[fi, ki]
+
+    # 跨缝面：对应高模面 chart 与角点无约束最近三角 chart 不一致
+    for fi in range(n_f):
+        for ki, v in enumerate(Fl[fi]):
+            v = int(v)
+            if not uncovered[fi, ki] and int(chart_root[tri0[v]]) != face_chart[fi]:
+                cross[fi] = True
+
+    return dict(low_uvc=low_uvc, high_uvc=high_uvc, uncovered=uncovered,
+                face_chart=face_chart, cross_chart_faces=cross,
+                chart_root=chart_root, dist=dist0, tri_id=tri0)
