@@ -1027,16 +1027,16 @@ def apply(T):
     T["weight_slot_fix"] = {"file": "weight/weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,
                                "purpose": "热区带权重平滑（「错骨小格」重分配）"}
 
-    T["deliver_snapshot"] = {"file": "deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
+    T["deliver_snapshot"] = {"file": "deliver/deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
                                 "purpose": "deliver 四环读数现状快照：改 deliver 前钉基线，改完 --check 判零漂移"}
 
     T["sheet_usage"] = {"file": "sheet_usage.py", "runner": "py", "digest": ("台账",), "entry": None,
                              "purpose": "拼图版式用量台账汇总：按 caller 数 sheet.py 出了多少张（频率不再靠数文件）"}
 
-    T["deliver_shots_audit"] = {"file": "deliver_shots_audit.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
+    T["deliver_shots_audit"] = {"file": "deliver/deliver_shots_audit.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
                                    "purpose": "交付现状图体检：contact sha / 账 / asset.json 三方对得上（补 shot_audit 扫不到的那块）"}
 
-    T["deliver_whitelist"] = {"file": "deliver_whitelist.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
+    T["deliver_whitelist"] = {"file": "deliver/deliver_whitelist.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
                                     "purpose": "老件重交付白名单：每件今天过不过拆件闸（GLB + 源 blend 都实测），决定补图分母"}
 
     T["frame_heat"] = {"file": "frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,

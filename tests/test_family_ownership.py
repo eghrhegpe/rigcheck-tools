@@ -54,6 +54,12 @@ MOVED = {
     "asset_precheck": "asset/asset_precheck.py",
     "asset_profile": "asset/asset_profile.py",
     "asset_rig_frame": "asset/asset_rig_frame.py",
+    "deliver_fuse": "deliver/deliver_fuse.py",
+    "deliver_layout": "deliver/deliver_layout.py",
+    "deliver_shots_audit": "deliver/deliver_shots_audit.py",
+    "deliver_shots": "deliver/deliver_shots.py",
+    "deliver_snapshot": "deliver/deliver_snapshot.py",
+    "deliver_whitelist": "deliver/deliver_whitelist.py",
 }
 
 
@@ -72,7 +78,8 @@ def t_moved_ledger_entries_resolve():
                  "pen_exact", "pen_over_anim", "pen_preflight", "pen_ruler", "calib_pen",
                  "section_compare", "section_matrix", "section_snapshot",
                  "tex_probe", "tex_link", "tex_audit", "tex_normalize", "tex_render_blender",
-                 "vrm_patch", "asset_contract", "asset_index", "asset_profile"):
+                 "vrm_patch", "asset_contract", "asset_index", "asset_profile",
+                 "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

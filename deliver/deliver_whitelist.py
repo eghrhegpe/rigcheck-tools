@@ -24,17 +24,18 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, py_argv  # noqa: E402
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import run_capture, write_json  # noqa: E402
 
 import argparse
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
+ROOT = REPO.parent                              # 资产库根
 
 
 def classify(probe: dict | None, *, blend_ok: bool, blend: dict | None = None) -> tuple[str, str]:
@@ -66,7 +67,7 @@ def classify(probe: dict | None, *, blend_ok: bool, blend: dict | None = None) -
 def _probe(p: Path) -> dict | None:
     if not p.exists():
         return None
-    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(REPO))
     from split import split_gate
     try:
         return split_gate.probe_glb(p)
@@ -81,7 +82,7 @@ def _probe_blend(blend: Path, timeout: int = 180) -> dict | None:
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "sg.json"
         try:
-            run_capture(py_argv(HERE / "run.py", "splitgate", blend, "--out", out), timeout=timeout)
+            run_capture(py_argv(REPO / "run.py", "splitgate", blend, "--out", out), timeout=timeout)
             r = read_json(out)
             st = r.get("stats") or {}
             return {"parts": int(st.get("parts") or 0),

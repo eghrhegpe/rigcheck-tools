@@ -1175,7 +1175,7 @@ def _deliver_shots(a, glb: Path, out_path: str) -> str:
     失败不拦交付（照 --g1gate auto 的口径）：打印 + 落 error.log，返回 ""，
     manifest 就不写 checks.shots——「没留下图」要在日志里可见，不能装成留下过。
     """
-    import deliver_shots as _dsh
+    from deliver import deliver_shots as _dsh
     od = _dsh.outdir_for(Path(out_path))
     print(f"复检：交付现状图（--shots auto）→ {od}")
     r = _dsh.render(glb, od, size=getattr(a, "shots_size", 512),
@@ -1440,7 +1440,7 @@ def cmd_deliver(a) -> int:
     # **只提醒、不拦、不搬**：老件重跑 deliver 是常态（重跑会洗 known_limits），
     # 在这里拦等于把老件的正常维护路径堵死。搬件由人决定（deliver_layout 给落点）。
     try:
-        import deliver_layout as _dl
+        from deliver import deliver_layout as _dl
         _flat = [f for f in (blend, glb) if _dl.is_flat(f)]
         if _flat:
             print("  注意： 交付件在**平铺**的 绑定成品/ 里——新规约是 绑定成品/<服装>/<生成线>/：")
@@ -7189,7 +7189,7 @@ def _dispatch_command(a):
     # 拒绝本身不计数（否则熔断会自我续期，永远解不开）。RIGCHECK_NO_FUSE=1 整条关掉。
     # **范围必须进键**：`--to gate`（rc=0）若与全链共用计数，一次半程成功就把全链的失败清了。
     if getattr(a, "cmd", "") == "deliver" and getattr(a, "asset", ""):
-        import deliver_fuse as _fuse
+        from deliver import deliver_fuse as _fuse
         _chash = _fuse.code_hash(Path(__file__).resolve())
         _scope = _fuse_scope(a)
         _ok, _n = _fuse.check(ROOT, a.asset, _chash, _scope)

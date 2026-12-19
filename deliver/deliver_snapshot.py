@@ -15,8 +15,9 @@ asset.json + reports/legacy 全部交付读数）按 sha 钉住，改完再跑 `
 「和基线是否同一份」。`mtime` 不入账（重跑 deliver 时 mtime 必变，会把快照变成假红）。
 """
 from __future__ import annotations
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
@@ -26,8 +27,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
+ROOT = REPO.parent                              # 资产库根
 SCHEMA = 1
 
 
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     cur = collect(Path(a.dist), Path(a.legacy))
     if not a.check:
-        out = Path(a.out) if a.out else HERE / "baselines" / "deliver_snapshot.json"
+        out = Path(a.out) if a.out else REPO / "baselines" / "deliver_snapshot.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         write_json(out, cur, indent=1)
         print(f"SNAPSHOT {out}：asset {len(cur['assets'])} 件 / 读数 {len(cur['legacy_readouts'])} 份")

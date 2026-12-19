@@ -17,7 +17,7 @@ FROZEN = {
     'cdp_harness.py': 1,
     'criteria_audit.py': 2,
     'critique_log.py': 3,
-    'deliver_shots.py': 1,
+    'deliver/deliver_shots.py': 1,
     'docdup.py': 1,
     'docgen.py': 1,
     'dupfunc_scan.py': 2,

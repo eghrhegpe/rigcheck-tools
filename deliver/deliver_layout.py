@@ -16,16 +16,16 @@ AGENTS 那条「**文件名 ≠ 指针**」硬规矩就是它的症状。
     python _rigcheck\\deliver_layout.py --asset 碧蓝航线-独角兽 --outfit 常服 --line tripo-p2
     python _rigcheck\\deliver_layout.py --asset X --check <blend路径> <glb路径>   # 判是否平铺
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
+REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
+ROOT = REPO.parent                              # 资产库根（rigcheck-dist 所在层）
 
 from rigcheck_util import auto_bind_root, default_asset_root, repo_rel  # noqa: E402
 import slots  # noqa: E402  （槽位名单一事实源，2026-12-03；别再写第三份「绑定成品」字面量）

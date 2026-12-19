@@ -18,6 +18,9 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import os
 import subprocess
@@ -28,8 +31,8 @@ from pathlib import Path
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
+ROOT = REPO.parent                              # 资产库根
 OUT_NAME = "交付现状"
 
 
@@ -78,7 +81,7 @@ def render(glb: Path, outdir: Path, size: int = 512, front_axis: str = "",
                                      delete=False) as tf:
         ledger = tf.name
     env = dict(os.environ, RIGCHECK_SPEC_HITS=ledger)
-    argv = py_argv(HERE / "run.py", "shots", "--glb", glb, "--size", int(size), "--outdir", outdir)
+    argv = py_argv(REPO / "run.py", "shots", "--glb", glb, "--size", int(size), "--outdir", outdir)
     if front_axis:
         argv.append(f"--front-axis={front_axis}")
     try:

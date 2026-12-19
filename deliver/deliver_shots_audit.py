@@ -19,8 +19,9 @@
 退出码：0 全 PASS/WARN；1 有 FAIL（缺图/被改/血缘不符）。
 """
 from __future__ import annotations
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
@@ -28,8 +29,8 @@ import argparse
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
+ROOT = REPO.parent                              # 资产库根（rigcheck-dist 所在层）
 SUB = "体检图/交付现状"
 
 
@@ -149,7 +150,7 @@ def main(argv=None) -> int:
     if not root.exists():
         print(f"找不到 {root}")
         return 2
-    hp = Path(a.historical) if a.historical else HERE / "baselines" / "deliver_historical.json"
+    hp = Path(a.historical) if a.historical else REPO / "baselines" / "deliver_historical.json"
     hist = load_historical(hp)
     rows = scan(root)
     miss = uncovered(root, hist)
