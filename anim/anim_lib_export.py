@@ -21,13 +21,9 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core.cli import payload as _argv  # noqa: E402
+from core.cli import payload as _argv, fail as _fail  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh  # noqa: E402  （交付导出与主网格挑选唯一实现）
 
-
-def _fail(msg):
-    print(msg, file=sys.stderr)
-    raise SystemExit(2)
 
 a = _argv()
 if len(a) < 2:

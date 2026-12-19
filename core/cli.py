@@ -14,6 +14,15 @@ def payload(argv=None):
     return a[a.index("--") + 1:] if "--" in a else []
 
 
+def fail(msg, code=2):
+    """业务拒绝的统一出口：消息进 stderr，退出码默认 2（fail-closed）。
+
+    `run.py` 只把 rc≥2 当失败；`raise SystemExit("msg")` 的退出码是 1，会被当软失败放行。
+    """
+    print(msg, file=_sys.stderr)
+    raise SystemExit(code)
+
+
 def kv_opts(argv=None):
     """成对的 `--key value` → `{key: value}`（键去前导 `-`）。
 

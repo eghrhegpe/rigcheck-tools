@@ -13,14 +13,8 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from core.cli import payload as _argv  # noqa: E402
+from core.cli import payload as _argv, fail as _fail  # noqa: E402
 from core.vrm_spring import enable_vrm_addon, spring_bone1, relink_collider_uuids  # noqa: E402
-
-
-
-def _fail(msg):
-    print(msg, file=sys.stderr)
-    raise SystemExit(2)
 
 def run(src, dst, r, off, bones, spec=None):
     """spec: [(r, off), ...] 多个球；给定时忽略 r/off，球名 coll_sph<i>_<bone>。"""

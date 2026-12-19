@@ -13,13 +13,11 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 族内互引
-from core.cli import payload as _argv  # noqa: E402
+from core.cli import payload as _argv, fail as _fail  # noqa: E402
 from core.weight import ensure_group  # noqa: E402
 
 
-def _fail(msg):
-    print(msg, file=sys.stderr)
-    raise SystemExit(2)
+argv = _argv()
 
 argv = _argv()
 out_path = argv[0]
