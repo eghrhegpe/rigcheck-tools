@@ -68,7 +68,7 @@
    "exit": "need --in and --outdir"
   }
  ],
- "group_color.py::parse_args": [
+ "mesh_group_color.py::parse_args": [
   {
    "argv": [],
    "exit": 2

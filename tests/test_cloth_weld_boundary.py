@@ -16,7 +16,7 @@ class ClothWeldBoundary(unittest.TestCase):
         }
         for filename, (wrapper, average) in variants.items():
             with self.subTest(filename=filename):
-                tree = ast.parse((ROOT / filename).read_text(encoding="utf-8"))
+                tree = ast.parse((ROOT / "cloth" / filename).read_text(encoding="utf-8"))
                 function = next(node for node in tree.body
                                 if isinstance(node, ast.FunctionDef) and node.name == wrapper)
                 calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]

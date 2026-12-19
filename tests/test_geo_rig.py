@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import geo_rig as g  # noqa: E402
+from rig import rig_geo as g  # noqa: E402
 
 BOX = dict(z_min=0.0, z_max=1.0, x_min=-0.25, x_max=0.25, y_min=-0.15, y_max=0.15)
 

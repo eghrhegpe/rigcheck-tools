@@ -28,7 +28,7 @@ if str(HERE) not in sys.path:
 
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()
-import eyediag_core as core  # noqa: E402
+from eye import eye_diag_core as core  # noqa: E402
 
 
 def _reading(part="eyelid_L", bone="eye.L", move_px=29.0, shift=4.5,

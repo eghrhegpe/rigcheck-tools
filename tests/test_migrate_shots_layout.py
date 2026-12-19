@@ -3,7 +3,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import tempfile
 from pathlib import Path
-import migrate_shots_layout as M
+from shot import shot_migrate_layout as M
 
 
 def test_dry_run_no_move():

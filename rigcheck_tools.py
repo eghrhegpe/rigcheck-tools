@@ -167,7 +167,7 @@ TOOLS = {
         "purpose": "尖刺分类：测地显著度分出「贴真结构」与「孤立三角噪声」，engine 口径摆姿",
     },
     "finger_count": {
-        "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "hand/hand_finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
     "hand_views": {
@@ -227,7 +227,7 @@ TOOLS = {
         "purpose": "单骨/单链绑定三视图：骨笼（xray 蒙皮+骨轴锥柱）与权重热图×俯/侧/轴向视角，出 sheet",
     },
     "eye_island_probe": {
-        "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
+        "file": "eye/eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
     },
     "spring_probe": {
@@ -235,16 +235,16 @@ TOOLS = {
         "purpose": "VRM SpringBone 探针：解析 humanoid/链节参数/collider；node 无头测垂落/阶跃超调/收敛（docs/1114）",
     },
     "eyediag": {
-        "file": "eyediag.py", "runner": "blender_file",
+        "file": "eye/eye_diag.py", "runner": "blender_file",
         "digest": ("眼部诊断", "深度 min", "位移", "判读", "JACCARD", "R0_MM"), "entry": "eyediag",
         "purpose": "眼部闭合件诊断：件到头壳的有符号深度(mm)、骨通道实测位移(px)、出标注图（docs/842）",
     },
     "eyediag_cover": {
-        "file": "eyediag_cover.py", "runner": "py", "digest": ("覆盖", "用法错误"), "entry": None,
+        "file": "eye/eye_diag_cover.py", "runner": "py", "digest": ("覆盖", "用法错误"), "entry": None,
         "purpose": "覆盖量：件按行程露出来后投影框内真有卡的像素占比（PIL 两版差，docs/842）",
     },
     "eyediag_draw": {
-        "file": "eyediag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
+        "file": "eye/eye_diag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
         "purpose": "eyediag 读数画成带描边/色标/数值的诊断图（PIL，跑在系统 python）",
     },
     # ── 对照出图（人工复核用，不参与交付判词）───────────────────────────────
@@ -440,7 +440,7 @@ TOOLS = {
         "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
     "purpose": "用「沿表面的距离」重新分骨，替代「空间直线距离」"},
     "add_island_bones": {
-        "file": "tools/geometry/add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
+        "file": "rig/rig_add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
         "doc": "001",
         "what": "给「与身体不相连的孤岛」补自己的骨链（默认 4 段，沿主轴），补硬分段给不出的沿岛权重梯度（P1 未试路线）",
         "purpose": "孤岛要有自己的骨才能整片跟着动而不与躯干分裂（reports/200 结论）",
@@ -575,7 +575,7 @@ TOOLS = {
                    "用来验证「让裙子让开」是否能把 90° 穿过门（台账 I21）",
     },
     "hip_flare": {
-        "file": "tools/rig/hip_flare.py", "runner": "blender",
+        "file": "rig/rig_hip_flare.py", "runner": "blender",
         "digest": ("HIP_FLARE ",), "entry": None,
         "purpose": "把 z 带内裙顶点沿「离开腿轴的水平方向」径向外扩 D(FLAT=1 无衰减平推)；量几何换深度的兑换率"
                    "（实测 0.09 mm/mm，台账 I15）",
@@ -770,17 +770,17 @@ TOOLS = {
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
     "cloth_bake_ssd": {
-        "file": "cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP", "SIM"),
+        "file": "cloth/cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP", "SIM"),
         "entry": "raw", "experimental": True,
         "purpose": "负向记录：SSD 交替最小二乘（旋转+平移+权重）解不出可用结果，45° 重建 190-220mm",
     },
     "cloth_bake": {
-        "file": "cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED", "SIM", "SET"),
+        "file": "cloth/cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED", "SIM", "SET"),
         "entry": "raw",
         "purpose": "布料解算当求解器，Kabsch 旋转拟合回裙骨，产普通骨骼动画（输入 blend+outdir ang=45 fit=kabsch_rot）",
     },
     "cloth_sim": {
-        "file": "tools/uv/cloth_sim.py", "runner": "blender", "digest": ("CLOTH f=", "CLOTH_JSON", "SHOT "),
+        "file": "cloth/cloth_sim.py", "runner": "blender", "digest": ("CLOTH f=", "CLOTH_JSON", "SHOT "),
         "entry": "raw",
         "purpose": "离线布料仿真：裙自由下垂+腿做碰撞体，量「陷进腿里的布顶点」；对照关碰撞为 256 点，开碰撞恒 0",
     },
@@ -846,7 +846,7 @@ TOOLS = {
         "purpose": "焊连衣裙本体 split seams：part_4 3577 点碎成 437 个连通体→0.2mm 焊后 1587 点/1 体，蒙皮才撕不出细丝",
     },
     "cloth_bake_layers": {
-        "file": "cloth_bake_layers.py", "runner": "blender", "digest": ("LAYER ", "INNER", "SIM ", "STRETCH", "LAYER0 重建", "BAKED"),
+        "file": "cloth/cloth_bake_layers.py", "runner": "blender", "digest": ("LAYER ", "INNER", "SIM ", "STRETCH", "LAYER0 重建", "BAKED"),
         "entry": "raw",
         "purpose": "双层顺序烘焙：内层裙身先烤成骨并接管为碰撞体，外层荷叶边再烤；pass=inner|outer",
     },
@@ -895,7 +895,7 @@ TOOLS = {
         "purpose": "单层壳安全间隙：布件径向外推 3mm、腿内缩 1.5mm（不引入碰撞/解算）",
     },
     "geo_rig": {
-        "file": "geo_rig.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
+        "file": "rig/rig_geo.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
         "entry": None,
         "purpose": "确定性比例骨架：包围盒 + 宽度带 → DEF-* 关节，无 joints.json/ARP/Tripo 依赖（ADR-009 L0）",
     },
@@ -1044,7 +1044,7 @@ TOOLS = {
         "purpose": "结论台账：把每条读数做成带口径/证据/复跑命令/依赖的节点，撤回一个节点后所有依赖它的节点自动 STALE 并报错（多跳）。check 报 DUP_ID / MISSING_EVIDENCE / NO_REPLAY / DRIFT（同量两套口径并存）/ STALE / EXTREMUM_NO_SPREAD（极值结论没给空间分布）/ BAD_SUPERSEDE，退出码 1 可挂 CI。台账本体 docs/claims/claims.jsonl，CLAIMS.md 由 --md 生成、不手改。桩用 --selftest（干净链 / 撤回传播 / 口径漂移 / 极值无分布 / 证据丢失）",
     },
     "eye_ruler": {
-        "file": "tools/viewer/eye_ruler.py", "runner": "python", "digest": ("EYE",),
+        "file": "eye/eye_ruler.py", "runner": "python", "digest": ("EYE",),
         "purpose": "正视图量虹膜宽/眼距/眼线高，全部折成尺度无关比值（iris_over_dist、iris_per_mille_H、eye_y_from_top_per_mille_H）。不继承原 measure_eye_width.py 的写死像素框（L 250–410 / R 560–720、ortho 0.17634、固定 PASS 文案）——那只对一张图成立；改按连通域自动挑左右对称的一对眼。掩膜两档：dark（默认，亮度阈+开运算去睫毛眉毛，色相无关）/ blue（原 B>R+0.03 规则，复现旧读数）。--overlay 画检出框与宽度线，尺子先过眼睛再谈结论。局限：只吃正视图，侧倾>10° 读数会偏；虹膜若与睫毛同色连成一片会并成一团（调 --thr/--open）。桩用 --selftest（两档各一组同比例双分辨率）",
     },
     "uv_atlas_match": {
@@ -1083,7 +1083,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
     "purpose": "技能包说的命令真的存在吗（纯 stdlib，不开 Blender，几秒）"},
     "ikfk_wire": {
-        "file": "tools/part/ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
+        "file": "ik/ik_fk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
         "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
     "purpose": "修 Rigify 式骨架「控制层空转」：成对 FK/IK 拷贝去重（FK=1、IK=0），并当场验证"},
     "test_limb_geom": {
@@ -1206,11 +1206,11 @@ TOOLS = {
     },
     # ── 一次性回填工具（run.py 不直接调；docs/754 §二收口后不再需要，留档）──────
     "batch_shots_backfill": {
-        "file": "tools/viewer/batch_shots_backfill.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "shot/shot_batch_backfill.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "批量补 UV 热区底图 front/side/back/grid + facing sidecar（dry-run 默认，--apply 真渲）",
     },
     "hot_sidecar_backfill": {
-        "file": "tools/viewer/hot_sidecar_backfill.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "shot/shot_hot_sidecar_backfill.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "已有三视图但缺 _facing.json 的存量热区件补 sidecar（调 facing.py --json，不重渲）",
     },
     # ── 遗留 DIGEST（run.py 不直接调用，保留原摘要表以免行为变化）──────────────
@@ -1226,7 +1226,7 @@ TOOLS = {
     # 生成判据见 test_tool_draft.py；缺 docstring 的 8 个未入账，补一句再跑同一命令。
     "rig_add_toe_bones": {"file": "rig/rig_add_toe_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给单刚体脚加 toe 骨（DEF-toe.L/R）并按＂脚骨局部前向比例＂拆前掌权重。"},
-    "align_rig": {"file": "align_rig.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "align_rig": {"file": "rig/rig_align.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架朝向拟合：在 4 个 Z 旋 × 2 个镜像里按远端手链 A0 总和选最优（§二十.134）。"},
     "anim_check": {"file": "anim/anim_check.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "blend 动画干扰体检（§二十.152）。"},
@@ -1242,6 +1242,12 @@ TOOLS = {
         "purpose": "全库体检定级 + 出图（§二十.159）。"},
     "atlas_summary": {"file": "tools/uv/atlas_summary.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "全库体检汇总（§二十.158）：读 atlas_batch 的 jsonl，出分类表 + 一张图。"},
+    "arm_pose_sweep": {"file": "pose/pose_arm_pose_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "手臂姿态批量测试：FK/IK × 上下 60° / 肘 90°，逐张出图 + 逐条读数。"},
+    "smart_fingers": {"file": "rig/rig_smart_fingers.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "ARP 手指推理三角化（smart_metarig 流程可选第 2.5 步）。"},
+    "tree_join": {"file": "rig/rig_tree_join.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把多根骨架并成一棵（VRM 导出前置）。"},
     "bind_cov": {"file": "bind/bind_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "绑定覆盖体检（任意 blend）：每骨 wsum/wmax + 未加权率 + BIND_RISK 判词"},
     "bind_sweep": {"file": "bind/bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1268,6 +1274,8 @@ TOOLS = {
         "purpose": "把当前 blend 导出成「基准件」三件套（GLB + manifest + 四视图）。"},
     "follow_rate": {"file": "weight/weight_follow_rate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "单件「跟脚率」读数（不换骨架，用件自己的 rig）"},
+    "foot_claim": {"file": "weight/weight_foot_claim.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "让「脚骨主导脚」：把踝下区域的脚骨权重抬到下限，其余组按比例让位。"},
     "foot_roll_probe": {"file": "pose/pose_foot_roll_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "走路脚掌滚动（heel strike → flat → toe-off → swing）探针。"},
     "glb_motion_probe": {"file": "glb/glb_motion_probe.py", "runner": "lib", "digest": None, "entry": None,
@@ -1280,9 +1288,9 @@ TOOLS = {
         "purpose": "焊接到底「动了什么」：位移 / 法线夹角 / 主导骨分歧"},
     "hand_gate": {"file": "hand_gate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手区五条门禁（§二十.129 冻结 + §二十.129.2 实施口径）。"},
-    "hip_anchor_probe": {"file": "diagnostics/probes/hip_anchor_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hip_anchor_probe": {"file": "rig/rig_hip_anchor_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "大腿顶骨有没有锚到臀部曲线：髋屈逐档量「髋褶间隙 + 膝高 + 转轴高」"},
-    "hip_pivot": {"file": "tools/rig/hip_pivot.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hip_pivot": {"file": "rig/rig_hip_pivot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-thigh.L/R 的骨头（髋关节）上下移到指定 z，尾端（膝）不动。"},
     "hip_shift": {"file": "rig/rig_hip_shift.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-thigh.L/R 的骨头沿 X（前后）平移，尾端（膝）不动。"},
@@ -1294,11 +1302,11 @@ TOOLS = {
         "purpose": "岛级点选图（§二十.156）：读 island_pick.py 的 npz，出带编号的双视图。"},
     "weight_joint_band": {"file": "weight/weight_joint_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "沿关节轴加宽「上段骨 ↔ 下段骨」的过渡带（膝/髋/肘通用）。"},
-    "joint_probe": {"file": "diagnostics/probes/joint_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "joint_probe": {"file": "rig/rig_joint_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "关节接缝探针（§二十.169）。"},
     "rig_leg_axis": {"file": "rig/rig_leg_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "补腿链（thigh/shin/foot L/R）并把腿从＂刚性 hips＂改成分段权重"},
-    "limb_axis": {"file": "tools/rig/limb_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "limb_axis": {"file": "rig/rig_limb_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把手/脚骨的方向重指到各自体块的＂中轴＂上（骨头不动，只改尾端方向）。"},
     "neck_bind": {"file": "weight/weight_neck_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-neck 从＂零权重结构骨＂变成能弯的脖子。"},
@@ -1380,7 +1388,7 @@ TOOLS = {
         "purpose": "短边权重对齐：把＂两端都只受同两根骨影响、但权重跳变＂的短边抹成均值。"},
     "shoulder_band": {"file": "weight/weight_shoulder_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "肩带 clavicle|upper_arm 硬切改渐变（只动权重）"},
-    "shoulder_probe": {"file": "diagnostics/probes/shoulder_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "shoulder_probe": {"file": "rig/rig_shoulder_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "肩长测定探针（§二十.170）。"},
     "skirt_drag_probe": {"file": "skirt/skirt_drag_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「抬腿把裙子拖走多少」的逐顶点读数（blend 侧，不分 GBL）"},
@@ -1408,7 +1416,7 @@ TOOLS = {
         "purpose": "拆法图谱：把现有全部分件手段并排量一遍（§二十.157）。"},
     "split_atlas_plot": {"file": "split/split_atlas_plot.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "拆法图谱出图：读 split_atlas.py 的 npz，四宫格并排（§二十.157）。"},
-    "torso_axis": {"file": "tools/weight/torso_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "torso_axis": {"file": "rig/rig_torso_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "补躯干轴（hips/spine/neck）并把裙/领/腿按 z 分带绑上"},
     "torso_field": {"file": "weight/weight_torso_field.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把躯干（hips→spine→chest）权重改成「位置的连续函数」，覆盖所有岛。"},

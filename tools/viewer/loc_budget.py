@@ -29,7 +29,7 @@ FIXTURES = HERE / "fixtures" / "shot_golden"
 CLUSTER_RE = re.compile(
     r"(shot|render|contact_sheet|view_contract|viewer_serve|view_|viewcompare|"
     r"compare|preview|pose|turntable|legend|overlay|frame|bind_views|normalize_views|"
-    r"classify_shots|split_shots)", re.I)
+    r"shot_classify|split_shots)", re.I)
 
 BUDGET = {"prod": 2400, "test": 700, "fixtures_max": 350}
 

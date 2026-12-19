@@ -508,7 +508,7 @@ def split_body(body, arm, *, quiet=False, geometric=False):
     z0 = float(co[:, 2].min())
     wrist_rel = 0.45
     if geo and height > 0:
-        from geo_rig import hand_level
+        from rig.rig_geo import hand_level
         mw = body.matrix_world
         wco = np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64)
         wrist_rel = (hand_level(wco) - z0) / height

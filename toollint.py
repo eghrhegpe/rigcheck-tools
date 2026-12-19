@@ -3153,7 +3153,7 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/{key}：新增 {new_n} / 存量 {stock_n}")
     # ── 例外表的键必须还是当前资产（改名/删件后那一腿静默不跑，docs/1017 §五）──
     try:
-        import tripo_pipeline as _tpipe
+        from tripo import tripo_pipeline as _tpipe
         drift = _tpipe.drift(here)
     except Exception:
         drift = []

@@ -543,7 +543,7 @@
    }
   }
  ],
- "spine_split_probe": [
+ "rig_spine_split_probe": [
   {
    "argv": [],
    "out": {

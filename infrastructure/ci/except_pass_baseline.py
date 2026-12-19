@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 FROZEN = {
-    'tools/geometry/add_island_bones.py': 1,
+    'rig/rig_add_island_bones.py': 1,
     'anim_cycle_test.py': 1,
     'backup_manifest.py': 1,
     'bone_views.py': 1,
@@ -32,10 +32,10 @@ FROZEN = {
     'home_shot.py': 1,
     'jobs.py': 1,
     'layout_audit.py': 2,
-    'tools/rig/leg_halo.py': 1,
+    'rig/rig_leg_halo.py': 1,
     'long_shell_chain.py': 1,
     'manifest.py': 2,
-    'tools/rig/neck_ramp.py': 1,
+    'rig/rig_neck_ramp.py': 1,
     'normalize_asset_paths.py': 1,
     'normalize_views.py': 1,
     'infrastructure/ci/precommit_paths.py': 3,
@@ -56,7 +56,7 @@ FROZEN = {
     'skirt_topo_pipeline.py': 2,
     'skirt_vol.py': 1,
     'skirt_weight_clip.py': 2,
-    'tools/viewer/smart_fingers.py': 1,
+    'rig/rig_smart_fingers.py': 1,
     'split_head_body.py': 1,
     'status_scan.py': 1,
     'pose/pose_stress_shot.py': 1,

@@ -1,0 +1,148 @@
+import * as T from 'three';
+import {OrbitControls} from './OrbitControls.js';
+
+export function viewer(canvas) {
+  const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(36, 1, 0.001, 100);
+  const controls = new OrbitControls(camera, canvas);
+  controls.minDistance = 0.08;
+  controls.maxDistance = 25;
+  const render = () => renderer.render(scene, camera);
+  controls.addEventListener('change', render);
+  scene.add(new T.HemisphereLight(0xeaffff,0x6474c8,1.65));
+  const key = new T.DirectionalLight(0xfffaff,2.1);
+  key.position.set(3,5,4);
+  scene.add(key);
+  let group, pins, wire = true;
+  const surface = new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:0.7});
+  const lines = new T.MeshBasicMaterial({color:0x102943,wireframe:true,transparent:true,opacity:0.42});
+  surface.polygonOffset = true;
+  surface.polygonOffsetFactor = surface.polygonOffsetUnits = 1;
+  const icon = document.createElement('canvas');
+  icon.width = icon.height = 64;
+  const ctx = icon.getContext('2d');
+  for (const [radius, color] of [[32,'#fb718546'],[22,'#351729'],[17,'#ff5679'],[9,'white']]) {
+    ctx.beginPath(); ctx.arc(32,32,radius,0,Math.PI*2); ctx.fillStyle = color; ctx.fill();
+  }
+  const dot = new T.PointsMaterial({map:new T.CanvasTexture(icon), transparent:true,
+    depthTest:false, depthWrite:false, sizeAttenuation:false, size:17});
+  function home() {
+    controls.target.set(0,0,0);
+    camera.position.set(0,0,Math.max(1,1/camera.aspect)*3.75);
+    controls.update(); render();
+  }
+  let previousWidth = 0;
+  new ResizeObserver(() => {
+    const {clientWidth:w, clientHeight:h} = canvas;
+    if (!w || !h) return;
+    renderer.setSize(w,h,false);
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+    if (previousWidth !== w) home(); else render();
+    previousWidth = w;
+  }).observe(canvas);
+
+  function load(model,bend) {
+    const next = new T.Group();
+    const parents = new Map(), transforms = new Map();
+    model.nodes.forEach((n,i) => {
+      for (const child of n.children || []) {
+        if (!model.nodes[child] || parents.has(child)) throw Error('invalid');
+        parents.set(child,i);
+      }
+      if (n.mesh !== undefined && !transforms.has(n.mesh)) transforms.set(n.mesh,i);
+    });
+    function matrix(index,depth=0) {
+      if (index === undefined) return new T.Matrix4();
+      if (depth > 128) throw Error('invalid');
+      const n = model.nodes[index];
+      const local = n.matrix ? new T.Matrix4().fromArray(n.matrix) : new T.Matrix4().compose(
+        new T.Vector3().fromArray(n.translation ?? [0,0,0]),
+        new T.Quaternion().fromArray(n.rotation ?? [0,0,0,1]),
+        new T.Vector3().fromArray(n.scale ?? [1,1,1]));
+      return matrix(parents.get(index),depth+1).multiply(local);
+    }
+    for (const part of model.parts) {
+      const geo = new T.BufferGeometry();
+      const pos = new T.BufferAttribute(part.position.slice(),3);
+      const colors = new Float32Array(part.position.length);
+      const a = new T.Color(0x4656be), b = new T.Color(0x48e4eb), color = new T.Color();
+      for (let i=0; i<pos.count; i++) {
+        const u = pos.getX(i), v = pos.getY(i);
+        if (bend) {
+          // Demo-only display coordinates. Counts and locations always use the original GLB.
+          const x = (u-0.5)*2.3, z = (0.5-v)*1.85;
+          const y = 0.32*Math.sin(5*u+3*v) + 0.19*Math.cos(8*v-2*u) + 0.13*Math.sin(9*u-4*v);
+          pos.setXYZ(i,x,y,z);
+          color.copy(a).lerp(b,0.5+0.46*Math.sin(4*u-2*v+0.3));
+        } else color.set(0x79bcca);
+        color.toArray(colors,i*3);
+      }
+      geo.setAttribute('position',pos);
+      geo.setAttribute('color',new T.BufferAttribute(colors,3));
+      if (part.indices) geo.setIndex(new T.BufferAttribute(part.indices,1));
+      if (bend) { geo.rotateY(-0.42); geo.rotateX(0.69); }
+      else geo.applyMatrix4(matrix(transforms.get(part.mesh)));
+      geo.computeVertexNormals();
+      const item = new T.Mesh(geo,surface);
+      item.userData.base = part.base;
+      const grid = new T.Mesh(geo,lines);
+      grid.visible = wire;
+      item.add(grid); next.add(item);
+    }
+    const bounds = new T.Box3().setFromObject(next);
+    const scale = 2 / Math.max(...bounds.getSize(new T.Vector3()).toArray());
+    if (!Number.isFinite(scale) || scale <= 0) throw Error('invalid');
+    next.position.copy(bounds.getCenter(new T.Vector3())).multiplyScalar(-scale);
+    next.scale.setScalar(scale); next.updateMatrixWorld();
+    if (group) {
+      scene.remove(group);
+      for (const item of group.children) item.geometry.dispose();
+    }
+    group = next; scene.add(group); home(); mark([]);
+  }
+  function mark(ids) {
+    if (pins) { scene.remove(pins); pins.geometry.dispose(); pins = null; }
+    const points = [];
+    for (const item of group.children) {
+      const pos = item.geometry.attributes.position;
+      for (const id of ids) {
+        const i = id - item.userData.base;
+        if (i>=0 && i<pos.count) points.push(new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(group.matrixWorld));
+      }
+    }
+    if (points.length) {
+      pins = new T.Points(new T.BufferGeometry().setFromPoints(points),dot);
+      pins.renderOrder = 10; scene.add(pins);
+    }
+    render();
+  }
+  function focus() {
+    if (!pins) return;
+    const sphere = new T.Box3().setFromObject(pins).getBoundingSphere(new T.Sphere());
+    const direction = camera.position.clone().sub(controls.target).normalize();
+    controls.target.copy(sphere.center);
+    camera.position.copy(sphere.center).addScaledVector(direction,Math.max(0.22,sphere.radius*4.7/Math.min(1,camera.aspect)));
+    controls.update(); render();
+  }
+  function toggle() {
+    wire = !wire;
+    for (const child of group.children) child.children[0].visible = wire;
+    render(); return wire;
+  }
+  function zoom(amount) {
+    camera.position.sub(controls.target).multiplyScalar(amount).add(controls.target);
+    controls.update(); render();
+  }
+  canvas.onkeydown = event => {
+    const step = {ArrowLeft:[-0.12,0],ArrowRight:[0.12,0],ArrowUp:[0,-0.12],ArrowDown:[0,0.12]}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const offset = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    offset.theta += step[0]; offset.phi += step[1]; offset.makeSafe();
+    camera.position.setFromSpherical(offset).add(controls.target);
+    controls.update(); render();
+  };
+  return {load, home, mark, focus, toggle, zoom};
+}

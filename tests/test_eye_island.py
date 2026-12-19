@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 
 ensure_utf8_stdio()
-import eye_island_probe as ep                     # noqa: E402
+from eye import eye_island_probe as ep                     # noqa: E402
 
 REAL = (Path(__file__).resolve().parent.parents[1] / "rigcheck-binding" / "千恋万花-鞍马小春"
         / "绑定过程（obj-8K）" / "bind_koharu_obj8k_split.glb")

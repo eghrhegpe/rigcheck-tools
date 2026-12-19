@@ -837,7 +837,7 @@ def cmd_bindchain(a) -> int:
 
 def cmd_eyeprobe(a) -> int:
     """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
-    import eye_island_probe as eip
+    from eye import eye_island_probe as eip
     import glbchunk
     from glbchunk import MeshoptCompressed as glbchunk_meshopt
     path = Path(a.path)
