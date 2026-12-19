@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 5767,
-  "total_lines": 14970
+  "active_lines": 4930,
+  "total_lines": 13726
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -276,33 +276,13 @@
    "cls": "现役",
    "lines": 123
   },
-  "docs/010-huanmao-crawler-modeling-uv.md": {
-   "cls": "现役",
-   "lines": 263
-  },
-  "docs/011-huanmao-node-workstation-pipeline.md": {
-   "cls": "现役",
-   "lines": 273
-  },
-  "docs/012-huanmao-morph-texturelayer-anim.md": {
-   "cls": "现役",
-   "lines": 193
-  },
-  "docs/013-huanmao-texcoords-perf.md": {
-   "cls": "现役",
-   "lines": 214
-  },
-  "docs/014-huanmao-texture-alignment-ue-deploy.md": {
-   "cls": "现役",
-   "lines": 203
-  },
   "docs/016-tool_index_2026-11-29.md": {
    "cls": "现役",
    "lines": 1394
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
-   "lines": 287
+   "lines": 307
   },
   "docs/018-novice_3dgen_pipeline_scipop_2026-12-01.md": {
    "cls": "现役",
@@ -321,12 +301,8 @@
    "lines": 57
   },
   "docs/1031-判据选择表_2026-12-06.md": {
-   "cls": "证据",
+   "cls": "现役",
    "lines": 248
-  },
-  "docs/1069-术语口径表_壳与UV岛_反幻觉_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 69
   },
   "docs/1204-重复收敛台账_2026-12-11.md": {
    "cls": "证据",
@@ -337,7 +313,7 @@
    "lines": 177
   },
   "docs/2026-12-08-pipeline_hubs.md": {
-   "cls": "证据",
+   "cls": "现役",
    "lines": 92
   },
   "docs/2026-12-08-tripo_image_mode_webgen.md": {
@@ -378,19 +354,19 @@
   },
   "docs/2026-12-19-evidence_tooling_governance.md": {
    "cls": "证据",
-   "lines": 52
+   "lines": 54
   },
   "docs/2026-12-19-evidence_viewer_runtime.md": {
    "cls": "证据",
    "lines": 40
   },
+  "docs/2026-12-19-tutorial_huanmao_openagi_toolchain.md": {
+   "cls": "现役",
+   "lines": 27
+  },
   "docs/900-pipeline_overview_2026-11-29.md": {
    "cls": "现役",
    "lines": 125
-  },
-  "docs/920-provenance接线_critique与toollint_2026-12-15.md": {
-   "cls": "现役",
-   "lines": 78
   },
   "docs/README.md": {
    "cls": "无头",
