@@ -15,6 +15,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
+import registry  # noqa: E402  （族目录搬迁后统一走 find_script 解析：根→legacy→各族）
 import argparse
 import ast
 import json
@@ -88,6 +89,18 @@ def _path_hits(path: Path):
     return work, tmp
 
 
+def _resolve(fname):
+    """CORE 表只写裸文件名；2026-12-12 分层后成员住在族目录里，统一由 registry 解析。"""
+    return registry.find_script(HERE, fname)
+
+
+def _rel(p):
+    try:
+        return p.relative_to(HERE).as_posix()
+    except ValueError:
+        return str(p)
+
+
 def _tracked(fname):
     try:
         r = run_capture(git_argv(None, "ls-files", "--error-unmatch", fname), cwd=str(HERE), timeout=20)
@@ -96,12 +109,12 @@ def _tracked(fname):
         return None
 
 
-def _help_ok(fname, runner):
+def _help_ok(path, runner):
     """纯 py 的 CLI 冒烟：`-h` 必须 rc=0（bpy/node 脚本交给各自的 --help 约定，不在这里起）。"""
     if runner != "py":
         return None
     try:
-        r = run_capture(py_argv(HERE / fname, "-h"), timeout=60)
+        r = run_capture(py_argv(path, "-h"), timeout=60)
         return r.returncode == 0
     except Exception:
         return False
@@ -114,14 +127,15 @@ def main(argv):
     a = ap.parse_args(argv)
     rows, fails, warns = [], 0, 0
     for name, fname, runner, purpose in CORE:
-        p = HERE / fname
+        p = _resolve(fname)
         if not p.exists():
             rows.append({"name": name, "file": fname, "verdict": "FAIL", "why": "文件不存在"})
             fails += 1
             continue
+        rel = _rel(p)
         work, tmp = _path_hits(p)
-        tracked = _tracked(fname)
-        hv = _help_ok(fname, runner)
+        tracked = _tracked(rel)
+        hv = _help_ok(p, runner)
         verdict, why = "OK", ""
         if work:
             verdict, why = "FAIL", "代码里 %d 处 `%s` 路径（清空即废）：%s" % (len(work), ".work/", work[0][1])  # self-ok: 提示文案
@@ -135,7 +149,7 @@ def main(argv):
         if hv is False:
             verdict, why = "FAIL", "`-h` 冒烟失败（CLI 已坏）"
             fails += 1
-        rows.append({"name": name, "file": fname, "runner": runner, "purpose": purpose,
+        rows.append({"name": name, "file": rel, "runner": runner, "purpose": purpose,
                      "verdict": verdict, "why": why, "tracked": tracked, "help_ok": hv,
                      "work_hits": len(work), "tmp_hits": len(tmp)})
     w = max(len(r["name"]) for r in rows)
