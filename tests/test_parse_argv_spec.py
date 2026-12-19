@@ -18,8 +18,14 @@ sys.path.insert(0, str(TOOL))
 import registry
 
 
+def _source(name):
+    # 夹具键保留旧工具 ID；实际路径以台账为准。
+    rel = registry.tools().get(name, {}).get("file", f"{name}.py")
+    return registry.find_script(TOOL, rel).read_text(encoding="utf-8")
+
+
 def _parse_argv_of(name):
-    src = registry.find_script(TOOL, f"{name}.py").read_text(encoding="utf-8")
+    src = _source(name)
     tree = ast.parse(src)
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "parse_argv"]
     if not fn:
@@ -73,7 +79,7 @@ class ParseArgvEquivalent(unittest.TestCase):
         """这 16 个文件里不许再有 `argv[i] == "--` 这种手写链。"""
         left = []
         for name in GOLD:
-            src = registry.find_script(TOOL, f"{name}.py").read_text(encoding="utf-8")
+            src = _source(name)
             if 'argv[i] == "--' in src:
                 left.append(name)
         self.assertEqual(left, [])
