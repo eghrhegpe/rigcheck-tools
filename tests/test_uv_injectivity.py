@@ -219,6 +219,13 @@ def t_find_overlaps_grid_widephase_matches_bruteforce():
     huge = np.array([[-5.0, -5.0], [5.0, -5.0], [0.0, 5.0]], float)
     tris.append(dict(face=160, pts=huge))
     check(tris, 'fallback-sweep')
+    # 高密度团簇：前 500 个三角平均格内候选 >64，触发探针回退 sweep，同样对拍
+    dense = []
+    for k in range(200):
+        c = rng.random(2) * 0.01
+        pts = c + rng.uniform(-0.002, 0.002, size=(3, 2))
+        dense.append(dict(face=k, pts=pts))
+    check(dense, 'dense-fallback')
 
 CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce]
 if __name__=='__main__':

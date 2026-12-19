@@ -211,8 +211,13 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     cells = {}
     if m >= 64:
         exts = sorted(max(boxes[i][1] - boxes[i][0], boxes[i][3] - boxes[i][2]) for i in order)
-        cell = 2.0 * exts[m // 2]
-        if cell > 0.0:
+        med = exts[m // 2]
+        # 先用 2×中位格宽；若存在跨 >64 格的长尾大三角，粗化到 4×再试一次（仍超格则回退 sweep）。
+        for mult in (2.0, 4.0):
+            cell = mult * med
+            spans = []
+            if cell <= 0.0:
+                continue
             grid_ok = True
             for i in order:
                 x0, x1, y0, y1 = boxes[i]
@@ -222,6 +227,38 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
                     grid_ok = False
                     break
                 spans.append((cx0, cx1, cy0, cy1))
+            if grid_ok:
+                break
+    if grid_ok:
+        # 前缀探测：高密度图集里格内候选去重/排序开销会超过 sweep active 列表，
+        # 取前 min(m,500) 个三角按同一网格统计平均候选数，>64 则回退 sweep（只影响速度，不影响结果）。
+        probe_cells = {}
+        probe_cand = 0
+        pk = min(m, 500)
+        for r in range(pk):
+            i = order[r]
+            x0, x1, y0, y1 = boxes[i]
+            qx0 = int((x0 - eps) // cell); qx1 = int((x1 + eps) // cell)
+            qy0 = int((y0 - eps) // cell); qy1 = int((y1 + eps) // cell)
+            seen = set()
+            for cx in range(qx0, qx1 + 1):
+                for cy in range(qy0, qy1 + 1):
+                    lst = probe_cells.get((cx, cy))
+                    if lst:
+                        for jr in lst:
+                            if jr not in seen:
+                                seen.add(jr); probe_cand += 1
+            cx0, cx1, cy0, cy1 = spans[r]
+            for cx in range(cx0, cx1 + 1):
+                for cy in range(cy0, cy1 + 1):
+                    key = (cx, cy)
+                    lst = probe_cells.get(key)
+                    if lst is None:
+                        probe_cells[key] = [r]
+                    else:
+                        lst.append(r)
+        if probe_cand > 64 * pk:
+            grid_ok = False
     for r, i in enumerate(order):
         x0, x1, y0, y1 = boxes[i]
         fi = flat_l[i]; sat_i = sat_l[i]
