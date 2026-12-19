@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from proc_io import write_json  # noqa: E402
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 ensure_utf8_stdio()
 
 
@@ -42,7 +43,7 @@ def main():
                 return await cdp.ev(expr, on_error="raise", err_max=300)
 
             async def shot(name):
-                return await cdp.shot(os.path.join(HERE, "reports", name))
+                return await cdp.shot(os.path.join(str(reports_root()), name))
 
             await cdp.emulate()
 
@@ -171,7 +172,7 @@ def main():
         report["error"] = str(e)[:500]
         print("  × 异常：", str(e)[:300])
     emit_json(report, a.json)
-    write_json(os.path.join(HERE, "reports", "vtabs_config_check.json"), report, indent=2)
+    write_json(os.path.join(str(reports_root()), "vtabs_config_check.json"), report, indent=2)
     sys.exit(0 if report.get("verdict") == "PASS" else 1)
 
 

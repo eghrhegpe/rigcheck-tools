@@ -10,6 +10,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
@@ -27,7 +28,7 @@ def main():
             ev = cdp.ev
 
             async def shot(name):
-                return await cdp.shot(os.path.join(HERE, "reports", "render_registry_" + name + ".png"))
+                return await cdp.shot(os.path.join(str(reports_root()), "render_registry_" + name + ".png"))
 
             await cdp.emulate()
             # 深链服装名从 status 派生（12-05：服饰改名 和服→私服 等，写死的名字会让整条

@@ -17,12 +17,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", default=target_pick.pick("max_parts"))
-    ap.add_argument("--out", default=os.path.join(HERE, "reports", "v3d_check.png"))
+    ap.add_argument("--out", default=str(reports_root() / "v3d_check.png"))
     ap.add_argument("--serve-port", type=int, default=8201)
     ap.add_argument("--cdp-port", type=int, default=9224)
     a = ap.parse_args()

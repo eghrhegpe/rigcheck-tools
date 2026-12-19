@@ -23,12 +23,13 @@ import time
 from pathlib import Path
 
 from blender_path import try_find, blender_argv  # Blender 发现唯一实现（R9-F4，别硬编码安装路径）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 HERE = Path(__file__).resolve().parent.parent   # 族目录：脚本的「仓库根」是 _rigcheck/，不是本文件所在目录
 ROOT = HERE.parent
 BLENDER = try_find()
-SAMPLE = HERE / "reports" / "pmx_baseline_band" / "sample_20.json"
-OUTDIR = HERE / "reports" / "pmx_baseline_band"
+SAMPLE = reports_root() / "pmx_baseline_band" / "sample_20.json"
+OUTDIR = reports_root() / "pmx_baseline_band"
 TMP = HERE / "_tmp_pmx_band"
 MANIFEST = OUTDIR / "manifest.json"
 TIMEOUT_IN = 600   # 303k 面往返 docs/001 实测 2 min，留 5 倍余量
@@ -117,7 +118,7 @@ def run_ours():
 
     读 reports/status.json 的 files.glb 指针（只认存在件）；输出 ours_<资产>.probe.json。
     """
-    st = read_json(HERE / "reports" / "status.json")
+    st = read_json(reports_root() / "status.json")
     OUTDIR.mkdir(parents=True, exist_ok=True)
     done = fail = 0
     for a in st.get("assets", []):

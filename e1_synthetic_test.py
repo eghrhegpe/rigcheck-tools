@@ -17,11 +17,12 @@ import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 rigcheck_util.ensure_utf8_stdio()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "reports", "synthetic")
+OUT = os.path.join(str(reports_root()), "synthetic")
 
 
 # ---------- OBJ 构造积木 ----------

@@ -46,6 +46,7 @@ sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
 import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 rigcheck_util.ensure_utf8_stdio()
 
 MESH = (".obj", ".glb")          # 下游工具链直接消费的格式
@@ -344,7 +345,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
     键含 origin+member，故「一个包出多件」（命名成 -v1/_v1_2）与「四次下载」（v1..v4）两种形状都留得下。
     """
     from rigcheck_util import sha256_of
-    pdir = HERE / "reports" / "part" / asset
+    pdir = reports_root() / "part" / asset
     pdir.mkdir(parents=True, exist_ok=True)
     dst_path = pdir / "_provenance.json"
     doc = {"schema": 1, "asset": asset, "batches": {},
@@ -502,7 +503,7 @@ def run(a) -> int:
     import status_scan
     from variant import variant_scan
     doc = status_scan.scan_tree(root)
-    dest = HERE / "reports" / "status.json"
+    dest = reports_root() / "status.json"
     # 临时根（测试夹具 / 一次性试跑）不写共享账：做一次 intake 就把 /tmp 的树写进
     # reports/status.json，后续所有读者拿到的都是假账（2026-12-07 test_regression 实测）。
     rootp = Path(root).resolve()

@@ -16,6 +16,7 @@ import sys
 from urllib.parse import quote
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import emit_json
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 
 
@@ -56,7 +57,7 @@ def main(argv=None):
                        "ready": await ev("!!window.__viewerReady"),
                        "rows": await ev("document.querySelectorAll('[data-testid=\"vw-variant-selection-row\"]').length"),
                        "vlog": await ev("typeof window.__vlog === 'function' ? JSON.stringify(window.__vlog()) : ''")}
-                p = os.path.join(HERE, "reports", "variant_selection_fail.png")
+                p = os.path.join(str(reports_root()), "variant_selection_fail.png")
                 await cdp.shot(p)
                 dbg["screenshot"] = p
                 return dbg
@@ -75,7 +76,7 @@ def main(argv=None):
             })()""")
             await ev("document.getElementById('variantSelection').scrollIntoView({block:'start'})")
             await asyncio.sleep(0.3)
-            p = os.path.join(HERE, "reports", "variant_selection_check.png")
+            p = os.path.join(str(reports_root()), "variant_selection_check.png")
             await cdp.shot(p)
             got["screenshot"] = p
             got["pass"] = bool(got["rows"] >= 4 and "候选基准版" in got["baseline"]

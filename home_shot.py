@@ -19,6 +19,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 ensure_utf8_stdio()
 
 
@@ -40,7 +41,7 @@ def main():
     # R38-F73：默认名原为 home_shot_<资产>.png（不含 tab），同资产切 --tab=ledger 与
     # overview 会互相覆盖；且落 reports/ 根级 → 触发 toollint 规则 14 冻结名单（新增即红）。
     # 改为 reports/home_shot/<资产>_<tab>.png：文件名区分 tab + 落专用子目录（目录即归属）。
-    out = a.out or os.path.join(HERE, "reports", "home_shot", f"{a.asset}_{a.tab}.png")
+    out = a.out or os.path.join(str(reports_root()), "home_shot", f"{a.asset}_{a.tab}.png")
     os.makedirs(os.path.dirname(out), exist_ok=True)
 
     async def run():

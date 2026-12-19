@@ -34,6 +34,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import write_json  # noqa: E402
 from cdp_harness import cdp_session, free_port, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
@@ -71,7 +72,7 @@ def main():
         # 锐评台账页（/api/critique）读 reports/critique/ledger.json，而 reports/ 在 .gitignore 里
         # → CI 新 clone 一定没有它，第 10 步会红在「台账不可达」。
         # 夹具模式补一份种子台账（真件的裁剪副本，结构/引用完整），只补不覆盖。
-        led = os.path.join(HERE, "reports", "critique", "ledger.json")
+        led = os.path.join(str(reports_root()), "critique", "ledger.json")
         seed = os.path.join(froot, "critique", "ledger.json")
         if os.path.isfile(seed) and not os.path.exists(led):
             os.makedirs(os.path.dirname(led), exist_ok=True)
@@ -376,7 +377,7 @@ def main():
             #    也是合法态，不额外查图——本页无图要出，槽位明细是文字 chip。
             #    被检资产没有 `reports/texture/<资产>/*.json` 时面板本就不渲染（212 只登记了小春），
             #    默认 --asset 丛雨 因此恒吃两条假红 → 先换一件有读数的，全树都没有才跳。
-            tex_root = os.path.join(HERE, "reports", "texture")
+            tex_root = os.path.join(str(reports_root()), "texture")
             # R38-F70：原外层 listdir 不分目录/文件就当候选，内层 os.listdir(tex_root, d) 遇
             # reports/texture/ 下的**松散文件**（非目录）抛 NotADirectoryError → 整段贴图页检查崩、
             # 跑不到。先 isdir 过滤掉非目录项。

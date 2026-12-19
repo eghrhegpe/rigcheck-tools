@@ -1576,9 +1576,9 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         import home_shot
         # 两个 tab 必须落到不同文件名（同资产切页签不互相覆盖）
         import os
-        a = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
+        a = home_shot.os.path.join(str(home_shot.reports_root()), "home_shot",
                                    f"X_overview.png")
-        b = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
+        b = home_shot.os.path.join(str(home_shot.reports_root()), "home_shot",
                                    f"X_ledger.png")
         self.assertNotEqual(a, b)
         self.assertIn(os.path.join("reports", "home_shot"), a,

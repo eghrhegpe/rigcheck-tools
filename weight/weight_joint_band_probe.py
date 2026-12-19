@@ -24,6 +24,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 import argparse
 import json
 import re
@@ -165,7 +166,7 @@ def probe(path, eps=0.02):
 
 
 def ours_glbs():
-    st = read_json(HERE / "reports" / "status.json")
+    st = read_json(reports_root() / "status.json")
     out = []
     for a in st.get("assets", []):
         g = (a.get("files") or {}).get("glb") or {}

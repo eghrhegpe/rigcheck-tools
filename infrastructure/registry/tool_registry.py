@@ -29,10 +29,11 @@ import time
 from pathlib import Path
 
 from proc_io import append_jsonl  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 HERE = Path(__file__).resolve().parents[2]
 ADDED = HERE / "scripts_root_added.txt"
-LOG = HERE / "reports" / "checks" / "tools_register_log.jsonl"
+LOG = reports_root() / "checks" / "tools_register_log.jsonl"
 
 
 def _here(root: Path | None = None) -> Path:

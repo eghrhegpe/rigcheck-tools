@@ -10,13 +10,14 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 族目录：上提一层
 from proc_io import read_json, write_json  # noqa: E402
 from rigcheck_util import pct  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 import json
 import statistics
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent   # 族目录：脚本的「仓库根」是 _rigcheck/，不是本文件所在目录
-BAND = HERE / "reports" / "pmx_baseline_band" / "ours_attr" / "joint_band"
+BAND = reports_root() / "pmx_baseline_band" / "ours_attr" / "joint_band"
 def load():
     def j(p):
         f = BAND / p

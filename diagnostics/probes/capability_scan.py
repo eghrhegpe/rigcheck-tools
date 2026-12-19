@@ -29,6 +29,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.verdict import emit_rc  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from registry import script_paths  # noqa: E402
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -135,7 +136,7 @@ def main():
     ap.add_argument("--min-j", type=float, default=0.82)
     ap.add_argument("--min-shared", type=int, default=6)
     ap.add_argument("--top", type=int, default=12)
-    ap.add_argument("--json", default=os.path.join(HERE, "reports", "capability.json"))
+    ap.add_argument("--json", default=os.path.join(str(reports_root()), "capability.json"))
     a = ap.parse_args()
 
     files = []

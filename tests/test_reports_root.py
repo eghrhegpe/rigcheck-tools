@@ -85,6 +85,19 @@ class T1_单源指向工具仓(unittest.TestCase):
             "status_schema.py", "intake_watch.py", "tools/gate/gate_snapshot.py",
             "tools/gate/gate_snap.py", "tools/gate/verdict_audit.py",
             "tex/tex_sources.py", "tools/rig/p1_report.py", "tools/rig/unify.py",
+            "diagnostics/probes/capability_scan.py", "diagnostics/probes/criterion_probe.py",
+            "e1_synthetic_test.py", "home_shot.py", "cdp_harness.py", "infrastructure/registry/refgraph.py",
+            "infrastructure/registry/tool_registry.py", "pmx/pmx_band_run.py",
+            "pmx/pmx_band_summary.py", "pmx/pmx_joint_band_summary.py",
+            "probes/probe_batch7_equiv.py", "render_registry_check.py", "sheet_usage.py",
+            "shot/shot_batch_backfill.py", "shot/shot_hot_sidecar_backfill.py",
+            "shot/shot_shadow.py", "tools/asset/genintake.py", "tools/gate/dimension_check.py",
+            "tools/gate/discrim_power.py", "tools/gate/tab_insights_check.py",
+            "tools/gate/v3d_check.py", "tools/gate/vmode_check.py",
+            "tools/gate/vtabs_config_check.py", "tools/part/parts_tab_check.py",
+            "tools/viewer/loc_budget.py", "uv/uv_hot_check.py",
+            "variant/variant_redesign_check.py", "variant/variant_selection_check.py",
+            "viewer/viewer_contract_check.py", "weight/weight_joint_band_probe.py",
         )
         offenders = []
         for name in files:

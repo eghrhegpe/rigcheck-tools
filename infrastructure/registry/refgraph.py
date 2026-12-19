@@ -24,10 +24,11 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 from rigcheck_util import ensure_utf8_stdio
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
-REPORT = HERE / "reports" / "refgraph.json"
+REPORT = reports_root() / "refgraph.json"
 CLUSTER_RE = re.compile(
     r"(shot|render|contact_sheet|view_contract|viewer_serve|view_|viewcompare|"
     r"compare|preview|pose|turntable|legend|overlay|frame|bind_views|normalize_views|"

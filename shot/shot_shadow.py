@@ -30,6 +30,7 @@ import numpy as np
 import yaml
 from PIL import Image
 from rigcheck_util import ensure_utf8_stdio
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 import limits as LIM
 
 HERE = Path(__file__).resolve().parent
@@ -133,7 +134,7 @@ def main() -> int:
     ap.add_argument("--aspects", default="4:5,3:4,16:9")
     ap.add_argument("--base", type=int, default=512)
     ap.add_argument("--lying", action="store_true")
-    ap.add_argument("--json", default=str(HERE / "reports" / "shadow.json"))
+    ap.add_argument("--json", default=str(reports_root() / "shadow.json"))
     a = ap.parse_args()
     rows = []
     for asset in [x for x in a.assets.split(",") if x]:
