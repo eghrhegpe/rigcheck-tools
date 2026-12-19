@@ -1977,7 +1977,7 @@ def cmd_forensics(a) -> int:
     **只有 asset.json 的失败计数、没有 GLB、也没有边的身份**；本命令只吃 GLB，
     用于回答「这条边为什么会撕」——两端顶点、top3 权重、权重缺口、是否跨壳。
     """
-    import deform_edge_forensics as fx
+    from pose import pose_deform_edge_forensics as fx
     argv = ["--top", str(a.top), "--deg", str(a.deg)]
     if a.bone:
         argv += ["--bone", a.bone]

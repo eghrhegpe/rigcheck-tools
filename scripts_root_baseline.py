@@ -70,7 +70,6 @@ FROZEN = frozenset(
     "fix_anim_modes",
     "fix_joints_sym",
     "flowcheck",
-    "frame_worst",
     "gen3d_drive",
     "gen3d_fetch",
     "genintake",
@@ -120,8 +119,6 @@ FROZEN = frozenset(
     "pose_check",
     "pose_edge_by_obj",
     "pose_render",
-    "deform_controls_sweep",
-    "deform_edge_forensics",
     "readout_fp_baseline",
     "redo_idlewalk",
     "redraw_candidates",
@@ -178,7 +175,6 @@ FROZEN = frozenset(
     "vmode_check",
     "vtabs_config_check",
     "weight_audit",
-    "worst_edges",
 ])
 
 # ── 增量登记旁路（2026-12-09）────────────────────────────────────────────────

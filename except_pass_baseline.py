@@ -59,7 +59,7 @@ FROZEN = {
     'smart_fingers.py': 1,
     'split_head_body.py': 1,
     'status_scan.py': 1,
-    'stress_shot.py': 1,
+    'pose/pose_stress_shot.py': 1,
     'toollint.py': 1,
     'turntable_render.py': 1,
     'uv_conncomp_probe.py': 1,

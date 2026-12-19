@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""deform_ledger.py — 把 probe_deform 的 JSON 读数按「骨族」分桶后写进 asset.json。
+"""pose_deform_ledger.py — 把 probe_deform 的 JSON 读数按「骨族」分桶后写进 asset.json。
 
 为什么要有分桶：v21 首次形变读数是 `FAIL 61/660`，但其中 57 条全落在裙骨
 （SKIRT-ROOT/0-x/…，松开裙摆的骨，±45° 甩 70~85mm 是设计意图），躯干/四肢只剩 4 条。
@@ -21,7 +21,7 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import manifest  # noqa: E402  （checks 提取口径唯一实现：_checks_from_probe）

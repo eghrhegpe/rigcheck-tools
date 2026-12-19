@@ -1,6 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-import strain_pick
+from pose import pose_strain_pick as strain_pick
 
 
 def test_all_positive():

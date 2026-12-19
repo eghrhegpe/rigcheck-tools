@@ -1,6 +1,6 @@
-"""worst_edges.py — 定位形变最坏的边到底在哪、两端绑了什么骨
+"""pose_worst_edges.py — 定位形变最坏的边到底在哪、两端绑了什么骨
 
-    blender -b asset.blend --python worst_edges.py -- --bone chest --axis X --deg 15 --top 8 [--out r.json [--quiet]]
+    blender -b asset.blend --python pose/pose_worst_edges.py -- --bone chest --axis X --deg 15 --top 8 [--out r.json [--quiet]]
 
 147 A1 口径对齐（此前绕开 riglib 的三处偏差全修）：
 - 骨架/网格用 riglib.pick_armature + mesh_children（旧版 next() 自挑，多网格资产只量一个）
@@ -21,7 +21,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotation_euler 直写）
 
-sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children, rest_arrays,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402

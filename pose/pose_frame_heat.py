@@ -1,6 +1,6 @@
-"""frame_heat.py — 指定动作帧的「边长伸长」热力证据图（逐顶点色 = 相邻边最大伸长 mm）
+"""pose_frame_heat.py — 指定动作帧的「边长伸长」热力证据图（逐顶点色 = 相邻边最大伸长 mm）
 
-    blender -b x.blend -P _rigcheck/frame_heat.py -- --action walk_cycle --frame 12 \
+    blender -b x.blend -P _rigcheck/pose/pose_frame_heat.py -- --action walk_cycle --frame 12 \
         --tag walk12 --out shots/heat [--only .016] [--zoom 0.26] [--extra x,y,z]
 
 为什么不用 frame_worst 的读数直接画图：
@@ -16,6 +16,11 @@
 import sys, os, math
 import bpy, numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core.cli import payload as _argv  # noqa: E402
+from riglib import pick_armature, solo_action, nla_action_map, clear_pose, neutralize_double_deform, mesh_children
+from core.mesh_scan import mesh_edges  # noqa: E402
+
 argv = _argv()
 def kv(a, k, d=None):
     for i, x in enumerate(a):
@@ -30,10 +35,6 @@ frame = int(kv(argv, "frame", "12"))
 out = kv(argv, "out", "/tmp/heat")
 os.makedirs(out, exist_ok=True)
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-from riglib import pick_armature, solo_action, nla_action_map, clear_pose, neutralize_double_deform, mesh_children
-from core.mesh_scan import mesh_edges  # noqa: E402
 
 arm = pick_armature()
 clear_pose(arm, keep_mode=True)

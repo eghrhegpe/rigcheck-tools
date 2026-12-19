@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""stress_shot.py — 极限姿态特写：把 walk 循环换不出来的破绽，用一个深折姿态逼出来。
+"""pose_stress_shot.py — 极限姿态特写：把 walk 循环换不出来的破绽，用一个深折姿态逼出来。
 
-    blender -b x.blend -P _rigcheck/stress_shot.py -- --outdir DIR --tag v3 \
+    blender -b x.blend -P _rigcheck/pose/pose_stress_shot.py -- --outdir DIR --tag v3 \
         [--stress ankle|knee|wrist|shoulder|all] [--side L] [--res 760] [--scale 0.42] [--anim 0]
 
 为什么：正弦步态在大腿/小腿角差 <20° 时，刚性长棍与真弯折长得一样；只有深折（thigh 55°/shin -80°）
@@ -9,7 +9,7 @@
 """
 import bpy, sys, os, math
 from mathutils import Vector
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from pose import pose_util
 from core.view_cam import aim_at  # noqa: E402

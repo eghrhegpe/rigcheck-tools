@@ -80,7 +80,7 @@ def main():
 
         poses = os.path.join(d, "poses")
         os.makedirs(poses, exist_ok=True)
-        log = run("arm_pose_sweep.py", os.path.join(d, "weighted.blend"), [poses], stem + ".poses")
+        log = run("pose/pose_arm_pose_sweep.py", os.path.join(d, "weighted.blend"), [poses], stem + ".poses")
         _pj = os.path.join(poses, "poses.jsonl")
         rows = read_jsonl(_pj) if os.path.exists(_pj) else []
         print("LAB  poses rows=%d" % len(rows), flush=True)

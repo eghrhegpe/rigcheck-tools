@@ -573,7 +573,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "背板错主骨修复：整岛单骨+主骨属臂链+岛心在背面 -> 改绑躯干骨（G01-G05 挂件链缺口的窄口径补法）"}
 
-    T["arm_sweep"] = {"file": "arm_sweep.py", "runner": "py", "digest": None, "entry": "raw",
+    T["arm_sweep"] = {"file": "pose/pose_arm_sweep.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "肩/肘参数扫掠：逐档跑 rig_parts2（SH_T/SPAN/LOOPN/ARMPIT/SHW），收 DISP/STRETCH，自动拼对比图 + summary.json"}
 
     T["body_proportion"] = {"file": "body/body_proportion.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -680,7 +680,7 @@ def apply(T):
     T["topo_probe"] = {"file": "topo_probe.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "拓扑探针：臂-裙同壳边计数与分布原始读数（供 topo_gate 定阈）"}
 
-    T["vis_strain"] = {"file": "vis_strain.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["vis_strain"] = {"file": "pose/pose_vis_strain.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "形变拉伸取证：给指定姿态/模式的顶点应变量打标签出图"}
 
     T["weight_xside_legs"] = {"file": "weight/weight_xside_legs.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -991,7 +991,7 @@ def apply(T):
     T["bone_geom_audit"] = {"file": "bone_geom_audit.py", "runner": "blender_file", "digest": None, "entry": None,
                                "purpose": "骨架几何体检：左右骨长不对称 + 骨链断开"}
 
-    T["deform_extreme_probe"] = {"file": "deform_extreme_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["deform_extreme_probe"] = {"file": "pose/pose_deform_extreme_probe.py", "runner": "blender_script", "digest": None, "entry": None,
                                     "purpose": "极限姿态下的形变体检（Blender 入口，只读）。"}
 
     T["head_hair_fit"] = {"file": "head_hair_fit.py", "runner": "py", "digest": None, "entry": None,
@@ -1039,7 +1039,7 @@ def apply(T):
     T["deliver_whitelist"] = {"file": "deliver/deliver_whitelist.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
                                     "purpose": "老件重交付白名单：每件今天过不过拆件闸（GLB + 源 blend 都实测），决定补图分母"}
 
-    T["frame_heat"] = {"file": "frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["frame_heat"] = {"file": "pose/pose_frame_heat.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "指定动作帧的「边长伸长」热力证据图（逐顶点色 = 相邻边最大伸长 mm）"}
 
     T["group_color"] = {"file": "group_color.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1102,7 +1102,7 @@ def apply(T):
     T["split_risk"] = {"file": "split/split_risk.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "拆件前的结构风险体检（只报数，不判语义）"}
 
-    T["stress_shot"] = {"file": "stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["stress_shot"] = {"file": "pose/pose_stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "极限姿态特写：把 walk 循环换不出来的破绽用深折姿态逼出来"}
 
     T["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
@@ -1235,7 +1235,7 @@ def apply(T):
         "purpose": "发束脊线参数化唯一实现：pos_at(折线, 归一参数) 取点（标量/数组）、arc_param(折线, 顶点) 投影取弧长；原 hair_bind/hair_bind2/hair_lock 各写一遍"}
     # deform_ledger：另一会话 2026-12-11 新增，码是它写的，条目按 `run.py tools --draft` 生成后核过——
     # entry="raw" 是「哪个 cmd_* 提到这个文件」推出来的，不是它自己 become 子命令。
-    T["deform_ledger"] = {"file": "deform_ledger.py", "runner": "py", "digest": None, "entry": "raw",
+    T["deform_ledger"] = {"file": "pose/pose_deform_ledger.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "把 probe_deform 的 JSON 读数按「骨族」分桶后写进 asset.json。"}
     # anim_cycle_test：另一会话 2026-12-11 新增（合成髋屈循环测裙穿透）。碰 bpy、无 run.py 子命令 →
     # blender_script / entry None（与同类 blender 脚本一致），不是 raw：它只能进 Blender 跑。
@@ -1303,7 +1303,7 @@ def apply(T):
         "purpose": "骨链覆盖与段间过渡扫描：找出最容易＂铁板一块＂的件"}
     T["shell_scan"] = {"file": "shell/shell_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "碎片度扫描：连通壳数量 / 最大壳占比 / 中位壳尺寸 —— 判断＂铁板＂是拓扑必然还是权重失误"}
-    T["strain_scan"] = {"file": "strain_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["strain_scan"] = {"file": "pose/pose_strain_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "全网格撕裂扫描：不设 band、不设门槛，直接用抬脚 40mm 的形变找最差边"}
     # ---- 2026-12-11 人工补一句（无 docstring 的 4 件：用途读了代码才写，不让机器猜）
     T["ik_ref_mmd"] = {"file": "ik/ik_ref_mmd.py", "runner": "blender_script", "digest": None, "entry": "raw",

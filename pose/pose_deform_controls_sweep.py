@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""deform_controls_sweep.py — 控制骨口径的形变闸门复测（不是新闸门，是同一闸门的另一条姿态路径）
+"""pose_deform_controls_sweep.py — 控制骨口径的形变闸门复测（不是新闸门，是同一闸门的另一条姿态路径）
 
-    blender -b asset.blend --python deform_controls_sweep.py -- --out r.json [--deg 45] [--bones "spine,upper_arm"]
+    blender -b asset.blend --python pose/pose_deform_controls_sweep.py -- --out r.json [--deg 45] [--bones "spine,upper_arm"]
 
 为什么要有：`probe_deform` 摆的是 **DEF 骨本身**（rotation_euler 直写）。2026-12-05 实测，
 在盘的交付件全部挂着 `Copy Transforms` / `Stretch To`（Rigify 结构），直写会被约束覆盖 ⇒
@@ -23,7 +23,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402

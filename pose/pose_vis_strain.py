@@ -1,3 +1,4 @@
+"""pose_vis_strain.py — 抬脚形变的权重/鞋面锁定可视化（glow/基线模式）。"""
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402

@@ -1,3 +1,4 @@
+"""pose_strain_scan.py — 全网格撕裂扫描：抬脚 40mm 找最差边，定位探针口径看不到的硬切阶梯。"""
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402

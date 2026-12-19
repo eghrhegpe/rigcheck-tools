@@ -1404,12 +1404,12 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         # R38-F18 的原意 = 不许裸 next() 炸 StopIteration。R38-F22 把 frame_worst 的骨架/网格
         # 挑选收进 riglib（pick_armature / mesh_children），守卫形态随之变成「返回 None 就明说
         # 缺什么并 exit 2」——两种形态都合规，但必须有一个。
-        for fn in ("frame_worst.py", "pose_check.py"):
+        for fn in ("pose_frame_worst.py", "pose_check.py"):
             t = self._src(fn)
             self.assertTrue("next((" in t or "pick_armature()" in t,
                             f"{fn} 必须用 next(gen, None) 或 riglib.pick_armature 而不是裸 next()")
             self.assertIn("arm is None", t, f"{fn} 缺骨架守卫")
-        fw = self._src("frame_worst.py")
+        fw = self._src("pose_frame_worst.py")
         self.assertIn("if not body:", fw, "缺大网格守卫（没有 >1000 顶点件要明说）")
 
     # ---- F54：call() 的 RuntimeError 必须被 main() 接住 ----
@@ -1745,7 +1745,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertGreater(comp, gate, "压缩 15mm 必须被判超线（旧口径 this 恒 False）")
 
     def test_probes_share_absolute_delta_helper(self):
-        for name in ("anim_probe.py", "frame_worst.py", "worst_edges.py", "anim_defect_export.py"):
+        for name in ("anim_probe.py", "pose_frame_worst.py", "pose_worst_edges.py", "anim_defect_export.py"):
             src = read_src(name)
             self.assertIn("edge_delta_mm(", src, f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm")
             self.assertNotRegex(src, r"\bdelta\s*=\s*\(ln\s*-\s*[^)]*\)\s*\*\s*1000",
@@ -2106,7 +2106,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         2026-12-06 实测：`deform_controls_sweep` 改成 fk_mode 后，小春原件上的 JSON 与旧版
         逐字段相同（0 diff），且两版都打印 `IK_FK→1.0（4 个开关）`。
         """
-        for f in ("deform_controls_sweep.py", "anim_walkgen.py", "worst_edges.py"):
+        for f in ("pose_deform_controls_sweep.py", "anim_walkgen.py", "pose_worst_edges.py"):
             src = read_src(f)
             self.assertIn("fk_mode(arm)", src, f"{f} 切 FK 模式要走 riglib.fk_mode(arm)")
             self.assertNotIn('pb["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
@@ -2195,7 +2195,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F22：frame_worst 的动作编排必须与 anim_probe 同源（NLA 静音 + 清姿态）----
     def test_frame_worst_reuses_family_pose_orchestration(self):
-        src = read_src("frame_worst.py")
+        src = read_src("pose_frame_worst.py")
         for need in ("solo_action(arm, act, nla_map)", "nla_action_map(arm)",
                      "clear_pose(arm, keep_mode=True)",
                      "neutralize_double_deform(meshes)",
@@ -2213,7 +2213,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn("np.array([ob.matrix_world @ v.co for v in", src)
 
     def test_frame_worst_handles_missing_action(self):
-        src = read_src("frame_worst.py")
+        src = read_src("pose_frame_worst.py")
         self.assertIn('bpy.data.actions.get(act_name)', src,
                       "动作名写错要明说缺哪个（旧版 bpy.data.actions[name] 抛 KeyError 裸 traceback）")
         self.assertIn("return 2", src, "找不到件/动作要以错误码退出，不要抛裸异常")
@@ -2240,7 +2240,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertEqual(list(riglib.iter_fcurves(_Act4())), ["a", "b"])
         self.assertEqual(list(riglib.iter_fcurves(_Act5())), ["c"])
         self.assertEqual(list(riglib.iter_fcurves(object())), [], "两套都没有时给空，不要抛")
-        src = read_src("frame_worst.py")
+        src = read_src("pose_frame_worst.py")
         self.assertIn("iter_fcurves(act)", src)
         self.assertNotIn("in act.fcurves", src, "别直接遍历 act.fcurves（5.2 上直接 AttributeError）")
 

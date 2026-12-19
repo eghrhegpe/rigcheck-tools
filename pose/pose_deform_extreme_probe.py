@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""deform_extreme_probe.py — 极限姿态下的形变体检（Blender 入口，只读）。
+"""pose_deform_extreme_probe.py — 极限姿态下的形变体检（Blender 入口，只读）。
 
 为什么要它：glb_gate 只能证明权重**数据**合法（权重和为 1、无孤儿点、影响数 ≤4），
 不能证明**形变**好看。单影响（rigid）绑定在静止姿态下和 4 影响完全一样，一弯膝就差
@@ -14,7 +14,7 @@
   fangnai_sym_animated（max_influences=4）：p99 1.26，max 10.4，>2x 边 69 条
 
 用法（必须走 Blender，bpy 只在 Blender 内可用）：
-  blender -b --factory-startup -P deform_extreme_probe.py -- <glb> <bone> <deg> [--json out]
+  blender -b --factory-startup -P pose/pose_deform_extreme_probe.py -- <glb> <bone> <deg> [--json out]
 
 退出码：0 = 测完（不管好坏）；2 = 参数/导入失败。判据留给调用方，本探针只出读数。
 """
@@ -25,7 +25,7 @@ import math
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
@@ -46,7 +46,7 @@ def _args():
         min_mm = float(raw[i + 1])
         raw = raw[:i] + raw[i + 2:]
     if len(raw) < 3:
-        print("用法: blender -b -P deform_extreme_probe.py -- <glb> <bone> <deg> [--json out]")
+        print("用法: blender -b -P pose/pose_deform_extreme_probe.py -- <glb> <bone> <deg> [--json out]")
         raise SystemExit(2)
     return raw[0], raw[1], float(raw[2]), json_out, min_mm
 

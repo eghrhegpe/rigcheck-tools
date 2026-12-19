@@ -1,9 +1,12 @@
-"""strain_pick：从顶点 x 坐标定「这一侧在哪边」。
+"""pose_strain_pick.py — strain_pick：从顶点 x 坐标定「这一侧在哪边」。
 
 为什么要单独抽成纯函数：各件左右符号不一致（同一件里 L 可能 x<0 也可能 x>0），
 硬编码 --xsign 会让「切右腿」实际切到左腿，而且不报错、只是效果为零。抽出来后可以
 在没有 bpy 的环境里直接测，防止再退回到硬编码。
 """
+
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 
 def pick_xsign(xs, foot_idx):

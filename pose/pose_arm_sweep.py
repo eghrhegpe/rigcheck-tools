@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""arm_sweep.py — 肩/肘参数扫掠：一次跑多档、自动出读数表 + 并排图
+"""pose_arm_sweep.py — 肩/肘参数扫掠：一次跑多档、自动出读数表 + 并排图
 
 **为什么有它**：2026-12-10 定肩关节位置时，三个候选是「手工跑三遍 blender + 手工拼图」，
 再遇到同样问题又要重来一遍，而且手拼图容易把标签贴错（本轮已发生过：把 90° 的图贴成 60°）。
@@ -21,7 +21,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json, run_capture  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 

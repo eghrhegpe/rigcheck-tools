@@ -1,4 +1,4 @@
-"""手臂姿态批量测试（§二十.164）：FK / IK × 上下 60° / 肘 90°，逐张出图 + 逐条读数。
+"""pose_arm_pose_sweep.py — 手臂姿态批量测试（§二十.164）：FK / IK × 上下 60° / 肘 90°，逐张出图 + 逐条读数。
 
 为什么要有这个环节：权重"看着对"不算数，必须在极限姿态下：
   1. 只有手臂动（躯干位移=0）——证明没有串扰
@@ -13,12 +13,12 @@
   IK：forearm 加 IK 约束 chain_count=2，target 为空物体，放在 FK 末端的腕位置。
 
 用法:
-  blender -b --factory-startup <rigged.blend> -P arm_pose_sweep.py -- <outdir>
+  blender -b --factory-startup <rigged.blend> -P pose/pose_arm_pose_sweep.py -- <outdir>
 """
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Matrix, Vector, Quaternion
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # -P 不把脚本目录放进 sys.path
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 from core.mesh_scan import mesh_edges  # noqa: E402

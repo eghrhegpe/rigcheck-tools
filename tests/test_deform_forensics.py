@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from deform_edge_forensics import (  # noqa: E402
+from pose.pose_deform_edge_forensics import (  # noqa: E402
     _gap, _top_weights, forensics, load_skinned, rot_axis, shells_of, world_matrices,
 )
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402

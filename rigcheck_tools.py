@@ -404,7 +404,7 @@ TOOLS = {
         "entry": "response", "purpose": "件×骨召回体检：转这根骨，这件动没动（docs/1067 §六点十二）",
     },
     "deform_controls_sweep": {
-        "file": "deform_controls_sweep.py", "runner": "blender_file",
+        "file": "pose/pose_deform_controls_sweep.py", "runner": "blender_file",
         "digest": ("CONTROLS_SWEEP", " via "),
         "entry": "controls", "purpose": "控制骨口径形变复测：摆 DEF-x → x_fk 跑整轮姿态（docs/763）",
     },
@@ -1184,7 +1184,7 @@ TOOLS = {
         "entry": "walkgen", "purpose": "程序化步态：轨迹+数值IK+脚掌压平（docs/766）",
     },
     "worst_edges": {
-        "file": "worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
+        "file": "pose/pose_worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
         "entry": "where", "purpose": "指定骨/轴/角度定位最坏的边",
     },
     # ── 验收出图 / 控制台 ────────────────────────────────────────────────
@@ -1215,7 +1215,7 @@ TOOLS = {
     },
     # ── 遗留 DIGEST（run.py 不直接调用，保留原摘要表以免行为变化）──────────────
     "frame_worst": {
-        "file": "frame_worst.py", "runner": "blender_script", "digest": ("ACTION ", "WORST", "d=", "loc="),
+        "file": "pose/pose_frame_worst.py", "runner": "blender_script", "digest": ("ACTION ", "WORST", "d=", "loc="),
         "entry": None, "purpose": "（遗留）逐帧最坏边摘要关键词",
     },
     "pose_check": {
@@ -1242,6 +1242,8 @@ TOOLS = {
         "purpose": "全库体检定级 + 出图（§二十.159）。"},
     "atlas_summary": {"file": "atlas_summary.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "全库体检汇总（§二十.158）：读 atlas_batch 的 jsonl，出分类表 + 一张图。"},
+    "arm_pose_sweep": {"file": "pose/pose_arm_pose_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "手臂姿态批量测试：FK/IK × 上下 60° / 肘 90°，逐张出图 + 逐条读数。"},
     "bind_cov": {"file": "bind/bind_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "绑定覆盖体检（任意 blend）：每骨 wsum/wmax + 未加权率 + BIND_RISK 判词"},
     "bind_sweep": {"file": "bind/bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",

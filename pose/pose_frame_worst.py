@@ -1,6 +1,6 @@
-"""frame_worst.py — 指定动作帧，报最坏的边及其两端骨
+"""pose_frame_worst.py — 指定动作帧，报最坏的边及其两端骨
 
-    blender -b x.blend --python frame_worst.py -- --action Idle --frame 1 --top 6
+    blender -b x.blend --python pose/pose_frame_worst.py -- --action Idle --frame 1 --top 6
 
 R38-F22 口径对齐（与 anim_probe / worst_edges / probe_deform 同族，此前是漏网的那支）：
 - 动作编排走 `riglib.solo_action`：NLA 动作只留所在 track、其余静音；非 NLA 动作**静音全部
@@ -19,7 +19,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from riglib import (clear_pose, edge_lengths, iter_fcurves, mesh_children,  # noqa: E402

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""deform_edge_forensics.py — 形变超线边的「哪条边、为什么」归因探针（纯 Python / numpy）
+"""pose_deform_edge_forensics.py — 形变超线边的「哪条边、为什么」归因探针（纯 Python / numpy）
 
     python deform_edge_forensics.py <件.glb> [--top 30] [--deg 45] [--bone 子串] [--out r.json]
 
@@ -28,7 +28,7 @@ from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO
 
 ensure_utf8_stdio()
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
 
