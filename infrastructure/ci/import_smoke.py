@@ -24,8 +24,11 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-import sys
+import os as _os
+import sys as _sys
 from pathlib import Path
+
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 
 HERE = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {"reports", "__pycache__", ".git", ".work", "archive", "vendor", "node_modules", "tests"}
