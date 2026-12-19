@@ -1000,18 +1000,6 @@ def reset_anim_channels(ao):
     _b.context.view_layer.update()
 
 
-def reset_ik_fk_scalar(arm, bones=("thigh_parent.L", "thigh_parent.R"), prop="IK_FK"):
-    """清姿势并把这些骨的 IK/FK 自定义属性归 0（缺骨跳过）。"""
-    import bpy as _b
-    from mathutils import Matrix as _M
-    for pb in arm.pose.bones:
-        pb.matrix_basis = _M.Identity(4)
-    for n in bones:
-        if arm.pose.bones.get(n):
-            arm.pose.bones[n][prop] = 0.0
-    _b.context.view_layer.update()
-
-
 def topn_weight(w, vi):
     """单顶点权重里最大的那一项（空给 "-", 0.0）。"""
     if not w:

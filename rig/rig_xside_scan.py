@@ -12,7 +12,7 @@ from core.scene_boot import open_rig_pair  # noqa: E402
 import os
 import sys
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
+from core.foot_pose import reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 import bpy
 import sys
 import json

@@ -16,7 +16,7 @@ import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import pick_largest_armature, show_all_objects  # noqa: E402
-from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
+from core.foot_pose import reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 
 import json
 import sys

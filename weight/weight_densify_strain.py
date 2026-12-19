@@ -21,7 +21,7 @@ from core.edit_select import enter_edge_edit  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
+from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose_basis, pick_leg_mesh  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 import bmesh
 import numpy as np
@@ -45,7 +45,7 @@ from core.scene_boot import open_rig_scene  # noqa: E402
 arm, ms = open_rig_scene(SRC, include_parent=True, unhide=True)
 
 PAR, stored = zero_thigh_parent_ik_fk(arm)
-reset_pose(arm)
+reset_pose_basis(arm)
 
 
 
@@ -55,7 +55,7 @@ if ik and MM:
     ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ ik.matrix
 bpy.context.view_layer.update()
 CUR = vert_map(ms)
-reset_pose(arm)
+reset_pose_basis(arm)
 
 # 选网格：本侧脚/胫权重最多
 target = pick_leg_mesh(ms, SIDE)

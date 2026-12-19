@@ -61,19 +61,19 @@
    "line": 378
   },
   {
+   "site": "seam/seam_budget.py",
+   "func": "run_inside.find",
+   "line": 58
+  },
+  {
    "site": "tools/part/piece_texture.py",
    "func": "shells.f",
-   "line": 75
+   "line": 81
   },
   {
    "site": "tools/part/pixlib.py",
    "func": "components.find",
-   "line": 76
-  },
-  {
-   "site": "seam/seam_budget.py",
-   "func": "run_inside.find",
-   "line": 58
+   "line": 82
   },
   {
    "site": "uv/uv_semantic_seam.py",

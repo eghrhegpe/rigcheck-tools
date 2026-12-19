@@ -1,12 +1,13 @@
 """pose_vis_strain.py — 抬脚形变的权重/鞋面锁定可视化（glow/基线模式）。"""
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, json, numpy as np
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh  # noqa: E402
-from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
+from core.foot_pose import reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 a=_argv()
 SRC,MODE,TAG=a[0],a[1],a[2]
 bpy.ops.wm.open_mainfile(filepath=SRC)

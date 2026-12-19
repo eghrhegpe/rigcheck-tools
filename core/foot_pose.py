@@ -12,8 +12,8 @@ def zero_thigh_parent_ik_fk(arm):
     return par, stored
 
 
-def reset_pose(arm):
-    """把所有姿态骨 matrix_basis 回单位阵并刷新视图层。"""
+def reset_pose_basis(arm):
+    """把所有姿态骨 matrix_basis 回单位阵并刷新视图层（不静音约束；静音版见 core.pose.reset_pose）。"""
     from mathutils import Matrix
     import bpy
     for pb in arm.pose.bones:

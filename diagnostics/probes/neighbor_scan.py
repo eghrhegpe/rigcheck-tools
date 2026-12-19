@@ -7,7 +7,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))))
 from core.eval import vert_array, vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
+from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose_basis, pick_leg_mesh  # noqa: E402
 from core.weight import weight_vec, group_name_map  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
 """neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
@@ -43,7 +43,7 @@ from core.scene_boot import open_rig_scene  # noqa: E402
 arm, ms = open_rig_scene(SRC, include_parent=True, unhide=True)
 
 zero_thigh_parent_ik_fk(arm)
-reset_pose(arm)
+reset_pose_basis(arm)
 
 
 
