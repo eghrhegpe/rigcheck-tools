@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6483,
-  "total_lines": 27623
+  "active_lines": 6486,
+  "total_lines": 27627
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -150,7 +150,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/voice.md": {
    "cls": "skill",
-   "lines": 58
+   "lines": 59
   },
   ".agents/skills/3d-asset-pipeline/references/web-ui-dual-use.md": {
    "cls": "skill",
@@ -302,7 +302,7 @@
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
-   "lines": 271
+   "lines": 274
   },
   "docs/018-novice_3dgen_pipeline_scipop_2026-12-01.md": {
    "cls": "现役",
