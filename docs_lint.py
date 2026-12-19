@@ -1370,7 +1370,14 @@ def lint_staged(root: Path, rels: list):
     # 新增文档必须同时进 INDEX（table --write 会自动收录）：否则它一落地就是「未收录」存量红，
     # 且本闸只判本次——不在这里拦，就没人拦得住「新文档不带索引」这个源头（2026-12-09 实测）。
     index_p = docs / "_archive" / "INDEX.md"
-    index_text = index_p.read_text(encoding="utf-8", errors="ignore") if index_p.is_file() else ""
+    # 提交期读暂存区的 INDEX：若 INDEX 行只改了工作树还没 add，不能在这里算已收录；
+    # 反过来，暂存区已带新行时即使盘上临时被改也不误伤。拿不到 git 才回退读盘。
+    import registry
+    _idx_map = registry.index_texts(root, ["docs/_archive/INDEX.md"])
+    if _idx_map is not None:
+        index_text = _idx_map.get("docs/_archive/INDEX.md", "")
+    else:
+        index_text = index_p.read_text(encoding="utf-8", errors="ignore") if index_p.is_file() else ""
     new_docs = [p for p in _staged_new(root) if p.startswith("docs/") and p.endswith(".md")
                 and (root / p).is_file() and p.count("/") == 1 and Path(p).name != "README.md"]
     for p in new_docs:

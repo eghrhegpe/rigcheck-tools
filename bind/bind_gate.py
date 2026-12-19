@@ -1384,7 +1384,7 @@ def main(argv=None) -> int:
     do_pen = str(o.get("pen-check", "1")) not in ("0", "false", "no")
     g7, pen = "SKIP", {}
     if do_pen:
-        import penetration_util as pu
+        from mesh import mesh_penetration_util as pu
         pen_hair_max = int(o.get("pen-hair-max", 3))
         near = float(o.get("pen-near", 0.0015))
         R, T = pu.rest_state(arm, meshes)

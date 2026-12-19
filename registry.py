@@ -220,6 +220,54 @@ def tracked_files(here, *pathspecs):
     return [n for n in cp.stdout.split("\0") if n]
 
 
+def index_files(here, *pathspecs):
+    """git index（暂存区）里匹配 pathspec 的文件名（相对仓库根）；拿不到 git → None。
+
+    提交期专用：索引与新增文档同提交时，HEAD 还看不到这次改动，不能拿 `ls-tree HEAD`
+    去算 INDEX（否则「新文档要 INDEX / INDEX 又读 HEAD」死锁）。这里读暂存快照。
+    """
+    try:
+        cp = run_capture(git_argv(str(here), "ls-files", "-z", "--cached", "--", *pathspecs, quote_path=True), timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp is None or cp.returncode != 0:
+        return None
+    return [n for n in cp.stdout.split("\0") if n]
+
+
+def index_texts(here, names):
+    """`{文件名: 文本}`，取自 **git index** 的 blob（不是 HEAD，也不读工作树）；拿不到 → None。
+
+    与 `tracked_texts` 区别只在对象名：`:path` 解析暂存区 blob，`HEAD:path` 解析提交。
+    提交期用它把 docs 名单/正文对齐到即将入库的那一刻。
+    """
+    names = [n for n in names if n]
+    if not names:
+        return {}
+    try:
+        cp = run_capture(git_argv(str(here), "cat-file", "--batch"),
+                         input="".join(f":{n}\n" for n in names).encode(),
+                         timeout=120, text=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp is None or cp.returncode != 0:
+        return None
+    out, buf, i = {}, cp.stdout, 0
+    for n in names:
+        nl = buf.find(b"\n", i)
+        if nl < 0:
+            break
+        head = buf[i:nl].decode("utf-8", "replace")
+        i = nl + 1
+        parts = head.split()
+        if len(parts) < 3:          # `:path missing` → 该路径不在 index 里
+            continue
+        size = int(parts[2])
+        out[n] = buf[i:i + size].decode("utf-8", "ignore")
+        i += size + 1
+    return out
+
+
 def find_script(here, name: str) -> Path:
     """按名字找脚本：根 → legacy/ → 各族目录 → architecture 声明层（唯一解析口径）。
 

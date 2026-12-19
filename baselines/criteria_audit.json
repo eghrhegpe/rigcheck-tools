@@ -31,11 +31,11 @@
   "edge_diff.py": [
    195
   ],
-  "eye_island_probe.py": [
+  "eye/eye_island_probe.py": [
    201
   ],
-  "finger_count.py": [
-   122
+  "eye/eye_ruler.py": [
+   168
   ],
   "flowcheck.py": [
    261
@@ -45,6 +45,9 @@
   ],
   "glb/glb_uv_peek.py": [
    216
+  ],
+  "hand/hand_finger_count.py": [
+   122
   ],
   "intake_watch.py": [
    98
@@ -89,9 +92,6 @@
   ],
   "tools/uv/postbind_suite.py": [
    71
-  ],
-  "tools/viewer/eye_ruler.py": [
-   171
   ],
   "uv/uv_semantic_check.py": [
    185,

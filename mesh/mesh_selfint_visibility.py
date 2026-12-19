@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""selfint_visibility.py — 自交/深穿簇「看不看得见」判据（射线第一命中，纯 Python）
+"""mesh_selfint_visibility.py — 自交/深穿簇「看不看得见」判据（射线第一命中，纯 Python）
 
 ## 为什么有这一件
 
@@ -27,7 +27,7 @@
 
 ## 用法
 
-    python _rigcheck/selfint_visibility.py <x.obj> --clusters-json cluster_evidence.json \
+    python _rigcheck/mesh/mesh_selfint_visibility.py <x.obj> --clusters-json cluster_evidence.json \
         --outdir OUT [--min-depth-mm 13] [--all] [--dirs 8] [--calib-ref 0.736]
 
 输出 `OUT/visibility.json`：calibration、clusters（cid/part_ids/band/raw_pairs/depth_max/
@@ -41,8 +41,10 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_ROOT = os.path.dirname(_HERE)
+for _p in (_ROOT, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from proc_io import write_json  # noqa: E402
 
 from core.cli import parse_probe_args as parse_kv_argv
@@ -141,7 +143,7 @@ def main(argv=None):
     pos, kv = parse_kv_argv(argv)
     if not pos or "clusters_json" not in kv:
         print(__doc__.strip().splitlines()[0])
-        print("用法：python _rigcheck/selfint_visibility.py <x.obj> --clusters-json cluster_evidence.json --outdir OUT")
+        print("用法：python _rigcheck/mesh/mesh_selfint_visibility.py <x.obj> --clusters-json cluster_evidence.json --outdir OUT")
         return 2
     obj = pos[0]
     if not os.path.isfile(obj):

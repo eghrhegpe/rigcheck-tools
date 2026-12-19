@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""selfint_true_depth.py — 自交对「真穿透深度」重测（只读，纯 Python）
+"""mesh_selfint_true_depth.py — 自交对「真穿透深度」重测（只读，纯 Python）
 
 ## 为什么有这一件
 
@@ -42,7 +42,7 @@
 
 ## 用法
 
-    python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT [--line-mm 5]
+    python _rigcheck/mesh/mesh_selfint_true_depth.py <x.obj> --outdir OUT [--line-mm 5]
         [--thresholds 5,13] [--samples vertices|full] [--inside winding|parity]
         [--include-same] [--audit] [--si-json pre.json] [--max-pairs N]
         [--candidates all_cross|old_gt_line] [--classify-visible]
@@ -67,11 +67,10 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
-_PARTS = os.path.join(_HERE, "part")
-if _PARTS not in sys.path:
-    sys.path.insert(0, os.path.join(_HERE, "part"))
+_ROOT = os.path.dirname(_HERE)
+for _p in (_ROOT, _HERE, os.path.join(_ROOT, "part")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from proc_io import write_json  # noqa: E402
 from core.cli import parse_probe_args as parse_kv_argv
@@ -418,7 +417,7 @@ def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=64, eps=1e-4, mi
     （= vis_dirs/dirs_n，默认 64 向；强外露阈值 0.15 ≈ 10/64），以及埋点到目标壳最近
     边界边的距离 `boundary_mm`（水密壳留空）。其余行不填，不参与计数。
     """
-    import selfint_visibility as SV
+    from mesh import mesh_selfint_visibility as SV
     need_v = {int(r["vertex"]) for r in brows if float(r["dist_mm"]) > float(min_dist)}
     if not need_v:
         return brows
@@ -807,7 +806,7 @@ def main(argv=None):
     pos, kv = parse_kv_argv(argv)
     if not pos:
         print(__doc__.strip().splitlines()[0])
-        print("用法：python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT "
+        print("用法：python _rigcheck/mesh/mesh_selfint_true_depth.py <x.obj> --outdir OUT "
               "[--line-mm 5] [--thresholds 5,13] [--samples vertices|full] [--audit] "
               "[--candidates old_gt_line|all_cross] [--check-buried-sheets] [--buried-sheet-depth-fallback]")
         return 2

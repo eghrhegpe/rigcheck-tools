@@ -371,10 +371,15 @@ mesh/mesh_isl_report.py
 mesh/mesh_long_edge_cut.py
 mesh/mesh_nonmanifold_vertex.py
 mesh/mesh_normal_path_probe.py
+mesh/mesh_penetration_util.py
 mesh/mesh_quad_orient.py
 mesh/mesh_quad_paint.py
+mesh/mesh_quad_seam.py
 mesh/mesh_redo_weld.py
 mesh/mesh_render.py
+mesh/mesh_selfint_peek.py
+mesh/mesh_selfint_true_depth.py
+mesh/mesh_selfint_visibility.py
 mesh/mesh_shape_gate.py
 mesh/mesh_si.py
 mesh/mesh_stats.py
@@ -449,7 +454,6 @@ pen/pen_exact.py
 pen/pen_over_anim.py
 pen/pen_preflight.py
 pen/pen_ruler.py
-penetration_util.py
 piece_texture.py
 pixlib.py
 pmx/pmx_band_run.py
@@ -609,9 +613,6 @@ section/section_matrix.py
 section/section_snapshot.py
 selection_atlas.py
 self_intersect.py
-selfint_peek.py
-selfint_true_depth.py
-selfint_visibility.py
 shadow_import_gate.py
 sheet.py
 sheet_usage.py
@@ -861,7 +862,6 @@ tools/gate/verify_delivery.py
 tools/gate/vtabs_config_check.py
 tools/geometry/island_pick.py
 tools/geometry/island_plot.py
-tools/geometry/quad_seam.py
 tools/geometry/show_island.py
 tools/glb/compact_glb.py
 tools/glb/export_baseline.py

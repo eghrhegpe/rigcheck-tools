@@ -493,11 +493,19 @@ def _render_docs_index(root: Path, truth: dict) -> str:
     from infrastructure.docs import docs_meta
     import registry
     entries = {}
-    # 名单与头部都读 HEAD：索引是「仓库里有哪些文档」的声明，不该被本机未提交草稿改写
+    # 默认名单与头部都读 HEAD：索引是「仓库里有哪些文档」的声明，不该被本机未提交草稿改写
     # （否则同一份 INDEX 在本机与 CI 两边都判过期——第 15 步连红三次的同因）。
-    tracked = registry.tracked_files(root, "docs")
-    texts = registry.tracked_texts(
-        root, [t for t in tracked if t.endswith(".md") and t.count("/") == 1]) if tracked else None
+    # `truth.staged=True`（提交期 `--staged`）改读 git index：新文档与 INDEX 行同一暂存状态，
+    # 不拿 HEAD 的旧名单去比即将入库的 INDEX。
+    staged = bool(getattr(truth, "staged", False))
+    if staged:
+        tracked = registry.index_files(root, "docs")
+        names = [t for t in tracked if t.endswith(".md") and t.count("/") == 1] if tracked else []
+        texts = registry.index_texts(root, names) if tracked is not None else None
+    else:
+        tracked = registry.tracked_files(root, "docs")
+        texts = registry.tracked_texts(
+            root, [t for t in tracked if t.endswith(".md") and t.count("/") == 1]) if tracked else None
     if texts is not None:
         src_iter = [(Path(t).name, s) for t, s in sorted(texts.items())]
     else:
@@ -1289,7 +1297,7 @@ def _legacy_tool_blocks(root):
     return set()
 
 
-def check(root: Path, only=None) -> tuple[list[str], list[str]]:
+def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
     """比对磁盘上的生成块与现算的块。返回 (problems, infos)。
 
     `only`：只查这些**块名**（与 `--write --only` 同义）。不给 = 全库。
@@ -1299,7 +1307,7 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
     """
     root = Path(root).resolve()
     _SKIPPED_BLOCKS.clear()
-    truth = _LazyTruth(root)
+    truth = _LazyTruth(root, staged=staged)
     legacy_tools = _legacy_tool_blocks(root)
     problems, infos = [], []
     # 台账坏 = 三个 critique 生成块的现算内容必然是「读不了」，此时「已过期」是连坐而非文档漂了；
@@ -1387,9 +1395,21 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
                     infos.append(f"    首个不同行 L{i + 1}: 盘上 {hl[i][:70]!r} / 现算 {wl[i][:70]!r}")
                     break
 
-    for doc in _targets(root, only):
+    targets = _targets(root, only)
+    staged_texts = None
+    if staged:
+        import registry
+        staged_texts = registry.index_texts(
+            root, [d.relative_to(root).as_posix() for d in targets]) or {}
+    for doc in targets:
         try:
-            text = _normalize(_read(doc))
+            if staged_texts is not None:
+                raw_doc = staged_texts.get(doc.relative_to(root).as_posix())
+                if raw_doc is None:
+                    continue
+                text = _normalize(raw_doc)
+            else:
+                text = _normalize(_read(doc))
         except (OSError, UnicodeDecodeError):
             continue
         masked = _mask_code(text)
@@ -1498,10 +1518,11 @@ class _LazyTruth(dict):
     """真源按需加载：`_truth()` 实测 9.75s，而 `docs-index` 这类块根本不读它。
     `--only docs-index` 时不该为一次用不到的账本扫描买单。只实现只读接口。"""
 
-    def __init__(self, root):
+    def __init__(self, root, staged=False):
         super().__init__()
         self._root = root
         self._loaded = False
+        self.staged = bool(staged)
 
     def _ensure(self):
         if not self._loaded:
@@ -1534,13 +1555,13 @@ class _LazyTruth(dict):
         return dict.values(self._ensure())
 
 
-def write(root: Path, allow_shrink: bool = False, only=None) -> tuple[int, list[str]]:
+def write(root: Path, allow_shrink: bool = False, only=None, staged=False) -> tuple[int, list[str]]:
     """把所有生成块按现算结果重写。返回 (改动的文件数, 因真源塌缩被跳过的块)。
 
     `allow_shrink=True` 才允许「数据行数掉一半以上」的覆盖——留给真正的资产退役，默认拒。
     """
     root = Path(root).resolve()
-    truth = _LazyTruth(root) if only else _truth(root)
+    truth = _LazyTruth(root, staged=staged) if (only or staged) else _truth(root)
     legacy_tools = _legacy_tool_blocks(root)
     changed = 0
     skipped: list[str] = []

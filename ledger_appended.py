@@ -894,7 +894,7 @@ def apply(T):
                               "digest": None, "entry": None,
                               "purpose": "一件资产的形态档案：壳数/壳大小/T姿/UV 岛/texel 密度/超长骨 → sidecar JSON"}
 
-    T["quad_seam"] = {"file": "tools/geometry/quad_seam.py", "runner": "blender_script", "digest": None,
+    T["quad_seam"] = {"file": "mesh/mesh_quad_seam.py", "runner": "blender_script", "digest": None,
                           "entry": "raw",
                           "purpose": "四边面 OBJ 重展：焊接 → 可见性缝 → 逐岛圆盘补缝 → 密度归一（占用 76.3%）"}
 
@@ -1539,11 +1539,11 @@ def apply(T):
         "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
     }
     T["selfint_true_depth"] = {
-        "file": "selfint_true_depth.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_selfint_true_depth.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：默认 --candidates all_cross 取 si 全部跨件候选（old_gt_line 可复现旧过滤口径），每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含 buried_w 去重埋点、shell_audit 水密账、指纹）；无深度读数不等于无埋入；--check-buried-sheets 对照 S3 埋入面积；--buried-sheet-depth-fallback 独立补采深度下界；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
     }
     T["selfint_visibility"] = {
-        "file": "selfint_visibility.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_selfint_visibility.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "自交簇代表面「看不看得见」（升格自 .work/visibility_check）：读 cluster_evidence.json 的 cluster_rows，球面均布方向射线第一命中判外露面，R 从 bbox 对角线导出，随机 800 面标定可给 --calib-ref 判标定容差；输出 visibility.json（calibration/clusters/pairs 聚合）；不改模",
     }
     T["si_cluster"] = {

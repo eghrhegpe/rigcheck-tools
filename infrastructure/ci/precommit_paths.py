@@ -353,7 +353,7 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     # 且不会漏判——全量扫描留给「staged 里有 docs」的提交。
     only_scripts = all(p.endswith(".py") and ("/" not in p or p.startswith("_rigcheck/"))
                        for p in cached)
-    args = py_argv(os.path.join(repo, "_rigcheck", "run.py"), "table")
+    args = py_argv(os.path.join(repo, "_rigcheck", "run.py"), "table", "--staged")
     if only_scripts:
         args += ["--only", "tool-index,tool-count,tool-count-short"]
     r = run_capture(args, cwd=repo)

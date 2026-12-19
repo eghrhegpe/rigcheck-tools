@@ -3169,11 +3169,13 @@ def _table_body(a) -> int:
     """
     import docgen
     root = Path(a.path).resolve()
+    staged = bool(getattr(a, "staged", False))
     if getattr(a, "write", False):
         only = getattr(a, "only", None)
         n, skipped = docgen.write(root, allow_shrink=bool(getattr(a, "allow_shrink", False)),
-                                  only=only)
-        print(f"\ntable --write：重写 {n} 个文档" + (f"（only={'/'.join(only)}）" if only else ""))
+                                  only=only, staged=staged)
+        print(f"\ntable --write：重写 {n} 个文档" + (f"（only={'/'.join(only)}）" if only else "")
+              + ("（staged 快照）" if staged else ""))
         for s in skipped:
             print(f"  跳过（真源塌缩）: {s}")
         if skipped:
@@ -3192,14 +3194,16 @@ def _table_body(a) -> int:
                     print(f"docs 指针：顺带改了 {ch} 个文件（{occ} 处旧名）")
             except Exception as e:            # 指针同步失败不该吃掉生成块的结果
                 print(f"docs 指针：跳过（{type(e).__name__}: {e}）")
-        # 两遍陷阱：INDEX 只描述 HEAD，盘上未提交的新文档永远进不去索引，
-        # 而 docslint 同时判「未收录」。把沉默的红提前说清，别让人靠踩坑记住顺序。
-        pend = _pending_docs(root)
-        if pend:
-            print(f"docs 同时提示：{len(pend)} 篇 docs 有盘上改动/新增未提交"
-                  f"（如 {pend[0]}）——INDEX 只描述 HEAD，先 commit 再跑一遍 --write")
+        # 两遍陷阱：默认 INDEX 只描述 HEAD，盘上未提交的新文档永远进不去索引，
+        # 而 docslint 同时判「未收录」。--staged 改读暂存快照，不再需要「先 commit 再跑」。
+        if not staged:
+            pend = _pending_docs(root)
+            if pend:
+                print(f"docs 同时提示：{len(pend)} 篇 docs 有盘上改动/新增未提交"
+                      f"（如 {pend[0]}）——INDEX 只描述 HEAD，先 commit 再跑一遍 --write；"
+                      f"或改跑 table --write --staged")
         return 1 if skipped else 0
-    problems, infos = docgen.check(root, only=getattr(a, "only", None))
+    problems, infos = docgen.check(root, only=getattr(a, "only", None), staged=staged)
     for p in problems:
         print("× " + p)
     for i in infos:
@@ -6786,6 +6790,8 @@ def _parse_docs(sub, common):
     # 指针重写实测 122s 且通常 0 处改动；块重写与指针修正是两件事，给个显式退出口。
     tb.add_argument("--skip-pointer", action="store_true",
                     help="跳过散文里的旧脚本名重写（实测常 0 处，122s）")
+    tb.add_argument("--staged", action="store_true",
+                    help="以 git index 暂存快照为准（新文档与 INDEX 同提交：先 add 文档，再 table --write --staged，add INDEX）")
     tb.set_defaults(func=cmd_table)
 
     hl = sub.add_parser("health", help="入口网格健康检查（只读）：3F/V、重复顶点率、连通岛中位；只建议 weld 不执行（docs/1071）",

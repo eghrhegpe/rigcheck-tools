@@ -244,7 +244,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     """对每个（壳, 方向）生成试件并写一行结果。返回 dict(base, rows)。"""
     import self_intersect as SI
     import part_peek
-    import selfint_true_depth as TD
+    from mesh import mesh_selfint_true_depth as TD
 
     base = os.path.abspath(str(base))
     out = Path(outdir)

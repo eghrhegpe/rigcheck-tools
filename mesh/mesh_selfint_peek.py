@@ -1,6 +1,6 @@
-r"""selfint_peek.py — rest 姿态的面-面自交检查（有效性四条件里我们唯一没查的那条）
+r"""mesh_selfint_peek.py — rest 姿态的面-面自交检查（有效性四条件里我们唯一没查的那条）
 
-    python _rigcheck\selfint_peek.py x.obj|x.glb [--json 读数.json] [--top 8] [--max-pairs 4000] [--legacy]
+    python _rigcheck\mesh\mesh_selfint_peek.py x.obj|x.glb [--json 读数.json] [--top 8] [--max-pairs 4000] [--legacy]
 
 默认走批量路径（NumPy，2026-12-08 实测 49,757 三角件 43s → 2.7s，16×）；
 --legacy 逐对原实现，只用于对拍/回退。两份读数都带 `solver` 字段，事后能分清谁算的。
@@ -35,6 +35,7 @@ from collections import defaultdict
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from part.part_peek import analyze, load_mesh  # noqa: E402
