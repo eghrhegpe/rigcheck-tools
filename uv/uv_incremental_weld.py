@@ -265,12 +265,185 @@ def _vt_components(F, FT, n_vt):
     return comp, groups
 
 
-def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
-    """按 UV 连通分量求最佳刚体平移，优先用平移而不是拉长面来靠近待焊切口。
+def _seam_component_groups(comp, pairs2):
+    """把跨 UV 连通分量的切口对按共享分量分成独立接缝组。"""
+    adj = collections.defaultdict(set)
+    for a, b in pairs2:
+        ca, cb = comp[a], comp[b]
+        if ca == cb:
+            continue
+        adj[ca].add(cb)
+        adj[cb].add(ca)
+    seen = set()
+    out = []
+    for c in sorted(adj):
+        if c in seen:
+            continue
+        stack = [c]
+        seen.add(c)
+        grp = []
+        while stack:
+            x = stack.pop()
+            grp.append(x)
+            for y in adj[x]:
+                if y not in seen:
+                    seen.add(y)
+                    stack.append(y)
+        out.append(sorted(grp))
+    return out
 
-    只平移不改局部形状；平移后的候选仍走整套合法/重叠审计，任何 alpha 都非法则不采用。
-    返回 (new_uv, info)。该步骤解决“切口两侧被重新布局拉开较远”时局部 ARAP
-    只能靠拉伸边界硬拉的问题；同一连通分量内的自切口不受影响（留给局部 ARAP）。
+
+def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
+                           all_faces, max_alpha_steps):
+    """对单个接缝组做刚体预对齐；两分量用 Procrustes 旋转+平移，多分量用平移最小二乘。"""
+    gset = set(group_comps)
+    grp_pairs = [(a, b) for a, b in pairs2
+                 if comp[a] in gset and comp[b] in gset and comp[a] != comp[b]]
+    ginfo = {"components": list(group_comps), "accepted_alpha": 0.0}
+    if not grp_pairs:
+        return None, ginfo
+    if len(group_comps) == 2:
+        c_a, c_b = group_comps
+        forward = [(a, b) for a, b in grp_pairs if comp[a] == c_a and comp[b] == c_b]
+        cross_pairs = forward or [(a, b) for a, b in grp_pairs
+                                  if comp[a] == c_b and comp[b] == c_a]
+        if not forward:
+            c_a, c_b = c_b, c_a
+        if not cross_pairs:
+            return None, ginfo
+        P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
+        Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
+        pc, qc = P.mean(axis=0), Q.mean(axis=0)
+        Pa, Qa = P - pc, Q - qc
+        cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
+        dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
+        theta = math.atan2(cross, dot)
+        ginfo["rotation_deg"] = round(math.degrees(theta), 6)
+        ginfo["gap_before"] = round(seam_uv_gap(uv, grp_pairs), 8)
+        if abs(theta) <= 1e-12 and float(np.linalg.norm(pc - qc)) <= 1e-12:
+            ginfo["gap_after"] = ginfo["gap_before"]
+            return uv.copy(), ginfo
+        vts_a, vts_b = groups[c_a], groups[c_b]
+        # 两个孤立岛只决定「相对刚体变换」；变换整体落在哪个位置上是自由的。
+        # 依次尝试：只移 B 到 A（s=0）、只移 A 到 B（s=1）、两边各让一半（s=0.5）。
+        # 布局很满时，某一侧目标位置可能压到第三个岛，换一种分配即可保持接缝贴合且不重叠。
+        if abs(theta) > 1e-12:
+            cth, sth = math.cos(theta), math.sin(theta)
+            Rfull = np.array([[cth, -sth], [sth, cth]], float)
+            try:
+                center = np.linalg.solve(np.eye(2) - Rfull, pc - Rfull @ qc)
+            except Exception:
+                center = 0.5 * (pc + qc)
+        else:
+            center = None
+        translation = pc - qc
+
+        def _apply_split(split, alpha):
+            cand = uv.copy()
+            if center is None:
+                cand[vts_b] += (1.0 - split) * alpha * translation
+                cand[vts_a] -= split * alpha * translation
+                return cand
+            for vts, ang in (((vts_b, (1.0 - split) * alpha * theta)),
+                             ((vts_a, -split * alpha * theta))):
+                if abs(ang) <= 1e-15:
+                    continue
+                ca, sa = math.cos(ang), math.sin(ang)
+                Rm = np.array([[ca, -sa], [sa, ca]], float)
+                cand[vts] = (uv[vts] - center) @ Rm.T + center
+            return cand
+
+        best_cand = None
+        best_ginfo = None
+        for split in (0.0, 1.0, 0.5):
+            alpha = 1.0
+            for _ in range(max(1, int(max_alpha_steps))):
+                cand = _apply_split(split, alpha)
+                ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
+                if ok:
+                    gap_after = round(seam_uv_gap(cand, grp_pairs), 8)
+                    if best_ginfo is None or alpha > best_ginfo["accepted_alpha"]:
+                        best_cand = cand
+                        best_ginfo = dict(ginfo)
+                        best_ginfo.update({"accepted_alpha": float(alpha),
+                                           "placement_split": float(split),
+                                           "audit": finfo, "gap_after": gap_after})
+                    if alpha >= 1.0:
+                        ginfo.update(best_ginfo)
+                        return cand, ginfo
+                    break
+                alpha *= 0.5
+        if best_cand is not None:
+            ginfo.update(best_ginfo)
+            return best_cand, ginfo
+        ginfo["gap_after"] = ginfo["gap_before"]
+        ginfo["audit"] = {"rejected": True}
+        return None, ginfo
+    # 多分量连通组：平移最小二乘，保持局部形状不变
+    idx = {c: i for i, c in enumerate(group_comps)}
+    k = len(group_comps)
+    A = np.zeros((k, k), float)
+    rhs = np.zeros((k, 2), float)
+    lam = 1e-6
+    for a, b in grp_pairs:
+        ca, cb = comp[a], comp[b]
+        ia, ib = idx[ca], idx[cb]
+        A[ia, ia] += 1.0
+        A[ib, ib] += 1.0
+        A[ia, ib] -= 1.0
+        A[ib, ia] -= 1.0
+        d = uv[a] - uv[b]
+        rhs[ia] -= d
+        rhs[ib] += d
+    A += np.eye(k) * lam
+    try:
+        t = np.linalg.solve(A, rhs)
+    except Exception:
+        t = np.linalg.lstsq(A, rhs, rcond=None)[0]
+    ginfo["translation_max"] = float(np.max(np.abs(t))) if k else 0.0
+    ginfo["gap_before"] = round(seam_uv_gap(uv, grp_pairs), 8)
+    comp_vts = [groups[c] for c in group_comps]
+    alpha = 1.0
+    for _ in range(max(1, int(max_alpha_steps))):
+        cand = uv.copy()
+        for ci, vts in enumerate(comp_vts):
+            cand[vts] += alpha * t[ci]
+        ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
+        if ok:
+            ginfo["accepted_alpha"] = float(alpha)
+            ginfo["audit"] = finfo
+            ginfo["gap_after"] = round(seam_uv_gap(cand, grp_pairs), 8)
+            return cand, ginfo
+        alpha *= 0.5
+    ginfo["gap_after"] = ginfo["gap_before"]
+    ginfo["audit"] = {"rejected": True}
+    return None, ginfo
+
+
+def _snap_merge_seam(uv, FT, pairs2):
+    """把切口两侧角点投影到同一平均 UV 坐标，并合并 VT 索引；用于刚体预对齐后的精确复核。"""
+    n = max(len(uv), max((max(p) for p in pairs2), default=0) + 1)
+    find, union = _union_find(n)
+    for a, b in pairs2:
+        union(a, b)
+    merged = np.asarray(uv, float).copy()
+    groups = collections.defaultdict(list)
+    for a, b in pairs2:
+        groups[find(a)].extend([a, b])
+    for root, vs in groups.items():
+        uniq = sorted(set(vs))
+        merged[uniq] = merged[uniq].mean(axis=0)
+    new_FT = [[find(int(t)) for t in ft] for ft in FT]
+    return merged, new_FT
+
+
+def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
+    """按 UV 连通分量求最佳刚体预对齐，再进入合法/重叠审计。
+
+    单接缝组：两分量用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）；多分量用平移
+    最小二乘。多接缝组（多个彼此不相连的切口/岛对）逐组独立做上述对齐，并逐组走全局合法性
+    检查，避免把互不相关的旋转岛绑在同一个平移最小二乘里。任何 alpha 都非法则不采用。
+    返回 (new_uv, info)。同一连通分量内的自切口不受影响（留给局部 ARAP）。
     """
     uv = np.asarray(uv, float)
     pairs2 = _pairs_vt(pairs)
@@ -282,45 +455,47 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
     if not involved:
         info["gap_after"] = info["gap_before"]
         return uv.copy(), info
+    seam_groups = _seam_component_groups(comp, pairs2)
+    info["seam_groups"] = len(seam_groups)
+    if len(seam_groups) > 1:
+        work = uv.copy()
+        group_infos = []
+        any_accepted = False
+        for grp in seam_groups:
+            cand, ginfo = _align_component_group(
+                V, work, F, FT, comp, groups, pairs2, grp, all_faces, max_alpha_steps)
+            group_infos.append(ginfo)
+            if cand is not None:
+                work = cand
+                any_accepted = True
+        info["groups"] = group_infos
+        info["rotations_deg"] = [g.get("rotation_deg") for g in group_infos
+                                 if g.get("rotation_deg") is not None]
+        accepted = [g.get("accepted_alpha", 0.0) for g in group_infos
+                    if g.get("accepted_alpha", 0.0) > 0.0]
+        info["accepted_alpha"] = max(accepted) if any_accepted and accepted else (1.0 if any_accepted else 0.0)
+        if any_accepted:
+            info["audit"] = next((g.get("audit") for g in reversed(group_infos)
+                                  if g.get("accepted_alpha", 0.0) > 0.0), None)
+            info["gap_after"] = round(seam_uv_gap(work, pairs2), 8)
+            return work, info
+        info["gap_after"] = info["gap_before"]
+        info["audit"] = {"rejected": True}
+        return uv.copy(), info
     k = len(involved)
     # 常见情形：一条切口连接两个 UV 岛。布局重排可能不仅平移，还会旋转岛；
     # 用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）先刚体对齐，仍走合法/重叠检查。
     if k == 2:
-        c_a, c_b = involved
-        cross_pairs = [(a, b) for a, b in pairs2 if comp[a] == c_a and comp[b] == c_b]
-        if not cross_pairs:
-            c_a, c_b = c_b, c_a
-            cross_pairs = [(a, b) for a, b in pairs2 if comp[a] == c_a and comp[b] == c_b]
-        if cross_pairs:
-            P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
-            Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
-            pc, qc = P.mean(axis=0), Q.mean(axis=0)
-            Pa, Qa = P - pc, Q - qc
-            cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
-            dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
-            theta = math.atan2(cross, dot)
-            info["rotation_deg"] = round(math.degrees(theta), 6)
-            vts_b = groups[c_b]
-            best = uv.copy()
-            if abs(theta) > 1e-12 or float(np.linalg.norm(pc - qc)) > 1e-12:
-                alpha = 1.0
-                for _ in range(max(1, int(max_alpha_steps))):
-                    ang = alpha * theta
-                    ca, sa = math.cos(ang), math.sin(ang)
-                    R = np.array([[ca, -sa], [sa, ca]], float)
-                    cand = uv.copy()
-                    # 局部坐标：绕 B 的接缝质心旋转，再线性插值平移至 A 的接缝质心
-                    cand[vts_b] = (uv[vts_b] - qc) @ R.T + qc + alpha * (pc - qc)
-                    ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
-                    if ok:
-                        info["accepted_alpha"] = float(alpha)
-                        info["audit"] = finfo
-                        info["gap_after"] = round(seam_uv_gap(cand, pairs2), 8)
-                        return cand, info
-                    alpha *= 0.5
-            info["gap_after"] = info["gap_before"]
-            info["audit"] = {"rejected": True}
-            return best, info
+        best, ginfo = _align_component_group(
+            V, uv, F, FT, comp, groups, pairs2, involved, all_faces, max_alpha_steps)
+        for key in ("rotation_deg", "accepted_alpha", "audit", "gap_after", "placement_split"):
+            if key in ginfo:
+                info[key] = ginfo[key]
+        if best is None:
+            info.setdefault("gap_after", info["gap_before"])
+            info.setdefault("audit", {"rejected": True})
+            return uv.copy(), info
+        return best, info
     idx = {c: i for i, c in enumerate(involved)}
     A = np.zeros((k, k), float)
     rhs = np.zeros((k, 2), float)
@@ -662,6 +837,41 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                       and pre_gap_max <= max(1e-9, 1e-5 * pre_gap0_max))
     pre_info["preclosed"] = pre_closed
     report["rigid_prealign"] = pre_info
+
+    # 刚体预对齐候选本身已通过全局合法性审计：先直接尝试精确合并（两侧取平均并合并 VT）。
+    # 许多真实岛对只差很小的边界离散误差，局部 ARAP 的 preserve 项反而会把边界拉回旧位置；
+    # 直接 snap 若仍合法且畸变在预算内，就是零额外变形的严格闭合解。
+    if pre_info.get("accepted_alpha", 0.0) > 0.0:
+        snap_uv, snap_FT = _snap_merge_seam(work_uv, FT, pairs)
+        snap_ok, snap_info = _legal_on_faces(V, snap_uv, F, snap_FT, all_faces)
+        snap_dist = _distortion(snap_uv, orig, tris)
+        snap_dist_ok = (
+            snap_dist["p99"] <= max(rest_dist["p99"] * (1.0 + distortion_tol), 1.15)
+            and snap_dist["max"] <= max(rest_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+            and snap_dist["area_p99"] <= max(rest_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+        )
+        report["prealign_snap"] = {
+            "legal": bool(snap_ok), "distortion_ok": bool(snap_dist_ok),
+            "gap_before_merge": round(pre_gap_max, 8),
+            "distortion": {k: round(v, 8) if isinstance(v, float) else v
+                           for k, v in snap_dist.items()},
+        }
+        if snap_ok and snap_dist_ok:
+            report["status"] = "WELDED"
+            report["reason"] = "rigid_prealign_snap_closed_and_legal"
+            report["rings_used"] = (None if rings is None else max(1, int(rings)))
+            report["seam_uv_gap_initial"] = round(pre_gap0_max, 8)
+            report["seam_uv_gap_before_merge"] = round(pre_gap_max, 8)
+            report["accepted_steps"] = 0
+            report["accepted_increments"] = []
+            report["rejected"] = []
+            report["distortion_before"] = {k: round(v, 8) if isinstance(v, float) else v
+                                           for k, v in rest_dist.items()}
+            report["distortion_after"] = dict(report["prealign_snap"]["distortion"])
+            report["final_audit"] = snap_info
+            report["final_distortion"] = dict(report["prealign_snap"]["distortion"])
+            report["final_legal"] = True
+            return {"status": "WELDED", "VT": snap_uv, "FT": snap_FT, "report": report}
 
     cur_rings = None if rings is None else max(1, int(rings))
     if max_rings is None:

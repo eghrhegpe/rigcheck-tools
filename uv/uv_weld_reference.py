@@ -170,6 +170,40 @@ def prefix_cut_records(records, target_mm):
     return chosen, acc
 
 
+def canonicalize_uv_corners(V, VT, F, FT):
+    """按 UV 岛拓扑口径合并同岛内同一 (3D 顶点, UV 坐标) 的重复 vt 索引。
+
+    真实资产导出常把同一 UV 顶点拆成多个 vt 索引（法线/分件导出副作用）。uv_peek rev5
+    的岛口径是「共享网格边 + 两端 UV 坐标连续」，只看索引连通会把一个 UV 岛误拆成多个
+    vt 连通片；这里按 (UV 岛标签, 3D 顶点, UV 坐标四位小数) 归并，既恢复单岛单连通片，
+    又不会仅因两个独立岛在一点接触而误并岛。
+    """
+    V = np.asarray(V, float)
+    VT = np.asarray(VT, float)
+    if not len(FT):
+        return VT.copy(), []
+    labels, _n = face_island_labels(V, VT, F, FT)
+    key_to_id = {}
+    out_vt = []
+    out_ft = []
+    for fi, (fv, ft) in enumerate(zip(F, FT)):
+        lab = int(labels[fi]) if fi < len(labels) else -1
+        row = []
+        for k in range(len(fv)):
+            t = int(ft[k])
+            key = (lab, int(fv[k]), round(float(VT[t, 0]), 4), round(float(VT[t, 1]), 4))
+            nid = key_to_id.get(key)
+            if nid is None:
+                nid = len(out_vt)
+                key_to_id[key] = nid
+                out_vt.append(VT[t].copy())
+            row.append(nid)
+        out_ft.append(row)
+    if not out_vt:
+        return np.zeros((0, 2), float), out_ft
+    return np.asarray(out_vt, float), out_ft
+
+
 def extract_patch(V, VT, F, FT, islands, target_cut_mm=None):
     """抽离指定 UV 岛集合为独立 (V2, VT2, F2, FT2, cut_edges, info)。"""
     V = np.asarray(V, float)
@@ -204,6 +238,18 @@ def extract_patch(V, VT, F, FT, islands, target_cut_mm=None):
     if not recs:
         raise ValueError("selected islands share no seam edges")
 
+    # 按「UV 岛对」分组并按缝总长降序排列（组内按边界环连续顺序），保证切口边文件顺序
+    # 与主缝一致；多岛对夹具里 191mm 短切口前缀会落在最长的那条缝上，而不是跨岛对乱切。
+    by_pair = collections.defaultdict(list)
+    for r in recs:
+        by_pair[tuple(r["islands"])].append(r)
+    ordered = []
+    for pair in sorted(by_pair, key=lambda p: (-sum(r["length_mm"] for r in by_pair[p]), p)):
+        rec_map = {tuple(sorted(r["edge"])): r for r in by_pair[pair]}
+        for loop in _boundary_loops(by_pair[pair]):
+            ordered.extend(rec_map[e] for e in loop)
+    recs = ordered
+
     if target_cut_mm is not None:
         cut_keys, cut_mm = prefix_cut_records(recs, float(target_cut_mm))
         recs = [r for r in recs if tuple(sorted(r["edge"])) in set(cut_keys)]
@@ -219,6 +265,7 @@ def extract_patch(V, VT, F, FT, islands, target_cut_mm=None):
     VT2 = VT[used_vt].copy()
     F2 = [[vmap[int(v)] for v in F[fi]] for fi in face_ids]
     FT2 = [[vtmap[int(t)] for t in FT[fi]] for fi in face_ids]
+    VT2, FT2 = canonicalize_uv_corners(V2, VT2, F2, FT2)
     cut_edges = [[vmap[int(e[0])], vmap[int(e[1])]] for e in
                  [tuple(sorted(r["edge"])) for r in recs]]
     # 去重保序

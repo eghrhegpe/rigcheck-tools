@@ -53,7 +53,8 @@ class TestReferenceFixture(unittest.TestCase):
         self.assertFalse(meta["is_original_target"])
         stats = meta["stats"]
         self.assertGreaterEqual(stats["faces"], 1000)
-        self.assertEqual(stats["islands"], 6)
+        self.assertEqual(stats["islands"], 22)
+        self.assertEqual(stats["cut_edges"], 27)
         self.assertLess(abs(stats["cut_length_mm"] - 500.0), 10.0)
         V, VT, F, FT = core.load_obj(ref["obj"])
         ok, info = W._legal_on_faces(V, VT, F, FT, list(range(len(F))))
@@ -63,6 +64,37 @@ class TestReferenceFixture(unittest.TestCase):
         cut = raw["cut_edges"]
         self.assertLess(abs(W.seam_cut_length_mm(V, cut) - stats["cut_length_mm"]), 0.01)
         self.assertGreater(len(W.resolve_corner_pairs(F, FT, cut)), 0)
+        # 抽离后必须恰好 22 个 UV 岛 / 22 个 vt 连通片，且切口文件覆盖所有真实跨岛缝
+        labels, n_labels = R.face_island_labels(V, VT, F, FT)
+        self.assertEqual(n_labels, 22)
+        _comp, comp_groups = W._vt_components(F, FT, len(VT))
+        self.assertEqual(len(comp_groups), 22)
+        recs = R.seam_edges(V, VT, F, FT, labels)
+        self.assertEqual(len(recs), len(cut))
+        self.assertEqual({tuple(sorted(r["edge"])) for r in recs},
+                         {tuple(sorted(e)) for e in cut})
+        self.assertLess(abs(sum(r["length_mm"] for r in recs) - stats["cut_length_mm"]), 0.01)
+
+    def test_canonicalize_uv_corners_merges_duplicate_vt_within_island(self):
+        # 同一 UV 岛内共享边坐标连续，但右侧面复制了一套 vt 索引；
+        # 归并后应恢复为单个 vt 连通片，且岛数仍为 1。
+        V = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+        VT = [[0, 0], [1, 0], [1, 1], [0, 1], [1, 0], [1, 1], [2, 1], [2, 0]]
+        F = [[0, 1, 2, 3]]
+        FT = [[0, 1, 2, 3]]
+        V2 = V + [[2, 0, 0], [2, 1, 0]]
+        F2 = F + [[1, 4, 5, 2]]
+        FT2 = FT + [[4, 7, 6, 5]]
+        labels, n = R.face_island_labels(V2, VT, F2, FT2)
+        self.assertEqual(n, 1)
+        _comp0, g0 = W._vt_components(F2, FT2, len(VT))
+        self.assertEqual(len(g0), 2)
+        VT3, FT3 = R.canonicalize_uv_corners(V2, VT, F2, FT2)
+        self.assertEqual(len(VT3), 6)
+        labels3, n3 = R.face_island_labels(V2, VT3, F2, FT3)
+        self.assertEqual(n3, 1)
+        _comp1, g1 = W._vt_components(F2, FT3, len(VT3))
+        self.assertEqual(len(g1), 1)
 
     def test_env_override_changes_only_reference_dir(self):
         old = os.environ.get("RIGCHECK_UV_WELD_REFERENCE")
