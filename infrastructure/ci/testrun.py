@@ -91,6 +91,11 @@ DEFAULT_HEAVY = (
     "test_json_write_unified.py", "test_cross_family_import.py",
     "test_foot_pose_shared.py", "test_bypass_log.py", "test_cleanroom_audit.py",
     "test_cli_fail_shared.py", "test_gate_regression.py",
+    "test_provenance_wiring.py", "test_proc_io_git.py", "test_path_portability.py",
+    "test_riglib_single_def.py", "test_proc_io_run_capture.py",
+    "test_scene_boot_shared.py", "test_skirt_zero_cross_nomeasure.py",
+    "test_shadow_import_gate.py", "test_sha256_unified.py",
+    "test_skirt_depth_frames_override.py",
 )
 
 # 断言「墙钟耗时」的测试：它们验的是单次调用 <3s、2048 耗时 ≥ 2×512 这类时间关系。
