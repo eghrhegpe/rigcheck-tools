@@ -154,7 +154,7 @@ def apply(T):
     }
     # —— 锐评台账路径修复（2026-12-15，918 P0）——
     T["critique_path_fix"] = {
-        "file": "critique_path_fix.py", "runner": "python", "digest": ("10/10", "单测 "),
+        "file": "infrastructure/reports/critique_path_fix.py", "runner": "python", "digest": ("10/10", "单测 "),
         "doc": "docs/918",
         "what": "台账证据路径的批量修复：脚本进族目录 / 文档归档两类规则，只改路径不改证据含义，写盘前查结构不变量与 landed 可逆性",
         "purpose": "把 131 条路径漂移从人工逐条改成可机械复核，并留下可逆的映射记录",
@@ -1280,7 +1280,7 @@ def apply(T):
         "purpose": "判词成本分级：轻判常态/重判按需/证据 JSON 指纹缓存；UNKNOWN 不算绿"}
     T["judge_sources"] = {"file": "tools/weight/judge_sources.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "工具产物→判词：fix_weights 报告有冲突边→FAIL，没测拖拽→UNKNOWN（不冒充绿）"}
-    T["goal_ledger"] = {"file": "goal_ledger.py", "runner": "py", "digest": None, "entry": None,
+    T["goal_ledger"] = {"file": "infrastructure/reports/goal_ledger.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "目标交接账：切目标前验「文件收口了没/证据提交还在不在/测试还过不过」，不过就拦"}
     T["weight_report"] = {"file": "weight/weight_report.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "fix_weights 诊断报告载荷（纯函数）：nothing_to_fix 也落盘——报告是证据不是副作用"}

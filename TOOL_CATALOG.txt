@@ -123,7 +123,6 @@ composite_verdict.py
 coverage_lian.py
 criteria.py
 critique_log.py
-critique_path_fix.py
 dead_evidence_report.py
 defect/defect_export.py
 defect/defect_inv.py
@@ -215,7 +214,6 @@ glb/glb_unpack.py
 glb/glb_uv_overlap_peek.py
 glb/glb_uv_peek.py
 glbchunk.py
-goal_ledger.py
 guard.py
 hair/hair_arc.py
 hair/hair_attr.py
@@ -332,6 +330,9 @@ infrastructure/registry/code_index.py
 infrastructure/registry/refgraph.py
 infrastructure/registry/tool_registry.py
 infrastructure/reports/criteria_audit.py
+infrastructure/reports/critique_path_fix.py
+infrastructure/reports/goal_ledger.py
+infrastructure/reports/reportlib.py
 input_provenance.py
 intake_watch.py
 jobs.py
@@ -486,7 +487,6 @@ registry.py
 relocate_paths.py
 render_common.py
 render_registry_check.py
-reportlib.py
 rewrite_manifest_paths.py
 rewrite_stored_paths.py
 rig/rig_add_island_bones.py

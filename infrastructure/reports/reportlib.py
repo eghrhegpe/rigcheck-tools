@@ -8,6 +8,8 @@
 
 注意：emit 不改变 payload 内容，只统一「打印 + 落盘」这件事。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 import json
 from proc_io import write_json  # noqa: E402
 

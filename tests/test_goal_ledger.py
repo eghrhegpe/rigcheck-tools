@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import goal_ledger as GL  # noqa: E402
+from infrastructure.reports import goal_ledger as GL  # noqa: E402
 
 
 def _git(root, *args):

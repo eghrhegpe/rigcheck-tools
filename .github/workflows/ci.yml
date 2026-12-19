@@ -329,7 +329,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          ( cd main/_rigcheck && python goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
+          ( cd main/_rigcheck && python infrastructure/reports/goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             sed -n '/blocked/,$p' /tmp/goals.log | head -30

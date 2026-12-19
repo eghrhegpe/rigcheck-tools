@@ -10,7 +10,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json, os, sys
 from rigcheck_util import read_json  # noqa: E402
-import reportlib
+from infrastructure.reports import reportlib
 
 KNOWN_KEYS = {
     "verdict", "foreign", "dead_groups", "grafts", "unallowed_groups", "rig",
