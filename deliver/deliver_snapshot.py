@@ -19,7 +19,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file as _sha256_file, reports_root, dist_path, repo_rel  # noqa: E402  文件摘要/报告根/成品区唯一实现
 
 import argparse
 import json
@@ -36,7 +36,7 @@ def _asset_row(asset_json: Path) -> dict:
     data = read_json(asset_json)
     checks = data.get("checks") or {}
     return {
-        "path": str(asset_json.relative_to(ROOT)).replace("\\", "/"),
+        "path": repo_rel(asset_json),
         "sha256": _sha256_file(asset_json),
         # 这三项只用于「变了但可能是别路在交付」的人读归因，不参与判等
         "status": data.get("status"),
@@ -46,14 +46,14 @@ def _asset_row(asset_json: Path) -> dict:
     }
 
 
-def collect(dist: Path = ROOT / "rigcheck-dist", legacy: Path = ROOT / "reports" / "legacy") -> dict:
+def collect(dist: Path = dist_path(""), legacy: Path = reports_root() / "legacy") -> dict:
     assets = []
     if dist.exists():
         for p in sorted(dist.rglob("asset.json")):
             try:
                 assets.append(_asset_row(p))
             except (OSError, ValueError) as e:      # 半截 JSON 也要在快照里可见，不能静默跳过
-                assets.append({"path": str(p.relative_to(ROOT)), "error": f"{type(e).__name__}: {e}"})
+                assets.append({"path": repo_rel(p), "error": f"{type(e).__name__}: {e}"})
     legacy_rows = []
     if legacy.exists():
         for p in sorted(legacy.glob("*.json")):
@@ -61,8 +61,8 @@ def collect(dist: Path = ROOT / "rigcheck-dist", legacy: Path = ROOT / "reports"
     return {
         "schema": SCHEMA,
         "taken_at": datetime.now().isoformat(timespec="seconds"),
-        "dist": str(dist.relative_to(ROOT)).replace("\\", "/"),
-        "legacy": str(legacy.relative_to(ROOT)).replace("\\", "/"),
+        "dist": repo_rel(dist),
+        "legacy": repo_rel(legacy),
         "assets": assets,
         "legacy_readouts": legacy_rows,
     }
@@ -102,8 +102,8 @@ def compare(base: dict, cur: dict) -> tuple[list[str], list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="deliver 四环读数现状快照")
-    ap.add_argument("--dist", default=str(ROOT / "rigcheck-dist"))
-    ap.add_argument("--legacy", default=str(ROOT / "reports" / "legacy"))
+    ap.add_argument("--dist", default=str(dist_path("")))
+    ap.add_argument("--legacy", default=str(reports_root() / "legacy"))
     ap.add_argument("--out", default="", help="写基线 JSON（默认 _rigcheck/baselines/deliver_snapshot.json）")
     ap.add_argument("--check", default="", help="对照基线：0=零漂移，1=有变化")
     a = ap.parse_args(argv)

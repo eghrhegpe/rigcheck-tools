@@ -43,6 +43,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 import tex_audit as T  # noqa: E402
 
 REV = "texnormalize=1"
@@ -509,7 +510,7 @@ def main(argv=None) -> int:
         print(f"  → {out}")
     if a.apply:
         done = apply_plan(plan)
-        ledger = Path(__file__).resolve().parent.parent / "reports" / "texture" / "normalize_ledger_2026-12-14.json"
+        ledger = reports_root() / "texture" / "normalize_ledger_2026-12-14.json"
         write_json(ledger, {"rev": REV, "root": str(root), "done": done, "ops": plan["ops"]})
         print(f"  已执行：{done}")
         print(f"  → 改名账 {ledger}")

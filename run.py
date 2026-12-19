@@ -188,7 +188,7 @@ def _print_topofl_summary():
     拖成十分钟。基线由 `run.py topofl --tree . --json ...` 单独刷新（2026-12-12 首版
     基线 134 件：fail 102 / conditional 9 / na 23 / pass 0）。
     """
-    p = Path(__file__).resolve().parent / "reports" / "topofl" / "topofl_baseline.json"
+    p = REPORTS / "topofl" / "topofl_baseline.json"
     if not p.is_file():
         return
     try:
