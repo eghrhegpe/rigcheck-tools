@@ -93,10 +93,11 @@ def resolve_tol(rules, meshes, abs_override=None):
 
 
 def verdict_of(no_bind, samples, bad_ratio, max_bad_ratio=MAX_BAD_RATIO):
+    """单探针判词。零样本 = UNTESTED，不是 OK（「没发现错」≠「证明对」）。"""
     if no_bind:
         return "FAIL_NO_BIND"
     if samples == 0:
-        return "OK"
+        return "UNTESTED"
     if bad_ratio > max_bad_ratio:
         return "FAIL_CONTRACT"
     return "OK"
@@ -265,6 +266,27 @@ def run_coverage(rig, meshes, deg=10.0):
     }
 
 
+# 这些判词表示「这条探针没产出有效读数」，不算证据。
+SKIP_VERDICTS = ("SKIP_NO_BONE", "SKIP_NO_DEFORM", "UNTESTED")
+
+
+def effective_results(results):
+    """有有效读数的探针（OK / FAIL_*）。"""
+    return [r for r in results if r.get("verdict") not in SKIP_VERDICTS]
+
+
+def batch_verdict(results):
+    """整批判词（纯函数）：FAIL > UNTESTED（零有效证据）> PASS_WITH_LIMITS（探针缺）> OK。"""
+    if any(str(r.get("verdict", "")).startswith("FAIL") for r in results):
+        return "FAIL"
+    eff = effective_results(results)
+    if not eff:
+        return "UNTESTED"
+    if len(eff) < len(results):
+        return "PASS_WITH_LIMITS"
+    return "OK"
+
+
 def run_batch(rig, meshes, bones=DEFAULT_BONES, deg=10.0, **kw):
     results = []
     for b in bones:
@@ -275,9 +297,9 @@ def run_batch(rig, meshes, bones=DEFAULT_BONES, deg=10.0, **kw):
         results.append(r)
     _reset(rig)
     fails = [r for r in results if str(r.get("verdict", "")).startswith("FAIL")]
-    effective = [r for r in results if r.get("verdict") not in ("SKIP_NO_BONE", "SKIP_NO_DEFORM")]
+    effective = effective_results(results)
     return {
-        "verdict": "FAIL" if fails else "OK",
+        "verdict": batch_verdict(results),
         "fails": [{"bone": r["bone"], "verdict": r["verdict"]} for r in fails],
         "bones": results,
         "covered": len(functional_all(results)),
@@ -318,7 +340,9 @@ def main(argv=None):
     res = (run_coverage(rig, meshes, deg=deg) if do_coverage
            else run_batch(rig, meshes, bones=bones, deg=deg, tol_mm=tol))
     reportlib.emit("BIND_CONTRACT", res, out)
-    return 0 if res["verdict"] == "OK" else 1
+    if res["verdict"] in ("OK", "PASS_WITH_LIMITS"):
+        return 0
+    return 2 if res["verdict"] == "UNTESTED" else 1
 
 
 if __name__ == "__main__":

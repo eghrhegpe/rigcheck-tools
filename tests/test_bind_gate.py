@@ -74,6 +74,16 @@ if _bg:
     check("fail_codes：FAIL SKIN+CLOTH 进汇总", _bg.fail_codes((("G6", "FAIL SKIN+CLOTH"),)) == ["G6"])
     check("fail_codes：SKIP/OK 不进汇总",
           _bg.fail_codes((("G7", "SKIP"), ("G1", "OK"))) == [])
+    _sum1 = _bg.gate_verdict_summary((("G6", "OK"), ("G6t", "FAIL CLOTH")),
+                                     (("G6", "OK"), ("G6t", "FAIL CLOTH")))
+    check("G6t FAIL 显式进 FAIL 汇总（不再靠改写 g6 隐式合并）", _sum1["fail"] == ["G6t"], str(_sum1))
+    _sum2 = _bg.gate_verdict_summary((("G6", "OK"), ("G6t", "WARN SKIN")),
+                                     (("G6", "OK"), ("G6t", "WARN SKIN")))
+    check("G6t WARN 进 warns 列表", _sum2["warns"] == ["G6t"], str(_sum2))
+    _sum3 = _bg.gate_verdict_summary((("G1", "OK"), ("G6t", "OK")), (("G4", "OK"),))
+    check("全 OK 无 fail/warn", _sum3 == {"fail": [], "warns": []}, str(_sum3))
+check("G6t 进 FAIL 汇总（显式项）", '("G6t", g6t)' in _src)
+check("G6t 不再靠 g6 改写合并", 'g6t.startswith("FAIL") and g6 != "FAIL"' not in _src)
 check("G6 可关（流水线提速）", '"deform-check"' in _src)
 
 

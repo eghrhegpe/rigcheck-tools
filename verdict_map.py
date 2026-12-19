@@ -240,6 +240,16 @@ _LEGACY_VERDICT = {
     "FAIL_STRETCH": "fail",
     "FAIL_WEIGHT_SUM": "fail",
     "INPUT_ERROR": "input_error",
+    # bind_contract / bind_priority 的判词（2026-12-19）：影子日志拿到它们不许抛 ValueError
+    "UNTESTED": "untested",                  # 零样本探针
+    "PASS_WITH_LIMITS": "conditional pass",  # 部分探针缺失/零样本
+    "SKIP_NO_DEFORM": "na",                  # 摆骨不动任何形变骨 → 该探针不适用
+    "SKIP_NO_BONE": "na",                    # 骨架没这根骨 → 该探针不适用
+    "PRIORITY_OK": "pass",
+    "PRIORITY_NEEDS_SPLIT": "conditional pass",
+    "PRIORITY_BLOCKED": "fail",
+    "PRIORITY_FAIL": "fail",
+    "PRIORITY_UNTESTED": "untested",
 }
 
 
@@ -250,6 +260,8 @@ def canonical_verdict(verdict: str) -> str:
     v = verdict.strip()
     if v in VERDICTS:
         return v
+    if v.lower() in VERDICTS:          # 大小写差异（UNTESTED → untested）
+        return v.lower()
     return _LEGACY_VERDICT.get(v) or _LEGACY_VERDICT.get(v.upper()) or v
 
 

@@ -3,7 +3,9 @@
 原理：xatlas 返回 vmapping（新顶点 → 原顶点）。所以新网格的 JOINTS_0/WEIGHTS_0 就是原数组在
 vmapping 上取一遍，skeleton / inverseBindMatrices / 动画（作用在节点 TRS 上）原样保留。
 
-只读原件：进出各算 sha256。产物是独立的 *_rigged.glb，不覆盖原文件。
+只读原件：写入前就拒绝 --out 指向输入文件（同 realpath / 同 inode），产物是独立 GLB。
+fail-closed：多网格/多 primitive、TANGENT、JOINTS_1/WEIGHTS_1、morph targets 一律拒跑，
+不再静默只处理 primitives[0] 或错用 materials[0]（2026-12-19 锐评整改 P0）。
 """
 import argparse
 import json
@@ -58,7 +60,7 @@ class Writer:
         self.js = js
         self.bin = bytearray(bin_)
 
-    def add(self, arr, target=None, typesize=None):
+    def add(self, arr, target=None, typesize=None, normalized=False):
         arr = np.ascontiguousarray(arr)
         while len(self.bin) % 4:
             self.bin.append(0)
@@ -76,6 +78,8 @@ class Writer:
                 f"VEC{arr.shape[1]}"}
         if arr.ndim > 1 and arr.shape[1] == 16:
             acc_["type"] = "MAT4"
+        if normalized:
+            acc_["normalized"] = True
         self.js["accessors"].append(acc_)
         return len(self.js["accessors"]) - 1
 
@@ -85,6 +89,63 @@ class Writer:
                        pad_bin=False, always_bin=True)
 
 
+def guard_out_path(glb, out):
+    """产物路径保护（写入前调用）：--out 指向输入文件（realpath / inode）直接拒跑。"""
+    if not out:
+        raise ValueError("缺少 --out 产物路径")
+    og, oo = os.path.realpath(glb), os.path.realpath(out)
+    if os.path.normcase(og) == os.path.normcase(oo):
+        raise ValueError(f"--out 指向输入原件（会覆盖）：{out}；请给独立产物路径")
+    if os.path.exists(glb) and os.path.exists(out):
+        try:
+            if os.path.samefile(glb, out):
+                raise ValueError(f"--out 与输入原件是同一文件（硬链接/同 inode）：{out}")
+        except OSError:
+            pass
+    return os.path.abspath(out)
+
+
+REQUIRED_ATTRS = ("POSITION", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")
+FORBIDDEN_ATTRS = ("TANGENT", "JOINTS_1", "WEIGHTS_1")
+
+
+def scene_prim(js):
+    """结构与支持范围校验（fail-closed）；返回唯一 primitive。"""
+    meshes = js.get("meshes") or []
+    if len(meshes) != 1:
+        raise ValueError(f"只支持单网格 GLB（实际 {len(meshes)} 个 mesh）；多件请先合并再重映射")
+    prims = meshes[0].get("primitives") or []
+    if len(prims) != 1:
+        raise ValueError(f"只支持单 primitive（实际 {len(prims)} 个）；多材质分片请先合并")
+    prim = prims[0]
+    attrs = prim.get("attributes") or {}
+    for k in REQUIRED_ATTRS:
+        if k not in attrs:
+            raise ValueError(f"缺少属性 {k}（本工具只处理已绑定网格：需要 {', '.join(REQUIRED_ATTRS)}）")
+    for k in FORBIDDEN_ATTRS:
+        if k in attrs:
+            raise ValueError(f"含不支持的属性 {k}：TANGENT 需按新 UV 重算，多组 JOINTS/WEIGHTS 未支持")
+    if prim.get("targets"):
+        raise ValueError("含 morph targets（未支持重映射）")
+    if not (js.get("skins") or []):
+        raise ValueError("没有 skins（本工具只处理已蒙皮的绑定 GLB）")
+    mats = js.get("materials") or []
+    mi = prim.get("material", 0 if mats else None)
+    if mi is not None and not (0 <= mi < len(mats)):
+        raise ValueError(f"primitive.material 索引 {mi} 越界（materials={len(mats)}）")
+    return prim
+
+
+def decode_weights(W, acc_dict):
+    """WEIGHTS_0 → float32。glTF 允许 normalized ubyte/ushort 权重（0..255 / 0..65535），
+    直接求和会把权重和读成 255 而不是 1。"""
+    if acc_dict.get("normalized"):
+        scale = {5121: 255.0, 5123: 65535.0}.get(acc_dict.get("componentType"))
+        if scale:
+            return np.asarray(W, dtype=np.float32) / scale
+    return np.asarray(W, dtype=np.float32)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="重打包 + 绑权重映射（不覆盖原件）")
     ap.add_argument("--glb", default=rb.DEFAULT)
@@ -92,16 +153,28 @@ def main(argv=None):
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
 
+    out = a.out or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}",
+                                "lian_repack2048_rigged.glb")
+    guard_out_path(a.glb, out)           # 先于任何读/写：原件保护不是事后报警
     before = sha256(a.glb)
     js, bin_ = read_glb(a.glb)
-    prim = js["meshes"][0]["primitives"][0]
+    prim = scene_prim(js)
     attrs = prim["attributes"]
     POS = acc(js, bin_, attrs["POSITION"]).astype(np.float64)
-    NRM = acc(js, bin_, attrs["NORMAL"]) if "NORMAL" in attrs else None
+    NRM = acc(js, bin_, attrs["NORMAL"]).astype(np.float64) if "NORMAL" in attrs else None
     UV = acc(js, bin_, attrs["TEXCOORD_0"]).astype(np.float64)
     J = acc(js, bin_, attrs["JOINTS_0"])
-    W = acc(js, bin_, attrs["WEIGHTS_0"])
+    W = decode_weights(acc(js, bin_, attrs["WEIGHTS_0"]), js["accessors"][attrs["WEIGHTS_0"]])
     IDX = acc(js, bin_, prim["indices"]).astype(np.uint32).ravel()
+    _skip = ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")
+    _extra = {}
+    for _k, _ai in attrs.items():
+        if _k in _skip:
+            continue
+        _arr = acc(js, bin_, _ai)
+        if _arr.shape[0] != len(POS):
+            raise ValueError(f"属性 {_k} 顶点数 {_arr.shape[0]} != POSITION {len(POS)}（非逐顶点属性未支持）")
+        _extra[_k] = (_arr, bool(js["accessors"][_ai].get("normalized")))
 
     print("原件 顶点 %d 面 %d 骨 %d 权重和 p50 %.3f 动画 %d" %
           (len(POS), len(IDX) // 3, len(js["skins"][0]["joints"]),
@@ -121,13 +194,15 @@ def main(argv=None):
     attrs["TEXCOORD_0"] = w.add(uvn.astype(np.float32), 34962)
     attrs["JOINTS_0"] = w.add(J[vm], 34962)
     attrs["WEIGHTS_0"] = w.add(W[vm], 34962)
+    for _k, (_arr, _norm) in _extra.items():
+        attrs[_k] = w.add(_arr[vm], 34962, normalized=_norm or None)
     prim["indices"] = w.add(idx, 34963)
     uv_face_old = UV[vm][idx].reshape(-1, 3, 2)
     uv_face_new = uvn[idx].reshape(-1, 3, 2)
 
     # 三张图都得换布局：baseColor 换了 UV 不换图 = 全错；normal / metallicRoughness
     # 同样按旧 UV 布局，不换就是"用新 UV 采样旧布局"，法线会乱。
-    mat = js["materials"][0]
+    mat = js["materials"][prim.get("material", 0)] if js.get("materials") else {}
     pmr = mat.get("pbrMetallicRoughness", {})
     roles = []
     if "baseColorTexture" in pmr:
@@ -169,18 +244,35 @@ def main(argv=None):
         w.js.setdefault("textures", []).append({"sampler": 0, "source": len(w.js["images"]) - 1})
         ref["index"] = len(w.js["textures"]) - 1
 
-    out = a.out or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}",
-                                "lian_repack2048_rigged.glb")
-    w.write(out)
+    # ── 写前验收：任何一条不过就拒写，不留半截/坏产物 ──
+    if len(uvn) != len(vm):
+        raise ValueError("UV 顶点数 %d != 顶点数 %d" % (len(uvn), len(vm)))
+    Wn = np.asarray(W, dtype=np.float64)[vm].sum(1)
+    nj = len(js["skins"][0]["joints"])
+    Jv = J[vm]
+    if len(Jv) and int(Jv.max()) >= nj:
+        raise ValueError("关节索引上限 %d >= 骨数 %d（蒙皮越界）" % (int(Jv.max()), nj))
+    if len(Wn) and (not np.isfinite(Wn).all() or float(Wn.max()) > 4.0 + 1e-3 or float(Wn.min()) < 0.0):
+        raise ValueError("权重和越界（min %.3f max %.3f，应为 [0, 4]）" % (float(Wn.min()), float(Wn.max())))
+    if len(Wn) and float((Wn <= 0).sum()):
+        print("WARN 有 %d 个顶点权重和为 0（原件的绑定洞，重映射不掩盖）" % int((Wn <= 0).sum()))
+    if sha256(a.glb) != before:
+        raise RuntimeError("写入前原件 sha256 已变（并发被改？）")
+
+    # 原子写：先写 .tmp → 回读校验 → os.replace
+    tmp = out + ".tmp"
+    w.write(tmp)
+    js2, bin2 = read_glb(tmp)
+    if acc(js2, bin2, js2["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).shape[0] != len(vm):
+        os.remove(tmp)
+        raise RuntimeError("回读校验失败：产物顶点数与预期不符")
+    os.replace(tmp, out)
     after = sha256(a.glb)
     assert before == after, "原件被改动"
 
-    # 验证：新权重和、关节最大索引、法线长度
-    Wn = W[vm].sum(1)
-    assert len(uvn) == len(vm), "UV 顶点数 %d != 顶点数 %d" % (len(uvn), len(vm))
     print("新件 顶点 %d 面 %d  权重和 p50 %.3f  min %.3f max %.3f  关节上限 %d (骨数 %d)" %
           (len(vm), len(idx) // 3, float(np.median(Wn)), Wn.min(), Wn.max(),
-           int(J[vm].max()), len(js["skins"][0]["joints"])))
+           int(Jv.max()) if len(Jv) else -1, nj))
     print("原件 sha256 未变:", before[:12])
     print("产出", out, "%.1f MB" % (os.path.getsize(out) / 1e6))
     return 0

@@ -235,7 +235,8 @@ def main(argv=None) -> int:
         if os.path.exists(sj):
             prio += ["--silhouette", sj]
         rc, txt, sec = run(prio, a.clip_timeout)
-        v = "BLOCKED" if "PRIORITY_BLOCKED" in txt else ("FAIL" if rc else "OK")
+        v = ("BLOCKED" if "PRIORITY_BLOCKED" in txt else
+             "UNTESTED" if "PRIORITY_UNTESTED" in txt else ("FAIL" if rc else "OK"))
         results.append({"id": "priority", "level": "advisory",
                         "desc": "绑定对象优先级：S0 骨架 / P0–P4 件级层级与违规",
                         "rc": rc, "verdict": v, "sec": sec, "tail": tail(txt)})

@@ -136,6 +136,22 @@ def main():
     else:
         check("unknown-verdict", "no raise", "ValueError")
 
+    # 13. bind 族判词规范化：影子日志/聚合层拿到这些值不许 ValueError（2026-12-19）
+    for raw, want in (("UNTESTED", "untested"),
+                      ("PASS_WITH_LIMITS", "conditional pass"),
+                      ("SKIP_NO_DEFORM", "na"),
+                      ("SKIP_NO_BONE", "na"),
+                      ("PRIORITY_OK", "pass"),
+                      ("PRIORITY_NEEDS_SPLIT", "conditional pass"),
+                      ("PRIORITY_BLOCKED", "fail"),
+                      ("PRIORITY_FAIL", "fail"),
+                      ("PRIORITY_UNTESTED", "untested")):
+        check("canon-" + raw, V.canonical_verdict(raw), want)
+        try:
+            V.shadow_line("bind_flow:test", 1, raw)
+        except ValueError as e:
+            check("shadow-" + raw, "ValueError: %s" % e, "no raise")
+
     if FAILS:
         print("VERDICT_MAP FAIL %d/%d" % (len(FAILS), N[0]))
         for f in FAILS:

@@ -145,6 +145,17 @@ def fail_codes(pairs):
     return [g for g, v in pairs if str(v).startswith("FAIL")]
 
 
+def gate_verdict_summary(fail_pairs, warn_pairs):
+    """最终闸门汇总（纯函数）：fail 按 FAIL 前缀收；warns 收非 OK 的代号（排序去重）。
+
+    每个闸门代号必须显式出现在清单里——G6t 曾经只靠 `if g6t FAIL: g6 = "FAIL"`
+    隐式合并（2026-12-19 锐评指出的口子：归因丢失、新增闸门容易漏改）。
+    """
+    fail = fail_codes(fail_pairs)
+    warns = sorted({str(w).split()[0] for w, v in warn_pairs if v != "OK"})
+    return {"fail": fail, "warns": warns}
+
+
 def abs_floor_verdict(verdict, worst, floor_mm, classes=("skin", "hair", "cloth")):
     """G6 的绝对下限（纯函数）：只有「比例超线」但该格绝对拉伸 < floor_mm 时降为 WARN。
 
@@ -1285,8 +1296,6 @@ def main(argv=None) -> int:
                 and str(o.get("torso-skin", "warn")).lower() != "fail":
             g6t = "WARN SKIN"
         g6t, torso_probe = torso_coverage(g6t, tb, degs, torso_rows)
-        if g6t.startswith("FAIL") and g6 != "FAIL":
-            g6 = "FAIL"
         # 打印要落在**真正越线的类别**上：cloth 干净但 skin 越线时，别拿 cloth 的 1.58 去配 FAIL
         _bad = [c for c in ("skin", "hair", "cloth")
                 if worst_t.get(c) and (worst_t[c]["p999"] > lim_t[c]
@@ -1438,11 +1447,12 @@ def main(argv=None) -> int:
                  ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
-    fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
-                       ("G6", g6), ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)))
-    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK"),
-                            ("G6", g6), ("G6r", g6r), ("G9", g9), ("G10", g10)) if v != "OK"]
-    warns = sorted({w.split()[0] for w in warns})
+    _sum = gate_verdict_summary(
+        (("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3), ("G6", g6), ("G6t", g6t),
+         ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)),
+        (("G4", g4), ("G5", "WARN" if g5 else "OK"), ("G6", g6), ("G6t", g6t),
+         ("G6r", g6r), ("G9", g9), ("G10", g10)))
+    fail, warns = _sum["fail"], _sum["warns"]
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
     wsrc = ""

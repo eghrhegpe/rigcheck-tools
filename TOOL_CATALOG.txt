@@ -82,6 +82,7 @@ bind/bind_audit.py
 bind/bind_contract.py
 bind/bind_cov.py
 bind/bind_flow.py
+bind/bind_flow_support.py
 bind/bind_gate.py
 bind/bind_priority.py
 bind/bind_remap.py
