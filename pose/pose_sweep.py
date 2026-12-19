@@ -74,13 +74,36 @@ def parse_range(s, default):
     return _cli.parse_range(s, default)
 
 
+_ROLE_CLASS = {}
+
+
 def klass(name):
     """件 → 形变桶（唯一实现：core.partclass.classify，批23）。
 
     旧表与判据的来龙去脉见 `core/partclass.py` 的模块注释（裸名 head 必须算皮肤、
     控点单独成 control 两条都写在那边，这里不再复制一份理由）。
     """
+    if _ROLE_CLASS:
+        c = _ROLE_CLASS.get(name)
+        if c:
+            return c
     return _pc.classify(name)
+
+
+def enable_role_classification(meshes, arm, *, tag="SWEEP"):
+    """按几何 role 重分类（开关 `--roles`），并打印与按名口径的差异清单。"""
+    from part import part_features as pf
+
+    bones = [b.name for b in arm.data.bones if b.use_deform]
+    cls, diff, roles = pf.role_classes(meshes, bones)
+    _ROLE_CLASS.clear()
+    _ROLE_CLASS.update(cls)
+    print("%s ROLECLASS 按几何 role 分类 %d 件，差异 %d 件"
+          % (tag, len(cls), len(diff)))
+    for d in diff:
+        print("%s ROLECLASS %-24s role=%-14s conf=%-4s 按名=%-6s 按role=%s"
+              % (tag, d["name"], d["role"], d["conf"], d["by_name"], d["by_role"]))
+    return diff
 
 
 def worst_rows(rows, key="ratio", k=5, klass_filter=None):
@@ -370,6 +393,9 @@ def main(argv=None) -> int:
     zs = parse_range(o.get("z", "-60,60,30"), (-60, 60, 30))
     arm = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
     meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    role_diff = []
+    if o.get("roles"):
+        role_diff = enable_role_classification(meshes, arm)
     tpose = str(o.get("tpose", "0")) not in ("0", "false", "no")
     if tpose:
         # 输入 blend 是「已摆姿势」版（见 tpose_base 的更正说明）：摆骨架到 T，再在 T 之上扫。
@@ -395,7 +421,8 @@ def main(argv=None) -> int:
               % (r["ratio"], r["p999"], r["class"], r["part"], r["bone"], r["x"], r["z"], r["at"]))
     print("SWEEPV %s (%d 格 × %d 件)" % (v, len(xs) * len(zs), len(meshes)))
     res = {"tool_rev": SWEEP_REV, "bones": bones, "x": xs, "z": zs,
-           "limits": limits, "worst": worst, "verdict": v, "top": top}
+           "limits": limits, "worst": worst, "verdict": v, "top": top,
+           "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff}}
     if o.get("out"):
         print("json → %s" % write_json(str(o["out"]), res, indent=1))
     if o.get("heat"):

@@ -401,6 +401,32 @@ check("文档 class 表 = 代码 class 表", not cbad, "；".join(cbad))
 check("文档 class 表没有多余行", set(doc_class) == set(vocab.ROLE_CLASS),
       str(sorted(set(doc_class) ^ set(vocab.ROLE_CLASS))))
 
+# 17) 闸门分类两套口径：按名（默认） vs 按几何 role
+all_names = [f["name"] for f in FIX.values()]
+feat_by_name = {f["name"]: f for f in FIX.values()}
+by_name_map = pr.classify_parts(all_names, feat_by_name, use_roles=False)
+check("默认口径 = 按名分类（与 core.partclass 一致）",
+      all(by_name_map[n] == pc.classify(n) for n in all_names))
+
+by_role_map = pr.classify_parts(all_names, feat_by_name, use_roles=True)
+diff = pr.classify_diff(all_names, feat_by_name)
+diff_by_name = {d["name"]: d for d in diff}
+check("差异清单只列两套口径不同的件",
+      set(diff_by_name) == {n for n in all_names if by_name_map[n] != by_role_map[n]},
+      str(sorted(set(diff_by_name) ^ {n for n in all_names if by_name_map[n] != by_role_map[n]})))
+check("差异行给出 role/conf 与两个桶",
+      all({"name", "role", "conf", "by_name", "by_role"} <= set(d) for d in diff))
+check("带资产前缀的整身壳按 role 判成 skin（按名会落 cloth）",
+      by_role_map.get("Matsuri_Body") == "skin" and by_name_map.get("Matsuri_Body") == "cloth",
+      "role=%s 按名=%s" % (by_role_map.get("Matsuri_Body"), by_name_map.get("Matsuri_Body")))
+check("差异清单里 Matsuri_Body 记着 cloth→skin",
+      diff_by_name.get("Matsuri_Body", {}).get("by_role") == "skin")
+check("判不出的件回落按名分类（不静默改成别的桶）",
+      all(by_role_map[n] == by_name_map[n]
+          for n in all_names
+          if (pr.role_of_feature(feat_by_name[n]).get("conf") not in pr.ROLE_TRUSTED_CONF
+              or pr.role_of_feature(feat_by_name[n]).get("role") == "unknown")))
+
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:

@@ -474,6 +474,72 @@ def klass_for(role: str) -> str:
     return _pc.classify_role(role)
 
 
+# ── 闸门分类：按名 还是 按几何 role ─────────────────────────────────────────
+# 闸门（pose_sweep / bind_audit）按「形变桶」取阈值，而形变桶此前只有**按件名**的一条路
+# （core.partclass.classify）。件名带资产前缀（`Matsuri_Body`）或改名后，
+# 按名就落进 cloth 桶——阈值更宽，读数看着比实际安全。
+# 这里的第二条路按**几何 role** 判：role → 类（klass_for），与绑定白名单同一 role。
+# 默认仍走按名那条（行为不变）；闸门用 `--roles` 显式切到这条，并打印两套口径的差异。
+
+ROLE_TRUSTED_CONF = ("high", "mid")
+
+
+def role_of_feature(f: dict) -> dict:
+    """特征 dict → propose() 的结果（role/conf/why）。已是 propose 结果的原样返回。"""
+    if not f:
+        return {"role": "unknown", "conf": "low", "why": []}
+    if f.get("role") and f.get("conf"):
+        return f
+    return propose(f)
+
+
+def classify_parts(names, features=None, *, use_roles=False) -> dict:
+    """件名集合 → {件名: 形变桶}。
+
+    use_roles=False（默认）：按件名分类（core.partclass.classify），与历史读数可比。
+    use_roles=True：按几何 role 分类——`features` 为 {件名: 特征}（part_features 导出，
+    或已带 role/conf 的 propose 结果）；role 置信度 high/mid 才采信，
+    判不出（unknown / 低置信 / 缺特征）回落到按名分类，并在 diff 里列出来。
+    """
+    from core import partclass as _pc
+
+    feats = features or {}
+    out = {}
+    for n in names:
+        by_name = _pc.classify(n)
+        if not use_roles:
+            out[n] = by_name
+            continue
+        r = role_of_feature(feats.get(n))
+        role = r.get("role") or "unknown"
+        conf = r.get("conf") or "low"
+        if role != "unknown" and conf in ROLE_TRUSTED_CONF:
+            out[n] = klass_for(role)
+        else:
+            out[n] = by_name
+    return out
+
+
+def classify_diff(names, features=None) -> list:
+    """两套口径的差异清单（按名 vs 按几何 role）。
+
+    行形如 {"name","role","conf","by_name","by_role"}；空清单 = 两套口径一致。
+    """
+    by_role = classify_parts(names, features, use_roles=True)
+    from core import partclass as _pc
+
+    out = []
+    for n in names:
+        a = _pc.classify(n)
+        b = by_role.get(n, a)
+        if a == b:
+            continue
+        r = role_of_feature((features or {}).get(n))
+        out.append({"name": n, "role": r.get("role") or "unknown",
+                    "conf": r.get("conf") or "low", "by_name": a, "by_role": b})
+    return out
+
+
 # ── 件名 stem 规范表（拆分侧件名 ↔ role）────────────────────────────────────
 # 拆分工具（part_split.py）发出的件名 stem、权重白名单（weight_rebind._ZONE_BONES）
 # 的键、以及本仓的 zone 名，统一在 core/part_vocab.py 的 STEM_TO_ROLE 里对到 role。
