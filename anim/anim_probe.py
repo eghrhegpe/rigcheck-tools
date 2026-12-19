@@ -38,8 +38,8 @@ ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩�
 # 因为 glTF 导入的骨一律 QUATERNION，读 rotation_euler 会永远读到 0。
 from mathutils import Matrix as _M  # noqa: E402
 from proc_io import write_json  # noqa: E402
-from anim_action_eval import (action_window, build_action_plan, iter_action_frames,  # noqa: E402
-                              measure_edge_deform, prepare_action)
+from anim_action_eval import (build_action_plan, iter_plan_frames,  # noqa: E402
+                              measure_edge_deform, prepare_action, set_frame)
 
 _ANIM_EPS = 1e-4        # matrix_basis 偏离单位矩阵的相对阈值（≈0.1mm/1m）
 
@@ -120,7 +120,11 @@ def main():
         if bound["skip"]:
             print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
             continue
-        frames, f0, f1 = action_window(act, step)
+        frame_seq = list(iter_plan_frames(plan, step))
+        if not frame_seq:
+            print(f"  SKIP {act.name:<18} 没有落在采样窗内的帧")
+            continue
+        f0, f1 = frame_seq[0]["scene_frame"], frame_seq[-1]["scene_frame"]
         worst = (0.0, None, 0)
         # 逐边跨帧最坏增量（真值主判据）：每条边在整段动作里的最坏拉伸/压缩
         worst_edge_delta = np.zeros(sum(len(p["rest"]) for p in parts), dtype=np.float64)
@@ -129,7 +133,9 @@ def main():
         for p in parts:
             edge_slices.append(slice(edge_offset, edge_offset + len(p["rest"])))
             edge_offset += len(p["rest"])
-        for f in iter_action_frames(act, step, frames):
+        for fr in frame_seq:
+            f = fr["scene_frame"]
+            set_frame(f)
             dg = bpy.context.evaluated_depsgraph_get()
             mx, over = 0.0, 0
             for i, p in enumerate(parts):
@@ -147,7 +153,11 @@ def main():
                 np.maximum(worst_edge_delta[sl], delta, out=worst_edge_delta[sl])
             if mx > worst[0]:
                 worst = (mx, f, over)
-            res.append(dict(action=act.name, frame=f, max_mm=round(mx, 2), over=over))
+            rec = dict(action=act.name, frame=f, max_mm=round(mx, 2), over=over)
+            if fr["action_frame"] != f:
+                rec["action_frame"] = fr["action_frame"]
+                rec["sampling_domain"] = fr["domain"]
+            res.append(rec)
         print(f"  ACTION {act.name:<18} frames={f0}..{f1} step={step}  "
               f"worst=frame{worst[1]} max={worst[0]:.2f}mm over_gate={worst[2]}")
         # 逐边跨帧最坏增量汇总（真值主判据，docs/123）：不导出全数组（几万边会爆 JSON）

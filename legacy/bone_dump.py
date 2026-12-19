@@ -38,8 +38,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "anim"))
 from riglib import mesh_children, neutralize_double_deform, pick_armature  # noqa: E402
-from anim_action_eval import (action_window, build_action_plan,  # noqa: E402
-                              iter_action_frames, prepare_action)
+from anim_action_eval import (build_action_plan, iter_plan_frames, set_frame,  # noqa: E402
+                              prepare_action)
 
 
 import os as _rcu_os, sys as _rcu_sys
@@ -98,8 +98,9 @@ def main():
         if bound["skip"]:
             print("SKIP bone_dump: action %r 无匹配 Action Slot" % act.name)
             continue
-        frames, _, _ = action_window(act, step)
-        for f in iter_action_frames(act, step, frames):
+        for _fr in iter_plan_frames(plan, step):
+            f = _fr["scene_frame"]
+            set_frame(f)
             mats = {}
             for b in arm.pose.bones:
                 if deform_only and not b.bone.use_deform:

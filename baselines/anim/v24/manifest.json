@@ -1,0 +1,225 @@
+{
+ "schema": 1,
+ "name": "v24",
+ "recorded_at": "2026-12-19T13:48:41+00:00",
+ "note": "v24 首批动画回归金样（rebase 8c91b780 后重置）：clip walk/run/idle + probe/defect walk；探针/缺陷一致 11.38mm @ scene7/action6",
+ "blender_version": "Blender 5.2.5 LTS",
+ "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+ "cases": {
+  "clip.walk_run_idle": {
+   "baseline": "clip.walk_run_idle.json",
+   "environment": {
+    "asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+    "asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+    "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+    "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+    "prepare_signature": "4f53cda18c2baa0c",
+    "blender_version": "Blender 5.2.5 LTS",
+    "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+    "sampling": "{\"clips\": [\"walk\", \"run\", \"idle\"]}",
+    "tool_sha256": "3b19d4bc23feae0179cc4a265d7e0f1e5d2191fcb00decd7552a7e9c21a31642"
+   },
+   "compare": [
+    {
+     "path": "clips.walk.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.walk.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.walk.parts.clothing.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.walk.frames",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.walk.worst_edges",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.walk.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.run.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.run.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.run.parts.clothing.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.run.frames",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.run.worst_edges",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.run.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    },
+    {
+     "path": "clips.idle.verdict",
+     "direction": "equal"
+    },
+    {
+     "path": "clips.idle.parts.clothing.p99",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.idle.parts.clothing.smax",
+     "direction": "lower",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.idle.frames",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.idle.worst_edges",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "clips.idle.ik_fail",
+     "direction": "lower",
+     "tolerance": 0
+    }
+   ],
+   "artifact": {
+    "sha256": "5a0266b41a6768cc1643e6987d19d8196aed1e12f5edc3f69e5f83c14ca3c22c",
+    "bytes": 9955
+   },
+   "baseline_sha256": "2c0fa1aa5698164816ccd6b9701fa3b96a2c55814b3b919f38f4095f0a71254e"
+  },
+  "geometry.probe.walk": {
+   "baseline": "geometry.probe.walk.json",
+   "environment": {
+    "asset": "baselines/anim/v24/_work/20261219_214619_280729/geometry.probe.walk/prep/walk_smoke.blend",
+    "asset_sha256": "4dac6929e8378fa1dfb98f1e68aaf7e01b325beebf8a1afc94731e7708b054a0",
+    "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+    "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+    "prepare_signature": "60496c2fea941851",
+    "blender_version": "Blender 5.2.5 LTS",
+    "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+    "sampling": "{\"step\": 6}",
+    "tool_sha256": "7e657ff32e6b97c43a5cd0d74f24d2395b30445b676a6fd6059540a7da79f5aa"
+   },
+   "compare": [
+    {
+     "path": "armature",
+     "direction": "equal"
+    },
+    {
+     "path": "height_m",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "gate_mm",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "tool_rev",
+     "direction": "equal"
+    },
+    {
+     "path": "poses_run",
+     "direction": "equal"
+    },
+    {
+     "path": "frames",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "edge_summary",
+     "direction": "equal",
+     "tolerance": 0.0001
+    }
+   ],
+   "artifact": {
+    "sha256": "892707076652972e98ee341d0cf7e8d31877356d6062b4469e31b868494f48fa",
+    "bytes": 3017
+   },
+   "baseline_sha256": "3230539d0d65ba2b0e4fa48049a049e840ea867deb6b19ccb97266974e4d175a"
+  },
+  "geometry.defect.walk": {
+   "baseline": "geometry.defect.walk.json",
+   "environment": {
+    "asset": "baselines/anim/v24/_work/20261219_214619_280729/geometry.defect.walk/prep/walk_smoke.glb",
+    "asset_sha256": "d2cd0ac6ab309c477fef98d13605c4e332e17a0cf2d95f3631f0c82793b7015f",
+    "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+    "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+    "prepare_signature": "d8e3f9370e42feb7",
+    "blender_version": "Blender 5.2.5 LTS",
+    "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+    "sampling": "{\"actions\": [\"walk_ik\"], \"posed_frames\": 0, \"step\": 6}",
+    "tool_sha256": "84fbf4dce2a279bca8d2096b89264da7e9be0772401047a9a591c93ae48a075a"
+   },
+   "compare": [
+    {
+     "path": "armature",
+     "direction": "equal"
+    },
+    {
+     "path": "height_m",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "gate_mm",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "defect_rev",
+     "direction": "equal"
+    },
+    {
+     "path": "action_summary",
+     "direction": "equal",
+     "tolerance": 0.0001
+    },
+    {
+     "path": "seam_worst_mm",
+     "direction": "lower",
+     "tolerance": 0.01
+    },
+    {
+     "path": "seam_over_total",
+     "direction": "lower",
+     "tolerance": 0
+    }
+   ],
+   "artifact": {
+    "sha256": "73bcfcdb7f1834a6411e2b7e9ef1094ca0eb88c1cd2e3ec430a22a532aba5aa1",
+    "bytes": 6346359
+   },
+   "baseline_sha256": "38d823a504303e4075176daeffd5babcde90adf22bdcd4b39043b586b659ba16"
+  }
+ }
+}

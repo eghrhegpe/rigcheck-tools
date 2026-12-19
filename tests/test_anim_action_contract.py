@@ -2,6 +2,7 @@
 """动画动作执行/形变度量契约测试：三探针共用 anim_action_eval 单源。"""
 from __future__ import annotations
 
+import ast
 import sys
 from pathlib import Path
 
@@ -12,8 +13,10 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from anim.anim_action_eval import (  # noqa: E402
-    action_window, build_action_plan, edge_length_ratio, measure_edge_deform,
-    measure_edge_metrics, nla_references, slot_matches_arm,
+    SAMPLING_ACTION_LOCAL, SAMPLING_NLA_SCENE, action_window, build_action_plan,
+    edge_length_ratio, iter_plan_frames, measure_edge_deform, measure_edge_metrics,
+    nla_references, plan_sampling_domain, plan_sampling_window,
+    scene_frame_for_action, slot_matches_arm,
 )
 
 
@@ -33,7 +36,7 @@ class _Slot:
 class _Strip:
     def __init__(self, act, name="strip", mute=False, action_slot=None,
                  frame_start=1.0, frame_end=24.0, action_frame_start=1.0,
-                 action_frame_end=24.0, repeat=1.0, scale=1.0):
+                 action_frame_end=24.0, repeat=1.0, scale=1.0, use_reverse=False):
         self.action = act
         self.name = name
         self.mute = mute
@@ -46,6 +49,7 @@ class _Strip:
         self.scale = scale
         self.extrapolation = "HOLD"
         self.blend_type = "REPLACE"
+        self.use_reverse = use_reverse
 
 
 class _Track:
@@ -129,6 +133,52 @@ def test_nla_multiref_same_action_timing_and_slot_ownership():
     assert bad_plan["slot_matches_arm"] is False
 
 
+def test_plan_sampling_window_maps_nla_scene_and_preserves_action_local():
+    act = _Act("walk_ik", rng=(1, 25))
+    strip = _Strip(act, frame_start=101, frame_end=149,
+                   action_frame_start=1, action_frame_end=25, scale=2.0)
+    arm = _Arm([_Track("track_a", [strip])])
+    plan = build_action_plan(arm, [act])[0]
+    assert plan_sampling_domain(plan) == SAMPLING_NLA_SCENE
+    scene_frames, action_frames, domain = plan_sampling_window(plan, step=2)
+    assert domain == SAMPLING_NLA_SCENE
+    assert action_frames == list(range(1, 26, 2))
+    assert scene_frames == [101 + (af - 1) * 2 for af in action_frames]
+    assert scene_frame_for_action(plan, 25) == 149.0
+    # 无 NLA 的直接动作必须是 action-local，不得被 scene 映射污染
+    direct_plan = build_action_plan(arm, [_Act("idle", rng=(1, 10))])[0]
+    assert plan_sampling_domain(direct_plan) == SAMPLING_ACTION_LOCAL
+    sf2, af2, dom2 = plan_sampling_window(direct_plan, step=3)
+    assert dom2 == SAMPLING_ACTION_LOCAL and sf2 == af2 == [1, 4, 7, 10]
+    # 反向播放按 action_frame_end 反向映射
+    rev = _Strip(act, frame_start=101, frame_end=149, action_frame_start=1,
+                 action_frame_end=25, scale=2.0, use_reverse=True)
+    rplan = build_action_plan(_Arm([_Track("track_a", [rev])]), [act])[0]
+    assert scene_frame_for_action(rplan, 1) == 149.0
+    assert scene_frame_for_action(rplan, 25) == 101.0
+
+
+def test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly():
+    act = _Act("walk_ik", rng=(1, 25))
+    strip = _Strip(act, frame_start=101, frame_end=149,
+                   action_frame_start=1, action_frame_end=25, scale=2.0)
+    plan = build_action_plan(_Arm([_Track("track_a", [strip])]), [act])[0]
+    recs = list(iter_plan_frames(plan, step=2))
+    assert len(recs) == 13
+    assert recs[0] == {"scene_frame": 101, "action_frame": 1, "domain": SAMPLING_NLA_SCENE}
+    # iter_plan_frames 不得内部 set_frame：list() 会提前把场景推到末帧，导致全帧测同一姿态
+    mod_src = (HERE / "anim" / "anim_action_eval.py").read_text(encoding="utf-8")
+    tree = ast.parse(mod_src)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "iter_plan_frames")
+    calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Name) and n.func.id == "set_frame"]
+    assert not calls, "iter_plan_frames 内部存在 set_frame 调用"
+    for rel in ("anim/anim_probe.py", "anim/anim_defect_export.py",
+                "anim/anim_rot_probe.py", "legacy/bone_dump.py"):
+        src = (HERE / rel).read_text(encoding="utf-8")
+        assert "set_frame(" in src, rel
+
+
 def test_measure_edge_deform_shared_metrics():
     rest = np.array([0.100, 0.200, 0.300])
     posed = np.array([0.110, 0.185, 0.300])
@@ -176,7 +226,8 @@ def test_three_probes_use_shared_action_and_metric_layer():
     for src in (probe, defect, fw):
         assert "build_action_plan(" in src
         assert "prepare_action(" in src
-        assert "iter_action_frames(" in src or "set_frame(" in src
+    for src in (probe, defect, rot):
+        assert "iter_plan_frames(" in src
     for src in (probe, defect, fw):
         assert "measure_edge_deform(" in src
     clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
@@ -190,7 +241,7 @@ def test_three_probes_use_shared_action_and_metric_layer():
     assert "scene.frame_set(" not in fw and "scene.frame_set(" not in rot
     # 旧 bone_dump 也已迁到共享层，riglib 里不再保留第二套 NLA 绑定实现
     legacy = (HERE / "legacy/bone_dump.py").read_text(encoding="utf-8")
-    for token in ("build_action_plan(", "prepare_action(", "iter_action_frames("):
+    for token in ("build_action_plan(", "prepare_action(", "iter_plan_frames("):
         assert token in legacy
     assert "nla_action_map(" not in legacy and "solo_action(" not in legacy
     assert "scene.frame_set(" not in legacy
@@ -235,6 +286,8 @@ def test_all_anim_tools_import_without_scene_or_cli_side_effects():
 CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),
          ("NLA 多引用保留与歧义标记", test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity),
          ("NLA 多引用/时间偏移/Slot 归属", test_nla_multiref_same_action_timing_and_slot_ownership),
+         ("NLA 实际时间映射采样域", test_plan_sampling_window_maps_nla_scene_and_preserves_action_local),
+         ("采样迭代不偷改场景帧", test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly),
          ("形变度量单源与压缩口径", test_measure_edge_deform_shared_metrics),
          ("三探针共用动作执行/度量层", test_three_probes_use_shared_action_and_metric_layer),
          ("clip_suite 入口守卫与标准导入", test_clip_suite_has_main_guard_and_pose_probe_imports_package),

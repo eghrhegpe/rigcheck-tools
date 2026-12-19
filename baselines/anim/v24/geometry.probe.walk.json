@@ -1,0 +1,398 @@
+{
+ "schema": 1,
+ "case_id": "geometry.probe.walk",
+ "recorded_at": "2026-12-19T13:47:43+00:00",
+ "note": "v24 首批动画回归金样（rebase 8c91b780 后重置）：clip walk/run/idle + probe/defect walk；探针/缺陷一致 11.38mm @ scene7/action6",
+ "environment": {
+  "asset": "baselines/anim/v24/_work/20261219_214619_280729/geometry.probe.walk/prep/walk_smoke.blend",
+  "asset_sha256": "4dac6929e8378fa1dfb98f1e68aaf7e01b325beebf8a1afc94731e7708b054a0",
+  "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+  "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+  "prepare_signature": "60496c2fea941851",
+  "blender_version": "Blender 5.2.5 LTS",
+  "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+  "sampling": "{\"step\": 6}",
+  "tool_sha256": "7e657ff32e6b97c43a5cd0d74f24d2395b30445b676a6fd6059540a7da79f5aa"
+ },
+ "compare": [
+  {
+   "path": "armature",
+   "direction": "equal"
+  },
+  {
+   "path": "height_m",
+   "direction": "equal",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "gate_mm",
+   "direction": "equal",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "tool_rev",
+   "direction": "equal"
+  },
+  {
+   "path": "poses_run",
+   "direction": "equal"
+  },
+  {
+   "path": "frames",
+   "direction": "equal",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "edge_summary",
+   "direction": "equal",
+   "tolerance": 0.0001
+  }
+ ],
+ "artifact": {
+  "sha256": "892707076652972e98ee341d0cf7e8d31877356d6062b4469e31b868494f48fa",
+  "bytes": 3017
+ },
+ "metrics": {
+  "armature": "DEF_Rig",
+  "height_m": 0.9995,
+  "gate_mm": 9.0,
+  "tool_rev": "2026-12-04",
+  "poses_run": 18,
+  "frames": [
+   {
+    "action": "idle",
+    "frame": 1,
+    "max_mm": 9.89,
+    "over": 9,
+    "action_frame": 0,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 7,
+    "max_mm": 9.91,
+    "over": 9,
+    "action_frame": 6,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 13,
+    "max_mm": 9.93,
+    "over": 11,
+    "action_frame": 12,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 19,
+    "max_mm": 9.93,
+    "over": 11,
+    "action_frame": 18,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 25,
+    "max_mm": 9.93,
+    "over": 11,
+    "action_frame": 24,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 31,
+    "max_mm": 9.91,
+    "over": 10,
+    "action_frame": 30,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 37,
+    "max_mm": 9.89,
+    "over": 10,
+    "action_frame": 36,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 43,
+    "max_mm": 9.87,
+    "over": 9,
+    "action_frame": 42,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 49,
+    "max_mm": 9.85,
+    "over": 9,
+    "action_frame": 48,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 55,
+    "max_mm": 9.84,
+    "over": 9,
+    "action_frame": 54,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 61,
+    "max_mm": 9.85,
+    "over": 9,
+    "action_frame": 60,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 67,
+    "max_mm": 9.87,
+    "over": 9,
+    "action_frame": 66,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "idle",
+    "frame": 73,
+    "max_mm": 9.89,
+    "over": 9,
+    "action_frame": 72,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "walk_ik",
+    "frame": 1,
+    "max_mm": 9.89,
+    "over": 9,
+    "action_frame": 0,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "walk_ik",
+    "frame": 7,
+    "max_mm": 11.38,
+    "over": 9,
+    "action_frame": 6,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "walk_ik",
+    "frame": 13,
+    "max_mm": 9.89,
+    "over": 9,
+    "action_frame": 12,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "walk_ik",
+    "frame": 19,
+    "max_mm": 10.62,
+    "over": 4,
+    "action_frame": 18,
+    "sampling_domain": "nla_scene"
+   },
+   {
+    "action": "walk_ik",
+    "frame": 25,
+    "max_mm": 9.89,
+    "over": 9,
+    "action_frame": 24,
+    "sampling_domain": "nla_scene"
+   }
+  ],
+  "edge_summary": [
+   {
+    "action": "idle",
+    "worst_edge_mm": 9.93,
+    "edges_over_gate": 11,
+    "edges_total": 154226
+   },
+   {
+    "action": "walk_ik",
+    "worst_edge_mm": 11.38,
+    "edges_over_gate": 15,
+    "edges_total": 154226
+   }
+  ]
+ },
+ "evidence": {
+  "raw": {
+   "generated": "2026-12-19T21:47:43",
+   "blend": "/tmp/anim_audit/baselines/anim/v24/_work/20261219_214619_280729/geometry.probe.walk/prep/walk_smoke.blend",
+   "armature": "DEF_Rig",
+   "meshes": [
+    "tripo_part_0"
+   ],
+   "height_m": 0.9995,
+   "gate_mm": 9.0,
+   "tool_rev": "2026-12-04",
+   "poses_run": 18,
+   "frames": [
+    {
+     "action": "idle",
+     "frame": 1,
+     "max_mm": 9.89,
+     "over": 9,
+     "action_frame": 0,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 7,
+     "max_mm": 9.91,
+     "over": 9,
+     "action_frame": 6,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 13,
+     "max_mm": 9.93,
+     "over": 11,
+     "action_frame": 12,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 19,
+     "max_mm": 9.93,
+     "over": 11,
+     "action_frame": 18,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 25,
+     "max_mm": 9.93,
+     "over": 11,
+     "action_frame": 24,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 31,
+     "max_mm": 9.91,
+     "over": 10,
+     "action_frame": 30,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 37,
+     "max_mm": 9.89,
+     "over": 10,
+     "action_frame": 36,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 43,
+     "max_mm": 9.87,
+     "over": 9,
+     "action_frame": 42,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 49,
+     "max_mm": 9.85,
+     "over": 9,
+     "action_frame": 48,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 55,
+     "max_mm": 9.84,
+     "over": 9,
+     "action_frame": 54,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 61,
+     "max_mm": 9.85,
+     "over": 9,
+     "action_frame": 60,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 67,
+     "max_mm": 9.87,
+     "over": 9,
+     "action_frame": 66,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "idle",
+     "frame": 73,
+     "max_mm": 9.89,
+     "over": 9,
+     "action_frame": 72,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "walk_ik",
+     "frame": 1,
+     "max_mm": 9.89,
+     "over": 9,
+     "action_frame": 0,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "walk_ik",
+     "frame": 7,
+     "max_mm": 11.38,
+     "over": 9,
+     "action_frame": 6,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "walk_ik",
+     "frame": 13,
+     "max_mm": 9.89,
+     "over": 9,
+     "action_frame": 12,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "walk_ik",
+     "frame": 19,
+     "max_mm": 10.62,
+     "over": 4,
+     "action_frame": 18,
+     "sampling_domain": "nla_scene"
+    },
+    {
+     "action": "walk_ik",
+     "frame": 25,
+     "max_mm": 9.89,
+     "over": 9,
+     "action_frame": 24,
+     "sampling_domain": "nla_scene"
+    }
+   ],
+   "edge_summary": [
+    {
+     "action": "idle",
+     "worst_edge_mm": 9.93,
+     "edges_over_gate": 11,
+     "edges_total": 154226
+    },
+    {
+     "action": "walk_ik",
+     "worst_edge_mm": 11.38,
+     "edges_over_gate": 15,
+     "edges_total": 154226
+    }
+   ]
+  },
+  "raw_bytes": 3017,
+  "raw_sha256": "d2b23fa17cd169274087082a6ec472b8ea50953d17e2ec7a2051a455363b1a17"
+ }
+}

@@ -65,6 +65,7 @@ def _strip_timing(strip):
         "scale": _num("scale"),
         "extrapolation": getattr(strip, "extrapolation", None),
         "blend_type": getattr(strip, "blend_type", None),
+        "use_reverse": bool(getattr(strip, "use_reverse", False)),
     }
 
 
@@ -192,6 +193,74 @@ def prepare_action(arm, plan):
     return {"in_nla": False, "track": None, "slot": slot,
             "skip": bool(slots) and slot is None,
             "ambiguous": bool(plan.get("ambiguous"))}
+
+
+SAMPLING_ACTION_LOCAL = "action_local"
+SAMPLING_NLA_SCENE = "nla_scene"
+
+
+def plan_sampling_domain(plan):
+    """动作计划默认采样域：直接绑定是 action-local，NLA 是 scene 帧。"""
+    return SAMPLING_NLA_SCENE if (plan and plan.get("in_nla") and plan.get("timing")) else SAMPLING_ACTION_LOCAL
+
+
+def scene_frame_for_action(plan, action_frame, domain=None):
+    """把 Action 本地帧映射到实际 Blender scene 帧（NLA 偏移/缩放/反向）。"""
+    domain = domain or plan_sampling_domain(plan)
+    if domain == SAMPLING_ACTION_LOCAL or not plan or not plan.get("in_nla"):
+        return float(action_frame)
+    t = plan.get("timing") or {}
+    fs, fe = t.get("frame_start"), t.get("frame_end")
+    afs, afe = t.get("action_frame_start"), t.get("action_frame_end")
+    scale = t.get("scale")
+    if fs is None or afs is None:
+        return float(action_frame)
+    if scale is None or float(scale) <= 0:
+        if fe is not None and afe is not None and abs(float(afe) - float(afs)) > 1e-9:
+            scale = (float(fe) - float(fs)) / (float(afe) - float(afs))
+        else:
+            scale = 1.0
+    scale = float(scale)
+    if t.get("use_reverse") and afe is not None:
+        return float(fs) + (float(afe) - float(action_frame)) * scale
+    return float(fs) + (float(action_frame) - float(afs)) * scale
+
+
+def plan_sampling_window(plan, step=1, domain=None):
+    """返回 (scene_frames, action_frames, domain)；NLA 只采落在 Strip 活跃窗内的帧。"""
+    act = plan["action"]
+    domain = domain or plan_sampling_domain(plan)
+    local_frames, _, _ = action_window(act, step)
+    if domain == SAMPLING_ACTION_LOCAL:
+        return list(local_frames), list(local_frames), domain
+    t = plan.get("timing") or {}
+    fs, fe = t.get("frame_start"), t.get("frame_end")
+    afs, afe = t.get("action_frame_start"), t.get("action_frame_end")
+    scene_frames, action_frames = [], []
+    for af in local_frames:
+        if afs is not None and afe is not None:
+            if float(af) < float(afs) - 1e-6 or float(af) > float(afe) + 1e-6:
+                continue
+        sf = scene_frame_for_action(plan, af, domain=domain)
+        if fs is not None and sf < float(fs) - 1e-6:
+            continue
+        if fe is not None and sf > float(fe) + 1e-6:
+            continue
+        scene_frames.append(int(round(sf)))
+        action_frames.append(int(af))
+    return scene_frames, action_frames, domain
+
+
+def iter_plan_frames(plan, step=1, domain=None):
+    """产出计划采样帧记录（scene_frame / action_frame / domain）。
+
+    注意：本函数**不修改场景帧**，调用方在消费时显式 set_frame(scene_frame)。
+    这样 `list(iter_plan_frames(...))` 只拿窗口、不会把场景提前推到最后一帧；
+    此前生成器内部 set_frame 被 list() 提前耗尽，导致逐帧测量全落在末帧。
+    """
+    scene_frames, action_frames, domain = plan_sampling_window(plan, step=step, domain=domain)
+    for sf, af in zip(scene_frames, action_frames):
+        yield {"scene_frame": int(sf), "action_frame": int(af), "domain": domain}
 
 
 def set_frame(frame):

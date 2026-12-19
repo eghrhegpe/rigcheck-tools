@@ -24,7 +24,8 @@ import bpy
 
 from riglib import pick_armature  # noqa: E402
 from proc_io import write_json  # noqa: E402
-from anim_action_eval import action_window, build_action_plan, iter_action_frames, prepare_action  # noqa: E402
+from anim_action_eval import (action_window, build_action_plan, iter_plan_frames,  # noqa: E402
+                              prepare_action, set_frame)
 
 
 def main():
@@ -56,9 +57,12 @@ def main():
             continue
         _, f0, f1 = action_window(act, 1)
         step = max(1, (f1 - f0) // 24)
-        frames, f0, f1 = action_window(act, step)
+        frame_seq = list(iter_plan_frames(plan, step))
+        f0 = frame_seq[0]["scene_frame"] if frame_seq else f0
+        f1 = frame_seq[-1]["scene_frame"] if frame_seq else f1
         peak = {}
-        for f in iter_action_frames(act, step, frames):
+        for _fr in frame_seq:
+            set_frame(_fr["scene_frame"])
             for pb in arm.pose.bones:
                 q = pb.rotation_quaternion
                 ang = 2 * math.acos(max(-1.0, min(1.0, rest[pb.name].rotation_difference(q).w)))

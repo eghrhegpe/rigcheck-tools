@@ -44,7 +44,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
-from anim_action_eval import (action_window, build_action_plan, iter_action_frames,  # noqa: E402
+from anim_action_eval import (build_action_plan, iter_plan_frames,  # noqa: E402
                               measure_edge_deform, prepare_action, set_frame)
 from rigcheck_util import argv_after_ddash, components, gate_mm, keep_posed_positions, repo_rel, sha256_of, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 
@@ -146,19 +146,28 @@ def main():
         if bound["skip"]:
             print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
             continue
-        frames, f0, f1 = action_window(act, a.step)
+        frame_seq = list(iter_plan_frames(plan, a.step))
+        if not frame_seq:
+            print(f"  SKIP {act.name}: 没有落在采样窗内的帧")
+            continue
+        f0, f1 = frame_seq[0]["scene_frame"], frame_seq[-1]["scene_frame"]
         acc = defaultdict(float)
         cnt = defaultdict(int)
         bbox = {}
         worst = (0.0, None)
         act_frames = []
-        for f in iter_action_frames(act, a.step, frames):
+        for fr in frame_seq:
+            f = fr["scene_frame"]
+            set_frame(f)
             dg = bpy.context.evaluated_depsgraph_get()
             posed = sample_world(meshes, dg)
             frame_rec = {"pose": f"{act.name} f{f}", "label": f"{act.name} · 帧{f}",
                          "action": act.name, "frame": f,
                          "max_mm": 0.0, "over": 0, "edges": [], "seam": [],
                          "seam_over": 0, "seam_p95_mm": 0.0, "bones": []}
+            if fr["action_frame"] != f:
+                frame_rec["action_frame"] = fr["action_frame"]
+                frame_rec["sampling_domain"] = fr["domain"]
             frame_acc = defaultdict(float)
             frame_cnt = defaultdict(int)
             for n in names:
