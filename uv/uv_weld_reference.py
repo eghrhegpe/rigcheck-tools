@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import collections
-import hashlib
 import json
 import os
 import sys
@@ -38,14 +37,8 @@ for _p in (_REPO, _HERE):
 from uv import uv_semantic_core as core  # noqa: E402
 from uv import uv_peek  # noqa: E402
 from core.mesh_io import weld_key  # noqa: E402
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+import paths_hash  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def weld_mesh_vertices(V, F):
@@ -273,11 +266,11 @@ def write_reference(out_dir, source_obj, islands, target_cut_mm=None, name=None)
     obj_name = "ref.obj"
     cut_name = "cut.json"
     write_patch_obj(os.path.join(out_dir, obj_name), V2, VT2, F2, FT2, name=name or "uv_weld_reference")
-    with open(os.path.join(out_dir, cut_name), "w", encoding="utf-8") as fh:
-        json.dump({"cut_edges": cut_edges,
-                   "cut_length_mm": stats["cut_length_mm"],
-                   "note": "0-based 3D vertex edges; cross-UV-island seam of extracted patch"},
-                  fh, ensure_ascii=False, indent=1)
+    write_json(os.path.join(out_dir, cut_name),
+               {"cut_edges": cut_edges,
+                "cut_length_mm": stats["cut_length_mm"],
+                "note": "0-based 3D vertex edges; cross-UV-island seam of extracted patch"},
+               indent=1)
     manifest = {
         "schema": "uv_weld_reference/v1",
         "name": name or "local_uv_weld_reference",
@@ -286,7 +279,7 @@ def write_reference(out_dir, source_obj, islands, target_cut_mm=None, name=None)
         "note": "本机真实资产抽离的固定参照物；不是原始 392 岛基线，也不能替代原目标资产验收。",
         "source": {
             "path": os.path.abspath(source_obj),
-            "sha256": sha256_file(source_obj),
+            "sha256": paths_hash.file_digest(source_obj),
             "faces": len(F),
             "vertices_raw": len(V),
             "vertices_welded": len(Vw),
@@ -303,8 +296,7 @@ def write_reference(out_dir, source_obj, islands, target_cut_mm=None, name=None)
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "runtime_s": round(time.time() - t0, 3),
     }
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, ensure_ascii=False, indent=1)
+    write_json(os.path.join(out_dir, "manifest.json"), manifest, indent=1)
     return manifest
 
 
