@@ -132,6 +132,7 @@ capability_scan.py
 cdp_harness.py
 cel_shader.py
 chain/chain_bones.py
+chain/chain_common.py
 chain/chain_cov.py
 chain/chain_gap.py
 chain/chain_gate.py

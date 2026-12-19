@@ -1,7 +1,8 @@
 """挂件链建骨：从参照取 rest，建成**可蒙皮的分段刚性链**（2026-12-10 四十四轮）
 
 用法: ... -- <our.blend> <out.blend> <ref.pmx> --chain G06_L:G07_L:G08_L:G09_L:G10_L:Torpedo_L_04:Torpedo_L_05:Torpedo_L_06
-              [--chain (右侧同理)] [--root-map 上半身2=DEF-spine.002] [--bind-part Torpedo] [--expect-seg 146]
+              [--chain (右侧同理)] [--root-map 上半身2=DEF-spine.002] [--bind-part Torpedo]
+              [--bind-bones G06_L,...] [--expect-seg 146] [--replace] [--sequential-parent]
 
 口径（第四十四轮实测改的）：
   · 原件 876 个挂架顶点反查 d=0.00mm，骨名分布 **6 根 × 146 顶点整**（`Torpedo_L/R_04..06`），
@@ -12,140 +13,200 @@
     改的是 spring 有没有东西可摆；这条要一起在文档里说清，别让人以为分段是修形变。
 
 父链：参照里 `G06` 的父是 `G05`（那串我们还没建），按 `--root-map` 落到我们已有的最近祖先
-（默认 `DEF-spine.002`）。其余骨严格按 `--chain` 顺序父连子，不改参照 rest 的长短。
+（默认 `DEF-spine.002`）。其余骨**默认按参照父表自动挂**（--parent-auto 已是默认，锐评整改 P1：
+旧版默认按 --chain 顺序父连子，四十八轮已记录的 G03→{G04,G05} 分叉挂错仍会触发）；
+要退回顺序串联请显式 `--sequential-parent`。建骨分**两阶段**（先全部建骨、再统一挂父），
+不依赖 --chain 的输入顺序，参照父骨排在后文也能挂上。
 零权重保护：建骨全程不碰任何顶点组，除非显式 `--bind-part`。
+
+锐评整改（2026-12-19）P0：
+  - 绑定清理只删**形变骨顶点组**（armature 里的 use_deform 骨同名组），不再无差别清掉遮罩/布料固定组等非蒙皮组；
+  - 分段骨选择不再写死 `startswith("Torpedo")`：用 `--bind-bones` 显式指定，缺省 = 全部本次新建的骨；
+  - 坐标空间显式转换：参照骨 rest 先在参照骨架世界空间取点，再转到目标骨架局部空间（含 roll 朝向）；
+  - 目标骨架已有同名骨默认拒绝改写（`--replace` 才覆盖），输出路径与输入相同直接拒绝；
+  - 绑定后校验：每顶点对分段骨权重和 == 1、且归属确为最近骨段；清理无用残留代码。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import sys, os
+import sys, os  # noqa: E402
 
-import bpy
-from mathutils import Vector
+import bpy  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
 
 def _ref_rest(pmx, names):
+    """读参照 PMX：返回 {骨名: (head_world, tail_world, zaxis_world, 参照父名)}。"""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import addon_utils
     addon_utils.enable("mmd_tools", default_set=False, persistent=True)
     bpy.ops.mmd_tools.import_model(filepath=pmx, scale=0.08,
                                    types={'MESH', 'ARMATURE', 'MORPHS'}, clean_model=True)
     arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
+    M = arm.matrix_world.copy()
+    R3 = M.to_3x3()
     out = {}
     for n in names:
         b = arm.data.bones.get(n)
         if b is None:
             raise SystemExit("CHAIN-MISSING 参照里没有骨 %s" % n)
-        out[n] = (Vector(b.head_local), Vector(b.tail_local),
-                  b.parent.name if b.parent else "")
+        out[n] = (M @ Vector(b.head_local), M @ Vector(b.tail_local),
+                  (R3 @ Vector(b.z_axis)).normalized(), b.parent.name if b.parent else "")
     return out
 
 
-def main(argv):
-    src, out, pmx = argv[0], argv[1], argv[2]
-    chains, root_map, bind_part, expect, parent_auto = [], {}, "", 0, False
-    i = 3
-    while i < len(argv):
-        if argv[i] == "--chain":
-            chains.append(argv[i + 1].split(":"))
-            i += 2
-        elif argv[i] == "--root-map":
-            k, v = argv[i + 1].split("=")
-            root_map[k] = v
-            i += 2
-        elif argv[i] == "--parent-auto":
-            parent_auto = True
-            i += 1
-        elif argv[i] == "--bind-part":
-            bind_part = argv[i + 1]
-            i += 2
-        elif argv[i] == "--expect-seg":
-            expect = int(argv[i + 1])
-            i += 2
-        else:
-            i += 1
-    if not chains:
-        raise SystemExit("用法错误：至少给一条 --chain")
-    names = [n for c in chains for n in c]
-    REF = _ref_rest(pmx, names)
+def _seg_d(p, h, t):
+    v = t - h
+    if v.length < 1e-9:
+        return (p - h).length
+    u = max(0.0, min(1.0, (p - h).dot(v) / v.length_squared))
+    return (p - (h + v * u)).length
 
-    bpy.ops.wm.open_mainfile(filepath=src)
-    arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
+
+def create_chain_bones(arm, REF, chains, root_map, parent_auto=True, replace=False):
+    """两阶段建骨：阶段 1 只建骨（坐标从参照世界空间转到目标骨架局部空间），阶段 2 统一挂父。"""
+    inv = arm.matrix_world.inverted()
+    inv3 = inv.to_3x3()
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode='EDIT')
     eb = arm.data.edit_bones
-    made = []
+    made, ref_parent_of = [], {}
+    for chain in chains:
+        for n in chain:
+            h_w, t_w, rz_w, ref_parent = REF[n]
+            if eb.get(n) is not None and not replace:
+                raise SystemExit("CHAIN-EXISTS 目标骨架已有骨 %s（确认要改写请加 --replace）" % n)
+            b = eb.get(n) or eb.new(n)
+            b.head = inv @ h_w
+            b.tail = inv @ t_w
+            b.align_roll(inv3 @ rz_w)
+            b.use_deform = True
+            ref_parent_of[n] = ref_parent
+            if n not in made:
+                made.append(n)
     for chain in chains:
         prev = None
         for n in chain:
-            h, t, ref_parent = REF[n]
-            b = eb.get(n) or eb.new(n)
-            b.head, b.tail = h, t
+            b = eb[n]
+            ref_parent = ref_parent_of[n]
             if parent_auto:
-                # 参照的父是谁就挂谁；参照父没建（如 G01 的父 `上半身`）才落 root-map。
-                # 旧版按 `--chain` 顺序父连子，遇到 G03→{G04, G05} 这种**分叉**会挂错，四十八轮改。
                 if ref_parent in eb:
                     b.parent = eb[ref_parent]
                 elif ref_parent in root_map and root_map[ref_parent] in eb:
                     b.parent = eb[root_map[ref_parent]]
                 else:
                     raise SystemExit("CHAIN-ROOT %s 的参照父 %r 未建且未给 --root-map" % (n, ref_parent))
-                b.use_connect = False
             elif prev is not None:
                 b.parent = eb[prev]
-                b.use_connect = False
             else:
                 pname = root_map.get(ref_parent, root_map.get("", ""))
                 if pname and pname in eb:
                     b.parent = eb[pname]
                 else:
                     raise SystemExit("CHAIN-ROOT 未指定 %s 的落点（--root-map %s=DEF-...）" % (n, ref_parent))
-            b.use_deform = True
+            b.use_connect = False
             prev = n
-            if n not in made:
-                made.append(n)
     bpy.ops.object.mode_set(mode='OBJECT')
-    print("CHAIN made=%d %s" % (len(made), made))
+    return made
 
-    if bind_part:
-        ob = bpy.data.objects.get(bind_part)
+
+def bind_part(ob, arm, made, REF, bind_names, expect=0):
+    """刚性分段绑定：最近骨段 1.0；只清理形变骨旧权重（非蒙皮顶点组不碰）；写后回读校验。"""
+    inv = arm.matrix_world.inverted()
+    segs = [(n, inv @ REF[n][0], inv @ REF[n][1]) for n in bind_names if n in REF]
+    if not segs:
+        raise SystemExit("CHAIN-BIND 没有可用的分段骨（--bind-bones 给的骨不在本次 --chain 里）")
+    M_ob = inv @ ob.matrix_world
+    for g in list(ob.vertex_groups):
+        if g.name in made:
+            ob.vertex_groups.remove(g)
+    groups = {n: ob.vertex_groups.new(name=n) for n, _h, _t in segs}
+    counts = {n: 0 for n, _h, _t in segs}
+    deform_arm = {b.name for b in arm.data.bones if b.use_deform}
+    assigned = {}
+    for vi, v in enumerate(ob.data.vertices):
+        p = M_ob @ v.co
+        best = min(segs, key=lambda s: _seg_d(p, s[1], s[2]))
+        groups[best[0]].add([vi], 1.0, 'REPLACE')
+        counts[best[0]] += 1
+        assigned[vi] = best[0]
+    keep = set(made)
+    for vi in range(len(ob.data.vertices)):
+        for g in list(ob.data.vertices[vi].groups):
+            name = ob.vertex_groups[g.group].name
+            if name not in keep and g.weight > 0 and name in deform_arm:
+                ob.vertex_groups[name].remove([vi])
+    print("CHAIN seg counts=%s" % sorted(counts.items(), key=lambda kv: kv[1]))
+    bad_w, bad_left, bad_near = [], [], []
+    for vi, v in enumerate(ob.data.vertices):
+        seg_sum, left = 0.0, []
+        for g in v.groups:
+            nm = ob.vertex_groups[g.group].name
+            if nm in groups:
+                seg_sum += g.weight
+            elif g.weight > 0 and nm in deform_arm:
+                left.append(nm)
+        if abs(seg_sum - 1.0) > 1e-4:
+            bad_w.append(vi)
+        if left:
+            bad_left.append((vi, left))
+        p = M_ob @ v.co
+        if assigned[vi] != min(segs, key=lambda s: _seg_d(p, s[1], s[2]))[0]:
+            bad_near.append(vi)
+    if bad_w or bad_left or bad_near:
+        raise SystemExit("CHAIN-BIND-VERIFY 绑定回读校验失败：权重和异常 %d 顶点 / 残留形变权重 %d / 归属非最近 %d"
+                         % (len(bad_w), len(bad_left), len(bad_near)))
+    if expect:
+        bad = [kv for kv in counts.items() if abs(kv[1] - expect) > max(2, expect * 0.02)]
+        if bad:
+            raise SystemExit("CHAIN-SEG 分段数与参照不符 %s（参照每段 146）" % bad)
+    return counts
+
+
+def main(argv):
+    src, out, pmx = argv[0], argv[1], argv[2]
+    chains, root_map = [], {}
+    bind_part_name, bind_bones, expect, parent_auto, replace = "", [], 0, True, False
+    i = 3
+    while i < len(argv):
+        a = argv[i]
+        if a == "--chain":
+            chains.append(argv[i + 1].split(":")); i += 2
+        elif a == "--root-map":
+            k, v = argv[i + 1].split("=", 1)
+            root_map[k] = v; i += 2
+        elif a == "--parent-auto":
+            parent_auto = True; i += 1
+        elif a == "--sequential-parent":
+            parent_auto = False; i += 1
+        elif a == "--bind-part":
+            bind_part_name = argv[i + 1]; i += 2
+        elif a == "--bind-bones":
+            bind_bones = [x for x in argv[i + 1].split(",") if x]; i += 2
+        elif a == "--expect-seg":
+            expect = int(argv[i + 1]); i += 2
+        elif a == "--replace":
+            replace = True; i += 1
+        else:
+            i += 1
+    if not chains:
+        raise SystemExit("用法错误：至少给一条 --chain")
+    if os.path.realpath(src) == os.path.realpath(out):
+        raise SystemExit("CHAIN-OVERWRITE 拒绝覆盖输入资产：%s（另给 out.blend）" % out)
+    names = [n for c in chains for n in c]
+    REF = _ref_rest(pmx, names)
+
+    bpy.ops.wm.open_mainfile(filepath=src)
+    arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
+    made = create_chain_bones(arm, REF, chains, root_map, parent_auto=parent_auto, replace=replace)
+    print("CHAIN made=%d %s parent_auto=%s" % (len(made), made, parent_auto))
+
+    if bind_part_name:
+        ob = bpy.data.objects.get(bind_part_name)
         if ob is None:
-            raise SystemExit("CHAIN-PART 没有件 %s" % bind_part)
-        segs = [(n, REF[n][0], REF[n][1]) for n in made if n.startswith("Torpedo")]
-
-        def _seg_d(p, h, t):
-            v = t - h
-            if v.length < 1e-9:
-                return (p - h).length
-            u = max(0.0, min(1.0, (p - h).dot(v) / v.length_squared))
-            return (p - (h + v * u)).length
-
-        for g in list(ob.vertex_groups):
-            if g.name in made:
-                ob.vertex_groups.remove(g)
-        groups = {n: ob.vertex_groups.new(name=n) for n, _h, _t in segs}
-        counts = {n: 0 for n, _h, _t in segs}
-        mats = [v.groups[:] for v in ob.data.vertices]
-        for vi, v in enumerate(ob.data.vertices):
-            p = ob.matrix_world @ v.co
-            best = min(segs, key=lambda s: _seg_d(p, s[1], s[2]))
-            for g in ob.vertex_groups:
-                if g.name in made and g.index < len(ob.vertex_groups):
-                    pass
-            groups[best[0]].add([vi], 1.0, 'REPLACE')
-            counts[best[0]] += 1
-        # 清掉这些顶点上除分段骨以外的旧权重
-        keep = set(made)
-        for vi in range(len(ob.data.vertices)):
-            for g in list(ob.data.vertices[vi].groups):
-                name = ob.vertex_groups[g.group].name
-                if name not in keep and g.weight > 0:
-                    ob.vertex_groups[name].remove([vi])
-        print("CHAIN seg counts=%s" % sorted(counts.items(), key=lambda kv: kv[1]))
-        if expect:
-            bad = [kv for kv in counts.items() if abs(kv[1] - expect) > max(2, expect * 0.02)]
-            if bad:
-                raise SystemExit("CHAIN-SEG 分段数与参照不符 %s（参照每段 146）" % bad)
+            raise SystemExit("CHAIN-PART 没有件 %s" % bind_part_name)
+        bind_names = bind_bones or made
+        bind_part(ob, arm, made, REF, bind_names, expect=expect)
 
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("CHAIN saved", out)
@@ -153,4 +214,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]))
+    sys.exit(main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []))
