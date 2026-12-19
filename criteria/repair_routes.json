@@ -43,7 +43,7 @@
     "id": "skirt.tear.islands",
     "family": "geometry",
     "action": {
-     "tool": "fix_tiny_islands.py"
+     "tool": "tools/geometry/fix_tiny_islands.py"
     },
     "why": "撕多半从小岛/碎面起：先焊掉独立小岛再谈权重"
    },
@@ -143,7 +143,7 @@
     "id": "anim.constant.mode",
     "family": "anim_mode",
     "action": {
-     "tool": "fix_anim_modes.py"
+     "tool": "tools/animation/fix_anim_modes.py"
     },
     "why": "≤2 帧常量动作：欧拉骨上四元数键被静默忽略，重设 rotation_mode 再导出（docs/133）"
    }

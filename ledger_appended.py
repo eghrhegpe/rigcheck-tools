@@ -566,7 +566,7 @@ def apply(T):
         T[_k] = {"file": "probes/" + _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
                      "purpose": _v}
 
-    T["prebind_check"] = {"file": "prebind_check.py", "runner": "blender_script",
+    T["prebind_check"] = {"file": "tools/gate/prebind_check.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "绑前闸门：臂下垂角 + 手骨→腿骨距 → OK/WARN/FAIL（只读骨架，不看权重/网格；串权件上量网皮会被污染）"}
 
@@ -626,10 +626,10 @@ def apply(T):
     T["measure_joints"] = {"file": "diagnostics/probes/measure_joints.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "焊接导入后从顶点分布反推关节位置（髋/膝/踝/肩/肘/腕），只打印读数不写文件"}
 
-    T["side_audit"] = {"file": "side_audit.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["side_audit"] = {"file": "tools/gate/side_audit.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "左右标注审计：每根 DEF 骨的命名侧 vs 顶点实际所在侧，抓 L/R 写反"}
 
-    T["isl_report"] = {"file": "isl_report.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["isl_report"] = {"file": "tools/geometry/isl_report.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "连通块画像：每岛顶点数/bbox/优势骨分布，判断哪些岛是没有骨链的裸壳"}
 
     T["edge_weights"] = {"file": "edge_weights.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -653,7 +653,7 @@ def apply(T):
     T["measure_arm"] = {"file": "diagnostics/probes/measure_arm.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "手臂剖面测量：沿 +X 看 y 厚度剖面，定位肩/肘/腕的 x —— 关节位置的几何依据"}
 
-    T["decimate_mobile"] = {"file": "decimate_mobile.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["decimate_mobile"] = {"file": "tools/geometry/decimate_mobile.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "移动档减面：quad decimate 到目标三角数，交付前的档位换算"}
 
     T["bone_liveness"] = {"file": "bone_liveness.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -833,7 +833,7 @@ def apply(T):
                                 "digest": ("LONGE ", "JSON|"), "entry": None,
                                 "purpose": "跨关节长边定位：按件边长分布 + 长边两端主导骨 + 跨件同坐标重复顶点（ADR §二十.49）"}
 
-    T["long_edge_cut"] = {"file": "long_edge_cut.py", "runner": "blender_file",
+    T["long_edge_cut"] = {"file": "tools/geometry/long_edge_cut.py", "runner": "blender_file",
                               "digest": ("CUT ", "JSON|"), "entry": None,
                               "purpose": "拓扑侧实验：切 >阈值 长边后量 glb 形变与面数代价（ADR §二十.49）"}
 
@@ -891,7 +891,7 @@ def apply(T):
                               "digest": None, "entry": None,
                               "purpose": "一件资产的形态档案：壳数/壳大小/T姿/UV 岛/texel 密度/超长骨 → sidecar JSON"}
 
-    T["quad_seam"] = {"file": "quad_seam.py", "runner": "blender_script", "digest": None,
+    T["quad_seam"] = {"file": "tools/geometry/quad_seam.py", "runner": "blender_script", "digest": None,
                           "entry": "raw",
                           "purpose": "四边面 OBJ 重展：焊接 → 可见性缝 → 逐岛圆盘补缝 → 密度归一（占用 76.3%）"}
 
@@ -899,7 +899,7 @@ def apply(T):
                             "entry": "raw",
                             "purpose": "四边面 OBJ 三角化后跑 xatlas，量占用/自重叠/密度（对照线，占用 56.7%）"}
 
-    T["gate_snap"] = {"file": "gate_snap.py", "runner": "py", "digest": None, "entry": None,
+    T["gate_snap"] = {"file": "tools/gate/gate_snap.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
 
     T["ledger"] = {"file": "ledger.py", "runner": "py", "digest": ("ledger",),
@@ -955,13 +955,13 @@ def apply(T):
     T["baseline_readings"] = {"file": "diagnostics/experiment/baseline_readings.py", "runner": "py", "digest": None, "entry": None,
                                  "purpose": "同一批次取健康基线 + 待验证资产的 C6 读数（跑表当场落盘，不吃旧数据）。"}
 
-    T["check_path_literals"] = {"file": "check_path_literals.py", "runner": "py", "digest": None, "entry": None,
+    T["check_path_literals"] = {"file": "tools/gate/check_path_literals.py", "runner": "py", "digest": None, "entry": None,
                                    "purpose": "源码路径字面量告警：reports/shots、reports/visual_proof、reports/vrt。"}
 
     T["compact_glb"] = {"file": "tools/glb/compact_glb.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "把 GLB 里没被引用的 bufferView/accessor/image 剥掉，重建 BIN。"}
 
-    T["dual_evidence_audit"] = {"file": "dual_evidence_audit.py", "runner": "py", "digest": None, "entry": None,
+    T["dual_evidence_audit"] = {"file": "tools/gate/dual_evidence_audit.py", "runner": "py", "digest": None, "entry": None,
                                    "purpose": "双写并行验证：旧读法 vs view_evidence 新读法。"}
 
     T["enrich_shot_manifest"] = {"file": "tools/viewer/enrich_shot_manifest.py", "runner": "py", "digest": None, "entry": None,
@@ -988,7 +988,7 @@ def apply(T):
     T["manifest_check"] = {"file": "tools/asset/manifest_check.py", "runner": "py", "digest": None, "entry": None,
                               "purpose": "breadth_manifest/1 闭环检查（ADR §十八.5）：切换 klass_for 前必须全绿。"}
 
-    T["proof_marks"] = {"file": "proof_marks.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["proof_marks"] = {"file": "tools/part/proof_marks.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "把超线边打成红点再出图（取证：同一机位、同一姿势）"}
 
     T["repack_export"] = {"file": "tools/glb/repack_export.py", "runner": "py", "digest": None, "entry": None,
@@ -1027,7 +1027,7 @@ def apply(T):
     T["seam_band_probe"] = {"file": "seam_band_probe.py", "runner": "blender_file", "digest": None, "entry": None,
                                "purpose": "切缝权重台阶的量化 + 「窄带重分配」离线试算（不改文件）"}
 
-    T["section_snapshot"] = {"file": "section_snapshot.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["section_snapshot"] = {"file": "tools/part/section_snapshot.py", "runner": "blender_file", "digest": None, "entry": None,
                                 "purpose": "切面出图的现状快照（改口径前先钉一张基线）"}
 
     T["shot_compare"] = {"file": "shot/shot_compare.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1036,7 +1036,7 @@ def apply(T):
     T["side_sanitize"] = {"file": "side_sanitize.py", "runner": "blender_file", "digest": None, "entry": None,
                              "purpose": "清掉「分侧件」里的对侧骨权重（跨侧串权）"}
 
-    T["sleeve_isolate"] = {"file": "sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["sleeve_isolate"] = {"file": "tools/geometry/sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
                               "purpose": "袖口壳隔离试验：整壳只跟臂链，消除跨躯干撕扯"}
 
     T["uv_pack_groups"] = {"file": "uv/uv_pack_groups.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1087,7 +1087,7 @@ def apply(T):
     T["breadth_ab"] = {"file": "tools/body/breadth_ab.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "件级宽/窄白名单 A/B：用判据同款探针给每个布件测两档真实读数（ADR §十八 §4/§5）"}
 
-    T["cache_drift"] = {"file": "cache_drift.py", "runner": "py", "digest": None, "entry": None,
+    T["cache_drift"] = {"file": "tools/part/cache_drift.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "整链复核 vs A/B 缓存：逐件漂移 + 突发保护（ADR §十八.6）"}
 
     T["fit_probe"] = {"file": "fit_probe.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1138,7 +1138,7 @@ def apply(T):
     T["skirt_autobone"] = {"file": "skirt/skirt_autobone.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                "purpose": "无头跑 ColeHu 裙骨插件：岛筛裙片→8 链×4 节，导出带 AutoSkirt 的 GLB"}
 
-    T["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["semantic_bind_audit"] = {"file": "tools/gate/semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                     "purpose": "岛级语义体检：裙摆绑手骨（SKIRT_ON_ARM）/头绑腿（HEAD_ON_LEG），一次扫全库"}
 
     T["stride_probe"] = {"file": "diagnostics/probes/stride_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1167,7 +1167,7 @@ def apply(T):
                                 "purpose": "手区响应归因 SIDE/DISP：走 rigify 控制骨平移，量盒内顶点位移，反查不动顶点的实际绑定；"
                                            "用于区分「本链赋权少」与「本链零权重、几何被别人接管」"}
 
-    T["foreign_clean"] = {"file": "foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["foreign_clean"] = {"file": "tools/geometry/foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
                               "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
                                          "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}
 
@@ -1231,7 +1231,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "凭空立骨：biped 19 骨 / chain n 段，关节全部由网格测量派生（docs/1073）；stub:true 不宣称 humanoid 合规"}
 
-    T["importability_audit"] = {"file": "importability_audit.py", "runner": "python", "digest": None, "entry": "raw",
+    T["importability_audit"] = {"file": "tools/gate/importability_audit.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "全仓脚本可 import 性审计：GUARDED/BARE_MAIN/RUNNER/LIBRARY/NOMAIN + 顶层裸取 argv 标记，只读"}
 
     T["glb_rig_probe"] = {"file": "glb/glb_rig_probe.py", "runner": "py",
@@ -1305,7 +1305,7 @@ def apply(T):
         "purpose": "Tripo 41 骨 FBX 库存动画 → 自家骨架重定向（docs/115，芦花试点泛化）"}
     T["samecheck"] = {"file": "samecheck.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「同件检测」：新 OBJ 生成源 vs 主指针 GLB 是否同一网格。"}
-    T["show_island"] = {"file": "show_island.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["show_island"] = {"file": "tools/geometry/show_island.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只把「某个连通块」涂红，其余灰色，四视图渲染"}
     T["smart_metarig"] = {"file": "smart_metarig.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "ARP AI 关节 → Rigify metarig 自动摆位（smart_metarig 流程第 3 步）"}
@@ -1361,7 +1361,7 @@ def apply(T):
         "purpose": "裙片选点四道闸 + 同选点下「原件权重 vs 整片绑 thigh」A/B：修前修后必须同一选点才可比。"}
     T["skirt_topo_pipeline"] = {"file": "skirt/skirt_topo_pipeline.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同进程裙骨流水线：载入→选岛→解手骨→插件建骨→内存接管→权重新增→穿模复测，不落中间 .glb。"}
-    T["verify_delivery"] = {"file": "verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["verify_delivery"] = {"file": "tools/gate/verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "交付件复检：重新载入导出的 GLB 独立验权重/骨数/穿模/渲染，抓导出丢权重、拓扑或骨名被改。"}
     T["render_matrix"] = {"file": "tools/viewer/render_matrix.py", "runner": "blender_script",
         "digest": ("TILE ", "LEGC", "UNIT ", "MATRIX_DONE"), "entry": "raw",
@@ -1512,17 +1512,17 @@ def apply(T):
         "purpose": "面级朝向审计（3A）：把「翻转」从边级候选拆成 ORIENTED_VALID / INVERTED_FACE / FLIP_AT_JUNCTION / FLIP_UNRESOLVED 四类，另单列闭合壳里朝外与四边面 Jacobian 折面，并给 coverage_ratio 防「靠排除降数」；分类只认拓扑关联不认距离。起因：同一 v3 有 46 边 / 76 面 / 11 面三套翻转数，且 46 条翻转边 100% 落在非流形顶点 0.1mm 内",
     }
     T["orient_components"] = {
-        "file": "orient_components.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "tools/part/orient_components.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "3B 证据融合层：绕向块（调 orient_audit._audit_subshell 的 face_codes，不重写分类）\u00d7双层面\u00d7Jacobian 交叉，按块出 face_count/area/bbox/闭合性/非流形/镜像配对/置信；verdict 恒 MEASURED_ONLY；--flip-probe 只反绕序写副本做 T21（拓扑指纹必须不变）",
     }
     T["quad_orient"] = {
-        "file": "quad_orient.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "tools/geometry/quad_orient.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "3A 有向 scaled Jacobian 基线（ADR-017）：参考方向取自该面之外的角点法向，不再用本面的 Newell；"
                    "旧口径沿用 quadq.sj_min 作 legacy 对照；绕向修正与几何倒置分开报；双层面（薄片正反两层焊接）单列；"
                    "参考不可信按 no_neighbour/cancelled/on_nonmanifold_edge 分因报 UNVERIFIED。verdict 恒 MEASURED_ONLY，不接门禁",
     }
     T["quad_paint"] = {
-        "file": "quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "tools/geometry/quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按面顶点数逐面上色（四边绿/三角红/n-gon蓝）：material_index 直上，不渗色（preview_parts --faceset 走顶点色，三角件会整车染红）；打 QP 行带三色计数/quad_pct/tri_eq，与 topo_flow 同判据可对拍",
     }
     T["g1_pick"] = {

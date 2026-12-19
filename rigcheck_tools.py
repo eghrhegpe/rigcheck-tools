@@ -163,7 +163,7 @@ TOOLS = {
         "purpose": "骨骼映射五层体检：L0 单根树/L1 15 必需骨（直名-推演-副本）/L2 父链与脚链接续/L3 膝踝比例/L4 转 15° 量权重位移（docs/1071）",
     },
     "spike_saliency": {
-        "file": "spike_saliency.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "tools/part/spike_saliency.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "尖刺分类：测地显著度分出「贴真结构」与「孤立三角噪声」，engine 口径摆姿",
     },
     "finger_count": {
@@ -384,7 +384,7 @@ TOOLS = {
         "purpose": "壳级配法判定树 v2：MERGE/REPACK_UV/FLAT/GROUP，阈值可调，不按绝对开边判修（docs/1120）",
     },
     "fix_tiny_islands": {
-        "file": "fix_tiny_islands.py", "runner": "blender_file", "digest": ("FIX", "__FIX_RC__"),
+        "file": "tools/geometry/fix_tiny_islands.py", "runner": "blender_file", "digest": ("FIX", "__FIX_RC__"),
         "entry": None,
         "purpose": "一次性修复：单面碎屑岛 + 零面积面（FACES 删除、不并点、不并距离），另存不覆盖源件（docs/1137）",
     },
@@ -440,7 +440,7 @@ TOOLS = {
         "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
     "purpose": "用「沿表面的距离」重新分骨，替代「空间直线距离」"},
     "add_island_bones": {
-        "file": "add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
+        "file": "tools/geometry/add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
         "doc": "001",
         "what": "给「与身体不相连的孤岛」补自己的骨链（默认 4 段，沿主轴），补硬分段给不出的沿岛权重梯度（P1 未试路线）",
         "purpose": "孤岛要有自己的骨才能整片跟着动而不与躯干分裂（reports/200 结论）",
@@ -795,7 +795,7 @@ TOOLS = {
         "purpose": "面-面相交再细分「腿在裙面外侧（露）」与「在内侧（贴死）」：三角级+顶点级，按件拆算",
     },
     "poke_split": {
-        "file": "poke_split.py", "runner": "blender", "digest": ("SPLIT ", "SPLIT7 ", "SPLIT_MERGED"),
+        "file": "tools/part/poke_split.py", "runner": "blender", "digest": ("SPLIT ", "SPLIT7 ", "SPLIT_MERGED"),
         "entry": "raw",
         "purpose": "可见穿透按裙件拆开（外裙 part_7 / 内衬 part_4）+ 写 asset.json measured.overlap_vis；加总会被两层反向抵消",
     },
@@ -890,7 +890,7 @@ TOOLS = {
         "purpose": "meshopt/draco 压缩 glb → 纯字节 glb（下游渲染器兼容；Blender 内置解码器，零新依赖）",
     },
     "gap_offset": {
-        "file": "gap_offset.py", "runner": "blender_file", "digest": ("GAP ", "moved="),
+        "file": "tools/part/gap_offset.py", "runner": "blender_file", "digest": ("GAP ", "moved="),
         "entry": None,
         "purpose": "单层壳安全间隙：布件径向外推 3mm、腿内缩 1.5mm（不引入碰撞/解算）",
     },
@@ -1079,11 +1079,11 @@ TOOLS = {
         "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
     "purpose": "拆分形态门禁：绑定件（.blend）与成品（.glb）必须是「部件拆分」形态"},
     "skill_cmd_check": {
-        "file": "skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词", "SKILLCMDS_FAIL"),
+        "file": "tools/gate/skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词", "SKILLCMDS_FAIL"),
         "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
     "purpose": "技能包说的命令真的存在吗（纯 stdlib，不开 Blender，几秒）"},
     "ikfk_wire": {
-        "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
+        "file": "tools/part/ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
         "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
     "purpose": "修 Rigify 式骨架「控制层空转」：成对 FK/IK 拷贝去重（FK=1、IK=0），并当场验证"},
     "test_limb_geom": {
@@ -1288,9 +1288,9 @@ TOOLS = {
         "purpose": "把 DEF-thigh.L/R 的骨头沿 X（前后）平移，尾端（膝）不动。"},
     "ik_shot": {"file": "ik/ik_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把小腿/踝带在 40mm 抬脚姿态下真渲出来（灰模 + 脚骨权重带两张口径）。"},
-    "island_pick": {"file": "island_pick.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "island_pick": {"file": "tools/geometry/island_pick.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "UV 岛浏览器 / 点选器（§二十.156）。"},
-    "island_plot": {"file": "island_plot.py", "runner": "lib", "digest": None, "entry": None,
+    "island_plot": {"file": "tools/geometry/island_plot.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "岛级点选图（§二十.156）：读 island_pick.py 的 npz，出带编号的双视图。"},
     "joint_band": {"file": "joint_band.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "沿关节轴加宽「上段骨 ↔ 下段骨」的过渡带（膝/髋/肘通用）。"},
@@ -1374,7 +1374,7 @@ TOOLS = {
         "purpose": "绑定结构体检（纯结构，不看姿态）。"},
     "seam_open_probe": {"file": "seam_open_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「缝到底张开多少」的逐帧读数（同拓扑两版可直接逐顶点比）"},
-    "shared_check": {"file": "shared_check.py", "runner": "py", "digest": None, "entry": "raw",
+    "shared_check": {"file": "tools/gate/shared_check.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "绑定阶段「共享脚本」体检（2026-12-10 医学生物阶段开工前）"},
     "short_edge_align": {"file": "short_edge_align.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "短边权重对齐：把＂两端都只受同两根骨影响、但权重跳变＂的短边抹成均值。"},
@@ -1418,7 +1418,7 @@ TOOLS = {
         "purpose": "v8 命中目标探针：把 525 个命中的「目标面」按连通岛归类，判是裙片互穿还是插进身体。"},
     "verdict_plan": {"file": "verdict_plan.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "B4 第三批：谁该接 `RESULT` 末行，**跑出来**再决定，不靠猜。"},
-    "verify_weld_mapping": {"file": "verify_weld_mapping.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "verify_weld_mapping": {"file": "tools/gate/verify_weld_mapping.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "离线校验器：未焊 obj（152868 顶点）→ 41 骨 FBX（26344 焊接顶点）的顶点对应是否可建立。"},
     "vrm_patch": {"file": "tools/glb/vrm_patch.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "给已导出的 GLB 注入 VRMC_vrm(V1.0) 扩展，产出可被 VRM 生态识别的 .vrm.glb。"},

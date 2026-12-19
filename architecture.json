@@ -29,7 +29,10 @@
         "animation",
         "asset",
         "body",
+        "gate",
+        "geometry",
         "glb",
+        "part",
         "viewer"
       ]
     }

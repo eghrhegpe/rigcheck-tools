@@ -66,7 +66,7 @@ def main():
     old_build = old_fn("skirt_bvh.py", "build")
     old_tri = old_fn("skirt_topo_pipeline.py", "tri_pairs")
     old_ring = old_fn("skirt_ring_bind.py", "pairs")
-    old_ver = old_fn("verify_delivery.py", "pairs")
+    old_ver = old_fn("tools/gate/verify_delivery.py", "pairs")
 
     ns = dict(body=ob, fs_idx=fa, ft_idx=fb, fs=fa, ft=fb,
               bpy=bpy, BVHTree=BVHTree, setpose=lambda d: None)

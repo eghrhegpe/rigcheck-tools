@@ -1,7 +1,7 @@
 {
- "files": 465,
- "bytes": 5751818,
- "lines": 120040,
+ "files": 430,
+ "bytes": 5552405,
+ "lines": 115424,
  "history": [
   {
    "date": "2026-12-19",
@@ -58,6 +58,13 @@
    "lines": 120040,
    "date": "2026-12-19",
    "reason": "Phase 5: 21 个 SAFE asset/body/glb/animation 工具迁入 tools 分层"
+  },
+  {
+   "files": 430,
+   "bytes": 5552405,
+   "lines": 115424,
+   "date": "2026-12-19",
+   "reason": "Phase 6: 35 个 SAFE geometry/gate/part 工具迁入 tools 分层；run 解析统一走 registry"
   }
  ]
 }

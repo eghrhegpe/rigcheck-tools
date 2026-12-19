@@ -28,7 +28,6 @@ from pathlib import Path
 
 FROZEN = frozenset(
 [
-    "add_island_bones",
     "anim_defect_export",
     "anim_prep",
     "anim_limits",
@@ -63,7 +62,6 @@ FROZEN = frozenset(
     "docdup",
     "docgen",
     "docs_lint",
-    "e1_gate",
     "e1_synthetic_test",
     "face_crop",
     "facing",
@@ -150,7 +148,6 @@ FROZEN = frozenset(
     "seam_slip",
     "selfint_peek",
     "shot_turnaround",
-    "show_island",
     "smart_fingers",
     "smart_joints",
     "smart_metarig",
@@ -184,7 +181,6 @@ FROZEN = frozenset(
     "viewer_serve",
     "vmode_check",
     "vrm_inject",
-    "vtabs_config_check",
     "weight_audit",
     "worst_edges",
     "xfer_weights",

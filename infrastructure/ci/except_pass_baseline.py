@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 FROZEN = {
-    'add_island_bones.py': 1,
+    'tools/geometry/add_island_bones.py': 1,
     'anim_cycle_test.py': 1,
     'backup_manifest.py': 1,
     'bone_views.py': 1,
@@ -21,7 +21,7 @@ FROZEN = {
     'docdup.py': 1,
     'docgen.py': 1,
     'infrastructure/lint/dupfunc_scan.py': 2,
-    'e1_gate.py': 1,
+    'tools/gate/e1_gate.py': 1,
     'file_dedup.py': 1,
     'flowcheck.py': 2,
     'gate_cache.py': 1,

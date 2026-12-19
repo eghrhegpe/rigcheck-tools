@@ -67,7 +67,7 @@ FROZEN = {
         "千恋万花-丛雨": 1,
         "千恋万花-蕾娜": 1,
     },
-    "vtabs_config_check.py": {
+    "tools/gate/vtabs_config_check.py": {
         "千恋万花-丛雨": 1,
         "千恋万花-蕾娜": 3,
         "闪耀星骑士-百可花": 1,

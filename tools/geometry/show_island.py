@@ -1,0 +1,78 @@
+"""show_island.py — 只把「某个连通块」涂红，其余灰色，四视图渲染
+
+    blender -b asset.blend -P show_island.py -- --outdir DIR --tag isl --rank 1
+
+--rank 按顶点数从大到小排（0 = 最大块，也就是身体；1 = 第二大的孤岛）。
+用于回答「这块到底是什么」——数字分不出来的东西，图能分。
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from core.workbench import ortho_views, setup_vertex_color_ortho  # noqa: E402
+from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
+
+import bpy
+from core.workbench import setup_vertex_color_ortho  # noqa: E402
+
+import numpy as np
+from mathutils import Vector
+
+
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))))
+from mesh.mesh_topo import component_labels  # noqa: E402
+
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+
+
+from riglib import mesh_children, render_still, rest_arrays  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+
+
+def main():
+    o = opts()
+    outdir = o.get("outdir", ".")
+    tag = o.get("tag", "island")
+    rank = int(o.get("rank", 1))
+
+    arm = next((a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)), None)
+    lo = np.full(3, np.inf)
+    hi = np.full(3, -np.inf)
+    for ob in mesh_children(arm):
+        me = ob.data
+        n = len(me.vertices)
+        co, ed = rest_arrays(ob)
+        lo = np.minimum(lo, co.min(0))
+        hi = np.maximum(hi, co.max(0))
+
+        roots = component_labels(n, ed)
+        uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)
+        order = np.argsort(-cnt)
+        if len(uniq) <= rank:          # rank 越界不是「没有岛」，是这件的块数比默认少
+            print(f"· {ob.name} 只有 {len(uniq)} 块，跳过 rank={rank}")
+            continue
+        pick = int(order[rank])
+        sel = inv == pick
+        zs = co[sel, 2]
+        print(f"  {ob.name} rank={rank} verts={int(cnt[pick])} "
+              f"z=[{zs.min() * 1000:.0f},{zs.max() * 1000:.0f}]mm "
+              f"x=[{co[sel, 0].min() * 1000:.0f},{co[sel, 0].max() * 1000:.0f}] "
+              f"y=[{co[sel, 1].min() * 1000:.0f},{co[sel, 1].max() * 1000:.0f}]")
+
+        # 逐顶点上色：选中的连通块涂红，其余灰（旧版按面片多数投票，边界一格一格的）
+        cols = np.tile(np.array([0.62, 0.62, 0.62], np.float32), (len(me.vertices), 1))
+        cols[sel] = (0.95, 0.12, 0.12)
+        tint_by_vertex([ob], {ob.name: cols}, base=(0.62, 0.62, 0.62))
+
+    center = (lo + hi) / 2
+    scale = max(float(hi[2] - lo[2]), float(hi[0] - lo[0]), float(hi[1] - lo[1])) * 1.08
+    cam = setup_vertex_color_ortho(bpy.context.scene, scale, name="O")
+
+    for vname, (off, rot) in ortho_views(("front", "back", "left")).items():
+        cam.location = Vector((center[0], center[1], center[2])) + Vector(off)
+        cam.rotation_euler = rot
+        render_still(outdir, tag, vname)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

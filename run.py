@@ -464,7 +464,7 @@ def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbo
     # `--python-exit-code` 让异常改报 2；脚本自己 sys.exit(1) 表判定失败的不受影响。
     # blend 必须紧跟 -b：写成 "-b --python-exit-code 2 x.blend" 会让 Blender 认不出
     # 场景文件、静默起空场景（12-06 实测）；顺序由 blender_argv 统一保证
-    cmd = blender_path.blender_argv(find_blender(), str(HERE / script), *args,
+    cmd = blender_path.blender_argv(find_blender(), str(registry.find_script(HERE, script)), *args,
                                     blend=str(blend) if blend else None,
                                     exit_code="2", python_flag="--python")
     if keep is _UNSET:
@@ -3473,7 +3473,7 @@ def cmd_check(a) -> int:
         print(f"× `{a.name}` 会改盘（{script}），确认要跑请加 --allow-write")
         return 2
     out = Path(a.json_out) if a.json_out else (REPORTS / "checks" / f"{a.name}.json")
-    cmd = py_argv(HERE / script, *list(a.args or [])) + ["--json", str(out)]
+    cmd = py_argv(registry.find_script(HERE, script), *list(a.args or [])) + ["--json", str(out)]
     if a.print_cmd:
         print(" ".join(cmd))
         if need_serve:

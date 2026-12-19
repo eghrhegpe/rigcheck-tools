@@ -32,7 +32,7 @@ STOCK = {
     # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。
     # 只减不增：修好一处就从本表下调，同一文件变多即红。
     "silent-broad-except": {
-        "add_island_bones.py": 1,
+        "tools/geometry/add_island_bones.py": 1,
         "bootstrap_assets.py": 1,
         "cdp_harness.py": 1,
         "docdup.py": 1,

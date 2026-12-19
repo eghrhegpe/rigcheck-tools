@@ -49,7 +49,7 @@ VARIANTS = [
     ("tripo_stageb.py", "seg_dist"),
     ("weight_inventory.py", "seg_dist"),
     ("rigcheck_util.py", "seg_dist"),
-    ("parts_rewight.py", "dseg"),
+    ("tools/part/parts_rewight.py", "dseg"),
     ("skirt_batch_recheck.py", "dseg"),
     ("skirt_collide_isl.py", "dseg"),
     ("skirt_hit_audit.py", "dseg"),
