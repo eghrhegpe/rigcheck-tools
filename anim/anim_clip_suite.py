@@ -30,7 +30,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 from core.ik import aim, set_orientation  # noqa: E402
 import anim_verdict  # noqa: E402
-from anim_ik_math import derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole 单源）
+from anim_ik_math import ankle_target, derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole / 踝轨迹单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -171,16 +171,7 @@ def ankle_traj(side, phase, stride, duty, lift, ground_z):
     """phase ∈ [0,1)。支撑相从 +stride/2 线性后滑到 −stride/2；摆动相抬弧前摆。"""
     if stride <= 1e-6:
         return None  # 原 `ANK[s] if False` 是死分支（s 未定义），pyflakes F821
-    sgn = 1.0 if side == "L" else -1.0
-    x = 0.0
-    if phase < duty:
-        f = phase / duty
-        x = stride * (0.5 - f)
-        z = ground_z
-    else:
-        f = (phase - duty) / (1.0 - duty)
-        x = stride * (-0.5 + f)
-        z = ground_z + lift * math.sin(math.pi * f)
+    x, z, _planted = ankle_target(phase, stride, duty, lift, ground_z)
     return np.array([x, ANK[side][1], z])
 
 

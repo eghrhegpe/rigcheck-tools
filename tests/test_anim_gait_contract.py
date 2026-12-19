@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from anim.anim_ik_math import GAIT_SPECS, derive_pole, solve_knee  # noqa: E402
+from anim.anim_ik_math import GAIT_SPECS, ankle_target, derive_pole, solve_knee  # noqa: E402
 
 
 def _dist(a, b):
@@ -39,6 +39,20 @@ def test_derive_pole_projects_foot_direction_and_falls_back():
     assert abs(p[0] - 1.0) < 1e-6 and abs(p[2]) < 1e-6
     p2 = derive_pole((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
     assert abs(p2[1] - 1.0) < 1e-6
+
+
+def test_ankle_target_stance_swing_continuity():
+    x0, z0, planted0 = ankle_target(0.0, 0.22, 0.6, 0.05, 0.10)
+    assert abs(x0 - 0.11) < 1e-9 and abs(z0 - 0.10) < 1e-9 and planted0
+    xm, zm, plantedm = ankle_target(0.6 - 1e-9, 0.22, 0.6, 0.05, 0.10)
+    assert abs(xm + 0.11) < 1e-6 and abs(zm - 0.10) < 1e-9 and plantedm
+    xs, zs, planteds = ankle_target(0.6, 0.22, 0.6, 0.05, 0.10)
+    assert abs(xs + 0.11) < 1e-9 and abs(zs - 0.10) < 1e-9 and not planteds
+    # 摆动中点抬到 lift，首尾回地
+    xmid, zmid, _ = ankle_target(0.8, 0.22, 0.6, 0.05, 0.10)
+    assert abs(xmid) < 1e-9 and abs(zmid - 0.15) < 1e-9
+    xe, ze, _ = ankle_target(1.0 - 1e-9, 0.22, 0.6, 0.05, 0.10)
+    assert abs(xe - 0.11) < 1e-6 and abs(ze - 0.10) < 1e-9
 
 
 def test_gait_specs_report_names_separate():
@@ -73,6 +87,7 @@ def test_probe_nonla_delegates_to_standard_probe():
 
 CASES = [("两骨长度与 pole 侧", test_two_bone_lengths_and_pole_side),
          ("pole 投影与退化回退", test_derive_pole_projects_foot_direction_and_falls_back),
+         ("踝目标支撑/摆动连续", test_ankle_target_stance_swing_continuity),
          ("walk/run 参数与报告名分离", test_gait_specs_report_names_separate),
          ("入口薄壳与 run 报告修复", test_walk_run_are_thin_entrypoints_and_no_report_copy_bug),
          ("旧探针委托标准实现", test_probe_nonla_delegates_to_standard_probe)]

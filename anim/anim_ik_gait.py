@@ -19,7 +19,7 @@ from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/ev
 from core.geom import sole_z          # noqa: E402  （支撑脚掌最低点，唯一实现）
 from core.skirt_bvh import skirt_pairs as _skirt_pairs   # noqa: E402  （裙穿模计数，唯一实现）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
-from anim_ik_math import GAIT_SPECS, derive_pole, solve_knee  # noqa: E402
+from anim_ik_math import GAIT_SPECS, ankle_target, derive_pole, solve_knee  # noqa: E402
 
 import os
 import sys
@@ -161,16 +161,7 @@ def run_gait(mode):
     def target(s, t):
         """踝目标：支撑相锁地后滑，摆动相前摆抬脚。forward = +X。"""
         p = (t + (0.0 if s == "L" else 0.5)) % 1.0
-        if p < STANCE:
-            k = p / STANCE
-            x = stride * 0.5 - stride * k
-            z = A0[s].z
-            planted = True
-        else:
-            k = (p - STANCE) / (1.0 - STANCE)
-            x = -stride * 0.5 + stride * k
-            z = A0[s].z + lift * math.sin(math.pi * k)
-            planted = False
+        x, z, planted = ankle_target(p, stride, STANCE, lift, A0[s].z)
         return Vector((x, A0[s].y, z)), planted, p
 
     act = bpy.data.actions.new(spec["action"])

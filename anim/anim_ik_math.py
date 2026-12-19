@@ -98,3 +98,19 @@ def solve_knee(hip, ankle, l1, l2, pole, reach_ratio=0.998):
         pn = _norm(perp) or 1.0
     perp = _mul(perp, 1.0 / pn)
     return _add(_add(H, _mul(u, x)), _mul(perp, h))
+
+
+def ankle_target(phase, stride, stance, lift, ground_z):
+    """步态踝目标单源：返回 (x, z, planted)。
+
+    phase∈[0,1)：支撑相从 +stride/2 线性后滑到 -stride/2（z=ground_z），
+    摆动相抬弧前摆到 +stride/2（z=ground_z+lift*sin(pi*u)）。
+    与 anim_clip_suite.ankle_traj / anim_ik_gait.target 原式等价。
+    """
+    p = float(phase) % 1.0
+    st = min(max(float(stance), 1e-9), 1.0 - 1e-9)
+    if p < st:
+        k = p / st
+        return float(stride) * (0.5 - k), float(ground_z), True
+    k = (p - st) / (1.0 - st)
+    return float(stride) * (-0.5 + k), float(ground_z) + float(lift) * math.sin(math.pi * k), False
