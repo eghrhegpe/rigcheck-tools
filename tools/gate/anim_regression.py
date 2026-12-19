@@ -110,13 +110,15 @@ class RegressionCase:
     run_asset: str | None = None
     timeout: int = 300
     artifacts: list = field(default_factory=list)
+    quality: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict) -> "RegressionCase":
         return cls(id=str(d["id"]), tool=str(d["tool"]), asset=str(d["asset"]),
                    args=dict(d.get("args") or {}), compare=list(d.get("compare") or []),
                    prepare=list(d.get("prepare") or []), run_asset=d.get("run_asset"),
-                   timeout=int(d.get("timeout", 300)), artifacts=list(d.get("artifacts") or []))
+                   timeout=int(d.get("timeout", 300)), artifacts=list(d.get("artifacts") or []),
+                   quality=dict(d.get("quality") or {}))
 
 
 def load_suite(path: Path | str) -> list[RegressionCase]:
@@ -293,6 +295,99 @@ def _values_equal(old: Any, new: Any, tol: float) -> bool:
     if isinstance(old, list):
         return len(old) == len(new) and all(_values_equal(a, b, tol) for a, b in zip(old, new))
     return old == new
+
+
+def evaluate_quality(case: RegressionCase, doc: dict) -> dict:
+    """质量维度：与「回归是否变化」正交，UNCHANGED 不等于合格。
+
+    输出 {"status": PASS|FAIL|UNKNOWN, "codes": [...], "checks": [...]}。
+    可用 case.quality.checks 显式声明；未声明时按已知工具的输出契约推导。
+    """
+    if not isinstance(doc, dict):
+        return {"status": "UNKNOWN", "codes": [], "checks": []}
+    manual = (case.quality or {}).get("checks")
+    if manual:
+        checks, failed = [], []
+        for item in manual:
+            path = str(item.get("path", ""))
+            ok, val = _get_path(doc, path)
+            if not ok:
+                checks.append({"path": path, "value": None, "status": "MISSING"})
+                failed.append(str(item.get("code") or f"{path}:MISSING"))
+                continue
+            passed = val in item.get("pass", [])
+            code = item.get("code")
+            if not passed and not code:
+                code = str(val)
+            checks.append({"path": path, "value": val,
+                           "status": "PASS" if passed else "FAIL",
+                           "code": None if passed else code})
+            if not passed:
+                failed.append(str(code))
+        return {"status": "PASS" if not failed else "FAIL",
+                "codes": sorted(set(failed)), "checks": checks}
+    if case.tool == "clip_suite":
+        clips = doc.get("clips")
+        if not isinstance(clips, dict) or not clips:
+            return {"status": "UNKNOWN", "codes": [], "checks": []}
+        checks, failed = [], []
+        for name in sorted(clips):
+            c = clips.get(name)
+            if not isinstance(c, dict) or "verdict" not in c:
+                checks.append({"path": f"clips.{name}.verdict", "value": None, "status": "MISSING"})
+                failed.append(f"{name}:MISSING")
+                continue
+            verdict = c.get("verdict")
+            passed = str(verdict).upper() in ("OK", "PASS")
+            checks.append({"path": f"clips.{name}.verdict", "value": verdict,
+                           "status": "PASS" if passed else "FAIL",
+                           "code": None if passed else str(verdict)})
+            if not passed:
+                failed.append(str(verdict))
+        return {"status": "PASS" if not failed else "FAIL",
+                "codes": sorted(set(failed)), "checks": checks}
+    if case.tool == "anim_probe":
+        summary = doc.get("edge_summary")
+        if not isinstance(summary, list):
+            return {"status": "UNKNOWN", "codes": [], "checks": []}
+        checks, failed = [], []
+        for i, item in enumerate(summary):
+            action = item.get("action", str(i)) if isinstance(item, dict) else str(i)
+            over = item.get("edges_over_gate", 0) if isinstance(item, dict) else 0
+            passed = isinstance(over, (int, float)) and over <= 0
+            checks.append({"path": f"edge_summary.{action}.edges_over_gate",
+                           "value": over, "status": "PASS" if passed else "FAIL",
+                           "code": None if passed else "EDGE_OVER_GATE"})
+            if not passed:
+                failed.append("EDGE_OVER_GATE")
+        return {"status": "PASS" if not failed else "FAIL",
+                "codes": sorted(set(failed)), "checks": checks}
+    if case.tool == "anim_defect_export":
+        codes, checks = [], []
+        summary = doc.get("action_summary")
+        if isinstance(summary, dict) and summary:
+            for name in sorted(summary):
+                item = summary[name] or {}
+                over = item.get("over_frames", 0)
+                passed = isinstance(over, (int, float)) and over <= 0
+                checks.append({"path": f"action_summary.{name}.over_frames",
+                               "value": over, "status": "PASS" if passed else "FAIL",
+                               "code": None if passed else "EDGE_OVER_GATE"})
+                if not passed:
+                    codes.append("EDGE_OVER_GATE")
+        seam_over = doc.get("seam_over_total")
+        if isinstance(seam_over, (int, float)):
+            passed = seam_over <= 0
+            checks.append({"path": "seam_over_total", "value": seam_over,
+                           "status": "PASS" if passed else "FAIL",
+                           "code": None if passed else "SEAM_OVER_GATE"})
+            if not passed:
+                codes.append("SEAM_OVER_GATE")
+        if not checks:
+            return {"status": "UNKNOWN", "codes": [], "checks": []}
+        return {"status": "PASS" if not codes else "FAIL",
+                "codes": sorted(set(codes)), "checks": checks}
+    return {"status": "UNKNOWN", "codes": [], "checks": []}
 
 
 def compare_metric(old: Any, new: Any, *, direction: str = "equal",
@@ -544,12 +639,16 @@ def compare_case(case: RegressionCase, current: dict, baseline_dir: Path,
 
 def aggregate(results: list[dict]) -> dict:
     counts = {s: 0 for s in STATUSES}
+    qcounts = {"PASS": 0, "FAIL": 0, "UNKNOWN": 0}
     worst = 0
     for r in results:
         st = r.get("status")
         counts[st] = counts.get(st, 0) + 1
         worst = max(worst, _BAD.get(st, 5))
+        qs = r.get("quality_status", "UNKNOWN")
+        qcounts[qs] = qcounts.get(qs, 0) + 1
     return {"status": _status_from_rank(worst), "counts": counts,
+            "quality_counts": qcounts,
             "total": len(results), "ok": worst <= _BAD["IMPROVED"]}
 
 
@@ -565,6 +664,14 @@ def run_suite(suite: list[RegressionCase], baseline_dir: Path, out_dir: Path,
         wd = Path(out_dir) / "_work" / run_id / _slug(case.id)
         ex = execute_case(case, wd, asset_root, blender, repo, executor, blender_ver=bver)
         res = compare_case(case, ex, Path(baseline_dir), bver, ch, asset_root)
+        if ex.get("status") == "OK":
+            q = evaluate_quality(case, ex["doc"])
+        else:
+            q = {"status": "UNKNOWN", "codes": [], "checks": []}
+        res["regression_status"] = res.get("status")
+        res["quality_status"] = q["status"]
+        res["quality_codes"] = q["codes"]
+        res["quality_checks"] = q["checks"]
         if "env" in ex and "env" not in res:
             res["env"] = ex["env"]
         results.append(res)
@@ -594,15 +701,20 @@ def export_visual_comparison(report: dict, path: Path):
         if not details:
             details = html.escape(str(r.get("reason") or r.get("reasons") or ""))
         st = r.get("status", "ERROR")
+        qs = r.get("quality_status", "UNKNOWN")
+        qcolors = {"PASS": "#1b7f3a", "FAIL": "#b00020", "UNKNOWN": "#6b6b6b"}
+        qtext = qs + ((" · " + ",".join(r.get("quality_codes") or [])) if r.get("quality_codes") else "")
         rows.append(f"<tr><td>{html.escape(str(r.get('id')))}</td>"
                     f"<td style='color:{colors.get(st, '#000')};font-weight:700'>{html.escape(st)}</td>"
+                    f"<td style='color:{qcolors.get(qs, '#000')};font-weight:700'>{html.escape(qtext)}</td>"
                     f"<td>{details}</td></tr>")
     doc = ("<!doctype html><meta charset='utf-8'><title>Animation Regression</title>"
            "<style>body{font-family:system-ui,sans-serif;margin:24px}table{border-collapse:collapse;width:100%}"
            "td,th{border:1px solid #ddd;padding:8px;vertical-align:top;text-align:left}</style>"
            f"<h1>Animation Regression — {html.escape(str(report.get('status')))}</h1>"
-           f"<p>run_id={html.escape(str(report.get('run_id')))} · {html.escape(str(report.get('blender_version')))}</p>"
-           "<table><thead><tr><th>Case</th><th>Status</th><th>Details</th></tr></thead><tbody>"
+           f"<p>run_id={html.escape(str(report.get('run_id')))} · {html.escape(str(report.get('blender_version')))}"
+           f" · quality={html.escape(str(report.get('quality_counts')))}</p>"
+           "<table><thead><tr><th>Case</th><th>Regression</th><th>Quality</th><th>Details</th></tr></thead><tbody>"
            + "".join(rows) + "</tbody></table>")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(doc, encoding="utf-8")
@@ -618,7 +730,8 @@ def _cmd_run(a):
     for r in report["results"]:
         print(f"{r.get('status'):12s} {r.get('id')}"
               + (f" — {r.get('reason') or r.get('reasons') or ''}" if r.get('status') not in ('UNCHANGED', 'IMPROVED') else ""))
-    print(f"ANIM_REGRESSION {report['status']} total={report['total']} counts={report['counts']}")
+    print(f"ANIM_REGRESSION {report['status']} total={report['total']} counts={report['counts']} "
+          f"quality={report.get('quality_counts')}")
     return 0 if report["ok"] else 2
 
 

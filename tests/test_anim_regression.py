@@ -143,9 +143,57 @@ def test_record_and_run_environment_and_status_contracts():
         assert html_path.exists() and "ERROR" in html_path.read_text(encoding="utf-8")
 
 
+def test_quality_status_is_orthogonal_to_regression_status():
+    def clip_doc(p99=1.2, walk="JERK", run="GATE", idle="OK"):
+        return {"clips": {
+            "walk": {"verdict": walk, "parts": {"clothing": {"p99": p99}}},
+            "run": {"verdict": run}, "idle": {"verdict": idle}}}
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        asset = root / "asset.blend"; asset.write_bytes(b"x")
+        case = _case(asset, compare=[
+            {"path": "clips.walk.parts.clothing.p99", "direction": "lower", "tolerance": 1e-4}])
+        state = {"doc": clip_doc()}
+        def fake(cmd, cwd, timeout, out_json):
+            _write_doc(out_json, state["doc"]); return _proc(0)
+        bdir = root / "base"; odir = root / "out"
+        AR.record_suite([case], bdir, None, "fake", note="gold", executor=fake)
+        rep = AR.run_suite([case], bdir, odir, None, "fake", executor=fake)
+        r = rep["results"][0]
+        assert r["regression_status"] == "UNCHANGED"
+        assert r["status"] == "UNCHANGED"
+        assert r["quality_status"] == "FAIL"
+        assert r["quality_codes"] == ["GATE", "JERK"]
+        assert rep["quality_counts"]["FAIL"] == 1
+        # 有改善但仍未达标 -> IMPROVED + FAIL
+        state["doc"] = clip_doc(p99=1.1)
+        r = AR.run_suite([case], bdir, odir, None, "fake", executor=fake)["results"][0]
+        assert (r["regression_status"], r["quality_status"]) == ("IMPROVED", "FAIL")
+        # 质量下降但尚未越线 -> REGRESSED + PASS
+        state["doc"] = clip_doc(p99=1.25, walk="OK", run="OK")
+        r = AR.run_suite([case], bdir, odir, None, "fake", executor=fake)["results"][0]
+        assert (r["regression_status"], r["quality_status"]) == ("REGRESSED", "PASS")
+        # probe / defect 的默认质量推导
+        probe_case = AR.RegressionCase(id="p", tool="anim_probe", asset=str(asset), compare=[])
+        q = AR.evaluate_quality(probe_case, {"edge_summary": [
+            {"action": "walk", "edges_over_gate": 2}, {"action": "idle", "edges_over_gate": 0}]})
+        assert q["status"] == "FAIL" and q["codes"] == ["EDGE_OVER_GATE"]
+        assert AR.evaluate_quality(probe_case, {"edge_summary": [
+            {"action": "walk", "edges_over_gate": 0}]})["status"] == "PASS"
+        defect_case = AR.RegressionCase(id="d", tool="anim_defect_export", asset=str(asset), compare=[])
+        q = AR.evaluate_quality(defect_case, {
+            "action_summary": {"walk": {"over_frames": 3}}, "seam_over_total": 4})
+        assert q["status"] == "FAIL" and q["codes"] == ["EDGE_OVER_GATE", "SEAM_OVER_GATE"]
+        # 显式声明 checks 覆盖默认推导
+        custom = AR.RegressionCase(id="c", tool="clip_suite", asset=str(asset), compare=[],
+                                   quality={"checks": [{"path": "score", "pass": [1], "code": "LOW"}]})
+        assert AR.evaluate_quality(custom, {"score": 0})["codes"] == ["LOW"]
+
+
 CASES = [("指标比较状态", test_compare_metric_statuses),
          ("缺指标判 UNTESTED", test_compare_documents_reports_missing_metric_as_untested),
-         ("金样记录/运行/环境/产物新鲜度", test_record_and_run_environment_and_status_contracts)]
+         ("金样记录/运行/环境/产物新鲜度", test_record_and_run_environment_and_status_contracts),
+         ("回归状态与质量状态正交", test_quality_status_is_orthogonal_to_regression_status)]
 
 
 def main():

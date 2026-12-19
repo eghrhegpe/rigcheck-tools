@@ -38,8 +38,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "anim"))
 from riglib import mesh_children, neutralize_double_deform, pick_armature  # noqa: E402
-from anim_action_eval import (build_action_plan, iter_plan_frames, set_frame,  # noqa: E402
-                              prepare_action)
+from anim_action_eval import (action_evaluation_context, build_action_plan,  # noqa: E402
+                              iter_plan_frames)
 
 
 import os as _rcu_os, sys as _rcu_sys
@@ -94,29 +94,28 @@ def main():
         if plan["ambiguous"]:
             print("WARN bone_dump: action %r 有多个 NLA 引用，按共享计划选择 %r" % (
                 act.name, plan["track"]))
-        bound = prepare_action(arm, plan)
-        if bound["skip"]:
-            print("SKIP bone_dump: action %r 无匹配 Action Slot" % act.name)
-            continue
-        for _fr in iter_plan_frames(plan, step):
-            f = _fr["scene_frame"]
-            set_frame(f)
-            mats = {}
-            for b in arm.pose.bones:
-                if deform_only and not b.bone.use_deform:
-                    continue
-                mw = b.matrix      # 世界矩阵（pose 已按帧驱动）
-                loc = mw.translation
-                rot = mw.to_quaternion()
-                mats[b.name] = [round(float(loc[0]), 4), round(float(loc[1]), 4),
-                                round(float(loc[2]), 4), round(float(rot.w), 4),
-                                round(float(rot.x), 4), round(float(rot.y), 4),
-                                round(float(rot.z), 4)]
-            rows.append(dict(action=act.name, frame=f,
-                             depth_m=depth_span,
-                             bones=mats))
-    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-        t.mute = False
+        with action_evaluation_context(arm, plan) as ctx:
+            bound = ctx.bound
+            if bound["skip"]:
+                print("SKIP bone_dump: action %r 无匹配 Action Slot" % act.name)
+                continue
+            for _fr in iter_plan_frames(plan, step):
+                f = _fr["scene_frame"]
+                ctx.set_frame(f)
+                mats = {}
+                for b in arm.pose.bones:
+                    if deform_only and not b.bone.use_deform:
+                        continue
+                    mw = b.matrix      # 世界矩阵（pose 已按帧驱动）
+                    loc = mw.translation
+                    rot = mw.to_quaternion()
+                    mats[b.name] = [round(float(loc[0]), 4), round(float(loc[1]), 4),
+                                    round(float(loc[2]), 4), round(float(rot.w), 4),
+                                    round(float(rot.x), 4), round(float(rot.y), 4),
+                                    round(float(rot.z), 4)]
+                rows.append(dict(action=act.name, frame=f,
+                                 depth_m=depth_span,
+                                 bones=mats))
 
     report = dict(generated=datetime.now().isoformat(timespec="seconds"),
                   blend=bpy.data.filepath, armature=arm.name,

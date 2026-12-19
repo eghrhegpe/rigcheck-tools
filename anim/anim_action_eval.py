@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import math
 import os as _os
 import sys as _sys
 
@@ -66,6 +67,9 @@ def _strip_timing(strip):
         "extrapolation": getattr(strip, "extrapolation", None),
         "blend_type": getattr(strip, "blend_type", None),
         "use_reverse": bool(getattr(strip, "use_reverse", False)),
+        "use_animated_time": bool(getattr(strip, "use_animated_time", False)),
+        "use_animated_time_cyclic": bool(getattr(strip, "use_animated_time_cyclic", False)),
+        "strip_time": _num("strip_time"),
     }
 
 
@@ -197,16 +201,33 @@ def prepare_action(arm, plan):
 
 SAMPLING_ACTION_LOCAL = "action_local"
 SAMPLING_NLA_SCENE = "nla_scene"
+SAMPLING_NLA_ANIMATED = "nla_animated_scene"
 
 
 def plan_sampling_domain(plan):
-    """动作计划默认采样域：直接绑定是 action-local，NLA 是 scene 帧。"""
-    return SAMPLING_NLA_SCENE if (plan and plan.get("in_nla") and plan.get("timing")) else SAMPLING_ACTION_LOCAL
+    """动作计划默认采样域：直接绑定 action-local；NLA 是 scene 帧；
+    Strip 启用 Animated Strip Time 时映射不再可解析，采样整个 Strip 场景窗。"""
+    t = (plan or {}).get("timing") or {}
+    if plan and plan.get("in_nla") and t.get("use_animated_time"):
+        return SAMPLING_NLA_ANIMATED
+    return SAMPLING_NLA_SCENE if (plan and plan.get("in_nla") and t) else SAMPLING_ACTION_LOCAL
 
 
-def scene_frame_for_action(plan, action_frame, domain=None):
-    """把 Action 本地帧映射到实际 Blender scene 帧（NLA 偏移/缩放/反向）。"""
+def strip_cycle_count(plan):
+    """NLA Strip 的整数重复周期数（至少 1）；用于 repeat / repeat+scale 验证。"""
+    t = (plan or {}).get("timing") or {}
+    try:
+        rep = float(t.get("repeat") or 1.0)
+    except (TypeError, ValueError):
+        rep = 1.0
+    return max(1, int(rep + 1e-6))
+
+
+def scene_frame_for_action(plan, action_frame, domain=None, cycle=0):
+    """把 Action 本地帧映射到实际 Blender scene 帧（偏移/缩放/反向/重复周期）。"""
     domain = domain or plan_sampling_domain(plan)
+    if domain == SAMPLING_NLA_ANIMATED:
+        raise ValueError("Animated Strip Time 的 Scene→Action 映射由曲线驱动，不能解析反推")
     if domain == SAMPLING_ACTION_LOCAL or not plan or not plan.get("in_nla"):
         return float(action_frame)
     t = plan.get("timing") or {}
@@ -221,27 +242,52 @@ def scene_frame_for_action(plan, action_frame, domain=None):
         else:
             scale = 1.0
     scale = float(scale)
+    cycle = int(cycle)
+    if cycle < 0:
+        raise ValueError("cycle 不能为负")
+    cycle_len = abs(float(afe) - float(afs)) * scale if (afe is not None) else 0.0
+    cycles = strip_cycle_count(plan)
+    # 重复播放时，非末周期的末帧与下一周期首帧重合，Blender 在边界取下一周期首帧
+    if (cycle < cycles - 1 and not t.get("use_reverse") and afe is not None
+            and abs(float(action_frame) - float(afe)) < 1e-9):
+        cycle, action_frame = cycle + 1, afs
+    offset = float(fs) + cycle * cycle_len
     if t.get("use_reverse") and afe is not None:
-        return float(fs) + (float(afe) - float(action_frame)) * scale
-    return float(fs) + (float(action_frame) - float(afs)) * scale
+        return offset + (float(afe) - float(action_frame)) * scale
+    return offset + (float(action_frame) - float(afs)) * scale
 
 
 def plan_sampling_window(plan, step=1, domain=None):
-    """返回 (scene_frames, action_frames, domain)；NLA 只采落在 Strip 活跃窗内的帧。"""
+    """返回 (scene_frames, action_frames, domain)；NLA 只采落在 Strip 活跃窗内的帧。
+
+    Animated Strip Time 无法从 Action 本地帧解析反推，直接遍历 Strip 场景窗，
+    action_frames 记为 None（真实执行语义优先，不伪装成已知本地帧号）。
+    """
     act = plan["action"]
     domain = domain or plan_sampling_domain(plan)
+    t = plan.get("timing") or {}
+    if domain == SAMPLING_NLA_ANIMATED:
+        fs, fe = t.get("frame_start"), t.get("frame_end")
+        if fs is None or fe is None:
+            return [], [], domain
+        step = max(1, int(step))
+        sf = list(range(int(math.ceil(float(fs))), int(math.floor(float(fe))) + 1, step))
+        return sf, [None] * len(sf), domain
     local_frames, _, _ = action_window(act, step)
     if domain == SAMPLING_ACTION_LOCAL:
         return list(local_frames), list(local_frames), domain
-    t = plan.get("timing") or {}
     fs, fe = t.get("frame_start"), t.get("frame_end")
     afs, afe = t.get("action_frame_start"), t.get("action_frame_end")
     scene_frames, action_frames = [], []
+    cycles = strip_cycle_count(plan)
     for af in local_frames:
         if afs is not None and afe is not None:
             if float(af) < float(afs) - 1e-6 or float(af) > float(afe) + 1e-6:
                 continue
-        sf = scene_frame_for_action(plan, af, domain=domain)
+        # repeat>1：端点 af==afe 放到末周期采样，避免落在中间周期边界被折叠成下一周期首帧
+        cyc = (cycles - 1) if (cycles > 1 and afe is not None
+                               and abs(float(af) - float(afe)) < 1e-9) else 0
+        sf = scene_frame_for_action(plan, af, domain=domain, cycle=cyc)
         if fs is not None and sf < float(fs) - 1e-6:
             continue
         if fe is not None and sf > float(fe) + 1e-6:
@@ -264,10 +310,114 @@ def iter_plan_frames(plan, step=1, domain=None):
 
 
 def set_frame(frame):
-    """统一把场景切到指定帧并刷 depsgraph（Blender 5.2 后台 frame_set 不会自动刷）。"""
+    """统一把场景切到指定帧并刷 depsgraph（Blender 5.2 后台 frame_set 不会自动刷）。
+
+    支持浮点帧（子帧采样）：整数部分 + subframe 传给 Blender，不静默取整。
+    """
     import bpy
-    bpy.context.scene.frame_set(int(frame))
+    val = float(frame)
+    whole = int(math.floor(val))
+    sub = val - whole
+    bpy.context.scene.frame_set(whole, subframe=sub)
     bpy.context.view_layer.update()
+
+
+class ActionEvaluationContext:
+    """动作求值上下文：进入时 prepare_action，退出时恢复 Action/slot/NLA/帧/姿态。
+
+    不缓存逐帧几何，只负责生命周期；使用方显式 set_frame 并逐帧求值。
+    """
+
+    def __init__(self, arm, plan):
+        self.arm = arm
+        self.plan = plan
+        self.bound = None
+        self._saved = None
+        self._bpy = None
+
+    def __enter__(self):
+        import bpy
+        self._bpy = bpy
+        arm = self.arm
+        ad = getattr(arm, "animation_data", None)
+        scene = bpy.context.scene
+        tracks = []
+        if ad is not None:
+            for t in getattr(ad, "nla_tracks", []) or []:
+                tracks.append((t, bool(getattr(t, "mute", False)),
+                               [(st, bool(getattr(st, "mute", False)))
+                                for st in getattr(t, "strips", []) or []]))
+            prev = {"action": ad.action, "slot": getattr(ad, "action_slot", None),
+                    "use_nla": bool(getattr(ad, "use_nla", True))}
+        else:
+            prev = {"action": None, "slot": None, "use_nla": None}
+        pose = [(pb, pb.matrix_basis.copy()) for pb in getattr(arm, "pose", None).bones] if getattr(arm, "pose", None) else []
+        self._saved = {
+            "prev": prev, "tracks": tracks, "pose": pose,
+            "frame": float(getattr(scene, "frame_current", 1.0))
+                     + float(getattr(scene, "frame_subframe", 0.0)),
+        }
+        self.bound = prepare_action(arm, self.plan)
+        return self
+
+    def set_frame(self, frame):
+        set_frame(frame)
+
+    def samples(self, step=1, domain=None):
+        for fr in iter_plan_frames(self.plan, step=step, domain=domain):
+            self.set_frame(fr["scene_frame"])
+            yield fr
+
+    def __exit__(self, exc_type, exc, tb):
+        saved = self._saved or {}
+        bpy = self._bpy
+        arm = self.arm
+        ad = getattr(arm, "animation_data", None)
+        if ad is not None:
+            prev = saved.get("prev") or {}
+            try:
+                ad.action = prev.get("action")
+            except Exception:
+                pass
+            try:
+                ad.action_slot = prev.get("slot")
+            except Exception:
+                pass
+            if prev.get("use_nla") is not None:
+                try:
+                    ad.use_nla = bool(prev.get("use_nla"))
+                except Exception:
+                    pass
+        for t, t_mute, strips in saved.get("tracks", []):
+            try:
+                t.mute = t_mute
+            except Exception:
+                pass
+            for st, s_mute in strips:
+                try:
+                    st.mute = s_mute
+                except Exception:
+                    pass
+        if bpy is not None:
+            fr = float(saved.get("frame", bpy.context.scene.frame_current))
+            whole = int(math.floor(fr))
+            sub = fr - whole
+            try:
+                bpy.context.scene.frame_set(whole, subframe=sub)
+            except Exception:
+                bpy.context.scene.frame_set(whole, subframe=0.0)
+            for pb, mat in saved.get("pose", []):
+                try:
+                    pb.matrix_basis = mat.copy()
+                except Exception:
+                    pass
+            bpy.context.view_layer.update()
+        return False
+
+
+def action_evaluation_context(arm, plan):
+    """with action_evaluation_context(arm, plan) as ctx: ... 退出自动恢复场景状态。"""
+    return ActionEvaluationContext(arm, plan)
 
 
 def iter_action_frames(act, step=1, frames=None):

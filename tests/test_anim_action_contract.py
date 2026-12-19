@@ -13,10 +13,11 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from anim.anim_action_eval import (  # noqa: E402
-    SAMPLING_ACTION_LOCAL, SAMPLING_NLA_SCENE, action_window, build_action_plan,
-    edge_length_ratio, iter_plan_frames, measure_edge_deform, measure_edge_metrics,
-    nla_references, plan_sampling_domain, plan_sampling_window,
-    scene_frame_for_action, slot_matches_arm,
+    SAMPLING_ACTION_LOCAL, SAMPLING_NLA_ANIMATED, SAMPLING_NLA_SCENE,
+    action_window, build_action_plan, edge_length_ratio, iter_plan_frames,
+    measure_edge_deform, measure_edge_metrics, nla_references,
+    plan_sampling_domain, plan_sampling_window, scene_frame_for_action,
+    slot_matches_arm, strip_cycle_count,
 )
 
 
@@ -158,6 +159,40 @@ def test_plan_sampling_window_maps_nla_scene_and_preserves_action_local():
     assert scene_frame_for_action(rplan, 25) == 101.0
 
 
+def test_nla_repeat_and_animated_strip_time_domain():
+    act = _Act("walk_ik", rng=(1, 25))
+    strip = _Strip(act, frame_start=101, frame_end=197,
+                   action_frame_start=1, action_frame_end=25, scale=2.0, repeat=2.0)
+    plan = build_action_plan(_Arm([_Track("track_a", [strip])]), [act])[0]
+    assert strip_cycle_count(plan) == 2
+    # 周期 0 非边界帧按周期偏移；边界末帧由下一周期首帧接管
+    assert scene_frame_for_action(plan, 7, cycle=0) == 113.0
+    assert scene_frame_for_action(plan, 7, cycle=1) == 161.0
+    assert scene_frame_for_action(plan, 25, cycle=0) == 149.0
+    assert scene_frame_for_action(plan, 25, cycle=1) == 197.0
+    sf, af, dom = plan_sampling_window(plan, step=6)
+    assert dom == SAMPLING_NLA_SCENE
+    assert af == [1, 7, 13, 19, 25]
+    # 端点 25 放末周期，避免中间周期边界被折叠
+    assert sf == [101, 113, 125, 137, 197], sf
+    # Animated Strip Time：不可解析反推，采样整个 Strip 场景窗
+    anim_strip = _Strip(act, frame_start=101, frame_end=149,
+                        action_frame_start=1, action_frame_end=25,
+                        scale=2.0)
+    anim_strip.use_animated_time = True
+    astrip_plan = build_action_plan(_Arm([_Track("track_a", [anim_strip])]), [act])[0]
+    assert plan_sampling_domain(astrip_plan) == SAMPLING_NLA_ANIMATED
+    sf2, af2, dom2 = plan_sampling_window(astrip_plan, step=12)
+    assert dom2 == SAMPLING_NLA_ANIMATED
+    assert sf2 == [101, 113, 125, 137, 149] and af2 == [None] * 5
+    try:
+        scene_frame_for_action(astrip_plan, 7)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Animated Strip Time 不应解析反推成功")
+
+
 def test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly():
     act = _Act("walk_ik", rng=(1, 25))
     strip = _Strip(act, frame_start=101, frame_end=149,
@@ -225,7 +260,11 @@ def test_three_probes_use_shared_action_and_metric_layer():
     rot = (HERE / "anim/anim_rot_probe.py").read_text(encoding="utf-8")
     for src in (probe, defect, fw):
         assert "build_action_plan(" in src
-        assert "prepare_action(" in src
+        assert "prepare_action(" in src or "action_evaluation_context(" in src
+    # 探针/缺陷导出/旋转探针/骨骼 dump 必须用生命周期上下文恢复场景状态
+    for src in (probe, defect, rot,
+                (HERE / "legacy/bone_dump.py").read_text(encoding="utf-8")):
+        assert "action_evaluation_context(" in src
     for src in (probe, defect, rot):
         assert "iter_plan_frames(" in src
     for src in (probe, defect, fw):
@@ -241,7 +280,7 @@ def test_three_probes_use_shared_action_and_metric_layer():
     assert "scene.frame_set(" not in fw and "scene.frame_set(" not in rot
     # 旧 bone_dump 也已迁到共享层，riglib 里不再保留第二套 NLA 绑定实现
     legacy = (HERE / "legacy/bone_dump.py").read_text(encoding="utf-8")
-    for token in ("build_action_plan(", "prepare_action(", "iter_plan_frames("):
+    for token in ("build_action_plan(", "action_evaluation_context(", "iter_plan_frames("):
         assert token in legacy
     assert "nla_action_map(" not in legacy and "solo_action(" not in legacy
     assert "scene.frame_set(" not in legacy
@@ -287,6 +326,7 @@ CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),
          ("NLA 多引用保留与歧义标记", test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity),
          ("NLA 多引用/时间偏移/Slot 归属", test_nla_multiref_same_action_timing_and_slot_ownership),
          ("NLA 实际时间映射采样域", test_plan_sampling_window_maps_nla_scene_and_preserves_action_local),
+         ("NLA repeat 与 animated strip time", test_nla_repeat_and_animated_strip_time_domain),
          ("采样迭代不偷改场景帧", test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly),
          ("形变度量单源与压缩口径", test_measure_edge_deform_shared_metrics),
          ("三探针共用动作执行/度量层", test_three_probes_use_shared_action_and_metric_layer),

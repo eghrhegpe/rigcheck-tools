@@ -44,8 +44,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
-from anim_action_eval import (build_action_plan, iter_plan_frames,  # noqa: E402
-                              measure_edge_deform, prepare_action, set_frame)
+from anim_action_eval import (action_evaluation_context, build_action_plan,  # noqa: E402
+                              iter_plan_frames, measure_edge_deform, set_frame)
 from rigcheck_util import argv_after_ddash, components, gate_mm, keep_posed_positions, repo_rel, sha256_of, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 
 # 判据版本（docs/720 freshness 口径）：与 defect_export.DEFECT_TOOL_REV 同型；缺 rev 的旧读数=unpinned
@@ -131,130 +131,124 @@ def main():
     poses_out = []
     action_summary = {}
 
-    def bind_for_action(act):
-        """NLA 静音 + 绑定：主循环与 `--posed-frames` 二次采样共用（R38-F52，别各抄一份）。"""
-        plan = plan_by_name.get(act.name)
-        if plan is None:
-            plan = build_action_plan(arm, [act])[0]
-        return prepare_action(arm, plan)
-
     for plan in plans:
         act = plan["action"]
         if plan["ambiguous"]:
             print(f"  AMBIGUOUS {act.name}: NLA 引用 {len(plan['refs'])} 条 tracks={plan['tracks']} → 选 {plan['track']}")
-        bound = prepare_action(arm, plan)
-        if bound["skip"]:
-            print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
-            continue
-        frame_seq = list(iter_plan_frames(plan, a.step))
-        if not frame_seq:
-            print(f"  SKIP {act.name}: 没有落在采样窗内的帧")
-            continue
-        f0, f1 = frame_seq[0]["scene_frame"], frame_seq[-1]["scene_frame"]
-        acc = defaultdict(float)
-        cnt = defaultdict(int)
-        bbox = {}
-        worst = (0.0, None)
-        act_frames = []
-        for fr in frame_seq:
-            f = fr["scene_frame"]
-            set_frame(f)
-            dg = bpy.context.evaluated_depsgraph_get()
-            posed = sample_world(meshes, dg)
-            frame_rec = {"pose": f"{act.name} f{f}", "label": f"{act.name} · 帧{f}",
-                         "action": act.name, "frame": f,
-                         "max_mm": 0.0, "over": 0, "edges": [], "seam": [],
-                         "seam_over": 0, "seam_p95_mm": 0.0, "bones": []}
-            if fr["action_frame"] != f:
-                frame_rec["action_frame"] = fr["action_frame"]
-                frame_rec["sampling_domain"] = fr["domain"]
-            frame_acc = defaultdict(float)
-            frame_cnt = defaultdict(int)
-            for n in names:
-                w, ev = posed[n]
-                if ev.shape != rest[n][1].shape:
-                    continue
-                # 绝对增量 + max/p95/over/worst_edges 走共享度量层（口径单源 edge_delta_mm）。
-                metric = measure_edge_deform(rest_len[n], edge_lengths(w, ev), gate, top_n=a.top_edges)
-                d = metric["delta"]
-                gi = eoff[n] + np.arange(len(ev))
-                np.maximum.at(sev, edges_g[gi][:, 0], d)
-                np.maximum.at(sev, edges_g[gi][:, 1], d)
-                frame_rec["max_mm"] = max(frame_rec["max_mm"], metric["max_mm"])
-                over = metric["over_indices"]
-                frame_rec["over"] += metric["over_count"]
-                if not len(over):
-                    continue
-                base = voff[n]
-                for oi, mmv in metric["worst_edges"]:
-                    ea, eb = int(ev[oi, 0]) + base, int(ev[oi, 1]) + base
-                    frame_rec["edges"].append([ea, eb, round(mmv, 1),
-                                               str(dom[ea]), str(dom[eb])])
-                for oi in over:
-                    # R14：每边算一次 half/mid（原先帧级与动作级、两条归因各重复一遍同值累加）
-                    e0, e1 = int(ev[oi, 0]), int(ev[oi, 1])
-                    half = float(d[oi]) * 0.5
-                    mid = (w[e0] + w[e1]) * 0.5
-                    for bn in (dom[e0 + base], dom[e1 + base]):
-                        frame_acc[bn] += half
-                        frame_cnt[bn] += 1
-                        acc[bn] += half
-                        cnt[bn] += 1
-                        st = bbox.setdefault(bn, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
-                        st[0] = min(st[0], mid[0]); st[1] = min(st[1], mid[1]); st[2] = min(st[2], mid[2])
-                        st[3] = max(st[3], mid[0]); st[4] = max(st[4], mid[1]); st[5] = max(st[5], mid[2])
-            # 接缝滑移（R24-F2 收口）：与 defect_export 同口径——delta=posed-rest 逐顶点，
-            # slip=|delta[pi]−delta[pj]|。全量超线对数 seam_over + p95 落真值，top-N 样本进 seam[]。
-            # 动作通道原先 seam 恒空：同壳错位（seam_slip 盲区）在动画里现在有了数。
-            if len(pi):
-                delta = np.zeros((nv, 3))
+        with action_evaluation_context(arm, plan) as ctx:
+            bound = ctx.bound
+            if bound["skip"]:
+                print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
+                continue
+            frame_seq = list(iter_plan_frames(plan, a.step))
+            if not frame_seq:
+                print(f"  SKIP {act.name}: 没有落在采样窗内的帧")
+                continue
+            f0, f1 = frame_seq[0]["scene_frame"], frame_seq[-1]["scene_frame"]
+            acc = defaultdict(float)
+            cnt = defaultdict(int)
+            bbox = {}
+            worst = (0.0, None)
+            act_frames = []
+            for fr in frame_seq:
+                f = fr["scene_frame"]
+                ctx.set_frame(f)
+                dg = bpy.context.evaluated_depsgraph_get()
+                posed = sample_world(meshes, dg)
+                frame_rec = {"pose": f"{act.name} f{f}", "label": f"{act.name} · 帧{f}",
+                             "action": act.name, "frame": f,
+                             "max_mm": 0.0, "over": 0, "edges": [], "seam": [],
+                             "seam_over": 0, "seam_p95_mm": 0.0, "bones": []}
+                if fr["action_frame"] != f:
+                    frame_rec["action_frame"] = fr["action_frame"]
+                    frame_rec["sampling_domain"] = fr["domain"]
+                frame_acc = defaultdict(float)
+                frame_cnt = defaultdict(int)
                 for n in names:
-                    w = posed[n][0]
-                    delta[voff[n]:voff[n] + len(w)] = w - rest[n][0]
-                slip = np.linalg.norm(delta[pi] - delta[pj], axis=1) * 1000.0
-                frame_rec["seam_over"] = int((slip > gate).sum())
-                frame_rec["seam_p95_mm"] = round(float(np.percentile(slip, 95)), 1)
-                top = np.argsort(-slip)[:a.top_seam]
-                same = owner[pi[top]] == owner[pj[top]]
-                for k, i in enumerate(top):
-                    ia, ib = int(pi[i]), int(pj[i])
-                    frame_rec["seam"].append([ia, ib, round(float(slip[i]), 1), bool(same[k]),
-                                              str(dom[ia]), str(dom[ib])])
-            if frame_rec["max_mm"] > worst[0]:
-                worst = (frame_rec["max_mm"], f)
-            for bn, v in frame_acc.items():
-                st = bbox.get(bn)
-                if st:
-                    frame_rec["bones"].append(
-                        {"bone": bn, "acc_mm": round(v, 1), "edges": frame_cnt[bn],
-                         "bbox": [round(x, 3) for x in st]})
-            frame_rec["bones"].sort(key=lambda r: -r["acc_mm"])
-            frame_rec["bones"] = frame_rec["bones"][:5]
-            # 保留条件（R24-F2 收口）：原来只看 `over`（边超线）——「边变形干净、接缝错位大」的帧
-            # （seam_slip 盲区读数的动作通道版本）会被整个丢掉。现在 `seam_over`（接缝对超线数）
-            # 同样触发保留：动作通道里同壳错位的帧不再因「没有超线边」而静默消失。
-            if frame_rec["over"] or frame_rec["seam_over"]:
-                act_frames.append(frame_rec)
+                    w, ev = posed[n]
+                    if ev.shape != rest[n][1].shape:
+                        continue
+                    # 绝对增量 + max/p95/over/worst_edges 走共享度量层（口径单源 edge_delta_mm）。
+                    metric = measure_edge_deform(rest_len[n], edge_lengths(w, ev), gate, top_n=a.top_edges)
+                    d = metric["delta"]
+                    gi = eoff[n] + np.arange(len(ev))
+                    np.maximum.at(sev, edges_g[gi][:, 0], d)
+                    np.maximum.at(sev, edges_g[gi][:, 1], d)
+                    frame_rec["max_mm"] = max(frame_rec["max_mm"], metric["max_mm"])
+                    over = metric["over_indices"]
+                    frame_rec["over"] += metric["over_count"]
+                    if not len(over):
+                        continue
+                    base = voff[n]
+                    for oi, mmv in metric["worst_edges"]:
+                        ea, eb = int(ev[oi, 0]) + base, int(ev[oi, 1]) + base
+                        frame_rec["edges"].append([ea, eb, round(mmv, 1),
+                                                   str(dom[ea]), str(dom[eb])])
+                    for oi in over:
+                        # R14：每边算一次 half/mid（原先帧级与动作级、两条归因各重复一遍同值累加）
+                        e0, e1 = int(ev[oi, 0]), int(ev[oi, 1])
+                        half = float(d[oi]) * 0.5
+                        mid = (w[e0] + w[e1]) * 0.5
+                        for bn in (dom[e0 + base], dom[e1 + base]):
+                            frame_acc[bn] += half
+                            frame_cnt[bn] += 1
+                            acc[bn] += half
+                            cnt[bn] += 1
+                            st = bbox.setdefault(bn, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
+                            st[0] = min(st[0], mid[0]); st[1] = min(st[1], mid[1]); st[2] = min(st[2], mid[2])
+                            st[3] = max(st[3], mid[0]); st[4] = max(st[4], mid[1]); st[5] = max(st[5], mid[2])
+                # 接缝滑移（R24-F2 收口）：与 defect_export 同口径——delta=posed-rest 逐顶点，
+                # slip=|delta[pi]−delta[pj]|。全量超线对数 seam_over + p95 落真值，top-N 样本进 seam[]。
+                # 动作通道原先 seam 恒空：同壳错位（seam_slip 盲区）在动画里现在有了数。
+                if len(pi):
+                    delta = np.zeros((nv, 3))
+                    for n in names:
+                        w = posed[n][0]
+                        delta[voff[n]:voff[n] + len(w)] = w - rest[n][0]
+                    slip = np.linalg.norm(delta[pi] - delta[pj], axis=1) * 1000.0
+                    frame_rec["seam_over"] = int((slip > gate).sum())
+                    frame_rec["seam_p95_mm"] = round(float(np.percentile(slip, 95)), 1)
+                    top = np.argsort(-slip)[:a.top_seam]
+                    same = owner[pi[top]] == owner[pj[top]]
+                    for k, i in enumerate(top):
+                        ia, ib = int(pi[i]), int(pj[i])
+                        frame_rec["seam"].append([ia, ib, round(float(slip[i]), 1), bool(same[k]),
+                                                  str(dom[ia]), str(dom[ib])])
+                if frame_rec["max_mm"] > worst[0]:
+                    worst = (frame_rec["max_mm"], f)
+                for bn, v in frame_acc.items():
+                    st = bbox.get(bn)
+                    if st:
+                        frame_rec["bones"].append(
+                            {"bone": bn, "acc_mm": round(v, 1), "edges": frame_cnt[bn],
+                             "bbox": [round(x, 3) for x in st]})
+                frame_rec["bones"].sort(key=lambda r: -r["acc_mm"])
+                frame_rec["bones"] = frame_rec["bones"][:5]
+                # 保留条件（R24-F2 收口）：原来只看 `over`（边超线）——「边变形干净、接缝错位大」的帧
+                # （seam_slip 盲区读数的动作通道版本）会被整个丢掉。现在 `seam_over`（接缝对超线数）
+                # 同样触发保留：动作通道里同壳错位的帧不再因「没有超线边」而静默消失。
+                if frame_rec["over"] or frame_rec["seam_over"]:
+                    act_frames.append(frame_rec)
 
-        act_frames.sort(key=lambda r: -r["max_mm"])
-        # 只留最坏前 N 帧（体积控制）；骨骼归因保留全动作汇总
-        keep = act_frames[:a.top_frames]
-        poses_out.extend(keep)
-        top = sorted(acc.items(), key=lambda kv: -kv[1])[:10]
-        action_summary[act.name] = {
-            "worst_mm": round(worst[0], 2), "worst_frame": worst[1],
-            "frames": [f0, f1], "step": a.step,
-            "over_frames": len(act_frames),
-            "bones": [{"bone": k, "acc_mm": round(v, 1), "edges": cnt[k],
-                       "bbox": [round(x, 3) for x in bbox.get(k, [0] * 6)]}
-                      for k, v in top],
-        }
-        print(f"ACTION {act.name} worst={worst[0]:.2f}mm @f{worst[1]} "
-              f"over_frames={len(act_frames)} kept={len(keep)}")
-        for k, v in top[:5]:
-            bb = bbox.get(k, [0] * 6)
-            print(f"    {k:<26} acc={v:8.1f} edges={cnt[k]:5d} "
-                  f"bbox x[{bb[0]:+.2f},{bb[3]:+.2f}] z[{bb[2]:+.2f},{bb[5]:+.2f}]")
+            act_frames.sort(key=lambda r: -r["max_mm"])
+            # 只留最坏前 N 帧（体积控制）；骨骼归因保留全动作汇总
+            keep = act_frames[:a.top_frames]
+            poses_out.extend(keep)
+            top = sorted(acc.items(), key=lambda kv: -kv[1])[:10]
+            action_summary[act.name] = {
+                "worst_mm": round(worst[0], 2), "worst_frame": worst[1],
+                "frames": [f0, f1], "step": a.step,
+                "over_frames": len(act_frames),
+                "bones": [{"bone": k, "acc_mm": round(v, 1), "edges": cnt[k],
+                           "bbox": [round(x, 3) for x in bbox.get(k, [0] * 6)]}
+                          for k, v in top],
+            }
+            print(f"ACTION {act.name} worst={worst[0]:.2f}mm @f{worst[1]} "
+                  f"over_frames={len(act_frames)} kept={len(keep)}")
+            for k, v in top[:5]:
+                bb = bbox.get(k, [0] * 6)
+                print(f"    {k:<26} acc={v:8.1f} edges={cnt[k]:5d} "
+                      f"bbox x[{bb[0]:+.2f},{bb[3]:+.2f}] z[{bb[2]:+.2f},{bb[5]:+.2f}]")
 
     poses_out.sort(key=lambda r: -r["max_mm"])
     if a.posed_frames > 0:
@@ -268,17 +262,18 @@ def main():
             act = by_name.get(rec.get("action"))
             if act is None:
                 return None
-            bind_for_action(act)
-            set_frame(int(rec["frame"]))
-            dg2 = bpy.context.evaluated_depsgraph_get()
-            posed2 = sample_world(meshes, dg2)
-            pp = np.empty((nv, 3), dtype=np.float64)
-            for n in names:
-                w = posed2[n][0]
-                if len(w) != len(rest[n][0]):
-                    return None     # 拓扑对不上就不挂空壳（同主循环的 shape 守卫）
-                pp[voff[n]:voff[n] + len(w)] = to_gltf(w)
-            return pp.round(4).tolist()
+            plan = plan_by_name.get(act.name) or build_action_plan(arm, [act])[0]
+            with action_evaluation_context(arm, plan) as ctx:
+                ctx.set_frame(int(rec["frame"]))
+                dg2 = bpy.context.evaluated_depsgraph_get()
+                posed2 = sample_world(meshes, dg2)
+                pp = np.empty((nv, 3), dtype=np.float64)
+                for n in names:
+                    w = posed2[n][0]
+                    if len(w) != len(rest[n][0]):
+                        return None     # 拓扑对不上就不挂空壳（同主循环的 shape 守卫）
+                    pp[voff[n]:voff[n] + len(w)] = to_gltf(w)
+                return pp.round(4).tolist()
 
         got = keep_posed_positions(poses_out, a.posed_frames, _positions)
         print(f"POSED_POSITIONS {got} 帧（viewer 变形形态层；--posed-frames={a.posed_frames}）")
