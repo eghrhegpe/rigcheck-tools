@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "part"))
 
 from core import si_geom  # noqa: E402
-import selfint_true_depth as TD  # noqa: E402
+from mesh import mesh_selfint_true_depth as TD  # noqa: E402
 
 
 # 外向立方体：mm 坐标（模型单位是米 → 乘 0.001 写入）

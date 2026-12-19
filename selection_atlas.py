@@ -212,7 +212,7 @@ def depth_hist(depths, bins=DEPTH_BINS):
 
 def _visible_face_map(V, tris, face_ids, dirs_n=DEFAULT_DIRS, eps=DEFAULT_EPS):
     """面 → 是否至少一个方向第一命中是自己（口径同 selfint_visibility.visible_faces）。"""
-    import selfint_visibility as SV
+    from mesh import mesh_selfint_visibility as SV
     from core import si_geom
     face_ids = sorted({int(f) for f in face_ids})
     if not face_ids:

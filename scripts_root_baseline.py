@@ -132,7 +132,6 @@ FROZEN = frozenset(
     "samecheck",
     "scripts_root_baseline",
     "seam_slip",
-    "selfint_peek",
     "shot_turnaround",
     "show_island",
     "smart_render",
