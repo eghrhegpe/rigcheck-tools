@@ -87,6 +87,11 @@ check("G6t 不再靠 g6 改写合并", 'g6t.startswith("FAIL") and g6 != "FAIL"'
 check("G6 可关（流水线提速）", '"deform-check"' in _src)
 
 
+# 作用域闸：gate 不能只看主骨架网格而静默漏掉未绑定件/其他骨架件
+check("GATE 作用域：未绑定进 FAIL 汇总", '("UNBOUND", "FAIL")' in _src)
+check("GATE 作用域：其他骨架进 FAIL 汇总", '("OTHER_ARMATURE", "FAIL")' in _src)
+check("GATE 作用域：报告带 scope 字段", '"scope": {"verdict": _scope_v' in _src)
+
 # ── G7 穿透（2026-12-07）：补 G6 的盲区「整件搬错」，但前提必须先查 ──
 _pu = (HERE / "penetration_util.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
 check("GATE_REV 升到 4（G8 真实动作参与度）", "GATE_REV = 4" in _src)

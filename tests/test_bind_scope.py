@@ -119,5 +119,14 @@ class TestScopeSummary(unittest.TestCase):
         self.assertEqual(got["other"], {"A2": ["hat"]})
 
 
+class TestScopeVerdict(unittest.TestCase):
+    def test_clean_scope_is_ok(self):
+        self.assertEqual(bsc.scope_verdict([], {}), "OK")
+
+    def test_unbound_or_other_arm_fails(self):
+        self.assertEqual(bsc.scope_verdict(["loose"], {}), "FAIL")
+        self.assertEqual(bsc.scope_verdict([], {"A2": ["hat"]}), "FAIL")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

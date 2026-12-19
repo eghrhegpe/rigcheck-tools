@@ -106,6 +106,11 @@ def mesh_scope(objs):
     return bound, unbound_meshes(objs)
 
 
+def scope_verdict(unbound, other):
+    """作用域闸门判词：主骨架之外还有未绑定件或其他骨架件 → FAIL。"""
+    return "FAIL" if unbound or other else "OK"
+
+
 def scope_summary(objs, arm=None, tie_break=None):
     """一次取齐某个主骨架的完整作用域：{arm, meshes, unbound, other}。
 

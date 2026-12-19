@@ -462,17 +462,9 @@ def _deform_names(arm):
 
 
 def _eval_pts(objs, dg):
-    out = []
-    for o in objs:
-        e = o.evaluated_get(dg)
-        me = e.to_mesh()
-        mw = np.array(e.matrix_world, dtype=float)
-        P = np.empty((len(me.vertices), 3), dtype=float)
-        me.vertices.foreach_get("co", P.ravel())
-        P = P @ mw[:3, :3].T + mw[:3, 3]
-        out.append(P)
-        e.to_mesh_clear()
-    return out
+    """求值后世界坐标（统一走 riglib.world_co，不再自抄 to_mesh/foreach_get）。"""
+    import riglib
+    return [riglib.world_co(o, dg) for o in objs]
 
 
 def own_clip_actions(actions, arm_name):
@@ -811,6 +803,7 @@ def main(argv=None) -> int:
     if not arms:
         print("GATE arm 找不到骨架")
         return 2
+    _objs = list(bpy.context.view_layer.objects)
     want = str(o.get("arm", ""))
     if want:
         arm = next((x for x in arms if x.name == want), None)
@@ -818,11 +811,11 @@ def main(argv=None) -> int:
             print("GATE arm 找不到骨架 %s（有：%s）" % (want, ", ".join(x.name for x in arms)))
             return 2
     else:
-        _objs = list(bpy.context.view_layer.objects)
         arm = bs.pick_primary_armature(_objs, tie_break=lambda x: len(_deform_names(x)))
         if arm is None:   # 没有任何绑定网格时仍先选骨架，下面走「没有网格」的明确拒跑
             arm = max(arms, key=lambda x: len(_deform_names(x)))
-    meshes = _meshes(arm)
+    _scope = bs.scope_summary(_objs, arm=arm)
+    meshes = _scope["meshes"]
     _bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
     if not meshes:
         print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
@@ -830,6 +823,15 @@ def main(argv=None) -> int:
         return 2
     deform = _deform_names(arm)
     total = sum(len(m.data.vertices) for m in meshes)
+    _scope_v = bs.scope_verdict(_scope["unbound"], _scope["other"])
+    print("GATE scope %s｜主骨架 %s 绑定件 %d｜未绑定 %d｜其他骨架 %d"
+          % (_scope_v, arm.name, len(meshes), len(_scope["unbound"]),
+             sum(len(v) for v in _scope["other"].values())))
+    if _scope["unbound"]:
+        print("GATE scope 未绑定网格：" + ", ".join(_scope["unbound"]))
+    if _scope["other"]:
+        print("GATE scope 其他骨架网格：" + "; ".join(
+            "%s(%s)" % (k, ",".join(v)) for k, v in _scope["other"].items()))
 
     # 形变模型自报（ADR §二十.11）：Rigify 的 DEF 骨大量带 8/10 段 B-Bone，顶点按参数落到
     # 某一段、拿到该段矩阵；相邻顶点跨段就是一次跳变。unicorn cloth_top 4.34× 的真因是它，
@@ -1472,9 +1474,15 @@ def main(argv=None) -> int:
                  ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
+    _scope_fail = []
+    if _scope["unbound"]:
+        _scope_fail.append(("UNBOUND", "FAIL"))
+    if _scope["other"]:
+        _scope_fail.append(("OTHER_ARMATURE", "FAIL"))
     _sum = gate_verdict_summary(
         (("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3), ("G6", g6), ("G6t", g6t),
-         ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)),
+         ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10))
+        + tuple(_scope_fail),
         (("G4", g4), ("G5", "WARN" if g5 else "OK"), ("G6", g6), ("G6t", g6t),
          ("G6r", g6r), ("G9", g9), ("G10", g10)))
     fail, warns = _sum["fail"], _sum["warns"]
@@ -1497,6 +1505,9 @@ def main(argv=None) -> int:
                               "min_move_mm": min_move, "min_moved_verts": min_verts,
                               "max_owner": max_owner,
                               "probe_deg": probe_deg},
+               "scope": {"verdict": _scope_v, "arm": arm.name, "meshes": len(meshes),
+                         "verts": total, "unbound": _scope["unbound"],
+                         "other_armatures": _scope["other"]},
                "g1": {"verdict": g1, "max_share": round(big / max(1, total), 4),
                       "parts": len(meshes), "verts": total},
                "g2": {"verdict": g2, "coverage": round(cov, 4), "worst": worst},
