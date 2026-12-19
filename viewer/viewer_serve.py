@@ -1979,7 +1979,7 @@ def _post_new_asset(h, req):
     fmt = (req.get("format") or "").strip()        # E7：导出格式（登记用）
     multi = bool(req.get("multi"))                 # E7：多服饰声明
     plan = (req.get("plan") or "").strip()         # E7：自由备注
-    argv = [PY, os.path.join(HERE, "new_asset.py"), name]
+    argv = [PY, os.path.join(HERE, "tools", "asset", "new_asset.py"), name]
     if series:
         argv += ["--series", series]
     if outfit:

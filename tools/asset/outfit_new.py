@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import read_json  # noqa: E402
 import slots as SLOTS  # noqa: E402
 import manifest as M  # noqa: E402

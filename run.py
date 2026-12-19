@@ -3729,13 +3729,13 @@ def _run_backup(dry: bool = False) -> int:
 
 def cmd_genintake(a) -> int:
     """生成批登记一次过（docs/705）：解包改名 → 逐件体检 → 两两Δ → 刷 status/变体页 → 出表。判据零新增，全走既有函数。"""
-    import genintake
+    from tools.asset import genintake
     return genintake.run(a)
 
 
 def cmd_refintake(a) -> int:
     """参考图入库收口（2026-12-18）：槽位冲突 + 服装归属双硬闸 → 落盘/拼图/读数。判据零新增。"""
-    import refintake
+    from tools.asset import refintake
     return refintake.run(a)
 
 
@@ -3909,7 +3909,7 @@ def cmd_intake(a) -> int:
 
 def cmd_newasset(a) -> int:
     """一键建资产脚手架（`142` E6）：按 138 槽位 + 124 命名规范 mkdir，说明.md 指 S0。"""
-    import new_asset
+    from tools.asset import new_asset
     argv = [a.name]
     for flag, key in (("--series", "series"), ("--outfit", "outfit"), ("--target", "target"),
                       ("--format", "fmt"), ("--source", "source"), ("--plan", "plan")):
@@ -3927,7 +3927,7 @@ def cmd_newasset(a) -> int:
 
 def cmd_outfit_new(a) -> int:
     """新增服装层脚手架（138 / S0 收件前）：建槽位 + 归位权威源立绘 + 登记 refs。"""
-    import outfit_new
+    from tools.asset import outfit_new
     argv = [a.asset, a.outfit]
     if a.art:
         argv += ["--art", a.art]

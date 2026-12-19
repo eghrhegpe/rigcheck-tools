@@ -25,6 +25,7 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, run_capture, write_json  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 
@@ -39,7 +40,7 @@ import time
 import zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 

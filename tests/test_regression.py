@@ -69,7 +69,7 @@ from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
 import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
-import genintake  # noqa: E402
+from tools.asset import genintake  # noqa: E402
 import toollint  # noqa: E402
 import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
 from infrastructure.docs import docs_lint  # noqa: E402

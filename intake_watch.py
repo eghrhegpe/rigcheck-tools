@@ -49,7 +49,7 @@ def analyze_zip(p):
     try:
         # 121 防骗名统一口径（705）：成员名走 genintake.decode_name 复原（GBK→正常），
         # 旧版裸 extractall 让乱码名照旧落盘，与 genintake 解包两套写法会漂移。
-        import genintake
+        from tools.asset import genintake
         with zipfile.ZipFile(p) as z:
             for info in z.infolist():
                 if info.is_dir():

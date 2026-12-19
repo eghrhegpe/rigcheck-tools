@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import outfit_new as on  # noqa: E402
+from tools.asset import outfit_new as on  # noqa: E402
 import manifest as M  # noqa: E402
 
 

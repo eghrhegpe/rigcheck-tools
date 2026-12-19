@@ -204,7 +204,6 @@ g1gate.py
 gate_cache.py
 gate_rc.py
 gen_into_outfit.py
-genintake.py
 glb/glb_anim_peek.py
 glb/glb_export.py
 glb/glb_gate.py
@@ -393,7 +392,6 @@ mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
 multipart_audit.py
 mutation.py
-new_asset.py
 normalize_asset_paths.py
 normalize_views.py
 normals_audit.py
@@ -401,7 +399,6 @@ obj_diff.py
 obj_facing.py
 obj_three.py
 orient_audit.py
-outfit_new.py
 palette_util.py
 part/part_adjudicate.py
 part/part_audit.py
@@ -498,7 +495,6 @@ ref_overlay.py
 ref_overlay_render.py
 ref_static_check.py
 refgraph.py
-refintake.py
 registry.py
 relocate_paths.py
 rename_ref_slots.py
@@ -821,7 +817,11 @@ tool_registry.py
 toollint.py
 tools/animation/bl_pose.py
 tools/animation/spring_add_thigh_colliders.py
+tools/asset/genintake.py
 tools/asset/manifest_check.py
+tools/asset/new_asset.py
+tools/asset/outfit_new.py
+tools/asset/refintake.py
 tools/body/breadth_ab.py
 tools/body/proportion_rings.py
 tools/body/ref_proportions.py

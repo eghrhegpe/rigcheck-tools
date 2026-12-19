@@ -27,6 +27,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
 
 import re
@@ -38,7 +39,7 @@ import riglib
 import slots
 ensure_utf8_stdio()
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
@@ -407,7 +408,7 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true",
                     help="覆盖已提交槽位（篡改已入库台账，需人工签收）")
     ap.add_argument("--accept-mismatch", action="store_true", help="放行疑似串槽（记录进读数）")
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent),
+    ap.add_argument("--root", default=str(ROOT),
                     help="资产根（默认工具仓上一级）")
     a = ap.parse_args(argv)
     return run(a)

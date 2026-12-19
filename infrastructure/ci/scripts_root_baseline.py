@@ -62,7 +62,6 @@ FROZEN = frozenset(
     "flowcheck",
     "gen3d_drive",
     "gen3d_fetch",
-    "genintake",
     "glb_anim_peek",
     "glb_gate",
     "glb_probe",
@@ -86,7 +85,6 @@ FROZEN = frozenset(
     "mesh_render",
     "response_core",        # 2026-12-07 本线新件：response_probe 的纯判据（无 bpy，单测钉住）
     "clip_util",            # 2026-12-07 本线新件：G8「动作存在性」判词（NO_MOTION/DEAD/SUSPECT）
-    "new_asset",
     "normalize_asset_paths",
     "obj_diff",
     "obj_facing",
