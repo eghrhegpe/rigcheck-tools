@@ -57,6 +57,16 @@ class ScanLineTest(unittest.TestCase):
                      "代码 `指针件` 是旧字段名"):
             self.assertEqual(term_lint.scan_line(line), [], line)
 
+    def test_bare_utilization_hits(self):
+        hits = term_lint.scan_line("这版利用率 76%，利用率再高也不选。")
+        self.assertEqual([h["rule"] for h in hits], ["utilization", "utilization"])
+
+    def test_qualified_utilization_passes(self):
+        for line in ("UV 利用率 76%", "UV利用率", "图集利用率 9.96%", "信息利用率账",
+                     "xatlas 利用率 0.871", "xatlas 自报利用率", "面板 Utilization 75.4%",
+                     "写成「利用率」是引用", "反引号里 `利用率` 是举例"):
+            self.assertEqual(term_lint.scan_line(line), [], line)
+
     def test_fenced_code_block_skipped(self):
         text = "正常。\n```json\n{\"name\": \"岛\"}\ncanonical\n```\n结束 UV 岛。\n"
         self.assertEqual([h for h in term_lint.scan_text(text)], [])

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""term_lint.py — 术语歧义 lint：裸「岛」/ 裸「canonical」只拦新增行（017 / 1069 的机检落地）。
+"""term_lint.py — 术语歧义 lint：裸「岛」/ 裸 canonical / 指针件 / 裸「利用率」只拦新增行（017 / 1069 的机检落地）。
 
 为什么存在：`docs/017-GLOSSARY.md` 定了规范词与别名映射，`docs/1069` 写了「壳 / UV 岛」
 的写作规则，但两张表都只是文档——新写的句子照样会把「UV 岛」写成裸「岛」、把
@@ -9,9 +9,13 @@
 本工具只做两条最高危、且能用上下文判定的规则：
 
   · 岛      → 写「UV 岛」（UV 单位）或「壳」（几何单位）；孤岛/半岛/岛屿等词与引号内引用除外
-  · canonical → 写「朝向轴合规」（facing_spec_ok）或「左右标注」（l_side）；
-                `canonical_facing` 等标识符不算
+  · canonical → 写「朝向轴合规」（facing_spec_ok）、「左右标注」（l_side）或「绕序归一」；
+                `canonical_facing` 等标识符不算（UV 层 canonical_* 是绕序归一，见 017 §七）
   · 指针件  → 写「交付指针」（asset.json 的 files.glb / files.blend）；旧别名（017 §一）
+  · 利用率  → 写「UV 利用率」/「图集利用率」/「面板 Utilization」/「xatlas 利用率」（017 §十二）
+
+为什么不拦 覆盖率 / 密度 / 合法（2026-12-19 实测）：它们跨义项太散（现役 51 / 69 / 61 处、
+37 / 30 / 26 个文件），限定词是开放集合，词形规则会成误报机；UV 指标口径由 uv_terms 别名表管。
 
 口径（学本项目既有棘轮，不做全仓一次性改写——历史文档 = 证据快照，017 用法明确不改）：
   · `--staged`         只判本次 staged 的 md `+` 行：有命中即报，rc=1
@@ -47,16 +51,21 @@ RULES = {
     },
     "canonical": {
         "label": "canonical",
-        "hint": "写「朝向轴合规」（facing_spec_ok）或「左右标注」（l_side）；裸 canonical 分不清两个正交量（017 §七）",
+        "hint": "写「朝向轴合规」（facing_spec_ok）、「左右标注」（l_side）或「绕序归一」；裸 canonical 分不清三个同名量（017 §七）",
     },
     "pointer_alias": {
         "label": "指针件",
         "hint": "写「交付指针」（asset.json 的 files.glb / files.blend）；指针件是旧别名（017 §一）",
     },
+    "utilization": {
+        "label": "利用率",
+        "hint": "写「UV 利用率」（打包/图集）或「面板 Utilization」/「xatlas 利用率」；裸「利用率」读不出是哪把尺子（017 §十二）",
+    },
 }
 
 # 岛 的合法复合词 / 已带限定写法（落在这些 span 内的「岛」不判）
 _ALLOW_ISLAND = re.compile(r"UV ?岛|孤岛|半岛|岛屿|岛链|岛国|岛民|海岛|冰岛|群岛|安全岛|人工岛")
+_ALLOW_UTILIZATION = re.compile(r"UV ?利用率|图集利用率|信息利用率|xatlas ?(?:自报)?利用率|面板 ?Utilization")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _CANONICAL = re.compile(r"(?<![A-Za-z0-9_])canonical(?![A-Za-z0-9_])")
 _POINTER_ALIAS = re.compile(r"指针件")
@@ -91,6 +100,11 @@ def scan_line(line: str) -> list[dict]:
         if _in_allow(m.start()) or _quoted(masked, m.start(), m.end()):
             continue
         hits.append({"rule": "island", "term": "岛", "col": m.start() + 1})
+    util_spans = [(m.start(), m.end()) for m in _ALLOW_UTILIZATION.finditer(masked)]
+    for m in re.finditer("利用率", masked):
+        if any(a <= m.start() < b for a, b in util_spans) or _quoted(masked, m.start(), m.end()):
+            continue
+        hits.append({"rule": "utilization", "term": "利用率", "col": m.start() + 1})
     for m in _CANONICAL.finditer(masked):
         if _quoted(masked, m.start(), m.end()):
             continue
@@ -236,7 +250,7 @@ def _write_baseline(root: Path) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="术语歧义 lint（裸「岛」/ 裸 canonical）")
+    ap = argparse.ArgumentParser(description="术语歧义 lint（裸「岛」/ 裸 canonical / 指针件 / 裸「利用率」）")
     ap.add_argument("root", nargs="?", default=".")
     ap.add_argument("--staged", action="store_true", help="只判本次 staged 的 md 新增行")
     ap.add_argument("--write-baseline", action="store_true", help="按当前全量重写基线")

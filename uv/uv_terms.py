@@ -105,7 +105,7 @@ METRICS = {
         formula="对 3D 绕序相对邻面反置的面（winding_reversed）把 UV 有向面积取负号（抵消 3D 绕序局部反置），"
                 "再计 signed area2 < −zero_tol 的面数",
         source="uv/uv_injectivity.py::audit_faces",
-        note="⚠ 同名异义：这里 canonical=3D 绕序归一（winding-normalized），不是 017 §七 的「朝向轴合规 / 左右标注」"),
+        note="⚠ 同名异义：这里的 `canonical` 前缀=3D 绕序归一（winding-normalized），不是 017 §七 的「朝向轴合规 / 左右标注」；§七 2026-12-19 已把本义登记为第三义「绕序归一」，写文档一律写「绕序归一」"),
     "overlap_pairs": dict(
         zh="重叠三角对数", unit="对", stage="any",
         formula="2D 正面积相交三角对（精确裁剪，非采样）",
@@ -456,7 +456,7 @@ def to_markdown():
     lines.append("| 别写 | 改写为 | 理由 |")
     lines.append("|---|---|---|")
     for a, (t, why) in ALIASES.items():
-        lines.append(f"| {_cell(a)} | `{t}` | {_cell(why)} |")
+        lines.append(f"| 「{_cell(a)}」 | `{t}` | {_cell(why)} |")
     return "\n".join(lines)
 
 
