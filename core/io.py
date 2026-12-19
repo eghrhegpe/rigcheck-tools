@@ -42,14 +42,25 @@ def load_rig(path, reset_actions=False, deselect=False):
     return meshes[0], arms[0]
 
 
-def load_rig_scope(path, mode="all_bound", arm=None, reset_actions=False, deselect=False):
+def load_rig_scope(path, mode="all_bound", arm=None, reset_actions=False, deselect=False,
+                   strict=False, allow_legacy_fallback=True):
     """导入 `path` 并返回角色级 MeshScope（默认全部绑定网格参与）。
 
-    返回 `(scope, armature)`；scope 提供 meshes / mesh_groups / parts / source_hash。
+    返回 `(scope, armature)`；scope 提供 meshes / mesh_groups / parts / source_hash / fingerprint。
+    `strict=True` 时若作用域退化，抛 RigScopeError（code 为 NO_BOUND_MESH / AMBIGUOUS_RIG /
+    EMPTY_SCOPE / LEGACY_FALLBACK）；`allow_legacy_fallback=True` 仅豁免 LEGACY_FALLBACK，
+    其余退化仍显式失败。兼容调用保持默认 strict=False。
     """
-    from core.mesh_scope import build_mesh_scope
+    from core.mesh_scope import build_mesh_scope, diagnose_scope, RigScopeError
     objs = _import_scene(path, reset_actions=reset_actions, deselect=deselect)
     scope = build_mesh_scope(objs, arm=arm, mode=mode)
+    issues = diagnose_scope(scope, objs)
+    scope.diagnostics = issues
+    if strict:
+        fatal = [i for i in issues
+                 if not (i["code"] == "LEGACY_FALLBACK" and allow_legacy_fallback)]
+        if fatal:
+            raise RigScopeError(fatal[0]["code"], issues)
     return scope, scope.armature
 
 

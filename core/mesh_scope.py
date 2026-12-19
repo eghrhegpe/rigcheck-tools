@@ -224,11 +224,177 @@ def _spatial_region(center_z, scope_bounds):
 
 
 def _mesh_fingerprint(name, points, profile):
-    # 口径统一走 paths_hash.bytes_digest（哈希只有一份实现，见 tests/test_sha256_unified.py）。
-    parts = [name, "|%d|%s|" % (len(points), profile["primary"])]
+    """几何指纹：名称 + 顶点数 + 世界坐标序列（不含权重/主导骨，分项正交）。"""
+    # 口径统一走 paths_hash.bytes_digest（哈希只有一份实现，见 tests/test_sha256_unified.py）
+    parts = [name, "|%d|" % len(points)]
     for p in points:
         parts.append("%.6f,%.6f,%.6f;" % (p[0], p[1], p[2]))
     return bytes_digest("".join(parts).encode("utf-8"))
+
+
+def _topology_digest(mesh):
+    """拓扑指纹：边与面顶点索引（与面/边列出顺序无关，只看实际连接）。"""
+    data = getattr(mesh, "data", None)
+    edges = []
+    for e in getattr(data, "edges", ()) or ():
+        try:
+            a, b = int(e.vertices[0]), int(e.vertices[1])
+        except Exception:
+            try:
+                a, b = int(e[0]), int(e[1])
+            except Exception:
+                continue
+        edges.append((min(a, b), max(a, b)))
+    edges = sorted(set(edges))
+    faces = []
+    for poly in getattr(data, "polygons", ()) or ():
+        vs = getattr(poly, "vertices", None)
+        if vs is None:
+            continue
+        try:
+            faces.append(tuple(int(i) for i in vs))
+        except Exception:
+            continue
+    faces = sorted(set(faces))
+    parts = ["E%d;" % len(edges)]
+    for a, b in edges:
+        parts.append("%d-%d;" % (a, b))
+    parts.append("F%d;" % len(faces))
+    for f in faces:
+        parts.append(",".join(str(i) for i in f) + ";")
+    return bytes_digest("".join(parts).encode("utf-8"))
+
+
+def _weights_digest(mesh):
+    """权重指纹：逐顶点归一化后的 (骨名, 权重) 列表；忽略组/顶点列出顺序。"""
+    gi = _vertex_groups(mesh)
+    verts = getattr(getattr(mesh, "data", None), "vertices", None) or ()
+    parts = ["V%d|" % len(verts)]
+    for v in verts:
+        rows = []
+        for g in getattr(v, "groups", ()) or ():
+            try:
+                wt = float(getattr(g, "weight", 0.0))
+            except Exception:
+                wt = 0.0
+            if wt <= 0.0:
+                continue
+            nm = gi.get(getattr(g, "group", None), str(getattr(g, "group", "")))
+            rows.append((nm, round(wt, 6)))
+        rows.sort(key=lambda kv: (kv[0], -kv[1]))
+        parts.append("|".join("%s:%.6f" % kv for kv in rows) + ";")
+    return bytes_digest("".join(parts).encode("utf-8"))
+
+
+def _skeleton_digest(arm):
+    """骨架指纹：骨名、父骨名与 rest head/tail（按骨名排序，顺序无关）。"""
+    bones = getattr(getattr(arm, "data", None), "bones", None) if arm is not None else None
+    rows = []
+    for b in bones or ():
+        if b is None:
+            continue
+        nm = _name(b)
+        if not nm:
+            continue
+        parent = getattr(b, "parent", None)
+        pnm = _name(parent) if parent is not None else ""
+        head = getattr(b, "head_local", None) or getattr(b, "head", None)
+        tail = getattr(b, "tail_local", None) or getattr(b, "tail", None)
+        def _xyz(v):
+            if v is None:
+                return (0.0, 0.0, 0.0)
+            return _coords3(v)
+        hx, hy, hz = _xyz(head); tx, ty, tz = _xyz(tail)
+        rows.append("%s|%s|%.6f,%.6f,%.6f|%.6f,%.6f,%.6f;" % (
+            nm, pnm, hx, hy, hz, tx, ty, tz))
+    parts = ["B%d|" % len(rows)]
+    parts.extend(sorted(rows))
+    return bytes_digest("".join(parts).encode("utf-8"))
+
+
+def _actions_digest():
+    """动作指纹：仅在 Blender 运行时且有 action 时计算；纯逻辑测试无 bpy 返回空串。"""
+    import sys as _sys
+    bpy = _sys.modules.get("bpy")
+    if bpy is None:
+        return ""
+    acts = list(getattr(getattr(bpy, "data", None), "actions", None) or [])
+    if not acts:
+        return ""
+    parts = []
+    for act in sorted(acts, key=_name):
+        parts.append("ACT:%s;" % _name(act))
+        try:
+            fr = act.frame_range
+            parts.append("range:%.4f,%.4f;" % (float(fr[0]), float(fr[1])))
+        except Exception:
+            pass
+        fcus = list(getattr(act, "fcurves", ()) or ())
+        for fcu in sorted(fcus, key=lambda f: (getattr(f, "data_path", ""), getattr(f, "array_index", 0))):
+            parts.append("%s[%s]:" % (getattr(fcu, "data_path", ""), getattr(fcu, "array_index", 0)))
+            for kp in getattr(fcu, "keyframe_points", ()) or ():
+                try:
+                    co = kp.co
+                    parts.append("%.4f,%.5f;" % (float(co[0]), float(co[1])))
+                except Exception:
+                    continue
+            parts.append(";")
+    return bytes_digest("".join(parts).encode("utf-8"))
+
+
+def _agg_digest(items):
+    parts = ["%s:%s;" % (name, digest) for name, digest in sorted(items)]
+    return bytes_digest("".join(parts).encode("utf-8"))
+
+
+class RigScopeError(RuntimeError):
+    """严格作用域加载失败：携带机器可读判词（NO_BOUND_MESH/AMBIGUOUS_RIG/EMPTY_SCOPE/LEGACY_FALLBACK）。"""
+
+    def __init__(self, code, issues):
+        self.code = code
+        self.issues = list(issues or [])
+        msg = "; ".join("%s: %s" % (i.get("code"), i.get("message")) for i in self.issues) or str(code)
+        super().__init__("[%s] %s" % (code, msg))
+
+
+def diagnose_scope(scope, scene_or_objs=None):
+    """显式列出作用域退化原因，不静默落回旧「首个网格/骨架」假设。
+
+    返回 [{"code": ..., "message": ...}]；正常单骨架全绑定返回 []。
+    """
+    if scene_or_objs is None:
+        objs = list(getattr(scope, "all_meshes", ()) or ())
+        if getattr(scope, "armature", None) is not None:
+            objs.append(scope.armature)
+    else:
+        objs = _object_list(scene_or_objs)
+    meshes = sorted((o for o in objs if getattr(o, "type", None) == "MESH" and not is_helper_mesh(o)), key=_name)
+    arms = sorted((o for o in objs if getattr(o, "type", None) == "ARMATURE"), key=_name)
+    issues = []
+    if not meshes:
+        issues.append({"code": "EMPTY_SCOPE", "message": "场景中没有可评估的 MESH"})
+        return issues
+    if not arms:
+        issues.append({"code": "NO_BOUND_MESH", "message": "有 MESH 但没有 ARMATURE，无法建立绑定作用域"})
+        return issues
+    bound_targets = {}
+    for m in meshes:
+        target = armature_target(m)
+        if target is not None:
+            bound_targets.setdefault(_name(target), []).append(_name(m))
+    if not scope.meshes:
+        if bound_targets:
+            issues.append({"code": "EMPTY_SCOPE", "message": "检测到绑定网格但当前选择模式未纳入任何网格"})
+        elif len(arms) > 1:
+            issues.append({"code": "AMBIGUOUS_RIG", "message": "存在多个骨架且没有绑定网格，无法唯一确定主骨架"})
+        else:
+            issues.append({"code": "LEGACY_FALLBACK",
+                           "message": "有 MESH 与 ARMATURE 但无 Armature modifier 绑定；旧 load_rig 将回退首个网格"})
+        return issues
+    if len(bound_targets) > 1:
+        issues.append({"code": "AMBIGUOUS_RIG",
+                       "message": "多个骨架各自绑定网格: %s" % ", ".join(sorted(bound_targets))})
+    return issues
 
 
 class MeshScope:
@@ -236,7 +402,7 @@ class MeshScope:
 
     def __init__(self, armature, mode, meshes, all_meshes, profiles, mesh_groups,
                  dominant_bones, vertex_counts, material_regions, bounds, source_hash,
-                 unbound=None, other_arm=None):
+                 unbound=None, other_arm=None, fingerprint=None):
         self.armature = armature
         self.mode = mode
         self.meshes = list(meshes)
@@ -247,6 +413,8 @@ class MeshScope:
         self.material_regions = dict(material_regions)
         self.bounds = bounds
         self.source_hash = source_hash
+        self.fingerprint = dict(fingerprint or {})
+        self.diagnostics = []
         self.unbound = list(unbound or [])
         self.other_arm = dict(other_arm or {})
         self._profiles = dict(profiles)
@@ -299,6 +467,8 @@ class MeshScope:
             "material_regions": {k: list(v) for k, v in sorted(self.material_regions.items())},
             "bounds": self.bounds,
             "source_hash": self.source_hash,
+            "fingerprint": dict(self.fingerprint),
+            "diagnostics": list(self.diagnostics),
             "unbound": list(self.unbound),
             "other_arm": {k: list(v) for k, v in self.other_arm.items()},
         }
@@ -342,7 +512,7 @@ def build_mesh_scope(scene_or_objs, arm=None, mode=MODE_ALL_BOUND, tie_break=Non
     # 只给 selected 生成部件/分组；all_bound 下小网格也一定保留
     profiles, mesh_groups, dominant_bones = {}, {}, {}
     material_regions, vertex_counts = {}, {}
-    hashes = []
+    hashes, topo_rows, weight_rows = [], [], []
     for m in selected_meshes:
         name = _name(m)
         p = mesh_profiles[name]
@@ -359,16 +529,36 @@ def build_mesh_scope(scene_or_objs, arm=None, mode=MODE_ALL_BOUND, tie_break=Non
         vertex_counts[name] = int(p["vertex_count"])
         material_regions[name] = list(p["materials"])
         hashes.append((name, _mesh_fingerprint(name, points_by_name[name], p["dom"])))
+        topo_rows.append((name, _topology_digest(m)))
+        weight_rows.append((name, _weights_digest(m)))
 
     for k in mesh_groups:
         mesh_groups[k].sort()
     mesh_groups = dict(sorted(mesh_groups.items()))
     selected_bounds = _union_bounds([profiles[_name(m)]["bounds"] for m in selected_meshes])
     if hashes:
-        blob = "".join("%s:%s;" % (name, digest) for name, digest in sorted(hashes))
-        source_hash = bytes_digest(blob.encode("utf-8"))
+        geometry_hash = _agg_digest(hashes)
+        topology_hash = _agg_digest(topo_rows)
+        weights_hash = _agg_digest(weight_rows)
+        skeleton_hash = _skeleton_digest(arm)
+        action_hash = _actions_digest()
+        fingerprint = {
+            "scope_hash": "",
+            "topology_hash": topology_hash,
+            "geometry_hash": geometry_hash,
+            "skeleton_hash": skeleton_hash,
+            "weights_hash": weights_hash,
+            "action_hash": action_hash,
+        }
+        parts = ["mode=%s|arm=%s|" % (mode, _name(arm) if arm is not None else "")]
+        for k in ("topology_hash", "geometry_hash", "skeleton_hash", "weights_hash", "action_hash"):
+            parts.append(k + "=" + fingerprint[k] + "|")
+        source_hash = bytes_digest("".join(parts).encode("utf-8"))
+        fingerprint["scope_hash"] = source_hash
     else:
         source_hash = ""
+        fingerprint = {"scope_hash": "", "topology_hash": "", "geometry_hash": "",
+                       "skeleton_hash": "", "weights_hash": "", "action_hash": ""}
 
     return MeshScope(
         armature=arm, mode=mode, meshes=selected_meshes, all_meshes=all_meshes,
@@ -377,4 +567,5 @@ def build_mesh_scope(scene_or_objs, arm=None, mode=MODE_ALL_BOUND, tie_break=Non
         bounds=selected_bounds, source_hash=source_hash,
         unbound=unbound_meshes(objs),
         other_arm=other_arm_meshes(objs, arm) if arm is not None else {},
+        fingerprint=fingerprint,
     )

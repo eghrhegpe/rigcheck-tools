@@ -31,8 +31,11 @@ from mathutils import Matrix, Quaternion, Vector
 from core.ik import aim, set_orientation  # noqa: E402
 from core.rig import dominants  # noqa: E402
 from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
+from core.deform_rollup import rollup_deformation  # noqa: E402  （global/part 拆分不变口径）
+from core.skirt_semantics import diagnose_skirt  # noqa: E402
 import anim_verdict  # noqa: E402
-from anim_ik_math import ankle_target, derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole / 踝轨迹单源）
+from anim_ik_math import (ankle_target, derive_pole, solve_knee, resolve_forward,  # noqa: E402
+                           horizontal_unit, collect_forward_candidates, knee_forward_offset)
 from anim_action_eval import measure_edge_metrics  # noqa: E402  （几何原始测量单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
@@ -102,7 +105,7 @@ def init_scene():
     """
     global SCOPE, arm, ob, me, REST, THIGH, SHIN, FOOT, HIP, ANK, L1, L2
     global FOOT_REST_Q, TOE, HAS_TOE, HEAD_NAME, TOE_REST_Q, POLE, MESH_INFOS, H, FOOT_Z
-    global SKIRT_PLAN, SKIRT_INFOS
+    global SKIRT_PLAN, SKIRT_INFOS, SKIRT_SEMANTICS, FWD, LAT, FWD3, LAT3, FORWARD_INFO
     SCOPE = _load_scope()
     arm = SCOPE.armature
     clear()
@@ -125,12 +128,61 @@ def init_scene():
     TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s in "LR"}
                   if HAS_TOE else {})
 
-    # 屈膝方向不写死坐标轴：脚趾朝哪边，膝盖就朝哪边（人形不变式）。
-    # 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
+    # 角色前向 / 屈膝 pole：多证据聚类（脚骨、脚趾骨、rest 膝平面），不把 +X 或单根脚骨当唯一真源。
+    _fd, _td, _kd = [], [], []
+    for _s in "LR":
+        _fd.append(("foot." + _s, np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])))
+        if TOE[_s] in REST:
+            _td.append(("toe." + _s, np.array(REST[TOE[_s]][1]) - np.array(REST[TOE[_s]][0])))
+        # rest 膝平面：膝相对髋-踝中点的前突；近伸直位退化（<20mm）不参与投票
+        _hh = np.array(REST[THIGH[_s]][0], dtype=float)
+        _kk = np.array(REST[SHIN[_s]][0], dtype=float)
+        _aa = np.array(REST[FOOT[_s]][0], dtype=float)
+        _kd.append(("knee_plane." + _s, _kk - 0.5 * (_hh + _aa)))
+    _cands = collect_forward_candidates(_fd, _td, _kd)
+    _fmode = os.environ.get("CLIP_FORWARD_MODE") or os.environ.get("CLIP_POLE_MODE", "auto")
+    _pmode = os.environ.get("CLIP_POLE_MODE") or _fmode
+    if _fmode == "x":
+        _fres = {"vector": (1.0, 0.0, 0.0), "source": "env_x", "confidence": 1.0,
+                 "conflicts": [c["source"] for c in _cands], "candidates": _cands}
+    elif _fmode == "foot":
+        _fc = [c for c in _cands if c["source"].startswith("foot.")]
+        _fres = resolve_forward(_fc, fallback=(1.0, 0.0, 0.0))
+        _fres["source"] = "env_foot:" + _fres["source"]
+    elif _fmode == "rest_knee":
+        _kc = [c for c in _cands if c["source"].startswith("knee_plane.")]
+        _fres = resolve_forward(_kc, fallback=(1.0, 0.0, 0.0))
+        _fres["source"] = "env_rest_knee:" + _fres["source"]
+    else:
+        _fres = resolve_forward(_cands, fallback=(1.0, 0.0, 0.0))
+        _fres["source"] = "auto:" + _fres["source"]
+    FORWARD_INFO = _fres
+    FWD = np.array([_fres["vector"][0], _fres["vector"][1]], dtype=np.float64)
+    _fn = float(np.linalg.norm(FWD)) or 1.0
+    FWD = FWD / _fn
+    LAT = np.array([-FWD[1], FWD[0]], dtype=np.float64)   # 与原 +X 前向时 +Y 侧向保持同手性
+    FWD3 = np.array([FWD[0], FWD[1], 0.0], dtype=np.float64)
+    LAT3 = np.array([LAT[0], LAT[1], 0.0], dtype=np.float64)
     POLE = {}
     for _s in "LR":
-        _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
-        POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _f), dtype=np.float64)
+        _foot_v = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
+        _hh = np.array(REST[THIGH[_s]][0], dtype=float)
+        _kk = np.array(REST[SHIN[_s]][0], dtype=float)
+        _aa = np.array(REST[FOOT[_s]][0], dtype=float)
+        _kv = _kk - 0.5 * (_hh + _aa)
+        if _pmode == "foot":
+            _pv = _foot_v
+        elif _pmode == "rest_knee":
+            _pv = _kv
+        elif _pmode == "x":
+            _pv = np.array([1.0, 0.0, 0.0])
+        elif _pmode == "back":
+            _pv = -FWD3
+        else:
+            _pv = np.array(_fres["vector"], dtype=np.float64)
+        POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _pv), dtype=np.float64)
+    print("FORWARD (%.3f,%.3f,0) source=%s conf=%.2f conflicts=%s" % (
+        FWD[0], FWD[1], _fres["source"], _fres["confidence"], _fres["conflicts"]))
     print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
 
     # ---------- 逐网格几何缓存（MeshScope all_bound；每件独立保留，不糊成一个全局数组） ----------
@@ -194,6 +246,15 @@ def init_scene():
                  if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
         _info["skirt"] = {"hem": _hem, "seam": _seam, "rest_len": {}}
     SKIRT_INFOS = [info for info in MESH_INFOS if info.get("skirt")]
+    _sk_meshes = []
+    for _info in MESH_INFOS:
+        _mats = [g.name for g in (getattr(_info["me"], "materials", None) or ()) if g is not None]
+        _bones = sorted({b for b in _info["dom"] if b})
+        _sk_meshes.append({"name": _info["name"], "materials": _mats, "bones": _bones})
+    _hem_counts = {_info["name"]: len(_info.get("skirt", {}).get("hem", ())) for _info in MESH_INFOS}
+    SKIRT_SEMANTICS = diagnose_skirt(
+        _sk_meshes, [pb.name for pb in arm.pose.bones], _hem_counts)
+    print("SKIRT_SEMANTICS " + json.dumps(SKIRT_SEMANTICS, ensure_ascii=False))
     print("SCOPE " + json.dumps(SCOPE.summary(), ensure_ascii=False))
     return SCOPE
 
@@ -217,34 +278,74 @@ def two_bone_ik(side, ankle_target):
         return False
     # 方向由脚骨推出（见 POLE）；CLIP_POLE=back 只用于对照实验复现反关节那版读数
     pole = POLE[side] * (-1.0 if os.environ.get("CLIP_POLE") == "back" else 1.0)
-    kt = solve_knee(hip, A, l1, l2, pole, reach_ratio=0.995)
-    if kt is None:
-        return False
-    knee = np.array(kt, dtype=np.float64)
-    aim(arm, THIGH[side], knee - hip)
-    aim(arm, SHIN[side], A - np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:]))
+    _ccd_fail = False
+    if os.environ.get("CLIP_SOLVER", "analytic") == "ccd":
+        # 同轨迹/同 pole 的 CCD 对照：先按 pole 给膝一个 25% 大腿长的前屈种子，
+        # 避免近伸直奇点；然后标准两骨 CCD（小腿对准踝 → 大腿把踝甩向目标）。
+        from mathutils import Matrix as _M, Vector as _V
+        H0_ = np.array(hip, dtype=float); K0_ = np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:])
+        _line = A - H0_; _u = _line / (np.linalg.norm(_line) or 1.0)
+        _p = np.array(pole, dtype=float)
+        _perp = _p - _u * np.dot(_p, _u)
+        if np.linalg.norm(_perp) < 1e-4:
+            _perp = np.array(FWD3, dtype=float)
+        _seed = _u + 0.25 * _perp / np.linalg.norm(_perp)
+        aim(arm, THIGH[side], _seed)
+        _ccd_iters = int(os.environ.get("CLIP_CCD_ITERS", "60"))
+        for _it in range(_ccd_iters):
+            bpy.context.view_layer.update()
+            _K = np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:])
+            aim(arm, SHIN[side], A - _K)
+            bpy.context.view_layer.update()
+            _H = np.array((arm.matrix_world @ arm.pose.bones[THIGH[side]].head)[:])
+            _F = np.array((arm.matrix_world @ arm.pose.bones[FOOT[side]].head)[:])
+            _cv, _tv = _V(_F - _H), _V(A - _H)
+            if _cv.length > 1e-9 and _tv.length > 1e-9:
+                _q = _cv.normalized().rotation_difference(_tv.normalized())
+                _Mth = arm.matrix_world @ arm.pose.bones[THIGH[side]].matrix
+                _R = _M.Translation(_V(_H)) @ _q.to_matrix().to_4x4() @ _M.Translation(-_V(_H))
+                arm.pose.bones[THIGH[side]].matrix = arm.matrix_world.inverted() @ (_R @ _Mth)
+                bpy.context.view_layer.update()
+                _K2 = np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:])
+                aim(arm, SHIN[side], A - _K2)
+        bpy.context.view_layer.update()
+        _Ferr = np.array((arm.matrix_world @ arm.pose.bones[FOOT[side]].head)[:])
+        _ccd_fail = float(np.linalg.norm(_Ferr - A)) > 0.003
+    else:
+        kt = solve_knee(hip, A, l1, l2, pole, reach_ratio=0.995)
+        if kt is None:
+            return False
+        knee = np.array(kt, dtype=np.float64)
+        aim(arm, THIGH[side], knee - hip)
+        aim(arm, SHIN[side], A - np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:]))
     set_orientation(arm, FOOT[side], FOOT_REST_Q[side])
-    # 反关节自检：膝必须落在髋-踝连线的前侧，否则算失败（读数不会报警，几何会）
+    # 反关节自检：膝相对髋-踝连线在角色前向的垂直偏移必须 > 0。
+    # 不能用「膝 - 髋踝中点」：当大腿/小腿不等长（lena 大腿 70mm、小腿 243mm）时，
+    # 沿腿轴的位移投影到前向会主导读数，正常前屈膝也会被误报成反关节。
     kn = np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:])
-    if (kn - 0.5 * (hip + A))[0] <= 0.0:
-        print(f"IK knee_behind {side}: fwd={((kn - 0.5*(hip+A))[0])*1000:+.1f}mm "
-              f"(脚骨可能反装：tail 在后跟，POLE 就跟着反了)")
+    _fwd_mm = knee_forward_offset(hip, kn, A, FWD3) * 1000.0
+    if _fwd_mm <= 0.0:
+        print(f"IK knee_behind {side}: fwd={_fwd_mm:+.1f}mm "
+              f"(pole 与角色前向冲突；CLIP_POLE_MODE/POLE 证据需检查)")
+        return False
+    if _ccd_fail:
         return False
     return True
 
 
 def ankle_traj(side, phase, stride, duty, lift, ground_z):
     """ground_z 传的是**踝点**的静息高度（不是鞋底），否则整条腿会往下沉 88mm。"""
-    """phase ∈ [0,1)。支撑相从 +stride/2 线性后滑到 −stride/2；摆动相抬弧前摆。"""
+    """phase ∈ [0,1)。沿角色前向 FWD：支撑相从 +stride/2 后滑到 −stride/2；摆动相抬弧前摆。"""
     if stride <= 1e-6:
         return None  # 原 `ANK[s] if False` 是死分支（s 未定义），pyflakes F821
     x, z, _planted = ankle_target(phase, stride, duty, lift, ground_z)
-    return np.array([x, ANK[side][1], z])
+    return np.array([ANK[side][0] + x * FWD[0], ANK[side][1] + x * FWD[1], z])
 
 
 def measure():
     deps = bpy.context.evaluated_depsgraph_get()
     mesh_metrics = {}
+    edge_samples = {}
     worst_candidates = []
     foot_pts = {"L": [], "R": []}
     for info in MESH_INFOS:
@@ -273,8 +374,10 @@ def measure():
                     ratio=round(float(ratio[ei]), 2), mesh=info["name"],
                     z=round(float(0.5 * (P[a][2] + P[b][2])), 3),
                     v=[dom[a] if a < len(dom) else "?", dom[b] if b < len(dom) else "?"]))
+            edge_samples[info["name"]] = {"stretch": ratio}
         else:
             mp99, msmax = 1.0, 1.0
+            edge_samples[info["name"]] = {"stretch": None}
         mesh_metrics[info["name"]] = dict(p99=round(mp99, 4), smax=round(msmax, 4),
                                           vertices=info["vertices"], part=info["part"])
         for s in "LR":
@@ -283,9 +386,15 @@ def measure():
                 foot_pts[s].append(P[ids])
     if not mesh_metrics:
         raise RuntimeError("anim_clip_suite.measure: MeshScope 为空")
-    # 角色级判据取「每网格 p99 的最大值」而不是把全部顶点/边糊在一起算全局 p95：
-    # 否则大身体网格会稀释小部件（发/配件）的严重拉伸。
-    p99 = max(v["p99"] for v in mesh_metrics.values())
+    # 正式判据走语义部件并集 p99 + global max（按材质拆件不变）；逐网格 p99 仅作定位/兼容。
+    deform = rollup_deformation(edge_samples,
+                                part_of={info["name"]: info["part"] for info in MESH_INFOS},
+                                stretch_threshold=2.0)
+    p99_part = deform["worst_part_p99"]
+    p99_global = deform["global_p99"]
+    p99_worst_mesh = max(v["p99"] for v in mesh_metrics.values())
+    exceedance_ratio = deform["exceedance_ratio"]
+    p99 = p99_part
     smax = max(v["smax"] for v in mesh_metrics.values())
     worst_candidates.sort(key=lambda x: -x["ratio"])
     worst = worst_candidates[:5]
@@ -303,11 +412,13 @@ def measure():
         hh = np.array((arm.matrix_world @ arm.pose.bones[THIGH[s_]].head)[:])
         kk = np.array((arm.matrix_world @ arm.pose.bones[SHIN[s_]].head)[:])
         aa = np.array((arm.matrix_world @ arm.pose.bones[FOOT[s_]].head)[:])
-        kf[s_] = float((kk - 0.5 * (hh + aa))[0])
+        kf[s_] = float(knee_forward_offset(hh, kk, aa, FWD3))
     hips = np.array((arm.matrix_world @ arm.pose.bones["DEF-hips"].head)[:])
     head = (np.array((arm.matrix_world @ arm.pose.bones[HEAD_NAME].head)[:])
             if HEAD_NAME else hips.copy())
-    return dict(head=head, p99=p99, smax=smax, meshes=mesh_metrics,
+    return dict(head=head, p99=p99, p99_part=p99_part, p99_global=p99_global,
+                p99_worst_mesh=p99_worst_mesh, exceedance_ratio=exceedance_ratio,
+                deform=deform, smax=smax, meshes=mesh_metrics,
                 fz=fz, ank=ank, knee=knee, hips=hips, knee_fwd=kf, worst=worst)
 
 
@@ -364,7 +475,8 @@ def apply_pose(t, cfg, stride, duty, lift):
     测和渲染必须走同一个函数——分开写的那版渲染里没有手臂和躯干，条图看着像僵尸。"""
     clear()
     if stride > 1e-6:
-        move_hips(0.0, cfg["sway"] * math.sin(2 * math.pi * t),
+        _sway = cfg["sway"] * math.sin(2 * math.pi * t)
+        move_hips(float(LAT[0] * _sway), float(LAT[1] * _sway),
                   -(cfg["crouch"] + cfg["bob"] * (0.5 - 0.5 * math.cos(4 * math.pi * t))))
     fails = 0
     for side, ph in (("L", t), ("R", (t + 0.5) % 1.0)):
@@ -376,8 +488,8 @@ def apply_pose(t, cfg, stride, duty, lift):
     sw = 20.0 if stride > 1e-6 else 2.0
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
-        lower = Matrix.Rotation(math.radians(-78.0 * sgn), 3, "X")
-        swing = Matrix.Rotation(math.radians(-sw * math.sin(2 * math.pi * (t + (0.0 if side == "L" else 0.5)))), 3, "Y")
+        lower = Matrix.Rotation(math.radians(-78.0 * sgn), 3, Vector(FWD3))
+        swing = Matrix.Rotation(math.radians(-sw * math.sin(2 * math.pi * (t + (0.0 if side == "L" else 0.5)))), 3, Vector(LAT3))
         R = (swing @ lower).to_4x4()
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
@@ -390,7 +502,7 @@ def apply_pose(t, cfg, stride, duty, lift):
     amp = 2.0 if stride > 1e-6 else 2.4
     for bone in ("DEF-spine", "DEF-chest"):
         pb = arm.pose.bones[bone]
-        R = Matrix.Rotation(math.radians(amp * math.sin(4 * math.pi * t)), 3, "Y").to_4x4()
+        R = Matrix.Rotation(math.radians(amp * math.sin(4 * math.pi * t)), 3, Vector(LAT3)).to_4x4()
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
@@ -409,7 +521,7 @@ def set_hips_yaw(deg):
 def set_foot_pose(side, yaw_deg, pitch_deg=0.0):
     """yaw 绕世界 Z、pitch 绕世界 Y（正值=抬脚跟，绕前掌把踝抬起来）。"""
     R = (Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
-         @ Matrix.Rotation(math.radians(pitch_deg), 4, "Y"))
+         @ Matrix.Rotation(math.radians(pitch_deg), 4, Vector(LAT3)))
     set_orientation(arm, FOOT[side], R.to_quaternion() @ FOOT_REST_Q[side])
 
 
@@ -487,7 +599,7 @@ def apply_pose_turn(t, cfg):
 
     def place(side, ball, phi, h):
         nonlocal fails
-        Ry = Matrix.Rotation(math.radians(phi), 3, "Y")
+        Ry = Matrix.Rotation(math.radians(phi), 3, Vector(LAT3))
         Rz = Matrix.Rotation(math.radians(yaw), 3, "Z")
         v0 = vL if side == "L" else vR
         v = Rz @ Ry @ Vector((float(v0[0]), float(v0[1]), float(v0[2])))
@@ -517,8 +629,8 @@ def apply_pose_turn(t, cfg):
 
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
-        R = (Matrix.Rotation(math.radians(-8.0 * math.sin(2 * math.pi * t)), 3, "Y")
-             @ Matrix.Rotation(math.radians(-72.0 * sgn), 3, "X")).to_4x4()
+        R = (Matrix.Rotation(math.radians(-8.0 * math.sin(2 * math.pi * t)), 3, Vector(LAT3))
+             @ Matrix.Rotation(math.radians(-72.0 * sgn), 3, Vector(FWD3))).to_4x4()
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
@@ -529,7 +641,7 @@ def apply_pose_turn(t, cfg):
 def tuck(side, thigh_deg, shin_deg):
     for nm, deg in ((THIGH[side], thigh_deg), (SHIN[side], shin_deg)):
         pb = arm.pose.bones[nm]
-        R = Matrix.Rotation(math.radians(deg), 3, "Y").to_4x4()
+        R = Matrix.Rotation(math.radians(deg), 3, Vector(LAT3)).to_4x4()
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
@@ -574,8 +686,8 @@ def apply_pose_jump(t, cfg):
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
         sw = 55.0 if airborne else 10.0
-        R = (Matrix.Rotation(math.radians(sw * (0.5 - t)), 3, "Y")
-             @ Matrix.Rotation(math.radians(-70.0 * sgn), 3, "X")).to_4x4()
+        R = (Matrix.Rotation(math.radians(sw * (0.5 - t)), 3, Vector(LAT3))
+             @ Matrix.Rotation(math.radians(-70.0 * sgn), 3, Vector(FWD3))).to_4x4()
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
@@ -687,14 +799,15 @@ def apply_pose_stance(t, cfg):
     fails = 0
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         tgt = rest_ankle_rot(side, 0.0).copy()
-        tgt[1] += sgn * cfg["spread"] * k
+        tgt[0] += LAT[0] * sgn * cfg["spread"] * k
+        tgt[1] += LAT[1] * sgn * cfg["spread"] * k
         if not two_bone_ik(side, Vector(tgt)):
             fails += 1
         set_foot_yaw(side, 0.0)
     for side, sgn in (("L", 1.0), ("R", -1.0)):        # 手臂放下（不然是 T-pose 僵尸手）
         pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
-        R = (Matrix.Rotation(math.radians(-6.0 * k), 3, "Y")
-             @ Matrix.Rotation(math.radians(-72.0 * sgn), 3, "X")).to_4x4()
+        R = (Matrix.Rotation(math.radians(-6.0 * k), 3, Vector(LAT3))
+             @ Matrix.Rotation(math.radians(-72.0 * sgn), 3, Vector(FWD3))).to_4x4()
         Mr = pb.bone.matrix_local.to_3x3().to_4x4()
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
@@ -749,34 +862,52 @@ def main(argv=None):
             fz = {s_: np.array([fr["fz"][s_] for fr in frames]) for s_ in "LR"}
             hips_z = np.array([fr["hips"][2] for fr in frames])
             p99 = np.array([fr["p99"] for fr in frames])
+            p99_global = np.array([fr.get("p99_global", fr["p99"]) for fr in frames])
+            p99_worst = np.array([fr.get("p99_worst_mesh", fr["p99"]) for fr in frames])
+            exc = np.array([fr.get("exceedance_ratio", 0.0) for fr in frames])
             smax = max(fr["smax"] for fr in frames)
             info = dict(frames=n, ik_fail=fails, smax=round(float(smax), 2),
                         p99=round(float(p99.max()), 3),
+                        p99_part=round(float(p99.max()), 3),
+                        p99_global=round(float(p99_global.max()), 3),
+                        p99_worst_mesh=round(float(p99_worst.max()), 3),
+                        exceedance_ratio=round(float(exc.max()), 5),
                         hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
                         foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
             if name == "skirt_swing":
-                hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
-                seam = np.array([fr["seam"] for fr in frames], dtype=float)
-                r0 = float(hem[0]) if len(hem) else 0.0
-                gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
-                info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
-                info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
-                info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
-                info["seam_max_mm"] = round(float(seam.max()), 2)
-                info["seam_mm"] = [round(float(x), 2) for x in seam]
-                info["seam_gate_mm"] = round(gate, 1)
-                # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
-                # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
-                info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
-                                           and info["seam_max_mm"] <= gate) else "GATE"
+                info["skirt_semantics"] = dict(SKIRT_SEMANTICS)
+                _sk_status = SKIRT_SEMANTICS["status"]
+                if _sk_status != "OK":
+                    info["hem_r_mm"] = []
+                    info["hem_closed_pct"] = None
+                    info["hem_overshoot_pct"] = None
+                    info["seam_max_mm"] = None
+                    info["seam_mm"] = []
+                    info["seam_gate_mm"] = round(GATE_HEIGHT_RATIO * float(H) * 1000.0, 1)
+                    info["verdict"] = _sk_status
+                else:
+                    hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
+                    seam = np.array([fr["seam"] for fr in frames], dtype=float)
+                    r0 = float(hem[0]) if len(hem) else 0.0
+                    gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
+                    info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
+                    info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
+                    info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
+                    info["seam_max_mm"] = round(float(seam.max()), 2)
+                    info["seam_mm"] = [round(float(x), 2) for x in seam]
+                    info["seam_gate_mm"] = round(gate, 1)
+                    # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
+                    # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
+                    info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
+                                               and info["seam_max_mm"] <= gate) else "GATE"
                 # 量具统一记录（2026-12-11 夜修）：接口从 `m.vertices[_vi[idx]]` 改成 `m.vertices[idx]`，
                 # 逐帧恒定 54.09 → 4.39mm，与独立探针（skirt_curl_num）逐帧一致（0/1.11/2.32/3.25/
                 # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
                 info["seam_caliber"] = "eval-mesh 顶点索引直取（与独立探针逐帧一致）"
             elif name == "stance":
                 ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
-                info["spread_end_mm"] = {s_: round(float(abs(ank[s_][-1, 1] - ANK[s_][1])) * 1000, 1) for s_ in "LR"}
-                info["max_spread_mm"] = {s_: round(float(np.abs(ank[s_][:, 1] - ANK[s_][1]).max()) * 1000, 1) for s_ in "LR"}
+                info["spread_end_mm"] = {s_: round(float(abs(np.dot(ank[s_][-1] - ANK[s_], LAT))) * 1000, 1) for s_ in "LR"}
+                info["max_spread_mm"] = {s_: round(float(np.abs((ank[s_] - ANK[s_]) @ LAT).max()) * 1000, 1) for s_ in "LR"}
                 info["knee_deg_max"] = {s_: round(float(max(fr["knee"][s_] for fr in frames)), 1) for s_ in "LR"}
                 info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
             elif name == "turn":
@@ -845,24 +976,25 @@ def main(argv=None):
             ph = (np.arange(n) / n + off) % 1.0
             sup = ph < duty
             stance_knee[side] = float(knee[side][sup].max()) if sup.any() else float("nan")
-            v_exp = -stride / (duty * n)               # 原地片：支撑脚应当匀速后滑
+            v_exp = -stride / (duty * n)               # 原地片：支撑脚应当沿前向匀速后滑
             worst = 0.0
             run = []
             for fi in range(n):
                 if sup[fi]:
                     run.append(fi)
                 elif run:
-                    xs = ank[side][run, 0]
+                    xs = ank[side][run, :2] @ FWD
                     if len(xs) > 1:
                         worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
                     run = []
             if run and len(run) > 1:
-                xs = ank[side][run, 0]
+                xs = ank[side][run, :2] @ FWD
                 worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
             slip[side] = worst
-        # 相位看踝的 x 轨迹（两脚应当反相），膝角只用来测 ROM
-        corr = float(np.corrcoef(ank["L"][:, 0], ank["R"][:, 0])[0, 1]) \
-            if ank["L"][:, 0].std() > 1e-6 else 0.0
+        # 相位看踝的前向投影轨迹（两脚应当反相），膝角只用来测 ROM
+        _ank_fwd = {s: ank[s][:, :2] @ FWD for s in "LR"}
+        corr = float(np.corrcoef(_ank_fwd["L"], _ank_fwd["R"])[0, 1]) \
+            if _ank_fwd["L"].std() > 1e-6 else 0.0
         corr_knee = float(np.corrcoef(knee["L"], knee["R"])[0, 1]) \
             if knee["L"].std() > 1e-6 and knee["R"].std() > 1e-6 else 0.0
         rom = {s: float(knee[s].max() - knee[s].min()) for s in "LR"}
@@ -890,7 +1022,12 @@ def main(argv=None):
                                   foot_maxz_mm={s: [round(float(fz[s].max() * 1000), 1)] for s in "LR"},
                                   slip_mm={s: (None if math.isnan(v) else round(v, 1)) for s, v in slip.items()},
                                   bob_mm=round(bob * 1000, 1), head_disp_mm=round(head_disp * 1000, 1), jerk_deg=round(jerk, 1),
-                                  gate_p99=round(float(p99.max()), 3), knee_fwd_min_mm=round(kfw * 1000, 1),
+                                  gate_p99=round(float(p99.max()), 3),
+                                  p99_part=round(float(p99.max()), 3),
+                                  p99_global=round(float(max(fr.get("p99_global", fr["p99"]) for fr in frames)), 3),
+                                  p99_worst_mesh=round(float(max(fr.get("p99_worst_mesh", fr["p99"]) for fr in frames)), 3),
+                                  exceedance_ratio=round(float(max(fr.get("exceedance_ratio", 0.0) for fr in frames)), 5),
+                                  knee_fwd_min_mm=round(kfw * 1000, 1),
                                   verdict=verdict, why=why,
                                   verdict_class=ev["verdict_class"], score=ev["score"],
                                   blocking=ev["failure_classes"], criteria_hash=ev["criteria_hash"],
