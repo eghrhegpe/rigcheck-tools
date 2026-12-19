@@ -37,6 +37,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from core.weight import group_name_map  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402
@@ -257,7 +258,7 @@ def main():
     axis = AXIS.get(str(o.get("axis", "X")).upper(), 0)
     res = int(o.get("res", 1024))  # 12-07 统一长边 1024
     pad = float(o.get("pad", 1.35))
-    outdir = o.get("outdir", "_rigcheck/reports")
+    outdir = o.get("outdir", str(reports_root()))
     tag = o.get("tag", bone_in.replace(".", ""))
     os.makedirs(outdir, exist_ok=True)
 
