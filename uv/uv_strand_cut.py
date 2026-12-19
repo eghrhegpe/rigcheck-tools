@@ -19,7 +19,23 @@ import uv_semantic_seam as seam
 from core.topo import lazy_union_find
 
 
-def longitudinal(points, faces, distance, growth, bias=1., crease=.0):
+AXES = {'x': 0, 'y': 1, 'z': 2}
+
+
+def axis_index(axis):
+    if isinstance(axis, str):
+        key = axis.lower()
+        if key not in AXES:
+            raise ValueError('axis must be x, y, or z')
+        return AXES[key]
+    value = int(axis)
+    if value not in AXES.values():
+        raise ValueError('axis must be 0, 1, or 2')
+    return value
+
+
+def longitudinal(points, faces, distance, growth, bias=1., crease=.0,
+                 axis=1, root_vertex=None):
     """Connect tips to a shared path, complete the cut graph via the dual tree and prune spurs."""
     edges, adjacent = metrics.build_edges(faces)
     if any(len(pair) > 2 for pair in adjacent):
@@ -39,7 +55,13 @@ def longitudinal(points, faces, distance, growth, bias=1., crease=.0):
         costs.append(cost)
         neighbors[left].append((right, index, cost))
         neighbors[right].append((left, index, cost))
-    root = int(np.argmax(points[:, 1]))
+    axis = axis_index(axis)
+    if root_vertex is None:
+        root = int(np.argmax(points[:, axis]))
+    else:
+        root = int(root_vertex)
+        if not 0 <= root < len(points):
+            raise ValueError('root_vertex outside selected strand')
     tips = {vertex for vertex, links in neighbors.items()
             if distance[vertex] > max(distance[other] for other, _, _ in links)}
     tips.add(root)
@@ -112,7 +134,7 @@ def longitudinal(points, faces, distance, growth, bias=1., crease=.0):
     return [tuple(map(int, edges[index])) for index in sorted(cuts) if len(adjacent[index]) == 2]
 
 
-def cluster(points, faces, triangles, growth, strength):
+def cluster(points, faces, triangles, growth, strength, span=None):
     """Merge adjacent faces by direction coherence per saved seam length, excluding overlaps."""
     edges, adjacent = metrics.build_edges(faces)
     graph = [defaultdict(float) for _ in faces]
@@ -150,7 +172,7 @@ def cluster(points, faces, triangles, growth, strength):
         for right in neighbors:
             if right > left:
                 push(left, right)
-    limit = np.ptp(points[:, 1]) / strength
+    limit = (np.ptp(points[:, 1]) if span is None else span) / strength
     while queue:
         cost, left, right, size_left, size_right = heapq.heappop(queue)
         if cost > limit:
@@ -211,28 +233,44 @@ def unfold(points, faces, cuts, blender, path):
     return triangles
 
 
-def generate(points, faces, blender, bias, crease, strength, directory, refine=False):
+def generate(points, faces, blender, bias, crease, strength, directory, refine=False,
+             axis=1, root_vertices=None, root_vertex=None, root_fraction=.12):
+    """Unwrap one strand. Axis and root seeds default to the original Y-up hair path."""
+    axis = axis_index(axis)
+    if not 0 < root_fraction < 1:
+        raise ValueError('root_fraction must be between 0 and 1')
     domain = np.arange(len(faces))
-    span = np.ptp(points[:, 1])
+    span = np.ptp(points[:, axis])
     if span <= 0:
-        raise ValueError('expected a vertical hair strand')
+        raise ValueError('selected strand has no span on its axis')
+    if root_vertices is not None:
+        root_vertices = sorted({int(value) for value in root_vertices})
+        if not root_vertices:
+            raise ValueError('root_vertices must not be empty')
     distance, growth, _, _, seeds = hair.direction.build_growth_field(
-        points, faces, domain, top_frac=.12 * span)
-    cuts = longitudinal(points, faces, distance, growth, bias, crease)
+        points, faces, domain, root_vertex_ids=root_vertices, axis=axis,
+        top_frac=root_fraction * span)
+    if root_vertex is None and root_vertices:
+        local = np.asarray(root_vertices, dtype=int)
+        center = points[local].mean(0)
+        root_vertex = int(local[np.argmin(np.linalg.norm(points[local] - center, axis=1))])
+    cuts = longitudinal(points, faces, distance, growth, bias, crease,
+                        axis=axis, root_vertex=root_vertex)
     triangles = unfold(points, faces, cuts, blender, directory / 'unwrapped.obj')
-    labels, extra = cluster(points, faces, triangles, growth, strength)
+    labels, extra = cluster(points, faces, triangles, growth, strength, span=span)
     if refine:
         edges, adjacent = metrics.build_edges(faces)
         borders = {tuple(edge) for edge, pair in zip(edges, adjacent)
                    if len(pair) == 2 and labels[pair[0]] != labels[pair[1]]}
         triangles = unfold(points, faces, sorted(set(cuts) | borders), blender, directory / 'refined.obj')
-        labels, additional = cluster(points, faces, triangles, growth, strength)
+        labels, additional = cluster(points, faces, triangles, growth, strength, span=span)
         extra += additional
     aligned, _ = align(points, faces, triangles, labels, growth)
     return aligned, growth, dict(seeds=len(seeds), guide_edges=len(cuts),
                                  guide_mm=1000 * sum(np.linalg.norm(points[left] - points[right])
                                                      for left, right in cuts),
-                                 extra_mm=1000 * extra)
+                                 extra_mm=1000 * extra, axis=axis,
+                                 root_fraction=root_fraction, root_seeds=len(seeds))
 
 
 def pack(points, faces, triangles, directory, blender):
@@ -266,12 +304,22 @@ def main():
     parser.add_argument('--crease', type=float, default=0.)
     parser.add_argument('--strength', type=float, default=16.)
     parser.add_argument('--refine', action='store_true', help='re-solve after separating overlaps and divergent branches')
+    parser.add_argument('--axis', choices=tuple(AXES), default='y',
+                        help='long axis of the selected part; default y')
+    parser.add_argument('--root-fraction', type=float, default=.12,
+                        help='root band as a fraction of the selected span; default 0.12')
+    parser.add_argument('--root-vertices', type=int, nargs='+',
+                        help='zero-based OBJ vertex indices used as root seeds')
+    parser.add_argument('--root-vertex', type=int,
+                        help='zero-based OBJ vertex index to anchor the cut tree')
     parser.add_argument('--blender', default=uv_regen.DEFAULT_BLENDER)
     args = parser.parse_args()
     if args.output.exists() or args.report.exists() or args.output.resolve() == args.report.resolve():
         parser.error('provide fresh, distinct output paths')
     if not np.isfinite([args.bias, args.crease, args.strength]).all() or min(args.bias, args.crease) < 0 or args.strength <= 0:
         parser.error('use nonnegative costs and positive strength')
+    if not 0 < args.root_fraction < 1:
+        parser.error('--root-fraction must be between 0 and 1')
     vertices, _, raw = uv_regen.read_obj(args.white)
     mesh = np.array([item[0] for item in raw], dtype=int) - 1
     if not mesh.size or mesh.min() < 0 or mesh.max() >= len(vertices):
@@ -280,10 +328,25 @@ def main():
     used, inverse = np.unique(mesh[subset], return_inverse=True)
     points = vertices[used]
     faces = inverse.reshape(-1, 3)
+    local_vertices = {int(vertex): index for index, vertex in enumerate(used)}
+    root_vertices = None
+    if args.root_vertices:
+        missing = [vertex for vertex in args.root_vertices if vertex not in local_vertices]
+        if missing:
+            parser.error('--root-vertices outside selected strand: %s' % missing[:5])
+        root_vertices = [local_vertices[vertex] for vertex in args.root_vertices]
+    root_vertex = None
+    if args.root_vertex is not None:
+        if args.root_vertex not in local_vertices:
+            parser.error('--root-vertex outside selected strand: %s' % args.root_vertex)
+        root_vertex = local_vertices[args.root_vertex]
     with tempfile.TemporaryDirectory(prefix='strand_cut_') as temporary:
         directory = Path(temporary)
         aligned, growth, plan = generate(points, faces, args.blender, args.bias, args.crease,
-                                         args.strength, directory, args.refine)
+                                         args.strength, directory, args.refine,
+                                         axis=AXES[args.axis], root_vertices=root_vertices,
+                                         root_vertex=root_vertex,
+                                         root_fraction=args.root_fraction)
         target, polygons = points, faces
         if args.atlas:
             saved, original, lookup, uv = metrics.load_obj(args.atlas)
