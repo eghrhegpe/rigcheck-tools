@@ -139,6 +139,7 @@ class TestIncrementalWeld(unittest.TestCase):
         r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
         self.assertEqual(r["status"], "WELDED", r["report"])
         self.assertGreater(r["report"]["rigid_prealign"]["accepted_alpha"], 0.0)
+        self.assertTrue(r["report"]["rigid_prealign"].get("preclosed"))
         self.assertLess(r["report"]["final_distortion"]["max"], 1.01)
         self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
 

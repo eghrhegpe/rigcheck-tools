@@ -406,6 +406,7 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
     返回新的 VT 副本。
     """
     uv = np.asarray(initial, float).copy()
+    fixed_uv = uv.copy()  # frozen 节点坐标常量（用于消元进 RHS）
     rest_uv = np.asarray(rest_uv, float)
     n_vt = len(uv)
     movable = sorted(set(int(v) for v in movable if 0 <= int(v) < n_vt))
@@ -474,8 +475,12 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
                 ii, jj = mov_pos.get(i), mov_pos.get(j)
                 if ii is not None:
                     rhs[ii] -= r
+                    if jj is None:
+                        rhs[ii] += fixed_uv[j]  # 冻结邻点消元：+u_j
                 if jj is not None:
                     rhs[jj] += r
+                    if ii is None:
+                        rhs[jj] += fixed_uv[i]  # 冻结邻点消元：+u_i
         # preserve 项
         if preserve > 0.0:
             for v in movable:
@@ -500,9 +505,13 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
             ia, ib = mov_pos.get(a), mov_pos.get(b)
             # 期望 u_a-u_b=d => 方程中 a 行 -w*d, b 行 +w*d
             if ia is not None:
-                rhs[ia] -= w * d
+                rhs[ia] += w * d
+                if ib is None:
+                    rhs[ia] += w * fixed_uv[b]  # u_a = u_b_frozen + d
             if ib is not None:
-                rhs[ib] += w * d
+                rhs[ib] -= w * d
+                if ia is None:
+                    rhs[ib] += w * fixed_uv[a]  # u_b = u_a_frozen - d
         A = sparse.coo_matrix((data, (rows, cols)), shape=(m, m)).tocsr()
         # 极小对角正则，避免无锚点平移零空间奇异
         A = A + sparse.eye(m, format="csr") * 1e-10
@@ -604,11 +613,17 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
     rest_dist = _distortion(orig, orig, tris)
     # 若切口两侧是被布局拉开的不同 UV 岛，先做刚体平移预对齐（不改局部形状、仍走合法性检查）
     work_uv, pre_info = rigid_prealign_uv(V, orig, F, FT, pairs, all_faces)
-    report["rigid_prealign"] = pre_info
     if pre_info.get("accepted_alpha", 0.0) > 0.0:
         work_uv = work_uv
     else:
         work_uv = orig.copy()
+    pre_gap_max = max(float(np.linalg.norm(work_uv[a] - work_uv[b])) for a, b in pairs)
+    pre_gap0_max = max(float(np.linalg.norm(orig[a] - orig[b])) for a, b in pairs)
+    # 刚体预对齐已把切缝压到数值零：直接进入精确合并复核，避免零间隙附近的数值抖动误判重叠
+    pre_closed = bool(pre_info.get("accepted_alpha", 0.0) > 0.0
+                      and pre_gap_max <= max(1e-9, 1e-5 * pre_gap0_max))
+    pre_info["preclosed"] = pre_closed
+    report["rigid_prealign"] = pre_info
 
     cur_rings = None if rings is None else max(1, int(rings))
     if max_rings is None:
@@ -648,7 +663,7 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
         accepted = []
         rejected = []
         expanded_needed = False
-        for strength in increments:
+        for strength in (() if pre_closed else increments):
             cand = solve_local_uv(cur_best, work_uv, F, FT, movable, pairs,
                                   seam_strength=float(strength),
                                   preserve=preserve, arap_weight=arap_weight,
@@ -679,7 +694,7 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
             if not step_ok:
                 rejected.append({"strength": float(strength), "code": step_code, "info": step_info})
         # accepted 内是否已把 seam 距离收够；如果全程无接受：
-        if not accepted:
+        if not accepted and not pre_closed:
             last_code = rejected[-1].get("code") if rejected else None
             if last_code in ("REJECT_OVERLAP", "REJECT_FLIP", "REJECT_DISTORTION"):
                 if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
