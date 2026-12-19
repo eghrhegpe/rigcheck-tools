@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 VIEWER = HERE / "defect_viewer"
 
 # 术语密度：这些词在注释里出现，读者要先学一套内部黑话才看得懂

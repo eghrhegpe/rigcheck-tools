@@ -259,6 +259,9 @@ def _script_refs(here: Path):
     _pd = here / "probes"
     if _pd.is_dir():
         _roots += sorted(_pd.glob("*.py"))
+    # manifest 声明的分层目录（infrastructure/…）：搬迁后的治理件同样会引用根级
+    # 公共层与彼此；漏扫会让「有引用」变成「未收编新增」或「生产扇入腰斩」。
+    _roots += registry.layered_script_paths(here)
     import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
     for p in _roots:
         if p.name == "__init__.py":
@@ -567,7 +570,7 @@ def _buckets(here: Path, scripts):
 
 def _index_repair(canonical: bool) -> str:
     if canonical:
-        return "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
+        return "在工具仓跑 python3 infrastructure/inventory/script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
     return "在主仓跑 python3 _rigcheck/run.py table --write 并提交更新后的索引"
 
 

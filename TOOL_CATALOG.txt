@@ -1,4 +1,4 @@
-# Generated: python script_inventory.py --write-catalog
+# Generated: python infrastructure/inventory/script_inventory.py --write-catalog
 action_gate.py
 action_probe.py
 add_island_bones.py
@@ -161,8 +161,6 @@ cloth_bake_layers.py
 cloth_bake_ssd.py
 cloth_sim.py
 code_index.py
-comment_audit.py
-comment_prune.py
 comment_prune_py.py
 compact_glb.py
 component_audit.py
@@ -203,7 +201,6 @@ dep_meta.py
 detach_hand.py
 devcheck.py
 dimension_check.py
-dir_hygiene.py
 discrim_power.py
 doc_scale.py
 docdup.py
@@ -215,8 +212,6 @@ dojo.py
 dojo_render.py
 dual_evidence_audit.py
 dup_gate.py
-dupe_audit.py
-dupfunc_scan.py
 e1_gate.py
 e1_synthetic_test.py
 edge_diag.py
@@ -383,6 +378,17 @@ img_probe.py
 import_smoke.py
 importability_audit.py
 influence_matrix.py
+infrastructure/ci/dir_hygiene.py
+infrastructure/ci/repo_hygiene.py
+infrastructure/inventory/script_audit.py
+infrastructure/inventory/script_inventory.py
+infrastructure/inventory/script_snapshot.py
+infrastructure/lint/comment_audit.py
+infrastructure/lint/comment_prune.py
+infrastructure/lint/dupe_audit.py
+infrastructure/lint/dupfunc_scan.py
+infrastructure/lint/samename_scan.py
+infrastructure/lint/style_census.py
 input_provenance.py
 inspect_koharu.py
 intake_watch.py
@@ -606,7 +612,6 @@ repack_export.py
 repack_scale_probe.py
 repair_router.py
 repair_run.py
-repo_hygiene.py
 reportlib.py
 reports_root_baseline.py
 repose.py
@@ -655,11 +660,7 @@ runtime_accept.py
 saliency.py
 salvage_triage.py
 samecheck.py
-samename_scan.py
 schema_constants.py
-script_audit.py
-script_inventory.py
-script_snapshot.py
 scripts_root_baseline.py
 seam/seam_audit.py
 seam/seam_band_probe.py
@@ -921,7 +922,6 @@ strain_scan.py
 stress_shot.py
 stretch_view.py
 stride_probe.py
-style_census.py
 subcommands.py
 suspect_render.py
 tab_insights_check.py

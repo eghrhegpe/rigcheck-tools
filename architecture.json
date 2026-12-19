@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "description": "工具仓分层契约：layers 中 scripts=true 的顶层目录按整棵子树进入 registry/toollint 的脚本口径（__init__.py 除外）。",
+  "layers": {
+    "infrastructure": {
+      "role": "infrastructure",
+      "scripts": true,
+      "subdirs": ["registry", "inventory", "lint", "docs", "reports", "ci"]
+    }
+  }
+}

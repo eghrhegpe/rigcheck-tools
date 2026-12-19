@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import dir_hygiene as DH  # noqa: E402
+from infrastructure.ci import dir_hygiene as DH  # noqa: E402
 
 
 class T(unittest.TestCase):

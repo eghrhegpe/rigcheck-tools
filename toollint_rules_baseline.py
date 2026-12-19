@@ -50,7 +50,7 @@ STOCK = {
         "ref_audit.py": 1,
         "ref_overlay.py": 1,
         "rename_ref_slots.py": 1,
-        "repo_hygiene.py": 1,
+        "infrastructure/ci/repo_hygiene.py": 1,
         "proc_io.py": 0,
         "rigcheck_util.py": 0,
         "run.py": 1,

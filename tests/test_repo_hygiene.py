@@ -21,15 +21,17 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import repo_hygiene as rp  # noqa: E402
+from infrastructure.ci import repo_hygiene as rp  # noqa: E402
 
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
        "GIT_COMMITTER_EMAIL": "t@t"}
 
 
 def _git(repo: Path, *args):
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
-                   env={**__import__("os").environ, **ENV})
+    # 钩子可能导出 GIT_DIR/GIT_INDEX_FILE；临时仓的 git 调用必须剥掉，否则会改到外层仓。
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("GIT_")}
+    env.update(ENV)
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
 
 
 class _Base(unittest.TestCase):

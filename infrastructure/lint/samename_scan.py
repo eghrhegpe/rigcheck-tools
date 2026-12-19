@@ -27,7 +27,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现

@@ -21,7 +21,7 @@ WIDE = os.environ.get("FUZZ_ALL") == "1"
 
 CANDIDATES = [
     "asset_index.py", "claim_ledger.py", "deform_ledger.py", "entry_check.py",
-    "script_inventory.py", "archive.py", "docs_lint.py", "toollint.py",
+    "infrastructure/inventory/script_inventory.py", "archive.py", "docs_lint.py", "toollint.py",
 ]
 
 HOSTILE_ARGS = [

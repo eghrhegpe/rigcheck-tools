@@ -462,7 +462,7 @@ def apply(T):
                    "穿模(TRANSVERSE)才 FAIL，重叠/扎边/接触归 WARN，退化面单列 DEGENERATE_GEOMETRY；"
                    "证据带 bary/line_len/via；报告候选总数/已测/未处理与穿透深度分位"}
 
-    T["dir_hygiene"] = {"file": "dir_hygiene.py", "runner": "py", "digest": None,
+    T["dir_hygiene"] = {"file": "infrastructure/ci/dir_hygiene.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "目录健康读数：平铺/目录数、单复数命名分裂、根目录 .py 三档存活"
                    "（import / 带引号引用 / 仅裸文本或完全无引用）——只给读数不动文件"}
@@ -505,7 +505,7 @@ def apply(T):
         "entry": None,
         "purpose": "下巴判据的真值误差普查（4 头型族 × 2 肤色世界，只读）"}
 
-    T["style_census"] = {"file": "style_census.py", "runner": "py", "digest": None,
+    T["style_census"] = {"file": "infrastructure/lint/style_census.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "优雅度普查（只读，不出判词）：文件/函数尺寸分布、嵌套与参数、近重复函数体、同名簇、import 期 I/O、魔数散布；--tree 可量外来仓"}
 
@@ -733,7 +733,7 @@ def apply(T):
                                 "entry": "raw",
                                 "purpose": "判据方向/灵敏度受控扰动标定：已知坏扰动下 worse 该不该亮、剂量是否单调"}
 
-    T["comment_audit"] = {"file": "comment_audit.py", "runner": "py", "digest": None,
+    T["comment_audit"] = {"file": "infrastructure/lint/comment_audit.py", "runner": "py", "digest": None,
                               "entry": "raw",
                               "purpose": "查看器注释体量体检：按文件量注释字数/均长/编号引用，给文本预算一个可复算的口径"}
 
@@ -741,7 +741,7 @@ def apply(T):
                                 "entry": "raw",
                                 "purpose": "Python 注释预算：docstring 只留第一句、整行 # 删掉（指令行保留），只动文本不动代码"}
 
-    T["comment_prune"] = {"file": "comment_prune.py", "runner": "py", "digest": None,
+    T["comment_prune"] = {"file": "infrastructure/lint/comment_prune.py", "runner": "py", "digest": None,
                               "entry": "raw",
                               "purpose": "注释压成「一节一句」：只动文本不动代码，按 spec 保留分节导读与少数硬约束"}
 
@@ -787,7 +787,7 @@ def apply(T):
                                    "entry": None,
                                    "purpose": "顶点组↔骨对账 + 孤儿组清理 + 形变骨口径影响数/权重和复检（XF_Tools merge 后清场，2026-12-09）"}
 
-    T["script_inventory"] = {"file": "script_inventory.py", "runner": "py",
+    T["script_inventory"] = {"file": "infrastructure/inventory/script_inventory.py", "runner": "py",
                                  "digest": ("INVENTORY|", "JSON|"),
                                  "entry": None,
                                  "purpose": "脚本治理三源对账：盘/registry/docs016 差集与状态分类，只读出 JSON/Markdown（2026-12-09）"}
@@ -1156,10 +1156,10 @@ def apply(T):
     T["anthropometry"] = {"file": "anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "未绑定源网格人体测量：头高/肩宽/裆高/膝/踝/臀腰围，对参考带只做 sanity 不入闸"}
 
-    T["script_audit"] = {"file": "script_audit.py", "runner": "python", "digest": None, "entry": "raw",
+    T["script_audit"] = {"file": "infrastructure/inventory/script_audit.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "工具仓现状盘点：脚本数/LOC、函数体哈希副本组、入口方言、台账覆盖；出 reports/script_unify.json"}
 
-    T["script_snapshot"] = {"file": "script_snapshot.py", "runner": "python", "digest": None, "entry": "raw",
+    T["script_snapshot"] = {"file": "infrastructure/inventory/script_snapshot.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "重构安全绳：7452 个函数体哈希 + 关键读数快照，--check 报 CHANGED/MISSING/READOUT 漂移"}
 
     T["hand_fit"] = {"file": "hand_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1221,10 +1221,10 @@ def apply(T):
         "digest": None, "entry": "retarget",
         "purpose": "权重改派：把被外链骨吃掉的权重按距离场收回指定骨链，质量守恒；扭骨默认不作目标（§二十.168）"}
 
-    T["dupfunc_scan"] = {"file": "dupfunc_scan.py", "runner": "python", "digest": None, "entry": "raw",
+    T["dupfunc_scan"] = {"file": "infrastructure/lint/dupfunc_scan.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "函数体级重复实现现算扫描（同名+归一化体哈希），对 core/riglib 已有同名函数标 HOISTED，只读"}
 
-    T["samename_scan"] = {"file": "samename_scan.py", "runner": "python", "digest": None, "entry": "raw",
+    T["samename_scan"] = {"file": "infrastructure/lint/samename_scan.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "同名函数分叉扫描：体近似但不同 → SPLIT，按改动行数分 LOGIC/COSMETIC/ENTRY，抓「一份修了另一份没跟上」，只读"}
 
     T["capability_scan"] = {"file": "capability_scan.py", "runner": "python", "digest": None, "entry": "raw",

@@ -34,8 +34,8 @@ REQUIRED = [
 PREPUSH_REQUIRED = [
     "toollint.py", "pkgcheck", "--tier fast",
     "geom_contract.py --check", "dep_contract.py --check",
-    "script_inventory.py --check-committed-catalog",
-    "dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
+    "infrastructure/inventory/script_inventory.py --check-committed-catalog",
+    "infrastructure/lint/dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
 ]
 
 fails = []

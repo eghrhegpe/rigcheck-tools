@@ -21,10 +21,10 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio   # Windows 控制台打印 →/× 会抛，统一兜底
-from comment_audit import comment_col   # 与体检同一实现（字符串感知的 // 起点）
+from infrastructure.lint.comment_audit import comment_col   # 与体检同一实现（字符串感知的 // 起点）
 
 KEEP_DIRECTIVE = re.compile(r"^\s*//\s*(eslint|@ts-|prettier|@type|#region|sourceMappingURL)")
 # 行尾注释里出现这些 = 过程史（日期/编号/docs/期号），按"文本预算"删掉

@@ -489,7 +489,7 @@ jobs:
         run: |
           set +e
           doc=$(ls main/docs/1204-*.md 2>/dev/null | head -1)
-          python main/_rigcheck/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
+          python main/_rigcheck/infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/uf.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done

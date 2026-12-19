@@ -1,7 +1,7 @@
 {
- "files": 582,
- "bytes": 6667089,
- "lines": 140895,
+ "files": 571,
+ "bytes": 6532298,
+ "lines": 137868,
  "history": [
   {
    "date": "2026-12-19",
@@ -9,6 +9,13 @@
    "bytes": 6667089,
    "lines": 140895,
    "reason": "初始基线：13 个等价性/策略探针迁入 probes/ 后冻结根目录代码体量，只减不增"
+  },
+  {
+   "files": 571,
+   "bytes": 6532298,
+   "lines": 137868,
+   "date": "2026-12-19",
+   "reason": "Phase 1: 11 个治理工具迁入 infrastructure/{lint,inventory,ci}，同步收紧根目录代码预算"
   }
  ]
 }

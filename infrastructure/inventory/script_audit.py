@@ -23,7 +23,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
@@ -41,7 +41,7 @@ def _git_ignored(paths):
     if not paths:
         return set()
     try:
-        p = run_capture(git_argv(os.path.dirname(os.path.abspath(__file__)), "check-ignore", "--stdin"), input="\n".join(paths), timeout=60)
+        p = run_capture(git_argv(ROOT, "check-ignore", "--stdin"), input="\n".join(paths), timeout=60)
         return {l.strip() for l in p.stdout.splitlines() if l.strip()}
     except Exception:
         return set()

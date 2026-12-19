@@ -28,7 +28,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
@@ -330,6 +330,6 @@ def main():
 
 if __name__ == "__main__":
     import os as _os
-    sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
     import gate_rc
     sys.exit(gate_rc.run_guarded(main))

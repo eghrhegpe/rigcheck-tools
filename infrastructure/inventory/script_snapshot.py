@@ -18,10 +18,10 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
-from script_audit import norm_body, walk, ROOT  # noqa: E402
+from infrastructure.inventory.script_audit import norm_body, walk, ROOT  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 SNAP = os.path.join(ROOT, "reports", "script_snapshot.json")

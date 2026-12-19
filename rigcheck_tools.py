@@ -1111,7 +1111,7 @@ TOOLS = {
         "what": "骨名归属判据：MMD 数字后缀指骨（人指１/親指０/手捩3）算本链、跨侧不算、足先EX 归脚",
     "purpose": "骨名归属判据（is_local / side_of / basename，纯 python）"},
     "dupe_audit": {
-        "file": "dupe_audit.py", "runner": "python", "digest": (),
+        "file": "infrastructure/lint/dupe_audit.py", "runner": "python", "digest": (),
         "doc": "docs/1022", "what": "重复窗口扫描：找出同一段逻辑抄了几份（按 长度×份数 排序，只报候选）",
     "purpose": "找「同一段逻辑抄了多份」的窗口（纯 python，不开 Blender）"},
     "mesh_tint": {
