@@ -146,6 +146,9 @@ class EnvAndLoops(unittest.TestCase):
     def test_env_missing_ignores_unrelated_missing_file(self):
         self.assertEqual(T._env_missing("FileNotFoundError: No such file or directory: '/tmp/x'"), "")
         self.assertIn("/.work/", T._env_missing("No such file or directory: '/a/.work/b.json'"))
+        # 只有主仓根裸 `/asset.json` 才算缺料；别的路径里同名文件不能误判
+        self.assertEqual(T._env_missing("PermissionError: [Errno 13] '/tmp/tmp123_kernels/asset.json'"), "")
+        self.assertIn("/asset.json", T._env_missing("FileNotFoundError: '/asset.json'"))
 
 
 class HelpText(unittest.TestCase):

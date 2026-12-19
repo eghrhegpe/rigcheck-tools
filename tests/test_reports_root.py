@@ -208,43 +208,80 @@ class T5_G2卡归属带出(unittest.TestCase):
 
 
 class T5_A档跨根读数一致(unittest.TestCase):
-    """docs/753：docs_lint/toollint/critique_log/magnitude 等换根后仍读同一份工具仓。"""
+    """docs/753：magnitude / critique_log / docgen 换根后仍读同一份工具仓。
+
+    自建最小三仓夹具，不依赖主仓里不进库的 asset.json/reports：
+    工具仓在 `<hub>/_rigcheck`，资产在 `rigcheck-assets`，账本在 `rigcheck-dist`。
+    """
 
     @classmethod
     def setUpClass(cls):
-        # 真树扫三遍很贵（selftest 从 72s 涨到 125s）：读数份数只随工具仓变，
-        # 各根共用一次扫描结果，其余测试用落点断言覆盖换根路径。
+        cls._td = tempfile.TemporaryDirectory()
+        cls.hub = Path(cls._td.name)
+        cls.tool = cls.hub / "_rigcheck"
+        cls.assets = cls.hub / "rigcheck-assets"
+        cls.dist = cls.hub / "rigcheck-dist"
+        asset = ASSET
+        cls.assets.mkdir(parents=True)
+        # 账本权威在成品区（auto_bind_root -> rigcheck-dist）
+        da = cls.dist / asset
+        da.mkdir(parents=True)
+        (da / "asset.json").write_text(json.dumps({
+            "asset": asset, "status": "S5",
+            "checks": {"deform_probe": {"over_total": 2, "peak_mm": 1.5,
+                                        "armature": "arm-test"}},
+            "geometry": {"triangles": 100},
+        }, ensure_ascii=False), encoding="utf-8")
+        # 形变读数落工具仓 reports，供 magnitude.collect 计 n_readings
+        rd = cls.tool / "reports" / "deform"
+        rd.mkdir(parents=True)
+        (rd / f"{asset}_probe.json").write_text(json.dumps({
+            "blend": f"{asset}/绑定成品/v1.blend", "armature": "arm-test",
+            "generated": "2026-12-01T00:00:00",
+            "all_poses": [{"max_mm": 1.2, "gt_edge": 1}],
+        }, ensure_ascii=False), encoding="utf-8")
+        # UV 普查读数落工具仓 reports/uv，供 docgen 渲染出真实数据行
+        ud = cls.tool / "reports" / "uv" / asset
+        ud.mkdir(parents=True)
+        (ud / "v1_uv.json").write_text(json.dumps({
+            "file": "v1.glb", "uv_islands_welded": 12,
+            "island_density": {"median": 800}, "rev": 1,
+            "materials": "body", "tex_desc": "2048", "vram_mb": 64,
+            "verdict_code": "OK",
+        }, ensure_ascii=False), encoding="utf-8")
         import magnitude
-        tool = rigcheck_util.REPO_ROOT
-        cls._mag_n = magnitude.collect(tool).get("n_readings")
+        cls._mag_n = magnitude.collect(cls.hub).get("n_readings")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._td.cleanup()
 
     def test_magnitude_read_count_stable_across_roots(self):
+        import magnitude
+        from unittest import mock
+        import paths_hash
         self.assertTrue(self._mag_n and self._mag_n > 0,
-                        f"主仓根应读到形变读数：{self._mag_n}")
-        # 三仓根下 reports 落点一致（单源），读数份数必然一致；用落点代替三次全树扫
-        tool = rigcheck_util.REPO_ROOT
-        for r in (tool, tool / "rigcheck-assets", tool / "rigcheck-dist"):
-            if not r.is_dir():
-                continue
-            self.assertEqual(rigcheck_util.reports_root(rigcheck_util.effective_tool_root(r)).resolve(),
-                             rigcheck_util.reports_root().resolve())
+                        f"合成工具仓应读到形变读数：{self._mag_n}")
+        with mock.patch.object(paths_hash, "REPO_ROOT", self.hub):
+            for r in (self.hub, self.assets, self.dist):
+                self.assertEqual(magnitude.collect(r).get("n_readings"), self._mag_n)
+                self.assertEqual(rigcheck_util.reports_root(rigcheck_util.effective_tool_root(r)).resolve(),
+                                 (self.tool / "reports").resolve())
 
     def test_critique_ledger_root_stable(self):
         import critique_log
-        tool = rigcheck_util.REPO_ROOT
-        want = rigcheck_util.reports_root() / "critique" / "ledger.json"
-        for r in (tool, tool / "rigcheck-assets", tool / "rigcheck-dist"):
-            if not r.is_dir():
-                continue
-            self.assertEqual(critique_log.ledger_path(r).resolve(), want.resolve())
+        from unittest import mock
+        import paths_hash
+        want = (self.tool / "reports" / "critique" / "ledger.json").resolve()
+        with mock.patch.object(paths_hash, "REPO_ROOT", self.hub):
+            for r in (self.hub, self.assets, self.dist):
+                self.assertEqual(critique_log.ledger_path(r).resolve(), want)
 
     def test_docgen_uv_census_renders_from_tool_root(self):
-        # 真调渲染函数一次（原资产根下读到 0 行）；换根一致性由落点断言覆盖，避免三次全树扫
         from infrastructure.docs import docgen
-        tool = rigcheck_util.REPO_ROOT
-        truth = docgen._truth(tool)
-        n_lines = len(docgen._render_uv_census(tool, truth).splitlines())
-        self.assertGreater(n_lines, 2, f"主仓根应渲染出 UV 表：{n_lines} 行")
+        truth = docgen._truth(self.hub)
+        n_lines = len(docgen._render_uv_census(self.hub, truth).splitlines())
+        self.assertGreater(n_lines, 2, f"合成工具仓应渲染出 UV 表：{n_lines} 行")
 
 
 if __name__ == "__main__":

@@ -267,7 +267,14 @@ def _env_missing(blob):
     # 不管它以什么句式出现（FileNotFoundError / ValueError / 自造消息都行）。
     for mark in ("reports/fixtures/", "rigcheck-assets/", "rigcheck-dist/", "/.work/",
                  "vendor/three", "/asset.json"):
-        if blob and mark in blob:
+        if not blob:
+            continue
+        if mark == "/asset.json":
+            # 只认主仓根的 `/asset.json`；不能把 `/tmp/xxx/asset.json` 这种别的路径误判成缺料
+            if re.search(r"(?<![A-Za-z0-9_./-])/asset\.json(?![A-Za-z0-9_./-])", blob):
+                return f"缺料：{mark}…（料不进库，docs/219）"
+            continue
+        if mark in blob:
             return f"缺料：{mark}…（料不进库，docs/219）"
     for m in _ENV_PATH_RE.finditer(blob or ""):
         p = m.group(1)

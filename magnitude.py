@@ -124,7 +124,10 @@ def collect(root: Path) -> dict:
                 continue
             if d.name in seen:
                 continue
-            aj = ledger_path(d, bind_root)
+            try:
+                aj = ledger_path(d, bind_root)
+            except OSError:
+                continue
             if not (aj and aj.is_file()):
                 continue
             seen.add(d.name)
