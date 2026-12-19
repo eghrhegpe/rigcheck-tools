@@ -167,6 +167,12 @@ def test_verdict_unbound_fails():
     assert "UNBOUND" in bad
 
 
+
+def test_verdict_other_armature_is_not_silently_ignored():
+    bad, _ = b.verdict(_st(), [], _worst(), None, {"near": []}, A,
+                       other={"A2": ["hat"]})
+    assert "OTHER_ARMATURE" in bad
+
 def test_semantic_cli_uses_parsed_kv_not_sys_argv():
     opt = b.semantic_cli_options({"semantic": "1", "rules": "r.json", "out": "o.json"})
     assert opt == {"requested": True, "rules": "r.json", "out": "o.json"}

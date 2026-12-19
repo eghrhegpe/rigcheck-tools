@@ -98,5 +98,26 @@ class TestPickTargets(unittest.TestCase):
         self.assertEqual(bsc.unbound_meshes(objs), ["loose"])
 
 
+class TestScopeSummary(unittest.TestCase):
+    def test_explicit_arm_summary_is_single_source(self):
+        a1, a2 = _Arm("A1"), _Arm("A2")
+        objs = [a1, a2, _bound("coat", 300, a1), _bound("hat", 20, a2),
+                _bound("WGT-x", 999, a1), _Mesh("loose", 10, [])]
+        got = bsc.scope_summary(objs, arm=a1)
+        self.assertIs(got["arm"], a1)
+        self.assertEqual([m.name for m in got["meshes"]], ["coat"])
+        self.assertEqual(got["unbound"], ["loose"])
+        self.assertEqual(got["other"], {"A2": ["hat"]})
+
+    def test_auto_summary_picks_primary_and_sorts_meshes(self):
+        a1, a2 = _Arm("A1"), _Arm("A2")
+        objs = [a1, a2, _bound("z_body", 200, a1), _bound("a_body", 200, a1),
+                _bound("hat", 99, a2)]
+        got = bsc.scope_summary(objs)
+        self.assertIs(got["arm"], a1)
+        self.assertEqual([m.name for m in got["meshes"]], ["a_body", "z_body"])
+        self.assertEqual(got["other"], {"A2": ["hat"]})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

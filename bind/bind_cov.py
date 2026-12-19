@@ -68,8 +68,9 @@ def main():
     o = parse_kv_argv()
     fname = (bpy.data.filepath or "").split("/")[-1]
     objs = list(bpy.data.objects)
-    arm, meshes = pick_targets(objs)
-    unbound = unbound_meshes(objs)
+    scope = bs.scope_summary(objs)
+    arm, meshes = scope["arm"], scope["meshes"]
+    unbound, other = scope["unbound"], scope["other"]
     if arm is None:
         out = dict(file=fname, arm=None,
                    gate={"verdict": "BIND_RISK", "hits": ["无绑定网格（Armature modifier 缺失）"]},
@@ -78,7 +79,6 @@ def main():
                    unbound_meshes=unbound, other_armatures={})
     else:
         res = cover(arm, meshes)
-        other = other_arm_meshes(objs, arm)
         extra = []
         if unbound:
             extra.append("未绑定网格（无 Armature modifier）：" + ", ".join(unbound))

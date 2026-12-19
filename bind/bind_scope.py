@@ -104,3 +104,19 @@ def mesh_scope(objs):
     """体检范围：(绑定网格对象列表, 未绑定网格名列表)。"""
     bound = [m for m, _ in bound_pairs(objs)]
     return bound, unbound_meshes(objs)
+
+
+def scope_summary(objs, arm=None, tie_break=None):
+    """一次取齐某个主骨架的完整作用域：{arm, meshes, unbound, other}。
+
+    arm 显式给出时按它收集（用于调用方已按 --arm 指定骨架的场景）；否则用
+    pick_targets 选主骨架。meshes 按名排序，保证各工具输出顺序一致。
+    """
+    if arm is None:
+        arm, meshes = pick_targets(objs, tie_break=tie_break)
+    else:
+        meshes = meshes_for_arm(objs, arm)
+    return {"arm": arm,
+            "meshes": sorted(meshes, key=lambda m: getattr(m, "name", "")),
+            "unbound": unbound_meshes(objs),
+            "other": other_arm_meshes(objs, arm) if arm is not None else {}}

@@ -200,11 +200,6 @@ def parse_defrig(spec):
     return out if set(out) == {"L", "R"} else None
 
 
-def _mesh_total(arm):
-    ms = bs.meshes_for_arm(bpy.context.view_layer.objects, arm)
-    return ms, sum(len(o.data.vertices) for o in ms)
-
-
 def _looks_split(meshes, total) -> bool:
     """最大件占不到 60% 顶点 → 已经不是整模（整模那件通常 90%+）。"""
     if not meshes:
@@ -270,13 +265,18 @@ def main(argv=None) -> int:
                                          for i in manifest["scope_issues"]),
               file=sys.stderr)
 
-    arm = bs.pick_primary_armature(bpy.context.view_layer.objects) or wr._pick_arm()
+    _objs = list(bpy.context.view_layer.objects)
+    arm = bs.pick_primary_armature(_objs) or wr._pick_arm()
     if arm is None:
         print("NO_ARMATURE")
         return _flow_exit(2, "input_error", "no-armature")
-    meshes, total = _mesh_total(arm)
+    _scope = bs.scope_summary(_objs, arm=arm)
+    meshes = _scope["meshes"]
+    total = sum(len(o.data.vertices) for o in meshes)
     manifest["input"] = {"meshes": len(meshes), "verts": total,
-                         "bones": len(arm.data.bones)}
+                         "bones": len(arm.data.bones),
+                         "unbound_meshes": _scope["unbound"],
+                         "other_armatures": _scope["other"]}
 
     # ── 段 1：拆件（可选跳过）──
     if o.get("skip-split"):
@@ -439,12 +439,13 @@ def main(argv=None) -> int:
     import bind_contract as bc, assetrules
     _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
     _th = (_rules or {}).get("thresholds") or {}
-    _rig = bs.pick_primary_armature(bpy.data.objects) or pick_largest_armature(default=None)
-    _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
-               and not bs.is_helper_mesh(x)]
+    _objs = list(bpy.data.objects)
+    _rig = bs.pick_primary_armature(_objs) or pick_largest_armature(default=None)
+    _scope = bs.scope_summary(_objs, arm=_rig)
+    _meshes = _scope["meshes"]
     _bone = o.get("contract-bone", "head")
     if _rig is not None and _bone in _rig.pose.bones:
-        _tol, _tol_src = bc.resolve_tol(_rules, _meshes)
+        _tol, _tol_src = bc.resolve_tol(_rules, _meshes, rig=_rig, objs=_objs)
         _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)),
                     tol_mm=_tol)
         contract_path = os.path.join(work, "03_contract.json")

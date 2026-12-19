@@ -391,10 +391,12 @@ def semantic_cli_options(o):
             "rules": o.get("rules"), "out": o.get("out")}
 
 
-def verdict(st, hits, worst, hair, cls, a, strict=False, unbound=None):
+def verdict(st, hits, worst, hair, cls, a, strict=False, unbound=None, other=None):
     bad, warn = [], []
     if unbound:
         bad.append("UNBOUND")
+    if other:
+        bad.append("OTHER_ARMATURE")
     if st["lt_090"] > a["sum"]:
         bad.append("WEIGHT_SUM")
     if hits:
@@ -507,16 +509,18 @@ def main(argv=None) -> int:
          "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
     _objects = list(bpy.context.view_layer.objects)
     # 主骨架口径与 cov/gate/views 统一：被绑定顶点最多的骨架；无绑定网格才回退旧选法
-    arm = bs.pick_primary_armature(_objects) or riglib.pick_armature() or wr._pick_arm()
     _all_meshes = [m for m in _objects if m.type == "MESH"]
-    _bound_names, unbound = audit_mesh_scope(_all_meshes)
-    _bound_set = set(_bound_names)
-    meshes = [m for m in _all_meshes if m.name in _bound_set]
+    arm = bs.pick_primary_armature(_all_meshes) or riglib.pick_armature() or wr._pick_arm()
+    _scope = bs.scope_summary(_all_meshes, arm=arm)
+    meshes, unbound, other = _scope["meshes"], _scope["unbound"], _scope["other"]
     if arm is None or not meshes:
         print("NO_ARMATURE_WITH_MESH")
         return 2
     if unbound:
         print("AUDIT 未绑定网格（无 Armature modifier）：" + ", ".join(unbound))
+    if other:
+        print("AUDIT 其他骨架网格未体检：" + "; ".join(
+            "%s(%s)" % (k, ",".join(v)) for k, v in other.items()))
     try:
         riglib.fk_mode(arm)
     except Exception as e:                     # 非 rigify 骨不需要切
@@ -593,7 +597,8 @@ def main(argv=None) -> int:
             print("VERDICT REFUSED 姿态表一根骨都对不上/全线空转，0.0mm 只是没动，不是没事")
             return 2
 
-    bad, warn = verdict(st, hits, worst, hair, cls, a, strict, unbound=unbound)
+    bad, warn = verdict(st, hits, worst, hair, cls, a, strict,
+                        unbound=unbound, other=other)
     if NOOP:
         warn.append("POSE_NOOP(%d/%d)" % (len({n[0] for n in NOOP}), len(TESTS)))
     if leaks["verts"] >= a["leak_min"]:
@@ -607,7 +612,7 @@ def main(argv=None) -> int:
            "pose_noop": [{"bone": n[0], "real": n[1], "move_mm": n[2]} for n in NOOP],
            "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
            "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
-           "unbound_meshes": unbound,
+           "unbound_meshes": unbound, "other_armatures": other,
            "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
     if o.get("out"):
         # 非有限 float（如退化短边 L0=0 的 stretch 比值 inf）→ null：严格 JSON 落盘不许炸

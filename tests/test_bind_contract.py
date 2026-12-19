@@ -7,7 +7,7 @@
     整批没有一条有效探针          → UNTESTED
     部分探针缺失（有 OK 也有 SKIP）→ PASS_WITH_LIMITS
 """
-import os, sys, unittest
+import contextlib, io, os, sys, types, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bind import bind_contract as bc
 
@@ -81,6 +81,38 @@ class TestConvergence(unittest.TestCase):
         self.assertEqual(cnt["covered"], 1)
         self.assertEqual(cnt["with_bone"], 3)
         self.assertEqual(cnt["skipped"], 3)
+
+
+class TestMeshScopeWarn(unittest.TestCase):
+    def test_warning_uses_shared_scope_and_reports_unbound_other(self):
+        arm1 = types.SimpleNamespace(name="A1", type="ARMATURE")
+        arm2 = types.SimpleNamespace(name="A2", type="ARMATURE")
+
+        def mesh(name, n, target=None):
+            mods = [] if target is None else [types.SimpleNamespace(type="ARMATURE", object=target)]
+            obj = types.SimpleNamespace(name=name, type="MESH", modifiers=mods)
+            if target is not None:
+                obj.target = target
+            return obj
+
+        coat = mesh("coat", 100, arm1)
+        helper = mesh("WGT-x", 50, arm1)
+        hat = mesh("hat", 20, arm2)
+        loose = mesh("loose", 10, None)
+        objs = [arm1, arm2, coat, helper, hat, loose]
+        old = bc.bpy
+        bc.bpy = types.SimpleNamespace(data=types.SimpleNamespace(objects=objs))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(buf):
+                bc.mesh_scope_warn(arm1, [coat])
+        finally:
+            bc.bpy = old
+        msg = buf.getvalue()
+        self.assertIn("A2", msg)
+        self.assertIn("loose", msg)
+        self.assertNotIn("WGT-x", msg)
+        self.assertNotIn("hat", msg.split("A2")[0])
 
 
 if __name__ == "__main__":

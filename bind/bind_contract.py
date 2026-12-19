@@ -59,22 +59,37 @@ def scene_height_mm(meshes):
 MAX_SCENE_MM = 3000.0          # 人形资产（1 unit = 1 m）的合理尺度上限
 
 
-def mesh_scope_warn(meshes):
-    """相对阈值的基准集合必须与场景里「真的绑了骨架的网格」一致；
-    两者不同源时告警，而不是静默用更小的集合算身高。"""
+def mesh_scope_warn(rig, meshes, objs=None):
+    """相对阈值的基准集合必须与共享作用域一致：主骨架绑定件、未绑定件、其他骨架件
+    三类差异都告警，而不是静默用更小/混入别的骨架的集合算身高。"""
     import sys as _s
+    if rig is None:
+        return
     try:
-        bound = {o.name for o in bpy.data.objects if o.type == "MESH"
-                 and any(m.type == "ARMATURE" for m in o.modifiers)}
+        all_objs = list(bpy.data.objects) if objs is None else list(objs)
     except Exception:
         return
+    scope = bs.scope_summary(all_objs, arm=rig)
     passed = {o.name for o in meshes}
-    if bound - passed:
-        print(f"[warn] tol 基准只用了 {sorted(passed)}；场景还有绑定件未纳入 "
-              f"{sorted(bound - passed)}（CLI --mesh 与内存集合不同源？）", file=_s.stderr)
+    expected = {o.name for o in scope["meshes"]}
+    parts = []
+    missing = sorted(expected - passed)
+    extra = sorted(passed - expected)
+    if missing:
+        parts.append(f"主骨架 {rig.name} 绑定件未纳入 {missing}")
+    if extra:
+        parts.append(f"非主骨架作用域网格被纳入 {extra}")
+    if scope["unbound"]:
+        parts.append(f"未绑定网格 {scope['unbound']}")
+    if scope["other"]:
+        parts.append("其他骨架网格 " + "; ".join(
+            "%s(%s)" % (k, ",".join(v)) for k, v in scope["other"].items()))
+    if parts:
+        print("[warn] tol 基准网格与场景作用域不一致：" + "；".join(parts),
+              file=_s.stderr)
 
 
-def resolve_tol(rules, meshes, abs_override=None):
+def resolve_tol(rules, meshes, abs_override=None, rig=None, objs=None):
     """绝对值优先 → 规则里的绝对 → 规则里的相对（×身高）/ 兜底 TOL_MM。
 
     相对口径的两道防呆：场景高度上限 + 网格集合同源告警。
@@ -85,7 +100,7 @@ def resolve_tol(rules, meshes, abs_override=None):
     if th.get("tol_mm") is not None:
         return float(th["tol_mm"]), "rules_abs"
     if th.get("rel_tol"):
-        mesh_scope_warn(meshes)
+        mesh_scope_warn(rig, meshes, objs=objs)
         h = scene_height_mm(meshes)
         if h > MAX_SCENE_MM:
             raise ValueError(f"场景 z 范围 {h:.0f}mm > {MAX_SCENE_MM:.0f}mm，"
@@ -345,12 +360,14 @@ def main(argv=None):
     deg = float(kv("--deg", 10.0))
     meshes_sel = kv("--mesh")
     do_coverage = "--coverage" in args
-    rig = bs.pick_primary_armature(bpy.data.objects) or pick_largest_armature()
-    meshes = [o for o in bpy.data.objects if o.type == 'MESH'
-              and not bs.is_helper_mesh(o)
-              and (not meshes_sel or o.name in meshes_sel.split(","))]
-    tol, _tol_src = resolve_tol(rules, meshes,
-                                float(kv("--tol-mm")) if "--tol-mm" in args else None)
+    objs = list(bpy.data.objects)
+    rig = bs.pick_primary_armature(objs) or pick_largest_armature()
+    scope = bs.scope_summary(objs, arm=rig)
+    meshes = [o for o in scope["meshes"]
+              if not meshes_sel or o.name in meshes_sel.split(",")]
+    tol, _tol_src = resolve_tol(
+        rules, meshes, float(kv("--tol-mm")) if "--tol-mm" in args else None,
+        rig=rig, objs=objs)
     _errs = assetrules.validate(rules, [b.name for b in rig.data.bones])
     if _errs:
         reportlib.emit("BIND_CONTRACT", {"verdict": "FAIL_BAD_RULES", "errors": _errs}, out)
