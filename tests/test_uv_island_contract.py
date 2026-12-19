@@ -186,15 +186,38 @@ def t_chart_shape_negative_obj_indices():
         assert abs(r["compactness_wmed"] - 0.785398) < 1e-3, r
 
 
+def t_island_stats_zero_area_has_no_ge_2pct_islands():
+    # 所有 UV 面积=0 时 total=0，旧判据 area >= 0.02*0 会把每个岛都算成「≥2% 大岛」
+    import json, subprocess, sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    with tempfile.TemporaryDirectory() as td:
+        obj = Path(td) / "zero_area.obj"
+        with open(obj, "w", encoding="utf-8") as fh:
+            fh.write("v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                     "vt 0 0\nvt 0 0\nvt 0 0\n"
+                     "f 1/1 2/2 3/3\n")
+        out = Path(td) / "out.json"
+        r = subprocess.run([sys.executable, str(root / "uv" / "uv_island_stats.py"),
+                            str(obj), "--json", str(out)],
+                           cwd=str(root), capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        d = json.loads(out.read_text(encoding="utf-8"))
+        assert d["uv_total_area"] == 0.0, d
+        assert d["islands_welded"] == 1, d
+        assert d["islands_ge_2pct"] == 0, d
+
+
 def main():
     for fn in (t_coincident_shells_overlap, t_mirror_and_uv_discontinuous_edge,
                t_vertex_touch_not_merged, t_pack_preserves_topo,
                t_peek_json_contract_fields, t_same_island_self_overlap,
                t_boundary_touch_not_overlap, t_chart_shape_skipped_face_keeps_pos_aligned,
-               t_chart_shape_negative_obj_indices):
+               t_chart_shape_negative_obj_indices,
+               t_island_stats_zero_area_has_no_ge_2pct_islands):
         fn()
         print("PASS %s" % fn.__name__)
-    print("9/9 PASS")
+    print("10/10 PASS")
     return 0
 
 

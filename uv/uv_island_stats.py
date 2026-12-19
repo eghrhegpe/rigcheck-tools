@@ -129,7 +129,7 @@ def main(argv=None):
     total = area.sum()
     top = {n: float(area[order[:n]].sum() / total) for n in (1, 5, 10, 20, 50, 100)} if total else \
         {n: 0.0 for n in (1, 5, 10, 20, 50, 100)}
-    big = int((area >= 0.02 * total).sum())          # ≥图集面积 2% 的岛
+    big = int((area >= 0.02 * total).sum()) if total > 0 else 0   # ≥图集面积 2% 的岛（全零面积时 0）
     sizes = np.sort(area[area > 0])[::-1]
 
     # ---- 唯一覆盖率（栅格化；唯一口径，重叠只算一次）----
