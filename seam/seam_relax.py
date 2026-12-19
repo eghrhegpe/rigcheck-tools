@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""seam_relax.py — 绑完自动定位并松弛接缝（把「人肉找最差边」变成流水线一步）
+"""seam_relax.py — 绑完自动定位并松弛装配接缝（把「人肉找最差边」变成流水线一步）
 
     python3 _rigcheck/seam_relax.py --blend x.blend --out x.relaxed.blend \
         --json reports/seam_relax.json [--sides L,R] [--base 40] \

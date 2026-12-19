@@ -169,7 +169,7 @@ print("SCALE %.3f mm/px（身高 %.1fmm / %dpx）" % (MMPX, (z1 - z0) * 1000.0, 
 
 
 def geom(ref_mask, cand_mask, tag):
-    """几何差落盘：mm²/块数/位置 + 红蓝叠图；只报数，不判好坏。"""
+    """几何差落盘：mm²/壳数/位置 + 红蓝叠图；只报数，不判好坏。"""
     g = S.geom_diff(ref_mask, cand_mask, max(MMPX, 1e-9), top_n=3)
     png = os.path.join(OUT, "geom_%s.png" % tag)
     S.save_rgb(S.overlay_diff(ref_mask, cand_mask), png)

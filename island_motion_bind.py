@@ -1,4 +1,4 @@
-"""island_motion_bind.py — 孤岛归属用「接缝处运动最小」定，不用距离
+"""island_motion_bind.py — 几何孤岛（壳）归属用「装配接缝处运动最小」定，不用距离
 
     blender -b asset.blend -P island_motion_bind.py -- --dry-run
     blender -b asset.blend -P island_motion_bind.py -- --out x-v2.blend [--step 5]

@@ -1,5 +1,5 @@
 # AI生成
-"""seam_slip.py — 第五项检测：接缝错位（边长增量看不见的那种坏）
+"""seam_slip.py — 第五项检测：装配接缝错位（不是 UV 接缝）（边长增量看不见的那种坏）
 
     blender -b x.blend -P seam_slip.py -- --out r.json [--deg 45] [--tol 0.006] [--bones a,b]
     blender -b --factory-startup -P seam_slip.py -- --glb x.glb --out r.json

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""normals_audit.py — 布片朝向体检：哪一片是「翻面」，哪一片是「重复」
+"""normals_audit.py — 布片朝向体检：哪一片是「网格翻面」，哪一片是「重复」
 
     blender -b asset.blend --python normals_audit.py -- [--out r.json] [--fix-flip out.blend] [--quiet]
 

@@ -1,5 +1,5 @@
 # AI生成
-"""defect_export.py — 把探针读数变成「哪里有问题」：最坏姿态重跑 → 超线边/接缝点坐标导出
+"""defect_export.py — 把探针读数变成「哪里有问题」：最坏姿态重跑 → 超线边/装配接缝点坐标导出
 
     # 形变模式（GLB 交付件，超线边 + 接缝 + 顶点热力）
     blender -b --python _rigcheck/defect_export.py -- --glb x.glb --probe probe.json --out _rigcheck/reports/defect/<资产>/defect_x.json

@@ -1,4 +1,4 @@
-"""add_island_bones.py — 给「与身体不相连的孤岛」补自己的骨链（P1 的未试路线）
+"""add_island_bones.py — 给「与身体不相连的几何孤岛（壳）」补自己的骨链（P1 的未试路线）
 
     blender -b asset.blend --python add_island_bones.py -- --out x-v3.blend [--segments 4] [--dry-run]
 

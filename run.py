@@ -6281,7 +6281,7 @@ def _parse_bind(sub, common):
     sk.add_argument("--out", default=None, help="单件输出路径（默认 reports/skel/<stem>.skel.json）")
     sk.set_defaults(func=cmd_skel)
 
-    rf = sub.add_parser("rigfit", help="绑前适配度预检：面数/面骨比/焊接/UV/翻面/材质，逐项判定+动作（OBJ 纯 Python，GLB 复用 glb_gate）",
+    rf = sub.add_parser("rigfit", help="绑前适配度预检：面数/面骨比/焊接/UV/网格翻面/材质，逐项判定+动作（OBJ 纯 Python，GLB 复用 glb_gate）",
                         parents=[common])
     rf.add_argument("path", help="生成件 .obj 或交付件 .glb")
     rf.add_argument("--bones", type=int, default=0,
