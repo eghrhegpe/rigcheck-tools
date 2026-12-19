@@ -3,7 +3,7 @@
 fast 段（默认跑，秒级）：静态断言 bind_flow 的挂载点仍是「拆件出口 → 01_parts」。
 blender 段（--blender）：真跑原始/清理后 blend，断言 rc 与点名。
 """
-import glob, json, os, re, subprocess, sys, argparse
+import glob, json, os, re, subprocess, sys, argparse, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -256,21 +256,25 @@ def t_raw_red():
 
 def t_clean_green():
     ensure_clean()
-    rc, out = run_contract(CLEAN, "zero_area,transforms,material",
-                           ("--baseline", "/tmp/gate_reg_base.json",
-                            "--json", "/tmp/gate_reg_manifest.json"))
-    assert rc == 0, f"清理后应 rc=0，实际 {rc}: {out[-500:]}"
-    assert "OK" in out or "WARN" in out
-    man = json.load(open("/tmp/gate_reg_manifest.json", encoding="utf-8"))
-    assert man.get("shell_def") == "face", f"manifest 口径漂移: {man.get('shell_def')}"
-    assert man.get("rc_class") == "ok", f"rc_class 异常: {man.get('rc_class')}"
+    # 每次用独立临时目录，别在共享 /tmp/gate_reg_* 上互相覆盖（并行会话会假红/读串）。
+    with tempfile.TemporaryDirectory(prefix="gate_reg_") as td:
+        base = os.path.join(td, "base.json")
+        man_path = os.path.join(td, "manifest.json")
+        rc, out = run_contract(CLEAN, "zero_area,transforms,material",
+                               ("--baseline", base, "--json", man_path))
+        assert rc == 0, f"清理后应 rc=0，实际 {rc}: {out[-500:]}"
+        assert "OK" in out or "WARN" in out
+        with open(man_path, encoding="utf-8") as f:
+            man = json.load(f)
+        assert man.get("shell_def") == "face", f"manifest 口径漂移: {man.get('shell_def')}"
+        assert man.get("rc_class") == "ok", f"rc_class 异常: {man.get('rc_class')}"
     return "清理后 46 件 rc=0，manifest shell_def=face"
 
 
 def t_crash_fail_closed():
     """脚本自身炸掉必须给非 0 且非 1 的码（97），绝不能被当成通过。"""
     src = open(os.path.join(ROOT, "_rigcheck/split/split_contract.py"), encoding="utf-8").read()
-    probe = os.path.join(ROOT, "_rigcheck/_probe_crash_sc.py")
+    probe = os.path.join(ROOT, "_rigcheck", f"_probe_crash_sc_{os.getpid()}.py")
     stub = "def main():\n    raise RuntimeError('probe crash')"
     open(probe, "w", encoding="utf-8").write(src.replace("def main():", stub, 1))
     try:

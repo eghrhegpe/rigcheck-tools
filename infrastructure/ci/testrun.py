@@ -376,6 +376,19 @@ def run_file(path, report):
                 return "SKIP"
             report.append({"file": path.name, "status": "FAIL", "n": n, "detail": det[:5]})
             return "FAIL"
+        if res.skipped:
+            # unittest 的 skipTest / skipUnless 以前被静默吞掉：res.failures/errors 都没有，
+            # 直接落进下面的 PASS——全跳过的文件也算绿。全部跳过按 ENV（没覆盖），
+            # 部分跳过仍 PASS 但把 skipped 留在报告里，汇总会点名。
+            _sk = [(str(t), str(why).strip().split("\n")[-1]) for t, why in res.skipped]
+            if len(_sk) >= res.testsRun:
+                why = "；".join(dict.fromkeys(w for _, w in _sk))[:200]
+                report.append({"file": path.name, "status": "ENV", "n": 0,
+                               "why": f"unittest 全部跳过：{why}"})
+                return "ENV"
+            report.append({"file": path.name, "status": "PASS", "n": n,
+                           "skipped": [f"{t}: {w}" for t, w in _sk][:5]})
+            return "PASS"
         report.append({"file": path.name, "status": "PASS", "n": n})
         return "PASS"
 
@@ -798,6 +811,10 @@ def main():
             by_why.setdefault((r.get("why") or "?").split("；")[0][:60], []).append(r["file"])
         for why, files in sorted(by_why.items()):
             print(f"ENV({why}) {len(files)} 个：{' '.join(sorted(files))}")
+    partial = [r for r in report if r.get("skipped")]
+    if partial:
+        print("部分跳过（仍 PASS，但含未跑用例）：" + "；".join(
+            f"{r['file']} {len(r['skipped'])} 条" for r in partial))
     budgeted = [r for r in report if r.get("why") == "budget"]
     if budgeted:
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")

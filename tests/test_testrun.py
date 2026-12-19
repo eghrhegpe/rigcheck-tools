@@ -78,6 +78,27 @@ class RunFileSemantics(unittest.TestCase):
     def test_module_level_is_inline_not_rerun(self):
         st, r = self._run(MOD_LEVEL)
         self.assertEqual(st, "PASS_INLINE")
+
+    def test_unittest_all_skipped_is_env_not_pass(self):
+        body = ("import unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_x(self):\n"
+                "        self.skipTest('缺 fixture，测试前提不成立')\n")
+        st, r = self._run(body)
+        self.assertEqual(st, "ENV")
+        self.assertIn("全部跳过", r.get("why", ""))
+
+    def test_unittest_partial_skip_keeps_pass_and_records_skipped(self):
+        body = ("import unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertTrue(True)\n"
+                "    def test_skip(self):\n"
+                "        self.skipTest('缺料')\n")
+        st, r = self._run(body)
+        self.assertEqual(st, "PASS")
+        self.assertEqual(r.get("n"), 2)
+        self.assertTrue(r.get("skipped"))
         self.assertGreater(r.get("n", 0), 0)
 
 

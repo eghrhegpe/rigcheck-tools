@@ -1153,8 +1153,10 @@ class TestDistributionPortability(unittest.TestCase):
                 return "复得"
             return "料"
 
-        ledger = json.loads((HERE / "reports" / "critique" / "ledger.json")
-                            .read_text(encoding="utf-8"))
+        ledger_path = HERE / "reports" / "critique" / "ledger.json"
+        if not ledger_path.is_file():
+            self.skipTest("缺 fixture，测试前提不成立：reports/critique/ledger.json")
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         counts = {"账": 0, "账仓": 0, "复得": 0, "料": 0, "判不了": 0}
         bare = []
         for r in ledger.get("rounds", []):
