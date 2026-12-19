@@ -16,8 +16,12 @@ def main(argv=None) -> int:
     tools = Path(__file__).resolve().parent.parent      # _rigcheck/
     run_py = tools / "run.py"
     if not run_py.is_file():
+        # This path runs before the normal CLI configures UTF-8 streams.
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
         print(f"× 找不到 run.py：{run_py}\n"
-              f"  这个入口只支持可编辑安装：pip install -e <仓库>/_rigcheck", file=sys.stderr)
+              f"  请在工具仓根目录执行可编辑安装。\n"
+              "  From the rigcheck-tools checkout, run pip install -e .", file=sys.stderr)
         return 2
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(

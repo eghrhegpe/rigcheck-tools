@@ -98,7 +98,7 @@ class TestVenvOptIn(unittest.TestCase):
 
 class TestCli(unittest.TestCase):
 
-    def _isolated_entry(self, with_checkout):
+    def _isolated_entry(self, with_checkout, *, gbk=False):
         # 只复制安装入口；故意不复制源码树中的 proc_io 等模块。
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -110,8 +110,12 @@ class TestCli(unittest.TestCase):
                 (tools / "run.py").write_text(
                     "import json, sys\nprint(json.dumps(sys.argv[1:]))\nraise SystemExit(1)\n",
                     encoding="utf-8")
+            cmd = [sys.executable, "-I"]
+            if gbk:
+                cmd += ["-c", "import runpy, sys; sys.stderr.reconfigure(encoding='gbk'); "
+                        "runpy.run_path(sys.argv[1], run_name='__main__')"]
             return subprocess.run(
-                [sys.executable, "-I", str(entry), "quickcheck", "model with spaces.glb"],
+                [*cmd, str(entry), "quickcheck", "model with spaces.glb"],
                 cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=30)
 
     def test_console_bootstrap_forwards_args_and_exit_code(self):
@@ -125,6 +129,12 @@ class TestCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("pip install -e", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_missing_checkout_emits_utf8_on_gbk_host(self):
+        r = self._isolated_entry(with_checkout=False, gbk=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("找不到 run.py", r.stderr)
+        self.assertIn("pip install -e .", r.stderr)
 
     def test_run_py_subcommand(self):
         r = subprocess.run([sys.executable, str(HERE / "run.py"), "pkgcheck"],
