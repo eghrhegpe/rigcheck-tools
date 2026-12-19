@@ -37,7 +37,8 @@ from core.strain_metrics import (batch_triangle_strain, cluster_strain_events,  
                                 filter_triangle_indices)
 import anim_verdict  # noqa: E402
 from anim_ik_math import (ankle_target, derive_pole, solve_knee, resolve_forward,  # noqa: E402
-                           horizontal_unit, collect_forward_candidates, knee_forward_offset)
+                           horizontal_unit, collect_forward_candidates, knee_forward_offset,
+                           lateral_spread_mm)
 from anim_action_eval import measure_edge_metrics  # noqa: E402  （几何原始测量单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
@@ -76,7 +77,8 @@ def _load_scope():
 # crouch 必须给：rest 腿几乎伸直（髋 0.50 → 踝 0.07 = 0.43，与腿长相等），
 # 不给屈膝余量时 IK 每一帧都够不到，脚只能原地不动（实测 ikfail=64/64）。
 CLIPS = {
-    "walk": dict(frames=32, stride=0.26, duty=0.62, lift=0.035, bob=0.014, sway=0.010, crouch=0.045),
+    # walk: 32 帧时单帧膝角跳变 14.9° (>12 JERK)；44 帧平滑到 9.8°，其余步态参数不变。
+    "walk": dict(frames=44, stride=0.26, duty=0.62, lift=0.035, bob=0.014, sway=0.010, crouch=0.045),
     "run": dict(frames=20, stride=0.44, duty=0.34, lift=0.090, bob=0.028, sway=0.012, crouch=0.070),
     "idle": dict(frames=96, stride=0.0, duty=0.62, lift=0.0, bob=0.004, sway=0.004, crouch=0.006),
     # 原地 180° 转向：两脚交替支撑，支撑脚踝点钉死在"落地那一刻的世界坐标"，
@@ -1065,9 +1067,13 @@ def main(argv=None):
                 # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
                 info["seam_caliber"] = "eval-mesh 顶点索引直取（与独立探针逐帧一致）"
             elif name == "stance":
-                ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
-                info["spread_end_mm"] = {s_: round(float(abs(np.dot(ank[s_][-1] - ANK[s_], LAT))) * 1000, 1) for s_ in "LR"}
-                info["max_spread_mm"] = {s_: round(float(np.abs((ank[s_] - ANK[s_]) @ LAT).max()) * 1000, 1) for s_ in "LR"}
+                # 水平侧向量 LAT 是 2D；踝点取世界坐标水平投影，rest 也先转到世界再比较。
+                # 统一走 anim_ik_math.lateral_spread_mm，避免 3D 点与 2D LAT 维度错配。
+                ank = {s_: np.array([fr["ank"][s_][:2] for fr in frames]) for s_ in "LR"}
+                rest_ank_w = {s_: np.array((arm.matrix_world @ Vector(ANK[s_]))[:2]) for s_ in "LR"}
+                spread = {s_: lateral_spread_mm(ank[s_], rest_ank_w[s_], LAT) for s_ in "LR"}
+                info["spread_end_mm"] = {s_: spread[s_][0] for s_ in "LR"}
+                info["max_spread_mm"] = {s_: spread[s_][1] for s_ in "LR"}
                 info["knee_deg_max"] = {s_: round(float(max(fr["knee"][s_] for fr in frames)), 1) for s_ in "LR"}
                 info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
             elif name == "turn":
