@@ -1,6 +1,6 @@
-"""binding_sanity.py — 权重到底是不是「就近分骨」：骨架几何 + 主导骨 vs 最近骨的对照表
+"""weight_binding_sanity.py — 权重到底是不是「就近分骨」：骨架几何 + 主导骨 vs 最近骨的对照表
 
-    blender -b asset.blend -P binding_sanity.py -- [--sample 30000]
+    blender -b asset.blend -P weight/weight_binding_sanity.py -- [--sample 30000]
 
 判断一个硬分段资产该怎么修，先要知道它是「就近分错了几处」还是「整体对不上」：
 如果绝大多数顶点的主导骨都不是空间上最近的骨，那任何「改几个点」的方案都只是补丁。
@@ -13,7 +13,7 @@ import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
-_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__))))
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）

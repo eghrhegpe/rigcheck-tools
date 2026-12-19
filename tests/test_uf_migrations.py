@@ -463,7 +463,7 @@ def test_bindlab_weld_shell_pipeline():
 
 def test_bindlab_source_guards():
     """bindlab 要 blender 才能 import：退一步钉源码，内联并查集不许回潮。"""
-    src = (HERE / "bindlab.py").read_text(encoding="utf-8")
+    src = (HERE / "bind" / "bind_lab.py").read_text(encoding="utf-8")
     assert "while par[x]" not in src
     assert "from core.topo import components as _components" in src
 

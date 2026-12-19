@@ -545,7 +545,7 @@ def apply(T):
         T[_k] = {"file": "probes/" + _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
                      "purpose": _v}
 
-    T["prebind_check"] = {"file": "prebind_check.py", "runner": "blender_script",
+    T["prebind_check"] = {"file": "bind/bind_prebind_check.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "绑前闸门：臂下垂角 + 手骨→腿骨距 → OK/WARN/FAIL（只读骨架，不看权重/网格；串权件上量网皮会被污染）"}
 

@@ -21,7 +21,7 @@ from mathutils import Matrix
 
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
-import bindlab  # noqa: E402
+from bind import bind_lab as bindlab  # noqa: E402
 from rigcheck_util import jsonl_line, parse_kv_argv  # noqa: E402
 
 o = parse_kv_argv()

@@ -1,6 +1,6 @@
-"""check_bind.py — 检查 .blend 里 mesh 与 armature 的真实绑定关系
+"""bind_check.py — 检查 .blend 里 mesh 与 armature 的真实绑定关系
 
-    blender -b asset.blend --python check_bind.py [-- --out bind.json]
+    blender -b asset.blend --python bind/bind_check.py [-- --out bind.json]
 
 只回答问题：这个网格到底会不会跟着骨架动？
 权重存在 ≠ 绑定成立。缺 Armature 修改器 / 修改器指向别的骨架 / 顶点组名对不上骨名，
@@ -10,7 +10,7 @@ R8-F2：`--out` 给出一份机器可读报告（{"records": [...]}），供 run
 人读文本照旧打印，但**不再是判据通道**——run.py deliver 拿不到 JSON 就按无读数退出（R31-F1）。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import json
 import sys

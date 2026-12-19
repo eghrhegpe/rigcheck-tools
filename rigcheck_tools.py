@@ -291,7 +291,7 @@ TOOLS = {
         "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
     },
     "check_bind": {
-        "file": "check_bind.py", "runner": "blender_file", "digest": None, "entry": "deliver",
+        "file": "bind/bind_check.py", "runner": "blender_file", "digest": None, "entry": "deliver",
         "purpose": "绑定体检：顶点组/权重覆盖/修改器（deliver 第 2 步）",
     },
     "probe_deform": {
@@ -428,7 +428,7 @@ TOOLS = {
         "doc": "001", "what": "每根骨实际占了哪块空间（顶点数 / 离骨轴距离 / 包围盒），改判权重前先看它",
     "purpose": "每根骨「实际占了哪块空间」：顶点数 + 包围盒(mm) + 离骨轴均值"},
     "binding_sanity": {
-        "file": "binding_sanity.py", "runner": "blender_file", "digest": ("主导骨 == 最近骨: ", "BONES (head"),
+        "file": "weight/weight_binding_sanity.py", "runner": "blender_file", "digest": ("主导骨 == 最近骨: ", "BONES (head"),
         "doc": "001", "what": "权重到底是不是「就近分骨」：主导骨 vs 空间最近骨对照表",
     "purpose": "权重到底是不是「就近分骨」：骨架几何 + 主导骨 vs 最近骨的对照表"},
     "component_audit": {

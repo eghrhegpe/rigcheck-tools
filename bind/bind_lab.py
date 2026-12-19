@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""bindlab.py — 受控绑定实验的共享层（唯一实现处，ctrl_bind / ik_shot / 门禁都从这里取）
+"""bind_lab.py — 受控绑定实验的共享层（唯一实现处，ctrl_bind / ik_shot / 门禁都从这里取）
 
 八个函数就是全部能力：
   load_skeleton        从已绑定 blend 取「真骨架 + 源网格」（按网格的 Armature 修改器认，不按骨数猜）
@@ -25,8 +25,9 @@ from mathutils import Vector
 # bootstrap 必须在**任何本地 import 之前**：原来这行写的是 `sys.path.insert(...)` 而本文件
 # 没 import sys/os（B4 注行时带进来的），import 即 NameError；把 NameError 修掉之后才露出
 # 第二层——`import wnorm` 在 path 落地之前，从非 _rigcheck cwd 起跑同样 ModuleNotFoundError。
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 import wnorm  # noqa: E402
 from core.weight import group_index_map  # noqa: E402

@@ -2,6 +2,9 @@
 """bind/ — 绑定工具链职责地图（2026-12-19 作用域口径收敛）。
 
 - bind_scope          统一「骨架 × 网格 × 辅助件」作用域选择（纯逻辑，无 bpy）
+- bind_lab            受控绑定实验共享层（导入/归一/heat/权重迁移/覆盖与 gate，bpy）
+- bind_check          交付体检：mesh ↔ armature 真实绑定关系（JSON records）
+- bind_prebind_check  绑前骨架闸门 CLI（只读骨架，OK/WARN/FAIL）
 - bind_cov            绑定覆盖风险闸：逐件未加权/瘦弱骨，PASS / BIND_RISK
 - bind_audit          绑定体检判词：权重和、串扰、拉伸、头发、leak、未绑定件
 - bind_gate           机器闸门 G1–G10（含 G6/G6t 形变探针与报告图）

@@ -21,7 +21,7 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-import bindlab  # noqa: E402
+from bind import bind_lab as bindlab  # noqa: E402
 from rigcheck_util import jsonl_line, parse_kv_argv  # noqa: E402
 
 o = parse_kv_argv()

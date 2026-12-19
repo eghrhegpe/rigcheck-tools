@@ -11,13 +11,15 @@ import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-try:                     # bindlab 顶层 import bmesh：无 bpy/bmesh 的机器用空实现顶替（下面每个用例都自己打桩）
-    import bindlab  # noqa: F401
+try:                     # bind_lab 顶层 import bmesh：无 bpy/bmesh 的机器用空实现顶替（下面每个用例都自己打桩）
+    from bind import bind_lab  # noqa: F401
 except ModuleNotFoundError:
-    _fake = types.ModuleType("bindlab")
+    _fake = types.ModuleType("bind.bind_lab")
     _fake.bone_coverage = lambda mesh, arm: {}
     _fake.gate = lambda cov: {"verdict": "PASS", "hits": []}
-    sys.modules["bindlab"] = _fake
+    sys.modules["bind.bind_lab"] = _fake
+    import bind as _bind_pkg
+    _bind_pkg.bind_lab = _fake
 from bind import bind_cov as bcv
 
 

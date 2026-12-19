@@ -141,7 +141,7 @@ class Stub:
                 "gates": [],
             }), encoding="utf-8")
             return _proc([], 0 if verdict == "SPLIT_PASS" else 1)
-        if script == "check_bind.py":
+        if script == "bind_check.py":
             if self.crash == "bind":
                 return _proc([], 2, "", "Traceback: simulated check_bind crash")
             if self.crash == "bind_norecords":
@@ -217,7 +217,7 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
     stub.run([sys.executable, "glb/glb_gate.py", str(a.glb), "--out", str(gate_rep), "--quiet"], "glb_gate")
     verdict, ok, bad = R.summarise_gate(gate_rep)
 
-    stub.in_blender(a.blend, "check_bind.py", ["--out", str(bind_rep)])
+    stub.in_blender(a.blend, "bind/bind_check.py", ["--out", str(bind_rep)])
     recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
     bind, _ = R.parse_bind_records(recs)   # records=[] → "-"（有值，但旧逻辑不因此中止）
 

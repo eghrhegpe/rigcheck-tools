@@ -1,15 +1,15 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-"""绑前闸门 CLI：给定骨架（.blend / .glb）报 OK / WARN / FAIL。
+"""bind_prebind_check.py — 绑前闸门 CLI：给定骨架（.blend / .glb）报 OK / WARN / FAIL。
 
 只读骨架，不读权重、不读网格——因为在已经串权的资产上"手皮/腿皮"的定义本身就是错的（批39）。
 退出码：0 全 OK/WARN，1 有 FAIL，2 没骨架可判。
 
 用法：
-  blender -b --factory-startup -P prebind_check.py -- <glb|blend ...> [--json out] [--strict]
+  blender -b --factory-startup -P bind/bind_prebind_check.py -- <glb|blend ...> [--json out] [--strict]
   --strict：WARN 也当失败（CI 里卡"必须复核"的件）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from core.cli import payload as _argv  # noqa: E402
 import json
 import os
 import sys

@@ -1891,7 +1891,7 @@ def cmd_prebind(a) -> int:
         argv += ["--json", a.json_out]
     if getattr(a, "strict", False):
         argv += ["--strict"]
-    p = run_blender("prebind_check.py", argv, label="prebind",
+    p = run_blender("bind/bind_prebind_check.py", argv, label="prebind",
                     keep=("PREBIND ", "RESULT "), verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 

@@ -52,7 +52,7 @@ scope_mode = A[A.index("--scope") + 1] if "--scope" in A else "auto"  # auto|she
 rdir = A[A.index("--render") + 1] if "--render" in A else None
 save = A[A.index("--save") + 1] if "--save" in A else None
 
-import bindlab  # noqa
+from bind import bind_lab as bindlab  # noqa
 from core.topo import components  # noqa
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 

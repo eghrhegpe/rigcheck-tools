@@ -48,7 +48,7 @@ FROZEN = {
     'pose_metrics.py': 1,
     'pose_pair_delta.py': 1,
     'pose_report.py': 1,
-    'prebind_check.py': 1,
+    'bind/bind_prebind_check.py': 1,
     'precommit_paths.py': 1,
     'preview_parts.py': 1,
     'ref_proportions.py': 1,

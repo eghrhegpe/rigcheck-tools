@@ -21,7 +21,7 @@ try:
 except ModuleNotFoundError:      # 纯逻辑可单测
     bpy = None
 
-import bindlab  # noqa: E402
+from bind import bind_lab as bindlab  # noqa: E402
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402

@@ -22,7 +22,7 @@ import toollint  # noqa: E402
 FIXED = (
     "bind_gate.py",            # out
     "body_adjust.py",          # _stretch
-    "bindlab.py",              # sys / os（bootstrap）
+    "bind/bind_lab.py",        # sys / os（bootstrap）
     "probes/probe_seg_dist_equiv.py",  # sys / os（bootstrap）
     "pmx_roundtrip.py",        # riglib
     "tripo_anim_apply.py",     # riglib
