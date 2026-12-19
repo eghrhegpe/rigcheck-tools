@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_criterion_probe.py — 判据方向标定台的自检 + 两条现状快照
+"""test_diagnostics/probes/criterion_probe.py — 判据方向标定台的自检 + 两条现状快照
 
 钉两件事：
   1) 台子本身能用：已知坏扰动下判据必须亮 worse、剂量阶梯必须单调（否则标定没意义）。

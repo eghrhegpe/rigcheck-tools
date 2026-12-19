@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 from core.mesh_io import load_glb_largest_geometry  # noqa: E402
-from rebake_probe import bake, fidelity  # noqa: E402
+from diagnostics.probes.rebake_probe import bake, fidelity  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 import viewing_conditions as vc  # noqa: E402
 from uv.uv_ledger_probe import util  # noqa: E402

@@ -19,8 +19,14 @@ confidence：low 表示「自有权重顶点来自多个件、且点云体积远
 - 只吃 rest pose：依赖约束（如 STRETCH_TO）在姿态下才暴露的问题，这里测不到。
 
 用法（blender 内）：
-    blender -b <blend> --python _rigcheck/fit_probe.py -- --out report.json [--far-mm 60]
+    blender -b <blend> --python _rigcheck/diagnostics/probes/fit_probe.py -- --out report.json [--far-mm 60]
 """
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import bpy
 import bmesh
 import json

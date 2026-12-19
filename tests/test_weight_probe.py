@@ -83,7 +83,7 @@ def main():
     rig = (Path(__file__).resolve().parent.parent / "riglib.py").read_text(encoding="utf-8")
     check("fk_mode 锁 IK_FK=1", 'pb["IK_FK"] = 1.0' in rig, True)
     check("fk_mode 补第二遍求值", rig.count("bpy.context.view_layer.update()") >= 2, True)
-    lp = (Path(__file__).resolve().parent.parent / "limb_probe.py").read_text(encoding="utf-8")
+    lp = (Path(__file__).resolve().parent.parent / "diagnostics/probes/limb_probe.py").read_text(encoding="utf-8")
     check("limb_probe 不再自带 IK_FK 循环", 'pb["IK_FK"] = 1.0' in lp, False)
     check("判定不看距离", "dist_p90_mm" in src and "if dist" not in src, True)
 

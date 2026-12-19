@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_bootstrap_assets.py — 无 asset.json 资产补档的回归（2026-12-03）。
+"""test_diagnostics/probes/bootstrap_assets.py — 无 asset.json 资产补档的回归（2026-12-03）。
 
 钉住四条：
 1. 阶段只从 `说明.md` 的「当前阶段」抄，抄不到就不补；
@@ -7,7 +7,7 @@
 3. 权威源立绘只有 1 张才登记 character_art，多张＝「还没选」，绝不替人选；
 4. `files.blend/glb` 不许凭空出现（S1 没有交付件）。
 
-跑法：python test_bootstrap_assets.py
+跑法：python test_diagnostics/probes/bootstrap_assets.py
 """
 from __future__ import annotations
 

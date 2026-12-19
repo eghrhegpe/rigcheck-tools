@@ -301,7 +301,7 @@ def main(argv=None) -> int:
         import viewing_conditions as vc
         ce = None
         if a.content:
-            import content_energy_probe as ce
+            from diagnostics.probes import content_energy_probe as ce
         print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
               f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}"
               + (f"{'DN/cm':>7}{'象限':>8}" if ce else ""))

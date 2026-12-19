@@ -1,5 +1,5 @@
 # AI生成
-"""repack_scale_probe.py — 同一资产在 1K/2K/4K 重打包：尺度、覆盖、密度会不会随档位漂
+"""diagnostics/probes/repack_scale_probe.py — 同一资产在 1K/2K/4K 重打包：尺度、覆盖、密度会不会随档位漂
 
 **为什么**：前一轮的「第三件样本」是等来的；这一轮是**造**的——档位是我定的，
 所以能把 1K/2K/4K 三档一次性都跑出来。三个问题一次回答：
@@ -14,9 +14,15 @@
    漂移大就是 "xatlas 按档位重排岛"（等于 §13.1 那个 423 的坏因）。
 
 用法：
-    python _rigcheck/repack_scale_probe.py --all --json-out /tmp/repack.json
+    python _rigcheck/diagnostics/probes/repack_scale_probe.py --all --json-out /tmp/repack.json
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse
 import json
 import sys

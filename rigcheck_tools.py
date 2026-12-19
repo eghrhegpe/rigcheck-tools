@@ -1127,7 +1127,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "部位探针纯函数唯一实现（不 import bpy，可单测）",
     "purpose": "部位探针的纯几何/纯命名函数（不依赖 bpy，可裸 python 单测）"},
     "limb_probe": {
-        "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词", "FACING", "NO_EFFECT", "NO_REGION_VERTEX", "USAGE"),
+        "file": "diagnostics/probes/limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词", "FACING", "NO_EFFECT", "NO_REGION_VERTEX", "USAGE"),
         "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
     "purpose": "单个肢体件特写探针：只动这根骨、只框这条腿、出「静息 | 摆后 | 差异」三联图"},
     "export_assert": {

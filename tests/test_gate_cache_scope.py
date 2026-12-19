@@ -180,7 +180,7 @@ class ScopeTableTest(unittest.TestCase):
     def test_reports_paths_cover_block_sources(self):
         """账仓窄化必须覆盖 docgen.SOURCES 里引用的每个 reports 路径，漏一个就是静默旧判词。"""
         import re
-        src = (Path(GC.HERE) / "docgen.py").read_text(encoding="utf-8")
+        src = (Path(GC.HERE) / "infrastructure" / "docs" / "docgen.py").read_text(encoding="utf-8")
         need = set(re.findall(r'"_rigcheck/reports/([A-Za-z0-9_\-./*]+)"', src))
         tops = {n.split("/")[0] for n in need if not n.endswith("*")} | \
                {n.split("/")[0] for n in need if n.endswith("*")}

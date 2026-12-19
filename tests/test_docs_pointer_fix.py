@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import docs_pointer_fix as D
+from infrastructure.docs import docs_pointer_fix as D
 
 
 class TableTest(unittest.TestCase):

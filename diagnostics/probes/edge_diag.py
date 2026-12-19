@@ -6,6 +6,12 @@
 一份按多边形环、一份先三角化，边集合就会分叉。这里只做**已焊后三角面**的分类，
 两个消费方各自负责把面/坐标转成 0-based 三角面。
 """
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from collections import defaultdict
 
 MIN_EDGE_M = 0.0005   # 0.5mm：更短的边投影后就是噪点，不画

@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from docs_lint import (scan_dead_evidence, scan_unsettled, DEAD_EVIDENCE_BASELINE,  # noqa: E402
+from infrastructure.docs.docs_lint import (scan_dead_evidence, scan_unsettled, DEAD_EVIDENCE_BASELINE,  # noqa: E402
                        walk_evidence)
 scan_all = scan_dead_evidence   # 对外兼容名（原本地实现 2026-12-12 搬进 docs_lint）
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402

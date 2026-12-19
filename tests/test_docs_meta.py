@@ -26,7 +26,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from infrastructure.docs import docs_meta  # noqa: E402
-import docgen         # noqa: E402
+from infrastructure.docs import docgen         # noqa: E402
 
 HEAD = """# 1005 · 某篇
 
@@ -156,7 +156,7 @@ class StructuredHeaders(unittest.TestCase):
         self.assertIn("证据", docs_meta.missing_keys(h))
 
     def test_bad_type_is_problem_but_legacy_still_passes(self):
-        import docs_lint
+        from infrastructure.docs import docs_lint
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             docs = root / "docs"

@@ -199,7 +199,7 @@ def tree_inventory(root, files, tools):
     import ast
     from collections import defaultdict
     from registry import script_file
-    from docgen import _cap_of
+    from infrastructure.docs.docgen import _cap_of
 
     modules = {}
     short = defaultdict(set)

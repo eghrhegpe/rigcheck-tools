@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """entry_check.py — 入口收敛守卫：AGENTS 只许是红线（docs/1020）
 
-    python _rigcheck/run.py entrycheck / python _rigcheck/entry_check.py [--selftest]
+    python _rigcheck/run.py entrycheck / python _rigcheck/infrastructure/docs/entry_check.py [--selftest]
 
 三层：skill=操作唯一事实源、docs=证据库、AGENTS=≤70 行红线。
 判据 E1–E23 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
@@ -14,7 +14,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parents[1]
+for _p in (str(_ROOT), str(_HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from core.fswalk import walk_md_files  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
 from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
@@ -125,7 +129,7 @@ def _tool_count() -> int | None:
     if env:
         return int(env)
     try:
-        cp = run_capture(git_argv(str(Path(__file__).resolve().parent), "ls-tree", "-r", "HEAD", "--name-only"), timeout=10)
+        cp = run_capture(git_argv(str(Path(__file__).resolve().parents[2]), "ls-tree", "-r", "HEAD", "--name-only"), timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp.returncode != 0:
@@ -428,7 +432,7 @@ def _selftest() -> int:
             if not want and got:
                 print(f"  [FAIL] {name}：应全绿，实际 {sorted(got)}")
                 return 1
-    codes = {r[0] for r in rows(Path(__file__).resolve().parents[1])}   # 覆盖率按仓库根算，与 cwd 无关
+    codes = {r[0] for r in rows(Path(__file__).resolve().parents[3])}   # 覆盖率按仓库根算，与 cwd 无关
     uncovered = sorted(codes - covered)
     print(f"  [{'OK' if not uncovered else 'FAIL'}] selftest：{len(_fixtures())} 例；"
           f"覆盖率 {len(codes & covered)}/{len(codes)} 码有红例" + (f"，缺：{uncovered}" if uncovered else ""))

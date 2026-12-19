@@ -33,10 +33,10 @@ STOCK = {
     # 只减不增：修好一处就从本表下调，同一文件变多即红。
     "silent-broad-except": {
         "rig/rig_add_island_bones.py": 1,
-        "bootstrap_assets.py": 1,
+        "diagnostics/probes/bootstrap_assets.py": 1,
         "cdp_harness.py": 1,
-        "docdup.py": 1,
-        "docgen.py": 1,
+        "infrastructure/docs/docdup.py": 1,
+        "infrastructure/docs/docgen.py": 1,
         "file_dedup.py": 1,
         "flowcheck.py": 1,
         "gen_into_outfit.py": 1,

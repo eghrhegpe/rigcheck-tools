@@ -19,7 +19,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import docgen  # noqa: E402
+from infrastructure.docs import docgen  # noqa: E402
 
 SKIP = {"_rigcheck", ".git", ".work"}
 
@@ -76,7 +76,7 @@ class MdCandidatesTest(unittest.TestCase):
         code = (
             "import sys, pathlib;"
             "sys.path.insert(0, %r);"
-            "import docgen;"
+            "from infrastructure.docs import docgen;"
             "got = docgen._md_candidates(pathlib.Path(%r), set(%r));"
             "print(len(got))" % (str(HERE.parent), str(self.repo), sorted(SKIP))
         )

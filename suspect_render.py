@@ -35,7 +35,7 @@ from matplotlib.collections import PolyCollection, LineCollection
 
 from part import part_peek as pp
 import rigcheck_util as ru
-import edge_diag
+from diagnostics.probes import edge_diag
 from rigcheck_util import write_json  # noqa: E402
 
 ru.ensure_utf8_stdio()

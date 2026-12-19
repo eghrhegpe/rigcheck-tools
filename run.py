@@ -74,7 +74,7 @@ from part.part_commands import (
     cmd_partmanifest,
 )
 from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
-from stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: F401  纯数据单源（2026-12-12，断 docs 3 元环）
+from infrastructure.docs.stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: F401  纯数据单源（2026-12-12，断 docs 3 元环）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
@@ -2923,7 +2923,7 @@ def cmd_docslint(a) -> int:
 
 
 def _docslint_body(a) -> int:
-    import docs_lint
+    from infrastructure.docs import docs_lint
     root = Path(a.path)
     if getattr(a, "fix", False):
         n = docs_lint.fix_links(root / "docs")
@@ -3013,7 +3013,7 @@ def cmd_docdup(a) -> int:
     手抄数字会漂。真正值得报的不是阶段指针样板（AGENTS 本来就要求手写固定格式），
     而是一个编号文档几乎整个被另一个复制——独立复现记录不算（AGENTS 鼓励，
     400↔600 那对 containment 才 5%，默认阈值 40% 不命中）。"""
-    import docdup
+    from infrastructure.docs import docdup
     root = Path(a.path).resolve()
     problems, infos = docdup.lint(root, include_notes=a.include_notes,
                                   contain_pct=a.contain_pct, min_sent=a.min_sent)
@@ -3055,7 +3055,7 @@ def cmd_dedup(a) -> int:
           ③ 接手「这活干过没」/ 悬空引用（status.json 现成读数，不重跑 status 写盘）。
     """
     import file_dedup as fd
-    import docdup as dd
+    from infrastructure.docs import docdup as dd
 
     root = Path(a.path).resolve()
     print("═" * 64)
@@ -3167,7 +3167,7 @@ def _table_body(a) -> int:
     **真源塌缩时两者都不动块**（docs/720 §七）：台账/UV 读数被删后现算会变成空表，
     照写就把文档证据洗掉——所以默认拒写并点名，要覆盖得显式 `--allow-shrink`。
     """
-    import docgen
+    from infrastructure.docs import docgen
     root = Path(a.path).resolve()
     staged = bool(getattr(a, "staged", False))
     if getattr(a, "write", False):
@@ -3187,7 +3187,7 @@ def _table_body(a) -> int:
             print("docs 指针：按 --skip-pointer 跳过（散文旧名重写实测常 0 处）")
         else:
             try:
-                import docs_pointer_fix as _dpf
+                from infrastructure.docs import docs_pointer_fix as _dpf
                 moved = _dpf.table()
                 ch, occ = _dpf.run(root / "docs", moved, write=True)
                 if ch:
@@ -4138,7 +4138,7 @@ def _entrycheck_body(a) -> int:
     E1 AGENTS ≤70 行 / E2 主 skill 有「三层事实源」声明 / E3 references 链接闭合 /
     E4 AGENTS 无操作代码块。任一不过退 1，防止操作手册慢慢长回 AGENTS。
     """
-    import entry_check
+    from infrastructure.docs import entry_check
 
     rows = entry_check.check(Path("."))
     bad = 0

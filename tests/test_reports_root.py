@@ -69,8 +69,8 @@ class T1_单源指向工具仓(unittest.TestCase):
         """
         offenders = []
         consumers = ("status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
-                     "docs_lint.py", "toollint.py", "critique_log.py",
-                     "dead_evidence_report.py", "docgen.py", "magnitude.py")
+                     "infrastructure/docs/docs_lint.py", "toollint.py", "critique_log.py",
+                     "dead_evidence_report.py", "infrastructure/docs/docgen.py", "magnitude.py")
         for name in consumers:
             for ln in (HERE / name).read_text(encoding="utf-8").splitlines():
                 if ('root / "_rigcheck" / "reports"' in ln
@@ -240,7 +240,7 @@ class T5_A档跨根读数一致(unittest.TestCase):
 
     def test_docgen_uv_census_renders_from_tool_root(self):
         # 真调渲染函数一次（原资产根下读到 0 行）；换根一致性由落点断言覆盖，避免三次全树扫
-        import docgen
+        from infrastructure.docs import docgen
         tool = rigcheck_util.REPO_ROOT
         truth = docgen._truth(tool)
         n_lines = len(docgen._render_uv_census(tool, truth).splitlines())

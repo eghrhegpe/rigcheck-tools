@@ -241,11 +241,11 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
+          python main/_rigcheck/infrastructure/docs/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^docs 指针' /tmp/dpf.log | while IFS= read -r l; do echo "::error::${l}"; done
-            echo "::error::修法：python main/_rigcheck/docs_pointer_fix.py main --write && python main/_rigcheck/run.py table main --write"
+            echo "::error::修法：python main/_rigcheck/infrastructure/docs/docs_pointer_fix.py main --write && python main/_rigcheck/run.py table main --write"
           fi
           exit "$rc"
 
@@ -269,7 +269,7 @@ jobs:
           RIGCHECK_EVIDENCE_PARTIAL: "1"
         run: |
           set +e
-          python main/_rigcheck/docs_lint.py main 2>&1 | tee /tmp/docs_lint.log
+          python main/_rigcheck/infrastructure/docs/docs_lint.py main 2>&1 | tee /tmp/docs_lint.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::docs_lint rc=$rc，红项："
@@ -311,7 +311,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          ( cd main && python _rigcheck/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
+          ( cd main && python _rigcheck/infrastructure/docs/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::entry_check 判词=$(grep -oE 'ENTRY_[A-Z]+' /tmp/entry_check.log | tail -1)："

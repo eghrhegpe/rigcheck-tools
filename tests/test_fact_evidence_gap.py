@@ -10,7 +10,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import docgen  # noqa: E402
+from infrastructure.docs import docgen  # noqa: E402
 
 HAVE = "49,777"
 GAP = "«未知资产：千恋万花-丛雨»"

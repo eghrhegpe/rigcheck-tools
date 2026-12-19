@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import docgen      # noqa: E402
+from infrastructure.docs import docgen      # noqa: E402
 
 
 class Counting(unittest.TestCase):

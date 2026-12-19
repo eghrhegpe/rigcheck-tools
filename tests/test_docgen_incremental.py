@@ -13,8 +13,8 @@ HERE = Path(__file__).resolve().parents[1]      # _rigcheck
 ROOT = HERE.parent                               # 主仓：docs/ 在这层
 sys.path.insert(0, str(HERE))
 
-import docgen  # noqa: E402
-import docs_pointer_fix as D  # noqa: E402
+from infrastructure.docs import docgen  # noqa: E402
+from infrastructure.docs import docs_pointer_fix as D  # noqa: E402
 
 
 def _stale_reference(text, moved):

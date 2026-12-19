@@ -5,10 +5,10 @@
 `--probe deform`（默认）跑 probe_deform（单骨/复合姿态形变）；
 `--probe anim` 跑 anim_probe（自带动作逐帧形变），参数原样透传（--step / --height-pct）。
 
-R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 包装器）与 `glb_probe.py`
+R15-F4（2026-11-30 架构锐评）：原 `anim_diagnostics/probes/probe_glb.py`（anim 版的 GLB 包装器）与 `glb_probe.py`
 （deform 版）是**两套同构的「导 GLB→runpy 探针」实现**，且 anim_probe_glb 无人接线（孤儿）。
 这里合并成一个通用包装器：`--probe` 选目标探针，两个探针共用「导 GLB 进空场景」这段。
-`anim_probe_glb.py` 已删除，其能力等价于 `glb_probe --probe anim`。
+`anim_diagnostics/probes/probe_glb.py` 已删除，其能力等价于 `glb_probe --probe anim`。
 
 为什么需要这条 GLB 路径（不是重复 .blend 探针）：
   .blend 里量的是带修改器、带控制骨、带约束的工程文件；引擎拿到的是 GLB：

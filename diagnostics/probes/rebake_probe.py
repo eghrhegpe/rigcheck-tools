@@ -7,6 +7,12 @@
 结论口径：重烘焙忠实度看 p50（内容主体）；p95 以上差异集中在旧图集的超薄碎岛与缝上，
 那里原始采样不足 1 texel，搬不动——不是新流程的错。
 """
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))

@@ -9,7 +9,7 @@ FROZEN = {
     'anim_ik_walk.py': 1,
     'anim_walkgen.py': 1,
     'bind/bind_attribute_deform.py': 1,
-    'docgen.py': 1,
+    'infrastructure/docs/docgen.py': 1,
     'fsmemo.py': 1,
     'rig/rig_leg_ledger.py': 1,
     'part_suite.py': 1,

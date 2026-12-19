@@ -51,7 +51,11 @@ import time
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parents[1]
+for _p in (str(_ROOT), str(_HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
@@ -191,7 +195,7 @@ def _truth(root: Path) -> dict:
 
 def _tools_dir(root: Path) -> Path:
     here = root / "_rigcheck"
-    return here if here.is_dir() else Path(__file__).resolve().parent
+    return here if here.is_dir() else Path(__file__).resolve().parents[2]
 
 
 def _git_scripts(tools: Path) -> list[str] | None:

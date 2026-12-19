@@ -1,7 +1,7 @@
 """limb_geom.py — 部位探针的纯几何/纯命名函数（不依赖 bpy，可裸 python 单测）
 
-从 limb_probe.py 抽出：骨名归一、侧别判据、热力色带、正交投影、重心采样网格。
-抽出来的理由：`limb_probe.py` 顶部就 `import bpy`，单测跑不起来；而这些函数恰恰是最容易
+从 diagnostics/probes/limb_probe.py 抽出：骨名归一、侧别判据、热力色带、正交投影、重心采样网格。
+抽出来的理由：`diagnostics/probes/limb_probe.py` 顶部就 `import bpy`，单测跑不起来；而这些函数恰恰是最容易
 悄悄错的地方（`DEF-shin.L.001` 被当成没有侧别 → 对侧骨被算成「污染」）。
 """
 from __future__ import annotations

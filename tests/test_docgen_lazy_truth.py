@@ -18,7 +18,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import docgen  # noqa: E402
+from infrastructure.docs import docgen  # noqa: E402
 
 ROOT = HERE.parent.parent
 

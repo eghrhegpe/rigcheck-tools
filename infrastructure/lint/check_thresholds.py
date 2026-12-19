@@ -100,7 +100,7 @@ SKIP_DIRS = {"archive", "legacy", "reports", ".git", "__pycache__", "tests", "pr
              "patches", "parts", "papers"}
 
 # 权威常量定义文件的候选（const_value 只读这几个，不读全仓）
-CONST_FILES = ("rigcheck_util.py", "bone_cover.py", "fit_probe.py", "weight_probe.py",
+CONST_FILES = ("rigcheck_util.py", "bone_cover.py", "diagnostics/probes/fit_probe.py", "weight_probe.py",
                "weight_smooth.py", "rig/rig_armpit_constraint_probe.py")
 
 

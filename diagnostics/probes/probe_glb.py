@@ -1,7 +1,13 @@
-# 摘自 rigcheck-binding/千恋万花-常陆茉子/绑定过程石山/anim_v1/probe_glb.py（绑定区清空，2026-12-10 抽入工具仓）
-"""probe_glb.py — 纯 Python 解析 GLB，查动画轨道真相（不经 Blender）
+# 摘自 rigcheck-binding/千恋万花-常陆茉子/绑定过程石山/anim_v1/diagnostics/probes/probe_glb.py（绑定区清空，2026-12-10 抽入工具仓）
+"""diagnostics/probes/probe_glb.py — 纯 Python 解析 GLB，查动画轨道真相（不经 Blender）
 问题：NLA 导出的动画是否非 identity？轨道 target node 是否 == skin joints？
 """
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402

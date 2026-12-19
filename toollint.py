@@ -2167,13 +2167,12 @@ def check_unbound_names(here: Path, only=None):
     循环换成 `riglib.nla_add()`，赋值 `fr = act.frame_range` 随循环一起删了，紧跟的 print 还在读
     `fr` → 该公共脚本当天起一跑即崩，而 `py_compile` 与此前 11 条规则全绿（语法没错，只是名字没绑）。
     `docs/136` §五 写了「改公共脚本先跑 9 件对拍」却没闸兜着，收敛时没人重跑。
-    口径与假阳性控制见 `unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
+    口径与假阳性控制见 `diagnostics/probes/unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
 
     `only` = 只判这些文件名（pre-commit 的 staged 集）；返回 (文件, 行号, 「名字  |  片段」)，
     与 run_fast 里其余行级规则同形（`_new_hits` 按 (文件, 行号) 取本次新增）。
     """
-    import unbound_scan
-
+    from diagnostics.probes import unbound_scan
     hits = []
     # 视野口径与 toollint_rules._scan 同一开关：默认根级（钩子按文件名判本次），
     # `TOOLLINT_SCOPE=all` 递归到子目录（2026-12-12；子目录里 490 个文件曾在视野外）。
@@ -3345,7 +3344,7 @@ def _prune_text(src: str, block, key: str, value):
     `block == "x.py"` → 只动那个文件块里的 `"literal": N`。
 
     **必须支持单行内联块**：`name_lint_baseline` 里就有
-    `"repack_scale_probe.py": {"千恋万花-鞍马小春": 1, "常服": 1, ...},`
+    `"diagnostics/probes/repack_scale_probe.py": {"千恋万花-鞍马小春": 1, "常服": 1, ...},`
     ——第一版按「一行一条」写，对这类块**静默 no-op**（剪了 6 条却一条没落地），
     正是本项目反复出现的「工具说做了、其实没做」。所以这里返回 `hit`，调用方必须核对。
     """

@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-import docs_lint as L
+from infrastructure.docs import docs_lint as L
 
 fails = []
 

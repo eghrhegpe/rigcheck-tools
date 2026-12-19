@@ -1,4 +1,4 @@
-"""criterion_probe.py — 判据方向与灵敏度的**受控扰动标定**（不碰真资产、不开 Blender）
+"""diagnostics/probes/criterion_probe.py — 判据方向与灵敏度的**受控扰动标定**（不碰真资产、不开 Blender）
 
 为什么存在：`obj_diff` 的 `_METRICS` 给每条判据写死了 direction（+1 大=改善 / -1 大=恶化），
 但这个正负号从来没有人验证过——它是人凭直觉填的常量。两件真实资产之间的差异**不带方向**
@@ -18,6 +18,12 @@
 只读：在临时目录里造 .obj，读完即删。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import json
@@ -25,7 +31,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))

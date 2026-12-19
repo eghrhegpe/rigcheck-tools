@@ -786,7 +786,7 @@ class LedgerRobustness(unittest.TestCase):
             self.assertEqual(doc["rounds"], [])
 
     def test_docgen_renderers_degrade_not_crash(self):
-        import docgen
+        from infrastructure.docs import docgen
         with tempfile.TemporaryDirectory() as tmp:
             root = self._broken_root(tmp)
             for fn in ("_render_critique_rounds", "_render_critique_open", "_render_critique_coverage"):
@@ -794,7 +794,7 @@ class LedgerRobustness(unittest.TestCase):
                 self.assertIn("锐评台账读不了", out)
 
     def test_check_reports_cause_not_staleness(self):
-        import docgen
+        from infrastructure.docs import docgen
         with tempfile.TemporaryDirectory() as tmp:
             root = self._broken_root(tmp)
             (root / "docs" / "critiques").mkdir(parents=True)

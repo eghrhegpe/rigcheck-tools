@@ -7,8 +7,8 @@ anim/uv/hair/part/pmx/weight/shot/pose 八族；每搬一族，docs 里就有几
 红一次改一次 1000 处文本不是治理，是重复劳动——指针对得上文件表这件事应当是命令。
 
 用法（在 _rigcheck 里跑，root 给主仓）：
-    python3 docs_pointer_fix.py /home/user/dev/AI-3d-model-library --check
-    python3 docs_pointer_fix.py /home/user/dev/AI-3d-model-library --write
+    python3 infrastructure/docs/docs_pointer_fix.py /home/user/dev/AI-3d-model-library --check
+    python3 infrastructure/docs/docs_pointer_fix.py /home/user/dev/AI-3d-model-library --write
 
 只改**确实搬走**的模块（族目录里存在、根上不存在）；根上还在的、reports/ 路径、
 C++/第三方名字一律不动。生成块（auto:xxx）由 `run.py table --write` 负责，本工具也改，
@@ -19,9 +19,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parents[1]
+for _p in (str(_ROOT), str(_HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from proc_io import run_capture, git_argv  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 
 
 def table(root: Path = HERE) -> dict:

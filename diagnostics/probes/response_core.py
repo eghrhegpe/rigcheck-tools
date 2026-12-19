@@ -1,9 +1,15 @@
 # -*- coding: utf-8 -*-
-"""response_core.py — `response_probe` 的纯判据（无 bpy，单测钉住）。
+"""diagnostics/probes/response_core.py — `response_probe` 的纯判据（无 bpy，单测钉住）。
 
 为什么单独拆出来：`response_probe.py` 一进来就 import bpy，系统 python 导不进去，
 判据就没法钉住。这里只放"给定数字该不该报"的规则。
 """
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import numpy as np
 
 REGION = {

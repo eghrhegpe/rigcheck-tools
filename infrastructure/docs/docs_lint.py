@@ -10,6 +10,11 @@
    文件改名/重号后它会静默指向空气。
 只查「指到的东西存不存在」，不判内容对错（内容裁决是 106 那次「v7 全部对」教训，机器替不了）。
 """
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+for _p in (_ROOT, _os.path.dirname(_os.path.abspath(__file__))):
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 import slots
 from core.gitdiff import added_line_numbers
 
@@ -1175,7 +1180,7 @@ def lint(root: Path):
             "本机 pre-commit 照旧全判，红线在作者机器上")
 
     # ③ STAGE_DOCS 阶段分发表 → 文档存在性（brief「该读」的数据源，手维护最易漂移）
-    from stage_docs import STAGE_DOCS   # 纯数据单源，不再反向 import 编排器 run（2026-12-12，断环）
+    from infrastructure.docs.stage_docs import STAGE_DOCS   # 纯数据单源，不再反向 import 编排器 run（2026-12-12，断环）
     for stage, entries in STAGE_DOCS.items():
         for entry in entries:
             for tok in entry.split("/"):
@@ -1449,6 +1454,7 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     # 传 argv 是有意义的：`main(argv=None)` 一直在读 `argv[0]` 当根目录，但入口

@@ -1,5 +1,5 @@
 # AI生成
-"""unbound_scan.py — 静态抓「只读从未绑定」的名字（NameError 类回归）。
+"""diagnostics/probes/unbound_scan.py — 静态抓「只读从未绑定」的名字（NameError 类回归）。
 
 动因：`e85b670`（R16 收敛，2026-11-30）把 `tripo_move_to_sym.py` 的挂轨循环换成
 `riglib.nla_add()`，循环里删了 `fr = act.frame_range`，但紧跟的 print 仍读 `fr`
@@ -11,6 +11,12 @@
 这里只做人读复核清单，不做硬红闸。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from pathlib import Path
 
 import ast

@@ -623,7 +623,7 @@ def apply(T):
     T["proportion_rings"] = {"file": "tools/body/proportion_rings.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "三围光环：按主导骨剔裙/发后量腰围/臀围/腿长，画光环标量点，--apply 按目标围长做径向平滑缩放并复量"}
 
-    T["probe_glb"] = {"file": "probe_glb.py", "runner": "python", "digest": None, "entry": None,
+    T["probe_glb"] = {"file": "diagnostics/probes/probe_glb.py", "runner": "python", "digest": None, "entry": None,
         "purpose": "纯 Python 解析 GLB：不经 Blender 直接查动画轨道/节点真相（轨道数、逐帧是否真动）"}
 
     T["measure_joints"] = {"file": "bone/bone_measure_joints.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -753,7 +753,7 @@ def apply(T):
                           "entry": "raw",
                           "purpose": "易混部位统一摸排：跨类权重/薄片/裙域逐件扫描（2026-12-09 文档）"}
 
-    T["criterion_probe"] = {"file": "criterion_probe.py", "runner": "py", "digest": None,
+    T["criterion_probe"] = {"file": "diagnostics/probes/criterion_probe.py", "runner": "py", "digest": None,
                                 "entry": "raw",
                                 "purpose": "判据方向/灵敏度受控扰动标定：已知坏扰动下 worse 该不该亮、剂量是否单调"}
 
@@ -1093,7 +1093,7 @@ def apply(T):
     T["cache_drift"] = {"file": "tools/part/cache_drift.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "整链复核 vs A/B 缓存：逐件漂移 + 突发保护（ADR §十八.6）"}
 
-    T["fit_probe"] = {"file": "fit_probe.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["fit_probe"] = {"file": "diagnostics/probes/fit_probe.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "骨-网格兼容性体检（预警器，不是裁判）"}
 
     T["heat_figs"] = {"file": "workflows/binding/heat_figs.py", "runner": "py", "digest": None, "entry": None,
@@ -1374,7 +1374,7 @@ def apply(T):
     T["proc_io"] = {"file": "proc_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "进程/文件 IO 最底层原语（零内部依赖）：UTF-8 stdio、参数切分、json 原子读写；"
                    "从 rigcheck_util 下沉，rigcheck_util 仍 re-export 保持兼容。"}
-    T["img_probe"] = {"file": "img_probe.py", "runner": "lib", "digest": None, "entry": None,
+    T["img_probe"] = {"file": "diagnostics/probes/img_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "出图判读的图像原语（纯 numpy）：读像素、覆盖率、外接框、空帧/裁边断言；"
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"}
     T["exit_library_baseline"] = {"file": "infrastructure/ci/exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
@@ -1393,13 +1393,13 @@ def apply(T):
     T["pose_prims"] = {"file": "pose/pose_prims.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "姿态操作原语（清姿/刷视图/取世界坐标/二轴摆骨/T 底姿）：pose_sweep 与 riglib 共读，"
                    "避免 riglib 反向 import 扫描器。"}
-    T["stage_docs"] = {"file": "stage_docs.py", "runner": "lib", "digest": None, "entry": None,
+    T["stage_docs"] = {"file": "infrastructure/docs/stage_docs.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "阶段→该读文档表 + 资产分段表（纯数据）：run 与 docs_lint 共读，"
                    "避免 docs_lint 反向 import 编排器 run。"}
     T["view_io"] = {"file": "view_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "视角识别（截图目录→视角→路径）：唯一候选直认、side 让位 right、多候选不猜；"
                    "从 view_selfcheck 下沉以断开 baseline_store↔view_selfcheck↔edge_diff 循环。"}
-    T["docs_pointer_fix"] = {"file": "docs_pointer_fix.py", "runner": "py", "digest": None, "entry": None,
+    T["docs_pointer_fix"] = {"file": "infrastructure/docs/docs_pointer_fix.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "docs 指针修复：按文件表把 `_rigcheck/foo.py` 改到族目录真源；--check 报数、--write 落盘"}
     T["ledger_paths"] = {"file": "ledger_paths.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "台账 file 字段必须指向真实文件：--check 报几条、--write 按同名唯一位置改"}

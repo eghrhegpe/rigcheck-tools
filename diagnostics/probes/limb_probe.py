@@ -1,6 +1,6 @@
-"""limb_probe.py — 单个肢体件特写探针：只动这根骨、只框这条腿、出「静息 | 摆后 | 差异」三联图
+"""diagnostics/probes/limb_probe.py — 单个肢体件特写探针：只动这根骨、只框这条腿、出「静息 | 摆后 | 差异」三联图
 
-    blender -b asset.blend -P limb_probe.py -- --bone foot.L [--deg 35] [--axis X]
+    blender -b asset.blend -P diagnostics/probes/limb_probe.py -- --bone foot.L [--deg 35] [--axis X]
         [--pair 0] [--outdir _rigcheck/reports] [--tag footL] [--res 1024] [--pad 1.35]
 
 为什么要有它（2026-12-05）：仓里所有渲图工具（pose_render / hilite_render / view_compare /
@@ -19,6 +19,12 @@ hilite_render 的高亮骨还写死成 hand./thigh.。用户原话：「明明�
 与 `<tag>.json`。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import json
 import math

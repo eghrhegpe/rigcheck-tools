@@ -71,7 +71,7 @@ FROZEN = {
     'spring_inject.py': 2,
     'bind/bind_src_vs_bind.py': 1,
     'rig/rig_tree_join.py': 1,
-    'unbound_scan.py': 1,
+    'diagnostics/probes/unbound_scan.py': 1,
     'uv_atlas_match.py': 1,
     'uv_chart_shape.py': 1,
     'uv_from_2kpbr.py': 1,

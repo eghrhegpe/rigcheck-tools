@@ -72,7 +72,7 @@ from part import part_peek    # noqa: E402
 import genintake  # noqa: E402
 import toollint  # noqa: E402
 import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
-import docs_lint  # noqa: E402
+from infrastructure.docs import docs_lint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -1413,7 +1413,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F37：SKIP_DIRS 按路径段比，不整条路径子串匹配 ----
     def test_docdup_skips_by_path_segment(self):
-        t = self._src("docdup.py")
+        t = self._src("infrastructure/docs/docdup.py")
         self.assertIn("split(\"/\")", t, "必须 split 成路径段再比")
         # 含 'upstream' 的文件名（不在 upstream/ 目录）不该被排除
         self.assertNotIn("any(seg in rel for seg", t)
@@ -4524,7 +4524,7 @@ class TestTableGate(unittest.TestCase):
         # 不绕开缓存就测不到「过期→rc 1」这段，本机会假绿成 0。
         fake = argparse.Namespace(path=str(HERE.parent), write=False, check=True,
                                   allow_shrink=False, no_cache=True)
-        with mock.patch("docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
+        with mock.patch("infrastructure.docs.docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
             self.assertEqual(run_mod.cmd_table(fake), 1)
 
     def test_ci_runs_the_gate(self):

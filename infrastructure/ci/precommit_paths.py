@@ -195,7 +195,7 @@ SKILL_ENTRY_PATHS = (".agents/skills/", "AGENTS.md")
 def _entry_neg_re():
     """禁令句正则的唯一口径：直接用 entry_check.NEG_RE（别在钩子里另抄一份）。"""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    import entry_check
+    from infrastructure.docs import entry_check
     return entry_check.NEG_RE
 
 
@@ -265,7 +265,7 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
            and p.endswith((".md", ".markdown"))]
     if not hit:
         return False, ""
-    lint = os.path.join(repo, "_rigcheck", "docs_lint.py")
+    lint = os.path.join(repo, "_rigcheck", "infrastructure", "docs", "docs_lint.py")
     if not os.path.exists(lint):
         return False, ""
     r = run_capture(py_argv(lint, repo, "--staged"), cwd=repo)

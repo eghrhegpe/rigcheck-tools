@@ -171,7 +171,7 @@ def main() -> int:
     check(tk["head_new_starved"] <= 0.01, "但 2048 仍够 785，损失是富余不是信息")
 
     print("\n[重烘焙忠实度：中位忠实，代价落在原来吃肥的碎岛]")
-    import rebake_probe as rb
+    from diagnostics.probes import rebake_probe as rb
     g = __import__("trimesh").load(rb.DEFAULT, process=False)
     geo = max(list(g.geometry.values()), key=lambda x: len(x.faces))
     V = __import__("numpy").asarray(geo.vertices, float)

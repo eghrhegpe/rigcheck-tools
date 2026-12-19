@@ -4,7 +4,7 @@
     python _rigcheck/source_scan.py <root> [root ...] [--json out.json] [--md out.md]
                                     [--ext obj,fbx,glb]
 
-名字避坑：`unbound_scan.py` 是**静态查未绑定名**（NameError 类）、`mesh_sweep.py` 是
+名字避坑：`diagnostics/probes/unbound_scan.py` 是**静态查未绑定名**（NameError 类）、`mesh_sweep.py` 是
 探针骨×角度扫描，两者都与此无关，勿混。
 
 为什么要它（2026-12-10，医学生物阶段）：

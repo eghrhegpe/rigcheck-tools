@@ -9,9 +9,7 @@ import os
 import tempfile
 import unittest
 
-import unbound_scan
-
-
+from diagnostics.probes import unbound_scan
 def scan(src):
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
         f.write(src)

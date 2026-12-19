@@ -1,5 +1,5 @@
 # AI生成
-"""img_probe.py — 出图判读的图像原语（**纯 numpy，不 import 任何内部模块**）。
+"""diagnostics/probes/img_probe.py — 出图判读的图像原语（**纯 numpy，不 import 任何内部模块**）。
 
 为什么从 shotlib 拆出来（2026-12-12）：`shotlib` 与 `render_common` 是 2 元循环依赖——
 render_common 出图后要用 `read_png` / `assert_framed` 做空帧与裁边自检，而这两个函数住在
@@ -12,6 +12,12 @@ shotlib；shotlib 又要 render_common 建相机。图像原语（读像素 / �
 assert_sequence_samples 的帧读取由调用方传 reader，台账挂 `lib` 才名副其实。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import numpy as np
 

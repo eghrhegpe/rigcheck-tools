@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""bootstrap_assets.py — 给「只有 说明.md、没有 asset.json」的资产补一份只含盘上事实的档。
+"""diagnostics/probes/bootstrap_assets.py — 给「只有 说明.md、没有 asset.json」的资产补一份只含盘上事实的档。
 
 **为什么**：`ref_audit` 的 N1/N2 只能拿 `refs` 复核「AI 该喂哪张图」，没有 `asset.json`
 就无从复核，只能一路软提醒；`status_scan` 也读不到阶段。实测 4 个资产（蕾娜 / 樱花云-所长 /
@@ -17,10 +17,16 @@
 `.bak-boot`——两者并存会被 `status_scan` 判 `MATERIAL_STALE`。
 
 用法：
-    python bootstrap_assets.py D:\\GameDev\\assets-3d-model            # 干跑
-    python bootstrap_assets.py D:\\GameDev\\assets-3d-model --write    # 落盘
+    python diagnostics/probes/bootstrap_assets.py D:\\GameDev\\assets-3d-model            # 干跑
+    python diagnostics/probes/bootstrap_assets.py D:\\GameDev\\assets-3d-model --write    # 落盘
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/probes)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
