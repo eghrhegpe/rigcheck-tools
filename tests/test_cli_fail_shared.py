@@ -77,7 +77,15 @@ def _is_local_fail_def(node):
     call = p.value
     if getattr(call.func, "id", None) != "print" or not call.args:
         return False
-    if not (isinstance(call.args[0], ast.Name) and call.args[0].id == node.args.args[0].arg):
+    arg0 = call.args[0]
+    if isinstance(arg0, ast.Name):
+        ok = arg0.id == node.args.args[0].arg
+    elif isinstance(arg0, ast.JoinedStr):
+        ok = any(isinstance(v, ast.FormattedValue) and isinstance(v.value, ast.Name)
+                 and v.value.id == node.args.args[0].arg for v in arg0.values)
+    else:
+        ok = False
+    if not ok:
         return False
     if not any(k.arg == "file" and "stderr" in ast.unparse(k.value) for k in call.keywords):
         return False

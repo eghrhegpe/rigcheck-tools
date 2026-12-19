@@ -42,20 +42,14 @@ import bpy
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
-from core.cli import payload as _argv  # noqa: E402
+from core.cli import payload as _argv, fail  # noqa: E402
 from riglib import import_model, bind_action, clear_pose  # noqa: E402  （导入收口 2026-12-02：工厂重置+按扩展名分发唯一实现）
-
-
-def _die(msg: str):
-    """用法/数据不可用 → stderr + rc=2（0=至少抽出一条可用 clip）。"""
-    print(f"FAIL {msg}", file=sys.stderr)
-    raise SystemExit(2)
 
 
 def argv():
     a = _argv()
     if not a:
-        _die("用法: blender -b --python animlib_extract.py -- <src> --out <dir> [--clip 名]")
+        fail("FAIL 用法: blender -b --python animlib_extract.py -- <src> --out <dir> [--clip 名]")
     src = Path(a[0])
     out = Path(a[a.index("--out") + 1]) if "--out" in a else Path("_animlib/clips")
     want = a[a.index("--clip") + 1] if "--clip" in a else None
@@ -66,17 +60,17 @@ def import_any(src: Path):
     # 2026-12-02 收口：工厂重置+按扩展名分发已收进 riglib.import_model（本函数曾是第三份同构实现）
     _meshes, arms, _o = import_model(str(src))
     if not arms:
-        _die("源文件没有骨架")
+        fail("FAIL 源文件没有骨架")
     return arms[0]
 
 
 def extract(src: Path, out_dir: Path, want: str | None):
     arm = import_any(src)
     if arm.animation_data is None:
-        _die("源骨架没有动画数据")
+        fail("FAIL 源骨架没有动画数据")
     acts = [a for a in bpy.data.actions]
     if not acts:
-        _die("源文件没有 action")
+        fail("FAIL 源文件没有 action")
     # GLB 多动画：每个 action 各抽一条；FBX 通常只有一条
     print(f"SRC {src.name} arm={arm.name} bones={len(arm.data.bones)} actions={len(acts)}")
     fps = bpy.context.scene.render.fps
@@ -177,7 +171,7 @@ def extract(src: Path, out_dir: Path, want: str | None):
             why.append(f"空 clip {len(empty)} 条（{empty}）")
         if not why:
             why.append(f"没有匹配 --clip={want}（源里有：{[a.name for a in acts]}）")
-        _die("没有可用的 clip：" + "；".join(why))
+        fail("FAIL 没有可用的 clip：" + "；".join(why))
     return made, skipped, empty
 
 
