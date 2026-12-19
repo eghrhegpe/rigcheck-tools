@@ -402,7 +402,8 @@ def _analyze_textures(path: Path, verts, uvs, faces, tex_paths, mat_tris, mat_te
     }
 
 
-def parse(path: Path, detail: bool = False) -> dict:
+def parse(path: Path, detail: bool = False, *, material_detail: bool = False) -> dict:
+    detail = detail or material_detail
     """读 PMX。detail=True 时额外保留顶点/UV/面/材质贴图映射，供 --tex 统计。
 
     默认 False 与旧口径完全一致（只多花 8 字节读 UV，不保留）；--scan 的汇总字段不变。
@@ -702,6 +703,13 @@ def parse(path: Path, detail: bool = False) -> dict:
         out["faces_flat"] = faces
         out["bones_detail"] = bone_detail
         out["tex_stats"] = _analyze_textures(path, verts, uvs, faces, tex_paths, mat_tris, mat_tex)
+        if material_detail:
+            out["material_detail"] = [
+                dict(name=name, tris=count, islands=islands, texture=texture)
+                for name, count, islands, texture in zip(
+                    mat_names, mat_tris, out["tex_stats"]["uv_islands_by_material"], mat_tex
+                )
+            ]
     return out
 
 
