@@ -22,7 +22,7 @@ if not (HERE / "rigcheck_tools.py").is_file():
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import ledger_appended  # noqa: E402
+from infrastructure.registry import ledger_appended  # noqa: E402
 import rigcheck_tools as RT  # noqa: E402
 
 MAX_MAIN_LINES = 1350

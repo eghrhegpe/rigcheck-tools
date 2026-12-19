@@ -1445,11 +1445,11 @@ TOOLS = {
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。
-from ledger_appended import DELIVER_CHAIN, apply as _apply_appended  # noqa: F401  DELIVER_CHAIN 由 run.py 从这里取
+from infrastructure.registry.ledger_appended import DELIVER_CHAIN, apply as _apply_appended  # noqa: F401  DELIVER_CHAIN 由 run.py 从这里取
 
 _apply_appended(TOOLS)
 del _apply_appended
 
 
 # 公共层登记表搬进 ledger_appended.py（与 TOOLS 追加区同处）：任务区不再被登记数据牵动。
-from ledger_appended import PUBLIC_LAYER  # noqa: F401  规则 36 的唯一人工输入
+from infrastructure.registry.ledger_appended import PUBLIC_LAYER  # noqa: F401  规则 36 的唯一人工输入

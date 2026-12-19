@@ -293,6 +293,7 @@ infrastructure/registry/code_index.py
 infrastructure/registry/criteria.py
 infrastructure/registry/fsmemo.py
 infrastructure/registry/input_provenance.py
+infrastructure/registry/ledger_appended.py
 infrastructure/registry/refgraph.py
 infrastructure/registry/slots.py
 infrastructure/registry/spec.py
@@ -314,7 +315,6 @@ joint/joint_loops.py
 joint/joint_prior.py
 joints/joints_from_skeleton_core.py
 joints/joints_symcheck.py
-ledger_appended.py
 limits.py
 measure_metrics.py
 mesh/mesh_backface_probe.py

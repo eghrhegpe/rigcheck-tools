@@ -22,6 +22,8 @@ from __future__ import annotations
 import json
 import os
 
+_TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 _BUCKET_CLI_12_05 = {
     "dimension_check": "验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封",
@@ -71,7 +73,7 @@ def _script_rel(stem: str) -> str:
     默认写 `f"{stem}.py"` 会让 `toollint/tools-registry` 判「台账里的脚本不在盘上」。
     不用 registry.script_file：本模块被 rigcheck_tools import，registry 又反向依赖，易成环。
     """
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = _TOOL_ROOT
     rel = _STEM_INDEX.get((here, stem))
     return rel if rel else f"{stem}.py"
 
@@ -136,7 +138,7 @@ def _normalize_files(T) -> None:
 
 
 def apply(T):
-    _build_stem_index(os.path.dirname(os.path.abspath(__file__)))
+    _build_stem_index(_TOOL_ROOT)
 
     # —— 纯几何合同（2026-12-15，docs/909 第二轮 level 1）——
     T["geom_contract"] = {
@@ -1639,5 +1641,5 @@ PUBLIC_LAYER = {
     "infrastructure/registry/code_index": ("代码级反查：符号在哪 / 谁引用了它", 1),
     "tools/asset/layout_scan": ("存放规范闸门的实现体", 1),
     "infrastructure/docs/stage_docs": ("阶段 → 该读文档表的唯一数据源", 1),
-    "ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),
+    "infrastructure/registry/ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),
 }
