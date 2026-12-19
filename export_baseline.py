@@ -19,6 +19,7 @@ from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from riglib import clear_pose, pick_biggest_mesh  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = _argv()
 SRC, OUTD, TAG = argv[0], argv[1], argv[2]
@@ -28,7 +29,7 @@ os.makedirs(OUTD, exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=SRC)
 # 顶点数基线取自本次源文件，不写死常量：细分类改动会推高顶点，硬编码会把正常增长判成异常
 SRC_V = max(len(o.data.vertices) for o in bpy.data.objects if o.type == 'MESH')
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 obj = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 
 # 1) T-pose

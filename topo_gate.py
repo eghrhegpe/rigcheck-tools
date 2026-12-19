@@ -32,6 +32,7 @@ import bmesh
 import json
 import os
 from pathlib import Path
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REGISTRY = HERE / "known_limits.json"
@@ -159,9 +160,7 @@ def classify(m, blend_name):
 
 def for_open_scene():
     """当前已打开场景里的主蒙皮件 + 分档。须在 blender 进程内调用。"""
-    ob = max([o for o in bpy.data.objects
-              if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)],
-             key=lambda o: len(o.data.vertices), default=None)
+    ob = pick_largest_skinned_mesh(default=None)
     if ob is None:
         return dict(err="NO_SKINNED_MESH")
     m = metrics(ob)

@@ -27,6 +27,7 @@ from mathutils.bvhtree import BVHTree
 from core.pose import is_leg_group, pose_hinge  # noqa: E402  铰链 + 腿骨名判定（唯一实现）
 
 from skirt_name_override import parse_argv  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 OUT = _os.path.abspath(ARGV[0])
@@ -36,7 +37,7 @@ RENDER = any(a == "RENDER" for a in ARGV)
 # 姿态表里的骨名 → 本资产的实际骨名（不给映射就不翻译）
 BONE_MAP = dict(kv_pair.split("=", 1) for kv_pair in (OPTS["--bones"] or "").split(",") if "=" in kv_pair)
 
-arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 for pb in arm.pose.bones:
     pb.rotation_mode = "XYZ"
 MESHES = [o for o in bpy.data.objects if o.type == "MESH"]

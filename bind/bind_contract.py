@@ -212,6 +212,7 @@ def _run_impl(rig, meshes, bone, deg, tol_mm, min_move_mm, max_bad_ratio):
 
 
 import re as _re
+from core.scene_boot import pick_largest_armature  # noqa: E402
 _CAND_RE = _re.compile(r"(_fk|_ik|_tweak|_parent|_master|^head|^neck|^spine_fk|^tweak_spine)")
 _SKIP_PRE = ("DEF-", "ORG-", "MCH-", "VIS-", "WGT-", "VIS_")
 
@@ -305,7 +306,7 @@ def main(argv=None):
     deg = float(kv("--deg", 10.0))
     meshes_sel = kv("--mesh")
     do_coverage = "--coverage" in args
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
+    rig = pick_largest_armature()
     meshes = [o for o in bpy.data.objects if o.type == 'MESH'
               and not o.name.startswith(("WGT-", "VIS-"))
               and (not meshes_sel or o.name in meshes_sel.split(","))]

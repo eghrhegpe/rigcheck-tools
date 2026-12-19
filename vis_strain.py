@@ -4,11 +4,12 @@ from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, json, numpy as np
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector
+from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh  # noqa: E402
 a=_argv()
 SRC,MODE,TAG=a[0],a[1],a[2]
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm=max([o for o in bpy.data.objects if o.type=='ARMATURE'],key=lambda x:len(x.data.bones))
-ob=max([o for o in bpy.data.objects if o.type=='MESH' and any(m.type=='ARMATURE' for m in o.modifiers)],key=lambda o:len(o.data.vertices))
+arm=pick_largest_armature()
+ob=pick_largest_skinned_mesh()
 names=[g.name for g in ob.vertex_groups]; gi={n:i for i,n in enumerate(names)}
 nv=len(ob.data.vertices); W0=np.zeros((nv,len(names)))
 for i,v in enumerate(ob.data.vertices):

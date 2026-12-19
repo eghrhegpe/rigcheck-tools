@@ -26,6 +26,7 @@ import numpy as np
 from core.eval import rest_world_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 from core.geom import smoothstep_array as smoothstep  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
@@ -47,7 +48,7 @@ DRY = "--dry" in argv
 BONES = ("DEF-hips", "DEF-spine", "DEF-chest")
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.vertex_groups
           and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
 obj = max(meshes, key=lambda o: len(o.data.vertices))

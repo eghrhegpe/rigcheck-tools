@@ -50,6 +50,23 @@ def test_scene_boot_helpers():
         fake_bpy.data.objects.append(m4)
         assert rig_meshes(a2, include_parent=True) == [m1, m4]
         assert rig_meshes(a2) == [m1]
+        # 无候选时的口径：默认仍抛 ValueError（与 max([]) 一致），传 default 才返回缺省
+        saved = fake_bpy.data.objects
+        fake_bpy.data.objects = [m1, m2, m3]
+        try:
+            pick_largest_armature()
+            raise AssertionError("空骨架表应抛 ValueError")
+        except ValueError:
+            pass
+        assert pick_largest_armature(default=None) is None
+        fake_bpy.data.objects = [a1, a2]
+        try:
+            pick_largest_skinned_mesh()
+            raise AssertionError("空网格表应抛 ValueError")
+        except ValueError:
+            pass
+        assert pick_largest_skinned_mesh(default=None) is None
+        fake_bpy.data.objects = saved
     finally:
         if old is None: sys.modules.pop("bpy", None)
         else: sys.modules["bpy"] = old
@@ -114,7 +131,67 @@ def test_open_rig_pair():
         else: sys.modules["bpy"] = old
 
 
-CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair)]
+SKIP_DIRS = {".git", "__pycache__", "archive", "probes", "probe", "reports", "tests",
+             ".gate_cache", "node_modules", "legacy", "papers", "b1probe"}
+
+
+def _is_arm_max(node):
+    import ast
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "max" and len(node.args) >= 1
+            and isinstance(node.args[0], (ast.ListComp, ast.GeneratorExp))):
+        return False
+    comp = node.args[0]
+    key = next((k.value for k in node.keywords if k.arg == "key"), None)
+    if key is None or ".data.bones" not in ast.unparse(key) or not comp.generators:
+        return False
+    test_src = " ".join(ast.unparse(x) for x in comp.generators[0].ifs)
+    return ("ARMATURE" in test_src and "MESH" not in test_src
+            and "bpy.data.objects" in ast.unparse(comp.generators[0].iter))
+
+
+def _is_mesh_max(node):
+    import ast
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "max" and len(node.args) >= 1
+            and isinstance(node.args[0], (ast.ListComp, ast.GeneratorExp))):
+        return False
+    comp = node.args[0]
+    key = next((k.value for k in node.keywords if k.arg == "key"), None)
+    if key is None or ".data.vertices" not in ast.unparse(key) or not comp.generators:
+        return False
+    test_src = " ".join(ast.unparse(x) for x in comp.generators[0].ifs)
+    return ("MESH" in test_src and "ARMATURE" in test_src and "modifiers" in test_src
+            and "bpy.data.objects" in ast.unparse(comp.generators[0].iter))
+
+
+def test_no_inline_largest_selection():
+    """原语守卫：活跃代码里最大骨架/最大蒙皮网格的选择只走 core.scene_boot 两函数。"""
+    import ast
+    # 负控：确认守卫抓得住两种旧写法
+    assert _is_arm_max(ast.parse('max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda o: len(o.data.bones))', mode='eval').body)
+    assert _is_mesh_max(ast.parse('max([o for o in bpy.data.objects if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)], key=lambda o: len(o.data.vertices))', mode='eval').body)
+    import warnings
+    bad = []
+    for path in sorted(HERE.rglob("*.py")):
+        rel = path.relative_to(HERE).as_posix()
+        if rel == "core/scene_boot.py" or path.name.startswith("probe"):
+            continue
+        if set(rel.split("/")[:-1]) & SKIP_DIRS:
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if _is_arm_max(node) or _is_mesh_max(node):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, "最大骨架/蒙皮网格选择内联未收敛: %r" % bad[:8]
+
+
+CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair), ("最大骨架/网格选择守卫", test_no_inline_largest_selection)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

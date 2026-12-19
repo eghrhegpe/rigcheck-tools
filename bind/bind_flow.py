@@ -152,6 +152,7 @@ from rig import rig_profile as rp    # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 BIND_FLOW_REV = 1
 
@@ -397,8 +398,7 @@ def main(argv=None) -> int:
     import bind_contract as bc, assetrules
     _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
     _th = (_rules or {}).get("thresholds") or {}
-    _rig = max([x for x in bpy.data.objects if x.type == 'ARMATURE'],
-               key=lambda x: len(x.data.bones), default=None)
+    _rig = pick_largest_armature(default=None)
     _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
                and not x.name.startswith(("WGT-", "VIS-"))]
     _bone = o.get("contract-bone", "head")

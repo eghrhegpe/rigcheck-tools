@@ -20,6 +20,7 @@ from mathutils import Vector
 
 from core.prebind import DROOP_OK, droop_deg, seg_point_dist
 import limits as LIM
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 RATIO = dict(uarm=17.5, fore=15.2, hand=10.8)
 PALM_OF_HAND = 5.75 / 10.8
@@ -48,7 +49,7 @@ def main():
     src, dst = A[0], A[1]
     rdir = A[A.index("--render") + 1] if "--render" in A else None
     bpy.ops.wm.open_mainfile(filepath=src)
-    rig = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda r: len(r.data.bones))
+    rig = pick_largest_armature()
     from core.pose import require_tpose
     pz = require_tpose(rig, tag=src)
     print("POSE %s %s L=%s R=%s src=%s" % (pz["pose"], pz["note"], pz["angle_L"], pz["angle_R"], pz["src"]))

@@ -28,6 +28,7 @@ from proc_io import json_sha256  # noqa: E402
 from skirt_name_override import parse_argv  # noqa: E402
 from paths_hash import sha256_file, text_digest  # noqa: E402  摘要唯一实现
 from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _TAG, _KV = parse_argv(ARGV, ("--objs", "--legs", "--out"))
@@ -70,8 +71,7 @@ def main():
     rel = os.path.relpath(bpy.data.filepath, "/home/user/dev/AI-3d-model-library")
     names = (OPTS["--objs"] or "").split(",") + (OPTS["--legs"] or "").split(",")
     names = [n for n in names if n in bpy.data.objects]
-    arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"],
-              key=lambda o: len(o.data.bones), default=None)
+    arm = pick_largest_armature(default=None)
     meshes = {n: mesh_geometry(bpy.data.objects[n]) for n in names}
     src = None
     for n in names:

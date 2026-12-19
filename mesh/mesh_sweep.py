@@ -24,6 +24,7 @@ import bpy
 from riglib import weight_vec  # noqa: E402
 import numpy as np
 from rigcheck_util import parse_kv_argv
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 DEFAULT_BONES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R",
                  "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-spine.006")
@@ -41,7 +42,7 @@ def main() -> int:
     bones = [b for b in (o.get("bones") or ",".join(DEFAULT_BONES)).split(",") if b]
     angles = [float(a) for a in (o.get("angles") or ",".join(map(str, DEFAULT_ANGLES))).split(",")]
     out = Path(o.get("json") or "sweep.json").resolve()
-    arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+    arm = pick_largest_armature()
     meshes = [m for m in bpy.data.objects if m.type == "MESH"]
     import math
     from mathutils import Matrix

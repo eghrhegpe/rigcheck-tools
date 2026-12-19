@@ -25,6 +25,7 @@ import bpy
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -33,7 +34,7 @@ if "--mm" in argv:
     MM = float(argv[argv.index("--mm") + 1])
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
 for o in bpy.data.objects:

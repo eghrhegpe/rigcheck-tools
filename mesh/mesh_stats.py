@@ -23,6 +23,7 @@ import bpy
 from riglib import weight_vec  # noqa: E402
 import numpy as np
 from rigcheck_util import parse_kv_argv
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 PQ = (50, 95, 99, 99.9)
 
@@ -38,7 +39,7 @@ def main() -> int:
     probes = [p for p in (o.get("probe") or "DEF-thigh.L:70|DEF-upper_arm.L:70").split("|") if p]
     only = o.get("part")
     out = Path(o.get("json") or "mesh_stats.json").resolve()
-    arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+    arm = pick_largest_armature()
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and (not only or m.name.split(".")[0] == only)]
     report = {"file": bpy.data.filepath, "probes": {}}
 

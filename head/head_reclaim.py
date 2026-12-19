@@ -22,6 +22,7 @@ import json
 import sys
 
 import numpy as np
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC, OUT = argv[0], argv[1]
@@ -34,8 +35,7 @@ for i, a in enumerate(argv):
         ZSPLIT = float(argv[i + 1])
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+ob = pick_largest_skinned_mesh()
 me = ob.data
 gi = {g.name: g.index for g in ob.vertex_groups}
 SH = {gi[n] for n in gi if any(k in n for k in ("shoulder", "upper_arm"))}

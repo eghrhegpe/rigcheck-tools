@@ -25,6 +25,7 @@ from rigcheck_util import write_json
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from core.scene_boot import pick_largest_armature  # noqa: E402
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTD = argv[0], argv[1] if len(argv) > 1 else "skirt_sim"
 
@@ -53,7 +54,7 @@ SUB = opt("SUB", 4)              # 每帧子步
 os.makedirs(OUTD, exist_ok=True)
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 obj = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
 me = obj.data
 M = obj.matrix_world

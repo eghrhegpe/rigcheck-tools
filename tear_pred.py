@@ -26,6 +26,7 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 from rigcheck_util import parse_kv_argv
 import limits
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 
 def wjump(wa, wb):
@@ -49,7 +50,7 @@ def main() -> int:
     MICRO_M = float(P["micro_edge_m"])
     MICRO_SHARE = float(P["micro_edge_share"])
 
-    arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+    arm = pick_largest_armature()
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and (not only or m.name.split(".")[0] == only)]
     rest_pose = {b.name: b.matrix_basis.copy() for b in arm.pose.bones}
 

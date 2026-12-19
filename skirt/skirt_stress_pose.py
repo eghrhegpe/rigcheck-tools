@@ -27,6 +27,7 @@ from mathutils.bvhtree import BVHTree
 import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:
@@ -41,7 +42,7 @@ RENDER = "NO_RENDER" not in argv
 # ── 场景对象与权重掩码 ────────────────────────────────────────────────
 MESHES = [o for o in bpy.data.objects if o.type == "MESH"]
 obj = max(MESHES, key=lambda o: len(o.data.vertices))
-arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 for pb in arm.pose.bones:
     pb.rotation_mode = "XYZ"
 

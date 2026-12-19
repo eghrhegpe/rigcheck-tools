@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """权重探针族共用场景启动：打开 blend、取主臂/候选网格、可选复位姿态。"""
 from __future__ import annotations
+from .scene_boot import pick_largest_armature  # 唯一实现：core/scene_boot.py
 
 
 def open_weight_scene(src, reset_pose=False):
@@ -10,7 +11,7 @@ def open_weight_scene(src, reset_pose=False):
     """
     import bpy
     bpy.ops.wm.open_mainfile(filepath=src)
-    arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
+    arm = pick_largest_armature()
     ms = [o for o in bpy.data.objects if o.type == "MESH"
           and (o.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers))]
     for o in bpy.data.objects:

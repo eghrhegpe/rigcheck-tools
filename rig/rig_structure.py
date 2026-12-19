@@ -17,13 +17,14 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0] if argv else bpy.data.filepath
 OUT = argv[1] if len(argv) > 1 else "/tmp/rig_structure.json"
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
 mesh = max(ms, key=lambda m: len(m.data.vertices))

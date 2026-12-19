@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
 import pose_util
 from rigcheck_util import parse_kv_argv
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 o = parse_kv_argv()
 out = Path(o.get("out", "shots")).resolve(); out.mkdir(parents=True, exist_ok=True)
@@ -29,7 +30,7 @@ views = [v for v in (o.get("views") or "front,q").split(",") if v]
 pose = o.get("pose") or "DEF-spine.003:70"
 rest_only = str(o.get("rest", "0")) not in ("0", "false", "no")
 
-arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 meshes = [x for x in bpy.context.scene.objects if x.type == "MESH" and x.data]
 if not rest_only:
     name, deg = pose.rsplit(":", 1)

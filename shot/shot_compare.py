@@ -31,6 +31,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 from mathutils import Quaternion, Vector
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 PRESETS = [
     {"name": "front", "pose": "none", "focus": "hips", "scale": 1.08,
@@ -64,8 +65,7 @@ def _args():
 def _load(glb):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb)
-    arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"],
-              key=lambda a: len(a.data.bones)) if any(o.type == "ARMATURE" for o in bpy.data.objects) else None
+    arm = pick_largest_armature() if any(o.type == "ARMATURE" for o in bpy.data.objects) else None
     if arm is None:
         raise SystemExit(2)
     body = max([o for o in bpy.data.objects if o.type == "MESH"],

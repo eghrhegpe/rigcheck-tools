@@ -21,6 +21,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 part = argv[0] if argv else "tripo_part_7"
@@ -29,7 +30,7 @@ deg = float(argv[2]) if len(argv) > 2 else 70.0
 out_png = argv[3] if len(argv) > 3 else None
 
 ob = bpy.data.objects[part]
-arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 sc = bpy.context.scene
 
 

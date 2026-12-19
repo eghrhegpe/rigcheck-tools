@@ -17,11 +17,12 @@ import bpy
 import bindlab  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from core.scene_boot import pick_largest_armature  # noqa: E402
+from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 o = parse_kv_argv()
-arm = max([x for x in bpy.data.objects if x.type == "ARMATURE"], key=lambda x: len(x.data.bones))
-mesh = max([x for x in bpy.data.objects if x.type == "MESH" and
-            any(m.type == "ARMATURE" for m in x.modifiers)], key=lambda x: len(x.data.vertices))
+arm = pick_largest_armature()
+mesh = pick_largest_skinned_mesh()
 cov = bindlab.bone_coverage(mesh, arm)
 g = bindlab.gate(cov)
 out = dict(file=bpy.data.filepath.split("/")[-1], gate=g,

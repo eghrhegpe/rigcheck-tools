@@ -22,6 +22,7 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Matrix
+from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]
@@ -33,7 +34,7 @@ opt = cli.opt_in(argv)
 SIDE = opt("--side", "R"); MM = opt("--mm", 40.0); BIN = opt("--bin", 5.0)
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
+arm = pick_largest_armature()
 ms = [o for o in bpy.data.objects if o.type == 'MESH'
       and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
 for o in bpy.data.objects:
