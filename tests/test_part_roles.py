@@ -416,16 +416,37 @@ check("差异清单只列两套口径不同的件",
       str(sorted(set(diff_by_name) ^ {n for n in all_names if by_name_map[n] != by_role_map[n]})))
 check("差异行给出 role/conf 与两个桶",
       all({"name", "role", "conf", "by_name", "by_role"} <= set(d) for d in diff))
-check("带资产前缀的整身壳按 role 判成 skin（按名会落 cloth）",
-      by_role_map.get("Matsuri_Body") == "skin" and by_name_map.get("Matsuri_Body") == "cloth",
+check("带资产前缀的整身壳两套口径一致（按名已规范化成 skin）",
+      by_role_map.get("Matsuri_Body") == "skin" and by_name_map.get("Matsuri_Body") == "skin",
       "role=%s 按名=%s" % (by_role_map.get("Matsuri_Body"), by_name_map.get("Matsuri_Body")))
-check("差异清单里 Matsuri_Body 记着 cloth→skin",
-      diff_by_name.get("Matsuri_Body", {}).get("by_role") == "skin")
+check("词表规范化后，差异清单里只剩碎片名（lid_L）",
+      set(diff_by_name) == {"lid_L"}, str(sorted(diff_by_name)))
 check("判不出的件回落按名分类（不静默改成别的桶）",
       all(by_role_map[n] == by_name_map[n]
           for n in all_names
           if (pr.role_of_feature(feat_by_name[n]).get("conf") not in pr.ROLE_TRUSTED_CONF
               or pr.role_of_feature(feat_by_name[n]).get("role") == "unknown")))
+
+# 18) 资产名前缀的 stem 规范化（按名这条路本身判对）
+check("前缀整身壳 → body",
+      vocab.stem_of("Fangnai_Sym_Body") == "body" and vocab.stem_of("Matsuri_Body") == "body"
+      and vocab.stem_of("congyu_body") == "body")
+check("前缀在报告里看得见（丢了哪段）",
+      vocab.asset_prefix_of("Fangnai_Sym_Body") == "fangnai_sym"
+      and vocab.asset_prefix_of("body") == "")
+check("规范名不受前缀规范化影响",
+      vocab.stem_of("hair_long_R_01") == "hair_long" and vocab.stem_of("cloth_top_03") == "cloth_top")
+check("认不出的名字保留整串（小写化），交旧名表兜底",
+      vocab.stem_of("lid_L") == "lid" and vocab.stem_of("WGT-RIG-Metarig_spine_fk")
+      == "wgt-rig-metarig_spine_fk")
+check("带前缀的件名按名就落 skin 桶",
+      pc.classify("Fangnai_Sym_Body") == "skin" and pc.classify("Matsuri_Body") == "skin")
+check("带前缀的件名通过命名闸（stem 在规范表内）",
+      pr.check_names(["Fangnai_Sym_Body", "Matsuri_Body"]) == [],
+      str(pr.check_names(["Fangnai_Sym_Body", "Matsuri_Body"])))
+check("语义拼接件不被前缀规范化拆开（body_hair 仍算 skin）",
+      vocab.stem_of("Body_hair") == "body_hair" and pc.classify("Body_hair") == "skin",
+      "stem=%s class=%s" % (vocab.stem_of("Body_hair"), pc.classify("Body_hair")))
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))
