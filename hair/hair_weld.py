@@ -37,11 +37,42 @@ me = ob.data
 AVG_W = os.environ.get("AVG_WEIGHTS", "1") not in ("0", "false", "off")
 gnames = [g.name for g in ob.vertex_groups]
 avg_w = {}
+bm = bmesh.new()
+bm.from_mesh(me)
+bm.verts.ensure_lookup_table()
+n0 = len(bm.verts)
+MERGE = os.environ.get("MERGE", "1") not in ("0", "false", "off")
+# 先在 bmesh 里做真实焊接簇映射，权重平均与 remove_doubles 用同一份簇，避免
+# 「量化分桶 ≠ 欧氏距离焊接」导致焊了没平均 / 平均了没焊（2026-12-19 审查 P0）。
+weld_clusters = {}
+if MERGE and AVG_W:
+    import math
+    grid = defaultdict(list)
+    cell = th
+    for v in bm.verts:
+        grid[(math.floor(v.co.x / cell), math.floor(v.co.y / cell), math.floor(v.co.z / cell))].append(v)
+    seen = set()
+    for v in bm.verts:
+        if v.index in seen:
+            continue
+        cx, cy, cz = (math.floor(v.co[k] / cell) for k in range(3))
+        nbrs = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    nbrs.extend(grid.get((cx + dx, cy + dy, cz + dz), ()))
+        cluster = [w for w in nbrs if (v.co - w.co).length <= th]
+        if len(cluster) < 2:
+            continue
+        rep = min(w.index for w in cluster)
+        for w in cluster:
+            weld_clusters[w.index] = rep
+            seen.add(w.index)
 if AVG_W:
-    keyed = defaultdict(list)
-    for v in me.vertices:
-        keyed[(round(v.co.x / th), round(v.co.y / th), round(v.co.z / th))].append(v.index)
-    for k, idxs in keyed.items():
+    groups_by_rep = defaultdict(list)
+    for idx, rep in weld_clusters.items():
+        groups_by_rep[rep].append(idx)
+    for rep, idxs in groups_by_rep.items():
         if len(idxs) < 2:
             continue
         acc = defaultdict(float)
@@ -49,13 +80,13 @@ if AVG_W:
             for g in me.vertices[i].groups:
                 if g.weight > 0:
                     acc[gnames[g.group]] += g.weight
-        # 平均：两侧各占一半，等价于在切口上做一次线性插值
-        avg_w[k] = {n: w / len(idxs) for n, w in acc.items()}
-bm = bmesh.new()
-bm.from_mesh(me)
-bm.verts.ensure_lookup_table()
-n0 = len(bm.verts)
-MERGE = os.environ.get("MERGE", "1") not in ("0", "false", "off")
+        avg_w[rep] = {n: w / len(idxs) for n, w in acc.items()}
+        # 焊接前直接把平均权重写进簇内所有顶点，焊接后存活顶点自动带上平均权重，
+        # 不依赖焊接后索引与代表顶点对齐（审查 P0：统一焊接簇与权重平均簇）
+        for nm, val in avg_w[rep].items():
+            vg = ob.vertex_groups.get(nm)
+            if vg:
+                vg.add(idxs, val, 'REPLACE')
 if MERGE:
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=th)
 if sharp_deg > 0:
@@ -79,17 +110,7 @@ bm.free()
 me.update()
 
 if AVG_W and avg_w:
-    n_fix = 0
-    for v in me.vertices:
-        k = (round(v.co.x / th), round(v.co.y / th), round(v.co.z / th))
-        w = avg_w.get(k)
-        if not w:
-            continue
-        n_fix += 1
-        for nm, val in w.items():
-            vg = ob.vertex_groups.get(nm)
-            if vg:
-                vg.add([v.index], val, 'REPLACE')
+    n_fix = sum(len(v) for v in groups_by_rep.values())
     print("HAIRWELD_WEIGHTS averaged_on %d verts" % n_fix)
 
 print("HAIRWELD %s verts %d -> %d  merged=%s  groups %d"

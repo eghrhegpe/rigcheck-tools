@@ -54,9 +54,12 @@ def run_inside(a):
                key=lambda o: len(o.data.vertices))
     me = hair.data
     vg = {n: (hair.vertex_groups.get(n) or hair.vertex_groups.new(name=n)) for n in BONES}
-    xf = sum((arm.matrix_world @ arm.data.bones[n].head_local).x for n in BONES[:3]) / 3.0
-    xb = sum((arm.matrix_world @ arm.data.bones[n].head_local).x for n in BONES[3:6]) / 3.0
+    # 统一坐标：骨根与顶点都换到网格局部空间再做插值（审查 P0：混用世界/局部会随变换漂移）
+    M_hair_from_arm = hair.matrix_world.inverted() @ arm.matrix_world
+    xf = sum((M_hair_from_arm @ arm.data.bones[n].head_local).x for n in BONES[:3]) / 3.0
+    xb = sum((M_hair_from_arm @ arm.data.bones[n].head_local).x for n in BONES[3:6]) / 3.0
     span = max(1e-6, a.top - a.bottom)
+    bone_names = {vg.index: nm for nm, vg in ((n, hair.vertex_groups.get(n)) for n in BONES) if vg}
     for v in me.vertices:
         u = max(0.0, min(1.0, (a.top - v.co.z) / span))
         w = [0.0, 0.0, 0.0]
@@ -70,6 +73,11 @@ def run_inside(a):
         wB = [(1 - t) * x for x in w]
         head = a.anchor * (1 - u)
         tot = sum(wF) + sum(wB) + head
+        # 完整重建该顶点权重：先清非目标骨旧权重，再写 7 根目标骨（审查 P0：旧权重残留）
+        for g in list(v.groups):
+            name = bone_names.get(g.group)
+            if name is None:
+                hair.vertex_groups[g.group].remove([v.index])
         for n, x in zip(BONES[:3], wF):
             vg[n].add([v.index], x / tot, "REPLACE")
         for n, x in zip(BONES[3:6], wB):

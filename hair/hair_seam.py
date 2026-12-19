@@ -59,7 +59,7 @@ def run_inside(a):
     pairs = {}
     for i, p in enumerate(raw):
         for (q, j, d) in kd.find_range(p, a.near):
-            if sh[j] != sh[i] and d > 1e-6:
+            if i != j and sh[j] != sh[i] and d <= a.near:
                 pairs[(min(i, j), max(i, j))] = d
     grow = sorted((st[i] - st[j]).length - d0 for (i, j), d0 in pairs.items())
     n = max(1, len(grow))

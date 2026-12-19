@@ -28,7 +28,10 @@ src,dst=a[0],a[1]
 bpy.ops.wm.open_mainfile(filepath=src)
 arm=bpy.data.objects['Armature']; hair=bpy.data.objects["tripo_part_0"]
 me=hair.data; Mw=hair.matrix_world
-V=np.array([tuple(Mw@v.co) for v in me.vertices]); n=len(V)
+# 统一到骨架局部空间：Edit Bone head/tail 用骨架局部坐标，
+# 直接写世界坐标在 Armature 有变换时建错位置（2026-12-19 审查 P0）。
+M = arm.matrix_world.inverted() @ hair.matrix_world
+V=np.array([tuple(M@v.co) for v in me.vertices]); n=len(V)
 
 # ⓪ 先清掉 v2 的旧骨/旧组（双源歧义的来源：旧 hair_01/02 与新的 hairF/hairB 同时驱动）
 arm.data  # noqa
