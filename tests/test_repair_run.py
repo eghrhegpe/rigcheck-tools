@@ -70,7 +70,7 @@ class Executor(unittest.TestCase):
     def test_never_passes_refuses_after_cap_and_never_claims_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             lp = Path(tmp) / "lessons.jsonl"
-            f = Fake([_ev("FAIL", "PASS", "PASS", "PASS")])
+            f = Fake([_ev("PASS", "PASS", "PASS", "FAIL")])
             r = RUN.repair("assetC", f.judge, f.execute, lessons_path=lp)
             self.assertEqual(r["status"], "refused")
             self.assertEqual(r["reason"], "rounds_exhausted")
@@ -80,7 +80,7 @@ class Executor(unittest.TestCase):
             self.assertTrue(all(x["result"] == "fail" for x in les))
 
     def test_same_route_twice_then_switch(self):
-        f = Fake([_ev("FAIL", "PASS", "PASS", "PASS")])
+        f = Fake([_ev("PASS", "PASS", "PASS", "FAIL")])
         r = RUN.repair("assetD", f.judge, f.execute, lessons_path=None)
         ids = f.executed
         self.assertEqual(ids[0], ids[1])
@@ -145,6 +145,14 @@ class Executor(unittest.TestCase):
             self.assertEqual(r["rc"], 0)
             self.assertIn("a.blend", r["stdout"])
             self.assertIn("--report", r["stdout"])
+
+    def test_missing_weight_does_not_run_unrelated_tool(self):
+        f = Fake([{"cards": [{"name": "零权重", "state": "FAIL"}]}])
+        r = RUN.repair("assetZ", f.judge, f.execute,
+                       signatures={"零权重": "bind.UNWEIGHTED_VERTS"})
+        self.assertEqual(r["status"], "needs_human")
+        self.assertEqual(r["route"], "bind.zero.refill")
+        self.assertEqual(f.executed, [])
 
     def test_manual_signature_is_handed_to_human(self):
         f = Fake([{"cards": [{"name": "膝", "state": "FAIL"}]}])

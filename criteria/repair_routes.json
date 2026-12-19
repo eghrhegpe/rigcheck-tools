@@ -13,11 +13,10 @@
    },
    {
     "id": "skirt.drag.refill",
-    "family": "weight_cleanup",
-    "action": {
-     "tool": "tools/weight/fix_weights.py"
-    },
-    "why": "平滑没能收住的漏权重，按邻域重填"
+    "family": "manual",
+    "needs_human": true,
+    "action": null,
+    "why": "平滑后仍疑似漏权重：人工核对裙链与局部邻域；暂无已验收的自动补权重工具"
    }
   ],
   "skirt.stiff": [
@@ -95,19 +94,17 @@
   "bind.UNWEIGHTED_VERTS": [
    {
     "id": "bind.zero.refill",
-    "family": "weight_cleanup",
-    "action": {
-     "tool": "tools/weight/fix_weights.py"
-    },
-    "why": "零权重顶点会被甩到原点：按最近骨/邻域补"
+    "family": "manual",
+    "needs_human": true,
+    "action": null,
+    "why": "先找出没有形变骨影响的顶点，再人工确认部件、骨链和补权重范围；不按最近骨盲补"
    },
    {
     "id": "bind.zero.normalize",
-    "family": "weight_normalize",
-    "action": {
-     "tool": "weight/weight_fix_apply.py"
-    },
-    "why": "补完归一，避免和 >1 顶出去"
+    "family": "manual",
+    "needs_human": true,
+    "action": null,
+    "why": "归一不能补齐零权重；确认补齐后若权重和仍异常，另按 bind.WEIGHT_SUM 处理"
    }
   ],
   "bind.WEIGHT_SUM": [

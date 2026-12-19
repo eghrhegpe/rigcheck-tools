@@ -111,6 +111,28 @@ class Routes(unittest.TestCase):
                 self.assertEqual(plan["route"]["action"]["tool"], tool)
                 self.assertTrue((HERE / tool).is_file(), tool)
 
+    def test_unsupported_refills_require_manual_review(self):
+        skirt = "skirt.drag"
+        first = R.plan(skirt)["route"]["id"]
+        for sig, history, route_id in (
+            (skirt, [_lesson(skirt, first)] * 2, "skirt.drag.refill"),
+            ("bind.UNWEIGHTED_VERTS", [], "bind.zero.refill"),
+        ):
+            with self.subTest(signature=sig):
+                plan = R.plan(sig, history=history)
+                self.assertEqual(plan["status"], "route")
+                self.assertEqual(plan["reason"], "needs_human")
+                self.assertEqual(plan["route"]["id"], route_id)
+                self.assertIsNone(plan["route"]["action"])
+
+    def test_old_normalize_lesson_cannot_auto_refill_zeros(self):
+        sig = "bind.UNWEIGHTED_VERTS"
+        plan = R.plan(sig, lessons=[_lesson(sig, "bind.zero.normalize", result="pass")])
+        self.assertEqual(plan["reason"], "needs_human")
+        self.assertIsNone(plan["route"]["action"])
+        self.assertEqual(R.plan("bind.WEIGHT_SUM")["route"]["id"], "bind.sum.normalize")
+        self.assertIsNotNone(R.plan("bind.WEIGHT_SUM")["route"]["action"])
+
     def test_route_tools_exist_on_disk(self):
         for sig, routes in R.table()["signatures"].items():
             for r in routes:
