@@ -161,15 +161,14 @@ def winding_batch(A, B, C, Q, tri_piece=None, n_pieces=0, chunk=1024):
 
 
 def _main(o):
-    from riglib import mesh_children
-    from bone_geom import pick_armature
+    from bone_geom import pick_armature, skin_meshes
 
     quiet = "quiet" in o
     arm = pick_armature()
     if arm is None:
         print("NO_ARMATURE")
         return 2
-    meshes = mesh_children(arm)
+    meshes = skin_meshes(arm)          # 排除 WGT- 与隐藏件（第六轮：与 cover/align 同口径）
     if not meshes:
         print("NO_MESH")
         return 2

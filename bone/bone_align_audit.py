@@ -59,8 +59,8 @@ def _args():
 
 def main() -> int:
     json_out, samples = _args()
-    from riglib import mesh_children
-    from bone_geom import bvh_from_world, mesh_topology, pick_armature, world_seg
+    from riglib import is_hidden
+    from bone_geom import bvh_from_world, mesh_topology, pick_armature, skin_meshes, world_seg
 
     arm = pick_armature(default=None)          # 骨族统一选骨架（形变骨最多且有绑定优先）
     if arm is None:
@@ -77,9 +77,9 @@ def main() -> int:
             pass
         return len(m.data.polygons) > 0
 
-    meshes = [m for m in mesh_children(arm) if _usable(m)]
+    meshes = skin_meshes(arm, require_faces=True)   # 唯一皮肤网格口径（WGT-/隐藏/空网格都排除）
     if not meshes:            # 没绑到骨架（或绑了但没面）：退回场景里可见的非 WGT 网格
-        meshes = [o for o in bpy.data.objects if _usable(o)]
+        meshes = [o for o in bpy.data.objects if _usable(o) and not is_hidden(o)]
     if not meshes:
         print("NO_MESH", file=sys.stderr)
         return 2

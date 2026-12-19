@@ -281,5 +281,53 @@ print('LAYER_DONE')
             self.assertGreater(mean_d, 3000.0, line)
 
 
+    def test_skin_mesh_filter_excludes_hidden_and_wgt(self):
+        """第六轮：同一场景里可见开口片(1mm) + 隐藏闭合球 + 可见 WGT- 闭合球。
+        若不分别排除隐藏件/WGT-，inside 会凭闭合球判 OK、solid 会把球当皮、align 会数到 2 个闭合壳；
+        过滤后三者只看到 Plane：inside=UNVERIFIED、solid 归属 Plane、align closed_shells=0。"""
+        script = r'''
+import bpy, sys
+outdir = sys.argv[sys.argv.index('--')+1:][0]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+ad = bpy.data.armatures.new('Rig'); arm = bpy.data.objects.new('Rig', ad); sc.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+eb = ad.edit_bones.new('DEF-center'); eb.head = (-0.1, 0, 0); eb.tail = (0.1, 0, 0)
+bpy.ops.object.mode_set(mode='OBJECT')
+me = bpy.data.meshes.new('Plane')
+me.from_pydata([(-0.1,-0.1,0.001),(0.1,-0.1,0.001),(0.1,0.1,0.001),(-0.1,0.1,0.001)], [], [(0,1,2,3)])
+me.update(); plane = bpy.data.objects.new('Plane', me); sc.collection.objects.link(plane)
+plane.modifiers.new('Armature', 'ARMATURE').object = arm
+bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=0.5, location=(0,0,0))
+hid = bpy.context.object; hid.name = 'HiddenCage'
+hid.modifiers.new('Armature', 'ARMATURE').object = arm
+hid.hide_viewport = True
+bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=0.5, location=(0,0,0))
+wgt = bpy.context.object; wgt.name = 'WGT-Bone'
+wgt.modifiers.new('Armature', 'ARMATURE').object = arm
+bpy.ops.wm.save_as_mainfile(filepath=outdir + '/hidden5.blend')
+print('H5_DONE')
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self._blender(tmp, script, args=[tmp])
+            self.assertIn("H5_DONE", out)
+            bl = Path(tmp) / "hidden5.blend"
+            ji = Path(tmp) / "i.json"; js = Path(tmp) / "s.json"; jc = Path(tmp) / "c.json"
+            ja = Path(tmp) / "a.json"
+            self._blender(tmp, BONE / "bone_inside.py", args=["--out", ji], blend=bl)
+            self._blender(tmp, BONE / "bone_solid.py", args=["--out", js], blend=bl)
+            self._blender(tmp, BONE / "bone_cover.py", args=["--out", jc], blend=bl)
+            self._blender(tmp, BONE / "bone_align_audit.py", args=["--json", ja], blend=bl)
+            row = {r["bone"]: r for r in json.loads(ji.read_text())["bones"]}["DEF-center"]
+            self.assertEqual(row["verdict"], "UNVERIFIED", row)
+            srow = {r["bone"]: r for r in json.loads(js.read_text())["bones"]}["DEF-center"]
+            self.assertTrue(str(srow["piece"]).startswith("Plane"), srow)
+            cdoc = json.loads(jc.read_text())
+            self.assertEqual(cdoc["hidden_skipped"], 1, cdoc.get("hidden_skipped"))
+            adoc = json.loads(ja.read_text())
+            self.assertEqual(adoc["closed_shells"], 0, adoc.get("closed_shells"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -203,6 +203,25 @@ def t_axis_frame_degenerate_returns_none():
     ax, e1, e2, ln = bg.axis_frame([1, 2, 3], [1, 2, 3])
     assert ax is None and e1 is None and e2 is None and ln == 0.0
 
+def t_skin_meshes_filters_wgt_hidden_and_empty():
+    import riglib
+    mk = lambda n, hid=False, nf=1: SimpleNamespace(
+        name=n, hide_viewport=hid, data=SimpleNamespace(polygons=[0] * nf))
+    objs = [mk("Body"), mk("Body2"), mk("WGT-Rig", hid=False), mk("HiddenCage", hid=True),
+            mk("WGT-Hidden", hid=True), mk("EmptyMesh", nf=0)]
+    oc, oh = riglib.mesh_children, riglib.is_hidden
+    try:
+        riglib.mesh_children = lambda arm: list(objs)
+        riglib.is_hidden = lambda ob: bool(ob.hide_viewport)
+        assert [o.name for o in bg.skin_meshes(object())] == ["Body", "Body2", "EmptyMesh"]
+        assert [o.name for o in bg.skin_meshes(object(), require_faces=True)] == ["Body", "Body2"]
+        meshes, st = bg.skin_meshes(object(), with_stats=True)
+        assert [o.name for o in meshes] == ["Body", "Body2", "EmptyMesh"]
+        assert st == {"wgt_skipped": 2, "hidden_skipped": 1}, st
+    finally:
+        riglib.mesh_children, riglib.is_hidden = oc, oh
+
+
 import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

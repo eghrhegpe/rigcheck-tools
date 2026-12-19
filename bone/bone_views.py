@@ -161,7 +161,10 @@ def main(argv=None):
     if not bone:
         print("BONE_VIEWS SKIP 需要 --bone")
         return 1
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE" and bone in x.data.bones), None)
+    from bone_geom import pick_armature
+    arm = pick_armature(default=None)   # 第六轮：优先族内统一选骨架；它不含该骨时再按含骨扫
+    if arm is None or bone not in arm.data.bones:
+        arm = next((x for x in bpy.data.objects if x.type == "ARMATURE" and bone in x.data.bones), None)
     if arm is None:
         print("BONE_VIEWS SKIP 没有骨架含 " + bone)
         return 1
@@ -173,7 +176,10 @@ def main(argv=None):
         return 1
 
     part = o.get("part") or fc.pick_part("DEF-hand." + side, "arm_" + side)
-    m = bpy.data.objects[part]
+    m = bpy.data.objects.get(part)
+    if m is None or m.type != "MESH":
+        print("BONE_VIEWS SKIP 找不到网格 " + str(part))
+        return 2
     V = ps._co(m).astype(float)
     hand = hv._hand_verts(m, "DEF-hand." + side)
     c, n = hv.part_matrix(V[hand])

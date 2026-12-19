@@ -11,6 +11,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, json, glob
+from bone_geom import pick_armature  # noqa: E402  （第四轮：族内唯一选骨架口径）
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
@@ -73,10 +74,9 @@ def scan(path):
         bpy.ops.wm.open_mainfile(filepath=path)
     except Exception as e:
         return None, "open_fail:%s" % e
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not arms:
+    rig = pick_armature(default=None)   # 第六轮：不再自排「骨数最多」，与其他工具同口径
+    if rig is None:
         return None, "no_armature"
-    rig = max(arms, key=lambda r: len(r.data.bones))
     L = ledger(rig)
     if not L:
         return None, "no_deform_bones"

@@ -21,6 +21,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, os, sys
 from mathutils import Vector
+from bone_geom import pick_armature  # noqa: E402  （第六轮：族内唯一选骨架口径）
 
 
 def build_targets(B):
@@ -93,15 +94,11 @@ def _same_path(a, b):
 
 
 def _argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-
-    def kv(k, d=""):
-        return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
-
-    def flag(k):
-        return ("--" + k) in argv
-
-    return kv("glb", ""), kv("out", ""), flag("apply")
+    """声明式取参（第六轮）：旧手写 kv 在 `--glb` 落单时会 argv[i+1] IndexError。"""
+    from core.cli import spec
+    o = spec(defaults={"glb": "", "out": "", "apply": False},
+             options={"glb": "glb", "out": "out"}, flags={"apply": ("apply", True)})
+    return o["glb"], o["out"], bool(o["apply"])
 
 
 def main():
@@ -113,9 +110,19 @@ def main():
         print("TRIM_REFUSED --out 与输入 GLB 同路径（不允许覆盖原资产）", file=sys.stderr)
         return 2          # refused/未执行（第三轮对齐 gate_rc：2=usage_error，不再用 4）
 
+    if not os.path.exists(glb):
+        print("TRIM_REFUSED 输入 GLB 不存在: %s" % glb, file=sys.stderr)
+        return 2
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=glb)
-    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    try:
+        bpy.ops.import_scene.gltf(filepath=glb)
+    except Exception as e:
+        print("TRIM_REFUSED 导入 GLB 失败: %s" % e, file=sys.stderr)
+        return 2
+    arm = pick_armature(default=None)   # 第六轮：不再 next() 取场景第一个骨架（空场景 StopIteration）
+    if arm is None:
+        print("NO_ARMATURE", file=sys.stderr)
+        return 2
     B = arm.data.bones
 
     plan, skipped, violations = plan_trim(B)

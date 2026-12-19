@@ -238,8 +238,7 @@ def _points_of(meshes, keep_groups=None):
 
 
 def _main(o):
-    from riglib import is_hidden, mesh_children
-    from bone_geom import pick_armature
+    from bone_geom import pick_armature, skin_meshes
 
     bins = int(o.get("bins", BINS))
     rfix = o.get("radius")
@@ -248,9 +247,8 @@ def _main(o):
     if arm is None:
         print("NO_ARMATURE")
         return 2
-    cand = [m for m in mesh_children(arm) if not m.name.startswith("WGT-")]
-    meshes = [m for m in cand if not is_hidden(m)]
-    hidden_skipped = len(cand) - len(meshes)
+    meshes, _mstats = skin_meshes(arm, with_stats=True)   # 唯一皮肤网格口径（WGT-/隐藏排除）
+    hidden_skipped = _mstats["hidden_skipped"]
     if not meshes:
         print("NO_MESH")
         return 2

@@ -92,8 +92,8 @@ truth("必须用方位分桶", "azimuth_profile" in src and "arctan2" in src)
 truth("必须跳过细骨", "THIN_BONE" in src and "MIN_LEN_MM" in src)
 
 # ── 6. 源码守卫：隐藏件不许进统计、隔离后只判本区间的骨（docs/788）
-truth("必须过滤隐藏对象", "is_hidden" in src or "visible_meshes" in src)
-truth("收网格后必须过 is_hidden", "if not is_hidden(m)" in src)
+truth("必须过滤隐藏对象（第六轮：唯一皮肤网格口径 bone_geom.skin_meshes）", "skin_meshes" in src)
+truth("收网格必须走皮肤网格口径", "skin_meshes(arm" in src)
 truth("必须输出 hidden_skipped", "hidden_skipped" in src)
 truth("必须有区间隔离", "isolate" in src and "in_scope" in src)
 truth("隔离外必须标 SKIPPED 而非 EXPOSED", "SKIPPED" in src)

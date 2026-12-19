@@ -29,7 +29,7 @@ __all__ = [
     "SAMPLE_T", "SAMPLE_T_ENDS", "sample_points", "world_seg", "world_segs",
     "world_verts", "evaluated_world_verts", "world_mesh", "bvh_from_world",
     "bvh_world", "island_of_faces", "shell_closed", "mesh_topology", "axis_frame",
-    "point_seg_dist", "pick_armature",
+    "point_seg_dist", "pick_armature", "skin_meshes",
 ]
 
 
@@ -70,6 +70,33 @@ def pick_armature(default=None):
     if not arms:
         return default
     return max(arms, key=lambda a: sum(1 for b in a.data.bones if getattr(b, "use_deform", False)))
+
+
+def skin_meshes(arm, *, require_faces=False, with_stats=False):
+    """属于 arm 的**皮肤网格**（参与骨-皮判定的唯一口径）：排除 WGT- 骨骼显示体、
+    排除隐藏件（riglib.is_hidden：视口/渲染/集合/层集任一挡住）；require_faces 时去掉无面网格。
+
+    2026-12-19 第六轮：之前 bone_cover / align 过滤了隐藏与 WGT-，bone_inside / bone_solid /
+    parity 直接吃 mesh_children(arm)——同一份资产把某件衣服隐藏后再体检，cover 说它不在
+    皮里、inside/solid 却把它当皮，结论互相打架。现在族内共用这一份过滤。
+    with_stats=True 时返回 (meshes, {"wgt_skipped": n, "hidden_skipped": m})，
+    hidden_skipped 只数非 WGT- 的隐藏件（与 bone_cover 的读数口径一致）。
+    """
+    from riglib import is_hidden, mesh_children
+    meshes, n_wgt, n_hid = [], 0, 0
+    for m in mesh_children(arm):
+        if m.name.startswith("WGT-"):
+            n_wgt += 1
+            continue
+        if is_hidden(m):
+            n_hid += 1
+            continue
+        if require_faces and len(m.data.polygons) == 0:
+            continue
+        meshes.append(m)
+    if with_stats:
+        return meshes, {"wgt_skipped": n_wgt, "hidden_skipped": n_hid}
+    return meshes
 
 
 def world_verts(ob):

@@ -77,14 +77,23 @@ def main():
     check("bone_geom 暴露 pick_armature", "def pick_armature(default=None)" in geom_src, True)
     check("bone_geom pick_armature 导出", '"pick_armature"' in geom_src, True)
     for nm in ("inside", "cover", "solid", "align_audit", "extent", "geom_audit",
-               "inside_parity", "liveness"):
+               "inside_parity", "liveness", "trim", "ledger"):
         src = (root / "bone" / ("bone_%s.py" % nm)).read_text(encoding="utf-8")
         check("%s 用统一 pick_armature" % nm, "pick_armature" in src, True)
         check("%s 不再 arms[0] 硬取" % nm, "arms[0]" not in src, True)
+        check("%s 不再 next() 取场景第一个骨架" % nm, 'next(o for o in bpy.data.objects if o.type == "ARMATURE")' not in src, True)
         check("%s 不再自排 DEF- 骨选骨架" % nm,
               'key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-"))' not in src, True)
-        if nm != "liveness":
+        if nm not in ("liveness", "ledger"):
             check("%s 无骨架提前退出" % nm, "NO_ARMATURE" in src, True)
+
+    # 第六轮：骨-皮证据统一走 bone_geom.skin_meshes（排除 WGT- 与隐藏件）
+    check("bone_geom 暴露 skin_meshes", "def skin_meshes(arm" in geom_src, True)
+    check("bone_geom skin_meshes 导出", '"skin_meshes"' in geom_src, True)
+    for nm in ("inside", "cover", "solid", "align_audit", "inside_parity"):
+        src = (root / "bone" / ("bone_%s.py" % nm)).read_text(encoding="utf-8")
+        check("%s 皮肤网格走 skin_meshes" % nm, "skin_meshes(arm" in src, True)
+        check("%s 不再裸吃 mesh_children(arm)" % nm, "mesh_children(arm)" not in src, True)
 
     # 第五轮：族职责登记表（bone/__init__.FAMILY）覆盖全部脚本且 kind 与源码一致
     from bone import FAMILY, CLI_KINDS

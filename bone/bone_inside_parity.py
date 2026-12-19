@@ -120,16 +120,17 @@ def main(argv=None):
     if not a:
         print("用法：blender -b -P bone_inside_parity.py -- <blend> [out.json]")
         return 2
-    from riglib import mesh_children
+    from riglib import is_hidden
     src, dst = a[0], (a[1] if len(a) > 1 else "")
     bpy.ops.wm.open_mainfile(filepath=src)
-    from bone_geom import pick_armature
+    from bone_geom import pick_armature, skin_meshes
     arm = pick_armature(default=None)         # 骨族统一选骨架（无骨架 → None）
     if arm is None:
         print("NO_ARMATURE", file=sys.stderr)
         return 2
-    bound = mesh_children(arm)
-    cand = bound or [o for o in bpy.data.objects if o.type == 'MESH']
+    bound = skin_meshes(arm)                  # 唯一皮肤网格口径（WGT-/隐藏排除）
+    cand = bound or [o for o in bpy.data.objects
+                     if o.type == 'MESH' and not o.name.startswith("WGT-") and not is_hidden(o)]
     mesh = max(cand, key=lambda m: len(m.data.vertices))
     rows = sweep(arm, bvh_of(mesh))
     print("BONEINSIDE", json.dumps({"rig": src.split("/")[-1], "rows": rows}, ensure_ascii=False))
