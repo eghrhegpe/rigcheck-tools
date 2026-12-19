@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 4636,
-  "total_lines": 13187
+  "active_lines": 4637,
+  "total_lines": 13210
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -10,7 +10,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/align-workbench.md": {
    "cls": "skill",
-   "lines": 103
+   "lines": 105
   },
   ".agents/skills/3d-asset-pipeline/references/doc-map.md": {
    "cls": "skill",
@@ -34,7 +34,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/g1-diagnosis-render.md": {
    "cls": "skill",
-   "lines": 184
+   "lines": 186
   },
   ".agents/skills/3d-asset-pipeline/references/g1-format-selection.md": {
    "cls": "skill",
@@ -54,7 +54,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/g1-white-model-check.md": {
    "cls": "skill",
-   "lines": 187
+   "lines": 189
   },
   ".agents/skills/3d-asset-pipeline/references/g2-cloud-split.md": {
    "cls": "skill",
@@ -62,11 +62,11 @@
   },
   ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md": {
    "cls": "skill",
-   "lines": 245
+   "lines": 247
   },
   ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md": {
    "cls": "skill",
-   "lines": 199
+   "lines": 201
   },
   ".agents/skills/3d-asset-pipeline/references/g2-texture-patch.md": {
    "cls": "skill",
@@ -98,7 +98,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/report-layout.md": {
    "cls": "skill",
-   "lines": 199
+   "lines": 201
   },
   ".agents/skills/3d-asset-pipeline/references/tripo-rig-animation.md": {
    "cls": "skill",
@@ -150,7 +150,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/voice.md": {
    "cls": "skill",
-   "lines": 60
+   "lines": 62
   },
   ".agents/skills/3d-asset-pipeline/references/web-ui-dual-use.md": {
    "cls": "skill",
@@ -226,7 +226,7 @@
   },
   ".agents/skills/rig-binding/references/u2-weights.md": {
    "cls": "skill",
-   "lines": 219
+   "lines": 221
   },
   ".agents/skills/rig-binding/references/u3-u4-motion.md": {
    "cls": "skill",
@@ -242,7 +242,7 @@
   },
   "ACTIVE.md": {
    "cls": "现役",
-   "lines": 234
+   "lines": 235
   },
   "AGENTS.md": {
    "cls": "无头",
@@ -370,7 +370,7 @@
   },
   "docs/README.md": {
    "cls": "无头",
-   "lines": 126
+   "lines": 132
   }
  },
  "frozen_at": "2026-12-19"
