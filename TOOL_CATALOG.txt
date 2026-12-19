@@ -63,6 +63,7 @@ bind/bind_scope.py
 bind/bind_src_vs_bind.py
 bind/bind_sweep.py
 bind/bind_views.py
+bind/bind_weight_repair.py
 body/body_adjust.py
 body/body_anthropometry.py
 body/body_meter.py

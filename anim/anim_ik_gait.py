@@ -22,6 +22,7 @@ from core.mesh_scope import MODE_ALL_BOUND  # noqa: E402  （角色级 MeshScope
 from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
 from core.geom import sole_z          # noqa: E402  （支撑脚掌最低点，唯一实现）
 from core.skirt_bvh import skirt_pairs as _skirt_pairs   # noqa: E402  （裙穿模计数，唯一实现）
+from core.contact_solver import solve_contact_plan  # noqa: E402  （足部接触约束纯逻辑）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from anim_ik_math import (GAIT_SPECS, ankle_target, derive_pole, solve_knee,  # noqa: E402
                            resolve_forward, collect_forward_candidates)
@@ -299,7 +300,7 @@ def run_gait(mode):
             """解析两骨 IK：显式膝位（pole=+X），近伸直/大幅弯曲都不丢目标。
             CCD 在「腿伸直+要抬脚」时会卡住（实测踝差 89mm、趾尖入地 12mm）。"""
             H = wmat(ao, "DEF-thigh." + s).to_translation()
-            Kt = solve_knee(H, A, L1[s], L2[s], POLE[s])
+            Kt = solve_knee(H, A, L1[s], L2[s], POLE[s], reach_ratio=0.9995)
             if Kt is None:
                 return
             K = Vector(Kt)
@@ -458,6 +459,47 @@ def run_gait(mode):
                     if e >= 0:
                         break
                     ccd_leg(s, iters=12, dz=-e)
+        # 3c) Experiment A：run 足底接触清理（目标地面修正 + 根节点可达性偏移）
+        # 旧实现只上下搬髋骨，但 IK 目标踝世界 z 固定，脚底皮肤穿插/离地并不会被修正。
+        if mode == "run" and planted_s:
+            # 关键：修正量累积在目标 z 上（adj_z += ground - sole_err），不能每轮从基础目标重算，
+            # 否则上一轮已抬高的目标会被错误撤回，脚底在 -2.4mm / -0.17mm 间来回振荡。
+            _adj_targets = {}
+            for s_ in planted_s:
+                _A, _pl, _p = target(s_, t)
+                _adj_targets[s_] = (_A.x, _A.y, _A.z)
+            for _ci in range(5):
+                _errs = {s_: sole_of(s_) for s_ in planted_s}
+                if max(abs(_v) for _v in _errs.values()) <= 0.00015:
+                    break
+                _contacts, _hzs = [], []
+                for s_ in planted_s:
+                    _H = wmat(ao, "DEF-thigh." + s_).to_translation()
+                    _hzs.append(float(_H.z))
+                    _contacts.append({"side": s_, "target": _adj_targets[s_],
+                                      "hip_xy": (_H.x, _H.y),
+                                      "leg_length": L1[s_] + L2[s_],
+                                      "sole_z": _errs[s_]})
+                _plan = solve_contact_plan(sum(_hzs) / len(_hzs), _contacts,
+                                           max_offset=0.02, reach_ratio=0.999, ground=0.0)
+                _adj_targets = {s_: tuple(_plan["targets"][s_]) for s_ in planted_s}
+                _rd = float(_plan["root_delta_z"])
+                if abs(_rd) > 1e-5:
+                    _pb = ao.pose.bones[PELVIS]
+                    _M = ao.matrix_world @ _pb.matrix
+                    _M.translation.z += _rd
+                    _pb.matrix = ao.matrix_world.inverted() @ _M
+                    bpy.context.view_layer.update()
+                for s_ in planted_s:
+                    _Aadj = Vector(_adj_targets[s_])
+                    ik2(s_, _Aadj)
+                    roll_foot(s_, target(s_, t)[2])
+                bpy.context.view_layer.update()
+            # 记录本帧接触残差（供 VALIDATION/调试，不改变判据）
+            _res = {s_: round(sole_of(s_) * 1000.0, 3) for s_ in planted_s}
+            if any(abs(v) > 1.0 for v in _res.values()):
+                print("  CONTACT_CLEANUP_RESIDUAL f=%02d %s" % (f, _res))
+
         # 4) run 专属手臂：下放 45°（≤45 上限）+ 肘屈 70°（≤75 上限）+ 反相摆 32°
         if mode == "run":
             for s_ in "LR":
