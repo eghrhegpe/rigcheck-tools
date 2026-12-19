@@ -1,9 +1,10 @@
 """中袖塌陷对照实验：baseline / 保体积(DQ) / 刚性权重。
 
-用法：blender -b --factory-startup -P puff_lab.py -- <w.blend> <outdir>
+用法：blender -b --factory-startup -P rig/rig_puff_lab.py -- <w.blend> <outdir>
 逐变体：抬上臂 ±60°，输出 front 渲染 + 中袖"刚体残差"（相对绕肩点整体旋转的偏差）。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
@@ -12,6 +13,7 @@ from rigcheck_util import write_json  # noqa: E402
 import riglib
 import bpy, sys, os, json, math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector, Quaternion

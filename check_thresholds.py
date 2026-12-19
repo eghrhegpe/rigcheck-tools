@@ -101,7 +101,7 @@ SKIP_DIRS = {"archive", "legacy", "reports", ".git", "__pycache__", "tests", "pr
 
 # 权威常量定义文件的候选（const_value 只读这几个，不读全仓）
 CONST_FILES = ("rigcheck_util.py", "bone_cover.py", "fit_probe.py", "weight_probe.py",
-               "weight_smooth.py", "armpit_constraint_probe.py")
+               "weight_smooth.py", "rig/rig_armpit_constraint_probe.py")
 
 
 def _compile() -> dict:

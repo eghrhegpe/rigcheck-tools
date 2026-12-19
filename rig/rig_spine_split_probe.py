@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""spine_split_probe.py — 把「70° 单骨」拆成 N 个关节分摊，量应变随 N 的下降（glb 口径）。
+"""rig_spine_split_probe.py — 把「70° 单骨」拆成 N 个关节分摊，量应变随 N 的下降（glb 口径）。
 
     blender -b chain_koharu_pin3.blend --python spine_split_probe.py -- \
         --total 70 --joints 1,2,3,4,7 --out reports/.../koharu_split70.json
@@ -9,6 +9,7 @@
 只读：导出 glb → 导入（无约束）→ 每节各转 total/N → 量 skin 并集。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import riglib
@@ -20,9 +21,6 @@ import bpy
 import numpy as np
 import mathutils
 
-HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
 from riglib import measure_current, pick_arm_by_meshes  # noqa: E402
 

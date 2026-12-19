@@ -582,7 +582,7 @@ def apply(T):
     T["body_proportion"] = {"file": "body/body_proportion.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "体型比例标尺：头宽(全宽/颅骨带)/身体肩宽/臂切片，全部折成头宽倍数；--render 出头三视图"}
 
-    T["armpit_constraint_probe"] = {"file": "armpit_constraint_probe.py", "runner": "blender_script",
+    T["armpit_constraint_probe"] = {"file": "rig/rig_armpit_constraint_probe.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "腋下推离约束证伪：拆 P(parity raycast+推离) 与 S(袖壳 BVH 自交)，判「约束有没有作用面」；--paint 染自交面"}
 
@@ -647,7 +647,7 @@ def apply(T):
     T["handskirt"] = {"file": "weight/weight_handskirt.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "量手掌/手指骨权重落在裙摆·胯区的顶点数与占比（判据是「谁带动它」不是几何重叠）"}
 
-    T["leg_halo"] = {"file": "leg_halo.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["leg_halo"] = {"file": "rig/rig_leg_halo.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "腿链关节高度光环渲染，出 3/4 正背两视图，作台账视觉凭证（只读）"}
 
     T["peak_band"] = {"file": "peak_band.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -659,10 +659,10 @@ def apply(T):
     T["ik_edge_field"] = {"file": "ik/ik_edge_field.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "IK抬脚40mm后全边排序：--band 复刻 ik_mode_probe 踝带，定位 abs_max 落在哪条边及两端权重"}
 
-    T["ankle_endpoints"] = {"file": "ankle_endpoints.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["ankle_endpoints"] = {"file": "rig/rig_ankle_endpoints.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "踝带内 d>3.69 边的两端顶点坐标与权重（判「错绑」还是「缺过渡带」）"}
 
-    T["ankle_reclaim"] = {"file": "ankle_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["ankle_reclaim"] = {"file": "rig/rig_ankle_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "踝区错绑纠正：z<zmax 且 shin 占优的顶点改判同侧 DEF-foot（只改权重）"}
 
     T["ankle_blend"] = {"file": "weight/weight_ankle_blend.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -823,7 +823,7 @@ def apply(T):
                                         "digest": ("PROC ", "JSON|"), "entry": None,
                                         "purpose": "算法权重对照：按顶点到骨段距离 exp(-(d/σ)²) 重算权重，验「换权重能否救」（ADR §二十.49）"}
 
-    T["spine_split_probe"] = {"file": "spine_split_probe.py", "runner": "blender_file",
+    T["spine_split_probe"] = {"file": "rig/rig_spine_split_probe.py", "runner": "blender_file",
                                  "digest": ("SPLIT ", "JSON|"), "entry": None,
                                  "purpose": "整链摊派实验：总角均摊到 N 节脊柱后量 glb 形变（回答「要不要整条骨架」）（ADR §二十.50）"}
 
@@ -1129,7 +1129,7 @@ def apply(T):
     T["foot_scale_probe"] = {"file": "weight/weight_foot_scale_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                  "purpose": "足区对角线归一口径：分腿 ±0.6D 抬脚 0.15D，输出 p99/D 供跨尺寸比较"}
 
-    T["foot_dual_probe"] = {"file": "foot_dual_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["foot_dual_probe"] = {"file": "rig/rig_foot_dual_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                 "purpose": "足部双口径：shipped（B-Bone 生效）与 lbs（关段纯 LBS）同件对照，附 e_full 量化 B-Bone 干扰"}
 
     T["bbone_strip_test"] = {"file": "bbone_strip_test.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1183,7 +1183,7 @@ def apply(T):
     T["lbs_bend"] = {"file": "weight/weight_lbs_bend.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "手工 LBS 位移场量具：上半身绕枢轴旋 X，出 d_p99/d_max/over_3.69 与最差边两端权重"}
 
-    T["arm_torso_probe"] = {"file": "arm_torso_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["arm_torso_probe"] = {"file": "rig/rig_arm_torso_probe.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "臂×躯干硬切边只读定位：骨对/左右/壳/跨度/判 ring|strip，可导 npz"}
 
     T["head_reclaim"] = {"file": "head_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1315,7 +1315,7 @@ def apply(T):
         "purpose": "IK 抬腿的 z 剖面：按 mm 档量各高度段的最差边与权重构成（ZPJSON）。"}
     T["neighbor_scan"] = {"file": "neighbor_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "邻骨剖面扫描：逐骨 z 剖面同时算两侧，只打印本侧主导骨 + 邻骨（PROFILE）。"}
-    T["xside_scan"] = {"file": "xside_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["xside_scan"] = {"file": "rig/rig_xside_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "跨侧串扰扫描：以两脚质心中点为中轴，量一侧权重落进另一侧的量（朝向不假设）。"}
     # ---- 2026-12-12 收编：并行会话新写的 13 件未登记，主线 toollint 曾红「新增未收编 14」
     #      （phantom_calib.py 工作区已删，不进台账；其余按 docstring 一句职责登记）
@@ -1555,6 +1555,10 @@ def apply(T):
     T["weight_joint_band_probe"] = {"file": "weight/weight_joint_band_probe.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "只读 GLB 量关节近远骨权重交接带（宽/硬切/梯度）；与 chain_common.joint_band 的几何选区同名不同义，属权重诊断"}
 
+    T["rig_clavicle_lab"] = {"file": "rig/rig_clavicle_lab.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "锁骨角度分配实验：中袖刚体残差、袖根缝宽、躯干位移与最大边拉伸对比"}
+    T["rig_puff_lab"] = {"file": "rig/rig_puff_lab.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "中袖塌陷对照实验：baseline / 保体积(DQ) / 刚性权重逐变体读数"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

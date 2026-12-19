@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""armpit_constraint_probe.py — 引擎侧"推离约束"能不能兜住腋下？两件事分开量
+"""rig_armpit_constraint_probe.py — 引擎侧"推离约束"能不能兜住腋下？两件事分开量
 
 **为什么要分开量**：2026-12-10 定性出腋下折痕是「单层薄壳自折叠」，不是穿透（§11.36）。
 但"引擎侧 BoneConstraint 兜底"这条方案常被当成万能药。它其实只做一件事：**把顶点从
@@ -11,7 +11,7 @@
 对每个姿态都出三组数：约束前 / 约束后（P），以及自交对数（S，约束前后不变）。
 
 用法：
-    $RIGCHECK_BLENDER -b -P armpit_constraint_probe.py -- <rigged.glb> [--poses UP60,UP90] [--out DIR]
+    $RIGCHECK_BLENDER -b -P rig/rig_armpit_constraint_probe.py -- <rigged.glb> [--poses UP60,UP90] [--out DIR]
 输出：CONSTRAINT {json} 逐姿态一行 + --out 时出前后对比图
 """
 import bpy
@@ -34,8 +34,8 @@ def load(path):
     return load_rig_dom(path)   # 唯一实现：core/io.py
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402

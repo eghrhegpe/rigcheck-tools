@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""arm_torso_probe.py — 臂×躯干硬切边的只读定位：判「肩关节一圈」还是「腋窝一条」
+"""rig_arm_torso_probe.py — 臂×躯干硬切边的只读定位：判「肩关节一圈」还是「腋窝一条」
 
 §65 的最差边是 upper_arm|spine.005、shoulder|spine.005，落在 0.82H。本脚本把
 z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，给出：
@@ -8,10 +8,11 @@ z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，�
   · 形状判据：xz 投影的「环长/厚度」比——环长/厚度 >3 判一圈，否则判一条
   · 逐边坐标导出 npz 供画图
 
-用法：blender -b --factory-startup -P arm_torso_probe.py -- <blend>
+用法：blender -b --factory-startup -P rig/rig_arm_torso_probe.py -- <blend>
       [--zlo 0.78] [--zhi 0.88] [--json out] [--npz out]
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
@@ -26,7 +27,6 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core import topo  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 

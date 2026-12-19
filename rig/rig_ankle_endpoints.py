@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
+"""rig_ankle_endpoints.py — 打出踝带内最差边两端的精确坐标与权重（判断「脚背错绑」还是「真过渡缺」）"""
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 import os
 import sys
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from riglib import clear_pose  # noqa: E402
-"""ankle_endpoints.py — 打出踝带内最差边两端的精确坐标与权重（判断「脚背错绑」还是「真过渡缺」）"""
 import bpy, sys, json
 import numpy as np
 from core.scene_boot import open_rig_pair  # noqa: E402

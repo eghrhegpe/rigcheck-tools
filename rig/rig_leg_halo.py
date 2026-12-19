@@ -1,12 +1,13 @@
-"""leg_halo.py — 腿链取值光环渲染（只读，不保存 blend）
+"""rig_leg_halo.py — 腿链取值光环渲染（只读，不保存 blend）
 
 用法：
-  blender -b --factory-startup -P _rigcheck/leg_halo.py -- <blend> [outdir]
+  blender -b --factory-startup -P rig/rig_leg_halo.py -- <blend> [outdir]
 
 在件上按腿链关节高度套发光环，输出 3/4 正、背两视图 PNG，供台账与复核做视觉凭证。
 环高取自 parent 链实算（含 .001 段），不接受手填 z。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, math, os

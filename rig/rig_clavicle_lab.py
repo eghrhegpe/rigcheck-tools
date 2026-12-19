@@ -1,11 +1,12 @@
 """锁骨角度分配实验（§二十.177）。
 
-用法: blender -b --factory-startup <clav_w.blend> -P clavicle_lab.py -- <out.json>
+用法: blender -b --factory-startup <clav_w.blend> -P rig/rig_clavicle_lab.py -- <out.json>
 
 对每个锁骨角 θ（0/10/20/30°），用一维搜索找上臂角 ua*，使**手尖高度与 θ=0,ua=60 相同**，
 再在同手高条件下比较：中袖刚体残差、袖根-躯干缝宽、躯干位移、最大边拉伸。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
@@ -14,6 +15,7 @@ from rigcheck_util import write_json  # noqa: E402
 import riglib
 import bpy, sys, os, json, math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.mesh_scan import mesh_edges  # noqa: E402

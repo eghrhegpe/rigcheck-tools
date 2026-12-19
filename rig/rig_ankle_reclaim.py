@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ankle_reclaim.py — 把落在 foot 骨段内却绑在 shin 上的顶点改判 foot（错绑纠正，不加过渡带）
+"""rig_ankle_reclaim.py — 把落在 foot 骨段内却绑在 shin 上的顶点改判 foot（错绑纠正，不加过渡带）
 
 证据（ankle_endpoints）：抬脚 40mm 时踝带内 48 条边 d>3.69mm，全部是同一条硬切线：
 一端 z 27.6–41.5 的顶点 100% DEF-foot，另一端 z 35.8–44.2 的顶点 100% DEF-shin.001。
@@ -9,13 +9,14 @@ DEF-foot 骨段是 0–0.073H（0–72mm），DEF-shin.001 是 0.084–0.188H（
 修法：z < --zmax 且 shin 系权重占优的顶点，把 shin 权重整体让给 foot（同侧），
 其余组不动。只改权重，不新增骨、不动几何。
 
-用法：blender -b --factory-startup -P ankle_reclaim.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P rig/rig_ankle_reclaim.py -- <in.blend> <out.blend>
       [--zmax 0.072] [--side L] [--dry]
 输出：RECLAIM {json}
 """
 import bpy
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 import json

@@ -1,17 +1,18 @@
+"""xside_scan：全库「对侧串权」普查。
+侧判定用脚质心中点定中轴（该批资产身体不在 x=0），不用坐标正负拍脑袋。
+输出：强串权边（两端主导侧相反且权重≥0.30）的数量、其 inc 峰值、全件峰值是否落在串权边上。
+用法：blender -b --factory-startup -P rig/rig_xside_scan.py -- <blend> [mm]
+"""
+
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 import os
 import sys
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
-"""xside_scan：全库「对侧串权」普查。
-侧判定用脚质心中点定中轴（该批资产身体不在 x=0），不用坐标正负拍脑袋。
-输出：强串权边（两端主导侧相反且权重≥0.30）的数量、其 inc 峰值、全件峰值是否落在串权边上。
-用法：blender -b --factory-startup -P xside_scan.py -- <blend> [mm]
-"""
 import bpy
 import sys
 import json

@@ -5,6 +5,7 @@
 """
 import bpy, sys, os
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices, residual_mm, rigid_apply  # noqa: E402
