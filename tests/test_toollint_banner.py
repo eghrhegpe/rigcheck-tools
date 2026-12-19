@@ -52,7 +52,7 @@ def case_multiline_stmt_scope():
 
 def case_stock_matches_tree():
     """冻结名单必须与盘上实际计数一致（只减不增；实际<允许时名单虚高）。"""
-    import toollint_rules_baseline as b
+    from infrastructure.lint import toollint_rules_baseline as b
     from collections import Counter
     hits = toollint.check_visible_banner(HERE)
     got = Counter(h[0] for h in hits)

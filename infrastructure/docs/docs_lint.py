@@ -1447,7 +1447,7 @@ def main(argv=None) -> int:
     print(f"\ndocs-lint：{len(problems)} 个问题 / {len(infos)} 条提醒")
     # 门牌：这一轮 lint 覆盖的 md 里有多少还没入库。CI 检出后 untracked 恒为 0，
     # 所以「本地报缺收录、CI 绿」的一种常见成因是：那份文档只 staged/untracked。
-    import provenance as _pv     # 同目录件；import 不上就是环境坏了，该红不该静默
+    from diagnostics.probes import provenance as _pv     # 同目录件；import 不上就是环境坏了，该红不该静默
     print("· " + _pv.count_label(_pv.count(root, "docs/*.md"), "docs"))
     return 1 if problems else 0
 

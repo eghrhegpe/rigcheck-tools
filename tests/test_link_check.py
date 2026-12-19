@@ -18,7 +18,7 @@ _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
 sys.path[:0] = [str(_ROOT)]
 
-import link_check  # noqa: E402
+from tools.gate import link_check  # noqa: E402
 
 
 def _make(tmp, rel, body):

@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 import joint_loops  # noqa: E402
 import obj_facing  # noqa: E402
-import obj_peek  # noqa: E402
+from diagnostics.probes import obj_peek  # noqa: E402
 from part import part_peek    # noqa: E402
 import rigfit  # noqa: E402
 

@@ -2,10 +2,7 @@
 用于验证髋枢轴高度是否放错：只改关节位置，不动几何与权重（权重随后由 crotch_fan 重算）。"""
 import bpy, sys, json, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-<<<<<<<< HEAD:rig/rig_hip_pivot.py
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-========
->>>>>>>> c6400d14 (chore(layout): 迁入 rig/bone/ik/hand 批 15 个骨架与绑定工具):bone/bone_hip_pivot.py
 from core.cli import payload as _argv  # noqa: E402
 from core.bone_edit import edit_bone_heads  # noqa: E402
 a = _argv()

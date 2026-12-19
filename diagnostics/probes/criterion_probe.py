@@ -36,7 +36,7 @@ REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))
 import obj_diff  # noqa: E402
-import obj_peek  # noqa: E402
+from diagnostics.probes import obj_peek  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from proc_io import write_json  # noqa: E402
 

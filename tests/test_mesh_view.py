@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mesh import mesh_view              # noqa: E402
-import obj_peek             # noqa: E402
+from diagnostics.probes import obj_peek             # noqa: E402
 
 FAIL = []
 N = [0]

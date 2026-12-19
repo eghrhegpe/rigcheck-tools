@@ -10,7 +10,7 @@ root=$(git rev-parse --show-toplevel)
 
 # 落点解析**只在 hook_integrity_check.py 一处**——sh 里再抄一遍解析规则，
 # 就是「清单多处手抄」那个病根的第 N 次复发。
-hdir=$(python3 "$root/hook_integrity_check.py" --root "$root" --print-dir 2>/dev/null || true)
+hdir=$(python3 "$root/infrastructure/lint/hook_integrity_check.py" --root "$root" --print-dir 2>/dev/null || true)
 [ -n "$hdir" ] || hdir="$root/.git/hooks"   # python 不可用时退回默认，但会走静态自检报警
 mkdir -p "$hdir"
 

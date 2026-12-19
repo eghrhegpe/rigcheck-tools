@@ -538,7 +538,7 @@ def cmd_hooks(a) -> int:
     本命令把四件事读成一个状态（版本化 hook 存在/执行位/hooksPath 指向/实际生效来源），
     `--fix` 负责把 hooksPath 设成 `.githooks` 并补执行位——修完**重读**再报，不拿修前状态当结论。
     """
-    import hooks_guard as hg
+    from infrastructure.lint import hooks_guard as hg
     root = Path(a.root).resolve() if a.root else ROOT
     rows = hg.survey(str(root), do_fix=a.fix)
     print(f"\n== pre-commit 生效体检 {root} ==")
@@ -7174,7 +7174,7 @@ def main(argv=None) -> int:
     # 等于不存在。只在有 FAIL 态仓时打一行，全 OK 时零输出；设 RIGCHECK_NO_NUDGE=1 可关。
     if getattr(a, "cmd", "") != "hooks" and os.environ.get("RIGCHECK_NO_NUDGE") != "1":
         try:
-            import hooks_guard as _hg
+            from infrastructure.lint import hooks_guard as _hg
             _bad = _hg.nudge(str(ROOT))
         except Exception:                    # 引导不许影响主流程
             _bad = []

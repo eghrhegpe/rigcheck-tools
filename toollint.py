@@ -3110,7 +3110,7 @@ def run(root: Path, here: Path) -> int:
     # 为什么按「文件计数」而不是逐行白名单：行号会随无关编辑漂移，逐行名单一漂就误报
     # 「新增」；计数只拦「同一文件里这类写法又变多了」。实际 < 允许 ⇒ 提示下调名单。
     from infrastructure.lint import toollint_rules as trules
-    import toollint_rules_baseline as trbase
+    from infrastructure.lint import toollint_rules_baseline as trbase
     r38 = [
         ("exit-code", "SystemExit(字符串) 的退出码是 1，而 run.py 只拦 rc≥2（deliver 会假绿）",
          trules.check_exit_code_contract(here)),
@@ -3167,7 +3167,7 @@ def run(root: Path, here: Path) -> int:
     # ── 规则 25：写死资产名（按**字面量**冻结，docs/1017 §七）──
     # 不用「每文件 N 处」的总数口径：名字表从 status 派生，数据一改名，存量代码的旧字面量
     # 会突然多匹配一个名字，总数就变——会对着一行没动过的代码报红（实测 obj_facing 的「和服」注记）。
-    import name_lint_baseline as nlbase
+    from infrastructure.lint import name_lint_baseline as nlbase
     hl = trules.check_hardcoded_asset_name(here)
     new_h, gone_h = trules.name_lint_verdict(hl, nlbase.FROZEN)
     if new_h:
@@ -3550,7 +3550,7 @@ def prune_baselines(here: Path, write: bool = False) -> int:
 
     # ② 写死资产名：字面量已消失 / 次数变少
     try:
-        import name_lint_baseline as nlbase
+        from infrastructure.lint import name_lint_baseline as nlbase
         from infrastructure.lint import toollint_rules as _tr
         hits = _tr.check_hardcoded_asset_name(here)
         _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
@@ -3558,21 +3558,21 @@ def prune_baselines(here: Path, write: bool = False) -> int:
         actual = Counter((f, lit) for f, _no, _n, lit in hits)
         for f, lit in gone_h:
             n = actual.get((f, lit), 0)
-            edits.append((here / "name_lint_baseline.py", f, lit, n or None,
+            edits.append((here / "infrastructure" / "lint" / "name_lint_baseline.py", f, lit, n or None,
                           f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
     except Exception as e:  # noqa: BLE001
         print(f"· name_lint_baseline 跳过：{e}")
 
     # ③ 静默吞异常：名单值可下调
     try:
-        import toollint_rules_baseline as trb
+        from infrastructure.lint import toollint_rules_baseline as trb
         from infrastructure.lint import toollint_rules as _tr
         hit2 = _tr.check_silent_broad_except(here)
         from collections import Counter
         per = Counter(h[0] for h in hit2)
         for fname, cap in list((trb.STOCK.get("silent-broad-except") or {}).items()):
             if per.get(fname, 0) < cap:
-                edits.append((here / "toollint_rules_baseline.py", "silent-broad-except",
+                edits.append((here / "infrastructure" / "lint" / "toollint_rules_baseline.py", "silent-broad-except",
                               fname, per.get(fname, 0) or None,
                               f"{fname}: {cap} → {per.get(fname, 0)}"))
     except Exception as e:  # noqa: BLE001
@@ -3824,7 +3824,7 @@ def check_hook_integrity(here: Path) -> dict:
     2026-12-13：core.hooksPath=.githooks 而装到 .git/hooks ⇒ 文件在、权限对、
     install 报「已安装」，Git 从没读过。故本规则只认「问 git 得到的有效目录」。
     """
-    import hook_integrity_check as _hic
+    from infrastructure.lint import hook_integrity_check as _hic
     # hook 属于**这个仓**（_rigcheck 自己是独立 git 根），不是主仓。
     # 主仓的 core.hooksPath 是它自己的事，不由本规则代管。
     st = _hic.static_check(here, names=("pre-push",))
@@ -3935,7 +3935,7 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     rc：0 合格 / 1 有违规 / 2 没判成（含「契约登记了但没接上」）。
     """
-    import rule_contract
+    from infrastructure.lint import rule_contract
     names = sorted(rule_contract.fast_rules() if tier == "fast"
                    else set(rule_contract.RULES))
     orphan = [n for n in names if n not in _TIER_TAG]

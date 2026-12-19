@@ -36,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 
-import dep_meta as D  # noqa: E402
+from diagnostics.probes import dep_meta as D  # noqa: E402
 
 WHITELIST = HERE / "baselines" / "readout_legacy.json"
 SKIP_DIRS = {".git", ".gate_cache", "_archive", "__pycache__", "vendor"}

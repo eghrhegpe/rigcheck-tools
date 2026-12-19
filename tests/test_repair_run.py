@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import repair_run as RUN  # noqa: E402
+from tools.gate import repair_run as RUN  # noqa: E402
 
 
 def _ev(*states):

@@ -123,7 +123,7 @@ TOOLS = {
         "purpose": "证据摘要五态（EXECUTED/UNPROVEN/SKIPPED/FAILED/NOT_INTEGRATED），状态由探测得出，棘轮防新增未接入"},
     "skip_audit": {"file": "skip_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "skip 债四分类（environmental/temporary/obsolete/unclassified）+ skip-until 期限 + 伪 skip 检出"},
-    "hook_integrity_check": {"file": "hook_integrity_check.py", "runner": "py", "digest": None, "entry": "raw",
+    "hook_integrity_check": {"file": "infrastructure/lint/hook_integrity_check.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "门禁真的在 Git 执行路径里：resolved/installed/executable/invoked 四级，抓「装了但没被调用」"},
     "cleanroom_audit": {"file": "infrastructure/ci/cleanroom_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "干净检出三判据：第三方 import 须 requirements 声明 / 测试裸名 import 须自举 / 依赖件须入库；--check 供 CI，--write 下调基线"},
@@ -264,7 +264,7 @@ TOOLS = {
     },
     # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
     "hooks_guard": {
-        "file": "hooks_guard.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "infrastructure/lint/hooks_guard.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "六仓 pre-commit 生效体检：版本化 hook 存在/执行位/hooksPath/实际来源四读数，"
                    "跑 run.py hooks 查，--fix 设 core.hooksPath（进库 ≠ 生效）"},
     "assets_purity_gate": {

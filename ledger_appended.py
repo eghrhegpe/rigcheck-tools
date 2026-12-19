@@ -472,7 +472,7 @@ def apply(T):
                          "digest": None, "entry": None,
                          "purpose": _BUCKET_CLI_12_05["smart_joints"]}
 
-    T["json_atomic_baseline"] = {"file": "json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["json_atomic_baseline"] = {"file": "infrastructure/lint/json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
 
     T["skip_audit"] = {"file": "skip_audit.py", "runner": "py", "digest": None,
@@ -540,7 +540,7 @@ def apply(T):
     T["except_pass_baseline"] = {"file": "infrastructure/ci/except_pass_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 28 的冻结清单：except …: pass（按文件计数，只拦增量）"}
 
-    T["open_encoding_baseline"] = {"file": "open_encoding_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["open_encoding_baseline"] = {"file": "infrastructure/lint/open_encoding_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 30 的冻结清单：文本 open 无 encoding（按文件计数，只拦增量）"}
 
     T["mixed_return_baseline"] = {"file": "infrastructure/ci/mixed_return_baseline.py", "runner": "lib", "digest": None, "entry": None,

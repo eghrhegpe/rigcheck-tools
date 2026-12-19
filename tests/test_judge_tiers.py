@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import judge_tiers as JT  # noqa: E402
+from tools.weight import judge_tiers as JT  # noqa: E402
 
 
 def ev(state, tier=None):

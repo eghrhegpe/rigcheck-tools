@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import dup_gate as DG
+from infrastructure.lint import dup_gate as DG
 
 
 def _repo(tmp: Path) -> Path:

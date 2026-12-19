@@ -14,8 +14,8 @@ R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R))
 sys.path.insert(0, str(R / "skirt"))
 
-import dep_contract as C  # noqa: E402
-import dep_meta as D  # noqa: E402
+from tools.gate import dep_contract as C  # noqa: E402
+from diagnostics.probes import dep_meta as D  # noqa: E402
 
 ROWS = [{"f": 1, "depth": 0.0, "n": 0}, {"f": 2, "depth": 4.473, "n": 12}]
 SHA = "b" * 64

@@ -179,7 +179,6 @@ diagnostics/probes/v8_hit_target_probe.py
 diagnostics/probes/viewing_conditions.py
 dojo.py
 dojo_render.py
-dup_gate.py
 e1_synthetic_test.py
 edge_diff.py
 edge_metrics.py
@@ -279,8 +278,6 @@ head/head_synth.py
 heat_dump.py
 hilite_render.py
 home_shot.py
-hook_integrity_check.py
-hooks_guard.py
 ik/ik_accept.py
 ik/ik_cross_audit.py
 ik/ik_edge_field.py
@@ -324,12 +321,20 @@ infrastructure/lint/check_thresholds.py
 infrastructure/lint/comment_audit.py
 infrastructure/lint/comment_prune.py
 infrastructure/lint/comment_prune_py.py
+infrastructure/lint/dup_gate.py
 infrastructure/lint/dupe_audit.py
 infrastructure/lint/dupfunc_scan.py
+infrastructure/lint/hook_integrity_check.py
+infrastructure/lint/hooks_guard.py
+infrastructure/lint/json_atomic_baseline.py
+infrastructure/lint/name_lint_baseline.py
+infrastructure/lint/open_encoding_baseline.py
+infrastructure/lint/rule_contract.py
 infrastructure/lint/samename_scan.py
 infrastructure/lint/style_census.py
 infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
+infrastructure/lint/toollint_rules_baseline.py
 infrastructure/reports/criteria_audit.py
 input_provenance.py
 intake_watch.py
@@ -338,7 +343,6 @@ joint_loops.py
 joint_prior.py
 joints_from_skeleton_core.py
 joints_symcheck.py
-json_atomic_baseline.py
 layout_scan.py
 ledger.py
 ledger_appended.py
@@ -389,7 +393,6 @@ mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
 multipart_audit.py
 mutation.py
-name_lint_baseline.py
 new_asset.py
 normalize_asset_paths.py
 normalize_views.py
@@ -397,7 +400,6 @@ normals_audit.py
 obj_diff.py
 obj_facing.py
 obj_three.py
-open_encoding_baseline.py
 orient_audit.py
 outfit_new.py
 palette_util.py
@@ -570,7 +572,6 @@ rigcheck_tools.py
 rigcheck_util.py
 rigfit.py
 riglib.py
-rule_contract.py
 run.py
 saliency.py
 schema_constants.py
@@ -818,7 +819,6 @@ tex/tex_structure_probe.py
 tex/tex_transfer.py
 tool_registry.py
 toollint.py
-toollint_rules_baseline.py
 tools/animation/bl_pose.py
 tools/animation/spring_add_thigh_colliders.py
 tools/asset/manifest_check.py

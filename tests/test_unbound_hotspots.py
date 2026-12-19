@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import unbound_scan  # noqa: E402
+from diagnostics.probes import unbound_scan  # noqa: E402
 import toollint  # noqa: E402
 
 # 本轮修过的热点（每一处都曾有「跑到必 NameError、但语法/编译全绿」的名字）

@@ -535,7 +535,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          python main/_rigcheck/dup_gate.py --check 2>&1 | tee /tmp/dup.log
+          python main/_rigcheck/infrastructure/lint/dup_gate.py --check 2>&1 | tee /tmp/dup.log
           rc=${PIPESTATUS[0]}
           echo "::notice::dup 根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) :: $(grep -E '同名模块账' /tmp/dup.log | head -1)"
           if [ "$rc" -ne 0 ]; then

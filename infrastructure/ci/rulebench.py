@@ -101,16 +101,16 @@ NO_CONTROL = {
 
 BASELINES = [
     ("infrastructure.ci.scripts_root_baseline", "FROZEN", "根级脚本名单"),
-    ("name_lint_baseline", "FROZEN", "写死名字允许次数"),
-    ("toollint_rules_baseline", "STOCK", "规则存量豁免"),
+    ("infrastructure.lint.name_lint_baseline", "FROZEN", "写死名字允许次数"),
+    ("infrastructure.lint.toollint_rules_baseline", "STOCK", "规则存量豁免"),
     ("infrastructure.ci.reports_root_baseline", "FROZEN", "reports 根级散件"),
     ("infrastructure.ci.reports_root_baseline", "RUNTIME_OUT", "运行时产物（缺席正常）"),
     ("readout.readout_abs_baseline", "FROZEN", "读数绝对路径豁免"),
     ("readout.readout_fp_baseline", "FROZEN_FILES", "读数指纹名单"),
     ("infrastructure.ci.open_ww_baseline", "FROZEN", "open() 裸用（按文件计数，只拦增量）"),
-    ("json_atomic_baseline", "FROZEN", "json.dump 内联裸 open（按文件计数）"),
+    ("infrastructure.lint.json_atomic_baseline", "FROZEN", "json.dump 内联裸 open（按文件计数）"),
     ("infrastructure.ci.except_pass_baseline", "FROZEN", "except …: pass（按文件计数）"),
-    ("open_encoding_baseline", "FROZEN", "文本 open 无 encoding（按文件计数）"),
+    ("infrastructure.lint.open_encoding_baseline", "FROZEN", "文本 open 无 encoding（按文件计数）"),
     ("infrastructure.ci.mixed_return_baseline", "FROZEN", "裸 return 与返回值混用（按文件计数）"),
     ("infrastructure.ci.exit_library_baseline", "FROZEN", "库模块里 sys.exit/input（按文件计数）"),
 ]

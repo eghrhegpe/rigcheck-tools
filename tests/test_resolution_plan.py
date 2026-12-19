@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-import viewing_conditions as vc  # noqa: E402
-import repack_scale_probe as rp  # noqa: E402
+from diagnostics.probes import viewing_conditions as vc  # noqa: E402
+from diagnostics.probes import repack_scale_probe as rp  # noqa: E402
 
 ensure_utf8_stdio()
 

@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import evidence_summary as es  # noqa: E402
+from tools.gate import evidence_summary as es  # noqa: E402
 
 CI = """
       - name: 干净检出三判据（cleanroom_audit --check）

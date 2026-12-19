@@ -999,7 +999,7 @@ def inline_json_dump(here: Path, only=None):
 def check_inline_json_dump(here: Path, only=None, frozen=None):
     """按文件计数冻结，只拦增量；降下来提示收紧（同规则 26）。"""
     if frozen is None:
-        import json_atomic_baseline
+        from infrastructure.lint import json_atomic_baseline
         frozen = json_atomic_baseline.FROZEN
     hits = inline_json_dump(here, only=only)
     per_file = {}
@@ -1141,7 +1141,7 @@ def open_no_encoding(here: Path, only=None):
 
 def check_open_no_encoding(here: Path, only=None, frozen=None):
     if frozen is None:
-        import open_encoding_baseline
+        from infrastructure.lint import open_encoding_baseline
         frozen = open_encoding_baseline.FROZEN
     hits = open_no_encoding(here, only=only)
     per_file = {}

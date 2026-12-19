@@ -4590,7 +4590,7 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_registered_in_toollint_with_frozen_literals(self):
         """规则必须真挂在 toollint 里，且冻结清单覆盖整个当前实测——否则第一天就红。"""
-        import name_lint_baseline as nlbase
+        from infrastructure.lint import name_lint_baseline as nlbase
         src = read_src("toollint.py")
         self.assertIn("check_hardcoded_asset_name", src)
         self.assertIn("name_lint_verdict", src)
@@ -6545,21 +6545,21 @@ class TestHookIntegrity(IsolatedGitFixture):
         return h
 
     def test_relative_hooks_path_is_invoked(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self._install("hooks")
         self.assertEqual("relative", h.resolve_hooks_dir(self.root)[1])
         self.assertFalse(h.static_check(self.root, ("pre-push",))["findings"])
         self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
     def test_absolute_hooks_path_is_invoked(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         d = self.base / "abs hooks"          # 顺便覆盖「路径含空格」
         self._install(str(d))
         self.assertEqual("absolute", h.resolve_hooks_dir(self.root)[1])
         self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
     def test_default_hooks_dir_when_unset(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self.g("config", "--unset", "core.hooksPath")
         d = self.root / ".git" / "hooks"
         h_ = d / "pre-push"
@@ -6571,13 +6571,13 @@ class TestHookIntegrity(IsolatedGitFixture):
 
     def test_relative_path_resolves_against_worktree_not_cwd(self):
         """实测行为：从子目录 push，相对 hooksPath 仍按工作树顶层解析。"""
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self._install("hooks")
         self.assertEqual((self.root / "hooks").resolve(), h.resolve_hooks_dir(self.root)[0])
 
     def test_fixed_probe_is_not_evidence(self):
         """探针必须带**本次 nonce**。固定串会被别的脚本偶然打出，那是假阳性。"""
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self._install("hooks")
         hp = self.root / "hooks" / "pre-push"
         hp.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE]" >&2\nexit 1\n', encoding="utf-8")
@@ -6588,7 +6588,7 @@ class TestHookIntegrity(IsolatedGitFixture):
         self.assertTrue(p["nonce"])
 
     def test_missing_hooks_dir_is_policy(self):
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         self.g("config", "core.hooksPath", "no/such/dir")
         st = h.static_check(self.root, ("pre-push",))
         self.assertEqual(h.POLICY, st["status"])
@@ -6596,7 +6596,7 @@ class TestHookIntegrity(IsolatedGitFixture):
 
     def test_non_executable_hook_is_caught(self):
         """负控（对应实测 D）：无 x 位时 Git **静默忽略**、rc 仍 0 —— 必须报红。"""
-        import hook_integrity_check as h
+        from infrastructure.lint import hook_integrity_check as h
         hp = self._install("hooks")
         hp.chmod(0o644)
         st = h.static_check(self.root, ("pre-push",))
@@ -6769,7 +6769,7 @@ class TestRuleContract(unittest.TestCase):
         return {n for n in vars(toollint) if n.startswith("check_") and callable(getattr(toollint, n))}
 
     def test_covers_every_check(self):
-        import rule_contract
+        from infrastructure.lint import rule_contract
         checks = self._checks()
         table = set(rule_contract.RULES)
         self.assertEqual(set(), checks - table,
@@ -6777,7 +6777,7 @@ class TestRuleContract(unittest.TestCase):
         self.assertEqual(set(), table - checks, "契约表里有已不存在的规则")
 
     def test_fields_valid(self):
-        import rule_contract
+        from infrastructure.lint import rule_contract
         for name, entry in rule_contract.RULES.items():
             kind, tier, cost, dep, why = entry
             self.assertIn(kind, self.KIND_OK, f"{name}: kind 非法")
@@ -6788,7 +6788,7 @@ class TestRuleContract(unittest.TestCase):
                 self.assertTrue(why, f"{name}: 进 full 且不便宜，必须写清为什么不能进 fast")
 
     def test_fast_budget(self):
-        import rule_contract as rc
+        from infrastructure.lint import rule_contract as rc
         self.assertLess(rc.fast_budget(), rc.FAST_BUDGET_S,
                         f"fast 层合计 {rc.fast_budget()}s 超预算 {rc.FAST_BUDGET_S}s"
                         "——往提交路径塞了全局扫描")
@@ -6799,14 +6799,14 @@ class TestRuleContract(unittest.TestCase):
         漏接一条 = 它被静默跳过，而 pre-push 会报 OK——这正是分层最危险的失败方式。
         """
         import toollint
-        import rule_contract as rc
+        from infrastructure.lint import rule_contract as rc
         for n in sorted(rc.fast_rules()):
             self.assertIn(n, toollint._TIER_TAG, f"{n} 在契约 fast 层，但 --tier 入口没接")
         # 反向：接了口却没登记 tier，等于偷偷扩大 fast 面
         self.assertEqual(set(), set(toollint._TIER_TAG) - set(rc.RULES))
 
     def test_tier_split_is_meaningful(self):
-        import rule_contract as rc
+        from infrastructure.lint import rule_contract as rc
         self.assertGreaterEqual(len(rc.fast_rules()), 6, "fast 层规则太少，提交期等于没闸")
         full = set(rc.RULES) - rc.fast_rules()
         self.assertGreaterEqual(len(full), 6, "full 层规则太少，分层没意义")

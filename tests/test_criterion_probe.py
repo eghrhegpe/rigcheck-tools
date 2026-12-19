@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import criterion_probe as cp  # noqa: E402
+from diagnostics.probes import criterion_probe as cp  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -56,7 +56,7 @@ ok("平移不改薄片结论", tr["stable"])
 eq("两格取值", sorted(tr["cases"].values()), [1, 1])
 
 # ── 5. 反向：有厚度的封闭薄盒不算薄片（否则「薄」会被当成「坏」） ──────────
-import obj_peek  # noqa: E402
+from diagnostics.probes import obj_peek  # noqa: E402
 with tempfile.TemporaryDirectory() as td3:
     top = Path(td3) / "box.obj"
     v = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0),

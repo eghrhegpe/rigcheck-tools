@@ -30,7 +30,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
+from diagnostics.probes import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
 
 READ_MODES = ("worktree", "index", "committed")
 OK, MISMATCH, UNJUDGED = 0, 1, 3

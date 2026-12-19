@@ -19,6 +19,7 @@
   python3 dup_gate.py --diff          # 只列内容分叉的对（人要看的就是这些）
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
 import json
@@ -28,7 +29,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 BASE = HERE / "baselines" / "dup_gate.json"
 SKIP_DIRS = {".git", "vendor", "node_modules", "reports", "__pycache__"}
 

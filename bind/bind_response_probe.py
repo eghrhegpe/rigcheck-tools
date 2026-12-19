@@ -36,7 +36,7 @@ import numpy as np  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 from pose import pose_util    # noqa: E402
-import response_core as rc  # noqa: E402
+from diagnostics.probes import response_core as rc  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 TOOL_REV = "response_probe/2"

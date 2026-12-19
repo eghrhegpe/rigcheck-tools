@@ -109,7 +109,7 @@ def liveness(rows: list[dict], days: int = 60, age_fn=None) -> list[dict]:
       5. 新鲜度：60 天内改过 → 不判死（今天的活儿不叫死件）
     """
     base = (HERE / "infrastructure" / "ci" / "scripts_root_baseline.py").read_text(encoding="utf-8", errors="ignore")
-    tlb = (HERE / "toollint_rules_baseline.py").read_text(encoding="utf-8", errors="ignore")
+    tlb = (HERE / "infrastructure" / "lint" / "toollint_rules_baseline.py").read_text(encoding="utf-8", errors="ignore")
     from rigcheck_tools import TOOLS
     entries = {v["file"] for v in TOOLS.values()}
     # 台账 file 可能带族目录（pose/pose_shot.py）；按 basename 再出一份，否则搬迁后

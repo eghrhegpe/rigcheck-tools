@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE_PREFIXES = ("tests/", "reports/", "archive/")
-EXCLUDE_FILES = {"json_atomic_baseline.py", "tools/gate/gate_mutation_probe.py", "claim_ledger.py"}
+EXCLUDE_FILES = {"infrastructure/lint/json_atomic_baseline.py", "tools/gate/gate_mutation_probe.py", "claim_ledger.py"}
 
 
 def json_dumps(call):
