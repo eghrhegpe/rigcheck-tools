@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 4930,
-  "total_lines": 13726
+  "active_lines": 4636,
+  "total_lines": 13187
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -222,7 +222,7 @@
   },
   ".agents/skills/rig-binding/references/u2-spring-shells.md": {
    "cls": "skill",
-   "lines": 395
+   "lines": 150
   },
   ".agents/skills/rig-binding/references/u2-weights.md": {
    "cls": "skill",
@@ -254,15 +254,15 @@
   },
   "docs/001-RIGCHECK.md": {
    "cls": "现役",
-   "lines": 551
+   "lines": 322
   },
   "docs/002-ASSET_STANDARD.md": {
    "cls": "现役",
-   "lines": 415
+   "lines": 388
   },
   "docs/004-GEN_SIDE_NOTES.md": {
    "cls": "现役",
-   "lines": 153
+   "lines": 115
   },
   "docs/007-PAPERS.md": {
    "cls": "现役",
