@@ -28,12 +28,12 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-FONT_CANDIDATES = [
+CJK_FONT_CANDIDATES = [
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
     "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ]
+FONT_CANDIDATES = [*CJK_FONT_CANDIDATES, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
 # --mode index（浅底，联系表）
 BG = (245, 246, 248)
 CAP_BG = (255, 255, 255)

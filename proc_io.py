@@ -460,6 +460,39 @@ def py_argv(*args, exe=None) -> list:
     return [str(exe) if exe else _host_python(), *[str(a) for a in args]]
 
 
+def python_for_module(module: str) -> str:
+    """找能加载指定依赖的外部 CPython，不把嵌入宿主的 Blender 当解释器。"""
+    import shutil
+    import subprocess
+
+    override = os.environ.get("RIGCHECK_PY")
+    current = sys.executable
+    names = [override] if override else [
+        current if current and os.path.basename(current).lower().startswith("python") else None,
+        "python3.12", "python3", "python",
+    ]
+    tried = {}
+    for name in filter(None, names):
+        exe = shutil.which(name)
+        if not exe:
+            tried[name] = "not found"
+            continue
+        if exe in tried:
+            continue
+        try:
+            check = run_capture(py_argv("-c", "import importlib,sys; importlib.import_module(sys.argv[1])",
+                                       module, exe=exe), timeout=5)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            tried[exe] = str(exc)
+            continue
+        if check.returncode == 0:
+            return exe
+        detail = (check.stderr or check.stdout).strip().splitlines()
+        tried[exe] = detail[-1] if detail else f"rc={check.returncode}"
+    why = "; ".join(f"{exe}: {msg}" for exe, msg in tried.items())
+    raise RuntimeError(f"Python with {module} unavailable ({why}); check RIGCHECK_PY")
+
+
 def git_argv(repo, *args, quote_path=False):
     """git 子进程 argv 的唯一写法（纯 Python）：`git [-c core.quotepath=false] [-C repo] …`。
 
