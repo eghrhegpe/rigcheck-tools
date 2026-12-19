@@ -1,19 +1,22 @@
-"""在既有交付骨架上「换血」：保留骨层级 / 顶点组 / action，只重写形变权重，并补裙发骨。
+"""weight_parts_rewight.py — 在既有交付骨架上「换血」：保留骨层级 / 顶点组 / action，只重写形变权重，并补裙发骨。
 
 认领在**无姿态源网格**上算（交付件是垂臂姿态，臂带判据会全错），再用 KD 最近点把
 部位标签搬到交付网格；权重则由「只允许本部位的骨」做骨段距离（1/d^p，top4 归一）。
 这样指骨、.001 副骨、toe 这些既有骨自动拿到权重，不需要 23→73 的手写映射表。
 
-用法: blender -b -P _rigcheck/parts_rewight.py -- <in.blend> <out.blend> --src <apose.obj>
+用法: blender -b -P weight/weight_parts_rewight.py -- <in.blend> <out.blend> --src <apose.obj>
 """
 import bpy, sys, os, math, bmesh
 from collections import Counter
 from mathutils import Vector
 from mathutils.kdtree import KDTree
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
+from core.weight import ensure_group, group_name_map  # noqa: E402
+from core.geom import build_kdtree, seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
+from core.mesh_scan import edge_adjacency, mesh_adjacency, mesh_edges  # noqa: E402
 import parts
 from parts.reframe import fit
 
@@ -150,10 +153,6 @@ def allow(pn, sub):
 
 seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in rig.data.bones}
 
-
-from core.weight import ensure_group, group_name_map  # noqa: E402
-from core.geom import build_kdtree, seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
-from core.mesh_scan import edge_adjacency, mesh_adjacency, mesh_edges  # noqa: E402
 
 
 G = {}

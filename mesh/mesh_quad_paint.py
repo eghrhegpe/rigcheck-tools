@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""quad_paint.py — 按面顶点数逐面上色（四边/三角/多边形各一色）
+"""mesh_quad_paint.py — 按面顶点数逐面上色（四边/三角/多边形各一色）
 
-    blender -b --factory-startup -P _rigcheck/quad_paint.py -- \
+    blender -b --factory-startup -P mesh/mesh_quad_paint.py -- \
         --src <v4.obj> --outdir DIR --tag v4 [--res 1500] [--views front,q34,back] [--front +X]
 
 为什么另开一件（2026-12-15）：`topo_flow` 只用数字回答「quad 79.0% 还是 72.6%」，说不清
@@ -18,7 +18,7 @@ import sys
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 

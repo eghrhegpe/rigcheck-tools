@@ -1,4 +1,4 @@
-"""minwarp_glb.py — obj → glb，四边面用 MIN_WARP 三角化而不是交给导出器。
+"""glb_minwarp.py — obj → glb，四边面用 MIN_WARP 三角化而不是交给导出器。
 
 为什么需要：四边面在第一跳 glb 导出时就被拆了（bpy.ops.export_scene.gltf 用
 calc_loop_triangles），之后 weld / bind / 再导出，下游再也见不到四边面。
@@ -17,16 +17,16 @@ calc_loop_triangles），之后 weld / bind / 再导出，下游再也见不到�
 """
 import sys, os
 
+import bpy, bmesh, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core.cli import payload as _argv  # noqa: E402
+from core.triangulate import min_warp_triangulate
+
 A = _argv()
 SRC, DST = os.path.abspath(A[0]), os.path.abspath(A[1])
 THR = 90.0
 if "--threshold" in A:
     THR = float(A[A.index("--threshold") + 1])
-
-import bpy, bmesh, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-from core.triangulate import min_warp_triangulate
 
 
 def log(m):

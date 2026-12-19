@@ -1,10 +1,10 @@
-"""离线校验器：未焊 obj（152868 顶点）→ 41 骨 FBX（26344 焊接顶点）的顶点对应是否可建立。
+"""mesh_verify_weld_mapping.py — 离线校验器：未焊 obj（152868 顶点）→ 41 骨 FBX（26344 焊接顶点）的顶点对应是否可建立。
 只出一致性报告，不产权重、不进 CI。对应判据用「面边长三元组」（姿态无关，T/A-pose 都能对上）。
 
-用法: blender -b -P _rigcheck/verify_weld_mapping.py -- <obj> <fbx>
+用法: blender -b -P mesh/mesh_verify_weld_mapping.py -- <obj> <fbx>
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, collections, math
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""long_edge_cut.py — 拓扑侧实验：把 >阈值 的长边切 N 刀，量 glb 口径形变与面数代价。
+"""mesh_long_edge_cut.py — 拓扑侧实验：把 >阈值 的长边切 N 刀，量 glb 口径形变与面数代价。
 
-    blender -b chain_koharu_pin3.blend --python long_edge_cut.py -- \
+    blender -b chain_koharu_pin3.blend --python mesh/mesh_long_edge_cut.py -- \
         --thresh 40 --cuts 1 --poses "DEF-spine.002:70,-70" \
         --out reports/weight_bind_2026-12-09/koharu_cut40_1.json
 
@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 import mathutils
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402

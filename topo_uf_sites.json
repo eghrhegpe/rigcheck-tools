@@ -71,9 +71,9 @@
    "line": 58
   },
   {
-   "site": "skin_classify.py",
+   "site": "body/body_skin_classify.py",
    "func": "cluster.find",
-   "line": 57
+   "line": 60
   },
   {
    "site": "uv/uv_semantic_seam.py",
@@ -404,15 +404,6 @@
    "oracle": "tests/test_uf_migrations.py（groups 7 夹具逐面 sid + shell_key 7 夹具 faces 序列 + 首见序 [3,5,1] + 面序反转改号不改分区 + 150 组随机指纹 + golden 41 壳面数表 + cap_top 成员）；负向控制 reports/uf_scan_2026-14/{shell_key_negctl.py,shell_groups_negctl.py}",
    "why": "唯一消费链 main→match→JSON 只把 shell 当本次运行内的列表下标：`pairs[].src/dst` 是 src/dst 列表下标，`unmatched_src/dst` 是下标，全仓无消费者读取、唯一存档是 v0 计数无 pairs。故允许改换编号口径，并在 docstring + docs/1204 R7 声明「shell id 仅本次运行内有效」。"
   },
-  "skin_classify.py::cluster.find": {
-   "key_space": "spatial",
-   "semantic": "网格哈希邻域聚类",
-   "target_api": "保留本地（按空间距离合并，不是边连通）",
-   "root_policy": "—",
-   "output_policy": "ra→rb",
-   "compatibility": "ra→rb",
-   "status": "exception"
-  },
   "skirt/skirt_cloth_ref.py::find": {
    "key_space": "vertex",
    "semantic": "边连通（模块级）",
@@ -565,6 +556,15 @@
    "compatibility": "不适用",
    "status": "exception",
    "why": "uf-ledger W2 宽判据把 Subscript vs Name 的 while 条件误收为找根循环；本函数只做 Dijkstra 前驱回溯，不是并查集，也不做连通块合并。"
+  },
+  "body/body_skin_classify.py::cluster.find": {
+   "key_space": "spatial",
+   "semantic": "网格哈希邻域聚类",
+   "target_api": "保留本地（按空间距离合并，不是边连通）",
+   "root_policy": "—",
+   "output_policy": "ra→rb",
+   "compatibility": "ra→rb",
+   "status": "exception"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",

@@ -632,7 +632,7 @@ def apply(T):
     T["measure_arm"] = {"file": "measure_arm.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "手臂剖面测量：沿 +X 看 y 厚度剖面，定位肩/肘/腕的 x —— 关节位置的几何依据"}
 
-    T["decimate_mobile"] = {"file": "decimate_mobile.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["decimate_mobile"] = {"file": "mesh/mesh_decimate_mobile.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "移动档减面：quad decimate 到目标三角数，交付前的档位换算"}
 
     T["bone_liveness"] = {"file": "bone_liveness.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -812,7 +812,7 @@ def apply(T):
                                 "digest": ("LONGE ", "JSON|"), "entry": None,
                                 "purpose": "跨关节长边定位：按件边长分布 + 长边两端主导骨 + 跨件同坐标重复顶点（ADR §二十.49）"}
 
-    T["long_edge_cut"] = {"file": "long_edge_cut.py", "runner": "blender_file",
+    T["long_edge_cut"] = {"file": "mesh/mesh_long_edge_cut.py", "runner": "blender_file",
                               "digest": ("CUT ", "JSON|"), "entry": None,
                               "purpose": "拓扑侧实验：切 >阈值 长边后量 glb 形变与面数代价（ADR §二十.49）"}
 
@@ -1015,7 +1015,7 @@ def apply(T):
     T["side_sanitize"] = {"file": "side_sanitize.py", "runner": "blender_file", "digest": None, "entry": None,
                              "purpose": "清掉「分侧件」里的对侧骨权重（跨侧串权）"}
 
-    T["sleeve_isolate"] = {"file": "sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["sleeve_isolate"] = {"file": "weight/weight_sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
                               "purpose": "袖口壳隔离试验：整壳只跟臂链，消除跨躯干撕扯"}
 
     T["uv_pack_groups"] = {"file": "uv/uv_pack_groups.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1146,7 +1146,7 @@ def apply(T):
                                 "purpose": "手区响应归因 SIDE/DISP：走 rigify 控制骨平移，量盒内顶点位移，反查不动顶点的实际绑定；"
                                            "用于区分「本链赋权少」与「本链零权重、几何被别人接管」"}
 
-    T["foreign_clean"] = {"file": "foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["foreign_clean"] = {"file": "weight/weight_foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
                               "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
                                          "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}
 
@@ -1274,7 +1274,7 @@ def apply(T):
         "purpose": "摆一根骨，按物体报“边长绝对增量”最坏值"}
     T["redo_idlewalk"] = {"file": "redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同构链 idle/walk 打键公共版（docs/120 第 4 步）"}
-    T["redo_weld"] = {"file": "redo_weld.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["redo_weld"] = {"file": "mesh/mesh_redo_weld.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "生成件焊接清理公共版（docs/120 同构链第 1 步）"}
     T["rig_anatomy"] = {"file": "rig/rig_anatomy.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "权重解剖：每根骨背多少权重，主骨是不是空的。"}
@@ -1495,13 +1495,13 @@ def apply(T):
         "purpose": "3B 证据融合层：绕向块（调 orient_audit._audit_subshell 的 face_codes，不重写分类）\u00d7双层面\u00d7Jacobian 交叉，按块出 face_count/area/bbox/闭合性/非流形/镜像配对/置信；verdict 恒 MEASURED_ONLY；--flip-probe 只反绕序写副本做 T21（拓扑指纹必须不变）",
     }
     T["quad_orient"] = {
-        "file": "quad_orient.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_quad_orient.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "3A 有向 scaled Jacobian 基线（ADR-017）：参考方向取自该面之外的角点法向，不再用本面的 Newell；"
                    "旧口径沿用 quadq.sj_min 作 legacy 对照；绕向修正与几何倒置分开报；双层面（薄片正反两层焊接）单列；"
                    "参考不可信按 no_neighbour/cancelled/on_nonmanifold_edge 分因报 UNVERIFIED。verdict 恒 MEASURED_ONLY，不接门禁",
     }
     T["quad_paint"] = {
-        "file": "quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按面顶点数逐面上色（四边绿/三角红/n-gon蓝）：material_index 直上，不渗色（preview_parts --faceset 走顶点色，三角件会整车染红）；打 QP 行带三色计数/quad_pct/tri_eq，与 topo_flow 同判据可对拍",
     }
     T["g1_pick"] = {

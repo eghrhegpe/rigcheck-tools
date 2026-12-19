@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""skin_classify.py — 按 albedo 贴图把面分成「皮肤 / 布料」，再用连通块找裸臂与手。
+"""body_skin_classify.py — 按 albedo 贴图把面分成「皮肤 / 布料」，再用连通块找裸臂与手。
 
 为什么要有（2026-12-06）：
   这批 Tripo 资产一件多壳、材质只有一个 `tripo_mat_*`，几何上分不出「手臂」和「垂下来的袖子」。
@@ -17,6 +17,9 @@
   - 网格并查集按面中心聚类，隔着 6 mm 的裂缝也会被并上；两臂交叉贴在一起时会粘成一块，
     此时按 x 符号切不开，宁可退回袖壳方案（返回 None），不要瞎猜。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导：仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import numpy as np
 
 # 皮肤判定：红通道高、红明显大于绿、亮度不太低、有一定饱和度

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""redo_weld.py — 生成件焊接清理公共版（docs/120 同构链第 1 步）
+"""mesh_redo_weld.py — 生成件焊接清理公共版（docs/120 同构链第 1 步）
 
 各资产 .work/tripo_redo 里 weld_clean.py 的公共收敛：
 join 多件 → 删零面积面/零长度边/松散点 → N 焊接 → 法线一致 → 出 OBJ/blend。
@@ -16,7 +16,7 @@ join 多件 → 删零面积面/零长度边/松散点 → N 焊接 → 法线�
       <in.obj 或 in.glb> <out_dir> [--blend-out 焊接件.blend] [--name 资产名]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import sys, os, bpy
 import addon_utils

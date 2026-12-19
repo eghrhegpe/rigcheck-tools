@@ -1376,7 +1376,7 @@ def assert_distance_remap_contract(impl):
 
 
 def test_distance_remap_absolute_fixtures():
-    from weld_remap import distance_remap
+    from mesh.mesh_weld_remap import distance_remap
     assert_distance_remap_contract(distance_remap)
 
 
@@ -1385,7 +1385,7 @@ def test_distance_remap_root_bit_exact_parity():
 
     改并查集根方向（root_of_a=False）时分区仍等价、remap 会整片变——这个测试必须红。
     """
-    from weld_remap import distance_remap
+    from mesh.mesh_weld_remap import distance_remap
     rnd = random.Random(20261215)
     for t in range(200):
         n = rnd.randint(0, 9)
@@ -1404,7 +1404,7 @@ def test_distance_remap_root_bit_exact_parity():
 
 def test_distance_remap_nonfinite_compat_frozen():
     """兼容层：NaN / ±inf 各自成类（旧行为逐位钉死，防迁移静默改变）。"""
-    from weld_remap import distance_remap
+    from mesh.mesh_weld_remap import distance_remap
     two_nan = distance_remap([(_NAN, 0, 0), (0, 0, 0)], 0.1)
     assert two_nan == ([0, 1], 2), two_nan
     three_inf = distance_remap([(_INF, 0, 0), (-_INF, 0, 0), (0, 0, 0)], 0.1)
@@ -1417,7 +1417,7 @@ def test_distance_remap_nonfinite_is_unguarded_not_recommended():
     这条记录的是"没有守卫"这一事实，不是把「静默成类」当推荐输入规范。
     将来若要拒绝，属于独立行为变更，走单独裁决 + 单独测试，不混进等价迁移。
     """
-    from weld_remap import distance_remap
+    from mesh.mesh_weld_remap import distance_remap
     for bad in ((_NAN, 0, 0), (_INF, 0, 0), (-_INF, 0, 0)):
         got = distance_remap([bad, (0, 0, 0)], 0.1)  # 不抛异常
         assert got == ([0, 1], 2), (bad, got)

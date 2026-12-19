@@ -1,6 +1,6 @@
-"""fix_tiny_islands.py — 一次性修复：单面碎屑壳 + 零面积面（第一刀）
+"""mesh_fix_tiny_islands.py — 一次性修复：单面碎屑壳 + 零面积面（第一刀）
 
-    blender -b x.blend -P _rigcheck/fix_tiny_islands.py -- --out y.blend [--dry]
+    blender -b x.blend -P mesh/mesh_fix_tiny_islands.py -- --out y.blend [--dry]
 
 口径（docs/1137 §六）：
   1) 单面孤岛：island 面数 == 1 且面积 < 1.0 mm² → context="FACES" 删除；
@@ -20,7 +20,7 @@ import bmesh
 import bpy
 
 # Blender 的 -P 不会把脚本目录放进 sys.path，直跑时 core/ 会 import 不到
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 

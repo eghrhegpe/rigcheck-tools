@@ -112,6 +112,7 @@ body/body_meter_page.py
 body/body_metrics.py
 body/body_proportion.py
 body/body_sheet.py
+body/body_skin_classify.py
 body/body_xray.py
 bone/bone_align_audit.py
 bone/bone_census.py
@@ -184,7 +185,6 @@ cross_contrib_probe.py
 crotch_fan.py
 cut_head.py
 dead_evidence_report.py
-decimate_mobile.py
 decomp_probe.py
 defect_export.py
 defect_inv.py
@@ -253,14 +253,12 @@ fit_probe.py
 fix_anim_modes.py
 fix_joints_sym.py
 fix_obj_yup.py
-fix_tiny_islands.py
 flowcheck.py
 foot_claim.py
 foot_cross_repair.py
 foot_dual_probe.py
 foot_roll_probe.py
 foot_scale_probe.py
-foreign_clean.py
 frame_heat.py
 frame_worst.py
 framing_rev.py
@@ -286,6 +284,7 @@ geom_contract.py
 glb/glb_anim_peek.py
 glb/glb_export.py
 glb/glb_gate.py
+glb/glb_minwarp.py
 glb/glb_morph_peek.py
 glb/glb_motion_probe.py
 glb/glb_probe.py
@@ -412,7 +411,6 @@ limb_probe.py
 limits.py
 link_check.py
 loc_budget.py
-long_edge_cut.py
 long_edge_probe.py
 long_shell_chain.py
 magnitude.py
@@ -423,11 +421,17 @@ mcp_serve.py
 measure_arm.py
 measure_joints.py
 measure_metrics.py
+mesh/mesh_decimate_mobile.py
 mesh/mesh_figure.py
+mesh/mesh_fix_tiny_islands.py
 mesh/mesh_guard.py
 mesh/mesh_health.py
 mesh/mesh_hygiene.py
+mesh/mesh_long_edge_cut.py
 mesh/mesh_nonmanifold_vertex.py
+mesh/mesh_quad_orient.py
+mesh/mesh_quad_paint.py
+mesh/mesh_redo_weld.py
 mesh/mesh_render.py
 mesh/mesh_si.py
 mesh/mesh_stats.py
@@ -436,10 +440,11 @@ mesh/mesh_sweep.py
 mesh/mesh_tint.py
 mesh/mesh_topo.py
 mesh/mesh_topology.py
+mesh/mesh_verify_weld_mapping.py
 mesh/mesh_view.py
 mesh/mesh_weld_part4.py
+mesh/mesh_weld_remap.py
 migrate_shots_layout.py
-minwarp_glb.py
 mirror_band.py
 mixed_return_baseline.py
 multipart_audit.py
@@ -504,7 +509,6 @@ part/part_sym_missing.py
 part/part_symmetry.py
 part/part_viewer.py
 part/part_zone_rebind.py
-parts_rewight.py
 parts_tab_check.py
 paths.py
 paths_hash.py
@@ -561,15 +565,12 @@ proportion_rings.py
 provenance.py
 prune_compat_links.py
 puff_lab.py
-quad_orient.py
-quad_paint.py
 quad_seam.py
 readout_abs_baseline.py
 readout_audit.py
 readout_fp_baseline.py
 rebake_probe.py
 redo_idlewalk.py
-redo_weld.py
 redraw_candidates.py
 ref_audit.py
 ref_overlay.py
@@ -714,7 +715,6 @@ skeleton_link.py
 skeleton_readout.py
 skill_cmd_check.py
 skill_route_check.py
-skin_classify.py
 skip_audit.py
 skirt/skirt_ab_qa.py
 skirt/skirt_abduction_diag.py
@@ -870,7 +870,6 @@ skirt/skirt_weight_transfer.py
 skirt/skirt_weight_trim.py
 skirt/skirt_wpattern.py
 skirt/skirt_zero_cross.py
-sleeve_isolate.py
 slots.py
 smart_fingers.py
 smart_joints.py
@@ -1002,7 +1001,6 @@ verdict_plan.py
 verdictify.py
 verdicts.py
 verify_delivery.py
-verify_weld_mapping.py
 view_compare.py
 view_contract.py
 view_io.py
@@ -1034,6 +1032,7 @@ weight/weight_fix.py
 weight/weight_fix_apply.py
 weight/weight_fix_probe.py
 weight/weight_follow_rate.py
+weight/weight_foreign_clean.py
 weight/weight_foreign_probe.py
 weight/weight_format_check.py
 weight/weight_geodesic_bind.py
@@ -1055,6 +1054,7 @@ weight/weight_misbind_audit.py
 weight/weight_move.py
 weight/weight_neck_bind.py
 weight/weight_ops.py
+weight/weight_parts_rewight.py
 weight/weight_probe.py
 weight/weight_procedural_probe.py
 weight/weight_profile.py
@@ -1065,6 +1065,7 @@ weight/weight_report.py
 weight/weight_shell_envelope.py
 weight/weight_short_avg.py
 weight/weight_shoulder_rebind.py
+weight/weight_sleeve_isolate.py
 weight/weight_slot_fix.py
 weight/weight_smooth.py
 weight/weight_smooth_band.py
@@ -1079,7 +1080,6 @@ weight/weight_waist_follow.py
 weight/weight_wnorm.py
 weight/weight_xfer.py
 weight/weight_xside_legs.py
-weld_remap.py
 wgeo.py
 workspace_stability_check.py
 worst_edges.py

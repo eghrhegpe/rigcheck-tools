@@ -1,4 +1,4 @@
-"""肢体区「异链权重」定点清理：与 foreign_weight_probe 同一套局部链定义。
+"""weight_foreign_clean.py — 肢体区「异链权重」定点清理：与 foreign_weight_probe 同一套局部链定义。
 
 为什么要与探针共用定义：门禁与修复若各用一套 local（探针含前臂/上臂，旧修复脚本只到腕），
 就会出现「修完不绿、绿地不真」——jindoufu 足 R 的 9 个顶点、luhua 手 R 的 6 个顶点都是这么漏的。
@@ -14,7 +14,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from weight import weight_foreign_probe as fwp
 from core.scene_boot import rig_mesh_rest  # noqa: E402

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""weld_remap.py — 顶点焊映射的纯 Python 实现（不 import bpy，供工具与测试共用）。
+"""mesh_weld_remap.py — 顶点焊映射的纯 Python 实现（不 import bpy，供工具与测试共用）。
 
 两种口径必须分开：
 
@@ -13,7 +13,7 @@
 import math
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.mesh_io import weld_key, weld_vertices
 from core.topo import UnionFind
 

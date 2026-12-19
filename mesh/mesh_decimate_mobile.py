@@ -1,5 +1,5 @@
 # 摘自 rigcheck-binding/千恋万花-朝武芳乃/绑定过程石山/decimate_mobile.py（绑定区清空，2026-12-10 抽入工具仓）
-"""移动档减面：quad decimate 52,334 → ~33,000 tri（2026-11-28）
+"""mesh_decimate_mobile.py — 移动档减面：quad decimate 52,334 → ~33,000 tri（2026-11-28）
 
 已绑有权重的资产：只动网格密度，ARMATURE 修改器与顶点组原样保留；
 decimate 后权重随顶点走，但密度变化会改变形变读数——必须重跑 glb_probe --poses 复测。
@@ -8,7 +8,7 @@ ratio 按 (33,000/52,334) 取 0.63，留余量过移动档 35,000 门禁。
   blender -b fangnai_rigged_uv.blend --python decimate_mobile.py -- --out fangnai_rigged_mobile.blend
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import sys
 import bpy

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""sleeve_isolate.py — 袖口壳隔离试验：整壳只跟臂链，消除跨躯干撕扯
+"""weight_sleeve_isolate.py — 袖口壳隔离试验：整壳只跟臂链，消除跨躯干撕扯
 
-    blender -b asset.blend --python sleeve_isolate.py -- --out o.blend [--json r.json] [--side L] [--ratio 0.6]
+    blender -b asset.blend --python weight/weight_sleeve_isolate.py -- --out o.blend [--json r.json] [--side L] [--ratio 0.6]
 
 做法：
   1. 用 mesh_topo.component_labels 求连通壳；
@@ -16,7 +16,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 
 import bpy

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""quad_orient.py — 有向 scaled Jacobian 基线（3A：只修测量，不动门禁，只读，纯 Python）
+"""mesh_quad_orient.py — 有向 scaled Jacobian 基线（3A：只修测量，不动门禁，只读，纯 Python）
 
 ## 它回答什么
 
@@ -30,7 +30,7 @@ from __future__ import annotations
 import os
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (_HERE, os.path.join(_HERE, "part"), os.path.join(_HERE, "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
