@@ -127,6 +127,8 @@ TOOLS = {
         "purpose": "门禁真的在 Git 执行路径里：resolved/installed/executable/invoked 四级，抓「装了但没被调用」"},
     "cleanroom_audit": {"file": "cleanroom_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "干净检出三判据：第三方 import 须 requirements 声明 / 测试裸名 import 须自举 / 依赖件须入库；--check 供 CI，--write 下调基线"},
+    "promo": {"file": "ren_film/promo.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "程序化宣传短片管线：Pillow 出 5 张主题卡帧 → ffmpeg 合成 RigCheck 宣传片（ren_film 的配套渲染器）"},
     "shot_report": {"file": "shot/shot_report.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "渲染帧→报告图：自动裁主体、metrics 角标、缺陷热区投影点、部位框标注"},
     "skeleton_link": {"file": "skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
