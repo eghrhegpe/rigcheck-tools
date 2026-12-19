@@ -244,3 +244,54 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
     return dict(low_uvc=low_uvc, high_uvc=high_uvc, uncovered=uncovered,
                 face_chart=face_chart, cross_chart_faces=cross,
                 chart_root=chart_root, dist=dist0, tri_id=tri0)
+
+def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True):
+    """共享角点 UV 咬合：同一低模顶点 + 同一高模种子 chart 的角点合并为一个 UV。
+
+    R2 面级对应逐面独立投影后，相邻低模面即使落在同一高模 chart 内，共享顶点
+    的角点 UV 仍可能来自不同高模三角而不相等 → 低模 chart 碎片化、覆盖压缩。
+    本函数以 (低模顶点, 种子 chart) 为组，对组内有效角点做面积加权平均并回写，
+    使同 chart 内共享角点连续；不同种子 chart 之间保持分离（保住源缝）。
+
+    返回 dict(uv (nf,3,2), groups, changed_corners, max_uv_shift)。
+    """
+    out = np.array(UVc, float, copy=True)
+    n_f = len(Fl)
+    if n_f == 0:
+        return dict(uv=out, groups=0, changed_corners=0, max_uv_shift=0.0)
+
+    tri = Vl[np.asarray(Fl, int)]
+    areas = 0.5 * np.linalg.norm(
+        np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    areas = np.maximum(areas, 1e-18)
+
+    sums, wsums = {}, {}
+    keys = {}
+    for fi in range(n_f):
+        ch = int(face_chart[fi])
+        if ch < 0:
+            continue
+        w = float(areas[fi]) if area_weight else 1.0
+        for ki in range(3):
+            if uncovered is not None and bool(uncovered[fi, ki]):
+                continue
+            uv = UVc[fi, ki]
+            if not np.all(np.isfinite(uv)):
+                continue
+            key = (int(Fl[fi, ki]), ch)
+            keys[(fi, ki)] = key
+            sums[key] = sums.get(key, np.zeros(2)) + uv * w
+            wsums[key] = wsums.get(key, 0.0) + w
+
+    changed = 0
+    max_shift = 0.0
+    for (fi, ki), key in keys.items():
+        merged = sums[key] / wsums[key]
+        d = float(np.linalg.norm(merged - UVc[fi, ki]))
+        if d > 1e-12:
+            changed += 1
+            max_shift = max(max_shift, d)
+        out[fi, ki] = merged
+    return dict(uv=out, groups=len(sums), changed_corners=changed,
+                max_uv_shift=max_shift)
+
