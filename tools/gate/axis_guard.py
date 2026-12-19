@@ -168,7 +168,7 @@ def measure(path, front=None, ratio=ARM_RATIO):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=path)
 
-    import facing as _facing
+    from tools.geometry import facing as _facing
 
     frame = None
     if front is None:

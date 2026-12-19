@@ -2061,10 +2061,6 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
-    @unittest.expectedFailure
-
-    # xfail(strict)：shell_bbox_match.py 内联一份并查集，应改用 mesh_topo.union_find
-
     def test_union_find_and_facing_single_source(self):
         """并查集 / 骨架正面判据只许各有 1 份实现（2026-12-06 扫描器第二批）。
 
@@ -2083,7 +2079,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
         self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
-        self.assertIn("def front_frame(arm", read_src("facing.py"))
+        self.assertIn("def front_frame(arm", read_src("tools/geometry/facing.py"))
 
     def test_ik_fk_switch_via_fk_mode(self):
         """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。

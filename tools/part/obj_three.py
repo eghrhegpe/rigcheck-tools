@@ -418,7 +418,7 @@ def build(path, parts_override=None):
     # 判不出/异常不拦渲染，只把结论/原因塞进 facing（纯展示，不改任何几何）。
     facing = None
     try:
-        import obj_facing
+        from tools.geometry import obj_facing
         fr = obj_facing.analyze(path)
         facing = ({"front": fr.get("front"), "up_axis": fr.get("up_axis"),
                    "axis_confidence": fr.get("axis_confidence"),

@@ -92,7 +92,7 @@ def run_one(stem: str, adir: str, apply: bool) -> tuple[str, str]:
         return "SKIP", f"找不到 GLB（成品区/资源区兜底都没有）"
 
     # 调 facing.py --json 拿判定（facing.py 不在 TOOLS 注册表，直接拼绝对路径）
-    facing_script = str(HERE / "facing.py")
+    facing_script = str(HERE / "tools/geometry/facing.py")
     p = run_blender(facing_script,
                     ["--json", repo_rel(glb)],
                     keep=None, verbose=False)

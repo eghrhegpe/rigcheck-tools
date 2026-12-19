@@ -18,7 +18,7 @@ import sys
 from mathutils import Vector
 
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
-import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
+from tools.geometry import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
 import render_common  # noqa: E402  灰模 Workbench 口径单源
 import shotlib as S   # noqa: E402  出图清单（manifest：来源/weld/flat/机位）
 

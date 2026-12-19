@@ -159,7 +159,6 @@ eye/eye_diag_cover.py
 eye/eye_diag_draw.py
 eye/eye_island_probe.py
 eye/eye_ruler.py
-facing.py
 g1gate.py
 glb/glb_anim_peek.py
 glb/glb_export.py
@@ -357,7 +356,6 @@ mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
 normalize/normalize_asset_paths.py
 normalize/normalize_views.py
-obj_facing.py
 part/part_adjudicate.py
 part/part_audit.py
 part/part_axis.py
@@ -812,6 +810,7 @@ tools/gate/vmode_check.py
 tools/gate/vtabs_config_check.py
 tools/gate/workspace_stability_check.py
 tools/geometry/coverage_lian.py
+tools/geometry/facing.py
 tools/geometry/island_pick.py
 tools/geometry/island_plot.py
 tools/geometry/limb_geom.py
@@ -820,6 +819,7 @@ tools/geometry/multipart_audit.py
 tools/geometry/mutation.py
 tools/geometry/normals_audit.py
 tools/geometry/obj_diff.py
+tools/geometry/obj_facing.py
 tools/geometry/orient_audit.py
 tools/geometry/saliency.py
 tools/geometry/self_intersect.py

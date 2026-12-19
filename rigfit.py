@@ -131,7 +131,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     _cloud = None
     _geom = None
     try:
-        import obj_facing
+        from tools.geometry import obj_facing
         _cloud = obj_facing.load_cloud(path, topo=_topo)
         fr = obj_facing.analyze(path, cloud=_cloud, return_geom=True)
         _geom = fr.pop("_geom", None)

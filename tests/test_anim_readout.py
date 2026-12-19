@@ -25,7 +25,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent.parent
 import registry
 sys.path.insert(0, str(HERE))
-import facing  # noqa: E402
+from tools.geometry import facing  # noqa: E402
 import riglib  # noqa: E402
 
 

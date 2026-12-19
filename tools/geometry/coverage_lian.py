@@ -264,7 +264,7 @@ def collect(blend):
     import bpy
 
     bpy.ops.wm.open_mainfile(filepath=blend)
-    import facing as _facing
+    from tools.geometry import facing as _facing
     from tools.gate import axis_guard as ag
 
     arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]

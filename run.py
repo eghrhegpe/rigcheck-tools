@@ -2832,7 +2832,7 @@ def cmd_g1gate(a) -> int:
 
 def cmd_objface(a) -> int:
     """白模朝向判据（无骨架件进门侧，纯 Python；--render 拉 Blender 出两候选图）。"""
-    import obj_facing
+    from tools.geometry import obj_facing
     p = Path(a.path)
     if not p.exists():
         _die(f"找不到 {p}")

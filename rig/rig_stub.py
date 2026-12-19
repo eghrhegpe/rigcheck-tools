@@ -814,7 +814,7 @@ def canonical_co(co, H, z0):
     from tools.gate.axis_guard import canon_rot_deg, rotate_xy
     front = None
     try:
-        import obj_facing as _of
+        from tools.geometry import obj_facing as _of
         _fi = _of.facing_from_scene()
         if _fi.get("ok"):
             front = _fi.get("front")

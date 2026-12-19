@@ -401,7 +401,7 @@ def analyze_one(p):
     band = [x.get("y_band") or 0 for x in parts] or [0]
     row.update(part_top=max(band), foot_parts=sum(1 for b in band if b < 0.15),
                suspect=sum(1 for x in parts if x.get("suspect")))
-    import obj_facing
+    from tools.geometry import obj_facing
     fr = obj_facing.analyze(str(p))
     if fr.get("ok"):
         row.update(front=fr.get("front"), cand="/".join(fr.get("candidates") or []),

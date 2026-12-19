@@ -16,11 +16,11 @@ import unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-import obj_facing  # noqa: E402
+from tools.geometry import obj_facing  # noqa: E402
 
 
 def _run(args):
-    return subprocess.run([sys.executable, os.path.join(HERE, "obj_facing.py")] + args,
+    return subprocess.run([sys.executable, os.path.join(HERE, "tools/geometry/obj_facing.py")] + args,
                           capture_output=True, text=True, timeout=120)
 
 

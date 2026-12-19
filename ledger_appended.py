@@ -1625,10 +1625,10 @@ PUBLIC_LAYER = {
     "glbchunk":        ("GLB 容器的唯一解析实现（纯 stdlib）", 8),
     "rigcheck_tools":  ("run.py 编排工具的集中台账（纯数据）", 5),
     "cdp_harness":     ("CDP 无头 Edge 验证脚本的共用样板", 7),
-    "facing":          ("判定角色正面轴与 rig 约定是否 canonical", 7),
+    "tools/geometry/facing": ("判定角色正面轴与 rig 约定是否 canonical", 7),
     "measure_metrics": ("薄壳：实现在 core.metrics", 7),
     "infrastructure/registry/slots": ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
-    "obj_facing":      ("无骨架白模 OBJ 的几何朝向判据", 6),
+    "tools/geometry/obj_facing": ("无骨架白模 OBJ 的几何朝向判据", 6),
     # ── 环 1/2：run.py 一启动就 import 的（断供半径 1-2；扇入低，但坏了每条子命令全挂）──
     # 这批不是靠扇入抓出来的——从 run.py 的顶层 import 图 BFS 才看得见（904 件里只 17 件可达）。
     # 规则 36 第四判据自动断言「run.py 顶层 import 的仓内件必须都在本表」，新增即红。

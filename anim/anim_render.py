@@ -29,7 +29,7 @@ from mathutils import Vector
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from riglib import pick_armature, mesh_children, bind_action, clear_pose  # noqa: E402
-from facing import resolve_front, front_cam_offset, front_ortho_width  # noqa: E402
+from tools.geometry.facing import resolve_front, front_cam_offset, front_ortho_width  # noqa: E402
 
 
 

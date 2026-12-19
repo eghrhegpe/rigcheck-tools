@@ -31,7 +31,7 @@ from core.view_cam import aim_at  # noqa: E402
 from tools.geometry.limb_geom import dominant_seg_dist  # noqa: E402
 from riglib import (mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera,  # noqa: E402
                     render_still, rest_coords)  # （R9-F3/R14-F5）
-import facing as facing_mod  # noqa: E402
+from tools.geometry import facing as facing_mod  # noqa: E402
 from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
 
 

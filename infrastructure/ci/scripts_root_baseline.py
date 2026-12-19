@@ -51,7 +51,6 @@ FROZEN = frozenset(
     "e1_gate",
     "e1_synthetic_test",
     "face_crop",
-    "facing",
     "fbx_to_obj",
     "gen3d_drive",
     "gen3d_fetch",
@@ -75,7 +74,6 @@ FROZEN = frozenset(
     "mesh_render",
     "response_core",        # 2026-12-07 本线新件：response_probe 的纯判据（无 bpy，单测钉住）
     "clip_util",            # 2026-12-07 本线新件：G8「动作存在性」判词（NO_MOTION/DEAD/SUSPECT）
-    "obj_facing",
     "obj_peek",
     "obj_three",
     "paint_by_bone",

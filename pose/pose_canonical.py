@@ -44,7 +44,7 @@ import bpy                                    # noqa: E402
 import numpy as np                            # noqa: E402
 from mathutils import Vector                  # noqa: E402
 
-import facing as F                            # noqa: E402
+from tools.geometry import facing as F                            # noqa: E402
 import pose_hash as PH                        # noqa: E402
 from core import pose as CP                   # noqa: E402
 import limits as LIM
