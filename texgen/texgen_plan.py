@@ -128,8 +128,27 @@ def inspect_model(path) -> dict:
             "uv_islands": rep.get("uv_islands"),
             "uv_islands_welded": rep.get("uv_islands_welded", rep.get("uv_islands")),
             "uv_overlap": rep.get("uv_overlap"),
+            "uv_overlap_sampled": rep.get("uv_overlap"),
             "uv_verdict": rep.get("verdict"),
         })
+        # 2026-12-19：uv_peek 的 uv_overlap 是 64×64 栅格重心采样「>1 次命中的格子比例」，
+        # 面数上万时几乎每格多命中 → 密集但正常的 UV 会被读成 0.99~1.0（全库 44 个 OBJ 有 UV
+        # 100% 假阳性）。门禁改用 uv_injectivity 精确正面积重叠（SAT+裁剪）读数；旧采样值留在
+        # uv_overlap_sampled 供对照。实测丛雨-校服-v4：采样 0.9995 → 精确面积 0.0005。
+        if feat["has_uv"]:
+            try:
+                from uv import uv_seam_metrics as _uv_sm, uv_injectivity as _uv_inj
+                _V, _F, _FT, _VT = _uv_sm.load_obj(str(p))
+                _aud = _uv_inj.audit_faces(_V, _VT, _F, _FT)
+                _tri = max(int(_aud.get("triangles") or 0), 1)
+                feat.update({
+                    "uv_overlap": round(float(_aud.get("overlap_pair_area_frac_of_uv") or 0.0), 6),
+                    "uv_overlap_method": "uv_injectivity.audit_faces(exact_area_frac)",
+                    "uv_overlap_face_frac": round(float(_aud.get("overlap_faces") or 0) / _tri, 6),
+                    "uv_flipped_frac": round(float(_aud.get("flipped_faces") or 0) / _tri, 6),
+                })
+            except (OSError, ValueError, KeyError, IndexError) as exc:
+                feat["probe_errors"].append(f"uv_injectivity: {type(exc).__name__}: {exc}")
         tf_raw = rep.get("textures_found")
         if isinstance(tf_raw, list):
             tf = tf_raw

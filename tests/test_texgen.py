@@ -153,6 +153,33 @@ class TestRoutes(unittest.TestCase):
         p3 = texgen_plan.build_plan(self.many_obj, [self.ref], route="ai")
         self.assertIn("uv_islands", {g["id"] for g in p3["blocking"]})
 
+    def test_dense_uv_exact_overlap_not_sampled_false_positive(self):
+        # 16×16 紧密铺满但互不重叠的小方格（512 三角）：旧 64×64 采样会读成 >0.9 重叠，
+        # 精确 SAT 面积重叠应为 0；门禁必须采用精确读数，否则整库密集 UV 会被误判。
+        p = self.tmp / "dense_grid.obj"
+        lines = ["o grid"]
+        vi = ti = 1
+        n = 16
+        for r in range(n):
+            for c in range(n):
+                x0, y0 = c / n, r / n
+                x1, y1 = x0 + 0.85 / n, y0 + 0.85 / n
+                base = float(r * n + c)
+                lines += [f"v {base} 0 0", f"v {base + 1} 0 0", f"v {base + 1} 1 0", f"v {base} 1 0"]
+                lines += [f"vt {x0} {y0}", f"vt {x1} {y0}", f"vt {x1} {y1}", f"vt {x0} {y1}"]
+                lines += [f"f {vi}/{ti} {vi + 1}/{ti + 1} {vi + 2}/{ti + 2}",
+                          f"f {vi}/{ti} {vi + 2}/{ti + 2} {vi + 3}/{ti + 3}"]
+                vi += 4
+                ti += 4
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        plan = texgen_plan.build_plan(p, [self.ref], route="ai")
+        ins = plan["inspect"]
+        gates = {g["id"]: g for g in plan["gates"]}
+        self.assertGreater(ins["uv_overlap_sampled"], 0.5)
+        self.assertLess(ins["uv_overlap"], 0.01)
+        self.assertTrue(gates["uv_overlap"]["ok"])
+        self.assertIn("uv_injectivity", ins["uv_overlap_method"])
+
     def test_missing_refs_needs_input(self):
         p = texgen_plan.build_plan(self.ok_obj, [], route="auto")
         self.assertEqual(p["route"], "NEEDS_INPUT")
