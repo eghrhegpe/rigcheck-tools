@@ -311,7 +311,15 @@ def slit_candidates(faces, layout, paths_only=False):
             yield unique[used, 0].astype(int), index.reshape(-1, 3), len(subset)
 
 
-def local_weld(mesh, old, rings=8):
+def nearest_rotation(jac):
+    """Closest proper 2D rotation per triangle, with identity for ties."""
+    a, b, c, d = jac.reshape(-1, 4).T
+    angle = np.arctan2(c-b, a+d)
+    co, si = np.cos(angle), np.sin(angle)
+    return np.stack((co, -si, si, co), axis=1).reshape(jac.shape)
+
+
+def local_weld(mesh, old, rings=8, arap=False):
     """Relax only a UV neighbourhood of welded corners using the input as rest shape."""
     from scipy.optimize import minimize
     mesh = np.asarray(mesh)
@@ -335,34 +343,163 @@ def local_weld(mesh, old, rings=8):
     inv = np.linalg.inv(base / scale)
     weights = np.clip(areas / scale**2, .2, 5.)
     origin = points.copy()
+    factor = None
+    if arap and active.sum() <= 3072:
+        # Precondition with the rest-shape stiffness. Bound dense storage on large charts.
+        from scipy.sparse import coo_matrix
+        from scipy.linalg import solve_triangular
+        basis = np.concatenate((-inv.sum(axis=2, keepdims=True), inv), axis=2)
+        lap = basis.transpose(0, 2, 1) @ basis * weights[:, None, None]
+        ii, jj = np.broadcast_arrays(tri[:, :, None], tri[:, None, :])
+        matrix = coo_matrix((lap.ravel(), (ii.ravel(), jj.ravel())), shape=(len(points),)*2)
+        block = matrix.tocsr()[active][:, active].toarray()
+        factor = np.linalg.cholesky(block + np.eye(len(block))*1e-6)
+    area_weight = 16 if arap else 4
 
     def energy(x):
-        points[active] = origin[active] + scale*x.reshape(-1, 2)
+        step = x.reshape(-1, 2)
+        if factor is not None:
+            step = solve_triangular(factor.T, step, check_finite=False)
+        points[active] = origin[active] + scale*step
         q = points[tri]
         jac = inv @ ((q[:, 1:] - q[:, :1])/scale)
         a, b, c, d = jac.reshape(-1, 4).T
         det = a*d-b*c
         cof = np.stack((d,-c,-b,a), axis=1).reshape(jac.shape)
-        diff = jac - np.eye(2)
+        diff = jac - (nearest_rotation(jac) if arap else np.eye(2))
         barrier = np.minimum(det-.55, 0)
-        cost = (weights @ (np.sum(diff**2, axis=(1,2)) + 4*(det-1)**2)
-                + 100*(barrier @ barrier))
-        grad = weights[:,None,None]*diff + (4*weights*(det-1)+100*barrier)[:,None,None]*cof
+        sq = np.sum(diff**2, axis=(1, 2))
+        cost = weights @ (sq + area_weight*(det-1)**2) + 100*(barrier @ barrier)
+        # Penalize concentrated shear even when the determinant stays near one.
+        if arap:
+            cost += .25*(sq @ sq)
+        shape_weight = weights + .5*sq if arap else weights
+        grad = shape_weight[:, None, None]*diff + (area_weight*weights*(det-1)+100*barrier)[:, None, None]*cof
         g = inv.transpose(0,2,1) @ grad
         total = np.zeros_like(points)
         np.add.at(total, tri[:, 1:], g)
         np.add.at(total, tri[:, 0], -g.sum(axis=1))
-        return cost, 2*total[active].ravel()
+        direction = total[active]
+        if factor is not None:
+            direction = solve_triangular(factor, direction, lower=True, check_finite=False)
+        return cost, 2*direction.ravel()
 
     result = minimize(energy, np.zeros(2*active.sum()), jac=True, method='L-BFGS-B',
-                      options={'maxiter': 350, 'maxcor': 6})
+                      options={'maxiter': 400 if arap else 350, 'maxcor': 6})
     energy(result.x)
     trial = points[mesh]
     trial[~active[mesh]] = rest[~active[mesh]]
     return trial
 
 
-def shorten_longest(v, f, layout, labels, eligible, weights, limit, delta):
+def paid_slits(v, faces, old, paid):
+    """Rank prefix welds by actual two-face gap length, excluding nonmanifold joins."""
+    keys, index = np.unique(np.column_stack((faces.ravel(), old.reshape(-1, 2))),
+                            axis=0, return_inverse=True)
+    corners = index.reshape(-1, 3)
+    rows = []
+    for edge, pair in zip(*panels.metrics.build_edges(faces)):
+        if len(pair) != 2 or tuple(sorted(edge)) not in paid:
+            continue
+        ends = [[corners[i, np.argmax(faces[i] == x)] for i in pair] for x in edge]
+        if np.max(abs(keys[np.array(ends)[:, 0], 1:] - keys[np.array(ends)[:, 1], 1:])) > 1e-4:
+            rows.append((ends, np.linalg.norm(v[edge[0]] - v[edge[1]])))
+    if not rows:
+        return
+    pairs = np.array([p for p, _ in rows])
+    lengths = np.array([s for _, s in rows])
+    options = {}
+    for path in slit_candidates(faces, old, paths_only=True):
+        for n in sorted({len(path), len(path)*3//4, len(path)//2, len(path)//4, 2, 1}):
+            if not 0 < n <= len(path):
+                continue
+            subset = tuple(sorted(path[:n]))
+            remap = np.arange(len(keys))
+            for x, y in subset:
+                remap[y] = x
+            closed = (remap[pairs[:, :, 0]] == remap[pairs[:, :, 1]]).all(axis=1)
+            if closed.any():
+                options[subset] = float(lengths[closed].sum())
+    for subset, gain in sorted(options.items(), key=lambda p: -p[1]):
+        remap = np.arange(len(keys))
+        for x, y in subset:
+            remap[y] = x
+        yield gain, np.unique(remap[corners], return_inverse=True)[1].reshape(-1, 3)
+
+
+def root_turn_ok(before, after):
+    """Reject new backwards samples even when area-weighted averages improve."""
+    if before.shape != after.shape:
+        return False
+    turn = np.angle(np.exp(1j*(after-before)))
+    return bool(before.size and np.max(abs(turn)) <= np.deg2rad(15)
+                and not np.any((abs(before) <= np.pi/2) & (abs(after) > np.pi/2)))
+
+
+def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, steps):
+    """Greedy best feasible prefix per chart, rebuilding remaining paths after each weld."""
+    paid = {tuple(sorted(e)) for e, p in zip(edges, adjacent) if len(p) == 2}
+    owner = np.full(len(f), -1)
+    fields = []
+    for j, ids in enumerate(regions.values()):
+        owner[ids] = j
+        fields.append(plan.cut.hair.field(v, f, ids))
+    row = dict(accepted=0, trials=0, picks=[], rejected=defaultdict(int))
+    for label in np.unique(labels):
+        ids = np.flatnonzero(labels == label)
+        ref = layout[ids].copy()
+        if (len(ids) < 3 or np.any(weights[ids] <= 0) or np.ptp(owner[ids])
+                or np.any(np.linalg.det(ref[:, 1:] - ref[:, :1]) <= 1e-14)):
+            continue
+        group = owner[ids[0]]
+        if group >= 0:
+            field = fields[group]
+            hair = plan.cut.hair
+            try:
+                samples, initial, _ = hair.angles(v, f, ids, layout, field)
+            except ValueError:
+                continue
+            local = {k: field[i] for k, i in enumerate(ids)}
+        for _ in range(steps):
+            old = layout[ids]
+            for gain, mesh in paid_slits(v, f[ids], old, paid):
+                row['trials'] += 1
+                trial = local_weld(mesh, old, 16, True)
+                if not np.isfinite(trial).all() or not panels.acceptable(weights[ids], trial, limit):
+                    row['rejected']['geometry'] += 1
+                    continue
+                if not stretch_ok(weights[ids], ref, trial, labels[ids], delta):
+                    row['rejected']['stretch'] += 1
+                    continue
+                if group < 0:
+                    trial = sleeve_fit(ref, trial, weights[ids])
+                else:
+                    try:
+                        prev = hair.stats(*hair.angles(v, f, ids, layout, field)[1:])
+                        trial, stats = cap_fit(v, f, ids, trial, field, prev)
+                        indices, current, _ = hair.angles(v, f[ids], np.arange(len(ids)), trial, local)
+                        if (not np.array_equal(samples, ids[indices]) or not root_turn_ok(initial, current)
+                                or any(stats[k] > prev[k]+1e-10 for k in ('error_deg', 'rev90', 'rev120'))):
+                            trial = None
+                    except ValueError:
+                        trial = None
+                if trial is None:
+                    row['rejected']['direction'] += 1
+                    continue
+                if not winding_ok(v, f[ids], trial):
+                    row['rejected']['winding'] += 1
+                    continue
+                layout[ids] = (trial-trial.mean((0, 1))) * np.sqrt(area(ref)/area(trial))
+                row['accepted'] += 1
+                row['picks'].append(dict(first_face=int(ids[0]), length=gain, hair=bool(group >= 0)))
+                break
+            else:
+                break
+    print(row['trials'], row['accepted'], dict(row['rejected']), flush=True)
+    return row
+
+
+def shorten_longest(v, f, layout, labels, eligible, weights, limit, delta, arap=False):
     """Try longest unbranched skirt dart first. Keep rejected steps out of the atlas."""
     longest = 0
     for label in np.unique(labels[eligible]):
@@ -383,8 +520,8 @@ def shorten_longest(v, f, layout, labels, eligible, weights, limit, delta):
         for x, y in chain[:n]:
             remap[y] = x
         _, mesh = np.unique(remap[inverse], return_inverse=True)
-        for radius in (24, 8):
-            trial = local_weld(mesh.reshape(-1, 3), old, radius)
+        for radius in ((48, 32, 16) if arap else (24, 8)):
+            trial = local_weld(mesh.reshape(-1, 3), old, radius, arap)
             reason = 'accepted'
             if not panels.acceptable(weights[target], trial, limit):
                 reason = 'area or overlap'
@@ -394,6 +531,10 @@ def shorten_longest(v, f, layout, labels, eligible, weights, limit, delta):
                 reason = 'winding'
             row['trials'].append(dict(edges=n, rings=radius, result=reason))
             if reason == 'accepted':
+                if arap:
+                    jac = np.linalg.inv(old[:, 1:]-old[:, :1]) @ (trial[:, 1:]-trial[:, :1])
+                    sv = np.linalg.svd(jac, compute_uv=False)
+                    row['relative_anisotropy_p95_p99_max'] = np.percentile(sv[:, 0]/sv[:, 1], [95, 99, 100]).tolist()
                 layout[target] = trial
                 row.update(accepted=1, welded=n, faces=len(target))
                 return row
@@ -866,9 +1007,9 @@ def unwrap_legs(v, f, ids, layout, weights, work, blender, limit):
 
 def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2, small_first=False,
           scope='body', edge_only=False, pair_nonmanifold=False, long_first=False, slit_rounds=0,
-          boundary_weld=False, delta=None, tail_only=False, local_slit=False):
+          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0):
     edges, adjacent = panels.metrics.build_edges(f)
-    if pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
+    if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
         # Preserve existing joins on multi-face edges when processing a saved atlas.
         roots, _ = panels.metrics.up.uv_topo_face_labels(
             (f + 1).tolist(), (ft + 1).tolist(), uv.tolist(), len(v))
@@ -1109,15 +1250,17 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         tail = plan.discover(v, f)['tail']
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
+    if multi:
+        history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi))
     if local_slit:
-        history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta))
+        history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta, arap))
     for _ in range(slit_rounds):
         row = trim_slits(v, f, layout, labels, locked, weights, work, blender, limit, delta, tail_growth, cap=scope == 'cap')
         history.append(row)
         print(row, flush=True)
         if not row['accepted']:
             break
-    if pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
+    if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
         # Split only the temporary packing mesh along UV discontinuities.
         keys = np.column_stack((np.repeat(labels, 3), f.ravel(), layout.reshape(-1, 2)))
         unique, inverse = np.unique(keys, axis=0, return_inverse=True)
@@ -1152,7 +1295,17 @@ def main():
     parser.add_argument('--tail-slits', action='store_true', help='target only ponytail in slit pass')
     parser.add_argument('--local-slit', action='store_true',
                         help='relax the longest skirt slit from existing UVs; use --scope skirt --rounds 0')
+    parser.add_argument('--arap', action='store_true', help='use rotation-aware local slit relaxation')
+    parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
     args = parser.parse_args()
+    if args.arap_multi:
+        if (args.arap_multi < 0 or args.scope != 'body' or args.rounds or args.slit_rounds
+                or args.recut or args.pair_nonmanifold or args.long_first or args.boundary_weld):
+            parser.error('--arap-multi requires standalone --scope body --rounds 0 and positive count')
+        if args.stretch_delta is None:
+            args.stretch_delta = .05
+    if args.arap and not args.local_slit:
+        parser.error('--arap requires --local-slit')
     if args.local_slit and (args.scope != 'skirt' or args.rounds or args.slit_rounds):
         parser.error('--local-slit requires --scope skirt --rounds 0 and no slit rounds')
     if args.scope in ('footwear', 'hands', 'legs', 'torso', 'crown') and (args.pair_nonmanifold or args.slit_rounds or args.recut
@@ -1198,7 +1351,7 @@ def main():
         packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                   args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                   args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                  args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit)
+                                  args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi)
     texture, indices = np.unique(packed.reshape(-1, 2), axis=0, return_inverse=True)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     retry.legal.write_uv_obj(args.output, v, texture, f, indices.reshape(-1, 3))
@@ -1210,10 +1363,13 @@ def main():
                   edge_only=args.edge_only, pair_nonmanifold=args.pair_nonmanifold, long_first=args.long_first,
                   limit=args.limit, recut=args.recut, group_size=args.group_size, small_first=args.small_first,
                   boundary_weld=args.boundary_weld, stretch_delta=args.stretch_delta, tail_slits=args.tail_slits,
-                  slit_rounds=args.slit_rounds,
+                  slit_rounds=args.slit_rounds, local_slit=args.local_slit, arap=args.arap,
                   geometry=verdict, semantic=semantic['semantic_verdict'],
                   reasons=reasons + semantic['reasons'])
-    if args.scope in ('hair', 'cap', 'crown'):
+    if args.arap_multi:
+        report['arap_multi'] = args.arap_multi
+        report['arap'] = True
+    if args.arap_multi or args.scope in ('hair', 'cap', 'crown'):
         _, saved, _, lookup = plan.core.load_obj(str(args.output))
         report['directions'] = {}
         for name, ids in plan.discover(v, f).items():

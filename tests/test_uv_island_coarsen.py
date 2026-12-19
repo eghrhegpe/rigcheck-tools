@@ -10,6 +10,59 @@ from uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):
+    def test_root_turn_checks_each_sample_and_wraps(self):
+        def check(a, b):
+            return tool.root_turn_ok(np.deg2rad(a), np.deg2rad(b))
+        self.assertTrue(check([179, 20], [-179, 10]))
+        self.assertFalse(check([89, 100], [91, 86]))
+        self.assertFalse(check([50], [30]))
+        self.assertFalse(check([10], []))
+
+    def test_paid_slits_rank_by_length_and_skip_free_edges(self):
+        v = np.array([[0., 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
+        v = np.vstack((v, 2*v))
+        f = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]])
+        old = v[f, :2].copy()
+        old[1::2, 1, 0] -= .01
+        opts = list(tool.paid_slits(v, f, old, {(0, 2), (4, 6)}))
+        np.testing.assert_allclose([g for g, _ in opts], np.sqrt(2)*np.array([2, 1]))
+        self.assertEqual(opts[0][1][2, 2], opts[0][1][3, 1])
+        self.assertNotEqual(opts[0][1][0, 2], opts[0][1][1, 1])
+        self.assertFalse(list(tool.paid_slits(v, f, old, set())))
+        old[1, 1, 0] = .99999
+        self.assertFalse(list(tool.paid_slits(v, f, old, {(0, 2)})))
+
+    def test_multi_arap_rejects_texture_turn(self):
+        v = np.array([[0., 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [-1, 0, 0]])
+        f = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4]])
+        old = v[f, :2].copy()
+        old[1, 1, 0] -= .01
+        trial = old.copy()
+        with patch.object(tool, 'sleeve_fit', return_value=None):
+            row = tool.multi_arap(v, f, trial, np.zeros(3, int), np.ones(3),
+                                  *tool.panels.metrics.build_edges(f), {}, 2, .05, 2)
+        self.assertEqual(row['rejected']['direction'], 1)
+        np.testing.assert_array_equal(trial, old)
+
+    def test_arap_rotation_excludes_reflections(self):
+        turn = np.array([[0., -1], [1, 0]])
+        rotations = tool.nearest_rotation(np.array([turn*3, np.diag([1., -2]), np.zeros((2, 2))]))
+        np.testing.assert_allclose(rotations[0], turn, atol=1e-12)
+        np.testing.assert_allclose(np.linalg.det(rotations), 1.)
+        np.testing.assert_allclose(rotations[2], np.eye(2))
+
+    def test_arap_weld_preserves_rest_and_fixed_region(self):
+        mesh = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]])
+        old = np.array([[[0., 0], [1, 0], [1, 1]],
+                        [[0., 0], [.9, 1], [0, 1]],
+                        [[3., 0], [4, 0], [3, 1]]])
+        saved = old.copy()
+        trial = tool.local_weld(mesh, old, rings=1, arap=True)
+        np.testing.assert_array_equal(old, saved)
+        np.testing.assert_array_equal(trial[2], old[2])
+        np.testing.assert_array_equal(trial[0, 2], trial[1, 1])
+        self.assertTrue(tool.panels.acceptable(np.ones(3), trial, 2))
+
     def test_local_weld_preserves_distant_corners_and_input(self):
         faces = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]])
         old = np.array([[[0., 0], [1, 0], [1, 1]],
