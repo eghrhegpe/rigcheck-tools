@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import gate_audit as G
+from tools.gate import gate_audit as G
 
 
 def _prot(**over):

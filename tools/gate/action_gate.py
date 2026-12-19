@@ -1,7 +1,7 @@
 """把蝶形清单里的「建议动作」过一遍拓扑安全守卫，输出「许可动作」。
 
-    python3 _rigcheck/action_gate.py --plan bowtie_repair.json --tree . --json out.json
-    python3 _rigcheck/action_gate.py some.obj          # 没有清单时：自己扫蝶形再判
+    python3 _rigcheck/tools/gate/action_gate.py --plan bowtie_repair.json --tree . --json out.json
+    python3 _rigcheck/tools/gate/action_gate.py some.obj          # 没有清单时：自己扫蝶形再判
 
 分工（别混）：
     quadq.bowtie_items  → 「这个面是不是蝶形」（几何事实，98.9% 检出）
@@ -11,15 +11,16 @@
 **不修改检测器，也不改写清单**：输出是清单的副本加三列。
 """
 from __future__ import annotations
-
+import os as _o, sys as _s
+_ROOT = _o.path.dirname(_o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
+for _p in (_ROOT, _o.path.dirname(_o.path.abspath(__file__))):
+    if _p not in _s.path:
+        _s.path.insert(0, _p)
 from proc_io import read_json  # noqa: E402
 
 import argparse
 import os
 import sys
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 
 from core import actiongate as ag
 from core import topo          # noqa: E402

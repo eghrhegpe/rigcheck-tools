@@ -36,7 +36,7 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
 
 ## 用法
 
-    python _rigcheck/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR
+    python _rigcheck/diagnostics/experiment/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR
         [--labels v1,v2,...] [--uv-dir UVGEN_DIR] [--reuse] [--no-si]
         [--cluster-line-mm 5] [--radius-mm 10] [--dirs 8] [--json PATH] [--title 资产名]
         [--ref LABEL] [--match-mm 15] [--xcheck off|pml]
@@ -63,8 +63,10 @@ import time
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_ROOT = os.path.dirname(os.path.dirname(_HERE))
+for _p in (_ROOT, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 TOOL = "selection_atlas"
 REV = 4  # 4: 簇增 polys/visible_polys（簇级可选区）；3: visible_polys 与自动建议
@@ -1358,7 +1360,7 @@ def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None
     t = title or "多版白模"
     lines.append(f"# {t} · 选版冲突定位摘要")
     lines.append("")
-    lines.append(f"> 由 `_rigcheck/selection_atlas.py`（REV {REV}）生成。数字给排序与定位，图给「缺陷在哪、"
+    lines.append(f"> 由 `_rigcheck/diagnostics/experiment/selection_atlas.py`（REV {REV}）生成。数字给排序与定位，图给「缺陷在哪、"
                  "露不露在明面」。只读诊断，不改闸门阈值与正式读数。")
     lines.append("> 口径：深度 = 法向穿透深度 mm（三角扇折回多边形取 max）；可见性 = 相交三角面在 "
                  f"{si0.get('dirs', DEFAULT_DIRS)} 个球面方向中至少一个第一命中是自己（同 `selfint_visibility`）；"
@@ -1779,7 +1781,7 @@ def main(argv=None):
             print("selection_atlas: 找不到 %s" % ", ".join(missing))
         else:
             print(__doc__.strip().splitlines()[0])
-            print("用法：python _rigcheck/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR")
+            print("用法：python _rigcheck/diagnostics/experiment/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR")
         return 2
     labels = [x.strip() for x in a.labels.split(",") if x.strip()] if a.labels else \
              [os.path.splitext(os.path.basename(m))[0] for m in models]

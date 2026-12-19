@@ -178,7 +178,7 @@ def main() -> int:
     F = __import__("numpy").asarray(geo.faces, __import__("numpy").int64)
     UV = __import__("numpy").asarray(geo.visual.uv, float)
     src = __import__("numpy").asarray(geo.visual.material.baseColorTexture.convert("RGB"))[:, :, ::-1].copy()
-    vm, idx, uvb, _ = __import__("xatlas_pack").atlas_generate(
+    vm, idx, uvb, _ = __import__("tools.uv.xatlas_pack", fromlist=["atlas_generate"]).atlas_generate(
         V.astype(__import__("numpy").float32), F.astype(__import__("numpy").uint32),
         resolution=2048, padding=4, brute_force=False)
     VM = __import__("numpy").asarray(vm); IDX = __import__("numpy").asarray(idx)
@@ -199,7 +199,7 @@ def main() -> int:
     print("\n[4096 原生就不需要 brute：低档的差是 padding 税]")
     import trimesh as _tm
     import numpy as _np
-    from xatlas_pack import atlas_generate as _ag
+    from tools.uv.xatlas_pack import atlas_generate as _ag
     from uv.uv_ledger_probe import util as _util
     _g = _tm.load(rp.DEFAULT_CASES["莲·常服"], process=False)
     _geo = max(list(_g.geometry.values()), key=lambda x: len(x.faces))

@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from xatlas_pack import atlas_generate
+from tools.uv.xatlas_pack import atlas_generate
 
 
 def _tetra():

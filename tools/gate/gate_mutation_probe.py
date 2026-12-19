@@ -27,9 +27,9 @@
 
 ## 用法
 
-    python3 gate_mutation_probe.py                    # 全跑
-    python3 gate_mutation_probe.py --only except_pass  # 单跑一条
-    python3 gate_mutation_probe.py --json out.json     # 另存机器可读结果
+    python3 tools/gate/gate_mutation_probe.py                    # 全跑
+    python3 tools/gate/gate_mutation_probe.py --only except_pass  # 单跑一条
+    python3 tools/gate/gate_mutation_probe.py --json out.json     # 另存机器可读结果
 
 退出码：0 = 全部命中或合法 SKIP；1 = 有判据没叫（或有异常）。
 """
@@ -44,7 +44,7 @@ import time
 import traceback
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from proc_io import append_jsonl, write_json  # noqa: E402

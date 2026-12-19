@@ -85,7 +85,7 @@ class CliBadArg(unittest.TestCase):
         "infrastructure/lint/comment_prune_py.py",  # 裸 main()
         "suspect_render.py",    # 单引号 __main__
         "uv_topology.py",       # 自带 BrokenPipeError 分支
-        "xatlas_pack.py",       # 顶层直写、无 __main__（本轮重构出 main）
+        "tools/uv/xatlas_pack.py",       # 顶层直写、无 __main__（本轮重构出 main）
         "critique_log.py",      # 原来从坏根 rglob 扫全盘、>25s 卡死
         "status_schema.py",     # 轴2：目录当文件 → IsADirectoryError
     ]

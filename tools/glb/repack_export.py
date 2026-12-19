@@ -21,7 +21,7 @@ from rebake_probe import bake, fidelity  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 import viewing_conditions as vc  # noqa: E402
 from uv.uv_ledger_probe import util  # noqa: E402
-from xatlas_pack import atlas_generate  # noqa: E402
+from tools.uv.xatlas_pack import atlas_generate  # noqa: E402
 
 
 def main(argv=None) -> int:

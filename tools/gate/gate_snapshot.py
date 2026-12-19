@@ -20,6 +20,7 @@ entry/docs/tools 的口径直接读 `reports/checks/guard.json`（最后一次�
 """
 from __future__ import annotations
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
 
@@ -32,8 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+HERE = Path(__file__).resolve().parents[2]
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()  # 直跑打印 ✓⚠ 时 Windows/重定向编码兜底（toollint/stdio-guard）

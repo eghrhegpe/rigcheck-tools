@@ -268,7 +268,7 @@ TOOLS = {
         "purpose": "六仓 pre-commit 生效体检：版本化 hook 存在/执行位/hooksPath/实际来源四读数，"
                    "跑 run.py hooks 查，--fix 设 core.hooksPath（进库 ≠ 生效）"},
     "assets_purity_gate": {
-        "file": "assets_purity_gate.py", "runner": "py", "digest": None, "entry": "gate",
+        "file": "tools/gate/assets_purity_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "资源区纯度闸：.blend / 带 skin 的 glb 一律不得落 rigcheck-assets（生成源目录例外），"
                    "目录名黑名单拦不住的复发路径由内容判"},
     "uv_from_2kpbr": {
@@ -805,7 +805,7 @@ TOOLS = {
         "purpose": "把判为「露在外侧」的裙三角涂红渲染：红块藏在大腿后 ⇒ 那批三角正是被腿盖住的布，肉眼可核口径",
     },
     "postbuild_gate": {
-        "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
+        "file": "tools/gate/postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
         "purpose": "重建后一步闸：方向不变量+物理静止+golden 对账，11s 出 POSTBUILD PASS/FAIL；rc 0/1/2 可直接 && 挂重建命令后",
     },

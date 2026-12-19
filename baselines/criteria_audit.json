@@ -9,8 +9,8 @@
   "asset/asset_precheck.py": [
    86
   ],
-  "assets_purity_gate.py": [
-   146
+  "tools/gate/assets_purity_gate.py": [
+   150
   ],
   "bind/bind_flow.py": [
    166

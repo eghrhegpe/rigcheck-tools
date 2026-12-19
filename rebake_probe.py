@@ -20,7 +20,7 @@ import numpy as np
 import trimesh
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from xatlas_pack import atlas_generate  # noqa: E402
+from tools.uv.xatlas_pack import atlas_generate  # noqa: E402
 
 # 2026-12-11：原图集版（lian_tri_atlas_animated.glb）已随绑定工作室清空删除（§二十.151），
 # 默认改指 v21（单材质 + 2Kpbr 四分图）；忠实度探针照样吃 baseColor。

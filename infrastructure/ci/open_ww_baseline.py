@@ -83,6 +83,6 @@ FROZEN = {
     'viewer/viewer_serve.py': 2,
     'vrm/vrm_node_audit.py': 1,
     'vrm/vrm_patch.py': 3,
-    'xatlas_pack.py': 1,
+    'tools/uv/xatlas_pack.py': 1,
     'tools/uv/xatlas_quad.py': 1,
 }

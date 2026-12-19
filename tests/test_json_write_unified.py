@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE_PREFIXES = ("tests/", "reports/", "archive/")
-EXCLUDE_FILES = {"json_atomic_baseline.py", "gate_mutation_probe.py", "claim_ledger.py"}
+EXCLUDE_FILES = {"json_atomic_baseline.py", "tools/gate/gate_mutation_probe.py", "claim_ledger.py"}
 
 
 def json_dumps(call):
@@ -86,7 +86,7 @@ ATOMIC_ALLOW = {
     "hooks/bypass_log.py",        # mkstemp 占名额后 claim-rename，防并发抢名
     "toollint.py",                # 文件搬迁（git mv / 移动），不是写盘
 }
-ATOMIC_EXCLUDE_FILES = {"gate_mutation_probe.py"}
+ATOMIC_EXCLUDE_FILES = {"tools/gate/gate_mutation_probe.py"}
 
 
 def scan_atomic_replace():

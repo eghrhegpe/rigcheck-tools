@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import gate_mutation_probe as G  # noqa: E402
+from tools.gate import gate_mutation_probe as G  # noqa: E402
 
 
 def _case(expect="hit", body='def f():\n    pass\n', name="_mutprobe_t.py", skip=""):

@@ -169,7 +169,7 @@ def apply(T):
 
     # —— 主分支执行权核验（2026-12-14，P1）——
     T["gate_audit"] = {
-        "file": "gate_audit.py", "runner": "python", "digest": None,
+        "file": "tools/gate/gate_audit.py", "runner": "python", "digest": None,
         "doc": "docs/1204",
         "what": "平台侧执行权：branch protection + rulesets 九项判据（受保护/要求PR/必需gate/最新/禁force/禁删/管理员不豁免/无绕过名单）",
         "purpose": "本地留痕只到「能发现」，这一步才回答「违规进不进得了 master」；未授权返回 2，绝不把未核验说成达标",
@@ -496,7 +496,7 @@ def apply(T):
         "purpose": "注入式反证的守卫：目标必须存在、替换后 sha 必须变、退出必须复原原 sha。"
                    "防止「str.replace 静默无操作 + 测试仍绿」被当成反证成立（2026-12-13 真实事故）"}
 
-    T["gate_mutation_probe"] = {"file": "gate_mutation_probe.py", "runner": "py", "digest": None,
+    T["gate_mutation_probe"] = {"file": "tools/gate/gate_mutation_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "判据变异探针：每条判据喂一个确定违规的最小坏例，断言必须叫。"
                    "回答「判据是不是活的」，不是「覆盖够不够」；不跑的显式 SKIP 不计通过"}
@@ -1562,7 +1562,7 @@ def apply(T):
     }
 
     T["selection_atlas"] = {
-        "file": "selection_atlas.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "diagnostics/experiment/selection_atlas.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "多版白模选版冲突维度空间定位图集（升格自 2026-12-18 春琉 .work 冲突定位图集）：P1 自穿模深度逐多边形热图 + 深穿簇空间聚类与射线可见性、P2 quadq 逐面拓扑缺陷、P3 连通件随机着色 + H1–H3/裙独立硬裁（复用 g1_pick._structure）与四条硬裁高度带叠加、G2 smart66 逐面 UV 岛密度、atlas_06 高度带×版本载荷矩阵、atlas_07 相对 --ref 基准版的深穿面空间差异（面心最近邻匹配）→ 正交 front/back 出 atlas_00..07.png + atlas_summary.json + atlas_ranking.json（排名/帕累托）+ atlas_faces.json（每版 ≥线深穿多边形索引 [poly, depth_mm] + 簇清单，供 Blender 按索引选中复核）+ atlas_ranking.json 的 recommendation（前沿内 无≥20mm阻断→硬裁→严格支配数 自动初筛倾向版本 + 理由 + 残留可见深穿簇 Top8 清理优先级，报告 §0.2）+ atlas_faces.json 的 visible_deep 可见深穿子集与簇 y_norm/seen_ratio/polys/visible_polys（簇级多边形索引可直接按簇选区清理，报告 §0.2 带可见面号样例） + atlas_report.md（文字摘要，--title 资产名前缀；§2c 外部对拍）+ 可选 --xcheck pml（已装 pymeshlab 时机械对拍自相交面选择 → atlas_crosscheck.json：recall/IoU/深度构成/贴面面号，不改读数）；只读诊断，不改闸门阈值/正式读数，退出码不表 pass/fail",
     }
 

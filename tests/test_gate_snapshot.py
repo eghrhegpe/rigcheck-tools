@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import gate_snapshot as gs  # noqa: E402
+from tools.gate import gate_snapshot as gs  # noqa: E402
 
 
 def test_diff_marks_change_with_domain():

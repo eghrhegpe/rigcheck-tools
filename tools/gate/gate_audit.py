@@ -10,8 +10,8 @@
   禁 force push / 禁删除 / 管理员不豁免 / 无绕过名单
 
 用法：
-  cd _rigcheck && python3 gate_audit.py            # 默认 origin 的当前分支
-  python3 gate_audit.py --branch master --json     # 机器可读
+  cd _rigcheck && python3 tools/gate/gate_audit.py            # 默认 origin 的当前分支
+  python3 tools/gate/gate_audit.py --branch master --json     # 机器可读
 退出码：0 全部达标 / 1 有缺口 / 2 无法核验（未授权、无 gh、无远端）
 
 依赖 `gh`（已授权）。不自己读 token、不直连 HTTP：授权与凭据都归 gh 管。
@@ -19,7 +19,10 @@
 """
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
-_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 

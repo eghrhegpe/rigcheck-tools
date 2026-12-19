@@ -983,7 +983,7 @@ def cmd_rebuild_lian(a) -> int:
         return 1
     t_spring = time.time()
 
-    gate = py_argv(os.path.join(here, "postbuild_gate.py"), os.path.join(work, "LIN_rigged_spring.blend"), "--quiet")
+    gate = py_argv(os.path.join(here, "tools", "gate", "postbuild_gate.py"), os.path.join(work, "LIN_rigged_spring.blend"), "--quiet")
     rc = run_capture(gate).returncode
     t_gate = time.time()
     print("REBUILD timing  建裙 %.1fs  法线 %.1fs  权重场 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
@@ -4047,7 +4047,7 @@ def _run_probe(strict: bool = False) -> int:
     为什么单独起进程而不是 import：探针要动 `toollint_rules` 的模块级缓存与
     `_TRACKED_CACHE` 之类的进程内状态，跟 selftest 同一进程跑会互相污染观测值。
     """
-    cmd = py_argv(HERE / "gate_mutation_probe.py", "-q")
+    cmd = py_argv(HERE / "tools" / "gate" / "gate_mutation_probe.py", "-q")
     if strict:
         cmd.append("--strict")
     try:
@@ -4287,7 +4287,7 @@ def cmd_ledger(a) -> int:
 
 def cmd_snapshot(a) -> int:
     """闸门读数快照 + 差集（只读归因：变了哪项、落在谁的域）。"""
-    import gate_snapshot
+    from tools.gate import gate_snapshot
     argv = []
     if getattr(a, "dry_run", False):
         argv.append("--dry-run")

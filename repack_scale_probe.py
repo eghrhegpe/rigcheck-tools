@@ -86,7 +86,7 @@ def _fit_limit(rows: list[dict]) -> dict:
 def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False,
             bad_scale: float | None = None, bad_frac: float = 0.3, brute: bool = False) -> dict:
     import trimesh
-    from xatlas_pack import atlas_generate
+    from tools.uv.xatlas_pack import atlas_generate
 
     sc = trimesh.load(path, process=False)
     g = max(list(sc.geometry.values()), key=lambda x: len(x.faces))
@@ -156,7 +156,7 @@ def transfer_cost(path: str, res: int = 2048, preset: str = "full_1440") -> dict
     """
     import trimesh
     import viewing_conditions as vc
-    from xatlas_pack import atlas_generate
+    from tools.uv.xatlas_pack import atlas_generate
 
     sc = trimesh.load(path, process=False)
     gobj = max(list(sc.geometry.values()), key=lambda x: len(x.faces))

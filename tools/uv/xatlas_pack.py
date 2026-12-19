@@ -6,7 +6,7 @@
 本模块把这条路径固定下来，并给 bruteForce 一个面数上限。
 
 用法：
-    from xatlas_pack import atlas_generate
+    from tools.uv.xatlas_pack import atlas_generate
     vmapping, indices, uvs, used = atlas_generate(V, F)
     vmapping, indices, uvs, used = atlas_generate(V, F, brute_force=True,
                                                   rotate_charts_to_axis=False)
@@ -17,6 +17,7 @@ packing 时间线性膨胀。可用 brute_force 显式覆盖。
 from __future__ import annotations
 
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.mesh_io import load_obj_tri  # noqa: E402
 

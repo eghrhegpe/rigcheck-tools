@@ -1,6 +1,6 @@
 """postbuild_gate.py — 重建之后的一步闸：方向 + 物理静止 + 基准对账，一条命令给结论
 
-    python3 _rigcheck/postbuild_gate.py <x_spring.blend> [--golden fixtures/pose/golden_lian.json] \
+    python3 _rigcheck/tools/gate/postbuild_gate.py <x_spring.blend> [--golden fixtures/pose/golden_lian.json] \
         [--only rest,hipflex.L.45] [--json out.json] [--quiet]
 
 做什么：
@@ -25,13 +25,14 @@ import subprocess
 import sys
 import tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json, run_capture  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
-CANON = os.path.join(HERE, "pose_canonical.py")
+CANON = os.path.join(HERE, "pose", "pose_canonical.py")
 DEFAULT_GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")
 
 

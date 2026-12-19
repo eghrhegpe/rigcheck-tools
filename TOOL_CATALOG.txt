@@ -1,5 +1,4 @@
 # Generated: python infrastructure/inventory/script_inventory.py --write-catalog
-action_gate.py
 agent/agent_api.py
 agent/agent_cli.py
 align_workbench.py
@@ -42,7 +41,6 @@ asset/asset_precheck.py
 asset/asset_profile.py
 asset/asset_rig_frame.py
 assetrules.py
-assets_purity_gate.py
 attrib_scope.py
 axis_guard.py
 backup_manifest.py
@@ -154,6 +152,7 @@ diagnostics/experiment/baseline_readings.py
 diagnostics/experiment/hy31_bind_lab.py
 diagnostics/experiment/param_sweep.py
 diagnostics/experiment/plot_sweep.py
+diagnostics/experiment/selection_atlas.py
 diagnostics/probes/action_probe.py
 diagnostics/probes/ao_face_sample.py
 diagnostics/probes/bake_probe.py
@@ -205,11 +204,8 @@ fsmemo.py
 fuzz_baseline.py
 g1_pick.py
 g1gate.py
-gate_audit.py
 gate_cache.py
-gate_mutation_probe.py
 gate_rc.py
-gate_snapshot.py
 gen_into_outfit.py
 genintake.py
 geom_contract.py
@@ -496,7 +492,6 @@ pose/pose_transfer.py
 pose/pose_util.py
 pose/pose_vis_strain.py
 pose/pose_worst_edges.py
-postbuild_gate.py
 preview_geom.py
 preview_parts.py
 probe_glb.py
@@ -612,7 +607,6 @@ section/section_compare.py
 section/section_grid.py
 section/section_matrix.py
 section/section_snapshot.py
-selection_atlas.py
 self_intersect.py
 shadow_import_gate.py
 sheet.py
@@ -852,11 +846,17 @@ tools/asset/manifest_check.py
 tools/body/breadth_ab.py
 tools/body/proportion_rings.py
 tools/body/ref_proportions.py
+tools/gate/action_gate.py
+tools/gate/assets_purity_gate.py
 tools/gate/check_path_literals.py
 tools/gate/dual_evidence_audit.py
 tools/gate/e1_gate.py
+tools/gate/gate_audit.py
+tools/gate/gate_mutation_probe.py
 tools/gate/gate_snap.py
+tools/gate/gate_snapshot.py
 tools/gate/importability_audit.py
+tools/gate/postbuild_gate.py
 tools/gate/semantic_bind_audit.py
 tools/gate/shared_check.py
 tools/gate/side_audit.py
@@ -895,6 +895,7 @@ tools/uv/back_panel_fix.py
 tools/uv/face_crop.py
 tools/uv/postbind_suite.py
 tools/uv/uvmap_backfill.py
+tools/uv/xatlas_pack.py
 tools/uv/xatlas_quad.py
 tools/viewer/inspect_koharu.py
 tools/viewer/loc_budget.py
@@ -1088,5 +1089,4 @@ workflows/binding/graft_summary.py
 workflows/binding/heat_figs.py
 workflows/binding/heat_legend.py
 workspace_stability_check.py
-xatlas_pack.py
 zone_split.py

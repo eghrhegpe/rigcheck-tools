@@ -25,7 +25,7 @@ FROZEN = {
     'file_dedup.py': 1,
     'flowcheck.py': 2,
     'gate_cache.py': 1,
-    'gate_snapshot.py': 1,
+    'tools/gate/gate_snapshot.py': 1,
     'gen_into_outfit.py': 1,
     'genintake.py': 2,
     'hair_motion_shot.py': 1,
