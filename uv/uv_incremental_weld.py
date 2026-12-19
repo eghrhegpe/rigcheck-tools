@@ -242,6 +242,88 @@ def region_geodesic_rings(F, FT, seed_vts, rings):
     return sorted(dist)
 
 
+def _vt_components(F, FT, n_vt):
+    """UV 角点连通分量标签（沿三角/多边形边共享），返回 (comp_of_vt, comp_vts)。"""
+    adj = _vt_adjacency(F, FT)
+    comp = [-1] * n_vt
+    groups = []
+    for v in sorted(adj.keys()):
+        if comp[v] != -1:
+            continue
+        cid = len(groups)
+        stack = [v]
+        comp[v] = cid
+        nodes = []
+        while stack:
+            x = stack.pop()
+            nodes.append(x)
+            for y in adj[x]:
+                if comp[y] == -1:
+                    comp[y] = cid
+                    stack.append(y)
+        groups.append(nodes)
+    return comp, groups
+
+
+def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
+    """按 UV 连通分量求最佳刚体平移，优先用平移而不是拉长面来靠近待焊切口。
+
+    只平移不改局部形状；平移后的候选仍走整套合法/重叠审计，任何 alpha 都非法则不采用。
+    返回 (new_uv, info)。该步骤解决“切口两侧被重新布局拉开较远”时局部 ARAP
+    只能靠拉伸边界硬拉的问题；同一连通分量内的自切口不受影响（留给局部 ARAP）。
+    """
+    uv = np.asarray(uv, float)
+    pairs2 = _pairs_vt(pairs)
+    comp, groups = _vt_components(F, FT, len(uv))
+    involved = sorted({comp[a] for a, b in pairs2 if comp[a] != comp[b]}
+                      | {comp[b] for a, b in pairs2 if comp[a] != comp[b]})
+    info = {"accepted_alpha": 0.0, "components": len(involved),
+            "gap_before": round(seam_uv_gap(uv, pairs2), 8)}
+    if not involved:
+        info["gap_after"] = info["gap_before"]
+        return uv.copy(), info
+    k = len(involved)
+    idx = {c: i for i, c in enumerate(involved)}
+    A = np.zeros((k, k), float)
+    rhs = np.zeros((k, 2), float)
+    lam = 1e-6
+    for a, b in pairs2:
+        ca, cb = comp[a], comp[b]
+        if ca == cb:
+            continue
+        ia, ib = idx[ca], idx[cb]
+        A[ia, ia] += 1.0
+        A[ib, ib] += 1.0
+        A[ia, ib] -= 1.0
+        A[ib, ia] -= 1.0
+        d = uv[a] - uv[b]
+        rhs[ia] -= d
+        rhs[ib] += d
+    A += np.eye(k) * lam
+    try:
+        t = np.linalg.solve(A, rhs)
+    except Exception:
+        t = np.linalg.lstsq(A, rhs, rcond=None)[0]
+    info["translation_max"] = float(np.max(np.abs(t))) if k else 0.0
+    comp_vts = [groups[c] for c in involved]
+    best = uv.copy()
+    alpha = 1.0
+    for _ in range(max(1, int(max_alpha_steps))):
+        cand = uv.copy()
+        for ci, vts in enumerate(comp_vts):
+            cand[vts] += alpha * t[ci]
+        ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
+        if ok:
+            info["accepted_alpha"] = float(alpha)
+            info["audit"] = finfo
+            info["gap_after"] = round(seam_uv_gap(cand, pairs2), 8)
+            return cand, info
+        alpha *= 0.5
+    info["gap_after"] = info["gap_before"]
+    info["audit"] = {"rejected": True}
+    return best, info
+
+
 def _triangles(F, FT):
     """把面扇区三角化成 (vt_a, vt_b, vt_c)，与 uv_injectivity 同口径。"""
     tris = []
@@ -520,6 +602,13 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
     comp_faces = _faces_for_vts(F, FT, comp)
     tris = _triangles(F, FT)
     rest_dist = _distortion(orig, orig, tris)
+    # 若切口两侧是被布局拉开的不同 UV 岛，先做刚体平移预对齐（不改局部形状、仍走合法性检查）
+    work_uv, pre_info = rigid_prealign_uv(V, orig, F, FT, pairs, all_faces)
+    report["rigid_prealign"] = pre_info
+    if pre_info.get("accepted_alpha", 0.0) > 0.0:
+        work_uv = work_uv
+    else:
+        work_uv = orig.copy()
 
     cur_rings = None if rings is None else max(1, int(rings))
     if max_rings is None:
@@ -554,13 +643,13 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
         movable = [v for v in rm]
         report["rings_used"] = cur_rings
         # 若区域包含连通片全部节点，frozen 为空：preserve 项充当平移锚
-        cur_best = orig.copy()
+        cur_best = work_uv.copy()
         cur_dist = rest_dist
         accepted = []
         rejected = []
         expanded_needed = False
         for strength in increments:
-            cand = solve_local_uv(cur_best, orig, F, FT, movable, pairs,
+            cand = solve_local_uv(cur_best, work_uv, F, FT, movable, pairs,
                                   seam_strength=float(strength),
                                   preserve=preserve, arap_weight=arap_weight,
                                   iterations=iterations)
@@ -568,6 +657,7 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
             alpha = 1.0
             step_ok = False
             step_info = None
+            step_code = None
             for _ in range(max(1, int(max_alpha_steps))):
                 trial = cur_best + alpha * (cand - cur_best)
                 ok, code, info = check_candidate(trial, cur_best, cur_dist, all_faces)
@@ -577,89 +667,100 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                     accepted.append({"strength": float(strength), "alpha": alpha})
                     step_ok = True
                     step_info = info
+                    step_code = "OK"
                     break
                 step_info = info
+                step_code = code
                 if code in ("REJECT_OVERLAP", "REJECT_FLIP"):
                     # 不把线搜索的中间失败当成最终失败；缩小步长再试
                     alpha *= 0.5
                     continue
                 break
             if not step_ok:
-                rejected.append({"strength": float(strength), "info": step_info})
+                rejected.append({"strength": float(strength), "code": step_code, "info": step_info})
         # accepted 内是否已把 seam 距离收够；如果全程无接受：
         if not accepted:
-            last_code = None
-            for r in rejected:
-                info = r.get("info") or {}
-                if isinstance(info, dict) and info.get("overlaps", 0):
-                    last_code = "REJECT_OVERLAP"
-                elif isinstance(info, dict) and info.get("flipped", 0):
-                    last_code = "REJECT_FLIP"
-            if last_code in ("REJECT_OVERLAP", "REJECT_FLIP") and cur_rings is not None:
-                if max_rings is None or cur_rings < max_rings:
+            last_code = rejected[-1].get("code") if rejected else None
+            if last_code in ("REJECT_OVERLAP", "REJECT_FLIP", "REJECT_DISTORTION"):
+                if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
                     cur_rings = min((max_rings if max_rings is not None else cur_rings * 2),
                                     cur_rings * 2)
                     report["expanded"] += 1
+                    report["expand_reason"] = last_code
                     report["rejected"] = rejected
                     continue
             report["status"] = last_code or "REJECT_DISTORTION"
             report["reason"] = "all_increments_rejected"
             report["rejected"] = rejected
-            if last_code in ("REJECT_OVERLAP", "REJECT_FLIP"):
-                return {"status": report["status"], "VT": orig.copy(),
-                        "FT": [list(x) for x in FT], "report": report}
-            # A1/A2 零修改对照：无可接受步时保留原 UV 且原 UV 合法
-            report["status"] = "LEGAL_UNCHANGED"
-            report["reason"] = "no_improving_legal_step"
             return {"status": report["status"], "VT": orig.copy(),
                     "FT": [list(x) for x in FT], "report": report}
 
-        # 若当前状态已有重叠/翻转（不该发生）或 seam 仍有大间距，扩大区域继续
-        seam_gap = max(float(np.linalg.norm(cur_best[a] - cur_best[b])) for a, b in pairs)
+        # 记录本环数下的求解状态
         seam_before = max(float(np.linalg.norm(orig[a] - orig[b])) for a, b in pairs)
-        report["seam_gap_initial"] = round(seam_before, 6)
-        report["seam_gap_before_merge"] = round(seam_gap, 6)
-        best = cur_best
-        best_dist = cur_dist
+        seam_gap = max(float(np.linalg.norm(cur_best[a] - cur_best[b])) for a, b in pairs)
+        report["seam_uv_gap_initial"] = round(seam_before, 8)
+        report["seam_uv_gap_before_merge"] = round(seam_gap, 8)
         report["accepted_steps"] = len(accepted)
         report["accepted_increments"] = accepted
         report["rejected"] = rejected
-        report["distortion_before"] = {k: round(v, 6) if isinstance(v, float) else v
+        report["distortion_before"] = {k: round(v, 8) if isinstance(v, float) else v
                                        for k, v in rest_dist.items()}
-        report["distortion_after"] = {k: round(v, 6) if isinstance(v, float) else v
+        report["distortion_after"] = {k: round(v, 8) if isinstance(v, float) else v
                                       for k, v in cur_dist.items()}
-        break
 
-    # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等（取平均）
-    find, union = _union_find(max(len(best), max((max(p) for p in pairs), default=0) + 1))
-    for a, b in pairs:
-        union(a, b)
-    merged_uv = best.copy()
-    groups = collections.defaultdict(list)
-    for a, b in pairs:
-        groups[find(a)].extend([a, b])
-    for root, vs in groups.items():
-        # 对同组所有角点取重心，严格消除缝长（并保留各自孤立点不变）
-        uniq = sorted(set(vs))
-        merged_uv[uniq] = best[uniq].mean(axis=0)
-    new_FT = [[find(int(t)) for t in ft] for ft in FT]
-    # 最后整岛合法性复核：若精确合并后不合法，回滚原图
-    final_ok, final_info = _legal_on_faces(V, merged_uv, F, new_FT, all_faces)
-    report["final_audit"] = final_info
-    report["final_legal"] = bool(final_ok)
-    if not final_ok:
-        report["status"] = "REJECT_FLIP" if final_info.get("flipped") or final_info.get("degenerate") else "REJECT_OVERLAP"
-        report["reason"] = "final_weld_not_legal"
-        return {"status": report["status"], "VT": orig.copy(), "FT": [list(x) for x in FT],
-                "report": report}
-    report["status"] = "WELDED"
-    report["reason"] = "seam_closed_and_legal"
-    return {"status": "WELDED", "VT": merged_uv, "FT": new_FT, "report": report}
+        # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等（取平均）
+        find, union = _union_find(max(len(cur_best), max((max(p) for p in pairs), default=0) + 1))
+        for a, b in pairs:
+            union(a, b)
+        merged_uv = cur_best.copy()
+        groups = collections.defaultdict(list)
+        for a, b in pairs:
+            groups[find(a)].extend([a, b])
+        for root, vs in groups.items():
+            uniq = sorted(set(vs))
+            merged_uv[uniq] = cur_best[uniq].mean(axis=0)
+        new_FT = [[find(int(t)) for t in ft] for ft in FT]
+        final_ok, final_info = _legal_on_faces(V, merged_uv, F, new_FT, all_faces)
+        final_dist = _distortion(merged_uv, orig, tris)
+        report["final_audit"] = final_info
+        report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v
+                                      for k, v in final_dist.items()}
+        report["final_legal"] = bool(final_ok)
+        final_dist_ok = (final_dist["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
+                         and final_dist["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+                         and final_dist["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0))
+        if not final_ok or not final_dist_ok:
+            # 最终合并（精确相等）才暴露重叠/翻转/畸变 → 先扩大可动区重试，而不是直接判切缝不可收
+            if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
+                cur_rings = min((max_rings if max_rings is not None else cur_rings * 2), cur_rings * 2)
+                report["expanded"] += 1
+                report["expand_reason"] = ("final_overlap_or_flip" if not final_ok else "final_distortion")
+                continue
+            if not final_ok:
+                report["status"] = ("REJECT_FLIP" if final_info.get("flipped") or final_info.get("degenerate")
+                                     else "REJECT_OVERLAP")
+                report["reason"] = "final_weld_not_legal"
+                return {"status": report["status"], "VT": orig.copy(),
+                        "FT": [list(x) for x in FT], "report": report}
+            report["status"] = "REJECT_DISTORTION"
+            report["reason"] = "final_weld_distortion_exceeds_limit"
+            return {"status": report["status"], "VT": orig.copy(),
+                    "FT": [list(x) for x in FT], "report": report}
+        report["status"] = "WELDED"
+        report["reason"] = "seam_closed_and_legal"
+        return {"status": "WELDED", "VT": merged_uv, "FT": new_FT, "report": report}
 
 
-def seam_length_mm(uv, pairs):
-    """切口当前缝长（mm），与既有统计同口径：每对左右 UV 间距求和。"""
-    return float(sum(float(np.linalg.norm(uv[int(a)] - uv[int(b)])) for a, b in _pairs_vt(pairs)) * 1000.0)
+def seam_cut_length_mm(V, cut_edges):
+    """切口 3D 长度（mm）——与 uv_seam_metrics 的缝长同口径：按 3D 边长累加。
+    注意这不是 UV 两侧间距；UV 间距只用于求解器内部闭合监测。"""
+    V = np.asarray(V, float)
+    return float(sum(float(np.linalg.norm(V[int(e[0])] - V[int(e[1])])) for e in cut_edges) * 1000.0)
+
+
+def seam_uv_gap(uv, pairs):
+    """待焊角点对的当前 UV 间距之和（UV 单位，仅求解器内部闭合诊断；不是 3D 缝长）。"""
+    return float(sum(float(np.linalg.norm(uv[int(a)] - uv[int(b)])) for a, b in _pairs_vt(pairs)))
 
 
 def _load_uv_obj(path):
@@ -708,6 +809,7 @@ def main(argv=None):
     report = dict(res["report"])
     report["status"] = res["status"]
     report["cut_edges"] = len(cut) if cut is not None else 0
+    report["cut_length_mm"] = round(seam_cut_length_mm(V, cut), 3) if cut else 0.0
     report["input"] = os.path.abspath(args.obj)
     report["mode"] = ("zero_cut_control" if not pairs else
                       ("full_island" if args.full_island else f"local_{args.rings}_ring"))
