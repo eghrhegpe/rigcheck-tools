@@ -33,11 +33,37 @@ class T(unittest.TestCase):
 
 
   def test_shared_joint_rejected(self):
+    """两条 **built** spring 链共用 joint → TAG-DUP（分支链执行顺序未定义）。"""
+    p = _w({"tags": [{"tag": "a", "status": "built", "joints": ["j1", "j2"]},
+                     {"tag": "b", "status": "built", "joints": ["j2", "j3"]}]})
+    try:
+      with self.assertRaises(SystemExit) as e:
+        bone_tags.load(p)
+      self.assertIn("TAG-DUP", str(e.exception))
+    finally:
+      os.unlink(p)
+
+
+  def test_pending_sharing_built_joint_allowed(self):
+    """pending 只登记、不参与生成与验收（文档语义）：与 built 共用 joint 不判 DUP。"""
     p = _w({"tags": [{"tag": "a", "status": "built", "joints": ["j1", "j2"]},
                      {"tag": "b", "status": "pending", "joints": ["j2", "j3"]}]})
-    with self.assertRaises(SystemExit) as e:
+    try:
+      d = bone_tags.load(p)             # 不抛
+      self.assertEqual([t["tag"] for t in bone_tags.built_tags(d, spring=True)], ["a"])
+    finally:
+      os.unlink(p)
+
+
+  def test_same_tag_duplicate_joint_rejected(self):
+    """同一条 spring 链里 joint 重复 → TAG-DUP（2026-12-19 补：原来只查跨链，同标签漏检）。"""
+    p = _w({"tags": [{"tag": "x", "status": "built", "joints": ["j1", "j2", "j1"]}]})
+    try:
+      with self.assertRaises(SystemExit) as e:
         bone_tags.load(p)
-    self.assertIn("TAG-DUP", str(e.exception))
+      self.assertIn("TAG-DUP", str(e.exception))
+    finally:
+      os.unlink(p)
 
 
   def test_pending_not_built(self):

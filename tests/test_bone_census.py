@@ -29,14 +29,43 @@ def main():
     a = audit(list(CORE_DEF))
     assert a["level"] == "L-min" and a["n_hand"] == 0 and not a["core_missing"], a
 
-    # 2) 加手指 → L-hand
+    # 2) 只加 3 根手指骨 → 不再判 L-hand（2026-12-19 修：凑齐 38 根才算）
+    #    profile 仍记「检测到手指」供检索，但 level/qualified_level 是验收档位
     a = audit(list(CORE_DEF) + ["DEF-f_index.01.L", "DEF-thumb.03.R", "DEF-palm.02.L"])
-    assert a["level"] == "L-hand" and a["n_hand"] == 3, a
+    assert a["level"] == "L-min" and a["qualified_level"] == "L-min", a
+    assert a["profile"] == "L-hand" and a["n_hand"] == 3 and not a["capabilities"]["hand"], a
+    assert a["completeness"]["hand"] == round(3 / 38.0, 3), a
 
-    # 3) 加面部 → L-face；附加链单独登记，不算进任何档
+    # 2b) 反例：单根下颌骨不再判 L-face
+    a = audit(list(CORE_DEF) + ["DEF-jaw"])
+    assert a["level"] == "L-min" and a["profile"] == "L-face" and a["n_face"] == 1, a
+
+    # 2c) 凑齐 38 手指 → L-hand；再凑齐 32 面部 → L-face；只有面部没手 → L-min
+    hand38 = ["DEF-f_%s.01.L" % chr(ord("a") + i) for i in range(26)]
+    hand38 += ["DEF-f_%s.01.L" % ("a" + chr(ord("a") + i)) for i in range(11)]
+    hand38 += ["DEF-palm.01.L"]
+    face32 = ["DEF-brow", "DEF-lid", "DEF-lip", "DEF-cheek", "DEF-chin", "DEF-ear",
+              "DEF-forehead", "DEF-jaw", "DEF-nose", "DEF-temple", "DEF-tongue"]
+    face32 += ["DEF-nose.%02d" % (i + 1) for i in range(21)]
+    a = audit(list(CORE_DEF) + hand38)
+    assert a["level"] == "L-hand" and a["n_hand"] == 38 and a["capabilities"]["hand"], a
+    assert a["completeness"]["hand"] == 1.0, a
+    a = audit(list(CORE_DEF) + hand38 + face32)
+    assert a["level"] == "L-face" and a["n_face"] == 32, a
+    assert a["level"] == "L-face" and a["completeness"]["face"] == 1.0, a
+    a = audit(list(CORE_DEF) + hand38 + face32[:-1])
+    assert a["level"] == "L-hand" and a["capabilities"]["face"] is False, a
+    a = audit(list(CORE_DEF) + face32)
+    assert a["level"] == "L-min" and a["profile"] == "L-face", a
+
+    # 2d) 缺核心骨 → 不是任何合格档（L-none），哪怕手指/面部齐全
+    a = audit(hand38 + face32)
+    assert a["level"] == "L-none" and a["qualified_level"] == "L-none", a
+
+    # 3) 加面部 → profile=L-face；附加链单独登记，不算进任何档
     a = audit(list(CORE_DEF) + ["DEF-f_index.01.L", "DEF-lid.T.L", "DEF-tongue",
                                 "DEF-hair_long_L_01_01", "DEF-skirt"])
-    assert a["level"] == "L-face" and a["n_face"] == 2, a
+    assert a["profile"] == "L-face" and a["n_face"] == 2 and a["level"] == "L-min", a
     assert a["attached"] == ["DEF-hair_long_L_01_01", "DEF-skirt"], a["attached"]
 
     # 4) 段号剥离：DEF-spine.001 与 DEF-spine 同语义
@@ -54,6 +83,14 @@ def main():
     from collections import Counter
     assert Counter(r["level"] for r in rows) == {"L-hand": 16, "L-face": 5, "L-min": 5}, \
         Counter(r["level"] for r in rows)
+    # 26 件真资产的 level 全部满足新完整性口径（手≥38 / 面≥32 才算达标）
+    for r in rows:
+        if r["level"] == "L-min":
+            assert r["n_hand"] == 0 and r["n_face"] == 0, r
+        elif r["level"] == "L-hand":
+            assert r["n_hand"] >= 38 and r["n_face"] == 0, r
+        else:
+            assert r["n_hand"] >= 38 and r["n_face"] >= 32, r
     assert not [r for r in rows if r["core_missing"]], "有件缺核心 DEF"
     lmin = sorted(os.path.basename(r["file"]) for r in rows if r["level"] == "L-min")
     assert all("koharu" in f for f in lmin), lmin

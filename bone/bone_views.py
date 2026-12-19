@@ -40,13 +40,39 @@ def chain_prefix(bone):
     return parts[0]
 
 
+def same_side(name, side):
+    """骨名是否属于指定侧（侧标记在末段或 `.L.001` 这类中段）。无侧别时一律 True。"""
+    if side not in ("L", "R"):
+        return True
+    return name.endswith("." + side) or ("." + side + ".") in name
+
+
+def chain_members(arm, bone):
+    """同链、**同侧**的骨（2026-12-19 修：原来只用 startswith(pre+'.')，左右手同名指链会混进来）。"""
+    pre = chain_prefix(bone)
+    side = bone.split(".")[-1]
+    out = [b for b in arm.data.bones
+           if b.name.startswith(pre + ".") and same_side(b.name, side)]
+    out.sort(key=lambda b: b.name)
+    return out
+
+
 def frame(axis, n):
-    """三视图基：给指链轴与掌面法线，返回 (n, t, axis) 三个已归一化的方向。"""
+    """三视图基：给指链轴与掌面法线，返回 (n, t, axis) 三个已归一化的方向。
+
+    2026-12-19 修：法线 n 与轴 axis 平行时投影为 0，原来会得到零切向量 t 与不垂直的 n；
+    现在退化时改用「轴 × 最小分量基向量」构造垂向。
+    """
     axis = np.asarray(axis, float)
     axis = axis / (np.linalg.norm(axis) + 1e-12)
     n = np.asarray(n, float)
     n = n - np.dot(n, axis) * axis
-    n = n / (np.linalg.norm(n) + 1e-12)
+    nr = float(np.linalg.norm(n))
+    if nr < 1e-6:                      # 平行退化：任选一个与轴不共线的基向量叉积
+        up = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        n = np.cross(axis, up)
+        nr = float(np.linalg.norm(n))
+    n = n / (nr + 1e-12)
     t = np.cross(axis, n)
     return n, t / (np.linalg.norm(t) + 1e-12), axis
 
@@ -145,8 +171,7 @@ def main(argv=None):
         return 1
     pre = chain_prefix(bone)
     side = bone.split(".")[-1]
-    chain = [b for b in arm.data.bones if b.name.startswith(pre + ".")]
-    chain.sort(key=lambda b: b.name)
+    chain = chain_members(arm, bone)
     if not chain:
         print("BONE_VIEWS SKIP 找不到链 " + pre)
         return 1
@@ -156,8 +181,9 @@ def main(argv=None):
     V = ps._co(m).astype(float)
     hand = hv._hand_verts(m, "DEF-hand." + side)
     c, n = hv.part_matrix(V[hand])
-    p0 = np.array(chain[0].head_local, float)
-    p1 = np.array(chain[-1].tail_local, float)
+    aw = arm.matrix_world           # 场景里 V 是世界坐标；骨端也统一到世界（2026-12-19）
+    p0 = np.array(aw @ chain[0].head_local, float)
+    p1 = np.array(aw @ chain[-1].tail_local, float)
     N, T, AX = frame(p1 - p0, n)
 
     # 骨笼：线框（替换原面），骨轴实体
@@ -176,10 +202,10 @@ def main(argv=None):
     bmat.diffuse_color = (0.95, 0.45, 0.1, 1)
     proxies = []
     for b in chain:
-        _h = np.array(b.head_local, float)
-        _t = np.array(b.tail_local, float)
+        _h = np.array(aw @ b.head_local, float)
+        _t = np.array(aw @ b.tail_local, float)
         proxies.append(_cyl("bv_" + b.name, _h, _t, 0.0016, 0.0009, bmat))
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0022, location=b.head_local)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0022, location=aw @ b.head_local)
         s = bpy.context.object
         s.name = "bvj_" + b.name
         s.data.materials.append(bmat)
@@ -201,7 +227,7 @@ def main(argv=None):
                                               or b.name.startswith("DEF-hand"))]
     gname = {m.vertex_groups[b.name].index: b.name for b in fam if b.name in m.vertex_groups}
     Vall = ps._co(m).astype(float)
-    seg_of = {b.name: (np.array(b.head_local, float), np.array(b.tail_local, float)) for b in fam}
+    seg_of = {b.name: (np.array(aw @ b.head_local, float), np.array(aw @ b.tail_local, float)) for b in fam}
 
     if mode == "heat":
         gi = [m.vertex_groups[b.name].index for b in chain if b.name in m.vertex_groups]

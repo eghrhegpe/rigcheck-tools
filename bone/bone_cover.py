@@ -22,8 +22,16 @@
 算进这一圈，指骨就永远「露」——这是第一版的坑，实测指骨 cover 0.25 全是误判）：
   `EXPOSED` cover < 0.60           骨露在外面，摆几度就穿出去
   `PARTIAL` 0.60 ≤ cover < 0.90    半边有皮（开口袖、单面壳）
-  `FAR`     cover ≥ 0.90 且 med_r > 150mm   一圈都有皮，但都在很远——骨在空腔中央
+  `FAR`     cover ≥ 0.90 且 med_r > min(150, 0.75×R)   一圈都有皮，但都在很远——骨在空腔中央
   `COVERED` 其余                   正常被包住
+
+2026-12-19 修订（审查 P1）：
+  · 轴向容差原来硬编码 ±50mm（比短骨本身还长）：12 个顶点全在骨起点后方 40mm 也能拿 100%
+    覆盖。现在改成相对式 `margin = min(50mm, 0.25×骨长)`；
+  · `FAR` 原来门限 150mm 而自动半径最大 110mm → 默认半径下永不可达。现在同时接受
+    `0.75×R` 的半径相对门限（cover_verdict 传 radius_mm 时启用）；
+  · 新增二维柱面覆盖场 `coverage_field()`：骨轴 × 方位角 C(s,θ)，逐轴向分片报 cover，
+    直接指出「哪一段、哪个方向没被包住」（`slice_cover` / `slice_min_cover` 落盘）。
 """
 import json
 import sys
@@ -48,6 +56,9 @@ R_MIN_MM, R_MAX_MM, R_FACTOR = 12.0, 110.0, 0.6
 EXPOSED_COVER = 0.60
 PARTIAL_COVER = 0.90
 COVER_FAR_MM = 150.0   # 覆盖判定：骨离自己顶点超过这个距离算「没盖住」
+FAR_R_FRAC = 0.75      # 半径相对门限：med_r > 0.75×R 也算 FAR（否则默认 R≤110 时 150 永不可达）
+AXIAL_MARGIN_FRAC = 0.25   # 轴向容差占骨长的比例（上限仍是旧的 50mm）
+AXIAL_MARGIN_MAX_M = 0.05
 SAMPLE_T = (0.2, 0.5, 0.8)
 MIN_LEN_MM = 40.0          # 短于此的骨（指骨、脚趾）顶点密度撑不满方位桶，不判
 CHAIN_PREFIX = {"leg": ("thigh", "shin", "foot", "toe", "pelvis"),
@@ -56,12 +67,15 @@ CHAIN_PREFIX = {"leg": ("thigh", "shin", "foot", "toe", "pelvis"),
                 "torso": ("spine", "chest", "neck", "head")}
 
 
-def cover_verdict(cover, med_r_mm, exposed=EXPOSED_COVER, partial=PARTIAL_COVER, far_mm=COVER_FAR_MM):
+def cover_verdict(cover, med_r_mm, exposed=EXPOSED_COVER, partial=PARTIAL_COVER, far_mm=COVER_FAR_MM,
+                  radius_mm=None):
+    """半径给定时 FAR 门限取 min(far_mm, FAR_R_FRAC×radius_mm)，让 FAR 在默认半径下可达。"""
     if cover < exposed:
         return "EXPOSED"
     if cover < partial:
         return "PARTIAL"
-    if med_r_mm is not None and med_r_mm > far_mm:
+    thr = far_mm if radius_mm is None else min(far_mm, FAR_R_FRAC * float(radius_mm))
+    if med_r_mm is not None and med_r_mm > thr:
         return "FAR"
     return "COVERED"
 
@@ -71,11 +85,16 @@ def auto_radius(bone_len_mm, lo=R_MIN_MM, hi=R_MAX_MM, factor=R_FACTOR):
     return min(hi, max(lo, bone_len_mm * factor))
 
 
+def axial_margin(ln):
+    """轴向容差（米）：相对骨长 25%，但不超过旧的 50mm——短骨不再被 ±50mm 吃掉。"""
+    return min(AXIAL_MARGIN_MAX_M, AXIAL_MARGIN_FRAC * float(ln))
+
+
 def azimuth_profile(points, head, tail, radius_mm, bins=BINS, with_profile=False):
     """points: [(x,y,z)]（世界）→ (cover, med_r_mm, n)。
 
-    只统计「沿骨轴 ∈ [-0.05, len+0.05] 且到轴 ≤ radius」的点，按方位角分桶。
-    cover = 有顶点的桶 / bins：这就是「这一圈皮占了几成」，不需要判定法线朝向。
+    只统计「沿骨轴 ∈ [-margin, len+margin] 且到轴 ≤ radius」的点，按方位角分桶；
+    margin = axial_margin(len)。cover = 有顶点的桶 / bins：这就是「这一圈皮占了几成」。
     """
     h = np.asarray(head, float)
     t = np.asarray(tail, float)
@@ -93,7 +112,8 @@ def azimuth_profile(points, head, tail, radius_mm, bins=BINS, with_profile=False
     u = d @ ax
     proj = d - np.outer(u, ax)
     r = np.linalg.norm(proj, axis=1)
-    keep = (u > -0.05) & (u < ln + 0.05) & (r <= radius_mm / 1000.0) & (r > 1e-6)
+    mg = axial_margin(ln)
+    keep = (u > -mg) & (u < ln + mg) & (r <= radius_mm / 1000.0) & (r > 1e-6)
     if not keep.any():
         return (0.0, None, 0, "." * bins) if with_profile else (0.0, None, 0)
     ang = np.arctan2(proj[keep] @ e2, proj[keep] @ e1)
@@ -106,6 +126,55 @@ def azimuth_profile(points, head, tail, radius_mm, bins=BINS, with_profile=False
         # 桶串：桶 0 = 方位角 -180°，按逆时针。中间连续几个 '.' = 那一侧整片没面。
         return cov, med, int(keep.sum()), "".join("#" if x else "." for x in hit)
     return cov, med, int(keep.sum())
+
+
+def coverage_field(points, head, tail, radius_mm, bins=BINS, slices=3):
+    """二维柱面覆盖场 C(s,θ)：把骨轴均分 `slices` 段，每段各算一次方位覆盖。
+
+    返回 {"slice_cover": [每段 cover], "slice_min": 最小段 cover, "slice_prof": [每段桶串]}。
+    用于定位「哪一段、哪个方向没被包住」——单一角度直方图把整根骨合在一起，看不见轴向分布。
+    """
+    h = np.asarray(head, float)
+    t = np.asarray(tail, float)
+    ax = t - h
+    ln = float(np.linalg.norm(ax))
+    n = max(1, int(slices))
+    if ln < 1e-9 or not points:
+        return {"slice_cover": [0.0] * n, "slice_min": 0.0, "slice_prof": ["." * bins] * n}
+    ax = ax / ln
+    mg = axial_margin(ln)
+    P = np.asarray(points, float)
+    u = (P - h) @ ax
+    covers, profs = [], []
+    for i in range(n):
+        lo = -mg + (ln + 2 * mg) * i / n
+        hi = -mg + (ln + 2 * mg) * (i + 1) / n
+        sel = P[(u > lo) & (u <= hi)]
+        if len(sel) == 0:
+            covers.append(0.0)
+            profs.append("." * bins)
+            continue
+        # 用该段轴向区间外扩 0 的独立直方图（azimuth_profile 自带 margin 会重复放宽，这里直接算）
+        d = sel - h
+        uu = d @ ax
+        proj = d - np.outer(uu, ax)
+        r = np.linalg.norm(proj, axis=1)
+        keep = (r <= radius_mm / 1000.0) & (r > 1e-6)
+        if not keep.any():
+            covers.append(0.0)
+            profs.append("." * bins)
+            continue
+        up = np.array([0.0, 0.0, 1.0]) if abs(ax[2]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        e1 = np.cross(ax, up)
+        e1 = e1 / (np.linalg.norm(e1) or 1.0)
+        e2 = np.cross(ax, e1)
+        ang = np.arctan2(proj[keep] @ e2, proj[keep] @ e1)
+        idx = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
+        hit = np.zeros(bins, bool)
+        hit[idx] = True
+        covers.append(float(hit.sum()) / bins)
+        profs.append("".join("#" if x else "." for x in hit))
+    return {"slice_cover": [round(c, 2) for c in covers], "slice_min": min(covers), "slice_prof": profs}
 
 
 def chain_of(bone_name):
@@ -209,11 +278,15 @@ def _main(o):
             v = "THIN_BONE"
         else:
             cov, med, n, prof = azimuth_profile(pts, h, t, R, bins, with_profile=True)
-            v = cover_verdict(cov, med)
+            v = cover_verdict(cov, med, radius_mm=R)
+        fld = (coverage_field(pts, h, t, R, bins) if cov is not None
+               else {"slice_cover": [], "slice_min": None, "slice_prof": []})
         rows.append(dict(bone=b.name, len_mm=round(ln_mm, 1), radius_mm=round(R, 1),
                          cover=None if cov is None else round(cov, 2),
                          med_r_mm=None if med is None else round(med, 1),
-                         n=n, prof=prof, verdict=v))
+                         n=n, prof=prof,
+                         slice_cover=fld["slice_cover"], slice_min=fld["slice_min"],
+                         verdict=v))
     return rows, quiet, o, meta
 
 

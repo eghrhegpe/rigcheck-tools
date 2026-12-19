@@ -16,7 +16,16 @@
 
     blender -b --factory-startup -P bone_map_check.py -- <glb|blend> <out.json>
 
-退出码：0 = OK/PARTIAL，1 = BAD。JSON 里 reasons 逐条写清哪一层、哪个骨、实测多少。
+退出码：0 = OK，2 = PARTIAL，1 = BAD（2026-12-19 起 PARTIAL 不再和 OK 同返 0）。
+JSON 里 reasons 逐条写清哪一层、哪个骨、实测多少。
+
+2026-12-19 修（审查 P1）：
+  · 资产范围：不只看「第一个带 Armature Modifier 的网格」，而是 `mesh_children(arm)` 全部
+    绑定到该骨架的网格（modifier 必须指向选中骨架）；
+  · L4 驱动基线：原来拿静态 `me.vertices.co` 当基线，原有形变会被计入本次位移；现在比较
+    动作前后两份**求值**快照（世界坐标）；骨长与位移同口径（世界坐标，mm）；
+  · 不再把 animation_data 整块清掉（旧版直接清空，已有动画丢失）：临时保存 action / NLA 静音，测完还原；
+  · 无绑定网格时明确报「驱动检测不可用」（PARTIAL），`check_zero_weights` 始终带 `fingers` 键。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -24,7 +33,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy, sys, os, json, math
 from mathutils import Vector, Quaternion
 
-from riglib import import_model, pick_armature, clear_pose
+from riglib import import_model, pick_armature, clear_pose, mesh_children
 from proc_io import write_json  # noqa: E402
 
 # VRM 1.0 的 15 根核心骨（shoulder 是可选，单列）。每项：直名候选 / 推演候选。
@@ -239,24 +248,40 @@ def check_ratio(arm, res):
     return out
 
 
-def check_zero_weights(arm, obj):
+def _as_objs(objs):
+    if objs is None:
+        return []
+    if isinstance(objs, (list, tuple, set)):
+        return [o for o in objs if o is not None]
+    return [objs]
+
+
+def check_zero_weights(arm, objs):
     """空权重骨：骨架里有这根骨，但一个顶点都不归它 → 这根骨永远动不了网格。
-    DEF 两件实测：手指骨 27 / 38 根全空（CharaKit 件连 .001 续段也有 4 根空）。"""
-    if obj is None:
-        return {"n_zero": 0, "bones": [], "ringers": []}
-    vgname = {vg.index: vg.name for vg in obj.vertex_groups}
-    cnt = {}
-    for v in obj.data.vertices:
-        for g in v.groups:
-            if g.weight >= 0.3:
-                cnt[g.group] = cnt.get(g.group, 0) + 1
+    DEF 两件实测：手指骨 27 / 38 根全空（CharaKit 件连 .001 续段也有 4 根空）。
+
+    2026-12-19：`objs` 可以是网格列表（统计所有绑定网格）；任何分支都返回带 `fingers`
+    的完整字典（原来 obj=None 时缺 fingers，主流程直接 KeyError）。
+    """
+    objs = _as_objs(objs)
+    res = {"n_zero": 0, "bones": [], "ringers": [], "fingers": 0, "no_vgroup": []}
+    if not objs:
+        return res
+    used = set()            # 仍被任一绑定网格 ≥0.3 权重使用的组名
+    vg_all = set()
+    for obj in objs:
+        vgname = {vg.index: vg.name for vg in obj.vertex_groups}
+        vg_all.update(vgname.values())
+        for v in obj.data.vertices:
+            for g in v.groups:
+                if g.weight >= 0.3:
+                    used.add(vgname.get(g.group))
     zero, no_vg, fingers = [], [], 0
     for b in arm.data.bones:
-        gi = next((i for i, n in vgname.items() if n == b.name), None)
-        if gi is None:
+        if b.name not in vg_all:
             no_vg.append(b.name)
             continue
-        if cnt.get(gi, 0) == 0:
+        if b.name not in used:
             zero.append(b.name)
             if any(k in b.name for k in ("f_", "thumb", "palm")):
                 fingers += 1
@@ -264,84 +289,128 @@ def check_zero_weights(arm, obj):
             "fingers": fingers, "no_vgroup": no_vg}
 
 
-def check_drive(arm, res, obj):
+def _eval_world_co(obj, dg):
+    """求值后网格的世界坐标顶点（mathutils.Vector 列表）。
+
+    2026-12-19：驱动基线必须用**求值快照**（动作前 / 动作后各一份），不能拿静态
+    `me.vertices.co` 当动作前——rest 姿态本身带形变时会被误算成本次位移。
+    """
+    ev = obj.evaluated_get(dg)
+    me = ev.to_mesh()
+    try:
+        mw = ev.matrix_world
+        return [mw @ v.co for v in me.vertices]
+    finally:
+        ev.to_mesh_clear()
+
+
+def _suspend_animation(arm):
+    """临时停用 action / NLA（不销毁），返回还原用的快照。"""
+    ad = arm.animation_data
+    if ad is None:
+        return None
+    saved = (ad, ad.action, [(t, t.mute) for t in ad.nla_tracks])
+    ad.action = None
+    for t, _m in saved[2]:
+        t.mute = True
+    return saved
+
+
+def _restore_animation(saved):
+    if saved is None:
+        return
+    ad, act, tracks = saved
+    ad.action = act
+    for t, m in tracks:
+        t.mute = m
+
+
+def check_drive(arm, res, objs):
     """L4：转骨头，量权重区顶点位移中位数。映射对但权重不在 = 摆不动。
 
-    必须先清动画：MMD/导入件常带 NLA 或 action，每次 depsgraph 求值都会把 pose 覆盖回
-    动画姿态——赋值看似成功，读数却恒为 0（实测 足.L 转 30° 位移 0.17mm，清动画后正常）。
+    2026-12-19 修：
+      · `objs` 为全部绑定网格（不再只看第一个）；
+      · 基线 = 动作**前**的求值快照（世界坐标），不再是静态网格；
+      · 位移（世界 mm）与骨长（世界 mm）同口径——原来骨长用局部尺度、位移用世界尺度；
+      · 动画只临时静音并还原（原来把 animation_data 一连同 action/NLA 整块清空，直接把资产动画删了）。
     """
     out = {}
-    if obj is None:
+    objs = _as_objs(objs)
+    if not objs:
         return out
-    if arm.animation_data:
-        arm.animation_data_clear()      # 见 docstring：否则测的是动画姿态，不是我们的旋转
-    vg_idx = {vg.name: vg.index for vg in obj.vertex_groups}
-    me = obj.data
-    dg = bpy.context.evaluated_depsgraph_get()
+    saved_anim = _suspend_animation(arm)
+    try:
+        boneset = {res[s][0] for s in DRIVE_BONES if s in res}
+        # 每根骨在各网格里的权重区顶点 → [(obj_idx, vert_idx)]
+        reg = {}
+        for oi, o in enumerate(objs):
+            vg_idx = {vg.name: vg.index for vg in o.vertex_groups}
+            for bn in boneset:
+                gi = vg_idx.get(bn)
+                if gi is None:
+                    continue
+                for v in o.data.vertices:
+                    for g in v.groups:
+                        if g.group == gi and g.weight >= 0.3:
+                            reg.setdefault(bn, []).append((oi, v.index))
+                            break
+        rest = [_eval_world_co(o, bpy.context.evaluated_depsgraph_get()) for o in objs]
+        for sem in DRIVE_BONES:
+            if sem not in res:
+                continue
+            bn = res[sem][0]
+            vs = reg.get(bn, [])
+            if not vs:
+                out[sem] = {"bone": bn, "verts": 0}
+                continue
+            # 转法要实测选轴：骨局部 Y 未必指向 tail（mmd 骨常带 scale），固定用 euler Z 会
+            # 转成「沿骨长自转」→ 位移近 0（实测 足.L 仅 0.17mm / 419mm）。先试绕 X，不够再试 Z。
+            # 有 IK / DAMPED_TRACK 约束的骨直接转无效（被约束覆盖 → tail 0.00mm），要静音后再转。
+            pb = arm.pose.bones[bn]
+            muted = [(c, c.mute) for c in pb.constraints]
+            for c, _ in muted:
+                c.mute = True
+            mode_bak = pb.rotation_mode
+            q_bak = pb.rotation_quaternion.copy()
+            loc_bak = pb.location.copy()
+            scale_bak = pb.scale.copy()
+            pb.rotation_mode = "QUATERNION"
 
-    def region_verts(bone_name):
-        gi = vg_idx.get(bone_name)
-        if gi is None:
-            return None
-        vs = []
-        for v in me.vertices:
-            for g in v.groups:
-                if g.group == gi and g.weight >= 0.3:
-                    vs.append(v.index)
-        return vs
+            def _try(axis):
+                pb.rotation_quaternion = q_bak @ Quaternion(axis, math.radians(15))
+                bpy.context.view_layer.update()
+                d = ((arm.matrix_world @ pb.tail) - t0).length * 1000
+                pb.rotation_quaternion = q_bak
+                bpy.context.view_layer.update()
+                return d
 
-    rest = [Vector(v.co) for v in me.vertices]
-    for sem in DRIVE_BONES:
-        if sem not in res:
-            continue
-        bn = res[sem][0]
-        vs = region_verts(bn)
-        if not vs:
-            out[sem] = {"verts": 0}
-            continue
-        # 转法要实测选轴：骨局部 Y 未必指向 tail（mmd 骨常带 scale），固定用 euler Z 会
-        # 转成「沿骨长自转」→ 位移近 0（实测 足.L 仅 0.17mm / 419mm）。先试绕 X，不够再试 Z。
-        # 有 IK / DAMPED_TRACK 约束的骨直接转无效（被约束覆盖 → tail 0.00mm），要静音后再转。
-        pb = arm.pose.bones[bn]
-        muted = [(c, c.mute) for c in pb.constraints]
-        for c, _ in muted:
-            c.mute = True
-        mode_bak = pb.rotation_mode
-        q_bak = pb.rotation_quaternion.copy()
-        pb.rotation_mode = "QUATERNION"
-
-        def _try(axis):
+            t0 = (arm.matrix_world @ pb.tail).copy()
+            d_x = _try((1, 0, 0))
+            d_z = _try((0, 0, 1))
+            axis = (1, 0, 0) if d_x >= d_z else (0, 0, 1)
+            tail_move = max(d_x, d_z)
             pb.rotation_quaternion = q_bak @ Quaternion(axis, math.radians(15))
             bpy.context.view_layer.update()
-            d = ((arm.matrix_world @ pb.tail) - t0).length * 1000
+            after = [_eval_world_co(o, bpy.context.evaluated_depsgraph_get()) for o in objs]
+            ds = sorted((after[oi][vi] - rest[oi][vi]).length for oi, vi in vs if vi < len(after[oi]))
+            med = ds[len(ds) // 2] if ds else 0.0
+            bb = arm.data.bones[bn]
+            blen = ((arm.matrix_world @ bb.tail_local) - (arm.matrix_world @ bb.head_local)).length * 1000
+            out[sem] = {"bone": bn, "verts": len(vs), "bone_len_mm": round(blen, 1),
+                        "med_frac": round((med * 1000) / blen, 3) if blen else None,
+                        "thr_mm": round(max(0.8, 0.08 * blen), 2),
+                        "med_mm": round(med * 1000, 2),
+                        "tail_move_mm": round(tail_move, 2),
+                        "p90_mm": round(ds[int(len(ds) * 0.9)] * 1000, 2) if ds else 0.0}
             pb.rotation_quaternion = q_bak
+            pb.rotation_mode = mode_bak
+            pb.location = loc_bak
+            pb.scale = scale_bak
+            for c, m in muted:
+                c.mute = m
             bpy.context.view_layer.update()
-            return d
-
-        t0 = (arm.matrix_world @ pb.tail).copy()
-        d_x = _try((1, 0, 0))
-        d_z = _try((0, 0, 1))
-        axis = (1, 0, 0) if d_x >= d_z else (0, 0, 1)
-        tail_move = max(d_x, d_z)
-        pb.rotation_quaternion = q_bak @ Quaternion(axis, math.radians(15))
-        bpy.context.view_layer.update()
-        ev = obj.evaluated_get(dg)
-        m2 = ev.to_mesh()
-        ds = sorted((m2.vertices[i].co - rest[i]).length for i in vs if i < len(m2.vertices))
-        med = ds[len(ds) // 2] if ds else 0.0
-        blen = arm.data.bones[bn].length * 1000
-        out[sem] = {"bone": bn, "verts": len(vs), "bone_len_mm": round(blen, 1),
-                    "med_frac": round((med * 1000) / blen, 3) if blen else None,
-                    "thr_mm": round(max(0.8, 0.08 * blen), 2),
-                    "med_mm": round(med * 1000, 2),
-                    "tail_move_mm": round(tail_move, 2),
-                    "p90_mm": round(ds[int(len(ds) * 0.9)] * 1000, 2) if ds else 0.0}
-        ev.to_mesh_clear()
-        pb.rotation_quaternion = q_bak
-        pb.rotation_mode = mode_bak
-        for c, m in muted:
-            c.mute = m
-        bpy.context.view_layer.update()
+    finally:
+        _restore_animation(saved_anim)
     return out
 
 
@@ -354,9 +423,17 @@ def main(argv=None):
         sys.exit(2)
     src, out_path = argv[0], argv[1]
     import_model(src)
-    arm = pick_armature()
-    obj = next((o for o in bpy.data.objects if o.type == "MESH" and
-                any(m.type == "ARMATURE" for m in o.modifiers)), None)
+    # pick_armature 只认「有网格绑定的骨架」；无绑定网格时退回「骨最多的骨架」，
+    # 让 L1/L2/L3 结构体检照常出报告、L4 明确标不可用（而不是 None.pose 崩）。
+    arm = pick_armature() or max((o for o in bpy.data.objects if o.type == "ARMATURE"),
+                                 key=lambda a: len(a.data.bones), default=None)
+    if arm is None:
+        print("BONEMAP BAD 没有 ARMATURE 对象", file=sys.stderr)
+        sys.exit(1)
+    # 2026-12-19：检查**全部**绑定到该骨架的网格（modifier 必须指向 arm）；原来只取第一个带
+    # Armature Modifier 的网格，其余绑定件漏检、多骨架场景还可能错配。
+    objs = sorted(mesh_children(arm), key=lambda o: len(o.data.vertices), reverse=True)
+    obj = objs[0] if objs else None
     clear_pose(arm)
     bpy.context.view_layer.update()
 
@@ -372,11 +449,14 @@ def main(argv=None):
     roots, tree_probs = check_tree(arm)
     struct = check_structure(arm, res)
     ratio = check_ratio(arm, res)
-    drive = check_drive(arm, res, obj)
-    zero = check_zero_weights(arm, obj)
+    drive = check_drive(arm, res, objs)
+    zero = check_zero_weights(arm, objs)
     opt_hit = {k: next((c for c in v if c in arm.data.bones), None) for k, v in OPT.items()}
 
     reasons, verdict = [], "OK"
+    if not objs:
+        verdict = "PARTIAL"
+        reasons.append("驱动检测不可用：没有绑定到该骨架的蒙皮网格（L4 未执行）")
     if miss:
         verdict = "BAD"
         reasons.append(f"缺 {len(miss)} 根必需骨：{miss}")
@@ -431,6 +511,7 @@ def main(argv=None):
     res_obj = {
         "file": os.path.basename(src), "armature": arm.name,
         "bones": len(arm.data.bones), "mesh": obj.name if obj else None,
+        "meshes": [o.name for o in objs], "L4_available": bool(objs),
         "L1": {"hit": len([s for s in CORE if s in res and s not in REQ_EXCLUDE]), "of": 15,
                "hit_rec": len([s for s in CORE if s in res and s in REQ_EXCLUDE]), "of_rec": len(REQ_EXCLUDE),
                "miss": miss, "miss_rec": miss_opt,
@@ -445,7 +526,7 @@ def main(argv=None):
     write_json(out_path, res_obj, indent=1)
     print("BONEMAP", verdict, json.dumps({"L1": f"{res_obj['L1']['hit']}/15+{res_obj['L1']['hit_rec']}/{len(REQ_EXCLUDE)}", "L2": len(struct),
                                          "L4": len(drive)}, ensure_ascii=False))
-    sys.exit(0 if verdict in ("OK", "PARTIAL") else 1)
+    sys.exit(0 if verdict == "OK" else (2 if verdict == "PARTIAL" else 1))
 
 
 if __name__ == "__main__":

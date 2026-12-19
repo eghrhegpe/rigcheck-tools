@@ -46,16 +46,20 @@ def scan(path):
                 ndeform=len(L), sha256=h), None
 
 
-ledgers, meta = {}, {}
-bpy.context.preferences.filepaths.use_scripts_auto_execute = True
+ledgers, meta, skipped = {}, {}, {}
+# 2026-12-19：原来这里把脚本自动执行打开了，批量打开不可信 .blend 时会执行资产内嵌
+# 脚本。只读骨名台账不需要执行脚本，明确关掉。
+bpy.context.preferences.filepaths.use_scripts_auto_execute = False
 for f in FILES:
     r, err = scan(f)
     if err:
         print("BL SKIP %-46s %s" % (os.path.basename(f)[:46], err))
+        skipped[os.path.relpath(f, ROOT)] = err
         continue
     pid = os.path.relpath(f, ROOT)
     ledgers[pid] = r["bones"]
-    meta[pid] = dict(role=role_of(f), nbones=r["nbones"], ndeform=r["ndeform"], sha256=r["sha256"])
+    meta[pid] = dict(role=role_of(f), nbones=r["nbones"], ndeform=r["ndeform"], sha256=r["sha256"],
+                     hash_skipped=(r["sha256"] == "skip"))
     print("BL OK   %-46s bones=%d deform=%d" % (os.path.basename(f)[:46], r["nbones"], r["ndeform"]))
 
 groups = {}
@@ -95,6 +99,8 @@ for role, members in sorted(groups.items()):
 
 report["meta"] = meta
 report["ledger"] = ledgers
+report["skipped"] = skipped          # 失败资产也进台账（原来只打印，最终 JSON 里看不见）
 os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
 _ru.write_json(os.path.join(HERE, "reports", "bone_ledger.json"), report, indent=1)
-print("\nP1 WROTE reports/bone_ledger.json  pieces=%d groups=%d" % (len(ledgers), len(groups)))
+print("\nP1 WROTE reports/bone_ledger.json  pieces=%d groups=%d skipped=%d"
+      % (len(ledgers), len(groups), len(skipped)))

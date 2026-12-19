@@ -27,6 +27,33 @@ def t_frame_normal_projected():
     assert abs(np.dot(n, a)) < 1e-9
 
 
+def t_parallel_normal_fallback():
+    """法线与骨轴平行时不许退化成零切向量（2026-12-19 修）。"""
+    a = np.array([0.0, 0.0, 1.0])
+    n, t, ax = bv.frame(a, a.copy())
+    for v in (n, t, ax):
+        assert abs(np.linalg.norm(v) - 1.0) < 1e-9
+    assert abs(np.dot(n, ax)) < 1e-9 and abs(np.dot(t, ax)) < 1e-9 and abs(np.dot(n, t)) < 1e-9
+
+
+def t_chain_members_same_side():
+    """同名指链左右必须分开选（2026-12-19 修：旧版 startswith(pre+'.') 会把 .L/.R 混在一起）。"""
+    class _B:
+        def __init__(self, name):
+            self.name = name
+
+    class _A:
+        def __init__(self, names):
+            self.data = type("D", (), {"bones": [_B(x) for x in names]})()
+
+    arm = _A(["DEF-f3.01.L", "DEF-f3.02.L", "DEF-f3.01.R", "DEF-f3.02.R",
+              "DEF-hand.L", "DEF-hand.R", "DEF-thumb.01.L", "DEF-thumb.01.R"])
+    assert [b.name for b in bv.chain_members(arm, "DEF-f3.01.L")] == ["DEF-f3.01.L", "DEF-f3.02.L"]
+    assert [b.name for b in bv.chain_members(arm, "DEF-f3.02.R")] == ["DEF-f3.01.R", "DEF-f3.02.R"]
+    assert [b.name for b in bv.chain_members(arm, "DEF-hand.R")] == ["DEF-hand.R"]
+    assert bv.same_side("DEF-x.L.001", "L") and not bv.same_side("DEF-x.R", "L")
+
+
 def t_heat_neutral_and_red():
     assert tuple(round(x, 2) for x in bv.heat_rgba(0.0)) == (0.86, 0.86, 0.86, 1.0)
     r = bv.heat_rgba(1.0)

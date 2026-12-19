@@ -26,20 +26,26 @@ BONES = ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "Head",
 US = (0.0, 0.25, 0.5, 0.75, 1.0)
 DIRS = [Vector((np.cos(t), np.sin(t), 0.35)).normalized()
         for t in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
-DIRS += [Vector((1, 0, 0)), Vector((0, 0, 1)), Vector((0, 0, -1))]
+# 2026-12-19：补上 (-1,0,0) 才是对称的 12 方向（原 8+3=11，文档却写 12）
+DIRS += [Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, 0, 1)), Vector((0, 0, -1))]
+MAX_HITS = 64
 
 
 def parity(bvh, p):
-    """12 个方向射线，命中次数为奇的占比。"""
+    """12 个方向射线，命中次数为奇的占比；任一方向 64 次仍没打空 → None（截断=不可判，不是偶数）。"""
     votes = 0
     for d in DIRS:
         n, o = 0, p.copy()
-        for _ in range(64):
+        escaped = False
+        for _ in range(MAX_HITS):
             hit = bvh.ray_cast(o + d * 1e-5, d)
             if hit[0] is None:
+                escaped = True
                 break
             n += 1
             o = hit[0]
+        if not escaped:
+            return None
         votes += (n % 2 == 1)
     return votes / len(DIRS)
 
@@ -53,17 +59,18 @@ def signed(bvh, p):
 
 def sweep(arm, bvh):
     rows = []
+    aw = arm.matrix_world     # BVH 是世界坐标（见 bvh_of），骨端也先过 matrix_world
     for bn in BONES:
         b = arm.data.bones.get(bn)
         if not b:
             continue
-        h, t = np.array(b.head_local), np.array(b.tail_local)
+        h, t = np.array(aw @ b.head_local), np.array(aw @ b.tail_local)
         per = []
         for u in US:
             p = Vector(h + (t - h) * u)
             pr = parity(bvh, p)
             sg, dist = signed(bvh, p)
-            if sg is None:
+            if sg is None or pr is None:
                 v = "?"
             elif sg and pr > 0.5:
                 v = "in"
@@ -71,7 +78,7 @@ def sweep(arm, bvh):
                 v = "out"
             else:
                 v = "?"
-            per.append({"u": u, "parity": round(pr, 2), "signed": sg,
+            per.append({"u": u, "parity": None if pr is None else round(pr, 2), "signed": sg,
                         "d_mm": None if dist is None else round(dist * 1000, 1), "v": v})
         good = [r for r in per if r["v"] != "?"]
         rows.append({"bone": bn,
@@ -82,10 +89,13 @@ def sweep(arm, bvh):
 
 
 def bvh_of(mesh):
+    """世界坐标三角面 BVH（2026-12-19：原实现用网格局部 v.co，与骨架/世界口径不一致）。"""
     me = mesh.data
-    verts = [v.co.copy() for v in me.vertices]
-    faces = [tuple(p.vertices) for p in me.polygons]
-    return BVHTree.FromPolygons(verts, faces, all_triangles=True, epsilon=0.0)
+    me.calc_loop_triangles()
+    mw = mesh.matrix_world
+    verts = [mw @ v.co for v in me.vertices]
+    tris = [tuple(t.vertices) for t in me.loop_triangles]
+    return BVHTree.FromPolygons(verts, tris, all_triangles=True, epsilon=0.0)
 
 
 def main(argv=None):
@@ -93,11 +103,13 @@ def main(argv=None):
     if not a:
         print("用法：blender -b -P bone_inside_parity.py -- <blend> [out.json]")
         return 2
+    from riglib import mesh_children
     src, dst = a[0], (a[1] if len(a) > 1 else "")
     bpy.ops.wm.open_mainfile(filepath=src)
     arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'],
-               key=lambda m: len(m.data.vertices))
+    bound = mesh_children(arm)
+    cand = bound or [o for o in bpy.data.objects if o.type == 'MESH']
+    mesh = max(cand, key=lambda m: len(m.data.vertices))
     rows = sweep(arm, bvh_of(mesh))
     print("BONEINSIDE", json.dumps({"rig": src.split("/")[-1], "rows": rows}, ensure_ascii=False))
     if dst:

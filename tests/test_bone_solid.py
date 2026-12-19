@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
 from bone.bone_solid import (SOLID_MIN, THIN_MIN, classify, sample_points,  # noqa: E402
-                        solid_angle, winding_from_omega)
+                        solid_angle, winding_from_omega, dominant_piece, confidence_of)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -68,6 +68,15 @@ def main():
     check("判定用中位数", "verdict=classify(w))" in src, True)
     check("THIN 独立成档", 'THIN_MIN = 0.1' in src, True)
     check("分件求和（可加）", "np.bincount(tri_piece" in src, True)
+
+    # 2026-12-19：piece 归属按全采样累计贡献 / 置信度降档
+    check("归属取累计最大", dominant_piece({0: 1.2, 1: 3.5}, 7)[0], 1)
+    check("w_piece 为均值", dominant_piece({0: 1.2, 1: 3.5}, 7)[1], 0.5, 1e-9)
+    check("空归属", dominant_piece({}, 7)[0], None)
+    check("置信度-high", confidence_of("SOLID", 0, True), "high")
+    check("置信度-mid", confidence_of("SOLID", 0, False), "mid")
+    check("置信度-有外点降级", confidence_of("SOLID", 1, True), "low")
+    check("非 SOLID 一律 low", confidence_of("THIN", 0, True), "low")
 
     if FAILS:
         print(f"FAIL {len(FAILS)}")

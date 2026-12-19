@@ -13,8 +13,9 @@
 校验（load 时就做的静态断言）：
   · status 只能 built/pending，其它值 → TAG-STATUS
   · built 且 joints 为空 → EMPTY-MATCH（筛到 0 个还静默通过）
-  · joints 里出现重复骨 → TAG-DUP（多条链共用 joint 违反 VRMC_springBone：分支链执行顺序未定义）
-  · 一个 joint 不得同时是另一条链的第 0 joint
+  · 同一条链里 joint 重复 → TAG-DUP（2026-12-19 补：原来只查跨链，同标签内重复漏检）
+  · 两条 **built** spring 链共用 joint → TAG-DUP（VRMC_springBone：分支链执行顺序未定义）；
+    pending 只登记、不参与生成与验收，所以不进跨链重复检查（与本文档语义对齐）
 """
 from __future__ import annotations
 
@@ -42,10 +43,17 @@ def load(path):
         # DUP 只对**进 spring 的链**判：VRMC_springBone 禁止两条链共用 joint（分支顺序未定义）。
         # 纯节点标签（零权重语义骨）允许共用——G01/G02 本来就没有侧别，左右两条节点链共享。
         if bool(t.get("spring", True)):
+            local = set()
             for j in js:
-                if j in seen and seen[j] != t.get("tag"):
-                    bad.append("TAG-DUP %s 同时属于 %s 与 %s" % (j, seen[j], t.get("tag")))
-                seen[j] = t.get("tag")
+                if j in local:
+                    bad.append("TAG-DUP %s 在 %s 内重复" % (j, t.get("tag")))
+                local.add(j)
+            # 跨链共用只查 built（pending 只登记，不参与生成与验收）
+            if st == "built":
+                for j in js:
+                    if j in seen and seen[j] != t.get("tag"):
+                        bad.append("TAG-DUP %s 同时属于 %s 与 %s" % (j, seen[j], t.get("tag")))
+                    seen[j] = t.get("tag")
     if bad:
         raise SystemExit("TAGS 校验失败：" + " | ".join(bad))
     return data

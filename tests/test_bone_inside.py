@@ -55,11 +55,17 @@ def main():
     check("末点 z", round(float(pts[-1][2]), 2), 92.0)
     check("中点 z", round(float(pts[3][2]), 1), 50.0)
 
-    # 判定：只看距离
+    # 判定：默认（不给证明信息）保持旧距离口径向后兼容；主流程显式传 covered / n_valid
     check("贴皮外露", bone_verdict(5.0), "BARE")
     check("正好 2mm 不算露", bone_verdict(2.0), "OK")
     check("皮下 50mm", bone_verdict(-50.0), "OK")
     check("自定义门限", bone_verdict(-1.0, skin_mm=2.0), "OK")
+    # 2026-12-19 判据修订（审查 P0）：没有闭合壳证明不给 OK；没有采样不算通过
+    check("贴皮无闭合壳证明→UNVERIFIED", bone_verdict(1.5, covered=False, n_valid=7), "UNVERIFIED")
+    check("闭合壳内证明→OK", bone_verdict(-5.0, covered=True, n_valid=7), "OK")
+    check("无有效采样→NO_EVIDENCE", bone_verdict(None, covered=False, n_valid=0), "NO_EVIDENCE")
+    check("无有效采样优先于 BARE", bone_verdict(99.0, covered=False, n_valid=0), "NO_EVIDENCE")
+    check("露皮先判 BARE", bone_verdict(9.0, covered=False, n_valid=7), "BARE")
 
     # 壳划分：两个不相连的三角形 = 两个壳
     isl = island_of_faces(6, [(0, 1, 2), (3, 4, 5)])
@@ -87,12 +93,16 @@ def main():
     check("状态-BARE 红", shot_color("x", "status", "BARE")[0] > 0.8, True)
     check("状态-缺判词回落 OK", shot_color("x", "status", None)[1] > 0.5, True)
     check("图例-chain 六组", len(shot_legend("chain")), 6)
-    check("图例-status 三档", sorted(shot_legend("status")), ["BARE", "OK", "SKIN"])
+    check("图例-status 五档", sorted(shot_legend("status")),
+          ["BARE", "NO_EVIDENCE", "OK", "SKIN", "UNVERIFIED"])
 
     # 源码守卫：不许把 cover/权重归属当判据（本轮真踩过）
     src = registry.find_script(Path(__file__).resolve().parent.parent, "bone_inside.py").read_text(encoding="utf-8")
-    check("判定含 bare", "verdict = \"BARE\" if bare > skin" in src, True)
-    check("cover 不进判定", "cover_ratio < 0.999 or" not in src, True)
+    # 2026-12-19：判定改走 bone_verdict（含闭合壳证明/无证据分支）；哨兵重置不再把无效变 OK
+    check("判定走 bone_verdict", "verdict = bone_verdict(bare, skin, covered=" in src, True)
+    check("无证据不再重置为 0", "bare = 0.0 if bare < -8e8" not in src, True)
+    check("骨端过 matrix_world", "aw @ b.head_local" in src, True)
+    check("cover 仅作证明不进距离判定", "cover_ratio < 0.999 or" not in src, True)
     check("退化面不建 BVH", "except ValueError" in src, True)
     check("front 不硬编码 +Y", "resolve_front(arm" in src, True)
     check("全骨叠加开关", "shot-all" in src, True)

@@ -31,7 +31,10 @@ def main():
     arms = [a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)]
     arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
     arm = arms[0]
-    segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
+    # 2026-12-19 统一坐标：骨端与顶点都换算到**世界**（原来骨用骨架局部、顶点用网格局部，
+    # 两个对象各自带变换时距离/包围盒都会算错）。
+    aw = arm.matrix_world
+    segs = {b.name: (np.array(aw @ b.head_local), np.array(aw @ b.tail_local)) for b in arm.data.bones}
 
     print(f"{'bone':<14}{'verts':>8}{'far>%dmm' % int(tol * 1000):>10}"
           f"{'mean_d':>8}{'max_d':>8}   bbox mm (x / y / z)")
@@ -39,6 +42,8 @@ def main():
         me = ob.data
         n = len(me.vertices)
         co = rest_coords(ob)
+        mw = np.array(ob.matrix_world, dtype=float)
+        co = co @ mw[:3, :3].T + mw[:3, 3]      # 局部 → 世界
         names = group_names(ob)
         # 只认骨架里真有的骨名：莲的 Head/Top 上还挂着 SEL_Hair / SEL_Sleeve_L 这类
         # 「选区记录」组（权重也是 1.0），不排除的话它们会抢走主导权。

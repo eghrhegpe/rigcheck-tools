@@ -12,6 +12,14 @@
 附加链（发丝 DEF-hair_long_L_01_01、裙摆 DEF-skirt、壳 DEF-shell01_01）不属于任何档，
 单列登记——它们的命名目前是两种风格混用（中划线 vs 下划线），不冒充标准。
 
+2026-12-19 修（审查 P0）：`audit()` 原来只要**出现任意一根**手指骨就判 L-hand、任意一根
+面部骨就判 L-face（空骨架也算 L-min）——发现某类骨 ≠ 具备该类完整功能。现在：
+  `profile`        检测到哪类骨（旧口径快照，仅供参考）
+  `capabilities`   {"core": bool, "hand": bool, "face": bool}（核心齐 / 手凑齐 38 / 面凑齐 32）
+  `completeness`   {"core","hand","face"} 0–1 完整度
+  `qualified_level` / `level`  真正通过验收的档位：L-none（缺核心）/ L-min / L-hand / L-face
+    （L-hand 要求 21+38 全齐；L-face 要求 21+38+32 全齐；只有核心但缺手指 → L-min）
+
 纯 stdlib，不 import bpy：传进来的是骨名列表，便于在 Blender 外做测试。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
@@ -40,6 +48,9 @@ HAND_RE = re.compile(r"^DEF-(f_[a-z]+|palm|thumb)\.")
 FACE_RE = re.compile(r"^DEF-(brow|lid|lip|cheek|chin|ear|forehead|jaw|nose|temple|tongue)(\b|\.)")
 
 LEVEL_MIN, LEVEL_HAND, LEVEL_FACE = "L-min", "L-hand", "L-face"
+LEVEL_NONE = "L-none"
+HAND_TOTAL = 38       # L-hand 要求的手指/掌语义数（f_/palm/thumb）
+FACE_TOTAL = 32       # L-face 追加的面部语义数
 
 
 def semantic(name):
@@ -89,21 +100,42 @@ def audit(names):
     hand = {n for n in s if HAND_RE.match(n)}
     face = {n for n in s if FACE_RE.match(n)}
     attached = sorted(s - set(CORE_DEF) - hand - face)
+    # 旧口径（只看「出现过哪类骨」）保留为 profile；验收档位看完整性
     if face:
-        level = LEVEL_FACE
+        profile = LEVEL_FACE
     elif hand:
-        level = LEVEL_HAND
+        profile = LEVEL_HAND
     else:
-        level = LEVEL_MIN
+        profile = LEVEL_MIN
+    caps = {"core": not core_missing, "hand": len(hand) >= HAND_TOTAL,
+            "face": len(face) >= FACE_TOTAL}
+    if caps["core"] and caps["hand"] and caps["face"]:
+        qualified = LEVEL_FACE
+    elif caps["core"] and caps["hand"]:
+        qualified = LEVEL_HAND
+    elif caps["core"]:
+        qualified = LEVEL_MIN
+    else:
+        qualified = LEVEL_NONE
+    completeness = {
+        "core": round(1.0 - len(core_missing) / float(len(CORE_DEF)), 3),
+        "hand": round(min(len(hand), HAND_TOTAL) / float(HAND_TOTAL), 3),
+        "face": round(min(len(face), FACE_TOTAL) / float(FACE_TOTAL), 3),
+    }
     return {
         "n_bones": len(names),
         "n_def_semantic": len(s),
-        "level": level,
+        "level": qualified,
+        "qualified_level": qualified,
+        "profile": profile,
+        "capabilities": caps,
+        "completeness": completeness,
         "core_missing": core_missing,
         "n_hand": len(hand),
         "n_face": len(face),
         "attached": attached,
-        "note": "总骨数不作标准；DEF 语义集合才是权重落点（ADR-009 §二十.58）",
+        "note": "总骨数不作标准；DEF 语义集合才是权重落点（ADR-009 §二十.58）；"
+                "level 现在要求该类语义凑齐，profile 才是旧「出现过哪类骨」口径",
     }
 
 

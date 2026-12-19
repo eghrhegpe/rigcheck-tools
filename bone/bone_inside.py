@@ -16,21 +16,30 @@
   `docs/1003`「按件-骨域四路绑定」的口径落到可测量的形式。
 
 读数（逐 DEF 骨）：
-  `inside_ratio` 骨段 7 个采样点（t=0.08..0.92）落在**自己那一壳**内的比例
-  `clearance_mm` 各采样点到该壳表面的**有符号**距离最小值（正=在内，越大越安全）
-  `piece`        归属壳（对象名#壳号）
-  `verdict`      `OUT`（有采样点在外）/ `SKIN`（clearance < --skin）/ `UNWEIGHTED` / `OK`
+  `bare_mm`      骨段 7 个采样点到**任意壳**的最小有符号距离的最大值（>skin ⇒ 至少一处附近没皮）
+  `cover`        采样点落在**闭合壳**内的比例（只有闭合壳的负号才算「被包住」的证明）
+  `n_valid`      有有效 BVH 查询结果的采样点数（0 ⇒ 没查过，不是「通过」）
+  `piece`        权重归属壳（对象名#壳号，只作参考）
+  `verdict`      `BARE`（有一处 bare > --skin）/ `OK`（所有采样点都在闭合壳内且 bare ≤ skin）/
+                 `UNVERIFIED`（距离上贴皮，但没有任何闭合壳能证明在体内）/
+                 `NO_EVIDENCE`（没有有效几何证据）
 
-判据边界：`OUT` 是硬错；`SKIN` 只是风险（骨在体内但离表面太近，摆几度就顶出来）。
+**2026-12-19 判据修订（审查 P0）**：旧口径把「所有壳的最小有符号距离 ≤ skin」直接判 OK，
+对开口壳是假绿——48 个壳全带边界边，法线朝向随机，总有一个壳把体外点算成负；
+BVH 全无结果时还把哨兵 -9e9 重置成 0.0 再判 OK。现在：
+  · 只有**闭合壳**（每条边恰有两个面）内的点才算包含证明；`cover` 记录该比例；
+  · 没有闭合壳证明时，`bare ≤ skin` 只给 `UNVERIFIED`，不再给 `OK`；
+  · 无有效采样 → `NO_EVIDENCE`（不是 OK）。
+所以本脚本的默认口径已降级为**历史兼容诊断**：「骨在不在皮里」的确定性结论要结合
+`bone_solid`（GWN）/ `bone_cover`（方位覆盖）/ `bone_inside_parity`（射线奇偶）等证据。
 
 **2026-12-06 补：距离判据会假绿，加「链模式」**（`--bones`）
   丛雨私服的体侧实测：`DEF-hand.R` 到最近面 97.6 mm、小臂/手整段在袖子外面（源网格手举到头，
-  骨架还是垂臂）。可上面这套距离口径给的是 `bare=-386.8mm → OK`，79 根 DEF 骨 `BARE=0`
-  —— 因为 `bare` 取的是「到**所有**壳的最小有符号距离」，48 个开口壳里总有一个的法线朝向
-  把符号翻成负，于是「骨在体外」被判成「在体内」。距离在这个形状下不可判。
-  链模式改用**射线奇偶**（对「离骨最近的那一壳」打 6 个方向，多数票判内外），并给出链级判词：
+  骨架还是垂臂）。距离口径当时给的是 `bare=-386.8mm → OK`。链模式**不用射线奇偶**——这份
+  资产 48 个壳没有一个是闭合的（领口/袖口/裙摆都有边界边），开口面上奇偶不成立、实测把
+  手套里的手判成 0%；改用**到最近皮的中位间隙**（KDTree 最近顶点距离中位数，≤ `CHAIN_LINE_MM`
+  算 FIT，否则 OUTSIDE / rc=3），并支持 `--shot` 红管叠加出图（X-Ray 灰模）：
       blender -b x.blend -P bone_inside.py -- --bones DEF-shoulder.R,... [--shot p.png] [--views front,side]
-  判词 `CHAIN inside 7% → OUTSIDE`（<80% 算 OUTSIDE），rc=3，附红管叠加出图（X-Ray 灰模）。
 **「在皮内」是必要条件不是充分条件**，这两档必须分开报，否则「全绿」会骗人。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
@@ -61,13 +70,27 @@ def sample_points(head, tail, ts=SAMPLE_T):
     return riglib.sample_bone_points(head, tail, ts)
 
 
-def bone_verdict(bare_mm, skin_mm=SKIN_MM):
-    """BARE = 骨段有一处落在**所有壳的外面**（真的露着）；否则 OK。
+def bone_verdict(bare_mm, skin_mm=SKIN_MM, *, covered=None, n_valid=None):
+    """逐骨判词（2026-12-19 修订）：
+
+      NO_EVIDENCE  没有任何采样拿到有效 BVH 结果（n_valid == 0）——没查过 ≠ 通过
+      BARE         某采样点 bare_mm > skin_mm（到最近壳都超过 skin，真的露着）
+      OK           所有采样点都落在**闭合壳**内（covered=True）且 bare_mm ≤ skin_mm
+      UNVERIFIED   距离上贴皮（bare_mm ≤ skin_mm），但没有闭合壳能证明包含（covered=False）
 
     刻意不用「到权重归属壳的距离」做判定：权重说的是「谁驱动谁」，不是「谁包着谁」，
     实测 spine 的权重质量落在裙片上、hand 的落在裙摆上——拿它当皮会全红且无意义。
+
+    covered / n_valid 为 None 时按旧调用口径回落（只判距离），供老测试/脚本兼容；
+    主流程总是显式传入两者。
     """
-    return "BARE" if bare_mm > skin_mm else "OK"
+    if n_valid is not None and n_valid == 0:
+        return "NO_EVIDENCE"
+    if bare_mm is not None and bare_mm > skin_mm:
+        return "BARE"
+    if covered is None:
+        return "OK"
+    return "OK" if covered else "UNVERIFIED"
 
 
 CHAIN_LINE_MM = 60.0   # 骨段到最近皮的中位间隙上限（1 m 身高、上臂半径量级）
@@ -165,12 +188,13 @@ def _main(o):
     #   bare_mm  骨段采样点到**任意壳**的最小距离的最大值（>skin ⇒ 有一段附近根本没皮，骨露着）
     #   own_gap  骨段到**它自己那件皮**（权重质量最大的壳）的有符号距离 p90（>0 ⇒ 骨跑出自己那件皮）
     rows = []
+    aw = arm.matrix_world          # 壳与顶点都在世界坐标；骨端也必须先过 matrix_world（2026-12-19 统一）
     for b in arm.data.bones:
         if not b.use_deform:
             continue
-        pts = sample_points(np.array(b.head_local), np.array(b.tail_local))
+        pts = sample_points(np.array(aw @ b.head_local), np.array(aw @ b.tail_local))
         own = pick_owner(owner_mass.get(b.name, {}))
-        bare, own_sd, cover = -9e9, [], 0
+        bare, own_sd, cover, n_valid = None, [], 0, 0
         for p in pts:
             v = Vector(p)
             sds, enclosed = [], False
@@ -187,19 +211,22 @@ def _main(o):
                 if closed and sd < 0:
                     enclosed = True                 # 落在**闭合**壳内 = 有皮包着
             if sds:
-                bare = max(bare, min(sds))          # 到最近表面的距离（负=在某壳内）
+                n_valid += 1
+                m = min(sds)                         # 到最近表面的距离（负=在某壳内）
+                bare = m if bare is None else max(bare, m)
             if enclosed:
                 cover += 1
-        bare = 0.0 if bare < -8e8 else bare
         cover_ratio = cover / len(pts)
         own_p90 = float(np.percentile(own_sd, 90)) if own_sd else None
-        # 判定只看几何：骨段有没有一处「在所有壳的外面」。own_gap 只作参考——
-        # 实测它的正值是常态（spine 的权重质量落在裙片上），不构成缺陷。
-        # 判定只用距离：这份资产 48 个壳**全是开口曲面**（领口/袖口/踝口/裙摆都有边界边），
-        # 「点在闭合体内」测试在这里不成立——cover 恒 0，把它当判据会全红。见 docs/776。
-        verdict = "BARE" if bare > skin else "OK"
-        rows.append(dict(bone=b.name, cover=round(cover_ratio, 3), bare_mm=round(bare, 1),
+        # 判定只用几何，但**不把无证据当通过**：
+        #   · 没有有效采样 → NO_EVIDENCE（旧代码把哨兵 -9e9 重置成 0.0 再判 OK，是假绿）
+        #   · 只有闭合壳内的点才算包含证明（cover_ratio==1.0）；开口壳的负号不可信
+        #     → 没有闭合壳证明时只给 UNVERIFIED，不给 OK。见本文件头「判据修订」。
+        verdict = bone_verdict(bare, skin, covered=(cover_ratio >= 1.0), n_valid=n_valid)
+        rows.append(dict(bone=b.name, cover=round(cover_ratio, 3),
+                         bare_mm=None if bare is None else round(bare, 1),
                          own_gap_mm=None if own_p90 is None else round(own_p90, 1),
+                         n_valid=n_valid,
                          piece=f"{own[0]}#{own[1]}" if own else None, verdict=verdict))
 
     chain = None
@@ -222,11 +249,11 @@ def _main(o):
             if b is None:
                 detail.append({"bone": name, "median_mm": None})
                 continue
-            pts = sample_points(np.array(b.head_local), np.array(b.tail_local))
+            pts = sample_points(np.array(aw @ b.head_local), np.array(aw @ b.tail_local))
             ds = [kd.find(Vector(p))[2] * 1000.0 for p in pts]
             med = float(np.median(ds))
             medians.append(med)
-            length = (b.tail_local - b.head_local).length * 1000.0
+            length = (aw @ b.tail_local - aw @ b.head_local).length * 1000.0
             detail.append({"bone": name, "median_mm": round(med, 1),
                            "min_mm": round(min(ds), 1),
                            "med_over_len": round(med / length, 2) if length else None})
@@ -301,6 +328,8 @@ STATUS_RGBA = {
     "BARE": (0.92, 0.08, 0.08, 1.0),
     "SKIN": (0.95, 0.55, 0.05, 1.0),
     "OK": (0.25, 0.65, 0.40, 1.0),
+    "UNVERIFIED": (0.55, 0.55, 0.62, 1.0),   # 距离贴皮，但无闭合壳证明
+    "NO_EVIDENCE": (0.40, 0.40, 0.40, 1.0),  # 没有任何有效查询
 }
 
 
@@ -320,7 +349,8 @@ def shot_legend(mode="red"):
         return {"spine": "脊柱", "larm": "左臂/左手", "rarm": "右臂/右手",
                 "lleg": "左腿/左脚", "rleg": "右腿/右脚", "other": "其他"}
     if mode == "status":
-        return {"BARE": "骨露出皮外", "SKIN": "骨在皮内但贴皮", "OK": "正常"}
+        return {"BARE": "骨露出皮外", "SKIN": "骨在皮内但贴皮", "OK": "闭合壳内证明",
+                "UNVERIFIED": "贴皮但无闭合壳证明", "NO_EVIDENCE": "无有效查询"}
     return {"red": "全部骨（旧口径）"}
 
 
@@ -364,7 +394,8 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
     tubes = 0
     for name in draw:
         b = arm.data.bones.get(name)
-        h, t = b.head_local.copy(), b.tail_local.copy()
+        h = arm.matrix_world @ b.head_local
+        t = arm.matrix_world @ b.tail_local
         length = (t - h).length
         if length < 1e-6:
             continue
@@ -489,11 +520,17 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
 
 def main(argv=None):
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
-    rows, quiet, o, chain, shot = _main(o)
+    _r = _main(o)
+    if isinstance(_r, int):        # NO_MESH 等早退：原来直接解包会 TypeError
+        return _r
+    rows, quiet, o, chain, shot = _r
     out_bad = [r for r in rows if r["verdict"] == "BARE"]
     thin = [r for r in rows if r["own_gap_mm"] is not None and r["own_gap_mm"] > SKIN_MM]
+    unver = [r for r in rows if r["verdict"] == "UNVERIFIED"]
+    noev = [r for r in rows if r["verdict"] == "NO_EVIDENCE"]
     doc = {"tool_rev": INSIDE_REV, "skin_mm": float(o.get("skin", SKIN_MM)),
-           "n_deform": len(rows), "bare": len(out_bad), "out_of_piece": len(thin), "bones": rows}
+           "n_deform": len(rows), "bare": len(out_bad), "out_of_piece": len(thin),
+           "unverified": len(unver), "no_evidence": len(noev), "bones": rows}
     if shot:
         doc["shot"] = shot
     if chain is not None:
@@ -511,17 +548,22 @@ def main(argv=None):
         for p in shot.get("shots") or []:
             print("SHOT " + p)
     if not quiet:
-        order = sorted(rows, key=lambda r: (r["verdict"] != "BARE", -r["bare_mm"]))
+        order = sorted(rows, key=lambda r: (r["verdict"] != "BARE",
+                                           -(r["bare_mm"] if r["bare_mm"] is not None else -1e9)))
         for r in order:
             g = "-" if r["own_gap_mm"] is None else f"{r['own_gap_mm']}mm"
-            print(f"BONE {r['bone']:<20} bare={r['bare_mm']:>7}mm own_gap={g:>9} "
+            b = "n/a" if r["bare_mm"] is None else f"{r['bare_mm']:.1f}"
+            print(f"BONE {r['bone']:<20} bare={b:>7}mm own_gap={g:>9} "
                   f"piece={r['piece']} → {r['verdict']}")
-    print(f"INSIDE deform={len(rows)} BARE={len(out_bad)} own_ne_geom={len(thin)} min_bare={min((r['bare_mm'] for r in rows), default=0)}mm")
+    valid_bare = [r["bare_mm"] for r in rows if r["bare_mm"] is not None]
+    print(f"INSIDE deform={len(rows)} BARE={len(out_bad)} UNVERIFIED={len(unver)} "
+          f"NO_EVIDENCE={len(noev)} own_ne_geom={len(thin)} "
+          f"min_bare={min(valid_bare, default=0)}mm")
     if o.get("out"):
         print(f"json → {write_json(o['out'], doc, indent=1)}")
     if chain is not None and chain.get("verdict") == "OUTSIDE":
         return 3
-    return 3 if ("strict" in o and (out_bad or thin)) else 0
+    return 3 if ("strict" in o and (out_bad or thin or noev)) else 0
 
 
 if __name__ == "__main__":

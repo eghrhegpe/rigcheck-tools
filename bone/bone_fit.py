@@ -19,12 +19,23 @@ from core.scene_boot import pick_largest_armature  # noqa: E402
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if not argv:
+    print("用法：blender -b --factory-startup -P bone_fit.py -- <blend> [--json out.json]")
+    raise SystemExit(2)
 SRC = argv[0]
 OUT = argv[argv.index("--json") + 1] if "--json" in argv else None
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
 arm = pick_largest_armature()
-ob = pick_largest_skinned_mesh()
+from riglib import mesh_children
+cand = mesh_children(arm)          # 只认绑到这具骨架的网格（原来不看 modifier 指向谁）
+if not cand:
+    _m = pick_largest_skinned_mesh()
+    cand = [_m] if _m is not None else []
+ob = max(cand, key=lambda o: len(o.data.vertices)) if cand else None
+if ob is None:
+    print("BONEFIT_NO_MESH")
+    raise SystemExit(2)
 MW = arm.matrix_world
 b = {x.name: x for x in arm.data.bones}
 segs = {}
@@ -45,9 +56,12 @@ groups = {"thigh": [], "shin": [], "foot": []}
 for i, v in enumerate(ob.data.vertices):
     bn, bw = None, 0.0
     for g in v.groups:
-        if g.weight > bw:
-            bw, bn = g.weight, names[g.group]
-    if not bn or bn not in segs:
+        nm = names[g.group]
+        # 2026-12-19 修：只在**骨架里真有的骨**组里选主导。选区记录组（SEL_*，权重也常是 1.0）
+        # 原来会抢走主导权，然后因不在 segs 里被整个跳过，顶点从统计里消失。
+        if nm in segs and g.weight > bw:
+            bw, bn = g.weight, nm
+    if not bn:
         continue
     fam = None
     for k in ("thigh", "shin", "calf", "foot", "toe"):

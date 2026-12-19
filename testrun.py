@@ -565,7 +565,12 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 "test_gate_snapshot.py": 600, "test_reports_root.py": 240,
                 "test_view_selfcheck.py": 240, "test_xatlas_pack.py": 240,
                 # Windows 下 15 个用例各起一次临时仓 + 真钩子，实测 ~32s，30s 默认值会误判 TIMEOUT
-                "test_bypass_log.py": 90}
+                "test_bypass_log.py": 90,
+                # 2026-12-19：骨架工具族缺陷注入回归——每个用例起真 Blender 子进程（~3.5s/次），
+                # 三件拆分后单件实测 core 84s / cover+trim 33s / live+map 30s，默认 90s 太贴边。
+                "test_bone_p0_blender.py": 240,
+                "test_bone_p0_blender_cover_trim.py": 180,
+                "test_bone_p0_blender_live_map.py": 180}
 
 
 def staged_tests():

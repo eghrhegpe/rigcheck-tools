@@ -99,6 +99,34 @@ truth("必须有区间隔离", "isolate" in src and "in_scope" in src)
 truth("隔离外必须标 SKIPPED 而非 EXPOSED", "SKIPPED" in src)
 truth("隔离必须按主导骨筛顶点", "keep_groups" in src and "max(v.groups" in src)
 
+
+# ── 7. 2026-12-19 审查 P1：轴向容差相对化 / FAR 可达 / 二维覆盖场
+# 反例（评审）：骨长 100mm，12 顶点全在骨起点后方 40mm、环半径 10mm → 旧版 ±50mm 容差给 100% 覆盖
+back = [(0.010 * math.cos((i + 0.5) * 2 * math.pi / 12),
+         0.010 * math.sin((i + 0.5) * 2 * math.pi / 12), -0.040) for i in range(12)]
+cov_b, med_b, n_b = bc.azimuth_profile(back, (0, 0, 0), (0, 0, 0.1), 20.0, bins=12)
+eq("骨段外顶点不计覆盖", cov_b, 0.0)
+truth("骨段外 n=0", n_b == 0)
+truth("axial_margin 相对骨长", abs(bc.axial_margin(0.1) - 0.025) < 1e-9 and abs(bc.axial_margin(0.04) - 0.01) < 1e-9)
+truth("FAR 半径相对可达", bc.cover_verdict(1.0, 90.0, radius_mm=110.0) == "FAR")
+truth("FAR 半径相对边界", bc.cover_verdict(1.0, 80.0, radius_mm=110.0) == "COVERED")
+truth("不传半径保持旧 150 门限", bc.cover_verdict(1.0, 150.0) == "COVERED")
+
+def stack(zs=(0.02, 0.05, 0.08), deg0=0.0, deg1=360.0, r=0.028, nseg=48):
+    out = []
+    for z in zs:
+        for i in range(nseg):
+            a = math.radians(deg0 + (deg1 - deg0) * i / nseg)
+            out.append((r * math.cos(a), r * math.sin(a), z))
+    return out
+
+fld = bc.coverage_field(stack(), H, T, R, bins=12)
+eq("覆盖场-满圈最小", fld["slice_min"], 1.0)
+truth("覆盖场三段", len(fld["slice_cover"]) == 3)
+fld2 = bc.coverage_field(stack(deg0=0, deg1=180), H, T, R, bins=12)
+truth("覆盖场-半圈每片 ~0.5", all(0.4 <= c <= 0.6 for c in fld2["slice_cover"]))
+truth("覆盖场落盘字段", "slice_cover" in src and "slice_min" in src)
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
