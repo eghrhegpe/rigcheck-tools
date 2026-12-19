@@ -15,11 +15,14 @@ _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.pa
 for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
-import bpy, sys, json
+import bpy, sys
+from core.cli import payload as _argv  # noqa: E402
+from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
+from infrastructure.registry import limits as LIM  # noqa: E402
 argv = _argv()
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
-tier = kv("tier", "pc"); LIM = 2 if tier in ("mobile",) else 4
+tier = kv("tier", "pc"); INFLUENCE_LIM = 2 if tier in ("mobile",) else 4
 WAIVER = [x for x in (kv("waiver", "") or "").split(",") if x]
 REASON = kv("reason", ""); TRIGGER = kv("trigger", "")
 # 取「真正在形变的那副骨架」：绑了 Armature 修改器的那副。资产里可能同时躺着
@@ -47,7 +50,7 @@ for o in bpy.data.objects:
         mx = max(mx, n); tv += 1
         if n > 4: over4 += 1
         if n > 2: over2 += 1
-print("A1 influence_count｜顶点 %d｜最大影响 %d｜>4 的 %d｜>2 的 %d（tier=%s 上限 %d）" % (tv, mx, over4, over2, tier, LIM))
+print("A1 influence_count｜顶点 %d｜最大影响 %d｜>4 的 %d｜>2 的 %d（tier=%s 上限 %d）" % (tv, mx, over4, over2, tier, INFLUENCE_LIM))
 if over4: bad.append("A1 %d 顶点影响 >4" % over4)
 elif tier == "mobile" and over2: print("   NOTE mobile 档 %d 顶点 >2 影响" % over2)
 
@@ -112,11 +115,6 @@ if arm.animation_data:
     arm.animation_data.action = None
     for t in arm.animation_data.nla_tracks: t.mute = True
 import mathutils
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
-from infrastructure.registry import limits as LIM
 # skirt 不进 still：腰头布本来就该跟下段脊柱，跟着动不是串扰
 # 两种判据：move=必须跟着动（≥0.02H）；still=必须不动（≤0.01H，抓「转脊柱把腿带走」这类串扰）
 # 目标用语义名（arm/head/foot/hair/skirt）：优先按件名前缀聚合；单件资产回落到「按主导骨族取点子集」。

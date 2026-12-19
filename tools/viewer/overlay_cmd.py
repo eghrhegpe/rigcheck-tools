@@ -2,8 +2,6 @@
 """tools/viewer/overlay_cmd.py — `run.py overlay` 参考立绘叠加领域实现（从 run.py 下沉）。"""
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -12,9 +10,8 @@ HERE = Path(__file__).resolve().parents[2]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import registry  # noqa: E402
-from proc_io import py_argv, read_json, run_capture  # noqa: E402
-from rigcheck_util import write_json, asset_dir_candidates, repo_rel  # noqa: E402
+from proc_io import read_json  # noqa: E402
+from rigcheck_util import write_json, asset_dir_candidates, repo_rel, sha256_of  # noqa: E402
 from infrastructure.registry import status_scan  # noqa: E402
 from infrastructure.registry import run_runtime as rt  # noqa: E402
 

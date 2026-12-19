@@ -13,17 +13,15 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from tools.glb import glbchunk  # noqa: E402
 import struct
-import sys
 
 def load_glb_json(path):
     return glbchunk.load(path)[0]
 
-def read_accessor(g, idx):
+def read_accessor(g, idx, path):
     acc = g["accessors"][idx]
     bv = g["bufferViews"][acc["bufferView"]]
-    with open(P, "rb") as f:
+    with open(path, "rb") as f:
         data = f.read()
-    boff = 20  # 12 header + 8 chunk0 len/type ... recompute properly below
     # find BIN chunk start
     jl = struct.unpack_from("<I", data, 12)[0]
     bin_off = 20 + 8 + jl
@@ -32,7 +30,6 @@ def read_accessor(g, idx):
     comp = acc["componentType"]
     ctype = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[comp]
     nc = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[acc["type"]]
-    sz = struct.calcsize(ctype)
     vals = struct.unpack_from(f"<{n*nc}{ctype}", data, start)
     return [list(vals[i*nc:(i+1)*nc]) for i in range(n)]
 
@@ -60,7 +57,7 @@ def main():
         # 采样一条 rotation 轨道看是否 identity
         for ch in a["channels"][:1]:
             smp = a["samplers"][ch["sampler"]]
-            out = read_accessor(g, smp["output"])
+            out = read_accessor(g, smp["output"], P)
             # rotation quat identity = [0,0,0,1]
             nonid = sum(1 for v in out if not (abs(v[0])<1e-4 and abs(v[1])<1e-4 and abs(v[2])<1e-4 and abs(v[3]-1)<1e-3))
             print(f"     sampler0 {ch['target']['path']} out={len(out)} vals, non-identity={nonid}, first={out[0]}")

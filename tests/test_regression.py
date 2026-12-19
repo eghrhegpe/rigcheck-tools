@@ -346,8 +346,8 @@ class TestRigFamilies(unittest.TestCase):
                 "mixamorig:LeftFoot": 100, "mixamorig:RightUpLeg": 400,
                 "mixamorig:RightLeg": 300, "mixamorig:RightFoot": 100}
         v = rig_families.verdict(mass, names=names)
-        core_empty = [f for lvl, code, _, *_ in v["findings"]
-                      if code == "EMPTY_CHAIN" and lvl == "FAIL"]
+        core_empty = [row for row in v["findings"]
+                      if row[1] == "EMPTY_CHAIN" and row[0] == "FAIL"]
         self.assertEqual(core_empty, [], f"正常 Mixamo 骨架被误判：{v['findings']}")
         self.assertEqual(v["verdict"], "OK")
         own = {r["family"]: r["own_pct"] for r in v["families"]}

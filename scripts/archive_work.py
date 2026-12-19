@@ -20,7 +20,7 @@ import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
-import os, sys, json, shutil, time
+import os, sys, shutil, time
 
 ROOT = "/home/user/dev/AI-3d-model-library"
 DEST = os.path.join(ROOT, "_archive", "work-2026-12-10")
@@ -83,10 +83,10 @@ def main():
             if ext not in (".blend", ".blend1", ".glb", ".fbx", ".obj", ".png", ".jpg",
                            ".jpeg", ".exr", ".tga", ".json", ".md", ".log", ".txt", ".mtl", ".py"):
                 continue
+            p = os.path.join(dp, f)
             if ext == ".json" and any(k in f.lower() for k in ("mask", "freeze", "manifest", "snapshot")):
                 keep.append((os.path.relpath(p, ROOT), "P4_state_json", os.path.getsize(p)))
                 continue
-            p = os.path.join(dp, f)
             r = protected(p)
             if r:
                 keep.append((os.path.relpath(p, ROOT), r, os.path.getsize(p)))
