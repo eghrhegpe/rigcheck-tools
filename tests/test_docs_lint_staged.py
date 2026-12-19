@@ -109,6 +109,20 @@ class StagedOnly(unittest.TestCase):
         pr2, _ = self._staged()
         self.assertTrue(any("相对链接失效" in x and "405-new.md" in x for x in pr2), pr2)
 
+    def test_skill_md_staged_and_gate_targets(self):
+        from infrastructure.ci import precommit_paths as P
+        skill = self.tmp / ".agents" / "skills" / "demo" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("看 [坏](../../../docs/404-nope.md)。\n", encoding="utf-8")
+        _git(self.tmp, "add", str(skill.relative_to(self.tmp)))
+        self.assertIn(".agents/skills/demo/SKILL.md", docs_lint._staged_md(self.tmp))
+        pr, _ = self._staged()
+        self.assertTrue(any("相对链接失效" in x and "404-nope.md" in x for x in pr), pr)
+        for pth in ("README.md", "ACTIVE.md", "REPO_MAP.md", "llms.txt",
+                    ".agents/skills/demo/SKILL.md", "docs/001-ok.md"):
+            self.assertTrue(P._is_doc_lint_target(pth), pth)
+        self.assertFalse(P._is_doc_lint_target("notes.md"))
+
     def test_hook_gate_skips_non_docs(self):
         self.assertEqual(precommit_paths.docs_lint_gate(str(self.tmp), ["_rigcheck/run.py"]),
                          (False, ""))

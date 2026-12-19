@@ -1359,7 +1359,8 @@ def _staged_md(root: Path) -> list:
         is_root = p in _ROOT_ENTRY_ALL
         is_doc = p.endswith((".md", ".markdown")) and p.startswith("docs/") \
             and not p.startswith("docs/_archive/")
-        if (is_root or is_doc) and (root / p).is_file():
+        is_skill = p.endswith((".md", ".markdown")) and p.startswith(".agents/skills/")
+        if (is_root or is_doc or is_skill) and (root / p).is_file():
             out.append(p)
     return out
 

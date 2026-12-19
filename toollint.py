@@ -292,6 +292,11 @@ def _script_refs(here: Path):
     for p in _roots:
         if p.name == "__init__.py":
             continue
+        # 基线/豁免清单是**声明**不是引用：name_lint_baseline 的键写成 `"x.py"` 字面量，
+        # 曾被 `_mentions_of` 当成「有人引用了 x」，替 uv_diag_viz 伪造了入口。
+        # 清单只决定存量是否放行，不能反过来制造引用边（2026-12-20 prune 暴露）。
+        if p.name.endswith("_baseline.py"):
+            continue
         entry = _mentions_of(p, gate_cache)
         refs[p.stem] = entry
     gate_cache.facts_flush()
@@ -3693,14 +3698,18 @@ def prune_baselines(here: Path, write: bool = False) -> int:
     try:
         from infrastructure.lint import name_lint_baseline as nlbase
         from infrastructure.lint import toollint_rules as _tr
-        hits = _tr.check_hardcoded_asset_name(here)
-        _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
-        from collections import Counter
-        actual = Counter((f, lit) for f, _no, _n, lit in hits)
-        for f, lit in gone_h:
-            n = actual.get((f, lit), 0)
-            edits.append((here / "infrastructure" / "lint" / "name_lint_baseline.py", f, lit, n or None,
-                          f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
+        if not _tr.asset_names(here):
+            print("· name_lint_baseline 跳过：无 reports/status.json，名字表为空时"
+                  " check 返回 [] 不能当成「字面量都已消失」（否则会误删全量冻结）")
+        else:
+            hits = _tr.check_hardcoded_asset_name(here)
+            _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
+            from collections import Counter
+            actual = Counter((f, lit) for f, _no, _n, lit in hits)
+            for f, lit in gone_h:
+                n = actual.get((f, lit), 0)
+                edits.append((here / "infrastructure" / "lint" / "name_lint_baseline.py", f, lit, n or None,
+                              f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
     except Exception as e:  # noqa: BLE001
         print(f"· name_lint_baseline 跳过：{e}")
 

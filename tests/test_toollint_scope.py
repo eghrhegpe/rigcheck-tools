@@ -198,6 +198,16 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(m.called, "--tier full 必须真的执行全量 run()")
 
+    def test_baseline_declarations_do_not_fake_references(self):
+        (self.d / "run.py").write_text("# entry\n", encoding="utf-8")
+        (self.d / "infrastructure" / "lint").mkdir(parents=True)
+        (self.d / "infrastructure" / "lint" / "name_lint_baseline.py").write_text(
+            'FROZEN = {"real.py": {"ghost_tool.py": 1}}\n', encoding="utf-8")
+        (self.d / "ghost_tool.py").write_text("# orphan\n", encoding="utf-8")
+        refs = toollint._script_refs(self.d)
+        self.assertNotIn("name_lint_baseline", refs)
+        self.assertFalse(any("ghost_tool" in ms for ms in refs.values()), refs)
+
     def test_mentions_of_multiline_import_with_comment(self):
         # 2026-12-19 实测：`from anim.x import (  # noqa\n...)` 括号后注释让旧正则漏掉模块名，
         # 导致 anim_defect_protocol 被 scripts-increment 误报「新增未收编」。

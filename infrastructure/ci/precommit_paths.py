@@ -248,6 +248,15 @@ def skills_entry_gate(repo: str, cached: list) -> tuple[bool, str]:
 
 
 DOC_LINT_PATHS = ("docs/", "AGENTS.md")
+DOC_LINT_ROOT_FILES = ("AGENTS.md", "ACTIVE.md", "README.md", "REPO_MAP.md", "llms.txt")
+
+
+def _is_doc_lint_target(p: str) -> bool:
+    """docs_lint --staged 能判的现役文本（与 docs_lint._staged_md 口径对齐）。"""
+    if p in DOC_LINT_ROOT_FILES:
+        return True
+    return p.endswith((".md", ".markdown")) and (
+        p.startswith("docs/") or p.startswith(".agents/skills/"))
 
 
 def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
@@ -260,9 +269,7 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     """
     if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
         return False, ""
-    hit = [p for p in cached
-           if (p.startswith(DOC_LINT_PATHS[0]) or p == DOC_LINT_PATHS[1])
-           and p.endswith((".md", ".markdown"))]
+    hit = [p for p in cached if _is_doc_lint_target(p)]
     if not hit:
         return False, ""
     lint = os.path.join(repo, "_rigcheck", "infrastructure", "docs", "docs_lint.py")
