@@ -18,8 +18,8 @@ from datetime import datetime
 import bpy
 import numpy as np
 
-from riglib import (bind_action, clear_pose, edge_lengths, mesh_children,  # noqa: E402  （edge_lengths：探针规范实现）
-                    nla_action_map, neutralize_double_deform, pick_armature, rest_arrays, solo_action, xform)
+from riglib import (edge_lengths, mesh_children, nla_action_map,  # noqa: E402  （edge_lengths：探针规范实现）
+                    neutralize_double_deform, pick_armature, rest_arrays, xform)
 
 
 import os as _rcu_os, sys as _rcu_sys
@@ -38,6 +38,7 @@ ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩�
 # 因为 glTF 导入的骨一律 QUATERNION，读 rotation_euler 会永远读到 0。
 from mathutils import Matrix as _M  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from anim_action_eval import action_window, prepare_action  # noqa: E402  （动作绑定/帧窗单源）
 
 _ANIM_EPS = 1e-4        # matrix_basis 偏离单位矩阵的相对阈值（≈0.1mm/1m）
 
@@ -112,13 +113,11 @@ def main():
     nla_map = nla_action_map(arm)
 
     for act in acts:
-        clear_pose(arm, keep_mode=True)   # 四元数动画不能强设 XYZ，否则 rotation_quaternion 通道失效
-        in_nla, slot = solo_action(arm, act, nla_map)
+        in_nla, slot = prepare_action(arm, act, nla_map)
         if not in_nla and act.slots and slot is None and len(act.slots) > 1:
             print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
             continue
-        f0, f1 = (int(round(x)) for x in act.frame_range)
-        frames = list(range(f0, f1 + 1, step))
+        frames, f0, f1 = action_window(act, step)
         worst = (0.0, None, 0)
         # 逐边跨帧最坏增量（真值主判据）：每条边在整段动作里的最坏拉伸/压缩
         worst_edge_delta = np.zeros(sum(len(p["rest"]) for p in parts), dtype=np.float64)

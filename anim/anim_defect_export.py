@@ -43,7 +43,8 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
+from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, nla_action_map, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
+from anim_action_eval import action_window, prepare_action  # noqa: E402  （动作绑定/帧窗单源）
 from rigcheck_util import argv_after_ddash, components, edge_delta_mm, gate_mm, keep_posed_positions, repo_rel, sha256_of, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 
 # 判据版本（docs/720 freshness 口径）：与 defect_export.DEFECT_TOOL_REV 同型；缺 rev 的旧读数=unpinned
@@ -116,12 +117,8 @@ def main():
                                    lambda m: print(f"  {m}"), dominant=dom)
     print(f"SEAM_PAIRS {len(pi)}")
 
-    # 动作清单：NLA 里的 action 名 → 轨名
-    nla_map = {}
-    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-        for st in t.strips:
-            if st.action is not None:
-                nla_map[st.action.name] = t.name
+    # 动作清单：NLA 里的 action 名 → 轨名（与 anim_probe 同一实现）
+    nla_map = nla_action_map(arm)
     acts = list(bpy.data.actions)
     if a.actions:
         want = {x.strip() for x in a.actions.split(",") if x.strip()}
@@ -133,35 +130,21 @@ def main():
     action_summary = {}
 
     def bind_for_action(act):
-        """NLA 静音 + 绑定：主循环与 `--posed-frames` 二次采样共用（R38-F52，别各抄一份）。
-
-        返回 bind_action 的 slot（走 NLA 轨的分支返回 None，与旧行为一致：只对非 NLA 分支
-        判「动作 slot 不属于该骨架」）。
-        """
-        clear_pose(arm, keep_mode=True)
-        if act.name in nla_map:
-            arm.animation_data.action = None
-            for t in arm.animation_data.nla_tracks:
-                t.mute = (t.name != nla_map[act.name])
-            return None
-        for t in arm.animation_data.nla_tracks:
-            t.mute = True
-        _ad, slot = bind_action(arm, act)
-        return slot
+        """NLA 静音 + 绑定：主循环与 `--posed-frames` 二次采样共用（R38-F52，别各抄一份）。"""
+        return prepare_action(arm, act, nla_map)
 
     for act in acts:
-        in_nla = act.name in nla_map
-        slot = bind_for_action(act)
+        in_nla, slot = bind_for_action(act)
         if not in_nla and slot is None and getattr(act, "slots", None):
             print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
             continue
-        f0, f1 = (int(round(x)) for x in act.frame_range)
+        frames, f0, f1 = action_window(act, a.step)
         acc = defaultdict(float)
         cnt = defaultdict(int)
         bbox = {}
         worst = (0.0, None)
         act_frames = []
-        for f in range(f0, f1 + 1, a.step):
+        for f in frames:
             bpy.context.scene.frame_set(f)
             bpy.context.view_layer.update()
             dg = bpy.context.evaluated_depsgraph_get()

@@ -1,6 +1,7 @@
 # Generated: python infrastructure/inventory/script_inventory.py --write-catalog
 agent/agent_api.py
 agent/agent_cli.py
+anim/anim_action_eval.py
 anim/anim_check.py
 anim/anim_clip_suite.py
 anim/anim_cycle_test.py
