@@ -33,10 +33,10 @@ def main():
     big += "x = [1,2,3]\n" * 30
     write(d, "island_audit_generic.py", big)
 
-    ledger = T.ledger_purposes(os.path.join(os.path.dirname(os.path.abspath(T.__file__)),
-                                            "rigcheck_tools.py"))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(T.__file__))))
+    ledger = T.ledger_purposes(os.path.join(root, "rigcheck_tools.py"))
     assert ledger, "台账读不到"
-    shared = T.shared_stems(os.path.dirname(os.path.abspath(T.__file__)))
+    shared = T.shared_stems(root)
     got = {}
     for f in sorted(os.listdir(d)):
         rec = T.scan(os.path.join(d, f))

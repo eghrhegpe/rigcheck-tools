@@ -6158,6 +6158,15 @@
   {
    "action": "_StoreTrueAction",
    "const": true,
+   "dest": "staged",
+   "flags": [
+    "--staged"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
    "dest": "write",
    "flags": [
     "--write"
