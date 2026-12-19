@@ -128,6 +128,33 @@ class ScopeTest(unittest.TestCase):
         self.assertNotIn("anim/anim_new.py", newf, newf)
         self.assertEqual(added["anim/anim_new.py"], {11}, added)
 
+    def test_testrun_staged_selects_changed_tests_and_renames(self):
+        from infrastructure.ci import testrun
+        d = self.d
+        git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false"]
+        subprocess.run(git + ["init", "-q"], check=True)
+        (d / "anim").mkdir(); (d / "tests").mkdir()
+        (d / "anim" / "anim_x.py").write_text("x = 1\n", encoding="utf-8")
+        (d / "tests" / "test_anim_x.py").write_text("assert True\n", encoding="utf-8")
+        (d / "tests" / "test_direct.py").write_text("assert True\n", encoding="utf-8")
+        (d / "tests" / "test_extra.py").write_text("assert True\n", encoding="utf-8")
+        subprocess.run(git + ["add", "."], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        # 1) 改族目录脚本 + 直接改测试文件 + 重命名测试文件
+        (d / "anim" / "anim_x.py").write_text("x = 2\n", encoding="utf-8")
+        (d / "tests" / "test_direct.py").write_text("assert 1 == 1\n", encoding="utf-8")
+        subprocess.run(git + ["mv", "tests/test_extra.py", "tests/test_moved.py"], check=True)
+        subprocess.run(git + ["add", "-A"], check=True)
+        old_root = testrun.ROOT
+        testrun.ROOT = d
+        try:
+            got = {p.name for p in testrun.staged_tests()}
+        finally:
+            testrun.ROOT = old_root
+        self.assertIn("test_anim_x.py", got)
+        self.assertIn("test_direct.py", got)
+        self.assertIn("test_moved.py", got)
+
     def test_precommit_script_scope_covers_family_and_tests(self):
         from infrastructure.ci import precommit_paths as P
         (self.d / "anim").mkdir()

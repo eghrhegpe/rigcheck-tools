@@ -587,20 +587,32 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
 
 
 def staged_tests():
-    """staged 的 .py → 同名 test_*.py，外加三个核心判据测试。
+    """staged 的 .py → 对应测试文件，外加三个核心判据测试。
 
     提交期只跑这些：全量 296 文件要 3-4 分钟，塞进钩子只会被人 SKIP 掉。
+    2026-12-20：补两类漏选——
+      · `git mv` 的 R 状态此前被 --diff-filter=ACM 漏掉；
+      · 直接修改 `tests/test_x.py` 时 stem=test_x，旧逻辑去找 `test_test_x.py`，
+        改的测试反而不会在提交期跑。现在命中测试件本身直接入列。
     """
-    cp = run_capture(git_argv(None, "diff", "--cached", "--name-only", "--diff-filter=ACM"), cwd=ROOT)
-    stems = [Path(x).stem for x in cp.stdout.split() if x.endswith(".py")]
+    cp = run_capture(git_argv(None, "diff", "--cached", "-M", "-z", "--name-only",
+                              "--diff-filter=ACMRT"), cwd=ROOT)
+    rels = [x for x in (cp.stdout or "").split("\0") if x]
+    stems = [Path(x).stem for x in rels if x.endswith(".py")]
     out = []
+
+    def _add(q):
+        if q.exists() and q not in out:
+            out.append(q)
 
     def _pick(name):
         for d in (ROOT, ROOT / "tests"):
-            q = d / name
-            if q.exists() and q not in out:
-                out.append(q)
-                return
+            _add(d / name)
+
+    for rel in rels:
+        nm = Path(rel).name
+        if nm.endswith(".py") and (nm.startswith("test_") or nm.endswith("_test.py")):
+            _add(ROOT / rel)
     for st in stems:
         _pick(f"test_{st}.py")
         _pick(f"{st}_test.py")
