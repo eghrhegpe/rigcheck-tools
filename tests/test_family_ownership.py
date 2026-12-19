@@ -73,6 +73,12 @@ MOVED = {
     "tripo_move_to_sym": "tripo/tripo_move_to_sym.py",
     "tripo_pipeline": "tripo/tripo_pipeline.py",
     "tripo_stageb": "tripo/tripo_stageb.py",
+    "eye_diag": "eye/eye_diag.py",
+    "eye_diag_core": "eye/eye_diag_core.py",
+    "eye_diag_cover": "eye/eye_diag_cover.py",
+    "eye_diag_draw": "eye/eye_diag_draw.py",
+    "eye_island_probe": "eye/eye_island_probe.py",
+    "eye_ruler": "eye/eye_ruler.py",
 }
 
 
@@ -94,7 +100,8 @@ def t_moved_ledger_entries_resolve():
                  "vrm_patch", "asset_contract", "asset_index", "asset_profile",
                  "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist", "viewer_serve",
                  "cloth_bake", "cloth_bake_cluster", "cloth_bake_layers", "cloth_bake_ssd", "cloth_sim",
-                 "tripo_finale"):
+                 "tripo_finale",
+                 "eye_island_probe", "eyediag", "eyediag_cover", "eyediag_draw", "eye_ruler"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]
@@ -105,7 +112,7 @@ def t_moved_ledger_entries_resolve():
 
 def t_renamed_family_files_have_no_root_leftovers():
     """改名迁入族目录的旧根级名不得再在根复活：calib_pen→pen/pen_calib、sect_grid→section/section_grid。"""
-    for old in ("calib_pen.py", "sect_grid.py"):
+    for old in ("calib_pen.py", "sect_grid.py", "eyediag.py", "eyediag_core.py", "eyediag_cover.py", "eyediag_draw.py"):
         assert not (ROOT / old).exists(), f"根级旧名残留：{old}"
     assert registry.find_script(ROOT, "pen_calib.py").resolve() == (ROOT / "pen/pen_calib.py").resolve()
     assert registry.find_script(ROOT, "section_grid.py").resolve() == (ROOT / "section/section_grid.py").resolve()

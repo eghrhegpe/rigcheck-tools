@@ -11,6 +11,9 @@
   - 开场景、取 evaluated 顶点、渲图一律留在 eyediag.py（Blender 侧）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 # 判据阈值：改这里 = 改口径，必须同步 docs/842 与 test_eyediag_core.py 的注入矩阵。
 MIN_MOVE_PX = 0.5          # 骨旋转位移低于此 = 骨没在驱动

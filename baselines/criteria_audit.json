@@ -34,10 +34,10 @@
   "edge_diff.py": [
    195
   ],
-  "eye_island_probe.py": [
+  "eye/eye_island_probe.py": [
    201
   ],
-  "eye_ruler.py": [
+  "eye/eye_ruler.py": [
    166
   ],
   "finger_count.py": [
