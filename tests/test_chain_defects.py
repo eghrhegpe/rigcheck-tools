@@ -1,0 +1,322 @@
+# -*- coding: utf-8 -*-
+"""test_chain_defects.py — Chain 缺陷注入测试集（纯 Python，不跑 Blender）。
+
+把锐评里已复现/已记录的事故固化成可执行反例，按全仓六条工程契约分组：
+  Evidence   零样本不得判 PASS（零权重 / 有效顶点 0 / 无有效边）
+  Space      坐标空间显式声明（网格世界→骨架局部；对象位移不串）
+  Scope      覆盖范围显式（任意 .NNN 段、父链拓扑排序、未知侧不放过）
+  Mutation   修改前判据可依赖可达性（中间零权重骨不删、环不炸）
+  Execution  显式失败退出（无骨架抛 RuntimeError，由 main 转 rc 2）
+  Regression 已记录事故（.003 截断、1e-6 假绿、分叉串联）各自有反例
+"""
+import sys
+import types
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+if "bpy" not in sys.modules:
+    sys.modules["bpy"] = types.ModuleType("bpy")
+if "mathutils" not in sys.modules:
+    _mu = types.ModuleType("mathutils")
+
+    class _Vec(tuple):
+        def __new__(cls, x=(0.0, 0.0, 0.0)):
+            return tuple.__new__(cls, x)
+
+    _mu.Vector = _Vec
+    sys.modules["mathutils"] = _mu
+
+from chain import resolve, full_chain, coverage, chain_verdict  # noqa: E402
+from chain import chain_common as CC  # noqa: E402
+from chain import chain_gate as G  # noqa: E402
+from chain import chain_prune as P  # noqa: E402
+from chain import chain_scan as S  # noqa: E402
+from chain import chain_cov as V  # noqa: E402
+
+
+class _M4:
+    """最小 4×4 矩阵替身：支持 np.array()、.inverted()、@。"""
+
+    def __init__(self, m):
+        self.m = np.array(m, dtype=np.float64)
+
+    def inverted(self):
+        return _M4(np.linalg.inv(self.m))
+
+    def __matmul__(self, other):
+        om = other.m if isinstance(other, _M4) else np.array(other, dtype=np.float64)
+        return _M4(self.m @ om)
+
+    def __array__(self, dtype=None):
+        return self.m
+
+
+def _T(x=0.0, y=0.0, z=0.0):
+    M = np.eye(4)
+    M[:3, 3] = (x, y, z)
+    return _M4(M)
+
+
+class _Verts:
+    def __init__(self, co):
+        self.co = np.asarray(co, dtype=np.float64).reshape(-1, 3)
+
+    def __len__(self):
+        return len(self.co)
+
+    def foreach_get(self, key, out):
+        assert key == "co"
+        out[:] = self.co.reshape(-1)
+
+
+class _Mesh:
+    def __init__(self, co):
+        self.vertices = _Verts(co)
+
+
+class _Ob:
+    def __init__(self, name, co=(0.0, 0.0, 0.0), loc=(0.0, 0.0, 0.0)):
+        self.name = name
+        self.type = "MESH"
+        self.data = _Mesh(co)
+        self.matrix_world = _T(*loc)
+        self.modifiers = []
+
+
+class _Bone:
+    def __init__(self, name, parent=None, head=(0, 0, 0), tail=(0, 0, 1)):
+        self.name = name
+        self.parent = parent
+        self.head_local = np.array(head, dtype=np.float64)
+        self.tail_local = np.array(tail, dtype=np.float64)
+
+
+class _Bones:
+    def __init__(self, bones):
+        self._d = {b.name: b for b in bones}
+
+    def __iter__(self):
+        return iter(self._d.values())
+
+    def keys(self):
+        return self._d.keys()
+
+    def __getitem__(self, k):
+        return self._d[k]
+
+    def get(self, k):
+        return self._d.get(k)
+
+
+class _ArmData:
+    def __init__(self, bones):
+        self.bones = _Bones(bones)
+
+
+class _Arm:
+    def __init__(self, bones, loc=(0.0, 0.0, 0.0)):
+        self.name = "Rig"
+        self.type = "ARMATURE"
+        self.data = _ArmData(bones)
+        self.matrix_world = _T(*loc)
+
+
+class TestEvidenceContract(unittest.TestCase):
+    def test_zero_effective_edges_gives_no_row(self):
+        # 只有 <2mm 极小边：gate 的 _rows 必须返回 None（旧版空集合直接算 0 并 PASS）
+        P3 = np.array([[0.0, 0.0, 0.0], [0.0005, 0.0, 0.0], [0.0, 0.0005, 0.0]])
+        E = np.array([[0, 1], [1, 2], [2, 0]])
+        base = np.linalg.norm(P3[E[:, 0]] - P3[E[:, 1]], axis=1)
+        self.assertIsNone(G._rows({"m": P3}, {"m": E}, {"m": base}, {"m": P3}, "m"))
+
+    def test_tiny_weight_is_absent(self):
+        geo = {"DEF-shin.L": (100.0, 0.0)}
+        cov = coverage(resolve("shin", "L", geo, {"DEF-shin.L": 0}), np.array([[1e-6]]))
+        self.assertEqual(chain_verdict(cov)[0], "CHAIN_ABSENT")
+
+    def test_share_raw_threshold_not_rounded(self):
+        # 5/100.7 = 0.04965：展示 round 成 0.05，但判定必须用原值 → CHAIN_BROKEN
+        geo = {"DEF-shin.L": (100.0, 0.0), "DEF-shin.L.001": (0.0, -100.0)}
+        W = np.zeros((110, 2))
+        W[:10, 0] = 0.5
+        W[10:, 1] = 0.957
+        cov = coverage(resolve("shin", "L", geo, {"DEF-shin.L": 0, "DEF-shin.L.001": 1}), W)
+        self.assertEqual(cov[0]["share"], 0.05)
+        self.assertLess(cov[0]["share_raw"], 0.05)
+        self.assertEqual(chain_verdict(cov)[0], "CHAIN_BROKEN")
+
+
+class TestSpaceContract(unittest.TestCase):
+    def test_mesh_coords_world_and_armature_local(self):
+        ob = _Ob("m", co=[(1.0, 2.0, 3.0)], loc=(0.5, 0.0, 0.0))
+        arm = _Arm([], loc=(0.2, 0.0, 0.0))
+        gw = CC.mesh_coords_world(ob)
+        np.testing.assert_allclose(gw, [[1.5, 2.0, 3.0]])
+        gl = CC.mesh_coords_in_space(ob, arm)
+        np.testing.assert_allclose(gl, [[1.3, 2.0, 3.0]])
+        self.assertIs(CC.armature_of_mesh(ob), None)
+
+    def test_mesh_coords_in_space_object_rotation_invariant(self):
+        # 网格对象与骨架同样旋转 90° 时，骨架局部坐标应与未旋转一致（隐式假设会失真）
+        rot = np.array([[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=float)
+        ob = _Ob("m", co=[(1.0, 0.0, 0.0)], loc=(0.0, 0.0, 0.0))
+        ob.matrix_world = _M4(rot)
+        arm = _Arm([], loc=(0.0, 0.0, 0.0))
+        arm.matrix_world = _M4(rot)
+        gl = CC.mesh_coords_in_space(ob, arm)
+        np.testing.assert_allclose(gl, [[1.0, 0.0, 0.0]], atol=1e-9)
+
+
+class TestScopeContract(unittest.TestCase):
+    def test_parent_topology_orders_inverted_chain(self):
+        # 倒置骨骼：子段 z 更高，按 z 排序会把子段排到父段前面；给父表后必须父在前
+        geo = {"DEF-shin.L": (0.0, 100.0), "DEF-shin.L.001": (100.0, 150.0)}
+        groups = {"DEF-shin.L": 0, "DEF-shin.L.001": 1}
+        self.assertEqual([s["name"] for s in resolve("shin", "L", geo, groups)],
+                         ["DEF-shin.L.001", "DEF-shin.L"])
+        pm = {"DEF-shin.L": "", "DEF-shin.L.001": "DEF-shin.L"}
+        self.assertEqual([s["name"] for s in resolve("shin", "L", geo, groups, parent_of=pm)],
+                         ["DEF-shin.L", "DEF-shin.L.001"])
+
+    def test_full_chain_parent_order_horizontal_leg(self):
+        # 水平腿：四段 z 全相同，只有父表能排出 thigh→shin→foot→toe
+        geo = {"DEF-thigh.L": (0, 0), "DEF-shin.L": (0, 0),
+               "DEF-foot.L": (0, 0), "DEF-toe.L": (0, 0)}
+        pm = {"DEF-thigh.L": "", "DEF-shin.L": "DEF-thigh.L",
+              "DEF-foot.L": "DEF-shin.L", "DEF-toe.L": "DEF-foot.L"}
+        segs = full_chain("L", geo, {n: i for i, n in enumerate(geo)}, parent_of=pm)
+        self.assertEqual([s["name"] for s in segs],
+                         ["DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-toe.L"])
+
+    def test_weight_matrix_multi_unions_split_meshes(self):
+        class _G:
+            def __init__(self, i, n):
+                self.index, self.name = i, n
+
+        class _GE:
+            def __init__(self, g, w):
+                self.group, self.weight = g, w
+
+        class _WV:
+            def __init__(self, i, gs):
+                self.index, self.groups = i, gs
+
+        class _WO:
+            def __init__(self, name, groups, verts):
+                self.name = name
+                self.vertex_groups = [_G(i, n) for i, n in enumerate(groups)]
+                self.data = type("D", (), {"vertices": verts})()
+
+        a = _WO("a", ["DEF-thigh.L"], [_WV(0, [_GE(0, 1.0)])])
+        b = _WO("b", ["DEF-shin.L"], [_WV(0, [_GE(0, 0.5)])])
+        order, W = CC.weight_matrix_multi([a, b])
+        self.assertEqual(order, ["DEF-thigh.L", "DEF-shin.L"])
+        np.testing.assert_allclose(W, [[1.0, 0.0], [0.0, 0.5]])
+
+    def test_leg_segments_include_any_suffix_in_parent_order(self):
+        thigh = _Bone("DEF-shin.L", None, (0, 0, 0), (0, 0, 1))
+        s1 = _Bone("DEF-shin.L.001", thigh, (0, 0, 1), (0, 0, 2))
+        s4 = _Bone("DEF-shin.L.004", s1, (0, 0, 2), (0, 0, 3))
+        arm = _Arm([thigh, s1, s4])
+        segs = CC.leg_segments(arm, "L", world=False)
+        self.assertEqual([n for n, _h, _t in segs],
+                         ["DEF-shin.L", "DEF-shin.L.001", "DEF-shin.L.004"])
+        # 世界空间：骨架对象整体位移 +10m 后，段头随之平移（不混用局部/世界）
+        arm_w = _Arm([thigh, s1, s4], loc=(10.0, 0.0, 0.0))
+        segs_w = CC.leg_segments(arm_w, "L", world=True)
+        np.testing.assert_allclose(segs_w[0][1], [10.0, 0.0, 0.0])
+
+
+class TestMutationContract(unittest.TestCase):
+    def test_live_closure_keeps_zero_weight_ancestors(self):
+        names = ["h01_1", "h01_2", "h01_3"]
+        par = {"h01_1": "", "h01_2": "h01_1", "h01_3": "h01_2"}
+        self.assertEqual(CC.live_closure(names, par, {"h01_3"}), {"h01_1", "h01_2", "h01_3"})
+        self.assertEqual(P.select_dead(names, par, {"h01_3"}, set()), [])
+
+    def test_live_closure_cycle_safe(self):
+        names = ["a", "b", "h01_1"]
+        par = {"a": "b", "b": "a", "h01_1": "a"}
+        self.assertEqual(CC.live_closure(names, par, {"h01_1"}), {"a", "b", "h01_1"})
+        self.assertEqual(CC.ancestors("h01_1", par), ["a", "b"])
+
+    def test_protected_descendant_protects_ancestor(self):
+        names = ["h02_1", "h02_2", "G06"]
+        par = {"h02_1": "", "h02_2": "h02_1", "G06": "h02_2"}
+        # G06 非模式骨（有引用）→ 活；其祖先 h02_1/h02_2 也必须保留
+        self.assertEqual(P.select_dead(names, par, set(), set()), [])
+        # 但若 h02 分支下无任何活锚点 → 仍可删
+        names2 = ["h02_1", "h02_2"]
+        par2 = {"h02_1": "", "h02_2": "h02_1"}
+        self.assertEqual(P.select_dead(names2, par2, set(), set()), ["h02_1", "h02_2"])
+
+
+class TestExecutionContract(unittest.TestCase):
+    def test_scan_without_armature_raises(self):
+        ob = _Ob("body", co=[(0, 0, 0)])
+        with self.assertRaises(RuntimeError) as cm:
+            S.scan(ob=ob)
+        self.assertIn("CHAINSCAN-NO-ARM", str(cm.exception))
+
+    def test_cov_without_armature_raises(self):
+        ob = _Ob("body", co=[(0, 0, 0)])
+        with self.assertRaises(RuntimeError) as cm:
+            V.analyze(ob=ob)
+        self.assertIn("CHAINCOV-NO-ARM", str(cm.exception))
+
+    def test_gate_applied_strength_readback(self):
+        class _Q:
+            def __init__(self, w):
+                self.w = w
+
+        class _E:
+            pass
+
+        class _PB:
+            rotation_mode = "QUATERNION"
+
+            def __init__(self, w):
+                self.rotation_quaternion = _Q(w)
+
+        class _Pose:
+            bones = {"a": _PB(np.cos(np.radians(5.0))), "b": _PB(np.cos(np.radians(10.0)))}
+
+        class _A:
+            pose = _Pose()
+
+        got = G._applied_strength_deg(_A(), ["a", "b", "missing"])
+        self.assertAlmostEqual(got, 30.0, places=2)
+
+
+class TestRegressionContract(unittest.TestCase):
+    def test_incident_004_suffix_truncation(self):
+        geo = {"DEF-shin.L": (100.0, 0.0), "DEF-shin.L.004": (0.0, -100.0)}
+        W = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 0.0]])
+        cov = coverage(resolve("shin", "L", geo, {"DEF-shin.L": 0, "DEF-shin.L.004": 1}), W)
+        self.assertIn("DEF-shin.L.004", [r["name"] for r in cov])
+        v, why = chain_verdict(cov)
+        self.assertEqual(v, "CHAIN_BROKEN")
+        self.assertIn("DEF-shin.L.004", why)
+
+    def test_incident_fork_serial_detected(self):
+        want = {"G03": "", "G04": "G03", "G05": "G03"}
+        serial = {"G03": {"G04", "G05"}, "G04": {"G05"}, "G05": set()}
+        miss, extra = CC.response_mismatches(serial, want, ["G03", "G04", "G05"])
+        self.assertEqual(miss, [])
+        self.assertEqual(extra, [("G04", "G05")])
+        self.assertEqual(CC.sibling_leaks(serial, ("G04", "G05")), [("G04", "G05")])
+
+    def test_incident_constraint_crosstalk_detected(self):
+        # 参照拓扑 G03→{G04,G05}；实际扰动 G05 却带动 G04（约束串扰）→ 必须报 extra
+        want = {"G03": "", "G04": "G03", "G05": "G03"}
+        crosstalk = {"G03": {"G04", "G05"}, "G04": set(), "G05": {"G04"}}
+        _miss, extra = CC.response_mismatches(crosstalk, want, ["G03", "G04", "G05"])
+        self.assertEqual(extra, [("G05", "G04")])
+
+
+if __name__ == "__main__":
+    unittest.main()

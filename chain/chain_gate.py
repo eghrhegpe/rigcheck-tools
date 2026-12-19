@@ -18,7 +18,9 @@
 锐评整改（2026-12-19）P0/P1：
   1) 缺失骨骼不再让测试强度缩水：总角按**实际存在**的骨均摊，并回读 pose 验证实际施加角度；
      请求骨缺失/无骨可摆/强度对不上 → FAIL COVERAGE/POSE（不再按原标签 PASS）。
-  2) 有效样本门禁：没有任何有效边 → FAIL NO_EVIDENCE（旧版空 cls_rows 直接 PASS）。
+  2) 有效样本门禁：没有任何有效边 → FAIL NO_EVIDENCE（旧版空 cls_rows 直接 PASS）；
+     逐类覆盖显式报告 classes_present/classes_measured/empty_classes，有网格却没测出有效边的类
+     同样计入 NO_EVIDENCE（零样本不得判 PASS，Scope Contract）。
   3) 失败退出码：任一姿态 FAIL → 返回 2（旧版 main() 只写 JSON 永远 rc 0）。
   4) 固定 /tmp/chain_gate_rest.glb 换每次运行独立临时目录（并发互不覆盖），结束即清理。
   5) 切缝检测升级：真实边界顶点 + 邻域格子哈希跨件配对（不再 1e-4 量化桶漏配），
@@ -299,6 +301,7 @@ def main():
     groups = {}
     for m in meshes:
         groups.setdefault(ps.klass(m.name), []).append(m.name)
+    classes_present = sorted(groups)
 
     # 跨件边界贴合点（拆件切缝）：真实边界 + 邻域格子配对；静息基线一并记录
     names_all = [m.name for m in meshes]
@@ -346,7 +349,7 @@ def main():
                         r.update({"total_deg": total * sgn, "deg_each": round(each, 1),
                                   "class": ps.klass(m.name)})
                         part_rows.append(r)
-            cls_rows = []
+            cls_rows, measured = [], []
             for cls, names in groups.items():
                 r = _rows({n: rest[n] for n in names}, {n: edges[n] for n in names},
                           {n: base[n] for n in names}, {n: cur[n] for n in names}, "*union*")
@@ -356,12 +359,16 @@ def main():
                               "missing_bones": missing, "deg_each": round(each, 1),
                               "applied_total_deg": round(actual_deg, 2)})
                     cls_rows.append(r)
+                    measured.append(cls)
+            empty_classes = [c for c in classes_present if c not in measured]
             sm = _seam(np.concatenate([cur[n] for n in names_all]))
             bad = [r for r in cls_rows if r["p999"] > o["limit"]]
             seam_bad = bool(seam_setup) and seam_is_bad(sm, o["seam_mm"])
             reasons = []
             if not cls_rows:
                 reasons.append("NO_EVIDENCE")
+            elif empty_classes:
+                reasons.append("NO_EVIDENCE(" + ",".join(empty_classes) + ")")
             if missing or not applied:
                 reasons.append("COVERAGE")
             elif not pose_ok:
@@ -377,12 +384,17 @@ def main():
             for r in cls_rows:
                 r.update(sm); r["verdict"] = verdict
                 r["pose_ok"] = pose_ok
+                r["classes_present"] = classes_present
+                r["classes_measured"] = sorted(measured)
+                r["empty_classes"] = empty_classes
                 rows.append(r)
             w = max(cls_rows, key=lambda r: r["p999"]) if cls_rows else {"p999": 0, "els": 0,
                                                                         "abs_p999_mm": 0,
                                                                         "abs_max_mm": 0,
                                                                         "max_disp_mm": 0,
                                                                         "spike_rate": 0}
+            if empty_classes and cls_rows:
+                print("CHAIN WARN 未测出有效边的类：%s（计入 NO_EVIDENCE）" % ",".join(empty_classes))
             print("CHAIN %-5s %5.1f° / %d/%d 节，每节 %+.1f°（实测 %.1f°） p999 %.2f（%s）ELS %.3f  "
                   "abs %.1fmm  max %.1fmm  disp %.1fmm  spike %.2f%%%s"
                   % (verdict, total * sgn, len(applied), len(requested), each, actual_deg,
@@ -408,7 +420,8 @@ def main():
     out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
     data = {"asset": o["asset"], "mode": o["mode"], "joints": o["joints"],
             "influences": o["influences"], "rows": rows, "glb": glb_rep,
-            "seam_status": seam_status, "parts": part_rows, "limit": o["limit"]}
+            "classes_present": classes_present, "seam_status": seam_status,
+            "parts": part_rows, "limit": o["limit"]}
     write_json(out, data, indent=1)
     print("CHAIN -> %s" % out)
     return 2 if any_fail else 0

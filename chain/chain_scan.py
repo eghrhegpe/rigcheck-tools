@@ -15,21 +15,35 @@ from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
 
 def scan(ob=None, arm=None):
-    """返回 CHAINSCAN 结构；找不到蒙皮网格/骨架时抛 SystemExit（显式失败，不静默空成功）。"""
-    ob = ob or pick_largest_skinned_mesh()
-    if arm is None:
-        mods = [m for m in ob.modifiers if m.type == 'ARMATURE' and m.object is not None]
-        if not mods:
-            raise SystemExit("CHAINSCAN-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % ob.name)
-        arm = mods[0].object
-    order, W = CC.weight_matrix_of(ob)
+    """返回 CHAINSCAN 结构；找不到蒙皮网格/骨架时抛 RuntimeError（显式失败，不静默空成功）。
+
+    ob=None 时汇总绑定到同一骨架的**全部网格**（拆分件资产只看最大单件会漏掉大部分覆盖）；
+    显式传 ob 则只测该件。"""
+    if ob is None:
+        seed = pick_largest_skinned_mesh()
+        if seed is None:
+            raise RuntimeError("CHAINSCAN-NO-MESH 场景里没有蒙皮网格")
+        if arm is None:
+            arm = CC.armature_of_mesh(seed)
+            if arm is None:
+                raise RuntimeError("CHAINSCAN-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % seed.name)
+        meshes = CC.bound_meshes(arm) or [seed]
+    else:
+        if arm is None:
+            arm = CC.armature_of_mesh(ob)
+            if arm is None:
+                raise RuntimeError("CHAINSCAN-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % ob.name)
+        meshes = [ob]
+    order, W = CC.weight_matrix_multi(meshes)
     groups = {n: j for j, n in enumerate(order)}       # 列号 = weight_matrix 的列序
     bone_geo = CC.bone_geo_mm(arm)
-    out = {"file": bpy.data.filepath.split("/")[-1], "sides": {}}
+    pm = CC.parent_map(arm.data.bones)
+    out = {"file": bpy.data.filepath.split("/")[-1], "mesh": seed.name if ob is None else ob.name,
+           "meshes": [m.name for m in meshes], "sides": {}}
     for side in ("L", "R"):
         res = {}
         for kind in CH.KINDS_ORDER:
-            segs = CH.resolve(kind, side, bone_geo, groups)
+            segs = CH.resolve(kind, side, bone_geo, groups, parent_of=pm)
             cov = CH.coverage(segs, W)
             v, why = CH.chain_verdict(cov)
             res[kind] = {"verdict": v, "why": why,
@@ -43,7 +57,11 @@ def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if a:                      # 显式路径优先：已打开别的文件时也必须切过去，不静默沿用
         bpy.ops.wm.open_mainfile(filepath=a[0])
-    out = scan()
+    try:
+        out = scan()
+    except RuntimeError as e:
+        print("CHAINSCAN FAIL｜%s" % e)
+        return 2
     print("CHAINSCAN " + json.dumps(out, ensure_ascii=False))
     bad = [k for s in out["sides"].values() for k, r in s.items()
            if r["verdict"] in ("CHAIN_BROKEN", "CHAIN_ABSENT", "CHAIN_UNBALANCED")]

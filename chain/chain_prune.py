@@ -22,8 +22,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import os  # noqa: E402
 import re  # noqa: E402
 import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 import bpy  # noqa: E402
+from chain import chain_common as CC  # noqa: E402
 
 PAT = re.compile(r"^h\d+_\d+$")
 _FBONE = re.compile(r'pose\.bones\["([^"]+)"\]')
@@ -35,34 +37,15 @@ def select_dead(bone_names, parent_of, weighted, protected):
     bone_names: 骨架全部骨名；parent_of: {骨名: 父骨名}；
     weighted: set(有直接蒙皮权重 > 阈值的骨)；protected: set(约束/动画/外部引用骨)。
     """
-    live, stack = set(), []
-    for n in bone_names:
-        if n in weighted or n in protected or not PAT.match(n):
-            stack.append(n)
-    while stack:
-        n = stack.pop()
-        if n in live:
-            continue
-        live.add(n)
-        p = parent_of.get(n)
-        if p and p in bone_names and p not in live:
-            stack.append(p)
+    anchors = [n for n in bone_names
+               if n in weighted or n in protected or not PAT.match(n)]
+    live = CC.live_closure(bone_names, parent_of, anchors)   # 依赖图反向可达闭包（公共实现）
     return [n for n in bone_names if PAT.match(n) and n not in live]
-
-
-def _bound_meshes(arm):
-    out = []
-    for ob in bpy.data.objects:
-        if ob.type != "MESH" or not ob.vertex_groups:
-            continue
-        if ob.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in ob.modifiers):
-            out.append(ob)
-    return out
 
 
 def _weighted(arm, min_w):
     sums = {}
-    for ob in _bound_meshes(arm):
+    for ob in CC.bound_meshes(arm, need_groups=True):
         gi = {g.index: g.name for g in ob.vertex_groups}
         for v in ob.data.vertices:
             for g in v.groups:
@@ -121,7 +104,7 @@ def _protected(arm, tags_text):
 
 def prune_armature(arm, min_w, tags_text, dry_run):
     bone_names = [b.name for b in arm.data.bones]
-    parent_of = {b.name: (b.parent.name if b.parent else "") for b in arm.data.bones}
+    parent_of = CC.parent_map(arm.data.bones)
     weighted, sums = _weighted(arm, min_w)
     protected = _protected(arm, tags_text)
     dead = select_dead(bone_names, parent_of, weighted, protected)
@@ -172,7 +155,7 @@ def main(argv):
     if not dst and not dry_run:
         print("PRUNE-USAGE 需要输出路径 <out.blend>，或显式 --dry-run")
         return 2
-    tags_text = open(tags_path, encoding="utf-8").read() if tags_path else ""
+    tags_text = Path(tags_path).read_text(encoding="utf-8") if tags_path else ""
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not arms:
         print("PRUNE-NO-ARM 场景里没有 ARMATURE")

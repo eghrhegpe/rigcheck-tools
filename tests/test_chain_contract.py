@@ -271,20 +271,12 @@ class TestGateContract(unittest.TestCase):
 
 
 class TestBonesHelpers(unittest.TestCase):
-    def test_seg_d(self):
-        class V:
-            def __init__(self, x, y, z):
-                self.t = (x, y, z)
-            def __sub__(self, o): return V(*(a - b for a, b in zip(self.t, o.t)))
-            def __add__(self, o): return V(*(a + b for a, b in zip(self.t, o.t)))
-            @property
-            def length(self): return sum(x * x for x in self.t) ** 0.5
-            @property
-            def length_squared(self): return sum(x * x for x in self.t)
-            def dot(self, o): return sum(a * b for a, b in zip(self.t, o.t))
-            def __mul__(self, k): return V(*(x * k for x in self.t))
-        d = B._seg_d(V(0.5, 1.0, 0.0), V(0, 0, 0), V(1, 0, 0))
-        self.assertAlmostEqual(d, 1.0)
+    def test_seg_d_unified_to_common(self):
+        # _seg_d 已收编到 chain_common.point_seg_dist → core.geom.seg_dist，不再自带副本
+        self.assertFalse(hasattr(B, "_seg_d"))
+        d = CC.point_seg_dist(np.array([0.5, 1.0, 0.0]), np.array([0.0, 0.0, 0.0]),
+                              np.array([1.0, 0.0, 0.0]))
+        self.assertAlmostEqual(float(d), 1.0)
 
     def test_main_refuses_overwrite_before_touching_ref(self):
         # 输出与输入同一路径：必须在 import pmx 之前就拒绝

@@ -37,12 +37,23 @@ def discover_seg_names(kind, side, names):
     return got
 
 
-def descendants(root, parent_of):
-    """依赖图查询：root 的全部后代（不含自身）。parent_of = {骨名: 父骨名}。"""
+def parent_map(bones):
+    """{骨名: 父骨名}；bones 可为 arm.data.bones 或任意带 .name/.parent 的骨列表。"""
+    return {b.name: (b.parent.name if b.parent else "") for b in bones}
+
+
+def children_map(parent_of):
+    """{父骨: [直接子骨]}（依赖图父子边的正向索引）。"""
     children = {}
     for n, p in parent_of.items():
         if p:
             children.setdefault(p, []).append(n)
+    return children
+
+
+def descendants(root, parent_of):
+    """依赖图查询：root 的全部后代（不含自身）。parent_of = {骨名: 父骨名}。"""
+    children = children_map(parent_of)
     out, seen, stack = [], set(), list(children.get(root, ()))
     while stack:
         n = stack.pop()
@@ -52,6 +63,51 @@ def descendants(root, parent_of):
         out.append(n)
         stack.extend(children.get(n, ()))
     return out
+
+
+def ancestors(name, parent_of):
+    """依赖图查询：name 的祖先链（父→根，不含自身；防环）。"""
+    out, seen = [], {name}
+    cur = parent_of.get(name, "")
+    while cur and cur not in seen:
+        seen.add(cur)
+        out.append(cur)
+        cur = parent_of.get(cur, "")
+    return out
+
+
+def live_closure(bone_names, parent_of, anchors):
+    """依赖可达性闭包：anchors ∪ 其全部祖先（只沿 parent_of 反向标活，防环）。"""
+    names = set(bone_names)
+    live, stack = set(), [n for n in anchors if n in names]
+    while stack:
+        n = stack.pop()
+        if n in live:
+            continue
+        live.add(n)
+        p = parent_of.get(n)
+        if p and p in names and p not in live:
+            stack.append(p)
+    return live
+
+
+def bone_depth(name, parent_of):
+    """骨在父链里的深度（根=0；防环；不在 parent_of 的父视为根）。"""
+    d, seen, cur = 0, {name}, parent_of.get(name, "")
+    while cur and cur not in seen and cur in parent_of:
+        seen.add(cur)
+        d += 1
+        cur = parent_of.get(cur, "")
+    return d
+
+
+def order_segments(segs, parent_of=None):
+    """按骨链顺序排段：给了父表就沿真实父子拓扑（弯曲/倒置/水平骨也能排对），
+    否则退回按 z 高度（旧口径，兼容无父表的纯函数调用）。"""
+    if not parent_of:
+        return sorted(segs, key=lambda s: (-s["top"], seg_suffix_num(s["name"])))
+    return sorted(segs, key=lambda s: (bone_depth(s["name"], parent_of),
+                                       -s["top"], seg_suffix_num(s["name"])))
 
 
 def response_mismatches(resp, want_parent, names):
@@ -88,10 +144,65 @@ def weight_matrix_of(ob):
     return weight_matrix(ob.data, gi)
 
 
+def bound_meshes(arm, need_groups=False):
+    """绑定到 arm 的全部网格（Armature 修改器指向它，或 parent==它）；need_groups=True 只取有顶点组的。"""
+    import bpy
+    out = []
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or not len(ob.data.vertices):
+            continue
+        if need_groups and not ob.vertex_groups:
+            continue
+        if ob.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in ob.modifiers):
+            out.append(ob)
+    return out
+
+
+def weight_matrix_multi(meshes):
+    """多网格汇总权重矩阵 (order, W)：列=各网格顶点组名的并集（首现序），行按 meshes 顺序拼接。
+
+    拆分件资产（每个小件一份顶点组）只看单件会漏掉大部分覆盖；这里一次读全，仍复用
+    weight_matrix_of（core.weight.weight_matrix）这一份实现。"""
+    names, col_of, mats = [], {}, []
+    total = 0
+    for ob in meshes:
+        order, W = weight_matrix_of(ob)
+        for n in order:
+            if n not in col_of:
+                col_of[n] = len(names)
+                names.append(n)
+        mats.append((order, W))
+        total += W.shape[0]
+    Wc = np.zeros((total, len(names)), dtype=np.float64)
+    r = 0
+    for order, W in mats:
+        if W.shape[1]:
+            Wc[r:r + W.shape[0], [col_of[n] for n in order]] = W
+        r += W.shape[0]
+    return names, Wc
+
+
 def point_seg_dist(P, a, b):
     """点到骨段距离（转发 core.geom.seg_dist，全仓唯一实现；P 为 N×3 或单点）。"""
     from core.geom import seg_dist
     return seg_dist(P, a, b)
+
+
+def mesh_coords_local(ob):
+    """网格顶点在其**自身局部空间**的坐标（N×3 float64）。"""
+    me = ob.data
+    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+    me.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3)
+
+
+def _apply(M, co):
+    return co @ M[:3, :3].T + M[:3, 3]
+
+
+def mesh_coords_world(ob):
+    """网格顶点世界坐标（N×3 float64）：局部坐标经 ob.matrix_world。"""
+    return _apply(np.array(ob.matrix_world, dtype=np.float64), mesh_coords_local(ob))
 
 
 def mesh_coords_in_space(ob, arm):
@@ -100,12 +211,47 @@ def mesh_coords_in_space(ob, arm):
     Space Contract：骨骼 head_local/tail_local 在骨架局部空间，网格 v.co 在网格局部空间，
     两者只在各自 object 变换一致时才碰巧可比较——这里做显式转换，不做隐式假设。
     """
-    me = ob.data
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
     M = np.array(arm.matrix_world.inverted() @ ob.matrix_world, dtype=np.float64)
-    return co @ M[:3, :3].T + M[:3, 3]
+    return _apply(M, mesh_coords_local(ob))
+
+
+def armature_of_mesh(ob):
+    """网格绑定的第一个 Armature 修改器所指骨架；没有返回 None。"""
+    for m in ob.modifiers:
+        if m.type == "ARMATURE" and m.object is not None:
+            return m.object
+    return None
+
+
+def largest_armature():
+    """场景里骨数最多的 ARMATURE 对象；没有返回 None（多骨架资产统一选择口径）。"""
+    import bpy
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    return max(arms, key=lambda a: len(a.data.bones)) if arms else None
+
+
+def leg_segments(arm, side, world=True):
+    """该侧腿链（thigh→shin→foot→toe，任意 .NNN）骨段：[(name, head, tail)]（numpy float64）。
+
+    world=True 给世界空间（网格世界坐标比较用）；False 给骨架局部空间。
+    """
+    M = np.array(arm.matrix_world, dtype=np.float64) if world else None
+    names = set(arm.data.bones.keys())
+    pm = parent_map(arm.data.bones)
+    got = []
+    for kind in KINDS_ORDER:
+        for n in discover_seg_names(kind, side, names):
+            b = arm.data.bones[n]
+            got.append((bone_depth(n, pm), seg_suffix_num(n), n,
+                        np.array(b.head_local[:], dtype=np.float64),
+                        np.array(b.tail_local[:], dtype=np.float64)))
+    got.sort(key=lambda r: (r[0], r[1]))
+    out = []
+    for _d, _s, n, h, t in got:
+        if M is not None:
+            h, t = _apply(M, h.reshape(1, 3))[0], _apply(M, t.reshape(1, 3))[0]
+        out.append((n, h, t))
+    return out
 
 
 def bone_geo_mm(arm, names=None):

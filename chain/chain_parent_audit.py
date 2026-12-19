@@ -19,25 +19,15 @@
 用法: blender -b our.blend -P chain_parent_audit.py -- our.blend ref.pmx --tags tags.json
       [--impulse-deg 20] [--impulse-bone G03_L] [--fork G04_L,G05_L]
 """
-import json
 import math
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import sys, os  # noqa: E402
+import sys  # noqa: E402
 
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402, F401
 
-from chain.chain_common import descendants, response_mismatches, sibling_leaks  # noqa: E402
-
-NAMES = []                       # 骨表只能来自 --tags（第五十轮：写死表=换资产必改脚本）
-ROOT_MAP = {}
-IMPULSE_BONE = ""
-FORK = ()
-
-
-_LEGACY = list(NAMES)
+from chain.chain_common import parent_map, response_mismatches, sibling_leaks  # noqa: E402
 
 
 def _from_tags(path):
@@ -56,18 +46,17 @@ def _from_tags(path):
                 names.append(g)
     if not names:
         raise SystemExit("CPAR-TAGS 标签表里没有 mount_chain_*/joints（%s）" % path)
-    return names, dict(d.get("root_parent_map") or ROOT_MAP), d
+    return names, dict(d.get("root_parent_map") or {}), d
 
 
 def _ref(pmx):
-    bpy.ops.wm.open_mainfile  # noqa: B018 - 保持符号，避免 lint 误判未使用
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import addon_utils
     addon_utils.enable("mmd_tools", default_set=False, persistent=True)
     bpy.ops.mmd_tools.import_model(filepath=pmx, scale=0.08,
                                    types={'MESH', 'ARMATURE', 'MORPHS'}, clean_model=True)
     arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
-    return {b.name: (b.parent.name if b.parent else "") for b in arm.data.bones}
+    return parent_map(arm.data.bones)
 
 
 def _parse_opt(argv, key, cur):
@@ -137,8 +126,10 @@ def response_matrix(arm, names, deg=20.0, tol_mm=0.05, tol_deg=0.1):
 
 
 def main(argv):
+    if len(argv) < 2:
+        print("CPAR-USAGE 用法：-- <our.blend> <ref.pmx> --tags tags.json")
+        return 2
     blend, pmx = argv[0], argv[1]
-    global NAMES, ROOT_MAP, IMPULSE_BONE, FORK
     deg = 20.0
     if "--impulse-deg" in argv:
         deg = float(argv[argv.index("--impulse-deg") + 1])
@@ -146,33 +137,34 @@ def main(argv):
         print("CPAR-NO-TAGS 必须 --tags（骨表/参照根映射/脉冲骨全在标签单源里）")
         return 2
     tag_path = argv[argv.index("--tags") + 1]
-    NAMES, ROOT_MAP, _t = _from_tags(tag_path)
-    rp = (_t.get("chain_parent_audit") or {})
-    IMPULSE_BONE = _parse_opt(argv, "impulse-bone", rp.get("impulse_bone", IMPULSE_BONE))
+    names, root_map, tdoc = _from_tags(tag_path)
+    rp = (tdoc.get("chain_parent_audit") or {})
+    impulse = _parse_opt(argv, "impulse-bone", rp.get("impulse_bone", ""))
     fork_opt = _parse_opt(argv, "fork", "")
-    FORK = tuple(x for x in fork_opt.split(",") if x) if fork_opt else tuple(rp.get("fork", FORK))
-    print("CPAR tags=%s bones=%d impulse=%s fork=%s" % (tag_path, len(NAMES), IMPULSE_BONE, "/".join(FORK)))
-    legacy = set(_t.get("legacy_bone_baseline") or _LEGACY)
-    miss = sorted(legacy - set(NAMES))
-    extra = sorted(set(NAMES) - legacy)
-    print("CPAR COVERAGE tags=%d legacy=%d miss=%s extra=%s"
-          % (len(NAMES), len(legacy), miss or "0", extra or "0"))
+    fork = tuple(x for x in fork_opt.split(",") if x) if fork_opt else tuple(rp.get("fork", ()))
+    print("CPAR tags=%s bones=%d impulse=%s fork=%s" % (tag_path, len(names), impulse, "/".join(fork)))
+    if "legacy_bone_baseline" in tdoc:
+        legacy = set(tdoc.get("legacy_bone_baseline") or [])
+        miss = sorted(legacy - set(names))
+        extra = sorted(set(names) - legacy)
+        print("CPAR COVERAGE tags=%d legacy=%d miss=%s extra=%s"
+              % (len(names), len(legacy), miss or "0", extra or "0"))
 
     REF = _ref(pmx)
     bpy.ops.wm.open_mainfile(filepath=blend)
     arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
 
-    bad, want_parent = audit_parents(arm, NAMES, REF, ROOT_MAP)
-    print("CPAR checked=%d mismatch=%d %s" % (len(NAMES), len(bad), "OK" if not bad else " | ".join(bad[:6])))
+    bad, want_parent = audit_parents(arm, names, REF, root_map)
+    print("CPAR checked=%d mismatch=%d %s" % (len(names), len(bad), "OK" if not bad else " | ".join(bad[:6])))
 
     # 骨骼响应矩阵（替代旧的三帧分叉脉冲）
     cfg_bad = []
-    if IMPULSE_BONE and IMPULSE_BONE not in arm.pose.bones:
-        cfg_bad.append("IMPULSE-MISSING %s" % IMPULSE_BONE)
-    for n in FORK:
+    if impulse and impulse not in arm.pose.bones:
+        cfg_bad.append("IMPULSE-MISSING %s" % impulse)
+    for n in fork:
         if n not in arm.pose.bones:
             cfg_bad.append("FORK-MISSING %s" % n)
-    resp_names = [n for n in NAMES if n in arm.pose.bones]
+    resp_names = [n for n in names if n in arm.pose.bones]
     if not resp_names:
         print("CPAR RESP SKIP (没有任何链骨可扰动)")
         print("CPAR RESULT %s" % ("FAIL " + " | ".join(bad + cfg_bad + ["RESP-NO-BONES"])
@@ -182,7 +174,7 @@ def main(argv):
     for i in resp_names:
         print("CPAR RESP %s -> %s" % (i, ",".join(detail[i]) or "-"))
     r_miss, r_extra = response_mismatches(resp, want_parent, resp_names)
-    leaks = sibling_leaks(resp, [n for n in FORK if n in arm.pose.bones])
+    leaks = sibling_leaks(resp, [n for n in fork if n in arm.pose.bones])
     resp_bad = ([("RESP-MISSING %s->%s" % (i, j)) for i, j in r_miss]
                 + [("RESP-EXTRA %s->%s" % (i, j)) for i, j in r_extra]
                 + [("FORK-SERIAL %s->%s" % (a, b)) for a, b in leaks]

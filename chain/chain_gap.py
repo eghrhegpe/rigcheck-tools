@@ -9,23 +9,23 @@
 锐评整改（2026-12-19）——旧版的事故驱动硬编码条件换成分空间归一化判据：
   - `--blend` 只要给了就显式打开（旧版仅在当前无文件时加载，传入另一个路径会被静默忽略）；
   - 骨链用 chain_common.discover_seg_names（根骨 + 任意 .NNN，与 resolve/cov 同一条链）；
-  - 网格与骨骼统一到**世界空间**（各自 matrix_world），对象变换不同不再失真；
+  - 网格与骨骼统一到**骨架局部空间**（各自 matrix_world 显式转换），对象旋转/位移不再失真；
   - 尺度用资产自身高度 H 归一（默认阈值按 H=1.9m 标定的比例：span≥0.158H、lat≤0.084H），
     可用 --min-span-frac / --max-lat-frac 覆盖；
   - 左右侧由「顶点到左/右腿骨链的平均最近距离」决定，不再假设左右沿 Y 轴；
   - 骨是否属于该件：z 区间相交且骨段到件顶点的最近距离 ≤ max(0.035·S, 1.5·件半径)，
     粗壮肢体（半径>35mm）不再把正确的骨排除；
   - 零覆盖不再是 OK：一个肢体长件都没筛出来 → VERDICT NO_EVIDENCE + 退出码 2，
-    并逐个件打印排除原因（Scope Contract）。
+    并逐个件打印排除原因（Scope Contract）；形态像长件但 z/距离都够不到同侧腿骨的件
+    （手臂/裙片等）记 SKIP 而不是「want 为空 → 0 缺失 → OK」的假绿。
 退出码：0 VERDICT OK；2 FAIL / NO_EVIDENCE。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import write_json  # noqa: E402
-import bpy, sys, json  # noqa: E402
+import bpy, sys  # noqa: E402
 import numpy as np  # noqa: E402
-import chain as CH  # noqa: E402
 from chain import chain_common as CC  # noqa: E402
 
 REF_H = 1.9              # 默认阈值标定时的参照身高（m）
@@ -42,56 +42,22 @@ def parse_argv(argv):
                 max_lat_frac=float(kv("max-lat-frac", MAX_LAT_FRAC)))
 
 
-def _bone_segments(arm, side):
-    """该侧腿链骨段（世界空间）：[(name, head_w, tail_w)]。"""
-    names = set(arm.data.bones.keys())
-    M = np.array(arm.matrix_world, dtype=np.float64)
-    out = []
-    for kind in CH.KINDS_ORDER:
-        for n in CC.discover_seg_names(kind, side, names):
-            b = arm.data.bones[n]
-            h = np.array(b.head_local[:], dtype=np.float64)
-            t = np.array(b.tail_local[:], dtype=np.float64)
-            out.append((n, h @ M[:3, :3].T + M[:3, 3], t @ M[:3, :3].T + M[:3, 3]))
-    return out
-
-
-def _world_co(ob):
-    me = ob.data
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    M = np.array(ob.matrix_world, dtype=np.float64)
-    return co @ M[:3, :3].T + M[:3, 3]
-
-
-def _vertex_groups_sum(ob):
-    """{组名: 平均每顶点权重}（该件内）。"""
-    n = len(ob.data.vertices)
-    out = {}
-    gi = {g.index: g.name for g in ob.vertex_groups}
-    for v in ob.data.vertices:
-        for ge in v.groups:
-            nm = gi.get(ge.group)
-            if nm is not None:
-                out[nm] = out.get(nm, 0.0) + ge.weight
-    return {k: w / max(n, 1) for k, w in out.items()}
-
-
 def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not arms:
+    arm = CC.largest_armature()
+    if arm is None:
         raise RuntimeError("CHAIN-GAP-NO-ARM 场景里没有 ARMATURE")
-    arm = max(arms, key=lambda a: len(a.data.bones))
     meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices)]
     if not meshes:
         raise RuntimeError("CHAIN-GAP-NO-MESH 场景里没有可检网格")
 
-    co = {o.name: _world_co(o) for o in meshes}
+    # 统一到骨架局部空间（z 向上是骨架惯例）：整机旋转/对象位移不再影响尺度与左右判定
+    co = {o.name: CC.mesh_coords_in_space(o, arm) for o in meshes}
     allco = np.concatenate(list(co.values()))
     H = float(allco[:, 2].max() - allco[:, 2].min()) or 1.0
     S = H / REF_H
-    chains = {s: _bone_segments(arm, s) for s in ("L", "R")}
+    chains = {s: CC.leg_segments(arm, s, world=False) for s in ("L", "R")}
+    if not chains["L"] and not chains["R"]:
+        raise RuntimeError("CHAIN-GAP-NO-CHAIN 骨架没有 thigh/shin/foot/toe 腿链骨（零证据）")
 
     rows, bad, excluded = [], [], []
     for o in meshes:
@@ -117,6 +83,12 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
                 per_vertex = np.minimum(per_vertex, CC.point_seg_dist(P, h, t))
             dside[s] = float(per_vertex.mean()) if ch else float("inf")
         side = "L" if dside["L"] <= dside["R"] else "R"
+        if not chains[side]:
+            # 件归到了没有腿链骨的一侧：不能当成「无需覆盖」放过（零证据假绿）
+            rows.append({"part": o.name, "side": side, "z": [round(zmin, 3), round(zmax, 3)],
+                         "v": len(P), "want": [], "missing": [], "no_chain": True, "w": {}})
+            bad.append(rows[-1])
+            continue
         radius = lat / 2.0
         far_lim = max(0.035 * S, 1.5 * radius)
         want = []
@@ -127,7 +99,12 @@ def analyze(rigid=(), min_span_frac=MIN_SPAN_FRAC, max_lat_frac=MAX_LAT_FRAC):
             if float(CC.point_seg_dist(P, h, t).min()) > far_lim:
                 continue
             want.append(n)
-        have = _vertex_groups_sum(o)
+        if not want:
+            # 形态像长件但没有任何同侧腿骨落在 z 窗口/近邻阈值内 → 不是腿件（手臂/裙片等）
+            excl("无腿链骨匹配（z %.3f~%.3f，距同侧腿骨均 > %.3fm）" % (zmin, zmax, far_lim))
+            continue
+        order, W = CC.weight_matrix_of(o)
+        have = {n: float(W[:, j].mean()) for j, n in enumerate(order)}
         miss = [n for n in want if have.get(n, 0.0) < 0.01]
         rows.append({"part": o.name, "side": side, "z": [round(zmin, 3), round(zmax, 3)],
                      "v": len(P), "want": want, "missing": miss,
@@ -157,7 +134,13 @@ def main():
         print("GATE CHAIN_GAP｜未指定 --blend 且当前没有打开文件")
         return 2
 
-    res = analyze(rigid=opt["rigid"], min_span_frac=opt["min_span_frac"], max_lat_frac=opt["max_lat_frac"])
+    try:
+        res = analyze(rigid=opt["rigid"], min_span_frac=opt["min_span_frac"],
+                      max_lat_frac=opt["max_lat_frac"])
+    except RuntimeError as e:
+        print("GATE CHAIN_GAP FAIL｜%s" % e)
+        print("VERDICT FAIL")
+        return 2
     rows, bad = res["rows"], res["missing"]
     sc = res["scale"]
     print("GATE CHAIN_GAP｜H=%.2fm 阈值 span≥%.2fm lat≤%.2fm｜肢体长件 %d 个｜缺链 %d 个｜排除 %d 个"
@@ -167,6 +150,10 @@ def main():
     for r in rows:
         print("  CHAIN %s（%s）w=%s" % (r["part"], r["side"], r["w"]))
     for r in bad:
+        if r.get("no_chain"):
+            print("  GATE CHAIN_GAP FAIL｜%s（%s 侧, v=%d, z %.2f~%.2f）该侧没有腿链骨"
+                  % (r["part"], r["side"], r["v"], r["z"][0], r["z"][1]))
+            continue
         print("  GATE CHAIN_GAP FAIL｜%s（%s 侧, v=%d, z %.2f~%.2f）应覆盖 %s，缺 %s"
               % (r["part"], r["side"], r["v"], r["z"][0], r["z"][1],
                  "/".join(x.replace("DEF-", "") for x in r["want"]),

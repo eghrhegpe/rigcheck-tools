@@ -40,6 +40,11 @@ class ChainGapBlender(ChainBlenderBase):
             self.assertEqual(d["rows"][0]["side"], "L")
             self.assertEqual(set(d["rows"][0]["want"]),
                              {"DEF-thigh.L", "DEF-shin.L", "DEF-foot.L"})
+            # 形态像长件但远离腿链的 armbox：必须进 excluded（带原因），不能当成空 want 的 OK 行
+            self.assertEqual([r["part"] for r in d["rows"]], ["legskin"])
+            ex = {r["part"]: r["why"] for r in d["excluded"]}
+            self.assertIn("armbox", ex)
+            self.assertIn("无腿链骨匹配", ex["armbox"])
             # 缺 foot 权重 → FAIL rc 2
             _, out = self._run(tmp, gap, args=["--blend", missb], expect=2)
             self.assertIn("VERDICT FAIL", out)

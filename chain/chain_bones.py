@@ -24,7 +24,8 @@
   - 分段骨选择不再写死 `startswith("Torpedo")`：用 `--bind-bones` 显式指定，缺省 = 全部本次新建的骨；
   - 坐标空间显式转换：参照骨 rest 先在参照骨架世界空间取点，再转到目标骨架局部空间（含 roll 朝向）；
   - 目标骨架已有同名骨默认拒绝改写（`--replace` 才覆盖），输出路径与输入相同直接拒绝；
-  - 绑定后校验：每顶点对分段骨权重和 == 1、且归属确为最近骨段；清理无用残留代码。
+  - 绑定后校验：每顶点对分段骨权重和 == 1、且归属确为最近骨段；清理无用残留代码；
+  - 点-骨段距离统一走 chain_common.point_seg_dist（转发 core.geom.seg_dist，不再自带 _seg_d）。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -33,6 +34,7 @@ import sys, os  # noqa: E402
 
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
+from chain import chain_common as CC  # noqa: E402
 
 
 def _ref_rest(pmx, names):
@@ -53,14 +55,6 @@ def _ref_rest(pmx, names):
         out[n] = (M @ Vector(b.head_local), M @ Vector(b.tail_local),
                   (R3 @ Vector(b.z_axis)).normalized(), b.parent.name if b.parent else "")
     return out
-
-
-def _seg_d(p, h, t):
-    v = t - h
-    if v.length < 1e-9:
-        return (p - h).length
-    u = max(0.0, min(1.0, (p - h).dot(v) / v.length_squared))
-    return (p - (h + v * u)).length
 
 
 def create_chain_bones(arm, REF, chains, root_map, parent_auto=True, replace=False):
@@ -124,9 +118,12 @@ def bind_part(ob, arm, made, REF, bind_names, expect=0):
     counts = {n: 0 for n, _h, _t in segs}
     deform_arm = {b.name for b in arm.data.bones if b.use_deform}
     assigned = {}
+    def _dist(p, seg):
+        return float(CC.point_seg_dist(p, seg[1], seg[2]))
+
     for vi, v in enumerate(ob.data.vertices):
         p = M_ob @ v.co
-        best = min(segs, key=lambda s: _seg_d(p, s[1], s[2]))
+        best = min(segs, key=lambda s: _dist(p, s))
         groups[best[0]].add([vi], 1.0, 'REPLACE')
         counts[best[0]] += 1
         assigned[vi] = best[0]
@@ -151,7 +148,7 @@ def bind_part(ob, arm, made, REF, bind_names, expect=0):
         if left:
             bad_left.append((vi, left))
         p = M_ob @ v.co
-        if assigned[vi] != min(segs, key=lambda s: _seg_d(p, s[1], s[2]))[0]:
+        if assigned[vi] != min(segs, key=lambda s: _dist(p, s))[0]:
             bad_near.append(vi)
     if bad_w or bad_left or bad_near:
         raise SystemExit("CHAIN-BIND-VERIFY 绑定回读校验失败：权重和异常 %d 顶点 / 残留形变权重 %d / 归属非最近 %d"

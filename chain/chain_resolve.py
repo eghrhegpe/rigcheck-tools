@@ -8,27 +8,28 @@
   - coverage 保留原始 share_raw，chain_verdict 只用原始精度判定（round 后的 share 只做展示）；
   - 有效覆盖顶点为 0 / 全部段无权重 → CHAIN_ABSENT，不再对 1e-6 权重给出 CHAIN_OK。
 """
-from .chain_common import KINDS_ORDER, SUFFIXES, discover_seg_names, seg_names, seg_suffix_num  # noqa: F401
+from .chain_common import (KINDS_ORDER, SUFFIXES, discover_seg_names, order_segments,  # noqa: F401
+                           seg_names, seg_suffix_num)
 
 
-def resolve(kind, side, bone_geo, groups):
+def resolve(kind, side, bone_geo, groups, parent_of=None):
     """bone_geo: {name: (head_z, tail_z)}（mm）；groups: {name: group_index}。
-    返回按 head→tail 排序的段列表 [{name, top, bot, gi}]，跳过不存在的段。"""
+    返回按 head→tail 排序的段列表 [{name, top, bot, gi}]，跳过不存在的段。
+    parent_of（可选，{骨名: 父名}）给出时按真实父子拓扑排序（倒置/水平/弯曲肢体也排对），
+    否则退回按 z 高度。"""
     segs = []
     for n in discover_seg_names(kind, side, bone_geo.keys()):
         hz, tz = bone_geo[n]
         segs.append({"name": n, "top": max(hz, tz), "bot": min(hz, tz), "gi": groups.get(n)})
-    segs.sort(key=lambda s: (-s["top"], seg_suffix_num(s["name"])))
-    return segs
+    return order_segments(segs, parent_of)
 
 
-def full_chain(side, bone_geo, groups):
-    """thigh → shin → foot → toe 的完整腿链（每根再展开段），按 z 从高到低。"""
+def full_chain(side, bone_geo, groups, parent_of=None):
+    """thigh → shin → foot → toe 的完整腿链（每根再展开段）；有 parent_of 时沿父子拓扑排序。"""
     out = []
     for k in KINDS_ORDER:
         out.extend(resolve(k, side, bone_geo, groups))
-    out.sort(key=lambda s: (-s["top"], seg_suffix_num(s["name"])))
-    return out
+    return order_segments(out, parent_of)
 
 
 def coverage(segs, W):

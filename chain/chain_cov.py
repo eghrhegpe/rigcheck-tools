@@ -10,7 +10,7 @@
   - 每侧 single_pct 只统计「该侧腿链主导（合计权重>0.5）」的顶点，左右侧不再共用同一份数据；
   - 旧的 `gap`（两骨全局权重和之比）改名 `wratio`，不再冒称几何间隙。
 
-用法: blender -b <x.blend> -P chain_cov.py [-- <x.blend>]
+用法: blender -b <x.blend> -P chain_cov.py [-- <x.blend>] [--band-mm 10]
 退出码：0 正常；2 存在缺段/空关节带/无腿链顶点。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
@@ -30,20 +30,35 @@ def body():
 
 
 def analyze(ob=None, arm=None, band_mm=BAND_MM):
-    ob = ob or body()
-    if arm is None:
-        mods = [m for m in ob.modifiers if m.type == 'ARMATURE' and m.object is not None]
-        if not mods:
-            raise SystemExit("CHAINCOV-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % ob.name)
-        arm = mods[0].object
-    order, W = CC.weight_matrix_of(ob)
+    """ob=None 时汇总绑定到同一骨架的全部网格（拆分件资产不再只看最大单件）；显式传 ob 只测该件。"""
+    if ob is None:
+        seed = body()
+        if seed is None:
+            raise RuntimeError("CHAINCOV-NO-MESH 场景里没有蒙皮网格")
+        if arm is None:
+            arm = CC.armature_of_mesh(seed)
+            if arm is None:
+                raise RuntimeError("CHAINCOV-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % seed.name)
+        meshes = CC.bound_meshes(arm) or [seed]
+        mesh_label = seed.name
+    else:
+        if arm is None:
+            arm = CC.armature_of_mesh(ob)
+            if arm is None:
+                raise RuntimeError("CHAINCOV-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % ob.name)
+        meshes = [ob]
+        mesh_label = ob.name
+    order, W = CC.weight_matrix_multi(meshes)
     col = {n: j for j, n in enumerate(order)}
-    co = CC.mesh_coords_in_space(ob, arm) * 1000.0        # mm，骨架局部空间
+    pm = CC.parent_map(arm.data.bones)
+    co = np.concatenate([CC.mesh_coords_in_space(m, arm) for m in meshes]) * 1000.0   # mm，骨架局部空间
     geo = CC.bone_geo_mm(arm)
     N = len(co)
-    out = {"file": bpy.data.filepath.split("/")[-1], "verts": N, "groups": len(order), "sides": {}}
+    out = {"file": bpy.data.filepath.split("/")[-1], "mesh": mesh_label,
+           "meshes": [m.name for m in meshes], "verts": N,
+           "groups": len(order), "band_mm": band_mm, "sides": {}}
     for side in ("L", "R"):
-        segs = CH.full_chain(side, geo, col)
+        segs = CH.full_chain(side, geo, col, parent_of=pm)
         rows = []
         for i in range(len(segs) - 1):
             sa, sb = segs[i], segs[i + 1]
@@ -74,7 +89,7 @@ def analyze(ob=None, arm=None, band_mm=BAND_MM):
         side_cols = [s["gi"] for s in segs if s["gi"] is not None]
         sel = W[:, side_cols].sum(1) > 0.5 if side_cols else np.zeros(N, dtype=bool)
         if sel.any():
-            mx = W[sel].max(1)
+            mx = W[sel][:, side_cols].max(1)      # 只看该侧腿链列：不被其它骨组（裙/饰物）稀释
             single_pct = round(float((mx >= 0.95).mean()) * 100, 1)
         else:
             single_pct = None
@@ -85,9 +100,18 @@ def analyze(ob=None, arm=None, band_mm=BAND_MM):
 
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    band_mm = BAND_MM
+    if "--band-mm" in a:
+        i = a.index("--band-mm")
+        band_mm = float(a[i + 1])
+        a = a[:i] + a[i + 2:]
     if a:
         bpy.ops.wm.open_mainfile(filepath=a[0])
-    out = analyze()
+    try:
+        out = analyze(band_mm=band_mm)
+    except RuntimeError as e:
+        print("CHAINJSON FAIL｜%s" % e)
+        return 2
     print("CHAINJSON " + json.dumps(out, ensure_ascii=False))
     bad = False
     for s in out["sides"].values():
