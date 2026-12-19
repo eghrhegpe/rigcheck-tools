@@ -53,6 +53,39 @@ class TestSharding(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ci.verify(paths, pins, rs)
 
+    def test_native_blender_lane_fails_closed_without_loosening_legacy_gate(self):
+        paths = ["tests/test_a.py", "tests/test_b.py", "test_c.py"]
+        native = list(ci.NATIVE_BLENDER_TESTS)
+        expected = paths + native
+        groups, assigned = ci.lane_plan(ROOT, expected)
+        self.assertCountEqual(sum(groups, []) + assigned, expected)
+        self.assertEqual(assigned, native)
+        pins = {k: "a" * 40 for k in ci.ROLES}
+        reports = {i: ({"shard": i, "count": 3, "expected": [p],
+                        "report": [{"path": p, "status": "PASS"}]}, pins)
+                   for i, p in enumerate(paths, 1)}
+        receipt = ({"lane": "native-blender", "blender_version": "4.3.2", "expected": native,
+                    "report": [{"path": p, "status": "PASS", "n": 1} for p in native]}, pins)
+        self.assertEqual(ci.verify(expected, pins, reports, native=receipt)["PASS"], len(expected))
+        for problem in ("missing", "duplicate", "zero", "env", "wrong_pin", "unknown_host"):
+            with self.subTest(problem=problem):
+                rs, rc = copy.deepcopy((reports, receipt))
+                if problem == "missing":
+                    rc[0]["report"].pop()
+                elif problem == "duplicate":
+                    rs[1][0]["report"].append(dict(rc[0]["report"][0]))
+                    rs[1][0]["expected"].append(native[0])
+                elif problem == "zero":
+                    rc[0]["report"][0]["n"] = 0
+                elif problem == "env":
+                    rc[0]["report"][0]["status"] = "ENV"
+                elif problem == "wrong_pin":
+                    rc[1]["assets"] = "b" * 40
+                else:
+                    rc[0].pop("blender_version")
+                with self.assertRaises(ValueError):
+                    ci.verify(expected, pins, rs, native=rc)
+
     def test_misspelled_target_and_timeout_are_nonzero(self):
         missing = "test_intentionally_missing_ci_contract"
         with patch.object(sys, "argv", ["testrun.py", missing]):

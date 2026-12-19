@@ -7,11 +7,18 @@ from proc_io import read_json  # noqa: E402
 import argparse
 import json
 import math
+import re
 from collections import Counter
 from pathlib import Path
 
 SHARDS = 3
 ROLES = ("docs", "tools", "reports", "dist", "assets")
+NATIVE_BLENDER_TESTS = (
+    "tests/test_edge_weights_action.py",
+    "tests/test_bone_p0_blender.py",
+    "tests/test_bone_p0_blender_cover_trim.py",
+    "tests/test_bone_p0_blender_live_map.py",
+)
 
 # Existing unavailable cases from the serial baseline (Actions #582).
 # These aren't passes. A new ENV/SKIP must be investigated instead of quietly
@@ -66,7 +73,29 @@ def split(paths, weights, count=SHARDS):
     return [sorted(g, key=order) for g in groups]
 
 
-def verify(expected, pins, reports):
+def lane_plan(root, paths):
+    """Keep the existing three-way assignment; only move the opt-in CLI inventory."""
+    native = list(NATIVE_BLENDER_TESTS)
+    if not set(native) <= set(paths) or len(set(native)) != len(native):
+        raise ValueError("Blender CLI 清单有文件缺失或重复")
+    groups = plan(root, paths)
+    targets = set(native)
+    return [[p for p in group if p not in targets] for group in groups], native
+
+
+def native_errors(payload):
+    if payload.get("lane") != "native-blender" or not re.fullmatch(
+            r"\d+\.\d+\.\d+", str(payload.get("blender_version") or "")):
+        return ["Blender CLI 缺少任务身份或可执行版本"]
+    rows = payload.get("report") or []
+    expected = list(NATIVE_BLENDER_TESTS)
+    if payload.get("expected") != expected or [r.get("path") for r in rows] != expected:
+        return ["Blender CLI 执行清单不一致"]
+    return [f"{r['path']}: Blender CLI 未实际通过（{r.get('status')}, n={r.get('n')}）"
+            for r in rows if r.get("status") != "PASS" or type(r.get("n")) is not int or r["n"] <= 0]
+
+
+def verify(expected, pins, reports, *, native=None):
     if set(reports) != set(range(1, SHARDS + 1)):
         raise ValueError("需要三份同一运行批次的分片报告")
     seen = Counter()
@@ -100,6 +129,16 @@ def verify(expected, pins, reports):
             if isinstance(why, (list, tuple)):
                 why = "；".join(str(x)[:200] for x in why)
             errors.append(f"{rel}: {status} ({str(why)[:300]})")
+    if native is not None:
+        payload, actual = native
+        if actual != pins:
+            errors.append("Blender CLI 跨仓提交不一致")
+        errors.extend(native_errors(payload))
+        for row in payload.get("report") or []:
+            path = row.get("path")
+            if isinstance(path, str):
+                seen[path] += 1
+                tally[row.get("status")] += 1
     missing = sorted(set(expected) - set(seen))
     extra = sorted(set(seen) - set(expected))
     duplicate = sorted(p for p, c in seen.items() if c > 1)
@@ -115,6 +154,8 @@ def main():
     p.add_argument("--reports", type=Path, required=True)
     p.add_argument("--attempt", required=True)
     p.add_argument("--root", type=Path, required=True)
+    p.add_argument("--native-blender", action="store_true",
+                   help="同时验收独立 Blender CLI 的执行报告与五仓凭据")
     a = p.parse_args()
     import os
     pins = {key: os.environ[f"PIN_{key.upper()}"] for key in ROLES}
@@ -127,7 +168,13 @@ def main():
         pool = sorted(payload.get("report", []), key=lambda row: -row.get("_secs", 0))
         print(f"shard {n}: {len(pool)} 文件 / 净运行 {payload.get('elapsed_s')}s，"
               + "最慢 " + ", ".join(f"{row.get('path')} {row.get('_secs', 0)}s" for row in pool[:4]))
-    tally = verify(discover(a.root), pins, reports)
+    native = None
+    if a.native_blender:
+        d = a.reports / f"regression-{a.attempt}-native-blender"
+        receipt = read_json(d / "workspace.json")
+        native = (read_json(d / "regression.json"),
+                  {key: row["sha"] for key, row in receipt["repositories"].items()})
+    tally = verify(discover(a.root), pins, reports, native=native)
     print(f"TESTRUN MERGED {sum(tally.values())} 文件 | " +
           " ".join(f"{key}={val}" for key, val in sorted(tally.items())))
 
