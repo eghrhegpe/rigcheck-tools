@@ -143,6 +143,28 @@ class TestIncrementalWeld(unittest.TestCase):
         self.assertLess(r["report"]["final_distortion"]["max"], 1.01)
         self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
 
+
+    def test_rigid_prealign_handles_rotated_island(self):
+        # 右侧 UV 岛在重新布局时被旋转 30° 并平移拉开；仅平移无法闭合，Procrustes 刚体对齐应识别并回正。
+        import math
+        V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0]], float)
+        F = [[0, 1, 2, 3], [1, 4, 5, 2]]
+        FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        th = math.radians(30.0)
+        R = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        base = np.array([[1, 0], [2, 0], [2, 1], [1, 1]], float)
+        ctr = base.mean(axis=0)
+        right = (base - ctr) @ R.T + ctr + np.array([1.5, 0.2])
+        VT = np.vstack([np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float), right])
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        rp = r["report"]["rigid_prealign"]
+        self.assertGreater(rp["accepted_alpha"], 0.0)
+        self.assertAlmostEqual(abs(rp["rotation_deg"]), 30.0, places=4)
+        self.assertLess(r["report"]["final_distortion"]["max"], 1.001)
+        self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
+
     def test_region_rings_grow_with_distance(self):
         V, VT, F, FT = two_quads(gap=0.5)
         pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])

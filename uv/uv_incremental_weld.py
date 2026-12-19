@@ -283,6 +283,44 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
         info["gap_after"] = info["gap_before"]
         return uv.copy(), info
     k = len(involved)
+    # 常见情形：一条切口连接两个 UV 岛。布局重排可能不仅平移，还会旋转岛；
+    # 用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）先刚体对齐，仍走合法/重叠检查。
+    if k == 2:
+        c_a, c_b = involved
+        cross_pairs = [(a, b) for a, b in pairs2 if comp[a] == c_a and comp[b] == c_b]
+        if not cross_pairs:
+            c_a, c_b = c_b, c_a
+            cross_pairs = [(a, b) for a, b in pairs2 if comp[a] == c_a and comp[b] == c_b]
+        if cross_pairs:
+            P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
+            Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
+            pc, qc = P.mean(axis=0), Q.mean(axis=0)
+            Pa, Qa = P - pc, Q - qc
+            cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
+            dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
+            theta = math.atan2(cross, dot)
+            info["rotation_deg"] = round(math.degrees(theta), 6)
+            vts_b = groups[c_b]
+            best = uv.copy()
+            if abs(theta) > 1e-12 or float(np.linalg.norm(pc - qc)) > 1e-12:
+                alpha = 1.0
+                for _ in range(max(1, int(max_alpha_steps))):
+                    ang = alpha * theta
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    R = np.array([[ca, -sa], [sa, ca]], float)
+                    cand = uv.copy()
+                    # 局部坐标：绕 B 的接缝质心旋转，再线性插值平移至 A 的接缝质心
+                    cand[vts_b] = (uv[vts_b] - qc) @ R.T + qc + alpha * (pc - qc)
+                    ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
+                    if ok:
+                        info["accepted_alpha"] = float(alpha)
+                        info["audit"] = finfo
+                        info["gap_after"] = round(seam_uv_gap(cand, pairs2), 8)
+                        return cand, info
+                    alpha *= 0.5
+            info["gap_after"] = info["gap_before"]
+            info["audit"] = {"rejected": True}
+            return best, info
     idx = {c: i for i, c in enumerate(involved)}
     A = np.zeros((k, k), float)
     rhs = np.zeros((k, 2), float)
