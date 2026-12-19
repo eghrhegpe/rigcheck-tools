@@ -14,22 +14,21 @@
        单篇 >1200 行只提示不拦（拆不拆是内容判断，不是机器能替的）。
 
 用法：
-  python _rigcheck/doc_scale.py                 # 报告：现算 vs 基线 + 最大篇 + 增长源
-  python _rigcheck/doc_scale.py --check         # 现役行数超预算 rc=1；总行数增长只警告
-  python _rigcheck/doc_scale.py --write-baseline  # 重新冻结（只统计 git 跟踪文件；清理/归档后应下调）
+  python _rigcheck/infrastructure/docs/doc_scale.py                 # 报告：现算 vs 基线 + 最大篇 + 增长源
+  python _rigcheck/infrastructure/docs/doc_scale.py --check         # 现役行数超预算 rc=1；总行数增长只警告
+  python _rigcheck/infrastructure/docs/doc_scale.py --write-baseline  # 重新冻结（只统计 git 跟踪文件；清理/归档后应下调）
 """
 from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
-from proc_io import read_json_dict, write_json  # noqa: E402
+from proc_io import git_bytes, read_json_dict, write_json  # noqa: E402
 
 BASELINE_PATH = HERE / "doc_scale_baseline.json"
 LONG_DOC = 1200          # 单篇超长提示线（仅提示，不拦）
@@ -52,12 +51,10 @@ def _cls_of(rel: str, text: str) -> str:
 
 def _tracked_files(root: Path) -> set[str] | None:
     """git 仓库里返回跟踪文件相对路径集合；非 git 目录返回 None（测试/临时目录用全量）。"""
-    try:
-        r = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
-                           capture_output=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
+    raw = git_bytes(root, "ls-files", "-z")
+    if raw is None:
         return None
-    return {x for x in r.stdout.decode("utf-8", "ignore").split("\0") if x}
+    return {x for x in raw.decode("utf-8", "ignore").split("\0") if x}
 
 
 def scan(root: Path) -> dict:

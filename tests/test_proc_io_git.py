@@ -109,7 +109,7 @@ def test_no_handbuilt_git_argv():
     """
     bad = []
     for p, src in _active_py():
-        for n in _git_list_nodes(_ast.parse(src)):
+        for n in _git_list_nodes(_ast.parse(src, filename=str(p.relative_to(ROOT)))):
             bad.append("%s:%d" % (p.relative_to(ROOT), n.lineno))
     assert not bad, "手拼 git 命令列表：" + ", ".join(bad[:10])
 
@@ -121,7 +121,7 @@ def test_git_calls_use_run_capture():
     """
     bad = []
     for p, src in _active_py():
-        for n in _ast.walk(_ast.parse(src)):
+        for n in _ast.walk(_ast.parse(src, filename=str(p.relative_to(ROOT)))):
             if not isinstance(n, _ast.Call):
                 continue
             name = getattr(n.func, "attr", getattr(n.func, "id", ""))
