@@ -804,6 +804,10 @@ def main():
             print("    blender -b --factory-startup --python-exit-code 1 --python <该文件>")
     # ENV 也必须点名（12-12 补）：`ENV=2` 只说明「两个文件没跑」，不说是谁、缺什么。
     # ENV 是覆盖缺口，不是绿——不点名就等于把「没测」藏进数字里。
+    stale_known = sorted(n for n in known
+                         if any(r.get("file") == n and r.get("status") == "PASS" for r in report))
+    if stale_known:
+        print(f"KNOWN_FAIL 基线已过期（实测 PASS，可移出）：{' '.join(stale_known)}")
     envs = [r for r in report if r.get("status") == "ENV"]
     if envs:
         by_why = {}
