@@ -382,6 +382,75 @@ def zones_for(features) -> dict:
     return {f["name"]: zone_of(f, bounds) for f in feats}
 
 
+# ── 硬边规则（哪两个 role 之间必须切开）────────────────────────────────────
+# mode=cut：该缝必须断成硬边（独立件）；mode=keep：默认保持一件，靠发与衣遮挡。
+# 眼件是特例：同 role 之间按侧别成对切开（zone=eye）。
+_SEAM_RULES = {
+    "head_hair":  dict(a="skin_head", b="hair", mode="cut", note="头↔发、发↔脸"),
+    "eye_pair":   dict(a="skin_head", b="skin_head", zone="eye", mode="cut", note="左右眼各一件"),
+    "body_cloth": dict(a="skin_shell", b="cloth_upper", mode="cut", note="身↔衣"),
+    "body_skirt": dict(a="skin_shell", b="cloth_skirt", mode="cut", note="身↔裙"),
+    "body_arm":   dict(a="skin_shell", b="skin_arm", mode="cut", note="身↔臂"),
+    "body_leg":   dict(a="skin_shell", b="skin_leg", mode="cut", note="身↔腿"),
+    "arm_sleeve": dict(a="skin_arm", b="accessory_sleeve", mode="cut", note="臂↔袖"),
+    "leg_shoe":   dict(a="skin_leg", b="shoe", mode="cut", note="脚↔鞋"),
+    "head_body":  dict(a="skin_head", b="skin_shell", mode="keep", note="头身默认同件"),
+}
+
+
+def seam_tokens(seam: str) -> list:
+    """缝 → 文档必须逐字出现的 token（同步闸用）。"""
+    r = _SEAM_RULES[seam]
+    out = ["mode=%s" % r["mode"]]
+    if r.get("zone"):
+        out.append("zone=%s" % r["zone"])
+    else:
+        out.append("%s↔%s" % (r["a"], r["b"]))
+    return out
+
+
+def required_seams(parts) -> list:
+    """parts: [{"name","role","zone"?,"side"?}] → 该批件里**命中**的缝。
+
+    两侧 role 都出现才命中；eye_pair 按 zone=eye 的左右两件命中。
+    返回 [{"seam","mode","note"}]，cut 排在前面（该切），keep 记着别多切。
+    """
+    roles = set(p.get("role", "") for p in parts)
+    eyes = set(p.get("side", "") for p in parts if p.get("zone") == "eye")
+    out = []
+    for seam, r in _SEAM_RULES.items():
+        if r.get("zone"):
+            hit = len(eyes - {""}) >= 2
+        else:
+            hit = r["a"] in roles and r["b"] in roles
+        if hit:
+            out.append(dict(seam=seam, mode=r["mode"], note=r["note"]))
+    out.sort(key=lambda s: (s["mode"] != "cut", s["seam"]))
+    return out
+
+
+def suggest_names(features, zones=None) -> dict:
+    """件 → 建议件名（zone 前缀 + 侧 + 序号），供分件后重命名用，最终由人审定。
+
+    侧别沿用 part_features 的 bbox 中心判法（L/R）；zone 空串的件不给建议名。
+    """
+    zs = zones if zones is not None else zones_for(features)
+    used = {}
+    out = {}
+    for f in features:
+        z = zs.get(f["name"], "")
+        if not z:
+            continue
+        if z == "eye":
+            out[f["name"]] = "eye_%s" % (f.get("side") or "L")
+            continue
+        side = f.get("side") or "M"
+        stem = z if z in ("cloth_top", "skirt", "head") else "%s_%s" % (z, side)
+        used[stem] = used.get(stem, 0) + 1
+        out[f["name"]] = "%s_%02d" % (stem, used[stem])
+    return out
+
+
 def klass_for(role: str) -> str:
     if role in ("skin_shell", "skin_arm", "skin_leg", "skin_head"):
         return "skin"

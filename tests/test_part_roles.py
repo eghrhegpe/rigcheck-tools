@@ -176,6 +176,27 @@ else:
     miss2 = [t for t in pr.zone_tokens("skirt")
              if t not in probe2.split("## 几何 zone 圈定", 1)[1].split("\n## ", 1)[0]]
     check("负控：zone token 写错即判红", bool(miss2), str(miss2))
+    # 硬边表：token 与代码逐字一致
+    ssec = text.split("### 硬边表", 1)[1].split("\n### ", 1)[0]
+    srows = {}
+    for line in ssec.splitlines():
+        m = re.match(r"^\|\s*`([a-z_]+)`\s*\|(.*)\|\s*$", line)
+        if m:
+            srows[m.group(1)] = m.group(2)
+    sbad = []
+    for seam in pr._SEAM_RULES:
+        cell = srows.get(seam, "")
+        for tok in pr.seam_tokens(seam):
+            if tok not in cell:
+                sbad.append("%s 缺 %s" % (seam, tok))
+    check("文档硬边表 = 代码硬边规则", not sbad, "；".join(sbad))
+    check("文档硬边表没有多余缝行", set(srows) == set(pr._SEAM_RULES),
+          str(sorted(set(srows) ^ set(pr._SEAM_RULES))))
+    probe3 = text.replace("`mode=keep`", "`mode=cut`", 1)
+    ssec3 = probe3.split("### 硬边表", 1)[1].split("\n### ", 1)[0]
+    miss3 = [t for t in pr.seam_tokens("head_body")
+             if t not in ssec3.split("| `head_body` |")[1].split("\n")[0]]
+    check("负控：硬边 mode 写错即判红", bool(miss3), str(miss3))
 
 # 6) zone 判定器：真实件特征上的落区（koharu 一组覆盖全身，可直接归一）
 KH = {k: v for k, v in FIX.items() if k.startswith("koharu:")}
@@ -197,6 +218,54 @@ pr._ZONE_RULES["arm"].pop("zspan_max", None)
 _bad_arm = pr.zone_of(FIX["c2:Body"])
 pr._ZONE_RULES["arm"].update(_saved)
 check("负控：去掉 arm 的 zspan 护栏即误判", _bad_arm == "arm", _bad_arm)
+
+# 7) 硬边规则：命中判定（cut 与 keep 分开）
+PARTS = [
+    {"name": "body", "role": "skin_shell"},
+    {"name": "head", "role": "skin_head"},
+    {"name": "hair_long_R_01", "role": "hair"},
+    {"name": "cloth_top_03", "role": "cloth_upper"},
+    {"name": "arm_L_01", "role": "skin_arm"},
+    {"name": "leg_L_01", "role": "skin_leg"},
+    {"name": "shoe_L_01", "role": "shoe"},
+    {"name": "eye_L", "role": "skin_head", "zone": "eye", "side": "L"},
+    {"name": "eye_R", "role": "skin_head", "zone": "eye", "side": "R"},
+]
+seams = pr.required_seams(PARTS)
+cut = [s["seam"] for s in seams if s["mode"] == "cut"]
+keep = [s["seam"] for s in seams if s["mode"] == "keep"]
+check("命中的硬边含头↔发", "head_hair" in cut, str(cut))
+check("命中的硬边含左右眼成对", "eye_pair" in cut, str(cut))
+check("命中的硬边含身↔衣与脚↔鞋",
+      "body_cloth" in cut and "leg_shoe" in cut, str(cut))
+check("头身默认保持同件（keep 不是 cut）", keep == ["head_body"], str(keep))
+check("cut 排在 keep 前面", seams[0]["mode"] == "cut", str(seams[:1]))
+# 负控：拿掉头发件后，头↔发这条缝不再命中
+cut2 = [s["seam"] for s in pr.required_seams([p for p in PARTS if p["role"] != "hair"])
+        if s["mode"] == "cut"]
+check("负控：拿掉发件即少一条硬边", "head_hair" not in cut2 and "body_cloth" in cut2, str(cut2))
+# 负控：只有一只眼时不判成对
+cut3 = [s["seam"] for s in pr.required_seams([p for p in PARTS if p["name"] != "eye_R"])
+        if s["mode"] == "cut"]
+check("负控：单眼不成对", "eye_pair" not in cut3, str(cut3))
+
+# 8) 命名建议：zone 前缀 + 侧 + 序号
+names = pr.suggest_names(list(KH.values()))
+check("建议名：发尾 → hair_long_L_01",
+      names.get("hair_tail_L", "").startswith("hair_long_L"), names.get("hair_tail_L"))
+check("建议名：鞋 → foot_L_01",
+      names.get("shoe_L_01", "").startswith("foot_L"), names.get("shoe_L_01"))
+check("建议名：身体壳判不出 → 不给建议名", "body" not in names, str(names.get("body")))
+
+# 9) 拆分侧 stem 与 role 同源：weight_rebind 的白名单 key 都能解析到合法 role
+try:
+    from weight import weight_rebind as wr  # noqa: E402
+    stems = sorted(wr._ZONE_BONES)
+    bad_stem = [s for s in stems if pr.name_hint(s) not in pr._ROLE_FAMILIES]
+    check("拆分侧 stem 全部映射到合法 role", not bad_stem, str(bad_stem))
+    check("拆分侧 stem 至少 10 个", len(stems) >= 10, str(stems))
+except Exception as exc:  # pragma: no cover - 环境缺依赖时只记跳过
+    print("SKIP 拆分侧 stem 校验（%s）" % exc)
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))
