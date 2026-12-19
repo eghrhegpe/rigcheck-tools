@@ -1,4 +1,4 @@
-"""joint_band：沿关节轴加宽「上段骨 ↔ 下段骨」的过渡带（膝/髋/肘通用）。
+"""weight_joint_band：沿关节轴加宽「上段骨 ↔ 下段骨」的过渡带（膝/髋/肘通用）。
 
 为什么按轴向而不是按 z：膝是竖直的，肘/髋不是——肘的关节轴沿手臂（Y 向），
 用 z 带会横切整条手臂。这里统一用 `d = (p − joint)·u`，u 是上段骨指向下段骨的轴。
@@ -7,13 +7,14 @@
 两端必须和外面未动的区域连续（外面是上段 1.0 / 下段 0.0），所以带的两端权重要刚好跑到 0/1。
 方向写反过一次（下端给成上段 1.0）→ 与外部 shin 1.0 直接撕到 16×。
 
-用法：blender -b --factory-startup -P joint_band.py -- <in.blend> <out.blend> \
+用法：blender -b --factory-startup -P weight/weight_joint_band.py -- <in.blend> <out.blend> \
         --upper DEF-thigh.L --lower DEF-shin.L --w 0.08
 """
 import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根（族目录引导）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 from core.cli import payload as _argv  # noqa: E402
 

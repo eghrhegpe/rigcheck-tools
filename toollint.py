@@ -1076,7 +1076,7 @@ def check_tools_registry(root: Path, here: Path):
 
     scripts = _scripts(here)
     res["n_scripts"] = len(scripts)
-    tool_stems = {m["file"][:-3] for m in tools.values()}
+    tool_stems = {Path(m["file"]).stem for m in tools.values()}   # 族目录下 file 带子路径，统一取词干
     refs = _script_refs(here)
     orphans_all = []
     for stem in scripts:

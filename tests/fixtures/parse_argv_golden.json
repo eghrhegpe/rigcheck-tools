@@ -1877,7 +1877,7 @@
    }
   }
  ],
- "skeleton_chain_check": [
+ "bone_skeleton_chain_check": [
   {
    "argv": [],
    "out": {
@@ -2066,6 +2066,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2085,6 +2086,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2110,6 +2112,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2131,6 +2134,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2150,6 +2154,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2169,6 +2174,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2188,6 +2194,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2207,6 +2214,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2226,6 +2234,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2245,6 +2254,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2264,6 +2274,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2282,6 +2293,7 @@
     "parts": true,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2300,6 +2312,7 @@
     "parts": false,
     "seams": true,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2319,6 +2332,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": ""
    }
   },
@@ -2338,6 +2352,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": "abc"
    }
   },
@@ -2359,6 +2374,7 @@
     "parts": false,
     "seams": false,
     "seam_mm": 2.0,
+    "seam_tol_mm": 0.05,
     "bones": "2"
    }
   }

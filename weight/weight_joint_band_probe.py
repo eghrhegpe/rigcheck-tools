@@ -1,4 +1,4 @@
-"""joint_band_probe.py — 关节过渡带权重曲线探针（纯 Python 直读 GLB，不开 Blender）
+"""weight_joint_band_probe.py — 关节过渡带权重曲线探针（纯 Python 直读 GLB，不开 Blender）
 
 量「关节处近远骨段的权重交接带」（docs/1085 §九）：每个顶点把权重按「近段骨族 / 远段骨族」
 求和成 wN / wF，再看交接带的形状——商用件的过渡带是 3-4 骨梯度淡入淡出，粗绑是 2 骨 50/50 硬切。
@@ -16,9 +16,13 @@
 
 判据解读：商用件过渡带应为「宽 + 低 hard + 高 grad」；粗绑件是「窄 + 高 hard + 低 grad」。
 100% 单影响的件（茉子）交接带必然全 0——它硬挂，不在此通道。
+
+归属说明：本脚本是**权重诊断**（只读 GLB），不是 chain 包的几何关节带；
+`chain_common.joint_band` 负责按骨轴选关节带顶点（写权重手术/覆盖统计用），两者同名不同义。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import json

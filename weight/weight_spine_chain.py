@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""spine_chain.py — 脊柱链在每处骨交界建渐变（只改权重，段内不动）
+"""weight_spine_chain.py — 脊柱链在每处骨交界建渐变（只改权重，段内不动）
 
 为什么不用 spine_blend 的单带做法：§65 表明逐段建带只会把峰值搬到下一个交界
 （27.29 → 29.37，max 变差而 p99 改善）。§64 的结论是整条链都没有过渡段，
@@ -8,7 +8,7 @@
 依据骨段（实测 head_z/H）：spine.003 0.709–0.762、spine.004 0.762–0.778、
 spine.005 0.778–0.859、spine.006 0.859–0.959。
 
-用法：blender -b --factory-startup -P spine_chain.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_spine_chain.py -- <in.blend> <out.blend>
       [--band 0.020] [--thin 0.0] [--dry]
 输出：SPINECHAIN {json}
 """
@@ -18,7 +18,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 仓库根
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402

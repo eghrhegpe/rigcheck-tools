@@ -1,4 +1,4 @@
-"""leg_axis.py — 补腿链（thigh/shin/foot L/R）并把腿从"刚性 hips"改成分段权重
+"""rig_leg_axis.py — 补腿链（thigh/shin/foot L/R）并把腿从"刚性 hips"改成分段权重
 
 现状（torso_axis 产出）：腿（part 1/2）整段刚性绑 DEF-hips，蹲不下去也迈不开。
 本脚本按几何地标建腿链并把腿改成 z 分段权重：
@@ -8,10 +8,11 @@
 - 权重：0.53H 以上留 hips（骨盆），0.53–0.47 融到 thigh，0.31–0.25 融到 shin，0.10–0.04 融到 foot
 
 用法:
-  blender -b --factory-startup <src.blend> -P leg_axis.py -- <dst.blend>
+  blender -b --factory-startup <src.blend> -P rig/rig_leg_axis.py -- <dst.blend>
 """
 import os as _o
 import sys
+sys.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))  # 仓库根
 sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
 # 腿链补骨：主臂/主网格 rest 顶点与件号

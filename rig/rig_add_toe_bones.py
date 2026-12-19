@@ -1,17 +1,18 @@
-"""给单刚体脚加 toe 骨（DEF-toe.L/R）并按"脚骨局部前向比例"拆前掌权重。
+"""rig_add_toe_bones.py — 给单刚体脚加 toe 骨（DEF-toe.L/R）并按"脚骨局部前向比例"拆前掌权重。
 
 用途：绕前脚掌 pivot + 抬跟（relevé）时，刚体脚会把脚尖压进地面；有了 toe 骨，
 脚背 pitch 起来、前掌保持水平，鞋跟才抬得干净。
 
 用法：
-    blender -b --factory-startup <in.blend> -P add_toe_bones.py -- <out.blend> [blend_lo] [blend_hi]
+    blender -b --factory-startup <in.blend> -P rig/rig_add_toe_bones.py -- <out.blend> [blend_lo] [blend_hi]
     blend_lo/hi 是沿脚骨方向的归一化区间（默认 0.85 / 1.10）：s<lo 归脚，s>hi 归 toe，中间线性。
 """
 import os
 import sys
 import bpy
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group  # noqa: E402
 

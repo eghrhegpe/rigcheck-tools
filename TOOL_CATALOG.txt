@@ -3,7 +3,6 @@ action_gate.py
 action_probe.py
 add_island_bones.py
 add_sphere.py
-add_toe_bones.py
 agent/agent_api.py
 agent/agent_cli.py
 align_rig.py
@@ -126,6 +125,7 @@ bone/bone_inside_parity.py
 bone/bone_ledger.py
 bone/bone_liveness.py
 bone/bone_map_check.py
+bone/bone_skeleton_chain_check.py
 bone/bone_solid.py
 bone/bone_tags.py
 bone/bone_trim.py
@@ -141,6 +141,7 @@ capability_scan.py
 cdp_harness.py
 cel_shader.py
 chain/chain_bones.py
+chain/chain_common.py
 chain/chain_cov.py
 chain/chain_gap.py
 chain/chain_gate.py
@@ -387,8 +388,6 @@ isl_report.py
 island_pick.py
 island_plot.py
 jobs.py
-joint_band.py
-joint_band_probe.py
 joint_loops.py
 joint_prior.py
 joint_probe.py
@@ -404,7 +403,6 @@ layout_scan.py
 ledger.py
 ledger_appended.py
 ledger_paths.py
-leg_axis.py
 leg_halo.py
 leg_ledger.py
 leg_probe.py
@@ -600,6 +598,7 @@ reports_root_baseline.py
 response_core.py
 rewrite_manifest_paths.py
 rewrite_stored_paths.py
+rig/rig_add_toe_bones.py
 rig/rig_anatomy.py
 rig/rig_arm_build.py
 rig/rig_audit.py
@@ -616,6 +615,7 @@ rig/rig_from_shell.py
 rig/rig_from_uvisland.py
 rig/rig_gate.py
 rig/rig_health.py
+rig/rig_leg_axis.py
 rig/rig_leg_repair.py
 rig/rig_min_full.py
 rig/rig_name_map.py
@@ -710,7 +710,6 @@ si_split.py
 side_audit.py
 side_sanitize.py
 sidecar_contract.py
-skeleton_chain_check.py
 skeleton_link.py
 skeleton_readout.py
 skill_cmd_check.py
@@ -881,8 +880,6 @@ smoke_start.py
 source_scan.py
 spec.py
 spike_saliency.py
-spine_blend.py
-spine_chain.py
 spine_probe.py
 spine_split_probe.py
 split/split_atlas.py
@@ -1049,6 +1046,8 @@ weight/weight_influence_audit.py
 weight/weight_influence_matrix.py
 weight/weight_inventory.py
 weight/weight_island_motion_bind.py
+weight/weight_joint_band.py
+weight/weight_joint_band_probe.py
 weight/weight_lbs_bend.py
 weight/weight_lbs_field.py
 weight/weight_leak_preview.py
@@ -1071,18 +1070,20 @@ weight/weight_smooth.py
 weight/weight_smooth_band.py
 weight/weight_smooth_worst.py
 weight/weight_spatial.py
+weight/weight_spine_blend.py
+weight/weight_spine_chain.py
 weight/weight_stride_probe.py
 weight/weight_trim.py
 weight/weight_util.py
 weight/weight_waist_follow.py
 weight/weight_wnorm.py
 weight/weight_xfer.py
+weight/weight_xside_legs.py
 weld_remap.py
 wgeo.py
 workspace_stability_check.py
 worst_edges.py
 xatlas_pack.py
 xatlas_quad.py
-xside_legs.py
 xside_scan.py
 zone_split.py
