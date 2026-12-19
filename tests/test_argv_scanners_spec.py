@@ -11,6 +11,7 @@ import ast
 import json
 import sys
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +21,7 @@ sys.path.insert(0, str(TOOL))
 import registry
 
 
+@lru_cache(maxsize=None)
 def _find(path):
     hit = registry.find_script(TOOL, path)
     if hit.exists():
@@ -33,8 +35,14 @@ def _find(path):
     return hits[0]
 
 
+@lru_cache(maxsize=None)
+def _source(path):
+    return _find(path).read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=None)
 def _fn_src(path, name):
-    s = _find(path).read_text(encoding="utf-8")
+    s = _source(path)
     t = ast.parse(s)
     for f in ast.walk(t):
         if isinstance(f, ast.FunctionDef) and f.name == name:
@@ -94,7 +102,7 @@ class ArgvScannersEquivalent(unittest.TestCase):
             path, _ = key.split("::")
             if path in ("shot_compare.py", "hand_finger_bones.py"):
                 continue
-            src = _find(path).read_text(encoding="utf-8")
+            src = _source(path)
             if 'sys.argv.index("--")' in src:
                 left.append(path)
         self.assertEqual(left, [])
