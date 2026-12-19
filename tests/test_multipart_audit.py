@@ -9,13 +9,13 @@
 """
 from __future__ import annotations
 
-import json
 import struct
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from glbchunk import write as write_glb  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 ensure_utf8_stdio()
 from multipart_audit import main as audit_main, probe_multipart, probe_obj  # noqa: E402
@@ -24,18 +24,6 @@ from multipart_audit import main as audit_main, probe_multipart, probe_obj  # no
 def png32(w=32, h=32) -> bytes:
     return (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
             + struct.pack(">II5B", w, h, 8, 6, 0, 0, 0) + b"\x00" * 4)
-
-
-def write_glb(path: Path, js: dict, binb: bytes = b"") -> None:
-    jb = json.dumps(js, separators=(",", ":")).encode("utf-8")
-    jb += b" " * ((-len(jb)) % 4)
-    bb = binb + b"\x00" * ((-len(binb)) % 4)
-    total = 12 + 8 + len(jb) + (8 + len(bb) if bb else 0)
-    raw = struct.pack("<III", 0x46546C67, 2, total)
-    raw += struct.pack("<II", len(jb), 0x4E4F534A) + jb
-    if bb:
-        raw += struct.pack("<II", len(bb), 0x004E4942) + bb
-    path.write_bytes(raw)
 
 
 def doc(with_uv: bool, with_tex: bool, bad_mat: bool = False, bad_idx: bool = False) -> tuple[dict, bytes]:
@@ -49,7 +37,7 @@ def doc(with_uv: bool, with_tex: bool, bad_mat: bool = False, bad_idx: bool = Fa
         views.append({"buffer": 0, "byteOffset": off, "byteLength": len(blob)})
         return len(views) - 1
 
-    def add_acc(rows, typ: str, comp: int, target: int) -> int:
+    def add_acc(rows, typ: str, comp: int) -> int:
         flat = [v for row in rows for v in row]
         fmt = {5123: "H", 5126: "f"}[comp]
         bv = add_view(struct.pack("<" + fmt * len(flat), *flat))
@@ -59,14 +47,14 @@ def doc(with_uv: bool, with_tex: bool, bad_mat: bool = False, bad_idx: bool = Fa
     pos = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
     uv = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
     idx = [(0,), (1,), (5 if bad_idx else 2,)]
-    pa = add_acc(pos, "VEC3", 5126, 34962)
-    ia = add_acc(idx, "SCALAR", 5123, 34963)
+    pa = add_acc(pos, "VEC3", 5126)
+    ia = add_acc(idx, "SCALAR", 5123)
     pr_a = {"attributes": {"POSITION": pa}, "indices": ia, "material": 0}
     if with_uv:
-        ua = add_acc(uv, "VEC2", 5126, 34962)
+        ua = add_acc(uv, "VEC2", 5126)
         pr_a["attributes"]["TEXCOORD_0"] = ua
-    pb = add_acc([(2.0, 0.0, 0.0), (3.0, 0.0, 0.0), (2.0, 1.0, 0.0)], "VEC3", 5126, 34962)
-    ib = add_acc([(0,), (1,), (2,)], "SCALAR", 5123, 34963)
+    pb = add_acc([(2.0, 0.0, 0.0), (3.0, 0.0, 0.0), (2.0, 1.0, 0.0)], "VEC3", 5126)
+    ib = add_acc([(0,), (1,), (2,)], "SCALAR", 5123)
     if with_tex:
         img = png32()
         iv = add_view(img)
@@ -117,7 +105,7 @@ def main() -> int:
             ("B 件 NO_UV", "NO_UV" in r["parts"][1]["flags"], True),
             ("B 件 NO_TEX", "NO_TEX" in r["parts"][1]["flags"], True),
             ("裸件不计岛", r["parts"][1].get("islands"), 0),
-            ("summary 自带 rev", s.get("rev"), "2026-12-19g"),
+            ("summary 自带 rev", s.get("rev"), "2026-12-19j"),
             ("summary 自带 file 溯源", s.get("file", "").endswith("good.glb"), True),
         ]
         for name, got, want in cases:
@@ -159,9 +147,9 @@ def main() -> int:
         od.mkdir()
         (od / "a.png").write_bytes(png32())
         (od / "m.mtl").write_text(
-            "newmtl Material\nmap_Kd a.png\nmap_Ns gone.jpg\n", encoding="utf-8")
+            "newmtl Coat,Trim\nmap_Kd a.png\nmap_Ns gone.jpg\n", encoding="utf-8")
         (od / "x.obj").write_text(
-            "mtllib m.mtl\nusemtl Material\n"
+            "mtllib m.mtl\nusemtl Coat,Trim\n"
             "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
             "o part_A\nf 1/1 2/2 3/3\n"
             "o part_B\nv 2 0 0\nv 3 0 0\nv 2 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
@@ -171,11 +159,14 @@ def main() -> int:
         obj_cases = [
             ("OBJ L0 抓断链贴图", any(i["code"] == "TEXTURE_MISSING" for i in ro["l0"]["issues"]), True),
             ("OBJ 两件", so.get("n_parts"), 2),
+            ("OBJ 含逗号材质名只计一次", so.get("n_materials_used"), 1),
+            ("OBJ 同一材质每件计一次 drawcall", so.get("n_drawcalls"), 2),
+            ("OBJ 展示保留原材质名", ro["parts"][0]["material_name"], "Coat,Trim"),
             ("OBJ 逐件岛数", [p["islands"] for p in ro["parts"]], [1, 1]),
             ("OBJ 小图件数(32²)", so.get("n_tiny_tex"), 2),
             ("OBJ 断链件数", so.get("n_external_tex"), 2),
             ("OBJ 判词含 MISSING_TEX_FILE", "MISSING_TEX_FILE" in ro["codes"], True),
-            ("OBJ summary 自带 rev", so.get("rev"), "2026-12-19g"),
+            ("OBJ summary 自带 rev", so.get("rev"), "2026-12-19j"),
             ("OBJ summary 自带 file 溯源", so.get("file", "").endswith("x.obj"), True),
         ]
         for name, got, want in obj_cases:
@@ -186,7 +177,7 @@ def main() -> int:
         # 相同图像前缀，同一套已测规则。OBJ 缺文件与 GLB 外链仍各报各的。
         obj_path = od / "x.obj"
         texture = od / "a.png"
-        (od / "m.mtl").write_text("newmtl Material\nmap_Kd a.png\n", encoding="utf-8")
+        (od / "m.mtl").write_text("newmtl Coat,Trim\nmap_Kd a.png\n", encoding="utf-8")
         for name, dims, want in (
                 ("正常", (256, 256), set()),
                 ("非POT", (256, 192), {"NON_POT"}),
@@ -227,16 +218,88 @@ def main() -> int:
         write_glb(good, g, data)
         texture.write_bytes(image)
         (od / "bad.png").write_bytes(image[:8])
-        (od / "m.mtl").write_text("newmtl Material\nmap_Kd a.png\nmap_Bump bad.png\n", encoding="utf-8")
+        (od / "m.mtl").write_text("newmtl Coat,Trim\nmap_Kd a.png\nmap_Bump bad.png\n", encoding="utf-8")
         for report in (probe_multipart(str(good)), probe_obj(str(obj_path))):
             ok = {"NON_POT", "IMAGE_SIZE_UNKNOWN"} <= set(report["parts"][0]["flags"])
             fail += not ok
             print(f"  {'PASS' if ok else 'FAIL'}  混合证据 [{report.get('format', 'glb')}]")
 
+        # 不同材质共享槽名，各材质的证据都应进入件级判词。
+        (od / "good.png").write_bytes(png32(256, 256))
+        (od / "small.png").write_bytes(png32(64, 48))
+        maps = ("map_Kd small.png\nmap_Bump bad.png\nmap_Ns gone.jpg\n",
+                "map_Kd good.png\nmap_Bump good.png\nmap_Ns good.png\n")
+        multi = od / "multi.obj"
+        multi.write_text(
+            "mtllib m.mtl\no part\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+            "vt 0 0\nvt 1 0\nvt 0 1\nvt 1 1\n"
+            "usemtl A\nf 1/1 2/2 3/3\nusemtl Z\nf 2/2 4/4 3/3\n", encoding="utf-8")
+        for first, last in (maps, maps[::-1]):
+            (od / "m.mtl").write_text(f"newmtl A\n{first}newmtl Z\n{last}", encoding="utf-8")
+            report = probe_obj(str(multi))
+            a, counts = report["parts"][0], report["summary"]
+            actual = set(a["flags"])
+            adjusted = {"NON_POT", "TINY_TEX", "IMAGE_SIZE_UNKNOWN", "MISSING_TEX_FILE"}
+            by_material = a.get("material_slots", {}).get("A", {})
+            ok = (actual == adjusted and by_material.get("baseColor", {}).get("file") == first.split()[1]
+                  and a["slots"]["baseColor"]["file"] == last.split()[1]
+                  and a["texels"] == 256 * 256 + 64 * 48
+                  and counts["n_drawcalls"] == 2 and counts["n_materials_used"] == 2
+                  and counts["n_external_tex"] == counts["n_tiny_tex"]
+                  == counts["n_non_pot"] == counts["n_unknown_size"] == 1)
+            print(f"  {'PASS' if ok else 'FAIL'}  OBJ 多材质按件聚合: {sorted(actual)}")
+            fail += not ok
+
+        # 同尺寸不同图；同图跨槽、跨件；未被材质使用的图不进入预算。
+        for name, size in (("a", 64), ("b", 64), ("orphan", 128)):
+            (od / f"{name}.png").write_bytes(png32(size, size))
+        (od / "m.mtl").write_text(
+            "newmtl A\nmap_Kd a.png\nmap_Bump ./a.png\n"
+            "newmtl B\nmap_Kd b.png\nmap_Bump a.png\n"
+            "newmtl Orphan\nmap_Kd orphan.png\n", encoding="utf-8")
+        xy = obj_path.read_text(encoding="utf-8")
+        obj_path.write_text(xy.replace("usemtl Coat,Trim", "usemtl A").replace(
+            "o part_B", "o part_B\nusemtl B"), encoding="utf-8")
+        g, data = doc(with_uv=True, with_tex=False)
+        data += b"\x00" * ((-len(data)) % 4)
+        g["images"] = []
+        for k, size in enumerate((64, 64, 128)):
+            payload = png32(size, size) + bytes([k, 0, 0])
+            g["images"].append({"bufferView": len(g["bufferViews"]), "mimeType": "image/png"})
+            g["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": len(payload)})
+            data += payload
+        g["buffers"][0]["byteLength"] = len(data)
+        g["textures"] = [{"source": i} for i in (0, 0, 1, 2)]
+        g["materials"] = [{"pbrMetallicRoughness": {"baseColorTexture": {"index": base}},
+                           "normalTexture": {"index": normal}}
+                          for base, normal in ((0, 1), (2, 0), (3, 3))]
+        g["meshes"][1]["primitives"][0]["material"] = 1
+        write_glb(d / "cost.glb", g, data)
+        for report in (probe_multipart(str(d / "cost.glb")), probe_obj(str(obj_path))):
+            counts = report["summary"]
+            part_costs = [p["texels"] for p in report["parts"]]
+            ok = (report["l0"]["ok"] and part_costs == [4096, 8192]
+                  and counts["total_texels"] == 8192 and counts["unique_tex_sizes"] == [{"w": 64, "h": 64}])
+            fail += not ok
+            print(f"  {'PASS' if ok else 'FAIL'}  独立图像成本 [{report.get('format', 'glb')}]: "
+                  f"{part_costs} → {counts['total_texels']}")
+        g["materials"][1]["occlusionTexture"] = {"index": 3}
+        write_glb(d / "cost.glb", g, data)
+        mtl = od / "m.mtl"
+        mtl.write_text(mtl.read_text(encoding="utf-8").replace("newmtl Orphan", "map_Pr orphan.png\nnewmtl Orphan"),
+                       encoding="utf-8")
+        for report in (probe_multipart(str(d / "cost.glb")), probe_obj(str(obj_path))):
+            counts = report["summary"]
+            ok = (report["parts"][1]["texels"] == 24576 and counts["total_texels"] == 24576
+                  and counts["unique_tex_sizes"] == [{"w": 64, "h": 64}, {"w": 128, "h": 128}])
+            fail += not ok
+            print(f"  {'PASS' if ok else 'FAIL'}  接入原未用图像 [{report.get('format', 'glb')}]")
+        obj_path.write_text(xy, encoding="utf-8")
+
         # 外链不是小图或尺寸读取失败；OBJ 缺文件既有 L0 错误不降级。
         texture.unlink()
         g["materials"][0].pop("normalTexture")
-        (od / "m.mtl").write_text("newmtl Material\nmap_Kd a.png\n", encoding="utf-8")
+        (od / "m.mtl").write_text("newmtl Coat,Trim\nmap_Kd a.png\n", encoding="utf-8")
         g["images"][0] = {"uri": "a.png"}
         write_glb(good, g, data)
         for report, code in ((probe_multipart(str(good)), "EXTERNAL_TEX"),
