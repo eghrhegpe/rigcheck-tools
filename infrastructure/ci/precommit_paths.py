@@ -17,13 +17,15 @@
 并集内放行、并集外拦下，正好是「别人的文件被扫进我的提交」这个形状。
 """
 import os as _rjo, sys as _rjs
-_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_jsonl, run_capture, git_argv, py_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import datetime
+import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 LIST_NAME = ".session_paths"
 LIST_GLOB = ".session_paths*"
@@ -192,7 +194,7 @@ SKILL_ENTRY_PATHS = (".agents/skills/", "AGENTS.md")
 
 def _entry_neg_re():
     """禁令句正则的唯一口径：直接用 entry_check.NEG_RE（别在钩子里另抄一份）。"""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     import entry_check
     return entry_check.NEG_RE
 
@@ -291,8 +293,27 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     return True, (r.stdout or "") + (r.stderr or "")
 
 
+def _script_in_scope(repo: str, rel: str) -> bool:
+    """根级脚本，或 architecture.json 声明层的脚本（__init__.py 不算）。"""
+    if not rel.endswith(".py") or rel.endswith("/__init__.py"):
+        return False
+    if "/" not in rel:
+        return True
+    mf = Path(repo) / "architecture.json"
+    try:
+        data = json.loads(mf.read_text(encoding="utf-8")) if mf.is_file() else {}
+        layers = data.get("layers", {})
+        if not isinstance(layers, dict):
+            return False
+        roots = {n for n, spec in layers.items()
+                 if isinstance(n, str) and isinstance(spec, dict) and spec.get("scripts", True)}
+        return rel.split("/", 1)[0] in roots
+    except (OSError, ValueError):
+        return False
+
+
 def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
-    """本次 staged 有**根级**脚本改动时跑 `toollint --fast`（D7-7c，实测约 2.9s）。
+    """本次 staged 有**根级或声明层**脚本改动时跑 `toollint --fast`（D7-7c，实测约 2.9s）。
 
     只在工具仓形态生效（`<repo>/toollint.py` 存在）：主仓里 `_rigcheck` 被 ignore，
     工具改动不会进主仓 index；主仓钩子走的是 `$root/_rigcheck/precommit_paths.py`，
@@ -306,7 +327,7 @@ def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
     tool = os.path.join(repo, "toollint.py")
     if not os.path.exists(tool):
         return False, ""
-    if not any(p.endswith(".py") and "/" not in p and p != "__init__.py" for p in cached):
+    if not any(_script_in_scope(repo, p) for p in cached):
         return False, ""
     r = run_capture(py_argv(tool, "--fast"), cwd=repo)
     if r.returncode == 0:

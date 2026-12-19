@@ -376,6 +376,7 @@ infrastructure/ci/cleanroom_audit.py
 infrastructure/ci/devcheck.py
 infrastructure/ci/dir_hygiene.py
 infrastructure/ci/import_smoke.py
+infrastructure/ci/precommit_paths.py
 infrastructure/ci/prune_compat_links.py
 infrastructure/ci/repo_hygiene.py
 infrastructure/docs/claim_scope.py
@@ -569,7 +570,6 @@ postbind_suite.py
 postbuild_gate.py
 prebind_check.py
 prebind_selftest.py
-precommit_paths.py
 preflight.py
 preview_geom.py
 preview_parts.py

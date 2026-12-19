@@ -38,7 +38,7 @@ FROZEN = {
     'neck_ramp.py': 1,
     'normalize_asset_paths.py': 1,
     'normalize_views.py': 1,
-    'precommit_paths.py': 3,
+    'infrastructure/ci/precommit_paths.py': 3,
     'ref_audit.py': 1,
     'ref_overlay.py': 2,
     'rename_ref_slots.py': 1,

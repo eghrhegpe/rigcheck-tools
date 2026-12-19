@@ -1,7 +1,7 @@
 {
- "files": 563,
- "bytes": 6471844,
- "lines": 136402,
+ "files": 562,
+ "bytes": 6442541,
+ "lines": 135818,
  "history": [
   {
    "date": "2026-12-19",
@@ -23,6 +23,13 @@
    "lines": 136402,
    "date": "2026-12-19",
    "reason": "Phase 1 Batch 2: 8 个治理工具迁入 infrastructure/{ci,docs,lint}，继续收紧根目录代码预算"
+  },
+  {
+   "files": 562,
+   "bytes": 6442541,
+   "lines": 135818,
+   "date": "2026-12-19",
+   "reason": "Phase 1 Batch 3: precommit_paths 迁入 infrastructure/ci 并让提交闸识别声明层脚本"
   }
  ]
 }

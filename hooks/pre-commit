@@ -59,24 +59,28 @@ stage_uf() {
   # `--index`：判词对着**要提交的快照**，工作区里没暂存的实现不该拦人。
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
   [ -n "$staged_uf" ] || return 0
-  uf="$root/_rigcheck/dupfunc_scan.py"
+  uf="$root/_rigcheck/infrastructure/lint/dupfunc_scan.py"
+  [ -f "$uf" ] || uf="$root/infrastructure/lint/dupfunc_scan.py"
+  [ -f "$uf" ] || uf="$root/_rigcheck/dupfunc_scan.py"
   [ -f "$uf" ] || uf="$root/dupfunc_scan.py"
   [ -f "$uf" ] || return 0
-  ufdir=$(cd "$(dirname "$uf")" && pwd)
+  ufroot=$(cd "$(dirname "$uf")/../../.." && pwd)
   ufmain=""
-  [ -d "$ufdir/../docs" ] && ufmain=$(cd "$ufdir/.." && pwd)
+  [ -d "$ufroot/../docs" ] && ufmain=$(cd "$ufroot/.." && pwd)
   [ -z "$ufmain" ] && [ -d "$root/docs" ] && ufmain="$root"
   ufdoc=""
   [ -n "$ufmain" ] && for f in "$ufmain"/docs/1204-*.md; do [ -f "$f" ] && ufdoc="$f" && break; done
   if [ -n "$ufdoc" ]; then
-    (cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc" 2>&1)
+    (cd "$ufroot" && python3 "$uf" --uf-ledger check --index --doc "$ufdoc" 2>&1)
   else
-    (cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --index 2>&1)
+    (cd "$ufroot" && python3 "$uf" --uf-ledger check --index 2>&1)
   fi
 }
 
 stage_paths() {
-  tool="$root/_rigcheck/precommit_paths.py"
+  tool="$root/_rigcheck/infrastructure/ci/precommit_paths.py"
+  [ -f "$tool" ] || tool="$root/infrastructure/ci/precommit_paths.py"
+  [ -f "$tool" ] || tool="$root/_rigcheck/precommit_paths.py"
   [ -f "$tool" ] || tool="$root/precommit_paths.py"
   [ -f "$tool" ] || return 0
   python3 "$tool" "$root" 2>&1
@@ -103,7 +107,9 @@ stage_smoke() {
 
 stage_table() {
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
-  inv="$root/script_inventory.py"
+  inv="$root/_rigcheck/infrastructure/inventory/script_inventory.py"
+  [ -f "$inv" ] || inv="$root/infrastructure/inventory/script_inventory.py"
+  [ -f "$inv" ] || inv="$root/script_inventory.py"
   [ -f "$inv" ] || return 0
   if git diff --cached --no-renames --name-only --diff-filter=AD | grep -qE '\.py$' ||
      git diff --cached --name-only -- TOOL_CATALOG.txt | grep -q .; then
@@ -182,7 +188,7 @@ report_smoke() {
 report_table() {
   if [ "$(rc_of table)" -ne 0 ]; then
     printf '%s\n' "$(out_of table)" >&2
-    echo "工具目录不匹配：在工具仓运行 python script_inventory.py --write-catalog，再暂存 TOOL_CATALOG.txt。" >&2
+    echo "工具目录不匹配：在工具仓运行 python infrastructure/inventory/script_inventory.py --write-catalog，再暂存 TOOL_CATALOG.txt。" >&2
     [ "${TABLE_GATE:-1}" = "1" ] && exit 2
   fi
   return 0

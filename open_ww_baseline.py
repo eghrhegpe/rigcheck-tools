@@ -49,7 +49,7 @@ FROZEN = {
     'pose_pair_delta.py': 1,
     'pose_report.py': 1,
     'prebind_check.py': 1,
-    'precommit_paths.py': 1,
+    'infrastructure/ci/precommit_paths.py': 1,
     'preview_parts.py': 1,
     'ref_proportions.py': 1,
     'rig_name_map.py': 1,

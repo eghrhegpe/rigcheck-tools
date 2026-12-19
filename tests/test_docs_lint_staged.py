@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import docs_lint  # noqa: E402
-import precommit_paths  # noqa: E402
+from infrastructure.ci import precommit_paths  # noqa: E402
 
 HEAD_OK = """# 001-ok
 
