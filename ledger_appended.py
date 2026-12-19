@@ -946,7 +946,7 @@ def apply(T):
     T["dual_evidence_audit"] = {"file": "dual_evidence_audit.py", "runner": "py", "digest": None, "entry": None,
                                    "purpose": "双写并行验证：旧读法 vs view_evidence 新读法。"}
 
-    T["enrich_shot_manifest"] = {"file": "enrich_shot_manifest.py", "runner": "py", "digest": None, "entry": None,
+    T["enrich_shot_manifest"] = {"file": "shot/shot_enrich_manifest.py", "runner": "py", "digest": None, "entry": None,
                                     "purpose": "给已有 shot_manifest 加法补 view_evidence/check_meta。"}
 
     T["hair_attr"] = {"file": "hair/hair_attr.py", "runner": "py", "digest": None, "entry": None,

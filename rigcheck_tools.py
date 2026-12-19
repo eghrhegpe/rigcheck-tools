@@ -1206,11 +1206,11 @@ TOOLS = {
     },
     # ── 一次性回填工具（run.py 不直接调；docs/754 §二收口后不再需要，留档）──────
     "batch_shots_backfill": {
-        "file": "batch_shots_backfill.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "shot/shot_batch_backfill.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "批量补 UV 热区底图 front/side/back/grid + facing sidecar（dry-run 默认，--apply 真渲）",
     },
     "hot_sidecar_backfill": {
-        "file": "hot_sidecar_backfill.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "shot/shot_hot_sidecar_backfill.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "已有三视图但缺 _facing.json 的存量热区件补 sidecar（调 facing.py --json，不重渲）",
     },
     # ── 遗留 DIGEST（run.py 不直接调用，保留原摘要表以免行为变化）──────────────

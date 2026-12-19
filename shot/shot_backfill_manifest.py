@@ -4,6 +4,7 @@
 只做“搬运+标注”，不伪造判词：没有 selfcheck 的目录标 status=legacy，不写 pass/fail。
 """
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 import riglib

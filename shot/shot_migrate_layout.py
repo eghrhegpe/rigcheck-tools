@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """把旧出图根收敛到 reports/shots/<asset>/；默认 dry-run，--apply 才移动并留兼容软链。"""
 import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 import argparse, json, os, shutil

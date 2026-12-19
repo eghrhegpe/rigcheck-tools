@@ -1,5 +1,5 @@
 # AI生成
-"""hot_sidecar_backfill.py — 已有三视图底图但缺 facing sidecar 的热区件，批量补 sidecar。
+"""shot_hot_sidecar_backfill.py — 已有三视图底图但缺 facing sidecar 的热区件，批量补 sidecar。
 
 2026-12-04，docs/754 §二课题收口：shot_turnaround.py 渲三视图时已自动落 <stem>_facing.json，
 但 2026-12-03 及更早渲的底图没这字段——_uv_hot_view 按新口径必须有 sidecar 才投影，
@@ -9,8 +9,8 @@
 不重渲 PNG（已有底图），只补 sidecar。比 shot_turnaround 重渲快（facing.py 几秒 vs 16s）。
 
 用法：
-  python _rigcheck/hot_sidecar_backfill.py           # 列待补件（dry-run）
-  python _rigcheck/hot_sidecar_backfill.py --apply   # 补 sidecar
+  python _rigcheck/shot/shot_hot_sidecar_backfill.py           # 列待补件（dry-run）
+  python _rigcheck/shot/shot_hot_sidecar_backfill.py --apply   # 补 sidecar
 """
 from __future__ import annotations
 
@@ -20,8 +20,9 @@ import os
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
 

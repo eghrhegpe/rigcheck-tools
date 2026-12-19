@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""enrich_shot_manifest.py — 给已有 shot_manifest 加法补 view_evidence/check_meta。
+"""shot_enrich_manifest.py — 给已有 shot_manifest 加法补 view_evidence/check_meta。
 
 只补 canonical 字段，保留 status/source/legacy/路径/判词；默认 dry-run，--apply 才写。
-    python3 _rigcheck/enrich_shot_manifest.py [--root reports] [--apply] [--force]
+    python3 _rigcheck/shot/shot_enrich_manifest.py [--root reports] [--apply] [--force]
 """
 from __future__ import annotations
 import argparse
@@ -10,6 +10,8 @@ import json
 import sys
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import read_json, write_json  # noqa: E402
 import paths

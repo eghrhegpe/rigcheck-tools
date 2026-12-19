@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 FROZEN = {
-    "batch_shots_backfill.py": {
+    "shot/shot_batch_backfill.py": {
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（2Kpbr）/朝武芳乃-私服-v4_2K.glb": 2,
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4Kpbr）/朝武芳乃-私服-v4-4k.glb": 1,
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4K）/朝武芳乃-私服-v4-4k.glb": 1,
@@ -79,7 +79,7 @@ FROZEN = {
 FROZEN.update({
     "build_head_crop.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
     "build_head_crop_shells.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
-    "classify_shots.py": {"朝武芳乃": 1},
+    "shot/shot_classify.py": {"朝武芳乃": 1},
     "uv_diag_viz.py": {"丛雨·刀服": 1, "刀服": 1, "千恋万花-丛雨": 1,
                        "千恋万花-鞍马小春": 1, "常服": 1,
                        "永不枯萎的世界与终焉之花-莲": 1, "私服": 1, "莲·常服": 1},

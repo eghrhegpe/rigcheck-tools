@@ -42,7 +42,7 @@ STOCK = {
         "gen_into_outfit.py": 1,
         "genintake.py": 1,
         "home_shot.py": 1,
-        "hot_sidecar_backfill.py": 1,
+        "shot/shot_hot_sidecar_backfill.py": 1,
         "intake_watch.py": 1,
         "layout_audit.py": 1,
         "long_shell_chain.py": 1,

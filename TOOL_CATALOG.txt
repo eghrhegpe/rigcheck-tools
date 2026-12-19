@@ -54,14 +54,12 @@ attrib_scope.py
 axis_guard.py
 back_panel_fix.py
 backface_probe.py
-backfill_shot_manifest.py
 backup_manifest.py
 bake_probe.py
 baseline_readings.py
 baseline_store.py
 batch_guard.py
 batch_link_probe.py
-batch_shots_backfill.py
 bbone_strip_test.py
 bend_probe.py
 bind/bind_attribute_deform.py
@@ -146,7 +144,6 @@ check_path_literals.py
 check_thresholds.py
 claim_ledger.py
 claim_scope.py
-classify_shots.py
 clayqa.py
 cleanroom_audit.py
 clearance_apply.py
@@ -206,7 +203,6 @@ edge_diag.py
 edge_diff.py
 edge_metrics.py
 endpoint_probe.py
-enrich_shot_manifest.py
 entry_check.py
 evidence_summary.py
 except_pass_baseline.py
@@ -329,7 +325,6 @@ hits_audit.py
 home_shot.py
 hook_integrity_check.py
 hooks_guard.py
-hot_sidecar_backfill.py
 hy31_bind_lab.py
 ik/ik_accept.py
 ik/ik_cross_audit.py
@@ -400,7 +395,6 @@ mesh/mesh_verify_weld_mapping.py
 mesh/mesh_view.py
 mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
-migrate_shots_layout.py
 mixed_return_baseline.py
 multipart_audit.py
 mutation.py
@@ -682,14 +676,20 @@ shell/shell_scan.py
 shell/shell_slice.py
 shell/shell_weld_probe.py
 shot/shot_audit.py
+shot/shot_backfill_manifest.py
 shot/shot_base.py
+shot/shot_batch_backfill.py
+shot/shot_classify.py
 shot/shot_compare.py
 shot/shot_compare_sheet.py
 shot/shot_diff.py
 shot/shot_engine.py
+shot/shot_enrich_manifest.py
 shot/shot_framing.py
+shot/shot_hot_sidecar_backfill.py
 shot/shot_manifest.py
 shot/shot_meta.py
+shot/shot_migrate_layout.py
 shot/shot_report.py
 shot/shot_shadow.py
 shot/shot_ssim.py

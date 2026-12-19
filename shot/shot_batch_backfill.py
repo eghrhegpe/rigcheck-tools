@@ -1,5 +1,5 @@
 # AI生成
-"""batch_shots_backfill.py — 批量补 UV 热区底图（front/side/back/grid + facing sidecar）。
+"""shot_batch_backfill.py — 批量补 UV 热区底图（front/side/back/grid + facing sidecar）。
 
 2026-12-05，docs/754 §二课题收口的纯数据侧：facing-aware 投影逻辑已落地
 （_uv_hot_view 读 sidecar 选投影平面），但 9 件缺底图。本脚本批量调
@@ -7,8 +7,8 @@ shot_turnaround.py 渲底图+sidecar，渲完按读数 stem 重命名输出文�
 GLB 文件名≠读数 stem 的情形，如 朝武芳乃-私服-v4-2k vs -v4_2K）。
 
 用法：
-  python _rigcheck/batch_shots_backfill.py           # dry-run 列待渲件
-  python _rigcheck/batch_shots_backfill.py --apply   # 真渲
+  python _rigcheck/shot/shot_batch_backfill.py           # dry-run 列待渲件
+  python _rigcheck/shot/shot_batch_backfill.py --apply   # 真渲
 
 **活跃性（2026-12-08 标注）**：一次性回填任务，9 件已于 2026-12-05 渲完；
 当前**不是**活跃入口。若再跑 `--apply`，它会写 `tag=backfill` 的 legacy 行
@@ -22,11 +22,12 @@ import json
 import os
 import subprocess
 import sys
-import registry
 from pathlib import Path
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import registry  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, read_json, run_capture  # noqa: E402
 
 ensure_utf8_stdio()
