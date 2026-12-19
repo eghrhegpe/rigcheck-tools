@@ -22,7 +22,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from units_contract import waist_z  # noqa: E402
+from tools.gate.units_contract import waist_z  # noqa: E402
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, dst = a[0], a[1]

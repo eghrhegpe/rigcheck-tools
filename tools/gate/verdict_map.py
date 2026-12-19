@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""verdict_map.py — 把各工具的散装判词归一成六档 QA 结论（docs/1157）
+"""tools/gate/verdict_map.py — 把各工具的散装判词归一成六档 QA 结论（docs/1157）
 
 六档是唯一对外词表：
     pass / conditional pass / untested / na / fail / input_error
@@ -13,7 +13,7 @@
   - scope 校验是硬校验：`validate_scope()` 缺字段直接 `ValueError`，不静默放行。
 
 用法：
-    from verdict_map import normalize, make_conclusion, validate_scope
+    from tools.gate.verdict_map import normalize, make_conclusion, validate_scope
 
     qa = normalize("view_selfcheck", report, rc=rc, text=stdout)
     conclusion = make_conclusion("view_selfcheck", report, rc=rc, text=stdout,
@@ -21,6 +21,12 @@
                                  next_level="L2 语义复核")
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import datetime
 import os

@@ -12,7 +12,7 @@ from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-import pathwarn
+from tools.asset import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 from paths_hash import sha256_file, sha256_of  # noqa: E402
@@ -1831,7 +1831,7 @@ def _post_ref_art(h, req):
             return h._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
                                "registered": False,
                                "note": f"图片已拷入但 asset.json 更新失败（{e}）；"
-                                       f"手工登记: python _rigcheck\\manifest.py --asset {adir} {refview} --out {adir}\\asset.json"})
+                                       f"手工登记: python _rigcheck\\tools/asset/manifest.py --asset {adir} {refview} --out {adir}\\asset.json"})
     return h._json({"ok": True, "rel": rel, "role": role, "outfit": outfit, "registered": False,
                        "note": f"图片已拷入 {adir}/{sub.replace('/', '')}/（该资产暂无 asset.json，refs 未落盘）；"
                                f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})

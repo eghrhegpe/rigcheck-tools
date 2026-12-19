@@ -19,7 +19,7 @@ if _TOOL_ROOT not in _sys.path:
     _sys.path.insert(0, _TOOL_ROOT)
 
 import ast
-import fastast
+from tools.animation import fastast
 import json
 import os
 import re
@@ -112,7 +112,7 @@ def check_exit_code_contract(here: Path, only=None):
 
     为什么当缺陷：项目里 `run.py` 用子进程退出码分「正常 / 校验失败 / 崩溃」三档，
     契约是 `rc >= 2` = 失败。但 `SystemExit("msg")` 出来是 **1** ⇒ 校验失败被当正常。
-    已实测：manifest.py 全部校验类失败都走这条 ⇒ deliver 报成功而 asset.json 没写（R38-F33）。
+    已实测：tools/asset/manifest.py 全部校验类失败都走这条 ⇒ deliver 报成功而 asset.json 没写（R38-F33）。
 
     **只抓「被当子进程调用的脚本」**：独立 CLI（人直接跑、只看 0/非 0）不是缺陷。
     判据 = 该脚本出现在 run.py 的子进程调用点里（`subprocess.run([... "<name>.py" ...])`），
@@ -149,7 +149,7 @@ def _scripts_called_by_run_py(here: Path) -> set:
     真源 = `rigcheck_tools.TOOLS` 的 `file` 字段（run.py 的 `run_py()` / `run_blender()`
     都经 `_script(name)` 从该表取名）。不要 grep 源码字面量——
     run.py 早已把 `[sys.executable, str(HERE / "x.py")]` 样板收进 `run_py()`，
-    源码里根本没有 `"manifest.py"` 这样的字面量（R15-F1 那次收编的后果）。
+    源码里根本没有 `"tools/asset/manifest.py"` 这样的字面量（R15-F1 那次收编的后果）。
     """
     try:
         import rigcheck_tools

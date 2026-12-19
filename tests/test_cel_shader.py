@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 import registry  # noqa: E402
 
-import cel_shader as C  # noqa: E402
+from tools.body import cel_shader as C  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -59,7 +59,7 @@ check("run.py --cel 跳 view_selfcheck", 'mode != "cel"' in run_src)
 check("run.py 校验 manifest acceptance=false", "_cel_manifest(" in run_src and 'doc.get("acceptance") is not False' in run_src)
 check("shot_turnaround 传 acceptance=(not a.cel)", "acceptance=(not a.cel)" in st_src)
 check("cel 材质只改内存（无 save_mainfile 调用）",
-      ".save_mainfile(" not in (HERE / "cel_shader.py").read_text(encoding="utf-8"))
+      ".save_mainfile(" not in (HERE / "tools/body/cel_shader.py").read_text(encoding="utf-8"))
 check("shotlib 条目带 acceptance", '"acceptance": bool(acceptance)' in sl_src)
 check("shotlib 顶层 acceptance=全条目与", 'doc["acceptance"] = all(' in sl_src)
 check("hair 三件套默认关（参数 action=store_true）", 'sh.add_argument("--cel-hair", action="store_true"' in run_src)

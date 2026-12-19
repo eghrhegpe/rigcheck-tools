@@ -54,7 +54,7 @@ for job in man:
                       target_location=tuple(job.get("target", (0.02, 0, 0.45))))
 
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    from units_contract import Landmarks
+    from tools.gate.units_contract import Landmarks
     ZCUT = Landmarks.from_scene().z(ZCUT_FRAC)
     print("UNIT 身高=%.4f 裙区上限 z<%.3f" % (Landmarks.from_scene().height, ZCUT))
     mk = bpy.data.meshes.new("MARK")

@@ -16,6 +16,12 @@ Fatal Python error → infra_crash，否则 usage_error。
 维护约定：新增 rc 或标签时，同步改三处 —— RC_FIXED（可确定的映射）、LEGAL（合法标签集）、
 本表。classify/resolve 都从 RC_FIXED/LEGAL 派生，不再有第二份映射。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 LEGAL = ("ok", "asset_fail", "infra_crash", "usage_error", "timeout", "ok_report_only")
 

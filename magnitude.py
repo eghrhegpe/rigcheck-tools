@@ -57,7 +57,7 @@ PER_K = 1000.0
 def _peak_over(doc: dict) -> tuple:
     """从探针读数的 all_poses 全量里取 (peak_mm, over_total)。
 
-    all_poses 是截断前的全量真值（worst 是截断子集，`manifest.py:728-734` 记着
+    all_poses 是截断前的全量真值（worst 是截断子集，`tools/asset/manifest.py:728-734` 记着
     「worst 相加当超线边总数会低报 3.6~16 倍」）。没有 all_poses ⇒ (None, None)，
     这份读数不参与回归对比（没有全量真值就没有可比的真值）。
     """

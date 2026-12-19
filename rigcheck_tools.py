@@ -121,7 +121,7 @@ TOOLS = {
         "purpose": "导入可达性：逐个 import 族包，区分 OK / SKIP(needs bpy) / FAIL（AST 证明不了装没装上）"},
     "evidence_summary": {"file": "tools/gate/evidence_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "证据摘要五态（EXECUTED/UNPROVEN/SKIPPED/FAILED/NOT_INTEGRATED），状态由探测得出，棘轮防新增未接入"},
-    "skip_audit": {"file": "skip_audit.py", "runner": "py", "digest": None, "entry": "raw",
+    "skip_audit": {"file": "tools/gate/skip_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "skip 债四分类（environmental/temporary/obsolete/unclassified）+ skip-until 期限 + 伪 skip 检出"},
     "hook_integrity_check": {"file": "infrastructure/lint/hook_integrity_check.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "门禁真的在 Git 执行路径里：resolved/installed/executable/invoked 四级，抓「装了但没被调用」"},
@@ -151,7 +151,7 @@ TOOLS = {
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
     },
     "boundary_step": {
-        "file": "boundary_step.py", "runner": "blender_file", "digest": ["PAIRS", "R0_MM", "JACCARD"], "entry": "step",
+        "file": "workflows/binding/boundary_step.py", "runner": "blender_file", "digest": ["PAIRS", "R0_MM", "JACCARD"], "entry": "step",
         "purpose": "块界/件界位移阶跃（只读）：跨件近邻对在 4 个极端姿态下的位移比与绝对 mm，按 rest 间距分桶；body 块间单独统计（docs/1071 廿五轮）",
     },
     "mesh_health": {
@@ -326,7 +326,7 @@ TOOLS = {
                    "两路一致性合成；--save-blend 接 pack（docs/016）",
     },
     "manifest": {
-        "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",
+        "file": "tools/asset/manifest.py", "runner": "py", "digest": None, "entry": "deliver",
         "purpose": "闸门/探针读数 → asset.json 固化（known_limits/refs 坑见 AGENTS 出库节）",
     },
     "weight_audit": {
@@ -699,7 +699,7 @@ TOOLS = {
         "purpose": "通用动作库：按解剖语义（髋屈/髋外展/屈膝）摆姿，轴由 facing 正面向量生成，摆完断言方向不变量（膝朝前/踝朝后）并记 pose_hash；不成立即 refuse（ADR 二十.214）",
     },
     "axis_guard": {
-        "file": "axis_guard.py", "runner": "blender+python", "digest": ("轴", "AXIS", "跨度"),
+        "file": "tools/gate/axis_guard.py", "runner": "blender+python", "digest": ("轴", "AXIS", "跨度"),
         "entry": "raw",
         "purpose": "轴只有一个来源（facing）：左右轴由正面向量生成，断言 T-pose 左右跨度 > 前后×1.3；用错轴必红（2026-12-11 审计脚本 abs(co.x) 把手臂判成不存在）",
     },
@@ -831,7 +831,7 @@ TOOLS = {
         "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
     },
     "units_contract": {
-        "file": "units_contract.py", "runner": "blender", "digest": ("HEIGHT ", "MATH", "JSON"),
+        "file": "tools/gate/units_contract.py", "runner": "blender", "digest": ("HEIGHT ", "MATH", "JSON"),
         "entry": "raw",
         "purpose": "单位/身高契约：骨锚点量 Head-脚身高（避开撑盒占位体），audit 出各骨 frac 表；1 单位/厘米制判死而非静默算错",
     },
@@ -1131,7 +1131,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
     "purpose": "单个肢体件特写探针：只动这根骨、只框这条腿、出「静息 | 摆后 | 差异」三联图"},
     "export_assert": {
-        "file": "export_assert.py", "runner": "blender_file", "digest": ("A1", "A2", "A3", "A4", "VERDICT"),
+        "file": "tools/glb/export_assert.py", "runner": "blender_file", "digest": ("A1", "A2", "A3", "A4", "VERDICT"),
         "doc": "docs/1003", "what": "导出前断言：影响数≤4/无PreserveVolume/手单骨刚性/肢体链骨长≤0.35H（glTF=LBS）",
     "purpose": "导出前断言：glTF 只带 LBS + JOINTS_0/WEIGHTS_0(VEC4)，所以「视口好看」不等于「引擎达"},
     "chain_resolve": {

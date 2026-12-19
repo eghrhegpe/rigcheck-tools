@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-MANIFEST = HERE / "manifest.py"
+MANIFEST = HERE / "tools/asset/manifest.py"
 
 
 class _Base(unittest.TestCase):

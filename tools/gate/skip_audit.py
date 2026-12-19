@@ -22,6 +22,12 @@ print+return"性质完全不同。前者是环境边界，后者是**报告里�
 存量登记进 baselines/skip_audit_baseline.json，只拦**新增**。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
@@ -36,7 +42,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 BASELINE = HERE / "baselines" / "skip_audit_baseline.json"
 
 ENV_RX = re.compile(

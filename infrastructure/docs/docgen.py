@@ -60,7 +60,7 @@ from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
-import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
+from tools.animation import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
 from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
 
 # 块级：`<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行

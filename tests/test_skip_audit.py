@@ -1,6 +1,6 @@
 """skip 生命周期审计的验收：三分类 + 伪 skip + 基线语义（2026-12-13）。
 
-被测对象 skip_audit.py。每条用例都对应一个真实边界：
+被测对象 tools/gate/skip_audit.py。每条用例都对应一个真实边界：
 
 | 用例 | 盯的是 |
 |---|---|
@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import skip_audit as S  # noqa: E402
+from tools.gate import skip_audit as S  # noqa: E402
 
 
 def _tree(files: dict) -> Path:

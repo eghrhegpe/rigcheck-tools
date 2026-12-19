@@ -64,14 +64,14 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 import rigcheck_util  # noqa: E402
 from viewer import viewer_serve  # noqa: E402
 import status_scan  # noqa: E402
-import manifest  # noqa: E402
+from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
 import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
 from tools.asset import genintake  # noqa: E402
 import toollint  # noqa: E402
-import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
+from tools.animation import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
 from infrastructure.docs import docs_lint  # noqa: E402
 
 
@@ -2805,7 +2805,7 @@ class TestStatePrimitives(unittest.TestCase):
                              "负索引必须归一成 1-based 正索引")
 
     def test_manifest_schema_only_on_full_build_not_surgical(self):
-        import manifest
+        from tools.asset import manifest
         self.assertEqual(manifest.ASSET_SCHEMA, 2)   # docs/1126：新增顶层 selfcheck 块
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "asset.json")
@@ -2994,14 +2994,14 @@ class TestLedgerContract(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
             out = tdir / "asset.json"
             r = subprocess.run(
-                [sys.executable, str(src_path("manifest.py")), "--asset", "x", "--gate", str(gate),
+                [sys.executable, str(src_path("tools/asset/manifest.py")), "--asset", "x", "--gate", str(gate),
                  "--glb", str(glb), "--out", str(out)],
                 capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             doc = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(doc["refs"], {}, "空 refs 要写成 {}，不能省键")
             self.assertIsNone(doc["files"]["blend"], "只交付 GLB 时 blend 真就是 null")
-            chk = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(out)],
+            chk = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), "--check", str(out)],
                                  capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
             self.assertIn("0 错 / 0 条提醒", chk.stdout + chk.stderr)
@@ -3023,9 +3023,9 @@ class TestLedgerContract(unittest.TestCase):
             d = self._doc()
             d["geometry"]["triangles"] = "1000"
             bad.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-            ok = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(good)],
+            ok = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), "--check", str(good)],
                                 capture_output=True, text=True, encoding="utf-8")
-            ng = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(bad)],
+            ng = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), "--check", str(bad)],
                                 capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             self.assertEqual(ng.returncode, 2, ng.stdout + ng.stderr)
@@ -3392,7 +3392,7 @@ class TestManifestBuildGolden(unittest.TestCase):
     def _build(self, tag, probe, anim):
         out = Path(tempfile.mkdtemp()) / "asset.json"
         r = subprocess.run(
-            [sys.executable, str(src_path("manifest.py")),
+            [sys.executable, str(src_path("tools/asset/manifest.py")),
              "--asset", f"fixture_{tag}", "--kind", "character", "--source", "tripo",
              "--gate", str(self.FROOT / "gate.json"),
              "--glb", str(self.FROOT / "fake_asset.glb"),
@@ -3424,10 +3424,10 @@ class TestManifestBuildGolden(unittest.TestCase):
         base = ["--asset", "fixture_o", "--kind", "character", "--gate", str(self.FROOT / "gate.json"),
                 "--glb", str(self.FROOT / "fake_asset.glb"),
                 "--probe", str(self.FROOT / "probe_bad.json"), "--bind", "ok", "--out", str(out)]
-        r = subprocess.run([sys.executable, str(src_path("manifest.py")), *base],
+        r = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), *base],
                            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        r = subprocess.run([sys.executable, str(src_path("manifest.py")), *base, "--outfit", "校服"],
+        r = subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), *base, "--outfit", "校服"],
                            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         doc = json.loads(out.read_text(encoding="utf-8"))
@@ -3448,7 +3448,7 @@ class TestManifestModes(unittest.TestCase):
     FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
 
     def _run(self, *extra):
-        return subprocess.run([sys.executable, str(src_path("manifest.py")), *extra],
+        return subprocess.run([sys.executable, str(src_path("tools/asset/manifest.py")), *extra],
                               capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
 
     def test_four_modes(self):
@@ -6479,14 +6479,14 @@ class TestStabilityCheck(IsolatedGitFixture):
         shutil.rmtree(self._td, ignore_errors=True)
 
     def test_stable_returns_empty(self):
-        import workspace_stability_check as w
+        from tools.gate import workspace_stability_check as w
         rels = ["a.py", "b.py"]
         self.assertEqual([], w.diff_snapshots(w.snapshot(self.root, rels),
                                               w.snapshot(self.root, rels)))
 
     def test_mutation_between_snapshots_is_caught(self):
         """已 modified 的文件再被改：git status 前后一样，只有内容摘要能抓到。"""
-        import workspace_stability_check as w
+        from tools.gate import workspace_stability_check as w
         rels = ["a.py"]
         (self.root / "a.py").write_text("x = 1\n# dirty\n", encoding="utf-8")
         before = w.snapshot(self.root, rels)          # 进来就是 modified
@@ -6496,7 +6496,7 @@ class TestStabilityCheck(IsolatedGitFixture):
         self.assertTrue(any("内容变了" in x for x in why), why)
 
     def test_untracked_appearing_is_caught(self):
-        import workspace_stability_check as w
+        from tools.gate import workspace_stability_check as w
         rels = ["a.py"]
         before = w.snapshot(self.root, rels)
         (self.root / "new.py").write_text("z = 3\n", encoding="utf-8")

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""source_scan.py — 全扫「未绑定」源网格：离开 .blend 之后还剩什么可抓
+"""tools/asset/source_scan.py — 全扫「未绑定」源网格：离开 .blend 之后还剩什么可抓
 
     python _rigcheck/source_scan.py <root> [root ...] [--json out.json] [--md out.md]
                                     [--ext obj,fbx,glb]
@@ -19,6 +19,12 @@
 flags 只做**登记**，不设阈值门禁：
   NO_UV / NO_MTL / SPLIT / OPEN_SHELL / EMPTY / NO_SKIN / UNPARSED_FBX / PARSE_FAIL
 """
+# path bootstrap: repo root + script dir (moved into tools/asset)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402

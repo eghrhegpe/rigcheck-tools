@@ -20,7 +20,7 @@ WF = HERE / ".github" / "workflows" / "ci.yml"
 REQUIRED = [
     ("docs 指针", "docs_pointer_fix.py main"),
     ("docs_lint", "docs_lint.py"),
-    ("台账路径", "ledger_paths.py --check"),
+    ("台账路径", "tools/asset/ledger_paths.py --check"),
     ("判据账本", "criteria_audit.py --check"),
     ("同名模块", "dup_gate.py --check"),
     ("生成块", "run.py table main --check"),

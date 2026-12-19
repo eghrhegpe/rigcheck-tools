@@ -236,7 +236,7 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
               "--probe", "anim", "--step", "4"], "glb_probe")
 
     flag = {c["role"]: c["manifest_flag"] for c in R.DELIVER_CHAIN}
-    cmd = [sys.executable, str(HERE / "manifest.py"), "--asset", a.asset, "--kind", a.kind,
+    cmd = [sys.executable, str(HERE / "tools/asset/manifest.py"), "--asset", a.asset, "--kind", a.kind,
            "--source", a.source, "--blend", a.blend, "--glb", a.glb,
            flag["gate"], str(gate_rep), flag["deform"], str(deform_rep),
            flag["anim"], str(anim_rep), "--bind", bind, "--out", a.out]

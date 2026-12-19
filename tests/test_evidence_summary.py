@@ -35,13 +35,13 @@ class StateTest(unittest.TestCase):
         self.assertEqual(es.state_of("cleanroom_audit.py", CI), "EXECUTED")
 
     def test_absent_tool_is_not_integrated(self):
-        self.assertFalse(es.wired(CI, "skip_audit.py"))
-        self.assertEqual(es.state_of("skip_audit.py", CI), "NOT_INTEGRATED")
+        self.assertFalse(es.wired(CI, "tools/gate/skip_audit.py"))
+        self.assertEqual(es.state_of("tools/gate/skip_audit.py", CI), "NOT_INTEGRATED")
 
     def test_comment_mention_is_not_wiring(self):
         """只出现在注释里的工具不算接入——这正是「装了但没被调用」的形态。"""
-        ci = "# 以后要跑 skip_audit.py\n      - run: echo hi\n"
-        self.assertFalse(es.wired(ci, "skip_audit.py"))
+        ci = "# 以后要跑 tools/gate/skip_audit.py\n      - run: echo hi\n"
+        self.assertFalse(es.wired(ci, "tools/gate/skip_audit.py"))
 
     @patch.object(es, "_cleanroom_open", return_value=3)
     def test_unproven_counts_rules_without_controls(self, _audit):

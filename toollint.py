@@ -31,7 +31,7 @@
    同页被判成相反结论；改成绝对后前端仍有镜像，只改一边就是复发口子。
 10. **可疑件判据镜像**（`docs/707`）：`configs.js` 的 `FLAG_SPEC` 与 `rigcheck_util.FLAG_SPEC`
    逐字段相等（code/name/tokens/action/rank，且顺序一致）。
-11. **manifest refs 入口保全**（2026-12-01）：`manifest.py --ref-view/--ref-art` 只许改 `refs`；
+11. **manifest refs 入口保全**（2026-12-01）：`tools/asset/manifest.py --ref-view/--ref-art` 只许改 `refs`；
    实测单跑一次就把 `bind: ok→-`、`files.blend/glb` 指针清 null、`geometry/rig/checks` 整段洗掉。
    本闸在临时 fixture 上真跑该入口，逐键比对非 refs 段；同时要求「裸重建」与「refs 混重建参数」都拒绝。
 12. **未绑定名字**（2026-12-02）：脚本里「只被读取、整个文件从未绑定」的名字即硬失败。
@@ -84,7 +84,7 @@ from proc_io import read_json, run_capture, git_argv, git_run, py_argv  # noqa: 
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 import ast
-import fastast
+from tools.animation import fastast
 
 import os
 import re
@@ -539,7 +539,7 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
     return res
 
 
-from gate_rc import CheckUnavailable  # noqa: E402  单源：gate_rc（本文件不再自建同类）
+from tools.gate.gate_rc import CheckUnavailable  # noqa: E402  单源：gate_rc（本文件不再自建同类）
 
 
 def _buckets(here: Path, scripts):
@@ -2033,7 +2033,7 @@ def check_manifest_ref_surgical(here: Path):
     import sys
     import tempfile
 
-    mp = here / "manifest.py"
+    mp = here / "tools/asset/manifest.py"
     if not mp.is_file():
         return None                      # 单独 checkout 工具仓且缺文件时跳过
     base = {
@@ -2502,7 +2502,7 @@ def main_rc(root: Path, here: Path, runner=None) -> int:
     历史坑：判据内部抛异常 → 进程 traceback 退出，rc=1；而 rc=1 的语义是「有违规」。
     于是"检查器自己没跑成"被读成"代码有问题"，人去改的是被检查的代码。
     """
-    import gate_rc
+    from tools.gate import gate_rc
     return gate_rc.run_guarded(lambda: (runner or run)(root, here))
 
 
@@ -3948,7 +3948,7 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     # 判定输入可信性：扫前/扫后各取一次收据。扫描期间工作树变了 ⇒ 结果不可信。
     # 边界：前后相同**不证明**没发生过「改了又改回」；本检查叫 stability，不叫 atomic。
-    import workspace_stability_check as _wsc
+    from tools.gate import workspace_stability_check as _wsc
     _t1 = _time.perf_counter()
     import registry
     if registry.catalog_applies(here):

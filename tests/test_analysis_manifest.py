@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import csv, json, os, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import analysis_manifest as AM
+from tools.asset import analysis_manifest as AM
 
 
 def _fixture():

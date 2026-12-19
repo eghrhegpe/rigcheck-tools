@@ -67,7 +67,7 @@ FROZEN = {
     'skirt_ring_bind.py': 2,
     'skirt_rule_eval.py': 1,
     'rig/rig_smart_joints.py': 1,
-    'source_scan.py': 2,
+    'tools/asset/source_scan.py': 2,
     'spring/spring_inject.py': 2,
     'bind/bind_src_vs_bind.py': 1,
     'rig/rig_tree_join.py': 1,

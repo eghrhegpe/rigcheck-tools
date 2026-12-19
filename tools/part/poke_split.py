@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
-from units_contract import waist_z  # noqa: E402
+from tools.gate.units_contract import waist_z  # noqa: E402
 import addon_utils
 from skirt import skirt_vis_core as VC
 from rigcheck_util import write_json, read_json  # noqa: E402

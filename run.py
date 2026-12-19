@@ -1360,7 +1360,7 @@ def cmd_deliver(a) -> int:
             _die(f"--use-tier 只认 {_UT}，收到 {_ut!r}")
     if getattr(a, "primary_outfit", ""):
         _die("deliver 不支持 --primary-outfit（metadata-only）：先跑 deliver，"
-                         "再用 manifest.py --primary-outfit 单独声明顶层归属")
+                         "再用 tools/asset/manifest.py --primary-outfit 单独声明顶层归属")
     blend, glb = Path(a.blend).resolve(), Path(a.glb).resolve()
     _dry = getattr(a, "dry_run", False)
     for f in (blend, glb):
@@ -3128,7 +3128,7 @@ def cmd_dedup(a) -> int:
 
 def cmd_step(a) -> int:
     args = [a.blend, a.json_out] if a.json_out else [a.blend]
-    p = run_blender("boundary_step.py", args, blend=a.blend, label="step")
+    p = run_blender("workflows/binding/boundary_step.py", args, blend=a.blend, label="step")
     return 0 if p.returncode == 0 else 2
 
 
@@ -3339,7 +3339,7 @@ def _run_archived_plan() -> int:
 
 def _run_deliver_contract() -> int:
     """deliver 出库链三向映射一致性（R15-F2/F9）：DELIVER_CHAIN 的 probe 必须在 TOOLS 台账、
-    report 后缀不得撞名、manifest_flag 必须确实是 manifest.py 的 argparse 参数。
+    report 后缀不得撞名、manifest_flag 必须确实是 tools/asset/manifest.py 的 argparse 参数。
     这三处原来是字符串契约、无机器检查（探针改字段名 → manifest 静默丢块）；现在同表定义 + 这里兜底。"""
     problems = []
     roles = [c["role"] for c in DELIVER_CHAIN]
@@ -3355,7 +3355,7 @@ def _run_deliver_contract() -> int:
     mtxt = man.read_text(encoding="utf-8", errors="replace") if man.is_file() else ""
     for c in DELIVER_CHAIN:
         if f'add_argument("{c["manifest_flag"]}"' not in mtxt:
-            problems.append(f"{c['role']}: manifest.py 无参数 {c['manifest_flag']}")
+            problems.append(f"{c['role']}: tools/asset/manifest.py 无参数 {c['manifest_flag']}")
     desc = " / ".join(f"{c['role']}:{c['probe']}→*_{c['report']}.json({c['manifest_flag']})"
                       for c in DELIVER_CHAIN)
     if problems:
@@ -4992,10 +4992,10 @@ def skill_xref_report(root: Path | None = None) -> dict:
     verdict_missing = sorted(v for v in verdicts if v not in s6t)
 
     evid = set(re.findall(r"checks\.([a-z][a-z0-9_]+)", text))
-    mf = (HERE / "manifest.py").read_text(encoding="utf-8")
+    mf = (HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
     prod = set(re.findall(r'add_argument\("--([a-z0-9_-]+)"', mf))
     # 2026-12-11：生产者判据补「代码里真的写了 out["<k>"]」，不再只认同名 CLI 旗标。
-    # 反例：checks.deform_probe 由 manifest.py `out["deform_probe"] = {` 写入，旗标却叫 --probe-*，
+    # 反例：checks.deform_probe 由 tools/asset/manifest.py `out["deform_probe"] = {` 写入，旗标却叫 --probe-*，
     # 旧判据把真生产者判成"无"，SKILL 因此长期挂着一条假落差（skillxref ③）。
     prod |= {k.replace("_", "-") for k in re.findall(r'out\["([a-z0-9_]+)"\]\s*=', mf)}
     evid_missing = sorted(e for e in evid if e.replace("_", "-") not in prod)

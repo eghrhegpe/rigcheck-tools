@@ -692,7 +692,7 @@
      "category": "流程",
      "tier": "已复核",
      "status": "挂起",
-     "claim": "动作闸门实际是软闸：manifest.py:311-318 把 anim_bad 归为 PASS_WITH_LIMITS（不是 BLOCKED），run.py cmd_deliver 退出码只算 bind 与结构 gate，形变/动作超线都不阻断。实测 8 件交付件里 6 件的自带动作最坏 20–173mm 超 gate（约 9mm）却全部 PASS_WITH_LIMITS 入库。这与 AGENTS『四条闸门』表把『动作：自带动作本身超线 = 权重或关键帧有错，不是风格问题』列为不通过口径相冲突——两处口径打架，读者不知道动作超线到底算不算过关。",
+     "claim": "动作闸门实际是软闸：tools/asset/manifest.py:311-318 把 anim_bad 归为 PASS_WITH_LIMITS（不是 BLOCKED），run.py cmd_deliver 退出码只算 bind 与结构 gate，形变/动作超线都不阻断。实测 8 件交付件里 6 件的自带动作最坏 20–173mm 超 gate（约 9mm）却全部 PASS_WITH_LIMITS 入库。这与 AGENTS『四条闸门』表把『动作：自带动作本身超线 = 权重或关键帧有错，不是风格问题』列为不通过口径相冲突——两处口径打架，读者不知道动作超线到底算不算过关。",
      "evidence": [
       "_rigcheck/run.py",
       "_rigcheck/manifest.py",
@@ -1071,7 +1071,7 @@
      "id": "R15-F2",
      "category": "工具",
      "tier": "已复核",
-     "claim": "deliver 链实测 7 跳（run.py→glb_gate→check_bind→probe_deform→[glb_probe runpy 透传]→anim_probe→manifest），跳数=引擎脚本数，子进程间串联全靠 reports/<asset>_*.json 路径约定，无共享 schema（run.py:422-511, manifest.py:126-341, glb_probe.py:37-56）",
+     "claim": "deliver 链实测 7 跳（run.py→glb_gate→check_bind→probe_deform→[glb_probe runpy 透传]→anim_probe→manifest），跳数=引擎脚本数，子进程间串联全靠 reports/<asset>_*.json 路径约定，无共享 schema（run.py:422-511, tools/asset/manifest.py:126-341, glb_probe.py:37-56）",
      "status": "采纳",
      "evidence": [
       "_rigcheck/run.py",
@@ -1216,7 +1216,7 @@
       "_rigcheck/run.py",
       "_rigcheck/probe_deform.py"
      ],
-     "landed": "manifest.py _REQUIRED[\"--probe\"] 扩到 8 键（加 poses_blocked/blocked_bones/named_poses），实测真报告放行、缺键报告 SystemExit",
+     "landed": "tools/asset/manifest.py _REQUIRED[\"--probe\"] 扩到 8 键（加 poses_blocked/blocked_bones/named_poses），实测真报告放行、缺键报告 SystemExit",
      "status_history": [
       {
        "status": "采纳",
@@ -1651,7 +1651,7 @@
       "_rigcheck/probe_deform.py:355",
       "_rigcheck/test_ledger_metrics.py"
      ],
-     "landed": "manifest.py 固化 peak_*（peak_of(all_poses)）+ --backfill-over 同步补写（8 件已补）；status_scan.deform_summary 带 peak_mm/peak_bone/peak_src；js/util.js deformPeak + app.js 台账卡/首页拆「峰值 / 撕边最多」；AGENTS 验收口径节加一行触发器；docs/194 §一",
+     "landed": "tools/asset/manifest.py 固化 peak_*（peak_of(all_poses)）+ --backfill-over 同步补写（8 件已补）；status_scan.deform_summary 带 peak_mm/peak_bone/peak_src；js/util.js deformPeak + app.js 台账卡/首页拆「峰值 / 撕边最多」；AGENTS 验收口径节加一行触发器；docs/194 §一",
      "status_history": [
       {
        "status": "采纳",
@@ -1672,7 +1672,7 @@
       "_rigcheck/backup_manifest.py:44",
       "_rigcheck/status_scan.py:498"
      ],
-     "landed": "manifest.py 新增 files_sha()：deliver/manifest 路径写 files.glb_sha/blend_sha + sha_src=freeze；status_scan 优先比冻结指纹（不一致=STALE_FREEZE，一致且 mtime 晚=copy_only），无指纹时降级并另发 STALE_NO_FROZEN_SHA；新增 manifest.py --stamp-sha 事后补写（标 sha_src=stamped + sha_stamped，status_scan 据此发 STAMPED_BASELINE 如实声明只覆盖补写以来）；docs/194 §二",
+     "landed": "tools/asset/manifest.py 新增 files_sha()：deliver/manifest 路径写 files.glb_sha/blend_sha + sha_src=freeze；status_scan 优先比冻结指纹（不一致=STALE_FREEZE，一致且 mtime 晚=copy_only），无指纹时降级并另发 STALE_NO_FROZEN_SHA；新增 tools/asset/manifest.py --stamp-sha 事后补写（标 sha_src=stamped + sha_stamped，status_scan 据此发 STAMPED_BASELINE 如实声明只覆盖补写以来）；docs/194 §二",
      "status_history": [
       {
        "status": "采纳",
@@ -1791,7 +1791,7 @@
      "id": "R24-F1",
      "category": "工具",
      "tier": "已复核",
-     "claim": "骨位体检( asset_rig_frame J1–J4「骨在不在肢体里」)形变页 0 接线：defect_viewer/ 全域 grep 无 same_axis/mesh_arm_axis/rig_arm_axis/bone_axis_outside 命中；且 bone_axis_outside 已固化进 8 件 asset.json(manifest.py:486，8/8 命中)——缺口是「固化了但页面没接」，小春『四闸门全过、手骨悬空 347mm』(docs/129)在形变页照显通过",
+     "claim": "骨位体检( asset_rig_frame J1–J4「骨在不在肢体里」)形变页 0 接线：defect_viewer/ 全域 grep 无 same_axis/mesh_arm_axis/rig_arm_axis/bone_axis_outside 命中；且 bone_axis_outside 已固化进 8 件 asset.json(tools/asset/manifest.py:486，8/8 命中)——缺口是「固化了但页面没接」，小春『四闸门全过、手骨悬空 347mm』(docs/129)在形变页照显通过",
      "status": "采纳",
      "evidence": [
       "_rigcheck/defect_viewer/app.js",
@@ -2896,7 +2896,7 @@
      "id": "R39-F1",
      "category": "工具",
      "tier": "已复核",
-     "claim": "冻结读数不记规则版本，判据一改全部旧读数静默作废，status 查不出。实测：glb_gate.py:432-435 已产出 tool_rev + src_sha256，但 manifest.py:715-718 固化时只抄 verdict + findings，把版本信息丢了；8 份 asset.json 的 checks（glb_gate/deform_probe/deform_pose/anim_probe）无一带 rev。实测后果：鞍马小春同一 sha，asset.json 记 PASS 而今日 run.py gate 记 FAIL（成因是 rig_families.py:130-134 的 CORE/EMPTY_CHAIN 家族判据，而 rig_families.py 本身也没有任何 rev，改 CORE 不会留下痕迹）。修法（docs/738 方案 A）：manifest 抄已有键 + probe_deform/anim_probe/rig_families 各加语义 rev 常量 + status 出黄旗 RULE_REV_UNKNOWN/RULE_REV_OLD（不做硬红，撞 docs/181 §四④/§七.2 别再提新闸）+ toollint 规则 16 扩到冻结副本。",
+     "claim": "冻结读数不记规则版本，判据一改全部旧读数静默作废，status 查不出。实测：glb_gate.py:432-435 已产出 tool_rev + src_sha256，但 tools/asset/manifest.py:715-718 固化时只抄 verdict + findings，把版本信息丢了；8 份 asset.json 的 checks（glb_gate/deform_probe/deform_pose/anim_probe）无一带 rev。实测后果：鞍马小春同一 sha，asset.json 记 PASS 而今日 run.py gate 记 FAIL（成因是 rig_families.py:130-134 的 CORE/EMPTY_CHAIN 家族判据，而 rig_families.py 本身也没有任何 rev，改 CORE 不会留下痕迹）。修法（docs/738 方案 A）：manifest 抄已有键 + probe_deform/anim_probe/rig_families 各加语义 rev 常量 + status 出黄旗 RULE_REV_UNKNOWN/RULE_REV_OLD（不做硬红，撞 docs/181 §四④/§七.2 别再提新闸）+ toollint 规则 16 扩到冻结副本。",
      "status": "挂起",
      "evidence": [
       "_rigcheck/manifest.py:715",
@@ -2973,7 +2973,7 @@
      "id": "R40-F1",
      "category": "工具",
      "tier": "已复核",
-     "claim": "方案 A 初稿的「新增 rule_rev = 判定分支源码 hash + RULE_DRIFT 硬红」不成立，六条致命问题：① 缺 rule_rev 即红 = 再造一个 8/8 全红的闸（重犯本文自己开的病）；② 撞 docs/181 §四④/§七.2「读数失配这条链已有闸，别再提新闸」；③ 判定逻辑跨多文件（glb_gate → rig_families → glbchunk → rigcheck_util），『判定分支源码片段』无定义，只哈希主文件会漏掉 rig_families.CORE —— 那正是小春翻转的真凶；④ 整文件 hash 对注释改动过敏，而现有约定本就是手写整数 GLB_GATE_REV；⑤ blender -b 下 __file__ 路径不稳；⑥ 每次改阈值都要全量重导 Blender 才能消警。替代修法（已采用）：缺口其实小得多——glb_gate 已产出 tool_rev+src_sha256，manifest.py:715-718 固化时把它们丢了；改成『抄已有键 + 给 probe_deform/anim_probe/rig_families 各加语义 rev + status 出黄旗』，不造新概念、不开新硬红闸。",
+     "claim": "方案 A 初稿的「新增 rule_rev = 判定分支源码 hash + RULE_DRIFT 硬红」不成立，六条致命问题：① 缺 rule_rev 即红 = 再造一个 8/8 全红的闸（重犯本文自己开的病）；② 撞 docs/181 §四④/§七.2「读数失配这条链已有闸，别再提新闸」；③ 判定逻辑跨多文件（glb_gate → rig_families → glbchunk → rigcheck_util），『判定分支源码片段』无定义，只哈希主文件会漏掉 rig_families.CORE —— 那正是小春翻转的真凶；④ 整文件 hash 对注释改动过敏，而现有约定本就是手写整数 GLB_GATE_REV；⑤ blender -b 下 __file__ 路径不稳；⑥ 每次改阈值都要全量重导 Blender 才能消警。替代修法（已采用）：缺口其实小得多——glb_gate 已产出 tool_rev+src_sha256，tools/asset/manifest.py:715-718 固化时把它们丢了；改成『抄已有键 + 给 probe_deform/anim_probe/rig_families 各加语义 rev + status 出黄旗』，不造新概念、不开新硬红闸。",
      "status": "采纳",
      "evidence": [
       "_rigcheck/manifest.py:715",
@@ -3472,7 +3472,7 @@
      "id": "R45-F2",
      "category": "文档",
      "tier": "已复核",
-     "claim": "数据仓命名混杂：reports 70 子目录中英混用（中文 14/英文 56）；shots_* 目录名=生成源 GLB stem（shot_turnaround.py:99）与 asset.json 指针件名（_rigged）天然不同——「按指针找 shots」会断（batch_shots_backfill L7 注释自陈「GLB 文件名≠读数 stem」）；私服 2k/2K 大小写两目录内容不同图；legacy（资产_服装_类型）与 part（双路径拼接）不同构；manifest.py L168 注释自陈「按文件名找会漏两种命名」。",
+     "claim": "数据仓命名混杂：reports 70 子目录中英混用（中文 14/英文 56）；shots_* 目录名=生成源 GLB stem（shot_turnaround.py:99）与 asset.json 指针件名（_rigged）天然不同——「按指针找 shots」会断（batch_shots_backfill L7 注释自陈「GLB 文件名≠读数 stem」）；私服 2k/2K 大小写两目录内容不同图；legacy（资产_服装_类型）与 part（双路径拼接）不同构；tools/asset/manifest.py L168 注释自陈「按文件名找会漏两种命名」。",
      "status": "挂起",
      "evidence": [
       "_rigcheck/manifest.py",

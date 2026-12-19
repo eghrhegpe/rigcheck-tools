@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""fastast.py — 一个文件只 parse 一次，一棵树只 walk 一次。
+"""tools/animation/fastast.py — 一个文件只 parse 一次，一棵树只 walk 一次。
 
 toollint 里 6 条 AST 规则（unbound / dead-fallback / polygon-fan / atomic-tmp /
 silent-broad-except / hardcoded-asset-name）各自 `ast.parse` 同一批 382 个 .py、
@@ -12,6 +12,12 @@ silent-broad-except / hardcoded-asset-name）各自 `ast.parse` 同一批 382 �
 所以规则输出行序与改造前一致 —— 这一点由 `gate_snap` 的逐字对拍钉住。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/animation)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import ast
 import warnings

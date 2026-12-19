@@ -1434,7 +1434,7 @@ def main(argv=None) -> int:
     do_clip = str(o.get("clip-check", "1")) not in ("0", "false", "no")
     g8, clip_info = "SKIP", {}
     if do_clip:
-        import clip_util as cu
+        from tools.animation import clip_util as cu
         picks = [a.strip() for a in str(o.get("clip-pick", "")).split(",") if a.strip()]
         acts = bpy.data.actions
         if picks:

@@ -25,8 +25,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from core import verdict as V       # noqa: E402
-import gate_rc                      # noqa: E402
-import verdict_map                  # noqa: E402
+from tools.gate import gate_rc                      # noqa: E402
+from tools.gate import verdict_map                  # noqa: E402
 
 fails = []
 

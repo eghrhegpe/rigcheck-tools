@@ -20,7 +20,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from split import split_gate as g    # noqa: E402
-import manifest as mf                # noqa: E402
+from tools.asset import manifest as mf                # noqa: E402
 import status_scan as ss             # noqa: E402
 
 PY = sys.executable
@@ -164,7 +164,7 @@ def test_manifest_use_tier_single_key_write():
         doc = _base_doc(stage="S4")
         doc["known_limits"] = ["keep-me"]
         p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-        r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "ch_x",
+        r = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "ch_x",
                             "--out", str(p), "--use-tier", "fixed_outfit"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r.returncode == 0, (r.stdout, r.stderr)
@@ -172,7 +172,7 @@ def test_manifest_use_tier_single_key_write():
         assert after["files"]["use_tier"] == "fixed_outfit", after["files"]
         assert after["files"].get("stage") == "S4" and after["known_limits"] == ["keep-me"], after
         # 非法档位：rc 2 且不落盘
-        bad = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "ch_x",
+        bad = subprocess.run([PY, str(HERE / "tools/asset/manifest.py"), "--asset", "ch_x",
                               "--out", str(p), "--use-tier", "raw"],
                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert bad.returncode == 2, (bad.stdout, bad.stderr)
@@ -180,7 +180,7 @@ def test_manifest_use_tier_single_key_write():
 
 
 def test_rebuild_keeps_use_tier():
-    src = (HERE / "manifest.py").read_text(encoding="utf-8")
+    src = (HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
     assert '"use_tier"' in src, "manifest 重建保全键集里没有 use_tier——重跑 deliver 会把档位洗掉"
     fsrc = (HERE / "split" / "split_gate.py").read_text(encoding="utf-8")
     assert '"--use-tier"' in fsrc and "USE_TIERS" in fsrc, "split_gate 缺 --use-tier 入口"

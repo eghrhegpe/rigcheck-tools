@@ -13,5 +13,11 @@
 清单只减不增；`python _rigcheck/diagnostics/probes/fuzz_census.py --check` 会拿它比对。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into diagnostics/experiment)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 FROZEN = {}   # 2026-12-12 清零留哨兵：三轴全绿，不是漏写

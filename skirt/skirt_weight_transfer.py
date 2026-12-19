@@ -31,7 +31,7 @@ def arg(name, default):
 
 ZCUT, INFL = arg("zcut", 0.55), int(arg("infl", 4))
 # --- 单位契约：允许用身高比例给阈值，并在身高跑偏时显式失败（而不是静默算错）---
-from units_contract import Landmarks, check_height  # noqa: E402
+from tools.gate.units_contract import Landmarks, check_height  # noqa: E402
 
 _L = Landmarks.from_scene()
 _ok, _code, _msg = check_height(_L.height, expect=float(arg("expect", 0.0)) or None)

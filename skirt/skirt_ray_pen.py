@@ -29,7 +29,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
-from units_contract import waist_z  # noqa: E402
+from tools.gate.units_contract import waist_z  # noqa: E402
 import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree

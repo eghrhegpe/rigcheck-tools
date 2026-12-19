@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import verdicts as V  # noqa: E402
+from tools.gate import verdicts as V  # noqa: E402
 
 LABEL_RE = re.compile(r'verdict["\']?\s*[:=]\s*["\']([A-Z][A-Z0-9_]{2,})["\']')
 

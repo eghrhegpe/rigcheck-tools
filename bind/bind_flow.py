@@ -45,7 +45,7 @@ import bind_views  # noqa: E402
 from bind import bind_flow_args as flow_args  # noqa: E402  纯参数拼装
 from part import part_split    # noqa: E402  （PART_SPLIT_REV；拆件决策统一走 split_dispatch）
 from split import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
-import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
+from tools.gate import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 
 _PENDING_MANIFEST = None     # (manifest_path, manifest)：中途退出也要把已产阶段落盘
@@ -166,7 +166,7 @@ def _run_split_contract(blend_path, out_json, src=""):
             if len(m) > 1:
                 crit = [x.strip().rstrip("（只报告）") for x in m[1].replace("（只报告）", "").split(",")]
     gate_doc, crit = _read_gate_json(out_json, crit)
-    import gate_rc
+    from tools.gate import gate_rc
     # 字段优先；缺失才回退（带日志）；字段值非法直接 ValueError，不透传
     rc_class = gate_rc.resolve(gate_doc, p.returncode, p.stdout + p.stderr)
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,

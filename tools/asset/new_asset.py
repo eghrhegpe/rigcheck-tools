@@ -14,7 +14,7 @@
                                           占位名故意带「待定」逼进门后按实际生成端改名）
     <角色>/.work/                       试验位（.gitignore 已有 .work 排除）
 交付件不在资源区建：成品区 `rigcheck-dist/<角色>/<服装>/绑定工作区（<生成线>）/`，首次 deliver 时落（docs/740）。
-不建 asset.json——manifest.py 出库时生成，status 由事实推导，手填即违规（AGENTS 目录约定）。
+不建 asset.json——tools/asset/manifest.py 出库时生成，status 由事实推导，手填即违规（AGENTS 目录约定）。
 
 生成源三层（docs/148 / 002 §11.1.1，取代 124 格式前缀目录名）：
     层一 `生成源（<端>-<版本>）/`  强制常量，括号内只写生成端+版本，格式/档位都不进
@@ -191,7 +191,7 @@ def main(argv=None):
     for d in dirs:
         print(f"{tag}mkdir {d.relative_to(Path(a.root).resolve())}")
     print(f"{tag}write {a.name}/说明.md")
-    print(f"{tag}（不建 asset.json——deliver 时由 manifest.py 生成）")
+    print(f"{tag}（不建 asset.json——deliver 时由 tools/asset/manifest.py 生成）")
     if a.dry:
         return 0
 
@@ -214,7 +214,7 @@ def main(argv=None):
     print(f"\n建成 {base}")
     print(f"下一步（viewer F10 跳转同此）：\n"
           f"  1) 立绘放入 {refroot.relative_to(Path(a.root).resolve()) / '原始立绘'}/，跑 "
-          f"python _rigcheck\\manifest.py --ref-art <路径> 登记（或控制台「转正」按钮）\n"
+          f"python _rigcheck\\tools/asset/manifest.py --ref-art <路径> 登记（或控制台「转正」按钮）\n"
           f"  2) 生成件落 {srcdir.relative_to(Path(a.root).resolve())}/"
           f"{'（已按 --source 落名）' if a.source else '，进门按实际生成端-版本改名（148/002 §11.1.1）'}\n"
           f"  3) python _rigcheck\\run.py status . && python _rigcheck\\viewer_serve.py")

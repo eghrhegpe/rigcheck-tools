@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""cel_shader.py — 通用 cel 材质（四阶硬色阶 + rim；hair 三件套默认关）
+"""tools/body/cel_shader.py — 通用 cel 材质（四阶硬色阶 + rim；hair 三件套默认关）
 
 为什么存在（docs/1108 T6）：迭代期需要「看得见色块分区与明暗结构」的预览图。
 默认 EEVEE 一张 1024 只要 ~20s（本批 1 材质件），快不是目的；目的是把中间调压成
@@ -18,6 +18,12 @@
 - **不判验收**：cel 改的是跨视图配色与轮廓内明暗，`view_selfcheck` 的 C6 会把它当缺陷；
   所以 `run.py shots --cel` 整体跳过自检，产物 manifest 写 `acceptance=false`。
 """
+# path bootstrap: repo root + script dir (moved into tools/body)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 try:                                  # 纯判据（归一化/四阶）要能在系统 python 里单测
     import bpy
 except ImportError:                   # pragma: no cover

@@ -35,12 +35,12 @@ class ExitCodeContract(_Base):
 
     def test_string_exit_in_called_script_reports(self):
         # 文件名必须是 run.py 真会子进程调用的脚本（清单来自 rigcheck_tools.TOOLS）
-        self._w("manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit('校验失败')\n")
+        self._w("tools/asset/manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit('校验失败')\n")
         hits = T.check_exit_code_contract(self.root)
-        self.assertEqual([h[0] for h in hits], ["manifest.py"], hits)
+        self.assertEqual([h[0] for h in hits], ["tools/asset/manifest.py"], hits)
 
     def test_numeric_exit_is_clean(self):
-        self._w("manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit(2)\n")
+        self._w("tools/asset/manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit(2)\n")
         self.assertEqual(T.check_exit_code_contract(self.root), [])
 
     def test_standalone_cli_is_out_of_scope(self):

@@ -859,7 +859,7 @@ def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, genera
                      f"{label}.{key} mtime 晚于固化时间 {generated}，内容只对上"
                      f"backup_manifest（{known[:8]}）——该清单 doctor 每次全树重算，"
                      f"证明不了「冻结以来」没变。补指纹："
-                     f"python _rigcheck\\manifest.py --stamp-sha --out {asset_dir_name}\\asset.json")
+                     f"python _rigcheck\\tools/asset/manifest.py --stamp-sha --out {asset_dir_name}\\asset.json")
             return
         ent["stale"] = "content_changed"
         flag("yellow", "STALE_FREEZE",
@@ -1053,7 +1053,7 @@ def _collect_ledger(ctx):
             rec["outfit_files"][_name] = _scan_file_block(_block, f"files.outfits.{_name}")
             rec["files"]["outfits"][_name] = rec["outfit_files"][_name]
             rec["outfit_limits_n"][_name] = len(_block.get("known_limits") or [])
-            # 阶段指针按服装层（docs/1005 §七之二 决策）：`manifest.py --stage --outfit <服装>` 写。
+            # 阶段指针按服装层（docs/1005 §七之二 决策）：`tools/asset/manifest.py --stage --outfit <服装>` 写。
             # 不猜、不从 说明.md 反推——没固化就是 null，由下面的 STAGE_LEDGER_MISSING 说出口。
             rec["outfit_stages"][_name] = _block.get("stage")
 
@@ -1316,7 +1316,7 @@ def _collect_judgement(ctx):
         flag("yellow", "G1GATE_NOT_FROZEN",
              "已到 U2+ 但 checks.g1gate 缺失——「G1 白模出口体检已过」没有机器证据，"
              "U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py g1gate <基准件> "
-             "--json reports\\g1gate\\<件名>.json，再 manifest.py --g1gate 该报告"
+             "--json reports\\g1gate\\<件名>.json，再 tools/asset/manifest.py --g1gate 该报告"
              "（存量件普遍缺，属已知历史，不是坏件）")
 
     # ── 贴图观感五项（fv_*）登记状态（R41-F1）──
@@ -1700,17 +1700,17 @@ def _collect_stages(ctx):
             flag("yellow", "STAGE_LEDGER_CONFLICT",
                  f"说明.md（{repo_rel(sm) or sm.name}）阶段指针→{hand}，台账 files.stage={led}："
                  "两者必有一处过期——以实物为准改一边"
-                 f"（改台账：python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage {rec['pointer']}）")
+                 f"（改台账：python _rigcheck\\tools/asset/manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage {rec['pointer']}）")
     elif data is not None and not rec["stage_ledger"]:
         flag("yellow", "STAGE_LEDGER_MISSING",
              "asset.json 没有 files.stage（阶段指针还只在 说明.md 散文里）："
-             f"python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
+             f"python _rigcheck\\tools/asset/manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
     _no_stage = [k for k, v in sorted((rec["outfit_stages"] or {}).items()) if not v]
     if _no_stage:
         flag("yellow", "STAGE_LEDGER_MISSING",
              f"服装层已建块却没写阶段：{', '.join(_no_stage)}——"
              "多套服装的阶段互不相干，顶层指针代表不了它们（莲实测顶部 S4、水手服段 S3.5）："
-             f"python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --outfit <服装> --stage S<几>")
+             f"python _rigcheck\\tools/asset/manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --outfit <服装> --stage S<几>")
 
     # ── 证据阶段（asset.json 探针读数 + 版本链，独立于手写指针）──
     checks = (data or {}).get("checks") or {}
@@ -1818,7 +1818,7 @@ def _collect_card(ctx):
             flag("yellow", "PEAK_NO_TOTAL",
                  f"形变段没固化 peak_mm：台账「形变最坏」显示的是 worst[0]（按超线边排序的首条），"
                  f"不是全量峰值（8 件实测 7 件低报 1.1~2.2 倍，见 docs/181 同族）。补法："
-                 f"python _rigcheck\\manifest.py --backfill-over --probe <同轮 probe_deform 报告> "
+                 f"python _rigcheck\\tools/asset/manifest.py --backfill-over --probe <同轮 probe_deform 报告> "
                  f"--out {d.name}\\asset.json")
         # 181：台账只能给「最坏 N 姿态子集和」的件要能被点名出来——否则 over 这个字段
         # 在 status.json 里是 None，界面降级，却没人知道该去补哪一件、用哪份报告补。
@@ -1826,7 +1826,7 @@ def _collect_card(ctx):
             flag("yellow", "OVER_NO_TOTAL",
                  f"形变段没固化 over_total：台账「超线边」只能显示最坏 {len(worst)} 姿态之和"
                  f"（8 件实测低报 3.6~16 倍，见 docs/181）。补法："
-                 f"python _rigcheck\\manifest.py --backfill-over --probe <同轮 probe_deform 报告> "
+                 f"python _rigcheck\\tools/asset/manifest.py --backfill-over --probe <同轮 probe_deform 报告> "
                  f"--out {d.name}\\asset.json（认报告要按 worst 指纹，别按文件名）")
     apb = (checks.get("anim_probe") or {}).get("by_action") or {}
     if apb:

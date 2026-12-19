@@ -1,6 +1,6 @@
 """normalize_asset_paths.py — 把存量 asset.json 的绝对路径归一化为仓库相对路径。
 
-一次性修复工具（2026-11-28）：manifest.py 已内建归一化，但此前生成的
+一次性修复工具（2026-11-28）：tools/asset/manifest.py 已内建归一化，但此前生成的
 asset.json 里 files.blend/glb 锁死了绝对路径，换机器/挪目录即失效（莲交付件丢失同因）。
 本脚本只改 files.blend / files.glb（含多服饰 files.outfits.<服装> 同名槽），其余字段
 （known_limits / geometry / rig / checks）原样保留，不重跑 Blender、不动闸门读数。

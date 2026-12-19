@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""gen_into_outfit.py — 单服装资产的 `生成源（…）/` 落回服装层（2026-12-03）。
+"""tools/asset/gen_into_outfit.py — 单服装资产的 `生成源（…）/` 落回服装层（2026-12-03）。
 
 **为什么**：`layout_audit` 的 A2 判据是「资产已有服装层，生成源还堆在资产根」。
 实测 12 个资产里有 4 个（蕾娜 / 樱花云-所长 / 百可花 / 静羽-心愿）是这种形状，
@@ -14,10 +14,16 @@
 一条覆盖整个子树；`status_scan` 的历史路径解析因此不用逐文件记账。
 
 用法：
-    python gen_into_outfit.py D:\\GameDev\\assets-3d-model            # 干跑
-    python gen_into_outfit.py D:\\GameDev\\assets-3d-model --write    # 落盘
+    python tools/asset/gen_into_outfit.py D:\\GameDev\\assets-3d-model            # 干跑
+    python tools/asset/gen_into_outfit.py D:\\GameDev\\assets-3d-model --write    # 落盘
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/asset)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402

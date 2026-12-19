@@ -12,7 +12,7 @@
   ⑦ 旧 gate FAIL → 本次 PASS 时剔除失效的「GLB 结构性错误」；
   ⑧ 重跑 probe 且超线时 reasons 必须写明形变理由（status 与判词对齐）。
 
-背景（2026-12-03 实测）：`manifest.py` 的 status 只按本次传入的 `--gate/--probe/--anim`
+背景（2026-12-03 实测）：`tools/asset/manifest.py` 的 status 只按本次传入的 `--gate/--probe/--anim`
 重算；单传 `--gate` 会把 PASS_WITH_LIMITS 洗成 PASS（deform/anim 段还在，判词却丢了）。
 重冻结 8 件指针 GLB 若走这个入口，7 件资产的交付台账会当场降级且没有任何报错。
 
@@ -74,7 +74,7 @@ def _run(root: Path, aj: Path, glb: Path, blend: Path, gate_doc: dict, extra=())
     gp = root / "gate.json"
     gp.write_text(json.dumps(gate_doc, ensure_ascii=False), encoding="utf-8")
     return subprocess.run(
-        [PY, str(HERE / "manifest.py"), "--asset", "作品-角色",
+        [PY, str(HERE / "tools/asset/manifest.py"), "--asset", "作品-角色",
          "--blend", str(blend), "--glb", str(glb), "--gate", str(gp),
          *extra, "--out", str(aj)],
         cwd=str(root), capture_output=True, text=True,

@@ -16,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import verdict_map as V  # noqa: E402
+from tools.gate import verdict_map as V  # noqa: E402
 
 FAILS = []
 N = [0]

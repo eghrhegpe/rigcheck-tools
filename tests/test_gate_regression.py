@@ -173,7 +173,7 @@ def t_fixture_source_hash():
 
 def t_rc_classify():
     sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
-    import gate_rc
+    from tools.gate import gate_rc
     cases = [(0, "", "ok"), (1, "", "asset_fail"), (97, "", "infra_crash"),
              (2, "Traceback (most recent call last)", "infra_crash"),
              (2, "usage: x.py [-h]", "usage_error"), (124, "", "timeout"),
@@ -189,7 +189,7 @@ def t_rc_classify():
 def t_rc_resolve():
     """字段优先 / 缺失回退 / 值非法报错——三条路径都要带电。"""
     sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
-    import gate_rc
+    from tools.gate import gate_rc
     tb = "Traceback (most recent call last):"
     cases = [
         ({"rc_class": "ok"}, 0, "", "ok"),

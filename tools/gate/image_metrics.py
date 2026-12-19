@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""image_metrics.py — 判据的**纯读数层**（无 bpy / 无 CLI / 无判词编排）
+"""tools/gate/image_metrics.py — 判据的**纯读数层**（无 bpy / 无 CLI / 无判词编排）
 
 从 `view_selfcheck.py` 拆出来的第一层（2026-12-08 T4）：掩膜/几何/配色三类纯函数。
 这一层只负责「量出数」——`load_mask`、`view_stats`、`row_profile`、`pixel_mad`、
@@ -9,6 +9,12 @@
 
 约束：本文件不 `import bpy`，可以拿系统 python 直接跑（Blender 内置 python 无 PIL 同理不适用）。
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from pathlib import Path
 
 import numpy as np

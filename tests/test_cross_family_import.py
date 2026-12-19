@@ -4,7 +4,7 @@
 但 `import <另一族的模块>` 就只会在"仓库根"里找 → ModuleNotFoundError。
 本轮实测命中两处真崩：
 
-  heat_dump.py        import pose_sweep   （pose/pose_sweep.py）
+  workflows/binding/heat_dump.py        import pose_sweep   （pose/pose_sweep.py）
   hair/hair_attr.py   import uv_peek      （uv/uv_peek.py）
 
 用静态断言锁住：凡是 import 了别的族里的模块，源码里必须出现该族目录的 sys.path 插入。
@@ -119,7 +119,7 @@ class CrossFamilyImportTest(unittest.TestCase):
 
     def test_known_two_sites(self):
         """本轮修的两处，防止被回退。"""
-        self.assertIn('"pose"', (HERE / "heat_dump.py").read_text(encoding="utf-8"))
+        self.assertIn('"pose"', (HERE / "workflows/binding/heat_dump.py").read_text(encoding="utf-8"))
         self.assertIn('"uv"', (HERE / "hair" / "hair_attr.py").read_text(encoding="utf-8"))
 
 

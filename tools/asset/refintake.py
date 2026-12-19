@@ -22,7 +22,7 @@
        4216×1072），空槽 `.gitkeep` 移除；读数落 `.work/variants/ref_intake.json`。
 
 边界：只写 `参考图/` 两槽 + 读数，不碰 `说明.md`（叙述归代理/人）、不碰 asset.json
-（refs 登记走 `manifest.py --ref-view`，g0-reference §工具与路径）、不提交。
+（refs 登记走 `tools/asset/manifest.py --ref-view`，g0-reference §工具与路径）、不提交。
 """
 from __future__ import annotations
 import os as _os, sys as _sys
@@ -393,7 +393,7 @@ def run(a) -> int:
     print(f"[refintake] 读数 → {wp.relative_to(root)}")
     print("\n—— 下一步（手工，本命令不代写）——")
     print(f"  1. 说明.md 登记入库节 + 阶段指针（G0 完 → 挑 4 张送 Tripo P2）")
-    print(f"  2. refs 登记：python _rigcheck\\manifest.py --ref-view {outfit}.<key>=<REL>（asset.json 存在时）")
+    print(f"  2. refs 登记：python _rigcheck\\tools/asset/manifest.py --ref-view {outfit}.<key>=<REL>（asset.json 存在时）")
     print(f"  3. 收工前：python _rigcheck\\toollint.py --tier fast")
     return 0
 

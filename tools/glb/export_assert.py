@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""export_assert.py — 导出前断言：glTF 只带 LBS + JOINTS_0/WEIGHTS_0(VEC4)，所以「视口好看」不等于「引擎达标」。
+"""tools/glb/export_assert.py — 导出前断言：glTF 只带 LBS + JOINTS_0/WEIGHTS_0(VEC4)，所以「视口好看」不等于「引擎达标」。
 
     blender -b x.blend -P _rigcheck/export_assert.py -- --blend x.blend --tier mobile|pc|vrchat
 
@@ -9,6 +9,12 @@
   A3 rigid_hand：手部件必须 100% 单骨；袖口过渡带（y 0.32–0.385）不跨超过 2 根骨
 退出码：0 OK / 1 FAIL
 """
+# path bootstrap: repo root + script dir (moved into tools/glb)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import bpy, sys, json
 argv = _argv()
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d

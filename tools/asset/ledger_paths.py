@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ledger_paths.py — 台账里的 `file` 字段必须指向提交树里真实存在的文件。
+"""tools/asset/ledger_paths.py — 台账里的 `file` 字段必须指向提交树里真实存在的文件。
 
 为什么是闸：分层搬家把 `glb_probe.py` 挪到 `glb/glb_probe.py`，但 `rigcheck_tools.TOOLS`
 的 `file` 还写着旧路径。后果不是"少一条登记"，而是**生成物跟着错**：
@@ -7,9 +7,15 @@
 docs 指针闸刚修完又红——治标不治本。真源是登记表，先把 48 处旧路径对齐。
 
 用法（在 _rigcheck 里跑）：
-    python3 ledger_paths.py --check     # 只报：几条登记指向不存在的文件
-    python3 ledger_paths.py --write     # 按同名文件在树里的唯一位置改 `file`
+    python3 tools/asset/ledger_paths.py --check     # 只报：几条登记指向不存在的文件
+    python3 tools/asset/ledger_paths.py --write     # 按同名文件在树里的唯一位置改 `file`
 """
+# path bootstrap: repo root + script dir (moved into tools/asset)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import re
 import subprocess
 import sys
@@ -17,7 +23,7 @@ from pathlib import Path
 
 from proc_io import run_capture, git_argv  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 LEDGER_FILES = ("rigcheck_tools.py", "ledger_appended.py")
 
 

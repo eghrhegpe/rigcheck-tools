@@ -17,10 +17,10 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL = "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend"
-SRC = os.path.join(HERE, "axis_guard.py")
+SRC = os.path.join(HERE, "tools/gate/axis_guard.py")
 
 sys.path.insert(0, HERE)
-import axis_guard as ag  # noqa: E402
+from tools.gate import axis_guard as ag  # noqa: E402
 
 
 def _close(a, b, eps=1e-6):

@@ -27,7 +27,7 @@ import facing as facing_mod          # noqa: E402  本地模块：正面轴判�
 import obj_facing                     # noqa: E402  无骨架白模的几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（带材质/相机）
 import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
-import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
+from tools.gate import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
 from rigcheck_util import argv_after_ddash  # noqa: E402
 from tools.viewer import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
 import shot_framing as SF  # noqa: E402  纯计算取景/方向（不 import bpy，可单测）
@@ -207,7 +207,7 @@ def main():
             bg = scene.world.node_tree.nodes.get("Background")
             if bg:
                 bg.inputs[1].default_value = 0.20
-        import cel_shader
+        from tools.body import cel_shader
         n_mat = cel_shader.apply(meshes, hair=a.cel_hair)
         print(f"CEL 预览：{n_mat} 份材质，hair={a.cel_hair}；ITER_ONLY（不作验收口径）")
     else:

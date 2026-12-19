@@ -475,7 +475,7 @@ def apply(T):
     T["json_atomic_baseline"] = {"file": "infrastructure/lint/json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
 
-    T["skip_audit"] = {"file": "skip_audit.py", "runner": "py", "digest": None,
+    T["skip_audit"] = {"file": "tools/gate/skip_audit.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "测试生命周期审计：skip 分 environmental/temporary/obsolete，"
                    "temporary 必须带 skip-until；伪 skip（print+return）单列；基线只拦新增"}
@@ -796,7 +796,7 @@ def apply(T):
                             "entry": None,
                             "purpose": "权重/拉伸热力图：固定正交机位出图，证明宽混合是设计、拉伸落在哪（ADR §二十.27）"}
 
-    T["heat_dump"] = {"file": "heat_dump.py", "runner": "blender_file",
+    T["heat_dump"] = {"file": "workflows/binding/heat_dump.py", "runner": "blender_file",
                           "digest": ("DUMP ", "heat_dump"),
                           "entry": None,
                           "purpose": "取权重四元组 + 角度阶梯读数，供 heat_figs 出图（ADR §二十.27）"}
@@ -919,7 +919,7 @@ def apply(T):
     T["fsmemo"] = {"file": "fsmemo.py", "runner": "module", "digest": None, "entry": None,
                        "purpose": "进程内目录快照：一次体检里目录只 scandir 一遍，写/删/改名即整表失效（doctor 专用）"}
 
-    T["fastast"] = {"file": "fastast.py", "runner": "module", "digest": None, "entry": None,
+    T["fastast"] = {"file": "tools/animation/fastast.py", "runner": "module", "digest": None, "entry": None,
                         "purpose": "AST 复用：按内容 sha 一只文件只 parse 一次、一棵树只 walk 一次（6 条 AST 规则共用）"}
 
     T["skel_readout"] = {"file": "bone/bone_skeleton_readout.py", "runner": "blender_script",
@@ -930,7 +930,7 @@ def apply(T):
                                      "digest": ("joints_from_skeleton",), "entry": None,
                                      "purpose": "从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json——替代 smart_joints 里调 ARP AI exe 那一步；42 骨 GLB 系谱走 --yaw/--swap 逃生舱（docs/2026-12-08-joints_from_skeleton）"}
 
-    T["verdict_map"] = {"file": "verdict_map.py", "runner": None, "digest": None,
+    T["verdict_map"] = {"file": "tools/gate/verdict_map.py", "runner": None, "digest": None,
                              "entry": None,
                              "purpose": "六档 QA 结论归一（docs/1157）：把 contract/view/gate/suite/W0 的散装判词映射成 pass/conditional pass/untested/na/fail/input_error，只读不改 rc"}
 
@@ -1401,7 +1401,7 @@ def apply(T):
                    "从 view_selfcheck 下沉以断开 baseline_store↔view_selfcheck↔edge_diff 循环。"}
     T["docs_pointer_fix"] = {"file": "infrastructure/docs/docs_pointer_fix.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "docs 指针修复：按文件表把 `_rigcheck/foo.py` 改到族目录真源；--check 报数、--write 落盘"}
-    T["ledger_paths"] = {"file": "ledger_paths.py", "runner": "py", "digest": None, "entry": None,
+    T["ledger_paths"] = {"file": "tools/asset/ledger_paths.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "台账 file 字段必须指向真实文件：--check 报几条、--write 按同名唯一位置改"}
 
 # ── 2026-12-12 第 4 次瘦身：尾部 15 条搬来（行数闸 1350）──

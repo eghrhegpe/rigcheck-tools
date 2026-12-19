@@ -189,7 +189,7 @@ def test_read_gate_json_ok_returns_fields():
 
 def test_parse_warn_does_not_flip_gate_classify():
     """告警行混进日志后，gate_rc 的判类不许变：rc=0 仍 ok，rc=2 仍 usage_error。"""
-    import gate_rc
+    from tools.gate import gate_rc
     log = "FLOW split -> x.blend\n[WARN][PARSER] D2 基线行解析失败：…（ValueError）\n"
     assert gate_rc.classify(0, log) == "ok"
     assert gate_rc.classify(2, log) == "usage_error"

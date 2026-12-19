@@ -1,5 +1,5 @@
 # AI生成
-"""axis_guard.py — 「轴」只有一个来源（facing），并给「T-pose 手臂/手袖存在」一条会红的断言
+"""tools/gate/axis_guard.py — 「轴」只有一个来源（facing），并给「T-pose 手臂/手袖存在」一条会红的断言
 
 为什么存在（2026-12-11）：
   审「和服手袖会不会被裙骨吃掉」时，手写 `abs(co.x)` 当左右轴。这件 facing=+X，左右轴其实是 **Y**，
@@ -23,13 +23,19 @@ Icosphere）量进来会把横向跨度放大到 2 米，从而把「手臂在�
 """
 
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import json
 import math
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
 from blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
@@ -216,7 +222,7 @@ def main(argv):
         if not bl:
             print("找不到 blender（设 RIGCHECK_BLENDER 或 BLENDER）")
             return 2
-        cmd = blender_argv(bl, os.path.join(HERE, "axis_guard.py"),
+        cmd = blender_argv(bl, os.path.join(HERE, "tools/gate/axis_guard.py"),
                            src, "--json", "--ratio=%s" % ratio,
                            factory_startup=True, exit_code="1", python_flag="--python")
         p = run_capture(cmd, timeout=600)

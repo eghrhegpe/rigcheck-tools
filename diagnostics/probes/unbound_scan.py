@@ -20,7 +20,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 from pathlib import Path
 
 import ast
-import fastast
+from tools.animation import fastast
 import builtins
 import sys
 

@@ -15,7 +15,7 @@ import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
-from units_contract import waist_z  # noqa: E402
+from tools.gate.units_contract import waist_z  # noqa: E402
 from mathutils import Vector
 from core.poke_studio import setup_poke_studio  # noqa: E402
 from riglib import clear_pose  # noqa: E402

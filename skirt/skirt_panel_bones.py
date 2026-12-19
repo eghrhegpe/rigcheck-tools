@@ -119,7 +119,7 @@ gname = {g.index: g.name for g in srcT.vertex_groups}
 keep = {v.index: [(gname[g.group], g.weight) for g in v.groups if g.weight > 1e-4] for v in srcT.data.vertices}
 
 # --- 单位契约：允许用身高比例给阈值，并在身高跑偏时显式失败（而不是静默算错）---
-from units_contract import Landmarks, check_height  # noqa: E402
+from tools.gate.units_contract import Landmarks, check_height  # noqa: E402
 from core.topo import components_map  # noqa: E402  （并查集唯一实现；必须在 path 补好之后）
 
 _L = Landmarks.from_scene()

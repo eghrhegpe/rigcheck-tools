@@ -2,7 +2,7 @@
 """test_g1gate_freeze.py — S3 白模判定随读数固化（R41-F2）
 
 **它钉什么**：
-  ① `manifest.py --g1gate` 单传 = 外科式写 `checks.g1gate`：files 指针、bind、
+  ① `tools/asset/manifest.py --g1gate` 单传 = 外科式写 `checks.g1gate`：files 指针、bind、
      known_limits、stage 一字不动（不许走整份重建把指针洗成 null）；
   ② g1gate 报告的必需字段护栏：缺 verdict/rc/g1gate_rev 等 → rc≠0 且 asset.json 不变；
   ③ `--outfit` 子块：单传写进 `files.outfits.<服装>.checks.g1gate`，顶层 checks 不混写；
@@ -66,7 +66,7 @@ def _asset(stage="S4", outfit=False):
 
 def run_manifest(ad: Path, *extra):
     aj = ad / "asset.json"
-    cmd = [PY, str(HERE / "manifest.py"), "--asset", "作品-角色", "--out", str(aj)] + list(extra)
+    cmd = [PY, str(HERE / "tools/asset/manifest.py"), "--asset", "作品-角色", "--out", str(aj)] + list(extra)
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p, aj
 

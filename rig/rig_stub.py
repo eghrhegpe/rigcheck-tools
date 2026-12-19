@@ -811,7 +811,7 @@ def canonical_co(co, H, z0):
     与 `geo_rig.rig_layout` 的 +Y 交付口径不同：biped_joints 的两支假设（脚骨朝 -dep、
     .L=+lat）只在工作系成立，所以这里必须有自己的归一。
     """
-    from axis_guard import canon_rot_deg, rotate_xy
+    from tools.gate.axis_guard import canon_rot_deg, rotate_xy
     front = None
     try:
         import obj_facing as _of

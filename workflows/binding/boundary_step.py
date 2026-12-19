@@ -1,6 +1,12 @@
 """块界位移阶跃（只读）：跨件同源顶点对在骨骼驱动下的位移差 + 骨集 Jaccard。
-用法: blender -b <blend> --python boundary_step.py -- <blend> [--json out]
+用法: blender -b <blend> --python workflows/binding/boundary_step.py -- <blend> [--json out]
 """
+# path bootstrap: repo root + script dir (moved into workflows/binding)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import bpy,sys,json,math,numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))

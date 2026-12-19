@@ -24,7 +24,7 @@ import sys
 import bpy
 
 from core.cli import payload as _argv  # noqa: E402
-from units_contract import waist_z  # noqa: E402
+from tools.gate.units_contract import waist_z  # noqa: E402
 import bmesh
 import numpy as np
 import rigcheck_util as ru  # noqa: E402

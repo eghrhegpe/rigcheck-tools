@@ -167,7 +167,7 @@ def canon_deg_for_delivery(front):
     脚骨（朝 +Y）就指向身后；且多分件时只量最大一件，103 分件被算成 0.3057m 高。
     """
     try:
-        from axis_guard import canon_rot_deg
+        from tools.gate.axis_guard import canon_rot_deg
     except Exception:
         return None
     deg = canon_rot_deg(front)

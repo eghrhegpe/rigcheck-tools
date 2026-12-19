@@ -1,7 +1,7 @@
 """ledger_paths 的测试：登记路径必须落在提交树里，改也只改自己那一条。"""
 import unittest
 
-import ledger_paths as L
+from tools.asset import ledger_paths as L
 
 
 class StaleTest(unittest.TestCase):

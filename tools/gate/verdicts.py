@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""verdicts.py — 把 83 个自由判词收敛到 5 类，但不逼所有人改输出。
+"""tools/gate/verdicts.py — 把 83 个自由判词收敛到 5 类，但不逼所有人改输出。
 
 为什么只做"归一化"不做"重写"：
     全仓 `verdict` 键 599 处、83 个 label 各文件自定，直接改成枚举是一次大爆炸式重构。
@@ -11,6 +11,12 @@
     PASS 0 / WARN 0（出数但带限） / FAIL 1 / ERROR 1（fail-closed） / SKIP 2
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 CLASSES = ("PASS", "WARN", "FAIL", "ERROR", "SKIP")
 EXIT = {"PASS": 0, "WARN": 0, "FAIL": 1, "ERROR": 1, "SKIP": 2}

@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import manifest as mf  # noqa: E402
+from tools.asset import manifest as mf  # noqa: E402
 from rigcheck_tools import DELIVER_CHAIN  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -37,7 +37,7 @@ _split_ring = roles["split"] if "split" in roles else {"probe": None}
 check("拆件环用 split_gate", _split_ring["probe"] == "split_gate")
 check("拆件报告后缀不撞", len({c["report"] for c in DELIVER_CHAIN}) == len(DELIVER_CHAIN))
 
-mf_src = (HERE / "manifest.py").read_text(encoding="utf-8")
+mf_src = (HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
 check("manifest 有 --split", 'add_argument("--split"' in mf_src)
 check("manifest 把 split 写进 checks", 'checks_new["split"] = split_block(sgd)' in mf_src)
 check("manifest 对 --split 做必需字段护栏", '"--split": ("--split", sgd, ("verdict", "stats"))' in mf_src)

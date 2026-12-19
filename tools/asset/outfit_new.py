@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """outfit_new.py — 给已有资产新增一套服装层（G0 参考图 收件前，2026-12-16）。
 
-把「建服装层 → 归位权威源立绘 → manifest.py --ref-view 登记 refs」这三步收成一条命令。
+把「建服装层 → 归位权威源立绘 → tools/asset/manifest.py --ref-view 登记 refs」这三步收成一条命令。
 默认干跑，`--write` 才动盘。
 
 用法：
@@ -16,7 +16,7 @@
   登记 `refs.outfits.<服装>.character_art`；
 - `--extra` 可重复，落到新层的 `参考图/补充参考/`（同套备用视角/其它角度）；
 - 账本有契约错（如旧 `checks.*_note` 是 str）时拒绝动手，提示先跑
-  `manifest.py --asset <id> --out <asset.json> --repair-notes`。
+  `tools/asset/manifest.py --asset <id> --out <asset.json> --repair-notes`。
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import read_json  # noqa: E402
 import slots as SLOTS  # noqa: E402
-import manifest as M  # noqa: E402
+from tools.asset import manifest as M  # noqa: E402
 from tools.asset import ref_audit as RA  # noqa: E402
 from rigcheck_util import default_asset_root, ledger_path, auto_bind_root  # noqa: E402
 

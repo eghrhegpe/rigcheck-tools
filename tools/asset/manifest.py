@@ -1,6 +1,6 @@
-"""manifest.py — 把闸门/探针结果固化成 asset.json（P1 基线）
+"""tools/asset/manifest.py — 把闸门/探针结果固化成 asset.json（P1 基线）
 
-    python manifest.py --asset ch_congyu --kind character --source "..." \
+    python tools/asset/manifest.py --asset ch_congyu --kind character --source "..." \
         --blend PATH --glb PATH --gate reports/glb_gate_x.json --probe reports/probe_x.json \
         --bind no-weights --out DIR/asset.json
 
@@ -10,6 +10,12 @@ status 由事实推导，不手填：
     PASS               全绿
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/asset)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import json_sha16, read_json, write_json  # noqa: E402
 
@@ -205,7 +211,7 @@ def _enforce_contract(doc, path: str, require_full: bool = True):
     if errs:
         _die(f"× asset.json 不符合字段契约，未落盘（{path}）：\n"
              + "\n".join("  - " + e for e in errs)
-             + "\n  口径见 manifest.py `validate_ledger`；存量账问题先修账再补写。")
+             + "\n  口径见 tools/asset/manifest.py `validate_ledger`；存量账问题先修账再补写。")
 
 
 def _selfcheck_shape(block, path, errs, warns):
@@ -689,7 +695,7 @@ def merge_limits(old, new, reset=False):
 # 仓库根 = _rigcheck/ 的上一级。比较用 normcase（Windows 大小写不敏感），
 # 输出用原始大小写——否则 Windows 上 relpath 会把 README.md 写成 readme.md，
 # Linux 侧大小写敏感时解不开（R11-F4 / 分发测试实测）。
-_REPO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+_REPO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir, os.pardir))
 _REPO_ROOT = os.path.normcase(_REPO_PATH)
 
 

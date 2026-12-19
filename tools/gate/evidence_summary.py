@@ -131,7 +131,7 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
     # L02d 的探测：三个账本工具是否都把读数接上了 provenance（HEAD vs 工作树）。
     # 只数「真的调 PR.report」的，光 import 不算接上。
     _prov = 0
-    for _f in ("infrastructure/ci/rulebench.py", "infrastructure/reports/criteria_audit.py", "skip_audit.py"):
+    for _f in ("infrastructure/ci/rulebench.py", "infrastructure/reports/criteria_audit.py", "tools/gate/skip_audit.py"):
         _t = (HERE / _f).read_text(encoding="utf-8", errors="replace")
         _prov += int("import provenance as PR" in _t and "PR.report(" in _t)
     items = [
@@ -176,8 +176,8 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
          "status": "ENFORCED" if wired(ci, "infrastructure/lint/check_thresholds.py") else "MEASURED"},
         {"id": "L09", "claim": "skip 不是通过，skip 债可追踪",
          "limitation": "工具已实现，但没接入流水线时没人跑",
-         "gate": "skip_audit.py", "owner": "tools",
-         "state": state_of("skip_audit.py", ci),
+         "gate": "tools/gate/skip_audit.py", "owner": "tools",
+         "state": state_of("tools/gate/skip_audit.py", ci),
          "metric": {"name": "obsolete / unclassified", "current": None, "target": 0},
          "status": "MEASURED"},
         {"id": "L10", "claim": "Blender 侧判据在 CI 上也跑过",

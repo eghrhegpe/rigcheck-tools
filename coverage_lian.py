@@ -259,7 +259,7 @@ def collect(blend):
 
     bpy.ops.wm.open_mainfile(filepath=blend)
     import facing as _facing
-    import axis_guard as ag
+    from tools.gate import axis_guard as ag
 
     arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
     facts = {"file": os.path.basename(blend), "armatures": len(arms)}

@@ -1,19 +1,25 @@
 # AI生成
-"""units_contract.py — 单位/身高契约：把"绝对米制阈值"换成"身高比例"，并在跑之前先自检
+"""tools/gate/units_contract.py — 单位/身高契约：把"绝对米制阈值"换成"身高比例"，并在跑之前先自检
 
 为什么要有：`_rigcheck` 里 61 处 `z < 0.545` 这类比较，全部焊在莲这一件的绝对高度上
 （身高约 0.82m）。换一件 1 单位高、厘米制或 Y-up 的 GLB，工具不会报错，会静默算错——
 和外部对照仓 hello-3dneko 的 1.6542m 常量是同一类债。
 
 用法：
-    blender -b --factory-startup -P units_contract.py -- audit <blend> [expect=0.82]
-    python3 units_contract.py -- math          # 纯算式自检，不需要 blender
+    blender -b --factory-startup -P tools/gate/units_contract.py -- audit <blend> [expect=0.82]
+    python3 tools/gate/units_contract.py -- math          # 纯算式自检，不需要 blender
 
 给别的工具用：
-    from units_contract import Landmarks
+    from tools.gate.units_contract import Landmarks
     L = Landmarks.from_scene()          # 量一次
     z = L.z(0.66)                       # 0.66 身高处 → 绝对 z
 """
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import json
 import sys
 

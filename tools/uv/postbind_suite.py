@@ -64,8 +64,8 @@ def run(cmd, timeout):
         return 124, "TIMEOUT %ds" % timeout, round(time.time() - t0, 1)
 
 
-import gate_rc
-import verdict_map as vm  # 六档 QA 结论（docs/1157，additive）
+from tools.gate import gate_rc
+from tools.gate import verdict_map as vm  # 六档 QA 结论（docs/1157，additive）
 def verdict_of(rc, txt=""):
     """rc=2 既可能是脚本崩溃、也可能是参数拼错：有 Traceback 判 CRASH，否则 USAGE。"""
     if rc == 3:

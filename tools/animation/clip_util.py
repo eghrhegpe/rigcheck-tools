@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""clip_util.py — 「动作存在性」按件判据（纯判词 + 取数），给 bind_gate G8 和 clip_part_probe 共用
+"""tools/animation/clip_util.py — 「动作存在性」按件判据（纯判词 + 取数），给 bind_gate G8 和 clip_part_probe 共用
 
 为什么要单独一层：`bind_gate` 的 G3 只问「转这根骨有没有东西动」，G6 只问「边长拉伸比」，
 两条都是**合成姿势**。真 clip 上「这件跟没跟上自己那根骨」没人问过；而第一次写这条判据
@@ -14,6 +14,12 @@
              不动），老判据把它排除在投票外，闸门照样 OK。**"分母里没有它"就是新的假绿。**
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/animation)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 DEAD_R = 0.20
 WILD_R = 2.0

@@ -104,7 +104,7 @@ def main(argv=None):
 
     cur = {f"{Path(x['file']).stem}:{x['axis']}" for x in found}
     if a.prune:
-        import fuzz_baseline
+        from diagnostics.experiment import fuzz_baseline
         body = ("FROZEN = {\n" + "".join(f"    {n!r},\n" for n in sorted(cur)) + "}") if cur \
             else "FROZEN = {}   # 2026-12-12 清零留哨兵：三轴全绿，不是漏写"
         src = pathlib.Path(fuzz_baseline.__file__).read_text(encoding="utf-8")
@@ -114,7 +114,7 @@ def main(argv=None):
         return 0
 
     if a.check:
-        import fuzz_baseline
+        from diagnostics.experiment import fuzz_baseline
         frozen = set(fuzz_baseline.FROZEN)
         new, gone = sorted(cur - frozen), sorted(frozen - cur)
         if gone:

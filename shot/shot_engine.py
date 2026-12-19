@@ -27,7 +27,7 @@ import numpy as np
 
 import render_common   # noqa: E402
 import shotlib as S    # noqa: E402
-import sidecar_contract as SC  # noqa: E402
+from tools.gate import sidecar_contract as SC  # noqa: E402
 
 ENGINE = "shot-engine/0.1"
 _AXIS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
