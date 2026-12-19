@@ -258,7 +258,7 @@ TOOLS = {
         "purpose": "L/R 视差对转三种观看形态：并排/红青/抖动 GIF（单图看不出远近时用）",
     },
     "shots_compare_sheet": {
-        "file": "shots_compare_sheet.py", "runner": "py",
+        "file": "shot/shot_compare_sheet.py", "runner": "py",
         "digest": ("SHEET",), "entry": None,
         "purpose": "把 shots_compare 的三态图拼成带判词的对照表（PIL；判词读 metrics.json，不重算）",
     },
@@ -334,7 +334,7 @@ TOOLS = {
         "entry": "audit", "purpose": "权重分布体检：硬分段还是平滑",
     },
     "misbind_audit": {
-        "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
+        "file": "weight/weight_misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
     "hair_follow_sweep": {
@@ -646,7 +646,7 @@ TOOLS = {
         "purpose": "上面两版修补的共用库：闭壳 BVH、逐帧量测与超阈计数（THRESH 默认 10mm）",
     },
     "calib_metrics": {
-        "file": "calib_metrics.py", "runner": "python",
+        "file": "skirt/skirt_calib_metrics.py", "runner": "python",
         "digest": ("SUMMARY ", "Traceback"), "entry": None,
         "purpose": "度量族校准台：edge_delta_mm/stretch_stats/disp_stats/per_vertex_max/verdict_of "
                    "共 30 个解析用例（含短边豁免边界、disp 单位是米、verdict 13.5/13.51 分界）",

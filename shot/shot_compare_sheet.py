@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""shots_compare_sheet.py — 把 shots_compare 的三态图拼成一张带判词的对照表（PIL，系统 python）
+"""shot_compare_sheet.py — 把 shots_compare 的三态图拼成一张带判词的对照表（PIL，系统 python）
 
-    python _rigcheck/shots_compare_sheet.py --dir DIR --tag f14_spineX45 [--view side] [--cols 3]
+    python _rigcheck/shot/shot_compare_sheet.py --dir DIR --tag f14_spineX45 [--view side] [--cols 3]
 
 为什么单独一个脚本：Blender 自带的 python 没有 PIL，渲染进程里拼图要么装依赖要么走私服；
 按仓库既有分工（eyediag 渲染 / eyediag_draw 画图），拆成「渲染」与「排版」两段，
@@ -11,18 +11,20 @@
 避免「图上一套数字、台账另一套」。
 """
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
 import argparse, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shot import shot_meta as SMETA    # noqa: E402
 
 FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
     "/usr/share/fonts/truetype/arphic/uming.ttc",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "NotoSansSC.ttf"),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts", "NotoSansSC.ttf"),
 ]
 
 

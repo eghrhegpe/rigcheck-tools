@@ -8,16 +8,17 @@
 本线已经栽过一次同类事故（穿透取最浅），所以度量层要逐个钉死。
 
 用法：
-  python3 calib_metrics.py            # 打印，全过退出 0
-  python3 calib_metrics.py --strict   # 任一失败退出 1
+  python3 skirt/skirt_calib_metrics.py            # 打印，全过退出 0
+  python3 skirt/skirt_calib_metrics.py --strict   # 任一失败退出 1
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys
 from pathlib import Path
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 from skirt import skirt_metrics as SM    # noqa: E402
 
 CASES = []

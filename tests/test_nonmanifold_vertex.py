@@ -27,7 +27,7 @@ TOOL = HERE.parent
 if str(TOOL) not in sys.path:
     sys.path.insert(0, str(TOOL))
 
-import nonmanifold_vertex as NMV            # noqa: E402
+from mesh import mesh_nonmanifold_vertex as NMV  # noqa: E402
 
 CUBE_FACES = [
     [0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1],

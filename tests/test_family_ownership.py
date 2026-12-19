@@ -23,6 +23,13 @@ MOVED = {
     "part_features_probe": "part/part_features_probe.py",
     "hand_closeup": "hand/hand_closeup.py",
     "uv_fill_audit": "uv/uv_fill_audit.py",
+    "uv_sep": "uv/uv_sep.py",
+    "weight_breadth_manifest": "weight/weight_breadth_manifest.py",
+    "skirt_calib_metrics": "skirt/skirt_calib_metrics.py",
+    "body_anthropometry": "body/body_anthropometry.py",
+    "weight_misbind_audit": "weight/weight_misbind_audit.py",
+    "mesh_nonmanifold_vertex": "mesh/mesh_nonmanifold_vertex.py",
+    "shot_compare_sheet": "shot/shot_compare_sheet.py",
 }
 
 
@@ -36,7 +43,8 @@ def t_moved_files_live_in_families():
 
 
 def t_moved_ledger_entries_resolve():
-    for stem in ("part_features_probe", "hand_closeup", "uv_fill_audit"):
+    for stem in ("part_features_probe", "hand_closeup", "uv_fill_audit", "anthropometry",
+                 "nonmanifold_vertex", "misbind_audit", "calib_metrics", "shots_compare_sheet"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

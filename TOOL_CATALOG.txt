@@ -38,7 +38,6 @@ ankle_blend.py
 ankle_endpoints.py
 ankle_reclaim.py
 ankle_rim_smooth.py
-anthropometry.py
 ao_face_sample.py
 apply_align_card.py
 archive.py
@@ -103,6 +102,7 @@ bleed_diag.py
 blender_path.py
 blender_shim.py
 body/body_adjust.py
+body/body_anthropometry.py
 body/body_meter.py
 body/body_meter_core.py
 body/body_meter_page.py
@@ -130,11 +130,9 @@ bootstrap_assets.py
 boundary_step.py
 bpy_piece.py
 breadth_ab.py
-breadth_manifest.py
 build_head_crop.py
 build_head_crop_shells.py
 cache_drift.py
-calib_metrics.py
 calib_pen.py
 capability_scan.py
 cdp_harness.py
@@ -437,6 +435,7 @@ mesh/mesh_figure.py
 mesh/mesh_guard.py
 mesh/mesh_health.py
 mesh/mesh_hygiene.py
+mesh/mesh_nonmanifold_vertex.py
 mesh/mesh_render.py
 mesh/mesh_si.py
 mesh/mesh_stats.py
@@ -449,7 +448,6 @@ mesh/mesh_view.py
 migrate_shots_layout.py
 minwarp_glb.py
 mirror_band.py
-misbind_audit.py
 mixed_return_baseline.py
 multipart_audit.py
 mutation.py
@@ -459,7 +457,6 @@ neck_ramp.py
 neighbor_scan.py
 new_asset.py
 nla_diag.py
-nonmanifold_vertex.py
 normal_path_probe.py
 normalize_asset_paths.py
 normalize_views.py
@@ -701,6 +698,7 @@ short_edge_align.py
 shot/shot_audit.py
 shot/shot_base.py
 shot/shot_compare.py
+shot/shot_compare_sheet.py
 shot/shot_diff.py
 shot/shot_engine.py
 shot/shot_framing.py
@@ -714,7 +712,6 @@ shot/shot_turnaround.py
 shot_root.py
 shotlib.py
 shots_compare.py
-shots_compare_sheet.py
 shoulder_band.py
 shoulder_probe.py
 shoulder_rebind.py
@@ -749,6 +746,7 @@ skirt/skirt_bridge_edges.py
 skirt/skirt_budget_sweep.py
 skirt/skirt_calib_audit.py
 skirt/skirt_calib_matrix.py
+skirt/skirt_calib_metrics.py
 skirt/skirt_cascade_probe.py
 skirt/skirt_chain5.py
 skirt/skirt_clearance_probe.py
@@ -994,6 +992,7 @@ uv/uv_semantic_hair.py
 uv/uv_semantic_panels.py
 uv/uv_semantic_policy.py
 uv/uv_semantic_seam.py
+uv/uv_sep.py
 uv/uv_shot.py
 uv/uv_strand_cut.py
 uv/uv_swap.py
@@ -1007,7 +1006,6 @@ uv/uv_transfer.py
 uv/uv_verdict.py
 uv/uv_weld_pack.py
 uvmap_backfill.py
-uvsep.py
 v3d_check.py
 v8_hit_target_probe.py
 variant_redesign_check.py
@@ -1046,6 +1044,7 @@ weight/weight_audit.py
 weight/weight_bind_contract.py
 weight/weight_bind_probe.py
 weight/weight_binding_sanity.py
+weight/weight_breadth_manifest.py
 weight/weight_cross.py
 weight/weight_diff.py
 weight/weight_fix_apply.py
@@ -1056,6 +1055,7 @@ weight/weight_heat.py
 weight/weight_hist_probe.py
 weight/weight_influence_audit.py
 weight/weight_inventory.py
+weight/weight_misbind_audit.py
 weight/weight_move.py
 weight/weight_ops.py
 weight/weight_probe.py

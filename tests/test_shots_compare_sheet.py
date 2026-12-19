@@ -6,7 +6,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import shots_compare_sheet as C  # noqa: E402
+from shot import shot_compare_sheet as C  # noqa: E402
 
 
 REP = {"blend": "/tmp/a/bind_koharu_obj8k_split.blend", "tag": "skirt_w30d16",

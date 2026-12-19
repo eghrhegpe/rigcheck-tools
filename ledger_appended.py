@@ -1153,7 +1153,7 @@ def apply(T):
     T["src_vs_bind"] = {"file": "src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "源件/绑定件同口径形状差：裆高、可见腿长拉长比、臂高、逐层宽度差（顶点不配对，只走形状）"}
 
-    T["anthropometry"] = {"file": "anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anthropometry"] = {"file": "body/body_anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "未绑定源网格人体测量：头高/肩宽/裆高/膝/踝/臀腰围，对参考带只做 sanity 不入闸"}
 
     T["script_audit"] = {"file": "script_audit.py", "runner": "python", "digest": None, "entry": "raw",
@@ -1477,7 +1477,7 @@ def apply(T):
         "what": "位移热力图色标条（图例），直接 import core/heat_palette，确保与 bind_views 热力同源",
         "purpose": "位移热力图色标条（图例）：与 core/heat_palette 同源"}
     T["nonmanifold_vertex"] = {
-        "file": "nonmanifold_vertex.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_nonmanifold_vertex.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "L0-06 非流形顶点（真 bowtie vertex）：判据在 core.topo.vertex_link_stats（link 连通 + 邻居 degree≤2）。"
                    "边诱发的分叉与 ≥3 面共边是同一事实，去重归 g1gate 的 MANIFOLD 行，不重复计缺陷；"
                    "碰非流形边的面判 UNVERIFIED。退出码不表 pass/fail",

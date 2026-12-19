@@ -3,8 +3,9 @@
 清单是**覆盖层**，不是替代层：匹配到就用声明的档位，匹配不到 / pending /
 suspect_rigid 一律回退角色表窄基底，判定权仍在闸门。
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
 import json
 import sys

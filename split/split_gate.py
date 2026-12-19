@@ -311,7 +311,7 @@ def probe_blend(strict=False, use_tier=DEFAULT_USE_TIER):
         if tris:
             uv_parts[o.name] = arr[np.array(tris)]
     try:
-        import uvsep
+        from uv import uv_sep as uvsep
         uv = uvsep.report(uv_parts, UV_RES) if uv_parts else None
     except Exception as e:                       # 探针不许把整道闸拖死
         print("[split_gate] UV 分离探针失败：%s" % e, file=sys.stderr)

@@ -16,13 +16,14 @@ import proc_io  # noqa: E402
 
 def test_scripts_bind_canonical_writer():
     for name in ("nonmanifold_vertex", "quad_orient"):
-        mod = __import__(name)
+        mod = __import__(name, fromlist=["_"]) if name != "nonmanifold_vertex" else __import__("mesh.mesh_nonmanifold_vertex", fromlist=["_"])
         assert getattr(mod, "write_probe_results") is proc_io.write_probe_results, name
     for name in ("g1_pick", "si_split"):
         mod = __import__(name)
         assert getattr(mod, "write_json") is proc_io.write_json, name
     for name in ("nonmanifold_vertex", "quad_orient", "g1_pick", "si_split"):
-        src = (HERE / (name + ".py")).read_text(encoding="utf-8")
+        rel = "mesh/mesh_" + name + ".py" if name == "nonmanifold_vertex" else name + ".py"
+        src = (HERE / rel).read_text(encoding="utf-8")
         assert "json.dump(" not in src, name
 
 

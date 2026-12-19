@@ -44,8 +44,10 @@ from __future__ import annotations
 import os
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-for _p in (_HERE, os.path.join(_HERE, "part"), os.path.join(_HERE, "core")):
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+for _p in (_os.path.dirname(os.path.dirname(_os.path.abspath(__file__))),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

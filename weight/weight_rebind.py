@@ -954,7 +954,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
     feats = None
     mrows = []
     if manifest:
-        import breadth_manifest as bm
+        from weight import weight_breadth_manifest as bm
         mrows = bm.load(str(manifest).split(","))
         stat["manifest_rows"] = len(mrows)
     if roles:
@@ -1022,7 +1022,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
                     chosen_side = side_check["geometry"]
             wl = pr.zone_for(p.get("role", "unknown"), chosen_side, bones, rig=rig if semantic else None) if p else None
             if mrows:
-                import breadth_manifest as bm
+                from weight import weight_breadth_manifest as bm
                 fp = bm.fingerprint(raw_feats.get(o.name, {}), len(o.data.vertices))
                 row = bm.match(mrows, o.name, fp)
                 bdec = bm.decide(row)

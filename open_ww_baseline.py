@@ -12,7 +12,7 @@ from __future__ import annotations
 
 FROZEN = {
     'align_workbench.py': 3,
-    'anthropometry.py': 1,
+    'body/body_anthropometry.py': 1,
     'arm_lab.py': 4,
     'asset_index.py': 2,
     'asset_precheck.py': 1,

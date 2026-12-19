@@ -18,8 +18,9 @@ import bpy
 import numpy as np
 
 
-import os as _rcu_os, sys as _rcu_sys
-_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import write_json, parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）

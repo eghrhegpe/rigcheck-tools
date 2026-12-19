@@ -102,7 +102,6 @@ FROZEN = frozenset(
     "long_shell_chain",
     "manifest",
     "mesh_render",
-    "misbind_audit",
     "response_core",        # 2026-12-07 本线新件：response_probe 的纯判据（无 bpy，单测钉住）
     "clip_util",            # 2026-12-07 本线新件：G8「动作存在性」判词（NO_MOTION/DEAD/SUSPECT）
     "response_probe",       # 2026-12-07 本线新件：件×骨召回体检（TOOLS 已登记，entry=response）

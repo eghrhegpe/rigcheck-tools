@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import calib_metrics as C  # noqa: E402
+from skirt import skirt_calib_metrics as C  # noqa: E402
 
 FAILS = []
 for name, exp, got, tol in C.CASES:
