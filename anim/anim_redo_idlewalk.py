@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""redo_idlewalk.py — 同构链 idle/walk 打键公共版（docs/120 第 4 步）
+"""anim_redo_idlewalk.py — 同构链 idle/walk 打键公共版（docs/120 第 4 步）
 
 各资产 .work/tripo_redo/anim_*_tripo.py 的公共收敛（5 份 134 行只差 6 行常量）：
 stageB 产物 blend（带 NLA 的 rtt 重定向动作）→ 打键前 IK_FK=1.0 →
@@ -19,7 +19,7 @@ idle（120 帧呼吸）+ walk_cycle（60 帧步态）两 action → NLA 叠放 �
   --tex-dir D：未 pack 的贴图按 图名* 在 D 里找回路（小春 502 refit 特例，默认不开）。
 """
 import sys, os, bpy
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.anim_tracks import add_nla_tracks  # noqa: E402
 from riglib import export_glb, nla_add, idlewalk_keys  # noqa: E402  （导出/挂轨/打键唯一实现）

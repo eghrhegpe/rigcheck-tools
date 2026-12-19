@@ -198,7 +198,7 @@ class TestF62SlotBinding(unittest.TestCase):
 
     def test_extract_no_longer_blind_picks_slot(self):
         """结构钉：盲取 + 吞异常已被 bind_action 取代，空 clip 有出口。"""
-        src = (HERE / "animlib_extract.py").read_text(encoding="utf-8")
+        src = (HERE / "anim/anim_lib_extract.py").read_text(encoding="utf-8")
         self.assertNotIn("act.slots[0]", src, "代码里不许再盲取第一个 slot")
         self.assertIn("bind_action(arm, act)", src)
         self.assertIn("SKIP_SLOT", src)

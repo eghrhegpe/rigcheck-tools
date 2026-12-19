@@ -1,4 +1,4 @@
-"""fix_anim_modes.py — 把骨架的 rotation_mode 归一为 QUATERNION，保姿态
+"""anim_fix_modes.py — 把骨架的 rotation_mode 归一为 QUATERNION，保姿态
 
     blender -b --factory-startup --python _rigcheck/fix_anim_modes.py -- <in.blend> <out.blend>
 
@@ -24,7 +24,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 
 import sys

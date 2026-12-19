@@ -1,4 +1,4 @@
-"""animlib_apply.py — 把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）
+"""anim_lib_apply.py — 把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）
 
     blender -b 资产.blend --python _rigcheck/animlib_apply.py -- \\
         --clip _animlib/clips/afraid.json --out out.blend [--armature NAME] [--name 后缀]
@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 

@@ -1,4 +1,4 @@
-"""nla_diag.py — 诊断 NLA 驱动结构（afraid/angry 全零根因排查）
+"""anim_nla_diag.py — 诊断 NLA 驱动结构（afraid/angry 全零根因排查）
 
     blender -b <blend> --python _rigcheck/nla_diag.py -- --out <json>
 
@@ -11,7 +11,7 @@ from collections import Counter
 
 
 import os as _rcu_os, sys as _rcu_sys
-_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__))))
 from rigcheck_util import parse_kv_argv as opts, repo_rel  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from proc_io import write_json  # noqa: E402
 

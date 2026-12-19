@@ -147,7 +147,7 @@ class P1Blender(unittest.TestCase):
             mk = self._write(tmp, _MAKE_TEXTURE, 'mk.py')
             r = self._blender(tmp, mk, args=[inb]); self.assertEqual(r.returncode, 0, r.stdout[-1000:])
             outg = Path(tmp) / 'out.glb'
-            r = self._blender(tmp, ROOT / 'animlib_export.py', args=[inb, outg])
+            r = self._blender(tmp, ROOT / 'anim/anim_lib_export.py', args=[inb, outg])
             self.assertNotEqual(r.returncode, 0, r.stdout[-1500:])
             self.assertIn('拒绝导出丢贴图', r.stdout)
             self.assertFalse(outg.exists())

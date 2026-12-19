@@ -1275,7 +1275,7 @@ def apply(T):
         "purpose": "PMX 参考样本盘点与换机校验：统计全身/材质内面数与 UV 岛，按 selected.json 核对文件哈希和主贴图可达性"}
     T["pose_edge_by_obj"] = {"file": "pose/pose_edge_by_obj.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "摆一根骨，按物体报“边长绝对增量”最坏值"}
-    T["redo_idlewalk"] = {"file": "redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["redo_idlewalk"] = {"file": "anim/anim_redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同构链 idle/walk 打键公共版（docs/120 第 4 步）"}
     T["redo_weld"] = {"file": "mesh/mesh_redo_weld.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "生成件焊接清理公共版（docs/120 同构链第 1 步）"}
@@ -1283,7 +1283,7 @@ def apply(T):
         "purpose": "权重解剖：每根骨背多少权重，主骨是不是空的。"}
     T["rig_fixup"] = {"file": "rig/rig_fixup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "公共绑定修复工具（从 某资产 .work/stageA|stageB 提取, 2026-11-28）."}
-    T["rtt_tripo"] = {"file": "rtt_tripo.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["rtt_tripo"] = {"file": "anim/anim_rtt_tripo.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 41 骨 FBX 库存动画 → 自家骨架重定向（docs/115，芦花试点泛化）"}
     T["samecheck"] = {"file": "samecheck.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「同件检测」：新 OBJ 生成源 vs 主指针 GLB 是否同一网格。"}
@@ -1390,9 +1390,9 @@ def apply(T):
         "purpose": "Tripo 线 blend 的动画前置清理（装 clip 之前跑）"}
     T["anim_rot_probe"] = {"file": "anim/anim_rot_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "量动作里每个骨的实际峰值旋转角（相对 rest）"}
-    T["animlib_apply"] = {"file": "animlib_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["animlib_apply"] = {"file": "anim/anim_lib_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）"}
-    T["animlib_export"] = {"file": "animlib_export.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["animlib_export"] = {"file": "anim/anim_lib_export.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从 .blend 导交付 GLB（装完 clip 之后的最后一步）"}
     T["arp_graft"] = {"file": "weight/weight_arp_graft.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 ARP 的自动权重「接回」自建 24 骨骨架。"}
@@ -1406,11 +1406,17 @@ def apply(T):
         "purpose": "形变的第二读数：折角突变与三角塌陷（需 Blender 无头运行）"}
     T["fbx_rig_dump"] = {"file": "rig/rig_fbx_dump.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Blender 无头导入 FBX，把「骨架/权重/动画/静止姿」四件事一次读全。"}
-    T["fix_anim_modes"] = {"file": "fix_anim_modes.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["animlib_extract"] = {"file": "anim/anim_lib_extract.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把 Tripo 库存动画抽成资产无关的 clip JSON（动画库第一步）"}
+    T["tripo_anim_apply"] = {"file": "tripo/tripo_anim_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "Tripo 线 idle+walk 打键→NLA→导 GLB 公共实现"}
+    T["tripo_move_to_sym"] = {"file": "tripo/tripo_move_to_sym.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把 Tripo 线动作搬到对称骨架并导 GLB 公共实现"}
+    T["fix_anim_modes"] = {"file": "anim/anim_fix_modes.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把骨架的 rotation_mode 归一为 QUATERNION，保姿态"}
     T["gen3d_fetch"] = {"file": "gen3d_fetch.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "把 gen3d_drive.py 的 JSON 结果落成规范命名的资产件。"}
-    T["nla_diag"] = {"file": "nla_diag.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["nla_diag"] = {"file": "anim/anim_nla_diag.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "诊断 NLA 驱动结构（afraid/angry 全零根因排查）"}
     T["paint_by_bone"] = {"file": "paint_by_bone.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按主导骨给整个网格上色，正交渲染四视图"}

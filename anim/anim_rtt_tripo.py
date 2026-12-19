@@ -1,4 +1,4 @@
-"""rtt_tripo.py — Tripo 41 骨 FBX 库存动画 → 自家骨架重定向（docs/115，芦花试点泛化）
+"""anim_rtt_tripo.py — Tripo 41 骨 FBX 库存动画 → 自家骨架重定向（docs/115，芦花试点泛化）
 
 用法：
   blender -b 资产.blend --python _rigcheck/rtt_tripo.py -- <fbx> <out_blend> <map.json>
@@ -14,7 +14,7 @@ from pathlib import Path
 import bpy
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 from riglib import retarget_fbx_onto  # noqa: E402  （重定向编排唯一实现，R14-F4）

@@ -1,4 +1,4 @@
-"""animlib_export.py — 从 .blend 导交付 GLB（装完 clip 之后的最后一步）
+"""anim_lib_export.py — 从 .blend 导交付 GLB（装完 clip 之后的最后一步）
 
     blender -b --factory-startup --python _rigcheck/animlib_export.py -- <in.blend> <out.glb>
 
@@ -20,7 +20,7 @@ import sys
 
 import bpy
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh  # noqa: E402  （交付导出与主网格挑选唯一实现）
 

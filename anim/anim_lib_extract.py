@@ -1,4 +1,4 @@
-"""animlib_extract.py — 把 Tripo 库存动画抽成资产无关的 clip JSON（动画库第一步）
+"""anim_lib_extract.py — 把 Tripo 库存动画抽成资产无关的 clip JSON（动画库第一步）
 
     blender -b --factory-startup --python _rigcheck/animlib_extract.py -- <src.fbx|src.glb> --out <dir> [--clip 名]
 
@@ -40,7 +40,7 @@ from pathlib import Path
 
 import bpy
 import sys as _sys, os as _os
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from riglib import import_model, bind_action, clear_pose  # noqa: E402  （导入收口 2026-12-02：工厂重置+按扩展名分发唯一实现）
