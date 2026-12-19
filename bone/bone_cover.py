@@ -318,8 +318,9 @@ def main(argv=None):
           f"hidden_skipped={meta['hidden_skipped']} isolate={meta['isolate'] or '-'} pts={meta['iso_pts']}")
     if o.get("out"):
         print(f"json → {write_json(o['out'], doc, indent=1)}")
-    return 3 if ("strict" in o and bad) else 0
+    return 1 if ("strict" in o and bad) else 0     # 1=asset_fail（第三轮对齐 core.verdict.RC）
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main()))

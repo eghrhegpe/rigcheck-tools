@@ -79,3 +79,5 @@ for k, arr in groups.items():
 print("BONEFIT " + json.dumps(res, ensure_ascii=False))
 if OUT:
     write_json(OUT, res, indent=1)
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py；模块级脚本同样补末行）
+raise SystemExit(emit_rc(0, src=res["src"]))

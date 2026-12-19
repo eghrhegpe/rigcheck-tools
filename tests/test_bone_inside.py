@@ -109,6 +109,9 @@ def main():
     check("退化面不建 BVH", "except ValueError" in src, True)
     check("front 不硬编码 +Y", "resolve_front(arm" in src, True)
     check("全骨叠加开关", "shot-all" in src, True)
+    # 第三轮：退出码对齐全仓 core.verdict（1=asset_fail，不再用 3）+ 末行 RESULT
+    check("strict 失败 rc=1 非 3", "return 3" not in src, True)
+    check("末行 RESULT 出口", "emit_rc(main())" in src, True)
 
     if FAILS:
         print(f"FAIL {len(FAILS)}")

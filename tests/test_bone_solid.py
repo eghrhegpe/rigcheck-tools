@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
 from bone.bone_solid import (SOLID_MIN, THIN_MIN, classify, sample_points,  # noqa: E402
-                        solid_angle, winding_from_omega, dominant_piece, confidence_of)
+                        solid_angle, winding_from_omega, dominant_piece, confidence_of, _tris_of)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -68,6 +68,9 @@ def main():
     check("判定用中位数", "verdict=classify(w))" in src, True)
     check("THIN 独立成档", 'THIN_MIN = 0.1' in src, True)
     check("分件求和（可加）", "np.bincount(tri_piece" in src, True)
+    # 第三轮：第二轮误删了 normals_audit 在用的 _tris_of，恢复为转发 bone_geom.world_mesh 的兼容别名
+    check("_tris_of 兼容别名仍在", callable(_tris_of), True)
+    check("strict 失败 rc=1 非 3", "return 3 if" not in src and "emit_rc(main())" in src, True)
 
     # 2026-12-19：piece 归属按全采样累计贡献 / 置信度降档
     check("归属取累计最大", dominant_piece({0: 1.2, 1: 3.5}, 7)[0], 1)

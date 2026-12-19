@@ -432,7 +432,7 @@ def main(argv=None):
     if len(argv) < 2:
         print("用法：blender -b --factory-startup -P bone_map_check.py -- <glb|blend> <out.json>",
               file=sys.stderr)
-        sys.exit(2)
+        return 2
     src, out_path = argv[0], argv[1]
     import_model(src)
     # pick_armature 只认「有网格绑定的骨架」；无绑定网格时退回「骨最多的骨架」，
@@ -440,7 +440,7 @@ def main(argv=None):
     arm = pick_armature() or pick_largest_armature(default=None)
     if arm is None:
         print("BONEMAP BAD 没有 ARMATURE 对象", file=sys.stderr)
-        sys.exit(1)
+        return 1
     # 2026-12-19：检查**全部**绑定到该骨架的网格（modifier 必须指向 arm）；原来只取第一个带
     # Armature Modifier 的网格，其余绑定件漏检、多骨架场景还可能错配。
     objs = sorted(mesh_children(arm), key=lambda o: len(o.data.vertices), reverse=True)
@@ -537,8 +537,9 @@ def main(argv=None):
     write_json(out_path, res_obj, indent=1)
     print("BONEMAP", verdict, json.dumps({"L1": f"{res_obj['L1']['hit']}/15+{res_obj['L1']['hit_rec']}/{len(REQ_EXCLUDE)}", "L2": len(struct),
                                          "L4": len(drive)}, ensure_ascii=False))
-    sys.exit(0 if verdict == "OK" else (2 if verdict == "PARTIAL" else 1))
+    return 0 if verdict == "OK" else (2 if verdict == "PARTIAL" else 1)
 
 
 if __name__ == "__main__":
-    main()
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main()))

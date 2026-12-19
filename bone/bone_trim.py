@@ -8,11 +8,11 @@
 目标长度按同部位宽度取一半：肩=0.5×双上臂头距，胸=0.5×双胸骨根距，盆=0.5×双大腿头距。
 
 2026-12-19 安全契约（审查 P0：旧版只在 print 里打印 child/parent，没有强制）——`--apply` 必须全部满足：
-  1. 目标骨存在、是 DEF-*、**无父无子**（不满足 ⇒ 整批拒绝，退出码 4，不修改任何骨）；
+  1. 目标骨存在、是 DEF-*、**无父无子**（不满足 ⇒ 整批拒绝，退出码 2（refused/未执行），不修改任何骨）；
   2. 只允许**变短**（tgt < 旧长）；变长的项跳过、不入计划；
-  3. `--out` 不得与输入 GLB 同路径（解析真实路径后比较，相同 ⇒ 拒绝，退出码 4）；
+  3. `--out` 不得与输入 GLB 同路径（解析真实路径后比较，相同 ⇒ 拒绝，退出码 2）；
   4. 修改后逐项验证：非目标骨 matrix_local 不变、目标骨 head 与朝向不变、目标骨长 = tgt、
-     全部蒙皮网格的求值顶点形变不变。任一不过 ⇒ 不导出，退出码 3；
+     全部蒙皮网格的求值顶点形变不变。任一不过 ⇒ 不导出，退出码 1（asset_fail）；
   5. 导出时 `export_animations=True`（旧代码显式 False 会把已有动画丢掉）。
 不带 `--apply` 只打印计划，不改任何东西。
 """
@@ -111,7 +111,7 @@ def main():
         return 2
     if apply and out and _same_path(glb, out):
         print("TRIM_REFUSED --out 与输入 GLB 同路径（不允许覆盖原资产）", file=sys.stderr)
-        return 4
+        return 2          # refused/未执行（第三轮对齐 gate_rc：2=usage_error，不再用 4）
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb)
@@ -131,7 +131,7 @@ def main():
         for v in violations:
             print("TRIM_REFUSED " + v, file=sys.stderr)
         print("TRIM_REFUSED 前置条件不满足，未修改任何骨", file=sys.stderr)
-        return 4
+        return 2          # refused/未执行（第三轮对齐 gate_rc：2=usage_error，不再用 4）
     changed = 0
     if apply and plan:
         # 修改前快照
@@ -190,7 +190,7 @@ def main():
             for x in bad[:12]:
                 print("TRIM_VERIFY_FAIL " + x, file=sys.stderr)
             print("TRIM_VERIFY_FAIL %d 项，放弃导出" % len(bad), file=sys.stderr)
-            return 3
+            return 1          # 产物校验失败 = asset_fail（第三轮对齐 core.verdict.RC，不再用 3）
         print("TRIMMED_OK %d" % changed)
         if out:
             bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=False,
@@ -200,4 +200,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main()))

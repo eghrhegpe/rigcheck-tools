@@ -4,9 +4,15 @@
     blender -b asset.blend --python bone_align_audit.py -- [--json r.json] [--samples 7]
 
 判据：
-  沿每根 DEF 骨取 N 个采样点，找**最近表面点**（世界坐标 BVH，bone_geom.bvh_world）：
-    dist_mm  = 采样点到最近三角面的距离（越小越贴近表面，理想 0.5–2 cm 量级）
-    inside   = 最近表面点法线是否背离采样点（dot(normal, p - loc) < 0 → 骨在体内侧）
+  沿每根 DEF 骨取 N 个采样点，找**最近表面点**（世界坐标 BVH，按壳分桶）：
+    dist_mm  = 采样点到最近壳表面的距离（越小越贴近表面，理想 0.5–2 cm 量级）
+    inside   = 采样点是否落在**任一闭合壳**内部（世界面法线 dot(normal, p - loc) < 0）
+
+  第三轮（2026-12-19）多壳语义：之前 inside 只看「最近那个面的法线」——有内衬/双层的
+  模型里，外皮与内衬之间的骨（明明在肉里）最近面是内衬的外侧，被记成 outside。
+  现在按壳分开建 BVH：dist 仍取全壳最近表面，inside 取「被任一闭合壳包住」，
+  与 bone_inside 的「闭合壳证明」同一口径；场景里没有闭合壳（只有面片）时才退回
+  最近面法线启发式，并在 JSON 里写 inside_method 说明用的哪条。
 
 2026-12-19 修（第一轮）：原来的 `> 0` 把内外判反了——正常朝外法线下，体内点的
 (p - v) 与法线反向，点积为负。
@@ -60,7 +66,7 @@ def main() -> int:
     arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
 
     from riglib import mesh_children
-    from bone_geom import bvh_world, world_seg
+    from bone_geom import bvh_from_world, mesh_topology, world_seg
 
     def _usable(m):
         if m.type != "MESH" or m.name.startswith("WGT-"):
@@ -78,7 +84,17 @@ def main() -> int:
     if not meshes:
         print("NO_MESH", file=sys.stderr)
         return 2
-    bvhs = [bvh_world(m)[0] for m in meshes]
+    # 按「壳」建 BVH：外壳决定遮包，内衬只贡献距离、不翻转 inside（见文件头第三轮说明）
+    shells = []            # [(bvh, closed)]
+    for m in meshes:
+        topo = mesh_topology(m)                # 世界顶点 + 每壳面表 + 水密（bone_geom 唯一实现）
+        for k, faces in topo["faces_by_shell"].items():
+            if not faces:
+                continue
+            shells.append((bvh_from_world(topo["verts"], polys=faces),
+                           bool(topo["closed"].get(k, False))))
+    n_closed = sum(1 for _b, c in shells if c)
+    method = "closed_shell_enclosure" if n_closed else "nearest_surface_normal"
 
     samples = max(2, int(samples))          # samples < 2 会让 i/(samples-1) 除零
     ts = [i / (samples - 1) for i in range(samples)]
@@ -93,15 +109,20 @@ def main() -> int:
             p = h + (t - h) * u
             pv = Vector(p)
             best = None
-            for bvh in bvhs:
+            enclosed = False
+            for bvh, closed in shells:
                 loc, nrm, _idx, dist = bvh.find_nearest(pv)
-                if dist is not None and (best is None or dist < best[2]):
+                if loc is None or dist is None:
+                    continue
+                if best is None or dist < best[2]:
                     best = (loc, nrm, dist)
+                if closed and inside_by_normal(pv, loc, nrm):
+                    enclosed = True            # 落在任一闭合壳内 = 有皮包着
             if best is None:
                 continue
             loc, nrm, dist = best
             ds.append(dist * 1000.0)
-            ins.append(inside_by_normal(pv, loc, nrm))
+            ins.append(enclosed if n_closed else inside_by_normal(pv, loc, nrm))
         if not ds:
             continue
         rows[b.name] = {"dist_mean_mm": round(sum(ds) / len(ds), 1),
@@ -120,9 +141,11 @@ def main() -> int:
     print("BAD_BONES %d %s" % (len(bad), sorted(bad)[:12]))
     if json_out:
         write_json(Path(json_out), {"asset": Path(bpy.data.filepath).name,
+                                              "closed_shells": n_closed, "inside_method": method,
                                               "rows": rows, "bad": bad}, indent=1)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main() or 0)
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main() or 0))

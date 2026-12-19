@@ -17,15 +17,54 @@ import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半
 from paths_hash import file_digest  # noqa: E402
 from core.proportions import ledger, group_deviations, severity
 
-ROOT = "/home/user/dev/AI-3d-model-library/rigcheck-dist"
-A = sys.argv[sys.argv.index("--") + 1:]
+def _default_root():
+    """资产池默认位置：环境变量 RIGCHECK_DIST，否则仓库同级的 ../rigcheck-dist。
+
+    2026-12-19 第三轮：原来硬编码了一台开发机上的绝对路径（rigcheck-dist 资产池的位置），
+    换机/换 worktree 后 --all 静默 glob 到空表（看起来像「全组没有问题」）。
+    现在 --root 可覆盖，池不存在时 --all 直接 rc=2 说清楚。
+    """
+    env = os.environ.get("RIGCHECK_DIST", "").strip()
+    if env:
+        return os.path.abspath(env)
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.normpath(os.path.join(repo, "..", "rigcheck-dist"))
+
+
+def _argv():
+    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    root, rest, i = None, [], 0
+    while i < len(a):
+        if a[i] == "--root" and i + 1 < len(a):
+            root = a[i + 1]; i += 2; continue
+        rest.append(a[i]); i += 1
+    return root, rest
+
+
+_ROOT_ARG, A = _argv()
+ROOT = os.path.abspath(_ROOT_ARG) if _ROOT_ARG else _default_root()
 ALL = "--all" in A
-FILES = [x for x in A if x.endswith(".blend")] if not ALL else sorted(
-    f for f in glob.glob(ROOT + "/**/*.blend", recursive=True) if "/.work/" not in f)
+FILES = [x for x in A if x.endswith(".blend")]
+if ALL:
+    if not os.path.isdir(ROOT):
+        print("NO_ROOT %s（用 --root 或环境变量 RIGCHECK_DIST 指定资产池）" % ROOT, file=sys.stderr)
+        from core.verdict import emit
+        raise SystemExit(emit("untested", reason="no_root", root=ROOT))
+    FILES = sorted(f for f in glob.glob(ROOT + "/**/*.blend", recursive=True)
+                   if "/.work/" not in f)
+
+
+def _pid(path):
+    ap = os.path.abspath(path)
+    rel = os.path.relpath(ap, ROOT)
+    return os.path.basename(ap) if rel.startswith("..") else rel
 
 
 def role_of(path):
-    rel = os.path.relpath(path, ROOT)
+    ap = os.path.abspath(path)
+    rel = os.path.relpath(ap, ROOT)
+    if rel.startswith(".."):          # 显式传入的池外文件：按所在目录名分组
+        return os.path.basename(os.path.dirname(ap)) or "misc"
     return rel.split(os.sep)[0]
 
 
@@ -54,9 +93,9 @@ for f in FILES:
     r, err = scan(f)
     if err:
         print("BL SKIP %-46s %s" % (os.path.basename(f)[:46], err))
-        skipped[os.path.relpath(f, ROOT)] = err
+        skipped[_pid(f)] = err
         continue
-    pid = os.path.relpath(f, ROOT)
+    pid = _pid(f)
     ledgers[pid] = r["bones"]
     meta[pid] = dict(role=role_of(f), nbones=r["nbones"], ndeform=r["ndeform"], sha256=r["sha256"],
                      hash_skipped=(r["sha256"] == "skip"))
@@ -104,3 +143,5 @@ os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
 _ru.write_json(os.path.join(HERE, "reports", "bone_ledger.json"), report, indent=1)
 print("\nP1 WROTE reports/bone_ledger.json  pieces=%d groups=%d skipped=%d"
       % (len(ledgers), len(groups), len(skipped)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+raise SystemExit(emit_rc(0, pieces=len(ledgers), groups=len(groups), skipped=len(skipped)))

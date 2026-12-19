@@ -3,7 +3,7 @@
 
   1) bone_cover：骨段外 40mm 的环不再算覆盖（旧轴向容差 ±50mm）；FAR 半径相对门限可达；
      coverage_field（骨轴×方位角）落盘；满圈 COVERED / 无点 EXPOSED / 3/4 圈 PARTIAL / 半径 50mm→FAR；
-  2) bone_trim：安全契约——有子骨拒绝 rc=4 不产物；同路径拒绝（原文件不变）；只收短（变长跳过）；
+  2) bone_trim：安全契约——有子骨拒绝 rc=2 不产物；同路径拒绝（原文件不变）；只收短（变长跳过）；
      修改前后验证（matrix_local/头/朝向/骨长/蒙皮形变）；导出保留已有动画。
 Blender 不在时 SKIP（blender_path.try_find）。
 """
@@ -206,7 +206,7 @@ class BoneP0BlenderCoverTrim(unittest.TestCase):
 
             out2 = Path(tmp) / "trim_bad_out.glb"
             log2 = self._blender(tmp, BONE / "bone_trim.py",
-                                 args=["--glb", unsafe_glb, "--out", out2, "--apply"], expect=4)
+                                 args=["--glb", unsafe_glb, "--out", out2, "--apply"], expect=2)
             self.assertIn("TRIM_REFUSED", log2)
             self.assertFalse(out2.exists())
 
@@ -214,7 +214,7 @@ class BoneP0BlenderCoverTrim(unittest.TestCase):
             same.write_bytes(ok_glb.read_bytes())
             before = same.read_bytes()
             log3 = self._blender(tmp, BONE / "bone_trim.py",
-                                 args=["--glb", same, "--out", same, "--apply"], expect=4)
+                                 args=["--glb", same, "--out", same, "--apply"], expect=2)
             self.assertIn("TRIM_REFUSED", log3)
             self.assertEqual(before, same.read_bytes(), "同路径被拒后不得改动原文件")
 

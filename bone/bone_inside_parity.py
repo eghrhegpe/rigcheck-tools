@@ -13,11 +13,16 @@ import json
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import bpy
+try:
+    import bpy
+except ModuleNotFoundError:               # pragma: no cover  纯函数（select_bones）要能无 bpy 单测
+    bpy = None
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
-from mathutils import Vector
-sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引（bone_geom）
+try:
+    from mathutils import Vector
+except ModuleNotFoundError:               # pragma: no cover
+    Vector = None
 from bone_geom import SAMPLE_T_ENDS, bvh_world, sample_points, world_seg  # noqa: E402
 
 BONES = ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "Head",
@@ -25,11 +30,28 @@ BONES = ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "Head",
          "DEF-forearm.L", "DEF-forearm.R", "DEF-hand.L", "DEF-hand.R",
          "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-foot.L", "DEF-foot.R")
 US = SAMPLE_T_ENDS
-DIRS = [Vector((np.cos(t), np.sin(t), 0.35)).normalized()
-        for t in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
-# 2026-12-19：补上 (-1,0,0) 才是对称的 12 方向（原 8+3=11，文档却写 12）
-DIRS += [Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, 0, 1)), Vector((0, 0, -1))]
+DIRS = []
+if Vector is not None:
+    DIRS = [Vector((np.cos(t), np.sin(t), 0.35)).normalized()
+            for t in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
+    # 2026-12-19：补上 (-1,0,0) 才是对称的 12 方向（原 8+3=11，文档却写 12）
+    DIRS += [Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, 0, 1)), Vector((0, 0, -1))]
 MAX_HITS = 64
+AUTO_LIMIT = 32           # 自动选骨时最多扫多少根（每根 5 采样 × 12 方向射线）
+
+
+def select_bones(arm, limit=AUTO_LIMIT):
+    """这次要扫哪些骨：内置 Rigify 对照名优先；一个都不命中（mixamo 等命名）时按 DEF- 骨自动取。
+
+    2026-12-19 第三轮：原来只认硬编码的 BONES 19 个名字，非 Rigify 骨架静默给出 0 行 rows
+    （看起来像「全过」）。现在内置名一处都没命中就退回全部 DEF-* 骨（最多 AUTO_LIMIT 根）。
+    """
+    bones = arm.data.bones
+    names = [n for n in BONES if bones.get(n)]
+    if names:
+        return names
+    auto = [b.name for b in bones if b.name.startswith("DEF-")]
+    return auto[:limit] if limit else auto
 
 
 def parity(bvh, p):
@@ -58,9 +80,9 @@ def signed(bvh, p):
     return (p - loc).dot(nor) < 0, dist
 
 
-def sweep(arm, bvh):
+def sweep(arm, bvh, bones=None):
     rows = []
-    for bn in BONES:
+    for bn in (bones if bones is not None else select_bones(arm)):
         b = arm.data.bones.get(bn)
         if not b:
             continue
@@ -117,4 +139,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main()))

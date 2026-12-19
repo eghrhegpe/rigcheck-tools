@@ -194,6 +194,9 @@ class BoneP0BlenderLiveMap(unittest.TestCase):
         self.assertNotIn("use_scripts_auto_execute = True", led)
         self.assertIn("use_scripts_auto_execute = False", led)
         self.assertIn('report["skipped"]', led)
+        # 第三轮：ROOT 不再硬编码个人机器路径；--root / RIGCHECK_DIST 可覆盖
+        self.assertNotIn("/home/user/dev/", led)
+        self.assertIn("RIGCHECK_DIST", led)
         geo = (BONE / "bone_geom_audit.py").read_text(encoding="utf-8")
         self.assertIn("expect_connected", geo)
         self.assertIn("gaps_skipped", geo)

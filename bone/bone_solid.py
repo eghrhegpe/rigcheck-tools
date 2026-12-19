@@ -47,12 +47,18 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bone_geom import SAMPLE_T, mesh_topology, sample_points as _geom_sample, world_seg  # noqa: E402
+from bone_geom import SAMPLE_T, mesh_topology, sample_points as _geom_sample, world_mesh, world_seg  # noqa: E402
 from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 SOLID_REV = 1
 SOLID_MIN = 0.5
 THIN_MIN = 0.1
+
+
+def _tris_of(ob):
+    """(世界顶点 (N,3), 三角面 (M,3) int64)。兼容别名：normals_audit 仍在 import 这个名字；
+    实现统一走 bone_geom.world_mesh（第二轮收敛时误删，第三轮恢复并转发内核）。"""
+    return world_mesh(ob)
 
 
 def sample_points(head, tail, ts=SAMPLE_T):
@@ -276,8 +282,9 @@ def main(argv=None):
     print(f"SOLID deform={len(rows)} SOLID={len(solid)} THIN={len(thin)} OUT={len(out)}")
     if o.get("out"):
         print(f"json → {write_json(o['out'], doc, indent=1)}")
-    return 3 if ("strict" in o and (out or thin)) else 0
+    return 1 if ("strict" in o and (out or thin)) else 0   # 1=asset_fail（第三轮对齐 core.verdict.RC）
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main()))

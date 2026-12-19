@@ -39,7 +39,7 @@ BVH 全无结果时还把哨兵 -9e9 重置成 0.0 再判 OK。现在：
   资产 48 个壳没有一个是闭合的（领口/袖口/裙摆都有边界边），开口面上奇偶不成立、实测把
   手套里的手判成 0%；改用**到最近皮的中位间隙**（2026-12-19 第二轮起量「到最近**表面**的距离」
   中位数（世界坐标 BVH）——原来数最近**顶点**距离，随网格疏密漂移。≤ `CHAIN_LINE_MM`
-  算 FIT，否则 OUTSIDE / rc=3），并支持 `--shot` 红管叠加出图（X-Ray 灰模）：
+  算 FIT，否则 OUTSIDE / rc=1），并支持 `--shot` 红管叠加出图（X-Ray 灰模）：
       blender -b x.blend -P bone_inside.py -- --bones DEF-shoulder.R,... [--shot p.png] [--views front,side]
 **「在皮内」是必要条件不是充分条件**，这两档必须分开报，否则「全绿」会骗人。
 """
@@ -542,10 +542,12 @@ def main(argv=None):
           f"min_bare={min(valid_bare, default=0)}mm")
     if o.get("out"):
         print(f"json → {write_json(o['out'], doc, indent=1)}")
+    # 2026-12-19 第三轮：退出码对齐全仓语义（core.verdict.RC / gate_rc）：1=asset_fail，不再用 3
     if chain is not None and chain.get("verdict") == "OUTSIDE":
-        return 3
-    return 3 if ("strict" in o and (out_bad or thin or noev)) else 0
+        return 1
+    return 1 if ("strict" in o and (out_bad or thin or noev)) else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+    raise SystemExit(emit_rc(main()))

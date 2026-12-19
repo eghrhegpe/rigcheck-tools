@@ -109,6 +109,7 @@ bone/bone_census.py
 bone/bone_cover.py
 bone/bone_extent.py
 bone/bone_fit.py
+bone/bone_geom.py
 bone/bone_geom_audit.py
 bone/bone_inside.py
 bone/bone_inside_parity.py

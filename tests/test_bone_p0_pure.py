@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bone.bone_align_audit import inside_by_normal  # noqa: E402
 from bone.bone_geom_audit import expect_connected  # noqa: E402
+from bone.bone_inside_parity import BONES as PARITY_BONES, select_bones  # noqa: E402
 
 FAIL = []
 
@@ -30,6 +31,33 @@ def main():
     check("表面点 dot==0 → outside", bool(inside_by_normal(co, co, n)), False)
     # 法线翻转（翻面壳）时结论随之翻转 —— 这正是「只能当局部启发式」的原因
     check("翻面壳符号翻转", bool(inside_by_normal(np.array([0.0, 0.0, 0.0]), co, -n)), False)
+
+    # parity 选骨（第三轮）：Rigify 对照名优先；一个都不命中就退回全部 DEF- 骨（不再静默 0 行）
+    class _B:
+        def __init__(self, name):
+            self.name = name
+
+    class _Bones:
+        def __init__(self, names):
+            self._d = {n: _B(n) for n in names}
+
+        def get(self, k):
+            return self._d.get(k)
+
+        def __iter__(self):
+            return iter(self._d.values())
+
+    class _Arm:
+        def __init__(self, names):
+            self.data = type("D", (), {"bones": _Bones(names)})()
+
+    rigify = ["DEF-thigh.R", "DEF-spine", "Jaw", "DEF-extra"]
+    check("parity 选骨：命中内置名只取内置交集", select_bones(_Arm(rigify)), ["DEF-spine", "DEF-thigh.R"])
+    mixamo = ["mixamorig:Hips", "mixamorig:Spine", "DEF-a", "DEF-b"]
+    check("parity 选骨：非 Rigify 骨架退回 DEF- 骨", select_bones(_Arm(mixamo)), ["DEF-a", "DEF-b"])
+    check("parity 选骨：自动选骨受 limit 限制", select_bones(_Arm(mixamo), limit=1), ["DEF-a"])
+    check("parity 选骨：完全无 DEF 骨给空表", select_bones(_Arm(["mixamorig:Hips"])), [])
+    check("parity 内置名单仍 19 个", len(PARITY_BONES), 19)
 
     # 骨链延续才判 GAP
     for p, c in (("DEF-upper_arm.L", "DEF-forearm.L"), ("DEF-forearm.L", "DEF-hand.L"),

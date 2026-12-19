@@ -136,6 +136,8 @@ class BoneP0BlenderCore(unittest.TestCase):
                 self._blender(tmp, BONE / "bone_align_audit.py", args=["--json", j], blend=fx[tag])
                 outs[tag] = json.loads(j.read_text(encoding="utf-8"))
             for tag in ("base", "moved"):
+                self.assertEqual(outs[tag]["closed_shells"], 1, outs[tag].get("closed_shells"))
+                self.assertEqual(outs[tag]["inside_method"], "closed_shell_enclosure")
                 rows = outs[tag]["rows"]
                 self.assertEqual(rows["DEF-center"]["inside_ratio"], 1.0, (tag, rows["DEF-center"]))
                 self.assertEqual(rows["DEF-spine"]["inside_ratio"], 1.0, (tag, rows["DEF-spine"]))
@@ -169,10 +171,48 @@ print('PLANE_DONE')
             self.assertIn("PLANE_DONE", out)
             j = Path(tmp) / "align_plane.json"
             self._blender(tmp, BONE / "bone_align_audit.py", args=["--json", j], blend=Path(tmp) / "plane.blend")
-            r = json.loads(j.read_text(encoding="utf-8"))["rows"]["DEF-plane"]
+            doc = json.loads(j.read_text(encoding="utf-8"))
+            # 单张面片不是闭合壳：没有闭合壳证据，退回最近面法线启发式，并在 JSON 里写明
+            self.assertEqual(doc["closed_shells"], 0, doc.get("closed_shells"))
+            self.assertEqual(doc["inside_method"], "nearest_surface_normal")
+            r = doc["rows"]["DEF-plane"]
             self.assertAlmostEqual(r["dist_mean_mm"], 100.0, delta=0.5, msg=r)
             self.assertAlmostEqual(r["dist_max_mm"], 100.0, delta=0.5, msg=r)
             self.assertEqual(r["inside_ratio"], 0.0, r)
+
+    def test_align_multilayer_between_shells_is_inside(self):
+        """第三轮：外皮(r=0.5) + 内衬(r=0.25) 双层。骨在内衬外、外皮内（z=0.30..0.40）：
+        最近表面是内衬外侧（旧版 inside_ratio=0.0），但它在闭合外皮内 → 应判 inside=1.0。"""
+        script = r'''
+import bpy, sys
+args = sys.argv[sys.argv.index('--')+1:]
+outdir = args[0]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+ad = bpy.data.armatures.new('Rig'); arm = bpy.data.objects.new('Rig', ad); sc.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+eb = ad.edit_bones.new('DEF-gap'); eb.head = (0.0, 0.0, 0.30); eb.tail = (0.0, 0.0, 0.40)
+bpy.ops.object.mode_set(mode='OBJECT')
+for nm, seg, ring, rad in (('Body', 48, 24, 0.5), ('Inner', 32, 16, 0.25)):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=ring, radius=rad, location=(0, 0, 0))
+    o = bpy.context.object; o.name = nm
+    o.modifiers.new('Armature', 'ARMATURE').object = arm
+bpy.ops.wm.save_as_mainfile(filepath=outdir + '/layer.blend')
+print('LAYER_DONE')
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self._blender(tmp, script, args=[tmp])
+            self.assertIn("LAYER_DONE", out)
+            j = Path(tmp) / "align_layer.json"
+            self._blender(tmp, BONE / "bone_align_audit.py", args=["--json", j], blend=Path(tmp) / "layer.blend")
+            doc = json.loads(j.read_text(encoding="utf-8"))
+            self.assertEqual(doc["closed_shells"], 2, doc.get("closed_shells"))
+            self.assertEqual(doc["inside_method"], "closed_shell_enclosure")
+            r = doc["rows"]["DEF-gap"]
+            self.assertEqual(r["inside_ratio"], 1.0, r)
+            # 距离仍量到最近表面（内衬 z=0.25，骨 z=0.30..0.40 → 均距 100mm 左右）
+            self.assertLess(r["dist_mean_mm"], 120.0, r)
 
     def test_inside_closed_open_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
