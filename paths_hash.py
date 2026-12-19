@@ -143,6 +143,38 @@ def ledger_path(d, bind_root=None):
     return alt if alt.exists() else own
 
 
+def dist_path(rel, root=None) -> Path:
+    """成品区（rigcheck-dist）内的件：仓库布局推断，`RIGCHECK_BINDING` / `RIGCHECK_DIST` 可换根。"""
+    root = Path(root or REPO_ROOT)
+    env_bind = os.environ.get("RIGCHECK_BINDING", "").strip()
+    if env_bind and Path(env_bind).is_dir():
+        base = Path(env_bind).resolve()
+    else:
+        env_dist = os.environ.get("RIGCHECK_DIST", "").strip()
+        if env_dist:
+            base = Path(env_dist).resolve()
+        else:
+            base = auto_bind_root(root)
+    return (base or root / "rigcheck-dist") / Path(rel)
+
+
+def asset_path(rel, root=None) -> Path:
+    """资源区（rigcheck-assets）内的件：按布局候选根找现存件，`RIGCHECK_ASSETS` 可换根。
+
+    找不到时返回约定路径（不静默返回空），让调用方按 `is_file()` 判断并报缺件。
+    """
+    root = Path(root or REPO_ROOT)
+    rel = Path(rel)
+    env = os.environ.get("RIGCHECK_ASSETS", "").strip()
+    if env:
+        return Path(env).resolve() / rel
+    for base in asset_dir_candidates(root):
+        cand = Path(base) / rel
+        if cand.is_file():
+            return cand
+    return root / "rigcheck-assets" / rel
+
+
 def file_digest(path, algo: str = "sha256", short: int | None = None, chunk_size: int = 1 << 20) -> str:
     """文件摘要唯一写法：分块读 + with 关句柄；缺失/不可读按 open 原样抛 OSError。"""
     h = hashlib.new(algo)
