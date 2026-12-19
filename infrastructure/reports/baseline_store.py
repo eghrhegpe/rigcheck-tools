@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from proc_io import json_sha16, read_json, write_json  # noqa: E402
 from view.view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
 from tools.gate.image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402

@@ -38,7 +38,6 @@ asset/asset_precheck.py
 asset/asset_profile.py
 asset/asset_rig_frame.py
 backup_manifest.py
-baseline_store.py
 bind/bind_attribute_deform.py
 bind/bind_audit.py
 bind/bind_check.py
@@ -302,10 +301,12 @@ infrastructure/registry/refgraph.py
 infrastructure/registry/status_schema.py
 infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
+infrastructure/reports/baseline_store.py
 infrastructure/reports/criteria_audit.py
 infrastructure/reports/critique_path_fix.py
 infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
+infrastructure/reports/magnitude.py
 infrastructure/reports/reportlib.py
 joint/joint_loops.py
 joint/joint_prior.py
@@ -314,7 +315,6 @@ joints/joints_symcheck.py
 ledger.py
 ledger_appended.py
 limits.py
-magnitude.py
 measure_metrics.py
 mesh/mesh_backface_probe.py
 mesh/mesh_decimate_mobile.py

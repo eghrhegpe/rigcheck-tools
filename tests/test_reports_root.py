@@ -70,7 +70,7 @@ class T1_单源指向工具仓(unittest.TestCase):
         offenders = []
         consumers = ("status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
                      "infrastructure/docs/docs_lint.py", "toollint.py", "critique_log.py",
-                     "infrastructure/reports/dead_evidence_report.py", "infrastructure/docs/docgen.py", "magnitude.py")
+                     "infrastructure/reports/dead_evidence_report.py", "infrastructure/docs/docgen.py", "infrastructure/reports/magnitude.py")
         for name in consumers:
             for ln in (HERE / name).read_text(encoding="utf-8").splitlines():
                 if ('root / "_rigcheck" / "reports"' in ln
@@ -249,7 +249,7 @@ class T5_A档跨根读数一致(unittest.TestCase):
             "materials": "body", "tex_desc": "2048", "vram_mb": 64,
             "verdict_code": "OK",
         }, ensure_ascii=False), encoding="utf-8")
-        import magnitude
+        from infrastructure.reports import magnitude
         cls._mag_n = magnitude.collect(cls.hub).get("n_readings")
 
     @classmethod
@@ -257,7 +257,7 @@ class T5_A档跨根读数一致(unittest.TestCase):
         cls._td.cleanup()
 
     def test_magnitude_read_count_stable_across_roots(self):
-        import magnitude
+        from infrastructure.reports import magnitude
         from unittest import mock
         import paths_hash
         self.assertTrue(self._mag_n and self._mag_n > 0,

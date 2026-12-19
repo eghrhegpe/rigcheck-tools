@@ -2329,7 +2329,7 @@ def cmd_shots(a) -> int:
                            "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
                     if bs and not _noarm:
                         _die("pose_hash 为空，拒绝登记/比对基线")
-                import baseline_store as _B
+                from infrastructure.reports import baseline_store as _B
                 env = _B.env_from_sidecar(side)
                 ver = _B.major_blender(side.get("blender_version") or "")
                 if getattr(a, "env_hash", None) and a.env_hash != env:
@@ -3219,7 +3219,7 @@ def cmd_magnitude(a) -> int:
     此前它只有 `python _rigcheck\\magnitude.py` 直跑，按「run.py 命令表是唯一入口清单」
     等于不存在（R40 复核发现的缺口）。
     """
-    from magnitude import main as _magnitude_main
+    from infrastructure.reports.magnitude import main as _magnitude_main
     argv = []
     if getattr(a, "asset", None):
         argv += ["--asset", a.asset]

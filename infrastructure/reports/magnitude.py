@@ -31,15 +31,14 @@
     python _rigcheck\\magnitude.py --json out.json
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
 from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402  跨根认 dist 账本（2026-12-03）
 from rigcheck_util import reports_root, effective_tool_root  # noqa: E402  形变读数在工具仓（docs/753）
 
