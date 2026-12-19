@@ -4323,7 +4323,7 @@ class TestStatusSchema(unittest.TestCase):
     """
 
     def setUp(self):
-        import status_schema
+        from infrastructure.registry import status_schema
         self.sch = status_schema
 
     def _doc(self):

@@ -274,7 +274,7 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     # 只告警不改 rc——rc 语义归「红条」（交付件缺失等），schema 违规是另一件事；
     # doctor/status_schema 会把同一条判成红，所以不会漏。
     try:
-        import status_schema
+        from infrastructure.registry import status_schema
         errs = status_schema.validate(doc)
     except Exception as e:  # schema 自己坏了不该拖垮 status 生成
         errs = [f"（status_schema 不可用：{e}）"]
@@ -2965,7 +2965,7 @@ def _provenance_record(root: Path, consumer: str, mode: str) -> dict:
     为什么必须给差异：本机读工作树、CI 读干净检出，两边都绿不代表读的是同一批字节
     （2026-12-15 两次假绿就是这个）。差异为 0 才允许把本机结论当 CI 结论。
     """
-    import input_provenance as IP
+    from infrastructure.registry import input_provenance as IP
     rels = IP.corpus(root, list(_PROV_PATTERNS[consumer]))
     prov = IP.bulk_stamp(root, rels, mode)
     dm = IP.diff_modes(root, rels)
@@ -3033,7 +3033,7 @@ def cmd_topoflow(a) -> int:
     同一件可以缺陷全 0 而布线全烂——那批件此前没有探针覆盖。
     门槛全在 rigcheck_util（SINGULAR_CLUSTER_MAX 等），本命令不留常数。
     """
-    import topo_flow
+    from tools.geometry import topo_flow
     argv = list(a.mesh)
     if getattr(a, "json_out", None):
         argv += ["--json", a.json_out]
@@ -3235,7 +3235,7 @@ def cmd_critique(a) -> int:
     否则下一轮就没人知道当初提过什么、实现了没有。
     """
     import critique_log
-    import input_provenance as IP
+    from infrastructure.registry import input_provenance as IP
     root = Path(a.path).resolve()
     problems, infos = critique_log.check(root)
     for i in infos:
@@ -3445,7 +3445,7 @@ CHECKS = {
     "tab-insights":       ("tools/gate/tab_insights_check.py", True, False),
     "variant-selection":  ("variant/variant_selection_check.py", True, False),
     "variant-redesign":   ("variant/variant_redesign_check.py", True, False),
-    "status-schema":      ("status_schema.py", False, False),
+    "status-schema":      ("infrastructure/registry/status_schema.py", False, False),
 }
 
 
@@ -3501,7 +3501,7 @@ def _run_status_schema() -> int:
     （单跑 `status_schema` 子命令、或 status 提前 rc=2 退出）时兜底。
     """
     global _LAST_STATUS_DOC
-    import status_schema
+    from infrastructure.registry import status_schema
     doc, src = _LAST_STATUS_DOC, "现算"
     if doc is None:
         path = os.path.join(HERE, "reports", "status.json")
@@ -3538,7 +3538,7 @@ def _doctor_body(a) -> int:
         return _doctor_body_impl(a)
     finally:
         # 装过才卸：用 sys.modules 查，不靠 except 兜（R43-F5 只罚增量，别自己造一处）
-        m = sys.modules.get("fsmemo")
+        m = sys.modules.get("infrastructure.registry.fsmemo")
         if m is not None:
             m.uninstall()
 
@@ -3556,7 +3556,7 @@ def _doctor_body_impl(a) -> int:
     backup 在只读模式下逐件差集**只作信息**（清单属于「算它的那台机器」）：`[丢件]` 不判红，
     只在 `--write` 里当真（要覆盖清单，丢件必须先看见）。"""
     try:
-        import fsmemo
+        from infrastructure.registry import fsmemo
     except ImportError:
         fsmemo = None      # 快照是可选的提速层：缺件就跑原速
     if fsmemo is not None and not os.environ.get("RIGCHECK_NO_FSMEMO"):
@@ -4978,7 +4978,7 @@ def skill_xref_report(root: Path | None = None) -> dict:
 
     # 子命令表走 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
     # 与 toollint 那份写法不同（这份漏 add_parser 前不是 sub. 的写法），同一件事两种读法。
-    import subcommands
+    from infrastructure.registry import subcommands
     subs = set(subcommands.names(HERE / "run.py"))
     used = set(re.findall(r"run\.py\s+([a-z][a-z0-9_-]*)", text))
     cmd_missing = sorted(s for s in used if s not in subs)

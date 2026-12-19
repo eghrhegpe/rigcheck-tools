@@ -26,8 +26,9 @@ import os
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 from proc_io import write_json  # noqa: E402
 
 from core import quadq  # noqa: E402

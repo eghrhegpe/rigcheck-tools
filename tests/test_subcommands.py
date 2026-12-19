@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 import rigcheck_tools as RT
-import subcommands as S
+from infrastructure.registry import subcommands as S
 
 FAIL, N = [], [0]
 

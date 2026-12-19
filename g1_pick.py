@@ -177,7 +177,7 @@ def structure_of(path):
 
 def measure(path, si_dir=None):
     import part_peek
-    import topo_flow
+    from tools.geometry import topo_flow
 
     pk = part_peek.analyze(path, vertex_maps=True)
     st = _structure(pk)

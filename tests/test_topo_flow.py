@@ -15,7 +15,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import rigcheck_util as util  # noqa: E402
-import topo_flow as tf  # noqa: E402
+from tools.geometry import topo_flow as tf  # noqa: E402
 from core import quadq  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 

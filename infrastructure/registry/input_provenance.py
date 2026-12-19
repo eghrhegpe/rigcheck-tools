@@ -30,6 +30,10 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 from diagnostics.probes import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
 
 READ_MODES = ("worktree", "index", "committed")
@@ -49,7 +53,6 @@ def head(root: Path) -> str | None:
     return PR._git(Path(root), "rev-parse", "HEAD")     # 同一 git 调用口径，不另写一份
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import read_json, run_capture, git_argv  # noqa: E402
 from paths_hash import sha256_of, bytes_digest, text_digest  # noqa: E402
 

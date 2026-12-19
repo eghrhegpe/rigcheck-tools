@@ -78,7 +78,7 @@ def scan():
 # ── 原子写唯一出口：除白名单外，活跃代码不许自己造 tmp + os.replace / tmp.replace()
 ATOMIC_ALLOW = {
     "proc_io.py",                 # 唯一实现（_atomic_output / write_json / atomic_write_text）
-    "fsmemo.py",                  # 内存文件系统 monkeypatch 本体
+    "infrastructure/registry/fsmemo.py",                  # 内存文件系统 monkeypatch 本体
     "run.py",                     # shutil.copy2 二进制产物安装（保留权限/元数据）
     "genintake.py",               # blender/FBX 转换器自己写出的 tmp 再接管
     "glb/glb_to_obj.py",          # 外部导出器写 tmp，这里只做替换

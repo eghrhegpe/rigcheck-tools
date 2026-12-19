@@ -1073,7 +1073,7 @@ def check_tools_registry(root: Path, here: Path):
     # 子命令表的唯一实现在 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
     # 不认连字符 → `rebuild-lian` 这种真子命令被判成「不是子命令」，而 run.py 里另一份
     # 正则的写法还不一样。两份判据互相打脸时，红绿都不再是信息。
-    import subcommands
+    from infrastructure.registry import subcommands
     for name, m in tools.items():
         ok, why = subcommands.check(m.get("entry"), run_py)
         if not ok:

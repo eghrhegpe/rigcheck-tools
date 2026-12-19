@@ -25,7 +25,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 SPAWN = frozenset({"raw"})     # 不经 add_parser 的真子命令（cmd_raw_cli）
 
 _cache: dict[str, object] = {}

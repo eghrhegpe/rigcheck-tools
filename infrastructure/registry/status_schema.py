@@ -30,15 +30,15 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
-
 import argparse
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+
+from proc_io import read_json  # noqa: E402
 
 from rigcheck_util import emit_json, ensure_utf8_stdio  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

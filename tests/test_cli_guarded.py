@@ -87,7 +87,7 @@ class CliBadArg(unittest.TestCase):
         "uv_topology.py",       # 自带 BrokenPipeError 分支
         "tools/uv/xatlas_pack.py",       # 顶层直写、无 __main__（本轮重构出 main）
         "critique_log.py",      # 原来从坏根 rglob 扫全盘、>25s 卡死
-        "status_schema.py",     # 轴2：目录当文件 → IsADirectoryError
+        "infrastructure/registry/status_schema.py",     # 轴2：目录当文件 → IsADirectoryError
     ]
 
     def test_no_traceback_and_rc_in_0_1_2(self):

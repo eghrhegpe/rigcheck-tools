@@ -170,7 +170,6 @@ eye/eye_ruler.py
 facing.py
 file_dedup.py
 flowcheck.py
-fsmemo.py
 g1_pick.py
 g1gate.py
 gate_cache.py
@@ -301,14 +300,17 @@ infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
 infrastructure/registry/code_index.py
+infrastructure/registry/fsmemo.py
+infrastructure/registry/input_provenance.py
 infrastructure/registry/refgraph.py
+infrastructure/registry/status_schema.py
+infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
 infrastructure/reports/criteria_audit.py
 infrastructure/reports/critique_path_fix.py
 infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
 infrastructure/reports/reportlib.py
-input_provenance.py
 intake_watch.py
 joint/joint_loops.py
 joint/joint_prior.py
@@ -737,8 +739,6 @@ split/split_shots_tree.py
 spring/spring_inject.py
 spring/spring_probe.py
 status_scan.py
-status_schema.py
-subcommands.py
 testkit.py
 tex/tex_audit.py
 tex/tex_link.py
@@ -827,6 +827,7 @@ tools/geometry/orient_audit.py
 tools/geometry/saliency.py
 tools/geometry/self_intersect.py
 tools/geometry/show_island.py
+tools/geometry/topo_flow.py
 tools/geometry/topology.py
 tools/glb/compact_glb.py
 tools/glb/export_assert.py
@@ -921,7 +922,6 @@ tools/weight/rename_apply.py
 tools/weight/repair_router.py
 tools/weight/samecheck.py
 tools/weight/wgeo.py
-topo_flow.py
 tripo/tripo_anim_apply.py
 tripo/tripo_finale.py
 tripo/tripo_move_to_sym.py

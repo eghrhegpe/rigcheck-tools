@@ -176,7 +176,7 @@ def _docstring_first(path: Path) -> str:
 def _cmd_owner(here: Path, stem: str) -> str | None:
     """run.py 里哪个 `cmd_*` 函数提到了 `"<stem>.py"` → 映射回子命令名。"""
     import ast
-    import subcommands
+    from infrastructure.registry import subcommands
     p = here / "run.py"
     if not p.is_file():
         return None
@@ -233,7 +233,7 @@ def draft(here: Path, stems: list[str]) -> list[tuple[str, str]]:
     与是否有 __main__ 推，entry 由「run.py 哪个 cmd_* 提到这个文件」推 —— 人只需扫一眼贴进去。
     推不出来的字段**留 None 并在注释里写明缺什么**，不猜（写错的登记比没有更糟）。
     """
-    import subcommands
+    from infrastructure.registry import subcommands
     import toollint
     out = []
     for stem in stems:
