@@ -129,7 +129,10 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
         legal_stable = bool(rt['legal_stable'])
     dor = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=area_tol, eps=eps,
                                         flag_frac=flag_frac, max_pairs=max_pairs)
-    nd = needle_stats(VT, F, FT, res=res, aspect_levels=aspect_levels)
+    # 输出契约固定给 100/1000/10000 三档；自定义 aspect_levels 不能把这几个键抹掉
+    # （否则 n1k 恒 0、WARN 永不触发，risky_charts 也跟着空）。
+    _levels = tuple(sorted(set(float(x) for x in aspect_levels) | {100.0, 1000.0, 10000.0}))
+    nd = needle_stats(VT, F, FT, res=res, aspect_levels=_levels)
     out_faces = _out_of_canvas_faces(VT, F, FT, eps=eps) if canvas else 0
     max_frac = float(dor['dormant_max_frac'])
     # 枚举被截断时样本 max_frac 只是下界，给出的倍率会系统性偏大（误导为可放大），宁可不给。
@@ -152,7 +155,7 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
             if d['frac_of_tol'] > e['max_frac']:
                 e['max_frac'] = float(d['frac_of_tol'])
         needle_by_chart = {}
-        thr = float(aspect_levels[1]) if len(aspect_levels) > 1 else 1000.0
+        thr = 1000.0   # 与 canonical needle_faces_aspect_gt_1000 / WARN 阈值同口径
         for fi in range(len(F)):
             ft = [int(x) for x in FT[fi]]
             if len(ft) < 3:
@@ -168,7 +171,7 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
                 gi = f2c.get(fi)
                 if gi is not None:
                     needle_by_chart[gi] = needle_by_chart.get(gi, 0) + 1
-        nkey = _aspect_key(thr)
+        nkey = 'needle_faces_aspect_gt_1000'
         for gi in set(per) | set(needle_by_chart):
             e = per.get(gi, dict(dormant_flagged=0, max_frac=0.0))
             nf = needle_by_chart.get(gi, 0)

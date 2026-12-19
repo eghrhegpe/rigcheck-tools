@@ -142,9 +142,12 @@ def judge(r, known=False, base=None):
     why = []
     # 码是自描述的，不复用 grade() 的 PASS/BLUR_* 与 mesh_guard 的 PASS/FAIL：
     # 那两套回答的是「能不能采样取色 / 会糊多少面积」，这里回答「缝多不多、畸变超没超、能不能装回」。
-    if r.get("area", r["area_mm2"]) <= LIM.tol("exact"):
-        return "INVALID_SCALE", ["面积退化(%.2g)——尺度或退化面，读数无效"
-                                 % r.get("area", r["area_mm2"])]
+    def _area(d):
+        return d["area"] if "area" in d else d.get("area_mm2", 0.0)
+
+    area_val = _area(r)
+    if area_val <= LIM.tol("exact"):
+        return "INVALID_SCALE", ["面积退化(%.2g)——尺度或退化面，读数无效" % area_val]
     if r.get("flip", 0) > 0:
         why.append("翻面 %d 面" % r["flip"])
     if r["dist_p99"] > ABS_P999_MAX:
@@ -163,8 +166,8 @@ def judge(r, known=False, base=None):
         if r["charts"] > CHART_REGRESS * max(base["charts"], 1):
             why.append("片数回归 %d vs 基线 %d（%.1f×）"
                        % (r["charts"], base["charts"], r["charts"] / max(base["charts"], 1)))
-        bs = math.sqrt(base.get("area", base["area_mm2"]) + 1e-24)
-        rs = math.sqrt(r.get("area", r["area_mm2"]) + 1e-24)
+        bs = math.sqrt(_area(base) + 1e-24)
+        rs = math.sqrt(_area(r) + 1e-24)
         bvis = base["seam_vis_mm"] / bs
         rvis = r["seam_vis_mm"] / rs
         if bvis > 0 and rvis > VIS_REGRESS * bvis:

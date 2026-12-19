@@ -64,6 +64,18 @@ def t_degenerate_area():
     assert code == "INVALID_SCALE" and any("退化" in w for w in why), (code, why)
 
 
+def t_judge_accepts_area_without_legacy_area_mm2():
+    r = _r()
+    r["area"] = r.pop("area_mm2")
+    code, why = V.judge(r)
+    assert code == "OK" and why == [], (code, why)
+    base = dict(r)
+    r2 = _r()
+    r2["area"] = 10.0
+    code2, why2 = V.judge(r2, base=base)
+    assert code2 == "OK" and why2 == [], (code2, why2)
+
+
 def t_known():
     code, _why = V.judge(_r(), known=True)
     assert code == "KNOWN", code
@@ -82,7 +94,8 @@ def t_density_vs_degenerate_common_returns_zero_common():
 if __name__ == "__main__":
     tests = [t_ok, t_seam_clean, t_p99_fail, t_p95_warn_only,
              t_flip_fail, t_degenerate_area, t_known,
-             t_density_vs_degenerate_common_returns_zero_common]
+             t_density_vs_degenerate_common_returns_zero_common,
+             t_judge_accepts_area_without_legacy_area_mm2]
     bad = 0
     for t in tests:
         try:

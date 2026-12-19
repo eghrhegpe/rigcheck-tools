@@ -123,6 +123,16 @@ def test_needle_stats_levels_and_area_share():
     assert n['needle_uv_area_frac'] == 1.0, n['needle_uv_area_frac']
 
 
+def test_custom_aspect_levels_keeps_canonical_counts_and_warn():
+    V, VT, F, FT = _needle_mesh()
+    r = SC.semantic_audit(V, VT, F, FT, res=1024, canvas=False, roundtrip=False,
+                          aspect_levels=(500.0, 5000.0, 50000.0))
+    assert r['needle_faces_aspect_gt_100'] == 3, r
+    assert r['needle_faces_aspect_gt_1000'] == 2, r
+    assert r['needle_faces_aspect_gt_10000'] == 1, r
+    assert r['semantic_verdict'] == 'WARN', r
+
+
 def test_needle_atlas_is_warn():
     V, VT, F, FT = _needle_mesh()
     r = SC.semantic_audit(V, VT, F, FT, res=1024)

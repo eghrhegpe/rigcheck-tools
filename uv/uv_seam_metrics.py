@@ -302,6 +302,15 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         fs = e2f[ei]
         if vis[fs[0]] and vis[fs[1]]:
             uv_gap_vis_len += float(L[ei])
+    dgood = dist[good]
+    if dgood.size:
+        d50, d95, d99, dmax = (float(np.percentile(dgood, 50)),
+                               float(np.percentile(dgood, 95)),
+                               float(np.percentile(dgood, 99)),
+                               float(dgood.max()))
+    else:
+        # 全部面退化（3D 面积或 UV 面积为 0）：没有可算畸变的样本，给 0 哨兵而不是让 np.percentile 崩。
+        d50 = d95 = d99 = dmax = 0.0
     res = {
         "label": label,
         "faces": int(len(F)),
@@ -316,10 +325,10 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         "uv_gap_on_crease_mm": round(float(L[uv_gap_on_crease].sum()), 1),
         "uv_gap_on_crease_frac": round(float(L[uv_gap_on_crease].sum() / (uv_gap_len + 1e-12)), 3),
         "uv_gap_vis_mm": round(uv_gap_vis_len, 1),
-        "dist_p50": round(float(np.percentile(dist[good], 50)), 3),
-        "dist_p95": round(float(np.percentile(dist[good], 95)), 3),
-        "dist_p99": round(float(np.percentile(dist[good], 99)), 3),
-        "dist_max": round(float(dist[good].max()), 3),
+        "dist_p50": round(d50, 3),
+        "dist_p95": round(d95, 3),
+        "dist_p99": round(d99, 3),
+        "dist_max": round(dmax, 3),
         "seam_on_crease_frac": round(float(L[on_crease].sum() / (seam_len + 1e-12)), 3),
         "seam_on_crease_mm": round(float(L[on_crease].sum()), 1),
         "crease_edges": int((ang > crease_deg).sum()),

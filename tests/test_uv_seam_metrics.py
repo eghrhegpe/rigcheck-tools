@@ -108,13 +108,24 @@ def t_same_island_internal_gap_counted():
     assert res["uv_gap_edges"] == 1
 
 
+def t_all_degenerate_faces_measure_returns_zero_dist_not_crash():
+    P = np.zeros((3, 3), float)
+    F = np.array([[0, 1, 2]], int)
+    UVp = np.zeros((3, 2), float)
+    res, _root, _d = m.measure(P, F, UVp, F.copy())
+    assert res["area_mm2"] == 0.0, res
+    for k in ("dist_p50", "dist_p95", "dist_p99", "dist_max"):
+        assert res[k] == 0.0, (k, res[k])
+
+
 def main():
     for fn in (t_no_seam_single_chart, t_split_uv_makes_seam, t_duplicate_vertices_are_welded,
                t_visible_faces_zbuffer, t_seam_vis_counts_only_hidden,
-               t_uv_gap_second_caliber_on_split, t_same_island_internal_gap_counted):
+               t_uv_gap_second_caliber_on_split, t_same_island_internal_gap_counted,
+               t_all_degenerate_faces_measure_returns_zero_dist_not_crash):
         fn()
         print("PASS %s" % fn.__name__)
-    print("7/7 PASS")
+    print("8/8 PASS")
 
 
 if __name__ == "__main__":
