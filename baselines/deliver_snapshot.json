@@ -1,8 +1,8 @@
 {
  "schema": 1,
- "taken_at": "2026-12-11T15:46:52",
+ "taken_at": "2026-12-20T00:16:15",
  "dist": "rigcheck-dist",
- "legacy": "reports/legacy",
+ "legacy": "_rigcheck/reports/legacy",
  "assets": [
   {
    "path": "rigcheck-dist/千恋万花-丛雨/asset.json",
@@ -45,7 +45,7 @@
   },
   {
    "path": "rigcheck-dist/千恋万花-蕾娜/asset.json",
-   "sha256": "5995d22cd8b4ef7c2a45997cc6f7654c1052d1b840f57bac10a377af2ab2a01d",
+   "sha256": "a5455b7c4f981ef7e3ea12f7828f9a7b228ee198822f8020f6f30c0895e626a8",
    "status": "PASS",
    "bind": "-",
    "checks": [
@@ -55,7 +55,7 @@
   },
   {
    "path": "rigcheck-dist/千恋万花-鞍马小春/asset.json",
-   "sha256": "f32ce17f208864d7afc8907f4c916d6a95070708cbe6abc5f6556cafdeffb37a",
+   "sha256": "0591fd82a80e52b2cc99a2dd2f6cf779968a4a7b1120ce6cf2473659da9cd1c5",
    "status": "BLOCKED",
    "bind": "ok",
    "checks": [
@@ -93,7 +93,7 @@
   },
   {
    "path": "rigcheck-dist/樱花云-所长/asset.json",
-   "sha256": "b467cf296e730506a4e7f96645756060e2e17e4647b2e434a965ff4c26c65efc",
+   "sha256": "16ef9a6eaf0fbc6ff07fa7ad5a643c19e8b03e57ee2eb9125ada281018c0444d",
    "status": "PASS",
    "bind": "-",
    "checks": [
@@ -103,16 +103,44 @@
   },
   {
    "path": "rigcheck-dist/永不枯萎的世界与终焉之花-莲/asset.json",
-   "sha256": "19faee6041fa3e192f6823fa5bb7b645355e492c93fa9693276146f3e67f7e61",
+   "sha256": "ba758d1f9151361c98c6cf07c21d61522e06820f9bb52024523689b5cd910a1c",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "anim_probe",
+    "cascade_v24",
+    "clips_v20",
+    "clips_v21",
+    "clips_v21_note",
+    "clips_v22",
+    "clips_v22_note",
+    "clips_v23",
+    "deform_bucket",
+    "deform_pose",
+    "deform_probe",
+    "g1gate",
+    "glb_gate",
+    "glb_v23",
+    "part_map",
+    "skirt_densify",
+    "skirt_densify_note",
+    "split",
+    "torso_densify",
+    "torso_note",
+    "uv2k"
+   ],
+   "glb_sha": "4a5634eb1a34a369befee04735e736da0f7e201d26c77c2412c0762e54118747"
+  },
+  {
+   "path": "rigcheck-dist/永不枯萎的世界与终焉之花-雪菜/asset.json",
+   "sha256": "409a9003f115ffc5c1b07f9bb773cd9a8542aec41ac2185c282ec5797b331ff9",
    "status": "PASS_WITH_LIMITS",
    "bind": "-",
    "checks": [
-    "anim_probe",
-    "deform_pose",
-    "deform_probe",
-    "glb_gate"
+    "g1gate",
+    "g1gate_alternates"
    ],
-   "glb_sha": "85cfce28f3e56fdbd56d9e3566a3e59bd59c8b2b1d72f4a16396ae7bc88b900b"
+   "glb_sha": null
   },
   {
    "path": "rigcheck-dist/碧蓝航线-独角兽/asset.json",
@@ -146,76 +174,304 @@
  ],
  "legacy_readouts": [
   {
-   "name": "koharu_seifuku_v2_bind.json",
-   "sha256": "05647e4fc64654b88912f54facdf1b0869d967094a48b56a9182091efc6652ed"
+   "name": "ch_congyu_anim.json",
+   "sha256": "67d2066b9cde0a769bb80e719e4c0ce84b9cffba266dfff38344cd1db76d691a"
   },
   {
-   "name": "koharu_seifuku_v2_bind10.json",
-   "sha256": "d6eeeb6ec05a48903849a56130fdcb7e42e7a380dded8738ab4be877f456d6a9"
+   "name": "ch_congyu_bind.json",
+   "sha256": "5d618913c3ad5601cb53d5f95318c37b005f7ba7d19d20ac9ee692fecbbdac4b"
   },
   {
-   "name": "koharu_seifuku_v2_bind11.json",
-   "sha256": "c31fdee290b8a4ee3a3915182049da9b7fc6b905857af5804cc63d8e8ec44936"
+   "name": "ch_congyu_defects.json",
+   "sha256": "420d355e32af369df209dc91d2f7d949c46a1a3221b89af79c81efc6f26ce2c9"
   },
   {
-   "name": "koharu_seifuku_v2_bind12.json",
-   "sha256": "046c45148e1bd225ca272cfcc98d579a7114e8752a071d65e008af7cb20541e7"
+   "name": "ch_congyu_gate.json",
+   "sha256": "0afd8b4f07daa725b6c60751f5e896162c38bdc40b6fbedcb461f199a8211664"
   },
   {
-   "name": "koharu_seifuku_v2_bind13.json",
-   "sha256": "9de6e6aecf7dd310b65163c1ee2fd573cbeb4b9170dc5f9ba2d699752eb61ac1"
+   "name": "ch_congyu_split.json",
+   "sha256": "c65c500419851ce3c667fb1e7f05d1c0067d3194538bd3fe72c2a544b2106cb0"
   },
   {
-   "name": "koharu_seifuku_v2_bind14.json",
-   "sha256": "1d8a537f48302a0ae94c75f4cce77c9edc851e959edb1fc7cf38a107e97324be"
+   "name": "ch_congyu_splitprobe_anim.json",
+   "sha256": "8f2bfd6698919dff20b8ecc64497cf9acc2f3ce393a898fb312067bcbe22d1ee"
   },
   {
-   "name": "koharu_seifuku_v2_bind15.json",
-   "sha256": "9c41b5a5a216e36af316dfd3f27b18e46d3220ab567d73d7fa4549044a3577a7"
+   "name": "ch_congyu_splitprobe_bind.json",
+   "sha256": "a10a52f11cd48584232410bd1d0c711fee4b4ec654e483f8ef760ec24af09b45"
   },
   {
-   "name": "koharu_seifuku_v2_bind16.json",
-   "sha256": "81a4581b1aecd1b1cfa96ba075eff527ba3ebbe61f04dc933ce86021a0e1f45e"
+   "name": "ch_congyu_splitprobe_gate.json",
+   "sha256": "a23da6a4a8c343bd5ff2a2fa00fdfeaf26b4fe6b65ddcfe6dd2826a155a48ad9"
   },
   {
-   "name": "koharu_seifuku_v2_bind17.json",
-   "sha256": "5dd515954a1e48cacd2f69966f7c8b9f71ac99138cd173a2aea39ab7e658dc24"
+   "name": "ch_congyu_splitprobe_私服_anim.json",
+   "sha256": "1641028b9b0016b8837415a719058a27dca547e966327f2e3f2d887c4247e292"
   },
   {
-   "name": "koharu_seifuku_v2_bind18.json",
-   "sha256": "06d5b4f9ae5252f37ba183c8bf37a7a3e4fe53df47d86caf9eb3554b3234c5d0"
+   "name": "ch_congyu_splitprobe_私服_bind.json",
+   "sha256": "a10a52f11cd48584232410bd1d0c711fee4b4ec654e483f8ef760ec24af09b45"
   },
   {
-   "name": "koharu_seifuku_v2_bind2.json",
-   "sha256": "41bffc9e60b59caea439cbe8bc152462cc2dac92c8d56924f3167634d33c534b"
+   "name": "ch_congyu_splitprobe_私服_gate.json",
+   "sha256": "7aecd4fd24b6a5d10fd5235a3e56e878e93420e8816d6e2e3b5114c0fe4fe791"
   },
   {
-   "name": "koharu_seifuku_v2_bind3.json",
-   "sha256": "89afa56836981b1132c5ef950c7b29b8c80b4465a8db1260631e06adf3cab518"
+   "name": "ch_lian_anim.json",
+   "sha256": "770c7689bc01fe1c68c5ba84d1a66c65059500d9962e5d9bba18516725b11a1e"
   },
   {
-   "name": "koharu_seifuku_v2_bind4.json",
-   "sha256": "1cbbd732f058e65faf81cd0ca6d662e32da37c5e0370bc8239b8ac77faef0c7b"
+   "name": "ch_lian_bind.json",
+   "sha256": "d8196ba8c360862cb82e740a60dd9ffa2f68dad19cab0fe166945b87b28808c8"
   },
   {
-   "name": "koharu_seifuku_v2_bind5.json",
-   "sha256": "60701f4455ad64e940fc4e88c593a4b0c315ecc0515ce917919394fb885ede6f"
+   "name": "ch_lian_deform.json",
+   "sha256": "92127d6f7581bcf7bd382631a3440921fd36e87e66eeeac66361c9e6126152c7"
   },
   {
-   "name": "koharu_seifuku_v2_bind6.json",
-   "sha256": "d8799242553343e5935c6f9fb46c2414bee6315963154bfa28d01b6854e3c7f0"
+   "name": "ch_lian_gate.json",
+   "sha256": "ea495dc578938bbd3df0f1bde71fe6751d8d35c077f684c0d0cadbc423ffa829"
   },
   {
-   "name": "koharu_seifuku_v2_bind7.json",
-   "sha256": "7a26febefa09c183bd07e47e1ee32e0e1d3ca22c2f2586cd084f952fb4687e54"
+   "name": "ch_lian_s3gate.json",
+   "sha256": "047a0cc4e6a39f053d0848e7db491f4a505a97281da39e39abb212dbb8baa30c"
   },
   {
-   "name": "koharu_seifuku_v2_bind8.json",
-   "sha256": "5fe16aad3449c67b2c155dbd2ef35d7da159111d7b04b321f473555505e21d5c"
+   "name": "ch_lian_split.json",
+   "sha256": "ac52c91416d24cd6df0fb080153de4a8681b51ae75bce2c71ec8d05f6948fa54"
   },
   {
-   "name": "koharu_seifuku_v2_bind9.json",
-   "sha256": "d6eeeb6ec05a48903849a56130fdcb7e42e7a380dded8738ab4be877f456d6a9"
+   "name": "ch_probe_gate.json",
+   "sha256": "da91c1f052eebb7e6cd515ef2bda6432a736966c083cf61119d640c3d998d298"
+  },
+  {
+   "name": "cong_shotsprobe_split.json",
+   "sha256": "42c90a61760c32349fc3118e300ada5e6c2d44dd35aaaf374e01dd0b1c957b0e"
+  },
+  {
+   "name": "dedup_files.json",
+   "sha256": "07ff5a936e3725a403d3ddf52de8bd6c8f7ef6a92707a6f8cbe81609d9cb4a02"
+  },
+  {
+   "name": "e2e_new_anim.json",
+   "sha256": "e19ecc82678cb6e4d6994c2a253f27e9e9b69440efe074dfd65d529e3f099ecd"
+  },
+  {
+   "name": "e2e_new_bind.json",
+   "sha256": "9c7927fe613d769d8fb71f0932397656a9b8d61973d734f58b59e27eaea8baa8"
+  },
+  {
+   "name": "e2e_new_gate.json",
+   "sha256": "214360ff80b0794cf4d7fbf776d6a4f2b5a60ecb8b377100115a1c568bef2f38"
+  },
+  {
+   "name": "e2e_new_split.json",
+   "sha256": "e2c0e5545ee8ba8cb3bee209d4fe653b1b9a3c228a406d70faeb2ae795ea10e3"
+  },
+  {
+   "name": "gate.json",
+   "sha256": "95413d04e9b1f9f7a41d94043a52af110205e3a389c30e08104d41bf07538909"
+  },
+  {
+   "name": "gate_morph.json",
+   "sha256": "ff925aa88691198adeb6d21375022f3ae526576c5b3bec7227728b4b500255a1"
+  },
+  {
+   "name": "head_split_scan_2026-12-02.json",
+   "sha256": "35e57f48520a3b669f751d415e0aea826d3c6ff9e386ffc6b917f6d44efadc33"
+  },
+  {
+   "name": "koharu_bind_obj8k_gate.json",
+   "sha256": "1db234d99f4609de96c4c10a5f3abae248550e4eb624a8e279c954f441f494ba"
+  },
+  {
+   "name": "koharu_shotsprobe_split.json",
+   "sha256": "ece06ce0730533c1827885d5c0800476fb6f13e29693ee9d5112dbcd0d22af7a"
+  },
+  {
+   "name": "luhua_split.json",
+   "sha256": "15378adaab93e88dff329e87bc2bef4b9ffb8f0ae592a6a987b4126f81973381"
+  },
+  {
+   "name": "matsuri_ninja_忍者服_anim.json",
+   "sha256": "558686115e3ad5c46f396f306b9281c445e1e7774e2ec29879ccfbe543a47e43"
+  },
+  {
+   "name": "matsuri_ninja_忍者服_bind.json",
+   "sha256": "b5a8235cb3fcc627886b34789ce95af30c9c2c394acbba51c34112648b5e041a"
+  },
+  {
+   "name": "matsuri_ninja_忍者服_gate.json",
+   "sha256": "aa85f042a4d74c050806c290e6d94ec502735b67c1b83fd970a849720cf33c32"
+  },
+  {
+   "name": "matsuri_tripo_休闲服_anim.json",
+   "sha256": "c48284b727f4fe087a2b9a61a783ef4db3e6490040f5299578204eee76a9a428"
+  },
+  {
+   "name": "matsuri_tripo_休闲服_bind.json",
+   "sha256": "0bc4fec150dcfb164990805feeb8ff1b587134678379d07ee92f2b4497b68271"
+  },
+  {
+   "name": "matsuri_tripo_休闲服_gate.json",
+   "sha256": "939ef61c899986ce2e467bf7e5855a0806b5f21ec45ef18cbd0f4ff79803b5da"
+  },
+  {
+   "name": "obj8k_shotsprobe_gate.json",
+   "sha256": "e477b7c177f4aa4348862438ba7119fecdfacdcb69953f7ce3c7fdd84bbbd9d8"
+  },
+  {
+   "name": "obj8k_shotsprobe_split.json",
+   "sha256": "e2c0e5545ee8ba8cb3bee209d4fe653b1b9a3c228a406d70faeb2ae795ea10e3"
+  },
+  {
+   "name": "pmx_tex_scan_2026-12-02.json",
+   "sha256": "038820d1b9ab91f79352d33f0961e5c7e842d1a1b1aead46a33db4007e071ad4"
+  },
+  {
+   "name": "r21f2_congyu_glb_anim.json",
+   "sha256": "7b2f24f74a05453d29fdb11b20ec84d2629f26e5d1742b2e0f41c1bfa3d06ab7"
+  },
+  {
+   "name": "r21f2_fangnai_glb_anim.json",
+   "sha256": "d8a8f21c796d45331a17a0ede611a980f3a4011884693dd68148c0fae93c92e7"
+  },
+  {
+   "name": "r21f2_koharu_glb_anim.json",
+   "sha256": "8b3822a647dba77281de3d362f804c3572b687b870648f7235c3434fb83cf1cc"
+  },
+  {
+   "name": "r21f2_lian_glb_anim.json",
+   "sha256": "9b729596b995f96e6ac77c4bfffa82a32d15d17fb5057342d38dd6ddea08e7de"
+  },
+  {
+   "name": "r21f2_luhua_glb_anim.json",
+   "sha256": "b71c77e68e97fec7e28d00b674cbed996478f9a866e58179d6eabb933c122dba"
+  },
+  {
+   "name": "r21f2_matsuri_glb_anim.json",
+   "sha256": "6910dcea6c699d5c8de9097abe225c011453fd48738b6d6d41045f95e0ae88d0"
+  },
+  {
+   "name": "r21f2_unicorn_glb_anim.json",
+   "sha256": "5eef3cf58b95525476b75f6ff3f0eb87b86a6eb776cd6baa8d46a2389ff4a3b7"
+  },
+  {
+   "name": "r21f2_unicorn_ijn_glb_anim.json",
+   "sha256": "8260c28a9bf179921912f57c5596509e579574999344c2310a6369affef3f306"
+  },
+  {
+   "name": "ref_audit_koharu.json",
+   "sha256": "d96eb3b3ac5efa6c519b2ed445d30320ae8bb128bd2d5c7c751e7a39c8b3d34e"
+  },
+  {
+   "name": "ref_audit_koharu2.json",
+   "sha256": "d96eb3b3ac5efa6c519b2ed445d30320ae8bb128bd2d5c7c751e7a39c8b3d34e"
+  },
+  {
+   "name": "ref_audit_koharu3.json",
+   "sha256": "11f261c7cb94923cd361fcbf858acad970a4362c0863a8435be69e2bb68c838d"
+  },
+  {
+   "name": "ref_audit_koharu4.json",
+   "sha256": "11f261c7cb94923cd361fcbf858acad970a4362c0863a8435be69e2bb68c838d"
+  },
+  {
+   "name": "ref_overlay_koharu_split_bind_v10.json",
+   "sha256": "d3b7ac32d74cffdff8873d6a7d2ecea2befa69fdbb60d330a4930fbdef67676f"
+  },
+  {
+   "name": "ref_overlay_koharu_split_bind_v9.json",
+   "sha256": "69aef7b2d67f8616a7bda9794af729ed46ad22cf6c702a3775744bdc5e71a674"
+  },
+  {
+   "name": "selfint_census_2026-12-02.json",
+   "sha256": "40b5748808421fc738cbf31f03a3804f40c29a59d00807f5d98e0c3b345da56e"
+  },
+  {
+   "name": "uv_peek_koharu_uv.json",
+   "sha256": "22706c7ca720627ce29b359632f08559231915682d65f1b3d28478221fd847d5"
+  },
+  {
+   "name": "uv_peek_koharu_uv_lower.json",
+   "sha256": "349993ad4f74330b02920a9ec0a58b5afa6642da309eded0f19b0692334cc422"
+  },
+  {
+   "name": "wforeign_foot.json",
+   "sha256": "80045e020d840689083706aa775fb702fd6aa89fe55a79e17472de03c32d3fcf"
+  },
+  {
+   "name": "wforeign_hand.json",
+   "sha256": "9f3885ac334c67e054c42ab99a98b8a0af20860b2d31b02d6fd049a453832a02"
+  },
+  {
+   "name": "千恋万花-鞍马小春_anim.json",
+   "sha256": "230a637c3e7337ffd1e0a9567bc7cfdd16b6f9404926b119f1a925f26d721cdf"
+  },
+  {
+   "name": "千恋万花-鞍马小春_bind.json",
+   "sha256": "dc4b11ceb7ae38d0de3ec955b9ad67c38d2a29e57fd97526a86b2bc9f15330f7"
+  },
+  {
+   "name": "千恋万花-鞍马小春_gate.json",
+   "sha256": "cd9d37de4cf801eac13912e4da739d9efc78b35db0fc126ffe4c19167ab1d1b4"
+  },
+  {
+   "name": "千恋万花-鞍马小春_split.json",
+   "sha256": "ece06ce0730533c1827885d5c0800476fb6f13e29693ee9d5112dbcd0d22af7a"
+  },
+  {
+   "name": "千恋万花-鞍马小春_制服_anim.json",
+   "sha256": "4a137a217af12ac7a05b11a495863b2a56ccbc7882f21b795cea6a23c5a25c9f"
+  },
+  {
+   "name": "千恋万花-鞍马小春_制服_bind.json",
+   "sha256": "eab5d8a66d97616008b4ecb95d1338a183117c640f1980275a0606ed0a580ebf"
+  },
+  {
+   "name": "千恋万花-鞍马小春_制服_gate.json",
+   "sha256": "b31db2a9e442c77bebc12c16c4c995171114700f70c3960ac42c1ed3f770e9d4"
+  },
+  {
+   "name": "千恋万花-鞍马小春_制服_split.json",
+   "sha256": "d6c964c62446bd718fe860a9d480b0aded4f65c92e12b0ffcb0f1281406f2ac7"
+  },
+  {
+   "name": "千恋万花-鞍马小春_甜品店服_anim.json",
+   "sha256": "d9ce297ab1e9ff321be2d1ec293fd4cc6cf2a73e176b8a02150b0f7abca0bff0"
+  },
+  {
+   "name": "千恋万花-鞍马小春_甜品店服_bind.json",
+   "sha256": "663d4d793df884325a7765455d6cb0ca8430ce01dbff2e5df745386ee1b2e35f"
+  },
+  {
+   "name": "千恋万花-鞍马小春_甜品店服_defects.json",
+   "sha256": "bb2bcf6be0cd414835428efc1381db40318ec7bf390e83d2aa97360ad1082905"
+  },
+  {
+   "name": "千恋万花-鞍马小春_甜品店服_gate.json",
+   "sha256": "131919c5503bb9a62433f56edf404b553946874ca9a0cee9fb313544cd0838ee"
+  },
+  {
+   "name": "千恋万花-鞍马小春_甜品店服_s3gate.json",
+   "sha256": "938ee047f8b39e279b18dfbff44c55ea8b2e3099a8e06dbdf2e510fa55d0ad5d"
+  },
+  {
+   "name": "千恋万花-鞍马小春_甜品店服_split.json",
+   "sha256": "833db00f79458cccc3a3788f621ce9caba88ae01ccf3141059c544db4d26c2f0"
+  },
+  {
+   "name": "战舰少女-独角兽_常服_anim.json",
+   "sha256": "913755a5d071c37751e8eca1f6e6898996c71291e47265e1c312bee1263c3c2a"
+  },
+  {
+   "name": "战舰少女-独角兽_常服_bind.json",
+   "sha256": "b33131185bbf433cb560f6dc2c15de26edf36b994ab444323cfb10046237ca80"
+  },
+  {
+   "name": "战舰少女-独角兽_常服_gate.json",
+   "sha256": "83e20e328e452b794fe1945d97371ec841bec697fdf6253efb4297f9683f3a43"
   }
  ]
 }

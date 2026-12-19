@@ -50,14 +50,29 @@ def test_asset_path_finds_and_falls_back():
             assert asset_path("角色/服/y.fbx", root=root) == want
 
 
+def test_repo_rel_keeps_symlinked_reports_lexical():
+    """reports 软链到仓外时，repo_rel 仍应写仓库相对路径，不泄漏外仓绝对路径。"""
+    import paths_hash
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        root = base / "main"
+        (root / "_rigcheck").mkdir(parents=True)
+        ext = base / "rigcheck-reports"
+        (ext / "legacy").mkdir(parents=True)
+        (root / "_rigcheck" / "reports").symlink_to(ext, target_is_directory=True)
+        with mock.patch.object(paths_hash, "REPO_ROOT", root):
+            got = paths_hash.repo_rel(root / "_rigcheck" / "reports" / "legacy" / "x.json")
+            assert got == "_rigcheck/reports/legacy/x.json", got
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back):
+    for fn in (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back, test_repo_rel_keeps_symlinked_reports_lexical):
         try:
             fn()
             print("  OK " + fn.__name__)
         except Exception as e:
             print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e))
             bad += 1
-    print("paths_hash 资产路径 2 项%s" % ("全过" if not bad else "有 %d 项不过" % bad))
+    print("paths_hash 资产路径 3 项%s" % ("全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

@@ -30,11 +30,17 @@ def repo_rel(p) -> str:
     q = Path(str(p))
     # 相对输入按 CWD 解析（与旧写法 os.path.abspath 同语义）：探针多由 run.py 在
     # _rigcheck/ 或仓库根起 blender，按根拼会把 reports/ 这类相对路径接错地方。
-    q = (q if q.is_absolute() else Path.cwd() / q).resolve()
-    try:
-        return q.relative_to(REPO_ROOT).as_posix()
-    except ValueError:
-        return q.as_posix()
+    # 先按**词法路径**相对仓库根：reports 在部署里常是指向仓外 rigcheck-reports 的软链，
+    # 若先 resolve() 会把仓内读数写成机器相关的绝对路径（换机即失效，违反「只写仓库相对路径」）。
+    lex = Path(os.path.abspath(str(q if q.is_absolute() else Path.cwd() / q)))
+    root_lex = Path(os.path.abspath(str(REPO_ROOT)))
+    if lex.is_relative_to(root_lex):
+        return lex.relative_to(root_lex).as_posix()
+    q = lex.resolve()
+    root_real = Path(REPO_ROOT).resolve()
+    if q.is_relative_to(root_real):
+        return q.relative_to(root_real).as_posix()
+    return q.as_posix()
 
 
 def resolve(p):
