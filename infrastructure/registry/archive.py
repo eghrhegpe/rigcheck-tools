@@ -91,7 +91,7 @@ MANUAL_MAX = 199          # 0–199 是手册/契约段（001 验收判据 / 002
 
 def _authority_docs():
     try:
-        from spec import AUTHORITY
+        from infrastructure.registry.spec import AUTHORITY
         return {m["doc"] for m in AUTHORITY.values()}
     except Exception:
         return set()

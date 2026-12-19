@@ -35,7 +35,7 @@ from pathlib import Path
 
 from core.cli import root_write_parser
 
-import slots
+from infrastructure.registry import slots
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 GEN = slots.GEN_SRC          # `生成源` 前缀

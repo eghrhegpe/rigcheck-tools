@@ -3,7 +3,7 @@
   "goals": {
     "G1": {
       "title": "判据外置第一批（rules/json + limits + verdicts）",
-      "files": ["criteria.py", "limits.py", "tools/gate/verdicts.py", "criteria/anim_clip.json", "criteria/glb_gate.json"],
+      "files": ["infrastructure/registry/criteria.py", "limits.py", "tools/gate/verdicts.py", "criteria/anim_clip.json", "criteria/glb_gate.json"],
       "evidence": "41ab2d5",
       "tests": ["python3", "-m", "unittest", "tests.test_limits", "tests.test_gate_rules"]
     },

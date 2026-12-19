@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths_hash import sha16_file, sha256_file  # noqa: E402
-import slots           # 槽位名单一事实源
+from infrastructure.registry import slots           # 槽位名单一事实源
 import paths
 from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 from infrastructure.registry import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
@@ -4316,7 +4316,7 @@ def cmd_tools(a) -> int:
 
 def cmd_spec(a) -> int:
     """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
-    import spec
+    from infrastructure.registry import spec
     argv = (["--md"] if getattr(a, "md", False)
             else ["--check"] if getattr(a, "check", False)
             else ["--selfcheck"] if getattr(a, "selfcheck", False) else [])
@@ -5053,7 +5053,7 @@ def cmd_criteria(a) -> int:
     2026-12-12 对照 hello-3dneko：判据写死在 if 链里 → 不能按件标定。
     这里把阈值搬进 criteria/*.json，保留 unit / limit / excess / penalty 与指纹。
     """
-    import criteria
+    from infrastructure.registry import criteria
     return criteria.main(list(a.rest))
 
 

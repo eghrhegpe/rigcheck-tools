@@ -26,7 +26,7 @@ from pathlib import Path
 
 # `python -I` 下单文件调试时脚本目录不在 sys.path，手动补一次。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import slots
+from infrastructure.registry import slots
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
 from rigcheck_util import ASSET_VOLUMES, VOLUME_DIST  # noqa: E402  资产卷名单（binding 卷不在其中，见 util 注释）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）

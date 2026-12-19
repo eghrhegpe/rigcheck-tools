@@ -13,7 +13,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
-import criteria as C
+from infrastructure.registry import criteria as C
 
 CRIT_PATH = Path(os.environ.get("SKIRT_GT_CRITERIA")
                  or Path(__file__).resolve().parent.parent / "criteria" / "skirt_gt.json")

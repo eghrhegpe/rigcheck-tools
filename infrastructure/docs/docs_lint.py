@@ -15,7 +15,7 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__fi
 for _p in (_ROOT, _os.path.dirname(_os.path.abspath(__file__))):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
-import slots
+from infrastructure.registry import slots
 from core.gitdiff import added_line_numbers
 
 import os

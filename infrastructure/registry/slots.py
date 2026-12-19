@@ -11,7 +11,7 @@
 别名表因此必须只有一份，否则「扫描认、交付不认」这种半兼容最难查。
 
 用法：
-    import slots
+    from infrastructure.registry import slots
     if slots.is_deliver(name): ...
     if slots.is_deliver_ptr(raw): ...      # 指针是否指向交付件（任一段命中）
 """

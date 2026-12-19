@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import criteria as C  # noqa: E402
+from infrastructure.registry import criteria as C  # noqa: E402
 
 CRIT = HERE / "criteria" / "anim_clip.json"
 
@@ -215,7 +215,7 @@ class Delta(unittest.TestCase):
 class Cli(unittest.TestCase):
     def _run(self, *args):
         import subprocess
-        return subprocess.run([sys.executable, str(HERE / "criteria.py"), *args],
+        return subprocess.run([sys.executable, str(HERE / "infrastructure/registry/criteria.py"), *args],
                               capture_output=True, text=True, cwd=str(HERE))
 
     def test_check_ok(self):

@@ -5125,19 +5125,19 @@ class TestSpecGateVerdict(unittest.TestCase):
     # ---- 复述识别：20 处命中里 18 处是普通数字（12-06 实测），必须先降噪再谈判词 ----
     def test_unit_suffix_is_not_recital(self):
         """「转 20°」「0.1mm 焊」是参数示例，不是阈值复述。"""
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.hits_in_text("split_gate 转 20° 再看", ["20"], "split_gate"), [])
         self.assertEqual(spec.hits_in_text("bone_solid 焊 0.1mm 后", ["0.1"], "bone_solid"), [])
 
     def test_line_must_name_the_tool(self):
         """同一行没提这个工具 → 数字是别的事（016 里「8 例纯函数」不该记到 split_gate 头上）。"""
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.hits_in_text("测试八例，判据钉住", ["8"], "split_gate"), [])
         self.assertEqual(spec.hits_in_text("`split_gate.py` 八例，判据钉住", ["8"], "split_gate"), [])
 
     def test_real_restatement_is_caught(self):
         """真复述：同行有工具名 + 判据语义词 + 数值。"""
-        import spec
+        from infrastructure.registry import spec
         txt = "| `split_gate` | MAX_VERT_SHARE 限 0.45 |"
         self.assertEqual(spec.hits_in_text(txt, ["0.45"], "split_gate"), ["0.45"])
         txt2 = "| G1 | 真实网格件数 | 8 件起 |"
@@ -5145,19 +5145,19 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     # ---- 错值维度：复述检查只看「和当前值一样」，文档留旧值它看不见（12-06）----
     def test_mismatch_catches_stale_value(self):
-        import spec
+        from infrastructure.registry import spec
         hit = spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.44",
                                       {"MAX_VERT_SHARE": 0.45}, "split_gate")
         self.assertEqual(hit[0][0], "MAX_VERT_SHARE")
         self.assertEqual(float(hit[0][2]), 0.44)
 
     def test_mismatch_accepts_current_value(self):
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.45",
                                                  {"MAX_VERT_SHARE": 0.45}, "split_gate"), [])
 
     def test_mismatch_handles_negative(self):
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.mismatches_in_text("normals_audit FLIP_W -0.5",
                                                  {"FLIP_W": -0.5}, "normals_audit"), [])
         self.assertTrue(spec.mismatches_in_text("normals_audit FLIP_W 0.5",
@@ -5165,7 +5165,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_selfcheck_passes_on_real_rows(self):
         """真跑一遍：每个判据抽一个阈值 +1 必须被检出（否则检查器是恒真空转）。"""
-        import spec
+        from infrastructure.registry import spec
         bad, skipped = spec.selfcheck(spec.collect())
         self.assertEqual(bad, [], f"自检失败：{bad}")
         # 跳过 = 「这个工具本来就没有数值阈值」（判词型）。名单固定：新工具若没接 consts
@@ -5176,7 +5176,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_selfcheck_fails_when_checker_ignores_consts(self):
         """把 mismatches_in_text 换成恒空 → 自检必须红。防「自检本身恒过」。"""
-        import spec
+        from infrastructure.registry import spec
         rows = spec.collect()
         orig = spec.mismatches_in_text
         try:
@@ -5188,50 +5188,50 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_readme_index_rows_are_not_drift(self):
         """README 收录行是「那篇讲了什么」的摘要，必然带历史数字；改一次会被并发重写覆盖。"""
-        import spec
+        from infrastructure.registry import spec
         txt = "| [`793-x.md`](793-x.md) | G1–G6（8 件/3 材质/0.45） | 现役 |"
         self.assertNotIn("0.45", spec.strip_index_rows(txt))
         self.assertIn("正文 split_gate 门限", spec.strip_index_rows("正文 split_gate 门限"))
 
     def test_clean_passes(self):
-        import spec
+        from infrastructure.registry import spec
         rc, missing, broken, strict, weak = spec.verdict([self._row()], [])
         self.assertEqual((rc, missing, broken, strict, weak), (0, [], [], [], []))
 
     def test_missing_script_is_refusal(self):
         """AUTHORITY 指向的脚本不在盘上 → 2（拒绝执行），不是 1 也不是 0。"""
-        import spec
+        from infrastructure.registry import spec
         rc, missing, broken, _, _ = spec.verdict([self._row(exists=False)], [])
         self.assertEqual(rc, 2)
         self.assertEqual(missing, ["split_gate"])
         self.assertEqual(broken, [])
 
     def test_parse_error_is_refusal(self):
-        import spec
+        from infrastructure.registry import spec
         rc, _, broken, _, _ = spec.verdict([self._row(parse_err="SyntaxError: bad")], [])
         self.assertEqual(rc, 2, "脚本语法坏 = 读不到阈值，不能判「没复述」")
         self.assertEqual(broken, [("split_gate", "SyntaxError: bad")])
 
     def test_strict_drift_is_one(self):
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["0.45"])]
         self.assertEqual(spec.verdict([self._row()], iss)[0], 1)
 
     def test_count_only_drift_is_zero(self):
         """计数型命中（如「8 件」）只报不拦——与拆前 `strict` 口径一致。"""
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["8"])]
         self.assertEqual(spec.verdict([self._row()], iss)[0], 0)
 
     def test_refusal_beats_drift(self):
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["0.45"])]
         rc = spec.verdict([self._row(exists=False)], iss)[0]
         self.assertEqual(rc, 2, "检查器不可信时，复述问题无从判断，先拒绝执行")
 
     def test_consts_raises_on_broken_syntax(self):
         """_consts 不再静默 {}——把它冒出去，让 collect 记 parse_err。"""
-        import spec
+        from infrastructure.registry import spec
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "broken.py"
             f.write_text("X = (\n", encoding="utf-8")
@@ -5240,7 +5240,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_authority_scripts_all_present(self):
         """当前盘上：AUTHORITY 九个脚本都在（这条红了说明规格表指了不存在的文件）。"""
-        import spec
+        from infrastructure.registry import spec
         missing = [t for t in spec.AUTHORITY if not src_path(f"{t}.py").is_file()]   # 族目录感知（2026-12-12 分层）
         self.assertEqual(missing, [])
 

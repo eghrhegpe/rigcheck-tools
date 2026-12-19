@@ -54,7 +54,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from slots import DELIVER, GEN_SRC, REF, WORKDIR, deliver_line  # noqa: E402  槽位名单一事实源
+from infrastructure.registry.slots import DELIVER, GEN_SRC, REF, WORKDIR, deliver_line  # noqa: E402  槽位名单一事实源
 from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402  账本权威在 dist（2026-12-03）
 
 

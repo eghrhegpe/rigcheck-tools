@@ -24,7 +24,7 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     asset_dir_candidates, ledger_path, sha256_of, file_digest, bytes_digest, text_digest,
 )
 
-import slots
+from infrastructure.registry import slots
 
 import re
 import os

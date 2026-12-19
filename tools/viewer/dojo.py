@@ -321,7 +321,7 @@ def cmd_grade(a) -> int:
 
     card = grade_mesh(V, F, truth, evidence)
     if getattr(a, "baseline", ""):
-        import criteria
+        from infrastructure.registry import criteria
         bp = Path(a.baseline) if Path(a.baseline).is_absolute() else out / a.baseline
         if not bp.is_file():
             print(f"× 找不到基线 {bp}", file=sys.stderr)

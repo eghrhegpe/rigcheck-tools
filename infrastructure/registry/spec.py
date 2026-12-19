@@ -15,10 +15,12 @@ import re
 import sys
 from pathlib import Path
 
-from rigcheck_util import ensure_utf8_stdio
-
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 # 判据 → 权威文档。一个判据只有一份权威；其余文档只能引用，不许复述阈值。
 AUTHORITY = {

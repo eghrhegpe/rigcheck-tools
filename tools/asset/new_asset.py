@@ -37,7 +37,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 
 import riglib
-import slots as SLOTS
+from infrastructure.registry import slots as SLOTS
 
 import argparse
 import os

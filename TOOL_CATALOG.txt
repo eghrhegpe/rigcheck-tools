@@ -105,7 +105,6 @@ cloth/cloth_bake_cluster.py
 cloth/cloth_bake_layers.py
 cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
-criteria.py
 defect/defect_export.py
 defect/defect_inv.py
 deliver/deliver_fuse.py
@@ -293,9 +292,12 @@ infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
 infrastructure/registry/archive.py
 infrastructure/registry/code_index.py
+infrastructure/registry/criteria.py
 infrastructure/registry/fsmemo.py
 infrastructure/registry/input_provenance.py
 infrastructure/registry/refgraph.py
+infrastructure/registry/slots.py
+infrastructure/registry/spec.py
 infrastructure/registry/status_scan.py
 infrastructure/registry/status_schema.py
 infrastructure/registry/subcommands.py
@@ -718,8 +720,6 @@ skirt/skirt_weight_transfer.py
 skirt/skirt_weight_trim.py
 skirt/skirt_wpattern.py
 skirt/skirt_zero_cross.py
-slots.py
-spec.py
 split/split_atlas.py
 split/split_atlas_plot.py
 split/split_audit.py

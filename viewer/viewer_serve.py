@@ -5,7 +5,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from pathlib import Path
 
 from proc_io import read_json, run_capture  # noqa: E402
-import slots
+from infrastructure.registry import slots
 from blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout

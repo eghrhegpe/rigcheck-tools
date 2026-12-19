@@ -30,7 +30,7 @@ import json
 import sys
 from pathlib import Path
 
-import slots
+from infrastructure.registry import slots
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 # ── 新分区名（本文件是它们的单一事实源） ──────────────────────────────────
