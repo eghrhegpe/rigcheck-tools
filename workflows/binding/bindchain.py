@@ -123,7 +123,7 @@ def cmd_bindchain(a) -> int:
         sp_out = dst.with_name(dst.stem + "_split.blend")
         sp_json = dst.with_name(dst.stem + "_parts.json")
         ok, _rc, log, tool = split_dispatch.run_via_blender(
-            exe, _resolve_script, dst, sp_out, sp_json, mode=split_mode)
+            exe, rt._resolve_script, dst, sp_out, sp_json, mode=split_mode)
         if not ok:
             print("× split(%s) 失败：%s" % (tool, log[-400:]), file=sys.stderr)
             return 1

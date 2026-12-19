@@ -15,7 +15,8 @@ from anim.anim_action_eval import build_action_plan, prepare_action, set_frame  
 
 argv = _argv()
 if not 3 <= len(argv) <= 4:
-    raise SystemExit("用法：weight_edge_weights.py -- <blend> <action> <frame> [n]")
+    print("用法：weight_edge_weights.py -- <blend> <action> <frame> [n]", file=sys.stderr)
+    raise SystemExit(2)
 BLEND, ACT, FR = argv[0], argv[1], int(argv[2])
 N = int(argv[3]) if len(argv) > 3 else 12
 
@@ -28,10 +29,12 @@ riglib.neutralize_double_deform(meshes)
 
 act = bpy.data.actions.get(ACT)
 if act is None:
-    raise SystemExit(f"找不到动作：{ACT}")
+    print(f"找不到动作：{ACT}", file=sys.stderr)
+    raise SystemExit(2)
 binding = prepare_action(arm, build_action_plan(arm, [act])[0])
 if binding["skip"]:
-    raise SystemExit(f"动作 {ACT} 没有属于骨架 {arm.name} 的 slot")
+    print(f"动作 {ACT} 没有属于骨架 {arm.name} 的 slot", file=sys.stderr)
+    raise SystemExit(2)
 set_frame(FR)
 dg = bpy.context.evaluated_depsgraph_get()
 

@@ -36,6 +36,7 @@ from anim.anim_defect_protocol import (  # noqa: E402
     single_frame_spike_case, single_frame_spike_truth, summarize_sweep,
 )
 from tools.gate.anim_regression import blender_version  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 SCHEMA = 1
 DETECTORS = ["anim_probe", "anim_defect_export"]
@@ -262,6 +263,7 @@ def _default_blender() -> str:
 
 
 def main(argv=None) -> int:
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="动画缺陷注入与灵敏度扫描（复用现有检测器与独立 Oracle）")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="执行单帧尖峰幅度扫描")

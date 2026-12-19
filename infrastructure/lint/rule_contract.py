@@ -30,20 +30,20 @@ FAST_BUDGET_S = 20.0
 # 每条：check_ 函数名 -> (kind, tier, cost_s, dep, why_full)
 RULES = {
     # ── 代码静态分析（读源码，判「会不会炸」）──
-    "check_family_health":        ("static-analysis", "fast", 5.06, "22 族 *.py + flake8 F821", ""),
-    "check_def_drift":            ("static-analysis", "fast", 2.80, "根级 + 族 *.py", ""),
+    "check_family_health":        ("static-analysis", "fast", 5.06, "根级+族+分层 全规范脚本 *.py + flake8 F821", ""),
+    "check_def_drift":            ("static-analysis", "fast", 2.80, "根级+族+分层 全规范脚本 *.py", ""),
     "check_public_layer":         ("static-analysis", "full", 1.20, "PUBLIC_LAYER + run.py 顶层 import",
                                    "结构契约型判据：公共层名单与启动闭包不会在单次提交里变，"
                                    "推送前查足够；挪进 fast 会把提交预算顶穿"),
-    "check_blender_dep":          ("static-analysis", "full", 4.61, "TOOLS 台账 + 根级 *.py",
+    "check_blender_dep":          ("static-analysis", "full", 4.61, "TOOLS 台账 + 根级+族+分层 全规范脚本 *.py",
                                    "541 件都要判「碰不碰 bpy」，是逐文件全量，没有局部化余地"),
-    "check_blender_bypass":       ("static-analysis", "full", 3.11, "根级 *.py 全文",
+    "check_blender_bypass":       ("static-analysis", "full", 3.11, "规范脚本 + tests/probes 全文",
                                    "找「绕开 blender_path 硬拼路径」，要读全文正文"),
-    "check_unbound_names":        ("static-analysis", "full", 3.71, "根级 + 族 *.py",
+    "check_unbound_names":        ("static-analysis", "full", 3.71, "根级+族+分层 全规范脚本 *.py",
                                    "作用域分析要建符号表，按文件全量"),
-    "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级 *.py", ""),
-    "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级 *.py", ""),
-    "check_stdio_guard":          ("static-analysis", "fast", 0.11, "根级 *.py", ""),
+    "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级+族+分层 全规范脚本 *.py", ""),
+    "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级公共入口 *.py（仅 run.py 同层）", ""),
+    "check_stdio_guard":          ("static-analysis", "fast", 0.11, "根级+族+分层 全规范脚本 *.py", ""),
     # 2026-12-13 事故：装到 git 不读的目录，闸形同虚设还报「已安装」。
     # 静态三级（解析/存在/可执行）很便宜 ⇒ fast；真实调用证明要跑 push --dry-run，
     # 约 70s ⇒ 只由 `hook_integrity_check.py --prove` 手动/定时跑，不进门禁。
@@ -65,7 +65,7 @@ RULES = {
     "check_scripts_increment":    ("repo-discipline", "fast", 4.74, "scripts_root_baseline + staged", ""),
     "check_manifest_ref_surgical": ("repo-discipline", "full", 1.07, "manifest + 资产 json",
                                     "要逐条核对 manifest 引用是否仍指向存在的件"),
-    "check_rc_wording":           ("repo-discipline", "fast", 0.07, "根级 *.py", ""),
+    "check_rc_wording":           ("repo-discipline", "fast", 0.07, "根级+族+分层 全规范脚本 *.py", ""),
     "check_visible_banner":       ("repo-discipline", "full", 0.01, "根级 *.py", ""),
 
     # ── 资产状态（读的是资产仓，不是代码）──

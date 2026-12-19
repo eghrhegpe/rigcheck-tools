@@ -25,7 +25,7 @@ _R = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _R)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, ensure_utf8_stdio  # noqa: E402
 from uv import uv_injectivity as inj  # noqa: E402
 from uv import uv_legalize as LG  # noqa: E402
 from uv import uv_weld_view as WV  # noqa: E402
@@ -466,6 +466,7 @@ def evaluate_uv(V, VT, F, FT, *, policy="bake_projection", res=2048, area_tol=1e
 
 
 def main(argv=None):
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="UV 事实→关系→用途判词（PASS/WARN/FAIL）")
     ap.add_argument("obj")
     ap.add_argument("--policy", default="bake_projection", choices=sorted(POLICIES))

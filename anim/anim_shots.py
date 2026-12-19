@@ -29,10 +29,12 @@ def main():
     bpy.ops.import_scene.gltf(filepath=src)
     meshes = [x for x in bpy.context.scene.objects if x.type == "MESH"]
     if not meshes:
-        raise SystemExit("anim_shots: 场景里没有网格")
+        print("anim_shots: 场景里没有网格", file=sys.stderr)
+        raise SystemExit(2)
     ao = next((x for x in bpy.context.scene.objects if x.type == "ARMATURE"), None)
     if ao is None:
-        raise SystemExit("anim_shots: 场景里没有骨架")
+        print("anim_shots: 场景里没有骨架", file=sys.stderr)
+        raise SystemExit(2)
     ao.animation_data_create()
 
     sc = bpy.context.scene

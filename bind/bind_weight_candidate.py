@@ -143,10 +143,12 @@ def main():
     a = _parse()
     ob = bpy.data.objects.get(a.mesh)
     if ob is None or ob.type != "MESH":
-        raise SystemExit("target mesh not found: %s" % a.mesh)
+        print("target mesh not found: %s" % a.mesh, file=sys.stderr)
+        raise SystemExit(2)
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
     if arm is None:
-        raise SystemExit("no armature in file")
+        print("no armature in file", file=sys.stderr)
+        raise SystemExit(2)
     # 确保读取的是静息权重（权重不受 pose 影响，但记录矩阵用于坐标）
     nv = len(ob.data.vertices)
     original = _mesh_weights(ob)

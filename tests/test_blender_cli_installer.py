@@ -24,7 +24,7 @@ class TestBlenderArchive(unittest.TestCase):
             top = "blender-5.2.5-linux-x64"
             source = root / "fixture.tar.xz"
             with tarfile.open(source, "w:xz") as arc:
-                exe = tarfile.TarInfo(top+"/blender")
+                exe = tarfile.TarInfo(top+"/blender")  # noqa: B2  tar 归档成员路径夹具，不是安装位
                 data = b"#!/bin/sh\nexit 0\n"
                 exe.size, exe.mode = len(data), 0o755
                 arc.addfile(exe, io.BytesIO(data))

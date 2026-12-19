@@ -16,6 +16,9 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 import bpy, sys, json
+from core.cli import payload as _argv
+from rigcheck_util import write_json, SUSPECT_BONE_SHARE
+from infrastructure.registry import limits as LIM
 argv = _argv()
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
@@ -114,9 +117,6 @@ if arm.animation_data:
 import mathutils
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
-from infrastructure.registry import limits as LIM
 # skirt 不进 still：腰头布本来就该跟下段脊柱，跟着动不是串扰
 # 两种判据：move=必须跟着动（≥0.02H）；still=必须不动（≤0.01H，抓「转脊柱把腿带走」这类串扰）
 # 目标用语义名（arm/head/foot/hair/skirt）：优先按件名前缀聚合；单件资产回落到「按主导骨族取点子集」。

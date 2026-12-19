@@ -48,12 +48,30 @@ def _scan(here: Path, pattern: str, only=None):
     20 条判据里 16 条给出「空 = 绿」）。
     """
     import os
+    import fnmatch
     scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    if only:
+        # pre-commit 增量：只在被改文件上判，但必须能解析子目录脚本（2026-12-19：
+        # 族/分层后 2093/2103 在子目录，旧 here.glob 让 only 一个也匹配不到）。
+        import registry
+        pool = list(registry.script_paths(here))
+        td = here / "tests"
+        if td.is_dir():
+            pool += sorted(td.glob("*.py"))
+        names = set(only)
+        matched = []
+        for p in pool:
+            if not p.is_file() or ".git" in p.parts:
+                continue
+            if not fnmatch.fnmatch(p.name, pattern):
+                continue
+            rel = p.relative_to(here).as_posix()
+            if p.name in names or p.stem in names or rel in names or rel[:-3] in names:
+                matched.append(p)
+        return sorted(set(matched))
     it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
     it = (p for p in it if p.is_file() and ".git" not in p.parts)
-    if not only:
-        return sorted(it)
-    return sorted(p for p in it if p.name in only)
+    return sorted(it)
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -877,19 +895,58 @@ def check_import_order(here: Path, only=None):
         if not imports_bpy:
             continue
         lines = src.split("\n")
-        # 基准只认**模块级**自举（行首无缩进）——函数体里的 sys.path.insert 帮不到模块级 import，
+        # 基准只认**模块级**自举——函数体里的 sys.path.insert 帮不到模块级 import，
         # 拿它当基准会把正确的文件判红（2026-12-12 实测：rig_stub.py 模块级第 31 行自举、
         # 函数内第 103 行又插一次，旧逻辑取 103 → 第 32 行的 import 被误判「早于自举」）。
-        def _top(i_l):
-            # 模块级 = 顶格，或顶格 `if …:` 的一层缩进（`if HERE not in sys.path:` 是主流写法）
-            return (len(i_l[1]) - len(i_l[1].lstrip())) <= 4
+        # 2026-12-19：改 AST 识别，兼容 `import sys as _rc_sys` / `from sys import path`
+        # 这类别名写法（export_assert.py 顶部自举写成 `_rc_sys.path.insert`，旧全文
+        # 字符串找 "sys.path.insert" 漏掉首处、误取第 119 行的脚本目录插入 → 假红）。
+        sys_mods, path_mods = {"sys"}, set()
+        for n in body:
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    if a.name == "sys":
+                        sys_mods.add(a.asname or "sys")
+            elif isinstance(n, ast.ImportFrom) and (n.module or "") == "sys":
+                for a in n.names:
+                    if a.name == "path":
+                        path_mods.add(a.asname or "path")
 
-        # 基准 = **第一处模块级自举**，不要求带 dirname：pose_canonical 先 `insert(0, HERE)`
-        # 再 `insert(0, dirname(HERE))`，旧逻辑偏好 dirname 那条（第 38 行），把第 37 行正确的 import 判红。
-        boot = next((i + 1 for i, l in enumerate(lines)
-                     if _top((i, l)) and "sys.path.insert" in l), None)
-        if boot is None:      # 退路：任意缩进处（脚本风格不统一时仍能给出读数）
-            boot = next((i + 1 for i, l in enumerate(lines) if "sys.path.insert" in l), None)
+        def _module_stmts(stmts):
+            for st in stmts:
+                if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                yield st
+                for field in ("body", "orelse", "finalbody"):
+                    sub = getattr(st, field, None)
+                    if isinstance(sub, list) and not isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        yield from _module_stmts(sub)
+
+        def _is_boot_call(node):
+            if not isinstance(node, ast.Call):
+                return False
+            fn = node.func
+            if not (isinstance(fn, ast.Attribute) and fn.attr in ("insert", "append")):
+                return False
+            obj = fn.value
+            if isinstance(obj, ast.Attribute) and obj.attr == "path":
+                root = obj.value
+                return isinstance(root, ast.Name) and root.id in sys_mods
+            return isinstance(obj, ast.Name) and obj.id in path_mods
+
+        boot = None
+        for st in _module_stmts(body):
+            for node in ast.walk(st):
+                if _is_boot_call(node) and (boot is None or node.lineno < boot):
+                    boot = node.lineno
+        if boot is None:
+            # 退路：罕见的 getattr(sys, "path") 等写法仍按文本找（旧口径兜底）
+            def _top(i_l):
+                return (len(i_l[1]) - len(i_l[1].lstrip())) <= 4
+            boot = next((i + 1 for i, l in enumerate(lines)
+                         if _top((i, l)) and "sys.path.insert" in l), None)
+            if boot is None:
+                boot = next((i + 1 for i, l in enumerate(lines) if "sys.path.insert" in l), None)
         for node in body:
             mods = set()
             if isinstance(node, ast.Import):
