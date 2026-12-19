@@ -290,6 +290,35 @@ def test_tangent_normal_cross_island_boundary_no_bleed():
     check("跨岛边界核心区无邻居法线污染", True)
 
 
+def test_bake_by_faces_diag_face_bary_src_xy():
+    """bake_by_faces(return_diag=True) 必须记录每像素 face_id / 重心 / 源 UV 采样点。"""
+    src_uv = np.array([[[0.02, 0.02], [0.44, 0.02], [0.02, 0.44]],
+                       [[0.56, 0.02], [0.98, 0.02], [0.56, 0.44]]], float)
+    dst_uv = src_uv.copy()
+    img = np.zeros((64, 64, 3), np.float32)
+    img[:, :32] = np.array([1.0, 0.0, 0.0], np.float32)
+    img[:, 32:] = np.array([0.0, 0.0, 1.0], np.float32)
+    out, mask, diag = C.bake_by_faces(src_uv, dst_uv, img, 64, pad_iters=4, return_diag=True)
+    fid = diag['face_id']; bary = diag['bary']; sxy = diag['src_xy']; core = diag['core']
+    assert fid.shape == (64, 64) and bary.shape == (64, 64, 3) and sxy.shape == (64, 64, 2)
+    for ti in (0, 1):
+        pm = core & (fid == ti)
+        assert pm.sum() > 100, (ti, int(pm.sum()))
+        # 重心坐标非负且和为 1
+        b = bary[pm]; assert np.all(b >= -1e-5) and np.allclose(b.sum(axis=1), 1.0, atol=1e-4)
+        # 源采样点应落在对应源三角内（凸包内）且与目标 UV 重心一致
+        tri = src_uv[ti]
+        xy = sxy[pm]
+        exp = b @ tri
+        assert np.allclose(xy, exp, atol=1e-4), (ti, float(np.abs(xy - exp).max()))
+        # 岛内核心像素的 owner 应为该岛 chart
+        assert set(np.unique(diag['owner'][pm]).tolist()) == {int(diag['owner'][pm][0])}
+    # padding 像素不应伪造 face_id / bary
+    pad = ~core & mask
+    assert int((fid[pad] >= 0).sum()) == 0 and float(np.abs(bary[pad]).max()) == 0.0
+    check("bake_by_faces 诊断字段 face_id/bary/src_xy", True)
+
+
 for fn in list(globals().values()):
     if callable(fn) and getattr(fn, "__name__", "").startswith("test_"):
         fn()

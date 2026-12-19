@@ -211,7 +211,11 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend
     mask = np.zeros((res, res), bool)
     chart = chart_ids_of_faces(dst_uv)
     owner = np.full((res, res), -1, np.int64)
-    for t_src, t_dst, cid in zip(src_uv, dst_uv, chart):
+    if return_diag:
+        face_id = np.full((res, res), -1, np.int32)
+        bary = np.zeros((res, res, 3), np.float32)
+        src_xy = np.zeros((res, res, 2), np.float32)
+    for ti, (t_src, t_dst, cid) in enumerate(zip(src_uv, dst_uv, chart)):
         raster = _rasterize_uv_tri(t_dst, res)
         if raster is None:
             continue
@@ -221,6 +225,10 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend
         out[gy[inside], gx[inside]] = col[inside]
         mask[gy[inside], gx[inside]] = True
         owner[gy[inside], gx[inside]] = cid
+        if return_diag:
+            face_id[gy[inside], gx[inside]] = ti
+            bary[gy[inside], gx[inside]] = np.stack([l0[inside], l1[inside], l2[inside]], axis=-1)
+            src_xy[gy[inside], gx[inside]] = np.stack([sx[inside], sy[inside]], axis=-1)
 
     core = mask.copy()          # 真实上色面（不含 padding）：边界判定必须只用它
     ax, ay = max(int(aniso[0]), 1), max(int(aniso[1]), 1)
@@ -242,7 +250,8 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend
         out[use] = (1 - wv) * out[use] + wv * alt[use]
         diag.update({"dist": dist, "alt": alt, "found": found, "blend_px": blend})
     if return_diag:
-        diag.update({"owner": owner, "mask": mask, "core": core})
+        diag.update({"owner": owner, "mask": mask, "core": core,
+                     "face_id": face_id, "bary": bary, "src_xy": src_xy})
         return out, mask, diag
     return out, mask
 

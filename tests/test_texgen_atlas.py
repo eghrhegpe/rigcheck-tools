@@ -153,10 +153,44 @@ def test_plan_quality_min_res_hard_constraint_and_validation():
     print("OK plan_quality_min_res_hard_constraint_and_validation", by["face"]["res"], p["used_texels"])
 
 
+def test_plan_importance_visibility_optional_inputs():
+    parts = [
+        {"name": "a", "kind": "other", "area3": 20.0},
+        {"name": "b", "kind": "other", "area3": 20.0},
+        {"name": "c", "kind": "other", "area3": 20.0},
+        {"name": "d", "kind": "other", "area3": 20.0},
+        {"name": "closeup", "kind": "other", "area3": 1.0},
+    ]
+    base = A.plan_atlas_groups(parts, budget_res=2048, min_res=512)
+    b0 = {g["name"]: g["res"] for g in base["groups"]}
+    assert b0["closeup"] == 512 and base["importance_weighted"] is False, base
+    imp = A.plan_atlas_groups(parts, budget_res=2048, min_res=512,
+                              importance={"closeup": 4.0}, visibility={"closeup": 8.0})
+    bi = {g["name"]: g["res"] for g in imp["groups"]}
+    assert bi["closeup"] == 1024 and imp["used_texels"] == base["used_texels"], (b0, bi)
+    assert imp["importance_weighted"] is True and imp["importance_by_name"]["closeup"] == 4.0, imp
+    assert imp["visibility_by_name"]["closeup"] == 8.0 and "importance" in imp["objective"], imp
+    # 内联字段
+    p2 = [dict(x) for x in parts]
+    p2[4]["importance"] = 4.0; p2[4]["visibility"] = 8.0
+    inline = A.plan_atlas_groups(p2, budget_res=2048, min_res=512)
+    assert {g["name"]: g["res"] for g in inline["groups"]} == bi, inline
+    # 非法值/未知部件拒绝
+    for kw in ({"importance": {"closeup": 0.0}}, {"visibility": {"closeup": -2.0}},
+               {"importance": {"missing": 2.0}}):
+        try:
+            A.plan_atlas_groups(parts, budget_res=2048, **kw)
+            raise AssertionError("should reject %r" % (kw,))
+        except ValueError:
+            pass
+    print("OK plan_importance_visibility_optional_inputs", b0, "->", bi)
+
+
 CASES = [test_simulate_budget_user_example, test_plan_atlas_groups_respects_budget_and_priorities,
          test_plan_rejects_impossible_budget, test_infer_kind_chinese_english,
          test_cli_simulate_and_parts, test_plan_quality_weights_flip_choice_under_same_budget,
-         test_plan_quality_min_res_hard_constraint_and_validation]
+         test_plan_quality_min_res_hard_constraint_and_validation,
+         test_plan_importance_visibility_optional_inputs]
 
 if __name__ == "__main__":
     for c in CASES:
