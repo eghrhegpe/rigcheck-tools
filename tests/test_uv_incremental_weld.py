@@ -67,7 +67,9 @@ class TestIncrementalWeld(unittest.TestCase):
         # 切缝在当前共享 VT 下真正消失：共享端点坐标严格一致
         self.assertAlmostEqual(float(np.linalg.norm(r["VT"][1] - r["VT"][4])), 0.0, places=12)
         self.assertAlmostEqual(float(np.linalg.norm(r["VT"][2] - r["VT"][7])), 0.0, places=12)
-        # 缝长在合并后索引口径下为 0
+        # 3D 切口长度口径：共边 (1,2) 长 1 单位 = 1000mm；与 UV 间距区分
+        self.assertAlmostEqual(W.seam_cut_length_mm(V, [(1, 2)]), 1000.0, places=6)
+        self.assertAlmostEqual(W.seam_uv_gap(VT, pairs), 1.0, places=12)
         self.assertEqual(r["FT"][1][0], 1)
         self.assertEqual(r["FT"][1][3], 2)
         # 畸变受控（合成样例局部边拉伸 < 15%）
@@ -104,6 +106,41 @@ class TestIncrementalWeld(unittest.TestCase):
         self.assertFalse(r["report"]["final_legal"])
         np.testing.assert_allclose(r["VT"], VT2)
         self.assertEqual(r["FT"], FT2)
+
+
+    def test_rigid_prealign_closes_island_gap_without_distortion(self):
+        # 两个 4x3 网格沿 x=half 共边切开，UV 被布局拉开 2 格；单靠局部拉会拉坏面，
+        # 刚体平移预对齐应把间隙收掉且保持形状（畸变 ≈ 1）。
+        nx, ny, half, gap = 8, 3, 4, 2.0
+        V = np.array([[i, j, 0.0] for j in range(ny + 1) for i in range(nx + 1)], float)
+        vid = lambda i, j: j * (nx + 1) + i
+        VT = []; lvt = {}; rvt = {}
+        for i in range(half + 1):
+            for j in range(ny + 1):
+                lvt[(i, j)] = len(VT); VT.append([i, j])
+        for i in range(half, nx + 1):
+            for j in range(ny + 1):
+                rvt[(i, j)] = len(VT); VT.append([i + half + gap, j])
+        VT = np.array(VT, float)
+        F = []; FT = []
+        def quad(f, t):
+            F.extend([[f[0], f[1], f[2]], [f[0], f[2], f[3]]])
+            FT.extend([[t[0], t[1], t[2]], [t[0], t[2], t[3]]])
+        for i in range(half):
+            for j in range(ny):
+                quad([vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)],
+                     [lvt[(i, j)], lvt[(i + 1, j)], lvt[(i + 1, j + 1)], lvt[(i, j + 1)]])
+        for i in range(half, nx):
+            for j in range(ny):
+                quad([vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)],
+                     [rvt[(i, j)], rvt[(i + 1, j)], rvt[(i + 1, j + 1)], rvt[(i, j + 1)]])
+        cut = [(vid(half, j), vid(half, j + 1)) for j in range(ny)]
+        pairs = W.resolve_corner_pairs(F, FT, cut)
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        self.assertGreater(r["report"]["rigid_prealign"]["accepted_alpha"], 0.0)
+        self.assertLess(r["report"]["final_distortion"]["max"], 1.01)
+        self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
 
     def test_region_rings_grow_with_distance(self):
         V, VT, F, FT = two_quads(gap=0.5)
