@@ -156,7 +156,39 @@ def t_micro_triangle_shallow_overlap_not_culled_by_sat_eps():
     print('OK micro_triangle_shallow_overlap_not_culled_by_sat_eps', ar)
 
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps]
+def t_find_overlaps_matches_bruteforce_tri_positive_overlap():
+    # find_overlaps 预计算 SAT 的快速路径必须与逐个 tri_positive_overlap 全对扫描同集合同面积
+    rng = np.random.default_rng(7)
+    tris = []
+    for k in range(24):
+        c = rng.random(2) * 0.9
+        r = rng.uniform(0.02, 0.25, size=(3, 2))
+        pts = c + r * rng.uniform(-1, 1, size=(3, 2))
+        tris.append(dict(face=k, pts=pts))
+    # 再塞一个微米级浅重叠对（0.1×tol 量级）与一个负绕序三角
+    s = 1e-6
+    A = np.array([[0.0, 0.0], [s, 0.0], [0.0, s]], float)
+    B = A + np.array([1e-7, 0.0])
+    tris.append(dict(face=24, pts=A)); tris.append(dict(face=25, pts=B))
+    tris.append(dict(face=26, pts=np.array([[0.5, 0.5], [0.6, 0.5], [0.5, 0.7]], float)[::-1]))
+    area_tol = 1e-18
+    pairs, ssum, byface = inj.find_overlaps(tris, area_tol=area_tol, eps=1e-12, max_pairs=100000)
+    fast = {(min(a, b), max(a, b)): ar for a, b, ar in pairs}
+    brute = {}
+    for i in range(len(tris)):
+        for j in range(i + 1, len(tris)):
+            ok, ar = inj.tri_positive_overlap(tris[i]['pts'], tris[j]['pts'], area_tol=area_tol, eps=1e-12)
+            if ok:
+                brute[(i, j)] = ar
+    assert set(fast) == set(brute), (sorted(set(fast) ^ set(brute)))
+    for k in brute:
+        assert abs(fast[k] - brute[k]) <= 1e-18 + 1e-9 * brute[k], (k, fast[k], brute[k])
+    assert abs(ssum - sum(brute.values())) <= 1e-15
+    assert sum(byface.values()) == 2 * len(brute)
+    print('OK find_overlaps_matches_bruteforce_tri_positive_overlap', len(fast))
+
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

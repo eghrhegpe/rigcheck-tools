@@ -126,13 +126,47 @@ def _aabb(pts):
             float(pts[:, 1].min()), float(pts[:, 1].max()))
 
 
+def _sat_axes(flat):
+    """预计算三角 3 条边法向（归一化）与自身在该法向的投影区间，供 find_overlaps 内联 SAT 快速判离。
+    轴元组 (nx, ny, px, py, lo, hi)：投影相对边起点 p=(px,py)，与 _sat_separated 同口径。"""
+    x0, y0, x1, y1, x2, y2 = flat
+    out = []
+    for e in range(3):
+        if e == 0:
+            px, py, qx, qy = x0, y0, x1, y1
+        elif e == 1:
+            px, py, qx, qy = x1, y1, x2, y2
+        else:
+            px, py, qx, qy = x2, y2, x0, y0
+        ex = qx - px; ey = qy - py
+        nx, ny = ey, -ex
+        ln = (nx * nx + ny * ny) ** 0.5
+        if ln == 0.0:
+            continue
+        nx /= ln; ny /= ln
+        s0 = nx * (x0 - px) + ny * (y0 - py)
+        s1 = nx * (x1 - px) + ny * (y1 - py)
+        s2 = nx * (x2 - px) + ny * (y2 - py)
+        if s0 < s1:
+            lo, hi = s0, s1
+        else:
+            lo, hi = s1, s0
+        if s2 < lo:
+            lo = s2
+        elif s2 > hi:
+            hi = s2
+        out.append((nx, ny, px, py, lo, hi))
+    return out
+
+
 def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
 
-    性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s：
+    性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
       · 循环内不再每对调 tri_positive_overlap（每次重算 area2/np.asarray），预取 pts/area2/flat 复用；
       · 去掉内层循环每对调 len(pairs) 的 11M 次开销，改用计数到 max_pairs 才 break；
-      · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）。
+      · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）；
+      · SAT 轴法向与自投影区间预计算（_sat_axes），内层单次判离手写展开，不再每对建投影 list / 调 max/min。
     返回对的顺序与旧实现一致（i 按 x0 序，j 按 active 插入序）。
     """
     n = len(tris)
@@ -142,13 +176,12 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     pts_l = [t['pts'] for t in tris]
     faces_l = [int(t['face']) for t in tris]
     boxes = [_aabb(p) for p in pts_l]
+    flat_l = [(float(p[0, 0]), float(p[0, 1]),
+               float(p[1, 0]), float(p[1, 1]),
+               float(p[2, 0]), float(p[2, 1])) for p in pts_l]
     area2 = [float(_tri_area2(p)) for p in pts_l]
     eligible = [0.5 * abs(a2) > area_tol for a2 in area2]
-    flat_l = []
-    for p in pts_l:
-        flat_l.append((float(p[0, 0]), float(p[0, 1]),
-                       float(p[1, 0]), float(p[1, 1]),
-                       float(p[2, 0]), float(p[2, 1])))
+    sat_l = [_sat_axes(f) if eligible[i] else None for i, f in enumerate(flat_l)]
     order = sorted([i for i in range(n) if eligible[i]],
                    key=lambda i: (boxes[i][0], boxes[i][2], i))
     active = []
@@ -158,15 +191,49 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     npairs = 0
     for i in order:
         x0, x1, y0, y1 = boxes[i]
+        fi = flat_l[i]; sat_i = sat_l[i]
+        ix0, iy0, ix1, iy1, ix2, iy2 = fi
         # drop boxes with maxx < x0 - eps
         active = [j for j in active if boxes[j][1] >= x0 - eps]
         for j in active:
             bx0, bx1, by0, by1 = boxes[j]
             if bx1 < x0 - eps or x1 < bx0 - eps or by1 < y0 - eps or y1 < by0 - eps:
                 continue
-            if _sat_separated(pts_l[j], pts_l[i], eps=eps):
+            # SAT：先 j 的 3 条轴（i 的 3 点投影 vs j 自投影区间），再 i 的 3 条轴
+            separated = False
+            for nx, ny, px, py, lo_j, hi_j in sat_l[j]:
+                s0 = nx * (ix0 - px) + ny * (iy0 - py)
+                s1 = nx * (ix1 - px) + ny * (iy1 - py)
+                s2 = nx * (ix2 - px) + ny * (iy2 - py)
+                lo = s0 if s0 < s1 else s1
+                hi = s1 if s0 < s1 else s0
+                if s2 < lo:
+                    lo = s2
+                elif s2 > hi:
+                    hi = s2
+                if hi_j <= lo + eps or hi <= lo_j + eps:
+                    separated = True
+                    break
+            if separated:
                 continue
-            ar = float(clip_area(flat_l[j], flat_l[i]))
+            fj = flat_l[j]
+            jx0, jy0, jx1, jy1, jx2, jy2 = fj
+            for nx, ny, px, py, lo_i, hi_i in sat_i:
+                s0 = nx * (jx0 - px) + ny * (jy0 - py)
+                s1 = nx * (jx1 - px) + ny * (jy1 - py)
+                s2 = nx * (jx2 - px) + ny * (jy2 - py)
+                lo = s0 if s0 < s1 else s1
+                hi = s1 if s0 < s1 else s0
+                if s2 < lo:
+                    lo = s2
+                elif s2 > hi:
+                    hi = s2
+                if hi_i <= lo + eps or hi <= lo_i + eps:
+                    separated = True
+                    break
+            if separated:
+                continue
+            ar = float(clip_area(fj, fi))
             if ar <= area_tol:
                 continue
             pairs.append((j, i, ar))
@@ -178,6 +245,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
                 break
         active.append(i)
     return pairs, pair_area_sum, byface
+
 
 
 
