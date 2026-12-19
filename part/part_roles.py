@@ -1,12 +1,17 @@
 # -*- coding: utf-8 -*-
 """part_roles.py — 「件角色」单一真源：把 名称前缀表 换成 角色 → 骨族表达式
 
-设计问题（ADR §十八）：现在有三张各自为政的件名表
+设计问题（ADR §十八）：曾经有三张各自为政的件名表
   1. `weight_rebind._ZONE_BONES`  件名 → 骨白名单（决定权重）
   2. `pose_sweep.klass`           件名 → skin/hair/cloth（决定闸门阈值）
   3. G6t 只取 cloth 类            按 2 的结果过滤
 三张表各自靠 `startswith`，历史资产（kimono_*/obi_*/body）每加一件就得补一条；
 同一件在 1 和 2 里可能被判成不同东西（小春 `body` 在 1 是 body 白名单、在 2 是 cloth）。
+
+2026-12-19 收口：role 名、role→类、stem→role 三张词表下沉到 `core/part_vocab.py`，
+`core/partclass.py`（闸门分类）与本模块（角色与白名单）都从它取，
+`klass_for()` 转发到 `core.partclass.classify_role`——分类与白名单由同一 role 驱动。
+本模块只留**绑定侧语义**：role → 骨族表达式（`_ROLE_FAMILIES`）与几何判定。
 
 本模块只用两种输入：
   - 几何特征（part_features.py 导出的 bbox / zspan / xspan / crosses_mid / verts）
@@ -22,6 +27,12 @@
 纯函数，无 bpy。
 """
 from __future__ import annotations
+
+import os as _os
+import sys as _sys
+
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from core import part_vocab as _vocab  # noqa: E402  （件语义词表：role 名 / role→类 / stem→role）
 
 # 名称只当「提示」，命中后仍要过几何校验；没命中就走几何
 _NAME_HINTS = (
@@ -453,43 +464,32 @@ def suggest_names(features, zones=None) -> dict:
 
 
 def klass_for(role: str) -> str:
-    if role in ("skin_shell", "skin_arm", "skin_leg", "skin_head"):
-        return "skin"
-    if role == "hair":
-        return "hair"
-    if role in CLOTH_ROLES or role == "shoe":
-        return "cloth"
-    return "unknown"
+    """role → 形变桶（skin/hair/cloth/control）。
+
+    类表在 core/part_vocab.py（闸门分类 core/partclass.py 用的是同一张），
+    这里只做转发：分类与白名单由同一 role 驱动（ADR §十八）。
+    """
+    from core import partclass as _pc
+
+    return _pc.classify_role(role)
 
 
 # ── 件名 stem 规范表（拆分侧件名 ↔ role）────────────────────────────────────
 # 拆分工具（part_split.py）发出的件名 stem、权重白名单（weight_rebind._ZONE_BONES）
-# 的键、以及本仓的 zone 名，统一在这张表里对到 role。
+# 的键、以及本仓的 zone 名，统一在 core/part_vocab.py 的 STEM_TO_ROLE 里对到 role。
 # 与 _NAME_HINTS 是两套视角：那张按「前缀」判角色，这张按「stem 精确名」判；
 # 两者必须一致（测试钉住），否则改名后权重白名单与角色推断会各说各话。
-_STEM_TO_ROLE = {
-    "hair": "hair", "hair_long": "hair", "hair_cap": "hair",
-    "head": "skin_head", "eye": "skin_head",
-    "cloth_top": "cloth_upper", "coat": "cloth_coat",
-    "cloth_long": "cloth_skirt", "skirt": "cloth_skirt",
-    "body": "skin_shell", "hip": "skin_shell", "neck_body": "skin_shell",
-    "arm": "skin_arm", "hand": "skin_arm",
-    "leg": "skin_leg", "foot": "skin_leg", "shoe": "shoe",
-    "other": "",
-}
+_STEM_TO_ROLE = _vocab.STEM_TO_ROLE
 
 
 def stem_of(name: str) -> str:
-    """件名 → stem（去掉侧别与序号）：`hair_long_R_01` → `hair_long`，`cloth_top_03` → `cloth_top`。"""
-    parts = name.split("_")
-    while parts and (parts[-1].isdigit() or parts[-1] in ("L", "R", "M")):
-        parts.pop()
-    return "_".join(parts)
+    """件名 → stem（去掉侧别与序号）。"""
+    return _vocab.stem_of(name)
 
 
 def stem_role(stem: str) -> str:
     """stem → role 名；不在规范表里返回空串（判不出）。"""
-    return _STEM_TO_ROLE.get(stem, "")
+    return _vocab.role_of_stem(stem)
 
 
 def check_names(names) -> list:

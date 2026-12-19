@@ -79,7 +79,10 @@ check("lid_L → skin_head", role("unicorn:lid_L") == "skin_head", role("unicorn
 check("skin_shell → skin", pr.klass_for("skin_shell") == "skin")
 check("hair → hair", pr.klass_for("hair") == "hair")
 check("cloth_coat → cloth", pr.klass_for("cloth_coat") == "cloth")
-check("unknown → unknown（不许兜底成 cloth）", pr.klass_for("unknown") == "unknown")
+check("unknown → cloth（与旧名表兜底一致，按类取阈值要有定义）",
+      pr.klass_for("unknown") == "cloth")
+check("control → control（控点单独成桶，不稀释 cloth 桶）",
+      pr.klass_for("control") == "control")
 
 # 3) 角色 → 骨集合（族表达式，不按件名写死）
 z = pr.zone_for("cloth_upper", "L", BONES)
@@ -329,6 +332,74 @@ for stem, role in pr._STEM_TO_ROLE.items():
 check("文档 stem 表 = 代码 stem 规范表", not sb, "；".join(sb))
 check("文档 stem 表没有多余行", set(doc_stems) == set(pr._STEM_TO_ROLE),
       str(sorted(set(doc_stems) ^ set(pr._STEM_TO_ROLE))))
+
+# 14) 词表下沉后的一致性：core/part_vocab 与 part_roles、part_map、partclass 对得上
+from core import part_vocab as vocab  # noqa: E402
+from core import partclass as pc  # noqa: E402
+
+check("词表 role 集合 = 骨族表键集", set(vocab.ROLES) == set(pr._ROLE_FAMILIES),
+      str(sorted(set(vocab.ROLES) ^ set(pr._ROLE_FAMILIES))))
+check("part_map.ALLOWED_ROLES = 词表 role 集合",
+      set(pm.ALLOWED_ROLES) == set(vocab.ROLES),
+      str(sorted(set(pm.ALLOWED_ROLES) ^ set(vocab.ROLES))))
+check("class 表的 role 全在词表内",
+      all(r in vocab.ROLES for r in vocab.ROLE_CLASS),
+      str([r for r in vocab.ROLE_CLASS if r not in vocab.ROLES]))
+check("role 集合 = 骨族表键集（双写检查）", set(vocab.ROLES) == set(vocab.ROLE_CLASS),
+      str(sorted(set(vocab.ROLES) ^ set(vocab.ROLE_CLASS))))
+# 每个 role 的 class 都能从 klass_for 走到
+check("klass_for 与 class 表一致",
+      all(pr.klass_for(r) == vocab.ROLE_CLASS[r] for r in vocab.ROLES),
+      str([r for r in vocab.ROLES if pr.klass_for(r) != vocab.ROLE_CLASS[r]]))
+
+# 15) 闸门分类：规范词表优先，旧名表覆盖层兜底
+check("分类：hair_long_R_01 → hair", pc.classify("hair_long_R_01") == "hair")
+check("分类：body_01 → skin", pc.classify("body_01") == "skin")
+check("分类：cloth_top_03 → cloth", pc.classify("cloth_top_03") == "cloth")
+check("分类：hip_01 → skin（旧名表会当 cloth）",
+      pc.classify("hip_01") == "skin" and pc.classify_legacy("hip_01") == "cloth")
+check("分类：hair_01 → hair（旧名表会当 cloth）",
+      pc.classify("hair_01") == "hair" and pc.classify_legacy("hair_01") == "cloth")
+check("覆盖层：face_L_01 → skin", pc.classify("face_L_01") == "skin")
+check("覆盖层：lash_L_02 → skin", pc.classify("lash_L_02") == "skin")
+check("覆盖层：WGT-RIG-HEAD → control", pc.classify("WGT-RIG-HEAD") == "control")
+check("覆盖层：不可名件落 cloth", pc.classify("mystery_01") == "cloth")
+# 规范 stem 上的新旧口径差异 = 已知修正集，多一处少一处都判红（漂移检测）
+KNOWN_FIXES = {
+    "hair_01": ("hair", "cloth"),      # 旧名表没有裸 hair 前缀 → 当成 cloth
+    "hip_01": ("skin", "cloth"),       # 旧名表没有 hip → 胯部当布料
+    "neck_body_01": ("skin", "cloth"),  # 同上
+}
+drift_names = [s + "_01" for s in vocab.STEM_TO_ROLE if s != "other"]
+got = {d["name"]: (d["new"], d["old"]) for d in pc.diff(drift_names)}
+check("规范 stem 的口径差异 = 已知修正集", got == KNOWN_FIXES,
+      "多 %s / 少 %s" % (sorted(set(got) - set(KNOWN_FIXES)),
+                        sorted(set(KNOWN_FIXES) - set(got))))
+check("已知修正集的方向对（新＝规范表，旧＝旧名表兜底）",
+      all(v[0] == pc.classify_role(vocab.role_of_stem(vocab.stem_of(k))) for k, v in got.items()),
+      str(got))
+
+# 16) 文档 class 表 = 代码 class 表
+csec = text.split("### role → 形变桶", 1)[1].split("\n### ", 1)[0]
+doc_class = {}
+for line in csec.splitlines():
+    if not line.startswith("|"):
+        continue
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) < 2:
+        continue
+    roles = re.findall(r"`([a-z_]+)`", cells[0])
+    mcls = re.search(r"`([a-z]+)`", cells[1])
+    if roles and mcls:
+        for r in roles:
+            doc_class[r] = mcls.group(1)
+cbad = []
+for role, cls in vocab.ROLE_CLASS.items():
+    if doc_class.get(role) != cls:
+        cbad.append("%s：文档 %s，代码 %s" % (role, doc_class.get(role), cls))
+check("文档 class 表 = 代码 class 表", not cbad, "；".join(cbad))
+check("文档 class 表没有多余行", set(doc_class) == set(vocab.ROLE_CLASS),
+      str(sorted(set(doc_class) ^ set(vocab.ROLE_CLASS))))
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))
