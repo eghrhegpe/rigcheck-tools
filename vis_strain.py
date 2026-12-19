@@ -5,6 +5,7 @@ import bpy, sys, json, numpy as np
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh  # noqa: E402
+from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 a=_argv()
 SRC,MODE,TAG=a[0],a[1],a[2]
 bpy.ops.wm.open_mainfile(filepath=SRC)
@@ -65,9 +66,8 @@ fsh=W[np.ix_(np.where(hem)[0],fidx)].sum(1)
 print("SENTINEL 裤脚 foot>0.2 = %d/%d  （mean %.3f）"%(int((fsh>0.2).sum()),hem.sum(),fsh.mean()))
 print("SELFTEST 权重和 min/max %.4f/%.4f  kmax %d"%(W.sum(1).min(),W.sum(1).max(),int((W>0).sum(1).max())))
 e=np.array([list(x.vertices) for x in ob.data.edges])
-for pb in arm.pose.bones: pb.matrix_basis=Matrix.Identity(4)
-for n in ("thigh_parent.L","thigh_parent.R"):
-    if arm.pose.bones.get(n): arm.pose.bones[n]["IK_FK"]=0.0
+zero_thigh_parent_ik_fk(arm)
+reset_pose_basis(arm)
 def snap():
     return vert_array(ob)   # 唯一实现：core/eval.py
 R=snap(); l0=np.linalg.norm(R[e[:,0]]-R[e[:,1]],axis=1)*1000; ok=l0>=2.5

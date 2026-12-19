@@ -6,6 +6,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 # 全网格撕裂扫描：不设 band、不设门槛，直接用抬脚 40mm 的形变找最差边
 # 目的：暴露探针口径（DEF-shin.{side}+DEF-foot.{side}>0.5）看不到的硬切阶梯
 import bpy, sys, json, numpy as np
@@ -19,10 +20,8 @@ gi = {n: i for i, n in enumerate(names)}
 W = np.zeros((len(ob.data.vertices), len(names)))
 for i, v in enumerate(ob.data.vertices):
     for g in v.groups: W[i, g.group] = g.weight
-for n in ("thigh_parent.L", "thigh_parent.R"):
-    if arm.pose.bones.get(n): arm.pose.bones[n]["IK_FK"] = 0.0
-for pb in arm.pose.bones: pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+zero_thigh_parent_ik_fk(arm)
+reset_pose_basis(arm)
 
 def snap(m):
 

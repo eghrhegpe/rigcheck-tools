@@ -15,7 +15,8 @@ from core import cli
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.scene_boot import show_all_objects  # noqa: E402
+from core.scene_boot import pick_largest_armature, show_all_objects  # noqa: E402
+from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 
 import json
 import sys
@@ -23,7 +24,6 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Matrix
-from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]
@@ -45,12 +45,8 @@ if "--nostretch" in argv:                     # 关 STRETCH_TO：区分「权重
             for c in pb.constraints:
                 if c.type == "STRETCH_TO" and not c.mute:
                     c.mute = True
-for n in ("thigh_parent.L", "thigh_parent.R"):
-    if arm.pose.bones.get(n):
-        arm.pose.bones[n]["IK_FK"] = 0.0
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+zero_thigh_parent_ik_fk(arm)
+reset_pose_basis(arm)
 
 dg = bpy.context.evaluated_depsgraph_get()
 

@@ -233,7 +233,44 @@ def test_no_inline_unhide_all_loop():
     assert not bad, "全场景取消隐藏内联未收敛: %r" % bad[:8]
 
 
-CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair), ("最大骨架/网格选择守卫", test_no_inline_largest_selection), ("全场景取消隐藏守卫", test_no_inline_unhide_all_loop)]
+def _is_zero_thigh_ik_loop(node):
+    """内联清零 thigh_parent.L/R 的 IK_FK（不带属性存在性检查）的循环。"""
+    import ast
+    if not isinstance(node, ast.For):
+        return False
+    it = ast.unparse(node.iter)
+    if "thigh_parent.L" not in it or "thigh_parent.R" not in it:
+        return False
+    src = "; ".join(ast.unparse(x) for x in node.body)
+    if '"IK_FK" in' in src or "'IK_FK' in" in src:
+        return False
+    return "IK_FK" in src and ("= 0.0" in src or "= 0" in src)
+
+
+def test_no_inline_zero_thigh_ik_loop():
+    """原语守卫：thigh_parent 的 IK_FK 清零只走 core.foot_pose.zero_thigh_parent_ik_fk。"""
+    import ast, warnings
+    assert _is_zero_thigh_ik_loop(ast.parse('for n in ("thigh_parent.L", "thigh_parent.R"):\n if arm.pose.bones.get(n):\n  arm.pose.bones[n]["IK_FK"] = 0.0\n').body[0])
+    bad = []
+    for path in sorted(HERE.rglob("*.py")):
+        rel = path.relative_to(HERE).as_posix()
+        if rel in ("core/foot_pose.py", "tests/test_scene_boot_shared.py") or path.name.startswith("probe"):
+            continue
+        if set(rel.split("/")[:-1]) & SKIP_DIRS:
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if _is_zero_thigh_ik_loop(node):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, "thigh_parent IK_FK 清零内联未收敛: %r" % bad[:8]
+
+
+CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair), ("最大骨架/网格选择守卫", test_no_inline_largest_selection), ("全场景取消隐藏守卫", test_no_inline_unhide_all_loop), ("thigh IK_FK 清零守卫", test_no_inline_zero_thigh_ik_loop)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

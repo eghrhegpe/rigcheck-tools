@@ -2,6 +2,7 @@
 """权重探针族共用场景启动：打开 blend、取主臂/候选网格、可选复位姿态。"""
 from __future__ import annotations
 from .scene_boot import pick_largest_armature, show_all_objects  # 唯一实现：core/scene_boot.py
+from .foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 
 
 def open_weight_scene(src, reset_pose=False):
@@ -16,13 +17,8 @@ def open_weight_scene(src, reset_pose=False):
           and (o.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers))]
     show_all_objects()
     if reset_pose:
-        from mathutils import Matrix
-        for n in ("thigh_parent.L", "thigh_parent.R"):
-            if arm.pose.bones.get(n):
-                arm.pose.bones[n]["IK_FK"] = 0.0
-        for pb in arm.pose.bones:
-            pb.matrix_basis = Matrix.Identity(4)
-        bpy.context.view_layer.update()
+        zero_thigh_parent_ik_fk(arm)
+        reset_pose_basis(arm)
     return arm, ms
 
 
