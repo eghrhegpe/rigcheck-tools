@@ -1,5 +1,6 @@
 """字体缺失、显式字体无效和系统字体可用时的拼图入口回归。"""
 import contextlib
+import errno
 import io
 import json
 import os
@@ -17,6 +18,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import make_pen_sheet as pen  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 import proc_io  # noqa: E402
+
+
+def _symlink_for_test(test, link, target, *, target_is_directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as exc:
+        # 文件系统不支持或执行账户无权限，属于环境能力；夹具路径/IO 损坏仍须报错。
+        if exc.errno in {errno.EACCES, errno.EPERM, errno.ENOSYS, errno.ENOTSUP} or \
+                getattr(exc, "winerror", None) == 1314:
+            test.skipTest(f"环境无符号链接创建能力或权限：{exc}")
+        raise
 
 
 class PenSheetFonts(unittest.TestCase):
@@ -221,15 +233,24 @@ class PenSheetFonts(unittest.TestCase):
             c = assert_ready((0, 128, 0))
             self.assertNotEqual(a, c)
 
+    def test_symlink_skip_only_for_environment_capability_errors(self):
+        for code in (errno.EPERM, errno.ENOTSUP):
+            with self.subTest(code=code), self.assertRaisesRegex(unittest.SkipTest, "环境无符号链接"):
+                _symlink_for_test(self, Mock(symlink_to=Mock(side_effect=OSError(code, "fixture"))),
+                                  self.root)
+        for code in (errno.ENOENT, errno.EEXIST, errno.EIO):
+            with self.subTest(code=code):
+                with self.assertRaises(OSError) as caught:
+                    _symlink_for_test(self, Mock(symlink_to=Mock(side_effect=OSError(code, "fixture"))),
+                                      self.root)
+                self.assertEqual(caught.exception.errno, code)
+
     def test_producer_and_reader_agree_on_canonical_batch_directory(self):
         out = self.root / "output"
         out.mkdir()
         elsewhere = self.root / "redirected"
         elsewhere.mkdir()
-        try:
-            (out / ".pen-runs").symlink_to(elsewhere, target_is_directory=True)
-        except OSError:
-            self.skipTest("directory symlink unavailable")
+        _symlink_for_test(self, out / ".pen-runs", elsewhere, target_is_directory=True)
         run = self._load_delivery()["_deliver"]
         produce = Mock()
         with self.assertRaisesRegex(ValueError, "noncanonical .pen-runs"):
@@ -340,10 +361,7 @@ class PenDeliveryReadback(unittest.TestCase):
         self.receipt.write_text(raw, encoding="utf-8")
         outside = self.out / "elsewhere.png"
         self.sheet.replace(outside)
-        try:
-            self.sheet.symlink_to(outside)
-        except OSError:
-            self.skipTest("symlink unavailable")
+        _symlink_for_test(self, self.sheet, outside)
         with self.assertRaisesRegex(ValueError, "pen_sheet.png.*canonical"):
             pen.verify_delivery(self.out, self.run_id)
 
