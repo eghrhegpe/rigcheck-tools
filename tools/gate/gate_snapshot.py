@@ -133,7 +133,7 @@ def _freeze_counts():
         except Exception:
             rr = None
     try:
-        import ledger
+        from infrastructure.reports import ledger
     except ImportError:
         ledger = None
     if ledger is not None:
@@ -223,7 +223,7 @@ def collect(run_table: bool = True, _fence_fn=None, run_freeze: bool = True) -> 
             m["freeze.accounts_missing"] = am
 
     try:                    # D13：账仓增速进快照，diff 里才看得见「谁在倒料」
-        import ledger as _ledger
+        from infrastructure.reports import ledger as _ledger
         g7 = _ledger.growth(days=7)
         m["ledger.tracked"] = _ledger.scan().get("tracked")
         m["ledger.added_7d"] = g7.get("added")

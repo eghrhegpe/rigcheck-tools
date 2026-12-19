@@ -2790,7 +2790,7 @@ def cmd_quickcheck(a) -> int:
 
 def cmd_rigfit(a) -> int:
     """绑前适配度预检：判定与动作清单来自实测墙（详见 rigfit.py 头注）。"""
-    import rigfit
+    from tools.rig import rigfit
     p = Path(a.path)
     if not p.exists():
         _die(f"找不到 {p}")
@@ -4272,7 +4272,7 @@ def cmd_freeze(a) -> int:
 
 def cmd_ledger(a) -> int:
     """账仓健康读数（D11）：只读判词，不替人提交；--check 供钩子/doctor 取 rc。"""
-    import ledger
+    from infrastructure.reports import ledger
     argv = []
     if getattr(a, "check", False):
         argv.append("--check")

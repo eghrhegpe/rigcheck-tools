@@ -2487,7 +2487,7 @@ def check_accounts_missing(here: Path):
     # 口径单源（2026-12-09，D11）：与 `run.py ledger` 同一份读数。原先这里自算一遍
     # （ls-files 全表 + 逐个 exists），ledger 又用 `ls-files --deleted`——两处实现同一判据，
     # 实测两边 14 件同集，但不能保证以后还同集（正是 fastast / docs_lint 收口的同一种病）。
-    import ledger
+    from infrastructure.reports import ledger
     s = ledger.scan(rep)
     if not s.get("ok"):
         return None

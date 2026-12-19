@@ -476,7 +476,7 @@ RULE_SOURCES = {
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
     # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
     "budget": ("rigcheck_util.py", "BUDGET_REV"),
-    "rigfit": ("rigfit.py", "RIGFIT_REV"),
+    "rigfit": ("tools/rig/rigfit.py", "RIGFIT_REV"),
 }
 
 

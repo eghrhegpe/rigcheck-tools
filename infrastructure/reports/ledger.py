@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git
@@ -33,7 +33,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 YELLOW_DIRTY = 150
 RED_DIRTY = 400
@@ -205,7 +205,7 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     import os
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     from rigcheck_util import ensure_utf8_stdio   # 同目录恒在：别用 try/except 兜成静默吞异常
     ensure_utf8_stdio()
     sys.exit(main(sys.argv[1:]))

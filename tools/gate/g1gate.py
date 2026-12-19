@@ -901,7 +901,7 @@ def gate_obj(path, intent="bind", *, buried_area_recheck=False):
                  f"源 UV 塌陷未验证 {type(e).__name__}：{e}", exec="UNVERIFIED")
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
-    import rigfit
+    from tools.rig import rigfit
     # 2026-12-06：pk/pa 已经在上面算过，直接共享给 rigfit；别让 ⑨ 逐件健康再解析一遍。
     rows, _verdict, _head = rigfit.fit(
         path, intent=intent,

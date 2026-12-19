@@ -307,13 +307,13 @@ infrastructure/reports/critique_log.py
 infrastructure/reports/critique_path_fix.py
 infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
+infrastructure/reports/ledger.py
 infrastructure/reports/magnitude.py
 infrastructure/reports/reportlib.py
 joint/joint_loops.py
 joint/joint_prior.py
 joints/joints_from_skeleton_core.py
 joints/joints_symcheck.py
-ledger.py
 ledger_appended.py
 limits.py
 measure_metrics.py
@@ -511,7 +511,6 @@ rig/rig_view.py
 rig/rig_xside_scan.py
 rigcheck_tools.py
 rigcheck_util.py
-rigfit.py
 riglib.py
 run.py
 seam/seam_audit.py
@@ -866,6 +865,7 @@ tools/rig/obj_xform.py
 tools/rig/p1_report.py
 tools/rig/paint_by_bone.py
 tools/rig/relocate_paths.py
+tools/rig/rigfit.py
 tools/rig/stereo_pair.py
 tools/rig/unify.py
 tools/rig/verdict_plan.py

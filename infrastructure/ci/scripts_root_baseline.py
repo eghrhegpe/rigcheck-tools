@@ -102,7 +102,6 @@ FROZEN = frozenset(
     "rig_fixup",
     "rigcheck_tools",
     "rigcheck_util",
-    "rigfit",
     "riglib",
     "run",
     "samecheck",

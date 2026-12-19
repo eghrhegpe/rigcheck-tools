@@ -11,7 +11,7 @@ from joint import joint_loops  # noqa: E402
 from tools.geometry import obj_facing  # noqa: E402
 from diagnostics.probes import obj_peek  # noqa: E402
 from part import part_peek    # noqa: E402
-import rigfit  # noqa: E402
+from tools.rig import rigfit  # noqa: E402
 
 FAIL = []
 N = 0
@@ -83,7 +83,7 @@ src = (HERE / "tools/gate/g1gate.py").read_text(encoding="utf-8")
 for needle in ('"peek": pk', '"parts": pa', '"topo": topo'):
     if needle not in src:
         FAIL.append(f"g1gate 未把共享读数 {needle} 传给 rigfit")
-rig = (HERE / "rigfit.py").read_text(encoding="utf-8")
+rig = (HERE / "tools/rig/rigfit.py").read_text(encoding="utf-8")
 for needle in ('return_geom=True', 'geom=_geom'):
     if needle not in rig:
         FAIL.append(f"rigfit 缺共享调用 {needle}")

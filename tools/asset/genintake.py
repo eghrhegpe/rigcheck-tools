@@ -408,7 +408,7 @@ def analyze_one(p):
                    sign_conf=fr.get("sign_confidence"), height_m=fr.get("height_m"))
     else:
         row["front"] = f"判不出({fr.get('reason','?')[:40]})"
-    import rigfit
+    from tools.rig import rigfit
     _, verdict, _ = rigfit.fit(str(p))
     row["rigfit"] = verdict
     return row, pp

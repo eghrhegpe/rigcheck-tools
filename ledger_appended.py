@@ -905,7 +905,7 @@ def apply(T):
     T["gate_snap"] = {"file": "tools/gate/gate_snap.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
 
-    T["ledger"] = {"file": "ledger.py", "runner": "py", "digest": ("ledger",),
+    T["ledger"] = {"file": "infrastructure/reports/ledger.py", "runner": "py", "digest": ("ledger",),
                        "entry": "ledger",
                        "purpose": "账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / RED·YELLOW 判词（D11）"}
 
