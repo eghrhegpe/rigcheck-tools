@@ -1093,7 +1093,7 @@ def cmd_multipart(a) -> int:
     退出码同探针：0 = L0 无 ERROR（成本判词 DRAWCALL_BAD 不算结构坏）；1 = L0 有 ERROR；
     2 = 用法错误。观感密度仍归 glb_uv_peek，本命令不产 S3 闸门判词。
     """
-    from multipart_audit import REV, print_part_summary, probe_multipart, probe_obj  # 延迟 import
+    from tools.geometry.multipart_audit import REV, print_part_summary, probe_multipart, probe_obj  # 延迟 import
     path = Path(a.path)
     if path.is_dir() or not path.exists() or path.suffix.lower() not in (".glb", ".obj"):
         print(f"用法错误：multipart 只接受存在的单个 .glb / .obj 文件，收到 {path}", file=sys.stderr)

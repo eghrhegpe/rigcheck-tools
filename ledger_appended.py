@@ -1484,7 +1484,7 @@ def apply(T):
                    "批 D 禁区的深穿须 --force；对应 S3d 卡第 0 步「方向筛选」",
     }
     T["clearance_screen"] = {
-        "file": "clearance_screen.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "diagnostics/experiment/clearance_screen.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测（默认 all_cross 候选 + buried_gt/buried_delta_gt 去重埋点）、落 screen.csv+screen.json；不表 pass/fail",
     }
     T["devcheck"] = {
@@ -1517,7 +1517,7 @@ def apply(T):
         "purpose": "T21-b 法线路径归因：A原/Ap对照组(钉自己法线)/B翻绕序+重算法线/Bp翻绕序+钉旧法线 四个体，量顶点法线夹角 p50/p95/max 与平滑着色像素差；--cull 切双面/单面口径（双面会把背面法线翻回来，只测单口径会误判「翻不翻都行」）",
     }
     T["orient_audit"] = {
-        "file": "orient_audit.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "tools/geometry/orient_audit.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "面级朝向审计（3A）：把「翻转」从边级候选拆成 ORIENTED_VALID / INVERTED_FACE / FLIP_AT_JUNCTION / FLIP_UNRESOLVED 四类，另单列闭合壳里朝外与四边面 Jacobian 折面，并给 coverage_ratio 防「靠排除降数」；分类只认拓扑关联不认距离。起因：同一 v3 有 46 边 / 76 面 / 11 面三套翻转数，且 46 条翻转边 100% 落在非流形顶点 0.1mm 内",
     }
     T["orient_components"] = {

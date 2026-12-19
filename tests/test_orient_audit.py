@@ -28,7 +28,7 @@ if str(HERE) not in sys.path:
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-import orient_audit as OA  # noqa: E402
+from tools.geometry import orient_audit as OA  # noqa: E402
 
 CUBE_V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
           (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]

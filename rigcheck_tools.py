@@ -414,7 +414,7 @@ TOOLS = {
         "entry": "playback", "purpose": "动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
     },
     "normals_audit": {
-        "file": "normals_audit.py", "runner": "blender_file",
+        "file": "tools/geometry/normals_audit.py", "runner": "blender_file",
         "digest": ("PIECE ", "NORMALS ", "FIXED ", "WROTE "), "entry": "normals",
         "purpose": "布片朝向体检：整片翻面 / 片内局部翻面 / 重复面（docs/780）",
     },

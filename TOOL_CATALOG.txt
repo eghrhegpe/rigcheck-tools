@@ -113,7 +113,6 @@ chain/chain_prune.py
 chain/chain_resolve.py
 chain/chain_scan.py
 clayqa.py
-clearance_screen.py
 clip_util.py
 cloth/cloth_bake.py
 cloth/cloth_bake_cluster.py
@@ -136,6 +135,7 @@ deliver/deliver_snapshot.py
 deliver/deliver_whitelist.py
 diagnostics/experiment/arm_lab.py
 diagnostics/experiment/baseline_readings.py
+diagnostics/experiment/clearance_screen.py
 diagnostics/experiment/hy31_bind_lab.py
 diagnostics/experiment/param_sweep.py
 diagnostics/experiment/plot_sweep.py
@@ -387,14 +387,11 @@ mesh/mesh_verify_weld_mapping.py
 mesh/mesh_view.py
 mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
-multipart_audit.py
 mutation.py
 normalize/normalize_asset_paths.py
 normalize/normalize_views.py
-normals_audit.py
 obj_diff.py
 obj_facing.py
-orient_audit.py
 part/part_adjudicate.py
 part/part_audit.py
 part/part_axis.py
@@ -850,6 +847,9 @@ tools/gate/vmode_check.py
 tools/gate/vtabs_config_check.py
 tools/geometry/island_pick.py
 tools/geometry/island_plot.py
+tools/geometry/multipart_audit.py
+tools/geometry/normals_audit.py
+tools/geometry/orient_audit.py
 tools/geometry/show_island.py
 tools/glb/compact_glb.py
 tools/glb/export_baseline.py

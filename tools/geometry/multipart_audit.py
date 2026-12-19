@@ -21,6 +21,7 @@ from pathlib import Path
 from collections import Counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import struct  # noqa: E402
 
 import glbchunk  # noqa: E402  容器/accessor 唯一实现

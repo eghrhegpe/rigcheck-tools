@@ -52,9 +52,6 @@
   "mesh/mesh_guard.py": [
    78
   ],
-  "multipart_audit.py": [
-   125
-  ],
   "part/part_adjudicate.py": [
    458
   ],
@@ -91,6 +88,9 @@
    31
   ],
   "tools/gate/vmode_check.py": [
+   126
+  ],
+  "tools/geometry/multipart_audit.py": [
    126
   ],
   "tools/uv/postbind_suite.py": [

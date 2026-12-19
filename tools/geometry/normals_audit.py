@@ -29,6 +29,7 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 

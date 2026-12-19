@@ -43,7 +43,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 from proc_io import write_json  # noqa: E402
 
-import orient_audit as OA                      # noqa: E402  唯一拓扑分类源
+from tools.geometry import orient_audit as OA             # noqa: E402  唯一拓扑分类源
 from core import quad_oriented as QO           # noqa: E402  双层面 / k 分级 / jacobian
 
 BANDS = ((0.00, 0.06, "鞋"), (0.06, 0.22, "小腿"), (0.22, 0.38, "膝"),

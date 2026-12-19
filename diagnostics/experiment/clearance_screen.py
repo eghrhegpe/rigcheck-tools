@@ -38,21 +38,19 @@ cluster 模式（单簇试件，需 si_cluster 产出的 cluster_evidence.json�
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture, py_argv  # noqa: E402
-
 import csv
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-_PARTS = _HERE / "part"
-if str(_PARTS) not in sys.path:
-    sys.path.insert(0, str(_HERE / "part"))
-from proc_io import write_json  # noqa: E402
+_HERE = Path(__file__).resolve().parents[2]
+_ROOT = _HERE
+for _p in (_ROOT, _ROOT / "part"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from proc_io import read_json, run_capture, py_argv, write_json  # noqa: E402
 
 from core.cli import parse_probe_args as parse_kv_argv
 from paths_hash import sha16_file as _sha16  # noqa: E402
