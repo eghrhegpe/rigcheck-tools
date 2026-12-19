@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""texture_transfer.py — 跨拓扑贴图迁移（R46）：把 A 网格的贴图烘到 B 网格的 UV 上。
+"""tex_transfer.py — 跨拓扑贴图迁移（R46）：把 A 网格的贴图烘到 B 网格的 UV 上。
 
 场景：生成件（obj + 8K atlas）与绑定件（refit 网格）不是同一拓扑，UV 不通用，
 直接换贴图 → 灰白/花屏；Data Transfer 迁 UV → 身体灰、局部叠个小彩人。
@@ -14,7 +14,7 @@
   4. 合成：射线结果与投影结果逐像素差 < 0.14 才采信射线，其余用投影；最后 6 轮膨胀补洞。
 
 用法（blender 无头）：
-  blender -b --factory-startup --python _rigcheck/texture_transfer.py -- \
+  blender -b --factory-startup --python _rigcheck/tex/tex_transfer.py -- \
       --blend <绑定工程.blend> --obj <生成件.obj> --basecolor <atlas.jpg|png> \
       --out-tex <输出贴图.png> [--res 2048] [--no-ray] [--save-blend <带图工程.blend>]
 

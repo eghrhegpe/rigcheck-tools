@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from uv.uv_ledger_probe import util  # noqa: E402
-from texture_structure_probe import DIST, density_spread, island_labels, shrink_islands  # noqa: E402
+from tex.tex_structure_probe import DIST, density_spread, island_labels, shrink_islands  # noqa: E402
 
 import numpy as np  # noqa: E402
 

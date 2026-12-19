@@ -1,4 +1,4 @@
-"""pack_textures.py — 把绑定工程的贴图打包进 blend（成品自包含，不再依赖资产仓布局）
+"""tex_pack_textures.py — 把绑定工程的贴图打包进 blend（成品自包含，不再依赖资产仓布局）
 
 **为什么存在**（2026-12-05 实测）：`rigcheck-dist` 的 19 个工程 blend 里，8 个引着生成源
 的相对路径（`//../../生成源（tripo-p2）/智能网格/x.jpg`）。搬到 dist 后兄弟目录不存在，
@@ -12,9 +12,9 @@
   · `--apply` 重存后**回读校验**：图数量不变、能解析的图全部变成 packed，任一不满足即报失败。
 
 **用法**（必须在 Blender 里跑，依赖 bpy）：
-    blender -b --factory-startup --python _rigcheck/pack_textures.py -- --dry-run
-    blender -b --factory-startup --python _rigcheck/pack_textures.py -- --apply
-    blender -b --factory-startup --python _rigcheck/pack_textures.py -- --apply --only 丛雨
+    blender -b --factory-startup --python _rigcheck/tex/tex_pack_textures.py -- --dry-run
+    blender -b --factory-startup --python _rigcheck/tex/tex_pack_textures.py -- --apply
+    blender -b --factory-startup --python _rigcheck/tex/tex_pack_textures.py -- --apply --only 丛雨
 
 `--dry-run` 出「现体积 / 可打包体积 / 缺图数」三列，不动盘；`--apply` 原路径重存。
 资产生效范围默认 `<repo>/rigcheck-dist`，可用 `RIGCHECK_DIST` 覆盖。
@@ -26,11 +26,14 @@ import sys
 import bpy
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_SCRIPT_DIR = _os.path.dirname(_os.path.abspath(__file__))
+_ROOT = _os.path.dirname(_SCRIPT_DIR)
+for _p in (_ROOT, _SCRIPT_DIR):
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 from riglib import argv_after_dashdash  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+HERE = _ROOT
 import render_common   # noqa: E402  （relink_missing_images：先接链再判断能不能包）
 
 _SCRIPT_ROOTS = os.path.dirname(HERE)   # 主仓根

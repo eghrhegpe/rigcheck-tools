@@ -1,5 +1,5 @@
 {
- "texture_transfer.py::parse_args": [
+ "tex_transfer.py::parse_args": [
   {
    "argv": [],
    "exit": 2

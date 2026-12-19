@@ -316,12 +316,12 @@ TOOLS = {
         "purpose": "交付 GLB → 开发 OBJ（保留 UV）补缺 OBJ 的三问件；人工 blender -P 调用，非 run.py 子命令（docs/750）",
     },
     "pack_textures": {
-        "file": "pack_textures.py", "runner": "blender_script", "digest": None, "entry": None,
+        "file": "tex/tex_pack_textures.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "贴图打包（R45）：把能解析的贴图 pack 进绑定工程 blend 并原路径重存，"
                    "dist 自包含、clone 即能渲；--dry-run 报表 / --apply 打包+回读校验（docs/016）",
     },
     "texture_transfer": {
-        "file": "texture_transfer.py", "runner": "blender_script", "digest": None, "entry": None,
+        "file": "tex/tex_transfer.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "跨拓扑贴图迁移（R46）：24 旋转群×镜像对齐 → Cycles 射线烘焙 → 最近表面投影补洞 → "
                    "两路一致性合成；--save-blend 接 pack（docs/016）",
     },

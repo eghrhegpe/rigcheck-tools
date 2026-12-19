@@ -429,7 +429,6 @@ orient_components.py
 outfit_new.py
 outfit_scope.py
 p1_report.py
-pack_textures.py
 paint_by_bone.py
 palette_util.py
 param_sweep.py
@@ -897,12 +896,13 @@ testrun.py
 tex/tex_audit.py
 tex/tex_link.py
 tex/tex_normalize.py
+tex/tex_pack_textures.py
 tex/tex_probe.py
 tex/tex_relink.py
 tex/tex_render_blender.py
-texture_sources.py
-texture_structure_probe.py
-texture_transfer.py
+tex/tex_sources.py
+tex/tex_structure_probe.py
+tex/tex_transfer.py
 tool_registry.py
 toollint.py
 toollint_rules.py
