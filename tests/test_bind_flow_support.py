@@ -293,5 +293,61 @@ class TestG6HealDecision(unittest.TestCase):
         self.assertFalse(fs.g6_should_continue_heal(1, 3, 2.55, 2.56))
 
 
+
+
+class TestHealDecision(unittest.TestCase):
+    def _gate(self, verdict, skin=1.0, g6t=1.0, g6v="FAIL SKIN"):
+        return {
+            "verdict": verdict,
+            "g6": {"verdict": g6v, "parts": [
+                {"part": "leg_R", "class": "skin", "p999": skin}]},
+            "g6t": {"verdict": "FAIL CLOTH", "worst": {"p999": g6t}},
+        }
+
+    def test_g6_skin_improved_same_rank_accepts(self):
+        a = self._gate("FAIL", skin=3.77)
+        b = self._gate("FAIL", skin=2.55)
+        ok, why = fs.heal_decision(a, b, "g6_skin")
+        self.assertTrue(ok, why)
+
+    def test_gate_rank_improved_accepts_even_if_metric_flat(self):
+        a = self._gate("FAIL", skin=2.01)
+        b = self._gate("OK（G6 WARN）", skin=2.01)
+        ok, why = fs.heal_decision(a, b, "g6_skin")
+        self.assertTrue(ok, why)
+
+    def test_gate_rank_worsened_rejects(self):
+        a = self._gate("FAIL", skin=2.0)
+        b = self._gate("OK", skin=2.5)
+        # 不合法场景也按闸门等级：FAIL→OK 是改善；这里反过来 OK→FAIL 必须拒绝
+        ok, why = fs.heal_decision(b, a, "g6_skin")
+        self.assertFalse(ok, why)
+
+    def test_g6_skin_not_improved_rejects(self):
+        a = self._gate("FAIL", skin=2.55)
+        b = self._gate("FAIL", skin=2.555)
+        ok, why = fs.heal_decision(a, b, "g6_skin")
+        self.assertFalse(ok, why)
+
+    def test_g6t_regression_rejected(self):
+        """真实蕾娜强制 --limit-cloth 0.5：g6t_smooth 后 g6t p999 1.635→2.996、G6 cloth 也恶化。"""
+        a = self._gate("FAIL", g6t=1.635)
+        b = self._gate("FAIL", g6t=2.996)
+        ok, why = fs.heal_decision(a, b, "g6t")
+        self.assertFalse(ok, why)
+
+    def test_g6t_improved_accepted(self):
+        a = self._gate("FAIL", g6t=3.3)
+        b = self._gate("FAIL", g6t=2.6)
+        ok, why = fs.heal_decision(a, b, "g6t")
+        self.assertTrue(ok, why)
+
+    def test_missing_after_gate_rejects(self):
+        ok, why = fs.heal_decision(self._gate("FAIL"), {}, "g6_skin")
+        self.assertFalse(ok, why)
+        ok2, why2 = fs.heal_decision(self._gate("FAIL"), {"verdict": ""}, "g6_skin")
+        self.assertFalse(ok2, why2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

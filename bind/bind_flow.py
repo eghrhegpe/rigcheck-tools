@@ -507,7 +507,59 @@ def main(argv=None) -> int:
                                    "out": gate_path, "previous": g_prev,
                                    "sha256": _sha256(gate_path) if gdoc is not None else None})
         manifest["gate"] = (gdoc or {}).get("verdict")
-        return gdoc or {}
+        return gdoc or {}, a_prev, g_prev
+
+    def _rollback_heal(tag, stage_idx, prev_blend, audit_prev, gate_prev,
+                       before_rep, before_gate, before_rc, before_grc, reason):
+        """自愈候选比上一版更差：留档被拒产物，标准路径与同进程 bpy 状态都退回上一版。"""
+        nonlocal rc, grc, rep, gate
+
+        def _keep_rejected(path, suffix):
+            if not path or not os.path.isfile(path):
+                return None
+            dst = fs.versioned_path(path, suffix)
+            fs.publish_file(path, dst)
+            return dst
+
+        rej_blend = _keep_rejected(reheat_path, "rejected_" + tag)
+        rej_audit = _keep_rejected(audit_path, "rejected_" + tag)
+        rej_gate = _keep_rejected(gate_path, "rejected_" + tag)
+        if prev_blend and os.path.isfile(prev_blend):
+            fs.publish_file(prev_blend, reheat_path)
+        if audit_prev and os.path.isfile(audit_prev):
+            fs.publish_file(audit_prev, audit_path)
+        if gate_prev and os.path.isfile(gate_prev):
+            fs.publish_file(gate_prev, gate_path)
+        rec = manifest["stages"][stage_idx]
+        if rej_blend:
+            rec["out"] = rej_blend
+            rec["sha256"] = _sha256(rej_blend)
+        rec["rolled_back"] = True
+        rec["rollback_reason"] = reason
+        for r in reversed(manifest["stages"]):
+            if r.get("stage") == "audit_after_" + tag and rej_audit:
+                r["out"] = rej_audit
+                r["sha256"] = _sha256(rej_audit)
+                r["rolled_back"] = True
+                r["rollback_reason"] = reason
+                break
+        for r in reversed(manifest["stages"]):
+            if r.get("stage") == "gate_after_" + tag and rej_gate:
+                r["out"] = rej_gate
+                r["sha256"] = _sha256(rej_gate)
+                r["rolled_back"] = True
+                r["rollback_reason"] = reason
+                break
+        rc, grc, rep, gate = before_rc, before_grc, before_rep, before_gate
+        if before_rep is not None:
+            manifest["verdict"] = before_rep.get("verdict")
+            manifest["thresholds"] = before_rep.get("thresholds")
+        manifest["gate"] = (before_gate or {}).get("verdict")
+        if prev_blend and os.path.isfile(prev_blend):
+            # 必须重载场景：weight_smooth 已改过内存权重，只恢复磁盘文件会让后续 views 仍用被拒权重
+            bpy.ops.wm.open_mainfile(filepath=reheat_path)
+            bpy.context.view_layer.update()
+        print(f"FLOW 自愈回滚 {tag}（{reason}）：恢复 {os.path.basename(prev_blend or '')}")
     # ── 段 3.7：G6 皮肤拉伸自愈（整件平滑，可多轮，默认最多 3 轮）──
     # 真实蕾娜（2026-12-19 复测）：单轮 16 轮平滑 4.25×→2.555× 仍高于 2.00；
     # 第二轮腿 2.20×、第三轮 2.01×（绝对位移 <8mm 降 WARN）后闸门 OK、audit OK。
@@ -549,9 +601,16 @@ def main(argv=None) -> int:
                                    "out": reheat_path, "artifact": _out_s,
                                    "previous": _prev, "sha256": _pub})
         print(f"FLOW {_tag} {','.join(_bad_skin)}（{_smooth_iters} 轮，第 {_r}/{_max_rounds} 次）")
-        gate = _rerun_after_heal(_tag)
+        before_gate, before_rep = gate, rep
+        before_rc, before_grc = rc, grc
+        gate, a_prev, g_prev = _rerun_after_heal(_tag)
         _after_worst = fs.g6_skin_worst_p999(gate)
         manifest["stages"][_sidx]["after_worst_p999"] = round(_after_worst, 3)
+        _accept, _why = fs.heal_decision(before_gate, gate, "g6_skin")
+        if not _accept:
+            _rollback_heal(_tag, _sidx, _prev, a_prev, g_prev,
+                           before_rep, before_gate, before_rc, before_grc, _why)
+            break
         print(f"FLOW gate(修后 {_tag}) {gate.get('verdict')}｜g6 "
               f"{((gate.get('g6') or {}).get('verdict'))}｜skin worst "
               f"{_prev_worst:.3f}×→{_after_worst:.3f}×")
@@ -567,6 +626,8 @@ def main(argv=None) -> int:
     _g6t_worst = (_g6t.get("worst") or {}).get("part")
     if "FAIL" in str(_g6t.get("verdict") or "") and _g6t_worst and _g6t_worst in bpy.data.objects:
         _g6t_before = {"verdict": _g6t.get("verdict"), "worst": _g6t.get("worst")}
+        before_gate, before_rep = gate, rep
+        before_rc, before_grc = rc, grc
         from weight import weight_smooth as ws3
         _t_it = int(o.get("g6t-smooth-iters", 1))
         _out_s = fs.versioned_path(_base_reheat, "g6t_smooth")
@@ -584,6 +645,7 @@ def main(argv=None) -> int:
         if rc_s == 0:
             _prev = fs.archive_canonical(reheat_path, "g6t_smooth", manifest["stages"])
             _pub = fs.publish_file(_out_s, reheat_path)
+            _sidx = len(manifest["stages"])
             manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
                                        "params": {"pieces": [str(_g6t_worst)], "whole": True,
                                                   "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
@@ -591,7 +653,17 @@ def main(argv=None) -> int:
                                        "out": reheat_path, "artifact": _out_s,
                                        "previous": _prev, "sha256": _pub})
             print(f"FLOW g6t_smooth {_g6t_worst}（{_t_it} 轮）")
-            gate = _rerun_after_heal("g6t_smooth")
+            gate, a_prev, g_prev = _rerun_after_heal("g6t_smooth")
+            _after_g6t = (gate.get("g6t") or {}).get("worst")
+            manifest["stages"][_sidx]["after"] = {
+                "verdict": (gate.get("g6t") or {}).get("verdict"), "worst": _after_g6t}
+            _accept, _why = fs.heal_decision(before_gate, gate, "g6t")
+            if not _accept:
+                _rollback_heal("g6t_smooth", _sidx, _prev, a_prev, g_prev,
+                               before_rep, before_gate, before_rc, before_grc, _why)
+            else:
+                print(f"FLOW g6t_smooth 采纳：G6t "
+                      f"{fs.g6t_worst_p999(before_gate):.3f}×→{fs.g6t_worst_p999(gate):.3f}×")
     manifest["gate"] = gate.get("verdict")
     manifest["reports"] = {"audit": audit_path, "gate": gate_path}
     if os.path.isfile(reheat_path):

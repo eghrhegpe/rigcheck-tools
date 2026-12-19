@@ -240,6 +240,58 @@ def g6_should_continue_heal(round_done, max_rounds, before_worst, after_worst):
         return False
 
 
+def g6t_worst_p999(gate):
+    """G6t 报告里最坏件的 p99.9 拉伸值（没有读数返回 0.0）。"""
+    g6t = gate.get("g6t") if isinstance(gate, dict) else None
+    if not isinstance(g6t, dict) or not isinstance(g6t.get("worst"), dict):
+        return 0.0
+    v = _finite_float(g6t["worst"].get("p999"))
+    return v if v is not None else 0.0
+
+
+def gate_rank(gate):
+    """闸门总判词等级：FAIL=2 > WARN=1 > OK=0；缺失/读坏返回 -1。"""
+    v = str((gate or {}).get("verdict") or "").strip().upper()
+    if v.startswith("FAIL"):
+        return 2
+    if v.startswith("WARN"):
+        return 1
+    if v.startswith("OK"):
+        return 0
+    return -1
+
+
+def heal_decision(before_gate, after_gate, target, eps=1e-3):
+    """自愈候选是否接受（纯函数）：返回 (accept, reason)。
+
+    规则：after gate 缺失一律拒；总判词变差拒、变好收；同档时只看本次自愈
+    对应的读数（target=g6_skin 看 skin 最坏 p99.9，target=g6t 看 G6t 最坏 p99.9），
+    必须有实质下降才收。真实蕾娜强制 --limit-cloth 0.5 时 g6t_smooth 把
+    G6t 1.635→2.996、G6 cloth 2.706→5.717，必须回滚而不是把更差权重当自愈结果。
+    """
+    ar = gate_rank(after_gate)
+    if ar < 0:
+        return False, "after_gate_missing"
+    br = gate_rank(before_gate)
+    if br >= 0 and ar > br:
+        return False, "gate_worsened"
+    if br >= 0 and ar < br:
+        return True, "gate_improved"
+    if target == "g6_skin":
+        before, after, label = (g6_skin_worst_p999(before_gate),
+                                g6_skin_worst_p999(after_gate), "skin")
+    elif target == "g6t":
+        before, after, label = (g6t_worst_p999(before_gate),
+                                g6t_worst_p999(after_gate), "g6t")
+    else:
+        return False, "unknown_target"
+    if after <= 0:
+        return False, label + "_metric_missing"
+    if after < before - float(eps):
+        return True, label + "_improved"
+    return False, label + "_not_improved"
+
+
 def sheet_records(paths):
     """汇总表逐张留完整 sha256（真实链路会出 p1..pN 多页，只记首张不够可追溯）。"""
     return [{"path": p, "sha256": file_sha256(p)} for p in paths if p and os.path.isfile(p)]
