@@ -95,7 +95,7 @@ def main(argv):
     if not files:
         out = run_capture(["git", "grep", "-l", "from core.verdict import emit_rc"]).stdout.splitlines()
         files = sorted((f.split(":", 1)[1] if ":" in f else f) for f in out if f.endswith(".py"))
-        files = [f for f in files if f != "verdictify.py"]   # 转换器自己不算被转换的件
+        files = [f for f in files if f != "tools/rig/verdictify.py"]   # 转换器自己不算被转换的件
         files = [f for f in files if not f.startswith(("core/", "legacy/", "probe/"))]
     bad = []
     for f in files:

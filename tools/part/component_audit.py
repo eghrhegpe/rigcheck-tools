@@ -25,7 +25,7 @@ _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
-from limb_geom import dominant_seg_dist  # noqa: E402
+from tools.geometry.limb_geom import dominant_seg_dist  # noqa: E402
 from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （曾四处逐字重复，收敛 riglib）
 from core.mesh_scan import mesh_dom_scan  # noqa: E402
 

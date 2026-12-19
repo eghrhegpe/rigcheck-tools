@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import relocate_paths  # noqa: E402
+from tools.rig import relocate_paths  # noqa: E402
 import toollint  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 

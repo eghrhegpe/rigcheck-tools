@@ -1,18 +1,24 @@
 # -*- coding: utf-8 -*-
-"""assetrules.py — 判据规则表：骨链/白名单/区域/阈值从代码里搬出来。
+"""tools/rig/assetrules.py — 判据规则表：骨链/白名单/区域/阈值从代码里搬出来。
 
 设计约束：
 - 规则只描述「期望」，不描述「怎么测」；
 - 加载后必须 `validate`：未知键报错、骨名不存在报错。白名单漏项的代价从改代码降成改 json，
   所以校验必须比代码更严，否则「写错一个名字」会静默通过。
 """
+# path bootstrap: repo root + script dir (moved into tools/rig)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import json, os
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
 
 KNOWN = {"asset", "chains", "allow_bones", "semantic", "regions", "thresholds"}
-DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules", "unicorn.json")
+DEFAULT_PATH = os.path.join(_rc_ROOT, "rules", "unicorn.json")
 
 
 def load(path=None):

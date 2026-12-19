@@ -315,7 +315,7 @@ class T(unittest.TestCase):
         self.assertIn("evidence_count_mismatch", meta["incomplete_reasons"])
 
     def test_cached_evidence_needs_matching_obj_fingerprint(self):
-        import self_intersect
+        from tools.geometry import self_intersect
         p = self._obj_with([(10, 10, 10), (30, 10, 10), (10, 30, 10)], [(9, 10, 11)])
         report = self_intersect.check_file(p, max_candidates=None, max_report=10000)
         self.assertEqual(report["src_sha16"], TD._sha16(p))

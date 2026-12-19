@@ -530,7 +530,7 @@ def main(argv=None) -> int:
     _sem_opt = semantic_cli_options(o)
     if _sem_opt["requested"]:
         global CUFF_Z, CUFF_X, SEMANTIC
-        import assetrules
+        from tools.rig import assetrules
         _r = assetrules.load(_sem_opt["rules"])
         if _r:
             SEMANTIC = _r["semantic"]

@@ -205,7 +205,7 @@ toollint/shim-copies：2
    - arp_headless_patch.py
    - arp_trial.py
    - e1_gate.py
-   - e1_synthetic_test.py
+   - tools/rig/e1_synthetic_test.py
    - fix_joints_sym.py
    - geodesic_bind.py
    - glb_probe.py

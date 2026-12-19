@@ -18,7 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import self_intersect as SI  # noqa: E402
+from tools.geometry import self_intersect as SI  # noqa: E402
 
 
 def box(V=None, s=1.0, off=(0, 0, 0)):

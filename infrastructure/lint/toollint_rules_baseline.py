@@ -45,7 +45,7 @@ STOCK = {
         "shot/shot_hot_sidecar_backfill.py": 1,
         "intake_watch.py": 1,
         "tools/gate/layout_audit.py": 1,
-        "long_shell_chain.py": 1,
+        "tools/geometry/long_shell_chain.py": 1,
         "normalize/normalize_views.py": 1,
         "tools/asset/ref_audit.py": 1,
         "ref/ref_overlay.py": 1,

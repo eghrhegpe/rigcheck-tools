@@ -24,7 +24,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import write_json, parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
-from limb_geom import seg_dist  # noqa: E402
+from tools.geometry.limb_geom import seg_dist  # noqa: E402
 from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （曾四处逐字重复，收敛 riglib）
 
 MISBIND_AUDIT_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）

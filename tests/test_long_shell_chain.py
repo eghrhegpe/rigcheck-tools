@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_long_shell_chain.py — 长壳手术的五条硬契约（纯 stdlib + numpy 桩，不开 Blender）
 
-为什么要有：`long_shell_chain.py` 改的是 **DEF- 链骨**，错一次所有长裙摆/大袖/长发绑废，
+为什么要有：`tools/geometry/long_shell_chain.py` 改的是 **DEF- 链骨**，错一次所有长裙摆/大袖/长发绑废，
 而它零测试。docs/601 记了四连坑：骨名必须 `DEF-` 前缀（`rig_fixup` 只认它）、
 `use_deform=True`、第一根挂 ANCHOR（长发是 `DEF-spine.006`）、第二根 `use_connect`。
 再加一条行为契约：**0 候选时不写输出**（否则下游把没手术的 blend 当成做过）。
@@ -28,7 +28,7 @@ class NS:
 
 class V3:
     def __init__(self, t): self.x, self.y, self.z = t
-SCRIPT = HERE / "long_shell_chain.py"
+SCRIPT = HERE / "tools/geometry/long_shell_chain.py"
 
 STUB_BPY = '''
 from types import SimpleNamespace as NS
@@ -143,7 +143,7 @@ class LongShellChain(unittest.TestCase):
             stub, log = self._build(scene)
             mod = sys.modules["bpy"]
             mod.data, mod.context, mod.ops = stub.data, stub.context, stub.ops
-            argv = ["long_shell_chain.py", "--", "--blend", "in.blend", "--out", "out.blend"]
+            argv = ["tools/geometry/long_shell_chain.py", "--", "--blend", "in.blend", "--out", "out.blend"]
             argv += argv_extra or []
             old = sys.argv
             sys.argv = argv

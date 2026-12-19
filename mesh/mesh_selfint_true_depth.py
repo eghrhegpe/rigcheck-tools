@@ -623,7 +623,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             si_json=None, max_pairs=None, write=True, progress=None,
             candidate_mode="all_cross", classify_visible=False, vis_dirs=64,
             boundary_near_mm=20.0, check_buried_sheets=False, buried_sheet_depth_fallback=False):
-    import self_intersect as SI
+    from tools.geometry import self_intersect as SI
     import part_peek
 
     if samples not in ("vertices", "full"):

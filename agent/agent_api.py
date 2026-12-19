@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """agent_api.py — AI 接入层纯函数（MCP 工具的实现体；无 fastmcp 依赖，可直接 import）。
 
-mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/提示；本文件只管「查什么、返回什么」：
+tools/rig/mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/提示；本文件只管「查什么、返回什么」：
   · tools_search          788 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
   · docs_search           项目文档正文检索（根入口 + docs/ + .agents/skills，active/_archive 分层，返回行号+摘录+主张）
   · clearance_pairs       读 true_depth_pairs.csv 口径证据表：按件/阈值过滤 + P50/P95 + 最深对
@@ -41,7 +41,7 @@ CLIENT_CONFIG_HINT = {
     "mcpServers": {
         "rigcheck-review": {
             "command": "python",
-            "args": [str(HERE / "mcp_serve.py")],
+            "args": [str(HERE / "tools/rig/mcp_serve.py")],
         }
     }
 }

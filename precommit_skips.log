@@ -103,7 +103,7 @@ SKIP_PRECOMMIT=1 _rigcheck feat: gate_mutation_probe —— 判据变异探针�
 SKIP_PRECOMMIT=1 _rigcheck feat: 探针补齐——polygon 按来源识别、46 项登记、环境能力升级、selftest 接入 2026-12-13T13:43:40+08:00 staged=7
 SKIP_PRECOMMIT=1 _rigcheck feat: 通用网格自交检测（self_intersect）+ 接入 S3 Gate 2026-12-13T14:01:47+08:00 staged=4
 BYPASS _rigcheck feat: 通用网格自交检测（self_intersect）+ 接入 S3 Gate 2026-12-13T14:02:16+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
-SKIP_PRECOMMIT=1 _rigcheck feat: 反证守卫 mutation.py + 退化面 + 截断真值 27→259 2026-12-13T14:25:47+08:00 staged=6
+SKIP_PRECOMMIT=1 _rigcheck feat: 反证守卫 tools/geometry/mutation.py + 退化面 + 截断真值 27→259 2026-12-13T14:25:47+08:00 staged=6
 SKIP_PRECOMMIT=1 _rigcheck fix: EDGE_PIERCE 11 012 → 40（99.1% 是「一点相切」被当成穿透） 2026-12-13T18:28:30+08:00 staged=2
 SKIP_PRECOMMIT=1 _rigcheck skirt: 逐帧穿深加前置守卫，量不到时报 NO_MEASURE 而非输出 60 帧 0.000 2026-12-13T21:28:26+08:00 staged=3
 SKIP_PRECOMMIT=1 _rigcheck skirt(gate): 全 SKIP 转 NO_MEASURE，gate 模式零对象不再放行（rc=4） 2026-12-13T22:31:57+08:00 staged=2

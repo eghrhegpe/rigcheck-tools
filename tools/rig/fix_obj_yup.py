@@ -1,9 +1,15 @@
 # 摘自 rigcheck-binding/千恋万花-常陆茉子/绑定过程石山/uv_conncomp_20261202/fix_obj_yup.py（绑定区清空，2026-12-10 抽入工具仓）
-"""fix_obj_yup.py — 把 Blender 导出的 OBJ（Z-up，height 在 ±Z）转成仓库约定的 Y-up OBJ。
+"""tools/rig/fix_obj_yup.py — 把 Blender 导出的 OBJ（Z-up，height 在 ±Z）转成仓库约定的 Y-up OBJ。
 映射: new = (x, -z, y) —— 绕 X 轴 +90°，X(深度) 不动、Y←高度(取正)、Z←宽度。
 
-用法: python -I fix_obj_yup.py in.obj out.obj
+用法: python -I tools/rig/fix_obj_yup.py in.obj out.obj
 """
+# path bootstrap: repo root + script dir (moved into tools/rig)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os
 import sys
 

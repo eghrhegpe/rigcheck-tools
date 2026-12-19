@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""mutation.py — 注入式反证的守卫：证明「注入真的发生过」。
+"""tools/geometry/mutation.py — 注入式反证的守卫：证明「注入真的发生过」。
 
 ## 为什么需要它
 
@@ -19,7 +19,7 @@
 
 ## 用法
 
-    with mutation.inject("self_intersect.py", "max(", "min(") as m:
+    with mutation.inject("tools/geometry/self_intersect.py", "max(", "min(") as m:
         rc = run_tests()
         assert rc != 0, "注入后测试没红——反证无效"
     # 退出后自动恢复；m.before_sha == m.restored_sha 已在 __exit__ 里断言
@@ -27,6 +27,12 @@
 不方便用上下文时，用 `verify()` 一次跑完「注入 → 回调 → 恢复」并返回三元组。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
@@ -111,11 +117,11 @@ def verify(path, old: str, new: str, run, *, expect_fail: bool = True):
 
 
 def main(argv):
-    """CLI：mutation.py <file> <old> <new> -- <cmd...>（跑完恢复，rc=0 表示反证有效）。"""
+    """CLI：tools/geometry/mutation.py <file> <old> <new> -- <cmd...>（跑完恢复，rc=0 表示反证有效）。"""
     import subprocess
     import sys
     if "--" not in argv:
-        print("用法：python3 mutation.py <file> <old> <new> -- <命令…>")
+        print("用法：python3 tools/geometry/mutation.py <file> <old> <new> -- <命令…>")
         return 2
     i = argv.index("--")
     path, old, new = argv[1], argv[2], argv[3]

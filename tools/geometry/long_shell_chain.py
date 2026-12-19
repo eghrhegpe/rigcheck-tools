@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""long_shell_chain.py — 下垂长壳自动手术（docs/173/174 方法的工具化，2026-12-01 独角兽裙摆验证）
+"""tools/geometry/long_shell_chain.py — 下垂长壳自动手术（docs/173/174 方法的工具化，2026-12-01 独角兽裙摆验证）
 
 从已 generate 的 Rigify 骨架 + 单网格 blend 里，自动完成：
   1. 找「一端固定、整体下垂」的独立长壳（连通块判据：壳内顶点主导骨被多根下肢/躯干骨分食）
@@ -34,6 +34,12 @@
     别套本工具——--multi-min 1 放行后 +5,341 超线边（12649→17990），净亏；小壳撕裂
     ≤50mm 量级时直接写 known_limits 更划算。放宽 --min-span/--multi-min 前先算这笔账。
 """
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402

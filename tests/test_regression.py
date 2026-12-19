@@ -3643,7 +3643,7 @@ class TestCliJsonContract(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "e1.json"
-            r = subprocess.run([sys.executable, str(src_path("e1_synthetic_test.py")), "--json", str(out)],
+            r = subprocess.run([sys.executable, str(src_path("tools/rig/e1_synthetic_test.py")), "--json", str(out)],
                                capture_output=True, text=True, encoding="utf-8", timeout=300)
             self.assertEqual(r.returncode, 0, (r.stderr or "")[-400:])
             doc = json.loads(out.read_text(encoding="utf-8"))

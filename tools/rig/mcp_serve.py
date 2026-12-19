@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""mcp_serve.py — AI 接入层的 MCP 传输壳（stdio）：把 agent/agent_api.py 注册成 MCP 工具/资源/提示。
+"""tools/rig/mcp_serve.py — AI 接入层的 MCP 传输壳（stdio）：把 agent/agent_api.py 注册成 MCP 工具/资源/提示。
 
     python _rigcheck/mcp_serve.py                # 起 stdio MCP 服务（客户端配置示例见 agent_api.CLIENT_CONFIG_HINT）
     python _rigcheck/mcp_serve.py --selftest     # 不启服务，打印工具注解/台账摘要/一条检索
@@ -10,6 +10,12 @@
 这里只是 AI 的只读查询与出图口。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/rig)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import json
@@ -154,7 +160,7 @@ def build_server():
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="mcp_serve.py", description="rigcheck 只读 MCP 服务（stdio）")
+    ap = argparse.ArgumentParser(prog="tools/rig/mcp_serve.py", description="rigcheck 只读 MCP 服务（stdio）")
     ap.add_argument("--selftest", action="store_true", help="不启服务，只打印工具/注解/摘要与一条检索")
     a = ap.parse_args(argv)
     if a.selftest:

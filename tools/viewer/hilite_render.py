@@ -28,7 +28,7 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI �
 from core.view_cam import aim_at  # noqa: E402
 
 
-from limb_geom import dominant_seg_dist  # noqa: E402
+from tools.geometry.limb_geom import dominant_seg_dist  # noqa: E402
 from riglib import (mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera,  # noqa: E402
                     render_still, rest_coords)  # （R9-F3/R14-F5）
 import facing as facing_mod  # noqa: E402

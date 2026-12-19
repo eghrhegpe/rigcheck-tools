@@ -74,7 +74,7 @@ def test_fix_obj_yup_transform_and_cli():
         a = Path(td) / "in.obj"
         b = Path(td) / "out.obj"
         a.write_text(src, encoding="utf-8")
-        import fix_obj_yup as fy
+        from tools.rig import fix_obj_yup as fy
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             fy.main([str(a), str(b)])

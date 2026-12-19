@@ -1,10 +1,16 @@
-"""limb_geom.py — 部位探针的纯几何/纯命名函数（不依赖 bpy，可裸 python 单测）
+"""tools/geometry/limb_geom.py — 部位探针的纯几何/纯命名函数（不依赖 bpy，可裸 python 单测）
 
 从 diagnostics/probes/limb_probe.py 抽出：骨名归一、侧别判据、热力色带、正交投影、重心采样网格。
 抽出来的理由：`diagnostics/probes/limb_probe.py` 顶部就 `import bpy`，单测跑不起来；而这些函数恰恰是最容易
 悄悄错的地方（`DEF-shin.L.001` 被当成没有侧别 → 对侧骨被算成「污染」）。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import numpy as np
 import os as _os, sys as _sys

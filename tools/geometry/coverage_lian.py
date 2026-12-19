@@ -1,5 +1,5 @@
 # AI生成
-"""coverage_lian.py — 交付声明 → 判据 → 状态 的覆盖表（把「未覆盖」显式列出来）
+"""tools/geometry/coverage_lian.py — 交付声明 → 判据 → 状态 的覆盖表（把「未覆盖」显式列出来）
 
 为什么存在（2026-12-11）：
   闸 PASS 之后，人看到的是「全绿」。但闸实际只覆盖：方向不变量、裙/发静止垂落、3 个姿势的 golden。
@@ -16,6 +16,12 @@
 退出码：0 无 FAIL 无 GAP；1 有 FAIL；3 只有 GAP（--strict 才算失败，默认 0）；2 输入错。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import json
@@ -23,7 +29,7 @@ import os
 import sys
 import registry
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json, run_capture, py_argv  # noqa: E402
@@ -32,7 +38,7 @@ BLENDER = blender_path.find()
 DEFAULT_BLEND = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/"
                  "LIN_rigged_spring.blend")
 DEFAULT_ASSET = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/asset.json")
-CANON = os.path.join(HERE, "pose_canonical.py")
+CANON = os.path.join(HERE, "pose", "pose_canonical.py")
 
 SKIRT_SAG_WARN, SKIRT_SAG_FAIL = 8.0, 10.0
 HAIR_SAG_WARN, HAIR_SAG_FAIL = 40.0, 60.0

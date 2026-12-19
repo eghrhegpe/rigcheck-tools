@@ -312,7 +312,7 @@ def compute_clusters(V, evidence, depths, seen_map, label, *, line_mm=DEFAULT_CL
 
 def compute_si_from_path(path, V, faces, tris, t2p, fcomp, label, *, cluster_line_mm=DEFAULT_CLUSTER_LINE_MM,
                          radius_mm=DEFAULT_RADIUS_MM, dirs_n=DEFAULT_DIRS, eps=DEFAULT_EPS):
-    import self_intersect as SI
+    from tools.geometry import self_intersect as SI
     si = SI.check_file(path, max_candidates=None, max_report=10 ** 9)
     if len(tris) != int(si.get("triangles", -1)):
         raise ValueError("三角数对不上（%d vs %s）——多边形三角化顺序变了，先修口径再跑"

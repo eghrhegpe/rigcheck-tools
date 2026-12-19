@@ -1,4 +1,4 @@
-"""topology.py — 壳（连通分量）的唯一实现：face=面-边连通 / vertex=顶点合并，数字不可混用。
+"""tools/geometry/topology.py — 壳（连通分量）的唯一实现：face=面-边连通 / vertex=顶点合并，数字不可混用。
 
 两种口径，数字不可混用：
   face   面-边连通：两个面共享一条边才算同壳。门禁 islands、体检、预览默认都用它。
@@ -6,6 +6,12 @@
 
 新增口径时：在这里加函数，并同步 SHELL_DEFS；不要在调用点自己写并查集。
 """
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from core import topo
 
 SHELL_DEF = "face"

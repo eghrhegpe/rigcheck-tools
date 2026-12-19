@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""saliency.py — 表面测地显著度内核（纯 numpy，无 bpy 依赖）
+"""tools/geometry/saliency.py — 表面测地显著度内核（纯 numpy，无 bpy 依赖）
 
 为什么要有（2026-12-10，ADR §二十.65 十九补之后）：
   `finger_count` 的测地场、G6 的尖刺判据都在说「这块网格凸出来了」，但没人回答
@@ -17,6 +17,12 @@
 会把网格拆成三点小岛，实测 1192 个分量），所以只在 blend 原网格上算。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import numpy as np
 

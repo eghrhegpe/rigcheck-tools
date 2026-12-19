@@ -1,11 +1,17 @@
-"""e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷造出来，看闸门抓不抓得住
+"""tools/rig/e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷造出来，看闸门抓不抓得住
 
-    python _rigcheck\\e1_synthetic_test.py          # 生成 OBJ + 跑 part_peek + 出战况表
-    python _rigcheck\\e1_synthetic_test.py --keep   # 只生成不测
+    python _rigcheck\\tools/rig/e1_synthetic_test.py          # 生成 OBJ + 跑 part_peek + 出战况表
+    python _rigcheck\\tools/rig/e1_synthetic_test.py --keep   # 只生成不测
 
 放 _rigcheck/（脚本纪律），产物落 _rigcheck/reports/synthetic/。
 每个案例是「一个已知的答案」：生成时就知道缺什么/坏什么，part_peek 的判定对答案。
 """
+# path bootstrap: repo root + script dir (moved into tools/rig)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture, py_argv  # noqa: E402
@@ -20,7 +26,7 @@ import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8
 
 rigcheck_util.ensure_utf8_stdio()
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(HERE, "reports", "synthetic")
 
 

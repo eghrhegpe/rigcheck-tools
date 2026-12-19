@@ -8,7 +8,7 @@
 为什么要有（2026-12-10，ADR §二十.65 十九补之后）：
   G6 给的是「p99.9 3.58×、尖刺 21 条」，但同一条 2.5mm 的坏边，落在腋窝折痕里就是要修的
   权重病，落在指尖/耳尖/褶脊上则是结构本身该有的陡度。之前只能靠人眼挨个出特写，这里
-  用 `saliency.py` 的测地场把两者分开，让判红时先给一份「噪声 / 结构」的账。
+  用 `tools/geometry/saliency.py` 的测地场把两者分开，让判红时先给一份「噪声 / 结构」的账。
 
 做法：
   1. 清 pose → 记 rest 顶点；按 `--pose-bone` 摆 `--x/--z` → 记摆后顶点。
@@ -41,7 +41,7 @@ if HERE not in sys.path:
 from proc_io import write_json  # noqa: E402
 
 import measure_metrics as mm                      # noqa: E402
-import saliency as sl                             # noqa: E402
+from tools.geometry import saliency as sl                             # noqa: E402
 
 
 from core.eval import world_co32 as _co

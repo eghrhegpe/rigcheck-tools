@@ -1,4 +1,4 @@
-"""topology.py — 1 环邻接与「邻接本身可不可信」。零 bpy，纯 numpy。
+"""tools/geometry/topology.py — 1 环邻接与「邻接本身可不可信」。零 bpy，纯 numpy。
 
 只把**共边**的面算 1 环邻面（只共顶点的不算）。同时记下三类会让邻接失效的边/面：
 

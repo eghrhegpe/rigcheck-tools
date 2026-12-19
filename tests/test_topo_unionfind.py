@@ -136,7 +136,7 @@ class ExhaustiveContractTest(unittest.TestCase):
     """
 
     def test_all_simple_graphs_up_to_5_vertices(self):
-        import topology
+        from tools.geometry import topology
         for n in range(0, 6):
             pairs = list(itertools.combinations(range(n), 2))
             for mask in range(1 << len(pairs)):
@@ -150,7 +150,7 @@ class ExhaustiveContractTest(unittest.TestCase):
                     self.assertEqual(rets, [None] * len(order), f"union 返回值变了 n={n}")
 
     def test_self_loops_and_duplicate_edges(self):
-        import topology
+        from tools.geometry import topology
         e = [(0, 0), (1, 2), (1, 2), (3, 3), (2, 1), (4, 5), (5, 4)]
         find, union = topology.union_find(6)
         for a, b in e:
@@ -158,7 +158,7 @@ class ExhaustiveContractTest(unittest.TestCase):
         self.assertEqual([find(i) for i in range(6)], _legacy_ra_to_rb(6, e))
 
     def test_empty_set(self):
-        import topology
+        from tools.geometry import topology
         topology.union_find(0)          # 构造不抛（空集合没有可 find 的键）
         self.assertEqual(_legacy_ra_to_rb(0, []), [])
 
@@ -168,14 +168,14 @@ class ForwardingTest(unittest.TestCase):
 
     def test_no_local_union_find_loop(self):
         import inspect
-        import topology
+        from tools.geometry import topology
         src = inspect.getsource(topology.union_find)
         self.assertIn("UnionFind", src)
         self.assertNotIn("def find", src)
         self.assertNotIn("while par", src)
 
     def test_root_ids_match_frozen(self):
-        import topology
+        from tools.geometry import topology
         e = [(0, 1), (3, 4), (4, 5)]
         find, _union = topology.union_find(7)
         for a, b in e:

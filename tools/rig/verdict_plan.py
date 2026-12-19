@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """verdict_plan.py — B4 第三批：谁该接 `RESULT` 末行，**跑出来**再决定，不靠猜。
 
-背景：`verdictify.py` 能改文件，但"该不该改"上一批判据只有静态的（唯一 sys.exit）。
+背景：`tools/rig/verdictify.py` 能改文件，但"该不该改"上一批判据只有静态的（唯一 sys.exit）。
 `sys.exit(main())` 这种 362 个，静态看不出 main 会返什么、下游有没有人 grep 它的 stdout。
 所以这里换个顺序：**先在隔离副本里把脚本跑两遍**，能稳定给出 0/1/2 的才进候选。
 
@@ -191,7 +191,7 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
     mode="exit"：换出口（sys.exit→emit_rc）；mode="tail"：模块末尾补成功出口。
     """
     sys.path.insert(0, ROOT)
-    import verdictify
+    from tools.rig import verdictify
 
     ready = files if files is not None else read_json(plan_json)["ready"]
     convert = verdictify.convert if mode == "exit" else verdictify.convert_tail

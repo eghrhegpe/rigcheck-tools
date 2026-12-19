@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""self_intersect.py — 通用网格自交检测（件内 self-intersection + 件间 interpenetration）
+"""tools/geometry/self_intersect.py — 通用网格自交检测（件内 self-intersection + 件间 interpenetration）
 
 ## 为什么单独一个模块
 
@@ -38,6 +38,12 @@
 合成一个数字会让「拆件没拆干净」和「白模自己卷了」变成同一个指标，无法分派责任人。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/geometry)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import itertools
 
@@ -983,7 +989,7 @@ def main(argv):
             v = a.split("=", 1)[1]
             max_report = 10 ** 9 if v.lower() in ("0", "none", "inf", "all") else int(v)
     if not args:
-        print("用法：python3 self_intersect.py <x.obj|x.glb> [--eps-rel=1e-6] "
+        print("用法：python3 tools/geometry/self_intersect.py <x.obj|x.glb> [--eps-rel=1e-6] "
               "[--max-candidates=N|0] [--max-report=N|0]")
         return 2
     r = check_file(args[0], eps_rel=eps_rel, max_candidates=max_cand, max_report=max_report)

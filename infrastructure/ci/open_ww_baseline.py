@@ -30,7 +30,7 @@ FROZEN = {
     'infrastructure/docs/claim_scope.py': 1,
     'tools/glb/compact_glb.py': 1,
     'defect/defect_export.py': 1,
-    'fix_obj_yup.py': 2,
+    'tools/rig/fix_obj_yup.py': 2,
     'weight/weight_foot_claim.py': 1,
     'tools/rig/gen3d_drive.py': 1,
     'tools/rig/gen3d_fetch.py': 7,

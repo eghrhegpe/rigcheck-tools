@@ -21,7 +21,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json, os, re, sys
 from infrastructure.reports import reportlib
-import assetrules
+from tools.rig import assetrules
 
 try:
     import bpy

@@ -37,7 +37,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import skirt_thresholds as TH            # noqa: E402
-import skirt_topology as topology   # noqa: E402  （与根 topology.py 的壳口径不是一回事）
+import skirt_topology as topology   # noqa: E402  （与根 tools/geometry/topology.py 的壳口径不是一回事）
 import skirt_geometry_metrics as GM      # noqa: E402
 import skirt_temporal_analysis as TA     # noqa: E402
 import skirt_report as RP                # noqa: E402

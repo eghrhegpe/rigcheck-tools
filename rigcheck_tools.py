@@ -115,7 +115,7 @@ TOOLS = {
         "purpose": "链内纵向权重图案重设计（低维乘性因子，不跨链、不新增骨骼）。"},
     "skirt_zero_cross": {"file": "skirt/skirt_zero_cross.py", "runner": "blender_file", "digest": ("ZERO|", "Traceback"),
         "purpose": "穿零检查：面被压穿过零面积且与 1 环邻面反目（相对自法线过 90° 不够，整片一起转会假阳）"},
-    "mutation": {"file": "mutation.py", "runner": "py", "digest": None, "entry": "raw",
+    "mutation": {"file": "tools/geometry/mutation.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "注入式反证守卫：证明「注入真的发生过」——防止改错位置后测试仍绿，把空转读成反证通过"},
     "import_smoke": {"file": "infrastructure/ci/import_smoke.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "导入可达性：逐个 import 族包，区分 OK / SKIP(needs bpy) / FAIL（AST 证明不了装没装上）"},
@@ -709,7 +709,7 @@ TOOLS = {
         "purpose": "轴回归：四向/斜向轴定义 + 合成点云错轴必红 + 真件手臂区 1641 顶点在肩高、排除 glTF_not_exported 的 r=1.0 球",
     },
     "coverage_lian": {
-        "file": "coverage_lian.py", "runner": "py", "digest": ("覆盖", "COVERAGE", "GAP"),
+        "file": "tools/geometry/coverage_lian.py", "runner": "py", "digest": ("覆盖", "COVERAGE", "GAP"),
         "entry": "coverage-lian",
         "purpose": "交付声明→判据→状态覆盖表：实测/构建记录/无判据 三分，GAP 与 KNOWN 显式列出，防「闸 PASS 就全绿」的错觉",
     },
@@ -1063,7 +1063,7 @@ TOOLS = {
         "doc": "docs/775", "what": "参考图审计：分辨率/主体占比/可用性（技能包在直调）",
     "purpose": "参考图（立绘/三视图）分区体检，只读、不动盘（2026-12-03）。"},
     "long_shell_chain": {
-        "file": "long_shell_chain.py", "runner": "blender_file", "digest": ("[long_shell]", "[chain "),
+        "file": "tools/geometry/long_shell_chain.py", "runner": "blender_file", "digest": ("[long_shell]", "[chain "),
         "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
     "purpose": "下垂长壳自动手术（docs/173/174 方法的工具化，2026-12-01 某资产裙摆验证）"},
     "fbx_to_obj": {
@@ -1123,7 +1123,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "顶点色公共件纯函数判据（7 例）",
     "purpose": "顶点色公共件的纯函数判据（裸 python）"},
     "limb_geom": {
-        "file": "limb_geom.py", "runner": "none", "digest": (),
+        "file": "tools/geometry/limb_geom.py", "runner": "none", "digest": (),
         "doc": "docs/1022", "what": "部位探针纯函数唯一实现（不 import bpy，可单测）",
     "purpose": "部位探针的纯几何/纯命名函数（不依赖 bpy，可裸 python 单测）"},
     "limb_probe": {

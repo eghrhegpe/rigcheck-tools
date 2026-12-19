@@ -37,7 +37,6 @@ asset/asset_perf.py
 asset/asset_precheck.py
 asset/asset_profile.py
 asset/asset_rig_frame.py
-assetrules.py
 backup_manifest.py
 baseline_store.py
 bind/bind_attribute_deform.py
@@ -113,7 +112,6 @@ cloth/cloth_bake_cluster.py
 cloth/cloth_bake_layers.py
 cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
-coverage_lian.py
 criteria.py
 critique_log.py
 dead_evidence_report.py
@@ -166,7 +164,6 @@ diagnostics/probes/unbound_scan.py
 diagnostics/probes/v8_hit_target_probe.py
 diagnostics/probes/viewing_conditions.py
 dojo.py
-e1_synthetic_test.py
 eye/eye_diag.py
 eye/eye_diag_core.py
 eye/eye_diag_cover.py
@@ -175,7 +172,6 @@ eye/eye_island_probe.py
 eye/eye_ruler.py
 facing.py
 file_dedup.py
-fix_obj_yup.py
 flowcheck.py
 freeze_prune.py
 fsmemo.py
@@ -323,11 +319,8 @@ joints/joints_symcheck.py
 layout_scan.py
 ledger.py
 ledger_appended.py
-limb_geom.py
 limits.py
-long_shell_chain.py
 magnitude.py
-mcp_serve.py
 measure_metrics.py
 mesh/mesh_backface_probe.py
 mesh/mesh_decimate_mobile.py
@@ -365,7 +358,6 @@ mesh/mesh_verify_weld_mapping.py
 mesh/mesh_view.py
 mesh/mesh_weld_part4.py
 mesh/mesh_weld_remap.py
-mutation.py
 normalize/normalize_asset_paths.py
 normalize/normalize_views.py
 obj_diff.py
@@ -460,7 +452,6 @@ ref/ref_overlay.py
 ref/ref_overlay_render.py
 ref/ref_static_check.py
 registry.py
-relocate_paths.py
 render_common.py
 rewrite/rewrite_manifest_paths.py
 rewrite/rewrite_stored_paths.py
@@ -530,7 +521,6 @@ rigcheck_util.py
 rigfit.py
 riglib.py
 run.py
-saliency.py
 seam/seam_audit.py
 seam/seam_band_probe.py
 seam/seam_bone_audit.py
@@ -547,7 +537,6 @@ section/section_compare.py
 section/section_grid.py
 section/section_matrix.py
 section/section_snapshot.py
-self_intersect.py
 shell/shell_bbox_match.py
 shell/shell_groups.py
 shell/shell_key.py
@@ -828,12 +817,19 @@ tools/gate/verify_delivery.py
 tools/gate/vmode_check.py
 tools/gate/vtabs_config_check.py
 tools/gate/workspace_stability_check.py
+tools/geometry/coverage_lian.py
 tools/geometry/island_pick.py
 tools/geometry/island_plot.py
+tools/geometry/limb_geom.py
+tools/geometry/long_shell_chain.py
 tools/geometry/multipart_audit.py
+tools/geometry/mutation.py
 tools/geometry/normals_audit.py
 tools/geometry/orient_audit.py
+tools/geometry/saliency.py
+tools/geometry/self_intersect.py
 tools/geometry/show_island.py
+tools/geometry/topology.py
 tools/glb/compact_glb.py
 tools/glb/export_assert.py
 tools/glb/export_baseline.py
@@ -859,17 +855,23 @@ tools/part/target_pick.py
 tools/part/zone_split.py
 tools/rig/add_sphere.py
 tools/rig/arm_mirror_fix.py
+tools/rig/assetrules.py
 tools/rig/build_head_crop.py
 tools/rig/build_head_crop_shells.py
 tools/rig/cut_head.py
+tools/rig/e1_synthetic_test.py
+tools/rig/fix_obj_yup.py
 tools/rig/gen3d_drive.py
 tools/rig/gen3d_fetch.py
+tools/rig/mcp_serve.py
 tools/rig/obj_xform.py
 tools/rig/p1_report.py
 tools/rig/paint_by_bone.py
+tools/rig/relocate_paths.py
 tools/rig/stereo_pair.py
 tools/rig/unify.py
 tools/rig/verdict_plan.py
+tools/rig/verdictify.py
 tools/uv/atlas_batch.py
 tools/uv/atlas_class.py
 tools/uv/atlas_summary.py
@@ -920,7 +922,6 @@ tools/weight/repair_router.py
 tools/weight/samecheck.py
 tools/weight/wgeo.py
 topo_flow.py
-topology.py
 tripo/tripo_anim_apply.py
 tripo/tripo_finale.py
 tripo/tripo_move_to_sym.py
@@ -980,7 +981,6 @@ variant/variant_redesign_check.py
 variant/variant_scan.py
 variant/variant_select.py
 variant/variant_selection_check.py
-verdictify.py
 view/view_compare.py
 view/view_contract.py
 view/view_io.py

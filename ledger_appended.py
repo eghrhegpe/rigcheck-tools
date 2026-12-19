@@ -26,7 +26,7 @@ import os
 _BUCKET_CLI_12_05 = {
     "dimension_check": "验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封",
     "e1_gate": "e1_gate.py — E1 闸门聚合：跑完生成端一条命令出全部判据（docs/603 E",
-    "e1_synthetic_test": "e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷",
+    "e1_synthetic_test": "tools/rig/e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷",
     "head_split_scan": "head_split_scan.py — 头身分离可行性扫描（连通域口径）。",
     "hy31_bind_lab": "Run and compare candidate bindings for one Hua",
     "normalize_asset_paths": "normalize_asset_paths.py — 把存量 asset.json 的绝对路",
@@ -480,7 +480,7 @@ def apply(T):
         "purpose": "测试生命周期审计：skip 分 environmental/temporary/obsolete，"
                    "temporary 必须带 skip-until；伪 skip（print+return）单列；基线只拦新增"}
 
-    T["self_intersect"] = {"file": "self_intersect.py", "runner": "py", "digest": None,
+    T["self_intersect"] = {"file": "tools/geometry/self_intersect.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "通用网格自交检测：空间哈希粗筛 + 边-三角精判；件内与件间分报；"
                    "穿模(TRANSVERSE)才 FAIL，重叠/扎边/接触归 WARN，退化面单列 DEGENERATE_GEOMETRY；"
@@ -491,7 +491,7 @@ def apply(T):
         "purpose": "目录健康读数：平铺/目录数、单复数命名分裂、根目录 .py 三档存活"
                    "（import / 带引号引用 / 仅裸文本或完全无引用）——只给读数不动文件"}
 
-    T["mutation"] = {"file": "mutation.py", "runner": "py", "digest": None,
+    T["mutation"] = {"file": "tools/geometry/mutation.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "注入式反证的守卫：目标必须存在、替换后 sha 必须变、退出必须复原原 sha。"
                    "防止「str.replace 静默无操作 + 测试仍绿」被当成反证成立（2026-12-13 真实事故）"}
@@ -650,7 +650,7 @@ def apply(T):
     T["export_obj_solid"] = {"file": "mesh/mesh_export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "开放壳实心化：补洞 → 统一法线 → 体素重网格，导出可做布尔/体素流程的实心件"}
 
-    T["fix_obj_yup"] = {"file": "fix_obj_yup.py", "runner": "python", "digest": None, "entry": None,
+    T["fix_obj_yup"] = {"file": "tools/rig/fix_obj_yup.py", "runner": "python", "digest": None, "entry": None,
         "purpose": "OBJ 轴向归一：Blender Z-up ↔ 仓库约定 Y-up（height 在 ±Y）"}
 
     T["measure_arm"] = {"file": "diagnostics/probes/measure_arm.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1457,7 +1457,7 @@ def apply(T):
                    "＋任意平面截面（交线按件分色、点/线段标注、比例尺）。只读 OBJ，只写 --out PNG"}
 
         # 2026-12-16：给 AI 的只读 MCP 入口（stdio）：工具检索 / clearance 证据查询 / mesh_figure 转调 / GUI Blender 桥
-    T["mcp_serve"] = {"file": "mcp_serve.py", "runner": "python", "digest": None, "entry": "raw",
+    T["mcp_serve"] = {"file": "tools/rig/mcp_serve.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "AI 接入层的 MCP 传输壳（stdio，fastmcp，8 工具+3 资源+1 提示）：只做注册与转发，实现在 agent/agent_api.py。不承载门禁判词，判据全转调既有模块"}
     T["agent_api"] = {"file": "agent/agent_api.py", "runner": "none", "digest": None, "entry": None,
         "purpose": "AI 接入层纯函数（无 fastmcp 依赖）：台账检索/clearance 证据查询/出图转调/si_split/si_cluster/run.py 只读白名单/GUI 桥/evidence 索引；判据全转调既有模块"}

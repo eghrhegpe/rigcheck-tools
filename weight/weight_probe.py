@@ -47,7 +47,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from limb_geom import seg_dist  # noqa: E402
+from tools.geometry.limb_geom import seg_dist  # noqa: E402
 from riglib import settle  # noqa: E402  （riglib 的 bpy 是函数内导入，纯库可安全 import）
 from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 

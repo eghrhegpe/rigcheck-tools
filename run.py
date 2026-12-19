@@ -896,7 +896,7 @@ def cmd_springinject(a) -> int:
 
 def cmd_coverage_lian(a) -> int:
     """交付声明→判据→状态 的覆盖表（实测/构建记录/无判据 三分，GAP 显式列出）。"""
-    args = py_argv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_lian.py"))
+    args = py_argv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools/geometry/coverage_lian.py"))
     if a.blend:
         args.append(a.blend)
     if a.no_pose:
@@ -3435,7 +3435,7 @@ CHECKS = {
     "e1-gate":            ("e1_gate.py", False, False),
     "head-split":         ("head_split_scan.py", False, False),
     "redraw-candidates":  ("tools/viewer/redraw_candidates.py", False, False),
-    "e1-synthetic":       ("e1_synthetic_test.py", False, False),
+    "e1-synthetic":       ("tools/rig/e1_synthetic_test.py", False, False),
     "arp-patch":          ("arp_headless_patch.py", False, True),
     "normalize-paths":    ("normalize/normalize_asset_paths.py", False, True),
     "parts-tab":          ("tools/part/parts_tab_check.py", True, False),

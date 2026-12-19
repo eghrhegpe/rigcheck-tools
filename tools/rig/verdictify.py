@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""verdictify.py — 把出口换成 `raise SystemExit(emit_rc(X))`（B4 批量接末行）。
+"""tools/rig/verdictify.py — 把出口换成 `raise SystemExit(emit_rc(X))`（B4 批量接末行）。
 
 纪律（与 §19 一致）：**X 的求值不变、rc 不变、人读文本不变**，只多一行 `RESULT {json}`。
 所以这不是"改判据"，是"补出口"。
@@ -17,12 +17,18 @@
    单行切会把字符串切断。改成**两点插字**（在左括号后插 `emit_rc(`、在原右括号后插 `)`）。
 
 用法：
-    python3 verdictify.py --check            # 只体检，列出能不能接
-    python3 verdictify.py --all              # 对所有合格文件接上
-    python3 verdictify.py -- <file...>       # 指定文件
+    python3 tools/rig/verdictify.py --check            # 只体检，列出能不能接
+    python3 tools/rig/verdictify.py --all              # 对所有合格文件接上
+    python3 tools/rig/verdictify.py -- <file...>       # 指定文件
     运行后必跑: probe_verdict_batch2.py / verdict_plan.py --apply
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/rig)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 from rigcheck_util import exit_cli, run_capture, git_argv, git_run, py_argv  # noqa: E402
 from core import cli
 

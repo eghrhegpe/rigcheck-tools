@@ -3009,7 +3009,7 @@ def run(root: Path, here: Path) -> int:
     if new_abs:
         rc = 1
         print(f"× 读数里含「仓内绝对路径」新增 {len(new_abs)} 份（换机即废；写侧走 "
-              f"rigcheck_util.repo_rel，存量用 relocate_paths.py --write，`217`）：")
+              f"rigcheck_util.repo_rel，存量用 tools/rig/relocate_paths.py --write，`217`）：")
         for rel, ln, seg in new_abs[:15]:
             print(f"   - {rel}:{ln}  …/{seg}")
         if len(new_abs) > 15:

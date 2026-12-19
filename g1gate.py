@@ -679,7 +679,7 @@ def buried_sheet_rows(mesh_parts, checks, *, on_positive=None, recheck_candidate
 def _buried_target_audit(tris):
     """Local, bounded self-intersection check for a sampled-above target shell."""
     import numpy as np
-    from self_intersect import check_mesh
+    from tools.geometry.self_intersect import check_mesh
 
     if not 4 <= len(tris) <= BURIED_TARGET_MAX_TRIANGLES:
         return dict(exec="UNVERIFIED", reason="target_triangle_limit", triangles=len(tris))
@@ -1114,7 +1114,7 @@ def _si_depth_bands(r):
     只报 p50/max 会让「37 处深穿」藏在「max 40.9mm」一个数字里。分档就是把形状说出来。
     外凸（out_depth）语义是壳层擦边/翻边鼓出，另列 `out_bulge`/`out_only`，不冒充穿透。
     """
-    import self_intersect as SI
+    from tools.geometry import self_intersect as SI
     return _si_depth_summary(r, SI.summarize_depth)["bands"]
 
 
@@ -1137,7 +1137,7 @@ def self_intersect_row(path, checks):
              "已豁免（SKIP_SELF_INTERSECT=1）", "豁免留痕；发布前请复查为什么豁免", exec="UNVERIFIED")
         return
     try:
-        import self_intersect as SI
+        from tools.geometry import self_intersect as SI
         r = SI.check_file(path, max_candidates=SELF_INTERSECT_MAX_CAND,
                           max_report=SELF_INTERSECT_MAX_EV, depth_summary_spec=_si_summary_spec())
     except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
@@ -1148,7 +1148,7 @@ def self_intersect_row(path, checks):
     if r["triangles"] > SELF_INTERSECT_MAX_TRI:
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：{r['triangles']} 三角面超上限 {SELF_INTERSECT_MAX_TRI}",
-             "用 self_intersect.py 单独跑，或提高上限后复判", exec="UNVERIFIED")
+             "用 tools/geometry/self_intersect.py 单独跑，或提高上限后复判", exec="UNVERIFIED")
         return
 
     note = ""
@@ -1160,7 +1160,7 @@ def self_intersect_row(path, checks):
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：同桶候选 {r['candidate_pairs_total']} 对超预算（预算 {SELF_INTERSECT_MAX_CAND}）；"
              "截断按桶顺序进行，等于只查了模型的一部分（不是抽样），这个数字不能当结论",
-             f"全量复判：python3 self_intersect.py {path} --max-candidates=0", exec="UNVERIFIED")
+             f"全量复判：python3 tools/geometry/self_intersect.py {path} --max-candidates=0", exec="UNVERIFIED")
         return
     if r.get("degenerate_faces"):
         note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"
@@ -1182,7 +1182,7 @@ def self_intersect_row(path, checks):
             depth += f"（交线长 max {r['depth_rel_max']*100:.3f}%，不是深度）"
     # 前 5 处穿模坐标（`SI.check_file` 早就算好了，此前一直没递出来）：判词让复核者
     # 「按 evidence 定位」，没有坐标就只能空手。只放 5 条——它回答「去哪看」，
-    # 不承担分布统计；要全量用 `python3 self_intersect.py <file> --max-candidates=0`.
+    # 不承担分布统计；要全量用 `python3 tools/geometry/self_intersect.py <file> --max-candidates=0`.
     # evidence 里先混着 DEGENERATE_GEOMETRY（face_b=None）——它不是穿模，却因为排序靠前
     # 占据了「首处位置」，照着去找只会找到一条退化棱。先挑成对的穿模记录，再退回全量。
     _all_ev = [e for e in (r.get("evidence") or []) if e.get("face_b") is not None] \
@@ -1226,7 +1226,7 @@ def self_intersect_row(path, checks):
             _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
                  f"{partial}：已见最深 {bands['max_mm']:.1f}mm，"
                  f"无法排除 ≥{SI_DEEP_MM:g}mm 深穿；已见分档：{band_txt}{out_txt}",
-                 f"全量复判：python3 self_intersect.py {path} --max-candidates=0 --max-report=0",
+                 f"全量复判：python3 tools/geometry/self_intersect.py {path} --max-candidates=0 --max-report=0",
                  evidence=ev, exec="UNVERIFIED")
         elif bands["mid"]:
             _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",

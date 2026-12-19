@@ -1,5 +1,5 @@
 # AI生成
-"""relocate_paths.py — 把存量读数里的「仓内绝对路径」原地改成仓库相对路径（只读→`--write` 才落盘）。
+"""tools/rig/relocate_paths.py — 把存量读数里的「仓内绝对路径」原地改成仓库相对路径（只读→`--write` 才落盘）。
 
 **为什么需要**：AGENTS「路径只写仓库相对路径」此前只在 writer 侧成立（`rigcheck_util.repo_rel`，
 2026-12-02 起四个探针 + status 指针都走它）。存量读数（2026-12-02 实测 `reports/**/*.json` 495 份里
@@ -32,6 +32,12 @@
 报 0 处待改），两者不冲突；留着那件是因为 deliver 链的历史注释与 `143` 的账都指向它。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/rig)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import json

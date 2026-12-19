@@ -102,7 +102,7 @@ def _components(nf, edges):
     并查集不在这里自己写——`topology.union_find()` 是唯一实现（2026-12-14 收口），
     口径 `face`（共边才算同壳），与 `part_peek` / 体检 / 门禁一致。
     """
-    from topology import union_find as _uf
+    from tools.geometry.topology import union_find as _uf
     find, union = _uf(nf)
     for refs in edges.values():
         if len(refs) != 2:
@@ -316,7 +316,7 @@ def audit(path, evidence=8, faces_out=False):
     # 判据只用流形边相邻（拓扑），不用距离。
     inv_set = [fi for fi in range(nf) if cls[fi] == C_INVERT]
     inv_idx = {f: k for k, f in enumerate(inv_set)}
-    from topology import union_find as _uf
+    from tools.geometry.topology import union_find as _uf
     _fp, _union = _uf(len(inv_set))
 
     for (a, b), refs in edges.items():
@@ -424,7 +424,7 @@ def _audit_subshell(path, evidence=8, faces_out=False):
 
     junction, nm_edges, nm_verts = _junction_faces(F, edges)
     # 交汇连通块只报数：以非流形顶点为桥，把交汇面并起来
-    from topology import union_find as _uf0
+    from tools.geometry.topology import union_find as _uf0
     _jf, _jun = _uf0(nf)
     by_v = defaultdict(list)
     for fi in junction:
@@ -594,7 +594,7 @@ def _audit_subshell(path, evidence=8, faces_out=False):
 
     inv_set = [fi for fi in range(nf) if cls[fi] == C_INVERT]
     inv_idx = {f: k for k, f in enumerate(inv_set)}
-    from topology import union_find as _uf
+    from tools.geometry.topology import union_find as _uf
     _p2, _u2 = _uf(len(inv_set))
     for (a, b), refs in edges.items():
         if len(refs) != 2:

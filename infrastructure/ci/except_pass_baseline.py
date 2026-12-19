@@ -33,7 +33,7 @@ FROZEN = {
     'tools/viewer/jobs.py': 1,
     'tools/gate/layout_audit.py': 2,
     'rig/rig_leg_halo.py': 1,
-    'long_shell_chain.py': 1,
+    'tools/geometry/long_shell_chain.py': 1,
     'tools/asset/manifest.py': 2,
     'rig/rig_neck_ramp.py': 1,
     'normalize/normalize_asset_paths.py': 1,

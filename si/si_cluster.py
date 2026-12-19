@@ -226,7 +226,7 @@ def _edge_scale_mm(verts, faces):
 
 
 def audit(path, line_mm=DEFAULT_LINE_MM, radius_mm=DEFAULT_RADIUS_MM):
-    import self_intersect as SI
+    from tools.geometry import self_intersect as SI
     import part_peek
 
     si = SI.check_file(path, max_candidates=None, max_report=10 ** 9)

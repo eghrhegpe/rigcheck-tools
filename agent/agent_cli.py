@@ -7,7 +7,7 @@
     python _rigcheck/agent/agent_cli.py evidence [--json]
     python _rigcheck/agent/agent_cli.py specs
 
-与 mcp_serve.py 共用 agent/agent_api.py（同一份实现，不另写判据）。
+与 tools/rig/mcp_serve.py 共用 agent/agent_api.py（同一份实现，不另写判据）。
 退出码：0 成功且有结果 / 1 查询失败或 ok=False（错误文案打到 stdout）/ 2 用法错。
 """
 from __future__ import annotations

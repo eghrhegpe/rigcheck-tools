@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # -P 加载�
 import os
 
 import numpy as np
-from limb_geom import side_of
+from tools.geometry.limb_geom import side_of
 from proc_io import git_text_raw, read_json, run_capture, git_argv  # legacy import path
 
 
