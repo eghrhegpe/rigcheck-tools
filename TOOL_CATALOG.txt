@@ -170,7 +170,6 @@ eye/eye_ruler.py
 facing.py
 file_dedup.py
 flowcheck.py
-g1_pick.py
 g1gate.py
 gate_cache.py
 glb/glb_anim_peek.py
@@ -782,6 +781,7 @@ tools/gate/discrim_power.py
 tools/gate/dual_evidence_audit.py
 tools/gate/e1_gate.py
 tools/gate/evidence_summary.py
+tools/gate/g1_pick.py
 tools/gate/gate_audit.py
 tools/gate/gate_mutation_probe.py
 tools/gate/gate_rc.py

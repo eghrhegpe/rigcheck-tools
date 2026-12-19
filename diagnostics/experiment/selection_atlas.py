@@ -396,7 +396,7 @@ def compute_structure(V, faces, vcomp, fcomp_rel, n_comp):
     用本工具自己的连通件构造最小 pk（coords / vertex_comp / parts.faces），
     `_structure` 只看这些字段，件号与本工具 comp 编号一一对应，便于在连通件图上按号找。
     """
-    import g1_pick
+    from tools.gate import g1_pick
     cnt = np.bincount(fcomp_rel, minlength=n_comp)
     pk = {"coords": V, "vertex_comp": vcomp, "up_axis": "Y",
           "parts": [{"faces": int(c)} for c in cnt]}
@@ -761,7 +761,7 @@ def _comp_colors(n, order):
 
 def _draw_struct_bands(ax, d, st):
     """在连通件正视图上叠加 g1_pick 的四条硬裁高度带（同源 BANDS），标出该带主导件号。"""
-    from g1_pick import BANDS
+    from tools.gate.g1_pick import BANDS
     H = float(d["V"][:, 1].max()) or 1.0
     zh = {"foot": "足", "knee": "膝", "skirt": "裙", "chest": "胸"}
     dom = st.get("band_comp") or {}

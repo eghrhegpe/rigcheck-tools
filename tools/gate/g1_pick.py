@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""g1_pick.py — S3 选版指标卡：硬裁 → 支配分析 → 不可逆性 tiebreak（只读，纯 Python）
+"""tools/gate/g1_pick.py — S3 选版指标卡：硬裁 → 支配分析 → 不可逆性 tiebreak（只读，纯 Python）
 
 ## 这张卡解决什么
 
@@ -38,6 +38,12 @@
 退出码：0 跑通；2 参数错。**不表达 pass/fail**——选版是人的决定，本卡只把依据摆齐。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/gate)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import read_json  # noqa: E402
 
@@ -45,7 +51,7 @@ import collections
 import os
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 if os.path.join(_HERE, "part") not in sys.path:

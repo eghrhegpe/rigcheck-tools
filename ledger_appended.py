@@ -1535,7 +1535,7 @@ def apply(T):
         "purpose": "按面顶点数逐面上色（四边绿/三角红/n-gon蓝）：material_index 直上，不渗色（preview_parts --faceset 走顶点色，三角件会整车染红）；打 QP 行带三色计数/quad_pct/tri_eq，与 topo_flow 同判据可对拍",
     }
     T["g1_pick"] = {
-        "file": "g1_pick.py", "runner": "python", "digest": None, "entry": "raw",
+        "file": "tools/gate/g1_pick.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
     }
     T["selfint_true_depth"] = {

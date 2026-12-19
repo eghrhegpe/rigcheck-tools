@@ -30,7 +30,7 @@ if str(HERE) not in sys.path:
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-import g1_pick  # noqa: E402
+from tools.gate import g1_pick  # noqa: E402
 
 STEPS = 20          # 每条棱柱从 y0 到 y1 分 20 段
 RING = 8            # 每层环 8 个顶点（矩形）

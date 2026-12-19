@@ -179,7 +179,7 @@ def structure_facts(src_path):
     if not (src_path and Path(src_path).is_file()):
         return {"err": "源件不在盘"}
     try:
-        import g1_pick
+        from tools.gate import g1_pick
         return g1_pick.structure_of(str(src_path))
     except (OSError, ImportError, KeyError, IndexError, ValueError, TypeError,
             RuntimeError, AttributeError) as exc:
