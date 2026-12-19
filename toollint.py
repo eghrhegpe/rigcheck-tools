@@ -815,7 +815,11 @@ def check_rc_wording(here: Path):
                 if any(w in line for w in _RC_OK_WORDS):
                     continue
                 if any(w in line for w in _RC_BAD_WORDS):
-                    got.append((f.name, no, line.strip()[:90]))
+                    try:
+                        _relf = f.relative_to(here).as_posix()
+                    except ValueError:
+                        _relf = f.name
+                    got.append((_relf, no, line.strip()[:90]))
             _facts_put("rc_wording_v2", key, sig, st.st_mtime_ns, got, gate_cache)
         bad.extend(got)
     gate_cache.facts_flush()
@@ -1023,7 +1027,11 @@ def check_docs_refs(root: Path, here: Path):
                     else:
                         continue                # 142/E7：节号/子项，判不了就不报
                     if not ok:
-                        bad.append((p.name, no, c))
+                        try:
+                            _relp = p.relative_to(here).as_posix()
+                        except ValueError:
+                            _relp = p.name
+                        bad.append((_relp, no, c))
     return bad
 
 
@@ -1742,7 +1750,11 @@ def check_pose_mode_on_save(here: Path):
             km = next((k for k in node.keywords if k.arg == "keep_mode"), None)
             keeps = km is not None and isinstance(km.value, ast.Constant) and km.value.value is True
             if not keeps:
-                hits.append((p.name, node.lineno,
+                try:
+                    _relp = p.relative_to(here).as_posix()
+                except ValueError:
+                    _relp = p.name
+                hits.append((_relp, node.lineno,
                              (ast.get_source_segment(src, node) or "clear_pose(...)")[:70]))
     return hits
 
@@ -4080,13 +4092,18 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     # 数字与刚取到的快照完全同源（实测 root 592 / all 1835 / tracked 1834 / untracked 1 / dirty 2），
     # 改为直接从快照派生；非 git 树回退旧路径。
     if before.get("git"):
-        st = {"root": _meta["root"], "all": len(rels), "hidden": len(rels) - _meta["root"]}
+        try:
+            _ncanon = len([p for p in registry.script_paths(here) if p.is_file()])
+        except Exception:  # noqa: BLE001
+            _ncanon = _meta["root"]
+        st = {"root": _meta["root"], "canonical": _ncanon,
+              "all": len(rels), "hidden": len(rels) - _meta["root"]}
         prov = {"ok": True, "pathspec": "*.py", "tracked": _meta["tracked"],
                 "untracked": _meta["untracked"], "dirty": _meta["dirty"]}
     else:
         st = scan_stats(here)
         prov = scan_provenance(here)
-    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} / 规范 {st.get('canonical', st['root'])} 个 .py / 全树 {st['all']} 个")
     print("· " + provenance_label(prov))
     _t["scan_stats"] = _time.perf_counter() - _t0 - _t["before"]
 

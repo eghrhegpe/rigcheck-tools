@@ -110,6 +110,27 @@ class ScopeTest(unittest.TestCase):
         self.assertIn("anim/anim_y.py", newf, newf)
         self.assertIn(1, added["anim/anim_y.py"])
 
+    def test_run_fast_catches_nested_new_violation(self):
+        # 2026-12-20：_diff_py 返回相对路径后，run_fast 的 _new_hits 必须真能命中族目录新违规。
+        import io
+        from contextlib import redirect_stdout
+        d = self.d
+        git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false"]
+        subprocess.run(git + ["init", "-q"], check=True)
+        fam = d / "anim"; fam.mkdir()
+        (fam / "anim_ok.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
+        subprocess.run(git + ["add", "."], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        (fam / "anim_bad.py").write_text(
+            "def g(d):\n    return d.get('k', {}).get('x')\n", encoding="utf-8")
+        subprocess.run(git + ["add", "anim/anim_bad.py"], check=True)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = toollint.run_fast(d.parent, d)
+        out = buf.getvalue()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("anim/anim_bad.py", out)
+
     def test_full_tier_uses_run_not_orphan_failure(self):
         with mock.patch.object(toollint, "run", return_value=0) as m:
             rc = toollint.run_tier(self.d, self.d, tier="full")
