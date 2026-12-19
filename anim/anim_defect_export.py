@@ -30,6 +30,7 @@
 「边干净、缝错开」的帧会静默丢失）；保留后仍只导最坏前 top-frames 个。
 """
 import argparse
+import math
 import os
 import sys
 from collections import defaultdict
@@ -55,6 +56,69 @@ from seam import seam_slip as SS    # noqa: E402
 from tools.uv import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
 
 
+from core.strain_metrics import (batch_triangle_strain, cluster_strain_events,  # noqa: E402
+                                  filter_triangle_indices)
+
+_STRAIN_STRETCH = 2.0
+_STRAIN_SHEAR = 0.8
+_STRAIN_COMP = 1.0 / _STRAIN_STRETCH
+
+
+def _strain_clusters_from_events(events, strain_tris, rest, dom, voff, ob_by_name, top=20):
+    """GLB 逐帧 strain 事件 → 聚类 + 骨骼/权重梯度归因（只作证据，不改旧边长判据）。"""
+    if not events:
+        return {"total_events": 0, "total_clusters": 0, "clusters": []}
+    by_mesh = {}
+    for e in events:
+        by_mesh.setdefault(e["mesh"], []).append(e)
+    clusters = []
+    for name, evs in sorted(by_mesh.items()):
+        tris = strain_tris.get(name)
+        if tris is None or not len(tris):
+            continue
+        cs = cluster_strain_events(evs, rest[name][0], tris, rings=1)
+        ob = ob_by_name.get(name)
+        base = voff.get(name, 0)
+        gi = {g.index: g.name for g in ob.vertex_groups} if ob is not None else {}
+        vw = {}
+
+        def _w(v):
+            if v not in vw:
+                acc = {}
+                if ob is not None and v < len(ob.data.vertices):
+                    for g in ob.data.vertices[v].groups:
+                        if g.weight > 1e-6:
+                            acc[gi.get(g.group, "?")] = float(g.weight)
+                vw[v] = acc
+            return vw[v]
+        for c in cs:
+            bones = {}
+            for v in c["vertex_ids"]:
+                gv = base + v
+                bn = str(dom[gv]) if 0 <= gv < len(dom) else "?"
+                if bn and bn != "?":
+                    bones[bn] = bones.get(bn, 0) + 1
+            wg = 0.0
+            for ti in c["triangle_ids"]:
+                if not (0 <= ti < len(tris)):
+                    continue
+                a, b, d = (int(tris[ti][0]), int(tris[ti][1]), int(tris[ti][2]))
+                for u, v in ((a, b), (b, d), (d, a)):
+                    wu, wv = _w(u), _w(v)
+                    keys = set(wu) | set(wv)
+                    dist = math.sqrt(sum((wu.get(k, 0.0) - wv.get(k, 0.0)) ** 2 for k in keys))
+                    rl = float(np.linalg.norm(rest[name][0][u] - rest[name][0][v]))
+                    wg = max(wg, dist / max(rl, 1e-4))
+            c.update({"mesh_id": name, "part": "body",
+                      "dominant_bones": [k for k, _ in sorted(bones.items(), key=lambda kv: (-kv[1], kv[0]))[:4]],
+                      "weight_gradient": round(wg, 2), "weight_gradient_unit": "1/m",
+                      "affected_area_cm2": round(float(c.get("affected_area", 0.0)) * 1e4, 2)})
+            clusters.append(c)
+    clusters.sort(key=lambda c: (-c["max_stretch"], -c["affected_area"], c["mesh_id"], c["triangle_ids"][0]))
+    return {"total_events": len(events), "total_clusters": len(clusters),
+            "returned_clusters": min(len(clusters), top), "clusters": clusters[:top]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--glb", required=True, help="GLB 交付件（带动画）")
@@ -68,6 +132,8 @@ def main():
                     help="导出最坏前 N 帧的变形位置快照（viewer「变形形态」层用；与 rest 同顶点序 + 同 glTF Y-up）")
     ap.add_argument("--outfit", default="",
                     help="本读数归属服装（如 私服/校服）。不传则从源路径按 outfit_scope 判据推定并标 outfit_inferred")
+    ap.add_argument("--strain", action="store_true",
+                    help="额外输出逐帧三角形应变聚类证据 strain_actions（不改原有边长判据）")
     a = ap.parse_args(argv_after_ddash())
 
     _meshes, arms_all, _ = import_model(a.glb)
@@ -97,7 +163,13 @@ def main():
     rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
     # —— 全局顶点/边/三角索引空间（拼接与轴向转换 = rigcheck_util.stitch，与 defect_export 同一条实现）——
-    g = stitch(rest, tris=fetch_tris(meshes, dg))
+    tris_by_name = fetch_tris(meshes, dg)
+    strain_tris = {}
+    if a.strain:
+        for _n, _t in tris_by_name.items():
+            if _t is not None and len(_t) and _n in rest:
+                strain_tris[_n] = _t[filter_triangle_indices(rest[_n][0], _t)]
+    g = stitch(rest, tris=tris_by_name)
     names, voff, eoff, owner = g["names"], g["voff"], g["eoff"], g["owner"]
     nv, ne, pos, edges_g, tris_flat = g["nv"], g["ne"], g["pos"], g["edges"], g["tris"]
     height = g["height"]
@@ -130,6 +202,8 @@ def main():
     sev = np.zeros(nv)
     poses_out = []
     action_summary = {}
+    strain_actions = {}
+    ob_by_name = {m.name: m for m in meshes}
 
     for plan in plans:
         act = plan["action"]
@@ -150,6 +224,7 @@ def main():
             bbox = {}
             worst = (0.0, None)
             act_frames = []
+            st_events = []
             for fr in frame_seq:
                 f = fr["scene_frame"]
                 ctx.set_frame(f)
@@ -168,6 +243,17 @@ def main():
                     w, ev = posed[n]
                     if ev.shape != rest[n][1].shape:
                         continue
+                    if a.strain and n in strain_tris and len(strain_tris[n]):
+                        _st = batch_triangle_strain(rest[n][0], w, strain_tris[n])
+                        _vm = _st["valid"]
+                        _s1, _s2, _sh = _st["stretch_max"], _st["compression_min"], _st["shear"]
+                        _over = _vm & ((_s1 > _STRAIN_STRETCH) | (_sh > _STRAIN_SHEAR) | (_s2 < _STRAIN_COMP))
+                        for _k in np.nonzero(_over)[0]:
+                            st_events.append({"frame": int(f), "mesh": n, "triangle_id": int(_k),
+                                              "stretch_max": round(float(_s1[_k]), 4),
+                                              "compression_min": round(float(_s2[_k]), 4),
+                                              "shear": round(float(_sh[_k]), 4),
+                                              "area_ratio": round(float(_st["area_ratio"][_k]), 4)})
                     # 绝对增量 + max/p95/over/worst_edges 走共享度量层（口径单源 edge_delta_mm）。
                     metric = measure_edge_deform(rest_len[n], edge_lengths(w, ev), gate, top_n=a.top_edges)
                     d = metric["delta"]
@@ -243,6 +329,13 @@ def main():
                            "bbox": [round(x, 3) for x in bbox.get(k, [0] * 6)]}
                           for k, v in top],
             }
+            if a.strain:
+                _srep = _strain_clusters_from_events(st_events, strain_tris, rest, dom, voff, ob_by_name)
+                _srep["action"] = act.name
+                strain_actions[act.name] = _srep
+                print("STRAIN %s events=%d clusters=%d worst_stretch=%.2f" % (
+                    act.name, _srep["total_events"], _srep["total_clusters"],
+                    max([c["max_stretch"] for c in _srep["clusters"]] or [1.0])))
             print(f"ACTION {act.name} worst={worst[0]:.2f}mm @f{worst[1]} "
                   f"over_frames={len(act_frames)} kept={len(keep)}")
             for k, v in top[:5]:
@@ -318,6 +411,8 @@ def main():
         "poses": poses_out,
         "action_summary": action_summary,
     }
+    if a.strain:
+        report["strain_actions"] = strain_actions
     write_json(a.out, report)
     kb = os.path.getsize(a.out) // 1024
     print(f"ANIM_DEFECT_EXPORT poses={len(poses_out)} verts={nv} edges={ne} → {a.out} ({kb} KB)")

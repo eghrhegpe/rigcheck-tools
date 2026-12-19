@@ -2,6 +2,7 @@
 """MeshScope 资产指纹：几何/拓扑/权重/骨架分项 + 合并 source_hash 的失效能力。"""
 import copy
 import sys
+import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -122,8 +123,103 @@ def test_fingerprint_order_independent():
     assert a.fingerprint == b.fingerprint
 
 
+def test_action_change_invalidates_hash():
+    class _Co:
+        def __init__(self, x, y): self.x, self.y = x, y
+        def __iter__(self): return iter((self.x, self.y))
+        def __getitem__(self, i): return (self.x, self.y)[i]
+
+    class _KP:
+        def __init__(self, x, y): self.co = _Co(x, y)
+
+    class _FCU:
+        def __init__(self, path, kps):
+            self.data_path, self.array_index, self.keyframe_points = path, 0, kps
+
+    class _Act:
+        def __init__(self, name, fcus):
+            self.name, self.frame_range, self.fcurves = name, (1.0, 20.0), fcus
+
+    fake = types.ModuleType("bpy")
+    fake.data = types.SimpleNamespace(actions=[
+        _Act("walk", [_FCU("pose.bones[\"DEF-thigh.L\"].rotation_quaternion", [_KP(1.0, 0.1)])])])
+    old = sys.modules.get("bpy")
+    sys.modules["bpy"] = fake
+    try:
+        arm, mesh = _fixture()
+        a = MS.build_mesh_scope([arm, mesh], arm, mode=MS.MODE_ALL_BOUND)
+        assert a.fingerprint["action_hash"]
+        # 改动作关键帧：action_hash 与 source_hash 必须失效，其余分项保持不变
+        fake.data.actions[0].fcurves[0].keyframe_points[0].co = _Co(1.0, 0.2)
+        arm2, mesh2 = _fixture()
+        b = MS.build_mesh_scope([arm2, mesh2], arm2, mode=MS.MODE_ALL_BOUND)
+        assert b.fingerprint["action_hash"] != a.fingerprint["action_hash"]
+        assert b.source_hash != a.source_hash
+        for k in ("topology_hash", "geometry_hash", "skeleton_hash", "weights_hash"):
+            assert b.fingerprint[k] == a.fingerprint[k]
+    finally:
+        if old is None:
+            sys.modules.pop("bpy", None)
+        else:
+            sys.modules["bpy"] = old
+
+
+def test_layered_action_change_invalidates_hash():
+    """Blender 5.2 Action 没有 action.fcurves；必须走 layers/strips/channelbags 取 fcurve。"""
+    class _Co:
+        def __init__(self, x, y): self.x, self.y = x, y
+        def __iter__(self): return iter((self.x, self.y))
+        def __getitem__(self, i): return (self.x, self.y)[i]
+
+    class _KP:
+        def __init__(self, x, y): self.co = _Co(x, y)
+
+    class _FCU:
+        def __init__(self, path, kps):
+            self.data_path, self.array_index, self.keyframe_points = path, 0, kps
+
+    class _CB:
+        slot_handle = 7
+        def __init__(self, fcus): self.fcurves = fcus
+
+    class _Strip:
+        type = "KEYFRAME"
+        def __init__(self, fcus): self.channelbags = [_CB(fcus)]
+
+    class _Layer:
+        def __init__(self, fcus): self.name, self.strips = "layer0", [_Strip(fcus)]
+
+    class _LayeredAct:
+        def __init__(self, name, fcus):
+            self.name, self.frame_range, self.layers = name, (1.0, 20.0), [_Layer(fcus)]
+            # 故意不提供 .fcurves，模拟 Blender 5.2
+
+    fake = types.ModuleType("bpy")
+    fake.data = types.SimpleNamespace(actions=[
+        _LayeredAct("walk", [_FCU("pose.bones[\"DEF-thigh.L\"].rotation_quaternion",
+                                  [_KP(1.0, 0.1)])])])
+    old = sys.modules.get("bpy")
+    sys.modules["bpy"] = fake
+    try:
+        arm, mesh = _fixture()
+        a = MS.build_mesh_scope([arm, mesh], arm, mode=MS.MODE_ALL_BOUND)
+        assert a.fingerprint["action_hash"]
+        fake.data.actions[0].layers[0].strips[0].channelbags[0].fcurves[0].keyframe_points[0].co = _Co(1.0, 0.3)
+        arm2, mesh2 = _fixture()
+        b = MS.build_mesh_scope([arm2, mesh2], arm2, mode=MS.MODE_ALL_BOUND)
+        assert b.fingerprint["action_hash"] != a.fingerprint["action_hash"]
+        assert b.source_hash != a.source_hash
+    finally:
+        if old is None:
+            sys.modules.pop("bpy", None)
+        else:
+            sys.modules["bpy"] = old
+
+
 CASES = [("分项指纹覆盖权重/拓扑/骨架变化", test_fingerprint_components_present_and_cover_changes),
-         ("对象与内部列出顺序无关", test_fingerprint_order_independent)]
+         ("对象与内部列出顺序无关", test_fingerprint_order_independent),
+         ("动作关键帧变化使 source_hash 失效（action_hash）", test_action_change_invalidates_hash),
+         ("Blender5.2 分层 Action 关键帧变化使指纹失效", test_layered_action_change_invalidates_hash)]
 
 
 def main():
