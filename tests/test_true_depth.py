@@ -490,7 +490,7 @@ class T(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as out:
                     self.assertEqual(0, TD.main([p, "--samples", "full", "--outdir", out,
                                                  "--check-buried-sheets"]))
-                    s = json.loads((Path(out) / "true_depth_summary.json").read_text())
+                    s = json.loads((Path(out) / "true_depth_summary.json").read_text(encoding="utf-8"))
                 self.assertTrue(s["candidate_generation"]["complete"])
                 self.assertEqual(0, s["pairs"])
                 self.assertEqual("no_candidates", s["depth_measurement"]["status"])
@@ -563,7 +563,7 @@ class T(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as out:
                     self.assertEqual(0, TD.main([p, "--samples", "full", "--outdir", out,
                                                  "--buried-sheet-depth-fallback"]))
-                    summary = json.loads((Path(out) / "true_depth_summary.json").read_text())
+                    summary = json.loads((Path(out) / "true_depth_summary.json").read_text(encoding="utf-8"))
                 for key in ("pairs", "depth_measurement", "true_w_max_mm", "true_w_mm",
                             "candidate_generation"):
                     self.assertEqual(original["summary"][key], summary[key])

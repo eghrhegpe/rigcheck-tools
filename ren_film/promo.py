@@ -1,9 +1,13 @@
 """From project root: python _rigcheck/ren_film/promo.py. Requires Pillow, numpy, ffmpeg, Windows YaHei."""
 import math
-import subprocess
+import sys
 import wave
 from functools import lru_cache
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from proc_io import open_stdin_pipe
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -151,8 +155,7 @@ def score():
 
 if __name__=='__main__':
     score()
-    proc=subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1280x720','-r','30','-i','-','-i',str(out/'beat.wav'),'-c:v','libx264','-preset','fast','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(out/'RigCheck.mp4')],stdin=subprocess.PIPE)
-    for j in range(600):
-        proc.stdin.write(frame(j/30).tobytes())
-    proc.stdin.close()
-    raise SystemExit(proc.wait())
+    with open_stdin_pipe(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1280x720','-r','30','-i','-','-i',str(out/'beat.wav'),'-c:v','libx264','-preset','fast','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(out/'RigCheck.mp4')]) as proc:
+        for j in range(600):
+            proc.stdin.write(frame(j/30).tobytes())
+    raise SystemExit(proc.returncode)

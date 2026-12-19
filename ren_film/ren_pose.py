@@ -1,4 +1,4 @@
-"""blender -b --factory-startup -P _rigcheck/ren_film/pose.py"""
+"""blender -b --factory-startup -P _rigcheck/ren_film/ren_pose.py"""
 import bpy as b
 import numpy as np
 from pathlib import Path

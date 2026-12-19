@@ -8,7 +8,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, open_stdin_pipe  # noqa: E402
+
+
+with open_stdin_pipe([sys.executable, "-c",
+                      "import sys; sys.exit(0 if sys.stdin.buffer.read() == bytes(range(256)) else 1)"]) as child:
+    child.stdin.write(bytes(range(256)))
+assert child.returncode == 0
 
 
 cp = run_capture([sys.executable, "-c",

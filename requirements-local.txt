@@ -16,3 +16,5 @@ fastmcp>=2
 # 2 处：pymeshlab」）：try/except 延迟导入，缺了只是 RuntimeError 提示「pip install pymeshlab」；
 # 不进 ci——CI 不跑 --xcheck pml，且它是百 MB 级 wheel，属于手动对拍件。
 pymeshlab>=2023.12
+# Optional OpenGL renderer for ren_film/film.py and episode.py
+moderngl

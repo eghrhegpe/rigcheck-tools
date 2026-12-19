@@ -1,6 +1,10 @@
 """EP01. Run episode.ps1 from repository root. Images are rendered from source OBJ files."""
-import sys, math, subprocess, wave
+import sys, math, wave
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from proc_io import open_stdin_pipe
+
 from functools import lru_cache
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont,ImageOps
@@ -361,25 +365,24 @@ if __name__=='__main__':
     subs=[]
     fps=24
     movie=out/'RigCheck-EP01.mp4'
-    proc=subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080','-r',str(fps),'-i','-','-i',str(out/'sound.wav'),'-c:v','libx264','-preset','veryfast','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(movie)],stdin=subprocess.PIPE)
-    for i,span in enumerate(spans):
-        print(i,elapsed,titles[i],flush=True)
-        subs.append(str(i+1)+'\n'+stamp(elapsed)+' --> '+stamp(elapsed+span)+'\n'+lines[i].replace('|','\n')+'\n')
-        n=int(span*fps)
-        cached={}
-        for j in range(n):
-            u=j/(n-1)
-            if i in (1,17,18):key=0 if i==1 else j
-            elif i in (2,4,5,9,12,16):key=int(u*20)
-            elif i in (0,7,8,10,11,13,19):key=max(int(.27*n),min(int(.7*n),j))
-            else:key=j
-            if key not in cached:
-                cached.clear()
-                picture=frame(i,u)
-                cached[key]=picture.tobytes()
-            proc.stdin.write(cached[key])
-        elapsed+=span
-    proc.stdin.close()
+    with open_stdin_pipe(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080','-r',str(fps),'-i','-','-i',str(out/'sound.wav'),'-c:v','libx264','-preset','veryfast','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(movie)]) as proc:
+        for i,span in enumerate(spans):
+            print(i,elapsed,titles[i],flush=True)
+            subs.append(str(i+1)+'\n'+stamp(elapsed)+' --> '+stamp(elapsed+span)+'\n'+lines[i].replace('|','\n')+'\n')
+            n=int(span*fps)
+            cached={}
+            for j in range(n):
+                u=j/(n-1)
+                if i in (1,17,18):key=0 if i==1 else j
+                elif i in (2,4,5,9,12,16):key=int(u*20)
+                elif i in (0,7,8,10,11,13,19):key=max(int(.27*n),min(int(.7*n),j))
+                else:key=j
+                if key not in cached:
+                    cached.clear()
+                    picture=frame(i,u)
+                    cached[key]=picture.tobytes()
+                proc.stdin.write(cached[key])
+            elapsed+=span
     (out/'EP01.srt').write_text('\n'.join(subs),encoding='utf8')
-    raise SystemExit(proc.wait())
+    raise SystemExit(proc.returncode)
 

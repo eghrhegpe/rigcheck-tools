@@ -31,13 +31,14 @@ class ContentFromHead(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=r, check=True)
             subprocess.run(["git", "config", "user.email", "t@t"], cwd=r, check=True)
             subprocess.run(["git", "config", "user.name", "t"], cwd=r, check=True)
-            (r / "a.py").write_text("def f(x):\n    if x > 0.5:\n        return 'FAIL'\n",
+            (r / "pkg").mkdir()
+            (r / "pkg/a.py").write_text("def f(x):\n    if x > 0.5:\n        return 'FAIL'\n",
                                     encoding="utf-8")
-            subprocess.run(["git", "add", "a.py"], cwd=r, check=True)
+            subprocess.run(["git", "add", "pkg/a.py"], cwd=r, check=True)
             subprocess.run(["git", "commit", "-qm", "c1"], cwd=r, check=True)
-            (r / "a.py").unlink()                      # 工作树里删掉（未提交）
+            (r / "pkg/a.py").unlink()                      # 工作树里删掉（未提交）
             cur = CA.scan(r)
-            self.assertEqual(cur["files"].get("a.py"), [2])
+            self.assertEqual(cur["files"].get("pkg/a.py"), [2])
 
 
 class TrackedUsesHead(unittest.TestCase):

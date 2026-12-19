@@ -200,7 +200,7 @@ def _local_names(root: Path) -> tuple[set, set, set]:
 
 def scan_deps(root: Path) -> list[dict]:
     """A1：第三方 import 必须在 requirements 里声明，或有理由地豁免。"""
-    root = Path(root)
+    root = Path(root).resolve()
     std = set(sys.stdlib_module_names)
     declared = _declared(root)
     mods, pkgs, tmods = _local_names(root)
@@ -256,7 +256,7 @@ def scan_test_bootstrap(root: Path) -> list[dict]:
     包路径（`from core.eval import`）不算：testrun 给子进程 PYTHONPATH=ROOT:tests，
     干净检出同样成立。裸名（`import baseline_store`）才是靠「谁顺手塞了族目录」过的。
     """
-    root = Path(root)
+    root = Path(root).resolve()
     tests = root / "tests"
     if not tests.is_dir():
         return []
@@ -318,7 +318,7 @@ def _tracked(root: Path) -> set[str]:
 
 def scan_untracked(root: Path, tracked: set[str] | None = None) -> list[dict]:
     """A3：import 的仓内模块文件必须在 tracked 名单里（否则别人 clone 必崩）。"""
-    root = Path(root)
+    root = Path(root).resolve()
     tracked = _tracked(root) if tracked is None else tracked
     if not tracked:
         return []

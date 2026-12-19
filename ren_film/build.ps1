@@ -4,7 +4,7 @@ param([string]$Blender = 'C:/Program Files/Blender Foundation/Blender 5.2/blende
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 if (!$SplitOnly) {
-    & $Blender -b --factory-startup --python-exit-code 1 -P "$PSScriptRoot/pose.py"
+    & $Blender -b --factory-startup --python-exit-code 1 -P "$PSScriptRoot/ren_pose.py"
     python "$PSScriptRoot/film.py"
 }
 $dir='.work/promo'

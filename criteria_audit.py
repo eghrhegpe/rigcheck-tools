@@ -163,9 +163,9 @@ def scan(root: Path = HERE) -> dict:
         rel = p.relative_to(root) if isinstance(p, Path) else Path(p)
         if set(rel.parts) & SKIP_DIRS or rel.name in SKIP_FILES:
             continue
-        hits = scan_file(root / str(rel), lines=_src(root, str(rel)))
+        hits = scan_file(root / rel, lines=_src(root, rel.as_posix()))
         if hits:
-            out[str(rel)] = hits
+            out[rel.as_posix()] = hits
     return {"files": out, "total": sum(len(v) for v in out.values())}
 
 

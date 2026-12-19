@@ -92,6 +92,12 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
+def open_stdin_pipe(argv):
+    """Start a streaming binary writer. Use as a context manager to close stdin and wait."""
+    import subprocess
+    return subprocess.Popen(argv, stdin=subprocess.PIPE)
+
+
 def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=None,
                 shell=False, encoding="utf-8", errors="replace", text=True,
                 stdout=None, stderr=None, inherit=False, **kwargs):

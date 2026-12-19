@@ -1,5 +1,9 @@
 from pathlib import Path
-import subprocess, wave, math
+import sys, wave, math
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from proc_io import run_capture
+
 from PIL import Image
 out=Path('.work/g01')
 ends=[0]
@@ -12,7 +16,7 @@ for a,b,title in [(0,1,'关掉贴图，还剩什么？'),(1,6,'立绘如何变�
 (out/'chapters.txt').write_text('\n'.join(meta),encoding='utf8')
 movie=out/'EP01.mp4'
 def ff(*args):
-    subprocess.run(['ffmpeg','-loglevel','error','-y',*args],check=True)
+    run_capture(['ffmpeg','-loglevel','error','-y',*args],check=True, inherit=True)
 ff('-i',out/'RigCheck-EP01.mp4','-i',out/'chapters.txt','-map_metadata','1','-map_chapters','1','-codec','copy','-movflags','+faststart',movie)
 preview=Image.new('RGB',(1440,810))
 for j,i in enumerate([0,3,4,6,9,10,14,17,19]):

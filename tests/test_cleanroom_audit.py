@@ -28,6 +28,12 @@ class DepsDeclarationTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
+    def test_audit_accepts_aliased_root(self):
+        (self.root / "child").mkdir()
+        (self.root / "bad.py").write_text("import missing_fixture_dep", encoding="utf-8")
+        hits = cr.scan_deps(self.root / "child" / "..")
+        self.assertEqual(hits, [{"pkg": "missing_fixture_dep", "at": "bad.py:1"}])
+
     def test_undeclared_third_party_is_red(self):
         (self.root / "tool.py").write_text("import nosuchpkg\n", encoding="utf-8")
         with mock.patch.object(cr, "ALLOW_EXTERNAL", {}):

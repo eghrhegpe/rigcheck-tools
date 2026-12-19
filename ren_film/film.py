@@ -1,7 +1,11 @@
-"""Run pose.py in Blender first, then python _rigcheck/ren_film/film.py (numpy Pillow moderngl ffmpeg)."""
+"""Run ren_pose.py in Blender first, then python _rigcheck/ren_film/film.py (numpy Pillow moderngl ffmpeg)."""
 from pathlib import Path
 from math import sin,cos,pi
-import sys,subprocess,wave
+import sys,wave
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from proc_io import open_stdin_pipe
+
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
 from functools import lru_cache
@@ -193,11 +197,10 @@ def music():
         f.writeframes((np.tanh(mix)*32000).astype('<i2').tobytes())
 if __name__=='__main__':
     music()
-    proc=subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080','-r','30','-i','-','-i',str(out/'ren.wav'),'-c:v','libx264','-preset','veryfast','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(out/'RigCheck-Ren.mp4')],stdin=subprocess.PIPE)
-    for j in range(1800):
-        proc.stdin.write(frame(j/30).tobytes())
-        if j%150==0:print(j,flush=True)
-    proc.stdin.close()
-    raise SystemExit(proc.wait())
+    with open_stdin_pipe(['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080','-r','30','-i','-','-i',str(out/'ren.wav'),'-c:v','libx264','-preset','veryfast','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(out/'RigCheck-Ren.mp4')]) as proc:
+        for j in range(1800):
+            proc.stdin.write(frame(j/30).tobytes())
+            if j%150==0:print(j,flush=True)
+    raise SystemExit(proc.returncode)
 
 

@@ -71,12 +71,13 @@ def check_pct():
     bad, n = 0, 0
     cases = [[], [1.0], [1, 2], [0.0] * 7]
     cases += [[random.uniform(-2, 2) for _ in range(random.randint(1, 60))] for _ in range(60)]
+    max_examples = 3
     for vals in cases:
         for p in (0, 1, 5, 25, 50, 75, 95, 99, 100, 33.3):
             n += 1
             if _ref_pct(vals, p) != pct(vals, p):
                 bad += 1
-                if bad < 4:
+                if bad <= max_examples:
                     print("  FAIL n=%d p=%s %r ≠ %r" % (len(vals), p, _ref_pct(vals, p), pct(vals, p)))
     print("PCT %d 组含空表/单点 maxΔ=0 不符=%d  %s" % (n, bad, "PASS" if bad == 0 else "FAIL"))
     return bad == 0

@@ -63,9 +63,17 @@ class ArgvScannersEquivalent(unittest.TestCase):
             for s in samples:
                 got = _norm(_call(path, name, s["argv"]))
                 exp = _norm({k: v for k, v in s.items() if k != "argv"})
+                if path == "bone_geom_audit.py" and "ret" in exp:
+                    # Preserve both original fields and require strict mode to be off by default.
+                    exp["ret"].append(False)
                 if got != exp:
                     bad.append((path, s["argv"], exp, got))
         self.assertEqual(bad, [])
+
+    def test_bone_geom_strict_is_opt_in(self):
+        self.assertEqual(_norm(_call("bone_geom_audit.py", "_args",
+                                     ["--strict", "--mm", "4", "--json", "g.json"])),
+                         {"ret": ["g.json", 4.0, True]})
 
     def test_no_handrolled_scan_left(self):
         left = []
