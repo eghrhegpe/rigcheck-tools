@@ -119,7 +119,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    from bone import bone_views as bv
+    from core.geom import seg_dist as _seg_dist
 
     part = str(o.get("part", ""))
     side = str(o.get("side", "R"))
@@ -153,7 +153,7 @@ def main(argv=None):
     gname = {m.vertex_groups[b.name].index: b.name for b in fam if b.name in m.vertex_groups}
     seg = {b.name: (np.array(b.head_local, float), np.array(b.tail_local, float)) for b in fam}
     V = _co(m)
-    dmat = np.stack([bv.dist_to_seg(V, *seg[f]) for f in fingers], axis=1)
+    dmat = np.stack([_seg_dist(V, *seg[f]) for f in fingers], axis=1)
     # 种子＝当前被该指骨主导的顶点（骨在面上的覆盖区），这才是「覆盖面积」的口径
     seed_of = {}
     for v in m.data.vertices:
@@ -376,7 +376,7 @@ def main(argv=None):
                                     seed2.get(f, []), V2) for f in fingers}
             gmat2 = np.stack([geo2[f] for f in fingers], axis=1)
         else:
-            gmat2 = np.stack([bv.dist_to_seg(V2, *seg[f]) for f in fingers], axis=1)
+            gmat2 = np.stack([_seg_dist(V2, *seg[f]) for f in fingers], axis=1)
         gmat2 = np.where(np.isfinite(gmat2), gmat2, 9.9)
         near2 = np.argmin(gmat2, axis=1)
         dom2 = {}

@@ -323,6 +323,7 @@ hair/hair_weld.py
 hair/hair_weld_diag.py
 hair/hair_wind_test.py
 hand/hand_accept.py
+hand/hand_closeup.py
 hand/hand_dead_probe.py
 hand/hand_finger_bones.py
 hand/hand_fit.py
@@ -337,7 +338,6 @@ hand/hand_stub_mound.py
 hand/hand_views.py
 hand/hand_web_blend.py
 hand/hand_web_cut.py
-hand_closeup.py
 handskirt.py
 head/head_align_apply.py
 head/head_align_report.py
@@ -491,6 +491,7 @@ part/part_color.py
 part/part_commands.py
 part/part_dihedral.py
 part/part_features.py
+part/part_features_probe.py
 part/part_gap.py
 part/part_join.py
 part/part_join_audit.py
@@ -514,7 +515,6 @@ part/part_sym_missing.py
 part/part_symmetry.py
 part/part_viewer.py
 part/part_zone_rebind.py
-part_features_probe.py
 parts_rewight.py
 parts_tab_check.py
 paths.py
@@ -967,6 +967,7 @@ uv/uv_chart_shape.py
 uv/uv_conncomp_probe.py
 uv/uv_diag_viz.py
 uv/uv_disk_param.py
+uv/uv_fill_audit.py
 uv/uv_from_2kpbr.py
 uv/uv_global_pack.py
 uv/uv_hot_check.py
@@ -1005,7 +1006,6 @@ uv/uv_topology.py
 uv/uv_transfer.py
 uv/uv_verdict.py
 uv/uv_weld_pack.py
-uv_fill_audit.py
 uvmap_backfill.py
 uvsep.py
 v3d_check.py

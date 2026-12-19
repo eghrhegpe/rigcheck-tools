@@ -22,6 +22,7 @@ if str(HERE) not in sys.path:
 from proc_io import write_json  # noqa: E402
 from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
+from core.geom import seg_dist as _seg_dist  # noqa: E402  （全仓唯一实现）
 from core.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
@@ -50,12 +51,8 @@ def bone_segments(arm):
 
 
 def dist_to_seg(P, a, b):
-    """(n,3) 点到线段距离。"""
-    ab = b - a
-    denom = float(ab @ ab) or 1e-9
-    t = np.clip(((P - a) @ ab) / denom, 0.0, 1.0)
-    q = a + t[:, None] * ab[None, :]
-    return np.linalg.norm(P - q, axis=1)
+    """(n,3) 点到线段距离。转发 core.geom.seg_dist（全仓唯一实现，不再自写一份）。"""
+    return _seg_dist(P, a, b)
 
 
 def apply_procedural(m, segs, sigma_mm, top):

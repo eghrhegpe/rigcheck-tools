@@ -12,9 +12,11 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
+from core.geom import seg_dist as _seg_dist  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 
@@ -23,12 +25,8 @@ PCTS = (50, 75, 90, 95)
 
 
 def _dist_to_seg(p, a, b):
-    u = b - a
-    L2 = float(u @ u)
-    if L2 < 1e-18:
-        return float(np.linalg.norm(p - a))
-    t = max(0.0, min(1.0, float((p - a) @ u) / L2))
-    return float(np.linalg.norm(p - (a + t * u)))
+    """点到骨段距离：转发 core.geom.seg_dist（全仓唯一实现）。"""
+    return _seg_dist(p, a, b)
 
 
 def main(argv=None):

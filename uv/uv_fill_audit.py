@@ -20,9 +20,12 @@
 
 ## 用法
 
-    blender -b --factory-startup -P _rigcheck/uv_fill_audit.py -- \
+    blender -b --factory-startup -P _rigcheck/uv/uv_fill_audit.py -- \
         --src v4.obj --outdir D --tag uv [--margin 0.001] [--pack 0] [--emit-all 1] [--res 512]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import os
 import sys
@@ -30,9 +33,6 @@ import sys
 import bpy
 import numpy as np
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
 from proc_io import write_json  # noqa: E402
 
 from core.uv_island import islands as uv_island_list   # noqa: E402  唯一 UV 岛实现，禁写第二份并查集

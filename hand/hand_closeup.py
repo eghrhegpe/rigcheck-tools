@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """hand_closeup.py — 白模阶段的手部特写取景（无骨也能跑）
 
-    blender -b --factory-startup -P _rigcheck/hand_closeup.py -- \
+    blender -b --factory-startup -P _rigcheck/hand/hand_closeup.py -- \
         --src <v3.obj|glb|blend> --outdir DIR --tag v3 [--res 1200] [--side both|L|R] [--ortho 0.125]
 
 为什么另开一件（2026-12-15）：`hand_views` 与 `finger_count` 都靠 `DEF-hand.<side>` 权重圈手部，
@@ -19,15 +19,15 @@
 
 不判指头数：那是 `finger_count`（绑骨后）与 `hand_views --mode wire` 的活。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json
 import os
 import sys
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
 from proc_io import write_json  # noqa: E402
 
 try:                              # 纯 Python 下 import 即失败：空参调用要能干净退出

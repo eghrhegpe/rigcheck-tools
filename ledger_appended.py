@@ -489,7 +489,7 @@ def apply(T):
         "entry": None,
         "purpose": "头/脸锚点的对抗输入攻击矩阵（11 条，按 P0/P1/P2 排；红=找到漏洞）"}
 
-    T["part_features_probe"] = {"file": "part_features_probe.py", "runner": "py", "digest": None,
+    T["part_features_probe"] = {"file": "part/part_features_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "PART 特征语义量对拍：11 条带真值攻击（尺度/侧别/退化输入），红=找到漏洞"}
 
@@ -1468,7 +1468,7 @@ def apply(T):
         "purpose": "按面号出局部补丁证据图（红=靶面/浅灰=1环/深灰=2环，沿法向正视+偏40°斜视，WORKBENCH 材质色）：自己解析 OBJ 保面号逐位一致（导入器会重排），只出图不判 pass/fail；clip_start 必须压到 1e-5 否则毫米级补丁被裁掉",
     }
     T["hand_closeup"] = {
-        "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "hand/hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
     }
     T["heat_legend"] = {
@@ -1527,7 +1527,7 @@ def apply(T):
     T["term_lint"] = {"file": "term_lint.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "术语歧义 lint：裸「岛」/裸「canonical」/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"}
     T["uv_fill_audit"] = {
-        "file": "uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "uv/uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "UV 口径审计：解析 fill（Σ逐面UV三角形面积）＋UV bbox＋岛数（共享边且两侧UV对得上才并）＋塌陷面＋uv/3d 畸变，并用全白 EMIT 烘焙数实占 texel 与 fill 互校（texel/fill≈1 才说明面积算法与 UV 应用都对）；用来判「低填充率是 bug 还是岛太多」",
     }
 

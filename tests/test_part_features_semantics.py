@@ -13,9 +13,9 @@ import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
-sys.path[:0] = [_ROOT, os.path.join(_ROOT, "part"), os.path.join(_HERE, "fixtures")]
+sys.path[:0] = [_ROOT, os.path.join(_HERE, "fixtures")]
 
-import part_features_probe as P  # noqa: E402  （导入时会 stub 掉 bpy）
+from part import part_features_probe as P  # noqa: E402  （导入时会 stub 掉 bpy）
 
 
 class PartFeaturesSemantics(unittest.TestCase):

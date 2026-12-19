@@ -27,8 +27,9 @@ import types
 
 import numpy as np
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [_HERE, os.path.join(_HERE, "part")]
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 sys.modules.setdefault("bpy", types.ModuleType("bpy"))   # 只要模块能 import；几何不碰 bpy
 
 from part import part_features as PF  # noqa: E402  分层后真源在 part/

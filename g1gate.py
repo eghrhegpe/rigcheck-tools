@@ -1046,7 +1046,7 @@ STRUCTURE_ROW_SPECS = (
      "G1 出口体检阶段只能出证据不能出结论", "SKIPPED"),
     ("STRUCT_HAND_SPLIT",
      "指间分离：无机器判据（截面连通块/目视都只是旁证，判不了长短与关节）",
-     "blender -b --factory-startup -P _rigcheck/hand_closeup.py -- --src <件> "
+     "blender -b --factory-startup -P _rigcheck/hand/hand_closeup.py -- --src <件> "
      "--outdir <dir> --tag <版本> --json <dir>/hand.json；按清单 #2 记 完整/有嫌疑/不确定",
      "UNVERIFIED"),
 )
