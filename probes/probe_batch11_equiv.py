@@ -30,9 +30,9 @@ def ck(name, ok, detail=""):
         fails.append(name)
 
 
-REST_FILES = ("atlas_batch.py", "bindlab.py", "clavicle_lab.py", "influence_matrix.py",
-              "puff_lab.py", "rig_view.py", "shape_gate.py", "weight_arm.py")
-EVAL_FILES = ("clavicle_lab.py", "puff_lab.py", "shape_gate.py")
+REST_FILES = ("atlas_batch.py", "bindlab.py", "diagnostics/experiment/clavicle_lab.py", "influence_matrix.py",
+              "diagnostics/experiment/puff_lab.py", "rig_view.py", "shape_gate.py", "weight_arm.py")
+EVAL_FILES = ("diagnostics/experiment/clavicle_lab.py", "diagnostics/experiment/puff_lab.py", "shape_gate.py")
 
 
 def probe_static():

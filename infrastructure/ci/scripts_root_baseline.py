@@ -28,7 +28,6 @@ from pathlib import Path
 
 FROZEN = frozenset(
 [
-    "action_probe",
     "add_island_bones",
     "anim_defect_export",
     "anim_prep",
@@ -49,7 +48,6 @@ FROZEN = frozenset(
     "attach_mat",
     "attribute_deform",
     "backup_manifest",
-    "bend_probe",
     "binding_sanity",
     "bl_bridge",
     "blender_path",
@@ -94,7 +92,6 @@ FROZEN = frozenset(
     "hilite_render",
     "home_shot",
     "head_follow",
-    "hy31_bind_lab",
     "inspect_koharu",
     "intake_watch",
     "island_motion_bind",
@@ -108,7 +105,6 @@ FROZEN = frozenset(
     "clip_util",            # 2026-12-07 本线新件：G8「动作存在性」判词（NO_MOTION/DEAD/SUSPECT）
     "response_probe",       # 2026-12-07 本线新件：件×骨召回体检（TOOLS 已登记，entry=response）
     "new_asset",
-    "nla_diag",
     "normalize_asset_paths",
     "obj_diff",
     "obj_facing",

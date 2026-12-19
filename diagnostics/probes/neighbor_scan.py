@@ -1,0 +1,147 @@
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from core.cli import payload as _argv  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402
+from core import cli
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))))
+from core.eval import vert_array, vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
+from core.weight import weight_vec, group_name_map  # noqa: E402  （唯一实现：core/weight.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
+"""neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
+
+为什么单独一支：`ik_worst_edges` 只打最差边两端权重，看不出「相邻骨（twist/thigh/toe）
+有没有渗进小腿带」，也看不出最差边是不是短边放大（l0 小、绝对增量小但相对应变大）。
+本支做三件事：① 逐骨权重沿 z 剖面（看渗透深度）；② 按相对应变（inc/l0）排序；
+③ 参数消融：把指定骨组在踝上带内清零再复测，看峰值是否真由该骨造成。
+用法：blender -b --factory-startup -P neighbor_scan.py -- <blend> [--side L|R] [--mm 40]
+       [--band 0,220] [--drop DEF-thigh.L,DEF-toe.L] [--json out.json]
+"""
+import json
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix
+
+argv = _argv()
+SRC = argv[0]
+
+
+opt = cli.opt_in(argv)
+
+
+SIDE = opt("--side", "L")
+MM = opt("--mm", 40.0)
+BAND = [float(x) for x in opt("--band", "0,260").split(",")]
+DROP = [s for s in opt("--drop", "").split(",") if s]
+OUTJ = opt("--json", "")
+
+from core.scene_boot import open_rig_scene  # noqa: E402
+arm, ms = open_rig_scene(SRC, include_parent=True, unhide=True)
+
+zero_thigh_parent_ik_fk(arm)
+reset_pose(arm)
+
+
+
+REST = vert_map(ms)
+ik = arm.pose.bones.get(f"foot_ik.{SIDE}")
+if ik and MM:
+    ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ ik.matrix
+bpy.context.view_layer.update()
+CUR = vert_map(ms)
+
+# 选网格
+target = pick_leg_mesh(ms, SIDE)
+mesh = target
+me = mesh.data
+mz = mesh.matrix_world
+xs = np.array([(mz @ v.co).x for v in me.vertices])
+zs = np.array([(mz @ v.co).z for v in me.vertices]) * 1000.0
+gi_foot = {g.index for g in mesh.vertex_groups if g.name == f"DEF-foot.{SIDE}"}
+fv = [v for v in me.vertices if any(g.group in gi_foot and g.weight > 0.5 for g in v.groups)]
+xs_side = np.sign(np.sum([np.sign(xs[v.index]) for v in fv])) or 1.0
+side_ok = (xs * xs_side) > 0
+
+name_of = group_name_map(mesh)
+eidx = mesh_edges(me)
+keep = side_ok[eidx[:, 0]] & side_ok[eidx[:, 1]]
+R, C = REST[mesh.name], CUR[mesh.name]
+l0 = np.linalg.norm(R[eidx[:, 0]] - R[eidx[:, 1]], axis=1)  # m
+l0mm = l0 * 1000.0
+l1 = np.linalg.norm(C[eidx[:, 0]] - C[eidx[:, 1]], axis=1)
+inc = (l1 - l0) * 1000.0
+rel = np.where(l0mm > 1e-6, inc / np.maximum(l0mm, 1e-6) * 100.0, 0.0)  # 相对应变 %
+
+# ① 逐骨 z 剖面（两侧都算，但只打印本侧主导骨 + 邻骨）
+groups = [g for g in mesh.vertex_groups if any(k in g.name for k in
+          ("DEF-foot", "DEF-toe", "DEF-shin", "DEF-thigh", "DEF-spine", "DEF-pelvis"))
+          and g.name.endswith("." + SIDE)]
+prof = {}
+step = 20.0
+edges_z = np.arange(BAND[0], BAND[1] + step, step)
+for g in groups:
+    w = weight_vec(me, g.index)                    # core.weight.weight_vec：唯一实现
+    vals = []
+    for z0 in edges_z[:-1]:
+        sel = (zs >= z0) & (zs < z0 + step) & side_ok
+        vals.append(round(float(w[sel].mean()), 3) if sel.any() else None)
+    prof[g.name] = vals
+print("PROFILE_Z", json.dumps([f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])]))
+for k, v in prof.items():
+    print("PROFILE", k, json.dumps(v))
+
+# ② 排序
+def wstr(vi):
+    vs = sorted([(name_of[g.group], round(g.weight, 3)) for g in me.vertices[vi].groups
+                 if g.weight > 0.02], key=lambda t: -t[1])
+    return vs
+
+
+valid = keep & (l0mm >= 1.0)  # 除零长边（重复顶点）伪影
+order_abs = np.argsort(-np.where(valid, inc, -1e9))[:8]
+order_rel = np.argsort(-np.where(valid & (((zs[eidx[:, 0]] + zs[eidx[:, 1]]) / 2) <= BAND[1]), rel, -1e9))[:8]
+print("TOP_ABS")
+for i in order_abs:
+    print(f"  {inc[i]:.2f}mm l0 {l0mm[i]:.2f} rel {rel[i]:.1f}% z {zs[eidx[i,0]]:.0f}/{zs[eidx[i,1]]:.0f} "
+          f"{wstr(eidx[i,0])} <> {wstr(eidx[i,1])}")
+print("TOP_REL")
+for i in order_rel:
+    print(f"  {rel[i]:.1f}% inc {inc[i]:.2f}mm l0 {l0mm[i]:.2f} z {zs[eidx[i,0]]:.0f}/{zs[eidx[i,1]]:.0f} "
+          f"{wstr(eidx[i,0])} <> {wstr(eidx[i,1])}")
+
+# ③ 消融：把 --drop 骨组在带内权重清零并重归一，再测
+if DROP:
+    for nm in DROP:
+        g = mesh.vertex_groups.get(nm)
+        if g is None:
+            print("DROP_MISS", nm)
+            continue
+        for v in me.vertices:
+            if not (BAND[0] <= zs[v.index] <= BAND[1] and side_ok[v.index]):
+                continue
+            ws = [(gr.group, gr.weight) for gr in v.groups]
+            if not any(gr == g.index and wt > 1e-6 for gr, wt in ws):
+                continue
+            g.remove([v.index])
+            rest = [(gr, wt) for gr, wt in ws if gr != g.index]
+            tot = sum(wt for _, wt in rest)
+            if tot > 1e-9:
+                for gr, wt in rest:
+                    mesh.vertex_groups[gr].add([v.index], wt / tot, 'REPLACE')
+    bpy.context.view_layer.update()
+    AFTER = vert_array(mesh)
+    l2 = np.linalg.norm(AFTER[eidx[:, 0]] - AFTER[eidx[:, 1]], axis=1)
+    inc2 = (l2 - l0) * 1000.0
+    print("ABLATE", json.dumps({"drop": DROP, "band": BAND, "side": SIDE,
+                                "before": round(float(inc[keep].max()), 2),
+                                "after": round(float(np.where(keep, inc2, -1e9).max()), 2)}))
+    if OUTJ:
+        write_json(OUTJ, {"profile": prof, "bins": [f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])],
+                   "ablate": {"before": float(np.where(keep, inc, -1e9).max()), "after": float(np.where(keep, inc2, -1e9).max())}})
+elif OUTJ:
+    write_json(OUTJ, {"profile": prof, "bins": [f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])]})
+print("NEIGHBOR_SCAN_DONE")

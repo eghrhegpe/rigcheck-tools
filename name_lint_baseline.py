@@ -35,7 +35,7 @@ FROZEN = {
         "../../永不枯萎的世界与终焉之花-莲/生成基础建模/莲-50k-最终绑定.glb": 1,
         "ch_lian_deform.json": 1,
     },
-    "hy31_bind_lab.py": {
+    "diagnostics/experiment/hy31_bind_lab.py": {
         "战舰少女-独角兽/.work/hy31_trial": 1,
         "战舰少女-独角兽/.work/hy31_trial/lab": 1,
     },

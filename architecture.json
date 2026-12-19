@@ -5,7 +5,22 @@
     "infrastructure": {
       "role": "infrastructure",
       "scripts": true,
-      "subdirs": ["registry", "inventory", "lint", "docs", "reports", "ci"]
+      "subdirs": [
+        "registry",
+        "inventory",
+        "lint",
+        "docs",
+        "reports",
+        "ci"
+      ]
+    },
+    "diagnostics": {
+      "role": "diagnostics",
+      "scripts": true,
+      "subdirs": [
+        "probes",
+        "experiment"
+      ]
     }
   }
 }

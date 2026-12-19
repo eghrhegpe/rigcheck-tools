@@ -1,581 +1,581 @@
 {
- "sites": [
-  {
-   "site": "bleed_diag.py",
-   "func": "islands.find",
-   "line": 73
+  "sites": [
+    {
+      "site": "bleed_diag.py",
+      "func": "islands.find",
+      "line": 73
+    },
+    {
+      "site": "core/topo.py",
+      "func": "find",
+      "line": 293
+    },
+    {
+      "site": "core/topo.py",
+      "func": "lazy_union_find.find",
+      "line": 335
+    },
+    {
+      "site": "core/topo.py",
+      "func": "uf_find",
+      "line": 258
+    },
+    {
+      "site": "core/uv_island.py",
+      "func": "_raw_islands.find",
+      "line": 44
+    },
+    {
+      "site": "hair/hair_seam.py",
+      "func": "run_inside.find",
+      "line": 39
+    },
+    {
+      "site": "hair/hair_wind_test.py",
+      "func": "run_inside.find",
+      "line": 63
+    },
+    {
+      "site": "mesh/mesh_topo.py",
+      "func": "component_labels",
+      "line": 36
+    },
+    {
+      "site": "papers/sleeve_seam_probe.py",
+      "func": "uv_islands.find",
+      "line": 89
+    },
+    {
+      "site": "part/part_seg.py",
+      "func": "segment.find",
+      "line": 241
+    },
+    {
+      "site": "part/part_split.py",
+      "func": "weld_material_aware.find",
+      "line": 378
+    },
+    {
+      "site": "piece_texture.py",
+      "func": "shells.f",
+      "line": 75
+    },
+    {
+      "site": "pixlib.py",
+      "func": "components.find",
+      "line": 76
+    },
+    {
+      "site": "seam/seam_budget.py",
+      "func": "run_inside.find",
+      "line": 58
+    },
+    {
+      "site": "skin_classify.py",
+      "func": "cluster.find",
+      "line": 57
+    },
+    {
+      "site": "uv/uv_semantic_seam.py",
+      "func": "dijkstra_seam",
+      "line": 141
+    },
+    {
+      "site": "uv/uv_topology.py",
+      "func": "bowties.find",
+      "line": 169
+    }
+  ],
+  "notes": {
+    "b1probe/repack.py::_assign_components.find": {
+      "key_space": "vertex",
+      "semantic": "面共享顶点",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-2 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
+    },
+    "bindlab.py::bone_coverage._find": {
+      "key_space": "vertex(焊后)",
+      "semantic": "边连通",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "E2 + E4：划分一致、每顶点 sizes 逐位同、roots int32、sizes int64；根编号不可比",
+      "status": "migrated",
+      "why": "焊后 unique 顶点空间上求壳（0.1e-5 量化→unique→inv_p），只喂 in_big 掩码与 detail_shells 计数，不读根值"
+    },
+    "diagnostics/probes/bleed_diag.py::islands.find": {
+      "key_space": "vt-index",
+      "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成 UV 岛并占号",
+      "target_api": "none",
+      "root_policy": "ra→rb（parent[ra]=rb，后出现的角胜出）",
+      "output_policy": "编号即对外接口：rasterize 写进 own 栅格、pick_face_island 按 range(N) 取值且并列时大编号优先、CLI --island 是选择器、bleed_diag.json 落 face_island、docs/721 有 island 164 的读数 → E3；直接迁 components 划分相同但标签 30,650/30,742 位不同",
+      "compatibility": "E3：编号是 --island 选择器 / bleed_diag.json face_island / docs/721 的 164；迁 components 划分相同但标签 30,650/30,742 位不同，重放合并顺序可复现但净收益为负",
+      "status": "exception",
+      "exception_reason": "E3 business identifiers depend on union order; migration offers no net benefit without an explicit identifier-versioning decision"
+    },
+    "component_audit.py::components.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "roots 数组",
+      "compatibility": "E2（划分 + 每壳计数多重集）；标签编号不可比",
+      "status": "migrated",
+      "why": "唯一消费方 main 只把标签喂 np.unique(return_inverse/return_counts) 分组与排序打印，不读标签值；旧=顶点下标根，新=体积降序编号"
+    },
+    "core/domain.py::components.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "E2（划分）；标签只当进程内字典键",
+      "status": "migrated",
+      "why": "rig_arm_build 把 pick_hand_component 返回的 root 存进 plan 再回查 comps[root]，同一进程内自洽；reach_mm 走几何距离，与编号无关"
+    },
+    "core/topo.py::find": {
+      "key_space": "core",
+      "semantic": "vertex",
+      "target_api": "UnionFind.find",
+      "root_policy": "本文件",
+      "output_policy": "root_of_a 可配置",
+      "compatibility": "root_of_a 可配置",
+      "status": "canonical"
+    },
+    "core/topo.py::lazy_union_find.find": {
+      "key_space": "core",
+      "semantic": "任何可哈希键",
+      "target_api": "未知键并查集",
+      "root_policy": "本文件",
+      "output_policy": "ra→rb",
+      "compatibility": "ra→rb",
+      "status": "canonical"
+    },
+    "core/topo.py::uf_find": {
+      "key_space": "core",
+      "semantic": "vertex",
+      "target_api": "路径折半找根（列表式 API）",
+      "root_policy": "本文件",
+      "output_policy": "rb→ra",
+      "compatibility": "rb→ra",
+      "status": "canonical"
+    },
+    "core/uv_island.py::_raw_islands.find": {
+      "key_space": "uv-corner",
+      "semantic": "R1 顶点×量化 UV：节点 key=(vertex_index, round(u,4), round(v,4))；同面内星形并到首角、跨面传递。不做坐标焊接、不按 vt 索引判等（同坐标异 vt 且异顶点才算不同 key）",
+      "target_api": "lazy_union_find + UV 岛 id 规则",
+      "root_policy": "ra→rb",
+      "output_policy": "输出 root→顶点集合（不是顶点划分：key 折成顶点后 2,906 个顶点跨多 UV 岛、最多 13 个）；对外编号 L01/R01 = side + 顶点数降序 + 并列按 root（root 是合并顺序产物，E 级未裁）",
+      "compatibility": "未定：算法层已证与 uv_peek.uv_island_labels 逐块相同（golden 408/408、对称差 0）；输入层（bpy 面序/角序/顶点索引）无 bpy 不可验，见 audits/uv_island_r1_entry_audit_2026-12-15.md",
+      "status": "pending-uv",
+      "baseline": "golden 408 UV 岛 / key 30,775 / 前五 956,904,862,826,769 / 输入指纹 b37349b9…；复现 uv_island_entry_probe.py"
+    },
+    "coverage_lian.py::hair_facts.fin": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components_map",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "E2（划分）；键只做分组",
+      "status": "migrated",
+      "why": "读数只有 n / big(>=40 顶点) / mixed(片内权重占比)，全部由壳成员与大小算出，不读根值"
+    },
+    "deform_edge_forensics.py::shells_of.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "UnionFind(root_of_a=True)（roots 进 JSON）",
+      "root_policy": "ra→rb",
+      "output_policy": "root ids",
+      "compatibility": "E2 + E3 声明：划分、壳数、dtype(int64) 不变；壳号从「根值升序 inverse」变为「体积降序」，仅写入证据 JSON shell0/shell1，跨轮不可比，cross_shell 布尔不变",
+      "status": "migrated",
+      "why": "唯一消费方是本文件的报告生成：shells[a]/shells[b] 只判 equal、shells.max()+1 取壳数，无跨轮编号依赖"
+    },
+    "dojo.py::count_shells.find": {
+      "key_space": "quantized-coord",
+      "semantic": "边连通",
+      "target_api": "components → len(sizes)",
+      "root_policy": "rb→ra",
+      "output_policy": "只看块数",
+      "compatibility": "E1（计数逐例相同，含 1e-4 舍入边界）",
+      "status": "migrated",
+      "why": "键是 np.round(V,4) 的坐标（先焊后连通），不是网格边；只数含面的连通块，孤立顶点不算壳。迁到 components 后 dtype/计数不变"
+    },
+    "hair/hair_cloth_ref.py::main._find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "components_map",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-1 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
+    },
+    "hair/hair_cloth_ref.py::pick_tip.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "components_map",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-1 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
+    },
+    "hair/hair_seam.py::run_inside.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "UnionFind(root_of_a=True)（批量模板副本，冻结中）",
+      "root_policy": "ra→rb",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "pending-batchcopy"
+    },
+    "hair/hair_wind_test.py::run_inside.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "UnionFind(root_of_a=True)（同上）",
+      "root_policy": "ra→rb",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "pending-batchcopy"
+    },
+    "head/head_align_apply.py::shells_of.find": {
+      "key_space": "vertex",
+      "semantic": "面共享顶点（OBJ 索引）",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-2 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
+    },
+    "mesh/mesh_health.py::main.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "块数",
+      "compatibility": "块数",
+      "status": "migrated",
+      "migrated": "B2-1 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
+    },
+    "mesh/mesh_hygiene.py::_shells.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "labels 数组",
+      "compatibility": "labels 数组",
+      "status": "migrated",
+      "migrated": "B2-1 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
+    },
+    "papers/sleeve_seam_probe.py::uv_islands.find": {
+      "key_space": "uv-corner",
+      "semantic": "圆整 UV 键",
+      "target_api": "lazy_union_find",
+      "root_policy": "ra→rb",
+      "output_policy": "需定契约",
+      "compatibility": "需定契约",
+      "status": "pending-uv"
+    },
+    "part/part_join.py::main._f": {
+      "key_space": "vertex",
+      "semantic": "边连通（bm）",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-2 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
+    },
+    "part/part_join.py::main.f": {
+      "key_space": "vertex",
+      "semantic": "边连通（bm）",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-2 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
+    },
+    "part/part_join.py::obj_stats.f": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "migrated",
+      "migrated": "B2-2 / 2026-12-14",
+      "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
+    },
+    "part/part_split.py::weld_material_aware.find": {
+      "key_space": "vertex",
+      "semantic": "空间近邻焊接（dist + 材质组 + 法线 thin 保护）",
+      "target_api": "components（在焊后索引上）",
+      "root_policy": "rb→ra",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "exception",
+      "why": "空间近邻合并（KDTree dist 内成对 union，且同材质组 gkey），不是边/面连通；代表元直接作 bmesh.weld_verts 的 targetmap 目标，属几何焊接契约，不能换成 components 标签"
+    },
+    "piece_texture.py::shells.f": {
+      "key_space": "quantized-vertex",
+      "semantic": "round(V/eps) 量化键去重后的唯一位置（eps 默认 1e-4、`--eps` 可配）；面→唯一位置连通",
+      "target_api": "不迁（exception）：编号即用户输入契约",
+      "root_policy": "ra→rb（保持原样，不为了统一而改）",
+      "output_policy": "第二返回值是**唯一位置数**不是壳数，且计入未引用顶点；壳号随合并顺序，CLI `--shells 16401,22986` 直接吃这串号",
+      "compatibility": "不适用（不迁移）",
+      "status": "exception",
+      "why": "① 量化式 `round(V/eps)` 与 `round(V,4)` 不是同一函数（x=2.5e-4→2 vs 0.0003；3.5e-4→4 vs 0.0003；5e-5→0 vs 0.0001），键语义不可互换；② 合并方向 ra→rb 与 shell_key 相反，根号行为不同；③ 关键区别是 **ID 是用户手输选择器**（CLI `--shells` 与 JSON `shell` 字段是人会抄的号），不是一次运行内的临时标签。故不迁移、不为减少站点数改动，也不强行兼容其它站点的编号。",
+      "future": "若将来要迁，必须先设计编号映射/版本化方案（旧号→新号的显式映射表 + 存量 JSON/脚本兼容期），不得只换原语。"
+    },
+    "pixlib.py::components.find": {
+      "key_space": "pixel",
+      "semantic": "像素掩膜 4/8 邻接",
+      "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
+      "root_policy": "—",
+      "output_policy": "ra→rb",
+      "compatibility": "ra→rb",
+      "status": "exception"
+    },
+    "pmx/pmx_peek.py::_uv_shell_stats.find": {
+      "key_space": "双域：quantized-position（3D 壳 ppar）+ (position-id, round4 u, round4 v)（UV 岛 upar）",
+      "semantic": "两个独立关系各算一遍：ppar 全表预分配、upar 懒建；互不读写代表元，只在末尾做 shell→island 集合统计（bins / single_island_shell_pct）；两域都只数被面引用的根，未引用顶点不计入",
+      "target_api": "3D 壳→core.topo.UnionFind(n_pos, root_of_a=True)；UV 岛→core.topo.lazy_union_find；两域分别迁、不合并成一个函数",
+      "root_policy": "ra→rb（两域同）；路径减半",
+      "output_policy": "E1：只出 uv_islands_total / welded_shells / bins / pct / 两个比值，无编号、无成员表；实测面序反转·打乱·面内旋转四项全等 → 顺序不敏感",
+      "compatibility": "5 语料计数逐字段相同（UV 岛 167/246/169/396/566，壳 77/50/81/186/240，bins 全等）；同件全流程 1.20s→0.93s；双读数 uv_islands_total 与 uv_islands_material_sum 都保留",
+      "status": "migrated",
+      "migrated": "B2-6 / 2026-12-15",
+      "oracle": "tests/test_uf_migrations.py（冻结旧实现 150 组随机整字典逐位 diff + 两域独立四夹具 + 面序三扰动 + pos_ids 单一源 + 未引用顶点不计入）"
+    },
+    "seam/seam_budget.py::run_inside.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "UnionFind(root_of_a=True)（同上）",
+      "root_policy": "ra→rb",
+      "output_policy": "分组 only",
+      "compatibility": "分组 only",
+      "status": "pending-batchcopy"
+    },
+    "seam/seam_zones.py::_main_component.find": {
+      "key_space": "vertex",
+      "semantic": "面环（逐面 union）",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "主壳选择",
+      "compatibility": "E2 + E3：保留面集合逐位相同（含并列壳首支）；只取最大壳",
+      "status": "migrated",
+      "why": "面共享顶点连通（f0-f1/f1-f2）。主壳并列时旧实现按「顶点下标升序首个出现的根」取，新实现显式复刻同一 tie-break"
+    },
+    "shell/shell_bbox_match.py::shells.find": {
+      "key_space": "quantized-coord（round(V[i],4) 三元组；懒建节点）",
+      "semantic": "面共享量化位置的连通壳；与 shell_key.shells 同构的第三份副本，现已收进共享核心",
+      "target_api": "shell.shell_groups.groups(V,F) → (sid, n)；本地只装配 verts/round4/list",
+      "root_policy": "ra→rb（lazy_union_find 内置；根号不外露）",
+      "output_policy": "list 契约保持：shell/faces/verts + bbox_min/bbox_max/centroid 均 round4 成 list；字段集合与类型逐项不变",
+      "compatibility": "E2 + 编号改口径：分区、每壳 faces/verts/bbox/centroid 逐位相同（golden 41 壳、120 组随机指纹全等）；`shell` 由哈希序改面首见序，`pairs[].src/dst` 随之换号（消费链仅测试 + CLI，无存档）",
+      "status": "migrated",
+      "migrated": "B2-7 D-family / 2026-12-15",
+      "oracle": "tests/test_uf_migrations.py（groups 7 夹具逐面 sid + bbox 适配层字段/类型/round4 + 两站 faces 序列相同 + 120 组随机）；负向控制 reports/uf_scan_2026-14/shell_groups_negctl.py（round3/漏边/哈希序 3 变体全抓出）+ shell_groups_verify.py（对冻结旧实现分区指纹 + verts 多重集）",
+      "why": "分组核心（建键→星形并→取根→每面壳号）与 shell_key.shells 逐字同构，只差并查集方向（不影响分区）与编号策略；共享层不引入 with_verts/round_to 开关（verts、取整、类型转换都留在装配层），故按 D-family 收编。match() 未动。"
+    },
+    "shell/shell_key.py::shells.find": {
+      "key_space": "quantized-coord（round(V[i],4) 三元组；节点懒建，未引用顶点不建节点）",
+      "semantic": "面共享量化位置的连通壳；三角内星形并（0-1、1-2）。键语义与 piece_texture 的 round(V/eps) 不同，两者不可互换",
+      "target_api": "shell.shell_groups.groups(V,F) → (sid, n)（B2-7 D-family，2026-12-15 起）",
+      "root_policy": "ra→rb（lazy_union_find 内置；根号不外露）",
+      "output_policy": "list[dict] 结构/字段/类型不变（shell/faces/centroid/bbox_min/bbox_max）；`shell` 改为**面首见序**密集编号",
+      "compatibility": "E2：分区 + 每壳 faces/centroid/bbox 逐位相同（golden 41 壳、cap_top 成员逐面相同、match 配对映射后相同）；E3 不兼容：旧编号是 set 枚举的哈希序，golden 上 38/41 个号变，本就不稳",
+      "status": "migrated",
+      "migrated": "B2-7 / 2026-12-15",
+      "oracle": "tests/test_uf_migrations.py（groups 7 夹具逐面 sid + shell_key 7 夹具 faces 序列 + 首见序 [3,5,1] + 面序反转改号不改分区 + 150 组随机指纹 + golden 41 壳面数表 + cap_top 成员）；负向控制 reports/uf_scan_2026-14/{shell_key_negctl.py,shell_groups_negctl.py}",
+      "why": "唯一消费链 main→match→JSON 只把 shell 当本次运行内的列表下标：`pairs[].src/dst` 是 src/dst 列表下标，`unmatched_src/dst` 是下标，全仓无消费者读取、唯一存档是 v0 计数无 pairs。故允许改换编号口径，并在 docstring + docs/1204 R7 声明「shell id 仅本次运行内有效」。"
+    },
+    "skin_classify.py::cluster.find": {
+      "key_space": "spatial",
+      "semantic": "网格哈希邻域聚类",
+      "target_api": "保留本地（按空间距离合并，不是边连通）",
+      "root_policy": "—",
+      "output_policy": "ra→rb",
+      "compatibility": "ra→rb",
+      "status": "exception"
+    },
+    "skirt/skirt_cloth_ref.py::find": {
+      "key_space": "vertex",
+      "semantic": "边连通（模块级）",
+      "target_api": "core.topo.components_map",
+      "root_policy": "ra→rb",
+      "output_policy": "分组 only",
+      "compatibility": "分组等价：只比划分（键未被消费）",
+      "status": "migrated",
+      "why": "本次只当 comps 分组键；下游 per-comp 找最高点补 pin，比的是划分不是编号"
+    },
+    "uv/uv_area_budget.py::find": {
+      "key_space": "两种关系：vertex（壳段）/ uv-corner（UV 岛段）",
+      "semantic": "原 class UF —— 动态开点的通用并查集，被 shell_of_vertices（面共享顶点）与 UV 岛段（焊后 id + round4 uv）共用；迁移后整个类删除，两段各自委派 core.topo.components",
+      "target_api": "core.topo.components（两段各自）",
+      "root_policy": "—（两段都按首见序重排，不读代表元）",
+      "output_policy": "壳段：vmap{焊后1-based顶点: 壳号}，壳号=面遍历首见序（跨版本硬契约，对存量 JSON）；UV 岛段：{面下标: UV 岛号}，UV 岛号只进 set/计数",
+      "compatibility": "E2 + E3：CLI JSON 逐字节相同（41 壳 / 408 UV 岛）；golden vmap 与面→岛表与冻结实现完全相等",
+      "status": "migrated",
+      "why": "domain 必须只含面引用顶点（全顶点→44 壳，多 3 个空壳）；壳号必须按首见重排（components 体积降序仅 2/41 同号，33/41 会挂错存量色）。测试：随机 120 组 + 边界 + 真实件；CLI 输出与迁移前 cmp 逐字节一致"
+    },
+    "uv/uv_probe.py::_islands.find": {
+      "key_space": "uv-corner（R2：纯量化坐标键，无顶点身份）",
+      "semantic": "角键 = (round(u/eps), round(v/eps))，eps 默认 1e-4，调用点未显式传；同面角相连 + 同键角相连。与 R1 差在丢掉顶点身份 → 把 UV 重叠当连通",
+      "target_api": "core.topo.lazy_union_find（只借 find/union/count；键仍是本文件的 round(u/eps)）",
+      "root_policy": "ra→rb（由 lazy_union_find 给，方向不影响 UV 岛数）",
+      "output_policy": "只返回 UV 岛数（int）；asset_profile 跨对象累加后写 uv.islands",
+      "compatibility": "迁移等价：旧内联并查集 vs lazy_union_find，8 条夹具逐例同、golden 396/396（eps=1e-4/1e-3/1e-5 三档同）。口径不变：仍是 R2 纯坐标键（396 < R1 的 408），**没有并入 R1**",
+      "status": "migrated",
+      "why": "消费方只有 asset_profile.py:107，输出 x.profile.json 全仓无读取方；文档（docs/002 >200 闸门、docs/723 双口径、e1_gate 只认 uv_islands_welded）都指向 R1，无一处提到这个字段 → 不是有意接受的口径。2026-12-15：连通机制已收到 lazy_union_find（这站无编号身份，是最小代价的 E2 验证）；**键语义仍与 R1 不同**，业务口径待定（R2 粗于 R1），不要因为共用原语就把它当 R1",
+      "migrated": "E2 首次落地 / 2026-12-15",
+      "oracle": "tests/test_uv_probe_islands.py（冻结旧实现 + 8 夹具 + 2 负向控制：round(u,4) 写法、省掉 loop 预注册）；Blender 5.2.5 golden 396/396"
+    },
+    "uv/uv_seam_metrics.py::chart_id.find": {
+      "key_space": "face-space（判据：共享边两端 UV 全等）",
+      "semantic": "面→面连通；判据是 UV 角坐标，不是网格边本身",
+      "target_api": "lazy_union_find",
+      "root_policy": "ra→rb",
+      "output_policy": "需定契约",
+      "compatibility": "E2 + E3：输出逐位相同（片号=fi 升序首见，显式重映射），nchart 与色相索引不变",
+      "status": "migrated",
+      "why": "消费者 uv_seam_atlas 只用 cid 取 cols[cid] 与 nchart=max+1；测试 80 组随机面集 + 手工缝夹具逐位比对"
+    },
+    "uv/uv_swap_core.py::chart_ids_of_faces.find": {
+      "key_space": "face",
+      "semantic": "R4 面空间：邻接判据=共享任一量化 UV 位置 round(u,nd),round(v,nd)（nd 默认 5，调用点无覆盖）；一个角撞上即连，不要求共享边/共享顶点/3D 接触；键可传递。不是 R2 的角空间口径",
+      "target_api": "face_components",
+      "root_policy": "ra→rb（旧），委托后标签=块大小降序",
+      "output_policy": "分区 only（E2）：消费链 owner[pix]=cid，下游只做 `o != owner` 相等比较，无按标签索引、无序列化；标签值必然与旧根下标不同",
+      "compatibility": "E2",
+      "status": "migrated"
+    },
+    "uv/uv_topology.py::bowties.find": {
+      "key_space": "vertex",
+      "semantic": "顶点扇面分叉聚类（每点对含该点的面按「共该边且共邻居」分块，块数>1 即蝴蝶结）",
+      "target_api": "保留本地（每点一次局部小并查，不建全局图）",
+      "root_policy": "ra→rb",
+      "output_policy": "分组 only（只输出 (v, 块数)）",
+      "compatibility": "E2 分组 only；消费方 report() 只把 v 收进 bowtie_set 计成员数，不看块序",
+      "status": "exception",
+      "why": "不是重复实现：全仓只有这一处算顶点扇面，没有第二份可并。2026-12-14 实测用一次全局 components（节点=(顶点,面) 关联对）改写可逐位复现——400 组随机网格 0 差异、golden 70 个蝴蝶结列表逐位相同——但耗时 0.40s→1.09s（约 2.7 倍）：每点局部并查规模只有几个面，换成 149,685 节点的全局图反而更贵。收益为负，保留本地；若将来扇面口径要跨模块复用，再按 metric 而非 primitive 抽"
+    },
+    "uv/uv_topology.py::face_shells.find": {
+      "key_space": "face-space（判据：共享边，任意重数全并；与共享顶点无关）",
+      "semantic": "面→面连通；ef 由调用方传入，是契约的一部分，不从 vi 重建",
+      "target_api": "core.topo.components",
+      "root_policy": "—（标签由 components 定，不读代表元）",
+      "output_policy": "list[list[int]]，块内升序，顺序 (-len(块), 首面下标)",
+      "compatibility": "E2 + E3：划分与顺序逐位相同（主壳读数 main_shell_faces/main_shell_loops 不变）；空桶仍抛 IndexError；负下标/越界属未定义输入，不承诺",
+      "status": "migrated",
+      "why": "消费者 report() 的 shell_detail[0] 与 uv_verdict.py:129-130 的主壳面数/环数；golden 49,895 面→62 壳、主壳 11871 面/19 环，逐位 diff=0；打乱 ef 插入顺序 900 例 0 差异，已固化为回归用例"
+    },
+    "weight/weight_ops.py::islands.find": {
+      "key_space": "vertex",
+      "semantic": "边连通",
+      "target_api": "core.topo.components_map（同形）",
+      "root_policy": "ra→rb",
+      "output_policy": "root→[v] 字典",
+      "compatibility": "仅划分等价 + 值升序；键编号不可比",
+      "status": "migrated",
+      "why": "现存唯一消费方 back_panel_fix 只取 .values() 看壳大小（<8 顶点小壳计数），不读键"
+    },
+    "weight/weight_rebind.py::vertex_islands.find": {
+      "key_space": "vertex",
+      "semantic": "边连通（三段路径压缩变体）",
+      "target_api": "core.topo.components",
+      "root_policy": "rb→ra",
+      "output_policy": "root ids",
+      "compatibility": "划分等价 + dtype int32 + 形状不变；编号不可比",
+      "status": "migrated",
+      "why": "leak_preview 只用 ids==r 做掩码、行序按 flagged/nv 排，稳定身份走 island_signature(nv,bbox)；tests 只断言同壳同 id"
+    },
+    "weld_remap.py::distance_remap.find": {
+      "key_space": "vertex（无键层）",
+      "semantic": "距离 ≤ tol 合并的传递闭包（O(n²) 只做比较，不物化边表）",
+      "target_api": "UnionFind(n, root_of_a=True) 直接用（不是 components：物化边表要 3 亿条）",
+      "root_policy": "ra→rb（必须保持，否则 remap 逐位变）",
+      "output_policy": "remap=list[int]（根号=顶点下标）+ 类数；顺序、类型、长度不变",
+      "compatibility": "E1 + 逐位根编号（硬门禁）：golden 子集 n=1000/3000/8000 旧新 remap 与类数逐位相同；200 组随机含 NaN/inf/重复点 逐位相同",
+      "status": "migrated",
+      "migrated": "B2-7 / 2026-12-15",
+      "oracle": "tests/test_uf_migrations.py（14 条绝对夹具含 NaN/±inf/tol=0/恰好阈值/空输入 + 200 组逐位差分 + 非有限坐标两层测试）；负向控制 reports/uf_scan_2026-14/distance_remap_negctl.py（根翻转/严格小于/过滤非有限 3 变体全被抓出）",
+      "why": "唯一调用方 tests/test_weld_remap.py 只断言类数、不断言 remap 值；它是对照口径实现，被检验性质是距离 vs 量化格，不是并查集本身，故共享原语不削弱对照"
+    },
+    "topology.py::union_find": {
+      "key_space": "vertex",
+      "semantic": "壳（face/vertex 口径入口）",
+      "target_api": "core.topo.UnionFind(n, root_of_a=True)",
+      "root_policy": "ra→rb",
+      "output_policy": "union 仍返回 None",
+      "compatibility": "逐位根编号",
+      "status": "migrated"
+    },
+    "rigcheck_util.py::components": {
+      "key_space": "vertex",
+      "semantic": "稠密 id + 块数",
+      "target_api": "core.topo.components + 最小下标重映射",
+      "root_policy": "id 按壳内最小顶点下标",
+      "output_policy": "int32 / (ids, 块数)",
+      "compatibility": "逐位 ids",
+      "status": "migrated"
+    },
+    "part/part_seg.py::segment.find": {
+      "key_space": "face",
+      "semantic": "按共享边分面块，但折痕边/边界边/非流形边一律当缝（不是纯共享边连通）",
+      "target_api": "face_components（构对由本处给：只对 len(fl)==2 且法线夹角未过 crease_deg 的边出对）",
+      "root_policy": "ra→rb（parent[rb]=ra）",
+      "output_policy": "分组 + 顺序 (-len, 首面)，与 face_shells 同",
+      "compatibility": "分组 + 块顺序；块内成员序未排序，消费者按块做 bbox/周长/剔小块",
+      "status": "pending-face",
+      "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建 2026-12-15 修标签：节点是面、判据是二面角/颜色，**不是 UV 角键**，原先跟着 pending-uv 归类是错的（E2/E3 裁决表 §5）。"
+    },
+    "mesh/mesh_topo.py::component_labels": {
+      "language": "python",
+      "key_space": "vertex",
+      "semantic": "边连通（按边并查集取连通块标签）",
+      "target_api": "本文件（边连通标签唯一对外入口）",
+      "root_policy": "rb→ra（与 core.topo.uf_union 逐行一致，根编号可逐位复现）",
+      "output_policy": "每点根索引 int64 数组",
+      "compatibility": "根编号逐位可复现（tests/test_mesh_topo.py 钉住）",
+      "status": "canonical",
+      "why": "仓内边/面连通标签唯一实现，geodesic_bind/island_motion_bind/bone_inside/asset_profile 共用；2026-12-17 内联并查集循环提速 4×，算法与根编号未变",
+      "reference": "tests/test_mesh_topo.py（内联后逐位等于旧 union_find 用例）"
+    },
+    "uv/uv_semantic_seam.py::dijkstra_seam": {
+      "key_space": "none（uf-ledger 误报：非并查集）",
+      "semantic": "Dijkstra 最短路终点回溯 `while path[-1] != start`，没有 parent 数组、根或 union",
+      "target_api": "不迁（保留本地）",
+      "root_policy": "—",
+      "output_policy": "seams/path 返回给语义切缝调用方",
+      "compatibility": "不适用",
+      "status": "exception",
+      "why": "uf-ledger W2 宽判据把 Subscript vs Name 的 while 条件误收为找根循环；本函数只做 Dijkstra 前驱回溯，不是并查集，也不做连通块合并。"
+    }
   },
-  {
-   "site": "core/topo.py",
-   "func": "find",
-   "line": 293
-  },
-  {
-   "site": "core/topo.py",
-   "func": "lazy_union_find.find",
-   "line": 335
-  },
-  {
-   "site": "core/topo.py",
-   "func": "uf_find",
-   "line": 258
-  },
-  {
-   "site": "core/uv_island.py",
-   "func": "_raw_islands.find",
-   "line": 44
-  },
-  {
-   "site": "hair/hair_seam.py",
-   "func": "run_inside.find",
-   "line": 39
-  },
-  {
-   "site": "hair/hair_wind_test.py",
-   "func": "run_inside.find",
-   "line": 63
-  },
-  {
-   "site": "mesh/mesh_topo.py",
-   "func": "component_labels",
-   "line": 36
-  },
-  {
-   "site": "papers/sleeve_seam_probe.py",
-   "func": "uv_islands.find",
-   "line": 89
-  },
-  {
-   "site": "part/part_seg.py",
-   "func": "segment.find",
-   "line": 241
-  },
-  {
-   "site": "part/part_split.py",
-   "func": "weld_material_aware.find",
-   "line": 378
-  },
-  {
-   "site": "piece_texture.py",
-   "func": "shells.f",
-   "line": 75
-  },
-  {
-   "site": "pixlib.py",
-   "func": "components.find",
-   "line": 76
-  },
-  {
-   "site": "seam/seam_budget.py",
-   "func": "run_inside.find",
-   "line": 58
-  },
-  {
-   "site": "skin_classify.py",
-   "func": "cluster.find",
-   "line": 57
-  },
-  {
-   "site": "uv/uv_semantic_seam.py",
-   "func": "dijkstra_seam",
-   "line": 141
-  },
-  {
-   "site": "uv/uv_topology.py",
-   "func": "bowties.find",
-   "line": 169
-  }
- ],
- "notes": {
-  "b1probe/repack.py::_assign_components.find": {
-   "key_space": "vertex",
-   "semantic": "面共享顶点",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-2 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
-  },
-  "bindlab.py::bone_coverage._find": {
-   "key_space": "vertex(焊后)",
-   "semantic": "边连通",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "E2 + E4：划分一致、每顶点 sizes 逐位同、roots int32、sizes int64；根编号不可比",
-   "status": "migrated",
-   "why": "焊后 unique 顶点空间上求壳（0.1e-5 量化→unique→inv_p），只喂 in_big 掩码与 detail_shells 计数，不读根值"
-  },
-  "bleed_diag.py::islands.find": {
-   "key_space": "vt-index",
-   "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成 UV 岛并占号",
-   "target_api": "none",
-   "root_policy": "ra→rb（parent[ra]=rb，后出现的角胜出）",
-   "output_policy": "编号即对外接口：rasterize 写进 own 栅格、pick_face_island 按 range(N) 取值且并列时大编号优先、CLI --island 是选择器、bleed_diag.json 落 face_island、docs/721 有 island 164 的读数 → E3；直接迁 components 划分相同但标签 30,650/30,742 位不同",
-   "compatibility": "E3：编号是 --island 选择器 / bleed_diag.json face_island / docs/721 的 164；迁 components 划分相同但标签 30,650/30,742 位不同，重放合并顺序可复现但净收益为负",
-   "status": "exception",
-   "exception_reason": "E3 business identifiers depend on union order; migration offers no net benefit without an explicit identifier-versioning decision"
-  },
-  "component_audit.py::components.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "roots 数组",
-   "compatibility": "E2（划分 + 每壳计数多重集）；标签编号不可比",
-   "status": "migrated",
-   "why": "唯一消费方 main 只把标签喂 np.unique(return_inverse/return_counts) 分组与排序打印，不读标签值；旧=顶点下标根，新=体积降序编号"
-  },
-  "core/domain.py::components.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "E2（划分）；标签只当进程内字典键",
-   "status": "migrated",
-   "why": "rig_arm_build 把 pick_hand_component 返回的 root 存进 plan 再回查 comps[root]，同一进程内自洽；reach_mm 走几何距离，与编号无关"
-  },
-  "core/topo.py::find": {
-   "key_space": "core",
-   "semantic": "vertex",
-   "target_api": "UnionFind.find",
-   "root_policy": "本文件",
-   "output_policy": "root_of_a 可配置",
-   "compatibility": "root_of_a 可配置",
-   "status": "canonical"
-  },
-  "core/topo.py::lazy_union_find.find": {
-   "key_space": "core",
-   "semantic": "任何可哈希键",
-   "target_api": "未知键并查集",
-   "root_policy": "本文件",
-   "output_policy": "ra→rb",
-   "compatibility": "ra→rb",
-   "status": "canonical"
-  },
-  "core/topo.py::uf_find": {
-   "key_space": "core",
-   "semantic": "vertex",
-   "target_api": "路径折半找根（列表式 API）",
-   "root_policy": "本文件",
-   "output_policy": "rb→ra",
-   "compatibility": "rb→ra",
-   "status": "canonical"
-  },
-  "core/uv_island.py::_raw_islands.find": {
-   "key_space": "uv-corner",
-   "semantic": "R1 顶点×量化 UV：节点 key=(vertex_index, round(u,4), round(v,4))；同面内星形并到首角、跨面传递。不做坐标焊接、不按 vt 索引判等（同坐标异 vt 且异顶点才算不同 key）",
-   "target_api": "lazy_union_find + UV 岛 id 规则",
-   "root_policy": "ra→rb",
-   "output_policy": "输出 root→顶点集合（不是顶点划分：key 折成顶点后 2,906 个顶点跨多 UV 岛、最多 13 个）；对外编号 L01/R01 = side + 顶点数降序 + 并列按 root（root 是合并顺序产物，E 级未裁）",
-   "compatibility": "未定：算法层已证与 uv_peek.uv_island_labels 逐块相同（golden 408/408、对称差 0）；输入层（bpy 面序/角序/顶点索引）无 bpy 不可验，见 audits/uv_island_r1_entry_audit_2026-12-15.md",
-   "status": "pending-uv",
-   "baseline": "golden 408 UV 岛 / key 30,775 / 前五 956,904,862,826,769 / 输入指纹 b37349b9…；复现 uv_island_entry_probe.py"
-  },
-  "coverage_lian.py::hair_facts.fin": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components_map",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "E2（划分）；键只做分组",
-   "status": "migrated",
-   "why": "读数只有 n / big(>=40 顶点) / mixed(片内权重占比)，全部由壳成员与大小算出，不读根值"
-  },
-  "deform_edge_forensics.py::shells_of.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "UnionFind(root_of_a=True)（roots 进 JSON）",
-   "root_policy": "ra→rb",
-   "output_policy": "root ids",
-   "compatibility": "E2 + E3 声明：划分、壳数、dtype(int64) 不变；壳号从「根值升序 inverse」变为「体积降序」，仅写入证据 JSON shell0/shell1，跨轮不可比，cross_shell 布尔不变",
-   "status": "migrated",
-   "why": "唯一消费方是本文件的报告生成：shells[a]/shells[b] 只判 equal、shells.max()+1 取壳数，无跨轮编号依赖"
-  },
-  "dojo.py::count_shells.find": {
-   "key_space": "quantized-coord",
-   "semantic": "边连通",
-   "target_api": "components → len(sizes)",
-   "root_policy": "rb→ra",
-   "output_policy": "只看块数",
-   "compatibility": "E1（计数逐例相同，含 1e-4 舍入边界）",
-   "status": "migrated",
-   "why": "键是 np.round(V,4) 的坐标（先焊后连通），不是网格边；只数含面的连通块，孤立顶点不算壳。迁到 components 后 dtype/计数不变"
-  },
-  "hair/hair_cloth_ref.py::main._find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "components_map",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-1 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
-  },
-  "hair/hair_cloth_ref.py::pick_tip.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "components_map",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-1 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
-  },
-  "hair/hair_seam.py::run_inside.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "UnionFind(root_of_a=True)（批量模板副本，冻结中）",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending-batchcopy"
-  },
-  "hair/hair_wind_test.py::run_inside.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "UnionFind(root_of_a=True)（同上）",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending-batchcopy"
-  },
-  "head/head_align_apply.py::shells_of.find": {
-   "key_space": "vertex",
-   "semantic": "面共享顶点（OBJ 索引）",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-2 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
-  },
-  "mesh/mesh_health.py::main.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "块数",
-   "compatibility": "块数",
-   "status": "migrated",
-   "migrated": "B2-1 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
-  },
-  "mesh/mesh_hygiene.py::_shells.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "labels 数组",
-   "compatibility": "labels 数组",
-   "status": "migrated",
-   "migrated": "B2-1 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
-  },
-  "papers/sleeve_seam_probe.py::uv_islands.find": {
-   "key_space": "uv-corner",
-   "semantic": "圆整 UV 键",
-   "target_api": "lazy_union_find",
-   "root_policy": "ra→rb",
-   "output_policy": "需定契约",
-   "compatibility": "需定契约",
-   "status": "pending-uv"
-  },
-  "part/part_join.py::main._f": {
-   "key_space": "vertex",
-   "semantic": "边连通（bm）",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-2 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
-  },
-  "part/part_join.py::main.f": {
-   "key_space": "vertex",
-   "semantic": "边连通（bm）",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-2 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
-  },
-  "part/part_join.py::obj_stats.f": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "migrated",
-   "migrated": "B2-2 / 2026-12-14",
-   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
-  },
-  "part/part_split.py::weld_material_aware.find": {
-   "key_space": "vertex",
-   "semantic": "空间近邻焊接（dist + 材质组 + 法线 thin 保护）",
-   "target_api": "components（在焊后索引上）",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "exception",
-   "why": "空间近邻合并（KDTree dist 内成对 union，且同材质组 gkey），不是边/面连通；代表元直接作 bmesh.weld_verts 的 targetmap 目标，属几何焊接契约，不能换成 components 标签"
-  },
-  "piece_texture.py::shells.f": {
-   "key_space": "quantized-vertex",
-   "semantic": "round(V/eps) 量化键去重后的唯一位置（eps 默认 1e-4、`--eps` 可配）；面→唯一位置连通",
-   "target_api": "不迁（exception）：编号即用户输入契约",
-   "root_policy": "ra→rb（保持原样，不为了统一而改）",
-   "output_policy": "第二返回值是**唯一位置数**不是壳数，且计入未引用顶点；壳号随合并顺序，CLI `--shells 16401,22986` 直接吃这串号",
-   "compatibility": "不适用（不迁移）",
-   "status": "exception",
-   "why": "① 量化式 `round(V/eps)` 与 `round(V,4)` 不是同一函数（x=2.5e-4→2 vs 0.0003；3.5e-4→4 vs 0.0003；5e-5→0 vs 0.0001），键语义不可互换；② 合并方向 ra→rb 与 shell_key 相反，根号行为不同；③ 关键区别是 **ID 是用户手输选择器**（CLI `--shells` 与 JSON `shell` 字段是人会抄的号），不是一次运行内的临时标签。故不迁移、不为减少站点数改动，也不强行兼容其它站点的编号。",
-   "future": "若将来要迁，必须先设计编号映射/版本化方案（旧号→新号的显式映射表 + 存量 JSON/脚本兼容期），不得只换原语。"
-  },
-  "pixlib.py::components.find": {
-   "key_space": "pixel",
-   "semantic": "像素掩膜 4/8 邻接",
-   "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
-   "root_policy": "—",
-   "output_policy": "ra→rb",
-   "compatibility": "ra→rb",
-   "status": "exception"
-  },
-  "pmx/pmx_peek.py::_uv_shell_stats.find": {
-   "key_space": "双域：quantized-position（3D 壳 ppar）+ (position-id, round4 u, round4 v)（UV 岛 upar）",
-   "semantic": "两个独立关系各算一遍：ppar 全表预分配、upar 懒建；互不读写代表元，只在末尾做 shell→island 集合统计（bins / single_island_shell_pct）；两域都只数被面引用的根，未引用顶点不计入",
-   "target_api": "3D 壳→core.topo.UnionFind(n_pos, root_of_a=True)；UV 岛→core.topo.lazy_union_find；两域分别迁、不合并成一个函数",
-   "root_policy": "ra→rb（两域同）；路径减半",
-   "output_policy": "E1：只出 uv_islands_total / welded_shells / bins / pct / 两个比值，无编号、无成员表；实测面序反转·打乱·面内旋转四项全等 → 顺序不敏感",
-   "compatibility": "5 语料计数逐字段相同（UV 岛 167/246/169/396/566，壳 77/50/81/186/240，bins 全等）；同件全流程 1.20s→0.93s；双读数 uv_islands_total 与 uv_islands_material_sum 都保留",
-   "status": "migrated",
-   "migrated": "B2-6 / 2026-12-15",
-   "oracle": "tests/test_uf_migrations.py（冻结旧实现 150 组随机整字典逐位 diff + 两域独立四夹具 + 面序三扰动 + pos_ids 单一源 + 未引用顶点不计入）"
-  },
-  "seam/seam_budget.py::run_inside.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "UnionFind(root_of_a=True)（同上）",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending-batchcopy"
-  },
-  "seam/seam_zones.py::_main_component.find": {
-   "key_space": "vertex",
-   "semantic": "面环（逐面 union）",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "主壳选择",
-   "compatibility": "E2 + E3：保留面集合逐位相同（含并列壳首支）；只取最大壳",
-   "status": "migrated",
-   "why": "面共享顶点连通（f0-f1/f1-f2）。主壳并列时旧实现按「顶点下标升序首个出现的根」取，新实现显式复刻同一 tie-break"
-  },
-  "shell/shell_bbox_match.py::shells.find": {
-   "key_space": "quantized-coord（round(V[i],4) 三元组；懒建节点）",
-   "semantic": "面共享量化位置的连通壳；与 shell_key.shells 同构的第三份副本，现已收进共享核心",
-   "target_api": "shell.shell_groups.groups(V,F) → (sid, n)；本地只装配 verts/round4/list",
-   "root_policy": "ra→rb（lazy_union_find 内置；根号不外露）",
-   "output_policy": "list 契约保持：shell/faces/verts + bbox_min/bbox_max/centroid 均 round4 成 list；字段集合与类型逐项不变",
-   "compatibility": "E2 + 编号改口径：分区、每壳 faces/verts/bbox/centroid 逐位相同（golden 41 壳、120 组随机指纹全等）；`shell` 由哈希序改面首见序，`pairs[].src/dst` 随之换号（消费链仅测试 + CLI，无存档）",
-   "status": "migrated",
-   "migrated": "B2-7 D-family / 2026-12-15",
-   "oracle": "tests/test_uf_migrations.py（groups 7 夹具逐面 sid + bbox 适配层字段/类型/round4 + 两站 faces 序列相同 + 120 组随机）；负向控制 reports/uf_scan_2026-14/shell_groups_negctl.py（round3/漏边/哈希序 3 变体全抓出）+ shell_groups_verify.py（对冻结旧实现分区指纹 + verts 多重集）",
-   "why": "分组核心（建键→星形并→取根→每面壳号）与 shell_key.shells 逐字同构，只差并查集方向（不影响分区）与编号策略；共享层不引入 with_verts/round_to 开关（verts、取整、类型转换都留在装配层），故按 D-family 收编。match() 未动。"
-  },
-  "shell/shell_key.py::shells.find": {
-   "key_space": "quantized-coord（round(V[i],4) 三元组；节点懒建，未引用顶点不建节点）",
-   "semantic": "面共享量化位置的连通壳；三角内星形并（0-1、1-2）。键语义与 piece_texture 的 round(V/eps) 不同，两者不可互换",
-   "target_api": "shell.shell_groups.groups(V,F) → (sid, n)（B2-7 D-family，2026-12-15 起）",
-   "root_policy": "ra→rb（lazy_union_find 内置；根号不外露）",
-   "output_policy": "list[dict] 结构/字段/类型不变（shell/faces/centroid/bbox_min/bbox_max）；`shell` 改为**面首见序**密集编号",
-   "compatibility": "E2：分区 + 每壳 faces/centroid/bbox 逐位相同（golden 41 壳、cap_top 成员逐面相同、match 配对映射后相同）；E3 不兼容：旧编号是 set 枚举的哈希序，golden 上 38/41 个号变，本就不稳",
-   "status": "migrated",
-   "migrated": "B2-7 / 2026-12-15",
-   "oracle": "tests/test_uf_migrations.py（groups 7 夹具逐面 sid + shell_key 7 夹具 faces 序列 + 首见序 [3,5,1] + 面序反转改号不改分区 + 150 组随机指纹 + golden 41 壳面数表 + cap_top 成员）；负向控制 reports/uf_scan_2026-14/{shell_key_negctl.py,shell_groups_negctl.py}",
-   "why": "唯一消费链 main→match→JSON 只把 shell 当本次运行内的列表下标：`pairs[].src/dst` 是 src/dst 列表下标，`unmatched_src/dst` 是下标，全仓无消费者读取、唯一存档是 v0 计数无 pairs。故允许改换编号口径，并在 docstring + docs/1204 R7 声明「shell id 仅本次运行内有效」。"
-  },
-  "skin_classify.py::cluster.find": {
-   "key_space": "spatial",
-   "semantic": "网格哈希邻域聚类",
-   "target_api": "保留本地（按空间距离合并，不是边连通）",
-   "root_policy": "—",
-   "output_policy": "ra→rb",
-   "compatibility": "ra→rb",
-   "status": "exception"
-  },
-  "skirt/skirt_cloth_ref.py::find": {
-   "key_space": "vertex",
-   "semantic": "边连通（模块级）",
-   "target_api": "core.topo.components_map",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only",
-   "compatibility": "分组等价：只比划分（键未被消费）",
-   "status": "migrated",
-   "why": "本次只当 comps 分组键；下游 per-comp 找最高点补 pin，比的是划分不是编号"
-  },
-  "uv/uv_area_budget.py::find": {
-   "key_space": "两种关系：vertex（壳段）/ uv-corner（UV 岛段）",
-   "semantic": "原 class UF —— 动态开点的通用并查集，被 shell_of_vertices（面共享顶点）与 UV 岛段（焊后 id + round4 uv）共用；迁移后整个类删除，两段各自委派 core.topo.components",
-   "target_api": "core.topo.components（两段各自）",
-   "root_policy": "—（两段都按首见序重排，不读代表元）",
-   "output_policy": "壳段：vmap{焊后1-based顶点: 壳号}，壳号=面遍历首见序（跨版本硬契约，对存量 JSON）；UV 岛段：{面下标: UV 岛号}，UV 岛号只进 set/计数",
-   "compatibility": "E2 + E3：CLI JSON 逐字节相同（41 壳 / 408 UV 岛）；golden vmap 与面→岛表与冻结实现完全相等",
-   "status": "migrated",
-   "why": "domain 必须只含面引用顶点（全顶点→44 壳，多 3 个空壳）；壳号必须按首见重排（components 体积降序仅 2/41 同号，33/41 会挂错存量色）。测试：随机 120 组 + 边界 + 真实件；CLI 输出与迁移前 cmp 逐字节一致"
-  },
-  "uv/uv_probe.py::_islands.find": {
-   "key_space": "uv-corner（R2：纯量化坐标键，无顶点身份）",
-   "semantic": "角键 = (round(u/eps), round(v/eps))，eps 默认 1e-4，调用点未显式传；同面角相连 + 同键角相连。与 R1 差在丢掉顶点身份 → 把 UV 重叠当连通",
-   "target_api": "core.topo.lazy_union_find（只借 find/union/count；键仍是本文件的 round(u/eps)）",
-   "root_policy": "ra→rb（由 lazy_union_find 给，方向不影响 UV 岛数）",
-   "output_policy": "只返回 UV 岛数（int）；asset_profile 跨对象累加后写 uv.islands",
-   "compatibility": "迁移等价：旧内联并查集 vs lazy_union_find，8 条夹具逐例同、golden 396/396（eps=1e-4/1e-3/1e-5 三档同）。口径不变：仍是 R2 纯坐标键（396 < R1 的 408），**没有并入 R1**",
-   "status": "migrated",
-   "why": "消费方只有 asset_profile.py:107，输出 x.profile.json 全仓无读取方；文档（docs/002 >200 闸门、docs/723 双口径、e1_gate 只认 uv_islands_welded）都指向 R1，无一处提到这个字段 → 不是有意接受的口径。2026-12-15：连通机制已收到 lazy_union_find（这站无编号身份，是最小代价的 E2 验证）；**键语义仍与 R1 不同**，业务口径待定（R2 粗于 R1），不要因为共用原语就把它当 R1",
-   "migrated": "E2 首次落地 / 2026-12-15",
-   "oracle": "tests/test_uv_probe_islands.py（冻结旧实现 + 8 夹具 + 2 负向控制：round(u,4) 写法、省掉 loop 预注册）；Blender 5.2.5 golden 396/396"
-  },
-  "uv/uv_seam_metrics.py::chart_id.find": {
-   "key_space": "face-space（判据：共享边两端 UV 全等）",
-   "semantic": "面→面连通；判据是 UV 角坐标，不是网格边本身",
-   "target_api": "lazy_union_find",
-   "root_policy": "ra→rb",
-   "output_policy": "需定契约",
-   "compatibility": "E2 + E3：输出逐位相同（片号=fi 升序首见，显式重映射），nchart 与色相索引不变",
-   "status": "migrated",
-   "why": "消费者 uv_seam_atlas 只用 cid 取 cols[cid] 与 nchart=max+1；测试 80 组随机面集 + 手工缝夹具逐位比对"
-  },
-  "uv/uv_swap_core.py::chart_ids_of_faces.find": {
-   "key_space": "face",
-   "semantic": "R4 面空间：邻接判据=共享任一量化 UV 位置 round(u,nd),round(v,nd)（nd 默认 5，调用点无覆盖）；一个角撞上即连，不要求共享边/共享顶点/3D 接触；键可传递。不是 R2 的角空间口径",
-   "target_api": "face_components",
-   "root_policy": "ra→rb（旧），委托后标签=块大小降序",
-   "output_policy": "分区 only（E2）：消费链 owner[pix]=cid，下游只做 `o != owner` 相等比较，无按标签索引、无序列化；标签值必然与旧根下标不同",
-   "compatibility": "E2",
-   "status": "migrated"
-  },
-  "uv/uv_topology.py::bowties.find": {
-   "key_space": "vertex",
-   "semantic": "顶点扇面分叉聚类（每点对含该点的面按「共该边且共邻居」分块，块数>1 即蝴蝶结）",
-   "target_api": "保留本地（每点一次局部小并查，不建全局图）",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only（只输出 (v, 块数)）",
-   "compatibility": "E2 分组 only；消费方 report() 只把 v 收进 bowtie_set 计成员数，不看块序",
-   "status": "exception",
-   "why": "不是重复实现：全仓只有这一处算顶点扇面，没有第二份可并。2026-12-14 实测用一次全局 components（节点=(顶点,面) 关联对）改写可逐位复现——400 组随机网格 0 差异、golden 70 个蝴蝶结列表逐位相同——但耗时 0.40s→1.09s（约 2.7 倍）：每点局部并查规模只有几个面，换成 149,685 节点的全局图反而更贵。收益为负，保留本地；若将来扇面口径要跨模块复用，再按 metric 而非 primitive 抽"
-  },
-  "uv/uv_topology.py::face_shells.find": {
-   "key_space": "face-space（判据：共享边，任意重数全并；与共享顶点无关）",
-   "semantic": "面→面连通；ef 由调用方传入，是契约的一部分，不从 vi 重建",
-   "target_api": "core.topo.components",
-   "root_policy": "—（标签由 components 定，不读代表元）",
-   "output_policy": "list[list[int]]，块内升序，顺序 (-len(块), 首面下标)",
-   "compatibility": "E2 + E3：划分与顺序逐位相同（主壳读数 main_shell_faces/main_shell_loops 不变）；空桶仍抛 IndexError；负下标/越界属未定义输入，不承诺",
-   "status": "migrated",
-   "why": "消费者 report() 的 shell_detail[0] 与 uv_verdict.py:129-130 的主壳面数/环数；golden 49,895 面→62 壳、主壳 11871 面/19 环，逐位 diff=0；打乱 ef 插入顺序 900 例 0 差异，已固化为回归用例"
-  },
-  "weight/weight_ops.py::islands.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components_map（同形）",
-   "root_policy": "ra→rb",
-   "output_policy": "root→[v] 字典",
-   "compatibility": "仅划分等价 + 值升序；键编号不可比",
-   "status": "migrated",
-   "why": "现存唯一消费方 back_panel_fix 只取 .values() 看壳大小（<8 顶点小壳计数），不读键"
-  },
-  "weight/weight_rebind.py::vertex_islands.find": {
-   "key_space": "vertex",
-   "semantic": "边连通（三段路径压缩变体）",
-   "target_api": "core.topo.components",
-   "root_policy": "rb→ra",
-   "output_policy": "root ids",
-   "compatibility": "划分等价 + dtype int32 + 形状不变；编号不可比",
-   "status": "migrated",
-   "why": "leak_preview 只用 ids==r 做掩码、行序按 flagged/nv 排，稳定身份走 island_signature(nv,bbox)；tests 只断言同壳同 id"
-  },
-  "weld_remap.py::distance_remap.find": {
-   "key_space": "vertex（无键层）",
-   "semantic": "距离 ≤ tol 合并的传递闭包（O(n²) 只做比较，不物化边表）",
-   "target_api": "UnionFind(n, root_of_a=True) 直接用（不是 components：物化边表要 3 亿条）",
-   "root_policy": "ra→rb（必须保持，否则 remap 逐位变）",
-   "output_policy": "remap=list[int]（根号=顶点下标）+ 类数；顺序、类型、长度不变",
-   "compatibility": "E1 + 逐位根编号（硬门禁）：golden 子集 n=1000/3000/8000 旧新 remap 与类数逐位相同；200 组随机含 NaN/inf/重复点 逐位相同",
-   "status": "migrated",
-   "migrated": "B2-7 / 2026-12-15",
-   "oracle": "tests/test_uf_migrations.py（14 条绝对夹具含 NaN/±inf/tol=0/恰好阈值/空输入 + 200 组逐位差分 + 非有限坐标两层测试）；负向控制 reports/uf_scan_2026-14/distance_remap_negctl.py（根翻转/严格小于/过滤非有限 3 变体全被抓出）",
-   "why": "唯一调用方 tests/test_weld_remap.py 只断言类数、不断言 remap 值；它是对照口径实现，被检验性质是距离 vs 量化格，不是并查集本身，故共享原语不削弱对照"
-  },
-  "topology.py::union_find": {
-   "key_space": "vertex",
-   "semantic": "壳（face/vertex 口径入口）",
-   "target_api": "core.topo.UnionFind(n, root_of_a=True)",
-   "root_policy": "ra→rb",
-   "output_policy": "union 仍返回 None",
-   "compatibility": "逐位根编号",
-   "status": "migrated"
-  },
-  "rigcheck_util.py::components": {
-   "key_space": "vertex",
-   "semantic": "稠密 id + 块数",
-   "target_api": "core.topo.components + 最小下标重映射",
-   "root_policy": "id 按壳内最小顶点下标",
-   "output_policy": "int32 / (ids, 块数)",
-   "compatibility": "逐位 ids",
-   "status": "migrated"
-  },
-  "part/part_seg.py::segment.find": {
-   "key_space": "face",
-   "semantic": "按共享边分面块，但折痕边/边界边/非流形边一律当缝（不是纯共享边连通）",
-   "target_api": "face_components（构对由本处给：只对 len(fl)==2 且法线夹角未过 crease_deg 的边出对）",
-   "root_policy": "ra→rb（parent[rb]=ra）",
-   "output_policy": "分组 + 顺序 (-len, 首面)，与 face_shells 同",
-   "compatibility": "分组 + 块顺序；块内成员序未排序，消费者按块做 bbox/周长/剔小块",
-   "status": "pending-face",
-   "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建 2026-12-15 修标签：节点是面、判据是二面角/颜色，**不是 UV 角键**，原先跟着 pending-uv 归类是错的（E2/E3 裁决表 §5）。"
-  },
-  "mesh/mesh_topo.py::component_labels": {
-   "language": "python",
-   "key_space": "vertex",
-   "semantic": "边连通（按边并查集取连通块标签）",
-   "target_api": "本文件（边连通标签唯一对外入口）",
-   "root_policy": "rb→ra（与 core.topo.uf_union 逐行一致，根编号可逐位复现）",
-   "output_policy": "每点根索引 int64 数组",
-   "compatibility": "根编号逐位可复现（tests/test_mesh_topo.py 钉住）",
-   "status": "canonical",
-   "why": "仓内边/面连通标签唯一实现，geodesic_bind/island_motion_bind/bone_inside/asset_profile 共用；2026-12-17 内联并查集循环提速 4×，算法与根编号未变",
-   "reference": "tests/test_mesh_topo.py（内联后逐位等于旧 union_find 用例）"
-  },
-  "uv/uv_semantic_seam.py::dijkstra_seam": {
-   "key_space": "none（uf-ledger 误报：非并查集）",
-   "semantic": "Dijkstra 最短路终点回溯 `while path[-1] != start`，没有 parent 数组、根或 union",
-   "target_api": "不迁（保留本地）",
-   "root_policy": "—",
-   "output_policy": "seams/path 返回给语义切缝调用方",
-   "compatibility": "不适用",
-   "status": "exception",
-   "why": "uf-ledger W2 宽判据把 Subscript vs Name 的 while 条件误收为找根循环；本函数只做 Dijkstra 前驱回溯，不是并查集，也不做连通块合并。"
-  }
- },
- "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
- "non_python": [
-  {
-   "file": "defect_viewer/js/uv_islands.js",
-   "language": "javascript",
-   "key_space": "uv-corner",
-   "status": "exception",
-   "why": "浏览器侧独立实现：前端拿不到 core.topo，按 ADR-011 与后端 glb_uv_peek 同口径（共享 UV 顶点）故意保留两份；不迁移",
-   "reference": "docs/decisions/ADR-011-UV岛定义以glb_uv_peek共享UV顶点为准.md"
-  }
- ]
+  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
+  "non_python": [
+    {
+      "file": "defect_viewer/js/uv_islands.js",
+      "language": "javascript",
+      "key_space": "uv-corner",
+      "status": "exception",
+      "why": "浏览器侧独立实现：前端拿不到 core.topo，按 ADR-011 与后端 glb_uv_peek 同口径（共享 UV 顶点）故意保留两份；不迁移",
+      "reference": "docs/decisions/ADR-011-UV岛定义以glb_uv_peek共享UV顶点为准.md"
+    }
+  ]
 }

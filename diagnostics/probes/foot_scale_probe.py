@@ -1,0 +1,128 @@
+"""尺度无关的足部串权重判据（v2）。
+
+问题：绝对阈值（20mm/40mm）在不同尺寸的资产上不可比 —— MMD 参照件与 Tripo 件尺度差一个量级，
+分件判死活只能靠人对数，这才显得「分件无力」。
+
+做法：所有量都按该件足区自身尺寸归一化。
+  D  = 足区（本侧足骨权重≥0.2 的顶点）包围盒对角线
+  分腿 = ±0.6·D（沿 Y，一前一后），探针位移 = +0.15·D（沿 Z）
+  残差 = 逐顶点 vs 本侧足骨 rigid 变换
+  输出：p99/D、max/D、尾部因子 p99/p50、左右不对称 |p99L−p99R|/max
+
+用法： blender -b --factory-startup --python foot_scale_probe.py -- <blend>
+"""
+import bpy, sys, os
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from core.cli import payload as _argv  # noqa: E402
+from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates)  # noqa: E402
+from core.rigid import pose_matrix, residual_mm, rest_matrix, rigid_apply  # noqa: E402
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import blend_exists, open_rig_mesh, rig_mesh_rest  # noqa: E402
+from rig import rig_health as rh
+from proc_io import append_jsonl  # noqa: E402
+
+IK = {S: side_candidates(FOOT_IK_CANDS, S) for S in ("L", "R")}
+GRP = {S: side_candidates(FOOT_GROUP_CANDS, S) for S in ("L", "R")}
+BONE = GRP
+
+
+def snap(mesh):
+
+    return vert_array(mesh, world=False)   # 唯一实现：core/eval.py
+
+
+
+def main():
+    argv = _argv()
+    if not argv:
+        print("SKIP 缺 <blend>")
+        return 2
+    path = argv[0]
+    if not blend_exists(path):
+        return 2
+
+    rig, mesh = open_rig_mesh(path)
+    names = {b.name for b in rig.data.bones}
+    rest_co, _ = rig_mesh_rest(rig, mesh)
+
+    rh.force_ik(rig)
+    rh.settle()
+
+    report = {"file": os.path.basename(path), "sides": {}}
+    for S in ("L", "R"):
+        ik = next((n for n in IK[S] if n in names), None)
+        grp = next((g for g in GRP[S] if g in mesh.vertex_groups), None)
+        fb = next((n for n in BONE[S] if n in names), None)
+        if not (ik and grp and fb):
+            report["sides"][S] = {"error": "missing ik/group/bone"}
+            continue
+        region = foot_region_vertices(mesh, grp)
+        if len(region) < 50:
+            report["sides"][S] = {"error": "region<50"}
+            continue
+        pts = rest_co[region] * 1000.0     # mm（世界坐标直接换单位）
+        D = float(np.linalg.norm(pts.max(0) - pts.min(0)))
+        if D < 1.0 or D > 5000.0:
+            report["sides"][S] = {"error": "D out of range %.1fmm" % D}
+            continue
+
+        rest_m = rest_matrix(rig, fb)
+        other = "R" if S == "L" else "L"
+        ik_o = next((n for n in IK[other] if n in names), None)
+        base = {ik: rig.pose.bones[ik].location[:]}
+        if ik_o:
+            base[ik_o] = rig.pose.bones[ik_o].location[:]
+
+        # 分腿：本侧 +0.6D、对侧 −0.6D（世界 Z 之下的 Y 位移，按 armature 空间近似）
+        for name, dy in ((ik, 0.6 * D / 1000.0), (ik_o, -0.6 * D / 1000.0)):
+            if not name:
+                continue
+            l = list(rig.pose.bones[name].location[:])
+            l[1] += dy
+            rig.pose.bones[name].location = l
+        rh.settle()
+
+        # 探针：本侧再抬 0.15D
+        l = list(rig.pose.bones[ik].location[:])
+        l[2] += 0.15 * D / 1000.0
+        rig.pose.bones[ik].location = l
+        rh.settle()
+        m1 = snap(mesh)
+        pose_m = pose_matrix(rig, fb)
+        for n, loc in base.items():
+            rig.pose.bones[n].location = loc
+        rh.settle()
+
+        delta = pose_m @ np.linalg.inv(rest_m)
+        exp = rigid_apply(delta, rest_co[region])
+        res = residual_mm(m1[region], exp)
+        p50 = float(np.percentile(res, 50))
+        p99 = float(np.percentile(res, 99))
+        mx = float(res.max())
+        report["sides"][S] = {
+            "ik": ik, "n": len(region), "D_mm": round(D, 1), "move_mm": round(0.15 * D, 1),
+            "p50": round(p50, 2), "p99": round(p99, 2), "max": round(mx, 2),
+            "p99_over_D": round(p99 / D, 4), "p99_over_move": round(p99 / (0.15 * D), 4),
+            "tail_p99_p50": round(p99 / p50, 2) if p50 > 1e-6 else None,
+        }
+        print("S2 %s %s n=%d D=%.1f move=%.1f p50=%.2f p99=%.2f max=%.2f | p99/D=%.3f p99/move=%.3f tail=%.2f"
+              % (report["file"], S, len(region), D, 0.15 * D, p50, p99, mx,
+                 p99 / D, p99 / (0.15 * D), (p99 / p50) if p50 > 1e-6 else -1), flush=True)
+
+    sl = report["sides"].get("L", {})
+    sr = report["sides"].get("R", {})
+    if "p99" in sl and "p99" in sr:
+        asym = abs(sl["p99"] - sr["p99"]) / max(sl["p99"], sr["p99"], 1e-6)
+        report["asym"] = round(asym, 3)
+        print("S2ASYM %s L=%.2f R=%.2f asym=%.3f" % (report["file"], sl["p99"], sr["p99"], asym), flush=True)
+
+    out = os.environ.get("SCALE_OUT")
+    if out:
+        append_jsonl(out, report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
