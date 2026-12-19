@@ -146,14 +146,37 @@ def t_boundary_touch_not_overlap():
         assert uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1] == 2
         assert uv_peek.overlap_component_count(fv, fvt, vt, nv) == 0
 
+def t_chart_shape_skipped_face_keeps_pos_aligned():
+    # uv_peek 跳过首面时，chart_shape 必须同步过滤 pos；否则 ck 的顶点 id 错位，
+    # 两个三角的共享对角线被误算成边界边，紧凑度从 0.785 掉到 0.43。
+    from uv import uv_chart_shape as CS
+    verts = [(10, 10, 0), (11, 10, 0), (10, 11, 0),
+             (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    uvs = [(10, 10), (11, 10), (10, 11),
+           (0, 0), (1, 0), (1, 1), (0, 1)]
+    faces = [[(1, 1), (2, 2), (3, 3)],
+             [(4, 4), (5, 5), (6, 6)],
+             [(4, 4), (6, 6), (7, 7)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "shape_skip.obj", verts, uvs, faces)
+        old = CS.uv_peek.uv_island_labels
+        CS.uv_peek.uv_island_labels = lambda *a, **k: ([None, [0], [0]], 1)
+        try:
+            r = CS.measure(str(p))
+        finally:
+            CS.uv_peek.uv_island_labels = old
+        assert r["charts"] == 1, r
+        assert abs(r["compactness_wmed"] - 0.785398) < 1e-3, r
+
+
 def main():
     for fn in (t_coincident_shells_overlap, t_mirror_and_uv_discontinuous_edge,
                t_vertex_touch_not_merged, t_pack_preserves_topo,
                t_peek_json_contract_fields, t_same_island_self_overlap,
-               t_boundary_touch_not_overlap):
+               t_boundary_touch_not_overlap, t_chart_shape_skipped_face_keeps_pos_aligned):
         fn()
         print("PASS %s" % fn.__name__)
-    print("7/7 PASS")
+    print("8/8 PASS")
     return 0
 
 

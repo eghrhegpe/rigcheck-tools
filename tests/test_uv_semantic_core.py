@@ -149,10 +149,32 @@ def t_align_rotates_u_to_v_and_preserves_dist():
         assert np.allclose(VT0, VT) is False  # 输入对象确实变了
 
 
+def t_chart_metrics_zero_3d_area_is_none_not_nan():
+    V = np.zeros((3, 3))
+    VT = np.array([[0, 0], [1, 0], [0, 1]], float)
+    F = np.array([[0, 1, 2]], dtype=object); FT = F.copy()
+    D = {0: np.array([0., -1., 0.])}
+    r = c.chart_metrics_raw(V, VT, F, FT, [0], D)
+    assert r["dist_p50"] is None and r["dist_p95"] is None and r["dist_p99"] is None, r
+    for k, v in r.items():
+        if isinstance(v, (float, np.floating)):
+            assert not np.isnan(v), (k, v)
+    m = c.chart_metrics(V, VT, F, FT, [0], D)
+    assert m["dist_p50"] is None and "min_width_px_1024" in m and "pixel_area_1024" in m, m
+    assert m["mean_angle_from_x"] == 0.0
+    # 混合：一个有效面 + 一个 3D 退化面（UV 仍非零）不能把权重和中 0 分量算成 NaN
+    V2 = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0], [2, 0, 0]], float)
+    VT2 = np.array([[0, 0], [1, 0], [0, 1], [2, 0], [3, 0], [2, 1]], float)
+    F2 = np.array([[0, 1, 2], [3, 4, 5]], dtype=object); FT2 = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    r2 = c.chart_metrics_raw(V2, VT2, F2, FT2, [0, 1], D)
+    assert r2["dist_p50"] is not None and not np.isnan(r2["dist_p95"]), r2
+
+
 def main():
     fns = (t_load_obj_zero_based_and_negative_indices, t_write_obj_vt_preserves_non_vt,
            t_jacobian_maps_edges_to_uv_deltas, t_metrics_identity_and_direction,
-           t_flip_stats_rules, t_align_rotates_u_to_v_and_preserves_dist)
+           t_flip_stats_rules, t_align_rotates_u_to_v_and_preserves_dist,
+           t_chart_metrics_zero_3d_area_is_none_not_nan)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)

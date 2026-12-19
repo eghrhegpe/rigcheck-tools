@@ -69,9 +69,20 @@ def t_known():
     assert code == "KNOWN", code
 
 
+def t_density_vs_degenerate_common_returns_zero_common():
+    import tempfile
+    td = tempfile.mkdtemp()
+    p = os.path.join(td, "deg.obj")
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 0.5 0\nvt 1 0\nf 1/1 2/2 3/3\n")
+    r = V.density_vs(p, p, res=1024)
+    assert r == {"common": 0}, r
+
+
 if __name__ == "__main__":
     tests = [t_ok, t_seam_clean, t_p99_fail, t_p95_warn_only,
-             t_flip_fail, t_degenerate_area, t_known]
+             t_flip_fail, t_degenerate_area, t_known,
+             t_density_vs_degenerate_common_returns_zero_common]
     bad = 0
     for t in tests:
         try:

@@ -22,6 +22,7 @@
 跑法：`python _rigcheck\\test_geo_readout.py`（`run.py selftest` 自动收录）
 """
 import json
+import os
 import random
 import struct
 import sys
@@ -231,6 +232,15 @@ class TestSatClipAgreement(unittest.TestCase):
         self.assertTrue(uv.overlap_area(t1, t2))
         self.assertAlmostEqual(uv.clip_area(t1, t2), 0.25, places=9)
 
+    def test_micro_triangle_shallow_overlap_not_culled_by_eps(self):
+        """1e-5 量级小三角浅重叠：SAT 法向未归一化时投影带 L 量纲，4e-6 重叠深度被 eps=1e-7 吞掉。"""
+        s = 1e-5
+        t1 = (0.0, 0.0, s, 0.0, 0.0, s)
+        d = 4e-6
+        t2 = (d, 0.0, s + d, 0.0, d, s)
+        self.assertTrue(uv.overlap_area(t1, t2))
+        self.assertGreater(uv.clip_area(t1, t2), 0.0)
+
 
 # ────────────────────────────────────────────────────────────── F49：铺满度按 bbox
 class TestUtilizationBasis(unittest.TestCase):
@@ -272,6 +282,27 @@ class TestUtilizationBasis(unittest.TestCase):
         self.assertIsNone(r["utilization"], "无有效三角形时不得给铺满度")
         self.assertEqual(r["utilization_basis"], "uv_bbox")
         self.assertEqual(r["tris_nondegenerate"], 0)
+
+
+class TestLargeTriangleCandidateCoverage(unittest.TestCase):
+    """大三角重叠：旧中心网格 ±2 格会因两个 AABB 中心相距 27 格漏掉整对。"""
+
+    def test_large_offset_overlapping_triangles_are_found(self):
+        tris = [(((0.0, 0.0), (0.6, 0.0), (0.0, 0.6)),
+                 ((0.0, 0.0, 0.0), (0.6, 0.0, 0.0), (0.0, 0.6, 0.0))),
+                (((0.45, 0.0), (1.0, 0.0), (0.45, 0.55)),
+                 ((0.0, 0.0, 1.0), (0.55, 0.0, 1.0), (0.0, 0.55, 1.0)))]
+        blob = _make_glb([(0, tris)])
+        p = os.path.join(tempfile.mkdtemp(), "large_tri_overlap.glb")
+        with open(p, "wb") as fh:
+            fh.write(blob)
+        r = uv.probe(p)
+        self.assertEqual(r["overlap_pairs"], 1, r)
+        self.assertEqual(r["pairs_tested"], 1, r)
+        from uv import uv_overlap as uo
+        r2 = uo.probe(p)
+        self.assertEqual(r2["overlap_pairs"], 1, r2)
+        self.assertEqual(r2["pairs_tested"], 1, r2)
 
 
 if __name__ == "__main__":

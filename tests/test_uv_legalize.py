@@ -595,6 +595,17 @@ def test_subthreshold_overlap_audit_sees_micro_shallow_overlap():
     assert r['dormant_pairs'] == 1 and 0.35 < r['dormant_max_frac'] < 0.45 and r['dormant_flagged'] == 1, r
 
 
+def test_nudge_degenerate_faces_rejects_non_triangles():
+    V = np.array([[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]])
+    VT = np.array([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
+    F = np.array([[0, 1, 2, 3]], dtype=object); FT = F.copy()
+    try:
+        LG.nudge_degenerate_faces(V, VT, F, FT, [0])
+        raise AssertionError("quad input must be rejected instead of silently testing only first 3 corners")
+    except ValueError as exc:
+        assert "三角面" in str(exc), exc
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -618,7 +629,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_subthreshold_overlap_audit_excludes_pair_over_tolerance,
          test_subthreshold_overlap_audit_flag_frac_threshold,
          test_subthreshold_overlap_audit_clean_mesh_has_zero,
-         test_subthreshold_overlap_audit_sees_micro_shallow_overlap]
+         test_subthreshold_overlap_audit_sees_micro_shallow_overlap,
+         test_nudge_degenerate_faces_rejects_non_triangles]
 if __name__ == '__main__':
     for c in CASES:
         c()

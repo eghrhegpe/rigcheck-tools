@@ -173,6 +173,10 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
     V = None if V is None else np.asarray(V, float)
     VT2 = np.array(VT, float, copy=True)
     faces = [int(fi) for fi in faces]
+    for fi in faces:
+        if len(FT[fi]) != 3:
+            raise ValueError("nudge_degenerate_faces 只接受三角面（面 %d 有 %d 个角点）；多边形面先按三角扇拆分"
+                             % (fi, len(FT[fi])))
 
     def a2_of(fi, arr):
         q = arr[[int(t) for t in FT[fi]]]

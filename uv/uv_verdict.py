@@ -110,6 +110,8 @@ def density_vs(ref_path, cand_path, res):
     dr = dens(ref_path, [Fr[i] for i in ir], None)
     dc = dens(cand_path, [Fc[i] for i in ic], None)
     ok = (a3 > 1e-14) & (dr > 0) & (dc > 0)
+    if not bool(ok.any()):
+        return {"common": 0}
     ratio = dc[ok] / dr[ok]
     return {
         "common": int(ok.sum()),

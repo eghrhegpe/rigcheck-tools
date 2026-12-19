@@ -82,6 +82,27 @@ def test_mip_bleed_far_charts_zero_and_default_groups():
     print('OK mip_bleed_far_charts_zero_and_default_groups', r)
 
 
+def test_atlas_texel_stats_ignores_uv_degenerate_triangles():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    VT = np.array([[0.1, 0.1], [0.2, 0.1], [0.3, 0.1]], float)  # 三点共线：UV 面积 0
+    F = np.array([[0, 1, 2]], dtype=object); FT = F.copy()
+    st = TM.chart_texel_stats(V, VT, F, FT, [0], res=1024)
+    at = TM.atlas_texel_stats(V, VT, F, FT, [[0]], res=1024)
+    assert st['rho_min_px_per_mm']['50'] is None, st
+    assert at['rho_min_px_per_mm']['50'] is None, at
+    assert at['fraction_rho_min_below_1'] is None, at
+
+
+def test_effective_interior_pixels_empty_faces_keeps_schema():
+    VT = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
+    F = np.array([[0, 1, 2]], dtype=object); FT = F.copy()
+    r = TM.effective_interior_pixels(VT, F, FT, [], res=64, pad_px=2)
+    for k in ('interior_px', 'filled_px', 'interior_uv_area', 'filled_uv_area',
+              'interior_ratio', 'erosion_px', 'bbox_px'):
+        assert k in r, (k, r)
+    assert r['interior_ratio'] == 0.0 and r['erosion_px'] == 2, r
+
+
 if __name__=='__main__':
     tests=[v for k,v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

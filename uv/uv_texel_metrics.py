@@ -114,7 +114,8 @@ def effective_interior_pixels(VT, F, FT, faces, res=2048, pad_px=1, chart_id=1):
         uv = np.asarray(VT[[int(t) for t in FT[fi]]], float)
         allpts.append(uv)
     if not allpts:
-        return dict(interior_px=0, filled_px=0, interior_uv_area=0.0, filled_uv_area=0.0, bbox_px=0)
+        return dict(interior_px=0, filled_px=0, interior_uv_area=0.0, filled_uv_area=0.0,
+                    interior_ratio=0.0, erosion_px=int(pad_px), bbox_px=0)
     pts = np.concatenate(allpts, 0)
     x0, y0 = np.floor(pts.min(0) * res).astype(int) - 2
     x1, y1 = np.ceil(pts.max(0) * res).astype(int) + 3
@@ -161,6 +162,10 @@ def atlas_texel_stats(V, VT, F, FT, groups, res=2048, unit_to_mm=1000.0, pads=(1
                 rho_area.append((res/unit_to_mm)*np.sqrt(auv/a3)); w3.append(a3)
             for k in range(1, len(f)-1):
                 a3t = 0.5*np.linalg.norm(np.cross(p[k]-p[0], p[k+1]-p[0]))
+                tri_auv = 0.5*abs((uv[k,0]-uv[0,0])*(uv[k+1,1]-uv[0,1])
+                                  - (uv[k+1,0]-uv[0,0])*(uv[k,1]-uv[0,1]))
+                if tri_auv <= 1e-16:
+                    continue
                 res_j, _area = core.triangle_uv_jacobian(p[0], p[k], p[k+1], uv[0], uv[k], uv[k+1])
                 if res_j is None:
                     continue

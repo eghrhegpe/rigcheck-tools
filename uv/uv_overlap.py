@@ -9,7 +9,7 @@
 - 重叠只在**同一材质内**判（prim.material 相同才成候选对）：跨材质 = 不共享同一张贴图，重叠不是病
   （拆件各占满 [0,1]² 的合法布局因此不再误报；2026-12-01 修）；
 - 退化三角形（UV 面积≈0）不计重叠，单独报数；
-- 候选对用均匀网格桶（桶键带材质：跨材质永不成对；按三角形中心入桶，查邻域 ±2 格）+ AABB 预筛；
+- 候选对用同材质 AABB sweep-line 粗筛（不再按中心入 1/64 网格查 ±2 格——大三角会整对漏掉）+ SAT/clip 精判；
 - 相交判定先用 2D 分离轴（含边/角接触豁免），再用半平面裁剪算真实重叠面积，
   <1e-6（@4096² 约 17 px²）的邻接微面尘埃不计病；
 - 镜像壳统计：三角形三点 UV（量化后排序）完全相同但世界坐标不同 → 镜像/复制壳；
@@ -139,6 +139,10 @@ def overlap_area(t1, t2):
             nx, ny = ey, -ex
             if nx == 0.0 and ny == 0.0:
                 continue
+            # 法向归一化：未归一化时投影带边长量纲（L·距离），1e-5 量级小三角的浅重叠
+            # 会被 eps=1e-7 静默判成“分离”（与 uv_injectivity._sat_separated 同一病根）。
+            ln = (nx * nx + ny * ny) ** 0.5
+            nx, ny = nx / ln, ny / ln
             # 投影基准固定为 t1/t2 各自的点集：用循环变量 A/B 时，遍历 t2 的边
             # A 已变成 t2，s1/s2 都投影 t2 自身，后三条轴恒重叠、零判别力（R38-F48）
             s1 = [nx*(a1[i]-A[e]) + ny*(b1[i]-B[e]) for i in range(3)]
@@ -199,6 +203,31 @@ def clip_area(t1, t2):
     return 0.5 * abs(s)
 
 
+def aabb_candidate_pairs(data, tol=1e-9):
+    """同材质 AABB 候选对（x sweep-line + y 粗筛），逐对产出 (i, j)。
+
+    旧实现按 AABB 中心入 1/64 网格、只查邻域 ±2 格：大三角（跨多格）彼此重叠时
+    中心可能相距几十格，整对不会进入候选（实测 0.6 与 0.55 大三角重叠 0.011 却
+    pairs_tested=0）。sweep-line 只依赖 AABB 本身，不假设三角尺寸上限。
+    """
+    by_mat = {}
+    for i, d in enumerate(data):
+        by_mat.setdefault(d[7], []).append(i)
+    for ids in by_mat.values():
+        order = sorted(ids, key=lambda i: (data[i][0], data[i][2], i))
+        active = []
+        for i in order:
+            di = data[i]
+            x0, y0, y1 = di[0], di[2], di[3]
+            active = [j for j in active if data[j][1] >= x0 - tol]
+            for j in active:
+                dj = data[j]
+                if dj[3] < y0 - tol or y1 < dj[2] - tol:
+                    continue
+                yield (j, i) if j < i else (i, j)
+            active.append(i)
+
+
 MAX_TRIS = 60000   # collect_tris 是纯 python 逐三角建表，137k 面件实测会被 OOM 杀掉
 
 
@@ -239,14 +268,6 @@ def probe(path, max_tris=MAX_TRIS):
     m = len(data)
     ubox = (min(d[0] for d in data), max(d[1] for d in data),
             min(d[2] for d in data), max(d[3] for d in data)) if data else None
-    # 网格桶：边长 = 1/64，按中心入桶；桶键带材质 → 跨材质永不成对
-    CS = 1.0 / 64.0
-    grid = {}
-    for i, d in enumerate(data):
-        cx = (d[0] + d[1]) * 0.5; cy = (d[2] + d[3]) * 0.5
-        key = (d[7], int(cx / CS), int(cy / CS))
-        grid.setdefault(key, []).append(i)
-    R = 2
     DUST = 1e-6  # 重叠面积低于此 = 邻接微面尘埃（@4096² 约 17 px²），不计病
     pairs_tested = 0
     overlapped = set()
@@ -254,38 +275,24 @@ def probe(path, max_tris=MAX_TRIS):
     pair_count = 0
     pair_area_sum = 0.0
     shared_pairs = 0
-    seen_pair = set()
-    for (mk, gx, gy), bucket in grid.items():
-        neigh = []
-        for dx in range(-R, R + 1):
-            for dy in range(-R, R + 1):
-                neigh.extend(grid.get((mk, gx + dx, gy + dy), ()))
-        neighset = set(neigh)
-        for i in bucket:
-            di = data[i]
-            for j in neighset:
-                if j <= i or (i, j) in seen_pair:
-                    continue
-                seen_pair.add((i, j))
-                dj = data[j]
-                pairs_tested += 1
-                if di[1] < dj[0] - 1e-9 or dj[1] < di[0] - 1e-9 or di[3] < dj[2] - 1e-9 or dj[3] < di[2] - 1e-9:
-                    continue
-                if not overlap_area(di[5], dj[5]):
-                    continue
-                ar = clip_area(di[5], dj[5])
-                if ar < DUST:
-                    continue
-                pair_count += 1
-                pair_area_sum += ar
-                if set(di[6][1]) & set(dj[6][1]):
-                    shared_pairs += 1  # 共享 UV 顶点 = 同岛折叠/邻接，不是两壳叠放
-                if i not in overlapped:
-                    overlapped.add(i)
-                    overlap_area_w += di[4]
-                if j not in overlapped:
-                    overlapped.add(j)
-                    overlap_area_w += dj[4]
+    for i, j in aabb_candidate_pairs(data):
+        di = data[i]; dj = data[j]
+        pairs_tested += 1
+        if not overlap_area(di[5], dj[5]):
+            continue
+        ar = clip_area(di[5], dj[5])
+        if ar < DUST:
+            continue
+        pair_count += 1
+        pair_area_sum += ar
+        if set(di[6][1]) & set(dj[6][1]):
+            shared_pairs += 1  # 共享 UV 顶点 = 同岛折叠/邻接，不是两壳叠放
+        if i not in overlapped:
+            overlapped.add(i)
+            overlap_area_w += di[4]
+        if j not in overlapped:
+            overlapped.add(j)
+            overlap_area_w += dj[4]
     # 镜像壳：量化 UV 三点集合 相同、世界位置不同（同材质内才算，口径与重叠一致）
     from collections import defaultdict
     sig = defaultdict(list)

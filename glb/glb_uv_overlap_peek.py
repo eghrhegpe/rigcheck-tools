@@ -27,6 +27,7 @@ import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  (docs/143 修复 #6)
 from uv.uv_overlap import (acc_rows, collect_tris, _line_hit, clip_area,  # noqa: E402 -- 唯一实现：uv_overlap.py
                         selftest, load, mat_mul, overlap_area,
+                        aabb_candidate_pairs,
                         world_mats, xform, tri_area2)
 
 
@@ -74,14 +75,6 @@ def probe(path):
         data.append((min(xs), max(xs), min(ys), max(ys), ar, tv, t, t[3]))
     m = len(data)
     ubox = (min(_au), max(_au), min(_av), max(_av)) if _au else None
-    # 网格桶：边长 = 1/64，按中心入桶；桶键带材质 → 跨材质永不成对
-    CS = 1.0 / 64.0
-    grid = {}
-    for i, d in enumerate(data):
-        cx = (d[0] + d[1]) * 0.5; cy = (d[2] + d[3]) * 0.5
-        key = (d[7], int(cx / CS), int(cy / CS))
-        grid.setdefault(key, []).append(i)
-    R = 2
     DUST = 1e-6  # 重叠面积低于此 = 邻接微面尘埃（@4096² 约 17 px²），不计病
     pairs_tested = 0
     overlapped = set()
@@ -89,38 +82,24 @@ def probe(path):
     pair_count = 0
     pair_area_sum = 0.0
     shared_pairs = 0
-    seen_pair = set()
-    for (mk, gx, gy), bucket in grid.items():
-        neigh = []
-        for dx in range(-R, R + 1):
-            for dy in range(-R, R + 1):
-                neigh.extend(grid.get((mk, gx + dx, gy + dy), ()))
-        neighset = set(neigh)
-        for i in bucket:
-            di = data[i]
-            for j in neighset:
-                if j <= i or (i, j) in seen_pair:
-                    continue
-                seen_pair.add((i, j))
-                dj = data[j]
-                pairs_tested += 1
-                if di[1] < dj[0] - 1e-9 or dj[1] < di[0] - 1e-9 or di[3] < dj[2] - 1e-9 or dj[3] < di[2] - 1e-9:
-                    continue
-                if not overlap_area(di[5], dj[5]):
-                    continue
-                ar = clip_area(di[5], dj[5])
-                if ar < DUST:
-                    continue
-                pair_count += 1
-                pair_area_sum += ar
-                if set(di[6][1]) & set(dj[6][1]):
-                    shared_pairs += 1  # 共享 UV 顶点 = 同岛折叠/邻接，不是两壳叠放
-                if i not in overlapped:
-                    overlapped.add(i)
-                    overlap_area_w += di[4]
-                if j not in overlapped:
-                    overlapped.add(j)
-                    overlap_area_w += dj[4]
+    for i, j in aabb_candidate_pairs(data):
+        di = data[i]; dj = data[j]
+        pairs_tested += 1
+        if not overlap_area(di[5], dj[5]):
+            continue
+        ar = clip_area(di[5], dj[5])
+        if ar < DUST:
+            continue
+        pair_count += 1
+        pair_area_sum += ar
+        if set(di[6][1]) & set(dj[6][1]):
+            shared_pairs += 1  # 共享 UV 顶点 = 同岛折叠/邻接，不是两壳叠放
+        if i not in overlapped:
+            overlapped.add(i)
+            overlap_area_w += di[4]
+        if j not in overlapped:
+            overlapped.add(j)
+            overlap_area_w += dj[4]
     # 镜像壳：量化 UV 三点集合 相同、世界位置不同（同材质内才算，口径与重叠一致）
     from collections import defaultdict
     sig = defaultdict(list)

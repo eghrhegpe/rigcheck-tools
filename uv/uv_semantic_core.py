@@ -127,8 +127,9 @@ def chart_metrics_raw(V, VT, F, FT, faces, D_map):
         area3 += a3
         uvarea += auv
         if auv > 1e-14:
-            ratios.append(a3 / auv)
-            wts.append(a3)
+            if a3 > 0.0:
+                ratios.append(a3 / auv)
+                wts.append(a3)
             alts = []
             for k in range(len(f)):
                 a = uv[k]
@@ -151,7 +152,7 @@ def chart_metrics_raw(V, VT, F, FT, faces, D_map):
             jareas.append(a3)
     ratios = np.array(ratios)
     wts = np.array(wts)
-    if len(ratios) == 0:
+    if len(ratios) == 0 or not (np.median(ratios) > 0.0):
         return dict(faces=len(faces), area3=0, uvarea=0, dist_p50=None, dist_p95=None,
                     dist_p99=None, dir_cons=0, reverse_frac=1, mean_angle_from_x=0.0,
                     min_width_px_1024=0, pixel_area_1024=0)
@@ -190,7 +191,8 @@ def chart_metrics(V, VT, F, FT, faces, D_map):
     raw = chart_metrics_raw(V, VT, F, FT, faces, D_map)
     if raw["dist_p50"] is None:
         return dict(faces=len(faces), area3=0, uvarea=0, dist_p50=None, dist_p95=None, dist_p99=None,
-                    dir_cons=0, reverse_frac=1, min_width_px=0, pixel_area=0)
+                    dir_cons=0, reverse_frac=1, mean_angle_from_x=0.0,
+                    min_width_px_1024=0, pixel_area_1024=0)
     return dict(faces=len(faces), area3=round(raw["area3"], 6), uvarea=round(raw["uvarea"], 6),
                 dist_p50=round(raw["dist_p50"], 3), dist_p95=round(raw["dist_p95"], 3),
                 dist_p99=round(raw["dist_p99"], 3), dir_cons=round(raw["dir_cons"], 4),

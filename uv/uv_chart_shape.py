@@ -116,6 +116,7 @@ def measure(path):
     keep = [i for i, r in enumerate(roots) if r]
     labels = np.array([roots[i][0] for i in keep], np.int64)
     tris = tris[keep]
+    pos = pos[keep]
     ck = [[(int(pos[fi, i]), round(float(UV[tris[fi, i], 0]), 5), round(float(UV[tris[fi, i], 1]), 5))
            for i in range(3)] for fi in range(len(tris))]
     stats = chart_stats(UV, tris, labels, pos, lambda fi, i: ck[fi][i])
