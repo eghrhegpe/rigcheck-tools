@@ -1059,7 +1059,7 @@ TOOLS = {
         "doc": "docs/751", "what": "GLB 贴图槽位/尺寸/外链（技能包在直调）",
     "purpose": "GLB 侧贴图/材质结构检查（贴图审核第一刀，2026-12-01）."},
     "ref_audit": {
-        "file": "ref_audit.py", "runner": "python", "digest": ("REF", "参考"),
+        "file": "tools/asset/ref_audit.py", "runner": "python", "digest": ("REF", "参考"),
         "doc": "docs/775", "what": "参考图审计：分辨率/主体占比/可用性（技能包在直调）",
     "purpose": "参考图（立绘/三视图）分区体检，只读、不动盘（2026-12-03）。"},
     "long_shell_chain": {

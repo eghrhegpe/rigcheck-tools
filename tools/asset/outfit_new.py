@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from proc_io import read_json  # noqa: E402
 import slots as SLOTS  # noqa: E402
 import manifest as M  # noqa: E402
-import ref_audit as RA  # noqa: E402
+from tools.asset import ref_audit as RA  # noqa: E402
 from rigcheck_util import default_asset_root, ledger_path, auto_bind_root  # noqa: E402
 
 

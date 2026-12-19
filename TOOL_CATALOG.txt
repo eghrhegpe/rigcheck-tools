@@ -492,7 +492,6 @@ proc_io.py
 readout/readout_abs_baseline.py
 readout/readout_audit.py
 readout/readout_fp_baseline.py
-ref_audit.py
 ref_overlay.py
 ref_overlay_render.py
 ref_static_check.py
@@ -821,6 +820,7 @@ tools/asset/genintake.py
 tools/asset/manifest_check.py
 tools/asset/new_asset.py
 tools/asset/outfit_new.py
+tools/asset/ref_audit.py
 tools/asset/refintake.py
 tools/body/breadth_ab.py
 tools/body/proportion_rings.py

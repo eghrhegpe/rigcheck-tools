@@ -23,6 +23,7 @@ T-pose 和放松站姿的侧面混用）；绑骨要的姿势是 A/T-pose、两�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
 
 import json

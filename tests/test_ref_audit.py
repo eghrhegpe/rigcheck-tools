@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import ref_audit as ra  # noqa: E402
+from tools.asset import ref_audit as ra  # noqa: E402
 
 OUTFIT = "和服"
 
