@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent.parent
 PY = sys.executable
 sys.path.insert(0, str(HERE))
 from rigcheck_util import ensure_utf8_stdio, rule_rev  # noqa: E402
-from status_scan import scan_asset  # noqa: E402
+from infrastructure.registry.status_scan import scan_asset  # noqa: E402
 ensure_utf8_stdio()
 
 FAILS = []

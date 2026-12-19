@@ -19,7 +19,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import archive  # noqa: E402
+from infrastructure.registry import archive  # noqa: E402
 
 
 class ArchivePlan(unittest.TestCase):

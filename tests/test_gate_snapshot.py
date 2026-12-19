@@ -97,7 +97,7 @@ def test_stale_fence_refuses_write():
             assert not (Path(t) / "snap.json").exists(), "跨树了还把快照写进了盘"
     finally:
         gs.collect = orig
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def _run() -> int:

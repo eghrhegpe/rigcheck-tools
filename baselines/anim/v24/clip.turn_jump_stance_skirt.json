@@ -1,0 +1,483 @@
+{
+ "schema": 1,
+ "case_id": "clip.turn_jump_stance_skirt",
+ "recorded_at": "2026-12-19T14:36:13+00:00",
+ "note": "walk 32->44 frames removes JERK; v24 all-7-clip matrix + stance spread fix",
+ "environment": {
+  "asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+  "asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+  "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+  "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
+  "prepare_signature": "4f53cda18c2baa0c",
+  "blender_version": "Blender 5.2.5 LTS",
+  "criteria_sha256": "8419b039af7e4e31f6c1af8ea22ed260b2c6d6666b5f2e4d836f8e7834eb922f",
+  "sampling": "{\"clips\": [\"turn\", \"jump\", \"stance\", \"skirt_swing\"]}",
+  "tool_sha256": "68eb590d53c4884715495dc92c4b13ba619296bbb73b2b18e6086498edf1a7f4"
+ },
+ "compare": [
+  {
+   "path": "clips.turn.verdict",
+   "direction": "equal"
+  },
+  {
+   "path": "clips.turn.parts.clothing.p99",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.turn.smax",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.turn.frames",
+   "direction": "equal",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.turn.ik_fail",
+   "direction": "lower",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.jump.verdict",
+   "direction": "equal"
+  },
+  {
+   "path": "clips.jump.parts.clothing.p99",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.jump.smax",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.jump.frames",
+   "direction": "equal",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.jump.ik_fail",
+   "direction": "lower",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.stance.verdict",
+   "direction": "equal"
+  },
+  {
+   "path": "clips.stance.parts.clothing.p99",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.stance.smax",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.stance.frames",
+   "direction": "equal",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.stance.ik_fail",
+   "direction": "lower",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.skirt_swing.verdict",
+   "direction": "equal"
+  },
+  {
+   "path": "clips.skirt_swing.parts.clothing.p99",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.skirt_swing.smax",
+   "direction": "lower",
+   "tolerance": 0.0001
+  },
+  {
+   "path": "clips.skirt_swing.frames",
+   "direction": "equal",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.skirt_swing.ik_fail",
+   "direction": "lower",
+   "tolerance": 0
+  },
+  {
+   "path": "clips.stance.spread_end_mm.L",
+   "direction": "equal",
+   "tolerance": 0.2
+  },
+  {
+   "path": "clips.stance.spread_end_mm.R",
+   "direction": "equal",
+   "tolerance": 0.2
+  },
+  {
+   "path": "clips.stance.max_spread_mm.L",
+   "direction": "equal",
+   "tolerance": 0.2
+  },
+  {
+   "path": "clips.stance.max_spread_mm.R",
+   "direction": "equal",
+   "tolerance": 0.2
+  },
+  {
+   "path": "clips.skirt_swing.hem_closed_pct",
+   "direction": "equal",
+   "tolerance": 0.1
+  },
+  {
+   "path": "clips.skirt_swing.seam_max_mm",
+   "direction": "lower",
+   "tolerance": 0.01
+  }
+ ],
+ "artifact": {
+  "sha256": "93f7b94507975541c52f5c62dd27f203deb373c9a4189f1ef161ac4d3d3109c7",
+  "bytes": 4998
+ },
+ "metrics": {
+  "clips.turn.verdict": "OK",
+  "clips.turn.parts.clothing.p99": 1.1644,
+  "clips.turn.smax": 1.73,
+  "clips.turn.frames": 24,
+  "clips.turn.ik_fail": 0,
+  "clips.jump.verdict": "OK",
+  "clips.jump.parts.clothing.p99": 1.2192,
+  "clips.jump.smax": 1.86,
+  "clips.jump.frames": 36,
+  "clips.jump.ik_fail": 0,
+  "clips.stance.verdict": "OK",
+  "clips.stance.parts.clothing.p99": 1.1585,
+  "clips.stance.smax": 1.56,
+  "clips.stance.frames": 32,
+  "clips.stance.ik_fail": 0,
+  "clips.skirt_swing.verdict": "OK",
+  "clips.skirt_swing.parts.clothing.p99": 1.4143,
+  "clips.skirt_swing.smax": 5.94,
+  "clips.skirt_swing.frames": 13,
+  "clips.skirt_swing.ik_fail": 0,
+  "clips.stance.spread_end_mm.L": 0.0,
+  "clips.stance.spread_end_mm.R": 0.0,
+  "clips.stance.max_spread_mm.L": 74.9,
+  "clips.stance.max_spread_mm.R": 74.9,
+  "clips.skirt_swing.hem_closed_pct": -20.2,
+  "clips.skirt_swing.seam_max_mm": 0.17
+ },
+ "evidence": {
+  "raw": {
+   "rig": "莲-常服-绑定基线v24.blend",
+   "scope": {
+    "scope": "all_bound",
+    "armature": "DEF_Rig",
+    "meshes": 1,
+    "all_bound": 1,
+    "groups": 1,
+    "parts": {
+     "clothing": {
+      "meshes": [
+       "tripo_part_0"
+      ],
+      "vertex_count": 77462,
+      "groups": [
+       "clothing|head|z:mid"
+      ]
+     }
+    },
+    "source_hash": "374218319f052c6ff80c588c860b56ee7d03b06cd73a79ce9b22e8a58fe3cd81",
+    "bounds": {
+     "min": [
+      -0.181884765625,
+      -0.402587890625,
+      0.0
+     ],
+     "max": [
+      0.181884765625,
+      0.402587890625,
+      0.99951171875
+     ],
+     "center": [
+      0.0,
+      0.0,
+      0.499755859375
+     ],
+     "size": [
+      0.36376953125,
+      0.80517578125,
+      0.99951171875
+     ]
+    }
+   },
+   "clips": {
+    "turn": {
+     "frames": 24,
+     "ik_fail": 0,
+     "smax": 1.73,
+     "p99": 1.164,
+     "p99_part": 1.164,
+     "p99_global": 1.164,
+     "p99_worst_mesh": 1.164,
+     "exceedance_ratio": 0.0,
+     "hips_z_mm": [
+      429.8,
+      429.8
+     ],
+     "foot_z_mm": {
+      "L": 0.5,
+      "R": 0.5
+     },
+     "yaw_end": 179.1,
+     "contact_travel_mm": {
+      "L": 155.0,
+      "R": 154.7
+     },
+     "ankle_travel_mm": {
+      "L": 289.1,
+      "R": 296.1
+     },
+     "planted_creep_mm": {
+      "L": 1.22,
+      "R": 1.22
+     },
+     "verdict": "OK",
+     "note": "原地转身（两步 90°，支撑脚地面 pivot，两踝中点回中）",
+     "meshes": {
+      "tripo_part_0": {
+       "part": "clothing",
+       "vertices": 77462,
+       "p99": 1.1644,
+       "smax": 1.7332
+      }
+     },
+     "parts": {
+      "clothing": {
+       "meshes": [
+        "tripo_part_0"
+       ],
+       "p99": 1.1644,
+       "smax": 1.7332
+      }
+     }
+    },
+    "jump": {
+     "frames": 36,
+     "ik_fail": 0,
+     "smax": 1.86,
+     "p99": 1.219,
+     "p99_part": 1.219,
+     "p99_global": 1.219,
+     "p99_worst_mesh": 1.219,
+     "exceedance_ratio": 0.0,
+     "hips_z_mm": [
+      369.8,
+      562.8
+     ],
+     "foot_z_mm": {
+      "L": 0.6,
+      "R": 0.6
+     },
+     "air_frames": 10,
+     "air_frames_LR": {
+      "L": 10,
+      "R": 10
+     },
+     "max_foot_z_mm": {
+      "L": 194.9,
+      "R": 193.9
+     },
+     "land_min_foot_z_mm": {
+      "L": 0.6,
+      "R": 0.6
+     },
+     "verdict": "OK",
+     "note": "原地起跳（腾空段不走 IK）",
+     "meshes": {
+      "tripo_part_0": {
+       "part": "clothing",
+       "vertices": 77462,
+       "p99": 1.2192,
+       "smax": 1.8621
+      }
+     },
+     "parts": {
+      "clothing": {
+       "meshes": [
+        "tripo_part_0"
+       ],
+       "p99": 1.2192,
+       "smax": 1.8621
+      }
+     }
+    },
+    "stance": {
+     "frames": 32,
+     "ik_fail": 0,
+     "smax": 1.56,
+     "p99": 1.159,
+     "p99_part": 1.159,
+     "p99_global": 1.159,
+     "p99_worst_mesh": 1.159,
+     "exceedance_ratio": 0.0,
+     "hips_z_mm": [
+      404.8,
+      433.8
+     ],
+     "foot_z_mm": {
+      "L": 0.8,
+      "R": 0.9
+     },
+     "spread_end_mm": {
+      "L": 0.0,
+      "R": 0.0
+     },
+     "max_spread_mm": {
+      "L": 74.9,
+      "R": 74.9
+     },
+     "knee_deg_max": {
+      "L": 42.1,
+      "R": 42.0
+     },
+     "verdict": "OK",
+     "note": "岔腿下蹲（两踝外移，IK 跟目标）",
+     "meshes": {
+      "tripo_part_0": {
+       "part": "clothing",
+       "vertices": 77462,
+       "p99": 1.1585,
+       "smax": 1.5573
+      }
+     },
+     "parts": {
+      "clothing": {
+       "meshes": [
+        "tripo_part_0"
+       ],
+       "p99": 1.1585,
+       "smax": 1.5573
+      }
+     }
+    },
+    "skirt_swing": {
+     "frames": 13,
+     "ik_fail": 0,
+     "smax": 5.94,
+     "p99": 1.414,
+     "p99_part": 1.414,
+     "p99_global": 1.414,
+     "p99_worst_mesh": 1.414,
+     "exceedance_ratio": 0.00024,
+     "hips_z_mm": [
+      439.8,
+      439.8
+     ],
+     "foot_z_mm": {
+      "L": 1.2,
+      "R": 1.5
+     },
+     "skirt_semantics": {
+      "status": "OK",
+      "geometry_meshes": [
+       "tripo_part_0"
+      ],
+      "skirt_bones": [
+       "SKIRT-0-0",
+       "SKIRT-0-1",
+       "SKIRT-0-2",
+       "SKIRT-1-0",
+       "SKIRT-1-1",
+       "SKIRT-1-2",
+       "SKIRT-2-0",
+       "SKIRT-2-1",
+       "SKIRT-2-2",
+       "SKIRT-3-0",
+       "SKIRT-3-1",
+       "SKIRT-3-2",
+       "SKIRT-4-0",
+       "SKIRT-4-1",
+       "SKIRT-4-2",
+       "SKIRT-5-0",
+       "SKIRT-5-1",
+       "SKIRT-5-2",
+       "SKIRT-6-0",
+       "SKIRT-6-1",
+       "SKIRT-6-2",
+       "SKIRT-7-0",
+       "SKIRT-7-1",
+       "SKIRT-7-2",
+       "SKIRT-ROOT"
+      ],
+      "hem_vertices": 461,
+      "reason": "可评估"
+     },
+     "hem_r_mm": [
+      151.2,
+      145.5,
+      136.0,
+      128.9,
+      124.5,
+      121.7,
+      120.7,
+      120.9,
+      121.4,
+      131.6,
+      150.7,
+      160.7,
+      155.6
+     ],
+     "hem_closed_pct": -20.2,
+     "hem_overshoot_pct": 6.2,
+     "seam_max_mm": 0.17,
+     "seam_mm": [
+      0.0,
+      0.05,
+      0.1,
+      0.13,
+      0.15,
+      0.17,
+      0.17,
+      0.17,
+      0.17,
+      0.09,
+      0.04,
+      0.03,
+      0.01
+     ],
+     "seam_gate_mm": 9.0,
+     "verdict": "OK",
+     "seam_caliber": "eval-mesh 顶点索引直取（与独立探针逐帧一致）",
+     "note": "裙摆蜷缩（逐层 4/10/17/24°，梢晚 1.2 帧，快速回正 + 外弹）",
+     "meshes": {
+      "tripo_part_0": {
+       "part": "clothing",
+       "vertices": 77462,
+       "p99": 1.4143,
+       "smax": 5.9384
+      }
+     },
+     "parts": {
+      "clothing": {
+       "meshes": [
+        "tripo_part_0"
+       ],
+       "p99": 1.4143,
+       "smax": 5.9384
+      }
+     }
+    }
+   }
+  },
+  "raw_bytes": 4998,
+  "raw_sha256": "7fb6dabd1fbc9eb5d23bf365ba7826fbb74198fedefacd0b68818a1fd522d96f"
+ }
+}

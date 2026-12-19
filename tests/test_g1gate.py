@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
 
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()   # 注释/print 含 →（GBK 管道防崩，docs/143 #6）
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 
 def _tetra(ox, oy, oz):

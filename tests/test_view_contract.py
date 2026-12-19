@@ -2,7 +2,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from pathlib import Path
-import shotlib
+from tools.viewer import shotlib
 from view import view_selfcheck
 from view.view_contract import normalize_view, normalize_views, order, require_pair, DEFAULT_VIEWS, parse_views
 

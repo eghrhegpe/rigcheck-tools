@@ -1,0 +1,287 @@
+# -*- coding: utf-8 -*-
+"""G1 SELF_INTERSECT evidence 接查看器的来源闸门。
+
+面号只有在「当前登记源件 = G1 测过的同一份字节 + 同一解析格式 + 可核对三角化面数」
+时才允许进入 3D 高亮；任一环不确定都必须返回 UNKNOWN/REJECT，不按文件名猜。
+"""
+from __future__ import annotations
+
+import copy
+import importlib.util
+import os
+import struct
+import tempfile
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from viewer import viewer_serve as vs  # noqa: E402
+from part import part_peek  # noqa: E402
+
+# 几何库在分层布局的 tools/ 族目录下（tools/geometry、tools/part、tools/glb）。
+# 一律走包路径 import（module 段是 "tools"）：裸顶层名 import 会被 cleanroom_audit
+# 的 A1 闸当成未声明的第三方依赖（A1 只认一级目录下的本地件，分层后认不到）。
+from tools.geometry import self_intersect as _si  # noqa: E402
+from tools.part import obj_three as _obj_three  # noqa: E402
+from tools.glb import glbchunk as _glbchunk  # noqa: E402
+
+triangulate = _si.triangulate
+
+_spec = importlib.util.spec_from_file_location(
+    "_test_obj_three_uv", str(HERE / "tests" / "test_obj_three_uv.py"))
+_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
+_write_glb = _mod._write_glb
+
+
+SHA = "abcdef0123456789"
+
+
+def _g1(*, ext=".glb", face_count=20, evidence=None, src_sha=SHA):
+    tri_key = "tri" if ext == ".glb" else "tri_equiv"
+    return {
+        "verdict": "BLOCKED",
+        "tool_rev": 9,
+        "src_file": "源件" + ext,
+        "src_sha256": src_sha,
+        "readouts": {tri_key: face_count},
+        "checks": [{
+            "code": "SELF_INTERSECT",
+            "level": "BLOCKED",
+            "detail": "深穿 1 处",
+            "action": "修深穿",
+            "evidence": evidence if evidence is not None else [{
+                "face_a": 7,
+                "face_b": 12851,
+                "type": "TRANSVERSE",
+                "position": [0.089848, 0.539027, 0.071807],
+                "depth_mm": 26.53,
+                "pen_mm": 26.53,
+                "out_mm": 12.18,
+            }],
+        }],
+    }
+
+
+class TestG1EvidencePayload(unittest.TestCase):
+    def _call(self, g1, *, src="C:/fake/source.glb", rel="原始/source.glb",
+              cur_sha=SHA, ledger=None):
+        rec = {"dir": "测试资产", "model_dirs": []}
+        doc = ledger if ledger is not None else {"checks": {"g1gate": g1}}
+        with mock.patch.object(vs, "_status_asset", return_value=rec), \
+             mock.patch.object(vs, "_whitelist_obj", return_value=src), \
+             mock.patch.object(vs, "_src_sha", return_value=cur_sha), \
+             mock.patch.object(vs, "_ledger_file", return_value="C:/fake/asset.json"), \
+             mock.patch.object(vs, "_load_json_checked", return_value=doc):
+            return vs._g1_evidence_payload("测试资产", rel)
+
+    def test_safe_returns_real_evidence_and_faces(self):
+        body, code = self._call(_g1(face_count=20000))
+        self.assertEqual(code, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["verdict"], "SAFE")
+        self.assertIs(body["face_mapping_safe"], True)
+        self.assertEqual(body["face_count"], 20000)
+        self.assertEqual(body["faces"], [7, 12851])
+
+    def test_safe_dedupes_and_allows_null_face_b(self):
+        g1 = _g1(face_count=12, evidence=[
+            {"face_a": 7, "face_b": 7},
+            {"face_a": 3, "face_b": None, "type": "DEGENERATE_GEOMETRY"},
+        ])
+        body, code = self._call(g1)
+        self.assertEqual(code, 200)
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["faces"], [3, 7])
+        self.assertEqual(len(body["evidence"]), 2)
+
+    def test_sha_mismatch_rejects_without_evidence(self):
+        body, code = self._call(_g1(evidence=[{"face_a": 1, "face_b": 2}]),
+                                cur_sha="0000000000000000")
+        self.assertEqual(code, 200)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["verdict"], "REJECT")
+        self.assertIs(body["face_mapping_safe"], False)
+        self.assertEqual(body["evidence"], [])
+        self.assertEqual(body["faces"], [])
+        self.assertIn("SHA 不一致", body["reason"])
+
+    def test_missing_g1_is_unknown_not_safe(self):
+        body, code = self._call(None, ledger={})
+        self.assertEqual(code, 200)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["verdict"], "UNKNOWN")
+        self.assertIsNone(body["face_mapping_safe"])
+        self.assertEqual(body["evidence"], [])
+
+    def test_missing_evidence_is_unknown_not_guessed(self):
+        body, code = self._call(_g1(evidence=[]))
+        self.assertEqual(code, 200)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["verdict"], "UNKNOWN")
+        self.assertIsNone(body["face_mapping_safe"])
+
+    def test_out_of_range_or_invalid_face_rejects(self):
+        for bad in (20, -1, "7", 1.5):
+            with self.subTest(face_a=bad):
+                body, code = self._call(_g1(face_count=20,
+                                            evidence=[{"face_a": bad, "face_b": 1}]))
+                self.assertEqual(code, 200)
+                self.assertFalse(body["ok"])
+                self.assertEqual(body["verdict"], "REJECT")
+                self.assertIs(body["face_mapping_safe"], False)
+                self.assertEqual(body["faces"], [])
+
+    def test_extension_mismatch_rejects(self):
+        body, code = self._call(_g1(ext=".glb", evidence=[{"face_a": 1, "face_b": 2}]),
+                                src="C:/fake/source.obj", rel="原始/source.obj")
+        self.assertEqual(code, 200)
+        self.assertEqual(body["verdict"], "REJECT")
+        self.assertIs(body["face_mapping_safe"], False)
+        self.assertIn("格式不一致", body["reason"])
+
+    def test_missing_triangle_count_is_unknown(self):
+        g1 = _g1(evidence=[{"face_a": 1, "face_b": 2}])
+        g1["readouts"] = {}
+        body, code = self._call(g1)
+        self.assertEqual(code, 200)
+        self.assertEqual(body["verdict"], "UNKNOWN")
+        self.assertIn("tri 缺失", body["reason"])
+
+    def test_obj_uses_tri_equiv(self):
+        g1 = _g1(ext=".obj", face_count=12,
+                 evidence=[{"face_a": 2, "face_b": 5}])
+        body, code = self._call(g1, src="C:/fake/source.obj",
+                                rel="原始/source.obj")
+        self.assertEqual(code, 200)
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["face_count"], 12)
+        self.assertEqual(body["faces"], [2, 5])
+
+    def test_payload_is_not_aliased_to_ledger(self):
+        evidence = [{"face_a": 1, "face_b": 2}]
+        g1 = _g1(face_count=3, evidence=evidence)
+        original = copy.deepcopy(g1)
+        body, _ = self._call(g1)
+        body["evidence"][0]["face_a"] = 99
+        self.assertEqual(g1, original)
+
+
+def _write_quad_obj(path):
+    """最小四边形：4 顶点 1 个 4-gon 面（无 vt）——扇形三角化拆 2 个三角形。"""
+    lines = [
+        "# n-gon triangulation fixture",
+        "v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0",
+        "f 1 2 3 4",
+    ]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def _write_ngon_glb(path):
+    """最小 GLB：两个 primitive——mode=4 三角（3 顶点，无索引）+ mode=3 线（6 顶点）。
+    钉住 G1/viewer 读面链的口径：require_tri=True 必须整块跳过线 primitive，
+    两侧（self_intersect.triangulate / obj_three.build）才保持同序同面数；
+    若误用 require_tri=False，线 primitive 会被按 3 顶点一组猜成三角形，面号错位。"""
+    import json
+    tri = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    lin = struct.pack("<18f",
+                      0, 0, 0, 1, 0, 0, 0, 1, 0,
+                      1, 0, 0, 1, 1, 0, 0, 1, 0)
+    binb = tri + lin
+    views = [
+        {"buffer": 0, "byteOffset": 0, "byteLength": len(tri), "target": 34962},
+        {"buffer": 0, "byteOffset": len(tri), "byteLength": len(lin), "target": 34962},
+    ]
+    accs = [
+        {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 1, "componentType": 5126, "count": 6, "type": "VEC3"},
+    ]
+    js = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+          "nodes": [{"mesh": 0}],
+          "meshes": [{"primitives": [
+              {"attributes": {"POSITION": 0}, "mode": 4},
+              {"attributes": {"POSITION": 1}, "mode": 3},
+          ]}],
+          "buffers": [{"byteLength": len(binb)}],
+          "bufferViews": views, "accessors": accs}
+    jb = json.dumps(js, ensure_ascii=False).encode("utf-8")
+    jb += b" " * ((4 - len(jb) % 4) % 4)
+    binb += b"\0" * ((4 - len(binb) % 4) % 4)
+    total = 12 + 8 + len(jb) + 8 + len(binb)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total))
+        f.write(struct.pack("<II", len(jb), 0x4E4F534A) + jb)
+        f.write(struct.pack("<II", len(binb), 0x004E4942) + binb)
+
+
+class TestTriangulationOrderConsistency(unittest.TestCase):
+    """G1 面号来自 self_intersect.triangulate（扇形，0-based），viewer 阶段来自
+    obj_three.build 的扁平三角表。面号只有在两边**逐位同序**时才允许画 3D 高亮。
+    """
+
+    def _obj_order(self, path):
+        build = _obj_three.build
+        _nv, (xs, ys, zs), faces = part_peek.load_mesh(path)
+        g1_tris = triangulate(faces).ravel().tolist()
+        built = build(path)
+        self.assertEqual(built.get("error") or "ok", "ok")
+        viewer_tris = built["triangles"]
+        self.assertEqual(len(viewer_tris), len(g1_tris),
+                         "扁平表长度必须 1:1，否则 G1 面号越界")
+        self.assertEqual(len(viewer_tris) % 3, 0)
+        self.assertEqual(viewer_tris, g1_tris,
+                         "viewer 与 G1 三角化序不一致：面号高亮不可用")
+        self.assertEqual(built["n_tris"], len(g1_tris))
+
+    def test_obj_ngon_fan_order(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "quad.obj")
+            _write_quad_obj(path)
+            self._obj_order(path)
+            _nv, (xs, ys, zs), faces = part_peek.load_mesh(path)
+            g1 = triangulate(faces)
+            self.assertEqual(g1.shape, (2, 3))
+            self.assertEqual(g1[0].tolist(), [0, 1, 2])
+            self.assertEqual(g1[1].tolist(), [0, 2, 3])
+
+    def test_glb_triangle_order(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "tri.glb")
+            _write_glb(path)   # 单三角 GLB
+            self._obj_order(path)
+            _nv, (xs, ys, zs), faces = part_peek.load_mesh(path)
+            g1 = triangulate(faces)
+            self.assertEqual(g1.tolist(), [[0, 1, 2]])
+
+    def test_glb_line_primitive_is_skipped_by_require_tri(self):
+        """GLB 读面单源 glbchunk.mesh_cloud：mode=4 之外整块跳过（require_tri=True
+        口径），两侧（triangulate / obj_three.build）才保持同序同面数。"""
+        mesh_cloud = _glbchunk.mesh_cloud
+        build = _obj_three.build
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "mixed.glb")
+            _write_ngon_glb(path)
+            # G1 侧与 viewer 侧共用 part_peek.load_mesh（1-based OBJ 契约；内部走 mesh_cloud）
+            _nv, (_xs, _ys, _zs), faces = part_peek.load_mesh(path)
+            self.assertEqual(faces, [[1, 2, 3]])   # 线 primitive 已被跳过
+            self.assertEqual(mesh_cloud(path, require_tri=True)[2], [[0, 1, 2]])
+            g1_tris = triangulate(faces).ravel().tolist()
+            built = build(path)
+            self.assertEqual(built["triangles"], g1_tris)
+            self.assertEqual(built["n_tris"], len(g1_tris))
+            # 负控：require_tri=False 会把线 primitive 按 3 顶点一组猜成三角形
+            loose = mesh_cloud(path, require_tri=False)[2]
+            self.assertNotEqual(loose, [[0, 1, 2]])
+            self.assertEqual(len(loose), 3,
+                             "线 primitive（6 顶点）被误读成 2 个三角形 + 原 1 个")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

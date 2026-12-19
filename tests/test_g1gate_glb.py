@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import g1gate  # noqa: E402
+from tools.gate import g1gate  # noqa: E402
 
 REAL_GLB = (HERE.parent / ".work/koharu_split_bind_2026-12-07/koharu_split_bind_v15.glb").resolve()
 LEVELS = ("PASS", "PASS_WITH_LIMITS", "BLOCKED")

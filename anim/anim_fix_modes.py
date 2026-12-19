@@ -32,73 +32,78 @@ import sys
 import bpy
 from mathutils import Matrix
 
-a = _argv()
-if len(a) < 2:
-    print("用法: -- <in.blend> <out.blend> [--arm NAME]", file=sys.stderr)
-    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
-SRC, OUT = a[0], a[1]
-rest = a[2:]
-ARM = rest[rest.index("--arm") + 1] if "--arm" in rest else None
+def main():
+    a = _argv()
+    if len(a) < 2:
+        print("用法: -- <in.blend> <out.blend> [--arm NAME]", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
+    SRC, OUT = a[0], a[1]
+    rest = a[2:]
+    ARM = rest[rest.index("--arm") + 1] if "--arm" in rest else None
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
+    bpy.ops.wm.open_mainfile(filepath=SRC)
 
-arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-arm = bpy.data.objects.get(ARM) if ARM else max(
-    arms, key=lambda o: sum(1 for b in o.data.bones if b.name.startswith("DEF-")))
-print(f"ARM|{arm.name} bones={len(arm.data.bones)}")
-
-
-def all_fcurves(act):
-    """5.x 的 Action 已无 .fcurves（改成 layers/strips/channelbags 槽位）。"""
-    fcs = list(act.fcurves) if hasattr(act, "fcurves") else []
-    if not fcs:
-        for lay in getattr(act, "layers", []):
-            for st in lay.strips:
-                for cb in getattr(st, "channelbags", []):
-                    fcs.extend(cb.fcurves)
-    return fcs
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    arm = bpy.data.objects.get(ARM) if ARM else max(
+        arms, key=lambda o: sum(1 for b in o.data.bones if b.name.startswith("DEF-")))
+    print(f"ARM|{arm.name} bones={len(arm.data.bones)}")
 
 
-# —— 安全网 1：任何 euler 键都拒绝 ——
-bad = []
-for act in bpy.data.actions:
-    for fc in all_fcurves(act):
-        if fc.data_path.endswith("rotation_euler"):
-            bad.append(f"{act.name}:{fc.data_path}")
-if bad:
-    print(f"REFUSE|{len(bad)} 条 rotation_euler fcurve，切模式会让它们失效：{bad[:4]}")
-    raise SystemExit(1)
-print("CHECK_EULER|none")
+    def all_fcurves(act):
+        """5.x 的 Action 已无 .fcurves（改成 layers/strips/channelbags 槽位）。"""
+        fcs = list(act.fcurves) if hasattr(act, "fcurves") else []
+        if not fcs:
+            for lay in getattr(act, "layers", []):
+                for st in lay.strips:
+                    for cb in getattr(st, "channelbags", []):
+                        fcs.extend(cb.fcurves)
+        return fcs
 
-# —— 转模式：euler 值先转四元数，再切 ——
-before = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
-mode_cnt = {}
-converted = []
-for pb in arm.pose.bones:
-    mode_cnt[pb.rotation_mode] = mode_cnt.get(pb.rotation_mode, 0) + 1
-    if pb.rotation_mode == "QUATERNION":
-        continue
-    q = pb.rotation_euler.to_quaternion()
-    pb.rotation_mode = "QUATERNION"
-    pb.rotation_quaternion = q
-    converted.append(pb.name)
-print(f"MODE_BEFORE|{mode_cnt}")
-print(f"CONVERTED|{len(converted)}")
-if converted:
-    print(f"  {converted[:8]}{' ...' if len(converted) > 8 else ''}")
 
-# —— 安全网 2：逐骨校验姿态矩阵 ——
-worst, worst_bone = 0.0, None
-for pb in arm.pose.bones:
-    b = before[pb.name]
-    c = pb.matrix_basis
-    d = max(abs(b[i][j] - c[i][j]) for i in range(4) for j in range(4))
-    if d > worst:
-        worst, worst_bone = d, pb.name
-print(f"POSE_DELTA|max={worst:.2e} bone={worst_bone}")
-if worst > 1e-5:
-    print(f"REFUSE|姿态漂移 {worst:.2e} 超线，不写文件")
-    raise SystemExit(1)
+    # —— 安全网 1：任何 euler 键都拒绝 ——
+    bad = []
+    for act in bpy.data.actions:
+        for fc in all_fcurves(act):
+            if fc.data_path.endswith("rotation_euler"):
+                bad.append(f"{act.name}:{fc.data_path}")
+    if bad:
+        print(f"REFUSE|{len(bad)} 条 rotation_euler fcurve，切模式会让它们失效：{bad[:4]}")
+        raise SystemExit(1)
+    print("CHECK_EULER|none")
 
-bpy.ops.wm.save_as_mainfile(filepath=OUT)
-print(f"DONE|{OUT}")
+    # —— 转模式：euler 值先转四元数，再切 ——
+    before = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
+    mode_cnt = {}
+    converted = []
+    for pb in arm.pose.bones:
+        mode_cnt[pb.rotation_mode] = mode_cnt.get(pb.rotation_mode, 0) + 1
+        if pb.rotation_mode == "QUATERNION":
+            continue
+        q = pb.rotation_euler.to_quaternion()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = q
+        converted.append(pb.name)
+    print(f"MODE_BEFORE|{mode_cnt}")
+    print(f"CONVERTED|{len(converted)}")
+    if converted:
+        print(f"  {converted[:8]}{' ...' if len(converted) > 8 else ''}")
+
+    # —— 安全网 2：逐骨校验姿态矩阵 ——
+    worst, worst_bone = 0.0, None
+    for pb in arm.pose.bones:
+        b = before[pb.name]
+        c = pb.matrix_basis
+        d = max(abs(b[i][j] - c[i][j]) for i in range(4) for j in range(4))
+        if d > worst:
+            worst, worst_bone = d, pb.name
+    print(f"POSE_DELTA|max={worst:.2e} bone={worst_bone}")
+    if worst > 1e-5:
+        print(f"REFUSE|姿态漂移 {worst:.2e} 超线，不写文件")
+        raise SystemExit(1)
+
+    bpy.ops.wm.save_as_mainfile(filepath=OUT)
+    print(f"DONE|{OUT}")
+
+
+if __name__ == "__main__":
+    main()

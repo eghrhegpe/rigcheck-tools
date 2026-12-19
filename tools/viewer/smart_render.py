@@ -32,7 +32,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
-import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
+from tools.viewer import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from core.obj_import import import_obj_welded  # noqa: E402
 
 argv = _argv()
@@ -56,7 +56,7 @@ YAW_DEG = float(argv[argv.index("--yaw") + 1]) if "--yaw" in argv else 180.0
 MARGIN = 1.05
 RES = 256
 import os as _os
-import limits as LIM
+from infrastructure.registry import limits as LIM
 RES=int(_os.environ.get('SMART_RES','256'))
 COLOR=_os.environ.get('SMART_COLOR')
 

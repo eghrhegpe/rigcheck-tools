@@ -228,7 +228,7 @@ def main(argv=None) -> int:
     # 判不出退旧路径：按合并点云的横向宽轴，y 宽才 +90°。多分件必须整组一起转。
     front = None
     try:
-        import obj_facing as _of
+        from tools.geometry import obj_facing as _of
         _fi = _of.facing_from_scene()
         if _fi.get("ok"):
             front = _fi.get("front")

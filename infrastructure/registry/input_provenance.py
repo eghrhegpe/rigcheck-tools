@@ -37,6 +37,19 @@ if str(_ROOT) not in sys.path:
 from diagnostics.probes import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
 
 READ_MODES = ("worktree", "index", "committed")
+
+# git 命令行一次最多塞多少个路径。
+# 分层布局后脚本进族目录，收进来的输入从 11 个顶层件变成 2000+ 个；一次全塞进
+# 命令行会撞上限——Windows 是 32K 字符（WinError 206），Linux ARG_MAX 2MB 但也不该
+# 把整仓路径堆进一条命令。分批后每条命令只带一批路径，git 调用次数仍远少于逐件问。
+_GIT_ARG_BATCH = 200
+
+
+def _chunks(seq, n):
+    """按 n 个一批切 seq（不引 itertools：这里只需要这个）。"""
+    seq = list(seq)
+    for i in range(0, len(seq), n):
+        yield seq[i:i + n]
 OK, MISMATCH, UNJUDGED = 0, 1, 3
 
 
@@ -190,21 +203,21 @@ def _oids_git(root: Path, rels: list[str], mode: str) -> dict:
                 sub.append((Path(root) / rel).resolve().relative_to(repo).as_posix())
             except ValueError:
                 sub.append(rel)
-        if mode == "index":
-            b = run_capture(git_argv(str(repo), "ls-files", "-s", "--", *sub), text=False)
-            got = {}
-            for line in b.stdout.decode("utf-8", "replace").splitlines():
-                parts = line.split("\t")
-                if len(parts) == 2:
-                    got[parts[1]] = parts[0].split()[1]
-        else:
-            b = run_capture(git_argv(str(repo), "ls-tree", "-r", "HEAD", "--", *sub), text=False)
-            got = {}
-            for line in b.stdout.decode("utf-8", "replace").splitlines():
-                meta, _, path = line.partition("\t")
-                bits = meta.split()
-                if len(bits) >= 3 and bits[1] == "blob":
-                    got[path] = bits[2]
+        got = {}
+        for batch in _chunks(sub, _GIT_ARG_BATCH):
+            if mode == "index":
+                b = run_capture(git_argv(str(repo), "ls-files", "-s", "--", *batch), text=False)
+                for line in b.stdout.decode("utf-8", "replace").splitlines():
+                    parts = line.split("\t")
+                    if len(parts) == 2:
+                        got[parts[1]] = parts[0].split()[1]
+            else:
+                b = run_capture(git_argv(str(repo), "ls-tree", "-r", "HEAD", "--", *batch), text=False)
+                for line in b.stdout.decode("utf-8", "replace").splitlines():
+                    meta, _, path = line.partition("\t")
+                    bits = meta.split()
+                    if len(bits) >= 3 and bits[1] == "blob":
+                        got[path] = bits[2]
         for rel, subrel in zip(group, sub):
             if subrel in got:
                 out[rel] = got[subrel]
@@ -218,9 +231,11 @@ def _oids_worktree(root: Path, rels: list[str]) -> dict:
         if not repo:
             continue
         repo = Path(repo)
-        b = run_capture(git_argv(str(repo), "hash-object", "--", *[str(Path(root) / rel) for rel in group]), text=False)
-        for rel, oid in zip(group, b.stdout.decode("utf-8", "replace").split()):
-            out[rel] = oid
+        paths = [str(Path(root) / rel) for rel in group]
+        for batch in _chunks(paths, _GIT_ARG_BATCH):
+            b = run_capture(git_argv(str(repo), "hash-object", "--", *batch), text=False)
+            for rel, oid in zip(batch, b.stdout.decode("utf-8", "replace").split()):
+                out[Path(rel).relative_to(Path(root)).as_posix()] = oid
     return out
 
 

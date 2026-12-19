@@ -845,7 +845,7 @@
       "_rigcheck/run.py"
      ],
      "status": "采纳",
-     "landed": "已修：status_scan.py 文案区分「asset.json 交付指针」与「说明.md 声称」两个指针（丛雨实测：S5 完 + actions 不再自相矛盾）",
+     "landed": "已修：infrastructure/registry/status_scan.py 文案区分「asset.json 交付指针」与「说明.md 声称」两个指针（丛雨实测：S5 完 + actions 不再自相矛盾）",
      "status_history": [
       {
        "status": "采纳",
@@ -1462,7 +1462,7 @@
      "id": "R20-F3",
      "category": "文档",
      "tier": "已复核",
-     "claim": "status_scan.py:483 注释仍引用已删的 run.py:LAYOUT_MODEL_DIR_RE（R19-F6 收敛时删的），读者按名找不到实体",
+     "claim": "infrastructure/registry/status_scan.py:483 注释仍引用已删的 run.py:LAYOUT_MODEL_DIR_RE（R19-F6 收敛时删的），读者按名找不到实体",
      "status": "采纳",
      "evidence": [
       "_rigcheck/status_scan.py",
@@ -1502,7 +1502,7 @@
       "rigcheck-assets/千恋万花-常陆茉子/说明.md"
      ],
      "plan": "下一轮：_stage_of 补规则或改读 asset.json versions 字段；先跑对照测试（命名启发式 vs 登记制）定口径",
-     "landed": "status_scan.py 431-458：ev 兜底（pointer in ev → 行动提示替黄旗）；test_stage_strategies.py 13/13 验证",
+     "landed": "infrastructure/registry/status_scan.py 431-458：ev 兜底（pointer in ev → 行动提示替黄旗）；test_stage_strategies.py 13/13 验证",
      "status_history": [
       {
        "status": "采纳",
@@ -1811,7 +1811,7 @@
        "by": "cli"
       }
      ],
-     "landed": "status_scan.py 把 asset.json 固化的 checks.deform_probe.bone_axis_outside 搬进 status.json 的 bone_axis 字段（单一真源）；defect_viewer 概览加「资产级判定·骨位体检（J2）」块（util.js boneAxisHtml 纯函数 + app.js renderAssetLevel，testid vw-rigframe，外层恒 .dlvl-sec）；snapshot().asset_level.bone_axis 机读。浏览器实测：丛雨 6 根越轴（shoulder.R 491.03mm）、莲 DEF-breast.L 300.03mm 出数；报告项不进 pass/fail（docs/149 定案），空态显「无越轴骨」不静默"
+     "landed": "infrastructure/registry/status_scan.py 把 asset.json 固化的 checks.deform_probe.bone_axis_outside 搬进 status.json 的 bone_axis 字段（单一真源）；defect_viewer 概览加「资产级判定·骨位体检（J2）」块（util.js boneAxisHtml 纯函数 + app.js renderAssetLevel，testid vw-rigframe，外层恒 .dlvl-sec）；snapshot().asset_level.bone_axis 机读。浏览器实测：丛雨 6 根越轴（shoulder.R 491.03mm）、莲 DEF-breast.L 300.03mm 出数；报告项不进 pass/fail（docs/149 定案），空态显「无越轴骨」不静默"
     },
     {
      "id": "R24-F2",
@@ -1838,7 +1838,7 @@
        "by": "cli"
       }
      ],
-     "landed": "status_scan.py 扫 reports/*_seam*.json，归属只认 source 绝对路径的资产目录段（不猜文件名，ch_/裸名两套兼容）；指针匹配优先+组内 mtime 最新（实测莲 ch_lian 68.74mm 不再盖 lian 指针 272.08mm）；defect_viewer 概览加「接缝错位（seam_slip · 报告项）」块（util.js seamSlipHtml，testid vw-seam-slip）成对读 峰值+p95+超线对数+超线姿态/总数，非指针件打「旧线≠指针件」徽章；snapshot().asset_level.seam_slip 机读。实测：莲 272.08/p95 266.17/28383 对 指针件出数；碧蓝独角兽显「无归属读数」空态+补跑命令。seam_slip 汇总进 defect_export schema 与 anim 通道补接缝池仍在 plan（未做）",
+     "landed": "infrastructure/registry/status_scan.py 扫 reports/*_seam*.json，归属只认 source 绝对路径的资产目录段（不猜文件名，ch_/裸名两套兼容）；指针匹配优先+组内 mtime 最新（实测莲 ch_lian 68.74mm 不再盖 lian 指针 272.08mm）；defect_viewer 概览加「接缝错位（seam_slip · 报告项）」块（util.js seamSlipHtml，testid vw-seam-slip）成对读 峰值+p95+超线对数+超线姿态/总数，非指针件打「旧线≠指针件」徽章；snapshot().asset_level.seam_slip 机读。实测：莲 272.08/p95 266.17/28383 对 指针件出数；碧蓝独角兽显「无归属读数」空态+补跑命令。seam_slip 汇总进 defect_export schema 与 anim 通道补接缝池仍在 plan（未做）",
      "evidence_retired": [
       {
        "path": "_rigcheck/reports/defect/碧蓝航线-独角兽/defect_unicorn.json",
@@ -1871,7 +1871,7 @@
        "by": "cli"
       }
      ],
-     "landed": "status_scan.py 把 asset.json checks.glb_gate 摘成 glb_gate_brief{verdict,findings[{level,code,msg}]} 搬进 status.json；defect_viewer 概览加「结构闸门（glb_gate）」块（util.js glbGateBriefHtml，testid vw-glbgate）显 FAIL/WARN findings 明细；未固化时显「未固化」空态；snapshot().asset_level.glb_gate 机读。实测 8 件全部 verdict=PASS 无 findings 显示"
+     "landed": "infrastructure/registry/status_scan.py 把 asset.json checks.glb_gate 摘成 glb_gate_brief{verdict,findings[{level,code,msg}]} 搬进 status.json；defect_viewer 概览加「结构闸门（glb_gate）」块（util.js glbGateBriefHtml，testid vw-glbgate）显 FAIL/WARN findings 明细；未固化时显「未固化」空态；snapshot().asset_level.glb_gate 机读。实测 8 件全部 verdict=PASS 无 findings 显示"
     }
    ]
   },
@@ -2285,7 +2285,7 @@
      "id": "R31-F2",
      "category": "流程",
      "tier": "已复核",
-     "claim": "9 件 test_*.py / 2,749 行（test_ledger_metrics 单件 1,246 行，比 60% 探针都长）没有任何执行入口：无 CI、无 pytest、无 requirements，doctor 13 项里没有 test 一项，全仓只在注释里提到它们（run.py:112、status_scan.py:796/1058）。接入口后基线 6/9，四条红项无一是判据错",
+     "claim": "9 件 test_*.py / 2,749 行（test_ledger_metrics 单件 1,246 行，比 60% 探针都长）没有任何执行入口：无 CI、无 pytest、无 requirements，doctor 13 项里没有 test 一项，全仓只在注释里提到它们（run.py:112、infrastructure/registry/status_scan.py:796/1058）。接入口后基线 6/9，四条红项无一是判据错",
      "status": "采纳",
      "evidence": [
       "docs/220-code_design_audit_2026-12-02.md",
@@ -2373,13 +2373,13 @@
      "id": "R33-F1",
      "category": "工具",
      "tier": "已复核",
-     "claim": "status_scan.py 两处（原 945-948 与 1192）对素材标记件重复打同一行动行，所长在 status 输出出现两行相同提示",
+     "claim": "infrastructure/registry/status_scan.py 两处（原 945-948 与 1192）对素材标记件重复打同一行动行，所长在 status 输出出现两行相同提示",
      "status": "采纳",
      "evidence": [
       "_rigcheck/status_scan.py",
       "docs/725-external_review_R33_2026-12-02.md"
      ],
-     "landed": "status_scan.py 943 段删素材行动行（只留黄旗消音），行动清单段（原 1188）为素材行动行唯一出口；重跑 status 所长行动行只剩一条；selftest 18/18 全绿",
+     "landed": "infrastructure/registry/status_scan.py 943 段删素材行动行（只留黄旗消音），行动清单段（原 1188）为素材行动行唯一出口；重跑 status 所长行动行只剩一条；selftest 18/18 全绿",
      "status_at": "2026-12-02",
      "status_history": [
       {

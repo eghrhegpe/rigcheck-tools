@@ -1236,6 +1236,7 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
   padding:6px 12px 10px; margin:0; font-size:11px; }
 .hud-meta-grid dt { color:#64748b; white-space:nowrap; }
 .hud-meta-grid dd { margin:0; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hud-meta-grid dd.hud-evidence { white-space:normal; overflow:visible; line-height:1.45; }
 .hud-meta-grid code { color:#7dd3fc; font-size:10.5px; }
 .hud-pose-bar { padding:7px 12px; background:rgba(2,6,12,.45);
   border-top:1px solid rgba(148,163,184,.1); font-size:11px; color:#94a3b8;

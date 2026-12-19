@@ -28,7 +28,7 @@ from mathutils import Matrix, Vector
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import show_all_objects  # noqa: E402
 from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
-import render_common as RC  # noqa: E402
+from tools.viewer import render_common as RC  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTP = argv[0], argv[1]

@@ -26,7 +26,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402
-import status_scan    # noqa: E402
+from infrastructure.registry import status_scan    # noqa: E402
 
 ASSET = "测试资产"
 
@@ -68,7 +68,7 @@ class T1_单源指向工具仓(unittest.TestCase):
         主仓根恰好对、资产根/成品根静默读空（magnitude 实测 44→0）。
         """
         offenders = []
-        consumers = ("status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
+        consumers = ("infrastructure/registry/status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
                      "infrastructure/docs/docs_lint.py", "toollint.py", "infrastructure/reports/critique_log.py",
                      "infrastructure/reports/dead_evidence_report.py", "infrastructure/docs/docgen.py", "infrastructure/reports/magnitude.py")
         for name in consumers:

@@ -13,6 +13,8 @@ import sys
 import json
 import tempfile
 import unittest
+from subprocess import CompletedProcess
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -70,7 +72,7 @@ class Executor(unittest.TestCase):
     def test_never_passes_refuses_after_cap_and_never_claims_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             lp = Path(tmp) / "lessons.jsonl"
-            f = Fake([_ev("FAIL", "PASS", "PASS", "PASS")])
+            f = Fake([_ev("PASS", "PASS", "PASS", "FAIL")])
             r = RUN.repair("assetC", f.judge, f.execute, lessons_path=lp)
             self.assertEqual(r["status"], "refused")
             self.assertEqual(r["reason"], "rounds_exhausted")
@@ -80,7 +82,7 @@ class Executor(unittest.TestCase):
             self.assertTrue(all(x["result"] == "fail" for x in les))
 
     def test_same_route_twice_then_switch(self):
-        f = Fake([_ev("FAIL", "PASS", "PASS", "PASS")])
+        f = Fake([_ev("PASS", "PASS", "PASS", "FAIL")])
         r = RUN.repair("assetD", f.judge, f.execute, lessons_path=None)
         ids = f.executed
         self.assertEqual(ids[0], ids[1])
@@ -145,6 +147,48 @@ class Executor(unittest.TestCase):
             self.assertEqual(r["rc"], 0)
             self.assertIn("a.blend", r["stdout"])
             self.assertIn("--report", r["stdout"])
+
+    def test_candidate_requires_actual_changes_and_acceptance_even_with_rc_zero(self):
+        from infrastructure.registry import blender_path
+
+        for report in (
+            None,
+            {"guard_rejected": [{"reason": "拓扑变差"}], "faces_removed": 1},
+            {"tiny_faces_deleted": 1, "zero_faces_deleted": 1},
+            {"tiny_faces_deleted": 1, "zero_faces_deleted": 1, "faces_removed": 0},
+        ):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                src = root / "source.blend"
+                src.write_bytes(b"original")
+                dst = root / "candidate"
+                route = RUN.router.plan("skirt.tear")["route"]
+
+                def fake_blender(argv, **kwargs):
+                    args = argv[argv.index("--") + 1:]
+                    Path(args[args.index("--out") + 1]).write_bytes(b"unverified")
+                    if report is not None:
+                        Path(args[args.index("--json") + 1]).write_text(
+                            json.dumps(report), encoding="utf-8")
+                    return CompletedProcess(argv, 0, "", "")
+
+                with patch.object(blender_path, "try_find", return_value="blender"), \
+                     patch.object(RUN, "run_capture", side_effect=fake_blender):
+                    if report and report.get("faces_removed") == 0:
+                        self.assertEqual(RUN.island_candidate(route, src, dst)["status"], "no_change")
+                    else:
+                        with self.assertRaises(ValueError):
+                            RUN.island_candidate(route, src, dst)
+                self.assertFalse(dst.exists())
+                self.assertEqual(src.read_bytes(), b"original")
+
+    def test_missing_weight_does_not_run_unrelated_tool(self):
+        f = Fake([{"cards": [{"name": "零权重", "state": "FAIL"}]}])
+        r = RUN.repair("assetZ", f.judge, f.execute,
+                       signatures={"零权重": "bind.UNWEIGHTED_VERTS"})
+        self.assertEqual(r["status"], "needs_human")
+        self.assertEqual(r["route"], "bind.zero.refill")
+        self.assertEqual(f.executed, [])
 
     def test_manual_signature_is_handed_to_human(self):
         f = Fake([{"cards": [{"name": "膝", "state": "FAIL"}]}])

@@ -24,90 +24,95 @@ from core.cli import payload as _argv  # noqa: E402
 from core.anim_tracks import add_nla_tracks  # noqa: E402
 from riglib import export_glb, nla_add, idlewalk_keys  # noqa: E402  （导出/挂轨/打键唯一实现）
 
-W = _argv()
-SRC, OUT_GLB, OUT_BLEND = W[0], W[1], W[2]
-rest = W[3:]
-def opt(flag, default):
-    return rest[rest.index(flag) + 1] if flag in rest else default
-ARM = opt("--arm", "Matsuri_Rig")
-MESH = opt("--mesh", "Body")
-TEXDIR = opt("--tex-dir", None)
-CLEAN_FBX = "--clean-fbx" in rest
+def main():
+    W = _argv()
+    SRC, OUT_GLB, OUT_BLEND = W[0], W[1], W[2]
+    rest = W[3:]
+    def opt(flag, default):
+        return rest[rest.index(flag) + 1] if flag in rest else default
+    ARM = opt("--arm", "Matsuri_Rig")
+    MESH = opt("--mesh", "Body")
+    TEXDIR = opt("--tex-dir", None)
+    CLEAN_FBX = "--clean-fbx" in rest
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = bpy.data.objects[ARM]
-mesh = bpy.data.objects[MESH]
+    bpy.ops.wm.open_mainfile(filepath=SRC)
+    arm = bpy.data.objects[ARM]
+    mesh = bpy.data.objects[MESH]
 
-if CLEAN_FBX:
-    for _o in [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("tripo_node")]:
-        bpy.data.objects.remove(_o, do_unlink=True)
-    for _o in [o for o in bpy.data.objects if o.type == "ARMATURE" and o.name == "Armature"]:
-        bpy.data.objects.remove(_o, do_unlink=True)
-    for _a in [a for a in bpy.data.actions if a.name.startswith("Armature|")]:
-        bpy.data.actions.remove(_a)
-    print("CLEAN|fbx 残留已清")
+    if CLEAN_FBX:
+        for _o in [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("tripo_node")]:
+            bpy.data.objects.remove(_o, do_unlink=True)
+        for _o in [o for o in bpy.data.objects if o.type == "ARMATURE" and o.name == "Armature"]:
+            bpy.data.objects.remove(_o, do_unlink=True)
+        for _a in [a for a in bpy.data.actions if a.name.startswith("Armature|")]:
+            bpy.data.actions.remove(_a)
+        print("CLEAN|fbx 残留已清")
 
-# ---- 打键前 IK_FK=1.0（102 铁律）----
-IKFK_BONES = ["thigh_parent.L", "thigh_parent.R", "upper_arm_parent.L", "upper_arm_parent.R"]
-set_ikfk = 0
-for bn in IKFK_BONES:
-    pb = arm.pose.bones.get(bn)
-    if pb:
-        pb["IK_FK"] = 1.0; set_ikfk += 1
-print("IKFK|->1.0 on %d bones" % set_ikfk)
+    # ---- 打键前 IK_FK=1.0（102 铁律）----
+    IKFK_BONES = ["thigh_parent.L", "thigh_parent.R", "upper_arm_parent.L", "upper_arm_parent.R"]
+    set_ikfk = 0
+    for bn in IKFK_BONES:
+        pb = arm.pose.bones.get(bn)
+        if pb:
+            pb["IK_FK"] = 1.0; set_ikfk += 1
+    print("IKFK|->1.0 on %d bones" % set_ikfk)
 
-FPS = 30
+    FPS = 30
 
-bpy.ops.object.select_all(action="DESELECT")
-arm.select_set(True); bpy.context.view_layer.objects.active = arm
-bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.object.select_all(action="DESELECT")
+    arm.select_set(True); bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="POSE")
 
-# 打键体收进 riglib（R16-F5）：idle 120 帧呼吸 + walk 60 帧步态，曲线数学与原内联版逐字同
-act_i, act_w = idlewalk_keys(arm)
-print("IDLE|frames: 120")
-print("WALK|frames: 60")
+    # 打键体收进 riglib（R16-F5）：idle 120 帧呼吸 + walk 60 帧步态，曲线数学与原内联版逐字同
+    act_i, act_w = idlewalk_keys(arm)
+    print("IDLE|frames: 120")
+    print("WALK|frames: 60")
 
-bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
 
-# 已挂的 rtt 重定向动作（*retarget）先 fake_user，随后叠 NLA
-pre = [a for a in bpy.data.actions if "retarget" in a.name]
-for a in pre:
-    a.use_fake_user = True
+    # 已挂的 rtt 重定向动作（*retarget）先 fake_user，随后叠 NLA
+    pre = [a for a in bpy.data.actions if "retarget" in a.name]
+    for a in pre:
+        a.use_fake_user = True
 
-if TEXDIR:
-    import glob
-    for img in list(bpy.data.images):
-        if img.packed_file is not None:
-            continue
-        m = [f for f in glob.glob(os.path.join(TEXDIR, img.name + "*")) if not f.endswith(".mtl")]
-        if m:
-            img.filepath = m[0]
-            if img.source == "FILE":
-                img.reload()
-    print("TEXDIR|%s 路径已修" % TEXDIR)
-for img in bpy.data.images:
-    if img.packed_file is None and img.filepath:
-        try:
-            img.pack()
-        except Exception as e:
-            print("PACK_FAIL", img.name, e)
+    if TEXDIR:
+        import glob
+        for img in list(bpy.data.images):
+            if img.packed_file is not None:
+                continue
+            m = [f for f in glob.glob(os.path.join(TEXDIR, img.name + "*")) if not f.endswith(".mtl")]
+            if m:
+                img.filepath = m[0]
+                if img.source == "FILE":
+                    img.reload()
+        print("TEXDIR|%s 路径已修" % TEXDIR)
+    for img in bpy.data.images:
+        if img.packed_file is None and img.filepath:
+            try:
+                img.pack()
+            except Exception as e:
+                print("PACK_FAIL", img.name, e)
 
-add_nla_tracks(arm, ((act_i, 120), (act_w, 60)))
-for a in pre:
-    nla_add(arm, a)
-arm.animation_data.action = None
-for pb in arm.pose.bones:   # 回 rest（原 reset_keys）
-    pb.rotation_quaternion = (1, 0, 0, 0)
-bpy.context.view_layer.update()
+    add_nla_tracks(arm, ((act_i, 120), (act_w, 60)))
+    for a in pre:
+        nla_add(arm, a)
+    arm.animation_data.action = None
+    for pb in arm.pose.bones:   # 回 rest（原 reset_keys）
+        pb.rotation_quaternion = (1, 0, 0, 0)
+    bpy.context.view_layer.update()
 
-sc = bpy.context.scene
-sc.render.fps = FPS
-sc.frame_start = 1
-sc.frame_end = 60 + 1
+    sc = bpy.context.scene
+    sc.render.fps = FPS
+    sc.frame_start = 1
+    sc.frame_end = 60 + 1
 
-bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
-bpy.ops.object.select_all(action="DESELECT")
-mesh.select_set(True); arm.select_set(True)
-bpy.context.view_layer.objects.active = arm
-export_glb(OUT_GLB)
-print("DONE|", OUT_GLB, os.path.getsize(OUT_GLB), "bytes")
+    bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True); arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    export_glb(OUT_GLB)
+    print("DONE|", OUT_GLB, os.path.getsize(OUT_GLB), "bytes")
+
+
+if __name__ == "__main__":
+    main()

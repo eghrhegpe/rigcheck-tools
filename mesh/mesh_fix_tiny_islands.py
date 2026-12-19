@@ -49,7 +49,8 @@ def island_faces(bm):
 
 def main():
     a = parse()
-    stats = {"objects": 0, "tiny_islands_deleted": 0, "tiny_faces_deleted": 0,
+    # 保留旧分类计数（两类可重叠）；faces_removed 记录实际删除的唯一面数。
+    stats = {"objects": 0, "faces_removed": 0, "tiny_islands_deleted": 0, "tiny_faces_deleted": 0,
              "zero_faces_deleted": 0, "loose_edges_deleted": 0, "loose_verts_deleted": 0,
              "drop_loose_verts": a.drop_loose_verts, "details": []}
     for o in bpy.data.objects:
@@ -105,17 +106,20 @@ def main():
             bm.to_mesh(o.data)
             o.data.update()
 
+        faces_removed = total_faces - len(bm.faces)
+        stats["faces_removed"] += faces_removed
         stats["objects"] += 1
         stats["tiny_islands_deleted"] += len(tiny)
         stats["tiny_faces_deleted"] += n_tiny_faces
         stats["zero_faces_deleted"] += len(zero)
         if tiny or zero:
             stats["details"].append({"obj": o.name, "tiny_islands": len(tiny),
-                                     "tiny_faces": n_tiny_faces, "zero_faces": len(zero)})
+                                     "tiny_faces": n_tiny_faces, "zero_faces": len(zero),
+                                     "faces_removed": faces_removed})
         bm.free()
 
     if not a.dry:
-        bpy.ops.wm.save_as_mainfile(filepath=a.out, copy=True)
+        bpy.ops.wm.save_as_mainfile(filepath=a.out, copy=True, relative_remap=True)
     print("FIX %s 件=%d 单面岛=%d（面 %d）零面积面=%d 游离边=%d 游离顶点=%d"
           % ("DRY" if a.dry else "SAVED → " + a.out, stats["objects"],
              stats["tiny_islands_deleted"], stats["tiny_faces_deleted"],

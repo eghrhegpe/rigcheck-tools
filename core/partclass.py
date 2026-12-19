@@ -18,7 +18,13 @@
 """
 from __future__ import annotations
 
-CLASSES = ("skin", "hair", "cloth", "control")
+import sys as _sys
+import os as _os
+
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from core import part_vocab as _vocab  # noqa: E402
+
+CLASSES = _vocab.CLASSES
 
 SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
         "face", "neck_head", "eye", "brow", "lash", "mouth", "iris", "glint")
@@ -26,8 +32,13 @@ HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
 CONTROL = ("wgt", "control", "ctrl", "empty")
 
 
-def classify(name):
-    """件名 → `skin` / `hair` / `cloth` / `control`（大小写不敏感的前缀/裸名匹配）。"""
+def classify_role(role: str) -> str:
+    """role → 形变桶（skin/hair/cloth/control）。未知 role 落 cloth（与旧名表同）。"""
+    return _vocab.ROLE_CLASS.get(role, "cloth")
+
+
+def classify_legacy(name: str) -> str:
+    """旧名表口径（前缀/裸名匹配）——保留作覆盖层与漂移对照。"""
     n = str(name).lower()
     if n.startswith(CONTROL):
         return "control"
@@ -36,3 +47,30 @@ def classify(name):
     if n == "head" or n.startswith(SKIN):
         return "skin"
     return "cloth"
+
+
+def classify(name):
+    """件名 → `skin` / `hair` / `cloth` / `control`。
+
+    先走规范词表（stem → role → 类），认不出的件名再落旧名表覆盖层
+    （`face` / `brow` / `lash` / `iris` / `glint` / `WGT-*` 这类没有 role 的名字）。
+    规范词表与旧名表不一致时以规范表为准，差异用 `diff()` 查。
+    """
+    role = _vocab.role_of_stem(_vocab.stem_of(name))
+    if role:
+        return classify_role(role)
+    return classify_legacy(name)
+
+
+def diff(names):
+    """规范词表口径 vs 旧名表口径的差异清单（漂移检测）。
+
+    返回 [{"name","new","old"}]；空清单 = 两套口径一致。
+    """
+    out = []
+    for n in names:
+        new = classify(n)
+        old = classify_legacy(n)
+        if new != old:
+            out.append({"name": n, "new": new, "old": old})
+    return out

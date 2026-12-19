@@ -281,7 +281,7 @@ def test_xray_render_restores_state_on_success_and_failure():
             bpy.data.meshes.remove(bm)
 
 
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

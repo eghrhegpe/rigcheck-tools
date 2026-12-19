@@ -18,12 +18,12 @@ from datetime import datetime
 import bpy
 import numpy as np
 
-from riglib import (bind_action, clear_pose, edge_lengths, mesh_children,  # noqa: E402  （edge_lengths：探针规范实现）
-                    nla_action_map, neutralize_double_deform, pick_armature, rest_arrays, solo_action, xform)
+from riglib import (edge_lengths, mesh_children, neutralize_double_deform,  # noqa: E402  （edge_lengths：探针规范实现）
+                    pick_armature, rest_arrays, xform)
 
 
 import os as _rcu_os, sys as _rcu_sys
-from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
+from rigcheck_util import parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的采样步长、采样姿态集或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。
@@ -38,6 +38,8 @@ ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩�
 # 因为 glTF 导入的骨一律 QUATERNION，读 rotation_euler 会永远读到 0。
 from mathutils import Matrix as _M  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from anim_action_eval import (action_evaluation_context, build_action_plan,  # noqa: E402
+                              iter_plan_frames, measure_edge_deform)
 
 _ANIM_EPS = 1e-4        # matrix_basis 偏离单位矩阵的相对阈值（≈0.1mm/1m）
 
@@ -107,59 +109,65 @@ def main():
     res = []
     edge_summary = []   # 每动作一条：逐边跨帧最坏增量的汇总（真值主判据，docs/123）
     # 动作可能挂在 NLA track（glTF 导出器要求，见芳乃 anim_roundtrip）而非 current action。
-    # 分层动作下 ad.action 与 NLA strip 双引用同一 action 会互相不驱动，所以优先按 NLA 走。
-    # 静音编排收敛进 riglib（147 B2；「存 track 名不存对象」坑见 nla_action_map docstring）。
-    nla_map = nla_action_map(arm)
+    # 绑定计划（含全部 NLA 引用/歧义/slot 校验）唯一实现：anim_action_eval。
+    plans = build_action_plan(arm, acts)
 
-    for act in acts:
-        clear_pose(arm, keep_mode=True)   # 四元数动画不能强设 XYZ，否则 rotation_quaternion 通道失效
-        in_nla, slot = solo_action(arm, act, nla_map)
-        if not in_nla and act.slots and slot is None and len(act.slots) > 1:
-            print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
-            continue
-        f0, f1 = (int(round(x)) for x in act.frame_range)
-        frames = list(range(f0, f1 + 1, step))
-        worst = (0.0, None, 0)
-        # 逐边跨帧最坏增量（真值主判据）：每条边在整段动作里的最坏拉伸/压缩
-        worst_edge_delta = np.zeros(sum(len(p["rest"]) for p in parts), dtype=np.float64)
-        edge_offset = 0
-        edge_slices = []
-        for p in parts:
-            edge_slices.append(slice(edge_offset, edge_offset + len(p["rest"])))
-            edge_offset += len(p["rest"])
-        for f in frames:
-            bpy.context.scene.frame_set(f)
-            bpy.context.view_layer.update()   # 5.2 後台模式 frame_set 不自动刷 depsgraph，缺了会冻结在打开时的那一帧
-            dg = bpy.context.evaluated_depsgraph_get()
-            mx, over = 0.0, 0
-            for i, p in enumerate(parts):
-                ev = p["ob"].evaluated_get(dg).data
-                pos = np.empty(len(ev.vertices) * 3)
-                ev.vertices.foreach_get("co", pos)
-                pos = xform(p["ob"].matrix_world, pos.reshape(-1, 3))
-                ln = edge_lengths(pos, p["ed"])
-                # R38-F15：绝对增量（拉伸与压缩都计正）。带符号口径下压缩型撕裂 delta<0
-                # 恒不 > gate ⇒ 裙摆夹腿/握拳/发丝压缩整类漏报；口径单源 rigcheck_util.edge_delta_mm。
-                delta = edge_delta_mm(ln, p["rest"])
-                mx = max(mx, float(delta.max()))
-                over += int((delta > gate).sum())
-                sl = edge_slices[i]
-                np.maximum(worst_edge_delta[sl], delta, out=worst_edge_delta[sl])
-            if mx > worst[0]:
-                worst = (mx, f, over)
-            res.append(dict(action=act.name, frame=f, max_mm=round(mx, 2), over=over))
-        print(f"  ACTION {act.name:<18} frames={f0}..{f1} step={step}  "
-              f"worst=frame{worst[1]} max={worst[0]:.2f}mm over_gate={worst[2]}")
-        # 逐边跨帧最坏增量汇总（真值主判据，docs/123）：不导出全数组（几万边会爆 JSON）
-        worst_val = float(worst_edge_delta.max())
-        n_over = int((worst_edge_delta > gate).sum())
-        n_edges = int(worst_edge_delta.size)
-        print(f"    逐边跨帧最坏: max={worst_val:.2f}mm  >gate边={n_over}/{n_edges}")
-        edge_summary.append(dict(action=act.name, worst_edge_mm=round(worst_val, 2),
-                                 edges_over_gate=n_over, edges_total=n_edges))
-    # 复位静音，别把 NLA 状态写脏
-    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-        t.mute = False
+    for plan in plans:
+        act = plan["action"]
+        if plan["ambiguous"]:
+            print(f"  AMBIGUOUS {act.name:<18} NLA 引用 {len(plan['refs'])} 条 tracks={plan['tracks']} → 选 {plan['track']}")
+        with action_evaluation_context(arm, plan) as ctx:
+            bound = ctx.bound
+            if bound["skip"]:
+                print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
+                continue
+            frame_seq = list(iter_plan_frames(plan, step))
+            if not frame_seq:
+                print(f"  SKIP {act.name:<18} 没有落在采样窗内的帧")
+                continue
+            f0, f1 = frame_seq[0]["scene_frame"], frame_seq[-1]["scene_frame"]
+            worst = (0.0, None, 0)
+            # 逐边跨帧最坏增量（真值主判据）：每条边在整段动作里的最坏拉伸/压缩
+            worst_edge_delta = np.zeros(sum(len(p["rest"]) for p in parts), dtype=np.float64)
+            edge_offset = 0
+            edge_slices = []
+            for p in parts:
+                edge_slices.append(slice(edge_offset, edge_offset + len(p["rest"])))
+                edge_offset += len(p["rest"])
+            for fr in frame_seq:
+                f = fr["scene_frame"]
+                ctx.set_frame(f)
+                dg = bpy.context.evaluated_depsgraph_get()
+                mx, over = 0.0, 0
+                for i, p in enumerate(parts):
+                    ev = p["ob"].evaluated_get(dg).data
+                    pos = np.empty(len(ev.vertices) * 3)
+                    ev.vertices.foreach_get("co", pos)
+                    pos = xform(p["ob"].matrix_world, pos.reshape(-1, 3))
+                    ln = edge_lengths(pos, p["ed"])
+                    # 绝对增量与 max/over 由共享度量层给出（口径单源 rigcheck_util.edge_delta_mm）。
+                    metric = measure_edge_deform(p["rest"], ln, gate)
+                    delta = metric["delta"]
+                    mx = max(mx, metric["max_mm"])
+                    over += metric["over_count"]
+                    sl = edge_slices[i]
+                    np.maximum(worst_edge_delta[sl], delta, out=worst_edge_delta[sl])
+                if mx > worst[0]:
+                    worst = (mx, f, over)
+                rec = dict(action=act.name, frame=f, max_mm=round(mx, 2), over=over)
+                if fr["action_frame"] != f:
+                    rec["action_frame"] = fr["action_frame"]
+                    rec["sampling_domain"] = fr["domain"]
+                res.append(rec)
+            print(f"  ACTION {act.name:<18} frames={f0}..{f1} step={step}  "
+                  f"worst=frame{worst[1]} max={worst[0]:.2f}mm over_gate={worst[2]}")
+            # 逐边跨帧最坏增量汇总（真值主判据，docs/123）：不导出全数组（几万边会爆 JSON）
+            worst_val = float(worst_edge_delta.max())
+            n_over = int((worst_edge_delta > gate).sum())
+            n_edges = int(worst_edge_delta.size)
+            print(f"    逐边跨帧最坏: max={worst_val:.2f}mm  >gate边={n_over}/{n_edges}")
+            edge_summary.append(dict(action=act.name, worst_edge_mm=round(worst_val, 2),
+                                     edges_over_gate=n_over, edges_total=n_edges))
 
     rep = dict(generated=datetime.now().isoformat(timespec="seconds"), blend=bpy.data.filepath,
                armature=arm.name, meshes=[p["ob"].name for p in parts],

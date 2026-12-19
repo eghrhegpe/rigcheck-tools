@@ -63,6 +63,36 @@ def features_for(m, H, bones):
     }
 
 
+def features_map(meshes, bones):
+    """mesh 列表 → {件名: 特征}（H 取全体高度，与 part_features.main 同口径）。"""
+    allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+    H = (max(allz) - min(allz)) if allz else 1.0
+    out = {}
+    for m in meshes:
+        f = features_for(m, H, bones)
+        if f:
+            out[m.name] = f
+    return out
+
+
+def role_classes(meshes, bones):
+    """按几何 role 给出闸门用的形变桶。
+
+    返回 (类映射, 差异清单, role 映射)：
+      类映射   {件名: skin/hair/cloth/control}（按 role 判，判不出回落按名）
+      差异清单 与「按件名分类」口径不同的件（core.partclass.diff 的几何版）
+      role 映射 {件名: propose() 结果}
+    """
+    from part import part_roles as pr
+
+    feats = features_map(meshes, bones)
+    roles = {n: pr.propose(f) for n, f in feats.items()}
+    names = list(feats)
+    cls = pr.classify_parts(names, roles, use_roles=True)
+    diff = pr.classify_diff(names, roles)
+    return cls, diff, roles
+
+
 def main(argv=None) -> int:
     """只在 `blender -b x.blend -P part_features.py -- --json out.json` 下跑。
 

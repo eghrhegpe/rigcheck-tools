@@ -182,7 +182,7 @@ def test_semantic_cli_uses_parsed_kv_not_sys_argv():
     assert 'if "--semantic" in sys.argv' not in src
 
 
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

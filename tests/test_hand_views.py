@@ -86,7 +86,7 @@ def t_counts_empty_region():
     """某个指尖拿不到顶点时要出 0，不能少一格导致后面的区号串位。"""
     own = np.array([0, 0, 2, 2])
     assert hv.counts_from_partition(own, np.array([True] * 4), [0, 1, 2]) == [2, 0, 2]
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 import riglib
-import slots
+from infrastructure.registry import slots
 ensure_utf8_stdio()
 
 HERE = Path(__file__).resolve().parents[2]

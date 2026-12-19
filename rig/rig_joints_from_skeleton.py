@@ -26,7 +26,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
-import limits as LIM
+from infrastructure.registry import limits as LIM
 from proc_io import write_json  # noqa: E402
 
 

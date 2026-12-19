@@ -37,7 +37,8 @@ import { poseOrder, poseRowView, poseMatches } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
-import { buildHighlightPoints, traceHtml, hlStyle } from './js/finding_highlight.js';
+import { buildHighlightPoints, buildHighlightFaces, traceHtml, hlStyle, hasVertexLoc, hasFaceLoc,
+  facesFromWhere, g1EvidenceFinding } from './js/finding_highlight.js';
 import { statsEmpty } from './js/empty_stats.js';
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 import { createDefectTabs } from './js/defect_tabs.js';
@@ -307,6 +308,50 @@ function applyVariantTabGate(nVariants, genName) {
   }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
+async function loadG1EvidenceCard(obj, dir, expectedSha, modelD, isCurrent) {
+  const slot = $('v3dG1Evidence');
+  if (!slot) return;
+  slot.hidden = true;
+  slot.textContent = '';
+  try {
+    const r = await fetchJson(
+      `/api/g1-evidence?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`,
+      { timeout: 12000 });
+    if (D !== modelD || !isCurrent()) return;
+    // obj_three 的 n_tris 是 flat 索引数组长度（真实面数 × 3）；G1 face 号对应
+    // self_intersect 三角化后的三角形序号，必须从舞台将索引的实际三角形表算面数。
+    const triFlat = Array.isArray(D.triangles) ? D.triangles.flat() : [];
+    const nTris = triFlat.length ? triFlat.length / 3 : Number.NaN;
+    const g = g1EvidenceFinding(r, nTris, expectedSha);
+    D.g1_evidence = {
+      ...r,
+      usable: g.ok,
+      local_reason: g.ok ? '' : g.reason,
+    };
+    D.g1_finding = g.ok ? g.finding : null;
+    if (!g.ok) {
+      if (r && (r.ok === true || r.verdict === 'REJECT')) {
+        slot.hidden = false;
+        slot.textContent = `G1 证据不可用于本版：${g.reason}`;
+      }
+      return;
+    }
+    const ev = g.finding.evidence;
+    const first = ev[0] || {};
+    const depth = Number.isFinite(first.pen_mm) ? first.pen_mm
+      : (Number.isFinite(first.depth_mm) ? first.depth_mm : null);
+    slot.hidden = false;
+    slot.innerHTML = `<span>G1 自相交 · ${esc(r.level || '记录')}</span> `
+      + `<button type="button" class="sum-link" data-testid="vw-g1-evidence" `
+      + `title="按 G1 evidence 的真实面号定位；同源 SHA 与面数已对拍">定位 ${g.finding.where.faces.length} 个涉及面</button>`
+      + `<span> · 证据 ${ev.length} 条${depth == null ? '' : ` · 最深 ${esc(depth)} mm`}</span>`;
+    const btn = slot.querySelector('[data-testid="vw-g1-evidence"]');
+    if (btn) btn.onclick = () => toggleFindingHighlight(g.finding);
+  } catch (_) {
+    // 辅助定位端点失败不挡模型显示；保持隐藏，不把未知当 SAFE。
+  }
+}
+
 async function openVariant3D(obj, dir) {
   if (!obj || !dir) return;
   const seq = ++_previewSeq;
@@ -354,7 +399,8 @@ async function openVariant3D(obj, dir) {
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
     <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>
-    ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
+    ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}
+    <div id="v3dG1Evidence" data-testid="vw-g1-evidence-box" class="dlvl-note" hidden></div>`;
   $('vSumSus').onclick = () => setVariantTab('parts');
   const semEl = $('vSumSem');
   if (semEl) {
@@ -367,6 +413,7 @@ async function openVariant3D(obj, dir) {
   setVariantView('front');     // 载入即按朝向判据摆正面相机（D.facing 随 obj_three 读数来；Tripo 实测面朝 ±X，不摆=默认 +Z 斜着看）
   _vPicked = null;             // 换版后旧选中件失效
   renderVariantGuide();        // 指导栏按当前模式重算
+  loadG1EvidenceCard(obj, dir, vv.src_sha || '', D, isCurrent);
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
   requestAnimationFrame(resize);
   // 深链直达 vtab=3d 时，首帧 resize 可能早于 v3d-open 布局生效（canvas 停在 300×150 → 空白舞台）。
@@ -1576,7 +1623,8 @@ let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, su
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
-let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding → 顶点高亮叠加层（独立 Points，不碰原网格）
+let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding → 顶点/面高亮叠加层（独立对象，不碰原网格）
+let triIdx = null;   // 舞台三角形索引表（D.triangles.flat() 同引用），面定位高亮用
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
 const gateAsset = () => curAsset || _urlAsset;
@@ -2686,12 +2734,14 @@ async function loadMappingGate() {
   if (key === _vcorrKey) return;      // 同一份读数不重复打端点（服务端另有 mtime 缓存）
   _vcorrKey = key;
   if ('vertex_mapping_safe' in D) delete D.vertex_mapping_safe;
+  if ('face_mapping_safe' in D) delete D.face_mapping_safe;
   try {
     const r = await fetch(`/api/vcorr?path=${encodeURIComponent(glb)}&data=${encodeURIComponent(DATA)}`)
       .then(x => x.json());
     if (seq !== _vcorrSeq) return;
     D.vcorr = r;
     D.vertex_mapping_safe = r.verdict === 'SAFE' ? true : (r.verdict === 'REJECT' ? false : undefined);
+    D.face_mapping_safe = r.face_mapping_safe === true ? true : (r.face_mapping_safe === false ? false : undefined);
     // HUD 正开着：换判据重画一次（点云不动，只更新胶囊与追溯块）
     const t = $('hlTrace');
     if (hlLast && t && !t.hidden) {
@@ -2700,12 +2750,11 @@ async function loadMappingGate() {
     }
     console.log('[viewer] vcorr', r.verdict, r.vertex_mapping_safe, r.reason || '');
   } catch (e) {
-    if (seq === _vcorrSeq) delete D.vertex_mapping_safe;
+    if (seq === _vcorrSeq) { delete D.vertex_mapping_safe; delete D.face_mapping_safe; }
   }
 }
 
-/* finding 高亮：只读 where.verts/rows（GLB 全局索引），独立 Points 叠加层，不动原网格；
-   越界或对拍 REJECT 拒涂，原因写进追溯块。 */
+/* finding 高亮：只读 where.verts/rows 或 where.faces/evidence；独立叠加层，不动原网格。 */
 function clearFindingHighlight() {
   if (hlPts) { scene.remove(hlPts); disposeObj(hlPts); hlPts = null; }
   hlKey = '';
@@ -2725,25 +2774,47 @@ function detachPoseBar() {
   const vp = $('viewport'); if (vp) vp.appendChild(pb);
 }
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && hlPts) { clearFindingHighlight(); }
+  if (e.key === 'Escape' && (hlPts || hlKey)) { clearFindingHighlight(); }
 });
 
 function toggleFindingHighlight(f) {
   if (!f) return;
   hlLast = f;
-  const key = (f.code || '') + '|' + (f.msg || '');
+  const box = (f.where || {});
+  const locKey = hasFaceLoc(box) ? '|f:' + facesFromWhere(box).join(',') : '';
+  const key = (f.code || '') + '|' + (f.msg || '') + locKey;
   if (hlKey === key) { clearFindingHighlight(); return; }
   clearFindingHighlight();
   const t = $('hlTrace');
-  const box = (f.where || {});
+  const isG1 = !!(D.g1_finding && f === D.g1_finding);
   const mapSafe = (typeof D.vertex_mapping_safe === 'boolean') ? D.vertex_mapping_safe : undefined;
-  const r = buildHighlightPoints(pos, D.n_verts, box.verts || box.rows, mapSafe);
+  const faceSafe = isG1
+    ? (D.g1_evidence?.face_mapping_safe === true && D.g1_evidence?.verdict === 'SAFE')
+    : ((typeof D.face_mapping_safe === 'boolean') ? D.face_mapping_safe : undefined);
+  // joint/bones 定位没有空间可涂：不建叠加层、不弹「未启用高亮」，HUD 照常出追溯卡。
+  let r, isFaces = false;
+  if (hasFaceLoc(box)) {
+    isFaces = true;
+    r = buildHighlightFaces(pos, triIdx, facesFromWhere(box), faceSafe);
+  } else if (hasVertexLoc(box)) {
+    r = buildHighlightPoints(pos, D.n_verts, box.verts || box.rows, mapSafe);
+  } else {
+    r = { ok: false, skipped: true, reason: '该判词是 ' + (Array.isArray(box.bones) ? '骨骼' : '索引') + '定位，无可涂空间' };
+  }
   const st = hlStyle(f.code);
+  const traceMeta = {
+    mappingSafe: mapSafe,
+    faceMappingSafe: faceSafe,
+    source: isG1 ? 'asset.json.checks.g1gate' : 'asset.json',
+    sourceLabel: isG1 ? 'g1gate evidence' : 'glb_gate_brief',
+    evidence: isG1 ? f.evidence : undefined,
+  };
   const paint = () => {
     if (!t) return;
     t.style.setProperty('--hud-accent', '#' + st.hex.toString(16).padStart(6, '0'));
-    t.innerHTML = traceHtml(f, { mappingSafe: mapSafe });
-    if (!r.ok) t.insertAdjacentHTML('afterbegin', `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`);
+    t.innerHTML = traceHtml(f, traceMeta);
+    // skipped=本来就没有空间定位（joint/bones），不是失败，不用红色告警条。
+    if (!r.ok && !r.skipped) t.insertAdjacentHTML('afterbegin', `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`);
     const btn = t.querySelector('.hud-close');
     if (btn) btn.onclick = () => clearFindingHighlight();
     attachPoseBar();
@@ -2751,9 +2822,13 @@ function toggleFindingHighlight(f) {
   };
   if (!r.ok) { paint(); return; }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(r.points, 3));
-  hlPts = new THREE.Points(g, new THREE.PointsMaterial({
-    color: st.hex, size: 7, sizeAttenuation: false, transparent: true, opacity: .95 }));
+  g.setAttribute('position', new THREE.BufferAttribute(r.positions || r.points, 3));
+  hlPts = isFaces
+    ? new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color: st.hex, side: THREE.DoubleSide, transparent: true, opacity: .55,
+        depthTest: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+    : new THREE.Points(g, new THREE.PointsMaterial({
+        color: st.hex, size: 7, sizeAttenuation: false, transparent: true, opacity: .95 }));
   hlPts.renderOrder = 3;
   scene.add(hlPts);
   hlKey = key;
@@ -3302,6 +3377,10 @@ async function switchData(url, opts = {}) {
 // 旧请求晚到就丢弃，避免把 A 的数据画到 B 上。
   if (seq !== _switchSeq || !ok) return false;
   DATA = next;
+  // 新载荷到达后先撤掉上一份载荷的 G1 证据。异步证据请求仍由 modelD/代次校验
+  // 防旧响应；这里同步清空可避免新 D 首屏短暂显示旧来源状态。
+  delete D.g1_evidence;
+  delete D.g1_finding;
   vlog('switchData.load ' + (next.split('/').pop() || next), !D.load_error, D.load_error);
   recomputeGate();
   applyData();
@@ -3394,6 +3473,7 @@ function applyData() {
   }
   if (!D.positions || !D.positions.length) {
     pos = new Float32Array(0); linePosArr = null; posAttr = null; geo = null; heatAttr = null; posedAttr = null;
+    triIdx = null;   // 无网格快照：面定位高亮一并失效，不留旧索引
     allRecords = []; current = []; seamWorst = '—'; seamFull = false; seamWorstNote = '';
     $('list').innerHTML = '';
     $('edgeTable').textContent = '无超线边读数（本读数没有网格快照）。';
@@ -3413,7 +3493,8 @@ function applyData() {
   posAttr = new THREE.BufferAttribute(pos, 3);
   geo = new THREE.BufferGeometry();
   geo.setAttribute('position', posAttr);
-  geo.setIndex(D.triangles.flat());
+  triIdx = (Array.isArray(D.triangles) && D.triangles.length) ? D.triangles.flat() : null;
+  geo.setIndex(triIdx || []);
   geo.computeVertexNormals();
   geo.computeBoundingBox();
   center = geo.boundingBox.getCenter(new THREE.Vector3());
@@ -3867,6 +3948,14 @@ function snapshot() {
       glb_gate: curAsset.glb_gate_brief ? { verdict: curAsset.glb_gate_brief.verdict,
         findings: (curAsset.glb_gate_brief.findings || []).map(f => ({ level: f.level, code: f.code })) } : null,
     } : null,
+    g1_evidence: D.g1_evidence ? {
+      verdict: D.g1_evidence.verdict,
+      usable: !!D.g1_finding,
+      src_sha: D.g1_evidence.src_sha || null,
+      face_count: D.g1_evidence.face_count ?? null,
+      faces: D.g1_finding ? D.g1_finding.where.faces : [],
+      reason: D.g1_evidence.local_reason || D.g1_evidence.reason || '',
+    } : null,
     seam_truth: {
       full: seamFull,
       worst_mm: D.seam_worst_mm != null ? D.seam_worst_mm : null,
@@ -3934,6 +4023,13 @@ window.__V = {
   },
   clearHighlight: () => { clearFindingHighlight(); return { hidden: !!$('hlTrace')?.hidden }; },
   vcorr: () => ({ glb: D && D.glb, vms: D && D.vertex_mapping_safe, verdict: D && D.vcorr && D.vcorr.verdict, reason: D && D.vcorr && D.vcorr.reason, key: _vcorrKey }),
+  g1Evidence: () => (D.g1_evidence ? {
+    verdict: D.g1_evidence.verdict, usable: !!D.g1_finding,
+    src_sha: D.g1_evidence.src_sha || null,
+    face_count: D.g1_evidence.face_count ?? null,
+    faces: D.g1_finding ? D.g1_finding.where.faces : [],
+    reason: D.g1_evidence.local_reason || D.g1_evidence.reason || '',
+  } : null),
 };
 
 /* 首屏：数据到了再建数据层，之后换读数走 switchData。 */

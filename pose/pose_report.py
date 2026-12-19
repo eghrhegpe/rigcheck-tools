@@ -17,58 +17,67 @@ import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from PIL import Image
 
-d = sys.argv[1]
-rows = read_jsonl(os.path.join(d, "poses.jsonl"))
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print("USAGE: pose_report.py <posesdir>")
+        return 2
+    d = argv[0]
+    rows = read_jsonl(os.path.join(d, "poses.jsonl"))
+
+    def load(p):
+        im = Image.open(os.path.join(d, p)).convert("L")
+        return np.asarray(im, dtype=np.float32) / 255.0
+
+    rest = None
+    checks = []
+    for r in rows:
+        imgs = r.get("imgs") or []
+        for p in imgs:
+            a = load(p)
+            bg = np.median(a[:8, :8])
+            fg = np.abs(a - bg) > 0.06
+            frac = float(fg.mean())
+            std = float(a[fg].std()) if fg.any() else 0.0
+            ok_blank = 1.0 <= frac * 100 <= 60
+            ok_solid = std > 0.02
+            diff = None
+            if r["pose"] == "rest":
+                rest = a
+            elif rest is not None and a.shape == rest.shape:
+                diff = float((np.abs(a - rest) > 0.06).mean() * 100)
+            checks.append(dict(pose=r["pose"], img=p, fg_pct=round(frac * 100, 1),
+                               std=round(std, 3), diff_pct=None if diff is None else round(diff, 2),
+                               ok=ok_blank and ok_solid and
+                               (diff is None or diff > (0.15 if "_side" in p else 1.0))))
+
+    bad = [c for c in checks if not c["ok"]]
+    print("REPORT images=%d ok=%d bad=%d" % (len(checks), len(checks) - len(bad), len(bad)))
+    for c in checks:
+        print("REPORT %-22s fg=%5.1f%% std=%.3f diff=%s %s" % (
+            os.path.basename(c["img"]), c["fg_pct"], c["std"],
+            "-" if c["diff_pct"] is None else "%.2f%%" % c["diff_pct"],
+            "OK" if c["ok"] else "FAIL"))
+    for c in bad:
+        print("REPORT BAD %s" % c)
+
+    # 总览：front 视图一列，side 视图一列
+    poses = [r["pose"] for r in rows]
+    fig_w, fig_h = 300, 220
+    sheet = Image.new("RGB", (fig_w * len(poses), fig_h * 2), "white")
+    for j, r in enumerate(rows):
+        for k, key in enumerate(("front", "side")):
+            p = os.path.join(d, "pose_%s_%s.png" % (r["pose"], key))
+            if os.path.exists(p):
+                im = Image.open(p).convert("RGB").resize((fig_w, fig_h))
+                sheet.paste(im, (j * fig_w, k * fig_h))
+    out = os.path.join(d, "pose_sheet.png")
+    sheet.save(out)
+    print("REPORT sheet " + out)
+    write_json(os.path.join(d, 'pose_checks.json'), checks, indent=1)
 
 
-def load(p):
-    im = Image.open(os.path.join(d, p)).convert("L")
-    return np.asarray(im, dtype=np.float32) / 255.0
+if __name__ == "__main__":
+    raise SystemExit(main())
 
-
-rest = None
-checks = []
-for r in rows:
-    imgs = r.get("imgs") or []
-    for p in imgs:
-        a = load(p)
-        bg = np.median(a[:8, :8])
-        fg = np.abs(a - bg) > 0.06
-        frac = float(fg.mean())
-        std = float(a[fg].std()) if fg.any() else 0.0
-        ok_blank = 1.0 <= frac * 100 <= 60
-        ok_solid = std > 0.02
-        diff = None
-        if r["pose"] == "rest":
-            rest = a
-        elif rest is not None and a.shape == rest.shape:
-            diff = float((np.abs(a - rest) > 0.06).mean() * 100)
-        checks.append(dict(pose=r["pose"], img=p, fg_pct=round(frac * 100, 1),
-                           std=round(std, 3), diff_pct=None if diff is None else round(diff, 2),
-                           ok=ok_blank and ok_solid and
-                           (diff is None or diff > (0.15 if "_side" in p else 1.0))))
-
-bad = [c for c in checks if not c["ok"]]
-print("REPORT images=%d ok=%d bad=%d" % (len(checks), len(checks) - len(bad), len(bad)))
-for c in checks:
-    print("REPORT %-22s fg=%5.1f%% std=%.3f diff=%s %s" % (
-        os.path.basename(c["img"]), c["fg_pct"], c["std"],
-        "-" if c["diff_pct"] is None else "%.2f%%" % c["diff_pct"],
-        "OK" if c["ok"] else "FAIL"))
-for c in bad:
-    print("REPORT BAD %s" % c)
-
-# 总览：front 视图一列，side 视图一列
-poses = [r["pose"] for r in rows]
-fig_w, fig_h = 300, 220
-sheet = Image.new("RGB", (fig_w * len(poses), fig_h * 2), "white")
-for j, r in enumerate(rows):
-    for k, key in enumerate(("front", "side")):
-        p = os.path.join(d, "pose_%s_%s.png" % (r["pose"], key))
-        if os.path.exists(p):
-            im = Image.open(p).convert("RGB").resize((fig_w, fig_h))
-            sheet.paste(im, (j * fig_w, k * fig_h))
-out = os.path.join(d, "pose_sheet.png")
-sheet.save(out)
-print("REPORT sheet " + out)
-write_json(os.path.join(d, 'pose_checks.json'), checks, indent=1)

@@ -3,10 +3,9 @@
     blender -b x.blend --python pose/pose_frame_worst.py -- --action Idle --frame 1 --top 6
 
 R38-F22 口径对齐（与 anim_probe / worst_edges / probe_deform 同族，此前是漏网的那支）：
-- 动作编排走 `riglib.solo_action`：NLA 动作只留所在 track、其余静音；非 NLA 动作**静音全部
-  track** 再 bind（`docs/115`：芦花 afraid_retarget 被 walk 顶成 337.70mm 假数）。旧实现只有
-  `bind_action + frame_set`，交付资产把动作挂在 NLA 轨（glTF 导出器的常规形态）时读到的是
-  **叠加姿态**，最坏边定位指错位置。
+- 动作编排走 `anim_action_eval`（build_action_plan + prepare_action）：NLA 动作只留所在 track、
+  其余静音；非 NLA 动作**静音全部 track** 再 bind（`docs/115`：芦花 afraid_retarget 被 walk 顶成
+  337.70mm 假数）。交付资产把动作挂在 NLA 轨时通过显式 NLA 计划绑定，不再读到叠加姿态。
 - 摆姿前 `clear_pose(keep_mode=True)`：四元数骨架强设欧拉会让 rotation_quaternion 通道失效。
 - 骨架/网格用 `riglib.pick_armature` + `mesh_children`（旧版 `next()` 自挑，多网格资产随机量一个）。
 - 开量前 `neutralize_double_deform`（旧版不中和，双重形变资产读数翻倍）。
@@ -23,9 +22,10 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(_
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from riglib import (clear_pose, edge_lengths, iter_fcurves, mesh_children,  # noqa: E402
-                    nla_action_map, neutralize_double_deform, pick_armature, solo_action,
-                    world_co as _world_co)
-from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm  # noqa: E402
+                    neutralize_double_deform, pick_armature, world_co as _world_co)
+from rigcheck_util import parse_kv_argv as opts, gate_mm  # noqa: E402
+from anim.anim_action_eval import (build_action_plan, measure_edge_deform,  # noqa: E402
+                              prepare_action, set_frame)
 
 
 def main(argv=None):
@@ -86,24 +86,24 @@ def main(argv=None):
     if act is None:
         print(f"ACTION_NOT_FOUND {act_name}（现有 {[a.name for a in bpy.data.actions]}）")
         return 2
-    # R38-F22：NLA 静音编排与 anim_probe 同源。旧版只 bind_action + frame_set，
-    # 交付资产的动作挂在 NLA 轨时读到的是叠加姿态（不是该动作该帧）。
-    nla_map = nla_action_map(arm)
-    in_nla, slot = solo_action(arm, act, nla_map)
-    if not in_nla and slot is None and getattr(act, "slots", None) and len(act.slots) > 1:
-        print(f"SKIP {act.name}: 动作 slot 不属于骨架 {arm.name}（多 slot 且无一匹配）")
+    # 动作编排与 anim_probe / anim_defect_export 同源：计划 → 清姿态/静音/slot → 统一切帧。
+    plan = build_action_plan(arm, [act])[0]
+    if plan["ambiguous"]:
+        print(f"AMBIGUOUS {act.name}: NLA 引用 {len(plan['refs'])} 条 → 选 {plan['track']}")
+    bound = prepare_action(arm, plan)
+    if bound["skip"]:
+        print(f"SKIP {act.name}: 动作 slot 不属于骨架 {arm.name}")
         return 2
-    bpy.context.scene.frame_set(frame)
-    bpy.context.view_layer.update()
+    set_frame(frame)
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
     pos = _world_co(ob, dg)
     ln = edge_lengths(pos, ed)
-    # R38-F15：绝对增量（拉伸与压缩都计正）。带符号口径下压缩边 delta<0，既进不了
-    # WORST_EDGES 排序也不计入 over_gate —— 压缩型撕裂整类看不见；口径单源 edge_delta_mm。
-    delta = edge_delta_mm(ln, rest_len)
+    # 绝对增量口径走共享度量层（内部 edge_delta_mm，拉伸/压缩同计正）。
+    metric = measure_edge_deform(rest_len, ln, gate)
+    delta = metric["delta"]
 
-    print(f"ACTION {act.name} frame={frame}  通道={'NLA:' + str(nla_map.get(act.name)) if in_nla else 'action'}"
+    print(f"ACTION {act.name} frame={frame}  通道={'NLA:' + str(bound['track']) if bound['in_nla'] else 'action'}"
           f"  mesh={ob.name}")
     # Blender 5.x：Action 没有 .fcurves（分层槽位动作），遍历一律走 riglib.iter_fcurves
     for fc in iter_fcurves(act):
@@ -120,7 +120,7 @@ def main(argv=None):
                   f"scale={tuple(round(x, 4) for x in pb.scale)}")
 
     order = np.argsort(-delta)[:top]
-    print(f"WORST_EDGES over_gate={int((delta > gate).sum())}  gate={gate:.1f}mm  "
+    print(f"WORST_EDGES over_gate={metric['over_count']}  gate={gate:.1f}mm  "
           f"height={height:.3f}m  排序=|Δ|（含压缩，看 len 列判方向）")
     for i in order:
         a, b = ed[i]

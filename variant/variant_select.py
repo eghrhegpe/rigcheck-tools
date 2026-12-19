@@ -135,7 +135,7 @@ def sidecar_load(base: Path, stem: str, suffix: str, src_path=None):
 
 def gate_facts(d: dict) -> dict:
     """从 g1gate JSON 取：verdict / 阻断代码 / 结构层三行的 exec / 结构签收数。"""
-    from g1gate import STRUCT_CODES          # 单源：别在选版里手抄代码表
+    from tools.gate.g1gate import STRUCT_CODES          # 单源：别在选版里手抄代码表
     checks = d.get("checks") or []
     struct = {c.get("code"): c.get("exec") for c in checks if c.get("code") in STRUCT_CODES}
     return {
@@ -597,7 +597,7 @@ def write_selection(root: Path, rec: dict, dups: set | None = None,
 
 
 def main(argv=None) -> int:
-    from status_scan import scan_tree
+    from infrastructure.registry.status_scan import scan_tree
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser()

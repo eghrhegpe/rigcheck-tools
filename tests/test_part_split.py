@@ -198,7 +198,7 @@ def test_midline_epsilon_scales_with_height():
     tiny = np.array([[-0.004, 0, 0.5], [0.004, 0, 0.5]])   # 只跨 ±4 mm
     assert p.crosses_midline(tiny, 1.0) is False            # 1 m 角色 eps=10 mm → 属噪声
     assert p.crosses_midline(tiny, 0.05) is True            # 5 cm 角色 eps=0.5 mm → 真跨线
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

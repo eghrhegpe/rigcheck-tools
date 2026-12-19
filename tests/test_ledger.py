@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import ledger  # noqa: E402
+from infrastructure.reports import ledger  # noqa: E402
 
 
 def _git(cwd, *args, env=None):

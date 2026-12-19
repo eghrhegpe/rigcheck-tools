@@ -21,7 +21,7 @@ if not (HERE / "ledger.py").is_file():      # 2026-12-11 搬进 tests/ 后要回
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import ledger  # noqa: E402
+from infrastructure.reports import ledger  # noqa: E402
 
 # 钩子会在 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE 已导出的环境里跑测试：那些变量会压过
 # `git -C <临时仓>`，把临时仓的 `commit` 打成「用外层仓的索引建树」。2026-12-11 实测：

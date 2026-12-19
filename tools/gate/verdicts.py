@@ -69,6 +69,12 @@ EXPLICIT = {
     # —— 拆件闸按用途分档（rev4）：fixed_outfit 档不要求拆件形态，绑定/形变绿即放行；
     # 与 status_scan 的 PASS_TIER_NA 同口径归 PASS（不是「拆件合格」，也不是没判）——
     "SPLIT_NA_TIER": "PASS",
+    # —— 骨链零样本（chain_gap）：适用但没筛出任何肢体长件 → 数据不够，不能并进 PASS，
+    # 与 UNVERIFIED 同归 fail-closed（脚本自身也退 2，不给 0）——
+    "NO_EVIDENCE": "ERROR",
+    # —— viewer 面映射安全位：SAFE = 口径一致可放行；REJECT = 映射不可信，必须拦 ——
+    "SAFE": "PASS",
+    "REJECT": "FAIL",
 }
 
 # 顺序有意义：先长前缀，再短前缀

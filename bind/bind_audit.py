@@ -73,6 +73,36 @@ SKIN = _pc.SKIN           # 兼容旧引用；判据见 core/partclass.py
 HAIR = _pc.HAIR
 CONTROL = _pc.CONTROL
 
+# 几何 role 口径的形变桶（`--roles` 打开后填）：件名带资产前缀或改名过时，
+# 按名分类会落进 cloth 桶、阈值更宽；按 role 判才是该件的本来桶。
+# 默认空 = 仍按名分类，读数与历史可比。
+_ROLE_CLASS = {}
+
+
+def _kind(name):
+    """件 → 形变桶（按 role 口径已开时优先，否则按名）。"""
+    if _ROLE_CLASS:
+        c = _ROLE_CLASS.get(name)
+        if c:
+            return c
+    return _pc.classify(name)
+
+
+def enable_role_classification(meshes, arm, *, tag="AUDIT"):
+    """按几何 role 重分类（开关 `--roles`），并打印与按名口径的差异清单。"""
+    from part import part_features as pf
+
+    bones = [b.name for b in arm.data.bones if b.use_deform]
+    cls, diff, roles = pf.role_classes(meshes, bones)
+    _ROLE_CLASS.clear()
+    _ROLE_CLASS.update(cls)
+    print("%s ROLECLASS 按几何 role 分类 %d 件，差异 %d 件"
+          % (tag, len(cls), len(diff)))
+    for d in diff:
+        print("%s ROLECLASS %-24s role=%-14s conf=%-4s 按名=%-6s 按role=%s"
+              % (tag, d["name"], d["role"], d["conf"], d["by_name"], d["by_role"]))
+    return diff
+
 
 def _flush(n=3):
     riglib.flush_view(n)
@@ -277,7 +307,7 @@ def audit_stretch(arm, meshes):
             L = np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
             rat = L / np.maximum(base[n], 1e-9)
             per.append((float(rat.max()), n, int((rat > rp.ACCEPT_EDGE_COUNT).sum())))
-            kind = _pc.classify(n)
+            kind = _kind(n)
             # 控点/空件不进 worst：它们本来就是零形变占位，混进 cloth 桶会把真实布料读数稀释
             # （ADR §十九：每资产 132 件 WGT-* 曾在 cloth 桶里刷出 p99.9 1.000 的假绿）。
             # 仍留在 `per` 行里，人眼要看得到它们没有形变。
@@ -527,6 +557,10 @@ def main(argv=None) -> int:
         print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
     _flush()
 
+    role_diff = []
+    if o.get("roles"):
+        role_diff = enable_role_classification(meshes, arm)
+
     _sem_opt = semantic_cli_options(o)
     if _sem_opt["requested"]:
         global CUFF_Z, CUFF_X, SEMANTIC
@@ -613,6 +647,7 @@ def main(argv=None) -> int:
            "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
            "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
            "unbound_meshes": unbound, "other_armatures": other,
+           "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff},
            "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
     if o.get("out"):
         # 非有限 float（如退化短边 L0=0 的 stretch 比值 inf）→ null：严格 JSON 落盘不许炸

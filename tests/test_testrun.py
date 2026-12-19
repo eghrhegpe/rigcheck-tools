@@ -54,6 +54,29 @@ class JudgementCounts(unittest.TestCase):
             self.assertEqual(T._judgement_counts(_mk(td, "t.py", NOTHING)), (0, 0))
 
 
+class ScriptFailureEvidence(unittest.TestCase):
+    def _run(self, body):
+        with tempfile.TemporaryDirectory() as td:
+            return T._run_script(_mk(td, "failure.py", body), timeout=10)
+
+    def test_stderr_is_not_hidden_by_stdout_summary(self):
+        result = self._run(
+            'import sys\nprint("looks fine")\n'
+            'print("real cause", file=sys.stderr)\nraise SystemExit(1)\n')
+        self.assertEqual((result["status"], result["mode"]), ("FAIL", "script"))
+        self.assertEqual(result["detail"], ["real cause", "looks fine"])
+
+    def test_stdout_only_failure_retains_its_summary(self):
+        result = self._run('print("stdout only")\nraise SystemExit(1)\n')
+        self.assertEqual(result["detail"], ["stdout only"])
+
+    def test_failure_detail_is_bounded_and_deduplicated(self):
+        result = self._run(
+            'import sys\nprint("x" * 220)\n'
+            'print("x" * 220, file=sys.stderr)\nraise SystemExit(1)\n')
+        self.assertEqual(result["detail"], ["x" * 160])
+
+
 class RunFileSemantics(unittest.TestCase):
     def _run(self, body):
         with tempfile.TemporaryDirectory() as td:

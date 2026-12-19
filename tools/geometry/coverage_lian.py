@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json, run_capture, py_argv  # noqa: E402
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 DEFAULT_BLEND = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/"
                  "LIN_rigged_spring.blend")
@@ -264,7 +264,7 @@ def collect(blend):
     import bpy
 
     bpy.ops.wm.open_mainfile(filepath=blend)
-    import facing as _facing
+    from tools.geometry import facing as _facing
     from tools.gate import axis_guard as ag
 
     arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]

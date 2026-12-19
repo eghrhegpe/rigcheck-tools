@@ -18,7 +18,7 @@ import unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import registry
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 BLENDS = [
     "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend",

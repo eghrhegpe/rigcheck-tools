@@ -21,7 +21,7 @@ for _p in (str(_ROOT), str(_HERE)):
         sys.path.insert(0, _p)
 from core.fswalk import walk_md_files  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
-from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
+from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
 ENTRY_REV = 18
 MAX_AGENTS_LINES = 70

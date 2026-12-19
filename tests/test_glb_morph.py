@@ -189,7 +189,7 @@ def t_extra_is_warn(d: Path):
     r = gm.probe_morphs(p, EXPECT)
     assert r["verdict"] == "PASS", r["findings"]
     assert any(f["code"] == "MORPH_EXTRA" and f["level"] == "WARN" for f in r["findings"])
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

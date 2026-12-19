@@ -1,7 +1,7 @@
 # AI生成
 """rigcheck_util.py — 纯 Python 侧的共用小工具（不 import bpy，任何脚本都能用）。
 
-为什么存在：`run.py` 与 `status_scan.py` 各有一份 `_pad()`，注释写着「反向 import 会成环，
+为什么存在：`run.py` 与 `infrastructure/registry/status_scan.py` 各有一份 `_pad()`，注释写着「反向 import 会成环，
 故复制」。复制就是两处会漂移的口径——抽到这里，两边 import 同一份。
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     asset_dir_candidates, ledger_path, sha256_of, file_digest, bytes_digest, text_digest,
 )
 
-import slots
+from infrastructure.registry import slots
 
 import re
 import os
@@ -471,12 +471,12 @@ RULE_SOURCES = {
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
     # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 g1gate 的 verdict 只进 stdout/--json，
     # 固化侧没人消费——绑定 U1 开绑没有机器证据「G1 出口体检已过」。
-    "g1gate": ("g1gate.py", "G1GATE_REV"),
+    "g1gate": ("tools/gate/g1gate.py", "G1GATE_REV"),
     "part_map": ("part_map.py", "PART_MAP_REV"),
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
     # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
     "budget": ("rigcheck_util.py", "BUDGET_REV"),
-    "rigfit": ("rigfit.py", "RIGFIT_REV"),
+    "rigfit": ("tools/rig/rigfit.py", "RIGFIT_REV"),
 }
 
 

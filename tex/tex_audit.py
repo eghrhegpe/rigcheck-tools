@@ -46,7 +46,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core.image_header import png_dimensions  # noqa: E402
 from proc_io import read_json  # noqa: E402
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json  # noqa: E402
 
 REV = "texaudit=3"

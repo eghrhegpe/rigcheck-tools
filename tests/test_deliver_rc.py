@@ -150,7 +150,7 @@ class Stub:
                 return _proc([], 0)
             _out_of(args).write_text(json.dumps(FRESH_BIND), encoding="utf-8")
             return _proc([], 0)
-        if script == "bind/bind_probe_deform.py":
+        if script.rsplit("/", 1)[-1] == "bind_probe_deform.py":
             if self.crash == "deform":
                 return _proc([], 2, "", "Traceback: simulated probe_deform crash")
             if self.crash == "deform_glb":
@@ -246,12 +246,13 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
 
 def new_deliver(a, stub: Stub, reps: Path, verbose=False):
     """现行 cmd_deliver：monkeypatch 外部边界后原样调用。"""
-    saved = (R.run, R.in_blender, R.find_blender, R.REPORTS)
-    R.run, R.in_blender, R.find_blender, R.REPORTS = stub.run, stub.in_blender, (lambda: "blender"), reps
+    from infrastructure.registry import run_runtime as RT
+    saved = (RT.run, RT.in_blender, RT.find_blender, RT.REPORTS)
+    RT.run, RT.in_blender, RT.find_blender, RT.REPORTS = stub.run, stub.in_blender, (lambda: "blender"), reps
     try:
         return R.cmd_deliver(a)
     finally:
-        R.run, R.in_blender, R.find_blender, R.REPORTS = saved
+        RT.run, RT.in_blender, RT.find_blender, RT.REPORTS = saved
 
 
 def _load(out: Path):

@@ -32,7 +32,7 @@ import shutil
 import sys
 from pathlib import Path
 
-import slots
+from infrastructure.registry import slots
 from core.cli import run_root_write
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 

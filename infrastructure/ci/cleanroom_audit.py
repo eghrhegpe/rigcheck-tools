@@ -183,16 +183,39 @@ def _local_names(root: Path) -> tuple[set, set, set]:
 
     分开的理由：tests 互相 `import test_xxx` 是同目录互引，不是第三方；
     但它也不需要仓库根自举。
+
+    分层布局后族件不再只在一级目录（`self_intersect.py` → `tools/geometry/`、
+    `limits.py` → `infrastructure/registry/`、`assetrules.py` → `tools/rig/`），
+    原来只扫一级的写法认不到它们，A1 闸会把自家族件当成未声明的第三方依赖。
+    这里递归下钻（跳过 SKIP_PARTS 与隐藏目录），让族件按**件名**（裸顶层名）
+    继续被认作本地件——A1 判的是 import 的顶层名，与它在树上几层无关。
     """
     mods = {p.stem for p in root.glob("*.py")}
     pkgs: set[str] = set()
-    for d in root.iterdir():
-        if not d.is_dir() or d.name in SKIP_PARTS or d.name.startswith("."):
-            continue
-        if d.name == "tests":
-            continue
+    fam_dirs = [d for d in root.iterdir()
+                if d.is_dir() and d.name not in SKIP_PARTS
+                and not d.name.startswith(".") and d.name != "tests"]
+    for d in fam_dirs:
         pkgs.add(d.name)
         mods |= {p.stem for p in d.glob("*.py")}
+    # 二级及以下：族件归位后（tools/geometry/…、infrastructure/registry/…）
+    # 裸名 import 仍指向同一个件名，按件名收进 mods。
+    # 用 git ls-files 取清单而不是 rglob——本机是 FUSE 盘，rglob 一次 10 秒级
+    # （AGENTS「机器契约与回归」）；且 git 清单天然跳过 .git/reports 等。
+    for f in _py_files(str(root)):
+        p = Path(f)
+        try:
+            rel = p.relative_to(root)
+        except ValueError:
+            continue
+        parts = rel.parts
+        if len(parts) < 2 or parts[0] == "tests":
+            continue
+        if parts[0] not in {d.name for d in fam_dirs}:
+            continue
+        if any(x in SKIP_PARTS or x.startswith(".") for x in parts):
+            continue
+        mods.add(p.stem)
     tdir = root / "tests"
     tmods = {p.stem for p in tdir.glob("*.py")} if tdir.is_dir() else set()
     return mods, pkgs, tmods

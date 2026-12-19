@@ -24,7 +24,7 @@ from pathlib import Path
 from proc_io import run_capture, git_argv  # noqa: E402
 
 HERE = Path(__file__).resolve().parents[2]
-LEDGER_FILES = ("rigcheck_tools.py", "ledger_appended.py")
+LEDGER_FILES = ("rigcheck_tools.py", "infrastructure/registry/ledger_appended.py")
 
 
 def tree_paths(root: Path = HERE) -> dict:

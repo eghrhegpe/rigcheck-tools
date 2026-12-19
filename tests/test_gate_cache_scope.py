@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import gate_cache as GC   # noqa: E402
+from infrastructure.ci import gate_cache as GC   # noqa: E402
 
 
 # 提交期跑本测试时，git 会把 GIT_DIR / GIT_INDEX_FILE 塞进环境；不清掉，

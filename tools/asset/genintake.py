@@ -26,8 +26,8 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
-from proc_io import read_json, run_capture, write_json  # noqa: E402
-from blender_path import blender_argv  # noqa: E402
+from proc_io import atomic_write_bytes, read_json, run_capture, write_json  # noqa: E402
+from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 
 import subprocess
 import riglib
@@ -45,7 +45,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
-import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
+from infrastructure.registry import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
 rigcheck_util.ensure_utf8_stdio()
 
 MESH = (".obj", ".glb")          # 下游工具链直接消费的格式
@@ -244,7 +244,7 @@ def _convert_fbx(fbx, obj, force):
     先写临时文件再比对：同内容 no-op；异内容无 --force 拒绝；失败不留半个 OBJ。
     FBX 保留原样（权威几何源），OBJ 是派生物。
     """
-    import blender_path
+    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         raise SystemExit("[genintake] FBX 入库需要 Blender（tools/part/fbx_to_obj.py 走 bpy）——"
@@ -267,7 +267,9 @@ def _convert_fbx(fbx, obj, force):
         tmp.unlink(missing_ok=True)
         raise SystemExit(f"[genintake] {obj.name} 已存在且内容不同于 FBX 转换结果——"
                          "确认用权威 FBX 覆盖请加 --force")
-    os.replace(tmp, obj)
+    # 原子落盘口径只留一份（proc_io.atomic_write_bytes），不自己 os.replace
+    atomic_write_bytes(obj, payload)
+    tmp.unlink(missing_ok=True)
     return True
 
 
@@ -401,14 +403,14 @@ def analyze_one(p):
     band = [x.get("y_band") or 0 for x in parts] or [0]
     row.update(part_top=max(band), foot_parts=sum(1 for b in band if b < 0.15),
                suspect=sum(1 for x in parts if x.get("suspect")))
-    import obj_facing
+    from tools.geometry import obj_facing
     fr = obj_facing.analyze(str(p))
     if fr.get("ok"):
         row.update(front=fr.get("front"), cand="/".join(fr.get("candidates") or []),
                    sign_conf=fr.get("sign_confidence"), height_m=fr.get("height_m"))
     else:
         row["front"] = f"判不出({fr.get('reason','?')[:40]})"
-    import rigfit
+    from tools.rig import rigfit
     _, verdict, _ = rigfit.fit(str(p))
     row["rigfit"] = verdict
     return row, pp
@@ -498,7 +500,7 @@ def run(a) -> int:
     print(f"[genintake] 溯源账（v 号来源/顺序）→ {prov_rel}")
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
-    import status_scan
+    from infrastructure.registry import status_scan
     from variant import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"

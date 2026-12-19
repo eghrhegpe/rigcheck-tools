@@ -9,6 +9,10 @@ legacy/
 incoming_*/
 reference/
 .work/
+# 动画回归金样只入库 JSON；record 的隔离工作区/派生 GLB 不入库
+baselines/**/_work/
+baselines/**/*.glb
+baselines/**/*.blend
 # 外来依赖+参考网页（three.js vendor / meshy/tripo 参考快照，按依赖不进本库）
 defect_viewer/vendor/
 defect_viewer/refs/

@@ -67,7 +67,7 @@ def test_no_shift_on_identical():
     a = _img()
     r = SS.best_shift(a, a.copy(), r=3)
     assert r["shift"] == [0, 0] and r["gate"] == "pass", r
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

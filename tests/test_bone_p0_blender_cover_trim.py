@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from blender_path import try_find  # noqa: E402
+from infrastructure.registry.blender_path import try_find  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BONE = ROOT / "bone"

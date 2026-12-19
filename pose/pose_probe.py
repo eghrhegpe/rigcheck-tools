@@ -23,18 +23,6 @@ from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法�
 from mathutils import Vector, Matrix
 from rig.rig_name_map import SLOTS, REQUIRED, map_names
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-ap = argparse.ArgumentParser()
-ap.add_argument("--glb", required=True)
-ap.add_argument("--slots", default="leftUpperLeg,leftUpperArm,hips,spine,head")
-ap.add_argument("--angle", type=float, default=60.0)
-ap.add_argument("--axis", default="x")
-ap.add_argument("--render", default="")
-ap.add_argument("--views", default="front,side")
-ap.add_argument("--json", default="")
-a = ap.parse_args(argv)
-ANG = math.radians(a.angle)
-
 # 每槽的"下游探针骨"：转这根之后应该跟着走的子骨槽位
 FOLLOW = {"leftUpperLeg": ["leftLowerLeg", "leftFoot"],
           "leftLowerArm": ["leftHand"],
@@ -44,15 +32,33 @@ FOLLOW = {"leftUpperLeg": ["leftLowerLeg", "leftFoot"],
           "head": []}
 SIDE = {"leftUpperLeg": "leftFoot", "leftArm": "leftHand"}
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=a.glb)
-arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
-meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-assert arm, "no armature"
-names = [b.name for b in arm.data.bones]
-m = map_names(names)
-if arm.animation_data:
-    arm.animation_data_clear()
+
+def init_scene(argv=None):
+    """解析参数并导入 GLB、初始化 arm/meshes/names/m；供 CLI 与外部显式调用。"""
+    global a, ANG, arm, meshes, names, m
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = list(argv)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--glb", required=True)
+    ap.add_argument("--slots", default="leftUpperLeg,leftUpperArm,hips,spine,head")
+    ap.add_argument("--angle", type=float, default=60.0)
+    ap.add_argument("--axis", default="x")
+    ap.add_argument("--render", default="")
+    ap.add_argument("--views", default="front,side")
+    ap.add_argument("--json", default="")
+    a = ap.parse_args(argv)
+    ANG = math.radians(a.angle)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=a.glb)
+    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    assert arm, "no armature"
+    names = [b.name for b in arm.data.bones]
+    m = map_names(names)
+    if arm.animation_data:
+        arm.animation_data_clear()
+
 
 # 权重顶点数（该骨顶点组有多少顶点带非零权重）
 def vg_count(bn):
@@ -131,74 +137,84 @@ def setup_render(outdir, tag):
         shots.append(sc.render.filepath)
     return shots
 
-out = {"glb": a.glb, "armature": arm.name, "bones": len(names),
-       "covered": {k: m.get(k) for k in REQUIRED + list(SLOTS.keys()) if m.get(k)},
-       "missing_required": [k for k in REQUIRED if k not in m],
-       "slots": []}
 
-for slot in [s.strip() for s in a.slots.split(",") if s.strip()]:
-    bn = m.get(slot)
-    rec = {"slot": slot, "bone": bn}
-    if not bn:
-        rec["verdict"] = "NOT_FOUND"; out["slots"].append(rec)
-        print("POSE NOT_FOUND %s" % slot, file=sys.stderr); continue
-    rec["weight_verts"] = vg_count(bn)
-    for pb in arm.pose.bones:
-        pb.rotation_mode = "XYZ"
-        pb.matrix_basis = Matrix()          # 硬复位：位置/旋转/缩放全清
-    bpy.context.view_layer.update()
-    probes = [slot] + FOLLOW.get(slot, [])
-    rest = {}
-    for p in probes:
-        b = m.get(p)
-        pv = wpos(b) if b else None
-        rest[p] = [round(x * 1000, 2) for x in pv] if pv else None
-    p0 = sample_pts()
-    if a.render:
-        os.makedirs(a.render, exist_ok=True)
-        rest_shots = setup_render(a.render, "%s_%s_rest" % (os.path.basename(a.glb)[:10], slot))
-    # 只转这一根；rotation_mode 与轴向对齐 Blender 惯例
-    pb = arm.pose.bones[bn]
-    setattr(pb.rotation_euler, a.axis, ANG)
-    bpy.context.view_layer.update()
-    after = {}
-    for p in probes:
-        b = m.get(p)
-        pv = wpos(b) if b else None
-        after[p] = [round(x * 1000, 2) for x in pv] if pv else None
-    dlt = {}
-    for p in probes:
-        if rest[p] and after[p]:
-            dlt[p] = round(math.dist(rest[p], after[p]), 2)
-    p1 = sample_pts()
-    dvs = [math.dist(p0[i], p1[i]) * 1000 for i in range(min(len(p0), len(p1)))]
-    rec["delta_mm"] = dlt
-    rec["skin_avg_mm"] = round(sum(dvs) / len(dvs), 2) if dvs else None
-    rec["skin_max_mm"] = round(max(dvs), 2) if dvs else None
-    rec["skin_moved_pct"] = round(100.0 * sum(1 for d in dvs if d > 2.0) / len(dvs), 1) if dvs else None
-    rec["self_delta"] = dlt.get(slot)
-    rec["mesh_bb_move_mm"] = None
-    fol = [p for p in FOLLOW.get(slot, []) if p in dlt]
-    moved = [p for p in probes if dlt.get(p, 0) > 5.0]
-    if slot == "hips" and "leftFoot" in dlt and dlt["leftFoot"] < 5.0:
-        rec["verdict"] = "ROOT_NO_LEG"      # 骨层级扁平：根/脊柱不带动腿
-    elif (rec.get("skin_avg_mm") or 0) < 2.0:
-        rec["verdict"] = "NO_WEIGHT"
-    elif (rec["self_delta"] or 0) > 5 and fol and not any(dlt.get(p, 0) > 5 for p in fol):
-        rec["verdict"] = "NO_FOLLOW"
-    elif (rec["self_delta"] or 0) > 5:
-        rec["verdict"] = "PASS"
-    else:
-        rec["verdict"] = "NO_MOVE"
-    rec["moved_probes"] = moved
-    if a.render:
-        rec["shots_rest"] = rest_shots
-        rec["shots"] = setup_render(a.render, "%s_%s_pose" % (os.path.basename(a.glb)[:10], slot))
-    out["slots"].append(rec)
-    print("POSE %s %s bone=%s self=%.1fmm follow=%s skin_avg=%.1f max=%.1f moved=%.1f%% verts=%d"
-          % (rec["verdict"], slot, bn, rec["self_delta"] or -1, dlt,
-             rec.get("skin_avg_mm") or -1, rec.get("skin_max_mm") or -1,
-             rec.get("skin_moved_pct") or -1, rec["weight_verts"]), file=sys.stderr)
 
-if a.json:
-    write_json(a.json, out, indent=1)
+def main(argv=None):
+    init_scene(argv)
+
+    out = {"glb": a.glb, "armature": arm.name, "bones": len(names),
+           "covered": {k: m.get(k) for k in REQUIRED + list(SLOTS.keys()) if m.get(k)},
+           "missing_required": [k for k in REQUIRED if k not in m],
+           "slots": []}
+
+    for slot in [s.strip() for s in a.slots.split(",") if s.strip()]:
+        bn = m.get(slot)
+        rec = {"slot": slot, "bone": bn}
+        if not bn:
+            rec["verdict"] = "NOT_FOUND"; out["slots"].append(rec)
+            print("POSE NOT_FOUND %s" % slot, file=sys.stderr); continue
+        rec["weight_verts"] = vg_count(bn)
+        for pb in arm.pose.bones:
+            pb.rotation_mode = "XYZ"
+            pb.matrix_basis = Matrix()          # 硬复位：位置/旋转/缩放全清
+        bpy.context.view_layer.update()
+        probes = [slot] + FOLLOW.get(slot, [])
+        rest = {}
+        for p in probes:
+            b = m.get(p)
+            pv = wpos(b) if b else None
+            rest[p] = [round(x * 1000, 2) for x in pv] if pv else None
+        p0 = sample_pts()
+        if a.render:
+            os.makedirs(a.render, exist_ok=True)
+            rest_shots = setup_render(a.render, "%s_%s_rest" % (os.path.basename(a.glb)[:10], slot))
+        # 只转这一根；rotation_mode 与轴向对齐 Blender 惯例
+        pb = arm.pose.bones[bn]
+        setattr(pb.rotation_euler, a.axis, ANG)
+        bpy.context.view_layer.update()
+        after = {}
+        for p in probes:
+            b = m.get(p)
+            pv = wpos(b) if b else None
+            after[p] = [round(x * 1000, 2) for x in pv] if pv else None
+        dlt = {}
+        for p in probes:
+            if rest[p] and after[p]:
+                dlt[p] = round(math.dist(rest[p], after[p]), 2)
+        p1 = sample_pts()
+        dvs = [math.dist(p0[i], p1[i]) * 1000 for i in range(min(len(p0), len(p1)))]
+        rec["delta_mm"] = dlt
+        rec["skin_avg_mm"] = round(sum(dvs) / len(dvs), 2) if dvs else None
+        rec["skin_max_mm"] = round(max(dvs), 2) if dvs else None
+        rec["skin_moved_pct"] = round(100.0 * sum(1 for d in dvs if d > 2.0) / len(dvs), 1) if dvs else None
+        rec["self_delta"] = dlt.get(slot)
+        rec["mesh_bb_move_mm"] = None
+        fol = [p for p in FOLLOW.get(slot, []) if p in dlt]
+        moved = [p for p in probes if dlt.get(p, 0) > 5.0]
+        if slot == "hips" and "leftFoot" in dlt and dlt["leftFoot"] < 5.0:
+            rec["verdict"] = "ROOT_NO_LEG"      # 骨层级扁平：根/脊柱不带动腿
+        elif (rec.get("skin_avg_mm") or 0) < 2.0:
+            rec["verdict"] = "NO_WEIGHT"
+        elif (rec["self_delta"] or 0) > 5 and fol and not any(dlt.get(p, 0) > 5 for p in fol):
+            rec["verdict"] = "NO_FOLLOW"
+        elif (rec["self_delta"] or 0) > 5:
+            rec["verdict"] = "PASS"
+        else:
+            rec["verdict"] = "NO_MOVE"
+        rec["moved_probes"] = moved
+        if a.render:
+            rec["shots_rest"] = rest_shots
+            rec["shots"] = setup_render(a.render, "%s_%s_pose" % (os.path.basename(a.glb)[:10], slot))
+        out["slots"].append(rec)
+        print("POSE %s %s bone=%s self=%.1fmm follow=%s skin_avg=%.1f max=%.1f moved=%.1f%% verts=%d"
+              % (rec["verdict"], slot, bn, rec["self_delta"] or -1, dlt,
+                 rec.get("skin_avg_mm") or -1, rec.get("skin_max_mm") or -1,
+                 rec.get("skin_moved_pct") or -1, rec["weight_verts"]), file=sys.stderr)
+
+    if a.json:
+        write_json(a.json, out, indent=1)
+
+
+if __name__ == "__main__":
+    main()
+

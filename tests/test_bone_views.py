@@ -94,7 +94,7 @@ def t_dist_to_seg():
     assert abs(d[0]) < 1e-9 and abs(d[1]) < 1e-9 and abs(d[2]) < 1e-9
     assert abs(d[3] - 0.2) < 1e-9, "垂距应精确"
     assert abs(d[4] - 0.5) < 1e-9, "超端点要按端点算（不是投影到延长线）"
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

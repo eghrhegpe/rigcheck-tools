@@ -44,7 +44,7 @@ def diff_mode(ra: str, rb: str) -> str:
 from uv import uv_peek  # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 from glb import glb_uv_peek          # noqa: E402  main(path, json_out=...)
 from variant import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
-from status_scan import scan_tree   # noqa: E402
+from infrastructure.registry.status_scan import scan_tree   # noqa: E402
 from rigcheck_util import (duplicate_variant_scope, pair_readout_name, repo_rel,  # noqa: E402
                            reports_root, resolve, variant_readout_stem)
 

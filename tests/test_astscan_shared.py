@@ -46,7 +46,10 @@ def test_no_stop_and_custom_walk():
     assert _pairs("x = 1\ny = 2\n") == []
     tree = ast.parse("while ok:\n    break\n    z = 1\n")
     # 自定义 walk 只要可调用即可
-    got = [(type(st).__name__, nxt.lineno) for st, nxt in unreachable_after_stop(tree, lambda t: __import__('fastast').walk(t))]
+    # 自定义 walk 用仓内 fastast（tools/animation/fastast.py）——它与 Blender 自带的
+    # 同名模块同名不同物：CI 无 Blender，旧写法在干净检出下 ModuleNotFoundError。
+    from tools.animation import fastast
+    got = [(type(st).__name__, nxt.lineno) for st, nxt in unreachable_after_stop(tree, lambda t: fastast.walk(t))]
     assert got == [("Break", 3)], got
 
 

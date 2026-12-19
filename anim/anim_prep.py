@@ -29,32 +29,37 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 
-a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-if len(a) < 2:
-    print("用法: -- <in.blend> <out.blend>", file=sys.stderr)
-    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
-SRC, OUT = a[0], a[1]
+def main():
+    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if len(a) < 2:
+        print("用法: -- <in.blend> <out.blend>", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
+    SRC, OUT = a[0], a[1]
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
+    bpy.ops.wm.open_mainfile(filepath=SRC)
 
-dropped, renamed = [], []
-# 1) 未重定向的原始动作：Armature|xxx 且不带 _retarget
-for act in list(bpy.data.actions):
-    if act.name.startswith("Armature|") and not act.name.endswith("_retarget"):
-        dropped.append(act.name)
-        bpy.data.actions.remove(act)
+    dropped, renamed = [], []
+    # 1) 未重定向的原始动作：Armature|xxx 且不带 _retarget
+    for act in list(bpy.data.actions):
+        if act.name.startswith("Armature|") and not act.name.endswith("_retarget"):
+            dropped.append(act.name)
+            bpy.data.actions.remove(act)
 
-# 2) 归一命名
-for act in list(bpy.data.actions):
-    new = act.name.split("|", 1)[-1].replace(".001_retarget", "_retarget")
-    if new != act.name:
-        old = act.name
-        act.name = new
-        renamed.append(f"{old} -> {new}")
+    # 2) 归一命名
+    for act in list(bpy.data.actions):
+        new = act.name.split("|", 1)[-1].replace(".001_retarget", "_retarget")
+        if new != act.name:
+            old = act.name
+            act.name = new
+            renamed.append(f"{old} -> {new}")
 
-print(f"DROP|{len(dropped)} 条原始动作：{dropped}")
-print(f"RENAME|{len(renamed)} 条：{renamed}")
-print("REMAIN|", [x.name for x in bpy.data.actions])
+    print(f"DROP|{len(dropped)} 条原始动作：{dropped}")
+    print(f"RENAME|{len(renamed)} 条：{renamed}")
+    print("REMAIN|", [x.name for x in bpy.data.actions])
 
-bpy.ops.wm.save_as_mainfile(filepath=OUT)
-print("DONE|", OUT)
+    bpy.ops.wm.save_as_mainfile(filepath=OUT)
+    print("DONE|", OUT)
+
+
+if __name__ == "__main__":
+    main()

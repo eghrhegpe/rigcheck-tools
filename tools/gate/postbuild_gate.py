@@ -30,7 +30,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json, run_capture  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
-import blender_path
+from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 CANON = os.path.join(HERE, "pose", "pose_canonical.py")
 DEFAULT_GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")

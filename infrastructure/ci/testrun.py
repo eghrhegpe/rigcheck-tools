@@ -107,7 +107,7 @@ def _run_via_blender(path, report, timeout):
 
     用 `--python-exit-code 1` 让脚本内异常不被 Blender 吞成 rc=0（这正是本轮补的那批）。
     """
-    import blender_path
+    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         report.append({"file": path.name, "status": "SKIP", "why": "needs bpy（本机无 blender）", "n": 0})
@@ -383,7 +383,10 @@ def run_file(path, report):
                 return "SKIP"
             report.append({"file": path.name, "status": "FAIL", "n": n, "detail": det[:5]})
             return "FAIL"
-        report.append({"file": path.name, "status": "PASS", "n": n})
+        row = {"file": path.name, "status": "PASS", "n": n}
+        if res.skipped:
+            row["unittest_skips"] = len(res.skipped)
+        report.append(row)
         return "PASS"
 
     # --- pytest 裸 assert 风格 ---
@@ -503,8 +506,10 @@ def _run_script(path, timeout):
     env = _env_missing(blob)
     if env:
         return {"file": path.name, "status": "ENV", "n": 0, "mode": "script", "why": env}
-    return {"file": path.name, "status": "FAIL", "n": 0, "mode": "script",
-            "detail": [(tail[0][:160] or (cp.stderr or "").strip().split("\n")[-1][:160])]}
+    stderr_tail = (cp.stderr or "").strip().split("\n")[-1]
+    # A success-looking stdout footer must not hide the actual failure on stderr.
+    detail = list(dict.fromkeys(line[:160] for line in (stderr_tail, tail[0]) if line))
+    return {"file": path.name, "status": "FAIL", "n": 0, "mode": "script", "detail": detail or [""]}
 
 
 def _run_isolated(path, timeout):
@@ -643,6 +648,8 @@ def main():
     ap.add_argument("--json")
     ap.add_argument("--shard", type=int, choices=(1, 2, 3),
                     help="CI：同一全量列表按预计耗时分为三份，独立工作区内串行执行")
+    ap.add_argument("--native-blender", action="store_true",
+                    help="配 --shard 时移出 Blender CLI 清单；独立任务只跑这份清单")
     ap.add_argument("--jobs", type=int, default=1,
                     help="并行子进程数。默认 1=串行。**并行会假红**：部分测试共享磁盘上的 "
                          "reports/ 与 reports/checks，同时跑会互相覆盖（实测 test_cli_json "
@@ -658,9 +665,19 @@ def main():
     a = ap.parse_args()
     _set_blender_mode(a)
     from core import ci_regression
-    if a.shard and (not a.json or a.files or a.single or a.staged or a.fast or a.quick
+    if (a.shard or a.native_blender) and (not a.json or a.files or a.single or a.staged or a.fast or a.quick
                     or a.jobs != 1 or a.budget or a.list or a.blender or a.known_fails):
-        ap.error("--shard 只接受全量串行的标准 CI 档，且必须写 --json")
+        ap.error("分片与独立 Blender CLI 都只接受标准串行档，且必须写 --json")
+
+    native_version = None
+    if a.native_blender and not a.shard:
+        from infrastructure.registry import blender_path
+        exe = blender_path.try_find()
+        version, note = blender_path._probe_version(exe) if exe else (None, "找不到 Blender 可执行文件")
+        if version is None:
+            ap.error(note)
+        native_version = ".".join(map(str, version))
+        _CHILD_ENV["RIGCHECK_BLENDER"] = exe
 
     if a.single:
         rep = _single(a.single)
@@ -688,9 +705,13 @@ def main():
             return 2
     else:
         inventory = ci_regression.discover(ROOT)
-        if a.shard:
+        if a.shard or a.native_blender:
             try:
-                inventory = ci_regression.plan(ROOT, inventory)[a.shard - 1]
+                if a.native_blender:
+                    groups, native = ci_regression.lane_plan(ROOT, inventory)
+                    inventory = groups[a.shard - 1] if a.shard else native
+                else:
+                    inventory = ci_regression.plan(ROOT, inventory)[a.shard - 1]
             except (OSError, KeyError, TypeError, ValueError) as e:
                 print(f"TESTRUN 分片计划不可用：{e}", file=sys.stderr)
                 return 2
@@ -835,7 +856,14 @@ def main():
         if a.shard:
             payload.update(shard=a.shard, count=ci_regression.SHARDS, expected=inventory,
                            elapsed_s=round(time.monotonic() - started, 2))
+        if native_version:
+            payload.update(lane="native-blender", blender_version=native_version, expected=inventory)
         write_json(Path(a.json), payload, indent=1)
+        if native_version:
+            errors = ci_regression.native_errors(payload)
+            if errors:
+                print("\n".join(errors), file=sys.stderr)
+                return 1
     if tally.get("FAIL") or tally.get("ERROR") or new_notest:
         return 1
     # 「没跑成」不是通过：预算耗尽是没跑完（R19-F4 老账），

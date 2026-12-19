@@ -65,13 +65,16 @@ def bone_available(co, head, tail, a0_min=50, ratio_max=0.30):
     return dict(a0=a0, near=near, ratio=near / L, L=L, ok=ok)
 
 
-def sole_z(vs, foot_ids, sign):
-    """支撑脚掌最低点（世界坐标 z）。只取 y*sign>0 那一侧的脚区顶点。
+def sole_z(vs, foot_ids, sign, lateral=(0.0, 1.0, 0.0)):
+    """支撑脚掌最低点（世界坐标 z）。只取中心在侧向轴 sign 侧的脚区顶点。
 
     `vs` 必须是**当前帧**的世界坐标（调用方先 evald）；`sign` 来自实测侧向
-    （本件 L 在 y=+0.075，写死 L=负会量到另一只脚）。空集仍抛 ValueError，与旧实现同口径。
+    （旧资产 L 在 y=+0.075；换朝向资产由调用方传 lateral=FWD×Z）。空集仍抛 ValueError。
     """
-    return min(vs[i].z for i in foot_ids if vs[i].y * sign > 0)
+    lx, ly = float(lateral[0]), float(lateral[1])
+    lz = float(lateral[2]) if len(lateral) > 2 else 0.0
+    return min(vs[i].z for i in foot_ids
+               if (vs[i].x * lx + vs[i].y * ly + vs[i].z * lz) * sign > 0)
 
 
 def smoothstep(x):

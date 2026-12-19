@@ -24,7 +24,7 @@ from riglib import clear_pose, import_model, mesh_children, pick_armature, sampl
 from rigcheck_util import dual_worst, stretch_stats, write_json
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/rigcheck-binding/千恋万花-常陆茉子/制服/.work")  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效
 from rig.rig_names import resolver
-import limits as LIM
+from infrastructure.registry import limits as LIM
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 GLB, OUT = argv[0], argv[1]

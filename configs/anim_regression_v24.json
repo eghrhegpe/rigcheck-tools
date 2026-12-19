@@ -1,0 +1,379 @@
+{
+  "schema": 1,
+  "name": "anim_v24",
+  "description": "莲-常服-绑定基线v24 动画回归矩阵首批金样（clip_suite / anim_probe / anim_defect_export）。派生资产由 prepare 链现场生成，环境指纹锁定源资产 SHA256、Blender 版本、criteria 与采样参数。",
+  "cases": [
+    {
+      "id": "clip.walk_run_idle",
+      "tool": "clip_suite",
+      "asset": "莲-常服-绑定基线v24.blend",
+      "args": {
+        "clips": [
+          "walk",
+          "run",
+          "idle"
+        ]
+      },
+      "timeout": 300,
+      "compare": [
+        {
+          "path": "clips.walk.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.walk.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.walk.parts.clothing.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.walk.frames",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.walk.worst_edges",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.walk.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.run.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.run.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.run.parts.clothing.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.run.frames",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.run.worst_edges",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.run.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.idle.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.idle.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.idle.parts.clothing.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.idle.frames",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.idle.worst_edges",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.idle.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        }
+      ],
+      "artifacts": [
+        "report"
+      ]
+    },
+    {
+      "id": "geometry.probe.walk",
+      "tool": "anim_probe",
+      "asset": "莲-常服-绑定基线v24.blend",
+      "prepare": [
+        {
+          "tool": "ik_walk",
+          "src": "莲-常服-绑定基线v24.glb",
+          "dst": "walk_smoke.glb",
+          "outdir": "ik_out"
+        },
+        {
+          "tool": "glb_to_blend",
+          "dst": "walk_smoke.blend"
+        }
+      ],
+      "args": {
+        "step": 6
+      },
+      "timeout": 300,
+      "compare": [
+        {
+          "path": "armature",
+          "direction": "equal"
+        },
+        {
+          "path": "height_m",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "gate_mm",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "tool_rev",
+          "direction": "equal"
+        },
+        {
+          "path": "poses_run",
+          "direction": "equal"
+        },
+        {
+          "path": "frames",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "edge_summary",
+          "direction": "equal",
+          "tolerance": 0.0001
+        }
+      ],
+      "artifacts": [
+        "report"
+      ]
+    },
+    {
+      "id": "geometry.defect.walk",
+      "tool": "anim_defect_export",
+      "asset": "莲-常服-绑定基线v24.blend",
+      "prepare": [
+        {
+          "tool": "ik_walk",
+          "src": "莲-常服-绑定基线v24.glb",
+          "dst": "walk_smoke.glb",
+          "outdir": "ik_out"
+        }
+      ],
+      "args": {
+        "step": 6,
+        "actions": [
+          "walk_ik"
+        ],
+        "posed_frames": 0
+      },
+      "timeout": 300,
+      "compare": [
+        {
+          "path": "armature",
+          "direction": "equal"
+        },
+        {
+          "path": "height_m",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "gate_mm",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "defect_rev",
+          "direction": "equal"
+        },
+        {
+          "path": "action_summary",
+          "direction": "equal",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "seam_worst_mm",
+          "direction": "lower",
+          "tolerance": 0.01
+        },
+        {
+          "path": "seam_over_total",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "poses",
+          "direction": "equal",
+          "tolerance": 0.1
+        }
+      ],
+      "artifacts": [
+        "report"
+      ]
+    },
+    {
+      "id": "clip.turn_jump_stance_skirt",
+      "tool": "clip_suite",
+      "asset": "莲-常服-绑定基线v24.blend",
+      "args": {
+        "clips": [
+          "turn",
+          "jump",
+          "stance",
+          "skirt_swing"
+        ]
+      },
+      "timeout": 300,
+      "compare": [
+        {
+          "path": "clips.turn.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.turn.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.turn.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.turn.frames",
+          "direction": "equal",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.turn.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.jump.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.jump.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.jump.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.jump.frames",
+          "direction": "equal",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.jump.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.stance.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.stance.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.stance.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.stance.frames",
+          "direction": "equal",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.stance.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.skirt_swing.verdict",
+          "direction": "equal"
+        },
+        {
+          "path": "clips.skirt_swing.parts.clothing.p99",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.skirt_swing.smax",
+          "direction": "lower",
+          "tolerance": 0.0001
+        },
+        {
+          "path": "clips.skirt_swing.frames",
+          "direction": "equal",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.skirt_swing.ik_fail",
+          "direction": "lower",
+          "tolerance": 0
+        },
+        {
+          "path": "clips.stance.spread_end_mm.L",
+          "direction": "equal",
+          "tolerance": 0.2
+        },
+        {
+          "path": "clips.stance.spread_end_mm.R",
+          "direction": "equal",
+          "tolerance": 0.2
+        },
+        {
+          "path": "clips.stance.max_spread_mm.L",
+          "direction": "equal",
+          "tolerance": 0.2
+        },
+        {
+          "path": "clips.stance.max_spread_mm.R",
+          "direction": "equal",
+          "tolerance": 0.2
+        },
+        {
+          "path": "clips.skirt_swing.hem_closed_pct",
+          "direction": "equal",
+          "tolerance": 0.1
+        },
+        {
+          "path": "clips.skirt_swing.seam_max_mm",
+          "direction": "lower",
+          "tolerance": 0.01
+        }
+      ],
+      "artifacts": [
+        "report"
+      ]
+    }
+  ]
+}

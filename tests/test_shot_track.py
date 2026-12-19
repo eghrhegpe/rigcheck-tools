@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_shot_track.py — 两目录截图的配对与汇总（系统 python + PIL，不需要 Blender）"""
 import json
-from testkit import save_png as save  # noqa: E402
+from infrastructure.ci.testkit import save_png as save  # noqa: E402
 import sys
 import tempfile
 from pathlib import Path

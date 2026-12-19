@@ -36,24 +36,22 @@ from proc_io import read_json, write_json  # noqa: E402
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-import glbchunk  # noqa: E402
+from tools.glb import glbchunk  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 
 import json
 import struct
 import sys
+from core import part_vocab as _vocab  # noqa: E402  （件语义词表，纯 stdlib）
 
 ATTR = "_PART"
 SCHEMA = 1
 PART_MAP_REV = 1   # 校验判据版本（status_scan RULE_SOURCES 读它）
 
 # 机器角色名与 part_roles._ROLE_FAMILIES 保持同一集合（tests/test_part_map.py 钉住）。
-# 这里不 import part_roles：那会拉起 rig.rig_bind_semantics，校验器保持纯 stdlib。
-ALLOWED_ROLES = (
-    "skin_shell", "skin_head", "hair", "cloth_upper", "cloth_coat", "cloth_skirt",
-    "accessory_waist", "accessory_sleeve", "shoe", "skin_arm", "skin_leg",
-    "control", "unknown",
-)
+# 这里不 import part_roles：那会拉起 rig.rig_bind_semantics，校验器保持纯 stdlib；
+# 改从 core.part_vocab 取（同一张词表，纯 stdlib），免得再抄一份。
+ALLOWED_ROLES = tuple(_vocab.ROLES)
 ALLOWED_SIDES = ("L", "R", "M", "")
 ALLOWED_CONF = ("high", "mid", "low")
 

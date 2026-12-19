@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rigcheck_util import read_const, rule_rev, RULE_SOURCES  # noqa: E402
-from status_scan import scan_asset  # noqa: E402
+from infrastructure.registry.status_scan import scan_asset  # noqa: E402
 
 FAILS = []
 

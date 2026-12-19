@@ -43,7 +43,7 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402
 from riglib import (  # noqa: E402
     clear_pose, fk_mode, mesh_children, pick_armature, sample_world, setup_ortho_camera,
 )
-import facing as facing_mod  # noqa: E402
+from tools.geometry import facing as facing_mod  # noqa: E402
 from tools.geometry.limb_geom import (  # noqa: E402  纯函数唯一实现（可裸 python 单测）
     LIMB_STEMS, FOCUS, side_of, bare, split_bone, heat, project, bary_grid, frame_scale,
 )

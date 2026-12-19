@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import blender_path  # noqa: E402
+from infrastructure.registry import blender_path  # noqa: E402
 import toollint  # noqa: E402
 
 FAIL, N = [], [0]

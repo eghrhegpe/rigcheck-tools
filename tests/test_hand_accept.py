@@ -36,7 +36,7 @@ def t_min_cover_skips_proximal_seg():
 
 def t_min_cover_empty():
     assert ha.min_cover({}) == (0.0, 0.0)
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

@@ -20,7 +20,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-ROUTES = ("/api/status", "/api/jobs?limit=1", "/api/critique", "/api/datasources")
+ROUTES = ("/api/status", "/api/jobs?limit=1", "/api/critique", "/api/datasources",
+          "/api/g1-evidence")
 
 
 def _free_port() -> int:

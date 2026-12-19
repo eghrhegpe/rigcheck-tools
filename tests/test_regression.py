@@ -63,11 +63,11 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import rigcheck_util  # noqa: E402
 from viewer import viewer_serve  # noqa: E402
-import status_scan  # noqa: E402
+from infrastructure.registry import status_scan  # noqa: E402
 from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
-import blender_path  # noqa: E402
+from infrastructure.registry import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
 from tools.asset import genintake  # noqa: E402
 import toollint  # noqa: E402
@@ -1420,7 +1420,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F60：Blender 版本目录按数字段降序，不是字典序 ----
     def test_blender_path_version_sort(self):
-        import blender_path
+        from infrastructure.registry import blender_path
         # '4.10' 必须排在 '4.9' 前面（字典序下 4.9 > 4.10，会选到旧版）。
         # _ver_key 只读 p.parent.name，所以喂「版本目录 / 可执行文件名」的 Path——
         # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
@@ -1441,7 +1441,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         背景：云主机把 Blender 解到 ~/opt，不在 PATH、不在 /usr/bin，try_find() 全瞎 →
         整套 deliver/拆件闸只能静态验证，误报「本机无 blender」。
         """
-        import blender_path
+        from infrastructure.registry import blender_path
         self.assertEqual(blender_path._dir_version("blender-5.2.5-linux-x64"), (5, 2, 5))
         self.assertEqual(blender_path._dir_version("Blender-4.10"), (4, 10, 0))
         self.assertEqual(blender_path._dir_version("blender"), (-1,))
@@ -1730,9 +1730,13 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertGreater(comp, gate, "压缩 15mm 必须被判超线（旧口径 this 恒 False）")
 
     def test_probes_share_absolute_delta_helper(self):
+        # 口径单源：直接调用 edge_delta_mm，或经共享度量层 measure_edge_deform（其内部只调 edge_delta_mm）
+        self.assertIn("edge_delta_mm(", read_src("anim_action_eval.py"),
+                      "共享度量层必须走 rigcheck_util.edge_delta_mm")
         for name in ("anim_probe.py", "pose_frame_worst.py", "pose_worst_edges.py", "anim_defect_export.py"):
             src = read_src(name)
-            self.assertIn("edge_delta_mm(", src, f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm")
+            self.assertTrue("edge_delta_mm(" in src or "measure_edge_deform(" in src,
+                            f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm / measure_edge_deform")
             self.assertNotRegex(src, r"\bdelta\s*=\s*\(ln\s*-\s*[^)]*\)\s*\*\s*1000",
                                 f"{name} 又写成带符号增量了（压缩侧整类漏报）")
 
@@ -2061,10 +2065,6 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
-    @unittest.expectedFailure
-
-    # xfail(strict)：shell_bbox_match.py 内联一份并查集，应改用 mesh_topo.union_find
-
     def test_union_find_and_facing_single_source(self):
         """并查集 / 骨架正面判据只许各有 1 份实现（2026-12-06 扫描器第二批）。
 
@@ -2083,7 +2083,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
         self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
-        self.assertIn("def front_frame(arm", read_src("facing.py"))
+        self.assertIn("def front_frame(arm", read_src("tools/geometry/facing.py"))
 
     def test_ik_fk_switch_via_fk_mode(self):
         """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。
@@ -2181,8 +2181,9 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     # ---- F22：frame_worst 的动作编排必须与 anim_probe 同源（NLA 静音 + 清姿态）----
     def test_frame_worst_reuses_family_pose_orchestration(self):
         src = read_src("pose_frame_worst.py")
-        for need in ("solo_action(arm, act, nla_map)", "nla_action_map(arm)",
+        for need in ("build_action_plan(arm, [act])", "prepare_action(arm, plan)",
                      "clear_pose(arm, keep_mode=True)",
+                     "measure_edge_deform(",
                      "neutralize_double_deform(meshes)",
                      "pick_armature()", "mesh_children(arm)"):
             self.assertIn(need, src, f"frame_worst 缺 {need}（与 anim_probe/worst_edges 同族口径）")
@@ -2265,7 +2266,7 @@ class TestBatch16DeformProvenance(unittest.TestCase):
 
     def test_glb_rerun_not_gated_on_poses(self):
         """旧实现整段包在 `if a.poses:` 里：不带 --poses 的单骨扫描路径连补跑机会都没有。"""
-        src = read_src("run.py")
+        src = read_src("workflows/delivery.py")
         self.assertIn("need_glb, why = deform_needs_glb(pd)", src)
         self.assertNotIn("    if a.poses:\n        try:\n            pd = json.loads", src)
 
@@ -2385,9 +2386,9 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
     def test_stage_strategies_uses_production_stage_of(self):
         """F68：S1「现行实现」必须是生产函数本身，副本删掉且不许回来。"""
         src = _test_file("test_stage_strategies.py").read_text(encoding="utf-8")
-        self.assertIn("from status_scan import _stage_of as _name_stage", src)
+        self.assertIn("from infrastructure.registry.status_scan import _stage_of as _name_stage", src)
         self.assertNotIn("def _name_stage(", src)
-        import status_scan
+        from infrastructure.registry import status_scan
         import test_stage_strategies as T
         self.assertIs(T._name_stage, status_scan._stage_of,
                       "S1 口径必须与生产同一函数对象（副本又会悄悄漂）")
@@ -2416,7 +2417,7 @@ class TestBatch19StatusCache(unittest.TestCase):
         return root, man
 
     def test_manifest_change_invalidates_cache(self):
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = None
@@ -2428,7 +2429,7 @@ class TestBatch19StatusCache(unittest.TestCase):
 
     def test_same_size_touched_is_reread(self):
         """等长改写（sha 变、行数不变）：只靠 size 检测不出来，mtime_ns 那半必须生效。"""
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = None
@@ -2440,7 +2441,7 @@ class TestBatch19StatusCache(unittest.TestCase):
 
     def test_manifest_created_later_is_picked_up(self):
         """清单从无到有：旧实现把「读不到 ⇒ {}」也缓存了，之后永远读不到。"""
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, man = self._root(tmp)
             status_scan._SHA_MANIFEST = None
@@ -2450,7 +2451,7 @@ class TestBatch19StatusCache(unittest.TestCase):
                              "清单后出现也必须能读到（旧的空结果被永久缓存）")
 
     def test_scan_tree_starts_from_fresh_cache(self):
-        import status_scan
+        from infrastructure.registry import status_scan
         with tempfile.TemporaryDirectory() as tmp:
             root, _man = self._root(tmp, f"{self.H1}  x.blend\n")
             status_scan._SHA_MANIFEST = (("哨兵", 0, 0), {"stale.blend": self.H2})
@@ -4393,7 +4394,7 @@ class TestStatusSchema(unittest.TestCase):
 
     def test_snapshot_excludes_scratch_and_does_not_mark_anonymous_as_delivered(self):
         """试验目录不进账；未交付的真实资产可以没有台账 ID，但不能冒充已交付。"""
-        from status_scan import SCRATCH_DIRS
+        from infrastructure.registry.status_scan import SCRATCH_DIRS
         for a in self._snapshot().get("assets", []):
             self.assertNotIn(a["dir"].lower(), SCRATCH_DIRS)
             if str(a.get("asset_id") or "-").strip() in ("", "-"):
@@ -5125,19 +5126,19 @@ class TestSpecGateVerdict(unittest.TestCase):
     # ---- 复述识别：20 处命中里 18 处是普通数字（12-06 实测），必须先降噪再谈判词 ----
     def test_unit_suffix_is_not_recital(self):
         """「转 20°」「0.1mm 焊」是参数示例，不是阈值复述。"""
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.hits_in_text("split_gate 转 20° 再看", ["20"], "split_gate"), [])
         self.assertEqual(spec.hits_in_text("bone_solid 焊 0.1mm 后", ["0.1"], "bone_solid"), [])
 
     def test_line_must_name_the_tool(self):
         """同一行没提这个工具 → 数字是别的事（016 里「8 例纯函数」不该记到 split_gate 头上）。"""
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.hits_in_text("测试八例，判据钉住", ["8"], "split_gate"), [])
         self.assertEqual(spec.hits_in_text("`split_gate.py` 八例，判据钉住", ["8"], "split_gate"), [])
 
     def test_real_restatement_is_caught(self):
         """真复述：同行有工具名 + 判据语义词 + 数值。"""
-        import spec
+        from infrastructure.registry import spec
         txt = "| `split_gate` | MAX_VERT_SHARE 限 0.45 |"
         self.assertEqual(spec.hits_in_text(txt, ["0.45"], "split_gate"), ["0.45"])
         txt2 = "| G1 | 真实网格件数 | 8 件起 |"
@@ -5145,19 +5146,19 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     # ---- 错值维度：复述检查只看「和当前值一样」，文档留旧值它看不见（12-06）----
     def test_mismatch_catches_stale_value(self):
-        import spec
+        from infrastructure.registry import spec
         hit = spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.44",
                                       {"MAX_VERT_SHARE": 0.45}, "split_gate")
         self.assertEqual(hit[0][0], "MAX_VERT_SHARE")
         self.assertEqual(float(hit[0][2]), 0.44)
 
     def test_mismatch_accepts_current_value(self):
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.45",
                                                  {"MAX_VERT_SHARE": 0.45}, "split_gate"), [])
 
     def test_mismatch_handles_negative(self):
-        import spec
+        from infrastructure.registry import spec
         self.assertEqual(spec.mismatches_in_text("normals_audit FLIP_W -0.5",
                                                  {"FLIP_W": -0.5}, "normals_audit"), [])
         self.assertTrue(spec.mismatches_in_text("normals_audit FLIP_W 0.5",
@@ -5165,7 +5166,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_selfcheck_passes_on_real_rows(self):
         """真跑一遍：每个判据抽一个阈值 +1 必须被检出（否则检查器是恒真空转）。"""
-        import spec
+        from infrastructure.registry import spec
         bad, skipped = spec.selfcheck(spec.collect())
         self.assertEqual(bad, [], f"自检失败：{bad}")
         # 跳过 = 「这个工具本来就没有数值阈值」（判词型）。名单固定：新工具若没接 consts
@@ -5176,7 +5177,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_selfcheck_fails_when_checker_ignores_consts(self):
         """把 mismatches_in_text 换成恒空 → 自检必须红。防「自检本身恒过」。"""
-        import spec
+        from infrastructure.registry import spec
         rows = spec.collect()
         orig = spec.mismatches_in_text
         try:
@@ -5188,50 +5189,50 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_readme_index_rows_are_not_drift(self):
         """README 收录行是「那篇讲了什么」的摘要，必然带历史数字；改一次会被并发重写覆盖。"""
-        import spec
+        from infrastructure.registry import spec
         txt = "| [`793-x.md`](793-x.md) | G1–G6（8 件/3 材质/0.45） | 现役 |"
         self.assertNotIn("0.45", spec.strip_index_rows(txt))
         self.assertIn("正文 split_gate 门限", spec.strip_index_rows("正文 split_gate 门限"))
 
     def test_clean_passes(self):
-        import spec
+        from infrastructure.registry import spec
         rc, missing, broken, strict, weak = spec.verdict([self._row()], [])
         self.assertEqual((rc, missing, broken, strict, weak), (0, [], [], [], []))
 
     def test_missing_script_is_refusal(self):
         """AUTHORITY 指向的脚本不在盘上 → 2（拒绝执行），不是 1 也不是 0。"""
-        import spec
+        from infrastructure.registry import spec
         rc, missing, broken, _, _ = spec.verdict([self._row(exists=False)], [])
         self.assertEqual(rc, 2)
         self.assertEqual(missing, ["split_gate"])
         self.assertEqual(broken, [])
 
     def test_parse_error_is_refusal(self):
-        import spec
+        from infrastructure.registry import spec
         rc, _, broken, _, _ = spec.verdict([self._row(parse_err="SyntaxError: bad")], [])
         self.assertEqual(rc, 2, "脚本语法坏 = 读不到阈值，不能判「没复述」")
         self.assertEqual(broken, [("split_gate", "SyntaxError: bad")])
 
     def test_strict_drift_is_one(self):
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["0.45"])]
         self.assertEqual(spec.verdict([self._row()], iss)[0], 1)
 
     def test_count_only_drift_is_zero(self):
         """计数型命中（如「8 件」）只报不拦——与拆前 `strict` 口径一致。"""
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["8"])]
         self.assertEqual(spec.verdict([self._row()], iss)[0], 0)
 
     def test_refusal_beats_drift(self):
-        import spec
+        from infrastructure.registry import spec
         iss = [("split_gate", "docs/999-x.md", ["0.45"])]
         rc = spec.verdict([self._row(exists=False)], iss)[0]
         self.assertEqual(rc, 2, "检查器不可信时，复述问题无从判断，先拒绝执行")
 
     def test_consts_raises_on_broken_syntax(self):
         """_consts 不再静默 {}——把它冒出去，让 collect 记 parse_err。"""
-        import spec
+        from infrastructure.registry import spec
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "broken.py"
             f.write_text("X = (\n", encoding="utf-8")
@@ -5240,7 +5241,7 @@ class TestSpecGateVerdict(unittest.TestCase):
 
     def test_authority_scripts_all_present(self):
         """当前盘上：AUTHORITY 九个脚本都在（这条红了说明规格表指了不存在的文件）。"""
-        import spec
+        from infrastructure.registry import spec
         missing = [t for t in spec.AUTHORITY if not src_path(f"{t}.py").is_file()]   # 族目录感知（2026-12-12 分层）
         self.assertEqual(missing, [])
 
@@ -5817,7 +5818,9 @@ class TestViewerPayloadPerf(unittest.TestCase):
         self.assertIn('decoding="async"', block, "参考图解码不应阻塞主线程")
 
     def test_stage3d_caps_pixel_ratio_at_2(self):
-        src = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        # V1 抽取：DPR 封顶收进 stage_core.js，守卫跟着实现走（test_viewer_nogl 同口径）。
+        src = ((HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+               + (HERE / "defect_viewer" / "js" / "stage_core.js").read_text(encoding="utf-8"))
         self.assertIn("Math.min(devicePixelRatio, 2)", src)
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
         self.assertIn("renderer.getPixelRatio()", app,
@@ -6272,10 +6275,10 @@ class TestViewerWebGLContextUi(unittest.TestCase):
                        "3D 上下文丢失", "3D 已恢复", "重新加载页面",
                        "getExtension?.('WEBGL_lose_context')", "loseExt?.restoreContext"):
             self.assertIn(needle, ui)
-        stage = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        core = (HERE / "defect_viewer" / "js" / "stage_core.js").read_text(encoding="utf-8")
         uv = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
-        self.assertIn("watchWebGLContext(canvas, renderer", stage)
-        self.assertIn("watchWebGLContext(canvas, renderer", uv)
+        # V1 抽取：watchWebGLContext 挂接收进 stage_core.js（唯一挂接点），uv3d 保留 dispose 句柄。
+        self.assertIn("watchWebGLContext(canvas, renderer", core)
         self.assertIn("contextWatch.dispose()", uv)
 
     def test_context_watch_shows_and_hides_overlay(self):
@@ -6726,7 +6729,7 @@ class TestG1GateExecStatus(unittest.TestCase):
     """
 
     def setUp(self):
-        import g1gate
+        from tools.gate import g1gate
         self.m = g1gate
 
     def test_unverified_cannot_be_pass(self):

@@ -28,9 +28,6 @@
   "eye/eye_ruler.py": [
    169
   ],
-  "flowcheck.py": [
-   261
-  ],
   "glb/glb_morph_peek.py": [
    162
   ],
@@ -39,9 +36,6 @@
   ],
   "hand/hand_finger_count.py": [
    122
-  ],
-  "intake_watch.py": [
-   98
   ],
   "mesh/mesh_guard.py": [
    78
@@ -72,8 +66,14 @@
   "shot/shot_ssim.py": [
    149
   ],
+  "tools/asset/intake_watch.py": [
+   100
+  ],
   "tools/gate/assets_purity_gate.py": [
    150
+  ],
+  "tools/gate/flowcheck.py": [
+   261
   ],
   "tools/gate/semantic_bind_audit.py": [
    31

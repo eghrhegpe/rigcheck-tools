@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import limits as L  # noqa: E402
+from infrastructure.registry import limits as L  # noqa: E402
 
 # (criteria 名, 规则, 旧代码里的字面量判法, 试探值)
 ORACLE = [
@@ -28,11 +28,11 @@ ORACLE = [
 
 class Params(unittest.TestCase):
     def test_param_reads_criteria_coefficient(self):
-        import limits as L
+        from infrastructure.registry import limits as L
         self.assertEqual(L.param("uv_verdict", "dens_p5_min"), 0.80)
 
     def test_param_unknown_key_raises(self):
-        import limits as L
+        from infrastructure.registry import limits as L
         with self.assertRaises(KeyError):
             L.param("uv_verdict", "nope")
 

@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import archive  # noqa: E402
+from infrastructure.registry import archive  # noqa: E402
 from tools.gate import action_gate as AG  # noqa: E402
 from tools.part import align_workbench as AW  # noqa: E402
 from core import actiongate as ag  # noqa: E402

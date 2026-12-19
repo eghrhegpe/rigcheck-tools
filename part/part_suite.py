@@ -23,7 +23,7 @@ from pose import pose_util    # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from weight.weight_blame_pick import pick_blame  # noqa: E402
 from rigcheck_util import gate_mm as gate_of_height, write_json  # noqa: E402
-from shotlib import ortho_setup, shot, views, render  # 取景/出图唯一入口  # noqa: E402
+from tools.viewer.shotlib import ortho_setup, shot, views, render  # 取景/出图唯一入口  # noqa: E402
 from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
 from mathutils import Vector  # noqa: E402  （取景唯一入口：不手写相机欧拉）
 

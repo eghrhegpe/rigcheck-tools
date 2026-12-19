@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 from skirt import skirt_gt as G    # noqa: E402
+from infrastructure.registry import criteria  # noqa: E402  （判据模块已迁 infrastructure/registry/）
 
 
 class GtJudge(unittest.TestCase):
@@ -35,7 +36,7 @@ class GtJudge(unittest.TestCase):
 
     def test_missing_metric_fails_closed(self):
         c = G.crit()
-        ev = __import__("criteria").evaluate(c, {"eat_legs": 0.0})
+        ev = criteria.evaluate(c, {"eat_legs": 0.0})
         self.assertTrue(ev["missing"])
         self.assertIn("coverage", ev["missing"])
 

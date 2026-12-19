@@ -94,7 +94,7 @@ def t_compare_wrapper():
     res = gg.compare(P, P1, E)
     assert res["verdict"] == "FAIL" and res["moved"] == 1, res
     assert res["edge"]["p95"] > 1.30, res
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 
 
 def main():

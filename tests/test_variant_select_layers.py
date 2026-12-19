@@ -80,7 +80,7 @@ class Fixture:
         return self.tool_root / "_rigcheck" / "reports" / sub / ASSET
 
     def gate(self, v, verdict="BLOCKED", blocked=("SELF_INTERSECT",), struct=("SKIPPED", "UNVERIFIED", "UNVERIFIED")):
-        from g1gate import STRUCT_CODES
+        from tools.gate.g1gate import STRUCT_CODES
         checks = [{"code": c, "level": "BLOCKED", "exec": "OK"} for c in blocked]
         for code, ex in zip(STRUCT_CODES, struct):
             checks.append({"code": code, "level": "PASS_WITH_LIMITS", "exec": ex})
@@ -212,7 +212,7 @@ class LayeredRanking(unittest.TestCase):
         fx, a, b = self._two()
         fx.si(a, deep_same=10, deep_cross=10)
         fx.si(b, deep_same=40, deep_cross=40)
-        import status_scan
+        from infrastructure.registry import status_scan
         orig_tree, orig_root = status_scan.scan_tree, V.ROOT
         status_scan.scan_tree = lambda root: {"assets": [fx.rec()]}
         V.ROOT = fx.tool_root        # main 里 build/write 都用模块级 ROOT 钉读数仓，测试要换过去

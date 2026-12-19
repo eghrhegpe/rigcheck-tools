@@ -1,7 +1,7 @@
 /* 3D 舞台：渲染器、场景、相机、轨道控制、灯光、地面；没有 WebGL 时只关 3D。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { watchWebGLContext } from './webgl_context_ui.js';
+import { createBaseStage } from './stage_core.js';
 
 export function createStage(canvas) {
   const scene = new THREE.Scene();
@@ -20,28 +20,7 @@ export function createStage(canvas) {
   const grid = new THREE.GridHelper(2, 20, 0x2a323d, 0x20262e);
   scene.add(grid);
 
-  let renderer = null, unavailable = '';
-  try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  } catch (e) {
-    unavailable = String((e && e.message) || e || 'WebGL 不可用');
-  }
-  if (renderer) {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    watchWebGLContext(canvas, renderer, canvas.parentElement);
-  }
+  const base = createBaseStage({ canvas, scene, camera, controls, minSize: 120 });
 
-  function resize() {
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const w = Math.max(120, Math.floor(rect.width));
-    const h = Math.max(120, Math.floor(rect.height));
-    if (renderer) renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-  }
-  let _rp = 0;
-  addEventListener('resize', () => { cancelAnimationFrame(_rp); _rp = requestAnimationFrame(resize); });
-  resize();
-
-  return { renderer, scene, camera, controls, resize, grid, unavailable };
+  return { renderer: base.renderer, scene, camera, controls, resize: base.resize, grid, unavailable: base.unavailable };
 }

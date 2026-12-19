@@ -48,7 +48,7 @@ def t_main_has_no_missing_file():
     assert rc == 0, (rc, [r for r in rows if r["verdict"] == "FAIL"])
 
 
-import testkit  # noqa: E402
+from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 
 

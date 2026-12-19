@@ -300,7 +300,7 @@ def uf_scan(index=False) -> tuple:
     if index:
         # 2026-12-15：原来每次提交都 `cat-file --batch` 把全仓 blob 灌一遍再逐个 AST，6s。
         # 改成「只问名单+sha，内容按 sha 命中缓存」：sha 没变就是没改，连读都不读。
-        import gate_cache
+        from infrastructure.ci import gate_cache
         recs = uf_index_records()
         if recs is None:
             return [], ["<git index 不可用>"]

@@ -39,7 +39,7 @@ from pathlib import Path
 
 from core.cli import root_write_parser
 
-import slots
+from infrastructure.registry import slots
 from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates
 
 REF = slots.REF
