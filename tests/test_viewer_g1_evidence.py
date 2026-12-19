@@ -23,16 +23,12 @@ if str(HERE) not in sys.path:
 from viewer import viewer_serve as vs  # noqa: E402
 from part import part_peek  # noqa: E402
 
-# 分层布局后几何库在 tools/ 下（tools/geometry/self_intersect.py、tools/part/obj_three.py）。
-# 本地合并前是顶层模块，故按新路径优先、旧路径兜底，两种树下都能导入。
-try:
-    from tools.geometry import self_intersect as _si  # noqa: E402
-    from tools.part import obj_three as _obj_three  # noqa: E402
-    from tools.glb import glbchunk as _glbchunk  # noqa: E402
-except ImportError:
-    import self_intersect as _si  # noqa: E402
-    import obj_three as _obj_three  # noqa: E402
-    import glbchunk as _glbchunk  # noqa: E402
+# 几何库在分层布局的 tools/ 族目录下（tools/geometry、tools/part、tools/glb）。
+# 一律走包路径 import（module 段是 "tools"）：裸顶层名 import 会被 cleanroom_audit
+# 的 A1 闸当成未声明的第三方依赖（A1 只认一级目录下的本地件，分层后认不到）。
+from tools.geometry import self_intersect as _si  # noqa: E402
+from tools.part import obj_three as _obj_three  # noqa: E402
+from tools.glb import glbchunk as _glbchunk  # noqa: E402
 
 triangulate = _si.triangulate
 
