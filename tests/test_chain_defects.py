@@ -218,6 +218,15 @@ class TestScopeContract(unittest.TestCase):
         order, W = CC.weight_matrix_multi([a, b])
         self.assertEqual(order, ["DEF-thigh.L", "DEF-shin.L"])
         np.testing.assert_allclose(W, [[1.0, 0.0], [0.0, 0.5]])
+        # only 过滤列：值与不过滤时对应列逐元素一致，只少分配无关列（大资产省内存）
+        order2, W2 = CC.weight_matrix_multi([a, b], only=["DEF-shin.L", "other"])
+        self.assertEqual(order2, ["DEF-shin.L"])
+        np.testing.assert_allclose(W2, [[0.0], [0.5]])
+        # leg_chain_names：仅腿链四类两侧，不含无关骨/躯干
+        arm2 = _Arm([_Bone(n) for n in ("DEF-thigh.L", "DEF-thigh.L.001", "DEF-toe.R",
+                                         "DEF-spine.003", "hand.L")])
+        self.assertEqual(set(CC.leg_chain_names(arm2)),
+                         {"DEF-thigh.L", "DEF-thigh.L.001", "DEF-toe.R"})
 
     def test_leg_segments_include_any_suffix_in_parent_order(self):
         thigh = _Bone("DEF-shin.L", None, (0, 0, 0), (0, 0, 1))

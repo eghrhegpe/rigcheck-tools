@@ -137,10 +137,16 @@ def sibling_leaks(resp, fork):
     return out
 
 
-def weight_matrix_of(ob):
-    """网格顶点组权重矩阵 (order, W)，float64；转发 core.weight.weight_matrix（同源实现）。"""
+def weight_matrix_of(ob, only=None):
+    """网格顶点组权重矩阵 (order, W)，float64；转发 core.weight.weight_matrix（同源实现）。
+
+    only（可选，名称集合）：只保留这些顶点组列，避免大资产（如 rinze 90k 顶点 × 412 组）
+    分配无用的整张稠密矩阵；列值/列序与不过滤时完全一致。"""
     from core.weight import weight_matrix
     gi = {g.name: g.index for g in ob.vertex_groups}
+    if only is not None:
+        keep = set(only)
+        gi = {n: i for n, i in gi.items() if n in keep}
     return weight_matrix(ob.data, gi)
 
 
@@ -158,15 +164,15 @@ def bound_meshes(arm, need_groups=False):
     return out
 
 
-def weight_matrix_multi(meshes):
-    """多网格汇总权重矩阵 (order, W)：列=各网格顶点组名的并集（首现序），行按 meshes 顺序拼接。
+def weight_matrix_multi(meshes, only=None):
+    """多网格汇总权重矩阵 (order, W)：列=各网格（过滤后）顶点组名的并集（首现序），行按 meshes 拼接。
 
     拆分件资产（每个小件一份顶点组）只看单件会漏掉大部分覆盖；这里一次读全，仍复用
-    weight_matrix_of（core.weight.weight_matrix）这一份实现。"""
+    weight_matrix_of（core.weight.weight_matrix）这一份实现。only 见 weight_matrix_of。"""
     names, col_of, mats = [], {}, []
     total = 0
     for ob in meshes:
-        order, W = weight_matrix_of(ob)
+        order, W = weight_matrix_of(ob, only=only)
         for n in order:
             if n not in col_of:
                 col_of[n] = len(names)
@@ -296,6 +302,16 @@ def skinned_target(ob=None, arm=None, tag="CHAIN"):
         if arm is None:
             raise RuntimeError("%s-NO-ARM 网格 %s 没有指向骨架的 Armature 修改器" % (tag, ob.name))
     return ob.name, arm, [ob]
+
+
+def leg_chain_names(arm):
+    """骨架里所有腿链相关骨名（thigh/shin/foot/toe 两侧任意 .NNN），供权重矩阵按需取列。"""
+    names = set(arm.data.bones.keys())
+    out = []
+    for side in ("L", "R"):
+        for kind in KINDS_ORDER:
+            out.extend(discover_seg_names(kind, side, names))
+    return out
 
 
 def leg_segments(arm, side, world=True):

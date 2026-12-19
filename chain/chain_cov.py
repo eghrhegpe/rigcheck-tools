@@ -31,7 +31,7 @@ BAND_MM = 10.0
 def analyze(ob=None, arm=None, band_mm=BAND_MM):
     """ob=None 时汇总绑定到同一骨架的全部网格（拆分件资产不再只看最大单件）；显式传 ob 只测该件。"""
     mesh_label, arm, meshes = CC.skinned_target(ob=ob, arm=arm, tag="CHAINCOV")
-    order, W = CC.weight_matrix_multi(meshes)
+    order, W = CC.weight_matrix_multi(meshes, only=CC.leg_chain_names(arm))
     col = {n: j for j, n in enumerate(order)}
     pm = CC.parent_map(arm.data.bones)
     co = np.concatenate([CC.mesh_coords_in_space(m, arm) for m in meshes]) * 1000.0   # mm，骨架局部空间

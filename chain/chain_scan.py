@@ -20,7 +20,7 @@ def scan(ob=None, arm=None):
     ob=None 时汇总绑定到同一骨架的**全部网格**（拆分件资产只看最大单件会漏掉大部分覆盖）；
     显式传 ob 则只测该件。"""
     label, arm, meshes = CC.skinned_target(ob=ob, arm=arm, tag="CHAINSCAN")
-    order, W = CC.weight_matrix_multi(meshes)
+    order, W = CC.weight_matrix_multi(meshes, only=CC.leg_chain_names(arm))
     groups = {n: j for j, n in enumerate(order)}       # 列号 = weight_matrix 的列序
     bone_geo = CC.bone_geo_mm(arm)
     pm = CC.parent_map(arm.data.bones)
