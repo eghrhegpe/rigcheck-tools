@@ -67,7 +67,7 @@ def main():
 
     # ---- longest_run：两份旧体（floor / threshold 两个参数名）vs core.geom
     o_floor = old("tools/viewer/edge_diff.py", "longest_run")
-    o_thr = old("vrt_report.py", "longest_run")
+    o_thr = old("tools/viewer/vrt_report.py", "longest_run")
     rng = np.random.default_rng(7)
     for _ in range(60):
         dev = np.round(rng.normal(size=rng.integers(5, 80)), 3)

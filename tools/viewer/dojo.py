@@ -30,7 +30,7 @@ PASS 线定在 95（不是 90）——撒谎的人最多拿 90，永远过不了
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 
 import argparse

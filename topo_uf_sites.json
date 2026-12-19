@@ -195,7 +195,7 @@
    "status": "migrated",
    "why": "唯一消费方是本文件的报告生成：shells[a]/shells[b] 只判 equal、shells.max()+1 取壳数，无跨轮编号依赖"
   },
-  "dojo.py::count_shells.find": {
+  "tools/viewer/dojo.py::count_shells.find": {
    "key_space": "quantized-coord",
    "semantic": "边连通",
    "target_api": "components → len(sizes)",

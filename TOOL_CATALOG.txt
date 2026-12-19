@@ -104,7 +104,6 @@ chain/chain_parent_audit.py
 chain/chain_prune.py
 chain/chain_resolve.py
 chain/chain_scan.py
-clayqa.py
 cloth/cloth_bake.py
 cloth/cloth_bake_cluster.py
 cloth/cloth_bake_layers.py
@@ -160,7 +159,6 @@ diagnostics/probes/response_core.py
 diagnostics/probes/unbound_scan.py
 diagnostics/probes/v8_hit_target_probe.py
 diagnostics/probes/viewing_conditions.py
-dojo.py
 eye/eye_diag.py
 eye/eye_diag_core.py
 eye/eye_diag_cover.py
@@ -886,7 +884,9 @@ tools/uv/uvmap_backfill.py
 tools/uv/xatlas_pack.py
 tools/uv/xatlas_quad.py
 tools/viewer/apply_align_card.py
+tools/viewer/clayqa.py
 tools/viewer/composite_verdict.py
+tools/viewer/dojo.py
 tools/viewer/dojo_render.py
 tools/viewer/edge_diff.py
 tools/viewer/edge_metrics.py
@@ -914,6 +914,7 @@ tools/viewer/stretch_view.py
 tools/viewer/suspect_render.py
 tools/viewer/turntable_render.py
 tools/viewer/vrt_calib.py
+tools/viewer/vrt_report.py
 tools/weight/clearance_apply.py
 tools/weight/judge_sources.py
 tools/weight/judge_tiers.py
@@ -993,7 +994,6 @@ viewer/viewer_vertex_correspondence.py
 vrm/vrm_inject.py
 vrm/vrm_node_audit.py
 vrm/vrm_patch.py
-vrt_report.py
 weight/weight_ankle_blend.py
 weight/weight_ankle_rim_smooth.py
 weight/weight_arm.py

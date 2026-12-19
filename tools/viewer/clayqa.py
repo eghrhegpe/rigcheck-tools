@@ -33,6 +33,9 @@ import sys
 
 import numpy as np
 from PIL import Image
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 from proc_io import write_json  # noqa: E402
 
 BG_TOL = 18          # 与角落背景色的 RGB 距离阈值

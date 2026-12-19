@@ -2285,7 +2285,7 @@ def cmd_shots(a) -> int:
     # 白模读数：图已落盘，顺手算剪影层读数并落 <stem>_clay.json（只记不改交付裁决）。
     # 钩子挂在这里而不是 deliver：deliver 只有 GLB，没有帧；帧是这条命令产出的。
     try:
-        import clayqa as _C
+        from tools.viewer import clayqa as _C
         _cr = _C.measure_dir(str(outdir))
         _cr["columns"] = _C.COLUMNS
         _cj = outdir / f"{p.stem}_clay.json"
@@ -2359,7 +2359,7 @@ def cmd_shots(a) -> int:
             write_json(outdir / "selfcheck.json", rep, indent=1)
             # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
             try:
-                import vrt_report as _VR
+                from tools.viewer import vrt_report as _VR
                 sheet_dir = outdir
                 try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
                     _side = read_json(outdir / "pose_sidecar.json")
@@ -2379,7 +2379,7 @@ def cmd_shots(a) -> int:
                 c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
                 detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
                 if detail and baseline_edges and getattr(a, "env_hash", None):
-                    import vrt_report as _VR
+                    from tools.viewer import vrt_report as _VR
                     vrt_dir = outdir / "vrt" / a.env_hash
                     for view, ent in baseline_edges.items():
                         sd = (ent or {}).get("shots_dir")
@@ -2390,7 +2390,7 @@ def cmd_shots(a) -> int:
                 c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)
                 c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
                 if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
-                    import vrt_report as _VR
+                    from tools.viewer import vrt_report as _VR
                     vrt_dir = outdir / "vrt" / "no_baseline"
                     for view, bs in c4_boxes.items():
                         _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
@@ -5063,7 +5063,7 @@ def cmd_dojo(a) -> int:
     分数不是另起一套口径：缺陷清除/保留/浮岛/干净/证据五项都复用本仓既有判法
     （面心匹配、shell 连通、退化面），第⑤项要求自报读数与复算一致——防「嘴上修了」。
     """
-    import dojo
+    from tools.viewer import dojo
     return dojo.main(list(a.rest))
 
 

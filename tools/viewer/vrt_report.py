@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # -P 不把脚本目录放进 sys.path
 from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
@@ -31,7 +31,6 @@ from tools.viewer.schema_constants import CONTACT_INDEX_SCHEMA, FAMILY_SCHEMA, V
 import numpy as np
 from PIL import Image, ImageDraw
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from view import view_selfcheck as V  # noqa: E402
 from tools.viewer import edge_diff as E  # noqa: E402
 from core.geom import longest_run as core_longest_run
