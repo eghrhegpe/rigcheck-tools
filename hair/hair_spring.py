@@ -192,6 +192,11 @@ try:
 except TypeError as e:
     print("ARGS fail",e); r=bpy.ops.export_scene.vrm(filepath=out)
 print("EXPORT",r,out)
+# 导出后验收（审查 P1）：返回 CANCELLED 或文件缺失/空时以非零退出，避免假成功。
+if "FINISHED" not in str(r):
+    print("EXPORT_FAIL operator returned %s" % r); sys.exit(1)
+if not os.path.isfile(out) or os.path.getsize(out) < 1024:
+    print("EXPORT_FAIL missing or undersized output %s" % out); sys.exit(1)
 if os.environ.get("SAVE_BLEND","0")=="1":
     # 存回 blend：Blender 侧要跑物理（spring_bone1.enable_animation）必须先有链，
     # 而这些链只在这个脚本里注入、原来只进 .vrm，blend 一直是 0 条（实测 SPRINGS 0）。

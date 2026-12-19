@@ -33,8 +33,15 @@ ob = bpy.data.objects[name]
 me = ob.data
 me.calc_normals_split() if hasattr(me, "calc_normals_split") else None
 
-# 顶点法线（用 evaluated 前的原始数据即可；这里取 per-vertex 法线）
-nrm = [v.normal.copy() for v in me.vertices]
+# 分裂法线（审查 P1：顶点法线看不到同一位置不同 loop 的着色分歧）。
+# 按顶点聚合 loop normal：同位置异壳各带各的 loop normal，逐对取最大夹角。
+loop_nrm = {}
+for li in range(len(me.loops)):
+    loop_nrm.setdefault(me.loops[li].vertex_index, []).append(me.loops[li].normal.copy())
+nrm = []
+for v in me.vertices:
+    ns = loop_nrm.get(v.index, [])
+    nrm.append(ns[0] if len(ns) == 1 else ns)   # 单元素退化为旧口径
 
 # 主导顶点组
 gnames = [g.name for g in ob.vertex_groups]
@@ -58,6 +65,7 @@ print("WELDDIAG eps=%.3fmm groups=%d verts_in_groups=%d"
 max_shift = 0.0
 angles = []
 multi_bone = 0
+l1s = []
 angles_gt = defaultdict(int)
 for g in groups:
     co = [me.vertices[i].co for i in g]
@@ -67,14 +75,27 @@ for g in groups:
     sp = 0.0
     for i in range(len(g)):
         for j in range(i + 1, len(g)):
-            a = nrm[g[i]].angle(nrm[g[j]], 0.0)
-            sp = max(sp, a)
+            ni, nj = nrm[g[i]], nrm[g[j]]
+            pairs = [(a, b) for a in (ni if isinstance(ni, list) else [ni])
+                     for b in (nj if isinstance(nj, list) else [nj])]
+            for a, b in pairs:
+                sp = max(sp, a.angle(b, 0.0))
     angles.append(sp)
     angles_gt["gt30" if sp > math.radians(30) else "le30"] += 1
     angles_gt["gt60" if sp > math.radians(60) else "le60"] += 1
     angles_gt["gt90" if sp > math.radians(90) else "le90"] += 1
     if len({dom[i] for i in g}) > 1:
         multi_bone += 1
+    # 权重向量 L1 距离（审查 P1：主导骨一致不代表权重一致）
+    def wvec(i):
+        return {gnames[gg.group]: gg.weight for gg in me.vertices[i].groups if gg.weight > 0}
+    l1_max = 0.0
+    for i in range(len(g)):
+        for j in range(i + 1, len(g)):
+            wi, wj = wvec(g[i]), wvec(g[j])
+            keys = set(wi) | set(wj)
+            l1_max = max(l1_max, sum(abs(wi.get(k, 0) - wj.get(k, 0)) for k in keys))
+    l1s.append(l1_max)
 
 angles.sort()
 n = len(angles)
@@ -93,3 +114,6 @@ print("WELDDIAG groups_with_normal_spread >30deg %d (%.1f%%)  >60deg %d (%.1f%%)
          angles_gt["gt90"], 100.0 * angles_gt["gt90"] / max(1, n)))
 print("WELDDIAG groups_spanning_different_bones %d / %d (%.1f%%)"
       % (multi_bone, n, 100.0 * multi_bone / max(1, n)))
+ls = sorted(l1s)
+print("WELDDIAG weight_l1 p50 %.3f p90 %.3f max %.3f"
+      % (ls[n // 2], ls[int(n * .9)], ls[-1]) if n else "WELDDIAG weight_l1 (none)")

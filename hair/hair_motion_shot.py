@@ -140,15 +140,21 @@ def main():
             print("MOTION frame %d/%d" % (f, fend))
 
     mp4 = os.path.join(outdir, "hair_%s.mp4" % view)
-    run_capture(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
+    r_mp4 = run_capture(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
                  "-i", os.path.join(outdir, "frames", "f%04d.png"),
                  "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                  mp4], inherit=True)
+    if r_mp4.returncode != 0:
+        print("MOTION_FAIL mp4 encode rc=%d" % r_mp4.returncode)
+        return 1
     gif = os.path.join(outdir, "hair_%s.gif" % view)
-    run_capture(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
+    r_gif = run_capture(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
                  "-i", os.path.join(outdir, "frames", "f%04d.png"),
                  "-vf", "scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
                  gif], inherit=True)
+    if r_gif.returncode != 0:
+        print("MOTION_FAIL gif encode rc=%d" % r_gif.returncode)
+        return 1
     print("MOTION_OUT", mp4, gif)
     return 0
 

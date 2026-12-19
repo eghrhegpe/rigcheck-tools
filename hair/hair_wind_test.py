@@ -1,9 +1,10 @@
 # AI生成
-"""hair_wind_test.py — 头发的「风」测试：重力方向扫角 + 分束读数
+"""hair_wind_test.py — 方向扰动响应测试：重力方向扫角 + 分束读数
 
 为什么存在（2026-12-11）：
-  之前只测过静态垂落（sag），从没跑过"风"。而 VRM 弹簧里**唯一的力入口就是 gravity_dir**
-  —— 所以"风"和"重力"是同一个旋钮：把重力方向在 N 帧内扫 40°，等价于侧风/惯性。
+  之前只测过静态垂落（sag），从没跑过方向扰动。VRM 弹簧里**唯一的力入口就是 gravity_dir**
+  —— 把重力方向在 N 帧内扫 40°，验证发链响应/收敛（审查 P1：这是方向扰动响应，
+  不是真实侧风——真实风与速度相关、有空气动力模型，本测试不含）。
   没有这一步，"飘得好不好"就只能靠静图猜。
 
 判据口径（都在同一进程里取，基准必须在 `enable_animation` 之前）：
@@ -142,12 +143,14 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("blend")
     ap.add_argument("--settle", type=int, default=30)
-    ap.add_argument("--gust", type=float, default=40.0, help="重力方向扫过的角度（等效侧风）")
+    ap.add_argument("--gust", type=float, default=40.0, help="重力方向扫过的角度（方向扰动响应）")
     ap.add_argument("--gust-frames", type=int, default=24)
     ap.add_argument("--hold", type=int, default=8)
     ap.add_argument("--all", action="store_true", help="连 Head 刚性顶点一起统计")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.settle < 1 or a.gust_frames < 1 or a.hold < 0:
+        ap.error("--settle/--gust-frames must be >= 1 and --hold >= 0")
     if inside:
         return run_inside(a)
     if not os.path.exists(a.blend):
