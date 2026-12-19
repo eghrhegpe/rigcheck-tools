@@ -31,8 +31,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from anim.anim_defect_protocol import (  # noqa: E402
-    DefectCase, evaluate_detection, single_frame_spike_case, single_frame_spike_truth,
-    summarize_sweep,
+    DefectCase, evaluate_detection, evaluate_playback_report, run_protocol_matrix,
+    single_frame_spike_case, single_frame_spike_truth, summarize_sweep,
 )
 from tools.gate.anim_regression import blender_version  # noqa: E402
 
@@ -178,6 +178,65 @@ def sweep_spike(blender: str, out: Path, amplitudes: list[float], *, rest_mm: fl
     return report
 
 
+def run_protocol_defect_matrix(blender: str | None, out: Path, *, timeout: int = 180,
+                               skip_blender: bool = False) -> dict:
+    """执行判定层 + playback 合成夹具的缺陷注入矩阵（真实 Blender 可选）。"""
+    pure = run_protocol_matrix()
+    playback_blender = None
+    errors: list[str] = []
+    if not skip_blender and blender and (os.path.sep in str(blender) and os.path.exists(blender)
+                                         or os.path.exists(str(blender))):
+        with tempfile.TemporaryDirectory(prefix="anim_defect_matrix_") as td:
+            root = Path(td)
+            r = _run([
+                blender, "-b", "--factory-startup", "--python-exit-code", "1",
+                "-P", str(_ROOT / "anim" / "anim_playback_fixture.py"), "--", str(root),
+            ], timeout)
+            blend = root / "play_fixture.blend"
+            if r["returncode"] != 0 or not blend.exists():
+                errors.append("playback_fixture_failed")
+                playback_blender = []
+            else:
+                out_json = root / "playback.json"
+                started = time.time()
+                r2 = _run([
+                    blender, "-b", "--python-exit-code", "1", str(blend),
+                    "-P", str(_ROOT / "anim" / "anim_playback.py"), "--",
+                    "--out", str(out_json), "--step", "1",
+                ], timeout)
+                if r2["returncode"] != 0:
+                    errors.append("playback_tool_failed")
+                    playback_blender = []
+                else:
+                    doc, err = _read_fresh(out_json, started)
+                    if err:
+                        errors.append(f"playback:{err}")
+                        playback_blender = []
+                    else:
+                        playback_blender = evaluate_playback_report(doc)
+    rows = [x for x in pure["criteria"] + pure["playback_pure"] + (playback_blender or [])]
+    tested = [x for x in rows if x.get("detected") is not None]
+    summary = {
+        "total": len(rows), "tested": len(tested),
+        "detected": sum(1 for x in tested if x.get("detected")),
+        "missed": [x["id"] for x in tested if not x.get("detected")],
+        "untested": [x["id"] for x in rows if x.get("detected") is None],
+    }
+    report = {
+        "schema": SCHEMA,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "blender_version": blender_version(blender) if blender else "",
+        "criteria": pure["criteria"],
+        "playback_pure": pure["playback_pure"],
+        "playback_blender": playback_blender,
+        "errors": errors,
+        "summary": summary,
+        "status": "OK" if not errors and not summary["missed"] and not summary["untested"] else "ERROR",
+    }
+    _write_json(out, report)
+    return report
+
+
 def _parse_amplitudes(raw: str) -> list[float]:
     vals = []
     for part in str(raw).split(","):
@@ -216,7 +275,19 @@ def main(argv=None) -> int:
     r.add_argument("--frames", type=int, default=5)
     r.add_argument("--timeout", type=int, default=180)
     r.add_argument("--work-dir", default="")
+    m = sub.add_parser("matrix", help="执行判定层 + playback 合成夹具缺陷注入矩阵")
+    m.add_argument("--blender", default=_default_blender())
+    m.add_argument("--out", required=True)
+    m.add_argument("--timeout", type=int, default=180)
+    m.add_argument("--skip-blender", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "matrix":
+        report = run_protocol_defect_matrix(a.blender, Path(a.out), timeout=a.timeout,
+                                            skip_blender=a.skip_blender)
+        s = report["summary"]
+        print(f"ANIM_DEFECT_MATRIX {report['status']} detected={s['detected']}/{s['tested']} "
+              f"untested={len(s['untested'])} missed={s['missed']} → {a.out}")
+        return 0 if report["status"] == "OK" else 2
     if a.cmd == "run":
         try:
             amps = _parse_amplitudes(a.amplitudes)
