@@ -143,7 +143,7 @@
     "id": "anim.constant.mode",
     "family": "anim_mode",
     "action": {
-     "tool": "tools/animation/fix_anim_modes.py"
+     "tool": "anim/anim_fix_modes.py"
     },
     "why": "≤2 帧常量动作：欧拉骨上四元数键被静默忽略，重设 rotation_mode 再导出（docs/133）"
    }

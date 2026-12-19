@@ -46,7 +46,7 @@ VARIANTS = [
     ("rig_stub.py", "seg_dist"),
     ("seam_bone_audit.py", "seg_dist"),
     ("weight/weight_shoulder_rebind.py", "seg_dist"),
-    ("tools/rig/tripo_stageb.py", "seg_dist"),
+    ("tripo/tripo_stageb.py", "seg_dist"),
     ("weight_inventory.py", "seg_dist"),
     ("rigcheck_util.py", "seg_dist"),
     ("weight/weight_parts_rewight.py", "dseg"),
