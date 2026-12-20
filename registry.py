@@ -55,7 +55,11 @@ def architecture_manifest(here):
 
 def layered_roots(here):
     """manifest 中声明为「可脚本化层」的顶层目录（如 infrastructure）。"""
-    layers = architecture_manifest(here).get("layers", {})
+    return _script_layers(architecture_manifest(here))
+
+
+def _script_layers(manifest):
+    layers = manifest.get("layers", {})
     if not isinstance(layers, dict):
         return ()
     out = []
@@ -117,21 +121,25 @@ def _catalog_scope(names, layered=()):
 def tracked_rels(here, *, staged=False):
     """读取工具仓快照的脚本相对路径。staged=True 专供提交检查。"""
     key = str(Path(here).resolve())
-    if not staged and key in _TRACKED_CACHE:
+    if staged:
+        try:
+            return _catalog_git_view(key, staged=True, read_catalog=False)[0]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+    if key in _TRACKED_CACHE:
         return _TRACKED_CACHE[key]
     try:
         top = run_capture(git_argv(key, "rev-parse", "--show-toplevel"),
                           timeout=10, stderr=subprocess.DEVNULL, check=True).stdout.strip()
         if Path(top).resolve() != Path(key):
             return None
-        view = ["ls-files", "-z", "--cached"] if staged else ["ls-tree", "-r", "-z", "--name-only", "HEAD"]
+        view = ["ls-tree", "-r", "-z", "--name-only", "HEAD"]
         raw = run_capture(git_argv(key, *view),
                           timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
         out = _catalog_scope(raw.split("\0"), layered_roots(key))
     except (OSError, subprocess.SubprocessError):
         out = None
-    if not staged:
-        _TRACKED_CACHE[key] = out
+    _TRACKED_CACHE[key] = out
     return out
 
 
@@ -485,10 +493,51 @@ def _catalog_text(paths):
     return CATALOG_HEADER + "".join(p + "\n" for p in paths)
 
 
+def _catalog_git_view(here, *, staged, read_catalog=True):
+    """Catalog paths, manifest and catalog blob from one index or HEAD view."""
+    root = Path(here).resolve()
+    def git(*args):
+        return run_capture(git_argv(str(root), *args), timeout=10,
+                           stderr=subprocess.DEVNULL, check=True, errors="strict").stdout
+
+    if Path(git("rev-parse", "--show-toplevel").strip()).resolve() != root:
+        raise ValueError("目录生成必须从工具仓根读取 Git 快照")
+    cmd = ("ls-files", "--stage", "-z") if staged else ("ls-tree", "-r", "-z", "HEAD")
+    entries, unresolved = {}, set()
+    for entry in git(*cmd).split("\0"):
+        if not entry:
+            continue
+        meta, sep, path = entry.partition("\t")
+        if not sep:
+            raise ValueError("工具目录 Git 快照格式无效")
+        flags = meta.split()
+        if staged and flags[2] != "0":
+            if path == "architecture.json" or path.endswith(".py"):
+                unresolved.add(path)
+            continue
+        entries[path] = flags[1] if staged else flags[2]
+    if unresolved:
+        raise ValueError("请先解决并暂存源码路径和分层配置冲突：" + ", ".join(sorted(unresolved)))
+    manifest = {}
+    if "architecture.json" in entries:
+        try:
+            manifest = json.loads(git("cat-file", "blob", entries["architecture.json"]))
+        except ValueError as e:
+            raise ValueError("Git 快照中的 architecture.json 无效") from e
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("layers", {}), dict):
+            raise ValueError("Git 快照中的 architecture.json 分层配置无效")
+    paths = _catalog_scope(entries, _script_layers(manifest))
+    actual = git("cat-file", "blob", entries[CATALOG_NAME]) if read_catalog and CATALOG_NAME in entries else None
+    return paths, actual
+
+
 def write_catalog(here):
     """从 Git 暂存区生成，仅写工作区文件，不自动暂存。"""
-    expected = _catalog_expected(tracked_rels(here, staged=True))
-    (Path(here) / CATALOG_NAME).write_text(_catalog_text(expected), encoding="utf-8")
+    from proc_io import atomic_write_text
+
+    paths, _ = _catalog_git_view(here, staged=True, read_catalog=False)
+    expected = _catalog_expected(paths)
+    atomic_write_text(Path(here) / CATALOG_NAME, _catalog_text(expected), newline="\n")
     return len(expected)
 
 
@@ -500,17 +549,18 @@ def check_catalog(here, *, staged=False, committed=False):
 
 def catalog_snapshot(here, *, staged=False, committed=False):
     """Return tracked paths and the validation report from one catalog read."""
-    paths = tracked_rels(here, staged=staged)
+    paths = None
     out = dict(error="", missing=[], extra=[], noncanonical=False, n_scripts=0)
     try:
+        if staged or committed:
+            paths, actual = _catalog_git_view(here, staged=staged)
+            if actual is None:
+                raise ValueError("快照中没有已解决的目录文件")
+        else:
+            paths = tracked_rels(here)
+            actual = (Path(here) / CATALOG_NAME).read_text(encoding="utf-8")
         expected = _catalog_expected(paths)
         out["n_scripts"] = len(expected)
-        if staged or committed:
-            spec = f":{CATALOG_NAME}" if staged else f"HEAD:{CATALOG_NAME}"
-            actual = run_capture(git_argv(str(here), "show", spec),
-                                 timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
-        else:
-            actual = (Path(here) / CATALOG_NAME).read_text(encoding="utf-8")
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         out["error"] = f"{CATALOG_NAME} 无法读取：{e}"
         return paths or [], out

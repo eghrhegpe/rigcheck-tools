@@ -60,6 +60,70 @@ class ToolCatalog(unittest.TestCase):
             self.assertTrue(registry.check_catalog(repo)["error"], "missing catalog must not turn into SKIP")
             self.assertTrue(toollint.check_index_coverage(repo, repo)["error"], "standalone gate must refuse missing catalog")
 
+    def test_catalog_waits_for_source_conflicts_but_can_resolve_itself(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.git(repo, "init", "-q", "-b", "main")
+            self.git(repo, "config", "user.name", "Test")
+            self.git(repo, "config", "user.email", "t@example.invalid")
+            self.git(repo, "config", "commit.gpgsign", "false")
+            src = repo / "demo.py"
+            catalog = repo / registry.CATALOG_NAME
+            src.write_text("origin = 0\n", encoding="utf-8")
+            self.git(repo, "add", "demo.py")
+            registry.write_catalog(repo)
+            self.git(repo, "add", registry.CATALOG_NAME)
+            self.git(repo, "commit", "-qm", "base")
+            self.git(repo, "branch", "topic")
+            for branch, value in (("main", 1), ("topic", 2)):
+                self.git(repo, "switch", "-q", branch)
+                src.write_text(f"origin = {value}\n", encoding="utf-8")
+                catalog.write_text(registry.CATALOG_HEADER + f"demo_{value}.py\n", encoding="utf-8")
+                self.git(repo, "add", ".")
+                self.git(repo, "commit", "-qm", branch)
+            self.git(repo, "switch", "-q", "main")
+            self.assertNotEqual(subprocess.run(["git", "-C", tmp, "merge", "topic"],
+                                             capture_output=True).returncode, 0)
+            old = catalog.read_bytes()
+            self.assertIn(b"<<<<<<<", old)
+            with self.assertRaisesRegex(ValueError, "demo.py"):
+                registry.write_catalog(repo)
+            self.assertEqual(catalog.read_bytes(), old)
+            src.write_text("origin = 3\n", encoding="utf-8")
+            self.git(repo, "add", "demo.py")
+            self.assertEqual(registry.write_catalog(repo), 1)
+            self.assertIn("UU " + registry.CATALOG_NAME, self.git(repo, "status", "--porcelain"))
+            self.assertTrue(registry.check_catalog(repo, staged=True)["error"])
+            self.git(repo, "add", registry.CATALOG_NAME)
+            self.assertFalse(registry.check_catalog(repo, staged=True)["noncanonical"])
+
+    def test_catalog_uses_manifest_from_same_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.git(repo, "init", "-q")
+            (repo / "extra/deep").mkdir(parents=True)
+            (repo / "extra/deep/helper.py").touch()
+            manifest = repo / "architecture.json"
+            manifest.write_text('{"layers":{"extra":{"scripts":true}}}', encoding="utf-8")
+            self.git(repo, "add", ".")
+            manifest.write_text('{"layers":{}}', encoding="utf-8")
+            self.assertEqual(registry.write_catalog(repo), 1)
+            self.git(repo, "add", registry.CATALOG_NAME)
+            self.assertFalse(registry.check_catalog(repo, staged=True)["noncanonical"])
+            self.git(repo, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                     "commit", "-qm", "catalog by index")
+            self.assertFalse(registry.check_catalog(repo, committed=True)["noncanonical"])
+            catalog = repo / registry.CATALOG_NAME
+            catalog.write_bytes(b"\xff")
+            self.git(repo, "add", registry.CATALOG_NAME)
+            self.assertTrue(registry.check_catalog(repo, staged=True)["error"])
+            self.assertEqual(registry.write_catalog(repo), 1)
+            self.assertIn("extra/deep/helper.py", catalog.read_text(encoding="utf-8"))
+            manifest.write_text("not JSON", encoding="utf-8")
+            self.git(repo, "add", "architecture.json")
+            with self.assertRaisesRegex(ValueError, "architecture.json"):
+                registry.write_catalog(repo)
+
     def test_fast_gate_refuses_catalog_edited_during_scan(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

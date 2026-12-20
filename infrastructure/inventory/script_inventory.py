@@ -288,7 +288,13 @@ def main():
     if args.write_catalog or args.check_catalog or args.check_staged_catalog or args.check_committed_catalog:
         import registry
         if args.write_catalog:
-            print(f"INVENTORY|catalog_written={registry.write_catalog(HERE)}")
+            import subprocess
+            from core import gate_rc
+            try:
+                count = registry.write_catalog(HERE)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                return gate_rc.refuse(str(e))
+            print(f"INVENTORY|catalog_written={count}")
             return 0
         info = registry.check_catalog(HERE, staged=args.check_staged_catalog,
                                       committed=args.check_committed_catalog)
