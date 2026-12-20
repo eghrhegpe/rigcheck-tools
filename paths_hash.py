@@ -17,6 +17,8 @@ from pathlib import Path
 
 # 工具仓自身的真实根：标准布局下就是 `<主仓>/_rigcheck`，独立 worktree 下是检出目录本身。
 TOOL_REPO_ROOT = Path(__file__).resolve().parent
+# 仓内所有工具仓文件的逻辑前缀：不随检出目录名（_rigcheck / rigcheck / _wt_xxx）变化。
+LOGICAL_TOOL_PREFIX = "_rigcheck"
 
 
 def main_repo_root(tool_root=None) -> Path:
@@ -105,12 +107,40 @@ def tool_repo_root(root=None) -> Path:
     return p / "_rigcheck"
 
 
+def _lexical_tool_roots():
+    """返回当前布局下工具仓真实根的词法路径候选（标准嵌套 / 同级 worktree / 改名检出）。"""
+    out = []
+    for cand in (TOOL_REPO_ROOT, tool_repo_root(REPO_ROOT)):
+        try:
+            lex = Path(os.path.abspath(str(cand)))
+        except OSError:
+            continue
+        if lex not in out:
+            out.append(lex)
+    return out
+
+
+def _logical_tool_rel(path: Path):
+    """path 在工具仓内时返回逻辑 `_rigcheck/<rel>`；否则 None。
+
+    冻结名单、文档与历史读数都按 `_rigcheck/` 记录；若按真实检出目录名返回
+    `rigcheck/...` 或 `_wt_xxx/...`，独立 worktree 里存量基线会整批失配（误判新增 / 幽灵豁免）。
+    """
+    for tool_lex in _lexical_tool_roots():
+        if path.is_relative_to(tool_lex):
+            rel = path.relative_to(tool_lex).as_posix()
+            return LOGICAL_TOOL_PREFIX if rel in ("", ".") else f"{LOGICAL_TOOL_PREFIX}/{rel}"
+    return None
+
+
 def repo_rel(p) -> str:
     """读数里的件路径：仓库内一律存 POSIX 相对路径，仓库外才保留绝对路径。
 
     AGENTS「路径只写仓库相对路径」（绝对路径换机即废；2026-12-02 实测 reports/ 读数里
     路径型引用 48.4% 含盘符）。**消费侧必须兼容老读数的绝对形式**——
     见 status_scan 的 seam source 归属解析；只改写侧会让旧读数当场失去归属。
+
+    工具仓内文件统一写成逻辑 `_rigcheck/...`（含同级 worktree / 改名检出），不随目录名漂。
     """
     if not p:
         return ""
@@ -120,10 +150,16 @@ def repo_rel(p) -> str:
     # 先按**词法路径**相对仓库根：reports 在部署里常是指向仓外 rigcheck-reports 的软链，
     # 若先 resolve() 会把仓内读数写成机器相关的绝对路径（换机即失效，违反「只写仓库相对路径」）。
     lex = Path(os.path.abspath(str(q if q.is_absolute() else Path.cwd() / q)))
+    mapped = _logical_tool_rel(lex)
+    if mapped:
+        return mapped
     root_lex = Path(os.path.abspath(str(REPO_ROOT)))
     if lex.is_relative_to(root_lex):
         return lex.relative_to(root_lex).as_posix()
     q = lex.resolve()
+    mapped = _logical_tool_rel(q)
+    if mapped:
+        return mapped
     root_real = Path(REPO_ROOT).resolve()
     if q.is_relative_to(root_real):
         return q.relative_to(root_real).as_posix()
@@ -134,7 +170,8 @@ def resolve(p):
     """读数里的件路径 → 绝对 Path（`repo_rel` 的读侧对偶）。
 
     相对写法先按 CWD、再按仓库根找第一个存在的（探针既可能由 run.py 在仓库根起，
-    也可能在 `_rigcheck/` 下起）；历史读数的绝对写法原样返回。
+    也可能在 `_rigcheck/` 下起）；`_rigcheck/` 逻辑前缀会优先映射到真实工具仓根
+    （同级 worktree / 改名检出也能读）。历史读数的绝对写法原样返回。
     都不存在时返回仓库根拼的那条，让调用方自己判 `exists()` 并报「件丢失」，
     而不是在这里静默返回一个指向 CWD 的假路径。
     """
@@ -143,10 +180,18 @@ def resolve(p):
     q = Path(str(p))
     if q.is_absolute():
         return q
-    for base in (Path.cwd(), REPO_ROOT):
+    logical_tail = None
+    if q.parts and q.parts[0] == LOGICAL_TOOL_PREFIX:
+        logical_tail = Path(*q.parts[1:]) if len(q.parts) > 1 else Path()
+        actual = tool_repo_root() / logical_tail
+        if actual.exists():
+            return actual
+    for base in (Path.cwd(), REPO_ROOT, tool_repo_root()):
         c = base / q
         if c.exists():
             return c
+    if logical_tail is not None:
+        return tool_repo_root() / logical_tail
     return REPO_ROOT / q
 
 
@@ -176,7 +221,8 @@ def effective_tool_root(asset_root, tool_root=None):
     if tool_root is not None:
         return Path(tool_root)
     a = Path(asset_root)
-    return a if (a / "_rigcheck" / "reports").is_dir() else REPO_ROOT
+    tr = tool_repo_root(a)
+    return tr if (tr / "reports").is_dir() else REPO_ROOT
 
 
 def auto_bind_root(root):

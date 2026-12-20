@@ -2545,7 +2545,8 @@ def check_readout_abs_paths(root: Path):
     # 前缀（仓根字符串）变了，判定结论可能整体变 → 一并算进缓存头
     # RULE_VER 改动即必须 +1：判据口径变了但前缀没变时，旧缓存会继续给出旧结论
     # （2026-12-11 实测：口径改窄后 lint 仍报 3 份，绕过缓存实为 88 份）。
-    prefix_sig = text_digest(json.dumps(["v2", slash, roots], ensure_ascii=False), "sha1", short=12)
+    # v3：repo_rel 统一输出逻辑 `_rigcheck/...`，旧缓存里 key 仍带真实检出目录名，必须失效。
+    prefix_sig = text_digest(json.dumps(["v3", slash, roots], ensure_ascii=False), "sha1", short=12)
     cache = {}
     try:
         blob = read_json(cpath)

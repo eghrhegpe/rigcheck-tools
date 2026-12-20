@@ -65,14 +65,47 @@ def test_repo_rel_keeps_symlinked_reports_lexical():
             assert got == "_rigcheck/reports/legacy/x.json", got
 
 
+def test_repo_rel_and_resolve_use_logical_prefix_in_worktree_layouts():
+    """工具仓目录不叫 _rigcheck（同级 worktree / 改名检出）时，仓内路径仍统一写 _rigcheck/...。"""
+    import paths_hash
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        wt = base / "wt"
+        main, tool = wt / "main", wt / "rigcheck"
+        main.mkdir(parents=True)
+        tool.mkdir()
+        (tool / "paths_hash.py").write_text("", encoding="utf-8")
+        (tool / "architecture.json").write_text("", encoding="utf-8")
+        (tool / "reports").mkdir()
+        target = tool / "reports" / "x.json"
+        target.write_text("{}", encoding="utf-8")
+        with mock.patch.object(paths_hash, "REPO_ROOT", main), \
+             mock.patch.object(paths_hash, "TOOL_REPO_ROOT", tool):
+            assert paths_hash.repo_rel(target) == "_rigcheck/reports/x.json"
+            assert paths_hash.resolve("_rigcheck/reports/x.json") == target
+            assert paths_hash.effective_tool_root(main) == tool
+
+        direct = base / "renamed_tool"
+        direct.mkdir()
+        (direct / "paths_hash.py").write_text("", encoding="utf-8")
+        (direct / "architecture.json").write_text("", encoding="utf-8")
+        (direct / "reports").mkdir()
+        dt = direct / "reports" / "y.json"
+        dt.write_text("{}", encoding="utf-8")
+        with mock.patch.object(paths_hash, "REPO_ROOT", base), \
+             mock.patch.object(paths_hash, "TOOL_REPO_ROOT", direct):
+            assert paths_hash.repo_rel(dt) == "_rigcheck/reports/y.json"
+            assert paths_hash.resolve("_rigcheck/reports/y.json") == dt
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back, test_repo_rel_keeps_symlinked_reports_lexical):
+    for fn in (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back, test_repo_rel_keeps_symlinked_reports_lexical, test_repo_rel_and_resolve_use_logical_prefix_in_worktree_layouts):
         try:
             fn()
             print("  OK " + fn.__name__)
         except Exception as e:
             print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e))
             bad += 1
-    print("paths_hash 资产路径 3 项%s" % ("全过" if not bad else "有 %d 项不过" % bad))
+    print("paths_hash 资产路径 %d 项%s" % (4, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)
