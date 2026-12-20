@@ -88,19 +88,23 @@ def continuous(mesh, triangles):
     return np.array_equal(corners, corners[first][inverse])
 
 
-def acceptable(world_area, triangles, limit):
+def rejection_reason(world_area, triangles, limit):
     if not np.isfinite(triangles).all():
-        return False
+        return 'nonfinite'
     signed = np.linalg.det(triangles[:, 1:] - triangles[:, :1])
     if signed.min() <= 1e-14 or world_area.min() <= 0:
-        return False
+        return 'orientation_or_zero_area'
     ratio = world_area / signed
     ratio /= np.median(ratio)
     stretch = np.maximum(ratio, 1 / ratio)
     if stretch.max() > 3 * limit or np.percentile(stretch, 95) > limit:
-        return False
+        return 'area_ratio'
     records = [dict(pts=triangle, face=index) for index, triangle in enumerate(triangles)]
-    return not audit.find_overlaps(records, max_pairs=1)[0]
+    return 'overlap' if audit.find_overlaps(records, max_pairs=1)[0] else None
+
+
+def acceptable(world_area, triangles, limit):
+    return rejection_reason(world_area, triangles, limit) is None
 
 
 SCRIPT = """
