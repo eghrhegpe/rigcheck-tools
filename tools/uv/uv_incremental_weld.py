@@ -32,6 +32,7 @@ for _p in (_REPO, _HERE):
 
 from core import uv_injectivity as _inj  # noqa: E402
 from core import uv_geom as _geom  # noqa: E402
+from core import uv_params as _uv_params  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -1001,43 +1002,56 @@ def _try_repair_exact_merge(ctx, base_uv, rest_uv, ref_dist, distortion_tol):
 # 局部 ARAP / preserve / seam 求解
 # ---------------------------------------------------------------------------
 
-def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
-                   preserve=1.0, arap_weight=1.0, iterations=8, seam_target=None):
-    """在 movable 节点上求解 ARAP + seam 弹簧 + preserve（frozen 节点保持 initial）。
+_REQUIRED = object()
+_SOLVE_LOCAL_UV_DEFAULTS = {
+    "seam_pairs": _REQUIRED, "seam_strength": _REQUIRED,
+    "preserve": 1.0, "arap_weight": 1.0, "iterations": 8,
+    "seam_target": None,
+}
+_SOLVE_LOCAL_UV_LEGACY_KEYS = (
+    "seam_pairs", "seam_strength", "preserve", "arap_weight",
+    "iterations", "seam_target",
+)
+normalize_solve_local_uv_params = _uv_params.make_param_normalizer(
+    _SOLVE_LOCAL_UV_DEFAULTS, "solve_local_uv")
 
-    seam_pairs: [(vt_a, vt_b), ...]；接缝目标为两侧相等（seam_target=None），或给定
-    {pair_index: (xa, xb)} 目标位置（用于保持/进一步拉近）。
-    返回新的 VT 副本。
-    """
-    uv = np.asarray(initial, float).copy()
-    fixed_uv = uv.copy()  # frozen 节点坐标常量（用于消元进 RHS）
-    rest_uv = np.asarray(rest_uv, float)
-    n_vt = len(uv)
-    movable = sorted(set(int(v) for v in movable if 0 <= int(v) < n_vt))
-    mov_pos = {v: i for i, v in enumerate(movable)}
-    m = len(movable)
-    if m == 0:
-        return uv
-    tris = _triangles(F, FT)
-    pairs = _pairs_vt(seam_pairs)
-    try:
-        from scipy import sparse
-        from scipy.sparse.linalg import spsolve
-    except Exception:  # pragma: no cover - scipy 是本仓库既有依赖
-        raise
-    # 邻接矩阵权重累计（每条无向边在面边中可能出现一次；不相邻面边共享只按边出现次数）
-    edge_terms = []
-    if arap_weight > 0.0:
-        for tri in tris:
-            a, b, c = tri
-            for i, j in ((a, b), (b, c), (c, a)):
-                if i == j:
-                    continue
-                edge_terms.append((i, j, tri))
-    for it in range(max(1, int(iterations))):
-        # 1) local step：每三角形最优 2D 旋转 R_t 拟合 rest edge -> current edge
+
+class _LocalUvState:
+    def __init__(self, mesh, cfg):
+        initial, rest_uv, F, FT, movable = mesh
+        self.cfg = cfg
+        self.F, self.FT = F, FT
+        self.uv = np.asarray(initial, float).copy()
+        self.fixed_uv = self.uv.copy()  # frozen 节点坐标常量（用于消元进 RHS）
+        self.rest_uv = np.asarray(rest_uv, float)
+        n_vt = len(self.uv)
+        self.movable = sorted(set(int(v) for v in movable if 0 <= int(v) < n_vt))
+        self.mov_pos = {v: i for i, v in enumerate(self.movable)}
+        self.m = len(self.movable)
+
+    def _prepare(self):
+        self.tris = _triangles(self.F, self.FT)
+        self.pairs = _pairs_vt(self.cfg["seam_pairs"])
+        try:
+            from scipy import sparse
+            from scipy.sparse.linalg import spsolve
+        except Exception:  # pragma: no cover - scipy 是本仓库既有依赖
+            raise
+        self.sparse, self.spsolve = sparse, spsolve
+        # 邻接矩阵权重累计（每条无向边在面边中可能出现一次；不相邻面边共享只按边出现次数）
+        self.edge_terms = []
+        if self.cfg["arap_weight"] > 0.0:
+            for tri in self.tris:
+                a, b, c = tri
+                for i, j in ((a, b), (b, c), (c, a)):
+                    if i == j:
+                        continue
+                    self.edge_terms.append((i, j, tri))
+
+    def _local_rotations(self):
         rot = {}
-        for tri in tris:
+        uv, rest_uv = self.uv, self.rest_uv
+        for tri in self.tris:
             a, b, c = tri
             # 三边中点中心化更稳健；2D 旋转角度 atan2(Σ cross, Σ dot)
             cross = dot = 0.0
@@ -1049,6 +1063,12 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
             ang = math.atan2(cross, dot)
             cs, sn = math.cos(ang), math.sin(ang)
             rot[tri] = np.array([[cs, -sn], [sn, cs]], float)
+        return rot
+
+    def _build_system(self, rot):
+        m = self.m
+        mov_pos = self.mov_pos
+        uv, rest_uv, fixed_uv = self.uv, self.rest_uv, self.fixed_uv
         rows, cols, data = [], [], []
         rhs = np.zeros((m, 2), float)
 
@@ -1064,10 +1084,12 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
                 rows.append(jj); cols.append(ii); data.append(-data_w[0])
 
         data_w = [0.0]
+        arap_weight = self.cfg["arap_weight"]
+        preserve = self.cfg["preserve"]
         if arap_weight > 0.0:
             # ARAP 边项：|| (u_i - u_j) - R_t (x_i - x_j) ||^2，i<j 只加一次
             seen_edge = set()
-            for i, j, tri in edge_terms:
+            for i, j, tri in self.edge_terms:
                 key = (i, j) if i < j else (j, i)
                 if key in seen_edge:
                     continue
@@ -1087,12 +1109,14 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
                         rhs[jj] += fixed_uv[i]  # 冻结邻点消元：+u_i
         # preserve 项
         if preserve > 0.0:
-            for v in movable:
+            for v in self.movable:
                 i = mov_pos[v]
                 rows.append(i); cols.append(i); data.append(float(preserve))
                 rhs[i] += float(preserve) * rest_uv[v]
         # seam 弹簧项；strength 为当前 continuation 强度
-        for pi, (a, b) in enumerate(pairs):
+        seam_strength = self.cfg["seam_strength"]
+        seam_target = self.cfg["seam_target"]
+        for pi, (a, b) in enumerate(self.pairs):
             w = float(seam_strength)
             if w <= 0.0:
                 continue
@@ -1116,20 +1140,47 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
                 rhs[ib] -= w * d
                 if ia is None:
                     rhs[ib] += w * fixed_uv[a]  # u_b = u_a_frozen - d
-        A = sparse.coo_matrix((data, (rows, cols)), shape=(m, m)).tocsr()
-        # 极小对角正则，避免无锚点平移零空间奇异
-        A = A + sparse.eye(m, format="csr") * 1e-10
-        X = spsolve(A, rhs)
-        if X.ndim == 1:
-            X = X.reshape(m, 2)
-        uv_new = uv.copy()
-        uv_new[movable] = X
-        delta = float(np.max(np.abs(uv_new - uv)))
-        uv = uv_new
-        if delta < 1e-10:
-            break
-    return uv
+        A = self.sparse.coo_matrix((data, (rows, cols)), shape=(m, m)).tocsr()
+        return A, rhs
 
+    def run(self):
+        if self.m == 0:
+            return self.uv
+        self._prepare()
+        sparse = self.sparse
+        for _it in range(max(1, int(self.cfg["iterations"]))):
+            rot = self._local_rotations()
+            A, rhs = self._build_system(rot)
+            # 极小对角正则，避免无锚点平移零空间奇异
+            A = A + sparse.eye(self.m, format="csr") * 1e-10
+            X = self.spsolve(A, rhs)
+            if X.ndim == 1:
+                X = X.reshape(self.m, 2)
+            uv_new = self.uv.copy()
+            uv_new[self.movable] = X
+            delta = float(np.max(np.abs(uv_new - self.uv)))
+            self.uv = uv_new
+            if delta < 1e-10:
+                break
+        return self.uv
+
+
+def solve_local_uv(initial, rest_uv, F, FT, movable, *legacy, **options):
+    """在 movable 节点上求解 ARAP + seam 弹簧 + preserve（frozen 节点保持 initial）。
+
+    seam_pairs: [(vt_a, vt_b), ...]；接缝目标为两侧相等（seam_target=None），或给定
+    {pair_index: (xa, xb)} 目标位置（用于保持/进一步拉近）。
+    返回新的 VT 副本。可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    cfg = _uv_params.bind_legacy_options(
+        normalize_solve_local_uv_params, _SOLVE_LOCAL_UV_LEGACY_KEYS,
+        legacy, options, "solve_local_uv")
+    if cfg["seam_pairs"] is _REQUIRED:
+        raise TypeError("solve_local_uv() missing required argument: 'seam_pairs'")
+    if cfg["seam_strength"] is _REQUIRED:
+        raise TypeError("solve_local_uv() missing required argument: 'seam_strength'")
+    state = _LocalUvState((initial, rest_uv, F, FT, movable), cfg)
+    return state.run()
 
 def _rigid_align_uv_to_reference(uv, ref):
     """用不缩放刚体变换把闭缝松弛结果对齐回初始落位（仅消除平移/旋转规范自由度）。"""

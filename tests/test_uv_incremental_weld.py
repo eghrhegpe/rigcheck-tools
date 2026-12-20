@@ -470,6 +470,42 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
         self.assertTrue(W._distortion_within_limit(res["dist"], ref, 0.02))
 
+    def test_solve_local_uv_param_modes_and_bind_legacy(self):
+        F = np.array([[0, 1, 2], [1, 3, 2]], dtype=object)
+        FT = np.array([[0, 1, 2], [1, 3, 2]], dtype=object)
+        VT = np.array([[0., 0.], [1., 0.], [0., 1.], [1., 1.]], float)
+        rest = np.array([[0., 0.], [1.2, .1], [-.1, 1.1], [1., 1.3]], float)
+        kw = dict(seam_pairs=[(0, 2)], seam_strength=2., preserve=.5,
+                  arap_weight=2., iterations=2, seam_target=None)
+        a = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], **kw)
+        b = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], params=kw)
+        c = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], *kw.values())
+        np.testing.assert_array_equal(a, b)
+        np.testing.assert_array_equal(a, c)
+        # 部分位置 + 关键字混合，以及 normalizer 默认值
+        d = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)], seam_strength=2.,
+                             preserve=.5, arap_weight=2., iterations=2)
+        np.testing.assert_array_equal(a, d)
+        norm = W.normalize_solve_local_uv_params()
+        self.assertIs(norm["seam_pairs"], W._REQUIRED)
+        self.assertIs(norm["seam_strength"], W._REQUIRED)
+        self.assertEqual(norm["preserve"], 1.)
+        self.assertEqual(norm["arap_weight"], 1.)
+        self.assertEqual(norm["iterations"], 8)
+        self.assertIsNone(norm["seam_target"])
+        with self.assertRaisesRegex(TypeError, "missing required argument: 'seam_pairs'"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3])
+        with self.assertRaisesRegex(TypeError, "missing required argument: 'seam_strength'"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)])
+        with self.assertRaisesRegex(TypeError, "takes at most 6 positional"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], 1, 2, 3, 4, 5, 6, 7)
+        with self.assertRaisesRegex(TypeError, "got multiple values for argument 'seam_strength'"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)], 2., seam_strength=3.)
+        with self.assertRaisesRegex(TypeError, "unknown solve_local_uv params"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)], 1., bogus=2)
+        with self.assertRaisesRegex(ValueError, "unknown solve_local_uv params"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], params={"bogus": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
