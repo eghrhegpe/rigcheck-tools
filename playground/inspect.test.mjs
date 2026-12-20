@@ -254,18 +254,27 @@ test('flags non-manifold GLB edges and constant animations',()=>{
   assert.ok(fm.findings.some(f=>f.code==='NONMANIFOLD_EDGES'));
 
   const anim = change(j=>{
-    const bv = j.bufferViews[0];
-    const input = j.accessors.push({bufferView:0, byteOffset:0, componentType:5126, count:2, type:'SCALAR'}) - 1;
+    const times = Buffer.alloc(16);
+    [0, 1, 2, 3].forEach((value, i) => times.writeFloatLE(value, i * 4));
+    const start = j.buffers[0].byteLength;
+    j.buffers[0].byteLength += times.length;
+    const bv = j.bufferViews.push({buffer:0, byteOffset:start, byteLength:times.length}) - 1;
+    const input = j.accessors.push({bufferView:bv, byteOffset:0, componentType:5126, count:2, type:'SCALAR'}) - 1;
     const inputAlive = j.accessors.push({bufferView:bv, byteOffset:0, componentType:5126, count:4, type:'SCALAR'}) - 1;
+    const single = j.accessors.push({...j.accessors[input],count:1}) - 1;
     j.animations = [
-      {name:'dead', samplers:[{input, output:0}], channels:[{sampler:0, target:{node:0, path:'rotation'}}]},
+      {name:'two', samplers:[{input,output:0}],channels:[{sampler:0,target:{node:0,path:'translation'}}]},
+      {name:'dead', samplers:[{input:single, output:0}], channels:[{sampler:0, target:{node:0, path:'rotation'}}]},
       {name:'alive', samplers:[{input:inputAlive, output:0}], channels:[{sampler:0, target:{node:0, path:'rotation'}}]},
     ];
+    return times;
   });
   const am = inspect(bytes(anim));
-  assert.equal(am.animations.count, 2);
-  assert.equal(am.animations.channels, 2);
+  assert.equal(am.animations.count, 3);
+  assert.equal(am.animations.channels, 3);
   assert.equal(am.animations.maxKeys, 4);
+  assert.equal(am.animations.duration, 3);
+  assert.ok(am.findings.some(f=>f.code==='ANIM_OUTPUT_COUNT'));
   const f = am.findings.find(x=>x.code==='ANIM_CONSTANT');
   assert.equal(f.level, 'FAIL');
   assert.deepEqual(f.where.anims, ['dead']);
@@ -300,4 +309,81 @@ test('flags extra influences, second weight set, multiple skins and joint palett
   const pm = inspect(bytes(palette));
   assert.equal(pm.joints, 260);
   assert.ok(pm.findings.some(f=>f.code==='JOINT_PALETTE'));
+});
+
+function pngBytes(w, h) {
+  const out = Buffer.alloc(24);
+  Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(out, 0);
+  out.writeUInt32BE(13, 8);
+  out.write('IHDR', 12, 'binary');
+  out.writeUInt32BE(w, 16);
+  out.writeUInt32BE(h, 20);
+  return out;
+}
+function texturedGlb(image, material, texture = {source: 0}) {
+  return change((j, bin) => {
+    const start = j.buffers[0].byteLength;
+    j.buffers[0].byteLength += image.length;
+    const bv = j.bufferViews.push({buffer:0, byteOffset:start, byteLength:image.length}) - 1;
+    j.images = [{bufferView:bv}];
+    j.textures = [texture];
+    j.materials = [material];
+    j.meshes[0].primitives[0].material = 0;
+    return image;
+  });
+}
+
+test('reads embedded texture dimensions and PBR slots', () => {
+  const image = pngBytes(2, 2);
+  const buf = texturedGlb(image, {
+    name:'body',
+    pbrMetallicRoughness:{
+      baseColorTexture:{index:0},
+      metallicRoughnessTexture:{index:0},
+    },
+    normalTexture:{index:0},
+    emissiveTexture:{index:0},
+    occlusionTexture:{index:0},
+  });
+  const model = inspect(bytes(buf));
+  assert.equal(model.material.images, 1);
+  assert.equal(model.material.totalTexels, 4);
+  assert.equal(model.material.potOk, true);
+  assert.deepEqual(model.material.slotMissing, {baseColor:0, metalRough:0, normal:0, emissive:0, occlusion:0});
+  assert.equal(model.findings.some(f=>f.code.startsWith('TEXTURE_')), false);
+});
+
+test('flags external, broken, unknown-size and non-POT textures', () => {
+  const external = change(j=>{
+    j.images = [{uri:'body.png'}];
+    j.textures = [{source:0}];
+    j.materials = [{pbrMetallicRoughness:{baseColorTexture:{index:0}, metallicRoughnessTexture:{index:0}}}];
+    j.meshes[0].primitives[0].material = 0;
+  });
+  const em = inspect(bytes(external));
+  assert.equal(em.material.externalImages, 1);
+  assert.ok(em.findings.some(f=>f.code==='TEXTURE_EXTERNAL'));
+
+  const broken = change(j=>{
+    j.images = [{bufferView:999}];
+    j.textures = [{source:0}];
+    j.materials = [{pbrMetallicRoughness:{baseColorTexture:{index:0}, metallicRoughnessTexture:{index:0}}}];
+    j.meshes[0].primitives[0].material = 0;
+  });
+  const bm = inspect(bytes(broken));
+  assert.ok(bm.findings.some(f=>f.code==='IMAGE_SIZE_UNKNOWN'));
+
+  const badRef = change(j=>{
+    j.images = [{bufferView:0}];
+    j.textures = [{source:99}];
+    j.materials = [{pbrMetallicRoughness:{baseColorTexture:{index:0}, metallicRoughnessTexture:{index:0}}}];
+    j.meshes[0].primitives[0].material = 0;
+  });
+  const rm = inspect(bytes(badRef));
+  assert.ok(rm.findings.some(f=>f.code==='TEXTURE_REF_BROKEN'));
+
+  const nonPot = texturedGlb(pngBytes(3, 2), {
+    pbrMetallicRoughness:{baseColorTexture:{index:0}, metallicRoughnessTexture:{index:0}},
+  });
+  assert.ok(inspect(bytes(nonPot)).findings.some(f=>f.code==='TEXTURE_NON_POT'));
 });

@@ -13,8 +13,10 @@ const words = {
   vertices:['Vertices','顶点'],tri:['Triangles','三角面'],bones:['Joints','骨骼'],parts:['Primitives','图元'],
   issues:['Findings','检查发现'],none:['No issues in checked items','已检查项未见异常'],
   skipped:['No weight data. Weight checks skipped.','没有权重数据，已跳过权重检查。'],
-  subset:['Partial check • Geometry budgets, topology, UV structure, skin weights and VRM humanoid mapping. Deformation, poses and animation playback are not tested.','局部检查 · 覆盖几何预算、拓扑、UV 结构、蒙皮权重与 VRM 人形骨骼映射，未检测形变、姿态与动画播放。'],
-  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry, topology, UV structure, skin weights and animation key counts), VRM files (GLB container plus humanoid mapping check; materials, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry, triangulated faces, topology and vt UV structure; vn counted only). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何、拓扑、UV 结构、蒙皮权重与动画关键帧计数）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估材质、表情与弹簧物理）与 OBJ 多边形网格（几何、三角化面、拓扑与 vt UV 结构，法线仅计数）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
+  crossing:['Static triangle crossings','静态穿插面组数'],
+  skippedCrossing:['Skipped (compute limit)','已跳过（计算量超限）'],
+  subset:['Partial check • Geometry budgets, topology, UV structure, material and texture structure, skin weights, animation structure and VRM humanoid mapping. Deformation, poses, rendered appearance and animation playback are not tested.','局部检查 · 覆盖几何预算、拓扑、UV 结构、材质贴图结构、蒙皮权重、动画结构与 VRM 人形骨骼映射，未检测形变、姿态、渲染观感与动画播放。'],
+  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry, topology, UV structure, PNG/JPEG texture dimensions, skin weights and animation channels), VRM files (GLB container plus humanoid mapping check; rendered appearance, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry, triangulated faces, topology and vt UV structure; vn counted only). First node per mesh, base positions only. No texture decoding, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何、拓扑、UV 结构、PNG/JPEG 贴图尺寸、蒙皮权重与动画通道）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估渲染观感、表情与弹簧物理）与 OBJ 多边形网格（几何、三角化面、拓扑与 vt UV 结构，法线仅计数）。每个网格显示首个节点的基础几何，不解码贴图、不做蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
   drag:['Drag to orbit · Scroll to zoom','拖动旋转 · 滚轮缩放'],focus:['Focus on vertices','聚焦顶点'],
   pins:['highlighted','个已标记'],home:['Reset view','重置视角'],plus:['Zoom in','放大'],minus:['Zoom out','缩小'],
   model:['3D mesh. Use arrow keys to orbit.','三维网格，方向键旋转。'],
@@ -31,7 +33,10 @@ const words = {
   topoMeta:['Topology: {boundary} boundary edges · {nonmanifold} non-manifold edges · {degenerate} degenerate faces','拓扑：边界边 {boundary} · 非流形边 {nonmanifold} · 退化面 {degenerate}'],
   uvMeta:['UV: {triangles}/{total} tris · {islands} islands · coverage {coverage}% · degenerate {degenerate} · overlap {overlap}%','UV：{triangles}/{total} 三角面 · {islands} 个岛 · 覆盖 {coverage}% · 退化 {degenerate} · 重叠 {overlap}%'],
   uvMetaNoOverlap:['UV: {triangles}/{total} tris · {islands} islands · coverage {coverage}% · degenerate {degenerate} · overlap skipped','UV：{triangles}/{total} 三角面 · {islands} 个岛 · 覆盖 {coverage}% · 退化 {degenerate} · 重叠已跳过'],
-  animMeta:['Animations: {count} · {channels} channels · {maxKeys} max keys','动画：{count} 段 · {channels} 通道 · 最长 {maxKeys} 帧'],
+  matMeta:['Materials: {materials} · textures {textures} · images {images} · {texels}M texel ≈ {vram} MiB','材质：{materials} · 纹理 {textures} · 图像 {images} · {texels}M texel ≈ {vram} MiB'],
+  densityMeta:['Texel density: median {median} px/m · island worst {worst} · blur {blur} · spread {spread}×','纹素密度：中位 {median} px/m · 最稀岛 {worst} · 低密度岛 {blur} · 极差 {spread}×'],
+  qualityMeta:['UV quality: {distorted} distorted · {needle} needle · {outCanvas} out of canvas · {flipped} flipped','UV 质量：畸变 {distorted} · 针状 {needle} · 越界 {outCanvas} · 翻绕 {flipped}'],
+  animMeta:['Animations: {count} · {channels} channels · {maxKeys} max keys · {duration}s','动画：{count} 段 · {channels} 通道 · 最长 {maxKeys} 帧 · 时长 {duration}s'],
 };
 const descriptions = {
   UNWEIGHTED_VERTS:['Unweighted vertices','无权重顶点','These vertices have no bone influence. Assign them to deform bones before normalizing.','这些顶点没有骨骼影响。先分配到变形骨骼，再归一化。'],
@@ -51,12 +56,34 @@ const descriptions = {
   MAX_INFLUENCES:['Too many influences','单顶点骨影响过多','Some vertices are influenced by more than 4 bones. Engines may drop the extra groups.','部分顶点受超过 4 根骨影响，引擎可能截断多余的权重组。'],
   MULTI_SKIN_ANATOMY:['Multiple skins','多套蒙皮','This model uses multiple skins. Per-skin checks may be incomplete.','模型使用了多套蒙皮，逐骨架检查可能不完整。'],
   JOINT_PALETTE:['Joint palette over 256','骨骼调色板超 256','The skins declare more than 256 joints. Some engines split or reject the mesh.','蒙皮声明的关节超过 256 个，部分引擎会拆分或拒绝导入。'],
-  ANIM_CONSTANT:['Constant animation','常量动画','An animation has at most 2 keyframes on every channel, so playback will not move.','某段动画所有通道最多只有 2 帧关键帧，播放时不会动。'],
+  SELFINT_CROSSING:['Intersecting triangles','三角面穿插','Review strict crossings in the static mesh. Separate parts may intersect intentionally.','检查静态网格中的穿插。独立部件之间可能有意相交。'],
+  ANIM_CONSTANT:['Constant animation','常量动画','An animation has only one keyframe on every channel, so playback will not move.','某段动画所有通道只有 1 帧关键帧，播放时不会动。'],
   DEGENERATE_FACES:['Degenerate faces','退化面','Faces have repeated vertices or zero area. Clean them before delivery.','存在重复顶点或面积为零的面，交付前清理或合并。'],
   NONMANIFOLD_EDGES:['Non-manifold edges','非流形边','Edges shared by more than two faces can break solid operations and some engines.','被三个以上面共用的边会破坏实体操作，部分引擎也可能报错。'],
   UV_ABSENT:['No UV coordinates','没有 UV 坐标','The model has no texture coordinates. Texturing and baking require UVs.','模型没有纹理坐标，贴图与烘焙前需要先展 UV。'],
   UV_DEGENERATE:['Degenerate UV faces','UV 塌陷面','More than 0.1% of UV faces have near-zero area and receive no texels.','超过 0.1% 的 UV 面面积接近零，在贴图上拿不到纹素。'],
   UV_OVERLAP:['Overlapping UV faces','UV 重叠','UV faces from the same material overlap significantly. Fix the layout before baking.','同一材质下有较多 UV 面重叠，烘焙前需修正布局。'],
+  UV_OUT_OF_CANVAS:['UV outside canvas','UV 超出画布','Some UV corners fall outside the 0-1 canvas. Repack or tile them intentionally.','部分 UV 角点超出 0-1 画布，需重排或确认是否为有意平铺。'],
+  UV_NEEDLE:['Needle UV faces','针状 UV 面','Thin UV triangles waste texels and can flicker after filtering.','UV 三角形过窄会浪费纹素并导致采样闪烁。'],
+  UV_DISTORTED:['Distorted UV faces','UV 拉伸面','The 3D-to-UV area ratio is far from the model median. Check stretching or compression.','3D 面积与 UV 面积比例明显偏离全模型中位数，可能存在拉伸或压缩。'],
+  UV_FLIPPED:['Flipped UV winding','UV 绕序翻折','Some UV triangles have negative signed area. This is common with V-axis export differences.','部分 UV 三角形有向面积为负，可能来自 V 轴导出方向差异。'],
+  UV_TEXEL_BLUR_MAJOR:['Major blurry islands','大面积低密度岛','Low-density islands cover enough surface to blur in close views. Expand their UV area.','低密度岛覆盖面积足以在近景发糊，需要扩大 UV 或降低细节。'],
+  UV_TEXEL_BLUR_MINOR:['Minor blurry islands','小面积低密度岛','Small low-density islands were found. Review only if this part is close-up.','发现小面积低密度岛，仅在特写部位需要处理。'],
+  UV_TEXEL_SPREAD:['Texel density spread','纹素密度极差大','p90/p10 density differs by more than 3x, so some areas are blurry while others are dense.','p90/p10 密度差超过 3 倍，局部可能同时存在糊与过密。'],
+  TEXTURE_EXTERNAL:['External texture reference','外链贴图','The GLB points outside the binary. The browser cannot verify those image bytes.','GLB 引用了外部贴图，浏览器无法验证这些图像字节。'],
+  TEXTURE_REF_BROKEN:['Broken texture reference','贴图引用无效','A material slot points to a missing texture or image index.','材质槽位指向不存在的纹理或图像索引。'],
+  TEXTURE_REF_UNVERIFIED:['Unverified texture source','贴图来源未验证','A compressed or extension texture source was found but not decoded in the browser.','发现扩展或压缩贴图来源，浏览器未解码验证。'],
+  IMAGE_SIZE_UNKNOWN:['Unknown image size','贴图尺寸未知','An embedded image header could not be read, so texel cost is partial.','内嵌图像头无法读取，纹素成本只统计已验证部分。'],
+  TEXTURE_NON_POT:['Non power-of-two texture','非 2 的幂贴图','An embedded image edge is not a power of two. Some engines require mip padding.','内嵌贴图边长不是 2 的幂，部分引擎需要额外处理。'],
+  PBR_INCOMPLETE:['Incomplete PBR maps','PBR 贴图不齐','A textured material is missing baseColor or metallicRoughness.','带贴图的材质缺少 baseColor 或 metallicRoughness。'],
+  DRAWCALL_WARN:['Many materials','材质数偏高','Each material can add a draw call. Consider atlas or material merge.','每个材质可能增加 draw call，可考虑合图集或合并材质。'],
+  DRAWCALL_BAD:['Material fragmentation','材质碎片化','More than 50 materials usually fragment rendering and batching.','超过 50 个材质通常会碎片化渲染与合批。'],
+  NO_TEXTURES:['No embedded textures','没有内嵌贴图','The model has materials but no image bytes. This is normal for a white model.','模型有材质但没有内嵌图像字节，白模属正常情况。'],
+  ANIM_TARGET_INVALID:['Invalid animation target','动画目标无效','A channel points to a missing node, sampler or unsupported path.','动画通道指向缺失节点、采样器或不受支持的路径。'],
+  ANIM_TIMES:['Invalid animation times','动画时间轴异常','Sampler input times are not strictly increasing.','采样器输入时间未严格递增。'],
+  ANIM_OUTPUT_COUNT:['Animation output mismatch','动画输出数量不符','Output accessor count does not match the interpolation and key count.','输出 accessor 数量与插值方式或关键帧数量不符。'],
+  ANIM_QUAT_ZERO:['Zero rotation keyframe','零旋转关键帧','A rotation quaternion has zero length and cannot be interpolated.','旋转四元数长度为零，无法插值。'],
+  ANIM_QUAT_NORM:['Unnormalized rotation','旋转四元数未归一','A rotation quaternion differs from unit length by more than 1%.','旋转四元数长度偏离单位长度超过 1%。'],
   VERT_BUDGET:['Vertex budget','顶点预算','More than 200,000 vertices. Review the realtime vertex budget.','顶点数超过 200,000，核实实时预算。'],
 };
 let lang = 1, view, rules, current, selected = 0, bent = true, sequence = 0;
@@ -159,6 +186,8 @@ function draw() {
     detail.append(node('p', fill(t('topoMeta'), {boundary:num(tp.boundaryEdges),
       nonmanifold:num(tp.nonmanifoldEdges), degenerate:num(tp.degenerate)})));
   }
+  const cross = model.selfIntersection;
+  if (cross) detail.append(node('p', t('crossing') + ' · ' + (cross.skipped ? t('skippedCrossing') : num(cross.pairs))));
   if (model.uv?.triangles) {
     const u = model.uv;
     let line = fill(t(u.overlap ? 'uvMeta' : 'uvMetaNoOverlap'), {
@@ -170,7 +199,23 @@ function draw() {
   }
   if (model.animations) {
     const a = model.animations;
-    detail.append(node('p', fill(t('animMeta'), {count:num(a.count), channels:num(a.channels), maxKeys:num(a.maxKeys)})));
+    detail.append(node('p', fill(t('animMeta'), {count:num(a.count), channels:num(a.channels),
+      maxKeys:num(a.maxKeys), duration:a.duration.toFixed(2)})));
+  }
+  if (model.material?.materials) {
+    const m = model.material;
+    detail.append(node('p', fill(t('matMeta'), {materials:num(m.materials), textures:num(m.textures),
+      images:num(m.images), texels:(m.totalTexels / 1e6).toFixed(1), vram:num(m.vramMb)})));
+  }
+  if (model.uv?.texel) {
+    const d = model.uv.texel, isl = d.islands;
+    detail.append(node('p', fill(t('densityMeta'), {median:Math.round(d.median),
+      worst:Math.round(isl?.worst ?? 0), blur:num(isl?.blurred ?? 0), spread:d.spreadX.toFixed(1)})));
+  }
+  if (model.uv?.quality) {
+    const q = model.uv.quality;
+    detail.append(node('p', fill(t('qualityMeta'), {distorted:num(q.distorted), needle:num(q.needle),
+      outCanvas:num(q.outCanvas), flipped:num(q.flipped)})));
   }
   detail.hidden = !detail.children.length;
   $('scope').textContent = t('subset');

@@ -1,3 +1,4 @@
+import {selfIntersectionStats} from './inspectSelfint.mjs';
 // OBJ → 与 inspect() 相同的模型结构：单 part、无蒙皮、faces 展开为三角。
 // OBJ 面号是 1-based 且可为负（相对当前顶点表尾）；n-gon 扇形三角化。
 // 面角支持 v、v/vt、v//vn、v/vt/vn；vt 用于 UV 结构检查，vn 只计数。
@@ -86,9 +87,23 @@ export function inspectObjText(text) {
       warn('UV_DEGENERATE', {where:{count:uv.degenerate}});
     if (uv.overlap?.verdict === 'OVERLAP')
       warn('UV_OVERLAP', {pct:uv.overlap.areaFrac * 100, where:{tris:uv.overlap.overlappedTris}});
+    const q = uv.quality;
+    if (q?.outCanvas) warn('UV_OUT_OF_CANVAS', {where:{count:q.outCanvas}});
+    if (q?.needle) {
+      const major = q.areaFrac.needle > 0.001 || q.needle > 100;
+      findings.push({code:'UV_NEEDLE', level:major ? 'WARN' : 'INFO', where:{count:q.needle}});
+    }
+    if (q?.distorted && q.areaFrac.distorted > 0.001) {
+      const major = q.areaFrac.distorted > 0.01;
+      findings.push({code:'UV_DISTORTED', level:major ? 'WARN' : 'INFO',
+        pct:q.areaFrac.distorted * 100, where:{count:q.distorted}});
+    }
+    if (q?.flipped) findings.push({code:'UV_FLIPPED', level:'INFO', where:{count:q.flipped}});
   }
   if (count > VERT_WARN) findings.push({code:'VERT_BUDGET', level:'INFO', where:{count}});
-  return {parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
+  const selfIntersection = selfIntersectionStats(parts);
+  if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
+  return {selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
     findings, weighted:0, shares:[], multiple:false, unindexed:false,
     uvs:vtCount, normals:vnCount, topology, uv};
 }

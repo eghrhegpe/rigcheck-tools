@@ -1,5 +1,7 @@
+import {selfIntersectionStats} from './inspectSelfint.mjs';
 import {topologyStats, createUvAnalyzer, UV_DEGENERATE_WARN, MAX_UV_OVERLAP,
   VERT_WARN, INFLUENCE_WARN, JOINT_PALETTE_WARN} from './inspectMesh.mjs';
+import {inspectMaterial, materialFindings} from './inspectMaterial.mjs';
 
 // Read the original accessors. A renderer may normalize skin weights on import.
 export const maxBytes = 96 * 1024 * 1024;
@@ -135,8 +137,8 @@ export function inspect(buffer, expectVrm = false) {
   const validNode = n => uint(n) && n < nodes.length;
   for (const skin of skins) check(skin.joints.every(validNode));
   const joints = skins.reduce((n, s) => n + s.joints.length, 0);
-  let allocated = 0;
-  function array(id, kind, allowed, count) {
+  let allocated = 0, animationValues = 0;
+  function array(id, kind, allowed, count, opts = {}) {
     const a = json.accessors[id];
     check(uint(id) && a && !a.sparse && uint(a.bufferView) && a.type === kind &&
       allowed.includes(a.componentType), 'format');
@@ -151,9 +153,14 @@ export function inspect(buffer, expectVrm = false) {
       uint(v.byteLength) && base + v.byteLength <= json.buffers[0].byteLength &&
       uint(a.count) && a.count > 0 && (count === undefined || a.count === count) &&
       offset + (a.count - 1) * step + width * bytes <= v.byteLength);
-    allocated += a.count * width;
-    check(allocated <= 26000000, 'size');
-    const out = kind === 'SCALAR' ? new Uint32Array(a.count) : new Float32Array(a.count * width);
+    if (opts.countAlloc === false) {
+      animationValues += a.count * width;
+      check(animationValues <= 26000000, "size");
+    } else {
+      allocated += a.count * width;
+      check(allocated <= 26000000, 'size');
+    }
+    const out = kind === 'SCALAR' && !opts.float ? new Uint32Array(a.count) : new Float32Array(a.count * width);
     for (let i = 0, k = 0; i < a.count; i++) {
       for (let j = 0; j < width; j++) {
         const n = data[get](start + base + offset + i * step + j * bytes, true);
@@ -162,6 +169,74 @@ export function inspect(buffer, expectVrm = false) {
       }
     }
     return out;
+  }
+
+  function inspectAnimations() {
+    const anims = json.animations || [];
+    if (!anims.length) return {summary:null, findings:[]};
+    const invalidTargets = [], badTimes = [], badOutputs = [], badQuats = [], warnQuats = [], dead = [];
+    let count = 0, channels = 0, maxKeys = 0, minTime = Infinity, maxTime = -Infinity;
+    const pushUnique = (list, x) => { if (!list.includes(x)) list.push(x); };
+    for (const [ai, a] of anims.entries()) {
+      const name = typeof a.name === 'string' && a.name ? a.name : '#' + ai;
+      let localMax = 0;
+      for (const [ci, ch] of (a.channels || []).entries()) {
+        channels++;
+        const target = ch.target || {}, path = target.path;
+        const label = `${name}#${ci}`;
+        if (path === 'pointer') continue;
+        if (!['translation', 'rotation', 'scale', 'weights'].includes(path) ||
+          !uint(target.node) || target.node >= nodes.length ||
+          !uint(ch.sampler) || !a.samplers?.[ch.sampler]) {
+          invalidTargets.push(label);
+          continue;
+        }
+        const sampler = a.samplers[ch.sampler];
+        let times = null, values = null;
+        try { times = array(sampler.input, 'SCALAR', [5126], undefined, {float:true, countAlloc:false}); }
+        catch { invalidTargets.push(label); continue; }
+        for (let i = 1; i < times.length; i++) if (!(times[i] > times[i - 1])) { pushUnique(badTimes, label); break; }
+        if (times.length) {
+          localMax = Math.max(localMax, times.length);
+          minTime = Math.min(minTime, times[0]);
+          maxTime = Math.max(maxTime, times[times.length - 1]);
+        }
+        if (path === 'weights') continue;
+        const width = path === 'rotation' ? 4 : 3;
+        const kind = path === 'rotation' ? 'VEC4' : 'VEC3';
+        const rows = sampler.interpolation === 'CUBICSPLINE' ? 3 : 1;
+        try { values = array(sampler.output, kind, [5126], times.length * rows, {countAlloc:false}); }
+        catch { pushUnique(badOutputs, label); continue; }
+        if (path === 'rotation') {
+          for (let key = 0; key < times.length; key++) {
+            const offset = ((sampler.interpolation === 'CUBICSPLINE' ? 1 : 0) + key * rows) * width;
+            const norm = Math.hypot(values[offset], values[offset + 1], values[offset + 2], values[offset + 3]);
+            if (!(norm > 1e-6)) { pushUnique(badQuats, label); break; }
+            if (Math.abs(norm - 1) > 0.01) { pushUnique(warnQuats, label); break; }
+          }
+        }
+      }
+      count++;
+      if (localMax > maxKeys) maxKeys = localMax;
+      if (localMax && localMax === 1) dead.push(name);
+    }
+    const findings = [];
+    const add = (code, level, list) => {
+      if (list.length) findings.push({code, level, where:{count:list.length, anims:list.slice(0,64)}});
+    };
+    add('ANIM_TARGET_INVALID', 'FAIL', invalidTargets);
+    add('ANIM_TIMES', 'FAIL', badTimes);
+    add('ANIM_OUTPUT_COUNT', 'FAIL', badOutputs);
+    add('ANIM_QUAT_ZERO', 'FAIL', badQuats);
+    add('ANIM_QUAT_NORM', 'WARN', warnQuats);
+    add('ANIM_CONSTANT', 'FAIL', dead);
+    return {
+      summary: {count, channels, maxKeys,
+        duration: Number.isFinite(minTime) && Number.isFinite(maxTime) ? maxTime - minTime : 0,
+        invalidTargets: invalidTargets.length, badTimes: badTimes.length,
+        badOutputs: badOutputs.length, badQuats: badQuats.length, warnQuats: warnQuats.length},
+      findings,
+    };
   }
 
   const parts = [], findings = [], mass = new Map();
@@ -174,7 +249,9 @@ export function inspect(buffer, expectVrm = false) {
     const mi = nodes[i].mesh;
     if (uint(mi) && mi < meshes.length && !meshNode.has(mi)) meshNode.set(mi, i);
   }
-  const uvAnalyzer = createUvAnalyzer({maxOverlap:MAX_UV_OVERLAP});
+  const materialInfo = inspectMaterial(json, data, start, json.buffers[0].byteLength);
+  const uvAnalyzer = createUvAnalyzer({maxOverlap:MAX_UV_OVERLAP, texSizes:materialInfo.materialTextureSizes});
+  const material = {...materialInfo, materialTextureSizes: undefined};
   const zero = [], sums = [];
   const fail = (code, where) => findings.push({code, level:'FAIL', where});
   const flags = new Set();
@@ -264,21 +341,8 @@ export function inspect(buffer, expectVrm = false) {
   check(vertices > 0);
   const topology = topologyStats(parts);
   const uv = uvAnalyzer.finish();
-  const anims = json.animations || [];
-  let animChannels = 0, animMaxKeys = 0;
-  const deadAnims = [];
-  for (const [i, a] of anims.entries()) {
-    let mx = 0;
-    for (const ch of a.channels || []) {
-      const smp = a.samplers?.[ch.sampler ?? 0];
-      const acc = smp ? json.accessors?.[smp.input] : null;
-      if (acc && Number.isSafeInteger(acc.count) && acc.count > mx) mx = acc.count;
-    }
-    animChannels += (a.channels || []).length;
-    if (mx > animMaxKeys) animMaxKeys = mx;
-    if (mx < 3) deadAnims.push(a.name ?? '#' + i);
-  }
-  const animations = anims.length ? {count:anims.length, channels:animChannels, maxKeys:animMaxKeys} : null;
+  const anim = inspectAnimations();
+  const animations = anim.summary;
   if (skins.length && !joints) flags.add('RIG_EMPTY_SKIN');
   for (const code of flags) fail(code);
   if (expectVrm && !vrm) fail('VRM_EXT_MISSING');
@@ -294,7 +358,8 @@ export function inspect(buffer, expectVrm = false) {
   if (overInflCount) warn('MAX_INFLUENCES', {where:{count:overInflCount, verts:overInflVerts}});
   if (skins.length > 1) warn('MULTI_SKIN_ANATOMY', {where:{count:skins.length}});
   if (joints > JOINT_PALETTE_WARN) warn('JOINT_PALETTE', {where:{count:joints}});
-  if (deadAnims.length) findings.push({code:'ANIM_CONSTANT', level:'FAIL', where:{count:deadAnims.length, anims:deadAnims}});
+  findings.push(...anim.findings);
+  findings.push(...materialFindings(material, {hasTextures:material.textures > 0}));
   if (topology.degenerate) warn('DEGENERATE_FACES', {where:{count:topology.degenerate, verts:topology.degenerateVerts}});
   if (topology.nonmanifoldEdges) warn('NONMANIFOLD_EDGES', {where:{count:topology.nonmanifoldEdges, verts:topology.nonmanifoldVerts}});
   if (!uv.triangles) findings.push({code:'UV_ABSENT', level:'INFO'});
@@ -303,13 +368,34 @@ export function inspect(buffer, expectVrm = false) {
       warn('UV_DEGENERATE', {where:{count:uv.degenerate}});
     if (uv.overlap?.verdict === 'OVERLAP')
       warn('UV_OVERLAP', {pct:uv.overlap.areaFrac * 100, where:{tris:uv.overlap.overlappedTris}});
+    const q = uv.quality;
+    if (q?.outCanvas) warn('UV_OUT_OF_CANVAS', {where:{count:q.outCanvas}});
+    if (q?.needle) {
+      const major = q.areaFrac.needle > 0.001 || q.needle > 100;
+      findings.push({code:'UV_NEEDLE', level:major ? 'WARN' : 'INFO', where:{count:q.needle}});
+    }
+    if (q?.distorted && q.areaFrac.distorted > 0.001) {
+      const major = q.areaFrac.distorted > 0.01;
+      findings.push({code:'UV_DISTORTED', level:major ? 'WARN' : 'INFO',
+        pct:q.areaFrac.distorted * 100, where:{count:q.distorted}});
+    }
+    if (q?.flipped) findings.push({code:'UV_FLIPPED', level:'INFO', where:{count:q.flipped}});
+    const texel = uv.texel;
+    if (texel?.islands?.blurred) {
+      const major = texel.islands.blurAreaPct >= 0.5 || (texel.islands.worstMajor ?? 0) < 500;
+      if (major) warn('UV_TEXEL_BLUR_MAJOR', {where:{count:texel.islands.blurred}});
+      else findings.push({code:'UV_TEXEL_BLUR_MINOR', level:'INFO', where:{count:texel.islands.blurred}});
+    }
+    if (texel?.spreadX > 3) findings.push({code:'UV_TEXEL_SPREAD', level:'INFO', where:{count:texel.spreadX}});
   }
   if (vertices > VERT_WARN) findings.push({code:'VERT_BUDGET', level:'INFO', where:{count:vertices}});
   const total = [...mass.values()].reduce((a,b)=>a+b,0);
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
-  return {parts, nodes, vertices, tri, joints, findings, weighted, shares,
+  const selfIntersection = selfIntersectionStats(parts);
+  if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
+  return {selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
     multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), topology, uv, maxInfluences,
-    ...(animations ? {animations} : {}), ...(vrm ? {vrm} : {})};
+    material, ...(animations ? {animations} : {}), ...(vrm ? {vrm} : {})};
 }
 
 export function report(model, target, rules, name) {
@@ -321,15 +407,22 @@ export function report(model, target, rules, name) {
   const budget = {tri, tri_limit:limit, bones:joints, bones_limit:bones,
     verdict:tri > rules.block ? 'BLOCKED' : tri > limit ? 'WARN' : 'OK',
     bones_verdict:bones && joints > bones ? 'WARN' : joints && joints < rules.minBones ? 'INFO' : 'OK'};
-  const skipped = ['deformation', 'poses', 'anatomy', 'materials', 'UV stretch and texel density', 'animation playback'];
+  const skipped = ['deformation', 'poses', 'anatomy', 'material appearance', 'clearance', 'coplanar intersections', 'animation playback'];
+  if (!model.uv?.texel) skipped.push('UV texel density');
+  if (!model.material) skipped.push('material structure');
+  if (model.selfIntersection?.skipped) skipped.push('self-intersection: ' + model.selfIntersection.reason);
   if (!model.uv?.triangles) skipped.push('UV structure (no UV coordinates)');
   if (model.uv?.overlapSkipped) skipped.push('UV overlap above ' + MAX_UV_OVERLAP + ' triangles');
+  if (model.material?.externalImages) skipped.push('external texture bytes');
+  if (model.material?.unknownSizeImages) skipped.push('unknown image sizes');
+  if (model.animations?.invalidTargets || model.animations?.badOutputs) skipped.push('unparseable animation channels');
   if (weighted < vertices) skipped.push('weights on ' + (vertices-weighted) + ' vertices without WEIGHTS_0');
   if (multiple) skipped.push('per-skin mapping and dominance');
   if (multiple) skipped.push('joint index checks per skin');
   if (unindexed) skipped.push('CLI triangle parity for non-indexed geometry');
   if (model.vrm) skipped.push('VRM expressions and spring physics');
-  return {tool:'rigcheck-playground', scope:'partial', model:name, target, vertices, weighted, budget, findings, skipped,
+  return {tool:'rigcheck-playground', scope:'partial', model:name, target, vertices, weighted, budget, findings, skipped, selfIntersection:model.selfIntersection,
     ...(model.topology ? {topology:model.topology} : {}), ...(model.uv ? {uv:model.uv} : {}),
+    ...(model.material ? {material:model.material} : {}),
     ...(model.animations ? {animations:model.animations} : {}), ...(model.vrm ? {vrm:model.vrm} : {})};
 }

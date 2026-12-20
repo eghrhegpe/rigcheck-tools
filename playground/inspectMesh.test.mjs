@@ -120,3 +120,33 @@ test('UV analyzer marks overlap as skipped above the triangle cap', () => {
   assert.equal(r.overlapSkipped, true);
   assert.equal(r.overlap, null);
 });
+
+test('UV analyzer reports quality defects and texel density', () => {
+  const analyzer = createUvAnalyzer({texSizes: new Map([[0, {w:1000, h:1000}]])});
+  analyzer.add(0,0, 1,0, 0,1, 0,0,0, 1,0,0, 0,1,0, 0);
+  analyzer.add(0.2,0.2, 0.7,0.2, 0.2,0.2001, 0,0,0, 10,0,0, 0,10,0, 0);
+  analyzer.add(0.4,0.4, 0.5,0.4, 0.4,0.45, 0,0,0, 1,0,0, 0,1,0, 0);
+  analyzer.add(0,0, 0,1, 1,0, 5,0,0, 5,1,0, 6,0,0, 0);
+  const r = analyzer.finish();
+  assert.equal(r.quality.outCanvas, 0);
+  assert.equal(r.quality.needle, 1);
+  assert.equal(r.quality.distorted >= 1, true);
+  assert.equal(r.quality.flipped, 1);
+  assert.ok(r.texel.median > 0);
+  assert.ok(r.texel.islands.worst <= r.texel.islands.median);
+
+  const outside = createUvAnalyzer();
+  outside.add(1.2,0, 2,0, 1.2,1, 0,0,0, 1,0,0, 0,1,0, 0);
+  assert.equal(outside.finish().quality.outCanvas, 1);
+});
+import {selfIntersectionStats} from './inspectSelfint.mjs';
+test('strict crossings exclude contact and never report truncated scans as clean', () => {
+  const probe = (z, opts) => selfIntersectionStats([{position:[
+    0,0,0, 2,0,0, 0,2,0, .5,.5,z, .5,.5,1, 3,3,1
+  ]}], opts);
+  assert.equal(probe(-1).pairs, 1);
+  assert.equal(probe(0).pairs, 0);
+  assert.equal(probe(1).pairs, 0);
+  assert.equal(probe(-1,{maxCandidatePairs:0}).skipped,true);
+  assert.equal(probe(-1,{maxTriangles:1}).skipped,true);
+});

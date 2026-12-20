@@ -10,6 +10,14 @@ export const MAX_UV_OVERLAP = 60000;
 export const VERT_WARN = 200000;
 export const INFLUENCE_WARN = 4;
 export const JOINT_PALETTE_WARN = 256;
+export const UV_NEEDLE_ASPECT = 1000;
+export const UV_DISTORT_RATIO = 3;
+export const UV_CANVAS_EPS = 1e-6;
+export const UV_BLUR_PX_PER_M = 500;
+export const UV_AMPLE_PX_PER_M = 2000;
+export const UV_OVER_PX_PER_M = UV_AMPLE_PX_PER_M * 5;
+export const UV_MAJOR_ISLAND_AREA_PCT = 0.5;
+export const UV_SPREAD_X_WARN = 3;
 const EDGE_TOL = 1e-9;
 const SAT_TOL = 1e-7;
 const WELD = 1e4;              // 0.1mm 网格量化，对齐 core/mesh_io.py WELD_TOL_DIGITS=4
@@ -199,7 +207,18 @@ function overlapStats(tris, totalArea) {
   };
 }
 
-export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP} = {}) {
+function quantile(values, p) {
+  if (!values.length) return 0;
+  return values[Math.min(values.length - 1, Math.floor(values.length * p))];
+}
+
+function median(values) {
+  if (!values.length) return 0;
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+}
+
+export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} = {}) {
   const uvids = new Map();
   const parent = [];
   const find = a => {
@@ -222,7 +241,10 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP} = {}) {
   };
   let triangles = 0, degenerate = 0, areaSum = 0, overlapSkipped = false;
   let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  let worldAreaSum = 0, flipped = 0, outCanvas = 0, needle = 0, distorted = 0;
+  let flippedArea = 0, outCanvasArea = 0, needleArea = 0, distortedArea = 0;
   const valid = [];
+  const metrics = [];
   function add(u0, v0, u1, v1, u2, v2, px0, py0, pz0, px1, py1, pz1, px2, py2, pz2, material = -1) {
     triangles++;
     for (const [u, v] of [[u0, v0], [u1, v1], [u2, v2]]) {
@@ -235,7 +257,28 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP} = {}) {
     const k1 = keyToId(px1, py1, pz1, u1, v1);
     const k2 = keyToId(px2, py2, pz2, u2, v2);
     union(k0, k1); union(k1, k2); union(k0, k2);
-    const area = Math.abs((u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)) / 2;
+    const signed = ((u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)) / 2;
+    const area = Math.abs(signed);
+    const e1x = px1 - px0, e1y = py1 - py0, e1z = pz1 - pz0;
+    const e2x = px2 - px0, e2y = py2 - py0, e2z = pz2 - pz0;
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    const area3 = Math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
+    worldAreaSum += area3;
+    const edgeU = [u1 - u0, u2 - u1, u0 - u2], edgeV = [v1 - v0, v2 - v1, v0 - v2];
+    const longest = Math.max(edgeU[0] * edgeU[0] + edgeV[0] * edgeV[0],
+      edgeU[1] * edgeU[1] + edgeV[1] * edgeV[1], edgeU[2] * edgeU[2] + edgeV[2] * edgeV[2]);
+    const aspect = area > UV_DEGENERATE_AREA ? longest / (2 * area) : Infinity;
+    const isOut = [u0, v0, u1, v1, u2, v2].some(x => !Number.isFinite(x) || x < -UV_CANVAS_EPS || x > 1 + UV_CANVAS_EPS);
+    const isFlipped = signed < -UV_DEGENERATE_AREA;
+    const isNeedle = aspect > UV_NEEDLE_ASPECT;
+    const good = area3 > UV_DEGENERATE_AREA && area > UV_DEGENERATE_AREA;
+    const rawRatio = good ? area3 / area : 1;
+    metrics.push({area3, area, good, rawRatio, isOut, isFlipped, isNeedle, k0, material});
+    if (isFlipped) { flipped++; flippedArea += area3; }
+    if (isOut) { outCanvas++; outCanvasArea += area3; }
+    if (isNeedle) { needle++; needleArea += area3; }
     if (!(area > UV_DEGENERATE_AREA)) { degenerate++; return; }
     areaSum += area;
     if (valid.length < maxOverlap) {
@@ -250,6 +293,55 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP} = {}) {
     let islands = 0;
     for (let i = 0; i < parent.length; i++) if (parent[i] === i) islands++;
     const boxArea = triangles ? Math.max(0, maxU - minU) * Math.max(0, maxV - minV) : 0;
+    const ratios = metrics.filter(m => m.good).map(m => m.rawRatio).sort((a, b) => a - b);
+    const ratioMedian = median(ratios);
+    for (const m of metrics) {
+      const rel = m.good && ratioMedian > 0 ? m.rawRatio / ratioMedian : 0;
+      const isDistorted = (m.good && (rel > UV_DISTORT_RATIO || rel < 1 / UV_DISTORT_RATIO)) ||
+        (!m.good && m.area3 > UV_DEGENERATE_AREA);
+      if (isDistorted) { distorted++; distortedArea += m.area3; }
+    }
+    const densities = [];
+    const islandPx = new Map(), islandWorld = new Map();
+    for (const m of metrics) {
+      const tex = texSizes?.get(m.material);
+      if (!tex || !tex.w || !tex.h || m.area <= UV_DEGENERATE_AREA || m.area3 <= UV_DEGENERATE_AREA) continue;
+      const px = m.area * tex.w * tex.h;
+      densities.push(Math.sqrt(px / m.area3));
+      const root = find(m.k0);
+      islandPx.set(root, (islandPx.get(root) || 0) + px);
+      islandWorld.set(root, (islandWorld.get(root) || 0) + m.area3);
+    }
+    densities.sort((a, b) => a - b);
+    const islandDensities = [...islandPx.entries()].map(([root, px]) => {
+      const world = islandWorld.get(root) || 0;
+      return {density: world > 1e-9 ? Math.sqrt(px / world) : 0, world};
+    }).filter(x => x.world > 1e-9).sort((a, b) => a.density - b.density);
+    const islandWorldTotal = islandDensities.reduce((sum, x) => sum + x.world, 0) || worldAreaSum || 1;
+    const blurred = islandDensities.filter(x => x.density < UV_BLUR_PX_PER_M);
+    const blurAreaPct = 100 * blurred.reduce((sum, x) => sum + x.world, 0) / islandWorldTotal;
+    const major = islandDensities.filter(x => 100 * x.world / islandWorldTotal >= UV_MAJOR_ISLAND_AREA_PCT);
+    const texel = densities.length ? {
+      median: quantile(densities, 0.5), p10: quantile(densities, 0.1), p90: quantile(densities, 0.9),
+      spreadX: quantile(densities, 0.9) / Math.max(quantile(densities, 0.1), 1),
+      islands: islandDensities.length ? {
+        n: islandDensities.length,
+        median: quantile(islandDensities.map(x => x.density), 0.5),
+        worst: islandDensities[0].density,
+        worstMajor: major.length ? major[0].density : null,
+        blurred: blurred.length, blurAreaPct,
+      } : null,
+    } : null;
+    const quality = triangles ? {
+      flipped, outCanvas, needle, distorted,
+      areaFrac: {
+        flipped: worldAreaSum ? flippedArea / worldAreaSum : 0,
+        outCanvas: worldAreaSum ? outCanvasArea / worldAreaSum : 0,
+        needle: worldAreaSum ? needleArea / worldAreaSum : 0,
+        distorted: worldAreaSum ? distortedArea / worldAreaSum : 0,
+      },
+      thresholds: {aspect: UV_NEEDLE_ASPECT, distort: UV_DISTORT_RATIO, canvasEps: UV_CANVAS_EPS},
+    } : null;
     return {
       present: triangles > 0,
       triangles,
@@ -260,6 +352,8 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP} = {}) {
       coverage: boxArea > 0 ? areaSum / boxArea : 0,
       islands,
       overlapSkipped,
+      quality,
+      texel,
       overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum) : null,
     };
   }
