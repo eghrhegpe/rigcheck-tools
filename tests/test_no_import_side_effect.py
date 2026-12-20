@@ -103,7 +103,7 @@ class NoImportSideEffect(unittest.TestCase):
 
     def test_part_features_import_is_pure(self):
         """反例钉死：part_features 曾被 breadth_ab / weight_rebind import 就跑一遍导出。"""
-        src = registry.find_script(TOOL, "part_features.py").read_text(encoding="utf-8")
+        src = (TOOL / "core" / "part_features.py").read_text(encoding="utf-8")
         tree = ast.parse(src)
         io = [c for n in _top_level_exec(tree) for c in ast.walk(n) if isinstance(c, ast.Call)
               and (getattr(c.func, "attr", None) or getattr(c.func, "id", "")) in IO_CALLS]
