@@ -953,6 +953,7 @@ tools/uv/outfit_scope.py
 tools/uv/postbind_suite.py
 tools/uv/salvage_triage.py
 tools/uv/uv_area_budget.py
+tools/uv/uv_area_budget_render.py
 tools/uv/uv_atlas_match.py
 tools/uv/uv_auto_plan.py
 tools/uv/uv_chart_merge.py
