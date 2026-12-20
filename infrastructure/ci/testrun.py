@@ -30,6 +30,7 @@ import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
 _boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
 if _boot_ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _boot_ROOT)
+from proc_io import append_jsonl  # noqa: E402
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
@@ -128,10 +129,9 @@ def _trace(event):
     if not _TRACE_PATH:
         return
     try:
-        with open(_TRACE_PATH, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"event": event,
-                                 "at": round(time.monotonic() - _TRACE_T0, 3)},
-                                ensure_ascii=False) + "\n")
+        append_jsonl(_TRACE_PATH, {"event": event,
+                                   "at": round(time.monotonic() - _TRACE_T0, 3)},
+                     ensure_ascii=False)
     except OSError as e:
         if not _TRACE_WARNED:
             print(f"testrun 阶段追踪写入失败（{e}），本轮超时诊断可能缺阶段信息", file=sys.stderr)
