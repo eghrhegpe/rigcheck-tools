@@ -111,7 +111,7 @@ class RealTree(unittest.TestCase):
         total, _tmp = docgen._tool_counts(root)
         self.assertEqual(total, len(docgen._root_py(head)))
         wip = docgen._tool_wip(root)
-        disk = len([p for p in tools.glob("*.py") if p.name != "__init__.py"])
+        disk = len(docgen._disk_script_names(tools))
         if wip:
             self.assertEqual((wip[0], wip[1]), (total, disk),
                              "口径注必须说「HEAD 数 + 盘上数」，否则报红读成文档错")

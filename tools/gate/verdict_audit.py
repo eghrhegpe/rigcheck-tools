@@ -66,7 +66,7 @@ DATAS = (None,
 
 def sites(src: str | None = None) -> list[dict]:
     """`_verdict` 的所有出口：[(行号, 这条出口能返回的标签们)]，按行号排。"""
-    src = src or (HERE / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
+    src = src or (HERE / "core/status_scan.py").read_text(encoding="utf-8")
     fn = next(n for n in ast.walk(ast.parse(src))
               if isinstance(n, ast.FunctionDef) and n.name == "_verdict")
     out = []

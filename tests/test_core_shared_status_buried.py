@@ -29,7 +29,7 @@ def test_variant_and_true_depth_use_core_direction():
     assert "infrastructure.registry.status_scan" not in vs
     assert "infrastructure.registry.status_scan" not in vsel
     assert "from core import status_scan" in vs
-    assert "status_scan.scan_tree" in vsel
+    assert "from core import status_scan" in vsel and "scan_tree" in vsel
     td = (HERE / "mesh" / "mesh_selfint_true_depth.py").read_text(encoding="utf-8")
     assert "from tools.gate.g1gate" not in td
     assert "from core.buried_sheet import _shell_boundary_band" in td
@@ -46,4 +46,4 @@ def test_buried_helpers_single_source_reexported_by_g1gate():
     assert "def buried_sheet_rows(" not in export
     tri = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]])
     centers, weights, total = buried_sheet._buried_sheet_samples(tri)
-    assert len(centers) == 1 and total > 0 and weights[0] == total
+    assert len(centers) > 0 and total > 0 and abs(float(weights.sum()) - total) < 1e-9

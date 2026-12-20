@@ -86,7 +86,7 @@ def load_obj_tris(path):
 
 def tri_parts(path, tris):
     """三角 → 件号（part_peek 0.1mm 焊后连通块，按三角首顶点归属件；与 si_cluster/true_depth 同口径）。"""
-    import part_peek
+    from core import part_peek
     pk = part_peek.analyze(str(path), vertex_maps=True, with_bowtie=False)
     vc = np.asarray(pk["vertex_comp"], dtype=np.int64)
     return vc[tris[:, 0]]

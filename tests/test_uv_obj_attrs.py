@@ -13,7 +13,7 @@ if HERE not in sys.path:
 
 from core import mesh_io
 from tools.uv import uv_legalize as LG
-from tools.uv import uv_semantic_core as core
+from core import uv_semantic_core as core
 
 
 def _attr_obj():

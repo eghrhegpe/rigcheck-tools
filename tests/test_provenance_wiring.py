@@ -94,13 +94,19 @@ class TempRepoCase(unittest.TestCase):
 class RealRepoWiring(unittest.TestCase):
     """真仓只验结构，不验「差异为 0」——并行会话随时在改。"""
 
-    def setUp(self):
-        self.root = HERE.parent
-        # 分层布局后脚本进了族目录（tools/ infrastructure/ anim/ …），只 glob 顶层
-        # `_rigcheck/*.py` 只能收到 11 个根级件，覆盖数断言必然不成立——递归收。
-        self.rels = IP.corpus(self.root, ["_rigcheck/**/*.py", "docs/016-*.md"])
-        self.prov = IP.bulk_stamp(self.root, self.rels, "worktree")
-        self.dm = IP.diff_modes(self.root, self.rels)
+    @classmethod
+    def setUpClass(cls):
+        cls.root = HERE.parent
+        # 分层布局后脚本进了族目录/声明层；只收产品脚本核心子树 + 嵌套账仓样点，
+        # 不把 800+ 测试件也算进整份指纹（每次 git hash-object 都白读一遍）。
+        cls.rels = IP.corpus(cls.root, [
+            "_rigcheck/core/**/*.py", "_rigcheck/tools/**/*.py",
+            "_rigcheck/infrastructure/**/*.py", "_rigcheck/mesh/**/*.py",
+            "_rigcheck/anim/**/*.py", "_rigcheck/reports/critique/ledger.json",
+            "docs/016-*.md",
+        ])
+        cls.prov = IP.bulk_stamp(cls.root, cls.rels, "worktree")
+        cls.dm = IP.diff_modes(cls.root, cls.rels)
 
     def test_manifest_covers_scripts(self):
         self.assertGreater(self.prov["count"], 400)

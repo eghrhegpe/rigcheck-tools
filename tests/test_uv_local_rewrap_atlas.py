@@ -97,7 +97,7 @@ class TestWholeAtlasRewrap(unittest.TestCase):
         np.testing.assert_array_equal(result["UV"], before)
 
     def test_no_local_candidate_skips_whole_atlas_audit(self):
-        with patch("uv.uv_legalize.whole_atlas_audit") as audit:
+        with patch("core.uv_legalize.whole_atlas_audit") as audit:
             result = self.checked(())
 
         audit.assert_not_called()
