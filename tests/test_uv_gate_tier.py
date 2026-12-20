@@ -470,6 +470,40 @@ def t_identical_coverage_is_not_proof_of_reuse():
 
 
 
+
+def t_gate_tier_param_modes_and_bind_legacy():
+    d = GT.normalize_gate_tier_params()
+    assert d == {"res": 2048, "whitelist_reuse": None,
+                 "coverage_grid": None, "coverage_bounds": False}
+    data = _mesh([[(0.1, 0.1), (0.4, 0.1), (0.4, 0.4)],
+                  [(0.1, 0.1), (0.4, 0.4), (0.1, 0.4)]])
+    V, VT, F, FT = data
+    opts = dict(res=128, whitelist_reuse=None, coverage_grid=64, coverage_bounds=True)
+    a = GT.gate_tier(V, VT, F, FT, **opts)
+    b = GT.gate_tier(V, VT, F, FT, params=opts)
+    c = GT.gate_tier(V, VT, F, FT, *opts.values())
+    assert a == b == c
+    assert GT.gate_tier(V, VT, F, FT) == GT.gate_tier(V, VT, F, FT, res=2048)
+    try:
+        GT.normalize_gate_tier_params({"not_a_param": 1})
+        assert False, "unknown mapping key must fail"
+    except ValueError:
+        pass
+    try:
+        GT.normalize_gate_tier_params(not_a_param=1)
+        assert False, "unknown keyword must fail"
+    except TypeError:
+        pass
+    for call in (lambda: GT.gate_tier(V, VT, F, FT, 128, res=128),
+                 lambda: GT.gate_tier(V, VT, F, FT, 128, params={"res": 128}),
+                 lambda: GT.gate_tier(V, VT, F, FT, 1, 2, 3, 4, 5)):
+        try:
+            call()
+            assert False, "duplicate/extra config args must fail"
+        except TypeError:
+            pass
+    print("OK gate_tier_param_modes_and_bind_legacy")
+
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
          t_l1_measures_only_triangles_participating_in_repeated_overlaps,
          t_l1_fan_triangles_do_not_share_a_face_level_cache_entry,
@@ -487,7 +521,8 @@ CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
          t_l0_illegal_index, t_l0_missing_ft_row, t_l0_excess_ft_row,
          t_l0_short_ft_face, t_l0_long_ft_face, t_l0_negative_f_index,
          t_l0_out_of_range_f_index, t_l0_fractional_f_index,
-         t_l0_malformed_uv_and_missing_geometry_are_distinct, t_degenerate_zero_area, t_return_contract]
+         t_l0_malformed_uv_and_missing_geometry_are_distinct, t_degenerate_zero_area, t_return_contract,
+         t_gate_tier_param_modes_and_bind_legacy]
 
 if __name__ == '__main__':
     for c in CASES:
