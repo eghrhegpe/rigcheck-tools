@@ -37,6 +37,7 @@ from rigcheck_util import ensure_utf8_stdio
 
 ensure_utf8_stdio()      # 纯 Python 直跑件打印 ✓⚠→ 必须兜底（docs/143）
 
+import argparse
 import ast
 import re
 import sys
@@ -49,7 +50,8 @@ BASELINE = HERE / "baselines" / "skip_audit_baseline.json"
 ENV_RX = re.compile(
     r"bpy|blender|node|pillow|trimesh|websockets|环境无|本机无|没装|未安装|"
     r"checkout|不是 git 仓库|技能包|不可导入|导入期退出|"
-    r"没有 \w+ 元素|没有 \w+ 字段|无该字段",   # 数据形态（资产本来就没有这本字段）≠ 缺件
+    r"没有 \w+ 元素|没有 \w+ 字段|无该字段|"  # 数据形态 ≠ 缺件
+    r"\Arequires real POSIX Flake8\Z",  # 真实 POSIX / Flake8 测试的完整环境条件
     re.I)
 OBSOLETE_RX = re.compile(r"已清|已迁走|永久|不再存在|已删除|已退役")
 UNTIL_RX = re.compile(r"skip-until\s*:\s*(\d{4}-\d{2}-\d{2})")
@@ -209,10 +211,17 @@ def report(rows, base: dict | None = None) -> tuple:
 
 
 def main(argv=None) -> int:
-    argv = list(argv or [])
-    root = Path(argv[1]) if len(argv) > 1 else HERE
+    parser = argparse.ArgumentParser(description="审计测试跳过原因与期限")
+    parser.add_argument("root", nargs="?", type=Path, default=HERE)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="审计，不写基线（默认）")
+    mode.add_argument("--freeze", action="store_true", help="重新生成基线")
+    options = parser.parse_args(argv[1:] if argv is not None else [])
+    root = options.root
+    if not any(path.is_file() for path in (root / "tests").glob("test_*.py")):
+        parser.error(f"未找到 tests/test_*.py，无法审计：{root}")
     rows = scan(root)
-    if "--freeze" in argv:
+    if options.freeze:
         base = freeze(rows)
         print(f"冻结 {len(base)} 条 skip 债 → {BASELINE}")
         return 0

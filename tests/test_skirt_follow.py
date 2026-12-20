@@ -14,10 +14,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent          # _rigcheck/
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "skirt"))
 
-import skirt_follow as F       # noqa: E402
-import skirt_protocol as P     # noqa: E402
+from core import skirt_follow as F  # noqa: E402
+from skirt import skirt_protocol as P  # noqa: E402
 
 BASE = dict(drive_script_sha256="x", frame_range=[1, 60], frame_step=1,
             measurement_version="m", thresh_mm=10.0, coordinate="c",

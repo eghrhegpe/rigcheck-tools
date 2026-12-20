@@ -12,9 +12,12 @@
 | 基线内不报 / 基线外必报 | 冻结只压存量，不放过新增 |
 | **改文案不解除告警** | `# noqa` 式豁免不能靠改字符串绕过 |
 """
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -37,11 +40,13 @@ HEAD = "import unittest\nclass T(unittest.TestCase):\n    def t(self):\n"
 class Classify(unittest.TestCase):
     def test_environmental_reasons(self):
         for r in ("环境无 Node", "本机无 bpy", "工具仓不是 git 仓库",
-                  "没有 outfits 元素", "单仓 checkout 没有技能包"):
+                  "没有 outfits 元素", "单仓 checkout 没有技能包",
+                  "requires real POSIX Flake8"):
             self.assertEqual(S.classify(r), "environmental", r)
 
     def test_temporary_reasons(self):
-        for r in ("交付件不在盘", "缺真实件 x.glb", "账仓无 status.json"):
+        for r in ("交付件不在盘", "缺真实件 x.glb", "账仓无 status.json",
+                  "requires real POSIX Flake8 and still-missing fixture"):
             self.assertEqual(S.classify(r), "temporary", r)
 
     def test_obsolete_reasons(self):
@@ -83,6 +88,23 @@ class Verdicts(unittest.TestCase):
         self.assertEqual([r["verdict"] for r in rows], ["pseudo-skip"])
         errors, _ = S.report(rows, {})
         self.assertTrue(errors)
+
+
+class CommandLine(unittest.TestCase):
+    def test_check_option_audits_default_root_and_reports_real_debt(self):
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")\n'})
+        out = io.StringIO()
+        with patch.object(S, "HERE", root), contextlib.redirect_stdout(out):
+            with patch("diagnostics.probes.provenance.report", return_value=0):
+                self.assertEqual(S.main(["skip_audit.py", "--check"]), 1)
+        self.assertIn("skip 总 1 处", out.getvalue())
+        self.assertIn("no-deadline", out.getvalue())
+
+    def test_missing_test_root_is_not_a_clean_scan(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                S.main(["skip_audit.py", td])
+            self.assertEqual(raised.exception.code, 2)
 
 
 class Baseline(unittest.TestCase):
