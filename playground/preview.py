@@ -17,7 +17,7 @@ from rig.rig_families import TOO_DOMINANT_PCT
 
 def stage(out):
     viewer = ROOT / "defect_viewer"
-    for name in ("index.html", "style.css", "inspect.mjs", "view.mjs", "app.mjs"):
+    for name in ("index.html", "style.css", "inspect.mjs", "inspectObj.mjs", "view.mjs", "app.mjs"):
         shutil.copyfile(HERE / name, out / name)
     for name in ("selection.js", "camera.js", "stage_core.js", "webgl_context_ui.js"):
         shutil.copyfile(viewer / "js" / name, out / name)
