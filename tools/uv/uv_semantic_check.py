@@ -82,7 +82,15 @@ def _needle_arrays(VT, F, FT, res=2048):
                 max_edge_px=Lpx, aspect=asp)
 
 
-def needle_stats(VT, F, FT, res=2048, aspect_levels=(100.0, 1000.0, 10000.0), _arrays=None):
+_NEEDLE_STATS_DEFAULTS = {
+    "res": 2048, "aspect_levels": (100.0, 1000.0, 10000.0), "_arrays": None,
+}
+_NEEDLE_STATS_LEGACY_KEYS = ("res", "aspect_levels", "_arrays")
+normalize_needle_stats_params = _uv_params.make_param_normalizer(
+    _NEEDLE_STATS_DEFAULTS, "needle_stats")
+
+
+def needle_stats(VT, F, FT, *legacy, **options):
     """针状/退化三角统计（逐面，UV 单位下算 aspect 再换算 px）。
 
     aspect = 最长 UV 边² / |UV 面积²|（对三角即 最长边/最小高；对多边形是统一代理），
@@ -91,6 +99,13 @@ def needle_stats(VT, F, FT, res=2048, aspect_levels=(100.0, 1000.0, 10000.0), _a
     返回键：faces / collapsed_faces / needle_max_aspect / needle_max_edge_px / needle_faces_aspect_gt_<L>... /
     needle_uv_area_frac（默认阈值 100/1000/10000）。
     """
+    bad = [key for key in options if key != "params" and key not in _NEEDLE_STATS_LEGACY_KEYS]
+    if bad:
+        raise TypeError("needle_stats() got an unexpected keyword argument '%s'" % bad[0])
+    cfg = _uv_params.bind_legacy_options(
+        normalize_needle_stats_params, _NEEDLE_STATS_LEGACY_KEYS,
+        legacy, options, "needle_stats")
+    res, aspect_levels, _arrays = cfg["res"], cfg["aspect_levels"], cfg["_arrays"]
     arr = _arrays if _arrays is not None else _needle_arrays(VT, F, FT, res=res)
     levels = [float(x) for x in aspect_levels]
     a2 = arr['area2']; asp = arr['aspect']; Lpx = arr['max_edge_px']

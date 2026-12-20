@@ -260,3 +260,29 @@ def test_normalize_semantic_audit_params_and_call_modes_equivalence():
         assert False, "too many positional config args must fail"
     except TypeError:
         pass
+
+
+def test_normalize_needle_stats_params_and_call_modes_equivalence():
+    V, VT, F, FT = _needle_mesh()
+    base = SC.normalize_needle_stats_params()
+    assert base["res"] == 2048
+    assert base["aspect_levels"] == (100.0, 1000.0, 10000.0)
+    assert base["_arrays"] is None
+    opts = dict(res=512, aspect_levels=(50.0, 2000.0), _arrays=None)
+    rk = SC.needle_stats(VT, F, FT, **opts)
+    rp = SC.needle_stats(VT, F, FT, params=opts)
+    rl = SC.needle_stats(VT, F, FT, 512, (50.0, 2000.0), None)
+    assert rk == rp == rl
+    def _fails(fn, error):
+        try:
+            fn()
+        except error:
+            return True
+        return False
+
+    assert _fails(lambda: SC.normalize_needle_stats_params({"not_a_param": 1}), ValueError)
+    assert _fails(lambda: SC.normalize_needle_stats_params(not_a_param=1), TypeError)
+    for call in (lambda: SC.needle_stats(VT, F, FT, 512, res=512),
+                 lambda: SC.needle_stats(VT, F, FT, 512, params={"res": 512}),
+                 lambda: SC.needle_stats(VT, F, FT, 512, (10.0,), None, 1)):
+        assert _fails(call, TypeError)
