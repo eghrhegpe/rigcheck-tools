@@ -147,7 +147,7 @@ def geodesic_partition(V, E, hand, tips):
 
 def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(1100, 800),
                 merge=0.018, merge_mode="dist"):
-    from hand import hand_finger_count as fc
+    from core import hand_finger_count as fc
     from core import saliency as sl
     bone = "DEF-hand." + side
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones), None)

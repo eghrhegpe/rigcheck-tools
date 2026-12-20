@@ -26,7 +26,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
 
-from uv import uv_obj_io as _obj_io  # noqa: E402
+from core import uv_obj_io as _obj_io  # noqa: E402
 from rigcheck_util import (  # noqa: E402
     load_obj_vt, load_obj_vn, load_obj_vtn, align_obj_attributes, align_obj_normals as _align_obj_normals,
 )

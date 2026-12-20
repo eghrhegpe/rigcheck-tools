@@ -61,7 +61,7 @@ def main(argv=None):
     from core import pose_prims as ps
     import hand_views as hv
     from core import mesh_guard as mg
-    from hand import hand_finger_count as fc
+    from core import hand_finger_count as fc
 
     side = str(o.get("side", "R")).upper()[:1]
     bone = "DEF-hand." + side

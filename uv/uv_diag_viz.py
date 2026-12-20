@@ -30,7 +30,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from tex.tex_structure_probe import DIST, island_labels  # noqa: E402
-from diagnostics.probes import viewing_conditions as vc  # noqa: E402
+from core import viewing_conditions as vc  # noqa: E402
 from uv import uv_geom as _geom  # noqa: E402
 
 import numpy as np  # noqa: E402

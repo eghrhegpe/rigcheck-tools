@@ -21,7 +21,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import exit_cli, run_capture  # noqa: E402
-from uv import uv_obj_io as _obj_io  # noqa: E402
+from core import uv_obj_io as _obj_io  # noqa: E402
 from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 import argparse
 import json

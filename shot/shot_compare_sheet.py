@@ -18,7 +18,7 @@ from proc_io import read_json  # noqa: E402
 import argparse, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
-from shot import shot_meta as SMETA    # noqa: E402
+from core import shot_meta as SMETA    # noqa: E402
 
 FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",

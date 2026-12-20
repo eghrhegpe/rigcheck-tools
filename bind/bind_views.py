@@ -48,7 +48,7 @@ from core import heat_palette  # noqa: E402  热力色标唯一实现（图例�
 from core import pose_util    # noqa: E402
 from tools.viewer import render_common  # noqa: E402  出图守门单源（docs/1164）
 from tools.viewer import shotlib as S  # noqa: E402  （相机/采样唯一实现）
-from shot import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
+from core import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
 
 BV_REV = "3"   # 卡面口径：rev3 起带信息卡抬头（上一轮 rev2 = heat 量程改版）
 from core import view_contract as VC  # noqa: E402  视图命名唯一契约

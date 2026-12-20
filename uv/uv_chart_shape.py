@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_peek
 from proc_io import write_json  # noqa: E402
-from uv import uv_obj_io as _obj_io  # noqa: E402
+from core import uv_obj_io as _obj_io  # noqa: E402
 
 
 # 单源 adapter：uv_obj_io.contract_tri_corners（core.mesh_io 解析）

@@ -725,7 +725,7 @@ def main(argv=None) -> int:
     finger_rows = []
     if finger_mode.lower() != "off":
         try:
-            from hand import hand_finger_count as fc
+            from core import hand_finger_count as fc
         except Exception as e:
             fc = None
             print("GATE G10 finger SKIP（finger_count 不可用：%s）" % e)
@@ -751,7 +751,7 @@ def main(argv=None) -> int:
     geo_ref = str(o.get("finger-geo-ref", "") or "")
     if geo_ref and finger_rows:
         try:
-            from hand import hand_geo_guard as hgg
+            from core import hand_geo_guard as hgg
             import numpy as _np
             for r in finger_rows:
                 part = str(r.get("part") or "")
@@ -909,7 +909,7 @@ def main(argv=None) -> int:
     # 不是绑错：中间 G06–G10 只做关节树，承重只在段骨上。判据收窄到「断点两端都在同一条 built 链里」，
     # 跨链的断点照样报（防止拿一张宽标签把真断链一起免掉）。
     if o.get("tags"):
-        from bone import bone_tags as _bt
+        from core import bone_tags as _bt
         _td = _bt.load(o["tags"])
         _structural = set()
         for _t in _bt.built_tags(_td):
@@ -996,7 +996,7 @@ def main(argv=None) -> int:
         fail=float(o.get("rigid-fail", 0.10)),
         min_part_verts=float(o.get("rigid-part-min", 8)))
     if o.get("tags"):
-        from bone import bone_tags
+        from core import bone_tags
         _td = bone_tags.load(o["tags"])
         _pref = bone_tags.exempt_prefixes(_td)
         if _pref:

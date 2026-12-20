@@ -151,7 +151,7 @@ def main(argv=None):
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
     from hand import hand_views as hv
-    from hand import hand_finger_count as fc
+    from core import hand_finger_count as fc
     from core import pose_prims as ps
 
     mode = str(o.get("mode", "heat"))          # heat | seg | dom

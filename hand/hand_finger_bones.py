@@ -62,7 +62,7 @@ def main(argv=None):
     from mathutils import Vector
 
     import hand_views as hv
-    from hand import hand_finger_count as fc
+    from core import hand_finger_count as fc
     from core import pose_prims as ps
 
     SIDE = str(_opt("side", "R")).upper()[:1]

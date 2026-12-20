@@ -34,7 +34,7 @@ import numpy as np
 
 import uv_peek as up          # 岛口径唯一实现（round(uv,4) 坐标键 + 可焊），不要另立一套
 from proc_io import write_json  # noqa: E402
-from uv import uv_obj_io as _obj_io  # noqa: E402
+from core import uv_obj_io as _obj_io  # noqa: E402
 from uv import uv_geom as _geom  # noqa: E402
 from uv.uv_part_regions import classify_parts  # noqa: E402
 

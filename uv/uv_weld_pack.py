@@ -27,7 +27,7 @@ import os
 import bpy
 import bmesh
 
-from mesh.mesh_weld_remap import round4_remap_obj  # noqa: E402  焊映射纯逻辑（round4，docs/1069）
+from core.mesh_weld_remap import round4_remap_obj  # noqa: E402  焊映射纯逻辑（round4，docs/1069）
 from proc_io import parse_group_pack_args, write_json  # noqa: E402
 
 TOOL_REV = 2
