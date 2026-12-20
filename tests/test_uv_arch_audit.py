@@ -28,7 +28,7 @@ def test_repo_baseline_check_passes():
 
 def test_ratchet_flags_new_bad_smell(tmp_path):
     root = tmp_path / "repo"
-    uv_dir = root / "uv"
+    uv_dir = root / "tools" / "uv"
     uv_dir.mkdir(parents=True)
     body = "def f(a, b, c, d, e, f, g, h, i, j, k):\n    return a + b + c + d + e\n"
     (uv_dir / "uv_a.py").write_text(body, encoding="utf-8")
@@ -45,10 +45,10 @@ def test_ratchet_flags_new_bad_smell(tmp_path):
 
 def test_new_import_cycle_rejected(tmp_path):
     root = tmp_path / "repo"
-    uv_dir = root / "uv"
+    uv_dir = root / "tools" / "uv"
     uv_dir.mkdir(parents=True)
-    (uv_dir / "uv_a.py").write_text("from uv import uv_b as b\n\ndef a():\n    return 1\n", encoding="utf-8")
-    (uv_dir / "uv_b.py").write_text("from uv import uv_a as a\n\ndef b():\n    return 1\n", encoding="utf-8")
+    (uv_dir / "uv_a.py").write_text("from tools.uv import uv_b as b\n\ndef a():\n    return 1\n", encoding="utf-8")
+    (uv_dir / "uv_b.py").write_text("from tools.uv import uv_a as a\n\ndef b():\n    return 1\n", encoding="utf-8")
     baseline = tmp_path / "baseline.json"
     baseline.write_text(json.dumps({
         "baseline": {k: 0 for k in audit.RATCHET_KEYS},

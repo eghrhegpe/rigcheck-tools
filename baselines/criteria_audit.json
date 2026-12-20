@@ -96,12 +96,12 @@
   "tools/viewer/sheet.py": [
    502
   ],
-  "uv/uv_semantic_check.py": [
+  "tools/uv/uv_semantic_check.py": [
    185,
    228,
    229
   ],
-  "uv/uv_verdict.py": [
+  "tools/uv/uv_verdict.py": [
    178
   ],
   "tools/weight/weight_geodesic_bind.py": [

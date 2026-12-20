@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_semantic_core as c
+from tools.uv import uv_semantic_core as c
 
 
 def _square_obj(uv=(0, 0, 1, 0, 1, 1, 0, 1)):

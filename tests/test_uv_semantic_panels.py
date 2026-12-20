@@ -6,8 +6,8 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uv import uv_part_regions as parts
-from uv import uv_semantic_panels as panels
+from tools.uv import uv_part_regions as parts
+from tools.uv import uv_semantic_panels as panels
 
 
 def strip(bottom, top, radius, axis=1):

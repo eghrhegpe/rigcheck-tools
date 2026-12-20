@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""`uv/uv_probe._islands` 迁移等价测试（B2-7 之后的 E2 首次落地，2026-12-15）。
+"""`tools/uv/uv_probe._islands` 迁移等价测试（B2-7 之后的 E2 首次落地，2026-12-15）。
 
 这站是四站里唯一「纯坐标键 + 无编号身份」的实现，所以整段搬到 `lazy_union_find`。
 测试不依赖 Blender：按仓内既有约定（`tests/test_tex_probe.py`）注入假 `bpy`，
@@ -25,7 +25,7 @@ if "bpy" not in sys.modules:                     # uv_probe 顶层只有 `import
     _fake.ops = types.SimpleNamespace()
     sys.modules["bpy"] = _fake
 
-from uv.uv_probe import _islands, uv_key       # noqa: E402
+from tools.uv.uv_probe import _islands, uv_key       # noqa: E402
 
 
 class _Poly:

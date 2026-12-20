@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tests for uv/uv_incremental_weld.py — 合法初值增量缝合的纯逻辑回归。"""
+"""tests for tools/uv/uv_incremental_weld.py — 合法初值增量缝合的纯逻辑回归。"""
 import os
 import sys
 import unittest
@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from uv import uv_incremental_weld as W
+from tools.uv import uv_incremental_weld as W
 
 
 def two_quads(gap=0.5, overlap=False):

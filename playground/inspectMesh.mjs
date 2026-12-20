@@ -1,5 +1,5 @@
 // 纯计算：拓扑统计与 UV 结构分析，供 GLB/VRM 与 OBJ 共用。
-// UV 重叠口径移植自 uv/uv_overlap.py：同材质、AABB sweep-line、SAT 预筛、
+// UV 重叠口径移植自 tools/uv/uv_overlap.py：同材质、AABB sweep-line、SAT 预筛、
 // 半平面裁剪真实面积、尘埃阈 1e-6；岛键与世界位置+UV 量化到 1e-5（同 glb_uv_peek）。
 
 export const TRI_AREA_MIN = 1e-12;

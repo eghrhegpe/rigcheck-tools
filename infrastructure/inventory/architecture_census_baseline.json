@@ -26,20 +26,12 @@
   "tools/part/part_audit.py",
   "tools/rig/rig_audit.py",
   "tools/rig/rig_gate.py",
+  "tools/uv/uv_tex_check.py",
   "tools/weight/weight_format_check.py",
   "tools/weight/weight_group_audit.py",
-  "tools/weight/weight_influence_audit.py",
-  "uv/uv_tex_check.py"
+  "tools/weight/weight_influence_audit.py"
  ],
- "duplicate_group_names": [
-  {
-   "token": "uv",
-   "groups": [
-    "tools/uv",
-    "uv"
-   ]
-  }
- ],
+ "duplicate_group_names": [],
  "large_groups_without_standard": [
   "(root)",
   "anim",
@@ -67,7 +59,6 @@
   "tex",
   "tools/gate",
   "tools/geometry",
-  "tools/uv",
   "workflows/binding"
  ],
  "noncanonical_groups": [

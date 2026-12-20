@@ -64,7 +64,7 @@ def face_colors(obj, tex_path, nf):
     几何本来就没有鞋/腿的缝，能指的只有贴图上的颜色差）。
     """
     from PIL import Image
-    from uv import uv_peek
+    from tools.uv import uv_peek
     _fv, fvt, vt, _nv, _mtl, _tex = uv_peek.parse_uv(obj)
     if len(fvt) != nf:
         return None, "vt 面数 != 面数"

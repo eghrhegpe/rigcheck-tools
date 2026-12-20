@@ -524,7 +524,7 @@ def _uv_chart_case(seed):
 
 def test_uv_chart_id_exact_ids_and_consumer():
     """输出必须**逐位相同**（片号=fi 升序首见），nchart/色相索引才不漂。"""
-    import uv.uv_seam_metrics as M
+    import tools.uv.uv_seam_metrics as M
     for seed in range(80):
         F, UV, UVp = _uv_chart_case(seed)
         if not F:
@@ -538,7 +538,7 @@ def test_uv_chart_id_exact_ids_and_consumer():
 
 def test_uv_chart_id_invariants():
     """同一条共享边上两侧 UV 全等 ⇒ 两个面必须同片；不同片的面必有 UV 不等隔开。"""
-    import uv.uv_seam_metrics as M
+    import tools.uv.uv_seam_metrics as M
     for seed in range(40):
         F, UV, UVp = _uv_chart_case(seed)
         if not F:
@@ -560,7 +560,7 @@ def test_uv_chart_id_invariants():
 
 def test_uv_chart_id_seam_fixture():
     """手工夹具：两三角共享边；UV 一致→同片，把一角改成别的 UV→分两片。"""
-    import uv.uv_seam_metrics as M
+    import tools.uv.uv_seam_metrics as M
     F = [[0, 1, 2], [0, 2, 3]]
     UVp = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [9.0, 9.0]])
     UV = np.array([[0, 1, 2], [0, 2, 3]])
@@ -580,7 +580,7 @@ GOLDEN_SHA256 = "3ed7740518e9eafba19941d16a702188adfc8b3d65e26f59782588759798fa2
 def test_uv_chart_id_real_mesh_golden():
     """真实件（49,895 面 / 75,790 边 / 411 片）：整数组逐位相同 + dtype/shape/非负。"""
     import hashlib
-    import uv.uv_seam_metrics as M
+    import tools.uv.uv_seam_metrics as M
     p = HERE / GOLDEN_OBJ
     if not p.is_file():
         print("skip: 基线 obj 不在")
@@ -646,7 +646,7 @@ def uv_mesh_cases(n=160):
 
 def test_face_shells_random_bitwise():
     """随机网格（含退化面 / 非流形边 / 孤立面）：逐块、逐成员顺序相同。"""
-    import uv.uv_topology as UT
+    import tools.uv.uv_topology as UT
     for vi in uv_mesh_cases():
         ef = uv_edge_table(vi)
         old = legacy_uv_face_shells(vi, ef)
@@ -656,7 +656,7 @@ def test_face_shells_random_bitwise():
 
 def test_face_shells_ef_insertion_order_is_contract():
     """ef 的键插入顺序被消费者间接依赖过：打乱后新旧都必须不变（永久回归）。"""
-    import uv.uv_topology as UT
+    import tools.uv.uv_topology as UT
     rng = random.Random(7)
     for vi in uv_mesh_cases(80):
         ef = uv_edge_table(vi)
@@ -671,7 +671,7 @@ def test_face_shells_ef_insertion_order_is_contract():
 
 def test_face_shells_boundaries():
     """空网格 / 空 ef / 重复面下标 / 空桶 / 越界：异常类型与输出都要同旧实现。"""
-    import uv.uv_topology as UT
+    import tools.uv.uv_topology as UT
     empty = np.zeros((0, 3), dtype=np.int64)
     assert legacy_uv_face_shells(empty, {}) == UT.face_shells(empty, {}) == []
     vi3 = np.array([[0, 1, 2], [1, 0, 3], [0, 1, 4]], dtype=np.int64)
@@ -691,7 +691,7 @@ def test_face_shells_boundaries():
 
 def test_face_shells_nonmanifold_and_invariants():
     """三面共边 → 同壳；只共享顶点 → 异壳（共享顶点不是判据）。"""
-    import uv.uv_topology as UT
+    import tools.uv.uv_topology as UT
     fan = np.array([[0, 1, 2], [1, 0, 3], [0, 1, 4]], dtype=np.int64)
     out = UT.face_shells(fan, uv_edge_table(fan))
     assert [len(g) for g in out] == [3], out
@@ -702,7 +702,7 @@ def test_face_shells_nonmanifold_and_invariants():
 
 def test_face_shells_output_contract():
     """顺序 = (-len, 首面下标)；块内成员升序 —— 消费者用 shells[0] 当主壳。"""
-    import uv.uv_topology as UT
+    import tools.uv.uv_topology as UT
     for vi in uv_mesh_cases(60):
         out = UT.face_shells(vi, uv_edge_table(vi))
         assert out == sorted(out, key=lambda g: (-len(g), g[0]))
@@ -712,8 +712,8 @@ def test_face_shells_output_contract():
 def test_face_shells_real_mesh_golden():
     """真实件（49,895 面 / 62 壳 / 前五 [11871,7400,5487,3817,2812]）：完整输出逐位相同。"""
     import hashlib
-    import uv.uv_seam_metrics as M
-    import uv.uv_topology as UT
+    import tools.uv.uv_seam_metrics as M
+    import tools.uv.uv_topology as UT
     p = HERE / GOLDEN_OBJ
     if not p.is_file():
         print("skip: 基线 obj 不在")
@@ -845,7 +845,7 @@ def uv_ab_cases(n=120):
 
 def test_uv_area_budget_shells_random_bitwise():
     """壳段：vmap 字典与壳数都要逐位相同（壳号=首见序，换序会挂错存量的颜色）。"""
-    import uv.uv_area_budget as AB
+    import tools.uv.uv_area_budget as AB
     for faces, _vts, _nv, _nvt, remap in uv_ab_cases():
         old = legacy_shell_of_vertices(faces, remap)
         new = AB.shell_of_vertices(faces, remap)
@@ -854,7 +854,7 @@ def test_uv_area_budget_shells_random_bitwise():
 
 def test_uv_area_budget_islands_random_bitwise():
     """岛段：面→岛号与岛数逐位相同（划分正确即可，但这里连编号也复刻了）。"""
-    import uv.uv_area_budget as AB
+    import tools.uv.uv_area_budget as AB
     for faces, vts, nv, nvt, remap in uv_ab_cases():
         old = legacy_face_uv_islands(faces, vts, nv, nvt, remap)
         new = AB.face_uv_islands(faces, vts, nv, nvt, remap)
@@ -863,7 +863,7 @@ def test_uv_area_budget_islands_random_bitwise():
 
 def test_uv_area_budget_boundaries():
     """空网格 / 全无 vt / 未引用顶点 / 只共享顶点 —— 与旧实现逐位一致。"""
-    import uv.uv_area_budget as AB
+    import tools.uv.uv_area_budget as AB
     assert AB.shell_of_vertices([], {}) == legacy_shell_of_vertices([], {}) == ({}, 0)
     assert AB.face_uv_islands([], [], 3, 0, {}) == {}
     # 全部 vt=None：旧实现一个面都不收 → 空岛表
@@ -884,7 +884,7 @@ def test_uv_area_budget_real_mesh_bitwise():
     """真实件：壳段 41 壳 / 岛段 408 岛，vmap 与面→岛表都要与冻结实现完全相同。"""
     import hashlib
     import rigcheck_util
-    import uv.uv_area_budget as AB
+    import tools.uv.uv_area_budget as AB
     p = HERE / GOLDEN_OBJ
     if not p.is_file():
         print("skip: 基线 obj 不在")
@@ -911,7 +911,7 @@ def test_uv_area_budget_real_mesh_bitwise():
 # 兼容等级 E2：旧版返回并查集根下标，新版返回块大小降序标签 → 只比划分，不比标签值。
 # 消费链已审：owner[pix]=cid，下游只有 `o != owner`，无按标签索引、无序列化。
 def legacy_chart_ids_of_faces(dst_uv, nd=5):
-    """迁移前实现（原样抄自 uv/uv_swap_core.py，别"顺手优化"）。"""
+    """迁移前实现（原样抄自 tools/uv/uv_swap_core.py，别"顺手优化"）。"""
     n = len(dst_uv)
     par = list(range(n))
 
@@ -941,7 +941,7 @@ def _chart_case(n, seed, grid=6):
 
 
 def test_chart_ids_partition_random_grids():
-    import uv.uv_swap_core as C
+    import tools.uv.uv_swap_core as C
     for seed in range(60):
         for n in (0, 1, 2, 5, 17, 40):
             uv = _chart_case(n, seed) if n else np.zeros((0, 3, 2))
@@ -964,8 +964,8 @@ def test_chart_ids_single_corner_collision_beats_edge_adjacency():
     这条夹具守的是「不许把关系收紧成共享边」。
     """
     import core.topo as T
-    import uv.uv_swap_core as C
-    import uv.uv_topology as UT
+    import tools.uv.uv_swap_core as C
+    import tools.uv.uv_topology as UT
     V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.],          # 体块 A
                   [9., 9., 9.], [10., 9., 9.], [9., 10., 9.]])       # 体块 B，离得很远
     F = np.array([[0, 1, 2], [3, 4, 5]])
@@ -987,7 +987,7 @@ def test_chart_ids_single_corner_collision_beats_edge_adjacency():
 
 def test_chart_ids_nd_parameter_still_matters():
     """nd 在 golden 上 4 位/5 位同划分，但参数不是常量：第 5 位差异在 nd=4 下会并、nd=5 下会分。"""
-    import uv.uv_swap_core as C
+    import tools.uv.uv_swap_core as C
     dst_uv = np.array([[[0.100011, 0.2], [0.3, 0.2], [0.3, 0.4]],
                        [[0.100021, 0.2], [0.5, 0.2], [0.5, 0.4]]])
     for nd in (4, 5):
@@ -1009,7 +1009,7 @@ def _chart_outcome(fn, *args, **kw):
 
 def test_chart_ids_exception_parity():
     """异常/退化输入：新旧必须同生同死、同划分。NaN 不并（nan != nan），Inf 照常并。"""
-    import uv.uv_swap_core as C
+    import tools.uv.uv_swap_core as C
     nan = float("nan")
     inf = float("inf")
     cases = {
@@ -1038,7 +1038,7 @@ def test_chart_ids_exception_parity():
 
 def test_owner_label_invariance_of_seam_consumers():
     """E2 的直接证据：owner 的标签值换成任意双射，seam 消费方输出逐位不变。"""
-    import uv.uv_swap_core as C
+    import tools.uv.uv_swap_core as C
     rng = np.random.default_rng(7)
     h, w = 12, 14
     out = rng.random((h, w, 3)).astype(np.float32)
@@ -1056,8 +1056,8 @@ def test_owner_label_invariance_of_seam_consumers():
 def test_chart_ids_real_mesh_golden():
     """真实件：396 岛，逐面划分与冻结实现相同；标签值不同（E2，不比较标签）。"""
     import hashlib
-    import uv.uv_seam_metrics as M
-    import uv.uv_swap_core as C
+    import tools.uv.uv_seam_metrics as M
+    import tools.uv.uv_swap_core as C
     p = HERE / GOLDEN_OBJ
     if not p.is_file():
         print("skip: 基线 obj 不在")
@@ -1080,7 +1080,7 @@ def test_chart_ids_real_mesh_golden():
 def test_seam_step_bitwise_same_under_label_relabel():
     """业务回归：把模块里的 chart_ids_of_faces 换成冻结旧版，重跑整条 image 通路，
     输出必须逐字节相同（owner 标签换了值也不许动一个像素）。"""
-    import uv.uv_swap_core as C
+    import tools.uv.uv_swap_core as C
     h = w = 256
     yy, xx = np.mgrid[0:h, 0:w]
     img = np.zeros((h, w, 3), np.float32)

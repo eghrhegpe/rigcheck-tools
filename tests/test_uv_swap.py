@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_swap_core as C
+from tools.uv import uv_swap_core as C
 FAIL = []
 
 
@@ -149,7 +149,7 @@ def test_aniso_padding_grows_along_y():
 
 
 def test_tangent_normal_bake_identity_and_rotation():
-    from uv import uv_swap_core as SW
+    from tools.uv import uv_swap_core as SW
     # 单三角平面 XY，源/目标 UV 都是平面投影；给源法线一个倾斜常量，目标同 UV 时 RGB 应近似不变
     P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
     src_uv = np.array([[[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]]], float)
@@ -185,7 +185,7 @@ def _nw_from_enc(enc, frame):
 
 def test_tangent_normal_plane_rotations_and_mirrors():
     """平面单三角：旋转 45/90/180°、U 镜像、V 镜像后，目标 TBN 重建回世界法线必须一致。"""
-    from uv import uv_swap_core as SW
+    from tools.uv import uv_swap_core as SW
     P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
     src_uv = np.array([[[0.1, 0.1], [0.8, 0.15], [0.2, 0.8]]], float)
     n = np.array([0.25, -0.35, np.sqrt(1 - 0.25**2 - 0.35**2)], float)
@@ -219,7 +219,7 @@ def test_tangent_normal_plane_rotations_and_mirrors():
 
 
 def test_tangent_normal_tiny_triangle_and_degenerate():
-    from uv import uv_swap_core as SW
+    from tools.uv import uv_swap_core as SW
     P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
     src_uv = np.array([[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]], float)
     n = np.array([0.2, 0.3, np.sqrt(1 - 0.04 - 0.09)], float)
@@ -244,7 +244,7 @@ def test_tangent_normal_tiny_triangle_and_degenerate():
 
 def test_tangent_normal_hard_edge_isolation():
     """90° 硬边两三角各自独立：每片内部法线按自身 TBN 重建，不串到邻片。"""
-    from uv import uv_swap_core as SW
+    from tools.uv import uv_swap_core as SW
     P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
                   [[0, 0, 0], [1, 0, 0], [0, 0, 1]]], float)
     src_uv = np.array([[[0.05, 0.05], [0.45, 0.05], [0.05, 0.45]],
@@ -267,7 +267,7 @@ def test_tangent_normal_hard_edge_isolation():
 
 def test_tangent_normal_cross_island_boundary_no_bleed():
     """两块相邻 UV 岛使用不同法线常量；边界/外扩不得把邻居法线混入核心区域。"""
-    from uv import uv_swap_core as SW
+    from tools.uv import uv_swap_core as SW
     P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
                   [[1, 0, 0], [1, 1, 0], [0, 1, 0]]], float)
     src_uv = np.array([[[0.02, 0.02], [0.44, 0.02], [0.02, 0.44]],
@@ -321,7 +321,7 @@ def test_bake_by_faces_diag_face_bary_src_xy():
 
 def test_tangent_normal_zero_source_and_background_fallback():
     """无效零法线(0.5,0.5,0.5)与未覆盖背景必须回落到切线空间平法线(0.5,0.5,1.0)，不能靠浮点余数随机定向。"""
-    from uv import uv_swap_core as SW
+    from tools.uv import uv_swap_core as SW
     P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
     uv = np.array([[[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]]], float)
     neutral = np.array([0.5, 0.5, 1.0])
@@ -336,7 +336,7 @@ def test_tangent_normal_zero_source_and_background_fallback():
 
 def test_grow_new_pixel_uses_only_valid_neighbors():
     """外扩新像素只能平均有效邻居，不能把未覆盖处的默认填充值也加进分子。"""
-    from uv import uv_swap_core as C
+    from tools.uv import uv_swap_core as C
     out = np.full((5, 5, 3), 0.8, np.float32)
     mask = np.zeros((5, 5), bool); owner = np.full((5, 5), -1, np.int64)
     mask[2, 2] = True; out[2, 2] = np.array([0.2, 0.3, 0.4], np.float32); owner[2, 2] = 7

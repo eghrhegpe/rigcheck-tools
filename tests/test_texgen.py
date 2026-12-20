@@ -282,7 +282,7 @@ class TestAutoRoute(unittest.TestCase):
         self.td.cleanup()
 
     def _mesh(self, name, V, VT, F, FT):
-        from uv import uv_legalize as LG
+        from tools.uv import uv_legalize as LG
         p = self.tmp / name
         LG.write_uv_obj(p, np.asarray(V, float), np.asarray(VT, float),
                         np.asarray(F, dtype=object), np.asarray(FT, dtype=object))
@@ -324,7 +324,7 @@ class TestAutoRoute(unittest.TestCase):
         self.assertTrue(dec["unmeasured"])
 
     def test_candidate_write_failure_keeps_previous_output(self):
-        from uv import uv_legalize
+        from tools.uv import uv_legalize
 
         out = self.tmp / "existing.obj"
         original = b"previous candidate"
@@ -365,7 +365,7 @@ class TestAutoRoute(unittest.TestCase):
         self.assertTrue(cc["geometry_unchanged"])
         self.assertEqual(dec["attempts"][0]["route"], "minimal_repair")
         self.assertTrue(dec["attempts"][0]["accepted"])
-        from uv import uv_semantic_core as core
+        from tools.uv import uv_semantic_core as core
         V2, VT2, F2, FT2 = core.load_obj(str(out))
         self.assertEqual(len(V2), 4)
         self.assertGreater(len(VT2), 4)

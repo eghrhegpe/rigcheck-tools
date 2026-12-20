@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """uv_arch_audit.py — UV 架构治理的只读度量与棘轮检查。
 
-把 `uv/ARCHITECTURE.md` 的修改标准变成一条可执行命令：
+把 `tools/uv/STANDARD.md` 的修改标准变成一条可执行命令：
 
     python3 infrastructure/lint/uv_arch_audit.py --check
     python3 infrastructure/lint/uv_arch_audit.py --json /tmp/uv_arch.json
     python3 infrastructure/lint/uv_arch_audit.py --write-baseline
 
-口径（只扫 `uv/*.py`，排除 `__init__.py`；纯 stdlib AST，不 import uv 代码）：
+口径（只扫 `tools/uv/uv_*.py`，排除 `__init__.py`；纯 stdlib AST，不 import uv 代码）：
 - 规模：文件数、物理行数、>600 行文件数；
 - 函数：总函数数（含嵌套/类方法）、参数数 ≥6/≥10、行数 >120/>150、顶层 main >80；
 - 入口：带顶层 main 的文件数、sys.path.insert 文件数、裸 `import uv_*` 文件数；
@@ -16,7 +16,7 @@
 - 依赖：uv 内部 import 边数、有内部依赖的模块数、强连通分量中的环；
 - 重复：归一化 AST 函数体（名字/字面量泛化，长度 ≥4 行）跨文件重复组数/冗余份数。
 
-默认只报告；`--check` 读取 `uv/architecture_baseline.json` 做棘轮：任何坏味道指标
+默认只报告；`--check` 读取 `tools/uv/architecture_baseline.json` 做棘轮：任何坏味道指标
 高于基线、或出现基线允许清单之外的新 import 环，退出码 1。`--write-baseline`
 用当前量刷新基线（只允许在治理评审后执行）。
 """
@@ -35,7 +35,7 @@ if str(_IMPORT_ROOT) not in sys.path:
 from paths_hash import TOOL_REPO_ROOT, text_digest  # noqa: E402
 
 HERE = TOOL_REPO_ROOT
-DEFAULT_BASELINE = "uv/architecture_baseline.json"
+DEFAULT_BASELINE = "tools/uv/architecture_baseline.json"
 RATCHET_KEYS = (
     "files_gt_600", "func_args_ge_6", "func_args_ge_10", "funcs_gt_120",
     "funcs_gt_150", "main_gt_80", "obj_reader_funcs", "manual_obj_parsers",
@@ -120,9 +120,9 @@ def _internal_imports(path, tree, uv_dir):
     edges = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            if node.module and node.module.startswith("uv."):
-                edges.add(node.module.split(".")[1])
-            elif node.module == "uv":
+            if node.module and node.module.startswith("tools.uv."):
+                edges.add(node.module.split(".")[2])
+            elif node.module == "tools.uv":
                 for alias in node.names:
                     if (uv_dir / (alias.name + ".py")).exists():
                         edges.add(alias.name)
@@ -131,8 +131,8 @@ def _internal_imports(path, tree, uv_dir):
 
 def audit_tree(root):
     """返回 (metrics, details, graph)；只做静态扫描，不执行 uv 模块。"""
-    uv_dir = Path(root) / "uv"
-    files = sorted(p for p in uv_dir.glob("*.py") if p.name != "__init__.py")
+    uv_dir = Path(root) / "tools" / "uv"
+    files = sorted(p for p in uv_dir.glob("uv_*.py") if p.name != "__init__.py")
     metrics = defaultdict(int)
     for key in ("lines", "files_gt_600", "cli_files", "funcs_total", "func_args_ge_6",
                 "func_args_ge_10", "funcs_gt_120", "funcs_gt_150", "main_gt_80",
@@ -250,7 +250,7 @@ def main(argv=None):
     if args.write_baseline:
         baseline = {
             "version": 1,
-            "description": "uv/ARCHITECTURE.md 修改标准的棘轮基线；只允许通过治理评审后用 --write-baseline 刷新",
+            "description": "tools/uv/STANDARD.md 修改标准的棘轮基线；只允许通过治理评审后用 --write-baseline 刷新",
             "ratchet_keys": list(RATCHET_KEYS),
             "baseline": {k: metrics.get(k, 0) for k in RATCHET_KEYS},
             "allowed_cycles": details["import_cycles"],

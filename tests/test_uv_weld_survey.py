@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tests for uv/uv_weld_survey.py — 全量真实切口排查器。"""
+"""tests for tools/uv/uv_weld_survey.py — 全量真实切口排查器。"""
 import json
 import os
 import sys
@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from uv import uv_weld_survey as S
+from tools.uv import uv_weld_survey as S
 
 TWO_QUADS_OBJ = """# two UV islands joined along a 3D edge, UV separated
 v 0 0 0

@@ -2,7 +2,7 @@
 """uv_weld_view.topology_views：原始索引 / 几何焊接 / 语义约束三视图区分。"""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_weld_view as WV
+from tools.uv import uv_weld_view as WV
 
 
 def _dup_edge_mesh():

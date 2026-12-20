@@ -15,8 +15,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_semantic_seam as SS
-from uv import uv_semantic_core as core
+from tools.uv import uv_semantic_seam as SS
+from tools.uv import uv_semantic_core as core
 
 
 def _tube(nt=8, ny=4, tilt=0.2, x0=0.5, r=0.5, y0=0.0, dy=0.25, zshift=0.3):

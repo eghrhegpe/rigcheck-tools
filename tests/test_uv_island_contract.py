@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from uv import uv_peek  # noqa: E402
+from tools.uv import uv_peek  # noqa: E402
 
 
 def write_obj(path, verts, uvs, faces):
@@ -149,7 +149,7 @@ def t_boundary_touch_not_overlap():
 def t_chart_shape_skipped_face_keeps_pos_aligned():
     # uv_peek 跳过首面时，chart_shape 必须同步过滤 pos；否则 ck 的顶点 id 错位，
     # 两个三角的共享对角线被误算成边界边，紧凑度从 0.785 掉到 0.43。
-    from uv import uv_chart_shape as CS
+    from tools.uv import uv_chart_shape as CS
     verts = [(10, 10, 0), (11, 10, 0), (10, 11, 0),
              (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
     uvs = [(10, 10), (11, 10), (10, 11),
@@ -171,7 +171,7 @@ def t_chart_shape_skipped_face_keeps_pos_aligned():
 
 def t_chart_shape_negative_obj_indices():
     # OBJ 负索引（-1=最后一个）不得被原样减 1 成 -2（Python 会读到倒数第二点）
-    from uv import uv_chart_shape as CS
+    from tools.uv import uv_chart_shape as CS
     verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
     uvs = [(0, 0), (1, 0), (1, 1), (0, 1)]
     with tempfile.TemporaryDirectory() as td:
@@ -198,7 +198,7 @@ def t_island_stats_zero_area_has_no_ge_2pct_islands():
                      "vt 0 0\nvt 0 0\nvt 0 0\n"
                      "f 1/1 2/2 3/3\n")
         out = Path(td) / "out.json"
-        r = subprocess.run([sys.executable, str(root / "uv" / "uv_island_stats.py"),
+        r = subprocess.run([sys.executable, str(root / "tools" / "uv" / "uv_island_stats.py"),
                             str(obj), "--json", str(out)],
                            cwd=str(root), capture_output=True, text=True)
         assert r.returncode == 0, r.stderr

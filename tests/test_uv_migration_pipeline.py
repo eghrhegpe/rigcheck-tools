@@ -15,8 +15,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_migration_pipeline as MP  # noqa: E402
-from uv import uv_transfer_surface as TS  # noqa: E402
+from tools.uv import uv_migration_pipeline as MP  # noqa: E402
+from tools.uv import uv_transfer_surface as TS  # noqa: E402
 from proc_io import py_argv, run_capture  # noqa: E402
 
 

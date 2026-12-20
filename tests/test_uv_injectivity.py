@@ -3,7 +3,7 @@
 import os,sys
 import numpy as np
 HERE=os.path.dirname(os.path.abspath(__file__)); REPO=os.path.dirname(HERE); sys.path.insert(0,REPO)
-from uv import uv_injectivity as inj
+from tools.uv import uv_injectivity as inj
 
 def _mesh(faces_uv):
     """faces_uv: list of list[(u,v)] → build minimal V/VT/F/FT (3D V arbitrary xy=uv,z=0)."""
@@ -229,7 +229,7 @@ def t_find_overlaps_grid_widephase_matches_bruteforce():
 
 def t_clip_area_pre_matches_clip_area():
     # clip_prep/clip_area_pre 与 clip_area 必须逐值相同（供 find_overlaps 复用同一 t2 预计算）
-    from uv.uv_overlap import clip_area, clip_prep, clip_area_pre
+    from tools.uv.uv_overlap import clip_area, clip_prep, clip_area_pre
     rng = np.random.default_rng(23)
     def flat(t):
         return tuple(float(x) for x in t.reshape(-1))

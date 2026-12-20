@@ -19,9 +19,9 @@ from hand import hand_geo_guard as gg_compat
 from mesh import mesh_weld_remap as weld_compat
 from shot import shot_meta as meta_compat
 from split import split_gate as _split_gate  # noqa: F401  确认包可导入
-from uv import uv_obj_io as obj_compat
-from uv import uv_sep as sep_compat
-from uv import uv_swap_core as swap_compat
+from tools.uv import uv_obj_io as obj_compat
+from tools.uv import uv_sep as sep_compat
+from tools.uv import uv_swap_core as swap_compat
 
 
 def main():

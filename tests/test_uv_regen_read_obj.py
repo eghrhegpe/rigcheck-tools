@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from uv import uv_regen  # noqa: E402
+from tools.uv import uv_regen  # noqa: E402
 
 
 def _write_obj(path, faces):

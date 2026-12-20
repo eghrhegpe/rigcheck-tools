@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_semantic_core as sc
+from tools.uv import uv_semantic_core as sc
 
 
 def _quad():

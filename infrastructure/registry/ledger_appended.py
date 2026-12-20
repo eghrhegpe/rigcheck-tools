@@ -1084,10 +1084,10 @@ def apply(T):
     T["sleeve_isolate"] = {"file": "tools/weight/weight_sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
                               "purpose": "袖口壳隔离试验：整壳只跟臂链，消除跨躯干撕扯"}
 
-    T["uv_pack_groups"] = {"file": "uv/uv_pack_groups.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["uv_pack_groups"] = {"file": "tools/uv/uv_pack_groups.py", "runner": "blender_script", "digest": None, "entry": None,
                               "purpose": "把切好的组 OBJ 逐组重打包到 0–1，不重展 UV。"}
 
-    T["uv_weld_pack"] = {"file": "uv/uv_weld_pack.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["uv_weld_pack"] = {"file": "tools/uv/uv_weld_pack.py", "runner": "blender_script", "digest": None, "entry": None,
                             "purpose": "先按 0.1mm 量化焊重合顶点，再把组 UV pack 到 0–1（不重展）。"}
 
     T["weight_slot_fix"] = {"file": "tools/weight/weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1358,7 +1358,7 @@ def apply(T):
         "purpose": "本地头身分离（Blender bisect + 补洞），产出可单独上传 Tripo 的头件。"}
     T["tripo_finale"] = {"file": "tripo/tripo_finale.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 重做线 finale 通用管线（2026-11-29 收拢）"}
-    T["uv_layout_png"] = {"file": "uv/uv_layout_png.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["uv_layout_png"] = {"file": "tools/uv/uv_layout_png.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "OBJ 的 UV 布局图导出（Blender 5.2 uv.export_layout）。"}
     T["xfer_weights"] = {"file": "tools/weight/weight_xfer.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "零重绑「搬权重」：新网格 ← 旧 blend 已绑网格（莲 2026-12-02 实测的通用化）。"}
@@ -1599,7 +1599,7 @@ def apply(T):
     T["term_lint"] = {"file": "infrastructure/lint/term_lint.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "术语歧义 lint：裸「岛」/裸「canonical」/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"}
     T["uv_fill_audit"] = {
-        "file": "uv/uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "tools/uv/uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "UV 口径审计：解析 fill（Σ逐面UV三角形面积）＋UV bbox＋岛数（共享边且两侧UV对得上才并）＋塌陷面＋uv/3d 畸变，并用全白 EMIT 烘焙数实占 texel 与 fill 互校（texel/fill≈1 才说明面积算法与 UV 应用都对）；用来判「低填充率是 bug 还是岛太多」",
     }
 

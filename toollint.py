@@ -325,8 +325,8 @@ def _mentions_of(p: Path, gate_cache) -> set:
             return set(hit)
     t = p.read_text(encoding="utf-8", errors="replace")
     mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
-    # 族目录写法（2026-12-12 分层）：`from uv.uv_x import a` 的模块是 `uv.uv_x`，
-    # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖。
+    # 族目录写法（2026-12-12 分层）：`from tools.uv.uv_x import a` 的模块是 `uv.uv_x`，
+    # 取末段才是被引用的脚本名；`from tools.uv import uv_x` 由下面一条覆盖。
     # 2026-12-19：多行导入 `from x import (  # comment` 换行再列符号时，括号后可能跟注释，
     # 旧正则要求紧跟符号名 → 整个 import 被漏掉（anim_defect_sweep→anim_defect_protocol 实测）。
     for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\b", t, re.M):

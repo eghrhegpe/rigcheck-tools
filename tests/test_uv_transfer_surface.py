@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_transfer_surface as ts
+from tools.uv import uv_transfer_surface as ts
 
 
 def _raises_value_error(fn):

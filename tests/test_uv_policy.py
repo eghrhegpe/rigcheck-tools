@@ -4,7 +4,7 @@ import os, sys
 import numpy as np
 from unittest.mock import patch
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_policy as P
+from tools.uv import uv_policy as P
 P_module = P
 
 

@@ -30,7 +30,7 @@ import rigcheck_util  # noqa: E402
 from tools.glb.glb_uv_peek import image_size  # noqa: E402  JPEG SOF / PNG IHDR 唯一实现
 from core.image_header import pot_dimensions  # noqa: E402
 from tools.glb.glb_texture_peek import PBR_SLOTS, _slot_at  # noqa: E402  PBR 槽位唯一清单
-from uv.uv_peek import uv_island_labels  # noqa: E402  OBJ 岛数口径唯一实现
+from tools.uv.uv_peek import uv_island_labels  # noqa: E402  OBJ 岛数口径唯一实现
 
 rigcheck_util.ensure_utf8_stdio()
 

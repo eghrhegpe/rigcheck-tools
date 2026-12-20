@@ -848,7 +848,7 @@ def gate_obj(path, intent="bind", *, buried_area_recheck=False):
         det = f"{pk['uv']:,} 条 vt"
         lvl = "PASS"
         try:
-            from uv import uv_peek
+            from tools.uv import uv_peek
             fvs, fvts, vt, vc, _m, _t = uv_peek.parse_uv(path)
             isl = uv_peek.uv_island_count(fvs, fvts, vt, vc)
             ro["uv_islands"] = isl
@@ -877,7 +877,7 @@ def gate_obj(path, intent="bind", *, buried_area_recheck=False):
         #     与 `uv_fill_audit` 的区别必须写在这里——那个工具自己 unwrap 后量「重展开的 UV」，
         #     回答的是「换一种展开方案质量如何」，不能拿来判一份已贴图件的 UV。
         try:
-            from uv import uv_seam_metrics as _usm
+            from tools.uv import uv_seam_metrics as _usm
             _P, _F2, _UV, _UVp = _usm.load_obj(path)
             _novt = int((_UV < 0).any(axis=1).sum())   # 混合件：部分面无 vt，-1 会索引到别的角，先剔
             _keep = ~(_UV < 0).any(axis=1)

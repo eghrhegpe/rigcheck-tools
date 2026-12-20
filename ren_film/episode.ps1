@@ -21,7 +21,7 @@ if (!$VoiceOnly) {
     & $Blender -b --factory-startup --python-exit-code 1 -P "$PSScriptRoot/source.py"
     Set-Location $root
     $obj=(Get-Item 'rigcheck-assets/*莲/常服/*/贴图*/*pbr.obj').FullName
-    python '_rigcheck/uv/uv_peek.py' $obj 2>&1 | Out-File -Encoding utf8 (Join-Path $work 'uv.log')
+    python '_rigcheck/tools/uv/uv_peek.py' $obj 2>&1 | Out-File -Encoding utf8 (Join-Path $work 'uv.log')
     python "$PSScriptRoot/episode.py"
 }
 

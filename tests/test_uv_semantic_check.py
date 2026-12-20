@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_semantic_check as SC
+from tools.uv import uv_semantic_check as SC
 
 
 def _two_squares():
@@ -148,10 +148,10 @@ def test_cli_exit_codes_and_json():
     td = tempfile.mkdtemp()
     obj = os.path.join(td, 'clean.obj')
     # 借用 uv_semantic_core.write_obj_vt / uv_legalize.write_uv_obj 写 OBJ
-    from uv import uv_legalize as LG
+    from tools.uv import uv_legalize as LG
     LG.write_uv_obj(obj, V, VT, F, FT)
     out = os.path.join(td, 'r.json')
-    cp = subprocess.run([sys.executable, os.path.join(HERE, 'uv', 'uv_semantic_check.py'),
+    cp = subprocess.run([sys.executable, os.path.join(HERE, 'tools', 'uv', 'uv_semantic_check.py'),
                          obj, '--res', '1024', '--json', out],
                         capture_output=True, text=True)
     assert cp.returncode == 0, (cp.returncode, cp.stdout[-300:], cp.stderr[-300:])
@@ -172,8 +172,8 @@ def test_needle_stats_polygon_fallback_and_collapsed():
 
 
 def test_whole_atlas_and_roundtrip_accept_precomputed_groups():
-    from uv import uv_legalize as LG
-    from uv import uv_injectivity as inj
+    from tools.uv import uv_legalize as LG
+    from tools.uv import uv_injectivity as inj
     V, VT, F, FT = _two_squares()
     groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     a = LG.whole_atlas_audit(V, VT, F, FT)
@@ -185,8 +185,8 @@ def test_whole_atlas_and_roundtrip_accept_precomputed_groups():
 
 
 def test_shared_scan_matches_separate_whole_and_subthreshold_audits():
-    from uv import uv_legalize as LG
-    from uv import uv_injectivity as inj
+    from tools.uv import uv_legalize as LG
+    from tools.uv import uv_injectivity as inj
     # 硬重叠对（两个重叠三角）+ 休眠对（微米级浅重叠），验证一次 scan_tol 扫描拆分出的两套口径等价
     VT = np.array([(0.0, 0.0), (0.4, 0.0), (0.0, 0.4),
                    (0.1, 0.1), (0.3, 0.1), (0.1, 0.3),

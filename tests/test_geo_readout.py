@@ -299,7 +299,7 @@ class TestLargeTriangleCandidateCoverage(unittest.TestCase):
         r = uv.probe(p)
         self.assertEqual(r["overlap_pairs"], 1, r)
         self.assertEqual(r["pairs_tested"], 1, r)
-        from uv import uv_overlap as uo
+        from tools.uv import uv_overlap as uo
         r2 = uo.probe(p)
         self.assertEqual(r2["overlap_pairs"], 1, r2)
         self.assertEqual(r2["pairs_tested"], 1, r2)

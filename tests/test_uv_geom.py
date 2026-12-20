@@ -10,11 +10,11 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_geom
-from uv import uv_local_rewrap as rw
-from uv import uv_obj_io
-from uv import uv_reuse_metrics as rm
-from uv import uv_transfer_surface as ts
+from tools.uv import uv_geom
+from tools.uv import uv_local_rewrap as rw
+from tools.uv import uv_obj_io
+from tools.uv import uv_reuse_metrics as rm
+from tools.uv import uv_transfer_surface as ts
 
 _FIXTURE = """# fixture
 mtllib a.mtl
@@ -70,7 +70,7 @@ def test_area_and_chart_aliases_point_to_single_source():
 def test_obj_reader_contracts_parity(tmp_path):
     path = tmp_path / "fixture.obj"
     path.write_text(_FIXTURE, encoding="utf-8")
-    from uv import uv_atlas_match, uv_chart_shape, uv_regen, uv_swap_core
+    from tools.uv import uv_atlas_match, uv_chart_shape, uv_regen, uv_swap_core
     V, F, UVc = ts.read_obj_uv(str(path))
     assert V.shape == (5, 3) and F.shape == (5, 3) and UVc.shape == (5, 3, 2)
     assert np.isnan(UVc[4, 1]).all() and np.allclose(UVc[0, 0], [0.0, 0.0])
@@ -87,7 +87,7 @@ def test_obj_reader_contracts_parity(tmp_path):
 
 
 def test_atlas_uv_reader_ignores_unrelated_vertex_and_normal_data(tmp_path):
-    from uv import uv_atlas_match
+    from tools.uv import uv_atlas_match
 
     path = tmp_path / "texture-only.obj"
     vts = "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
@@ -109,12 +109,12 @@ def test_atlas_uv_reader_ignores_unrelated_vertex_and_normal_data(tmp_path):
 
 def test_obj_io_single_definition():
     """原 8 个模块入口都是 uv_obj_io 的 alias，不再各自定义 parser。"""
-    from uv import (uv_atlas_match, uv_chart_shape, uv_regen,
+    from tools.uv import (uv_atlas_match, uv_chart_shape, uv_regen,
                     uv_seam_metrics, uv_semantic_core, uv_swap_core)
     assert uv_chart_shape.load_obj is uv_obj_io.contract_tri_corners
     # uv_from_2kpbr 顶层 import bpy，不在无 bpy 环境导入；源码 alias 约定由同源 grep 检查
     assert "load_obj = _obj_io.contract_poly_corners" in Path(
-        HERE, "uv", "uv_from_2kpbr.py").read_text(encoding="utf-8")
+        HERE, "tools", "uv", "uv_from_2kpbr.py").read_text(encoding="utf-8")
     assert uv_regen.read_obj is uv_obj_io.contract_tri_1based
     assert uv_swap_core.read_obj is uv_obj_io.contract_tri_1based
     assert uv_seam_metrics.load_obj is uv_obj_io.contract_tri_arrays
@@ -124,7 +124,7 @@ def test_obj_io_single_definition():
 
 
 def test_union_find_migration_rejects_local_find():
-    from uv import uv_incremental_weld as W
+    from tools.uv import uv_incremental_weld as W
     from core.topo import UnionFind
     find, union = W._union_find(4)
     assert isinstance(find.__self__, UnionFind)

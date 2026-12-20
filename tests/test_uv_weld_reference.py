@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tests for uv/uv_weld_reference.py + 默认参照物入口。"""
+"""tests for tools/uv/uv_weld_reference.py + 默认参照物入口。"""
 import json
 import os
 import sys
@@ -11,10 +11,10 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import paths
-from uv import uv_weld_reference as R
-from uv import uv_weld_matrix as M
-from uv import uv_semantic_core as core
-from uv import uv_incremental_weld as W
+from tools.uv import uv_weld_reference as R
+from tools.uv import uv_weld_matrix as M
+from tools.uv import uv_semantic_core as core
+from tools.uv import uv_incremental_weld as W
 
 
 TWO_QUADS_OBJ = """# two UV islands, duplicated 3D seam vertices

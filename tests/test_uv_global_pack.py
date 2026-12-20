@@ -3,9 +3,9 @@
 import os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_global_pack as GP
-from uv import uv_injectivity as inj
-from uv import uv_legalize as LG
+from tools.uv import uv_global_pack as GP
+from tools.uv import uv_injectivity as inj
+from tools.uv import uv_legalize as LG
 
 
 def _two_squares():

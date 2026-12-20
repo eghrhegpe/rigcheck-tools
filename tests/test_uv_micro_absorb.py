@@ -3,8 +3,8 @@
 import os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_micro_absorb as MA
-from uv import uv_policy as POL
+from tools.uv import uv_micro_absorb as MA
+from tools.uv import uv_policy as POL
 
 
 def _strip_mesh():

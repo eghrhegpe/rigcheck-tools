@@ -64,9 +64,9 @@ class ScriptsIncrementOnly(unittest.TestCase):
                          ["tests/ordinary_tool", "tools/test_not_ci_discovered"])
 
     def test_nested_registered_tool_relative_path_has_entry(self):
-        # pre-commit 传的是相对路径 stem（uv/uv_migration_pipeline），TOOLS 台账按 basename 收编；
+        # pre-commit 传的是相对路径 stem（tools/uv/uv_migration_pipeline），TOOLS 台账按 basename 收编；
         # has_entry 不归一化会把已登记的子目录新工具误判为「未收编」。
-        rel = "uv/uv_area_budget"
+        rel = "tools/uv/uv_area_budget"
         res = toollint.check_scripts_increment(HERE.parent, HERE, extra=[rel], only={rel})
         self.assertEqual(res["new_unregistered"], [], res)
 

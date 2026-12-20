@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uv import uv_auto_plan as planner
+from tools.uv import uv_auto_plan as planner
 
 
 def row(name, values, geometry='OK', semantic='PASS'):

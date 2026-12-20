@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_island_size as s
+from tools.uv import uv_island_size as s
 
 
 def t_bucket_boundaries():

@@ -6,7 +6,7 @@ import hashlib
 import numpy as np
 from PIL import Image
 
-from uv import uv_diag_viz as DV
+from tools.uv import uv_diag_viz as DV
 
 
 class _G:

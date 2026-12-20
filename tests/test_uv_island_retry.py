@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uv import uv_island_retry as retry
+from tools.uv import uv_island_retry as retry
 
 
 class IslandTests(unittest.TestCase):

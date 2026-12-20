@@ -17,12 +17,12 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from core import uv_terms as T  # 2026-12-20 下沉 core（原 uv/uv_terms.py）
-from uv import uv_injectivity as INJ
-from uv import uv_legalize as LG
-from uv import uv_global_pack as GP
-from uv import uv_texel_metrics as TM
-from uv import uv_semantic_check as SC
+from core import uv_terms as T  # 2026-12-20 下沉 core（原 tools/uv/uv_terms.py）
+from tools.uv import uv_injectivity as INJ
+from tools.uv import uv_legalize as LG
+from tools.uv import uv_global_pack as GP
+from tools.uv import uv_texel_metrics as TM
+from tools.uv import uv_semantic_check as SC
 
 
 def _two_squares():
@@ -148,8 +148,8 @@ def test_single_coverage_implementation():
 
 def test_new_structured_diagnostics_match_registry():
     """本轮新增的结构化诊断/漏斗/往返比较键必须与 uv_terms.DIAGNOSTIC_KEYS 一致。"""
-    from uv import uv_chart_merge as CM, uv_merge_engine as ME
-    from uv import uv_micro_absorb as MA, uv_minimal_repair as MR, uv_winding as W
+    from tools.uv import uv_chart_merge as CM, uv_merge_engine as ME
+    from tools.uv import uv_micro_absorb as MA, uv_minimal_repair as MR, uv_winding as W
     # 1) stitch_pair_diag
     V, VT, F, FT, groups = _two_squares()
     cand, d = CM.stitch_pair_diag(V, VT, F, FT, groups[0], groups[1])

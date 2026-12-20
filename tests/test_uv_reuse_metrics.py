@@ -19,8 +19,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_reuse_metrics as rm
-from uv import uv_transfer_surface as tr
+from tools.uv import uv_reuse_metrics as rm
+from tools.uv import uv_transfer_surface as tr
 
 
 def _plane():

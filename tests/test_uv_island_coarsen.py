@@ -7,8 +7,8 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uv import uv_cut_relocation as cut
-from uv import uv_island_coarsen as tool
+from tools.uv import uv_cut_relocation as cut
+from tools.uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):

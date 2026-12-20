@@ -14,7 +14,7 @@
 3. 哪些硬门禁没过去（如 UV 岛 > 200、零 UV、重叠过大、缺参考图）；
 4. 下一步跑什么命令、交付什么、怎么验收。
 
-复用既有读数：OBJ 走 uv/uv_peek.py，GLB 走 tools/glb/glb_uv_peek.py + tools/glb/glb_texture_peek.py；
+复用既有读数：OBJ 走 tools/uv/uv_peek.py，GLB 走 tools/glb/glb_uv_peek.py + tools/glb/glb_texture_peek.py；
 本脚本不重写 UV/贴图解析，不开 Blender；.blend 只给路由与探针提示（UV/材质球由阶段 0 探针或外部 AI 读）。
 """
 from __future__ import annotations
@@ -139,7 +139,7 @@ def inspect_model(path) -> dict:
         # uv_overlap_sampled 供对照。实测丛雨-校服-v4：采样 0.9995 → 精确面积 0.0005。
         if feat["has_uv"]:
             try:
-                from uv import uv_seam_metrics as _uv_sm, uv_injectivity as _uv_inj
+                from tools.uv import uv_seam_metrics as _uv_sm, uv_injectivity as _uv_inj
                 _V, _F, _FT, _VT = _uv_sm.load_obj(str(p))
                 _aud = _uv_inj.audit_faces(_V, _VT, _F, _FT)
                 _tri = max(int(_aud.get("triangles") or 0), 1)
@@ -332,7 +332,7 @@ def _quality_summary(facts: dict, rep: dict, res: int) -> dict:
 
 
 def _evaluate_uv_arrays(V, VT, F, FT, res: int):
-    from uv import uv_policy as POL
+    from tools.uv import uv_policy as POL
     facts = POL.measure_uv_facts(V, VT, F, FT, res=res)
     rel = POL.classify_uv_relations(facts)
     rep = POL.evaluate_uv_policy(facts, rel, policy=AUTO_POLICY, res=res)
@@ -418,7 +418,7 @@ def _accept_candidate(q_before: dict, q_after: dict, cost: dict) -> tuple[bool, 
 
 
 def _write_candidate_atomic(out_path, V, VT, F, FT, attrs=None) -> str:
-    from uv import uv_legalize as LG
+    from tools.uv import uv_legalize as LG
     out = Path(out_path).expanduser().resolve()
     if attrs is None or attrs.is_empty:
         return atomic_write_path(out, lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT),
@@ -461,7 +461,7 @@ def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
         if out_p == p:
             raise ValueError("auto_out 不能与输入模型同路径（事务式输出不能覆盖原输入）")
     from core import uv_semantic_core as core
-    from uv import uv_minimal_repair as MR
+    from tools.uv import uv_minimal_repair as MR
     V, VT, F, FT = core.load_obj(str(p))
     if len(F) == 0 or len(VT) == 0:
         base.update({

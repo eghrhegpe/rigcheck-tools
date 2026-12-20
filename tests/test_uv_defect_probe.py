@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_defect_probe as dp
+from tools.uv import uv_defect_probe as dp
 
 
 def _mesh():

@@ -9,9 +9,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_semantic_core as core
-from uv import uv_semantic_direction as sd
-from uv import uv_semantic_policy as sp
+from tools.uv import uv_semantic_core as core
+from tools.uv import uv_semantic_direction as sd
+from tools.uv import uv_semantic_policy as sp
 
 
 def _grid(nr=3, nc=3):

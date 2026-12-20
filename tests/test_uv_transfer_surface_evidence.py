@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from uv import uv_transfer_surface as ts
+from tools.uv import uv_transfer_surface as ts
 
 
 class SurfaceTransferEvidence(unittest.TestCase):

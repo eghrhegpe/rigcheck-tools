@@ -73,26 +73,26 @@
   {
    "site": "tools/part/piece_texture.py",
    "func": "shells.f",
-   "line": 81
+   "line": 84
   },
   {
-   "site": "uv/uv_island_coarsen.py",
+   "site": "tools/uv/uv_island_coarsen.py",
    "func": "recuts.root",
    "line": 77
   },
   {
-   "site": "uv/uv_semantic_seam.py",
+   "site": "tools/uv/uv_semantic_seam.py",
    "func": "dijkstra_seam",
    "line": 141
   },
   {
-   "site": "uv/uv_topology.py",
+   "site": "tools/uv/uv_topology.py",
    "func": "bowties.find",
    "line": 169
   }
  ],
  "notes": {
-  "uv/uv_island_coarsen.py::recuts.root": {
+  "tools/uv/uv_island_coarsen.py::recuts.root": {
    "key_space": "face-index",
    "semantic": "对偶图并查集：节点=三角面，边=同一 recut 组内相邻面对（mode 决定 weld/swap/open 触发集合），局部 recut 分组用",
    "target_api": "none",
@@ -420,7 +420,7 @@
    "status": "migrated",
    "why": "本次只当 comps 分组键；下游 per-comp 找最高点补 pin，比的是划分不是编号"
   },
-  "uv/uv_area_budget.py::find": {
+  "tools/uv/uv_area_budget.py::find": {
    "key_space": "两种关系：vertex（壳段）/ uv-corner（UV 岛段）",
    "semantic": "原 class UF —— 动态开点的通用并查集，被 shell_of_vertices（面共享顶点）与 UV 岛段（焊后 id + round4 uv）共用；迁移后整个类删除，两段各自委派 core.topo.components",
    "target_api": "core.topo.components（两段各自）",
@@ -430,7 +430,7 @@
    "status": "migrated",
    "why": "domain 必须只含面引用顶点（全顶点→44 壳，多 3 个空壳）；壳号必须按首见重排（components 体积降序仅 2/41 同号，33/41 会挂错存量色）。测试：随机 120 组 + 边界 + 真实件；CLI 输出与迁移前 cmp 逐字节一致"
   },
-  "uv/uv_probe.py::_islands.find": {
+  "tools/uv/uv_probe.py::_islands.find": {
    "key_space": "uv-corner（R2：纯量化坐标键，无顶点身份）",
    "semantic": "角键 = (round(u/eps), round(v/eps))，eps 默认 1e-4，调用点未显式传；同面角相连 + 同键角相连。与 R1 差在丢掉顶点身份 → 把 UV 重叠当连通",
    "target_api": "core.topo.lazy_union_find（只借 find/union/count；键仍是本文件的 round(u/eps)）",
@@ -442,7 +442,7 @@
    "migrated": "E2 首次落地 / 2026-12-15",
    "oracle": "tests/test_uv_probe_islands.py（冻结旧实现 + 8 夹具 + 2 负向控制：round(u,4) 写法、省掉 loop 预注册）；Blender 5.2.5 golden 396/396"
   },
-  "uv/uv_seam_metrics.py::chart_id.find": {
+  "tools/uv/uv_seam_metrics.py::chart_id.find": {
    "key_space": "face-space（判据：共享边两端 UV 全等）",
    "semantic": "面→面连通；判据是 UV 角坐标，不是网格边本身",
    "target_api": "lazy_union_find",
@@ -452,7 +452,7 @@
    "status": "migrated",
    "why": "消费者 uv_seam_atlas 只用 cid 取 cols[cid] 与 nchart=max+1；测试 80 组随机面集 + 手工缝夹具逐位比对"
   },
-  "uv/uv_swap_core.py::chart_ids_of_faces.find": {
+  "tools/uv/uv_swap_core.py::chart_ids_of_faces.find": {
    "key_space": "face",
    "semantic": "R4 面空间：邻接判据=共享任一量化 UV 位置 round(u,nd),round(v,nd)（nd 默认 5，调用点无覆盖）；一个角撞上即连，不要求共享边/共享顶点/3D 接触；键可传递。不是 R2 的角空间口径",
    "target_api": "face_components",
@@ -461,7 +461,7 @@
    "compatibility": "E2",
    "status": "migrated"
   },
-  "uv/uv_topology.py::bowties.find": {
+  "tools/uv/uv_topology.py::bowties.find": {
    "key_space": "vertex",
    "semantic": "顶点扇面分叉聚类（每点对含该点的面按「共该边且共邻居」分块，连通分量数>1 即蝴蝶结）",
    "target_api": "保留本地（每点一次局部小并查，不建全局图）",
@@ -471,7 +471,7 @@
    "status": "exception",
    "why": "不是重复实现：全仓只有这一处算顶点扇面，没有第二份可并。2026-12-14 实测用一次全局 components（节点=(顶点,面) 关联对）改写可逐位复现——400 组随机网格 0 差异、golden 70 个蝴蝶结列表逐位相同——但耗时 0.40s→1.09s（约 2.7 倍）：每点局部并查规模只有几个面，换成 149,685 节点的全局图反而更贵。收益为负，保留本地；若将来扇面口径要跨模块复用，再按 metric 而非 primitive 抽"
   },
-  "uv/uv_topology.py::face_shells.find": {
+  "tools/uv/uv_topology.py::face_shells.find": {
    "key_space": "face-space（判据：共享边，任意重数全并；与共享顶点无关）",
    "semantic": "面→面连通；ef 由调用方传入，是契约的一部分，不从 vi 重建",
    "target_api": "core.topo.components",
@@ -541,7 +541,7 @@
    "status": "pending-face",
    "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建 2026-12-15 修标签：节点是面、判据是二面角/颜色，**不是 UV 角键**，原先跟着 pending-uv 归类是错的（E2/E3 裁决表 §5）。"
   },
-  "uv/uv_semantic_seam.py::dijkstra_seam": {
+  "tools/uv/uv_semantic_seam.py::dijkstra_seam": {
    "key_space": "none（uf-ledger 误报：非并查集）",
    "semantic": "Dijkstra 最短路终点回溯 `while path[-1] != start`，没有 parent 数组、根或 union",
    "target_api": "不迁（保留本地）",
@@ -551,7 +551,7 @@
    "status": "exception",
    "why": "uf-ledger W2 宽判据把 Subscript vs Name 的 while 条件误收为找根循环；本函数只做 Dijkstra 前驱回溯，不是并查集，也不做连通块合并。"
   },
-  "uv/uv_incremental_weld.py::_union_find.find": {
+  "tools/uv/uv_incremental_weld.py::_union_find.find": {
    "key_space": "vt-index",
    "semantic": "增量切口缝合求解器内部：把 seam pairs 归并成连通分量（缝合连通块），局部求解用",
    "target_api": "none",
@@ -563,7 +563,7 @@
    "migrated_to": "core.topo.UnionFind（list 空间 rb→ra，直接 pair()）",
    "migration_note": "Round3n：删除局部 find 定义，委托 core.topo 并查集；同缓存回归见 tests/test_uv_geom.py 与 test_uv_transfer_surface.py"
   },
-  "uv/uv_transfer_surface.py::_cluster_edge_connected.find": {
+  "tools/uv/uv_transfer_surface.py::_cluster_edge_connected.find": {
    "key_space": "低模角点节点 (fi,ki)，非拓扑顶点",
    "semantic": "共享低模边 + 同种子 chart + 边两端 UV 差≤tol 的角点聚类；合并前检查两簇成员到锚点 UV 距离≤tol",
    "target_api": "none",

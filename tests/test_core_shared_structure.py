@@ -12,7 +12,7 @@ from infrastructure.reports import reportlib as report_compat
 from tools.body import body_skin_classify as skin_compat
 from tools.geometry import self_intersect as si_compat
 from tools.rig import rig_bind_semantics as sem_compat
-from uv import uv_peek as peek_compat
+from tools.uv import uv_peek as peek_compat
 
 
 def main():

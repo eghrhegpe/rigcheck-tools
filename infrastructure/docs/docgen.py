@@ -962,7 +962,7 @@ SOURCES = {
     "docs-index": ("docs/[0-9]*.md",),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
     # 术语表真源 = 注册表模块本身（静态，不读账本）；挂 glob 只为 block_guard 判「模块在不在」。
-    "uv-terms": ("_rigcheck/core/uv_terms.py",),   # 2026-12-20 下沉 core（原 uv/uv_terms.py）
+    "uv-terms": ("_rigcheck/core/uv_terms.py",),   # 2026-12-20 下沉 core（原 tools/uv/uv_terms.py）
     # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
     # 挂这条 glob 是为了 block_guard：docs/decisions/ 被清空时「现算出空表」必须拒写而不是覆盖。
     # 真源多一条 status.json：「影响」列要点名资产（pending_decisions），只看 ADR 文件算不出来。

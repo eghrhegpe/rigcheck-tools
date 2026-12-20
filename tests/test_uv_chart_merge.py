@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import os,sys,numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from uv import uv_chart_merge as CM, uv_injectivity as IJ
+from tools.uv import uv_chart_merge as CM, uv_injectivity as IJ
 
 def test_similarity_rotation_scale_translation():
     src=np.array([[0,0],[1,0],[0,1]],float)

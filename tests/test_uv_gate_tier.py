@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_gate_tier as GT  # noqa: E402
+from tools.uv import uv_gate_tier as GT  # noqa: E402
 
 
 def _mesh(faces, vts=None, z=0.0):

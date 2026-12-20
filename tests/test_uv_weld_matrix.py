@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tests for uv/uv_weld_matrix.py — A0–C1 矩阵运行器纯逻辑。"""
+"""tests for tools/uv/uv_weld_matrix.py — A0–C1 矩阵运行器纯逻辑。"""
 import os
 import sys
 import unittest
@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from uv import uv_weld_matrix as M
+from tools.uv import uv_weld_matrix as M
 
 
 def grids(gap=2.0):

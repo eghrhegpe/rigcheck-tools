@@ -12,8 +12,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from core import mesh_io
-from uv import uv_legalize as LG
-from uv import uv_semantic_core as core
+from tools.uv import uv_legalize as LG
+from tools.uv import uv_semantic_core as core
 
 
 def _attr_obj():
@@ -198,7 +198,7 @@ class TestObjAttributes(unittest.TestCase):
         self.assertTrue(all(all(n is None for n in row) for _, _, row in faces2))
 
     def test_micro_absorb_cli_preserves_normals_and_meta(self):
-        from uv import uv_micro_absorb as MA
+        from tools.uv import uv_micro_absorb as MA
         src = _write(self.tmp, "micro_src.obj", _attr_obj())
         dst = os.path.join(self.tmp, "micro_dst.obj")
         rc = MA.main([src, "--out", dst])
@@ -210,7 +210,7 @@ class TestObjAttributes(unittest.TestCase):
         self.assertEqual(meta.face_states[1].usemtl, "usemtl Trim")
 
     def test_minimal_repair_cli_preserves_normals_and_meta(self):
-        from uv import uv_minimal_repair as MR
+        from tools.uv import uv_minimal_repair as MR
         src = _write(self.tmp, "mr_src.obj", _attr_obj())
         dst = os.path.join(self.tmp, "mr_dst.obj")
         rc = MR.main([src, "--out", dst, "--res", "512"])

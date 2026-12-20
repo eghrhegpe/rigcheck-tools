@@ -2,7 +2,7 @@
 import os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_winding as W
+from tools.uv import uv_winding as W
 
 
 def test_calibrate_flips_only_opposed_faces_and_preserves_uv_mapping():
@@ -28,7 +28,7 @@ def test_calibrate_flips_only_opposed_faces_and_preserves_uv_mapping():
 def test_policy_near_zero_signed_chart_is_rounding_stable():
     """净有向面积接近 0 的对称折叠 chart：float64 与六位小数 OBJ 导出不得在
     whole_negative / local_flip 间跳动（PMX 直接数组 vs OBJ 读数差异的根因）。"""
-    from uv import uv_policy as POL
+    from tools.uv import uv_policy as POL
     V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
     F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
     FT = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
@@ -42,7 +42,7 @@ def test_policy_near_zero_signed_chart_is_rounding_stable():
 
 
 def test_roundtrip_compare_meshes_and_obj_roundtrip():
-    from uv import uv_winding as W2, uv_legalize as LG, uv_semantic_core as core
+    from tools.uv import uv_winding as W2, uv_legalize as LG, uv_semantic_core as core
     V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
     VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.4], [0.0, 0.4]], float)
     F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)

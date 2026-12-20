@@ -22,7 +22,7 @@ WIDE = os.environ.get("FUZZ_ALL") == "1"
 CANDIDATES = [
     "tools/asset/asset_index.py", "infrastructure/docs/claim_ledger.py", "pose/pose_deform_ledger.py", "infrastructure/docs/entry_check.py",
     "infrastructure/inventory/script_inventory.py", "infrastructure/registry/archive.py", "infrastructure/docs/docs_lint.py", "toollint.py",
-    "uv/uv_semantic_check.py", "tools/gate/action_gate.py",
+    "tools/uv/uv_semantic_check.py", "tools/gate/action_gate.py",
 ]
 
 HOSTILE_ARGS = [

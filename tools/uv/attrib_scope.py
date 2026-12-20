@@ -3,7 +3,7 @@
 
 背景：`precommit_paths.py`（ADR-012）能拦「你 staged 了别人的文件」，但拦不住**正在发生的
 那一次**——两路会话同时开时，对方的整树提交会把我的暂存文件先一步带走（本仓已发生 4 次，
-第四次 `uv/uv_swap_core.py` 被 `676ce6a` 收走，内容没丢、归属丢了）。所以本工具补两件事：
+第四次 `tools/uv/uv_swap_core.py` 被 `676ce6a` 收走，内容没丢、归属丢了）。所以本工具补两件事：
 
 1. **提交前**：只提交我认领的路径，且提交后立刻核验 HEAD 真的包含它们（`commit`）。
 2. **提交后**：把「我方认领的文件出现在别人 message 的提交里」变成可查记录（`drift`）。
@@ -12,9 +12,9 @@
 （人手动跑），不装钩子、不改索引语义，清单格式与它完全一致（一行一个前缀，`*` 结尾为目录前缀）。
 
 用法：
-    python3 tools/uv/attrib_scope.py claim --line uf-gov uv/uv_swap_core.py tests/test_uf_migrations.py
+    python3 tools/uv/attrib_scope.py claim --line uf-gov tools/uv/uv_swap_core.py tests/test_uf_migrations.py
     python3 tools/uv/attrib_scope.py check --line uf-gov
-    python3 tools/uv/attrib_scope.py commit --line uf-gov -m "uf(R4): ..." -- uv/uv_swap_core.py
+    python3 tools/uv/attrib_scope.py commit --line uf-gov -m "uf(R4): ..." -- tools/uv/uv_swap_core.py
     python3 tools/uv/attrib_scope.py drift --line uf-gov --n 40
     python3 tools/uv/attrib_scope.py show  --line uf-gov
 

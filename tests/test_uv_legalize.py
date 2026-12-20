@@ -4,7 +4,7 @@ import os, sys
 from unittest.mock import patch
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_legalize as LG, uv_injectivity as inj
+from tools.uv import uv_legalize as LG, uv_injectivity as inj
 
 
 def _mesh(faces_uv):
@@ -505,7 +505,7 @@ def test_repair_illegal_charts_lineage_maps_every_face_to_parent():
 
 def test_write_uv_obj_keeps_sub_pixel_uv_precision():
     import tempfile
-    from uv import uv_semantic_core as core
+    from tools.uv import uv_semantic_core as core
     V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
     VT = np.array([[0.123456789012, 0.887654321098], [0.223456789012, 0.887654321098],
                    [0.223456789012, 0.987654321098], [0.123456789012, 0.987654321098]], float)

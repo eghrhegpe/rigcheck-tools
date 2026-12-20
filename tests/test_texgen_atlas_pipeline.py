@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
 from texgen import texgen_atlas_pipeline as P
-from uv import uv_semantic_core as core
+from tools.uv import uv_semantic_core as core
 
 
 def _write_quad_obj(path, with_two_mats=False):

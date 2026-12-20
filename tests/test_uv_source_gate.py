@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_gate_tier as gt
+from tools.uv import uv_gate_tier as gt
 
 
 def _g(**kw):
@@ -126,7 +126,7 @@ def t_source_mesh_does_not_authorize_out_of_canvas_uvs():
 
 def t_source_cli_blocks_off_canvas_and_rejects_blank_mode():
     obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 2 2\nvt 3 2\nvt 2 3\nf 1/1 2/2 3/3\n"
-    script = os.path.join(HERE, "uv", "uv_gate_tier.py")
+    script = os.path.join(HERE, "tools", "uv", "uv_gate_tier.py")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "off.obj"
         path.write_text(obj, encoding="utf-8")
@@ -176,7 +176,7 @@ def t_invalid_source_cli_returns_a_block_report_not_exception():
         ("vt .1 .1\nvt .6 .1\nf 1/1 2/2 3\n", "missing_corner"),
         ("vt nan .1\nvt .6 .1\nvt .1 .6\nf 1/1 2/2 3/3\n", "nonfinite_uv"),
     ]
-    script = os.path.join(HERE, "uv", "uv_gate_tier.py")
+    script = os.path.join(HERE, "tools", "uv", "uv_gate_tier.py")
     with tempfile.TemporaryDirectory() as tmp:
         for snippet, category in cases:
             path = Path(tmp) / (category + ".obj")
@@ -250,7 +250,7 @@ def t_source_mapping_cli_is_opt_in_and_skips_invalid_input():
     with tempfile.TemporaryDirectory() as tmp:
         obj = Path(tmp) / "zero.obj"
         obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
-        script = os.path.join(HERE, "uv", "uv_gate_tier.py")
+        script = os.path.join(HERE, "tools", "uv", "uv_gate_tier.py")
         out = obj.with_suffix(".json")
         args = [sys.executable, script, str(obj), "--mapping-evidence", "--json", str(out)]
         p = subprocess.run(args, capture_output=True)

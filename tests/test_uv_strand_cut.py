@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uv import uv_strand_cut as strand
+from tools.uv import uv_strand_cut as strand
 
 
 class StrandCutTests(unittest.TestCase):

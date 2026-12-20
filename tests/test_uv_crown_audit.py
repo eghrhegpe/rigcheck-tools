@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uv import uv_crown_audit as tool
+from tools.uv import uv_crown_audit as tool
 
 
 def band():

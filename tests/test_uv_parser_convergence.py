@@ -18,11 +18,11 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from core.mesh_io import load_obj_uv_tri
-from uv import uv_chart_shape as CS
-from uv import uv_regen as R
-from uv import uv_seam_metrics as M
-from uv import uv_swap_core as SW
-from uv import uv_transfer_surface as TS
+from tools.uv import uv_chart_shape as CS
+from tools.uv import uv_regen as R
+from tools.uv import uv_seam_metrics as M
+from tools.uv import uv_swap_core as SW
+from tools.uv import uv_transfer_surface as TS
 
 OBJ_TEXT = """# quad + negative indices + missing vt
 v 0 0 0
@@ -132,7 +132,7 @@ def test_chart_shape_measure_accepts_quad_after_convergence():
 
 def test_swap_verdict_density_sees_quad_faces():
     """uv_swap_core.read_obj 修掉丢四边形后，依赖它的 density_stats 不再漏 87% 面。"""
-    from uv import uv_verdict
+    from tools.uv import uv_verdict
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "quad.obj")
         with open(p, "w", encoding="utf-8") as fh:

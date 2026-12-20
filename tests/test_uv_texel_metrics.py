@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import os,sys,numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from uv import uv_texel_metrics as TM
+from tools.uv import uv_texel_metrics as TM
 
 def test_jacobian_anisotropic_roundtrip():
     # 3D 1m x 1m 方形，UV 比例 0.5:0.25（各向异性 2:1）；res=2000, unit_to_mm=1000 → J singular = 1.0, 0.5 px/mm

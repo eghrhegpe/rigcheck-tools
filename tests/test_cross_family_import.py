@@ -5,7 +5,7 @@
 本轮实测命中两处真崩：
 
   workflows/binding/heat_dump.py        import pose_sweep   （pose/pose_sweep.py）
-  hair/hair_attr.py   import uv_peek      （uv/uv_peek.py）
+  hair/hair_attr.py   import uv_peek      （tools/uv/uv_peek.py）
 
 用静态断言锁住：凡是 import 了别的族里的模块，源码里必须出现该族目录的 sys.path 插入。
 """

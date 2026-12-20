@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_shot as S
+from tools.uv import uv_shot as S
 def t_parse_crop():
     assert S.parse_crop(None) is None
     box = S.parse_crop("-125:125,880:1190")

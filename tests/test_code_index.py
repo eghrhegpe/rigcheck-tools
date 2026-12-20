@@ -74,24 +74,25 @@ check_true("非法正则仍可编译", rx is not None)
 # HERE 就是工具仓根；仓内跑工具会产出同名空壳 `_rigcheck/_rigcheck/`（只有 reports），
 # 不能拿它的存在当「当前在主仓根」的判据，否则族目录变 []。直接扫 HERE。
 _fams = code_index.families(HERE)
-check_true("族目录自动发现（含 weight/shot）",
-           {"uv", "anim", "weight", "shot"} <= set(_fams), _fams)
+check_true("族目录自动发现（含 tools/anim/shot；分层族在 tools/*）",
+           {"tools", "anim", "shot"} <= set(_fams), _fams)
 
 # ── ② refs：import 边 / 字符串提及 / docs 三分 ──
-ref_uv = code_index.references("uv_peek", MODS)
+_ref_root = HERE if not (HERE / "docs").is_dir() else code_index.ROOT
+ref_uv = code_index.references("uv_peek", MODS, root=_ref_root)
 check_true("uv_peek 找到", ref_uv.get("found"))
 # 2026-12-12 分层后真源在族目录：索引必须扫进去，否则 refs/symbols 对半个仓失明
-check_true("族目录进索引（uv/uv_peek.py）",
-           str(MODS.get("uv_peek", {}).get("path", "")).replace("\\", "/").endswith("uv/uv_peek.py"),
-           str(MODS.get("uv_peek", {}).get("path")))
+check_true("族目录进索引（tools/uv/uv_peek.py）",
+           str((MODS.get("uv_peek") or {}).get("path", "")).replace("\\", "/").endswith("tools/uv/uv_peek.py"),
+           str((MODS.get("uv_peek") or {}).get("path")))
 # 2026-12-12：uv_peek 已分层到 uv/，flowcheck 不再 import 它（旧断言的事实起源消失了）。
-# 改成一条**结构稳定**的边：uv/uv_verdict.py 里确实 `import uv_swap_core`，看反查能不能抓到。
+# 改成一条**结构稳定**的边：tools/uv/uv_verdict.py 里确实 `import uv_swap_core`，看反查能不能抓到。
 _ref_core = code_index.references("uv_swap_core", MODS)
 check_true("uv_swap_core 被 uv_verdict import",
            "uv_verdict" in _ref_core.get("importers", []), _ref_core.get("importers"))
 check_true("uv_peek 有字符串提及", len(ref_uv["mentions"]) > 0)
 # 独立 worktree 没有主仓 docs/：docs 引用是环境事实，缺料时显式跳过而不是假红。
-if (code_index.ROOT / "docs").is_dir():
+if (_ref_root / "docs").is_dir():
     check_true("uv_peek 被 docs 引用", ref_uv["docs_total"] > 0)
 else:
     print("  SKIP uv_peek 被 docs 引用：当前布局无主仓 docs/（独立 worktree）")

@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_local_rewrap as lr
+from tools.uv import uv_local_rewrap as lr
 
 
 def _mesh():
@@ -99,7 +99,7 @@ def t_reject_defect_regression_falls_back():
 
 
 def t_split_atlas_vertices_keep_distinct_face_corners():
-    from uv.uv_injectivity import audit_faces
+    from tools.uv.uv_injectivity import audit_faces
 
     V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
                   [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)

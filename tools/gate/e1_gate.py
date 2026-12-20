@@ -84,7 +84,7 @@ def baseline_uv(path):
             print(f"[warn] 读基线读数失败: {e}")
             return None, None
         return _comparable_islands(j), j.get("materials")
-    script = "tools/glb/glb_uv_peek.py" if ext == ".glb" else "uv/uv_peek.py"
+    script = "tools/glb/glb_uv_peek.py" if ext == ".glb" else "tools/uv/uv_peek.py"
     tmp = os.path.join(str(TOOL_REPO_ROOT), ".e1_baseline_tmp.json")
     try:
         r = run(py_argv(_script_path(script), path, "--json", tmp))

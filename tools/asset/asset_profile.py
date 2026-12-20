@@ -20,7 +20,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file as sha256  # noqa: E402
 from pose import pose_audit    # noqa: E402
-from uv import uv_probe  # noqa: E402
+from tools.uv import uv_probe  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import SUSPECT_BONE_SHARE  # noqa: E402  （跨半身骨判定线唯一来源）
 from core.mesh_scan import mesh_edges  # noqa: E402

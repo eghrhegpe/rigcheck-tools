@@ -8,7 +8,7 @@ from core import uv_geom, uv_injectivity, uv_overlap, uv_semantic_core, uv_weld_
 
 class CoreSharedUvMathTest(unittest.TestCase):
     def test_old_paths_forward_same_objects(self):
-        from uv import uv_geom as G, uv_injectivity as I, uv_semantic_core as S, uv_weld_view as W, uv_overlap as O
+        from tools.uv import uv_geom as G, uv_injectivity as I, uv_semantic_core as S, uv_weld_view as W, uv_overlap as O
         self.assertIs(O.clip_area, uv_overlap.clip_area)
         self.assertIs(G.signed_area2, uv_geom.signed_area2)
         self.assertIs(I.audit_faces, uv_injectivity.audit_faces)

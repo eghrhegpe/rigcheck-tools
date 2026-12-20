@@ -13,10 +13,10 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 import proc_io
-from uv import uv_injectivity as inj
-from uv import uv_legalize as LG
-from uv import uv_merge_engine as ME
-from uv import uv_incremental_weld as W
+from tools.uv import uv_injectivity as inj
+from tools.uv import uv_legalize as LG
+from tools.uv import uv_merge_engine as ME
+from tools.uv import uv_incremental_weld as W
 
 
 def test_exact_legal_is_l0_single_source_without_legalize_cycle():
@@ -32,7 +32,7 @@ def test_exact_legal_is_l0_single_source_without_legalize_cycle():
     ]:
         assert inj.exact_legal(r) is expected
     # merge engine 只依赖 L0 判定，不应再 import 编排层 uv_legalize
-    with open(os.path.join(REPO, 'uv', 'uv_merge_engine.py'), encoding='utf-8') as fh:
+    with open(os.path.join(REPO, 'tools', 'uv', 'uv_merge_engine.py'), encoding='utf-8') as fh:
         src = fh.read()
     assert 'uv_legalize' not in src
 
@@ -59,7 +59,7 @@ def test_parse_group_pack_args_matches_legacy_defaults_and_validation(capsys):
 
 def test_pack_group_scripts_no_longer_hand_roll_argv_loop():
     for name in ('uv_pack_groups.py', 'uv_weld_pack.py'):
-        with open(os.path.join(REPO, 'uv', name), encoding='utf-8') as fh:
+        with open(os.path.join(REPO, 'tools', 'uv', name), encoding='utf-8') as fh:
             src = fh.read()
         tree = ast.parse(src)
         while_loops = [n for n in ast.walk(tree) if isinstance(n, ast.While)]
