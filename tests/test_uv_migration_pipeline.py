@@ -176,6 +176,39 @@ def t_island_policy_controls():
     print("OK island_policy_controls")
 
 
+def t_param_normalization_and_partial_overrides():
+    defaults = MP.load_migration_params()
+    assert MP.normalize_migration_params() == defaults
+    partial = {"transfer_max_dist_frac": 0.25, "weld_cluster_tol": None,
+               "custom_metric": 7}
+    merged = MP.normalize_migration_params(partial)
+    assert merged["transfer_max_dist_frac"] == 0.25
+    assert merged["weld_cluster_tol"] is None
+    assert merged["custom_metric"] == 7
+    assert merged["transfer_candidate_k"] == defaults["transfer_candidate_k"]
+    assert merged["transfer_island_action"] == defaults["transfer_island_action"]
+    assert merged["weld_orientation_fallback"] == defaults["weld_orientation_fallback"]
+    assert partial == {"transfer_max_dist_frac": 0.25, "weld_cluster_tol": None,
+                       "custom_metric": 7}, "调用方入参不应被修改"
+    V, F, UV = _quad()
+    # 只覆盖一个键也能驱动完整管线，缺省键从 criteria 补齐
+    r = MP.migrate_surface(V, F, UV, V.copy(), F.copy(),
+                           params={"transfer_candidate_k": 8}, gate_res=256)
+    assert r["params"]["transfer_candidate_k"] == 8
+    assert r["params"]["weld_cluster_tol"] == defaults["weld_cluster_tol"]
+    assert MP.migrate_surface(V, F, UV, V.copy(), F.copy(),
+                              params={"weld_cluster_tol": None}, gate_res=256)["uv"].shape == UV.shape
+    bad_cases = (
+        "not-a-mapping", {"transfer_max_dist_frac": -0.1},
+        {"transfer_island_precision": 1.5}, {"transfer_chart_atol": float("nan")},
+        {"transfer_candidate_k": 0}, {"weld_edge_connected": 2},
+        {"weld_cluster_tol": "far"}, {"weld_orientation_fallback": None},
+    )
+    for bad in bad_cases:
+        assert _raises_value_error(lambda b=bad: MP.normalize_migration_params(b)), bad
+    print("OK param_normalization_and_partial_overrides")
+
+
 def t_migration_reports_source_mapping_without_changing_route():
     v, f, uv = _quad()
     with tempfile.TemporaryDirectory() as tmp:
@@ -208,8 +241,9 @@ def main():
     t_obj_io_and_cli()
     t_malformed_source_reports_block_even_with_override()
     t_island_policy_controls()
+    t_param_normalization_and_partial_overrides()
     t_migration_reports_source_mapping_without_changing_route()
-    print("7/7 PASS")
+    print("8/8 PASS")
 
 
 if __name__ == "__main__":

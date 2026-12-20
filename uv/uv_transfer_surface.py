@@ -17,6 +17,15 @@
   - 角点到高模表面距离 > `max_dist`（默认按包围盒对角比例）→ 标记 `uncovered`，
     UV 写 NaN，**不臆造** UV；下游测量据此剔除。
   - 本模块纯 numpy + trimesh + scipy，可在普通 python 下单测。
+
+内部分层：
+  - 几何/IO 基元：`read_obj_uv` / `write_transfer_obj` / `_barycentric` /
+    `_closest_point_tri` / `_weld` / `_high_chart_root` / `_surface_islands`；
+  - `resolve_island_policy`：纯策略归一化（检测/处置分离）；
+  - `_SurfaceTransfer`：持有单次迁移状态（种子选择 → 逐面投影 → 跨岛证据 → drop 收口），
+    `transfer_surface` 只做入参归一化；`summarize_transfer` 统一产出诊断摘要；
+  - `weld_corner_uvs`：由 `_corner_buckets` → `_cluster_edge_connected`/`_cluster_greedy`
+    → `_apply_clusters` 组成，共享角点咬合与保向回退分层。
 """
 import os as _os
 import sys as _sys
@@ -231,6 +240,158 @@ def resolve_island_policy(strict_island=False, island_precision=None,
     return action, precision
 
 
+def _tri_normals(V, F):
+    """逐三角单位法线；退化面返回零向量。"""
+    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    ln = np.linalg.norm(n, axis=1, keepdims=True)
+    return np.where(ln > 1e-18, n / np.maximum(ln, 1e-18), 0.0)
+
+
+class _SurfaceTransfer:
+    """单次表面迁移的工作状态：几何索引、逐面种子、角点投影与跨岛检测。
+
+    设计上把「几何匹配 / 每面投影 / 冲突检测」封装在类内，`transfer_surface` 只做
+    参数归一化与策略收口；`run()` 在全部面投影结束后才应用 drop 策略，确保检测结果
+    与处置动作解耦。
+    """
+
+    def __init__(self, Vh, Fh, UVh, Vl, Fl, max_dist, bbox_diag,
+                 normal_filter, candidate_k, chart_atol, precision):
+        import trimesh
+        from scipy.spatial import cKDTree
+
+        self.Vh = Vh
+        self.Fh = Fh
+        self.UVh = UVh
+        self.Vl = Vl
+        self.Fl = Fl
+        self.n_f = len(Fl)
+        self.max_dist = max_dist
+        self.bbox_diag = bbox_diag
+        self.precision = precision
+        mesh = trimesh.Trimesh(vertices=Vh, faces=Fh, process=False)
+        self.query = trimesh.proximity.ProximityQuery(mesh)
+
+        # 高模常按面复制顶点：先按 3D 位置焊接再并 chart（面序 1:1，UVh 仍按面索引）
+        self.Vhw, self.Fhw = _weld(Vh, Fh)
+        self.chart_root = _high_chart_root(self.Fhw, UVh, atol=float(chart_atol))
+        self.surf_island = _surface_islands(self.Fhw)
+
+        # 先用实际三角表面的最近点确定面级种子，质心只用于同向面的备选。
+        # 保持面内 chart 一致；同 chart 的精确最近角点不必压回种子三角边缘。
+        self.normal_filter = normal_filter
+        if normal_filter:
+            self.kd_all = cKDTree(Vh[Fh].mean(axis=1))
+            self.K = int(candidate_k) if candidate_k is not None else 24
+            self.n_h = _tri_normals(Vh, Fh)
+            self.n_l = _tri_normals(Vl, Fl)
+
+        self.closest0, self.dist0, self.tri0 = self.query.on_surface(Vl)
+
+        self.low_uvc = np.full((self.n_f, 3, 2), np.nan)
+        self.high_uvc = np.full((self.n_f, 3, 2), np.nan)
+        self.uncovered = np.zeros((self.n_f, 3), bool)
+        self.face_chart = np.full(self.n_f, -1, int)
+        self.cross = np.zeros(self.n_f, bool)
+        self.island_conflict = np.zeros((self.n_f, 3), bool)
+        self.island_conflict_qualified = np.zeros((self.n_f, 3), bool)
+        self.island_support = np.zeros(self.n_f, float)
+
+        if self.n_f:
+            self.cent_l = Vl[Fl].mean(axis=1)
+            _, self.dist_cent, self.tri0_cent = self.query.on_surface(self.cent_l)
+
+    def _select_seed(self, fi):
+        """返回 (seed 三角, seed 距离)；法线不同向时在同向质心候选里重选。"""
+        best_t, best_d = int(self.tri0_cent[fi]), float(self.dist_cent[fi])
+        if self.normal_filter and float(np.dot(self.n_l[fi], self.n_h[best_t])) <= 0.0:
+            cent = self.cent_l[fi]
+            cand = np.atleast_1d(self.kd_all.query(cent, k=min(self.K, len(self.Fh)))[1])
+            best_same_t, best_same_d = None, np.inf
+            for t in cand:
+                if float(np.dot(self.n_l[fi], self.n_h[t])) <= 0.0:
+                    continue
+                res = _closest_point_tri(cent, *self.Vh[self.Fh[t]])
+                if res is not None and res[1] < best_same_d:
+                    best_same_t, best_same_d = int(t), res[1]
+            if best_same_t is not None:
+                best_t, best_d = best_same_t, best_same_d
+        return best_t, best_d
+
+    def _project_face(self, fi, best_t, best_d):
+        """把单个低模面的角点投影到种子 chart，并记录跨缝/跨岛证据。"""
+        seed = int(self.chart_root[best_t])
+        self.face_chart[fi] = seed
+        if not np.isfinite(best_d) or best_d > self.max_dist:
+            self.uncovered[fi, :] = True
+            return
+        Vh, Fh, UVh = self.Vh, self.Fh, self.UVh
+        Vl, Fl = self.Vl, self.Fl
+        chart_root, surf_island = self.chart_root, self.surf_island
+        max_dist = self.max_dist
+        # Nearby evidence in a different source chart remains a cross-seam warning
+        # even when that corner cannot safely be interpolated in the chosen chart.
+        vertices = Fl[fi]
+        nearest_v = [int(self.tri0[v]) for v in vertices]
+        seed_island = int(surf_island[best_t])
+        support_count = sum(
+            1 for v, near in zip(vertices, nearest_v)
+            if float(self.dist0[v]) <= max_dist and int(surf_island[near]) == seed_island)
+        self.island_support[fi] = support_count / 3.0
+        self.cross[fi] = bool(np.any((self.dist0[vertices] <= max_dist)
+                                     & (chart_root[self.tri0[vertices]] != seed)))
+        for ki, v in enumerate(vertices):
+            nearest = nearest_v[ki]
+            t = best_t
+            d_surf = float(self.dist0[v])
+            res = _closest_point_tri(Vl[v], *Vh[Fh[best_t]])
+            d_seed = res[1] if res is not None else np.inf
+            bary = res[2] if res is not None else None
+            if (res is not None and nearest != best_t and chart_root[nearest] == seed
+                    and d_surf <= max_dist
+                    and _coplanar_faces(Vh, Fh, best_t, nearest, self.bbox_diag)):
+                t = nearest
+                bary = _barycentric(self.closest0[v], *Vh[Fh[t]])
+            conflict = bool(nearest != best_t and chart_root[nearest] != seed
+                            and surf_island[nearest] != surf_island[best_t]
+                            and (not np.isfinite(d_seed) or d_seed > max_dist))
+            self.island_conflict[fi, ki] = conflict
+            if (conflict and self.precision > 0.0
+                    and self.island_support[fi] >= (1.0 - self.precision)):
+                self.island_conflict_qualified[fi, ki] = True
+            if bary is None or not np.isfinite(d_surf) or d_surf > max_dist:
+                self.uncovered[fi, ki] = True
+                continue
+            mapped = bary @ UVh[t]
+            if not np.isfinite(mapped).all():
+                self.uncovered[fi, ki] = True
+                continue
+            self.high_uvc[fi, ki] = self.low_uvc[fi, ki] = mapped
+
+    def run(self, action):
+        """执行逐面投影，并在最后按 action 决定是否把 qualified 冲突丢空。"""
+        for fi in range(self.n_f):
+            best_t, best_d = self._select_seed(fi)
+            self._project_face(fi, best_t, best_d)
+
+        # 跨岛检测与处置分离：drop 策略才把 qualified 冲突角点退出投影与 weld。
+        if action == "drop":
+            drop = self.island_conflict_qualified & ~self.uncovered
+            if drop.any():
+                self.uncovered |= drop
+                self.low_uvc[drop] = np.nan
+                self.high_uvc[drop] = np.nan
+
+        return dict(low_uvc=self.low_uvc, high_uvc=self.high_uvc,
+                    uncovered=self.uncovered, face_chart=self.face_chart,
+                    cross_chart_faces=self.cross,
+                    island_conflict=self.island_conflict,
+                    island_conflict_qualified=self.island_conflict_qualified,
+                    island_action=action, island_precision=float(self.precision),
+                    island_support=self.island_support,
+                    chart_root=self.chart_root, dist=self.dist0, tri_id=self.tri0)
+
+
 def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
                      normal_filter=True, candidate_k=None, chart_atol=1e-6,
                      strict_island=False, island_precision=None,
@@ -267,11 +428,11 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
          island_action str 实际处置, island_precision float 实际精度,
          island_support (nf,) 每面 seed 3D 岛支持占比, dist (nl,), tri_id (nl,))
     """
-    import trimesh
-    from scipy.spatial import cKDTree
-
-    n_l = len(Vl)
-    n_f = len(Fl)
+    Vh = np.asarray(Vh, float)
+    Fh = np.asarray(Fh, int)
+    UVh = np.asarray(UVh, float)
+    Vl = np.asarray(Vl, float)
+    Fl = np.asarray(Fl, int)
     action, precision = resolve_island_policy(
         strict_island=strict_island, island_precision=island_precision,
         island_action=island_action)
@@ -279,151 +440,35 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
     if max_dist is None:
         max_dist = 0.005 * bbox_diag
+    state = _SurfaceTransfer(Vh, Fh, UVh, Vl, Fl, max_dist, bbox_diag,
+                             normal_filter, candidate_k, chart_atol, precision)
+    return state.run(action)
 
-    mesh = trimesh.Trimesh(vertices=Vh, faces=Fh, process=False)
-    q = trimesh.proximity.ProximityQuery(mesh)
 
-    # 高模常按面复制顶点：先按 3D 位置焊接再并 chart（面序 1:1，UVh 仍按面索引）
-    Vhw, Fhw = _weld(Vh, Fh)
-    chart_root = _high_chart_root(Fhw, UVh, atol=float(chart_atol))
-    surf_island = _surface_islands(Fhw)
+def summarize_transfer(tr):
+    """把 transfer_surface 结果收成可 JSON 序列化的迁移诊断摘要。"""
+    return dict(
+        cross_chart_faces=int(np.sum(tr["cross_chart_faces"])),
+        uncovered_corners=int(np.sum(tr["uncovered"])),
+        island_conflict_corners=int(np.sum(
+            np.asarray(tr.get("island_conflict", np.zeros((0, 3))), bool))),
+        island_conflict_qualified_corners=int(np.sum(
+            np.asarray(tr.get("island_conflict_qualified", np.zeros((0, 3))), bool))),
+        islands_fully_supported=int(np.sum(
+            np.asarray(tr.get("island_support", []), float) >= 1.0 - 1e-12)),
+        faces=int(len(tr["low_uvc"])))
 
-    # 先用实际三角表面的最近点确定面级种子，质心只用于同向面的备选。
-    # 保持面内 chart 一致；同 chart 的精确最近角点不必压回种子三角边缘。
-    if normal_filter:
-        kd_all = cKDTree(Vh[Fh].mean(axis=1))
-        K = int(candidate_k) if candidate_k is not None else 24
-        def _tri_normals(V, F):
-            n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-            ln = np.linalg.norm(n, axis=1, keepdims=True)
-            return np.where(ln > 1e-18, n / np.maximum(ln, 1e-18), 0.0)
-        n_h = _tri_normals(Vh, Fh)
-        n_l = _tri_normals(Vl, Fl)
 
-    closest0, dist0, tri0 = q.on_surface(Vl)
+def _signed_area(uv_rows):
+    a = uv_rows[:, 1] - uv_rows[:, 0]
+    b = uv_rows[:, 2] - uv_rows[:, 0]
+    return 0.5 * (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
 
-    low_uvc = np.full((n_f, 3, 2), np.nan)
-    high_uvc = np.full((n_f, 3, 2), np.nan)
-    uncovered = np.zeros((n_f, 3), bool)
-    face_chart = np.full(n_f, -1, int)
-    cross = np.zeros(n_f, bool)
-    island_conflict = np.zeros((n_f, 3), bool)
-    island_conflict_qualified = np.zeros((n_f, 3), bool)
-    island_support = np.zeros(n_f, float)
 
-    if n_f:
-        cent_l = Vl[Fl].mean(axis=1)
-        _, dist_cent, tri0_cent = q.on_surface(cent_l)
-    for fi in range(n_f):
-        best_t, best_d = int(tri0_cent[fi]), float(dist_cent[fi])
-        if normal_filter and float(np.dot(n_l[fi], n_h[best_t])) <= 0.0:
-            cent = cent_l[fi]
-            cand = np.atleast_1d(kd_all.query(cent, k=min(K, len(Fh)))[1])
-            best_same_t, best_same_d = None, np.inf
-            for t in cand:
-                if float(np.dot(n_l[fi], n_h[t])) <= 0.0:
-                    continue
-                res = _closest_point_tri(cent, *Vh[Fh[t]])
-                if res is not None and res[1] < best_same_d:
-                    best_same_t, best_same_d = int(t), res[1]
-            if best_same_t is not None:
-                best_t, best_d = best_same_t, best_same_d
-        seed = int(chart_root[best_t])
-        face_chart[fi] = seed
-        if not np.isfinite(best_d) or best_d > max_dist:
-            uncovered[fi, :] = True
-            continue
-        # Nearby evidence in a different source chart remains a cross-seam warning
-        # even when that corner cannot safely be interpolated in the chosen chart.
-        vertices = Fl[fi]
-        nearest_v = [int(tri0[v]) for v in vertices]
-        if n_f:
-            seed_island = int(surf_island[best_t])
-            support_count = sum(
-                1 for v, near in zip(vertices, nearest_v)
-                if float(dist0[v]) <= max_dist and int(surf_island[near]) == seed_island)
-            island_support[fi] = support_count / 3.0
-        cross[fi] = bool(np.any((dist0[vertices] <= max_dist)
-                                & (chart_root[tri0[vertices]] != seed)))
-        for ki, v in enumerate(vertices):
-            nearest = nearest_v[ki]
-            t = best_t
-            d_surf = float(dist0[v])
-            res = _closest_point_tri(Vl[v], *Vh[Fh[best_t]])
-            d_seed = res[1] if res is not None else np.inf
-            bary = res[2] if res is not None else None
-            if (res is not None and nearest != best_t and chart_root[nearest] == seed
-                    and d_surf <= max_dist and _coplanar_faces(Vh, Fh, best_t, nearest, bbox_diag)):
-                t = nearest
-                bary = _barycentric(closest0[v], *Vh[Fh[t]])
-            conflict = bool(nearest != best_t and chart_root[nearest] != seed
-                            and surf_island[nearest] != surf_island[best_t]
-                            and (not np.isfinite(d_seed) or d_seed > max_dist))
-            island_conflict[fi, ki] = conflict
-            if (conflict and precision > 0.0
-                    and island_support[fi] >= (1.0 - precision)):
-                island_conflict_qualified[fi, ki] = True
-            if bary is None or not np.isfinite(d_surf) or d_surf > max_dist:
-                uncovered[fi, ki] = True
-                continue
-            mapped = bary @ UVh[t]
-            if not np.isfinite(mapped).all():
-                uncovered[fi, ki] = True
-                continue
-            high_uvc[fi, ki] = low_uvc[fi, ki] = mapped
-
-    # 跨岛检测与处置分离：drop 策略才把 qualified 冲突角点退出投影与 weld。
-    if action == "drop":
-        drop = island_conflict_qualified & ~uncovered
-        if drop.any():
-            uncovered |= drop
-            low_uvc[drop] = np.nan
-            high_uvc[drop] = np.nan
-
-    return dict(low_uvc=low_uvc, high_uvc=high_uvc, uncovered=uncovered,
-                face_chart=face_chart, cross_chart_faces=cross,
-                island_conflict=island_conflict,
-                island_conflict_qualified=island_conflict_qualified,
-                island_action=action, island_precision=float(precision),
-                island_support=island_support,
-                chart_root=chart_root, dist=dist0, tri_id=tri0)
-
-def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
-                    cluster_tol=0.1, edge_connected=False, preserve_orientation=False,
-                    orientation_fallback=True):
-    """共享角点 UV 咬合：同一低模顶点 + 同一高模种子 chart 的角点合并为一个 UV。
-
-    R2 面级对应逐面独立投影后，相邻低模面即使落在同一高模 chart 内，共享顶点
-    的角点 UV 仍可能来自不同高模三角而不相等 → 低模 chart 碎片化、覆盖压缩。
-    本函数以 (低模顶点, 种子 chart) 为组，对组内有效角点做面积加权平均并回写，
-    使同 chart 内共享角点连续；不同种子 chart 之间保持分离（保住源缝）。
-
-    cluster_tol（默认 0.1 UV；None = 组内全合并，兼容旧行为）：
-      非 None 时做 UV 距离贪心聚类——每个角点只并入「锚点距离 ≤ cluster_tol」的
-      最近簇，避免同一顶点因错配/跨缝出现相距半张图集的 UV 被强行平均。
-    edge_connected=True：只允许沿共享低模边（且该边两端 UV 差均 ≤ cluster_tol）
-      传播合并，禁止仅共享顶点的角点跨缝合并；簇内仍限制到锚点距离 ≤ cluster_tol。
-    preserve_orientation=True：按簇面积权重从大到小尝试应用合并；若加权均值会让任一
-      原本非负 UV 面积的面变成 ≤0（折叠/翻面），orientation_fallback=True 时依次回退
-      到簇内成员原 UV（按面积权重降序）作为合并目标，仍不行则拒绝该簇。回退成功的簇
-      计入 fallback_clusters，被拒簇计入 rejected_clusters。
-
-    返回 dict(uv (nf,3,2), groups, clusters, rejected_clusters,
-              changed_corners, max_uv_shift)。
-    """
-    out = np.array(UVc, float, copy=True)
-    n_f = len(Fl)
-    if n_f == 0:
-        return dict(uv=out, groups=0, clusters=0, rejected_clusters=0,
-                    fallback_clusters=0, changed_corners=0, max_uv_shift=0.0)
-
-    tri = Vl[np.asarray(Fl, int)]
-    areas = 0.5 * np.linalg.norm(
-        np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
-    areas = np.maximum(areas, 1e-18)
-
+def _corner_buckets(Fl, face_chart, UVc, uncovered, areas, area_weight):
+    """按 (低模顶点, 种子 chart) 收集有效角点：(fi, ki, uv, weight)。"""
     buckets = {}
-    for fi in range(n_f):
+    for fi in range(len(Fl)):
         ch = int(face_chart[fi])
         if ch < 0:
             continue
@@ -436,121 +481,124 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
                 continue
             key = (int(Fl[fi, ki]), ch)
             buckets.setdefault(key, []).append((fi, ki, uv.astype(float), w))
+    return buckets
 
-    tol = None if cluster_tol is None else float(cluster_tol)
+
+def _cluster_edge_connected(Fl, buckets, face_chart, tol):
+    """沿共享低模边 + 同 chart + 边两端 UV 差 ≤ tol 做并查集聚类。"""
     clusters_out = []
-    if edge_connected:
-        # 节点：(fi,ki)；按共享低模边 + 同 chart + 边两端 UV 差 ≤ tol 做并查集，
-        # 合并前检查两簇全部成员到锚点距离 ≤ tol，限制咬合位移。
-        parent = {}
-        members = {}
-        anchor = {}
-        anchor_key = {}
+    parent = {}
+    members = {}
+    anchor = {}
+    anchor_key = {}
 
-        def find(x):
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
 
-        def add(x, uv, w):
-            if x not in parent:
-                parent[x] = x
-                members[x] = []
-                anchor[x] = uv
-                anchor_key[x] = x
-            members[x].append((x, uv, w))
+    def add(x, uv, w):
+        if x not in parent:
+            parent[x] = x
+            members[x] = []
+            anchor[x] = uv
+            anchor_key[x] = x
+        members[x].append((x, uv, w))
 
-        node_uv = {}
-        node_w = {}
-        for entries in buckets.values():
-            for fi, ki, uv, w in entries:
-                x = (fi, ki)
-                node_uv[x] = uv; node_w[x] = w
-                add(x, uv, w)
+    node_uv = {}
+    node_w = {}
+    for entries in buckets.values():
+        for fi, ki, uv, w in entries:
+            x = (fi, ki)
+            node_uv[x] = uv; node_w[x] = w
+            add(x, uv, w)
 
-        edge_holders = {}
-        for fi in range(n_f):
-            for ki in range(3):
-                a = int(Fl[fi, ki]); b = int(Fl[fi, (ki + 1) % 3])
-                ka, kb = (fi, ki), (fi, (ki + 1) % 3)
-                if ka not in node_uv or kb not in node_uv:
-                    continue
-                key = (a, b) if a < b else (b, a)
-                edge_holders.setdefault(key, []).append((fi, ka, kb, a, b))
+    edge_holders = {}
+    for fi in range(len(Fl)):
+        for ki in range(3):
+            a = int(Fl[fi, ki]); b = int(Fl[fi, (ki + 1) % 3])
+            ka, kb = (fi, ki), (fi, (ki + 1) % 3)
+            if ka not in node_uv or kb not in node_uv:
+                continue
+            key = (a, b) if a < b else (b, a)
+            edge_holders.setdefault(key, []).append((fi, ka, kb, a, b))
 
-        def try_union(x, y):
-            rx, ry = find(x), find(y)
-            if rx == ry:
+    def try_union(x, y):
+        rx, ry = find(x), find(y)
+        if rx == ry:
+            return
+        # 选择先出现的锚点（按角点节点下标）保证确定性
+        if anchor_key[ry] < anchor_key[rx]:
+            rx, ry = ry, rx
+        ax = anchor[rx]
+        for _node, uv, _w in members[ry]:
+            if tol is not None and float(np.linalg.norm(uv - ax)) > tol + 1e-15:
                 return
-            # 选择先出现的锚点（按角点节点下标）保证确定性
-            if anchor_key[ry] < anchor_key[rx]:
-                rx, ry = ry, rx
-            ax = anchor[rx]
-            for _node, uv, _w in members[ry]:
-                if tol is not None and float(np.linalg.norm(uv - ax)) > tol + 1e-15:
-                    return
-            parent[ry] = rx
-            members[rx].extend(members[ry])
-            members[ry] = []
+        parent[ry] = rx
+        members[rx].extend(members[ry])
+        members[ry] = []
 
-        for holders in edge_holders.values():
-            if len(holders) < 2:
-                continue
-            for i in range(len(holders)):
-                fi, ka, kb, a, b = holders[i]
-                for j in range(i + 1, len(holders)):
-                    fj, kja, sjb, aj, bj = holders[j]
-                    if int(face_chart[fi]) != int(face_chart[fj]) or fi == fj:
+    for holders in edge_holders.values():
+        if len(holders) < 2:
+            continue
+        for i in range(len(holders)):
+            fi, ka, kb, a, b = holders[i]
+            for j in range(i + 1, len(holders)):
+                fj, kja, sjb, aj, bj = holders[j]
+                if int(face_chart[fi]) != int(face_chart[fj]) or fi == fj:
+                    continue
+                # 对齐端点（统一按顶点 a/b 比较）
+                xa, xb = (ka, kb) if a == aj and b == bj else (kb, ka)
+                if tol is not None:
+                    if float(np.linalg.norm(node_uv[xa] - node_uv[kja])) > tol + 1e-15:
                         continue
-                    # 对齐端点（统一按顶点 a/b 比较）
-                    xa, xb = (ka, kb) if a == aj and b == bj else (kb, ka)
-                    if tol is not None:
-                        if float(np.linalg.norm(node_uv[xa] - node_uv[kja])) > tol + 1e-15:
-                            continue
-                        if float(np.linalg.norm(node_uv[xb] - node_uv[sjb])) > tol + 1e-15:
-                            continue
-                    try_union(xa, kja)
-                    try_union(xb, sjb)
+                    if float(np.linalg.norm(node_uv[xb] - node_uv[sjb])) > tol + 1e-15:
+                        continue
+                try_union(xa, kja)
+                try_union(xb, sjb)
 
-        comps = {}
-        for x in parent:
-            if not members[find(x)]:
-                continue
-            comps.setdefault(find(x), []).append(x)
-        for root, nodes in comps.items():
-            entries = []
-            for x in nodes:
-                entries.append((x[0], x[1], node_uv[x], node_w[x]))
-            entries.sort(key=lambda e: (e[0], e[1]))
+    comps = {}
+    for x in parent:
+        if not members[find(x)]:
+            continue
+        comps.setdefault(find(x), []).append(x)
+    for root, nodes in comps.items():
+        entries = []
+        for x in nodes:
+            entries.append((x[0], x[1], node_uv[x], node_w[x]))
+        entries.sort(key=lambda e: (e[0], e[1]))
+        clusters_out.append(entries)
+    return clusters_out
+
+
+def _cluster_greedy(buckets, tol):
+    """每个角点只并入「锚点距离 ≤ tol」的最近簇；tol=None 时组内全合并。"""
+    clusters_out = []
+    for entries in buckets.values():
+        if tol is None:
             clusters_out.append(entries)
-    else:
-        for entries in buckets.values():
-            if tol is None:
-                clusters_out.append(entries)
-                continue
-            local = []  # (anchor, [entries])
-            for e in entries:
-                uv = e[2]
-                best = None
-                best_d = tol + 1e-15
-                for ci, (anc, mem) in enumerate(local):
-                    d = float(np.linalg.norm(uv - anc))
-                    if d <= best_d:
-                        best_d = d
-                        best = ci
-                if best is None:
-                    local.append((uv, [e]))
-                else:
-                    local[best][1].append(e)
-            clusters_out.extend(mem for _, mem in local)
+            continue
+        local = []  # (anchor, [entries])
+        for e in entries:
+            uv = e[2]
+            best = None
+            best_d = tol + 1e-15
+            for ci, (anc, mem) in enumerate(local):
+                d = float(np.linalg.norm(uv - anc))
+                if d <= best_d:
+                    best_d = d
+                    best = ci
+            if best is None:
+                local.append((uv, [e]))
+            else:
+                local[best][1].append(e)
+        clusters_out.extend(mem for _, mem in local)
+    return clusters_out
 
-    def _signed_area(uv_rows):
 
-        a = uv_rows[:, 1] - uv_rows[:, 0]
-        b = uv_rows[:, 2] - uv_rows[:, 0]
-        return 0.5 * (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
-
+def _apply_clusters(UVc, clusters_out, preserve_orientation, orientation_fallback):
+    """把每个簇合并为面积加权均值；保向模式下拒绝/回退会制造翻面的合并。"""
     cur = np.array(UVc, float, copy=True)
     rejected = 0
     fallback = 0
@@ -590,6 +638,53 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
         else:
             for fi, ki, _uv, _w in members_list:
                 cur[fi, ki] = merged
+    return cur, rejected, fallback
+
+
+def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
+                    cluster_tol=0.1, edge_connected=False, preserve_orientation=False,
+                    orientation_fallback=True):
+    """共享角点 UV 咬合：同一低模顶点 + 同一高模种子 chart 的角点合并为一个 UV。
+
+    R2 面级对应逐面独立投影后，相邻低模面即使落在同一高模 chart 内，共享顶点
+    的角点 UV 仍可能来自不同高模三角而不相等 → 低模 chart 碎片化、覆盖压缩。
+    本函数以 (低模顶点, 种子 chart) 为组，对组内有效角点做面积加权平均并回写，
+    使同 chart 内共享角点连续；不同种子 chart 之间保持分离（保住源缝）。
+
+    cluster_tol（默认 0.1 UV；None = 组内全合并，兼容旧行为）：
+      非 None 时做 UV 距离贪心聚类——每个角点只并入「锚点距离 ≤ cluster_tol」的
+      最近簇，避免同一顶点因错配/跨缝出现相距半张图集的 UV 被强行平均。
+    edge_connected=True：只允许沿共享低模边（且该边两端 UV 差均 ≤ cluster_tol）
+      传播合并，禁止仅共享顶点的角点跨缝合并；簇内仍限制到锚点距离 ≤ cluster_tol。
+    preserve_orientation=True：按簇面积权重从大到小尝试应用合并；若加权均值会让任一
+      原本非负 UV 面积的面变成 ≤0（折叠/翻面），orientation_fallback=True 时依次回退
+      到簇内成员原 UV（按面积权重降序）作为合并目标，仍不行则拒绝该簇。回退成功的簇
+      计入 fallback_clusters，被拒簇计入 rejected_clusters。
+
+    返回 dict(uv (nf,3,2), groups, clusters, rejected_clusters,
+              changed_corners, max_uv_shift)。
+    """
+    UVc = np.asarray(UVc, float)
+    Fl = np.asarray(Fl, int)
+    out = np.array(UVc, float, copy=True)
+    n_f = len(Fl)
+    if n_f == 0:
+        return dict(uv=out, groups=0, clusters=0, rejected_clusters=0,
+                    fallback_clusters=0, changed_corners=0, max_uv_shift=0.0)
+
+    tri = np.asarray(Vl, float)[Fl]
+    areas = 0.5 * np.linalg.norm(
+        np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    areas = np.maximum(areas, 1e-18)
+
+    buckets = _corner_buckets(Fl, face_chart, UVc, uncovered, areas, area_weight)
+    tol = None if cluster_tol is None else float(cluster_tol)
+    if edge_connected:
+        clusters_out = _cluster_edge_connected(Fl, buckets, face_chart, tol)
+    else:
+        clusters_out = _cluster_greedy(buckets, tol)
+    cur, rejected, fallback = _apply_clusters(
+        UVc, clusters_out, preserve_orientation, orientation_fallback)
 
     changed = 0
     max_shift = 0.0

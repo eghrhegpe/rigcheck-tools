@@ -97,8 +97,8 @@
   },
   {
    "site": "uv/uv_transfer_surface.py",
-   "func": "weld_corner_uvs.find",
-   "line": 327
+   "func": "_cluster_edge_connected.find",
+   "line": 495
   }
  ],
  "notes": {
@@ -601,7 +601,7 @@
    "status": "exception",
    "exception_reason": "vt 索引空间的局部 seam 连通块，消费即弃；求解器纯 Python/numpy 增量切口专用"
   },
-  "uv/uv_transfer_surface.py::weld_corner_uvs.find": {
+  "uv/uv_transfer_surface.py::_cluster_edge_connected.find": {
    "key_space": "低模角点节点 (fi,ki)，非拓扑顶点",
    "semantic": "共享低模边 + 同种子 chart + 边两端 UV 差≤tol 的角点聚类；合并前检查两簇成员到锚点 UV 距离≤tol",
    "target_api": "none",

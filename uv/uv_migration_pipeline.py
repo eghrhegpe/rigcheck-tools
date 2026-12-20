@@ -5,15 +5,20 @@
   1) 源 UV 闸门（可选，传入 stage_group 即启用）：`source_gate_mesh` 给 DIRECT/REPAIR/BLOCK；
      策略 BLOCK 默认拒绝（SourceGateBlocked），allow_blocked=True 可放行并记录；无效输入不可覆盖，
      REPAIR 放行但标记需要修复复核；
-  2) 表面迁移：`uv_transfer_surface.transfer_surface`，参数读取 criteria/uv_migration.json；
-  3) 保向咬合：`uv_transfer_surface.weld_corner_uvs`（edge_connected + preserve_orientation
-     + orientation_fallback），同一 criteria 参数。
+  2) 参数归一化：`normalize_migration_params` 合并 criteria/uv_migration.json 默认值与
+     调用方部分覆盖，并校验本管线消费的参数；
+  3) 表面迁移：`uv_transfer_surface.transfer_surface`；
+  4) 保向咬合：`uv_transfer_surface.weld_corner_uvs`（edge_connected + preserve_orientation
+     + orientation_fallback）；
+  5) 摘要：`migration_summary` 复用 `uv_transfer_surface.summarize_transfer`。
 
 不负责减面（decimate 需要 Blender），输入低模由调用方提供；纯 numpy/trimesh，可单测。
 """
 import argparse
+import math
 import os as _os
 import sys as _sys
+from collections.abc import Mapping
 
 import numpy as np
 
@@ -45,6 +50,69 @@ def load_migration_params():
             out[k] = int(fv) if fv == int(fv) else fv
         else:
             out[k] = v
+    return out
+
+
+_FLOAT_PARAMS = (
+    "transfer_max_dist_frac", "transfer_chart_atol", "transfer_island_precision",
+    "weld_cluster_tol",
+)
+_BOOL_PARAMS = (
+    "transfer_normal_filter", "weld_area_weight", "weld_edge_connected",
+    "weld_preserve_orientation", "weld_orientation_fallback",
+)
+
+
+def normalize_migration_params(params=None):
+    """合并 criteria 默认值与调用方覆盖项，并校验本管线实际消费的参数。
+
+    - `params=None`：全部取 criteria 默认值；
+    - `params=dict`：在默认值上浅合并，允许只传需要覆盖的键，避免缺键 KeyError；
+    - 已知浮点/布尔参数做类型与有限性校验；其余参数（含测量量具参数）原样保留；
+    - 返回新 dict，不修改调用方传入对象。
+    """
+    out = load_migration_params()
+    if params is not None:
+        if not isinstance(params, Mapping):
+            raise ValueError("params must be a mapping or None")
+        out.update(dict(params))
+    for key in _FLOAT_PARAMS:
+        value = out.get(key)
+        if value is None and key == "weld_cluster_tol":
+            continue
+        try:
+            fv = float(value)
+        except (TypeError, ValueError):
+            raise ValueError("%s must be numeric, got %r" % (key, value)) from None
+        if not math.isfinite(fv):
+            raise ValueError("%s must be finite, got %r" % (key, value))
+        if key in ("transfer_max_dist_frac", "transfer_chart_atol", "weld_cluster_tol") and fv < 0:
+            raise ValueError("%s must be >= 0, got %r" % (key, value))
+        if key == "transfer_island_precision" and not 0.0 <= fv <= 1.0:
+            raise ValueError("%s must be within [0, 1], got %r" % (key, value))
+        out[key] = fv
+    if "transfer_candidate_k" in out:
+        try:
+            kv = int(out["transfer_candidate_k"])
+        except (TypeError, ValueError):
+            raise ValueError("transfer_candidate_k must be an integer, got %r"
+                             % (out["transfer_candidate_k"],)) from None
+        if isinstance(out["transfer_candidate_k"], bool) or kv < 1:
+            raise ValueError("transfer_candidate_k must be >= 1, got %r"
+                             % (out["transfer_candidate_k"],))
+        out["transfer_candidate_k"] = kv
+    for key in _BOOL_PARAMS:
+        if key not in out:
+            continue
+        try:
+            bv = int(out[key])
+        except (TypeError, ValueError):
+            raise ValueError("%s must be 0/1, got %r" % (key, out[key])) from None
+        if bv not in (0, 1):
+            raise ValueError("%s must be 0/1, got %r" % (key, out[key]))
+        out[key] = bv
+    if "transfer_island_action" in out:
+        out["transfer_island_action"] = str(out["transfer_island_action"]).strip().lower()
     return out
 
 
@@ -86,13 +154,13 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
     else:
         gate_action = "skipped"
 
-    p = load_migration_params() if params is None else dict(params)
+    p = normalize_migration_params(params)
     if island_precision is None:
-        island_precision = float(p.get("transfer_island_precision", 0.0))
+        island_precision = float(p["transfer_island_precision"])
     else:
         island_precision = float(island_precision)
     if island_action is None:
-        island_action = str(p.get("transfer_island_action", "auto"))
+        island_action = str(p["transfer_island_action"])
     resolved_action, resolved_precision = _ts.resolve_island_policy(
         strict_island=bool(strict_island), island_precision=island_precision,
         island_action=island_action)
@@ -100,7 +168,7 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
     tr = _ts.transfer_surface(
         Vh, Fh, UVh, Vl, Fl,
         max_dist=float(p["transfer_max_dist_frac"]) * bbox_diag,
-        normal_filter=bool(int(p["transfer_normal_filter"])),
+        normal_filter=bool(p["transfer_normal_filter"]),
         candidate_k=int(p["transfer_candidate_k"]),
         chart_atol=float(p["transfer_chart_atol"]),
         strict_island=bool(strict_island), island_precision=resolved_precision,
@@ -108,11 +176,11 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
     w = _ts.weld_corner_uvs(
         Vl, Fl, tr["low_uvc"], tr["face_chart"],
         uncovered=tr["uncovered"],
-        area_weight=bool(int(p["weld_area_weight"])),
-        cluster_tol=float(p["weld_cluster_tol"]),
-        edge_connected=bool(int(p["weld_edge_connected"])),
-        preserve_orientation=bool(int(p["weld_preserve_orientation"])),
-        orientation_fallback=bool(int(p.get("weld_orientation_fallback", 1))))
+        area_weight=bool(p["weld_area_weight"]),
+        cluster_tol=None if p["weld_cluster_tol"] is None else float(p["weld_cluster_tol"]),
+        edge_connected=bool(p["weld_edge_connected"]),
+        preserve_orientation=bool(p["weld_preserve_orientation"]),
+        orientation_fallback=bool(p["weld_orientation_fallback"]))
     weld_meta = {k: w[k] for k in ("groups", "clusters", "rejected_clusters",
                                    "fallback_clusters", "changed_corners", "max_uv_shift")}
     return dict(uv=w["uv"], transfer=tr, weld=weld_meta, source_gate=gate,
@@ -136,15 +204,7 @@ def migration_summary(result, high_path=None, low_path=None, out_path=None):
         high=high_path, low=low_path, output=out_path,
         gate_action=result.get("gate_action"),
         source_gate=source,
-        transfer=dict(cross_chart_faces=int(np.sum(tr["cross_chart_faces"])),
-                      uncovered_corners=int(np.sum(tr["uncovered"])),
-                      island_conflict_corners=int(np.sum(
-                          np.asarray(tr.get("island_conflict", np.zeros((0, 3))), bool))),
-                      island_conflict_qualified_corners=int(np.sum(
-                          np.asarray(tr.get("island_conflict_qualified", np.zeros((0, 3))), bool))),
-                      islands_fully_supported=int(np.sum(
-                          np.asarray(tr.get("island_support", []), float) >= 1.0 - 1e-12)),
-                      faces=int(len(result["uv"]))),
+        transfer=_ts.summarize_transfer(tr),
         strict_island=bool(result.get("strict_island", False)),
         island_action=result.get("island_action", "preserve"),
         island_precision=float(result.get("island_precision", 0.0)),
