@@ -250,7 +250,7 @@ print("PROFSWEEP", json.dumps({"src": SRC.split("/")[-1], "sides": SIDES, "rows"
 
 if SAVE:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    from tools.weight import weight_wnorm as wnorm
+    from core import weight_wnorm as wnorm
     for _o in ms:
         wnorm.enforce(_o, tag=_o.name)
     # --best：取两侧绝对值之和最小的参数重放到目标文件

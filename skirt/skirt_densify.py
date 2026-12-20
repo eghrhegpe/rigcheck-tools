@@ -29,7 +29,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 
-from tools.weight import weight_densify_core as DC  # 与 weight_torso_densify 共用选边/细分核
+from core import weight_densify_core as DC  # 与 weight_torso_densify 共用选边/细分核
 
 
 def _argv():

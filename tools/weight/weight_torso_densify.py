@@ -30,7 +30,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
-from tools.weight import weight_densify_core as DC  # 与 skirt_densify 共用选边/细分核
+from core import weight_densify_core as DC  # 与 skirt_densify 共用选边/细分核
 from riglib import pick_biggest_mesh  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
 

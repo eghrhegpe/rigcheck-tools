@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from tools.weight import weight_wnorm as wnorm  # noqa: E402
+from core import weight_wnorm as wnorm  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import pick_largest_armature  # noqa: E402
