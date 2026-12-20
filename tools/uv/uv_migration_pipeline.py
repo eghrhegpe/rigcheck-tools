@@ -320,7 +320,7 @@ def migrate_surface_obj(high_path, low_path, **opts):
 
 
 
-def main(argv=None):
+def _parse_args(argv=None):
     ap = argparse.ArgumentParser(description="高模源 UV → 低模：源闸门 → 表面迁移 → 保向咬合")
     ap.add_argument("--high", required=True, help="高模源 OBJ（带源 UV）")
     ap.add_argument("--low", required=True, help="低模目标 OBJ（三角面）")
@@ -339,7 +339,10 @@ def main(argv=None):
                     help="跨岛处置：auto 按精度自动（默认）；preserve 只记录冲突保留投影；drop 将合格冲突标未覆盖")
     ap.add_argument("--mapping-evidence", action="store_true",
                     help="在报告中另列源网格 L1；不验收迁移后的低模")
-    a = ap.parse_args(argv)
+    return ap, ap.parse_args(argv)
+
+
+def _validate_cli(ap, a):
     if a.mapping_evidence and (not a.stage or not a.stage.strip() or not a.report):
         ap.error("--mapping-evidence requires --stage and --report")
     if a.report:
@@ -347,6 +350,9 @@ def main(argv=None):
         if any(report_path == _os.path.normcase(_os.path.realpath(p))
                for p in (a.high, a.low, a.out) if p):
             ap.error("--report must not name an input OBJ or --out")
+
+
+def _run_migration(a):
     for pth, label in ((a.high, "高模 OBJ"), (a.low, "低模 OBJ")):
         if not _os.path.isfile(pth):
             print("UVMIGRATE ERROR: %s 不存在: %s" % (label, pth))
@@ -389,6 +395,12 @@ def main(argv=None):
         write_json(a.report, summary, indent=1)
         print("UVMIGRATE report=%s" % a.report)
     return 0
+
+
+def main(argv=None):
+    ap, a = _parse_args(argv)
+    _validate_cli(ap, a)
+    return _run_migration(a)
 
 
 if __name__ == "__main__":
