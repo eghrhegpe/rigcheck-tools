@@ -30,6 +30,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from core import uv_obj_io as _obj_io  # noqa: E402
+from core import uv_params as _uv_params  # noqa: E402
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
@@ -55,7 +56,22 @@ def painted_mask(atlas_path, res, black=8):
     return a.max(2) >= black, a
 
 
-def match(obj, atlas, res=1024, erode=2, min_cover=0.97, min_fill=0.55):
+_MATCH_DEFAULTS = {"res": 1024, "erode": 2, "min_cover": 0.97, "min_fill": 0.55}
+_MATCH_LEGACY_KEYS = ("res", "erode", "min_cover", "min_fill")
+normalize_match_params = _uv_params.make_param_normalizer(_MATCH_DEFAULTS, "match")
+
+
+def match(obj, atlas, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _MATCH_LEGACY_KEYS]
+    if bad:
+        raise TypeError("match() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_MATCH_LEGACY_KEYS):
+        raise TypeError("match() takes from 2 to 6 positional arguments but %d were given"
+                        % (len(legacy) + 2))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_match_params, _MATCH_LEGACY_KEYS, legacy, options, "match")
+    res, erode = cfg["res"], cfg["erode"]
+    min_cover, min_fill = cfg["min_cover"], cfg["min_fill"]
     vt, faces = read_obj_uv(obj)
     if not vt:
         return {"verdict": "NO_UV", "obj": obj}
