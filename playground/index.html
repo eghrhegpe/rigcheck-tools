@@ -54,21 +54,27 @@
         <div id="scaleTicks"></div>
         <output id="faceReading"></output>
       </div>
+      <div class="tools">
+        <button id="front" data-t="front"></button><button id="side" data-t="side"></button><button id="backView" data-t="backView"></button>
+        <span class="spacer"></span><button id="wire" aria-pressed="true" data-t="wire"></button><button id="marks" aria-pressed="true" data-t="marks"></button><button id="bend" aria-pressed="true" data-t="bend"></button></div>
       <div id="viewport">
         <canvas id="model" tabindex="0" aria-label="3D viewport"></canvas>
-        <div class="tools"><button id="wire" aria-pressed="true" data-t="wire"></button><button id="marks" aria-pressed="true" data-t="marks"></button><button id="bend" aria-pressed="true" data-t="bend"></button></div>
         <div class="zoom"><button id="plus">＋</button><button id="minus">−</button><button id="home">⌂</button></div>
         <div id="legend"></div><div id="drop" data-t="drop" hidden></div>
       </div>
     </section>
+    <div class="sidebar">
+      <section id="uvPanel" hidden></section>
     <section class="report">
       <div class="row"><h2 data-t="report"></h2><span class="spacer"></span><label for="preset" data-t="preset"></label><select id="preset"></select></div>
       <div id="budget"></div>
       <div class="row"><h3 id="headline"></h3><span class="spacer"></span><span id="count"></span></div>
+      <div id="groups" role="group" aria-labelledby="headline"></div>
       <div id="items"></div>
       <div id="detail"></div>
       <button id="save" data-t="save" disabled></button>
     </section>
+    </div>
   </div>
   <div class="after"><span id="scope"></span><a href="https://github.com/eghrhegpe/rigcheck-tools#try-the-broken-rig" target="_blank" rel="noopener" data-t="docs"></a></div>
   <details><summary data-t="limits"></summary><p id="limits"></p></details>

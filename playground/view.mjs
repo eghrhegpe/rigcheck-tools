@@ -349,6 +349,10 @@ export function viewer(canvas) {
     for (const child of group.children) child.children[0].visible = wire;
     render(); return wire;
   }
+  function orient(x,z) {
+    aim(camera,controls,controls.target,camera.position.distanceTo(controls.target),new T.Vector3(x,0,z));
+    render();
+  }
   function zoom(amount) {
     camera.position.sub(controls.target).multiplyScalar(amount).add(controls.target);
     controls.update(); render();
@@ -376,5 +380,5 @@ export function viewer(canvas) {
     for (const material of [surface, lines, dot, ...crossing]) material.dispose();
     base.dispose();
   }
-  return {load, showMarks, shade, clearColors, home, mark, setSamples, pickFace, focus, toggle, zoom, dispose};
+  return {load, showMarks, shade, clearColors, home, mark, setSamples, pickFace, focus, orient, toggle, zoom, dispose};
 }

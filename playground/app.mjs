@@ -6,6 +6,7 @@ import {viewer} from './view.mjs';
 
 const $ = id => document.getElementById(id);
 const words = {
+  front:['Front','正面'],side:['Right','右侧'],backView:['Back','背面'],
   fineScale:['High contrast','增强对比'],stretch:['Texture stretch','贴图拉伸'], density:['Texel density','纹素密度'],
   stretchKey:['Area-based scale · Blue compressed · 1× median · Red stretched','面积折算 · 蓝色压缩 · 1× 中位 · 红色拉伸'],
   densityKey:['Blue low · Center median · Red high','蓝色低密度 · 中间为中位数 · 红色高密度'],
@@ -136,7 +137,7 @@ function meter(key,n,max) {
   return box;
 }
 // Left: sample locations in UV space. Right: the selected triangle(s), fitted together.
-function uvNavigator(detail, samples, model) {
+function uvNavigator(detail, samples, model, code) {
   const obj = model.uvs !== undefined;
   const session = current;
   const map = node('canvas');
@@ -250,6 +251,7 @@ function uvNavigator(detail, samples, model) {
   let index = 0;
   function show(i) {
     index = (i+samples.length)%samples.length;
+    session.sampleCode = code; session.sampleIndex = index;
     const pair = samples[index];
     paint();
     session.probeId = pair[0].id;
@@ -311,12 +313,57 @@ function uvNavigator(detail, samples, model) {
   next.onclick = () => show(index+1);
   reset.onclick = () => view?.home();
   session.repaintUV = paint;
-  detail.append(map,label,node('p',hint),wire,texture);
-  if (obj) detail.append(choose,file);
-  detail.append(status);
-  if (samples.length>1) detail.append(prev,next);
-  if (view) detail.append(reset);
-  show(0);
+  const captions = node('div',undefined,'uvCaptions');
+  captions.append(node('span',['UV layout','UV 全图'][lang]),node('span',['Detail','局部放大'][lang]));
+  detail.append(label,captions,map);
+  const controls = node('div',undefined,'uvControls');
+  detail.append(controls,node('p',hint),status);
+  if (samples.length>1) controls.append(prev,next);
+  if (view) controls.append(reset);
+  controls.append(wire,texture);
+  if (obj) controls.append(choose,file);
+  show(session.sampleCode===code ? session.sampleIndex : 0);
+}
+
+const groups = {
+  all:['All','全部'], mesh:['Geometry','几何'], uv:['UV','UV'], rig:['Rig','绑定'],
+  surface:['Materials','材质'], motion:['Animation','动画'], budget:['Budget','预算']
+};
+function category({code}) {
+  if (code.endsWith('_BUDGET') || code.startsWith('DRAWCALL_')) return 'budget';
+  if (code.startsWith('UV_')) return 'uv';
+  if (code.startsWith('ANIM_')) return 'motion';
+  if (/^(TEXTURE_|NO_TEXTURES|IMAGE_|PBR_)/.test(code)) return 'surface';
+  if (/^(SELFINT_|DEGENERATE_|NONMANIFOLD_)/.test(code)) return 'mesh';
+  return 'rig';
+}
+
+// Filters only change navigation. Keep the complete report for export.
+function filterFindings(items) {
+  const counts = {all:items.length};
+  for (const item of items) {
+    const key = category(item);
+    counts[key] = (counts[key] ?? 0)+1;
+  }
+  if (!counts[current.group]) current.group = 'all';
+  const keys = Object.keys(groups).filter(key=>counts[key]);
+  $('groups').hidden = keys.length<3;
+  $('groups').replaceChildren(...keys.map((key,i)=>{
+    const button = node('button',groups[key][lang]+' '+counts[key]);
+    button.setAttribute('aria-pressed',key===current.group);
+    button.onclick = () => {
+      if (current.group===key) return;
+      current.group=key; selected=0; view?.home(); draw(); revealUV();
+      $('groups').children[i].focus({preventScroll:true});
+    };
+    return button;
+  }));
+  return current.group==='all' ? items : items.filter(f=>category(f)===current.group);
+}
+
+function revealUV() {
+  const panel = $('uvPanel');
+  if (!panel.hidden) panel.scrollIntoView({block:matchMedia('(max-width:880px)').matches?'end':'start'});
 }
 
 function draw() {
@@ -327,7 +374,8 @@ function draw() {
   const {model,name} = current;
   const result = report(model,$('preset').value,rules,name);
   current.result = result;
-  const b = result.budget, items = [...result.findings];
+  const b = result.budget;
+  let items = [...result.findings];
   if (b.tri > b.tri_limit) items.push({code:'TRI_BUDGET',level:b.verdict==='BLOCKED'?'FAIL':'WARN',value:'+'+num(b.tri-b.tri_limit)});
   if (b.bones_verdict==='WARN') items.push({code:'BONE_BUDGET',level:'WARN',value:'+'+num(b.bones-b.bones_limit)});
   $('stats').replaceChildren(...['vertices','tri','bones','parts'].map((key,i)=>{
@@ -336,6 +384,7 @@ function draw() {
     return el;
   }));
   $('budget').replaceChildren(meter('tri',b.tri,b.tri_limit), meter('bones',b.bones,b.bones_limit));
+  items = filterFindings(items);
   $('headline').textContent = items.length ? t('issues') : t('none');
   $('count').textContent = items.length ? String(items.length) : '';
   selected = Math.max(0, Math.min(items.length-1,selected));
@@ -344,7 +393,7 @@ function draw() {
     el.setAttribute('aria-pressed',i===selected);
     el.append(node('small',f.level,f.level.toLowerCase()),node('span',descriptions[f.code][lang]),
       node('b',f.where?.count ?? f.value ?? (f.pct ? f.pct.toFixed(1)+'%' : '')));
-    el.onclick = () => { selected=i; view?.home(); draw(); $('items').children[i].focus({preventScroll:true}); };
+    el.onclick = () => { selected=i; view?.home(); draw(); revealUV(); $('items').children[i].focus({preventScroll:true}); };
     return el;
   }));
   const f = items[selected], ids = f?.where?.verts ?? f?.where?.rows ?? [];
@@ -356,10 +405,17 @@ function draw() {
   const cross = model.selfIntersection;
   const detail = $('detail');
   detail.replaceChildren();
+  const panel = $('uvPanel');
+  panel.replaceChildren();
+  panel.hidden = true;
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
     const samples = model.uvSamples?.[f.code];
-    if (samples?.length) uvNavigator(detail,samples,model);
+    if (samples?.length) {
+      panel.hidden = false;
+      panel.append(node('h3',descriptions[f.code][lang]));
+      uvNavigator(panel,samples,model,f.code);
+    } else current.sampleCode = null;
     if (view && f.code === 'SELFINT_CROSSING' && cross?.samples?.length) {
       const pairs = cross.samples;
       const label = node('p','');
@@ -567,7 +623,7 @@ async function open(file) {
 }
 translate();
 try { view = viewer($('model')); } catch {
-  for (const id of ['wire','marks','bend','plus','minus','home']) $(id).disabled = true;
+  for (const id of ['wire','marks','bend','plus','minus','home','front','side','backView']) $(id).disabled = true;
 }
 rules = await fetch('./rules.json').then(r=>r.json());
 for (const key of Object.keys(rules.tiers)) $('preset').add(new Option(key.toUpperCase(),key));
@@ -580,6 +636,9 @@ $('marks').onclick = () => {
   view.showMarks(visible);
 };
 $('wire').onclick = () => $('wire').setAttribute('aria-pressed',view.toggle());
+$('front').onclick = () => view.orient(0,1);
+$('side').onclick = () => view.orient(1,0);
+$('backView').onclick = () => view.orient(0,-1);
 $('home').onclick = () => { view.home(); };
 $('plus').onclick = () => view.zoom(0.8);
 $('minus').onclick = () => view.zoom(1.25);
