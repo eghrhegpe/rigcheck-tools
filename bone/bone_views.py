@@ -150,7 +150,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    from hand import hand_views as hv
+    from core import hand_views as hv
     from core import hand_finger_count as fc
     from core import pose_prims as ps
 

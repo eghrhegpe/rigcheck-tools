@@ -102,7 +102,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     geometry_ref 指向 selfcheck.json 时，contact_index 不复制 views 几何，只记引用；
     tools/viewer/sheet.py 渲染信息卡时从该文件读 views。独立调用没有 ref 时保留旧快照。
     """
-    from tools.viewer import sheet as CS
+    from core import sheet as CS
     from view import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
@@ -272,7 +272,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     base = out / "contact_sheet.png"
     pages = ([base] if page_count == 1 else
              [out / f"contact_sheet_p{i}.png" for i in range(1, page_count + 1)])
-    from tools.viewer import sheet as CS                      # 同 make_contact_sheet：本函数自己取，别指望调用方的局部名
+    from core import sheet as CS                      # 同 make_contact_sheet：本函数自己取，别指望调用方的局部名
     for pi in range(page_count):
         start, end = pi * page_size, min(len(rows), (pi + 1) * page_size)
         chunk = rows[start:end]

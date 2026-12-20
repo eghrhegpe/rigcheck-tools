@@ -13,7 +13,7 @@ from core.foot_pose import (FOOT_CHAIN_FAMS, FOOT_GROUP_CANDS, FOOT_IK_CANDS, ap
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-from tools.rig import rig_health as rh
+from core import rig_health as rh
 from rigcheck_util import pick_by_side
 
 

@@ -559,7 +559,7 @@ def _run_sheet(index, out, tile_w, root, sheet_py):
     try:
         if root not in sys.path:
             sys.path.insert(0, root)
-        from tools.viewer import sheet as _sheet
+        from core import sheet as _sheet
     except Exception as e:               # 无 PIL / 导入失败 → 老路径子进程
         print("VIEWS  SHEET inproc unavailable（%s: %s），改走子进程"
               % (type(e).__name__, e), file=sys.stderr)

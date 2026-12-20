@@ -20,7 +20,7 @@ import tempfile
 from PIL import Image, ImageDraw, ImageFont
 from paths_hash import sha256_file
 from proc_io import atomic_write_bytes, ensure_utf8_stdio, read_json
-from tools.viewer.sheet import CJK_FONT_CANDIDATES
+from core.sheet import CJK_FONT_CANDIDATES
 
 
 _RIGID_MODE = "刚性摆姿（无弹簧）"
