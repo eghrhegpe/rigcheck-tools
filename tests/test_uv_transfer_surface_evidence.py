@@ -1,7 +1,6 @@
 """Geometric evidence used by the single-source-triangle UV transfer."""
 
 import unittest
-import runpy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -66,8 +65,6 @@ class SurfaceTransferEvidence(unittest.TestCase):
         self.assertFalse(result["cross_chart_faces"][0])
 
     def test_experiment_never_overwrites_output_with_fabricated_uv(self):
-        root = Path(__file__).resolve().parents[1]
-        writer = runpy.run_path(str(root / "reports/c_uv/scripts/run_experiment.py"))["write_uv_obj"]
         V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
         F = np.array([[0, 1, 2]])
         with TemporaryDirectory() as td:
@@ -75,7 +72,7 @@ class SurfaceTransferEvidence(unittest.TestCase):
             out.write_text("original", encoding="utf-8")
             UV = np.array([[[np.nan, np.nan], [0.25, 0.25], [0.5, 0.5]]])
             with self.assertRaisesRegex(ValueError, "unverified UV"):
-                writer(str(out), V, F, UV)
+                ts.write_transfer_obj(out, V, F, UV)
             self.assertEqual(out.read_text(encoding="utf-8"), "original")
 
     def test_closest_edge_in_scalene_triangle_is_orthogonal_projection(self):

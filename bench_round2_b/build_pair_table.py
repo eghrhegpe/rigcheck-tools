@@ -79,14 +79,15 @@ def main():
                                    else _finite_metric(rec[metric]))
         for cfg, history in (('B0', runs_d), ('B1', runs_t)):
             if cfgs[cfg].get('cost_wall') is None:
-                cfgs[cfg]['cost_wall'] = _finite_metric(history.get(aid, {}).get('wall'))
+                cfgs[cfg]['cost_wall'] = _finite_metric((history.get(aid) or {}).get('wall'))
     assets = common.load_assets()
     aids = sorted(set(common.black_assets()) & set(readings))
 
     rows = []
     for aid in aids:
-        row = {'asset': aid, 'char': assets.get(aid, {}).get('char', ''),
-               'outfit': assets.get(aid, {}).get('outfit', '')}
+        asset = assets.get(aid) or {}
+        row = {'asset': aid, 'char': asset.get('char', ''),
+               'outfit': asset.get('outfit', '')}
         for cfg in CONFIGS:
             rec = readings[aid].get(cfg, {})
             for m in METRICS:

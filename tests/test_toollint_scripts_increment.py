@@ -56,6 +56,13 @@ class ScriptsIncrementOnly(unittest.TestCase):
         self.assertEqual(res["new_unregistered"], [])
         self.assertEqual(res["judged"], ["test_unbound_hotspots"])
 
+    def test_ci_discovered_nested_test_has_an_entry(self):
+        paths = {"tests/test_added_uv", "tests/ordinary_tool", "tools/test_not_ci_discovered"}
+        result = toollint.check_scripts_increment(HERE.parent, HERE, extra=list(paths), only=paths)
+        self.assertEqual(result["error"], "")
+        self.assertEqual(result["new_unregistered"],
+                         ["tests/ordinary_tool", "tools/test_not_ci_discovered"])
+
     def test_only_mode_does_not_judge_dropped(self):
         res = toollint.check_scripts_increment(HERE.parent, HERE, only={"toollint"})
         self.assertEqual(res["dropped"], [], "增量形态不判名单缺项，否则删文件的人被连坐")

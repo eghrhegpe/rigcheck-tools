@@ -48,35 +48,6 @@ def read_pairs():
     return rows
 
 
-def to_vtft(UVc):
-    """角点 UV (nf,3,2) → (VT, FT)：去重 vt，FT 为每角点 vt 索引。"""
-    seen, VT, FT = {}, [], []
-    for fi in range(len(UVc)):
-        row = []
-        for ki in range(3):
-            key = tuple(np.round(UVc[fi, ki], 6))
-            if key not in seen:
-                seen[key] = len(VT)
-                VT.append(UVc[fi, ki])
-            row.append(seen[key])
-        FT.append(row)
-    return np.array(VT, float), np.array(FT, int)
-
-
-def write_uv_obj(path, V, F, UVc):
-    if not np.isfinite(UVc).all():
-        raise ValueError("cannot export OBJ with unverified UV corners")
-    VT, FT = to_vtft(UVc)
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        for p in V:
-            fh.write("v %.6f %.6f %.6f\n" % tuple(p))
-        for p in VT:
-            fh.write("vt %.6f %.6f\n" % (p[0], p[1]))
-        for f, row in zip(F, FT):
-            fh.write("f %s\n" % " ".join("%d/%d" % (a, b + 1) for a, b in zip(f + 1, row)))
-
-
 def decimate(src, geo, r1, protect):
     cmd = [BLENDER, "-b", "--python", os.path.join(ROOT, "scripts", "blender_decimate.py"),
            "--", "--src", src, "--out-geo", geo, "--out-r1", r1,
@@ -107,7 +78,7 @@ def measure_route(uid, route, Vh, Fh, UVh, Vl, Fl, UVc, route_obj,
         Vl, Fl, UVc = ts.read_obj_uv(route_obj)
     if not np.isfinite(UVc).all():
         raise ValueError("cannot measure complete atlas metrics with unverified UV corners")
-    VT, FT = to_vtft(UVc)
+    VT, FT = ts.index_uv_corners(UVc)
     res, root, dist = sm.measure(Vl, Fl, VT, FT, label="%s-%s" % (uid, route))
     sem_res = sem.semantic_audit(Vl, VT, Fl.tolist(), FT.tolist(), res=2048)
     cov = raster.raster_coverage(route_obj)
@@ -211,7 +182,7 @@ def main():
                 print("  %s UNVERIFIED (%d nonfinite UV corners)" % (route, invalid), flush=True)
                 continue
             if route in ("R2", "R3", "R4"):
-                write_uv_obj(obj, Vl_r, Fl_r, uv_r)
+                ts.write_transfer_obj(obj, Vl_r, Fl_r, uv_r)
             if route == "R5":
                 V5, F5, UV5 = ts.read_obj_uv(obj)
                 rep5 = probe.probe(V5, F5, UV5)

@@ -69,6 +69,36 @@ def read_obj_uv(path):
     return V, F, UV
 
 
+def index_uv_corners(UVc):
+    """角点 UV (nf,3,2) → (VT, FT)：去重 vt，FT 为每角点 vt 索引。"""
+    seen, VT, FT = {}, [], []
+    for fi in range(len(UVc)):
+        row = []
+        for ki in range(3):
+            key = tuple(np.round(UVc[fi, ki], 6))
+            if key not in seen:
+                seen[key] = len(VT)
+                VT.append(UVc[fi, ki])
+            row.append(seen[key])
+        FT.append(row)
+    return np.array(VT, float), np.array(FT, int)
+
+
+def write_transfer_obj(path, V, F, UVc):
+    """Write the transfer OBJ without inventing coordinates for uncovered corners."""
+    if not np.isfinite(UVc).all():
+        raise ValueError("cannot export OBJ with unverified UV corners")
+    VT, FT = index_uv_corners(UVc)
+    _os.makedirs(_os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        for p in V:
+            fh.write("v %.6f %.6f %.6f\n" % tuple(p))
+        for p in VT:
+            fh.write("vt %.6f %.6f\n" % (p[0], p[1]))
+        for f, row in zip(F, FT):
+            fh.write("f %s\n" % " ".join("%d/%d" % (a, b + 1) for a, b in zip(f + 1, row)))
+
+
 def _barycentric(p, a, b, c):
     """p 在三角 abc 的重心坐标；退化返回 None。"""
     v0, v1, v2 = b - a, c - a, p - a

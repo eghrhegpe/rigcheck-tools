@@ -364,7 +364,9 @@ def has_entry(stem: str, refs: dict, tool_stems: set[str], index=None) -> bool:
     """
     if stem in tool_stems:
         return True
-    if stem.startswith("test_"):          # run.py selftest 逐个跑
+    # core.ci_regression.discover 收根级和 tests/ 下的 test_*.py；
+    # 增量 diff 现在给相对路径，不能把 tests/test_x 当成无入口。
+    if stem.startswith("test_") or (stem.startswith("tests/test_") and stem.count("/") == 1):
         return True
     if stem.startswith("viewer_") and stem.endswith("_check"):
         return True

@@ -74,7 +74,7 @@ class BakePairRecommendationTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             data = Path(tmp)
             for name, value in (("pair_readings.json", readings),
-                                ("bake_full_runs.json", {}),
+                                ("bake_full_runs.json", {"valid": None}),
                                 ("bake_full_tight_runs.json", {})):
                 (data / name).write_text(json.dumps(value), encoding="utf-8")
             with patch.object(build_pair_table, "DATA", tmp), patch.multiple(
