@@ -1155,7 +1155,7 @@ class TestDistributionPortability(unittest.TestCase):
 
         ledger_path = HERE / "reports" / "critique" / "ledger.json"
         if not ledger_path.is_file():
-            self.skipTest("缺 fixture，测试前提不成立：reports/critique/ledger.json")
+            self.skipTest("reports 账仓未 clone 或缺少 critique/ledger.json，判不了证据归属")
         ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         counts = {"账": 0, "账仓": 0, "复得": 0, "料": 0, "判不了": 0}
         bare = []
@@ -3262,7 +3262,8 @@ class TestViewerContractFixture(unittest.TestCase):
         e = entries[0]
         self.assertTrue(e["fixture"])
         self.assertGreater(e["poses"], 0, "poses 为 0 时完整 contract 仍会挂在「没有可用读数」")
-        self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
+        repo = os.path.basename(os.path.normpath(viewer_serve.REPO))
+        self.assertTrue(e["file"].startswith(f"/{repo}/testdata/viewer_fixture/"))
 
 
 class TestViewerSwitchRaceGuard(unittest.TestCase):
@@ -3407,8 +3408,24 @@ class TestManifestBuildGolden(unittest.TestCase):
         doc.pop("generated", None)
         return doc
 
+    @staticmethod
+    def _canonical_worktree_root(obj, repo_name):
+        """golden 记录的是库内 `_rigcheck/...` 指针；独立 worktree 目录名不同不算漂移。"""
+        if isinstance(obj, str):
+            prefix = repo_name + "/"
+            return "_rigcheck/" + obj[len(prefix):] if obj.startswith(prefix) else obj
+        if isinstance(obj, dict):
+            return {k: TestManifestBuildGolden._canonical_worktree_root(v, repo_name)
+                    for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [TestManifestBuildGolden._canonical_worktree_root(v, repo_name) for v in obj]
+        return obj
+
     def _assert_golden(self, doc, name):
         want = json.loads((self.FROOT / name).read_text(encoding="utf-8"))
+        repo_name = HERE.name
+        doc = self._canonical_worktree_root(doc, repo_name)
+        want = self._canonical_worktree_root(want, repo_name)
         self.assertEqual(doc, want, f"与 {name} 不一致（逐键 diff 见上）")
 
     def test_clean_build_matches_golden(self):
@@ -3438,7 +3455,10 @@ class TestManifestBuildGolden(unittest.TestCase):
         files = doc.get("files") or {}          # 不用 k.get(a, {}).get(b)：值为 None 时崩（toollint 规则）
         for blk in (files.get("outfits") or {}).values():
             blk.pop("generated", None)
-        self.assertEqual(doc, json.loads((self.FROOT / "golden_outfit.json").read_text(encoding="utf-8")))
+        want = json.loads((self.FROOT / "golden_outfit.json").read_text(encoding="utf-8"))
+        repo_name = HERE.name
+        self.assertEqual(self._canonical_worktree_root(doc, repo_name),
+                         self._canonical_worktree_root(want, repo_name))
 
 
 class TestManifestModes(unittest.TestCase):
@@ -4953,15 +4973,19 @@ class TestTargetPickPortability(unittest.TestCase):
         """工具仓住在库里时，cwd 在别的库也不换库（否则同一个检查件两天跑两个资产）。"""
         import os
         from tools.part import target_pick as tp
+        tool_lib = self._lib([self._a("工具仓所在库", ["私服", "制服"], [("私服", 3)])])
         other = self._lib([self._a("别的库的资产", ["私服", "制服"], [("私服", 9)])])
         saved = os.getcwd()
+        old_root = tp.DEFAULT_ROOT
         old = os.environ.pop(tp.ENV_ROOT, None)
         try:
+            tp.DEFAULT_ROOT = tool_lib
             os.chdir(other)
             got = tp.pick("first_multi_outfit")
-            self.assertNotEqual(got, "别的库的资产")
-            self.assertEqual(tp.find_root(), tp.DEFAULT_ROOT)
+            self.assertEqual(got, "工具仓所在库")
+            self.assertEqual(tp.find_root(), tool_lib)
         finally:
+            tp.DEFAULT_ROOT = old_root
             os.chdir(saved)
             if old is not None:
                 os.environ[tp.ENV_ROOT] = old
