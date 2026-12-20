@@ -8,8 +8,6 @@
 这里只在关节平面附近选中「跨平面的边」做 1–2 刀细分，让关节能在两圈之间过渡，属于最小侵入的几何处置。
 细分走 edit-mode 算子（保 deform 层；object-mode bmesh 会丢顶点组，踩过）。
 """
-import json
-import math
 import os
 import sys
 
@@ -18,6 +16,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from proc_io import write_json  # noqa: E402
+from hand.hand_web_common import load_side_context, curl_fingers, evaluated_world  # noqa: E402
 
 try:
     import bpy
@@ -54,37 +53,26 @@ def plane_select(mesh, joints, region, half_window):
     return sel
 
 
-def main(argv=None):
-    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
-    ensure_utf8_stdio()
-    o = parse_kv_argv(argv)
-    from core import finger_weight_rules as wc
-    from core import mesh_guard as mg
-    import hand_pose as hp
+def _parse_options(o):
+    return {
+        "side": str(o.get("side", "R")),
+        "part": str(o.get("part", "")),
+        "cuts": int(o.get("cuts", 2)),
+        "half_window": float(o.get("half-window", 0.008)),
+        "curl": o.get("curl"),
+        "save": str(o.get("save", "")),
+        "json": o.get("json"),
+    }
 
-    side = str(o.get("side", "R"))
-    part = str(o.get("part", ""))
-    if not part:
-        from core import hand_finger_count as fc
-        part = fc.pick_part("DEF-hand." + side, "arm_" + side)
-    m = bpy.data.objects.get(part)
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"
-                and ("DEF-hand." + side) in x.data.bones), None)
-    if m is None or arm is None:
-        print("JOINT_RING SKIP 缺件或缺手骨")
-        return 2
 
-    gname = {m.vertex_groups[b.name].index: b.name for b in arm.data.bones
-             if b.name in m.vertex_groups and wc.is_finger(b.name, side)}
-    V0 = hp.rest_co(m)
-    cuts = int(o.get("cuts", 2))
-    hw = float(o.get("half-window", 0.008))
-    prefs = sorted({n.split(".")[0] for n in gname.values()})
-    region = set(v.index for v in m.data.vertices
-                 if any(g.group in gname and g.weight > 0.05 for g in v.groups))
-    v_before = len(m.data.vertices)
+def weighted_region(vertices, gname, min_weight=0.05):
+    """返回至少一个指骨组权重 > min_weight 的顶点下标集合（纯函数，单测用）。"""
+    return {v.index for v in vertices
+            if any(g.group in gname and g.weight > min_weight for g in v.groups)}
 
-    # 关节平面：位置=关节点，法线=两侧骨向量平均
+
+def joint_planes(prefs, arm, side="R"):
+    """各指链相邻节切点与法线（关节点=前节 tail，法线=前后两节端点差归一化）。"""
     jl = []
     for pref in prefs:
         pts, joints = chain_split(pref, arm, side)
@@ -92,26 +80,63 @@ def main(argv=None):
             d = pts[i + 1][2] - pts[i][2]
             n = d / (np.linalg.norm(d) + 1e-12)
             jl.append({"p": jp, "n": n})
+    return jl
+
+
+def _subdivide_ring(m, sel, cuts):
+    bpy.context.view_layer.objects.active = m
+    bpy.ops.object.mode_set(mode="EDIT")
+    bm = __import__("bmesh").from_edit_mesh(m.data)
+    bm.edges.ensure_lookup_table()
+    sel_set = set(sel)
+    for e in bm.edges:
+        e.select = e.index in sel_set
+    bm.select_flush(True)
+    bpy.ops.mesh.subdivide(number_cuts=cuts)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+
+
+def _save_outputs(res, save_path, json_path):
+    if save_path:
+        res["saved"] = os.path.abspath(save_path)
+        bpy.ops.wm.save_as_mainfile(filepath=res["saved"])
+    if json_path:
+        write_json(json_path, res, indent=1)
+
+
+def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
+    ensure_utf8_stdio()
+    o = parse_kv_argv(argv)
+    opts = _parse_options(o)
+    from core import finger_weight_rules as wc
+    from core import mesh_guard as mg
+    import hand_pose as hp
+
+    side = opts["side"]
+    ctx, err = load_side_context(side, opts["part"], require_groups=False)
+    if err:
+        print("JOINT_RING SKIP " + err)
+        return 2
+    part, m, arm, gname = ctx["part"], ctx["m"], ctx["arm"], ctx["gname"]
+    V0 = hp.rest_co(m)
+    cuts, hw = opts["cuts"], opts["half_window"]
+    prefs = sorted({n.split(".")[0] for n in gname.values()})
+    region = weighted_region(m.data.vertices, gname)
+    v_before = len(m.data.vertices)
+
+    jl = joint_planes(prefs, arm, side)
     sel = plane_select(m.data, jl, region, hw)
     res = {"part": part, "side": side, "joints": len(jl), "edges_selected": len(sel)}
     if not sel:
         print("JOINT_RING SKIP 没有跨关节平面的边（窗口 %.1fmm 太小？）" % (hw * 1000))
         return 2
 
-    bpy.context.view_layer.objects.active = m
-    bpy.ops.object.mode_set(mode="EDIT")
-    bm = __import__("bmesh").from_edit_mesh(m.data)
-    bm.edges.ensure_lookup_table()
-    for e in bm.edges:
-        e.select = e.index in set(sel)
-    bm.select_flush(True)
-    bpy.ops.mesh.subdivide(number_cuts=cuts)
-    bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.context.view_layer.update()
+    _subdivide_ring(m, sel, cuts)
     res["verts_before"] = v_before
     res["verts_after"] = len(m.data.vertices)
-    w_kept = sum(1 for v in m.data.vertices
-                 if any(g.group in gname and g.weight > 0.25 for g in v.groups))
+    w_kept = len(weighted_region(m.data.vertices, gname, 0.25))
     res["weighted_after"] = w_kept
     if w_kept < v_before * 0.5:
         print("JOINT_RING SKIP 细分把权重丢了（保留 %d / %d）" % (w_kept, v_before))
@@ -120,21 +145,9 @@ def main(argv=None):
     # 量屈曲卫生
     V1 = hp.rest_co(m)
     E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges], int)
-    segs = hp.parse_curl(o.get("curl"))
-    for b in arm.pose.bones:
-        from mathutils import Matrix
-        b.rotation_mode = "QUATERNION"
-        b.matrix_basis = Matrix.Identity(4)
-    for f in [b for b in arm.pose.bones if wc.is_finger(b.name, side)]:
-        k = {".01": 0, ".02": 1, ".03": 2}.get("." + f.name.split(".")[1])
-        if k is not None and abs(segs[k]) > 1e-6:
-            hp.curl_bone(f, segs[k])
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    dg.update()
-    me = m.evaluated_get(dg).to_mesh()
-    P = np.array([m.matrix_world @ v.co for v in me.vertices], float)
-    m.evaluated_get(dg).to_mesh_clear()
+    segs = hp.parse_curl(opts["curl"])
+    curl_fingers(arm, hp, wc, side, segs)
+    P = evaluated_world(m)
     mv = mg.moved_indices(V1, P)
     st = mg.ratio_stats(V1, P, E, mv)
     si = int(mg.near_nonadjacent(P, E, mv, 0.002))
@@ -143,13 +156,7 @@ def main(argv=None):
     print("JOINT_RING 关节 %d｜选中边 %d｜顶点 %d→%d｜curl %s｜p95 %.2f× max %.2f× 自交 %d｜%s" % (
         len(jl), len(sel), v_before, len(m.data.vertices),
         ",".join(str(x) for x in segs), st["p95"], st["max"], si, res["verdict"]))
-    sp = str(o.get("save", ""))
-    if sp:
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(sp))
-        res["saved"] = os.path.abspath(sp)
-    jp = o.get("json")
-    if jp:
-        write_json(jp, res, indent=1)
+    _save_outputs(res, opts["save"], opts["json"])
     return 0 if res["verdict"] == "PASS" else 1
 
 

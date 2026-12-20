@@ -9,8 +9,8 @@
     · 顶点朝邻指位移 → 数字 6→5，但褶皱：边长比 p95 2.87×、max 3.72×、2 处自交折叠；
     · 沿蹼口切掉再补面 → bmesh 的边界环读不成闭合环（holes_fill / triangle_fill 都出 0 面），
       卡在拓扑层，暂不做；
-    · 本脚本：**在指管自己的局部坐标系里做仿射压缩**（轴向 0.32、径向 1.35），基座环不动
-      （轴向坐标 a≈0 的顶点原地），所以不会折叠、不改拓扑、可逆（反着缩回去即可）。
+    · 本脚本：**在指管自己的局部坐标系里做仿射压缩**（轴向 0.32、径向 1.35）：基座环轴向
+      坐标不变（a≈0），径向仍按 rad 扩展（现状实现，由 test_hand_stub_mound 锁定）；不改拓扑、可逆。
 
 判据由脚本自己算，不靠看图：
   tips        压完重数指尖（期望 expect，默认 5）
@@ -29,6 +29,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from proc_io import write_json  # noqa: E402
+from hand.hand_stub_common import parse_stub_options, pick_stub  # noqa: E402
 
 try:
     import bpy
@@ -54,18 +55,26 @@ def mound(V, E, tip, dist, part_verts, axis=0.32, rad=1.35):
     return V2, S, base, u
 
 
+def _parse_options(o):
+    out = parse_stub_options(o)
+    out["axis"] = float(o.get("axis", 0.32))
+    out["rad"] = float(o.get("rad", 1.35))
+    return out
+
+
 def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
+    opts = _parse_options(o)
     from core import pose_prims as ps
     import hand_views as hv
     from core import mesh_guard as mg
     from core import hand_finger_count as fc
 
-    side = str(o.get("side", "R")).upper()[:1]
+    side, expect = opts["side"], opts["expect"]
     bone = "DEF-hand." + side
-    pn = o.get("part") or fc.pick_part(bone, "arm_" + side)
+    pn = opts["part"] or fc.pick_part(bone, "arm_" + side)
     m = bpy.data.objects[pn]
     V = ps._co(m).astype(float)
     E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
@@ -74,14 +83,11 @@ def main(argv=None):
     tips = [int(np.argmin(np.linalg.norm(V - np.array(p), axis=1))) for _d, p in r["points"]]
     own, D = hv.geodesic_partition(V, E, hand, tips)
     counts = hv.counts_from_partition(own, np.isin(np.arange(len(V)), hand), tips)
-    expect = int(o.get("expect", 5))
-    if len(tips) <= expect:
+    k, part = pick_stub(counts, own, hand, expect)
+    if k is None:
         print("MOUND SKIP " + side + " 指尖已是 " + str(len(tips)) + "（不需处置）")
         return 0
-    k = int(np.argmin(counts))                      # 最瘦那根＝多出来的
-    part = set(i for i in range(len(V)) if i in set(hand) and own[i] == k)
-    V2, S, base, u = mound(V, E, tips[k], D[k], part,
-                           axis=float(o.get("axis", 0.32)), rad=float(o.get("rad", 1.35)))
+    V2, S, base, u = mound(V, E, tips[k], D[k], part, axis=opts["axis"], rad=opts["rad"])
     moved = [int(i) for i in S if np.linalg.norm(V2[int(i)] - V[int(i)]) > 1e-9]
     M = np.array(m.matrix_world)
     Minv = np.linalg.inv(M[:3, :3])
@@ -101,17 +107,17 @@ def main(argv=None):
            "stub_verts": int(len(S)), "stub_mm": round(float(1000 * np.linalg.norm(V[tips[k]] - base)), 1),
            "tips_before": len(tips), "tips_after": len(r2["points"]),
            "edge": st, "self_intersect": selfx,
-           "axis": float(o.get("axis", 0.32)), "rad": float(o.get("rad", 1.35)),
+           "axis": opts["axis"], "rad": opts["rad"],
            "guard": v}
     print("MOUND " + side + "｜stub#" + str(k) + " " + str(len(S)) + " 顶点 " + str(res["stub_mm"])
           + "mm → 指尖 " + str(res["tips_before"]) + "→" + str(res["tips_after"])
           + "｜触边 median " + str(st.get("median")) + " p95 " + str(st.get("p95"))
           + " max " + str(st.get("max")) + "｜自交 " + str(selfx))
-    jp = o.get("json")
+    jp = opts["json"]
     if jp:
         write_json(jp, res, indent=1)
         print("MOUND json -> " + jp)
-    sp = o.get("save")
+    sp = opts["save"]
     if sp:
         bpy.ops.wm.save_as_mainfile(filepath=sp)
         print("MOUND saved -> " + sp)

@@ -83,21 +83,37 @@ def hand_center(W, hi, spans, up, arm, depth, sign, inward_frac=0.0):
     return c
 
 
+def _parse_options(o, base_dir="."):
+    src = o.get("src")
+    if not src:
+        return None
+    return {
+        "src": src,
+        "outdir": os.path.abspath(o.get("outdir", base_dir)),
+        "tag": o.get("tag", os.path.splitext(os.path.basename(src))[0]),
+        "res": int(o.get("res", 1200)),
+        "side": o.get("side", "both"),
+        "ortho_k": float(o.get("ortho", 0.200)),
+        "json": o.get("json"),
+    }
+
+
+def side_signs(side):
+    """左右侧到手臂轴符号：L=+1，R=-1；both 双侧。"""
+    return {"L": 1, "R": -1} if side == "both" else {side: 1 if side == "L" else -1}
+
+
 def main():
     ensure_utf8_stdio()
     if bpy is None:
         print("HC SKIP 需在 blender 下运行（本机无 bpy）")
         return 0
-    o = opts()
-    src = o.get("src")
-    if not src:
+    p = _parse_options(opts())
+    if p is None:
         print("HC ERR 缺 --src")
         return 2
-    outdir = os.path.abspath(o.get("outdir", "."))
-    tag = o.get("tag", os.path.splitext(os.path.basename(src))[0])
-    res = int(o.get("res", 1200))
-    side = o.get("side", "both")
-    ortho_k = float(o.get("ortho", 0.200))
+    src, outdir, tag = p["src"], p["outdir"], p["tag"]
+    res, side, ortho_k = p["res"], p["side"], p["ortho_k"]
     os.makedirs(outdir, exist_ok=True)
 
     meshes, _, _ = riglib.import_model(src)
@@ -122,7 +138,7 @@ def main():
     print("HC axes up=%d arm=%d depth=%d span=%s" %
           (up, arm, depth, tuple(round(float(s), 3) for s in spans)))
 
-    sides = {"L": 1, "R": -1} if side == "both" else {side: 1 if side == "L" else -1}
+    sides = side_signs(side)
     out = []
     manifest = {"src": os.path.abspath(src), "src_sha16": sha256_of(src, short=16),
                 "tag": tag, "tool": "hand_closeup", "rev": REV,
@@ -152,7 +168,7 @@ def main():
         manifest["views"].setdefault("center_" + sname, [round(float(v), 4) for v in c])
         print("HC %s side=%s center=%s ortho=%.4f mm/px=%.3f" %
               (tag, sname, tuple(round(float(v), 3) for v in c), ortho, ortho / res * 1000))
-    jp = o.get("json") or os.path.join(outdir, "%s_hand.json" % tag)
+    jp = p["json"] or os.path.join(outdir, "%s_hand.json" % tag)
     write_json(jp, manifest, indent=1)
     print("HC DONE %d 张 → %s" % (len(out), jp))
     return 0

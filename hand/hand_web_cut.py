@@ -25,7 +25,7 @@ from hand.hand_chain_common import (  # noqa: E402
     edge_ratios,
     edge_kind_stats,
 )
-from hand.hand_web_common import load_side_context  # noqa: E402
+from hand.hand_web_common import load_side_context, curl_fingers, evaluated_world  # noqa: E402
 
 try:
     import bpy
@@ -80,22 +80,8 @@ def _cut_web_faces(m, chains, fill):
 
 
 def _curled_coords(arm, m, hp, wc, side, segs):
-    from mathutils import Matrix
-
-    for b in arm.pose.bones:
-        b.rotation_mode = "QUATERNION"
-        b.matrix_basis = Matrix.Identity(4)
-    for f in [b for b in arm.pose.bones if wc.is_finger(b.name, side)]:
-        k = {".01": 0, ".02": 1, ".03": 2}.get("." + f.name.split(".")[1])
-        if k is not None and abs(segs[k]) > 1e-6:
-            hp.curl_bone(f, segs[k])
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    dg.update()
-    me = m.evaluated_get(dg).to_mesh()
-    P = np.array([m.matrix_world @ v.co for v in me.vertices], float)
-    m.evaluated_get(dg).to_mesh_clear()
-    return P
+    curl_fingers(arm, hp, wc, side, segs)
+    return evaluated_world(m)
 
 
 def _measure_after(V1, P, E, L0, chains, mg):

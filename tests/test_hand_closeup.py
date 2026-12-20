@@ -45,6 +45,21 @@ def t_hand_center_uses_tip_band_and_inward_shift():
     assert 1.40 < c[2] < 1.60, c
 
 
+def t_parse_options_defaults_and_missing_src():
+    assert hc._parse_options({}) is None
+    p = hc._parse_options({"src": "a/b.obj", "outdir": "/tmp/out", "res": "512",
+                           "side": "L", "ortho": "0.1", "json": "j.json"})
+    assert p == {"src": "a/b.obj", "outdir": "/tmp/out", "tag": "b", "res": 512,
+                 "side": "L", "ortho_k": 0.1, "json": "j.json"}
+    q = hc._parse_options({"src": "a/b.obj"}, base_dir="/tmp")
+    assert q["outdir"] == "/tmp" and q["side"] == "both" and q["res"] == 1200
+
+
+def t_side_signs_maps_lr_and_both():
+    assert hc.side_signs("both") == {"L": 1, "R": -1}
+    assert hc.side_signs("L") == {"L": 1}
+    assert hc.side_signs("R") == {"R": -1}
+
 from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 

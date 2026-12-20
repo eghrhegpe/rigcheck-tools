@@ -223,6 +223,7 @@ hand/hand_geo_guard.py
 hand/hand_joint_ring.py
 hand/hand_pose.py
 hand/hand_region.py
+hand/hand_stub_common.py
 hand/hand_stub_del.py
 hand/hand_stub_mound.py
 hand/hand_views.py

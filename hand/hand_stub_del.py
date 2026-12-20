@@ -24,6 +24,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from proc_io import write_json  # noqa: E402
+from hand.hand_stub_common import parse_stub_options, pick_stub  # noqa: E402
 
 try:
     import bpy
@@ -33,20 +34,27 @@ except ModuleNotFoundError:                     # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _parse_options(o):
+    out = parse_stub_options(o)
+    out["merge_mode"] = str(o.get("merge-mode", "dist"))
+    return out
+
+
 def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    mmode = str(o.get("merge-mode", "dist"))
+    opts = _parse_options(o)
+    mmode = opts["merge_mode"]
     import bmesh
     from mathutils import Vector
     from core import pose_prims as ps
     import hand_views as hv
     from core import hand_finger_count as fc
 
-    side = str(o.get("side", "R")).upper()[:1]
+    side = opts["side"]
     bone = "DEF-hand." + side
-    pn = o.get("part") or fc.pick_part(bone, "arm_" + side)
+    pn = opts["part"] or fc.pick_part(bone, "arm_" + side)
     m = bpy.data.objects[pn]
     V = ps._co(m).astype(float)
     E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
@@ -55,12 +63,10 @@ def main(argv=None):
     tips = [int(np.argmin(np.linalg.norm(V - np.array(p), axis=1))) for _d, p in r["points"]]
     own, D = hv.geodesic_partition(V, E, hand, tips)
     counts = hv.counts_from_partition(own, np.isin(np.arange(len(V)), hand), tips)
-    expect = int(o.get("expect", 5))
-    if len(tips) <= expect:
+    k, S = pick_stub(counts, own, hand, opts["expect"])
+    if k is None:
         print("STUBDEL SKIP %s 指尖已是 %d" % (side, len(tips)))
         return 0
-    k = int(np.argmin(counts))
-    S = set(i for i in range(len(V)) if i in set(hand) and own[i] == k)
 
     nv0, np0 = len(m.data.vertices), len(m.data.polygons)
     bm = bmesh.new()
@@ -95,11 +101,11 @@ def main(argv=None):
           + str(len(kill)) + "｜洞口环 " + str(len(ring_verts)) + " 点塌成 1｜顶点 "
           + str(nv0) + "→" + str(len(m.data.vertices)) + "｜指管 merge10=" + str(tips10)
           + " merge18=" + str(tips18))
-    jp = o.get("json")
+    jp = opts["json"]
     if jp:
         write_json(jp, res, indent=1)
         print("STUBDEL json -> " + jp)
-    sp = o.get("save")
+    sp = opts["save"]
     if sp:
         bpy.ops.wm.save_as_mainfile(filepath=sp)
         print("STUBDEL saved -> " + sp)

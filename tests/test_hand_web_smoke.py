@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""hand_web_blend / hand_web_cut / hand_accept 真实 Blender 冒烟（合成三指手网格）。
+"""hand_web_blend / hand_web_cut / hand_accept / joint_ring / follow 真实 Blender 冒烟。
 
 用法：blender -b --factory-startup --python-exit-code 1 -P tests/test_hand_web_smoke.py
 纯 Python 环境会被 testrun 识别为 needs bpy 跳过。
@@ -18,11 +18,15 @@ import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 import hand.hand_accept as ha  # noqa: E402
+import hand.hand_follow as hf  # noqa: E402
+import hand.hand_joint_ring as hj  # noqa: E402
+import hand.hand_stub_del as hsd  # noqa: E402
+import hand.hand_stub_mound as hsm  # noqa: E402
 import hand.hand_web_blend as hwb  # noqa: E402
 import hand.hand_web_cut as hwc  # noqa: E402
 
 
-def _build_fixture():
+def _build_fixture(ring_z=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     arm_data = bpy.data.armatures.new("RigData")
     arm = bpy.data.objects.new("Rig", arm_data)
@@ -51,7 +55,7 @@ def _build_fixture():
     rings = []  # rings[fi][z_idx] -> 8 vertex indices
     for fi, cx in enumerate((-0.03, 0.0, 0.03)):
         fri = []
-        for z in (0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12):
+        for z in (ring_z or (0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12)):
             ring = []
             for j in range(8):
                 a = 2 * math.pi * j / 8
@@ -85,6 +89,8 @@ def _build_fixture():
             idx = [vi for ring in rings[fi] for vi in ring
                    if zlo - 1e-9 <= verts[vi][2] < zhi - 1e-9]
             vg.add(idx, 1.0, "REPLACE")
+    vg = ob.vertex_groups.new(name="DEF-hand.R")
+    vg.add(list(range(len(verts))), 1.0, "REPLACE")
     return arm, ob
 
 
@@ -126,11 +132,65 @@ def _check_accept(out):
     assert data["verdict"] in ("PASS", "PASS-WARN", "FAIL")
 
 
+def _check_joint_ring(out):
+    arm, ob = _build_fixture(ring_z=(0.0, 0.03, 0.05, 0.07, 0.09, 0.12))
+    jp = os.path.join(out, "joint_ring.json")
+    rc = hj.main(["--", "--side", "R", "--cuts", "2", "--half-window", "0.02",
+                  "--curl", "20,20,20", "--json", jp])
+    assert rc in (0, 1), rc
+    with open(jp, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data["joints"] == 6, data
+    assert data["edges_selected"] == 48, data
+    assert data["verts_after"] > data["verts_before"], data
+    assert data["weighted_after"] > data["verts_before"] * 0.5, data
+    assert data["verdict"] in ("PASS", "FAIL")
+
+
+def _check_follow(out):
+    arm, ob = _build_fixture()
+    jp = os.path.join(out, "follow.json")
+    rc = hf.main(["--", "--side", "R", "--deg", "30", "--grasp-deg", "20", "--json", jp])
+    assert rc in (0, 1), rc
+    with open(jp, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data["regions"] == {".01": 48, ".02": 48, ".03": 72}, data
+    for k in ("follow_down", "follow_up", "self_mm", "grasp_ratio", "verdict"):
+        assert k in data, data
+    assert data["verdict"] == "FAIL" or data["verdict"].startswith(("OK", "WARN")), data
+
+
+def _check_stub_mound(out):
+    arm, ob = _build_fixture()
+    jp = os.path.join(out, "stub_mound.json")
+    rc = hsm.main(["--", "--side", "R", "--part", "arm_R", "--expect", "2", "--json", jp])
+    assert rc == 0, rc
+    with open(jp, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data["tips_before"] >= 3, data
+    assert data["stub_verts"] > 0 and data["guard"]["verdict"] in ("PASS", "FAIL"), data
+
+
+def _check_stub_del(out):
+    arm, ob = _build_fixture()
+    jp = os.path.join(out, "stub_del.json")
+    rc = hsd.main(["--", "--side", "R", "--part", "arm_R", "--expect", "2", "--json", jp])
+    assert rc == 0, rc
+    with open(jp, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data["faces_deleted"] > 0 and data["ring_verts"] >= 6, data
+    assert data["verts"][1] < data["verts"][0], data
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="hand_web_smoke_") as out:
         _check_blend(out)
         _check_cut(out)
         _check_accept(out)
+        _check_joint_ring(out)
+        _check_follow(out)
+        _check_stub_mound(out)
+        _check_stub_del(out)
     print("TEST hand_web smoke PASS")
     return 0
 
