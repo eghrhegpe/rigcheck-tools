@@ -1670,6 +1670,7 @@ PUBLIC_LAYER = {
     "infrastructure/registry/pipeline_spec": ("出库长链步骤的单一声明（run.py 顶层依赖，必登记）", 3),
     "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),
     "infrastructure/registry/blender_path": ("Blender 可执行文件的唯一发现逻辑", 15),
+    "core/blender_path": ("Blender 可执行文件的唯一发现逻辑（core 归属；上游 addf2e23 下沉，旧路径 shim 转发）", 15),
     "infrastructure/ci/testkit": ("测试脚手架的唯一实现（扫判定函数 → 逐条跑 → 退出码）", 1),
     "toollint":        ("工具仓静态规则闸门", 5),
     "infrastructure/registry/limits": ("门限读取器：闸门代码写「越线了吗」，不写数字", 13),
