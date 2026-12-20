@@ -229,6 +229,23 @@ def t_source_mapping_evidence_legal_reuse_and_scan_limit_are_explicit():
             "l1_tier": "FAIL", "categories": ["unexpected_overlap"], "overlap_scan_complete": False}
 
 
+def t_source_mapping_budget_does_not_change_formal_l1():
+    # The retained prefix is legal reuse; legacy L1 also sees the later mismatch.
+    v = [(x, y, z) for z in range(4) for x, y in ((0, 0), (1, 0), (0, 1))]
+    v[-1] = (0, 2, 3)
+    uv = [(.1, .1), (.3, .1), (.1, .3)] * 2 + [(.6, .1), (.8, .1), (.6, .3)] * 2
+    f = [[i, i + 1, i + 2] for i in range(0, 12, 3)]
+    args = (np.asarray(v, dtype=float), np.asarray(uv, dtype=float), f, f)
+    _, params = gt._thresholds()
+    groups = gt.INJ.chart_groups_from_corners(f, f, list(range(4)))
+    with patch.object(gt.INJ, "DEFAULT_MAX_OVERLAP_PAIRS", 1):
+        defects, _ = gt._l1_checks(*args, groups, params)
+        assert gt._l1_tier(defects) == "FAIL"
+        evidence = gt.source_gate_mesh(*args, "贴图生成", res=64, mapping_evidence=True)
+        assert evidence["mapping_evidence"] == {
+            "l1_tier": "UNVERIFIED", "categories": ["legal_reuse"], "overlap_scan_complete": False}
+
+
 def t_source_mapping_cli_is_opt_in_and_skips_invalid_input():
     with tempfile.TemporaryDirectory() as tmp:
         obj = Path(tmp) / "zero.obj"
@@ -262,7 +279,8 @@ def main():
     t_source_mapping_evidence_explains_direct_without_changing_it()
     t_source_mapping_evidence_legal_reuse_and_scan_limit_are_explicit()
     t_source_mapping_cli_is_opt_in_and_skips_invalid_input()
-    print("15/15 PASS")
+    t_source_mapping_budget_does_not_change_formal_l1()
+    print("16/16 PASS")
 
 
 if __name__ == "__main__":

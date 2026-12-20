@@ -163,7 +163,7 @@ DEFAULT_MAX_OVERLAP_PAIRS = 100_000
 
 
 def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
-                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None):
+                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None, *, hard_cap=False):
     """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
 
     性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
@@ -171,8 +171,11 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
       · 去掉内层循环每对调 len(pairs) 的 11M 次开销，改用计数到 max_pairs 才 break；
       · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）；
       · SAT 轴法向与自投影区间预计算（_sat_axes），内层单次判离手写展开，不再每对建投影 list / 调 max/min。
-    返回对的顺序与旧实现一致（i 按 x0 序，j 按 active 插入序）。
+    hard_cap=True 时各阈值分别保留扫描顺序的前 max_pairs 对，面积和面计数对应所保留的对。
+    达到上限不能断言完整；默认保留旧版按行截断行为，供现有审计和修复调用。
     """
+    if hard_cap and max_pairs <= 0:
+        raise ValueError('max_pairs must be positive')
     n = len(tris)
     if n < 2:
         if second_tol is not None:
@@ -281,6 +284,11 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
         seen_marks = [0] * m
         grid_tok = 0
     for r, i in enumerate(order):
+        act1 = not hard_cap or npairs < max_pairs
+        strict_open = dual and (not hard_cap or npairs2 < max_pairs)
+        if not act1 and not strict_open:
+            break
+        act2 = strict_open and eligible2[i]
         x0, x1, y0, y1 = boxes[i]
         fi = flat_l[i]; sat_i = sat_l[i]
         ix0, iy0, ix1, iy1, ix2, iy2 = fi
@@ -305,9 +313,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
             active = [j for j in active if x1s[j] >= x0 - eps]
             cand_iter = active
         clip_pre_i = None
-        act1 = True
-        act2 = bool(dual and eligible2[i])
-        for jr in cand_iter:
+        for jr in (cand_iter if act1 or act2 else ()):
             j = order[jr] if grid_ok else jr
             bx0, bx1, by0, by1 = boxes[j]
             if bx1 < x0 - eps or x1 < bx0 - eps or by1 < y0 - eps or y1 < by0 - eps:

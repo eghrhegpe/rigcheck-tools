@@ -224,7 +224,7 @@ def _pair_reuse_evidence(V, ta, tb, overlap_area, tol_area, tol_centroid):
             "centroid_dist_uv": centroid}
 
 
-def _l1_checks(V, VT, F, FT, groups, params):
+def _l1_checks(V, VT, F, FT, groups, params, *, bounded_overlap=False):
     defects = []
     zero_tol = float(params["zero_tol"]); area_tol = float(params["area_tol"])
     faces_all = list(range(len(F)))
@@ -315,7 +315,8 @@ def _l1_checks(V, VT, F, FT, groups, params):
 
     # 全图精确重叠扫描（复用 injectivity sweep-line），区分同 chart / 跨 chart 复用
     pairs, parea, byface = INJ.find_overlaps(
-        tris, area_tol=area_tol, max_pairs=INJ.DEFAULT_MAX_OVERLAP_PAIRS)
+        tris, area_tol=area_tol, max_pairs=INJ.DEFAULT_MAX_OVERLAP_PAIRS,
+        hard_cap=bounded_overlap)
     agg["overlap_pairs"] = len(pairs)
     agg["overlap_pair_area"] = float(parea)
     reuse_pairs, unexpected_pairs = [], []
@@ -368,7 +369,7 @@ def _source_mapping_evidence(V, VT, F, FT):
     """独立映射读数：只跑正式 L1，不将源复用门槛当作映射判词。"""
     _, params = _thresholds()
     groups = INJ.chart_groups_from_corners(F, FT, list(range(len(F))))
-    defects, raw = _l1_checks(V, VT, F, FT, groups, params)
+    defects, raw = _l1_checks(V, VT, F, FT, groups, params, bounded_overlap=True)
     tier = _l1_tier(defects)
     # The overlap scanner may stop enumerating some pairs once saturated.
     # A witnessed failure is still valid, but incomplete evidence cannot pass.

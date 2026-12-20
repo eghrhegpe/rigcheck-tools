@@ -247,7 +247,46 @@ def t_clip_area_pre_matches_clip_area():
         assert clip_area(a, b) == clip_area_pre(a, clip_prep(b))
     print('OK clip_area_pre_matches_clip_area')
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce,t_clip_area_pre_matches_clip_area]
+def t_overlap_budget_caps_each_ordered_prefix():
+    def tri(face, x, size):
+        return dict(face=face + 100, pts=np.array([[x, 0], [x + size, 0], [x, size]]))
+
+    # A dense low-tolerance group fills its budget before the first strict hit.
+    tris = [tri(i, 0, .1) for i in range(3)]
+    tris += [tri(3 + i, 1 + i // 2, .4) for i in range(4)]
+    for padding in (0, 64):  # both sweep and uniform-grid broad phases
+        records = tris + [tri(7 + i, 4 + i, .4) for i in range(padding)]
+        legacy = inj.find_overlaps(records, max_pairs=1)
+        assert len(legacy[0]) > 1  # Repair callers retain the historical row-wise sampling.
+        for cap in (1, 2, 5):
+            dual = inj.find_overlaps(records, max_pairs=cap, second_tol=.05, hard_cap=True)
+            assert len(dual) == 6
+            for j, tol in enumerate((1e-12, .05)):
+                full = inj.find_overlaps(records, area_tol=tol)
+                assert len(full) == 3 and len(full[0]) == (5 if j == 0 else 2)
+                prefix = full[0][:cap]
+                counts = {}
+                area_sum = 0.0
+                for a, b, area in prefix:
+                    area_sum += area
+                    for face in (records[a]['face'], records[b]['face']):
+                        counts[face] = counts.get(face, 0) + 1
+                expected = (prefix, area_sum, counts)
+                assert inj.find_overlaps(records, area_tol=tol, max_pairs=cap, hard_cap=True) == expected
+                assert dual[3*j:3*j+3] == expected
+
+
+def t_overlap_budget_rejects_empty_limit():
+    for cap in (0, -1):
+        try:
+            inj.find_overlaps([], max_pairs=cap, hard_cap=True)
+        except ValueError as exc:
+            assert 'max_pairs' in str(exc)
+        else:
+            raise AssertionError('nonpositive overlap budget must not look like a clean scan')
+
+
+CASES=[t_overlap_budget_caps_each_ordered_prefix,t_overlap_budget_rejects_empty_limit,t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce,t_clip_area_pre_matches_clip_area]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))
