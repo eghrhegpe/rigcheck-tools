@@ -26,7 +26,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from uv import uv_probe as up  # noqa: E402
+from core import uv_probe as up  # noqa: E402  （2026-12-20 下沉 core）
 from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]

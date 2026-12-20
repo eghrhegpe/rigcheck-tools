@@ -30,7 +30,10 @@ for _p in (_ROOT, _SCRIPT_DIR):
         sys.path.insert(0, str(_p))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from seam.seam_real_probe import _tex, DIST  # noqa: E402
+from core.glb_tex import texture_array as _tex  # noqa: E402  贴图读取唯一实现（2026-12-20 下沉 core）
+from paths_hash import dist_path  # noqa: E402  成品区根唯一事实源（与 seam_real_probe.DIST 同源）
+
+DIST = dist_path("")  # 成品区根：不依赖 seam 族
 
 import numpy as np  # noqa: E402
 
