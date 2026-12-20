@@ -182,7 +182,7 @@ def judge(r, known=False, base=None):
     return "OK", []
 
 
-def main(argv=None):
+def _parse_args(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--part", action="append", default=[],
                     help="名字=路径，可重复")
@@ -198,14 +198,30 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not args.part:
         ap.error("至少要一个 --part 名=路径")
+    return ap, args
 
+
+def _load_bases(ap, args):
     bases = {}
     for spec in args.base:
         name, _, path = spec.partition("=")
         if not path:
             ap.error("--base 要写成 名字=路径：%r" % spec)
         bases[name] = read_part(path, args.res, label=name)
+    return bases
 
+
+def _decision_line(name, r):
+    sq = math.sqrt(r.get("area", r["area_mm2"])) or float("nan")
+    return ("UVDEC %-12s %-5s charts=%-4d seam/sqrtA=%-6.2f vis/sqrtA=%-6.2f "
+            "p95=%.3f p99=%.3f 密度p5=%.2f 翻面=%d %s"
+            % (name, r["verdict"], r["charts"],
+               r["seam_len_mm"] / sq, r["seam_vis_mm"] / sq,
+               r["dist_p95"], r["dist_p99"], r.get("p5_ratio", 0),
+               r.get("flip", 0), "/".join(r["why"])))
+
+
+def _eval_parts(ap, args, bases):
     rows = []
     for spec in args.part:
         name, _, path = spec.partition("=")
@@ -216,14 +232,11 @@ def main(argv=None):
         r["verdict"] = v
         r["why"] = why
         rows.append((name, r))
-        sq = math.sqrt(r.get("area", r["area_mm2"])) or float("nan")
-        print("UVDEC %-12s %-5s charts=%-4d seam/sqrtA=%-6.2f vis/sqrtA=%-6.2f "
-              "p95=%.3f p99=%.3f 密度p5=%.2f 翻面=%d %s"
-              % (name, v, r["charts"],
-                 r["seam_len_mm"] / sq, r["seam_vis_mm"] / sq,
-                 r["dist_p95"], r["dist_p99"], r.get("p5_ratio", 0),
-                 r.get("flip", 0), "/".join(why)))
+        print(_decision_line(name, r))
+    return rows
 
+
+def _print_density_rows(ap, args):
     for spec in args.vs:
         ref, _, cand = spec.partition("=")
         if not cand:
@@ -234,26 +247,35 @@ def main(argv=None):
                  d.get("ratio_p5", 0), 100 * d.get("below90", 0),
                  100 * d.get("above110", 0)))
         if args.json:
-            rows_dens = d
-            write_json(args.json + ".dens.json", rows_dens, indent=1)
+            write_json(args.json + ".dens.json", d, indent=1)
 
+
+def _write_markdown(args, rows):
+    lines = ["| 件 | 档 | 片 | 缝/√A | 可见/√A | p95 | p99 | 密度 p5 | 翻面 | 依据 |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for n, r in rows:
+        sq = math.sqrt(r.get("area", r["area_mm2"])) or float("nan")
+        lines.append("| %s | %s | %d | %.2f | %.2f | %.3f | %.3f | %.2f | %d | %s |"
+                     % (n, r["verdict"], r["charts"],
+                        r["seam_len_mm"] / sq, r["seam_vis_mm"] / sq,
+                        r["dist_p95"], r["dist_p99"],
+                        r.get("p5_ratio", 0), r.get("flip", 0),
+                        "；".join(r["why"]) or "—"))
+    with open(args.md, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print("UVDEC md=%s" % args.md)
+
+
+def main(argv=None):
+    ap, args = _parse_args(argv)
+    bases = _load_bases(ap, args)
+    rows = _eval_parts(ap, args, bases)
+    _print_density_rows(ap, args)
     if args.json:
         write_json(args.json, [{"name": n, **r} for n, r in rows], indent=1)
         print("UVDEC json=%s" % args.json)
     if args.md:
-        lines = ["| 件 | 档 | 片 | 缝/√A | 可见/√A | p95 | p99 | 密度 p5 | 翻面 | 依据 |",
-                 "|---|---|---|---|---|---|---|---|---|---|"]
-        for n, r in rows:
-            sq = math.sqrt(r.get("area", r["area_mm2"])) or float("nan")
-            lines.append("| %s | %s | %d | %.2f | %.2f | %.3f | %.3f | %.2f | %d | %s |"
-                         % (n, r["verdict"], r["charts"],
-                            r["seam_len_mm"] / sq, r["seam_vis_mm"] / sq,
-                            r["dist_p95"], r["dist_p99"],
-                            r.get("p5_ratio", 0), r.get("flip", 0),
-                            "；".join(r["why"]) or "—"))
-        with open(args.md, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
-        print("UVDEC md=%s" % args.md)
+        _write_markdown(args, rows)
     return 0 if all(not r["verdict"].startswith("FAIL") and r["verdict"] != "INVALID_SCALE"
                     for _n, r in rows) else 1
 
