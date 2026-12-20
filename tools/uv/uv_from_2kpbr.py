@@ -51,38 +51,49 @@ def to_bl(pos, nd):
     return (round(x, nd), round(-z, nd), round(y, nd))
 
 
-def main():
-    V, VT, F = load_obj(OBJ)
+def _source_index(V, VT, F):
     m4, m2, cent = defaultdict(list), defaultdict(list), []
     for f in F:
         m4[frozenset(to_bl(V[i], 4) for i, _ in f)].append(f)
         m2[frozenset(to_bl(V[i], 2) for i, _ in f)].append(f)
         cs = [V[i] for i, _ in f]
         cent.append(tuple(sum(c[k] for c in cs) / len(cs) for k in range(3)))
+    return {"V": V, "VT": VT, "F": F, "m4": m4, "m2": m2, "cent": cent}
 
-    bpy.ops.wm.open_mainfile(filepath=ap_src)
+
+def _open_target(src):
+    bpy.ops.wm.open_mainfile(filepath=src)
     ob = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
     me = ob.data
     uv = me.uv_layers.active or me.uv_layers.new(name="UVMap")
-    vpos = [(round(v.co.x, 4), round(v.co.y, 4), round(v.co.z, 4)) for v in me.vertices]
+    return ob, me, uv
 
+
+def _match_source_face(me, p, vpos, index):
+    key4 = frozenset(vpos[me.loops[li].vertex_index] for li in p.loop_indices)
+    cand, tag = index["m4"].get(key4), 4
+    if not cand:
+        key2 = frozenset(tuple(round(c, 2) for c in vpos[me.loops[li].vertex_index])
+                         for li in p.loop_indices)
+        cand, tag = index["m2"].get(key2), 2
+    if not cand:
+        c = tuple(sum(vpos[me.loops[li].vertex_index][k] for li in p.loop_indices) / len(p.loop_indices)
+                  for k in range(3))
+        best = None
+        for i, cc in enumerate(index["cent"]):
+            d = sum((cc[k] - c[k]) ** 2 for k in range(3))
+            if best is None or d < best[0]:
+                best = (d, i)
+        cand, tag = [index["F"][best[1]]], 0
+    return cand, tag
+
+
+def _transfer_uvs(me, uv, index):
+    V, VT, F = index["V"], index["VT"], index["F"]
+    vpos = [(round(v.co.x, 4), round(v.co.y, 4), round(v.co.z, 4)) for v in me.vertices]
     n4 = n2 = nc = 0
     for p in me.polygons:
-        key4 = frozenset(vpos[me.loops[li].vertex_index] for li in p.loop_indices)
-        cand, tag = m4.get(key4), 4
-        if not cand:
-            key2 = frozenset(tuple(round(c, 2) for c in vpos[me.loops[li].vertex_index])
-                             for li in p.loop_indices)
-            cand, tag = m2.get(key2), 2
-        if not cand:
-            c = tuple(sum(vpos[me.loops[li].vertex_index][k] for li in p.loop_indices) / len(p.loop_indices)
-                      for k in range(3))
-            best = None
-            for i, cc in enumerate(cent):
-                d = sum((cc[k] - c[k]) ** 2 for k in range(3))
-                if best is None or d < best[0]:
-                    best = (d, i)
-            cand, tag = [F[best[1]]], 0
+        cand, tag = _match_source_face(me, p, vpos, index)
         d = {to_bl(V[i], 4): VT[t] for i, t in cand[0] if t >= 0}
         for li in p.loop_indices:
             pos = vpos[me.loops[li].vertex_index]
@@ -101,11 +112,14 @@ def main():
             n2 += 1
         else:
             nc += 1
+    return n4, n2, nc
 
+
+def _build_material(me, obj_path, matname, keep):
     # ---- 单材质 ----
-    if not KEEP:
+    if not keep:
         me.materials.clear()
-    mat = bpy.data.materials.new(MATNAME)
+    mat = bpy.data.materials.new(matname)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -113,8 +127,10 @@ def main():
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
+    texdir = os.path.dirname(os.path.abspath(obj_path))
+
     def img(suffix, cs):
-        path = os.path.join(TEXDIR, os.path.splitext(os.path.basename(OBJ))[0] + suffix)
+        path = os.path.join(texdir, os.path.splitext(os.path.basename(obj_path))[0] + suffix)
         im = bpy.data.images.load(path, check_existing=True)
         im.colorspace_settings.name = cs
         t = nt.nodes.new("ShaderNodeTexImage")
@@ -132,6 +148,14 @@ def main():
     me.materials.append(mat)
     for p in me.polygons:
         p.material_index = 0
+    return mat
+
+
+def main():
+    index = _source_index(*load_obj(OBJ))
+    ob, me, uv = _open_target(ap_src)
+    n4, n2, nc = _transfer_uvs(me, uv, index)
+    _build_material(me, OBJ, MATNAME, KEEP)
     for im in list(bpy.data.images):
         if im.users == 0:
             bpy.data.images.remove(im)
@@ -141,6 +165,5 @@ def main():
         "mats": len(me.materials),
         "images": [i.name for i in bpy.data.images if i.name != "Render Result"],
     }, ensure_ascii=False))
-
 
 main()
