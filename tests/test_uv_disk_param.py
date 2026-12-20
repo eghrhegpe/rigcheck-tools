@@ -104,3 +104,20 @@ if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):
             fn()
+
+
+def test_slim_options_alias_and_unknown_keyword():
+    V, F, faces = _grid_mesh()
+    out = DP.repair_to_uv(V, F, faces, maxiter=0, verbose=False)
+    assert out['energy_before'] == out['energy_after']
+    try:
+        DP.slim_optimize(V, F, faces, not_an_option=1)
+        assert False, 'unknown keyword must fail'
+    except TypeError as e:
+        assert 'not_an_option' in str(e), str(e)
+    try:
+        DP.repair_to_uv(V, F, faces, not_an_option=1)
+        assert False, 'unknown keyword must fail'
+    except TypeError as e:
+        assert 'not_an_option' in str(e), str(e)
+    print('OK slim_options_alias_and_unknown_keyword')

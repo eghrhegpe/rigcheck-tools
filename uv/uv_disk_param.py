@@ -21,27 +21,23 @@ from scipy.optimize import minimize
 from uv import uv_injectivity as inj
 
 
-def build_disk_mesh(V, F, faces, seam_edges=None):
-    """从面集合构造盘拓扑局部网格（不依赖 VT/UV）。返回 dict(faces,nv,tris,ec,boundary,v3,face_cvs,rev)。"""
-    faces = sorted(int(x) for x in faces)
-    if not faces:
-        raise ValueError('build_disk_mesh: empty faces')
-    seam_set = {tuple(sorted(int(x) for x in e)) for e in (seam_edges or [])}
-    par, bad, nonman, rev, comps = inj.face_orientation_parity(F, faces)
-    rev_set = set(int(x) for x in rev)
+def _oriented_corners(F, faces, rev_set):
     ocorners = {}
     for fi in faces:
         n = len(F[fi]); ks = list(range(n))
         if fi in rev_set:
             ks = ks[::-1]
         ocorners[fi] = ks
+    return ocorners
+
+
+def _corner_vertices(F, faces, ocorners, seam_set):
     cid = {}; c = 0
     for fi in faces:
         for k in range(len(F[fi])):
             cid[(fi, k)] = c; c += 1
     from core.mesh_topo import union_find  # 并查集唯一实现源（不自写 find/union）
     find, union = union_find(c)
-
     edge_occ = collections.defaultdict(list)
     for fi in faces:
         f = [int(v) for v in F[fi]]; ks = ocorners[fi]; n = len(ks)
@@ -65,13 +61,21 @@ def build_disk_mesh(V, F, faces, seam_edges=None):
             if r not in roots:
                 roots[r] = len(roots)
             cv[(fi, k)] = roots[r]
-    nv = len(roots)
+    return cv, len(roots)
+
+
+def _disk_tris(F, faces, ocorners, cv):
     tris = []
     for fi in faces:
-        f = [int(v) for v in F[fi]]; ks = ocorners[fi]
+        ks = ocorners[fi]
         cs = [cv[(fi, k)] for k in ks]
         for t in range(1, len(ks) - 1):
             tris.append((cs[0], cs[t], cs[t + 1], fi))
+    face_cvs = [[cv[(fi, k)] for k in range(len(F[fi]))] for fi in faces]
+    return tris, face_cvs
+
+
+def _boundary_loop(tris):
     ec = collections.Counter()
     for a, b, c_, fi in tris:
         for u, v in ((a, b), (b, c_), (c_, a)):
@@ -99,7 +103,10 @@ def build_disk_mesh(V, F, faces, seam_edges=None):
         loops.append(loop)
     if len(loops) != 1:
         raise ValueError('not disk: boundary loops=%d' % len(loops))
-    loop = loops[0]
+    return loops[0], ec
+
+
+def _disk_vertex_positions(V, F, faces, cv, nv):
     v3 = np.zeros((nv, 3)); got = np.zeros(nv, bool)
     V = np.asarray(V, float)
     for fi in faces:
@@ -107,7 +114,22 @@ def build_disk_mesh(V, F, faces, seam_edges=None):
             ci_ = cv[(fi, k)]
             if not got[ci_]:
                 v3[ci_] = V[int(F[fi][k])]; got[ci_] = True
-    face_cvs = [[cv[(fi, k)] for k in range(len(F[fi]))] for fi in faces]
+    return v3
+
+
+def build_disk_mesh(V, F, faces, seam_edges=None):
+    """从面集合构造盘拓扑局部网格（不依赖 VT/UV）。返回 dict(faces,nv,tris,ec,boundary,v3,face_cvs,rev)。"""
+    faces = sorted(int(x) for x in faces)
+    if not faces:
+        raise ValueError('build_disk_mesh: empty faces')
+    seam_set = {tuple(sorted(int(x) for x in e)) for e in (seam_edges or [])}
+    _par, _bad, _nonman, rev, _comps = inj.face_orientation_parity(F, faces)
+    rev_set = set(int(x) for x in rev)
+    ocorners = _oriented_corners(F, faces, rev_set)
+    cv, nv = _corner_vertices(F, faces, ocorners, seam_set)
+    tris, face_cvs = _disk_tris(F, faces, ocorners, cv)
+    loop, ec = _boundary_loop(tris)
+    v3 = _disk_vertex_positions(V, F, faces, cv, nv)
     return dict(faces=faces, nv=nv, tris=tris, ec=ec, boundary=loop, v3=v3,
                 face_cvs=face_cvs, rev=rev_set)
 
@@ -163,11 +185,10 @@ def faces_uv_from_pos(mesh, pos):
     return VT, FT
 
 
-def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
-    """固定 Tutte 凸边界，最小化 symmetric Dirichlet 能量；返回 dict(VT,FT,pos,mesh,res,fun,pack,unpack,x0,energy_before,energy_after,elapsed_s)。"""
-    t0 = time.time()
-    mesh = build_disk_mesh(V, F, faces, seam_edges)
-    pos, inter = tutte_positions(mesh)
+_SlimLayout = collections.namedtuple("_SlimLayout", "tri invP w nv free")
+
+
+def _slim_frame(mesh):
     nv = mesh['nv']; tris = mesh['tris']; v3 = mesh['v3']
     tri_arr = np.array([[a, b, c_] for a, b, c_, _fi in tris], dtype=int)
     p0 = v3[tri_arr[:, 0]]; p1 = v3[tri_arr[:, 1]]; p2 = v3[tri_arr[:, 2]]
@@ -198,6 +219,11 @@ def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
     w = areas / max(float(np.mean(areas)), 1e-12)
     boundary_set = set(int(x) for x in mesh['boundary'])
     free = np.array([i for i in range(nv) if i not in boundary_set], dtype=int)
+    return _SlimLayout(tri, invP, w, nv, free)
+
+
+def _pack_functions(pos, layout: _SlimLayout):
+    free = layout.free
 
     def unpack(x):
         p = pos.copy()
@@ -210,7 +236,11 @@ def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
         if len(free):
             x[0::2] = p[free, 0]; x[1::2] = p[free, 1]
         return x
+    return unpack, pack
 
+
+def _slim_objective(layout: _SlimLayout, unpack):
+    tri, invP, w, nv, free = layout
     eps = 1e-8
 
     def fun(x):
@@ -246,12 +276,13 @@ def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
         if len(free):
             grad[0::2] = G[free, 0]; grad[1::2] = G[free, 1]
         return E, grad
+    return fun
 
-    x0 = pack(pos)
-    energy_before = fun(x0)[0]
+
+def _optimize_slim(fun, x0, maxiter, verbose, energy_before):
     res = None
     x_final = x0
-    if len(free) > 0 and int(maxiter) > 0:
+    if len(x0) > 0 and int(maxiter) > 0:
         res = minimize(fun, x0, jac=True, method='L-BFGS-B',
                        options=dict(maxiter=int(maxiter), maxfun=int(maxiter) * 3,
                                     ftol=1e-12, gtol=1e-7, maxls=30))
@@ -259,6 +290,23 @@ def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
         if verbose:
             print('slim_optimize: energy %.6g -> %.6g, nit=%d success=%s'
                   % (energy_before, float(res.fun), int(res.nit), bool(res.success)), flush=True)
+    return res, x_final
+
+
+def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, **params):
+    """固定 Tutte 凸边界，最小化 symmetric Dirichlet 能量；返回 dict(VT,FT,pos,mesh,res,fun,pack,unpack,x0,energy_before,energy_after,elapsed_s)。"""
+    verbose = bool(params.pop('verbose', False))
+    if params:
+        raise TypeError('unexpected slim_optimize keyword(s): %s' % ', '.join(sorted(params)))
+    t0 = time.time()
+    mesh = build_disk_mesh(V, F, faces, seam_edges)
+    pos, _inter = tutte_positions(mesh)
+    layout = _slim_frame(mesh)
+    unpack, pack = _pack_functions(pos, layout)
+    fun = _slim_objective(layout, unpack)
+    x0 = pack(pos)
+    energy_before = fun(x0)[0]
+    res, x_final = _optimize_slim(fun, x0, maxiter, verbose, energy_before)
     pos_final = unpack(x_final)
     energy_after = fun(pack(pos_final))[0]
     VT, FT = faces_uv_from_pos(mesh, pos_final)
@@ -267,6 +315,6 @@ def slim_optimize(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
                 elapsed_s=round(time.time() - t0, 3))
 
 
-def repair_to_uv(V, F, faces, seam_edges=None, maxiter=200, verbose=False):
+def repair_to_uv(V, F, faces, seam_edges=None, maxiter=200, **params):
     """兼容别名：盘参数化修复入口，等价于 slim_optimize。"""
-    return slim_optimize(V, F, faces, seam_edges=seam_edges, maxiter=maxiter, verbose=verbose)
+    return slim_optimize(V, F, faces, seam_edges=seam_edges, maxiter=maxiter, **params)
