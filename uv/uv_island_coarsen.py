@@ -319,10 +319,12 @@ def nearest_rotation(jac):
     return np.stack((co, -si, si, co), axis=1).reshape(jac.shape)
 
 
-def direction_cones(ref, degrees=4.5):
+def direction_cones(ref, degrees=4.5, guard=None):
     """Two half-planes per edge in rest coordinates, applied to the local Jacobian."""
     edge = np.roll(ref,-1,axis=1)-ref
     tangent = edge / np.linalg.norm(edge,axis=2,keepdims=True)
+    if guard is not None:
+        tangent = guard
     normal = tangent[...,::-1]*[-1.,1.]
     slope = np.tan(np.deg2rad(degrees))
     planes = np.stack((normal-slope*tangent,-normal-slope*tangent),axis=2)
@@ -493,7 +495,58 @@ def sigma_penalty(jac, floor):
     return float(np.sum(d*d)), (u*d[:,None,:])@vh
 
 
-def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget):
+def garment_axes(v, f, parts, uv):
+    '''T-pose (+X front). Transport world tangents through each rest UV triangle.
+    Uncertain projections and unclassified faces retain all three edge guards.
+    '''
+    def unit(x):
+        return x/np.maximum(np.linalg.norm(x,axis=-1,keepdims=True),1e-20)
+    out = unit(np.roll(uv,-1,axis=1)-uv)
+    center = v[f].mean(1)
+    mid = (v[:,2].min()+v[:,2].max())/2
+    for name in ('sleeve','skirt','lower_body','footwear'):
+        for side in (-1,1):
+            ids = np.flatnonzero((parts==name)&(np.where(center[:,2]<mid,-1,1)==side))
+            if not len(ids):
+                continue
+            tri = v[f[ids]]
+            e = tri[:,1:]-tri[:,:1]
+            n = unit(np.cross(e[:,0],e[:,1]))
+            c = center[ids]
+            axis = np.tile([0.,-1.,0.],(len(ids),1))
+            if name=='sleeve':
+                axis[:] = [0.,0.,side]
+            elif name=='lower_body' and np.ptp(c[:,1])>1e-8:
+                # Smooth slice centres, sampled on both sides of each height.
+                h = max(np.ptp(c[:,1])*.055,1e-8)
+                grid = np.linspace(c[:,1].min(),c[:,1].max(),24)
+                w = np.exp(-.5*((grid[:,None]-c[:,1])/h)**2)
+                line = (w@c)/w.sum(1)[:,None]
+                axis = unit(line[:-1]-line[1:])[np.clip(np.searchsorted(grid,c[:,1])-1,0,len(grid)-2)]
+            elif name=='footwear':
+                axis[:] = [1.,0.,0.]
+                sole = c[:,1]<c[:,1].min()+.23*np.ptp(c[:,1])
+                rim = sole & (abs(n[:,1])<.85)
+                axis[rim] = unit(np.cross(n[rim],[0.,1.,0.]))
+            tangent = axis-(axis*n).sum(1)[:,None]*n
+            valid = np.linalg.norm(tangent,axis=1)>.2
+            basis = np.repeat(tangent[:,None],3,axis=1)
+            if name=='lower_body':
+                basis[:,1] = np.cross(n,axis)
+            mapped = basis@np.linalg.pinv(e)@(uv[ids,1:]-uv[ids,:1])
+            valid &= np.linalg.norm(mapped,axis=2).min(1)>1e-15
+            out[ids[valid]] = unit(mapped[valid])
+    return out
+
+
+def garment_turn(old, trial, axes):
+    jac = np.linalg.solve(old[:,1:]-old[:,:1],trial[:,1:]-trial[:,:1])
+    moved = axes@jac
+    return float(np.rad2deg(np.max(abs(np.arctan2(
+        axes[...,0]*moved[...,1]-axes[...,1]*moved[...,0],(axes*moved).sum(2))))))
+
+
+def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False):
     '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
     import uv_cut_relocation as cut
     paid = {tuple(sorted(e)) for e,p in zip(edges,adjacent) if len(p)==2}
@@ -509,6 +562,7 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
         parts[ids] = name
     for name,ids in detail_regions(v,f,adjacent,parts,parts!='other').items():
         parts[ids] = name
+    guards = garment_axes(v,f,parts,layout) if garment else None
     queue = []
     for label in np.unique(labels):
         ids = np.flatnonzero(labels==label)
@@ -533,10 +587,11 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
         normals /= np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-30)
         x,y = normals[cc[:,0]//3].transpose(1,0,2)
         fold = (x*y).sum(1)<np.cos(np.deg2rad(40))
+        rec['semantic'] = garment and name in ('sleeve','skirt','lower_body','footwear')
         floor = cut.weld_turn_floor(old,cc)
         rec['blocked_prefixes'] = 0
         def screen(closed):
-            if group<0 and np.any(floor[closed]>5.000001):
+            if group<0 and not rec["semantic"] and np.any(floor[closed]>5.000001):
                 rec['blocked_prefixes'] += 1
                 return False
             return True
@@ -571,7 +626,8 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
                 axis[np.searchsorted(ids,samples)] = np.stack((np.sin(initial),-np.cos(initial)),axis=1)
                 flow = axis.copy()
                 flow[flow[:,1]>0] = 0
-            trial = local_weld(top,old,6,True,direction_weight=50000 if group<0 else 0,
+            guard = guards[ids] if rec["semantic"] else None
+            trial = local_weld(top,old,6,True,guard=guard,direction_weight=50000 if group<0 else 0,
                                growth_uv=flow,turn_flow=axis,sigma_floor=.5,straighten=.15 if group>=0 else 0.)
             trial = (trial-trial.mean((0,1)))*np.sqrt(area(old)/area(trial))
             jac = np.linalg.solve(old[:,1:]-old[:,:1],trial[:,1:]-trial[:,:1])
@@ -579,7 +635,11 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
             item.update(sigma_min=float(sv.min()),condition=float((sv[:,0]/np.maximum(sv[:,1],1e-30)).max()))
             if sv.min()<.5 or item['condition']>8:
                 raise ValueError('strain')
-            if group<0:
+            if guard is not None:
+                item['axis_deg'] = garment_turn(old,trial,guard)
+                if item['axis_deg']>5:
+                    raise ValueError('garment_direction')
+            elif group<0:
                 trial = sleeve_fit(old,trial,weights[ids])
                 if trial is None:
                     raise ValueError('texture_direction')
@@ -612,7 +672,7 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
     return row
 
 
-def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False, sigma_floor=0.):
+def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False, sigma_floor=0., guard=None):
     """Relax only a UV neighbourhood of welded corners using the input as rest shape."""
     from scipy.optimize import minimize
     mesh = np.asarray(mesh)
@@ -666,7 +726,7 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
         for sign in (-1, 1):
             bound = sign*normal - np.tan(np.deg2rad(14.5))*axis
             turn_planes.append(axis[:, :, None]*bound[:, None, :])
-    cones = direction_cones(ref) if direction_weight else None
+    cones = direction_cones(ref,guard=None if guard is None else guard[mask]) if direction_weight else None
     area_weight = 16 if arap else 4
     if safe and world_area is not None:
         target = world_area[mask]/areas
@@ -2400,8 +2460,8 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         tail = plan.discover(v, f)['tail']
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
-    if init == 'body-exchange':
-        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,relocate))
+    if init in ('body-exchange','garment-flow'):
+        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,relocate,init=='garment-flow'))
     elif multi:
         history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init, candidate_id))
     if local_slit:
@@ -2459,9 +2519,12 @@ def main():
     parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
     parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding','patch','exchange'),
                         help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure, patch protects a coplanar pair and its one-ring, exchange trades two old seam edges for one fold path')
+    parser.add_argument('--garment-flow',action='store_true',help='use 5 degree semantic garment cones with --body-exchange')
     parser.add_argument('--body-exchange',type=int,help='global fold exchange trial budget with --arap-multi 1, sigma >= 0.5')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
+    if args.garment_flow and not args.body_exchange:
+        parser.error('--garment-flow requires --body-exchange')
     if args.body_exchange is not None:
         if args.body_exchange<1 or args.arap_multi!=1 or args.crown_relocate or args.path_init or args.crease_path:
             parser.error('--body-exchange requires --arap-multi 1 without crown options')
@@ -2538,7 +2601,7 @@ def main():
             packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                       args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                       args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap, args.crease_path, 'body-exchange' if args.body_exchange else args.path_init, args.path_candidate)
+                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap, args.crease_path, 'garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init, args.path_candidate)
     except NoCandidate as error:
         # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
         args.output.parent.mkdir(exist_ok=True, parents=True)
@@ -2574,6 +2637,7 @@ def main():
                         report['path_candidate'] = args.path_candidate
         if args.body_exchange:
             report['body_exchange'] = args.body_exchange
+            report['garment_flow'] = args.garment_flow
         report['arap_multi'] = args.arap_multi
         report['arap'] = True
     if args.elastic_cap:

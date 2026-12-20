@@ -10,6 +10,27 @@ from uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):
+    def test_garment_rest_axes_and_cross_stripes(self):
+        f = np.array([[0,1,2]])
+        uv = np.array([[[0.,0.],[1.,0.],[0.,1.]]])
+        for part,plane,axis in [('sleeve',[2,1],0),('skirt',[2,1],1),
+                                ('footwear',[0,2],0),('lower_body',[2,1],1)]:
+            v = np.zeros((3,3))
+            v[:,plane] = uv[0]
+            g = tool.garment_axes(v,f,np.array([part]),uv)
+            self.assertAlmostEqual(abs(g[0,0,axis]),1)
+            if part=='lower_body':
+                self.assertAlmostEqual(abs(g[0,1,0]),1)
+                self.assertGreater(tool.garment_turn(uv,uv@[[1.,.2],[0.,1.]],g),5)
+            self.assertLess(tool.garment_turn(uv,uv*2+3,g),1e-9)
+
+    def test_garment_fallback_and_shear(self):
+        uv = np.array([[[0.,0.],[1.,0.],[0.,1.]]])
+        v = np.array([[0.,0.,0.],[1.,0.,0.],[0.,0.,1.]])
+        axes = tool.garment_axes(v,np.array([[0,1,2]]),np.array(['skirt']),uv)
+        np.testing.assert_allclose(tool.direction_cones(uv,guard=axes),tool.direction_cones(uv))
+        self.assertGreater(tool.garment_turn(uv,uv@[[1.,.2],[0.,1.]],axes),5)
+
     def test_forward_cluster_separates_opposite_samples(self):
         cut = tool.plan.cut
         p = np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[1.,1.,0.]])
