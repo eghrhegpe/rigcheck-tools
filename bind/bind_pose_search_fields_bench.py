@@ -11,7 +11,6 @@ skin/hair/cloth 三个类别的 p99.9 读数；五档预算均以 24 个粗格�
   - first_fail：首次发现任一失败类别时的累计姿态数（未发现为 null）。
 """
 import argparse
-import json
 import math
 import os
 import sys
@@ -19,6 +18,7 @@ import sys
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
+from proc_io import write_json  # noqa: E402
 from core.sweep import (  # noqa: E402
     direct_next_points, refine_plan, refine_plan_risk, sobol_refine_plan,
     uniform_refine_plan, verdict,
@@ -163,8 +163,7 @@ def main():
     out = {"tool": "pose_search_fields_bench", "grid": [-60, 60, 30], "coarse_poses": 24,
            "budgets_extra": budgets, "limits": LIMITS, "spike_limits": SPIKES,
            "fields": results}
-    with open(o.out, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
+    write_json(o.out, out, indent=2)
     for fname, fd in results.items():
         print("FIELD", fname, "dense_fail", fd["dense"]["fail_classes"])
         for budget in budgets:
