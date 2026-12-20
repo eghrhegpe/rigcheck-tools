@@ -19,7 +19,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_jsonl, run_capture, git_argv, py_argv  # noqa: E402
-from paths_hash import text_digest, is_tool_repo_root  # noqa: E402  摘要唯一实现
+from paths_hash import text_digest, tool_repo_root  # noqa: E402  摘要唯一实现
 import datetime
 import json
 import os
@@ -293,7 +293,7 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     hit = [p for p in cached if _is_doc_lint_target(p)]
     if not hit:
         return False, ""
-    lint = os.path.join(repo, "_rigcheck", "infrastructure", "docs", "docs_lint.py")
+    lint = os.path.join(str(tool_repo_root(repo)), "infrastructure", "docs", "docs_lint.py")
     if not os.path.exists(lint):
         return False, ""
     r = run_capture(py_argv(lint, repo, "--staged"), cwd=repo)
@@ -312,7 +312,7 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
         return False, ""
     if not any(p.endswith((".md", ".markdown")) for p in cached):
         return False, ""
-    tool = os.path.join(repo, "_rigcheck", "infrastructure", "lint", "term_lint.py")
+    tool = os.path.join(str(tool_repo_root(repo)), "infrastructure", "lint", "term_lint.py")
     if not os.path.exists(tool):
         return False, ""
     r = run_capture(py_argv(tool, repo, "--staged"), cwd=repo)
@@ -373,7 +373,7 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     # 且不会漏判——全量扫描留给「staged 里有 docs」的提交。
     only_scripts = all(p.endswith(".py") and ("/" not in p or p.startswith("_rigcheck/"))
                        for p in cached)
-    args = py_argv(os.path.join(repo, "_rigcheck", "run.py"), "table", "--staged")
+    args = py_argv(os.path.join(str(tool_repo_root(repo)), "run.py"), "table", "--staged")
     if only_scripts:
         args += ["--only", "tool-index,tool-count,tool-count-short"]
     r = run_capture(args, cwd=repo)
@@ -442,7 +442,7 @@ def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
         if mode == "always":
             return False, ""
         return True, f"台账不见了：{f}（staged 里删了 claims.jsonl？撤回请改 status，不要删行）"
-    tool = os.path.join(repo, "_rigcheck", "infrastructure", "docs", "claim_ledger.py")
+    tool = os.path.join(str(tool_repo_root(repo)), "infrastructure", "docs", "claim_ledger.py")
     if not os.path.exists(tool):
         return False, ""
     r = run_capture(py_argv(tool, "check", "--file", f), cwd=repo)
@@ -456,7 +456,7 @@ def _note_once(repo: str, text: str) -> None:
     import time
     # 缓存根认两种布局：`main(repo=".")` 在工具仓里跑时 repo 已经是 `_rigcheck`，
     # 再拼一层会落到 `_rigcheck/_rigcheck/.gate_cache`（实测留下过这个空壳目录）。
-    _base_root = repo if is_tool_repo_root(repo) else os.path.join(repo, "_rigcheck")
+    _base_root = str(tool_repo_root(repo))
     base = os.path.join(_base_root, ".gate_cache")
     os.makedirs(base, exist_ok=True)
     key = text_digest(os.path.abspath(repo), short=10)
