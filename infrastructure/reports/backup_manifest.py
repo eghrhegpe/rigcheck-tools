@@ -38,7 +38,7 @@ if _TOOL_ROOT not in sys.path:
 from proc_io import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
-from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分块读，防大文件爆内存）
+from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR, is_tool_repo_root  # noqa: E402  （分块读，防大文件爆内存）
 
 EXTS = {".blend", ".glb", ".fbx", ".npz"}
 # 整夹不收（R38-F30）：第三方依赖 + 快照夹
@@ -131,7 +131,7 @@ def main(argv=None, root=None) -> int:
     # 缓存根要认两种布局：从主仓根跑时是 `<root>/_rigcheck/.gate_cache`，
     # 从工具仓本身（`_rigcheck`）里跑时 root 就是工具仓，再拼一层会得到
     # `_rigcheck/_rigcheck/.gate_cache` —— 实测已留下一个只有 gate 日志的空壳目录。
-    _cache_root = root if os.path.basename(os.path.normpath(str(root))) == "_rigcheck" else os.path.join(root, "_rigcheck")
+    _cache_root = root if is_tool_repo_root(root) else os.path.join(root, "_rigcheck")
     cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(_cache_root, ".gate_cache")
     cpath = os.path.join(cdir, "sha256_cache.json")
     cache = {}

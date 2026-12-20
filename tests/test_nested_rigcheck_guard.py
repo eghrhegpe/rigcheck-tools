@@ -10,7 +10,7 @@
 
 钉两件事：
   ① 工具仓 cwd 下 `test_anim_side` 仍能解析到 `reports/legacy/r21f2_*.json`
-  ② `_note_once` 在工具仓 cwd 下不制造嵌套 `_rigcheck/`
+  ② `_note_once` 在工具仓 cwd 下不制造嵌套 `_rigcheck/`，worktree 改名也认得工具仓
 
 跑法：`python3 _rigcheck/test_nested_rigcheck_guard.py`
 """
@@ -33,19 +33,61 @@ def ok(name, cond, extra=""):
         FAIL.append(f"{name}{('：' + extra) if extra else ''}")
 
 
+def skip_or_fail(msg):
+    """缺料允许跳过，但前面已失败的真检查绝不能一起被吞成 0。"""
+    if FAIL:
+        print("FAIL\n  " + "\n  ".join(FAIL))
+        return 1
+    print("跳过（不算通过）：" + msg)
+    return 0
+
+
 def main():
+    # ⓪ 布局判定与缓存根：不依赖本机料，先跑
+    from infrastructure.ci import precommit_paths as pp
+    with tempfile.TemporaryDirectory() as td:
+        fake = Path(td) / "_rigcheck"
+        fake.mkdir()
+        pp._note_once(str(fake), "探针提示")
+        nested = fake / "_rigcheck"
+        ok("工具仓 cwd 下不建嵌套 _rigcheck/", not nested.exists(), str(nested))
+        ok("缓存落在 <repo>/.gate_cache", (fake / ".gate_cache").is_dir())
+
+        # 主仓布局仍要落在 <repo>/_rigcheck/.gate_cache
+        main_repo = Path(td) / "main"
+        main_repo.mkdir()
+        pp._note_once(str(main_repo), "探针提示 2")
+        ok("主仓布局仍在 <repo>/_rigcheck/.gate_cache",
+           (main_repo / "_rigcheck" / ".gate_cache").is_dir())
+
+        # 独立 worktree 名不是 `_rigcheck`（如 rigcheck/）：按 marker 识别，仍不套层
+        wt = Path(td) / "rigcheck"
+        wt.mkdir()
+        (wt / "paths_hash.py").write_text("", encoding="utf-8")
+        (wt / "architecture.json").write_text("", encoding="utf-8")
+        from paths_hash import is_tool_repo_root
+        ok("marker 识别任意 worktree 工具仓", is_tool_repo_root(wt))
+        pp._note_once(str(wt), "探针提示 3")
+        ok("worktree 改名后仍不建嵌套 _rigcheck/",
+           not (wt / "_rigcheck").exists() and (wt / ".gate_cache").is_dir())
+        cfg = wt / "configs" / "tripo_pipeline.json"
+        cfg.parent.mkdir()
+        cfg.write_text("{}", encoding="utf-8")
+        from tripo import tripo_pipeline as tp
+        ok("worktree 改名后配置仍从工具仓根读", tp._config_path(wt) == cfg)
+
     # ① test_anim_side 的报告根：工具仓 cwd 下必须仍然指向 <工具仓>/reports
     import test_anim_side as tas
     root = HERE
     reps = (root / "_rigcheck" / "reports") if (root / "_rigcheck" / "reports").is_dir() else (root / "reports")
     ok("报告根不套两层 _rigcheck", reps == root / "reports", str(reps))
-    ok("报告根真的存在", reps.is_dir(), str(reps))
+    if not reps.is_dir():
+        return skip_or_fail("本机没有 reports/（账仓未 clone 或料不进库）")
     reports = sorted((reps / "legacy").glob("r21f2_*_glb_anim.json"))
     if not reports:
         # legacy 读数与 GLB 都是「料不进库」（docs/219）：CI / 别人 clone 里一件都没有。
         # 这时下面每条都会红，但那红的是「这机器没料」。自报跳过，让 testrun 记 ENV。
-        print("跳过（不算通过）：本机没有 reports/legacy/r21f2_*_glb_anim.json（料不进库）")
-        return 0
+        return skip_or_fail("本机没有 reports/legacy/r21f2_*_glb_anim.json（料不进库）")
     ok("8 件 GLB 读数在盘", len(reports) == 8, f"实际 {len(reports)} 个")
 
     # 逐件确认 load_pair 能读到 glb（不是零覆盖）
@@ -64,27 +106,9 @@ def main():
     if not got or all(x.startswith("!") for x in got):
         # 读数 json 在、GLB 本体全不在（二进制不进任何 git）：这条不是在测守卫，
         # 是在测「这台机器有没有料」。自报跳过。
-        print("跳过（不算通过）：8 件的 GLB 本体都不在盘（二进制不进库）")
-        return 0
+        return skip_or_fail("8 件的 GLB 本体都不在盘（二进制不进库）")
     ok("8 件都读到 GLB 动作", len(got) == 8 and not any(x.startswith("!") for x in got),
        f"读到 {len(got)} 件")
-
-    # ② _note_once 不制造嵌套目录
-    from infrastructure.ci import precommit_paths as pp
-    with tempfile.TemporaryDirectory() as td:
-        fake = Path(td) / "_rigcheck"
-        fake.mkdir()
-        pp._note_once(str(fake), "探针提示")
-        nested = fake / "_rigcheck"
-        ok("工具仓 cwd 下不建嵌套 _rigcheck/", not nested.exists(), str(nested))
-        ok("缓存落在 <repo>/.gate_cache", (fake / ".gate_cache").is_dir())
-
-        # 主仓布局仍要落在 <repo>/_rigcheck/.gate_cache
-        main_repo = Path(td) / "main"
-        main_repo.mkdir()
-        pp._note_once(str(main_repo), "探针提示 2")
-        ok("主仓布局仍在 <repo>/_rigcheck/.gate_cache",
-           (main_repo / "_rigcheck" / ".gate_cache").is_dir())
 
     print(f"PASS（{N[0]} 项：报告根不套层 / 8 件读数在盘 / 两种布局的缓存根）"
           if not FAIL else "FAIL\n  " + "\n  ".join(FAIL))

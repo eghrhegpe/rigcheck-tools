@@ -5028,6 +5028,51 @@ class TestTargetPickPortability(unittest.TestCase):
             {"assets": {"改名前的旧名": {"anim": {"src": "x.blend"}}}}), encoding="utf-8")
         self.assertEqual(tp.drift(lib), ["改名前的旧名"])
 
+
+class TestToolRepoRootLayout(unittest.TestCase):
+    """工作树目录不一定叫 `_rigcheck`：判定必须认仓库 marker，不能只认名字。"""
+
+    @staticmethod
+    def _worktree(td, name="rigcheck"):
+        wt = Path(td) / name
+        wt.mkdir()
+        (wt / "paths_hash.py").write_text("", encoding="utf-8")
+        (wt / "architecture.json").write_text("", encoding="utf-8")
+        return wt
+
+    def test_marker_detects_arbitrary_worktree_name(self):
+        import tempfile
+        from paths_hash import is_tool_repo_root
+        with tempfile.TemporaryDirectory() as td:
+            plain = Path(td) / "library"
+            plain.mkdir()
+            self.assertFalse(is_tool_repo_root(plain))
+            wt = self._worktree(td)
+            self.assertTrue(is_tool_repo_root(wt))
+            legacy = Path(td) / "_rigcheck"
+            legacy.mkdir()
+            self.assertTrue(is_tool_repo_root(legacy))
+
+    def test_precommit_note_once_does_not_nest_in_renamed_worktree(self):
+        import tempfile
+        from infrastructure.ci import precommit_paths as pp
+        with tempfile.TemporaryDirectory() as td:
+            wt = self._worktree(td)
+            pp._note_once(str(wt), "探针提示 worktree")
+            self.assertTrue((wt / ".gate_cache").is_dir())
+            self.assertFalse((wt / "_rigcheck").exists())
+
+    def test_tripo_config_path_reads_renamed_worktree_directly(self):
+        import tempfile
+        from tripo import tripo_pipeline as tp
+        with tempfile.TemporaryDirectory() as td:
+            wt = self._worktree(td)
+            cfg = wt / "configs" / "tripo_pipeline.json"
+            cfg.parent.mkdir()
+            cfg.write_text("{}", encoding="utf-8")
+            self.assertEqual(tp._config_path(wt), cfg)
+
+
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
 

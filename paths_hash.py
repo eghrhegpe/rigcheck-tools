@@ -18,6 +18,18 @@ from pathlib import Path
 # 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+
+def is_tool_repo_root(path) -> bool:
+    """给定路径是否工具仓根：兼容旧名 `_rigcheck`，也认任意 worktree 名。
+
+    独立 worktree 常把仓库检出成 `rigcheck/` 或其它目录名；只按 basename 判会把配置、
+    `.gate_cache` 多拼一层 `_rigcheck/`。marker 文件只存在于工具仓，资产库根没有。
+    """
+    p = Path(path)
+    return p.name == "_rigcheck" or (
+        (p / "paths_hash.py").is_file() and (p / "architecture.json").is_file())
+
+
 def repo_rel(p) -> str:
     """读数里的件路径：仓库内一律存 POSIX 相对路径，仓库外才保留绝对路径。
 
