@@ -104,3 +104,37 @@ def test_baseline_metadata_cannot_disagree_with_the_current_schema(tmp_path):
             rc, out = _run(args)
         assert rc == 2, (rc, out, err.getvalue())
         assert next(iter(update)) in err.getvalue()
+
+
+def test_core_scope_ratchet_flags_core_bad_smell(tmp_path):
+    root = tmp_path / "repo"
+    core_dir = root / "core"
+    core_dir.mkdir(parents=True)
+    body = "\n".join("    x%d = %d" % (i, i) for i in range(605))
+    (core_dir / "uv_big.py").write_text(
+        "def f(a, b, c, d, e, f, g, h, i, j):\n" + body + "\n    return a\n",
+        encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(json.dumps({
+        "baseline": {k: 0 for k in audit.RATCHET_KEYS},
+        "allowed_cycles": [],
+    }), encoding="utf-8")
+    rc, out = _run(["--root", str(root), "--baseline", str(baseline), "--check"])
+    assert rc == 1, out
+    assert "core_files_gt_600" in out and "core_func_args_ge_10" in out
+
+
+def test_core_scope_cycle_rejected(tmp_path):
+    root = tmp_path / "repo"
+    core_dir = root / "core"
+    core_dir.mkdir(parents=True)
+    (core_dir / "uv_a.py").write_text("from core import uv_b\n\ndef a():\n    return 1\n", encoding="utf-8")
+    (core_dir / "uv_b.py").write_text("from core import uv_a\n\ndef b():\n    return 1\n", encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(json.dumps({
+        "baseline": {k: 0 for k in audit.RATCHET_KEYS},
+        "allowed_cycles": [],
+    }), encoding="utf-8")
+    rc, out = _run(["--root", str(root), "--baseline", str(baseline), "--check"])
+    assert rc == 1, out
+    assert "新增 core import 环" in out and "uv_a" in out and "uv_b" in out

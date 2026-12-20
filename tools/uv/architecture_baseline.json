@@ -13,7 +13,19 @@
   "sys_path_insert_files",
   "bare_uv_import_files",
   "dup_groups",
-  "dup_excess"
+  "dup_excess",
+  "core_files_gt_600",
+  "core_func_args_ge_6",
+  "core_func_args_ge_10",
+  "core_funcs_gt_120",
+  "core_funcs_gt_150",
+  "core_main_gt_80",
+  "core_obj_reader_funcs",
+  "core_manual_obj_parsers",
+  "core_sys_path_insert_files",
+  "core_bare_uv_import_files",
+  "core_dup_groups",
+  "core_dup_excess"
  ],
  "baseline": {
   "files_gt_600": 0,
@@ -27,7 +39,20 @@
   "sys_path_insert_files": 63,
   "bare_uv_import_files": 24,
   "dup_groups": 0,
-  "dup_excess": 0
+  "dup_excess": 0,
+  "core_files_gt_600": 3,
+  "core_func_args_ge_6": 57,
+  "core_func_args_ge_10": 3,
+  "core_funcs_gt_120": 2,
+  "core_funcs_gt_150": 1,
+  "core_main_gt_80": 1,
+  "core_obj_reader_funcs": 0,
+  "core_manual_obj_parsers": 0,
+  "core_sys_path_insert_files": 0,
+  "core_bare_uv_import_files": 0,
+  "core_dup_groups": 0,
+  "core_dup_excess": 0
  },
- "allowed_cycles": []
+ "allowed_cycles": [],
+ "allowed_core_cycles": []
 }
