@@ -10,7 +10,7 @@ from core import assetrules, finger_weight_rules, mesh_guard, palette_util
 from mesh import mesh_guard as mg_compat
 from tools.part import palette_util as pu_compat
 from tools.rig import assetrules as ar_compat
-from weight import weight_cross as wc_compat
+from tools.weight import weight_cross as wc_compat
 
 
 def main():

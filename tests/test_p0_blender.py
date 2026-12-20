@@ -218,7 +218,7 @@ class P0Blender(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             inb = self._make_ankle(tmp)
             outb = Path(tmp) / 'rim.blend'
-            r = self._blender(tmp, (ROOT / 'weight/weight_ankle_rim_smooth.py'),
+            r = self._blender(tmp, (ROOT / 'tools/weight/weight_ankle_rim_smooth.py'),
                               args=[inb, outb])
             self.assertIn('max_abs_err=0.000000', r.stdout)
             w = self._weights(tmp, outb)
@@ -235,7 +235,7 @@ class P0Blender(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             inb = self._make_ankle(tmp)
             outb = Path(tmp) / 'blend.blend'
-            r = self._blender(tmp, (ROOT / 'weight/weight_ankle_blend.py'),
+            r = self._blender(tmp, (ROOT / 'tools/weight/weight_ankle_blend.py'),
                               args=[inb, outb, '--rings', '0'])
             self.assertIn('"weight_err": 0', r.stdout)
             w = self._weights(tmp, outb)

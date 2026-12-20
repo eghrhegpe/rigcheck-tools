@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""weight_procedural_probe.py — 算法权重对照：按「顶点到骨段距离」重算权重，量 glb 形变。
+
+    blender -b chain_koharu_pin3.blend --python tools/weight/weight_procedural_probe.py -- \
+        --sigma 40 --top 3 --poses "DEF-spine.002:70" --out reports/.../koharu_proc40.json
+
+用途（ADR §二十.49）：判断 3.03 的应变是「作者权重差」还是「LBS 在 70° 的物理上限」。
+若算法权重能把应变压到 1.x，说明体重可救；若同样 3.x，说明是线性蒙皮+角度的极限。
+只读：本进程内替换权重，导出 glb 后量。
+"""
+import json
+import sys
+from pathlib import Path
+
+import bpy
+import numpy as np
+import mathutils
+
+if str(Path(__file__).resolve().parent.parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+from proc_io import write_json  # noqa: E402
+from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  # noqa: E402  （唯一实现在 riglib.py）
+from core.xform import world_rot  # noqa: E402
+from core.geom import seg_dist as _seg_dist  # noqa: E402  （全仓唯一实现）
+from pose.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
+
+import measure_metrics as mm  # noqa: E402
+from core import pose_prims as ps    # noqa: E402
+from core import pose_util    # noqa: E402
+
+
+def parse_argv():
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'sigma': 40.0, 'top': 3, 'poses': 'DEF-spine.002:70', 'out': 'proc.json', 'asset': 'asset'}, options={'sigma': 'sigma', 'top': 'top', 'poses': 'poses', 'out': 'out', 'asset': 'asset'}, casts={'sigma': float, 'top': int})
+
+
+
+
+def bone_segments(arm):
+    """可形变骨：DEF-* 且有顶点组在用；返回 [(名, 头, 尾)]（世界空间 rest）。"""
+    segs = []
+    for pb in arm.pose.bones:
+        if not pb.bone.use_deform:
+            continue
+        m = arm.matrix_world @ pb.bone.matrix_local
+        head = np.array(m.translation)
+        tail = np.array(m @ mathutils.Vector((0.0, pb.bone.length, 0.0)))
+        segs.append((pb.name, head, tail))
+    return segs
+
+
+def dist_to_seg(P, a, b):
+    """(n,3) 点到线段距离。转发 core.geom.seg_dist（全仓唯一实现，不再自写一份）。"""
+    return _seg_dist(P, a, b)
+
+
+def apply_procedural(m, segs, sigma_mm, top):
+    co = ps._co(m)
+    names = [s[0] for s in segs]
+    sigma = sigma_mm / 1000.0
+    D = np.stack([dist_to_seg(co, a, b) for _, a, b in segs], axis=1)  # (n, B)
+    Wt = np.exp(-(D / sigma) ** 2)
+    keep = np.argsort(-Wt, axis=1)[:, :top]
+    idx = np.array([g.name for g in m.vertex_groups])
+    for vg in m.vertex_groups:
+        vg.remove(list(range(len(m.data.vertices))))
+    rows = {n: [] for n in names}
+    for vi in range(len(co)):
+        ks = keep[vi]
+        ws = Wt[vi, ks]
+        s = ws.sum()
+        if s < 1e-9:
+            continue
+        for k, w in zip(ks, ws):
+            rows[names[k]].append((vi, float(w / s)))
+    for n, lst in rows.items():
+        if n not in idx or not lst:
+            continue
+        vg = m.vertex_groups[n]
+        for vi, w in lst:
+            vg.add([vi], w, "REPLACE")
+
+
+def main():
+    o = parse_argv()
+    poses = poses_of(o["poses"])
+    arm = pick_arm_by_meshes(); meshes = skin_meshes(arm)
+    segs = bone_segments(arm)
+    for m in meshes:
+        apply_procedural(m, segs, o["sigma"], o["top"])
+    print("PROC sigma %.0fmm top%d 骨段 %d 件 %d" % (o["sigma"], o["top"], len(segs), len(meshes)))
+
+    out = Path(o["out"])
+    arm2, meshes2, gposes = pose_roundtrip_glb(arm, poses, out)
+    rows = measure_poses(arm2, meshes2, gposes)
+
+    data = {"asset": o["asset"], "sigma_mm": o["sigma"], "top": o["top"],
+            "bones": len(segs), "poses": rows}
+    write_json(out, data, indent=1)
+    for r in rows:
+        if r.get("missing"):
+            print("PROC %-17s 缺骨" % r["bone"]); continue
+        print("PROC %-17s%+4.0f  p999 %.2f  ELS %.3f  abs %.1fmm  max %.1fmm  disp %.1f"
+              % (r["bone"], r["deg"], r["p999"], r["els"], r["abs_p999_mm"],
+                 r["abs_max_mm"], r["max_disp_mm"]))
+    print("PROC -> %s" % out)
+
+
+if __name__ == "__main__":
+    main()

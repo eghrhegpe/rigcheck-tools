@@ -38,7 +38,7 @@ from mathutils import Vector
 
 import riglib                          # noqa: E402
 from core import pose_util                         # noqa: E402
-from weight import weight_rebind as wr               # noqa: E402
+from tools.weight import weight_rebind as wr               # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
 

@@ -2105,7 +2105,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         旧行为：非 dry-run 不给 --out 时，一路 `vg.add(...)` 改到内存里，最后在 `o["out"]`
         上炸——既不落盘也没提示，等于「凭空写了半个绑定」。
         """
-        src = read_src("weight/weight_island_motion_bind.py")
+        src = read_src("tools/weight/weight_island_motion_bind.py")
         i_guard = src.index("缺参数：非 --dry-run 必须给 --out")
         i_write = src.index("vg.add(")
         self.assertLess(i_guard, i_write, "参数校验必须发生在任何 vg.add 之前")

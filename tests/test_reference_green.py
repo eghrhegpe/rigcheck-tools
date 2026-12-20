@@ -155,7 +155,7 @@ def main():
     # 单看 D_foreign 会漏 koharu 型「假死」（本链中位 0.15、残差却是 0）。
     # 放最后：run_probe 会静音 action / 强制 IK，别影响前面几条的姿态基线。
     try:
-        from weight import weight_foreign_probe as fwp
+        from tools.weight import weight_foreign_probe as fwp
         rep = fwp.run_probe("hand")
         for sd in ("L", "R"):
             m = rep["sides"].get(sd) or {}

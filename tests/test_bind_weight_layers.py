@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.rig.rig_bind_semantics import Bone, inspect, part_side, small_piece_region
-from weight.weight_bind_contract import audit, constrain, trace_part
+from tools.weight.weight_bind_contract import audit, constrain, trace_part
 from tools.part.part_roles import propose, zone_for
 
 

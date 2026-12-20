@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """finger_weight_rules.py — 指骨串权重的纯判据（L0，无 bpy，可裸 python 单测）。
 
-从 weight/weight_cross.py 抽出：指骨命名、同链/跨链分类、测地距离与 PASS/FAIL 判词。
-bpy 扫描/处置入口仍留在 weight/weight_cross.py；跨域调用方依赖本模块而非整个工具脚本。
+从 tools/weight/weight_cross.py 抽出：指骨命名、同链/跨链分类、测地距离与 PASS/FAIL 判词。
+bpy 扫描/处置入口仍留在 tools/weight/weight_cross.py；跨域调用方依赖本模块而非整个工具脚本。
 """
 import numpy as np
 

@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from weight import weight_shell_envelope as se  # noqa: E402
+from tools.weight import weight_shell_envelope as se  # noqa: E402
 
 
 def _scene():
@@ -191,7 +191,7 @@ def test_rebind_envelope_adapter_shares_frame_but_keeps_mesh_calls():
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    from weight import weight_rebind
+    from tools.weight import weight_rebind
 
     def mesh(name, xyz):
         return SimpleNamespace(name=name, matrix_world=np.eye(3),

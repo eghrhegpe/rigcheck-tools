@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run  # noqa: E402
-from weight import weight_rebind  # noqa: E402
+from tools.weight import weight_rebind  # noqa: E402
 
 
 class TestBindchainContract(unittest.TestCase):

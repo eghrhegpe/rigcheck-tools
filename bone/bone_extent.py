@@ -16,7 +16,7 @@ import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
-from weight.weight_util import dominant, group_names  # noqa: E402
+from tools.weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 

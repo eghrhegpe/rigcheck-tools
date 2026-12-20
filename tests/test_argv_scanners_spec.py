@@ -54,7 +54,7 @@ def _resolve(name):
     """脚本真实路径：先问工具台账（key → file），再退回按名查找。
 
     分层布局后族件改名为 `<族>_<词干>.py`（`sleeve_isolate.py` →
-    `weight/weight_sleeve_isolate.py`），按旧文件名找会 FileNotFoundError。
+    `tools/weight/weight_sleeve_isolate.py`），按旧文件名找会 FileNotFoundError。
     台账 `rigcheck_tools.TOOLS` 是 key→file 的唯一真源，golden 里的键仍是旧名，
     所以先查台账再退回。
     """

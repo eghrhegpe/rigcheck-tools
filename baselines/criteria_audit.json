@@ -104,7 +104,7 @@
   "uv/uv_verdict.py": [
    178
   ],
-  "weight/weight_geodesic_bind.py": [
+  "tools/weight/weight_geodesic_bind.py": [
    388
   ],
   "workflows/binding/attach_mat.py": [

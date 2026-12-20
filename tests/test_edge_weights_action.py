@@ -93,7 +93,7 @@ class EdgeWeights(unittest.TestCase):
     def test_direct_action_and_nla_both_move_the_mesh(self):
         for action, expected in (("Direct", 200.0), ("InNla", 100.0)):
             with self.subTest(action=action):
-                p = self.launch(HERE / "weight/weight_edge_weights.py",
+                p = self.launch(HERE / "tools/weight/weight_edge_weights.py",
                                 self.fixture, action, "12")
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 match = re.search(r"^\s+([\d.]+)mm\s+pos=", p.stdout, re.M)
@@ -101,7 +101,7 @@ class EdgeWeights(unittest.TestCase):
                 self.assertAlmostEqual(float(match[1]), expected, places=1)
 
     def test_missing_action_or_frame_reports_the_required_arguments(self):
-        p = self.launch(HERE / "weight/weight_edge_weights.py", self.fixture)
+        p = self.launch(HERE / "tools/weight/weight_edge_weights.py", self.fixture)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("<blend> <action> <frame>", p.stdout + p.stderr)
         self.assertNotIn("IndexError", p.stdout + p.stderr)
@@ -176,7 +176,7 @@ class EdgeWeights(unittest.TestCase):
             self.assertEqual(opened.returncode, 0, opened.stdout + opened.stderr)
 
     def test_unknown_action_fails_instead_of_printing_measurements(self):
-        p = self.launch(HERE / "weight/weight_edge_weights.py",
+        p = self.launch(HERE / "tools/weight/weight_edge_weights.py",
                         self.fixture, "DoesNotExist", "12")
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("DoesNotExist", p.stdout + p.stderr)

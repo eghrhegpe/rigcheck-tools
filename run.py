@@ -2378,7 +2378,7 @@ def cmd_wforeign(a) -> int:
     except FileNotFoundError:
         pass
     env_note = "（采样前静音 action）"
-    p = run_blender("weight/weight_foreign_probe.py", [],
+    p = run_blender("tools/weight/weight_foreign_probe.py", [],
                     blend=a.blend, verbose=a.verbose, env={"REGION": a.region, "FOREIGN_OUT": str(out)})
     if _crash("异链权重探针", p, out):
         return 2

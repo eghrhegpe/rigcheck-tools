@@ -44,7 +44,7 @@ MAX_PAIRS = 300_000
 
 import os as _rcu_os, sys as _rcu_sys
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
-from weight.weight_util import dominant_names  # noqa: E402  （主导骨唯一实现）
+from tools.weight.weight_util import dominant_names  # noqa: E402  （主导骨唯一实现）
 from proc_io import write_json  # noqa: E402
 
 

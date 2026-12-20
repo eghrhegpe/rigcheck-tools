@@ -1,6 +1,6 @@
 """core/mesh_scan.py — 权重体检常用的网格/边扫描原语（纯 numpy，不 import bpy）。
 
-2026-12-20：`mesh_dom_scan` 移入 weight/weight_util.py——它读主导骨（weight_util.dominant/
+2026-12-20：`mesh_dom_scan` 移入 tools/weight/weight_util.py——它读主导骨（weight_util.dominant/
 group_names），只有权重域工具用；留在 core 会让地基反向依赖 weight（见 tests/test_dep_direction.py）。
 """
 from __future__ import annotations

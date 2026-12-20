@@ -19,7 +19,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
-from weight.weight_util import dominant, group_names  # noqa: E402
+from tools.weight.weight_util import dominant, group_names  # noqa: E402
 
 from riglib import (clear_pose, edge_lengths, iter_fcurves, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)

@@ -172,7 +172,7 @@ def _run_split_contract(blend_path, out_json, src=""):
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,
             "new_islands": new_isl, "lost_islands": lost_isl, "rc_class": rc_class}
 from core import rig_profile as rp    # noqa: E402
-from weight import weight_rebind as wr    # noqa: E402
+from tools.weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
@@ -396,7 +396,7 @@ def main(argv=None) -> int:
     _base_reheat = reheat_path          # 段 2 产物基线名；后续自愈阶段各写各的版本化文件
     rigid_spec = str(o.get("rigid", "")).strip()
     if rigid_spec:
-        from weight import weight_smooth as ws
+        from tools.weight import weight_smooth as ws
         _out = fs.versioned_path(_base_reheat, "rigid")
         rc = ws.main(["--", "--rigid", rigid_spec, "--out", _out])
         if rc != 0:
@@ -577,7 +577,7 @@ def main(argv=None) -> int:
                      if p in bpy.data.objects]
         if not _bad_skin:
             break
-        from weight import weight_smooth as ws2
+        from tools.weight import weight_smooth as ws2
         _tag = "g6_smooth" if _r == 1 else f"g6_smooth_r{_r}"
         _out_s = fs.versioned_path(_base_reheat, _tag)
         sargs = ["--", "--whole", "1", "--piece", ",".join(_bad_skin),
@@ -629,7 +629,7 @@ def main(argv=None) -> int:
         _g6t_before = {"verdict": _g6t.get("verdict"), "worst": _g6t.get("worst")}
         before_gate, before_rep = gate, rep
         before_rc, before_grc = rc, grc
-        from weight import weight_smooth as ws3
+        from tools.weight import weight_smooth as ws3
         _t_it = int(o.get("g6t-smooth-iters", 1))
         _out_s = fs.versioned_path(_base_reheat, "g6t_smooth")
         sargs = ["--", "--whole", "1", "--piece", str(_g6t_worst),

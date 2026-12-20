@@ -262,7 +262,7 @@ check("建议名：身体壳判不出 → 不给建议名", "body" not in names,
 
 # 9) 拆分侧 stem 与 role 同源：weight_rebind 的白名单 key 都能解析到合法 role
 try:
-    from weight import weight_rebind as wr  # noqa: E402
+    from tools.weight import weight_rebind as wr  # noqa: E402
     stems = sorted(wr._ZONE_BONES)
     bad_stem = [s for s in stems if pr.name_hint(s) not in pr._ROLE_FAMILIES]
     check("拆分侧 stem 全部映射到合法 role", not bad_stem, str(bad_stem))

@@ -39,10 +39,10 @@ for V in "$@"; do
                timeout 240 "$B" -b --factory-startup -P "$RIG/tools/rig/add_sphere.py" -- "$cur" "$cur.tmp.blend" "$RH" "$OFF" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       wf=*)    P=${op#wf=}; A=${P%%:*}; R2=${P#*:}; ZL=${A}; ZH=${R2%%:*}; WW=${R2##*:}
-               timeout 240 "$B" -b "$cur" --factory-startup -P "$RIG/weight/weight_waist_follow.py" -- "$cur.tmp.blend" "$ZL" "$ZH" "$WW" >/dev/null 2>&1 || ok=0
+               timeout 240 "$B" -b "$cur" --factory-startup -P "$RIG/tools/weight/weight_waist_follow.py" -- "$cur.tmp.blend" "$ZL" "$ZH" "$WW" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       hf=*)    P=${op#hf=}; A=${P%%:*}; R2=${P#*:}; ZL=${A}; ZH=${R2%%:*}; WW=${R2##*:}
-               timeout 240 "$B" -b "$cur" --factory-startup -P "$RIG/weight/weight_waist_follow.py" -- "$cur.tmp.blend" "$ZL" "$ZH" "$WW" >/dev/null 2>&1 || ok=0
+               timeout 240 "$B" -b "$cur" --factory-startup -P "$RIG/tools/weight/weight_waist_follow.py" -- "$cur.tmp.blend" "$ZL" "$ZH" "$WW" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
       rt=*)    P=${op#rt=}; R=${P%%:*}; TAIL=${P##*:}
                timeout 240 "$B" -b --factory-startup -P "$RIG/tools/animation/spring_add_thigh_colliders.py" -- "$cur" "$cur.tmp.blend" "$R" "$TAIL" >/dev/null 2>&1 || ok=0

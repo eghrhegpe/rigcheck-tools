@@ -7,7 +7,7 @@
     "id": "skirt.drag.wsmooth",
     "family": "weight_transfer",
     "action": {
-     "tool": "weight/weight_smooth.py"
+     "tool": "tools/weight/weight_smooth.py"
     },
     "why": "拖 = 裙跟着腿走：先把腿权重按调和场平滑挪回裙链"
    },
@@ -32,7 +32,7 @@
     "id": "skirt.stiff.wsmooth",
     "family": "weight_transfer",
     "action": {
-     "tool": "weight/weight_smooth.py"
+     "tool": "tools/weight/weight_smooth.py"
     },
     "why": "spring 不适用时退回：把髋权重分一点给裙链"
    }
@@ -50,7 +50,7 @@
     "id": "skirt.tear.wsmooth",
     "family": "weight_transfer",
     "action": {
-     "tool": "weight/weight_smooth.py"
+     "tool": "tools/weight/weight_smooth.py"
     },
     "why": "几何干净后仍撕：边两侧权重跨链，平滑收口"
    }
@@ -60,7 +60,7 @@
     "id": "skirt.poke.wsmooth",
     "family": "weight_transfer",
     "action": {
-     "tool": "weight/weight_smooth.py"
+     "tool": "tools/weight/weight_smooth.py"
     },
     "why": "穿 = 顶点被腿骨拽进腿里：平滑降低跨链权重峰值"
    },
@@ -68,7 +68,7 @@
     "id": "skirt.poke.normalize",
     "family": "weight_normalize",
     "action": {
-     "tool": "weight/weight_fix_apply.py"
+     "tool": "tools/weight/weight_fix_apply.py"
     },
     "why": "权重和不为 1 会让 LBS 过度位移，先归一"
    }
@@ -78,7 +78,7 @@
     "id": "bind.infl.slot",
     "family": "weight_slot",
     "action": {
-     "tool": "weight/weight_slot_fix.py"
+     "tool": "tools/weight/weight_slot_fix.py"
     },
     "why": ">4 骨影响：按权重排序砍到 4 槽再归零残差"
    },
@@ -86,7 +86,7 @@
     "id": "bind.infl.normalize",
     "family": "weight_normalize",
     "action": {
-     "tool": "weight/weight_fix_apply.py"
+     "tool": "tools/weight/weight_fix_apply.py"
     },
     "why": "砍槽后权重和会掉，归一收尾"
    }
@@ -112,7 +112,7 @@
     "id": "bind.sum.normalize",
     "family": "weight_normalize",
     "action": {
-     "tool": "weight/weight_fix_apply.py"
+     "tool": "tools/weight/weight_fix_apply.py"
     },
     "why": "权重和偏离 1.0：逐顶点归一"
    }
@@ -122,7 +122,7 @@
     "id": "bind.dom.wsmooth",
     "family": "weight_transfer",
     "action": {
-     "tool": "weight/weight_smooth.py"
+     "tool": "tools/weight/weight_smooth.py"
     },
     "why": "整件单骨 ≥90%：把一小部分权重分给相邻骨，让它能弯"
    },
@@ -130,7 +130,7 @@
     "id": "bind.dom.slot",
     "family": "weight_slot",
     "action": {
-     "tool": "weight/weight_slot_fix.py"
+     "tool": "tools/weight/weight_slot_fix.py"
     },
     "why": "仍集中时按槽位重排，强制第二骨进入"
    }
@@ -150,7 +150,7 @@
     "id": "foot.cross.repair",
     "family": "geometry",
     "action": {
-     "tool": "weight/weight_foot_cross_repair.py"
+     "tool": "tools/weight/weight_foot_cross_repair.py"
     },
     "why": "分腿姿态下定位足区跨侧错绑；默认只报告，确认后才改权重"
    }
@@ -169,7 +169,7 @@
     "id": "bind.STRETCH.evidence",
     "family": "diagnose",
     "action": {
-     "tool": "weight/weight_edge_weights.py"
+     "tool": "tools/weight/weight_edge_weights.py"
     },
     "why": "先取证：超线边两端的权重构成，区分硬跳变与梯度，再谈改不改"
    },

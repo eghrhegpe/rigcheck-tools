@@ -24,10 +24,10 @@ MOVED = {
     "hand_closeup": "hand/hand_closeup.py",
     "uv_fill_audit": "uv/uv_fill_audit.py",
     "uv_sep": "uv/uv_sep.py",
-    "weight_breadth_manifest": "weight/weight_breadth_manifest.py",
+    "weight_breadth_manifest": "tools/weight/weight_breadth_manifest.py",
     "skirt_calib_metrics": "skirt/skirt_calib_metrics.py",
     "body_anthropometry": "tools/body/body_anthropometry.py",
-    "weight_misbind_audit": "weight/weight_misbind_audit.py",
+    "weight_misbind_audit": "tools/weight/weight_misbind_audit.py",
     "mesh_nonmanifold_vertex": "mesh/mesh_nonmanifold_vertex.py",
     "shot_compare_sheet": "shot/shot_compare_sheet.py",
     "pen_exact": "pen/pen_exact.py",
@@ -167,7 +167,7 @@ def t_families_are_packages():
 
 
 def t_weight_cross_uses_core_geom():
-    src = (ROOT / "weight" / "weight_cross.py").read_text(encoding="utf-8")
+    src = (ROOT / "tools" / "weight" / "weight_cross.py").read_text(encoding="utf-8")
     assert "bone_views" not in src, "weight_cross 又反向依赖 bone.bone_views"
     assert "core.geom import seg_dist" in src
 

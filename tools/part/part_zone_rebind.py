@@ -10,7 +10,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from weight import weight_rebind as wr
+from tools.weight import weight_rebind as wr
 from rigcheck_util import parse_kv_argv
 from core.scene_boot import pick_largest_armature  # noqa: E402
 

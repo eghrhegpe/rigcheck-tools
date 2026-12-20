@@ -101,8 +101,8 @@ class Routes(unittest.TestCase):
     def test_migrated_routes_select_their_own_tools(self):
         for sig, route_id, tool in (
             ("skirt.tear", "skirt.tear.islands", "mesh/mesh_fix_tiny_islands.py"),
-            ("foot.cross", "foot.cross.repair", "weight/weight_foot_cross_repair.py"),
-            ("bind.STRETCH", "bind.STRETCH.evidence", "weight/weight_edge_weights.py"),
+            ("foot.cross", "foot.cross.repair", "tools/weight/weight_foot_cross_repair.py"),
+            ("bind.STRETCH", "bind.STRETCH.evidence", "tools/weight/weight_edge_weights.py"),
         ):
             with self.subTest(signature=sig):
                 plan = R.plan(sig)

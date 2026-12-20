@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from weight import weight_tear_pred as tp
+from tools.weight import weight_tear_pred as tp
 
 
 class WeightJumpTest(unittest.TestCase):

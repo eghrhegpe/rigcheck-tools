@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 
 import riglib  # noqa: E402
 from bind import bind_audit as b    # noqa: E402
-from weight import weight_side_sanitize as ss  # noqa: E402
+from tools.weight import weight_side_sanitize as ss  # noqa: E402
 
 DEG = 30
 FAMILIES = ("thigh", "upper_arm")

@@ -21,7 +21,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import addon_utils
 import bpy
 
-from weight import weight_densify_core as DC  # noqa: E402
+from tools.weight import weight_densify_core as DC  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 STATS = argv and argv[0] == "stats"

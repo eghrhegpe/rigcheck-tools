@@ -69,7 +69,7 @@ def main(argv=None):
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
     from hand import hand_finger_count as fc
-    from weight import weight_cross as wc
+    from tools.weight import weight_cross as wc
     import hand_pose as hp
 
     sides = [str(o.get("side", "both"))]

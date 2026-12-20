@@ -30,7 +30,7 @@ import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 from tools.viewer import shotlib as S  # noqa: E402
-from weight import weight_util as W    # noqa: E402
+from tools.weight import weight_util as W    # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 

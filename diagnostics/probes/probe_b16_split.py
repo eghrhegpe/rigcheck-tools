@@ -55,8 +55,8 @@ chk("mask.thresholds_distinct", tdiff > 0, "diff_px=%d" % tdiff)
 
 # ── ② pick(names, cands, sd)
 SUF3 = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
-old_pick3 = old_fn("weight/weight_cross_contrib_probe.py", "pick", {"SUF": SUF3}, rev=PRE16)
-old_pick3b = old_fn("weight/weight_foot_cross_repair.py", "pick", {"SUF": SUF3}, rev=PRE16)
+old_pick3 = old_fn("tools/weight/weight_cross_contrib_probe.py", "pick", {"SUF": SUF3}, rev=PRE16)
+old_pick3b = old_fn("tools/weight/weight_foot_cross_repair.py", "pick", {"SUF": SUF3}, rev=PRE16)
 SUF2 = lambda sd: (".%s" % sd, ".%s.001" % sd)
 old_pick2 = old_fn("foot_dual_probe.py", "pick", {"SUF": SUF2}, rev=PRE16)
 

@@ -1,5 +1,5 @@
 {
- "_doc": "weight/weight_cross.py 的判据：跨链串点与台阶 p95 上限（2026-12-12 外置）。判词照旧 PASS/FAIL，只把界搬出来，按角色标定即可不同。",
+ "_doc": "tools/weight/weight_cross.py 的判据：跨链串点与台阶 p95 上限（2026-12-12 外置）。判词照旧 PASS/FAIL，只把界搬出来，按角色标定即可不同。",
  "params": {
   "step_p95_max": 0.65,
   "fam_w_min": 0.2

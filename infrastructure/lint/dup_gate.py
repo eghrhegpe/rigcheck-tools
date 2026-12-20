@@ -72,7 +72,7 @@ def survey(root: Path = HERE) -> dict:
 
 
 def _importers(root: Path, stem: str, fam: str = "") -> list:
-    """谁在**裸名** import 这个词干（`from weight import x` 不算：那是包路径）。
+    """谁在**裸名** import 这个词干（`from tools.weight import x` 不算：那是包路径）。
 
     用 `git grep -l` 一次查全树：逐文件 `git show` 在 1500 个 py 上是分钟级（实测卡死）。
     """

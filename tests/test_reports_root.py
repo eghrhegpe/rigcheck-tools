@@ -99,7 +99,7 @@ class T1_单源指向工具仓(unittest.TestCase):
             "tools/gate/vtabs_config_check.py", "tools/part/parts_tab_check.py",
             "tools/viewer/loc_budget.py", "uv/uv_hot_check.py",
             "variant/variant_redesign_check.py", "variant/variant_selection_check.py",
-            "tools/viewer/viewer_contract_check.py", "weight/weight_joint_band_probe.py",
+            "tools/viewer/viewer_contract_check.py", "tools/weight/weight_joint_band_probe.py",
             "anim/anim_check.py", "anim/anim_nla_diag.py", "shot/shot_base.py",
             "infrastructure/inventory/script_snapshot.py", "diagnostics/probes/limb_probe.py",
             "bind/bind_gate.py", "tools/glb/glb_gate.py", "tools/rig/rig_task.py", "deliver/deliver_snapshot.py",

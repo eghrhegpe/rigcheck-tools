@@ -221,7 +221,7 @@ def test_crop_shell_size_choice():
 # ---------------- B2-3（weight 2 + skirt 1）：ra→rb 反向族
 def test_weight_ops_islands_partition_and_order():
     """`islands` 的键换成了体积降序标签（旧=顶点下标），只比划分；组内下标必须升序。"""
-    import weight.weight_ops as wo
+    import tools.weight.weight_ops as wo
     for nv, edges in cases():
         isl = wo.islands(nv, edges)
         got = {}
@@ -236,7 +236,7 @@ def test_weight_ops_islands_partition_and_order():
 
 def test_weight_rebind_vertex_islands_partition_and_dtype():
     """`vertex_islands` 的 docstring 说「根 id」，实际消费方只当掩码用；契约钉 dtype/形状 + 划分。"""
-    import weight.weight_rebind as wr
+    import tools.weight.weight_rebind as wr
     for nv, edges in cases():
         ids = wr.vertex_islands(nv, edges)
         assert ids.shape == (nv,), (nv, ids.shape)

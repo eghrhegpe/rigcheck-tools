@@ -113,18 +113,7 @@
    "view/view_baseline_store.py": 2,
    "view/view_compare.py": 4,
    "view/view_selfcheck.py": 6,
-   "vrm/vrm_inject.py": 1,
-   "weight/weight_arm.py": 1,
-   "weight/weight_cross.py": 1,
-   "weight/weight_densify_strain.py": 1,
-   "weight/weight_edge_weights.py": 1,
-   "weight/weight_leak_preview.py": 1,
-   "weight/weight_parts_rewight.py": 1,
-   "weight/weight_probe.py": 2,
-   "weight/weight_procedural_probe.py": 1,
-   "weight/weight_profile.py": 1,
-   "weight/weight_prune4.py": 1,
-   "weight/weight_rebind.py": 3
+   "vrm/vrm_inject.py": 1
   }
  }
 }

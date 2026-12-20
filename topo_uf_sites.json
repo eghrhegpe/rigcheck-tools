@@ -490,7 +490,7 @@
    "status": "migrated",
    "why": "消费者 report() 的 shell_detail[0] 与 uv_verdict.py:129-130 的主壳面数/环数；golden 49,895 面→62 壳、主壳 11871 面/19 环，逐位 diff=0；打乱 ef 插入顺序 900 例 0 差异，已固化为回归用例"
   },
-  "weight/weight_ops.py::islands.find": {
+  "tools/weight/weight_ops.py::islands.find": {
    "key_space": "vertex",
    "semantic": "边连通",
    "target_api": "core.topo.components_map（同形）",
@@ -500,7 +500,7 @@
    "status": "migrated",
    "why": "现存唯一消费方 back_panel_fix 只取 .values() 看壳大小（<8 顶点小壳计数），不读键"
   },
-  "weight/weight_rebind.py::vertex_islands.find": {
+  "tools/weight/weight_rebind.py::vertex_islands.find": {
    "key_space": "vertex",
    "semantic": "边连通（三段路径压缩变体）",
    "target_api": "core.topo.components",
