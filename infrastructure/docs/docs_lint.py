@@ -867,7 +867,7 @@ def _lineno(text: str, pos: int) -> int:
     return text.count("\n", 0, pos) + 1
 
 
-def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> list:
+def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None, *, text=None) -> list:
     """单个 md 的引用判据：文档引用存在性 / 裸编号歧义 / docs 路径 / 脚本 / 死证据指针。
 
     lint() 与 `--staged` 共用；全局项（编号唯一、INDEX 收录、auto 块）不在本函数内。
@@ -877,7 +877,8 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
     """
     docs = root / "docs"
     problems: list[str] = []
-    text = md.read_text(encoding="utf-8", errors="ignore")
+    if text is None:
+        text = md.read_text(encoding="utf-8", errors="ignore")
     pos_lines = []           # 与 refs 一一对应的行号
     refs = []
     for m in RE_REF_BT.finditer(text):
@@ -1002,12 +1003,13 @@ def _evidence_cited_in_entries(ent: str, docs: Path) -> list[str]:
 _MD_LINK_RE = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'][^)]*[\"'])?\s*\)")
 
 
-def _md_link_problems(root: Path, p: Path, only_lines=None) -> list:
+def _md_link_problems(root: Path, p: Path, only_lines=None, *, text=None) -> list:
     from urllib.parse import unquote
-    try:
-        text = p.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return []
+    if text is None:
+        try:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return []
     out = []
     in_fence = False
     for i, line in enumerate(text.splitlines(), 1):
@@ -1352,7 +1354,7 @@ def _staged_path_map(root: Path) -> dict:
 
 
 def _staged_md(root: Path) -> list:
-    """staged 里本次新增/改动/重命名的现役文本（根入口 + docs/*.md，且文件在盘上）。"""
+    """staged 里本次新增/改动/重命名的现役文本；不按工作树是否存在过滤。"""
     out = []
     for p in _staged_path_map(root):
         # 2026-12-09 代际归档：`docs/_archive/` 是归档桶，不进全量清单也不做头部判据
@@ -1360,7 +1362,7 @@ def _staged_md(root: Path) -> list:
         is_doc = p.endswith((".md", ".markdown")) and p.startswith("docs/") \
             and not p.startswith("docs/_archive/")
         is_skill = p.endswith((".md", ".markdown")) and p.startswith(".agents/skills/")
-        if (is_root or is_doc or is_skill) and (root / p).is_file():
+        if is_root or is_doc or is_skill:
             out.append(p)
     return out
 
@@ -1412,51 +1414,54 @@ def lint_staged(root: Path, rels: list):
     newf = set(_staged_new(root))
     # 新增文档必须同时进 INDEX（table --write 会自动收录）：否则它一落地就是「未收录」存量红，
     # 且本闸只判本次——不在这里拦，就没人拦得住「新文档不带索引」这个源头（2026-12-09 实测）。
-    index_p = docs / "_archive" / "INDEX.md"
-    # 提交期读暂存区的 INDEX：若 INDEX 行只改了工作树还没 add，不能在这里算已收录；
-    # 反过来，暂存区已带新行时即使盘上临时被改也不误伤。拿不到 git 才回退读盘。
+    # 行号来自暂存 diff，正文和 INDEX 必须来自同一个快照；不读未暂存草稿兜底。
     import registry
-    _idx_map = registry.index_texts(root, ["docs/_archive/INDEX.md"])
-    if _idx_map is not None:
-        index_text = _idx_map.get("docs/_archive/INDEX.md", "")
-    else:
-        index_text = index_p.read_text(encoding="utf-8", errors="ignore") if index_p.is_file() else ""
+    rels = sorted(set(rels))
+    index_rel = "docs/_archive/INDEX.md"
+    if any("\n" in rel for rel in rels):
+        return ["无法按行读取含换行符的暂存文档路径"], []
+    snapshot = registry.index_texts(root, [index_rel, *rels])
+    if snapshot is None:
+        return ["无法读取暂存区文档，未执行提交期文档检查"], []
+    missing = [rel for rel in rels if rel not in snapshot]
+    if missing:
+        return [f"{rel}：无法读取暂存区正文" for rel in missing], []
+    index_text = snapshot.get(index_rel, "")
     new_docs = [p for p in _staged_new_paths(root) if p.startswith("docs/") and p.endswith(".md")
-                and (root / p).is_file() and p.count("/") == 1 and Path(p).name != "README.md"]
+                and p.count("/") == 1 and Path(p).name != "README.md"]
     for p in new_docs:
         if Path(p).name not in index_text:
             problems.append(f"{p}：新增文档未收录进 docs/_archive/INDEX.md"
                             "——先跑 `python _rigcheck/run.py table --write` 再一起提交")
     olds = _staged_path_map(root)
-    for rel in sorted(rels):
+    added = {rel: None if rel in newf else _added_linenos(root, rel, olds.get(rel))
+             for rel in rels}
+    for rel in rels:
         p = root / rel
-        if not p.is_file() or p.suffix.lower() not in (".md", ".markdown"):
+        if p.suffix.lower() not in (".md", ".markdown"):
             continue
-        only = None if rel in newf else _added_linenos(root, rel, olds.get(rel))
+        only = added[rel]
         if p.parent == docs and (rel in newf or not only or any(n <= 40 for n in only)):
             # 头部判据只在「新文件」或「这次动了头部」时跑：改正文一行不该被那篇缺头连坐
-            pr, long_one = _lint_header(p, root, p.read_text(encoding="utf-8", errors="ignore"))
+            pr, long_one = _lint_header(p, root, snapshot[rel])
             problems.extend(pr)
             long_n += 1 if long_one else 0
         elif rel not in _ROOT_ENTRY_MD and p.parent != docs:
             continue
-        problems.extend(_lint_refs(p, root, idx, dup, only_lines=only))
+        problems.extend(_lint_refs(p, root, idx, dup, only_lines=only, text=snapshot[rel]))
     if long_n:
         infos.append(f"{long_n} 篇头部「摘要」超 160 字（建议压短；超 240 字已拦）")
     # ⑧ Markdown 相对链接（只判本次改动新增行；新文件全判；_archive/ 不算）
-    for rel in sorted(rels):
+    for rel in rels:
         p = root / rel
-        if not p.is_file():
-            continue
-        rp = p.relative_to(root).as_posix()
+        rp = rel
         if p.suffix.lower() not in (".md", ".markdown") and rp != "llms.txt":
             continue
         if rp.startswith("docs/_archive/"):
             continue
         if not (rp in _ROOT_ENTRY_ALL or rp.startswith("docs/") or rp.startswith(".agents/skills/")):
             continue
-        only_ln = None if rel in newf else _added_linenos(root, rel, olds.get(rel))
-        problems.extend(_md_link_problems(root, p, only_ln))
+        problems.extend(_md_link_problems(root, p, added[rel], text=snapshot[rel]))
     return problems, infos
 
 

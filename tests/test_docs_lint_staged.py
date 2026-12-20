@@ -119,6 +119,42 @@ class StagedOnly(unittest.TestCase):
         pr2, _ = self._staged()
         self.assertTrue(any("相对链接失效" in x and "405-new.md" in x for x in pr2), pr2)
 
+    def test_renamed_document_checks_index_content_not_worktree(self):
+        old = "docs/001-ok.md"
+        new = "docs/007-moved.md"
+        prefix = HEAD_OK + ("\n原有正文。\n" * 30)
+        (self.tmp / old).write_text(prefix, encoding="utf-8")
+        _git(self.tmp, "add", old)
+        _git(self.tmp, "commit", "-qm", "long source for rename detection", env=self.env)
+        _git(self.tmp, "mv", old, new)
+        idx = "docs/_archive/INDEX.md"
+        (self.tmp / idx).write_text("| 文件 |\n| --- |\n| 007-moved.md |\n",
+                                    encoding="utf-8")
+        _git(self.tmp, "add", idx)
+        good = "\n见 [正常](../docs/_archive/INDEX.md)。\n"
+        bad = "\n见 [损坏](404-worktree-mismatch.md)。\n"
+        for staged, unstaged, should_block in ((bad, good, True), (good, bad, False)):
+            with self.subTest(should_block=should_block):
+                moved = self.tmp / new
+                moved.write_text(prefix + staged, encoding="utf-8")
+                _git(self.tmp, "add", new)
+                moved.write_text(prefix + unstaged, encoding="utf-8")
+                self.assertEqual(docs_lint._staged_path_map(self.tmp).get(new), old)
+                problems, _ = self._staged()
+                self.assertEqual(any("404-worktree-mismatch.md" in x for x in problems),
+                                 should_block, problems)
+
+    def test_staged_document_deleted_only_in_worktree_is_still_checked(self):
+        rel = "docs/002-bad.md"
+        p = self.tmp / rel
+        p.write_text(BAD + "\n见 [坏链接](404-staged-only.md)。\n", encoding="utf-8")
+        _git(self.tmp, "add", rel)
+        p.unlink()
+        self.assertIn(rel, docs_lint._staged_md(self.tmp))
+        problems, _ = self._staged()
+        self.assertTrue(any("相对链接失效" in x and "404-staged-only.md" in x
+                            for x in problems), problems)
+
     def test_renamed_doc_must_be_reindexed(self):
         # 改名只判新增行，但新路径必须在 INDEX 里出现（否则原索引行变成旧名）。
         (self.tmp / "docs" / "006-stock.md").write_text(
