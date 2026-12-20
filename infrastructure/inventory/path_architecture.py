@@ -179,10 +179,10 @@ def _resolve_module(dotted_name, dotted, packages, stems):
     return cands[0] if len(cands) == 1 else None
 
 
-def _collect_imports(tree, rel, dotted, packages, stems, self_id):
+def _collect_imports(nodes, rel, dotted, packages, stems, self_id):
     out = []
     pkg_parts = rel.split("/")[:-1]
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 target = _resolve_module(alias.name, dotted, packages, stems)
@@ -221,9 +221,9 @@ def _collect_imports(tree, rel, dotted, packages, stems, self_id):
                                                 key=lambda kv: (kv[0][1], kv[0][0], kv[0][2]))]
 
 
-def _collect_path_apis(tree):
+def _collect_path_apis(nodes):
     apis, mods = [], set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in PATH_SOURCE_MODULES:
             mods.add(node.module)
             for alias in node.names:
@@ -258,14 +258,14 @@ def _is_environ_expr(node) -> bool:
     return False
 
 
-def _collect_env_vars(tree):
+def _collect_env_vars(nodes):
     found = []
 
     def add(name, line):
         if name and (name.startswith("RIGCHECK_") or name in ROOT_ENV_VARS):
             found.append({"name": name, "line": line, "root_contract": name in ROOT_ENV_VARS})
 
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             fn = node.func
             if fn.attr in ("get", "pop", "setdefault") and _is_environ_expr(fn.value):
@@ -286,9 +286,9 @@ def _collect_env_vars(tree):
     return out
 
 
-def _docstring_nodes(tree):
+def _docstring_nodes(nodes):
     out = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             body = getattr(node, "body", [])
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
@@ -297,9 +297,9 @@ def _docstring_nodes(tree):
     return out
 
 
-def _parent_map(tree):
+def _parent_map(nodes):
     out = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         for child in ast.iter_child_nodes(node):
             out[child] = node
     return out
@@ -384,10 +384,10 @@ def _const_strs(nodes):
     return out
 
 
-def _join_like_nodes(tree, parents):
+def _join_like_nodes(nodes, parents):
     """把原始路径拼接归到最外层节点，避免同一表达式被拆成多条。"""
     out = []
-    for node in ast.walk(tree):
+    for node in nodes:
         parent = parents.get(node)
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
             if isinstance(parent, ast.BinOp) and isinstance(parent.op, type(node.op)):
@@ -435,7 +435,7 @@ def _expr_file_level(node, levels):
     return None
 
 
-def _collect_manual_root_derivations(tree, rel: str, src: str):
+def _collect_manual_root_derivations(tree, nodes, parents, rel: str, src: str):
     """找出业务语义里手工从 __file__ / 脚本目录向上推工具仓根或主仓根的站点。
 
     允许纯 sys.path 引导（bootstrap-only）；只拦模块级根变量被业务读取、或在运行语句里
@@ -444,7 +444,6 @@ def _collect_manual_root_derivations(tree, rel: str, src: str):
     depth = len(Path(rel).with_suffix("").parts)
     if depth < 2:
         return []
-    parents = _parent_map(tree)
 
     def enclosing_stmt(node):
         cur = node
@@ -490,7 +489,7 @@ def _collect_manual_root_derivations(tree, rel: str, src: str):
     # 1) 模块级根变量被业务语句读取（传递经过另一个模块级根赋值也算）
     edges = defaultdict(set)
     direct = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
             continue
         if node.id not in root_vars:
@@ -530,7 +529,7 @@ def _collect_manual_root_derivations(tree, rel: str, src: str):
             })
 
     # 2) 运行语句里直接内联 __file__ 根推导（不在模块级根变量赋值里）
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, (ast.Call, ast.Attribute, ast.Subscript)):
             continue
         lv = _expr_file_level(node, levels)
@@ -555,13 +554,12 @@ def _collect_manual_root_derivations(tree, rel: str, src: str):
     return semantic
 
 
-def _collect_path_syntax(tree, roots):
-    parents = _parent_map(tree)
-    docs = _docstring_nodes(tree)
+def _collect_path_syntax(nodes, parents, roots):
+    docs = _docstring_nodes(nodes)
     literals, joins = [], []  # type: list[dict], list[dict]
 
     # 1) 布局路径字面量（跳过 docstring / help 文本 / f-string 片段）
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
             continue
         if node in docs:
@@ -577,7 +575,7 @@ def _collect_path_syntax(tree, roots):
                              "markers": _markers(value)})
 
     # 2) 原始路径拼接：/、+、os.path.join/joinpath、Path(...)、f-string
-    for node in _join_like_nodes(tree, parents):
+    for node in _join_like_nodes(nodes, parents):
         if _inside_regex_call(node, parents):
             continue
         line = getattr(node, "lineno", 0)
@@ -713,11 +711,14 @@ def build_map(here=HERE, roots=None) -> dict:
         except (SyntaxError, ValueError) as exc:
             parse_errors.append({"file": mod_id, "error": str(exc)})
             continue
-        imports = _collect_imports(tree, rel, dotted, packages, stems, mod_id)
-        path_mods, path_apis = _collect_path_apis(tree)
-        env_vars = _collect_env_vars(tree)
-        literals, joins = _collect_path_syntax(tree, snap)
-        root_derivations = _collect_manual_root_derivations(tree, rel, src)
+        # Each rule keeps its own filter, but shares the module's BFS order and ancestry.
+        nodes = tuple(ast.walk(tree))
+        parents = _parent_map(nodes)
+        imports = _collect_imports(nodes, rel, dotted, packages, stems, mod_id)
+        path_mods, path_apis = _collect_path_apis(nodes)
+        env_vars = _collect_env_vars(nodes)
+        literals, joins = _collect_path_syntax(nodes, parents, snap)
+        root_derivations = _collect_manual_root_derivations(tree, nodes, parents, rel, src)
         modules[mod_id] = {
             "family": _family(rel),
             "imports": imports,
@@ -1058,6 +1059,16 @@ def _load_or_build_map(root: Path, map_path=None) -> dict:
     return build_map(root)
 
 
+def _report_incomplete_scan(mp: dict) -> bool:
+    errors = mp.get("parse_errors") or []
+    if not errors:
+        return False
+    first = errors[0]
+    print(f"path architecture: incomplete scan ({len(errors)} parse errors): "
+          f"{first['file']}: {first['error']}", file=_sys.stderr)
+    return True
+
+
 def _default_reports_arch(root: Path) -> Path:
     snap = _snapshot(root)
     return snap.reports_root / "architecture"
@@ -1132,6 +1143,8 @@ def main(argv=None) -> int:
 
     if a.cmd == "check":
         mp = _load_or_build_map(root, a.map_in)
+        if _report_incomplete_scan(mp):
+            return 2
         aud = audit_map(mp)
         base = _load_baseline(a.baseline)
         res = check_audit(aud, base)
@@ -1149,6 +1162,8 @@ def main(argv=None) -> int:
             print("refuse: refreshing the default baseline requires --force")
             return 2
         mp = _load_or_build_map(root, a.map_in)
+        if _report_incomplete_scan(mp):
+            return 2
         aud = audit_map(mp)
         data = write_baseline(a.out, aud)
         print(f"path baseline: {data['total']} frozen entries -> {a.out}")

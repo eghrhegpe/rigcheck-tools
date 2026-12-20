@@ -154,6 +154,40 @@ def test_cli_roundtrip():
     return True
 
 
+def test_incomplete_path_scan_refuses_check_and_baseline():
+    """解析不到的文件既不能算合格，也不能从基线悄悄消失。"""
+    import contextlib
+    import io
+
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        base = root / "baseline.json"
+        saved_map = root / "map.json"
+        root_args = ["--root", str(root)]
+        assert pa.main(["baseline", *root_args, "--out", str(base)]) == 0
+        original = base.read_bytes()
+        # 同一条新路径先是正常违规；原句不变，再加一个导致该模块无法解析的语句。
+        demo = "extra = root / 'reports' / 'new_file.json'\n"
+        write(root, "fixtures/excluded.py", "broken = (\n")
+        assert pa.main(["check", *root_args, "--baseline", str(base), "--quiet"]) == 0
+        write(root, "suspect.py", demo)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert pa.main(["check", *root_args, "--baseline", str(base)]) == 1
+        write(root, "suspect.py", demo + "broken = (\n")
+        assert pa.main(["map", *root_args, "--out", str(saved_map)]) == 0
+        errors = json.loads(saved_map.read_text(encoding="utf-8"))["parse_errors"]
+        assert [err["file"] for err in errors] == ["_rigcheck/suspect.py"]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            for map_input in ([], ["--map", str(saved_map)]):
+                assert pa.main(["check", *root_args, *map_input, "--baseline",
+                                str(base), "--quiet"]) == 2
+                assert pa.main(["baseline", *root_args, *map_input, "--out", str(base)]) == 2
+        assert "suspect.py" in err.getvalue()
+        assert base.read_bytes() == original
+    return True
+
+
 def test_unregistered_scripts_scanned():
     """registry 未收编的盘上脚本仍须进入路径体检，跳过目录仍排除。"""
     with tempfile.TemporaryDirectory() as d:
@@ -229,7 +263,9 @@ def test_repo_root_not_derived_from_tool_parent():
 def test_repo_baseline_clean():
     """真身对照基线：新增路径债务会让测试直接红（不只靠手工跑 check）。"""
     assert pa.DEFAULT_BASELINE.is_file(), "missing path architecture baseline"
-    aud = pa.audit_map(pa.build_map(pa.HERE))
+    mp = pa.build_map(pa.HERE)
+    assert not mp["parse_errors"], mp["parse_errors"][:5]
+    aud = pa.audit_map(mp)
     base = json.loads(pa.DEFAULT_BASELINE.read_text(encoding="utf-8"))
     res = pa.check_audit(aud, base)
     assert res["ok"], res["violations"][:5]
@@ -254,6 +290,7 @@ def main():
         ("prose_and_regex_not_flagged", test_prose_and_regex_not_flagged),
         ("baseline_incremental_gate", test_baseline_incremental_gate),
         ("cli_roundtrip", test_cli_roundtrip),
+        ("incomplete_path_scan", test_incomplete_path_scan_refuses_check_and_baseline),
         ("unregistered_scripts_scanned", test_unregistered_scripts_scanned),
         ("manual_root_derivation_flagged", test_manual_root_derivation_flagged),
         ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),
