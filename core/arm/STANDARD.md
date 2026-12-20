@@ -32,7 +32,7 @@
 - 流程编排/一次性探针/运维辅助：`diagnostics/experiment/arm_lab.py`（诊断层编排）、
   `diagnostics/probes/measure_arm.py`（资产专用探针）、`scripts/arm_profile.py`、
   `scripts/arm_profile_obj.py`（`architecture.json` → `auxiliary.scripts` 已声明
-  「手臂轮廓」）均留在原位。
+  「手臂轮廓」）均留在原位；`pose/pose_arm_sweep.py` 的进程调用/拼图也留原位，只抽解析口径。
 - bpy 采集/驱动壳：`tools/rig/rig_arm_torso_probe.py`、
   `tools/rig/rig_armpit_constraint_probe.py` 留在 `tools/rig`，只把纯判据抽进 `core/arm/`。
 
@@ -47,7 +47,7 @@
 | `tools/rig/arm_mirror_fix.py` | 留原位（tools/rig） | `mirror_rules.py` | 臂骨名单、DEF-*.R 筛选、YZ 镜像坐标/roll |
 | `tools/rig/rig_armpit_constraint_probe.py` | 留原位（tools/rig） | `armpit_rules.py` | 袖骨常量、袖底候选、袖面判定、overlap 对去重（合并两处重复实现） |
 | `tools/rig/rig_arm_build.py` | 留原位（tools/rig） | 无 | 已停用 legacy（默认 exit 4），待删/待定 |
-| `pose/pose_arm_sweep.py` | 留原位（pose） | 无（待抽） | 参数扫掠+拼图编排，纯函数露出后再抽 |
+| `pose/pose_arm_sweep.py` | 留原位（pose） | `sweep_rules.py` | `--extra` 解析、rig_parts2 读数抽取、基线拉伸行匹配（进程/拼图留脚本） |
 | `diagnostics/experiment/arm_lab.py` | 留原位（diagnostics） | 无 | 批量编排 + 报告，不属共享库 |
 | `diagnostics/probes/measure_arm.py` | 留原位（diagnostics） | 无 | 「小春」资产专用一次性探针 |
 | `scripts/arm_profile.py` | 留原位（auxiliary） | 无 | Blender 渲染手动描点壳 |
@@ -76,8 +76,8 @@
     导入卫生）、`test_core_shared_round9`（`parts.arm` 导入别名）、`test_part_merge` /
     `test_part_roles`（zone 归属）、`argv_scanners_golden`（`arm_mirror_fix._args`）
     等间接覆盖 → 行为口径零保护。
-  - 拆后：8 个 `tests/test_arm_*.py`（`weight_core` / `profile_core` / `torso_rules` /
-    `pose_rules` / `mirror_rules` / `armpit_rules` / `parts` / `standard`），共 50 项检查。
+  - 拆后：9 个 `tests/test_arm_*.py`（`weight_core` / `profile_core` / `torso_rules` /
+    `pose_rules` / `mirror_rules` / `armpit_rules` / `sweep_rules` / `parts` / `standard`），共 56 项检查。
 - 运行：`for f in tests/test_arm_*.py; do python3 "$f" || break; done`。
 
 ## 5. 拆除流程（后续继续拆时照此执行）

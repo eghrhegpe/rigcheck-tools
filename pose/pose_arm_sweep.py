@@ -25,11 +25,11 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json, run_capture  # noqa: E402
 from core.blender_path import blender_argv  # noqa: E402
+from core.arm import sweep_rules as SR  # noqa: E402  （输出解析纯函数：core/arm/sweep_rules.py）
 
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,7 +38,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import registry  # noqa: E402  （rig_parts2 已进 rig/，按名字解析，别拼 HERE）
 BLENDER = os.environ.get("RIGCHECK_BLENDER", "blender")
-NUM = r"([-\d.]+)"
 
 
 def run_one(asset, param, val, pose, outdir, shw, crop, extra):
@@ -48,20 +47,7 @@ def run_one(asset, param, val, pose, outdir, shw, crop, extra):
     outdir.mkdir(parents=True, exist_ok=True)
     cmd = blender_argv(BLENDER, str(registry.find_script(HERE, "rig_parts2.py")), asset, str(outdir / "s.glb"), "--render", str(outdir), exit_code="1")
     p = run_capture(cmd, env=env, timeout=1800)
-    txt = p.stdout + p.stderr
-    rec = {"value": float(val), "ok": "LEAK_TOTAL 0" in txt, "raw": {}}
-    for line in txt.splitlines():
-        if line.startswith(("DISP ", "STRETCH ", "THICK ", "SEAM ")):
-            rec["raw"][line.split()[0] + "_" + line.split()[1]] = line
-    m = re.search(r"STRETCH\s+\S+\s+max=" + NUM, txt)
-    if m:
-        rec["stretch_global"] = float(m.group(1))
-    m = re.search(r"arm n=\d+ max=" + NUM, txt)
-    if m:
-        rec["stretch_arm"] = float(m.group(1))
-    m = re.search(r"PREP\s+arm\s+verts=(\d+)", txt)
-    rec["verts"] = int(m.group(1)) if m else None
-    return rec
+    return {"value": float(val), **SR.parse_run_output(p.stdout + p.stderr)}
 
 
 def baseline_stretch(asset, pose, shw, crop, extra):
@@ -74,20 +60,7 @@ def baseline_stretch(asset, pose, shw, crop, extra):
     base_dir = Path(os.path.join(tempfile.gettempdir(), "arm_sweep", "_base"))
     base_dir.mkdir(parents=True, exist_ok=True)
     p = run_capture(blender_argv(BLENDER, str(registry.find_script(HERE, "rig_parts2.py")), asset, str(base_dir / "b.glb"), "--render", str(base_dir), exit_code="1"), env=env, timeout=1800)
-    txt = p.stdout + p.stderr
-    arm_max = gmax = None
-    for ln in txt.splitlines():
-        if not ln.startswith("STRETCH "):
-            continue
-        parts = ln.split()
-        tag = parts[1]
-        if not tag.startswith(pose):
-            continue
-        mg = re.search(r"max=" + NUM, ln)
-        ma = re.search(r"arm n=\d+ max=" + NUM, ln)
-        gmax = float(mg.group(1)) if mg else gmax
-        arm_max = float(ma.group(1)) if ma else arm_max
-    return arm_max, gmax
+    return SR.parse_baseline_stretch(p.stdout + p.stderr, pose)
 
 
 def montage(rows, pose, title, out_png):
@@ -138,10 +111,7 @@ def main():
     ap.add_argument("--force", action="store_true", help="无视前置判据")
     a = ap.parse_args()
 
-    extra = {}
-    for kv in filter(None, a.extra.split(",")):
-        k, v = kv.split("=", 1)
-        extra[k.strip()] = v.strip()
+    extra = SR.parse_extra(a.extra)
 
     root = Path(a.out)
     if a.param in ("ARMPITN", "LOOPN", "SPAN") and not a.force:
