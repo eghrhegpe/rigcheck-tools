@@ -134,6 +134,43 @@ def t_legal_stack_reuse():
 
 
 # ------------------------------------------- 样本 (e) 非法重叠（非全等正面积交叠）
+def t_unique_coverage_does_not_double_count_legal_stack():
+    a = [(0.1, 0.2), (0.9, 0.2), (0.1, 0.7)]
+    for faces, analytical in (([a], 0.2), ([a, a], 0.4)):
+        V, VT, F, FT = _mesh(faces)
+        if len(faces) == 2:
+            V[3:, 2] = 1
+        baseline = GT.gate_tier(V, VT, F, FT, res=1024)
+        assert 'coverage_diagnostic' not in baseline, baseline
+        assert np.isclose(baseline['raw']['coverage_analytical'], analytical), baseline
+        if len(faces) == 2:
+            assert GT.has_category(baseline, 'legal_reuse'), baseline
+
+        measured = GT.gate_tier(V, VT, F, FT, res=1024, coverage_grid=128)
+        diagnostic = measured.pop('coverage_diagnostic')
+        assert measured == baseline, (measured, baseline)
+        assert diagnostic['grid'] == 128, diagnostic
+        assert diagnostic['sampling'] == 'cell_center', diagnostic
+        assert diagnostic['clipped_to_unit_square'] is True, diagnostic
+        assert abs(diagnostic['unique_raster'] - 0.2) <= 1 / 128, diagnostic
+        if len(faces) == 1:
+            single_raster = diagnostic['unique_raster']
+        else:
+            assert diagnostic['unique_raster'] == single_raster, diagnostic
+    print('OK unique_coverage_does_not_double_count_legal_stack')
+
+
+def t_unique_coverage_only_reports_on_valid_l0():
+    args = _mesh([[(0.1, 0.1), (0.4, 0.1), (0.1, 0.4)]])
+    args[1][0, 0] = np.nan
+    baseline = GT.gate_tier(*args)
+    opt_in = GT.gate_tier(*args, coverage_grid=128)
+    assert baseline['verdict']['tiers']['L0'] == 'FAIL', baseline
+    assert 'coverage_diagnostic' not in opt_in, opt_in
+    assert opt_in == baseline, (opt_in, baseline)
+    print('OK unique_coverage_only_reports_on_valid_l0')
+
+
 def t_equal_area_and_centroid_are_not_proof_of_stacked_reuse():
     # A and B have the same centroid and area; B is A rotated 180°.
     # The central intersection is 0.12 / 0.18 = 2/3 of either triangle.
@@ -297,6 +334,8 @@ def t_return_contract():
 
 
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
+         t_unique_coverage_does_not_double_count_legal_stack,
+         t_unique_coverage_only_reports_on_valid_l0,
          t_equal_area_and_centroid_are_not_proof_of_stacked_reuse,
          t_nearly_coincident_stack_remains_a_reuse_candidate,
          t_unexpected_overlap, t_l0_nonfinite_uv, t_l0_missing_corner,

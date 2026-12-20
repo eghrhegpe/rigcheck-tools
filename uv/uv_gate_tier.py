@@ -12,7 +12,7 @@
   L1 映射合法性（硬闸门）：local_fold 局部翻折、degenerate 零面积、unexpected_overlap
       非预期正面积重叠；whole_island_mirror 整岛镜像与 legal_reuse 合法堆叠单列归类，
       不作为硬非法（映射本身可采样/可烘焙，纹理朝向或复用关系需下游知悉）。
-  L2 生产可用性（分级 PASS/WARN/FAIL）：畸变 p95/p99、解析有效覆盖率、纹素密度 p5、
+  L2 生产可用性（分级 PASS/WARN/FAIL）：畸变 p95/p99、逐面 UV 面积和（旧覆盖口径）、纹素密度 p5、
       缺陷面积占比、越界画布。
   L3 编辑友好性（只读数，不设闸）：岛数、微岛率、缝长、部位完整性；200 岛保留为
       高质量目标（与旧 uv_verdict 闸门口径一致），不在本层判死。
@@ -26,10 +26,13 @@
     "thresholds": {实际取用的阈值与来源}
   }
 
+可选 coverage_diagnostic：画布去重格心占用估计，不参与判词。旧
+raw.coverage_analytical 仍表示逐面 UV 面积之和，包含重叠层及画布外面积。
+
 L0 失败时 verdict.not_evaluated_tiers 列明未执行的层；对应 tiers 值仅为兼容占位。
 
 用法：
-  python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--json out.json]
+  python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--coverage-grid 512] [--json out.json]
   退出码：0 PASS / 1 FAIL / 2 WARN。函数入口 gate_tier(V, VT, F, FT)。
 """
 import os as _os
@@ -50,6 +53,7 @@ from uv import uv_semantic_core as CORE  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 SCHEMA = "uv_gate_tier/v1"
+MAX_COVERAGE_GRID = 2048
 
 # 缺陷类别登记（与 defects[].category 一一对应；severity: hard=阻断 / warn=提示 / info=读数）
 CATEGORIES = {
@@ -387,7 +391,7 @@ def _l2_checks(V, VT, F, FT, groups, agg, res, rules, params):
         return float(np.percentile(x[good], p))
 
     dist_p50, dist_p95, dist_p99 = _pct(dist, 50), _pct(dist, 95), _pct(dist, 99)
-    coverage = float(a2.sum())  # 画布单位面积 1×1
+    coverage = float(a2.sum())  # 旧口径：逐面面积之和，并非画布并集
     rho = np.sqrt(a2[good] * res * res / np.maximum(a3[good], 1e-30))
     med = float(np.median(rho)) if len(rho) else 0.0
     density_p5 = float(np.percentile(rho / med, 5)) if med > 0 and len(rho) else None
@@ -556,12 +560,23 @@ def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
                              bad_charts_rate_pct=float(bad_charts_rate_pct)))
 
 
-def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
+def _validated_coverage_grid(value):
+    if (isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer))
+            or not 1 <= value <= MAX_COVERAGE_GRID):
+        raise ValueError("coverage_grid must be an integer in [1, %d]" % MAX_COVERAGE_GRID)
+    return int(value)
+
+
+def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=None):
     """四层闸门主入口。输入 0-based 数组（与 uv_semantic_core.load_obj 同形）。
 
     whitelist_reuse: 可选 set[(face_a, face_b)]，显式登记为复用的面对（证据最强，
-    优先级高于形状候选）。返回结构见模块 docstring。
+    优先级高于形状候选）。
+    coverage_grid: 可选格栅边长（1–2048，不等于贴图边长 res）；只补充测量证据，
+    分辨率不足时可能漏掉细岛。不修改阈值、判词或退出状态。
     """
+    if coverage_grid is not None:
+        coverage_grid = _validated_coverage_grid(coverage_grid)
     rules, params = _thresholds()
     V, VT = _coords(V, 3), _coords(VT, 2)
     F = np.asarray(F, dtype=object) if F is not None else np.empty((0,), dtype=object)
@@ -610,13 +625,22 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
                "reasons": reasons["L0"] + reasons["L1"] + reasons["L2"]}
     if tiers["L0"] == "FAIL":
         verdict["not_evaluated_tiers"] = ["L1", "L2", "L3"]
-    return {
+    result = {
         "schema": SCHEMA,
         "raw": raw,
         "defects": defects,
         "verdict": verdict,
         "thresholds": {"rules": rules, "params": params, "provisional": True},
     }
+    if coverage_grid is not None and tiers["L0"] == "PASS":
+        from uv.uv_raster_coverage import unique_coverage
+        result["coverage_diagnostic"] = {
+            "unique_raster": unique_coverage(VT, F, FT, coverage_grid),
+            "grid": coverage_grid,
+            "sampling": "cell_center",
+            "clipped_to_unit_square": True,
+        }
+    return result
 
 
 def gate_tier_obj(path, res=2048, **kw):
@@ -639,10 +663,17 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="UV 四层分级闸门（L0 数据 / L1 映射 / L2 可用性 / L3 编辑友好）")
     ap.add_argument("obj")
     ap.add_argument("--res", type=int, default=2048, help="图集边长（只影响密度/px 读数）")
+    ap.add_argument("--coverage-grid", type=int, metavar="N",
+                    help="附加 N×N 格心占用估计（1–%d，不参与判词）" % MAX_COVERAGE_GRID)
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
     ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
                     help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")
     a = ap.parse_args(argv)
+    if a.coverage_grid is not None:
+        try:
+            _validated_coverage_grid(a.coverage_grid)
+        except ValueError as exc:
+            ap.error(str(exc))
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
@@ -655,7 +686,7 @@ def main(argv=None):
             write_json(a.json, r, ensure_ascii=False, indent=1)
             print("UVSOURCE json=%s" % a.json)
         return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
-    r = gate_tier_obj(a.obj, res=a.res)
+    r = gate_tier_obj(a.obj, res=a.res, coverage_grid=a.coverage_grid)
     v = r["verdict"]
     shown = v["tiers"] | dict.fromkeys(v.get("not_evaluated_tiers", ()), "NOT_RUN")
     print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (
@@ -663,6 +694,10 @@ def main(argv=None):
         shown["L2"], shown["L3"]))
     for s in v["reasons"]:
         print("  - " + s)
+    diag = r.get("coverage_diagnostic")
+    if diag is not None:
+        print("  画布占用估计 %.2f%%（%d×%d 格心；不参与判词）" % (
+            100 * diag["unique_raster"], diag["grid"], diag["grid"]))
     if a.json:
         write_json(a.json, r, ensure_ascii=False, indent=1)
         print("UVGATE json=%s" % a.json)

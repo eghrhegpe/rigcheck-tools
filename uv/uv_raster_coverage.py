@@ -16,12 +16,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import json  # noqa: E402
 import numpy as np  # noqa: E402
 
-from uv_semantic_core import load_obj  # noqa: E402
+from uv.uv_semantic_core import load_obj  # noqa: E402
 
 
-def raster_coverage(path, G=1024):
-    V, VT, F, FT = load_obj(path)
-    counts = np.zeros((G, G), np.uint16)
+def _triangle_masks(VT, F, FT, G):
     for f, ft in zip(F, FT):
         f = [int(x) for x in f]
         ft = [int(x) for x in ft]
@@ -31,15 +29,15 @@ def raster_coverage(path, G=1024):
             miny, maxy = uv[:, 1].min(), uv[:, 1].max()
             if maxx < 0 or minx > 1 or maxy < 0 or miny > 1:
                 continue
-            x0 = max(0, int(np.floor(minx * G)))
-            x1 = min(G - 1, int(np.ceil(maxx * G)))
-            y0 = max(0, int(np.floor(miny * G)))
-            y1 = min(G - 1, int(np.ceil(maxy * G)))
+            x0 = int(np.floor(max(0., minx) * G))
+            x1 = min(G - 1, int(np.ceil(min(1., maxx) * G)))
+            y0 = int(np.floor(max(0., miny) * G))
+            y1 = min(G - 1, int(np.ceil(min(1., maxy) * G)))
             if x1 < x0 or y1 < y0:
                 continue
             xs = (np.arange(x0, x1 + 1) + 0.5) / G
             ys = (np.arange(y0, y1 + 1) + 0.5) / G
-            XX, YY = np.meshgrid(xs, ys)
+            XX, YY = xs[None, :], ys[:, None]
             ax, ay = uv[0]
             bx, by = uv[1]
             cx, cy = uv[2]
@@ -50,7 +48,22 @@ def raster_coverage(path, G=1024):
             l2 = ((cy - ay) * (XX - cx) + (ax - cx) * (YY - cy)) / d
             l3 = 1 - l1 - l2
             m = (l1 >= -1e-9) & (l2 >= -1e-9) & (l3 >= -1e-9)
-            counts[y0:y1 + 1, x0:x1 + 1][m] += 1
+            yield (slice(y0, y1 + 1), slice(x0, x1 + 1)), m
+
+
+def unique_coverage(VT, F, FT, G):
+    """Unit-square coverage fraction, with each covered cell counted only once."""
+    covered = np.zeros((G, G), dtype=bool)
+    for region, mask in _triangle_masks(VT, F, FT, G):
+        covered[region] |= mask
+    return float(covered.mean())
+
+
+def raster_coverage(path, G=1024):
+    _, VT, F, FT = load_obj(path)
+    counts = np.zeros((G, G), np.uint16)
+    for region, mask in _triangle_masks(VT, F, FT, G):
+        counts[region][mask] += 1
     covered = counts > 0
     cov = covered.mean()
     ov = (counts > 1) & covered

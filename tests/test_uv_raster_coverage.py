@@ -54,9 +54,19 @@ def t_overlapping_duplicate_counts_stack():
     assert r["max_stack"] >= 2, r
 
 
+def t_unique_array_coverage_clips_and_deduplicates():
+    # Two quads: [-.25,.5] and [.25,.75], both height .5. Their
+    # canvas-clipped union is [0,.75] × [0,.5], not the sum (.625).
+    vt = [(-.25, 0), (.5, 0), (.5, .5), (-.25, .5),
+          (.25, 0), (.75, 0), (.75, .5), (.25, .5)]
+    corners = [[0, 1, 2, 3], [4, 5, 6, 7], [4, 5, 6, 7]]
+    assert rc.unique_coverage(vt, corners, corners, G=64) == .375
+
+
 def main():
     fns = (t_full_uv_square_is_fully_covered, t_half_uv_square_covered_half,
-           t_overlapping_duplicate_counts_stack)
+           t_overlapping_duplicate_counts_stack,
+           t_unique_array_coverage_clips_and_deduplicates)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)
