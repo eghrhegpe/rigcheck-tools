@@ -552,6 +552,8 @@ def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
     warn_limit=WARN 上界（超过 warn_limit 为 FAIL）。三个 rate 均为「计数 / 总面数 × 100」，
     未知原始计数时可用 source_gate_from_counts 直接换算。
     """
+    if isinstance(stage_group, str):
+        stage_group = stage_group.strip()
     raw_flag = 1.0 if stage_group == "原始/混元生成源" else 0.0
     vals = {"source_raw_stage_block": raw_flag,
             "source_flip_rate": float(flipped_rate_pct),

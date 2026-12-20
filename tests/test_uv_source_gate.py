@@ -31,6 +31,8 @@ def t_direct():
 def t_raw_stage_blocked_even_with_clean_metrics():
     r = _g(stage_group="原始/混元生成源", flipped_rate_pct=0.0)
     assert r["verdict"] == "BLOCK", r
+    padded = _g(stage_group=" 原始/混元生成源\t ", flipped_rate_pct=0.0)
+    assert padded == r, padded
 
 
 def t_repair_on_moderate_flip_and_cross():
