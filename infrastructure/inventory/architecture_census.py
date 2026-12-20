@@ -227,11 +227,12 @@ def build_map(root: Path) -> dict:
 
     test_files = sorted(p.relative_to(root).as_posix()
                         for p in (root / "tests").glob("test_*.py"))
-    test_stems = {Path(t).stem: t for t in test_files}
     baselines = _baseline_files(root)
     standards = _standard_docs(root)
     rules = _global_rules()
     wiring = _wiring_corpus(root)
+    wiring_idents = {wrel: set(re.findall(r"[A-Za-z_]\w*", wtext))
+                     for wrel, wtext in wiring.items()}
     src_cache = {}
     test_corpus = {}
     test_imports = {}
@@ -239,6 +240,11 @@ def build_map(root: Path) -> dict:
     import_re = re.compile(r"(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))")
     path_re = re.compile(r"[A-Za-z0-9_][\w./-]*/")
     test_quoted = {}
+    name_token_tests = defaultdict(set)
+    import_token_tests = defaultdict(set)
+    path_prefix_tests = defaultdict(set)
+    quoted_to_tests = defaultdict(set)
+    ident_to_tests = defaultdict(set)
     for t in test_files:
         try:
             body = (root / t).read_text(encoding="utf-8", errors="replace")
@@ -250,10 +256,27 @@ def build_map(root: Path) -> dict:
         for m in import_re.finditer(body):
             mod = m.group(1) or m.group(2) or ""
             for tok in re.findall(r"[\w.]+", mod):
-                toks.add(tok)
-                toks.add(tok.split(".")[0])
+                parts = tok.split(".")
+                for i in range(1, len(parts) + 1):
+                    toks.add(".".join(parts[:i]))
         test_imports[t] = toks
-        test_paths[t] = set(path_re.findall(body))
+        for tok in toks:
+            import_token_tests[tok].add(t)
+        for tok in test_quoted[t]:
+            quoted_to_tests[tok].add(t)
+        for ident in set(re.findall(r"[A-Za-z_]\w*", body)):
+            ident_to_tests[ident].add(t)
+        for pp in path_re.findall(body):
+            pp = pp.rstrip("/")
+            parts = pp.split("/")
+            for i in range(1, len(parts) + 1):
+                path_prefix_tests["/".join(parts[:i]) + "/"].add(t)
+        stem_tail = Path(t).stem.lower()
+        if stem_tail.startswith("test_"):
+            stem_tail = stem_tail[5:]
+        for part in re.split(r"_+", stem_tail):
+            if len(part) >= 2:
+                name_token_tests[part].add(t)
 
     def src(rel: str) -> str:
         if rel not in src_cache:
@@ -269,39 +292,26 @@ def build_map(root: Path) -> dict:
         kind, layer = meta[name]
         token = name.split("/")[-1]
         rel_token = name.replace("/", "_")
-        tests, test_srcs = [], []
+        matched_tests = set()
         group_dots = set()
         group_stems = {Path(f).stem for f in files}
+        group_basenames = {Path(f).name for f in files}
         if name != "(root)":
             group_dots.add(name.replace("/", "."))
             if "/" not in name and kind == "family":
                 group_dots.add(name)
-        for stem, tpath in test_stems.items():
-            if _test_match(stem, name, rel_token):
-                tests.append(tpath)
-                test_srcs.append(stem)
-        # 源码导入补充：只认真正 import 到该组包/模块的测试，不用普通单词命中
-        path_prefix = name + "/" if "/" in name else None
-        group_basenames = {Path(f).name for f in files}
-        for stem, tpath in test_stems.items():
-            if tpath in tests:
-                continue
-            hit = bool(path_prefix and any(p.startswith(path_prefix)
-                                           for p in test_paths.get(tpath, ())))
-            if not hit and group_basenames & test_quoted.get(tpath, set()):
-                hit = True
-            if not hit:
-                toks = test_imports.get(tpath, set())
-                for tok in toks:
-                    if any(tok == gd or tok.startswith(gd + ".") for gd in group_dots):
-                        hit = True
-                        break
-                    if tok.split(".")[0] in group_stems:
-                        hit = True
-                        break
-            if hit:
-                tests.append(tpath)
-        tests = sorted(set(tests))
+            matched_tests |= name_token_tests.get(token.lower(), set())
+            matched_tests |= name_token_tests.get(rel_token.lower(), set())
+        # 源码导入/路径/引号文件名：只认真正指向该组包或模块的测试
+        for gd in group_dots:
+            matched_tests |= import_token_tests.get(gd, set())
+        for gs in group_stems:
+            matched_tests |= import_token_tests.get(gs, set())
+        if "/" in name:
+            matched_tests |= path_prefix_tests.get(name + "/", set())
+        for bn in group_basenames:
+            matched_tests |= quoted_to_tests.get(bn, set())
+        tests = sorted(matched_tests)
 
         gates = []
         for f in _rule_scripts(files):
@@ -309,12 +319,11 @@ def build_map(root: Path) -> dict:
             wired = []
             stem = Path(f).stem
             for wrel, wtext in wiring.items():
-                if re.search(rf"\b{re.escape(stem)}\b", wtext) or f in wtext:
+                if stem in wiring_idents.get(wrel, ()) or f in wtext:
                     wired.append(wrel)
-            for trel, ttext in test_corpus.items():
-                if re.search(rf"\b{re.escape(stem)}\b", ttext):
-                    wired.append(trel)
-                    break
+            hit_tests = sorted(ident_to_tests.get(stem, ()))
+            if hit_tests:
+                wired.append(hit_tests[0])
             gates.append({
                 "path": f,
                 "entry": _entry_kind(body),
