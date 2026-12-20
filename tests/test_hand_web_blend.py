@@ -23,6 +23,15 @@ def t_palm():
 
 def t_other():
     assert hw.classify_edge(None, None) == "other"
+
+
+def t_parse_options_defaults_and_overrides():
+    assert hw._parse_options({}) == {"side": "R", "part": "", "rounds": 6,
+                                     "curl": None, "save": "", "json": None}
+    o = hw._parse_options({"side": "L", "part": "arm_L", "rounds": "2",
+                           "curl": "10,10,10", "save": "x.blend", "json": "r.json"})
+    assert o == {"side": "L", "part": "arm_L", "rounds": 2,
+                 "curl": "10,10,10", "save": "x.blend", "json": "r.json"}
 from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

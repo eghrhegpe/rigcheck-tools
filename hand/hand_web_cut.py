@@ -10,7 +10,6 @@
 
 `--fill` 尝试用 holes_fill 补切口（切口环常不闭合，多数情况补不上，属已知限制）。
 """
-import json
 import os
 import sys
 
@@ -20,6 +19,13 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from core import limits as LIM
 from proc_io import write_json  # noqa: E402
+from hand.hand_chain_common import (  # noqa: E402
+    mesh_chains,
+    edge_lengths,
+    edge_ratios,
+    edge_kind_stats,
+)
+from hand.hand_web_common import load_side_context  # noqa: E402
 
 try:
     import bpy
@@ -35,46 +41,21 @@ def is_web_face(labels):
     return len(seen) >= 2
 
 
-def main(argv=None):
-    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
-    ensure_utf8_stdio()
-    o = parse_kv_argv(argv)
-    from core import finger_weight_rules as wc
-    from core import mesh_guard as mg
-    import hand_pose as hp
-    import hand_web_blend as hwb
+def _parse_options(o):
+    return {
+        "side": str(o.get("side", "R")),
+        "part": str(o.get("part", "")),
+        "fill": bool(o.get("fill")),
+        "curl": o.get("curl"),
+        "save": str(o.get("save", "")),
+        "json": o.get("json"),
+    }
 
-    side = str(o.get("side", "R"))
-    part = str(o.get("part", ""))
-    if not part:
-        from core import hand_finger_count as fc
-        part = fc.pick_part("DEF-hand." + side, "arm_" + side)
-    m = bpy.data.objects.get(part)
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"
-                and ("DEF-hand." + side) in x.data.bones), None)
-    if m is None or arm is None:
-        print("WEB_CUT SKIP 缺件或缺手骨")
-        return 2
-    gname = {m.vertex_groups[b.name].index: b.name for b in arm.data.bones
-             if b.name in m.vertex_groups and wc.is_finger(b.name, side)}
-    if not gname:
-        print("WEB_CUT SKIP 没有指骨权重")
-        return 2
 
-    V0 = hp.rest_co(m)
-    chains = []
-    for v in m.data.vertices:
-        best, bw = None, 0.0
-        for g in v.groups:
-            if g.group in gname and g.weight > bw:
-                best, bw = gname[g.group], g.weight
-        chains.append(best.split(".")[0] if bw > 0.05 else None)
-
-    E0 = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges], int)
-    L0 = np.linalg.norm(V0[E0[:, 0]] - V0[E0[:, 1]], axis=1)
-    faces_before = len(m.data.polygons)
-
+def _cut_web_faces(m, chains, fill):
     import bmesh
+
+    faces_before = len(m.data.polygons)
     bm = bmesh.new()
     bm.from_mesh(m.data)
     bm.verts.ensure_lookup_table()
@@ -87,7 +68,7 @@ def main(argv=None):
             kill.append(f)
     n_kill = len(kill)
     bmesh.ops.delete(bm, geom=kill, context="FACES_ONLY")
-    if o.get("fill"):
+    if fill:
         try:
             bmesh.ops.holes_fill(bm, edges=bm.edges, sides=8)
         except RuntimeError:
@@ -95,14 +76,12 @@ def main(argv=None):
     bm.to_mesh(m.data)
     bm.free()
     m.data.update()
-    res = {"part": part, "faces_before": faces_before, "faces_killed": n_kill,
-           "faces_after": len(m.data.polygons), "side": side}
+    return faces_before, n_kill
 
-    # 量屈曲（切完拓扑变了，静止参照同步换成新坐标）
-    V1 = hp.rest_co(m)
-    E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges], int)
-    segs = hp.parse_curl(o.get("curl"))
+
+def _curled_coords(arm, m, hp, wc, side, segs):
     from mathutils import Matrix
+
     for b in arm.pose.bones:
         b.rotation_mode = "QUATERNION"
         b.matrix_basis = Matrix.Identity(4)
@@ -116,38 +95,69 @@ def main(argv=None):
     me = m.evaluated_get(dg).to_mesh()
     P = np.array([m.matrix_world @ v.co for v in me.vertices], float)
     m.evaluated_get(dg).to_mesh_clear()
-    L1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
-    r = np.maximum(L1 / np.maximum(L0[:len(L1)], 1e-9),
-                   L0[:len(L1)] / np.maximum(L1, 1e-9))
+    return P
+
+
+def _measure_after(V1, P, E, L0, chains, mg):
+    L1 = edge_lengths(P, E)
+    r = edge_ratios(L0[:len(L1)], L1)
     # 口径与 hand_pose/mesh_guard 对齐：只算动过的边。全边（含几千条静止边）会把 p95 压低
     # （本件实测 1.10 vs 1.25），和历史的 1.09 是同一个坑。
     mv = mg.moved_indices(V1, P)
     ro = np.array([r[k] for k, (a, b) in enumerate(E) if int(a) in mv or int(b) in mv]) \
         if len(mv) else r
-    ch = {i: chains[i] for i in range(len(chains))}
-    out = {}
-    for kind in ("same", "web", "palm"):
-        t = np.array([r[k] for k, (a, b) in enumerate(E)
-                      if hwb.classify_edge(ch.get(int(a)), ch.get(int(b))) == kind])
-        if len(t):
-            out[kind] = {"n": int(len(t)), "p95": round(float(np.percentile(t, 95)), 2),
-                         "max": round(float(t.max()), 2)}
+    out = edge_kind_stats(r, E, chains)
     out.pop("web", None)                       # 切完理论应为空
     out["all_p95"] = round(float(np.percentile(ro, 95)), 2)
     out["self_int"] = int(mg.near_nonadjacent(P, E, mv, 0.002))
+    return out
+
+
+def _save_outputs(res, save_path, json_path):
+    if save_path:
+        res["saved"] = os.path.abspath(save_path)
+        bpy.ops.wm.save_as_mainfile(filepath=res["saved"])
+    if json_path:
+        write_json(json_path, res, indent=1)
+
+
+def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
+    ensure_utf8_stdio()
+    o = parse_kv_argv(argv)
+    opts = _parse_options(o)
+    from core import finger_weight_rules as wc
+    from core import mesh_guard as mg
+    import hand_pose as hp
+
+    side = opts["side"]
+    ctx, err = load_side_context(side, opts["part"])
+    if err:
+        print("WEB_CUT SKIP " + err)
+        return 2
+    part, m, arm, gname = ctx["part"], ctx["m"], ctx["arm"], ctx["gname"]
+
+    V0 = hp.rest_co(m)
+    chains = mesh_chains(m, gname)
+    E0 = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges], int)
+    L0 = edge_lengths(V0, E0)
+    faces_before, n_kill = _cut_web_faces(m, chains, opts["fill"])
+    res = {"part": part, "faces_before": faces_before, "faces_killed": n_kill,
+           "faces_after": len(m.data.polygons), "side": side}
+
+    # 量屈曲（切完拓扑变了，静止参照同步换成新坐标）
+    V1 = hp.rest_co(m)
+    E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges], int)
+    segs = hp.parse_curl(opts["curl"])
+    P = _curled_coords(arm, m, hp, wc, side, segs)
+    out = _measure_after(V1, P, E, L0, chains, mg)
     out["curl"] = segs
     out["verdict"] = "FAIL" if LIM.over("hand_web_cut", "web_p95", out["all_p95"]) else "PASS"
     res.update(out)
     print("WEB_CUT 切面 %d（%d→%d）｜curl %s｜同指 p95 %s｜全 p95 %s｜自交 %d｜%s" % (
         n_kill, faces_before, len(m.data.polygons), ",".join(str(x) for x in segs),
         (out.get("same") or {}).get("p95", "-"), out["all_p95"], out["self_int"], out["verdict"]))
-    sp = str(o.get("save", ""))
-    if sp:
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(sp))
-        res["saved"] = os.path.abspath(sp)
-    jp = o.get("json")
-    if jp:
-        write_json(jp, res, indent=1)
+    _save_outputs(res, opts["save"], opts["json"])
     return 0 if out["verdict"] == "PASS" else 1
 
 

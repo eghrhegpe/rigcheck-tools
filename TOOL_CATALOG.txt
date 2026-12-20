@@ -211,6 +211,7 @@ hair/hair_weld.py
 hair/hair_weld_diag.py
 hair/hair_wind_test.py
 hand/hand_accept.py
+hand/hand_chain_common.py
 hand/hand_closeup.py
 hand/hand_dead_probe.py
 hand/hand_finger_bones.py
@@ -226,6 +227,7 @@ hand/hand_stub_del.py
 hand/hand_stub_mound.py
 hand/hand_views.py
 hand/hand_web_blend.py
+hand/hand_web_common.py
 hand/hand_web_cut.py
 head/head_align_apply.py
 head/head_align_report.py

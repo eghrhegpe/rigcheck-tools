@@ -48,6 +48,39 @@ def t_has_finger_bones_per_side():
     assert ha.has_finger_bones(arm, "R") is False
 
 
+def t_parse_options_and_whole_body():
+    o = ha._parse_options({})
+    assert o["sides"] == ["L", "R"] and o["merge"] == 0.018
+    assert o["judge_segs"] == (".02", ".03") and o["region_mm"] == 35.0
+    assert ha._parse_options({"side": "R", "judge-segs": ".03"})["sides"] == ["R"]
+    assert ha._is_whole_body("", "body") is True
+    assert ha._is_whole_body("", "arm_R") is False
+    assert ha._is_whole_body("arm_R", "body") is False
+
+
+def t_finger_rows_contract():
+    c = {"digits": 5, "tip_candidates": 7, "web": {"max_ratio": 0.5}}
+    rows = ha._finger_rows(c, 5, 0.018, 0.85)
+    assert [r["row"] for r in rows] == ["finger_count", "web"]
+    assert all(r["state"] == "PASS" for r in rows)
+    bad = ha._finger_rows({"digits": 4, "tip_candidates": 4,
+                           "web": {"max_ratio": 0.9}}, 5, 0.018, 0.85)
+    assert [r["state"] for r in bad] == ["FAIL", "FAIL"]
+
+
+def t_cross_coverage_pose_rows_contract():
+    assert [r["state"] for r in ha._cross_coverage_rows({}, 20, (".02",), 35.0)] == ["SKIP", "SKIP"]
+    wj = {"n_cross": 0, "pairs": [], "coverage": {"DEF-f1.02.L": {"region": 30, "cover": 0.9}}}
+    rows = ha._cross_coverage_rows(wj, 20, (".02",), 35.0)
+    assert [r["state"] for r in rows] == ["PASS", "PASS"]
+    assert rows[1]["val"] == 0.9
+    assert ha._pose_rows({}, 1.3, "20,20,20")[0]["state"] == "SKIP"
+    assert ha._pose_rows({"p95": 1.1, "self_int": 0}, 1.3, "20,20,20")[0]["state"] == "PASS"
+    assert ha._pose_rows({"p95": 1.1, "self_int": 2}, 1.3, "20,20,20")[0]["state"] == "WARN"
+    assert ha._pose_rows({"p95": 1.4, "self_int": 0}, 1.3, "20,20,20")[0]["state"] == "FAIL"
+    assert len(ha._skip_side_block()["rows"]) == len(ha.ROWS)
+
+
 from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

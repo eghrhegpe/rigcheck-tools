@@ -13,18 +13,17 @@
 - 覆盖只算指区（`--region-mm 35`）：不加半径上限会把掌面/袖面家族权重 <0.2 的点算进去。
 - 动作档只有存在 .01/.02/.03 指骨时才判；否则 SKIP（不是 FAIL）。
 """
+import os
+import sys
 import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
-import json
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core import limits as LIM
-import os
-import sys
 from proc_io import write_json  # noqa: E402
 
 try:
@@ -65,104 +64,137 @@ def has_finger_bones(arm, side):
     return any(".01." + side in b.name for b in arm.data.bones)
 
 
-def main(argv=None):
-    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
-    ensure_utf8_stdio()
-    o = parse_kv_argv(argv)
+def _parse_options(o):
+    sides = [str(o.get("side", "both"))]
+    if sides[0] == "both":
+        sides = ["L", "R"]
+    return {
+        "sides": sides,
+        "merge": float(o.get("merge", 0.018)),
+        "merge_mode": str(o.get("merge-mode", "dist")),
+        "region_mm": float(o.get("region-mm", 35.0)),
+        "web_max": float(o.get("web-max", 0.85)),
+        "p95_max": float(o.get("p95-max", 1.30)),
+        "curl": str(o.get("curl", "20,20,20")),
+        "expect": int(o.get("expect", 5)),
+        "min_region": int(o.get("min-region", 20)),
+        "judge_segs": tuple(x.strip() for x in str(o.get("judge-segs", ".02,.03")).split(",") if x.strip()),
+        "part": str(o.get("part", "")),
+    }
+
+
+def _is_whole_body(part_arg, picked):
+    return not str(part_arg).startswith("arm_") and not str(picked).startswith("arm_")
+
+
+def _finger_rows(c, expect, merge, web_max):
+    bad_count = c["digits"] != expect
+    w = c["web"]
+    return [
+        {"row": "finger_count", "state": "FAIL" if bad_count else "PASS",
+         "val": c["digits"], "expect": expect,
+         "cand": c["tip_candidates"],
+         "why": "候选凸起 %d / 去重后 %d 指（merge %.1fmm）" % (
+             c["tip_candidates"], c["digits"], merge * 1000)},
+        {"row": "web", "state": "FAIL" if w["max_ratio"] > web_max else "PASS",
+         "val": w["max_ratio"], "max": web_max,
+         "why": "最大蹼比（指尖间距/对侧弦长）"},
+    ]
+
+
+def _cross_coverage_rows(wj, min_region, judge_segs, region_mm):
+    if not wj:
+        return [{"row": "cross", "state": "SKIP", "why": "没有指骨权重"},
+                {"row": "coverage", "state": "SKIP", "why": "没有指骨权重"}]
+    nc = int(wj.get("n_cross", 0))
+    cmin, nreg = min_cover(wj.get("coverage", {}), min_region, judge_segs)
+    return [
+        {"row": "cross", "state": "FAIL" if nc else "PASS",
+         "val": nc, "pairs": wj.get("pairs", []),
+         "why": "测地最近骨≠主导骨且差 >3mm 的顶点数"},
+        {"row": "coverage", "state": "FAIL" if LIM.over("hand_accept", "coverage_min", cmin) else "PASS",
+         "val": round(cmin, 3), "n_regions": int(nreg), "min": 0.75,
+         "why": "指区(≤%.0fmm)内主导骨归本链的比例（只算 %s 且 ≥%d 点）" % (
+             region_mm, "/".join(judge_segs), min_region)},
+    ]
+
+
+def _pose_rows(pj, p95_max, curl):
+    if not pj:
+        return [{"row": "pose", "state": "SKIP", "why": "动作试跑没出读数"}]
+    p_ok = pj.get("p95", 99) <= p95_max
+    si = int(pj.get("self_int", 0))
+    return [{"row": "pose",
+             "state": "PASS" if (p_ok and si == 0) else ("WARN" if p_ok else "FAIL"),
+             "val": pj.get("p95"), "max": pj.get("max"),
+             "self_int": pj.get("self_int"), "limit": p95_max,
+             "leak_mm": pj.get("out_tube_mm"),
+             "why": "curl %s 逐边比值 p95 / 自交（1.30 判尺）" % curl}]
+
+
+def _skip_side_block():
+    return {"rows": [{"row": r, "state": "SKIP", "why": "无手骨"} for r in ROWS],
+            "verdict": "SKIP"}
+
+
+def _run_side(side, opts):
     from core import hand_finger_count as fc
     from core import weight_cross as wc
     import hand_pose as hp
 
-    sides = [str(o.get("side", "both"))]
-    if sides[0] == "both":
-        sides = ["L", "R"]
-    merge = float(o.get("merge", 0.018))
-    merge_mode = str(o.get("merge-mode", "dist"))
-    region_mm = float(o.get("region-mm", 35.0))
-    web_max = float(o.get("web-max", 0.85))
-    p95_max = float(o.get("p95-max", 1.30))
-    curl = str(o.get("curl", "20,20,20"))
-    expect = int(o.get("expect", 5))
-    min_region = int(o.get("min-region", 20))
-    judge_segs = tuple(x.strip() for x in str(o.get("judge-segs", ".02,.03")).split(",") if x.strip())
-    res = {"sides": {}, "merge": merge, "region_mm": region_mm, "curl": curl}
+    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"
+                and ("DEF-hand." + side) in x.data.bones), None)
+    if arm is None:
+        return _skip_side_block()
+    block = {"rows": []}
+
+    # 整身件（上游未拆臂的 _mesh）按侧过滤手骨组，否则两只手会被合成一只来数
+    picked = fc.pick_part("DEF-hand." + side, "arm_" + side)
+    whole_body = _is_whole_body(opts["part"], picked)
+    c = fc.count_side(side, merge=opts["merge"], strict_side=whole_body,
+                      merge_mode=opts["merge_mode"])
+    block["part"] = c["part"]
+    block["rows"].extend(_finger_rows(c, opts["expect"], opts["merge"], opts["web_max"]))
+
     tmpdir = tempfile.gettempdir()
+    jp = os.path.join(tmpdir, "hacc_wc_%s.json" % side)
+    if whole_body:                     # 整身件未拆臂：串指/覆盖口径不成立，别白跑 Dijkstra
+        block["rows"].append({"row": "cross", "state": "SKIP", "why": "整身件未拆臂，串指口径不适用"})
+        block["rows"].append({"row": "coverage", "state": "SKIP", "why": "整身件未拆臂，覆盖口径不适用"})
+    rc = 2 if whole_body else wc.main(["--", "--side", side, "--region-mm", str(opts["region_mm"]), "--json", jp])
+    wj = {}
+    if rc in (0, 1) and os.path.exists(jp):
+        wj = read_json(jp)
+    if not whole_body:
+        block["rows"].extend(_cross_coverage_rows(wj, opts["min_region"], opts["judge_segs"],
+                                                  opts["region_mm"]))
 
-    for side in sides:
-        arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"
-                    and ("DEF-hand." + side) in x.data.bones), None)
-        if arm is None:
-            res["sides"][side] = {"rows": [{"row": r, "state": "SKIP", "why": "无手骨"}
-                                          for r in ROWS], "verdict": "SKIP"}
-            continue
-        block = {"rows": []}
+    if not has_finger_bones(arm, side):
+        block["rows"].append({"row": "pose", "state": "SKIP", "why": "无 .01/.02/.03 指骨，测不了动作"})
+    else:
+        jp = os.path.join(tmpdir, "hacc_hp_%s.json" % side)
+        hp.main(["--", "--side", side, "--curl", opts["curl"], "--json", jp])
+        pj = {}
+        if os.path.exists(jp):
+            pj = read_json(jp)
+        block["rows"].extend(_pose_rows(pj, opts["p95_max"], opts["curl"]))
+    block["verdict"] = overall(block["rows"])
+    return block
 
-        # 整身件（上游未拆臂的 _mesh）按侧过滤手骨组，否则两只手会被合成一只来数
-        whole_body = not str(o.get("part", "")).startswith("arm_") and \
-            not str(fc.pick_part("DEF-hand." + side, "arm_" + side)).startswith("arm_")
-        c = fc.count_side(side, merge=merge, strict_side=whole_body, merge_mode=merge_mode)
-        block["part"] = c["part"]
-        bad_count = c["digits"] != expect
-        block["rows"].append({"row": "finger_count", "state": "FAIL" if bad_count else "PASS",
-                              "val": c["digits"], "expect": expect,
-                              "cand": c["tip_candidates"],
-                              "why": "候选凸起 %d / 去重后 %d 指（merge %.1fmm）" % (
-                                  c["tip_candidates"], c["digits"], merge * 1000)})
-        w = c["web"]
-        block["rows"].append({"row": "web", "state": "FAIL" if w["max_ratio"] > web_max else "PASS",
-                              "val": w["max_ratio"], "max": web_max,
-                              "why": "最大蹼比（指尖间距/对侧弦长）"})
 
-        jp = os.path.join(tmpdir, "hacc_wc_%s.json" % side)
-        if whole_body:                     # 整身件未拆臂：串指/覆盖口径不成立，别白跑 Dijkstra
-            block["rows"].append({"row": "cross", "state": "SKIP", "why": "整身件未拆臂，串指口径不适用"})
-            block["rows"].append({"row": "coverage", "state": "SKIP", "why": "整身件未拆臂，覆盖口径不适用"})
-        rc = 2 if whole_body else wc.main(["--", "--side", side, "--region-mm", str(region_mm), "--json", jp])
-        wj = {}
-        if rc in (0, 1) and os.path.exists(jp):
-            wj = read_json(jp)
-        if not wj:
-            block["rows"].append({"row": "cross", "state": "SKIP", "why": "没有指骨权重"})
-            block["rows"].append({"row": "coverage", "state": "SKIP", "why": "没有指骨权重"})
-        else:
-            nc = int(wj.get("n_cross", 0))
-            block["rows"].append({"row": "cross", "state": "FAIL" if nc else "PASS",
-                                  "val": nc, "pairs": wj.get("pairs", []),
-                                  "why": "测地最近骨≠主导骨且差 >3mm 的顶点数"})
-            cmin, nreg = min_cover(wj.get("coverage", {}), min_region, judge_segs)
-            block["rows"].append({"row": "coverage", "state": "FAIL" if LIM.over("hand_accept", "coverage_min", cmin) else "PASS",
-                                  "val": round(cmin, 3), "n_regions": int(nreg), "min": 0.75,
-                                  "why": "指区(≤%.0fmm)内主导骨归本链的比例（只算 %s 且 ≥%d 点）" % (
-                                      region_mm, "/".join(judge_segs), min_region)})
+def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
+    ensure_utf8_stdio()
+    o = parse_kv_argv(argv)
+    opts = _parse_options(o)
+    res = {"sides": {}, "merge": opts["merge"], "region_mm": opts["region_mm"], "curl": opts["curl"]}
 
-        if not has_finger_bones(arm, side):
-            block["rows"].append({"row": "pose", "state": "SKIP", "why": "无 .01/.02/.03 指骨，测不了动作"})
-        else:
-            jp = os.path.join(tmpdir, "hacc_hp_%s.json" % side)
-            hp.main(["--", "--side", side, "--curl", curl, "--json", jp])
-            pj = {}
-            if os.path.exists(jp):
-                pj = read_json(jp)
-            if not pj:
-                block["rows"].append({"row": "pose", "state": "SKIP", "why": "动作试跑没出读数"})
-            else:
-                p_ok = pj.get("p95", 99) <= p95_max
-                si = int(pj.get("self_int", 0))
-                block["rows"].append({"row": "pose",
-                                      "state": "PASS" if (p_ok and si == 0) else
-                                               ("WARN" if p_ok else "FAIL"),
-                                      "val": pj.get("p95"), "max": pj.get("max"),
-                                      "self_int": pj.get("self_int"), "limit": p95_max,
-                                      "leak_mm": pj.get("out_tube_mm"),
-                                      "why": "curl %s 逐边比值 p95 / 自交（1.30 判尺）" % curl})
-        block["verdict"] = overall(block["rows"])
-        res["sides"][side] = block
+    for side in opts["sides"]:
+        res["sides"][side] = _run_side(side, opts)
 
     res["verdict"] = overall([r for b in res["sides"].values() for r in b.get("rows", [])])
     for side, b in res["sides"].items():
-        cells = []
-        for r in b["rows"]:
-            cells.append("%s=%s" % (r["row"], r["state"]))
+        cells = ["%s=%s" % (r["row"], r["state"]) for r in b["rows"]]
         print("HAND_ACCEPT %s %s｜%s" % (side, b.get("part", "-"), " ".join(cells)))
     print("HAND_ACCEPT 总判 %s" % res["verdict"])
     jp2 = o.get("json")

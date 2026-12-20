@@ -88,7 +88,8 @@ def main():
         jp = os.path.join(out, "out.json")
         rc = hb.main(["--side", "R", "--merge", "0.010", "--json", jp])
         assert rc is None, rc
-        data = json.load(open(jp, encoding="utf-8"))
+        with open(jp, encoding="utf-8") as f:
+            data = json.load(f)
         assert data["side"] == "R"
         assert len(data["tubes"]) >= 3, data
         assert len(data["bones"]) == 3 * len(data["tubes"]), data
