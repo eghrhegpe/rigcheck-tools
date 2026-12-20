@@ -48,7 +48,7 @@ import math  # noqa: E402
 from typing import NamedTuple  # noqa: E402
 import numpy as np  # noqa: E402
 
-from infrastructure.registry import limits as LIM  # noqa: E402
+from core import limits as LIM  # noqa: E402
 from uv import uv_injectivity as INJ  # noqa: E402
 from uv import uv_semantic_check as SC  # noqa: E402
 from uv import uv_semantic_core as CORE  # noqa: E402

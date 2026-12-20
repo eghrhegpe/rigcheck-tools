@@ -17,7 +17,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json, run_capture  # noqa: E402
-from infrastructure.registry.blender_path import blender_argv  # noqa: E402
+from core.blender_path import blender_argv  # noqa: E402
 import riglib
 
 import argparse
@@ -30,7 +30,7 @@ import numpy as np
 import yaml
 from PIL import Image
 from rigcheck_util import ensure_utf8_stdio
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 from paths_hash import REPO_ROOT, dist_path, reports_root, repo_rel  # noqa: E402  仓库根/成品区/报告根唯一事实源
 
 HERE = Path(__file__).resolve().parent

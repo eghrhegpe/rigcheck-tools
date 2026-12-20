@@ -26,7 +26,7 @@ from paths import volume_root  # noqa: E402
 from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 sys.path.insert(0, str(volume_root(VOLUME_BINDING, root=REPO_ROOT) / "千恋万花-常陆茉子" / "制服" / ".work"))  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效
 from rig.rig_names import resolver
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 GLB, OUT = argv[0], argv[1]

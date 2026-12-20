@@ -28,7 +28,7 @@ import sys
 import traceback
 
 import bpy
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 from mathutils import Vector
 
 HERE_ARGS = _argv()

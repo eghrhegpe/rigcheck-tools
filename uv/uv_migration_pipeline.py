@@ -28,7 +28,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.mesh_io import ObjUVIndexError  # noqa: E402
 from uv import uv_gate_tier as _gt  # noqa: E402
 from uv import uv_transfer_surface as _ts  # noqa: E402
-from infrastructure.registry import limits as _LIM  # noqa: E402
+from core import limits as _LIM  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 

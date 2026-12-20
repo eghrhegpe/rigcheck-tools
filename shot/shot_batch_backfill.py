@@ -33,7 +33,7 @@ from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 ensure_utf8_stdio()
 
-from infrastructure.registry.blender_path import try_find, blender_argv  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
+from core.blender_path import try_find, blender_argv  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
 
 SHOTS_DIR = reports_root()
 ROOT_DEFAULT = HERE.parent  # 主仓根；平级布局（资源区在 ../rigcheck-assets）由 --root 指定

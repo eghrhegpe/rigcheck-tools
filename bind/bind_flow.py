@@ -36,7 +36,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
-from infrastructure.registry.blender_path import blender_argv  # noqa: E402
+from core.blender_path import blender_argv  # noqa: E402
 import bind_audit  # noqa: E402
 from bind import bind_flow_support as fs  # noqa: E402  （阶段生命周期纯逻辑：陈旧报告/版本化产物/rc 聚合）
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现

@@ -26,7 +26,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from infrastructure.registry.blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
+from core.blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 
 import json
 import os
@@ -34,7 +34,7 @@ import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 from proc_io import run_capture, write_json  # noqa: E402
 from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
 

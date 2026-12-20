@@ -23,7 +23,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json, run_capture  # noqa: E402
-from infrastructure.registry.blender_path import blender_argv  # noqa: E402
+from core.blender_path import blender_argv  # noqa: E402
 
 import argparse
 import json

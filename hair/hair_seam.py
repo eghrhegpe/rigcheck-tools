@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Blender 可执行文件走唯一实现（blender_path，R9-F4）：硬编码安装位换机器就崩，
 # 而这里是"外层普通 python 编排、内层 blender -P 本文件"的双模脚本，路径错了只在真跑时炸。
 sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path，import 兄弟模块前必须显式加
-from infrastructure.registry.blender_path import require as _require, blender_argv  # noqa: E402
+from core.blender_path import require as _require, blender_argv  # noqa: E402
 
 
 def _blender():

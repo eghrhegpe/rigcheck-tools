@@ -510,7 +510,7 @@ def chain_joints(co, H, z0, n):
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 
 
 def weight_nearest(ob, arm, H, max_infl=4, hard=False):

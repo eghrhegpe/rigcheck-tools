@@ -80,7 +80,7 @@ print("[smart_metarig] head_tip ok: gap=%.1f mm" % (_gap * 1000))
 import addon_utils
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 addon_utils.enable("rigify", default_set=True, persistent=True)
 bpy.ops.object.armature_human_metarig_add()
 meta = bpy.context.active_object

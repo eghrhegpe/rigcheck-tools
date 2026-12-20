@@ -35,7 +35,7 @@ from core.deform_rollup import rollup_deformation  # 拆分不变 global/part �
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 from core.rig import dominants  # noqa: E402
 from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
-from infrastructure.registry import limits as LIM
+from core import limits as LIM
 
 LEGACY_SKIRT_PARTS = {4, 7}
 TORSO = {"DEF-spine", "DEF-chest", "DEF-hips", "DEF-pelvis", "DEF-neck"}

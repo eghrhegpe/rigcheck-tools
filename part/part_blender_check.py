@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
-from infrastructure.registry.blender_path import blender_argv  # noqa: E402
+from core.blender_path import blender_argv  # noqa: E402
 from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
@@ -236,7 +236,7 @@ print("RENDER_DONE")
 
 
 def blender_exe():
-    from infrastructure.registry.blender_path import try_find
+    from core.blender_path import try_find
     exe = try_find()
     if not exe:
         raise RuntimeError("找不到 Blender：设 RIGCHECK_BLENDER 或用 blender_path.try_find 能探到的安装位")
