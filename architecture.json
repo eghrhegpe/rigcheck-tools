@@ -46,5 +46,23 @@
         "binding"
       ]
     }
+  },
+  "imports": {
+    "description": "依赖方向契约，唯一执行点是 tests/test_dep_direction.py。rules 的 key 是源包组，allow 是该组允许 import 的组/顶层包名。组口径：core=core/；domain=其余所有顶层包（目录含 __init__.py，不含 layers 的键与 core）；其它组名即 layers 的键。同包内 import 恒允许；未列出的组（tools/diagnostics/workflows）不受限；根级 .py 装配脚本不在本契约内。",
+    "rules": {
+      "core": {
+        "allow": []
+      },
+      "infrastructure": {
+        "allow": [
+          "core"
+        ]
+      },
+      "domain": {
+        "allow": [
+          "core"
+        ]
+      }
+    }
   }
 }
