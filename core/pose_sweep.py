@@ -136,20 +136,66 @@ def _pose_base_only(arm):
     _flush()
 
 
-def _refine_points(rows, xs, zs, n, top_k, mode, limits, spike_limits):
+def _refine_points(rows, xs, zs, n, top_k, mode, limits, spike_limits, ablate=None):
     mode = str(mode or "v1").lower()
     if mode in ("v1", "legacy", "adaptive"):
         return _cs.refine_plan(rows, xs, zs, top_k=top_k, max_points=n)
     if mode in ("risk", "v2"):
-        return _cs.refine_plan_risk(rows, xs, zs, top_k=top_k, max_points=n,
-                                    limits=limits, spike_limits=spike_limits)
+        ab = {str(x).strip().lower() for x in (ablate or []) if str(x).strip()}
+        return _cs.refine_plan_risk(
+            rows, xs, zs, top_k=top_k, max_points=n, limits=limits,
+            spike_limits=spike_limits, fair_budget=("fair" not in ab),
+            use_spike=("spike" not in ab), use_gradient=("gradient" not in ab),
+            use_explore=("explore" not in ab))
     if mode == "uniform":
         return _cs.uniform_refine_plan(rows, xs, zs, max_points=n)
+    if mode == "sobol":
+        return _cs.sobol_refine_plan(rows, xs, zs, max_points=n)
+    if mode == "direct":
+        return _cs.direct_next_points(rows, xs, zs, count=n, limits=limits,
+                                      spike_limits=spike_limits)
     raise ValueError("unknown refine_mode: %s" % mode)
+
+def _refine_measure_loop(arm, rows, measure, bones, xs, zs, refine, refine_top,
+                         refine_mode, limits, spike_limits, ablate, prof):
+    """执行补点测量（含 DIRECT 顺序迭代），返回 (refined_n, poses_added)。"""
+    if int(refine or 0) <= 0:
+        return 0, 0
+    poses_added = 0
+    refined_n = 0
+    mode_l = str(refine_mode or "v1").lower()
+    if mode_l == "direct":
+        used = set()
+        for _ in range(int(refine)):
+            tplan = time.perf_counter()
+            nxt = _refine_points(rows, xs, zs, 1, refine_top, refine_mode,
+                                 limits, spike_limits, ablate)
+            prof["plan_s"] += time.perf_counter() - tplan
+            if not nxt:
+                break
+            bone, ax, az = nxt[0]
+            key = (bone, round(float(ax), 6), round(float(az), 6))
+            if key in used or bone not in arm.pose.bones:
+                break
+            used.add(key)
+            rows.extend(measure(bone, ax, az))
+            poses_added += 1
+            refined_n += 1
+        return refined_n, poses_added
+    tplan = time.perf_counter()
+    plan = _refine_points(rows, xs, zs, int(refine), refine_top, refine_mode,
+                          limits, spike_limits, ablate)
+    prof["plan_s"] += time.perf_counter() - tplan
+    for bone, ax, az in plan:
+        if bone not in arm.pose.bones:
+            continue
+        rows.extend(measure(bone, ax, az))
+        poses_added += 1
+    return len(plan), poses_added
 
 
 def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_top=3,
-          refine_mode="v1", limits=None, spike_limits=None, stats=None):
+          refine_mode="v1", limits=None, spike_limits=None, stats=None, ablate=None):
     t0 = time.perf_counter()
     _clear(arm)
     if BASE:
@@ -189,11 +235,19 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
         E0 = E1 = np.zeros(0, dtype=np.int64)
         base_all = np.zeros(0)
         mid_all = np.zeros((0, 3))
+    prof = {"setup_s": time.perf_counter() - t0, "pose_s": 0.0, "extract_s": 0.0,
+            "measure_s": 0.0, "plan_s": 0.0}
 
     def _measure(bone, ax, az):
+        tp = time.perf_counter()
         if not _pose2(arm, bone, ax, az):
+            prof["pose_s"] += time.perf_counter() - tp
             return []
+        te = time.perf_counter()
+        prof["pose_s"] += te - tp
         cur = {o.name: _co(o) for o in meshes}
+        tm = time.perf_counter()
+        prof["extract_s"] += tm - te
         if not part_items:
             return []
         cat = np.concatenate([cur[n] for n in edge_order])
@@ -216,6 +270,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
                         "n": int(len(r)),
                         "spike_rate": round(float(sp) / max(len(r), 1), 5),
                         "at": [round(float(v), 3) for v in mid]})
+        prof["measure_s"] += time.perf_counter() - tm
         return out
 
     rows = []
@@ -230,19 +285,20 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
                     continue
                 rows.extend(_measure(bone, ax, az))
                 poses_n += 1
-    refined_n = 0
-    if int(refine or 0) > 0:
-        plan = _refine_points(rows, xs, zs, int(refine), refine_top, refine_mode,
-                              limits, spike_limits)
-        for bone, ax, az in plan:
-            if bone not in arm.pose.bones:
-                continue
-            rows.extend(_measure(bone, ax, az))
-            poses_n += 1
-        refined_n = len(plan)
+    refined_n, added = _refine_measure_loop(
+        arm, rows, _measure, bones, xs, zs, refine, refine_top, refine_mode,
+        limits, spike_limits, ablate, prof)
+    poses_n += added
     if stats is not None:
+        prof["total_s"] = round(time.perf_counter() - t0, 3)
+        for k, v in prof.items():
+            stats[k] = round(v, 4) if isinstance(v, float) else v
         stats["refined_points"] = refined_n
         stats["poses_scanned"] = poses_n
+        stats["eval_count"] = poses_n
+        stats["unique_poses"] = len({(r["bone"], round(float(r["x"]), 6), round(float(r["z"]), 6))
+                                     for r in rows})
+        stats["duplicate_eval_count"] = max(0, poses_n - stats["unique_poses"])
         stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
     _clear(arm)
     return rows
@@ -250,7 +306,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
 
 def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=None,
                 refine=0, refine_top=3, refine_mode="v1", limits=None, spike_limits=None,
-                stats=None):
+                stats=None, ablate=None):
     """并集口径扫：同一格内把同类件的边**合成一套读数**，不分件取百分位。
 
     与 `sweep` 的唯一差别是账本：`sweep` 逐件出 p99.9 再按件取最坏（闸门旧口径），
@@ -269,11 +325,19 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
     edges = _edges(meshes)
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
     keep = {n: mm.keep_mask(b) for n, b in base.items()}
+    prof = {"setup_s": time.perf_counter() - t0, "pose_s": 0.0, "extract_s": 0.0,
+            "measure_s": 0.0, "plan_s": 0.0}
 
     def _measure_union(bone, ax, az):
+        tp = time.perf_counter()
         if not _pose2(arm, bone, ax, az):
+            prof["pose_s"] += time.perf_counter() - tp
             return []
+        te = time.perf_counter()
+        prof["pose_s"] += te - tp
         cur = {o.name: _co(o) for o in meshes}
+        tm = time.perf_counter()
+        prof["extract_s"] += tm - te
         # klass_override：把全部件塞进同一个桶（`--union all`）。件名/分件边界变了、
         # 但边集没变时，只有这一档能读出同一个数（ADR §二十.24 的 matsuri 2.92 基线）。
         groups = {}          # class -> [(part, l0, l1, r)]
@@ -312,6 +376,7 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                         "n": int(u.get("n", 0)),
                         "spike_rate": round(u["spike_rate"], 5),
                         "at": [round(float(v), 3) for v in mid]})
+        prof["measure_s"] += time.perf_counter() - tm
         return out
 
     rows = []
@@ -326,19 +391,20 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                     continue
                 rows.extend(_measure_union(bone, ax, az))
                 poses_n += 1
-    refined_n = 0
-    if int(refine or 0) > 0:
-        plan = _refine_points(rows, xs, zs, int(refine), refine_top, refine_mode,
-                              limits, spike_limits)
-        for bone, ax, az in plan:
-            if bone not in arm.pose.bones:
-                continue
-            rows.extend(_measure_union(bone, ax, az))
-            poses_n += 1
-        refined_n = len(plan)
+    refined_n, added = _refine_measure_loop(
+        arm, rows, _measure_union, bones, xs, zs, refine, refine_top, refine_mode,
+        limits, spike_limits, ablate, prof)
+    poses_n += added
     if stats is not None:
+        prof["total_s"] = round(time.perf_counter() - t0, 3)
+        for k, v in prof.items():
+            stats[k] = round(v, 4) if isinstance(v, float) else v
         stats["refined_points"] = refined_n
         stats["poses_scanned"] = poses_n
+        stats["eval_count"] = poses_n
+        stats["unique_poses"] = len({(r["bone"], round(float(r["x"]), 6), round(float(r["z"]), 6))
+                                     for r in rows})
+        stats["duplicate_eval_count"] = max(0, poses_n - stats["unique_poses"])
         stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
     _clear(arm)
     return rows
@@ -449,12 +515,13 @@ def main(argv=None) -> int:
     refine = int(o.get("refine", 0) or 0)
     refine_top = int(o.get("refine-top", 3) or 3)
     refine_mode = str(o.get("refine-mode", "legacy")).lower()
+    ablate = [x for x in str(o.get("ablate", "")).split(",") if x.strip()]
     stats = {}
     limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
               "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
               "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
     rows = sweep(arm, meshes, bones, xs, zs, refine=refine, refine_top=refine_top,
-                 refine_mode=refine_mode, limits=limits, stats=stats)
+                 refine_mode=refine_mode, limits=limits, stats=stats, ablate=ablate)
     worst, v = verdict(rows, limits)
     for c in ("skin", "hair", "cloth"):
         w = worst[c]
@@ -475,13 +542,17 @@ def main(argv=None) -> int:
            "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff}}
     if refine > 0:
         mode_label = ("adaptive" if refine_mode in ("v1", "legacy", "adaptive")
-                      else ("risk" if refine_mode in ("risk", "v2") else "uniform"))
+                      else ("risk" if refine_mode in ("risk", "v2")
+                            else ("sobol" if refine_mode == "sobol"
+                                  else ("direct" if refine_mode == "direct" else "uniform"))))
         res["sampling"] = {"mode": mode_label, "refine_mode": refine_mode,
                            "coarse_grid": [len(xs), len(zs)],
                            "refined_top": refine_top,
                            "refined_points": stats.get("refined_points", 0),
                            "poses_scanned": stats.get("poses_scanned", 0),
                            "elapsed_s": stats.get("elapsed_s", 0.0)}
+        if ablate:
+            res["sampling"]["ablate"] = ablate
     if o.get("out"):
         print("json → %s" % write_json(str(o["out"]), res, indent=1))
     if o.get("heat"):

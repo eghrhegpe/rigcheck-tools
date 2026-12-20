@@ -227,9 +227,12 @@ def _adjacent_candidates(xs, zs, bone, ax, az):
                                               p[0], p[1]))]
 
 
-def _lattice(xs, zs, bones):
-    xm = [0.5 * (xs[i] + xs[i + 1]) for i in range(len(xs) - 1)]
-    zm = [0.5 * (zs[i] + zs[i + 1]) for i in range(len(zs) - 1)]
+def _lattice(xs, zs, bones, levels=1):
+    fracs = (0.5,) if int(levels) <= 1 else (0.25, 0.5, 0.75)
+    xm = [xs[i] + (xs[i + 1] - xs[i]) * f
+          for i in range(len(xs) - 1) for f in fracs]
+    zm = [zs[j] + (zs[j + 1] - zs[j]) * f
+          for j in range(len(zs) - 1) for f in fracs]
     xa = sorted(set(xs) | {round(v, 6) for v in xm})
     za = sorted(set(zs) | {round(v, 6) for v in zm})
     grid = {(round(x, 6), round(z, 6)) for x in xs for z in zs}
@@ -243,7 +246,7 @@ def _lattice(xs, zs, bones):
     return out
 
 
-def _risk_map(clean_rows, limits, spike_limits):
+def _risk_map(clean_rows, limits, spike_limits, use_spike=True):
     limits = limits if isinstance(limits, dict) else {}
     spike_limits = spike_limits if isinstance(spike_limits, dict) else {}
     agg = {}
@@ -266,7 +269,7 @@ def _risk_map(clean_rows, limits, spike_limits):
         slim = _number(spike_limits.get(c))
         if slim is None or slim <= 0:
             slim = _SPIKE_RATE_MAX
-        s_term = slot["spike_rate"] / slim
+        s_term = (slot["spike_rate"] / slim) if use_spike else 0.0
         risk[(pose, c)] = max(p_term, s_term) + 0.20 * min(p_term, s_term)
     return risk
 
@@ -333,11 +336,34 @@ def _gradient_queues(risk, xs, zs, bones, planned):
     return queues
 
 
-def _select_stage(queues, budget, planned, quotas, used):
+def _select_stage(queues, budget, planned, quotas, used, fair=True):
     budget = max(0, int(budget))
     if budget <= 0:
         return []
     selected = []
+
+    def take(c, pos):
+        q = queues.get(c, [])
+        while pos[c] < len(q):
+            _prio, _tie, bone, x, z = q[pos[c]]
+            pos[c] += 1
+            key = _pose_key(bone, x, z)
+            if key in planned:
+                continue
+            planned.add(key)
+            used[c] += 1
+            selected.append(key)
+            return True
+        return False
+
+    if not fair:
+        # 消融：无分类公平配额，按 CLASS_ORDER 顺序让前面的类先吃预算。
+        pos = {c: 0 for c in CLASS_ORDER}
+        for c in CLASS_ORDER:
+            while len(selected) < budget and used[c] < quotas[c]:
+                if not take(c, pos):
+                    break
+        return selected
 
     def consume(allow_spill):
         pos = {c: 0 for c in CLASS_ORDER}
@@ -346,18 +372,8 @@ def _select_stage(queues, budget, planned, quotas, used):
             for c in CLASS_ORDER:
                 if not allow_spill and used[c] >= quotas[c]:
                     continue
-                q = queues.get(c, [])
-                while pos[c] < len(q):
-                    _prio, _tie, bone, x, z = q[pos[c]]
-                    pos[c] += 1
-                    key = _pose_key(bone, x, z)
-                    if key in planned:
-                        continue
-                    planned.add(key)
-                    used[c] += 1
-                    selected.append(key)
+                if take(c, pos):
                     moved = True
-                    break
                 if len(selected) >= budget:
                     break
             if not moved:
@@ -412,9 +428,15 @@ def _pick_explore(lattice, planned, count, xs, zs):
     return selected
 
 
+def _lattice_levels(xs, zs, bones, budget):
+    base = len(_lattice(xs, zs, bones, levels=1))
+    return 2 if int(budget) > base and len(xs) * len(zs) > 0 else 1
+
+
 def refine_plan_risk(rows, xs, zs, *, top_k=3, max_points=24, limits=None,
                      spike_limits=None, refine_frac=0.60, gradient_frac=0.25,
-                     explore_frac=0.15):
+                     explore_frac=0.15, fair_budget=True, use_spike=True,
+                     use_gradient=True, use_explore=True):
     """第二代风险搜索规划：按姿态聚合 + 分类公平配额 + 混合三阶段。
 
     阶段预算按 `refine_frac / gradient_frac / explore_frac` 分配（默认 60/25/15）：
@@ -439,21 +461,33 @@ def refine_plan_risk(rows, xs, zs, *, top_k=3, max_points=24, limits=None,
     if not bones:
         return []
     grid_poses = {_pose_key(b, x, z) for b in bones for x in xs_u for z in zs_u}
-    risk = _risk_map(clean, limits, spike_limits)
-    stage_budget = _split_budget(budget, (refine_frac, gradient_frac, explore_frac))
-    quotas = {c: budget // len(CLASS_ORDER) + (1 if i < budget % len(CLASS_ORDER) else 0)
-              for i, c in enumerate(CLASS_ORDER)}
+    risk = _risk_map(clean, limits, spike_limits, use_spike=use_spike)
+    # 消融实验：被关掉的阶段预算按比例回收给仍启用的阶段，不改变总预算。
+    fracs = [float(refine_frac), float(gradient_frac) if use_gradient else 0.0,
+             float(explore_frac) if use_explore else 0.0]
+    if sum(fracs) <= 1e-12:
+        fracs = [1.0, 0.0, 0.0]
+    stage_budget = _split_budget(budget, fracs)
+    if fair_budget:
+        quotas = {c: budget // len(CLASS_ORDER) + (1 if i < budget % len(CLASS_ORDER) else 0)
+                  for i, c in enumerate(CLASS_ORDER)}
+    else:
+        # 去掉公平配额：不限制单类消耗，按 CLASS_ORDER 顺序可能吃掉全部预算。
+        quotas = {c: budget for c in CLASS_ORDER}
     used = {c: 0 for c in CLASS_ORDER}
     planned = set()
     plan = []
 
     rq = _refine_queues(risk, xs_u, zs_u, bones, top_k, grid_poses)
-    plan.extend(_select_stage(rq, stage_budget[0], planned, quotas, used))
-    gq = _gradient_queues(risk, xs_u, zs_u, bones, planned)
-    plan.extend(_select_stage(gq, stage_budget[1], planned, quotas, used))
-    lattice = _lattice(xs_u, zs_u, bones)
+    plan.extend(_select_stage(rq, stage_budget[0], planned, quotas, used, fair=fair_budget))
+    if stage_budget[1] > 0:
+        gq = _gradient_queues(risk, xs_u, zs_u, bones, planned)
+        plan.extend(_select_stage(gq, stage_budget[1], planned, quotas, used, fair=fair_budget))
+    lat_levels = _lattice_levels(xs_u, zs_u, bones, budget)
+    lattice = _lattice(xs_u, zs_u, bones, levels=lat_levels)
     centers = _cell_centers(xs_u, zs_u, bones)
-    plan.extend(_pick_explore(centers, planned, stage_budget[2], xs_u, zs_u))
+    if stage_budget[2] > 0:
+        plan.extend(_pick_explore(centers, planned, stage_budget[2], xs_u, zs_u))
     if len(plan) < budget:
         plan.extend(_pick_explore(lattice, planned, budget - len(plan), xs_u, zs_u))
     return plan[:budget]
@@ -469,6 +503,169 @@ def _vdc(n, base):
     return f
 
 
+def _sobol2(n):
+    """2D Gray-code Sobol 点（dim1 标准；dim2 x^2+x+1，m=[1,3]），n>=0 → [0,1)^2。"""
+    n = int(n)
+    g = n ^ (n >> 1)
+    # 32-bit direction numbers: dim1 v_j = 1 << (32-j); dim2 m_j recurrence
+    v1 = [1 << (32 - j) for j in range(1, 33)]
+    m = [1, 3]
+    for j in range(3, 33):
+        m.append((2 * m[-1]) ^ (4 * m[-2]) ^ m[-2])
+    v2 = [m[j - 1] << (32 - j) for j in range(1, 33)]
+    x = 0
+    y = 0
+    for j in range(32):
+        if (g >> (31 - j)) & 1:
+            x ^= v1[j]
+            y ^= v2[j]
+    scale = 1.0 / (1 << 32)
+    return (x * scale, y * scale)
+
+
+def _select_sobol_points(lattice, xs, zs, max_points):
+    budget = max(0, int(max_points))
+    if budget <= 0 or not lattice:
+        return []
+    x0, x1 = min(xs), max(xs)
+    z0, z1 = min(zs), max(zs)
+    sx = (x1 - x0) or 1.0
+    sz = (z1 - z0) or 1.0
+    by_bone = {}
+    for b, x, z in lattice:
+        by_bone.setdefault(str(b), []).append((float(x), float(z)))
+    bones = sorted(by_bone)
+    for b in bones:
+        by_bone[b].sort(key=lambda p: (p[0], p[1]))
+    out = []
+    used = {b: set() for b in bones}
+    seq_idx = {b: 1 for b in bones}
+    turn = 0
+    while len(out) < budget:
+        moved = False
+        for _ in range(len(bones)):
+            b = bones[turn % len(bones)]
+            turn += 1
+            avail = [p for p in by_bone[b] if p not in used[b]]
+            if not avail:
+                continue
+            target = _sobol2(seq_idx[b])
+            seq_idx[b] += 1
+            best = min(avail, key=lambda p: (
+                ((p[0] - x0) / sx - target[0]) ** 2 + ((p[1] - z0) / sz - target[1]) ** 2,
+                p[0], p[1]))
+            used[b].add(best)
+            out.append((b, round(best[0], 6), round(best[1], 6)))
+            moved = True
+            if len(out) >= budget:
+                break
+        if not moved:
+            break
+    return out[:budget]
+
+
+def sobol_refine_plan(rows, xs, zs, *, max_points=24):
+    """同预算非自适应基线：按 2D Sobol 低差异序列跨骨轮询选取未测加密点。"""
+    budget = int(_number(max_points, 0) or 0)
+    if budget <= 0:
+        return []
+    xs_u = _clean_axes(xs)
+    zs_u = _clean_axes(zs)
+    if len(xs_u) < 2 or len(zs_u) < 2:
+        return []
+    clean = _clean_risk_rows(rows)
+    if not clean:
+        return []
+    bones = sorted({r["bone"] for r in clean})
+    lattice = _lattice(xs_u, zs_u, bones,
+                       levels=_lattice_levels(xs_u, zs_u, bones, budget))
+    return _select_sobol_points(lattice, xs_u, zs_u, budget)
+
+
+def _risk_at(risk_map, bone, x, z, klass=None):
+    if klass is None:
+        vals = [risk_map.get((_pose_key(bone, x, z), c), 0.0) for c in CLASS_ORDER]
+        return max(vals) if vals else 0.0
+    return risk_map.get((_pose_key(bone, x, z), klass), 0.0)
+
+
+def direct_next_points(rows, xs, zs, *, count=1, k_explore=1.0, limits=None,
+                       spike_limits=None, use_spike=True):
+    """DIRECT 风格顺序选点：粗格划分矩形，按已知风险 + 尺寸奖励选盒并二分中心。
+
+    每个骨独立维护盒划分（x/z 方向粗格区间开始）；若盒中心已测则四分为子盒，
+    否则该中心即为下一候选。风险分使用与风险搜索相同的聚合风险图，
+    尺寸奖励 `k_explore * 归一化对角线` 平衡未探索区域。返回 `[(bone,x,z)]`。
+    调用方每测完一个新点应把新行并回 `rows` 再调用下一次，实现真正的顺序 DIRECT。
+    """
+    k = max(0, int(count or 0))
+    if k <= 0:
+        return []
+    xs_u = _clean_axes(xs)
+    zs_u = _clean_axes(zs)
+    if len(xs_u) < 2 or len(zs_u) < 2:
+        return []
+    clean = _clean_risk_rows(rows)
+    if not clean:
+        return []
+    bones = sorted({r["bone"] for r in clean})
+    risk_map = _risk_map(clean, limits, spike_limits, use_spike=use_spike)
+    sampled = {_pose_key(r["bone"], r["x"], r["z"]) for r in clean}
+    x0, x1 = xs_u[0], xs_u[-1]
+    z0, z1 = zs_u[0], zs_u[-1]
+    sx = (x1 - x0) or 1.0
+    sz = (z1 - z0) or 1.0
+    out = []
+
+    def leaf_boxes(bone):
+        boxes = [(xs_u[i], xs_u[i + 1], zs_u[j], zs_u[j + 1])
+                 for i in range(len(xs_u) - 1) for j in range(len(zs_u) - 1)]
+        out_b = []
+        stack = list(boxes)
+        while stack:
+            xa, xb, za, zb = stack.pop()
+            cx, cz = round(0.5 * (xa + xb), 6), round(0.5 * (za + zb), 6)
+            if _pose_key(bone, cx, cz) in sampled and (xb - xa) > 1e-4 and (zb - za) > 1e-4:
+                stack.extend([(xa, cx, za, cz), (cx, xb, za, cz),
+                              (xa, cx, cz, zb), (cx, xb, cz, zb)])
+            else:
+                out_b.append((xa, xb, za, zb))
+        return out_b
+
+    for _ in range(k):
+        best = None
+        for bone in bones:
+            for xa, xb, za, zb in leaf_boxes(bone):
+                cx, cz = round(0.5 * (xa + xb), 6), round(0.5 * (za + zb), 6)
+                key = _pose_key(bone, cx, cz)
+                if key in sampled:
+                    continue
+                corners = [(xa, za), (xb, za), (xa, zb), (xb, zb), (cx, cz)]
+                known = [_risk_at(risk_map, bone, x, z) for x, z in corners
+                         if _pose_key(bone, x, z) in sampled or (x, z) == (cx, cz)]
+                # 中心未知时用角点最坏风险做上界估计；尺寸奖励鼓励拆分大盒。
+                base = max(known) if known else _risk_at(risk_map, bone, cx, cz)
+                diag = math.sqrt(((xb - xa) / sx) ** 2 + ((zb - za) / sz) ** 2)
+                score = base + float(k_explore) * diag
+                cand = (score, bone, cx, cz)
+                if best is None or score > best[0] + 1e-12 or (
+                        abs(score - best[0]) <= 1e-12
+                        and (bone, cx, cz) < (best[1], best[2], best[3])):
+                    best = cand
+        if best is None:
+            break
+        _s, bone, cx, cz = best
+        key = _pose_key(bone, cx, cz)
+        sampled.add(key)
+        out.append(key)
+        # 为下一次迭代把该点风险设为角点最大值的保守估计，防止重复选同盒
+        for c in CLASS_ORDER:
+            if (key, c) not in risk_map:
+                p = _risk_at(risk_map, bone, cx, cz, klass=c)
+                risk_map[(key, c)] = p
+    return out
+
+
 def uniform_refine_plan(rows, xs, zs, *, max_points=24):
     """同预算均匀补点对照：粗格加密点按二维 Halton 低差异序列分层、按骨轮询选取。"""
     budget = int(_number(max_points, 0) or 0)
@@ -482,7 +679,8 @@ def uniform_refine_plan(rows, xs, zs, *, max_points=24):
     if not clean:
         return []
     bones = sorted({r["bone"] for r in clean})
-    lattice = _lattice(xs_u, zs_u, bones)
+    lattice = _lattice(xs_u, zs_u, bones,
+                       levels=_lattice_levels(xs_u, zs_u, bones, budget))
     xa = sorted({p[1] for p in lattice})
     za = sorted({p[2] for p in lattice})
     ix = {v: i for i, v in enumerate(xa)}

@@ -6,10 +6,12 @@
         --refine 12 --refine-mode risk --out-report /tmp/pose_repair.json
 
 不接入 bind_flow / bind_weight_select：固定网格正式判词保持原样。候选只改最坏网格件的
-局部权重（最坏边端点的 N 跳邻域），随后必须同时复测：
+局部权重（最坏边端点的 N 跳邻域），覆盖 R0 不修改 / R1 局部平滑 / R2 多强度平滑 /
+R3 局部骨骼权重重分配 / R4 保边界平滑 / R5 约束混合；随后同时复测：
   1) 生成证据的同一优化姿态集；
-  2) 未参与候选生成的留出交错姿态集（默认 x/z ±15°,±45°）。
-只有目标类最坏 p99.9 下降、留出集不退化且没有新增失败类别时才接受，否则报告 rollback。
+  2) 未参与候选生成的留出交错姿态集（x/z ±15°,±45°）；
+  3) 最终独立盲测集（半格偏移 ±7.5° 起，不用于候选排序）。
+只有目标类最坏 p99.9 下降、留出/盲测不退化且没有新增失败类别时才接受，否则报告 rollback。
 """
 import argparse
 import os
@@ -48,8 +50,11 @@ def _parse():
     ap.add_argument("--protect-boundary", action="store_true")
     ap.add_argument("--held-step", type=float, default=30.0)
     ap.add_argument("--accept-tol", type=float, default=0.01)
+    ap.add_argument("--blind-step", type=float, default=15.0)
+    ap.add_argument("--candidates", default="R0,R1,R2,R3,R4,R5")
     ap.add_argument("--out-report", required=True)
     ap.add_argument("--out-blend", default="")
+    ap.add_argument("--shotdir", default="", help="可选：最坏姿态修复前/后热边截图输出目录")
     return ap.parse_args(_argv())
 
 
@@ -129,6 +134,95 @@ def _p999(worst, klass):
     return float(w["p999"]) if w else 0.0
 
 
+def _norm(w):
+    s = sum(v for v in w.values() if v > 1e-12)
+    if s <= 1e-12:
+        return {}
+    return {k: v / s for k, v in w.items() if v > 1e-12}
+
+
+def _redistribute_weights(weights, neighbors, region, bone, strength):
+    """R3：把目标骨在修复区内的权重按比例让给邻居平均（不凭空造新骨）。"""
+    out = [dict(w) for w in weights]
+    a = max(0.0, min(1.0, float(strength)))
+    n = len(out)
+    for i in region:
+        w = dict(out[i])
+        if i < 0 or i >= n or bone not in w:
+            continue
+        removed = w.get(bone, 0.0) * a
+        if removed <= 1e-9:
+            continue
+        w[bone] = max(0.0, w.get(bone, 0.0) - removed)
+        acc = {}
+        cnt = 0
+        for j in neighbors[i]:
+            wj = weights[j] if j < len(weights) else {}
+            if wj:
+                cnt += 1
+                for k, v in wj.items():
+                    if k != bone and v > 1e-9:
+                        acc[k] = acc.get(k, 0.0) + v
+        if not cnt or not acc:
+            out[i] = _norm(w)
+            continue
+        for k, v in _norm({k: v / cnt for k, v in acc.items()}).items():
+            w[k] = w.get(k, 0.0) + removed * v
+        out[i] = _norm(w)
+    return out
+
+
+def _blend_weights(old, target, alpha):
+    a = max(0.0, min(1.0, float(alpha)))
+    out = []
+    for w0, w1 in zip(old, target):
+        merged = {}
+        for k in set(w0) | set(w1):
+            merged[k] = (1.0 - a) * w0.get(k, 0.0) + a * w1.get(k, 0.0)
+        out.append(_norm(merged))
+    return out
+
+
+def _dominant_bone(weights, region):
+    """修复区内总权重最大的骨（比最坏行 bone 更贴近实际支配变形的权重）。"""
+    acc = {}
+    for i in region:
+        if 0 <= i < len(weights):
+            for k, v in weights[i].items():
+                acc[k] = acc.get(k, 0.0) + v
+    return max(acc, key=acc.get) if acc else ""
+
+
+def _candidate_map(old_w, nb, region, worst_bone, requested):
+    out = {}
+    dom = _dominant_bone(old_w, region)
+    r3_bone = dom or worst_bone
+    names = [x.strip().upper() for x in requested.split(",") if x.strip()]
+    for name in names:
+        if name == "R0":
+            out[name] = [dict(w) for w in old_w]
+        elif name == "R1":
+            out[name] = smooth_local_weights(old_w, nb, region, iterations=2, factor=0.5)
+        elif name == "R2":
+            for fac, it in ((0.2, 1), (0.35, 2), (0.65, 2)):
+                out["R2_f%.2f_i%d" % (fac, it)] = smooth_local_weights(
+                    old_w, nb, region, iterations=it, factor=fac)
+        elif name == "R3":
+            for st in (0.25, 0.5):
+                out["R3_s%.2f" % st] = _redistribute_weights(
+                    old_w, nb, region, r3_bone, st)
+        elif name == "R4":
+            for fac, it in ((0.3, 1), (0.5, 2)):
+                out["R4_f%.2f_i%d" % (fac, it)] = smooth_local_weights(
+                    old_w, nb, region, iterations=it, factor=fac, protect_boundary=True)
+        elif name == "R5":
+            base = smooth_local_weights(old_w, nb, region, iterations=2,
+                                        factor=0.3, protect_boundary=True)
+            for alpha in (0.35, 0.6):
+                out["R5_a%.2f" % alpha] = _blend_weights(old_w, base, alpha)
+    return out
+
+
 def _flat_worst(rows):
     out = {}
     for c in ("skin", "hair", "cloth"):
@@ -142,6 +236,22 @@ def _flat_worst(rows):
     return out
 
 
+def _worst_row(rows, klass):
+    best = None
+    for r in rows:
+        if r.get("class") != klass:
+            continue
+        if best is None or r.get("p999", 0.0) > best.get("p999", 0.0):
+            best = r
+    return best or {}
+
+
+def _changed_count(old_w, new_w):
+    return sum(1 for i in range(len(old_w))
+               if any(abs(old_w[i].get(k, 0.0) - new_w[i].get(k, 0.0)) > 1e-7
+                      for k in set(old_w[i]) | set(new_w[i])))
+
+
 def main():
     o = _parse()
     arm = bpy.data.objects.get(o.arm) if o.arm else next(x for x in bpy.data.objects if x.type == "ARMATURE")
@@ -151,8 +261,8 @@ def main():
     limits = {"skin": rp.ACCEPT_STRETCH_SKIN, "hair": rp.ACCEPT_STRETCH_HAIR,
               "cloth": rp.ACCEPT_STRETCH_CLOTH}
     ps._clear(arm)
-    rows0 = ps.sweep(arm, meshes, [o.bone], xs, zs, refine=o.refine, refine_mode=o.refine_mode,
-                     limits=limits)
+    rows0 = ps.sweep(arm, meshes, [o.bone], xs, zs, refine=o.refine,
+                     refine_mode=o.refine_mode, limits=limits)
     worst0, verdict0 = ps.verdict(rows0, limits)
     target = o.target_class or next((c for c in ("skin", "hair", "cloth") if worst0.get(c)), "cloth")
     w0 = worst0.get(target) or {}
@@ -167,65 +277,148 @@ def main():
     nb = _neighbors(ob)
     region = _region(seeds, nb, o.region_hops)
     old_w = _weights(ob)
-    new_w = smooth_local_weights(old_w, nb, region, iterations=o.smooth_iters,
-                                 factor=o.smooth_factor,
-                                 protect_boundary=o.protect_boundary)
-    changed = sum(1 for i in range(len(old_w))
-                  if any(abs(old_w[i].get(k, 0.0) - new_w[i].get(k, 0.0)) > 1e-7
-                         for k in set(old_w[i]) | set(new_w[i])))
+    base_f = _flat_worst(rows0)
+    base_row = _worst_row(rows0, target)
+    p0 = float(base_row.get("p999", 0.0))
+    # 留出集（±15°,±45°）与最终盲测集（半格偏移，不参与候选排序）
     held_step = float(o.held_step)
     held_x = [v for v in np.arange(xs[0] + held_step / 2.0, xs[-1], held_step).tolist()]
     held_z = [v for v in np.arange(zs[0] + held_step / 2.0, zs[-1], held_step).tolist()]
     if not held_x or not held_z:
         held_x, held_z = xs, zs
+    bstep = float(o.blind_step)
+    bx0 = xs[0] + bstep / 2.0
+    bz0 = zs[0] + bstep / 2.0
+    blind_x = [round(bx0 + i * bstep, 6) for i in range(int((xs[-1] - bx0) / bstep) + 1)]
+    blind_z = [round(bz0 + j * bstep, 6) for j in range(int((zs[-1] - bz0) / bstep) + 1)]
+    if blind_x and blind_x[-1] > xs[-1]:
+        blind_x.pop()
+    if blind_z and blind_z[-1] > zs[-1]:
+        blind_z.pop()
+    if not blind_x or not blind_z:
+        blind_x, blind_z = held_x, held_z
     held0 = ps.sweep(arm, meshes, [o.bone], held_x, held_z, limits=limits)
     hw0, hv0 = ps.verdict(held0, limits)
-    _set_weights(ob, apply_local_weights(old_w, region, new_w))
-    ps._flush()
-    rows1 = ps.sweep(arm, meshes, [o.bone], xs, zs, refine=o.refine, refine_mode=o.refine_mode,
-                     limits=limits)
-    worst1, verdict1 = ps.verdict(rows1, limits)
-    held1 = ps.sweep(arm, meshes, [o.bone], held_x, held_z, limits=limits)
-    hw1, hv1 = ps.verdict(held1, limits)
-    p0, p1 = _p999(worst0, target), _p999(worst1, target)
-    hp0, hp1 = _p999(hw0, target), _p999(hw1, target)
-    f0, f1 = _flat_worst(rows0), _flat_worst(rows1)
-    hf0, hf1 = _flat_worst(held0), _flat_worst(held1)
+    blind0 = ps.sweep(arm, meshes, [o.bone], blind_x, blind_z, limits=limits)
+    bw0, bv0 = ps.verdict(blind0, limits)
+    hp0 = _p999(hw0, target)
+    bp0 = _p999(bw0, target)
+    hf0, bf0 = _flat_worst(held0), _flat_worst(blind0)
+    cands = _candidate_map(old_w, nb, region, w0.get("bone", ""), o.candidates)
     tol = float(o.accept_tol)
-    regress = []
-    for c in ("skin", "hair", "cloth"):
-        if f1[c] > f0[c] * (1.0 + tol) + 1e-9:
-            regress.append("optimized:%s %.3f->%.3f" % (c, f0[c], f1[c]))
-        if hf1[c] > hf0[c] * (1.0 + tol) + 1e-9:
-            regress.append("heldout:%s %.3f->%.3f" % (c, hf0[c], hf1[c]))
-    improved = p1 < p0 * (1.0 - 5e-4)
-    accepted = bool(improved and not regress and verdict1 == verdict0)
+    trials = {}
+    best_name = None
+    best_metric = None
+    for name, weights in cands.items():
+        _set_weights(ob, weights if name != "R0" else old_w)
+        ps._flush()
+        if name == "R0":
+            rows = rows0
+        else:
+            rows = ps.sweep(arm, meshes, [o.bone], xs, zs, refine=o.refine,
+                            refine_mode=o.refine_mode, limits=limits)
+        w_i, v_i = ps.verdict(rows, limits)
+        f_i = _flat_worst(rows)
+        p_i = _p999(w_i, target)
+        row_i = _worst_row(rows, target)
+        # 只按优化集筛选候选，不拿留出/盲测调参；过滤目标类尖刺/绝对伸长恶化。
+        regress_i = []
+        for c in ("skin", "hair", "cloth"):
+            if f_i[c] > base_f[c] * (1.0 + tol) + 1e-9:
+                regress_i.append("optimized:%s %.3f->%.3f" % (c, base_f[c], f_i[c]))
+        if float(row_i.get("spike_rate", 0.0)) > float(base_row.get("spike_rate", 0.0)) * 1.1 + 1e-9:
+            regress_i.append("spike_rate %.4f->%.4f" % (base_row.get("spike_rate", 0.0),
+                                                        row_i.get("spike_rate", 0.0)))
+        if float(row_i.get("abs_p999_mm", 0.0)) > float(base_row.get("abs_p999_mm", 0.0)) * (1.0 + tol) + 1e-9:
+            regress_i.append("abs_p999_mm %.2f->%.2f" % (base_row.get("abs_p999_mm", 0.0),
+                                                         row_i.get("abs_p999_mm", 0.0)))
+        trials[name] = {
+            "changed_vertices": _changed_count(old_w, weights),
+            "p999": p_i, "worst_by_class": f_i, "spike_rate": row_i.get("spike_rate", 0.0),
+            "abs_p999_mm": row_i.get("abs_p999_mm", 0.0), "verdict": v_i,
+            "regressions": regress_i,
+        }
+        if name != "R0" and p_i < p0 * (1.0 - 5e-4) and not regress_i and v_i == verdict0:
+            metric = (p_i, row_i.get("spike_rate", 0.0))
+            if best_metric is None or metric < best_metric:
+                best_metric = metric
+                best_name = name
+    _set_weights(ob, old_w)
+    ps._flush()
+    accepted = False
+    sel = None
+    held_info = None
+    blind_info = None
+    if best_name is not None:
+        _set_weights(ob, cands[best_name])
+        ps._flush()
+        rows1 = ps.sweep(arm, meshes, [o.bone], xs, zs, refine=o.refine,
+                         refine_mode=o.refine_mode, limits=limits)
+        worst1, verdict1 = ps.verdict(rows1, limits)
+        held1 = ps.sweep(arm, meshes, [o.bone], held_x, held_z, limits=limits)
+        hw1, hv1 = ps.verdict(held1, limits)
+        blind1 = ps.sweep(arm, meshes, [o.bone], blind_x, blind_z, limits=limits)
+        bw1, bv1 = ps.verdict(blind1, limits)
+        f1, hf1, bf1 = _flat_worst(rows1), _flat_worst(held1), _flat_worst(blind1)
+        regress = []
+        for label, fb, fc in (("optimized", base_f, f1),
+                              ("heldout", hf0, hf1), ("blind", bf0, bf1)):
+            for c in ("skin", "hair", "cloth"):
+                if fc[c] > fb[c] * (1.0 + tol) + 1e-9:
+                    regress.append("%s:%s %.3f->%.3f" % (label, c, fb[c], fc[c]))
+        p1, hp1, bp1 = _p999(worst1, target), _p999(hw1, target), _p999(bw1, target)
+        improved = p1 < p0 * (1.0 - 5e-4)
+        accepted = bool(improved and not regress and verdict1 == verdict0)
+        sel = {"name": best_name, "p999_before": p0, "p999_after": p1,
+               "worst_by_class_before": base_f, "worst_by_class_after": f1,
+               "verdict_before": verdict0, "verdict_after": verdict1}
+        held_info = {"xs": held_x, "zs": held_z, "before_p999": hp0, "after_p999": hp1,
+                     "baseline": hf0, "candidate": hf1,
+                     "verdict_before": hv0, "verdict_after": hv1}
+        blind_info = {"xs": blind_x, "zs": blind_z, "before_p999": bp0, "after_p999": bp1,
+                      "baseline": bf0, "candidate": bf1,
+                      "verdict_before": bv0, "verdict_after": bv1}
+        if not accepted:
+            _set_weights(ob, old_w)
+            ps._flush()
     rep = {
         "accepted": accepted, "rolled_back": not accepted,
         "target_class": target, "target_part": part,
         "worst_pose": {"bone": w0.get("bone"), "x": w0.get("x"), "z": w0.get("z")},
         "region_seeds": len(seeds), "region_vertices": len(region),
-        "changed_vertices": changed,
-        "optimized": {"before_p999": p0, "after_p999": p1,
-                      "baseline": f0, "candidate": f1,
-                      "verdict_before": verdict0, "verdict_after": verdict1},
-        "heldout": {"xs": held_x, "zs": held_z,
-                    "before_p999": hp0, "after_p999": hp1,
-                    "baseline": hf0, "candidate": hf1,
-                    "verdict_before": hv0, "verdict_after": hv1},
-        "regressions": regress,
+        "selected": sel, "trials": trials,
+        "heldout": held_info, "blind": blind_info,
+        "candidate_count": len(cands),
     }
+    shots = []
+    if o.shotdir and sel:
+        os.makedirs(o.shotdir, exist_ok=True)
+        wx, wz = w0.get("x"), w0.get("z")
+        _set_weights(ob, old_w)
+        ps._flush()
+        shots += ps.render_tear(arm, meshes, w0["bone"], wx, wz,
+                                os.path.join(o.shotdir, "repair_before.png"), limit=limits[target])
+        _set_weights(ob, cands[best_name])
+        ps._flush()
+        shots += ps.render_tear(arm, meshes, w0["bone"], wx, wz,
+                                os.path.join(o.shotdir, "repair_after.png"), limit=limits[target])
+        _set_weights(ob, old_w)
+        ps._flush()
+    rep["shots"] = shots
     if accepted and o.out_blend:
+        _set_weights(ob, cands[best_name])
+        ps._flush()
         bpy.ops.wm.save_as_mainfile(filepath=o.out_blend)
         rep["out_blend"] = o.out_blend
-    if not accepted:
-        _set_weights(ob, old_w)  # 内存回滚（未落盘）
     write_json(o.out_report, rep)
-    print("POSE-REPAIR %s %s/%s region=%d changed=%d p999 %.3f→%.3f held %.3f→%.3f verdict %s→%s"
-          % ("ACCEPT" if accepted else "ROLLBACK", target, part, len(region), changed,
-             p0, p1, hp0, hp1, verdict0, verdict1))
+    if sel:
+        print("POSE-REPAIR %s candidate=%s region=%d p999 %.3f→%.3f held %.3f→%.3f blind %.3f→%.3f verdict %s→%s"
+              % ("ACCEPT" if accepted else "ROLLBACK", sel["name"], len(region),
+                 p0, sel["p999_after"], hp0, held_info["after_p999"],
+                 bp0, blind_info["after_p999"], verdict0, sel["verdict_after"]))
+    else:
+        print("POSE-REPAIR ROLLBACK no improving candidate region=%d p999 %.3f" % (len(region), p0))
     return 0 if accepted else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())
