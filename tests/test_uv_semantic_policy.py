@@ -222,6 +222,17 @@ def t_distortion_guard_handles_zero_uv_area_without_crashing():
     assert plan['decision'] == 'keep' and plan['gate_pass'] is False, plan['decision']
 
 
+def t_default_solve_options_and_metrics():
+    V, VT, F, FT = _grid()
+    faces = [0]
+    s, D, _sf, _comps, _seeds = sd.build_growth_field(V, F, faces, axis=1, top_frac=0.2)
+    req = sp._SolveRequest(V, VT, F, FT, faces, D, FT)
+    a = sp._default_solve(req, s, 1.0)
+    assert a['kind'] == 'lscm' and a['metrics']['flips'] == 0 and a['metrics']['dir_cons'] > 0.9, a
+    b = sp._default_solve(req, s, 1.0, target_uv_dirs={0: (1.0, 0.0)})
+    assert b['kind'] == 'lscm' and b['metrics']['flips'] == 0, b
+
+
 def main():
     fns = (t_optimal_rigid_rotation_preserves_distortion_and_flips,
            t_scheduler_keep_when_baseline_clean,
@@ -230,7 +241,8 @@ def main():
            t_radial_center_and_alignment_on_synthetic_fan,
            t_solve_target_uv_dirs_parallel_and_u_target,
            t_pareto_front_excludes_dominated,
-           t_distortion_guard_handles_zero_uv_area_without_crashing)
+           t_distortion_guard_handles_zero_uv_area_without_crashing,
+           t_default_solve_options_and_metrics)
     for fn in fns:
         fn()
         print('PASS', fn.__name__)

@@ -12,6 +12,8 @@
 import os as _os
 import sys as _sys
 
+import collections
+
 import numpy as np
 
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
@@ -78,11 +80,16 @@ def evaluate_solution(V, VT_base, F, FT, faces, D_map, res, corner_nodes=None,
                        direction_mode=direction_mode, radial_center=radial_center)
 
 
-def chart_quality_pass(m, policy=None):
-    """语义质量门：方向一致性达标、反转率不超、且作为清洁候选时翻面为 0。"""
+def _policy(policy=None):
     p = dict(DEFAULT_POLICY)
     if policy:
         p.update(policy)
+    return p
+
+
+def chart_quality_pass(m, policy=None):
+    """语义质量门：方向一致性达标、反转率不超、且作为清洁候选时翻面为 0。"""
+    p = _policy(policy)
     if m is None:
         return False
     if m.get('dir_cons', -1.0) < p['quality_dir']:
@@ -96,9 +103,7 @@ def chart_quality_pass(m, policy=None):
 
 def distortion_guard(m, base, policy=None):
     """LSCM/剪裁候选相对基线的畸变与翻面护栏（旋转候选天然满足）。"""
-    p = dict(DEFAULT_POLICY)
-    if policy:
-        p.update(policy)
+    p = _policy(policy)
     # 零 UV 面积 chart（如尚未补位的零 UV 面）没有畸变分位（None）——直接判护栏不通过，
     # 不能与 float 相乘/比较（会 TypeError 崩掉整个候选调度）。
     m95, m99 = m.get('dist_p95'), m.get('dist_p99')
@@ -124,22 +129,77 @@ def optimal_rigid_rotation(V, VT, F, FT, faces, D_map, direction_mode='parallel'
                 vt=vt, changed_vt=[int(x) for x in ids], metrics=m)
 
 
-def _default_solve(V, VT_base, F, FT, faces, D_map, s, lam, corner_nodes=None, target_uv_dirs=None, **kw):
-    res = sd.solve_dir_lscm(V, F, faces, D_map, s, lam=lam, corner_nodes=corner_nodes,
-                            target_uv_dirs=target_uv_dirs, **kw)
+_ChartCtx = collections.namedtuple('_ChartCtx', 'V VT F FT faces D_map')
+_SolveSpec = collections.namedtuple(
+    '_SolveSpec', 'solve_fn s lambdas corner_nodes solver_kwargs')
+_SolveRequest = collections.namedtuple(
+    '_SolveRequest', 'V VT_base F FT faces D_map corner_nodes')
+
+
+def _eval_ctx(ctx, **kw):
+    return evaluate_uv(ctx.V, ctx.VT, ctx.F, ctx.FT, ctx.faces, ctx.D_map, **kw)
+
+
+def _default_solve(req, s, lam, **kw):
+    target = kw.pop('target_uv_dirs', None)
+    res = sd.solve_dir_lscm(req.V, req.F, req.faces, req.D_map, s, lam=lam,
+                            corner_nodes=req.corner_nodes, target_uv_dirs=target, **kw)
     if res is None:
         return None
-    m = evaluate_solution(V, VT_base, F, FT, faces, D_map, res, corner_nodes=corner_nodes)
-    vt = np.array(VT_base, dtype=float, copy=True)
-    if corner_nodes is None:
-        for fi in faces:
-            for v, t in zip(F[fi], FT[fi]):
+    m = evaluate_solution(req.V, req.VT_base, req.F, req.FT, req.faces, req.D_map,
+                          res, corner_nodes=req.corner_nodes)
+    vt = np.array(req.VT_base, dtype=float, copy=True)
+    if req.corner_nodes is None:
+        for fi in req.faces:
+            for v, t in zip(req.F[fi], req.FT[fi]):
                 vt[int(t)] = res['uv'][int(v)]
     else:
         for nd, uv in res['uv'].items():
             vt[int(nd)] = uv
     return dict(kind='lscm', name='lscm_lam%s' % lam, lam=lam, res=res, vt=vt,
-                changed_vt=sorted({int(t) for fi in faces for t in FT[fi]}), metrics=m)
+                changed_vt=sorted({int(t) for fi in req.faces for t in req.FT[fi]}), metrics=m)
+
+
+def _iter_lscm_candidates(ctx, spec):
+    """逐 λ 尝试方向约束 LSCM；产出 (candidate|None, lam)，支持调用方提前停止。"""
+    req = _SolveRequest(ctx.V, ctx.VT, ctx.F, ctx.FT, ctx.faces, ctx.D_map, spec.corner_nodes)
+    for lam in spec.lambdas:
+        if spec.solve_fn is not None:
+            try:
+                cand = spec.solve_fn(ctx.V, ctx.VT, ctx.F, ctx.FT, ctx.faces, ctx.D_map,
+                                     spec.s, lam=lam, corner_nodes=spec.corner_nodes,
+                                     **spec.solver_kwargs)
+            except TypeError:
+                cand = spec.solve_fn(ctx.V, ctx.VT, ctx.F, ctx.FT, ctx.faces, ctx.D_map,
+                                     spec.s, lam=lam)
+        else:
+            cand = _default_solve(req, spec.s, lam, **spec.solver_kwargs)
+        if cand is None:
+            yield None, lam
+            continue
+        if 'metrics' not in cand:
+            cand['metrics'] = evaluate_solution(
+                ctx.V, ctx.VT, ctx.F, ctx.FT, ctx.faces, ctx.D_map, cand['res'],
+                corner_nodes=spec.corner_nodes)
+        cand.setdefault('kind', 'lscm')
+        cand.setdefault('name', 'lscm_lam%s' % lam)
+        cand['lam'] = lam
+        yield cand, lam
+
+
+def _evaluate_cuts(ctx, cuts, base, p):
+    records = []; clean = []
+    for cut in cuts:
+        cm = cut.get('metrics')
+        if cm is None:
+            cm = evaluate_uv(ctx.V, cut['vt'], ctx.F, ctx.FT, ctx.faces, ctx.D_map)
+        g = distortion_guard(cm, base, p)
+        rec = dict(kind='cut', name=cut.get('name', 'cut'), vt=cut['vt'],
+                   changed_vt=cut.get('changed_vt', []), metrics=cm, guard=g)
+        records.append(rec)
+        if g['ok'] and chart_quality_pass(cm, p):
+            clean.append(rec)
+    return records, clean
 
 
 def pareto_front(candidates):
@@ -164,17 +224,39 @@ def pareto_front(candidates):
     return out
 
 
+def _fallback_candidate(candidates, base, p):
+    feasible = []
+    for c in candidates:
+        m = c['metrics']
+        if c['kind'] in ('baseline', 'baseline_radial'):
+            continue
+        g = c.get('guard') or distortion_guard(m, base, p)
+        if not g['ok']:
+            continue
+        dir_gain = m['dir_cons'] - base['dir_cons']
+        rev_drop = base['reverse_frac'] - m['reverse_frac']
+        flip_drop = base['flips'] - m['flips']
+        if dir_gain >= p['fallback_dir_gain'] or rev_drop >= p['min_rev_drop'] or flip_drop > 0:
+            feasible.append(c)
+    if not feasible:
+        return None
+    best = max(feasible, key=lambda c: (c['metrics']['dir_cons']
+                                        - p['score_p95_weight'] * max(0.0, c['metrics']['dist_p95'] - base['dist_p95'])))
+    fb_decision = 'rotate' if best['kind'] == 'rotation' else best['kind']
+    return dict(decision=fb_decision, gate_pass=chart_quality_pass(best['metrics'], p),
+                selected=best, reason='fallback_feasible_no_clean_candidate')
+
+
 def schedule_chart_strategy(V, VT, F, FT, faces, D_map, s=None, policy=None,
                             structure=None, radial_center=None,
                             solve_fn=None, solve_lambdas=None, corner_nodes=None,
                             solver_kwargs=None, cut_candidates=None):
     """自适应调度单 chart：L0 保留/径向保留 → L1 刚性旋转 → L2/L3 方向 LSCM → L4 剪裁候选 → 回退。"""
-    p = dict(DEFAULT_POLICY)
-    if policy:
-        p.update(policy)
+    p = _policy(policy)
     faces = sorted(int(x) for x in faces)
     solver_kwargs = dict(solver_kwargs or {})
-    base = evaluate_uv(V, VT, F, FT, faces, D_map)
+    ctx = _ChartCtx(V, VT, F, FT, faces, D_map)
+    base = _eval_ctx(ctx)
     candidates = [dict(kind='baseline', name='baseline', metrics=base)]
     plan = dict(faces=len(faces), base=base, candidates=candidates, policy=dict(p))
 
@@ -183,7 +265,7 @@ def schedule_chart_strategy(V, VT, F, FT, faces, D_map, s=None, policy=None,
         rc = radial_center
         if rc is None:
             rc = sd.fit_uv_radial_center(VT, F, FT, faces)
-        rm = evaluate_uv(V, VT, F, FT, faces, D_map, direction_mode='radial', radial_center=rc)
+        rm = _eval_ctx(ctx, direction_mode='radial', radial_center=rc)
         rec = dict(kind='baseline_radial', name='keep_radial', metrics=rm)
         candidates.append(rec)
         if chart_quality_pass(rm, p):
@@ -197,7 +279,6 @@ def schedule_chart_strategy(V, VT, F, FT, faces, D_map, s=None, policy=None,
         return plan
 
     # L1 零畸变代价刚性旋转（径向结构不优先旋转；扇环先保持自然参数化）
-    rot = None
     if structure != 'radial':
         rot = optimal_rigid_rotation(V, VT, F, FT, faces, D_map)
         candidates.append(rot)
@@ -207,26 +288,13 @@ def schedule_chart_strategy(V, VT, F, FT, faces, D_map, s=None, policy=None,
 
     # L2/L3 固定拓扑方向约束 LSCM（自适应 λ：首个通过者即停，不做全网格盲扫）
     lscm_used = 0
-    if (solve_fn is not None) or (s is not None):
+    if solve_fn is not None or s is not None:
         lambdas = tuple(solve_lambdas if solve_lambdas is not None else p['lambdas'])
-        for lam in lambdas:
+        spec = _SolveSpec(solve_fn, s, lambdas, corner_nodes, solver_kwargs)
+        for cand, lam in _iter_lscm_candidates(ctx, spec):
             lscm_used += 1
-            if solve_fn is not None:
-                try:
-                    cand = solve_fn(V, VT, F, FT, faces, D_map, s, lam=lam, corner_nodes=corner_nodes, **solver_kwargs)
-                except TypeError:
-                    cand = solve_fn(V, VT, F, FT, faces, D_map, s, lam=lam)
-            else:
-                cand = _default_solve(V, VT, F, FT, faces, D_map, s, lam,
-                                      corner_nodes=corner_nodes, **solver_kwargs)
             if cand is None:
                 continue
-            if 'metrics' not in cand:
-                cand['metrics'] = evaluate_solution(V, VT, F, FT, faces, D_map, cand['res'],
-                                                    corner_nodes=corner_nodes)
-            cand.setdefault('kind', 'lscm')
-            cand.setdefault('name', 'lscm_lam%s' % lam)
-            cand['lam'] = lam
             cand['guard'] = distortion_guard(cand['metrics'], base, p)
             candidates.append(cand)
             if cand['guard']['ok'] and chart_quality_pass(cand['metrics'], p):
@@ -236,45 +304,16 @@ def schedule_chart_strategy(V, VT, F, FT, faces, D_map, s=None, policy=None,
     plan['lscm_solves'] = lscm_used
 
     # L4 剪裁候选：只有前面全部失败时才评估；剪裁候选格式 {'name','vt','changed_vt'[, 'metrics']}
-    cut_clean = []
-    for cut in (cut_candidates or []):
-        cm = cut.get('metrics')
-        if cm is None:
-            cm = evaluate_uv(V, cut['vt'], F, FT, faces, D_map)
-        g = distortion_guard(cm, base, p)
-        rec = dict(kind='cut', name=cut.get('name', 'cut'), vt=cut['vt'],
-                   changed_vt=cut.get('changed_vt', []), metrics=cm, guard=g)
-        candidates.append(rec)
-        if g['ok'] and chart_quality_pass(cm, p):
-            cut_clean.append(rec)
+    records, cut_clean = _evaluate_cuts(ctx, cut_candidates or [], base, p)
+    candidates.extend(records)
     if cut_clean:
         best = max(cut_clean, key=lambda c: (c['metrics']['dir_cons'], -c['metrics']['dist_p95']))
         plan.update(decision='cut', gate_pass=True, selected=best, reason='semantic_cut_quality_pass')
         return plan
 
-    # 无清洁候选：按不恶化护栏选 Pareto/得分最优的可行候选；否则回退基线
-    feasible = []
-    for c in candidates:
-        m = c['metrics']
-        if c['kind'] == 'baseline':
-            continue
-        if c['kind'] == 'baseline_radial':
-            continue
-        g = c.get('guard') or distortion_guard(m, base, p)
-        if not g['ok']:
-            continue
-        dir_gain = m['dir_cons'] - base['dir_cons']
-        rev_drop = base['reverse_frac'] - m['reverse_frac']
-        flip_drop = base['flips'] - m['flips']
-        if dir_gain >= p['fallback_dir_gain'] or rev_drop >= p['min_rev_drop'] or flip_drop > 0:
-            feasible.append(c)
-    if feasible:
-        # 先去重同 kind，再在可行集取得分最高（方向增益优先、p95 代价惩罚）
-        best = max(feasible, key=lambda c: (c['metrics']['dir_cons']
-                                            - p['score_p95_weight'] * max(0.0, c['metrics']['dist_p95'] - base['dist_p95'])))
-        fb_decision = 'rotate' if best['kind'] == 'rotation' else best['kind']
-        plan.update(decision=fb_decision, gate_pass=chart_quality_pass(best['metrics'], p),
-                    selected=best, reason='fallback_feasible_no_clean_candidate')
+    fb = _fallback_candidate(candidates, base, p)
+    if fb:
+        plan.update(fb)
         return plan
     plan.update(decision='keep', gate_pass=chart_quality_pass(base, p),
                 selected=candidates[0], reason='no_beneficial_candidate')
