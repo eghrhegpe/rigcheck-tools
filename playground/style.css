@@ -152,3 +152,9 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
 .rankList button{display:grid;grid-template-columns:4em 1fr auto;text-align:left;border-color:transparent;padding:6px 8px;font-size:13px}
 .rankList button span:first-child{color:var(--muted)}
 .rankList button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+
+.islandFilters{display:grid;grid-template-columns:auto repeat(2,minmax(0,1fr));align-items:center;gap:6px;margin-top:8px;font-size:12px}
+.islandFilters input{min-width:0;background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px}
+.rankRow{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center}
+.rankRow input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+.rankRow:has(:checked) button{background:var(--accent-soft);color:var(--accent)}

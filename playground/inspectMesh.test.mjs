@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -240,4 +240,21 @@ test('island ranks use full charts, stable ties and missing density last',()=>{
   assert.deepEqual(order('area',true),[3,1,2]);
   assert.deepEqual(order('defects'),[1,2,3]);
   assert.deepEqual(rows.map(r=>r.defects),[2,0,0]);
+});
+
+test('island filters combine inclusive bounds and distinguish overlap from crossing heat',()=>{
+  for (const maxOverlap of [0,10]) {
+    const a=createUvAnalyzer({maxOverlap});
+    for (const [id,u] of [0,0,2].entries())
+      a.add(u,0,u+1,0,u,1,0,0,id,1,0,id,0,1,id,0,{id});
+    const uv=a.finish();
+    a.heat.set(2,3);
+    const rows=islandRows({uv,uvHeat:a.heat,uvScales:a.scales});
+    assert.equal(filterIslands(rows,{overlap:'yes'}).length,maxOverlap?2:0);
+    assert.equal(filterIslands(rows,{overlap:'no'}).length,maxOverlap?1:0);
+    assert.equal(filterIslands(rows,{overlap:'unknown'}).length,maxOverlap?0:3);
+    assert.equal(filterIslands(rows,{minArea:.5,maxArea:.5,minStretch:1,maxStretch:1}).length,3);
+    assert.equal(filterIslands(rows,{maxArea:.49,overlap:'yes'}).length,0);
+    assert.equal(filterIslands([{stretch:null}],{maxStretch:1}).length,0);
+  }
 });

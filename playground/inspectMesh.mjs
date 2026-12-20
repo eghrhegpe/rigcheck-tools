@@ -251,10 +251,14 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
   // Color priority only. Do not change the inspection verdict or sample limit.
   const heat = new Map();
   // Viewer-only arrays indexed by original triangle ID, including holes without UV.
-  const scales = {};
+  const scales = {overlapFaces:new Set()};
   const levels = {UV_OUT_OF_CANVAS:1, UV_DISTORTED:1, UV_NEEDLE:2, UV_DEGENERATE:2, UV_OVERLAP:3, SELFINT_CROSSING:3};
   function remember(code, face, other) {
     if (!face) return;
+    if (code==='UV_OVERLAP') {
+      scales.overlapFaces.add(face.id);
+      if (other) scales.overlapFaces.add(other.id);
+    }
     const level = levels[code];
     if (level) {
       heat.set(face.id, Math.max(heat.get(face.id) || 0, level));
@@ -482,8 +486,17 @@ export function islandRows(model, pixels=0) {
   return Array.from(model.uvScales.islandStats, ([chart,stat])=>({
     chart, id:stat.id, stretch:stat.stretch, area:stat.uvArea,
     density:islandDensity(stat,model,pixels),
+    overlap:!model.uv?.overlap || !stat.uvArea ? 'unknown' :
+      chart.some(f=>model.uvScales.overlapFaces.has(f.id)) ? 'yes' : 'no',
     defects:chart.reduce((n,f)=>n+Number(model.uvHeat.has(f.id)),0)
   }));
+}
+
+export function filterIslands(rows, {minArea,maxArea,minStretch,maxStretch,overlap}={}) {
+  const within = (value,min,max) => (min==null && max==null) ||
+    (Number.isFinite(value) && (min==null || value>=min) && (max==null || value<=max));
+  return rows.filter(row=>within(row.area,minArea,maxArea) &&
+    within(row.stretch,minStretch,maxStretch) && (!overlap || row.overlap===overlap));
 }
 
 export function rankIslands(rows, key, ascending=false) {

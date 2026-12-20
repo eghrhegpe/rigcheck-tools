@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -158,7 +158,53 @@ function islandRanking(panel, session, selectIsland) {
   const count = node('span'), note = node('p');
   bar.append(metric,direction,locate);
   foot.append(back,count,more);
-  box.append(title,bar,list,foot,note);
+  const filters = node('div',undefined,'islandFilters');
+  const bounds = {};
+  for (const [key,name] of [['Area',metrics.area],['Stretch',metrics.stretch]]) {
+    filters.append(node('span',name[lang]));
+    for (const edge of ['min','max']) {
+      const input = node('input');
+      input.type = 'number'; input.min = '0'; input.step = 'any';
+      input.placeholder = edge==='min' ? ['Min','下限'][lang] : ['Max','上限'][lang];
+      input.setAttribute('aria-label',name[lang]+' '+input.placeholder);
+      input.oninput = applyFilters;
+      bounds[edge+key] = input;
+      filters.append(input);
+    }
+  }
+  const overlap = node('select');
+  overlap.setAttribute('aria-label',['UV overlap','UV 重叠'][lang]);
+  for (const [value,label] of Object.entries({
+    '':['Any overlap status','全部重叠状态'],yes:['Overlapping','有重叠'],
+    no:['No overlap detected','未发现重叠'],unknown:['Unchecked','未检查']
+  })) overlap.add(new Option(label[lang],value));
+  overlap.onchange = applyFilters;
+  const reset = node('button',['Reset filters','重置筛选'][lang]);
+  reset.onclick = () => {
+    for (const input of Object.values(bounds)) input.value = '';
+    overlap.value = '';
+    applyFilters();
+  };
+  const actions = node('div',undefined,'uvControls');
+  const total = node('span'), all = node('button',['Select matches','全选结果'][lang]);
+  const clear = node('button',['Clear','清空选择'][lang]);
+  const checked = new Set();
+  function sync() {
+    selectIsland(checked.size ? checked.values().next().value[0] : selectedChart[0],checked);
+    render();
+  }
+  function applyFilters() {
+    if (checked.size) { checked.clear(); sync(); }
+    sort();
+  }
+  all.onclick = () => {
+    for (const row of sorted) checked.add(row.chart);
+    sync();
+    if (matchMedia('(max-width:880px)').matches) revealUV();
+  };
+  clear.onclick = () => { checked.clear(); sync(); };
+  actions.append(overlap,reset,total,all,clear);
+  box.append(title,bar,filters,actions,list,foot,note);
   panel.append(box);
   const size = 6;
   let page = 0, rows, sorted, pixels, selectedChart;
@@ -175,30 +221,50 @@ function islandRanking(panel, session, selectIsland) {
       button.append(node('span',start+i+1),node('b','#'+row.id),node('span',text));
       button.onclick = () => {
         selectIsland(row.chart[0]);
-        list.children[i]?.focus({preventScroll:true});
+        list.children[i]?.lastChild.focus({preventScroll:true});
         if (matchMedia("(max-width:880px)").matches) revealUV();
       };
-      return button;
+      const line = node('div',undefined,'rankRow');
+      const check = node('input');
+      check.type = 'checkbox';
+      check.checked = checked.has(row.chart);
+      check.setAttribute('aria-label',['Select island ','选岛 '][lang]+row.id);
+      check.onchange = () => {
+        if (check.checked) checked.add(row.chart);
+        else checked.delete(row.chart);
+        sync();
+        list.children[i]?.firstChild.focus({preventScroll:true});
+      };
+      line.append(check,button);
+      return line;
     }));
+    total.textContent = sorted.length+' / '+rows.length+' · '+['Selected ','已选 '][lang]+checked.size;
+    all.disabled = !sorted.length;
+    clear.disabled = !checked.size;
+    locate.disabled = !sorted.some(row=>row.chart===selectedChart);
     const pages = Math.ceil(sorted.length/size);
     count.textContent = (page+1)+' / '+pages;
     back.disabled = !page;
     more.disabled = page+1===pages;
-    foot.hidden = pages===1;
-    note.textContent = key==='defects' ? ['Unique faces marked on the heatmap','按热图标记的三角面去重计数'][lang] :
+    foot.hidden = pages<=1;
+    note.textContent = !sorted.length ? ['No matching islands','没有符合条件的岛'][lang] : key==='defects' ? ['Unique faces marked on the heatmap','按热图标记的三角面去重计数'][lang] :
       key==='density' && !Number.isFinite(sorted[0].density) ?
         (model.uvs!==undefined ? t('pickHint') : t('noScale')) : '';
   }
   function sort() {
     session.sortKey = metric.value;
-    sorted = rankIslands(rows,metric.value,session.sortAsc);
+    const query = {overlap:overlap.value};
+    for (const [key,input] of Object.entries(bounds)) {
+      if (input.value!=='') query[key] = input.valueAsNumber;
+    }
+    sorted = rankIslands(filterIslands(rows,query),metric.value,session.sortAsc);
     page = 0;
     direction.textContent = session.sortAsc ? ['↑ Asc','↑ 升序'][lang] : ['↓ Desc','↓ 降序'][lang];
     render();
   }
   function reveal() {
     const rank = sorted.findIndex(row=>row.chart===selectedChart);
-    page = Math.floor(rank/size);
+    if (rank>=0) page = Math.floor(rank/size);
     render();
   }
   locate.textContent = ['Selected','当前岛'][lang];
@@ -207,7 +273,9 @@ function islandRanking(panel, session, selectIsland) {
   direction.onclick = () => { session.sortAsc = !session.sortAsc; sort(); };
   back.onclick = () => { page--; render(); };
   more.onclick = () => { page++; render(); };
-  return chart => {
+  return (chart,selection) => {
+    const resetSelection = selection===null && checked.size;
+    if (resetSelection) checked.clear();
     const changed = selectedChart && chart!==selectedChart;
     selectedChart = chart;
     if (!rows || pixels!==session.pixels) {
@@ -215,7 +283,8 @@ function islandRanking(panel, session, selectIsland) {
       rows = islandRows(model,pixels);
       sort();
     }
-    if (changed) reveal();
+    if (changed && !selection) reveal();
+    else if (resetSelection) render();
   };
 }
 
@@ -347,6 +416,11 @@ function uvNavigator(detail, samples, model, code) {
   };
   let index = 0, pair = samples[0], context = [], charts = [], picked = null;
   function paintIslandInfo() {
+    if (free && charts.length>1) {
+      const area = charts.reduce((n,c)=>n+model.uvScales.islandStats.get(c).uvArea,0);
+      islandInfo.textContent = ['Total UV area ','UV 面积合计 '][lang]+area.toPrecision(4);
+      return;
+    }
     const stats = charts.map(chart=>model.uvScales.islandStats.get(chart));
     islandInfo.textContent = stats.map((stat,i) => {
       const stretch = stat.stretch ? stat.stretch.toFixed(2)+'×' : '—';
@@ -365,9 +439,9 @@ function uvNavigator(detail, samples, model, code) {
         stats.some(stat => mode==='stretch' ? stat.stretch : mode==='density' && islandDensity(stat,model,session.pixels)))
       islandInfo.textContent += [' · island shading',' · 按岛着色'][lang];
   }
-  function present(triangles) {
+  function present(triangles,selection) {
     pair = triangles;
-    charts = [...new Set(pair.map(f=>model.uvScales.islandOf.get(f)).filter(Boolean))];
+    charts = selection?.size ? [...selection] : [...new Set(pair.map(f=>model.uvScales.islandOf.get(f)).filter(Boolean))];
     context = session.wholeIsland ? charts.flat().filter(f=>!pair.includes(f)) : [];
     paint();
     paintIslandInfo();
@@ -383,7 +457,7 @@ function uvNavigator(detail, samples, model, code) {
     session.activeCharts = session.wholeIsland ? charts : [];
     updateShade();
   }
-  function selectIsland(face) {
+  function selectIsland(face,selection=null) {
     const chart = face && model.uvScales.islandOf.get(face);
     if (!chart) return false;
     session.wholeIsland = true;
@@ -393,9 +467,10 @@ function uvNavigator(detail, samples, model, code) {
       position.textContent = model.uvScales.islandStats.get(chart).id+' / '+allCharts.length;
     }
     picked = face;
-    present([face]);
-    session.activeCharts = [chart];
-    ranking?.(chart);
+    island.disabled = !!selection?.size;
+    present([face],selection);
+    session.activeCharts = charts;
+    ranking?.(chart,selection);
     updateShade();
     return true;
   }
@@ -415,15 +490,19 @@ function uvNavigator(detail, samples, model, code) {
     if (session.wholeIsland) {
       ctx.fillStyle = color('accent');
       ctx.globalAlpha = 0.36;
+      const highlighted = free ? pair.concat(context) : context;
       for (const transform of [project,zoom]) {
         ctx.beginPath();
-        for (const {uv} of context) {
+        // Bound path tessellation cost when selecting thousands of islands.
+        let pending = 0;
+        for (const {uv} of highlighted) {
           ctx.moveTo(...transform(uv[0],uv[1]));
           ctx.lineTo(...transform(uv[2],uv[3]));
           ctx.lineTo(...transform(uv[4],uv[5]));
           ctx.closePath();
+          if (++pending===128) { ctx.fill(); ctx.beginPath(); pending=0; }
         }
-        ctx.fill();
+        if (pending) ctx.fill();
       }
       ctx.globalAlpha = 1;
     }
@@ -459,7 +538,7 @@ function uvNavigator(detail, samples, model, code) {
       ctx.closePath(); ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1;
       ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 4; ctx.stroke();
     }
-    label.textContent = picked ?
+    label.textContent = free && charts.length>1 ? ['Batch selection','批量选择'][lang] : picked ?
       ['Island pick','岛选择'][lang]+' · '+['face ','面 '][lang]+'#'+pair[0].id :
       ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
         [' · Triangle ',' · 三角面 '][lang]+pair.map(f=>'#'+f.id).join(' + ');
