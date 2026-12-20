@@ -151,6 +151,9 @@ function cancelStrictStageLoad() {
   delete D.g1_evidence;
   if (window.__viewerReady) clearFindingHighlight();
 }
+function pauseStrictEvidence() {
+  if (_strictG1 && !_strictG1.invalid) evidenceRefNotice('已离开证据定位。返回 3D 可重新核验。');
+}
 function showPane(k) {
   const leavingVariant = curTab === 'variant' && k !== 'variant';
   const leavingBorrowed = k !== curTab && (curTab === 'uv' || curTab === 'anim');
@@ -168,7 +171,10 @@ function showPane(k) {
     if (el) el.style.display = (p === k) ? (flex ? 'flex' : 'block') : 'none';
   }
   if (leavingVariant || leavingBorrowed) {
-    if (leavingVariant) { ++_variantScopeSeq; ++_previewSeq; cancelStrictStageLoad(); exitQuad(); }
+    if (leavingVariant) {
+      ++_variantScopeSeq; ++_previewSeq; cancelStrictStageLoad(); exitQuad();
+      if (vTab === '3d') pauseStrictEvidence();
+    }
     releaseViewport();
     if (k === 'defect') setStageLayers('defect');
   }
@@ -464,6 +470,7 @@ function setVariantTab(tab) {
   ++_variantScopeSeq;
   ++_previewSeq;
   cancelStrictStageLoad();
+  if (vTab === '3d' && tab !== '3d') pauseStrictEvidence();
   if (vTab === 'quad' && tab !== 'quad') exitQuad();
   vTab = tab;
   const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 多模同框占用借来的 #viewport
@@ -1128,6 +1135,13 @@ function renderStepper() {
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
   anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); },
   tools: () => renderTools() };
+function enterRailPane(t) {
+  const resume = _strictG1 && curTab !== 'variant' && t === 'variant' && vTab === '3d';
+  showPane(t);
+  if (resume) { setVariantTab('3d'); return; }
+  if (t === 'ledger') ledTab(ledSec);
+  TABFN[t]?.();
+}
 document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
   const t = b.dataset.tab;
   if (b.dataset.locktip) { toast('⛔ ' + b.dataset.locktip); return; }
@@ -1140,9 +1154,7 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
     setAsset(curAsset.dir, 'defect');
     return;
   }
-  showPane(t);
-  if (t === 'ledger') ledTab(ledSec);
-  TABFN[t]?.();
+  enterRailPane(t);
 });
 {
   const _t0 = startTabFromUrl();

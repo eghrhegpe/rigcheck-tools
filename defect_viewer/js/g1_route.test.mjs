@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import * as pool from './variant_pool.js';
+import {createDataLoader} from './data_loader.js';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const exact = {name:'same.glb', dir:'asset/b/db', model_ref:'b/db/same.glb', registered:true};
@@ -93,4 +94,62 @@ test('leaving a strict stage aborts data and clears the previous locator', () =>
   assert.equal(ctx._switchSeq,7);
   assert.deepEqual(ctx.D,{});
   assert.equal(ctx.cleared,true);
+});
+
+test('returning to an already selected strict 3D tab requests fresh verification', () => {
+  const calls = [];
+  const ctx = {_strictG1:{},curTab:'overview',vTab:'3d',
+    showPane:t=>{ctx.curTab=t;calls.push(['pane',t]);},
+    setVariantTab:t=>calls.push(['verify',t]),TABFN:{variant:()=>calls.push(['render'])}};
+  const start=app.indexOf('function enterRailPane(');
+  assert.ok(start>=0);
+  runInNewContext(app.slice(start,app.indexOf('\n}',start)+2),ctx);
+  ctx.enterRailPane('variant');
+  assert.deepEqual(calls,[['pane','variant'],['verify','3d']]);
+  ctx.enterRailPane('variant');
+  assert.deepEqual(calls.slice(2),[['pane','variant'],['render']]);
+  ctx._strictG1=null;
+  ctx.curTab='overview';
+  ctx.enterRailPane('variant');
+  assert.deepEqual(calls.slice(4),[['pane','variant'],['render']]);
+});
+
+test('a late exact stage body that ignores abort cannot commit data', async t => {
+  const oldFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=oldFetch;});
+  const url='/api/obj-three?dir=asset&obj=b%2Fdb%2Fsame.glb&exact=1';
+  const extract=(name)=>{
+    const start=app.search(new RegExp('^(?:async )?function '+name+'\\(', 'm'));
+    assert.ok(start>=0);
+    return app.slice(start,app.indexOf('\n}',start)+2);
+  };
+  for (const leave of [true,false]) {
+    const events=[], noop=()=>{}, previous={data:'existing'};
+    const ctx={AbortController,_strictG1:{},_previewSeq:1,_switchSeq:0,_dataCtrl:null,
+      DATA:'prior-url',D:previous,curTab:'variant',curAsset:asset,metas:[],window:{__viewerReady:true},
+      clearFindingHighlight:noop,$:()=>({}),vlog:noop,recomputeGate:noop,loadMappingGate:noop,
+      renderStats:noop,renderSourcesHook:noop,emitState:noop,showPane:noop,console:{log:noop},
+      applyData:()=>events.push('apply'),syncUrl:()=>events.push('url')};
+    ctx.loadJson=createDataLoader({$:ctx.$,statsEmpty:()=>null,getToken:()=>ctx._switchSeq,
+      getAsset:()=>ctx.curAsset,getMetas:()=>[],getD:()=>ctx.D,setD:v=>{ctx.D=v;},
+      normalizeD:x=>x,emptyD:()=>({})});
+    runInNewContext(['switchData','cancelStrictStageLoad'].map(extract).join('\n'),ctx);
+    let reply,onBody,signal;
+    const waiting=new Promise(resolve=>{onBody=resolve;});
+    globalThis.fetch=async (u,opts)=>{
+      assert.equal(u,url);
+      signal=opts.signal;
+      return {ok:true,json:()=>new Promise(resolve=>{reply=resolve;onBody();})};
+    };
+    const switching=ctx.switchData(url,{force:true});
+    await waiting;
+    if(leave){ctx.curTab='overview';ctx.cancelStrictStageLoad();}
+    assert.equal(signal.aborted,leave);
+    reply({vertices:49397,poses:[]});
+    assert.equal(await switching,!leave);
+    assert.equal(ctx.DATA,leave?'prior-url':url);
+    if(leave) assert.equal(ctx.D,previous);
+    else assert.equal(ctx.D.vertices,49397);
+    assert.deepEqual(events,leave?[]:['apply','url']);
+  }
 });
