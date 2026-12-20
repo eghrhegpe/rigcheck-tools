@@ -604,4 +604,21 @@ check("B1.3 summarize_gate_verdict 输出阻断/警告/来源与日志",
       and _sum.weights_source == "rebuild"
       and _sum.log == "GATE verdict OK（G4/G5/G6r WARN）｜weights_source=rebuild", str(_sum))
 
+# B1.5 G6t 阶段显式化：禁跑仍返回完整默认结构与件->骨集合，不丢报告字段
+_tm = type("_TM", (), {"name": "cloth_x", "vertex_groups": [
+    type("_TG", (), {"name": "DEF-spine"})(),
+    type("_TG", (), {"name": "DEF-upper_arm.L"})(),
+]})()
+_tg = bg.run_torso_gate(None, [_tm], enabled=False, deform_enabled=True)
+check("B1.5 run_torso_gate 未启用时显式 SKIP 且保留报告默认字段",
+      _tg.verdict == "SKIP" and _tg.worst == {} and _tg.rows == []
+      and _tg.bones == [] and _tg.probe["status"] == "unmeasured"
+      and _tg.probe["reason"] == "disabled" and _tg.classes == {"cloth"}
+      and _tg.pb_all == {"cloth_x": {"DEF-spine", "DEF-upper_arm.L"}}
+      and _tg.wt == {} and _tg.worst_part == "" and _tg.worst_bone == ""
+      and _tg.section_png == "", vars(_tg))
+_tg2 = bg.run_torso_gate(None, [_tm], enabled=True, deform_enabled=False)
+check("B1.5 run_torso_gate deform 关闭时不扫描",
+      _tg2.verdict == "SKIP" and _tg2.probe["reason"] == "disabled", vars(_tg2))
+
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹 + B1 helper）" % OK)
