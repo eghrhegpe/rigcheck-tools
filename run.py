@@ -496,7 +496,7 @@ def _unpack_meshopt(path: Path) -> Path:
     exe = blender_path.try_find()
     if not exe:
         raise RuntimeError("找不到 Blender，无法解 meshopt；请设 RIGCHECK_BLENDER")
-    script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
+    script = Path(__file__).resolve().parent / _script("glb_unpack")
     r = run_capture(blender_path.blender_argv(str(exe), str(script), "--in", str(path), "--out", str(dst), exit_code=None, python_flag='--python'))
     if r.returncode != 0 or not dst.exists():
         raise RuntimeError(f"glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}")
@@ -527,7 +527,7 @@ def cmd_unpack(a) -> int:
         if not exe:
             print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
             return 2
-        script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
+        script = Path(__file__).resolve().parent / _script("glb_unpack")
         r = run_capture(blender_path.blender_argv(str(exe), str(script), "--in", str(path), "--out", str(dst), exit_code=None, python_flag='--python'))
         if r.returncode != 0 or not dst.exists():
             print(f"× glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}", file=sys.stderr)
@@ -3009,7 +3009,7 @@ def _dump_glb_channels(g: Path) -> dict:
     import subprocess
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
-    r2 = run_capture(py_argv(HERE / "glb" / "glb_tex_dump.py", g, "--outdir", tmp), encoding="utf-8", errors="replace")
+    r2 = run_capture(py_argv(HERE / "tools" / "glb" / "glb_tex_dump.py", g, "--outdir", tmp), encoding="utf-8", errors="replace")
     if r2.returncode != 0:
         return {}
     return {q.stem: q for q in tmp.iterdir() if q.suffix.lower() in (".jpg", ".png", ".webp")}

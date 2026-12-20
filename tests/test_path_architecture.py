@@ -236,6 +236,17 @@ def test_repo_baseline_clean():
     return True
 
 
+def test_root_entry_layout_refs_resolve():
+    """根级入口 run.py 里的脚本路径必须指向当前分层布局，不能残留旧 glb/ 目录。"""
+    from infrastructure.registry.run_runtime import HERE, _script
+    src = (HERE / "run.py").read_text(encoding="utf-8")
+    assert '"glb" / "glb_unpack.py"' not in src
+    assert 'HERE / "glb" / "glb_tex_dump.py"' not in src
+    assert (HERE / _script("glb_unpack")).is_file()
+    assert (HERE / "tools" / "glb" / "glb_tex_dump.py").is_file()
+    return True
+
+
 def main():
     checks = [
         ("map_dependencies", test_map_dependencies),
@@ -247,6 +258,7 @@ def main():
         ("manual_root_derivation_flagged", test_manual_root_derivation_flagged),
         ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),
         ("repo_baseline_clean", test_repo_baseline_clean),
+        ("root_entry_layout_refs_resolve", test_root_entry_layout_refs_resolve),
     ]
     failed = 0
     for name, fn in checks:

@@ -73,6 +73,19 @@ with tempfile.TemporaryDirectory() as td:
         _u.RULE_SOURCES.update(_orig_src)
         _u.tools_dir = _orig_td
 
+# ── ②c 旧 basename 落空时，兜底扫描必须能进两层族目录（tools/glb/x.py）──
+with tempfile.TemporaryDirectory() as td:
+    nested = Path(td) / "tools" / "glb"
+    nested.mkdir(parents=True)
+    (nested / "stale_name.py").write_text("GATE_REV = 7\n", encoding="utf-8")
+    _orig_td2 = _u.tools_dir
+    _u.tools_dir = lambda: Path(td)
+    try:
+        check("rule_source_path-两层族目录兜底",
+              _u._rule_source_path("stale_name.py").resolve(), (nested / "stale_name.py").resolve())
+    finally:
+        _u.tools_dir = _orig_td2
+
 # ── ③ / ④ status_scan 的三种情形 ──
 _cur_gate = rule_rev("glb_gate")
 _cur_fam = rule_rev("rig_families")

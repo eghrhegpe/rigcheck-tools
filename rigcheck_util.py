@@ -464,17 +464,18 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
 # 里没有规则版本 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS，今日 gate 记 FAIL）。
 # 修法不是新造 hash 机制，是把各判据文件**已经有的** rev 常量抄进冻结副本。
 RULE_SOURCES = {
-    "bind_gate": ("bind_gate.py", "GATE_REV"),
-    "split_gate": ("split_gate.py", "SPLIT_GATE_REV"),
-    "glb_gate": ("glb_gate.py", "GLB_GATE_REV"),
-    "rig_families": ("rig_families.py", "RIG_FAMILIES_REV"),
+    # 路径一律写相对工具仓根的真实位置：上游按族下沉后，旧 basename 会静默读不到 rev。
+    "bind_gate": ("bind/bind_gate.py", "GATE_REV"),
+    "split_gate": ("split/split_gate.py", "SPLIT_GATE_REV"),
+    "glb_gate": ("tools/glb/glb_gate.py", "GLB_GATE_REV"),
+    "rig_families": ("core/rig_families.py", "RIG_FAMILIES_REV"),
     "probe_deform": ("bind/bind_probe_deform.py", "PROBE_DEFORM_REV"),
-    "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
-    "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
+    "anim_probe": ("anim/anim_probe.py", "ANIM_PROBE_REV"),
+    "glb_probe": ("tools/glb/glb_probe.py", "GLB_PROBE_REV"),
     # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 g1gate 的 verdict 只进 stdout/--json，
     # 固化侧没人消费——绑定 U1 开绑没有机器证据「G1 出口体检已过」。
     "g1gate": ("tools/gate/g1gate.py", "G1GATE_REV"),
-    "part_map": ("part_map.py", "PART_MAP_REV"),
+    "part_map": ("core/part_map.py", "PART_MAP_REV"),
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
     # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
     "budget": ("rigcheck_util.py", "BUDGET_REV"),
@@ -532,9 +533,14 @@ def _rule_source_path(rel: str):
     stem = os.path.basename(rel)
     if not stem.endswith(".py"):
         stem += ".py"
-    for d in sorted(tools_dir().iterdir()):
+    root = tools_dir()
+    for d in sorted(root.iterdir()):
         if d.is_dir() and (d / stem).exists():
             return d / stem
+    # 两层的族布局（tools/glb/x.py、tools/rig/x.py）也兜住，避免上游再挪一层就静默 None。
+    for d in sorted(root.glob(f"*/*/{stem}")):
+        if d.exists():
+            return d
     return p
 
 
