@@ -39,7 +39,9 @@ def polygon_signed_area(pts):
 
 
 def face_areas3(P, F):
-    """三角面 3D 面积：(P (N,3), F (M,3)) → (M,)。"""
+    """三角面 3D 面积：(P (N,3), F (M,3)) → (M,)；也接受空面列表。"""
+    if len(F) == 0 and np.ndim(F) == 1:
+        return np.empty(0, dtype=float)
     a = P[F[:, 1]] - P[F[:, 0]]
     b = P[F[:, 2]] - P[F[:, 0]]
     return 0.5 * np.linalg.norm(np.cross(a, b), axis=1)

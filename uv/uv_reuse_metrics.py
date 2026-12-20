@@ -54,8 +54,10 @@ def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,
     transfer              : 可选预计算的 transfer_surface 结果（避免重复 BVH 查询）
     """
     if transfer is None:
+        # The OBJ adapter can represent a face-less mesh as a flat empty face table.
+        transfer_faces = np.empty((0, 3), dtype=int) if len(low_F) == 0 else low_F
         transfer = _ts.transfer_surface(high_V, high_F, high_UV,
-                                        low_V, low_F, bbox_diag=bbox_diag)
+                                        low_V, transfer_faces, bbox_diag=bbox_diag)
     high_at_low = transfer["high_uvc"]
     uncovered = transfer["uncovered"]
     n = len(low_F)

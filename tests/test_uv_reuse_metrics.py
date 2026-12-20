@@ -10,6 +10,8 @@
 """
 import os
 import sys
+import tempfile
+from pathlib import Path
 
 import numpy as np
 
@@ -18,6 +20,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from uv import uv_reuse_metrics as rm
+from uv import uv_transfer_surface as tr
 
 
 def _plane():
@@ -131,6 +134,25 @@ def t_face_reuse_weights_the_low_surface():
     np.testing.assert_allclose(rep["area_weighted_reuse"], 0.2)
 
 
+def t_empty_low_faces_keep_empty_reuse_report():
+    V, F, UV, _ = _plane()
+    uv = np.empty((0, 3, 2))
+    transfer = dict(high_uvc=uv, uncovered=np.empty((0, 3), bool),
+                    cross_chart_faces=np.empty(0, bool))
+    for faces in ([], np.array([], dtype=int), F[:0]):
+        for precomputed in (transfer, None):
+            rep = rm.face_reuse(V, F, UV, V, faces, uv, transfer=precomputed)
+            assert rep["consistent"].shape == (0,) and rep["consistent"].dtype == bool
+            assert rep["faces"] == rep["uncovered"] == rep["cross_chart_faces"] == 0, rep
+            assert rep["face_reuse_frac"] == rep["area_weighted_reuse"] == 0.0, rep
+            assert rep["dev_texel_mean"] is rep["dev_texel_median"] is rep["dev_texel_p95"] is None, rep
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "vertices-only.obj"
+        target.write_text("v 0 0 0\n", encoding="utf-8")
+        empty = rm.face_reuse(V, F, UV, *tr.read_obj_uv(target))
+    assert empty["faces"] == 0 and empty["dev_texel_p95"] is None, empty
+
+
 def t_texel_reuse_skips_nonfinite_faces_on_either_input():
     _, F, UV, _ = _plane()
     good = rm.texel_reuse(F[:1], UV[:1], F[:1], UV[:1], res=32)
@@ -161,7 +183,9 @@ def main():
     print("PASS t_face_reuse_weights_the_low_surface")
     t_texel_reuse_skips_nonfinite_faces_on_either_input()
     print("PASS t_texel_reuse_skips_nonfinite_faces_on_either_input")
-    print("10/10 PASS")
+    t_empty_low_faces_keep_empty_reuse_report()
+    print("PASS t_empty_low_faces_keep_empty_reuse_report")
+    print("11/11 PASS")
 
 
 if __name__ == "__main__":

@@ -47,6 +47,12 @@ def test_geom_area_formulas():
     assert np.allclose(uv_geom.face_areas3(V, F), [0.5])
 
 
+def test_face_areas_accept_empty_tables_without_touching_positions():
+    P = np.zeros((0, 3), dtype=np.float32)
+    for F in ([], np.empty(0, dtype=int), np.empty((0, 3), dtype=int)):
+        assert uv_geom.face_areas3(P, F).shape == (0,)
+
+
 def test_area_and_chart_aliases_point_to_single_source():
     assert rw._signed_area is uv_geom.signed_area2
     assert ts._signed_area is uv_geom.signed_area2
