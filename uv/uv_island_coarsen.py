@@ -932,7 +932,7 @@ def cone_releases(v, faces, old, mesh, paid, hit, gain, report):
                     open=list(map(int,edges[j])), close=list(map(int,edges[k])))
 
 
-def patch_weld(mesh, old, axis, forward, trace, ids, xyz):
+def patch_weld(mesh, old, axis, forward, trace, ids, xyz, locate=False):
     """Discover a continuous flat neighbour of the weakest face on the sliding path."""
     runs = trace['runs'] = []
     def solve(patch):
@@ -946,6 +946,9 @@ def patch_weld(mesh, old, axis, forward, trace, ids, xyz):
             step['weakest_face'] = int(ids[step['weakest']])
         return seed
     seed = solve(None)
+    if locate and seed is not None:
+        trace['stop'] = 'no collapse'
+        return None
     if seed is not None or not runs[0]['path']:
         trace['stop'] = runs[0]['stop']
         return seed
@@ -963,6 +966,8 @@ def patch_weld(mesh, old, axis, forward, trace, ids, xyz):
     pair = np.array([i,near[dot[near].argmax()]])
     ring = np.flatnonzero(np.isin(keys,keys[pair]).any(1))
     trace.update(patch_faces=ids[pair].tolist(),ring_faces=ids[ring].tolist())
+    if locate:
+        return pair,ring
     for budget,limit in ((0.,0),(.5,0),(.5,8),(.5,32),(.25,64),(0.,128)):
         seed = solve((pair,ring,budget,limit))
         if seed is not None:
@@ -970,6 +975,45 @@ def patch_weld(mesh, old, axis, forward, trace, ids, xyz):
             return seed
     trace['stop'] = 'no closure'
     return None
+
+
+def exchange_weld(v, faces, old, paid, mesh, axis, forward, trace, ids):
+    """Find the collapse on the reference move, then restart each exchange from old UV."""
+    import uv_cut_relocation as cut
+    patch = patch_weld(mesh,old,axis,forward,trace,ids,v[faces],locate=True)
+    if patch is None:
+        return
+    pair,ring = patch
+    trace['exchanges'] = []
+    for net,top,info in cut.crease_exchange(v,faces,old,paid,ring,trace):
+        trace['exchanges'].append(info)
+        info['linear_status'] = cone_linear_status(top,old,axis,forward)
+        if info['linear_status']==2:
+            continue
+        info['runs'] = []
+        for limit,band in ((8,.0005),(8,0.),(16,.0005)):
+            run = dict(condition_limit=limit,budget=.5,tangent=band,path=[])
+            info['runs'].append(run)
+            seed = progressive_weld(top,old,axis,forward,run,steps=192,area_floor=.001,
+                                    tangent=band,independent=True,patch=(pair,ring,.5,limit))
+            for step in run['path']:
+                step['weakest_face'] = int(ids[step.pop('weakest')])
+            if seed is not None:
+                yield net,top,seed,(pair,ring,limit),info,run
+    trace['stop'] = 'exhausted'
+
+
+def exchange_valid(old, trial, patch, info):
+    pair,ring,limit = patch
+    base = old[:,1:]-old[:,:1]
+    g = np.linalg.solve(base,trial[:,1:]-trial[:,:1])
+    det = np.linalg.det(g)
+    weights = np.linalg.det(base)[ring]
+    info.update(final_ring=float(np.average(det[ring],weights=weights)),
+                final_condition=float(np.linalg.cond(g[pair]).max()),
+                final_jump=float(abs(g[pair[0]]-g[pair[1]]).max()))
+    return (det.min()>.001 and info['final_ring']>=.5 and
+            info['final_condition']<=limit and info['final_jump']<=.08000001)
 
 
 def sliding_weld(mesh, old, axis, forward, trace, ids):
@@ -1042,11 +1086,17 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                 if candidate_id is not None and row['trials'] != candidate_id:
                     row['skipped'] = row.get('skipped',0)+1
                     continue
-                continuing = init in ('progressive','sliding','patch')
+                continuing = init in ('progressive','sliding','patch','exchange')
                 if continuing:
                     trace = dict(candidate=row['trials'],gain_mm=float(gain*1000))
                     row.setdefault('progressive',[]).append(trace)
-                    if init == 'patch':
+                    if init == 'exchange':
+                        choices = exchange_weld(v,f[ids],old,paid,mesh,turn_flow,flow,trace,ids)
+                        selected = next(choices,None)
+                        if selected is not None:
+                            gain,mesh,seed,guard,exchange,run = selected
+                            trace['stop'] = 'closed seed'
+                    elif init == 'patch':
                         seed = patch_weld(mesh,old,turn_flow,flow,trace,ids,v[f[ids]])
                     elif init == 'sliding':
                         seed = sliding_weld(mesh,old,turn_flow,flow,trace,ids)
@@ -1188,6 +1238,16 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                 if not winding_ok(v, f[ids], trial):
                     row['rejected']['winding'] += 1
                     continue
+                if init == 'exchange':
+                    import uv_cut_relocation as cut
+                    normalized = trial*np.sqrt(area(ref)/area(trial))
+                    _,edge_list,corners = cut.network(f[ids],old,paid)
+                    actual = cut.gaps(normalized,corners)
+                    expected = (np.diff(mesh.ravel()[corners],axis=2)!=0).any((1,2))
+                    if not np.array_equal(actual,expected) or not exchange_valid(old,normalized,guard,run):
+                        row['rejected']['exchange'] += 1
+                        continue
+                    trace['stop'] = 'accepted'
                 layout[ids] = (trial-trial.mean((0, 1))) * np.sqrt(area(ref)/area(trial))
                 row['accepted'] += 1
                 row['picks'].append(dict(first_face=int(ids[0]), length=gain, hair=bool(group >= 0)))
@@ -2265,13 +2325,13 @@ def main():
     parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
     parser.add_argument('--elastic-cap', action='store_true', help='guard and relax joined crown charts')
     parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
-    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding','patch'),
-                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure, patch protects a coplanar pair and its one-ring')
+    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding','patch','exchange'),
+                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure, patch protects a coplanar pair and its one-ring, exchange trades two old seam edges for one fold path')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
-    if args.path_candidate is not None and (args.path_candidate<1 or args.path_init not in ('progressive','sliding','patch')
+    if args.path_candidate is not None and (args.path_candidate<1 or args.path_init not in ('progressive','sliding','patch','exchange')
                                              or args.arap_multi!=1 or args.rounds!=0):
-        parser.error('--path-candidate requires progressive/sliding/patch, --arap-multi 1 and --rounds 0')
+        parser.error('--path-candidate requires progressive/sliding/patch/exchange, --arap-multi 1 and --rounds 0')
     if args.path_init and not args.crease_path:
         parser.error('--path-init requires --crease-path')
     if args.crease_path and (not args.crown_relocate or not 2 <= args.crease_path <= 8):

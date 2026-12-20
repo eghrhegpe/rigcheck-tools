@@ -10,6 +10,30 @@ from uv import uv_cut_relocation as cut
 
 
 class CutTests(unittest.TestCase):
+    def test_exchange_two_edges_for_fold(self):
+        f = np.array([[0,1,2],[0,2,3],[0,3,4],[0,4,1]])
+        v = np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[-1.,0.,1.],[0.,-1.,0.]])
+        uv = v[f,:2].copy()
+        uv[0,2,0] += .01
+        uv[2,1,0] += .01
+        paid = {(0,k) for k in range(1,5)}
+        options = cut.crease_exchange(v,f,uv,paid,np.arange(4),{})
+        self.assertTrue(options)
+        for net,top,info in options:
+            self.assertGreater(net,0)
+            self.assertEqual(info['close'],[[0,2],[0,3]])
+            self.assertEqual(info['open'],[[0,4]])
+            self.assertGreater(min(info['folds']),40)
+        v[:,2] = 0
+        self.assertFalse(cut.crease_exchange(v,f,uv,paid,np.arange(4),{}))
+
+    def test_exchange_final_guard(self):
+        uv = np.array([[[0.,0.],[1.,0.],[1.,1.]],[[0.,0.],[1.,1.],[0.,1.]]])
+        guard = (np.arange(2),np.arange(2),8)
+        self.assertTrue(cut.c.exchange_valid(uv,uv,guard,{}))
+        for trial in (uv*.5,uv*[10.,.1],uv*[-1.,1.]):
+            self.assertFalse(cut.c.exchange_valid(uv,trial,guard,{}))
+
     def test_joint_order(self):
         mesh = np.arange(9).reshape(3,3)
         pairs = [(1,3),(4,6),(3,7)]

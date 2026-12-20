@@ -177,6 +177,66 @@ def network(faces, old, paid):
     return mesh, edges, np.asarray(corners, int).reshape(-1,2,2)
 
 
+def crease_exchange(v, faces, old, paid, patch, report):
+    '''Close two paid edges together and release one connected shorter fold path.'''
+    from itertools import combinations
+    base, edges, corners = network(faces, old, paid)
+    def split(top):
+        return np.any(np.diff(top.ravel()[corners],axis=2)!=0,axis=(1,2))
+    if not edges:
+        report.update(old_edges=0,pairs=0,attempts=0,exact=0)
+        return []
+    initial = split(base)
+    before = gaps(old,corners)
+    a,b,c = v[faces].transpose(1,0,2)
+    normal = np.cross(b-a,c-a)
+    normal /= np.maximum(np.linalg.norm(normal,axis=1,keepdims=True),1e-30)
+    x,y = normal[corners[:,0]//3].transpose(1,0,2)
+    angle = np.degrees(np.arccos(np.clip((x*y).sum(1),-1,1)))
+    lengths = np.linalg.norm(np.diff(v[edges],axis=1)[:,0],axis=1)
+    near = np.isin(edges,faces[patch]).any(1)
+    report.update(old_edges=int(before.sum()),pairs=0,attempts=0,exact=0)
+    options = {}
+    for pair in combinations(np.flatnonzero(initial & before),2):
+        if not near[list(pair)].any():
+            continue
+        report['pairs'] += 1
+        top = join(base,base.ravel()[corners[list(pair)]].reshape(-1,2))
+        expected = initial.copy()
+        expected[list(pair)] = False
+        if not np.array_equal(split(top),expected):
+            continue
+        credit = lengths[list(pair)].sum()
+        allowed = np.flatnonzero(~initial & (angle>40) & (lengths<credit))
+        stack = [(top,(),None,credit)]
+        while stack:
+            current,path,end,balance = stack.pop()
+            for j in allowed:
+                if j in path or lengths[j]>=balance or (end is None and not near[j]):
+                    continue
+                u,w = edges[j]
+                if end is not None and end not in (u,w):
+                    continue
+                report['attempts'] += 1
+                trial = release(current,current.ravel()[corners[j,:,0]])
+                chain = path+(int(j),)
+                check = expected.copy()
+                check[list(chain)] = True
+                if not np.array_equal(split(trial),check):
+                    continue
+                net = float(balance-lengths[j])
+                info = dict(close=np.asarray(edges)[list(pair)].tolist(),
+                            open=np.asarray(edges)[list(chain)].tolist(),
+                            folds=angle[list(chain)].tolist(),net_mm=1000*net)
+                options[trial.tobytes()] = (net,trial,info)
+                if len(chain)<3:
+                    for nxt in (u,w):
+                        if nxt!=end:
+                            stack.append((trial,chain,nxt,net))
+    report['exact'] = len(options)
+    return sorted(options.values(),key=lambda item:-item[0])
+
+
 def weld_turn_floor(old, corners):
     """Minimum worst turn for exact welding, with both copies in the same 3D order."""
     ends = old.reshape(-1,2)[corners]
