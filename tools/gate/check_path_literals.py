@@ -15,13 +15,24 @@ ALLOW = {"paths.py", "check_path_literals.py"}
 
 
 def scan(root=ROOT):
+    """扫描全部规范脚本（根级 + 族目录 + 分层）；旧 root.glob 分类后只剩 10 件。"""
+    root = Path(root)
+    try:
+        import registry
+        paths = registry.script_paths(root)
+    except Exception:  # noqa: BLE001
+        paths = sorted(root.glob("*.py"))
     hits = []
-    for p in sorted(Path(root).glob("*.py")):
+    for p in sorted(paths):
         if p.name in ALLOW:
             continue
         for i, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             if PAT.search(line):
-                hits.append({"file": p.name, "line": i, "text": line.strip()[:160]})
+                try:
+                    rel = p.relative_to(root).as_posix()
+                except Exception:  # noqa: BLE001
+                    rel = p.name
+                hits.append({"file": rel, "line": i, "text": line.strip()[:160]})
     return hits
 
 

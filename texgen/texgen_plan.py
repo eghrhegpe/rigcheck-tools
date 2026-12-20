@@ -427,10 +427,8 @@ def _write_candidate_atomic(out_path, V, VT, F, FT) -> str:
         _os.replace(tmp, out)
     except Exception:
         if _os.path.exists(tmp):
-            try:
+            with contextlib.suppress(OSError):
                 _os.unlink(tmp)
-            except OSError:
-                pass
         raise
     return str(out)
 
@@ -690,10 +688,10 @@ def render_plan(plan: dict) -> str:
         qa = ar.get("quality_after") or {}
         if qb:
             lines.append(f"    修复前: verdict={qb.get('verdict')} FAIL缺陷={qb.get('hard_fail_defects')} "
-                         f"self_overlap={qb.get('facts', {}).get('self_overlap_px')}px")
+                         f"self_overlap={(qb.get('facts') or {}).get('self_overlap_px')}px")
         if qa:
             lines.append(f"    修复后: verdict={qa.get('verdict')} FAIL缺陷={qa.get('hard_fail_defects')} "
-                         f"self_overlap={qa.get('facts', {}).get('self_overlap_px')}px")
+                         f"self_overlap={(qa.get('facts') or {}).get('self_overlap_px')}px")
         for a in ar.get("attempts") or []:
             if a.get("skipped"):
                 lines.append(f"    - [跳过] {a.get('route')}: {a.get('reason')}")

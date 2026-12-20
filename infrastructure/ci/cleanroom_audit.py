@@ -293,9 +293,12 @@ def scan_test_bootstrap(root: Path) -> list[dict]:
     for d in root.iterdir():
         if d.is_dir() and d.name not in SKIP_PARTS and not d.name.startswith(".") \
                 and d.name != "tests":
-            for q in d.glob("*.py"):
-                fam_of.setdefault(q.stem, d.name)
-                fam_members.setdefault(d.name, set()).add(q.stem)
+            for q in d.rglob("*.py"):
+                if any(x in SKIP_PARTS or x.startswith(".") for x in q.relative_to(root).parts):
+                    continue
+                fam = q.parent.relative_to(root).as_posix()
+                fam_of.setdefault(q.stem, fam)
+                fam_members.setdefault(fam, set()).add(q.stem)
     for p in sorted(tests.glob("test_*.py")):
         src = _read(str(p))
         frags = _boot_dirs(src)
@@ -310,6 +313,9 @@ def scan_test_bootstrap(root: Path) -> list[dict]:
             if not fam:
                 return True
             if fam in frags or n in frags:
+                return True
+            parts = fam.split("/")
+            if len(parts) > 1 and all(part in frags for part in parts):
                 return True
             # 插的是「族里另一件」的父目录（`find_script(..., "head_anchor_core.py").parent`）
             # ——等价于插了族目录，同族裸名都能解析。
