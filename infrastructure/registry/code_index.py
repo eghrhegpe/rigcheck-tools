@@ -77,24 +77,19 @@ def _first_doc_line(node) -> str:
 
 
 def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
-    """AST 扫根级 `*.py` → {词干: {path, doc, imports, defs}}。
+    """AST 扫全部规范脚本 → {词干: {path, doc, imports, defs}}。
 
+    扫描面统一走 `registry.script_paths`（根级 + 族目录 + 分层），不在本模块维护
+    第二套目录遍历口径；否则族/分层规则演进时这里会静默漏脚本。
     解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
     """
     mods, errors = {}, []
+    import registry
+    _files = list(registry.script_paths(here))
     # 2026-12-11：test_*.py 搬进 tests/ 后默认**不进工具索引**（它们是测试不是工具，
     # `test_tools_api` 断言「测试域 cap 必须 0」）。只有 `--tests` 检索时才扩这一层。
-    _files = sorted(here.glob("*.py"))
     if include_tests:
         _files += sorted((here / "tests").glob("test_*.py"))
-    # 2026-12-12：工具按族分层（anim/uv/hair/part/pmx/…）后，只扫根级会让 `refs uv_peek`
-    # 直接找不到真源（根上那份已删）。族目录默认进索引，键仍是词干，路径记真实位置。
-    for fam in families(here):
-        d = here / fam
-        if d.is_dir():
-            _files += sorted(d.glob("*.py"))
-    import registry
-    _files += registry.layered_script_paths(here)
     for p in _files:
         if p.stem in mods:
             continue          # 根级与族级同名时以先扫到的为准（同名本身就是 dup_gate 的事）

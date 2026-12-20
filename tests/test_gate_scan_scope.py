@@ -60,6 +60,17 @@ class GateScanScope(unittest.TestCase):
             self.assertIn("anim_x.py", [p.name for p in script_inventory._source_files(root)])
 
 
+    def test_code_index_scans_family_scripts(self):
+        from infrastructure.registry import code_index
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "anim").mkdir()
+            (root / "anim" / "anim_x.py").write_text(
+                "def anim_go():\n    return 1\n", encoding="utf-8")
+            mods = code_index.scan_modules(root)
+            self.assertIn("anim_x", mods)
+            self.assertEqual(mods["anim_x"]["path"].name, "anim_x.py")
+
     def test_dir_hygiene_orphans_scan_family_script(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
