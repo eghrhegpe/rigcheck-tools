@@ -24,6 +24,7 @@ _TOOL_ROOT = Path(__file__).resolve().parents[1]
 if str(_TOOL_ROOT) not in sys.path:
     sys.path.insert(0, str(_TOOL_ROOT))
 from paths_hash import REPO_ROOT  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 #: 用户可指定的环境变量，按优先级。2026-12-11 补全后两个：此前各脚本自己
 #: `os.environ.get("BLENDER")` / `("RIG_BLENDER")` 再兜一个硬编码字面量，
@@ -239,6 +240,6 @@ def require(code: int = 2) -> str:
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, str(TOOL_REPO_ROOT))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     print(try_find() or "")

@@ -27,6 +27,7 @@ from mathutils import Euler, Vector
 # 原来这里多剥了一层目录，插进来的是仓库根而不是 _rigcheck，只有 cwd 恰好对时
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.eval import eval_mesh_world_array  # noqa: E402
@@ -478,7 +479,7 @@ def main():
     # 莲真值件实测：L_CalfTwist01 绕 Y 伸长峰 10.9mm/10 边，绕 X 89.8mm/355 边、
     # 绕 Z 102.7mm/704 边；跳掉全部 18 根扭骨后 over_long 5826 → 3676（−37%）。
     try:
-        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        sys.path.insert(0, str(TOOL_REPO_ROOT))
         from rigcheck_util import TWIST_RE as _TWIST   # 口径单源（含 ねじり/捩り骨/带侧别后缀）
     except Exception:                                   # 独立分发时也不能崩
         import re as _re

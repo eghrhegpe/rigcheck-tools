@@ -208,7 +208,7 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     import os
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    sys.path.insert(0, str(TOOL_REPO_ROOT))
     from rigcheck_util import ensure_utf8_stdio   # 同目录恒在：别用 try/except 兜成静默吞异常
     ensure_utf8_stdio()
     sys.exit(main(sys.argv[1:]))

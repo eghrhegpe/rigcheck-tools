@@ -31,6 +31,7 @@ import bpy
 import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file, bytes_digest  # noqa: E402
 from core.cli import fail as _fail  # noqa: E402
@@ -120,7 +121,7 @@ def joints_count(objs):
 
 def audit(arm):
     """复用 pose_audit 的判词函数（一处口径，别抄第二份）。"""
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    sys.path.insert(0, str(TOOL_REPO_ROOT))
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "pose_audit", str(Path(__file__).resolve().parent / "pose_audit.py"))

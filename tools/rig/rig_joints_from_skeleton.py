@@ -24,6 +24,7 @@ import bpy
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
 from core import limits as LIM
@@ -175,5 +176,5 @@ def main(argv=None):
 
 if __name__ == "__main__":
     import os as _os
-    sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+    sys.path.insert(0, str(TOOL_REPO_ROOT))
     main(argv_after_dashdash())

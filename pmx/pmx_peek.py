@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 族目录：上提一层
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from core.image_header import png_dimensions  # noqa: E402
 from core.topo import UnionFind, lazy_union_find  # noqa: E402  并查集原语真源（与 uv_peek/uv_conncomp 同源）
@@ -862,6 +863,6 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉；族目录上提一层
+    _sys.path.insert(0, str(TOOL_REPO_ROOT))   # -I 会把脚本目录一并摘掉；族目录上提一层
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

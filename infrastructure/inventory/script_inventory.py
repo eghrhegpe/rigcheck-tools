@@ -351,6 +351,6 @@ def main():
 
 if __name__ == "__main__":
     import os as _os
-    sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+    sys.path.insert(0, str(TOOL_REPO_ROOT))
     from core import gate_rc
     sys.exit(gate_rc.run_guarded(main))

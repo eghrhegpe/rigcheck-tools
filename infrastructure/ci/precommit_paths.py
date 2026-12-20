@@ -18,6 +18,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_jsonl, run_capture, git_argv, py_argv, ensure_utf8_stdio  # noqa: E402
 from paths_hash import LOGICAL_TOOL_PREFIX_SLASH, text_digest, tool_repo_root  # noqa: E402  摘要唯一实现
 import datetime
@@ -194,7 +195,7 @@ SKILL_ENTRY_PATHS = (".agents/skills/", "AGENTS.md")
 
 def _entry_neg_re():
     """禁令句正则的唯一口径：直接用 entry_check.NEG_RE（别在钩子里另抄一份）。"""
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    sys.path.insert(0, str(TOOL_REPO_ROOT))
     from infrastructure.docs import entry_check
     return entry_check.NEG_RE
 
