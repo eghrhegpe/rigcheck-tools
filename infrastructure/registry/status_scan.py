@@ -10,13 +10,13 @@ obj 输入、说明.md 阶段指针；再扫 AGENTS.md / docs/*.md / 说明.md �
 输出：render() 人读摘要；scan_tree() 返回 dict 供 json 落盘（run.py 默认写
 _rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_scan.py [root]
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import os as _os, sys as _sys  # layout bootstrap
 _rc_ROOT = str(TOOL_REPO_ROOT)
-if _rc_ROOT not in _sys.path:
-    _sys.path.insert(0, _rc_ROOT)
 
 from proc_io import read_json  # noqa: E402
 from paths import reports_logical  # noqa: E402

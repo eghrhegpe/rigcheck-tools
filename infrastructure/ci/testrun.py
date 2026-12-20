@@ -26,8 +26,10 @@ CI 的 discover 找不到用例、这里报 PASS_INLINE n=0，两边都绿、一
 注：`--fast` 名字有误导——它只跳过 baseline 的 slow（约 14 个 bpy 件，占 4%），
 310 个里 296 个照跑。真正的「快」是 `--staged`。全量回归请配 `--budget` 或交给 CI。
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
@@ -49,8 +51,6 @@ from pathlib import Path
 
 # 从 `_rigcheck/infrastructure/ci/` 回到工具仓根。
 ROOT = TOOL_REPO_ROOT
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 from rigcheck_util import VOLUME_ASSETS, VOLUME_DIST, get_roots  # noqa: E402
 BASELINE = get_roots(tool_root=ROOT).reports_root / "testrun_baseline.json"
 NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
@@ -109,7 +109,6 @@ DEFAULT_HEAVY = (
 # （不是被测逻辑变了，是机器被别的进程占着）。所以并行档直接不跑，并打印原因。
 # 这是「性能断言与并行不兼容」的分类，不是「它红了所以躲开它」。
 WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
-sys.path.insert(0, str(ROOT))
 from proc_io import write_json, read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 

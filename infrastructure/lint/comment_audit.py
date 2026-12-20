@@ -11,8 +11,10 @@
     python _rigcheck/comment_audit.py --json     # 逐文件明细（给脚本/测试用）
     python _rigcheck/comment_audit.py --list-long  # 点名最长的 20 条
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import json

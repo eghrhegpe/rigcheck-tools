@@ -9,8 +9,10 @@
     python3 _rigcheck/run.py spec --md       # markdown 表（贴进 docs/795）
     python3 _rigcheck/run.py spec --check    # 查「谁在非权威文档里复述阈值」
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import ast
 import json
@@ -19,8 +21,6 @@ import sys
 from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
 
 from rigcheck_util import ensure_utf8_stdio, REPO_ROOT  # noqa: E402
 ROOT = REPO_ROOT

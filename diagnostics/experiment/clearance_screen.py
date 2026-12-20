@@ -37,8 +37,10 @@ cluster 模式（单簇试件，需 si_cluster 产出的 cluster_evidence.json�
 退出码：跑通 0；参数错/基线缺失/clearance_apply 拒答 2。不表 pass/fail。
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import csv
@@ -49,7 +51,7 @@ from pathlib import Path
 
 _HERE = TOOL_REPO_ROOT
 _ROOT = _HERE
-for _p in (_ROOT, _ROOT / "tools" / "part"):
+for _p in (_ROOT / "tools" / "part",):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 

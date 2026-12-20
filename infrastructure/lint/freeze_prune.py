@@ -20,8 +20,10 @@
 否则说明删掉了仍在起作用的豁免——那一步不在本脚本里自动做，也别省。
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
@@ -31,8 +33,6 @@ import sys
 from pathlib import Path
 
 _HERE = TOOL_REPO_ROOT
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
 from proc_io import write_json  # noqa: E402
 from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 HERE = _HERE

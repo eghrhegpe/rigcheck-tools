@@ -19,8 +19,10 @@
 退出码：任一致命 FAIL → 1；只有提示级异常 → 0（照常交付，但表里标黄）。
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
@@ -33,7 +35,6 @@ from pathlib import Path
 
 HERE = str(TOOL_REPO_ROOT)
 RUN = os.path.join(HERE, "run.py")
-sys.path.insert(0, HERE)
 import registry  # noqa: E402
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
 from infrastructure.registry import blender_path

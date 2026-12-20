@@ -14,8 +14,10 @@
       --amplitudes 0,0.5,1,2,5,10,20
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
@@ -30,8 +32,6 @@ from pathlib import Path
 from typing import Any
 
 _ROOT = TOOL_REPO_ROOT
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from proc_io import run_capture, write_json  # noqa: E402
 from anim.anim_defect_protocol import (  # noqa: E402

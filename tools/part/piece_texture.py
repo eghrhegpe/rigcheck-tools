@@ -24,13 +24,15 @@ parts.json 结构（分件独立标定，B1 用）：
   [{"name":"eyeR","z":[0.0183,0.0349],"y":[0.8618,0.8843],
     "src":[374,128,420,178],"cell":[0.5,0.0,1.0,1.0]}]
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 # path bootstrap: repo root + script dir (moved into tools/part)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = str(TOOL_REPO_ROOT)
-for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+for _rc_p in (_rc_os.path.dirname(_rc_os.path.abspath(__file__)),):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 import argparse
@@ -41,7 +43,6 @@ import sys
 import numpy as np
 
 ROOT = _rc_ROOT
-sys.path.insert(0, _rc_ROOT)
 from infrastructure.registry import blender_path
 from proc_io import py_argv  # noqa: E402
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402

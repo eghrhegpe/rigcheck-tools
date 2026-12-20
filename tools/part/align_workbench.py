@@ -23,13 +23,15 @@
 
 约定：plate 一律正交、同 ppm、同中心，四张同机位；ppm = 图幅 px / 正交高(m)。
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 # path bootstrap: repo root + script dir (moved into tools/part)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = str(TOOL_REPO_ROOT)
-for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+for _rc_p in (_rc_os.path.dirname(_rc_os.path.abspath(__file__)),):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 from pathlib import Path

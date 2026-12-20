@@ -16,13 +16,15 @@ v17/v19/v20 用一个不在黑名单里的目录名 `绑定基线/` 就绕过去
     python3 _rigcheck/tools/gate/assets_purity_gate.py [root] [--json out.json] [--quiet]
 退码：有 FAIL → 1，无法读取暂存区 → 2，否则 0。
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse, os, subprocess, sys
 from pathlib import Path
 _ROOT = str(TOOL_REPO_ROOT)
-for _p in (_ROOT, os.path.dirname(os.path.abspath(__file__))):
+for _p in (os.path.dirname(os.path.abspath(__file__)),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from rigcheck_util import run_capture, write_json, git_argv, default_asset_root, REPO_ROOT  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）

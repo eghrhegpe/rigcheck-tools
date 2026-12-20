@@ -16,8 +16,10 @@
 成本：单件 9 姿势约 40–60s（无渲染）；--only 可缩到 3 个姿势 ~20s。
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
@@ -29,7 +31,6 @@ import sys
 import tempfile
 
 HERE = str(TOOL_REPO_ROOT)
-sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json, run_capture  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402

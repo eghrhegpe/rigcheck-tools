@@ -17,8 +17,10 @@
   python3 samename_scan.py --json out.json
   python3 samename_scan.py --min-sim 0.7 --only-split
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
@@ -31,7 +33,6 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
-sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}

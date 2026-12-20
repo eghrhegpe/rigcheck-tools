@@ -19,8 +19,10 @@
   python _rigcheck/infrastructure/docs/doc_scale.py --write-baseline  # 重新冻结（只统计 git 跟踪文件；清理/归档后应下调）
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
@@ -29,7 +31,6 @@ import sys
 from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
-sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
 from proc_io import git_bytes, read_json_dict, write_json  # noqa: E402
 

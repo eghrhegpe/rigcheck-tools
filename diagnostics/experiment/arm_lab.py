@@ -10,13 +10,14 @@
   <dir>/<stem>/arm.blend, weighted.blend, poses/*, report.txt
   <dir>/summary.jsonl  每件一行（关键读数，便于跨件对比）
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import sys, os, json, shutil
 
 ROOT = str(TOOL_REPO_ROOT)
-sys.path.insert(0, ROOT)
 from proc_io import append_jsonl, read_jsonl, run_capture, py_argv  # noqa: E402
 import registry
 from infrastructure.registry import blender_path

@@ -34,8 +34,10 @@
 退出码：0 = 全部命中或合法 SKIP；1 = 有判据没叫（或有异常）。
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
@@ -49,8 +51,6 @@ from pathlib import Path
 
 ROOT = TOOL_REPO_ROOT
 from rigcheck_util import get_roots  # noqa: E402
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 from proc_io import append_jsonl, write_json  # noqa: E402
 
 # ── 坏例表 ────────────────────────────────────────────────────────────────

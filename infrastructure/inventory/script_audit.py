@@ -12,8 +12,10 @@
 用法：
     python3 _rigcheck/script_audit.py [--json reports/script_unify.json] [--top 20]
 """
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from pathlib import Path
 import argparse
@@ -27,7 +29,6 @@ import sys
 from collections import Counter, defaultdict
 
 ROOT = str(TOOL_REPO_ROOT)
-sys.path.insert(0, ROOT)
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
 from paths_hash import REPORTS_DIRNAME, VOLUME_DIST, text_digest, reports_root  # noqa: E402  摘要/报告根唯一实现
 # archive/ 是墓地（archive/dead_tools/<日期>/）：归档的件不该继续算进"盘上脚本数"，

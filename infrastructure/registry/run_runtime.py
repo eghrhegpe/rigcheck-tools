@@ -6,8 +6,10 @@ Blender 发现与崩溃护栏、公共摘要/格式化函数。领域命令模�
 run.py 只保留参数适配、统一退出码/熔断/调用审计的顶层壳。
 """
 from __future__ import annotations
-import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
-_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+import os as _boot_os, sys as _boot_sys  # noqa: E402  path bootstrap
+_boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
+if _boot_ROOT not in _boot_sys.path:
+    _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import os
@@ -17,8 +19,6 @@ import time
 from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
 
 from proc_io import read_json, run_capture, py_argv  # noqa: E402
 from paths_hash import sha16_file, get_roots, REPO_ROOT  # noqa: E402
