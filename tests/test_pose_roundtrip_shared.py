@@ -42,15 +42,14 @@ def test_pose_roundtrip_glb():
     fake_core = sys.modules.get("core")
     fake_riglib = types.SimpleNamespace(pick_arm_by_meshes=lambda: arm2)
 
-    # 2026-12-20 实现从 core/pose_roundtrip.py 移入 pose 族：pose 包本身很轻（__init__ 只有注释），
-    # 不再整包替换，只把 pose.pose_sweep 换成假件（sys.modules + 包属性双写，from pose import 两条路都吃到）。
-    import pose as pose_pkg
-    _has_ps = hasattr(pose_pkg, "pose_sweep")
-    _old_ps_attr = getattr(pose_pkg, "pose_sweep", None)
-    saved = {k: sys.modules.get(k) for k in ["bpy", "pose.pose_sweep", "core.xform", "riglib"]}
+    # 阶段 12：pose_roundtrip 回到 core（pose_prims 已下沉），把 core.pose_prims 换成假件验证 bpy 调用序列。
+    import core as core_pkg
+    _has_ps = hasattr(core_pkg, "pose_prims")
+    _old_ps_attr = getattr(core_pkg, "pose_prims", None)
+    saved = {k: sys.modules.get(k) for k in ["bpy", "core.pose_prims", "core.xform", "riglib"]}
     sys.modules["bpy"] = fake_bpy
-    sys.modules["pose.pose_sweep"] = fake_ps
-    pose_pkg.pose_sweep = fake_ps
+    sys.modules["core.pose_prims"] = fake_ps
+    core_pkg.pose_prims = fake_ps
     sys.modules["core.xform"] = fake_xform
     sys.modules["riglib"] = fake_riglib
     try:
@@ -72,9 +71,9 @@ def test_pose_roundtrip_glb():
             if v is None: sys.modules.pop(k, None)
             else: sys.modules[k] = v
         if _has_ps:
-            pose_pkg.pose_sweep = _old_ps_attr
+            core_pkg.pose_prims = _old_ps_attr
         else:
-            try: delattr(pose_pkg, "pose_sweep")
+            try: delattr(core_pkg, "pose_prims")
             except AttributeError: pass
 
 
