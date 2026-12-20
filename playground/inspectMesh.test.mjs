@@ -665,3 +665,50 @@ test('fixture weld reference auto loop welds all pairs once rotation protection 
     assert.ok(row.trial.metrics.maxFaceRatio<=2);
   }
 });
+
+test('join loop backtracks the last merge when it paints the atlas into residual overlap',()=>{
+  const A=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const B=joinFace(1,[0,1,3],[0,0.1,1,0.1,0.5,-0.9]);
+  const C=joinFace(2,[1,3,4],[1.02,0.11,0.52,-0.89,1.3,-0.6]);
+  const D=joinFace(3,[20,21,22],[1.1,-0.55,1.2,-0.58,1.05,-0.62]);
+  const chA=[A],chB=[B],chC=[C],chD=[D];
+  const [sideA,sideBab]=loopSides({chart:chA,face:A},{chart:chB,face:B},[0,1],[0,1],[0,1],1);
+  const [sideBbc,sideC]=loopSides({chart:chB,face:B},{chart:chC,face:C},[1,2],[0,1],[1,3],Math.hypot(0.5,1));
+  const index=new Map([[chA,[sideA]],[chB,[sideBab,sideBbc]],[chC,[sideC]],[chD,[]]]);
+  const base={obj:true,idOf:chart=>chart[0].id};
+
+  // Greedy baseline: A-B passes as a neighbour-overlap merge, then AB-C is
+  // blocked by the remote island D and the residual strip AB/C is left open.
+  const greedy=runJoinLoop([chA,chB,chC,chD],index,[],null,
+    {...base,strategy:'longest',maxBacktracks:0});
+  assert.equal(greedy.summary.accepted,1);
+  assert.equal(greedy.summary.islandsAfter,3);
+  assert.equal(greedy.summary.backtracks,0);
+  assert.ok(greedy.summary.neighborArea>0);
+  assert.ok(greedy.summary.unresolvedOverlap-greedy.summary.baselineOverlap>0.02);
+  assert.ok(greedy.uv.has(A)&&greedy.uv.has(B));
+
+  for (const strategy of JOIN_STRATEGIES) {
+    const loop=runJoinLoop([chA,chB,chC,chD],index,[],null,{...base,strategy});
+    assert.equal(loop.summary.accepted,0);
+    assert.equal(loop.summary.islandsAfter,4);
+    assert.equal(loop.summary.reverted,1);
+    assert.equal(loop.summary.backtracks,1);
+    assert.equal(loop.summary.seamRemoved,0);
+    assert.equal(loop.uv.size,0);
+    assert.ok(Math.abs(loop.summary.unresolvedOverlap-loop.summary.baselineOverlap)<1e-9);
+    const reverted=loop.decisions.find(d=>d.status==='reverted');
+    assert.deepEqual(reverted.reasons,['unresolved-overlap']);
+    assert.equal(reverted.aId,'0');
+    assert.equal(reverted.bId,'1');
+    // The blocked candidates stay on record so the failure is traceable.
+    assert.ok(loop.decisions.some(d=>d.status==='rejected'&&d.reasons.includes('third-party')));
+  }
+
+  // Raising the tolerated residual overlap keeps the greedy merge instead.
+  const loose=runJoinLoop([chA,chB,chC,chD],index,[],null,
+    {...base,strategy:'longest',maxUnresolvedRatio:0.05});
+  assert.equal(loose.summary.accepted,1);
+  assert.equal(loose.summary.backtracks,0);
+  assert.equal(loose.summary.islandsAfter,3);
+});

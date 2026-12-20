@@ -110,7 +110,8 @@ for (const strategy of JOIN_STRATEGIES) {
 }
 for (const strategy of JOIN_STRATEGIES) {
   const s = loops[strategy].summary;
-  console.log(`loop ${strategy.padEnd(8)} accepted ${s.accepted} / rejected ${s.rejected}` +
+  const reverted = s.reverted ? ` · reverted ${s.reverted}` : '';
+  console.log(`loop ${strategy.padEnd(8)} accepted ${s.accepted} / rejected ${s.rejected}${reverted}` +
     ` · islands ${s.islandsBefore}→${s.islandsAfter} · seam ${s.seamRemoved.toFixed(4)}` +
     ` · neighbor ${s.neighborArea.toPrecision(3)} · unresolved ${s.unresolvedOverlap.toPrecision(3)}`);
 }
