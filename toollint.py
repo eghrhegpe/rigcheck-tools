@@ -2350,14 +2350,19 @@ def check_unbound_names(here: Path, only=None, scope=None):
     → 跨函数漏报；且 `--fast` 的 `_diff_py` 只收根级文件，摸排修掉的 14 处真实 undefined name
     全在子目录（tools/ workflows/ diagnostics/ scripts/ tests/ archive/）且全被漏掉。
     flake8 不可用时回退旧扫描器：行为不劣化，也不把「没工具」报成「0 处」。
-    `scope`: None = 遵循 TOOLLINT_SCOPE（默认 root）；全量 run() 传 "all" 扫全树。
+    `scope`: None = 遵循 TOOLLINT_SCOPE（默认规范脚本）；"root" 仅根级，"all" 扫全树。
 
     `only` = 文件名或相对路径集合（pre-commit 的 staged 集）；返回 (相对路径, 行号, 「名字  |  片段」)，
     与 run_fast 里其余行级规则同形（按 (文件, 行号) 取本次新增）。
     """
     import os
-    _scope = (scope or os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
-    _it = here.rglob("*.py") if _scope == "all" else here.glob("*.py")
+    _scope = (scope or os.environ.get("TOOLLINT_SCOPE") or "").strip().lower()
+    if _scope == "all":
+        _it = here.rglob("*.py")
+    elif _scope == "root":
+        _it = here.glob("*.py")
+    else:
+        _it = _canonical_py(here)
     cand = []
     for p in sorted(q for q in _it if ".git" not in q.parts and q.is_file()):
         try:
@@ -3395,7 +3400,7 @@ def run(root: Path, here: Path) -> int:
     return rc
 
 
-def _diff_py(here: Path, since: str = ""):
+def _diff_py(here: Path, since: str = "", *, include_init: bool = False):
     """本次改动的规范脚本：路径、**新增**路径、每文件新增行号（含重命名/复制）。
 
     `since` 为空 = 只看 staged（pre-commit 形态）；给了 rev = `rev...HEAD`
@@ -3413,7 +3418,7 @@ def _diff_py(here: Path, since: str = ""):
     def _keep(p: str) -> bool:
         # 存在性也判：区间里被加又被删的件（并行会话常见）不该参与行级判据；
         # 2026-12-19：不再要求 `"/" not in p`——族/分层目录化后脚本都在子目录。
-        return (p.endswith(".py") and p.split("/")[-1] != "__init__.py"
+        return (p.endswith(".py") and (include_init or Path(p).name != "__init__.py")
                 and (here / p).is_file())
 
     r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-z", "--name-status",
@@ -3461,22 +3466,9 @@ def _new_py_all(here: Path, since: str = ""):
 
 
 def _diff_py_all(here: Path, since: str = ""):
-    """本次改动的**全部** `.py`（任意层级，含根级）：(相对路径列表, {路径: 新增行号集合})。
-
-    为什么另开一份而不改 `_diff_py`：`_diff_py` 的「根级文件名」口径被 scripts-increment /
-    stdio / 其余行级规则共用，直接放开会让那些规则拿到带目录的坐标而匹配不上；
-    这里只服务全层级规则（unbound-name）。`--since` 与 `--staged` 同一套 diff 区间。
-    """
-    rng = ["--cached"] if not since else [f"{since}...HEAD"]
-    r = run_capture(git_argv(str(here), "diff", *rng,
-                             "--name-only", "-z", "--diff-filter=AM"))
-    paths = [p for p in (r.stdout or "").split("\0")
-             if p.endswith(".py") and (here / p).is_file()]
-    added = {}
-    for p in paths:
-        rr = run_capture(git_argv(str(here), "diff", *rng, "-U0", "--no-color", "--", p))
-        added[p] = added_line_numbers(rr.stdout)
-    return paths, added
+    """全层级行级规则保留 __init__.py，并复用同一份重命名行号口径。"""
+    files, _, added = _diff_py(here, since, include_init=True)
+    return files, added
 
 
 def _staged_undefined_hits(here: Path, paths, added):
@@ -3519,15 +3511,14 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     不跑：016 覆盖、台账三方一致、UV/flag 镜像、three 缓存、viewer 契约、docs 跨仓引用——
     这些是全树一致性、且由并行会话共同决定，拿它们拦单人提交只会逼出 SKIP_PRECOMMIT。
     """
-    files, newf, added = _diff_py(here, since)
-    all_py, added_all = _diff_py_all(here, since)
+    all_py, newf, added = _diff_py(here, since, include_init=True)
+    files = [p for p in all_py if Path(p).name != "__init__.py"]
+    newf.intersection_update(files)
     new_all = _new_py_all(here, since)
     where = f"相对 {since}" if since else "本次"
     if not files and not all_py:
         print(f"toollint(fast)：{where}没有 .py 改动（跳）")
         return 0
-    for _k, _v in added_all.items():
-        added.setdefault(_k, _v)
     rc = 0
 
     # 2026-12-20：staged 只动了子目录脚本时，旧实现直接「没有根级改动（跳）」→
