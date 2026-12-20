@@ -38,6 +38,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import argparse  # noqa: E402
 import collections  # noqa: E402
+import math  # noqa: E402
 import numpy as np  # noqa: E402
 
 from infrastructure.registry import limits as LIM  # noqa: E402
@@ -437,12 +438,41 @@ def _l3_reads(V, VT, F, FT, groups, params):
 
 
 # ------------------------------------------------------------------ 入口
+def source_gate_metrics(faces, flipped_faces, cross_chart_pairs, bad_charts):
+    """把源审计原始计数换成 source_gate 需要的三个百分比读数（分母均为总面数）。
+
+    bad_charts 是坏 chart 组数，但分母沿用总面数：flipped/cross/bad 三率同分母，
+    且拆点网格（chart 组=面）与焊点网格可按同一阈值口径比较；不要误当成
+    bad_charts / charts 的 chart 占比。
+    """
+    vals = (faces, flipped_faces, cross_chart_pairs, bad_charts)
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in vals):
+        raise ValueError("source audit counts must be numeric")
+    for v in vals:
+        if not math.isfinite(float(v)) or v < 0:
+            raise ValueError("source audit counts must be finite and non-negative")
+    if float(faces) <= 0:
+        raise ValueError("faces must be > 0")
+    den = 100.0 / float(faces)
+    return {"flipped_rate_pct": float(flipped_faces) * den,
+            "cross_chart_rate_pct": float(cross_chart_pairs) * den,
+            "bad_charts_rate_pct": float(bad_charts) * den}
+
+
+def source_gate_from_counts(stage_group, faces, flipped_faces, cross_chart_pairs, bad_charts):
+    """从 uv_semantic_check.semantic_audit 风格的原始计数直接过源 UV 三档闸门。"""
+    m = source_gate_metrics(faces, flipped_faces, cross_chart_pairs, bad_charts)
+    return source_gate(stage_group, m["flipped_rate_pct"], m["cross_chart_rate_pct"],
+                       m["bad_charts_rate_pct"])
+
+
 def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
                 bad_charts_rate_pct):
     """源 UV 三档闸门：DIRECT 可直接贴图复用 / REPAIR 修复或谨慎 / BLOCK 阻断。
 
     读 criteria/uv_source_gate.json；规则 max 口径下 limit=PASS 上界、
-    warn_limit=WARN 上界（超过 warn_limit 为 FAIL）。
+    warn_limit=WARN 上界（超过 warn_limit 为 FAIL）。三个 rate 均为「计数 / 总面数 × 100」，
+    未知原始计数时可用 source_gate_from_counts 直接换算。
     """
     raw_flag = 1.0 if stage_group == "原始/混元生成源" else 0.0
     vals = {"source_raw_stage_block": raw_flag,

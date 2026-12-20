@@ -38,12 +38,55 @@ def t_block_on_high_flip_or_cross():
     assert _g(cross_chart_rate_pct=3.0)["verdict"] == "BLOCK"
 
 
+def t_rates_from_counts_use_face_denominator():
+    m = gt.source_gate_metrics(faces=1000, flipped_faces=15, cross_chart_pairs=12, bad_charts=6)
+    assert {k: round(v, 6) for k, v in m.items()} == {
+        "flipped_rate_pct": 1.5, "cross_chart_rate_pct": 1.2,
+        "bad_charts_rate_pct": 0.6}, m
+    r = gt.source_gate_from_counts("贴图生成", faces=1000, flipped_faces=15,
+                                   cross_chart_pairs=12, bad_charts=6)
+    assert r["verdict"] == "REPAIR", r
+    assert abs(r["metrics"]["bad_charts_rate_pct"] - 0.6) < 1e-9
+
+
+def _raises_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
+def t_counts_validation():
+    for bad in (0, -1):
+        assert _raises_value_error(lambda b=bad: gt.source_gate_metrics(b, 0, 0, 0)), bad
+    assert _raises_value_error(lambda: gt.source_gate_metrics(100, -1, 0, 0))
+
+
+def t_threshold_boundaries_are_inclusive():
+    # limit=PASS 上界，warn_limit=WARN 上界（含边界）
+    assert _g(flipped_rate_pct=2.0)["verdict"] == "DIRECT"
+    assert _g(flipped_rate_pct=2.001)["verdict"] == "REPAIR"
+    assert _g(flipped_rate_pct=10.0)["verdict"] == "REPAIR"
+    assert _g(flipped_rate_pct=10.001)["verdict"] == "BLOCK"
+    assert _g(cross_chart_rate_pct=1.0)["verdict"] == "DIRECT"
+    assert _g(cross_chart_rate_pct=1.001)["verdict"] == "REPAIR"
+    assert _g(cross_chart_rate_pct=2.0)["verdict"] == "REPAIR"
+    assert _g(cross_chart_rate_pct=2.001)["verdict"] == "BLOCK"
+    assert _g(bad_charts_rate_pct=0.5)["verdict"] == "DIRECT"
+    assert _g(bad_charts_rate_pct=0.501)["verdict"] == "REPAIR"
+    assert _g(bad_charts_rate_pct=2.5)["verdict"] == "REPAIR"
+
+
 def main():
     t_direct(); print("PASS t_direct")
     t_raw_stage_blocked_even_with_clean_metrics(); print("PASS t_raw_stage_blocked_even_with_clean_metrics")
     t_repair_on_moderate_flip_and_cross(); print("PASS t_repair_on_moderate_flip_and_cross")
     t_block_on_high_flip_or_cross(); print("PASS t_block_on_high_flip_or_cross")
-    print("4/4 PASS")
+    t_rates_from_counts_use_face_denominator(); print("PASS t_rates_from_counts_use_face_denominator")
+    t_counts_validation(); print("PASS t_counts_validation")
+    t_threshold_boundaries_are_inclusive(); print("PASS t_threshold_boundaries_are_inclusive")
+    print("7/7 PASS")
 
 
 if __name__ == "__main__":
