@@ -46,7 +46,7 @@ for o in bpy.data.objects:
         mx = max(mx, n); tv += 1
         if n > 4: over4 += 1
         if n > 2: over2 += 1
-print("A1 influence_count｜顶点 %d｜最大影响 %d｜>4 的 %d｜>2 的 %d（tier=%s 上限 %d）" % (tv, mx, over4, over2, tier, LIM))
+print("A1 influence_count｜顶点 %d｜最大影响 %d｜>4 的 %d｜>2 的 %d（tier=%s 上限 %d）" % (tv, mx, over4, over2, tier, max_inf))
 if over4: bad.append("A1 %d 顶点影响 >4" % over4)
 elif tier == "mobile" and over2: print("   NOTE mobile 档 %d 顶点 >2 影响" % over2)
 
