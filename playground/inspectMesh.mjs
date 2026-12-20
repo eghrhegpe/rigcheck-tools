@@ -166,7 +166,7 @@ export function clipArea(t1, t2) {
   return 0.5 * Math.abs(s);
 }
 
-function overlapStats(tris, totalArea) {
+function overlapStats(tris, totalArea, remember) {
   const byMat = new Map();
   for (let i = 0; i < tris.length; i++) {
     const m = tris[i].mat;
@@ -189,6 +189,7 @@ function overlapStats(tris, totalArea) {
         const ar = clipArea(di.uv, dj.uv);
         if (ar < UV_DUST) continue;
         pairs++;
+        remember('UV_OVERLAP', di.face, dj.face);
         pairArea += ar;
         if (di.k0 === dj.k0 || di.k1 === dj.k0 || di.k2 === dj.k0 ||
             di.k0 === dj.k1 || di.k1 === dj.k1 || di.k2 === dj.k1 ||
@@ -245,7 +246,14 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
   let flippedArea = 0, outCanvasArea = 0, needleArea = 0, distortedArea = 0;
   const valid = [];
   const metrics = [];
-  function add(u0, v0, u1, v1, u2, v2, px0, py0, pz0, px1, py1, pz1, px2, py2, pz2, material = -1) {
+  // Viewer-only evidence. Keep it out of the exported summary.
+  const samples = {};
+  function remember(code, face, other) {
+    if (!face) return;
+    const list = samples[code] ??= [];
+    if (list.length < 256) list.push(other ? [face, other] : [face]);
+  }
+  function add(u0, v0, u1, v1, u2, v2, px0, py0, pz0, px1, py1, pz1, px2, py2, pz2, material = -1, face = null) {
     triangles++;
     for (const [u, v] of [[u0, v0], [u1, v1], [u2, v2]]) {
       if (u < minU) minU = u;
@@ -275,7 +283,14 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
     const isNeedle = aspect > UV_NEEDLE_ASPECT;
     const good = area3 > UV_DEGENERATE_AREA && area > UV_DEGENERATE_AREA;
     const rawRatio = good ? area3 / area : 1;
-    metrics.push({area3, area, good, rawRatio, isOut, isFlipped, isNeedle, k0, material});
+    if (face) {
+      face.uv = [u0,v0,u1,v1,u2,v2];
+      if (isFlipped) remember('UV_FLIPPED',face);
+      if (isOut) remember('UV_OUT_OF_CANVAS',face);
+      if (isNeedle) remember('UV_NEEDLE',face);
+      if (area <= UV_DEGENERATE_AREA) remember('UV_DEGENERATE',face);
+    }
+    metrics.push({face, area3, area, good, rawRatio, isOut, isFlipped, isNeedle, k0, material});
     if (isFlipped) { flipped++; flippedArea += area3; }
     if (isOut) { outCanvas++; outCanvasArea += area3; }
     if (isNeedle) { needle++; needleArea += area3; }
@@ -283,7 +298,7 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
     areaSum += area;
     if (valid.length < maxOverlap) {
       valid.push({
-        uv: [u0, v0, u1, v1, u2, v2], k0, k1, k2, mat: material, area,
+        face, uv: face?.uv ?? [u0, v0, u1, v1, u2, v2], k0, k1, k2, mat: material, area,
         minU: Math.min(u0, u1, u2), maxU: Math.max(u0, u1, u2),
         minV: Math.min(v0, v1, v2), maxV: Math.max(v0, v1, v2),
       });
@@ -299,7 +314,7 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       const rel = m.good && ratioMedian > 0 ? m.rawRatio / ratioMedian : 0;
       const isDistorted = (m.good && (rel > UV_DISTORT_RATIO || rel < 1 / UV_DISTORT_RATIO)) ||
         (!m.good && m.area3 > UV_DEGENERATE_AREA);
-      if (isDistorted) { distorted++; distortedArea += m.area3; }
+      if (isDistorted) { remember('UV_DISTORTED',m.face); distorted++; distortedArea += m.area3; }
     }
     const densities = [];
     const islandPx = new Map(), islandWorld = new Map();
@@ -354,8 +369,8 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       overlapSkipped,
       quality,
       texel,
-      overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum) : null,
+      overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum, remember) : null,
     };
   }
-  return {add, finish};
+  return {add, finish, samples};
 }

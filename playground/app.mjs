@@ -119,7 +119,95 @@ function meter(key,n,max) {
   track.append(fill); box.append(line,track);
   return box;
 }
+// Left: sample locations in UV space. Right: the selected triangle(s), fitted together.
+function uvNavigator(detail, samples, obj) {
+  const map = node('canvas');
+  map.width = 640; map.height = 320; map.className = 'uvLocator';
+  const hint = ['Pick a UV dot or a cyan marker in 3D. Detail on right.',
+    '点选 UV 圆点或 3D 中青色样本点。右侧为局部放大。'][lang];
+  map.setAttribute('aria-label',hint);
+  const ctx = map.getContext('2d');
+  const styles = getComputedStyle(map);
+  const color = key => styles.getPropertyValue('--'+key).trim();
+  const label = node('p','');
+  label.setAttribute('aria-live','polite');
+  const prev = node('button',['Previous sample','上一个样本'][lang]);
+  const next = node('button',['Next sample','下一个样本'][lang]);
+  const reset = node('button',['Overview','全景'][lang]);
+  const faces = samples.flat();
+  view?.setSamples(faces);
+  function projection(list, offset, unit) {
+    const u = [], v = [];
+    if (unit) { u.push(0,1); v.push(0,1); }
+    for (const {uv} of list) for (let i=0;i<6;i+=2) {
+      u.push(uv[i]); v.push(uv[i+1]);
+    }
+    const x = (Math.min(...u)+Math.max(...u))/2, y = (Math.min(...v)+Math.max(...v))/2;
+    const scale = 280/Math.max(1e-12, Math.max(...u)-Math.min(...u),Math.max(...v)-Math.min(...v));
+    return (a,b) => [offset+160+(a-x)*scale,160+(b-y)*scale*(obj?-1:1)];
+  }
+  const project = projection(faces,0,true);
+  const dots = samples.map(([{uv}])=>project((uv[0]+uv[2]+uv[4])/3,(uv[1]+uv[3]+uv[5])/3));
+  let index = 0;
+  function show(i) {
+    index = (i+samples.length)%samples.length;
+    const pair = samples[index];
+    const zoom = projection(pair,320,false);
+    ctx.clearRect(0,0,640,320);
+    ctx.strokeStyle = color('muted');
+    ctx.lineWidth = 2;
+    const [x,y] = project(0,0), [u,v] = project(1,1);
+    ctx.strokeRect(x,y,u-x,v-y);
+    ctx.strokeRect(322,2,316,316);
+    for (const j of [...dots.keys(),index]) {
+      const [a,b] = dots[j];
+      ctx.beginPath(); ctx.arc(a,b,j===index?9:5,0,2*Math.PI);
+      ctx.fillStyle = color(j===index?'red':'accent'); ctx.fill();
+    }
+    for (const [j,face] of pair.entries()) {
+      ctx.beginPath();
+      for (let k=0;k<6;k+=2) {
+        const point = zoom(face.uv[k],face.uv[k+1]);
+        if (k) ctx.lineTo(...point); else ctx.moveTo(...point);
+        ctx.fillStyle = color(j?'amber':'red');
+        ctx.fillRect(point[0]-4,point[1]-4,8,8);
+      }
+      ctx.closePath(); ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 4; ctx.stroke();
+    }
+    label.textContent = ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
+      [' · Triangle ',' · 三角面 '][lang]+pair.map(f=>'#'+f.id).join(' + ');
+    if (view?.mark(pair.flatMap(f=>f.verts),true)) view.focus();
+  }
+  map.onclick = e => {
+    const x = e.offsetX*640/map.clientWidth, y = e.offsetY*320/map.clientHeight;
+    if (x>320) return;
+    let best = 20, hit = -1;
+    dots.forEach(([u,v],i)=>{
+      const d = Math.hypot(x-u,y-v);
+      if (d<best) { best=d; hit=i; }
+    });
+    if (hit>=0) show(hit);
+  };
+  let down;
+  $('model').onpointerdown = e => { down = [e.clientX,e.clientY]; };
+  $('model').onclick = e => {
+    if (!down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>4) return;
+    const id = view?.pickFace(e);
+    const hit = samples.findIndex(pair=>pair.some(f=>f.id===id));
+    if (hit>=0) show(hit);
+  };
+  prev.onclick = () => show(index-1);
+  next.onclick = () => show(index+1);
+  reset.onclick = () => view?.home();
+  detail.append(map,label,node('p',hint));
+  if (samples.length>1) detail.append(prev,next);
+  if (view) detail.append(reset);
+  show(0);
+}
+
 function draw() {
+  $('model').onclick = $('model').onpointerdown = null;
   if (!current) return;
   const {model,name} = current;
   const result = report(model,$('preset').value,rules,name);
@@ -145,6 +233,7 @@ function draw() {
     return el;
   }));
   const f = items[selected], ids = f?.where?.verts ?? f?.where?.rows ?? [];
+  view?.setSamples(null);
   const mapped = view?.mark(ids);
   $('legend').className = ids.length && mapped ? 'marked' : '';
   $('legend').textContent = !view ? t('graphics') : !mapped ?
@@ -154,6 +243,8 @@ function draw() {
   detail.replaceChildren();
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
+    const samples = model.uvSamples?.[f.code];
+    if (samples?.length) uvNavigator(detail,samples,model.uvs !== undefined);
     if (view && f.code === 'SELFINT_CROSSING' && cross?.samples?.length) {
       const pairs = cross.samples;
       const label = node('p','');

@@ -72,7 +72,7 @@ export function inspectObjText(text) {
       vtCoords[tc*2], vtCoords[tc*2+1],
       position[a*3], position[a*3+1], position[a*3+2],
       position[b*3], position[b*3+1], position[b*3+2],
-      position[c*3], position[c*3+1], position[c*3+2], 0);
+      position[c*3], position[c*3+1], position[c*3+2], 0, {id:t, verts:[a,b,c]});
   }
   const uv = uvAnalyzer.finish();
   const findings = [];
@@ -103,7 +103,7 @@ export function inspectObjText(text) {
   if (count > VERT_WARN) findings.push({code:'VERT_BUDGET', level:'INFO', where:{count}});
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
-  return {selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
+  return {uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
     findings, weighted:0, shares:[], multiple:false, unindexed:false,
     uvs:vtCount, normals:vnCount, topology, uv};
 }

@@ -290,7 +290,7 @@ export function inspect(buffer, expectVrm = false) {
           m0*ax+m4*ay+m8*az+m12, m1*ax+m5*ay+m9*az+m13, m2*ax+m6*ay+m10*az+m14,
           m0*bx+m4*by+m8*bz+m12, m1*bx+m5*by+m9*bz+m13, m2*bx+m6*by+m10*bz+m14,
           m0*cx+m4*cy+m8*cz+m12, m1*cx+m5*cy+m9*cz+m13, m2*cx+m6*cy+m10*cz+m14,
-          material);
+          material, {id:tri - corners/3 + t, verts:[vertices+a, vertices+b, vertices+c]});
       }
     }
     check(!Object.keys(attr).some(k => /^(WEIGHTS|JOINTS)_/.test(k) && !/_[01]$/.test(k)), 'format');
@@ -393,7 +393,7 @@ export function inspect(buffer, expectVrm = false) {
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
-  return {selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
+  return {uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
     multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), topology, uv, maxInfluences,
     material, ...(animations ? {animations} : {}), ...(vrm ? {vrm} : {})};
 }

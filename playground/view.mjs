@@ -129,13 +129,64 @@ export function viewer(canvas) {
       const geometry = new T.BufferGeometry().setFromPoints(points);
       if (faces) {
         geometry.addGroup(0,3,0);
-        geometry.addGroup(3,3,1);
+        if (points.length === 6) geometry.addGroup(3,3,1);
         pins = new T.Mesh(geometry,crossing);
       } else pins = new T.Points(geometry,dot);
       pins.renderOrder = 10; scene.add(pins);
     }
     render();
     return true;
+  }
+  const sampleMaterial = new T.PointsMaterial({color:0x67e8f9, size:7, sizeAttenuation:false,
+    transparent:true, opacity:0.85, depthTest:false, depthWrite:false});
+  let markers;
+  function setSamples(faces) {
+    if (markers) {
+      scene.remove(markers);
+      markers.geometry.dispose();
+      markers = null;
+    }
+    if (!faces?.length) return;
+    const spans = group.children.map(item => ({
+      base:item.userData.base, count:item.geometry.attributes.position.count
+    }));
+    const hits = locateVertices(faces.flatMap(f=>f.verts), spans, group.userData.vertices);
+    if (!hits) return;
+    const points = faces.map((face,i)=>{
+      const center = new T.Vector3();
+      for (const [part,local] of hits.slice(i*3,i*3+3))
+        center.add(new T.Vector3().fromBufferAttribute(group.children[part].geometry.attributes.position,local));
+      return center.divideScalar(3).applyMatrix4(group.matrixWorld);
+    });
+    markers = new T.Points(new T.BufferGeometry().setFromPoints(points),sampleMaterial);
+    markers.userData.ids = faces.map(f=>f.id);
+    markers.renderOrder = 9;
+    scene.add(markers);
+  }
+  // Raycast only the mesh surfaces, excluding wireframe children and overlays.
+  function pickFace(event) {
+    if (!group) return;
+    const rect = canvas.getBoundingClientRect();
+    const ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2(2*(event.clientX-rect.left)/rect.width-1,
+      1-2*(event.clientY-rect.top)/rect.height),camera);
+    const [hit] = ray.intersectObjects(group.children,false);
+    const ids = markers?.userData.ids ?? [];
+    let nearest, distance = 8;
+    const pt = new T.Vector3();
+    for (let i=0;i<ids.length;i++) {
+      pt.fromBufferAttribute(markers.geometry.attributes.position,i).project(camera);
+      if (Math.abs(pt.z)>1) continue;
+      const d = Math.hypot((pt.x+1)*rect.width/2-event.clientX+rect.left,
+        (1-pt.y)*rect.height/2-event.clientY+rect.top);
+      if (d<distance) { nearest=ids[i]; distance=d; }
+    }
+    if (!hit) return nearest;
+    let id = hit.faceIndex;
+    for (const item of group.children) {
+      if (item === hit.object) return ids.includes(id) ? id : nearest;
+      id += (item.geometry.index ?? item.geometry.attributes.position).count / 3;
+    }
   }
   function focus() {
     if (!pins) return;
@@ -176,10 +227,12 @@ export function viewer(canvas) {
     controls.removeEventListener('change', render);
     controls.dispose();
     for (const item of group?.children ?? []) item.geometry.dispose();
+    setSamples(null);
+    sampleMaterial.dispose();
     pins?.geometry.dispose();
     dot.map.dispose();
     for (const material of [surface, lines, dot, ...crossing]) material.dispose();
     base.dispose();
   }
-  return {load, home, mark, focus, toggle, zoom, dispose};
+  return {load, home, mark, setSamples, pickFace, focus, toggle, zoom, dispose};
 }

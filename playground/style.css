@@ -81,3 +81,5 @@ summary{cursor:pointer}
 .after{flex-wrap:wrap}.row{gap:7px}.bar a{font-size:12px;margin:0}
 }
 @media(max-width:460px){.brand{display:none}#legend{font-size:11px}.wrap{width:94%}.tools button{font-size:12px}.filebar{padding:12px}.actions button{font-size:13px}.stats b{font-size:16px}}
+.uvLocator{display:block;width:100%;height:auto;background:var(--panel);border-radius:var(--radius-sm);cursor:crosshair}
+@media(min-width:881px){.desk:has(.uvLocator) .stage{align-self:start;position:sticky;top:12px;height:clamp(500px,82vh,900px)}}

@@ -70,6 +70,10 @@ test('flags overlapping OBJ UVs, non-manifold edges and missing UVs', () => {
     'vt 0 0\nvt 1 0\nvt 0 1\n' +
     'f 1/1 2/2 3/3\nf 4/1 5/2 6/3\n');
   assert.equal(overlap.uv.overlap.verdict, 'OVERLAP');
+  const [pair] = overlap.uvSamples.UV_OVERLAP;
+  assert.deepEqual(pair.map(f=>f.id).sort(),[0,1]);
+  assert.deepEqual(pair[0].uv,pair[1].uv);
+  assert.notDeepEqual(pair[0].verts,pair[1].verts);
   assert.ok(overlap.findings.some(f => f.code === 'UV_OVERLAP'));
 
   const fan = inspectObjText(
@@ -93,3 +97,11 @@ test('supports negative vt indices and rejects out-of-range vt references', () =
   assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/-2 2/-2 3/-2\n'), /format/);
 });
 
+
+test('UV sample IDs preserve untextured faces and independent corner indices', () => {
+  const m = inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\n' +
+    'vt 0 0\nvt 2 0\nvt 0 1\nf 1 2 3\nf 3/2 1/3 2/1\n');
+  assert.deepEqual(m.uvSamples.UV_OUT_OF_CANVAS, [[{
+    id:1, verts:[2,0,1], uv:[2,0,0,1,0,0]
+  }]]);
+});
