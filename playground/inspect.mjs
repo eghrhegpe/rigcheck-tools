@@ -343,7 +343,7 @@ export function inspect(buffer, expectVrm = false) {
   }
   check(vertices > 0);
   const topology = topologyStats(parts);
-  const uv = uvAnalyzer.finish();
+  const uv = uvAnalyzer.finish(tri);
   const anim = inspectAnimations();
   const animations = anim.summary;
   if (skins.length && !joints) flags.add('RIG_EMPTY_SKIN');
@@ -396,7 +396,7 @@ export function inspect(buffer, expectVrm = false) {
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
-  return {baseColors, uvLayers, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
+  return {baseColors, uvLayers, uvScales:uvAnalyzer.scales, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
     multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), topology, uv, maxInfluences,
     material, ...(animations ? {animations} : {}), ...(vrm ? {vrm} : {})};
 }

@@ -74,7 +74,7 @@ export function inspectObjText(text) {
       position[b*3], position[b*3+1], position[b*3+2],
       position[c*3], position[c*3+1], position[c*3+2], 0, {id:t, verts:[a,b,c]});
   }
-  const uv = uvAnalyzer.finish();
+  const uv = uvAnalyzer.finish(indices.length / 3);
   const findings = [];
   const warn = (code, extra = {}) => findings.push({code, level:'WARN', ...extra});
   if (topology.degenerate)
@@ -105,7 +105,7 @@ export function inspectObjText(text) {
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
   const uvLayers = [{material:0, uv:Float32Array.from(vtCoords), indices:Int32Array.from(uvCorners)}];
   parts[0].uvLayer = uvLayers[0];
-  return {uvLayers, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
+  return {uvLayers, uvScales:uvAnalyzer.scales, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
     findings, weighted:0, shares:[], multiple:false, unindexed:false,
     uvs:vtCount, normals:vnCount, topology, uv};
 }

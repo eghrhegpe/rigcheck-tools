@@ -1,10 +1,17 @@
-import {uvProjection} from './inspectMesh.mjs';
+import {imageSize} from './inspectMaterial.mjs';
+import {faceScale, UV_RAMP, uvProjection} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
 
 const $ = id => document.getElementById(id);
 const words = {
+  fineScale:['High contrast','增强对比'],stretch:['Texture stretch','贴图拉伸'], density:['Texel density','纹素密度'],
+  stretchKey:['Area-based scale · Blue compressed · 1× median · Red stretched','面积折算 · 蓝色压缩 · 1× 中位 · 红色拉伸'],
+  densityKey:['Blue low · Center median · Red high','蓝色低密度 · 中间为中位数 · 红色高密度'],
+  readFace:['Click a triangle to inspect · Gray means unavailable','点击三角面查看读数 · 灰色表示无有效读数'],
+  noScale:['No usable UV and image dimensions','没有可用的 UV 和贴图尺寸'],
+  noValue:['Unavailable','无有效读数'],
   marks:['Markers','标记'],shading:['3D display','3D 显示'],solid:['Inspection','检查材质'],baseColor:['Base color','真实底色'],
   checker:['Checkerboard','棋盘格'],heat:['UV heatmap','UV 缺陷热力图'],pickColor:['Choose image','选择贴图'],
   heatKey:['Purple: overlap · Red: collapsed / needle · Amber: distortion / outside · Blue: other · Gray: no UV',
@@ -245,6 +252,8 @@ function uvNavigator(detail, samples, model) {
     index = (i+samples.length)%samples.length;
     const pair = samples[index];
     paint();
+    session.probeId = pair[0].id;
+    session.readFace?.(session.probeId);
     if (view?.mark(pair.flatMap(f=>f.verts),true)) view.focus();
   }
   function paint() {
@@ -314,6 +323,7 @@ function draw() {
   $('model').onclick = $('model').onpointerdown = null;
   if (!current) return;
   current.repaintUV = null;
+  current.probeId = undefined;
   const {model,name} = current;
   const result = report(model,$('preset').value,rules,name);
   current.result = result;
@@ -440,13 +450,63 @@ function draw() {
   $('scope').textContent = t('subset');
   $('save').disabled = false;
 }
+let shadeTicket = 0;
+function measure(value) {
+  return value>0 && Number.isFinite(value) ? String(+value.toPrecision(4)) : t('noValue');
+}
+function showScale(scale, mode, model) {
+  const valid = scale?.reference>0;
+  $('scaleKey').hidden = !valid;
+  $('fineScale').hidden = !valid;
+  current.readFace = null;
+  if (!valid) return;
+  const unit = mode==='stretch' ? '×' : model.uvs===undefined ? ' px/m' : [' px/unit',' px/单位'][lang];
+  $('shadeInfo').textContent = mode==='stretch' ? t('stretchKey') : t('densityKey')+unit;
+  $('scaleBar').style.background = 'linear-gradient(to right,'+UV_RAMP.join(',')+')';
+  $('scaleTicks').replaceChildren(...[-1,-0.5,0,0.5,1].map((step,i)=>
+    node('span',(i===0?'≤':i===4?'≥':'')+measure(2**(step*scale.octaves)*scale.reference)+(mode==='stretch'?'×':''))));
+  $('faceReading').textContent = t('readFace');
+  current.readFace = id => {
+    current.probeId = id;
+    const value = scale.value(id);
+    $('faceReading').textContent = id===undefined ? t('readFace') :
+      '#'+id+' · '+measure(value)+(value>0 ? unit : '');
+  };
+  if (current.probeId!==undefined) current.readFace(current.probeId);
+}
+$('fineScale').onclick = () => {
+  $('fineScale').setAttribute('aria-pressed',$('fineScale').getAttribute('aria-pressed')!=='true');
+  updateShade();
+};
+let probeDown;
+$('model').addEventListener('pointerdown',e=>{probeDown=[e.clientX,e.clientY];});
+$('model').addEventListener('click',e=>{
+  if (!current?.readFace || !probeDown || Math.hypot(e.clientX-probeDown[0],e.clientY-probeDown[1])>4) return;
+  current.readFace(view.pickFace(e,true));
+});
 async function updateShade() {
   if (!current || !view) return;
   const {model,localColor} = current;
   const mode = $('shading').value;
   const info = $('shadeInfo');
   info.textContent = mode==='color' ? t('decoding') : '';
-  const count = await view.shade(mode,model,localColor);
+  const ticket = ++shadeTicket;
+  showScale(null);
+  if (mode==='density' && localColor && current.measuredFile!==localColor) {
+    const bytes = await localColor.arrayBuffer().catch(()=>null);
+    if (ticket!==shadeTicket) return;
+    const size = bytes && imageSize(new DataView(bytes),0,bytes.byteLength);
+    current.pixels = size ? Math.sqrt(size.w*size.h) : 0;
+    current.measuredFile = localColor;
+  }
+  const scale = faceScale(model,mode,current.pixels);
+  if (scale) scale.octaves = $('fineScale').getAttribute('aria-pressed')==='true' ? 0.5 : 2;
+  const count = await view.shade(mode,model,localColor,scale);
+  if (ticket!==shadeTicket) return;
+  if (scale) {
+    showScale(scale,mode,model);
+    if (!(scale.reference>0)) info.textContent = model.uvs!==undefined && !localColor ? t('pickHint') : t('noScale');
+  }
   if (count===undefined || current.model!==model || $('shading').value!==mode) return;
   if (mode==='heat') info.textContent = t('heatKey') + (model.uv.overlapSkipped ? ' · '+t('noOverlap') : '');
   if (mode==='checker') info.textContent = ['64 × 64 · Gray means no UV','64 × 64 · 灰色表示无 UV'][lang];
@@ -467,7 +527,7 @@ $('colorFile').onchange = e => {
   if (file.size>maxBytes) { error(t('size')); return; }
   current.localColor = file;
   view.clearColors();
-  $('shading').value = 'color';
+  if ($('shading').value!=='density') $('shading').value = 'color';
   changeShade();
   current.repaintUV?.();
 };

@@ -250,6 +250,8 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
   const samples = {};
   // Color priority only. Do not change the inspection verdict or sample limit.
   const heat = new Map();
+  // Viewer-only arrays indexed by original triangle ID, including holes without UV.
+  const scales = {};
   const levels = {UV_OUT_OF_CANVAS:1, UV_DISTORTED:1, UV_NEEDLE:2, UV_DEGENERATE:2, UV_OVERLAP:3};
   function remember(code, face, other) {
     if (!face) return;
@@ -312,14 +314,18 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       });
     } else overlapSkipped = true;
   }
-  function finish() {
+  function finish(faceCount = triangles) {
     let islands = 0;
     for (let i = 0; i < parent.length; i++) if (parent[i] === i) islands++;
     const boxArea = triangles ? Math.max(0, maxU - minU) * Math.max(0, maxV - minV) : 0;
     const ratios = metrics.filter(m => m.good).map(m => m.rawRatio).sort((a, b) => a - b);
     const ratioMedian = median(ratios);
+    scales.stretch = new Float32Array(faceCount);
+    scales.density = new Float32Array(faceCount);
+    scales.unitsPerUV = Math.sqrt(ratioMedian);
     for (const m of metrics) {
       const rel = m.good && ratioMedian > 0 ? m.rawRatio / ratioMedian : 0;
+      if (m.face && rel>0) scales.stretch[m.face.id] = Math.sqrt(rel);
       const isDistorted = (m.good && (rel > UV_DISTORT_RATIO || rel < 1 / UV_DISTORT_RATIO)) ||
         (!m.good && m.area3 > UV_DEGENERATE_AREA);
       if (isDistorted) { remember('UV_DISTORTED',m.face); distorted++; distortedArea += m.area3; }
@@ -330,7 +336,9 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       const tex = texSizes?.get(m.material);
       if (!tex || !tex.w || !tex.h || m.area <= UV_DEGENERATE_AREA || m.area3 <= UV_DEGENERATE_AREA) continue;
       const px = m.area * tex.w * tex.h;
-      densities.push(Math.sqrt(px / m.area3));
+      const density = Math.sqrt(px / m.area3);
+      densities.push(density);
+      if (m.face) scales.density[m.face.id] = density;
       const root = find(m.k0);
       islandPx.set(root, (islandPx.get(root) || 0) + px);
       islandWorld.set(root, (islandWorld.get(root) || 0) + m.area3);
@@ -380,7 +388,7 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum, remember) : null,
     };
   }
-  return {add, finish, samples, heat};
+  return {add, finish, samples, heat, scales};
 }
 
 // Fit bounding corners or triangles. OBJ uses a bottom-left UV origin.
@@ -393,4 +401,19 @@ export function uvProjection(list, offset, unit, obj) {
   const x = (Math.min(...u)+Math.max(...u))/2, y = (Math.min(...v)+Math.max(...v))/2;
   const scale = 280/Math.max(1e-12, Math.max(...u)-Math.min(...u),Math.max(...v)-Math.min(...v));
   return (a,b) => [offset+160+(a-x)*scale,160+(b-y)*scale*(obj?-1:1)];
+}
+
+// A doubling and a halving are equally far from the reference on this scale.
+export const UV_RAMP = ['#3544ae','#26bce1','#eff3db','#faaa38','#c52143'];
+export function rampPosition(value, reference, octaves=2) {
+  if (!(value>0 && reference>0 && Number.isFinite(value) && Number.isFinite(reference))) return null;
+  return Math.min(1, Math.max(0, 0.5 + Math.log2(value/reference)/(2*octaves)));
+}
+export function faceScale(model, mode, pixels=0) {
+  const {stretch,density,unitsPerUV} = model.uvScales;
+  if (mode==='stretch') return {reference:unitsPerUV>0 ? 1 : 0, value:id=>stretch[id]};
+  if (mode!=='density') return null;
+  if (model.uvs===undefined) return {reference:model.uv.texel?.median || 0, value:id=>density[id]};
+  const reference = unitsPerUV>0 ? pixels/unitsPerUV : 0;
+  return {reference, value:id=>stretch[id] ? reference/stretch[id] : 0};
 }

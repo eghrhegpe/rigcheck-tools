@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea} from './inspectMesh.mjs';
+import {rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -175,4 +175,26 @@ test('heat covers unsampled faces and preserves collapsed-face priority', () => 
   assert.equal(analyzer.samples.UV_DEGENERATE.length,256);
   assert.equal(analyzer.heat.size,300);
   assert.equal(analyzer.heat.get(299),2);
+});
+
+test('continuous UV scales preserve face IDs, physical density and missing data', () => {
+  const a = createUvAnalyzer({texSizes:new Map([[0,{w:2048,h:512}]])});
+  for (const [id,s] of [[1,0.5],[2,1],[3,2],[4,0]]) {
+    a.add(0,0, 1,0, 0,1, 0,0,0, s,0,0, 0,s,0, 0, {id});
+  }
+  const model = {uv:a.finish(5),uvScales:a.scales};
+  assert.deepEqual([...a.scales.stretch],[0,0.5,1,2,0]);
+  assert.deepEqual([...a.scales.density],[0,2048,1024,512,0]);
+  assert.equal(faceScale(model,'density').reference,1024);
+  model.uvs = 3;
+  assert.equal(faceScale(model,'density').reference,0);
+  assert.equal(faceScale(model,'density',2048).value(3),1024);
+  assert.equal(faceScale(model,'density',2048).value(4),0);
+});
+
+test('continuous UV ramp is symmetric, clamps extremes and excludes unmeasured faces', () => {
+  assert.deepEqual([0,0.1,0.5,1,2,10,Infinity].map(x=>rampPosition(x,1)),
+    [null,0,0.25,0.5,0.75,1,null]);
+  assert.equal(rampPosition(2,1,0.5),1);
+  assert.equal(rampPosition(1,0),null);
 });

@@ -43,7 +43,7 @@ function jpegSize(data, offset, length) {
   return null;
 }
 
-function imageSize(data, offset, length) {
+export function imageSize(data, offset, length) {
   if (length <= 0 || offset + length > data.byteLength) return null;
   return pngSize(data, offset, length) || jpegSize(data, offset, length);
 }
@@ -146,14 +146,14 @@ export function inspectMaterial(json, data, binStart, bufferLength) {
       const image = ref ? slotImage(textures, images, required, ref.index).image : null;
       const size = imageInfo[image]?.size;
       // Only overlay untransformed UV0. Keep external image references offline.
-      if (size && size.w*size.h <= 33554432 && (ref.texCoord ?? 0) === 0 &&
-          !ref.extensions?.KHR_texture_transform) {
+      const matchesUV0 = ref && (ref.texCoord ?? 0) === 0 && !ref.extensions?.KHR_texture_transform;
+      if (size && size.w*size.h <= 33554432 && matchesUV0) {
         const bv = bufferViews[images[image].bufferView];
         if (!embedded.has(image)) embedded.set(image, new Uint8Array(data.buffer,
           data.byteOffset + binStart + (bv.byteOffset ?? 0), bv.byteLength));
         baseColors.set(mi, embedded.get(image));
       }
-      return [mi, image === null ? null : imageInfo[image]?.size || null];
+      return [mi, matchesUV0 && size ? size : null];
     })),
   };
 }

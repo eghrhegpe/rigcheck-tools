@@ -1,3 +1,4 @@
+import {inspectMaterial} from './inspectMaterial.mjs';
 // Run from the tools checkout with Node 20+ and Python on PATH.
 // Compare the declared subset only. Full quickcheck also runs anatomy checks.
 import test from 'node:test';
@@ -359,6 +360,10 @@ test('UV0 overlay excludes alternate UV sets and transformed textures', () => {
   for (const ref of [{texCoord:1},{extensions:{KHR_texture_transform:{offset:[0.2,0]}}}]) {
     const glb = texturedGlb(pngBytes(2,2),{pbrMetallicRoughness:{baseColorTexture:{index:0,...ref}}});
     assert.equal(inspect(bytes(glb)).baseColors.size,0);
+    const end = 20 + glb.readUInt32LE(12);
+    const json = JSON.parse(glb.subarray(20,end));
+    const material = inspectMaterial(json,new DataView(bytes(glb)),end+8,json.buffers[0].byteLength);
+    assert.equal(material.materialTextureSizes.get(0),null);
   }
 });
 

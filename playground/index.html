@@ -37,11 +37,19 @@
           <option value="solid" data-t="solid"></option>
           <option value="color" data-t="baseColor"></option>
           <option value="checker" data-t="checker"></option>
+          <option value="stretch" data-t="stretch"></option>
+          <option value="density" data-t="density"></option>
           <option value="heat" data-t="heat"></option>
         </select>
         <button id="pickColor" data-t="pickColor" hidden></button>
         <input type="file" id="colorFile" accept="image/png,image/jpeg" hidden>
+        <button id="fineScale" aria-pressed="false" data-t="fineScale" hidden></button>
         <span id="shadeInfo" role="status"></span>
+      </div>
+      <div id="scaleKey" hidden>
+        <div id="scaleBar"></div>
+        <div id="scaleTicks"></div>
+        <output id="faceReading"></output>
       </div>
       <div id="viewport">
         <canvas id="model" tabindex="0" aria-label="3D viewport"></canvas>

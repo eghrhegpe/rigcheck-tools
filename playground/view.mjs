@@ -1,3 +1,4 @@
+import {UV_RAMP, rampPosition} from './inspectMesh.mjs';
 import {locateVertices} from './selection.js';
 import {aim, captureView, fitDistance, restoreView} from './camera.js';
 import {createBaseStage} from './stage_core.js';
@@ -57,6 +58,13 @@ export function viewer(canvas) {
   const basic = {side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1};
   const absent = new T.MeshBasicMaterial({...basic,color:0x787f89});
   const heat = new T.MeshLambertMaterial({...basic,vertexColors:true});
+  // Unlit ramp keeps the same numeric value the same color on either side of a mesh.
+  const rampMaterial = new T.MeshBasicMaterial({...basic,vertexColors:true,toneMapped:false});
+  const stops = UV_RAMP.map(hex=>new T.Color(hex).convertLinearToSRGB());
+  const ramp = Array.from({length:1025},(_,i)=>{
+    const t = i/256, k = Math.min(3,Math.floor(t));
+    return stops[k].clone().lerp(stops[k+1],t-k).convertSRGBToLinear();
+  });
   const palette = [0x296899,0xffbf39,0xff405c,0xb275ff].map(c=>new T.Color(c));
   const tile = document.createElement('canvas');
   tile.width = tile.height = 64;
@@ -92,12 +100,13 @@ export function viewer(canvas) {
     const pos = source.attributes.position;
     const n = source.index?.count ?? pos.count;
     const xyz = new Float32Array(n*3), uv = new Float32Array(n*2), rgb = new Float32Array(n*3);
+    const faceIds = new Uint32Array(n/3);
     let front = 0, back = n;
     for (let i=0;i<n;i+=3) {
       const valid = !layer.indices || (layer.indices[i]>=0 && layer.indices[i+1]>=0 && layer.indices[i+2]>=0);
       const dst = valid ? front : (back-=3);
       if (valid) front+=3;
-      const color = palette[model.uvHeat.get(firstFace+i/3) ?? 0];
+      faceIds[dst/3] = firstFace+i/3;
       for (let j=0;j<3;j++) {
         const vi = source.index?.getX(i+j) ?? i+j;
         const ti = layer.indices?.[i+j] ?? i+j;
@@ -106,7 +115,7 @@ export function viewer(canvas) {
         if (!valid) continue;
         uv[k*2]=layer.uv[ti*2];
         uv[k*2+1]=model.uvs===undefined ? layer.uv[ti*2+1] : 1-layer.uv[ti*2+1];
-        color.toArray(rgb,k*3);
+
       }
     }
     const g = new T.BufferGeometry();
@@ -117,11 +126,26 @@ export function viewer(canvas) {
     if (front) g.addGroup(0,front,0);
     if (back<n) g.addGroup(back,n-back,1);
     const mesh = new T.Mesh(g,[absent,absent]);
+    mesh.userData.faceIds = faceIds.subarray(0,front/3);
     item.add(mesh);
     return mesh;
   }
   let generation = 0;
-  async function shade(mode,model,localColor) {
+  function paintFaces(mesh,model,scale) {
+    const attr = mesh.geometry.attributes.color;
+    const ids = mesh.userData.faceIds;
+    for (let i=0;i<ids.length;i++) {
+      const id = ids[i];
+      let color;
+      if (scale) {
+        const pos = rampPosition(scale.value(id),scale.reference,scale.octaves);
+        color = pos===null ? absent.color : ramp[Math.round(pos*1024)];
+      } else color = palette[model.uvHeat.get(id) ?? 0];
+      for (let j=0;j<3;j++) color.toArray(attr.array,i*9+j*3);
+    }
+    attr.needsUpdate = true;
+  }
+  async function shade(mode,model,localColor,scale) {
     const ticket = ++generation;
     const active = mode !== 'solid';
     surface.visible = !active;
@@ -134,7 +158,8 @@ export function viewer(canvas) {
       if (active && layer) {
         mesh ??= overlay(item,layer,firstFace,model);
         const source = localColor ?? model.baseColors?.get(layer.material);
-        mesh.material[0] = mode==='heat' ? heat : mode==='checker' ? checker : baseMaterials.get(source) ?? absent;
+        if (scale || mode==='heat') paintFaces(mesh,model,scale);
+        mesh.material[0] = scale ? rampMaterial : mode==='heat' ? heat : mode==='checker' ? checker : baseMaterials.get(source) ?? absent;
         if (mode==='color' && source && !baseMaterials.has(source)) {
           if (!pending.has(source)) pending.set(source,[]);
           pending.get(source).push(mesh);
@@ -274,14 +299,14 @@ export function viewer(canvas) {
     scene.add(markers);
   }
   // Raycast only the mesh surfaces, excluding wireframe children and overlays.
-  function pickFace(event) {
-    if (!group || !marks) return;
+  function pickFace(event, exact=false) {
+    if (!group || (!marks && !exact)) return;
     const rect = canvas.getBoundingClientRect();
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2(2*(event.clientX-rect.left)/rect.width-1,
       1-2*(event.clientY-rect.top)/rect.height),camera);
     const [hit] = ray.intersectObjects(group.children,false);
-    const ids = markers?.userData.ids ?? [];
+    const ids = exact ? [] : markers?.userData.ids ?? [];
     let nearest, distance = 8;
     const pt = new T.Vector3();
     for (let i=0;i<ids.length;i++) {
@@ -294,7 +319,7 @@ export function viewer(canvas) {
     if (!hit) return nearest;
     let id = hit.faceIndex;
     for (const item of group.children) {
-      if (item === hit.object) return ids.includes(id) ? id : nearest;
+      if (item === hit.object) return exact || ids.includes(id) ? id : nearest;
       id += (item.geometry.index ?? item.geometry.attributes.position).count / 3;
     }
   }
@@ -343,7 +368,7 @@ export function viewer(canvas) {
     controls.removeEventListener('change', render);
     controls.dispose();
     generation++; releaseGroup();
-    checker.map.dispose(); checker.dispose(); heat.dispose(); absent.dispose();
+    rampMaterial.dispose(); checker.map.dispose(); checker.dispose(); heat.dispose(); absent.dispose();
     setSamples(null);
     sampleMaterial.dispose();
     pins?.geometry.dispose();
