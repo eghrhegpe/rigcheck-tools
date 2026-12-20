@@ -30,7 +30,7 @@ from pathlib import Path
 from core import slots
 from core.cli import run_root_write
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
-from tools.asset.ref_audit import SHEET, VIEW, _imgs
+from core.ref_audit import SHEET, VIEW, _imgs
 
 KEYS = ("front", "left", "right", "back", "tpose")
 

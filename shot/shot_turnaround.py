@@ -23,7 +23,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from tools.geometry import facing as facing_mod          # noqa: E402  本地模块：正面轴判据
+from core import facing as facing_mod                 # noqa: E402  正面轴判据（2026-12-20 下沉 core）
 from tools.geometry import obj_facing                     # noqa: E402  无骨架白模的几何朝向判据
 from tools.viewer import render_common                  # noqa: E402  渲染口径单源（带材质/相机）
 from tools.viewer import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
@@ -207,7 +207,7 @@ def main():
             bg = scene.world.node_tree.nodes.get("Background")
             if bg:
                 bg.inputs[1].default_value = 0.20
-        from tools.body import cel_shader
+        from core import cel_shader
         n_mat = cel_shader.apply(meshes, hair=a.cel_hair)
         print(f"CEL 预览：{n_mat} 份材质，hair={a.cel_hair}；ITER_ONLY（不作验收口径）")
     else:

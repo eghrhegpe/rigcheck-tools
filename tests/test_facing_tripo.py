@@ -19,7 +19,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(HERE)
-SRC = os.path.join(HERE, "tools/geometry/facing.py")
+SRC = os.path.join(HERE, "core/facing.py")
 
 REAL_BLENDS = [b for b in (
     os.environ.get("RIGCHECK_LIAN_V19_BLEND", ""),

@@ -23,7 +23,7 @@ import os as _rcu_os, sys as _rcu_sys
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from tools.geometry import facing as facing_mod  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
+from core import facing as facing_mod  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
 
 def main():
     o = opts()

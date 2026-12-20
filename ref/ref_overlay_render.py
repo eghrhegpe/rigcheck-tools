@@ -34,7 +34,7 @@ import numpy as np
 from mathutils import Vector
 
 from proc_io import read_json  # noqa: E402
-from tools.geometry import facing as facing_mod          # noqa: E402
+from core import facing as facing_mod                 # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.eval import eval_mesh_world_array  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
