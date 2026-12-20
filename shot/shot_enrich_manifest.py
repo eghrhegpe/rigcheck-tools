@@ -10,10 +10,11 @@ import json
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+_ROOT = TOOL_REPO_ROOT
 import paths
 from shot import shot_manifest as SM
 

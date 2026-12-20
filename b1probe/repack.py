@@ -23,9 +23,10 @@ from pathlib import Path
 
 import numpy as np
 import sys as _sys
-_ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in _sys.path:
-    _sys.path.insert(0, str(_ROOT))
+if str(Path(__file__).resolve().parent.parent) not in _sys.path:
+    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+_ROOT = TOOL_REPO_ROOT
 from core.topo import components as _components  # noqa: E402  并查集唯一实现
 from PIL import Image  # noqa: E402
 

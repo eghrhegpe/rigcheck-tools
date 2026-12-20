@@ -19,14 +19,14 @@ from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture, git_argv  # noqa: E402
-from paths_hash import text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import TOOL_REPO_ROOT, text_digest  # noqa: E402  摘要唯一实现
 
 
 import json
 import subprocess
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = TOOL_REPO_ROOT
 
 
 _TRACKED_CACHE: dict = {}
