@@ -22,8 +22,9 @@ import time
 from pathlib import Path
 
 from rigcheck_util import ensure_utf8_stdio, reports_root, REPO_ROOT
+from paths_hash import TOOL_REPO_ROOT
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 REPORTS = reports_root() / "checks"
 
@@ -60,7 +61,7 @@ def run(only=None, fast=False, timeout=600):
             continue
         t = time.time()
         try:
-            p = run_capture(py_argv("_rigcheck/run.py", *c["argv"]), cwd=ROOT, timeout=timeout)
+            p = run_capture(py_argv(str(HERE / "run.py"), *c["argv"]), cwd=ROOT, timeout=timeout)
             rc, out = p.returncode, (p.stdout.strip() or p.stderr)
         except subprocess.TimeoutExpired:
             rc, out = 124, "超时"

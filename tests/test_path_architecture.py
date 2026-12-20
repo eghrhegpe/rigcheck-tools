@@ -370,6 +370,29 @@ def test_local_script_refs_resolve():
     return True
 
 
+def test_guard_invokes_current_tool_repo():
+    """guard 必须跑当前工具仓的 run.py，不能落到主仓里那份旧 _rigcheck 副本。"""
+    from types import SimpleNamespace
+    from infrastructure.lint import guard
+    seen = []
+    orig = guard.run_capture
+
+    def fake(cmd, **kw):
+        seen.append((cmd, kw.get("cwd")))
+        return SimpleNamespace(returncode=0, stdout="OK", stderr="")
+
+    guard.run_capture = fake
+    try:
+        guard.run(only={"entry"}, fast=True)
+    finally:
+        guard.run_capture = orig
+    assert seen, "guard 没调用任何子命令"
+    cmd, cwd = seen[0]
+    assert str(pa.HERE / "run.py") in [str(x) for x in cmd], cmd
+    assert cwd == guard.ROOT
+    return True
+
+
 def main():
     checks = [
         ("map_dependencies", test_map_dependencies),
@@ -385,6 +408,7 @@ def main():
         ("repo_baseline_clean", test_repo_baseline_clean),
         ("root_entry_layout_refs_resolve", test_root_entry_layout_refs_resolve),
         ("local_script_refs_resolve", test_local_script_refs_resolve),
+        ("guard_invokes_current_tool_repo", test_guard_invokes_current_tool_repo),
     ]
     failed = 0
     for name, fn in checks:

@@ -95,7 +95,7 @@ def cmd_overlay(a) -> int:
 def _overlay_ref(*args, **kwargs):
     from tools.viewer import overlay_cmd
     return overlay_cmd._overlay_ref(*args, **kwargs)
-from paths_hash import LOGICAL_TOOL_PREFIX, VOLUME_DIST, sha16_file, sha256_file, tool_repo_root, get_roots, binding_env_root  # noqa: E402
+from paths_hash import LOGICAL_TOOL_PREFIX, LOGICAL_CRITIQUE_LOG_REL, VOLUME_DIST, sha16_file, sha256_file, tool_repo_root, get_roots, binding_env_root  # noqa: E402
 from infrastructure.registry import slots           # 槽位名单一事实源
 import paths
 from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
@@ -1477,7 +1477,7 @@ def cmd_toollint(a) -> int:
 
 
 _PROV_PATTERNS = {"toollint": (f"{LOGICAL_TOOL_PREFIX}/*.py", "docs/016-*.md"),
-                  "critique": ("_rigcheck/reports/critique/*.json", "_rigcheck/critique_log.py")}
+                  "critique": ("_rigcheck/reports/critique/*.json", LOGICAL_CRITIQUE_LOG_REL)}
 
 
 def _provenance_record(root: Path, consumer: str, mode: str) -> dict:
