@@ -321,6 +321,21 @@ def t_migration_reports_source_mapping_without_changing_route():
 
 
 
+def t_unknown_option_rejected():
+    V, F, UV = _quad()
+    for call, label in (
+        (lambda: MP.migrate_surface(V, F, UV, V, F, bogus_option=1), "migrate_surface"),
+        (lambda: MP.migrate_surface_obj("x.obj", "y.obj", bogus_option=1), "migrate_surface_obj"),
+    ):
+        try:
+            call()
+        except TypeError as exc:
+            assert "bogus_option" in str(exc), (label, exc)
+        else:
+            raise AssertionError("%s must reject unknown keyword options" % label)
+    print("OK unknown_option_rejected")
+
+
 def main():
     t_clean_quad_migrates_and_passes_gate()
     t_blocked_source_refuses_and_override()
@@ -333,7 +348,8 @@ def main():
     t_cli_reports_refused_export_without_touching_obj()
     t_cli_rejects_report_aliases()
     t_cli_reports_wrong_indices_before_any_projection()
-    print("11/11 PASS")
+    t_unknown_option_rejected()
+    print("12/12 PASS")
 
 
 if __name__ == "__main__":

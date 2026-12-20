@@ -136,69 +136,113 @@ def source_gate_for_uvc(V, F, UVc, stage_group, res=2048, *, mapping_evidence=Fa
                                 Fobj, FTobj, stage_group, res=res, mapping_evidence=mapping_evidence)
 
 
-def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
-                    allow_blocked=False, gate_res=2048, strict_island=False,
-                    island_precision=None, island_action=None, *,
-                    mapping_evidence=False):
+_SURFACE_DEFAULTS = {
+    "stage_group": None, "params": None, "allow_blocked": False, "gate_res": 2048,
+    "strict_island": False, "island_precision": None, "island_action": None,
+    "mapping_evidence": False,
+}
+_SURFACE_OBJ_DEFAULTS = {
+    **_SURFACE_DEFAULTS, "out_path": None, "uncovered_policy": "error",
+}
+
+
+def _parse_options(fn_name, defaults, opts):
+    """校验公开入口的关键字选项：未知键抛 TypeError，缺省值取 defaults。"""
+    unknown = sorted(set(opts) - set(defaults))
+    if unknown:
+        raise TypeError("%s() got an unexpected keyword argument(s): %s"
+                        % (fn_name, ", ".join(unknown)))
+    out = dict(defaults)
+    out.update(opts)
+    return out
+
+
+def _source_gate_action(Vh, Fh, UVh, opts):
+    """可选源 UV 闸门：返回 (gate, gate_action)；BLOCK 且不允许放行时抛异常。"""
+    stage_group = opts["stage_group"]
+    if not stage_group:
+        return None, "skipped"
+    gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=opts["gate_res"],
+                               mapping_evidence=opts["mapping_evidence"])
+    if gate["verdict"] == "BLOCK" and (not opts["allow_blocked"] or gate.get("input_defects")):
+        raise SourceGateBlocked(gate)
+    if gate["verdict"] == "DIRECT":
+        action = "proceed"
+    elif gate["verdict"] == "REPAIR":
+        action = "proceed_with_repair_review"
+    else:
+        action = "proceed_allowed_blocked"
+    return gate, action
+
+
+def _island_policy(params, opts):
+    """解析严格岛档/显式精度/跨岛处置，返回 (strict_island, precision, action)。"""
+    precision = opts["island_precision"]
+    if precision is None:
+        precision = float(params["transfer_island_precision"])
+    else:
+        precision = float(precision)
+    action = opts["island_action"]
+    if action is None:
+        action = str(params["transfer_island_action"])
+    resolved_action, resolved_precision = _ts.resolve_island_policy(
+        strict_island=bool(opts["strict_island"]), island_precision=precision,
+        island_action=action)
+    return bool(opts["strict_island"]), float(resolved_precision), resolved_action
+
+
+def _transfer_and_weld(mesh, params, policy):
+    """表面迁移 + 保向咬合；mesh = (Vh, Fh, UVh, Vl, Fl)。"""
+    Vh, Fh, UVh, Vl, Fl = mesh
+    strict_island, precision, action = policy
+    bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
+    tr = _ts.transfer_surface(
+        Vh, Fh, UVh, Vl, Fl,
+        max_dist=float(params["transfer_max_dist_frac"]) * bbox_diag,
+        normal_filter=bool(params["transfer_normal_filter"]),
+        candidate_k=int(params["transfer_candidate_k"]),
+        chart_atol=float(params["transfer_chart_atol"]),
+        strict_island=strict_island, island_precision=precision,
+        island_action=action)
+    w = _ts.weld_corner_uvs(
+        Vl, Fl, tr["low_uvc"], tr["face_chart"],
+        uncovered=tr["uncovered"],
+        area_weight=bool(params["weld_area_weight"]),
+        cluster_tol=None if params["weld_cluster_tol"] is None else float(params["weld_cluster_tol"]),
+        edge_connected=bool(params["weld_edge_connected"]),
+        preserve_orientation=bool(params["weld_preserve_orientation"]),
+        orientation_fallback=bool(params["weld_orientation_fallback"]))
+    return tr, w, bbox_diag
+
+
+def migrate_surface(Vh, Fh, UVh, Vl, Fl, **opts):
     """运行 源闸门(可选) → 表面迁移 → 保向咬合。
+
+    选项全部为关键字：stage_group、params、allow_blocked、gate_res、
+    strict_island、island_precision、island_action、mapping_evidence；
+    未知关键字抛 TypeError。
 
     返回 dict(uv, transfer, weld, source_gate, gate_action, params, bbox_diag)。
     gate_action: DIRECT -> "proceed"；REPAIR -> "proceed_with_repair_review"；
     BLOCK 且 allow_blocked -> "proceed_allowed_blocked"；未给 stage_group -> "skipped"。
     """
-    if mapping_evidence and (not isinstance(stage_group, str) or not stage_group.strip()):
+    o = _parse_options("migrate_surface", _SURFACE_DEFAULTS, opts)
+    if o["mapping_evidence"] and (not isinstance(o["stage_group"], str) or not o["stage_group"].strip()):
         raise ValueError("mapping evidence requires a nonblank source stage")
     Vh = np.asarray(Vh, float); UVh = np.asarray(UVh, float)
     Vl = np.asarray(Vl, float)
-    gate = None
-    if stage_group:
-        gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=gate_res,
-                                   mapping_evidence=mapping_evidence)
-        if gate["verdict"] == "BLOCK" and (not allow_blocked or gate.get("input_defects")):
-            raise SourceGateBlocked(gate)
-        if gate["verdict"] == "DIRECT":
-            gate_action = "proceed"
-        elif gate["verdict"] == "REPAIR":
-            gate_action = "proceed_with_repair_review"
-        else:
-            gate_action = "proceed_allowed_blocked"
-    else:
-        gate_action = "skipped"
-
-    p = normalize_migration_params(params)
-    if island_precision is None:
-        island_precision = float(p["transfer_island_precision"])
-    else:
-        island_precision = float(island_precision)
-    if island_action is None:
-        island_action = str(p["transfer_island_action"])
-    resolved_action, resolved_precision = _ts.resolve_island_policy(
-        strict_island=bool(strict_island), island_precision=island_precision,
-        island_action=island_action)
-    bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
-    tr = _ts.transfer_surface(
-        Vh, Fh, UVh, Vl, Fl,
-        max_dist=float(p["transfer_max_dist_frac"]) * bbox_diag,
-        normal_filter=bool(p["transfer_normal_filter"]),
-        candidate_k=int(p["transfer_candidate_k"]),
-        chart_atol=float(p["transfer_chart_atol"]),
-        strict_island=bool(strict_island), island_precision=resolved_precision,
-        island_action=resolved_action)
-    w = _ts.weld_corner_uvs(
-        Vl, Fl, tr["low_uvc"], tr["face_chart"],
-        uncovered=tr["uncovered"],
-        area_weight=bool(p["weld_area_weight"]),
-        cluster_tol=None if p["weld_cluster_tol"] is None else float(p["weld_cluster_tol"]),
-        edge_connected=bool(p["weld_edge_connected"]),
-        preserve_orientation=bool(p["weld_preserve_orientation"]),
-        orientation_fallback=bool(p["weld_orientation_fallback"]))
+    gate, gate_action = _source_gate_action(Vh, Fh, UVh, o)
+    p = normalize_migration_params(o["params"])
+    policy = _island_policy(p, o)
+    tr, w, bbox_diag = _transfer_and_weld((Vh, Fh, UVh, Vl, Fl), p, policy)
     weld_meta = {k: w[k] for k in ("groups", "clusters", "rejected_clusters",
                                    "fallback_clusters", "changed_corners", "max_uv_shift")}
+    strict_island, resolved_precision, resolved_action = policy
     return dict(uv=w["uv"], transfer=tr, weld=weld_meta, source_gate=gate,
                 gate_action=gate_action, params=p, bbox_diag=bbox_diag,
-                strict_island=bool(strict_island),
+                strict_island=strict_island,
                 island_action=resolved_action,
-                island_precision=float(resolved_precision))
+                island_precision=resolved_precision)
 
 
 def migration_summary(result, high_path=None, low_path=None, out_path=None):
@@ -235,23 +279,28 @@ def export_uv_obj(path, V, F, uv, uncovered_policy="error"):
     _ts.write_transfer_obj(path, V, F, uv)
 
 
-def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
-                        params=None, allow_blocked=False, gate_res=2048,
-                        uncovered_policy="error", strict_island=False,
-                        island_precision=None, island_action=None, *,
-                        mapping_evidence=False):
-    """读 OBJ → 迁移 → 可选写出 UV OBJ；返回 (result, summary)。"""
+def migrate_surface_obj(high_path, low_path, **opts):
+    """读 OBJ → 迁移 → 可选写出 UV OBJ；返回 (result, summary)。
+
+    关键字选项：stage_group、out_path、params、allow_blocked、gate_res、
+    uncovered_policy、strict_island、island_precision、island_action、mapping_evidence。
+    """
+    o = _parse_options("migrate_surface_obj", _SURFACE_OBJ_DEFAULTS, opts)
     Vh, Fh, UVh = _ts.read_obj_uv(high_path)
     Vl, Fl, _ = _ts.read_obj_uv(low_path)
-    r = migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=stage_group, params=params,
-                        allow_blocked=allow_blocked, gate_res=gate_res,
-                        strict_island=strict_island, island_precision=island_precision,
-                        island_action=island_action, mapping_evidence=mapping_evidence)
+    r = migrate_surface(Vh, Fh, UVh, Vl, Fl,
+                        stage_group=o["stage_group"], params=o["params"],
+                        allow_blocked=o["allow_blocked"], gate_res=o["gate_res"],
+                        strict_island=o["strict_island"],
+                        island_precision=o["island_precision"],
+                        island_action=o["island_action"],
+                        mapping_evidence=o["mapping_evidence"])
     summary = migration_summary(r, high_path, low_path)
-    summary["uncovered_policy"] = uncovered_policy
+    summary["uncovered_policy"] = o["uncovered_policy"]
+    out_path = o["out_path"]
     if out_path:
         try:
-            export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
+            export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=o["uncovered_policy"])
         except UncoveredUVError as exc:
             summary.update(output_status="blocked_uncovered", requested_output=out_path,
                            output_nonfinite_corners=exc.corners)
