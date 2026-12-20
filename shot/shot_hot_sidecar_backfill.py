@@ -28,7 +28,7 @@ from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 ensure_utf8_stdio()
-from viewer import viewer_serve as vs                                # noqa: E402
+from tools.viewer import viewer_serve as vs                                # noqa: E402
 
 # blender front_dir 标签 → (fx, fy, side_dir, back_dir)
 AXIS_VEC = {

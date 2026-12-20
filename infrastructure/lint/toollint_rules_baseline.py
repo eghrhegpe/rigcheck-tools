@@ -71,7 +71,7 @@ STOCK = {
         'uv/uv_legalize.py': 1,
         'uv/uv_semantic_direction.py': 1,
         'variant/variant_select.py': 1,
-        'viewer/viewer_serve.py': 10,
+        'tools/viewer/viewer_serve.py': 10,
         'weight/weight_shell_envelope.py': 1,
     },
     # 规则 25（2026-12-09，R44）：判词横幅首字面量不在台账 digest 里 —— `run.py` 的 keep

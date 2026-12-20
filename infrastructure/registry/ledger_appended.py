@@ -1659,7 +1659,7 @@ PUBLIC_LAYER = {
     "core/geom": ("点到骨段距离等几何原语", 3),
     "core/verdict": ("统一判定词表与结果出口", 3),
     "part/part_commands": ("拆件命令参数适配", 1),
-    "viewer/viewer_checks": ("查看器自动化契约检查", 1),
+    "tools/viewer/viewer_checks": ("查看器自动化契约检查", 1),
     "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
     "riglib":          ("几个 Blender 探针共用的小工具", 60),
     "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),

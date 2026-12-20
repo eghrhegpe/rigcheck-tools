@@ -2734,7 +2734,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "face_mapping_safe": None,
                                "reason": "缺 GLB 或读数文件，未对拍"}, 200)
         try:
-            import viewer.viewer_vertex_correspondence as vc
+            import tools.viewer.viewer_vertex_correspondence as vc
             ck = (gp, os.stat(gp).st_mtime_ns, os.stat(gp).st_size,
                   dp, os.stat(dp).st_mtime_ns, os.stat(dp).st_size)
             with _VCORR_LOCK:

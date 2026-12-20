@@ -83,7 +83,7 @@ class T1_单源指向工具仓(unittest.TestCase):
     def test_migrated_consumers_use_reports_root(self):
         """本批已收口的消费者不得再按 HERE 拼 reports（含 os.path.join 形式）。"""
         files = (
-            "run.py", "viewer/viewer_serve.py", "shot_root.py", "guard.py",
+            "run.py", "tools/viewer/viewer_serve.py", "shot_root.py", "guard.py",
             "status_schema.py", "intake_watch.py", "tools/gate/gate_snapshot.py",
             "tools/gate/gate_snap.py", "tools/gate/verdict_audit.py",
             "tex/tex_sources.py", "tools/rig/p1_report.py", "tools/rig/unify.py",
@@ -99,7 +99,7 @@ class T1_单源指向工具仓(unittest.TestCase):
             "tools/gate/vtabs_config_check.py", "tools/part/parts_tab_check.py",
             "tools/viewer/loc_budget.py", "uv/uv_hot_check.py",
             "variant/variant_redesign_check.py", "variant/variant_selection_check.py",
-            "viewer/viewer_contract_check.py", "weight/weight_joint_band_probe.py",
+            "tools/viewer/viewer_contract_check.py", "weight/weight_joint_band_probe.py",
             "anim/anim_check.py", "anim/anim_nla_diag.py", "shot/shot_base.py",
             "infrastructure/inventory/script_snapshot.py", "diagnostics/probes/limb_probe.py",
             "bind/bind_gate.py", "glb/glb_gate.py", "rig/rig_task.py", "deliver/deliver_snapshot.py",

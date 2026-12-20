@@ -24,7 +24,7 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （直跑件打印 �
 ensure_utf8_stdio()
 
 from glb import glb_uv_peek
-from viewer import viewer_serve as vs
+from tools.viewer import viewer_serve as vs
 
 THREEQ = ("verdict_code", "island_density", "texel_density_px_per_m", "textures",
           "tex_desc", "total_texels", "worst_islands_world", "uv_area_sum")

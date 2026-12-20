@@ -2270,7 +2270,7 @@ def check_three_cache_freshness(here: Path):
     给「可疑件」计数与颜色——实测修前 24 组活跃变体里 12 组 suspect 分叉。
     """
     import json
-    from viewer import viewer_serve as vs
+    from tools.viewer import viewer_serve as vs
 
     status = get_roots(tool_root=here).reports_root / "status.json"
     if not status.is_file():

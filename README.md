@@ -91,7 +91,7 @@ This tests the comparison logic with synthetic records. Comparing real poses wit
 
 ## Explore the project
 
-- [Defect viewer](defect_viewer/) — browse reports and inspect findings in 3D. The [correspondence check](viewer/viewer_vertex_correspondence.py) verifies mesh indexing before highlighting vertices.
+- [Defect viewer](defect_viewer/) — browse reports and inspect findings in 3D. The [correspondence check](tools/viewer/viewer_vertex_correspondence.py) verifies mesh indexing before highlighting vertices.
 - [Tool catalog](TOOL_CATALOG.txt) — find specialist checks for geometry, UVs, skeletons and export.
 - [Chinese operator guide](README.zh-CN.md) — set up the full workspace, run Blender probes and interpret diagnostic limits.
 - [Workflow documentation](https://github.com/eghrhegpe/AI-3d-model-library) and [report data](https://github.com/eghrhegpe/rigcheck-data) — companion repositories for the full pipeline. Some workflows also require private production assets.

@@ -162,11 +162,11 @@ python3 _rigcheck/run.py serve --port 9000     # 在资产根执行
 警告分三档：红 = 关键错误（如交付件缺失）、黄 = 可操作警告（如冻结指纹不一致）、灰 = 信息级（存量件普遍缺、不是坏件）。
 
 
-顶点高亮前先过一道**身份对拍**：`viewer/viewer_vertex_correspondence.py` 核 GLB 与舞台（obj-three）的顶点总数、逐索引坐标、primitive 分段、三角形表，分别给 `vertex_mapping_safe` / `face_mapping_safe`。数量相同不算同序——顶点重排、非三角 primitive 让闸门号空间多算顶点，都会被这条判红。
+顶点高亮前先过一道**身份对拍**：`tools/viewer/viewer_vertex_correspondence.py` 核 GLB 与舞台（obj-three）的顶点总数、逐索引坐标、primitive 分段、三角形表，分别给 `vertex_mapping_safe` / `face_mapping_safe`。数量相同不算同序——顶点重排、非三角 primitive 让闸门号空间多算顶点，都会被这条判红。
 
 ```bash
-python3 _rigcheck/viewer/viewer_vertex_correspondence.py x.glb            # 同源：GLB 对 obj_three
-python3 _rigcheck/viewer/viewer_vertex_correspondence.py x.glb --stage x.obj --json
+python3 _rigcheck/tools/viewer/viewer_vertex_correspondence.py x.glb            # 同源：GLB 对 obj_three
+python3 _rigcheck/tools/viewer/viewer_vertex_correspondence.py x.glb --stage x.obj --json
 ```
 
 查看器里，带 `where` 的判词行可点：点一下在「3D 定位」页用点云标出异常顶点，并出追溯块

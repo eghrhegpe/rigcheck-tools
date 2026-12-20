@@ -944,6 +944,11 @@ tools/viewer/smart_render.py
 tools/viewer/stretch_view.py
 tools/viewer/suspect_render.py
 tools/viewer/turntable_render.py
+tools/viewer/viewer_a11y_check.py
+tools/viewer/viewer_checks.py
+tools/viewer/viewer_contract_check.py
+tools/viewer/viewer_serve.py
+tools/viewer/viewer_vertex_correspondence.py
 tools/viewer/vrt_calib.py
 tools/viewer/vrt_report.py
 tools/weight/clearance_apply.py
@@ -1036,11 +1041,6 @@ view/view_compare.py
 view/view_contract.py
 view/view_io.py
 view/view_selfcheck.py
-viewer/viewer_a11y_check.py
-viewer/viewer_checks.py
-viewer/viewer_contract_check.py
-viewer/viewer_serve.py
-viewer/viewer_vertex_correspondence.py
 vrm/vrm_inject.py
 vrm/vrm_node_audit.py
 vrm/vrm_patch.py

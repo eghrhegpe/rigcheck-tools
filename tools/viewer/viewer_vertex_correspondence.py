@@ -16,7 +16,7 @@ primitive 分段错位、坐标变换没对齐，都会让「第 3 个顶点」�
 
 缺数据（sparse POSITION / obj_three 拒绝生成 / 空网格）一律 UNKNOWN，**不默认通过**。
 
-    python _rigcheck/viewer/viewer_vertex_correspondence.py m.glb [--stage other.obj] [--json]
+    python _rigcheck/tools/viewer/viewer_vertex_correspondence.py m.glb [--stage other.obj] [--json]
 """
 from __future__ import annotations
 

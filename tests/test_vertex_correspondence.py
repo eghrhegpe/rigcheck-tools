@@ -21,7 +21,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 
-from viewer.viewer_vertex_correspondence import compare, compare_defect   # noqa: E402
+from tools.viewer.viewer_vertex_correspondence import compare, compare_defect   # noqa: E402
 
 
 def _pad4(b, fill=b"\x00"):
@@ -146,7 +146,7 @@ class TestCompareDefect(unittest.TestCase):
 
     def _dump(self, glb, defect):
         import json
-        from viewer.viewer_vertex_correspondence import glb_primitives, _world_positions
+        from tools.viewer.viewer_vertex_correspondence import glb_primitives, _world_positions
         from tools.glb.glbchunk import mesh_cloud
         gprims = glb_primitives(str(glb))
         pos = _world_positions(gprims)

@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio                 # noqa: E402
 
 ensure_utf8_stdio()
-from viewer import viewer_serve as vs                                   # noqa: E402
+from tools.viewer import viewer_serve as vs                                   # noqa: E402
 
 
 def _glb_bytes(mn=(-0.2, 0.0, -0.1), mx=(0.2, 1.0, 0.1)):

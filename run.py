@@ -101,7 +101,7 @@ from infrastructure.registry import status_scan  # run.py status 的实现体（
 from infrastructure.registry import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
 from infrastructure.ci import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
 from infrastructure.registry import blender_path  # Blender 可执行文件发现的唯一实现
-from viewer.viewer_checks import (
+from tools.viewer.viewer_checks import (
     _RE_JS_FETCH,
     _RE_JS_API_LITERAL,
     _RE_PY_ROUTE,
@@ -1791,7 +1791,7 @@ def cmd_critique(a) -> int:
 def cmd_serve(a) -> int:
     """资产控制台正式启动（R13-F10）：入口原先是裸脚本路径 `python _rigcheck\\viewer_serve.py`，
     收进编排器后 run.py 的命令表就是唯一入口清单，版本/契约检查也有落点。"""
-    from viewer import viewer_serve
+    from tools.viewer import viewer_serve
     # 操作日记落盘（155）：暗失败高危项全部只在服务端可观测，不落盘窗口一关证据就没。
     log = a.log
     if log is None:
