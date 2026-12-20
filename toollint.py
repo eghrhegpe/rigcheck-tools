@@ -40,7 +40,7 @@
     R16 收敛把 `tripo_move_to_sym.py` 的 `fr = act.frame_range` 随循环删掉、print 还在读，
     公共脚本当场跑不起来而 `py_compile` 与前 11 条全绿——语法抓不到、对拍靠人自觉，这条补静态兜底（`215` §五）。
 13. **读数不含仓内绝对路径**（2026-12-02）：`reports/**/*.json` 与 `*/asset.json` 里，整串以本仓库根
-    开头的值即硬失败（写侧单源 `rigcheck_util.repo_rel`，读侧对偶 `resolve`）。**仓外路径允许绝对**
+    开头的 JSON 值即硬失败；内嵌日志路径仍作为证据受豁免台账治理。**仓外路径允许绝对**
     （PMX 样本合集 / `C:/Users/…` 只能绝对，相对化会变悬空串）——`docs/217`。
 14. **reports 根级散件只减不增**（2026-12-02）：根级历史一次性件 328 个冻结进
     `reports_root_baseline.FROZEN`，名单外新散件即硬红；合法落点是 `defect/<资产>/ · part/<资产>/ ·
@@ -2721,13 +2721,59 @@ def _repo_prefixes(root: Path) -> tuple:
     return slash, tuple(cands)
 
 
+_READOUT_JSON_STRING = re.compile(r'"(?:[^"\\]+|\\.)*"')
+_READOUT_JSON_KEY_SUFFIX = re.compile(r"[ \t\r\n]*:")
+_READOUT_PATH_DELIMITERS = "\"'([{=:"
+_READOUT_REPEATED_SLASH = re.compile(r"/{2,}")
+
+
+def _readout_path_boundary(value, pos):
+    return pos == 0 or value[pos - 1].isspace() or value[pos - 1] in _READOUT_PATH_DELIMITERS
+
+
+def _readout_value_hit(txt, slash, roots):
+    """找解码后的路径值，仍报告日志正文里有明确边界的路径证据。"""
+    import json
+
+    exact = False
+    for match in _READOUT_JSON_STRING.finditer(txt):
+        if _READOUT_JSON_KEY_SUFFIX.match(txt, match.end()):
+            continue
+        raw = match[0]
+        value = (json.loads(raw) if "\\" in raw else raw[1:-1]).replace("\\", "/").lower()
+        if "//" in value:
+            value = _READOUT_REPEATED_SLASH.sub(
+                lambda m: "//" if len(m[0]) == 2 and _readout_path_boundary(value, m.start()) else "/",
+                value)
+        exact |= value in roots
+        for pre in slash:
+            pos = value.find(pre)
+            while pos >= 0:
+                if _readout_path_boundary(value, pos):
+                    suffix = value[pos + len(pre):].split('"', 1)[0][:60]
+                    return txt.count("\n", 0, match.start()) + 1, suffix
+                pos = value.find(pre, pos + 1)
+    return ("?", "<仓根整值>") if exact else None
+
+
+def _readout_raw_hit(txt, slash, roots):
+    """损坏读数沿用旧文本判据，不能因 JSON 解析失败抹去已有命中。"""
+    for pre in slash:
+        if pre in txt:
+            pos = txt.index(pre)
+            return txt.count("\n", 0, pos) + 1, txt[pos + len(pre):].split('"', 1)[0][:60]
+    if any(f'"{root}"' in txt for root in roots):
+        return "?", "<仓根整值>"
+    return None
+
+
 def check_readout_abs_paths(root: Path):
     """规则 13：读数里不许再出现「仓内绝对路径」（2026-12-02，`docs/217`）。
 
     写侧单源是 `rigcheck_util.repo_rel()`，但**存量与新增都可能漂回去**（一句 `os.path.abspath`
     就够）——12-02 实测迁移前 495 份 JSON 里 266 份含绝对路径、519 处指向本仓库内（换机即废）。
-    本闸按「整串以仓根开头」判，**仓外路径不算违规**（PMX 商用样本合集、`C:/Users/…` 只能存绝对，
-    强行相对化会得到解析不了的悬空串）。
+    JSON 字符串值按路径边界判；日志正文里的确切路径仍可作为冻结证据。
+    **仓外路径不算违规**，损坏 JSON 保留旧文本判据。
     """
     rep = reports_root(effective_tool_root(root))
     bad = []
@@ -2740,78 +2786,76 @@ def check_readout_abs_paths(root: Path):
         return None   # 无 reports/ 且无资产台账：判据不适用，调用方显式 SKIP，别冒充 0 处
     slash, roots = _repo_prefixes(root)
 
+    import json
+    import time
+
+    # 旧文本扫描折叠双斜杠；只供无候选快拒及损坏 JSON 的兼容回退。
+    # UNC 变体用于快拒，但损坏读数的回退匹配仍按旧规则。
+    prefilter_roots = tuple(root.replace("//", "/") for root in roots)
+
     def _one(p):
         try:
-            txt = p.read_text(encoding="utf-8", errors="ignore").replace("\\", "/").lower()
-            # JSON 里 `\\` 替换后成 `//`，不压叠则「D:\\GameDev」形态的仓内绝对路径全体漏检（218 实测）
-            while "//" in txt:
-                txt = txt.replace("//", "/")
+            txt = p.read_text(encoding="utf-8", errors="ignore")
         except OSError:
-            return None
-        hit = None
-        for pre in slash:
-            if pre and pre in txt:
-                hit = pre
-                break
-        if hit:
-            ln = next((i for i, l in enumerate(txt.splitlines(), 1) if hit in l), 0)
-            seg = txt.split(hit, 1)[1].split('"', 1)[0][:60]
-            return (rigcheck_util.repo_rel(p), ln or "?", seg)
-        for rv in roots:
-            if rv and '"%s"' % rv in txt:
-                return (rigcheck_util.repo_rel(p), "?", "<仓根整值>")
-        return None
+            return None, False
+        raw = txt.replace("\\", "/").lower()
+        while "//" in raw:
+            raw = raw.replace("//", "/")
+        if not any(rv in raw for rv in prefilter_roots) and "\\u" not in txt and "\\/" not in txt:
+            return None, True
+        try:
+            json.loads(txt)
+        except (ValueError, RecursionError):
+            hit, cacheable = _readout_raw_hit(raw, slash, roots), False
+        else:
+            hit, cacheable = _readout_value_hit(txt, slash, roots), True
+        return (rigcheck_util.repo_rel(p), *hit) if hit else None, cacheable
 
-    # 658 件 / 78MB 的顺序读盘是本规则全部成本。两层提速：
-    # ① 4 线程（纯读 + 纯正则，同 backup_manifest 口径），ex.map 保序 ⇒ 命中清单与串行一致；
-    # ② 逐件结果缓存（键 = 路径 + size + mtime_ns，mtime 距今 <2s 一律重算）：
-    #    读数大多一次写成很少改，重复体检不必再读 78MB。缓存落 .gate_cache/，不进账。
-    import json, time
+    # 共享遍历 + 4 线程保序读取；缓存只绑定同一次读取前后未变的文件版本。
     cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".gate_cache")
     cpath = os.path.join(cdir, "readout_abs.json")
     # 前缀（仓根字符串）变了，判定结论可能整体变 → 一并算进缓存头
     # RULE_VER 改动即必须 +1：判据口径变了但前缀没变时，旧缓存会继续给出旧结论
     # （2026-12-11 实测：口径改窄后 lint 仍报 3 份，绕过缓存实为 88 份）。
-    # v3：repo_rel 统一输出逻辑 `_rigcheck/...`，旧缓存里 key 仍带真实检出目录名，必须失效。
-    prefix_sig = text_digest(json.dumps(["v3", slash, roots], ensure_ascii=False), "sha1", short=12)
+    # v4：判断 JSON 值和路径边界，且缓存与读取的文件版本绑定。
+    prefix_sig = text_digest(json.dumps(["v4", slash, roots], ensure_ascii=False), "sha1", short=12)
     cache = {}
     try:
         blob = read_json(cpath)
         if blob.get("sig") == prefix_sig:
-            cache = blob.get("files") or {}
+            files_cache = blob.get("files")
+            if isinstance(files_cache, dict):
+                cache = files_cache
     except (OSError, ValueError, AttributeError):
         cache = {}
     now = time.time()
 
-    def _one_cached(p):
-        key = p.as_posix()
+    def _stamp(p):
         try:
             st = p.stat()
         except OSError:
-            return _one(p)
-        ent = cache.get(key)
-        if ent and ent[0] == st.st_size and ent[1] == st.st_mtime_ns and now - st.st_mtime > 2.0:
-            r = ent[2]
-            return tuple(r) if r else None
-        r = _one(p)
-        return r
+            return None
+        return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+    def _one_cached(p):
+        before = _stamp(p)
+        ent = cache.get(p.as_posix())
+        if (before and isinstance(ent, list) and len(ent) == 2
+                and ent[0] == before and now - before[3] / 1e9 > 2.0):
+            return (tuple(ent[1]) if ent[1] else None), before
+        result, cacheable = _one(p)
+        return result, before if cacheable and before == _stamp(p) else None
 
     from concurrent.futures import ThreadPoolExecutor
-    results = {}
+    fresh = {}
     with ThreadPoolExecutor(max_workers=4) as ex:
-        for p, res in zip(files, ex.map(_one_cached, files)):
-            results[p] = res
+        for p, (res, stamp) in zip(files, ex.map(_one_cached, files)):
+            if stamp is not None:
+                fresh[p.as_posix()] = [stamp, list(res) if res else None]
             if res:
                 bad.append(res)
 
     try:
-        fresh = {}
-        for p, res in results.items():
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            fresh[p.as_posix()] = [st.st_size, st.st_mtime_ns, list(res) if res else None]
         os.makedirs(cdir, exist_ok=True)
         write_json(cpath, {"sig": prefix_sig, "files": fresh})
     except OSError:

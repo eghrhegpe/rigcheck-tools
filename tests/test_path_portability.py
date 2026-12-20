@@ -22,6 +22,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
@@ -87,6 +88,89 @@ def test_abs_path_gate():
         empty = _mk_fake_repo(base, "no-reports-no-ledger")
         ck(toollint.check_readout_abs_paths(empty) is None,
            "无 reports/ 且无资产台账时返回 None（按 SKIP 处理，不再误报名单缺项）")
+
+
+def test_abs_path_json_values_and_evidence():
+    with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"GATE_CACHE_DIR": td}):
+        root = _mk_fake_repo(Path(td), "仓库")
+        rep = root / "_rigcheck" / "reports"
+        rooted = root.as_posix()
+        path = rooted + "/sub/asset.glb"
+        examples = {
+            "decoded.json": json.dumps({"rows": [None, {"path": path}]}, indent=2, ensure_ascii=True),
+            "root.json": json.dumps(rooted, ensure_ascii=True),
+            "url.json": json.dumps({"src": "https://example.invalid" + path}, ensure_ascii=False),
+            "key.json": json.dumps({path: "label"}, ensure_ascii=False),
+            "similar.json": json.dumps({"path": rooted + "-other/sub/asset.glb"}, ensure_ascii=False),
+            "evidence.json": json.dumps({"error": f'Cannot read file "{path}"'}, ensure_ascii=False),
+            "slash.json": json.dumps({"path": rooted + "/sub//asset.glb"}, ensure_ascii=False),
+            "duplicate.json": '{"path": ' + json.dumps(path) + ', "path": "relative.obj"}',
+            "broken.json": '{"path": ' + json.dumps(path, ensure_ascii=False),
+        }
+        for name, src in examples.items():
+            (rep / name).write_text(src, encoding="utf-8")
+        found = {Path(file).name: (line, seg)
+                 for file, line, seg in toollint.check_readout_abs_paths(root)}
+        ck(set(found) == {"decoded.json", "root.json", "evidence.json", "duplicate.json", "broken.json", "slash.json"},
+           f"解码真实值，保留日志证据和损坏文件旧检查，不误报 URL/键/兄弟目录：{found}")
+        ck(found.get("decoded.json") == (5, "sub/asset.glb"), "转义路径保留真实行号和短片段")
+        ck(found.get("root.json") == ("?", "<仓根整值>"), "保持整仓根显示契约")
+        for root_text, win_path in [("d:/repo", r"D:\repo\sub\asset.glb"),
+                                    ("//server/share", r"\\server\share\sub\asset.glb")]:
+            decoded = toollint._readout_value_hit(json.dumps({"path": win_path}),
+                                                 (root_text + "/",), (root_text,))
+            ck(decoded == (1, "sub/asset.glb"), f"Windows 形态兼容（合成夹具）：{root_text}")
+
+
+def test_abs_readout_does_not_cache_replaced_bytes():
+    with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"GATE_CACHE_DIR": td}):
+        root = _mk_fake_repo(Path(td), "repo")
+        report = root / "_rigcheck" / "reports" / "race.json"
+        replacement = Path(td) / "replacement"
+        report.write_text('{"path": "relative.obj"}', encoding="utf-8")
+        replacement.write_text(json.dumps({"path": root.as_posix() + "/new.obj"}), encoding="utf-8")
+        # 两次版本均为旧 mtime，不靠原有的两秒保护遮住竞态。
+        os.utime(report, (1000, 1000))
+        os.utime(replacement, (1000, 1000))
+        read_text = Path.read_text
+
+        def replace_after_read(p, *args, **kwargs):
+            result = read_text(p, *args, **kwargs)
+            if p == report and replacement.exists():
+                replacement.replace(report)
+            return result
+
+        with patch.object(Path, "read_text", replace_after_read):
+            toollint.check_readout_abs_paths(root)
+        bad = toollint.check_readout_abs_paths(root)
+        ck(bool(bad and bad[0][2] == "new.obj"), "换件期间不把旧内容挂到新版缓存")
+
+
+def test_abs_readout_invalidates_old_cache_and_reuses_current():
+    with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"GATE_CACHE_DIR": td}):
+        root = _mk_fake_repo(Path(td), "仓")
+        report = root / "_rigcheck" / "reports" / "cache.json"
+        report.write_text(json.dumps({"p": root.as_posix() + "/cached.obj"}), encoding="utf-8")
+        os.utime(report, (1000, 1000))
+        slug, roots = toollint._repo_prefixes(root)
+        old_sig = toollint.text_digest(json.dumps(["v3", slug, roots], ensure_ascii=False), "sha1", short=12)
+        st = report.stat()
+        (Path(td) / "readout_abs.json").write_text(json.dumps({
+            "sig": old_sig, "files": {report.as_posix(): [st.st_size, st.st_mtime_ns, None]},
+        }), encoding="utf-8")
+        hits = toollint.check_readout_abs_paths(root)
+        ck(bool(hits and hits[0][2] == "cached.obj"), "旧版本的 clean 缓存不覆盖新判据")
+        read_text = Path.read_text
+
+        def count_report_reads(p, *args, **kwargs):
+            if p == report:
+                reads.append(p)
+            return read_text(p, *args, **kwargs)
+
+        reads = []
+        with patch.object(Path, "read_text", count_report_reads):
+            again = toollint.check_readout_abs_paths(root)
+        ck(again == hits and not reads, "稳定读数沿用新版缓存且不再读文件")
 
 
 def test_relocate_root_aware():
@@ -228,7 +312,9 @@ def test_no_machine_bound_literals():
 def main() -> int:
     ensure_utf8_stdio()   # 打印 ✓/✗ 撞 GBK 控制台会崩（docs/143 修复 #6）
     print("test_path_portability：治理层可移植性闸门回归")
-    for fn in (test_repo_prefixes_runtime, test_abs_path_gate, test_relocate_root_aware,
+    for fn in (test_repo_prefixes_runtime, test_abs_path_gate, test_abs_path_json_values_and_evidence,
+               test_abs_readout_does_not_cache_replaced_bytes, test_abs_readout_invalidates_old_cache_and_reuses_current,
+               test_relocate_root_aware,
                test_no_machine_bound_literals):
         fn()
     if FAILS:
