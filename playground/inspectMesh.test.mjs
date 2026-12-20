@@ -211,6 +211,10 @@ test('continuous UV scales preserve face IDs, physical density and missing data'
   assert.equal(faceScale(model,'density').reference,0);
   assert.equal(faceScale(model,'density',2048).value(3),1024);
   assert.equal(faceScale(model,'density',2048).value(4),0);
+  const obj = {uvs:3,uvScales:bare.scales};
+  const charts = [bare.scales.islandOf.get(bareFaces[0])];
+  assert.equal(islandScaleOverlay({value:()=>0},obj,'density',charts),null);
+  assert.equal(islandScaleOverlay({value:()=>0},obj,'density',charts,512).value(0),512);
 });
 
 test('continuous UV ramp is symmetric, clamps extremes and excludes unmeasured faces', () => {

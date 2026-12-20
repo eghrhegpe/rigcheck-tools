@@ -471,12 +471,18 @@ export function rampPosition(value, reference, octaves=2) {
   return Math.min(1, Math.max(0, 0.5 + Math.log2(value/reference)/(2*octaves)));
 }
 
-export function islandScaleOverlay(scale, model, mode, charts) {
+export function islandDensity(stat, model, pixels=0) {
+  if (model.uvs===undefined) return stat?.density;
+  return pixels && stat?.worldArea>UV_DEGENERATE_AREA && stat.uvArea>UV_DEGENERATE_AREA
+    ? pixels*Math.sqrt(stat.uvArea/stat.worldArea) : null;
+}
+
+export function islandScaleOverlay(scale, model, mode, charts, pixels=0) {
   if (!scale || !charts?.length) return scale;
   const byFace = new Map();
   for (const chart of charts) {
     const stat = model.uvScales?.islandStats?.get(chart);
-    const value = mode==='stretch' ? stat?.stretch : stat?.density;
+    const value = mode==='stretch' ? stat?.stretch : islandDensity(stat,model,pixels);
     if (!value) continue;
     for (const face of chart) byFace.set(face.id, value);
   }

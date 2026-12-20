@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, islandScaleOverlay} from './inspectMesh.mjs';
+import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -142,7 +142,10 @@ function uvNavigator(detail, samples, model, code) {
   const session = current;
   const map = node('canvas');
   map.width = 640; map.height = 320; map.className = 'uvLocator';
-  const hint = ['Pick a UV dot, click any UV island, or click the model. Detail on right.',
+  const free = !!session.explore;
+  const allCharts = free ? [...model.uvScales.islandStats.keys()] : [];
+  const hint = free ? ['Click the UV layout or a visible model face. Use the arrows to browse every island.',
+    '点击左侧 UV 全图或模型表面选岛，也可用箭头逐岛查看。'][lang] : ['Pick a UV dot, click any UV island, or click the model. Detail on right.',
     '点选 UV 圆点、任意 UV 岛或 3D 模型，右侧为局部放大。'][lang];
   map.setAttribute('aria-label',hint);
   const ctx = map.getContext('2d');
@@ -255,27 +258,30 @@ function uvNavigator(detail, samples, model, code) {
   island.onclick = () => {
     session.wholeIsland = !session.wholeIsland;
     island.setAttribute('aria-pressed',String(session.wholeIsland));
-    if (picked) present([picked]);
-    else show(index);
-    if (picked) session.activeCharts = session.wholeIsland ? charts : [];
+    if (!picked) return show(index);
+    present([picked]);
+    session.activeCharts = session.wholeIsland ? charts : [];
     updateShade();
   };
   let index = 0, pair = samples[0], context = [], charts = [], picked = null;
-  const chartStats = () => charts.map(chart=>model.uvScales.islandStats?.get(chart)).filter(Boolean);
   function paintIslandInfo() {
-    const stats = chartStats();
-    islandInfo.textContent = stats.map(stat => {
+    const stats = charts.map(chart=>model.uvScales.islandStats.get(chart));
+    islandInfo.textContent = stats.map((stat,i) => {
       const stretch = stat.stretch ? stat.stretch.toFixed(2)+'×' : '—';
-      const density = stat.density ? Math.round(stat.density)+' px/m' : '— px/m';
+      const value = islandDensity(stat,model,session.pixels);
+      const density = value ? Math.round(value)+(obj ? [' px/unit',' px/单位'][lang] : ' px/m') : '—';
+      const chart = charts[i];
+      const flagged = chart.reduce((n,f)=>n+Number(model.uvHeat.has(f.id)),0);
       return ['Island ','岛 '][lang]+'#'+stat.id+' · '+stat.faces+[' faces',' 面'][lang]+
         ' · UV '+stat.uvArea.toPrecision(3)+' · '+['stretch ','拉伸 '][lang]+stretch+
         ' · '+['density ','密度 '][lang]+density+
+        ' · '+['heat-marked faces ','热图标记面 '][lang]+flagged+
         (stat.crossings ? ' · '+stat.crossings+[' crossings',' 穿插'][lang] : '');
     }).join('  /  ');
     const mode = $('shading')?.value;
     if (session.wholeIsland && mode &&
-        stats.some(stat => mode==='stretch' ? stat.stretch : stat.density))
-      islandInfo.textContent += [' · shaded by island medians',' · 按岛级中位着色'][lang];
+        stats.some(stat => mode==='stretch' ? stat.stretch : mode==='density' && islandDensity(stat,model,session.pixels)))
+      islandInfo.textContent += [' · island shading',' · 按岛着色'][lang];
   }
   function present(triangles) {
     pair = triangles;
@@ -300,6 +306,10 @@ function uvNavigator(detail, samples, model, code) {
     if (!chart) return false;
     session.wholeIsland = true;
     island.setAttribute('aria-pressed','true');
+    if (free) {
+      session.freeFace = face;
+      position.textContent = model.uvScales.islandStats.get(chart).id+' / '+allCharts.length;
+    }
     picked = face;
     present([face]);
     session.activeCharts = [chart];
@@ -350,7 +360,7 @@ function uvNavigator(detail, samples, model, code) {
       ctx.fill();
     }
     ctx.restore();
-    for (const j of [...dots.keys(),index]) {
+    for (const j of dots.length ? [...dots.keys(),index] : []) {
       const [a,b] = dots[j];
       ctx.beginPath(); ctx.arc(a,b,j===index?9:5,0,2*Math.PI);
       ctx.fillStyle = color(j===index?'red':'accent'); ctx.fill();
@@ -391,7 +401,7 @@ function uvNavigator(detail, samples, model, code) {
   $('model').onpointerdown = e => { down = [e.clientX,e.clientY]; };
   $('model').onclick = e => {
     if (!down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>4) return;
-    const id = view?.pickFace(e);
+    const id = view?.pickFace(e,free);
     const hit = samples.findIndex(pair=>pair.some(f=>f.id===id));
     if (hit>=0) show(hit);
     else if (id !== null && id !== undefined) selectIsland(model.uvScales.faceById?.[id]);
@@ -400,16 +410,29 @@ function uvNavigator(detail, samples, model, code) {
   next.onclick = () => show(index+1);
   reset.onclick = () => view?.home();
   session.repaintUV = paint;
+  session.refreshStats = paintIslandInfo;
+  const position = node('b');
   const captions = node('div',undefined,'uvCaptions');
   captions.append(node('span',['UV layout','UV 全图'][lang]),node('span',['Detail','局部放大'][lang]));
   detail.append(label,islandInfo,captions,map);
   const controls = node('div',undefined,'uvControls');
   detail.append(controls,node('p',hint),status);
-  if (samples.length>1) controls.append(prev,next);
+  if (free) {
+    const step = delta => {
+      const i = model.uvScales.islandStats.get(charts[0]).id-1;
+      selectIsland(allCharts[(i+delta+allCharts.length)%allCharts.length][0]);
+    };
+    prev.textContent = ['← Previous island','← 上一岛'][lang];
+    next.textContent = ['Next island →','下一岛 →'][lang];
+    prev.onclick = () => step(-1);
+    next.onclick = () => step(1);
+    if (allCharts.length>1) controls.append(prev,position,next);
+  } else if (samples.length>1) controls.append(prev,next);
   if (view) controls.append(reset);
   controls.append(island,wire,texture);
   if (obj) controls.append(choose,file);
-  show(session.sampleCode===code ? session.sampleIndex : 0);
+  if (free) selectIsland(session.freeFace ?? allCharts.reduce((a,b)=>a.length>=b.length?a:b)[0]);
+  else show(session.sampleCode===code ? session.sampleIndex : 0);
 }
 
 const groups = {
@@ -426,6 +449,12 @@ function category({code}) {
 }
 
 // Filters only change navigation. Keep the complete report for export.
+function leaveExplorer() {
+  if (!current.explore) return;
+  current.explore = false;
+  current.wholeIsland = current.previousWhole;
+}
+
 function filterFindings(items) {
   const counts = {all:items.length};
   for (const item of items) {
@@ -439,7 +468,8 @@ function filterFindings(items) {
     const button = node('button',groups[key][lang]+' '+counts[key]);
     button.setAttribute('aria-pressed',key===current.group);
     button.onclick = () => {
-      if (current.group===key) return;
+      if (current.group===key && !current.explore) return;
+      leaveExplorer();
       current.group=key; selected=0; view?.home(); draw(); revealUV();
       $('groups').children[i].focus({preventScroll:true});
     };
@@ -456,9 +486,24 @@ function revealUV() {
 function draw() {
   $('model').onclick = $('model').onpointerdown = null;
   if (!current) return;
-  current.repaintUV = null;
+  current.repaintUV = current.refreshStats = null;
+  const hadCharts = current.activeCharts?.length;
+  current.activeCharts = [];
   current.probeId = undefined;
   const {model,name} = current;
+  const explore = $('exploreUV');
+  explore.hidden = !model.uvScales?.islandStats?.size;
+  explore.textContent = current.explore ? ['Return to findings','返回缺陷定位'][lang] :
+    ['Explore UV islands','自由选岛'][lang]+' · '+(model.uvScales?.islandStats?.size ?? 0);
+  explore.setAttribute('aria-pressed',!!current.explore);
+  explore.onclick = () => {
+    if (current.explore) leaveExplorer();
+    else {
+      current.previousWhole = current.wholeIsland;
+      current.explore = true;
+    }
+    view?.home(); draw(); revealUV();
+  };
   const result = report(model,$('preset').value,rules,name);
   current.result = result;
   const b = result.budget;
@@ -477,13 +522,15 @@ function draw() {
   selected = Math.max(0, Math.min(items.length-1,selected));
   $('items').replaceChildren(...items.map((f,i)=>{
     const el = node('button');
-    el.setAttribute('aria-pressed',i===selected);
+    el.setAttribute('aria-pressed',!current.explore && i===selected);
     el.append(node('small',f.level,f.level.toLowerCase()),node('span',descriptions[f.code][lang]),
       node('b',f.where?.count ?? f.value ?? (f.pct ? f.pct.toFixed(1)+'%' : '')));
-    el.onclick = () => { selected=i; view?.home(); draw(); revealUV(); $('items').children[i].focus({preventScroll:true}); };
+    el.onclick = () => {
+      leaveExplorer();
+      selected=i; view?.home(); draw(); revealUV(); $('items').children[i].focus({preventScroll:true}); };
     return el;
   }));
-  const f = items[selected], ids = f?.where?.verts ?? f?.where?.rows ?? [];
+  const f = current.explore ? null : items[selected], ids = f?.where?.verts ?? f?.where?.rows ?? [];
   view?.setSamples(null);
   const mapped = view?.mark(ids);
   $('legend').className = ids.length && mapped ? 'marked' : '';
@@ -494,7 +541,8 @@ function draw() {
   detail.replaceChildren();
   const panel = $('uvPanel');
   panel.replaceChildren();
-  panel.hidden = true;
+  panel.hidden = !current.explore;
+  if (current.explore) uvNavigator(panel,[],model,null);
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
     const samples = model.uvSamples?.[f.code];
@@ -589,6 +637,7 @@ function draw() {
     detail.append(node('p', fill(t('qualityMeta'), {distorted:num(q.distorted), needle:num(q.needle),
       outCanvas:num(q.outCanvas), flipped:num(q.flipped)})));
   }
+  if (hadCharts && panel.hidden) updateShade();
   detail.hidden = !detail.children.length;
   $('scope').textContent = t('subset');
   $('save').disabled = false;
@@ -635,23 +684,24 @@ async function updateShade() {
   info.textContent = mode==='color' ? t('decoding') : '';
   const ticket = ++shadeTicket;
   showScale(null);
-  if (mode==='density' && localColor && current.measuredFile!==localColor) {
+  if ((mode==='density' || current.refreshStats) && localColor && current.measuredFile!==localColor) {
     const bytes = await localColor.arrayBuffer().catch(()=>null);
     if (ticket!==shadeTicket) return;
     const size = bytes && imageSize(new DataView(bytes),0,bytes.byteLength);
     current.pixels = size ? Math.sqrt(size.w*size.h) : 0;
     current.measuredFile = localColor;
   }
+  current.refreshStats?.();
   const scale = faceScale(model,mode,current.pixels);
   if (scale) scale.octaves = $('fineScale').getAttribute('aria-pressed')==='true' ? 0.5 : 2;
   const islandMode = !!(scale && current.wholeIsland && current.activeCharts?.length &&
-    islandScaleOverlay(scale, model, mode, current.activeCharts));
+    islandScaleOverlay(scale, model, mode, current.activeCharts,current.pixels));
   const count = await view.shade(mode,model,localColor,scale);
   if (ticket!==shadeTicket) return;
   if (scale) {
     showScale(scale,mode,model);
     if (!(scale.reference>0)) info.textContent = model.uvs!==undefined && !localColor ? t('pickHint') : t('noScale');
-    else if (islandMode) info.textContent += [' · island medians',' · 岛级中位'][lang];
+    else if (islandMode) info.textContent += [' · island shading',' · 按岛着色'][lang];
   }
   if (count===undefined || current.model!==model || $('shading').value!==mode) return;
   if (mode==='heat') info.textContent = t('heatKey') + (model.uv.overlapSkipped ? ' · '+t('noOverlap') : '');
