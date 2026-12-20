@@ -1,4 +1,4 @@
-"""baseline_store.py — 基线存储：env_hash + pose_hash 三级索引，显式审批，不做自动漂移。
+"""view_baseline_store.py — 基线存储：env_hash + pose_hash 三级索引，显式审批，不做自动漂移。
 
 2026-12-20 从 infrastructure/reports/ 移入 view/：它是「视图边缘回归」的基线库，
 读侧全是 viewer/view 域（shot_cmd / view_selfcheck），不该长在基础设施里。
