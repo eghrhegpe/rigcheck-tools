@@ -42,10 +42,10 @@ def families(here: Path = HERE) -> list:
                   if d.is_dir() and d.name not in _SKIP_FAMILIES
                   and not d.name.startswith((".", "_"))
                   and (d / "__init__.py").is_file())
-ROOT = HERE.parent
-
-from rigcheck_util import ensure_utf8_stdio, tool_repo_root  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
+from rigcheck_util import ensure_utf8_stdio, tool_repo_root, main_repo_root  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+
+ROOT = main_repo_root(HERE)
 
 _MAX_MENTIONS = 60
 _MAX_DOCS = 12

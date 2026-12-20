@@ -5101,6 +5101,13 @@ class TestToolRepoRootLayout(unittest.TestCase):
             (tool / "architecture.json").write_text("", encoding="utf-8")
             self.assertEqual(tool_repo_root(main), tool)
             self.assertEqual(tool_repo_root(tool), tool)
+            (main / "docs").mkdir()
+            from paths_hash import main_repo_root
+            self.assertEqual(main_repo_root(tool), main)
+            hub_only = base / "hub_only"
+            hub_only.mkdir()
+            self.assertEqual(main_repo_root(hub_only / "_rigcheck"), hub_only)
+            self.assertEqual(main_repo_root(base), base.parent)
 
     def test_ledger_root_uses_tool_repo_itself(self):
         from unittest import mock

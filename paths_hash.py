@@ -15,10 +15,26 @@ import hashlib
 import os
 from pathlib import Path
 
-# 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
-REPO_ROOT = Path(__file__).resolve().parent.parent
 # 工具仓自身的真实根：标准布局下就是 `<主仓>/_rigcheck`，独立 worktree 下是检出目录本身。
 TOOL_REPO_ROOT = Path(__file__).resolve().parent
+
+
+def main_repo_root(tool_root=None) -> Path:
+    """从工具仓根解析主仓根：标准布局取父目录，`<wt>/rigcheck` 取同级 `<wt>/main`。"""
+    t = Path(tool_root) if tool_root is not None else TOOL_REPO_ROOT
+    parent = t.parent
+    if t.name == "_rigcheck":
+        return parent
+    sibling = parent / "main"
+    if sibling.is_dir() and ((sibling / "docs").is_dir()
+                             or (sibling / "AGENTS.md").is_file()
+                             or (sibling / ".git").exists()):
+        return sibling
+    return parent
+
+
+# 主仓根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
+REPO_ROOT = main_repo_root(TOOL_REPO_ROOT)
 
 
 def is_tool_repo_root(path) -> bool:
