@@ -39,6 +39,7 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from core import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
 from tex.tex_structure_probe import island_labels  # noqa: E402
+from uv import uv_geom as _geom  # noqa: E402
 
 import numpy as np  # noqa: E402
 
@@ -83,11 +84,9 @@ def util(verts, faces, uv) -> dict:
     V = np.asarray(verts, dtype=np.float64)
     F = np.asarray(faces, dtype=np.int64)
     UV = np.asarray(uv, dtype=np.float64)
-    t3 = V[F]
-    a3 = 0.5 * np.linalg.norm(np.cross(t3[:, 1] - t3[:, 0], t3[:, 2] - t3[:, 0]), axis=1)
+    a3 = _geom.face_areas3(V, F)
+    a2 = _geom.abs_area2(UV[F])
     t2 = UV[F]
-    a2 = 0.5 * np.abs((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1])
-                      - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1]))
     lab, n_isl = island_labels(V, F, UV)
     # 岛级密度（px/m）：a2/a3 是"每 m² 占多少 UV 单位²"，乘边长才是 px/m。
     # 全局密度会掩盖局部——8K 件全身平均 6255 px/m，脸上那块岛可能只有 1500。
