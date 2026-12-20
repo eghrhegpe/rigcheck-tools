@@ -59,6 +59,71 @@ def t_face_dist_matches_measure():
     assert rec["p95"] == 1.0 and rec["gt2"] == 0, rec
 
 
+def test_render_checker_param_modes():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    base = S.normalize_render_checker_params()
+    assert base == {"res": 700, "view": "front", "blender": None,
+                    "margin": 1.12, "crop": None}
+    with tempfile.TemporaryDirectory() as d:
+        obj = os.path.join(d, "a.obj")
+        out = os.path.join(d, "out.png")
+        seen = []
+
+        def fake_argv(b, script, *args, **kwargs):
+            seen.append((b, args, kwargs))
+            return ["cmd"]
+
+        def fake_run(cmd):
+            return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+        def run_case(*args, **kwargs):
+            if os.path.exists(out):
+                os.unlink(out)
+            open(out, "w", encoding="utf-8").close()
+            seen.clear()
+            with patch.object(S, "load", lambda p: (np.zeros((3, 3)), None, None, 10.0)), \
+                    patch.object(S, "front_box", lambda V, pad=1.12: ((-pad, 2 + pad), (0, 4 + pad))), \
+                    patch.object(S, "find_blender", lambda: "/fake/bl"), \
+                    patch.object(S, "blender_argv", fake_argv), \
+                    patch.object(S, "run_capture", fake_run):
+                ret = S.render_checker(obj, out, *args, **kwargs)
+            assert ret == out and seen
+
+        crop = ((-1.0, 1.0), (2.0, 3.0))
+        run_case()
+        default_seen = list(seen)
+        run_case(res=256, view="back", blender="/my/bl", margin=1.5, crop=crop)
+        keyword_seen = list(seen)
+        run_case(256, "back", "/my/bl", 1.5, crop)
+        assert seen == keyword_seen
+        run_case(params={"res": 256, "view": "back", "blender": "/my/bl",
+                         "margin": 1.5, "crop": crop})
+        assert seen == keyword_seen
+        run_case(256, "front", params={"blender": "/my/bl"})
+        run_case(256, "front", "/my/bl")
+        assert seen == list(seen)
+        run_case(params={"res": 128}, res=256, view="front", blender="/my/bl")
+        run_case(256, "front", "/my/bl")
+        assert seen == list(seen)
+        run_case(params={})
+        assert seen == default_seen
+        for bad_call, error in (
+            (lambda: S.normalize_render_checker_params({"nope": 1}), ValueError),
+            (lambda: S.normalize_render_checker_params(nope=1), TypeError),
+            (lambda: run_case(256, res=256), TypeError),
+            (lambda: run_case(256, params={"res": 256}), TypeError),
+            (lambda: run_case(foo=1), TypeError),
+            (lambda: run_case(256, "front", "/b", 1.2, None, 1), TypeError),
+        ):
+            try:
+                bad_call()
+            except error:
+                continue
+            raise AssertionError("expected %s" % error.__name__)
+
+
 def main():
     for fn in (t_parse_crop, t_front_box_is_xy, t_face_dist_matches_measure):
         fn()

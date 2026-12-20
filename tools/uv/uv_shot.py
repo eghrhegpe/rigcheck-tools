@@ -38,6 +38,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_swap_core as C  # noqa: E402
+import uv_params as _uv_params  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 # ---------------------------------------------------------------- 纯函数（可单测）
@@ -144,7 +145,26 @@ print("UVSHOT", dst)
 '''
 
 
-def render_checker(obj, out, res=700, view="front", blender=None, margin=1.12, crop=None):
+_RENDER_CHECKER_DEFAULTS = {
+    "res": 700, "view": "front", "blender": None, "margin": 1.12, "crop": None,
+}
+_RENDER_CHECKER_LEGACY_KEYS = ("res", "view", "blender", "margin", "crop")
+normalize_render_checker_params = _uv_params.make_param_normalizer(
+    _RENDER_CHECKER_DEFAULTS, "render_checker")
+
+
+def render_checker(obj, out, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _RENDER_CHECKER_LEGACY_KEYS]
+    if bad:
+        raise TypeError("render_checker() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_RENDER_CHECKER_LEGACY_KEYS):
+        raise TypeError("render_checker() takes from 2 to 7 positional arguments but %d were given"
+                        % (len(legacy) + 2))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_render_checker_params, _RENDER_CHECKER_LEGACY_KEYS, legacy, options,
+        "render_checker")
+    res, view, blender = cfg["res"], cfg["view"], cfg["blender"]
+    margin, crop = cfg["margin"], cfg["crop"]
     """渲染「UV 当棋盘」的一张图。返回输出路径；Blender 缺失时抛 RuntimeError。"""
     V, VT, F, unit = load(obj)
     xr, yr = crop or front_box(V, margin)
