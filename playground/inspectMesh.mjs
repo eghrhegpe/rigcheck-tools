@@ -611,6 +611,7 @@ export function uvBoundaries(scales, xyz, obj=false) {
     const length=Math.hypot(xyz[u]-xyz[v],xyz[u+1]-xyz[v+1],xyz[u+2]-xyz[v+2]);
     if (!length) continue;
     const edge = {length,kind:paired?'seam':b?'ambiguous':'open'};
+    if (paired) edge.ends=[vertex(a.face.verts[a.i]),vertex(a.face.verts[a.j])];
     for (const side of sides) {
       side.edge=edge;
       side.chart=scales.islandOf.get(side.face);
@@ -645,4 +646,86 @@ export function segmentDistance(x,y,[a,b],[c,d]) {
   const dx=c-a, dy=d-b;
   const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
   return Math.hypot(x-a-t*dx,y-b-t*dy);
+}
+
+// Trace only one oriented chart pair. A junction must agree in geometry
+// and on BOTH UV copies. Never choose an arbitrary route through a branch.
+export function seamChains(sides, stretch) {
+  const graph=new Map(), links=new Map();
+  const key=(s,k)=>q5(s.face.uv[s[k]*2])+','+q5(s.face.uv[s[k]*2+1]);
+  for (const s of sides) {
+    const nodes=['i','j'].map((k,i)=>s.edge.ends[i]+'|'+key(s,k)+'|'+key(s.mate,k));
+    links.set(s,nodes);
+    for (const node of nodes) {
+      if (!graph.has(node)) graph.set(node,[]);
+      graph.get(node).push(s);
+    }
+  }
+  const used=new Set(), chains=[];
+  function walk(node,side) {
+    const start=node, edges=[];
+    let length=0;
+    while (side && !used.has(side)) {
+      used.add(side);
+      edges.push(side);
+      length+=side.edge.length;
+      const [a,b]=links.get(side);
+      node=node===a?b:a;
+      const next=graph.get(node);
+      if (next.length!==2) break;
+      side=next[0]===side?next[1]:next[0];
+    }
+    // Length-weighted median of existing face area stretch along each bank.
+    function median(other) {
+      const values=[];
+      let total=0;
+      for (const s of edges) {
+        const value=stretch[(other?s.mate:s).face.id];
+        if (!(value>0 && Number.isFinite(value))) continue;
+        values.push([value,s.edge.length]);
+        total+=s.edge.length;
+      }
+      let acc=0;
+      for (const [value,w] of values.sort((a,b)=>a[0]-b[0])) {
+        acc+=w;
+        if (acc>=total/2) return value;
+      }
+      return null;
+    }
+    chains.push({edges,length,closed:start===node,stretch:[median(false),median(true)]});
+  }
+  for (const [node,list] of graph) if (list.length!==2)
+    for (const side of list) if (!used.has(side)) walk(node,side);
+  for (const [s,[node]] of links) if (!used.has(s)) walk(node,s);
+  chains.sort((a,b)=>b.length-a.length);
+  const shared=chains.reduce((sum,c)=>sum+c.length,0);
+  return {chains,shared,continuity:shared?chains[0].length/shared:0};
+}
+
+// Least-squares rigid UV alignment of B onto A, no reflection or rescaling.
+export function seamAlignment(edges) {
+  const pairs=[];
+  let ax=0,ay=0,bx=0,by=0,total=0;
+  for (const s of edges) for (const k of ['i','j']) {
+    const a=s.face.uv,b=s.mate.face.uv,i=s[k]*2,j=s.mate[k]*2,w=s.edge.length;
+    pairs.push([a[i],a[i+1],b[j],b[j+1],w]);
+    ax+=a[i]*w; ay+=a[i+1]*w; bx+=b[j]*w; by+=b[j+1]*w; total+=w;
+  }
+  if (!total) return null;
+  ax/=total; ay/=total; bx/=total; by/=total;
+  let dot=0,cross=0;
+  for (const [x,y,u,v,w] of pairs) {
+    dot+=w*((u-bx)*(x-ax)+(v-by)*(y-ay));
+    cross+=w*((u-bx)*(y-ay)-(v-by)*(x-ax));
+  }
+  const norm=Math.hypot(dot,cross);
+  if (!(norm>0)) return null;
+  const c=dot/norm,s=cross/norm;
+  const transform=(u,v)=>[ax+c*(u-bx)-s*(v-by),ay+s*(u-bx)+c*(v-by)];
+  let error=0;
+  for (const [x,y,u,v,w] of pairs) {
+    const [a,b]=transform(u,v);
+    error+=w*((a-x)**2+(b-y)**2);
+  }
+  return {transform,rms:Math.sqrt(error/total)};
 }

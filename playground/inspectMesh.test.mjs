@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -291,4 +291,27 @@ test('UV seam pairing, continuity, split GLB vertices, OBJ identity and ambiguou
   assert.equal(read().ambiguous,1);
   assert.equal(read().neighbors.size,0);
   assert.equal(segmentDistance(2,3,[0,0],[4,0]),3);
+});
+
+test('seam paths split at branches, disconnected components and UV jumps, including cycles',()=>{
+  const link=(a,b,w=1)=>({edge:{ends:[a,b],length:w},i:0,j:1,face:{id:0,uv:[a,0,b,0]},
+    mate:{i:0,j:1,face:{id:1,uv:[1,a+2,1,b+2]}}});
+  const read=edges=>seamChains(edges,[0.5,2]);
+  const ab=link(0,1),bc=link(2,1),ca=link(2,0);
+  const result=read([bc,link(3,4),ab]);
+  assert.equal(result.shared,3);
+  assert.equal(result.continuity,2/3);
+  assert.deepEqual(result.chains[0].stretch,[0.5,2]);
+  assert.equal(read([ab,bc,ca]).chains[0].closed,true);
+  assert.equal(read([ab,bc,link(1,3)]).chains.length,3);
+  assert.ok(seamAlignment([ab,bc]).rms<1e-12);
+  bc.mate.face.uv[3]+=1;
+  assert.equal(read([ab,bc]).chains.length,2);
+  assert.ok(seamAlignment([ab,bc]).rms>0.1);
+  assert.equal(seamAlignment([]),null);
+  const heavy=link(1,2,3);
+  heavy.face.id=2;
+  const weighted=seamChains([ab,heavy],[0.5,0,1.2]);
+  assert.deepEqual(weighted.chains[0].stretch,[1.2,null]);
+  assert.equal(weighted.chains[0].length,4);
 });

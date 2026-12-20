@@ -163,3 +163,8 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
 .seamTools select{min-width:0;max-width:100%;font-size:12px}
 .seamTools button{font-size:12px;padding:6px 9px}
 .seamTools p:empty,.seamTools [hidden]{display:none}
+
+.joinPreview{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.joinPreview canvas{width:100%;height:auto;border-radius:var(--radius-sm);background:linear-gradient(90deg,#102036 49.8%,#456078 50%,#102036 50.2%)}
+.joinPreview select{width:100%}
+.joinPreview p{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

@@ -378,7 +378,7 @@ export function viewer(canvas) {
   const edgeInk = new T.LineBasicMaterial({vertexColors:true,transparent:true,depthTest:false,depthWrite:false});
   const edgeDots = new T.PointsMaterial({color:0xff4277,size:9,sizeAttenuation:false,
     transparent:true,depthTest:false,depthWrite:false});
-  function setEdges(sides=[],xyz,active) {
+  function setEdges(sides=[],xyz,active,highlighted) {
     for (const object of [boundaries,endpoints]) if (object) {
       scene.remove(object);
       object.geometry.dispose();
@@ -388,7 +388,7 @@ export function viewer(canvas) {
       const points=[], colors=[];
       const point=(side,k)=>new T.Vector3().fromArray(xyz,side.face.verts[k]*3).applyMatrix4(group.matrixWorld);
       for (const side of sides) {
-        const color=new T.Color(side===active || side===active?.mate ? 0xff4277 :
+        const color=new T.Color(side===active || side===active?.mate || highlighted?.has(side.edge) ? 0xff4277 :
           side.mate ? 0xffb52b : side.edge.kind==='open' ? 0x34e5fc : 0xbf81ff);
         colors.push(...color.toArray(),...color.toArray());
         points.push(point(side,side.i),point(side,side.j));

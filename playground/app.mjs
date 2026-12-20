@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -288,6 +288,43 @@ function islandRanking(panel, session, selectIsland) {
   };
 }
 
+// Draw both original islands and a rigid candidate using the same UV orientation.
+function drawJoin(canvas,a,b,edges,fit,obj) {
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,640,320);
+  const moved=b.map(({uv})=>({uv:[...fit.transform(uv[0],uv[1]),
+    ...fit.transform(uv[2],uv[3]),...fit.transform(uv[4],uv[5])]}));
+  for (const left of [0,320]) {
+    const project=uvProjection(a.concat(left?moved:b),left,false,obj);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left,0,320,320); ctx.clip();
+    for (const other of [false,true]) {
+      const chart=other?b:a;
+      const point=(uv,i)=>other && left ? project(...fit.transform(uv[i],uv[i+1])) : project(uv[i],uv[i+1]);
+      ctx.fillStyle=ctx.strokeStyle=other?'#b285ff':'#27ced2';
+      ctx.globalAlpha=0.57;
+      ctx.lineWidth=0.65;
+      for (let i=0;i<chart.length;i+=128) {
+        ctx.beginPath();
+        for (const {uv} of chart.slice(i,i+128)) {
+          ctx.moveTo(...point(uv,0)); ctx.lineTo(...point(uv,2)); ctx.lineTo(...point(uv,4)); ctx.closePath();
+        }
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+      ctx.lineWidth=other?2:5;
+      ctx.strokeStyle=other?'#ff477e':'#ffb52b';
+      ctx.beginPath();
+      for (const side of edges) {
+        const s=other?side.mate:side;
+        ctx.moveTo(...point(s.face.uv,s.i*2)); ctx.lineTo(...point(s.face.uv,s.j*2));
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 function seamTools(session, selectIsland, paint, project) {
   const {model}=session;
   const box=node('div',undefined,'seamTools');
@@ -304,7 +341,51 @@ function seamTools(session, selectIsland, paint, project) {
   neighbors.setAttribute('aria-label',['Adjacent island','相邻岛'][lang]);
   bar.append(neighbors,focus,mate);
   box.append(toggle,summary,bar,reading,legend);
-  let charts=[], data, active, zoom, groups=[];
+  const candidate=node('div',undefined,'joinPreview');
+  const chainSelect=node('select'), stats=node('p'), quality=node('p');
+  chainSelect.setAttribute('aria-label',['Continuous seam chain','连续接缝链'][lang]);
+  const canvas=node('canvas');
+  canvas.width=640; canvas.height=320;
+  canvas.setAttribute('aria-label',['Original and rigidly aligned UV islands','原始 UV 岛与刚性对齐预览'][lang]);
+  const captions=node('div',undefined,'uvCaptions');
+  captions.append(node('span',['Original','原始位置'][lang]),node('span',['Rigid fit','刚性对齐'][lang]));
+  const hint=node('p',['Cyan A · purple B · no overlap check or unwrap','青色为当前岛，紫色为邻岛。未检查对齐后重叠，未重新展开。'][lang]);
+  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,captions,canvas,hint);
+  candidate.hidden=true;
+  box.append(candidate);
+  let charts=[], data, active, zoom, groups=[], analysis, displayed, highlighted;
+  function analyze(side) {
+    highlighted=null;
+    candidate.hidden=true;
+    if (!side?.mate || side.chart===side.mate.chart) return;
+    const a=side.chart,b=side.mate.chart;
+    if (analysis?.a!==a || analysis?.b!==b) {
+      const sides=session.edgeIndex.get(a).filter(s=>s.mate?.chart===b);
+      analysis={a,b,...seamChains(sides,model.uvScales.stretch)};
+    }
+    if (analysis!==displayed) {
+      displayed=analysis;
+      chainSelect.replaceChildren(...analysis.chains.map((chain,i)=>new Option(
+        ['Chain ','链 '][lang]+(i+1)+' / '+analysis.chains.length+' · '+length(chain.length)+
+        ' · '+chain.edges.length+[' edges',' 边'][lang]+(chain.closed?[' · loop',' · 闭环'][lang]:''),String(i))));
+    }
+    const {chains,shared,continuity}=analysis;
+    const index=chains.findIndex(chain=>chain.edges.includes(side));
+    if (index<0) return;
+    const chain=chains[index], fit=seamAlignment(chain.edges);
+    highlighted=new Set(chain.edges.map(s=>s.edge));
+    candidate.hidden=false;
+    chainSelect.value=String(index);
+    stats.textContent='#'+id(a)+' ↔ #'+id(b)+[' · Shared ',' · 共享 '][lang]+length(shared)+
+      [' · Longest share ',' · 最长链占比 '][lang]+(100*continuity).toFixed(1)+'%';
+    quality.textContent=['Chain · length-weighted median stretch ','本链拉伸中位数（按边长加权） '][lang]+
+      chain.stretch.map((n,i)=>'#'+id(i?b:a)+' '+(n?n.toFixed(3)+'×':'—')).join(' / ')+
+      (fit ? [' · UV endpoint RMS ',' · UV 端点均方根误差 '][lang]+fit.rms.toPrecision(3) :
+        [' · No unique rigid fit',' · 无法确定对齐方向'][lang]);
+    captions.hidden=canvas.hidden=!fit;
+    if (fit) drawJoin(canvas,a,b,chain.edges,fit,model.uvs!==undefined);
+  }
+  chainSelect.onchange=()=>choose(analysis.chains[Number(chainSelect.value)].edges[0]);
   function choose(side) {
     active=side;
     mate.disabled=!side?.mate;
@@ -314,7 +395,8 @@ function seamTools(session, selectIsland, paint, project) {
       (side.mate ? ' ↔ #'+id(side.mate.chart)+' · F'+side.mate.face.id :
         side.edge.kind==='open' ? [' · open',' · 开放边'][lang] : [' · uncertain',' · 待确认'][lang])+
       ' · '+length(side.edge.length) : '';
-    view.setEdges(data.sides,session.edgeXYZ,side);
+    analyze(side);
+    view.setEdges(data.sides,session.edgeXYZ,side,highlighted);
     paint();
   }
   function update(selection) {
@@ -323,6 +405,7 @@ function seamTools(session, selectIsland, paint, project) {
     toggle.setAttribute('aria-pressed',on);
     bar.hidden=summary.hidden=reading.hidden=legend.hidden=!on;
     active=data=null;
+    candidate.hidden=true; highlighted=null;
     if (!on) { paint(); return; }
     session.edgeXYZ ??= view.positions();
     session.edgeIndex ??= uvBoundaries(model.uvScales,session.edgeXYZ,model.uvs!==undefined);
@@ -343,7 +426,15 @@ function seamTools(session, selectIsland, paint, project) {
   };
   neighbors.onchange=()=>{
     const sides=groups[Number(neighbors.value)]?.[1];
-    choose(sides?.reduce((a,b)=>a.edge.length>=b.edge.length?a:b));
+    if (!sides) return choose(null);
+    // A batch neighbor can border several selected islands. Preview one pair.
+    const lengths=new Map();
+    for (const s of sides) lengths.set(s.chart,(lengths.get(s.chart)??0)+s.edge.length);
+    const source=[...lengths].sort((a,b)=>b[1]-a[1])[0][0];
+    const pair=sides.filter(s=>s.chart===source);
+    analysis={a:source,b:pair[0].mate.chart,...seamChains(pair,model.uvScales.stretch)};
+    const longest=analysis.chains[0];
+    choose(longest.edges.reduce((a,b)=>a.edge.length>=b.edge.length?a:b));
   };
   mate.onclick=()=>{
     const target=active.mate;
@@ -362,6 +453,15 @@ function seamTools(session, selectIsland, paint, project) {
         for (const s of data.sides) if (s.edge.kind===kind) {
           ctx.moveTo(...uv(s,s.i,fn)); ctx.lineTo(...uv(s,s.j,fn));
         }
+        ctx.stroke();
+      }
+      if (highlighted) {
+        ctx.strokeStyle='#ff477e'; ctx.lineWidth=3;
+        ctx.beginPath();
+        for (const side of analysis.chains[Number(chainSelect.value)].edges)
+          for (const s of [side,side.mate]) {
+            ctx.moveTo(...uv(s,s.i,fn)); ctx.lineTo(...uv(s,s.j,fn));
+          }
         ctx.stroke();
       }
       for (const s of [active,active?.mate]) if (s) {
