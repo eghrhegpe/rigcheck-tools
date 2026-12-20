@@ -4566,6 +4566,21 @@ class TestTableGate(unittest.TestCase):
         self.assertIn("table main --check", wf)
 
 
+def _scoped_asset_name_hits(here, targets, historical_assets):
+    """只扫被测脚本；没有账仓时仍验证本组夹具记录的历史名字。"""
+    from infrastructure.lint import toollint_rules as tr
+
+    if not targets or not historical_assets:
+        raise ValueError("资产名回归需要目标文件与历史证据")
+    for rel in sorted(targets):
+        if not (here / rel).is_file():
+            raise FileNotFoundError(rel)
+    names = tr.asset_names(here) | set(historical_assets)
+    names.update(name.rsplit("-", 1)[-1] for name in historical_assets)
+    with mock.patch.object(tr, "asset_names", return_value=names):
+        return tr.check_hardcoded_asset_name(here, only=targets)
+
+
 class TestHardcodedAssetName(unittest.TestCase):
     """规则 25：代码字面量里不许写死资产名/服装名（docs/773 轴 2，`1014`）。
 
@@ -4584,18 +4599,24 @@ class TestHardcodedAssetName(unittest.TestCase):
         ]}, ensure_ascii=False), encoding="utf-8")
         return tmp
 
-    def test_code_literal_is_flagged(self):
+    def _scan_fixture(self, root):
+        from types import SimpleNamespace
         from infrastructure.lint import toollint_rules as tr
+
+        # 外部账仓覆盖参数不能接管夹具，仍用实际 asset_names() 读 fixture status。
+        with mock.patch.object(tr, "get_roots", return_value=SimpleNamespace(reports_root=root / "reports")):
+            return tr.check_hardcoded_asset_name(root)
+
+    def test_code_literal_is_flagged(self):
         tmp = self._tree()
         (tmp / "foo.py").write_text(
             'X = "千恋万花-丛雨/绑定成品/a.glb"\nY = "丛雨"\n', encoding="utf-8")
-        hits = tr.check_hardcoded_asset_name(tmp)
+        hits = self._scan_fixture(tmp)
         self.assertEqual(len(hits), 2, hits)
         self.assertTrue(all(h[0] == "foo.py" for h in hits))
 
     def test_docstring_and_help_text_are_not(self):
         """说明文案里的例子（`help="资产目录名，如 千恋万花-丛雨"`）是写给人看的，不算耦合。"""
-        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "bar.py").write_text(
             '"""丛雨那条线的历史：丛雨 2026-12-02 起 gen 全挂服装名。"""\n'
@@ -4603,24 +4624,44 @@ class TestHardcodedAssetName(unittest.TestCase):
             'ap = argparse.ArgumentParser()\n'
             'ap.add_argument("--asset", help="资产目录名，如 千恋万花-丛雨")\n'
             'V = "默认"\n', encoding="utf-8")
-        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+        self.assertEqual(self._scan_fixture(tmp), [])
 
     def test_whitelist_test_files_baselines_and_name_ok(self):
-        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "test_x.py").write_text('A = "千恋万花-丛雨"\n', encoding="utf-8")
         (tmp / "readout_fp_baseline.py").write_text('F = ["千恋万花-丛雨"]\n', encoding="utf-8")
         (tmp / "ok.py").write_text('B = "千恋万花-丛雨"  # name-ok: 这条是冻结的旧件路径\n',
                                    encoding="utf-8")
-        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+        self.assertEqual(self._scan_fixture(tmp), [])
 
     def test_no_snapshot_means_skip_not_red(self):
         """拿不到 status.json 时判据无从谈起——跳过，不误红（工具仓单独 checkout 场景）。"""
-        from infrastructure.lint import toollint_rules as tr
         import tempfile
         tmp = Path(tempfile.mkdtemp())
         (tmp / "foo.py").write_text('X = "千恋万花-丛雨"\n', encoding="utf-8")
-        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+        self.assertEqual(self._scan_fixture(tmp), [])
+
+    def test_scoped_sources_are_checked_with_or_without_reports(self):
+        from infrastructure.lint import toollint_rules as tr
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "joints").mkdir()
+            target = "joints/joints_symcheck.py"
+            (root / target).write_text(
+                '"""千恋万花-丛雨的历史说明。"""\nASSET = "丛雨"\nACTIVE = "现役资产"\n',
+                encoding="utf-8")
+            (root / "joints/joints_other.py").write_text('OTHER = "丛雨"\n', encoding="utf-8")
+            for current in (set(), {"现役资产"}):
+                with self.subTest(current=current), mock.patch.object(tr, "asset_names", return_value=current):
+                    hits = _scoped_asset_name_hits(root, {target}, {"千恋万花-丛雨"})
+                    expected = [(target, 2, "丛雨", "丛雨")]
+                    if current:
+                        expected.append((target, 3, "现役资产", "现役资产"))
+                    self.assertEqual(hits, expected)
+
+    def test_scoped_check_refuses_a_missing_source(self):
+        with tempfile.TemporaryDirectory() as td, self.assertRaises(FileNotFoundError):
+            _scoped_asset_name_hits(Path(td), {"joints/joints_symcheck.py"}, {"千恋万花-丛雨"})
 
     def test_registered_in_toollint_with_frozen_literals(self):
         """规则必须真挂在 toollint 里，且冻结清单覆盖整个当前实测——否则第一天就红。"""
@@ -4772,13 +4813,12 @@ class TestTripoPipelineConfig(unittest.TestCase):
 
     def test_scripts_no_longer_inline_the_table(self):
         """脚本里不许再有这张表，也不许再出现资产名（规则 25 对这两个文件必须是 0）。"""
-        from infrastructure.lint import toollint_rules as tr
-        for fn in ("tripo_anim_apply.py", "tripo_move_to_sym.py"):
-            src = read_src(fn)
-            self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
-            self.assertIn("tripo_pipeline", src, f"{fn} 没从数据读")
-        hits = [h for h in tr.check_hardcoded_asset_name(HERE)
-                if h[0] in ("tripo/tripo_anim_apply.py", "tripo/tripo_move_to_sym.py")]
+        targets = {"tripo/tripo_anim_apply.py", "tripo/tripo_move_to_sym.py"}
+        for rel in sorted(targets):
+            src = (HERE / rel).read_text(encoding="utf-8")
+            self.assertNotIn("ASSETS = {", src, f"{rel} 还留着内联表")
+            self.assertIn("tripo_pipeline", src, f"{rel} 没从数据读")
+        hits = _scoped_asset_name_hits(HERE, targets, self.ANIM.keys() | self.SYM.keys())
         self.assertEqual(hits, [])
 
 
@@ -4847,8 +4887,8 @@ class TestJointsSymScan(unittest.TestCase):
         self.assertEqual(js.orphans(tmp), [])
 
     def test_no_asset_name_literal_left(self):
-        from infrastructure.lint import toollint_rules as tr
-        hits = [h for h in tr.check_hardcoded_asset_name(HERE) if h[0] == "joints_symcheck.py"]
+        historical = {rel.split("/", 1)[0] for rel in self.LEGACY}
+        hits = _scoped_asset_name_hits(HERE, {"joints/joints_symcheck.py"}, historical)
         self.assertEqual(hits, [])
 
 
