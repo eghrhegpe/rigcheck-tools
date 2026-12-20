@@ -2703,6 +2703,15 @@ def check_accounts_missing(here: Path):
     return sorted(s["missing"])
 
 
+def name_lint_scan(here: Path):
+    """规则 25 的检查结果；无 status.json（名字表为空）时返回 None（无法判，别把空命中报成全量可收紧）。"""
+    from infrastructure.lint import name_lint_baseline as nlbase, toollint_rules as trules
+    if not trules.asset_names(here):
+        return None
+    hl = trules.check_hardcoded_asset_name(here)
+    return trules.name_lint_verdict(hl, nlbase.FROZEN)
+
+
 def main_rc(root: Path, here: Path, runner=None) -> int:
     """全闸唯一出口：委托 `gate_rc.run_guarded`（0 合格 / 1 有违规 / 2 没判成）。
 
@@ -3377,23 +3386,27 @@ def run(root: Path, here: Path) -> int:
     # 不用「每文件 N 处」的总数口径：名字表从 status 派生，数据一改名，存量代码的旧字面量
     # 会突然多匹配一个名字，总数就变——会对着一行没动过的代码报红（实测 obj_facing 的「和服」注记）。
     from infrastructure.lint import name_lint_baseline as nlbase
-    hl = trules.check_hardcoded_asset_name(here)
-    new_h, gone_h = trules.name_lint_verdict(hl, nlbase.FROZEN)
-    if new_h:
-        rc = 1
-        print(f"× 脚本代码字面量里新写死资产名/服装名 {len(new_h)} 处"
-              "（该从 status 派生，改名会静默失效；docs/773 轴 2）：")
-        for f, no, lit in new_h[:20]:
-            print(f"   - {f}:{no}  「{lit[:60]}」")
-        if len(new_h) > 20:
-            print(f"   …… 其余 {len(new_h) - 20} 处略")
-        print("   改法三选一：搬进数据（configs/*.json 或 asset.json）/ 改成从 status 派生 / "
-              "确属冻结件就加 `# name-ok: 理由`")
-    if gone_h:
-        print(f"· 规则 25 名单可收紧 {len(gone_h)} 条（字面量已不在或次数变少 → 改小 name_lint_baseline.FROZEN）：")
-        for f, lit in gone_h[:8]:
-            print(f"   - {f}  「{lit[:50]}」")
-    print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
+    name_res = name_lint_scan(here)
+    if name_res is None:
+        print("· 规则 25 跳过：无 reports/status.json，名字表为空时不能判字面量是否消失")
+        print("toollint/hardcoded-asset-name：跳过（无名字表）")
+    else:
+        new_h, gone_h = name_res
+        if new_h:
+            rc = 1
+            print(f"× 脚本代码字面量里新写死资产名/服装名 {len(new_h)} 处"
+                  "（该从 status 派生，改名会静默失效；docs/773 轴 2）：")
+            for f, no, lit in new_h[:20]:
+                print(f"   - {f}:{no}  「{lit[:60]}」")
+            if len(new_h) > 20:
+                print(f"   …… 其余 {len(new_h) - 20} 处略")
+            print("   改法三选一：搬进数据（configs/*.json 或 asset.json）/ 改成从 status 派生 / "
+                  "确属冻结件就加 `# name-ok: 理由`")
+        if gone_h:
+            print(f"· 规则 25 名单可收紧 {len(gone_h)} 条（字面量已不在或次数变少 → 改小 name_lint_baseline.FROZEN）：")
+            for f, lit in gone_h[:8]:
+                print(f"   - {f}  「{lit[:50]}」")
+        print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
     if refused:
         rc = 2   # 末判只看「能不能判」：拒跑优先（12-06，静默吞异常把 rc 盖成 1 暴露的次序 bug）
     if _PROF:
@@ -3641,6 +3654,17 @@ def _prune_text(src: str, block, key: str, value):
         new, n = pat.subn("", src)
         return new, n > 0
 
+    if block == "<counts>":
+        # 顶层按文件计数冻结：`    'x.py': 3,`（open-ww / except-pass / json-atomic / open-encoding）
+        q = "[\"']" + re.escape(key) + "[\"']"
+        if value is None:
+            pat = re.compile(r"^    %s\s*:\s*\d+,?\s*\n" % q, re.M)
+            new, n = pat.subn("", src)
+            return new, n > 0
+        pat = re.compile(r"^(    %s\s*:\s*)\d+" % q, re.M)
+        new, n = pat.subn(lambda m: m.group(1) + str(int(value)), src, count=1)
+        return new, n > 0
+
     # 定位文件块：`    "x.py": {` … 配对的 `},`
     m = re.search(r'^    "%s": \{' % re.escape(block), src, re.M)
     if not m:
@@ -3870,8 +3894,35 @@ def prune_baselines(here: Path, write: bool = False) -> int:
     except Exception as e:  # noqa: BLE001
         print(f"· toollint_rules_baseline 跳过：{e}")
 
+    # ④ 其余按文件计数冻结的基线：open-ww / except-pass / json-atomic / open-encoding
+    from collections import Counter
+    import importlib
+    from infrastructure.lint import toollint_rules as tr
+    for modname, fn_name, key in (
+        ("infrastructure.ci.open_ww_baseline", "check_open_without_with", "open-ww"),
+        ("infrastructure.ci.except_pass_baseline", "check_except_pass", "except-pass"),
+        ("infrastructure.lint.json_atomic_baseline", "check_inline_json_dump", "json-atomic"),
+        ("infrastructure.lint.open_encoding_baseline", "check_open_no_encoding", "open-encoding"),
+    ):
+        try:
+            mod = importlib.import_module(modname)
+            check = getattr(tr, fn_name)
+            res = check(here)
+            shrunk = res.get("shrunk") or []
+            if not shrunk:
+                continue
+            probe = check(here, frozen={f: 0 for f in shrunk})
+            actual = Counter(it[0] for it in probe["new"])
+            for fname in shrunk:
+                n = actual.get(fname, 0)
+                cap = int((getattr(mod, "FROZEN", {}) or {}).get(fname, 0))
+                edits.append((Path(mod.__file__), "<counts>", fname, n or None,
+                              f"{key}: {fname} {cap} -> {n}"))
+        except Exception as e:  # noqa: BLE001
+            print(f"· {key} 基线剪枝跳过：{e}")
+
     if not edits:
-        print("prune：三份基线都已是当前形状，没有可剪条目")
+        print("prune：各基线都已是当前形状，没有可剪条目")
         return 0
     print(f"prune：可剪 {len(edits)} 条")
     for path, _b, _k, _v, note in edits:

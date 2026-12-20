@@ -140,6 +140,17 @@ def audit(blend, expect=None):
     return 0 if ok else 2
 
 
+def repo_py_paths(root=None):
+    """全仓规范脚本路径（含族/分层目录），sweep 不再依赖 cwd 的根级 glob。"""
+    from pathlib import Path
+    base = Path(root or _rc_ROOT)
+    try:
+        import registry
+        return registry.script_paths(base)
+    except Exception:  # noqa: BLE001
+        return sorted(base.glob("*.py"))
+
+
 def sweep(paths, height, top=25, sole=None):
     """扫源码里 `z </> 0.xxx` 这类绝对高度比较，按文件给出现状与折算比例，只报不改。"""
     import re
@@ -182,12 +193,11 @@ if __name__ == "__main__":
     if not argv or argv[0].startswith("math"):
         _math_selftest()
     elif argv[0] == "sweep":
-        import glob
         h = 0.8177
         for a in argv[1:]:
             if a.startswith("height="):
                 h = float(a.split("=")[1])
-        sweep(glob.glob("*.py"), h)
+        sweep(repo_py_paths(), h)
     elif argv[0] == "audit":
         exp = None
         for a in argv[1:]:

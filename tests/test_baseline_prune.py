@@ -78,6 +78,20 @@ with tempfile.TemporaryDirectory() as td:
     check("name_lint_baseline 跳过" not in out2,
           "有 status.json 时仍跳过 name_lint_baseline 判据")
 
+# ⑧ 顶层按文件计数基线：删除 / 下调 / 缺项返回 False
+src = "FROZEN = {\n    'a.py': 1,\n    'b.py': 3,\n}\n"
+new, ok = T._prune_text(src, "<counts>", "a.py", None)
+check(ok and "a.py" not in new and "'b.py': 3" in new, "计数基线删除没剪对：%r" % (new,))
+new, ok = T._prune_text(src, "<counts>", "b.py", 1)
+check(ok and "'b.py': 1" in new and "a.py" in new, "计数基线下调没剪对：%r" % (new,))
+_, ok = T._prune_text(src, "<counts>", "absent.py", None)
+check(ok is False, "计数基线缺项被报成成功")
+
+# ⑨ 无 status.json 时，规则 25 的检视必须是「无法判（None）」，不能把空命中报成「58 条可收紧」
+with tempfile.TemporaryDirectory() as td:
+    check(T.name_lint_scan(__import__("pathlib").Path(td)) is None,
+          "无 status.json 时 name_lint_scan 仍返回结果，可能误报全量名单可收紧")
+
 print("tests/test_baseline_prune.py: %s" % ("FAIL %d" % len(fails) if fails else "OK"))
 for f in fails:
     print("  - " + f)

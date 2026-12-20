@@ -181,7 +181,8 @@ class EnvAndLoops(unittest.TestCase):
 
     def _via_blender(self, rc, out):
         fake = mock.Mock(returncode=rc, stdout=out, stderr="")
-        with mock.patch.object(blender_path, "try_find", return_value="/fake/blender"), \
+        fake_blender = "/fake/blender"  # noqa: B2 测试桩路径，不是真实安装位
+        with mock.patch.object(blender_path, "try_find", return_value=fake_blender), \
              mock.patch.object(blender_path, "blender_argv", return_value=["blender"]), \
              mock.patch.object(T, "run_capture", return_value=fake):
             rep = []

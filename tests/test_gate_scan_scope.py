@@ -100,6 +100,15 @@ class GateScanScope(unittest.TestCase):
             self.assertEqual([h["file"] for h in hits], ["tests/test_a.py"], hits)
 
 
+    def test_loc_budget_delta_is_net_not_just_removed(self):
+        base = {"a.py": {"kind": "prod", "loc": 10}, "gone.py": {"kind": "prod", "loc": 5}}
+        now = {"a.py": {"kind": "prod", "loc": 12}, "new.py": {"kind": "prod", "loc": 20}}
+        d = loc_budget.summarize_delta(base, now, 15)
+        self.assertEqual(d["delta"], 17)       # 32 - 15，不是只算删掉的 5/改写 -2
+        self.assertEqual(d["changed_delta"], 2)
+        self.assertEqual(d["new_loc"], 20)
+        self.assertEqual(d["removed"], 5)
+
     def test_fuzz_census_candidates_include_family_script(self):
         import os
         cwd = os.getcwd()

@@ -22,9 +22,5 @@ FROZEN = {
     'tools/uv/atlas_batch.py': 1,
     'tools/uv/xatlas_quad.py': 1,
     'uv/uv_atlas_match.py': 1,
-    'uv/uv_chart_shape.py': 1,
-    'uv/uv_from_2kpbr.py': 1,
-    'uv/uv_regen.py': 1,
-    'uv/uv_swap_core.py': 1,
     'viewer/viewer_serve.py': 1,
 }

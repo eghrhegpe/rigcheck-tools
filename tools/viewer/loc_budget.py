@@ -96,6 +96,17 @@ def fixture_groups() -> int:
     return sum(1 for d in FIXTURES.iterdir() if (d / "case.json").exists())
 
 
+def summarize_delta(base: dict, now: dict, baseline_total: int) -> dict:
+    """当前簇相对基线总行数的净变化拆分（存量改写 / 新增 / 删除基线件），不再把「删了旧件」误写净减。"""
+    kept_old = sum(base[n]["loc"] for n in base if n in now)
+    kept_now = sum(now[n]["loc"] for n in base if n in now)
+    new_loc = sum(v["loc"] for n, v in now.items() if n not in base)
+    removed = sum(base[n]["loc"] for n in base if n not in now)
+    total = kept_now + new_loc
+    return {"total": total, "delta": total - baseline_total,
+            "changed_delta": kept_now - kept_old, "new_loc": new_loc, "removed": removed}
+
+
 def report(check: bool = False) -> int:
     conf = read_conf()
     base = {Path(k).name: v for k, v in conf["files"].items()}
@@ -111,12 +122,12 @@ def report(check: bool = False) -> int:
     prod = sum(v["loc"] for v in now.values() if v["kind"] == "prod")
     test = sum(v["loc"] for v in now.values() if v["kind"] == "test")
     total = prod + test
-    saved = conf["baseline"]["total"] - total + sum(
-        now[n]["loc"] for n in new)  # 新增抵消一部分删减
+    d = summarize_delta(base, now, conf["baseline"]["total"])
     groups = fixture_groups()
 
     print(f"簇：{len(now)} 文件  prod {prod} / test {test} = {total} 行"
-          f"（基线 {conf['baseline']['total']}，净减 {saved}）")
+          f"（基线 {conf['baseline']['total']}，净变化 {d['delta']:+d}："
+          f"存量改写 {d['changed_delta']:+d} / 新增 {d['new_loc']:+d} / 删除 {-d['removed']:+d}）")
     print(f"预算：prod ≤{budget['prod']} / test ≤{budget['test']} / fixture ≤{budget['fixtures_max']} 组"
           f"（现 {groups} 组）")
     if gone:

@@ -53,6 +53,13 @@ class WaistConstant(unittest.TestCase):
         from tools.gate import units_contract as U
         self.assertLess(abs(U.SOLE_REF + U.WAIST_FRAC * U.HEIGHT_REF - 0.545), 5e-4)
 
+    def test_repo_py_paths_include_family_scripts(self):
+        from tools.gate import units_contract as U
+        root = __import__("pathlib").Path(U._rc_ROOT)
+        got = U.repo_py_paths()
+        self.assertGreater(len(got), len(list(root.glob("*.py"))),
+                           "sweep 仍只拿到根级脚本")
+
     def test_naive_frac_is_wrong(self):
         from tools.gate import units_contract as U
         self.assertGreater(abs(0.8177 * (0.545 / 0.8177) + U.SOLE_REF - 0.545), 5e-4)
