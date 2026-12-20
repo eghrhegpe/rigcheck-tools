@@ -56,6 +56,21 @@ class TestResolveAndTopology(unittest.TestCase):
         self.assertEqual(topo["reason"], "nonmanifold_uv_edge")
 
 
+def _same_value(a, b):
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return (isinstance(a, np.ndarray) and isinstance(b, np.ndarray)
+                and a.shape == b.shape and a.dtype == b.dtype
+                and np.array_equal(a, b, equal_nan=True))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same_value(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return type(a) is type(b) and len(a) == len(b) and all(
+            _same_value(x, y) for x, y in zip(a, b))
+    if isinstance(a, float) and isinstance(b, float) and np.isnan(a) and np.isnan(b):
+        return True
+    return a == b
+
+
 class TestIncrementalWeld(unittest.TestCase):
     def test_weld_closes_seam_and_stays_legal(self):
         V, VT, F, FT = two_quads(gap=0.5)
@@ -293,6 +308,88 @@ class TestIncrementalWeld(unittest.TestCase):
         a_coarse, _, _ = W._search_legal_alpha(
             V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20, refine=False)
         self.assertAlmostEqual(a_coarse, 0.5)
+
+
+    def test_prealign_helpers_param_modes_and_bind_legacy(self):
+        F = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        qa = np.array([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
+        th = np.pi / 4
+        rm = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        qb = qa @ rm.T + np.array([2., 0.])
+        VT = np.vstack([qa, qb])
+        V = np.zeros((8, 3), float)
+        pairs = [(2, 6), (3, 7)]
+        kw = dict(all_faces=[0, 1], max_alpha_steps=5, alpha_refine=True)
+        a = W.rigid_prealign_uv(V, VT, F, FT, pairs, **kw)
+        b = W.rigid_prealign_uv(V, VT, F, FT, pairs, params=kw)
+        c = W.rigid_prealign_uv(V, VT, F, FT, pairs, *kw.values())
+        d = W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1], 5, alpha_refine=True)
+        self.assertTrue(_same_value(a, b) and _same_value(a, c) and _same_value(a, d))
+        self.assertIs(W.normalize_rigid_prealign_params()["all_faces"], W._REQUIRED)
+        self.assertEqual(W.normalize_rigid_prealign_params()["max_alpha_steps"], 20)
+        with self.assertRaisesRegex(TypeError, "missing 1 required positional argument: 'all_faces'"):
+            W.rigid_prealign_uv(V, VT, F, FT, pairs)
+        with self.assertRaisesRegex(TypeError, "unknown rigid_prealign_uv params"):
+            W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1], bogus=1)
+        with self.assertRaisesRegex(ValueError, "unknown rigid_prealign_uv params"):
+            W.rigid_prealign_uv(V, VT, F, FT, pairs, params={"bogus": 1})
+        with self.assertRaisesRegex(TypeError, "got multiple values for argument 'all_faces'"):
+            W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1], all_faces=[0])
+        with self.assertRaisesRegex(TypeError, "takes at most 3 positional config arguments"):
+            W.rigid_prealign_uv(V, VT, F, FT, pairs, [0], 5, True, 1)
+
+        geom = (V, VT, F, FT)
+        cross = [(2, 6), (3, 7)]
+        audit_cfg = ([0, 1], 5)
+        ginfo = {"components": [0, 1], "accepted_alpha": 0.0}
+        kwf = dict(audit_cfg=audit_cfg, group_info=ginfo,
+                   full_step_only=True, alpha_refine=False)
+        fa = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, **kwf)
+        fb = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, params=kwf)
+        fc = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, *kwf.values())
+        fd = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
+                                   audit_cfg, ginfo, full_step_only=True, alpha_refine=False)
+        self.assertTrue(_same_value(fa, fb) and _same_value(fa, fc) and _same_value(fa, fd))
+        with self.assertRaisesRegex(TypeError, "missing 1 required positional argument: 'group_info'"):
+            W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, audit_cfg)
+        with self.assertRaisesRegex(TypeError, "unknown _fit_component_pair params"):
+            W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
+                                  audit_cfg=audit_cfg, group_info=ginfo, bogus=1)
+
+        pairs2 = W._pairs_vt(pairs)
+        comp, groups = W._vt_components(F, FT, len(VT))
+        ctx = W._ComponentMeshContext(V, F, FT, comp, groups, pairs2)
+        kwa = dict(all_faces=[0, 1], max_alpha_steps=5, alpha_refine=True)
+        aa = W._align_component_group(ctx, VT, [0, 1], **kwa)
+        ab = W._align_component_group(ctx, VT, [0, 1], params=kwa)
+        ac = W._align_component_group(ctx, VT, [0, 1], *kwa.values())
+        ad = W._align_component_group(ctx, VT, [0, 1], [0, 1], 5, alpha_refine=True)
+        self.assertTrue(_same_value(aa, ab) and _same_value(aa, ac) and _same_value(aa, ad))
+        with self.assertRaisesRegex(TypeError, "missing 2 required positional arguments"):
+            W._align_component_group(ctx, VT, [0, 1])
+        with self.assertRaisesRegex(TypeError, "unknown _align_component_group params"):
+            W._align_component_group(ctx, VT, [0, 1], [0, 1], 5, bogus=1)
+
+        vt = np.array([[0., 0.], [1., 0.], [0., 1.]])
+
+        def apply_fn(alpha):
+            cand = vt.copy()
+            cand[2, 1] = 1.0 - (4.0 / 3.0) * alpha
+            return cand
+
+        kws = dict(apply_fn=apply_fn, max_alpha_steps=20, refine=False)
+        sa = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], **kws)
+        sb = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], params=kws)
+        sc = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], *kws.values())
+        sd = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20, refine=False)
+        self.assertTrue(_same_value(sa, sb) and _same_value(sa, sc) and _same_value(sa, sd))
+        with self.assertRaisesRegex(TypeError, "missing 2 required positional arguments"):
+            W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0])
+        with self.assertRaisesRegex(TypeError, "missing 1 required positional argument: 'max_alpha_steps'"):
+            W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn)
+        with self.assertRaisesRegex(ValueError, "unknown _search_legal_alpha params"):
+            W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], params={"bogus": 1})
 
 
 class TestPerGroupRepair(unittest.TestCase):
