@@ -127,6 +127,35 @@ class RunFileSemantics(unittest.TestCase):
         self.assertGreater(r.get("n", 0), 0)
 
 
+class FunctionExecutionCoverage(unittest.TestCase):
+    def test_function_lane_requires_execution_for_pass(self):
+        fixture = "def test_fixture(tmp_path):\n    assert tmp_path.exists()\n"
+        bpy = "def test_bpy():\n    raise ImportError(\"No module named 'bpy'\")\n"
+        skip = "import unittest\ndef test_skip():\n    raise unittest.SkipTest('缺料')\n"
+        succeeds = "def test_ok():\n    assert True\n"
+        broken = "def test_broken():\n    assert False, 'broken'\n"
+        scenarios = (
+            ("unsupported fixture", fixture, "FAIL", 0),
+            ("fixture and explicit skip", fixture + skip, "FAIL", 0),
+            ("only missing bpy", bpy, "SKIP", 0),
+            ("bpy plus explicit skip", bpy + skip, "ENV", 0),
+            ("only explicit skip", skip, "ENV", 0),
+            ("one passed and one skipped", succeeds + skip, "PASS", 1),
+            ("real failure plus skip", broken + skip, "FAIL", 0),
+            ("one passed plus configured fixture", succeeds + fixture, "PASS", 1),
+        )
+        for label, body, status, count in scenarios:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as td:
+                report = []
+                actual = T.run_file(_mk(td, "t.py", body), report)
+                self.assertEqual(actual, status, report)
+                self.assertEqual(report[0]["n"], count, report)
+                if status == "PASS":
+                    self.assertTrue(report[0]["skipped"], report)
+                if label == "unsupported fixture":
+                    self.assertIn(("test_fixture", "needs fixture"), report[0]["detail"])
+
+
 class NotestBaseline(unittest.TestCase):
     def test_new_notest_is_flagged(self):
         old = T.NOTEST_BASELINE

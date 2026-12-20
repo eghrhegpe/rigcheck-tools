@@ -6,6 +6,8 @@ R44：obj_three 不再维护第二份 OBJ v/f 循环，边分类单源到 edge_d
 """
 import os
 import sys
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.part import obj_three  # noqa: E402
@@ -26,8 +28,12 @@ def _write(tmp_path):
     return str(p)
 
 
-def test_negative_indices_and_quad_edges(tmp_path):
-    path = _write(tmp_path)
+def test_negative_indices_and_quad_edges():
+    with tempfile.TemporaryDirectory() as tmp:
+        _check_quad_edges(_write(Path(tmp)))
+
+
+def _check_quad_edges(path):
     (xs, ys, zs), polys = obj_three.load_raw_mesh(path)
     assert len(xs) == 4
     # OBJ 负索引相对当前顶点数归一为 1-based；不能原样留下 ≤0 的索引
@@ -43,7 +49,5 @@ def test_negative_indices_and_quad_edges(tmp_path):
 
 
 if __name__ == "__main__":
-    import tempfile
-    with tempfile.TemporaryDirectory() as d:
-        test_negative_indices_and_quad_edges(__import__("pathlib").Path(d))
+    test_negative_indices_and_quad_edges()
     print("ok")

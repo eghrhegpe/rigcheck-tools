@@ -478,16 +478,22 @@ def run_file(path, report):
                 bad.append((n, f"skip: {_env_missing(f'{type(e).__name__}: {e}')}"))
                 continue
             bad.append((n, f"{type(e).__name__}: {e}"))
-    # 全是「这台机器没有」（缺 bpy / 缺料自报 skip）时判 ENV：绿是假的，红是误伤，
-    # 单独一档才看得见「这轮其实没跑」。
-    if bad and all(w.startswith("skip: ") for _, w in bad):
-        report.append({"file": path.name, "status": "ENV", "n": 0,
-                       "why": "；".join(w[6:] for _, w in bad)[:160]})
-        return "ENV"
-    if bad and any(w not in ("needs bpy", "needs fixture") and not w.startswith("skip: ")
-                   for _, w in bad):
-        report.append({"file": path.name, "status": "FAIL", "n": ran, "detail": bad[:5]})
+    # 先判真实失败；没有执行任何判据时，未支持的 fixture 不能伪装成环境缺料。
+    failures = [(name, why) for name, why in bad
+                if why not in ("needs bpy", "needs fixture") and not why.startswith("skip: ")]
+    if not ran:
+        failures.extend((name, why) for name, why in bad if why == "needs fixture")
+    if failures:
+        report.append({"file": path.name, "status": "FAIL", "n": ran, "detail": failures[:5]})
         return "FAIL"
+    if not ran:
+        if all(why == "needs bpy" for _, why in bad):
+            report.append({"file": path.name, "status": "SKIP", "n": 0, "why": "needs bpy"})
+            return "SKIP"
+        reasons = dict.fromkeys(why.removeprefix("skip: ") for _, why in bad)
+        report.append({"file": path.name, "status": "ENV", "n": 0,
+                       "why": "；".join(reasons)[:160]})
+        return "ENV"
     report.append({"file": path.name, "status": "PASS", "n": ran,
                    "skipped": [b for b in bad] or None})
     return "PASS"
