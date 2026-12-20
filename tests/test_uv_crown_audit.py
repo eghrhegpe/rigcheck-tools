@@ -111,6 +111,12 @@ class AnatomyTests(unittest.TestCase):
         self.assertEqual(tool.weld_anatomy(vertices, faces, layout, labels,
                                            np.arange(len(faces)), limit=0)['pairs'], 0)
 
+    def test_unknown_option_rejected(self):
+        vertices, faces, layout, labels = pair()
+        with self.assertRaises(TypeError):
+            tool.weld_anatomy(vertices, faces, layout, labels, np.arange(len(faces)), bogus_option=1)
+
+
 
 class LedgerTests(unittest.TestCase):
     def report(self):

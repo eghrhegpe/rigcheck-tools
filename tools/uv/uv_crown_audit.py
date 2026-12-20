@@ -62,17 +62,10 @@ def atlas(path):
     return structure(*read(path))
 
 
-def weld_anatomy(vertices, faces, layout, labels, cap, limit=12):
-    """Weld every adjacent crown-chart pair and read what the direction guard sees.
-
-    Needs no pre-existing internal slit, so it runs on any atlas: it answers
-    'would a weld be blocked, and is the worst-turning face already reversed today'.
-    """
-    import uv_cut_relocation as cut
-    hair = c.plan.cut.hair
+def _crown_chart_links(faces, labels, cap, limit):
+    """收集相邻 crown chart 对及其共享边，按共享边数降序截断到 limit 对。"""
     edges, adjacent = m.build_edges(faces)
     paid = {tuple(sorted(e)) for e, q in zip(edges, adjacent) if len(q) == 2}
-    field = hair.field(vertices, faces, cap)
     owner = {label: np.flatnonzero(labels == label) for label in np.unique(labels[cap])}
     links = {}
     for edge, pair in zip(edges, adjacent):
@@ -81,49 +74,63 @@ def weld_anatomy(vertices, faces, layout, labels, cap, limit=12):
         a, b = sorted((labels[pair[0]], labels[pair[1]]))
         if a != b and a in owner and b in owner:
             links.setdefault((a, b), []).append(edge)
-    rows = []
-    for (a, b), shared in sorted(links.items(), key=lambda kv: -len(kv[1]))[:limit]:
-        ids = np.sort(np.concatenate((owner[a], owner[b])))
-        old = layout[ids]
-        if np.any(np.linalg.det(old[:, 1:] - old[:, :1]) <= 1e-14):
-            continue
-        mesh, ee, cc = cut.network(faces[ids], old, paid)
-        keep = np.flatnonzero([tuple(sorted(e)) in {tuple(sorted(e)) for e in shared} for e in ee])
-        if not keep.size:
-            continue
-        row = dict(charts=[int(a), int(b)], faces=int(len(ids)), shared=int(keep.size),
-                   shared_mm=round(float(np.linalg.norm(np.diff(vertices[shared], axis=1)[:, 0],
-                                                        axis=1).sum()) * 1000, 1))
-        try:
-            samples, initial, weights = hair.angles(vertices, faces, ids, layout, field)
-            top = cut.join(mesh, [tuple(sorted(mesh.ravel()[cc[j, side]])) for j in keep for side in (0, 1)])
-            flow = np.zeros((len(ids), 2))
-            forward = abs(initial) <= np.pi / 2
-            flow[np.searchsorted(ids, samples[forward])] = np.stack(
-                (np.sin(initial[forward]), -np.cos(initial[forward])), axis=1)
-            trial = c.local_weld(top, old, 16, True, growth_uv=flow)
-            _, current, after_weights = hair.angles(vertices, faces[ids], np.arange(len(ids)), trial,
-                                                    {k: field[i] for k, i in enumerate(ids)})
-            if current.shape != initial.shape:
-                row['reason'] = 'samples changed'
-                rows.append(row)
-                continue
-            turn = abs(np.angle(np.exp(1j * (current - initial))))
-            before = hair.stats(initial, weights)
-            after = hair.stats(current, after_weights)
-            peak = int(np.argmax(turn))
-            row.update(max_turn_deg=round(float(np.degrees(turn[peak])), 2),
-                       error_before_deg=round(before['error_deg'], 2),
-                       error_after_deg=round(after['error_deg'], 2),
-                       rev90_before=round(before['rev90'], 4), rev90_after=round(after['rev90'], 4),
-                       peak_reversed=bool(abs(initial[peak]) > np.pi / 2),
-                       reversed_before=int(np.sum(abs(initial) > np.pi / 2)),
-                       new_reverse=int(np.sum((abs(initial) <= np.pi / 2) & (abs(current) > np.pi / 2))),
-                       blocked=bool(not c.root_turn_ok(initial, current)),
-                       reason=None)
-        except (ValueError, np.linalg.LinAlgError) as exc:
-            row['reason'] = str(exc)
-        rows.append(row)
+    ordered = sorted(links.items(), key=lambda kv: -len(kv[1]))[:limit]
+    return paid, owner, ordered
+
+
+def _shared_length_mm(vertices, shared):
+    """共享边列表的 3D 总长度（毫米，保留 1 位小数）。"""
+    return round(float(np.linalg.norm(np.diff(vertices[shared], axis=1)[:, 0],
+                                      axis=1).sum()) * 1000, 1)
+
+
+def _weld_pair_trial(ctx, a, b, shared):
+    """对一个相邻 crown chart 对执行试焊并返回解剖行；不满足前置条件时返回 None。"""
+    cut, hair = ctx["cut"], ctx["hair"]
+    vertices, faces, layout, field, owner = (ctx["vertices"], ctx["faces"], ctx["layout"],
+                                             ctx["field"], ctx["owner"])
+    ids = np.sort(np.concatenate((owner[a], owner[b])))
+    old = layout[ids]
+    if np.any(np.linalg.det(old[:, 1:] - old[:, :1]) <= 1e-14):
+        return None
+    mesh, ee, cc = cut.network(faces[ids], old, ctx["paid"])
+    keep = np.flatnonzero([tuple(sorted(e)) in {tuple(sorted(e)) for e in shared} for e in ee])
+    if not keep.size:
+        return None
+    row = dict(charts=[int(a), int(b)], faces=int(len(ids)), shared=int(keep.size),
+               shared_mm=_shared_length_mm(vertices, shared))
+    try:
+        samples, initial, weights = hair.angles(vertices, faces, ids, layout, field)
+        top = cut.join(mesh, [tuple(sorted(mesh.ravel()[cc[j, side]])) for j in keep for side in (0, 1)])
+        flow = np.zeros((len(ids), 2))
+        forward = abs(initial) <= np.pi / 2
+        flow[np.searchsorted(ids, samples[forward])] = np.stack(
+            (np.sin(initial[forward]), -np.cos(initial[forward])), axis=1)
+        trial = c.local_weld(top, old, 16, True, growth_uv=flow)
+        _, current, after_weights = hair.angles(vertices, faces[ids], np.arange(len(ids)), trial,
+                                                {k: field[i] for k, i in enumerate(ids)})
+        if current.shape != initial.shape:
+            row['reason'] = 'samples changed'
+            return row
+        turn = abs(np.angle(np.exp(1j * (current - initial))))
+        before = hair.stats(initial, weights)
+        after = hair.stats(current, after_weights)
+        peak = int(np.argmax(turn))
+        row.update(max_turn_deg=round(float(np.degrees(turn[peak])), 2),
+                   error_before_deg=round(before['error_deg'], 2),
+                   error_after_deg=round(after['error_deg'], 2),
+                   rev90_before=round(before['rev90'], 4), rev90_after=round(after['rev90'], 4),
+                   peak_reversed=bool(abs(initial[peak]) > np.pi / 2),
+                   reversed_before=int(np.sum(abs(initial) > np.pi / 2)),
+                   new_reverse=int(np.sum((abs(initial) <= np.pi / 2) & (abs(current) > np.pi / 2))),
+                   blocked=bool(not c.root_turn_ok(initial, current)),
+                   reason=None)
+    except (ValueError, np.linalg.LinAlgError) as exc:
+        row['reason'] = str(exc)
+    return row
+
+
+def _anatomy_summary(rows):
     blocked = [row for row in rows if row.get('blocked')]
     return dict(pairs=len(rows), blocked=len(blocked),
                 blocked_reversed=sum(1 for row in blocked if row.get('peak_reversed')),
@@ -132,12 +139,65 @@ def weld_anatomy(vertices, faces, layout, labels, cap, limit=12):
                 if blocked else None, rows=rows)
 
 
+def weld_anatomy(vertices, faces, layout, labels, cap, **opts):
+    """Weld every adjacent crown-chart pair and read what the direction guard sees.
+
+    Needs no pre-existing internal slit, so it runs on any atlas: it answers
+    'would a weld be blocked, and is the worst-turning face already reversed today'.
+    选项 limit（默认 12）走关键字；未知选项抛 TypeError。
+    """
+    extra = set(opts) - {"limit"}
+    if extra:
+        raise TypeError("weld_anatomy() unknown option(s): " + ", ".join(sorted(extra)))
+    limit = opts.get("limit", 12)
+    import uv_cut_relocation as cut
+    hair = c.plan.cut.hair
+    paid, owner, ordered = _crown_chart_links(faces, labels, cap, limit)
+    field = hair.field(vertices, faces, cap)
+    ctx = dict(cut=cut, hair=hair, vertices=vertices, faces=faces, layout=layout,
+               field=field, owner=owner, paid=paid)
+    rows = []
+    for (a, b), shared in ordered:
+        row = _weld_pair_trial(ctx, a, b, shared)
+        if row is not None:
+            rows.append(row)
+    return _anatomy_summary(rows)
+
+
 def anatomy(path, limit=12):
     """Direction-guard anatomy of one atlas, independent of any pre-existing slit."""
     vertices, faces, layout, labels, cap = read(path)
     if len(cap) < 300:
         raise ValueError('no crown region')
-    return weld_anatomy(vertices, faces, layout, labels, cap, limit)
+    return weld_anatomy(vertices, faces, layout, labels, cap, limit=limit)
+
+
+def _add_counts(target, source):
+    """把一轮报告的计数字典累加进总账（None 视作空）。"""
+    for name, value in (source or {}).items():
+        target[name] = target.get(name, 0) + value
+
+
+def _accumulate_tail(out, trials):
+    """汇总一轮里的 tail_trials：通过数与被方向闸拦下的试焊解剖。"""
+    if not trials:
+        return
+    blocked = [trial for trial in trials if trial.get('max_turn_deg') is not None
+               and not trial.get('direction_pass')]
+    out['tail']['trials'] = out['tail'].get('trials', 0) + len(trials)
+    out['tail']['geometry_pass'] = out['tail'].get('geometry_pass', 0) + sum(
+        1 for trial in trials if 'max_turn_deg' in trial)
+    out['tail']['direction_pass'] = out['tail'].get('direction_pass', 0) + sum(
+        bool(trial.get('direction_pass')) for trial in trials)
+    out['tail']['blocked_reversed'] = out['tail'].get('blocked_reversed', 0) + sum(
+        bool(trial.get('peak_reversed')) for trial in blocked)
+    out['direction_anatomy'] = dict(
+        median_turn_deg=round(float(np.median([trial['max_turn_deg'] for trial in blocked])), 2)
+        if blocked else None,
+        peak_face=[trial.get('peak_face') for trial in blocked],
+        peak_before_deg=[round(trial['peak_before_deg'], 1) for trial in blocked
+                         if trial.get('peak_before_deg') is not None],
+        reversed_before=[trial.get('reversed_before') for trial in blocked])
 
 
 def ledger(report):
@@ -152,30 +212,9 @@ def ledger(report):
     for row in rows:
         out['trials'] += row.get('trials', 0)
         out['accepted'] += row.get('accepted', 0)
-        for name, value in (row.get('rejected') or {}).items():
-            out['rejected'][name] = out['rejected'].get(name, 0) + value
-        for name, value in (row.get('safe_steps') or {}).items():
-            out['safe_steps'][name] = out['safe_steps'].get(name, 0) + value
-        for name, value in (row.get('geometry_detail') or {}).items():
-            out['geometry_detail'][name] = out['geometry_detail'].get(name, 0) + value
-        trials = row.get('tail_trials') or []
-        if trials:
-            blocked = [trial for trial in trials if trial.get('max_turn_deg') is not None
-                       and not trial.get('direction_pass')]
-            out['tail']['trials'] = out['tail'].get('trials', 0) + len(trials)
-            out['tail']['geometry_pass'] = out['tail'].get('geometry_pass', 0) + sum(
-                1 for trial in trials if 'max_turn_deg' in trial)
-            out['tail']['direction_pass'] = out['tail'].get('direction_pass', 0) + sum(
-                bool(trial.get('direction_pass')) for trial in trials)
-            out['tail']['blocked_reversed'] = out['tail'].get('blocked_reversed', 0) + sum(
-                bool(trial.get('peak_reversed')) for trial in blocked)
-            out['direction_anatomy'] = dict(
-                median_turn_deg=round(float(np.median([trial['max_turn_deg'] for trial in blocked])), 2)
-                if blocked else None,
-                peak_face=[trial.get('peak_face') for trial in blocked],
-                peak_before_deg=[round(trial['peak_before_deg'], 1) for trial in blocked
-                                 if trial.get('peak_before_deg') is not None],
-                reversed_before=[trial.get('reversed_before') for trial in blocked])
+        for key in ('rejected', 'safe_steps', 'geometry_detail'):
+            _add_counts(out[key], row.get(key))
+        _accumulate_tail(out, row.get('tail_trials') or [])
         for test in (row.get('cone') or {}).get('tests', []):
             reason = test.get('reason', 'unset')
             out['cone'][reason] = out['cone'].get(reason, 0) + 1
