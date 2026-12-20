@@ -18,7 +18,7 @@ from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import build_kdtree, seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 from core.mesh_scan import edge_adjacency, mesh_adjacency, mesh_edges  # noqa: E402
 import parts
-from parts.reframe import fit
+from core.reframe import fit
 
 a = _argv()
 src, dst = a[0], a[1]

@@ -51,7 +51,7 @@ from tools.viewer import shotlib as S  # noqa: E402  （相机/采样唯一实�
 from shot import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
 
 BV_REV = "3"   # 卡面口径：rev3 起带信息卡抬头（上一轮 rev2 = heat 量程改版）
-from view import view_contract as VC  # noqa: E402  视图命名唯一契约
+from core import view_contract as VC  # noqa: E402  视图命名唯一契约
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 
 VIEWS_REV = 2  # 12-07: 基线改为文件保存姿态（原为清 basis，Tripo 件会拧碎）

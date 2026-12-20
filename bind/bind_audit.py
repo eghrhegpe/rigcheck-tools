@@ -39,7 +39,7 @@ except ModuleNotFoundError:   # pragma: no cover
 import numpy as np
 
 from tools.part import part_split as ps    # noqa: E402
-from tools.rig import rig_profile as rp    # noqa: E402
+from core import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json, _finite_json  # noqa: E402

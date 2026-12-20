@@ -33,7 +33,7 @@ import numpy as np
 from tools.viewer import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from tools.viewer import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
 import riglib  # noqa: E402
-from tools.rig import rig_profile as rp
+from core import rig_profile as rp
 from core import palette_util as pu  # noqa: E402
 from proc_io import write_json  # noqa: E402
 import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）

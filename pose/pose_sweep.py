@@ -55,7 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 from core import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
-from tools.rig import rig_profile as rp                          # noqa: E402
+from core import rig_profile as rp                          # noqa: E402
 
 # 2026-12-11 修复：批23 把 mm/MIN_EDGE 搬进 core.metrics、SWEEP_REV 在重构里丢了，
 # 但下方 8 处仍在读旧名 → 跑到就是 NameError（toollint/unbound-name 只报数不修）。

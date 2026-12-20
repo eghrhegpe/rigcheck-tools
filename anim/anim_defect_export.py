@@ -53,7 +53,7 @@ from rigcheck_util import argv_after_ddash, components, gate_mm, keep_posed_posi
 # 2 = R38-F15 改绝对增量 + R38-F52 真写 posed_positions（旧读数按 revision 重算）
 DEFECT_TOOL_REV = 2
 from seam import seam_slip as SS    # noqa: E402
-from tools.uv import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
+from core import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
 
 
 from core.strain_metrics import (batch_triangle_strain, cluster_strain_events,  # noqa: E402

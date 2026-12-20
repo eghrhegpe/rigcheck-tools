@@ -16,7 +16,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 
 from pathlib import Path
 
-from view.view_contract import normalize_view as _normalize_view
+from core.view_contract import normalize_view as _normalize_view
 
 
 def _buckets(shots: Path) -> dict:

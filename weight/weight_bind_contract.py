@@ -2,7 +2,7 @@
 from collections import Counter
 from math import fsum, isfinite
 
-from tools.rig.rig_profile import WEIGHT_MAX_INFLUENCES
+from core.rig_profile import WEIGHT_MAX_INFLUENCES
 
 
 def audit(plan, deform, *, allowed=None, limit=WEIGHT_MAX_INFLUENCES, atol=1e-3):

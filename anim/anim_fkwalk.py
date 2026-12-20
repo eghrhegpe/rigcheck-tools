@@ -19,7 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import os
 import sys
-from tools.rig.rig_names import resolver
+from core.rig_names import resolver
 import numpy as np
 from mathutils import Euler, Vector
 from proc_io import write_json  # noqa: E402

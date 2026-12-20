@@ -71,7 +71,7 @@ C4_HAIR_ZONE = 0.25   # 远端块起点落在主体顶部 25% 内 → 发型/发
 C4_HAIR_MAX_FRAC = 0.05 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
 BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right")
-from view.view_contract import normalize_view as _normalize_view, order as _view_order
+from core.view_contract import normalize_view as _normalize_view, order as _view_order
 from view.view_io import (  # noqa: F401  re-export：认视角下沉（2026-12-12，断 3 元环）
     _buckets, resolve_views, ambiguous_views, auto_views,
 )

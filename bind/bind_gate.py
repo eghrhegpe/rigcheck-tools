@@ -70,7 +70,7 @@ except ModuleNotFoundError:      # 纯判据单测（系统 python）
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
-from tools.rig import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
+from core import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 from proc_io import write_json  # noqa: E402
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 

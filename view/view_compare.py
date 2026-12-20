@@ -47,7 +47,7 @@ from tools.geometry import obj_facing                     # noqa: E402  无骨�
 from tools.viewer import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
 from core.view_cam import aim_at  # noqa: E402
 from tools.viewer import shotlib as S                   # noqa: E402
-from view import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
+from core import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio, repo_rel  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
