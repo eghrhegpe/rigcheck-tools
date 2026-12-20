@@ -492,6 +492,19 @@ export function islandRows(model, pixels=0) {
   }));
 }
 
+// Partition expanded display corners without changing original picking IDs.
+// Missing-UV triangles follow the valid faces and always belong to the context.
+export function partitionIslandCorners(indices, faceIds, selected) {
+  let front = 0, back = indices.length;
+  for (let i=0;i<indices.length;i+=3) {
+    const keep = i/3<faceIds.length && selected.has(faceIds[i/3]);
+    const dst = keep ? front : (back-=3);
+    if (keep) front+=3;
+    indices[dst]=i; indices[dst+1]=i+1; indices[dst+2]=i+2;
+  }
+  return front;
+}
+
 export function filterIslands(rows, {minArea,maxArea,minStretch,maxStretch,overlap}={}) {
   const within = (value,min,max) => (min==null && max==null) ||
     (Number.isFinite(value) && (min==null || value>=min) && (max==null || value<=max));

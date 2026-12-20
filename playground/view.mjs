@@ -1,4 +1,4 @@
-import {UV_RAMP, rampPosition} from './inspectMesh.mjs';
+import {partitionIslandCorners, UV_RAMP, rampPosition} from './inspectMesh.mjs';
 import {locateVertices} from './selection.js';
 import {aim, captureView, fitDistance, restoreView} from './camera.js';
 import {createBaseStage} from './stage_core.js';
@@ -59,6 +59,11 @@ export function viewer(canvas) {
   observer.observe(canvas);
 
   const basic = {side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1};
+  const ghost = new T.MeshBasicMaterial({color:0x94b6c8,transparent:true,opacity:0.14,
+    depthWrite:false,side:T.FrontSide});
+  const isolatedSolid = new T.MeshStandardMaterial({...basic,color:0x79bcca,roughness:0.7});
+  const hidden = new T.MeshBasicMaterial({visible:false});
+  let isolated = null;
   const absent = new T.MeshBasicMaterial({...basic,color:0x787f89});
   const heat = new T.MeshLambertMaterial({...basic,vertexColors:true});
   // Unlit ramp keeps the same numeric value the same color on either side of a mesh.
@@ -148,27 +153,61 @@ export function viewer(canvas) {
     }
     attr.needsUpdate = true;
   }
-  async function shade(mode,model,localColor,scale) {
+  function isolateMesh(mesh,grid,context) {
+    const g = mesh.geometry, ids = mesh.userData.faceIds;
+    const n = g.attributes.position.count;
+    if (!isolated && !mesh.userData.partitioned) return;
+    g.clearGroups();
+    if (isolated) {
+      if (!g.index) g.setIndex(new T.BufferAttribute(new Uint32Array(n),1));
+      const end = partitionIslandCorners(g.index.array,ids,isolated);
+      if (end) g.addGroup(0,end,0);
+      if (end<n && context===ghost) g.addGroup(end,n-end,1);
+      mesh.material[1] = context;
+      grid.geometry = g;
+      grid.material = [lines,hidden];
+    } else {
+      for (let i=0;i<n;i++) g.index.array[i]=i;
+      const end = ids.length*3;
+      if (end) g.addGroup(0,end,0);
+      if (end<n) g.addGroup(end,n-end,1);
+      mesh.material[1] = absent;
+      grid.geometry = grid.parent.geometry;
+      grid.material = lines;
+    }
+    g.index.needsUpdate = true;
+    mesh.userData.partitioned = !!isolated;
+  }
+  async function shade(mode,model,localColor,scale,isolation,charts) {
     const ticket = ++generation;
-    const active = mode !== 'solid';
+    isolated = isolation && charts?.length ? new Set(charts.flat().map(f=>f.id)) : null;
+    const context = isolation==='ghost' ? ghost : hidden;
+    if (pins) pins.visible = marks && !isolated;
+    const active = !!isolated || mode !== 'solid';
     surface.visible = !active;
     let firstFace = 0;
     const pending = new Map();
     for (const [i,item] of group.children.entries()) {
+      item.userData.firstFace = firstFace;
       const layer = model.parts[i].uvLayer;
-      item.material = active && !layer ? absent : surface;
+      item.material = active && !layer ? (isolated ? context : absent) : surface;
+      const grid = item.children[0];
+      grid.visible = wire && (!isolated || !!layer);
       let mesh = item.children[1];
       if (active && layer) {
         mesh ??= overlay(item,layer,firstFace,model);
         const source = localColor ?? model.baseColors?.get(layer.material);
         if (scale || mode==='heat') paintFaces(mesh,model,scale);
-        mesh.material[0] = scale ? rampMaterial : mode==='heat' ? heat : mode==='checker' ? checker : baseMaterials.get(source) ?? absent;
+        mesh.material[0] = mode==='solid' ? isolatedSolid : scale ? rampMaterial : mode==='heat' ? heat : mode==='checker' ? checker : baseMaterials.get(source) ?? absent;
         if (mode==='color' && source && !baseMaterials.has(source)) {
           if (!pending.has(source)) pending.set(source,[]);
           pending.get(source).push(mesh);
         }
       }
-      if (mesh) mesh.visible = active;
+      if (mesh) {
+        isolateMesh(mesh,grid,context);
+        mesh.visible = active;
+      }
       firstFace += (item.geometry.index?.count ?? item.geometry.attributes.position.count)/3;
     }
     render();
@@ -246,7 +285,7 @@ export function viewer(canvas) {
       scene.remove(group);
       releaseGroup();
     }
-    generation++; surface.visible = true;
+    generation++; isolated = null; surface.visible = true;
     next.userData.vertices = model.vertices;
     group = next; scene.add(group); home(); mark([]);
   }
@@ -270,7 +309,7 @@ export function viewer(canvas) {
           geometry.addGroup(evidenceCount,points.length-evidenceCount,2);
         pins = new T.Mesh(geometry,crossing);
       } else pins = new T.Points(geometry,dot);
-      pins.visible = marks;
+      pins.visible = marks && !isolated;
       pins.renderOrder = 10; scene.add(pins);
     }
     render();
@@ -310,7 +349,8 @@ export function viewer(canvas) {
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2(2*(event.clientX-rect.left)/rect.width-1,
       1-2*(event.clientY-rect.top)/rect.height),camera);
-    const [hit] = ray.intersectObjects(group.children,false);
+    const hit = ray.intersectObjects(group.children,false).find(h=>
+      !isolated || isolated.has(h.object.userData.firstFace+h.faceIndex));
     const ids = exact ? [] : markers?.userData.ids ?? [];
     let nearest, distance = 8;
     const pt = new T.Vector3();
@@ -346,12 +386,12 @@ export function viewer(canvas) {
   function showMarks(value) {
     marks = value;
     if (markers) markers.visible = marks;
-    if (pins) pins.visible = marks;
+    if (pins) pins.visible = marks && !isolated;
     render();
   }
   function toggle() {
     wire = !wire;
-    for (const child of group.children) child.children[0].visible = wire;
+    for (const child of group.children) child.children[0].visible = wire && (!isolated || !!child.children[1]);
     render(); return wire;
   }
   function orient(x,z) {
@@ -382,7 +422,7 @@ export function viewer(canvas) {
     sampleMaterial.dispose();
     pins?.geometry.dispose();
     dot.map.dispose();
-    for (const material of [surface, lines, dot, ...crossing]) material.dispose();
+    for (const material of [surface, lines, dot, ghost, isolatedSolid, hidden, ...crossing]) material.dispose();
     base.dispose();
   }
   return {load, showMarks, shade, clearColors, home, mark, setSamples, pickFace, focus, orient, toggle, zoom, dispose};

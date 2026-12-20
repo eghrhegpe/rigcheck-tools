@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -257,4 +257,15 @@ test('island filters combine inclusive bounds and distinguish overlap from cross
     assert.equal(filterIslands(rows,{maxArea:.49,overlap:'yes'}).length,0);
     assert.equal(filterIslands([{stretch:null}],{maxStretch:1}).length,0);
   }
+});
+
+test('isolation preserves corner order, reordered IDs, missing UVs and repeated changes',()=>{
+  const index = new Uint32Array(12);
+  const ids = new Uint32Array([12,14,15]);
+  assert.equal(partitionIslandCorners(index,ids,new Set([14,15,13])),6);
+  assert.deepEqual([...index],[3,4,5,6,7,8,9,10,11,0,1,2]);
+  assert.equal(partitionIslandCorners(index,ids,new Set([12])),3);
+  assert.deepEqual([...index.slice(0,3)],[0,1,2]);
+  assert.equal(partitionIslandCorners(index,ids,new Set()),0);
+  assert.equal(new Set(index).size,12);
 });

@@ -414,6 +414,7 @@ function uvNavigator(detail, samples, model, code) {
     session.activeCharts = session.wholeIsland ? charts : [];
     updateShade();
   };
+  let batchActive = false;
   let index = 0, pair = samples[0], context = [], charts = [], picked = null;
   function paintIslandInfo() {
     if (free && charts.length>1) {
@@ -467,7 +468,8 @@ function uvNavigator(detail, samples, model, code) {
       position.textContent = model.uvScales.islandStats.get(chart).id+' / '+allCharts.length;
     }
     picked = face;
-    island.disabled = !!selection?.size;
+    batchActive = !!selection?.size;
+    island.disabled = batchActive || !!session.isolation;
     present([face],selection);
     session.activeCharts = charts;
     ranking?.(chart,selection);
@@ -592,6 +594,34 @@ function uvNavigator(detail, samples, model, code) {
   if (view) controls.append(reset);
   controls.append(island,wire,texture);
   if (obj) controls.append(choose,file);
+  if (free && view) {
+    const tools = node('div',undefined,'uvControls isolation');
+    const scope = node('select');
+    scope.setAttribute('aria-label',['3D visibility','3D 可见范围'][lang]);
+    for (const [value,names] of Object.entries({
+      '':['Full model','完整模型'],only:['Selected only','仅看选中'],ghost:['Ghost surroundings','周边半透明']
+    })) scope.add(new Option(names[lang],value));
+    scope.value = session.isolation ?? '';
+    scope.onchange = () => {
+      session.isolation = scope.value;
+      if (scope.value && !session.wholeIsland) island.click();
+      else updateShade();
+      island.disabled = !!scope.value || batchActive;
+      if (scope.value) view.focus();
+    };
+    tools.append(scope);
+    for (const mode of ['color','checker']) {
+      const button = node('button',t(mode==='color'?'baseColor':'checker'));
+      button.dataset.shade = mode;
+      button.onclick = () => {
+        $('shading').value = mode;
+        if (mode==='color' && obj && !session.localColor) file.click();
+        changeShade();
+      };
+      tools.append(button);
+    }
+    detail.insertBefore(tools,controls);
+  }
   const ranking = free ? islandRanking(detail,session,selectIsland) : null;
   session.refreshStats = () => {
     paintIslandInfo();
@@ -618,6 +648,7 @@ function category({code}) {
 function leaveExplorer() {
   if (!current.explore) return;
   current.explore = false;
+  current.isolation = '';
   current.wholeIsland = current.previousWhole;
 }
 
@@ -849,6 +880,8 @@ async function updateShade() {
   if (!current || !view) return;
   const {model,localColor} = current;
   const mode = $('shading').value;
+  for (const button of document.querySelectorAll('.isolation [data-shade]'))
+    button.setAttribute('aria-pressed',button.dataset.shade===mode);
   const info = $('shadeInfo');
   info.textContent = mode==='color' ? t('decoding') : '';
   const ticket = ++shadeTicket;
@@ -865,7 +898,7 @@ async function updateShade() {
   if (scale) scale.octaves = $('fineScale').getAttribute('aria-pressed')==='true' ? 0.5 : 2;
   const islandMode = !!(scale && current.wholeIsland && current.activeCharts?.length &&
     islandScaleOverlay(scale, model, mode, current.activeCharts,current.pixels));
-  const count = await view.shade(mode,model,localColor,scale);
+  const count = await view.shade(mode,model,localColor,scale,current.explore && current.isolation,current.activeCharts);
   if (ticket!==shadeTicket) return;
   if (scale) {
     showScale(scale,mode,model);
