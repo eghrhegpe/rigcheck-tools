@@ -115,6 +115,32 @@ def test_phase2_nudges_unknown_cross_overlap():
     assert _check_policy(r)["verdict"] == "PASS", _check_policy(r)
     print("OK phase2_nudges_unknown_cross_overlap", fx)
 
+def test_normalize_minimal_repair_params_and_mapping_call():
+    base = MR.normalize_minimal_repair_params()
+    assert base["res"] == 2048 and base["fix_cross_overlaps"] is True
+    cfg = MR.normalize_minimal_repair_params({"res": 256, "max_nudge_px": 4}, res=512, fix_cross_overlaps=False)
+    assert cfg["res"] == 512 and cfg["max_nudge_px"] == 4 and cfg["fix_cross_overlaps"] is False
+    assert base["res"] == 2048
+    for bad, exc in (({"not_a_param": 1}, ValueError),):
+        try:
+            MR.normalize_minimal_repair_params(bad)
+        except exc:
+            pass
+        else:
+            raise AssertionError("unknown mapping key must fail")
+    try:
+        MR.normalize_minimal_repair_params(not_a_param=1)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("unknown keyword must fail")
+    V = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+    VT = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    r = MR.minimal_repair_uv(V, VT, [[0, 1, 2]], [[0, 1, 2]], params={"res": 256})
+    assert r["log"]["res"] == 256 and r["log"]["verdict"] == "PASS", r["log"]
+    print("OK normalize_minimal_repair_params_and_mapping_call")
+
+
 CASES = [test_mirrored_chart_canonicalized_without_split, test_local_flip_only_detaches_bad_face,
          test_tiny_overlap_is_not_globally_rebuilt, test_degenerate_quad_repaired_inside_canvas,
          test_concave_quad_fan_rotation_preserves_mapping, test_phase2_nudges_unknown_cross_overlap]

@@ -17,9 +17,9 @@
  ],
  "baseline": {
   "files_gt_600": 8,
-  "func_args_ge_6": 169,
-  "func_args_ge_10": 47,
-  "funcs_gt_120": 26,
+  "func_args_ge_6": 168,
+  "func_args_ge_10": 46,
+  "funcs_gt_120": 25,
   "funcs_gt_150": 14,
   "main_gt_80": 10,
   "obj_reader_funcs": 0,

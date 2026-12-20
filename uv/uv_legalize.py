@@ -28,6 +28,7 @@ import numpy as np
 
 from core.mesh_io import ObjAttributes, ObjFaceState, ObjMetadata, align_obj_attributes, load_obj_vtn
 from uv import uv_injectivity as inj
+from uv import uv_params as _uv_params
 from uv import uv_geom as _geom
 
 
@@ -1626,21 +1627,8 @@ _LEGALIZE_ATLAS_DEFAULTS = {
 }
 
 
-def normalize_legalize_atlas_params(params=None, **overrides):
-    """合并合法化管线默认值、params 映射与关键字覆盖项，拒绝未知键。"""
-    out = dict(_LEGALIZE_ATLAS_DEFAULTS)
-    if params is not None:
-        if not isinstance(params, Mapping):
-            raise ValueError("params must be a mapping or None")
-        unknown = set(params) - set(out)
-        if unknown:
-            raise ValueError("unknown legalize_atlas_pipeline params: %s" % sorted(unknown))
-        out.update(dict(params))
-    unknown = set(overrides) - set(out)
-    if unknown:
-        raise TypeError("unknown legalize_atlas_pipeline params: %s" % sorted(unknown))
-    out.update(overrides)
-    return out
+normalize_legalize_atlas_params = _uv_params.make_param_normalizer(
+    _LEGALIZE_ATLAS_DEFAULTS, "legalize_atlas_pipeline")
 
 
 def legalize_atlas_pipeline(V, VT, F, FT, params=None, **overrides):

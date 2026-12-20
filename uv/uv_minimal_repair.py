@@ -24,6 +24,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from uv import uv_legalize as LG  # noqa: E402
 from uv import uv_injectivity as inj  # noqa: E402
+from uv import uv_params as _uv_params  # noqa: E402
 from uv import uv_policy as POL  # noqa: E402
 from uv import uv_weld_view as WV  # noqa: E402
 from uv import uv_geom as _geom  # noqa: E402
@@ -451,53 +452,32 @@ def relax_self_overlaps(V, VT, F, FT, *, res=2048, ring=0, max_sweeps=8,
     return VT, log
 
 
-def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
-                      fix_neg_charts=True, fix_local_flips=True, fix_zero_area=True,
-                      fix_cross_overlaps=True, max_nudge_px=16,
-                      relax_self_ring=None, max_relax_sweeps=8, max_relax_move_px=2.0,
-                      policy="existing_uv_repair", policy_overrides=None):
-    """返回 dict(V, VT, FT, log, facts_before, facts_after, relations, policy_report)。"""
-    V = np.asarray(V, float); VT = np.asarray(VT, float)
-    F = np.asarray(F, dtype=object); FT = np.asarray(FT, dtype=object)
-    facts0 = POL.measure_uv_facts(V, VT, F, FT, res=res, area_tol=area_tol, zero_tol=zero_tol)
-    view0 = facts0["_view"]
-    groups0 = view0["groups"]
-    Vw = view0["Vw"]; Fw = view0["Fw"]; FTw = view0["FT_orig"]
+_MINIMAL_REPAIR_DEFAULTS = {
+    "res": 2048, "area_tol": 1e-12, "zero_tol": 1e-12,
+    "fix_neg_charts": True, "fix_local_flips": True, "fix_zero_area": True,
+    "fix_cross_overlaps": True, "max_nudge_px": 16,
+    "relax_self_ring": None, "max_relax_sweeps": 8, "max_relax_move_px": 2.0,
+    "policy": "existing_uv_repair", "policy_overrides": None,
+}
 
-    VT2 = np.array(VT, float, copy=True)
-    mirrored = []
-    if fix_neg_charts and facts0["whole_negative_charts"] > 0:
-        VT2, mirrored = LG.canonicalize_whole_negative_charts(V, VT2, F, FT, groups=groups0)
 
-    # 修坏面前重新建立视图（整岛回正只改 UV 坐标，不改拓扑分组）
-    view = WV.weld_topology_view(V, VT2, F, FT, vertex_digits=4, uv_digits=4)
-    Fw = view["Fw"]; FTw = view["FT_orig"]
-    Vw = view["Vw"]
-    groups = view["groups"]
+normalize_minimal_repair_params = _uv_params.make_param_normalizer(
+    _MINIMAL_REPAIR_DEFAULTS, "minimal_repair_uv")
 
-    # 全局 UV/3D 面积尺度（用于给零面积面补一个合理目标面积）
-    sum_uv = 0.0; sum_3d = 0.0
-    for fi in range(len(F)):
-        ft = [int(t) for t in FT[fi]]
-        if len(ft) >= 3:
-            pts = VT2[ft]
-            for k in range(1, len(pts) - 1):
-                sum_uv += 0.5 * abs((pts[k, 0] - pts[0, 0]) * (pts[k + 1, 1] - pts[0, 1])
-                                    - (pts[k, 1] - pts[0, 1]) * (pts[k + 1, 0] - pts[0, 0]))
-        sum_3d += _face_area3(V, F, fi)
-    scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
 
-    FT_list = [[int(t) for t in row] for row in FT]
-    F_list = [[int(v) for v in row] for row in F]
+def _repair_local_bad_faces(ctx, VT2, cfg):
+    """修局部翻面/零面积面：拆出坏面独立 VT，保留其余面与合法 chart。"""
+    V, F, F_list, FT_list, groups, Vw, Fw, FTw, scale2 = ctx
+    zero_tol, area_tol = cfg["zero_tol"], cfg["area_tol"]
     extra_vt = []
     fixed_faces = []
     for faces in groups:
         r = inj.audit_faces(Vw, VT2, Fw, FTw, faces, zero_tol=zero_tol, area_tol=area_tol,
                             include_pairs=False, compute_overlaps=False)
         bad = set()
-        if fix_local_flips:
+        if cfg["fix_local_flips"]:
             bad.update(int(x) for x in r.get("canonical_flipped_face_ids", []))
-        if fix_zero_area:
+        if cfg["fix_zero_area"]:
             for fi in faces:
                 if _face_degenerate(VT2, F, FT_list, fi, zero_tol):
                     bad.add(int(fi))
@@ -519,61 +499,113 @@ def minimal_repair_uv(V, VT, F, FT, *, res=2048, area_tol=1e-12, zero_tol=1e-12,
                                     uv_after=[[round(float(x), 6), round(float(y), 6)] for x, y in uv_new]))
     if extra_vt:
         VT2 = np.vstack([VT2, np.asarray(extra_vt, float)])
+    return VT2, fixed_faces
+
+
+def _repair_unknown_cross_overlaps(ctx, cfg):
+    """第二阶段：只处理策略判为 resolve_conflict 的未知跨岛重叠。"""
+    V, VT2, F2, FT2, groups, rep_mid = ctx
+    if not cfg["fix_cross_overlaps"]:
+        return VT2, [], [], groups
+    res, area_tol, max_nudge_px = cfg["res"], cfg["area_tol"], cfg["max_nudge_px"]
+    overlap_fixes = []
+    overlap_unresolved = []
+    targets = []
+    for d in rep_mid.get("defects", []):
+        if d.get("kind") == "unknown_overlap" and d.get("action") == "resolve_conflict" and len(d.get("charts") or []) == 2:
+            a, b = int(d["charts"][0]), int(d["charts"][1])
+            targets.append((a, b))
+    if targets:
+        view2 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
+        groups2 = view2["groups"]
+        for a, b in targets:
+            if a >= len(groups2) or b >= len(groups2):
+                continue
+            # 先试无损小位移（两个方向都试），再试局部微缩；保护其余 chart 不动
+            def _area(c):
+                bb = _chart_bbox(VT2, F2, FT2, groups2[c]); return (bb[2] - bb[0]) * (bb[3] - bb[1])
+            order = sorted([a, b], key=lambda c: (len(groups2[c]), _area(c)))
+            fixed = False
+            for allow_shrink in (False, True):
+                for tgt in order:
+                    VT_try, fix = _local_nudge_chart(VT2, F2, FT2, groups2, tgt, res=res,
+                                                     max_px=max_nudge_px, area_tol=area_tol,
+                                                     allow_shrink=allow_shrink)
+                    if fix is None:
+                        continue
+                    boxes = [_chart_bbox(VT_try, F2, FT2, g) for g in groups2]
+                    if not _collides_target(VT_try, F2, FT2, groups2, tgt, boxes=boxes, area_tol=area_tol):
+                        VT2 = VT_try
+                        fix["pair"] = [a, b]
+                        overlap_fixes.append(fix)
+                        fixed = True
+                        break
+                if fixed:
+                    break
+            if fixed:
+                continue
+            overlap_unresolved.append(dict(pair=[a, b], detail="局部平移/微缩无解，保留风险待约束重展或拆岛"))
+        if overlap_fixes:
+            view3 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
+            groups = view3["groups"]
+    return VT2, overlap_fixes, overlap_unresolved, groups
+
+
+def minimal_repair_uv(V, VT, F, FT, params=None, **overrides):
+    """返回 dict(V, VT, FT, log, facts_before, facts_after, relations, policy_report)。
+
+    params 可传配置映射，关键字覆盖项仍兼容旧调用（由 normalize_minimal_repair_params 校验）。
+    """
+    cfg = normalize_minimal_repair_params(params, **overrides)
+    res, area_tol, zero_tol = cfg["res"], cfg["area_tol"], cfg["zero_tol"]
+    policy, policy_overrides = cfg["policy"], cfg["policy_overrides"]
+    V = np.asarray(V, float); VT = np.asarray(VT, float)
+    F = np.asarray(F, dtype=object); FT = np.asarray(FT, dtype=object)
+    facts0 = POL.measure_uv_facts(V, VT, F, FT, res=res, area_tol=area_tol, zero_tol=zero_tol)
+    view0 = facts0["_view"]
+    groups0 = view0["groups"]
+
+    VT2 = np.array(VT, float, copy=True)
+    mirrored = []
+    if cfg["fix_neg_charts"] and facts0["whole_negative_charts"] > 0:
+        VT2, mirrored = LG.canonicalize_whole_negative_charts(V, VT2, F, FT, groups=groups0)
+
+    # 修坏面前重新建立视图（整岛回正只改 UV 坐标，不改拓扑分组）
+    view = WV.weld_topology_view(V, VT2, F, FT, vertex_digits=4, uv_digits=4)
+    Fw = view["Fw"]; FTw = view["FT_orig"]; Vw = view["Vw"]; groups = view["groups"]
+
+    # 全局 UV/3D 面积尺度（用于给零面积面补一个合理目标面积）
+    sum_uv = 0.0; sum_3d = 0.0
+    for fi in range(len(F)):
+        ft = [int(t) for t in FT[fi]]
+        if len(ft) >= 3:
+            pts = VT2[ft]
+            for k in range(1, len(pts) - 1):
+                sum_uv += 0.5 * abs((pts[k, 0] - pts[0, 0]) * (pts[k + 1, 1] - pts[0, 1])
+                                    - (pts[k, 1] - pts[0, 1]) * (pts[k + 1, 0] - pts[0, 0]))
+        sum_3d += _face_area3(V, F, fi)
+    scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
+
+    FT_list = [[int(t) for t in row] for row in FT]
+    F_list = [[int(v) for v in row] for row in F]
+    VT2, fixed_faces = _repair_local_bad_faces(
+        (V, F, F_list, FT_list, groups, Vw, Fw, FTw, scale2), VT2, cfg)
     FT2 = np.array(FT_list, dtype=object)
     F2 = np.array(F_list, dtype=object)
 
     facts_mid = POL.measure_uv_facts(V, VT2, F2, FT2, res=res, area_tol=area_tol, zero_tol=zero_tol)
     rel_mid = POL.classify_uv_relations(facts_mid)
     rep_mid = POL.evaluate_uv_policy(facts_mid, rel_mid, policy=policy, res=res, **(policy_overrides or {}))
-    overlap_fixes = []
-    overlap_unresolved = []
-    if fix_cross_overlaps:
-        # 第二阶段：只处理策略判为 resolve_conflict 的未知跨岛重叠（保护有意堆叠）
-        targets = []
-        for d in rep_mid.get("defects", []):
-            if d.get("kind") == "unknown_overlap" and d.get("action") == "resolve_conflict" and len(d.get("charts") or []) == 2:
-                a, b = int(d["charts"][0]), int(d["charts"][1])
-                targets.append((a, b))
-        if targets:
-            view2 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
-            groups2 = view2["groups"]
-            for a, b in targets:
-                if a >= len(groups2) or b >= len(groups2):
-                    continue
-                # 先试无损小位移（两个方向都试），再试局部微缩；保护其余 chart 不动
-                def _area(c):
-                    bb = _chart_bbox(VT2, F2, FT2, groups2[c]); return (bb[2] - bb[0]) * (bb[3] - bb[1])
-                order = sorted([a, b], key=lambda c: (len(groups2[c]), _area(c)))
-                fixed = False
-                for allow_shrink in (False, True):
-                    for tgt in order:
-                        VT_try, fix = _local_nudge_chart(VT2, F2, FT2, groups2, tgt, res=res,
-                                                         max_px=max_nudge_px, area_tol=area_tol,
-                                                         allow_shrink=allow_shrink)
-                        if fix is None:
-                            continue
-                        boxes = [_chart_bbox(VT_try, F2, FT2, g) for g in groups2]
-                        if not _collides_target(VT_try, F2, FT2, groups2, tgt, boxes=boxes, area_tol=area_tol):
-                            VT2 = VT_try
-                            fix["pair"] = [a, b]
-                            overlap_fixes.append(fix)
-                            fixed = True
-                            break
-                    if fixed:
-                        break
-                if fixed:
-                    continue
-                overlap_unresolved.append(dict(pair=[a, b], detail="局部平移/微缩无解，保留风险待约束重展或拆岛"))
-            if overlap_fixes:
-                view3 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
-                groups = view3["groups"]
+    VT2, overlap_fixes, overlap_unresolved, groups = _repair_unknown_cross_overlaps(
+        (V, VT2, F2, FT2, groups, rep_mid), cfg)
 
     relax_log = None
-    if relax_self_ring is not None:
+    if cfg["relax_self_ring"] is not None:
         # 第三阶段（可选）：约束局部 UV 松弛，只动重叠局部邻域，不新增岛
         VT2, relax_log = relax_self_overlaps(
-            V, VT2, F2, FT2, res=res, ring=int(relax_self_ring), max_sweeps=max_relax_sweeps,
-            max_move_px=max_relax_move_px, area_tol=area_tol, zero_tol=zero_tol)
+            V, VT2, F2, FT2, res=res, ring=int(cfg["relax_self_ring"]),
+            max_sweeps=cfg["max_relax_sweeps"], max_move_px=cfg["max_relax_move_px"],
+            area_tol=area_tol, zero_tol=zero_tol)
         view4 = WV.weld_topology_view(V, VT2, F2, FT2, vertex_digits=4, uv_digits=4)
         groups = view4["groups"]
 
