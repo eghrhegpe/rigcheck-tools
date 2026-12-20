@@ -290,6 +290,7 @@ infrastructure/lint/hooks_guard.py
 infrastructure/lint/json_atomic_baseline.py
 infrastructure/lint/name_lint_baseline.py
 infrastructure/lint/open_encoding_baseline.py
+infrastructure/lint/ratchet.py
 infrastructure/lint/rule_contract.py
 infrastructure/lint/samename_scan.py
 infrastructure/lint/style_census.py

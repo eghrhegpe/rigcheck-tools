@@ -28,6 +28,7 @@ from pathlib import Path
 from proc_io import read_json  # noqa: E402
 from core.astscan import exit_call_name, main_guard_ids, unreachable_after_stop  # noqa: E402
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
+from infrastructure.lint.ratchet import apply_ratchet
 
 
 def _tree_of(p):
@@ -1114,20 +1115,9 @@ def check_open_without_with(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import open_ww_baseline
         frozen = open_ww_baseline.FROZEN
-    hits = open_without_with(here, only=only)
-    per_file = {}
-    for rel, ln, _why in hits:
-        per_file.setdefault(rel, []).append(ln)
-    new = []
-    for rel, lines in sorted(per_file.items()):
-        allow = int(frozen.get(rel, 0))
-        picked = sorted(lines) if raw else sorted(lines)[allow:]
-        for ln in picked:
-            new.append((rel, ln, f"open() 不在 with 里（该文件冻结 {allow} 处，本处超出）"))
-    debt = sum(len(v) for v in per_file.values())
-    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
-    return {"new": new, "debt": debt, "shrunk": shrunk,
-            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+    return apply_ratchet(
+        open_without_with(here, only=only), frozen, raw=raw,
+        message="open() 不在 with 里（该文件冻结 {allow} 处，本处超出）")
 
 
 # ─────────────────────────────────────────────────── 规则 27：json.dump 内联裸 open
@@ -1168,20 +1158,9 @@ def check_inline_json_dump(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.lint import json_atomic_baseline
         frozen = json_atomic_baseline.FROZEN
-    hits = inline_json_dump(here, only=only)
-    per_file = {}
-    for rel, ln, _why in hits:
-        per_file.setdefault(rel, []).append(ln)
-    new = []
-    for rel, lines in sorted(per_file.items()):
-        allow = int(frozen.get(rel, 0))
-        picked = sorted(lines) if raw else sorted(lines)[allow:]
-        for ln in picked:
-            new.append((rel, ln, f"json.dump 内联裸 open（该文件冻结 {allow} 处，本处超出）"))
-    debt = sum(len(v) for v in per_file.values())
-    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
-    return {"new": new, "debt": debt, "shrunk": shrunk,
-            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+    return apply_ratchet(
+        inline_json_dump(here, only=only), frozen, raw=raw,
+        message="json.dump 内联裸 open（该文件冻结 {allow} 处，本处超出）")
 
 
 # ──────────────────────────────────────── 规则 28：`except …: pass`（2026-12-12，115 处）
@@ -1215,20 +1194,8 @@ def check_except_pass(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import except_pass_baseline
         frozen = except_pass_baseline.FROZEN
-    hits = except_pass(here, only=only)
-    per_file = {}
-    for rel, ln, why in hits:
-        per_file.setdefault(rel, []).append((ln, why))
-    new = []
-    for rel, lst in sorted(per_file.items()):
-        allow = int(frozen.get(rel, 0))
-        picked = sorted(lst) if raw else sorted(lst)[allow:]
-        for ln, why in picked:
-            new.append((rel, ln, why + f"（该文件冻结 {allow} 处）"))
-    debt = sum(len(v) for v in per_file.values())
-    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
-    return {"new": new, "debt": debt, "shrunk": shrunk,
-            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+    return apply_ratchet(except_pass(here, only=only), frozen, raw=raw,
+                         suffix="（该文件冻结 {allow} 处）")
 
 
 # ─────────────────────────────────────── 规则 29：重复 def / 不可达代码（2026-12-12）
@@ -1312,20 +1279,7 @@ def check_open_no_encoding(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.lint import open_encoding_baseline
         frozen = open_encoding_baseline.FROZEN
-    hits = open_no_encoding(here, only=only)
-    per_file = {}
-    for rel, ln, why in hits:
-        per_file.setdefault(rel, []).append((ln, why))
-    new = []
-    for rel, lst in sorted(per_file.items()):
-        allow = int(frozen.get(rel, 0))
-        picked = sorted(lst) if raw else sorted(lst)[allow:]
-        for ln, why in picked:
-            new.append((rel, ln, why))
-    debt = sum(len(v) for v in per_file.values())
-    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
-    return {"new": new, "debt": debt, "shrunk": shrunk,
-            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+    return apply_ratchet(open_no_encoding(here, only=only), frozen, raw=raw)
 
 
 # ─────────────────────────── 规则 31：同函数裸 return 与返回值混用（2026-12-12，22 处）
@@ -1371,20 +1325,7 @@ def check_mixed_return(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import mixed_return_baseline
         frozen = mixed_return_baseline.FROZEN
-    hits = mixed_return(here, only=only)
-    per_file = {}
-    for rel, ln, why in hits:
-        per_file.setdefault(rel, []).append((ln, why))
-    new = []
-    for rel, lst in sorted(per_file.items()):
-        allow = int(frozen.get(rel, 0))
-        picked = sorted(lst) if raw else sorted(lst)[allow:]
-        for ln, why in picked:
-            new.append((rel, ln, why))
-    debt = sum(len(v) for v in per_file.values())
-    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
-    return {"new": new, "debt": debt, "shrunk": shrunk,
-            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+    return apply_ratchet(mixed_return(here, only=only), frozen, raw=raw)
 
 
 # ─────────────── 规则 32：被 import 的模块里 sys.exit / input（2026-12-12，13 处 / 4 文件）
@@ -1446,17 +1387,4 @@ def check_exit_in_library(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import exit_library_baseline
         frozen = exit_library_baseline.FROZEN
-    hits = exit_in_library(here, only=only)
-    per_file = {}
-    for rel, ln, why in hits:
-        per_file.setdefault(rel, []).append((ln, why))
-    new = []
-    for rel, lst in sorted(per_file.items()):
-        allow = int(frozen.get(rel, 0))
-        picked = sorted(lst) if raw else sorted(lst)[allow:]
-        for ln, why in picked:
-            new.append((rel, ln, why))
-    debt = sum(len(v) for v in per_file.values())
-    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
-    return {"new": new, "debt": debt, "shrunk": shrunk,
-            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+    return apply_ratchet(exit_in_library(here, only=only), frozen, raw=raw)
