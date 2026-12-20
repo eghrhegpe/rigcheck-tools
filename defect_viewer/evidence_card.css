@@ -23,3 +23,7 @@
 }
 .evidence-card-action:hover,.evidence-card-action[aria-pressed="true"] {background:var(--accent-soft)}
 .evidence-card-action:focus-visible {outline:3px solid var(--focus-ring); outline-offset:3px}
+.evidence-card-counts {
+  display:flex; flex-wrap:wrap; gap:.2rem .75rem; list-style:none;
+  padding:0; margin:.25rem 0 0; font-size:.8rem; color:var(--tx);
+}

@@ -1,4 +1,4 @@
-import {result, execution, strongest, primaryEvidence, hasFinding, workbenchViewerRef, finding as labelFinding, evidenceCardModel, renderEvidenceCard} from "./semantics.mjs";
+import {result, execution, strongest, primaryEvidence, hasFinding, workbenchViewerRef, finding as labelFinding, evidenceCardModel, renderEvidenceCard, g1CardReadout} from "./semantics.mjs";
 const el=(id)=>document.getElementById(id);
 const txt=(id,value)=>{el(id).textContent=value};
 const modes=["summary","compare","uv","evidence"];
@@ -108,7 +108,8 @@ function render(){
    exec:check.exec,location:ref?"handoff":null});
   const a=ref&&m.action?document.createElement("a"):null;
   if(a){a.href=ref.href;a.textContent=m.action;a.target="_blank";a.rel="noopener noreferrer";}
-  renderEvidenceCard(card,m,a,check.detail?.split("；")[0]??"");
+  const g1=code==="SELF_INTERSECT"?g1CardReadout(check):null;
+  renderEvidenceCard(card,m,a,g1?g1.report:check.detail?.split("；")[0],[g1?.samples]);
   if(a)a.title="需在运行本机 Viewer 的设备打开";
  }
  renderPreview(r);

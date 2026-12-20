@@ -184,11 +184,11 @@ export function g1EvidenceFinding(report, nTris, stageSha = '', stageOrder = '')
 }
 
 /** 非顶点定位的 KPI 行：faces/joint/bones/family 没有「异常顶点数」，不能借顶点模板显示 0。 */
-function kpiHtml(w, total, shown, trunc) {
+function kpiHtml(w, total, shown, trunc, compact = false) {
   if (hasFaceLoc(w)) {
     const n = facesFromWhere(w).length;
     return `<div class="hud-kpi"><strong class="mono-num">${n}</strong>`
-      + `<span>处涉及面</span><em class="hud-sample-chip">穿模面对</em></div>`;
+      + `<span>${compact ? '个涉及面' : '处涉及面'}</span><em class="hud-sample-chip">穿模面对</em></div>`;
   }
   if (typeof w.family === 'string' && w.family) {
     return `<div class="hud-kpi"><strong class="mono-num">${escLite(w.family)}</strong>`
@@ -255,7 +255,7 @@ export function traceHtml(finding, meta = {}) {
     + `<span class="hud-dot"></span>` + (compact ? "" : `<code class="hud-code">${escLite(f.code || '?')}</code>`)
     + `<span class="hud-title">${escLite(meta.label || style.name)}</span>`
     + `<button class="hud-close" data-testid="vw-hl-close" title="取消高亮 (Esc)">×</button></header>`
-    + `<div class="hud-kpi-row">${kpiHtml(w, total, shown, trunc)}`
+    + `<div class="hud-kpi-row">${kpiHtml(w, total, shown, trunc, compact)}`
     + `<span class="hud-gate-pill" data-gate="${gate[0]}" data-testid="vw-hl-gate">${gate[1]}</span></div>`
     + (compact ? `<details class="hud-technical"><summary>技术细节</summary>` : "")
     + `<dl class="hud-meta-grid">`

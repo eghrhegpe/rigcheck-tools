@@ -1,5 +1,5 @@
 /* 控制台前端：把 /api 读数铺成阶段轴与各页视图，维护 3D 视口。 */
-import {finding as g1Label, result as g1Result, readViewerRef, evidenceCardModel, renderEvidenceCard} from "./js/evidence_semantics.mjs";
+import {finding as g1Label, result as g1Result, readViewerRef, evidenceCardModel, renderEvidenceCard, g1CardReadout} from "./js/evidence_semantics.mjs";
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
@@ -376,9 +376,6 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) 
     }
     if (verified) evidenceRefNotice("同版 G1 证据已核验。点击「定位」查看涉及面。");
     const ev = g.finding.evidence;
-    const first = ev[0] || {};
-    const depth = Number.isFinite(first.pen_mm) ? first.pen_mm
-      : (Number.isFinite(first.depth_mm) ? first.depth_mm : null);
     if (verified) {
       const card = $('v3dG1Card');
       const ui = evidenceCardModel({asset:stemOf(obj),code:"SELF_INTERSECT",level:r.level,
@@ -394,15 +391,17 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) 
           action.setAttribute('aria-pressed', String(!!hlKey));
         }
       };
-      renderEvidenceCard(card,ui,action,
-        '保留证据 ' + ev.length + ' 条' + (depth == null ? '' : ' · 样本最深 ' + depth + ' mm'));
+      const readout = g1CardReadout({detail:r.msg,evidence:ev,exec:r.checked,verifiedFaces:g.finding.where.faces});
+      renderEvidenceCard(card,ui,action,readout.report,[readout.samples,readout.faces]);
       return;
     }
+    const penetration = ev.map(e => e.pen_mm).filter(Number.isFinite);
+    const depth = penetration.length ? Math.max(...penetration) : null;
     slot.hidden = false;
     slot.innerHTML = `<span>G1 ${esc(g1Label("SELF_INTERSECT").label)} · 报告分项：${esc(g1Result(r.level).text)}</span> `
       + `<button type="button" class="sum-link" data-testid="vw-g1-evidence" `
       + `title="按 G1 evidence 的真实面号定位；完整源件指纹与面序已核验">定位 ${g.finding.where.faces.length} 个涉及面</button>`
-      + `<span> · 证据 ${ev.length} 条${depth == null ? '' : ` · 最深 ${esc(depth)} mm`}</span>`;
+      + `<span> · 证据 ${ev.length} 条${depth == null ? '' : ` · 样本最深真穿 ${esc(depth)} mm`}</span>`;
     const btn = slot.querySelector('[data-testid="vw-g1-evidence"]');
     if (btn) btn.onclick = () => {
       if (currentStage() && D.g1_finding === g.finding) toggleFindingHighlight(g.finding);

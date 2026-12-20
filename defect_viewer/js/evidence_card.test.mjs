@@ -29,3 +29,27 @@ test("shared component inserts plain text and uses the caller's native action", 
   assert.equal(root.children.at(-1),btn);
   assert.equal(root.children[0].children[1].children[0].dataset.tone,"blocked");
 });
+
+test("deep report text, retained records and verified face IDs have separate sources", async () => {
+  const {g1CardReadout}=await import("./evidence_semantics.mjs");
+  const detail="深穿 4 处（真扎入 pen_depth ≥20mm，最深 20.8mm）；分档：不是摘要";
+  const evidence=[[0,1],[2,1],[4,3],[5,6],[0,7]].map(([face_a,face_b])=>({face_a,face_b}));
+  assert.deepEqual(g1CardReadout({detail,evidence,exec:"OK"}),{
+    report:"报告读数：深穿 4 处（真扎入 pen_depth ≥20mm，最深 20.8mm）",
+    samples:"报告保留样本：5 条",faces:null,
+  });
+  const faces=[0,1,2,3,4,5,6,7];
+  const verified=g1CardReadout({detail,evidence,exec:"OK",verifiedFaces:faces});
+  assert.equal(verified.faces,"已核验定位：8 个面");
+  assert.equal(verified.samples,"报告保留样本：5 条");
+});
+
+test("partial and old report readouts do not manufacture zero or a complete count", async () => {
+  const {g1CardReadout}=await import("./evidence_semantics.mjs");
+  const detail="证据被截断；至少确认深穿 2 处；已见分档：省略";
+  assert.equal(g1CardReadout({detail,exec:"OK"}).report,"报告读数：证据被截断；至少确认深穿 2 处");
+  assert.deepEqual(g1CardReadout({evidence:[],exec:"OK"}),{report:null,samples:null,faces:null});
+  assert.deepEqual(g1CardReadout({detail,exec:"UNVERIFIED",evidence:[{}],verifiedFaces:[0]}),{
+    report:"报告读数：证据被截断；至少确认深穿 2 处",samples:null,faces:null,
+  });
+});

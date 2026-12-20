@@ -77,7 +77,16 @@ export function evidenceCardModel({asset,code,level,exec,location}){
   };
 }
 
-export function renderEvidenceCard(slot,model,action=null,summary=""){
+export function g1CardReadout({detail,evidence,exec,verifiedFaces=null}){
+  const summary=typeof detail==="string"?detail.trim().split(/；(?:已见)?分档：/,1)[0]:"";
+  return {
+    report:summary?"报告读数："+summary:null,
+    samples:exec==="OK"&&Array.isArray(evidence)&&evidence.length?"报告保留样本："+evidence.length+" 条":null,
+    faces:exec==="OK"&&Array.isArray(verifiedFaces)&&verifiedFaces.length?"已核验定位："+verifiedFaces.length+" 个面":null,
+  };
+}
+
+export function renderEvidenceCard(slot,model,action=null,summary="",metrics=[]){
   const add=(parent,tag,value,className)=>{
     const n=slot.ownerDocument.createElement(tag);
     n.textContent=value;n.className=className;parent.append(n);return n;
@@ -88,6 +97,11 @@ export function renderEvidenceCard(slot,model,action=null,summary=""){
   const badges=add(body,"div","","evidence-card-badges");
   for(const field of model.fields)add(badges,"span",field.text,"evidence-card-badge").dataset.tone=field.tone;
   if(summary)add(body,"p",summary,"evidence-card-summary");
+  const observed=metrics.filter(Boolean);
+  if(observed.length){
+    const counts=add(body,"ul","","evidence-card-counts");
+    for(const metric of observed)add(counts,"li",metric,"");
+  }
   if(action&&model.action){
     action.classList.add("evidence-card-action");
     slot.append(action);
