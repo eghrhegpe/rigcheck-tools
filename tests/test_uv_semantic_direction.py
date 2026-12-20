@@ -155,6 +155,44 @@ def t_solve_dir_lscm_options_and_call_modes():
         assert got
 
 
+def t_growth_field_options_and_call_modes():
+    base = sd.normalize_growth_field_params()
+    assert (base["root_vertex_ids"], base["axis"], base["top_frac"], base["fallback_dir"]) == (None, 1, 0.015, None)
+    assert sd.normalize_growth_field_params({"axis": 0, "top_frac": 0.1}).get("axis") == 0
+    for bad in (lambda: sd.normalize_growth_field_params({"nope": 1}),
+                lambda: sd.normalize_growth_field_params(nope=1)):
+        got = False
+        try:
+            bad()
+        except (ValueError, TypeError):
+            got = True
+        assert got
+    V, F = _grid()
+    faces = list(range(len(F)))
+    opts = {"root_vertex_ids": None, "axis": 1, "top_frac": 0.2, "fallback_dir": None}
+    ref = sd.build_growth_field(V, F, faces, axis=1, top_frac=0.2)
+    calls = (
+        lambda: sd.build_growth_field(V, F, faces, None, 1, 0.2, None),
+        lambda: sd.build_growth_field(V, F, faces, **opts),
+        lambda: sd.build_growth_field(V, F, faces, params=opts),
+        lambda: sd.build_growth_field(V, F, faces, None, 1, 0.2),
+    )
+    for call in calls:
+        got = call()
+        np.testing.assert_array_equal(got[0], ref[0])
+        assert got[2] == ref[2] and sorted(got[3]) == sorted(ref[3]) and got[4] == ref[4]
+        for fi in faces:
+            np.testing.assert_array_equal(got[1][fi], ref[1][fi])
+    for call in (lambda: sd.build_growth_field(V, F, faces, None, 1, axis=1),
+                 lambda: sd.build_growth_field(V, F, faces, None, params={"root_vertex_ids": None})):
+        got = False
+        try:
+            call()
+        except TypeError:
+            got = True
+        assert got
+
+
 def main():
     fns = (t_growth_field_default_top_seeds_point_down,
            t_growth_field_explicit_roots_flip_direction_and_validate,
@@ -163,7 +201,8 @@ def main():
            t_solve_dir_lscm_corner_nodes_split_seam,
            t_solve_dir_lscm_default_path_unchanged,
            t_solve_radial_lscm_synthetic_fan,
-           t_solve_dir_lscm_options_and_call_modes)
+           t_solve_dir_lscm_options_and_call_modes,
+           t_growth_field_options_and_call_modes)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)

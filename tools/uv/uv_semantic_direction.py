@@ -22,7 +22,20 @@ import numpy as np  # noqa: E402
 from tools.uv import uv_params as _uv_params  # noqa: E402
 
 
-def build_growth_field(V, F, face_ids, root_vertex_ids=None, axis=1, top_frac=0.015, fallback_dir=None):
+_GROWTH_FIELD_DEFAULTS = {
+    "root_vertex_ids": None, "axis": 1, "top_frac": 0.015, "fallback_dir": None,
+}
+_GROWTH_FIELD_LEGACY_KEYS = ("root_vertex_ids", "axis", "top_frac", "fallback_dir")
+normalize_growth_field_params = _uv_params.make_param_normalizer(
+    _GROWTH_FIELD_DEFAULTS, "build_growth_field")
+
+
+def build_growth_field(V, F, face_ids, *legacy, **options):
+    cfg = _uv_params.bind_legacy_options(
+        normalize_growth_field_params, _GROWTH_FIELD_LEGACY_KEYS,
+        legacy, options, "build_growth_field")
+    root_vertex_ids, axis, top_frac, fallback_dir = (
+        cfg["root_vertex_ids"], cfg["axis"], cfg["top_frac"], cfg["fallback_dir"])
     """Dijkstra 根→梢距离场与逐面方向 D（3D 单位向量）。
 
     返回 (s, D, sf, comps, seeds)：
