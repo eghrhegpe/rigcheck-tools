@@ -39,7 +39,7 @@ from infrastructure.registry.run_runtime import (  # noqa: E402
     _ui_font, annotate_cells, find_blender, hand_block_state, in_blender,
     parse_bind_records, run, run_blender, run_py, summarise_gate, _resolve_script,
 )
-from workflows import delivery as _delivery  # noqa: E402
+from workflows.delivery import delivery as _delivery  # noqa: E402
 
 deform_needs_glb = _delivery.deform_needs_glb
 _deliver_scope = _delivery._deliver_scope
@@ -48,7 +48,7 @@ _resolve_shots_mode = _delivery._resolve_shots_mode
 
 
 def cmd_deliver(a) -> int:
-    """薄壳：deliver 领域编排已下沉到 workflows/delivery.py。"""
+    """薄壳：deliver 领域编排已下沉到 workflows/delivery/delivery.py。"""
     return _delivery.cmd_deliver(a)
 
 

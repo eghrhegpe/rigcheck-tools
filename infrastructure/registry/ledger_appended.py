@@ -1665,7 +1665,7 @@ PUBLIC_LAYER = {
     "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
     # 下界 = 实测生产扇入：编排层由 run.py 一处调用（b83fb6ee 下沉后只有 run.py 引用它）。
     # 原登记 2 是下沉当时的乐观值，实际扇入一直为 1 —— 登记值必须等于实测，否则闸永远红。
-    "workflows/delivery": ("deliver 出库编排链（步骤执行/并联探针/范围重跑）", 1),
+    "workflows/delivery/delivery": ("deliver 出库编排链（步骤执行/并联探针/范围重跑）", 1),
     "infrastructure/registry/run_runtime": ("run.py 公共执行/审计运行时（子进程/Blender/崩溃护栏）", 1),
     "infrastructure/registry/pipeline_spec": ("出库长链步骤的单一声明（run.py 顶层依赖，必登记）", 3),
     "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),

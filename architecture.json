@@ -43,7 +43,8 @@
       "role": "workflows",
       "scripts": true,
       "subdirs": [
-        "binding"
+        "binding",
+        "delivery"
       ]
     }
   },

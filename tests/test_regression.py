@@ -2268,7 +2268,7 @@ class TestBatch16DeformProvenance(unittest.TestCase):
 
     def test_glb_rerun_not_gated_on_poses(self):
         """旧实现整段包在 `if a.poses:` 里：不带 --poses 的单骨扫描路径连补跑机会都没有。"""
-        src = read_src("workflows/delivery.py")
+        src = read_src("workflows/delivery/delivery.py")
         self.assertIn("need_glb, why = deform_needs_glb(pd)", src)
         self.assertNotIn("    if a.poses:\n        try:\n            pd = json.loads", src)
 

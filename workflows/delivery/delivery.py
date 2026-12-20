@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""workflows/delivery.py — `deliver` 出库编排链（从 run.py 下沉的领域实现）。
+"""workflows/delivery/delivery.py — `deliver` 出库编排链（从 run.py 下沉的领域实现）。
 
 `run.py` 只保留 `cmd_deliver` 参数适配/入口薄壳；步骤表、范围计划、产物报告、
 崩溃护栏与各并联探针（g1gate/hand/defects/shots）都在这里。

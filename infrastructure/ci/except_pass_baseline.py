@@ -78,5 +78,5 @@ FROZEN = {
     'viewer/viewer_serve.py': 13,
     'weight/weight_rebind.py': 1,
     'weight/weight_shell_envelope.py': 1,
-    'workflows/delivery.py': 2,
+    'workflows/delivery/delivery.py': 2,
 }

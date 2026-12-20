@@ -151,8 +151,6 @@
   "ren_film",
   "scripts"
  ],
- "layer_root_files": [
-  "workflows"
- ],
+ "layer_root_files": [],
  "empty_declared_subdirs": []
 }
