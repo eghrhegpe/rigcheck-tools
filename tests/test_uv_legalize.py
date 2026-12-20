@@ -1055,6 +1055,72 @@ def test_normalize_legalize_atlas_params_defaults_overrides_and_unknown():
     print("OK normalize_legalize_atlas_params_defaults_overrides_and_unknown")
 
 
+
+def test_normalize_repair_and_nudge_params_name_call_modes_equivalence():
+    # repair_illegal_charts: 默认值、params / 关键字 / 旧位置参数等价
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0],
+                  [4, 0, 0], [5, 0, 0], [4, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 1, 3], [4, 5, 6]], dtype=object)
+    VT = np.array([[0, 0], [1, 0], [0, 1], [0.5, 0.8], [2, 2], [2, 3], [3, 2]], float)
+    FT = np.array([[0, 1, 2], [0, 1, 3], [4, 5, 6]], dtype=object)
+    rbase = LG.normalize_repair_illegal_params()
+    assert rbase["zero_tol"] == 1e-12 and rbase["greedy_max_faces"] == 256
+    assert rbase["verbose"] is False and rbase["return_lineage"] is False
+    rkw = dict(zero_tol=1e-11, area_tol=1e-11, eps=1e-11, greedy_max_faces=2,
+               verbose=False, return_lineage=True)
+    a = LG.repair_illegal_charts(V, VT, F, FT, **rkw)
+    b = LG.repair_illegal_charts(V, VT, F, FT, params=rkw)
+    c = LG.repair_illegal_charts(V, VT, F, FT, *rkw.values())
+    assert np.array_equal(a[0], b[0]) and np.array_equal(a[0], c[0])
+    assert a[1].tolist() == b[1].tolist() == c[1].tolist() and a[3] == b[3] == c[3]
+    for k in a[2]:
+        if k != "elapsed_s":
+            assert a[2][k] == b[2][k] == c[2][k], k
+    # nudge_degenerate_faces: 默认值、params / 关键字 / 旧位置参数等价
+    Vm, VTm, Fm, FTm = _micro_chart_under_tolerance()
+    nbase = LG.normalize_nudge_degenerate_params()
+    assert nbase["area_tol"] == 1e-12 and nbase["target_mult"] == 4.0 and nbase["safety"] == 1.3
+    assert nbase["include_pairs"] is True and nbase["max_rounds"] == 2
+    assert nbase["search_dirs"] == 8 and nbase["margin_mult"] == 1.0
+    nkw = dict(area_tol=1e-12, target_mult=6.0, safety=1.5, include_pairs=False,
+               max_rounds=1, search_dirs=4, margin_mult=1.0)
+    na = LG.nudge_degenerate_faces(Vm, VTm, Fm, FTm, [0, 1], **nkw)
+    nb = LG.nudge_degenerate_faces(Vm, VTm, Fm, FTm, [0, 1], params=nkw)
+    nc = LG.nudge_degenerate_faces(Vm, VTm, Fm, FTm, [0, 1], *nkw.values())
+    assert np.array_equal(na[0], nb[0]) and np.array_equal(na[0], nc[0])
+    assert na[1] == nb[1] == nc[1]
+    for fn in (LG.normalize_repair_illegal_params, LG.normalize_nudge_degenerate_params):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for call in (lambda: LG.repair_illegal_charts(V, VT, F, FT, 1e-12, zero_tol=1e-12),
+                 lambda: LG.repair_illegal_charts(V, VT, F, FT, 1e-12, params={"zero_tol": 1e-12}),
+                 lambda: LG.nudge_degenerate_faces(Vm, VTm, Fm, FTm, [0, 1], 1e-12, area_tol=1e-12),
+                 lambda: LG.nudge_degenerate_faces(Vm, VTm, Fm, FTm, [0, 1], 1e-12, params={"area_tol": 1e-12})):
+        try:
+            call()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    try:
+        LG.repair_illegal_charts(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7)
+        assert False, "too many repair positional config args must fail"
+    except TypeError:
+        pass
+    try:
+        LG.nudge_degenerate_faces(Vm, VTm, Fm, FTm, [0, 1], 1, 2, 3, 4, 5, 6, 7, 8)
+        assert False, "too many nudge positional config args must fail"
+    except TypeError:
+        pass
+    print("OK normalize_repair_and_nudge_params_name_call_modes_equivalence")
+
 CASES = [test_chart_relocation_commits_only_verified_layout, test_split_shared_uv_indices_preserves_unselected_and_reuses_clones,
          test_detach_then_relocate_without_3d_seam_split, test_repair_keeps_uvs_owned_by_other_faces, test_repair_and_reflection_leave_shared_indices_unmodified,
          test_repair_cross_query_prioritizes_cross_chart_candidates,
@@ -1088,7 +1154,8 @@ CASES = [test_chart_relocation_commits_only_verified_layout, test_split_shared_u
          test_roundtrip_audit_accepts_precomputed_mem,
          test_roundtrip_audit_identity_fast_path_matches_full_reload,
          test_roundtrip_audit_skips_reload_rescan_when_geometry_identical,
-         test_whole_chart_aggregate_fast_path_matches_per_chart_audit]
+         test_whole_chart_aggregate_fast_path_matches_per_chart_audit,
+         test_normalize_repair_and_nudge_params_name_call_modes_equivalence]
 if __name__ == '__main__':
     for c in CASES:
         c()

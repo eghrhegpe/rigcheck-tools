@@ -149,9 +149,142 @@ def make_positive_face_uv(uv, target_area=None, area_tol=1e-16):
                      [c[0] - L / 2, c[1] + L / 2]], float)
 
 
-def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
-                            safety=1.3, include_pairs=True, max_rounds=2, search_dirs=8,
-                            margin_mult=1.0):
+_NUDGE_DEFAULTS = {
+    "area_tol": 1e-12, "target_mult": 4.0, "safety": 1.3,
+    "include_pairs": True, "max_rounds": 2, "search_dirs": 8,
+    "margin_mult": 1.0,
+}
+_NUDGE_LEGACY_KEYS = (
+    "area_tol", "target_mult", "safety", "include_pairs",
+    "max_rounds", "search_dirs", "margin_mult",
+)
+normalize_nudge_degenerate_params = _uv_params.make_param_normalizer(
+    _NUDGE_DEFAULTS, "nudge_degenerate_faces")
+
+
+class _NudgeState:
+    def __init__(self, mesh, cfg):
+        V, VT, F, FT, faces = mesh
+        self.cfg = cfg
+        self.V = None if V is None else np.asarray(V, float)
+        self.VT2 = np.array(VT, float, copy=True)
+        self.F = F
+        self.FT = FT
+        self.faces = [int(fi) for fi in faces]
+        for fi in self.faces:
+            if len(FT[fi]) != 3:
+                raise ValueError("nudge_degenerate_faces 只接受三角面（面 %d 有 %d 个角点）；多边形面先按三角扇拆分"
+                                 % (fi, len(FT[fi])))
+        self.thresh = float(cfg["margin_mult"]) * float(cfg["area_tol"])
+        self.target = (max(float(cfg["target_mult"]), float(cfg["margin_mult"]) * 1.3)
+                       * float(cfg["area_tol"]) * float(cfg["safety"]))
+        self.moved = []
+
+    def a2_of(self, fi, arr):
+        q = arr[[int(t) for t in self.FT[fi]]]
+        return float((q[1, 0] - q[0, 0]) * (q[2, 1] - q[0, 1])
+                     - (q[1, 1] - q[0, 1]) * (q[2, 0] - q[0, 0]))
+
+    @staticmethod
+    def _defects(r):
+        return int(r['degenerate_triangles'] + r['flipped_faces'] + r['canonical_flipped_faces']
+                   + r['canonical_mixed_sign_faces'])
+
+    def _audit(self):
+        cfg = self.cfg
+        return inj.audit_faces(self.V, self.VT2, self.F, self.FT, self.faces,
+                               area_tol=cfg["area_tol"], include_pairs=cfg["include_pairs"])
+
+    def _accepted(self, r, r0):
+        return exact_legal(r) or (self._defects(r) < self._defects(r0) and r['overlap_pairs'] == 0)
+
+    def _move_record(self, fi, t_k, before, area2_after):
+        old, cur = before
+        return dict(face=int(fi), vertex=int(t_k),
+                    displacement=float(np.linalg.norm(self.VT2[t_k] - old)),
+                    area2_before=float(cur), area2_after=float(area2_after))
+
+    def _try_vertex(self, fi, k, cur, r0):
+        ft = [int(t) for t in self.FT[fi]]
+        t_k = ft[k]
+        i1, i2 = ft[(k + 1) % 3], ft[(k + 2) % 3]
+        p1, p2 = self.VT2[i1], self.VT2[i2]
+        e = p2 - p1
+        L = float(np.linalg.norm(e))
+        if L <= 0.0:
+            return None
+        h_now = abs(cur) / L
+        need = self.target / L - h_now
+        if need <= 0.0:
+            return None
+        n = np.array([-e[1], e[0]], float) / L
+        sign = 1.0 if cur >= 0.0 else -1.0
+        if float(np.dot(self.VT2[t_k] - 0.5 * (p1 + p2), n)) * sign < 0.0:
+            sign = -sign
+        old = self.VT2[t_k].copy()
+        self.VT2[t_k] = old + n * sign * need
+        new_a2 = self.a2_of(fi, self.VT2)
+        ok = abs(new_a2) > self.thresh
+        if ok:
+            r = self._audit()
+            # 多缺陷 chart：单步修好一个面仍不整体合法，只要缺陷数严格下降且没引入重叠就接受，
+            # 否则这些 chart 会“每步都被整体审计挡回、一步也走不动”。
+            ok = self._accepted(r, r0)
+        if ok:
+            return self._move_record(fi, t_k, (old, cur), new_a2)
+        self.VT2[t_k] = old
+        # 解析方向被邻面挡住时，绕该顶点做有限方向搜索（确定性 8 方向 × 3 半径）
+        for ang in range(int(self.cfg["search_dirs"])):
+            th = 2.0 * math.pi * ang / float(self.cfg["search_dirs"])
+            for mult in (1.5, 3.0, 6.0):
+                d = np.array([math.cos(th), math.sin(th)], float)
+                self.VT2[t_k] = old + d * (need * mult)
+                cand = self.a2_of(fi, self.VT2)
+                if abs(cand) <= self.thresh:
+                    continue
+                r2 = self._audit()
+                if self._accepted(r2, r0):
+                    rec = self._move_record(fi, t_k, (old, cur), cand)
+                    rec['mode'] = 'direction_search'
+                    return rec
+                self.VT2[t_k] = old
+        return None
+
+    def _run_round(self):
+        todo = [fi for fi in self.faces if abs(self.a2_of(fi, self.VT2)) <= self.thresh]
+        if not todo:
+            return False, False
+        progress = False
+        for fi in todo:
+            r0 = self._audit()
+            cur = self.a2_of(fi, self.VT2)
+            ft = [int(t) for t in self.FT[fi]]
+            usage = {t: sum(1 for f2 in self.faces for tt in self.FT[f2] if int(tt) == t) for t in ft}
+            for k in sorted(range(3), key=lambda i: (usage[ft[i]], ft[i])):
+                rec = self._try_vertex(fi, k, cur, r0)
+                if rec is not None:
+                    self.moved.append(rec)
+                    progress = True
+                    break
+        return True, progress
+
+    def run(self):
+        rounds = 0
+        for _ in range(max(1, int(self.cfg["max_rounds"]))):
+            rounds += 1
+            had_todo, progress = self._run_round()
+            if not had_todo or not progress:
+                break
+        audit = self._audit()
+        unfixed = sorted(set(int(t['face']) for t in inj.triangle_faces(self.VT2, self.F, self.FT, self.faces)
+                             if abs(t['area2']) <= self.thresh))
+        return self.VT2, dict(moved=self.moved, unfixed=unfixed,
+                              max_displacement=float(max([m['displacement'] for m in self.moved], default=0.0)),
+                              rounds=rounds, audit=audit, legal=bool(exact_legal(audit)),
+                              margin_mult=float(self.cfg["margin_mult"]), threshold=float(self.thresh))
+
+
+def nudge_degenerate_faces(V, VT, F, FT, faces, *legacy, **options):
     """把 chart 内贴着/低于绝对退化阈值的微三角“外推”回合法，不重排、不重建面。
 
     做法：对每个 |area2| <= area_tol 的三角，挑该 chart 内被引用最少的 UV 顶点当自由顶点，
@@ -167,104 +300,18 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
 
     report: dict(moved=[dict(face, vertex, displacement, area2_before, area2_after)],
                  unfixed=[face...], max_displacement, rounds, audit)
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    V = None if V is None else np.asarray(V, float)
-    VT2 = np.array(VT, float, copy=True)
-    faces = [int(fi) for fi in faces]
-    for fi in faces:
-        if len(FT[fi]) != 3:
-            raise ValueError("nudge_degenerate_faces 只接受三角面（面 %d 有 %d 个角点）；多边形面先按三角扇拆分"
-                             % (fi, len(FT[fi])))
-
-    def a2_of(fi, arr):
-        q = arr[[int(t) for t in FT[fi]]]
-        return float((q[1, 0] - q[0, 0]) * (q[2, 1] - q[0, 1]) - (q[1, 1] - q[0, 1]) * (q[2, 0] - q[0, 0]))
-
-    def _defects(r):
-        return int(r['degenerate_triangles'] + r['flipped_faces'] + r['canonical_flipped_faces']
-                   + r['canonical_mixed_sign_faces'])
-
-    thresh = float(margin_mult) * float(area_tol)
-    target = max(float(target_mult), float(margin_mult) * 1.3) * float(area_tol) * float(safety)
-    moved = []
-    rounds = 0
-    for _ in range(max(1, int(max_rounds))):
-        rounds += 1
-        todo = [fi for fi in faces if abs(a2_of(fi, VT2)) <= thresh]
-        if not todo:
-            break
-        progress = False
-        for fi in todo:
-            r0 = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol, include_pairs=include_pairs)
-            ft = [int(t) for t in FT[fi]]
-            cur = a2_of(fi, VT2)
-            usage = {t: sum(1 for f2 in faces for tt in FT[f2] if int(tt) == t) for t in ft}
-            for k in sorted(range(3), key=lambda i: (usage[ft[i]], ft[i])):
-                t_k = ft[k]
-                i1, i2 = ft[(k + 1) % 3], ft[(k + 2) % 3]
-                p1, p2 = VT2[i1], VT2[i2]
-                e = p2 - p1
-                L = float(np.linalg.norm(e))
-                if L <= 0.0:
-                    continue
-                h_now = abs(cur) / L
-                need = target / L - h_now
-                if need <= 0.0:
-                    continue
-                n = np.array([-e[1], e[0]], float) / L
-                sign = 1.0 if cur >= 0.0 else -1.0
-                if float(np.dot(VT2[t_k] - 0.5 * (p1 + p2), n)) * sign < 0.0:
-                    sign = -sign
-                old = VT2[t_k].copy()
-                VT2[t_k] = old + n * sign * need
-                new_a2 = a2_of(fi, VT2)
-                ok = abs(new_a2) > thresh
-                if ok:
-                    r = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
-                                        include_pairs=include_pairs)
-                    # 多缺陷 chart：单步修好一个面仍不整体合法，只要缺陷数严格下降且没引入重叠就接受，
-                    # 否则这些 chart 会“每步都被整体审计挡回、一步也走不动”。
-                    ok = exact_legal(r) or (_defects(r) < _defects(r0) and r['overlap_pairs'] == 0)
-                if ok:
-                    moved.append(dict(face=int(fi), vertex=int(t_k),
-                                      displacement=float(np.linalg.norm(VT2[t_k] - old)),
-                                      area2_before=float(cur), area2_after=float(new_a2)))
-                    progress = True
-                    break
-                VT2[t_k] = old
-                # 解析方向被邻面挡住时，绕该顶点做有限方向搜索（确定性 8 方向 × 3 半径）
-                for ang in range(int(search_dirs)):
-                    th = 2.0 * math.pi * ang / float(search_dirs)
-                    for mult in (1.5, 3.0, 6.0):
-                        d = np.array([math.cos(th), math.sin(th)], float)
-                        VT2[t_k] = old + d * (need * mult)
-                        cand = a2_of(fi, VT2)
-                        if abs(cand) <= thresh:
-                            continue
-                        r2 = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
-                                             include_pairs=include_pairs)
-                        if exact_legal(r2) or (_defects(r2) < _defects(r0) and r2['overlap_pairs'] == 0):
-                            moved.append(dict(face=int(fi), vertex=int(t_k),
-                                              displacement=float(np.linalg.norm(VT2[t_k] - old)),
-                                              area2_before=float(cur), area2_after=float(cand),
-                                              mode='direction_search'))
-                            ok = True
-                            break
-                        VT2[t_k] = old
-                    if ok:
-                        break
-                if ok:
-                    progress = True
-                    break
-        if not progress:
-            break
-    audit = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol, include_pairs=include_pairs)
-    unfixed = sorted(set(int(t['face']) for t in inj.triangle_faces(VT2, F, FT, faces)
-                         if abs(t['area2']) <= thresh))
-    return VT2, dict(moved=moved, unfixed=unfixed,
-                     max_displacement=float(max([m['displacement'] for m in moved], default=0.0)),
-                     rounds=rounds, audit=audit, legal=bool(exact_legal(audit)),
-                     margin_mult=float(margin_mult), threshold=float(thresh))
+    params = options.pop("params", None)
+    cfg = normalize_nudge_degenerate_params(params, **options)
+    if len(legacy) > len(_NUDGE_LEGACY_KEYS):
+        raise TypeError('nudge_degenerate_faces() takes at most %d positional config arguments' % len(_NUDGE_LEGACY_KEYS))
+    for key in _NUDGE_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("nudge_degenerate_faces() got multiple values for argument '%s'" % key)
+    for key, value in zip(_NUDGE_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    return _NudgeState((V, VT, F, FT, faces), cfg).run()
 
 
 def partition_chart_spatial(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12,
@@ -347,8 +394,165 @@ def align_vertices_by_vt(V, VT, F, FT):
             np.array(F2, dtype=object), np.array(FT2, dtype=object))
 
 
-def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                          greedy_max_faces=256, verbose=False, return_lineage=False):
+_REPAIR_ILLEGAL_DEFAULTS = {
+    "zero_tol": 1e-12, "area_tol": 1e-12, "eps": 1e-12,
+    "greedy_max_faces": 256, "verbose": False, "return_lineage": False,
+}
+_REPAIR_ILLEGAL_LEGACY_KEYS = (
+    "zero_tol", "area_tol", "eps", "greedy_max_faces", "verbose", "return_lineage",
+)
+normalize_repair_illegal_params = _uv_params.make_param_normalizer(
+    _REPAIR_ILLEGAL_DEFAULTS, "repair_illegal_charts")
+
+
+class _RepairIllegalState:
+    def __init__(self, mesh, cfg):
+        V, VT, F, FT = mesh
+        self.t0 = time.time()
+        self.cfg = cfg
+        self.V = V
+        self.F = np.asarray(F, dtype=object)
+        if any(len(row) != 3 for row in self.F):
+            raise ValueError('repair_illegal_charts requires triangulated faces')
+        self.VT = np.asarray(VT, float)
+        self.FTl = [[int(x) for x in row] for row in FT]
+        self.nf = len(self.F)
+        sum_uv = 0.0; sum_3d = 0.0
+        for fi in range(self.nf):
+            f = [int(x) for x in self.F[fi]]
+            a3 = 0.5 * float(np.linalg.norm(np.cross(self.V[f[1]] - self.V[f[0]], self.V[f[2]] - self.V[f[0]])))
+            t = self.FTl[fi]
+            au = abs(0.5 * float(inj._tri_area2(self.VT[t])))
+            sum_uv += au; sum_3d += a3
+        self.global_scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
+        self.fixed_single = 0
+        self.groups = inj.chart_groups_from_corners(self.F, self.FTl, list(range(self.nf)))
+        self.charts = []  # dict(faces=[...], fixed={fi: new_uv})
+        self.split_info = []
+        self.n_bad_in = 0; self.bad_faces_in = 0; self.max_parent = 0
+        self.split_nodes = 0; self.split_audits = 0; self.max_depth = 0
+        self.greedy_parents = 0; self.spatial_parents = 0
+
+    def _audit(self, faces):
+        cfg = self.cfg
+        return inj.audit_faces(self.V, self.VT, self.F, self.FTl, faces,
+                               zero_tol=cfg["zero_tol"], area_tol=cfg["area_tol"],
+                               eps=cfg["eps"], include_pairs=False)
+
+    def _single_fixed(self, fi):
+        fi = int(fi)
+        self.fixed_single += 1
+        uv = self.VT[[int(t) for t in self.FTl[fi]]]
+        vv = [int(x) for x in self.F[fi]]
+        a3 = 0.5 * float(np.linalg.norm(np.cross(self.V[vv[1]] - self.V[vv[0]], self.V[vv[2]] - self.V[vv[0]])))
+        return dict(faces=[fi], fixed={fi: make_positive_face_uv(
+            uv, target_area=max(1e-10, a3 * self.global_scale2), area_tol=self.cfg["area_tol"])})
+
+    def _split_bad_chart(self, faces):
+        cfg = self.cfg
+        if len(faces) <= 1:
+            return [list(faces)]
+        if len(faces) <= int(cfg["greedy_max_faces"]):
+            pieces = partition_chart_legal(self.V, self.VT, self.F, self.FTl, faces,
+                                           zero_tol=cfg["zero_tol"], area_tol=cfg["area_tol"],
+                                           eps=cfg["eps"])
+            self.greedy_parents += 1
+            return pieces
+        pieces, st = partition_chart_spatial(self.V, self.VT, self.F, self.FTl, faces,
+                                             zero_tol=cfg["zero_tol"], area_tol=cfg["area_tol"],
+                                             eps=cfg["eps"])
+        self.spatial_parents += 1
+        self.split_nodes += st['nodes']; self.split_audits += st['audits']
+        self.max_depth = max(self.max_depth, st['max_depth'])
+        return pieces
+
+    def _register_piece(self, pc):
+        rr = self._audit(pc)
+        if exact_legal(rr):
+            self.charts.append(dict(faces=list(pc), fixed={}))
+            return 1
+        if len(pc) == 1:
+            self.charts.append(self._single_fixed(pc[0]))
+            return 1
+        nsub = 0
+        for fi in pc:
+            rf = self._audit([int(fi)])
+            if exact_legal(rf):
+                self.charts.append(dict(faces=[int(fi)], fixed={}))
+            else:
+                self.charts.append(self._single_fixed(fi))
+            nsub += 1
+        return nsub
+
+    def _process_charts(self):
+        for gi, faces in enumerate(self.groups):
+            r = self._audit(faces)
+            if exact_legal(r):
+                self.charts.append(dict(faces=list(faces), fixed={}, parent=gi))
+                continue
+            self.n_bad_in += 1; self.bad_faces_in += len(faces); self.max_parent = max(self.max_parent, len(faces))
+            start_idx = len(self.charts)
+            pieces = self._split_bad_chart(faces)
+            nsub = 0
+            for pc in pieces:
+                nsub += self._register_piece(pc)
+            for ch in self.charts[start_idx:]:
+                ch['parent'] = gi
+            self.split_info.append(dict(parent=gi, nfaces=len(faces), nsub=nsub))
+
+    def _rebuild_vt(self):
+        VTnew = [np.asarray(x, float).copy() for x in self.VT]
+        FTnew = [[int(x) for x in row] for row in self.FTl]
+        for ch in self.charts:
+            mp = {}
+            for fi in ch['faces']:
+                row = []
+                fixed_uv = ch['fixed'].get(int(fi))
+                for k, t in enumerate(self.FTl[int(fi)]):
+                    old = int(t)
+                    key = ('fixed', int(fi), k) if fixed_uv is not None else old
+                    if key not in mp:
+                        mp[key] = len(VTnew)
+                        if fixed_uv is not None:
+                            VTnew.append(np.asarray(fixed_uv[k], float))
+                        else:
+                            VTnew.append(self.VT[old].copy())
+                    row.append(mp[key])
+                FTnew[int(fi)] = row
+        return np.asarray(VTnew, float), np.array(FTnew, dtype=object)
+
+    def run(self):
+        cfg = self.cfg
+        self._process_charts()
+        face_parent = [-1] * self.nf
+        if cfg["return_lineage"]:
+            for ch in self.charts:
+                for fi in ch['faces']:
+                    face_parent[int(fi)] = int(ch['parent'])
+        VTn, FTn = self._rebuild_vt()
+        groups2 = inj.chart_groups_from_corners(self.F, FTn, list(range(self.nf)))
+        bad = 0
+        for faces in groups2:
+            rr = inj.audit_faces(self.V, VTn, self.F, FTn, faces, zero_tol=cfg["zero_tol"],
+                                 area_tol=cfg["area_tol"], eps=cfg["eps"], include_pairs=False)
+            if not exact_legal(rr):
+                bad += 1
+        stats = dict(charts_in=len(self.groups), bad_in=self.n_bad_in, bad_faces_in=self.bad_faces_in,
+                     max_bad_parent_faces=self.max_parent, charts_out=len(self.charts),
+                     actual_charts=len(groups2), bad_out=bad, subcharts=sum(x['nsub'] for x in self.split_info),
+                     split_nodes=self.split_nodes, split_audits=self.split_audits, max_depth=self.max_depth,
+                     greedy_parents=self.greedy_parents, spatial_parents=self.spatial_parents,
+                     greedy_max_faces=int(cfg["greedy_max_faces"]),
+                     fixed_single_faces=self.fixed_single, elapsed_s=round(time.time() - self.t0, 2),
+                     split=self.split_info)
+        if cfg["verbose"]:
+            print('repair_illegal_charts:', {k: v for k, v in stats.items() if k != 'split'}, flush=True)
+        if cfg["return_lineage"]:
+            return VTn, FTn, stats, face_parent
+        return VTn, FTn, stats
+
+
+def repair_illegal_charts(V, VT, F, FT, *legacy, **options):
     """整图预修复：把所有非法 chart 变成精确合法 chart，返回 (VTn, FTn, stats)。
 
     - 合法 chart 原样保留（UV 坐标/形状不变）；
@@ -358,126 +562,20 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     - 每个最终 chart 分配独立 VT id，使下游 seam-split/xatlas 识别为独立岛。
     输入 F 需为三角面；3D 几何 V/F 不变，仅 FT/VT 变化。
     return_lineage=True 时额外返回 face_parent 列表（每个输入面所属的原始输入 chart 序号），供后续同父 chart 合并。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    t0 = time.time()
-    F = np.asarray(F, dtype=object)
-    if any(len(row) != 3 for row in F):
-        raise ValueError('repair_illegal_charts requires triangulated faces')
-    VT = np.asarray(VT, float)
-    FTl = [[int(x) for x in row] for row in FT]
-    nf = len(F)
-    sum_uv = 0.0; sum_3d = 0.0
-    for fi in range(nf):
-        f = [int(x) for x in F[fi]]
-        a3 = 0.5 * float(np.linalg.norm(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])))
-        t = FTl[fi]
-        au = abs(0.5 * float(inj._tri_area2(VT[t])))
-        sum_uv += au; sum_3d += a3
-    global_scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
-    fixed_single = 0
-    groups = inj.chart_groups_from_corners(F, FTl, list(range(nf)))
-    charts = []  # dict(faces=[...], fixed={fi: new_uv})
-    split_info = []
-    n_bad_in = 0; bad_faces_in = 0; max_parent = 0
-    split_nodes = 0; split_audits = 0; max_depth = 0
-    greedy_parents = 0; spatial_parents = 0
-
-    def single_fixed(fi):
-        nonlocal fixed_single
-        fi = int(fi)
-        fixed_single += 1
-        uv = VT[[int(t) for t in FTl[fi]]]
-        vv = [int(x) for x in F[fi]]
-        a3 = 0.5 * float(np.linalg.norm(np.cross(V[vv[1]] - V[vv[0]], V[vv[2]] - V[vv[0]])))
-        return dict(faces=[fi], fixed={fi: make_positive_face_uv(
-            uv, target_area=max(1e-10, a3 * global_scale2), area_tol=area_tol)})
-
-    for gi, faces in enumerate(groups):
-        r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
-                            eps=eps, include_pairs=False)
-        if exact_legal(r):
-            charts.append(dict(faces=list(faces), fixed={}, parent=gi))
-            continue
-        n_bad_in += 1; bad_faces_in += len(faces); max_parent = max(max_parent, len(faces))
-        start_idx = len(charts)
-        if len(faces) <= 1:
-            pieces = [list(faces)]
-        elif len(faces) <= int(greedy_max_faces):
-            pieces = partition_chart_legal(V, VT, F, FTl, faces, zero_tol=zero_tol,
-                                           area_tol=area_tol, eps=eps)
-            greedy_parents += 1
-        else:
-            pieces, st = partition_chart_spatial(V, VT, F, FTl, faces, zero_tol=zero_tol,
-                                                 area_tol=area_tol, eps=eps)
-            spatial_parents += 1
-            split_nodes += st['nodes']; split_audits += st['audits']
-            max_depth = max(max_depth, st['max_depth'])
-        nsub = 0
-        for pc in pieces:
-            rr = inj.audit_faces(V, VT, F, FTl, pc, zero_tol=zero_tol, area_tol=area_tol,
-                                 eps=eps, include_pairs=False)
-            if exact_legal(rr):
-                charts.append(dict(faces=list(pc), fixed={})); nsub += 1
-            elif len(pc) == 1:
-                charts.append(single_fixed(pc[0])); nsub += 1
-            else:
-                for fi in pc:
-                    rf = inj.audit_faces(V, VT, F, FTl, [int(fi)], zero_tol=zero_tol,
-                                         area_tol=area_tol, eps=eps, include_pairs=False)
-                    if exact_legal(rf):
-                        charts.append(dict(faces=[int(fi)], fixed={}))
-                    else:
-                        charts.append(single_fixed(fi))
-                    nsub += 1
-        for ch in charts[start_idx:]:
-            ch['parent'] = gi
-        split_info.append(dict(parent=gi, nfaces=len(faces), nsub=nsub))
-
-    face_parent = [-1] * nf
-    if return_lineage:
-        for ch in charts:
-            for fi in ch['faces']:
-                face_parent[int(fi)] = int(ch['parent'])
-    VTnew = [np.asarray(x, float).copy() for x in VT]
-    FTnew = [[int(x) for x in row] for row in FTl]
-    for ch in charts:
-        mp = {}
-        for fi in ch['faces']:
-            row = []
-            fixed_uv = ch['fixed'].get(int(fi))
-            for k, t in enumerate(FTl[int(fi)]):
-                old = int(t)
-                key = ('fixed', int(fi), k) if fixed_uv is not None else old
-                if key not in mp:
-                    mp[key] = len(VTnew)
-                    if fixed_uv is not None:
-                        VTnew.append(np.asarray(fixed_uv[k], float))
-                    else:
-                        VTnew.append(VT[old].copy())
-                row.append(mp[key])
-            FTnew[int(fi)] = row
-    VTn = np.asarray(VTnew, float)
-    FTn = np.array(FTnew, dtype=object)
-    groups2 = inj.chart_groups_from_corners(F, FTn, list(range(nf)))
-    bad = 0
-    for faces in groups2:
-        rr = inj.audit_faces(V, VTn, F, FTn, faces, zero_tol=zero_tol, area_tol=area_tol,
-                             eps=eps, include_pairs=False)
-        if not exact_legal(rr):
-            bad += 1
-    stats = dict(charts_in=len(groups), bad_in=n_bad_in, bad_faces_in=bad_faces_in,
-                 max_bad_parent_faces=max_parent, charts_out=len(charts),
-                 actual_charts=len(groups2), bad_out=bad, subcharts=sum(x['nsub'] for x in split_info),
-                 split_nodes=split_nodes, split_audits=split_audits, max_depth=max_depth,
-                 greedy_parents=greedy_parents, spatial_parents=spatial_parents,
-                 greedy_max_faces=int(greedy_max_faces),
-                 fixed_single_faces=fixed_single, elapsed_s=round(time.time() - t0, 2),
-                 split=split_info)
-    if verbose:
-        print('repair_illegal_charts:', {k: v for k, v in stats.items() if k != 'split'}, flush=True)
-    if return_lineage:
-        return VTn, FTn, stats, face_parent
-    return VTn, FTn, stats
+    params = options.pop("params", None)
+    cfg = normalize_repair_illegal_params(params, **options)
+    if len(legacy) > len(_REPAIR_ILLEGAL_LEGACY_KEYS):
+        raise TypeError('repair_illegal_charts() takes at most %d positional config arguments' % len(_REPAIR_ILLEGAL_LEGACY_KEYS))
+    for key in _REPAIR_ILLEGAL_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("repair_illegal_charts() got multiple values for argument '%s'" % key)
+    for key, value in zip(_REPAIR_ILLEGAL_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    state = _RepairIllegalState((V, VT, F, FT), cfg)
+    result = state.run()
+    return result
 
 
 def split_charts_to_seams(V, VT, F, FT, chart_faces):
