@@ -134,6 +134,121 @@ def t_legal_stack_reuse():
 
 
 # ------------------------------------------- 样本 (e) 非法重叠（非全等正面积交叠）
+def t_unique_coverage_does_not_double_count_legal_stack():
+    a = [(0.1, 0.2), (0.9, 0.2), (0.1, 0.7)]
+    for faces, analytical in (([a], 0.2), ([a, a], 0.4)):
+        V, VT, F, FT = _mesh(faces)
+        if len(faces) == 2:
+            V[3:, 2] = 1
+        baseline = GT.gate_tier(V, VT, F, FT, res=1024)
+        assert 'coverage_diagnostic' not in baseline, baseline
+        assert np.isclose(baseline['raw']['coverage_analytical'], analytical), baseline
+        if len(faces) == 2:
+            assert GT.has_category(baseline, 'legal_reuse'), baseline
+
+        measured = GT.gate_tier(V, VT, F, FT, res=1024, coverage_grid=128)
+        diagnostic = measured.pop('coverage_diagnostic')
+        assert measured == baseline, (measured, baseline)
+        assert 'analytic_bounds' not in diagnostic, diagnostic
+        assert diagnostic['grid'] == 128, diagnostic
+        assert diagnostic['sampling'] == 'cell_center', diagnostic
+        assert diagnostic['clipped_to_unit_square'] is True, diagnostic
+        assert abs(diagnostic['unique_raster'] - 0.2) <= 1 / 128, diagnostic
+        if len(faces) == 1:
+            single_raster = diagnostic['unique_raster']
+        else:
+            assert diagnostic['unique_raster'] == single_raster, diagnostic
+    print('OK unique_coverage_does_not_double_count_legal_stack')
+
+
+def t_unique_coverage_only_reports_on_valid_l0():
+    args = _mesh([[(0.1, 0.1), (0.4, 0.1), (0.1, 0.4)]])
+    args[1][0, 0] = np.nan
+    baseline = GT.gate_tier(*args)
+    opt_in = GT.gate_tier(*args, coverage_grid=128)
+    assert baseline['verdict']['tiers']['L0'] == 'FAIL', baseline
+    assert 'coverage_diagnostic' not in opt_in, opt_in
+    assert opt_in == baseline, (opt_in, baseline)
+    assert GT.gate_tier(*args, coverage_bounds=True) == baseline, baseline
+    print('OK unique_coverage_only_reports_on_valid_l0')
+
+
+def _coverage_rect(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _coverage_analytic_bounds(faces, actual, grid=128):
+    args = _mesh(faces)
+    baseline = GT.gate_tier(*args, res=128)
+    result = GT.gate_tier(*args, res=128, coverage_grid=grid, coverage_bounds=True)
+    diagnostics = result.pop('coverage_diagnostic')
+    assert result == baseline, (result, baseline)
+    bounds = diagnostics['analytic_bounds']
+    low, high = bounds['lower'], bounds['upper']
+    assert 0 <= low <= high <= 1, bounds
+    assert low - 1e-12 <= actual <= high + 1e-12, (actual, bounds)
+
+    rules = result['thresholds']['rules']
+    fail, warn = rules['L2_coverage_fail'], rules['L2_coverage_warn']
+
+    def coverage_tier(value):
+        return 'FAIL' if value < fail else 'WARN' if value < warn else 'PASS'
+
+    expected = coverage_tier(low)
+    if expected != coverage_tier(high):
+        expected = 'UNVERIFIED'
+    assert bounds['coverage_only_tier'] == expected, bounds
+    return diagnostics
+
+
+def t_coverage_bounds_clip_empty_and_partial_canvas():
+    outside = _coverage_rect(1.25, 0.25, 1.75, 0.75)
+    partial = _coverage_rect(-0.25, 0.25, 0.25, 0.75)
+    for faces, actual in (([outside], 0), ([partial], 0.125), ([outside, partial], 0.125)):
+        diag = _coverage_analytic_bounds(faces, actual)
+        assert diag['analytic_bounds']['coverage_only_tier'] == 'FAIL', diag
+        if actual == 0:
+            assert diag['analytic_bounds']['lower'] == diag['analytic_bounds']['upper'] == 0, diag
+    print('OK coverage_bounds_clip_empty_and_partial_canvas')
+
+
+def t_coverage_bounds_can_run_without_raster():
+    face = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)]
+    args = _mesh([face, face])
+    before = GT.gate_tier(*args)
+    after = GT.gate_tier(*args, coverage_bounds=True)
+    diagnostics = after.pop('coverage_diagnostic')
+    assert after == before, (after, before)
+    assert 'unique_raster' not in diagnostics, diagnostics
+    bounds = diagnostics['analytic_bounds']
+    assert bounds['lower'] == bounds['upper'] == 0.125, bounds
+    assert bounds['coverage_only_tier'] == 'FAIL', bounds
+    print('OK coverage_bounds_can_run_without_raster')
+
+
+def t_coverage_bounds_enclose_area_missed_by_thin_comb_grid():
+    # Every strip starts just right of a grid line and ends before its grid center.
+    faces = [_coverage_rect(j / 128 + 0.0002, 0.1, j / 128 + 0.0012, 0.9)
+             for j in (8, 16, 24, 32)]
+    diag = _coverage_analytic_bounds(faces, 4 * 0.001 * 0.8)
+    assert diag['unique_raster'] == 0, diag
+    assert diag['analytic_bounds']['lower'] > 0, diag
+    assert diag['analytic_bounds']['coverage_only_tier'] == 'FAIL', diag
+    print('OK coverage_bounds_enclose_area_missed_by_thin_comb_grid')
+
+
+def t_coverage_bounds_distinguish_exact_truth_from_verdict_evidence():
+    first = _coverage_rect(0.0, 0.0, 0.7, 0.52)
+    second = _coverage_rect(0.3, 0.0, 1.0, 0.52)
+    diag = _coverage_analytic_bounds([first, second], 0.52)
+    # Any conservative lower bound that has not crossed 0.50 does not
+    # certify a coverage-only PASS, even when the exact fixture truth is PASS.
+    bounds = diag['analytic_bounds']
+    assert bounds['coverage_only_tier'] in ('UNVERIFIED', 'PASS'), diag
+    assert (bounds['coverage_only_tier'] == 'PASS') == (bounds['lower'] >= 0.5), diag
+    print('OK coverage_bounds_distinguish_exact_truth_from_verdict_evidence')
+
+
 def t_equal_area_and_centroid_are_not_proof_of_stacked_reuse():
     # A and B have the same centroid and area; B is A rotated 180°.
     # The central intersection is 0.12 / 0.18 = 2/3 of either triangle.
@@ -215,6 +330,58 @@ def t_l0_illegal_index():
     print('OK l0_illegal_index')
 
 
+def _assert_bad_face_data(F, FT):
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    VT = np.array([[0.1, 0.1], [0.4, 0.1], [0.4, 0.4], [0.1, 0.4]], float)
+    r = GT.gate_tier(V, VT, F, FT, res=128)
+    assert r['schema'] == 'uv_gate_tier/v1', r
+    assert r['verdict']['tiers']['L0'] == 'FAIL', r
+    assert r['verdict']['overall'] == 'FAIL', r
+    assert r['verdict']['not_evaluated_tiers'] == ['L1', 'L2', 'L3'], r
+    assert r['verdict']['reasons'] and any(d['severity'] == 'hard' for d in r['defects']), r
+    return r
+
+
+def t_l0_missing_ft_row():
+    _assert_bad_face_data([[0, 1, 2], [0, 2, 3]], [[0, 1, 2]])
+
+
+def t_l0_excess_ft_row():
+    _assert_bad_face_data([[0, 1, 2]], [[0, 1, 2], [0, 2, 3]])
+
+
+def t_l0_short_ft_face():
+    _assert_bad_face_data([[0, 1, 2, 3]], [[0, 1, 2]])
+
+
+def t_l0_long_ft_face():
+    _assert_bad_face_data([[0, 1, 2]], [[0, 1, 2, 3]])
+
+
+def t_l0_negative_f_index():
+    _assert_bad_face_data([[0, 1, -1]], [[0, 1, 2]])
+
+
+def t_l0_out_of_range_f_index():
+    _assert_bad_face_data([[0, 1, 4]], [[0, 1, 2]])
+
+
+def t_l0_fractional_f_index():
+    _assert_bad_face_data([[0, 1, 2.5]], [[0, 1, 2]])
+
+
+def t_l0_malformed_uv_and_missing_geometry_are_distinct():
+    V, VT, F, FT = _mesh([[(0.1, 0.1), (0.7, 0.1), (0.1, 0.7)]])
+    invalid = GT.gate_tier(V, VT[:, 0], F, FT, res=128)
+    assert invalid['verdict']['tiers']['L0'] == 'FAIL', invalid
+    assert invalid['verdict']['not_evaluated_tiers'] == ['L1', 'L2', 'L3'], invalid
+    uv_only = GT.gate_tier(None, VT, F, FT, res=128)
+    assert uv_only['verdict']['tiers']['L0'] == 'PASS', uv_only
+    assert uv_only['raw']['coverage_analytical'] > 0, uv_only
+    assert uv_only['raw']['density_p5_ratio'] is None, uv_only
+    assert 'not_evaluated_tiers' not in uv_only['verdict'], uv_only
+
+
 # ------------------------------------------------- 样本 (g) 退化零面积面
 def t_degenerate_zero_area():
     # 三点共线 → UV 零面积退化面
@@ -243,12 +410,51 @@ def t_return_contract():
     assert r['verdict']['tiers']['L3'] == 'READONLY'
     print('OK return_contract')
 
+def t_certificate_opt_in_preserves_formal_gate():
+    tri = [(0., 0.), (1., 0.), (0., 1.)]
+    mesh = _mesh([tri])
+    original = GT.gate_tier(*mesh, coverage_bounds=True)
+    combined = GT.gate_tier(*mesh, coverage_bounds=True, coverage_grid=64)
+    bounds = combined.pop("coverage_diagnostic")["analytic_bounds"]
+    assert 0. < bounds["certified_cell_lower"] < .5
+    original_bounds = original.pop("coverage_diagnostic")["analytic_bounds"]
+    assert "certified_cell_lower" not in original_bounds
+    assert combined == original and bounds["coverage_only_tier"] == "PASS"
+    fewer = GT.gate_tier(*mesh, coverage_bounds=True, coverage_grid=63)
+    assert "certified_cell_lower" not in fewer["coverage_diagnostic"]["analytic_bounds"]
+
+
+def t_identical_coverage_is_not_proof_of_reuse():
+    uv = [(.1, .2), (.9, .2), (.5, .65)] * 2
+    f = [[0, 1, 2], [3, 4, 5]]
+    vertices = np.array([(0., 0., 0.), (1., 0., 0.), (0., 1., 0.),
+                         (0., 0., 1.), (1., 0., 1.), (0., 1., 1.)])
+    legal = GT.gate_tier(vertices, uv, f, f, coverage_grid=128, coverage_bounds=True)
+    vertices[5, 1] = 2.
+    mismatch = GT.gate_tier(vertices, uv, f, f, coverage_grid=128, coverage_bounds=True)
+    assert legal["coverage_diagnostic"] == mismatch["coverage_diagnostic"]
+    assert GT.has_category(legal, "legal_reuse") and legal["verdict"]["tiers"]["L1"] == "WARN"
+    assert GT.has_category(mismatch, "unexpected_overlap")
+    assert mismatch["verdict"]["tiers"]["L1"] == "FAIL"
+
+
 
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
+         t_unique_coverage_does_not_double_count_legal_stack,
+         t_unique_coverage_only_reports_on_valid_l0,
+         t_certificate_opt_in_preserves_formal_gate,
+         t_identical_coverage_is_not_proof_of_reuse,
+         t_coverage_bounds_clip_empty_and_partial_canvas,
+         t_coverage_bounds_can_run_without_raster,
+         t_coverage_bounds_enclose_area_missed_by_thin_comb_grid,
+         t_coverage_bounds_distinguish_exact_truth_from_verdict_evidence,
          t_equal_area_and_centroid_are_not_proof_of_stacked_reuse,
          t_nearly_coincident_stack_remains_a_reuse_candidate,
          t_unexpected_overlap, t_l0_nonfinite_uv, t_l0_missing_corner,
-         t_l0_illegal_index, t_degenerate_zero_area, t_return_contract]
+         t_l0_illegal_index, t_l0_missing_ft_row, t_l0_excess_ft_row,
+         t_l0_short_ft_face, t_l0_long_ft_face, t_l0_negative_f_index,
+         t_l0_out_of_range_f_index, t_l0_fractional_f_index,
+         t_l0_malformed_uv_and_missing_geometry_are_distinct, t_degenerate_zero_area, t_return_contract]
 
 if __name__ == '__main__':
     for c in CASES:

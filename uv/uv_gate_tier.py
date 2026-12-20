@@ -12,7 +12,7 @@
   L1 映射合法性（硬闸门）：local_fold 局部翻折、degenerate 零面积、unexpected_overlap
       非预期正面积重叠；whole_island_mirror 整岛镜像与 legal_reuse 合法堆叠单列归类，
       不作为硬非法（映射本身可采样/可烘焙，纹理朝向或复用关系需下游知悉）。
-  L2 生产可用性（分级 PASS/WARN/FAIL）：畸变 p95/p99、解析有效覆盖率、纹素密度 p5、
+  L2 生产可用性（分级 PASS/WARN/FAIL）：畸变 p95/p99、逐面 UV 面积和（旧覆盖口径）、纹素密度 p5、
       缺陷面积占比、越界画布。
   L3 编辑友好性（只读数，不设闸）：岛数、微岛率、缝长、部位完整性；200 岛保留为
       高质量目标（与旧 uv_verdict 闸门口径一致），不在本层判死。
@@ -26,8 +26,14 @@
     "thresholds": {实际取用的阈值与来源}
   }
 
+可选 coverage_diagnostic：画布去重格心占用估计与解析上下界，不参与判词。
+上下界针对裁剪至画布内的扇形三角并集，不证明拓扑合法。
+旧 raw.coverage_analytical 仍表示逐面 UV 面积之和，包含重叠层及画布外面积。
+
+L0 失败时 verdict.not_evaluated_tiers 列明未执行的层；对应 tiers 值仅为兼容占位。
+
 用法：
-  python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--json out.json]
+  python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--coverage-grid 512] [--coverage-bounds] [--json out.json]
   退出码：0 PASS / 1 FAIL / 2 WARN。函数入口 gate_tier(V, VT, F, FT)。
 """
 import os as _os
@@ -48,6 +54,7 @@ from uv import uv_semantic_core as CORE  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 SCHEMA = "uv_gate_tier/v1"
+MAX_COVERAGE_GRID = 2048
 
 # 缺陷类别登记（与 defects[].category 一一对应；severity: hard=阻断 / warn=提示 / info=读数）
 CATEGORIES = {
@@ -101,51 +108,77 @@ def _uv_bbox(VT, face_ids, F, FT):
 
 
 # ------------------------------------------------------------------ L0 数据合法性
+def _coords(values, width):
+    if values is None:
+        return None
+    try:
+        arr = np.asarray(values, float)
+    except (TypeError, ValueError, OverflowError):
+        return np.empty((0, 0), float)
+    return arr.reshape(0, width) if arr.shape == (0,) else arr
+
+
 def _l0_checks(V, VT, F, FT):
     defects = []
-    n_faces = len(F) if F is not None else 0
-    if VT is None or len(VT) == 0:
+    n_faces = len(F) if F.ndim else 0
+    raw = {"faces": n_faces, "zero_uv": VT is None or VT.shape == (0, 2)}
+
+    def invalid_shape(reason):
+        defects.append(_defect("invalid_face", [], [], None, None, {"reason": reason}))
+
+    if F.ndim not in (1, 2):
+        invalid_shape("F 必须是逐面角点索引列表")
+    if raw["zero_uv"]:
         defects.append(_defect("zero_uv", list(range(n_faces)), [], None, 1.0,
                                {"reason": "VT 为空：该件没有 UV（零 UV 白模），无法采样"}))
-        return defects, {"faces": n_faces, "zero_uv": True}
+        return defects, raw
+    if VT.ndim != 2 or VT.shape[1] != 2:
+        invalid_shape("VT 必须是 N×2 数值坐标")
+    if V is not None and (V.ndim != 2 or V.shape[1] != 3):
+        invalid_shape("V 必须是 N×3 数值坐标，或省略")
+    if FT.ndim not in (1, 2) or len(FT) != n_faces:
+        invalid_shape("F 和 FT 的面数必须一致")
+    if defects:
+        return defects, raw
 
-    vt = np.asarray(VT, float)
-    if not np.isfinite(vt).all():
-        bad = np.unique(np.where(~np.isfinite(vt))[0])
+    if not np.isfinite(VT).all():
+        bad = np.unique(np.where(~np.isfinite(VT))[0])
         defects.append(_defect("nonfinite_uv", [], [], None, None,
                                {"vt_ids": [int(x) for x in bad],
                                 "reason": "UV 坐标含 NaN/Inf"}))
-    if V is not None and len(V):
-        vv = np.asarray(V, float)
-        if not np.isfinite(vv).all():
-            defects.append(_defect("nonfinite_vertex", [], [], None, None,
-                                   {"reason": "3D 顶点含 NaN/Inf"}))
+    if V is not None and not np.isfinite(V).all():
+        defects.append(_defect("nonfinite_vertex", [], [], None, None,
+                               {"reason": "3D 顶点含 NaN/Inf"}))
 
     missing, illegal, invalid = [], [], []
-    nvt = len(vt)
-    for fi in range(n_faces):
-        ft = FT[fi]
-        ft = [None if x is None else int(x) for x in ft]
-        if len(ft) < 3:
+    index_types = (int, np.integer)
+    for fi, (f, ft) in enumerate(zip(F, FT)):
+        if (not isinstance(f, (list, tuple, np.ndarray))
+                or not isinstance(ft, (list, tuple, np.ndarray))
+                or (isinstance(f, np.ndarray) and not f.ndim)
+                or (isinstance(ft, np.ndarray) and not ft.ndim)
+                or len(f) < 3 or len(f) != len(ft)):
             invalid.append(fi)
             continue
-        for ti in ft:
-            if ti is None or ti < 0:
-                missing.append(fi)
-                break
-            if ti >= nvt:
-                illegal.append(fi)
-                break
+        if any(not isinstance(x, index_types) or isinstance(x, bool)
+               or x < 0 or (V is not None and x >= len(V)) for x in f):
+            illegal.append(fi)
+            continue
+        if any(x is not None and (not isinstance(x, index_types) or isinstance(x, bool)
+                                  or x < -1 or x >= len(VT)) for x in ft):
+            illegal.append(fi)
+        if any(x is None or (isinstance(x, index_types) and x == -1) for x in ft):
+            missing.append(fi)
     if missing:
         defects.append(_defect("missing_corner", missing, [], None, None,
                                {"reason": "面角点 UV 索引缺失（-1/空），无法取 UV 坐标"}))
     if illegal:
         defects.append(_defect("illegal_index", illegal, [], None, None,
-                               {"reason": "UV 索引越界（≥ vt 数量）"}))
+                               {"reason": "V/VT 角点索引越界或不是整数"}))
     if invalid:
         defects.append(_defect("invalid_face", invalid, [], None, None,
-                                {"reason": "面角数 <3"}))
-    return defects, {"faces": n_faces, "zero_uv": False}
+                               {"reason": "F/FT 面角数不相等、少于 3 或无角点行"}))
+    return defects, raw
 
 
 # ------------------------------------------------------------------ L1 映射合法性
@@ -324,8 +357,9 @@ def _face_areas(V, VT, F, FT):
         f = [int(v) for v in F[fi]]; t = [int(x) for x in FT[fi]]
         for k in range(1, len(f) - 1):
             vid3 = (f[0], f[k], f[k + 1]); vt3 = (t[0], t[k], t[k + 1])
-            p = [V[v] for v in vid3]
-            a3[fi] += 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
+            if V is not None:
+                p = [V[v] for v in vid3]
+                a3[fi] += 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
             q = [VT[vi] for vi in vt3]
             s2 = float((q[1][0] - q[0][0]) * (q[2][1] - q[0][1])
                        - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]))
@@ -358,7 +392,7 @@ def _l2_checks(V, VT, F, FT, groups, agg, res, rules, params):
         return float(np.percentile(x[good], p))
 
     dist_p50, dist_p95, dist_p99 = _pct(dist, 50), _pct(dist, 95), _pct(dist, 99)
-    coverage = float(a2.sum())  # 画布单位面积 1×1
+    coverage = float(a2.sum())  # 旧口径：逐面面积之和，并非画布并集
     rho = np.sqrt(a2[good] * res * res / np.maximum(a3[good], 1e-30))
     med = float(np.median(rho)) if len(rho) else 0.0
     density_p5 = float(np.percentile(rho / med, 5)) if med > 0 and len(rho) else None
@@ -467,7 +501,7 @@ def source_gate_from_counts(stage_group, faces, flipped_faces, cross_chart_pairs
 
 
 def source_gate_from_audit(stage_group, audit):
-    """从 uv_semantic_check.semantic_audit 返回字典直接过源闸门。"""
+    """从语义审计过源闸门；额外的画布越界证据阻断单图集直接复用。"""
     keys = ("faces", "flipped_faces", "cross_chart_pairs", "bad_charts")
     missing = [k for k in keys if k not in audit]
     if missing:
@@ -477,6 +511,17 @@ def source_gate_from_audit(stage_group, audit):
     r["audit_summary"] = {k: int(audit[k]) for k in keys}
     if "charts" in audit:
         r["audit_summary"]["charts"] = int(audit["charts"])
+    # Legacy count-only callers have no canvas evidence. On the full audit
+    # path, don't approve direct reuse when the single-atlas canvas failed.
+    outside = audit.get("out_of_canvas_faces", 0)
+    if (isinstance(outside, (bool, np.bool_)) or not isinstance(outside, (int, np.integer))
+            or outside < 0):
+        raise ValueError("out_of_canvas_faces must be a non-negative integer")
+    if outside:
+        r["audit_summary"]["out_of_canvas_faces"] = int(outside)
+        r["states"]["source_out_of_canvas"] = "FAIL"
+        r["reasons"].append("source_out_of_canvas=FAIL")
+        r["verdict"] = "BLOCK"
     return r
 
 
@@ -507,6 +552,8 @@ def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
     warn_limit=WARN 上界（超过 warn_limit 为 FAIL）。三个 rate 均为「计数 / 总面数 × 100」，
     未知原始计数时可用 source_gate_from_counts 直接换算。
     """
+    if isinstance(stage_group, str):
+        stage_group = stage_group.strip()
     raw_flag = 1.0 if stage_group == "原始/混元生成源" else 0.0
     vals = {"source_raw_stage_block": raw_flag,
             "source_flip_rate": float(flipped_rate_pct),
@@ -527,15 +574,55 @@ def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
                              bad_charts_rate_pct=float(bad_charts_rate_pct)))
 
 
-def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
+def _validated_coverage_grid(value):
+    if (isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer))
+            or not 1 <= value <= MAX_COVERAGE_GRID):
+        raise ValueError("coverage_grid must be an integer in [1, %d]" % MAX_COVERAGE_GRID)
+    return int(value)
+
+
+def _coverage_bounds_evidence(VT, F, FT, rules, grid):
+    from uv.uv_raster_coverage import analytic_coverage_bounds, certified_cell_lower
+    lower, upper, reason = analytic_coverage_bounds(VT, F, FT)
+    cell_lower = None
+    if reason is None and grid is not None and not (grid & (grid - 1)):
+        cell_lower = certified_cell_lower(VT, F, FT, grid)
+        if cell_lower > upper:
+            lower, upper, reason = 0., 1., "inconsistent_bounds"
+        else:
+            lower = max(lower, cell_lower)
+    fail, warn = rules["L2_coverage_fail"], rules["L2_coverage_warn"]
+    if reason:
+        tier = "UNVERIFIED"
+    elif upper < fail:
+        tier = "FAIL"
+    elif lower >= warn:
+        tier = "PASS"
+    elif lower >= fail and upper < warn:
+        tier = "WARN"
+    else:
+        tier, reason = "UNVERIFIED", "interval_crosses_threshold"
+    result = dict(lower=lower, upper=upper, coverage_only_tier=tier, reason=reason)
+    if cell_lower is not None:
+        result["certified_cell_lower"] = cell_lower
+    return result
+
+
+def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=None,
+              coverage_bounds=False):
     """四层闸门主入口。输入 0-based 数组（与 uv_semantic_core.load_obj 同形）。
 
     whitelist_reuse: 可选 set[(face_a, face_b)]，显式登记为复用的面对（证据最强，
-    优先级高于形状候选）。返回结构见模块 docstring。
+    优先级高于形状候选）。
+    coverage_grid: 可选格栅边长（1–2048，不等于贴图边长 res）；只补充测量证据，
+    分辨率不足时可能漏掉细岛。不修改阈值、判词或退出状态。
+    coverage_bounds: 可单独开启解析区间；同时给出 2 的幂次 grid 时加算可证明的
+    全格下界（不把格心占用当下界）。不能证明区间同档则为 UNVERIFIED。
     """
+    if coverage_grid is not None:
+        coverage_grid = _validated_coverage_grid(coverage_grid)
     rules, params = _thresholds()
-    V = None if V is None else np.asarray(V, float)
-    VT = np.asarray(VT, float) if VT is not None else np.empty((0, 2), float)
+    V, VT = _coords(V, 3), _coords(VT, 2)
     F = np.asarray(F, dtype=object) if F is not None else np.empty((0,), dtype=object)
     FT = np.asarray(FT, dtype=object) if FT is not None else np.empty((0,), dtype=object)
 
@@ -578,14 +665,27 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
             or any(d["severity"] == "warn" for d in defects))
     overall = "FAIL" if blocking else ("WARN" if warn else "PASS")
 
-    return {
+    verdict = {"overall": overall, "tiers": tiers,
+               "reasons": reasons["L0"] + reasons["L1"] + reasons["L2"]}
+    if tiers["L0"] == "FAIL":
+        verdict["not_evaluated_tiers"] = ["L1", "L2", "L3"]
+    result = {
         "schema": SCHEMA,
         "raw": raw,
         "defects": defects,
-        "verdict": {"overall": overall, "tiers": tiers,
-                    "reasons": reasons["L0"] + reasons["L1"] + reasons["L2"]},
+        "verdict": verdict,
         "thresholds": {"rules": rules, "params": params, "provisional": True},
     }
+    if tiers["L0"] == "PASS" and (coverage_grid is not None or coverage_bounds):
+        diag = {"clipped_to_unit_square": True}
+        if coverage_grid is not None:
+            from uv.uv_raster_coverage import unique_coverage
+            diag.update(unique_raster=unique_coverage(VT, F, FT, coverage_grid),
+                        grid=coverage_grid, sampling="cell_center")
+        if coverage_bounds:
+            diag["analytic_bounds"] = _coverage_bounds_evidence(VT, F, FT, rules, coverage_grid)
+        result["coverage_diagnostic"] = diag
+    return result
 
 
 def gate_tier_obj(path, res=2048, **kw):
@@ -608,14 +708,28 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="UV 四层分级闸门（L0 数据 / L1 映射 / L2 可用性 / L3 编辑友好）")
     ap.add_argument("obj")
     ap.add_argument("--res", type=int, default=2048, help="图集边长（只影响密度/px 读数）")
+    ap.add_argument("--coverage-grid", type=int, metavar="N",
+                    help="附加 N×N 格心占用估计（1–%d，不参与判词）" % MAX_COVERAGE_GRID)
+    ap.add_argument("--coverage-bounds", action="store_true",
+                    help="附加裁剪后扇形三角并集的保守区间；与 2 的幂次格栅同开可收紧下界")
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
     ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
                     help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")
     a = ap.parse_args(argv)
+    if a.source_gate is not None:
+        if not a.source_gate.strip():
+            ap.error("--source-gate requires a nonblank stage group")
+        if a.coverage_grid is not None or a.coverage_bounds:
+            ap.error("coverage diagnostics require the tier gate, not --source-gate")
+    if a.coverage_grid is not None:
+        try:
+            _validated_coverage_grid(a.coverage_grid)
+        except ValueError as exc:
+            ap.error(str(exc))
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
-    if a.source_gate:
+    if a.source_gate is not None:
         r = source_gate_obj(a.obj, a.source_gate, res=a.res)
         v = r["verdict"]
         print("UVSOURCE %-32s %-6s %s" % (
@@ -624,13 +738,25 @@ def main(argv=None):
             write_json(a.json, r, ensure_ascii=False, indent=1)
             print("UVSOURCE json=%s" % a.json)
         return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
-    r = gate_tier_obj(a.obj, res=a.res)
+    r = gate_tier_obj(a.obj, res=a.res, coverage_grid=a.coverage_grid,
+                      coverage_bounds=a.coverage_bounds)
     v = r["verdict"]
+    shown = v["tiers"] | dict.fromkeys(v.get("not_evaluated_tiers", ()), "NOT_RUN")
     print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (
-        _os.path.basename(a.obj), v["overall"], v["tiers"]["L0"], v["tiers"]["L1"],
-        v["tiers"]["L2"], v["tiers"]["L3"]))
+        _os.path.basename(a.obj), v["overall"], shown["L0"], shown["L1"],
+        shown["L2"], shown["L3"]))
     for s in v["reasons"]:
         print("  - " + s)
+    diag = r.get("coverage_diagnostic", {})
+    if "unique_raster" in diag:
+        print("  画布占用估计 %.2f%%（%d×%d 格心；不参与判词）" % (
+            100 * diag["unique_raster"], diag["grid"], diag["grid"]))
+    if "analytic_bounds" in diag:
+        bounds = diag["analytic_bounds"]
+        print("  画布占用区间 [%r, %r]：%s（仅覆盖率，0–1）" % (
+            bounds["lower"], bounds["upper"], bounds["coverage_only_tier"]))
+        if bounds["reason"] == "triangle_budget_exceeded":
+            print("    超出三角形预算，未做解析裁剪")
     if a.json:
         write_json(a.json, r, ensure_ascii=False, indent=1)
         print("UVGATE json=%s" % a.json)
