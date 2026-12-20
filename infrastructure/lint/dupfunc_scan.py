@@ -22,6 +22,9 @@ dupfunc 当时报 3 份并查集，实际 45 处。
 （此能力原在独立脚本 nested_dup_scan.py，2026-12-11 并入本工具：两个扫描器
 本身就是一份重复，且独立件未登记 TOOLS 会被归档。）
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
 import json
@@ -31,7 +34,7 @@ import warnings
 from collections import defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 sys.path.insert(0, str(HERE))
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现

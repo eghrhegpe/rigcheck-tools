@@ -17,7 +17,7 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture, py_argv  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402
+from paths_hash import sha256_file, TOOL_REPO_ROOT  # noqa: E402
 
 import json
 import re
@@ -188,7 +188,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--venv", action="store_true",
                     help="真建空 venv + pip install -e 再跑 README 两条命令（需联网，约 1 分钟）")
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
+    ap.add_argument("--root", default=str(TOOL_REPO_ROOT))
     a = ap.parse_args(argv)
     root = Path(a.root)
     if not root.is_dir():

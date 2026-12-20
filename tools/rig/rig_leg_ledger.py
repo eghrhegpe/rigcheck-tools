@@ -51,10 +51,12 @@ import sys
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-for _p in (ROOT, HERE):
+_TOOL_ROOT = os.path.dirname(os.path.dirname(HERE))
+for _p in (_TOOL_ROOT, HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402  工具根/主仓根唯一来源
+ROOT = str(TOOL_REPO_ROOT)
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
@@ -71,7 +73,7 @@ ANKLE_BAND = (0.015, 0.080)  # 踝高/H 的**实测**带：MMD 成品 7 个模�
                              # 真人内踝 0.039/外踝 0.050 不能直接套 ACG 件——初音 0.063、
                              # 芭芭拉 0.046、丛雨(月鸢) 0.044 都超真人上限，说明 ACG 踝骨
                              # 普遍比真人高。旧带 [0.025,0.055] 会把正常件判 TOO_HIGH。
-MMD_ROOT = os.path.join(os.path.dirname(ROOT), "upstream", "blender_mmd_tools")
+MMD_ROOT = os.path.join(str(REPO_ROOT), "upstream", "blender_mmd_tools")
 # 7 个 MMD 成品实测（2026-12-12，PMX 标准骨 足/ひざ/足首）：
 #   hip/H   0.5001–0.5415  中位 0.5305
 #   knee/H  0.2841–0.3156  中位 0.3000

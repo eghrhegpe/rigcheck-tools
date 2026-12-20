@@ -37,6 +37,7 @@ sys.path.insert(0, HERE)
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 from rigcheck_util import read_json  # noqa: E402
 sys.path.insert(0, os.path.dirname(HERE))
 
@@ -221,9 +222,7 @@ def _setup_cam(front):
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    _spec = os.path.join(HERE, "fixtures", "pose", "canonical_v1.json")
-    if not os.path.exists(_spec):                        # 族目录化后脚本在 pose/，fixtures 仍在仓库根
-        _spec = os.path.join(os.path.dirname(HERE), "fixtures", "pose", "canonical_v1.json")
+    _spec = os.path.join(str(TOOL_REPO_ROOT), "fixtures", "pose", "canonical_v1.json")
     ap.add_argument("--spec", default=_spec)
     ap.add_argument("--only", default="")
     ap.add_argument("--out", default="")

@@ -46,6 +46,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, run_capture, py_argv  # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
 ensure_utf8_stdio()
 
@@ -54,8 +55,8 @@ try:
 except ImportError:
     sys.exit("需要 websockets：pip install websockets（本机通常已有）")
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))          # _rigcheck
-REPO = os.path.dirname(HERE)
+HERE = str(TOOL_REPO_ROOT)          # _rigcheck
+REPO = str(REPO_ROOT)
 # 浏览器发现（12-05）：原先硬编码 Windows Edge 路径 —— 于是整组「真浏览器契约/截图」脚本
 # 在 Linux（云端第一跳、CI）上全部直接 sys.exit，前端等于没有可跑的闸门。
 # 口径：显式 env > PATH 里的常见名 > Windows/macOS 安装位。EDGE 仍作兼容名保留。

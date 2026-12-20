@@ -20,7 +20,7 @@ for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from core.fswalk import walk_md_files  # noqa: E402
-from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX_SLASH, REPO_ROOT, VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
+from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX_SLASH, REPO_ROOT, TOOL_REPO_ROOT, VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
 ENTRY_REV = 18
@@ -130,7 +130,7 @@ def _tool_count() -> int | None:
     if env:
         return int(env)
     try:
-        cp = run_capture(git_argv(str(Path(__file__).resolve().parents[2]), "ls-tree", "-r", "HEAD", "--name-only"), timeout=10)
+        cp = run_capture(git_argv(str(TOOL_REPO_ROOT), "ls-tree", "-r", "HEAD", "--name-only"), timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp.returncode != 0:

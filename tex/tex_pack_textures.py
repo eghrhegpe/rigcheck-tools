@@ -34,10 +34,7 @@ for _p in (_ROOT, _SCRIPT_DIR):
 from riglib import argv_after_dashdash  # noqa: E402
 from paths_hash import dist_path  # noqa: E402  成品区根唯一事实源
 
-HERE = _ROOT
 from tools.viewer import render_common   # noqa: E402  （relink_missing_images：先接链再判断能不能包）
-
-_SCRIPT_ROOTS = os.path.dirname(HERE)   # 主仓根
 
 
 def _opt(argv, name):

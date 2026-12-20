@@ -24,6 +24,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 import bpy, os, sys, argparse
 
 from riglib import export_glb, nla_add  # noqa: E402  （导出参数/NLA 挂轨唯一实现）
@@ -47,7 +48,7 @@ def _argv():
 def main():
     a = _argv()
     cfg = _cfg(a.asset, "sym")   # 不认识的资产在数据层就报错（列出可用件）
-    repo = a.repo or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    repo = a.repo or str(REPO_ROOT)
     asset_root = os.path.join(repo, a.asset)
     NEW_BLEND = os.path.join(asset_root, cfg["new"])
     OLD_BLEND = os.path.join(asset_root, cfg["old"])

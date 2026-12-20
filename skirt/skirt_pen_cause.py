@@ -28,11 +28,12 @@ import bpy
 from mathutils import Quaternion, Vector
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 
 def _boot(blend):
     bpy.ops.wm.open_mainfile(filepath=blend)
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    here = str(TOOL_REPO_ROOT)
     sys.path.insert(0, here)
     sys.path.insert(0, os.path.join(here, "skirt"))
     import skirt_pen_fix_lib as L

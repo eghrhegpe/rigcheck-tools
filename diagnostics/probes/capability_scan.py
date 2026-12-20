@@ -27,12 +27,13 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from registry import script_paths  # noqa: E402
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 
 # 每个脚本都会碰的原子：不参与"像不像"的判断，否则一切皆相似
 TRIVIAL = {"out.json", "out.png", "arg.--json", "arg.--out", "bpy.ops.wm.save_as_mainfile"}

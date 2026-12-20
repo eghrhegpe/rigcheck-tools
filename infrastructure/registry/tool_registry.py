@@ -25,13 +25,14 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import time
 from pathlib import Path
 
 from proc_io import append_jsonl  # noqa: E402
-from paths_hash import reports_root, tool_repo_root  # noqa: E402  报告根唯一事实源
+from paths_hash import REPO_ROOT, reports_root, tool_repo_root  # noqa: E402  报告根唯一事实源
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ADDED = HERE / "scripts_root_added.txt"
 LOG = reports_root() / "checks" / "tools_register_log.jsonl"
 
@@ -67,7 +68,7 @@ def entry(here: Path, stem: str) -> tuple[bool, str]:
 def status(root: Path | None = None) -> dict:
     import toollint
     here = _here(root)
-    return toollint.check_scripts_increment((root or HERE.parent), here)
+    return toollint.check_scripts_increment((root or REPO_ROOT), here)
 
 
 HINTS = """\

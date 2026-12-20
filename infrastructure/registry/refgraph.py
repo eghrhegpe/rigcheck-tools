@@ -15,6 +15,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
 
 import ast
@@ -26,7 +27,7 @@ from pathlib import Path
 from rigcheck_util import ensure_utf8_stdio, REPO_ROOT
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 REPORT = reports_root() / "refgraph.json"
 CLUSTER_RE = re.compile(

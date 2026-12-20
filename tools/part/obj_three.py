@@ -44,6 +44,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402  根唯一来源
 from rigcheck_util import VOLUME_ASSETS, VOLUME_DIST, read_json, get_roots  # noqa: E402
 import rigcheck_util  # noqa: E402
 from tools.part.part_peek import analyze, load_mesh  # noqa: E402  （焊 0.1mm 连通块、OBJ/GLB 读取唯一实现，别在这儿重写一套）
@@ -463,8 +464,8 @@ def build(path, parts_override=None):
 def out_default(path):
     """默认落盘路径：reports/part/<资产>/<件名>_three.json（沿用 E2 契约目录）。
     资产名从 obj 路径里找仓内一级目录；找不到退回件名同级。"""
-    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    root = os.path.dirname(here)
+    here = TOOL_REPO_ROOT
+    root = REPO_ROOT
     ap = os.path.abspath(path)
     rel = os.path.relpath(ap, root).replace("\\", "/")
     # 仓拆分后资产根是 rigcheck-assets/（docs/753）：不剥这层，默认落点会变成

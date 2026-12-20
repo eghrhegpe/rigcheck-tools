@@ -26,6 +26,9 @@ CI 的 discover 找不到用例、这里报 PASS_INLINE n=0，两边都绿、一
 注：`--fast` 名字有误导——它只跳过 baseline 的 slow（约 14 个 bpy 件，占 4%），
 310 个里 296 个照跑。真正的「快」是 `--staged`。全量回归请配 `--budget` 或交给 CI。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
 import concurrent.futures
@@ -45,7 +48,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 # 从 `_rigcheck/infrastructure/ci/` 回到工具仓根。
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = TOOL_REPO_ROOT
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from rigcheck_util import VOLUME_ASSETS, VOLUME_DIST, get_roots  # noqa: E402

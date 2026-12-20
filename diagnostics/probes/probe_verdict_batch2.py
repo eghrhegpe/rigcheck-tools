@@ -12,6 +12,7 @@
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))))  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 from pathlib import Path
@@ -22,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = str(TOOL_REPO_ROOT)
 sys.path.insert(0, ROOT)
 BASE = os.environ.get("BASE", "a2eb666")   # B4 第一批之后、第二批之前；钉死，别跟 HEAD
 fails = []

@@ -25,6 +25,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, run_capture, git_argv  # noqa: E402
 
 import argparse
@@ -33,7 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 sys.path.insert(0, str(HERE))
 
 from diagnostics.probes import dep_meta as D  # noqa: E402

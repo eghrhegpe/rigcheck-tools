@@ -18,6 +18,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
 import argparse
 import json
@@ -28,7 +29,7 @@ from pathlib import Path
 
 # tests/ 下的件 sys.path[0] 不是 _rigcheck/，`import core` / `import blender_path` 一律失败。
 # 一条 PYTHONPATH 解决（与 testrun._CHILD_ENV 同口径）。
-_PYPATH = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / "tests")]
+_PYPATH = [str(TOOL_REPO_ROOT), str(TOOL_REPO_ROOT / "tests")]
 if _os.environ.get("PYTHONPATH"):
     _PYPATH.append(_os.environ["PYTHONPATH"])
 # 外层若在 git hook 里跑（GIT_DIR / GIT_INDEX_FILE 被导出），子进程里任何建临时仓的
@@ -42,7 +43,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 IMPORT_ERR = re.compile(r"(ModuleNotFoundError|ImportError|SyntaxError|No module named)")

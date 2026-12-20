@@ -27,7 +27,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 from mathutils import Vector
-from paths_hash import sha256_file  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT, sha256_file  # noqa: E402
 from proc_io import (
     atomic_write_bytes, argv_after_ddash, ensure_utf8_stdio, file_lock, py_argv,
     python_for_module, read_json, run_capture, write_json)  # noqa: E402
@@ -105,7 +105,7 @@ def _render_png(scene, output):
 
 
 def _write_sheet(outdir, pose, count, deepest, minimum, mode, marker_count):
-    helper = os.path.join(os.path.dirname(HERE), "tools/viewer/make_pen_sheet.py")
+    helper = os.path.join(str(TOOL_REPO_ROOT), "tools/viewer/make_pen_sheet.py")
     try:
         if not os.path.isfile(helper):
             raise FileNotFoundError(helper)

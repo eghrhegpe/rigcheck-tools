@@ -47,7 +47,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from core.image_header import png_dimensions  # noqa: E402
 from proc_io import read_json  # noqa: E402
 from core import glbchunk  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json, default_asset_root  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json, default_asset_root, REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402
 
 REV = "texaudit=3"
 
@@ -63,7 +63,7 @@ MESH_DIRS = ("智能网格", "三角面T-pose", "高精度", "转换")
 
 # 服装别名在 configs/tex_audit_aliases.json（写死在代码里改名会静默失效）
 def _load_aliases():
-    p = Path(__file__).resolve().parent.parent / "configs" / "tex_audit_aliases.json"
+    p = TOOL_REPO_ROOT / "configs" / "tex_audit_aliases.json"
     try:
         raw = read_json(p)
     except (OSError, ValueError):
@@ -812,7 +812,7 @@ def _obj_verts(path: Path):
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="贴图库存审计：版本/分辨率/通道，只认字节不认目录名")
-    ap.add_argument("--root", default=str(default_asset_root(Path(__file__).resolve().parent.parent.parent)))
+    ap.add_argument("--root", default=str(default_asset_root(REPO_ROOT)))
     ap.add_argument("--only", default="", help="只审计这些资产（逗号分隔）")
     ap.add_argument("--json", default="")
     ap.add_argument("--md", default="")

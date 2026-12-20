@@ -33,13 +33,16 @@
   python _rigcheck/term_lint.py . --write-baseline
 """
 from __future__ import annotations
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
 import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
 from proc_io import read_json_dict, write_json, git_text, git_argv  # noqa: E402

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
 from paths_hash import VOLUME_ASSETS, VOLUME_DIST  # noqa: E402
 
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from infrastructure.registry.blender_path import asset_runtime
 
-TOOLS = Path(__file__).resolve().parents[2]
+TOOLS = TOOL_REPO_ROOT
 PROFILES = ("demo", "tools", "assets")
 
 

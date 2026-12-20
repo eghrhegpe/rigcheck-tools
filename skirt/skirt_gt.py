@@ -12,11 +12,12 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json  # noqa: E402
 from core import criteria as C
 
 CRIT_PATH = Path(os.environ.get("SKIRT_GT_CRITERIA")
-                 or Path(__file__).resolve().parent.parent / "criteria" / "skirt_gt.json")
+                 or TOOL_REPO_ROOT / "criteria" / "skirt_gt.json")
 _CACHE: dict = {}
 
 
@@ -26,7 +27,7 @@ def crit(path=None) -> C.Criteria:
 
 
 CLAIM_PATH = Path(os.environ.get("SKIRT_CLAIM_PROFILES")
-                   or Path(__file__).resolve().parent.parent / "criteria" / "claim_skirts.json")
+                   or TOOL_REPO_ROOT / "criteria" / "claim_skirts.json")
 
 
 def claim_profiles(path=None) -> list:

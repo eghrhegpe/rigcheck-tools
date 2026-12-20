@@ -52,6 +52,7 @@ from core import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/�
 
 BV_REV = "3"   # 卡面口径：rev3 起带信息卡抬头（上一轮 rev2 = heat 量程改版）
 from core import view_contract as VC  # noqa: E402  视图命名唯一契约
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 
 VIEWS_REV = 2  # 12-07: 基线改为文件保存姿态（原为清 basis，Tripo 件会拧碎）
@@ -913,7 +914,7 @@ def main(argv=None) -> int:
         # 2026-12-17：bind_views.py 分层到 bind/ 后 HERE=.../bind，tools/viewer/sheet.py 在仓库根；
         # 旧路径找不到文件 rc=2，只打 WARN 仍 return 0 —— 流程账上「有图」，实际
         # flow_sheet.png 从未生成（莲 work4 实测）。按仓库根解析，并把「无任何表产物」判失败。
-        _root = os.path.dirname(HERE)
+        _root = str(TOOL_REPO_ROOT)
         _sheet_py = os.path.join(_root, "tools/viewer/sheet.py")
         if not os.path.exists(_sheet_py):
             _sheet_py = os.path.join(HERE, "tools/viewer/sheet.py")

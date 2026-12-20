@@ -15,6 +15,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
+from paths_hash import REPO_ROOT  # noqa: E402
 from proc_io import read_json  # noqa: E402
 
 import os
@@ -33,7 +34,7 @@ if "--json" in _argv:
     del _argv[_i:_i + 2]
 DRY_RUN = "--dry-run" in _argv
 _argv = [a for a in _argv if not a.startswith("--") and a != "--dry-run"]
-ROOT = Path(_argv[0]).resolve() if _argv else Path(__file__).resolve().parent.parent.parent
+ROOT = Path(_argv[0]).resolve() if _argv else REPO_ROOT
 _REPO = os.path.normcase(str(ROOT))
 
 

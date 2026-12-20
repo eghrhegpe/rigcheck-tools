@@ -29,7 +29,8 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
-HERE = Path(__file__).resolve().parents[2]
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+HERE = TOOL_REPO_ROOT
 
 # 工具族目录：分层后的真源位置（2026-12-12）。
 # 不写死名单：族是「顶层目录 + __init__.py」这个结构事实，写死就等着下一次搬家漏掉

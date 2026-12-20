@@ -18,11 +18,14 @@
 `rigcheck_tools.TOOLS` 仍是唯一出口；新增条目写进 `apply()`，不要回填字面量区。
 """
 from __future__ import annotations
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import json
 import os
 
-_TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_TOOL_ROOT = str(TOOL_REPO_ROOT)
 
 
 _BUCKET_CLI_12_05 = {

@@ -24,11 +24,12 @@ _ROOT = _HERE.parents[1]
 for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import run_capture, git_argv  # noqa: E402
 from paths import tool_logical  # noqa: E402
 from paths_hash import LOGICAL_TOOL_PREFIX_SLASH  # noqa: E402
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 
 
 def table(root: Path = HERE) -> dict:

@@ -27,6 +27,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
 import itertools
@@ -35,7 +36,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 
 sys.path.insert(0, str(HERE))
 from infrastructure.registry import status_scan as ss  # noqa: E402

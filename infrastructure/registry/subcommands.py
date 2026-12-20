@@ -21,11 +21,14 @@
 所以 `SPAWN` 里显式补上——**补的是实现里真有的东西，不是补一个想让检查通过的名字**。
 """
 from __future__ import annotations
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import ast
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 # CLI 声明单源：build_parser / _parse_* 已从 run.py 迁到 cli_parser.py（2026-12-19）。
 DEFAULT_SOURCE = HERE / "infrastructure" / "registry" / "cli_parser.py"
 SPAWN = frozenset({"raw"})     # 不经 add_parser 的真子命令（cmd_raw_cli）

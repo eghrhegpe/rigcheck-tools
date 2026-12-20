@@ -32,6 +32,9 @@ REV 2（2026-12-06 夜）：
   - 手骨沿袖口中轴延长，实际手指方向可能不同，量 `CHAIN` 时 `DEF-hand.*` 会偏大。
   - 只重建手臂；脊柱/腿沿用原骨架，它们本来就是对的（芦花对照 19–40 mm）。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import math
 import os
 import sys
@@ -48,7 +51,7 @@ except ModuleNotFoundError:           # pragma: no cover
     Vector = None
     BVHTree = None
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = str(TOOL_REPO_ROOT)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 HERE = ROOT          # bone_inside.py 仍在仓根

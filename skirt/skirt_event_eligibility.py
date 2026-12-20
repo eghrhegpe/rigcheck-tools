@@ -12,11 +12,12 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import json_sha256, read_json  # noqa: E402
 import json
 import os
 
-CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+CONFIG = os.path.join(str(TOOL_REPO_ROOT),
                       "configs", "skirt_event_eligibility.json")
 ELIGIBLE, OUT_OF_SCOPE, UNCLASSIFIED = "ELIGIBLE", "OUT_OF_SCOPE", "UNCLASSIFIED"
 

@@ -179,6 +179,40 @@ def test_unregistered_scripts_scanned():
     return True
 
 
+def test_manual_root_derivation_flagged():
+    """模块级根变量被业务消费 / 运行语句内联推导必须被 audit 拦住；纯 sys.path 引导放行。"""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        write(root, "paths_hash.py", "TOOL_REPO_ROOT = None\n")
+        write(root, "pkg/bad.py", (
+            "import os, sys\n"
+            "_BOOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+            "sys.path.insert(0, _BOOT)\n"
+            "ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+            "P = os.path.join(ROOT, 'configs', 'x.json')\n"
+            "def runtime():\n"
+            "    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+        ))
+        write(root, "pkg/ok.py", (
+            "import os, sys\n"
+            "_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+            "sys.path.insert(0, _ROOT)\n"
+            "from paths_hash import TOOL_REPO_ROOT\n"
+            "P = TOOL_REPO_ROOT / 'configs' / 'x.json'\n"
+        ))
+        mp = pa.build_map(root)
+        bad = mp["modules"]["_rigcheck/pkg/bad.py"]["manual_root_derivations"]
+        ok = mp["modules"]["_rigcheck/pkg/ok.py"]["manual_root_derivations"]
+        assert {r["kind"] for r in bad} == {"manual-root-assignment", "manual-root-inline"}
+        assert ok == []
+        aud = pa.audit_map(mp)
+        flagged = [f["file"] for f in aud["findings"]
+                   if f["rule"] == "manual-root-derivation"]
+        assert "_rigcheck/pkg/bad.py" in flagged
+        assert "_rigcheck/pkg/ok.py" not in flagged
+    return True
+
+
 def test_repo_root_not_derived_from_tool_parent():
     """主仓根必须来自 paths_hash，不允许业务脚本按 `ROOT = HERE.parent` 猜嵌套布局。"""
     import re
@@ -210,6 +244,7 @@ def main():
         ("baseline_incremental_gate", test_baseline_incremental_gate),
         ("cli_roundtrip", test_cli_roundtrip),
         ("unregistered_scripts_scanned", test_unregistered_scripts_scanned),
+        ("manual_root_derivation_flagged", test_manual_root_derivation_flagged),
         ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),
         ("repo_baseline_clean", test_repo_baseline_clean),
     ]

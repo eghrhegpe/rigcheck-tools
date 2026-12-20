@@ -28,7 +28,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
-from paths_hash import sha256_of  # noqa: E402
+from paths_hash import REPO_ROOT, sha256_of  # noqa: E402
 from core.cli import fail as _die  # noqa: E402
 from split.split_gate import USE_TIERS as _SPLIT_USE_TIERS  # noqa: E402  （档位 token 单一真源：split_gate）
 
@@ -687,7 +687,7 @@ def merge_limits(old, new, reset=False):
 # 仓库根 = _rigcheck/ 的上一级。比较用 normcase（Windows 大小写不敏感），
 # 输出用原始大小写——否则 Windows 上 relpath 会把 README.md 写成 readme.md，
 # Linux 侧大小写敏感时解不开（R11-F4 / 分发测试实测）。
-_REPO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir, os.pardir))
+_REPO_PATH = str(REPO_ROOT)
 _REPO_ROOT = os.path.normcase(_REPO_PATH)
 
 

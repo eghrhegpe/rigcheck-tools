@@ -19,6 +19,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import append_jsonl, read_json, read_jsonl, write_json, run_capture, git_argv  # noqa: E402
 from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 from paths_hash import SHOTS_SPEC_REL, reports_root, REPO_ROOT  # noqa: E402  报告根唯一事实源
@@ -32,7 +33,7 @@ from pathlib import Path
 
 import yaml
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 SPECS = HERE / "shots" / "specs"
 ENGINE = HERE / "shot" / "shot_engine.py"   # 2026-12-13：引擎已进 shot/ 族目录

@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 from core.blender_path import blender_argv  # noqa: E402
-from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
+from paths_hash import TOOL_REPO_ROOT, bytes_digest  # noqa: E402  摘要/工具根唯一实现
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -246,7 +246,7 @@ def blender_exe():
 def _run_script(script_src, args, sentinel, timeout=900):
     """跑 Blender 脚本；blender 对脚本内异常仍返回 0，所以必须靠末尾哨兵行判成败。"""
     exe = blender_exe()
-    root = Path(__file__).resolve().parent.parent.parent
+    root = TOOL_REPO_ROOT
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
         f.write(f"import sys\nsys.path.insert(0, {str(root)!r})\n" + script_src)
         script = f.name

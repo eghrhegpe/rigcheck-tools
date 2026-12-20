@@ -6,6 +6,10 @@
 """
 from __future__ import annotations
 
+import os as _path_os, sys as _path_sys
+_path_sys.path.insert(0, _path_os.path.dirname(_path_os.path.dirname(_path_os.path.dirname(_path_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+
 import importlib
 import json
 import os
@@ -188,7 +192,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         + "".join(f"- `{n}`\n" for n in moved), encoding="utf-8")
 
     # 名单：把「有引用」的写进 FROZEN，理由随条目写
-    base = Path(__file__).resolve().parents[2] / "infrastructure" / "ci" / "reports_root_baseline.py"
+    base = TOOL_REPO_ROOT / "infrastructure" / "ci" / "reports_root_baseline.py"
     src_text = base.read_text(encoding="utf-8")
     tail = "])"
     assert src_text.rstrip().endswith(tail), "名单文件尾部不是 ])"

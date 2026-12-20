@@ -14,9 +14,12 @@
     L = Landmarks.from_scene()          # 量一次
     z = L.z(0.66)                       # 0.66 身高处 → 绝对 z
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 # path bootstrap: repo root + script dir (moved into tools/gate)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
-_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
+_rc_ROOT = str(TOOL_REPO_ROOT)
 for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)

@@ -29,10 +29,11 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 from pathlib import Path
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import runpy
 import json
 
-HERE = str(Path(__file__).resolve().parent.parent.parent)   # _rigcheck 根（本文件在 glb/ 族目录里，旧写法少剥了一层 → 拼出 glb/anim_probe.py）
+HERE = str(TOOL_REPO_ROOT)   # _rigcheck 根（本文件在 glb/ 族目录里，旧写法少剥了一层 → 拼出 glb/anim_probe.py）
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
 PROBES = {"deform": "bind/bind_probe_deform.py", "anim": "anim_probe.py"}
 # 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。

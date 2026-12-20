@@ -20,6 +20,9 @@ toollint 一次报 246 没进 016、250 未覆盖、53 个新根级脚本。差�
     python _rigcheck/script_inventory.py [--json OUT] [--md OUT] [--top 30]
 """
 from __future__ import annotations
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
 import json
@@ -28,7 +31,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 sys.path.insert(0, str(HERE))
 
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402

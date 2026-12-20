@@ -21,6 +21,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from paths_hash import get_roots, REPO_ROOT  # noqa: E402
 
@@ -34,7 +35,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 YELLOW_DIRTY = 150
 RED_DIRTY = 400

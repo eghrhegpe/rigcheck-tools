@@ -22,6 +22,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 from proc_io import read_json, run_capture, py_argv  # noqa: E402
 
 
@@ -136,7 +137,7 @@ def bpy_executor(tool_root=None, python=None, timeout=1800,
     所以 argv 由 route.action.argv 提供，执行器只做 {blend}/{asset} 替换。
     """
     import subprocess
-    root = Path(tool_root or Path(__file__).resolve().parents[2])
+    root = Path(tool_root or TOOL_REPO_ROOT)
     python = python or _rc_os.environ.get("BPY_PYTHON") or _rc_sys.executable
 
     def execute(route, asset):
@@ -166,7 +167,7 @@ def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
     工具不存在 → rc=3（不是 0），否则等于把「没跑」记成「修过」。
     """
     import subprocess, sys
-    root = Path(tool_root or Path(__file__).resolve().parents[2])
+    root = Path(tool_root or TOOL_REPO_ROOT)
     extra = list(extra_args or [])
 
     def execute(route, asset):
@@ -199,7 +200,7 @@ def island_candidate(route, asset, output_dir, *, timeout=300):
     blender = blender_path.try_find()
     if not blender:
         raise ValueError("找不到 Blender；请设置 RIGCHECK_BLENDER")
-    root = Path(__file__).resolve().parents[2]
+    root = TOOL_REPO_ROOT
 
     # 暂存目录与最终目录同级，保留 Blender 另存时对相对资源路径的重映射。
     with TemporaryDirectory(prefix=".repair-", dir=dst.parent) as temp:

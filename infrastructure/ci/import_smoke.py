@@ -30,7 +30,8 @@ from pathlib import Path
 
 sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 
-HERE = Path(__file__).resolve().parents[2]
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+HERE = TOOL_REPO_ROOT
 SKIP_DIRS = {"reports", "__pycache__", ".git", ".work", "archive", "vendor", "node_modules", "tests"}
 BPY = {"bpy", "bmesh", "mathutils", "addon_utils", "bpy_extras", "bpy_types",
        "bgl", "gpu", "blf", "idprop", "rna_prop_ui", "aud", "bl_math"}

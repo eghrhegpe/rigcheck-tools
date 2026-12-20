@@ -13,11 +13,14 @@
   - 亮红 = 「该阶段产物不适合进下一阶段」，不是「资产坏」；
   - OBJ/混合资产优先（贴图/拆件管线主吃 OBJ），GLB 只查绑定侧。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import sys, os, json, argparse, subprocess, re
 from collections import defaultdict
 from pathlib import Path
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from proc_io import py_argv  # noqa: E402

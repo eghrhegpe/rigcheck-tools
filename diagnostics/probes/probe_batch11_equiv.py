@@ -11,11 +11,14 @@
   python3 probe_batch11_equiv.py                 # 静态
   $RIGCHECK_BLENDER -b -P probe_batch11_equiv.py -- <rig.glb|blend>   # + 真资产逐元素
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from pathlib import Path
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = str(TOOL_REPO_ROOT)
 sys.path.insert(0, ROOT)
 from core.cli import payload as _argv  # noqa: E402
 from core.verdict import emit  # noqa: E402

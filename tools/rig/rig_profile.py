@@ -5,6 +5,7 @@ _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.pa
 if _rc_ROOT in _rc_sys.path:
     _rc_sys.path.remove(_rc_ROOT)
 _rc_sys.path.insert(0, _rc_ROOT)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from core.rig_profile import (  # noqa: F401  兼容转发（旧路径）
     ACCEPT_EDGE_COUNT,
     ACCEPT_NEAR_MARGIN,
@@ -38,6 +39,5 @@ from core.rig_profile import (  # noqa: F401  兼容转发（旧路径）
 
 if __name__ == "__main__":
     import runpy
-    from pathlib import Path
-    runpy.run_path(str(Path(__file__).resolve().parents[2] / "core" / "rig_profile.py"),
+    runpy.run_path(str(TOOL_REPO_ROOT / "core" / "rig_profile.py"),
                    run_name="__main__")

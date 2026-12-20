@@ -33,13 +33,14 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
 import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = TOOL_REPO_ROOT
 SKIP_DIRS = {"archive", ".work", "node_modules", "testdata", "reports", "vendor"}
 
 

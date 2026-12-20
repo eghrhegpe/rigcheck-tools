@@ -30,7 +30,7 @@ from tools.viewer import render_common as RC  # noqa: E402  出图/相机唯一�
 from preview import preview_geom
 from tools.geometry import topology
 from rigcheck_util import write_json, read_json, run_capture, py_argv  # noqa: E402
-from paths_hash import sha256_of  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT, sha256_of  # noqa: E402
 from core.mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
@@ -170,7 +170,7 @@ def render(a, objs):
 
 def make_sheet(a, meta):
     import shutil
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    here = str(TOOL_REPO_ROOT)
     py = shutil.which("python3") or "/usr/bin/python3"
     outdir = os.path.abspath(a.outdir)
     views = [v.strip() for v in a.views.split(",") if v.strip()]

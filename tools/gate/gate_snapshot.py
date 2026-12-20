@@ -22,6 +22,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
 from paths_hash import LOGICAL_TOOL_PREFIX_SLASH, reports_root, REPO_ROOT  # noqa: E402  报告根唯一事实源
 
@@ -34,7 +35,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()  # 直跑打印 ✓⚠ 时 Windows/重定向编码兜底（toollint/stdio-guard）

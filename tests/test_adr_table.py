@@ -25,6 +25,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from infrastructure.docs import docgen      # noqa: E402
+from paths_hash import REPO_ROOT             # noqa: E402  主仓根唯一来源（独立 worktree 下不再靠 tools 的父目录猜）
 
 ADR_FULL = """# ADR-010 · 某条决策的标题
 
@@ -123,7 +124,7 @@ class Guard(unittest.TestCase):
 
 class RealTree(unittest.TestCase):
     def test_readme_block_covers_every_adr(self):
-        root = HERE.parent          # selftest 的 cwd = 主仓根
+        root = REPO_ROOT             # 主仓根唯一来源（selftest 的 cwd = 主仓根）
         block = (root / "docs" / "decisions" / "README.md").read_text(encoding="utf-8")
         body = block.split("<!-- auto:adr-table -->", 1)[1].split("<!-- /auto", 1)[0]
         adrs = docgen.status_scan.load_adrs(root)
@@ -135,7 +136,7 @@ class RealTree(unittest.TestCase):
                          "旧手写表头还在 = 块外仍有副本")
 
     def test_no_handwritten_table_outside_the_block(self):
-        root = HERE.parent          # selftest 的 cwd = 主仓根
+        root = REPO_ROOT             # 主仓根唯一来源（selftest 的 cwd = 主仓根）
         text = (root / "docs" / "decisions" / "README.md").read_text(encoding="utf-8")
         body = text.split("<!-- auto:adr-table -->", 1)[1].split("<!-- /auto", 1)[0]
         outside = text.replace(body, "")

@@ -26,6 +26,7 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import atomic_write_bytes, read_json, run_capture, write_json  # noqa: E402
 from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 
@@ -40,7 +41,7 @@ import time
 import zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）

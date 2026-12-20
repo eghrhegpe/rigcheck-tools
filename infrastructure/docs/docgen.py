@@ -57,7 +57,7 @@ for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
-from paths_hash import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX, VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, VOLUME_OPEN, text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX, TOOL_REPO_ROOT, VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, VOLUME_OPEN, text_digest  # noqa: E402  摘要唯一实现
 from infrastructure.registry import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 from core import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的（2026-12-20 下沉 core）
@@ -197,7 +197,7 @@ def _truth(root: Path) -> dict:
 
 def _tools_dir(root: Path) -> Path:
     here = tool_repo_root(root)
-    return here if here.is_dir() else Path(__file__).resolve().parents[2]
+    return here if here.is_dir() else TOOL_REPO_ROOT
 
 
 def _git_scripts(tools: Path) -> list[str] | None:

@@ -18,6 +18,7 @@ import os as _os, sys as _sys  # layout bootstrap
 _rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 if _rc_ROOT not in _sys.path:
     _sys.path.insert(0, _rc_ROOT)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git
@@ -33,7 +34,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 REPOS = (".", LOGICAL_TOOL_PREFIX, LOGICAL_REPORTS_PREFIX) + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))

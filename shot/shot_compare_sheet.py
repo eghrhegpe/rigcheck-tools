@@ -14,6 +14,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json  # noqa: E402
 import argparse, os, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -24,7 +25,7 @@ FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
     "/usr/share/fonts/truetype/arphic/uming.ttc",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts", "NotoSansSC.ttf"),
+    os.path.join(str(TOOL_REPO_ROOT), "assets", "fonts", "NotoSansSC.ttf"),
 ]
 
 

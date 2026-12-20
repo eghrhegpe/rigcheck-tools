@@ -25,11 +25,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
 
-ONTOLOGY = Path(__file__).resolve().parent.parent.parent / "configs" / "part_ontology.json"
+ONTOLOGY = TOOL_REPO_ROOT / "configs" / "part_ontology.json"
 ANG_BINS = 72          # 5° 一格
 RING_ANG_COVER = 0.85  # 角覆盖 ≥85% 才叫环状
 RING_RAD_CV = 0.30     # 半径离散系数上限（环要「粗细均匀」）

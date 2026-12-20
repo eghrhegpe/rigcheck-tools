@@ -29,6 +29,9 @@
       --baseline-dir baselines/anim/v24 --asset-root DIR --out reports/anim_regression_v24.json
 """
 from __future__ import annotations
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
 import html
@@ -43,7 +46,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-_ROOT = Path(__file__).resolve().parents[2]
+_ROOT = TOOL_REPO_ROOT
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 

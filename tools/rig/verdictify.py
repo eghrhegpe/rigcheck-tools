@@ -29,6 +29,7 @@ _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.pa
 for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 from rigcheck_util import exit_cli, run_capture, git_argv, git_run, py_argv  # noqa: E402
 from core import cli
 
@@ -38,7 +39,7 @@ import io
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = str(TOOL_REPO_ROOT)
 BOOT = ('__import__("sys").path.insert(0, '
         '__import__("os").path.dirname(__import__("os").path.abspath(__file__)))\n')
 IMPORT = "from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）\n"

@@ -27,13 +27,14 @@ import sys
 import registry
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import run_capture, write_json, py_argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
 
 rigcheck_util.ensure_utf8_stdio()
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 from infrastructure.registry.blender_path import try_find as _try_find_blender, blender_argv  # noqa: E402  （R9-F4：Blender 发现唯一实现）
 BLENDER = _try_find_blender() or ""   # 空串时下面的 os.path.exists 走「跳过 part_color」分支
 
@@ -84,7 +85,7 @@ def baseline_uv(path):
             return None, None
         return _comparable_islands(j), j.get("materials")
     script = "tools/glb/glb_uv_peek.py" if ext == ".glb" else "uv/uv_peek.py"
-    tmp = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".e1_baseline_tmp.json")
+    tmp = os.path.join(str(TOOL_REPO_ROOT), ".e1_baseline_tmp.json")
     try:
         r = run(py_argv(_script_path(script), path, "--json", tmp))
         if r.returncode != 0 or not os.path.isfile(tmp):

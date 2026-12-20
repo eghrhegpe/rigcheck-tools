@@ -29,6 +29,7 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__fi
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
 import re
@@ -55,7 +56,7 @@ from paths_hash import (  # noqa: E402
 )
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 DEFAULT_BASELINE = Path(__file__).resolve().parent / "path_architecture_baseline.json"
 
 SCHEMA_MAP = "path-architecture-map/v1"
@@ -399,6 +400,161 @@ def _join_like_nodes(tree, parents):
     return out
 
 
+def _is_bootstrap_stmt(stmt, src: str) -> bool:
+    seg = ast.get_source_segment(src, stmt) or ""
+    return "sys.path" in seg or ".path.insert" in seg or ".path.append" in seg
+
+
+def _expr_file_level(node, levels):
+    """若表达式是单纯从 __file__ 向上推导目录，返回层数（脚本目录=1，工具仓根=脚本深度），否则 None。"""
+    if isinstance(node, ast.Call):
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else (
+            func.attr if isinstance(func, ast.Attribute) else "")
+        if name in ("str", "Path", "PurePath", "abspath", "realpath", "resolve") \
+                and len(node.args) == 1 and not node.keywords:
+            return _expr_file_level(node.args[0], levels)
+        if name == "dirname" and len(node.args) == 1:
+            inner = _expr_file_level(node.args[0], levels)
+            return None if inner is None else inner + 1
+        if isinstance(func, ast.Attribute) and func.attr in ("resolve", "absolute") \
+                and not node.args and not node.keywords:
+            return _expr_file_level(func.value, levels)
+    if isinstance(node, ast.Attribute) and node.attr == "parent":
+        inner = _expr_file_level(node.value, levels)
+        return None if inner is None else inner + 1
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) \
+            and node.value.attr == "parents":
+        if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int):
+            inner = _expr_file_level(node.value.value, levels)
+            return None if inner is None else inner + node.slice.value + 1
+    if isinstance(node, ast.Name):
+        if node.id == "__file__":
+            return 0
+        return levels.get(node.id)
+    return None
+
+
+def _collect_manual_root_derivations(tree, rel: str, src: str):
+    """找出业务语义里手工从 __file__ / 脚本目录向上推工具仓根或主仓根的站点。
+
+    允许纯 sys.path 引导（bootstrap-only）；只拦模块级根变量被业务读取、或在运行语句里
+    直接内联根推导。根级脚本（depth=1）自身目录就是工具仓根，不在此规则内。
+    """
+    depth = len(Path(rel).with_suffix("").parts)
+    if depth < 2:
+        return []
+    parents = _parent_map(tree)
+
+    def enclosing_stmt(node):
+        cur = node
+        while cur in parents:
+            cur = parents[cur]
+            if isinstance(cur, ast.stmt):
+                return cur
+        return None
+
+    levels = {"__file__": 0}
+    root_vars = {}
+    module_assigns = {}  # stmt -> [target names]
+    for stmt in tree.body:
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = stmt.value
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        names = [t.id for t in targets if isinstance(t, ast.Name)]
+        lv = _expr_file_level(value, levels)
+        if lv is not None:
+            for name in names:
+                levels[name] = lv
+                if lv >= depth:
+                    root_vars[name] = lv
+            module_assigns[stmt] = names
+
+    # 模块级赋值语句中直接出现的 root 表达式（含条件表达式）；只认从 __file__/脚本目录本身推导，
+    # 不把「引用已登记 root 变量的普通业务赋值」卷进来。
+    base_levels = {k: v for k, v in levels.items() if v < depth}
+    for stmt in tree.body:
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt in module_assigns:
+            continue
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        names = [t.id for t in targets if isinstance(t, ast.Name)]
+        if names and any(_expr_file_level(n, base_levels) is not None
+                         and _expr_file_level(n, base_levels) >= depth
+                         for n in ast.walk(stmt.value)):
+            module_assigns[stmt] = names
+            for name in names:
+                root_vars[name] = depth  # 表达式含条件分支，按最坏情况记
+
+    semantic = []
+    # 1) 模块级根变量被业务语句读取（传递经过另一个模块级根赋值也算）
+    edges = defaultdict(set)
+    direct = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            continue
+        if node.id not in root_vars:
+            continue
+        stmt = enclosing_stmt(node)
+        if stmt is None or _is_bootstrap_stmt(stmt, src):
+            continue
+        if stmt in module_assigns:
+            for target in module_assigns[stmt]:
+                if target != node.id:
+                    edges[target].add(node.id)
+            continue
+        direct.setdefault(node.id, []).append((node.lineno, stmt))
+    contaminated = set(direct)
+    changed = True
+    while changed:
+        changed = False
+        for target, deps in edges.items():
+            if target not in contaminated and deps & contaminated:
+                contaminated.add(target)
+                changed = True
+    seen = set()
+    for src_var in sorted(contaminated):
+        lv = root_vars[src_var]
+        for line, stmt in direct.get(src_var, []):
+            key = (line, "manual-root-assignment", src_var, ast.unparse(stmt))
+            if key in seen:
+                continue
+            seen.add(key)
+            semantic.append({
+                "line": line,
+                "kind": "manual-root-assignment",
+                "name": src_var,
+                "level": lv,
+                "depth": depth,
+                "expr": ast.unparse(stmt).replace("\n", " ")[:160],
+            })
+
+    # 2) 运行语句里直接内联 __file__ 根推导（不在模块级根变量赋值里）
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Call, ast.Attribute, ast.Subscript)):
+            continue
+        lv = _expr_file_level(node, levels)
+        if lv is None or lv < depth:
+            continue
+        stmt = enclosing_stmt(node)
+        if stmt is None or _is_bootstrap_stmt(stmt, src) or stmt in module_assigns:
+            continue
+        key = (node.lineno, "manual-root-inline", ast.unparse(node), ast.unparse(stmt))
+        if key in seen:
+            continue
+        seen.add(key)
+        semantic.append({
+            "line": node.lineno,
+            "kind": "manual-root-inline",
+            "name": "",
+            "level": lv,
+            "depth": depth,
+            "expr": ast.unparse(stmt).replace("\n", " ")[:160],
+        })
+    semantic.sort(key=lambda r: (r["line"], r["kind"], r["name"], r["expr"]))
+    return semantic
+
+
 def _collect_path_syntax(tree, roots):
     parents = _parent_map(tree)
     docs = _docstring_nodes(tree)
@@ -561,6 +717,7 @@ def build_map(here=HERE, roots=None) -> dict:
         path_mods, path_apis = _collect_path_apis(tree)
         env_vars = _collect_env_vars(tree)
         literals, joins = _collect_path_syntax(tree, snap)
+        root_derivations = _collect_manual_root_derivations(tree, rel, src)
         modules[mod_id] = {
             "family": _family(rel),
             "imports": imports,
@@ -569,6 +726,7 @@ def build_map(here=HERE, roots=None) -> dict:
             "env_vars": env_vars,
             "raw_joins": joins,
             "path_literals": literals,
+            "manual_root_derivations": root_derivations,
         }
 
     edges = set()
@@ -592,6 +750,7 @@ def build_map(here=HERE, roots=None) -> dict:
     env_root_uses = sum(1 for m in modules.values()
                         for ev in m["env_vars"] if ev["root_contract"])
     lit_count = sum(len(m["path_literals"]) for m in modules.values())
+    root_deriv_count = sum(len(m.get("manual_root_derivations") or []) for m in modules.values())
     summary = {
         "scripts": len(scripts),
         "parsed": len(modules),
@@ -601,6 +760,7 @@ def build_map(here=HERE, roots=None) -> dict:
         "root_env_uses": env_root_uses,
         "raw_join_sites": raw_join_count,
         "path_literal_sites": lit_count,
+        "manual_root_derivation_sites": root_deriv_count,
         "edges": dict(sorted(Counter(e["kind"] for e in edge_rows).items())),
     }
     return {
@@ -619,10 +779,12 @@ def _add_occurrence(groups, key, item):
 
 def audit_map(mp: dict) -> dict:
     modules = mp.get("modules") or {}
-    raw_sites, lit_groups, sig_groups, env_sites = [], defaultdict(list), defaultdict(list), []
+    raw_sites, lit_groups, sig_groups, env_sites, root_sites = [], defaultdict(list), defaultdict(list), [], []
     for mod_id, m in sorted(modules.items()):
         approved = mod_id in APPROVED_PATH_FILES
         uses_api = bool(m.get("path_apis"))
+        for rd in m.get("manual_root_derivations") or []:
+            root_sites.append({"file": mod_id, **rd})
         for lit in m.get("path_literals", []):
             _add_occurrence(lit_groups, lit["value"],
                             {"file": mod_id, "line": lit["line"], "approved": approved})
@@ -689,6 +851,15 @@ def audit_map(mp: dict) -> dict:
             "signature": ev["name"],
             "approved": ev["approved"],
         })
+    for rd in root_sites:
+        findings.append({
+            "rule": "manual-root-derivation",
+            "file": rd["file"],
+            "line": rd["line"],
+            "signature": f"{rd.get('kind', '')}:{rd.get('name', '')}:{rd.get('expr', '')}",
+            "expr": rd.get("expr", ""),
+            "approved": rd["file"] in APPROVED_PATH_FILES,
+        })
     findings.sort(key=lambda r: (r["file"], r["line"], r["rule"], r["signature"]))
 
     def count_rule(rule):
@@ -703,11 +874,13 @@ def audit_map(mp: dict) -> dict:
             "raw-path-concat": count_rule("raw-path-concat"),
             "duplicate-path-literal": count_rule("duplicate-path-literal"),
             "direct-root-env": count_rule("direct-root-env"),
+            "manual-root-derivation": count_rule("manual-root-derivation"),
         },
         "actionable_by_rule": {
             "raw-path-concat": sum(1 for f in actionable if f["rule"] == "raw-path-concat"),
             "duplicate-path-literal": sum(1 for f in actionable if f["rule"] == "duplicate-path-literal"),
             "direct-root-env": sum(1 for f in actionable if f["rule"] == "direct-root-env"),
+            "manual-root-derivation": sum(1 for f in actionable if f["rule"] == "manual-root-derivation"),
         },
         "duplicate_path_literal_groups": len(duplicate_paths),
         "duplicate_concat_signature_groups": len(duplicate_joins),

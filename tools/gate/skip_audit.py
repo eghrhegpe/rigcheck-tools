@@ -30,6 +30,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, write_json  # noqa: E402
 
 from rigcheck_util import ensure_utf8_stdio
@@ -42,7 +43,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 BASELINE = HERE / "baselines" / "skip_audit_baseline.json"
 
 ENV_RX = re.compile(

@@ -37,7 +37,7 @@ import re
 import sys
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, TOOL_REPO_ROOT  # noqa: E402
 
 ASSETS = ("茉子", "丛雨", "小春", "芳乃", "芦花", "莲", "独角兽", "百可花", "静羽", "蕾娜", "所长",
           "matsuri", "congyu", "koharu", "fangnai", "luhua", "unicorn", "hyakka", "shizuhane")
@@ -154,8 +154,7 @@ def table(rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
-    ap.add_argument("--ledger", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                                                     "rigcheck_tools.py"))
+    ap.add_argument("--ledger", default=os.path.join(str(TOOL_REPO_ROOT), "rigcheck_tools.py"))
     ap.add_argument("--md", default=None)
     ap.add_argument("--json", dest="js", default=None)
     ap.add_argument("--top", type=int, default=20)

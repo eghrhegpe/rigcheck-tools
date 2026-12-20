@@ -16,6 +16,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
 from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 
@@ -28,7 +29,7 @@ import tempfile
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 BAD_ARG = "@@@"
 

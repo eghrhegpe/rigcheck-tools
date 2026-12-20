@@ -11,6 +11,7 @@ import os as _arch_os, sys as _arch_sys
 _ARCH_ROOT = _arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.dirname(_arch_os.path.abspath(__file__))))
 if _ARCH_ROOT not in _arch_sys.path:
     _arch_sys.path.insert(0, _ARCH_ROOT)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from pathlib import Path
 from paths_hash import sha256_file as _sha256_file   # 文件摘要唯一实现
 import argparse, json, os
@@ -19,9 +20,9 @@ from tools.part.piece_texture import parse_obj, write_obj
 from shell import shell_key
 from rigcheck_util import write_json  # noqa: E402
 
-BASE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '.work/trials/t3_shells/fanai_私服_weld_packed')
-FEAT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '.work/trials/t3_features/b1_v2_features.obj')
-OUTDIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), '.work/trials/t3_w0b/head_crop')
+BASE = os.path.join(str(TOOL_REPO_ROOT), '.work/trials/t3_shells/fanai_私服_weld_packed')
+FEAT = os.path.join(str(TOOL_REPO_ROOT), '.work/trials/t3_features/b1_v2_features.obj')
+OUTDIR = os.path.join(str(TOOL_REPO_ROOT), '.work/trials/t3_w0b/head_crop')
 
 cap_hair = shell_key.cap_top      # 唯一实现在 shell_key.cap_top（原两处同名不同大小写副本）
 

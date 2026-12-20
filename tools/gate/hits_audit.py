@@ -40,11 +40,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from rigcheck_util import get_roots  # noqa: E402
+
+HERE = TOOL_REPO_ROOT
 
 HIT_FILE = "shot_spec_hits.jsonl"
 SPEC_ENGINE_SYMS = ("ENGINE", "shot_engine.py")

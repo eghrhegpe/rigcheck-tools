@@ -6,9 +6,12 @@
 - 加载后必须 `validate`：未知键报错、骨名不存在报错。白名单漏项的代价从改代码降成改 json，
   所以校验必须比代码更严，否则「写错一个名字」会静默通过。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 # path bootstrap: repo root + script dir (moved into tools/rig)
 import os as _rc_os, sys as _rc_sys
-_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
+_rc_ROOT = str(TOOL_REPO_ROOT)
 if _rc_ROOT not in _rc_sys.path:
     _rc_sys.path.insert(0, _rc_ROOT)
 import json, os

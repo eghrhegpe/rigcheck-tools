@@ -26,6 +26,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import append_jsonl, read_json, read_jsonl  # noqa: E402
 
 import json
@@ -33,7 +34,7 @@ import os
 from pathlib import Path
 
 DIR = Path(os.environ.get("RIGCHECK_CRITERIA_DIR")
-           or Path(__file__).resolve().parents[2] / "criteria")
+           or TOOL_REPO_ROOT / "criteria")
 ROUTES = Path(os.environ.get("REPAIR_ROUTES") or DIR / "repair_routes.json")
 _CACHE: dict = {}
 

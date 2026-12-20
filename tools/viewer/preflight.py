@@ -9,13 +9,14 @@
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))))  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import run_capture, py_argv  # noqa: E402
 
 import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 FAST = [
     ("自洽判据", py_argv("test_view_selfcheck.py")),
     ("截图基线", py_argv("test_shot_base.py")),

@@ -16,6 +16,7 @@ _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.pa
 for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import re
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from pathlib import Path
 
 from proc_io import run_capture, git_argv  # noqa: E402
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 LEDGER_FILES = ("rigcheck_tools.py", "infrastructure/registry/ledger_appended.py")
 
 

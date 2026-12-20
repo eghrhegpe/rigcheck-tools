@@ -18,13 +18,14 @@ import 即执行，既不能复用也不能被别的工具当库调。本工具�
   python3 importability_audit.py --json out.json
   python3 importability_audit.py --class BARE_MAIN --list
 """
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
 import json
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
 SKIP_DIRS = {"core", "__pycache__", ".git", "reports", "docs"}

@@ -17,6 +17,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 import argparse
@@ -24,7 +25,7 @@ import json
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = str(TOOL_REPO_ROOT)
 
 
 def main():

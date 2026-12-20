@@ -23,13 +23,14 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import json
 import os
 import sys
 import registry
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json, run_capture, py_argv  # noqa: E402

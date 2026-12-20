@@ -21,6 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import run_capture, git_argv, py_argv  # noqa: E402
 from paths_hash import text_digest, reports_root  # noqa: E402  摘要/报告根唯一实现
 from core import cli
@@ -37,7 +38,7 @@ import io
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = str(TOOL_REPO_ROOT)
 SKIP_DIRS = {"core", "probe", "gate", "pipeline", "legacy", "docs", "reports", "tools",
              ".git", "__pycache__", "assets", "shots"}
 

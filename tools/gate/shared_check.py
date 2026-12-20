@@ -14,6 +14,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
 import registry  # noqa: E402  （族目录搬迁后统一走 find_script 解析：根→legacy→各族）
 import argparse
@@ -23,7 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 
 # 绑定阶段核心：换资产（人形/鱼/鸟/四足/医学生物）都要用的那一套
 CORE = [

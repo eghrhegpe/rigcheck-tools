@@ -20,6 +20,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
 
 import json
@@ -27,7 +28,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 BASE = HERE / "baselines" / "criteria_audit.json"
 SKIP_DIRS = {"archive", "tests", "vendor", "node_modules", "__pycache__", ".git",
              "reports"}          # reports/ 是账仓（另一棵 git 树），不是工具代码

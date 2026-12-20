@@ -13,6 +13,7 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 from core.cli import payload as _argv  # noqa: E402
 from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
@@ -32,7 +33,7 @@ done = 0
 for pi, p in enumerate(paths):
     if pi < skip:
         continue
-    row = dict(file=os.path.relpath(p, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
+    row = dict(file=os.path.relpath(p, str(REPO_ROOT)))
     try:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         if p.lower().endswith(".glb") or p.lower().endswith(".gltf"):

@@ -22,12 +22,13 @@ import sys
 import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底）
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 rigcheck_util.ensure_utf8_stdio()
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 OUT = os.path.join(str(reports_root()), "synthetic")
 
 

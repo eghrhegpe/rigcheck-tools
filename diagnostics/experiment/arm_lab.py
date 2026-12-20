@@ -10,9 +10,12 @@
   <dir>/<stem>/arm.blend, weighted.blend, poses/*, report.txt
   <dir>/summary.jsonl  每件一行（关键读数，便于跨件对比）
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import sys, os, json, shutil
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = str(TOOL_REPO_ROOT)
 sys.path.insert(0, ROOT)
 from proc_io import append_jsonl, read_jsonl, run_capture, py_argv  # noqa: E402
 import registry

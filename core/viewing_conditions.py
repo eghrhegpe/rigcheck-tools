@@ -33,12 +33,15 @@ spread 闸画 24 还是 30、texel density 区间——其实都是同一个问�
 """
 from __future__ import annotations
 # path bootstrap: repo root + script dir (layered migration)
+import os as _path_os, sys as _path_sys
+_path_sys.path.insert(0, _path_os.path.dirname(_path_os.path.dirname(_path_os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json  # noqa: E402
 import json
 from pathlib import Path
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "viewing_conditions.json"
-USAGE_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "asset_usage.json"
+CONFIG = TOOL_REPO_ROOT / "configs" / "viewing_conditions.json"
+USAGE_CONFIG = TOOL_REPO_ROOT / "configs" / "asset_usage.json"
 USAGES = ("minify_only", "inspectable", "undecided")
 
 DEFAULT_HEIGHT_M = 1.65

@@ -13,11 +13,14 @@ three 视图呈白剪影。reports 是账仓、PNG 是可重跑「料」不进 g
 + 有贴图可算密度（textures>0，否则 glb_uv_peek 按设计不出分色图——白模白剪影属预期）
 + 缺同 stem uvmap。已有图一律跳过，不覆盖（账仓 mtime/内容不动）。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402
 
 import os, sys, glob, argparse
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ROOT = os.path.dirname(HERE)
+HERE = str(TOOL_REPO_ROOT)
+ROOT = str(REPO_ROOT)
 sys.path.insert(0, HERE)
 from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （直跑件打印 ✓⚠→ 的 GBK 兜底，docs/143 #6）

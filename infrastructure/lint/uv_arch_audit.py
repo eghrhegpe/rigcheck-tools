@@ -21,6 +21,7 @@
 用当前量刷新基线（只允许在治理评审后执行）。
 """
 from __future__ import annotations
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
 import ast
@@ -30,7 +31,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 DEFAULT_BASELINE = "uv/architecture_baseline.json"
 RATCHET_KEYS = (
     "files_gt_600", "func_args_ge_6", "func_args_ge_10", "funcs_gt_120",

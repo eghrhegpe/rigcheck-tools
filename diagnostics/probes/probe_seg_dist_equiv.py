@@ -30,8 +30,9 @@ import numpy as np
 from mathutils import Vector
 
 # 一次 bootstrap：B4 的 verdictify 曾在这里插过一行 `sys.path.insert(...)`，而本文件那时
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 # 还没有 `import sys`，于是这个「等价性证据」脚本自己在导入期就 NameError（证据跑不起来）。
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 sys.path.insert(0, HERE)
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from core.geom import seg_dist as CANON  # noqa: E402

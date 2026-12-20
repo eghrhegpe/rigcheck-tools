@@ -23,6 +23,7 @@ import os as _os, sys as _sys  # layout bootstrap
 _rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 if _rc_ROOT not in _sys.path:
     _sys.path.insert(0, _rc_ROOT)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import functools
 import re
 import subprocess
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv, REPO_ROOT
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 ROOT = REPO_ROOT
 LEGACY = HERE / "legacy"
 

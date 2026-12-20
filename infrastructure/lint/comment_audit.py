@@ -11,13 +11,16 @@
     python _rigcheck/comment_audit.py --json     # 逐文件明细（给脚本/测试用）
     python _rigcheck/comment_audit.py --list-long  # 点名最长的 20 条
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import json
 import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 VIEWER = HERE / "defect_viewer"
 
 # 术语密度：这些词在注释里出现，读者要先学一套内部黑话才看得懂

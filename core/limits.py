@@ -12,6 +12,9 @@
 未知 name/rule 一律抛错——门限写错名字必须是硬错，不能静默放行。
 """
 from __future__ import annotations
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import os
 from pathlib import Path
@@ -19,7 +22,7 @@ from pathlib import Path
 from core import criteria as C
 
 DIR = Path(os.environ.get("RIGCHECK_CRITERIA_DIR")
-           or Path(__file__).resolve().parents[1] / "criteria")
+           or TOOL_REPO_ROOT / "criteria")
 _CACHE: dict = {}
 
 

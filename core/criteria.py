@@ -27,6 +27,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 from proc_io import json_sha256, read_json, write_json  # noqa: E402
 
 import json
@@ -144,7 +145,7 @@ def load_json(doc: dict, source: str = "<dict>") -> Criteria:
 def load(path) -> Criteria:
     path = Path(path)
     if not path.is_file() and path.suffix == "":      # 允许只写名字：skirt_gt → criteria/skirt_gt.json
-        alt = Path(__file__).resolve().parents[1] / "criteria" / (str(path) + ".json")
+        alt = TOOL_REPO_ROOT / "criteria" / (str(path) + ".json")
         if alt.is_file():
             path = alt
     return load_json(read_json(path), str(path))

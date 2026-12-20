@@ -12,6 +12,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 from pathlib import Path
 import riglib   # read_json_or：根级公共层（基础设施不 import shot 领域包）
 import paths
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 REPORTS = paths.REPORTS
 
@@ -30,7 +31,7 @@ def _refs(reports: Path):
                 sd = e.get("shots_dir") or ""
                 if "visual_proof" in sd:
                     names.add(Path(sd).name)
-    for p in sorted((Path(__file__).resolve().parents[2] / "tests").glob("test_*.py")):
+    for p in sorted((TOOL_REPO_ROOT / "tests").glob("test_*.py")):
         for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
             if "visual_proof" not in line:
                 continue

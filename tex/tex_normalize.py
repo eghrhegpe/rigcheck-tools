@@ -476,7 +476,7 @@ def check_root(root: Path):
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="贴图存放/命名收敛（plan→apply→check）")
-    ap.add_argument("--root", default=str(default_asset_root(Path(__file__).resolve().parent.parent.parent)))
+    ap.add_argument("--root", default=str(default_asset_root()))
     ap.add_argument("--only", default="")
     ap.add_argument("--plan", default="", help="只出计划，落盘 JSON")
     ap.add_argument("--apply", action="store_true", help="执行计划并写改名账")

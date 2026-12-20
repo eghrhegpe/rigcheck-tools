@@ -15,6 +15,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 from rigcheck_util import exit_cli  # noqa: E402
 from core import glbchunk  # noqa: E402
 import argparse
@@ -100,7 +101,7 @@ def main(argv=None):
     rows = []
     if a.scan:
         from glob import glob
-        root = Path(__file__).resolve().parents[2]
+        root = TOOL_REPO_ROOT
         pat = a.scan if Path(a.scan).is_absolute() else str(root / a.scan)
         for p in sorted(glob(pat, recursive=True)):
             rows.append(probe(Path(p)))

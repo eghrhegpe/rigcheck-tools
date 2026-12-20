@@ -15,6 +15,7 @@ rest 本来就有的褶皱不会改变这个量；只有整片一起滚过去才
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json  # noqa: E402
 from dataclasses import dataclass, asdict
 import json
@@ -73,7 +74,7 @@ PEN_CONFIG_KEYS = ("gate_rev", "criteria_mode", "max_points", "max_delta_mm",
 PEN_MODES = ("delta_over_rest", "absolute")
 PEN_STATUS = ("uncalibrated", "calibrated")
 PEN_VERDICTS = ("PASS", "FAIL", "UNVERIFIED")
-PEN_ROOT = Path(__file__).resolve().parent.parent        # _rigcheck/
+PEN_ROOT = TOOL_REPO_ROOT        # _rigcheck/
 PEN_CONFIG_PATH = PEN_ROOT / "configs" / "skirt_pen_gate.json"
 
 _EVIDENCE_KEYS = ("asset_id", "asset", "asset_fingerprint", "skeleton_signature",

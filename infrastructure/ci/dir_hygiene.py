@@ -26,6 +26,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 import ast
@@ -34,7 +35,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = TOOL_REPO_ROOT
 
 SKIP_DIRS = {".git", ".work", "__pycache__", "node_modules", ".venv", "venv", "reports"}
 

@@ -4,6 +4,7 @@ import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
 if _rc_ROOT not in _rc_sys.path:
     _rc_sys.path.insert(0, _rc_ROOT)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from core.units_contract import (  # noqa: F401  兼容转发（旧路径）
     HEIGHT_REF,
     SOLE_REF,
@@ -24,6 +25,5 @@ from core.units_contract import (  # noqa: F401  兼容转发（旧路径）
 
 if __name__ == "__main__":
     import runpy
-    from pathlib import Path
-    runpy.run_path(str(Path(__file__).resolve().parents[2] / "core" / "units_contract.py"),
+    runpy.run_path(str(TOOL_REPO_ROOT / "core" / "units_contract.py"),
                    run_name="__main__")

@@ -35,7 +35,7 @@ from core.rig_families import verdict as anatomy_verdict  # noqa: E402  （2026-
 from core.rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
 from core.glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS, tri_count as _tri_count  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
-from paths_hash import VOLUME_DIST, reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import REPO_ROOT, VOLUME_DIST, reports_root  # noqa: E402  报告根/资产库根唯一事实源
 from proc_io import write_json  # noqa: E402
 
 try:                    # 头注既定「numpy 可选，用于加速权重扫描」，R14 把这句兑现进实现
@@ -493,7 +493,7 @@ def main(argv=None):
         # 混进 8 条记录、4 个 FAIL，淹掉真闸门信号。判据直接复用 status_scan._is_asset_dir
         # （单源，别抄第二份）；仅当扫描根 == 仓库根时过滤——调用方显式指到子目录
         # 说明就是要看那块（--all 同义恢复）。单文件模式永不受影响。
-        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        repo_root = str(REPO_ROOT)
         roots = None
         if not args.all and os.path.samefile(os.path.abspath(args.path), repo_root):
             from pathlib import Path as _P

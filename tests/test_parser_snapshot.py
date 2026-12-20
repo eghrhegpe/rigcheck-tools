@@ -56,12 +56,16 @@ def _portable(v):
     runner 的 clone 在 `/home/runner/work/...`，于是「参数表与基线逐条一致」必红——
     红的是机器路径，不是参数。比较口径改成与 checkout 位置无关。
     """
-    root = HERE.parent                      # 主仓根（本文件在 _rigcheck/tests 下）
+    # 主仓根/工具仓根都按 paths_hash 的唯一解析结果归一：独立 worktree 下
+    # `HERE.parent` 是枢纽目录，不是主仓，直接拿它替换会把路径压成
+    # `<root>/AI-3d-model-library/...`，与基线里的 `<root>/rigcheck-assets` 漂移。
+    from paths_hash import REPO_ROOT, TOOL_REPO_ROOT
+    root = REPO_ROOT
+    tool = str(TOOL_REPO_ROOT)
     # The sibling and nested layouts both refer to the same asset checkout.
     if v == str(root.parent / "rigcheck-assets"):
         return "<root>/rigcheck-assets"
     if isinstance(v, str):
-        tool = str(HERE)
         if v == tool:
             return "<root>/_rigcheck"
         for sep in (os.sep, "/", "\\"):

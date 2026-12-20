@@ -29,6 +29,7 @@ GLB 烘出恒定假轨道（`docs/102`）。本脚本在打键前显式置 1.0�
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 import bpy, math, os, sys, glob, argparse
 
 from core.anim_tracks import add_nla_tracks  # noqa: E402
@@ -54,7 +55,7 @@ def _argv():
 def main():
     a = _argv()
     cfg = _cfg(a.asset, "anim")   # 不认识的资产在数据层就报错（列出可用件）
-    repo = a.repo or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    repo = a.repo or str(REPO_ROOT)
     ROOT = os.path.join(repo, a.asset, ".work", "tripo_redo")
     SRC = os.path.join(ROOT, cfg["src"])
     OUT_GLB = a.out_glb or os.path.join(ROOT, cfg["base"] + ".glb")

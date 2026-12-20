@@ -12,10 +12,10 @@ import os, glob, json, re, sys
 # 主仓根 = _rigcheck 的上一级；资产区按“嵌套/平级”两种布局探测，不写死本机绝对路径。
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _RIGCHECK_ROOT = os.path.dirname(_HERE)
-ROOT = os.path.dirname(_RIGCHECK_ROOT)
 if _RIGCHECK_ROOT not in sys.path:
     sys.path.insert(0, _RIGCHECK_ROOT)
-from paths_hash import VOLUME_ASSETS  # noqa: E402
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT, VOLUME_ASSETS  # noqa: E402  工具根/主仓根唯一来源
+ROOT = str(REPO_ROOT)
 ASSETS = next(
     (c for c in (os.path.join(ROOT, VOLUME_ASSETS), os.path.join(os.path.dirname(ROOT), VOLUME_ASSETS))
      if os.path.isdir(c)),

@@ -13,7 +13,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import SHOTS_SPEC_REL, file_digest, text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import SHOTS_SPEC_REL, TOOL_REPO_ROOT, file_digest, text_digest  # noqa: E402  摘要唯一实现
 
 import argparse
 import json
@@ -36,7 +36,7 @@ _AXIS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
 def _load(spec: dict) -> list:
     src = Path(spec["source"])
     if not src.is_absolute():
-        src = (Path(__file__).resolve().parent.parent / src).resolve()
+        src = (TOOL_REPO_ROOT / src).resolve()
     if not src.exists():
         raise FileNotFoundError(src)
     if src.suffix.lower() == ".blend":
@@ -129,7 +129,7 @@ def main() -> int:
     aspect = res[0] / res[1]
     outdir = Path(a.outdir or spec.get("output", SHOTS_SPEC_REL))
     if not outdir.is_absolute():
-        outdir = (Path(__file__).resolve().parent.parent / outdir).resolve()
+        outdir = (TOOL_REPO_ROOT / outdir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
 
     cams, cams_meta, files = {}, {}, []

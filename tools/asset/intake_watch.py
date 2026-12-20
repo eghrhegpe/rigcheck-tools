@@ -15,9 +15,12 @@ zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗
 快速层纯 Python(glb_gate/glb_uv_peek/obj_peek/uv_peek); FBX 纯 Python 读不了(114),
 只提示需 blender 深检; 深检层(shots/rigfit)不在此自动跑, 报告尾部给现成命令。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ROOT = str(TOOL_REPO_ROOT)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402

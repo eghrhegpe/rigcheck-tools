@@ -28,17 +28,20 @@
 入口：main(argv=None) → 0/1。供 run.py doctor 用 subprocess 调用（R10-F2：此前是「导入即执行」
 的模块级代码，`hasattr(module,'main')` 恒 False，doctor 靠 import 副作用跑，补个 __main__ 守卫就会静默空跑）。
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import os
 import sys
 
-_TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_TOOL_ROOT = str(TOOL_REPO_ROOT)
 if _TOOL_ROOT not in sys.path:
     sys.path.insert(0, _TOOL_ROOT)
 from proc_io import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
-from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, REPORTS_DIRNAME, sha256_of, SNAPSHOT_BACKUP_DIR, tool_repo_root, get_roots  # noqa: E402  （分块读，防大文件爆内存）
+from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, REPORTS_DIRNAME, REPO_ROOT, sha256_of, SNAPSHOT_BACKUP_DIR, tool_repo_root, get_roots  # noqa: E402  （分块读，防大文件爆内存）
 
 EXTS = {".blend", ".glb", ".fbx", ".npz"}
 # 整夹不收（R38-F30）：第三方依赖 + 快照夹
@@ -116,7 +119,7 @@ def _diff(old: dict, new: dict, root: str = ""):
 def main(argv=None, root=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     dry = "--dry-run" in argv
-    root = root or os.path.dirname(_TOOL_ROOT)
+    root = root or REPO_ROOT
     files = _collect(root)
     # sha256_of 分块读盘 + hashlib（CPython 对 >2KB 的 update 释放 GIL），
     # docs/188 预哈希同款并行口径：实测 489 文件/5.34GB 串行 15.6s → 4 线程 4.6s。

@@ -28,6 +28,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
@@ -39,7 +40,7 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = TOOL_REPO_ROOT
 
 # 阈值清单：名字 → {const, literal, hint, note}
 #   const   —— 权威常量名（None = 该阈值尚无权威常量）

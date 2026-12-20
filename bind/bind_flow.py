@@ -22,7 +22,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture  # noqa: E402
-from paths_hash import sha256_file as _sha256  # noqa: E402  文件摘要唯一实现（完整 64 位 SHA-256）
+from paths_hash import TOOL_REPO_ROOT, sha256_file as _sha256  # noqa: E402  文件摘要/工具根唯一实现
 import json
 import os
 import sys
@@ -134,8 +134,7 @@ def _split_contract_script():
     2026-12-17 事故：同目录拼接解析到 bind/split_contract.py（不存在）→ 子进程直接起不来，
     新会话只能写临时启动脚本绕过（并静默丢掉拆件出口契约这一段）。口径统一走 registry.find_script。"""
     import registry
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return registry.find_script(root, "split_contract.py")
+    return registry.find_script(TOOL_REPO_ROOT, "split_contract.py")
 
 
 def _run_split_contract(blend_path, out_json, src=""):

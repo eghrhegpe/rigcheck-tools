@@ -9,13 +9,16 @@
     python3 _rigcheck/run.py spec --md       # markdown 表（贴进 docs/795）
     python3 _rigcheck/run.py spec --check    # 查「谁在非权威文档里复述阈值」
 """
+import os as _path_boot_os, sys as _path_boot_sys  # noqa: E402
+_path_boot_sys.path.insert(0, _path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.dirname(_path_boot_os.path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import ast
 import json
 import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 

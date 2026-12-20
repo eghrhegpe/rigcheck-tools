@@ -4,10 +4,11 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from paths_hash import REPO_ROOT  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 D = os.environ.get("KOHARU_DIR") or os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "千恋万花-鞍马小春")
+    str(REPO_ROOT), "千恋万花-鞍马小春")
 SRC = os.path.join(D, '鞍马小春_四边面测试_OBJ.zip')
 GLB = os.path.join(D, '鞍马小春_四边面测试.glb')
 OBJ = os.path.join(D, '_objcheck_quad', 'model.obj')

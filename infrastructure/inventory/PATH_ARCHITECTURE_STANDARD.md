@@ -15,6 +15,7 @@
 1. **根解析单源**
    - 物理根只允许在 `paths_hash.py` 内探测；根环境变量（`RIGCHECK_TOOL_ROOT`、`RIGCHECK_MAIN_ROOT`、`RIGCHECK_REPORTS_ROOT`、`RIGCHECK_DIST`、`RIGCHECK_BINDING`、`RIGCHECK_ASSETS`、历史别名 `RIGCHECK_ASSET_ROOT`）只允许解析层读取。
    - 主仓根用 `REPO_ROOT`（或 `get_roots().main_root` / `main_repo_root()`），工具仓根用 `TOOL_REPO_ROOT`（或 `get_roots().tool_root`）；业务模块不得再写 `ROOT = HERE.parent` 假定标准嵌套布局，否则在独立 worktree / 同级布局下会指错仓。
+- 禁止在运行时用 `os.path.dirname(...__file__...)` / `Path(__file__).parents[N]` / `.parent.parent` 现场推工具仓根或主仓根（包括配置默认值、参数默认值、临时文件路径）。只允许在模块顶部为 `sys.path` 插入做 bootstrap-only 推导；推导出的变量一旦被业务语句读取，`audit` 会报 `manual-root-derivation`。
    - 业务代码需要根路径时，使用 `paths_hash.get_roots()` / `Roots` 字段，或 `reports_root()` / `dist_path()` / `asset_path()` / `ledger_path()` / `default_asset_root()` / `report_candidates()` 等兼容入口。
    - 禁止在 `paths_hash.py`、`paths.py` 之外新增读取上述根环境变量的代码。
 
@@ -30,7 +31,7 @@
 
 4. **修改流程（每次改路径代码都执行）**
    1. 先跑 `map` 更新依赖图，确认改动会影响的模块/路径 API/环境变量边；
-   2. 跑 `audit` 看是否新增重复字面量、原始拼接或直读根环境变量；
+   2. 跑 `audit` 看是否新增重复字面量、原始拼接、直读根环境变量或 `manual-root-derivation`（手工从 `__file__`/脚本目录向上推根）；
    3. 改代码，优先复用现有 `Roots`/`paths_hash`/`paths` API；
    4. 跑 `check`，要求 rc=0；有新增违规先改代码，不要把新增项塞进基线；
    5. 跑相关测试（至少 `python3 tests/test_path_architecture.py` 与既有路径测试）。
@@ -79,6 +80,6 @@ UV 架构基线合并后用 `python infrastructure/lint/uv_arch_audit.py --check
 
 ## 阶段输出物
 
-- 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、依赖边）
-- 架构体检：`reports/architecture/path_audit.json` + `path_audit.md`（重复路径字面量、重复拼接签名、原始拼接站点优先级、绕过解析层的根环境变量）
+- 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、手工根推导、依赖边）
+- 架构体检：`reports/architecture/path_audit.json` + `path_audit.md`（重复路径字面量、重复拼接签名、原始拼接站点优先级、绕过解析层的根环境变量、手工根推导）
 - 架构治理：本文件 + `path_architecture_baseline.json` + `path_architecture.py check` + `tests/test_path_architecture.py`

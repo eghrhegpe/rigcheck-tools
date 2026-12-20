@@ -7,9 +7,10 @@ import argparse
 import re
 from pathlib import Path
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = TOOL_REPO_ROOT
 PAT = re.compile(r"reports/(?:shots|visual_proof|vrt)")
 ALLOW = {"paths.py", "check_path_literals.py"}
 

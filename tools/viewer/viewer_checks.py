@@ -2,6 +2,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 
 import json
@@ -13,7 +14,7 @@ import tempfile
 
 from rigcheck_tools import TOOLS
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 
 
 _RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z0-9\-]+)""")
@@ -174,7 +175,7 @@ def _run_viewer_js_tests() -> int:
 
     def _one(p):
         try:
-            r = run_capture([node, str(p)], encoding="utf-8", errors="replace", timeout=120, cwd=str(HERE.parent))
+            r = run_capture([node, str(p)], encoding="utf-8", errors="replace", timeout=120, cwd=str(REPO_ROOT))
             return (p, r.returncode, (r.stdout or "") + (r.stderr or ""))
         except subprocess.TimeoutExpired:
             return (p, 1, "超时 >120s")
@@ -268,7 +269,7 @@ def _run_viewer_tscheck() -> int:
         print("    （手工跑：npx -y -p typescript@7 tsc -p _rigcheck/defect_viewer/tsconfig.json）")
         return 0
     try:
-        r = run_capture(cmd + ["-p", str(cfg), "--pretty", "false"], cwd=str(HERE.parent), encoding="utf-8", errors="replace", timeout=180)
+        r = run_capture(cmd + ["-p", str(cfg), "--pretty", "false"], cwd=str(REPO_ROOT), encoding="utf-8", errors="replace", timeout=180)
     except subprocess.TimeoutExpired:
         print("[SKIP] tsc 超时 >180s（首次拉包或网络慢），本次不判")
         return 0
@@ -278,7 +279,7 @@ def _run_viewer_tscheck() -> int:
         print(f"  toollint/viewer-types：{n} 个 js/ 模块 / tsc --checkJs 0 错")
         return 0
     for ln in errs[:15]:
-        print("  × " + ln.replace(str(HERE.parent) + "/", "")[:170])
+        print("  × " + ln.replace(str(REPO_ROOT) + "/", "")[:170])
     if len(errs) > 15:
         print(f"    …… 共 {len(errs)} 条，只列前 15")
     print(f"  toollint/viewer-types：{len(errs)} 条类型错误（改 JSDoc 标注或 js/globals.d.ts）")

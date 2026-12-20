@@ -21,6 +21,7 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__fi
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import json
 import re
@@ -31,7 +32,7 @@ from proc_io import atomic_write_text, write_json, run_capture, git_argv  # noqa
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from paths_hash import reports_root  # noqa: E402
 
-HERE = Path(__file__).resolve().parents[2]
+HERE = TOOL_REPO_ROOT
 DEFAULT_BASELINE = Path(__file__).resolve().parent / "architecture_census_baseline.json"
 SCHEMA_MAP = "architecture-census-map/v1"
 SCHEMA_AUDIT = "architecture-census-audit/v1"

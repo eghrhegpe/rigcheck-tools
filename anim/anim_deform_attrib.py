@@ -23,6 +23,7 @@ import numpy as np
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 STRETCH_GATE = 1.2
 
@@ -177,7 +178,7 @@ def _pose_clip(cs, name, frame):
 
 def measure_clip(clip="run", threshold=STRETCH_GATE, top_n=20, max_frames=None):
     """在 Blender 中跑一个 clip 并返回逐帧归因（复用 clip_suite.measure 单源）。"""
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo = str(TOOL_REPO_ROOT)
     if repo not in sys.path:
         sys.path.insert(0, repo)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

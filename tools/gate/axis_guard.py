@@ -30,12 +30,13 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import json
 import math
 import os
 import sys
 
-HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = str(TOOL_REPO_ROOT)
 sys.path.insert(0, HERE)
 from infrastructure.registry.blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
