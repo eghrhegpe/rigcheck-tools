@@ -1712,14 +1712,14 @@ function renderDefectOverview() {
   const poses = D.poses || [];
   const hasMesh = !!(D.positions && D.positions.length);
   const ga = gateAsset();
-  const _dmOwner = dataOwnership().owner;
+  const ownership = dataOwnership();   // 一次算清归属，下方警告与 gate 归属共用
   const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
   const warn = $('dWarn');
   if (warn) {
     warn.replaceChildren();   // 保留静态警告容器，跨服装标记随本次内容清除
     const how = hit?.how;
     const srcName = (D.glb || D.source || '').split(/[\\/]/).pop() || '未知源件';
-    const { owner: dmOwner, foreign, own, outfit: dmOutfit, crossOutfit } = dataOwnership();
+    const { owner: dmOwner, foreign, own, outfit: dmOutfit, crossOutfit } = ownership;
     if (!curAsset) {
       warn.hidden = false; warn.className = 'dwarn';
       warn.textContent = '未选资产：下面数字只代表这份 json 本身，未与任何资产指针件核对。';
@@ -1773,7 +1773,7 @@ function renderDefectOverview() {
   }
   const ps = poseSummary(D, gate);
   const ss = seamSummary(D);
-  const gs = gateSummary(D, ga, gate, gateSrc, _dmOwner);
+  const gs = gateSummary(D, ga, gate, gateSrc, ownership.owner);
   const worst = ps.worst;
   const metric = (k, v, s) => `<div class="dmetric" data-testid="vw-defect-metric"><div class="k">${esc(k)}</div>`
     + `<div class="v">${v}</div><div class="s" title="${esc(s)}">${esc(s)}</div></div>`;
