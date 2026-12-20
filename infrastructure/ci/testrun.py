@@ -115,6 +115,126 @@ LIVE_TREE_TESTS = frozenset({"test_path_architecture_live.py", "test_toollint_fa
 WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
 from proc_io import write_json, read_json, run_capture, git_argv, py_argv  # noqa: E402
 
+# 超时阶段诊断：子进程把极少量阶段点写到临时 jsonl（由父进程设置环境变量），
+# 父进程超时后据此区分「导入卡住 / 测试执行卡住 / 子进程等待」，并用 faulthandler
+# 在超时前 2s 打出 Python 栈尾。默认不写盘：只有 testrun 自己拉起的隔离 worker 才带环境变量。
+_TRACE_PATH = os.environ.get("RIGCHECK_TESTRUN_TRACE")
+_TRACE_T0 = time.monotonic()
+_TRACE_WARNED = False
+
+
+def _trace(event):
+    global _TRACE_WARNED
+    if not _TRACE_PATH:
+        return
+    try:
+        with open(_TRACE_PATH, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"event": event,
+                                 "at": round(time.monotonic() - _TRACE_T0, 3)},
+                                ensure_ascii=False) + "\n")
+    except OSError as e:
+        if not _TRACE_WARNED:
+            print(f"testrun 阶段追踪写入失败（{e}），本轮超时诊断可能缺阶段信息", file=sys.stderr)
+            _TRACE_WARNED = True
+
+
+def _read_trace(path):
+    events = []
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return events
+    for line in text.splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict) and item.get("event"):
+            events.append(item)
+    return events
+
+
+def _raw_text(raw):
+    if raw is None:
+        return ""
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", "replace")
+    return str(raw)
+
+
+def _stack_lines(blob, limit=4):
+    lines = [ln.strip() for ln in (blob or "").splitlines() if ln.strip()]
+    frames = [ln for ln in lines if ln.startswith('File "')]
+    # faulthandler 先打最内层（卡住的那一帧），取前几帧才能保留真正的热点函数。
+    picked = frames[:limit]
+    last = lines[-1] if lines else ""
+    if last and not last.startswith('File "') and last not in picked:
+        picked.append(last[:180])
+    if not picked:
+        picked = [ln[:180] for ln in lines[-3:]]
+    return [ln[:200] for ln in picked]
+
+
+def _timeout_diag(trace_events, blob, timeout):
+    last = trace_events[-1] if trace_events else {}
+    phase = last.get("event") or "unknown"
+    low = (blob or "").lower()
+    if phase == "import_start":
+        suspect = "python_import"
+    elif "blender" in low:
+        suspect = "blender_startup"
+    elif any(tok in low for tok in ("subprocess", "run_capture", "waitpid", "popen", "git ")):
+        suspect = "subprocess_wait"
+    elif phase == "import_done":
+        suspect = "test_execution"
+    elif phase == "worker_start":
+        suspect = "test_bootstrap"
+    else:
+        suspect = "unknown"
+    diag = {"phase": phase, "suspected_bottleneck": suspect,
+            "timeout_s": timeout, "events": trace_events[-12:]}
+    if isinstance(last.get("at"), (int, float)):
+        diag["last_event_at_s"] = last["at"]
+    stack = _stack_lines(blob)
+    if stack:
+        diag["stack_excerpt"] = stack
+    tail = [ln.strip()[:200] for ln in (blob or "").splitlines() if ln.strip()][-3:]
+    if tail:
+        diag["output_tail"] = tail
+    return diag
+
+
+def _enrich_timeout(rep, timeout):
+    diag = dict(rep.get("diag") or {})
+    diag["timeout_s"] = timeout
+    if "_secs" in rep:
+        diag["wall_s"] = rep["_secs"]
+    if "_queue_s" in rep:
+        diag["queue_s"] = rep["_queue_s"]
+    at = diag.get("last_event_at_s")
+    if isinstance(at, (int, float)) and isinstance(rep.get("_secs"), (int, float)):
+        diag["since_last_event_s"] = round(max(0.0, rep["_secs"] - at), 2)
+    rep["diag"] = diag
+    return rep
+
+
+def _exc_text(exc):
+    parts = []
+    for raw in (getattr(exc, "stderr", None), getattr(exc, "stdout", None)):
+        text = _raw_text(raw)
+        if text:
+            parts.append(text)
+    return "\n".join(parts)
+
+
+def _cp_text(cp):
+    parts = []
+    for raw in (getattr(cp, "stderr", None), getattr(cp, "stdout", None)):
+        text = _raw_text(raw)
+        if text:
+            parts.append(text)
+    return "\n".join(parts)
+
 
 def _load(path):
     name = path.stem
@@ -341,8 +461,15 @@ def _run_main(path, report, n, timeout=60):
     """判据在 __main__ 里的文件只有 `python file.py` 这一种跑法。"""
     try:
         cp = run_capture(py_argv(path), cwd=str(ROOT), env=_CHILD_ENV, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        report.append({"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"})
+    except subprocess.TimeoutExpired as e:
+        blob = _exc_text(e)
+        diag = {"phase": "main", "suspected_bottleneck": "main_execution",
+                "timeout_s": timeout}
+        if blob.strip():
+            diag["output_tail"] = [ln.strip()[:200] for ln in blob.splitlines()
+                                   if ln.strip()][-3:]
+        report.append({"file": path.name, "status": "TIMEOUT", "n": 0,
+                       "why": f">{timeout}s", "diag": diag})
         return "TIMEOUT"
     blob = (cp.stdout or "") + (cp.stderr or "")
     if "No module named 'bpy'" in blob or "No module named 'bmesh'" in blob:
@@ -376,13 +503,17 @@ def _run_main(path, report, n, timeout=60):
 def run_file(path, report):
     """返回 'PASS' / 'FAIL' / 'ERROR' / 'SKIP'。"""
     timeout = SLOW_TIMEOUT.get(path.name, 300)   # --blender 档要用；blender 起进程本身就 10s+
+    _trace("import_start")
     try:
         mod = _load(path)
     except SystemExit:
+        _trace("script_retry")
         return None            # 交给调用方按脚本模式重跑（无守卫的脚本式测试）
     except AssertionError as e:
+        _trace("script_retry_assert")
         return {"__script_retry__": True, "why": str(e)[:120]}
     except BaseException as e:                     # noqa: BLE001 - import 期什么都可能抛
+        _trace("import_error")
         if _needs_bpy(e):
             if _BLENDER_MODE:
                 return _run_via_blender(path, report, timeout)
@@ -395,6 +526,7 @@ def run_file(path, report):
         report.append({"file": path.name, "status": "ERROR", "why": f"{type(e).__name__}: {e}",
                        "n": 0, "tb": traceback.format_exc(limit=3)})
         return "ERROR"
+    _trace("import_done")
 
     # --- unittest 风格 ---
     suite = unittest.defaultTestLoader.loadTestsFromModule(mod)
@@ -532,8 +664,15 @@ def _run_script(path, timeout):
     """脚本式测试：子进程直跑，只看退出码。"""
     try:
         cp = run_capture(py_argv(path), cwd=str(ROOT), env=_CHILD_ENV, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
+    except subprocess.TimeoutExpired as e:
+        blob = _exc_text(e)
+        diag = {"phase": "script", "suspected_bottleneck": "script_execution",
+                "timeout_s": timeout}
+        if blob.strip():
+            diag["output_tail"] = [ln.strip()[:200] for ln in blob.splitlines()
+                                   if ln.strip()][-3:]
+        return {"file": path.name, "status": "TIMEOUT", "n": 0,
+                "why": f">{timeout}s", "diag": diag}
     tail = (cp.stdout or "").strip().split("\n")[-1:] or [""]
     blob = (cp.stdout or "") + (cp.stderr or "")
     # 三种「要 bpy」的形态都算：
@@ -569,25 +708,40 @@ def _run_isolated(path, timeout):
     """每个文件独立子进程跑：部分 test_*.py 在 import 期就有副作用（起 serve、写
     reports/checks、调 run.py 检查），同一进程里批量 import 会互相污染甚至挂死。"""
     fd, tmp = tempfile.mkstemp(suffix=".json")
-    import os
     os.close(fd)
+    tfd, trace = tempfile.mkstemp(suffix=".trace.jsonl")
+    os.close(tfd)
     try:
         cmd = py_argv(__file__, "--single", path, "--json", tmp)
         if _BLENDER_MODE:
             cmd.append("--blender")     # 子进程不继承全局开关，必须显式带过去
-        cp = run_capture(cmd, timeout=timeout, env=_CHILD_ENV)
-        if cp.returncode == 124 or (cp.returncode and not Path(tmp).read_text(encoding="utf-8").strip()):
+        env = dict(_CHILD_ENV)
+        env["RIGCHECK_TESTRUN_TRACE"] = trace
+        # 在父进程强杀前留栈：faulthandler 退出时把当前线程栈写进 stderr。
+        if timeout and float(timeout) > 1.0:
+            env["RIGCHECK_STACK_DUMP_AT"] = str(max(1.0, float(timeout) - 2.0))
+        cp = run_capture(cmd, timeout=timeout, env=env)
+        tmp_text = Path(tmp).read_text(encoding="utf-8").strip() if Path(tmp).exists() else ""
+        if cp.returncode == 124 or (cp.returncode and not tmp_text):
+            diag = _timeout_diag(_read_trace(trace), _cp_text(cp), timeout)
             return {"file": path.name, "status": "TIMEOUT", "n": 0,
-                    "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
-        data = json.loads(Path(tmp).read_text(encoding="utf-8") or "{}")
+                    "why": f">{timeout}s", "diag": diag,
+                    "out": (cp.stdout or "")[-300:]}
+        data = json.loads(tmp_text or "{}")
         rep = (data.get("report") or [{}])[0]
         if not rep or rep.get("__script_retry__"):
             return _run_script(path, timeout)
+        if rep.get("status") == "TIMEOUT":
+            base = _timeout_diag(_read_trace(trace), "", timeout)
+            rep["diag"] = {**base, **(rep.get("diag") or {})}
         return rep
-    except subprocess.TimeoutExpired:
-        return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
+    except subprocess.TimeoutExpired as e:
+        diag = _timeout_diag(_read_trace(trace), _exc_text(e), timeout)
+        return {"file": path.name, "status": "TIMEOUT", "n": 0,
+                "why": f">{timeout}s", "diag": diag}
     finally:
         Path(tmp).unlink(missing_ok=True)
+        Path(trace).unlink(missing_ok=True)
 
 
 def _set_blender_mode(a):
@@ -597,11 +751,29 @@ def _set_blender_mode(a):
 
 
 def _single(path):
-    report = []
-    r = run_file(Path(path), report)
-    if r is None:
-        report = [{"__script_retry__": True}]
-    return report
+    _trace("worker_start")
+    timer = None
+    dump_at = os.environ.get("RIGCHECK_STACK_DUMP_AT")
+    if dump_at:
+        try:
+            import faulthandler
+            faulthandler.dump_traceback_later(float(dump_at), exit=True)
+            timer = faulthandler
+        except (ImportError, ValueError, RuntimeError, OSError):
+            timer = None
+    try:
+        report = []
+        r = run_file(Path(path), report)
+        if r is None:
+            report = [{"__script_retry__": True}]
+        return report
+    finally:
+        if timer is not None:
+            try:
+                timer.cancel_dump_traceback_later()
+            except Exception as e:  # noqa: BLE001 - 清理不能覆盖真正的测试结果
+                print(f"testrun: faulthandler 定时器清理失败（{type(e).__name__}: {e}）",
+                      file=sys.stderr)
 
 
 CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
@@ -808,18 +980,24 @@ def main():
     report, tally = [], {}
     started = time.monotonic()
 
-    def _one(p):
+    def _one(p, submitted=None):
         to = SLOW_TIMEOUT.get(p.name, a.timeout)
-        t0 = time.time()
+        t0 = time.monotonic()
         rep = (_run_script(p, to) if is_script_style(p) else _run_isolated(p, to))
-        rep["_secs"] = round(time.time() - t0, 2)
+        rep["_secs"] = round(time.monotonic() - t0, 2)
+        if submitted is not None:
+            rep["_queue_s"] = round(max(0.0, t0 - submitted), 2)
+        if rep.get("status") == "TIMEOUT":
+            _enrich_timeout(rep, to)
         return rep
 
     deadline = (time.time() + a.budget) if a.budget > 0 else None
     if a.jobs > 1:
         # 每个测试都是独立子进程 + 唯一 mkstemp（见 _run_isolated），并行不需要锁。
+        submitted = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as ex:
-            report = list(ex.map(_one, paths))
+            futures = [ex.submit(_one, p, submitted) for p in paths]
+            report = [f.result() for f in futures]
     else:
         for p in paths:
             if deadline and time.time() > deadline:
@@ -838,18 +1016,22 @@ def main():
             if rep.get("status") != "TIMEOUT":
                 continue
             to = SLOW_TIMEOUT.get(p.name, a.timeout) * 3
-            t0 = time.time()
+            t0 = time.monotonic()
             again = (_run_script(p, to) if is_script_style(p) else _run_isolated(p, to))
-            secs = round(time.time() - t0, 2)
+            secs = round(time.monotonic() - t0, 2)
             if again.get("status") in ("PASS", "PASS_INLINE"):
                 rep.update(again)
                 rep["status"] = "PASS_RETRY"
                 rep["_secs"] = secs
+                rep.pop("diag", None)
                 rep["why"] = f"并行 >{SLOW_TIMEOUT.get(p.name, a.timeout)}s，单跑 {secs}s 过"
                 retried.append(rep)
             else:
+                if again.get("diag"):
+                    rep["diag"] = again["diag"]
                 rep["why"] = (f"并行超时 → 单跑复核仍 {again.get('status')}（{secs}s）")
                 rep["_secs"] = secs
+                _enrich_timeout(rep, to)
                 retried.append(rep)
 
     for p, rep in zip(paths, report):
@@ -920,6 +1102,17 @@ def main():
         if _still:
             print(f"TIMEOUT 复核仍超时：{len(_still)} 个"
                   f"（{' '.join(sorted(r['file'] for r in _still))}）")
+    timeout_rows = [r for r in report
+                    if r.get("status") == "TIMEOUT" and isinstance(r.get("diag"), dict)
+                    and r["diag"].get("phase")]
+    for r in timeout_rows:
+        d = r["diag"]
+        print(f"TIMEOUT 诊断 {r['file']}：wall={d.get('wall_s', '?')}s "
+              f"timeout={d.get('timeout_s', '?')}s queue={d.get('queue_s', 0)}s "
+              f"last_phase={d.get('phase')} since_last={d.get('since_last_event_s', '?')}s "
+              f"suspect={d.get('suspected_bottleneck')}")
+        if d.get("stack_excerpt"):
+            print("  栈尾：" + " | ".join(d["stack_excerpt"][-3:]))
     if wallclock_skipped:
         print(f"WALLCLOCK 未跑：{len(wallclock_skipped)} 个（{', '.join(p.name for p in wallclock_skipped)}；"
               "断言墙钟耗时，--jobs>1 抢核必然红，串行照跑）")

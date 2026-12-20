@@ -291,5 +291,48 @@ class IsolatedRoundTrip(unittest.TestCase):
             self.assertEqual(rep.get("file"), "t_裙.py")
 
 
+class TimeoutDiagnostics(unittest.TestCase):
+    """超时不能只留一句 >90s：至少指出卡在哪个阶段、哪个函数、排队多久。"""
+
+    def test_isolated_timeout_reports_phase_and_stuck_function(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = _mk(td, "t_hang.py",
+                    "import time\n\ndef test_hang():\n    time.sleep(6)\n")
+            rep = T._run_isolated(p, timeout=2.5)
+        self.assertEqual(rep.get("status"), "TIMEOUT", rep)
+        d = rep.get("diag") or {}
+        self.assertEqual(d.get("phase"), "import_done", d)
+        self.assertEqual(d.get("suspected_bottleneck"), "test_execution", d)
+        stack = " ".join(d.get("stack_excerpt") or [])
+        self.assertIn("test_hang", stack, d)
+
+    def test_jobs_report_queue_wait_per_file(self):
+        import contextlib
+        import io
+        import json
+        import time
+        with tempfile.TemporaryDirectory() as td:
+            paths = [_mk(td, f"test_{i}.py", "def test_ok():\n    assert True\n")
+                     for i in range(3)]
+            out_json = Path(td) / "out.json"
+
+            def fake(_path, _timeout):
+                time.sleep(0.12)
+                return {"file": _path.name, "status": "PASS", "n": 1}
+
+            with mock.patch.object(T, "_run_isolated", side_effect=fake), \
+                    mock.patch.object(T, "is_script_style", return_value=False), \
+                    mock.patch.object(sys, "argv",
+                                      ["testrun.py", "--jobs", "2", "--json", str(out_json)]
+                                      + [str(p) for p in paths]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = T.main()
+            self.assertEqual(rc, 0)
+            rows = json.loads(out_json.read_text(encoding="utf-8"))["report"]
+            self.assertEqual(len(rows), 3)
+            self.assertTrue(all("_queue_s" in r and r["_queue_s"] >= 0 for r in rows), rows)
+            self.assertGreater(max(r["_queue_s"] for r in rows), 0.03, rows)
+
+
 if __name__ == "__main__":
     unittest.main()
