@@ -322,45 +322,18 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
 
 
 def _script_in_scope(repo: str, rel: str) -> bool:
-    """规范脚本：根级 / 族目录 / architecture.json 声明层 / tests/test_*.py（__init__.py 不算）。
+    """任一 .py 脚本（`__init__.py` 除外）。
 
-    2026-12-20：旧实现只认根级与声明层（infrastructure/diagnostics/tools/workflows），
-    族目录（anim/ bind/ uv/ skirt/…）下的脚本改动不会触发 toollint --fast——分类后
-    提交期增量闸对大部分脚本再次失明。族目录判定与 registry.script_paths 同源。
+    2026-12-20：原口径只覆盖根级 + architecture.json 声明层。全仓脚本质量摸排修掉的
+    14 处 undefined name 全在未声明目录（scripts/ tests/ archive/ 及未登记层），
+    这些文件 staged 时 `toollint --fast` 根本不被触发 → 闸形同虚设。现放宽到全部 .py：
+    `run_fast` 内部按「本次新增行」判，不会让老文件存量红连坐；非 .py 改动仍不触发。
     """
-    if not rel.endswith(".py") or rel.endswith("/__init__.py") or rel == "__init__.py":
-        return False
-    if "/" not in rel:
-        return True
-    if rel.startswith("tests/") and Path(rel).name.startswith("test_"):
-        return True
-    parts = rel.split("/")
-    if len(parts) >= 2 and Path(rel).name.startswith(parts[0] + "_"):
-        return True
-    root = Path(repo)
-    fams = set()
-    try:
-        import registry
-        fams = {d.name for d in registry.family_dirs(root, include_partial=True)}
-    except Exception:  # noqa: BLE001 - 工具仓旧快照可能没有 registry，退回声明层判定
-        fams = set()
-    if parts[0] in fams:
-        return True
-    mf = root / "architecture.json"
-    try:
-        data = json.loads(mf.read_text(encoding="utf-8")) if mf.is_file() else {}
-        layers = data.get("layers", {})
-        if not isinstance(layers, dict):
-            return False
-        roots = {n for n, spec in layers.items()
-                 if isinstance(n, str) and isinstance(spec, dict) and spec.get("scripts", True)}
-        return parts[0] in roots
-    except (OSError, ValueError):
-        return False
+    return rel.endswith(".py") and not rel.endswith("/__init__.py")
 
 
 def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
-    """本次 staged 有**根级或声明层**脚本改动时跑 `toollint --fast`（D7-7c，实测约 2.9s）。
+    """本次 staged 有**任一 .py 脚本**改动时跑 `toollint --fast`（D7-7c；2026-12-20 起放宽到全层级）。
 
     只在工具仓形态生效（`<repo>/toollint.py` 存在）：主仓里 `_rigcheck` 被 ignore，
     工具改动不会进主仓 index；主仓钩子走的是 `$root/_rigcheck/precommit_paths.py`，
@@ -561,7 +534,7 @@ def main(repo: str = ".") -> int:
         _log_skip(repo, "term_ambiguous", cached)
     llbad, msg = toollint_gate(repo, cached)
     if llbad:
-        print("[precommit] 本次 staged 的根级脚本有新件卫生问题（toollint --fast，存量不连坐）：")
+        print("[precommit] 本次 staged 的脚本有卫生问题（toollint --fast，存量不连坐）：")
         print(msg.strip()[-800:])
         print("修：按上面每条改；未收编的进 rigcheck_tools.TOOLS 或挂 run.py/被引用。"
               "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")

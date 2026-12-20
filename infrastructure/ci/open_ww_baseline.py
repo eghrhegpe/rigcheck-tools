@@ -19,7 +19,6 @@ FROZEN = {
     'infrastructure/docs/claim_ledger.py': 1,
     'shell/shell_key.py': 1,
     'skirt/skirt_ring_bind.py': 1,
-    'skirt/skirt_rule_eval.py': 1,
     'tools/uv/atlas_batch.py': 1,
     'tools/uv/xatlas_quad.py': 1,
     'uv/uv_atlas_match.py': 1,

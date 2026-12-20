@@ -16,13 +16,13 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
     if _rc_p not in _rc_sys.path:
         _rc_sys.path.insert(0, _rc_p)
 import bpy, sys, json
-from core.cli import payload as _argv
-from rigcheck_util import write_json, SUSPECT_BONE_SHARE
-from infrastructure.registry import limits as LIM
+from core.cli import payload as _argv  # noqa: E402
+from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
+from infrastructure.registry import limits as LIM  # noqa: E402
 argv = _argv()
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
-tier = kv("tier", "pc"); LIM = 2 if tier in ("mobile",) else 4
+tier = kv("tier", "pc"); INFLUENCE_LIM = 2 if tier in ("mobile",) else 4
 WAIVER = [x for x in (kv("waiver", "") or "").split(",") if x]
 REASON = kv("reason", ""); TRIGGER = kv("trigger", "")
 # 取「真正在形变的那副骨架」：绑了 Armature 修改器的那副。资产里可能同时躺着
@@ -50,7 +50,7 @@ for o in bpy.data.objects:
         mx = max(mx, n); tv += 1
         if n > 4: over4 += 1
         if n > 2: over2 += 1
-print("A1 influence_count｜顶点 %d｜最大影响 %d｜>4 的 %d｜>2 的 %d（tier=%s 上限 %d）" % (tv, mx, over4, over2, tier, LIM))
+print("A1 influence_count｜顶点 %d｜最大影响 %d｜>4 的 %d｜>2 的 %d（tier=%s 上限 %d）" % (tv, mx, over4, over2, tier, INFLUENCE_LIM))
 if over4: bad.append("A1 %d 顶点影响 >4" % over4)
 elif tier == "mobile" and over2: print("   NOTE mobile 档 %d 顶点 >2 影响" % over2)
 

@@ -65,37 +65,47 @@ def _scan(here: Path, pattern: str, only=None):
     import registry
     scope = (os.environ.get("TOOLLINT_SCOPE") or "").strip().lower()
     if only:
-        pool = list(registry.script_paths(here))
-        td = here / "tests"
-        if td.is_dir():
-            pool += sorted(td.glob("*.py"))
-        names = set(only)
-        matched = []
-        for p in pool:
-            if not p.is_file() or ".git" in p.parts:
-                continue
-            if not fnmatch.fnmatch(p.name, pattern):
-                continue
-            rel = p.relative_to(here).as_posix()
-            if p.name in names or p.stem in names or rel in names or rel[:-3] in names:
-                matched.append(p)
-        return sorted(set(matched))
+        only = {str(n) for n in only}
+        rels = {n for n in only if "/" in n}
+        names = only - rels
+        out = set()
+        # 2026-12-20：显式相对路径（run_fast 的全层级 staged .py）直接按 here/rel 解析，
+        # 不要求文件在 registry.script_paths 池里（scripts/ archive/ 等未声明目录也能判）。
+        for n in rels:
+            q = here / n
+            if q.is_file() and ".git" not in q.parts and fnmatch.fnmatch(q.name, pattern):
+                out.add(q)
+        if names:
+            pool = list(registry.script_paths(here))
+            td = here / "tests"
+            if td.is_dir():
+                pool += sorted(td.glob("*.py"))
+            for q in pool:
+                if not q.is_file() or ".git" in q.parts:
+                    continue
+                if not fnmatch.fnmatch(q.name, pattern):
+                    continue
+                rel = q.relative_to(here).as_posix()
+                if q.name in names or q.stem in names or rel in names or rel[:-3] in names:
+                    out.add(q)
+        return sorted(out)
     if scope == "all":
-        return sorted(p for p in here.rglob(pattern) if p.is_file() and ".git" not in p.parts)
+        return sorted(q for q in here.rglob(pattern) if q.is_file() and ".git" not in q.parts)
     if scope == "root":
-        return sorted(p for p in here.glob(pattern) if p.is_file())
+        return sorted(q for q in here.glob(pattern) if q.is_file())
     pool = list(registry.script_paths(here))
     if pattern.startswith("test_"):
         td = here / "tests"
         if td.is_dir():
             pool += sorted(td.glob("*.py"))
     out = []
-    for p in pool:
-        if not p.is_file() or ".git" in p.parts:
+    for q in pool:
+        if not q.is_file() or ".git" in q.parts:
             continue
-        if fnmatch.fnmatch(p.name, pattern):
-            out.append(p)
+        if fnmatch.fnmatch(q.name, pattern):
+            out.append(q)
     return sorted(set(out))
+
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -170,10 +180,12 @@ def check_exit_code_contract(here: Path, only=None):
     # 而 _scan 默认只看根级 → 规则扫不到任何被调用脚本（恒真空转）。
     # 这里改成**按台账清单逐个看**：清单就是「被 run.py 子进程调用的脚本」的唯一真源。
     if only:
-        names = {n if n.endswith(".py") else n + ".py" for n in only}
+        names = {n if str(n).endswith(".py") else str(n) + ".py" for n in only}
+        bare = {n for n in names if "/" not in n}
         stems = {Path(n).stem for n in names}
         rels = [r for r in sorted(called)
-                if Path(r).name in names or Path(r).stem in stems or r in names]
+                if r in names or Path(r).name in names or Path(r).name in bare
+                or Path(r).stem in stems]
     else:
         rels = sorted(called)
     for rel in rels:
@@ -1094,7 +1106,7 @@ def open_without_with(here: Path, only=None):
     return hits
 
 
-def check_open_without_with(here: Path, only=None, frozen=None):
+def check_open_without_with(here: Path, only=None, frozen=None, raw=False):
     """按文件计数对账：new（超基线的调用点）/ debt（冻结总数）/ shrunk（清单该收紧的文件）。
 
     只拦增量：407 处一次改不完，硬红会把整道闸变成「所有人都学会 SKIP_PRECOMMIT」。
@@ -1109,7 +1121,8 @@ def check_open_without_with(here: Path, only=None, frozen=None):
     new = []
     for rel, lines in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln in sorted(lines)[allow:]:
+        picked = sorted(lines) if raw else sorted(lines)[allow:]
+        for ln in picked:
             new.append((rel, ln, f"open() 不在 with 里（该文件冻结 {allow} 处，本处超出）"))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1150,7 +1163,7 @@ def inline_json_dump(here: Path, only=None):
     return hits
 
 
-def check_inline_json_dump(here: Path, only=None, frozen=None):
+def check_inline_json_dump(here: Path, only=None, frozen=None, raw=False):
     """按文件计数冻结，只拦增量；降下来提示收紧（同规则 26）。"""
     if frozen is None:
         from infrastructure.lint import json_atomic_baseline
@@ -1162,7 +1175,8 @@ def check_inline_json_dump(here: Path, only=None, frozen=None):
     new = []
     for rel, lines in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln in sorted(lines)[allow:]:
+        picked = sorted(lines) if raw else sorted(lines)[allow:]
+        for ln in picked:
             new.append((rel, ln, f"json.dump 内联裸 open（该文件冻结 {allow} 处，本处超出）"))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1197,7 +1211,7 @@ def except_pass(here: Path, only=None):
     return hits
 
 
-def check_except_pass(here: Path, only=None, frozen=None):
+def check_except_pass(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import except_pass_baseline
         frozen = except_pass_baseline.FROZEN
@@ -1208,7 +1222,8 @@ def check_except_pass(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why + f"（该文件冻结 {allow} 处）"))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1293,7 +1308,7 @@ def open_no_encoding(here: Path, only=None):
     return hits
 
 
-def check_open_no_encoding(here: Path, only=None, frozen=None):
+def check_open_no_encoding(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.lint import open_encoding_baseline
         frozen = open_encoding_baseline.FROZEN
@@ -1304,7 +1319,8 @@ def check_open_no_encoding(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1351,7 +1367,7 @@ def mixed_return(here: Path, only=None):
     return hits
 
 
-def check_mixed_return(here: Path, only=None, frozen=None):
+def check_mixed_return(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import mixed_return_baseline
         frozen = mixed_return_baseline.FROZEN
@@ -1362,7 +1378,8 @@ def check_mixed_return(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1396,6 +1413,19 @@ def exit_in_library(here: Path, only=None):
             elif isinstance(n, ast.ImportFrom) and n.module:
                 imported.add(n.module.split(".")[0])
                 imported.add(n.module.split(".")[-1])
+    if only is not None:
+        # fast/only 模式只扫了本次改动的少数文件；「是否被别的文件 import」不能只看这几个，
+        # 否则改了库模块却没同时改 importer 时 sys.exit 会漏判。用轻量文本扫描补全全树 imported。
+        imp_re = re.compile(r"^\s*(?:from\s+([A-Za-z_]\w*)[\w.]*\s+import|import\s+([A-Za-z_]\w*))", re.M)
+        for q in sorted(here.rglob("*.py")):
+            if q in trees:
+                continue
+            try:
+                t = q.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for m in imp_re.finditer(t):
+                imported.add(m.group(1) or m.group(2))
     hits = []
     for p, tree in trees.items():
         if p.stem not in imported:
@@ -1412,7 +1442,7 @@ def exit_in_library(here: Path, only=None):
     return hits
 
 
-def check_exit_in_library(here: Path, only=None, frozen=None):
+def check_exit_in_library(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import exit_library_baseline
         frozen = exit_library_baseline.FROZEN
@@ -1423,7 +1453,8 @@ def check_exit_in_library(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)

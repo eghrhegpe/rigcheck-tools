@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from seam.seam_real_probe import _tex, sample_bilinear, probe, DIST  # noqa: E402
+from seam.seam_real_probe import _tex, sample_bilinear, DIST  # noqa: E402
 from seam.seam_index import seam_pairs_fast  # noqa: E402
 
 import numpy as np  # noqa: E402
@@ -102,7 +102,6 @@ def run_one(path: Path) -> list[dict]:
             n=len(s), auc_raw=_auc(sp, s), auc_loc=_auc(sp / gA, s / gA),
             tpr=float((sp > thr).mean()), fpr_pollute=float((s > thr_c).mean()),
         ))
-        del tex
     return out
 
 

@@ -368,7 +368,6 @@ G = {}
 for b in rig.data.bones:
     G[b.name] = o.vertex_groups.get(b.name) or o.vertex_groups.new(name=b.name)
 changed = 0
-DIAG = collections.defaultdict(lambda: dict(t=[], r=[], sw=[], pd=[])) if False else {}
 import collections as _c
 DIAG = _c.defaultdict(lambda: dict(t=[], r=[], sw=[], pd=[]))
 for i, side, f3, _rad in mask:

@@ -17,7 +17,17 @@ from parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as 
 
 _MAIN = __name__ == "__main__"
 a = sys.argv[sys.argv.index("--") + 1:] if _MAIN else []
-lines = [l.strip() for l in open(a[0], encoding="utf-8") if l.strip()] if a else []
+
+
+def _read_lines(argv):
+    """只有 blender 主入口才读 list.txt：import 本模块（_MAIN=False）不触发任何文件 I/O。"""
+    if not argv:
+        return []
+    with open(argv[0], encoding="utf-8") as f:
+        return [l.strip() for l in f if l.strip()]
+
+
+lines = _read_lines(a)
 
 
 def load(path):

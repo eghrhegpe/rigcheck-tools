@@ -2,8 +2,6 @@
 """workflows/binding/bindchain.py — `run.py bindchain` 领域实现（无骨架绑定链编排）。"""
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -32,8 +30,6 @@ def cmd_bindchain(a) -> int:
     dst = Path(a.out) if getattr(a, "out", None) else src.with_name(src.stem + "_chain.blend")
     w1 = dst.with_name(dst.stem + "_w.blend")
     w2 = dst.with_name(dst.stem + "_skirt.blend")
-    import subprocess
-    from infrastructure.registry import blender_path
     exe = blender_path.try_find()
     if not exe:
         print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
@@ -138,7 +134,6 @@ def cmd_bindchain(a) -> int:
                 print(f"× {label} 权重审计失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
                 return 1
             if semantic and label == "final":
-                import json
                 parts = read_json(evidence)["parts"]
                 bad = [name for name, row in parts.items()
                        if any(row[key] for key in ("zero", "off_sum", "over_limit", "illegal", "invalid_values"))]

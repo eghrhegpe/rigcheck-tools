@@ -35,9 +35,17 @@ BAD = """# 002-bad
 """
 
 
+_GIT_LEAK = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_COMMON_DIR",
+             "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
+             "GIT_NAMESPACE")
+
+
 def _git(cwd, *args, env=None):
+    # 2026-12-20：钩子里跑测试会继承 GIT_DIR/GIT_INDEX_FILE，临时仓的 commit 会写到真实仓 HEAD。
+    clean = {k: v for k, v in (env or os.environ).items() if k not in _GIT_LEAK}
     subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True,
-                   env=env or os.environ)
+                   env=clean)
 
 
 class StagedOnly(unittest.TestCase):
@@ -168,9 +176,11 @@ class StagedOnly(unittest.TestCase):
         self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["_rigcheck/run.py"]),
                          (False, ""))
 
-    def test_toollint_gate_skips_non_root_py(self):
-        (self.tmp / "toollint.py").write_text("print('x')\n", encoding="utf-8")
-        self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["sub/x.py"]), (False, ""))
+    def test_toollint_gate_covers_non_root_py(self):
+        """2026-12-20 全仓摸排后触发范围放宽到任一 .py（原口径只限根级/声明层）。"""
+        (self.tmp / "toollint.py").write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+        bad, _msg = precommit_paths.toollint_gate(str(self.tmp), ["sub/x.py"])
+        self.assertTrue(bad, "非根级 .py 改动也应触发 toollint --fast")
 
     def test_edit_old_doc_does_not_inherit_stock_dead_pointer(self):
         """老文档里的存量死指针，不该拦「只改了别处一行」的提交。

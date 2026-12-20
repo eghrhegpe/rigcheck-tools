@@ -99,11 +99,17 @@ def _part_weight(p, default_priority, priority_by_kind):
 
 def plan_atlas_groups(parts, *, budget_res=DEFAULT_BUDGET_RES, budget_texels=None,
                       allowed_res=DEFAULT_ALLOWED_RES, min_res=512, max_groups=None,
-                      default_priority=1.0, priority_by_kind=None):
+                      default_priority=1.0, priority_by_kind=None,
+                      quality_weights=None, min_res_by_name=None,
+                      importance=None, visibility=None):
     """固定总纹素预算内为每组分配分辨率（精确 DP，最大化 Σ weight·log2(res/min_res)）。
 
-    parts: [{name, kind?, area3?, priority?}, ...]
-    返回 plan dict；不可行预算直接抛 ValueError，不静默超预算。
+    parts: [{name, kind?, area3?, priority?, quality_weight?, min_res?, importance?, visibility?}, ...]
+    quality_weights / importance / visibility: 可选的质量/语义/相机权重（默认 1.0）。
+    min_res_by_name: 可选的分辨率硬下限。
+      · weight = priority × area3 × quality_weight × importance × visibility
+      · min_res_by_name / part.min_res 是该组的硬约束（必须属于 allowed_res 且 >= min_res）
+    返回 plan dict；不可行预算/非法约束直接抛 ValueError，不静默超预算。
     """
     parts = list(parts or [])
     if not parts:
@@ -125,12 +131,39 @@ def plan_atlas_groups(parts, *, budget_res=DEFAULT_BUDGET_RES, budget_texels=Non
     if len(parts) > budget_units:
         raise ValueError("预算只够 %d 张 %d 贴图，少于 part 数 %d" % (budget_units, min_res, len(parts)))
     pby = dict(KIND_PRIORITY); pby.update(priority_by_kind or {})
+    qw_map = {str(k): float(v) for k, v in (quality_weights or {}).items()}
+    imp_map = {str(k): float(v) for k, v in (importance or {}).items()}
+    vis_map = {str(k): float(v) for k, v in (visibility or {}).items()}
+    min_map = {str(k): int(v) for k, v in (min_res_by_name or {}).items()}
+    names = [str(p.get("name") or ("part_%d" % i)) for i, p in enumerate(parts)]
+    unknown = (set(qw_map) | set(min_map) | set(imp_map) | set(vis_map)) - set(names)
+    if unknown:
+        raise ValueError("quality_weights/min_res_by_name/importance/visibility 含未知部件: %s" % sorted(unknown))
     info = []
-    for p in parts:
+    for i, p in enumerate(parts):
+        name = names[i]
         kind, pr, area3 = _part_weight(p, default_priority, pby)
-        info.append(dict(name=str(p.get("name") or ("part_%d" % len(info))), kind=kind,
-                         priority=pr, area3=area3, weight=pr * area3,
-                         source=p))
+        def _pos_weight(kind, mapping):
+            raw = mapping[name] if name in mapping else p.get(kind, 1.0)
+            val = float(raw)
+            if not math.isfinite(val) or val <= 0.0:
+                raise ValueError("%s 必须是有限正数: %s=%r" % (kind, name, raw))
+            return val
+        qw = _pos_weight("quality_weight", qw_map)
+        imp = _pos_weight("importance", imp_map)
+        vis = _pos_weight("visibility", vis_map)
+        if name in min_map:
+            part_min = min_map[name]
+        elif p.get("min_res") is not None:
+            part_min = int(p.get("min_res"))
+        else:
+            part_min = int(min_res)
+        if part_min not in levels or part_min < int(min_res):
+            raise ValueError("min_res %d 必须在 allowed_res 中且 >= %d: %s" % (part_min, min_res, name))
+        info.append(dict(name=name, kind=kind, priority=pr, area3=area3,
+                         quality_weight=qw, importance=imp, visibility=vis,
+                         min_res=part_min,
+                         weight=pr * area3 * qw * imp * vis, source=p))
     n = len(info); B = budget_units
     NEG = -1e300
     dp = [NEG] * (B + 1); dp[0] = 0.0
@@ -139,10 +172,12 @@ def plan_atlas_groups(parts, *, budget_res=DEFAULT_BUDGET_RES, budget_texels=Non
     for i, it in enumerate(info):
         ndp = [NEG] * (B + 1)
         w = float(it["weight"])
+        start_li = levels.index(it["min_res"])
         for b0 in range(B + 1):
             if dp[b0] <= NEG / 2:
                 continue
-            for li, c in enumerate(costs):
+            for li in range(start_li, len(costs)):
+                c = costs[li]
                 b = b0 + c
                 if b > B:
                     continue
@@ -167,7 +202,9 @@ def plan_atlas_groups(parts, *, budget_res=DEFAULT_BUDGET_RES, budget_texels=Non
         used_texels += tex
         groups.append(dict(
             name=it["name"], kind=it["kind"], priority=round(it["priority"], 4),
-            area3=round(it["area3"], 4), res=int(r), texels=int(tex),
+            area3=round(it["area3"], 4), quality_weight=round(it["quality_weight"], 6),
+            importance=round(it["importance"], 6), visibility=round(it["visibility"], 6),
+            min_res=int(it["min_res"]), res=int(r), texels=int(tex),
             share_of_budget=round(tex / float(budget), 6),
             texel_density_scale=round(r / float(min_res), 3),
         ))
@@ -178,6 +215,13 @@ def plan_atlas_groups(parts, *, budget_res=DEFAULT_BUDGET_RES, budget_texels=Non
         budget_res=None if budget_texels is not None else int(budget_res),
         budget_texels=int(budget), budget_relative_to_4k=round(budget / float(4096 * 4096), 6),
         min_res=int(min_res), allowed_res=[int(r) for r in allowed],
+        quality_weighted=any(abs(it["quality_weight"] - 1.0) > 1e-12 for it in info),
+        importance_weighted=any(abs(it["importance"] - 1.0) > 1e-12 or abs(it["visibility"] - 1.0) > 1e-12 for it in info),
+        quality_weights={it["name"]: round(it["quality_weight"], 6) for it in info},
+        importance_by_name={it["name"]: round(it["importance"], 6) for it in info},
+        visibility_by_name={it["name"]: round(it["visibility"], 6) for it in info},
+        min_res_by_name={it["name"]: int(it["min_res"]) for it in info},
+        objective="sum(priority*area3*quality_weight*importance*visibility*log2(res/min_res))",
         groups=groups, texture_count=len(groups), material_slots=len(groups),
         used_texels=int(used_texels), budget_used_frac=round(used_texels / float(budget), 6),
         leftover_texels=int(budget - used_texels),

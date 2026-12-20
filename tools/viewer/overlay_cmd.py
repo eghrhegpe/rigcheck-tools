@@ -2,8 +2,6 @@
 """tools/viewer/overlay_cmd.py — `run.py overlay` 参考立绘叠加领域实现（从 run.py 下沉）。"""
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path

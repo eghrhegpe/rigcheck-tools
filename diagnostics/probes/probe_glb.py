@@ -13,7 +13,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from tools.glb import glbchunk  # noqa: E402
 import struct
-import sys
 
 def load_glb_json(path):
     return glbchunk.load(path)[0]
@@ -23,7 +22,6 @@ def read_accessor(g, idx, path):
     bv = g["bufferViews"][acc["bufferView"]]
     with open(path, "rb") as f:
         data = f.read()
-    boff = 20  # 12 header + 8 chunk0 len/type ... recompute properly below
     # find BIN chunk start
     jl = struct.unpack_from("<I", data, 12)[0]
     bin_off = 20 + 8 + jl
@@ -32,7 +30,6 @@ def read_accessor(g, idx, path):
     comp = acc["componentType"]
     ctype = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[comp]
     nc = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[acc["type"]]
-    sz = struct.calcsize(ctype)
     vals = struct.unpack_from(f"<{n*nc}{ctype}", data, start)
     return [list(vals[i*nc:(i+1)*nc]) for i in range(n)]
 

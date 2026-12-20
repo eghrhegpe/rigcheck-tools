@@ -177,6 +177,148 @@ def test_tangent_normal_bake_identity_and_rotation():
     print("OK tangent_normal_bake_identity_and_rotation", got, got2)
 
 
+def _nw_from_enc(enc, frame):
+    n = np.asarray(enc, float) * 2.0 - 1.0
+    n = n / max(float(np.linalg.norm(n)), 1e-12)
+    return n[0] * frame[0] + n[1] * frame[1] + n[2] * frame[2]
+
+
+def test_tangent_normal_plane_rotations_and_mirrors():
+    """平面单三角：旋转 45/90/180°、U 镜像、V 镜像后，目标 TBN 重建回世界法线必须一致。"""
+    from uv import uv_swap_core as SW
+    P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
+    src_uv = np.array([[[0.1, 0.1], [0.8, 0.15], [0.2, 0.8]]], float)
+    n = np.array([0.25, -0.35, np.sqrt(1 - 0.25**2 - 0.35**2)], float)
+    img = np.ones((128, 128, 3), np.float32) * (0.5 + 0.5 * n)[None, None, :]
+    c = src_uv.mean(axis=1, keepdims=True); rel = src_uv - c
+    cases = {'identity': src_uv.copy()}
+    for deg in (45, 90, 180):
+        th = np.radians(deg); R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        cases['rot%d' % deg] = c + rel @ R.T
+    m = src_uv.copy(); m[..., 0] = 2 * c[..., 0] - m[..., 0]; cases['mirror_u'] = m
+    m = src_uv.copy(); m[..., 1] = 2 * c[..., 1] - m[..., 1]; cases['mirror_v'] = m
+    fs = SW.tangent_frame_from_tri(P[0], src_uv[0])
+    nw_ref = _nw_from_enc(0.5 + 0.5 * n, fs)
+    for name, dst_uv in cases.items():
+        out, mask, diag = SW.bake_tangent_normal_by_faces(P, src_uv, dst_uv, img, 128, pad_iters=0, return_diag=True)
+        core = diag['core']
+        assert core.any() and diag['face_id'][core].min() == 0
+        got = np.clip(out[core][:, :, None] if out[core].ndim == 1 else out[core], 0, 1)
+        mean_enc = out[core].mean(axis=0)
+        ft = SW.tangent_frame_from_tri(P[0], dst_uv[0])
+        nw = _nw_from_enc(mean_enc, ft)
+        nw = nw / max(float(np.linalg.norm(nw)), 1e-12)
+        dot = float(np.dot(nw_ref, nw))
+        assert dot > 0.999, (name, dot, nw_ref, nw)
+        assert np.isfinite(out).all(), name
+    # 镜像不是直接复制 RGB：目标 x 分量应相对源值反号
+    out_m, core_m, d_m = SW.bake_tangent_normal_by_faces(P, src_uv, cases['mirror_u'], img, 128, pad_iters=0, return_diag=True)
+    got_m = out_m[d_m['core']].mean(axis=0) * 2 - 1
+    assert abs(float(got_m[0] + n[0])) < 0.05, (got_m, n)
+    check("平面旋转/镜像 UV 法线世界重建一致", True)
+
+
+def test_tangent_normal_tiny_triangle_and_degenerate():
+    from uv import uv_swap_core as SW
+    P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
+    src_uv = np.array([[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]], float)
+    n = np.array([0.2, 0.3, np.sqrt(1 - 0.04 - 0.09)], float)
+    img = np.ones((64, 64, 3), np.float32) * (0.5 + 0.5 * n)[None, None, :]
+    c = np.array([0.5, 0.5])
+    for scale, expect_core in ((1e-4, True), (1e-7, True)):
+        u = (c + (src_uv[0] - c) * scale)[None, ...]
+        out, mask, diag = SW.bake_tangent_normal_by_faces(P, u, u, img, 64, pad_iters=0, return_diag=True)
+        assert np.isfinite(out).all()
+        # 极小但非退化三角形不可产生 NaN/乱码；若被光栅化到，应接近源法线
+        if diag['core'].any():
+            ft = SW.tangent_frame_from_tri(P[0], u[0])
+            nw = _nw_from_enc(out[diag['core']].mean(axis=0), ft)
+            nw_ref = _nw_from_enc(0.5 + 0.5 * n, SW.tangent_frame_from_tri(P[0], u[0]))
+            assert float(np.dot(nw, nw_ref)) > 0.99, (scale, nw, nw_ref)
+    # 真退化 UV：frame 为 None，不崩溃且不产生非有限值
+    deg = np.array([[[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]]], float)
+    out, mask, diag = SW.bake_tangent_normal_by_faces(P, deg, deg, img, 64, pad_iters=0, return_diag=True)
+    assert np.isfinite(out).all() and not diag['core'].any()
+    check("极小/退化 UV 三角形 TBN 数值稳定", True)
+
+
+def test_tangent_normal_hard_edge_isolation():
+    """90° 硬边两三角各自独立：每片内部法线按自身 TBN 重建，不串到邻片。"""
+    from uv import uv_swap_core as SW
+    P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                  [[0, 0, 0], [1, 0, 0], [0, 0, 1]]], float)
+    src_uv = np.array([[[0.05, 0.05], [0.45, 0.05], [0.05, 0.45]],
+                       [[0.55, 0.05], [0.95, 0.05], [0.55, 0.45]]], float)
+    n = np.array([0.2, -0.25, np.sqrt(1 - 0.04 - 0.0625)], float)
+    img = np.ones((128, 128, 3), np.float32) * (0.5 + 0.5 * n)[None, None, :]
+    out, mask, diag = SW.bake_tangent_normal_by_faces(P, src_uv, src_uv, img, 128, pad_iters=0, return_diag=True)
+    for ti in (0, 1):
+        core = diag['core'] & (diag['face_id'] == ti)
+        assert core.sum() > 20, (ti, int(core.sum()))
+        ft = SW.tangent_frame_from_tri(P[ti], src_uv[ti])
+        nw = _nw_from_enc(out[core].mean(axis=0), ft)
+        nw_ref = _nw_from_enc(0.5 + 0.5 * n, SW.tangent_frame_from_tri(P[ti], src_uv[ti]))
+        assert float(np.dot(nw, nw_ref)) > 0.999
+    # 两片硬边世界法线不同（不是把同一纹理 RGB 同时当世界法线）
+    f0 = SW.tangent_frame_from_tri(P[0], src_uv[0]); f1 = SW.tangent_frame_from_tri(P[1], src_uv[1])
+    assert not np.allclose(f0[2], f1[2], atol=0.5)
+    check("硬边分片 TBN 独立且不串色", True)
+
+
+def test_tangent_normal_cross_island_boundary_no_bleed():
+    """两块相邻 UV 岛使用不同法线常量；边界/外扩不得把邻居法线混入核心区域。"""
+    from uv import uv_swap_core as SW
+    P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                  [[1, 0, 0], [1, 1, 0], [0, 1, 0]]], float)
+    src_uv = np.array([[[0.02, 0.02], [0.44, 0.02], [0.02, 0.44]],
+                       [[0.56, 0.02], [0.98, 0.02], [0.56, 0.44]]], float)
+    img = np.zeros((128, 128, 3), np.float32); img[:] = 0.5
+    na = np.array([0.1, 0.0, np.sqrt(1 - 0.01)], float); nb = np.array([-0.5, 0.2, np.sqrt(1 - 0.25 - 0.04)], float)
+    h, w = img.shape[:2]; yy, xx = np.mgrid[0:h, 0:w]
+    img[(xx / w) < 0.5] = 0.5 + 0.5 * na
+    img[(xx / w) >= 0.5] = 0.5 + 0.5 * nb
+    out, mask, diag = SW.bake_tangent_normal_by_faces(P, src_uv, src_uv, img, 128, pad_iters=4, return_diag=True)
+    for ti, nsrc in ((0, na), (1, nb)):
+        core = diag['core'] & (diag['face_id'] == ti)
+        assert core.sum() > 100
+        ft = SW.tangent_frame_from_tri(P[ti], src_uv[ti])
+        nw = _nw_from_enc(out[core].mean(axis=0), ft)
+        nw_ref = _nw_from_enc(0.5 + 0.5 * nsrc, ft)
+        assert float(np.dot(nw, nw_ref)) > 0.999, (ti, nw, nw_ref)
+        # 岛上所有核心像素都只属于本 face id
+        assert set(np.unique(diag['face_id'][core]).tolist()) == {ti}
+    check("跨岛边界核心区无邻居法线污染", True)
+
+
+def test_bake_by_faces_diag_face_bary_src_xy():
+    """bake_by_faces(return_diag=True) 必须记录每像素 face_id / 重心 / 源 UV 采样点。"""
+    src_uv = np.array([[[0.02, 0.02], [0.44, 0.02], [0.02, 0.44]],
+                       [[0.56, 0.02], [0.98, 0.02], [0.56, 0.44]]], float)
+    dst_uv = src_uv.copy()
+    img = np.zeros((64, 64, 3), np.float32)
+    img[:, :32] = np.array([1.0, 0.0, 0.0], np.float32)
+    img[:, 32:] = np.array([0.0, 0.0, 1.0], np.float32)
+    out, mask, diag = C.bake_by_faces(src_uv, dst_uv, img, 64, pad_iters=4, return_diag=True)
+    fid = diag['face_id']; bary = diag['bary']; sxy = diag['src_xy']; core = diag['core']
+    assert fid.shape == (64, 64) and bary.shape == (64, 64, 3) and sxy.shape == (64, 64, 2)
+    for ti in (0, 1):
+        pm = core & (fid == ti)
+        assert pm.sum() > 100, (ti, int(pm.sum()))
+        # 重心坐标非负且和为 1
+        b = bary[pm]; assert np.all(b >= -1e-5) and np.allclose(b.sum(axis=1), 1.0, atol=1e-4)
+        # 源采样点应落在对应源三角内（凸包内）且与目标 UV 重心一致
+        tri = src_uv[ti]
+        xy = sxy[pm]
+        exp = b @ tri
+        assert np.allclose(xy, exp, atol=1e-4), (ti, float(np.abs(xy - exp).max()))
+        # 岛内核心像素的 owner 应为该岛 chart
+        assert set(np.unique(diag['owner'][pm]).tolist()) == {int(diag['owner'][pm][0])}
+    # padding 像素不应伪造 face_id / bary
+    pad = ~core & mask
+    assert int((fid[pad] >= 0).sum()) == 0 and float(np.abs(bary[pad]).max()) == 0.0
+    check("bake_by_faces 诊断字段 face_id/bary/src_xy", True)
+
+
 for fn in list(globals().values()):
     if callable(fn) and getattr(fn, "__name__", "").startswith("test_"):
         fn()
