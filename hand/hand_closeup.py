@@ -103,66 +103,79 @@ def side_signs(side):
     return {"L": 1, "R": -1} if side == "both" else {side: 1 if side == "L" else -1}
 
 
-def main():
-    ensure_utf8_stdio()
-    if bpy is None:
-        print("HC SKIP 需在 blender 下运行（本机无 bpy）")
-        return 0
-    p = _parse_options(opts())
-    if p is None:
-        print("HC ERR 缺 --src")
-        return 2
-    src, outdir, tag = p["src"], p["outdir"], p["tag"]
-    res, side, ortho_k = p["res"], p["side"], p["ortho_k"]
-    os.makedirs(outdir, exist_ok=True)
-
-    meshes, _, _ = riglib.import_model(src)
-    if not meshes:
-        print("HC SKIP 无网格")
-        return 0
+def _prepare_scene(meshes, res):
+    """隐藏非网格、平滑网格并建正交相机；返回 (scene, cam, cam_data)。"""
     for ob in bpy.data.objects:
         ob.hide_render = ob.type != "MESH"
     for ob in meshes:
         me = ob.data
         me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
         me.update()
-
     scene = bpy.context.scene
     render_common.setup_gray_workbench(scene, res, res)
     cam, cd = render_common.create_ortho_cam(scene, "HC")
     cd.clip_start, cd.clip_end = 0.005, 100.0
+    return scene, cam, cd
 
+
+def _manifest_base(src, tag, meshes, up, arm, depth, spans, res, ortho):
+    return {"src": os.path.abspath(src), "src_sha16": sha256_of(src, short=16),
+            "tag": tag, "tool": "hand_closeup", "rev": REV,
+            "objects": [{"name": ob.name, "verts": len(ob.data.vertices),
+                         "faces": len(ob.data.polygons)} for ob in meshes],
+            "axes": {"up": up, "arm": arm, "depth": depth,
+                     "spans": [round(float(s), 4) for s in spans]},
+            "res": res, "ortho": round(ortho, 4), "mm_per_px": round(ortho / res * 1000, 4),
+            "views": {}, "note": "只出证据，不判手指数/指间分离是否合格"}
+
+
+def _render_side(cam, cd, outdir, tag, sname, c, depth, spans, ortho):
+    """固定三视角（掌背侧）出图；返回 [(view, path)]。"""
+    cv = Vector(tuple(c))
+    d = np.zeros(3)
+    d[depth] = 1.0
+    views = []
+    for view, dv, up_hint in (("back", np.array([0.0, 0.0, 1.0]), "X"),
+                              ("palm", np.array([0.0, 0.0, -1.0]), "X"),
+                              ("side", d, "Z")):
+        cam.location = cv + Vector(tuple(dv)) * float(spans.max()) * 2.5
+        aim_at(cam, cv, up=up_hint)
+        cd.ortho_scale = ortho
+        path = riglib.render_still(outdir, "%s_hand_%s" % (tag, sname), view)
+        views.append((view, path))
+    return views
+
+
+def main(argv=None):
+    ensure_utf8_stdio()
+    if bpy is None:
+        print("HC SKIP 需在 blender 下运行（本机无 bpy）")
+        return 0
+    p = _parse_options(opts(argv))
+    if p is None:
+        print("HC ERR 缺 --src")
+        return 2
+    src, outdir, tag = p["src"], p["outdir"], p["tag"]
+    res, side, ortho_k = p["res"], p["side"], p["ortho_k"]
+    os.makedirs(outdir, exist_ok=True)
+    meshes, _, _ = riglib.import_model(src)
+    if not meshes:
+        print("HC SKIP 无网格")
+        return 0
+    _scene, cam, cd = _prepare_scene(meshes, res)
     W = world_verts([x for x in meshes if len(x.data.vertices) >= MIN_VERTS] or meshes)
     lo, hi, spans, up, arm, depth = axes_of(W)
     ortho = float(spans[arm]) * ortho_k
     print("HC axes up=%d arm=%d depth=%d span=%s" %
           (up, arm, depth, tuple(round(float(s), 3) for s in spans)))
 
-    sides = side_signs(side)
     out = []
-    manifest = {"src": os.path.abspath(src), "src_sha16": sha256_of(src, short=16),
-                "tag": tag, "tool": "hand_closeup", "rev": REV,
-                "objects": [{"name": ob.name, "verts": len(ob.data.vertices),
-                             "faces": len(ob.data.polygons)} for ob in meshes],
-                "axes": {"up": up, "arm": arm, "depth": depth,
-                         "spans": [round(float(s), 4) for s in spans]},
-                "res": res, "ortho": round(ortho, 4), "mm_per_px": round(ortho / res * 1000, 4),
-                "views": {}, "note": "只出证据，不判手指数/指间分离是否合格"}
-    for sname, sign in sides.items():
+    manifest = _manifest_base(src, tag, meshes, up, arm, depth, spans, res, ortho)
+    for sname, sign in side_signs(side).items():
         c = hand_center(W, hi, spans, up, arm, depth, sign)
         # 极值带只框到指尖：沿手臂轴往体内退 0.42 画幅，指尖与腕口才同框
         c[arm] -= sign * ortho * 0.20
-        cv = Vector(tuple(c))
-        d = np.zeros(3)
-        d[depth] = 1.0
-        # 手背（+up）/ 掌面（-up）/ 侧向（深度轴正）——固定三视角，掌背两张是判指缝的主力
-        for view, dv, up_hint in (("back", np.array([0.0, 0.0, 1.0]), "X"),
-                                  ("palm", np.array([0.0, 0.0, -1.0]), "X"),
-                                  ("side", d, "Z")):
-            cam.location = cv + Vector(tuple(dv)) * float(spans.max()) * 2.5
-            aim_at(cam, cv, up=up_hint)
-            cd.ortho_scale = ortho
-            path = riglib.render_still(outdir, "%s_hand_%s" % (tag, sname), view)
+        for view, path in _render_side(cam, cd, outdir, tag, sname, c, depth, spans, ortho):
             out.append(path)
             manifest["views"]["%s_%s" % (sname, view)] = os.path.basename(path)
         manifest["views"].setdefault("center_" + sname, [round(float(v), 4) for v in c])

@@ -12,13 +12,16 @@ from core.geom import seg_dist
 from hand import hand_region as HR
 from paths_hash import dist_path
 
-SNAP = os.path.join(HERE, "reports", "hand_snapshot_baseline_2026-12-10.json")
-BLEND = str(dist_path("千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_sym_animated.blend"))
+SNAP = os.environ.get("RIGCHECK_SNAPSHOT_JSON") or os.path.join(
+    HERE, "reports", "hand_snapshot_baseline_2026-12-10.json")
+BLEND = os.environ.get("RIGCHECK_SNAPSHOT_BLEND") or str(
+    dist_path("千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_sym_animated.blend"))
 
-fails = []
+fails, skipped = [], []
 
 if os.path.isfile(SNAP):
-    snap = json.load(open(SNAP))
+    with open(SNAP, encoding="utf-8") as f:
+        snap = json.load(f)
     body = snap["meshes"]["Body"]
     if body["verts"] != 25901: fails.append("Body 顶点数漂移 %s" % body["verts"])
     if body["groups"] != 73: fails.append("Body 组数漂移 %s" % body["groups"])
@@ -26,6 +29,7 @@ if os.path.isfile(SNAP):
     if body["unweighted"] != 0: fails.append("未加权顶点 %s" % body["unweighted"])
     if len(snap["armatures"]) != 2: fails.append("骨架数漂移 %s" % snap["armatures"])
 else:
+    skipped.append("snapshot")
     print("跳过（不算通过）：快照文件不存在：%s" % SNAP)
 
 # seg_dist 与参考实现比对
@@ -58,10 +62,16 @@ if os.path.isfile(BLEND):
         if (n, dg) != want[side]:
             fails.append("MASK-v1 %s 漂移 n=%d sha=%s（应 %s）" % (side, n, dg, want[side]))
 else:
+    skipped.append("blend")
     print("跳过（不算通过）：参照 blend 不存在：%s" % BLEND)
 
 print("TEST snapshot MASK", got)
-print("TEST snapshot %s" % ("PASS" if not fails else "FAIL"))
+if fails:
+    print("TEST snapshot FAIL")
+elif skipped:
+    print("TEST snapshot SKIP（缺：%s，不计通过）" % ",".join(skipped))
+else:
+    print("TEST snapshot PASS")
 for f in fails:
     print("  !!", f)
 sys.exit(1 if fails else 0)

@@ -101,6 +101,9 @@
     },
     "scripts": {
       "purpose": "运维/资源处理辅助脚本（归档、手臂轮廓、比例、渲染区域、台账）；独立执行，不进入 TOOLS 台账。"
+    },
+    "workbench": {
+      "purpose": "静态资产评审工作台（HTML/JS/CSS 前端 + build.py 构建脚本）；独立前端交付物，不进入 TOOLS 脚本台账。"
     }
   }
 }
