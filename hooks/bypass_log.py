@@ -6,7 +6,7 @@
 post-commit 以同一次 Git 调用、工作树、索引树和提交父链核对。普通提交、
 amend（包括根提交）与真正未验证的提交分开记。旧主仓钩子可继续调用无会话的兼容入口。
 
-日志格式沿用既有 `precommit_skips.log` 的行式：
+日志默认写到仓库根的 `precommit_skips.log`，只做本机留痕，不再入库：
     SKIP_PRECOMMIT=1 <仓> <提交标题> <ISO8601> staged=<n>
     GATE-OFF <VAR>=<值> <仓> <提交标题> <ISO8601> gate=<闸名> staged=<n>
     BYPASS <仓> <提交标题> <ISO8601> <无 pre-commit 记录的推断原因>
@@ -16,7 +16,8 @@ amend（包括根提交）与真正未验证的提交分开记。旧主仓钩子
 默认就不拦的闸（TEST_GATE / SMOKE_GATE / TABLE_GATE / INVENTORY_GATE / THRESHOLD_GATE
 默认 0）不在表里：记它们等于每次提交都写噪音，且「显式设为 0」与「没设」不可区分。
 
-**留痕不是许可**：日志只证明"有人关过闸"，CI 仍要对提交树独立判一次。
+**留痕不是许可**：日志只证明"有人关过闸"，CI 仍要对提交树独立判一次。影响审查或
+交付口径的绕闸，应在提交说明、`ACTIVE.md` 或证据文档里说明，而不是依赖这份本机日记。
 """
 from __future__ import annotations
 

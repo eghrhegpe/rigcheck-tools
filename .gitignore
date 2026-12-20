@@ -76,3 +76,7 @@ _abh_*.py
 /sweep.json
 # gap_offset.py 默认输出名落在仓库根，别把试跑产物再提交进来
 /gap.blend
+
+# 提交闸运行日记：钩子每轮追加时间戳，跨机会话会把它变成冲突源。
+# 本地保留做审计；重要绕闸在提交说明或 docs/ACTIVE 里记账，CI 独立复审提交树。
+/precommit_skips.log
