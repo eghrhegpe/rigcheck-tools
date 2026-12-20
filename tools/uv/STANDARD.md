@@ -152,6 +152,7 @@ DAG 不允许出现 import 环；`tools/uv/architecture_baseline.json` 的 `allo
 - 任何行为改动必须新增/更新对应测试并跑通相关 pytest/脚本测试；纯重构必须在同一缓存/夹具上给出“旧版 vs 新版逐位或逐字段一致”的证据。
 - 改动涉及迁移/门禁默认参数、阈值或算法时，必须同时更新 `criteria/` 与 `uv/` 相关报告中的口径；不得只改代码不改标准。
 - 提交前必须通过：`python3 infrastructure/lint/uv_arch_audit.py --check`、`python3 toollint.py`、相关测试。
+- tier A 纯函数下沉可用 `infrastructure/refactor/extract_core.py`（默认 dry-run，`--write` 原子落盘）；旧/新对照统一用 `infrastructure/refactor/snapshot_compare.py`，用法见 `infrastructure/refactor/README.md`。
 
 ### R7 基线、豁免与评审
 - 基线唯一载体：`tools/uv/architecture_baseline.json`。**只有在完成结构治理（删重复/拆函数/去环）后**才允许运行 `--write-baseline` 刷新；禁止为通过 CI 调高基线。
