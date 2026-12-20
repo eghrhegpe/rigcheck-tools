@@ -199,9 +199,29 @@ def _entry_neg_re():
     return entry_check.NEG_RE
 
 
-def _added_lines(repo: str, path: str) -> list:
-    """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。"""
-    r = run_capture(git_argv(repo, "diff", "--cached", "-U0", "--no-color", "--", path))
+def _staged_renames(repo: str) -> dict:
+    """staged 重命名的 `{新路径: 旧路径}`（`git mv` 的 R 状态通常不带改名行）”。"""
+    r = run_capture(git_argv(repo, "diff", "--cached", "-M", "-z", "--name-status",
+                             "--diff-filter=R"))
+    toks = [t for t in (r.stdout or "").split("\0") if t != ""]
+    out = {}
+    i = 0
+    while i < len(toks):
+        st = toks[i]; i += 1
+        if st[:1] != "R" or i + 1 >= len(toks):
+            break
+        old, new = toks[i], toks[i + 1]; i += 2
+        out[new] = old
+    return out
+
+
+def _added_lines(repo: str, path: str, old: str | None = None) -> list:
+    """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。
+
+    重命名同时传旧路径让 git 配对，避免只给新路径时整份旧文件被当成新增行。
+    """
+    paths = [path] + ([old] if old else [])
+    r = run_capture(git_argv(repo, "diff", "--cached", "-M", "-U0", "--no-color", "--", *paths))
     out, lineno = [], None
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("@@"):
@@ -231,6 +251,7 @@ def skills_entry_gate(repo: str, cached: list) -> tuple[bool, str]:
         return False, ""
     hits = []
     neg = None
+    olds = _staged_renames(repo)
     for p in cached:
         if not (p.startswith(SKILL_ENTRY_PATHS[0]) or p == SKILL_ENTRY_PATHS[1]):
             continue
@@ -238,7 +259,7 @@ def skills_entry_gate(repo: str, cached: list) -> tuple[bool, str]:
             continue
         if neg is None:
             neg = _entry_neg_re()
-        for lineno, text in _added_lines(repo, p):
+        for lineno, text in _added_lines(repo, p, olds.get(p)):
             if neg.search(text):
                 hits.append(f"{p}:{lineno if lineno else '?'}  {text.strip()[:110]}")
     if not hits:
