@@ -199,10 +199,8 @@ def _tools_dir(root: Path) -> Path:
 
 
 def _git_scripts(tools: Path) -> list[str] | None:
-    """工具仓 **HEAD** 的根级 `*.py` 名单；git 不可用 → None（调用方退回盘上 glob）。
+    """工具仓 **HEAD** 的脚本名单（词干，含族/分层目录）；git 不可用 → None（调用方退回盘上）。"""
 
-    实现在 registry（同一段 git ls-tree 以前在 docgen / toollint / registry 各写一遍）。
-    """
     import registry
     got = registry.tracked_stems(tools)
     return None if got is None else [n + ".py" for n in got]
@@ -221,6 +219,12 @@ def _root_py(names) -> list[str]:
     return registry.root_py(names)
 
 
+def _disk_script_names(tools: Path) -> list[str]:
+    """盘上全部规范脚本名（根级 + 族目录 + 分层）；无 git 时与 HEAD 口径一致。"""
+    import registry
+    return [p.name for p in registry.script_paths(tools)]
+
+
 def _tool_counts(root: Path) -> tuple[int, int]:
     """(脚本总数, 其中临时件数)。入库数 = 总数 − 临时数。
 
@@ -228,26 +232,26 @@ def _tool_counts(root: Path) -> tuple[int, int]:
     而别人正在写的 WIP（未跟踪脚本、刚删的旧件）不该让主仓文档当场变假——
     12-02 的两个反例：我的提交报红说「实际 151」，多的是对方未提交的 `xfer_weights.py`（假红）；
     对方刷完 `table --write` 文档写「153 入库」，多的是 `.tmp_repro.py`（假绿）。
-    git 拿不到时退回盘上 glob（工具仓单独 checkout / 无 git 环境）。
+    git 拿不到时退回盘上全规范脚本（2026-12-20：旧写法只 glob 根级，
+    分层后只数到 10 件，与 HEAD 的 1131 件口径分叉）。
     """
     tools = _tools_dir(root)
     names = _git_scripts(tools)
     if names is None:
-        names = [p.name for p in tools.glob("*.py")]
+        names = _disk_script_names(tools)
     stems = [n[:-3] for n in _root_py(names)]
     return len(stems), sum(1 for s in stems if _is_temp(s))
 
 
 def _tool_wip(root: Path) -> tuple[int, int] | None:
-    """(HEAD 计数, 盘上 glob 计数)；两者相同 → None（没有 WIP 噪声，报红文案不必加口径）。"""
+    """(HEAD 计数, 盘上计数)；两者相同 → None（没有 WIP 噪声，报红文案不必加口径）。"""
     tools = _tools_dir(root)
     names = _git_scripts(tools)
     if names is None:
         return None
     head = len(_root_py(names))
-    disk = len(_root_py([p.name for p in tools.glob("*.py")]))
+    disk = len(_root_py(_disk_script_names(tools)))
     return None if head == disk else (head, disk)
-
 
 # ── 各生成块的渲染 ──────────────────────────────────────────────────────────
 def _fmt_num(v) -> str:
