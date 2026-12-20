@@ -1,0 +1,28 @@
+{
+ "name": "uv_migration",
+ "version": "round3b-20261220",
+ "provisional": true,
+ "params": {
+  "decimate_target_faces": 5000,
+  "decimate_protect_seams": 0,
+  "transfer_max_dist_frac": 0.005,
+  "transfer_candidate_k": 24,
+  "transfer_normal_filter": 1,
+  "transfer_chart_atol": 1e-06,
+  "weld_area_weight": 1,
+  "weld_cluster_tol": 0.1,
+  "weld_edge_connected": 1,
+  "weld_preserve_orientation": 1,
+  "coverage_grid": 1024,
+  "semantic_res": 2048,
+  "reuse_res": 512,
+  "reuse_alpha_texel": 1.0,
+  "seam_uv_sep": 0.02,
+  "seam_3d_frac": 0.01,
+  "defect_aspect_thr": 1000.0,
+  "defect_distort_thr": 3.0,
+  "weld_orientation_fallback": 1
+ },
+ "_params_doc": "UV 迁移/咬合实验的统一口径：decimate_* 低模基线；transfer_* 表面迁移选种；weld_* 共享角点咬合（cluster_tol 单位 UV 画布；edge_connected=沿共享边传播；preserve_orientation=禁新翻面，orientation_fallback=均值翻面时回退成员原 UV）；其余为测量量具默认值。",
+ "rules": []
+}

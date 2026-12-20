@@ -432,6 +432,33 @@ def _l3_reads(V, VT, F, FT, groups, params):
 
 
 # ------------------------------------------------------------------ 入口
+def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
+                bad_charts_rate_pct):
+    """源 UV 三档闸门：DIRECT 可直接贴图复用 / REPAIR 修复或谨慎 / BLOCK 阻断。
+
+    读 criteria/uv_source_gate.json；规则 max 口径下 limit=PASS 上界、
+    warn_limit=WARN 上界（超过 warn_limit 为 FAIL）。
+    """
+    raw_flag = 1.0 if stage_group == "原始/混元生成源" else 0.0
+    vals = {"source_raw_stage_block": raw_flag,
+            "source_flip_rate": float(flipped_rate_pct),
+            "source_cross_chart_rate": float(cross_chart_rate_pct),
+            "source_bad_charts_rate": float(bad_charts_rate_pct)}
+    states = {rid: LIM.state("uv_source_gate", rid, v) for rid, v in vals.items()}
+    blocking_ids = ("source_raw_stage_block", "source_flip_rate", "source_cross_chart_rate")
+    if any(states[rid] == "FAIL" for rid in blocking_ids):
+        verdict = "BLOCK"
+    elif any(st == "WARN" for st in states.values()) or states["source_bad_charts_rate"] == "FAIL":
+        verdict = "REPAIR"
+    else:
+        verdict = "DIRECT"
+    reasons = ["%s=%s" % (rid, st) for rid, st in states.items() if st != "PASS"]
+    return dict(verdict=verdict, states=states, reasons=reasons,
+                metrics=dict(raw_stage_flag=raw_flag, flipped_rate_pct=float(flipped_rate_pct),
+                             cross_chart_rate_pct=float(cross_chart_rate_pct),
+                             bad_charts_rate_pct=float(bad_charts_rate_pct)))
+
+
 def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
     """四层闸门主入口。输入 0-based 数组（与 uv_semantic_core.load_obj 同形）。
 

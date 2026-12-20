@@ -94,6 +94,11 @@
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
    "line": 169
+  },
+  {
+   "site": "uv/uv_transfer_surface.py",
+   "func": "weld_corner_uvs.find",
+   "line": 327
   }
  ],
  "notes": {
@@ -595,6 +600,16 @@
    "compatibility": "分组 only：labels 编号不外泄；与 core.topo 的连通划分口径一致",
    "status": "exception",
    "exception_reason": "vt 索引空间的局部 seam 连通块，消费即弃；求解器纯 Python/numpy 增量切口专用"
+  },
+  "uv/uv_transfer_surface.py::weld_corner_uvs.find": {
+   "key_space": "低模角点节点 (fi,ki)，非拓扑顶点",
+   "semantic": "共享低模边 + 同种子 chart + 边两端 UV 差≤tol 的角点聚类；合并前检查两簇成员到锚点 UV 距离≤tol",
+   "target_api": "none",
+   "root_policy": "half-path 压缩，先出现角点为锚点，按共享边顺序合并",
+   "output_policy": "分组 only：簇内角点 UV 面积加权咬合，不落盘根编号",
+   "compatibility": "局部小并查集，节点是角点 UV 而非网格顶点/面，与 core.topo.components 不同空间，不迁移",
+   "status": "exception",
+   "exception_reason": "角点级 UV 距离约束聚类，非拓扑连通分量，分组消费即弃"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
