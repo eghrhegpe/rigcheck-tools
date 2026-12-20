@@ -346,7 +346,7 @@ class TestRigFamilies(unittest.TestCase):
                 "mixamorig:LeftFoot": 100, "mixamorig:RightUpLeg": 400,
                 "mixamorig:RightLeg": 300, "mixamorig:RightFoot": 100}
         v = rig_families.verdict(mass, names=names)
-        core_empty = [f for lvl, code, _, *_ in v["findings"]
+        core_empty = [m for lvl, code, m, *_ in v["findings"]
                       if code == "EMPTY_CHAIN" and lvl == "FAIL"]
         self.assertEqual(core_empty, [], f"正常 Mixamo 骨架被误判：{v['findings']}")
         self.assertEqual(v["verdict"], "OK")

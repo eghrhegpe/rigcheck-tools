@@ -51,7 +51,7 @@ if _os.environ.get("RIGCHECK_UPDATE_COMMENT_BUDGET") == "1":
     _reason = (_os.environ.get("RIGCHECK_BUDGET_REASON") or "").strip()
     if not _reason:
         print("重基线需要 RIGCHECK_BUDGET_REASON=<理由>（记账用，禁无声上调）")
-        raise SystemExit(emit_rc(1) if "emit_rc" in dir() else 1)
+        raise SystemExit(1)
     _new = {"total_chars": tot["comment_chars"],
             "files": {r["file"]: r["comment_chars"] for r in rows},
             "history": (_base.get("history") or []) + [

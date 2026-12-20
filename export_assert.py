@@ -10,10 +10,15 @@
 退出码：0 OK / 1 FAIL
 """
 import bpy, sys, json
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv
+from rigcheck_util import write_json, SUSPECT_BONE_SHARE
+import limits as LIM
 argv = _argv()
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
-tier = kv("tier", "pc"); LIM = 2 if tier in ("mobile",) else 4
+tier = kv("tier", "pc"); max_inf = 2 if tier in ("mobile",) else 4
 WAIVER = [x for x in (kv("waiver", "") or "").split(",") if x]
 REASON = kv("reason", ""); TRIGGER = kv("trigger", "")
 # 取「真正在形变的那副骨架」：绑了 Armature 修改器的那副。资产里可能同时躺着
@@ -106,11 +111,6 @@ if arm.animation_data:
     arm.animation_data.action = None
     for t in arm.animation_data.nla_tracks: t.mute = True
 import mathutils
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
-import limits as LIM
 # skirt 不进 still：腰头布本来就该跟下段脊柱，跟着动不是串扰
 # 两种判据：move=必须跟着动（≥0.02H）；still=必须不动（≤0.01H，抓「转脊柱把腿带走」这类串扰）
 # 目标用语义名（arm/head/foot/hair/skirt）：优先按件名前缀聚合；单件资产回落到「按主导骨族取点子集」。

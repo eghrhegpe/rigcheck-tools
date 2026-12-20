@@ -83,10 +83,10 @@ def main():
             if ext not in (".blend", ".blend1", ".glb", ".fbx", ".obj", ".png", ".jpg",
                            ".jpeg", ".exr", ".tga", ".json", ".md", ".log", ".txt", ".mtl", ".py"):
                 continue
+            p = os.path.join(dp, f)
             if ext == ".json" and any(k in f.lower() for k in ("mask", "freeze", "manifest", "snapshot")):
                 keep.append((os.path.relpath(p, ROOT), "P4_state_json", os.path.getsize(p)))
                 continue
-            p = os.path.join(dp, f)
             r = protected(p)
             if r:
                 keep.append((os.path.relpath(p, ROOT), r, os.path.getsize(p)))
