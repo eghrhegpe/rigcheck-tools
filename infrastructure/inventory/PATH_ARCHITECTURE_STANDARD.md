@@ -40,6 +40,22 @@
    - 基线只允许随债务清理变小；不允许用 `baseline --force` 吞掉新增违规。确需重新冻结（例如规则升级后的受控迁移），必须在提交说明里写明原因与审核结论。
    - 豁免文件仅限解析层 `paths_hash.py` 与路径门面 `paths.py`；测试/夹具由 `SKIP_DIRS` 排除。扫描范围是「`registry.script_paths` 已收编脚本 ∪ 其余非跳过目录的盘上 `.py`」，未收编脚本不构成盲区。
 
+## 依赖方向基线冲突（不是路径扫描快照）
+
+`dependency_direction_baseline.json` 是每个源文件获准的存量违规额度。遇到冲突，在独立工作树中先解决并暂存两侧源码与 `architecture.json` 的冲突，**不要先暂存基线**；扫描与写入期间不要并行改同一工作树：
+
+```bash
+python tests/test_dep_direction.py --resolve-baseline
+python tests/test_dep_direction.py --resolve-baseline --write
+git diff -- dependency_direction_baseline.json
+git add dependency_direction_baseline.json
+python tests/test_dep_direction.py
+```
+
+- 默认只预览；显式写入也不暂存。读取 Git 三份原始基线，对同路径采用最严额度，再扫合成源码；任一侧新增、上调、缺少快照或源码超限时停止。改名继承额度及规则放宽需单独评审，不猜测或全量重冻。
+- 没有进行中的 Git 合并或变基、只想下调时用 `--prune-baseline`，审查后加 `--write`；工作树基线不得高于当前 HEAD。全量重冻 `--write-baseline` 只用于明确批准的治理变更，合并或变基未结束时拒绝全量重冻。
+- 这里防止的是**每路径额度**上调，不是依赖边身份检查。不改变 CI 的依赖规则，也不自动审批准入。
+
 ## 阶段输出物
 
 - 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、依赖边）

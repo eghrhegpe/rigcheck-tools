@@ -38,7 +38,7 @@ import sys
 import tempfile
 import unittest
 import warnings
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
@@ -270,6 +270,88 @@ class DepDirectionTest(unittest.TestCase):
                 ("mesh/mesh_bad.py", "domain: mesh -> weight"),
             })
 
+    def test_merge_caps_do_not_revive_removed_allowances(self):
+        base = {'core/a.py': 5, 'core/b.py': 1}
+        self.assertEqual(_minimum_merge_caps(base, {'core/a.py': 3}, {'core/a.py': 4, 'core/b.py': 1}),
+                         {'core/a.py': 3})
+        for side in ({'core/a.py': 6}, {'core/c.py': 1}):
+            with self.assertRaisesRegex(ValueError, '上调'):
+                _minimum_merge_caps(base, side, {})
+
+    def test_merge_parser_rejects_ambiguous_caps(self):
+        for text in (
+            '{"schema":1,"frozen":{"core":{"core/a.py":1,"core/a.py":2}}}',
+            '{"schema":1,"frozen":{"core":{"core/a.py":1},"domain":{"core/a.py":2}}}',
+            '{"schema":1,"frozen":{"core":{"core/a.py":true}}}',
+            '{"schema":1,"frozen":{"core":{"../a.py":1}}}',
+            '{"schema":2,"frozen":{}}',
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                _read_merge_caps(text)
+
+    def test_resolver_checks_real_merge_stages_and_does_not_stage(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            def git(*args, check=True):
+                return subprocess.run(['git','-C',td,*args], capture_output=True, text=True, check=check)
+            git('init','-q','-b','main')
+            git('config','user.name','Fixture')
+            git('config','user.email','fixture@example.invalid')
+            git('config','commit.gpgsign','false')
+            (root/'architecture.json').write_text(json.dumps({
+                'layers':{}, 'imports':{'rules':{'core':{'allow':[]},'domain':{'allow':['core']}}},
+            }),encoding='utf-8')
+            for part in ('core','mesh'):
+                (root/part).mkdir()
+                (root/part/'__init__.py').write_text('',encoding='utf-8')
+            source = root/'core/a.py'
+            baseline = root/BASELINE.name
+            source.write_text('import mesh\n'*3,encoding='utf-8')
+            def record(count, message):
+                doc = dict(schema=1,note='fixture',frozen={'core':{'core/a.py':count}})
+                baseline.write_text(json.dumps(doc,indent=1)+'\n',encoding='utf-8')
+                git('add','.')
+                git('commit','-qm',message)
+            record(5,'base')
+            git('branch','topic')
+            record(3,'ours')
+            git('switch','-q','topic')
+            record(4,'theirs')
+            git('switch','-q','main')
+            self.assertNotEqual(git('merge','topic',check=False).returncode,0)
+            original = baseline.read_bytes()
+            self.assertIn(b'<<<<<<<',original)
+            source.write_text('import mesh\n'*4,encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'core/a.py'):
+                resolve_baseline(root, conflict=True, write=True)
+            self.assertEqual(baseline.read_bytes(),original)
+            source.write_text('import mesh\nif\n',encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, '扫描未完整'):
+                resolve_baseline(root,conflict=True,write=True)
+            self.assertEqual(baseline.read_bytes(),original)
+            source.write_text('import mesh\n'*3,encoding='utf-8')
+            result = resolve_baseline(root,conflict=True)
+            self.assertEqual(result['frozen'],{'core':{'core/a.py':3}})
+            self.assertEqual(baseline.read_bytes(),original)
+            resolve_baseline(root,conflict=True,write=True)
+            self.assertEqual(load_baseline(baseline),{'core/a.py':3})
+            self.assertIn('UU '+baseline.name,git('status','--porcelain').stdout)
+            git('add', baseline.name)
+            with self.assertRaisesRegex(ValueError,'MERGE_HEAD'):
+                _assert_baseline_refresh_allowed(root)
+            git('commit','-qm','resolved')
+            st = baseline.stat().st_mtime_ns
+            resolve_baseline(root,write=True)
+            self.assertEqual(baseline.stat().st_mtime_ns,st)
+            higher = result.copy()
+            higher['frozen'] = {'core':{'core/a.py':4}}
+            baseline.write_text(json.dumps(higher),encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,'工作树基线.*上调'):
+                resolve_baseline(root,write=True)
+            self.assertEqual(load_baseline(baseline),{'core/a.py':4})
+
     def test_ratchet_blocks_only_growth(self):
         """棘轮语义：基线内通过；多一条红；少一条只算可下调。"""
         hits = [("core/core_a.py", 1, "core: core -> mesh"),
@@ -282,8 +364,149 @@ class DepDirectionTest(unittest.TestCase):
         self.assertEqual((res["new"], res["shrunk"]), ([], ["core/core_a.py"]))
 
 
+
+def _unique_object(pairs):
+    items = {}
+    for key, value in pairs:
+        if key in items:
+            raise ValueError(f"基线 JSON 重复字段：{key}")
+        items[key] = value
+    return items
+
+
+def _read_merge_caps(text):
+    """Strict reader for merge operations, independent of legacy CI coercion."""
+    doc = json.loads(text, object_pairs_hook=_unique_object)
+    if (not isinstance(doc, dict) or set(doc) - {"schema", "note", "frozen"}
+            or type(doc.get("schema")) is not int or doc["schema"] != 1
+            or not isinstance(doc.get("note", ""), str) or not isinstance(doc.get("frozen"), dict)):
+        raise ValueError("基线文档不是已支持的 schema 1")
+    caps = {}
+    for group, entries in doc["frozen"].items():
+        if not group or not isinstance(entries, dict):
+            raise ValueError(f"无效基线分组：{group!r}")
+        for rel, count in entries.items():
+            path = PurePosixPath(rel)
+            if (rel in caps or path.is_absolute() or path.as_posix() != rel
+                    or ".." in path.parts or "\\" in rel or ":" in rel or path.suffix != ".py"):
+                raise ValueError(f"基线路径无效或跨组重复：{rel!r}")
+            if type(count) is not int or count < 0:
+                raise ValueError(f"基线额度不是非负整数：{rel}")
+            caps[rel] = count
+    return caps
+
+
+def _assert_caps_not_grown(base, caps, source):
+    growth = sorted(rel for rel, count in caps.items() if count > base.get(rel, 0))
+    if growth:
+        raise ValueError(f"{source} 新增或上调额度，需人工审查：{', '.join(growth)}")
+
+
+def _minimum_merge_caps(base, ours, theirs):
+    _assert_caps_not_grown(base, ours, "stage 2")
+    _assert_caps_not_grown(base, theirs, "stage 3")
+    return {rel: ceiling for rel, count in base.items()
+            if (ceiling := min(count, ours.get(rel, 0), theirs.get(rel, 0))) > 0}
+
+
+def _merge_git(root, *args):
+    import subprocess
+    return subprocess.run(["git", "-C", str(root), *args], check=True,
+                          capture_output=True).stdout.decode("utf-8")
+
+
+def _unmerged_paths(root):
+    command = ("diff", "--no-relative", "--name-only", "--diff-filter=U", "-z", "--")
+    return set(_merge_git(root, *command).split("\0")) - {""}
+
+
+
+def _assert_baseline_refresh_allowed(root):
+    if _unmerged_paths(root):
+        raise ValueError("不要在冲突中全量重冻；请使用 --resolve-baseline")
+    markers = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+    for name in markers:
+        marker = Path(_merge_git(root, "rev-parse", "--git-path", name).rstrip("\r\n"))
+        if (root / marker).exists():
+            raise ValueError(f"Git 操作尚未完成（{name}）；不能执行普通基线更新")
+
+
+def _baseline_stage_inputs(root, conflict):
+    import subprocess
+
+    path = _merge_git(root, "rev-parse", "--show-prefix").removesuffix("\n") + BASELINE.name
+    if not conflict:
+        _assert_baseline_refresh_allowed(root)
+        trusted = _read_merge_caps(_merge_git(root, "show", f"HEAD:{path}"))
+        caps = _read_merge_caps((root / BASELINE.name).read_text(encoding="utf-8"))
+        _assert_caps_not_grown(trusted, caps, "工作树基线")
+        return caps
+    if _unmerged_paths(root) != {path}:
+        raise ValueError("只允许依赖基线仍有冲突；请先解决并暂存源码和规则冲突")
+    try:
+        stages = [_read_merge_caps(_merge_git(root, "show", f":{stage}:{path}")) for stage in (1, 2, 3)]
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("依赖基线缺少完整 Git stage 1/2/3，需人工审查") from exc
+    return _minimum_merge_caps(*stages)
+
+
+def resolve_baseline(root=HERE, *, conflict=False, write=False):
+    """Preview a bounded result; optionally write without touching the Git index."""
+    root = Path(root)
+    dest = root / BASELINE.name
+    before = dest.read_bytes() if write else None
+    caps = _baseline_stage_inputs(root, conflict)
+    hits, stats = scan(root)
+    if stats["parse_errors"]:
+        raise ValueError("依赖扫描未完整完成：\n" + "\n".join(stats["parse_errors"][:10]))
+    audit = apply_ratchet(hits, caps)
+    if audit["new"]:
+        raise ValueError("合成源码超过已批准额度：\n" + _format_new(audit["new"]))
+    result = build_baseline(hits, root)
+    if write:
+        from proc_io import write_json
+        if dest.read_bytes() != before or _baseline_stage_inputs(root, conflict) != caps:
+            raise ValueError("校验期间基线或 Git 冲突状态发生变化，请重新预览")
+        if conflict or caps != _result_caps(result):
+            write_json(str(dest), result, indent=1)
+    return result
+
+
+def _result_caps(result):
+    return {rel: count for entries in result["frozen"].values() for rel, count in entries.items()}
+
+
+def baseline_cli(argv):
+    import argparse
+    import subprocess
+
+    parser = argparse.ArgumentParser(description="依赖额度对账：默认仅预览，不暂存。")
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--resolve-baseline", action="store_true", help="使用冲突文件的 Git stage 1/2/3")
+    modes.add_argument("--prune-baseline", action="store_true", help="只下调当前有效基线")
+    modes.add_argument("--write-baseline", action="store_true", help="经批准后全量重冻（不能用于解冲突）")
+    parser.add_argument("--write", action="store_true", help="显式写入已验证的解析/剪枝结果")
+    args = parser.parse_args(argv)
+    if args.write_baseline and args.write:
+        parser.error("--write-baseline 已明确写入；请勿组合 --write")
+    try:
+        if args.write_baseline:
+            _assert_baseline_refresh_allowed(HERE)
+            return write_baseline()
+        result = resolve_baseline(conflict=args.resolve_baseline, write=args.write)
+    except (OSError, ValueError, AssertionError, subprocess.CalledProcessError) as exc:
+        print(f"依赖基线未写入：{exc}", file=sys.stderr)
+        return 1
+    if args.write:
+        print(f"{BASELINE.name} 已对账（未暂存）。", file=sys.stderr)
+    print(json.dumps(result, ensure_ascii=True, indent=1))
+    return 0
+
+
 def write_baseline(root=HERE):
     hits, stats = scan(root)
+    if stats["parse_errors"]:
+        raise ValueError("依赖扫描未完整完成，不得重冻基线")
     obj = build_baseline(hits, root)
     from proc_io import write_json
     write_json(str(BASELINE), obj, indent=1)
@@ -296,6 +519,6 @@ def write_baseline(root=HERE):
 
 
 if __name__ == "__main__":
-    if "--write-baseline" in sys.argv[1:]:
-        raise SystemExit(write_baseline())
+    if any(flag in sys.argv[1:] for flag in ("--write-baseline", "--resolve-baseline", "--prune-baseline", "--write")):
+        raise SystemExit(baseline_cli(sys.argv[1:]))
     unittest.main()
