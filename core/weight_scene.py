@@ -2,7 +2,7 @@
 """权重探针族共用场景启动：打开 blend、取主臂/候选网格、可选复位姿态。"""
 from __future__ import annotations
 from .scene_boot import pick_largest_armature, show_all_objects  # 唯一实现：core/scene_boot.py
-from .foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
+from .foot_pose import reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 
 
 def open_weight_scene(src, reset_pose=False):

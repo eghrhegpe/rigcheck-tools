@@ -24,6 +24,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import read_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 import os
 import re
@@ -174,7 +175,7 @@ def asset_from_outpath(out_path):
 
 def status_index(asset_dir, reports_dir=None):
     """读 status.json 里指定资产记录 → build_index。缺文件/缺资产返回空 index（判据退化为路径 token）。"""
-    rd = reports_dir or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "reports")
+    rd = reports_dir or str(reports_root())
     fp = os.path.join(rd, "status.json")
     if not os.path.exists(fp):
         return build_index({})

@@ -18,7 +18,6 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
-import riglib
 import json
 import os
 import sys
@@ -29,6 +28,7 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
@@ -81,7 +81,8 @@ def snap():
 
 
 def reset():
-    riglib.reset_ik_fk_scalar(arm)
+    zero_thigh_parent_ik_fk(arm)
+    reset_pose_basis(arm)
 
 
 W = np.zeros((len(mesh.data.vertices), len(names)), dtype=np.float32)

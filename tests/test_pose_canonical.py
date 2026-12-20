@@ -20,10 +20,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import registry
 from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
-BLENDS = [
-    "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend",
-    "/home/user/Doubao/chats/38459753770237186/v5/lian_v19_skirt.blend",
-]
+BLENDS = [b for b in (
+    os.environ.get("RIGCHECK_LIAN_BLEND", ""),
+    os.environ.get("RIGCHECK_LIAN_V19_BLEND", ""),
+) if b]
 
 
 def run(blend, only, out):
@@ -35,7 +35,7 @@ def run(blend, only, out):
     return r.returncode, doc, r.stdout + r.stderr
 
 
-@unittest.skipUnless(os.path.exists(BLENDER), "本机没有 blender")
+@unittest.skipUnless(os.path.exists(BLENDER) and any(os.path.exists(b) for b in BLENDS), "本机没有 blender 或样件")
 class TestDirections(unittest.TestCase):
     def test_forward_and_back_and_knee(self):
         for blend in BLENDS:

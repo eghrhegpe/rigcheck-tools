@@ -13,7 +13,7 @@ websocket 连接、cmd/ev/shot/wait、以及 finally 里的 terminate + rmtree�
             if not await cdp.wait("!!window.__viewerReady", 30):
                 return {"ready": False}
             snap = await cdp.ev("JSON.stringify(window.__V.snapshot())")
-            await cdp.shot(os.path.join(HERE, "reports", "x.png"))
+            await cdp.shot(os.path.join(str(reports_root()), "x.png"))
     result = asyncio.run(run())
 
 13 份脚本实测只有五个差异点，全部参数化（docs/213 §六 说的「只差 timeout/window」

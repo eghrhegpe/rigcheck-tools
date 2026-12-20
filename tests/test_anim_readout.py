@@ -203,6 +203,8 @@ class TestF62SlotBinding(unittest.TestCase):
         self.assertIn("bind_action(arm, act)", src)
         self.assertIn("SKIP_SLOT", src)
         self.assertIn("CLIP_EMPTY", src)
+        self.assertIn('Path(REPO_ROOT) / "_animlib" / "clips"', src,
+                      "默认 clips 目录不能随 CWD 漂（从主仓根和 _rigcheck 跑要落到同一处）")
 
 
 if __name__ == "__main__":

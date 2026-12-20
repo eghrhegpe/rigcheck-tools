@@ -11,6 +11,7 @@ import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote
 from rigcheck_util import emit_json
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -29,7 +30,7 @@ def main():
             ev = cdp.ev
 
             async def shot(name):
-                return await cdp.shot(os.path.join(HERE, "reports", "variant_redesign_" + name + ".png"))
+                return await cdp.shot(os.path.join(str(reports_root()), "variant_redesign_" + name + ".png"))
 
             await cdp.emulate()   # 锁视口，保证截图尺寸与断言一致
             await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=variant")

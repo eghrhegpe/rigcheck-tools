@@ -65,7 +65,7 @@ def main() -> int:
               f"deg {r['degenerate']:.3f}  sets {r['uv_sets']}  {'+'.join(r['channels'])}")
 
     if len(rows) < 4:
-        print("  ⚠ 样本不足，跳过断言")
+        print("  ⚠ 样本不足，跳过（不算通过）")
         return 0
 
     for name, (_, r) in rows.items():

@@ -21,10 +21,10 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(HERE)
 SRC = os.path.join(HERE, "tools/geometry/facing.py")
 
-REAL_BLENDS = [
-    "/home/user/Doubao/chats/38459753770237186/v5/lian_v19_skirt.blend",
-    "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend",
-]
+REAL_BLENDS = [b for b in (
+    os.environ.get("RIGCHECK_LIAN_V19_BLEND", ""),
+    os.environ.get("RIGCHECK_LIAN_BLEND", ""),
+) if b]
 
 
 def _pats(name):
@@ -44,7 +44,7 @@ class TestPatterns(unittest.TestCase):
         self.assertTrue(any(p in "def-foot.l" for p in foot))
 
 
-@unittest.skipUnless(os.path.exists(REAL_BLENDS[0]), "真 blend 不在本机")
+@unittest.skipUnless(any(os.path.exists(b) for b in REAL_BLENDS), "真 blend 不在本机（设 RIGCHECK_LIAN_BLEND）")
 class TestRealRigs(unittest.TestCase):
     def test_facing_resolves(self):
         for b in REAL_BLENDS:

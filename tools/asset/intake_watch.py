@@ -21,10 +21,11 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
+from rigcheck_util import reports_root  # noqa: E402  报告根唯一事实源
 import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
 
 HERE = _ROOT
-REPORTS = os.path.join(HERE, "reports", "intake")
+REPORTS = str(reports_root() / "intake")
 PY = sys.executable
 
 def run_probe(script, *args):
@@ -160,7 +161,7 @@ def main(argv=None) -> int:
     """入口收编 run.py（705：run.py 命令表是唯一入口清单，本工具此前只能直跑脚本）。"""
     ap = argparse.ArgumentParser(prog="run.py intake")
     ap.add_argument("--dir"); ap.add_argument("--file"); ap.add_argument("--state",
-        default=os.path.join(HERE, "reports", "intake_state.json"))
+        default=str(reports_root() / "intake_state.json"))
     ap.add_argument("--loop", type=int, default=0, metavar="SEC",
                     help="常驻模式: 每隔 SEC 秒轮询一次 (与 cron 二选一)")
     a = ap.parse_args(argv)

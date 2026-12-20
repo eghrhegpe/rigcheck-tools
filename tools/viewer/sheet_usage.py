@@ -19,6 +19,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_jsonl, write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 import argparse
 import json
@@ -35,7 +36,7 @@ def usage_path(reports: Path) -> Path:
     return legacy if legacy.exists() and not current.exists() else current
 
 
-DEFAULT = usage_path(HERE / "reports")
+DEFAULT = usage_path(reports_root())
 
 
 def load(path: Path = DEFAULT) -> list[dict]:

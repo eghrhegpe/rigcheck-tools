@@ -26,7 +26,6 @@ import struct
 import sys
 import time
 from pathlib import Path
-from typing import NoReturn
 
 import bpy
 import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
@@ -34,19 +33,13 @@ from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file, bytes_digest  # noqa: E402
+from core.cli import fail as _fail  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
 ROTS = (90, -90, 180, 0)
 REPOSE_REV = "2026-12-06e"
 ALIGN_SUSPECT_MM = 15.0
-
-
-def _fail(msg: str) -> NoReturn:
-    """业务拒绝一律 rc=2：`SystemExit(字符串)` 的退出码是 1，而 run.py 只把 rc≥2 当失败，
-    deliver 会拿这条当成功（toollint/systemexit-str）。消息走 stderr，stdout 只留读数。"""
-    print(msg, file=sys.stderr)
-    raise SystemExit(2)
 
 
 # ---------------------------------------------------------------- 读入

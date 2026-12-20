@@ -19,10 +19,11 @@ import re
 import sys
 from pathlib import Path
 from rigcheck_util import ensure_utf8_stdio
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 HERE = Path(__file__).resolve().parents[2]
 CONF = HERE / "configs" / "shot_cluster.json"
-REPORT = HERE / "reports" / "loc_budget.json"
+REPORT = reports_root() / "loc_budget.json"
 FIXTURES = HERE / "fixtures" / "shot_golden"
 
 # 簇的识别规则：文件名命中即算截图代码（冻结后以清单为准，规则只用于发现新增）

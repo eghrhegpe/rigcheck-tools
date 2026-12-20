@@ -77,6 +77,25 @@ DEFAULT_HEAVY = (
     "test_facing_tripo.py", "test_content_energy.py", "test_doctor_readonly.py",
     "test_obj_three_uv.py", "test_ledger_metrics.py", "test_ledger_reach.py",
     "test_toollint_scripts_increment.py", "test_cli_json.py", "test_g1gate_glb.py",
+    # 2026-12-20 实测：这三件起大量真 Blender 子进程（116s / 45s / 33s），
+    # 不在 quick 的 HEAVY 层里会把 --quick 直接拖到 3 分钟以上；默认层/CI 照跑。
+    "test_bone_p0_blender.py", "test_bone_p0_blender_cover_trim.py",
+    "test_bone_p0_blender_live_map.py",
+    "test_argv_scanners_spec.py", "test_b1probe_eye_width.py",
+    # chain_*_blender 四件各起多次真 Blender 子进程（test_chain_gap_blender 实测 54s）；
+    # test_cli_fuzz 逐个起 24 个子进程（实测 25s）。
+    "test_chain_gap_blender.py", "test_chain_gate_blender.py",
+    "test_chain_p0_blender.py", "test_chain_p1_blender.py", "test_cli_fuzz.py",
+    # 2026-12-20 预算实测 >8s 的活跃测试（此前漏登记，--quick 会在它们身上卡住）。
+    "test_p0_blender.py", "test_p1_blender.py", "test_parse_argv_spec.py",
+    "test_json_write_unified.py", "test_cross_family_import.py",
+    "test_foot_pose_shared.py", "test_bypass_log.py", "test_cleanroom_audit.py",
+    "test_cli_fail_shared.py", "test_gate_regression.py",
+    "test_provenance_wiring.py", "test_proc_io_git.py", "test_path_portability.py",
+    "test_riglib_single_def.py", "test_proc_io_run_capture.py",
+    "test_scene_boot_shared.py", "test_skirt_zero_cross_nomeasure.py",
+    "test_shadow_import_gate.py", "test_sha256_unified.py",
+    "test_skirt_depth_frames_override.py",
 )
 
 # 断言「墙钟耗时」的测试：它们验的是单次调用 <3s、2048 耗时 ≥ 2×512 这类时间关系。
@@ -123,8 +142,17 @@ def _run_via_blender(path, report, timeout):
     blob = (cp.stdout or "") + (cp.stderr or "")
     n = len(re.findall(r"^(?:ok |PASS |\.\.\. ok)", blob, re.M))
     if cp.returncode == 0:
+        if "跳过（不算通过）" in blob:
+            report.append({"file": path.name, "status": "ENV", "n": n, "mode": "blender",
+                           "why": "自报跳过（本机缺输入，拒绝算通过）"})
+            return "ENV"
         report.append({"file": path.name, "status": "PASS", "n": n, "mode": "blender"})
         return "PASS"
+    env = _env_missing(blob)
+    if env:
+        report.append({"file": path.name, "status": "ENV", "n": n, "mode": "blender",
+                       "why": env})
+        return "ENV"
     tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
     report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "blender",
                    "detail": tail or [blob.strip().split("\n")[-1][:120]]})
@@ -383,10 +411,20 @@ def run_file(path, report):
                 return "SKIP"
             report.append({"file": path.name, "status": "FAIL", "n": n, "detail": det[:5]})
             return "FAIL"
-        row = {"file": path.name, "status": "PASS", "n": n}
         if res.skipped:
-            row["unittest_skips"] = len(res.skipped)
-        report.append(row)
+            # unittest 的 skipTest / skipUnless 以前被静默吞掉：res.failures/errors 都没有，
+            # 直接落进下面的 PASS——全跳过的文件也算绿。全部跳过按 ENV（没覆盖），
+            # 部分跳过仍 PASS 但把 skipped 留在报告里，汇总会点名。
+            _sk = [(str(t), str(why).strip().split("\n")[-1]) for t, why in res.skipped]
+            if len(_sk) >= res.testsRun:
+                why = "；".join(dict.fromkeys(w for _, w in _sk))[:200]
+                report.append({"file": path.name, "status": "ENV", "n": 0,
+                               "why": f"unittest 全部跳过：{why}"})
+                return "ENV"
+            report.append({"file": path.name, "status": "PASS", "n": n,
+                           "skipped": [f"{t}: {w}" for t, w in _sk][:5]})
+            return "PASS"
+        report.append({"file": path.name, "status": "PASS", "n": n})
         return "PASS"
 
     # --- pytest 裸 assert 风格 ---
@@ -583,7 +621,11 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 # 三件拆分后单件实测 core 84s / cover+trim 33s / live+map 30s，默认 90s 太贴边。
                 "test_bone_p0_blender.py": 240,
                 "test_bone_p0_blender_cover_trim.py": 180,
-                "test_bone_p0_blender_live_map.py": 180}
+                "test_bone_p0_blender_live_map.py": 180,
+                # chain_*_blender 同样起多次真 Blender：gap 单跑 54s，并发/慢盘下 90s 会误判 TIMEOUT。
+                "test_chain_gap_blender.py": 180, "test_chain_gate_blender.py": 180,
+                "test_chain_p0_blender.py": 180, "test_chain_p1_blender.py": 180,
+                "test_p0_blender.py": 180, "test_p1_blender.py": 180}
 
 
 def staged_tests():
@@ -831,6 +873,10 @@ def main():
             print("    blender -b --factory-startup --python-exit-code 1 --python <该文件>")
     # ENV 也必须点名（12-12 补）：`ENV=2` 只说明「两个文件没跑」，不说是谁、缺什么。
     # ENV 是覆盖缺口，不是绿——不点名就等于把「没测」藏进数字里。
+    stale_known = sorted(n for n in known
+                         if any(r.get("file") == n and r.get("status") == "PASS" for r in report))
+    if stale_known:
+        print(f"KNOWN_FAIL 基线已过期（实测 PASS，可移出）：{' '.join(stale_known)}")
     envs = [r for r in report if r.get("status") == "ENV"]
     if envs:
         by_why = {}
@@ -838,6 +884,10 @@ def main():
             by_why.setdefault((r.get("why") or "?").split("；")[0][:60], []).append(r["file"])
         for why, files in sorted(by_why.items()):
             print(f"ENV({why}) {len(files)} 个：{' '.join(sorted(files))}")
+    partial = [r for r in report if r.get("skipped")]
+    if partial:
+        print("部分跳过（仍 PASS，但含未跑用例）：" + "；".join(
+            f"{r['file']} {len(r['skipped'])} 条" for r in partial))
     budgeted = [r for r in report if r.get("why") == "budget"]
     if budgeted:
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")

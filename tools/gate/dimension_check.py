@@ -17,6 +17,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tools.viewer.cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
@@ -35,7 +36,7 @@ def main():
             ev = cdp.ev
 
             async def shot(name):
-                return await cdp.shot(os.path.join(HERE, "reports", "dimension_" + name + ".png"))
+                return await cdp.shot(os.path.join(str(reports_root()), "dimension_" + name + ".png"))
 
             await cdp.emulate()
             await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=overview")

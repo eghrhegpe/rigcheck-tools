@@ -19,6 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, json, math
 from rigcheck_util import write_json, read_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 HAIR_KEYS = ("hair", "髪", "发", "发型", "bangs", "ponytail", "braid", "ahoge", "sidelock")
 HAIR_NEAR_HAND_RATIO = 0.5   # 未加权但采样顶点过半最近骨落在手链 → 仍按 HAIR_IN_HAND
@@ -203,7 +204,7 @@ if __name__ == "__main__":
                     x["obj"], x["verts"], x["hand_weighted"],
                     x.get("hand_nearest_sampled", -1), x.get("sampled", -1)))
     # 按文件名合并，避免分批跑时相互覆盖（首版会整份重写，已修）
-    p = os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "reports", "anim_check.json")
+    p = str(reports_root() / "anim_check.json")
     try:
         old = {r["file"]: r for r in read_json(p)}
     except Exception:

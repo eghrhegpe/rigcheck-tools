@@ -2,9 +2,15 @@
 # -*- coding: utf-8 -*-
 """把原版 obj 做成实心体：补洞 → 统一法线 → 体素重网格，导出 D。"""
 import bpy, bmesh, numpy as np, math, os, json
+import os as _os, sys as _sys
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from paths_hash import asset_path, dist_path  # noqa: E402  路径唯一事实源
 
-SRC = r"D:\GameDev\assets-3d-model\千恋万花-丛雨\生成源（tripo3d-p2）\智能网格\丛雨-和服1.obj"
-OUT = r"D:\GameDev\assets-3d-model\千恋万花-丛雨\.work\asprobe"
+SRC = str(asset_path("千恋万花-丛雨/私服/生成源（tripo3d-p2）/智能网格/丛雨-和服1.obj"))
+OUT = str(dist_path("千恋万花-丛雨/.work/asprobe"))
+os.makedirs(OUT, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.obj_import(filepath=SRC)

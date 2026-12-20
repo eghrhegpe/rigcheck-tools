@@ -78,6 +78,39 @@ class T1_单源指向工具仓(unittest.TestCase):
                     offenders.append(f"{name}: {ln.strip()}")
         self.assertEqual(offenders, [], f"还在裸拼 reports 路径：{offenders}")
 
+    def test_migrated_consumers_use_reports_root(self):
+        """本批已收口的消费者不得再按 HERE 拼 reports（含 os.path.join 形式）。"""
+        files = (
+            "run.py", "viewer/viewer_serve.py", "shot_root.py", "guard.py",
+            "status_schema.py", "intake_watch.py", "tools/gate/gate_snapshot.py",
+            "tools/gate/gate_snap.py", "tools/gate/verdict_audit.py",
+            "tex/tex_sources.py", "tools/rig/p1_report.py", "tools/rig/unify.py",
+            "diagnostics/probes/capability_scan.py", "diagnostics/probes/criterion_probe.py",
+            "e1_synthetic_test.py", "home_shot.py", "cdp_harness.py", "infrastructure/registry/refgraph.py",
+            "infrastructure/registry/tool_registry.py", "pmx/pmx_band_run.py",
+            "pmx/pmx_band_summary.py", "pmx/pmx_joint_band_summary.py",
+            "probes/probe_batch7_equiv.py", "render_registry_check.py", "sheet_usage.py",
+            "shot/shot_batch_backfill.py", "shot/shot_hot_sidecar_backfill.py",
+            "shot/shot_shadow.py", "tools/asset/genintake.py", "tools/gate/dimension_check.py",
+            "tools/gate/discrim_power.py", "tools/gate/tab_insights_check.py",
+            "tools/gate/v3d_check.py", "tools/gate/vmode_check.py",
+            "tools/gate/vtabs_config_check.py", "tools/part/parts_tab_check.py",
+            "tools/viewer/loc_budget.py", "uv/uv_hot_check.py",
+            "variant/variant_redesign_check.py", "variant/variant_selection_check.py",
+            "viewer/viewer_contract_check.py", "weight/weight_joint_band_probe.py",
+            "anim/anim_check.py", "anim/anim_nla_diag.py", "shot/shot_base.py",
+            "infrastructure/inventory/script_snapshot.py", "diagnostics/probes/limb_probe.py",
+            "bind/bind_gate.py", "glb/glb_gate.py", "rig/rig_task.py", "deliver/deliver_snapshot.py",
+            "tex/tex_normalize.py", "status_scan.py", "run.py", "tools/rig/verdict_plan.py",
+            "tools/uv/outfit_scope.py", "infrastructure/inventory/script_audit.py",
+        )
+        offenders = []
+        for name in files:
+            for no, ln in enumerate((HERE / name).read_text(encoding="utf-8").splitlines(), 1):
+                if "HERE" in ln and '"reports"' in ln and not ln.lstrip().startswith("#"):
+                    offenders.append(f"{name}:{no}: {ln.strip()}")
+        self.assertEqual(offenders, [], f"迁移过的消费者又回到 HERE/reports：{offenders}")
+
 
 class T2_换根不换结果(unittest.TestCase):
     """枢纽根 `status .` 与叶子仓 `status rigcheck-assets` 必须看到同一份读数。"""

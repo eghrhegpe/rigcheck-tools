@@ -123,38 +123,102 @@ def test_relocate_root_aware():
            f"--root 指向的仓内绝对路径被相对化：{after['glb']}")
 
 
-def test_no_machine_bound_literals():
-    """全量扫 `_rigcheck/*.py`：不许有「写死某台机器的绝对路径」的**代码字面量**。
+# 确有理由保留的路径形态（非机器绑定）：
+#   - body_meter_page.py：产出 HTML 里的复跑示例命令（被 name_lint 冻结）
+#   - probe_catalog.py / salvage_triage.py：扫描器自身的绝对路径前缀/正则
+#   - cleanroom_audit.py / repo_hygiene.py：给人看的豁免理由与 CLI 帮助示例
+#   - name_lint_baseline.py：历史字面量冻结清单（只减不增，单独治理）
+#   - 以下 tests 文件：规则样本 / 守卫负控断言（故意写本机路径证明扫描器抓得住）
+_ALLOW_PATH_LITERAL_FILES = {
+    "body/body_meter_page.py",
+    "probes/probe_catalog.py",
+    "infrastructure/ci/cleanroom_audit.py",
+    "infrastructure/ci/repo_hygiene.py",
+    "infrastructure/lint/name_lint_baseline.py",
+    "tools/uv/salvage_triage.py",
+    "tests/test_blender_path_rule.py",
+    "tests/test_bone_p0_blender_live_map.py",
+    "tests/test_family_ownership.py",
+    "tests/test_path_portability.py",
+}
+_SCAN_SKIP_DIRS = {"archive", "reports", ".work", "__pycache__", ".git"}
 
-    只看**代码里的字符串常量**（AST 取真字面量，注释与 docstring 里的路径示例不算），
-    且只抓「指向本仓根」的形态（仓外绝对路径如 `C:/Windows/Fonts/…` 是系统事实，不算）。
+
+def _machine_bound_literal(s: str) -> bool:
+    """代码字符串/命令行是否绑定到某台机器的绝对路径。"""
+    s = s.replace("\\", "/")
+    if "/home/" in s:
+        return True
+    low = s.lower()
+    if re.search(r"[a-z]:/", low):
+        marks = {"_rigcheck", "ai-3d-model-library", "assets-3d-model", "gamedev"}
+        if "users/" in low or any(m in low for m in marks):
+            return True
+    return False
+
+
+def test_no_machine_bound_literals():
+    """全量扫 `_rigcheck/**/*.py`：不许有「写死某台机器的绝对路径」的**代码字面量**。
+
+    只看**代码里的字符串常量**（AST 排除模块/类/函数 docstring，注释与文档示例不算），
+    抓 `/home/<user>/…`、`C:\\Users\\…` 与指向本仓/旧工作根（`_rigcheck`、`AI-3d-model-library`、
+    `assets-3d-model`、`GameDev`）的 Windows 绝对路径；仓外系统事实（`C:/Windows/Fonts/…`）
+    与测试夹具目录不在扫描范围；测试文件同样纳入，仅规则样本/守卫断言文件白名单。
 
     这条是 R38-F10 的复发防线：`bend_probe.py` 曾写死 `D:\\GameDev\\assets-3d-model\\_rigcheck`
     ⇒ 换机后脚本直接崩（比「闸门漏检」更硬的一种断链）。
     """
-    print("· 全量扫工具脚本：不许写死本仓的绝对路径字面量")
+    print("· 全量扫工具脚本：不许写死本机绝对路径字面量")
     import ast
 
-    here_root = Path(__file__).resolve().parent.parent
-    root_marks = {here_root.name.lower()}
+    ck(_machine_bound_literal("/home/user/dev/x"), "守卫正控：/home/user 字面量会被抓")
+    ck(_machine_bound_literal(r"D:\GameDev\assets-3d-model\_rigcheck\x"),
+       "守卫正控：旧仓盘符字面量会被抓")
+    ck(not _machine_bound_literal("C:/Windows/Fonts/msyh.ttc"),
+       "守卫负控：系统字体路径不算本机绑定")
+
     bad = []
-    for p in sorted(HERE.glob("*.py")):
-        if p.name == "test_path_portability.py":
+    scanned = 0
+    for p in sorted(HERE.rglob("*")):
+        if p.suffix not in (".py", ".sh", ".mjs") or not p.is_file():
+            continue
+        rel = p.relative_to(HERE)
+        if any(part in _SCAN_SKIP_DIRS for part in rel.parts):
+            continue
+        if rel.as_posix() in _ALLOW_PATH_LITERAL_FILES:
+            continue
+        src = p.read_text(encoding="utf-8", errors="ignore")
+        if p.suffix in (".sh", ".mjs"):
+            scanned += 1
+            for no, line in enumerate(src.splitlines(), 1):
+                stripped = line.lstrip()
+                if stripped.startswith("#") or stripped.startswith("//"):
+                    continue
+                if _machine_bound_literal(line):
+                    bad.append(f"{rel.as_posix()}:{no} {line.strip()[:60]}")
             continue
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+            tree = ast.parse(src)
         except SyntaxError:
             continue
+        scanned += 1
+        doc_nodes = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = getattr(node, "body", None)
+                if (body and isinstance(body[0], ast.Expr)
+                        and isinstance(body[0].value, ast.Constant)
+                        and isinstance(body[0].value.value, str)):
+                    doc_nodes.add(id(body[0].value))
         for n in ast.walk(tree):
             if not (isinstance(n, ast.Constant) and isinstance(n.value, str)):
                 continue
-            s = n.value.replace("\\", "/")
-            if not re.match(r"^[A-Za-z]:/", s):
+            if id(n) in doc_nodes:
                 continue
-            low = s.lower()
-            if any(m in low for m in root_marks):
-                bad.append(f"{p.name}:{n.lineno} {s[:60]}")
-    ck(not bad, f"无写死本仓绝对路径的代码字面量（发现 {len(bad)}）"
+            if _machine_bound_literal(n.value):
+                bad.append(f"{rel.as_posix()}:{n.lineno} {n.value[:60]}")
+    ck(scanned > 100, f"扫描覆盖工具脚本（{scanned} 个文件）")
+    ck(not bad, f"无写死本机绝对路径的代码字面量（发现 {len(bad)}）"
                 + ("：" + "；".join(bad[:5]) if bad else ""))
 
 

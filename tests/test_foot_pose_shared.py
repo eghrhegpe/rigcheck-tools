@@ -15,7 +15,7 @@ class _PB(dict):
 
 
 def test_foot_pose_helpers():
-    from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh
+    from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose_basis, pick_leg_mesh
     class _Bones(dict):
         def __iter__(self): return iter(self.values())
     bones = _Bones({"thigh_parent.L": _PB("thigh_parent.L", 0.4), "thigh_parent.R": _PB("thigh_parent.R", 0.6),
@@ -34,7 +34,7 @@ def test_foot_pose_helpers():
     old_b, old_m = sys.modules.get("bpy"), sys.modules.get("mathutils")
     sys.modules["bpy"], sys.modules["mathutils"] = fake_bpy, fm
     try:
-        reset_pose(arm)
+        reset_pose_basis(arm)
     finally:
         if old_b is None: sys.modules.pop("bpy", None)
         else: sys.modules["bpy"] = old_b
@@ -77,8 +77,52 @@ def test_foot_contract_helpers():
     assert abs(region_diagonal_mm(rest_v, [0, 1]) - 5000.0) < 1e-9
 
 
+def test_single_ik_reset_primitive():
+    """唯一实现守卫：恢复姿态只走 core.foot_pose.reset_pose_basis，旧 riglib.reset_ik_fk_scalar 不得回潮。"""
+    import core.foot_pose as fp
+    assert hasattr(fp, "reset_pose_basis") and not hasattr(fp, "reset_pose")
+    rig = (HERE / "riglib.py").read_text(encoding="utf-8")
+    assert "def reset_ik_fk_scalar" not in rig
+    bad = []
+    skip = {".git", "__pycache__", "tests", "archive", "reports", "probes", "probe", "legacy", "papers", "b1probe"}
+    for path in sorted(HERE.rglob("*.py")):
+        rel = path.relative_to(HERE).as_posix()
+        if set(rel.split("/")[:-1]) & skip or path.name.startswith("probe"):
+            continue
+        if "reset_ik_fk_scalar" in path.read_text(encoding="utf-8", errors="replace"):
+            bad.append(rel)
+    assert not bad, "旧 IK 复位入口仍在调用: %r" % bad[:8]
+
+
+def test_no_inline_reset_pose_basis():
+    """内联守卫：名为 reset_pose 的本地函数不得再自己遍历 pose.bones 清 matrix_basis。"""
+    import ast, warnings
+    bad = []
+    skip = {".git", "__pycache__", "tests", "archive", "reports", "probes", "probe", "legacy", "papers", "b1probe"}
+    for path in sorted(HERE.rglob("*.py")):
+        rel = path.relative_to(HERE).as_posix()
+        if set(rel.split("/")[:-1]) & skip or path.name.startswith("probe"):
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef) or node.name != "reset_pose":
+                continue
+            src = ast.unparse(node)
+            if ("matrix_basis = Matrix.Identity(4)" in src and "pose.bones" in src
+                    and "constraints" not in src):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, "reset_pose 内联姿态复位未收敛: %r" % bad[:8]
+
+
 CASES = [("IK_FK 清零/姿态复位/选腿网格", test_foot_pose_helpers),
-         ("足部语义常量/区域选择/包围盒对角线", test_foot_contract_helpers)]
+         ("足部语义常量/区域选择/包围盒对角线", test_foot_contract_helpers),
+         ("IK 复位唯一实现守卫", test_single_ik_reset_primitive),
+         ("reset_pose 内联守卫", test_no_inline_reset_pose_basis)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

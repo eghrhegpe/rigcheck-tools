@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from core.cli import payload as _argv  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 
 # ── 1 eval_pos ───────────────────────────────────────────────────────────────
@@ -158,7 +159,7 @@ def check_names():
     import rigcheck_util as u
     pat = re.compile(r'["\']([A-Za-z0-9_.\-]{2,40})["\']')
     corpus = set()
-    for f in glob.glob(str(HERE / "**" / "*.py"), recursive=True) + glob.glob(str(HERE / "reports" / "*.json")):
+    for f in glob.glob(str(HERE / "**" / "*.py"), recursive=True) + glob.glob(str(reports_root() / "*.json")):
         try:
             corpus |= {m.group(1) for m in pat.finditer(Path(f).read_text(encoding="utf-8", errors="replace"))}
         except OSError:

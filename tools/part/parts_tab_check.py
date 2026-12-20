@@ -17,6 +17,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 ensure_utf8_stdio()
@@ -67,7 +68,7 @@ def main():
                 selectedTab: document.getElementById('vTabParts').getAttribute('aria-selected')
               };
             })()""")
-            png_parts = os.path.join(HERE, "reports", "parts_tab_parts.png")
+            png_parts = os.path.join(str(reports_root()), "parts_tab_parts.png")
             await cdp.shot(png_parts)
 
             # 切 3D：借走视口，分件 panel 必须隐藏
@@ -101,7 +102,7 @@ def main():
                        partBodyHead: (document.getElementById('partBody')?.textContent || '').slice(0, 160),
                        vlog: (window.__vlog || []).slice(-6) };
             })()""")
-            png_legacy = os.path.join(HERE, "reports", "parts_tab_legacy.png")
+            png_legacy = os.path.join(str(reports_root()), "parts_tab_legacy.png")
             await cdp.shot(png_legacy)
             return {"ready": True, "shell": shell, "partsReady": ok2, "parts": parts,
                     "stageReady": ok3, "stage": stage, "back": back,

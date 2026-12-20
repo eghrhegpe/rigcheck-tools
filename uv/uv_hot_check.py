@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 ensure_utf8_stdio()
 
@@ -110,7 +111,7 @@ def main():
             else:
                 check("E 切换报告更新热区", True, "单报告资产，跳过")
 
-            png = os.path.join(HERE, "reports", "uv_hot.png")
+            png = os.path.join(str(reports_root()), "uv_hot.png")
             await cdp.shot(png)
 
             # 空态：无 UV 读数的资产应隐藏热区面板（蕾娜 reports=0）

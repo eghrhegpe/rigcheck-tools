@@ -20,6 +20,7 @@ import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 from infrastructure.registry.blender_path import blender_argv  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 
 
 import argparse
@@ -170,7 +171,7 @@ def find_blender():
     env = os.environ.get("BLENDER") or os.environ.get("RIGCHECK_BLENDER")
     if env and os.path.exists(env):
         return env
-    root = "/home/user/dev/_tools"
+    root = str(REPO_ROOT.parent / "_tools")
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
             if name.startswith("blender-"):

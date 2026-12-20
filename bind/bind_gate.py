@@ -69,6 +69,7 @@ except ModuleNotFoundError:      # 纯判据单测（系统 python）
     mathutils = None
 
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from rig import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 from proc_io import write_json  # noqa: E402
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
@@ -1233,10 +1234,9 @@ def main(argv=None) -> int:
             _w = worst6.get(_c) or {}
             if _w.get("at"):
                 try:
-                    _shot = _g6_closeup(arm, _w, os.path.join(
-                        os.path.dirname(os.path.abspath(__file__)), "reports",
-                        "g6_%s_%s_%+.0f.png" % (_w.get("part", "x"), _w.get("bone", "b").replace("DEF-", ""),
-                                                float(_w.get("x", 0)))))
+                    _shot = _g6_closeup(arm, _w, str(reports_root() /
+                        ("g6_%s_%s_%+.0f.png" % (_w.get("part", "x"), _w.get("bone", "b").replace("DEF-", ""),
+                                                 float(_w.get("x", 0))))))
                     g6_shot = _shot
                 except Exception as e:
                     print("GATE G6 closeup 失败：%s" % e)

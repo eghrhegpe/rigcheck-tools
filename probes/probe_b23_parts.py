@@ -10,9 +10,13 @@ import collections
 import glob
 import io
 import json
+import os
 import sys
 
-sys.path.insert(0, ".")
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 from tools.glb import glbchunk
 
 import core.cli as CL
@@ -65,7 +69,7 @@ def names_of(path):
 
 
 corpus = collections.Counter()
-files = glob.glob("/home/user/dev/AI-3d-model-library/**/*.glb", recursive=True)
+files = glob.glob(os.path.join(str(REPO_ROOT), "**", "*.glb"), recursive=True)
 for p in files:
     try:
         for nm in names_of(p):

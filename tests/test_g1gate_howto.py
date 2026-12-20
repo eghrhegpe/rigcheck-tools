@@ -93,7 +93,8 @@ class T(unittest.TestCase):
         """
         import os
         import subprocess
-        f = "/home/user/dev/AI-3d-model-library/.work/tripo_h35_miko_2026-12-08/uvcheck/src_h31.obj"
+        f = os.environ.get("RIGCHECK_SRC_H31") or str(
+            ROOT.parent / ".work" / "tripo_h35_miko_2026-12-08" / "uvcheck" / "src_h31.obj")
         if not os.path.exists(f):
             self.skipTest("测试件不在盘上")  # skip-until: 2026-12-31（临时：等本地资产回盘或改用夹具）
         env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/rig")

@@ -16,6 +16,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 import argparse
 import glob
 import json
@@ -43,7 +44,7 @@ def lineage(shells, faces, bnd):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="/home/user/dev/AI-3d-model-library")
+    ap.add_argument("--root", default=str(REPO_ROOT))
     a = ap.parse_args()
     root = a.root
     out_path = os.path.join(root, "_rigcheck/baselines/g1/strata.json")

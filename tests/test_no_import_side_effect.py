@@ -6,6 +6,7 @@
 首测：238 个被 import 的文件里 2 个违规（part_features 写文件、viewer_serve 读自身算 sha）。
 """
 import ast
+import os
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,9 @@ IO_CALLS = {
 }
 # 允许：读自身算指纹（确定性、只读、不产生外部状态）；见 docs §三十一.4
 ALLOW = {("viewer_serve.py", "open")}
+# 目录化后模块分布到 anim/、tools/ 等族目录；只扫顶层会漏掉它们。
+SKIP_DIRS = {".git", "__pycache__", "reports", "archive", "_archive", "baselines", "tests",
+             ".work", "papers", "legacy", "docs", ".venv", "venv", "node_modules"}
 
 
 def _top_level_exec(tree):
@@ -41,24 +45,42 @@ def _top_level_exec(tree):
 
 def offenders(root=TOOL):
     root = Path(root)
-    files = list(root.glob("*.py"))
-    stems = {p.stem for p in files}
-    imported = set()
-    trees = {}
-    for p in files:
+    # 先只 parse 顶层文件，再沿 import 懒加载被引用的族目录模块。
+    # 全量 rglob+parse 实测 17s；懒加载约 2.5s，且覆盖目录化后真正被 import 的模块。
+    by_stem = {}
+    for d, dirs, names in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        for name in names:
+            if name.endswith(".py"):
+                fp = Path(d, name)
+                by_stem.setdefault(fp.stem, []).append(fp)
+    queue = list(root.glob("*.py"))
+    seen, trees, imported = set(), {}, set()
+    while queue:
+        p = queue.pop()
+        if p in seen:
+            continue
+        seen.add(p)
         try:
             t = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+        except (OSError, SyntaxError):
             continue
         trees[p] = t
+        refs = set()
         for n in ast.walk(t):
             if isinstance(n, ast.Import):
                 for al in n.names:
-                    if al.name.split(".")[0] in stems:
-                        imported.add(al.name.split(".")[0])
-            elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
-                if n.module.split(".")[0] in stems:
-                    imported.add(n.module.split(".")[0])
+                    refs.update(al.name.split("."))
+            elif isinstance(n, ast.ImportFrom):
+                if n.module:
+                    refs.update(n.module.split("."))
+                for al in n.names:
+                    refs.add(al.name)
+        for name in refs:
+            for cand in by_stem.get(name, ()):
+                imported.add(name)
+                if cand not in seen:
+                    queue.append(cand)
     bad = []
     for p, t in trees.items():
         if p.stem not in imported:
@@ -69,7 +91,7 @@ def offenders(root=TOOL):
                     f = c.func
                     nm = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
                     if nm in IO_CALLS:
-                        bad.append((p.name, n.lineno, nm))
+                        bad.append((p.relative_to(root).as_posix(), n.lineno, nm))
                         break
     return [(f, l, nm) for f, l, nm in bad if (f, nm) not in ALLOW]
 
@@ -99,6 +121,19 @@ class NoImportSideEffect(unittest.TestCase):
             (d / "user.py").write_text("import lib_bad\nimport lib_ok\n", encoding="utf-8")
             bad = offenders(d)
             self.assertEqual([b[0] for b in bad], ["lib_bad.py"])
+
+    def test_nested_planted_violation_is_seen(self):
+        """目录化后的子目录模块也必须被扫到：`from pkg import lib` 的坏导入不能漏。"""
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "pkg"
+            d.mkdir()
+            (d / "__init__.py").write_text("", encoding="utf-8")
+            (d / "lib_bad2.py").write_text(
+                "from pathlib import Path\nPath('y.txt').write_text('boom')\n"
+                "def g():\n    return 2\n", encoding="utf-8")
+            (Path(td) / "user.py").write_text("from pkg import lib_bad2\n", encoding="utf-8")
+            bad = offenders(Path(td))
+            self.assertEqual([b[0] for b in bad], ["pkg/lib_bad2.py"])
 
 
 if __name__ == "__main__":

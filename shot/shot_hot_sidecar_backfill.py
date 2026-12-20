@@ -25,6 +25,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 ensure_utf8_stdio()
 from viewer import viewer_serve as vs                                # noqa: E402
@@ -42,7 +43,7 @@ def collect_need() -> list[tuple[str, str]]:
     """返回 [(stem, adir)]：有 worst_islands_world、有 front.png、缺 facing.json 的件。"""
     import glob
     hot_items = {}
-    for fp in glob.glob(os.path.join(str(HERE), "reports", "uv", "*", "*.json")):
+    for fp in glob.glob(os.path.join(str(reports_root()), "uv", "*", "*.json")):
         try:
             c = read_json(fp)
         except Exception:
@@ -56,7 +57,7 @@ def collect_need() -> list[tuple[str, str]]:
         adir = os.path.basename(os.path.dirname(fp))
         hot_items[stem] = adir
     out = []
-    for fp in sorted(glob.glob(os.path.join(str(HERE), "reports", "shots_*", "*_front.png"))):
+    for fp in sorted(glob.glob(os.path.join(str(reports_root()), "shots_*", "*_front.png"))):
         d = os.path.dirname(fp)
         stem = os.path.basename(fp).rsplit("_front.png", 1)[0]
         if stem in hot_items and not os.path.isfile(os.path.join(d, stem + "_facing.json")):
@@ -108,7 +109,7 @@ def run_one(stem: str, adir: str, apply: bool) -> tuple[str, str]:
         return "FAIL", r.get("reason", "facing 判不出")
     facing = r["facing"]
     source = f"rig({r['facing']} via {r.get('toe_bone', '?')})"
-    shots_dir = os.path.join(str(HERE), "reports", "shots_" + stem)
+    shots_dir = os.path.join(str(reports_root()), "shots_" + stem)
     if not os.path.isdir(shots_dir):
         return "FAIL", f"shots 目录不存在: {shots_dir}"
     if apply:

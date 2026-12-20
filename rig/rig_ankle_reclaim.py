@@ -18,17 +18,13 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
+from core.cli import payload as _argv, fail as _fail  # noqa: E402
 import json
 import numpy as np
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 
-
-def _fail(msg):
-    print(msg, file=sys.stderr)
-    raise SystemExit(2)
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1]

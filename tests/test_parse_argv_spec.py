@@ -9,6 +9,7 @@ import ast
 import json
 import sys
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,8 +19,27 @@ sys.path.insert(0, str(TOOL))
 import registry
 
 
+@lru_cache(maxsize=None)
+def _find_script(name):
+    hit = registry.find_script(TOOL, f"{name}.py")
+    if hit.exists():
+        return hit
+    hits = sorted(q for q in TOOL.rglob("*.py")
+                  if (q.stem == name or q.stem.endswith("_" + name))
+                  and not (set(q.parts) & {"archive", "__pycache__", ".git"}))
+    if not hits:
+        raise FileNotFoundError(name)
+    return hits[0]
+
+
+@lru_cache(maxsize=None)
+def _source(name):
+    return _resolve(name if name.endswith(".py") else name + ".py").read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=None)
 def _parse_argv_of(name):
-    src = _resolve(f"{name}.py").read_text(encoding="utf-8")
+    src = _source(name)
     tree = ast.parse(src)
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "parse_argv"]
     if not fn:
@@ -90,7 +110,7 @@ class ParseArgvEquivalent(unittest.TestCase):
         """这 16 个文件里不许再有 `argv[i] == "--` 这种手写链。"""
         left = []
         for name in GOLD:
-            src = _resolve(f"{name}.py").read_text(encoding="utf-8")
+            src = _source(name)
             if 'argv[i] == "--' in src:
                 left.append(name)
         self.assertEqual(left, [])

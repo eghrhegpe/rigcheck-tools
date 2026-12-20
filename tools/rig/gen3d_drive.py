@@ -26,11 +26,7 @@ import os
 import runpy
 import sys
 
-SKILL = (
-    r"C:\Users\zhujieling11\AppData\Local\Programs\WorkBuddy\resources"
-    r"\app.asar.unpacked\resources\plugins\workbuddy-builtin\skills"
-    r"\buddy-multimodal-generation\scripts\buddy-multimodal-generation.py"
-)
+SKILL = os.environ.get("WB_3D_SCRIPT", "")
 
 
 def main():
@@ -59,6 +55,9 @@ def main():
     token = os.environ.get("WB_TOKEN", "").strip()
     if not token:
         print("WB_TOKEN 环境变量为空：先取凭据再跑，别写进脚本历史", file=sys.stderr)
+        sys.exit(2)
+    if not SKILL or not os.path.exists(SKILL):
+        print("缺少 WorkBuddy 3D 脚本：设 WB_3D_SCRIPT 指向 buddy-multimodal-generation.py", file=sys.stderr)
         sys.exit(2)
 
     argv = [SKILL]

@@ -24,6 +24,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import REPO_ROOT, reports_root  # noqa: E402  仓库根/报告根唯一事实源
 import argparse
 import json
 import re
@@ -31,7 +32,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 
 from weight.weight_hist_probe import read_glb, accessor_bytes, norm_weights  # GLB 解析唯一实现
 
@@ -165,7 +166,7 @@ def probe(path, eps=0.02):
 
 
 def ours_glbs():
-    st = read_json(HERE / "reports" / "status.json")
+    st = read_json(reports_root() / "status.json")
     out = []
     for a in st.get("assets", []):
         g = (a.get("files") or {}).get("glb") or {}

@@ -2150,7 +2150,7 @@ def _split_summary(d, data):
         return ch
     try:
         import json as _json
-        p = Path(_rc_ROOT) / "reports" / "split" / f"{d.name}.json"
+        p = reports_root() / "split" / f"{d.name}.json"
         if p.exists():
             return read_json(p)
     except Exception:

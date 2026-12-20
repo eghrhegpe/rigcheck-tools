@@ -12,9 +12,12 @@
 import os
 import sys
 
-REF = os.environ.get(
-    "RIGCHECK_REFERENCE_BLEND",
-    "/home/user/dev/AI-3d-model-library/rigcheck-dist/_上游参照/Akazure_大肥鱼/大肥鱼_akazure 导入.blend",
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(_HERE))
+from paths_hash import dist_path  # noqa: E402
+
+REF = os.environ.get("RIGCHECK_REFERENCE_BLEND") or str(
+    dist_path("_上游参照/Akazure_大肥鱼/大肥鱼_akazure 导入.blend")
 )
 
 THRESHOLDS = {
@@ -38,7 +41,7 @@ THRESHOLDS = {
 
 def main():
     if not os.path.exists(REF):
-        print("SKIP 参照模型不存在：%s" % REF)
+        print("跳过（不算通过）：参照模型不存在：%s" % REF)
         return 0
     import bpy
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

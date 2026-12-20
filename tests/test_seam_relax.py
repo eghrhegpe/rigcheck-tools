@@ -74,6 +74,10 @@ class Accept(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(why, "no_max")
 
+    def test_default_workdir_is_rooted_not_cwd_relative(self):
+        self.assertTrue(sr.DEFAULT_WORKDIR.is_absolute())
+        self.assertEqual(sr.DEFAULT_WORKDIR.name, "seam_relax")
+
 
 if __name__ == "__main__":
     unittest.main()

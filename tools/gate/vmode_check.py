@@ -16,6 +16,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 ensure_utf8_stdio()
@@ -64,7 +65,7 @@ def main():
             m_band = await mode_state('band')
             m_clay = await mode_state('clay')
             m_sus = await mode_state('sus')
-            png_flags = os.path.join(HERE, "reports", "vmode_flags.png")
+            png_flags = os.path.join(str(reports_root()), "vmode_flags.png")
             await ev("document.querySelector('#vModes .vmode[data-mode=flags]').click()")
             await asyncio.sleep(0.4)
             await cdp.shot(png_flags)
@@ -92,7 +93,7 @@ def main():
                        highlighted: document.querySelectorAll('#partBody table.pt tbody tr[style*="background"]').length,
                        rows: document.querySelectorAll('#partBody table.pt tbody tr').length };
             })()""")
-            png_link = os.path.join(HERE, "reports", "vmode_link.png")
+            png_link = os.path.join(str(reports_root()), "vmode_link.png")
             await cdp.shot(png_link)
 
             # 深链 ?vmode=flags 直接落判据分色

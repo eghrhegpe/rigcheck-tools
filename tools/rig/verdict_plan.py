@@ -22,7 +22,7 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import run_capture, git_argv, py_argv  # noqa: E402
-from paths_hash import text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import text_digest, reports_root  # noqa: E402  摘要/报告根唯一实现
 from core import cli
 
 import argparse
@@ -132,7 +132,7 @@ def main(argv=None):
     ap.add_argument("--apply", action="store_true", help="对 reports 里 ready 的做真 A/B 后落地")
     ap.add_argument("--tail", nargs="+", default=None,
                     help="给「出口只在部分路径」的脚本在末尾补成功出口（要真 A/B）")
-    ap.add_argument("--json", default=os.path.join(ROOT, "reports", "verdict_plan.json"))
+    ap.add_argument("--json", default=str(reports_root() / "verdict_plan.json"))
     a = ap.parse_args(argv)
 
     wt = build_worktree(a.worktree)
@@ -269,7 +269,7 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
             (keep if ok else drop).append((f, why))
             print("%s %-42s %s" % ("KEEP" if ok else "DROP", f, why))
     print("APPLY 接上 %d，回滚/跳过 %d" % (len(keep), len(drop)))
-    write_json(os.path.join(ROOT, 'reports', 'verdict_apply.json'), {'keep': keep, 'drop': drop}, indent=1)
+    write_json(reports_root() / 'verdict_apply.json', {'keep': keep, 'drop': drop}, indent=1)
     return 0
 
 

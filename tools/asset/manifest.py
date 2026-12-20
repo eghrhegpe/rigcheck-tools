@@ -29,6 +29,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
 from paths_hash import sha256_of  # noqa: E402
+from core.cli import fail as _die  # noqa: E402
 from split.split_gate import USE_TIERS as _SPLIT_USE_TIERS  # noqa: E402  （档位 token 单一真源：split_gate）
 
 # asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
@@ -37,16 +38,7 @@ ASSET_SCHEMA = 2
 _MIGRATIONS = {}   # 由 _migrate_1_to_2 在下方注册
 
 
-def _die(msg):
-    """校验类失败统一出口：stderr 打印 + **退出码 2**（R38-F33）。
 
-    为什么不写 `raise SystemExit("msg")`：那玩意儿退出码是 **1**，而 run.py 的子进程
-    契约（run.py:623 `if p.returncode >= 2:`）把 rc=1 当「判词红但跑完了」放行
-    ⇒ deliver 链里 manifest 的任何校验失败都被静默吞掉：deliver 报成功、asset.json
-    根本没写出（实测 `--gen BAD_FORMAT_NO_EQUALS` 即此形态）。校验失败必须落 2 档。
-    """
-    print(msg, file=sys.stderr)
-    raise SystemExit(2)
 
 
 # ── asset.json 字段契约（12-05）：只校**形状**，不校业务值 ─────────────────────

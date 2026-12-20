@@ -12,13 +12,14 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 族目录：上提一层到 _rigcheck/
 from proc_io import read_json, write_json  # noqa: E402
 from rigcheck_util import pct  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 import json
 import statistics
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent   # 族目录：脚本的「仓库根」是 _rigcheck/，不是本文件所在目录
-BAND = HERE / "reports" / "pmx_baseline_band"
+BAND = reports_root() / "pmx_baseline_band"
 
 # 自家交付件对照：不硬编码——从 _rigcheck/reports/status.json 的 deform_summary 派生
 # （toollint/hardcoded-asset-name 规矩；status 里没有的件自然不进表）
@@ -29,7 +30,7 @@ OLD4 = {  # docs/001 旧口径（超线边 = 峰值口径单值，非 Σ），�
 
 
 def ours_from_status():
-    sf = HERE / "reports" / "status.json"
+    sf = reports_root() / "status.json"
     if not sf.exists():
         return {}
     out = {}
@@ -128,7 +129,7 @@ def core_band():
             pmx_runs.append(n)
     per_asset, ours_dens, ours_fail, ours_runs = {}, [], [], []
     st = {a.get("dir"): a.get("tri") for a in
-          read_json(HERE / "reports" / "status.json").get("assets", [])}
+          read_json(reports_root() / "status.json").get("assets", [])}
     for f in sorted(BAND.glob("ours_*.probe.json")):
         a = f.name[len("ours_"):-len(".probe.json")]
         v, n, fail = core_channel(f, st.get(a) or 0)
@@ -215,7 +216,7 @@ def md_tables(band, rows, ours, old4, ours_caliber=None):
 def ours_same_caliber():
     """读 ours_*.probe.json（自家交付 GLB 同口径复测），与 PMX 带同一口径。"""
     tri = {a.get("dir"): a.get("tri") for a in
-           read_json(HERE / "reports" / "status.json").get("assets", [])}
+           read_json(reports_root() / "status.json").get("assets", [])}
     rows = []
     for f in sorted(BAND.glob("ours_*.probe.json")):
         d = read_json(f)

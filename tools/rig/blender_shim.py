@@ -1,4 +1,4 @@
-#!/home/user/bpyenv/bin/python
+#!/usr/bin/env python3
 """blender_shim.py — 让 `run.py` 的 blender 脚本族在「只有 bpy、没有 blender 可执行文件」的机器上跑。
 
     RIGCHECK_BLENDER=/abs/_rigcheck/blender_shim.py  python3 _rigcheck/run.py views --blend x.blend ...
@@ -48,7 +48,15 @@ def main():
         print("blender_shim: 缺少 --python", file=sys.stderr)
         return 2
 
-    import bpy
+    try:
+        import bpy
+    except ImportError:
+        # 直接经由 /usr/bin/env 启动时可能落到无 bpy 的 python；按约定换到
+        # BPY_PYTHON 或 ~/bpyenv/bin/python 重新执行（换机/换 HOME 不再靠 shebang 写死）。
+        alt = os.environ.get("BPY_PYTHON") or os.path.expanduser("~/bpyenv/bin/python")
+        if alt and os.path.exists(alt) and os.path.realpath(alt) != os.path.realpath(sys.executable):
+            os.execv(alt, [alt, os.path.abspath(__file__), *sys.argv[1:]])
+        raise
     if blend:
         bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
     # 脚本一律按「Blender 里那样」给 sys.argv：脚本名 + -- + 业务参数

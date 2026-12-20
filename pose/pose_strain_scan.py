@@ -1,13 +1,14 @@
 """pose_strain_scan.py — 全网格撕裂扫描：抬脚 40mm 找最差边，定位探针口径看不到的硬切阶梯。"""
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
+from core.foot_pose import reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 # 全网格撕裂扫描：不设 band、不设门槛，直接用抬脚 40mm 的形变找最差边
 # 目的：暴露探针口径（DEF-shin.{side}+DEF-foot.{side}>0.5）看不到的硬切阶梯
 import bpy, sys, json, numpy as np

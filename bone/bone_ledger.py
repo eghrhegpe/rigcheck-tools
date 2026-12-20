@@ -15,7 +15,7 @@ from bone_geom import pick_armature  # noqa: E402  （第四轮：族内唯一�
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
-from paths_hash import file_digest  # noqa: E402
+from paths_hash import file_digest, dist_path, reports_root  # noqa: E402  摘要/路径唯一来源
 from core.proportions import ledger, group_deviations, severity
 
 def _default_root():
@@ -28,8 +28,7 @@ def _default_root():
     env = os.environ.get("RIGCHECK_DIST", "").strip()
     if env:
         return os.path.abspath(env)
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.normpath(os.path.join(repo, "..", "rigcheck-dist"))
+    return str(dist_path(""))
 
 
 def _argv():
@@ -139,8 +138,9 @@ for role, members in sorted(groups.items()):
 report["meta"] = meta
 report["ledger"] = ledgers
 report["skipped"] = skipped          # 失败资产也进台账（原来只打印，最终 JSON 里看不见）
-os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
-_ru.write_json(os.path.join(HERE, "reports", "bone_ledger.json"), report, indent=1)
+ledger_out = reports_root() / "bone_ledger.json"
+os.makedirs(ledger_out.parent, exist_ok=True)
+_ru.write_json(str(ledger_out), report, indent=1)
 print("\nP1 WROTE reports/bone_ledger.json  pieces=%d groups=%d skipped=%d"
       % (len(ledgers), len(groups), len(skipped)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

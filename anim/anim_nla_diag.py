@@ -14,12 +14,13 @@ import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.dirname(_rcu_os.path.abspath(__file__))))
 from rigcheck_util import parse_kv_argv as opts, repo_rel  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from proc_io import write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 
 def main():
     import bpy
     o = opts()
-    out = o.get("out", "_rigcheck/reports/nla_diag.json")
+    out = o.get("out", str(reports_root() / "nla_diag.json"))
 
     rep = {"blend": repo_rel(bpy.data.filepath), "armatures": [], "actions": []}
 

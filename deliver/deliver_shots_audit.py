@@ -23,7 +23,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file as _sha256_file, dist_path  # noqa: E402  文件摘要唯一实现 + 成品区根
 
 import argparse
 import sys
@@ -141,7 +141,7 @@ def main(argv=None) -> int:
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="交付现状图体检（图/账/交付件三方）")
-    ap.add_argument("--root", default=str(ROOT / "rigcheck-dist"))
+    ap.add_argument("--root", default=str(dist_path("")))
     ap.add_argument("--json", default="")
     ap.add_argument("--historical", default="",
                     help="历史件台账 json（默认 _rigcheck/baselines/deliver_historical.json）")

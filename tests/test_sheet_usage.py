@@ -79,7 +79,8 @@ class Record(unittest.TestCase):
 
 class EndToEnd(unittest.TestCase):
     def test_cli_success_records_and_failure_does_not(self):
-        self.assertTrue(FIXTURE.exists(), "缺 fixture，测试前提不成立")
+        if not FIXTURE.exists():
+            self.skipTest("缺 fixture，测试前提不成立：reports/fixtures/shots/contact_test/contact_index.json")
         with tempfile.TemporaryDirectory() as td:
             env = dict(os.environ, RIGCHECK_SHEET_USAGE=str(Path(td) / "usage.jsonl"),
                        RIGCHECK_SHEET_USAGE_SCOPE="all")

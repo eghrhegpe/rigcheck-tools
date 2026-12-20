@@ -2,9 +2,12 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import paths
+import paths_hash
 
 
 def test_roots():
+    assert paths.REPORTS == paths_hash.reports_root()
+    assert paths.SHOTS == paths_hash.reports_root() / "shots"
     assert paths.asset_root("a").name == "a"
     parts = paths.fixture_root("b").parts
     assert "fixtures" in parts and "shots" in parts

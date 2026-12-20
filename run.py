@@ -136,7 +136,8 @@ from part.part_commands import (
 from tools.asset.layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
 from infrastructure.docs.stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: F401  纯数据单源（2026-12-12，断 docs 3 元环）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
-from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
+from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root, dist_path, asset_path  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
 from rigcheck_util import is_reports_under  # 证据落点闸：只认 _rigcheck/reports/bindgate/
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
@@ -240,7 +241,7 @@ def _print_topofl_summary():
     拖成十分钟。基线由 `run.py topofl --tree . --json ...` 单独刷新（2026-12-12 首版
     基线 134 件：fail 102 / conditional 9 / na 23 / pass 0）。
     """
-    p = Path(__file__).resolve().parent / "reports" / "topofl" / "topofl_baseline.json"
+    p = REPORTS / "topofl" / "topofl_baseline.json"
     if not p.is_file():
         return
     try:
@@ -339,7 +340,7 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     # 会让后续所有消费者读到一份假账（2026-12-07 实测：test_regression 被上一轮临时根污染，
     # 账里多出一个「角色」匿名资产，4 条断言假红）。显式 --json 才写。
     rootp = Path(root).resolve()
-    canonical_reports = (HERE / "reports").resolve()
+    canonical_reports = reports_root().resolve()  # 真实工具仓账根；不随测试 patch REPORTS 漂移
     if (json_out is None and Path(dest).parent.resolve() == canonical_reports
             and rootp != ROOT and ROOT not in rootp.parents):
         print(f"\njson → （跳过写盘：扫描根 {root} 在工具仓外；临时树不写共享账，需要就显式 --json）")
@@ -699,9 +700,12 @@ def cmd_rebuild_lian(a) -> int:
         return 1
 
     if not a.install:
-        print("REBUILD PASS 产物在 %s（未安装，加 --install 落到 %s）" % (work, a.dest))
+        print("REBUILD PASS 产物在 %s（未安装，加 --install 落到 %s）" % (work, a.dest or "<--dest>"))
         return 0
 
+    if not a.dest:
+        print("REBUILD REFUSED 安装需要显式 --dest（或设 RIGCHECK_LIAN_DEST）")
+        return 2
     dest = a.dest
     os.makedirs(dest, exist_ok=True)
     for src_name, dst_name in ((os.path.join(work, "LIN_rigged.vrm"), "LIN_rigged.vrm"),
@@ -1237,14 +1241,14 @@ def cmd_glb_export(a) -> int:
 def _delivery_blends() -> list:
     """成品区 asset.json 的 files.blend 指针 → 路径（缺件的由调用方只提示不中断）。"""
     out = []
-    for aj in sorted((ROOT / "rigcheck-dist").glob("*/asset.json")):
+    for aj in sorted(dist_path("", root=ROOT).glob("*/asset.json")):
         try:
             d = read_json(aj)
         except Exception:
             continue
         f = (d.get("files") or {}).get("blend")
         if f:
-            out.append(ROOT / "rigcheck-dist" / f)
+            out.append(dist_path(f, root=ROOT))
     return out
 
 
@@ -1791,7 +1795,7 @@ def cmd_serve(a) -> int:
     # 操作日记落盘（155）：暗失败高危项全部只在服务端可观测，不落盘窗口一关证据就没。
     log = a.log
     if log is None:
-        log = os.path.join(HERE, "reports", "serve.log")
+        log = os.path.join(str(REPORTS), "serve.log")
     elif log.lower() == "none":
         log = None
     return viewer_serve.main(a.port, log) or 0
@@ -1809,11 +1813,11 @@ def _run_archived_plan() -> int:
     只报「旧在 · 新缺」这一种：都在 = 复制未清（可容忍）；都缺 = 件真丢，
     另有 DELIVERABLE_MISSING 管，不在这里重复。
     """
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("", root=ROOT)
     if not dist.is_dir():
         print("[SKIP] 无 rigcheck-dist，跳过搬迁账一致性检查")
         return 0
-    bases = [ROOT / "rigcheck-assets", dist, ROOT]
+    bases = [default_asset_root(ROOT), dist, ROOT]
 
     def hit(rel: str) -> bool:
         rel = str(rel).replace("\\", "/")
@@ -2020,7 +2024,7 @@ def _run_status_schema() -> int:
     from infrastructure.registry import status_schema
     doc, src = _LAST_STATUS_DOC, "现算"
     if doc is None:
-        path = os.path.join(HERE, "reports", "status.json")
+        path = os.path.join(str(REPORTS), "status.json")
         if not os.path.exists(path):
             print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
             return 0
@@ -3014,7 +3018,7 @@ def texlink_plan(blend: Path):
     i = parts.index("rigcheck-dist")
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
-    root = ROOT / "rigcheck-assets" / asset
+    root = default_asset_root(ROOT) / asset
     odir = root / outfit
     cands = find_texpacks(odir)
     if not cands:
@@ -3061,7 +3065,7 @@ def cmd_texlink(a) -> int:
     i = parts.index("rigcheck-dist")
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
-    root = ROOT / "rigcheck-assets" / asset
+    root = default_asset_root(ROOT) / asset
     cands = find_texpacks(root / outfit) or [
         c for c in find_texpacks(root) if _pack_scope(c["dir"], root) in ("", outfit)]
     for c in cands:
@@ -3140,7 +3144,7 @@ def cmd_texstamp(a) -> int:
     默认**只报**并打印建议块；`--json` 落一份建议清单；`--write` 才写回，
     且先备份 `.bak`。不动 blend、不动 glb。
     """
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("", root=ROOT)
     out, plan = [], {}
     for aj in sorted(dist.glob("*/asset.json")):
         try:
@@ -3308,6 +3312,8 @@ def cmd_assetgate(a) -> int:
 
     # 4) 补证与审批分开：扫描不能改写用于判断历史红项的基线。
     assets = root / "rigcheck-assets"
+    # 这里要用 __file__ 推的 here（不是全局 REPORTS）：测试会把 R.__file__ 指到临时仓，
+    # 且 --path 指定的临时资产根也应读它自己的 reports 历史基线。
     baseline = here / "reports" / "texture" / "textures.json"
     try:
         prev = report_red_keys(read_json(baseline), assets)
@@ -3615,7 +3621,7 @@ def cmd_relink(a) -> int:
     报和动是两件事：不给 `--write` 只列表（恒 0）；给了才逐条重导，
     并且**不自动改 asset.json**——新 sha 打出来，由人决定要不要更新账。
     """
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("", root=ROOT)
     if not dist.exists():
         _die(f"找不到 {dist}")
     if getattr(a, "stamp", None) is True:
@@ -3641,7 +3647,7 @@ def cmd_relink(a) -> int:
                 continue
             # 成品已丢失（deliverable_lost）：账里主动登记过「件不在了」，不是新缺陷
             if fs.get("deliverable_lost"):
-                src = gen_source_of(ROOT / "rigcheck-assets" / aj.parent.name)
+                src = gen_source_of(default_asset_root(ROOT) / aj.parent.name)
                 if src is not None:
                     st = f"成品丢·源在（可重做 {src.name} {src.stat().st_size / 1e6:.1f}MB）"
                 else:
@@ -3730,7 +3736,7 @@ def cmd_relink_stamp(a) -> int:
     从来没变过。
     """
     import datetime
-    dist = ROOT / "rigcheck-dist"
+    dist = dist_path("", root=ROOT)
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     same, diff, miss = 0, 0, 0
     for aj in sorted(dist.glob("*/asset.json")):
@@ -4059,7 +4065,7 @@ def cmd_bindgate(a) -> int:
             primary = (asset.get("files") or {}).get("blend")
             match = False
             if primary:
-                for cand in (ROOT / primary, ROOT / "rigcheck-dist" / primary):
+                for cand in (ROOT / primary, dist_path(primary, root=ROOT)):
                     if cand.exists() and cand.resolve() == blend.resolve():
                         match = True
                         break

@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 import registry
 from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
-GOOD = "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend"
+GOOD = os.environ.get("RIGCHECK_LIAN_BLEND", "")
 GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")
 
 WRONG_AXIS = r'''

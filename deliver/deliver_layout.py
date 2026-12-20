@@ -27,7 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
 ROOT = REPO.parent                              # 资产库根（rigcheck-dist 所在层）
 
-from rigcheck_util import auto_bind_root, default_asset_root, repo_rel  # noqa: E402
+from rigcheck_util import auto_bind_root, default_asset_root, repo_rel, dist_path  # noqa: E402
 from infrastructure.registry import slots  # noqa: E402  （槽位名单一事实源，2026-12-03；别再写第三份「绑定成品」字面量）
 
 WORKDIR_PREFIX = slots.DELIVER[1]      # `绑定工作区（<生成线>）`：新交付目录
@@ -38,7 +38,7 @@ DEFAULT_LINE = "line"
 
 def _dist_root() -> Path:
     """成品区根：按布局推断（`auto_bind_root`），推不出按主仓下 `rigcheck-dist/` 约定。"""
-    return auto_bind_root(ROOT) or (ROOT / "rigcheck-dist")
+    return dist_path("")
 
 
 def _asset_candidates():

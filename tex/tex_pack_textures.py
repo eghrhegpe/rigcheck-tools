@@ -32,6 +32,7 @@ for _p in (_ROOT, _SCRIPT_DIR):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 from riglib import argv_after_dashdash  # noqa: E402
+from paths_hash import dist_path  # noqa: E402  成品区根唯一事实源
 
 HERE = _ROOT
 from tools.viewer import render_common   # noqa: E402  （relink_missing_images：先接链再判断能不能包）
@@ -94,7 +95,7 @@ def main(argv=None) -> int:
     argv = argv_after_dashdash() if argv is None else argv
     apply = "--apply" in argv
     only = _opt(argv, "--only")
-    root = os.environ.get("RIGCHECK_DIST") or os.path.join(_SCRIPT_ROOTS, "rigcheck-dist")
+    root = str(dist_path(""))
     files = sorted(glob.glob(os.path.join(root, "**", "*.blend"), recursive=True))
     if only:
         files = [f for f in files if only in f]

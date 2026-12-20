@@ -35,9 +35,8 @@ from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json, run_capture, py_argv  # noqa: E402
 from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
-DEFAULT_BLEND = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/"
-                 "LIN_rigged_spring.blend")
-DEFAULT_ASSET = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/asset.json")
+DEFAULT_BLEND = os.environ.get("RIGCHECK_LIAN_BLEND", "")
+DEFAULT_ASSET = os.environ.get("RIGCHECK_LIAN_ASSET", "")
 CANON = os.path.join(HERE, "pose", "pose_canonical.py")
 
 SKIRT_SAG_WARN, SKIRT_SAG_FAIL = 8.0, 10.0

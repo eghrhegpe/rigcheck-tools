@@ -88,7 +88,30 @@ def runner_of(src):
 BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usage:|Usage:|Add-on not loaded")
 
 
+def run_import(path, timeout):
+    """有 __main__ 守卫的脚本：只执行顶层（import/常量/函数定义），不跑 main。
+
+    判据本来就只要「导入期不许崩」；真跑空参 main 会落盘（如 build_strata 改写
+    baselines/g1/strata.json）或等待输入，冒烟把仓库写脏后再算 OK 没有意义。
+    """
+    code = ("import os, runpy, sys; p = sys.argv[1]; "
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(p))); "
+            "runpy.run_path(p, run_name='smoke_start')")
+    try:
+        cp = run_capture(py_argv("-c", code, str(path)), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
 def run_py(path, timeout):
+    try:
+        # 读全文：__main__ 守卫常在 6000 字以后（长脚本底部），截断会误判成无守卫。
+        src = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        src = ""
+    if HAS_MAIN.search(src):
+        return run_import(path, timeout)
     try:
         cp = run_capture(py_argv(path), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
@@ -99,6 +122,20 @@ def run_py(path, timeout):
 def run_blender(path, timeout):
     try:
         cp = run_capture(blender_path.blender_argv(BLENDER, str(path), factory_startup=True, exit_code="1"), cwd=str(HERE), timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
+def run_blender_import(path, timeout):
+    """Blender 脚本同样只验导入期：有 __main__ 守卫时用 runpy 跳过 main。"""
+    expr = ("import os, runpy, sys; p = %r; "
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(p))); "
+            "runpy.run_path(p, run_name='smoke_start')") % _os.fspath(path)
+    try:
+        cp = run_capture(blender_path.blender_argv(BLENDER, None, factory_startup=True,
+                                                   exit_code="1", python_expr=expr),
+                         cwd=str(HERE), timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""
@@ -239,17 +276,23 @@ def main():
         if not p.exists():
             return {"tool": name, "file": f, "status": "MISSING_FILE"}
         runner = spec.get("runner") or ""
+        try:
+            has_main = bool(HAS_MAIN.search(p.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            has_main = False
         if runner == "node":
             rc, out, err = run_node(p, a.timeout)
         elif runner in ("module", "lib"):   # 库与服务都只验 import 期
             rc, out, err = run_module(p, a.timeout)
+        elif "blender" in runner:
+            rc, out, err = (run_blender_import if has_main else run_blender)(p, a.timeout)
         else:
-            rc, out, err = (run_blender if "blender" in runner else run_py)(p, a.timeout)
+            rc, out, err = run_py(p, a.timeout)
         # py 跑报「没有 bpy/mathutils」= 依赖链里有 blender-only 模块，不是脚本坏了，
         # 换 blender 再跑一次（静态判据只能看直接 import，看不到传递依赖）
         if "blender" not in runner and re.search(r"No module named '(bpy|mathutils|bmesh)'", (err or "") + (out or "")):
             runner = "blender_script(重试)"
-            rc, out, err = run_blender(p, a.timeout)
+            rc, out, err = (run_blender_import if has_main else run_blender)(p, a.timeout)
         st = classify(rc, out, err)
         detail = ""
         if st == "IMPORT_FAIL":

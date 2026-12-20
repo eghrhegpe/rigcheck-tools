@@ -36,11 +36,11 @@ import shutil
 import sys
 
 import shot_track as T  # noqa: E402
-from paths_hash import sha256_file as _sha256  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file as _sha256, reports_root  # noqa: E402  文件摘要/报告根唯一实现
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
-DEFAULT_STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "shots_baseline")
+DEFAULT_STORE = str(reports_root() / "shots_baseline")
 RC_OK, RC_DIFF, RC_BAD_BASE, RC_NO_PAIRS = 0, 1, 2, 4
 
 

@@ -10,12 +10,11 @@ import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半
 import json, os, sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
-from rigcheck_util import read_json  # noqa: E402
+from rigcheck_util import read_json, reports_root  # noqa: E402
 
 
 def main():
-    HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    D = read_json(os.path.join(HERE, "reports", "bone_ledger.json"))
+    D = read_json(str(reports_root() / "bone_ledger.json"))
     TOL = D.get("tol", 0.05)
     SPLIT_RATIO = 1.5
     NAME_COVER = 0.90
@@ -73,7 +72,7 @@ def main():
                 " ".join("%s:%+.0f%%" % (b.replace("DEF-", ""), v[2] * 100) for b, v in
                          sorted(bad.items(), key=lambda kv: -abs(kv[1][2]))[:5]) or "-"))
 
-    _ru.write_json(os.path.join(HERE, "reports", "bone_ledger.json"), D, indent=1)
+    _ru.write_json(str(reports_root() / "bone_ledger.json"), D, indent=1)
     print("\nP1f WROTE reports/bone_ledger.json (with _verdict_p1a/_splits)")
 
 

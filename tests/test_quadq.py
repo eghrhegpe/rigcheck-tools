@@ -16,6 +16,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+from paths_hash import REPO_ROOT, asset_path  # noqa: E402  路径唯一事实源
 from core import quadq  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 
@@ -106,10 +107,9 @@ ck("三角扇 quad.count=0", r["quad"]["count"] == 0)
 ck("三角扇 不炸（ngon/tri 计数正确）", r["faces_tri"] == 6, str(r["faces_tri"]))
 
 # ---- 与上游逐位交叉校验（参考仓存在才跑）----
-REF = "/home/user/dev/_ref/quad-retopology/scripts"
-PROBE = "/home/user/Doubao/chats/38459372254894594/../../dev/AI-3d-model-library/rigcheck-assets"
-obj = os.path.join(os.path.dirname(HERE), "rigcheck-assets",
-                   "千恋万花-丛雨", "刀服", "生成源（tripo3d-p2）", "智能网格", "丛雨-神刀服-v3.obj")
+_REF_ROOT = os.environ.get("QUAD_SKILL") or str(REPO_ROOT.parent / "_ref" / "quad-retopology")
+REF = os.path.join(_REF_ROOT, "scripts")
+obj = str(asset_path("千恋万花-丛雨/刀服/生成源（tripo3d-p2）/智能网格/丛雨-神刀服-v3.obj"))
 if os.path.isdir(REF) and os.path.isfile(obj):
     sys.path.insert(0, REF)
     import retopo_core as core  # noqa: E402

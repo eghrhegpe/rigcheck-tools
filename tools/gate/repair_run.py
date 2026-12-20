@@ -128,7 +128,7 @@ _BPY_WRAP = ("import bpy, sys, runpy;"
              "runpy.run_path(tool, run_name='__main__')")
 
 
-def bpy_executor(tool_root=None, python="/home/user/bpyenv/bin/python", timeout=1800,
+def bpy_executor(tool_root=None, python=None, timeout=1800,
                  default_argv=("--blend", "{blend}"), open_blend=True):
     """Blender 执行器：按本仓约定跑 bpy 脚本（不是 blender -b，是 bpy python）。
 
@@ -137,6 +137,7 @@ def bpy_executor(tool_root=None, python="/home/user/bpyenv/bin/python", timeout=
     """
     import subprocess
     root = Path(tool_root or Path(__file__).resolve().parents[2])
+    python = python or _rc_os.environ.get("BPY_PYTHON") or _rc_sys.executable
 
     def execute(route, asset):
         act = route.get("action") or {}

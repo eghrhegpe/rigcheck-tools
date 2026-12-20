@@ -8,6 +8,7 @@ import os, sys, json, math, argparse
 import shell_slice, uv_peek
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 from collections import defaultdict
 
 def run(src, out, ANG=50.0, big=0.15, zback=-0.02, ymin=0.85):
@@ -65,7 +66,7 @@ def run(src, out, ANG=50.0, big=0.15, zback=-0.02, ymin=0.85):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
-    ap.add_argument('--src',default='/home/user/dev/AI-3d-model-library/.work/unicorn_bind_4k_2026-12-07/uni_body_m.obj')
-    ap.add_argument('--out',default='/home/user/dev/AI-3d-model-library/.work/unicorn_bind_4k_2026-12-07/parts.json')
+    ap.add_argument('--src',default=os.environ.get('RIGCHECK_HAIR_SRC') or str(REPO_ROOT / '.work/unicorn_bind_4k_2026-12-07/uni_body_m.obj'))
+    ap.add_argument('--out',default=os.environ.get('RIGCHECK_HAIR_OUT') or str(REPO_ROOT / '.work/unicorn_bind_4k_2026-12-07/parts.json'))
     ap.add_argument('--ang',type=float,default=50.0)
     a=ap.parse_args(); run(a.src,a.out,a.ang)

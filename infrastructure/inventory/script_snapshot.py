@@ -22,9 +22,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from infrastructure.inventory.script_audit import norm_body, walk, ROOT  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
-SNAP = os.path.join(ROOT, "reports", "script_snapshot.json")
+SNAP = os.path.join(str(reports_root()), "script_snapshot.json")
 # 默认只锁本任务链条上的文件：别人随手改的 1000 个脚本不该天天把闸门刷红
 SCOPE = re.compile(r"^(core/|rigcheck_util\.py|hand_gate\.py"        # 核心层与共享层：改动影响面最大
                    r"|body_|anim_|rig_parts2|hip_|ref_proportions|hand_region|unify|proportion_)"
@@ -111,7 +112,7 @@ def readout_snapshot():
         elif isinstance(v, (int, float, str)) and not isinstance(v, bool):
             flat[prefix] = v
 
-    rdir = os.path.join(ROOT, "reports")
+    rdir = str(reports_root())
     KEEP = ("unify_audit", "gauge_", "ref_proportions", "bind_gate",
             "verdict", "ledger", "baseline")
     for f in sorted(os.listdir(rdir)):

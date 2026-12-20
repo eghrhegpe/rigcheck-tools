@@ -21,11 +21,11 @@ import sys
 import time
 from pathlib import Path
 
-from rigcheck_util import ensure_utf8_stdio
+from rigcheck_util import ensure_utf8_stdio, reports_root
 
 HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
-REPORTS = HERE / "reports" / "checks"
+REPORTS = reports_root() / "checks"
 
 # level: block = 失败即 GUARD_BLOCKED（退出码 1）；warn = 只报
 # slow:  --fast 时跳过

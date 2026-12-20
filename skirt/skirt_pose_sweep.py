@@ -25,6 +25,7 @@ from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 from core.pose import is_leg_group, pose_hinge  # noqa: E402  铰链 + 腿骨名判定（唯一实现）
+from core.foot_pose import reset_pose_basis  # noqa: E402  （唯一实现：core/foot_pose.py）
 
 from skirt_name_override import parse_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
@@ -51,9 +52,7 @@ def rot_w(name, ax, deg):
 
 
 def reset_pose():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose_basis(arm)
 
 
 def shift_w(name, d):

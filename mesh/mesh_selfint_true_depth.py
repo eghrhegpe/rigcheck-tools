@@ -71,6 +71,8 @@ _ROOT = os.path.dirname(_HERE)
 for _p in (_ROOT, _HERE, os.path.join(_ROOT, "part")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+if os.path.join(_ROOT, "part") not in sys.path:
+    sys.path.insert(0, os.path.join(_ROOT, "part"))
 
 from proc_io import write_json  # noqa: E402
 from core.cli import parse_probe_args as parse_kv_argv

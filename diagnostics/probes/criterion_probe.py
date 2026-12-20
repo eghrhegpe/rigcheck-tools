@@ -32,13 +32,15 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))
 from tools.geometry import obj_diff  # noqa: E402
 from diagnostics.probes import obj_peek  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from proc_io import write_json  # noqa: E402
+from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+
+REPORTS = reports_root()
 
 ensure_utf8_stdio()
 
