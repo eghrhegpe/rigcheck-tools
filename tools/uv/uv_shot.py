@@ -314,6 +314,67 @@ def stitch(pngs, out, titles=None, suptitle=None, dpi=130):
 
 
 # ---------------------------------------------------------------- CLI
+def _run_checker(a):
+    if a.cmd == "checker":
+        if len(a.obj) == 1:
+            render_checker(a.obj[0], a.out, res=a.res, view=a.view, blender=a.blender,
+                           crop=parse_crop(a.crop))
+            print("UVSHOT %s" % a.out)
+            return 0
+        # 多张：各自渲到临时文件（--keep 时落到 <out>_1/_2…），再拼成一张
+        tmpdir = tempfile.mkdtemp(prefix="uvshot_")
+        parts = []
+        for i, o in enumerate(a.obj):
+            p = (a.out.replace(".png", "_%d.png" % (i + 1)) if a.keep
+                 else os.path.join(tmpdir, "p%d.png" % (i + 1)))
+            render_checker(o, p, res=a.res, view=a.view, blender=a.blender,
+                           crop=parse_crop(a.crop))
+            parts.append(p)
+        stitch(parts, a.out, titles=a.label)
+        if not a.keep:
+            for p in parts:
+                os.unlink(p)
+            os.rmdir(tmpdir)
+        print("UVSHOT %s" % a.out)
+        return 0
+
+
+def _run_tex(a):
+    if a.cmd == "tex":
+        tmpdir = tempfile.mkdtemp(prefix="uvshot_tex_")
+        parts, titles = [], []
+        for i, item in enumerate(a.item):
+            bits = item.split(":")
+            blend, objname, tex = bits[0], bits[1], bits[2]
+            label = ":".join(bits[3:]) if len(bits) > 3 else os.path.basename(blend)
+            p = os.path.join(tmpdir, "t%d.png" % (i + 1))
+            render_textured(blend, objname, tex, p, res=a.res, view=a.view, blender=a.blender,
+                            zoom=a.zoom)
+            parts.append(p); titles.append(label)
+        if len(parts) == 1:
+            shutil.move(parts[0], a.out)
+        else:
+            stitch(parts, a.out, titles=titles)
+        print("UVSHOT %s" % a.out)
+        return 0
+
+
+def _run_heat(a):
+    draw_heat(a.obj, a.out, labels=a.label, vmax=a.vmax, crop=parse_crop(a.crop))
+    if a.json:
+        import json
+        rec = []
+        for o in a.obj:
+            P, F0, UV, UVp, _u = load_for_measure(o)
+            _d, rr = face_dist(P, F0, UV, UVp)
+            rr["obj"] = os.path.basename(o)
+            rec.append(rr)
+        write_json(a.json, rec, indent=2)
+        print("UVSHOT json %s" % a.json)
+    print("UVSHOT %s" % a.out)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="UV 变体出图：棋盘（Blender）/ 面积畸变热图（matplotlib）")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -347,59 +408,11 @@ def main(argv=None):
 
     a = ap.parse_args(argv)
     if a.cmd == "checker":
-        if len(a.obj) == 1:
-            render_checker(a.obj[0], a.out, res=a.res, view=a.view, blender=a.blender,
-                           crop=parse_crop(a.crop))
-            print("UVSHOT %s" % a.out)
-            return 0
-        # 多张：各自渲到临时文件（--keep 时落到 <out>_1/_2…），再拼成一张
-        tmpdir = tempfile.mkdtemp(prefix="uvshot_")
-        parts = []
-        for i, o in enumerate(a.obj):
-            p = (a.out.replace(".png", "_%d.png" % (i + 1)) if a.keep
-                 else os.path.join(tmpdir, "p%d.png" % (i + 1)))
-            render_checker(o, p, res=a.res, view=a.view, blender=a.blender,
-                           crop=parse_crop(a.crop))
-            parts.append(p)
-        stitch(parts, a.out, titles=a.label)
-        if not a.keep:
-            for p in parts:
-                os.unlink(p)
-            os.rmdir(tmpdir)
-        print("UVSHOT %s" % a.out)
-        return 0
-
+        return _run_checker(a)
     if a.cmd == "tex":
-        tmpdir = tempfile.mkdtemp(prefix="uvshot_tex_")
-        parts, titles = [], []
-        for i, item in enumerate(a.item):
-            bits = item.split(":")
-            blend, objname, tex = bits[0], bits[1], bits[2]
-            label = ":".join(bits[3:]) if len(bits) > 3 else os.path.basename(blend)
-            p = os.path.join(tmpdir, "t%d.png" % (i + 1))
-            render_textured(blend, objname, tex, p, res=a.res, view=a.view, blender=a.blender,
-                            zoom=a.zoom)
-            parts.append(p); titles.append(label)
-        if len(parts) == 1:
-            shutil.move(parts[0], a.out)
-        else:
-            stitch(parts, a.out, titles=titles)
-        print("UVSHOT %s" % a.out)
-        return 0
+        return _run_tex(a)
+    return _run_heat(a)
 
-    draw_heat(a.obj, a.out, labels=a.label, vmax=a.vmax, crop=parse_crop(a.crop))
-    if a.json:
-        import json
-        rec = []
-        for o in a.obj:
-            P, F0, UV, UVp, _u = load_for_measure(o)
-            _d, rr = face_dist(P, F0, UV, UVp)
-            rr["obj"] = os.path.basename(o)
-            rec.append(rr)
-        write_json(a.json, rec, indent=2)
-        print("UVSHOT json %s" % a.json)
-    print("UVSHOT %s" % a.out)
-    return 0
 
 
 if __name__ == "__main__":

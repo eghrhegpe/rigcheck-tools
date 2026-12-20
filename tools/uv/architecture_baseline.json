@@ -21,7 +21,7 @@
   "func_args_ge_10": 5,
   "funcs_gt_120": 0,
   "funcs_gt_150": 0,
-  "main_gt_80": 4,
+  "main_gt_80": 2,
   "obj_reader_funcs": 0,
   "manual_obj_parsers": 0,
   "sys_path_insert_files": 63,
