@@ -18,6 +18,7 @@ import os
 import json
 import math
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 
 import bpy
@@ -404,7 +405,30 @@ def roll_report(arm):
     return flags
 
 
-def main():
+@dataclass
+class ProbeSetup:
+    """一次探针运行的显式上下文（报告与扫描共用，避免隐式 locals 依赖）。"""
+    arm: object
+    meshes: list
+    args: object
+    bones: list
+    height: float
+    gate_mm: float
+    lo: object
+    hi: object
+    double_fixed: list
+    non_export: list
+
+
+@dataclass
+class ProbeScanResult:
+    results: list
+    blocked: list
+    pose_results: list
+    named_blocked: int
+
+
+def parse_probe_deform_args(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--deg", type=float, default=45.0)
@@ -422,42 +446,23 @@ def main():
     ap.add_argument("--poses", action="store_true",
                     help="追加跑命名复合姿态（抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行），"
                          "多骨同时摆，对接 forge 的绑定验收口径")
-    args = ap.parse_args(argv_after_ddash())
+    return ap.parse_args(argv_after_ddash() if argv is None else argv)
 
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE" and mesh_children(o)]
-    if not arms:
-        print("NO_ARMATURE_WITH_MESH")
-        return 2
-    arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
-    arm = arms[0]
-    meshes = mesh_children(arm)
-    # parent_type='ARMATURE' 会和修改器叠加成双重形变（引擎只有一份），先中和再量。
-    double_fixed = neutralize_double_deform(meshes)
-    if double_fixed:
-        print(f"DOUBLE_DEFORM 已中和（parent_type ARMATURE + 修改器叠加）: {', '.join(double_fixed)}")
-    # 非骨架修改器 glTF 不导出（CORRECTIVE_SMOOTH / SUBSURF…），.blend 读数会偏乐观。
-    non_export = [{"mesh": ob.name, "type": m.type, "name": m.name}
-                  for ob in meshes for m in ob.modifiers if m.type != "ARMATURE"]
-    if non_export:
-        print(f"NON_EXPORTED_MODIFIERS {len(non_export)} 个（引擎里没有，读数偏乐观，交付看 glb_probe）: "
-              + ", ".join(f"{x['mesh']}:{x['type']}" for x in non_export[:4]))
 
-    clear_pose(arm)
-    bpy.context.view_layer.update()
-    rest_mats = {pb.name: np.array(pb.matrix) for pb in arm.pose.bones}
-    dg = bpy.context.evaluated_depsgraph_get()
-    rest = sample_world(meshes, dg)
-    rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
-    edge_w = area_edge_weights(meshes, dg)
-    lo, hi = rest_bbox(rest)
-    # Blender 场景里 Z 向上（glTF 导出时才转 Y-up），所以量 Z 跨度
-    height = float(hi[2] - lo[2])
-    gate_mm = _gate_mm(height, ratio=args.height_pct / 100)
+def twist_axial_re():
+    """扭骨正则：口径单源 TWIST_RE；独立分发时退回本地等价式。"""
+    try:
+        sys.path.insert(0, str(TOOL_REPO_ROOT))
+        from rigcheck_util import TWIST_RE as _TWIST
+        return _TWIST
+    except Exception:
+        import re as _re
+        return _re.compile(r"(twist\d*|ねじり|捩)(り)?(骨|ぼね)?([._](l|r))?([._]\d+)?$", _re.I)
 
+
+def select_probe_bones(arm, args, twist_re=None):
+    """按 --bones/--skip-bones/--quick 选骨并返回 (bones, twist_re)，保持原日志。"""
     if args.bones:
-        # 跨骨架对比必须锁住"语义关节"：ARP 的形变骨是 twist/stretch 辅助骨，
-        # 摆它不等于摆上臂；Rigify 的 DEF-* 带约束，在 .blend 里摆会被覆盖。
-        # 所以允许显式点名，且允许非形变骨。
         want = [x.strip() for x in args.bones.split(",") if x.strip()]
         bones = [pb.bone for pb in arm.pose.bones
                  if any(fnmatch.fnmatch(pb.name, w) for w in want)]
@@ -472,26 +477,20 @@ def main():
             bones = kept
     if args.quick and not args.bones:
         bones = [b for b in bones if any(k in b.name.lower() for k in CORE)] or bones
+    tre = twist_re or twist_axial_re()
+    return bones, tre
 
-    # 扭骨（Twist/ねじり）只测轴向 Y（2026-12-11）：它的职责是绕自身轴扭转，
-    # 被自动扭骨约束驱动，没人会去摆它的 X/Z。摆 X/Z = 把一段皮肤横向甩出去，
-    # 量到的是「摆法不成立」而不是「权重坏了」——与 spring 骨同理（见 glb_probe 注释）。
-    # 莲真值件实测：L_CalfTwist01 绕 Y 伸长峰 10.9mm/10 边，绕 X 89.8mm/355 边、
-    # 绕 Z 102.7mm/704 边；跳掉全部 18 根扭骨后 over_long 5826 → 3676（−37%）。
-    try:
-        sys.path.insert(0, str(TOOL_REPO_ROOT))
-        from rigcheck_util import TWIST_RE as _TWIST   # 口径单源（含 ねじり/捩り骨/带侧别后缀）
-    except Exception:                                   # 独立分发时也不能崩
-        import re as _re
-        _TWIST = _re.compile(r"(twist\d*|ねじり|捩)(り)?(骨|ぼね)?([._](l|r))?([._]\d+)?$", _re.I)
-    results = []
-    blocked = []
-    n_twist = sum(1 for b in bones if _TWIST.search(b.name))
+
+def scan_single_bones(setup, rest_mats, rest, rest_len, edge_w, twist_re):
+    """逐骨逐轴扫描单骨旋转；返回 (results, blocked)。"""
+    arm, meshes, args, gate_mm = setup.arm, setup.meshes, setup.args, setup.gate_mm
+    results, blocked = [], []
+    n_twist = sum(1 for b in setup.bones if twist_re.search(b.name))
     if n_twist:
         print(f"TWIST_AXIAL {n_twist} 根扭骨只摆轴向 Y（X/Z 是甩，不是扭）")
-    for b in bones:
-        _axes = ((1, "Y"),) if _TWIST.search(b.name) else ((0, "X"), (1, "Y"), (2, "Z"))
-        for axis, aname in _axes:
+    for b in setup.bones:
+        axes = ((1, "Y"),) if twist_re.search(b.name) else ((0, "X"), (1, "Y"), (2, "Z"))
+        for axis, aname in axes:
             for sign in (1, -1):
                 clear_pose(arm)
                 pb = arm.pose.bones.get(b.name)
@@ -499,13 +498,12 @@ def main():
                     continue
                 e = [0.0, 0.0, 0.0]
                 e[axis] = math.radians(args.deg * sign)
-                pb.rotation_mode = "XYZ"   # R40-F2：QUATERNION 骨写 euler 会被丢弃
+                pb.rotation_mode = "XYZ"
                 pb.rotation_euler = Euler(e, "XYZ")
                 bpy.context.view_layer.update()
                 via = None
                 chain = []
                 if not pose_moved(arm, rest_mats, [b.name]):
-                    # DEF 被约束接管：改摆它的驱动骨（整条链跟手），姿态不再算 blocked
                     proxy, chain = (None, []) if args.no_proxy else pose_proxy(arm, b.name)
                     if proxy and proxy != b.name:
                         clear_pose(arm)
@@ -524,61 +522,65 @@ def main():
                 if via:
                     rec["posed_via"] = via
                 results.append(rec)
+    return results, blocked
 
-    # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
-    # 与单骨扫描分开计数，不混进 failed_poses。
+
+def scan_named_poses(setup, rest_mats, rest, rest_len, edge_w):
+    """命名复合姿态扫描；返回 (pose_results, named_blocked)。"""
+    arm, meshes, args, gate_mm = setup.arm, setup.meshes, setup.args, setup.gate_mm
     pose_results = []
     named_blocked = 0
-    if args.poses:
-        for pname, keywords in NAMED_POSES.items():
-            pose_bones, miss = match_pose_bones(arm, keywords)
-            mmd_hit = match_exact_bones(arm, MMD_POSES.get(pname, ()))
-            arp_hit = match_exact_bones(arm, ARP_POSES.get(pname, ()), deform_only=False)
-            pose_bones = sorted(set(pose_bones) | set(mmd_hit) | set(arp_hit))
-            if mmd_hit:
-                miss = [k for k in miss if k not in MMD_POSES.get(pname, ())]
-            if arp_hit:
-                miss = []
-            if not pose_bones:
-                # 一根骨都摆不动就别跑：空姿态量出来恒等于 rest，会伪装成「通过」。
-                pose_results.append({"pose": pname, "skipped": "no_bone_matched",
-                                     "unmatched_keywords": miss})
-                continue
-            stuck = False
-            for axis, aname in ((0, "X"), (1, "Y"), (2, "Z")):
-                for sign in (1, -1):
-                    clear_pose(arm)
-                    for bn in pose_bones:
-                        pb = arm.pose.bones.get(bn)
-                        if pb is None:
-                            continue
-                        e = [0.0, 0.0, 0.0]
-                        e[axis] = math.radians(args.deg * sign)
-                        pb.rotation_mode = "XYZ"
-                        pb.rotation_euler = Euler(e, "XYZ")
-                    bpy.context.view_layer.update()
-                    if not pose_moved(arm, rest_mats, pose_bones):
-                        # 整组骨都被约束接管（Rigify 的 DEF 骨即此类）→ 记跳过，不记通过。
-                        pose_results.append({"pose": pname, "skipped": "blocked_by_constraints",
-                                             "bones": pose_bones})
-                        named_blocked += 1
-                        stuck = True
-                        break
-                    dg = bpy.context.evaluated_depsgraph_get()
-                    m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
-                    pose_results.append({
-                        "pose": pname, "bones": pose_bones, "axis": aname,
-                        "deg": args.deg * sign, **m,
-                    })
-                if stuck:
+    if not args.poses:
+        return pose_results, named_blocked
+    for pname, keywords in NAMED_POSES.items():
+        pose_bones, miss = match_pose_bones(arm, keywords)
+        mmd_hit = match_exact_bones(arm, MMD_POSES.get(pname, ()))
+        arp_hit = match_exact_bones(arm, ARP_POSES.get(pname, ()), deform_only=False)
+        pose_bones = sorted(set(pose_bones) | set(mmd_hit) | set(arp_hit))
+        if mmd_hit:
+            miss = [k for k in miss if k not in MMD_POSES.get(pname, ())]
+        if arp_hit:
+            miss = []
+        if not pose_bones:
+            pose_results.append({"pose": pname, "skipped": "no_bone_matched",
+                                 "unmatched_keywords": miss})
+            continue
+        stuck = False
+        for axis, aname in ((0, "X"), (1, "Y"), (2, "Z")):
+            for sign in (1, -1):
+                clear_pose(arm)
+                for bn in pose_bones:
+                    pb = arm.pose.bones.get(bn)
+                    if pb is None:
+                        continue
+                    e = [0.0, 0.0, 0.0]
+                    e[axis] = math.radians(args.deg * sign)
+                    pb.rotation_mode = "XYZ"
+                    pb.rotation_euler = Euler(e, "XYZ")
+                bpy.context.view_layer.update()
+                if not pose_moved(arm, rest_mats, pose_bones):
+                    pose_results.append({"pose": pname, "skipped": "blocked_by_constraints",
+                                         "bones": pose_bones})
+                    named_blocked += 1
+                    stuck = True
                     break
-            clear_pose(arm)
-            if miss:
-                pose_results.append({"pose": pname, "unmatched_keywords": miss})
+                dg = bpy.context.evaluated_depsgraph_get()
+                m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
+                pose_results.append({"pose": pname, "bones": pose_bones, "axis": aname,
+                                     "deg": args.deg * sign, **m})
+            if stuck:
+                break
+        clear_pose(arm)
+        if miss:
+            pose_results.append({"pose": pname, "unmatched_keywords": miss})
+    return pose_results, named_blocked
 
-    clear_pose(arm)
-    bpy.context.view_layer.update()
 
+def build_deform_report(setup, scan):
+    """把扫描结果组装为 03_contract-style 报告；字段与判词口径保持原样。"""
+    arm, meshes, args, gate_mm = setup.arm, setup.meshes, setup.args, setup.gate_mm
+    results, blocked, pose_results, named_blocked = (
+        scan.results, scan.blocked, scan.pose_results, scan.named_blocked)
     failed_p99 = sum(1 for r in results if r["p99_mm"] > gate_mm)
     failed_spike = sum(1 for r in results if r["max_mm"] > gate_mm * 2)
     failed_verdict = sum(1 for r in results if r.get("verdict") == "FAIL")
@@ -588,40 +590,30 @@ def main():
             agg_obj[k] = agg_obj.get(k, 0) + v
         agg_long += r.get("over_long") or 0
         agg_short += r.get("over_short") or 0
-
     worst = sorted(results, key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:15]
     ecc = bone_axis_report(arm, meshes)
     rolls = roll_report(arm)
-
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "blend": repo_rel(bpy.data.filepath),
-        "src_sha": sha256_of(bpy.data.filepath, short=16),   # 被测件归属（docs/1108 §八）
+        "src_sha": sha256_of(bpy.data.filepath, short=16),
         "blender": bpy.app.version_string,
-        # 判据版本（R39-F1）：随读数走，冻结进 asset.json 的 checks.deform_probe.tool_rev。
         "tool_rev": PROBE_DEFORM_REV,
-        # 读数「从哪儿量的」（R38-F6）：.blend 侧带修改器栈与约束，GLB 侧才是引擎拿到的几何。
-        # 本文件直跑一律 blend；glb_probe.py 包一层后把该字段改写成 glb。
-        # 不改变任何数字 ⇒ 不算判据变更，bump 与否只看扫描逻辑（别拿它去刷 tool_rev）。
         "measured_from": "blend",
         "armature": arm.name,
         "meshes": [m.name for m in meshes],
-        "double_deform_fixed": double_fixed,
-        "non_exported_modifiers": non_export,
+        "double_deform_fixed": setup.double_fixed,
+        "non_exported_modifiers": setup.non_export,
         "bones_deform": len([b for b in arm.data.bones if b.use_deform]),
-        "bones_filter": [b.name for b in bones],
-        "height_m": round(height, 4),
+        "bones_filter": [b.name for b in setup.bones],
+        "height_m": round(setup.height, 4),
         "gate_mm": round(gate_mm, 2),
         "poses_run": len(results),
-        # 旧口径（任一条边超 gate 即坏）留着做对照：新老口径的差就是「长边/尾部」被放行的量。
         "failed_poses": sum(1 for r in results if r["gt_edge"] > 0),
         "failed_poses_p99": failed_p99,
         "failed_poses_spike": failed_spike,
         "deform_verdict": {
             "caliber": "p99>gate 或 max>2×gate",
-            # R40-F1（2026-12-11）：0 条姿态跑完时旧写法是 PASS 0/0 —— 骨架被动画/约束
-            # 全量接管（莲的 GLB 带 3 个 action + NLA，摆哪根骨都被动画覆写）时，
-            # "什么都没量" 被印成 PASS，正是最该拦住的那种假绿。改为 BLOCKED + exit 4。
             "verdict": "BLOCKED" if not results else ("FAIL" if failed_verdict else "PASS"),
             "failed_poses": failed_verdict,
             "failed_p99": failed_p99,
@@ -633,14 +625,12 @@ def main():
             "long_edge_mm": LONG_EDGE_MM,
             "over_by_obj": dict(sorted(agg_obj.items(), key=lambda kv: -kv[1])[:6]),
         },
-        # 代理摆姿覆盖度：via_proxy 的姿态是摆「驱动骨」得到的，与直接摆 DEF 骨不等价，
-        # 两半分开计数，避免把"换了摆法"混进同一个 failed_poses 里当同一件事。
         "poses_via_proxy": sum(1 for r in results if r.get("posed_via")),
         "failed_poses_via_proxy": sum(1 for r in results if r.get("posed_via") and r["verdict"] == "FAIL"),
         "failed_poses_via_direct": sum(1 for r in results if not r.get("posed_via") and r["verdict"] == "FAIL"),
         "poses_blocked": len(blocked),
         "blocked_bones": sorted({x["bone"] for x in blocked})[:20],
-        "obj_info": obj_info(meshes, lo, hi),
+        "obj_info": obj_info(meshes, setup.lo, setup.hi),
         "worst": worst,
         "bone_axis": sorted(ecc, key=lambda x: (x["outside"], x["max_dist_mm"]), reverse=True),
         "roll_flags": rolls,
@@ -651,11 +641,20 @@ def main():
         "named_pose_skipped": len([r for r in pose_results if r.get("skipped")]),
         "named_pose_blocked": named_blocked,
     }
-    write_json(args.out, report, indent=1)
+    return report, ecc, agg_obj, agg_long, agg_short
 
-    print(f"ASSET {arm.name} height={height:.3f}m gate={gate_mm:.1f}mm poses={len(results)}")
+
+def print_probe_summary(report, results, ecc, blocked, pose_results, agg_obj, agg_long, agg_short, args):
+    """打印人类可读摘要（逐行与原输出一致）。"""
+    arm_name = report["armature"]
+    height, gate_mm = report["height_m"], report["gate_mm"]
+    dv = report["deform_verdict"]
+    failed_verdict = dv["failed_poses"]
+    failed_p99, failed_spike = dv["failed_p99"], dv["failed_spike"]
+    worst = report["worst"]
+    print(f"ASSET {arm_name} height={height:.3f}m gate={gate_mm:.1f}mm poses={len(results)}")
     print(f"FAILED_POSES {report['failed_poses']} / {len(results)}  （旧口径：任一条边超 gate）")
-    print(f"VERDICT {report['deform_verdict']['verdict']}  {failed_verdict}/{len(results)}"
+    print(f"VERDICT {dv['verdict']}  {failed_verdict}/{len(results)}"
           f"  （p99 {failed_p99} + spike {failed_spike}；口径 p99>gate 或 max>2×gate）")
     if not results:
         print("VERDICT_BLOCKED 一条姿态都没跑成（骨架被动画/约束全量接管）"
@@ -690,6 +689,49 @@ def main():
             for r in unmatched:
                 print(f"  {r['pose']:>12}  no bone for {r['unmatched_keywords']}")
     print(f"report → {args.out}")
+
+
+def main():
+    args = parse_probe_deform_args()
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE" and mesh_children(o)]
+    if not arms:
+        print("NO_ARMATURE_WITH_MESH")
+        return 2
+    arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
+    arm = arms[0]
+    meshes = mesh_children(arm)
+    double_fixed = neutralize_double_deform(meshes)
+    if double_fixed:
+        print(f"DOUBLE_DEFORM 已中和（parent_type ARMATURE + 修改器叠加）: {', '.join(double_fixed)}")
+    non_export = [{"mesh": ob.name, "type": m.type, "name": m.name}
+                  for ob in meshes for m in ob.modifiers if m.type != "ARMATURE"]
+    if non_export:
+        print(f"NON_EXPORTED_MODIFIERS {len(non_export)} 个（引擎里没有，读数偏乐观，交付看 glb_probe）: "
+              + ", ".join(f"{x['mesh']}:{x['type']}" for x in non_export[:4]))
+
+    clear_pose(arm)
+    bpy.context.view_layer.update()
+    rest_mats = {pb.name: np.array(pb.matrix) for pb in arm.pose.bones}
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = sample_world(meshes, dg)
+    rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
+    edge_w = area_edge_weights(meshes, dg)
+    lo, hi = rest_bbox(rest)
+    height = float(hi[2] - lo[2])
+    gate_mm = _gate_mm(height, ratio=args.height_pct / 100)
+    bones, twist_re = select_probe_bones(arm, args)
+    setup = ProbeSetup(arm, meshes, args, bones, height, gate_mm, lo, hi,
+                       double_fixed, non_export)
+    results, blocked = scan_single_bones(setup, rest_mats, rest, rest_len, edge_w, twist_re)
+    pose_results, named_blocked = scan_named_poses(setup, rest_mats, rest, rest_len, edge_w)
+    clear_pose(arm)
+    bpy.context.view_layer.update()
+
+    scan = ProbeScanResult(results, blocked, pose_results, named_blocked)
+    report, ecc, agg_obj, agg_long, agg_short = build_deform_report(setup, scan)
+    write_json(args.out, report, indent=1)
+    print_probe_summary(report, results, ecc, blocked, pose_results,
+                        agg_obj, agg_long, agg_short, args)
     return 4 if not results else 0
 
 
