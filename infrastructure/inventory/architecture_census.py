@@ -417,7 +417,8 @@ def build_map(root: Path) -> dict:
                               and tok_re.search(Path(b).stem.lower()))]
             gbaselines = sorted(set(gbaselines))
         if name == "(root)":
-            gstandards = []
+            gstandards = [d for d in standards
+                          if "/" not in d and Path(d).stem.lower() in ("root_standard", "root_architecture")]
         else:
             gstandards = [d for d in standards
                           if d.startswith(name + "/")

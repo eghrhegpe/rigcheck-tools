@@ -91,6 +91,18 @@ class ArchitectureCensusTest(unittest.TestCase):
             self.assertTrue(any(v["kind"] == "missing_rule_layer" and v["item"] == "newfam"
                                 for v in res["violations"]))
 
+    def test_root_group_recognizes_explicit_root_standard(self):
+        from registry import invalidate
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _fixture(root)
+            _write(root, "ROOT_STANDARD.md", "# root standard\n")
+            _write(root, "OTHER.md", "# not a root standard\n")
+            invalidate()
+            mp = ac.build_map(root)
+            self.assertEqual(mp["groups"]["(root)"]["rule_layer"]["standards"],
+                             ["ROOT_STANDARD.md"])
+
     def test_declared_library_and_auxiliary_groups_are_not_noncanonical_debt(self):
         from registry import invalidate
         with tempfile.TemporaryDirectory() as td:

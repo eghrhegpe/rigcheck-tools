@@ -27,7 +27,7 @@ python3 -m unittest tests.test_architecture_census
 - **共享库组**：`architecture.json` 的 `libraries` 显式声明的顶层包（`core`、`parts`、`b1probe`、`probe`）。它们是供规范脚本 import 的库，不进入 `TOOLS` 台账，也不按“非规范脚本组”计债；仍必须有规则层和标准文档。
 - **辅助组**：`architecture.json` 的 `auxiliary` 显式声明的非产品主链目录（基准、研究、运维、钩子、playground 等）。只允许存量目录显式登记，仍必须有规则层；不得被产品层新的硬依赖绑定。
 - **族组**：未进入 `layers`/`libraries`/`auxiliary` 的顶层包/目录。它们默认按“非规范脚本组”计债。
-- **根级组**：`(root)`。
+- **根级组**：`(root)`。根级组的标准文档只认仓根显式的 `ROOT_STANDARD.md`/`ROOT_ARCHITECTURE.md`，不用普通 README 充数。
 - 测试、归档、报告、离线剪枝件不进入组文件集。
 - 规范脚本以 `registry.script_paths()` 为准；同组中出现非规范脚本会在测绘中显形。
 
