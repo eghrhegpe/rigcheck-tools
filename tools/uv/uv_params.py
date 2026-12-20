@@ -28,3 +28,17 @@ def make_param_normalizer(defaults, name):
     def normalize(params=None, **overrides):
         return merge_pipeline_params(defaults, params, overrides, name=name)
     return normalize
+
+
+def bind_legacy_options(normalize, keys, legacy, options, name):
+    """绑定 params/关键字覆盖并兼容旧位置参数；拒绝未知键与重复赋值。"""
+    params = options.pop("params", None)
+    cfg = normalize(params, **options)
+    if len(legacy) > len(keys):
+        raise TypeError("%s() takes at most %d positional config arguments" % (name, len(keys)))
+    for key in keys[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("%s() got multiple values for argument '%s'" % (name, key))
+    for key, value in zip(keys, legacy):
+        cfg[key] = value
+    return cfg

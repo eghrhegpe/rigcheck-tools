@@ -32,18 +32,6 @@ DEFAULT_THRESHOLDS = dict(
 )
 
 
-def _bind_legacy_options(normalize, keys, legacy, options, name):
-    params = options.pop("params", None)
-    cfg = normalize(params, **options)
-    if len(legacy) > len(keys):
-        raise TypeError('%s() takes at most %d positional config arguments' % (name, len(keys)))
-    for key in keys[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("%s() got multiple values for argument '%s'" % (name, key))
-    for key, value in zip(keys, legacy):
-        cfg[key] = value
-    return cfg
-
 
 def chart_parents_from_lineage(groups, face_parent):
     """把 repair_illegal_charts(return_lineage=True) 的 face_parent 映射为每个 chart 的 parent。"""
@@ -144,7 +132,7 @@ def _cross_overlap_pairs(VT, F, FT, union, other_groups, *legacy, **options):
     相交的其他 chart 三角送入 sweep-line，避免把大 chart 的全量三角/已有跨 chart 重叠重复算一遍。
     可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    cfg = _bind_legacy_options(normalize_cross_overlap_pairs_params, _CROSS_OVERLAP_LEGACY_KEYS, legacy, options, "_cross_overlap_pairs")
+    cfg = _uv_params.bind_legacy_options(normalize_cross_overlap_pairs_params, _CROSS_OVERLAP_LEGACY_KEYS, legacy, options, "_cross_overlap_pairs")
     area_tol = cfg["area_tol"]
     eps = cfg["eps"]
     max_report = cfg["max_report"]
@@ -338,7 +326,7 @@ def evaluate_pair(V, VT, F, FT, facesA, facesB, *legacy, **options):
     groups 为当前全部 chart 列表（用于跨岛检查）；pair_indices=(A,B) 指 facesA/facesB 在 groups 中的下标。
     不修改输入。可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    cfg = _bind_legacy_options(normalize_evaluate_pair_params, _EVALUATE_PAIR_LEGACY_KEYS, legacy, options, "evaluate_pair")
+    cfg = _uv_params.bind_legacy_options(normalize_evaluate_pair_params, _EVALUATE_PAIR_LEGACY_KEYS, legacy, options, "evaluate_pair")
     state = _EvaluatePairState((V, VT, F, FT, facesA, facesB), cfg)
     return state.run()
 
@@ -451,7 +439,7 @@ def _merge_loop(V, VT, F, FT, groups, *legacy, **options):
 
     可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    cfg = _bind_legacy_options(normalize_merge_loop_params, _MERGE_LOOP_LEGACY_KEYS, legacy, options, "_merge_loop")
+    cfg = _uv_params.bind_legacy_options(normalize_merge_loop_params, _MERGE_LOOP_LEGACY_KEYS, legacy, options, "_merge_loop")
     state = _MergeLoopState((V, VT, F, FT, groups), cfg)
     result = state.run()
     return result
@@ -589,7 +577,7 @@ def merge_atlas_charts(V, VT, F, FT, *legacy, **options):
     log 含 merges / attempts / rejects / by_reject / accepted / before_charts / after_charts / elapsed_s。
     可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    cfg = _bind_legacy_options(normalize_merge_atlas_charts_params, _MERGE_ATLAS_LEGACY_KEYS, legacy, options, "merge_atlas_charts")
+    cfg = _uv_params.bind_legacy_options(normalize_merge_atlas_charts_params, _MERGE_ATLAS_LEGACY_KEYS, legacy, options, "merge_atlas_charts")
     state = _MergeAtlasState((V, VT, F, FT), cfg)
     vt2, ft2, groups2, log = state.run()
     return vt2, ft2, groups2, log

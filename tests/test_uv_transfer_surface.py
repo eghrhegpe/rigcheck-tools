@@ -256,6 +256,87 @@ def t_weld_edge_connected_only_merges_via_shared_edges():
     assert np.allclose(out_uv["uv"][0, 1], out_uv["uv"][2, 0], atol=1e-12), "纯 UV 距离模式会合并三者"
 
 
+
+def t_transfer_and_weld_param_modes_match_legacy():
+    def plain(x):
+        if isinstance(x, np.ndarray):
+            return ('nd', str(x.dtype), x.shape,
+                    np.where(np.isnan(x) if x.dtype.kind == 'f' else False, 999.0, x).tolist())
+        if isinstance(x, dict):
+            return {k: plain(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return tuple(plain(v) for v in x)
+        if isinstance(x, np.generic):
+            return plain(x.item())
+        return x
+
+    d = ts.normalize_transfer_surface_params()
+    assert d["max_dist"] is None and d["bbox_diag"] is None and d["normal_filter"] is True
+    assert d["candidate_k"] is None and d["chart_atol"] == 1e-6 and d["strict_island"] is False
+    assert d["island_precision"] is None and d["island_action"] == "auto"
+    V, F, UV, _ = _plane_high()
+    Vc = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
+    Fc = np.array([[0, 1, 2], [3, 4, 5]], int)
+    UVc = np.array([[0., 0.], [.3, 0.], [0., .3], [.7, .7], [1., .7], [.7, 1.]], float)[Fc]
+    Vlc = np.array([[.5, .2, 0], [2.5, .2, 0], [1., .8, 0]], float)
+    Flc = np.array([[0, 1, 2]], int)
+    kw = dict(max_dist=.5, bbox_diag=3., normal_filter=False, candidate_k=4,
+              chart_atol=1e-4, strict_island=False, island_precision=.5,
+              island_action="preserve")
+    a = ts.transfer_surface(Vc, Fc, UVc, Vlc, Flc, **kw)
+    p = ts.transfer_surface(Vc, Fc, UVc, Vlc, Flc, params=kw)
+    l = ts.transfer_surface(Vc, Fc, UVc, Vlc, Flc, *kw.values())
+    assert plain(a) == plain(p) == plain(l)
+    # legacy default position still behaves like keyword
+    a2 = ts.transfer_surface(Vc, Fc, UVc, Vlc, Flc, max_dist=1., strict_island=True)
+    l2 = ts.transfer_surface(Vc, Fc, UVc, Vlc, Flc, 1., None, True, None, 1e-6, True, None, "auto")
+    assert plain(a2) == plain(l2)
+
+    wd = ts.normalize_weld_corner_uvs_params()
+    assert wd["uncovered"] is None and wd["area_weight"] is True and wd["cluster_tol"] == 0.1
+    assert wd["edge_connected"] is False and wd["preserve_orientation"] is False
+    assert wd["orientation_fallback"] is True
+    Vlw = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 2, 0]], float)
+    Flw = np.array([[0, 1, 2], [0, 2, 3], [2, 4, 3]], int)
+    UVw = np.array([[[0., 0.], [1., 0.], [0., 1.]],
+                    [[.02, .01], [1., 1.], [0., 0.]],
+                    [[0., 1.], [1., 1.], [0., 0.]]], float)
+    chart = np.array([0, 0, 1])
+    unc = np.array([[False, False, False], [False, True, False], [False, False, True]])
+    wkw = dict(uncovered=unc, area_weight=False, cluster_tol=.05,
+               edge_connected=True, preserve_orientation=True, orientation_fallback=False)
+    wa = ts.weld_corner_uvs(Vlw, Flw, UVw, chart, **wkw)
+    wp = ts.weld_corner_uvs(Vlw, Flw, UVw, chart, params=wkw)
+    wl = ts.weld_corner_uvs(Vlw, Flw, UVw, chart, *wkw.values())
+    assert plain(wa) == plain(wp) == plain(wl)
+    for fn in (ts.normalize_transfer_surface_params, ts.normalize_weld_corner_uvs_params):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for call in (lambda: ts.transfer_surface(V, F, UV, V, F, 1e-3, max_dist=1e-3),
+                 lambda: ts.transfer_surface(V, F, UV, V, F, 1e-3, params={"max_dist": 1e-3}),
+                 lambda: ts.weld_corner_uvs(Vlw, Flw, UVw, chart, None, uncovered=unc),
+                 lambda: ts.weld_corner_uvs(Vlw, Flw, UVw, chart, None, params={"uncovered": unc})):
+        try:
+            call()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    for call in (lambda: ts.transfer_surface(V, F, UV, V, F, *range(9)),
+                 lambda: ts.weld_corner_uvs(Vlw, Flw, UVw, chart, *range(7))):
+        try:
+            call()
+            assert False, "too many positional config args must fail"
+        except TypeError:
+            pass
+
 def main():
     t_transfer_recovers_planar_uv()
     print("PASS t_transfer_recovers_planar_uv")
@@ -279,7 +360,9 @@ def main():
     print("PASS t_weld_preserve_orientation_rejects_flipping_cluster")
     t_weld_edge_connected_only_merges_via_shared_edges()
     print("PASS t_weld_edge_connected_only_merges_via_shared_edges")
-    print("11/11 PASS")
+    t_transfer_and_weld_param_modes_match_legacy()
+    print("PASS t_transfer_and_weld_param_modes_match_legacy")
+    print("12/12 PASS")
 
 
 if __name__ == "__main__":
