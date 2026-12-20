@@ -151,6 +151,7 @@ def _run_one(task):
         "last_reject_code": last_rej.get("code"),
         "final_legal": rep.get("final_legal"),
         "final_closure_mode": rep.get("final_closure_mode"),
+        "final_closure_relaxed": rep.get("final_closure_relaxed"),
         "final_closure_base": rep.get("final_closure_base"),
         "prealign_fallback": rep.get("prealign_fallback"),
         "final_p99": dist.get("p99"),

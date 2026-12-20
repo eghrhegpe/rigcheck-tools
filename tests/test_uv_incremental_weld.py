@@ -355,3 +355,55 @@ class TestDecoupledExactClosure(unittest.TestCase):
         self.assertTrue(res["mode"].startswith("per_group_repair"))
         self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
         self.assertTrue(W._distortion_within_limit(res["dist"], rest, 0.02))
+
+
+class TestClosedTopologyRelaxation(unittest.TestCase):
+    def _two_open_triangles(self):
+        # 两块 UV 岛沿 3D 边 (0,1) 切开；原布局在接缝处错开 0.4，
+        # 直接取平均精确合并会使边长畸变约 1.163，超过既有 1.15 预算。
+        V = np.array([[0, 0, 0], [0, 1, 0], [-1, .5, 0], [1.4, .5, 0]], float)
+        F = [[0, 1, 2], [1, 0, 3]]
+        FT = [[0, 1, 2], [4, 3, 5]]
+        VT = np.array([[0, 0], [0, 1], [-1, .5], [.4, 0], [.4, 1], [1.4, .5]], float)
+        pairs = W._pairs_vt(W.resolve_corner_pairs(F, FT, [(0, 1)]))
+        return V, VT, F, FT, pairs
+
+    def test_closed_arap_recovers_legal_over_budget_merge(self):
+        V, VT, F, FT, pairs = self._two_open_triangles()
+        tris = W._triangles(F, FT)
+        ref = W._distortion(VT, VT, tris)
+        base, ft_merged = W._snap_merge_seam_mode(VT, FT, pairs, "mean")
+        ok, info = W._legal_on_faces(V, base, F, ft_merged, [0, 1])
+        self.assertTrue(ok, info)
+        dist0 = W._distortion(base, VT, tris)
+        self.assertFalse(W._distortion_within_limit(dist0, ref, 0.02))
+        res = W._try_relax_closed_candidate(
+            V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02)
+        self.assertIsNotNone(res)
+        self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
+        self.assertTrue(W._distortion_within_limit(res["dist"], ref, 0.02))
+        self.assertLess(res["dist"]["p99"], 1.15)
+        # 接缝在变量层面共享同一坐标，而不是仅靠弹簧拉近
+        for a, b in pairs:
+            self.assertAlmostEqual(float(np.linalg.norm(res["uv"][a] - res["uv"][b])), 0.0)
+
+    def test_closed_relaxation_requires_legal_base(self):
+        V, VT, F, FT, pairs = self._two_open_triangles()
+        tris = W._triangles(F, FT)
+        ref = W._distortion(VT, VT, tris)
+        base, ft_merged = W._snap_merge_seam_mode(VT, FT, pairs, "mean")
+        base[5] = [-0.5, 0.5]
+        self.assertFalse(W._legal_on_faces(V, base, F, ft_merged, [0, 1])[0])
+        self.assertIsNone(W._try_relax_closed_candidate(
+            V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02))
+
+    def test_repair_exact_merge_uses_closed_relaxation_when_legal_over_budget(self):
+        V, VT, F, FT, pairs = self._two_open_triangles()
+        tris = W._triangles(F, FT)
+        ref = W._distortion(VT, VT, tris)
+        res, opts = W._try_repair_exact_merge(
+            V, VT, VT, VT, F, FT, pairs, tris, [0, 1], ref, 0.02)
+        self.assertIsNotNone(res, opts)
+        self.assertTrue(res.get("relaxed"), res)
+        self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
+        self.assertTrue(W._distortion_within_limit(res["dist"], ref, 0.02))
