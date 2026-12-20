@@ -24,7 +24,6 @@
    "pose/pose_probe.py": 1,
    "pose/pose_sweep.py": 2,
    "section/section_matrix.py": 1,
-   "shot/__init__.py": 3,
    "shot/shot_base.py": 1,
    "shot/shot_hot_sidecar_backfill.py": 1,
    "skirt/skirt_gt_merged.py": 1,
