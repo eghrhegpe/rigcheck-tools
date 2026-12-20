@@ -556,7 +556,7 @@ def main(argv=None) -> int:
 
     baseline_edges = None
     if a.baseline_store:
-        from view import baseline_store as _B
+        from view import view_baseline_store as _B
         asset = a.asset_id or Path(a.shots or "").name
         env = a.env_hash
         if not env:

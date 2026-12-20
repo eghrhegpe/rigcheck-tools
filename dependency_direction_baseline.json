@@ -139,7 +139,7 @@
    "variant/variant_scan.py": 5,
    "variant/variant_select.py": 6,
    "variant/variant_selection_check.py": 2,
-   "view/baseline_store.py": 2,
+   "view/view_baseline_store.py": 2,
    "view/view_compare.py": 4,
    "view/view_selfcheck.py": 6,
    "vrm/vrm_inject.py": 1,

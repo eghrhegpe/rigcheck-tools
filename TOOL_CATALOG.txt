@@ -1076,7 +1076,7 @@ variant/variant_redesign_check.py
 variant/variant_scan.py
 variant/variant_select.py
 variant/variant_selection_check.py
-view/baseline_store.py
+view/view_baseline_store.py
 view/view_compare.py
 view/view_contract.py
 view/view_io.py
