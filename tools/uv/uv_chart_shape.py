@@ -38,6 +38,34 @@ from core import uv_obj_io as _obj_io  # noqa: E402
 load_obj = _obj_io.contract_tri_corners
 
 
+def _boundary_perimeter(face_ids, vkey):
+    """只出现一次的无向边长之和；边按焊后顶点与四舍五入到 5 位的 UV 角键判等。"""
+    ecount = {}
+    for fi in face_ids:
+        keys = [vkey(fi, i) for i in range(3)]
+        for i in range(3):
+            e = tuple(sorted((keys[i], keys[(i + 1) % 3])))
+            ecount[e] = ecount.get(e, 0) + 1
+    per = 0.0
+    for (ka, kb), c in ecount.items():
+        if c == 1:
+            per += float(math.hypot(ka[1] - kb[1], ka[2] - kb[2]))
+    return per
+
+
+def _shape_geometry(UV, tri_block, per, area):
+    """由岛内面块、周长、面积计算 (compactness, fill, elong)。"""
+    pts = UV[np.unique(tri_block)]
+    span = pts.max(0) - pts.min(0)
+    bbox = max(float(span[0] * span[1]), 1e-12)
+    ctr = pts - pts.mean(0)
+    cov = ctr.T @ ctr / max(len(pts), 1)
+    w = np.linalg.eigvalsh(cov)
+    elong = math.sqrt(max(w[1], 1e-12) / max(w[0], 1e-12))
+    compactness = 4 * math.pi * area / max(per * per, 1e-12)
+    return compactness, area / bbox, elong
+
+
 def chart_stats(UV, tris, labels, pos, vkey):
     """tris: (m,3) 的 uv 索引；labels: 每个面所属岛
 
@@ -53,32 +81,15 @@ def chart_stats(UV, tris, labels, pos, vkey):
         area = float(a.sum())
         if area <= 1e-12:
             continue
-        # 边界边长：只出现一次的无向边
-        ecount = {}
-        for fi in np.where(sel)[0]:
-            keys = [vkey(fi, i) for i in range(3)]
-            for i in range(3):
-                e = tuple(sorted((keys[i], keys[(i + 1) % 3])))
-                ecount[e] = ecount.get(e, 0) + 1
-        per = 0.0
-        for (ka, kb), c in ecount.items():
-            if c == 1:
-                per += float(math.hypot(ka[1] - kb[1], ka[2] - kb[2]))
-        pts = UV[np.unique(tris[sel])]
-        span = pts.max(0) - pts.min(0)
-        bbox = max(float(span[0] * span[1]), 1e-12)
-        ctr = pts - pts.mean(0)
-        cov = ctr.T @ ctr / max(len(pts), 1)
-        w = np.linalg.eigvalsh(cov)
-        elong = math.sqrt(max(w[1], 1e-12) / max(w[0], 1e-12))
+        per = _boundary_perimeter(np.where(sel)[0], vkey)
+        compactness, fill, elong = _shape_geometry(UV, tris[sel], per, area)
         out.append({
             "area": area,
-            "compactness": 4 * math.pi * area / max(per * per, 1e-12),
-            "fill": area / bbox,
+            "compactness": compactness,
+            "fill": fill,
             "elong": elong,
         })
     return out
-
 
 def weighted_median(values, weights):
     if not values:
@@ -91,15 +102,9 @@ def weighted_median(values, weights):
     return float(v[np.searchsorted(c, 0.5)])
 
 
-def measure(path):
+def _welded_chart_data(V, UV, tris, pos):
+    """焊后重建岛标签与边界角键；丢弃不属于任何岛的面。"""
     from core.mesh_io import weld_remap
-    V, UV, F = load_obj(path)
-    if len(UV) == 0:
-        raise SystemExit("%s 没有 vt" % path)
-    tris = np.array([[c[1] for c in f] for f in F], np.int64)
-    pos = np.array([[c[0] for c in f] for f in F], np.int64)
-    # 岛判定与闸门同源：0.1mm 虚拟焊接后走 uv_peek 唯一拓扑口径；
-    # 边界周长也按焊后顶点键算，避免未焊重复顶点把每条共享边误算成边界。
     remap = weld_remap(V[:, 0], V[:, 1], V[:, 2])
     pos_w = np.array([[remap.get(int(v) + 1, int(v) + 1) - 1 for v in row] for row in pos], np.int64)
     roots, n_chart = uv_peek.uv_island_labels((pos + 1).tolist(), (tris + 1).tolist(),
@@ -110,9 +115,10 @@ def measure(path):
     pos = pos_w[keep]
     ck = [[(int(pos[fi, i]), round(float(UV[tris[fi, i], 0]), 5), round(float(UV[tris[fi, i], 1]), 5))
            for i in range(3)] for fi in range(len(tris))]
-    stats = chart_stats(UV, tris, labels, pos, lambda fi, i: ck[fi][i])
-    if not stats:
-        raise SystemExit("%s 没有有效岛" % path)
+    return labels, tris, pos, ck
+
+
+def _chart_report(path, UV, stats):
     area = np.array([s["area"] for s in stats])
     total_bbox = float((UV[:, 0].max() - UV[:, 0].min()) * (UV[:, 1].max() - UV[:, 1].min()))
     return {
@@ -125,6 +131,20 @@ def measure(path):
         "charts_detail": stats,
     }
 
+
+def measure(path):
+    V, UV, F = load_obj(path)
+    if len(UV) == 0:
+        raise SystemExit("%s 没有 vt" % path)
+    tris = np.array([[c[1] for c in f] for f in F], np.int64)
+    pos = np.array([[c[0] for c in f] for f in F], np.int64)
+    # 岛判定与闸门同源：0.1mm 虚拟焊接后走 uv_peek 唯一拓扑口径；
+    # 边界周长也按焊后顶点键算，避免未焊重复顶点把每条共享边误算成边界。
+    labels, tris, pos, ck = _welded_chart_data(V, UV, tris, pos)
+    stats = chart_stats(UV, tris, labels, pos, lambda fi, i: ck[fi][i])
+    if not stats:
+        raise SystemExit("%s 没有有效岛" % path)
+    return _chart_report(path, UV, stats)
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
