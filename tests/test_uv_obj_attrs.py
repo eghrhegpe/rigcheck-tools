@@ -88,6 +88,8 @@ class TestObjAttributes(unittest.TestCase):
         with self.assertRaises(ValueError):
             mesh_io.ObjAttributes(normals=((0, 0, 1),), face_normals=((-1, 0, 0),))
         with self.assertRaises(ValueError):
+            mesh_io.ObjAttributes(normals=((0, 0, 1),), face_normals=((1, 0, 0),))
+        with self.assertRaises(ValueError):
             mesh_io.ObjAttributes(
                 normals=((0, 0, 1),), face_normals=((0, 0, 0),),
                 metadata=mesh_io.ObjMetadata(face_states=(

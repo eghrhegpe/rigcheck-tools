@@ -77,6 +77,11 @@ class ObjAttributes:
         face_normals = tuple(rows)
         if not normals and face_normals:
             raise ValueError("normals 与 face_normals 必须同时提供或同时省略")
+        if normals and face_normals:
+            n_normals = len(normals)
+            for fi, row in enumerate(face_normals):
+                if any(x is not None and x >= n_normals for x in row):
+                    raise ValueError("面角法线索引越界: face %d" % fi)
         if not isinstance(self.metadata, ObjMetadata):
             raise TypeError("metadata 必须为 ObjMetadata")
         if (face_normals and self.metadata.face_states
