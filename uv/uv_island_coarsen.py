@@ -486,7 +486,133 @@ def chart_percentiles(weights, uv):
     return np.percentile(np.maximum(r, 1/r), [95, 99])
 
 
-def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False):
+def sigma_penalty(jac, floor):
+    '''Squared singular-value deficits and half-gradient in rest UV coordinates.'''
+    u,s,vh = np.linalg.svd(jac)
+    d = np.minimum(s-floor,0.)
+    return float(np.sum(d*d)), (u*d[:,None,:])@vh
+
+
+def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget):
+    '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
+    import uv_cut_relocation as cut
+    paid = {tuple(sorted(e)) for e,p in zip(edges,adjacent) if len(p)==2}
+    owner = np.full(len(f),-1)
+    fields = []
+    hair = plan.cut.hair
+    for j,ids in enumerate(regions.values()):
+        owner[ids] = j
+        fields.append(hair.field(v,f,ids))
+    row = dict(accepted=0,trials=0,picks=[],rejected=defaultdict(int),charts=[],sigma_floor=.5)
+    parts = parts.astype(object)
+    for name,ids in regions.items():
+        parts[ids] = name
+    for name,ids in detail_regions(v,f,adjacent,parts,parts!='other').items():
+        parts[ids] = name
+    queue = []
+    for label in np.unique(labels):
+        ids = np.flatnonzero(labels==label)
+        old = layout[ids]
+        if len(ids)<3:
+            continue
+        base,ee,cc = cut.network(f[ids],old,paid)
+        before = cut.gaps(old,cc)
+        if not before.any():
+            continue
+        group = owner[ids[0]]
+        name = list(regions)[group] if group>=0 else str(parts[ids[0]])
+        length = np.linalg.norm(np.diff(v[ee],axis=1)[:,0],axis=1)
+        rec = dict(label=int(label),region=name,faces=len(ids),old_mm=float(length[before].sum()*1000),
+                   options=0,tests=[])
+        row['charts'].append(rec)
+        if np.ptp(owner[ids]) or np.any(weights[ids]<=0) or np.any(np.linalg.det(old[:,1:]-old[:,:1])<=1e-14):
+            rec['skip'] = 'mixed hair or invalid rest'
+            continue
+        a,b,c = v[f[ids]].transpose(1,0,2)
+        normals = np.cross(b-a,c-a)
+        normals /= np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-30)
+        x,y = normals[cc[:,0]//3].transpose(1,0,2)
+        fold = (x*y).sum(1)<np.cos(np.deg2rad(40))
+        floor = cut.weld_turn_floor(old,cc)
+        rec['blocked_prefixes'] = 0
+        def screen(closed):
+            if group<0 and np.any(floor[closed]>5.000001):
+                rec['blocked_prefixes'] += 1
+                return False
+            return True
+        options = cut.crease_paths(f[ids],old,base,cc,length,fold,2,12,min_depth=1,screen=screen)
+        for _,top,_ in options:
+            after = np.any(np.diff(top.ravel()[cc],axis=2)!=0,axis=(1,2))
+            gain = float(length[before].sum()-length[after].sum())
+            if gain<=0 or not np.any(after & ~before):
+                continue
+            rec['options'] += 1
+            rec.setdefault('best_mm',gain*1000)
+            queue.append((gain,ids,rec,top,cc,before,after))
+    row['options'] = len(queue)
+    used = set()
+    for gain,ids,rec,top,cc,before,after in sorted(queue,key=lambda q:-q[0]):
+        if row['trials']>=budget:
+            break
+        if rec['label'] in used:
+            continue
+        row['trials'] += 1
+        item = dict(net_mm=gain*1000,closed=int(sum(before & ~after)),opened=int(sum(after & ~before)))
+        rec['tests'].append(item)
+        group = owner[ids[0]]
+        old = layout[ids]
+        axis = flow = None
+        try:
+            if group>=0:
+                field = fields[group]
+                samples,initial,w = hair.angles(v,f,ids,layout,field)
+                prev = hair.stats(initial,w)
+                axis = np.zeros((len(ids),2))
+                axis[np.searchsorted(ids,samples)] = np.stack((np.sin(initial),-np.cos(initial)),axis=1)
+                flow = axis.copy()
+                flow[flow[:,1]>0] = 0
+            trial = local_weld(top,old,6,True,direction_weight=50000 if group<0 else 0,
+                               growth_uv=flow,turn_flow=axis,sigma_floor=.5,straighten=.15 if group>=0 else 0.)
+            trial = (trial-trial.mean((0,1)))*np.sqrt(area(old)/area(trial))
+            jac = np.linalg.solve(old[:,1:]-old[:,:1],trial[:,1:]-trial[:,:1])
+            sv = np.linalg.svd(jac,compute_uv=False)
+            item.update(sigma_min=float(sv.min()),condition=float((sv[:,0]/np.maximum(sv[:,1],1e-30)).max()))
+            if sv.min()<.5 or item['condition']>8:
+                raise ValueError('strain')
+            if group<0:
+                trial = sleeve_fit(old,trial,weights[ids])
+                if trial is None:
+                    raise ValueError('texture_direction')
+            else:
+                trial,stats = cap_fit(v,f,ids,trial,field,prev,initial)
+                local = {k:field[i] for k,i in enumerate(ids)}
+                ii,ang,_ = hair.angles(v,f[ids],np.arange(len(ids)),trial,local)
+                if (not np.array_equal(samples,ids[ii]) or not root_turn_ok(initial,ang)
+                        or any(stats[k]>prev[k]+1e-10 for k in ('error_deg','rev90','rev120'))):
+                    raise ValueError('root_direction')
+            reason = panels.rejection_reason(weights[ids],trial,limit)
+            if reason:
+                raise ValueError(reason)
+            if not stretch_ok(weights[ids],old,trial,labels[ids],delta):
+                raise ValueError('stretch')
+            if not winding_ok(v,f[ids],trial):
+                raise ValueError('winding')
+            if not np.array_equal(cut.gaps(trial,cc),after):
+                raise ValueError('gap mismatch')
+        except (ValueError,np.linalg.LinAlgError) as exc:
+            item['reason'] = str(exc)
+            row['rejected'][str(exc)] += 1
+            continue
+        layout[ids] = trial
+        used.add(rec['label'])
+        row['accepted'] += 1
+        row['picks'].append(dict(first_face=int(ids[0]),region=rec['region'],length=gain))
+        item['reason'] = 'accepted'
+    print(row['options'],row['trials'],row['accepted'],dict(row['rejected']),flush=True)
+    return row
+
+
+def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False, sigma_floor=0.):
     """Relax only a UV neighbourhood of welded corners using the input as rest shape."""
     from scipy.optimize import minimize
     mesh = np.asarray(mesh)
@@ -594,6 +720,10 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
             excess = np.maximum(np.sum(jac*plane, axis=(1,2)), 0.)
             cost += 500*(excess @ excess)
             grad += 500*excess[:,None,None]*plane
+        if sigma_floor:
+            penalty, derivative = sigma_penalty(jac,sigma_floor+.02)
+            cost += 1000*penalty
+            grad += 1000*derivative
         if cones is not None:
             penalty, derivative = cone_penalty(jac, cones)
             cost += direction_weight*penalty
@@ -2270,7 +2400,9 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         tail = plan.discover(v, f)['tail']
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
-    if multi:
+    if init == 'body-exchange':
+        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,relocate))
+    elif multi:
         history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init, candidate_id))
     if local_slit:
         history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta, arap))
@@ -2327,8 +2459,12 @@ def main():
     parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
     parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding','patch','exchange'),
                         help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure, patch protects a coplanar pair and its one-ring, exchange trades two old seam edges for one fold path')
+    parser.add_argument('--body-exchange',type=int,help='global fold exchange trial budget with --arap-multi 1, sigma >= 0.5')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
+    if args.body_exchange is not None:
+        if args.body_exchange<1 or args.arap_multi!=1 or args.crown_relocate or args.path_init or args.crease_path:
+            parser.error('--body-exchange requires --arap-multi 1 without crown options')
     if args.path_candidate is not None and (args.path_candidate<1 or args.path_init not in ('progressive','sliding','patch','exchange')
                                              or args.arap_multi!=1 or args.rounds!=0):
         parser.error('--path-candidate requires progressive/sliding/patch/exchange, --arap-multi 1 and --rounds 0')
@@ -2402,7 +2538,7 @@ def main():
             packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                       args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                       args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.crown_relocate, args.elastic_cap, args.crease_path, args.path_init, args.path_candidate)
+                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap, args.crease_path, 'body-exchange' if args.body_exchange else args.path_init, args.path_candidate)
     except NoCandidate as error:
         # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
         args.output.parent.mkdir(exist_ok=True, parents=True)
@@ -2436,6 +2572,8 @@ def main():
                     report['path_init'] = args.path_init
                     if args.path_candidate is not None:
                         report['path_candidate'] = args.path_candidate
+        if args.body_exchange:
+            report['body_exchange'] = args.body_exchange
         report['arap_multi'] = args.arap_multi
         report['arap'] = True
     if args.elastic_cap:

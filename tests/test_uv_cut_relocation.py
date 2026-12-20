@@ -34,6 +34,23 @@ class CutTests(unittest.TestCase):
         for trial in (uv*.5,uv*[10.,.1],uv*[-1.,1.]):
             self.assertFalse(cut.c.exchange_valid(uv,trial,guard,{}))
 
+    def test_sigma_protects_uniform_collapse_and_shear(self):
+        jac = np.array([np.eye(2)*.04,[[2.,.1],[0.,.25]],np.eye(2)])
+        cost,grad = cut.c.sigma_penalty(jac,.5)
+        self.assertGreater(cost,.4)
+        np.testing.assert_allclose(grad[2],0)
+        for i in np.ndindex(jac.shape):
+            delta = np.zeros_like(jac)
+            delta[i] = 1e-6
+            diff = cut.c.sigma_penalty(jac+delta,.5)[0]-cut.c.sigma_penalty(jac-delta,.5)[0]
+            self.assertAlmostEqual(diff/4e-6,grad[i],places=6)
+
+    def test_sigma_rotation_independent(self):
+        r = np.array([[0.,-1.],[1.,0.]])
+        for scale in (.25,.5,1.):
+            self.assertAlmostEqual(cut.c.sigma_penalty((r*scale)[None],.5)[0],
+                                   2*max(0,.5-scale)**2)
+
     def test_joint_order(self):
         mesh = np.arange(9).reshape(3,3)
         pairs = [(1,3),(4,6),(3,7)]
@@ -135,6 +152,11 @@ class CutTests(unittest.TestCase):
         np.testing.assert_array_equal((ends[:,:,0]!=ends[:,:,1]).any(1),crease)
         self.assertFalse(solve(crease,2.))
         self.assertFalse(solve(crease & (np.arange(len(edges))!=edges.index((1,6))),1.))
+
+        args = (faces,old,mesh,corners,np.where(crease,1.,2.),crease,2,8)
+        self.assertFalse(list(cut.crease_paths(*args,min_depth=1,screen=lambda closed:False)))
+        self.assertTrue(any(count==1 for _,_,count in
+                            cut.crease_paths(*args,min_depth=1,screen=lambda closed:True)))
 
     def test_turn_cone_limits_straightening_both_sides(self):
         mesh = np.arange(3).reshape(1,3)

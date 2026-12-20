@@ -309,7 +309,7 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=No
                 break
 
 
-def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
+def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget, min_depth=2, screen=None):
     """Close a slit prefix and open a simple crease chain before a single solve."""
     before = gaps(old, corners)
     def split(top):
@@ -318,11 +318,13 @@ def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
     initial = split(mesh)
     options = {}
     for path in c.slit_candidates(faces, old, paths_only=True):
-        for n in sorted({len(path), len(path)*3//4, len(path)//2, 2, 3}, reverse=True):
-            if n > len(path) or n < 2:
+        for n in sorted({len(path), len(path)*3//4, len(path)//2, 2, 3, min_depth}, reverse=True):
+            if n > len(path) or n < min_depth:
                 continue
             base = join(mesh, path[:n])
             closed = before & ~split(base)
+            if screen is not None and not screen(closed):
+                continue
             credit = lengths[closed].sum()
             if credit <= 0:
                 continue
@@ -350,11 +352,15 @@ def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
                     if not np.array_equal(split(candidate), expected):
                         continue
                     net = float(gain-lengths[k])
-                    if len(opened) >= 2:
+                    if len(opened) >= min_depth:
                         options[candidate.tobytes()] = (net, candidate, len(opened))
                     if len(opened) < depth:
                         stack.append((y, seen+(y,), opened, net, candidate))
-    yield from sorted(options.values(), key=lambda item: -item[0])[:budget]
+    ranked = sorted(options.values(), key=lambda item: -item[0])
+    if screen is not None and len(ranked)>budget and budget>=2:
+        # Also retain short moves, as high-gain prefixes may be infeasible.
+        ranked = ranked[:budget-budget//2]+ranked[-(budget//2):]
+    yield from ranked[:budget]
 
 
 def pareto(rows):
