@@ -54,12 +54,18 @@ BASELINE_ENV = {
     "test_eyediag_snapshot.py",     # 默认不跑：需 EYEDIAG_BLEND + EYEDIAG_GOLDEN 快照输入
     "test_resolution_plan.py",      # 校准件 lian_tri_atlas_animated.glb 已删除（§二十.151），缺料显式跳过
     "test_skirt_pose_frames.py",    # miko card1_chain_skirt.blend 在 _archive（不入 git），CI 无料
+    # 2026-12-21 CI #1244 实测：分片环境无 blender 可执行文件 → unittest 全跳或自报 ENV。
+    "test_chain_gap_blender.py", "test_skirt_guard_blender.py",
+    "test_weight_geodesic_bind_blender.py", "test_uv_pipeline_params.py",
+    "test_p1_blender.py",
 }
 BASELINE_BPY = {
     "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",
     "test_foot_rigid.py", "test_hand_views.py", "test_repose.py", "test_snapshot.py",
     # 函数内 import bpy 后要开 REF blend：回归分片环境不装 bpy → SKIP(needs bpy)。
     "test_reference_green.py",
+    # 2026-12-21 CI #1244：模块顶层 import bpy，纯 Python 分片环境 SKIP(needs bpy)。
+    "test_hand_phase4_smoke.py",
 }
 
 

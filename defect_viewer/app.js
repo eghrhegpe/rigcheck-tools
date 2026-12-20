@@ -1,5 +1,5 @@
-import {finding as g1Label, result as g1Result} from "./js/evidence_semantics.mjs";
 /* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
+import {finding as g1Label, result as g1Result} from "./js/evidence_semantics.mjs";
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';

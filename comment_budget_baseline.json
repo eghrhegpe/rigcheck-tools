@@ -1,7 +1,7 @@
 {
- "total_chars": 26108,
+ "total_chars": 25998,
  "files": {
-  "app.js": 12102,
+  "app.js": 11884,
   "index.html": 583,
   "viewer.css": 1984,
   "js/anim.js": 150,
@@ -16,7 +16,7 @@
   "js/empty_stats.js": 38,
   "js/fetch_json.js": 221,
   "js/finding_glossary.js": 525,
-  "js/finding_highlight.js": 1018,
+  "js/finding_highlight.js": 1126,
   "js/g2_observations.js": 52,
   "js/home.js": 577,
   "js/jobs.js": 342,
@@ -74,6 +74,11 @@
    "date": "2026-12-21",
    "total": 26108,
    "reason": "2026-12-20 上游查看器 app.js / js/page_tabs.js 新增交互注释，按既有重基线入口同步预算（CI 修复轮）"
+  },
+  {
+   "date": "2026-12-21",
+   "total": 25998,
+   "reason": "2026-12-21 上游 finding_highlight.js 新交互说明与 app.js 注释头上移后按既有入口重基线（CI 修复轮）"
   }
  ]
 }

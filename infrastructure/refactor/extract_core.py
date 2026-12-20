@@ -27,7 +27,6 @@ import dataclasses
 import os
 import sys
 import symtable
-import uuid
 from pathlib import Path
 
 _SPECIAL_GLOBALS = frozenset({
@@ -445,15 +444,11 @@ def _plan_move(root: Path, source_arg: str, dest_arg: str, symbols: list[str]) -
 
 
 def _write_text_atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + f".tmp.{os.getpid()}.{uuid.uuid4().hex}")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
-    except Exception:
-        if tmp.exists():
-            tmp.unlink()
-        raise
+    root = Path(__file__).resolve().parents[2]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from proc_io import atomic_write_text
+    atomic_write_text(path, text)
 
 
 def _make_reexport_text(body_text: str, source_text: str, body_tree: ast.Module,
