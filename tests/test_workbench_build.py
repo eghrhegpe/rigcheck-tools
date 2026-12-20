@@ -31,6 +31,16 @@ class SnapshotContract(unittest.TestCase):
         raw=self.report();raw["checks"].append(raw["checks"][0])
         with self.assertRaisesRegex(ValueError,"duplicate"):
             row(PATH,raw,PIN)
+    def test_preserves_new_blocking_codes_without_claiming_face_mapping(self):
+        raw = self.report()
+        raw["checks"].append({"code":"DUP_SHELL", "level":"BLOCKED", "exec":"OK",
+                              "detail":"重复面 1 片", "action":"查原报告", "evidence":[{"face_a":8}]})
+        r = row(PATH, raw, PIN)
+        self.assertEqual(r["checks"]["DUP_SHELL"],
+                         {"code":"DUP_SHELL","level":"BLOCKED","exec":"OK",
+                          "detail":"重复面 1 片","action":"查原报告"})
+        self.assertEqual(r["checks"]["STRUCT_HAND_SPLIT"]["exec"], "UNVERIFIED")
+
     def test_missing_evidence_stays_missing(self):
         raw=self.report()
         raw["checks"][0].pop("evidence")
@@ -58,6 +68,8 @@ class SnapshotContract(unittest.TestCase):
             self.assertEqual(got["cases"][0]["key"], PATH)
             self.assertEqual({p.name for p in out.iterdir()},
                              {"index.html","app.mjs","semantics.mjs","style.css","theme.css","snapshot.json"})
+            canonical = TOOL_REPO_ROOT / "defect_viewer/js/evidence_semantics.mjs"
+            self.assertEqual((out / "semantics.mjs").read_bytes(), canonical.read_bytes())
             with self.assertRaisesRegex(ValueError, "must be empty"):
                 build(repo, "HEAD", out)
 

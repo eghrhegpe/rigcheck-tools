@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {result, execution, finding, strongest, primaryEvidence} from "./semantics.mjs";
+import {result, execution, finding, strongest, primaryEvidence} from "../defect_viewer/js/evidence_semantics.mjs";
 
 test("historical verdict does not come from evidence availability", () => {
   assert.deepEqual(result("BLOCKED"), {text:"已阻断",tone:"blocked"});
@@ -26,4 +26,17 @@ test("skipped/unknown cannot masquerade as measured blockers", () => {
 test("a report-level fallback is not an unrecorded finding", () => {
   assert.equal(primaryEvidence("report", null), null);
   assert.equal(primaryEvidence("WELD_STUCK", "OK").text, "已执行");
+});
+
+test("new measured blockers stay visible without pretending to be 3D evidence", () => {
+  const checks = {
+    STRUCT_HAND_SPLIT:{level:"BLOCKED",exec:"UNVERIFIED"},
+    DUP_SHELL:{level:"BLOCKED",exec:"OK"},
+    FUTURE_PENDING:{level:"BLOCKED",exec:"SKIPPED"},
+  };
+  assert.equal(strongest({checks}), "DUP_SHELL");
+  assert.equal(finding("DUP_SHELL").title, "重复壳阻断");
+  assert.equal(finding("FUTURE_GATE").title, "FUTURE_GATE");
+  delete checks.DUP_SHELL;
+  assert.equal(strongest({checks}), "report");
 });

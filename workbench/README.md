@@ -24,6 +24,10 @@ python -m http.server --bind 127.0.0.1 --directory /tmp/rigcheck-site 8765
 2. 若确认需要公开站点，在仓库 Settings → Pages → Source 选择 GitHub Actions。
 3. 在 master 上再次手动运行并勾 deploy；从实际部署回执打开 workbench/。普通 push 不发布，非 master 不部署。
 
-工作台构建只抽取本地 Viewer 的颜色、焦点和圆角变量（theme.css），不复用固定布局。总判词和证据执行状态是两列语义；预览不可用不改变判词。可用 node --test workbench/semantics.test.mjs 验证展示映射，Node 不是网页运行依赖。
+工作台构建抽取本地 Viewer 的颜色、焦点和圆角变量（theme.css），不复用固定布局。
+三个页面共用 `defect_viewer/js/evidence_semantics.mjs`；Viewer 原有同源与面序校验不变。
+工作台保留正式阻断分项的原码、说明和执行状态，未执行的结构阻断不当作实测缺陷。
+不认识的分项仍可读原报告，但不会因此开放 3D 高亮；Playground 的本地试算也不产生 G1 判词。
+预览不可用不改变判词。可用 node --test workbench/semantics.test.mjs 验证展示映射，Node 不是网页运行依赖。
 
 构建输出目录必须为空，避免把上次留下的文件一起打包；需要重建时选一个新目录。

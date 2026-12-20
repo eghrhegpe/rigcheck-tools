@@ -1,3 +1,4 @@
+import {finding as g1Label, result as g1Result} from "./js/evidence_semantics.mjs";
 /* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
@@ -344,7 +345,7 @@ async function loadG1EvidenceCard(obj, dir, expectedSha, modelD, isCurrent) {
     const depth = Number.isFinite(first.pen_mm) ? first.pen_mm
       : (Number.isFinite(first.depth_mm) ? first.depth_mm : null);
     slot.hidden = false;
-    slot.innerHTML = `<span>G1 自相交 · ${esc(r.level || '记录')}</span> `
+    slot.innerHTML = `<span>G1 ${esc(g1Label("SELF_INTERSECT").label)} · 报告分项：${esc(g1Result(r.level).text)}</span> `
       + `<button type="button" class="sum-link" data-testid="vw-g1-evidence" `
       + `title="按 G1 evidence 的真实面号定位；同源 SHA 与面数已对拍">定位 ${g.finding.where.faces.length} 个涉及面</button>`
       + `<span> · 证据 ${ev.length} 条${depth == null ? '' : ` · 最深 ${esc(depth)} mm`}</span>`;

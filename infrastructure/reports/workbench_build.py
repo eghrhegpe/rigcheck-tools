@@ -14,6 +14,7 @@ WORKBENCH = TOOL_REPO_ROOT / "workbench"
 
 REPORT = re.compile(r"(.+?)-(v\d+(?:-.*)?)_g1gate\.json")
 VERDICTS = {"BLOCKED", "PASS", "PASS_WITH_LIMITS", "UNVERIFIED"}
+SNAPSHOT_CHECKS = {"SELF_INTERSECT", "WELD_STUCK", "UV_ABSENT"}
 PIN = re.compile(r"[a-f0-9]{16,64}")
 
 def git(repo, *args):
@@ -35,10 +36,15 @@ def row(path, raw, revision):
     checks = raw.get("checks", [])
     for item in checks:
         code = item.get("code")
-        if code in {"SELF_INTERSECT", "WELD_STUCK", "UV_ABSENT"}:
+        if isinstance(code, str) and (code in SNAPSHOT_CHECKS or item.get("level") == "BLOCKED"):
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", code):
+                raise ValueError(f"invalid check code: {code} in {path}")
             if code in selected:
                 raise ValueError(f"duplicate check: {code} in {path}")
-            selected[code] = {k:item[k] for k in ("code","level","detail","action","exec","evidence") if k in item}
+            fields = ("code", "level", "detail", "action", "exec")
+            if code == "SELF_INTERSECT":
+                fields += ("evidence",)
+            selected[code] = {k: item[k] for k in fields if k in item}
     return {"asset":path.parts[1], "name":name, "version":version, "key":str(path),
             "source":f"https://github.com/eghrhegpe/rigcheck-data/blob/{revision}/{quote(str(path),safe='/')}",
             "model":model.name,"source_tag":sha, "rev":raw.get("g1gate_rev"),
@@ -83,10 +89,11 @@ def build(reports, revision, output, preview=None):
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError("Workbench output directory must be empty")
-    for p in ("index.html","app.mjs","semantics.mjs","style.css"):
+    for p in ("index.html","app.mjs","style.css"):
         shutil.copyfile(WORKBENCH / p,output/p)
-    viewer = TOOL_REPO_ROOT / "defect_viewer" / "viewer.css"
-    atomic_write_text(output/"theme.css", theme_css(viewer.read_text(encoding="utf-8")))
+    viewer = TOOL_REPO_ROOT / "defect_viewer"
+    shutil.copyfile(viewer / "js" / "evidence_semantics.mjs", output / "semantics.mjs")
+    atomic_write_text(output/"theme.css", theme_css((viewer / "viewer.css").read_text(encoding="utf-8")))
     if preview:
         images={Path(x["asset"]).name:x for x in json.loads(preview.read_text()) if x.get("image")}
         for r in cases:

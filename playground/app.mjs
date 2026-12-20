@@ -1,3 +1,4 @@
+import {trialStatus} from "./semantics.mjs";
 import {imageSize} from './inspectMaterial.mjs';
 import {joinCategory,joinTrial,compareJoinCandidates,rigidRotationDeg,JOIN_STRATEGIES,adaptiveJoin,joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
@@ -587,10 +588,9 @@ function seamTools(session, selectIsland, paint, project) {
       pending=result?.accepted && obj ? result : null;
       apply.hidden=!pending;
       apply.disabled=!pending;
-      if (!result) {trialText.textContent=prefix+['Trial unchecked','试算未计算'][lang];return;}
+      const base=trialStatus(result,lang);
+      if (!result) {trialText.textContent=prefix+base;return;}
       const m=result.metrics;
-      const base=result.accepted ? ['Trial accepted','试算通过'][lang] :
-        ['Trial rejected','试算拒绝'][lang]+' ('+result.reasons.join(', ')+')';
       trialText.textContent=prefix+base+(result.accepted && m ? [
         ' · snap overlap '+pct(m.ratio)+' · self '+m.selfArea.toPrecision(3)+
         ' · other islands '+m.thirdArea.toPrecision(3)+

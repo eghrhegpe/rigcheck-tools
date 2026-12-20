@@ -1,4 +1,4 @@
-import {result, execution, strongest, primaryEvidence, finding as labelFinding} from "./semantics.mjs";
+import {result, execution, strongest, primaryEvidence, hasFinding, finding as labelFinding} from "./semantics.mjs";
 const el=(id)=>document.getElementById(id);
 const txt=(id,value)=>{el(id).textContent=value};
 const modes=["summary","compare","uv","evidence"];
@@ -32,12 +32,13 @@ function panel(r,mode,finding){
   if(r.verdict==="BLOCKED")add(body,"p","先处理当前 G1 阻断；不从本页启动或写回 UV 实验。");
   link(body,"回到本版本的证据",href(r,"evidence",priority(r)));
  }else if(mode==="evidence"){
-  desc(finding==="SELF_INTERSECT"?"穿模证据":finding==="WELD_STUCK"?"焊接证据":"原始报告");
+  desc(finding==="report"?"原始报告":labelFinding(finding).label+" · 报告分项");
   const c=r.checks[finding]; const nav=add(body,"div","","split");
-  for(const [code,title] of [["SELF_INTERSECT","穿模"],["WELD_STUCK","焊接"]])if(r.checks[code])link(nav,title,href(r,"evidence",code));
+  for(const code of Object.keys(r.checks))if(hasFinding(r,code))link(nav,labelFinding(code).label,href(r,"evidence",code));
   if(c){const badges=add(body,"div","","badges");badge(add(badges,"span","","status"),"报告分项",result(c.level));badge(add(badges,"span","","status"),"证据",execution(c.exec));
    add(body,"p",c.detail??"未记录详细读数");if(c.action)add(body,"p",c.action);
-   if(Array.isArray(c.evidence)&&c.evidence.length){const ul=add(body,"ul","","list");for(const e of c.evidence.slice(0,5)){
+   if(c.level==="BLOCKED"&&c.exec!=="OK")add(body,"p","未取得可用的实测结论；原报告阻断仍有效。","muted");
+   if(finding==="SELF_INTERSECT"&&c.exec==="OK"&&Array.isArray(c.evidence)&&c.evidence.length){const ul=add(body,"ul","","list");for(const e of c.evidence.slice(0,5)){
     add(ul,"li","面 "+e.face_a+" / "+e.face_b+" · "+e.depth_mm+" mm"+(Array.isArray(e.position)?" · "+e.position.join(", "):""));
    }add(body,"p","仅展示报告保留的证据样本，不代表全部发现。","muted");}
   }
@@ -75,7 +76,7 @@ function renderPreview(r){
 function render(){
  const q=route(),key=q.get("case"),mode=q.get("view")||"summary",finding=q.get("finding");
  const r=key?data.cases.find(x=>x.key===key):!location.hash?data.cases[0]:undefined;
- const valid=r&&modes.includes(mode)&&(mode==="evidence"?finding==="report"||["SELF_INTERSECT","WELD_STUCK"].includes(finding)&&r.checks[finding]:!finding);
+ const valid=r&&modes.includes(mode)&&(mode==="evidence"?finding==="report"||hasFinding(r,finding):!finding);
  if(!valid){fail("没有找到这个版本或证据。请重新选择资产与版本；不会自动替换成其他报告。");return;}
  el("error").hidden=true;el("case").hidden=false;
  opts(el("group"),Array.from(groups,([k,v])=>[k,v[0].name]),group(r));
