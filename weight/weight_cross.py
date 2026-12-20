@@ -48,7 +48,7 @@ from core.finger_weight_rules import (  # noqa: F401  纯判据下沉 core，本
 
 
 def _co(m):
-    from pose import pose_sweep as ps
+    from core import pose_prims as ps
     return ps._co(m).astype(float)
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 def skin_meshes(arm):
     import bpy
-    from pose import pose_sweep as ps
+    from core import pose_prims as ps
     return [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
             and ps.klass(m.name) == "skin"]
 

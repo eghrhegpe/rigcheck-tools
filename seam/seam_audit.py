@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from pose import pose_sweep as ps    # noqa: E402
+from core import pose_prims as ps    # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",

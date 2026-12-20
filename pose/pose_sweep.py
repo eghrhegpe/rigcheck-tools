@@ -26,8 +26,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 import riglib
-from pose_prims import (  # noqa: F401  re-export：姿态原语下沉（2026-12-12，断 4 元环）
+from core.pose_prims import (  # noqa: F401  re-export：姿态原语唯一实现在 core.pose_prims
     BASE, _co, _flush, _clear, _pose2, _pose2_xyz, _edges, tpose_base, set_tpose,
+    klass, set_role_classes as _set_role_classes,
 )
 from core import partclass as _pc, sweep as _cs, cli as _cli   # 分类/判词/区间（批23）
 from core import metrics as mm                                   # 边长/尖刺/p999 内核（批23 搬进 core.metrics）
@@ -53,7 +54,7 @@ except ModuleNotFoundError:            # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
-import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
+from core import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 from tools.rig import rig_profile as rp                          # noqa: E402
 
 # 2026-12-11 修复：批23 把 mm/MIN_EDGE 搬进 core.metrics、SWEEP_REV 在重构里丢了，
@@ -74,30 +75,13 @@ def parse_range(s, default):
     return _cli.parse_range(s, default)
 
 
-_ROLE_CLASS = {}
-
-
-def klass(name):
-    """件 → 形变桶（唯一实现：core.partclass.classify，批23）。
-
-    旧表与判据的来龙去脉见 `core/partclass.py` 的模块注释（裸名 head 必须算皮肤、
-    控点单独成 control 两条都写在那边，这里不再复制一份理由）。
-    """
-    if _ROLE_CLASS:
-        c = _ROLE_CLASS.get(name)
-        if c:
-            return c
-    return _pc.classify(name)
-
-
 def enable_role_classification(meshes, arm, *, tag="SWEEP"):
     """按几何 role 重分类（开关 `--roles`），并打印与按名口径的差异清单。"""
     from tools.part import part_features as pf
 
     bones = [b.name for b in arm.data.bones if b.use_deform]
     cls, diff, roles = pf.role_classes(meshes, bones)
-    _ROLE_CLASS.clear()
-    _ROLE_CLASS.update(cls)
+    _set_role_classes(cls)
     print("%s ROLECLASS 按几何 role 分类 %d 件，差异 %d 件"
           % (tag, len(cls), len(diff)))
     for d in diff:

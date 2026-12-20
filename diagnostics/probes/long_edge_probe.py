@@ -20,7 +20,7 @@ if str(HERE) not in sys.path:
 from proc_io import write_json  # noqa: E402
 from riglib import pick_arm_by_meshes  # noqa: E402
 
-from pose import pose_sweep as ps    # noqa: E402
+from core import pose_prims as ps    # noqa: E402
 
 LONG_MM = 25.0
 

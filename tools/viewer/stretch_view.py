@@ -24,7 +24,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import measure_metrics as mm
-from pose import pose_sweep as ps
+from core import pose_prims as ps
 from tools.viewer import render_common
 from core.view_cam import aim_at  # noqa: E402
 from core import pose_util

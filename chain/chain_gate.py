@@ -51,7 +51,7 @@ if str(HERE) not in sys.path:
 from riglib import pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-from pose import pose_sweep as ps    # noqa: E402
+from core import pose_prims as ps    # noqa: E402
 from proc_io import write_json  # noqa: E402
 from chain import chain_common as CC  # noqa: E402
 

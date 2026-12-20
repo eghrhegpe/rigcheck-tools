@@ -676,7 +676,7 @@ def pose_by_world(arm, bone, rot):
     是运行环境准备（清 pose、静音 Rigify 的 COPY_TRANSFORMS），不是判据，故随函数一起收。
     依赖延迟导入（原语在 pose_prims，2026-12-12 下沉）。
     """
-    from pose import pose_prims as ps
+    from core import pose_prims as ps
     from core import pose_util
 
     pb = arm.pose.bones.get(bone)
@@ -694,7 +694,7 @@ def pose_by_world(arm, bone, rot):
 def measure_current(meshes, rest, edges, base, min_edge):
     """当前姿态相对 rest 的边长应变统计（measure_poses 与 spine_split_probe 共用）。"""
     import measure_metrics as mm
-    from pose import pose_prims as ps
+    from core import pose_prims as ps
     cur = {m.name: ps._co(m) for m in meshes}
     l0s, l1s, disp = [], [], 0.0
     for n, e in edges.items():
@@ -727,7 +727,7 @@ def measure_poses(arm, meshes, poses):
     骨不存在或摆不动时给 {"missing": True}。
     """
     import measure_metrics as mm
-    from pose import pose_prims as ps
+    from core import pose_prims as ps
     from mathutils import Matrix
 
     rest = {m.name: ps._co(m) for m in meshes}
@@ -1049,5 +1049,5 @@ def render_and_save(scene, path):
 
 def flush_view(n=3):
     """刷 n 次依赖图（实现下沉 pose_prims，此处保留名字给老调用方）。"""
-    from pose.pose_prims import flush_view as _fv
+    from core.pose_prims import flush_view as _fv
     return _fv(n)

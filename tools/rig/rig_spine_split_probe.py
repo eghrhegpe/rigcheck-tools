@@ -25,7 +25,7 @@ from proc_io import write_json  # noqa: E402
 from riglib import measure_current, pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-from pose import pose_sweep as ps    # noqa: E402
+from core import pose_prims as ps    # noqa: E402
 
 CHAIN = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
          "DEF-spine.005", "DEF-spine.006"]

@@ -60,7 +60,6 @@ def main(argv=None):
     o = parse_kv_argv(argv)
     from core import finger_weight_rules as wc
     from core import mesh_guard as mg
-    from pose import pose_sweep as ps
 
     side = str(o.get("side", "R"))
     part = str(o.get("part", ""))

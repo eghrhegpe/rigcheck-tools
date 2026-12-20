@@ -58,7 +58,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    from pose import pose_sweep as ps
+    from core import pose_prims as ps
     import hand_views as hv
     from core import mesh_guard as mg
     from hand import hand_finger_count as fc

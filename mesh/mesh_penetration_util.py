@@ -21,7 +21,7 @@ try:
 except ModuleNotFoundError:  # pure verdict tests, not the Blender evaluator
     Vector = kdtree = bvhtree = None
 
-from pose import pose_sweep as ps
+from core import pose_prims as ps
 
 SKIN_PREFIX_HAIR = ps.HAIR
 

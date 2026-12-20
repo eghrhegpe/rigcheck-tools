@@ -70,7 +70,7 @@ def _collect(bones, degs):
     import numpy as np
     if str(Path(__file__).resolve().parent) not in sys.path:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from pose import pose_sweep as ps
+    from core import pose_prims as ps
 
     arm = None
     for ob in bpy.data.objects:

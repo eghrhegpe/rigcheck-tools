@@ -22,7 +22,7 @@ if str(HERE) not in sys.path:
 from proc_io import write_json  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-from pose import pose_sweep as ps    # noqa: E402
+from core import pose_prims as ps    # noqa: E402
 
 MIN_EDGES_MM = (0.0, 0.5, 1.0, 2.0, 3.0, 4.0)
 

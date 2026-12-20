@@ -63,7 +63,7 @@ def main(argv=None):
 
     import hand_views as hv
     from hand import hand_finger_count as fc
-    from pose import pose_sweep as ps
+    from core import pose_prims as ps
 
     SIDE = str(_opt("side", "R")).upper()[:1]
     BONE = "DEF-hand." + SIDE

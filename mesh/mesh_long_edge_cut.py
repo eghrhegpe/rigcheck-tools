@@ -25,7 +25,6 @@ from core.xform import world_rot  # noqa: E402
 from pose.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-from pose import pose_sweep as ps    # noqa: E402
 from core import pose_util    # noqa: E402
 
 

@@ -242,7 +242,7 @@ def measure_asset(path, spec, expected=None):
     import bpy
     from core import pose
     from core.eval import rest_world_array, vert_map
-    from pose.pose_prims import _clear
+    from core.pose_prims import _clear
     import pose_util
     from tools.geometry.self_intersect import DEFAULT_EPS_REL
 
