@@ -469,8 +469,6 @@ export function rampPosition(value, reference, octaves=2) {
   return Math.min(1, Math.max(0, 0.5 + Math.log2(value/reference)/(2*octaves)));
 }
 
-// Whole-island shading: every member face takes its island's median,
-// faces outside the selection keep the per-face value.
 export function islandScaleOverlay(scale, model, mode, charts) {
   if (!scale || !charts?.length) return scale;
   const byFace = new Map();
@@ -480,7 +478,7 @@ export function islandScaleOverlay(scale, model, mode, charts) {
     if (!value) continue;
     for (const face of chart) byFace.set(face.id, value);
   }
-  if (!byFace.size) return scale;
+  if (!byFace.size) return null;
   const perFace = scale.value;
   scale.value = id => byFace.get(id) ?? perFace(id);
   return scale;

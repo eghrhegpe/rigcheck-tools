@@ -197,6 +197,15 @@ test('continuous UV scales preserve face IDs, physical density and missing data'
   assert.equal(overlay.value(1), island.stretch);
   assert.equal(overlay.value(3), island.stretch);
   assert.equal(overlay.value(0), a.scales.stretch[0]);
+  const bare = createUvAnalyzer();
+  const bareFaces = [0,1].map(id => ({id, verts:[0,1,2]}));
+  for (const face of bareFaces)
+    bare.add(0,0,1,0,0,1,0,0,0,1,0,0,0,1,0,0,face);
+  bare.finish();
+  assert.equal(islandScaleOverlay(
+    {reference:1, value:id => 0},
+    {uvScales: bare.scales}, 'density',
+    [bare.scales.islandOf.get(bareFaces[0])]), null);
   assert.equal(faceScale(model,'density').reference,1024);
   model.uvs = 3;
   assert.equal(faceScale(model,'density').reference,0);

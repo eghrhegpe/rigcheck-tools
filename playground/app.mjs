@@ -271,6 +271,10 @@ function uvNavigator(detail, samples, model, code) {
         ' · UV '+stat.uvArea.toPrecision(3)+' · '+['stretch ','拉伸 '][lang]+stretch+
         ' · '+['density ','密度 '][lang]+density;
     }).join('  /  ');
+    const mode = $('shading')?.value;
+    if (session.wholeIsland && mode &&
+        stats.some(stat => mode==='stretch' ? stat.stretch : stat.density))
+      islandInfo.textContent += [' · shaded by island medians',' · 按岛级中位着色'][lang];
   }
   function present(triangles) {
     pair = triangles;
