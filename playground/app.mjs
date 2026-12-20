@@ -13,8 +13,8 @@ const words = {
   vertices:['Vertices','顶点'],tri:['Triangles','三角面'],bones:['Joints','骨骼'],parts:['Primitives','图元'],
   issues:['Findings','检查发现'],none:['No issues in checked items','已检查项未见异常'],
   skipped:['No weight data. Weight checks skipped.','没有权重数据，已跳过权重检查。'],
-  subset:['Partial check • Geometry budgets, skin weights and VRM humanoid mapping only. UVs, poses and animation are not tested.','局部检查 · 仅覆盖面骨预算、蒙皮权重与 VRM 人形骨骼映射，未检测 UV、姿态与动画。'],
-  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry and skin weights), VRM files (GLB container plus humanoid mapping check; materials, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry only, faces triangulated; vt/vn counted only). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何与蒙皮权重）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估材质、表情与弹簧物理）与 OBJ 多边形网格（仅几何，面自动三角化，vt/vn 仅计数）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
+  subset:['Partial check • Geometry budgets, topology, UV structure, skin weights and VRM humanoid mapping. Deformation, poses and animation playback are not tested.','局部检查 · 覆盖几何预算、拓扑、UV 结构、蒙皮权重与 VRM 人形骨骼映射，未检测形变、姿态与动画播放。'],
+  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry, topology, UV structure, skin weights and animation key counts), VRM files (GLB container plus humanoid mapping check; materials, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry, triangulated faces, topology and vt UV structure; vn counted only). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何、拓扑、UV 结构、蒙皮权重与动画关键帧计数）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估材质、表情与弹簧物理）与 OBJ 多边形网格（几何、三角化面、拓扑与 vt UV 结构，法线仅计数）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
   drag:['Drag to orbit · Scroll to zoom','拖动旋转 · 滚轮缩放'],focus:['Focus on vertices','聚焦顶点'],
   pins:['highlighted','个已标记'],home:['Reset view','重置视角'],plus:['Zoom in','放大'],minus:['Zoom out','缩小'],
   model:['3D mesh. Use arrow keys to orbit.','三维网格，方向键旋转。'],
@@ -26,8 +26,12 @@ const words = {
   plain:['Non-indexed triangles counted from positions.','无索引三角形按顶点数计算。'],
   graphics:['3D preview unavailable. Check WebGL 2 support. Reports still work.','三维预览不可用，请检查 WebGL 2 支持。仍可查看报告。'],
   demoError:['Cannot load demo. Restart the preview server.','无法载入示例，请重启预览服务。'],
-  objMeta:['OBJ geometry only: texture coordinates and normals are counted, not rendered.','OBJ 仅检查几何：UV 坐标与法线只计数，不渲染。'],
+  objMeta:['OBJ geometry and vt UV structure are checked; normals are counted only. Textures are not rendered.','OBJ 检查几何与 vt UV 结构，法线仅计数，不渲染贴图。'],
   vrmMeta:['VRM {version} · humanoid {mapped} mapped · required missing {missing} · invalid nodes {invalid} · expressions {expressions} · spring chains {springs}','VRM {version} · 人形骨骼 {mapped} 已映射 · 必填缺失 {missing} · 无效节点 {invalid} · 表情 {expressions} · 弹簧链 {springs}'],
+  topoMeta:['Topology: {boundary} boundary edges · {nonmanifold} non-manifold edges · {degenerate} degenerate faces','拓扑：边界边 {boundary} · 非流形边 {nonmanifold} · 退化面 {degenerate}'],
+  uvMeta:['UV: {triangles}/{total} tris · {islands} islands · coverage {coverage}% · degenerate {degenerate} · overlap {overlap}%','UV：{triangles}/{total} 三角面 · {islands} 个岛 · 覆盖 {coverage}% · 退化 {degenerate} · 重叠 {overlap}%'],
+  uvMetaNoOverlap:['UV: {triangles}/{total} tris · {islands} islands · coverage {coverage}% · degenerate {degenerate} · overlap skipped','UV：{triangles}/{total} 三角面 · {islands} 个岛 · 覆盖 {coverage}% · 退化 {degenerate} · 重叠已跳过'],
+  animMeta:['Animations: {count} · {channels} channels · {maxKeys} max keys','动画：{count} 段 · {channels} 通道 · 最长 {maxKeys} 帧'],
 };
 const descriptions = {
   UNWEIGHTED_VERTS:['Unweighted vertices','无权重顶点','These vertices have no bone influence. Assign them to deform bones before normalizing.','这些顶点没有骨骼影响。先分配到变形骨骼，再归一化。'],
@@ -43,6 +47,17 @@ const descriptions = {
   VRM_EXT_MISSING:['Missing VRM extension','缺少 VRM 扩展','A .vrm file needs the VRM or VRMC_vrm extension. Export it from a VRM exporter.','.vrm 文件需要 VRM 或 VRMC_vrm 扩展，请用 VRM 导出器重新导出。'],
   VRM_HUMANOID_MISSING:['Missing humanoid bones','缺少人形必需骨','VRM requires 15 humanoid bones. Map the missing bones before delivery.','VRM 要求 15 根必需人形骨，交付前补全映射。'],
   VRM_HUMANOID_OOR:['Invalid humanoid bone node','人形骨骼节点无效','A humanoid bone points to a missing or out-of-range node. Fix the mapping.','有人形骨骼指向不存在或越界的节点，请修正映射。'],
+  JOINTS_1:['Second weight set','存在第二组权重','JOINTS_1/WEIGHTS_1 gives a vertex more than 4 influences. Many importers keep only the first set.','JOINTS_1/WEIGHTS_1 让单顶点超过 4 根骨影响，很多导入器只保留第一组。'],
+  MAX_INFLUENCES:['Too many influences','单顶点骨影响过多','Some vertices are influenced by more than 4 bones. Engines may drop the extra groups.','部分顶点受超过 4 根骨影响，引擎可能截断多余的权重组。'],
+  MULTI_SKIN_ANATOMY:['Multiple skins','多套蒙皮','This model uses multiple skins. Per-skin checks may be incomplete.','模型使用了多套蒙皮，逐骨架检查可能不完整。'],
+  JOINT_PALETTE:['Joint palette over 256','骨骼调色板超 256','The skins declare more than 256 joints. Some engines split or reject the mesh.','蒙皮声明的关节超过 256 个，部分引擎会拆分或拒绝导入。'],
+  ANIM_CONSTANT:['Constant animation','常量动画','An animation has at most 2 keyframes on every channel, so playback will not move.','某段动画所有通道最多只有 2 帧关键帧，播放时不会动。'],
+  DEGENERATE_FACES:['Degenerate faces','退化面','Faces have repeated vertices or zero area. Clean them before delivery.','存在重复顶点或面积为零的面，交付前清理或合并。'],
+  NONMANIFOLD_EDGES:['Non-manifold edges','非流形边','Edges shared by more than two faces can break solid operations and some engines.','被三个以上面共用的边会破坏实体操作，部分引擎也可能报错。'],
+  UV_ABSENT:['No UV coordinates','没有 UV 坐标','The model has no texture coordinates. Texturing and baking require UVs.','模型没有纹理坐标，贴图与烘焙前需要先展 UV。'],
+  UV_DEGENERATE:['Degenerate UV faces','UV 塌陷面','More than 0.1% of UV faces have near-zero area and receive no texels.','超过 0.1% 的 UV 面面积接近零，在贴图上拿不到纹素。'],
+  UV_OVERLAP:['Overlapping UV faces','UV 重叠','UV faces from the same material overlap significantly. Fix the layout before baking.','同一材质下有较多 UV 面重叠，烘焙前需修正布局。'],
+  VERT_BUDGET:['Vertex budget','顶点预算','More than 200,000 vertices. Review the realtime vertex budget.','顶点数超过 200,000，核实实时预算。'],
 };
 let lang = 1, view, rules, current, selected = 0, bent = true, sequence = 0;
 const t = k => words[k][lang];
@@ -111,6 +126,7 @@ function draw() {
   detail.replaceChildren();
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
+    if (f.where?.anims) detail.append(node('p',f.where.anims.join(', ')));
     if (f.where?.bones) detail.append(node('p',f.where.bones.join(', ')));
     if (ids.length && mapped) {
       const focus = node('button',t('focus')+' ↗');
@@ -137,6 +153,24 @@ function draw() {
     detail.append(node('p', fill(t('vrmMeta'), {version:v.version, mapped:num(v.humanoid.mapped),
       missing:v.humanoid.missing.length, invalid:v.humanoid.invalid.length,
       expressions:num(v.expressions), springs:num(v.springs)})));
+  }
+  if (model.topology) {
+    const tp = model.topology;
+    detail.append(node('p', fill(t('topoMeta'), {boundary:num(tp.boundaryEdges),
+      nonmanifold:num(tp.nonmanifoldEdges), degenerate:num(tp.degenerate)})));
+  }
+  if (model.uv?.triangles) {
+    const u = model.uv;
+    let line = fill(t(u.overlap ? 'uvMeta' : 'uvMetaNoOverlap'), {
+      triangles:num(u.triangles), total:num(model.tri), islands:num(u.islands),
+      coverage:(100*u.coverage).toFixed(1), degenerate:num(u.degenerate),
+      overlap:u.overlap ? (100*u.overlap.areaFrac).toFixed(2) : '—'});
+    if (u.overlap?.verdict === 'DUST') line += lang ? '（尘埃级）' : ' (dust)';
+    detail.append(node('p', line));
+  }
+  if (model.animations) {
+    const a = model.animations;
+    detail.append(node('p', fill(t('animMeta'), {count:num(a.count), channels:num(a.channels), maxKeys:num(a.maxKeys)})));
   }
   detail.hidden = !detail.children.length;
   $('scope').textContent = t('subset');

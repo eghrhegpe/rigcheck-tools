@@ -58,6 +58,7 @@ h3{font-size:15px}
 .ok{color:var(--accent)}
 .warn{color:var(--amber)}
 .fail{color:var(--red)}
+.info{color:var(--muted)}
 #items{display:grid;gap:6px}
 #items button{justify-content:start;text-align:left;gap:10px;padding:10px 12px;font-size:13px;min-width:0}
 #items button[aria-pressed=true]{border-color:var(--accent);color:var(--tx)}

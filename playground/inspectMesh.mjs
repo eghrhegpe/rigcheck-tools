@@ -1,0 +1,267 @@
+// 纯计算：拓扑统计与 UV 结构分析，供 GLB/VRM 与 OBJ 共用。
+// UV 重叠口径移植自 uv/uv_overlap.py：同材质、AABB sweep-line、SAT 预筛、
+// 半平面裁剪真实面积、尘埃阈 1e-6；岛键与世界位置+UV 量化到 1e-5（同 glb_uv_peek）。
+
+export const TRI_AREA_MIN = 1e-12;
+export const UV_DEGENERATE_AREA = 1e-12;
+export const UV_DUST = 1e-6;
+export const UV_DEGENERATE_WARN = 0.001;
+export const MAX_UV_OVERLAP = 60000;
+export const VERT_WARN = 200000;
+export const INFLUENCE_WARN = 4;
+export const JOINT_PALETTE_WARN = 256;
+const EDGE_TOL = 1e-9;
+const SAT_TOL = 1e-7;
+const WELD = 1e4;              // 0.1mm 网格量化，对齐 core/mesh_io.py WELD_TOL_DIGITS=4
+const EDGE_BASE = 16777216;    // 焊接顶点序号 < 2^24，边键 lo*BASE+hi 在安全整数内
+
+export function topologyStats(parts) {
+  let triangles = 0, degenerate = 0, boundaryEdges = 0, nonmanifoldEdges = 0;
+  const degenerateVerts = [], nonmanifoldVerts = [];
+  const weldMap = new Map(), repOrig = [];
+  const edges = new Map();
+  const addVert = (list, id) => {
+    if (list.length < 64 && !list.includes(id)) list.push(id);
+  };
+  for (const part of parts) {
+    const {position, indices, base = 0, matrix} = part;
+    const n = position.length / 3;
+    const remap = new Int32Array(n);
+    const m0 = matrix ? matrix[0] : 1, m1 = matrix ? matrix[1] : 0, m2 = matrix ? matrix[2] : 0;
+    const m4 = matrix ? matrix[4] : 0, m5 = matrix ? matrix[5] : 1, m6 = matrix ? matrix[6] : 0;
+    const m8 = matrix ? matrix[8] : 0, m9 = matrix ? matrix[9] : 0, m10 = matrix ? matrix[10] : 1;
+    const m12 = matrix ? matrix[12] : 0, m13 = matrix ? matrix[13] : 0, m14 = matrix ? matrix[14] : 0;
+    for (let i = 0; i < n; i++) {
+      const x = position[i * 3], y = position[i * 3 + 1], z = position[i * 3 + 2];
+      const wx = m0 * x + m4 * y + m8 * z + m12;
+      const wy = m1 * x + m5 * y + m9 * z + m13;
+      const wz = m2 * x + m6 * y + m10 * z + m14;
+      const key = Math.round(wx * WELD) + ',' + Math.round(wy * WELD) + ',' + Math.round(wz * WELD);
+      let rep = weldMap.get(key);
+      if (rep === undefined) {
+        rep = repOrig.length;
+        weldMap.set(key, rep);
+        repOrig.push(base + i);
+      }
+      remap[i] = rep;
+    }
+    const count = indices ? indices.length / 3 : Math.floor(n / 3);
+    for (let t = 0; t < count; t++) {
+      const a = indices ? indices[t * 3] : t * 3;
+      const b = indices ? indices[t * 3 + 1] : t * 3 + 1;
+      const c = indices ? indices[t * 3 + 2] : t * 3 + 2;
+      triangles++;
+      const wa = remap[a], wb = remap[b], wc = remap[c];
+      if (wa === wb || wb === wc || wa === wc) {
+        degenerate++;
+        addVert(degenerateVerts, base + a);
+        addVert(degenerateVerts, base + b);
+        addVert(degenerateVerts, base + c);
+        continue;
+      }
+      const ax = position[a * 3], ay = position[a * 3 + 1], az = position[a * 3 + 2];
+      const e1x = position[b * 3] - ax, e1y = position[b * 3 + 1] - ay, e1z = position[b * 3 + 2] - az;
+      const e2x = position[c * 3] - ax, e2y = position[c * 3 + 1] - ay, e2z = position[c * 3 + 2] - az;
+      const nx = e1y * e2z - e1z * e2y;
+      const ny = e1z * e2x - e1x * e2z;
+      const nz = e1x * e2y - e1y * e2x;
+      if (!(Math.sqrt(nx * nx + ny * ny + nz * nz) / 2 > TRI_AREA_MIN)) {
+        degenerate++;
+        addVert(degenerateVerts, base + a);
+        addVert(degenerateVerts, base + b);
+        addVert(degenerateVerts, base + c);
+      }
+      for (const [u, v] of [[wa, wb], [wb, wc], [wc, wa]]) {
+        const lo = u < v ? u : v, hi = u < v ? v : u;
+        const key = lo * EDGE_BASE + hi;
+        edges.set(key, (edges.get(key) || 0) + 1);
+      }
+    }
+  }
+  for (const [key, hits] of edges) {
+    if (hits === 1) boundaryEdges++;
+    else if (hits > 2) {
+      nonmanifoldEdges++;
+      const lo = Math.floor(key / EDGE_BASE), hi = key - lo * EDGE_BASE;
+      addVert(nonmanifoldVerts, repOrig[lo]);
+      addVert(nonmanifoldVerts, repOrig[hi]);
+    }
+  }
+  return {triangles, degenerate, boundaryEdges, nonmanifoldEdges, degenerateVerts, nonmanifoldVerts};
+}
+
+const q5 = x => Math.round((Number(x) || 0) * 1e5);
+
+export function overlapArea(t1, t2) {
+  // 分离轴 = 两三角形的 6 条边法线；固定 s1←t1、s2←t2。
+  for (const t of [t1, t2]) {
+    for (let e = 0; e < 3; e++) {
+      const j = e, i = (e + 1) % 3;
+      const ex = t[i * 2] - t[j * 2], ey = t[i * 2 + 1] - t[j * 2 + 1];
+      let nx = ey, ny = -ex;
+      if (nx === 0 && ny === 0) continue;
+      const ln = Math.hypot(nx, ny);
+      nx /= ln; ny /= ln;
+      const px = t[j * 2], py = t[j * 2 + 1];
+      let lo1 = Infinity, hi1 = -Infinity, lo2 = Infinity, hi2 = -Infinity;
+      for (let k = 0; k < 3; k++) {
+        const s1 = nx * (t1[k * 2] - px) + ny * (t1[k * 2 + 1] - py);
+        const s2 = nx * (t2[k * 2] - px) + ny * (t2[k * 2 + 1] - py);
+        if (s1 < lo1) lo1 = s1;
+        if (s1 > hi1) hi1 = s1;
+        if (s2 < lo2) lo2 = s2;
+        if (s2 > hi2) hi2 = s2;
+      }
+      if (lo1 >= hi2 - SAT_TOL || lo2 >= hi1 - SAT_TOL) return false;
+    }
+  }
+  return true;
+}
+
+function lineHit(p, q, a, b) {
+  const qx = q[0] - p[0], qy = q[1] - p[1];
+  const bx = b[0] - a[0], by = b[1] - a[1];
+  const den = qx * by - qy * bx;
+  if (den === 0) return b;
+  const t = ((a[0] - p[0]) * by - (a[1] - p[1]) * bx) / den;
+  return [p[0] + t * qx, p[1] + t * qy];
+}
+
+export function clipArea(t1, t2) {
+  const ox = t2[0], oy = t2[1];
+  let poly = [[t1[0] - ox, t1[1] - oy], [t1[2] - ox, t1[3] - oy], [t1[4] - ox, t1[5] - oy]];
+  const a2 = [[0, 0], [t2[2] - ox, t2[3] - oy], [t2[4] - ox, t2[5] - oy]];
+  for (let e = 0; e < 3; e++) {
+    const p = a2[e], q = a2[(e + 1) % 3], r = a2[(e + 2) % 3];
+    const side = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    if (side === 0) continue;
+    const next = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const da = (q[0] - p[0]) * (a[1] - p[1]) - (q[1] - p[1]) * (a[0] - p[0]);
+      const db = (q[0] - p[0]) * (b[1] - p[1]) - (q[1] - p[1]) * (b[0] - p[0]);
+      if (da * side >= 0) {
+        next.push(a);
+        if (db * side < 0) next.push(lineHit(p, q, a, b));
+      } else if (db * side >= 0) {
+        next.push(lineHit(p, q, a, b));
+      }
+    }
+    poly = next;
+    if (!poly.length) return 0;
+  }
+  let s = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return 0.5 * Math.abs(s);
+}
+
+function overlapStats(tris, totalArea) {
+  const byMat = new Map();
+  for (let i = 0; i < tris.length; i++) {
+    const m = tris[i].mat;
+    let ids = byMat.get(m);
+    if (!ids) byMat.set(m, ids = []);
+    ids.push(i);
+  }
+  const overlapped = new Uint8Array(tris.length);
+  let pairs = 0, sharedPairs = 0, pairArea = 0, overlappedTris = 0, overlappedArea = 0;
+  for (const ids of byMat.values()) {
+    ids.sort((a, b) => tris[a].minU - tris[b].minU || tris[a].minV - tris[b].minV || a - b);
+    let active = [];
+    for (const i of ids) {
+      const di = tris[i];
+      active = active.filter(j => tris[j].maxU >= di.minU - EDGE_TOL);
+      for (const j of active) {
+        const dj = tris[j];
+        if (dj.maxV < di.minV - EDGE_TOL || di.maxV < dj.minV - EDGE_TOL) continue;
+        if (!overlapArea(di.uv, dj.uv)) continue;
+        const ar = clipArea(di.uv, dj.uv);
+        if (ar < UV_DUST) continue;
+        pairs++;
+        pairArea += ar;
+        if (di.k0 === dj.k0 || di.k1 === dj.k0 || di.k2 === dj.k0 ||
+            di.k0 === dj.k1 || di.k1 === dj.k1 || di.k2 === dj.k1 ||
+            di.k0 === dj.k2 || di.k1 === dj.k2 || di.k2 === dj.k2) sharedPairs++;
+        if (!overlapped[i]) { overlapped[i] = 1; overlappedTris++; overlappedArea += di.area; }
+        if (!overlapped[j]) { overlapped[j] = 1; overlappedTris++; overlappedArea += dj.area; }
+      }
+      active.push(i);
+    }
+  }
+  const areaFrac = totalArea > 0 ? overlappedArea / totalArea : 0;
+  return {
+    pairs, sharedPairs, crossPairs: pairs - sharedPairs, overlappedTris,
+    pairArea, overlappedArea, areaFrac,
+    verdict: areaFrac <= 1e-5 ? 'NO_OVERLAP' : areaFrac <= 1e-3 ? 'DUST' : 'OVERLAP',
+  };
+}
+
+export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP} = {}) {
+  const uvids = new Map();
+  const parent = [];
+  const find = a => {
+    while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+    return a;
+  };
+  const union = (a, b) => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+  const keyToId = (px, py, pz, u, v) => {
+    const key = q5(px) + ',' + q5(py) + ',' + q5(pz) + '|' + q5(u) + ',' + q5(v);
+    let id = uvids.get(key);
+    if (id === undefined) {
+      id = parent.length;
+      parent.push(id);
+      uvids.set(key, id);
+    }
+    return id;
+  };
+  let triangles = 0, degenerate = 0, areaSum = 0, overlapSkipped = false;
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  const valid = [];
+  function add(u0, v0, u1, v1, u2, v2, px0, py0, pz0, px1, py1, pz1, px2, py2, pz2, material = -1) {
+    triangles++;
+    for (const [u, v] of [[u0, v0], [u1, v1], [u2, v2]]) {
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const k0 = keyToId(px0, py0, pz0, u0, v0);
+    const k1 = keyToId(px1, py1, pz1, u1, v1);
+    const k2 = keyToId(px2, py2, pz2, u2, v2);
+    union(k0, k1); union(k1, k2); union(k0, k2);
+    const area = Math.abs((u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)) / 2;
+    if (!(area > UV_DEGENERATE_AREA)) { degenerate++; return; }
+    areaSum += area;
+    if (valid.length < maxOverlap) {
+      valid.push({
+        uv: [u0, v0, u1, v1, u2, v2], k0, k1, k2, mat: material, area,
+        minU: Math.min(u0, u1, u2), maxU: Math.max(u0, u1, u2),
+        minV: Math.min(v0, v1, v2), maxV: Math.max(v0, v1, v2),
+      });
+    } else overlapSkipped = true;
+  }
+  function finish() {
+    let islands = 0;
+    for (let i = 0; i < parent.length; i++) if (parent[i] === i) islands++;
+    const boxArea = triangles ? Math.max(0, maxU - minU) * Math.max(0, maxV - minV) : 0;
+    return {
+      present: triangles > 0,
+      triangles,
+      degenerate,
+      degenerateRatio: triangles ? degenerate / triangles : 0,
+      area: areaSum,
+      bbox: triangles ? [minU, maxU, minV, maxV] : null,
+      coverage: boxArea > 0 ? areaSum / boxArea : 0,
+      islands,
+      overlapSkipped,
+      overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum) : null,
+    };
+  }
+  return {add, finish};
+}

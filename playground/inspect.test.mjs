@@ -30,6 +30,47 @@ function change(fn) {
   result.writeUInt32LE(padded.length,12);
   return result;
 }
+function packGlb(json, bin) {
+  const text = Buffer.from(JSON.stringify({asset:{version:'2.0'}, buffers:[{byteLength:bin.length}], ...json}));
+  const textPad = Buffer.alloc((4 - text.length % 4) % 4, 32);
+  const binPad = Buffer.alloc((4 - bin.length % 4) % 4);
+  const jsonLen = text.length + textPad.length;
+  const binLen = bin.length + binPad.length;
+  const out = Buffer.alloc(12 + 8 + jsonLen + 8 + binLen);
+  out.writeUInt32LE(0x46546c67, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(jsonLen, 12);
+  out.writeUInt32LE(0x4e4f534a, 16);
+  text.copy(out, 20);
+  textPad.copy(out, 20 + text.length);
+  const binStart = 20 + jsonLen;
+  out.writeUInt32LE(binLen, binStart);
+  out.writeUInt32LE(0x004e4942, binStart + 4);
+  bin.copy(out, binStart + 8);
+  return bytes(out);
+}
+function triGlb(positions, indices, uvs = null, extra = {}) {
+  const chunks = [];
+  const bufferViews = [], accessors = [];
+  let offset = 0;
+  const add = (typed, componentType, type, count, target) => {
+    const b = Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength);
+    const pad = (4 - offset % 4) % 4;
+    if (pad) { chunks.push(Buffer.alloc(pad)); offset += pad; }
+    bufferViews.push({buffer:0, byteOffset:offset, byteLength:b.length, ...(target ? {target} : {})});
+    chunks.push(b); offset += b.length;
+    accessors.push({bufferView:bufferViews.length - 1, componentType, count, type});
+    return accessors.length - 1;
+  };
+  const pos = add(Float32Array.from(positions), 5126, 'VEC3', positions.length / 3, 34962);
+  const idx = add(Uint32Array.from(indices), 5125, 'SCALAR', indices.length, 34963);
+  const attrs = {POSITION:pos};
+  if (uvs) attrs.TEXCOORD_0 = add(Float32Array.from(uvs), 5126, 'VEC2', uvs.length / 2, 34962);
+  return packGlb({bufferViews, accessors,
+    meshes:[{primitives:[{attributes:attrs, indices:idx, material:0}]}], nodes:[{mesh:0}], ...extra},
+    Buffer.concat(chunks));
+}
 const cases = [
   ['demo',raw,'quest'],
   ['two primitives',change(j=>j.meshes[0].primitives.push(j.meshes[0].primitives[0])),'pc'],
@@ -165,4 +206,98 @@ test('ignores material-only required extensions but rejects geometry compression
     const bad = change(j=>{ j.extensionsRequired = [ext]; });
     assert.throws(()=>inspect(bytes(bad)), /format/);
   }
+});
+
+test('checks GLB topology and UV islands without overlap warnings',()=>{
+  const buf = triGlb(
+    [0,0,0, 1,0,0, 1,1,0, 0,1,0],
+    [0,1,2, 0,2,3],
+    [0,0, 1,0, 1,1, 0,1]);
+  const m = inspect(buf);
+  assert.equal(m.topology.boundaryEdges, 4);
+  assert.equal(m.topology.nonmanifoldEdges, 0);
+  assert.equal(m.topology.degenerate, 0);
+  assert.equal(m.uv.present, true);
+  assert.equal(m.uv.triangles, 2);
+  assert.equal(m.uv.islands, 1);
+  assert.equal(m.uv.degenerate, 0);
+  assert.equal(m.uv.overlap.verdict, 'NO_OVERLAP');
+  assert.equal(m.findings.some(f=>['UV_ABSENT','UV_OVERLAP','UV_DEGENERATE'].includes(f.code)), false);
+});
+
+test('flags overlapping GLB UVs, degenerate UVs and degenerate faces',()=>{
+  const overlap = inspect(triGlb(
+    [0,0,0, 1,0,0, 0,1,0, 2,0,0, 3,0,0, 2,1,0],
+    [0,1,2, 3,4,5],
+    [0,0, 1,0, 0,1, 0,0, 1,0, 0,1]));
+  assert.equal(overlap.uv.overlap.verdict, 'OVERLAP');
+  assert.ok(overlap.findings.find(f=>f.code==='UV_OVERLAP').pct > 99);
+
+  const degUv = inspect(triGlb(
+    [0,0,0, 1,0,0, 0,1,0], [0,1,2], [0,0, 0,0, 0,0]));
+  assert.equal(degUv.uv.degenerate, 1);
+  assert.ok(degUv.findings.some(f=>f.code==='UV_DEGENERATE'));
+
+  const degFace = inspect(triGlb(
+    [0,0,0, 1,0,0, 2,0,0, 0,1,0], [0,1,2, 0,1,3]));
+  assert.equal(degFace.topology.degenerate, 1);
+  assert.ok(degFace.findings.some(f=>f.code==='DEGENERATE_FACES'));
+});
+
+test('flags non-manifold GLB edges and constant animations',()=>{
+  const fan = triGlb(
+    [0,0,0, 1,0,0, 0,1,0, 0,-1,0, 0,0,1],
+    [0,1,2, 0,1,3, 0,1,4],
+    [0,0, 1,0, 0,0.5, 1,0.5, 0.5,1]);
+  const fm = inspect(fan);
+  assert.equal(fm.topology.nonmanifoldEdges, 1);
+  assert.ok(fm.findings.some(f=>f.code==='NONMANIFOLD_EDGES'));
+
+  const anim = change(j=>{
+    const bv = j.bufferViews[0];
+    const input = j.accessors.push({bufferView:0, byteOffset:0, componentType:5126, count:2, type:'SCALAR'}) - 1;
+    const inputAlive = j.accessors.push({bufferView:bv, byteOffset:0, componentType:5126, count:4, type:'SCALAR'}) - 1;
+    j.animations = [
+      {name:'dead', samplers:[{input, output:0}], channels:[{sampler:0, target:{node:0, path:'rotation'}}]},
+      {name:'alive', samplers:[{input:inputAlive, output:0}], channels:[{sampler:0, target:{node:0, path:'rotation'}}]},
+    ];
+  });
+  const am = inspect(bytes(anim));
+  assert.equal(am.animations.count, 2);
+  assert.equal(am.animations.channels, 2);
+  assert.equal(am.animations.maxKeys, 4);
+  const f = am.findings.find(x=>x.code==='ANIM_CONSTANT');
+  assert.equal(f.level, 'FAIL');
+  assert.deepEqual(f.where.anims, ['dead']);
+});
+
+test('flags extra influences, second weight set, multiple skins and joint palette',()=>{
+  const more = change((j,bin)=>{
+    const start = j.buffers[0].byteLength;
+    const extra = Buffer.alloc(j.accessors[3].count * 16, 0);
+    for (let i = 0; i < extra.length; i += 4) extra.writeFloatLE(1.0, i);
+    j.buffers[0].byteLength += extra.length;
+    const bv = j.bufferViews.push({buffer:0, byteOffset:start, byteLength:extra.length}) - 1;
+    const a = j.meshes[0].primitives[0].attributes;
+    a.WEIGHTS_1 = j.accessors.push({bufferView:bv, componentType:5126, count:j.accessors[3].count, type:'VEC4'}) - 1;
+    a.JOINTS_1 = a.JOINTS_0;
+    return extra;
+  });
+  const mm = inspect(bytes(more));
+  assert.ok(mm.maxInfluences > 4);
+  assert.ok(mm.findings.some(f=>f.code==='JOINTS_1'));
+  const maxInfl = mm.findings.find(f=>f.code==='MAX_INFLUENCES');
+  assert.ok(maxInfl && maxInfl.where.count > 0);
+
+  const multi = change(j=>{ j.skins.push({...j.skins[0]}); });
+  assert.ok(inspect(bytes(multi)).findings.some(f=>f.code==='MULTI_SKIN_ANATOMY'));
+
+  const palette = change(j=>{
+    const base = j.nodes.length;
+    for (let i = 0; i < 260; i++) j.nodes.push({name:'j' + i});
+    j.skins[0].joints = Array.from({length:260}, (_,i)=>base + i);
+  });
+  const pm = inspect(bytes(palette));
+  assert.equal(pm.joints, 260);
+  assert.ok(pm.findings.some(f=>f.code==='JOINT_PALETTE'));
 });

@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inspectObjText} from './inspectObj.mjs';
 
@@ -47,5 +47,49 @@ test('accepts tab-separated records and rejects non-integer face indices', () =>
   assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1.5 2 3\n'), /format/);
   assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt\nf 1 2 3\n'), /format/);
   assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 1\nf 1 2 3\n'), /format/);
+});
+
+test('checks OBJ topology and vt UV islands', () => {
+  const m = inspectObjText(
+    'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n' +
+    'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n' +
+    'f 1/1 2/2 3/3\nf 1/1 3/3 4/4\n');
+  assert.equal(m.topology.boundaryEdges, 4);
+  assert.equal(m.topology.nonmanifoldEdges, 0);
+  assert.equal(m.topology.degenerate, 0);
+  assert.equal(m.uv.present, true);
+  assert.equal(m.uv.triangles, 2);
+  assert.equal(m.uv.islands, 1);
+  assert.equal(m.uv.overlap.verdict, 'NO_OVERLAP');
+  assert.equal(m.findings.some(f => ['UV_ABSENT','UV_OVERLAP','UV_DEGENERATE'].includes(f.code)), false);
+});
+
+test('flags overlapping OBJ UVs, non-manifold edges and missing UVs', () => {
+  const overlap = inspectObjText(
+    'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 2 0 0\nv 3 0 0\nv 2 1 0\n' +
+    'vt 0 0\nvt 1 0\nvt 0 1\n' +
+    'f 1/1 2/2 3/3\nf 4/1 5/2 6/3\n');
+  assert.equal(overlap.uv.overlap.verdict, 'OVERLAP');
+  assert.ok(overlap.findings.some(f => f.code === 'UV_OVERLAP'));
+
+  const fan = inspectObjText(
+    'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 -1 0\nv 0 0 1\n' +
+    'vt 0 0\nvt 1 0\nvt 0 0.5\nvt 1 0.5\nvt 0.5 1\n' +
+    'f 1/1 2/2 3/3\nf 1/1 2/2 4/4\nf 1/1 2/2 5/5\n');
+  assert.equal(fan.topology.nonmanifoldEdges, 1);
+  assert.ok(fan.findings.some(f => f.code === 'NONMANIFOLD_EDGES'));
+
+  const noUv = inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+  assert.equal(noUv.uv.triangles, 0);
+  assert.ok(noUv.findings.some(f => f.code === 'UV_ABSENT' && f.level === 'INFO'));
+});
+
+test('supports negative vt indices and rejects out-of-range vt references', () => {
+  const ok = inspectObjText(
+    'vt 0 0\nvt 1 0\nvt 0 1\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1/-3 2/-2 3/-1\n');
+  assert.equal(ok.uv.triangles, 1);
+  assert.equal(ok.uv.islands, 1);
+  assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1/1 2/1 3/1\n'), /format/);
+  assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/-2 2/-2 3/-2\n'), /format/);
 });
 

@@ -1,13 +1,15 @@
 // OBJ → 与 inspect() 相同的模型结构：单 part、无蒙皮、faces 展开为三角。
 // OBJ 面号是 1-based 且可为负（相对当前顶点表尾）；n-gon 扇形三角化。
-// 面角支持 v、v/vt、v//vn、v/vt/vn；vt/vn 只计数，不参与本页的几何检查。
+// 面角支持 v、v/vt、v//vn、v/vt/vn；vt 用于 UV 结构检查，vn 只计数。
 import {maxBytes} from './inspect.mjs';
+import {topologyStats, createUvAnalyzer, UV_DEGENERATE_WARN, MAX_UV_OVERLAP,
+  VERT_WARN} from './inspectMesh.mjs';
 
 function check(ok, code = 'format') { if (!ok) throw Error(code); }
 
 export function inspectObjText(text) {
   check(text.length <= maxBytes, 'size');
-  const positions = [], corners = [];
+  const positions = [], corners = [], uvCorners = [], vtCoords = [];
   let seen = 0, vtCount = 0, vnCount = 0;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -21,27 +23,72 @@ export function inspectObjText(text) {
       seen = positions.length / 3;
     } else if (head === 'vt') {
       check(f.length >= 1 && Number.isFinite(+f[0]));
+      const u = +f[0], v = f.length >= 2 ? +f[1] : 0;
+      check(Number.isFinite(u) && Number.isFinite(v));
+      vtCoords.push(u, v);
       vtCount++;
     } else if (head === 'vn') {
       check(f.length >= 3 && f.slice(0, 3).every(v => Number.isFinite(+v)));
       vnCount++;
     } else if (head === 'f') {
-      const idx = f.map(tok => {
-        const n = Number(tok.split('/')[0]);
+      const idx = [], tidx = [];
+      for (const tok of f) {
+        const parts = tok.split('/');
+        const n = Number(parts[0]);
         check(Number.isInteger(n) && n !== 0, 'format');
-        return n > 0 ? n - 1 : seen + n;
-      });
+        idx.push(n > 0 ? n - 1 : seen + n);
+        let t = -1;
+        if (parts.length >= 2 && parts[1] !== '') {
+          const k = Number(parts[1]);
+          check(Number.isInteger(k) && k !== 0, 'format');
+          t = k > 0 ? k - 1 : vtCoords.length / 2 + k;
+          check(t >= 0, 'format');
+        }
+        tidx.push(t);
+      }
       check(idx.length >= 3, 'format');
-      for (let i = 1; i + 1 < idx.length; i++) corners.push(idx[0], idx[i], idx[i + 1]);
+      for (let i = 1; i + 1 < idx.length; i++) {
+        corners.push(idx[0], idx[i], idx[i + 1]);
+        uvCorners.push(tidx[0], tidx[i], tidx[i + 1]);
+      }
     }
   }
   check(positions.length >= 9 && corners.length >= 3, 'format');
   const count = positions.length / 3;
   check(!corners.some(i => i < 0 || i >= count), 'format');
+  check(!uvCorners.some(t => t >= vtCoords.length / 2), 'format');
   const position = Float32Array.from(positions);
   const indices = Uint32Array.from(corners);
   const parts = [{mesh:0, position, indices, base:0}];
+  const topology = topologyStats(parts);
+  const uvAnalyzer = createUvAnalyzer({maxOverlap:MAX_UV_OVERLAP});
+  for (let t = 0; t < indices.length / 3; t++) {
+    const ta = uvCorners[t*3], tb = uvCorners[t*3+1], tc = uvCorners[t*3+2];
+    if (ta < 0 || tb < 0 || tc < 0) continue;
+    const a = indices[t*3], b = indices[t*3+1], c = indices[t*3+2];
+    uvAnalyzer.add(
+      vtCoords[ta*2], vtCoords[ta*2+1], vtCoords[tb*2], vtCoords[tb*2+1],
+      vtCoords[tc*2], vtCoords[tc*2+1],
+      position[a*3], position[a*3+1], position[a*3+2],
+      position[b*3], position[b*3+1], position[b*3+2],
+      position[c*3], position[c*3+1], position[c*3+2], 0);
+  }
+  const uv = uvAnalyzer.finish();
+  const findings = [];
+  const warn = (code, extra = {}) => findings.push({code, level:'WARN', ...extra});
+  if (topology.degenerate)
+    warn('DEGENERATE_FACES', {where:{count:topology.degenerate, verts:topology.degenerateVerts}});
+  if (topology.nonmanifoldEdges)
+    warn('NONMANIFOLD_EDGES', {where:{count:topology.nonmanifoldEdges, verts:topology.nonmanifoldVerts}});
+  if (!uv.triangles) findings.push({code:'UV_ABSENT', level:'INFO'});
+  else {
+    if (uv.degenerate && uv.degenerateRatio > UV_DEGENERATE_WARN)
+      warn('UV_DEGENERATE', {where:{count:uv.degenerate}});
+    if (uv.overlap?.verdict === 'OVERLAP')
+      warn('UV_OVERLAP', {pct:uv.overlap.areaFrac * 100, where:{tris:uv.overlap.overlappedTris}});
+  }
+  if (count > VERT_WARN) findings.push({code:'VERT_BUDGET', level:'INFO', where:{count}});
   return {parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
-    findings:[], weighted:0, shares:[], multiple:false, unindexed:false,
-    uvs:vtCount, normals:vnCount};
+    findings, weighted:0, shares:[], multiple:false, unindexed:false,
+    uvs:vtCount, normals:vnCount, topology, uv};
 }

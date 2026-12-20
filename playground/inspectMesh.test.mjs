@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {topologyStats, createUvAnalyzer, overlapArea, clipArea} from './inspectMesh.mjs';
+
+test('topology counts boundary, non-manifold edges and degenerate faces', () => {
+  const quad = {
+    position: Float32Array.from([0,0,0, 1,0,0, 1,1,0, 0,1,0]),
+    indices: Uint32Array.from([0,1,2, 0,2,3]),
+  };
+  const q = topologyStats([quad]);
+  assert.equal(q.triangles, 2);
+  assert.equal(q.boundaryEdges, 4);
+  assert.equal(q.nonmanifoldEdges, 0);
+  assert.equal(q.degenerate, 0);
+
+  const fan = {
+    position: Float32Array.from([0,0,0, 1,0,0, 0,1,0, 0,-1,0, 0,0,1]),
+    indices: Uint32Array.from([0,1,2, 0,1,3, 0,1,4]),
+  };
+  const f = topologyStats([fan]);
+  assert.equal(f.nonmanifoldEdges, 1);
+  assert.deepEqual([...f.nonmanifoldVerts].sort((a,b)=>a-b), [0,1]);
+
+  const flat = {
+    position: Float32Array.from([0,0,0, 1,0,0, 2,0,0, 3,3,3]),
+    indices: Uint32Array.from([0,1,2, 0,0,3]),
+  };
+  const d = topologyStats([flat]);
+  assert.equal(d.degenerate, 2);
+  assert.ok(d.degenerateVerts.includes(0));
+  assert.ok(d.degenerateVerts.includes(1));
+  assert.ok(d.degenerateVerts.includes(2));
+});
+
+test('topology merges welded edges across primitives like part_peek', () => {
+  const left = {
+    position: Float32Array.from([0,0,0, 1,0,0, 0,1,0]),
+    indices: Uint32Array.from([0,1,2]),
+  };
+  const right = {
+    position: Float32Array.from([1,0,0, 0,1,0, 1,1,0]),
+    indices: Uint32Array.from([0,1,2]),
+  };
+  const seam = topologyStats([left, right]);
+  assert.equal(seam.triangles, 2);
+  assert.equal(seam.boundaryEdges, 4);
+  assert.equal(seam.nonmanifoldEdges, 0);
+});
+
+const T = (...pts) => pts.flat();
+test('UV overlap primitives match the uv_overlap selftest contract', () => {
+  const t1 = T([0,0],[1,0],[0,1]);
+  const cases = [
+    ['same', T([0,0],[1,0],[0,1]), true, 0.5],
+    ['half_over', T([0.5,-0.5],[1.5,-0.5],[0.5,0.5]), true, 0.125],
+    ['vertex_touch', T([1,0],[2,0],[1,1]), false, 0],
+    ['edge_opp', T([0,0],[1,0],[1,-1]), false, 0],
+    ['edge_same', T([0,0],[1,0],[1,1]), true, 0.25],
+    ['dust_strip', T([0,0],[0.5,3e-6],[0,3e-6]), null, null],
+    ['apart', T([2,2],[3,2],[2,3]), false, 0],
+    ['mirror', T([0,1],[1,0],[0,0]), true, 0.5],
+  ];
+  for (const [name, t2, wantBool, wantArea] of cases) {
+    const hit = overlapArea(t1, t2), area = clipArea(t1, t2);
+    if (wantBool === null) {
+      assert.ok(!(hit && area >= 1e-6), name + ' dust must not count');
+    } else {
+      assert.equal(hit, wantBool, name + ' bool');
+      assert.ok(Math.abs(area - wantArea) < 1e-9, name + ' area ' + area);
+    }
+  }
+});
+
+test('UV analyzer counts islands, degenerate faces and same-material overlaps', () => {
+  // Two adjacent triangles sharing a UV edge and world edge: one island, no overlap.
+  const a = createUvAnalyzer();
+  a.add(0,0, 1,0, 0,1, 0,0,0, 1,0,0, 0,1,0, 0);
+  a.add(1,0, 1,1, 0,1, 1,0,0, 1,1,0, 0,1,0, 0);
+  const adj = a.finish();
+  assert.equal(adj.present, true);
+  assert.equal(adj.triangles, 2);
+  assert.equal(adj.islands, 1);
+  assert.equal(adj.degenerate, 0);
+  assert.equal(adj.overlap.pairs, 0);
+  assert.equal(adj.overlap.verdict, 'NO_OVERLAP');
+
+  // Same UV triangle at different world positions, same material: overlap.
+  const b = createUvAnalyzer();
+  b.add(0,0, 1,0, 0,1, 0,0,0, 1,0,0, 0,1,0, 0);
+  b.add(0,0, 1,0, 0,1, 5,0,0, 6,0,0, 5,1,0, 0);
+  const rep = b.finish();
+  assert.equal(rep.overlap.pairs, 1);
+  assert.equal(rep.overlap.overlappedTris, 2);
+  assert.ok(rep.overlap.areaFrac > 0.99);
+  assert.equal(rep.overlap.verdict, 'OVERLAP');
+
+  // Same overlap across different materials is allowed (separate UV spaces).
+  const c = createUvAnalyzer();
+  c.add(0,0, 1,0, 0,1, 0,0,0, 1,0,0, 0,1,0, 0);
+  c.add(0,0, 1,0, 0,1, 5,0,0, 6,0,0, 5,1,0, 1);
+  const mats = c.finish();
+  assert.equal(mats.overlap.pairs, 0);
+  assert.equal(mats.islands, 2);
+
+  // Collapsed UV face counts as degenerate and adds no overlap area.
+  const d = createUvAnalyzer();
+  d.add(0.2,0.2, 0.2,0.2, 0.2,0.2, 0,0,0, 1,0,0, 0,1,0, 0);
+  const deg = d.finish();
+  assert.equal(deg.degenerate, 1);
+  assert.equal(deg.degenerateRatio, 1);
+  assert.equal(deg.area, 0);
+  assert.equal(deg.overlap.verdict, 'NO_OVERLAP');
+});
+
+test('UV analyzer marks overlap as skipped above the triangle cap', () => {
+  const a = createUvAnalyzer({maxOverlap: 1});
+  a.add(0,0, 1,0, 0,1, 0,0,0, 1,0,0, 0,1,0, 0);
+  a.add(0,0, 1,0, 0,1, 5,0,0, 6,0,0, 5,1,0, 0);
+  const r = a.finish();
+  assert.equal(r.overlapSkipped, true);
+  assert.equal(r.overlap, null);
+});
