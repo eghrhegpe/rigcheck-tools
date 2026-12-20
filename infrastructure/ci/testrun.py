@@ -1112,7 +1112,7 @@ def main():
               f"last_phase={d.get('phase')} since_last={d.get('since_last_event_s', '?')}s "
               f"suspect={d.get('suspected_bottleneck')}")
         if d.get("stack_excerpt"):
-            print("  栈尾：" + " | ".join(d["stack_excerpt"][-3:]))
+            print("  栈尾：" + " | ".join(d["stack_excerpt"][:3]))
     if wallclock_skipped:
         print(f"WALLCLOCK 未跑：{len(wallclock_skipped)} 个（{', '.join(p.name for p in wallclock_skipped)}；"
               "断言墙钟耗时，--jobs>1 抢核必然红，串行照跑）")
