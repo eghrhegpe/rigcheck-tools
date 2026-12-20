@@ -1051,6 +1051,10 @@ TOOLS = {
         "file": "uv/uv_atlas_match.py", "runner": "python", "digest": ("UVATLAS",),
         "purpose": "判「这份 UV 和这张图集是不是一对」——uv_verdict 只看缝长/畸变/翻面，UV 可以在几何上满分却和图集完全不对应（贴上去满身黑斑错色，渲一张才知道）。把 UV 三角形栅格化得 U，图集非纯黑像素得 P，报 cover=|U∩P|/|U|（腐蚀 --erode 像素后算，避抗锯齿虚高）与 fill=|U∩P|/|P|，判码 MATCH|MISMATCH|NO_UV，另出洋红/绿/白三色叠图。局限：footprint 吻合但内容错位（例如同一团岛形、逐面偏移）时 cover 仍可能 >0.95，只靠 cover 判不出——要坐实得配镜像一致性（对称件上镜像顶点采到的色应相近，实测交付 head ΔR 0.225 vs 随机 0.272）。桩用 --selftest（自洽对 / 平移失配 / 纯黑图）",
     },
+    "uv_migration_pipeline": {
+        "file": "uv/uv_migration_pipeline.py", "runner": "python", "digest": ("UVMIGRATE",),
+        "purpose": "高模源 UV → 低模单次调用迁移管线：源 UV 三档闸门（--stage，可选 BLOCK 拒绝）→ transfer_surface 表面迁移 → weld_corner_uvs 保向咬合；参数读 criteria/uv_migration.json，写出 UV OBJ 与 JSON 摘要。decimate 不在本工具内（需 Blender），低模由调用方提供",
+    },
     "uv_area_budget": {        "file": "uv/uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 G2 网页 UV 在直调）",
     "purpose": "UV 面积预算表 + 连通件渲染图（给用户选版时看的那张图）。"},

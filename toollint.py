@@ -362,17 +362,21 @@ def has_entry(stem: str, refs: dict, tool_stems: set[str], index=None) -> bool:
     别在这里之外再写一份判断——2026-12-09 登记动作上线时，两处口径不一致会
     让「命令说已登记、闸门说仍无入口」来回打架。
     """
-    if stem in tool_stems:
+    # pre-commit 传入新件时给的是相对路径 stem（uv/xxx）；TOOLS 台账按 basename 收编。
+    rel = stem.replace("\\", "/")
+    base = rel.rsplit("/", 1)[-1]
+    if base in tool_stems or rel in tool_stems:
         return True
     # core.ci_regression.discover 收根级和 tests/ 下的 test_*.py；
-    # 增量 diff 现在给相对路径，不能把 tests/test_x 当成无入口。
-    if stem.startswith("test_") or (stem.startswith("tests/test_") and stem.count("/") == 1):
+    # 增量 diff 现在给相对路径，不能把 tests/test_x 当成无入口（tools/test_x 仍不算）。
+    if rel.startswith("test_") or (rel.startswith("tests/test_") and rel.count("/") == 1):
         return True
-    if stem.startswith("viewer_") and stem.endswith("_check"):
+    if base.startswith("viewer_") and base.endswith("_check"):
         return True
+    names = {rel, base}
     if index is not None:
-        return any(src != stem for src in index.get(stem, ()))
-    return any(stem in ms for src, ms in refs.items() if src != stem)
+        return any(any(src != n for src in index.get(n, ())) for n in names)
+    return any(n in ms for src, ms in refs.items() if src not in names for n in names)
 
 
 def _script_path(here: Path, stem: str) -> Path:

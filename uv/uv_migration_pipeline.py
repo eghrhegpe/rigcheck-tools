@@ -1,0 +1,194 @@
+# -*- coding: utf-8 -*-
+"""uv_migration_pipeline.py — 高模源 UV → 减面低模的单次调用迁移管线。
+
+把已验收的 Round3c final 路径产品化为一个入口：
+  1) 源 UV 闸门（可选，传入 stage_group 即启用）：`source_gate_mesh` 给 DIRECT/REPAIR/BLOCK；
+     BLOCK 默认直接拒绝（SourceGateBlocked），allow_blocked=True 时放行并记录，
+     REPAIR 放行但标记需要修复复核；
+  2) 表面迁移：`uv_transfer_surface.transfer_surface`，参数读取 criteria/uv_migration.json；
+  3) 保向咬合：`uv_transfer_surface.weld_corner_uvs`（edge_connected + preserve_orientation
+     + orientation_fallback），同一 criteria 参数。
+
+不负责减面（decimate 需要 Blender），输入低模由调用方提供；纯 numpy/trimesh，可单测。
+"""
+import argparse
+import json
+import os as _os
+import sys as _sys
+
+import numpy as np
+
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
+from uv import uv_gate_tier as _gt  # noqa: E402
+from uv import uv_transfer_surface as _ts  # noqa: E402
+from infrastructure.registry import limits as _LIM  # noqa: E402
+
+
+class SourceGateBlocked(RuntimeError):
+    """源 UV 闸门判 BLOCK 且调用方未 allow_blocked。"""
+
+    def __init__(self, gate):
+        self.gate = gate
+        reasons = "; ".join(gate.get("reasons") or [])
+        super().__init__("source UV gate BLOCK: %s" % (reasons or gate.get("verdict")))
+
+
+def load_migration_params():
+    """读取 criteria/uv_migration.json 的 params，整数值还原为 int（其他保留 float）。"""
+    crit = _LIM.crit("uv_migration")
+    out = {}
+    for k, v in crit.params.items():
+        fv = float(v)
+        out[k] = int(fv) if fv == int(fv) else fv
+    return out
+
+
+def source_gate_for_uvc(V, F, UVc, stage_group, res=2048):
+    """对高模逐角点 UV (nf,3,2) 做源 UV 三档闸门。"""
+    VT, FT = _ts.index_uv_corners(np.asarray(UVc, float))
+    Fobj = np.asarray([list(map(int, row)) for row in F], dtype=object)
+    FTobj = np.asarray([list(map(int, row)) for row in FT], dtype=object)
+    return _gt.source_gate_mesh(np.asarray(V, float), np.asarray(VT, float),
+                                Fobj, FTobj, stage_group, res=res)
+
+
+def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
+                    allow_blocked=False, gate_res=2048):
+    """运行 源闸门(可选) → 表面迁移 → 保向咬合。
+
+    返回 dict(uv, transfer, weld, source_gate, gate_action, params, bbox_diag)。
+    gate_action: DIRECT -> "proceed"；REPAIR -> "proceed_with_repair_review"；
+    BLOCK 且 allow_blocked -> "proceed_allowed_blocked"；未给 stage_group -> "skipped"。
+    """
+    Vh = np.asarray(Vh, float); UVh = np.asarray(UVh, float)
+    Vl = np.asarray(Vl, float)
+    gate = None
+    if stage_group:
+        gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=gate_res)
+        if gate["verdict"] == "BLOCK" and not allow_blocked:
+            raise SourceGateBlocked(gate)
+        if gate["verdict"] == "DIRECT":
+            gate_action = "proceed"
+        elif gate["verdict"] == "REPAIR":
+            gate_action = "proceed_with_repair_review"
+        else:
+            gate_action = "proceed_allowed_blocked"
+    else:
+        gate_action = "skipped"
+
+    p = load_migration_params() if params is None else dict(params)
+    bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
+    tr = _ts.transfer_surface(
+        Vh, Fh, UVh, Vl, Fl,
+        max_dist=float(p["transfer_max_dist_frac"]) * bbox_diag,
+        normal_filter=bool(int(p["transfer_normal_filter"])),
+        candidate_k=int(p["transfer_candidate_k"]),
+        chart_atol=float(p["transfer_chart_atol"]))
+    w = _ts.weld_corner_uvs(
+        Vl, Fl, tr["low_uvc"], tr["face_chart"],
+        uncovered=tr["uncovered"],
+        area_weight=bool(int(p["weld_area_weight"])),
+        cluster_tol=float(p["weld_cluster_tol"]),
+        edge_connected=bool(int(p["weld_edge_connected"])),
+        preserve_orientation=bool(int(p["weld_preserve_orientation"])),
+        orientation_fallback=bool(int(p.get("weld_orientation_fallback", 1))))
+    weld_meta = {k: w[k] for k in ("groups", "clusters", "rejected_clusters",
+                                   "fallback_clusters", "changed_corners", "max_uv_shift")}
+    return dict(uv=w["uv"], transfer=tr, weld=weld_meta, source_gate=gate,
+                gate_action=gate_action, params=p, bbox_diag=bbox_diag)
+
+
+def migration_summary(result, high_path=None, low_path=None, out_path=None):
+    """把管道结果收成可 JSON 序列化的摘要（不含逐面数组）。"""
+    tr = result["transfer"]
+    gate = result.get("source_gate")
+    return dict(
+        high=high_path, low=low_path, output=out_path,
+        gate_action=result.get("gate_action"),
+        source_gate=(None if gate is None else dict(
+            verdict=gate["verdict"], reasons=gate["reasons"],
+            metrics=gate["metrics"], audit_summary=gate.get("audit_summary"))),
+        transfer=dict(cross_chart_faces=int(np.sum(tr["cross_chart_faces"])),
+                      uncovered_corners=int(np.sum(tr["uncovered"])),
+                      faces=int(len(result["uv"]))),
+        weld=result["weld"], params=result["params"], bbox_diag=result["bbox_diag"])
+
+
+def export_uv_obj(path, V, F, uv, uncovered_policy="error"):
+    """写出迁移 UV OBJ；默认遇到未覆盖(NaN)角点报错，uncovered_policy="zero" 时写 0 占位。"""
+    uv = np.asarray(uv, float)
+    if uncovered_policy not in ("error", "zero"):
+        raise ValueError("uncovered_policy must be 'error' or 'zero'")
+    if not np.isfinite(uv).all():
+        if uncovered_policy == "error":
+            raise ValueError("cannot export OBJ with unverified UV corners "
+                             "(use uncovered_policy='zero' to write 0 placeholders)")
+        uv = np.where(np.isfinite(uv), uv, 0.0)
+    _ts.write_transfer_obj(path, V, F, uv)
+
+
+def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
+                        params=None, allow_blocked=False, gate_res=2048,
+                        uncovered_policy="error"):
+    """读 OBJ → 迁移 → 可选写出 UV OBJ；返回 (result, summary)。"""
+    Vh, Fh, UVh = _ts.read_obj_uv(high_path)
+    Vl, Fl, _ = _ts.read_obj_uv(low_path)
+    r = migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=stage_group, params=params,
+                        allow_blocked=allow_blocked, gate_res=gate_res)
+    if out_path:
+        export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
+    summary = migration_summary(r, high_path, low_path, out_path)
+    summary["uncovered_policy"] = uncovered_policy
+    return r, summary
+
+
+def _write_json(path, obj):
+    os_dir = _os.path.dirname(_os.path.abspath(path))
+    if os_dir:
+        _os.makedirs(os_dir, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(obj, fh, ensure_ascii=False, indent=1)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="高模源 UV → 低模：源闸门 → 表面迁移 → 保向咬合")
+    ap.add_argument("--high", required=True, help="高模源 OBJ（带源 UV）")
+    ap.add_argument("--low", required=True, help="低模目标 OBJ（三角面）")
+    ap.add_argument("--stage", default=None, help="源 UV 阶段分组（启用源闸门，如 贴图生成）")
+    ap.add_argument("--out", default=None, help="输出迁移 UV 的 OBJ")
+    ap.add_argument("--report", default=None, help="输出摘要 JSON")
+    ap.add_argument("--allow-blocked", action="store_true", help="源闸门 BLOCK 仍继续")
+    ap.add_argument("--gate-res", type=int, default=2048, help="源闸门 semantic_audit 分辨率")
+    ap.add_argument("--uncovered", choices=("error", "zero"), default="error",
+                    help="未覆盖(NaN) UV 角点处理：error 报错（默认）/ zero 写 0 占位")
+    a = ap.parse_args(argv)
+    for pth, label in ((a.high, "高模 OBJ"), (a.low, "低模 OBJ")):
+        if not _os.path.isfile(pth):
+            print("UVMIGRATE ERROR: %s 不存在: %s" % (label, pth))
+            return 2
+    try:
+        r, summary = migrate_surface_obj(
+            a.high, a.low, stage_group=a.stage, out_path=a.out,
+            allow_blocked=a.allow_blocked, gate_res=a.gate_res,
+            uncovered_policy=a.uncovered)
+    except SourceGateBlocked as exc:
+        g = exc.gate
+        print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))
+        if a.report:
+            _write_json(a.report, dict(gate_action="blocked", source_gate=g,
+                                       high=a.high, low=a.low, output=None))
+        return 1
+    gate_v = "-" if r["source_gate"] is None else r["source_gate"]["verdict"]
+    print("UVMIGRATE %-28s gate=%s action=%s faces=%d rejected=%d" % (
+        _os.path.basename(a.low), gate_v, r["gate_action"], len(r["uv"]),
+        r["weld"]["rejected_clusters"]))
+    if a.report:
+        _write_json(a.report, summary)
+        print("UVMIGRATE report=%s" % a.report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

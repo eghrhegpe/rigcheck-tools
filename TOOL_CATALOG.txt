@@ -981,6 +981,7 @@ uv/uv_legalize.py
 uv/uv_local_rewrap.py
 uv/uv_merge_engine.py
 uv/uv_micro_absorb.py
+uv/uv_migration_pipeline.py
 uv/uv_minimal_repair.py
 uv/uv_overlap.py
 uv/uv_pack_groups.py

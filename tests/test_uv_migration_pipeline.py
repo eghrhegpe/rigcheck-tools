@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""test_uv_migration_pipeline.py — 单次调用 UV 迁移管线（源闸门 → 表面迁移 → 保向咬合）回归。"""
+import io
+import os
+import sys
+import tempfile
+from contextlib import redirect_stdout
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from uv import uv_migration_pipeline as MP  # noqa: E402
+from uv import uv_transfer_surface as TS  # noqa: E402
+
+
+def _raises_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
+def _quad():
+    V = np.asarray([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                    (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)], float)
+    F = np.asarray([[0, 1, 2], [0, 2, 3]], int)
+    UV = np.asarray([[(0.1, 0.1), (0.4, 0.1), (0.4, 0.4)],
+                     [(0.1, 0.1), (0.4, 0.4), (0.1, 0.4)]], float)
+    return V, F, UV
+
+
+def t_clean_quad_migrates_and_passes_gate():
+    V, F, UV = _quad()
+    r = MP.migrate_surface(V, F, UV, V.copy(), F.copy(), stage_group="贴图生成", gate_res=256)
+    assert r["source_gate"]["verdict"] == "DIRECT", r["source_gate"]
+    assert r["gate_action"] == "proceed"
+    assert r["uv"].shape == UV.shape and np.isfinite(r["uv"]).all()
+    assert r["transfer"]["uncovered"].sum() == 0
+    assert set(r["weld"].keys()) >= {"groups", "clusters", "rejected_clusters", "changed_corners"}
+    assert r["params"]["weld_cluster_tol"] == 0.1 and r["params"]["transfer_candidate_k"] == 24
+    print("OK clean_quad_migrates_and_passes_gate")
+
+
+def t_blocked_source_refuses_and_override():
+    V, F, UV = _quad()
+    try:
+        MP.migrate_surface(V, F, UV, V.copy(), F.copy(),
+                           stage_group="原始/混元生成源", gate_res=256)
+    except MP.SourceGateBlocked as exc:
+        assert exc.gate["verdict"] == "BLOCK"
+    else:
+        raise AssertionError("BLOCK source must raise SourceGateBlocked")
+    r = MP.migrate_surface(V, F, UV, V.copy(), F.copy(),
+                           stage_group="原始/混元生成源", allow_blocked=True, gate_res=256)
+    assert r["source_gate"]["verdict"] == "BLOCK" and r["gate_action"] == "proceed_allowed_blocked"
+    print("OK blocked_source_refuses_and_override")
+
+
+def t_export_uncovered_policy():
+    V, F, UV = _quad()
+    bad = UV.copy(); bad[0, 1, 0] = np.nan
+    with tempfile.TemporaryDirectory(prefix="uvmig_") as td:
+        p_err = os.path.join(td, "err.obj"); p_zero = os.path.join(td, "zero.obj")
+        assert _raises_value_error(lambda: MP.export_uv_obj(p_err, V, F, bad))
+        assert not os.path.exists(p_err)
+        MP.export_uv_obj(p_zero, V, F, bad, uncovered_policy="zero")
+        _, F2, UV2 = TS.read_obj_uv(p_zero)
+        assert len(F2) == len(F) and np.isfinite(UV2).all() and UV2[0, 1, 0] == 0.0
+    print("OK export_uncovered_policy")
+
+
+def t_obj_io_and_cli():
+    V, F, UV = _quad()
+    with tempfile.TemporaryDirectory(prefix="uvmig_") as td:
+        hp = os.path.join(td, "high.obj"); lp = os.path.join(td, "low.obj")
+        op = os.path.join(td, "out.obj"); rp = os.path.join(td, "rep.json")
+        TS.write_transfer_obj(hp, V, F, UV)
+        TS.write_transfer_obj(lp, V, F, UV)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = MP.main(["--high", hp, "--low", lp, "--stage", "贴图生成",
+                          "--out", op, "--report", rp, "--gate-res", "256"])
+        assert rc == 0, (rc, buf.getvalue())
+        assert "UVMIGRATE" in buf.getvalue() and "DIRECT" in buf.getvalue()
+        assert os.path.isfile(op) and os.path.isfile(rp)
+        V2, F2, UV2 = TS.read_obj_uv(op)
+        assert len(F2) == len(F) and np.isfinite(UV2).all()
+        # BLOCK 时 CLI 必须返回非零且不写输出 OBJ
+        op2 = os.path.join(td, "blocked.obj")
+        with redirect_stdout(io.StringIO()):
+            rc2 = MP.main(["--high", hp, "--low", lp, "--stage", "原始/混元生成源",
+                           "--out", op2, "--gate-res", "256"])
+        assert rc2 == 1 and not os.path.exists(op2), rc2
+    print("OK obj_io_and_cli")
+
+
+def main():
+    t_clean_quad_migrates_and_passes_gate()
+    t_blocked_source_refuses_and_override()
+    t_export_uncovered_policy()
+    t_obj_io_and_cli()
+    print("4/4 PASS")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
