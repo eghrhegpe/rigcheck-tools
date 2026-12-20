@@ -442,6 +442,7 @@ pose/pose_prims.py
 pose/pose_probe.py
 pose/pose_render.py
 pose/pose_report.py
+pose/pose_roundtrip.py
 pose/pose_scan.py
 pose/pose_shot.py
 pose/pose_strain_pick.py

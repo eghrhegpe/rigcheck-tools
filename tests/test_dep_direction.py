@@ -12,7 +12,7 @@ uv/glb/shot/spring/part/view，领域之间直连 200+ 个文件。AI 每改一�
   · domain          只允许 import core（领域互通走 core，不直连；domain=其余所有顶层包）
 
 契约数据在根 `architecture.json` 的 `imports.rules`（改规则只改那一处，本文件不写死名单）；
-存量越界边按「文件 × 命中」冻结在根 `dep_direction_baseline.json`，走既有
+存量越界边按「文件 × 命中」冻结在根 `dependency_direction_baseline.json`，走既有
 `infrastructure.lint.ratchet.apply_ratchet` 只减不增：
   · 超出基线 → 新增越界边，测试红，报 `file:line  源组: 源包 -> 目标包`
   · 低于基线 → 只提示「可下调」，不红
@@ -46,7 +46,7 @@ if str(HERE) not in sys.path:
 
 from infrastructure.lint.ratchet import apply_ratchet  # noqa: E402
 
-BASELINE = HERE / "dep_direction_baseline.json"
+BASELINE = HERE / "dependency_direction_baseline.json"
 MANIFEST = HERE / "architecture.json"
 SKIP_DIRS = {"__pycache__", ".git", ".work", "node_modules"}
 
@@ -221,7 +221,7 @@ class DepDirectionTest(unittest.TestCase):
         self.assertEqual(stats["parse_errors"], [],
                          f"包内有 .py 解析失败，本闸判不了它们：{stats['parse_errors']}")
         self.assertEqual(res["new"], [],
-                         "新增越界依赖（存量已按 dep_direction_baseline.json 冻结；"
+                         "新增越界依赖（存量已按 dependency_direction_baseline.json 冻结；"
                          "要么改回走 core，要么在评审里明确后 --write-baseline）：\n"
                          + _format_new(res["new"]))
 

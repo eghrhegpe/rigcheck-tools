@@ -2,7 +2,7 @@
 """pose/pose_roundtrip.py — long_edge_cut / procedural_weight_probe 共用的 GLB 往返姿态基线 + skin 网格选择。
 
 2026-12-20 从 core/pose_roundtrip.py 移入 pose 族：它依赖 pose.pose_sweep 且只有 bpy 环境用，
-放在 core 等于让地基反向依赖领域（当时两条越界边被依赖方向契约冻结在 dep_direction_baseline.json）。
+放在 core 等于让地基反向依赖领域（当时两条越界边被依赖方向契约冻结在 dependency_direction_baseline.json）。
 """
 from __future__ import annotations
 
