@@ -419,9 +419,9 @@ def run_file(path, report):
             if len(_sk) >= res.testsRun:
                 why = "；".join(dict.fromkeys(w for _, w in _sk))[:200]
                 report.append({"file": path.name, "status": "ENV", "n": 0,
-                               "why": f"unittest 全部跳过：{why}"})
+                               "unittest_skips": len(_sk), "why": f"unittest 全部跳过：{why}"})
                 return "ENV"
-            report.append({"file": path.name, "status": "PASS", "n": n,
+            report.append({"file": path.name, "status": "PASS", "n": n, "unittest_skips": len(_sk),
                            "skipped": [f"{t}: {w}" for t, w in _sk][:5]})
             return "PASS"
         report.append({"file": path.name, "status": "PASS", "n": n})

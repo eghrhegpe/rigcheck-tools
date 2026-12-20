@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 from infrastructure.ci import testrun as T  # noqa: E402
-import blender_path  # noqa: E402
+from infrastructure.registry import blender_path  # noqa: E402
 
 
 def _mk(td, name, body):
