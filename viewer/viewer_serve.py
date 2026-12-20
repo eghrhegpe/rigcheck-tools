@@ -2306,8 +2306,10 @@ def _resolve_any(raw):
         return ""
     if raw.startswith("/"):
         raw = raw[1:]
+    variants = ((raw, raw[len("_rigcheck/"):]) if raw.startswith("_rigcheck/")
+                else (raw, os.path.join("_rigcheck", raw)))
     for base in (HERE, ROOT, os.getcwd()):
-        for c in (raw, os.path.join("_rigcheck", raw)):
+        for c in variants:
             q = os.path.normpath(os.path.join(base, c))
             if os.path.isfile(q):
                 return q

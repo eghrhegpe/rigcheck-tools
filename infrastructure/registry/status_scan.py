@@ -34,7 +34,7 @@ from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相
 from rigcheck_util import sha256_of  # noqa: E402  文件摘要唯一实现（缺件返回 None）
 from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
-from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
+from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root, tool_repo_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
 
 
 # 时间口径：一律按 +08:00 输出（项目唯一时区，asset.json 的 generated 也是 +08:00）。
@@ -1519,8 +1519,8 @@ def _collect_versions(ctx):
     if rec["uv_reports"] == 0:
         # 静默 0 哨兵：权威根下没数，但资产根/主仓根下有 → 读数落错根或读侧挑错根。
         #  viewer 认 uv_reports===0 置灰 UV 页，此前这类错位全程无一处报错。
-        stray = next((p for p in (root / "_rigcheck" / "reports" / "uv" / d.name,
-                                  REPO_ROOT / "_rigcheck" / "reports" / "uv" / d.name)
+        stray = next((p for p in (tool_repo_root(root) / "reports" / "uv" / d.name,
+                                  tool_repo_root(REPO_ROOT) / "reports" / "uv" / d.name)
                       if p != uv_dir and p.is_dir() and any(p.glob("*.json"))), None)
         if stray:
             flag("yellow", "UV_REPORTS_PATH_MISMATCH",

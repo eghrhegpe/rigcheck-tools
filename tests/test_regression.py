@@ -5116,6 +5116,22 @@ class TestToolRepoRootLayout(unittest.TestCase):
             self.assertEqual(docgen._tools_dir(Path(td)).resolve(),
                              Path(docgen.__file__).resolve().parents[2])
 
+    def test_critique_ref_checks_find_sibling_worktree_tool_repo(self):
+        import tempfile
+        from infrastructure.reports import critique_log, critique_path_fix
+        with tempfile.TemporaryDirectory() as td:
+            wt = Path(td) / "_wt_demo"
+            main, tool = wt / "main", wt / "rigcheck"
+            main.mkdir(parents=True)
+            fam = tool / "fam"
+            fam.mkdir(parents=True)
+            (tool / "paths_hash.py").write_text("", encoding="utf-8")
+            (tool / "architecture.json").write_text("", encoding="utf-8")
+            (fam / "foo.py").write_text("", encoding="utf-8")
+            self.assertEqual(critique_path_fix._resolve_family(main, "_rigcheck/foo.py"),
+                             ("_rigcheck/fam/foo.py", "unique"))
+            self.assertEqual(critique_log._missing_script_refs(main, "见 `_rigcheck/fam/foo.py`"), [])
+
 
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。

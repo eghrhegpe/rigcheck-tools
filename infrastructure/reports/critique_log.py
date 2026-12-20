@@ -71,7 +71,7 @@ from pathlib import Path
 
 # 本文件自己的 ledger_path 指锐评台账（reports/critique/），与资产账本无关——跨根解析用别名引
 from rigcheck_util import ledger_path as asset_ledger_path, auto_bind_root, asset_dir_candidates
-from rigcheck_util import reports_root, effective_tool_root  # 账本在工具仓，不随 --path 资产根漂（docs/753）
+from rigcheck_util import reports_root, effective_tool_root, tool_repo_root  # 账本在工具仓，不随 --path 资产根漂（docs/753）
 from rigcheck_util import file_lock  # R43-F3：写事务跨进程锁；落盘走 write_json
 
 # ── 预先分类（开评前定死，别在评审中临时加域）────────────────────────────
@@ -135,14 +135,18 @@ def _missing_script_refs(root: Path, text: str) -> list[str]:
     missing = []
     for m in _PY_REF_RE.finditer(text):
         tok = m.group(0).replace("\\", "/")
+        tool = tool_repo_root(root)
+        if tok.startswith("_rigcheck/"):
+            if (tool / tok[len("_rigcheck/"):]).exists():
+                continue
         if (root / tok).exists():
             continue
         name = Path(tok).name
         if "/" not in tok:
-            # 根不像仓库（没有 _rigcheck/）就在根本身找——不许回落到**本仓**：
+            # 根不像仓库（没有工具仓）就在根本身找——不许回落到**本仓**：
             # 用户指一个空目录时，沉默地去扫自己的仓既慢又不是他要看的（2026-12-12 fuzz）。
-            bases = ((root / "_rigcheck", root / "docs", root)
-                     if (root / "_rigcheck").is_dir()
+            bases = ((tool, root / "docs", root)
+                     if tool.is_dir()
                      else (root / "docs", root))
             if any(_find_local(base, name) for base in bases if base.is_dir()):
                 continue
