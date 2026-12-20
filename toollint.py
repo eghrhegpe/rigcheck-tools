@@ -3341,11 +3341,13 @@ def _staged_py(here: Path):
 
 
 def run_fast(root: Path, here: Path, since: str = "") -> int:
-    """pre-commit 形态（D7-7c）：只判本次 staged 的根级脚本，行级判据只认本次新增行。
+    """pre-commit 形态（D7-7c；2026-12-20 起覆盖**全部 staged .py**，不限根级）。
 
-    选型：只留「新件最容易踩、且能定位到行」的几条——未收编（新件整文件判）、
-    stdio 兜底（文件级判据，只判本次新增文件）、退出码契约 / test 退出码 / 死兜底 /
-    多边形扇 / 原子临时名 / 静默吞异常 / 写死资产名 / 横幅可见（行级，只认本次 +行）。
+    行级判据只认本次新增行；`scripts-increment` / `stdio-guard` 仍只针对新增根级脚本。
+    选型：留「新件最容易踩、且能定位到行」的规则——未收编、stdio 兜底、unbound-name
+    （flake8 F821，全层级）、退出码契约 / test 退出码 / 死兜底 / 多边形扇 / 原子临时名 /
+    静默吞异常 / 写死资产名 / 横幅可见 / open-ww / json-atomic / except-pass / dead-defs /
+    open-encoding / mixed-return / exit-in-library。子目录文件的命中坐标统一为相对路径。
     不跑：016 覆盖、台账三方一致、UV/flag 镜像、three 缓存、viewer 契约、docs 跨仓引用——
     这些是全树一致性、且由并行会话共同决定，拿它们拦单人提交只会逼出 SKIP_PRECOMMIT。
     """
@@ -3360,54 +3362,40 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     rc = 0
 
     # 2026-12-20：staged 只动了子目录脚本时，旧实现直接「没有根级改动（跳）」→
-    # tools/ workflows/ diagnostics/ scripts/ tests/ archive/ 的 undefined name 无人判。
-    # 这里只跑全层级 unbound-name（flake8 F821，只认新增行），不牵连其他根级规则。
-    if not files:
-        hits, why = _staged_undefined_hits(here, all_py, added)
-        if why:
-            print(f"toollint(fast)/unbound-name：flake8 不可用（{why}），已回退旧扫描器")
-        if hits:
-            print(f"× 读到从未绑定的名字（跑到该行必 NameError）：本次新增 {len(hits)} 处：")
-            for f, ln, what in hits[:10]:
-                print(f"   - {f}:{ln}  {what}")
-            if len(hits) > 10:
-                print(f"   …… 其余 {len(hits) - 10} 处略")
-        print(f"toollint(fast)/unbound-name：{len(hits)}")
-        verdict = "FAIL" if hits else "OK"
-        shown = ", ".join(all_py[:6]) + (" …" if len(all_py) > 6 else "")
-        print(f"toollint(fast)：{verdict}  （{where}无根级脚本改动，只判了 {len(all_py)} 个非根级 .py：{shown}）")
-        return 1 if hits else 0
-
+    # tools/ workflows/ diagnostics/ scripts/ tests/ archive/ 的缺陷无人判。
+    # 现在行级规则统一只扫本次 staged 的 .py（相对路径），子目录文件的命中按相对路径匹配新增行。
     fileset = set(files)
-    keep_set = set(files) | set(all_py)
+    staged_only = set(all_py)
+    keep_set = set(files) | staged_only
 
     def _new_hits(hits):
         return [h for h in hits if h[0] in keep_set and h[1] in (added.get(h[0]) or set())]
 
-    nf_stems = sorted(p[:-3] for p in newf)
-    sinc = check_scripts_increment(root, here, extra=nf_stems, only=set(nf_stems))
-    if sinc["error"]:
-        rc = 1
-        print("× " + sinc["error"])
-    else:
-        nu = sinc["new_unregistered"]
-        if nu:
+    if files:
+        nf_stems = sorted(p[:-3] for p in newf)
+        sinc = check_scripts_increment(root, here, extra=nf_stems, only=set(nf_stems))
+        if sinc["error"]:
             rc = 1
-            print(f"× 本次新增未收编的根级脚本 {len(nu)} 个（进 rigcheck_tools.TOOLS / 挂 run.py 子命令 / 被根级脚本引用）：")
-            for s in nu:
-                print("   - " + s + ".py")
-        if nf_stems:
-            print(f"toollint(fast)/scripts-increment：本次新增 {len(nf_stems)}，未收编 {len(nu)}")
+            print("× " + sinc["error"])
         else:
-            print("toollint(fast)/scripts-increment：本次无新增根级脚本（跳）")
+            nu = sinc["new_unregistered"]
+            if nu:
+                rc = 1
+                print(f"× 本次新增未收编的根级脚本 {len(nu)} 个（进 rigcheck_tools.TOOLS / 挂 run.py 子命令 / 被根级脚本引用）：")
+                for s in nu:
+                    print("   - " + s + ".py")
+            if nf_stems:
+                print(f"toollint(fast)/scripts-increment：本次新增 {len(nf_stems)}，未收编 {len(nu)}")
+            else:
+                print("toollint(fast)/scripts-increment：本次无新增根级脚本（跳）")
 
-    stdio = [n for n in check_stdio_guard(here, only=newf) if n in newf]
-    if stdio:
-        rc = 1
-        print(f"× 本次新增的直跑件打印 ✓⚠→ 却没有 stdio 兜底 {len(stdio)} 个（入口加 rigcheck_util.ensure_utf8_stdio()）：")
-        for s in stdio:
-            print("   - " + s)
-    print(f"toollint(fast)/stdio-guard：{len(stdio)}")
+        stdio = [n for n in check_stdio_guard(here, only=newf) if n in newf]
+        if stdio:
+            rc = 1
+            print(f"× 本次新增的直跑件打印 ✓⚠→ 却没有 stdio 兜底 {len(stdio)} 个（入口加 rigcheck_util.ensure_utf8_stdio()）：")
+            for s in stdio:
+                print("   - " + s)
+        print(f"toollint(fast)/stdio-guard：{len(stdio)}")
 
     from infrastructure.lint import toollint_rules as trules
     rules = [
@@ -3417,37 +3405,37 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
         ("unbound-name", "读到从未绑定的名字（跑到该行必 NameError）",
          _staged_undefined_hits(here, all_py, added)[0]),
         ("exit-code", "SystemExit(字符串) 退出码是 1，run.py 只拦 rc≥2",
-         trules.check_exit_code_contract(here, only=fileset)),
+         trules.check_exit_code_contract(here, only=staged_only)),
         ("test-exit", "test_*.py 的 __main__ 不传失败码",
-         trules.check_test_exit_code(here, only=fileset)),
+         trules.check_test_exit_code(here, only=staged_only)),
         ("dead-fallback", "死兜底 seq[0] or cand[0] / .get(k, {}).get(x)",
-         trules.check_dead_fallback(here, only=fileset)),
+         trules.check_dead_fallback(here, only=staged_only)),
         ("polygon-fan", "多边形面积按全部顶点对求和（应三角扇）",
-         trules.check_polygon_area_fan(here, only=fileset)),
+         trules.check_polygon_area_fan(here, only=staged_only)),
         ("atomic-tmp", "原子写临时名是定值（并发互踩）",
-         trules.check_atomic_tmp_unique(here, only=fileset)),
+         trules.check_atomic_tmp_unique(here, only=staged_only)),
         ("import-order", "仓内模块 import 早于路径自举 / 排在 docstring 之前",
-         trules.check_import_order(here, only=fileset)),
+         trules.check_import_order(here, only=staged_only)),
         ("silent-broad-except", "静默吞未知异常（except Exception 仅 pass/continue）",
-         trules.check_silent_broad_except(here, only=fileset)),
+         trules.check_silent_broad_except(here, only=staged_only)),
         ("asset-name", "代码字面量新写死资产名/服装名",
-         trules.check_hardcoded_asset_name(here, only=fileset)),
+         trules.check_hardcoded_asset_name(here, only=staged_only)),
         ("banner-visible", "判词横幅前缀不在台账 digest（run.py keep 摘要会吞掉）",
-         check_visible_banner(here, only=fileset)),
+         check_visible_banner(here, only=staged_only)),
         ("open-ww", "open() 不在 with 里（泄漏/半截文件；只拦超出冻结计数的）",
-         trules.check_open_without_with(here, only=fileset)["new"]),
+         trules.check_open_without_with(here, only=staged_only)["new"]),
         ("json-atomic", "json.dump(..., open(p,'w')) 未走 atomic 写（半截 JSON = 坏读数）",
-         trules.check_inline_json_dump(here, only=fileset)["new"]),
+         trules.check_inline_json_dump(here, only=staged_only)["new"]),
         ("except-pass", "except …: pass（失败被吞成静默继续）",
-         trules.check_except_pass(here, only=fileset)["new"]),
+         trules.check_except_pass(here, only=staged_only)["new"]),
         ("dead-defs", "重复 def 覆盖 / return 之后的死代码",
-         trules.check_dead_defs(here, only=fileset)["new"]),
+         trules.check_dead_defs(here, only=staged_only)["new"]),
         ("open-encoding", "文本 open 无 encoding（locale 依赖）",
-         trules.check_open_no_encoding(here, only=fileset)["new"]),
+         trules.check_open_no_encoding(here, only=staged_only)["new"]),
         ("mixed-return", "同函数裸 return 与返回值混用",
-         trules.check_mixed_return(here, only=fileset)["new"]),
+         trules.check_mixed_return(here, only=staged_only)["new"]),
         ("exit-in-library", "被 import 的模块里 sys.exit/input",
-         trules.check_exit_in_library(here, only=fileset)["new"]),
+         trules.check_exit_in_library(here, only=staged_only)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)
@@ -3467,8 +3455,9 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     # rc=2 与 rc=1 分开说：前者是「没判成」，后者才是「有违规」，别让人拿着 2 去改代码
     verdict = {0: "OK", 1: "FAIL", 2: "拒判"}.get(rc, f"rc={rc}")
     n_other = sum(1 for p in all_py if "/" in p)
+    shown = files or [p for p in all_py if "/" in p]
     print(f"toollint(fast)：{verdict}  （判了 {len(files)} 个根级 + {n_other} 个非根级 .py："
-          f"{', '.join(files[:6])}{' …' if len(files) > 6 else ''}）")
+          f"{', '.join(shown[:6])}{' …' if len(shown) > 6 else ''}）")
     return rc
 
 

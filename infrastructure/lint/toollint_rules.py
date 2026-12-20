@@ -49,11 +49,30 @@ def _scan(here: Path, pattern: str, only=None):
     """
     import os
     scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    if only:
+        only = {str(n) for n in only}
+        rels = {n for n in only if "/" in n}
+        names = only - rels
+        out = set()
+        for n in rels:
+            p = here / n
+            if p.is_file() and ".git" not in p.parts and p.match(pattern):
+                out.add(p)
+        if names:
+            it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
+            out.update(p for p in it
+                       if p.is_file() and ".git" not in p.parts and p.name in names)
+        return sorted(out)
     it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
-    it = (p for p in it if p.is_file() and ".git" not in p.parts)
-    if not only:
-        return sorted(it)
-    return sorted(p for p in it if p.name in only)
+    return sorted(p for p in it if p.is_file() and ".git" not in p.parts)
+
+
+def _rel(here: Path, p: Path) -> str:
+    """规则命中坐标统一为相对仓库根的路径（子目录同名文件不互相冒名，run_fast 也按它匹配新增行）。"""
+    try:
+        return p.relative_to(here).as_posix()
+    except ValueError:
+        return p.name
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -128,8 +147,10 @@ def check_exit_code_contract(here: Path, only=None):
     # 而 _scan 默认只看根级 → 规则扫不到任何被调用脚本（恒真空转）。
     # 这里改成**按台账清单逐个看**：清单就是「被 run.py 子进程调用的脚本」的唯一真源。
     if only:
-        names = {n if n.endswith(".py") else n + ".py" for n in only}
-        rels = [r for r in sorted(called) if Path(r).name in names]
+        rel_only = {n if str(n).endswith(".py") else str(n) + ".py" for n in only}
+        bare = {n for n in rel_only if "/" not in n}
+        rels = [r for r in sorted(called)
+                if r in rel_only or Path(r).name in bare or Path(r).name in rel_only]
     else:
         rels = sorted(called)
     for rel in rels:
@@ -243,7 +264,7 @@ def check_test_exit_code(here: Path, only=None):
         if not has_exit and _test_calls_exit(tree, main_block):
             has_exit = True
         if not has_exit:
-            hits.append((p.name, main_block.lineno, "__main__ 块没有 sys.exit / raise SystemExit ⇒ 失败也退 0"))
+            hits.append((_rel(here, p), main_block.lineno, "__main__ 块没有 sys.exit / raise SystemExit ⇒ 失败也退 0"))
     return sorted(hits)
 
 
@@ -358,7 +379,7 @@ def check_dead_fallback(here: Path, only=None):
                             and n.slice.value == 0)
                 for left, right in zip(node.values, node.values[1:]):
                     if _is_idx0(left) and _is_idx0(right):
-                        hits.append((p.name, node.lineno,
+                        hits.append((_rel(here, p), node.lineno,
                                      "死兜底：seq[0] or cand[0] —— 左空时先抛 IndexError，右半永不求值"))
                         break
             # (b) Call(func=Attribute(attr='get'), args=[..., Constant({})]) 的结果再接 .get
@@ -382,7 +403,7 @@ def check_dead_fallback(here: Path, only=None):
                                 gparent = gp
                                 break
                         if gparent is not None:
-                            hits.append((p.name, node.lineno,
+                            hits.append((_rel(here, p), node.lineno,
                                          "空值不设防：d.get(k, {}).get(x) —— 默认 {} 只管键缺失，值为 None 时 AttributeError"))
                             break
     return sorted(hits)
@@ -493,7 +514,7 @@ def check_polygon_area_fan(here: Path, only=None):
                 for s in fastast.walk(inner))
             if has_adjacent:
                 continue
-            hits.append((p.name, node.lineno,
+            hits.append((_rel(here, p), node.lineno,
                          "多边形面积疑为「全部顶点对求和」——应只累加相邻对 (i, i+1)"))
     return sorted(hits)
 
@@ -567,7 +588,7 @@ def check_atomic_tmp_unique(here: Path, only=None):
                     used_by_replace = True
                     break
             if used_by_replace:
-                hits.append((p.name, node.lineno,
+                hits.append((_rel(here, p), node.lineno,
                              f"原子写临时名 '{tgt.id}' 是定值 —— 并发写同一目标会互踩（应含 pid/uuid）"))
     return sorted(hits)
 
@@ -662,7 +683,7 @@ def check_silent_broad_except(here: Path, only=None):
                             and isinstance(getattr(b, "value", None), ast.Constant)
                             and isinstance(b.value.value, str))]
             if acts and all(isinstance(b, (ast.Pass, ast.Continue)) for b in acts):
-                hits.append((p.name, node.lineno, "except Exception 后仅 pass/continue（静默吞未知异常）"))
+                hits.append((_rel(here, p), node.lineno, "except Exception 后仅 pass/continue（静默吞未知异常）"))
     return hits
 
 
@@ -779,7 +800,7 @@ def check_hardcoded_asset_name(here: Path, only=None):
             line = lines[no - 1] if 0 <= no - 1 < len(lines) else ""
             if ESC in line:
                 continue
-            hits.append((p.name, no, hit, val))
+            hits.append((_rel(here, p), no, hit, val))
     return sorted(hits)
 
 
@@ -863,7 +884,7 @@ def check_import_order(here: Path, only=None):
             nxt = body[1]
             if (isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant)
                     and isinstance(nxt.value.value, str)):
-                hits.append((p.name, body[0].lineno,
+                hits.append((_rel(here, p), body[0].lineno,
                              "import 排在模块 docstring 之前（docstring 会被当成普通表达式）"))
         # 是否真的 import 了 bpy —— 必须看 AST：`"import bpy"` 出现在**字符串/文档**里不算
         # （rigcheck_util.py 的 docstring 提到过这句，被旧逻辑当成 blender 脚本，连累 1458 行的自举当基准）
@@ -899,10 +920,10 @@ def check_import_order(here: Path, only=None):
             if not (mods & locale_names):
                 continue
             if boot is None:
-                hits.append((p.name, node.lineno,
+                hits.append((_rel(here, p), node.lineno,
                              "blender 脚本 import 仓内模块，但全文件没有 sys.path 自举"))
             elif node.lineno < boot:
-                hits.append((p.name, node.lineno,
+                hits.append((_rel(here, p), node.lineno,
                              f"import 仓内模块({','.join(sorted(mods & locale_names))}) 早于路径自举（第 {boot} 行）"))
     return hits
 
