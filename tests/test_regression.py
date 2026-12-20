@@ -1735,7 +1735,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     def test_probes_share_absolute_delta_helper(self):
         # 口径单源：直接调用 edge_delta_mm，或经共享度量层 measure_edge_deform（其内部只调 edge_delta_mm）
-        self.assertIn("edge_delta_mm(", read_src("anim_action_eval.py"),
+        self.assertIn("edge_delta_mm(", read_src("core/anim_action_eval.py"),
                       "共享度量层必须走 rigcheck_util.edge_delta_mm")
         for name in ("anim_probe.py", "pose_frame_worst.py", "pose_worst_edges.py", "anim_defect_export.py"):
             src = read_src(name)

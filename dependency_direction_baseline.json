@@ -20,8 +20,6 @@
    "pose/pose_deform_edge_forensics.py": 1,
    "pose/pose_deform_ledger.py": 1,
    "pose/pose_foot_roll_probe.py": 1,
-   "pose/pose_frame_heat.py": 1,
-   "pose/pose_frame_worst.py": 1,
    "pose/pose_metrics.py": 1,
    "pose/pose_probe.py": 1,
    "pose/pose_sweep.py": 2,

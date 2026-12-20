@@ -42,7 +42,7 @@ STOCK = {
     # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。
     # 只减不增：修好一处就从本表下调，同一文件变多即红。
     "silent-broad-except": {
-        'anim/anim_action_eval.py': 6,
+        'core/anim_action_eval.py': 6,
         'anim/anim_playback_fixture.py': 1,
         'bind/bind_priority.py': 1,
         'chain/chain_prune.py': 1,

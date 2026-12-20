@@ -202,7 +202,7 @@ def test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly():
     assert len(recs) == 13
     assert recs[0] == {"scene_frame": 101, "action_frame": 1, "domain": SAMPLING_NLA_SCENE}
     # iter_plan_frames 不得内部 set_frame：list() 会提前把场景推到末帧，导致全帧测同一姿态
-    mod_src = (HERE / "anim" / "anim_action_eval.py").read_text(encoding="utf-8")
+    mod_src = (HERE / "core" / "anim_action_eval.py").read_text(encoding="utf-8")
     tree = ast.parse(mod_src)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "iter_plan_frames")
     calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)

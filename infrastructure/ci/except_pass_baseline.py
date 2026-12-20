@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 from paths_hash import REPORT_BACKUP_MANIFEST_REL, REPORT_CRITERIA_AUDIT_REL  # noqa: E402
 
 FROZEN = {
-    'anim/anim_action_eval.py': 6,
+    'core/anim_action_eval.py': 6,
     'anim/anim_cycle_test.py': 1,
     'anim/anim_playback_fixture.py': 1,
     'bind/bind_flow_support.py': 4,

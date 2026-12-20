@@ -19,7 +19,7 @@ import bpy, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from riglib import pick_armature, neutralize_double_deform, mesh_children
-from anim.anim_action_eval import build_action_plan, prepare_action, set_frame
+from core.anim_action_eval import build_action_plan, prepare_action, set_frame
 from core.mesh_scan import mesh_edges  # noqa: E402
 
 argv = _argv()

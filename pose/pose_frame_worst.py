@@ -24,8 +24,8 @@ from core.weight_util import dominant, group_names  # noqa: E402
 from riglib import (clear_pose, edge_lengths, iter_fcurves, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import parse_kv_argv as opts, gate_mm  # noqa: E402
-from anim.anim_action_eval import (build_action_plan, measure_edge_deform,  # noqa: E402
-                              prepare_action, set_frame)
+from core.anim_action_eval import (build_action_plan, measure_edge_deform,  # noqa: E402
+                               prepare_action, set_frame)
 
 
 def main(argv=None):
