@@ -1,6 +1,6 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from pathlib import Path
 
@@ -27,7 +27,7 @@ from rigcheck_util import asset_dir_candidates
 from tools.uv.outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
 from tools.viewer.jobs import JobQueue  # noqa: E402
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工具仓根（_rigcheck）
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 工具仓根（_rigcheck）
 HERE = REPO                                                          # 兼容既有 HERE=仓根引用
 ROOT = os.path.dirname(REPO)                                         # 资产库根
 _TRAVERSAL_DENIED = ".__denied_traversal__"

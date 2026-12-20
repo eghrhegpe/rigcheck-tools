@@ -27,7 +27,7 @@ asset_index.py — 资产素材索引 / 槽位审计 / 分件图专属检查 / �
 """
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from paths_hash import file_digest, bytes_digest  # noqa: E402
 import argparse, csv, os, re

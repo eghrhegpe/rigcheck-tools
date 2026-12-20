@@ -18,8 +18,8 @@
     此时按 x 符号切不开，宁可退回袖壳方案（返回 None），不要瞎猜。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导：仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 import numpy as np
 
 # 皮肤判定：红通道高、红明显大于绿、亮度不太低、有一定饱和度
