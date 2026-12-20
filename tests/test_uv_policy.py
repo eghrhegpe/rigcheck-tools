@@ -2,6 +2,7 @@
 """uv_policy 三层模型（facts/relations/policy）与焊接视图回归。"""
 import os, sys
 import numpy as np
+from unittest.mock import patch
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
 from uv import uv_policy as P
 P_module = P
@@ -182,12 +183,31 @@ def test_rotated_duplicate_stack_and_equivalence_group():
     F3 = np.array([[0 + 3 * k, 1 + 3 * k, 2 + 3 * k] for k in range(3)], dtype=object)
     r3 = P_module.evaluate_uv(V, VT3, F3, np.array(F3), policy="bake_projection", res=2048)
     eq = P_module.build_equivalence_groups(V, VT3, F3, np.array(F3), r3["facts"], r3["relations"], grid=128)
+    with patch.dict("sys.modules", {"cv2": None}):
+        fallback = P_module.build_equivalence_groups(V, VT3, F3, np.array(F3), r3["facts"], r3["relations"], grid=128)
+    assert fallback["groups"][0]["max_stack_depth"] == 3, fallback
+    assert fallback["groups"][0]["shared_frac_of_group_uv"] == 1.0, fallback
     assert eq["n_groups"] == 1 and eq["groups"][0]["instances"] == 3, eq
     assert eq["groups"][0]["max_stack_depth"] == 3, eq
     assert eq["groups"][0]["shared_uv_area"] > 0 and eq["groups"][0]["shared_frac_of_group_uv"] > 0.5, eq
     print("OK rotated_duplicate_stack_and_equivalence_group", st["evidence"].get("transform"), eq["groups"][0]["max_stack_depth"])
 
-CASES = [test_clean_two_charts_pass, test_unknown_overlap_fails_and_conflict_action,
+def test_presence_is_distinct_from_existing_uv_budget():
+    res = 1024
+    clean = _eval([_panel(0, 1)], res=res)
+    for area, expected in ((0, None), (0.5, "WARN"), (16, "WARN"), (16.5, "FAIL")):
+        facts = {**clean["facts"], "self_overlap_area": area / res**2}
+        details = P.evaluate_uv_policy(facts, clean["relations"], res=res)["defects"]
+        rows = [row["severity"] for row in details if row["kind"] == "self_overlap"]
+        assert rows == ([expected] if expected else [])
+    for faces, udim, expected in ((0, False, None), (1, False, "FAIL"), (1, True, "WARN")):
+        facts = {**clean["facts"], "out_of_canvas_faces": faces}
+        details = P.evaluate_uv_policy(facts, clean["relations"], res=res, udim_allowed=udim)["defects"]
+        rows = [row["severity"] for row in details if row["kind"] == "out_of_canvas"]
+        assert rows == ([expected] if expected else [])
+
+
+CASES = [test_presence_is_distinct_from_existing_uv_budget, test_clean_two_charts_pass, test_unknown_overlap_fails_and_conflict_action,
          test_mirror_stack_allowed_for_bake_but_conflict_for_generation,
          test_duplicate_part_stack_detected, test_overlap_tolerance_scales_with_resolution,
          test_flip_and_zero_area_are_fail_with_local_repair,

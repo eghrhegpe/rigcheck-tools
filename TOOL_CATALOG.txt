@@ -8,6 +8,7 @@ anim/anim_cycle_test.py
 anim/anim_defect_export.py
 anim/anim_defect_fixture.py
 anim/anim_defect_protocol.py
+anim/anim_deform_attrib.py
 anim/anim_diag_suite.py
 anim/anim_fix_modes.py
 anim/anim_fkwalk.py
@@ -957,12 +958,16 @@ uv/uv_auto_plan.py
 uv/uv_chart_merge.py
 uv/uv_chart_shape.py
 uv/uv_conncomp_probe.py
+uv/uv_cut_relocation.py
+uv/uv_defect_probe.py
 uv/uv_diag_viz.py
 uv/uv_disk_param.py
 uv/uv_fill_audit.py
 uv/uv_from_2kpbr.py
+uv/uv_gate_tier.py
 uv/uv_global_pack.py
 uv/uv_hot_check.py
+uv/uv_incremental_weld.py
 uv/uv_injectivity.py
 uv/uv_iris_px.py
 uv/uv_island_coarsen.py
@@ -972,6 +977,7 @@ uv/uv_island_stats.py
 uv/uv_layout_png.py
 uv/uv_ledger_probe.py
 uv/uv_legalize.py
+uv/uv_local_rewrap.py
 uv/uv_merge_engine.py
 uv/uv_micro_absorb.py
 uv/uv_minimal_repair.py
@@ -982,6 +988,7 @@ uv/uv_policy.py
 uv/uv_probe.py
 uv/uv_raster_coverage.py
 uv/uv_regen.py
+uv/uv_reuse_metrics.py
 uv/uv_seam_atlas.py
 uv/uv_seam_metrics.py
 uv/uv_semantic_check.py
@@ -1002,8 +1009,12 @@ uv/uv_tex_check.py
 uv/uv_texel_metrics.py
 uv/uv_topology.py
 uv/uv_transfer.py
+uv/uv_transfer_surface.py
 uv/uv_verdict.py
+uv/uv_weld_matrix.py
 uv/uv_weld_pack.py
+uv/uv_weld_reference.py
+uv/uv_weld_survey.py
 uv/uv_weld_view.py
 uv/uv_winding.py
 variant/variant_redesign_check.py

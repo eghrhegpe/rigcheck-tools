@@ -25,11 +25,13 @@ _bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/byp
 # ── 一次算清「本次暂存了什么」 ──
 # 原来每个阶段各跑一次 `git diff --cached`（7 次子进程）。pre-commit 期间 index 不会变，
 # 算一次就够；也保证七个阶段看到的是同一份名单（并行时这点尤其重要）。
-staged_acm=$(git diff --cached --name-only --diff-filter=ACM)
+staged_acm=$(git diff --cached --name-only --diff-filter=ACMRT)
 staged_py=$(printf '%s\n' "$staged_acm" | grep -E '\.py$')
-staged_add_root=$(git diff --cached --name-only --diff-filter=A | grep -E '^[^/]+\.py$')
-staged_add_layer=$(git diff --cached --name-only --diff-filter=A | grep -E '^infrastructure/.*\.py$' | grep -v '/__init__\.py$' || true)
-staged_add_tool=$(printf '%s\n%s\n' "$staged_add_root" "$staged_add_layer" | grep -v '^$' || true)
+# 2026-12-19：族/分层目录化后 2093/2103 脚本在子目录，旧写法只看根级 + infrastructure/
+# 让 anim/、tools/、workflows/… 新增件不触发增量闸。所有新增 .py（除 __init__）都算。
+# 2026-12-20：git mv/复制来的 .py 是 R/C 不是 A；旧 --diff-filter=A 会让改名件绕过增量闸。
+staged_add_tool=$(git diff --cached -M --name-only --diff-filter=ACR | grep -E '\.py$' \
+  | grep -v '/__init__\.py$' | grep -v '^__init__\.py$' || true)
 staged_uf=$(printf '%s\n' "$staged_acm" | grep -E '(\.py$|topo_uf_sites\.json|docs/1204-)')
 
 tmp="${TMPDIR:-/tmp}/precommit.$$"
@@ -100,12 +102,17 @@ stage_smoke() {
   [ -f "$ss" ] || ss="$root/_rigcheck/smoke_start.py"
   [ -f "$ss" ] || ss="$root/smoke_start.py"
   [ -f "$ss" ] || return 0
-  files=$(printf '%s\n' "$staged_py" | grep -v '^test_' \
+  # 2026-12-19：分层后测试在 tests/ 下；旧过滤只排根级 `test_*`，把 tests/test_*.py
+  # 当普通脚本交给 smoke_start 跑，其中建临时 git 仓的用例在 GIT_DIR 泄漏时会改写活仓 HEAD。
+  # 测试文件不进启动冒烟，且摘掉 GIT_* 环境（同上 testrun）。
+  files=$(printf '%s\n' "$staged_py" | grep -v -E '^(tests/|test_)' \
     | while IFS= read -r f; do
         [ -f "$root/$f" ] && printf '%s,' "$f"
       done | sed 's/,$//')
   [ -n "$files" ] || return 0
-  (cd "$root" && python3 "$ss" --files "$files" --blender --jobs 4 --timeout 6 2>&1)
+  (cd "$root" && env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_OBJECT_DIRECTORY \
+      -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_COMMON_DIR \
+      python3 "$ss" --files "$files" --blender --jobs 4 --timeout 6 2>&1)
 }
 
 stage_table() {

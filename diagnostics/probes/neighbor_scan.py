@@ -1,3 +1,13 @@
+"""neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
+
+为什么单独一支：`ik_worst_edges` 只打最差边两端权重，看不出「相邻骨（twist/thigh/toe）
+有没有渗进小腿带」，也看不出最差边是不是短边放大（l0 小、绝对增量小但相对应变大）。
+本支做三件事：① 逐骨权重沿 z 剖面（看渗透深度）；② 按相对应变（inc/l0）排序；
+③ 参数消融：把指定骨组在踝上带内清零再复测，看峰值是否真由该骨造成。
+用法：blender -b --factory-startup -P neighbor_scan.py -- <blend> [--side L|R] [--mm 40]
+       [--band 0,220] [--drop DEF-thigh.L,DEF-toe.L] [--json out.json]
+"""
+
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
@@ -10,15 +20,6 @@ from core.eval import vert_array, vert_map  # noqa: E402  （唯一实现：core
 from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
 from core.weight import weight_vec, group_name_map  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
-"""neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
-
-为什么单独一支：`ik_worst_edges` 只打最差边两端权重，看不出「相邻骨（twist/thigh/toe）
-有没有渗进小腿带」，也看不出最差边是不是短边放大（l0 小、绝对增量小但相对应变大）。
-本支做三件事：① 逐骨权重沿 z 剖面（看渗透深度）；② 按相对应变（inc/l0）排序；
-③ 参数消融：把指定骨组在踝上带内清零再复测，看峰值是否真由该骨造成。
-用法：blender -b --factory-startup -P neighbor_scan.py -- <blend> [--side L|R] [--mm 40]
-       [--band 0,220] [--drop DEF-thigh.L,DEF-toe.L] [--json out.json]
-"""
 import json
 import sys
 

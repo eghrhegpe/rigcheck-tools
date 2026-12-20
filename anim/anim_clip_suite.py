@@ -280,7 +280,7 @@ def init_scene():
         _mats = [g.name for g in (getattr(_info["me"], "materials", None) or ()) if g is not None]
         _bones = sorted({b for b in _info["dom"] if b})
         _sk_meshes.append({"name": _info["name"], "materials": _mats, "bones": _bones})
-    _hem_counts = {_info["name"]: len(_info.get("skirt", {}).get("hem", ())) for _info in MESH_INFOS}
+    _hem_counts = {_info["name"]: len((_info.get("skirt") or {}).get("hem", ())) for _info in MESH_INFOS}
     SKIRT_SEMANTICS = diagnose_skirt(
         _sk_meshes, [pb.name for pb in arm.pose.bones], _hem_counts)
     print("SKIRT_SEMANTICS " + json.dumps(SKIRT_SEMANTICS, ensure_ascii=False))
@@ -376,7 +376,7 @@ _STRAIN_SHEAR = 0.8
 _STRAIN_COMP = 1.0 / _STRAIN_STRETCH
 
 
-def measure(frame=0):
+def measure(frame=0, return_edge_samples=False):
     deps = bpy.context.evaluated_depsgraph_get()
     mesh_metrics = {}
     edge_samples = {}
@@ -515,11 +515,17 @@ def measure(frame=0):
             "shear_max": round(max((mm["strain"]["shear_max"] for mm in mesh_metrics.values()
                                     if mm.get("strain")), default=0.0), 4),
         }
-    return dict(head=head, p99=p99, p99_part=p99_part, p99_global=p99_global,
-                p99_worst_mesh=p99_worst_mesh, exceedance_ratio=exceedance_ratio,
-                deform=deform, smax=smax, meshes=mesh_metrics,
-                strain=strain_summary, _strain_events=strain_events,
-                fz=fz, ank=ank, knee=knee, hips=hips, knee_fwd=kf, worst=worst)
+    out = dict(head=head, p99=p99, p99_part=p99_part, p99_global=p99_global,
+               p99_worst_mesh=p99_worst_mesh, exceedance_ratio=exceedance_ratio,
+               deform=deform, smax=smax, meshes=mesh_metrics,
+               strain=strain_summary, _strain_events=strain_events,
+               fz=fz, ank=ank, knee=knee, hips=hips, knee_fwd=kf, worst=worst)
+    if return_edge_samples:
+        out["_edge_samples"] = {
+            info["name"]: {"ratio": edge_samples[info["name"]]["stretch"],
+                           "edges": info["E"], "dom": info["dom"], "rest": info["rest"]}
+            for info in MESH_INFOS if (edge_samples.get(info["name"]) or {}).get("stretch") is not None}
+    return out
 
 
 
@@ -1141,7 +1147,7 @@ def main(argv=None):
         LEG = float(np.linalg.norm(ANK["L"] - HIP["L"]))
         if stride > 1e-6:
             c_min = LEG - math.sqrt(max((LEG * 0.995) ** 2 - (stride / 2) ** 2, 1e-6))
-            cfg["crouch"] = c_min + 0.008
+            cfg["crouch"] = c_min + 0.008 + float(os.environ.get("CLIP_CROUCH_EXTRA", "0") or 0.0)
         print(f"CLIP {name}: reach-leg={LEG:.3f} crouch={cfg['crouch']*1000:.0f}mm")
         frames = []
         strain_events = []

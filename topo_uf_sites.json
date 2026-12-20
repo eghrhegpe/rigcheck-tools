@@ -76,6 +76,16 @@
    "line": 82
   },
   {
+   "site": "uv/uv_incremental_weld.py",
+   "func": "_union_find.find",
+   "line": 81
+  },
+  {
+   "site": "uv/uv_island_coarsen.py",
+   "func": "recuts.root",
+   "line": 75
+  },
+  {
    "site": "uv/uv_semantic_seam.py",
    "func": "dijkstra_seam",
    "line": 141
@@ -87,6 +97,16 @@
   }
  ],
  "notes": {
+  "uv/uv_island_coarsen.py::recuts.root": {
+   "key_space": "face-index",
+   "semantic": "对偶图并查集：节点=三角面，边=同一 recut 组内相邻面对（mode 决定 weld/swap/open 触发集合），局部 recut 分组用",
+   "target_api": "none",
+   "root_policy": "half-path 压缩，先 root 后接线，顺序合并",
+   "output_policy": "分组 only：root 值只用于 recut 组内配对/分组，不落盘不对外",
+   "compatibility": "分组 only：标签编号不外泄，迁 core.topo.components 划分一致",
+   "status": "exception",
+   "exception_reason": "recut 内嵌局部循环、分组消费即弃；分组 only 迁移无净收益"
+  },
   "b1probe/repack.py::_assign_components.find": {
    "key_space": "vertex",
    "semantic": "面共享顶点",
@@ -565,6 +585,16 @@
    "output_policy": "ra→rb",
    "compatibility": "ra→rb",
    "status": "exception"
+  },
+  "uv/uv_incremental_weld.py::_union_find.find": {
+   "key_space": "vt-index",
+   "semantic": "增量切口缝合求解器内部：把 seam pairs 归并成连通分量（缝合连通块），局部求解用",
+   "target_api": "none",
+   "root_policy": "rb→ra，路径减半，先 root 后接线",
+   "output_policy": "分组 only：只用于本次求解的分组/配对面，不落盘不对外",
+   "compatibility": "分组 only：labels 编号不外泄；与 core.topo 的连通划分口径一致",
+   "status": "exception",
+   "exception_reason": "vt 索引空间的局部 seam 连通块，消费即弃；求解器纯 Python/numpy 增量切口专用"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",

@@ -19,6 +19,8 @@ NATIVE_BLENDER_TESTS = (
     "tests/test_bone_p0_blender_cover_trim.py",
     "tests/test_bone_p0_blender_live_map.py",
     "tests/test_anim_defect_sweep.py",
+    "tests/test_anim_oracle_blender.py",
+    "tests/test_anim_blender_semantics.py",
 )
 
 # Existing unavailable cases from the serial baseline (Actions #582).

@@ -266,7 +266,7 @@ def _capture(outdir, src, pose, *, preloaded=False):
         deep_i = marks[0]
         dp = verts_w[deep_i]
         # 黄杆 = 真实最短退出路径：穿透点 → 躯干最近表面点（审查 P2）
-        near = r.get("nearest", {}).get(deep_i)
+        near = (r.get("nearest") or {}).get(deep_i)
         if near is not None:
             import mathutils
             mid = (dp + near) / 2

@@ -20,7 +20,14 @@ export function createStage(canvas) {
   const grid = new THREE.GridHelper(2, 20, 0x2a323d, 0x20262e);
   scene.add(grid);
 
-  const base = createBaseStage({ canvas, scene, camera, controls, minSize: 120 });
+  const base = createBaseStage({ canvas, camera, minSize: 120 });
 
-  return { renderer: base.renderer, scene, camera, controls, resize: base.resize, grid, unavailable: base.unavailable };
+  function dispose() {
+    reduceMotion.removeEventListener?.('change', applyMotionPref);
+    controls.dispose();
+    grid.geometry.dispose();
+    grid.material.dispose();
+    base.dispose();
+  }
+  return { dispose, renderer: base.renderer, scene, camera, controls, resize: base.resize, grid, unavailable: base.unavailable };
 }

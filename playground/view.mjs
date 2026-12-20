@@ -1,10 +1,26 @@
+import {locateVertices} from './selection.js';
+import {aim, captureView, fitDistance, restoreView} from './camera.js';
+import {createBaseStage} from './stage_core.js';
 import * as T from 'three';
 import {OrbitControls} from './OrbitControls.js';
 
 export function viewer(canvas) {
-  const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(36, 1, 0.001, 100);
+  let previousAspect = 0;
+  const base = createBaseStage({canvas, camera, alpha:true, target:canvas, minSize:1,
+    onResize() {
+      if (!previousAspect) return;
+      const ratio = Math.min(1, previousAspect) / Math.min(1, camera.aspect);
+      previousAspect = camera.aspect;
+      if (ratio !== 1) aim(camera, controls, controls.target, controls.getDistance() * ratio);
+      render();
+    }
+  });
+  const {renderer} = base;
+  if (!renderer) {
+    base.dispose();
+    throw Error(base.unavailable);
+  }
   const controls = new OrbitControls(camera, canvas);
   controls.minDistance = 0.08;
   controls.maxDistance = 25;
@@ -28,20 +44,12 @@ export function viewer(canvas) {
   const dot = new T.PointsMaterial({map:new T.CanvasTexture(icon), transparent:true,
     depthTest:false, depthWrite:false, sizeAttenuation:false, size:17});
   function home() {
-    controls.target.set(0,0,0);
-    camera.position.set(0,0,Math.max(1,1/camera.aspect)*3.75);
-    controls.update(); render();
+    aim(camera, controls, new T.Vector3(), fitDistance(camera, 1, 3.75 / Math.min(1, camera.aspect)), new T.Vector3(0,0,1));
+    render();
   }
-  let previousWidth = 0;
-  new ResizeObserver(() => {
-    const {clientWidth:w, clientHeight:h} = canvas;
-    if (!w || !h) return;
-    renderer.setSize(w,h,false);
-    camera.aspect = w/h;
-    camera.updateProjectionMatrix();
-    if (previousWidth !== w) home(); else render();
-    previousWidth = w;
-  }).observe(canvas);
+  previousAspect = camera.aspect;
+  const observer = new ResizeObserver(base.resize);
+  observer.observe(canvas);
 
   function load(model,bend) {
     const next = new T.Group();
@@ -100,31 +108,41 @@ export function viewer(canvas) {
       scene.remove(group);
       for (const item of group.children) item.geometry.dispose();
     }
+    next.userData.vertices = model.vertices;
     group = next; scene.add(group); home(); mark([]);
   }
   function mark(ids) {
     if (pins) { scene.remove(pins); pins.geometry.dispose(); pins = null; }
-    const points = [];
-    for (const item of group.children) {
-      const pos = item.geometry.attributes.position;
-      for (const id of ids) {
-        const i = id - item.userData.base;
-        if (i>=0 && i<pos.count) points.push(new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(group.matrixWorld));
-      }
-    }
+    if (!ids.length) { render(); return true; }
+    const spans = group.children.map(item => ({
+      base:item.userData.base, count:item.geometry.attributes.position.count
+    }));
+    const hits = locateVertices(ids, spans, group.userData.vertices);
+    if (!hits) { render(); return false; }
+    const points = hits.map(([part, local]) => new T.Vector3()
+      .fromBufferAttribute(group.children[part].geometry.attributes.position, local)
+      .applyMatrix4(group.matrixWorld));
     if (points.length) {
       pins = new T.Points(new T.BufferGeometry().setFromPoints(points),dot);
       pins.renderOrder = 10; scene.add(pins);
     }
     render();
+    return true;
   }
   function focus() {
     if (!pins) return;
     const sphere = new T.Box3().setFromObject(pins).getBoundingSphere(new T.Sphere());
-    const direction = camera.position.clone().sub(controls.target).normalize();
-    controls.target.copy(sphere.center);
-    camera.position.copy(sphere.center).addScaledVector(direction,Math.max(0.22,sphere.radius*4.7/Math.min(1,camera.aspect)));
-    controls.update(); render();
+    const state = captureView(camera, controls);
+    const aspect = camera.aspect;
+    aim(camera, controls, sphere.center, fitDistance(camera, sphere.radius,
+      Math.max(0.22, sphere.radius * 4.7 / Math.min(1, camera.aspect))));
+    render();
+    return () => {
+      restoreView(camera, controls, state);
+      if (aspect !== camera.aspect) aim(camera, controls, state.target,
+        controls.getDistance() * Math.min(1, aspect) / Math.min(1, camera.aspect));
+      render();
+    };
   }
   function toggle() {
     wire = !wire;
@@ -144,5 +162,16 @@ export function viewer(canvas) {
     camera.position.setFromSpherical(offset).add(controls.target);
     controls.update(); render();
   };
-  return {load, home, mark, focus, toggle, zoom};
+  function dispose() {
+    observer.disconnect();
+    canvas.onkeydown = null;
+    controls.removeEventListener('change', render);
+    controls.dispose();
+    for (const item of group?.children ?? []) item.geometry.dispose();
+    pins?.geometry.dispose();
+    dot.map.dispose();
+    for (const material of [surface, lines, dot]) material.dispose();
+    base.dispose();
+  }
+  return {load, home, mark, focus, toggle, zoom, dispose};
 }

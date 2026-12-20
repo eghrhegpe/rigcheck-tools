@@ -1,4 +1,4 @@
-"""同名不同职：`core/skirt_bvh.py` 改名 `core/skirt_bvh.py`（2026-12-13）。
+"""同名不同职：`core/skirt.py` 改名 `core/skirt_bvh.py`（2026-12-13）。
 
 dup_gate 的 3 对真分叉里，`skirt.py` 这对根本不是分叉：
   · `core/skirt_bvh.py`    = 裙层穿模计数（BVH 求交，依赖 bpy）
@@ -7,8 +7,8 @@ dup_gate 的 3 对真分叉里，`skirt.py` 这对根本不是分叉：
 把「计数」那侧叫成它实际在做的事（collide），让 `skirt` 这个名字只归分件。
 
 这里钉四件事：
-  ① `core/skirt_bvh.py` 不存在，`core/skirt_bvh.py` 在；
-  ② 全仓（提交树）没有 `core.skirt_bvh` 引用；
+  ① `core/skirt.py` 不存在，`core/skirt_bvh.py` 在；
+  ② 全仓（提交树）没有 `core.skirt` 引用；
   ③ 五个公开函数仍在（改名不是重写）；
   ④ `parts/skirt.py` 仍是 `Skirt(Part)`，没被误并。
 
@@ -41,7 +41,7 @@ def check(cond, msg):
 
 def main():
     core = HERE / "core"
-    check(not (core / "skirt.py").exists(), "core/skirt_bvh.py 仍在（应改名 skirt_bvh.py）")
+    check(not (core / "skirt.py").exists(), "core/skirt.py 仍在（应改名 skirt_bvh.py）")
     new = core / "skirt_bvh.py"
     check(new.exists(), "core/skirt_bvh.py 不存在")
     if new.exists():
@@ -61,7 +61,7 @@ def main():
             t = p.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if re.search(r"core\.skirt(?!_bvh)", t) or "core/skirt.py" in t:
+        if re.search(r"\bcore\.skirt\b", t) or "core/skirt.py" in t:
             stale.append(rel)
     check(not stale, "仍有 core.skirt 引用：%s" % stale[:5])
 

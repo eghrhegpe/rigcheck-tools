@@ -38,41 +38,74 @@ def _tree_of(p):
         return None
 
 
-def _scan(here: Path, pattern: str, only=None):
-    """判据扫描的文件集：`only` 给文件名集合时只扫这些（pre-commit 只判本次，D7-7c）。
+def _rel(here: Path, p: Path) -> str:
+    """规则命中一律回**相对仓根路径**：基线冻结表、去重和报告都用同一把钥匙。
 
-    2026-12-12：加了 `TOOLLINT_SCOPE=all` 才递归。默认仍只扫根级——因为钩子按文件名
-    判「本次改动」，递归会把 `tests/` 里的同名文件也拉进来。但**默认口径必须可数**：
-    `toollint.scan_stats()` 会报「根级 847 / 全树 1337」，让那 490 个子目录文件显形，
-    而不是安静地不存在于每个判据的视野里（hello-3dneko 上 168 个文件全在子目录，
-    20 条判据里 16 条给出「空 = 绿」）。
+    旧规则回 `p.name`，而 `toollint_rules_baseline.STOCK` 的键是 `tools/viewer/...`；
+    分层后子目录文件永远匹配不上基线 → 要么重复报红、要么整条规则在根级失明。
     """
+    try:
+        return p.relative_to(here).as_posix()
+    except ValueError:
+        return p.name
+
+
+def _scan(here: Path, pattern: str, only=None):
+    """判据扫描的文件集（单一语义源）。
+
+    口径（2026-12-19 收口）：
+      · 默认 = 规范脚本 `registry.script_paths(here)`（根级 + 族目录 + 分层目录）；
+        `test_*.py` 模式额外包含 `tests/`（测试退出码规则要能看到分层后的测试）。
+      · `only` = pre-commit 增量，按 basename / 相对路径 / stem 解析规范脚本 + tests。
+      · `TOOLLINT_SCOPE=root` / `all` 仅作显式调试逃生口（`--tree` 用 all 量任意外部树）。
+    旧默认 root 让分类到子目录后的 20 条规则只扫根级 10 件，读数绿但整套失明。
+    """
+    import fnmatch
     import os
-    scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    import registry
+    scope = (os.environ.get("TOOLLINT_SCOPE") or "").strip().lower()
     if only:
         only = {str(n) for n in only}
         rels = {n for n in only if "/" in n}
         names = only - rels
         out = set()
+        # 2026-12-20：显式相对路径（run_fast 的全层级 staged .py）直接按 here/rel 解析，
+        # 不要求文件在 registry.script_paths 池里（scripts/ archive/ 等未声明目录也能判）。
         for n in rels:
-            p = here / n
-            if p.is_file() and ".git" not in p.parts and p.match(pattern):
-                out.add(p)
+            q = here / n
+            if q.is_file() and ".git" not in q.parts and fnmatch.fnmatch(q.name, pattern):
+                out.add(q)
         if names:
-            it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
-            out.update(p for p in it
-                       if p.is_file() and ".git" not in p.parts and p.name in names)
+            pool = list(registry.script_paths(here))
+            td = here / "tests"
+            if td.is_dir():
+                pool += sorted(td.glob("*.py"))
+            for q in pool:
+                if not q.is_file() or ".git" in q.parts:
+                    continue
+                if not fnmatch.fnmatch(q.name, pattern):
+                    continue
+                rel = q.relative_to(here).as_posix()
+                if q.name in names or q.stem in names or rel in names or rel[:-3] in names:
+                    out.add(q)
         return sorted(out)
-    it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
-    return sorted(p for p in it if p.is_file() and ".git" not in p.parts)
+    if scope == "all":
+        return sorted(q for q in here.rglob(pattern) if q.is_file() and ".git" not in q.parts)
+    if scope == "root":
+        return sorted(q for q in here.glob(pattern) if q.is_file())
+    pool = list(registry.script_paths(here))
+    if pattern.startswith("test_"):
+        td = here / "tests"
+        if td.is_dir():
+            pool += sorted(td.glob("*.py"))
+    out = []
+    for q in pool:
+        if not q.is_file() or ".git" in q.parts:
+            continue
+        if fnmatch.fnmatch(q.name, pattern):
+            out.append(q)
+    return sorted(set(out))
 
-
-def _rel(here: Path, p: Path) -> str:
-    """规则命中坐标统一为相对仓库根的路径（子目录同名文件不互相冒名，run_fast 也按它匹配新增行）。"""
-    try:
-        return p.relative_to(here).as_posix()
-    except ValueError:
-        return p.name
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -147,10 +180,12 @@ def check_exit_code_contract(here: Path, only=None):
     # 而 _scan 默认只看根级 → 规则扫不到任何被调用脚本（恒真空转）。
     # 这里改成**按台账清单逐个看**：清单就是「被 run.py 子进程调用的脚本」的唯一真源。
     if only:
-        rel_only = {n if str(n).endswith(".py") else str(n) + ".py" for n in only}
-        bare = {n for n in rel_only if "/" not in n}
+        names = {n if str(n).endswith(".py") else str(n) + ".py" for n in only}
+        bare = {n for n in names if "/" not in n}
+        stems = {Path(n).stem for n in names}
         rels = [r for r in sorted(called)
-                if r in rel_only or Path(r).name in bare or Path(r).name in rel_only]
+                if r in names or Path(r).name in names or Path(r).name in bare
+                or Path(r).stem in stems]
     else:
         rels = sorted(called)
     for rel in rels:
@@ -288,6 +323,56 @@ def _test_calls_exit(tree, main_block) -> bool:
                 return True
     called = {sub.func.id for sub in fastast.walk(main_block)
               if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)}
+    # 2026-12-20：`for c in CASES: c()` 的测试聚合写法（uv/texgen 的 test_*.py 实测 10 件）。
+    # 循环变量本身不是函数名，旧口径只看 `called` 会漏掉 CASE 列表里的 test_*；
+    # 只要列表字面量可静态解析（模块级 Assign 或内联 List/Tuple），元素函数有未吞 assert/raise
+    # 即与直接调用等价 ⇒ 豁免。无法解析（运行时生成/被 try 包住）仍保守不放行。
+    def _case_funcs(scope_nodes, assign_body):
+        out = set()
+        lists = {}
+        for st in list(tree.body) + list(assign_body):
+            if (isinstance(st, ast.Assign)
+                    and isinstance(st.value, (ast.List, ast.Tuple))
+                    and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name)):
+                lists[st.targets[0].id] = st.value.elts
+        for scope in scope_nodes:
+            for sub in fastast.walk(scope):
+                if not isinstance(sub, ast.For):
+                    continue
+                it = sub.iter
+                elems = it.elts if isinstance(it, (ast.List, ast.Tuple)) else None
+                if elems is None and isinstance(it, ast.Name):
+                    elems = lists.get(it.id)
+                if elems:
+                    out.update(e.id for e in elems if isinstance(e, ast.Name))
+        return out
+
+    main_body = main_block.body if isinstance(main_block, ast.If) else []
+    called.update(_case_funcs([main_block], main_body))
+    # `if __name__ == "__main__": main()` 且 main() 内部再 `for fn in fns: fn()`（实测
+    # test_uv_semantic_policy）：把 main 函数体也当作用例聚合作用域解析一层。
+    # 2026-12-20：`main()` 里逐个调 `t_*()` 的常见写法（uv 新增 4 件）同样要把 main
+    # 可达的本文件函数并进 called；否则只看到 main 本身没 assert 而误报。
+    local_funcs = {st.name: st for st in tree.body if isinstance(st, ast.FunctionDef)}
+    frontier = set(called)
+    seen_calls = set()
+    while frontier:
+        fn_name = frontier.pop()
+        if fn_name in seen_calls:
+            continue
+        seen_calls.add(fn_name)
+        called.add(fn_name)
+        st = local_funcs.get(fn_name)
+        if st is None:
+            continue
+        called.update(_case_funcs([st], st.body))
+        for sub in fastast.walk(st):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
+                if sub.func.id in local_funcs and sub.func.id not in called:
+                    frontier.add(sub.func.id)
+                else:
+                    called.add(sub.func.id)
+            # 保持循环变量形态已进 called
     if not called:
         return False
     parents = {id(c): n for n in fastast.walk(tree) for c in ast.iter_child_nodes(n)}
@@ -848,9 +933,14 @@ def local_mods(here: Path) -> set:
     `ModuleNotFoundError: No module named 'limits'` 才暴露。名单必须从盘上取，不能靠人记。
     """
     names = set(LOCAL_MODS)
-    # 不写 `try: … except OSError: pass`——规则 28 上一个跑次刚把它自己抓了（本文件第 760 行）。
-    # `is_dir()` 先判，目录不存在就只用硬编码名单。
-    for f in (sorted(here.glob("*.py")) if here.is_dir() else ()):
+    # 2026-12-20：族/分层后不只根级模块可 import；从规范脚本清单取 stem（temp 仓无布局时
+    # registry.script_paths 仍包含根级 *.py，旧测试不破）。
+    try:
+        import registry
+        cand = list(registry.script_paths(here)) if here.is_dir() else []
+    except Exception:  # noqa: BLE001
+        cand = sorted(here.glob("*.py")) if here.is_dir() else []
+    for f in cand:
         if f.stem not in ("setup", "conftest"):
             names.add(f.stem)
     return names
@@ -898,25 +988,69 @@ def check_import_order(here: Path, only=None):
         if not imports_bpy:
             continue
         lines = src.split("\n")
-        # 基准只认**模块级**自举（行首无缩进）——函数体里的 sys.path.insert 帮不到模块级 import，
+        # 基准只认**模块级**自举——函数体里的 sys.path.insert 帮不到模块级 import，
         # 拿它当基准会把正确的文件判红（2026-12-12 实测：rig_stub.py 模块级第 31 行自举、
         # 函数内第 103 行又插一次，旧逻辑取 103 → 第 32 行的 import 被误判「早于自举」）。
-        def _top(i_l):
-            # 模块级 = 顶格，或顶格 `if …:` 的一层缩进（`if HERE not in sys.path:` 是主流写法）
-            return (len(i_l[1]) - len(i_l[1].lstrip())) <= 4
+        # 2026-12-19：改 AST 识别，兼容 `import sys as _rc_sys` / `from sys import path`
+        # 这类别名写法（export_assert.py 顶部自举写成 `_rc_sys.path.insert`，旧全文
+        # 字符串找 "sys.path.insert" 漏掉首处、误取第 119 行的脚本目录插入 → 假红）。
+        sys_mods, path_mods = {"sys"}, set()
+        for n in body:
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    if a.name == "sys":
+                        sys_mods.add(a.asname or "sys")
+            elif isinstance(n, ast.ImportFrom) and (n.module or "") == "sys":
+                for a in n.names:
+                    if a.name == "path":
+                        path_mods.add(a.asname or "path")
 
-        # 基准 = **第一处模块级自举**，不要求带 dirname：pose_canonical 先 `insert(0, HERE)`
-        # 再 `insert(0, dirname(HERE))`，旧逻辑偏好 dirname 那条（第 38 行），把第 37 行正确的 import 判红。
-        boot = next((i + 1 for i, l in enumerate(lines)
-                     if _top((i, l)) and "sys.path.insert" in l), None)
-        if boot is None:      # 退路：任意缩进处（脚本风格不统一时仍能给出读数）
-            boot = next((i + 1 for i, l in enumerate(lines) if "sys.path.insert" in l), None)
+        def _module_stmts(stmts):
+            for st in stmts:
+                if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                yield st
+                for field in ("body", "orelse", "finalbody"):
+                    sub = getattr(st, field, None)
+                    if isinstance(sub, list) and not isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        yield from _module_stmts(sub)
+
+        def _is_boot_call(node):
+            if not isinstance(node, ast.Call):
+                return False
+            fn = node.func
+            if not (isinstance(fn, ast.Attribute) and fn.attr in ("insert", "append")):
+                return False
+            obj = fn.value
+            if isinstance(obj, ast.Attribute) and obj.attr == "path":
+                root = obj.value
+                return isinstance(root, ast.Name) and root.id in sys_mods
+            return isinstance(obj, ast.Name) and obj.id in path_mods
+
+        boot = None
+        for st in _module_stmts(body):
+            for node in ast.walk(st):
+                if _is_boot_call(node) and (boot is None or node.lineno < boot):
+                    boot = node.lineno
+        if boot is None:
+            # 退路：罕见的 getattr(sys, "path") 等写法仍按文本找（旧口径兜底）
+            def _top(i_l):
+                return (len(i_l[1]) - len(i_l[1].lstrip())) <= 4
+            boot = next((i + 1 for i, l in enumerate(lines)
+                         if _top((i, l)) and "sys.path.insert" in l), None)
+            if boot is None:
+                boot = next((i + 1 for i, l in enumerate(lines) if "sys.path.insert" in l), None)
         for node in body:
             mods = set()
             if isinstance(node, ast.Import):
-                mods = {a.name.split(".")[0] for a in node.names}
+                for a in node.names:
+                    mods.add(a.name.split(".")[0])
+                    mods.add(a.name.split(".")[-1])
             elif isinstance(node, ast.ImportFrom):
-                mods = {(node.module or "").split(".")[0]}
+                mp = (node.module or "").split(".")
+                if mp and mp[0]:
+                    mods.add(mp[0])
+                    mods.add(mp[-1])
             if not (mods & locale_names):
                 continue
             if boot is None:
@@ -1261,10 +1395,7 @@ def exit_in_library(here: Path, only=None):
     一次参数错误会把调用方的进程直接杀掉，或者 `input()` 把无人值守的管线挂住。
     首版不看「是否被 import」这一层，根级报 150 处 / 110 文件，绝大多数是脚本自己的 usage 退出。
     """
-    if only is None and os.environ.get("TOOLLINT_SCOPE") != "all":
-        files = sorted(here.glob("*.py"))
-    else:
-        files = sorted(set(_scan(here, "*.py", only)))
+    files = sorted(set(_scan(here, "*.py", only)))
     trees = {}
     imported = set()
     for p in files:
@@ -1276,9 +1407,12 @@ def exit_in_library(here: Path, only=None):
         trees[p] = tree
         for n in fastast.walk(trees[p]):
             if isinstance(n, ast.Import):
-                imported.update(a.name.split(".")[0] for a in n.names)
-            elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
+                for a in n.names:
+                    imported.add(a.name.split(".")[0])
+                    imported.add(a.name.split(".")[-1])
+            elif isinstance(n, ast.ImportFrom) and n.module:
                 imported.add(n.module.split(".")[0])
+                imported.add(n.module.split(".")[-1])
     if only is not None:
         # fast/only 模式只扫了本次改动的少数文件；「是否被别的文件 import」不能只看这几个，
         # 否则改了库模块却没同时改 importer 时 sys.exit 会漏判。用轻量文本扫描补全全树 imported。

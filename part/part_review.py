@@ -103,9 +103,9 @@ def build_proxy(obj, rec):
 def check_proxy(proxy, obj, rec):
     """P0 门：六项对齐。返回 [(code, msg)]，空表 = PASS。"""
     probs = []
-    if proxy.get("asset", {}).get("source_sha256") != PM.sha256_file(obj):
+    if (proxy.get("asset") or {}).get("source_sha256") != PM.sha256_file(obj):
         probs.append(("STALE", "proxy 绑的源 sha 与当前 OBJ 不一致"))
-    if proxy.get("asset", {}).get("manifest_sha256") != rec.get("manifest_sha256"):
+    if (proxy.get("asset") or {}).get("manifest_sha256") != rec.get("manifest_sha256"):
         probs.append(("PROVENANCE", "proxy 的 manifest sha 与 reconciled 不一致"))
     rf = raw_faces(obj)
     pf = proxy.get("faces") or []

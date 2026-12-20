@@ -32,6 +32,15 @@ class ExitInLibrary(unittest.TestCase):
         self.w("user_e.py", "import lib_d\n")
         self.assertEqual(T.exit_in_library(self.root), [])
 
+    def test_dotted_import_in_nested_family_flagged(self):
+        fam = self.root / "anim"; fam.mkdir()
+        (fam / "anim_lib.py").write_text(
+            "import sys\ndef f(ok):\n    if not ok:\n        sys.exit(2)\n", encoding="utf-8")
+        (fam / "anim_user.py").write_text(
+            "from anim.anim_lib import f\nf(True)\n", encoding="utf-8")
+        hits = T.exit_in_library(self.root)
+        self.assertEqual([h[0] for h in hits], ["anim/anim_lib.py"], hits)
+
     def test_input_in_library_flagged(self):
         self.w("lib_f.py", "def ask():\n    return input('?')\n")
         self.w("user_g.py", "import lib_f\n")

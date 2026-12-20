@@ -1,0 +1,83 @@
+<!doctype html><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/controls/OrbitControls.js":"../vendor/OrbitControls.js"}}</script>
+<div style="width:320px;height:240px"><canvas></canvas></div>
+<pre>pending</pre>
+<script type="module">
+import {PerspectiveCamera, Vector3} from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {aim, captureView, restoreView, standardView} from './camera.js';
+import {renderFaceSelection} from './uv.js';
+import {createUv3d} from './uv3d.js';
+const output = document.querySelector('pre'), canvas = document.querySelector('canvas');
+const active = new Set();
+for (const method of ['addEventListener', 'removeEventListener']) {
+  const original = window[method];
+  window[method] = function(type, fn, ...args) {
+    if (type === 'resize') active[method === 'addEventListener' ? 'add' : 'delete'](fn);
+    return original.call(window, type, fn, ...args);
+  };
+}
+try {
+  const camera = new PerspectiveCamera(45, 1, 0.05, 50);
+  const controls = new OrbitControls(camera, canvas);
+  const center = new Vector3(2, 1, -3);
+  for (const aspect of [1.8, 0.4]) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    for (const [name, axis] of Object.entries({
+      front:[1,0,0], back:[-1,0,0], side:[0,0,-1], top:[0,1,0]
+    })) {
+      standardView(camera, controls, center, 1, name, '+X');
+      const dir = camera.position.clone().sub(center).normalize();
+      if (dir.distanceTo(new Vector3(...axis)) > 1e-5) throw Error(name);
+      camera.updateMatrixWorld();
+      for (let i=0; i<3; i++) {
+        const ndc = center.clone().add(new Vector3().setComponent(i, 1)).project(camera);
+        if (!(Math.max(Math.abs(ndc.x), Math.abs(ndc.y), Math.abs(ndc.z)) <= 1)) throw Error('clipped');
+      }
+      const before = captureView(camera, controls);
+      aim(camera, controls, new Vector3(), 0.3);
+      restoreView(camera, controls, before);
+      if (camera.position.distanceTo(before.position)>1e-5 || !controls.target.equals(center)
+          || !camera.up.equals(before.up)) throw Error('restore');
+    }
+  }
+  controls.dispose();
+  for (let i=0; i<3; i++) {
+    const view = createUv3d(canvas);
+    if (!view.resize) throw Error('WebGL unavailable');
+    view.resize();
+    view.setMeshData({
+      positions:[0,0,0, 1,0,0, 1,1,0, 0,1,0], uvs:[0,0, 1,0, 1,1, 0,1],
+      indices:new Uint32Array([0,1,2, 0,2,3]), vertices:4, triangles:2
+    }, null, [], []);
+    view.setIslandMap(new Int32Array([0,1]), 2);
+    const host = document.createElement('span');
+    const sha = '0123456789abcdef', indices = [0,1,2,0,2,3];
+    const source = {sha, vertices:4, indices, faces:[0,1]};
+    const mesh = {src_sha:sha, vertices:4, triangles:2, indices, truncated:false};
+    let live = true;
+    renderFaceSelection(host, source, mesh, [0,1], 2, () => live, view.setSelectedIsland);
+    if (canvas.dataset.island !== '0' || host.children.length !== 2) throw Error('initial G1 island');
+    host.children[1].click();
+    if (canvas.dataset.islandFaces !== '1' || canvas.dataset.island !== '1') throw Error('island');
+    live = false;
+    host.children[0].click();
+    if (!host.hidden || canvas.dataset.island) throw Error('stale G1 selection');
+    view.setIslandMap([0], 1);
+    view.setSelectedIsland(0);
+    if (canvas.dataset.islandFaces !== '0' || canvas.dataset.island) throw Error('stale overlay');
+    view.setIslandMap([0,1], 2);
+    view.setSelectedIsland(0);
+    view.clear();
+    if (canvas.dataset.islandFaces !== '0' || canvas.dataset.island) throw Error('stale selection after clear');
+    window.dispatchEvent(new Event('resize'));
+    view.dispose();
+    if (active.size) throw Error('resize listener leaked');
+    canvas.parentElement.removeChild(canvas);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    document.querySelector('div').append(canvas);
+  }
+  output.textContent = 'PASS';
+} catch (err) { output.textContent = String(err); }
+</script>

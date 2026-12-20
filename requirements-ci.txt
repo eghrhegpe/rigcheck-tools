@@ -26,3 +26,5 @@ rtree>=1.0
 
 # devcheck 校验本文件的版本范围，不向运行时派发临时安装。
 packaging>=23
+
+flake8>=7,<8  # family-health 的 F821 负控在 CI 必须实跑。

@@ -34,7 +34,7 @@ def _install_fakes(zone_rc=2, shell_rc=0):
     """假 zone_split / part.part_split 模块：记录调用顺序，按设定 rc 行事。"""
     calls = []
 
-    zm = types.ModuleType("zone_split")
+    zm = types.ModuleType("tools.part.zone_split")
 
     def zmain(argv):
         calls.append(("zone_split", list(argv)))
@@ -57,7 +57,9 @@ def _install_fakes(zone_rc=2, shell_rc=0):
     psm.main = pmain
     psm.PART_SPLIT_REV = 2
     pm.part_split = psm
-    sys.modules["zone_split"] = zm
+    import tools.part as tp
+    tp.zone_split = zm
+    sys.modules["tools.part.zone_split"] = zm
     sys.modules["part"] = pm
     sys.modules["part.part_split"] = psm
     return calls
@@ -97,13 +99,13 @@ def main() -> int:
 
     # 防回潮：两编排都只走 dispatcher
     bf = (ROOT / "bind" / "bind_flow.py").read_text(encoding="utf-8")
-    rp = (ROOT / "run.py").read_text(encoding="utf-8")
+    bc = (ROOT / "workflows" / "binding" / "bindchain.py").read_text(encoding="utf-8")
     check("bind_flow 走 split_dispatch.split_inprocess", "split_dispatch.split_inprocess(" in bf)
     check("bind_flow 不再直调 part_split.main", "part_split.main(" not in bf)
     check("bind_flow 不再直调 zone_split", "zone_split.main(" not in bf)
-    check("run.py bindchain 走 split_dispatch.run_via_blender",
-          "split_dispatch.run_via_blender(" in rp)
-    check("run.py 不再自带 try_split 副本", "def try_split(script, out, extra):" not in rp)
+    check("bindchain 走 split_dispatch.run_via_blender",
+          "split_dispatch.run_via_blender(" in bc)
+    check("bindchain 不再自带 try_split 副本", "def try_split(script, out, extra):" not in bc)
 
     print("split_dispatch 判据 %d/%d %s" % (PASS, PASS + FAIL, "全过" if not FAIL else "有失败"))
     return 1 if FAIL else 0

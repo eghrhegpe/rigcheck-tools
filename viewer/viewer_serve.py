@@ -1474,35 +1474,47 @@ def _uv_mesh(adir, stem):
                          "读数仍有效，几何视图跳过"}
     try:
         from tools.glb import glbchunk
+        before = os.stat(glb)
         doc, binb = glbchunk.load(glb)
         accs = doc.get("accessors") or []
         positions, uvs, indices = [], [], []
         vbase = 0
+        complete = True
         for m in doc.get("meshes") or []:
             for pr in m.get("primitives") or []:
+                if pr.get("mode", 4) != 4:
+                    complete = False
                 attrs = pr.get("attributes") or {}
                 pi, ti = attrs.get("POSITION"), attrs.get("TEXCOORD_0")
                 if pi is None or ti is None or pi >= len(accs) or ti >= len(accs):
+                    complete = False
                     continue
                 if vbase >= MAX_VERTS:
                     break
                 prows = glbchunk.read_accessor(doc, binb, pi)
                 urows = glbchunk.read_accessor(doc, binb, ti)
                 if not prows or not urows:
+                    complete = False
                     continue
                 n = min(len(prows), len(urows), MAX_VERTS - vbase)
                 ii = pr.get("indices")
                 irows = (glbchunk.read_accessor(doc, binb, ii)
                          if ii is not None and ii < len(accs) else None)
+                if n != len(prows) or n != len(urows) or (ii is not None and not irows):
+                    complete = False
                 if not irows:
                     irows = [[k] for k in range(n)]
                 for row in prows[:n]:
                     positions.extend(float(v) for v in row[:3])
                 for row in urows[:n]:
                     uvs.extend(float(v) for v in row[:2])
+                if len(irows) % 3:
+                    complete = False
                 for row in irows:
                     if row and 0 <= int(row[0]) < n:
                         indices.append(int(row[0]) + vbase)
+                    else:
+                        complete = False
                 vbase += n
         if not positions:
             return {"error": "GLB 没有可读的 POSITION/TEXCOORD_0（可能是无 UV 白模）"}
@@ -1512,6 +1524,12 @@ def _uv_mesh(adir, stem):
                "positions": positions, "uvs": uvs, "indices": indices, "bbox": [lo, hi],
                "vertices": vbase, "triangles": len(indices) // 3,
                "truncated": vbase >= MAX_VERTS}
+        # Bind the compact mesh to the same source identity used by G1.
+        sha = _src_sha(glb) if complete and not out["truncated"] else None
+        after = os.stat(glb)
+        if sha and (before.st_mtime_ns, before.st_size, before.st_ino) == (
+                after.st_mtime_ns, after.st_size, after.st_ino):
+            out["src_sha"] = sha
         pbr = _uv_pbr_maps(adir, stem)
         if pbr:
             out["pbr"] = pbr
@@ -2296,6 +2314,71 @@ def _resolve_any(raw):
     return ""
 
 
+def _exact_uv_faces(source, target, selected):
+    """Require a bijection of unique oriented world triangles, ignoring UV seams."""
+    import math
+
+    def keys(mesh):
+        points, faces = mesh
+        if not all(math.isfinite(x) for pt in points for x in pt):
+            return
+        for face in faces:
+            if len(face) != 3 or any(i < 0 or i >= len(points) for i in face):
+                return
+            a, b, c = (points[i] for i in face)
+            if a == b or b == c or c == a:
+                return
+            yield min((a, b, c), (b, c, a), (c, a, b))
+
+    n = len(source[1])
+    if not n or len(target[1]) != n:
+        return None
+    lookup = {key: i for i, key in enumerate(keys(target))}
+    if len(lookup) != n:
+        return None
+    wanted = set(selected)
+    mapping = {}
+    for i, key in enumerate(keys(source)):
+        j = lookup.pop(key, None)
+        if j is None:
+            return None
+        if i in wanted:
+            mapping[i] = j
+    return mapping if not lookup and mapping.keys() == wanted else None
+
+
+def _uv_correspondence(g, stem):
+    """Optional display hint only. Never transfer the source gate verdict."""
+    from part.part_peek import load_mesh
+
+    def read(path):
+        _, xyz, polygons = load_mesh(str(path))
+        triangles = [(f[0] - 1, f[k] - 1, f[k + 1] - 1)
+                     for f in polygons for k in range(1, len(f) - 1)]
+        return list(zip(*xyz)), triangles
+
+    if not re.fullmatch(r"[\w.\-]+", stem):
+        return None
+    try:
+        rec = _status_asset(g["dir"])
+        src = _whitelist_obj(rec, g["obj"]) if rec is not None else None
+        dst, _ = _uv_glb_for(g["dir"], stem)
+        if not src or not dst or _src_sha(src) != g["src_sha"]:
+            return None
+        sha = _src_sha(dst)
+        if not sha or sha == g["src_sha"]:
+            return None
+        source, target = read(src), read(dst)
+        if len(source[1]) != g["face_count"]:
+            return None
+        mapping = _exact_uv_faces(source, target, g["faces"])
+        if mapping and _src_sha(src) == g["src_sha"] and _src_sha(dst) == sha:
+            return dict(target_sha=sha, mapping=mapping)
+    except (OSError, ValueError, TypeError, IndexError, KeyError, OverflowError):
+        return None
+    return None
+
+
 def _g1_evidence_payload(adir, rel):
     """G1 SELF_INTERSECT evidence → 当前登记源件的面定位；UNKNOWN/REJECT 都不得当 SAFE。"""
     adir = str(adir or "").strip()
@@ -2634,6 +2717,8 @@ class Handler(SimpleHTTPRequestHandler):
             (qs.get("dir") or [""])[0],
             (qs.get("obj") or [""])[0],
         )
+        if payload.get("face_mapping_safe") is True and qs.get("uv_stem"):
+            payload["uv_match"] = _uv_correspondence(payload, qs["uv_stem"][0])
         return self._json(payload, code)
 
     def _get_vcorr(self):

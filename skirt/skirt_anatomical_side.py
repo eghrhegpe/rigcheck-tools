@@ -68,7 +68,7 @@ def build(audit, revision=None):
                                  "anatomical_side": side_from_x(m["centroid_x"])}
     for d in audit.get("directions", []):
         bone = d.get("driver_bone")
-        bside = table["bones"].get(bone, {}).get("anatomical_side", UNKNOWN)
+        bside = (table["bones"].get(bone) or {}).get("anatomical_side", UNKNOWN)
         table["directions"][d["direction_id"]] = {
             "direction_id": d["direction_id"],
             "driver_bone": bone,
@@ -127,7 +127,7 @@ def check_identity(expected, actual):
 
 
 def proxy_anatomical_side(table, mesh_name):
-    return (table.get("meshes", {}).get(mesh_name) or {}).get("anatomical_side", UNKNOWN)
+    return ((table.get("meshes") or {}).get(mesh_name) or {}).get("anatomical_side", UNKNOWN)
 
 
 def load(path):

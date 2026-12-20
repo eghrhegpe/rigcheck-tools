@@ -1288,7 +1288,7 @@ def append_zero_area_triangles(V, VT, F, FT, ref_V, triangles):
 
 def write_uv_obj(path, V, VT, F, FT):
     """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（VT 用 12 位小数避免微小 chart 舍入引入重叠）。"""
-    with open(path, 'w') as fh:
+    with open(path, 'w', encoding='utf-8') as fh:
         for p in V:
             fh.write('v %.8f %.8f %.8f\n' % tuple(p[:3]))
         for t in VT:

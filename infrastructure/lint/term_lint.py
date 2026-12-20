@@ -178,15 +178,36 @@ def _git(root: Path, *args: str) -> str:
     return git_text(root, *args, default="", strip=False)
 
 
+def _staged_map(root: Path) -> dict[str, str | None]:
+    """staged 路径 → 旧路径（重命名/复制时）；2026-12-20 纳入 R 状态。"""
+    raw = _git(root, "diff", "--cached", "-M", "-z", "--name-status", "--diff-filter=AMCRT")
+    toks = [t for t in raw.split("\0") if t != ""]
+    out = {}
+    i = 0
+    while i < len(toks):
+        st = toks[i]; i += 1
+        if st[:1] in ("R", "C"):
+            if i + 1 >= len(toks):
+                break
+            old, new = toks[i], toks[i + 1]; i += 2
+            out[new] = old if st[:1] == "R" else None
+        else:
+            if i >= len(toks):
+                break
+            path = toks[i]; i += 1
+            out[path] = None
+    return out
+
+
 def _staged_md(root: Path) -> list[str]:
-    raw = _git(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=AM")
-    return [p for p in raw.split("\0") if p.endswith((".md", ".markdown")) and _in_scope(p)
+    return [p for p in _staged_map(root) if p.endswith((".md", ".markdown")) and _in_scope(p)
             and (Path(root) / p).is_file()]
 
 
-def _added_lines(root: Path, rel: str) -> list[tuple[int, str]]:
+def _added_lines(root: Path, rel: str, old: str | None = None) -> list[tuple[int, str]]:
     """单个 staged 文件的 `+` 行（新行号, 行文本）：只判本次引入，存量不连坐。"""
-    diff = _git(root, "diff", "--cached", "-U0", "--no-color", "--", rel)
+    paths = [rel] + ([old] if old else [])
+    diff = _git(root, "diff", "--cached", "-M", "-U0", "--no-color", "--", *paths)
     out, ln, seen_hunk = [], None, False
     for line in diff.splitlines():
         if line.startswith("@@"):
@@ -212,8 +233,9 @@ def _added_lines(root: Path, rel: str) -> list[tuple[int, str]]:
 def scan_staged(root: Path) -> list[dict]:
     """只扫 staged 新增行：返回 [{"file", "line", "rule", "term", "col", "text"}]。"""
     out = []
+    olds = _staged_map(root)
     for rel in _staged_md(root):
-        for ln, text in _added_lines(root, rel):
+        for ln, text in _added_lines(root, rel, olds.get(rel)):
             for h in scan_line(text):
                 out.append({"file": rel, "line": ln, **h, "text": text.strip()[:160]})
     return out

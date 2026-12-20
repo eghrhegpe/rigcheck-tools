@@ -67,7 +67,6 @@ def skinned_meshes():
 
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import os as _os, sys as _sys
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402

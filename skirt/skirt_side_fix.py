@@ -113,7 +113,7 @@ def sided_mass_any(o, bside):
         for g in v.groups:
             n = gname.get(g.group, "")
             base = n.rsplit(".", 1)[0] if n.endswith((".L", ".R")) else ""
-            if base in SIDED_BASES and bside.get(n, {}).get("side") in (LEFT, RIGHT):
+            if base in SIDED_BASES and (bside.get(n) or {}).get("side") in (LEFT, RIGHT):
                 tot += g.weight
     return tot
 
@@ -225,7 +225,7 @@ def drop_cross(objs, bside):
             continue
         dead = {vg.index for vg in o.vertex_groups
                 if vg.name.endswith((".L", ".R"))
-                and bside.get(vg.name, {}).get("side") in (LEFT, RIGHT)
+                and (bside.get(vg.name) or {}).get("side") in (LEFT, RIGHT)
                 and bside[vg.name]["side"] != mside}
         if not dead:
             continue

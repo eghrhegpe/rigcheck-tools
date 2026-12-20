@@ -333,7 +333,7 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
                                  / (vis_area / (area + 1e-12) + 1e-12), 2),
     }
     if return_masks:
-        return res, root, dist, {"P": P, "F": F, "E": E, "seam": seam, "vis": vis}
+        return res, root, dist, {"P": P, "F": F, "E": E, "seam": seam, "vis": vis, "uv_gap": uv_gap, "angles": ang}
     return res, root, dist
 
 
@@ -391,6 +391,116 @@ def layout_png(P, F, UVp, UV, cid, dist, out, title=""):
     return out
 
 
+def matched_faces(v, f, p, g, tolerance=2e-6):
+    """Y-up, same origin. Require a bijection of distinct positions before comparing faces."""
+    from scipy.spatial import cKDTree
+    from collections import Counter
+    height = np.ptp(v[:, 1])
+    if height <= 0 or np.ptp(p[:, 1]) <= 0:
+        raise ValueError("zero height")
+    scale = height / np.ptp(p[:, 1])
+    a, ia = np.unique(v, axis=0, return_inverse=True)
+    b, ib = np.unique(p, axis=0, return_inverse=True)
+    dist, ix = cKDTree(a).query(b * scale)
+    if len(a) != len(b) or len(np.unique(ix)) != len(a) or dist.max() > tolerance * height:
+        raise ValueError("position mismatch: cannot compare UV cuts")
+    left = list(map(tuple, np.sort(ia.ravel()[f])))
+    right = list(map(tuple, np.sort(ix[ib.ravel()[g]])))
+    ca, cb = Counter(left), Counter(right)
+    lookup = {key: i for i, key in enumerate(right) if cb[key] == 1 and ca[key] == 1}
+    match = np.array([lookup.get(key, -1) for key in left])
+    n = int((match >= 0).sum())
+    if not n:
+        raise ValueError("no unambiguous common triangles")
+    return match, dict(positions=len(a), reference_scale=float(scale), max_error_height=float(dist.max()/height),
+                       matched=n, excluded_local=len(f)-n, excluded_reference=len(g)-n)
+
+
+def compare_regions(source, reference, crease, png=""):
+    """Use identical edge lengths, camera and anatomical labels on both sides."""
+    import uv_island_coarsen as coarsen
+    v, f, ft, u = load_obj(source)
+    p, g, gt, b = load_obj(reference)
+    match, proof = matched_faces(v, f, p, g)
+    if ft.min() < 0 or gt.min() < 0:
+        raise ValueError("complete UVs required")
+    unit = 1000. if np.abs(v).max() < 10 else 1.
+    def audit(x, faces, tex, indices):
+        return measure(x[:, [2, 1, 0]] * [-unit, unit, unit], faces, tex, indices,
+                       crease, return_masks=True)
+    local, _, _, lm = audit(v, f, u, ft)
+    ref, _, _, rm = audit(p, g, b, gt)
+    parts, _ = coarsen.panels.adjacency(v, f)
+    parts = parts.astype(object)
+    for name, ids in coarsen.plan.discover(v, f).items():
+        parts[ids] = name
+    details = coarsen.detail_regions(v, f, build_edges(f)[1], parts, parts != 'other')
+    for name, ids in details.items():
+        parts[ids] = name
+    def pairs(mask):
+        _, adj = build_edges(mask['F'])
+        return {tuple(sorted(fs)): i for i, fs in enumerate(adj) if len(fs) == 2}
+    left, right = pairs(lm), pairs(rm)
+    angles = lm['angles']
+    normals = face_normals(lm['P'], lm['F'])
+    rows = {}
+    kept = 0
+    lines = []
+    for (i, j), k in left.items():
+        h = right.get(tuple(sorted((match[i], match[j]))))
+        if h is None:
+            continue
+        kept += 1
+        x, y = lm['P'][lm['E'][k]]
+        length = float(np.linalg.norm(x-y))
+        region = str(parts[i]) if parts[i] == parts[j] else 'interface'
+        l, r = lm['uv_gap'][k], rm['uv_gap'][h]
+        visible = lm['vis'][i] and lm['vis'][j]
+        if visible and (l or r):
+            lines.append((x, y, l, r))
+        for key in (region, 'total'):
+            row = rows.setdefault(key, dict.fromkeys(('local','reference','both','local_visible',
+                'reference_visible','local_crease','reference_crease','local_internal','reference_internal',
+                'local_back','reference_back','local_vertical','reference_vertical'), 0.))
+            if l and r:
+                row['both'] += length
+            for tag, gap, internal in [('local', l, not lm['seam'][k]), ('reference', r, not rm['seam'][h])]:
+                if gap:
+                    row[tag] += length
+                    if normals[i, 2] + normals[j, 2] < 0:
+                        row[tag+'_back'] += length
+                    if abs(x[1]-y[1]) >= length * math.cos(math.radians(30)):
+                        row[tag+'_vertical'] += length
+                    if visible:
+                        row[tag+'_visible'] += length
+                    if angles[k] > crease:
+                        row[tag+'_crease'] += length
+                    if internal:
+                        row[tag+'_internal'] += length
+    if png:
+        from PIL import Image, ImageDraw, ImageFont
+        im = Image.new('RGB', (3200, 2300), '#101927')
+        draw = ImageDraw.Draw(im)
+        points = lm['P'][:, :2]
+        center = (points.min(0)+points.max(0))/2
+        factor = np.array([2000,-2000])/np.ptp(points[:,1])
+        def project(x, side):
+            return tuple((x[:2]-center)*factor+[800+1600*side,1190])
+        for side, title in enumerate(('LOCAL', 'REFERENCE')):
+            color = ('#ff9770', '#4ce5ce')[side]
+            draw.text((800+1600*side,90), title, font=ImageFont.load_default(size=56), fill=color, anchor='mm')
+            for tri in lm['F']:
+                draw.polygon([project(points[i],side) for i in tri], fill='#29394d')
+            for x,y,l,r in lines:
+                if (l,r)[side]:
+                    draw.line([project(x,side),project(y,side)], fill='#ffffff' if l and r else color, width=5)
+        im.resize((1600,1150),Image.Resampling.LANCZOS).save(png)
+    proof.update(common_edges=kept, local_edges=len(left), reference_edges=len(right))
+    return dict(source=str(source), reference=str(reference), correspondence=proof, local=local,
+                reference_metrics=ref, crease_deg=crease,
+                common_mm={k:{t:round(x, 3) for t,x in row.items()} for k,row in rows.items()})
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("obj")
@@ -398,7 +508,15 @@ def main(argv=None):
     ap.add_argument("--crease-deg", type=float, default=40.0)
     ap.add_argument("--json", default="")
     ap.add_argument("--png", default="")
+    ap.add_argument("--compare-regions", help="reference OBJ for Y-up +X-front T-pose seam comparison")
     a = ap.parse_args(argv)
+    if a.compare_regions:
+        if a.xatlas or not a.json:
+            ap.error("--compare-regions requires --json and excludes --xatlas")
+        result = compare_regions(a.obj, a.compare_regions, a.crease_deg, a.png)
+        write_json(a.json, result, indent=2)
+        print("UVSEAM", result["correspondence"], result["common_mm"]["total"])
+        return 0
 
     V, F, UV, UVp = load_obj(a.obj)
     scale = 1000.0 if np.abs(V).max() < 10 else 1.0      # 米制资产换到 mm

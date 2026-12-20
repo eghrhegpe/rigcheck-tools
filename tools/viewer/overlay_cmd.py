@@ -10,8 +10,10 @@ HERE = Path(__file__).resolve().parents[2]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from proc_io import read_json  # noqa: E402
-from rigcheck_util import write_json, asset_dir_candidates, repo_rel, sha256_of  # noqa: E402
+import registry  # noqa: E402
+from proc_io import py_argv, read_json, run_capture  # noqa: E402
+from paths_hash import sha256_of  # noqa: E402
+from rigcheck_util import write_json, asset_dir_candidates, repo_rel  # noqa: E402
 from infrastructure.registry import status_scan  # noqa: E402
 from infrastructure.registry import run_runtime as rt  # noqa: E402
 

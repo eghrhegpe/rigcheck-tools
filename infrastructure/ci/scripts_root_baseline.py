@@ -115,6 +115,7 @@ FROZEN = frozenset(
     "unbound_scan",
     "uv_area_budget",
     "uv_conncomp_probe",
+    "uv_diag_viz",
     "uv_hot_check",
     "uv_iris_px",
     "uv_island_stats",

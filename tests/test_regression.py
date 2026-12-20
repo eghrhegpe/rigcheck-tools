@@ -6277,9 +6277,10 @@ class TestViewerWebGLContextUi(unittest.TestCase):
             self.assertIn(needle, ui)
         core = (HERE / "defect_viewer" / "js" / "stage_core.js").read_text(encoding="utf-8")
         uv = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
-        # V1 抽取：watchWebGLContext 挂接收进 stage_core.js（唯一挂接点），uv3d 保留 dispose 句柄。
+        # V1 抽取：watchWebGLContext 挂接收进 stage_core.js（唯一挂接点），uv3d 委托底座释放。
         self.assertIn("watchWebGLContext(canvas, renderer", core)
-        self.assertIn("contextWatch.dispose()", uv)
+        self.assertIn("base.dispose()", uv)
+        self.assertIn("contextWatch?.dispose()", core)
 
     def test_context_watch_shows_and_hides_overlay(self):
         import shutil

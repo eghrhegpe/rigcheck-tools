@@ -15,7 +15,6 @@
 注意：Weight Inpainting 不会凭空创造裙骨；本脚本只改权重，不改骨架/拓扑/动作。
 """
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -25,6 +24,8 @@ import bpy
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
+from paths_hash import chunks_digest  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from bind.bind_weight_repair import (apply_local_weights, filter_bones,  # noqa: E402
                                      smooth_local_weights, anchor_and_inpaint)
 
@@ -38,7 +39,7 @@ def _argv():
 def _parse():
     ap = argparse.ArgumentParser()
     ap.add_argument("--candidate", required=True, choices=["W0", "W1", "W2", "W3", "W4"])
-    ap.add_argument("--clusters", required=True, help="anim_clip_suite 输出 JSON")
+    ap.add_argument("--clusters", default="", help="anim_clip_suite 输出 JSON（clusters 区域模式必填）")
     ap.add_argument("--mesh", default="cloth_skirt_material")
     ap.add_argument("--out", required=True)
     ap.add_argument("--report", default="")
@@ -51,6 +52,10 @@ def _parse():
     ap.add_argument("--protect-boundary", action="store_true")
     ap.add_argument("--side-constraint", action="store_true", help="修复区内按左右侧禁对侧大腿权重")
     ap.add_argument("--clip", default="walk")
+    ap.add_argument("--region-mode", choices=["clusters", "lower-body"], default="clusters",
+                    help="修复区选择：clusters=既有应变聚类；lower-body=静息世界坐标 z<=--smooth-zmax 的全身下半区")
+    ap.add_argument("--smooth-zmax", type=float, default=0.65,
+                    help="lower-body 区域模式的静息高度上限（米）")
     return ap.parse_args(_argv())
 
 
@@ -95,15 +100,12 @@ def _neighbors(ob):
 
 
 def _fingerprint(weights):
-    h = hashlib.sha256()
-    for i, w in enumerate(weights):
-        for bn in sorted(w):
-            h.update(("%d:%s:%.8f;" % (i, bn, float(w[bn]))).encode())
-    return h.hexdigest()
+    return chunks_digest(("%d:%s:%.8f;" % (i, bn, float(w[bn]))).encode()
+                         for i, w in enumerate(weights) for bn in sorted(w))
 
 
 def _region_from_clusters(path, clip, mesh, top_n):
-    d = json.load(open(path, encoding="utf-8"))
+    d = read_json(path)
     clips = d.get("clips", d)
     c = clips[clip]
     st = c.get("strain") or {}
@@ -145,21 +147,32 @@ def main():
     a = _parse()
     ob = bpy.data.objects.get(a.mesh)
     if ob is None or ob.type != "MESH":
-        raise SystemExit("target mesh not found: %s" % a.mesh)
+        print("target mesh not found: %s" % a.mesh, file=sys.stderr)
+        raise SystemExit(2)
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
     if arm is None:
-        raise SystemExit("no armature in file")
+        print("no armature in file", file=sys.stderr)
+        raise SystemExit(2)
     # 确保读取的是静息权重（权重不受 pose 影响，但记录矩阵用于坐标）
     nv = len(ob.data.vertices)
     original = _mesh_weights(ob)
     neighbors = _neighbors(ob)
-    region, used_clusters = _region_from_clusters(a.clusters, a.clip, a.mesh, a.top_clusters)
+    if a.region_mode == "lower-body":
+        region = sorted(i for i, v in enumerate(ob.data.vertices)
+                        if float((ob.matrix_world @ v.co).z) <= float(a.smooth_zmax))
+        used_clusters = []
+    else:
+        if not a.clusters:
+            print("--clusters is required when --region-mode clusters", file=sys.stderr)
+            raise SystemExit(2)
+        region, used_clusters = _region_from_clusters(a.clusters, a.clip, a.mesh, a.top_clusters)
     region_set = set(region)
     new = [dict(w) for w in original]
     meta = {"candidate": a.candidate, "mesh": a.mesh, "region_vertices": len(region),
             "region_from_clusters": len(used_clusters), "anchors": 0,
             "transfer_source_meshes": [], "inpaint_iters": a.inpaint_iters,
-            "smooth_iters": a.smooth_iters, "max_dist_m": a.max_dist}
+            "smooth_iters": a.smooth_iters, "max_dist_m": a.max_dist,
+            "region_mode": a.region_mode, "smooth_zmax": a.smooth_zmax}
 
     kd = None
     body_ws = None
@@ -216,11 +229,13 @@ def main():
             new[i] = dict(original[i])       # 强制非目标区域逐字保留
         if new[i]:
             if any(v < -1e-9 for v in new[i].values()):
-                raise SystemExit("negative weight at vertex %d" % i)
+                print("negative weight at vertex %d" % i, file=sys.stderr)
+                raise SystemExit(2)
             s = sum(new[i].values())
             if abs(s - 1.0) > 1e-5:
                 if s <= 1e-12:
-                    raise SystemExit("zero weight sum at vertex %d" % i)
+                    print("zero weight sum at vertex %d" % i, file=sys.stderr)
+                    raise SystemExit(2)
                 new[i] = {k: v / s for k, v in new[i].items()}
     if a.candidate != "W0":
         _set_mesh_weights(ob, new)
@@ -238,9 +253,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out))
     if a.report:
-        os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)
-        with open(a.report, "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=2)
+        write_json(a.report, report, indent=2, allow_nan=True)
     print("CANDIDATE_REPORT " + json.dumps(report, ensure_ascii=False))
     return 0
 

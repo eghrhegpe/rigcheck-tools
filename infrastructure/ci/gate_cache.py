@@ -18,8 +18,6 @@ import os as _os, sys as _sys  # layout bootstrap
 _rc_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 if _rc_ROOT not in _sys.path:
     _sys.path.insert(0, _rc_ROOT)
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git

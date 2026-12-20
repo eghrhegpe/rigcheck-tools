@@ -348,13 +348,13 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         "reference_rule": rr,
         "scope": plan.get("scope"),
         "calibration_evidence": {
-            fam: {"status": (plan.get("scope", {}).get("status_by_motion", {}).get(fam)
+            fam: {"status": (((plan.get("scope") or {}).get("status_by_motion") or {}).get(fam)
                              or "NOT_SAMPLED"),
-                  "priority": plan.get("scope", {}).get("priority", {}).get(fam),
-                  "observed_max_deg": plan.get("scope", {}).get("observed_max_deg", {}).get(fam),
+                  "priority": ((plan.get("scope") or {}).get("priority") or {}).get(fam),
+                  "observed_max_deg": ((plan.get("scope") or {}).get("observed_max_deg") or {}).get(fam),
                   "assets": []}
-            for fam in (plan.get("scope", {}).get("motion_families", []) or [])
-            + (plan.get("scope", {}).get("excluded_motion_families", []) or [])
+            for fam in ((plan.get("scope") or {}).get("motion_families", []) or [])
+            + ((plan.get("scope") or {}).get("excluded_motion_families", []) or [])
         },
         "protocol_spec": plan["protocol"],
         "registry": plan["registry"],

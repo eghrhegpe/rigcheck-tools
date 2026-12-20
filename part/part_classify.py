@@ -207,7 +207,7 @@ def check_candidates(c, man=None) -> list:
     if cov.get("components") != cov.get("candidates", 0) + cov.get("unresolved", 0):
         probs.append(("COVERAGE", "components ≠ candidates + unresolved"))
     if man is not None:
-        if c.get("based_on", {}).get("source_sha256") != man["asset"]["source_sha256"]:
+        if (c.get("based_on") or {}).get("source_sha256") != man["asset"]["source_sha256"]:
             probs.append(("STALE", "candidates 绑的 sha 与 manifest 不一致"))
         if len(seen) + len(c.get("unresolved") or []) != len(man["components"]):
             probs.append(("COMPLETENESS", f"候选 {len(seen)} + 未决 {len(c.get('unresolved') or [])} ≠ {len(man['components'])} 壳"))

@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
@@ -159,6 +160,29 @@ class InlineMarkerTest(unittest.TestCase):
         m = docgen.INLINE_RE.search(text)
         self.assertIsNotNone(m)
         self.assertEqual(m.group("name"), "tool-count")
+
+
+class ToolCountScopeTest(unittest.TestCase):
+    """脚本计数与 WIP 对照必须看到族目录，不能只数根级 10 件。"""
+
+    def _tree(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        root = Path(td.name)
+        tools = root / "_rigcheck"
+        (tools / "anim").mkdir(parents=True)
+        (tools / "run.py").write_text("", encoding="utf-8")
+        (tools / "anim" / "anim_x.py").write_text("", encoding="utf-8")
+        return root
+
+    def test_fallback_counts_family_scripts(self):
+        root = self._tree()
+        self.assertEqual(docgen._tool_counts(root), (2, 0))
+
+    def test_tool_wip_uses_family_disk_count(self):
+        root = self._tree()
+        with mock.patch.object(docgen, "_git_scripts", return_value=["run.py", "anim_x.py"]):
+            self.assertIsNone(docgen._tool_wip(root))
 
 
 if __name__ == "__main__":

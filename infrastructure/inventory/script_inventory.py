@@ -273,6 +273,15 @@ def write_tree(out):
     return 0
 
 
+def _source_files(root: Path) -> list[Path]:
+    """规范脚本路径（根级 + 族目录 + 分层）；旧 `HERE.glob("*.py")` 分类后只剩根级 10 件。"""
+    try:
+        import registry
+        return sorted(p for p in registry.script_paths(root) if p.is_file())
+    except Exception:  # noqa: BLE001
+        return sorted(Path(root).glob("*.py"))
+
+
 def main():
     args = parse_args()
     if args.write_catalog or args.check_catalog or args.check_staged_catalog or args.check_committed_catalog:
@@ -286,8 +295,9 @@ def main():
         return 2 if info["error"] else int(info["noncanonical"])
     if args.tree_json:
         return write_tree(args.tree_json)
-    files = sorted(p.name for p in HERE.glob("*.py"))
-    texts = {f: (HERE / f).read_text(encoding="utf-8", errors="ignore") for f in files}
+    srcs = _source_files(HERE)
+    files = sorted(p.name for p in srcs)
+    texts = {p.name: p.read_text(encoding="utf-8", errors="ignore") for p in srcs}
     doc_text = Path(args.docs).read_text(encoding="utf-8", errors="ignore")
     indexed = index_names(doc_text)
     any_indexed = index_names_any(doc_text)

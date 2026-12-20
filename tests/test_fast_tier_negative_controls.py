@@ -45,6 +45,11 @@ class ExitCodeContract(_Base):
         self._w("tools/asset/manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit(2)\n")
         self.assertEqual(T.check_exit_code_contract(self.root), [])
 
+    def test_relative_path_only_filter_works(self):
+        self._w("tools/asset/manifest.py", "import sys\nif __name__ == '__main__':\n    sys.exit('校验失败')\n")
+        hits = T.check_exit_code_contract(self.root, only=["tools/asset/manifest.py"])
+        self.assertEqual([h[0] for h in hits], ["tools/asset/manifest.py"], hits)
+
     def test_standalone_cli_is_out_of_scope(self):
         # 人直接跑的独立 CLI 不在子进程契约里，不该报
         self._w("some_standalone.py", "import sys\nsys.exit('done')\n")
@@ -64,6 +69,32 @@ class TestExitCode(_Base):
         self._w("test_x.py",
                 "import sys\ndef main():\n    return 1\n\nif __name__ == '__main__':\n    sys.exit(main())\n")
         self.assertEqual(T.check_test_exit_code(self.root), [])
+
+    def test_cases_list_loop_is_clean(self):
+        # 2026-12-20：`CASES=[t1,...]; for c in CASES: c()` 失败会抛 assert ⇒ rc≠0。
+        self._w("test_x.py",
+                "def t_ok():\n    assert True\n\nCASES = [t_ok]\n"
+                "if __name__ == '__main__':\n    for c in CASES:\n        c()\n")
+        self.assertEqual(T.check_test_exit_code(self.root), [])
+
+    def test_cases_loop_without_assert_still_reports(self):
+        self._w("test_x.py",
+                "def t_noop():\n    return None\n\nCASES = [t_noop]\n"
+                "if __name__ == '__main__':\n    for c in CASES:\n        c()\n")
+        self.assertTrue(T.check_test_exit_code(self.root))
+
+    def test_main_calls_t_helpers_with_assert_is_clean(self):
+        # 2026-12-20：main() 里逐个调本文件 t_*（uv 4 件实测），t_* 内 assert 失败会抛 ⇒ rc≠0。
+        self._w("test_x.py",
+                "def t_ok():\n    assert True\n\ndef main():\n    t_ok()\n    print('PASS')\n"
+                "if __name__ == '__main__':\n    main()\n")
+        self.assertEqual(T.check_test_exit_code(self.root), [])
+
+    def test_main_calls_noop_helpers_still_reports(self):
+        self._w("test_x.py",
+                "def t_noop():\n    return None\n\ndef main():\n    t_noop()\n"
+                "if __name__ == '__main__':\n    main()\n")
+        self.assertTrue(T.check_test_exit_code(self.root))
 
     def test_unittest_main_is_clean(self):
         self._w("test_x.py",

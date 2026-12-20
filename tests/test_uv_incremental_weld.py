@@ -1,0 +1,319 @@
+# -*- coding: utf-8 -*-
+"""tests for uv/uv_incremental_weld.py — 合法初值增量缝合的纯逻辑回归。"""
+import os
+import sys
+import unittest
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from uv import uv_incremental_weld as W
+
+
+def two_quads(gap=0.5, overlap=False):
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0]], float)
+    F = [[0, 1, 2, 3], [1, 4, 5, 2]]
+    FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
+    if overlap:
+        # 右侧岛向左压进左岛区域，制造跨岛重叠但各自面仍正定向
+        VT = np.array([[0, 0], [1, 0], [1, 1], [0, 1],
+                       [0.2, 0], [1.2, 0], [1.2, 1], [0.2, 1]], float)
+    else:
+        VT = np.array([[0, 0], [1, 0], [1, 1], [0, 1],
+                       [1 + gap, 0], [2 + gap, 0], [2 + gap, 1], [1 + gap, 1]], float)
+    return V, VT, F, FT
+
+
+class TestResolveAndTopology(unittest.TestCase):
+    def test_resolve_pairs_from_cut_edge(self):
+        V, VT, F, FT = two_quads()
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        self.assertEqual([(a, b) for _, a, b in pairs], [(1, 4), (2, 7)])
+        topo = W.simulate_weld_topology(F, FT, pairs)
+        self.assertTrue(topo["ok"], topo)
+        self.assertEqual(topo["nonmanifold_edge_count"], 0)
+        self.assertEqual(topo["boundary_loops"], 1)  # 焊接后两矩形共边成一个外边界环
+
+    def test_topology_rejects_degenerate_after_merge(self):
+        V, VT, F, FT = two_quads()
+        # 把同一三角形面的两个角点焊在一起 → 合并后该面退化
+        F2 = [[0, 1, 2]]
+        FT2 = [[0, 1, 2]]
+        topo = W.simulate_weld_topology(F2, FT2, [(0, 1)])
+        self.assertFalse(topo["ok"])
+        self.assertEqual(topo["reason"], "degenerate_face")
+
+    def test_topology_rejects_nonmanifold_uv_edge(self):
+        F2 = [[0, 1, 2], [1, 2, 3], [1, 2, 4]]
+        FT2 = [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+        # 三面共享合并后的边 (vt1, vt2)
+        topo = W.simulate_weld_topology(F2, FT2, [(1, 4), (2, 5), (1, 7), (2, 8)])
+        self.assertFalse(topo["ok"])
+        self.assertEqual(topo["reason"], "nonmanifold_uv_edge")
+
+
+class TestIncrementalWeld(unittest.TestCase):
+    def test_weld_closes_seam_and_stays_legal(self):
+        V, VT, F, FT = two_quads(gap=0.5)
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        self.assertTrue(r["report"]["final_legal"])
+        self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
+        self.assertEqual(r["report"]["final_audit"]["flipped"], 0)
+        # 切缝在当前共享 VT 下真正消失：共享端点坐标严格一致
+        self.assertAlmostEqual(float(np.linalg.norm(r["VT"][1] - r["VT"][4])), 0.0, places=12)
+        self.assertAlmostEqual(float(np.linalg.norm(r["VT"][2] - r["VT"][7])), 0.0, places=12)
+        # 3D 切口长度口径：共边 (1,2) 长 1 单位 = 1000mm；与 UV 间距区分
+        self.assertAlmostEqual(W.seam_cut_length_mm(V, [(1, 2)]), 1000.0, places=6)
+        self.assertAlmostEqual(W.seam_uv_gap(VT, pairs), 1.0, places=12)
+        self.assertEqual(r["FT"][1][0], 1)
+        self.assertEqual(r["FT"][1][3], 2)
+        # 畸变受控（合成样例局部边拉伸 < 15%）
+        self.assertLess(r["report"]["distortion_after"]["max"], 1.15)
+
+    def test_zero_cut_control_returns_legal_unchanged(self):
+        V, VT, F, FT = two_quads(gap=0.5)
+        r = W.incremental_seam_weld(V, VT, F, FT, [], rings=2)
+        self.assertEqual(r["status"], "LEGAL_UNCHANGED")
+        self.assertTrue(r["report"]["original_legal"])
+        np.testing.assert_allclose(r["VT"], VT)
+        self.assertEqual(r["FT"], FT)
+
+    def test_original_invalid_is_rejected_not_repaired(self):
+        V, VT, F, FT = two_quads(overlap=True)
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1)
+        self.assertEqual(r["status"], "REJECT_ORIGINAL_INVALID")
+        self.assertFalse(r["report"]["original_legal"])
+        np.testing.assert_allclose(r["VT"], VT)
+
+    def test_global_overlap_with_other_island_rolls_back(self):
+        V, VT, F, FT = two_quads(gap=0.5)
+        # 间隙里放一个独立静态岛（另一个 UV 连通片）
+        V2 = np.vstack([V, [[1.25, 0, 0], [1.35, 0, 0], [1.35, 1, 0], [1.25, 1, 0]]])
+        F2 = F + [[6, 7, 8, 9]]
+        FT2 = FT + [[8, 9, 10, 11]]
+        VT2 = np.vstack([VT, [[1.2, 0], [1.35, 0], [1.35, 1], [1.2, 1]]])
+        pairs = W.resolve_corner_pairs(F2, FT2, [(1, 2)])
+        r = W.incremental_seam_weld(V2, VT2, F2, FT2, pairs, rings=1, max_rings=8)
+        # 要么被中间检查拒绝、要么最终全局复核拒绝；无论哪种都不得输出重叠 UV
+        self.assertEqual(r["status"], "REJECT_OVERLAP", r["report"])
+        self.assertTrue(r["report"]["original_legal"])
+        self.assertFalse(r["report"]["final_legal"])
+        np.testing.assert_allclose(r["VT"], VT2)
+        self.assertEqual(r["FT"], FT2)
+
+
+    def test_rigid_prealign_closes_island_gap_without_distortion(self):
+        # 两个 4x3 网格沿 x=half 共边切开，UV 被布局拉开 2 格；单靠局部拉会拉坏面，
+        # 刚体平移预对齐应把间隙收掉且保持形状（畸变 ≈ 1）。
+        nx, ny, half, gap = 8, 3, 4, 2.0
+        V = np.array([[i, j, 0.0] for j in range(ny + 1) for i in range(nx + 1)], float)
+        vid = lambda i, j: j * (nx + 1) + i
+        VT = []; lvt = {}; rvt = {}
+        for i in range(half + 1):
+            for j in range(ny + 1):
+                lvt[(i, j)] = len(VT); VT.append([i, j])
+        for i in range(half, nx + 1):
+            for j in range(ny + 1):
+                rvt[(i, j)] = len(VT); VT.append([i + half + gap, j])
+        VT = np.array(VT, float)
+        F = []; FT = []
+        def quad(f, t):
+            F.extend([[f[0], f[1], f[2]], [f[0], f[2], f[3]]])
+            FT.extend([[t[0], t[1], t[2]], [t[0], t[2], t[3]]])
+        for i in range(half):
+            for j in range(ny):
+                quad([vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)],
+                     [lvt[(i, j)], lvt[(i + 1, j)], lvt[(i + 1, j + 1)], lvt[(i, j + 1)]])
+        for i in range(half, nx):
+            for j in range(ny):
+                quad([vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)],
+                     [rvt[(i, j)], rvt[(i + 1, j)], rvt[(i + 1, j + 1)], rvt[(i, j + 1)]])
+        cut = [(vid(half, j), vid(half, j + 1)) for j in range(ny)]
+        pairs = W.resolve_corner_pairs(F, FT, cut)
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        self.assertGreater(r["report"]["rigid_prealign"]["accepted_alpha"], 0.0)
+        self.assertTrue(r["report"]["rigid_prealign"].get("preclosed"))
+        self.assertLess(r["report"]["final_distortion"]["max"], 1.01)
+        self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
+
+
+    def test_rigid_prealign_handles_rotated_island(self):
+        # 右侧 UV 岛在重新布局时被旋转 30° 并平移拉开；仅平移无法闭合，Procrustes 刚体对齐应识别并回正。
+        import math
+        V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0]], float)
+        F = [[0, 1, 2, 3], [1, 4, 5, 2]]
+        FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        th = math.radians(30.0)
+        R = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        base = np.array([[1, 0], [2, 0], [2, 1], [1, 1]], float)
+        ctr = base.mean(axis=0)
+        right = (base - ctr) @ R.T + ctr + np.array([1.5, 0.2])
+        VT = np.vstack([np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float), right])
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        rp = r["report"]["rigid_prealign"]
+        self.assertGreater(rp["accepted_alpha"], 0.0)
+        self.assertAlmostEqual(abs(rp["rotation_deg"]), 30.0, places=4)
+        self.assertLess(r["report"]["final_distortion"]["max"], 1.001)
+        self.assertEqual(r["report"]["final_audit"]["overlaps"], 0)
+
+    @staticmethod
+    def _rotated_pair_mesh(offset_uv=(0.0, 0.0)):
+        import math
+        V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0]], float)
+        F = [[0, 1, 2, 3], [1, 4, 5, 2]]
+        FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        th = math.radians(30.0)
+        R = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        base = np.array([[1, 0], [2, 0], [2, 1], [1, 1]], float)
+        ctr = base.mean(axis=0)
+        right = (base - ctr) @ R.T + ctr + np.array([1.5, 0.2])
+        VT = np.vstack([np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float), right])
+        return V, VT + np.asarray(offset_uv, float), F, FT
+
+    def test_rigid_prealign_is_invariant_to_uv_index_permutation(self):
+        V, VT, F, FT = self._rotated_pair_mesh()
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        expected, expected_info = W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1])
+        self.assertAlmostEqual(expected_info["rotation_deg"], -30.0, places=6)
+        self.assertEqual(expected_info["gap_after"], 0.0)
+        # First order interleaves the seam endpoints; second also swaps component IDs.
+        for order in ([0, 1, 7, 3, 4, 5, 6, 2], [7, 4, 0, 1, 2, 6, 3, 5]):
+            with self.subTest(order=order):
+                old_to_new = np.argsort(order)
+                ft = [[int(old_to_new[t]) for t in face] for face in FT]
+                renumbered = VT[order]
+                pairs = W.resolve_corner_pairs(F, ft, [(1, 2)])
+                aligned, info = W.rigid_prealign_uv(V, renumbered, F, ft, pairs, [0, 1])
+                self.assertEqual(info["accepted_alpha"], 1.0)
+                self.assertEqual(info["gap_after"], 0.0, info)
+                self.assertAlmostEqual(info["rotation_deg"], expected_info["rotation_deg"], places=6)
+                np.testing.assert_allclose(aligned[old_to_new], expected, atol=1e-10, rtol=0)
+                result = W.incremental_seam_weld(V, renumbered, F, ft, pairs, rings=1, max_rings=1)
+                self.assertEqual(result["report"]["reason"], "rigid_prealign_snap_closed_and_legal")
+                self.assertEqual(result["status"], "WELDED")
+                self.assertEqual(result["report"]["final_audit"]["overlaps"], 0)
+
+    def test_multi_seam_groups_prealign_each_rotated_pair_independently(self):
+        V1, VT1, F1, FT1 = self._rotated_pair_mesh((0.0, 0.0))
+        V2, VT2, F2, FT2 = self._rotated_pair_mesh((0.0, 5.0))
+        V = np.vstack([V1, V2 + np.array([10.0, 0.0, 0.0])])
+        VT = np.vstack([VT1, VT2])
+        F = F1 + [[v + 6 for v in f] for f in F2]
+        FT = FT1 + [[t + 8 for t in f] for f in FT2]
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2), (7, 8)])
+        uv, info = W.rigid_prealign_uv(V, VT, F, FT, pairs, list(range(len(F))))
+        self.assertEqual(info["seam_groups"], 2)
+        self.assertEqual(info["accepted_alpha"], 1.0)
+        self.assertEqual(len(info["groups"]), 2)
+        for g in info["groups"]:
+            self.assertEqual(g["accepted_alpha"], 1.0)
+            self.assertAlmostEqual(abs(g["rotation_deg"]), 30.0, places=4)
+        self.assertLess(info["gap_after"], 1e-6)
+        r = W.incremental_seam_weld(V, VT, F, FT, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        self.assertEqual(r["report"]["reason"], "rigid_prealign_snap_closed_and_legal")
+        self.assertEqual(r["report"]["rigid_prealign"]["seam_groups"], 2)
+        self.assertLess(r["report"]["final_distortion"]["max"], 1.001)
+
+    def test_rigid_prealign_tries_alternative_placement_split_around_obstacle(self):
+        # 左右两方块共享切口；中间放一个第三方静态岛。
+        # 把右岛移到左岛会压到障碍，必须改试「把左岛移到右岛」(split=1)。
+        V, VT, F, FT = two_quads(gap=3.0)
+        V2 = np.vstack([V, [[1.2, 0, 0], [1.8, 0, 0], [1.8, 1, 0], [1.2, 1, 0]]])
+        F2 = F + [[6, 7, 8, 9]]
+        FT2 = FT + [[8, 9, 10, 11]]
+        VT2 = np.vstack([VT, [[1.2, 0], [1.8, 0], [1.8, 1], [1.2, 1]]])
+        pairs = W.resolve_corner_pairs(F2, FT2, [(1, 2)])
+        uv, info = W.rigid_prealign_uv(V2, VT2, F2, FT2, pairs, list(range(len(F2))))
+        self.assertEqual(info["accepted_alpha"], 1.0)
+        self.assertEqual(info["placement_split"], 1.0)
+        self.assertLess(info["gap_after"], 1e-8)
+        r = W.incremental_seam_weld(V2, VT2, F2, FT2, pairs, rings=1, max_rings=4)
+        self.assertEqual(r["status"], "WELDED", r["report"])
+        self.assertEqual(r["report"]["reason"], "rigid_prealign_snap_closed_and_legal")
+        self.assertLess(r["report"]["final_distortion"]["max"], 1.001)
+
+    def test_snap_merge_modes_preserve_selected_side_coords(self):
+        uv = np.array([[0, 0], [0, 1], [2, 0], [2, 1]], float)
+        FT = [[0, 2, 1, 3]]
+        pairs = [(0, 2), (1, 3)]
+        mean_uv, mean_ft = W._snap_merge_seam_mode(uv, FT, pairs, "mean")
+        np.testing.assert_allclose(mean_uv[0], [1, 0])
+        np.testing.assert_allclose(mean_uv[1], [1, 1])
+        self.assertEqual(mean_ft, [[0, 0, 1, 1]])
+        first_uv, first_ft = W._snap_merge_seam_mode(uv, FT, pairs, "first")
+        np.testing.assert_allclose(first_uv[0], [0, 0])
+        np.testing.assert_allclose(first_uv[1], [0, 1])
+        self.assertEqual(first_ft, mean_ft)
+        last_uv, last_ft = W._snap_merge_seam_mode(uv, FT, pairs, "last")
+        np.testing.assert_allclose(last_uv[0], [2, 0])
+        np.testing.assert_allclose(last_uv[1], [2, 1])
+        self.assertEqual(last_ft, mean_ft)
+        median_uv, _ = W._snap_merge_seam_mode(uv, FT, pairs, "median")
+        np.testing.assert_allclose(median_uv[0], [1, 0])
+
+    def test_region_rings_grow_with_distance(self):
+        V, VT, F, FT = two_quads(gap=0.5)
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        seeds = sorted({t for p in pairs for t in p})
+        r0 = W.region_geodesic_rings(F, FT, seeds, 0)
+        r1 = W.region_geodesic_rings(F, FT, seeds, 1)
+        self.assertEqual(len(r0), len(set(seeds)))
+        self.assertGreaterEqual(len(r1), len(r0))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestPerGroupRepair(unittest.TestCase):
+    def test_per_group_targets_fix_opposite_side_flips(self):
+        """全局 first/last 各会压翻一侧；逐组选目标应同时消掉两处翻转。"""
+        cur = np.array([
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+        ], float)
+        pairs = [(0, 1), (4, 5)]
+        tris = [(0, 2, 3), (5, 6, 7)]
+        uv, info = W._repair_merged_seam_targets(cur, cur, pairs, tris)
+        self.assertEqual(info["bad_triangles"], 0)
+        # 第一组选 first(0,0)，第二组选 last(0,1)
+        self.assertAlmostEqual(float(uv[0, 1]), 0.0)
+        self.assertAlmostEqual(float(uv[1, 1]), 0.0)
+        self.assertAlmostEqual(float(uv[4, 1]), 1.0)
+        self.assertAlmostEqual(float(uv[5, 1]), 1.0)
+
+
+class TestDecoupledExactClosure(unittest.TestCase):
+    def test_try_repair_exact_merge_when_all_global_modes_fail(self):
+        """全局 mean/first/last 都非法时，逐组精确闭合仍应找到合法目标。"""
+        cur = np.array([
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+            [0.0, 0.0], [0.0, 1.0], [0.5, 0.5], [2.0, 0.5],
+        ], float)
+        pairs = [(0, 1), (4, 5)]
+        tris = [(0, 2, 3), (5, 6, 7)]
+        F = [[0, 2, 3], [5, 6, 7]]
+        FT = [[0, 2, 3], [5, 6, 7]]
+        V = np.zeros((8, 3))
+        V[:, :2] = cur
+        self.assertTrue(W._legal_on_faces(V, cur, F, FT, [0, 1])[0])
+        for mode in ("mean", "median", "first", "last"):
+            uv, ft = W._snap_merge_seam_mode(cur, FT, pairs, mode)
+            self.assertFalse(W._legal_on_faces(V, uv, F, ft, [0, 1])[0])
+        rest = W._distortion(cur, cur, tris)
+        res, opts = W._try_repair_exact_merge(
+            V, cur, cur, cur, F, FT, pairs, tris, [0, 1], rest, 0.02)
+        self.assertIsNotNone(res, opts)
+        self.assertTrue(res["mode"].startswith("per_group_repair"))
+        self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
+        self.assertTrue(W._distortion_within_limit(res["dist"], rest, 0.02))

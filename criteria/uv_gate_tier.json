@@ -1,0 +1,56 @@
+{
+ "name": "uv_gate_tier",
+ "provisional": true,
+ "provisional_note": "四层分级闸门的阈值暂定：L2 畸变界复用 mesh_guard 既有口径（P95_MAX=1.30 / ABS_P999_MAX=3.0）；覆盖率/密度/缺陷面积界基于 74 个真 UV 网格的读数分布拟定，未为拉高 PASS 率反向拟合；正式入库前需人工复核。L3（岛数/微岛率/缝长）只做读数与优化目标，不设硬闸门。",
+ "rules": [
+  {
+   "id": "L2_dist_p95", "op": "max", "terms": [{"key": "dist_p95", "limit": 1.30}],
+   "unit": "畸变比", "hard": false,
+   "why": "复用 mesh_guard.P95_MAX：逐面 3D/UV 面积比按 chart 归一后，p95 超过即记 WARN"
+  },
+  {
+   "id": "L2_dist_p99", "op": "max", "terms": [{"key": "dist_p99", "limit": 3.0}],
+   "unit": "畸变比", "hard": true,
+   "why": "复用 mesh_guard.ABS_P999_MAX（uv_verdict 回退值 3.0）：p99 超过即 FAIL"
+  },
+  {
+   "id": "L2_coverage_fail", "op": "min", "terms": [{"key": "coverage", "limit": 0.25}],
+   "unit": "解析 UV 面积 / 画布面积", "hard": true,
+   "why": "暂定：有效面解析面积占画布 <25% 记 FAIL（贴图可用面积不足）"
+  },
+  {
+   "id": "L2_coverage_warn", "op": "min", "terms": [{"key": "coverage", "limit": 0.50}],
+   "unit": "解析 UV 面积 / 画布面积", "hard": false,
+   "why": "暂定：<50% 记 WARN（画布偏浪费，密度被摊薄）"
+  },
+  {
+   "id": "L2_density_p5_fail", "op": "min", "terms": [{"key": "density_p5_ratio", "limit": 0.50}],
+   "unit": "逐面纹素密度 / 中位密度", "hard": true,
+   "why": "暂定：p5 低于中位一半记 FAIL（存在大片糊面）"
+  },
+  {
+   "id": "L2_density_p5_warn", "op": "min", "terms": [{"key": "density_p5_ratio", "limit": 0.80}],
+   "unit": "逐面纹素密度 / 中位密度", "hard": false,
+   "why": "暂定：p5 低于中位 0.8 记 WARN（与 uv_verdict.dens_p5_min 同系数族）"
+  },
+  {
+   "id": "L2_defect_area_fail", "op": "max", "terms": [{"key": "defect_area_frac", "limit": 0.10}],
+   "unit": "缺陷 UV 面积 / 总 UV 面积", "hard": true,
+   "why": "暂定：翻折+退化+重叠+针状面累计面积占比 >10% 记 FAIL"
+  },
+  {
+   "id": "L2_defect_area_warn", "op": "max", "terms": [{"key": "defect_area_frac", "limit": 0.02}],
+   "unit": "缺陷 UV 面积 / 总 UV 面积", "hard": false,
+   "why": "暂定：累计 >2% 记 WARN"
+  }
+ ],
+ "params": {
+  "reuse_area_tol": 0.05,
+  "reuse_centroid_tol": 0.02,
+  "micro_island_area_frac": 0.0005,
+  "island_quality_target": 200,
+  "zero_tol": 1e-12,
+  "area_tol": 1e-12
+ },
+ "_params_doc": "reuse_area_tol：复用候选成对三角形 UV/3D 面积比允许偏差；reuse_centroid_tol：叠放质心距离容差（UV 单位）；micro_island_area_frac：微岛面积占总图集面积比例下界；island_quality_target：L3 高质量岛数目标（沿用旧 200 口径，仅目标不设闸）。"
+}

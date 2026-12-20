@@ -68,11 +68,15 @@ class SingleCamera(unittest.TestCase):
         if isinstance(files, dict):
             files = list(files)
         bad = []
+        import registry
         for n in files:
-            p = root / n
-            if p.name in self.ALLOW or not p.exists():
+            cand = root / n
+            if not cand.exists():
+                # 分类后冻结清单仍可能写旧根路径；按词干解析到族/分层里的现役件。
+                cand = registry.script_file(root, Path(n).name)
+            if cand.name in self.ALLOW or not cand.exists():
                 continue   # 已退役文件留在冻结清单里记账，契约只约束仍在盘上的
-            if "bpy.data.cameras.new" in p.read_text(encoding="utf-8", errors="ignore"):
+            if "bpy.data.cameras.new" in cand.read_text(encoding="utf-8", errors="ignore"):
                 bad.append(n)
         self.assertEqual(bad, [], "这些文件自建相机，应改调 render_common.create_ortho_cam：%s" % bad)
 

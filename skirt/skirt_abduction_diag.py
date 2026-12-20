@@ -89,7 +89,7 @@ def measure(blend, bone="DEF-thigh.R", axis="world_y", angle=50.0, follow="bone_
         dot = round(cd.dot(travel_n), 3) if travel_n else None
         w = round(max(0.0, min(1.0, dot)) ** 2, 3) if dot is not None else None
         az = round(math.degrees(math.atan2(cd.y, cd.x)) % 360.0, 1)
-        deg = per_bone.get((i, 2), {}).get("deg")
+        deg = (per_bone.get((i, 2)) or {}).get("deg")
         rows.append({"col": i, "azimuth_deg": az, "col_dir": [round(cd.x, 3), round(cd.y, 3)],
                      "dot_travel": dot, "w_side": w, "deg_hem": deg})
 

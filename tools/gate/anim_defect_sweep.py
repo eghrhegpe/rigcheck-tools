@@ -30,27 +30,26 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from proc_io import run_capture, write_json  # noqa: E402
 from anim.anim_defect_protocol import (  # noqa: E402
     DefectCase, evaluate_detection, evaluate_playback_report, run_protocol_matrix,
     single_frame_spike_case, single_frame_spike_truth, summarize_sweep,
 )
 from tools.gate.anim_regression import blender_version  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 SCHEMA = 1
 DETECTORS = ["anim_probe", "anim_defect_export"]
 
 
 def _write_json(path: Path, doc: Any):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    write_json(path, doc, indent=1, allow_nan=True)
 
 
 def _run(cmd: list[str], timeout: int = 180) -> dict:
     started = time.time()
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = run_capture(cmd, timeout=timeout)
         return {"cmd": [str(x) for x in cmd], "returncode": p.returncode,
                 "elapsed_s": round(time.time() - started, 3),
                 "stdout_tail": (p.stdout or "")[-1200:],
@@ -264,6 +263,7 @@ def _default_blender() -> str:
 
 
 def main(argv=None) -> int:
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="动画缺陷注入与灵敏度扫描（复用现有检测器与独立 Oracle）")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="执行单帧尖峰幅度扫描")

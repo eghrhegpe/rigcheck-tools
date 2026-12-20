@@ -177,3 +177,7 @@ SKIP_PREPUSH=1 _wt_next chore(layout): 归位 CDP 验证样板 cdp_harness 到 t
 SKIP_PREPUSH=1 _wt_next chore(layout): 归位形变读数与基线存储到 infrastructure/reports 2026-12-19T19:15:55+08:00
 SKIP_PREPUSH=1 _wt_next refactor(orchestration): 抽出 run_runtime 公共执行层并下沉 deliver 编排到 workflows/delivery. 2026-12-19T19:49:43+08:00
 SKIP_PREPUSH=1 _wt_next refactor(orchestration): flowcheck 阶段标签改表内单源并接入 pipeline_spec，收敛 CLI common 参数 h 2026-12-19T19:54:24+08:00
+BYPASS _rigcheck fix(hair): 审查 P0 四项 — seam 零距离对、weld 真实焊接簇、lock/weight_field 坐标统一 2026-12-19T10:47:28+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
+BYPASS _rigcheck chore(uf-ledger): 刷新漂移行号（合并自远端 uv_semantic_seam） 2026-12-19T10:47:28+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
+BYPASS _wt_ci fix(ci): 清 master 基线红——台账字面量回括号、JSON/子进程统一走 proc_io、Blender CLI 覆盖补两项、toollint 新 2026-12-20T01:17:44+08:00 无 pre-commit 记录（--no-verify / 钩子缺失或未通过）
+SKIP_PREPUSH=1 _wt_ci fix(ci): 清 master 基线红——台账字面量回括号、JSON/子进程统一走 proc_io、Blender CLI 覆盖补两项、toollint 新 2026-12-20T01:20:32+08:00

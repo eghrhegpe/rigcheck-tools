@@ -128,7 +128,7 @@ def main(argv=None):
            "truth": {"source": a.frozen_truth, "points": len(pts),
                      "classes": sorted({p["truth_class"] for p in pts})},
            "negatives": {"source": a.negatives, "points": len(neg_pts),
-                         "fingerprint": neg.get("rules", {}).get("fingerprint")},
+                         "fingerprint": (neg.get("rules") or {}).get("fingerprint")},
            "candidates": result,
            "comparison_note": ("表面邻近命中 ≠ 事件级检出：真值点是深埋顶点，"
                                "表面代理负责的是「该处是否发生了穿越事件」，两者不是同一个查询"),

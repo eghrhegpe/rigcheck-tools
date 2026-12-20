@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { watchWebGLContext } from './webgl_context_ui.js';
 
-export function createBaseStage({ canvas, scene, camera, controls, minSize = 120, onResize = null, afterRenderer = null }) {
+export function createBaseStage({ canvas, camera, alpha = false, target = null, minSize = 120, onResize = null, afterRenderer = null }) {
   let renderer = null, unavailable = '';
   let contextWatch = null;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha });
   } catch (e) {
     unavailable = String((e && e.message) || e || 'WebGL 不可用');
   }
@@ -16,18 +16,33 @@ export function createBaseStage({ canvas, scene, camera, controls, minSize = 120
     afterRenderer?.(renderer);
   }
 
+  let disposed = false;
   function resize() {
-    const rect = canvas.parentElement.getBoundingClientRect();
+    const host = target ?? canvas.parentElement;
+    if (disposed || !host) return;
+    const rect = host.getBoundingClientRect();
     const w = Math.max(minSize, Math.floor(rect.width));
     const h = Math.max(minSize, Math.floor(rect.height));
     if (renderer) renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    onResize?.();
+    onResize?.(w, h);
   }
   let _rp = 0;
-  addEventListener('resize', () => { cancelAnimationFrame(_rp); _rp = requestAnimationFrame(resize); });
+  function scheduleResize() {
+    cancelAnimationFrame(_rp);
+    _rp = requestAnimationFrame(resize);
+  }
+  addEventListener('resize', scheduleResize);
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    removeEventListener('resize', scheduleResize);
+    cancelAnimationFrame(_rp);
+    contextWatch?.dispose();
+    renderer?.dispose();
+  }
   resize();
 
-  return { renderer, unavailable, contextWatch, resize };
+  return { renderer, unavailable, contextWatch, resize, dispose };
 }

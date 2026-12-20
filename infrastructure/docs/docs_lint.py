@@ -1324,36 +1324,74 @@ def fix_links(docs_dir: Path) -> int:
     return changed
 
 
+def _staged_path_map(root: Path) -> dict:
+    """staged 路径 → 旧路径（重命名/复制时给旧路径，其余 None）。
+
+    2026-12-20：旧 `--name-only --diff-filter=AM` 漏掉 R（重命名）→ 改名的文档在提交期
+    整篇跳过；现在读 `--name-status -z -M`，同时保留旧路径供 `_added_linenos` 做
+    真实行级 diff（只给新路径的话 git 会把整份重命名当新文件，存量问题会连坐）。
+    """
+    r = run_capture(git_argv(str(root), "diff", "--cached", "-M", "-z", "--name-status",
+                             "--diff-filter=AMCRT"))
+    toks = [t for t in (r.stdout or "").split("\0") if t != ""]
+    out = {}
+    i = 0
+    while i < len(toks):
+        st = toks[i]; i += 1
+        if st[:1] in ("R", "C"):
+            if i + 1 >= len(toks):
+                break
+            old, new = toks[i], toks[i + 1]; i += 2
+            out[new] = old if st[:1] == "R" else None
+        else:
+            if i >= len(toks):
+                break
+            path = toks[i]; i += 1
+            out[path] = None
+    return out
+
+
 def _staged_md(root: Path) -> list:
-    """staged 里本次新增/改动的现役文本（根入口 + docs/*.md，且文件在盘上）。"""
-    import subprocess
-    r = run_capture(git_argv(str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"))
+    """staged 里本次新增/改动/重命名的现役文本（根入口 + docs/*.md，且文件在盘上）。"""
     out = []
-    for p in (r.stdout or "").split("\0"):
-        if not p:
-            continue
+    for p in _staged_path_map(root):
         # 2026-12-09 代际归档：`docs/_archive/` 是归档桶，不进全量清单也不做头部判据
         is_root = p in _ROOT_ENTRY_ALL
         is_doc = p.endswith((".md", ".markdown")) and p.startswith("docs/") \
             and not p.startswith("docs/_archive/")
-        if (is_root or is_doc) and (root / p).is_file():
+        is_skill = p.endswith((".md", ".markdown")) and p.startswith(".agents/skills/")
+        if (is_root or is_doc or is_skill) and (root / p).is_file():
             out.append(p)
     return out
 
 
-def _added_linenos(root: Path, rel: str) -> set:
-    """单个 staged 文件的 `+` 行号（-U0 只给变化行）：pre-commit 只判本次引入的。"""
-    import subprocess
-    r = run_capture(git_argv(str(root), "diff", "--cached", "-U0", "--no-color", "--", rel))
+def _added_linenos(root: Path, rel: str, old: str | None = None) -> set:
+    """单个 staged 文件的 `+` 行号（-U0 只给变化行）：pre-commit 只判本次引入的。
+
+    重命名/复制同时把旧路径传给 git，让 `-M` 能配对，避免整份新文件都被算成新增行。
+    """
+    paths = [rel] + ([old] if old else [])
+    r = run_capture(git_argv(str(root), "diff", "--cached", "-M", "-U0", "--no-color", "--", *paths))
     return added_line_numbers(r.stdout)
 
 
 def _staged_new(root: Path) -> list:
-    """staged 里本次**新增**的文件（ADD），供「新文档必须带索引」用。"""
-    import subprocess
+    """staged 里本次**新增**的文件（ADD），供「新文档全篇判」与「新文档必须带索引」用。"""
     r = run_capture(git_argv(str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=A"))
     return [p for p in (r.stdout or "").split("\0")
             if p and not p.startswith("docs/_archive/")]   # 归档件不算「新文档必须带索引」
+
+
+def _staged_new_paths(root: Path) -> list:
+    """staged 里本次新增/重命名/复制的**新路径**。
+
+    与 `_staged_new` 的区别：改名只算新增行（旧问题不连坐），但新文件名同样要进
+    `docs/_archive/INDEX.md`，否则改名会把原索引行变成旧名、新名成了未收录存量红。
+    """
+    r = run_capture(git_argv(str(root), "diff", "--cached", "-M", "--name-only", "-z",
+                             "--diff-filter=ACR"))
+    return [p for p in (r.stdout or "").split("\0")
+            if p and not p.startswith("docs/_archive/")]
 
 
 def lint_staged(root: Path, rels: list):
@@ -1383,17 +1421,18 @@ def lint_staged(root: Path, rels: list):
         index_text = _idx_map.get("docs/_archive/INDEX.md", "")
     else:
         index_text = index_p.read_text(encoding="utf-8", errors="ignore") if index_p.is_file() else ""
-    new_docs = [p for p in _staged_new(root) if p.startswith("docs/") and p.endswith(".md")
+    new_docs = [p for p in _staged_new_paths(root) if p.startswith("docs/") and p.endswith(".md")
                 and (root / p).is_file() and p.count("/") == 1 and Path(p).name != "README.md"]
     for p in new_docs:
         if Path(p).name not in index_text:
             problems.append(f"{p}：新增文档未收录进 docs/_archive/INDEX.md"
                             "——先跑 `python _rigcheck/run.py table --write` 再一起提交")
+    olds = _staged_path_map(root)
     for rel in sorted(rels):
         p = root / rel
         if not p.is_file() or p.suffix.lower() not in (".md", ".markdown"):
             continue
-        only = None if rel in newf else _added_linenos(root, rel)
+        only = None if rel in newf else _added_linenos(root, rel, olds.get(rel))
         if p.parent == docs and (rel in newf or not only or any(n <= 40 for n in only)):
             # 头部判据只在「新文件」或「这次动了头部」时跑：改正文一行不该被那篇缺头连坐
             pr, long_one = _lint_header(p, root, p.read_text(encoding="utf-8", errors="ignore"))
@@ -1416,7 +1455,7 @@ def lint_staged(root: Path, rels: list):
             continue
         if not (rp in _ROOT_ENTRY_ALL or rp.startswith("docs/") or rp.startswith(".agents/skills/")):
             continue
-        only_ln = None if rel in newf else _added_linenos(root, rel)
+        only_ln = None if rel in newf else _added_linenos(root, rel, olds.get(rel))
         problems.extend(_md_link_problems(root, p, only_ln))
     return problems, infos
 

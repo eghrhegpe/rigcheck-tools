@@ -177,10 +177,10 @@ def assess_readiness(matrix, config, gate_status=None):
         if not ref.get("consistent"):
             ref_fail.append({"asset_id": aid, "reason": ref.get("note") or "reference 未通过校验"})
 
-    fams = {c.get("protocol", {}).get("family_id") for a in matrix.get("assets", [])
+    fams = {(c.get("protocol") or {}).get("family_id") for a in matrix.get("assets", [])
             for c in a.get("cells", []) if c.get("protocol")}
-    fams |= {a.get("reference", {}).get("protocol", {}).get("family_id")
-             for a in matrix.get("assets", []) if a.get("reference", {}).get("protocol")}
+    fams |= {((a.get("reference") or {}).get("protocol") or {}).get("family_id")
+             for a in matrix.get("assets", []) if (a.get("reference") or {}).get("protocol")}
     fams.discard(None)
     protocol_mismatches = [] if len(fams) <= 1 else [{"families": sorted(fams)}]
 
@@ -227,7 +227,7 @@ def eligible_for_calibration(asset, matrix):
 
     fam_ref = (asset.get("reference") or {}).get("protocol") or {}
     cells = asset.get("cells") or []
-    fam_cells = {c.get("protocol", {}).get("family_id") for c in cells if c.get("protocol")}
+    fam_cells = {(c.get("protocol") or {}).get("family_id") for c in cells if c.get("protocol")}
     fams = ({fam_ref.get("family_id")} if fam_ref.get("family_id") else set()) | fam_cells
     compat = False
     if len(fams) == 1:

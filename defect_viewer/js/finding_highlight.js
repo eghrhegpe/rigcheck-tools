@@ -6,6 +6,8 @@
 //   缺省在追溯块里明写「未固化」，不冒充已对拍）；
 // ③ 只产出点云坐标，不碰原网格的 position / UV / 法线 / 材质——高亮是叠加层。
 
+import { validId } from './selection.js';
+
 export const HL_STYLE = {
   UNWEIGHTED_VERTS: { hex: 0xff3b5c, name: '无权重顶点', tip: '这些点钉在原地' },
   WEIGHT_SUM: { hex: 0xffa63f, name: '权重和异常', tip: '形变会缩小或拉偏' },
@@ -19,6 +21,7 @@ export function hlStyle(code) {
 
 /** 点云构造结果：{ok, points?: Float32Array, count?, reason?}。 */
 export function buildHighlightPoints(positions, nVerts, verts, mappingSafe) {
+  if (positions?.length % 3) return { ok: false, reason: '顶点坐标表不完整' };
   if (!positions || !positions.length) return { ok: false, reason: '3D 几何未加载（先选数据源）' };
   if (mappingSafe === false) {
     return { ok: false, reason: '顶点映射对拍判 REJECT：号空间不同，禁止按索引涂色' };
@@ -30,7 +33,7 @@ export function buildHighlightPoints(positions, nVerts, verts, mappingSafe) {
   if (nVerts && nVerts !== n) {
     return { ok: false, reason: `舞台顶点数 ${n} 与读数 n_verts ${nVerts} 不一致` };
   }
-  const bad = verts.filter(i => !Number.isInteger(i) || i < 0 || i >= n);
+  const bad = verts.filter(i => !validId(i, n));
   if (bad.length) {
     return { ok: false, reason: `越界索引 ${bad.slice(0, 4).join(', ')}${bad.length > 4 ? ' …' : ''}` };
   }
@@ -46,7 +49,9 @@ export function buildHighlightPoints(positions, nVerts, verts, mappingSafe) {
 
 /** 面片构造结果：{ok, positions?, count?, reason?}。face 号 = 三角化序（self_intersect._tri_fan 同序）。 */
 export function buildHighlightFaces(positions, trisFlat, faces, faceMappingSafe) {
+  if (positions?.length % 3) return { ok: false, reason: '顶点坐标表不完整' };
   if (!positions || !positions.length) return { ok: false, reason: '3D 几何未加载（先选数据源）' };
+  if (trisFlat?.length % 3) return { ok: false, reason: '三角形表不完整' };
   if (!trisFlat || !trisFlat.length) return { ok: false, reason: '3D 几何未加载（无三角形表）' };
   if (faceMappingSafe === false) {
     return { ok: false, reason: '面映射对拍判 REJECT：三角形表不同序，禁止按面号涂色' };
@@ -56,11 +61,11 @@ export function buildHighlightFaces(positions, trisFlat, faces, faceMappingSafe)
   }
   const n = trisFlat.length / 3;
   const nVerts = positions.length / 3;
-  const badVert = trisFlat.filter(i => !Number.isInteger(i) || i < 0 || i >= nVerts);
+  const badVert = trisFlat.filter(i => !validId(i, nVerts));
   if (badVert.length) {
     return { ok: false, reason: `三角形表引用越界顶点 ${badVert.slice(0, 4).join(', ')}${badVert.length > 4 ? ' …' : ''}` };
   }
-  const bad = faces.filter(i => !Number.isInteger(i) || i < 0 || i >= n);
+  const bad = faces.filter(i => !validId(i, n));
   if (bad.length) {
     return { ok: false, reason: `越界面号 ${bad.slice(0, 4).join(', ')}${bad.length > 4 ? ' …' : ''}` };
   }

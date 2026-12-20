@@ -43,6 +43,12 @@ class ImportOrder(unittest.TestCase):
         self._w("ok.py", "import sys\nsys.path.insert(0, '/x')\nimport bpy\nimport riglib\n")
         self.assertEqual(T.check_import_order(self.root), [])
 
+    def test_aliased_sys_bootstrap_is_recognized(self):
+        # 2026-12-19 实测 export_assert：`import sys as _rc_sys` + `_rc_sys.path.insert` 是有效自举。
+        self._w("alias.py",
+                "import sys as _rc_sys\n_rc_sys.path.insert(0, '/x')\nimport bpy\nimport riglib\n")
+        self.assertEqual(T.check_import_order(self.root), [])
+
     def test_py_runner_without_bpy_is_out_of_scope(self):
         # python3 x.py 时 sys.path[0] 就是脚本目录，本来就能 import
         self._w("plain.py", "import sys\nimport riglib\nsys.path.insert(0, '/x')\n")

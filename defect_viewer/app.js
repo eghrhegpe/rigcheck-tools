@@ -7,6 +7,8 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
   worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, flagLevel, groupFlags, sevHex,
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
+import { members, selectionKey } from './js/selection.js';
+import { aim, standardView } from './js/camera.js';
 import { createStage } from './js/stage3d.js';
 import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
@@ -109,6 +111,7 @@ async function metasFresh() {
 let curAsset = null, curNext = '', curTab = 'overview', ledSec = 'assets';
 let dTab = 'overview', _d3dAutoFocused = false, _dReady = false;
 let curOutfit = null, curGen = null;
+let uvFaceSelection = null;
 let uvTabInit = null;
 function startTabFromUrl() {
   const t = q.get('tab');
@@ -197,8 +200,12 @@ function paintAreaShells(focusShell = null) {
   for (let i = 0; i < D.n_verts; i++) {
     const sh = D.shells[D.vertex_shell[i]];
     tmp.set(sh?.frag ? '#ff4d4f' : (sh?.color || '#607086'));
-    if (focusShell != null && D.vertex_shell[i] === focusShell) tmp.set('#ffd166');
     arr[i * 3] = tmp.r; arr[i * 3 + 1] = tmp.g; arr[i * 3 + 2] = tmp.b;
+  }
+  const selected = members(D.vertex_shell, D.n_verts, D.shells.length, focusShell);
+  if (selected) {
+    tmp.set('#ffd166');
+    for (const i of selected) tmp.toArray(arr, i * 3);
   }
   area3dAttr.needsUpdate = true;
 }
@@ -242,14 +249,7 @@ async function openArea3DPreview(rec, focusShell = null) {
   $('uvArea3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 function setAreaView(which) {
-  if (which === 'top') {
-    if (!geo || !center) return;
-    camera.position.copy(center).add(new THREE.Vector3(0, Math.max(radius, 1e-3) * 2.6, 0));
-    camera.up.set(0, 0, -1);
-    controls.target.copy(center); controls.update();
-    return;
-  }
-  setVariantView(which === 'front' ? 'front' : 'side');
+  setVariantView(which);
 }
 
 async function openAnim3D(f, dir) {
@@ -648,18 +648,7 @@ function renderDefLegend() {
 
 function setVariantView(which) {
   if (!geo || !center) return;
-  const V = { '+X': [1, 0, 0], '-X': [-1, 0, 0], '+Y': [0, 1, 0], '-Y': [0, -1, 0], '+Z': [0, 0, 1], '-Z': [0, 0, -1] };
-  const fv = (D.facing && D.facing.front && V[D.facing.front]) || [0, 0, 1];
-  const F = new THREE.Vector3(fv[0], fv[1], fv[2]).normalize();
-  const UP = new THREE.Vector3(0, 1, 0);
-  let dir;
-  if (which === 'front') dir = F.clone();
-  else if (which === 'back') dir = F.clone().negate();
-  else { dir = new THREE.Vector3().crossVectors(UP, F); if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0); dir.normalize(); }
-  camera.position.copy(center).add(dir.multiplyScalar(Math.max(radius, 1e-3) * 2.6));
-  camera.up.copy(UP);
-  controls.target.copy(center);
-  controls.update();
+  standardView(camera, controls, center, radius, which, D.facing?.front);
 }
 document.querySelectorAll('#vViews .vview').forEach(b => b.onclick = () => setVariantView(b.dataset.view));
 
@@ -922,6 +911,7 @@ function setOutfit(name) {
       : null;
     const hadBorrow = !!viewport.borrower();
     if (hadBorrow) releaseViewport();
+    uvFaceSelection = null;
     curOutfit = name;
     const vg = visibleGens();
     if (!vg.length) {
@@ -1145,6 +1135,7 @@ const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽
 const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA: () => DATA,
   curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b),
   setUvTab: k => setPageTab(k),
+  faceSelection: () => uvFaceSelection,
   openUVDensityPreview: () => openUVDensityPreview(),
   openArea3DPreview: (i, shell) => openArea3DPreview(i, shell) });
 const makeTexCtx = () => ({ $, curAsset: () => curAsset, curOutfit: () => curOutfit,
@@ -2342,6 +2333,7 @@ if (apiOK) {
     const g2Pick = !pickOutfit && g2Name
       && allOutfits.some(o => o.name === g2Name)
       && visibleGensFor(curAsset, g2Name).length ? g2Name : null;
+    uvFaceSelection = null;
     curOutfit = pickOutfit || g2Pick
       || allOutfits.find(o => visibleGensFor(curAsset, o.name).length)?.name
       || allOutfits[0]?.name || null;
@@ -2719,6 +2711,7 @@ function dropDataObjects() {
   }
   mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = hlPts = null;
   hlKey = '';
+  uvFaceSelection = null;
   detachPoseBar();
   const tr = $('hlTrace'); if (tr) { tr.hidden = true; tr.innerHTML = ''; }
   posedAttr = null;
@@ -2758,6 +2751,7 @@ async function loadMappingGate() {
 function clearFindingHighlight() {
   if (hlPts) { scene.remove(hlPts); disposeObj(hlPts); hlPts = null; }
   hlKey = '';
+  uvFaceSelection = null;
   detachPoseBar();
   const t = $('hlTrace'); if (t) { t.hidden = true; t.innerHTML = ''; }
 }
@@ -2781,8 +2775,9 @@ function toggleFindingHighlight(f) {
   if (!f) return;
   hlLast = f;
   const box = (f.where || {});
-  const locKey = hasFaceLoc(box) ? '|f:' + facesFromWhere(box).join(',') : '';
-  const key = (f.code || '') + '|' + (f.msg || '') + locKey;
+  const faces = hasFaceLoc(box) ? facesFromWhere(box) : null;
+  const verts = box.verts || box.rows;
+  const key = faces ? selectionKey(f, 'face', faces) : selectionKey(f, 'vertex', verts);
   if (hlKey === key) { clearFindingHighlight(); return; }
   clearFindingHighlight();
   const t = $('hlTrace');
@@ -2795,9 +2790,9 @@ function toggleFindingHighlight(f) {
   let r, isFaces = false;
   if (hasFaceLoc(box)) {
     isFaces = true;
-    r = buildHighlightFaces(pos, triIdx, facesFromWhere(box), faceSafe);
+    r = buildHighlightFaces(pos, triIdx, faces, faceSafe);
   } else if (hasVertexLoc(box)) {
-    r = buildHighlightPoints(pos, D.n_verts, box.verts || box.rows, mapSafe);
+    r = buildHighlightPoints(pos, D.n_verts, verts, mapSafe);
   } else {
     r = { ok: false, skipped: true, reason: '该判词是 ' + (Array.isArray(box.bones) ? '骨骼' : '索引') + '定位，无可涂空间' };
   }
@@ -2817,6 +2812,17 @@ function toggleFindingHighlight(f) {
     if (!r.ok && !r.skipped) t.insertAdjacentHTML('afterbegin', `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`);
     const btn = t.querySelector('.hud-close');
     if (btn) btn.onclick = () => clearFindingHighlight();
+    if (r.ok && isG1 && uvFaceSelection) {
+      const jump = document.createElement('button');
+      jump.type = 'button';
+      jump.className = 'sum-link';
+      jump.textContent = '查看对应 UV 岛';
+      jump.onclick = () => {
+        document.querySelector('#rail button[data-tab="uv"]')?.click();
+        if (curTab === 'uv') setPageTab('read');
+      };
+      t.append(jump);
+    }
     attachPoseBar();
     t.hidden = false;
   };
@@ -2832,6 +2838,9 @@ function toggleFindingHighlight(f) {
   hlPts.renderOrder = 3;
   scene.add(hlPts);
   hlKey = key;
+  if (isG1 && isFaces && faceSafe && D.g1_evidence.usable) {
+    uvFaceSelection = { dir: D.g1_evidence.dir, obj: D.g1_evidence.obj, sha: D.g1_evidence.src_sha, faces, indices: triIdx, vertices: pos.length / 3 };
+  }
   paint();
   // 行在「概览」、画布在「3D 定位」：点高亮后直接切过去，否则涂了也看不见
   const tab3d = $('dTab3D');
@@ -3683,10 +3692,7 @@ function focusWorst(p) {
   if (!rec || !pos || !pos.length) return;
   const mid = new THREE.Vector3((pos[rec[0] * 3] + pos[rec[1] * 3]) / 2,
     (pos[rec[0] * 3 + 1] + pos[rec[1] * 3 + 1]) / 2, (pos[rec[0] * 3 + 2] + pos[rec[1] * 3 + 2]) / 2);
-  const dir = camera.position.clone().sub(controls.target).normalize();
-  const focus = center.clone().lerp(mid, .55);
-  controls.target.copy(focus);
-  camera.position.copy(focus).add(dir.multiplyScalar(radius * 1.75));
+  aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
 }
 
 /* 开关只注册一次；闭包读最新绑定，换数据不用重挂。 */

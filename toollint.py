@@ -231,6 +231,32 @@ def _scripts(here: Path):
     return registry.script_stems(here, tracked_only=True)
 
 
+def _canonical_py(here: Path, only=None):
+    """语义判据的统一扫描面（2026-12-19）：默认=registry.script_paths 全脚本口径。
+
+    根级 `*.py` 在族/分层目录化后只剩 ~10 件；旧规则各自 `here.glob("*.py")` 会让
+    2093 个子目录脚本静默逃出视野。这里单点解析：
+      · 默认：根级 + 族目录 + architecture.json 声明的分层子树（1109 件）；
+      · `TOOLLINT_SCOPE=all`：rglob 全树（外部对照树/显式全量调试）；
+      · `only`：按 basename / 相对路径 / stem 匹配，供 pre-commit 增量窄化。
+    任何规则不得再自行 `here.glob("*.py")` 决定语义视野。
+    """
+    import os as _os, registry
+    scope = (_os.environ.get("TOOLLINT_SCOPE") or "").strip().lower()
+    if scope == "all":
+        files = [p for p in here.rglob("*.py") if p.is_file() and ".git" not in p.parts]
+    else:
+        files = [p for p in registry.script_paths(here) if p.is_file()]
+    if only is not None:
+        only_set = set(only)
+        def _hit(p: Path) -> bool:
+            rel = p.relative_to(here).as_posix()
+            return (p.name in only_set or p.stem in only_set
+                    or rel in only_set or rel[:-3] in only_set)
+        files = [p for p in files if _hit(p)]
+    return sorted(set(files))
+
+
 _REFS_CACHE: dict = {}   # 一次门禁跑里 _script_refs 被 3 条规则各要一遍，量一次 8s → 缓存
 
 
@@ -268,6 +294,11 @@ def _script_refs(here: Path):
     for p in _roots:
         if p.name == "__init__.py":
             continue
+        # 基线/豁免清单是**声明**不是引用：name_lint_baseline 的键写成 `"x.py"` 字面量，
+        # 曾被 `_mentions_of` 当成「有人引用了 x」，替 uv_diag_viz 伪造了入口。
+        # 清单只决定存量是否放行，不能反过来制造引用边（2026-12-20 prune 暴露）。
+        if p.name.endswith("_baseline.py"):
+            continue
         entry = _mentions_of(p, gate_cache)
         refs[p.stem] = entry
     gate_cache.facts_flush()
@@ -289,13 +320,17 @@ def _mentions_of(p: Path, gate_cache) -> set:
         st = None
     sig = (st.st_mtime_ns, st.st_size) if st else None
     if sig is not None:
-        hit = gate_cache.facts_get("toollint_mentions_v3", rel, sig)
+        hit = gate_cache.facts_get("toollint_mentions_v4", rel, sig)
         if hit is not None:
             return set(hit)
     t = p.read_text(encoding="utf-8", errors="replace")
     mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
     # 族目录写法（2026-12-12 分层）：`from uv.uv_x import a` 的模块是 `uv.uv_x`，
-    # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖
+    # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖。
+    # 2026-12-19：多行导入 `from x import (  # comment` 换行再列符号时，括号后可能跟注释，
+    # 旧正则要求紧跟符号名 → 整个 import 被漏掉（anim_defect_sweep→anim_defect_protocol 实测）。
+    for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\b", t, re.M):
+        mentioned.add(_m.group(1).split(".")[-1])
     for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+(?:\(\s*)?([A-Za-z0-9_]+|\*)", t, re.M):
         mentioned.add(_m.group(1).split(".")[-1])
         mentioned.add(_m.group(2))
@@ -303,7 +338,7 @@ def _mentions_of(p: Path, gate_cache) -> set:
     # 分层目录里搬迁后的脚本靠后者维持「有入口」口径（2026-12-19）。
     mentioned |= set(re.findall(r'["\'](?:[A-Za-z0-9_.-]+/)*([A-Za-z0-9_]+)\.py["\']', t))
     if sig is not None:
-        gate_cache.facts_put("toollint_mentions_v3", rel, sig, sorted(mentioned))
+        gate_cache.facts_put("toollint_mentions_v4", rel, sig, sorted(mentioned))
     return mentioned
 
 
@@ -452,7 +487,11 @@ def scan_stats(here: Path) -> dict:
     for _dp, dns, fns in os.walk(here):
         dns[:] = [d for d in dns if d not in skip]
         hidden += sum(1 for f in fns if f.endswith(".py"))
-    return {"root": len(root), "all": hidden, "hidden": hidden - len(root)}
+    try:
+        canonical = len([p for p in _canonical_py(here) if p.is_file()])
+    except Exception:
+        canonical = len(root)
+    return {"root": len(root), "canonical": canonical, "all": hidden, "hidden": hidden - len(root)}
 
 
 def scan_provenance(here: Path) -> dict:
@@ -626,11 +665,12 @@ def check_blender_bypass(here: Path):
     """扫根目录 + `tests/` + `probes/`：2026-12-11 前只 glob 根一层，`tests/test_piece_snapshot.py`
     的硬编码在子目录里，规则从没看见它。"""
     hits = []
-    files = sorted(here.glob("*.py"))
+    files = _canonical_py(here)
     for sub in ("tests", "probes"):
         d = here / sub
         if d.is_dir():
             files += sorted(d.glob("*.py"))
+    files = sorted(set(files))
     for p in files:
         if p.name in ("blender_path.py", "toollint.py"):
             continue
@@ -694,12 +734,7 @@ def check_def_drift(here: Path):
     不能因为「没找到命中」就读成合格。
     """
     hits, unparsed = [], []
-    files = sorted(here.glob("*.py"))
-    # 共享库与探针一起判：`riglib` 那次事故就在根级，但 `core/` 是成组共用的，
-    # 同名覆盖一旦发生，受害面比单脚本大得多（2026-12-11 实测两处都干净，先扫上）。
-    for sub in ("core", "probes"):
-        if (here / sub).is_dir():
-            files += sorted((here / sub).glob("*.py"))
+    files = _canonical_py(here)  # 2026-12-19：根级+族+分层全脚本，不再漏 tools/workflows 等
     # 2026-12-17：按 (mtime_ns, size) + racy 守卫挂 facts 缓存；AST parse + walk 实测
     # 3~6s（含全量读盘），文件没改就复用上次算出的顶层 def/class 签名表。
     from infrastructure.ci import gate_cache
@@ -764,7 +799,7 @@ def check_rc_wording(here: Path):
     是一次协同改动，不适合做成"谁碰谁红"。
     """
     bad = []
-    files = sorted(here.glob("*.py")) + sorted((here / "core").glob("*.py")) if (here / "core").is_dir() else sorted(here.glob("*.py"))
+    files = _canonical_py(here)
     # 2026-12-17：读全根级 591 件≈1.5s；按文件挂 racy 缓存（命中只 stat，不读）。
     from infrastructure.ci import gate_cache
     for f in files:
@@ -787,7 +822,11 @@ def check_rc_wording(here: Path):
                 if any(w in line for w in _RC_OK_WORDS):
                     continue
                 if any(w in line for w in _RC_BAD_WORDS):
-                    got.append((f.name, no, line.strip()[:90]))
+                    try:
+                        _relf = f.relative_to(here).as_posix()
+                    except ValueError:
+                        _relf = f.name
+                    got.append((_relf, no, line.strip()[:90]))
             _facts_put("rc_wording_v2", key, sig, st.st_mtime_ns, got, gate_cache)
         bad.extend(got)
     gate_cache.facts_flush()
@@ -807,11 +846,20 @@ def check_entry_convention(here: Path, only=None):
     # `only`（2026-12-15）：提交期只关心**本次新增**的文件，而这里原来把全仓 586 个 .py
     # 读一遍再交给调用方 `if n in newf` 过滤——1.5s 里 99% 是读完就扔。
     # 判据一个字没改，只是不再算用不上的那些。
-    cand = [here / n for n in sorted(only)] if only is not None else sorted(here.glob("*.py"))
+    # 2026-12-20：默认也走规范脚本口径（根级 + 族 + 分层），不再只看根级 10 件。
+    cand = ([here / n for n in sorted(only)] if only is not None
+            else list(_canonical_py(here)))
     # 2026-12-17：读 591 个根级脚本≈1.3s（本机单次 open ~2ms）。按文件挂 racy 缓存，
     # 未改文件只花 stat 费。判据不变。
     from infrastructure.ci import gate_cache
     _pending = []
+
+    def _rel(p):
+        try:
+            return p.relative_to(here).as_posix()
+        except ValueError:
+            return p.name
+
     for p in cand:
         if p.name == "toollint.py" or not p.is_file():
             continue
@@ -825,7 +873,7 @@ def check_entry_convention(here: Path, only=None):
         if got is None:
             _pending.append((p, st, key, sig))
         elif got:
-            hits.append(p.name)
+            hits.append(_rel(p))
     if _pending:
         for p, st, key, sig in _pending:
             t = p.read_text(encoding="utf-8", errors="replace")
@@ -833,7 +881,7 @@ def check_entry_convention(here: Path, only=None):
             hit = bool(m and re.search(r"sys\.argv", t[m.end():m.end() + 2000]))
             _facts_put("entry_conv_v2", key, sig, st.st_mtime_ns, hit, gate_cache)
             if hit:
-                hits.append(p.name)
+                hits.append(_rel(p))
         gate_cache.facts_flush()
     return hits
 
@@ -967,7 +1015,7 @@ def check_docs_refs(root: Path, here: Path):
     dec = docs / "decisions"
     adrs = {p.name for p in dec.glob("*.md")} if dec.is_dir() else set()
     bad = []
-    for p in sorted(here.glob("*.py")):
+    for p in _canonical_py(here):
         if p.name.startswith("test_"):
             continue
         for no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -986,7 +1034,11 @@ def check_docs_refs(root: Path, here: Path):
                     else:
                         continue                # 142/E7：节号/子项，判不了就不报
                     if not ok:
-                        bad.append((p.name, no, c))
+                        try:
+                            _relp = p.relative_to(here).as_posix()
+                        except ValueError:
+                            _relp = p.name
+                        bad.append((_relp, no, c))
     return bad
 
 
@@ -1016,8 +1068,11 @@ def check_stdio_guard(here: Path, only=None):
             q = here / name
             if q.is_file() and q.suffix == ".py":
                 cand.append(q)
+            else:
+                cand.extend(_canonical_py(here, {name}))
+        cand = sorted(set(cand))
     else:
-        cand = sorted(here.glob("*.py"))
+        cand = _canonical_py(here)
     for p in cand:
         if p.name == "toollint.py":
             continue
@@ -1045,10 +1100,9 @@ def check_stdio_guard(here: Path, only=None):
             _dirty = True
         if got:
             try:
-                rel_hit = p.relative_to(here).as_posix()
+                hits.append(p.relative_to(here).as_posix())
             except ValueError:
-                rel_hit = p.name
-            hits.append(rel_hit)
+                hits.append(p.name)
     if _dirty:
         gate_cache.facts_flush()
     return hits
@@ -1192,6 +1246,61 @@ def _imports_bpy_top(path: Path) -> bool:
     return v
 
 
+def _bpy_via_local_import(path: Path, here: Path, _seen=None) -> bool:
+    """声明 blender_* 的薄壳入口：自身不 import bpy，但 import 的族内模块碰 bpy。
+
+    2026-12-19 语义口径补洞：# 实测 anim_ik_walk → anim_ik_gait、anim_probe_nonla →
+    anim_probe 两处薄壳被报「声明 blender_script 却不碰 bpy」。这是静态分析只看本文件
+    的假阳性——它们用 `blender -b --python` 起，是因为被委托模块要 bpy；改成 runner=py
+    反而会在进程内 import 当场炸。这里沿本地 import 闭包（AST Import/ImportFrom）递归
+    确认依赖，不按文件名白名单豁免。只用于「已声明要 Blender」的方向，不放宽反向检查。
+    """
+    if _seen is None:
+        _seen = set()
+    try:
+        key = path.resolve()
+    except OSError:
+        key = path
+    if key in _seen:
+        return False
+    _seen.add(key)
+    try:
+        tree = fastast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError):
+        return False
+    mods = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                mods.add(a.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                mods.add(node.module)
+            if node.level:
+                # `from . import anim_probe` 这类相对导入：模块名在 names 里
+                for a in node.names:
+                    mods.add(a.name)
+    if not mods:
+        return False
+    try:
+        import registry
+        by_stem = {q.stem: q for q in registry.script_paths(here)}
+    except Exception:  # noqa: BLE001
+        by_stem = {q.stem: q for q in here.rglob("*.py") if ".git" not in q.parts}
+    for raw in mods:
+        names = [raw, raw.split(".")[-1]]
+        q = None
+        for n in names:
+            q = by_stem.get(n)
+            if q is not None:
+                break
+        if q is None or q.resolve() == key:
+            continue
+        if _imports_bpy(q) or _bpy_via_local_import(q, here, _seen):
+            return True
+    return False
+
+
 def _self_spawns_blender(path: Path) -> bool:
     """双模脚本：py 宿主，但自己把**同一个文件**交给 `blender -b … -P <本文件>` 跑内部模式（2026-12-11）。
 
@@ -1298,6 +1407,11 @@ def check_family_health(here: Path):
         for p in pys:
             if not p.name.startswith(fam + "_"):
                 res["stray"].append(f"{fam}/{p.name}")
+    # 2026-12-19：族目录只覆盖一级；architecture.json 的分层脚本（tools/…、workflows/…）
+    # 同样要过 boot/F821，否则 2093 个子目录脚本里 333+ 件仍逃出视野（已实测抓到 7 处 F821）。
+    seen = {p.resolve() for p in files}
+    extra = [p for p in _canonical_py(here) if p.resolve() not in seen and p.name != "__init__.py"]
+    files += extra
     if not files:
         return res
     import ast as _ast
@@ -1581,7 +1695,7 @@ def check_blender_dep(here: Path):
     except Exception as e:  # noqa: BLE001
         # 不再返回空：空 = 「0 处分叉」= 合格，而实际一条都没比过。
         raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e
-    bpy_files = [p.name for p in sorted(here.glob("*.py")) if _imports_bpy(p)]
+    bpy_files = [p.relative_to(here).as_posix() for p in _canonical_py(here) if _imports_bpy(p)]
     mismatch, declared = [], set()
     for name, m in rigcheck_tools.TOOLS.items():
         f = here / m["file"]
@@ -1604,6 +1718,8 @@ def check_blender_dep(here: Path):
         # 两个方向的口径不同：声明「不开 Blender」用顶层口径（函数内延迟 import 安全）；
         # 声明 blender_* 用宽松口径（只在某个分支/函数里碰 bpy 也是要开 Blender 的）。
         host_bpy = _imports_bpy(f) if want_blender else _imports_bpy_top(f)
+        if want_blender and not host_bpy and _bpy_via_local_import(f, here):
+            host_bpy = True
         if host_bpy != want_blender:
             # 双模例外（2026-12-11）：py/module 宿主但自己 spawn blender 跑同一文件 ——
             # 声明「不开 Blender」说的是外层进程，内层那台由脚本自己起，不算分叉。
@@ -1630,7 +1746,7 @@ def check_pose_mode_on_save(here: Path):
     import ast
 
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _canonical_py(here):
         if p.name in ("toollint.py", "riglib.py"):
             continue
         src = p.read_text(encoding="utf-8", errors="replace")
@@ -1652,7 +1768,11 @@ def check_pose_mode_on_save(here: Path):
             km = next((k for k in node.keywords if k.arg == "keep_mode"), None)
             keeps = km is not None and isinstance(km.value, ast.Constant) and km.value.value is True
             if not keeps:
-                hits.append((p.name, node.lineno,
+                try:
+                    _relp = p.relative_to(here).as_posix()
+                except ValueError:
+                    _relp = p.name
+                hits.append((_relp, node.lineno,
                              (ast.get_source_segment(src, node) or "clear_pose(...)")[:70]))
     return hits
 
@@ -2707,8 +2827,10 @@ def run(root: Path, here: Path) -> int:
 
     # 视野先报出来：静态判据只看根级，子目录文件数必须显形（2026-12-12，§二十二）。
     st = scan_stats(here)
-    print(f"[scope] 根级 {st['root']} 个 .py / 全树 {st['all']} 个"
-          + (f"／{st['hidden']} 个在子目录，默认视野外（TOOLLINT_SCOPE=all 递归）" if st['hidden'] else ""))
+    _scope_all = (__import__("os").environ.get("TOOLLINT_SCOPE") or "").strip().lower() == "all"
+    print(f"[scope] 根级 {st['root']} / 规范脚本 {st.get('canonical', st['root'])} / 全树 {st['all']} 个 .py"
+          + (("（TOOLLINT_SCOPE=all 递归全树调试）" if _scope_all else "（语义规则按规范脚本口径）")
+             if st['hidden'] else ""))
     print("· " + provenance_label(scan_provenance(here)))
     catalog = _read_catalog(here)
     doc_name, scripts, missing, temps = check_index(root, here, catalog=catalog)
@@ -3274,33 +3396,58 @@ def run(root: Path, here: Path) -> int:
 
 
 def _diff_py(here: Path, since: str = ""):
-    """本次改动的根级 `_rigcheck/*.py`：文件名、其中**新增**的文件名、每文件新增行号。
+    """本次改动的规范脚本：路径、**新增**路径、每文件新增行号（含重命名/复制）。
 
-    `since` 为空 = 只看 staged（pre-commit 形态）；给了 rev = `rev...HEAD` 加 staged
+    `since` 为空 = 只看 staged（pre-commit 形态）；给了 rev = `rev...HEAD`
     （CI 形态：分支相对基线的全部改动）。
 
     为什么行号：改了老文件的一行，不该被这文件里的历史违规连坐（7a/7b 同一个坑）。
+    2026-12-20：旧 `--diff-filter=AM` 漏掉重命名（git 默认检测为 R），族目录里
+    `git mv old.py new.py && 改内容` 的提交在 pre-commit 整件跳过；现按 `--name-status -z -M`
+    解析 R/C 的目标路径，并用旧+新两路径做行级 diff，避免把重命名误判成「整份新文件」。
     """
     import subprocess
 
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
 
-    def _ls(flag: str) -> list:
-        r = run_capture(git_argv(str(here), "diff", *rng,
-                                 "--name-only", "-z", "--diff-filter=" + flag))
-        return [p for p in (r.stdout or "").split("\0") if p]
-
     def _keep(p: str) -> bool:
-        # 存在性也判：区间里被加又被删的件（并行会话常见）不该参与行级判据
-        return (p.endswith(".py") and "/" not in p and p != "__init__.py"
+        # 存在性也判：区间里被加又被删的件（并行会话常见）不该参与行级判据；
+        # 2026-12-19：不再要求 `"/" not in p`——族/分层目录化后脚本都在子目录。
+        return (p.endswith(".py") and p.split("/")[-1] != "__init__.py"
                 and (here / p).is_file())
 
-    files = [_p for _p in _ls("AM") if _keep(_p)]
-    newf = {p for p in _ls("A") if _keep(p)}
+    r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-z", "--name-status",
+                             "--diff-filter=AMCRT"))
+    toks = [t for t in (r.stdout or "").split("\0") if t != ""]
+    files, newf, olds = [], set(), {}
+    i = 0
+    while i < len(toks):
+        st = toks[i]; i += 1
+        if st[:1] in ("R", "C"):
+            if i + 1 >= len(toks):
+                break
+            old, new = toks[i], toks[i + 1]; i += 2
+            if _keep(new):
+                files.append(new)
+                if st[:1] == "R":
+                    olds[new] = old
+                else:
+                    newf.add(new)
+        else:
+            if i >= len(toks):
+                break
+            path = toks[i]; i += 1
+            if _keep(path):
+                files.append(path)
+                if st == "A":
+                    newf.add(path)
+    files = sorted(set(files))
     added = {}
-    for p in files:
-        r = run_capture(git_argv(str(here), "diff", *rng, "-U0", "--no-color", "--", p))
-        added[p] = added_line_numbers(r.stdout)
+    for rel in files:
+        paths = [rel] + ([olds[rel]] if rel in olds else [])
+        r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-U0", "--no-color",
+                                 "--", *paths))
+        added[rel] = added_line_numbers(r.stdout)
     return files, newf, added
 
 
@@ -3404,8 +3551,8 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
             if nu:
                 rc = 1
                 print(f"× 本次新增未收编的根级脚本 {len(nu)} 个（进 rigcheck_tools.TOOLS / 挂 run.py 子命令 / 被根级脚本引用）：")
-                for s in nu:
-                    print("   - " + s + ".py")
+                for x in nu:
+                    print("   - " + x + ".py")
             if nf_stems:
                 print(f"toollint(fast)/scripts-increment：本次新增 {len(nf_stems)}，未收编 {len(nu)}")
             else:
@@ -3700,14 +3847,18 @@ def prune_baselines(here: Path, write: bool = False) -> int:
     try:
         from infrastructure.lint import name_lint_baseline as nlbase
         from infrastructure.lint import toollint_rules as _tr
-        hits = _tr.check_hardcoded_asset_name(here)
-        _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
-        from collections import Counter
-        actual = Counter((f, lit) for f, _no, _n, lit in hits)
-        for f, lit in gone_h:
-            n = actual.get((f, lit), 0)
-            edits.append((here / "infrastructure" / "lint" / "name_lint_baseline.py", f, lit, n or None,
-                          f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
+        if not _tr.asset_names(here):
+            print("· name_lint_baseline 跳过：无 reports/status.json，名字表为空时"
+                  " check 返回 [] 不能当成「字面量都已消失」（否则会误删全量冻结）")
+        else:
+            hits = _tr.check_hardcoded_asset_name(here)
+            _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
+            from collections import Counter
+            actual = Counter((f, lit) for f, _no, _n, lit in hits)
+            for f, lit in gone_h:
+                n = actual.get((f, lit), 0)
+                edits.append((here / "infrastructure" / "lint" / "name_lint_baseline.py", f, lit, n or None,
+                              f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
     except Exception as e:  # noqa: BLE001
         print(f"· name_lint_baseline 跳过：{e}")
 
@@ -4083,9 +4234,14 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     rc：0 合格 / 1 有违规 / 2 没判成（含「契约登记了但没接上」）。
     """
+    if tier == "full":
+        # 2026-12-19：契约表 30 条里只有 11 条接了 tier 判读分支，旧实现直接报 orphan rc=2，
+        # 与 README「--tier full 跑 30 条」不符。full 就是旧全量 run()（同 30 条、同报告），
+        # fast 才走契约子集；不再维护第二套 30 条 verdict 翻译。
+        print("[tier=full] 走全量 run()（契约 30 条；--tier fast 走契约子集）")
+        return run(root, here)
     from infrastructure.lint import rule_contract
-    names = sorted(rule_contract.fast_rules() if tier == "fast"
-                   else set(rule_contract.RULES))
+    names = sorted(rule_contract.fast_rules())
     orphan = [n for n in names if n not in _TIER_TAG]
     if orphan:
         print(f"× 契约 tier={tier} 里登记了、本入口没有适配：{orphan}（rc=2，不许静默跳过）")
@@ -4113,13 +4269,18 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     # 数字与刚取到的快照完全同源（实测 root 592 / all 1835 / tracked 1834 / untracked 1 / dirty 2），
     # 改为直接从快照派生；非 git 树回退旧路径。
     if before.get("git"):
-        st = {"root": _meta["root"], "all": len(rels), "hidden": len(rels) - _meta["root"]}
+        try:
+            _ncanon = len([p for p in registry.script_paths(here) if p.is_file()])
+        except Exception:  # noqa: BLE001
+            _ncanon = _meta["root"]
+        st = {"root": _meta["root"], "canonical": _ncanon,
+              "all": len(rels), "hidden": len(rels) - _meta["root"]}
         prov = {"ok": True, "pathspec": "*.py", "tracked": _meta["tracked"],
                 "untracked": _meta["untracked"], "dirty": _meta["dirty"]}
     else:
         st = scan_stats(here)
         prov = scan_provenance(here)
-    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} / 规范 {st.get('canonical', st['root'])} 个 .py / 全树 {st['all']} 个")
     print("· " + provenance_label(prov))
     _t["scan_stats"] = _time.perf_counter() - _t0 - _t["before"]
 

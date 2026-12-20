@@ -65,7 +65,7 @@ def main(argv=None):
     for p in (argv if argv is not None else _sys.argv[1:]):
         r = raster_coverage(p)
         print(json.dumps(r, ensure_ascii=False))
-        with open(p + '_raster.json', 'w') as fh:
+        with open(p + '_raster.json', 'w', encoding='utf-8') as fh:
             fh.write(json.dumps(r, indent=1))
 
 

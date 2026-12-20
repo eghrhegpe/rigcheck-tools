@@ -1,3 +1,15 @@
+"""wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
+
+三处与 wprofile 不同：
+1) 参数 s 用「踝关节到顶点的图上 Dijkstra 距离(mm)」，不用绝对 z——靴筒弯曲也能对上；
+2) 不替换，混合：w = α·剖面 + (1-α)·现状，α = α_dist(s) × α_shell，默认 α_shell=1；
+3) 限幅用 tanh 软夹：Δ' = Dmax·tanh(Δ/Dmax)，处处可导，不留平台折角。
+
+用法：blender -b --factory-startup -P wgeo.py -- <blend> --side R|L|both
+       --s0 5 --zc 28 --bw 85 --dmax 0.1 --alo 40 --ahi 120 [--save out.blend] [--dump α]
+输出：GEO <json>
+"""
+
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
@@ -10,17 +22,6 @@ from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import best_weighted_mesh, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
 from core.geom import smoothstep_range as smoothstep  # noqa: E402
-"""wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
-
-三处与 wprofile 不同：
-1) 参数 s 用「踝关节到顶点的图上 Dijkstra 距离(mm)」，不用绝对 z——靴筒弯曲也能对上；
-2) 不替换，混合：w = α·剖面 + (1-α)·现状，α = α_dist(s) × α_shell，默认 α_shell=1；
-3) 限幅用 tanh 软夹：Δ' = Dmax·tanh(Δ/Dmax)，处处可导，不留平台折角。
-
-用法：blender -b --factory-startup -P wgeo.py -- <blend> --side R|L|both
-       --s0 5 --zc 28 --bw 85 --dmax 0.1 --alo 40 --ahi 120 [--save out.blend] [--dump α]
-输出：GEO <json>
-"""
 import heapq
 import json
 import sys

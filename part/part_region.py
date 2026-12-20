@@ -166,7 +166,7 @@ def reconcile(man, overrides, cands=None, strict=True):
         "schema_version": 1,
         "generator": "part_region.py",
         "manifest_sha256": man["asset"]["source_sha256"],
-        "candidates_sha256": (cands or {}).get("based_on", {}).get("source_sha256"),
+        "candidates_sha256": ((cands or {}).get("based_on") or {}).get("source_sha256"),
         "regions": regions,
         "metrics": {
             "face_coverage": round(sum(r["face_count"] for r in regions) / total, 4) if total else 0.0,
@@ -213,7 +213,7 @@ def check_reconciled(rec, man, cands=None) -> list:
         probs.append(("PROVENANCE", "源 OBJ 已改动（sha 不符）：reconciled 不得再绑当前资产"))
     if rec.get("manifest_sha256") != man["asset"]["source_sha256"]:
         probs.append(("PROVENANCE", "reconciled 绑的 manifest_sha256 与当前 manifest 不一致"))
-    if cands is not None and rec.get("candidates_sha256") != cands.get("based_on", {}).get("source_sha256"):
+    if cands is not None and rec.get("candidates_sha256") != (cands.get("based_on") or {}).get("source_sha256"):
         probs.append(("PROVENANCE", "reconciled 绑的 candidates sha 与 candidates 不一致"))
     seen, ids = {}, set()
     for h in rec.get("history") or []:

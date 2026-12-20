@@ -1654,7 +1654,7 @@ def envelope(arm, meshes, out_path, smooth_iters=8, max_inf=4) -> dict:
                                              max_inf=max_inf, frame=frame)
     _stamp_source(arm, SHELL_ENVELOPE_SOURCE)
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
-    print(f"壳分类包络权重 {stats.get(meshes[0].name, {}).get('envelope', {}) if meshes else {}}")
+    print(f"壳分类包络权重 {(stats.get(meshes[0].name) or {}).get('envelope', {}) if meshes else {}}")
     print(f"→ {out_path}")
     return stats
 

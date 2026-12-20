@@ -31,13 +31,11 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import html
 import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -49,44 +47,42 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from paths_hash import bytes_digest, chunks_digest, file_digest, text_digest  # noqa: E402
+from proc_io import run_capture, write_json  # noqa: E402
+
 SCHEMA = 1
 STATUSES = ("IMPROVED", "UNCHANGED", "REGRESSED", "INCOMPARABLE", "UNTESTED", "ERROR")
 _BAD = {"ERROR": 5, "INCOMPARABLE": 4, "UNTESTED": 3, "REGRESSED": 2, "IMPROVED": 1, "UNCHANGED": 0}
 _HEAVY_KEYS = {"positions", "triangles", "edges", "severity", "components", "uvs", "textures"}
 
 
-def sha256_file(path: Path, short: int = 0) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    s = h.hexdigest()
-    return s[:short] if short else s
-
-
 def sha256_json(doc: Any, short: int = 0) -> str:
-    raw = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    s = hashlib.sha256(raw).hexdigest()
-    return s[:short] if short else s
+    return text_digest(json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                       short=short or None)
+
+
+def _named_files_digest(files) -> str:
+    # Keep the persisted name + NUL + content + NUL framing byte-for-byte.
+    def chunks():
+        for name, path in files:
+            yield name.encode("utf-8") + b"\0"
+            yield path.read_bytes()
+            yield b"\0"
+    return chunks_digest(chunks())
 
 
 def criteria_hash(repo: Path = _ROOT) -> str:
     """criteria/ 下所有判定文件的稳定 hash（顺序、内容任一变化都不可比）。"""
-    h = hashlib.sha256()
     root = Path(repo) / "criteria"
     if not root.exists():
         return ""
-    for p in sorted(root.rglob("*.json")):
-        h.update(p.relative_to(root).as_posix().encode("utf-8"))
-        h.update(b"\0")
-        h.update(p.read_bytes())
-        h.update(b"\0")
-    return h.hexdigest()
+    return _named_files_digest((p.relative_to(root).as_posix(), p)
+                               for p in sorted(root.rglob("*.json")))
 
 
 def blender_version(blender: str) -> str:
     try:
-        p = subprocess.run([blender, "--version"], capture_output=True, text=True, timeout=30)
+        p = run_capture([blender, "--version"], timeout=30)
         for line in (p.stdout or "").splitlines():
             if line.strip().lower().startswith("blender "):
                 return line.strip()
@@ -160,20 +156,15 @@ def _tool_scripts(case: RegressionCase) -> list[Path]:
 
 
 def _tool_hash(case: RegressionCase) -> str:
-    h = hashlib.sha256()
-    for p in _tool_scripts(case):
-        if p.exists():
-            h.update(p.name.encode()); h.update(b"\0"); h.update(p.read_bytes()); h.update(b"\0")
-    return h.hexdigest()
+    return _named_files_digest((p.name, p) for p in _tool_scripts(case) if p.exists())
 
 
 def _default_executor(cmd, cwd, timeout, out_json):
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    return run_capture(cmd, cwd=cwd, timeout=timeout)
 
 
 def _write(path: Path, doc: Any):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(path, doc, indent=1, allow_nan=True)
 
 
 def _run_cmd(cmd, repo, timeout, executor, out_json):
@@ -297,6 +288,11 @@ def _values_equal(old: Any, new: Any, tol: float) -> bool:
     return old == new
 
 
+def _detector_found_no_violations(count: Any) -> bool:
+    """Consume an already classified count, not a second geometry threshold."""
+    return isinstance(count, (int, float)) and count <= 0
+
+
 def evaluate_quality(case: RegressionCase, doc: dict) -> dict:
     """质量维度：与「回归是否变化」正交，UNCHANGED 不等于合格。
 
@@ -354,7 +350,7 @@ def evaluate_quality(case: RegressionCase, doc: dict) -> dict:
         for i, item in enumerate(summary):
             action = item.get("action", str(i)) if isinstance(item, dict) else str(i)
             over = item.get("edges_over_gate", 0) if isinstance(item, dict) else 0
-            passed = isinstance(over, (int, float)) and over <= 0
+            passed = _detector_found_no_violations(over)
             checks.append({"path": f"edge_summary.{action}.edges_over_gate",
                            "value": over, "status": "PASS" if passed else "FAIL",
                            "code": None if passed else "EDGE_OVER_GATE"})
@@ -369,7 +365,7 @@ def evaluate_quality(case: RegressionCase, doc: dict) -> dict:
             for name in sorted(summary):
                 item = summary[name] or {}
                 over = item.get("over_frames", 0)
-                passed = isinstance(over, (int, float)) and over <= 0
+                passed = _detector_found_no_violations(over)
                 checks.append({"path": f"action_summary.{name}.over_frames",
                                "value": over, "status": "PASS" if passed else "FAIL",
                                "code": None if passed else "EDGE_OVER_GATE"})
@@ -377,7 +373,7 @@ def evaluate_quality(case: RegressionCase, doc: dict) -> dict:
                     codes.append("EDGE_OVER_GATE")
         seam_over = doc.get("seam_over_total")
         if isinstance(seam_over, (int, float)):
-            passed = seam_over <= 0
+            passed = _detector_found_no_violations(seam_over)
             checks.append({"path": "seam_over_total", "value": seam_over,
                            "status": "PASS" if passed else "FAIL",
                            "code": None if passed else "SEAM_OVER_GATE"})
@@ -415,9 +411,9 @@ def _env_manifest(case: RegressionCase, asset: Path, blender_ver: str,
     src = source_asset or asset
     return {
         "asset": _rel_or_abs(asset, _ROOT),
-        "asset_sha256": sha256_file(asset) if asset.exists() else "",
+        "asset_sha256": file_digest(asset) if asset.exists() else "",
         "source_asset": _rel_or_abs(src, _ROOT),
-        "source_asset_sha256": sha256_file(src) if src.exists() else "",
+        "source_asset_sha256": file_digest(src) if src.exists() else "",
         "prepare_signature": sha256_json(case.prepare or [], short=16),
         "blender_version": blender_ver,
         "criteria_sha256": crit_hash,
@@ -459,16 +455,12 @@ def _strip_heavy(doc: Any) -> Any:
 
 def _baseline_payload(doc: dict, raw_bytes: int, max_raw_bytes: int = 2_000_000) -> dict:
     if raw_bytes <= max_raw_bytes:
-        return {"raw": doc, "raw_bytes": raw_bytes, "raw_sha256": sha256_file_bytes(
+        return {"raw": doc, "raw_bytes": raw_bytes, "raw_sha256": bytes_digest(
             json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))}
     stripped = _strip_heavy(doc)
     return {"raw": stripped, "raw_stripped": True, "raw_bytes": raw_bytes,
-            "raw_sha256": sha256_file_bytes(
+            "raw_sha256": bytes_digest(
                 json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))}
-
-
-def sha256_file_bytes(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
 
 
 def _extract_metrics(doc: dict, compare: list, base_doc: dict | None = None) -> tuple[dict, list[str]]:
@@ -551,7 +543,7 @@ def execute_case(case: RegressionCase, workdir: Path, asset_root: Path | None,
                         source_asset=source_asset)
     return {"status": "OK", "doc": doc, "run": rec, "prepare": prep,
             "workspace": str(workdir), "asset": _rel_or_abs(asset, repo),
-            "out_json": str(out_json), "raw_bytes": raw_bytes, "raw_sha256": sha256_file(out_json),
+            "out_json": str(out_json), "raw_bytes": raw_bytes, "raw_sha256": file_digest(out_json),
             "env": env}
 
 
@@ -576,7 +568,7 @@ def _record_baseline_for_case(case: RegressionCase, executed: dict, baseline_dir
     fp = baseline_dir / f"{_slug(case.id)}.json"
     _write(fp, entry)
     return {"baseline": fp.name, "environment": executed["env"], "compare": case.compare,
-            "artifact": entry["artifact"], "baseline_sha256": sha256_file(fp)}
+            "artifact": entry["artifact"], "baseline_sha256": file_digest(fp)}
 
 
 def record_suite(suite: list[RegressionCase], baseline_dir: Path, asset_root: Path | None,

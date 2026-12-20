@@ -51,7 +51,8 @@ def load(path):
     bpy.ops.import_scene.gltf(filepath=path)
     scope = build_mesh_scope(bpy.context.scene.objects, arm=None, mode=MODE_ALL_BOUND)
     if scope.armature is None or not scope.meshes:
-        raise SystemExit("anim_idle_control: 找不到绑定到骨架的网格")
+        print("anim_idle_control: 找不到绑定到骨架的网格", file=sys.stderr)
+        raise SystemExit(2)
     for ob in bpy.context.selected_objects:
         ob.select_set(False)
     return scope

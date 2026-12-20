@@ -31,7 +31,11 @@ from pathlib import Path
 _PYPATH = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / "tests")]
 if _os.environ.get("PYTHONPATH"):
     _PYPATH.append(_os.environ["PYTHONPATH"])
-_CHILD_ENV = {**_os.environ, "PYTHONPATH": ":".join(_PYPATH)}
+# 外层若在 git hook 里跑（GIT_DIR / GIT_INDEX_FILE 被导出），子进程里任何建临时仓的
+# 测试/脚本都会把提交写到活仓 HEAD（2026-12-19 实测：hook 冒烟把 tests/ 跑了一遍，
+# 活仓 HEAD 被临时仓的 base/cake 提交反复改写）。子进程一律不继承 git 定位变量。
+_CHILD_ENV = {k: v for k, v in _os.environ.items() if not k.startswith("GIT_")}
+_CHILD_ENV["PYTHONPATH"] = ":".join(_PYPATH)
 
 
 import sys

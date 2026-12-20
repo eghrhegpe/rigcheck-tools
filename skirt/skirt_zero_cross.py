@@ -214,7 +214,7 @@ if OPTS["--out"]:
     RP.dump(rep, OPTS["--out"])
     print("ZERO|%s|WROTE|%s" % (TAG, OPTS["--out"]))
 if OPTS["--md"]:
-    with open(OPTS["--md"], "w") as _wf_out:
+    with open(OPTS["--md"], "w", encoding="utf-8") as _wf_out:
         _wf_out.write(RP.markdown(rep))
     print("ZERO|%s|WROTE|%s" % (TAG, OPTS["--md"]))
 
