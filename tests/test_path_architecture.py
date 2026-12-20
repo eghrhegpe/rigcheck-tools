@@ -1,0 +1,189 @@
+# -*- coding: utf-8 -*-
+"""path_architecture 测绘/体检/基线回归测试（临时假仓，不绑定真身规模）。"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+
+from infrastructure.inventory import path_architecture as pa  # noqa: E402
+
+
+def write(root: Path, rel: str, text: str):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def build_repo(root: Path):
+    write(root, "paths_hash.py", "x = root / '_rigcheck'\n")
+    write(root, "alpha.py", (
+        "import beta\n"
+        "from paths_hash import reports_root, get_roots\n"
+        "import os\n"
+        "p = os.environ.get('RIGCHECK_DIST')\n"
+        "logo = 'reports/visual_proof/'\n"
+        "join = get_roots().reports_root / '_rigcheck' / 'reports'\n"
+    ))
+    write(root, "beta.py", (
+        "from paths_hash import reports_root\n"
+        "import os\n"
+        "logo = 'reports/visual_proof/'\n"
+        "join = root / '_rigcheck' / 'reports'\n"
+        "flag = os.getenv('RIGCHECK_ASSETS')\n"
+    ))
+    write(root, "gamma.py", (
+        "import re\n"
+        "msg = f'error in _rigcheck/reports/{x} happened'\n"
+        "pat = re.sub(r'_rigcheck/(?!x)' + y, z, text)\n"
+    ))
+
+
+def test_map_dependencies():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        mp = pa.build_map(root)
+        mods = mp["modules"]
+        alpha = mods["_rigcheck/alpha.py"]
+        assert "_rigcheck/paths_hash.py" in mods
+        assert any(i["target"] == "_rigcheck/beta.py" for i in alpha["imports"])
+        assert {a["symbol"] for a in alpha["path_apis"]} >= {"reports_root", "get_roots"}
+        assert all(a["owner"] == "paths_hash" for a in alpha["path_apis"])
+        assert any(e["name"] == "RIGCHECK_DIST" and e["root_contract"] for e in alpha["env_vars"])
+        assert any(j["kind"] == "path_join_div" and "reports" in j["literals"]
+                   for j in alpha["raw_joins"])
+        assert any(l["value"] == "reports/visual_proof/" for l in alpha["path_literals"])
+        edges = {(e["from"], e["to"], e["kind"]) for e in mp["edges"]}
+        assert ("_rigcheck/alpha.py", "_rigcheck/paths_hash.py", "path_api") in edges
+        assert ("_rigcheck/alpha.py", "_rigcheck/beta.py", "import") in edges
+        assert ("_rigcheck/alpha.py", "env:RIGCHECK_DIST", "env") in edges
+        assert mp["summary"]["parsed"] == 4 and mp["summary"]["parse_errors"] == 0
+        # 输出不泄露本机绝对路径
+        dumped = json.dumps(mp, ensure_ascii=False)
+        assert str(root) not in dumped
+    return True
+
+
+def test_audit_duplicates_and_env():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        mp = pa.build_map(root)
+        aud = pa.audit_map(mp)
+        dup = {g["value"]: g for g in aud["duplicate_paths"]}
+        assert "reports/visual_proof/" in dup
+        assert dup["reports/visual_proof/"]["files"] == ["_rigcheck/alpha.py", "_rigcheck/beta.py"]
+        sigs = {g["signature"]: g for g in aud["concatenated_paths"]["by_signature"]}
+        assert "<expr> / '_rigcheck' / 'reports'" in sigs
+        assert sigs["<expr> / '_rigcheck' / 'reports'"]["files"] == [
+            "_rigcheck/alpha.py", "_rigcheck/beta.py"]
+        env = {e["name"]: e for e in aud["concatenated_paths"]["direct_root_env"]}
+        assert "RIGCHECK_DIST" in env and not env["RIGCHECK_DIST"]["approved"]
+        assert "RIGCHECK_ASSETS" in env
+        # 批准解析层实现不计入 actionable
+        assert all(not f["rule"] == "raw-path-concat" or f["file"] != "_rigcheck/paths_hash.py"
+                   for f in aud["findings"] if not f["approved"])
+        assert aud["summary"]["by_rule"]["raw-path-concat"] >= 3
+    return True
+
+
+def test_prose_and_regex_not_flagged():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        mp = pa.build_map(root)
+        gamma = mp["modules"]["_rigcheck/gamma.py"]
+        assert gamma["raw_joins"] == []
+        assert gamma["path_literals"] == []
+        aud = pa.audit_map(mp)
+        assert not any(f["file"] == "_rigcheck/gamma.py" for f in aud["findings"])
+    return True
+
+
+def test_baseline_incremental_gate():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        aud1 = pa.audit_map(pa.build_map(root))
+        base = pa.make_baseline(aud1)
+        res = pa.check_audit(aud1, base)
+        assert res["ok"] and not res["violations"]
+
+        # 新增一个原始拼接 -> check 必须拦住
+        write(root, "beta.py", (root / "beta.py").read_text(encoding="utf-8")
+              + "extra = root / 'reports' / 'new_file.json'\n")
+        aud2 = pa.audit_map(pa.build_map(root))
+        res2 = pa.check_audit(aud2, base)
+        assert not res2["ok"]
+        assert any(v["key"] == "_rigcheck/beta.py::raw-path-concat::<expr> / 'reports' / 'new_file.json'"
+                   for v in res2["violations"])
+
+        # 显式重建基线后才通过；这里只写临时路径
+        base_path = root / "baseline.json"
+        pa.write_baseline(base_path, aud2)
+        loaded = json.loads(base_path.read_text(encoding="utf-8"))
+        assert pa.check_audit(aud2, loaded)["ok"]
+
+        # 债务减少时 stale 提示，但仍通过
+        write(root, "beta.py", (root / "beta.py").read_text(encoding="utf-8")
+              .replace("extra = root / 'reports' / 'new_file.json'\n", ""))
+        aud3 = pa.audit_map(pa.build_map(root))
+        res3 = pa.check_audit(aud3, loaded)
+        assert res3["ok"] and res3["stale"]
+    return True
+
+
+def test_cli_roundtrip():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        out = root / "out"
+        base = root / "base.json"
+        assert pa.main(["map", "--root", str(root), "--out", str(out / "map.json")]) == 0
+        assert pa.main(["audit", "--root", str(root), "--map", str(out / "map.json"),
+                        "--out", str(out / "audit.json"), "--md", str(out / "audit.md")]) == 0
+        assert (out / "audit.md").read_text(encoding="utf-8").startswith("# 路径架构体检")
+        assert pa.main(["baseline", "--root", str(root), "--map", str(out / "map.json"),
+                        "--out", str(base)]) == 0
+        assert pa.main(["check", "--root", str(root), "--map", str(out / "map.json"),
+                        "--baseline", str(base), "--quiet"]) == 0
+    return True
+
+
+def test_repo_baseline_clean():
+    """真身对照基线：新增路径债务会让测试直接红（不只靠手工跑 check）。"""
+    assert pa.DEFAULT_BASELINE.is_file(), "missing path architecture baseline"
+    aud = pa.audit_map(pa.build_map(pa.HERE))
+    base = json.loads(pa.DEFAULT_BASELINE.read_text(encoding="utf-8"))
+    res = pa.check_audit(aud, base)
+    assert res["ok"], res["violations"][:5]
+    return True
+
+
+def main():
+    checks = [
+        ("map_dependencies", test_map_dependencies),
+        ("audit_duplicates_and_env", test_audit_duplicates_and_env),
+        ("prose_and_regex_not_flagged", test_prose_and_regex_not_flagged),
+        ("baseline_incremental_gate", test_baseline_incremental_gate),
+        ("cli_roundtrip", test_cli_roundtrip),
+        ("repo_baseline_clean", test_repo_baseline_clean),
+    ]
+    failed = 0
+    for name, fn in checks:
+        try:
+            fn()
+            print(f"PASS|{name}")
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"FAIL|{name}|{type(exc).__name__}: {exc}")
+    print(f"{'PASS' if not failed else 'FAIL'}|{len(checks) - failed}/{len(checks)}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

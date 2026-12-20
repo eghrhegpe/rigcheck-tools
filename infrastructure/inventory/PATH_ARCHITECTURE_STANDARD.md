@@ -1,0 +1,45 @@
+# 路径架构修改标准（Path Architecture Standard）
+
+> 可执行闸门：`python3 infrastructure/inventory/path_architecture.py check`
+>
+> 测绘：`python3 infrastructure/inventory/path_architecture.py map`
+>
+> 体检：`python3 infrastructure/inventory/path_architecture.py audit --md reports/architecture/path_audit.md`
+
+## 目标
+
+仓库的路径根解析统一由 `paths_hash.Roots` / `get_roots()` 负责；业务脚本消费路径 API，而不是重新猜目录布局、重新拼根路径或各自读根环境变量。违反项用可冻结、可减少的基线做增量治理。
+
+## 必须遵守的规则
+
+1. **根解析单源**
+   - 物理根只允许在 `paths_hash.py` 内探测；根环境变量（`RIGCHECK_TOOL_ROOT`、`RIGCHECK_MAIN_ROOT`、`RIGCHECK_REPORTS_ROOT`、`RIGCHECK_DIST`、`RIGCHECK_BINDING`、`RIGCHECK_ASSETS`、历史别名 `RIGCHECK_ASSET_ROOT`）只允许解析层读取。
+   - 业务代码需要根路径时，使用 `paths_hash.get_roots()` / `Roots` 字段，或 `reports_root()` / `dist_path()` / `asset_path()` / `ledger_path()` / `default_asset_root()` / `report_candidates()` 等兼容入口。
+   - 禁止在 `paths_hash.py`、`paths.py` 之外新增读取上述根环境变量的代码。
+
+2. **禁止新增原始根拼接**
+   - 不允许在业务代码里用 `root / "_rigcheck" / "reports"`、`os.path.join(root, "rigcheck-assets")`、`f"_rigcheck/reports/{x}"`、`"_rigcheck/" + rel`、`Path(root, "rigcheck-dist")` 等方式重新表达仓库布局。
+   - 需要逻辑路径到物理路径时走 `get_roots(...).resolve(logical_rel)`；需要报告路径时走 `reports_root()/report_candidates()`；需要资产/分发根时走 `Roots.assets_root` / `dist_root`（或兼容包装）。
+   - 允许实现层（`paths_hash.py`、`paths.py`）保留布局实现；其余模块的存量原始拼接由基线冻结，只减不增。
+
+3. **禁止新增重复布局字面量**
+   - 同一布局路径字面量（如 `_rigcheck/reports/`、`rigcheck-assets/`、`reports/visual_proof/`）不得在多个业务模块里各自硬编码；应收敛到 `paths.py` / `paths_hash.py` 的常量或路径 API。
+   - `audit` 会列出跨文件重复字面量与重复拼接签名；存量命中已入基线，新文件/新增次数会让 `check` 失败。
+
+4. **修改流程（每次改路径代码都执行）**
+   1. 先跑 `map` 更新依赖图，确认改动会影响的模块/路径 API/环境变量边；
+   2. 跑 `audit` 看是否新增重复字面量、原始拼接或直读根环境变量；
+   3. 改代码，优先复用现有 `Roots`/`paths_hash`/`paths` API；
+   4. 跑 `check`，要求 rc=0；有新增违规先改代码，不要把新增项塞进基线；
+   5. 跑相关测试（至少 `python3 tests/test_path_architecture.py` 与既有路径测试）。
+
+5. **基线纪律**
+   - 基线文件：`infrastructure/inventory/path_architecture_baseline.json`，键为 `文件::规则::签名` 的计数，不含行号，行漂移不会误报。
+   - 基线只允许随债务清理变小；不允许用 `baseline --force` 吞掉新增违规。确需重新冻结（例如规则升级后的受控迁移），必须在提交说明里写明原因与审核结论。
+   - 豁免文件仅限解析层 `paths_hash.py` 与路径门面 `paths.py`；测试/夹具不进入 `registry.script_paths` 的规范脚本扫描范围。
+
+## 阶段输出物
+
+- 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、依赖边）
+- 架构体检：`reports/architecture/path_audit.json` + `path_audit.md`（重复路径字面量、重复拼接签名、原始拼接站点优先级、绕过解析层的根环境变量）
+- 架构治理：本文件 + `path_architecture_baseline.json` + `path_architecture.py check` + `tests/test_path_architecture.py`

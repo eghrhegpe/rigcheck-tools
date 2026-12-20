@@ -273,6 +273,7 @@ infrastructure/docs/docs_pointer_fix.py
 infrastructure/docs/entry_check.py
 infrastructure/docs/stage_docs.py
 infrastructure/inventory/file_dedup.py
+infrastructure/inventory/path_architecture.py
 infrastructure/inventory/script_audit.py
 infrastructure/inventory/script_inventory.py
 infrastructure/inventory/script_snapshot.py
