@@ -45,7 +45,7 @@ rigcheck_util.ensure_utf8_stdio()  # Windows 直跑控制台编码兜底（docs/
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 from proc_io import write_json  # noqa: E402
-from tools.uv.uv_area_budget_render import render_png  # noqa: E402
+from tools.uv.uv_area_budget_render import _area_color, render_png  # noqa: E402
 
 TOOL_REV = 1
 
