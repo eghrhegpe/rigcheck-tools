@@ -31,10 +31,15 @@ import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现�
 import uv_peek  # noqa: E402  （岛口径唯一实现：uv_island_labels / parse_uv）
 
 TOOL_REV = 2   # rev2（R38-F43）：岛口径改坐标键 + 增 islands_welded 双口径
+from collections import namedtuple
+
+_RasterCtx = namedtuple("_RasterCtx", "u0 v0 scale W H")
 
 
-def _raster_tri(img_or_mask, uv, a, b, c, u0, v0, scale, W, H, color=None):
-    """把一个 UV 三角形按像素中心采样写进 mask（或 RGB 图）。返回是否命中。"""
+def _raster_tri(img_or_mask, uv, tri, ctx, color=None):
+    """把一个 UV 三角形按像素中心采样写进 mask（或 RGB 图）。"""
+    a, b, c = tri
+    u0, v0, scale, W, H = ctx
     x = np.array([uv[a, 0], uv[b, 0], uv[c, 0]])
     y = np.array([uv[a, 1], uv[b, 1], uv[c, 1]])
     x = (x - u0) * scale
@@ -57,6 +62,89 @@ def _raster_tri(img_or_mask, uv, a, b, c, u0, v0, scale, W, H, color=None):
         img_or_mask[ymin:ymax + 1, xmin:xmax + 1] |= inside
     else:
         img_or_mask[ymin:ymax + 1, xmin:xmax + 1][inside] = color
+
+
+def _island_layout(src, faces_v, faces_vt, vts, v_count):
+    """按坐标键口径标岛并返回紧凑岛号映射；同时给出焊接口径岛数。"""
+    corners, n_islands = uv_peek.uv_island_labels(faces_v, faces_vt, vts, v_count)
+    _nv, _coords, _fs, remap, _nw = rigcheck_util.load_obj_faces(str(src))
+    n_islands_welded = uv_peek.uv_island_labels(
+        faces_v, faces_vt, vts, v_count, weld_remap=remap)[1]
+    lab, island_of_face = {}, [None] * len(faces_v)
+    for fi, cs in enumerate(corners):
+        if not cs:
+            continue
+        if cs[0] not in lab:
+            lab[cs[0]] = len(lab)
+        island_of_face[fi] = lab[cs[0]]
+    return corners, n_islands, n_islands_welded, island_of_face, len(lab)
+
+
+def _triangulate(faces_vt, corners, island_of_face, n_vt):
+    """扇形三角化每个有效面，返回 UV 顶点三元组与所属紧凑岛号。"""
+    tri_vt, tri_island = [], []
+    for fi, cs in enumerate(corners):
+        if not cs:
+            continue
+        t0s = [t - 1 if t > 0 else n_vt + t for t in faces_vt[fi]]
+        if any(not (0 <= t < n_vt) for t in t0s):
+            continue
+        for k in range(1, len(t0s) - 1):
+            tri_vt.append((t0s[0], t0s[k], t0s[k + 1]))
+            tri_island.append(island_of_face[fi])
+    return tri_vt, tri_island
+
+
+def _island_areas(uv, tri_vt, tri_island, n_islands):
+    """逐岛累计 UV 三角形面积（重叠面积重复计入）。"""
+    area = np.zeros(n_islands)
+    for (a, b, c), isl in zip(tri_vt, tri_island):
+        p0, p1, p2 = uv[a], uv[b], uv[c]
+        ar = 0.5 * abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]))
+        area[isl] += ar
+    return area
+
+
+def _area_distribution(area):
+    """汇总 Top-N 覆盖率、≥2% 大岛数与正面积排序。"""
+    order = np.argsort(-area)
+    total = area.sum()
+    top = {n: float(area[order[:n]].sum() / total) for n in (1, 5, 10, 20, 50, 100)} if total else \
+        {n: 0.0 for n in (1, 5, 10, 20, 50, 100)}
+    big = int((area >= 0.02 * total).sum()) if total > 0 else 0   # ≥图集面积 2% 的岛（全零面积时 0）
+    sizes = np.sort(area[area > 0])[::-1]
+    return {"total": total, "top": top, "big": big, "sizes": sizes}
+
+
+def _raster_context(uv, res):
+    """把 UV 包围盒映射到栅格坐标系。"""
+    u0, u1 = uv[:, 0].min(), uv[:, 0].max()
+    v0, v1 = uv[:, 1].min(), uv[:, 1].max()
+    su = (u1 - u0) or 1.0
+    sv = (v1 - v0) or 1.0
+    scale = res / max(su, sv)
+    return _RasterCtx(u0, v0, scale, int(su * scale) + 1, int(sv * scale) + 1)
+
+
+def _raster_mask(uv, tri_vt, ctx):
+    """唯一覆盖率栅格；超大件只栅格前 40 万三角（与旧版一致）。"""
+    grid = np.zeros((ctx.H, ctx.W), dtype=bool)
+    for tri in tri_vt[:400000]:
+        _raster_tri(grid, uv, tri, ctx)
+    return grid
+
+
+def _render_layout_png(png_out, raster, area):
+    """按岛着色画布局 PNG；大岛高亮。raster = (uv, tri_vt, tri_island, ctx)。"""
+    from PIL import Image  # 延迟导入：只要读数不渲图时不需要 Pillow
+    uv, tri_vt, tri_island, ctx = raster
+    img = np.zeros((ctx.H, ctx.W, 3), dtype=np.uint8)
+    rng = np.random.default_rng(7)
+    colors = rng.integers(40, 255, size=(max(len(area), 1), 3), dtype=np.uint8)
+    colors[np.argsort(-area)[:20]] = np.array([255, 90, 60], dtype=np.uint8)
+    for tri, isl in zip(tri_vt[:400000], tri_island):
+        _raster_tri(img, uv, tri, ctx, color=colors[isl])
+    Image.fromarray(img).save(png_out)
 
 
 def main(argv=None):
@@ -85,77 +173,17 @@ def main(argv=None):
     uv = np.array(vts, dtype=np.float64)
     print(f"vt={n_vt} faces={len(faces_v)}")
 
-    def norm(idx, n):
-        return idx - 1 if idx > 0 else n + idx
+    corners, n_islands, n_islands_welded, island_of_face, n_isl_used = _island_layout(
+        src, faces_v, faces_vt, vts, v_count)
+    tri_vt, tri_island = _triangulate(faces_vt, corners, island_of_face, n_vt)
+    area = _island_areas(uv, tri_vt, tri_island, n_isl_used)
+    dist = _area_distribution(area)
+    total, top, big, sizes = dist["total"], dist["top"], dist["big"], dist["sizes"]
 
-    # ---- 岛（坐标键口径，唯一实现在 uv_peek；R38-F43）----
-    corners, n_islands = uv_peek.uv_island_labels(faces_v, faces_vt, vts, v_count)
-    _nv, _coords, _fs, remap, _nw = rigcheck_util.load_obj_faces(str(src))
-    n_islands_welded = uv_peek.uv_island_labels(
-        faces_v, faces_vt, vts, v_count, weld_remap=remap)[1]
-
-    # 根 id -> 紧凑岛号（按首次出现），并把每个有效面归到岛
-    lab, island_of_face = {}, [None] * len(faces_v)
-    for fi, cs in enumerate(corners):
-        if not cs:
-            continue
-        if cs[0] not in lab:
-            lab[cs[0]] = len(lab)
-        island_of_face[fi] = lab[cs[0]]
-    n_isl_used = len(lab)
-
-    # ---- 三角化（扇形，保留多边形形态）----
-    tri_vt, tri_island = [], []
-    for fi, cs in enumerate(corners):
-        if not cs:
-            continue
-        t0s = [norm(t, n_vt) for t in faces_vt[fi]]
-        if any(not (0 <= t < n_vt) for t in t0s):
-            continue
-        for k in range(1, len(t0s) - 1):
-            tri_vt.append((t0s[0], t0s[k], t0s[k + 1]))
-            tri_island.append(island_of_face[fi])
-
-    # ---- 逐岛面积 ----
-    area = np.zeros(n_isl_used)
-    tri_area = np.zeros(len(tri_vt))
-    for ti, ((a, b, c), isl) in enumerate(zip(tri_vt, tri_island)):
-        p0, p1, p2 = uv[a], uv[b], uv[c]
-        ar = 0.5 * abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]))
-        tri_area[ti] = ar
-        area[isl] += ar
-
-    order = np.argsort(-area)
-    total = area.sum()
-    top = {n: float(area[order[:n]].sum() / total) for n in (1, 5, 10, 20, 50, 100)} if total else \
-        {n: 0.0 for n in (1, 5, 10, 20, 50, 100)}
-    big = int((area >= 0.02 * total).sum()) if total > 0 else 0   # ≥图集面积 2% 的岛（全零面积时 0）
-    sizes = np.sort(area[area > 0])[::-1]
-
-    # ---- 唯一覆盖率（栅格化；唯一口径，重叠只算一次）----
-    u0, u1 = uv[:, 0].min(), uv[:, 0].max()
-    v0, v1 = uv[:, 1].min(), uv[:, 1].max()
-    su = (u1 - u0) or 1.0
-    sv = (v1 - v0) or 1.0
-    scale = res / max(su, sv)
-    W = int(su * scale) + 1
-    H = int(sv * scale) + 1
-    grid = np.zeros((H, W), dtype=bool)
-    tri_use = tri_vt[:400000]     # 与旧版一致：超大件只栅格前 40 万三角
-    for a, b, c in tri_use:
-        _raster_tri(grid, uv, a, b, c, u0, v0, scale, W, H)
-    uniq = float(grid.mean())
-
-    # ---- 布局 PNG（按岛着色，大岛亮）----
+    ctx = _raster_context(uv, res)
+    uniq = float(_raster_mask(uv, tri_vt, ctx).mean())
     if png_out:
-        from PIL import Image  # 延迟导入：只要读数不渲图时不需要 Pillow
-        img = np.zeros((H, W, 3), dtype=np.uint8)
-        rng = np.random.default_rng(7)
-        colors = rng.integers(40, 255, size=(max(n_isl_used, 1), 3), dtype=np.uint8)
-        colors[np.argsort(-area)[:20]] = np.array([255, 90, 60], dtype=np.uint8)
-        for (a, b, c), isl in zip(tri_use, tri_island):
-            _raster_tri(img, uv, a, b, c, u0, v0, scale, W, H, color=colors[isl])
-        Image.fromarray(img).save(png_out)
+        _render_layout_png(png_out, (uv, tri_vt, tri_island, ctx), area)
 
     res_d = {
         "file": src.name,
@@ -174,7 +202,7 @@ def main(argv=None):
         "largest_island_pct": float(sizes[0] / total) if len(sizes) and total else 0.0,
         "median_island_pct": float(np.median(sizes) / total) if len(sizes) and total else 0.0,
         "unique_coverage": uniq,
-        "grid": [W, H],
+        "grid": [ctx.W, ctx.H],
     }
     print(json.dumps(res_d, ensure_ascii=False, indent=2))
     if json_out:
