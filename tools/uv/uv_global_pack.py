@@ -71,9 +71,173 @@ def _rot_matrix(angle_deg):
     return np.array([[ca, -sa], [sa, ca]], float)
 
 
-def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, density_weights=None,
-                            guard_legal=False, guard_canvas=False, area_tol=1e-12,
-                            canvas_limit=0.95, guard_safety=1.05):
+_CALIBRATE_DEFAULTS = {
+    "groups": None, "target_uvarea": None, "density_weights": None,
+    "guard_legal": False, "guard_canvas": False, "area_tol": 1e-12,
+    "canvas_limit": 0.95, "guard_safety": 1.05,
+}
+_CALIBRATE_LEGACY_KEYS = (
+    "groups", "target_uvarea", "density_weights", "guard_legal",
+    "guard_canvas", "area_tol", "canvas_limit", "guard_safety",
+)
+normalize_calibrate_chart_density_params = _uv_params.make_param_normalizer(
+    _CALIBRATE_DEFAULTS, "calibrate_chart_density")
+
+
+class _DensityCalibrationState:
+    def __init__(self, mesh, cfg):
+        V, VT, F, FT = mesh
+        self.V = V
+        self.VT = np.asarray(VT, float)
+        self.F = F
+        self.FT = FT
+        self.cfg = cfg
+
+    def _prepare_request(self):
+        groups = self.cfg["groups"]
+        if groups is None:
+            groups = inj.chart_groups_from_corners(self.F, self.FT, list(range(len(self.F))))
+        groups = [sorted(int(x) for x in gr) for gr in groups]
+        all_assigned = sorted(fi for gr in groups for fi in gr)
+        if all_assigned != list(range(len(self.F))):
+            raise ValueError('groups must partition all faces exactly once')
+        target_uvarea = self.cfg["target_uvarea"]
+        if target_uvarea is not None and float(target_uvarea) <= 0:
+            raise ValueError('target_uvarea must be > 0')
+        nch = len(groups)
+        weights = _normalize_density_weights(nch, self.cfg["density_weights"])
+        self.groups = groups
+        self.nch = nch
+        self.weights = weights
+        self.target_uvarea = target_uvarea
+
+    def _collect_chart_metrics(self):
+        VT, F, FT = self.VT, self.F, self.FT
+        payloads = []
+        area3s = []
+        uvareas = []
+        amins = []      # 每 chart 最小 |signed area2|（三角形扇形）
+        maxdims = []    # 每 chart UV bbox 长边
+        for ci, faces in enumerate(self.groups):
+            if not faces:
+                raise ValueError('empty chart %d' % ci)
+            nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
+            a3 = 0.0
+            auv = 0.0
+            amin = None
+            for fi in faces:
+                row = [int(v) for v in F[fi]]
+                ft = [int(t) for t in FT[fi]]
+                p = [np.asarray(self.V[v], float) for v in row]
+                uv = VT[[int(t) for t in ft]]
+                for k in range(1, len(row) - 1):
+                    a3 += 0.5 * float(np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0])))
+                    a2 = float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
+                               - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0]))
+                    auv += 0.5 * abs(a2)
+                    amin = abs(a2) if amin is None else min(amin, abs(a2))
+            payloads.append((nodes, VTl, FTl))
+            area3s.append(a3)
+            uvareas.append(auv)
+            amins.append(float(amin if amin is not None else 0.0))
+            md = float(np.max(np.ptp(VTl, axis=0))) if len(VTl) else 0.0
+            maxdims.append(md)
+        tot_a3 = float(sum(area3s))
+        tot_uv = float(sum(uvareas))
+        if tot_a3 <= 1e-18:
+            raise ValueError('total 3D area is zero')
+        if self.target_uvarea is None:
+            if tot_uv <= 1e-18:
+                raise ValueError('total UV area is zero')
+            tgt_uv = tot_uv
+        else:
+            tgt_uv = float(self.target_uvarea)
+        weighted_a3 = float(sum(area3s[i] / self.weights[i] for i in range(self.nch)))
+        if weighted_a3 <= 1e-18:
+            raise ValueError('weighted total 3D area is zero')
+        self.payloads = payloads
+        self.area3s = area3s
+        self.uvareas = uvareas
+        self.amins = amins
+        self.maxdims = maxdims
+        self.tot_a3 = tot_a3
+        self.tot_uv = tot_uv
+        self.target_density = weighted_a3 / tgt_uv
+
+    def _apply_scales(self):
+        VT, F, FT = self.VT, self.F, self.FT
+        cfg = self.cfg
+        T = self.target_density
+        new_vt = []
+        new_ft = [None] * len(F)
+        scales = []
+        dens_before = []
+        dens_after = []
+        target_densities = []
+        degenerate = []
+        scales_unguarded = []
+        clamped = []
+        clamp_reasons = {}
+        for ci, (nodes, VTl, FTl) in enumerate(self.payloads):
+            a3 = self.area3s[ci]
+            auv = self.uvareas[ci]
+            if a3 > 1e-18 and auv > 1e-18:
+                r = a3 / auv
+                td = T * self.weights[ci]
+                s = math.sqrt(r / td)
+                dens_before.append(float(r))
+                dens_after.append(float(a3 / (auv * s * s)))
+                target_densities.append(float(td))
+            else:
+                s = 1.0
+                degenerate.append(ci)
+                dens_before.append(None)
+                dens_after.append(None)
+                target_densities.append(None)
+            s_raw = float(s)
+            if (cfg["guard_legal"] or cfg["guard_canvas"]) and a3 > 1e-18 and auv > 1e-18:
+                reason = None
+                if cfg["guard_legal"] and self.amins[ci] > 0.0:
+                    s_min = math.sqrt(float(cfg["area_tol"]) * (float(cfg["guard_safety"]) ** 2) / self.amins[ci])
+                    if s < s_min:
+                        s = s_min
+                        reason = 'tolerance_floor'
+                if cfg["guard_canvas"] and self.maxdims[ci] > 0.0:
+                    s_cap = float(cfg["canvas_limit"]) / self.maxdims[ci]
+                    if s > s_cap:
+                        s = s_cap
+                        reason = 'canvas_cap' if reason is None else 'unfixable'
+                if s != s_raw:
+                    clamped.append(ci)
+                    clamp_reasons[ci] = reason or 'clamped'
+                    dens_after[-1] = float(a3 / (auv * s * s))
+            scales_unguarded.append(s_raw)
+            scales.append(float(s))
+            cent = VTl.mean(0)
+            VTn = (VTl - cent) * s + cent
+            base = len(new_vt)
+            new_vt.extend(VTn.tolist())
+            for li, fi in enumerate(self.groups[ci]):
+                new_ft[fi] = [base + int(t) for t in FTl[li]]
+        if any(row is None for row in new_ft):
+            raise RuntimeError('internal error: some faces not written')
+        uvarea_after = float(sum(self.uvareas[i] * scales[i] * scales[i] for i in range(len(self.groups))))
+        return dict(VT=np.asarray(new_vt, float), FT=new_ft, groups=self.groups, scales=scales,
+                    densities_before=dens_before, densities_after=dens_after,
+                    target_density=float(T), target_densities=target_densities,
+                    density_weights=self.weights, area3_total=self.tot_a3,
+                    uvarea_before=self.tot_uv, uvarea_after=uvarea_after,
+                    scales_unguarded=scales_unguarded, clamped_charts=clamped,
+                    clamp_reasons={int(k): v for k, v in clamp_reasons.items()},
+                    degenerate_charts=degenerate)
+
+    def run(self):
+        self._prepare_request()
+        self._collect_chart_metrics()
+        return self._apply_scales()
+
+
+def calibrate_chart_density(V, VT, F, FT, *legacy, **options):
     """按 chart 做均匀缩放，把各 chart 的 3D 面积 / UV 面积密度标定到基础目标值 × 权重。
 
     用于把“各部件独立归一化/来源不同尺度”的 chart 喂给零缩放 `pack_charts_global` 之前，
@@ -92,131 +256,18 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     返回 dict(VT, FT, groups, scales, scales_unguarded, densities_before, densities_after, target_density,
               target_densities, density_weights, area3_total, uvarea_before, uvarea_after,
               degenerate_charts, clamped_charts, clamp_reasons)。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    VT = np.asarray(VT, float)
-    if groups is None:
-        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    groups = [sorted(int(x) for x in gr) for gr in groups]
-    all_assigned = sorted(fi for gr in groups for fi in gr)
-    if all_assigned != list(range(len(F))):
-        raise ValueError('groups must partition all faces exactly once')
-    if target_uvarea is not None and float(target_uvarea) <= 0:
-        raise ValueError('target_uvarea must be > 0')
-    nch = len(groups)
-    if density_weights is None:
-        weights = [1.0] * nch
-    else:
-        weights = [float(w) for w in density_weights]
-        if len(weights) != nch:
-            raise ValueError('density_weights length must equal groups length')
-        if any((not math.isfinite(w)) or w <= 0 for w in weights):
-            raise ValueError('density_weights must be finite and > 0')
-    payloads = []
-    area3s = []
-    uvareas = []
-    amins = []      # 每 chart 最小 |signed area2|（三角形扇形）
-    maxdims = []    # 每 chart UV bbox 长边
-    for ci, faces in enumerate(groups):
-        if not faces:
-            raise ValueError('empty chart %d' % ci)
-        nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
-        a3 = 0.0
-        auv = 0.0
-        amin = None
-        for fi in faces:
-            f = [int(v) for v in F[fi]]
-            ft = [int(t) for t in FT[fi]]
-            p = [np.asarray(V[v], float) for v in f]
-            uv = VT[[int(t) for t in ft]]
-            for k in range(1, len(f) - 1):
-                a3 += 0.5 * float(np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0])))
-                a2 = float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
-                           - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0]))
-                auv += 0.5 * abs(a2)
-                amin = abs(a2) if amin is None else min(amin, abs(a2))
-        payloads.append((nodes, VTl, FTl))
-        area3s.append(a3)
-        uvareas.append(auv)
-        amins.append(float(amin if amin is not None else 0.0))
-        md = float(np.max(np.ptp(VTl, axis=0))) if len(VTl) else 0.0
-        maxdims.append(md)
-    tot_a3 = float(sum(area3s))
-    tot_uv = float(sum(uvareas))
-    if tot_a3 <= 1e-18:
-        raise ValueError('total 3D area is zero')
-    if target_uvarea is None:
-        if tot_uv <= 1e-18:
-            raise ValueError('total UV area is zero')
-        tgt_uv = tot_uv
-    else:
-        tgt_uv = float(target_uvarea)
-    weighted_a3 = float(sum(area3s[i] / weights[i] for i in range(nch)))
-    if weighted_a3 <= 1e-18:
-        raise ValueError('weighted total 3D area is zero')
-    T = weighted_a3 / tgt_uv
-    new_vt = []
-    new_ft = [None] * len(F)
-    scales = []
-    dens_before = []
-    dens_after = []
-    target_densities = []
-    degenerate = []
-    scales_unguarded = []
-    clamped = []
-    clamp_reasons = {}
-    for ci, (nodes, VTl, FTl) in enumerate(payloads):
-        a3 = area3s[ci]
-        auv = uvareas[ci]
-        if a3 > 1e-18 and auv > 1e-18:
-            r = a3 / auv
-            td = T * weights[ci]
-            s = math.sqrt(r / td)
-            dens_before.append(float(r))
-            dens_after.append(float(a3 / (auv * s * s)))
-            target_densities.append(float(td))
-        else:
-            s = 1.0
-            degenerate.append(ci)
-            dens_before.append(None)
-            dens_after.append(None)
-            target_densities.append(None)
-        s_raw = float(s)
-        if (guard_legal or guard_canvas) and a3 > 1e-18 and auv > 1e-18:
-            reason = None
-            if guard_legal and amins[ci] > 0.0:
-                s_min = math.sqrt(float(area_tol) * (float(guard_safety) ** 2) / amins[ci])
-                if s < s_min:
-                    s = s_min
-                    reason = 'tolerance_floor'
-            if guard_canvas and maxdims[ci] > 0.0:
-                s_cap = float(canvas_limit) / maxdims[ci]
-                if s > s_cap:
-                    s = s_cap
-                    reason = 'canvas_cap' if reason is None else 'unfixable'
-            if s != s_raw:
-                clamped.append(ci)
-                clamp_reasons[ci] = reason or 'clamped'
-                dens_after[-1] = float(a3 / (auv * s * s))
-        scales_unguarded.append(s_raw)
-        scales.append(float(s))
-        cent = VTl.mean(0)
-        VTn = (VTl - cent) * s + cent
-        base = len(new_vt)
-        new_vt.extend(VTn.tolist())
-        for li, fi in enumerate(groups[ci]):
-            new_ft[fi] = [base + int(t) for t in FTl[li]]
-    if any(row is None for row in new_ft):
-        raise RuntimeError('internal error: some faces not written')
-    uvarea_after = float(sum(uvareas[i] * scales[i] * scales[i] for i in range(len(groups))))
-    return dict(VT=np.asarray(new_vt, float), FT=new_ft, groups=groups, scales=scales,
-                densities_before=dens_before, densities_after=dens_after,
-                target_density=float(T), target_densities=target_densities,
-                density_weights=weights, area3_total=tot_a3,
-                uvarea_before=tot_uv, uvarea_after=uvarea_after,
-                scales_unguarded=scales_unguarded, clamped_charts=clamped,
-                clamp_reasons={int(k): v for k, v in clamp_reasons.items()},
-                degenerate_charts=degenerate)
-
+    params = options.pop("params", None)
+    cfg = normalize_calibrate_chart_density_params(params, **options)
+    if len(legacy) > len(_CALIBRATE_LEGACY_KEYS):
+        raise TypeError('calibrate_chart_density() takes at most %d positional config arguments' % len(_CALIBRATE_LEGACY_KEYS))
+    for key in _CALIBRATE_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("calibrate_chart_density() got multiple values for argument '%s'" % key)
+    for key, value in zip(_CALIBRATE_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    return _DensityCalibrationState((V, VT, F, FT), cfg).run()
 
 
 def _normalize_density_weights(nch, density_weights=None):
@@ -719,10 +770,198 @@ def _valid_offsets(free_bool, maskd, backend='auto'):
     return conv >= (total - 0.5)
 
 
-def pack_charts_global(VT, F, FT, groups=None, resolution=1024, padding=1, margin=1,
-                       targets=None, rotate_flags=None, allow_shrink=False,
-                       shrink_trials=24, max_candidates=20000, verbose=False,
-                       match_backend='auto'):
+_PACK_GLOBAL_DEFAULTS = {
+    "groups": None, "resolution": 1024, "padding": 1, "margin": 1,
+    "targets": None, "rotate_flags": None, "allow_shrink": False,
+    "shrink_trials": 24, "max_candidates": 20000, "verbose": False,
+    "match_backend": 'auto',
+}
+_PACK_GLOBAL_LEGACY_KEYS = (
+    "groups", "resolution", "padding", "margin", "targets", "rotate_flags",
+    "allow_shrink", "shrink_trials", "max_candidates", "verbose", "match_backend",
+)
+normalize_pack_charts_global_params = _uv_params.make_param_normalizer(
+    _PACK_GLOBAL_DEFAULTS, "pack_charts_global")
+
+
+class _GlobalPackState:
+    def __init__(self, mesh, cfg):
+        VT, F, FT = mesh
+        self.t0 = time.time()
+        self.F = F
+        self.FT = FT
+        self.cfg = cfg
+        self.VT_in = VT
+
+    def _prepare(self):
+        cfg = self.cfg
+        t0 = time.time()
+        N = int(cfg["resolution"]); P = N - 1
+        if N < 7:
+            raise ValueError('resolution too small')
+        padding = cfg["padding"]; margin = cfg["margin"]
+        if padding < 0 or margin < 0:
+            raise ValueError('padding/margin must be >= 0')
+        VT = np.asarray(self.VT_in, float)
+        F, FT = self.F, self.FT
+        groups = cfg["groups"]
+        if groups is None:
+            groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+        groups = [sorted(int(x) for x in gr) for gr in groups]
+        all_assigned = sorted(fi for gr in groups for fi in gr)
+        if all_assigned != list(range(len(F))):
+            raise ValueError('groups must partition all faces exactly once')
+        nch = len(groups)
+        targets = cfg["targets"]
+        if targets is not None and len(targets) != nch:
+            raise ValueError('targets length must equal groups length')
+        rotate_flags = cfg["rotate_flags"]
+        if rotate_flags is None:
+            rotate_flags = [True] * nch
+        if len(rotate_flags) != nch:
+            raise ValueError('rotate_flags length must equal groups length')
+
+        payload = []
+        for ci, faces in enumerate(groups):
+            nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
+            if not nodes:
+                raise ValueError('empty chart %d' % ci)
+            rng = VTl.max(0) - VTl.min(0)
+            cent = _chart_centroid(VTl, FTl)
+            tgt = (0.5, 0.5) if targets is None else (float(targets[ci][0]), float(targets[ci][1]))
+            payload.append(dict(cid=ci, faces=faces, nodes=nodes, VT=VTl, FT=FTl,
+                                area=float(rng[0] * rng[1]), centroid=cent,
+                                target=np.array(tgt, float) * P,
+                                rotate_allowed=bool(rotate_flags[ci])))
+        self.t0 = t0
+        self.N = N
+        self.P = P
+        self.padding = padding
+        self.margin = margin
+        self.groups = groups
+        self.nch = nch
+        self.payload = payload
+        self.order = sorted(range(nch), key=lambda i: (-payload[i]['area'], payload[i]['cid']))
+
+    def _place_chart(self, c):
+        cfg = self.cfg
+        N, P = self.N, self.P
+        padding, margin = self.padding, self.margin
+        placed = None
+        angs = [0] if not c['rotate_allowed'] else [0, 90, 180, 270]
+        scales = [1.0] if not cfg["allow_shrink"] else [0.97 ** t for t in range(int(cfg["shrink_trials"]) + 1)]
+        for scale in scales:
+            for ang in angs:
+                R = _rot_matrix(ang)
+                pts_abs = c['VT'] @ R.T
+                bmin0 = pts_abs.min(0)
+                # 缩放围绕局部原点（减 bmin 后缩放），保持旋转后形状
+                loc = (pts_abs - bmin0) * scale
+                mask, W, H, bmin = _render_chart_mask(loc, c['FT'], P)
+                if self.struct is not None:
+                    # 先把 mask 放进四周各 padding 像素的 False 画布，再膨胀，得到真正向外扩 padding 的占据掩膜
+                    pp = int(padding)
+                    mp = np.zeros((H + 2 * pp, W + 2 * pp), bool)
+                    mp[pp:pp + H, pp:pp + W] = mask
+                    from scipy.ndimage import binary_dilation
+                    maskd = binary_dilation(mp, structure=self.struct)
+                else:
+                    maskd = mask
+                Hd, Wd = maskd.shape
+                if Hd > N - 2 * margin or Wd > N - 2 * margin:
+                    continue
+                if maskd.sum() > int((~self.occ).sum()):
+                    continue
+                valid = np.argwhere(_valid_offsets(~self.occ, maskd, backend=cfg["match_backend"]))
+                if len(valid) == 0:
+                    continue
+                if margin > 0:
+                    ok = ((valid[:, 0] >= margin) & (valid[:, 0] + Hd <= N - margin)
+                          & (valid[:, 1] >= margin) & (valid[:, 1] + Wd <= N - margin))
+                    valid = valid[ok]
+                    if len(valid) == 0:
+                        continue
+                cand = valid
+                if len(cand) > int(cfg["max_candidates"]):
+                    sel = np.linspace(0, len(cand) - 1, int(cfg["max_candidates"])).astype(int)
+                    cand = cand[sel]
+                # 质心目标：局部旋转/缩放后质心像素
+                cent_abs = c['centroid'] @ R.T
+                cent_local_px = (cent_abs - bmin0) * scale * P
+                cx_px = cand[:, 1] + padding + cent_local_px[0]
+                cy_px = cand[:, 0] + padding + cent_local_px[1]
+                d2 = (cx_px - c['target'][0]) ** 2 + (cy_px - c['target'][1]) ** 2
+                best = int(np.argmin(d2))
+                oy, ox = int(cand[best, 0]), int(cand[best, 1])
+                self.occ[oy:oy + Hd, ox:ox + Wd] |= maskd
+                offset = np.array([(ox + padding) / P, (oy + padding) / P], float)
+                new_uv = loc + offset
+                placed = dict(chart=int(c['cid']), scale=float(scale), angle_deg=int(ang),
+                              offset=[float(offset[0]), float(offset[1])],
+                              bbox_px=[int(ox + padding), int(oy + padding), int(W), int(H)],
+                              centroid=[float(cx_px[best] / P), float(cy_px[best] / P)],
+                              rotate_allowed=c['rotate_allowed'], new_uv=new_uv)
+                break
+            if placed is not None:
+                break
+        if placed is None:
+            raise RuntimeError('global pack failed for chart %d (bbox %.4f×%.4f, scale trials=%d, rotations=%s)'
+                               % (c['cid'], np.ptp(c['VT'][:, 0]), np.ptp(c['VT'][:, 1]),
+                                  len(scales), angs))
+        return placed
+
+    def _pack_all(self):
+        from scipy.ndimage import binary_dilation  # noqa: F401 (keeps import error timing same)
+        N = self.N
+        padding = self.padding
+        self.occ = np.zeros((N, N), bool)
+        self.placements_by_cid = {}
+        self.struct = np.ones((2 * int(padding) + 1, 2 * int(padding) + 1), bool) if padding > 0 else None
+        for idx in self.order:
+            c = self.payload[idx]
+            placed = self._place_chart(c)
+            self.placements_by_cid[c['cid']] = placed
+            if self.cfg["verbose"]:
+                print('  placed chart %d: scale=%.3f ang=%d centroid=(%.3f,%.3f)'
+                      % (c['cid'], placed['scale'], placed['angle_deg'],
+                         placed['centroid'][0], placed['centroid'][1]),
+                      flush=True)
+
+    def _rebuild(self):
+        F = self.F
+        new_vt = []
+        new_ft = [None] * len(F)
+        for ci, c in enumerate(self.payload):
+            pl = self.placements_by_cid[ci]
+            base = len(new_vt)
+            new_vt.extend(np.asarray(pl['new_uv'], float).tolist())
+            for li, fi in enumerate(c['faces']):
+                new_ft[fi] = [base + int(t) for t in c['FT'][li]]
+        if any(row is None for row in new_ft):
+            raise RuntimeError('internal error: some faces not written')
+        placements = [self.placements_by_cid[i] for i in range(self.nch)]
+        for pl in placements:
+            pl.pop('new_uv', None)
+        scales = [pl['scale'] for pl in placements]
+        shrink_count = int(sum(1 for s in scales if s < 1.0 - 1e-12))
+        stats = dict(resolution=self.N, padding=int(self.padding), margin=int(self.margin), charts=self.nch,
+                     shrink_count=shrink_count, scale_all=(1.0 if shrink_count == 0 else float(min(scales))),
+                     scale_min=float(min(scales)) if scales else 1.0,
+                     scale_mean=float(np.mean(scales)) if scales else 1.0,
+                     rotate_counts=dict((str(a), sum(1 for pl in placements if pl['angle_deg'] == a))
+                                        for a in (0, 90, 180, 270)),
+                     occupancy_dilated=float(self.occ.mean()), occupied_cells=int(self.occ.sum()),
+                     new_vt=len(new_vt), elapsed_s=round(time.time() - self.t0, 2))
+        return dict(VT=np.asarray(new_vt, float), FT=new_ft,
+                    groups=[sorted(g) for g in self.groups], placements=placements, stats=stats)
+
+    def run(self):
+        self._prepare()
+        self._pack_all()
+        return self._rebuild()
+
+
+def pack_charts_global(VT, F, FT, *legacy, **options):
     """零缩放全局刚体重排。
 
     参数：
@@ -737,136 +976,15 @@ def pack_charts_global(VT, F, FT, groups=None, resolution=1024, padding=1, margi
       max_candidates：合法位置超过该数时均匀抽样，控制排序耗时且保持确定性。
       match_backend：'auto'（默认，有 cv2 时用 matchTemplate）| 'cv2' | 'scipy'（fftconvolve）。
     返回 dict(VT, FT, groups, placements, stats)；放不下时抛 RuntimeError。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    t0 = time.time()
-    N = int(resolution); P = N - 1
-    if N < 7:
-        raise ValueError('resolution too small')
-    if padding < 0 or margin < 0:
-        raise ValueError('padding/margin must be >= 0')
-    VT = np.asarray(VT, float)
-    if groups is None:
-        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    groups = [sorted(int(x) for x in gr) for gr in groups]
-    all_assigned = sorted(fi for gr in groups for fi in gr)
-    if all_assigned != list(range(len(F))):
-        raise ValueError('groups must partition all faces exactly once')
-    nch = len(groups)
-    if targets is not None and len(targets) != nch:
-        raise ValueError('targets length must equal groups length')
-    if rotate_flags is None:
-        rotate_flags = [True] * nch
-    if len(rotate_flags) != nch:
-        raise ValueError('rotate_flags length must equal groups length')
-
-    payload = []
-    for ci, faces in enumerate(groups):
-        nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
-        if not nodes:
-            raise ValueError('empty chart %d' % ci)
-        rng = VTl.max(0) - VTl.min(0)
-        cent = _chart_centroid(VTl, FTl)
-        tgt = (0.5, 0.5) if targets is None else (float(targets[ci][0]), float(targets[ci][1]))
-        payload.append(dict(cid=ci, faces=faces, nodes=nodes, VT=VTl, FT=FTl,
-                            area=float(rng[0] * rng[1]), centroid=cent,
-                            target=np.array(tgt, float) * P,
-                            rotate_allowed=bool(rotate_flags[ci])))
-    order = sorted(range(nch), key=lambda i: (-payload[i]['area'], payload[i]['cid']))
-
-    from scipy.ndimage import binary_dilation
-    occ = np.zeros((N, N), bool)
-    placements_by_cid = {}
-    struct = np.ones((2 * int(padding) + 1, 2 * int(padding) + 1), bool) if padding > 0 else None
-    for idx in order:
-        c = payload[idx]
-        placed = None
-        angs = [0] if not c['rotate_allowed'] else [0, 90, 180, 270]
-        scales = [1.0] if not allow_shrink else [0.97 ** t for t in range(int(shrink_trials) + 1)]
-        for scale in scales:
-            for ang in angs:
-                R = _rot_matrix(ang)
-                pts_abs = c['VT'] @ R.T
-                bmin0 = pts_abs.min(0)
-                # 缩放围绕局部原点（减 bmin 后缩放），保持旋转后形状
-                loc = (pts_abs - bmin0) * scale
-                mask, W, H, bmin = _render_chart_mask(loc, c['FT'], P)
-                if struct is not None:
-                    # 先把 mask 放进四周各 padding 像素的 False 画布，再膨胀，得到真正向外扩 padding 的占据掩膜
-                    pp = int(padding)
-                    mp = np.zeros((H + 2 * pp, W + 2 * pp), bool)
-                    mp[pp:pp + H, pp:pp + W] = mask
-                    maskd = binary_dilation(mp, structure=struct)
-                else:
-                    maskd = mask
-                Hd, Wd = maskd.shape
-                if Hd > N - 2 * margin or Wd > N - 2 * margin:
-                    continue
-                if maskd.sum() > int((~occ).sum()):
-                    continue
-                valid = np.argwhere(_valid_offsets(~occ, maskd, backend=match_backend))
-                if len(valid) == 0:
-                    continue
-                if margin > 0:
-                    ok = ((valid[:, 0] >= margin) & (valid[:, 0] + Hd <= N - margin)
-                          & (valid[:, 1] >= margin) & (valid[:, 1] + Wd <= N - margin))
-                    valid = valid[ok]
-                    if len(valid) == 0:
-                        continue
-                cand = valid
-                if len(cand) > int(max_candidates):
-                    sel = np.linspace(0, len(cand) - 1, int(max_candidates)).astype(int)
-                    cand = cand[sel]
-                # 质心目标：局部旋转/缩放后质心像素
-                cent_abs = c['centroid'] @ R.T
-                cent_local_px = (cent_abs - bmin0) * scale * P
-                cx_px = cand[:, 1] + padding + cent_local_px[0]
-                cy_px = cand[:, 0] + padding + cent_local_px[1]
-                d2 = (cx_px - c['target'][0]) ** 2 + (cy_px - c['target'][1]) ** 2
-                best = int(np.argmin(d2))
-                oy, ox = int(cand[best, 0]), int(cand[best, 1])
-                occ[oy:oy + Hd, ox:ox + Wd] |= maskd
-                offset = np.array([(ox + padding) / P, (oy + padding) / P], float)
-                new_uv = loc + offset
-                placed = dict(chart=int(c['cid']), scale=float(scale), angle_deg=int(ang),
-                              offset=[float(offset[0]), float(offset[1])],
-                              bbox_px=[int(ox + padding), int(oy + padding), int(W), int(H)],
-                              centroid=[float(cx_px[best] / P), float(cy_px[best] / P)],
-                              rotate_allowed=c['rotate_allowed'], new_uv=new_uv)
-                break
-            if placed is not None:
-                break
-        if placed is None:
-            raise RuntimeError('global pack failed for chart %d (bbox %.4f×%.4f, scale trials=%d, rotations=%s)'
-                               % (c['cid'], np.ptp(payload[idx]['VT'][:, 0]), np.ptp(payload[idx]['VT'][:, 1]),
-                                  len(scales), angs))
-        placements_by_cid[c['cid']] = placed
-        if verbose:
-            print('  placed chart %d: scale=%.3f ang=%d centroid=(%.3f,%.3f)'
-                  % (c['cid'], placed['scale'], placed['angle_deg'], placed['centroid'][0], placed['centroid'][1]),
-                  flush=True)
-
-    new_vt = []
-    new_ft = [None] * len(F)
-    for ci, c in enumerate(payload):
-        pl = placements_by_cid[ci]
-        base = len(new_vt)
-        new_vt.extend(np.asarray(pl['new_uv'], float).tolist())
-        for li, fi in enumerate(c['faces']):
-            new_ft[fi] = [base + int(t) for t in c['FT'][li]]
-    if any(row is None for row in new_ft):
-        raise RuntimeError('internal error: some faces not written')
-    placements = [placements_by_cid[i] for i in range(nch)]
-    for pl in placements:
-        pl.pop('new_uv', None)
-    scales = [pl['scale'] for pl in placements]
-    shrink_count = int(sum(1 for s in scales if s < 1.0 - 1e-12))
-    stats = dict(resolution=N, padding=int(padding), margin=int(margin), charts=nch,
-                 shrink_count=shrink_count, scale_all=(1.0 if shrink_count == 0 else float(min(scales))),
-                 scale_min=float(min(scales)) if scales else 1.0,
-                 scale_mean=float(np.mean(scales)) if scales else 1.0,
-                 rotate_counts=dict((str(a), sum(1 for pl in placements if pl['angle_deg'] == a))
-                                    for a in (0, 90, 180, 270)),
-                 occupancy_dilated=float(occ.mean()), occupied_cells=int(occ.sum()),
-                 new_vt=len(new_vt), elapsed_s=round(time.time() - t0, 2))
-    return dict(VT=np.asarray(new_vt, float), FT=new_ft,
-                groups=[sorted(g) for g in groups], placements=placements, stats=stats)
+    params = options.pop("params", None)
+    cfg = normalize_pack_charts_global_params(params, **options)
+    if len(legacy) > len(_PACK_GLOBAL_LEGACY_KEYS):
+        raise TypeError('pack_charts_global() takes at most %d positional config arguments' % len(_PACK_GLOBAL_LEGACY_KEYS))
+    for key in _PACK_GLOBAL_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("pack_charts_global() got multiple values for argument '%s'" % key)
+    for key, value in zip(_PACK_GLOBAL_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    return _GlobalPackState((VT, F, FT), cfg).run()

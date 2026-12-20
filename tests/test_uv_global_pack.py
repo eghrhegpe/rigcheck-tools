@@ -442,6 +442,70 @@ def wall_ok(size, idx):
     return int(idx.max()) <= size - 1 and int(idx.min()) >= 0
 
 
+
+def test_normalize_pack_and_calibrate_params_call_modes_equivalence():
+    V, VT, F, FT = _two_different_density_squares()
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    # calibrate: 默认值、params / 关键字 / 旧位置参数三种调用完全等价
+    cbase = GP.normalize_calibrate_chart_density_params()
+    assert cbase["groups"] is None and cbase["target_uvarea"] is None
+    assert cbase["guard_legal"] is False and cbase["area_tol"] == 1e-12 and cbase["guard_safety"] == 1.05
+    ckw = dict(groups=groups, target_uvarea=0.32, density_weights=[4.0, 1.0], guard_legal=True,
+               guard_canvas=True, area_tol=1e-12, canvas_limit=0.95, guard_safety=1.05)
+    ck = GP.calibrate_chart_density(V, VT, F, FT, **ckw)
+    cp = GP.calibrate_chart_density(V, VT, F, FT, params=ckw)
+    cl = GP.calibrate_chart_density(V, VT, F, FT, *ckw.values())
+    assert np.array_equal(ck["VT"], cp["VT"]) and np.array_equal(ck["VT"], cl["VT"])
+    assert ck["FT"] == cp["FT"] == cl["FT"] and ck["scales"] == cp["scales"] == cl["scales"]
+    assert ck["clamped_charts"] == cp["clamped_charts"] == cl["clamped_charts"]
+    # pack: 11 个可选参数三种调用完全等价
+    pbase = GP.normalize_pack_charts_global_params()
+    assert pbase["resolution"] == 1024 and pbase["shrink_trials"] == 24
+    assert pbase["max_candidates"] == 20000 and pbase["match_backend"] == "auto"
+    pkw = dict(groups=groups, resolution=128, padding=1, margin=1,
+               targets=[(0.25, 0.25), (0.75, 0.75)], rotate_flags=[False, False],
+               allow_shrink=False, shrink_trials=3, max_candidates=500,
+               verbose=False, match_backend='scipy')
+    pk = GP.pack_charts_global(VT, F, FT, **pkw)
+    pp = GP.pack_charts_global(VT, F, FT, params=pkw)
+    pl = GP.pack_charts_global(VT, F, FT, *pkw.values())
+    assert np.array_equal(pk["VT"], pp["VT"]) and np.array_equal(pk["VT"], pl["VT"])
+    assert pk["FT"] == pp["FT"] == pl["FT"] and pk["placements"] == pp["placements"] == pl["placements"]
+    for r in (pk,):
+        assert all(p["angle_deg"] == 0 for p in r["placements"])
+    # 未知键、重复给值、位置参数超额都必须显式失败
+    for fn in (GP.normalize_calibrate_chart_density_params, GP.normalize_pack_charts_global_params):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for fn in (lambda: GP.calibrate_chart_density(V, VT, F, FT, groups, groups=groups),
+               lambda: GP.calibrate_chart_density(V, VT, F, FT, groups, params={"groups": groups}),
+               lambda: GP.pack_charts_global(VT, F, FT, groups, groups=groups),
+               lambda: GP.pack_charts_global(VT, F, FT, groups, params={"groups": groups})):
+        try:
+            fn()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    try:
+        GP.calibrate_chart_density(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+        assert False, "too many positional config args must fail"
+    except TypeError:
+        pass
+    try:
+        GP.pack_charts_global(VT, F, FT, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+        assert False, "too many positional config args must fail"
+    except TypeError:
+        pass
+    print("OK normalize_pack_and_calibrate_params_call_modes_equivalence")
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):

@@ -135,7 +135,7 @@ def test_texel_stats_keys_match_registry():
 
 def test_single_coverage_implementation():
     """覆盖率只许有 uv_raster_coverage 一个实现；其它模块出现 def _coverage/def coverage 即失败。"""
-    uvdir = os.path.join(HERE, 'uv')
+    uvdir = os.path.join(HERE, 'tools', 'uv')
     hits = []
     for fn in sorted(os.listdir(uvdir)):
         if not fn.endswith('.py') or fn == 'uv_raster_coverage.py':
