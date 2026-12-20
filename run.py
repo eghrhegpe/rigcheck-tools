@@ -94,7 +94,7 @@ def cmd_overlay(a) -> int:
 def _overlay_ref(*args, **kwargs):
     from tools.viewer import overlay_cmd
     return overlay_cmd._overlay_ref(*args, **kwargs)
-from paths_hash import sha16_file, sha256_file  # noqa: E402
+from paths_hash import sha16_file, sha256_file, tool_repo_root  # noqa: E402
 from infrastructure.registry import slots           # 槽位名单一事实源
 import paths
 from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
@@ -1512,7 +1512,7 @@ def _toollint_body(a) -> int:
     # 三条规则实现见 toollint.py（索引 / Blender 路径旁路 / 薄壳副本；R9-F4/F7 落地）
     import toollint
     root = Path(a.path).resolve()
-    here = root / "_rigcheck"
+    here = tool_repo_root(root)
     if not here.is_dir():
         here = HERE
     rc = toollint.run(root, here)

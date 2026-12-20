@@ -44,7 +44,7 @@ def families(here: Path = HERE) -> list:
                   and (d / "__init__.py").is_file())
 ROOT = HERE.parent
 
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
+from rigcheck_util import ensure_utf8_stdio, tool_repo_root  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 _MAX_MENTIONS = 60
@@ -199,7 +199,7 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
             break
     tools = _tools_entry()
     entry = tools.get(stem)
-    if entry is None and stem in _run_subcommands(root / "_rigcheck" / "run.py"):
+    if entry is None and stem in _run_subcommands(tool_repo_root(root) / "run.py"):
         entry = stem
     # `entry="raw"` 是**通用通道**（`run.py raw <脚本>`），不是为这一件开的子命令。
     # 混在一起会让「台账件不冒充子命令」这条契约失效（12-11 test_code_index 实测红）：

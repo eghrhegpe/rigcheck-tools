@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 from proc_io import append_jsonl  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import reports_root, tool_repo_root  # noqa: E402  报告根唯一事实源
 
 HERE = Path(__file__).resolve().parents[2]
 ADDED = HERE / "scripts_root_added.txt"
@@ -37,7 +37,7 @@ LOG = reports_root() / "checks" / "tools_register_log.jsonl"
 
 
 def _here(root: Path | None = None) -> Path:
-    h = (root or HERE.parent) / "_rigcheck"
+    h = tool_repo_root(root) if root else HERE
     return h if h.is_dir() else HERE
 
 

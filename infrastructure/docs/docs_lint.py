@@ -23,7 +23,7 @@ import re
 from pathlib import Path
 
 from rigcheck_util import asset_dir_candidates, auto_bind_root, run_capture, git_argv  # 账本/说明分仓（2026-12-03）
-from rigcheck_util import reports_root, effective_tool_root  # 读数/脚本在工具仓，不随 --path 资产根漂（2026-12-04 docs/753）
+from rigcheck_util import reports_root, effective_tool_root, tool_repo_root  # 读数/脚本在工具仓，不随 --path 资产根漂（2026-12-04 docs/753）
 
 # 引用形态两种：反引号里的编号/文件名（`602`、`105-defect_viewer_2026-11-28.md`），
 # 以及不带反引号的完整文件名。裸数字（表格里的 3,493、正文「105 个」）不算引用——
@@ -757,7 +757,7 @@ def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
     只查 `_rigcheck/.work` 会把 3 条活件判死，所以两边都查，任一在盘即算活。
     """
     root = Path(root).resolve()
-    base = root / "_rigcheck"
+    base = tool_repo_root(root)
     out = []
     for i, line in enumerate(text.splitlines(), 1):
         for m in RE_WORK_PTR.finditer(line):
@@ -909,21 +909,21 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None, *, t
     for m in RE_SCRIPT.finditer(text):
         if not _ok(m.start()):
             continue
-        tool = effective_tool_root(root)
+        tool = tool_repo_root(effective_tool_root(root))
         # 引用 `_rigcheck/test_x.py` 而件已搬进 `tests/` → 仍算活：文档说的是「哪个测试」，
         # 不是「哪一层目录」。12-11 测试件整体下沉 tests/ 后，这条判据把 10+ 篇文档判死，
         # 而文件只是换了层——判据跟着搬，别让一次目录重构变成一批文档的欠账。
-        if (tool / "_rigcheck" / m.group(1)).exists() or \
-                (tool / "_rigcheck" / "tests" / m.group(1)).exists():
+        if (tool / m.group(1)).exists() or \
+                (tool / "tests" / m.group(1)).exists():
             continue
         # 2026-12-12 分层：族目录化后 `_rigcheck/bind_audit.py` 的真实位置是 `bind/bind_audit.py`。
         # 判据必须跟 `registry.script_file` 同一个解析口径（根 → 显式相对 → 族 → tests），
         # 否则每搬一次族，就让一批**没改一个字**的文档变成「引用不存在」。
         try:
             import registry as _reg
-            if _reg.script_file(tool / "_rigcheck", m.group(1)).exists():
+            if _reg.script_file(tool, m.group(1)).exists():
                 continue
-            fams = _reg.family_dirs(tool / "_rigcheck")
+            fams = _reg.family_dirs(tool)
             if any((d / m.group(1)).exists() for d in fams):
                 continue
         except (ImportError, OSError):

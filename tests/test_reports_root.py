@@ -54,8 +54,10 @@ def _codes(doc: dict) -> list[str]:
 
 class T1_单源指向工具仓(unittest.TestCase):
     def test_reports_root_default_is_tool_repo(self):
-        self.assertEqual(rigcheck_util.reports_root(),
-                         rigcheck_util.REPO_ROOT / "_rigcheck" / "reports")
+        import paths_hash
+        real_tool = Path(paths_hash.__file__).resolve().parent
+        self.assertEqual(rigcheck_util.tool_repo_root().resolve(), real_tool)
+        self.assertEqual(rigcheck_util.reports_root(), real_tool / "reports")
 
     def test_reports_root_accepts_injected_tool_root(self):
         self.assertEqual(rigcheck_util.reports_root(Path("/tmp/tool")),

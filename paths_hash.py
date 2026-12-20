@@ -17,6 +17,8 @@ from pathlib import Path
 
 # 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
 REPO_ROOT = Path(__file__).resolve().parent.parent
+# 工具仓自身的真实根：标准布局下就是 `<主仓>/_rigcheck`，独立 worktree 下是检出目录本身。
+TOOL_REPO_ROOT = Path(__file__).resolve().parent
 
 
 def is_tool_repo_root(path) -> bool:
@@ -28,6 +30,63 @@ def is_tool_repo_root(path) -> bool:
     p = Path(path)
     return p.name == "_rigcheck" or (
         (p / "paths_hash.py").is_file() and (p / "architecture.json").is_file())
+
+
+def _marked_tool_repo(path: Path) -> bool:
+    return path.is_dir() and (path / "paths_hash.py").is_file() and (path / "architecture.json").is_file()
+
+
+def _existing_tool_repo(path: Path) -> bool:
+    return path.is_dir() and is_tool_repo_root(path)
+
+
+def tool_repo_root(root=None) -> Path:
+    """从主仓根 / 资产根 / worktree 根解析真正的工具仓根（单一入口）。
+
+    兼容四种真实布局：
+      · 标准嵌套：`<hub>/_rigcheck`
+      · 同级 worktree：`<wt>/main` + `<wt>/rigcheck`
+      · 直接检出改名工具仓：root 本身即带 marker 的工具仓
+      · 旧测试夹具：只建了 `<tmp>/_rigcheck/reports`（按目录名兼容）
+
+    显式 root 解析不到时保留旧返回 `<root>/_rigcheck`，调用方仍能用它报缺件路径；
+    若当前模块所在工具仓正好在 root 下（例如 root 是独立 worktree 的父目录），优先返真实仓根。
+    带 marker 的真实仓优先于仅同名 `_rigcheck` 的空壳/测试夹具，避免被误创建的同名目录劫持。
+    """
+    if root is None:
+        hub = Path(REPO_ROOT)
+        for cand in (hub / "_rigcheck", hub / "rigcheck"):
+            if _marked_tool_repo(cand):
+                return cand
+        if _marked_tool_repo(TOOL_REPO_ROOT) and hub == TOOL_REPO_ROOT.parent:
+            return TOOL_REPO_ROOT
+        for cand in (hub / "_rigcheck", hub / "rigcheck"):
+            if _existing_tool_repo(cand):
+                return cand
+        if _marked_tool_repo(TOOL_REPO_ROOT):
+            return TOOL_REPO_ROOT
+        return hub / "_rigcheck"
+    p = Path(root)
+    if _marked_tool_repo(p):
+        return p
+    cands = []
+    for anc in (p, p.parent, p.parent.parent):
+        cands.extend((anc / "_rigcheck", anc / "rigcheck"))
+    for cand in cands:
+        if _marked_tool_repo(cand):
+            return cand
+    try:
+        in_tree = TOOL_REPO_ROOT.is_relative_to(p)
+    except (AttributeError, OSError):
+        in_tree = False
+    if in_tree and _marked_tool_repo(TOOL_REPO_ROOT):
+        return TOOL_REPO_ROOT
+    if _existing_tool_repo(p):
+        return p
+    for cand in cands:
+        if _existing_tool_repo(cand):
+            return cand
+    return p / "_rigcheck"
 
 
 def repo_rel(p) -> str:
@@ -83,11 +142,11 @@ def reports_root(tool_root=None):
     viewer 的 UV / 贴图页据此静默置灰。资产根由 `scan_tree` 的资产组决定，可能是主仓根、
     rigcheck-assets 或 rigcheck-dist；而 reports 只住工具仓，跟资产根在哪个仓无关。
 
-    `tool_root` 仅供测试注入临时工具仓；生产一律不传，取本文件解析出的 REPO_ROOT。
+    `tool_root` 仅供测试注入临时工具仓/主仓枢纽根；生产一律不传，按真实工具仓解析。
     所有 reports 路径都从本函数出发，别再写 `<任意根> / "_rigcheck" / "reports"`——
     这正是"单一事实源定义了却没被这条路径消费"的坑。
     """
-    return Path(tool_root or REPO_ROOT) / "_rigcheck" / "reports"
+    return tool_repo_root(tool_root) / "reports"
 
 
 def effective_tool_root(asset_root, tool_root=None):

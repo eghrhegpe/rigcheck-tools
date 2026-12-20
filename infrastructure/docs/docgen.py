@@ -61,7 +61,7 @@ from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from infrastructure.registry import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 from tools.animation import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
-from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
+from rigcheck_util import reports_root, effective_tool_root, tool_repo_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
 
 # 块级：`<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行
 BLOCK_RE = re.compile(
@@ -194,7 +194,7 @@ def _truth(root: Path) -> dict:
 
 
 def _tools_dir(root: Path) -> Path:
-    here = root / "_rigcheck"
+    here = tool_repo_root(root)
     return here if here.is_dir() else Path(__file__).resolve().parents[2]
 
 
@@ -850,7 +850,7 @@ def _render_tool_index(root: Path, truth: dict) -> str:
     import ast as _ast
     import registry
 
-    here = root / "_rigcheck"
+    here = tool_repo_root(root)
     usage = _usage_counts(root)
     # 脚本清单与 `toollint/index-coverage` 共用一个口径（registry.script_stems 去前缀的
     # stem）；生成器再按 stem 反解真实路径（根级优先，其次族目录）。2026-12-12 分层：

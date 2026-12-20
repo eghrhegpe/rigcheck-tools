@@ -5081,6 +5081,27 @@ class TestToolRepoRootLayout(unittest.TestCase):
             self.assertTrue((wt / "reports" / "backup_manifest.sha256").is_file())
             self.assertFalse((wt / "_rigcheck").exists())
 
+    def test_tool_repo_root_resolves_nested_sibling_and_renamed_layouts(self):
+        import tempfile
+        from paths_hash import tool_repo_root
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            hub = base / "hub"
+            nested = hub / "_rigcheck"
+            nested.mkdir(parents=True)
+            (nested / "paths_hash.py").write_text("", encoding="utf-8")
+            (nested / "architecture.json").write_text("", encoding="utf-8")
+            self.assertEqual(tool_repo_root(hub), nested)
+
+            wt = base / "_wt_demo"
+            main, tool = wt / "main", wt / "rigcheck"
+            main.mkdir(parents=True)
+            tool.mkdir()
+            (tool / "paths_hash.py").write_text("", encoding="utf-8")
+            (tool / "architecture.json").write_text("", encoding="utf-8")
+            self.assertEqual(tool_repo_root(main), tool)
+            self.assertEqual(tool_repo_root(tool), tool)
+
     def test_ledger_root_uses_tool_repo_itself(self):
         from unittest import mock
         from infrastructure.reports import ledger
@@ -5088,6 +5109,12 @@ class TestToolRepoRootLayout(unittest.TestCase):
             wt = self._worktree(td)
             with mock.patch.object(ledger, "HERE", wt):
                 self.assertEqual(ledger.ledger_root(), wt / "reports")
+
+    def test_docgen_tools_dir_falls_back_to_actual_repo_for_bare_temp_root(self):
+        from infrastructure.docs import docgen
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(docgen._tools_dir(Path(td)).resolve(),
+                             Path(docgen.__file__).resolve().parents[2])
 
 
 class TestRunCheckRegistry(unittest.TestCase):
