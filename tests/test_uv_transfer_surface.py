@@ -56,7 +56,10 @@ def t_cross_chart_face_flagged():
     Fl = np.array([[0, 1, 2]], int)
     out = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0)
     assert out["cross_chart_faces"].tolist() == [True], "跨两 chart 的面应标记跨缝"
-    assert np.all((out["low_uvc"] >= 0) & (out["low_uvc"] <= 1))
+    assert out["uncovered"].any(), "不能为别的 chart 上远离种子且无同岛对应的角点编 UV"
+    assert np.isnan(out["low_uvc"][out["uncovered"]]).all()
+    valid = out["low_uvc"][~out["uncovered"]]
+    assert len(valid) and np.all((valid >= 0) & (valid <= 1))
 
 
 def t_uncovered_flagged_when_off_surface():

@@ -134,6 +134,34 @@ def t_legal_stack_reuse():
 
 
 # ------------------------------------------- 样本 (e) 非法重叠（非全等正面积交叠）
+def t_equal_area_and_centroid_are_not_proof_of_stacked_reuse():
+    # A and B have the same centroid and area; B is A rotated 180°.
+    # The central intersection is 0.12 / 0.18 = 2/3 of either triangle.
+    a = [(0.1, 0.2), (0.9, 0.2), (0.5, 0.65)]
+    b = [(0.9, 0.5), (0.1, 0.5), (0.5, 0.05)]
+    V, VT, F, FT = _mesh([a, b])
+    V[3:, 2] = 1.0
+    r = GT.gate_tier(V, VT, F, FT, res=128)
+    assert r['verdict']['tiers']['L1'] == 'FAIL', r
+    assert not GT.has_category(r, 'legal_reuse'), _cats(r)
+    assert np.isclose(r['raw']['unexpected_overlap_area'], 0.12), r['raw']
+    evidence = GT.category(r, 'unexpected_overlap')['evidence']['pairs'][0]
+    assert np.isclose(evidence['uv_overlap_coverage_min'], 2.0 / 3.0), evidence
+    print('OK equal_area_and_centroid_are_not_proof_of_stacked_reuse')
+
+
+def t_nearly_coincident_stack_remains_a_reuse_candidate():
+    a = np.array([(0.1, 0.2), (0.9, 0.2), (0.5, 0.65)])
+    V, VT, F, FT = _mesh([a, a + (0.001, 0.0)])
+    V[3:, 2] = 1.0
+    r = GT.gate_tier(V, VT, F, FT, res=128)
+    assert r['verdict']['tiers']['L1'] == 'WARN', r
+    assert not GT.has_category(r, 'unexpected_overlap'), _cats(r)
+    evidence = GT.category(r, 'legal_reuse')['evidence']['pairs'][0]
+    assert 0.95 < evidence['uv_overlap_coverage_min'] < 1.0, evidence
+    print('OK nearly_coincident_stack_remains_a_reuse_candidate')
+
+
 def t_unexpected_overlap():
     vt = [(0.05, 0.05), (0.75, 0.05), (0.05, 0.75),
           (0.25, 0.2), (0.65, 0.35), (0.25, 0.55)]
@@ -217,6 +245,8 @@ def t_return_contract():
 
 
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
+         t_equal_area_and_centroid_are_not_proof_of_stacked_reuse,
+         t_nearly_coincident_stack_remains_a_reuse_candidate,
          t_unexpected_overlap, t_l0_nonfinite_uv, t_l0_missing_corner,
          t_l0_illegal_index, t_degenerate_zero_area, t_return_contract]
 

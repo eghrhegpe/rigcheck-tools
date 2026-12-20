@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """汇总 B0–B3 配对读数：CSV 逐资产表 + 分组汇总 JSON（中位/p10/p90、方向计数、相对 default 增益）。"""
-import os, json, csv, sys
-sys.path.insert(0, os.path.dirname(__file__))
-import common
+import csv
+import json
+import math
+import os
+from numbers import Real
+
 import numpy as np
+
+if __package__:
+    from . import common
+else:
+    import common
 
 DATA = os.path.join(common.ROOT, 'round2', 'B', 'data')
 METRICS = ['tilt_mean', 'tilt_gt60_pct', 'ao_mean', 'ao_black_pct',
@@ -11,10 +19,43 @@ METRICS = ['tilt_mean', 'tilt_gt60_pct', 'ao_mean', 'ao_black_pct',
 CONFIGS = ['B0', 'B1', 'B2', 'B3']
 # 越低越好的指标
 LOWER_BETTER = {'tilt_mean', 'tilt_gt60_pct', 'ao_black_pct', 'curv_missed_pct', 'cost_wall'}
+CURV_GAIN_PP = 0.3
+
+
+def _finite_metric(value):
+    return value if isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def _percentage(rec, key):
+    value = _finite_metric(rec.get(key))
+    return value if value is not None and 0 <= value <= 100 else None
+
+
+def _ao_target(b0):
+    base_ao = _percentage(b0, 'ao_black_pct')
+    return None if base_ao is None else max(common.AO_TARGET_FLOOR_PCT, base_ao)
+
+
+def recommend(b0, b1, b2, b3):
+    """仅凭已测证据选择配方。UNVERIFIED 表示缺证据或未找到达标配方。"""
+    target = _ao_target(b0)
+    if target is None:
+        return 'UNVERIFIED'
+    a1, a2, a3 = (_percentage(rec, 'ao_black_pct') for rec in (b1, b2, b3))
+    c1, c2, c3 = (_percentage(rec, 'curv_missed_pct') for rec in (b1, b2, b3))
+    if a1 is not None and a1 <= 5.0 and c1 is not None and c1 <= 2.0:
+        return 'B1'
+    if (a3 is not None and a3 <= target and c2 is not None and c3 is not None
+            and c2 - c3 >= CURV_GAIN_PP):
+        return 'B3'
+    if a2 is not None and a2 <= target and c2 is not None:
+        return 'B2'
+    return 'UNVERIFIED'
+
 
 
 def med_pct(xs):
-    xs = [float(x) for x in xs if x is not None and x == x]
+    xs = [float(x) for x in xs if _finite_metric(x) is not None]
     if not xs:
         return {}
     return {'n': len(xs), 'med': round(float(np.median(xs)), 3),
@@ -23,14 +64,22 @@ def med_pct(xs):
 
 
 def main():
-    readings = json.load(open(os.path.join(DATA, 'pair_readings.json')))
-    runs_d = json.load(open(os.path.join(common.FULL, 'bake_full_runs.json')))
-    runs_t = json.load(open(os.path.join(common.FULL, 'bake_full_tight_runs.json')))
+    with open(os.path.join(DATA, 'pair_readings.json'), encoding='utf-8') as stream:
+        readings = json.load(stream)
+    with open(os.path.join(common.FULL, 'bake_full_runs.json'), encoding='utf-8') as stream:
+        runs_d = json.load(stream)
+    with open(os.path.join(common.FULL, 'bake_full_tight_runs.json'), encoding='utf-8') as stream:
+        runs_t = json.load(stream)
     for aid, cfgs in readings.items():
-        if cfgs['B0'].get('cost_wall') is None:
-            cfgs['B0']['cost_wall'] = runs_d.get(aid, {}).get('wall')
-        if cfgs['B1'].get('cost_wall') is None:
-            cfgs['B1']['cost_wall'] = runs_t.get(aid, {}).get('wall')
+        for cfg in CONFIGS:
+            rec = cfgs[cfg] = cfgs.get(cfg) or {}
+            for metric in METRICS:
+                if metric in rec:
+                    rec[metric] = (_percentage(rec, metric) if metric.endswith('_pct')
+                                   else _finite_metric(rec[metric]))
+        for cfg, history in (('B0', runs_d), ('B1', runs_t)):
+            if cfgs[cfg].get('cost_wall') is None:
+                cfgs[cfg]['cost_wall'] = _finite_metric(history.get(aid, {}).get('wall'))
     assets = common.load_assets()
     aids = sorted(set(common.black_assets()) & set(readings))
 
@@ -46,7 +95,8 @@ def main():
 
     csv_path = os.path.join(DATA, 'pair_b0_b3.csv')
     with open(csv_path, 'w', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        columns = ['asset', 'char', 'outfit'] + [f'{cfg}_{m}' for cfg in CONFIGS for m in METRICS]
+        w = csv.DictWriter(f, fieldnames=columns)
         w.writeheader(); w.writerows(rows)
 
     summary = {'n': len(aids), 'per_config': {}, 'paired_vs_B0': {}, 'per_asset': {}}
@@ -69,32 +119,21 @@ def main():
             dirs[cfg] = {'better': imp, 'equal': eq, 'worse': wor, 'n': imp + eq + wor}
         summary['paired_vs_B0'][m] = dirs
 
-    # 逐资产推荐分流：
-    #  - B1（全 tight）：仅当 tight AO 黑 ≤5% 且曲率漏投 ≤2%（本批 29 个默认均不满足）
-    #  - B2（tight 法线/曲率 + default AO）：基线混合
-    #  - B3（自适应）：AO 达标且曲率漏投相对 B2 再降 ≥0.3pp 时选用
-    CURV_GAIN_PP = 0.3
     for a in aids:
-        r = readings[a]
-        b0, b1, b2, b3 = (r.get(c, {}) for c in CONFIGS)
-        target = max(common.AO_TARGET_FLOOR_PCT, b0.get('ao_black_pct', 0) or 0)
-        def ok_ao(rec):
-            return rec.get('ao_black_pct') is not None and rec['ao_black_pct'] <= target
-        if (b1.get('ao_black_pct') is not None and b1['ao_black_pct'] <= 5.0 and
-                (b1.get('curv_missed_pct') or 0) <= 2.0):
-            rec_name = 'B1'
-        elif ok_ao(b3) and (b2.get('curv_missed_pct') or 0) - (b3.get('curv_missed_pct') or 0) >= CURV_GAIN_PP:
-            rec_name = 'B3'
-        else:
-            rec_name = 'B2'
+        b0, b1, b2, b3 = (readings[a][cfg] for cfg in CONFIGS)
+        target = _ao_target(b0)
+        curv = {k: _finite_metric(v) for k, v in (b3.get('curv_selected') or {}).items()}
+        ao_dist = (b3.get('ao_selected') or {}).get('dist')
+        if not isinstance(ao_dist, str):
+            ao_dist = _finite_metric(ao_dist)
         summary['per_asset'][a] = dict(
-            recommend=rec_name, ao_target=round(target, 2),
+            recommend=recommend(b0, b1, b2, b3),
+            ao_target=None if target is None else round(target, 2),
             B1_ao_black=b1.get('ao_black_pct'), B2_ao_black=b2.get('ao_black_pct'),
             B3_ao_black=b3.get('ao_black_pct'),
             B2_curv_miss=b2.get('curv_missed_pct'), B3_curv_miss=b3.get('curv_missed_pct'),
             B2_tilt=b2.get('tilt_mean'), B3_tilt=b3.get('tilt_mean'),
-            B3_ao_dist=(r['B3'].get('ao_selected') or {}).get('dist'),
-            B3_curv=(r['B3'].get('curv_selected') or {}))
+            B3_ao_dist=ao_dist, B3_curv=curv)
 
     common.write_json(os.path.join(DATA, 'pair_summary.json'), summary, indent=1)
     print('rows', len(rows), 'csv', csv_path)

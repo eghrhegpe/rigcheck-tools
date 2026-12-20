@@ -44,6 +44,7 @@ class ScopeTest(unittest.TestCase):
         got = {h[0] for h in hits}
         self.assertIn("anim/anim_x.py", got)
         self.assertIn("tools/gate/gate_y.py", got)
+        self.assertEqual(toollint.check_unbound_names(self.d, scope="root"), [])
 
     def test_nested_stdio_and_def_drift_are_seen(self):
         fam = self.d / "anim"; fam.mkdir()
@@ -163,13 +164,16 @@ class ScopeTest(unittest.TestCase):
         (self.d / "tests" / "test_x.py").write_text("x=1\n", encoding="utf-8")
         self.assertTrue(P._script_in_scope(str(self.d), "anim/anim_x.py"))
         self.assertTrue(P._script_in_scope(str(self.d), "tests/test_x.py"))
-        self.assertFalse(P._script_in_scope(str(self.d), "sub/x.py"))
-        # 真正走 gate：族目录脚本必须调用 toollint --fast；非规范目录仍跳过。
+        self.assertTrue(P._script_in_scope(str(self.d), "sub/x.py"))
+        self.assertFalse(P._script_in_scope(str(self.d), "__init__.py"))
+        # 族目录与未登记目录都必须运行增量闸；非 Python 跳过。
         (self.d / "toollint.py").write_text(
             "import sys\nprint('FAKE_FAIL')\nsys.exit(1)\n", encoding="utf-8")
         ok, msg = P.toollint_gate(str(self.d), ["anim/anim_x.py"])
         self.assertTrue(ok); self.assertIn("FAKE_FAIL", msg)
-        self.assertEqual(P.toollint_gate(str(self.d), ["sub/x.py"]), (False, ""))
+        ok, msg = P.toollint_gate(str(self.d), ["sub/x.py"])
+        self.assertTrue(ok); self.assertIn("FAKE_FAIL", msg)
+        self.assertEqual(P.toollint_gate(str(self.d), ["sub/x.md"]), (False, ""))
 
     def test_run_fast_catches_nested_new_violation(self):
         # 2026-12-20：_diff_py 返回相对路径后，run_fast 的 _new_hits 必须真能命中族目录新违规。
@@ -191,6 +195,31 @@ class ScopeTest(unittest.TestCase):
         out = buf.getvalue()
         self.assertEqual(rc, 1, out)
         self.assertIn("anim/anim_bad.py", out)
+
+    def test_run_fast_catches_undefined_name_added_during_rename(self):
+        import io
+        from contextlib import redirect_stdout
+
+        d = self.d
+        git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false"]
+        subprocess.run(git + ["init", "-q"], check=True)
+        fam = d / "anim"; fam.mkdir()
+        src = "print(old_undefined)\n" + "".join(f"v{i}=1\n" for i in range(20))
+        (fam / "anim_old.py").write_text(src, encoding="utf-8")
+        subprocess.run(git + ["add", "."], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        subprocess.run(git + ["mv", "anim/anim_old.py", "anim/anim_new.py"], check=True)
+        (fam / "anim_new.py").write_text(src + "print(new_undefined)\n", encoding="utf-8")
+        subprocess.run(git + ["add", "anim/anim_new.py"], check=True)
+        status = subprocess.check_output(git + ["diff", "--cached", "-M", "--name-status"], text=True)
+        self.assertRegex(status, r"^R[0-9]+\t")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = toollint.run_fast(d.parent, d)
+        out = buf.getvalue()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("new_undefined", out)
+        self.assertNotIn("old_undefined", out)
 
     def test_full_tier_uses_run_not_orphan_failure(self):
         with mock.patch.object(toollint, "run", return_value=0) as m:

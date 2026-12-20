@@ -329,7 +329,7 @@ def _script_in_scope(repo: str, rel: str) -> bool:
     这些文件 staged 时 `toollint --fast` 根本不被触发 → 闸形同虚设。现放宽到全部 .py：
     `run_fast` 内部按「本次新增行」判，不会让老文件存量红连坐；非 .py 改动仍不触发。
     """
-    return rel.endswith(".py") and not rel.endswith("/__init__.py")
+    return rel.endswith(".py") and Path(rel).name != "__init__.py"
 
 
 def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:

@@ -475,6 +475,29 @@ def atomic_write_bytes(path, data: bytes) -> str:
     return os.fspath(path)
 
 
+def atomic_write_path(path, writer, *, prefix=".atomic_", suffix=".tmp") -> str:
+    """原子发布只接受路径的写入器；writer 返回前须关闭临时件。
+
+    临时件与目标同目录，写入成功才替换目标；失败保留原目标和异常。
+    只保证命名原子性，不承诺掉电持久化。调用方可指定格式后缀。
+    """
+    from tempfile import mkstemp
+
+    target = os.fspath(path)
+    directory = os.path.dirname(os.path.abspath(target))
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = mkstemp(prefix=prefix, suffix=suffix, dir=directory)
+    try:
+        os.close(fd)
+        writer(tmp)
+        os.replace(tmp, target)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    return target
+
+
 def _host_python() -> str:
     """本机 CPython 解释器路径。`sys.executable` 在嵌入式宿主里可能是空串。
 

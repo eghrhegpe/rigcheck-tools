@@ -92,30 +92,38 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True, va
         import xatlas
         vmapping, indices, uvs = xatlas.parametrize(
             Vsub.astype(np.float32), Fsub.astype(np.uint32))
+        vmapping = np.asarray(vmapping)
+        indices = np.asarray(indices)
+        uvs = np.asarray(uvs, dtype=float)
+        if (uvs.ndim != 2 or uvs.shape[1] != 2 or vmapping.shape != (len(uvs),)
+                or vmapping.dtype.kind not in "iu" or indices.shape != Fsub.shape
+                or indices.dtype.kind not in "iu"):
+            raise ValueError("xatlas returned invalid corner index or UV array shapes")
+        if np.any(indices < 0) or np.any(indices >= len(uvs)):
+            raise ValueError("xatlas corner indices out of range")
+        if not np.array_equal(vmapping[indices], Fsub):
+            raise ValueError("xatlas output corners do not match input faces")
+        # 一处 3D 顶点可能对应多个 UV；按输出三角的面角取坐标，不用 vmapping 逆写。
+        corner_uv = uvs[indices]
+        if not np.isfinite(corner_uv).all():
+            raise ValueError("xatlas output corner UVs must be finite")
     except Exception as exc:  # noqa: BLE001
         decisions["failed"] = [int(x) for x in defect]
         decisions["error"] = str(exc)
         return dict(UV=UV_new, decisions=decisions)
 
-    # 输出顶点 → 输入局部顶点；逐输入局部顶点取新 UV
-    local_uv = np.zeros((len(Vsub), 2))
-    for out_i, in_i in enumerate(vmapping):
-        local_uv[in_i] = uvs[out_i]
-
     orig_area = float(_uv_area(UV[defect]).sum())
-    new_area = float(_uv_area(local_uv[Fsub]).sum())
+    new_area = float(_uv_area(corner_uv).sum())
     scale = 1.0
     if density_match and new_area > 1e-18 and orig_area > 1e-18:
         scale = float(np.sqrt(orig_area / new_area))
     decisions["density_scale"] = scale
 
-    # 密度匹配：绕图集中心缩放
+    # 以被引用的输出顶点（含切缝副本）为中心，按面角保留展开后的 UV。
     if density_match:
-        center = local_uv.mean(axis=0)
-        local_uv = (local_uv - center) * scale + center
-
-    for li, fi in enumerate(defect):
-        UV_new[fi] = local_uv[Fsub[li]]
+        center = uvs[np.unique(indices)].mean(axis=0)
+        corner_uv = (corner_uv - center) * scale + center
+    UV_new[defect] = corner_uv
     if validate:
         if _orientation_regression(UV[defect], UV_new[defect]):
             decisions["rejected"] = True
@@ -134,3 +142,58 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True, va
             return dict(UV=UV.copy(), decisions=decisions)
     decisions["rewrapped_faces"] = [int(x) for x in defect]
     return dict(UV=UV_new, decisions=decisions)
+
+
+def rewrap_local_checked(V, VT, F, FT, defect_faces, engine="xatlas", density_match=True):
+    """Opt in to exact whole-atlas UV geometry checks before using a local candidate.
+
+    F and FT are matching (face, 3) integer arrays, with zero-based indices.
+    Invalid input raises ValueError. This is a strict final check, not a
+    comparison against the original atlas: an existing defect can also cause
+    rejection. The audit reconstructs the patch indices from its corner UVs;
+    it does not certify exact xatlas seam IDs, textures or [0, 1] placement.
+    """
+    from uv.uv_legalize import whole_atlas_audit
+
+    V, VT = np.asarray(V, float), np.asarray(VT, float)
+    F, FT, chosen = np.asarray(F), np.asarray(FT), np.asarray(defect_faces)
+    if (V.ndim != 2 or V.shape[1] != 3 or VT.ndim != 2 or VT.shape[1] != 2
+            or not np.isfinite(V).all() or not np.isfinite(VT).all()):
+        raise ValueError("V and VT must be finite XYZ and UV arrays")
+    if F.ndim != 2 or F.shape[1] != 3 or FT.shape != F.shape:
+        raise ValueError("F and FT must be matching triangle arrays")
+    for name, ix, count in (("F", F, len(V)), ("FT", FT, len(VT))):
+        if ix.dtype.kind not in "iu" or np.any(ix < 0) or np.any(ix >= count):
+            raise ValueError(f"{name} must contain valid zero-based integer indices")
+    if (chosen.ndim != 1 or (chosen.size and chosen.dtype.kind not in "iu")
+            or np.any(chosen < 0) or np.any(chosen >= len(F))):
+        raise ValueError("defect_faces must contain valid zero-based face indices")
+
+    original = VT[FT]
+    trial = rewrap_local(V, F, original, np.unique(chosen).tolist(),
+                         engine=engine, density_match=density_match)
+    report = trial["decisions"]
+    changed_faces = report["rewrapped_faces"]
+    if not changed_faces:
+        return trial
+
+    # Keep the original corner IDs outside the edited patch (and for unchanged
+    # corners within it). Append IDs only for new per-corner UVs.
+    local_uv = trial["UV"][changed_faces]
+    changed = (local_uv != original[changed_faces]).any(axis=-1)
+    new_uv, inverse = np.unique(local_uv[changed], axis=0, return_inverse=True)
+    trial_ft = FT.astype(np.intp, copy=True)
+    patch_ft = trial_ft[changed_faces]
+    patch_ft[changed] = len(VT) + inverse
+    trial_ft[changed_faces] = patch_ft
+    try:
+        with np.errstate(over="raise", invalid="raise"):
+            audit = whole_atlas_audit(V, np.vstack((VT, new_uv)), F, trial_ft, include_pairs=False)
+    except FloatingPointError:
+        report.update(rejected=True, reject_reason="whole_atlas_unverified", rewrapped_faces=[])
+        return dict(UV=original, decisions=report)
+    report["whole_atlas_audit"] = audit
+    if not audit["audit_legal"]:
+        report.update(rejected=True, reject_reason="whole_atlas_illegal", rewrapped_faces=[])
+        return dict(UV=original, decisions=report)
+    return trial

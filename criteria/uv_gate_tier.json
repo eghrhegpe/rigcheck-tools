@@ -52,5 +52,5 @@
   "zero_tol": 1e-12,
   "area_tol": 1e-12
  },
- "_params_doc": "reuse_area_tol：复用候选成对三角形 UV/3D 面积比允许偏差；reuse_centroid_tol：叠放质心距离容差（UV 单位）；micro_island_area_frac：微岛面积占总图集面积比例下界；island_quality_target：L3 高质量岛数目标（沿用旧 200 口径，仅目标不设闸）。"
+ "_params_doc": "reuse_area_tol：复用候选的 UV/3D 面积比允许偏差，也是交面积在任一 UV 三角上的最大未覆盖比例；reuse_centroid_tol：叠放质心距离容差（UV 单位）；micro_island_area_frac：微岛面积占总图集面积比例下界；island_quality_target：L3 高质量岛数目标（沿用旧 200 口径，仅目标不设闸）。"
 }

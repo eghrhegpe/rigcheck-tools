@@ -118,7 +118,7 @@ def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,
         dev[fi] = float(d.max())
         consistent[fi] = bool(d.max() < alpha_texel)
 
-    area = _face_areas3(high_V if len(high_V) else np.zeros((1, 3)), low_F)
+    area = _face_areas3(low_V, low_F)
     total = float(area.sum())
     area_w = float(area[consistent].sum() / total) if total > 1e-12 else 0.0
     valid = ~np.isnan(dev)
@@ -142,7 +142,7 @@ def texel_reuse(low_F, low_UVc, high_F, high_UV, res=512):
         cnt = np.zeros((res, res), np.uint16)
         for fi, f in enumerate(F):
             uv = UVc[fi]
-            if np.any((uv < -1e-6) | (uv > 1 + 1e-6)):
+            if not np.isfinite(uv).all() or np.any((uv < -1e-6) | (uv > 1 + 1e-6)):
                 continue
             xs = np.clip(uv[:, 0], 0, 1) * res
             ys = np.clip(uv[:, 1], 0, 1) * res
@@ -183,7 +183,10 @@ def _face_edge_map(F, root):
 
 def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
                   bbox_diag=None, uv_sep=0.02, threed=0.01, atlas_new=False):
-    """源缝保留 / 破坏 / 新增比例（两侧内点法 + 3D 表面对应）。
+    """源缝保留 / 破坏 / 新增比例（两侧内点选面，在同一 3D 位置比较 UV）。
+
+    threed × bbox_diag 限制源样点与低模表面的对应距离。任一侧不支持
+    同一缝位置、或 UV 无法读取时计 unmatched，不当作断缝。
 
     low_UVc : (nf, 3, 2) 低模逐角点 UV。
     atlas_new : True 时与原高模 chart 无对应（如 R5 新图集），preserved/destroyed
@@ -203,36 +206,49 @@ def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
     if bbox_diag is None:
         bbox_diag = float(np.linalg.norm(np.ptp(Vh_w, axis=0))) if len(Vh_w) else 1.0
 
-    low_mesh = trimesh.Trimesh(vertices=Vl_w, faces=Fl_w, process=False)
-    lq = trimesh.proximity.ProximityQuery(low_mesh)
+    max_dist = threed * bbox_diag
+    position_tol = max(1e-12, 1e-8 * bbox_diag)
 
-    def low_uv_at(p):
-        _, _, tri = lq.on_surface(p.reshape(1, 3))
-        f = int(tri[0])
-        res = _ts._barycentric(p, Vl_w[Fl_w[f, 0]], Vl_w[Fl_w[f, 1]], Vl_w[Fl_w[f, 2]])
-        if res is None:
+    def low_uv_at(p, f):
+        if not 0 <= f < len(Fl_w) or not np.isfinite(low_UVc[f]).all():
             return None
-        res = np.clip(res, 0.0, 1.0)
-        res = res / res.sum()
-        return res @ low_UVc[f]
+        vertices = Vl_w[Fl_w[f]]
+        bary = _ts._barycentric(p, *vertices)
+        if (bary is None or not np.isfinite(bary).all() or np.any(bary < -1e-7)
+                or np.any(bary > 1.0 + 1e-7)
+                or np.linalg.norm(bary @ vertices - p) > position_tol):
+            return None
+        uv = bary @ low_UVc[f]
+        return uv if np.isfinite(uv).all() else None
 
     preserved = destroyed = unmatched = 0
-    if not atlas_new:
-        for (a, b, i, j) in h_seams:
-            pe = (Vh_w[a] + Vh_w[b]) / 2.0
-            ci = Vh_w[Fh_w[i]].mean(axis=0)
-            cj = Vh_w[Fh_w[j]].mean(axis=0)
-            pL = pe + 0.35 * (ci - pe)
-            pR = pe + 0.35 * (cj - pe)
-            uL, uR = low_uv_at(pL), low_uv_at(pR)
-            if uL is None or uR is None:
-                unmatched += 1
-                continue
-            sep = float(np.linalg.norm(uL - uR))
-            if sep > uv_sep:
-                preserved += 1
-            else:
-                destroyed += 1
+    if not atlas_new and h_seams:
+        if not len(Fl_w):
+            unmatched = len(h_seams)
+        else:
+            low_mesh = trimesh.Trimesh(vertices=Vl_w, faces=Fl_w, process=False)
+            lq = trimesh.proximity.ProximityQuery(low_mesh)
+            for (a, b, i, j) in h_seams:
+                pe = (Vh_w[a] + Vh_w[b]) / 2.0
+                ci = Vh_w[Fh_w[i]].mean(axis=0)
+                cj = Vh_w[Fh_w[j]].mean(axis=0)
+                pL = pe + 0.35 * (ci - pe)
+                pR = pe + 0.35 * (cj - pe)
+                # 内点只选左右低模面；两侧都在同一个低模投影点取 UV。
+                closest, dist, face = lq.on_surface(np.array([pL, pR, pe]))
+                if not np.isfinite(dist).all() or np.any(dist > max_dist):
+                    unmatched += 1
+                    continue
+                anchor = closest[2]
+                uL = low_uv_at(anchor, int(face[0]))
+                uR = low_uv_at(anchor, int(face[1]))
+                if uL is None or uR is None:
+                    unmatched += 1
+                    continue
+                if float(np.linalg.norm(uL - uR)) > uv_sep:
+                    preserved += 1
+                else:
+                    destroyed += 1
 
     source_n = max(len(h_seams), 1)
     # 新增缝：低模缝边中点到最近源缝中点的 3D 距离
