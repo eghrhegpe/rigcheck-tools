@@ -18,6 +18,14 @@ if HERE not in sys.path:
 from uv import uv_transfer_surface as ts
 
 
+def _raises_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
 def _plane_high():
     # 2x2 网格，z=0；顶点坐标 (x, y)，平面 UV = (x, y)
     V = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0],
@@ -66,6 +74,15 @@ def t_cross_chart_face_flagged():
     assert np.isnan(strict["low_uvc"][strict["uncovered"]]).all()
     valid = strict["low_uvc"][~strict["uncovered"]]
     assert len(valid) and np.all((valid >= 0) & (valid <= 1))
+    # 连续精度：该面 seed 岛支持占比 2/3；0.5 足够触发，0.2 仍放行
+    graded = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.5)
+    assert abs(graded["island_precision"] - 0.5) < 1e-12
+    assert abs(float(graded["island_support"][0]) - 2.0 / 3.0) < 1e-12
+    assert graded["uncovered"].any(), "precision=0.5 应按支持占比触发跨岛过滤"
+    loose = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.2)
+    assert not loose["uncovered"].any(), "precision=0.2 应容忍少数跨岛角点"
+    assert _raises_value_error(lambda: ts.transfer_surface(
+        V, F, UV, Vl, Fl, max_dist=1.0, island_precision=1.2)), "超出 [0,1] 应抛 ValueError"
 
 
 def t_uncovered_flagged_when_off_surface():

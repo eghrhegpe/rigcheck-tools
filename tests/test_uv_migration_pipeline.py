@@ -136,12 +136,23 @@ def t_strict_island_opt_in():
          "weld_edge_connected": 1, "weld_preserve_orientation": 1,
          "weld_orientation_fallback": 1}
     base = MP.migrate_surface(V, F, UV, Vl, Fl, params=p)
-    assert base["strict_island"] is False
+    assert base["strict_island"] is False and base["island_precision"] == 0.0
     assert not base["transfer"]["uncovered"].any()
+    summary = MP.migration_summary(base)
+    assert summary["island_precision"] == 0.0
+    assert "islands_fully_supported" in summary["transfer"]
+    graded = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, island_precision=0.5)
+    assert graded["island_precision"] == 0.5
+    assert graded["transfer"]["uncovered"].any()
+    loose = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, island_precision=0.2)
+    assert not loose["transfer"]["uncovered"].any()
     strict = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, strict_island=True)
-    assert strict["strict_island"] is True
+    assert strict["strict_island"] is True and strict["island_precision"] == 1.0
     assert strict["transfer"]["uncovered"].any()
-    print("OK strict_island_opt_in")
+    assert MP.load_migration_params()["transfer_island_precision"] == 0.0
+    assert _raises_value_error(lambda: MP.migrate_surface(
+        V, F, UV, Vl, Fl, params=p, island_precision=-0.1)), "非法 island_precision 应抛 ValueError"
+    print("OK island_precision_controls")
 
 
 def t_migration_reports_source_mapping_without_changing_route():

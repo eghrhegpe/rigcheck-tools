@@ -210,7 +210,7 @@ def _surface_islands(Fw):
 
 def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
                      normal_filter=True, candidate_k=None, chart_atol=1e-6,
-                     strict_island=False):
+                     strict_island=False, island_precision=None):
     """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
 
     参数
@@ -225,15 +225,19 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         无同向候选时退回最近距离。
     candidate_k : 法线不匹配时搜索同向面的质心 KDTree 候选数（缺省 24）。
     chart_atol : 高模 chart 合并的 UV 容差（默认 1e-6）。
-    strict_island : 默认 False（保留 Round3c 验收基线行为：同一 3D 连通件/跨缝角点按 seed 三角投影）。
-        True 时，角点最近处若落在 3D 分离的另一块（另一 chart 岛）且到 seed 三角距离也 > max_dist，
-        标 uncovered 不编 UV（R3c 之后上游回归测试使用的严格档，实测真实服装会把大量跨缝角点判未覆盖）。
+    island_precision : 跨 3D 分离岛的连续精度旋钮 [0, 1]，默认 0.0（保留 Round3c 验收基线行为：
+        同一 3D 连通件/跨缝角点按 seed 三角投影）。取值越高越严格：对每个面计算
+        「角点最近表面位于 seed 3D 岛的占比」support；当 support >= 1 - precision 时，
+        跨另一 3D 岛且到 seed 三角距离 > max_dist 的角点标 uncovered 不编 UV。
+        0 等价关闭（不丢角点），1 等价旧 strict_island=True（任意跨岛冲突都标未覆盖），中间值按面支持度分级。
+    strict_island : 兼容旧调用；True 等价 island_precision=1.0（显式 island_precision 时以严格者为准）。
 
     返回
     ----
     dict(low_uvc (nf,3,2) 低模角点 UV, high_uvc (nf,3,2) 种子 chart 插值 UV,
          uncovered (nf,3) bool, face_chart (nf,) 种子 chart,
          cross_chart_faces (nf,) 无约束最近 chart 与种子不一致的跨缝面,
+         island_precision float 实际使用的精度, island_support (nf,) 每面 seed 3D 岛支持占比,
          dist (nl,), tri_id (nl,))
     """
     import trimesh
@@ -241,6 +245,14 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
 
     n_l = len(Vl)
     n_f = len(Fl)
+    if island_precision is None:
+        precision = 1.0 if strict_island else 0.0
+    else:
+        precision = float(island_precision)
+        if not np.isfinite(precision) or precision < 0.0 or precision > 1.0:
+            raise ValueError("island_precision must be within [0, 1], got %r" % (island_precision,))
+        if strict_island:
+            precision = 1.0
     if bbox_diag is None:
         bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
     if max_dist is None:
@@ -273,6 +285,7 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
     uncovered = np.zeros((n_f, 3), bool)
     face_chart = np.full(n_f, -1, int)
     cross = np.zeros(n_f, bool)
+    island_support = np.zeros(n_f, float)
 
     if n_f:
         cent_l = Vl[Fl].mean(axis=1)
@@ -299,10 +312,17 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         # Nearby evidence in a different source chart remains a cross-seam warning
         # even when that corner cannot safely be interpolated in the chosen chart.
         vertices = Fl[fi]
+        nearest_v = [int(tri0[v]) for v in vertices]
+        if n_f:
+            seed_island = int(surf_island[best_t])
+            support_count = sum(
+                1 for v, near in zip(vertices, nearest_v)
+                if float(dist0[v]) <= max_dist and int(surf_island[near]) == seed_island)
+            island_support[fi] = support_count / 3.0
         cross[fi] = bool(np.any((dist0[vertices] <= max_dist)
                                 & (chart_root[tri0[vertices]] != seed)))
         for ki, v in enumerate(vertices):
-            nearest = int(tri0[v])
+            nearest = nearest_v[ki]
             t = best_t
             d_surf = float(dist0[v])
             res = _closest_point_tri(Vl[v], *Vh[Fh[best_t]])
@@ -315,9 +335,10 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
             if bary is None or not np.isfinite(d_surf) or d_surf > max_dist:
                 uncovered[fi, ki] = True
                 continue
-            if (strict_island and nearest != best_t and chart_root[nearest] != seed
+            if (precision > 0.0 and nearest != best_t and chart_root[nearest] != seed
                     and surf_island[nearest] != surf_island[best_t]
-                    and (not np.isfinite(d_seed) or d_seed > max_dist)):
+                    and (not np.isfinite(d_seed) or d_seed > max_dist)
+                    and island_support[fi] >= (1.0 - precision)):
                 uncovered[fi, ki] = True
                 continue
             mapped = bary @ UVh[t]
@@ -328,6 +349,7 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
 
     return dict(low_uvc=low_uvc, high_uvc=high_uvc, uncovered=uncovered,
                 face_chart=face_chart, cross_chart_faces=cross,
+                island_precision=float(precision), island_support=island_support,
                 chart_root=chart_root, dist=dist0, tri_id=tri0)
 
 def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,

@@ -56,7 +56,7 @@ def source_gate_for_uvc(V, F, UVc, stage_group, res=2048, *, mapping_evidence=Fa
 
 def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
                     allow_blocked=False, gate_res=2048, strict_island=False,
-                    *, mapping_evidence=False):
+                    island_precision=None, *, mapping_evidence=False):
     """运行 源闸门(可选) → 表面迁移 → 保向咬合。
 
     返回 dict(uv, transfer, weld, source_gate, gate_action, params, bbox_diag)。
@@ -83,6 +83,14 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
         gate_action = "skipped"
 
     p = load_migration_params() if params is None else dict(params)
+    if island_precision is None:
+        island_precision = float(p.get("transfer_island_precision", 0.0))
+    else:
+        island_precision = float(island_precision)
+    if strict_island:
+        island_precision = 1.0
+    if not np.isfinite(island_precision) or island_precision < 0.0 or island_precision > 1.0:
+        raise ValueError("island_precision must be within [0, 1], got %r" % (island_precision,))
     bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
     tr = _ts.transfer_surface(
         Vh, Fh, UVh, Vl, Fl,
@@ -90,7 +98,7 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
         normal_filter=bool(int(p["transfer_normal_filter"])),
         candidate_k=int(p["transfer_candidate_k"]),
         chart_atol=float(p["transfer_chart_atol"]),
-        strict_island=bool(strict_island))
+        strict_island=bool(strict_island), island_precision=float(island_precision))
     w = _ts.weld_corner_uvs(
         Vl, Fl, tr["low_uvc"], tr["face_chart"],
         uncovered=tr["uncovered"],
@@ -103,7 +111,8 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
                                    "fallback_clusters", "changed_corners", "max_uv_shift")}
     return dict(uv=w["uv"], transfer=tr, weld=weld_meta, source_gate=gate,
                 gate_action=gate_action, params=p, bbox_diag=bbox_diag,
-                strict_island=bool(strict_island))
+                strict_island=bool(strict_island),
+                island_precision=float(island_precision))
 
 
 def migration_summary(result, high_path=None, low_path=None, out_path=None):
@@ -122,8 +131,11 @@ def migration_summary(result, high_path=None, low_path=None, out_path=None):
         source_gate=source,
         transfer=dict(cross_chart_faces=int(np.sum(tr["cross_chart_faces"])),
                       uncovered_corners=int(np.sum(tr["uncovered"])),
+                      islands_fully_supported=int(np.sum(
+                          np.asarray(tr.get("island_support", []), float) >= 1.0 - 1e-12)),
                       faces=int(len(result["uv"]))),
         strict_island=bool(result.get("strict_island", False)),
+        island_precision=float(result.get("island_precision", 0.0)),
         weld=result["weld"], params=result["params"], bbox_diag=result["bbox_diag"])
 
 
@@ -142,13 +154,15 @@ def export_uv_obj(path, V, F, uv, uncovered_policy="error"):
 
 def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
                         params=None, allow_blocked=False, gate_res=2048,
-                        uncovered_policy="error", strict_island=False, *, mapping_evidence=False):
+                        uncovered_policy="error", strict_island=False,
+                        island_precision=None, *, mapping_evidence=False):
     """读 OBJ → 迁移 → 可选写出 UV OBJ；返回 (result, summary)。"""
     Vh, Fh, UVh = _ts.read_obj_uv(high_path)
     Vl, Fl, _ = _ts.read_obj_uv(low_path)
     r = migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=stage_group, params=params,
                         allow_blocked=allow_blocked, gate_res=gate_res,
-                        strict_island=strict_island, mapping_evidence=mapping_evidence)
+                        strict_island=strict_island, island_precision=island_precision,
+                        mapping_evidence=mapping_evidence)
     if out_path:
         export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
     summary = migration_summary(r, high_path, low_path, out_path)
@@ -169,7 +183,9 @@ def main(argv=None):
     ap.add_argument("--uncovered", choices=("error", "zero"), default="error",
                     help="未覆盖(NaN) UV 角点处理：error 报错（默认）/ zero 写 0 占位")
     ap.add_argument("--strict-island", action="store_true",
-                    help="严格档：跨 3D 分离岛且远离 seed 的角点标未覆盖（默认关闭，保留验收基线）")
+                    help="兼容严格档：等价 --island-precision 1.0")
+    ap.add_argument("--island-precision", type=float, default=None,
+                    help="跨 3D 分离岛的连续精度 [0,1]：0 关闭（默认）1 最严格，中间值按面岛支持占比分级")
     ap.add_argument("--mapping-evidence", action="store_true",
                     help="在报告中另列源网格 L1；不验收迁移后的低模")
     a = ap.parse_args(argv)
@@ -184,7 +200,7 @@ def main(argv=None):
             a.high, a.low, stage_group=a.stage, out_path=a.out,
             allow_blocked=a.allow_blocked, gate_res=a.gate_res,
             uncovered_policy=a.uncovered, strict_island=a.strict_island,
-            mapping_evidence=a.mapping_evidence)
+            island_precision=a.island_precision, mapping_evidence=a.mapping_evidence)
     except SourceGateBlocked as exc:
         g = exc.gate
         print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))

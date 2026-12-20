@@ -103,6 +103,27 @@ class SurfaceTransferEvidence(unittest.TestCase):
         np.testing.assert_allclose(r["low_uvc"][0, 0], [0.05, 0.05], atol=1e-10)
         print("OK cross_chart_corner_covered")
 
+    def test_island_precision_is_graded_and_validated(self):
+        V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],
+                      [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
+        F = np.array([[0, 1, 2], [3, 4, 5]], int)
+        UV = np.array([[[0.0, 0.0], [0.3, 0.0], [0.0, 0.3]],
+                       [[0.7, 0.7], [1.0, 0.7], [0.7, 1.0]]], float)
+        Vl = np.array([[0.5, 0.2, 0], [2.5, 0.2, 0], [1.0, 0.8, 0]], float)
+        Fl = np.array([[0, 1, 2]], int)
+        base = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0)
+        self.assertEqual(base["island_precision"], 0.0)
+        self.assertFalse(base["uncovered"].any())
+        self.assertAlmostEqual(float(base["island_support"][0]), 2.0 / 3.0, places=12)
+        mid = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.5)
+        loose = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.2)
+        strict = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=1.0)
+        self.assertTrue(mid["uncovered"].any())
+        self.assertFalse(loose["uncovered"].any())
+        self.assertTrue(strict["uncovered"].any())
+        with self.assertRaises(ValueError):
+            ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=1.01)
+
     def test_experiment_never_overwrites_output_with_fabricated_uv(self):
         V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
         F = np.array([[0, 1, 2]])

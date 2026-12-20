@@ -9,6 +9,7 @@
   "transfer_candidate_k": 24,
   "transfer_normal_filter": 1,
   "transfer_chart_atol": 1e-06,
+  "transfer_island_precision": 0.0,
   "weld_area_weight": 1,
   "weld_cluster_tol": 0.1,
   "weld_edge_connected": 1,
@@ -23,6 +24,6 @@
   "defect_distort_thr": 3.0,
   "weld_orientation_fallback": 1
  },
- "_params_doc": "UV 迁移/咬合实验的统一口径：decimate_* 低模基线；transfer_* 表面迁移选种；weld_* 共享角点咬合（cluster_tol 单位 UV 画布；edge_connected=沿共享边传播；preserve_orientation=禁新翻面，orientation_fallback=均值翻面时回退成员原 UV）；其余为测量量具默认值。",
+ "_params_doc": "UV 迁移/咬合实验的统一口径：decimate_* 低模基线；transfer_* 表面迁移选种（island_precision 0=关闭跨岛过滤，1=最严格，连续值按面岛支持占比分级）；weld_* 共享角点咬合（cluster_tol 单位 UV 画布；edge_connected=沿共享边传播；preserve_orientation=禁新翻面，orientation_fallback=均值翻面时回退成员原 UV）；其余为测量量具默认值。",
  "rules": []
 }
