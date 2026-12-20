@@ -801,6 +801,17 @@ def test_dual_scan_handles_single_triangle_and_empty_scan():
     print('OK dual_scan_handles_single_triangle_and_empty_scan')
 
 
+def test_roundtrip_audit_empty_mesh_does_not_crash():
+    # 空图集（0 面）时 whole_atlas_audit 的 within 聚合为空字典；roundtrip 必须给出 0 而不是 KeyError
+    V = np.zeros((0, 3), float); VT = np.zeros((0, 2), float)
+    F = np.array([], dtype=object); FT = np.array([], dtype=object)
+    r = LG.roundtrip_audit(V, VT, F, FT)
+    assert r['in_memory_legal'] is True and r['reload_legal'] is True and r['legal_stable'] is True
+    assert r['degenerate_in_memory'] == 0 and r['degenerate_reload'] == 0
+    assert r['bad_charts_in_memory'] == 0 and r['whole_pairs_reload'] == 0
+    print('OK roundtrip_audit_empty_mesh_does_not_crash')
+
+
 def _grid_quad_chart(mirror=False, u0=0.1, u1=0.5, v0=0.1, v1=0.5, xoff=0.0):
     """3x3 平面网格组成的单个 UV chart；mirror=True 时整岛 signed area 为负。"""
     nx = ny = 2
@@ -889,7 +900,7 @@ def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeat
     print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
 
 
-CASES = [test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
+CASES = [test_roundtrip_audit_empty_mesh_does_not_crash, test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
          test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,

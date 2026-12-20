@@ -1329,6 +1329,14 @@ def _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):
     return True
 
 
+def _within_degenerate(whole):
+    """whole_atlas_audit 结果的 within 退化三角数；空图集 within 为空字典时返回 0。"""
+    within = whole.get('within')
+    if not isinstance(within, dict):
+        return 0
+    return int(within.get('degenerate_triangles', 0))
+
+
 def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                     include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None,
                     mem=None, groups=None):
@@ -1392,8 +1400,8 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
         legal_stable=bool(mem_legal == rel_legal),
         bad_charts_in_memory=int(mem['bad_charts']),
         bad_charts_reload=int(rel['bad_charts']),
-        degenerate_in_memory=int(mem['within']['degenerate_triangles']),
-        degenerate_reload=int(rel['within']['degenerate_triangles']),
+        degenerate_in_memory=_within_degenerate(mem),
+        degenerate_reload=_within_degenerate(rel),
         whole_pairs_reload=int(rel['whole_pairs']),
         min_abs_area2=float(a2.min()) if len(a2) else None,
         critical_triangles=crit,
