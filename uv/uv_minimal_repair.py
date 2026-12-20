@@ -629,12 +629,7 @@ def main(argv=None):
                           relax_self_ring=a.relax_ring, max_relax_sweeps=a.max_relax_sweeps,
                           max_relax_move_px=a.max_relax_move_px)
     if a.out:
-        VN = FN = None
-        try:
-            VN, FN = core.align_obj_normals(a.obj, V, F, r["V"], r["F"])
-        except Exception:
-            VN = FN = None
-        LG.write_uv_obj(a.out, r["V"], r["VT"], r["F"], r["FT"], VN=VN, FN=FN)
+        LG.write_uv_obj_preserving(a.obj, a.out, r["V"], r["VT"], r["F"], r["FT"], V, F)
     if a.json:
         write_json(a.json, dict(log=r["log"], facts_before=r["facts_before"],
                                 facts_after=r["facts_after"], relations=r["relations"],

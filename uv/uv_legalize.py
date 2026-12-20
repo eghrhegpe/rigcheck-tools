@@ -1337,15 +1337,37 @@ def append_zero_area_triangles(V, VT, F, FT, ref_V, triangles):
     return V2, VT2, np.array(F2, dtype=object), np.array(FT2, dtype=object)
 
 
-def write_uv_obj(path, V, VT, F, FT, VN=None, FN=None):
+def write_uv_obj(path, V, VT, F, FT, VN=None, FN=None, META=None):
     """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（VT 用 12 位小数避免微小 chart 舍入引入重叠）。
 
-    可选 VN (nvn,3) 与 FN（逐面角 0-based vn 索引；-1/None=该角无 vn）用于只改 UV 时
-    保留源顶点法线；不传时输出与原格式逐字节一致。VN/FN 必须成对提供。
+    可选属性：
+      - VN (nvn,3) + FN（逐面角 0-based vn 索引）用于只改 UV 时保留源顶点法线；
+        每面强制全有或全无：FN 行缺任一角法线时整面降级为 v/vt，绝不输出同面混合格式（OBJ 规范要求一致）。
+      - META={"mtllibs": [原始 mtllib 行...], "face_states": [(o,g,usemtl,s)...]} 保留材质/分组/平滑组。
+    VN/FN 必须成对提供；所有属性不传时输出与原格式逐字节一致。
     """
     if (VN is None) != (FN is None):
         raise ValueError("VN 与 FN 必须同时提供或同时省略")
+    if FN is not None:
+        if len(FN) != len(F):
+            raise ValueError("FN 面数与 F 不一致")
+        for fi in range(len(F)):
+            if len(FN[fi]) != len(F[fi]):
+                raise ValueError("FN 面角数与 F 不一致: face %d" % fi)
+    face_states = None
+    if META is not None:
+        face_states = META.get("face_states")
+        if face_states is None or len(face_states) != len(F):
+            raise ValueError("META face_states 面数与 F 不一致")
+        for fi, st in enumerate(face_states):
+            if len(st) != 4:
+                raise ValueError("META face_states 项必须为 (o,g,usemtl,s): face %d" % fi)
     with open(path, 'w', encoding='utf-8') as fh:
+        if META is not None:
+            for line in META.get("mtllibs") or ():
+                s = str(line).strip()
+                if s:
+                    fh.write(s + "\n")
         for p in V:
             fh.write('v %.8f %.8f %.8f\n' % tuple(p[:3]))
         for t in VT:
@@ -1353,23 +1375,47 @@ def write_uv_obj(path, V, VT, F, FT, VN=None, FN=None):
         if VN is not None:
             for n in VN:
                 fh.write('vn %.8f %.8f %.8f\n' % tuple(n[:3]))
+        prev_meta = (None, None, None, None)
         for fi in range(len(F)):
+            if face_states is not None:
+                st = tuple(face_states[fi])
+                for k in range(4):
+                    if st[k] is not None and st[k] != prev_meta[k]:
+                        fh.write(str(st[k]).strip() + "\n")
+                prev_meta = st
             vs = [int(v) + 1 for v in F[fi]]
             ts = [int(t) + 1 for t in FT[fi]]
             if FN is None:
                 toks = ['%d/%d' % (vs[j], ts[j]) for j in range(len(vs))]
             else:
                 ns = FN[fi]
-                if len(ns) != len(vs):
-                    raise ValueError("FN 面角数与 F 不一致: face %d" % fi)
-                toks = []
-                for j in range(len(vs)):
-                    ni = ns[j]
-                    if ni is not None and int(ni) >= 0:
-                        toks.append('%d/%d/%d' % (vs[j], ts[j], int(ni) + 1))
-                    else:
-                        toks.append('%d/%d' % (vs[j], ts[j]))
+                all_valid = all(ni is not None and int(ni) >= 0 for ni in ns)
+                if not all_valid:
+                    # 面内必须保持一致：缺任一角法线时整面写 v/vt，不写非法混合三元组。
+                    toks = ['%d/%d' % (vs[j], ts[j]) for j in range(len(vs))]
+                else:
+                    toks = ['%d/%d/%d' % (vs[j], ts[j], int(ns[j]) + 1)
+                            for j in range(len(vs))]
             fh.write('f ' + ' '.join(toks) + '\n')
+
+
+def write_uv_obj_preserving(src_path, path, V, VT, F, FT, src_V=None, src_F=None):
+    """统一写出入口：几何/面序兼容源 OBJ 时自动保留 vn 与材质/分组/平滑组元数据。
+
+    返回 {"normals_preserved": bool, "metadata_preserved": bool}；源属性无法安全对应时静默回退。
+    """
+    from uv import uv_semantic_core as core
+    if src_V is None or src_F is None:
+        V0, _VT0, F0, _FT0 = core.load_obj(str(src_path))
+        src_V = V0 if src_V is None else src_V
+        src_F = F0 if src_F is None else src_F
+    VN = FN = META = None
+    try:
+        VN, FN, META = core.align_obj_attributes(str(src_path), src_V, src_F, V, F)
+    except Exception:
+        VN = FN = META = None
+    write_uv_obj(path, V, VT, F, FT, VN=VN, FN=FN, META=META)
+    return {"normals_preserved": VN is not None, "metadata_preserved": META is not None}
 
 
 def _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):

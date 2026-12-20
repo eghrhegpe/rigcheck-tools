@@ -166,7 +166,7 @@ def run_experiment(V, VT, F, FT, cut_edges, name, cut_override=None,
 
 
 def run_matrix(V, VT, F, FT, cut_edges, short_cut=None, experiments=None,
-               save_obj_dir=None, obj_stem="uv"):
+               save_obj_dir=None, obj_stem="uv", src_path=None):
     exp_names = experiments or ["A0", "A1", "A2", "B1", "B2", "B3", "B4", "B5", "C1"]
     derived_short, short_mm = prefix_cut_by_length(V, cut_edges, 191.0)
     if short_cut is not None:
@@ -192,7 +192,10 @@ def run_matrix(V, VT, F, FT, cut_edges, short_cut=None, experiments=None,
             os.makedirs(save_obj_dir, exist_ok=True)
             out = os.path.join(save_obj_dir, f"{obj_stem}_{name}.obj")
             from uv import uv_legalize as lg
-            lg.write_uv_obj(out, V, res["VT"], F, res["FT"])
+            if src_path is not None:
+                lg.write_uv_obj_preserving(src_path, out, V, res["VT"], F, res["FT"], V, F)
+            else:
+                lg.write_uv_obj(out, V, res["VT"], F, res["FT"])
             row["out_obj"] = os.path.abspath(out)
         rows.append(row)
     summary = {
@@ -269,7 +272,8 @@ def main(argv=None):
     summary = run_matrix(V, VT, F, FT, cut, short_cut=short,
                          experiments=[x.strip() for x in args.experiments.split(",") if x.strip()],
                          save_obj_dir=args.save_obj_dir,
-                         obj_stem=os.path.splitext(os.path.basename(obj_path))[0])
+                         obj_stem=os.path.splitext(os.path.basename(obj_path))[0],
+                         src_path=obj_path)
     summary["input"] = os.path.abspath(obj_path)
     if ref_meta is not None:
         summary["reference"] = {

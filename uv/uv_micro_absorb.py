@@ -247,7 +247,7 @@ def main(argv=None):
     V, VT, F, FT = core.load_obj(a.obj)
     VT2, FT2, groups, log = absorb_micro_charts(V, VT, F, FT, max_faces=a.max_faces, max_merges=a.max_merges)
     if a.out:
-        LG.write_uv_obj(a.out, V, VT2, F, FT2)
+        LG.write_uv_obj_preserving(a.obj, a.out, V, VT2, F, FT2, V, F)
     if a.json:
         write_json(a.json, log)
     print("MICROABS %s charts %d->%d absorbed=%d skip_protected=%d rejects=%s" % (

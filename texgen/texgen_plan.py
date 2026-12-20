@@ -416,14 +416,16 @@ def _accept_candidate(q_before: dict, q_after: dict, cost: dict) -> tuple[bool, 
     return (len(reasons) == 0), reasons
 
 
-def _write_candidate_atomic(out_path, V, VT, F, FT, VN=None, FN=None) -> str:
+def _write_candidate_atomic(out_path, V, VT, F, FT, VN=None, FN=None, META=None) -> str:
     from uv import uv_legalize as LG
     out = Path(out_path).expanduser().resolve()
-    if VN is None and FN is None:
+    if VN is None and FN is None and META is None:
         return atomic_write_path(out, lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT),
                                  prefix=".auto_route_", suffix=".obj")
-    return atomic_write_path(out, lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT, VN=VN, FN=FN),
-                             prefix=".auto_route_", suffix=".obj")
+    return atomic_write_path(
+        out,
+        lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT, VN=VN, FN=FN, META=META),
+        prefix=".auto_route_", suffix=".obj")
 
 
 def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
@@ -565,13 +567,14 @@ def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
         "reason": "候选通过硬约束且收益成立；已接受" + ("并原子写出" if out_p else "（未指定输出路径）"),
     })
     if out_p:
-        VN = FN = None
+        VN = FN = META = None
         try:
-            VN, FN = core.align_obj_normals(str(p), V, F, Va, Fa)
+            VN, FN, META = core.align_obj_attributes(str(p), V, F, Va, Fa)
         except Exception:
-            VN = FN = None
-        base["output"] = _write_candidate_atomic(out_p, Va, VTa, Fa, FTa, VN=VN, FN=FN)
+            VN = FN = META = None
+        base["output"] = _write_candidate_atomic(out_p, Va, VTa, Fa, FTa, VN=VN, FN=FN, META=META)
         base["normals_preserved"] = bool(VN is not None)
+        base["metadata_preserved"] = bool(META is not None)
         base["applied"] = True
     base["budget"]["stop_reason"] = "accepted"
     return base

@@ -126,7 +126,7 @@ def main():
         packed, decisions, stats = retry(v, uv, f, ft, Path(tmp), args.blender, args.preserve_long)
     texture, indices = np.unique(packed.reshape(-1, 2), axis=0, return_inverse=True)
     args.output.parent.mkdir(exist_ok=True, parents=True)
-    legal.write_uv_obj(args.output, v, texture, f, indices.reshape(-1, 3))
+    legal.write_uv_obj_preserving(args.source, args.output, v, texture, f, indices.reshape(-1, 3), v, f)
     before = panels.evaluate(args.source, v, f)
     after = panels.evaluate(args.output, v, f)
     semantic = plan.quality.semantic_audit(*plan.core.load_obj(str(args.output)), res=2048)

@@ -80,18 +80,20 @@ def load_obj_faces(path, with_meta=False):
     return nv, (xs, ys, zs), faces, remap, count
 
 
-def load_obj_vt(path):
-    """读 OBJ 的 v / vt / f 三类行，返回 (verts, vts, faces)。
+def load_obj_vtn(path, with_meta=False):
+    """单遍读 OBJ 的 v / vt / vn / f（及可选元数据），避免三套解析器边界漂移。
 
-    verts=[(x,y,z)...]（0-based 列表，按出现顺序）；vts=[(u,v)...]；
-    faces=[(vi, ti)]，vi/ti 均为 **1-based 正索引**（负索引在读该行时按当前元素数归一，见
-    R38-F45；事后再归一已拿不到当时的 nv/nvt），ti 缺 vt 的位置为 None。
-
-    为什么单独一个、不复用 load_obj_faces：这里需要 vt 坐标本体与 v/vt 双索引，和
-    load_obj_faces 的「v/f + 焊接映射」是不同契约（uv_peek 同理不走 load_obj_faces）。
-    R43-F6：uv_area_budget.parse_obj 与 face_crop.parse 两份逐字实现收敛到此。
+    返回 (verts, vts, vns, faces)；with_meta=True 时追加 meta：
+      - verts=[(x,y,z)...]、vts=[(u,v)...]、vns=[(nx,ny,nz)...] 按出现顺序；
+      - faces=[(vi, ti, ni)]，三组索引均为 **0-based**，缺 vt/vn 的槽位为 None；
+        负索引在读到该 f 行时按当前元素数归一（OBJ 语义）。
+      - meta={"mtllibs": [原始 mtllib 行...], "face_states": [(o,g,usemtl,s)...]}，
+        face_states 与 faces 一一对应，每项为该面生效的四类原始指令行，未声明为 None。
     """
-    verts, vts, faces = [], [], []
+    verts, vts, vns, faces = [], [], [], []
+    mtllibs = []
+    face_states = [] if with_meta else None
+    state = [None, None, None, None]  # o / g / usemtl / s
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             if line.startswith("v "):
@@ -100,46 +102,71 @@ def load_obj_vt(path):
             elif line.startswith("vt "):
                 p = line.split()
                 vts.append((float(p[1]), float(p[2])))
+            elif line.startswith("vn "):
+                p = line.split()
+                vns.append((float(p[1]), float(p[2]), float(p[3])))
             elif line.startswith("f "):
-                vi, ti = [], []
-                nv_now, nvt_now = len(verts), len(vts)
+                nv_now, nvt_now, nvn_now = len(verts), len(vts), len(vns)
+                vi, ti, ni = [], [], []
                 for tok in line.split()[1:]:
                     parts = tok.split("/")
                     v = int(parts[0])
-                    vi.append(v if v > 0 else nv_now + v + 1)
+                    vi.append(v - 1 if v > 0 else nv_now + v)
                     if len(parts) > 1 and parts[1]:
                         t = int(parts[1])
-                        ti.append(t if t > 0 else nvt_now + t + 1)
+                        ti.append(t - 1 if t > 0 else nvt_now + t)
                     else:
                         ti.append(None)
-                faces.append((vi, ti))
+                    if len(parts) > 2 and parts[2]:
+                        n = int(parts[2])
+                        ni.append(n - 1 if n > 0 else nvn_now + n)
+                    else:
+                        ni.append(None)
+                faces.append((vi, ti, ni))
+                if with_meta:
+                    face_states.append(tuple(state))
+            elif with_meta:
+                s = line.strip()
+                if not s:
+                    continue
+                kw = s.split(None, 1)[0]
+                if kw == "mtllib":
+                    mtllibs.append(s)
+                elif kw == "o":
+                    state[0] = s
+                elif kw == "g":
+                    state[1] = s
+                elif kw == "usemtl":
+                    state[2] = s
+                elif kw == "s":
+                    state[3] = s
+    if with_meta:
+        return verts, vts, vns, faces, {"mtllibs": mtllibs, "face_states": face_states}
+    return verts, vts, vns, faces
+
+
+def load_obj_vt(path):
+    """读 OBJ 的 v / vt / f 三类行，返回 (verts, vts, faces)。
+
+    verts=[(x,y,z)...]（0-based 列表，按出现顺序）；vts=[(u,v)...]；
+    faces=[(vi, ti)]，vi/ti 均为 **1-based 正索引**（负索引在读该行时按当前元素数归一，见
+    R38-F45；事后再归一已拿不到当时的 nv/nvt），ti 缺 vt 的位置为 None。
+    统一委托 load_obj_vtn，保持历史 1-based 契约不变。
+    """
+    verts, vts, _vns, faces0 = load_obj_vtn(path)
+    faces = [([vi + 1 for vi in fv], [ti + 1 if ti is not None else None for ti in ft])
+             for fv, ft, _fn in faces0]
     return verts, vts, faces
 
 
 def load_obj_vn(path):
-    """读 OBJ 的 vn 法与逐面角法线索引（0-based；缺法线为 None）。
+    """读 OBJ 的 vn 与逐面角法线索引（0-based；缺法线为 None）。
 
     与 load_obj_vt 的 faces 一一对应（同为每条 f 行一项），供只改 UV 的写出链路
-    保留源顶点法线；负索引按当前 vn 计数归一，与 load_obj_vt 的 v/vt 规则一致。
+    保留源顶点法线；统一委托 load_obj_vtn。
     """
-    vns, faces = [], []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("vn "):
-                p = line.split()
-                vns.append((float(p[1]), float(p[2]), float(p[3])))
-            elif line.startswith("f "):
-                nv_now = len(vns)
-                row = []
-                for tok in line.split()[1:]:
-                    parts = tok.split("/")
-                    if len(parts) > 2 and parts[2]:
-                        n = int(parts[2])
-                        row.append(n - 1 if n > 0 else nv_now + n)
-                    else:
-                        row.append(None)
-                faces.append(row)
-    return vns, faces
+    _verts, _vts, vns, faces0 = load_obj_vtn(path)
+    return vns, [list(fn) for _fv, _ft, fn in faces0]
 
 
 def load_obj_uv_tri(path):

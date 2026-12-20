@@ -1507,7 +1507,9 @@ def main(argv=None):
         if os.path.abspath(args.out_obj) == os.path.abspath(args.obj):
             raise SystemExit("refusing to overwrite input OBJ")
         from uv import uv_legalize as lg
-        lg.write_uv_obj(args.out_obj, V, res["VT"], F, res["FT"])
+        attr_info = lg.write_uv_obj_preserving(args.obj, args.out_obj, V, res["VT"], F, res["FT"], V, F)
+        report["normals_preserved"] = attr_info["normals_preserved"]
+        report["metadata_preserved"] = attr_info["metadata_preserved"]
         V2, VT2, F2, FT2 = _load_uv_obj(args.out_obj)
         rok, rinfo = _legal_on_faces(V2, VT2, F2, FT2, list(range(len(F2))))
         report["output"] = os.path.abspath(args.out_obj)
