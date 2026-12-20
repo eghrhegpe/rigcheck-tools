@@ -5,7 +5,7 @@
 本模块集中放置所有契约转换；原模块保留同名 alias，调用方无需改签名，新代码只需
 从本模块选契约，不新增手写 v/vt/f 行解析器。
 
-契约一览（全部由 `core.mesh_io.load_obj_uv_tri` / `load_obj_vt` 单次解析派生）：
+契约一览（均由 `core.mesh_io` 的共享 OBJ 扫描器单次解析派生）：
 - contract_tri_corners(path)   → (V float ndarray, VT float ndarray, F list[list[(vi0, ti0|-1)]])
                                  三角化；0-based；缺 vt 记 -1。           [uv_chart_shape.load_obj]
 - contract_tri_1based(path)    → (V float ndarray, VT float ndarray, F list[(vs, ts)])
@@ -83,7 +83,7 @@ def contract_poly_arrays(path):
 def contract_uv_corners(path):
     """(V, F, UV_corner)：三角化，0-based；UV_corner (nf,3,2)，缺 vt 记 NaN。
 
-    projection=True：严格校验 v/vt 索引（0 / 越界 / 向前引用非法抛 ObjUVIndexError）。
+    projection=True：严格校验 v/vt 索引（0、越界、到文件末仍无法解析的向前引用抛 ObjUVIndexError）。
     """
     vs, vts, tris = _tri_raw(path, projection=True)
     V = np.array(vs, float)
@@ -99,10 +99,5 @@ def contract_uv_corners(path):
 
 def contract_vt_polygons(path):
     """(vts list, faces)：只取带 vt 的角，多边形 vt 索引 0-based，少于 3 角跳过。"""
-    _verts, vts, faces = _poly_raw(path)
-    out = []
-    for _fv, ft in faces:
-        idx = [ti - 1 for ti in ft if ti is not None]
-        if len(idx) >= 3:
-            out.append(idx)
-    return list(vts), out
+    from core.mesh_io import load_obj_vt_polygons
+    return load_obj_vt_polygons(path)

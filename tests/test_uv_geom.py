@@ -80,6 +80,27 @@ def test_obj_reader_contracts_parity(tmp_path):
     assert Fc[0] == [(0, 0), (1, 1), (2, 2)] and Fc[4][1] == (1, -1)
 
 
+def test_atlas_uv_reader_ignores_unrelated_vertex_and_normal_data(tmp_path):
+    from uv import uv_atlas_match
+
+    path = tmp_path / "texture-only.obj"
+    vts = "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+    path.write_text(
+        "v unused\nv 0 0 0\nvn unused\n" + vts
+        + "f /1 /2/not-a-normal ignore/3 /4\n"
+          "f /-4 /-3 /-2 /-1\n"
+          "vt 0.5 0.5\n"
+          "f /5 /2 /3 //unused\n"
+          "f /1 //unused /2\n",
+        encoding="utf-8",
+    )
+    read_uv, polygons = uv_atlas_match.read_obj_uv(path)
+    assert read_uv == [(0., 0.), (1., 0.), (1., 1.), (0., 1.), (0.5, 0.5)]
+    assert polygons == [[0, 1, 2, 3], [0, 1, 2, 3], [4, 1, 2]]
+    raster = uv_atlas_match.uv_coverage(read_uv, polygons, 32)
+    assert raster.shape == (32, 32) and raster.all()
+
+
 def test_obj_io_single_definition():
     """原 8 个模块入口都是 uv_obj_io 的 alias，不再各自定义 parser。"""
     from uv import (uv_atlas_match, uv_chart_shape, uv_regen,

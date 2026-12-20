@@ -224,21 +224,22 @@ class _ProjectionIndices:
                 raise ObjUVIndexError(self.path, line, kind, token)
 
 
-def _load_obj_vtn(path, with_meta=False, *, projection=False):
+def _load_obj_vtn(path, with_meta=False, *, projection=False, uv_only=False):
     indices = _ProjectionIndices(path) if projection else None
+    read_normals = not (projection or uv_only)
     verts, vts, vns, faces = [], [], [], []
     mtllibs = []
     face_states = [] if with_meta else None
     state_o = state_g = state_usemtl = state_s = None
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         for line_no, line in enumerate(f, 1):
-            if line.startswith("v "):
+            if not uv_only and line.startswith("v "):
                 p = line.split()
                 verts.append((float(p[1]), float(p[2]), float(p[3])))
             elif line.startswith("vt "):
                 p = line.split()
                 vts.append((float(p[1]), float(p[2])))
-            elif not projection and line.startswith("vn "):
+            elif read_normals and line.startswith("vn "):
                 p = line.split()
                 vns.append((float(p[1]), float(p[2]), float(p[3])))
             elif line.startswith("f "):
@@ -246,11 +247,12 @@ def _load_obj_vtn(path, with_meta=False, *, projection=False):
                 vi, ti, ni = [], [], []
                 for tok in line.split()[1:]:
                     parts = tok.split("/")
-                    if indices is None:
-                        v = int(parts[0])
-                        vi.append(v - 1 if v > 0 else nv_now + v)
-                    else:
-                        vi.append(indices.parse(parts[0], "v", nv_now, line_no))
+                    if not uv_only:
+                        if indices is None:
+                            v = int(parts[0])
+                            vi.append(v - 1 if v > 0 else nv_now + v)
+                        else:
+                            vi.append(indices.parse(parts[0], "v", nv_now, line_no))
                     if len(parts) > 1 and parts[1]:
                         if indices is None:
                             t = int(parts[1])
@@ -259,10 +261,10 @@ def _load_obj_vtn(path, with_meta=False, *, projection=False):
                             ti.append(indices.parse(parts[1], "vt", nvt_now, line_no))
                     else:
                         ti.append(None)
-                    if not projection and len(parts) > 2 and parts[2]:
+                    if read_normals and len(parts) > 2 and parts[2]:
                         n = int(parts[2])
                         ni.append(n - 1 if n > 0 else nvn_now + n)
-                    else:
+                    elif not uv_only:
                         ni.append(None)
                 faces.append((vi, ti, ni))
                 if with_meta:
@@ -288,6 +290,21 @@ def _load_obj_vtn(path, with_meta=False, *, projection=False):
         meta = ObjMetadata(tuple(mtllibs), tuple(face_states))
         return verts, vts, vns, faces, meta
     return verts, vts, vns, faces
+
+
+def load_obj_vt_polygons(path):
+    """Read UV-only polygons without interpreting vertex or normal data.
+
+    Indices are 0-based; omitted vt corners are ignored as in the atlas matcher.
+    Keep polygon order and resolve relative UV indices against the face line.
+    """
+    _, vts, _, faces = _load_obj_vtn(path, uv_only=True)
+    polygons = []
+    for _, ft, _ in faces:
+        polygon = [i for i in ft if i is not None]
+        if len(polygon) >= 3:
+            polygons.append(polygon)
+    return vts, polygons
 
 
 def load_obj_vt(path):
