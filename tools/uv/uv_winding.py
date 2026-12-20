@@ -6,6 +6,8 @@
 复用产生的局部负面积（那属于对应关系分类）。
 """
 from __future__ import annotations
+import collections
+
 import numpy as np
 
 
@@ -28,8 +30,8 @@ def face_geometric_normals(V, F):
     return out
 
 
-def normal_agreement(V, F, face_normal, tol=1e-12):
-    """返回 (agree, disagree, degenerate) 计数：几何法线与给定向量的点积符号。"""
+def _normal_dots(V, F, face_normal, tol):
+    """几何法线与参考法线的点积及退化掩码（normal_agreement/calibrate 共用）。"""
     g = face_geometric_normals(V, F)
     fn = np.asarray(face_normal, float)
     if fn.ndim == 1:
@@ -37,6 +39,12 @@ def normal_agreement(V, F, face_normal, tol=1e-12):
     dot = np.einsum("ij,ij->i", g, fn[:len(F)])
     lg = np.linalg.norm(g, axis=1); ln = np.linalg.norm(fn[:len(F)], axis=1)
     deg = (lg <= tol) | (ln <= tol)
+    return dot, deg
+
+
+def normal_agreement(V, F, face_normal, tol=1e-12):
+    """返回 (agree, disagree, degenerate) 计数：几何法线与给定向量的点积符号。"""
+    dot, deg = _normal_dots(V, F, face_normal, tol)
     agree = int(((dot > 0) & ~deg).sum()); disagree = int(((dot < 0) & ~deg).sum())
     return agree, disagree, int(deg.sum())
 
@@ -46,13 +54,7 @@ def calibrate_winding_to_normals(V, F, FT, face_normal, tol=1e-12):
 
     face_normal: (N,3) 每面参考法线（常见取三个顶点法线均值）。
     """
-    g = face_geometric_normals(V, F)
-    fn = np.asarray(face_normal, float)
-    if fn.ndim == 1:
-        fn = np.tile(fn, (len(F), 1))
-    dot = np.einsum("ij,ij->i", g, fn[:len(F)])
-    lg = np.linalg.norm(g, axis=1); ln = np.linalg.norm(fn[:len(F)], axis=1)
-    deg = (lg <= tol) | (ln <= tol)
+    dot, deg = _normal_dots(V, F, face_normal, tol)
     bad = set(int(i) for i in np.where((dot < 0) & ~deg)[0])
     F2 = np.array([list(row)[::-1] if i in bad else list(row) for i, row in enumerate(F)], dtype=object)
     FT2 = np.array([list(row)[::-1] if i in bad else list(row) for i, row in enumerate(FT)], dtype=object)
@@ -77,14 +79,50 @@ def _face_uv_area(VT, F, FT):
     return out
 
 
-def roundtrip_compare_meshes(Va, VTa, Fa, FTa, Vb, VTb, Fb, FTb, face_normal=None):
+_MeshSnapshot = collections.namedtuple('_MeshSnapshot', 'V VT F FT')
+
+
+def _max_abs_diff(a, b):
+    return float(np.max(np.abs(a - b))) if len(a) else 0.0
+
+
+def _compare_face_lists(Fa, FTa, Fb, FTb):
+    same_f = True; same_t = True
+    for i in range(len(Fa)):
+        fa = [int(x) for x in Fa[i]]; fb = [int(x) for x in Fb[i]]
+        ta = [int(x) for x in FTa[i]]; tb = [int(x) for x in FTb[i]]
+        if fa != fb:
+            same_f = False
+        if ta != tb:
+            same_t = False
+        if not same_f and not same_t:
+            break
+    return bool(same_f), bool(same_t)
+
+
+def _parse_mesh_pair(args, opts):
+    face_normal = opts.pop('face_normal', None)
+    if opts:
+        raise TypeError('roundtrip_compare_meshes() unexpected keyword(s): %s' % ', '.join(sorted(opts)))
+    if len(args) == 2 and all(isinstance(x, _MeshSnapshot) for x in args):
+        return args[0], args[1], face_normal
+    if len(args) == 8:
+        return _MeshSnapshot(*args[:4]), _MeshSnapshot(*args[4:]), face_normal
+    raise TypeError('roundtrip_compare_meshes() expects 8 mesh arrays or 2 _MeshSnapshot values')
+
+
+def roundtrip_compare_meshes(*args, **opts):
     """比较同一网格的两份表示（直接解析数组 vs OBJ 导出回读）。
 
+    兼容调用：`roundtrip_compare_meshes(Va, VTa, Fa, FTa, Vb, VTb, Fb, FTb,
+    face_normal=None)`；也支持把两份数组打包为 `_MeshSnapshot` 传入。
     返回结构化事实：顶点/UV 最大绝对差、面角索引是否逐面一致、有向 UV 面积差、
     存储法线与几何法线一致/相反数（若给 face_normal），不替调用方判“谁对”。
     """
-    Va = np.asarray(Va, float); VTa = np.asarray(VTa, float)
-    Vb = np.asarray(Vb, float); VTb = np.asarray(VTb, float)
+    a, b, face_normal = _parse_mesh_pair(args, opts)
+    Va = np.asarray(a.V, float); VTa = np.asarray(a.VT, float)
+    Vb = np.asarray(b.V, float); VTb = np.asarray(b.VT, float)
+    Fa, FTa, Fb, FTb = a.F, a.FT, b.F, b.FT
     out = dict(n_faces_a=int(len(Fa)), n_faces_b=int(len(Fb)),
                n_verts_a=int(len(Va)), n_verts_b=int(len(Vb)),
                n_vt_a=int(len(VTa)), n_vt_b=int(len(VTb)),
@@ -92,25 +130,16 @@ def roundtrip_compare_meshes(Va, VTa, Fa, FTa, Vb, VTb, Fb, FTb, face_normal=Non
                faces_identical=False, corner_uv_identical=False,
                signed_uv_area_max_abs_diff=None)
     if len(Va) == len(Vb):
-        out["vertex_max_abs_diff"] = float(np.max(np.abs(Va - Vb))) if len(Va) else 0.0
+        out["vertex_max_abs_diff"] = _max_abs_diff(Va, Vb)
     if len(VTa) == len(VTb):
-        out["uv_max_abs_diff"] = float(np.max(np.abs(VTa - VTb))) if len(VTa) else 0.0
+        out["uv_max_abs_diff"] = _max_abs_diff(VTa, VTb)
     if len(Fa) == len(Fb):
-        same_f = True; same_t = True
-        for i in range(len(Fa)):
-            fa = [int(x) for x in Fa[i]]; fb = [int(x) for x in Fb[i]]
-            ta = [int(x) for x in FTa[i]]; tb = [int(x) for x in FTb[i]]
-            if fa != fb:
-                same_f = False
-            if ta != tb:
-                same_t = False
-            if not same_f and not same_t:
-                break
-        out["faces_identical"] = bool(same_f)
-        out["corner_uv_identical"] = bool(same_t)
+        same_f, same_t = _compare_face_lists(Fa, FTa, Fb, FTb)
+        out["faces_identical"] = same_f
+        out["corner_uv_identical"] = same_t
         if len(VTa) == len(VTb):
             aa = _face_uv_area(VTa, Fa, FTa); ab = _face_uv_area(VTb, Fb, FTb)
-            out["signed_uv_area_max_abs_diff"] = float(np.max(np.abs(aa - ab))) if len(aa) else 0.0
+            out["signed_uv_area_max_abs_diff"] = _max_abs_diff(aa, ab)
     if face_normal is not None and len(Fa) == len(Fb):
         ag, dis, deg = normal_agreement(Va, Fa, face_normal)
         out["normal_agree"] = ag; out["normal_disagree"] = dis; out["normal_degenerate"] = deg

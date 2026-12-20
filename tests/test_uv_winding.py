@@ -57,7 +57,22 @@ def test_roundtrip_compare_meshes_and_obj_roundtrip():
     assert cmp["normal_agree"] == 2 and cmp["normal_disagree"] == 0, cmp
     print("OK roundtrip_compare_meshes_and_obj_roundtrip", cmp)
 
-CASES = [test_calibrate_flips_only_opposed_faces_and_preserves_uv_mapping, test_policy_near_zero_signed_chart_is_rounding_stable, test_roundtrip_compare_meshes_and_obj_roundtrip]
+def test_roundtrip_snapshot_input_and_bad_args():
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.4], [0.0, 0.4]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object); FT = F.copy()
+    snap = W._MeshSnapshot(V, VT, F, FT)
+    cmp = W.roundtrip_compare_meshes(snap, snap)
+    assert cmp["faces_identical"] and cmp["corner_uv_identical"] and cmp["vertex_max_abs_diff"] == 0.0, cmp
+    raised = False
+    try:
+        W.roundtrip_compare_meshes(V, VT)
+    except TypeError:
+        raised = True
+    assert raised, 'bad arity must fail'
+
+
+CASES = [test_calibrate_flips_only_opposed_faces_and_preserves_uv_mapping, test_policy_near_zero_signed_chart_is_rounding_stable, test_roundtrip_compare_meshes_and_obj_roundtrip, test_roundtrip_snapshot_input_and_bad_args]
 if __name__ == "__main__":
     for c in CASES:
         c()
