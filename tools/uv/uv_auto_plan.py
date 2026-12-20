@@ -109,62 +109,87 @@ def export(path, points, faces, layout):
     uv_regen.write_obj(path, points, uv, zip(faces + 1, corners.reshape(-1, 3) + 1))
 
 
-def plan_part(role, ids, vertices, mesh, directory, blender, explore):
+def _resolve_options(keys, legacy, opts, defaults):
+    """Resolve optional settings; reject unknown or duplicated keyword options."""
+    extra = set(opts) - set(keys)
+    if extra:
+        raise TypeError(f"unknown option: {sorted(extra)[0]}")
+    if len(legacy) > len(keys):
+        raise TypeError(f"too many positional options (expected at most {len(keys)})")
+    positional = set(keys[:len(legacy)])
+    duplicate = positional & set(opts)
+    if duplicate:
+        raise TypeError(f"multiple values for option: {sorted(duplicate)[0]}")
+    result = dict(defaults)
+    result.update(zip(keys, legacy))
+    result.update(opts)
+    return result
+
+
+def _run_candidate(role, index, params, ctx):
+    """Generate, pack, export and assess one candidate; errors stay in its row."""
+    directory, blender = ctx['directory'], ctx['blender']
+    points, faces, growth = ctx['points'], ctx['faces'], ctx['growth']
+    name = f'{role}_{index:02d}'
+    row = dict(name=name, parameters=params)
+    try:
+        with tempfile.TemporaryDirectory(prefix='panel_plan_') as temporary:
+            work = Path(temporary)
+            aligned, _, row['plan'] = cut.generate(points, faces, blender, directory=work,
+                                                    refine=True, **params)
+            layout = cut.pack(points, faces, aligned, work, blender)
+        path = directory / (name + '.obj')
+        export(path, points, faces, layout)
+        row.update(assess(path, points, faces, growth))
+    except (ValueError, RuntimeError, np.linalg.LinAlgError) as error:
+        row['error'] = str(error)
+    return row
+
+
+def plan_part(role, ids, vertices, mesh, directory, *legacy, **opts):
+    cfg = _resolve_options(('blender', 'explore'), legacy, opts,
+                           {'blender': uv_regen.DEFAULT_BLENDER, 'explore': False})
     used, inverse = np.unique(mesh[ids], return_inverse=True)
     points = vertices[used]
     faces = inverse.reshape(-1, 3)
     growth = cut.hair.field(points, faces, np.arange(len(faces)))
+    ctx = dict(points=points, faces=faces, growth=growth,
+               directory=directory, blender=cfg['blender'])
     rows = []
-    for index, params in enumerate(choices(points, role, explore)):
-        name = f'{role}_{index:02d}'
-        row = dict(name=name, parameters=params)
-        try:
-            with tempfile.TemporaryDirectory(prefix='panel_plan_') as temporary:
-                work = Path(temporary)
-                aligned, _, row['plan'] = cut.generate(points, faces, blender, directory=work,
-                                                        refine=True, **params)
-                layout = cut.pack(points, faces, aligned, work, blender)
-            path = directory / (name + '.obj')
-            export(path, points, faces, layout)
-            row.update(assess(path, points, faces, growth))
-        except (ValueError, RuntimeError, np.linalg.LinAlgError) as error:
-            row['error'] = str(error)
+    for index, params in enumerate(choices(points, role, cfg['explore'])):
+        row = _run_candidate(role, index, params, ctx)
         rows.append(row)
-        print(name, row.get('geometry'), row.get('semantic'), row.get('error', ''), flush=True)
+        print(row['name'], row.get('geometry'), row.get('semantic'), row.get('error', ''), flush=True)
     frontier, winner = select(rows)
     return dict(faces=len(ids), seed_face=int(ids[0]), candidates=rows, frontier=frontier, winner=winner)
 
 
-def assemble(vertices, mesh, parts, result, directory, base, blender):
+def _load_base_layout(base, vertices, mesh):
     points, faces, lookup, uv = cut.metrics.load_obj(base)
     if (not np.allclose(points, vertices, rtol=0, atol=ROUND_TRIP) or not np.array_equal(faces, mesh)
             or lookup.min() < 0 or lookup.max() >= len(uv) or not np.isfinite(uv).all()):
         raise ValueError('base atlas must match the white mesh and have complete UVs')
     layout = uv[lookup]
     baseline = cut.panels.evaluate(base, vertices, mesh)
-    changed = []
-    for role, part in result['parts'].items():
-        if not part['winner']:
-            continue
-        ids = parts[role]
-        path = directory / (part['winner'] + '.obj')
-        saved, polygons, indices, texture = cut.metrics.load_obj(path)
-        if not np.allclose(saved[polygons], vertices[mesh[ids]], rtol=0, atol=ROUND_TRIP):
-            raise ValueError('candidate geometry mismatch')
-        candidate = texture[indices]
-        def area(triangles):
-            return np.abs(np.linalg.det(triangles[:, 1:] - triangles[:, :1])).sum()
-        ratio = area(layout[ids]) / area(candidate)
-        if not np.isfinite(ratio) or ratio <= 0:
-            raise ValueError('invalid chart area')
-        layout[ids] = candidate * np.sqrt(ratio) + [layout.max() + 1, 0]
-        changed.append(role)
-    if not changed:
-        return dict(baseline=baseline, selected='base', reason='no eligible parts')
-    with tempfile.TemporaryDirectory(prefix='plan_pack_') as temporary:
-        packed = cut.pack(vertices, mesh, layout, Path(temporary), blender)
-    path = directory / 'assembled.obj'
-    export(path, vertices, mesh, packed)
+    return layout, baseline
+
+
+def _apply_candidate(layout, role, ids, path, mesh_ctx):
+    vertices, mesh = mesh_ctx
+    saved, polygons, indices, texture = cut.metrics.load_obj(path)
+    if not np.allclose(saved[polygons], vertices[mesh[ids]], rtol=0, atol=ROUND_TRIP):
+        raise ValueError('candidate geometry mismatch')
+    candidate = texture[indices]
+    def area(triangles):
+        return np.abs(np.linalg.det(triangles[:, 1:] - triangles[:, :1])).sum()
+    ratio = area(layout[ids]) / area(candidate)
+    if not np.isfinite(ratio) or ratio <= 0:
+        raise ValueError('invalid chart area')
+    layout[ids] = candidate * np.sqrt(ratio) + [layout.max() + 1, 0]
+    return role
+
+
+def _evaluate_assembled(path, vertices, mesh, baseline, changed):
     report = cut.panels.evaluate(path, vertices, mesh)
     verdict, reasons = uv_verdict.judge(uv_verdict.read_part(str(path), 2048))
     semantic = quality.semantic_audit(*core.load_obj(str(path)), res=2048)
@@ -177,16 +202,27 @@ def assemble(vertices, mesh, parts, result, directory, base, blender):
                 regressions=regressions, selected='assembled' if passed and not regressions else 'base')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('white', type=Path)
-    parser.add_argument('output', type=Path)
-    parser.add_argument('--report', type=Path, required=True)
-    parser.add_argument('--whole', action='store_true', help='generate a full baseline, insert winners and audit the repack')
-    parser.add_argument('--blender', default=uv_regen.DEFAULT_BLENDER)
-    parser.add_argument('--explore', action='store_true', help='use bounding-box-derived root sizes and alternate solver settings')
-    parser.add_argument('--parts', nargs='+', choices=('tail', 'cap', 'fringe'), default=['tail', 'cap', 'fringe'])
-    args = parser.parse_args()
+def assemble(vertices, mesh, parts, result, directory, *legacy, **opts):
+    cfg = _resolve_options(('base', 'blender'), legacy, opts, {'base': None, 'blender': None})
+    if cfg['base'] is None:
+        raise TypeError('base is required')
+    base, blender = cfg['base'], cfg['blender']
+    layout, baseline = _load_base_layout(base, vertices, mesh)
+    changed = []
+    for role, part in result['parts'].items():
+        if not part['winner']:
+            continue
+        path = directory / (part['winner'] + '.obj')
+        changed.append(_apply_candidate(layout, role, parts[role], path, (vertices, mesh)))
+    if not changed:
+        return dict(baseline=baseline, selected='base', reason='no eligible parts')
+    with tempfile.TemporaryDirectory(prefix='plan_pack_') as temporary:
+        packed = cut.pack(vertices, mesh, layout, Path(temporary), blender)
+    path = directory / 'assembled.obj'
+    export(path, vertices, mesh, packed)
+    return _evaluate_assembled(path, vertices, mesh, baseline, changed)
+
+def _prepare_white(parser, args):
     if args.report.suffix.lower() != '.json' or args.report.resolve() == args.output.resolve():
         parser.error('use a separate JSON report file')
     if args.output.exists() or args.report.exists():
@@ -201,28 +237,51 @@ def main():
         parts[role], dropped = manifold_core(faces, parts[role])
         if dropped:
             trimmed[role] = dict(dropped=dropped, faces=len(parts[role]))
-    args.output.mkdir(parents=True, exist_ok=False)
-    result = dict(source=args.white.name, faces=len(faces), objectives=OBJECTIVES, explore=args.explore,
-                  parts={}, trim=trimmed)
+    return vertices, faces, parts, trimmed
+
+
+def _run_parts(args, parts, vertices, faces, result):
     for role in dict.fromkeys(args.parts):
         if role in parts:
-            result['parts'][role] = plan_part(role, parts[role], vertices, faces, args.output, args.blender, args.explore)
+            result['parts'][role] = plan_part(role, parts[role], vertices, faces, args.output,
+                                              args.blender, args.explore)
         else:
             result['parts'][role] = dict(winner=None, reason='not detected')
         write_json(args.report, result, indent=2)
-    winners = {role: part['winner'] for role, part in result['parts'].items()}
-    if args.whole:
-        layout, _, _ = cut.panels.unwrap(vertices, faces, args.blender, 16, 2., sleeves=True)
-        base = args.output / 'base.obj'
-        export(base, vertices, faces, layout)
-        result['whole'] = assemble(vertices, faces, parts, result, args.output, base, args.blender)
-        write_json(args.report, result, indent=2)
-        if result['whole']['selected'] != 'assembled':
-            print('kept baseline; assembled candidate not accepted')
-            return 1
+    return {role: part['winner'] for role, part in result['parts'].items()}
+
+
+def _run_whole(args, vertices, faces, parts, result):
+    layout, _, _ = cut.panels.unwrap(vertices, faces, args.blender, 16, 2., sleeves=True)
+    base = args.output / 'base.obj'
+    export(base, vertices, faces, layout)
+    result['whole'] = assemble(vertices, faces, parts, result, args.output, base, args.blender)
+    write_json(args.report, result, indent=2)
+    if result['whole']['selected'] != 'assembled':
+        print('kept baseline; assembled candidate not accepted')
+        return False
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('white', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--whole', action='store_true', help='generate a full baseline, insert winners and audit the repack')
+    parser.add_argument('--blender', default=uv_regen.DEFAULT_BLENDER)
+    parser.add_argument('--explore', action='store_true', help='use bounding-box-derived root sizes and alternate solver settings')
+    parser.add_argument('--parts', nargs='+', choices=('tail', 'cap', 'fringe'), default=['tail', 'cap', 'fringe'])
+    args = parser.parse_args()
+    vertices, faces, parts, trimmed = _prepare_white(parser, args)
+    args.output.mkdir(parents=True, exist_ok=False)
+    result = dict(source=args.white.name, faces=len(faces), objectives=OBJECTIVES, explore=args.explore,
+                  parts={}, trim=trimmed)
+    winners = _run_parts(args, parts, vertices, faces, result)
+    if args.whole and not _run_whole(args, vertices, faces, parts, result):
+        return 1
     print(json.dumps(winners))
     return 0 if all(winners.values()) else 1
-
 
 if __name__ == '__main__':
     raise SystemExit(main())
