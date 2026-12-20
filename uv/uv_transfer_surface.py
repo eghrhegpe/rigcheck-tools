@@ -151,7 +151,8 @@ def _high_chart_root(F, UV, atol=1e-6):
     return labels.astype(int)
 
 
-def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
+def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
+                     normal_filter=True):
     """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
 
     参数
@@ -161,6 +162,9 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
     Vl, Fl : 低模顶点 / 三角面
     max_dist : uncovered 距离阈值；缺省取 bbox_diag 的 0.5%
     bbox_diag : 高模包围盒对角（缺省自算）
+    normal_filter : True（默认）时在最近若干候选高模面里优先选与低模面几何法线
+        同向（dot > 0）的面，避免薄片/双层衣物上选中背面种子导致 UV 镜像翻转；
+        无同向候选时退回最近距离。
 
     返回
     ----
@@ -191,7 +195,14 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
     # 最近邻会在缝顶点的重复副本间随机跳三角，面级对应可避免该问题。
     cents = Vh[Fh].mean(axis=1)
     kd_all = cKDTree(cents)
-    K = 12
+    K = 24 if normal_filter else 12
+    if normal_filter:
+        def _tri_normals(V, F):
+            n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+            ln = np.linalg.norm(n, axis=1, keepdims=True)
+            return np.where(ln > 1e-18, n / np.maximum(ln, 1e-18), 0.0)
+        n_h = _tri_normals(Vh, Fh)
+        n_l = _tri_normals(Vl, Fl)
 
     _, dist0, tri0 = q.on_surface(Vl)
 
@@ -210,6 +221,8 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
         if np.isscalar(cand):
             cand = [cand]
         best_t, best_d = int(tri0_cent[fi]), np.inf
+        best_same_t, best_same_d = None, np.inf
+        l_norm = n_l[fi] if normal_filter else None
         for ci in cand:
             t = int(ci)
             res = _closest_point_tri(cent, Vh[Fh[t, 0]], Vh[Fh[t, 1]], Vh[Fh[t, 2]])
@@ -218,6 +231,11 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
             _, d, _ = res
             if d < best_d:
                 best_t, best_d = t, d
+            if normal_filter and float(np.dot(l_norm, n_h[t])) > 0.0:
+                if d < best_same_d:
+                    best_same_t, best_same_d = t, d
+        if normal_filter and best_same_t is not None:
+            best_t, best_d = best_same_t, best_same_d
         seed = int(chart_root[best_t])
         face_chart[fi] = seed
         if best_d > max_dist:
@@ -245,7 +263,8 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None):
                 face_chart=face_chart, cross_chart_faces=cross,
                 chart_root=chart_root, dist=dist0, tri_id=tri0)
 
-def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True):
+def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
+                    cluster_tol=None):
     """共享角点 UV 咬合：同一低模顶点 + 同一高模种子 chart 的角点合并为一个 UV。
 
     R2 面级对应逐面独立投影后，相邻低模面即使落在同一高模 chart 内，共享顶点
@@ -253,20 +272,24 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True):
     本函数以 (低模顶点, 种子 chart) 为组，对组内有效角点做面积加权平均并回写，
     使同 chart 内共享角点连续；不同种子 chart 之间保持分离（保住源缝）。
 
-    返回 dict(uv (nf,3,2), groups, changed_corners, max_uv_shift)。
+    cluster_tol（默认 None = 组内全合并，保持历史行为）：
+      非 None 时做 UV 距离贪心聚类——每个角点只并入「锚点距离 ≤ cluster_tol」的
+      最近簇，避免同一顶点因错配/跨缝出现相距半张图集的 UV 被强行平均。锚点为簇内
+      首个角点，簇内其余点到锚点均 ≤ cluster_tol，限制咬合位移与局部折叠。
+
+    返回 dict(uv (nf,3,2), groups, clusters, changed_corners, max_uv_shift)。
     """
     out = np.array(UVc, float, copy=True)
     n_f = len(Fl)
     if n_f == 0:
-        return dict(uv=out, groups=0, changed_corners=0, max_uv_shift=0.0)
+        return dict(uv=out, groups=0, clusters=0, changed_corners=0, max_uv_shift=0.0)
 
     tri = Vl[np.asarray(Fl, int)]
     areas = 0.5 * np.linalg.norm(
         np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
     areas = np.maximum(areas, 1e-18)
 
-    sums, wsums = {}, {}
-    keys = {}
+    buckets = {}
     for fi in range(n_f):
         ch = int(face_chart[fi])
         if ch < 0:
@@ -279,19 +302,40 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True):
             if not np.all(np.isfinite(uv)):
                 continue
             key = (int(Fl[fi, ki]), ch)
-            keys[(fi, ki)] = key
-            sums[key] = sums.get(key, np.zeros(2)) + uv * w
-            wsums[key] = wsums.get(key, 0.0) + w
+            buckets.setdefault(key, []).append((fi, ki, uv.astype(float), w))
+
+    clusters_out = []
+    for entries in buckets.values():
+        if cluster_tol is None:
+            clusters_out.append(entries)
+            continue
+        local = []  # (anchor, [entries])
+        for e in entries:
+            uv = e[2]
+            best = None
+            best_d = float(cluster_tol) + 1e-15
+            for ci, (anchor, members) in enumerate(local):
+                d = float(np.linalg.norm(uv - anchor))
+                if d <= best_d:
+                    best_d = d
+                    best = ci
+            if best is None:
+                local.append((uv, [e]))
+            else:
+                local[best][1].append(e)
+        clusters_out.extend(members for _, members in local)
 
     changed = 0
     max_shift = 0.0
-    for (fi, ki), key in keys.items():
-        merged = sums[key] / wsums[key]
-        d = float(np.linalg.norm(merged - UVc[fi, ki]))
-        if d > 1e-12:
-            changed += 1
-            max_shift = max(max_shift, d)
-        out[fi, ki] = merged
-    return dict(uv=out, groups=len(sums), changed_corners=changed,
-                max_uv_shift=max_shift)
+    for members in clusters_out:
+        wsum = sum(e[3] for e in members)
+        merged = sum(e[2] * e[3] for e in members) / wsum
+        for fi, ki, uv, _ in members:
+            d = float(np.linalg.norm(merged - uv))
+            if d > 1e-12:
+                changed += 1
+                max_shift = max(max_shift, d)
+            out[fi, ki] = merged
+    return dict(uv=out, groups=len(buckets), clusters=len(clusters_out),
+                changed_corners=changed, max_uv_shift=max_shift)
 
