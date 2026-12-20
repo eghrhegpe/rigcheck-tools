@@ -2,6 +2,7 @@ import {imageSize} from './inspectMaterial.mjs';
 import {joinCategory,joinTrial,compareJoinCandidates,rigidRotationDeg,JOIN_STRATEGIES,adaptiveJoin,joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
+import {applyJoinModel} from './joinExport.mjs';
 import {viewer} from './view.mjs';
 
 const $ = id => document.getElementById(id);
@@ -340,6 +341,8 @@ function seamTools(session, selectIsland, paint, project) {
   const toggle=node('button',['UV boundaries','UV 接缝'][lang]);
   const summary=node('p'), reading=node('p'), bar=node('div',undefined,'uvControls');
   const neighbors=node('select'), mate=node('button',['Other side','跳到另一侧'][lang]);
+  const undo=node('button',['Undo applied join','撤销已应用合岛'][lang]);
+  undo.hidden=!(session.undo?.length && view);
   const focus=node('button',['Focus edge','聚焦缝边'][lang]);
   const legend=node('p',['Amber · seam / cyan · open / purple · uncertain. Pick an edge in either view.',
     '橙色接缝 · 青色开放边 · 紫色待确认。点击 UV 或 3D 边线定位。'][lang]);
@@ -348,7 +351,7 @@ function seamTools(session, selectIsland, paint, project) {
   const id=chart=>model.uvScales.islandStats.get(chart).id;
   const uv=(s,k,fn)=>fn(s.face.uv[k*2],s.face.uv[k*2+1]);
   neighbors.setAttribute('aria-label',['Adjacent island','相邻岛'][lang]);
-  bar.append(neighbors,focus,mate);
+  bar.append(neighbors,focus,mate,undo);
   box.append(toggle,summary,bar,reading,legend);
   const candidate=node('div',undefined,'joinPreview');
   const chainSelect=node('select'), stats=node('p'), quality=node('p');
@@ -368,9 +371,14 @@ function seamTools(session, selectIsland, paint, project) {
     canvas.setAttribute('aria-label',captions.firstChild.textContent+' / '+name);
   }
   const trialText=node('p',undefined,'joinRisk');
-  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Trial also checks post-snap same-bank overlap, every other island, distortion and texture rotation; nothing is written back without acceptance.',
-    '红色为两岛间交区，按三角面交叠面积累加。试算另查吸附后同岛重叠、其余所有岛冲突、畸变与纹理旋转；未通过则不改动 UV。'][lang]);
-  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,trialText,experiment,comparison,captions,canvas,hint);
+  const apply=node('button',['Apply join to model','应用合岛到模型'][lang]);
+  apply.hidden=true;
+  const editNote=node('p',undefined,'joinRisk');
+  editNote.setAttribute('aria-live','polite');
+  editNote.textContent=session.editMessage??'';
+  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Trial also checks post-snap same-bank overlap, every other island, distortion and texture rotation. Showing an accepted trial stays read-only until you apply it to the OBJ model; undo restores the previous model snapshot.',
+    '红色为两岛间交区，按三角面交叠面积累加。试算另查吸附后同岛重叠、其余所有岛冲突、畸变与纹理旋转。试算通过只读展示，点击应用才写回 OBJ 模型；撤销可恢复上一个模型快照。'][lang]);
+  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,trialText,apply,editNote,experiment,comparison,captions,canvas,hint);
   candidate.hidden=true;
   const rank=node('button',['Rank joins','候选排序'][lang]);
   const results=node('div',undefined,'joinResults');
@@ -391,6 +399,24 @@ function seamTools(session, selectIsland, paint, project) {
   bar.append(strategy,rank,batch,stop);
   box.append(candidate,results);
   const obj=model.uvs!==undefined;
+  function reloadModel(next,message) {
+    session.editMessage=message;
+    session.model=next;
+    session.edgeIndex=null;
+    session.edgeXYZ=null;
+    session.freeFace=null;
+    session.activeCharts=[];
+    view.load(next,bent);
+    view.showMarks(true);
+    $('name').textContent=session.name+(session.undo?.length?[' · edited',' · 已合岛'][lang]:'');
+    changeShade();
+    draw();
+  }
+  undo.onclick=()=>{
+    const prev=session.undo?.pop();
+    if (!prev || !view) return;
+    reloadModel(prev.model,['Undid last join · islands ','已撤销上次合岛 · 岛数 '][lang]+prev.model.uvScales.islandStats.size);
+  };
   const pct=n=>Number((n*100).toPrecision(3))+'%';
   const issueCount=r=>r.flips+r.collapsed+r.degenerate;
   let run=0;
@@ -556,7 +582,11 @@ function seamTools(session, selectIsland, paint, project) {
       for (const face of model.uvScales.faceById) if (face && !skip.has(face))
         (near.has(model.uvScales.islandOf.get(face)) ? trialAdjacent : trialOthers).push({uv:face.uv});
     }
+    let pending=null;
     function showTrial(result,prefix='') {
+      pending=result?.accepted && obj ? result : null;
+      apply.hidden=!pending;
+      apply.disabled=!pending;
       if (!result) {trialText.textContent=prefix+['Trial unchecked','试算未计算'][lang];return;}
       const m=result.metrics;
       const base=result.accepted ? ['Trial accepted','试算通过'][lang] :
@@ -571,6 +601,16 @@ function seamTools(session, selectIsland, paint, project) {
         (m.neighborArea>0?' · 相邻岛边界 '+m.neighborArea.toPrecision(3):'')+
         ' · 旋转 '+m.rotationDeg.toFixed(1)+'°'+' · 最差面面积比 '+m.maxFaceRatio.toFixed(2)][lang] : '');
     }
+    apply.onclick=()=>{
+      if (!pending || session.model!==model || !view) return;
+      const updates=pending.updates??[];
+      if (!updates.length) {editNote.textContent=['Trial has no UV updates','试算没有可应用的 UV 修改'][lang];return;}
+      let next;
+      try { next=applyJoinModel(model,updates).model; }
+      catch (e) {editNote.textContent=['Apply failed: ','应用失败：'][lang]+e.message;return;}
+      (session.undo??=[]).push({model,name:session.name});
+      reloadModel(next,['Applied join · islands ','已应用合岛 · 岛数 '][lang]+next.uvScales.islandStats.size);
+    };
     showTrial(fit ? joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent}) : null);
     riskText.textContent=risk ? [
       'Potential reduction '+length(chain.length)+' · UV overlap '+risk.area.toPrecision(3)+

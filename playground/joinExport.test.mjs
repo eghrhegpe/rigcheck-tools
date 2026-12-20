@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {inspectObjText} from './inspectObj.mjs';
 import {uvBoundaries, runJoinLoop} from './inspectMesh.mjs';
-import {exportObjText} from './joinExport.mjs';
+import {exportObjText, applyJoinModel} from './joinExport.mjs';
 
 const fixture = () => fs.readFileSync(new URL('../fixtures/uv/weld_reference/ref.obj', import.meta.url), 'utf8');
 
@@ -77,4 +77,24 @@ test('join export preserves corner topology and rejects models without UV layers
   assert.equal(round.vertices, 4);
   assert.deepEqual(Array.from(round.parts[0].position), Array.from(model.parts[0].position));
   assert.throws(() => exportObjText({parts: [{position: new Float32Array(9)}]}), /no-uv/);
+});
+
+
+test('applyJoinModel rebuilds a model with accepted updates and leaves the input intact', () => {
+  const model = inspectObjText(fixture());
+  const loop = solve(model, {strategy: 'lowRisk', mode: 'auto', maxRotateDeg: 180});
+  const updates = [...loop.uv].map(([face, uv]) => ({face, uv}));
+  const result = applyJoinModel(model, updates);
+  assert.equal(model.uvScales.islandStats.size, 22);
+  assert.equal(result.model.uvScales.islandStats.size, 11);
+  assert.equal(result.model.uv.overlap?.areaFrac ?? 0, 0);
+  assert.equal(result.model.uv.quality?.flipped ?? 0, 0);
+  assert.equal(result.exported.faces, 2233);
+  // The exact update list a single accepted trial hands the UI also applies.
+  const single = applyJoinModel(model, loop.accepted[0].trial.updates).model;
+  assert.equal(single.uvScales.islandStats.size, 21);
+  assert.equal(single.uv.quality?.flipped ?? 0, 0);
+  // Stale or unknown face references are rejected instead of silently skipped.
+  assert.throws(() => applyJoinModel(model, [{face: {id: 999999, verts: [0, 0, 0]}, uv: [0,0,0,0,0,0]}]), /stale-face|format/);
+  assert.throws(() => applyJoinModel(model, [{face: null, uv: [0,0,0,0,0,0]}]), /stale-face/);
 });

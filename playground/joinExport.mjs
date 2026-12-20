@@ -1,6 +1,7 @@
 // Serialize an OBJ triangle model with accepted join UV edits applied.
 // Every corner gets its own vt entry so seams can be welded without disturbing
 // unrelated faces that used to share a vt index.
+import {inspectObjText} from './inspectObj.mjs';
 const num = value => {
   const rounded = Number(value.toPrecision(9));
   return Object.is(rounded, -0) || rounded === 0 ? '0' : String(rounded);
@@ -41,4 +42,18 @@ export function exportObjText(model, edits = null) {
     count++;
   }
   return {text: [...lines, ...faceLines].join('\n') + '\n', faces: count, vt};
+}
+
+// Rebuild an inspected OBJ model with accepted trial updates applied. The input
+// model is left untouched; the caller can keep it as an undo snapshot.
+export function applyJoinModel(model, updates) {
+  const edits = new Map();
+  for (const update of updates) {
+    const source = update?.face?._src ?? update?.face;
+    const target = model.uvScales?.faceById?.[source?.id];
+    if (!target || target !== source || !update?.uv) throw Error('stale-face');
+    edits.set(target, update.uv);
+  }
+  const exported = exportObjText(model, edits);
+  return {model: inspectObjText(exported.text), exported};
 }
