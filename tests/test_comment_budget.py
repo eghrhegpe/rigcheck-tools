@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from infrastructure.lint import comment_audit as ca  # noqa: E402
+from registry import find_script  # noqa: E402
 
 FAIL, N = [], [0]
 
@@ -99,7 +100,7 @@ import re
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
-vs_src = (HERE / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
+vs_src = find_script(HERE, "viewer_serve.py").read_text(encoding="utf-8")
 vs_tree = ast.parse(vs_src)
 docs = [ast.get_docstring(n, clean=False) for n in ast.walk(vs_tree)
         if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]

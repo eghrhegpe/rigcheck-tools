@@ -202,7 +202,8 @@ def main():
                    {k: np.asarray(Image.open(d9 / f"i_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
     c4n = [c for c in rep9["checks"] if c["id"] == "C4"][0]
     ok("贴身断开件 C4 不判红", c4n["level"] == "pass", c4n["msg"])
-    ok("贴身断开件 rc=0", run(d9) == 0, f"rc={run(d9)}")
+    rc9 = run(d9)
+    ok("贴身断开件 rc=0", rc9 == 0, f"rc={rc9}")
 
     # ⑩ 视图歧义：`*_diff_front` 与 `*_pose_front` 都会冒充 front → 不猜，rc=2 并提示 --map
     d10 = d / "amb"; d10.mkdir()
@@ -250,7 +251,8 @@ def main():
     paths13, amb13, notes13 = V.resolve_views(d13)
     ok("side+right 取 right", paths13.get("right", Path("/x")).name == "o_right.png", str(notes13))
     ok("side+right 不判歧义", "right" not in amb13, str(amb13))
-    ok("side+right rc=0", run(d13) == 0, f"rc={run(d13)}")
+    rc13 = run(d13)
+    ok("side+right rc=0", rc13 == 0, f"rc={rc13}")
 
     # ⑭ --map 裸文件名 + --map-dir（照文档抄也得能跑）
     buf2 = io.StringIO()
@@ -277,11 +279,11 @@ def main():
 
 
     # ⑰ 幂等与三态：digest 只跟 checks 走；incomplete 可区分；C4 结构 warn 受 strict
-    rc18, rep18 = V.run_dir(d1)
-    rc19, rep19 = V.run_dir(d1)
-    ok("两次跑 digest 相同", rep18["digest"] == rep19["digest"], rep18["digest"])
-    ok("status=complete（无 untested）", rep18["status"] == "complete", rep18["status"])
-    ok("C6 escalate=False", [c for c in rep18["checks"] if c["id"] == "C6"][0]["escalate_under_strict"] is False)
+    # 与上面目录入口的真实运行比，再跑一次才验证重复性。
+    _, repeat = V.run_dir(d1)
+    ok("两次跑 digest 相同", rep15["digest"] == repeat["digest"], rep15["digest"])
+    ok("status=complete（无 untested）", rep15["status"] == "complete", rep15["status"])
+    ok("C6 escalate=False", [c for c in rep15["checks"] if c["id"] == "C6"][0]["escalate_under_strict"] is False)
     rc20, rep20 = V.run_dir(d2)          # 两视图（front/back 之外缺 back? 见 d2：front/back/right）
     ok("status 字段存在", "status" in rep20 and rep20["status"] in ("complete", "incomplete"))
 

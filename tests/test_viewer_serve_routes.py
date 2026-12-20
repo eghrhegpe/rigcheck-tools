@@ -20,6 +20,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+from registry import find_script  # noqa: E402
 ROUTES = ("/api/status", "/api/jobs?limit=1", "/api/critique", "/api/datasources",
           "/api/g1-evidence")
 
@@ -39,11 +41,14 @@ class TestServeRoutes(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        script = find_script(HERE, "viewer_serve.py")
+        if not script.is_file():
+            raise FileNotFoundError(f"viewer serve entry unavailable: {script}")
         cls.port = _free_port()
         env = dict(os.environ, PYTHONPATH=str(HERE))
         import tempfile
         cls.log = tempfile.NamedTemporaryFile(prefix="serve_route_", suffix=".log", delete=False)
-        cls.proc = subprocess.Popen([sys.executable, str(HERE / "viewer" / "viewer_serve.py"),
+        cls.proc = subprocess.Popen([sys.executable, str(script),
                                      "--port", str(cls.port)],
                                     cwd=str(HERE), env=env,
                                     stdout=cls.log, stderr=subprocess.STDOUT)

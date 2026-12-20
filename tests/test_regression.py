@@ -2086,7 +2086,16 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         for f in ("tools/viewer/hilite_render.py", "pose_render.py", "view_compare.py"):
             self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
-        self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
+        from core import mesh_topo, topo
+        from mesh import mesh_topo as legacy_mesh_topo
+
+        self.assertIs(legacy_mesh_topo.lazy_union_find, mesh_topo.lazy_union_find)
+        with mock.patch.object(topo, "lazy_union_find", wraps=topo.lazy_union_find) as factory:
+            find, union, count = legacy_mesh_topo.lazy_union_find()
+        factory.assert_called_once_with()
+        self.assertTrue(union("left", "right"))
+        self.assertEqual(find("left"), find("right"))
+        self.assertEqual(count(), 1)
         self.assertIn("def front_frame(arm", read_src("core/facing.py"))
 
     def test_ik_fk_switch_via_fk_mode(self):

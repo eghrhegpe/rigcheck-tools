@@ -42,10 +42,10 @@ def skip_or_fail(msg):
     return 0
 
 
-def main():
-    # ⓪ 布局判定与缓存根：不依赖本机料，先跑
+def check_cache_layouts():
+    # 布局判定与缓存根不依赖外部资产。
     from infrastructure.ci import precommit_paths as pp
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as separate:
         fake = Path(td) / "_rigcheck"
         fake.mkdir()
         pp._note_once(str(fake), "探针提示")
@@ -53,8 +53,17 @@ def main():
         ok("工具仓 cwd 下不建嵌套 _rigcheck/", not nested.exists(), str(nested))
         ok("缓存落在 <repo>/.gate_cache", (fake / ".gate_cache").is_dir())
 
-        # 主仓布局仍要落在 <repo>/_rigcheck/.gate_cache
-        main_repo = Path(td) / "main"
+        # 独立工具仓与主仓同级是受支持的旧布局，不能误当成回退路径。
+        sibling = Path(td) / "main"
+        sibling.mkdir()
+        pp._note_once(str(sibling), "同级工具仓探针")
+        log = fake / ".gate_cache" / "precommit_path_gate.log"
+        ok("同级工具仓共用缓存",
+           not (sibling / "_rigcheck").exists()
+           and "同级工具仓探针" in log.read_text(encoding="utf-8"))
+
+        # 没有兼容工具仓时，才回退到 <repo>/_rigcheck/.gate_cache。
+        main_repo = Path(separate) / "main"
         main_repo.mkdir()
         pp._note_once(str(main_repo), "探针提示 2")
         ok("主仓布局仍在 <repo>/_rigcheck/.gate_cache",
@@ -75,6 +84,9 @@ def main():
         cfg.write_text("{}", encoding="utf-8")
         from tripo import tripo_pipeline as tp
         ok("worktree 改名后配置仍从工具仓根读", tp._config_path(wt) == cfg)
+
+def main():
+    check_cache_layouts()
 
     # ① test_anim_side 的报告根：工具仓 cwd 下必须仍然指向 <工具仓>/reports
     import test_anim_side as tas
