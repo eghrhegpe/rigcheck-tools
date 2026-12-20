@@ -208,6 +208,74 @@ def test_roots_env_flows_into_legacy_asset_dist_helpers():
             assert paths_hash.dist_path("x.blend") == dist / "x.blend"
 
 
+def test_roots_is_pure_snapshot_not_env_proxy():
+    """直接构造 Roots 不读环境变量；get_roots 把 env 解析进字段后也不再随 env 变。"""
+    import paths_hash
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        main, tool, reports = base / "main", base / "tool", base / "tool" / "reports"
+        main.mkdir()
+        tool.mkdir()
+        reports.mkdir()
+        assets = main / "rigcheck-assets"
+        dist = main / "rigcheck-dist"
+        assets.mkdir()
+        dist.mkdir()
+        other = base / "other"
+        other.mkdir()
+        dirty = {
+            "RIGCHECK_BINDING": str(other), "RIGCHECK_DIST": str(other),
+            "RIGCHECK_ASSETS": str(other), "RIGCHECK_ASSET_ROOT": str(other),
+            "RIGCHECK_TOOL_ROOT": str(other), "RIGCHECK_MAIN_ROOT": str(other),
+            "RIGCHECK_REPORTS_ROOT": str(other),
+        }
+        with mock.patch.dict(os.environ, dirty, clear=False):
+            r = paths_hash.Roots(tool, main, reports)
+            assert (r.tool_root, r.main_root, r.reports_root) == (tool, main, reports), r
+            assert (r.dist_root, r.assets_root) == (dist, assets), (r.dist_root, r.assets_root)
+            g = paths_hash.get_roots(tool_root=tool, main_root=main, reports_root=reports,
+                                     dist_root=dist, assets_root=assets)
+            assert (g.dist_root, g.assets_root) == (dist, assets), (g.dist_root, g.assets_root)
+            os.environ["RIGCHECK_ASSETS"] = str(base / "later")
+            os.environ["RIGCHECK_DIST"] = str(base / "later")
+            assert (g.dist_root, g.assets_root) == (dist, assets), "快照不应随 env 变化"
+
+
+def test_roots_env_dist_assets_captured_and_asset_alias_unified():
+    """env 成品/资源根在 get_roots 时固化；RIGCHECK_ASSET_ROOT 与 RIGCHECK_ASSETS 同一别名。"""
+    import paths_hash
+    import rigcheck_util
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        main = base / "main"
+        main.mkdir()
+        dist = base / "custom-dist"
+        legacy = base / "legacy-assets"
+        new = base / "new-assets"
+        for d in (dist, legacy, new):
+            d.mkdir()
+        clean = {
+            "RIGCHECK_BINDING": "", "RIGCHECK_DIST": "", "RIGCHECK_ASSETS": "",
+            "RIGCHECK_ASSET_ROOT": "", "RIGCHECK_TOOL_ROOT": "",
+            "RIGCHECK_MAIN_ROOT": "", "RIGCHECK_REPORTS_ROOT": "",
+        }
+        with mock.patch.dict(os.environ, {**clean, "RIGCHECK_DIST": str(dist),
+                                         "RIGCHECK_ASSET_ROOT": str(legacy)}, clear=False):
+            r = paths_hash.get_roots(main_root=main)
+            assert r.dist_root == dist, r.dist_root
+            assert r.assets_root == legacy, r.assets_root
+            assert rigcheck_util.default_asset_root(main) == legacy
+            got = legacy / "角色" / "服" / "a.fbx"
+            got.parent.mkdir(parents=True)
+            got.write_text("x", encoding="utf-8")
+            assert paths_hash.asset_path("角色/服/a.fbx", root=main) == got
+        with mock.patch.dict(os.environ, {**clean, "RIGCHECK_ASSETS": str(new),
+                                         "RIGCHECK_ASSET_ROOT": str(legacy)}, clear=False):
+            r2 = paths_hash.get_roots(main_root=main)
+            assert r2.assets_root == new, "RIGCHECK_ASSETS 应优先于旧别名"
+            assert rigcheck_util.default_asset_root(main) == new
+
+
 if __name__ == "__main__":
     bad = 0
     tests = (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back,
@@ -215,7 +283,9 @@ if __name__ == "__main__":
              test_repo_rel_and_resolve_use_logical_prefix_in_worktree_layouts,
              test_roots_env_overrides_and_fail_fast,
              test_roots_explicit_args_outrank_env_and_methods_are_self_contained,
-             test_roots_env_flows_into_legacy_asset_dist_helpers)
+             test_roots_env_flows_into_legacy_asset_dist_helpers,
+             test_roots_is_pure_snapshot_not_env_proxy,
+             test_roots_env_dist_assets_captured_and_asset_alias_unified)
     for fn in tests:
         try:
             fn()

@@ -9,9 +9,13 @@
 （或继续走 rigcheck_util 的 re-export），禁止各自 `Path(__file__).parent.parent` 再算一遍——
 2026-12-04 六仓分治的 146 份 UV 读数归零就是「同一个根被算了两次」。
 
-根解析优先级：显式参数 > 环境变量（`RIGCHECK_TOOL_ROOT` / `RIGCHECK_MAIN_ROOT` /
-`RIGCHECK_REPORTS_ROOT`）> marker/布局探测。需要同时拿多个根时用 `get_roots()` 返回的
-`Roots`，不要在业务模块里重新拼 `_rigcheck` / `main`。
+根解析模型：
+  · `Roots` 是**不可变快照**：tool/main/reports/dist/assets 五个根在构造时一次定死，
+    之后方法（`rel`/`resolve`）只读对象字段，不再回头查环境变量或进程 CWD。
+  · `get_roots()` 负责把「显式参数 > 环境变量 > marker/布局探测」解析进 `Roots`。
+    直接构造 `Roots(tool, main, reports)` 时 dist/assets 只走纯布局探测，便于测试注入。
+  · 兼容函数 `reports_root` / `repo_rel` / `resolve` / `dist_path` / `asset_path` 等
+    保留旧签名，内部统一委托给 `get_roots()`。
 """
 from __future__ import annotations
 
@@ -28,47 +32,27 @@ LOGICAL_TOOL_PREFIX = "_rigcheck"
 ENV_TOOL_ROOT = "RIGCHECK_TOOL_ROOT"
 ENV_MAIN_ROOT = "RIGCHECK_MAIN_ROOT"
 ENV_REPORTS_ROOT = "RIGCHECK_REPORTS_ROOT"
+ENV_DIST = "RIGCHECK_DIST"
+ENV_BINDING = "RIGCHECK_BINDING"
+ENV_ASSETS = "RIGCHECK_ASSETS"
+ENV_ASSET_ROOT_LEGACY = "RIGCHECK_ASSET_ROOT"
+
+
+def _abs_path(raw: str) -> Path:
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    return Path(os.path.abspath(str(p)))
 
 
 def _env_root(name: str, *, must_exist: bool = True):
     raw = os.environ.get(name, "").strip()
     if not raw:
         return None
-    p = Path(raw).expanduser()
-    if not p.is_absolute():
-        p = Path.cwd() / p
-    p = Path(os.path.abspath(str(p)))
+    p = _abs_path(raw)
     if must_exist and not p.is_dir():
         raise FileNotFoundError(f"{name}={raw!r} 不是目录：{p}")
     return p
-
-
-def main_repo_root(tool_root=None) -> Path:
-    """从工具仓根解析主仓根：标准布局取父目录，`<wt>/rigcheck` 取同级 `<wt>/main`。
-
-    无参调用时优先遵循 `RIGCHECK_MAIN_ROOT` / `RIGCHECK_TOOL_ROOT`（显式环境覆盖）。
-    """
-    if tool_root is None:
-        env_main = _env_root(ENV_MAIN_ROOT)
-        if env_main is not None:
-            return env_main
-        env_tool = _env_root(ENV_TOOL_ROOT)
-        t = env_tool if env_tool is not None else TOOL_REPO_ROOT
-    else:
-        t = Path(tool_root)
-    parent = t.parent
-    if t.name == "_rigcheck":
-        return parent
-    sibling = parent / "main"
-    if sibling.is_dir() and ((sibling / "docs").is_dir()
-                             or (sibling / "AGENTS.md").is_file()
-                             or (sibling / ".git").exists()):
-        return sibling
-    return parent
-
-
-# 主仓根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
-REPO_ROOT = main_repo_root()
 
 
 def is_tool_repo_root(path) -> bool:
@@ -90,23 +74,9 @@ def _existing_tool_repo(path: Path) -> bool:
     return path.is_dir() and is_tool_repo_root(path)
 
 
-def tool_repo_root(root=None) -> Path:
-    """从主仓根 / 资产根 / worktree 根解析真正的工具仓根（单一入口）。
-
-    兼容四种真实布局：
-      · 标准嵌套：`<hub>/_rigcheck`
-      · 同级 worktree：`<wt>/main` + `<wt>/rigcheck`
-      · 直接检出改名工具仓：root 本身即带 marker 的工具仓
-      · 旧测试夹具：只建了 `<tmp>/_rigcheck/reports`（按目录名兼容）
-
-    显式 root 解析不到时保留旧返回 `<root>/_rigcheck`，调用方仍能用它报缺件路径；
-    若当前模块所在工具仓正好在 root 下（例如 root 是独立 worktree 的父目录），优先返真实仓根。
-    带 marker 的真实仓优先于仅同名 `_rigcheck` 的空壳/测试夹具，避免被误创建的同名目录劫持。
-    """
+def _detect_tool_root(root=None) -> Path:
+    """纯布局探测工具仓根（不读环境变量）。"""
     if root is None:
-        env_tool = _env_root(ENV_TOOL_ROOT)
-        if env_tool is not None:
-            return env_tool
         hub = Path(REPO_ROOT)
         for cand in (hub / "_rigcheck", hub / "rigcheck"):
             if _marked_tool_repo(cand):
@@ -142,41 +112,130 @@ def tool_repo_root(root=None) -> Path:
     return p / "_rigcheck"
 
 
+def tool_repo_root(root=None) -> Path:
+    """从主仓根 / 资产根 / worktree 根解析真正的工具仓根（单一入口）。
+
+    兼容四种真实布局：
+      · 标准嵌套：`<hub>/_rigcheck`
+      · 同级 worktree：`<wt>/main` + `<wt>/rigcheck`
+      · 直接检出改名工具仓：root 本身即带 marker 的工具仓
+      · 旧测试夹具：只建了 `<tmp>/_rigcheck/reports`（按目录名兼容）
+
+    显式 root 解析不到时保留旧返回 `<root>/_rigcheck`，调用方仍能用它报缺件路径；
+    若当前模块所在工具仓正好在 root 下（例如 root 是独立 worktree 的父目录），优先返真实仓根。
+    带 marker 的真实仓优先于仅同名 `_rigcheck` 的空壳/测试夹具，避免被误创建的同名目录劫持。
+    """
+    if root is None:
+        env_tool = _env_root(ENV_TOOL_ROOT)
+        if env_tool is not None:
+            return env_tool
+        return _detect_tool_root(None)
+    return _detect_tool_root(root)
+
+
+def _detect_main_root(tool_root: Path) -> Path:
+    """纯布局探测主仓根：标准布局取父目录，`<wt>/rigcheck` 取同级 `<wt>/main`。"""
+    parent = tool_root.parent
+    if tool_root.name == "_rigcheck":
+        return parent
+    sibling = parent / "main"
+    if sibling.is_dir() and ((sibling / "docs").is_dir()
+                             or (sibling / "AGENTS.md").is_file()
+                             or (sibling / ".git").exists()):
+        return sibling
+    return parent
+
+
+def main_repo_root(tool_root=None) -> Path:
+    """从工具仓根解析主仓根；无参调用时优先遵循 `RIGCHECK_MAIN_ROOT` / `RIGCHECK_TOOL_ROOT`。"""
+    if tool_root is None:
+        env_main = _env_root(ENV_MAIN_ROOT)
+        if env_main is not None:
+            return env_main
+        env_tool = _env_root(ENV_TOOL_ROOT)
+        t = env_tool if env_tool is not None else TOOL_REPO_ROOT
+    else:
+        t = Path(tool_root)
+    return _detect_main_root(t)
+
+
+# 主仓根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
+REPO_ROOT = main_repo_root()
+
+
+def _layout_dist_root(root) -> Path | None:
+    """纯布局推断成品区：兄弟目录优先（root 可能是 assets 仓），其次子目录；不存在返回 None。"""
+    r = Path(root)
+    for sib in (r.parent / "rigcheck-dist", r / "rigcheck-dist"):
+        if sib.is_dir():
+            return sib
+    return None
+
+
+def _layout_assets_root(main_root) -> Path:
+    """纯布局推断资源区：嵌套 `<main>/rigcheck-assets` 优先，其次同级；都没有返回嵌套位。"""
+    base = Path(main_root)
+    for cand in (base / "rigcheck-assets", base.parent / "rigcheck-assets"):
+        if cand.is_dir():
+            return cand
+    return base / "rigcheck-assets"
+
+
+def _asset_env_path() -> Path | None:
+    """资源区环境变量：`RIGCHECK_ASSETS` 优先于历史别名 `RIGCHECK_ASSET_ROOT`。"""
+    raw = os.environ.get(ENV_ASSETS, "").strip()
+    if not raw:
+        raw = os.environ.get(ENV_ASSET_ROOT_LEGACY, "").strip()
+    return _abs_path(raw) if raw else None
+
+
+def _env_dist_root(main_root: Path) -> Path:
+    env_bind = os.environ.get(ENV_BINDING, "").strip()
+    if env_bind and Path(env_bind).is_dir():
+        return Path(env_bind).resolve()
+    env_dist = os.environ.get(ENV_DIST, "").strip()
+    if env_dist:
+        return Path(env_dist).expanduser().resolve()
+    return _layout_dist_root(main_root) or (Path(main_root) / "rigcheck-dist")
+
+
+def _env_assets_root(main_root: Path) -> Path:
+    env_assets = _asset_env_path()
+    if env_assets is not None:
+        return env_assets
+    return _layout_assets_root(main_root)
+
+
 @dataclass(frozen=True)
 class Roots:
-    """一次解析出的根集合：业务代码按字段消费，不再各自猜目录布局。
+    """一次解析出的根集合快照：业务代码按字段消费，不再各自猜目录布局或读环境变量。
 
-    `rel` / `resolve` 以对象自身根为准（不读模块全局），新代码可直接持有/注入实例；
-    顶层 `repo_rel` / `resolve` 是兼容包装（保留 CWD 解析旧语义）。
+    `rel` / `resolve` 以对象自身根为准（不读模块全局/环境变量/CWD），新代码可直接持有
+    或注入实例；顶层 `repo_rel` / `resolve` 是兼容包装（保留 CWD 解析旧语义）。
     """
 
     tool_root: Path
     main_root: Path
     reports_root: Path
+    dist_root: Path | None = None
+    assets_root: Path | None = None
 
-    @property
-    def dist_root(self) -> Path:
-        env_bind = os.environ.get("RIGCHECK_BINDING", "").strip()
-        if env_bind and Path(env_bind).is_dir():
-            base = Path(env_bind).resolve()
+    def __post_init__(self):
+        for name in ("tool_root", "main_root", "reports_root"):
+            object.__setattr__(self, name, Path(getattr(self, name)))
+        if self.dist_root is None:
+            dist = _layout_dist_root(self.main_root) or (self.main_root / "rigcheck-dist")
+            object.__setattr__(self, "dist_root", Path(dist))
         else:
-            env_dist = os.environ.get("RIGCHECK_DIST", "").strip()
-            base = Path(env_dist).resolve() if env_dist else auto_bind_root(self.main_root)
-        return base or (self.main_root / "rigcheck-dist")
-
-    @property
-    def assets_root(self) -> Path:
-        env = os.environ.get("RIGCHECK_ASSETS", "").strip()
-        if env:
-            return Path(env).resolve()
-        for cand in (self.main_root / "rigcheck-assets",
-                     self.main_root.parent / "rigcheck-assets"):
-            if cand.is_dir():
-                return cand
-        return self.main_root / "rigcheck-assets"
+            object.__setattr__(self, "dist_root", Path(self.dist_root))
+        if self.assets_root is None:
+            object.__setattr__(self, "assets_root", Path(_layout_assets_root(self.main_root)))
+        else:
+            object.__setattr__(self, "assets_root", Path(self.assets_root))
 
     def rel(self, p, *, base=None) -> str:
-        """路径 → 逻辑相对路径：工具仓内统一 `_rigcheck/...`，主仓内相对 main_root。"""
+        """路径 → 逻辑相对路径：reports_root 优先映射 `_rigcheck/reports/...`，工具仓映射
+        `_rigcheck/...`，主仓内取相对 main_root，仓外保留绝对路径。"""
         if not p:
             return ""
         q = Path(str(p))
@@ -216,7 +275,6 @@ class Roots:
         q = Path(str(p))
         if q.is_absolute():
             return q
-        logical_tail = None
         logical_default = None
         if q.parts and q.parts[0] == LOGICAL_TOOL_PREFIX:
             logical_tail = Path(*q.parts[1:]) if len(q.parts) > 1 else Path()
@@ -237,46 +295,41 @@ class Roots:
         return self.main_root / q
 
 
-def get_roots(root=None, *, tool_root=None, main_root=None, reports_root=None) -> Roots:
-    """解析根集合。优先级：显式参数 > 环境变量 > 布局探测/全局默认。
+def get_roots(root=None, *, tool_root=None, main_root=None, reports_root=None,
+              dist_root=None, assets_root=None) -> Roots:
+    """解析根集合快照。优先级：显式参数 > 环境变量 > 布局探测/全局默认。
 
-    传入 `root` 等显式参数时构成显式上下文，环境变量不再劫持该次解析；
-    无参调用支持 `RIGCHECK_TOOL_ROOT` / `RIGCHECK_MAIN_ROOT` / `RIGCHECK_REPORTS_ROOT`。
+    `root`/`tool_root`/`main_root` 一旦显式给出，工具/主仓环境变量不再劫持这次解析；
+    `reports_root`/`dist_root`/`assets_root` 各自按「显式字段 > 对应环境变量 > 布局」解析，
+    因此 `get_roots(tool_root=t)` 仍会遵守 `RIGCHECK_REPORTS_ROOT`。
     """
-    explicit = any(v is not None for v in (root, tool_root, main_root, reports_root))
-    env_tool = None if explicit else _env_root(ENV_TOOL_ROOT)
-    env_main = None if explicit else _env_root(ENV_MAIN_ROOT)
-    env_reports = None if explicit else _env_root(ENV_REPORTS_ROOT, must_exist=False)
-
+    explicit_tm = any(v is not None for v in (root, tool_root, main_root))
     if tool_root is not None:
         t = Path(tool_root)
     elif root is not None:
-        t = tool_repo_root(root)
-    elif env_tool is not None:
-        t = env_tool
+        t = _detect_tool_root(root)
     else:
-        t = tool_repo_root(None)
+        env_tool = None if explicit_tm else _env_root(ENV_TOOL_ROOT)
+        t = env_tool if env_tool is not None else _detect_tool_root(None)
 
     if main_root is not None:
         m = Path(main_root)
     elif root is not None or tool_root is not None:
-        m = main_repo_root(t)
-    elif env_main is not None:
-        m = env_main
-    elif env_tool is not None:
-        m = main_repo_root(t)
+        m = _detect_main_root(t)
     else:
-        m = Path(REPO_ROOT)
+        env_main = None if explicit_tm else _env_root(ENV_MAIN_ROOT)
+        m = env_main if env_main is not None else Path(REPO_ROOT)
 
     if reports_root is not None:
         r = Path(reports_root)
-    elif explicit:
-        r = t / "reports"
-    elif env_reports is not None:
-        r = env_reports
     else:
-        r = t / "reports"
-    return Roots(tool_root=Path(t), main_root=Path(m), reports_root=Path(r))
+        env_reports = _env_root(ENV_REPORTS_ROOT, must_exist=False)
+        r = env_reports if env_reports is not None else t / "reports"
+
+    d = Path(dist_root) if dist_root is not None else _env_dist_root(m)
+    a = Path(assets_root) if assets_root is not None else _env_assets_root(m)
+    return Roots(tool_root=Path(t), main_root=Path(m), reports_root=Path(r),
+                 dist_root=Path(d), assets_root=Path(a))
 
 
 def repo_rel(p) -> str:
@@ -302,12 +355,7 @@ def reports_root(tool_root=None):
     这正是"单一事实源定义了却没被这条路径消费"的坑。
     """
     if tool_root is not None:
-        # RIGCHECK_REPORTS_ROOT 是 reports 独立根覆盖：传入 tool_root 只约束工具仓，
-        # 不应让 env 覆盖失效（生产调用点多传 effective_tool_root(root)）。
-        env_reports = _env_root(ENV_REPORTS_ROOT, must_exist=False)
-        if env_reports is not None:
-            return env_reports
-        return tool_repo_root(tool_root) / "reports"
+        return get_roots(root=tool_root).reports_root
     return get_roots().reports_root
 
 
@@ -322,24 +370,20 @@ def effective_tool_root(asset_root, tool_root=None):
     if tool_root is not None:
         return Path(tool_root)
     a = Path(asset_root)
-    tr = tool_repo_root(a)
+    tr = _detect_tool_root(a)
     return tr if (tr / "reports").is_dir() else get_roots().tool_root
 
 
 def auto_bind_root(root):
-    """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟目录 rigcheck-dist。
+    """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟/子目录 rigcheck-dist。
 
     2026-12-03 成品区定稿后，`status rigcheck-assets` 不带参数也要能跨根认账本与交付件；
     只在推断目标真存在时返回，推断不出就 None（旧行为不变）。
     """
-    env = os.environ.get("RIGCHECK_BINDING", "")
+    env = os.environ.get(ENV_BINDING, "")
     if env and Path(env).is_dir():
         return Path(env).resolve()
-    # 两种布局都认：root=rigcheck-assets 时 dist 是**兄弟**；root=主仓根时 dist 是**子目录**。
-    for sib in (Path(root).parent / "rigcheck-dist", Path(root) / "rigcheck-dist"):
-        if sib.is_dir():
-            return sib
-    return None
+    return _layout_dist_root(root)
 
 
 def asset_dir_candidates(root):
@@ -390,20 +434,18 @@ def dist_path(rel, root=None) -> Path:
 
 
 def asset_path(rel, root=None) -> Path:
-    """资源区（rigcheck-assets）内的件：按布局候选根找现存件，`RIGCHECK_ASSETS` 可换根。
-
-    找不到时返回约定路径（不静默返回空），让调用方按 `is_file()` 判断并报缺件。
-    """
-    root = Path(root) if root is not None else get_roots().main_root
+    """资源区（rigcheck-assets）内的件：按布局候选根找现存件，`RIGCHECK_ASSETS`/
+    历史别名 `RIGCHECK_ASSET_ROOT` 可换根。找不到时返回约定路径，让调用方按 `is_file()` 判断。"""
+    roots = get_roots(main_root=root) if root is not None else get_roots()
     rel = Path(rel)
-    env = os.environ.get("RIGCHECK_ASSETS", "").strip()
-    if env:
-        return Path(env).resolve() / rel
-    for base in asset_dir_candidates(root):
+    env_assets = _asset_env_path()
+    if env_assets is not None:
+        return env_assets / rel
+    for base in asset_dir_candidates(roots.main_root):
         cand = Path(base) / rel
         if cand.is_file():
             return cand
-    return root / "rigcheck-assets" / rel
+    return roots.assets_root / rel
 
 
 def file_digest(path, algo: str = "sha256", short: int | None = None, chunk_size: int = 1 << 20) -> str:

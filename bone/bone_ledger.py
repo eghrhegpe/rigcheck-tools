@@ -25,9 +25,6 @@ def _default_root():
     换机/换 worktree 后 --all 静默 glob 到空表（看起来像「全组没有问题」）。
     现在 --root 可覆盖，池不存在时 --all 直接 rc=2 说清楚。
     """
-    env = os.environ.get("RIGCHECK_DIST", "").strip()
-    if env:
-        return os.path.abspath(env)
     return str(dist_path(""))
 
 

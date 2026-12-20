@@ -24,6 +24,7 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     effective_tool_root, auto_bind_root, asset_dir_candidates, ledger_path, dist_path,
     asset_path, sha256_of, file_digest, bytes_digest, text_digest, is_tool_repo_root,
     tool_repo_root, Roots, get_roots, ENV_TOOL_ROOT, ENV_MAIN_ROOT, ENV_REPORTS_ROOT,
+    ENV_DIST, ENV_BINDING, ENV_ASSETS, ENV_ASSET_ROOT_LEGACY,
 )
 
 from infrastructure.registry import slots
@@ -97,19 +98,11 @@ def default_asset_root(root=None) -> Path:
 
     嵌套 B（REPO_ROOT/rigcheck-assets）优先，平级 A（REPO_ROOT.parent/...）次之；
     两者都不在时仍指嵌套位，让调用方的落点自检报「不在 git 仓内」而非静默建歪。
+    环境变量覆盖统一走 `get_roots().assets_root`（`RIGCHECK_ASSETS` > 历史别名
+    `RIGCHECK_ASSET_ROOT`），与 `asset_path()` 共用同一套资源根解析。
     """
-    # RIGCHECK_ASSET_ROOT：显式覆盖（12-05 加）。两处需要它：
-    # ① 测试——子进程（new_asset / genintake）认的是这个函数，不认调用方的 cwd，
-    #    没有覆盖就只能往真资源区建目录，端点的成功路径根本没法验；
-    # ② 资产放在别的仓/别的盘时，此前只能给每条命令手传 --root，漏一条就建歪。
-    _env = os.environ.get("RIGCHECK_ASSET_ROOT", "").strip()
-    if _env:
-        return Path(_env)
-    base = Path(root or REPO_ROOT)
-    for cand in (base / "rigcheck-assets", base.parent / "rigcheck-assets"):
-        if cand.is_dir():
-            return cand
-    return base / "rigcheck-assets"
+    roots = get_roots(main_root=root) if root is not None else get_roots()
+    return roots.assets_root
 
 
 # 六仓分卷短名唯一来源。此前 18 个文件各抄一遍名单，抄出的长度有 2 / 3 / 4 / 5 / 6 项

@@ -159,8 +159,11 @@ def relink_missing_images(root=None, verbose=True):
     `front.png` 18 处），按「与 blend 所在路径共享的目录段最多」取，并在有歧义时打印候选数；
     仍无同名件就留着缺（不猜、不换别的图）。返回接回的张数。
     """
-    base = root or os.environ.get("RIGCHECK_ASSET_ROOT", "") or os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "rigcheck-assets")
+    if root:
+        base = root
+    else:
+        from rigcheck_util import default_asset_root
+        base = str(default_asset_root())
     missing = [i for i in bpy.data.images
                if i.source == "FILE" and i.filepath and 0 in tuple(i.size)]
     if not missing:
