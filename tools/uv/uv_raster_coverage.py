@@ -71,52 +71,65 @@ MAX_BOUNDS_TRIANGLES = 65_536
 _MAX_COMPONENT_PAIR_SCAN = 16
 
 
+def _certified_grid(G):
+    scale = 1 << 22
+    return {"G": G, "scale": scale, "step": scale // G,
+            "lines": np.arange(G, dtype=np.int64) * (scale // G)}
+
+
+def _certified_triangle_mask(tri, grid, bounds):
+    i0, i1, j0, j1 = bounds
+    step, lines = grid["step"], grid["lines"]
+    I, J = lines[i0:i1], lines[j0:j1]
+    full = np.ones((j1 - j0, i1 - i0), dtype=bool)
+    for (x, y), (u, v) in zip(tri, tri[1:] + tri[:1]):
+        dx, dy = u - x, v - y
+        # For the affine edge expression, these are the worst corners.
+        rx = I + (step if dy > 0 else 0) - x
+        ry = J + (step if dx < 0 else 0) - y
+        wx = max(abs(i0 * step - x), abs(i1 * step - x))
+        wy = max(abs(j0 * step - y), abs(j1 * step - y))
+        # d=b-a and r=corner-a. Rounding errors are at most 1 and 1/2
+        # per component: 2*|Δ det(d,r)| <= 2*(wx+wy)+|dx|+|dy|+2.
+        # Under [-1,2] input bounds the scaled products fit int64.
+        err2 = 2 * (wx + wy) + abs(dx) + abs(dy) + 2
+        full &= 2 * ((dx * ry)[:, None] - (dy * rx)[None, :]) > err2
+    return full
+
+
+def _apply_certified_triangle(triangle, grid, covered):
+    scale, G, step = grid["scale"], grid["G"], grid["step"]
+    # Skipping coordinates outside the int64 proof range only weakens a
+    # lower bound. Power-of-two scaling preserves binary64; rounding contributes at most 0.5.
+    if not all(-1 <= x <= 2 for uv in triangle for x in uv):
+        return
+    tri = tuple(tuple(round(float(x) * scale) for x in uv) for uv in triangle)
+    (x, y), (u, v), (w, z) = tri
+    orient = (u - x) * (z - y) - (v - y) * (w - x)
+    if not orient:
+        return
+    if orient < 0:
+        tri = (tri[0], tri[2], tri[1])
+    xs, ys = zip(*tri)
+    i0, i1 = max(0, -(-min(xs) // step)), min(G, max(xs) // step)
+    j0, j1 = max(0, -(-min(ys) // step)), min(G, max(ys) // step)
+    if i0 >= i1 or j0 >= j1:
+        return
+    region = covered[j0:j1, i0:i1]
+    if region.all():
+        return
+    region |= _certified_triangle_mask(tri, grid, (i0, i1, j0, j1))
+
+
 def certified_cell_lower(VT, F, FT, G):
     """Lower bound from cells provably inside individual fan triangles."""
     if not 1 <= G <= 2048 or G & (G - 1):
         raise ValueError("certified cells require a power-of-two grid up to 2048")
-    scale = 1 << 22
-    step = scale // G
-    lines = np.arange(G, dtype=np.int64) * step
+    grid = _certified_grid(G)
     covered = np.zeros((G, G), dtype=bool)
     for triangle in _fan_triangles(VT, F, FT):
-        # Skipping coordinates outside the int64 proof range only weakens a
-        # lower bound. Power-of-two scaling preserves binary64; rounding contributes at most 0.5.
-        if not all(-1 <= x <= 2 for uv in triangle for x in uv):
-            continue
-        tri = tuple(tuple(round(float(x) * scale) for x in uv) for uv in triangle)
-        (x, y), (u, v), (w, z) = tri
-        orient = (u - x) * (z - y) - (v - y) * (w - x)
-        if not orient:
-            continue
-        if orient < 0:
-            tri = (tri[0], tri[2], tri[1])
-        xs, ys = zip(*tri)
-        i0, i1 = max(0, -(-min(xs) // step)), min(G, max(xs) // step)
-        j0, j1 = max(0, -(-min(ys) // step)), min(G, max(ys) // step)
-        if i0 >= i1 or j0 >= j1:
-            continue
-        region = covered[j0:j1, i0:i1]
-        if region.all():
-            continue
-        I, J = lines[i0:i1], lines[j0:j1]
-        full = np.ones(region.shape, dtype=bool)
-        for (x, y), (u, v) in zip(tri, tri[1:] + tri[:1]):
-            dx, dy = u - x, v - y
-            # For the affine edge expression, these are the worst corners.
-            rx = I + (step if dy > 0 else 0) - x
-            ry = J + (step if dx < 0 else 0) - y
-            wx = max(abs(i0 * step - x), abs(i1 * step - x))
-            wy = max(abs(j0 * step - y), abs(j1 * step - y))
-            # d=b-a and r=corner-a. Rounding errors are at most 1 and 1/2
-            # per component: 2*|Δ det(d,r)| <= 2*(wx+wy)+|dx|+|dy|+2.
-            # Under [-1,2] input bounds the scaled products fit int64.
-            err2 = 2 * (wx + wy) + abs(dx) + abs(dy) + 2
-            full &= 2 * ((dx * ry)[:, None] - (dy * rx)[None, :]) > err2
-        region |= full
+        _apply_certified_triangle(triangle, grid, covered)
     return int(covered.sum()) / (G * G)
-
-
 
 def _canvas_polygon(triangle, scale):
     p = triangle
@@ -183,40 +196,58 @@ def _axis_interval(polygons, axis, square):
     return lower, upper
 
 
-def analytic_coverage_bounds(VT, F, FT, *, max_triangles=MAX_BOUNDS_TRIANGLES):
-    """Conservative clipped fan-triangle union interval on finite validated UVs."""
-    if sum(len(f) - 2 for f in F) > max_triangles:
-        return 0., 1., "triangle_budget_exceeded"
-    triangles = dict.fromkeys(
+def _unique_fan_triangles(VT, F, FT):
+    return dict.fromkeys(
         tuple(sorted(tuple(float(coord) for coord in uv) for uv in triangle))
         for triangle in _fan_triangles(VT, F, FT))
+
+
+def _coverage_lattice(triangles):
     # Binary64 vertices share an exact power-of-two lattice. Do most arithmetic
     # with integers on that lattice; only new clipping intersections may be
     # non-dyadic. Limit collection to vertices in the already-budgeted triangles.
     ratios = {x: x.as_integer_ratio() for tri in triangles for uv in tri for x in uv}
     scale = max((d for _, d in ratios.values()), default=1)
-    square = scale * scale
     coords = {x: n * (scale // d) for x, (n, d) in ratios.items()}
+    return scale, scale * scale, coords
 
-    polygons = {}
-    for identity in triangles:
-        triangle = tuple((coords[x], coords[y]) for x, y in identity)
-        if all(0 <= x <= scale and 0 <= y <= scale for x, y in triangle):
-            poly = triangle
-        else:
-            poly = _canvas_polygon(triangle, scale)
-        area2 = sum(x * v - y * u for (x, y), (u, v) in zip(poly, poly[1:] + poly[:1]))
-        if not area2:
-            continue
-        footprint = tuple(sorted(poly))
-        if footprint in polygons:
-            continue
-        lo, rem = divmod(abs(area2.numerator) * (_AREA_UNIT // 2), area2.denominator * square)
-        polygons[footprint] = (poly if area2 > 0 else poly[::-1], lo, lo + bool(rem))
+
+def _polygon_record(identity, coords, scale, square):
+    triangle = tuple((coords[x], coords[y]) for x, y in identity)
+    if all(0 <= x <= scale and 0 <= y <= scale for x, y in triangle):
+        poly = triangle
+    else:
+        poly = _canvas_polygon(triangle, scale)
+    area2 = sum(x * v - y * u for (x, y), (u, v) in zip(poly, poly[1:] + poly[:1]))
+    if not area2:
+        return None
+    footprint = tuple(sorted(poly))
+    lo, rem = divmod(abs(area2.numerator) * (_AREA_UNIT // 2), area2.denominator * square)
+    return footprint, (poly if area2 > 0 else poly[::-1], lo, lo + bool(rem))
+
+
+def _bounds_from_polygons(polygons, square):
     x, y = (_axis_interval(polygons.values(), axis, square) for axis in (0, 1))
     lower, upper = max(x[0], y[0]), min(x[1], y[1], _AREA_UNIT)
     return lower / _AREA_UNIT, upper / _AREA_UNIT, None
 
+
+def analytic_coverage_bounds(VT, F, FT, *, max_triangles=MAX_BOUNDS_TRIANGLES):
+    """Conservative clipped fan-triangle union interval on finite validated UVs."""
+    if sum(len(f) - 2 for f in F) > max_triangles:
+        return 0., 1., "triangle_budget_exceeded"
+    triangles = _unique_fan_triangles(VT, F, FT)
+    scale, square, coords = _coverage_lattice(triangles)
+    polygons = {}
+    for identity in triangles:
+        record = _polygon_record(identity, coords, scale, square)
+        if record is None:
+            continue
+        footprint, entry = record
+        if footprint in polygons:
+            continue
+        polygons[footprint] = entry
+    return _bounds_from_polygons(polygons, square)
 
 def raster_coverage(path, G=1024):
     _, VT, F, FT = load_obj(path)
