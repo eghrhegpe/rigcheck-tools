@@ -35,6 +35,9 @@ export function viewer(canvas) {
   const crossing = [0xff5679, 0xffd452].map(color => new T.MeshBasicMaterial({
     color, side:T.DoubleSide, transparent:true, opacity:0.84, depthTest:false, depthWrite:false
   }));
+  crossing.push(new T.MeshBasicMaterial({color:0x67e8f9, side:T.DoubleSide,
+    transparent:true, opacity:0.32, depthTest:true, depthWrite:false,
+    polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
   const surface = new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:0.7});
   const lines = new T.MeshBasicMaterial({color:0x102943,wireframe:true,transparent:true,opacity:0.42});
   surface.polygonOffset = true;
@@ -247,7 +250,7 @@ export function viewer(canvas) {
     next.userData.vertices = model.vertices;
     group = next; scene.add(group); home(); mark([]);
   }
-  function mark(ids, faces=false) {
+  function mark(ids, faces=false, evidenceCount=ids.length) {
     if (pins) { scene.remove(pins); pins.geometry.dispose(); pins = null; }
     if (!ids.length) { render(); return true; }
     const spans = group.children.map(item => ({
@@ -262,7 +265,9 @@ export function viewer(canvas) {
       const geometry = new T.BufferGeometry().setFromPoints(points);
       if (faces) {
         geometry.addGroup(0,3,0);
-        if (points.length === 6) geometry.addGroup(3,3,1);
+        if (evidenceCount === 6) geometry.addGroup(3,3,1);
+        if (points.length > evidenceCount)
+          geometry.addGroup(evidenceCount,points.length-evidenceCount,2);
         pins = new T.Mesh(geometry,crossing);
       } else pins = new T.Points(geometry,dot);
       pins.visible = marks;

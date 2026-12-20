@@ -363,6 +363,18 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
         blurred: blurred.length, blurAreaPct,
       } : null,
     } : null;
+    const overlap = triangles && !overlapSkipped ? overlapStats(valid, areaSum, remember) : null;
+    // Retain only components reached by navigable evidence, after all unions.
+    const selected = new Set(Object.values(samples).flat(2));
+    const charts = new Map();
+    scales.islandOf = new Map();
+    for (const {face,k0} of metrics) {
+      if (!selected.has(face)) continue;
+      const root = find(k0);
+      if (!charts.has(root)) charts.set(root, []);
+      scales.islandOf.set(face, charts.get(root));
+    }
+    for (const {face,k0} of metrics) if (face) charts.get(find(k0))?.push(face);
     const quality = triangles ? {
       flipped, outCanvas, needle, distorted,
       areaFrac: {
@@ -385,7 +397,7 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       overlapSkipped,
       quality,
       texel,
-      overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum, remember) : null,
+      overlap,
     };
   }
   return {add, finish, samples, heat, scales};
@@ -393,13 +405,13 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
 
 // Fit bounding corners or triangles. OBJ uses a bottom-left UV origin.
 export function uvProjection(list, offset, unit, obj) {
-  const u = [], v = [];
-  if (unit) { u.push(0,1); v.push(0,1); }
+  let lo = unit ? 0 : Infinity, bottom = lo, hi = unit ? 1 : -Infinity, top = hi;
   for (const {uv} of list) for (let i=0;i<uv.length;i+=2) {
-    u.push(uv[i]); v.push(uv[i+1]);
+    lo=Math.min(lo,uv[i]); hi=Math.max(hi,uv[i]);
+    bottom=Math.min(bottom,uv[i+1]); top=Math.max(top,uv[i+1]);
   }
-  const x = (Math.min(...u)+Math.max(...u))/2, y = (Math.min(...v)+Math.max(...v))/2;
-  const scale = 280/Math.max(1e-12, Math.max(...u)-Math.min(...u),Math.max(...v)-Math.min(...v));
+  const x=(lo+hi)/2, y=(bottom+top)/2;
+  const scale=280/Math.max(1e-12, hi-lo, top-bottom);
   return (a,b) => [offset+160+(a-x)*scale,160+(b-y)*scale*(obj?-1:1)];
 }
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inspectObjText} from './inspectObj.mjs';
+import {createUvAnalyzer as islandAnalyzer, uvProjection as fitIsland} from './inspectMesh.mjs';
 
 test('parses triangle and quad faces with 1-based indices', () => {
   const m = inspectObjText('v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n');
@@ -74,6 +75,7 @@ test('flags overlapping OBJ UVs, non-manifold edges and missing UVs', () => {
   const [pair] = overlap.uvSamples.UV_OVERLAP;
   assert.deepEqual(pair.map(f=>f.id).sort(),[0,1]);
   assert.deepEqual(pair[0].uv,pair[1].uv);
+  for (const face of pair) assert.deepEqual(overlap.uvScales.islandOf.get(face),[face]);
   assert.notDeepEqual(pair[0].verts,pair[1].verts);
   assert.ok(overlap.findings.some(f => f.code === 'UV_OVERLAP'));
 
@@ -105,4 +107,14 @@ test('UV sample IDs preserve untextured faces and independent corner indices', (
   assert.deepEqual(m.uvSamples.UV_OUT_OF_CANVAS, [[{
     id:1, verts:[2,0,1], uv:[2,0,0,1,0,0]
   }]]);
+});
+test('UV island context follows final connectivity, separates seams and handles large charts',()=>{
+  const a=islandAnalyzer();
+  const faces=[0,1,2,3].map(id=>({id,verts:[0,1,2]}));
+  for(const [i,x,u] of [[0,0,2],[1,2,4],[2,1,3],[3,0,6]])
+    a.add(u,0,u+1,0,u,1,x,0,0,x+1,0,0,x,1,0,0,faces[i]);
+  assert.equal(a.finish().islands,2);
+  assert.deepEqual(a.scales.islandOf.get(faces[0]),faces.slice(0,3));
+  assert.deepEqual(a.scales.islandOf.get(faces[3]),[faces[3]]);
+  assert.deepEqual(fitIsland(Array(100000).fill(faces[0]),320,false,false)(2.5,.5),[480,160]);
 });

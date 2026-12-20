@@ -248,20 +248,29 @@ function uvNavigator(detail, samples, model, code) {
     ctx.restore();
   }
   const dots = samples.map(([{uv}])=>project((uv[0]+uv[2]+uv[4])/3,(uv[1]+uv[3]+uv[5])/3));
-  let index = 0;
+  const island = node('button',['Whole island','整岛定位'][lang]);
+  island.setAttribute('aria-pressed',String(!!session.wholeIsland));
+  island.onclick = () => {
+    session.wholeIsland = !session.wholeIsland;
+    island.setAttribute('aria-pressed',String(session.wholeIsland));
+    show(index);
+  };
+  let index = 0, context = [], charts = [];
   function show(i) {
     index = (i+samples.length)%samples.length;
     session.sampleCode = code; session.sampleIndex = index;
     const pair = samples[index];
+    charts = [...new Set(pair.map(f=>model.uvScales.islandOf.get(f)).filter(Boolean))];
+    context = session.wholeIsland ? charts.flat().filter(f=>!pair.includes(f)) : [];
     paint();
     session.probeId = pair[0].id;
     session.readFace?.(session.probeId);
-    if (view?.mark(pair.flatMap(f=>f.verts),true)) view.focus();
+    if (view?.mark(pair.concat(context).flatMap(f=>f.verts),true,pair.length*3)) view.focus();
   }
   function paint() {
     const pair = samples[index];
     const material = pair[0].material ?? 0;
-    const zoom = uvProjection(pair,320,false,obj);
+    const zoom = uvProjection(pair.concat(context),320,false,obj);
     status.textContent = '';
     const image = texture.getAttribute('aria-pressed')==='true' ? bitmap(material) : null;
     ctx.clearRect(0,0,640,320);
@@ -272,6 +281,21 @@ function uvNavigator(detail, samples, model, code) {
     const [x,y] = project(0,0), [u,v] = project(1,1);
     ctx.strokeRect(x,y,u-x,v-y);
     ctx.strokeRect(322,2,316,316);
+    if (session.wholeIsland) {
+      ctx.fillStyle = color('accent');
+      ctx.globalAlpha = 0.36;
+      for (const transform of [project,zoom]) {
+        ctx.beginPath();
+        for (const {uv} of context) {
+          ctx.moveTo(...transform(uv[0],uv[1]));
+          ctx.lineTo(...transform(uv[2],uv[3]));
+          ctx.lineTo(...transform(uv[4],uv[5]));
+          ctx.closePath();
+        }
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     for (const j of [...dots.keys(),index]) {
       const [a,b] = dots[j];
       ctx.beginPath(); ctx.arc(a,b,j===index?9:5,0,2*Math.PI);
@@ -290,6 +314,8 @@ function uvNavigator(detail, samples, model, code) {
     }
     label.textContent = ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
       [' · Triangle ',' · 三角面 '][lang]+pair.map(f=>'#'+f.id).join(' + ');
+    if (session.wholeIsland) label.textContent += ' · '+charts.length+
+      [' island(s) · ',' 岛 · '][lang]+(context.length+pair.length)+[' faces',' 面'][lang];
   }
   map.onclick = e => {
     const x = e.offsetX*640/map.clientWidth, y = e.offsetY*320/map.clientHeight;
@@ -320,7 +346,7 @@ function uvNavigator(detail, samples, model, code) {
   detail.append(controls,node('p',hint),status);
   if (samples.length>1) controls.append(prev,next);
   if (view) controls.append(reset);
-  controls.append(wire,texture);
+  controls.append(island,wire,texture);
   if (obj) controls.append(choose,file);
   show(session.sampleCode===code ? session.sampleIndex : 0);
 }
