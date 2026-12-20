@@ -26,13 +26,14 @@
     "thresholds": {实际取用的阈值与来源}
   }
 
-可选 coverage_diagnostic：画布去重格心占用估计，不参与判词。旧
-raw.coverage_analytical 仍表示逐面 UV 面积之和，包含重叠层及画布外面积。
+可选 coverage_diagnostic：画布去重格心占用估计与解析上下界，不参与判词。
+上下界针对裁剪至画布内的扇形三角并集，不证明拓扑合法。
+旧 raw.coverage_analytical 仍表示逐面 UV 面积之和，包含重叠层及画布外面积。
 
 L0 失败时 verdict.not_evaluated_tiers 列明未执行的层；对应 tiers 值仅为兼容占位。
 
 用法：
-  python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--coverage-grid 512] [--json out.json]
+  python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--coverage-grid 512] [--coverage-bounds] [--json out.json]
   退出码：0 PASS / 1 FAIL / 2 WARN。函数入口 gate_tier(V, VT, F, FT)。
 """
 import os as _os
@@ -567,13 +568,32 @@ def _validated_coverage_grid(value):
     return int(value)
 
 
-def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=None):
+def _coverage_bounds_evidence(VT, F, FT, rules):
+    from uv.uv_raster_coverage import analytic_coverage_bounds
+    lower, upper, reason = analytic_coverage_bounds(VT, F, FT)
+    fail, warn = rules["L2_coverage_fail"], rules["L2_coverage_warn"]
+    if reason:
+        tier = "UNVERIFIED"
+    elif upper < fail:
+        tier = "FAIL"
+    elif lower >= warn:
+        tier = "PASS"
+    elif lower >= fail and upper < warn:
+        tier = "WARN"
+    else:
+        tier, reason = "UNVERIFIED", "interval_crosses_threshold"
+    return dict(lower=lower, upper=upper, coverage_only_tier=tier, reason=reason)
+
+
+def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=None,
+              coverage_bounds=False):
     """四层闸门主入口。输入 0-based 数组（与 uv_semantic_core.load_obj 同形）。
 
     whitelist_reuse: 可选 set[(face_a, face_b)]，显式登记为复用的面对（证据最强，
     优先级高于形状候选）。
     coverage_grid: 可选格栅边长（1–2048，不等于贴图边长 res）；只补充测量证据，
     分辨率不足时可能漏掉细岛。不修改阈值、判词或退出状态。
+    coverage_bounds: 可单独开启解析区间；不能证明区间同档则为 UNVERIFIED。
     """
     if coverage_grid is not None:
         coverage_grid = _validated_coverage_grid(coverage_grid)
@@ -632,14 +652,15 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=Non
         "verdict": verdict,
         "thresholds": {"rules": rules, "params": params, "provisional": True},
     }
-    if coverage_grid is not None and tiers["L0"] == "PASS":
-        from uv.uv_raster_coverage import unique_coverage
-        result["coverage_diagnostic"] = {
-            "unique_raster": unique_coverage(VT, F, FT, coverage_grid),
-            "grid": coverage_grid,
-            "sampling": "cell_center",
-            "clipped_to_unit_square": True,
-        }
+    if tiers["L0"] == "PASS" and (coverage_grid is not None or coverage_bounds):
+        diag = {"clipped_to_unit_square": True}
+        if coverage_grid is not None:
+            from uv.uv_raster_coverage import unique_coverage
+            diag.update(unique_raster=unique_coverage(VT, F, FT, coverage_grid),
+                        grid=coverage_grid, sampling="cell_center")
+        if coverage_bounds:
+            diag["analytic_bounds"] = _coverage_bounds_evidence(VT, F, FT, rules)
+        result["coverage_diagnostic"] = diag
     return result
 
 
@@ -665,10 +686,14 @@ def main(argv=None):
     ap.add_argument("--res", type=int, default=2048, help="图集边长（只影响密度/px 读数）")
     ap.add_argument("--coverage-grid", type=int, metavar="N",
                     help="附加 N×N 格心占用估计（1–%d，不参与判词）" % MAX_COVERAGE_GRID)
+    ap.add_argument("--coverage-bounds", action="store_true",
+                    help="附加裁剪后扇形三角并集的保守区间（不参与判词）")
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
     ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
                     help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")
     a = ap.parse_args(argv)
+    if a.source_gate and (a.coverage_grid is not None or a.coverage_bounds):
+        ap.error("coverage diagnostics require the tier gate, not --source-gate")
     if a.coverage_grid is not None:
         try:
             _validated_coverage_grid(a.coverage_grid)
@@ -686,7 +711,8 @@ def main(argv=None):
             write_json(a.json, r, ensure_ascii=False, indent=1)
             print("UVSOURCE json=%s" % a.json)
         return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
-    r = gate_tier_obj(a.obj, res=a.res, coverage_grid=a.coverage_grid)
+    r = gate_tier_obj(a.obj, res=a.res, coverage_grid=a.coverage_grid,
+                      coverage_bounds=a.coverage_bounds)
     v = r["verdict"]
     shown = v["tiers"] | dict.fromkeys(v.get("not_evaluated_tiers", ()), "NOT_RUN")
     print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (
@@ -694,10 +720,16 @@ def main(argv=None):
         shown["L2"], shown["L3"]))
     for s in v["reasons"]:
         print("  - " + s)
-    diag = r.get("coverage_diagnostic")
-    if diag is not None:
+    diag = r.get("coverage_diagnostic", {})
+    if "unique_raster" in diag:
         print("  画布占用估计 %.2f%%（%d×%d 格心；不参与判词）" % (
             100 * diag["unique_raster"], diag["grid"], diag["grid"]))
+    if "analytic_bounds" in diag:
+        bounds = diag["analytic_bounds"]
+        print("  画布占用区间 [%r, %r]：%s（仅覆盖率，0–1）" % (
+            bounds["lower"], bounds["upper"], bounds["coverage_only_tier"]))
+        if bounds["reason"] == "triangle_budget_exceeded":
+            print("    超出三角形预算，未做解析裁剪")
     if a.json:
         write_json(a.json, r, ensure_ascii=False, indent=1)
         print("UVGATE json=%s" % a.json)

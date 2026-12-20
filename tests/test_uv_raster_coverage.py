@@ -63,10 +63,24 @@ def t_unique_array_coverage_clips_and_deduplicates():
     assert rc.unique_coverage(vt, corners, corners, G=64) == .375
 
 
+def t_analytic_coverage_combs_and_budget():
+    # Exactly 25% coverage, but the aligned grid can alias the strips.
+    for shift in (0, 1 / 64):
+        vt = []
+        for i in range(16):
+            x = i / 16 + shift
+            vt.extend(((x, 0), (x + 1 / 64, 0), (x + 1 / 64, 1), (x, 1)))
+        corners = [list(range(i, i + 4))[::-1] for i in range(0, len(vt), 4)]
+        assert rc.analytic_coverage_bounds(vt, corners, corners) == (.25, .25, None)
+        assert rc.analytic_coverage_bounds(vt, corners, corners, max_triangles=31) == (
+            0., 1., "triangle_budget_exceeded")
+
+
+
 def main():
     fns = (t_full_uv_square_is_fully_covered, t_half_uv_square_covered_half,
            t_overlapping_duplicate_counts_stack,
-           t_unique_array_coverage_clips_and_deduplicates)
+           t_unique_array_coverage_clips_and_deduplicates, t_analytic_coverage_combs_and_budget)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)

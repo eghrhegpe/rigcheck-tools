@@ -554,6 +554,7 @@ STRUCTURAL_KEYS = {
     # uv_gate_tier 结构与缺陷类别/定位字段
     "schema", "raw", "defects", "verdict", "thresholds", "not_evaluated_tiers",
     "coverage_diagnostic", "unique_raster", "grid", "sampling", "clipped_to_unit_square",
+    "analytic_bounds", "lower", "upper", "coverage_only_tier",
     "category", "severity", "face_ids", "chart_ids", "bbox", "evidence",
     "zero_uv", "nonfinite_uv", "nonfinite_vertex", "missing_corner", "illegal_index",
     "invalid_face", "local_fold", "degenerate", "unexpected_overlap",

@@ -149,6 +149,7 @@ def t_unique_coverage_does_not_double_count_legal_stack():
         measured = GT.gate_tier(V, VT, F, FT, res=1024, coverage_grid=128)
         diagnostic = measured.pop('coverage_diagnostic')
         assert measured == baseline, (measured, baseline)
+        assert 'analytic_bounds' not in diagnostic, diagnostic
         assert diagnostic['grid'] == 128, diagnostic
         assert diagnostic['sampling'] == 'cell_center', diagnostic
         assert diagnostic['clipped_to_unit_square'] is True, diagnostic
@@ -168,7 +169,84 @@ def t_unique_coverage_only_reports_on_valid_l0():
     assert baseline['verdict']['tiers']['L0'] == 'FAIL', baseline
     assert 'coverage_diagnostic' not in opt_in, opt_in
     assert opt_in == baseline, (opt_in, baseline)
+    assert GT.gate_tier(*args, coverage_bounds=True) == baseline, baseline
     print('OK unique_coverage_only_reports_on_valid_l0')
+
+
+def _coverage_rect(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _coverage_analytic_bounds(faces, actual, grid=128):
+    args = _mesh(faces)
+    baseline = GT.gate_tier(*args, res=128)
+    result = GT.gate_tier(*args, res=128, coverage_grid=grid, coverage_bounds=True)
+    diagnostics = result.pop('coverage_diagnostic')
+    assert result == baseline, (result, baseline)
+    bounds = diagnostics['analytic_bounds']
+    low, high = bounds['lower'], bounds['upper']
+    assert 0 <= low <= high <= 1, bounds
+    assert low - 1e-12 <= actual <= high + 1e-12, (actual, bounds)
+
+    rules = result['thresholds']['rules']
+    fail, warn = rules['L2_coverage_fail'], rules['L2_coverage_warn']
+
+    def coverage_tier(value):
+        return 'FAIL' if value < fail else 'WARN' if value < warn else 'PASS'
+
+    expected = coverage_tier(low)
+    if expected != coverage_tier(high):
+        expected = 'UNVERIFIED'
+    assert bounds['coverage_only_tier'] == expected, bounds
+    return diagnostics
+
+
+def t_coverage_bounds_clip_empty_and_partial_canvas():
+    outside = _coverage_rect(1.25, 0.25, 1.75, 0.75)
+    partial = _coverage_rect(-0.25, 0.25, 0.25, 0.75)
+    for faces, actual in (([outside], 0), ([partial], 0.125), ([outside, partial], 0.125)):
+        diag = _coverage_analytic_bounds(faces, actual)
+        assert diag['analytic_bounds']['coverage_only_tier'] == 'FAIL', diag
+        if actual == 0:
+            assert diag['analytic_bounds']['lower'] == diag['analytic_bounds']['upper'] == 0, diag
+    print('OK coverage_bounds_clip_empty_and_partial_canvas')
+
+
+def t_coverage_bounds_can_run_without_raster():
+    face = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)]
+    args = _mesh([face, face])
+    before = GT.gate_tier(*args)
+    after = GT.gate_tier(*args, coverage_bounds=True)
+    diagnostics = after.pop('coverage_diagnostic')
+    assert after == before, (after, before)
+    assert 'unique_raster' not in diagnostics, diagnostics
+    bounds = diagnostics['analytic_bounds']
+    assert bounds['lower'] == bounds['upper'] == 0.125, bounds
+    assert bounds['coverage_only_tier'] == 'FAIL', bounds
+    print('OK coverage_bounds_can_run_without_raster')
+
+
+def t_coverage_bounds_enclose_area_missed_by_thin_comb_grid():
+    # Every strip starts just right of a grid line and ends before its grid center.
+    faces = [_coverage_rect(j / 128 + 0.0002, 0.1, j / 128 + 0.0012, 0.9)
+             for j in (8, 16, 24, 32)]
+    diag = _coverage_analytic_bounds(faces, 4 * 0.001 * 0.8)
+    assert diag['unique_raster'] == 0, diag
+    assert diag['analytic_bounds']['lower'] > 0, diag
+    assert diag['analytic_bounds']['coverage_only_tier'] == 'FAIL', diag
+    print('OK coverage_bounds_enclose_area_missed_by_thin_comb_grid')
+
+
+def t_coverage_bounds_distinguish_exact_truth_from_verdict_evidence():
+    first = _coverage_rect(0.0, 0.0, 0.7, 0.52)
+    second = _coverage_rect(0.3, 0.0, 1.0, 0.52)
+    diag = _coverage_analytic_bounds([first, second], 0.52)
+    # Any conservative lower bound that has not crossed 0.50 does not
+    # certify a coverage-only PASS, even when the exact fixture truth is PASS.
+    bounds = diag['analytic_bounds']
+    assert bounds['coverage_only_tier'] in ('UNVERIFIED', 'PASS'), diag
+    assert (bounds['coverage_only_tier'] == 'PASS') == (bounds['lower'] >= 0.5), diag
+    print('OK coverage_bounds_distinguish_exact_truth_from_verdict_evidence')
 
 
 def t_equal_area_and_centroid_are_not_proof_of_stacked_reuse():
@@ -336,6 +414,10 @@ def t_return_contract():
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
          t_unique_coverage_does_not_double_count_legal_stack,
          t_unique_coverage_only_reports_on_valid_l0,
+         t_coverage_bounds_clip_empty_and_partial_canvas,
+         t_coverage_bounds_can_run_without_raster,
+         t_coverage_bounds_enclose_area_missed_by_thin_comb_grid,
+         t_coverage_bounds_distinguish_exact_truth_from_verdict_evidence,
          t_equal_area_and_centroid_are_not_proof_of_stacked_reuse,
          t_nearly_coincident_stack_remains_a_reuse_candidate,
          t_unexpected_overlap, t_l0_nonfinite_uv, t_l0_missing_corner,
