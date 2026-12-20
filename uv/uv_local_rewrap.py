@@ -42,6 +42,19 @@ def _orientation_regression(before, after, tol=1e-12):
     return int((aa < -tol).sum()) > int((ab < -tol).sum())
 
 
+def _defect_regression(V, F, UV_before, UV_after):
+    """候选 UV 是否让缺陷探针读数变差（面积占比或缺陷面数上升）。"""
+    try:
+        from uv import uv_defect_probe as probe
+    except Exception:  # pragma: no cover - 单文件直跑时的引导兜底
+        import uv_defect_probe as probe
+    before = probe.probe(V, F, UV_before)
+    after = probe.probe(V, F, UV_after)
+    worse = (after["defect_area_frac"] > before["defect_area_frac"] + 1e-9
+             or len(after["defect_faces"]) > len(before["defect_faces"]))
+    return worse, before, after
+
+
 def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True, validate=True):
     """局部重展缺陷面。
 
@@ -52,9 +65,10 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True, va
     defect_faces : 缺陷面序号清单（探针输出）
     engine : 局部展开器（当前仅 xatlas）
     density_match : 是否按原缺陷区 UV 面积做密度匹配缩放
-    validate : 保向守卫。xatlas 重排的缺陷子图集可能整体/部分镜像或密度失衡；
-      若候选让原正向面变非正、负面积面数增加或出现非有限值，整批回退原 UV，
-      decisions["rejected"]=True（宁可不修，不制造新翻转）。
+    validate : 双重守卫。xatlas 重排的缺陷子图集可能整体/部分镜像、密度失衡或
+      制造新的重叠/畸变；若候选让原正向面变非正、负面积面数增加、出现非有限值，
+      或缺陷探针的缺陷面积占比/缺陷面数上升，整批回退原 UV，
+      decisions["rejected"]=True（宁可不修，不制造新缺陷）。
 
     返回
     ----
@@ -102,11 +116,21 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True, va
 
     for li, fi in enumerate(defect):
         UV_new[fi] = local_uv[Fsub[li]]
-    if validate and _orientation_regression(UV[defect], UV_new[defect]):
-        decisions["rejected"] = True
-        decisions["reject_reason"] = "orientation_regression"
-        decisions["orig_neg_faces"] = int((_signed_area(UV[defect]) < -1e-12).sum())
-        decisions["candidate_neg_faces"] = int((_signed_area(UV_new[defect]) < -1e-12).sum())
-        return dict(UV=UV.copy(), decisions=decisions)
+    if validate:
+        if _orientation_regression(UV[defect], UV_new[defect]):
+            decisions["rejected"] = True
+            decisions["reject_reason"] = "orientation_regression"
+            decisions["orig_neg_faces"] = int((_signed_area(UV[defect]) < -1e-12).sum())
+            decisions["candidate_neg_faces"] = int((_signed_area(UV_new[defect]) < -1e-12).sum())
+            return dict(UV=UV.copy(), decisions=decisions)
+        worse, before, after = _defect_regression(V, F, UV, UV_new)
+        if worse:
+            decisions["rejected"] = True
+            decisions["reject_reason"] = "defect_regression"
+            decisions["defect_before"] = round(float(before["defect_area_frac"]), 6)
+            decisions["defect_after"] = round(float(after["defect_area_frac"]), 6)
+            decisions["defect_faces_before"] = len(before["defect_faces"])
+            decisions["defect_faces_after"] = len(after["defect_faces"])
+            return dict(UV=UV.copy(), decisions=decisions)
     decisions["rewrapped_faces"] = [int(x) for x in defect]
     return dict(UV=UV_new, decisions=decisions)
