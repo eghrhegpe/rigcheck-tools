@@ -757,7 +757,8 @@ def _single(path):
     if dump_at:
         try:
             import faulthandler
-            faulthandler.dump_traceback_later(float(dump_at), exit=True)
+            # 只打印栈，不提前退出：测试仍享有完整 timeout，不因诊断缩短预算。
+            faulthandler.dump_traceback_later(float(dump_at))
             timer = faulthandler
         except (ImportError, ValueError, RuntimeError, OSError):
             timer = None
