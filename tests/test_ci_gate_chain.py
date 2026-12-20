@@ -38,6 +38,11 @@ PREPUSH_REQUIRED = [
     "infrastructure/inventory/script_inventory.py --check-committed-catalog",
     "infrastructure/lint/dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
 ]
+# uf 台账分工（2026-12-20）：工具仓 push 只判站点（未登记/回潮），文档块比对在
+# 主仓 pre-push 与 CI g20——台账 1204 在主仓，判据跟着文档放，兄弟重构 uv/ 时
+# 工具仓任意 push 不再被文档过期连坐。两个半区各钉一头，防止悄悄搬回去。
+PREPUSH_FORBIDDEN = ["--uf-ledger check --index --doc"]
+MAIN_PREPUSH_REQUIRED = ["--uf-ledger check --index --doc"]
 
 fails = []
 
@@ -56,6 +61,14 @@ def main():
     for cmd in PREPUSH_REQUIRED:
         if cmd not in ptext:
             fails.append("pre-push 缺命令：%s" % cmd)
+    for cmd in PREPUSH_FORBIDDEN:
+        if cmd in ptext:
+            fails.append("pre-push 不得带回文档比对（挪主仓/CI）：%s" % cmd)
+    mp = HERE.parent / ".githooks" / "pre-push"
+    mtext = mp.read_text(encoding="utf-8") if mp.is_file() else ""
+    for cmd in MAIN_PREPUSH_REQUIRED:
+        if cmd not in mtext:
+            fails.append("主仓 pre-push 缺命令：%s" % cmd)
     for name in ("pre-push", "pre-commit"):
         p = HERE / ".githooks" / name
         wrapper = p.read_text(encoding="utf-8") if p.is_file() else ""

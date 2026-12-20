@@ -39,12 +39,10 @@ run_gate() {  # $1=根级脚本名，其余=参数
 run_gate infrastructure/inventory/script_inventory.py --check-committed-catalog
 run_gate tools/gate/geom_contract.py --check
 run_gate tools/gate/dep_contract.py --check
-ufdoc=$(ls "$root"/../docs/1204-*.md "$root"/docs/1204-*.md 2>/dev/null | head -1)
-if [ -n "$ufdoc" ]; then
-  run_gate infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc"
-else
-  run_gate infrastructure/lint/dupfunc_scan.py --uf-ledger check --index
-fi
+# uf 台账分工（2026-12-20）：工具仓 push 只判站点（未登记/回潮 = 红）。
+# 文档块比对挪到主仓 pre-push 与 CI g20——台账文档在主仓，兄弟会话重构 uv/ 时
+# 工具仓任意 push 都被文档过期连坐，正是并行推送最大的摩擦源。
+run_gate infrastructure/lint/dupfunc_scan.py --uf-ledger check --index
 # 术语歧义（全量棘轮，~0.2s）：只判工具仓自己的 .md；主仓文档由主仓的 pre-push 判。
 if [ -f "$root/infrastructure/lint/term_lint.py" ]; then
   run_gate infrastructure/lint/term_lint.py "$root"
