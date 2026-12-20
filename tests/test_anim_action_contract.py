@@ -269,7 +269,7 @@ def test_three_probes_use_shared_action_and_metric_layer():
         assert "iter_plan_frames(" in src
     for src in (probe, defect, fw):
         assert "measure_edge_deform(" in src
-    clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    clip = (HERE / "core/anim_clip_suite.py").read_text(encoding="utf-8")
     assert "measure_edge_metrics(" in clip and "l1 / L0k" not in clip
     for src in (probe, defect, fw, rot):
         assert "nla_action_map(" not in src
@@ -289,11 +289,11 @@ def test_three_probes_use_shared_action_and_metric_layer():
 
 
 def test_clip_suite_has_main_guard_and_pose_probe_imports_package():
-    clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    clip = (HERE / "core/anim_clip_suite.py").read_text(encoding="utf-8")
     pose = (HERE / "pose/pose_foot_roll_probe.py").read_text(encoding="utf-8")
     assert 'if __name__ == "__main__":\n    main()' in clip
     assert 'spec_from_file_location' not in pose
-    assert 'from anim import anim_clip_suite as m' in pose
+    assert 'from core import anim_clip_suite as m' in pose
     assert 'out_path = argv[0] if argv else None' in clip
     # 模块级不做场景/CLI 副作用：初始化必须在显式 init_scene()/main() 内
     assert "\n_scope = _load_scope()" not in clip

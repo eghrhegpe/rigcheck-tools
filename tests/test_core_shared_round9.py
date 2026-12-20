@@ -49,7 +49,7 @@ class CoreSharedRound9Test(unittest.TestCase):
     def test_callers_wire_to_core_and_core_has_no_domain_imports(self):
         wiring = {
             "bind/bind_gate.py": "from core import pose_sweep as ps",
-            "section/section_matrix.py": "from core import pose_sweep as ps",
+            "core/section_matrix.py": "from core import pose_sweep as ps",
             "skirt/skirt_gt_merged.py": "from core.parts import hair as hair_mod",
             "skirt/skirt_rule_eval.py": "from core import parts",
             "bone/bone_inside.py": "from core.bone_render import",

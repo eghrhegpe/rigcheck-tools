@@ -75,7 +75,7 @@ def test_walk_run_are_thin_entrypoints_and_no_report_copy_bug():
     assert '"walk_ik.json"' not in gait
     assert 'WALK_READ' not in gait
     # 解析 IK 与 clip_suite 共用纯数学内核
-    clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    clip = (HERE / "core/anim_clip_suite.py").read_text(encoding="utf-8")
     assert "solve_knee" in clip and "derive_pole" in clip
 
 

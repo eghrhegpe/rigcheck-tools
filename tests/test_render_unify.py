@@ -51,8 +51,8 @@ check("stretch_view 用 create_ortho_cam（不自建相机）", "create_ortho_ca
 check("stretch_view 用 render_to 出图（不直接 ops.render）", "render_to(" in sv)
 check("stretch_view 不自设 engine/光照", "render.engine" not in sv and "lights.new(" not in sv)
 
-sec = (HERE / "section" / "section_compare.py").read_text(encoding="utf-8")
-check("section_compare 已登记为渲染消费者", "section/section_compare.py" in toollint.RENDER_CONSUMERS)
+sec = (HERE / "core" / "section_compare.py").read_text(encoding="utf-8")
+check("section_compare 已登记为渲染消费者", "core/section_compare.py" in toollint.RENDER_CONSUMERS)
 check("section_compare 走 setup_section_workbench", "setup_section_workbench" in sec)
 check("section_compare 走 render_to 出图", "render_to(" in sec)
 check("section_compare 不再新建相机", "cameras.new(" not in sec)

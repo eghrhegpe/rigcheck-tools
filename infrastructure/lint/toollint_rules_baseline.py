@@ -24,7 +24,7 @@ STOCK = {
     # 谁改到这些文件，顺手把 raise SystemExit("msg") 改成 rc=2（消息仍走 stderr），
     # 然后把本表对应数字下调。
     "exit-code": {
-        "anim/anim_clip_suite.py": 2,
+        "core/anim_clip_suite.py": 2,
         "anim/anim_matrix.py": 2,
         "chain/chain_bones.py": 2,
         "skirt/skirt_blend_actions.py": 1,

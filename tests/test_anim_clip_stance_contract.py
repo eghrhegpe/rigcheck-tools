@@ -21,7 +21,7 @@ def test_stance_spread_numeric_and_empty():
 
 
 def test_clip_suite_stance_branch_uses_shared_2d_helper():
-    src = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    src = (HERE / "core/anim_clip_suite.py").read_text(encoding="utf-8")
     assert "lateral_spread_mm(" in src
     assert "np.dot(ank[s_][-1] - ANK[s_], LAT)" not in src
 

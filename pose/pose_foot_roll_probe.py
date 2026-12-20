@@ -17,7 +17,7 @@ _sys.path.insert(0, _ROOT)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
-from anim import anim_clip_suite as m  # 标准包导入；clip_suite 已加 __main__ 守卫，import 不执行整段 clips
+from core import anim_clip_suite as m  # 标准包导入；clip_suite 已加 __main__ 守卫，import 不执行整段 clips
 m.init_scene()   # 显式初始化 MeshScope/骨骼 rest/几何缓存（import 本身无副作用）
 arm=m.arm; ob=m.ob; me=m.me
 gn={g.index:g.name for g in ob.vertex_groups}

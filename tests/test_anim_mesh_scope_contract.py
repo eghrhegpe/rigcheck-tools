@@ -18,7 +18,7 @@ def test_gait_uses_all_bound_mesh_scope_and_per_mesh_evidence():
 
 
 def test_clip_suite_uses_mesh_scope_and_mesh_part_rollup():
-    src = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    src = (HERE / "core/anim_clip_suite.py").read_text(encoding="utf-8")
     assert "build_mesh_scope" in src and "MODE_ALL_BOUND" in src
     assert "MESH_INFOS" in src and "_rollup_mesh_frames" in src
     assert ('"scope": scope.summary()' in src) or ('"scope": _scope.summary()' in src)
