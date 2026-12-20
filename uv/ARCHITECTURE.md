@@ -110,6 +110,10 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 - OBJ 解析只允许 `core.mesh_io.load_obj_uv_tri` / `load_obj_vt`（或 `core.objfile`）；`uv/` 内禁止新增手写 `v/vt/f` 行解析器；本地 `load_obj`/`read_obj` 只能是显式契约 adapter 且不得增加入口数量（当前 8 个为上限）。
 - `dup_groups`/`dup_excess` 不得高于基线；触碰任一重复对时优先归并到共享模块，而不是复制到第三处。
 
+部件拆分先保留两个事实：部件来自三维几何标签；UV 岛来自现有面角连接。不要按岛首面把混合部件当成单一部件。
+- 自动衣物换缝遇到含衣物方向标签的混合岛，在该换缝阶段保留原布局并记录跳过原因；诊断记录各部件面数，不自动剪开或改用多数票。
+- 若后续确需切开，单独验收新增的实际缝长、三维面角对应、逐面方向和全图集合法性。
+
 ### R5 CLI 与入口
 - 新 CLI 必须：`argparse` 定义参数；`def main(argv=None) -> int`；退出码 `0` 成功 / `1` 判定不通过或业务拒绝 / `2` 用法或输入缺失；业务逻辑委托给可单测函数。
 - 禁止手写 `while i < len(argv)` 解析循环；禁止在 `main` 内新增超过 80 行的流程（拆 `run_*` 函数）。

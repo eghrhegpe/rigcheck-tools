@@ -22,6 +22,35 @@ class CoarsenTests(unittest.TestCase):
             with self.subTest(angle=angle):
                 np.testing.assert_array_equal(tool._natural_crease_mask(v, faces, corners), [expected])
 
+    def test_garment_exchange_mixed_chart_is_order_independent(self):
+        v = np.array([[0.,0,0],[1.,0,0],[1.,1,0],[0.,1,0],[-1.,0,0]])
+        f = np.array([[0,1,2],[0,2,3],[0,3,4]])
+        rest = v[f,:2].copy()
+        rest[1,1,0] += .01
+        for names in (['torso','sleeve','sleeve'], ['skirt','sleeve','skirt']):
+            for order in (np.arange(3), np.array([1,0,2])):
+                with self.subTest(names=names, order=order.tolist()):
+                    faces, layout = f[order], rest[order].copy()
+                    parts = np.array(names)[order]
+                    edges, adjacent = tool.panels.metrics.build_edges(faces)
+                    args = (np.zeros(3,int),np.ones(3),edges,adjacent,{},parts,2.,.05,2)
+                    with patch.object(cut,'crease_paths',return_value=[]) as propose:
+                        report = tool.body_exchange(v,faces,layout,*args,garment=True,budget_summary=True)
+                        propose.assert_not_called()
+                    chart = report['charts'][0]
+                    self.assertEqual(chart['region'],'mixed')
+                    self.assertEqual(chart['skip'],'mixed garment parts')
+                    self.assertEqual(chart['face_parts'],{name: names.count(name) for name in set(names)})
+                    self.assertEqual(report['budget_summary']['chart_screen']['mixed_garment_parts'],1)
+                    self.assertEqual(report['budget_summary']['untried_budget'],0)
+                    np.testing.assert_array_equal(layout,rest[order])
+                    with patch.object(cut,'crease_paths',return_value=[]) as propose:
+                        plain = tool.body_exchange(v,faces,layout,*args)
+                        propose.assert_called_once()
+                    self.assertEqual(plain['charts'][0]['region'],parts[0])
+                    self.assertNotIn('face_parts',plain['charts'][0])
+                    self.assertNotIn('skip',plain['charts'][0])
+
     def test_body_exchange_chart_screen_separates_early_stages(self):
         v = np.array([[0.,0,0],[1.,0,0],[1.,1,0],[0.,1,0],[-1.,0,0]])
         f = np.array([[0,1,2],[0,2,3],[0,3,4]])
@@ -34,13 +63,17 @@ class CoarsenTests(unittest.TestCase):
         invalid[0,[1,2]] = invalid[0,[2,1]]
         cases = (
             (old,[0,1,2], dict(total=3,too_small=3,no_paid_internal_gap=0,
-                                invalid_rest_or_mixed_hair=0,with_gap_no_candidate=0,with_candidates=0)),
+                                invalid_rest_or_mixed_hair=0,mixed_garment_parts=0,
+                                with_gap_no_candidate=0,with_candidates=0)),
             (old,[0,0,0], dict(total=1,too_small=0,no_paid_internal_gap=1,
-                                invalid_rest_or_mixed_hair=0,with_gap_no_candidate=0,with_candidates=0)),
+                                invalid_rest_or_mixed_hair=0,mixed_garment_parts=0,
+                                with_gap_no_candidate=0,with_candidates=0)),
             (gap,[0,0,0], dict(total=1,too_small=0,no_paid_internal_gap=0,
-                                invalid_rest_or_mixed_hair=0,with_gap_no_candidate=1,with_candidates=0)),
+                                invalid_rest_or_mixed_hair=0,mixed_garment_parts=0,
+                                with_gap_no_candidate=1,with_candidates=0)),
             (invalid,[0,0,0], dict(total=1,too_small=0,no_paid_internal_gap=0,
-                                    invalid_rest_or_mixed_hair=1,with_gap_no_candidate=0,with_candidates=0)),
+                                    invalid_rest_or_mixed_hair=1,mixed_garment_parts=0,
+                                with_gap_no_candidate=0,with_candidates=0)),
         )
         for layout, labels, screen in cases:
             for garment in (False, True):
@@ -110,7 +143,8 @@ class CoarsenTests(unittest.TestCase):
             summary = row['budget_summary']
             self.assertEqual(summary['chart_screen'],
                              dict(total=3,too_small=0,no_paid_internal_gap=0,
-                                  invalid_rest_or_mixed_hair=0,with_gap_no_candidate=0,with_candidates=3))
+                                  invalid_rest_or_mixed_hair=0,mixed_garment_parts=0,
+                                with_gap_no_candidate=0,with_candidates=3))
             self.assertEqual(summary["budget"], budget)
             self.assertEqual(summary["by_region"], {
                 "skirt": dict(queued=2, attempted=budget-2, accepted=budget-3,

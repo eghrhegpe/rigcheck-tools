@@ -1,7 +1,7 @@
 """Experimental adjacent island re-unwrapping on triangulated Y-up T-pose OBJ."""
 import argparse
 from itertools import combinations, chain
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 import sys
 import tempfile
@@ -495,6 +495,9 @@ def sigma_penalty(jac, floor):
     return float(np.sum(d*d)), (u*d[:,None,:])@vh
 
 
+_GARMENT_PARTS = ('sleeve', 'skirt', 'lower_body', 'footwear')
+
+
 def garment_axes(v, f, parts, uv):
     '''T-pose (+X front). Transport world tangents through each rest UV triangle.
     Uncertain projections and unclassified faces retain all three edge guards.
@@ -504,7 +507,7 @@ def garment_axes(v, f, parts, uv):
     out = unit(np.roll(uv,-1,axis=1)-uv)
     center = v[f].mean(1)
     mid = (v[:,2].min()+v[:,2].max())/2
-    for name in ('sleeve','skirt','lower_body','footwear'):
+    for name in _GARMENT_PARTS:
         for side in (-1,1):
             ids = np.flatnonzero((parts==name)&(np.where(center[:,2]<mid,-1,1)==side))
             if not len(ids):
@@ -597,8 +600,15 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
         if np.ptp(owner[ids]) or np.any(weights[ids]<=0) or np.any(np.linalg.det(old[:,1:]-old[:,:1])<=1e-14):
             rec['skip'] = 'mixed hair or invalid rest'
             continue
+        if garment and group < 0:
+            roles = Counter(parts[ids])
+            if len(roles) > 1 and not roles.keys().isdisjoint(_GARMENT_PARTS):
+                rec.update(region='mixed', skip='mixed garment parts')
+                if budget_summary:
+                    rec['face_parts'] = dict(sorted(roles.items()))
+                continue
         fold = _natural_crease_mask(v, f[ids], cc)
-        rec['semantic'] = garment and name in ('sleeve','skirt','lower_body','footwear')
+        rec['semantic'] = garment and name in _GARMENT_PARTS
         floor = cut.weld_turn_floor(old,cc)
         rec['blocked_prefixes'] = 0
         def screen(closed):
@@ -690,11 +700,14 @@ def _body_exchange_summary(row, budget, chart_total, too_small):
     """Account separately for charts screened and shortlisted options budgeted."""
     chart_screen = dict(total=chart_total, too_small=too_small,
                         no_paid_internal_gap=chart_total-too_small-len(row['charts']),
-                        invalid_rest_or_mixed_hair=0, with_gap_no_candidate=0, with_candidates=0)
+                        invalid_rest_or_mixed_hair=0, mixed_garment_parts=0,
+                        with_gap_no_candidate=0, with_candidates=0)
     fields = ('queued', 'attempted', 'accepted', 'rejected', 'untried_after_win', 'untried_budget')
     by_region = {}
     for chart in row['charts']:
-        if 'skip' in chart:
+        if chart.get('skip') == 'mixed garment parts':
+            chart_screen['mixed_garment_parts'] += 1
+        elif 'skip' in chart:
             chart_screen['invalid_rest_or_mixed_hair'] += 1
         elif chart['options']:
             chart_screen['with_candidates'] += 1
