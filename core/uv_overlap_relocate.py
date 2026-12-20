@@ -6,6 +6,7 @@ import numpy as np
 from core.uv_legalize_compat import facade as _facade
 
 from core import uv_injectivity as inj
+from core import uv_params as _uv_params
 from core.uv_chart_partition import (
     _chart_uv_ids, _chart_uv_ownership, split_shared_uv_indices,
 )
@@ -171,8 +172,17 @@ def _chart_bboxes(VT, ids_by_chart):
             for ids in ids_by_chart]
 
 
-def _verified_chart_translation(VT, F, FT, groups, tgt, ids, bboxes, grid_res, pad_px, *,
-                                unit_tile=False, max_shift=None):
+_CHART_TRANSLATION_DEFAULTS = {
+    "grid_res": 2048, "pad_px": 2, "unit_tile": False, "max_shift": None,
+}
+normalize_chart_translation_params = _uv_params.make_param_normalizer(
+    _CHART_TRANSLATION_DEFAULTS, "verified_chart_translation")
+
+
+def _verified_chart_translation(VT, F, FT, groups, tgt, ids, bboxes, params=None, **overrides):
+    cfg = normalize_chart_translation_params(params, **overrides)
+    grid_res = cfg["grid_res"]; pad_px = cfg["pad_px"]
+    unit_tile = cfg["unit_tile"]; max_shift = cfg["max_shift"]
     occ = _facade()._raster_occupancy(VT, F, FT, groups[tgt], grid_res)
     if occ is None:
         return None
@@ -219,7 +229,8 @@ def relocate_uv_chart_transaction(VT, F, FT, target_face, *, max_shift, grid_res
     ids = _chart_uv_ids(staged_ft, groups[tgt])
     # Index isolation has not changed per-corner positions, so original bboxes remain valid.
     move = _verified_chart_translation(staged_uv, F, staged_ft, groups, tgt, ids, bboxes,
-                                       grid_res, pad_px, unit_tile=True, max_shift=max_shift)
+                                       grid_res=grid_res, pad_px=pad_px,
+                                       unit_tile=True, max_shift=max_shift)
     if move is None:
         return VT, FT, dict(receipt, status='NO_VALID_PLACEMENT')
     moved, _, delta = move
@@ -270,7 +281,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 continue
             others = [oc for oc in colliders.get(tgt, {b}) if oc != tgt]
             move = _verified_chart_translation(VT2, F, FT, groups, tgt, ids_by_chart[tgt],
-                                               bboxes, grid_res, pad_px)
+                                               bboxes, grid_res=grid_res, pad_px=pad_px)
             if move is not None:
                 VT2, bboxes[tgt], delta = move
                 fixes.append(dict(action='relocate', step=it, target=tgt, delta=delta,

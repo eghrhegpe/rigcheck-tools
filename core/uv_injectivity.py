@@ -13,7 +13,7 @@
 import collections
 import numpy as np
 from core import uv_geom as _geom
-
+from core import uv_params as _uv_params
 
 
 def missing_uv_corners(FT, faces=None):
@@ -61,8 +61,7 @@ def triangle_faces(VT, F, FT, faces=None):
 
 def chart_groups_from_corners(F, FT, faces=None):
     """按 (3D顶点, UV角点) 共享关系划 UV chart（与资产既有 chart 口径一致；FT 缝点不合并）。"""
-    if faces is None:
-        faces = list(range(len(F)))
+    if faces is None: faces = list(range(len(F)))
     faces = [int(x) for x in faces]
     require_uv_corners(FT, faces)
     corner = collections.defaultdict(list)
@@ -482,15 +481,19 @@ def face_orientation_parity(F, faces):
     reversed_faces = {fi for fi, p in par.items() if p == 1}
     return par, bad, nonman, reversed_faces, comps
 
-def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                include_pairs=True, zero_tol_rel=None, compute_overlaps=True):
+_AUDIT_FACES_DEFAULTS = {"zero_tol": 1e-12, "area_tol": 1e-12, "eps": 1e-12, "include_pairs": True, "zero_tol_rel": None, "compute_overlaps": True}
+normalize_audit_faces_params = _uv_params.make_param_normalizer(_AUDIT_FACES_DEFAULTS, "audit_faces")
+
+
+def audit_faces(V, VT, F, FT, faces=None, params=None, **overrides):
     """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。
 
-    compute_overlaps=False：跳过本面集的 find_overlaps（省掉逐 chart sweep-line 开销）；
-    overlap_pairs/overlap_pair_area/overlap_faces/face_overlap_counts 返回 0/空，且不给 detail。
-    只给 whole_atlas_audit 这类「全图已扫描、按 chart 回填重叠对数」的聚合调用方使用；
-    exact_legal 依赖 overlap_pairs，调用方必须自行回填后再判合法。
+    compute_overlaps=False 跳过 find_overlaps，overlap_* 返回 0/空且无 detail（供
+    whole_atlas_audit 回填）；exact_legal 依赖 overlap_pairs，调用方须自行回填。
+    可选参数由 params 映射或关键字覆盖传入（normalize_audit_faces_params 校验）。
     """
+    cfg = normalize_audit_faces_params(params, **overrides)
+    zero_tol, area_tol, eps, include_pairs, zero_tol_rel, compute_overlaps = (cfg["zero_tol"], cfg["area_tol"], cfg["eps"], cfg["include_pairs"], cfg["zero_tol_rel"], cfg["compute_overlaps"])
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]

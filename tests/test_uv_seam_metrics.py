@@ -118,6 +118,19 @@ def t_all_degenerate_faces_measure_returns_zero_dist_not_crash():
         assert res[k] == 0.0, (k, res[k])
 
 
+def t_measure_params_mapping():
+    UVp = np.array([[0, 0], [0.5, 0], [1, 0], [0, 1], [0.5, 1], [1, 1]], float)
+    kw = m.measure(P6, F6, UVp, F6.copy(), crease_deg=40.0, label="p", front_deg=60.0, return_masks=False)[0]
+    mp = m.measure(P6, F6, UVp, F6.copy(), params={"crease_deg": 40.0, "label": "p", "front_deg": 60.0, "return_masks": False})[0]
+    assert kw == mp
+    try:
+        m.measure(P6, F6, UVp, F6.copy(), params={"not_a_param": 1})
+    except ValueError as exc:
+        assert "not_a_param" in str(exc), exc
+    else:
+        raise AssertionError("unknown measure params key must fail")
+
+
 def t_reference_matching():
     p = P6[F6[::-1]].reshape(-1, 3) * .5
     g = np.arange(12).reshape(-1, 3)[:, ::-1]
@@ -159,11 +172,11 @@ def main():
     for fn in (t_no_seam_single_chart, t_split_uv_makes_seam, t_duplicate_vertices_are_welded,
                t_visible_faces_zbuffer, t_seam_vis_counts_only_hidden,
                t_uv_gap_second_caliber_on_split, t_same_island_internal_gap_counted,
-               t_all_degenerate_faces_measure_returns_zero_dist_not_crash, t_reference_matching,
+               t_all_degenerate_faces_measure_returns_zero_dist_not_crash, t_measure_params_mapping, t_reference_matching,
                t_pair_metrics_do_not_import_uv_solver):
         fn()
         print("PASS %s" % fn.__name__)
-    print("10/10 PASS")
+    print("11/11 PASS")
 
 
 if __name__ == "__main__":

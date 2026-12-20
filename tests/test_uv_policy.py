@@ -207,7 +207,21 @@ def test_presence_is_distinct_from_existing_uv_budget():
         assert rows == ([expected] if expected else [])
 
 
-CASES = [test_presence_is_distinct_from_existing_uv_budget, test_clean_two_charts_pass, test_unknown_overlap_fails_and_conflict_action,
+def test_evaluate_uv_params_mapping_and_policy_override_forwarding():
+    V, VT, F, FT = _combine([_panel(0, 1, uv_box=(0.05, 0.35, 0.05, 0.35))])
+    kw = P.evaluate_uv(V, VT, F, FT, policy="existing_uv_repair", res=512, udim_allowed=True)
+    mp = P.evaluate_uv(V, VT, F, FT, params={"policy": "existing_uv_repair", "res": 512}, udim_allowed=True)
+    assert kw["res"] == mp["res"] == 512 and kw["verdict"] == mp["verdict"]
+    assert kw["relations"]["counts"] == mp["relations"]["counts"]
+    try:
+        P.evaluate_uv(V, VT, F, FT, params={"not_a_param": 1})
+    except ValueError as exc:
+        assert "not_a_param" in str(exc), exc
+    else:
+        raise AssertionError("unknown evaluate_uv params key must fail")
+
+
+CASES = [test_evaluate_uv_params_mapping_and_policy_override_forwarding, test_presence_is_distinct_from_existing_uv_budget, test_clean_two_charts_pass, test_unknown_overlap_fails_and_conflict_action,
          test_mirror_stack_allowed_for_bake_but_conflict_for_generation,
          test_duplicate_part_stack_detected, test_overlap_tolerance_scales_with_resolution,
          test_flip_and_zero_area_are_fail_with_local_repair,

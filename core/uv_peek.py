@@ -265,32 +265,12 @@ def parse_uv(path):
     return faces_v, faces_vt, vt, v_count, mtllib, used_tex
 
 
-def main(path, json_out=None):
-    faces_v, faces_vt, vt, v_count, mtllib, used_tex = parse_uv(path)
+def _uv_tri_area(a, b, c):
+    return abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
 
-    n_vt = len(vt)
-    if n_vt == 0:
-        print("uv_peek:", os.path.basename(path))
-        print("  vt=0  → 零 UV, 不能进贴图阶段")
-        # 白模的正常形态也要落 JSON（viewer F2 要读「vt=0 = 白模 ✓」中性判定，不是缺数）
-        if json_out:
-            # 指纹键不能只在「有 UV」那条分支写：零 UV 件也带源码，缺了就会被
-            # toollint/readout-fp 判成「旧读数」（2026-12-07 小春甜品店服 8 件实测）。
-            _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
-                                   "src_sha": rigcheck_util.sha256_of(path, short=16),
-                                   "tool_rev": UV_TOOL_REV,
-                                   "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 G2 网页 UV 网页展 UV, 拆分件直接 G2 网页贴图)"})
-        return
 
-    degenerate = sum(1 for u, v in vt if not (math.isfinite(u) and math.isfinite(v))) \
-        + sum(1 for i, (u, v) in enumerate(vt) if i and (u, v) == vt[i - 1])
-    lo_u = min(u for u, v in vt); hi_u = max(u for u, v in vt)
-    lo_v = min(v for u, v in vt); hi_v = max(v for u, v in vt)
-    coverage = (hi_u - lo_u) * (hi_v - lo_v)
-
-    # UV 空间三角面积 (vs 网格三角面积比 = 拉伸均匀性粗读), 重叠用栅格直方图近似
-    def tri_area(a, b, c):
-        return abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
+def _scan_uv_overlap(faces_v, faces_vt, vt, n_vt):
+    """UV 空间三角面积 + 64x64 覆盖栅格的重叠比例近似。"""
     overlap_cells = defaultdict(int)
     n_tri = 0
     for fv, ft in zip(faces_v, faces_vt):
@@ -301,7 +281,7 @@ def main(path, json_out=None):
         if not (0 <= ia < n_vt and 0 <= ib < n_vt and 0 <= ic < n_vt):
             continue
         a, b, c = vt[ia], vt[ib], vt[ic]
-        ar = tri_area(a, b, c)
+        ar = _uv_tri_area(a, b, c)
         if ar <= 0:
             continue
         n_tri += 1
@@ -315,29 +295,10 @@ def main(path, json_out=None):
                 v = a[1] * wk + b[1] * wi + c[1] * wj
                 overlap_cells[(int(u * 64), int(v * 64))] += 1
     overlapped_cells = sum(1 for c in overlap_cells.values() if c > 1)
-    overlap_ratio = overlapped_cells / max(len(overlap_cells), 1)
-    islands = uv_island_count(faces_v, faces_vt, vt, v_count)
+    return n_tri, overlapped_cells / max(len(overlap_cells), 1)
 
-    # 721 壳/岛对照 + 焊接感知：岛数可能被「同坐标重复顶点碎片」虚高（v1su 实测 1,408 岛 → 焊后 278）。
-    # 焊后口径用同一个 0.1mm remap 做**虚拟焊接**数岛，不要求用户先改文件；
-    # 2026-12-02：只有 raw≠welded 且 dup_vert_pct 高才叫「未焊件岛数虚高」。
-    nv3, _, faces3d, remap, weld_nv = rigcheck_util.load_obj_faces(path)
-    weld_shells = weld_shell_count(faces3d, remap)
-    islands_welded = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
-    # rev5 UV 岛计数契约：四类计数分开落盘，最终产物以 packed OBJ 拓扑口径为准。
-    raw_topo = uv_island_count(faces_v, faces_vt, vt, v_count)
-    welded_topo = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
-    overlap_components = overlap_component_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
-    dup_verts = nv3 - weld_nv
-    dup_vert_pct = round(100.0 * dup_verts / max(1, nv3), 1)
-    # rev2 的 islands/weld_shells>=10 通道会误报已焊件（v1su 278/26=10.7、dup 0.0%，
-    # 却输出「未焊件…重合顶点 0.0%」的自相矛盾判词）。壳/岛比不是焊接判据：
-    # 已焊件一壳多岛是 UV 缝的正常形态。未焊判据回归「焊后岛数确实减少 + 重合顶点占比高」。
-    # 混元 v1（1,913 岛/60,006 面 ≈ 每面 0.032 岛、dup 0.0%）是「逐面布线」不是未焊，
-    # 由 per_face_uv 通道单独提示；它焊后仍是 1,913 岛，不属于本判据的误判对象。
-    island_inflated = dup_vert_pct >= 20.0 and islands_welded < islands
-    per_face_uv = n_tri > 0 and (islands_welded / n_tri) >= 0.5
 
+def _scan_uv_textures(path, mtllib, used_tex):
     tex_missing = []
     tex_found = 0
     seen = set()
@@ -367,74 +328,143 @@ def main(path, json_out=None):
                             tex_missing.append("贴图缺失: " + tex)
     elif used_tex:
         tex_missing.append("usemtl 存在但 mtllib 未声明")
+    return tex_missing, tex_found
 
+
+def _uv_gate_msg(res):
+    islands_welded = res["uv_islands_welded"]
+    islands = res["uv_islands"]
+    return (f"{islands_welded} 岛（焊后口径，原始 {islands}）"
+            if islands_welded != islands else f"{islands_welded} 岛")
+
+
+def _uv_verdict(res):
+    coverage = res["_coverage_raw"]
+    overlap_ratio = res["_overlap_ratio_raw"]
+    islands_welded = res["uv_islands_welded"]
+    islands = res["uv_islands"]
+    gate_msg = _uv_gate_msg(res)
+    if res["vt"] == 0 or coverage == 0:
+        return "零/退化 UV → 禁止进 S5"
+    if res["tex_missing"]:
+        return "UV 在, 贴图链断 → 先补 mtl/贴图"
+    if res["weld_hint"]:
+        return (f"未焊件：原始 {islands} 岛含同坐标重复顶点碎片，{gate_msg}"
+                f"（重合顶点 {res['dup_vert_pct']}%）→ 岛数闸门按焊后口径判"
+                + (f"；仍 >{rigcheck_util.UV_ISLAND_GATE} → 禁采样型取色/岛选拆件"
+                   if islands_welded > rigcheck_util.UV_ISLAND_GATE
+                   else f"；≤{rigcheck_util.UV_ISLAND_GATE} 可进"))
+    if res["per_face_uv"]:
+        return (f"逐面 UV：{gate_msg} / {res['uv_tri']} 面 ≈ 每面一岛 → 重展 UV，禁采样取色"
+                "（多材质分块也可能如此，先看材质数再定）")
+    if islands_welded > rigcheck_util.UV_ISLAND_GATE:
+        return (f"岛数 {gate_msg} >{rigcheck_util.UV_ISLAND_GATE} → 禁采样型取色/岛选拆件"
+                + ("；生成端直出贴图不受限（overlap≈1 对称镜像叠放属常态）"
+                   if overlap_ratio > 0.5 else "；生成端直出贴图不受限"))
+    if overlap_ratio > 0.5:
+        return ("UV 大面积重叠 → 图集烘焙会串色; 走顶点色/烘焙通道前先重排 UV "
+                "(芳乃走顶点色正是这个原因)")
+    return "PASS (S5 可进)"
+
+
+def _build_uv_result(path, uvdata):
+    faces_v, faces_vt, vt, v_count, mtllib, used_tex = uvdata
+    n_vt = len(vt)
+    degenerate = sum(1 for u, v in vt if not (math.isfinite(u) and math.isfinite(v))) \
+        + sum(1 for i, (u, v) in enumerate(vt) if i and (u, v) == vt[i - 1])
+    lo_u = min(u for u, v in vt); hi_u = max(u for u, v in vt)
+    lo_v = min(v for u, v in vt); hi_v = max(v for u, v in vt)
+    coverage = (hi_u - lo_u) * (hi_v - lo_v)
+    n_tri, overlap_ratio = _scan_uv_overlap(faces_v, faces_vt, vt, n_vt)
+    islands = uv_island_count(faces_v, faces_vt, vt, v_count)
+    # 721 壳/岛对照 + 焊接感知：岛数可能被「同坐标重复顶点碎片」虚高（v1su 实测 1,408 岛 → 焊后 278）。
+    nv3, _, faces3d, remap, weld_nv = rigcheck_util.load_obj_faces(path)
+    weld_shells = weld_shell_count(faces3d, remap)
+    islands_welded = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
+    # rev5 UV 岛计数契约：四类计数分开落盘，最终产物以 packed OBJ 拓扑口径为准。
+    raw_topo = uv_island_count(faces_v, faces_vt, vt, v_count)
+    welded_topo = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
+    overlap_components = overlap_component_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
+    dup_verts = nv3 - weld_nv
+    dup_vert_pct = round(100.0 * dup_verts / max(1, nv3), 1)
+    island_inflated = dup_vert_pct >= 20.0 and islands_welded < islands
+    per_face_uv = n_tri > 0 and (islands_welded / n_tri) >= 0.5
+    tex_missing, tex_found = _scan_uv_textures(path, mtllib, used_tex)
+    res = {
+        "file": os.path.basename(path), "vt": n_vt,
+        # 源件指纹 + 判据版本（docs/720 freshness 口径）：没有它们，判据升级后旧读数
+        # 因 mtime 门控永不重算、且与 GLB 读数（无 weld 概念）缺键难辨——评审 B4-#1。
+        "src_sha": rigcheck_util.sha256_of(path, short=16),
+        "tool_rev": UV_TOOL_REV,
+        "faces": len(faces_v), "uv_tri": n_tri,
+        # 147 B5: bbox 面积改名 uv_bbox_area；旧键 uv_coverage 留一版兼容（读侧过渡）
+        "uv_bbox_area": round(coverage, 4), "uv_coverage": round(coverage, 4),
+        "uv_overlap": round(overlap_ratio, 4),
+        "degenerate_vt": degenerate, "uv_islands": islands,
+        "uv_islands_welded": islands_welded,
+        "chart_count": None,
+        "uv_topo_island_count": welded_topo,
+        "uv_topo_island_count_raw": raw_topo,
+        "packed_island_count": welded_topo,
+        "overlap_component_count": overlap_components,
+        "island_contract_rev": 1,
+        "per_face_uv": per_face_uv,
+        "weld_shells": weld_shells, "dup_vert_pct": dup_vert_pct,
+        "weld_hint": island_inflated,
+        "mtllib": mtllib, "textures_found": tex_found, "tex_missing": tex_missing,
+        "verdict": "",
+        "_coverage_raw": coverage, "_overlap_ratio_raw": overlap_ratio,
+    }
+    res["verdict"] = _uv_verdict(res)
+    return res
+
+
+def _print_uv_result(path, res):
+    coverage = res["_coverage_raw"]
+    overlap_ratio = res["_overlap_ratio_raw"]
     print("uv_peek:", os.path.basename(path))
-    print(f"  vt={n_vt} (faces={len(faces_v)}, uv-tri={n_tri})")
+    print(f"  vt={res['vt']} (faces={res['faces']}, uv-tri={res['uv_tri']})")
     print(f"  uv_bbox_area={coverage:.3f}   UV 图集占了多大画布；<0.5 = 一半画布浪费了")
     print(f"  uv_overlap={overlap_ratio:.3f}   UV 三角互相叠放程度；>0.05 = 叠着贴图会串色（对称件镜像叠放属正常）")
-    print(f"  degenerate_vt={degenerate}   塌缩成一点的 UV 坐标数；>0 = 贴图上会出现细条纹")
-    print(f"  uv_islands={islands}   UV 岛数；>{rigcheck_util.UV_ISLAND_GATE} = 岛太碎，不能按岛取色、不能按岛拆件")
-    print(f"  uv_islands_welded={islands_welded}   把重合顶点焊起来后的岛数（判闸门用这个，防碎片虚高）")
-    print(f"  uv_topo_island_count={welded_topo}  packed_island_count={welded_topo}  overlap_component_count={overlap_components}  chart_count=None")
-    print(f"  weld_shells={weld_shells}  dup_vert={dup_vert_pct}%   "
+    print(f"  degenerate_vt={res['degenerate_vt']}   塌缩成一点的 UV 坐标数；>0 = 贴图上会出现细条纹")
+    print(f"  uv_islands={res['uv_islands']}   UV 岛数；>{rigcheck_util.UV_ISLAND_GATE} = 岛太碎，不能按岛取色、不能按岛拆件")
+    print(f"  uv_islands_welded={res['uv_islands_welded']}   把重合顶点焊起来后的岛数（判闸门用这个，防碎片虚高）")
+    print(f"  uv_topo_island_count={res['uv_topo_island_count']}  packed_island_count={res['packed_island_count']}  overlap_component_count={res['overlap_component_count']}  chart_count=None")
+    print(f"  weld_shells={res['weld_shells']}  dup_vert={res['dup_vert_pct']}%   "
           f"(壳 = 3D 上连在一起的整块；壳少岛多 = 只是 UV 缝多，正常)")
-    print(f"  mtllib={mtllib}  textures_found={tex_found}")
-    for m in tex_missing:
+    print(f"  mtllib={res['mtllib']}  textures_found={res['textures_found']}")
+    for m in res["tex_missing"]:
         print("  !! " + m)
-    gate_msg = (f"{islands_welded} 岛（焊后口径，原始 {islands}）"
-                if islands_welded != islands else f"{islands_welded} 岛")
-    if n_vt == 0 or coverage == 0:
-        verdict = "零/退化 UV → 禁止进 S5"
-    elif tex_missing:
-        verdict = "UV 在, 贴图链断 → 先补 mtl/贴图"
-    elif island_inflated:
-        verdict = (f"未焊件：原始 {islands} 岛含同坐标重复顶点碎片，{gate_msg}"
-                   f"（重合顶点 {dup_vert_pct}%）→ 岛数闸门按焊后口径判"
-                   + (f"；仍 >{rigcheck_util.UV_ISLAND_GATE} → 禁采样型取色/岛选拆件"
-                      if islands_welded > rigcheck_util.UV_ISLAND_GATE
-                      else f"；≤{rigcheck_util.UV_ISLAND_GATE} 可进"))
-    elif per_face_uv:
-        verdict = (f"逐面 UV：{gate_msg} / {n_tri} 面 ≈ 每面一岛 → 重展 UV，禁采样取色"
-                   "（多材质分块也可能如此，先看材质数再定）")
-    elif islands_welded > rigcheck_util.UV_ISLAND_GATE:
-        verdict = (f"岛数 {gate_msg} >{rigcheck_util.UV_ISLAND_GATE} → 禁采样型取色/岛选拆件"
-                   + ("；生成端直出贴图不受限（overlap≈1 对称镜像叠放属常态）"
-                      if overlap_ratio > 0.5 else "；生成端直出贴图不受限"))
-    elif overlap_ratio > 0.5:
-        verdict = ("UV 大面积重叠 → 图集烘焙会串色; 走顶点色/烘焙通道前先重排 UV "
-                   "(芳乃走顶点色正是这个原因)")
-    else:
-        verdict = "PASS (S5 可进)"
-    print(f"  判读: {verdict}")
+    print(f"  判读: {res['verdict']}")
 
+
+def _public_uv_result(res):
+    return {k: v for k, v in res.items() if not str(k).startswith("_")}
+
+
+def _emit_zero_uv(path, json_out):
+    print("uv_peek:", os.path.basename(path))
+    print("  vt=0  → 零 UV, 不能进贴图阶段")
+    # 白模的正常形态也要落 JSON（viewer F2 要读「vt=0 = 白模 ✓」中性判定，不是缺数）
+    if json_out:
+        # 指纹键不能只在「有 UV」那条分支写：零 UV 件也带源码，缺了就会被
+        # toollint/readout-fp 判成「旧读数」（2026-12-07 小春甜品店服 8 件实测）。
+        _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
+                               "src_sha": rigcheck_util.sha256_of(path, short=16),
+                               "tool_rev": UV_TOOL_REV,
+                               "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 G2 网页 UV 网页展 UV, 拆分件直接 G2 网页贴图)"})
+
+
+def main(path, json_out=None):
+    uvdata = parse_uv(path)
+    if len(uvdata[2]) == 0:
+        _emit_zero_uv(path, json_out)
+        return
+    res = _build_uv_result(path, uvdata)
+    _print_uv_result(path, res)
     # 142/E1c：--json 落盘（字段名=本脚本变量名，viewer 只读此 JSON 不现算；stdout 口径不动）
     if json_out:
-        _write_json(json_out, {
-            "file": os.path.basename(path), "vt": n_vt,
-            # 源件指纹 + 判据版本（docs/720 freshness 口径）：没有它们，判据升级后旧读数
-            # 因 mtime 门控永不重算、且与 GLB 读数（无 weld 概念）缺键难辨——评审 B4-#1。
-            "src_sha": rigcheck_util.sha256_of(path, short=16),
-            "tool_rev": UV_TOOL_REV,
-            "faces": len(faces_v), "uv_tri": n_tri,
-            # 147 B5: bbox 面积改名 uv_bbox_area；旧键 uv_coverage 留一版兼容（读侧过渡）
-            "uv_bbox_area": round(coverage, 4), "uv_coverage": round(coverage, 4),
-            "uv_overlap": round(overlap_ratio, 4),
-            "degenerate_vt": degenerate, "uv_islands": islands,
-            # 焊后口径（虚拟焊接，不改文件）：消费端比较岛数用这个；`uv_islands` 保留
-            # 原始导出口径供对账。两者差 = 同坐标重复顶点造成的虚高（rev3，2026-12-02）。
-            "uv_islands_welded": islands_welded,
-            "chart_count": None,
-            "uv_topo_island_count": welded_topo,
-            "uv_topo_island_count_raw": raw_topo,
-            "packed_island_count": welded_topo,
-            "overlap_component_count": overlap_components,
-            "island_contract_rev": 1,
-            "per_face_uv": per_face_uv,
-            "weld_shells": weld_shells, "dup_vert_pct": dup_vert_pct,
-            "weld_hint": island_inflated,
-            "mtllib": mtllib, "textures_found": tex_found, "tex_missing": tex_missing,
-            "verdict": verdict,
-        })
+        _write_json(json_out, _public_uv_result(res))
 
 
 def _write_json(out, rep):

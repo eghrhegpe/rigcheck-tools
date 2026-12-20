@@ -286,7 +286,21 @@ def t_overlap_budget_rejects_empty_limit():
             raise AssertionError('nonpositive overlap budget must not look like a clean scan')
 
 
-CASES=[t_overlap_budget_caps_each_ordered_prefix,t_overlap_budget_rejects_empty_limit,t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce,t_clip_area_pre_matches_clip_area]
+def t_audit_faces_params_mapping():
+    V,VT,F,FT=_mesh([[(0,0),(1,0),(0,1)]])
+    a=inj.audit_faces(V,VT,F,FT,[0],params={"area_tol":1e-12,"include_pairs":False})
+    b=inj.audit_faces(V,VT,F,FT,[0],area_tol=1e-12,include_pairs=False)
+    assert a==b
+    try:
+        inj.audit_faces(V,VT,F,FT,[0],params={"not_a_param":1})
+    except ValueError as exc:
+        assert "not_a_param" in str(exc), exc
+    else:
+        raise AssertionError("unknown audit_faces params key must fail")
+    print('OK audit_faces_params_mapping')
+
+
+CASES=[t_overlap_budget_caps_each_ordered_prefix,t_audit_faces_params_mapping,t_overlap_budget_rejects_empty_limit,t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps,t_find_overlaps_matches_bruteforce_tri_positive_overlap,t_find_overlaps_grid_widephase_matches_bruteforce,t_clip_area_pre_matches_clip_area]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

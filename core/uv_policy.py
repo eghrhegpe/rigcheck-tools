@@ -24,6 +24,7 @@ from proc_io import write_json, ensure_utf8_stdio  # noqa: E402
 from core import uv_injectivity as inj  # noqa: E402
 from core import uv_legalize as LG  # noqa: E402
 from core import uv_weld_view as WV  # noqa: E402
+from core import uv_params as _uv_params  # noqa: E402
 
 POLICIES = {
     # 投影 / 程序化烘焙：允许经几何证据验证的镜像/重复部件堆叠；微小未知重叠仅记风险
@@ -453,11 +454,27 @@ def evaluate_uv_policy(facts, relations, policy="bake_projection", *, res=None, 
     )
 
 
-def evaluate_uv(V, VT, F, FT, *, policy="bake_projection", res=2048, area_tol=1e-12,
-                zero_tol=1e-12, material_of_face=None, tol_frac=0.02, **overrides):
-    """一站式入口，返回 JSON 友好 dict（不含内部大数组）。"""
-    facts = measure_uv_facts(V, VT, F, FT, res=res, area_tol=area_tol, zero_tol=zero_tol)
-    rel = classify_uv_relations(facts, material_of_face=material_of_face, tol_frac=tol_frac)
+_EVALUATE_UV_DEFAULTS = {
+    "policy": "bake_projection", "res": 2048, "area_tol": 1e-12,
+    "zero_tol": 1e-12, "material_of_face": None, "tol_frac": 0.02,
+}
+normalize_evaluate_uv_params = _uv_params.make_param_normalizer(
+    _EVALUATE_UV_DEFAULTS, "evaluate_uv")
+
+
+def evaluate_uv(V, VT, F, FT, params=None, **overrides):
+    """一站式入口，返回 JSON 友好 dict（不含内部大数组）。
+
+    本入口配置（policy/res/area_tol/zero_tol/material_of_face/tol_frac）通过 params
+    映射或关键字覆盖；其余关键字继续透传给 evaluate_uv_policy 作为策略覆盖项。
+    """
+    cfg_over = {k: overrides.pop(k) for k in list(overrides) if k in _EVALUATE_UV_DEFAULTS}
+    cfg = normalize_evaluate_uv_params(params, **cfg_over)
+    policy = cfg["policy"]; res = cfg["res"]
+    facts = measure_uv_facts(V, VT, F, FT, res=res, area_tol=cfg["area_tol"],
+                             zero_tol=cfg["zero_tol"])
+    rel = classify_uv_relations(facts, material_of_face=cfg["material_of_face"],
+                                tol_frac=cfg["tol_frac"])
     rep = evaluate_uv_policy(facts, rel, policy=policy, res=res, **overrides)
     return dict(verdict=rep["verdict"], policy=policy, res=int(res),
                 facts=_public(facts), relations=rel, policy_report=rep)

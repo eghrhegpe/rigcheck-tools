@@ -33,6 +33,7 @@ from core import uv_peek as up          # 岛口径唯一实现（round(uv,4) �
 from proc_io import write_json  # noqa: E402
 from core import uv_obj_io as _obj_io  # noqa: E402
 from core import uv_geom as _geom  # noqa: E402
+from core import uv_params as _uv_params  # noqa: E402
 from core.uv_part_regions import classify_parts  # noqa: E402
 
 
@@ -180,29 +181,34 @@ def weld_by_position(P, F, UV, eps=1e-5):
     return inv.astype(int), first
 
 
-def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_masks=False):
-    # 位置焊接：原件本来就共享顶点，xatlas 输出靠它把重复顶点并回去（否则缝长读 0）
+_MEASURE_DEFAULTS = {
+    "crease_deg": 40.0, "label": "", "front_deg": 60.0, "return_masks": False,
+}
+normalize_measure_params = _uv_params.make_param_normalizer(
+    _MEASURE_DEFAULTS, "seam_measure")
+
+
+def _measure_weld_inputs(P, F, UV):
     inv, first = weld_by_position(P, F, UV)
     Fw = inv[F]
     if len(np.unique(Fw)) < len(P):
         P = P[first]
         F = Fw
+    return P, F
 
-    A3 = face_areas3(P, F)
-    A2 = face_areas2(UVp, F, UV)
-    good = (A3 > 1e-14) & (A2 > 1e-14)
-    E, e2f = build_edges(F)
 
-    # 岛标签走 uv_peek 的唯一实现（部分件会被跳过 → None），不再自建第三套口径
+def _measure_chart_roots(P, F, UVp, UV):
     corners, nchart = up.uv_island_labels((F + 1).tolist(), (UV + 1).tolist(),
                                           UVp.tolist(), len(P))
     root = np.full(len(F), -1, int)
     for fi, c in enumerate(corners):
         if c:
             root[fi] = int(c[0])
+    return root, nchart
 
-    # 片内归一后的面积畸变
-    r = np.ones(len(F))
+
+def _measure_distortion(A3, A2, root, good):
+    r = np.ones(len(A3))
     for cid in np.unique(root[root >= 0]):
         m = (root == cid) & good
         if not m.any():
@@ -211,26 +217,24 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         if base > 0:
             r[m] = (A3[m] / A2[m]) / base
     r = np.clip(r, 1e-6, None)
-    dist = np.maximum(r, 1.0 / r)
+    return np.maximum(r, 1.0 / r)
 
+
+def _measure_topology_fields(ctx):
+    P = ctx["P"]; F = ctx["F"]; UVp = ctx["UVp"]; UV = ctx["UV"]
+    root = ctx["root"]; E = ctx["E"]; e2f = ctx["e2f"]
     # 缝 = 两侧面岛根不同的内部边
     seam = np.zeros(len(E), bool)
     for ei, fs in enumerate(e2f):
         if len(fs) != 2:
             continue
-        a, b = int(E[ei, 0]), int(E[ei, 1])
         ra, rb = root[fs[0]], root[fs[1]]
         if ra >= 0 and rb >= 0 and ra != rb:
             seam[ei] = True
     L = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
-    seam_len = float(L[seam].sum())
-    area = float(A3.sum())
     ang = dihedral_deg(P, F, E, e2f)
-    on_crease = seam & (ang > crease_deg)
-
+    on_crease = seam & (ang > ctx["crease_deg"])
     # 第二口径：真实 UV 跳变边（内部流形边上，至少一端角点 UV 差 > ATOL）。
-    # 契约缝按「岛根不同」计数，会把同岛内的显式切口/单边缝合剩余跳变漏掉；
-    # 这里独立按端点 UV 连续性统计，不能拿它替换契约缝，两个都要报。
     uv_gap = np.zeros(len(E), bool)
     uv_gap_atol = 1e-4
     for ei, fs in enumerate(e2f):
@@ -245,26 +249,27 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
             diff = max(diff, float(d.max()))
         if diff > uv_gap_atol:
             uv_gap[ei] = True
-    uv_gap_len = float(L[uv_gap].sum())
-    uv_gap_on_crease = uv_gap & (ang > crease_deg)
+    ctx.update(L=L, ang=ang, seam=seam, on_crease=on_crease, uv_gap=uv_gap,
+               seam_len=float(L[seam].sum()), uv_gap_len=float(L[uv_gap].sum()),
+               uv_gap_on_crease=uv_gap & (ang > ctx["crease_deg"]))
 
+
+def _measure_visibility_fields(ctx):
+    P = ctx["P"]; F = ctx["F"]; E = ctx["E"]; e2f = ctx["e2f"]
+    seam = ctx["seam"]; uv_gap = ctx["uv_gap"]; L = ctx["L"]; A3 = ctx["A3"]
+    area = float(A3.sum())
     # 正面缝：OBJ 空间里正对观众的方向是 +Z（Blender -Y 经 (x,z,-y) 映射到 +Z）。
-    # 判据不是「缝多长」，而是「缝有没有堆在观众看得见的那一面」——所以用浓缩比：
-    # 缝落在正面的长度占比 / 正面面积占比。>1 表示缝往脸上/胸上跑。
     nrm = face_normals(P, F)
-    front_face = nrm[:, 2] > math.cos(math.radians(front_deg))
+    front_face = nrm[:, 2] > math.cos(math.radians(ctx["front_deg"]))
     front_len = 0.0
-    dbl = 0.0
     for ei in np.flatnonzero(seam):
         fs = e2f[ei]
         nm = nrm[fs[0]] + nrm[fs[1]]
         ln = float(np.linalg.norm(nm))
         nm = nm / ln if ln > 1e-12 else nm
-        if nm[2] > math.cos(math.radians(front_deg)):
+        if nm[2] > math.cos(math.radians(ctx["front_deg"])):
             front_len += float(L[ei])
     front_area = float(A3[front_face].sum())
-    area = float(A3.sum())
-
     # 看得见的缝：把「法线朝观众」换成「正交投影后真的露在最前面」（挡住的也算不露）
     try:
         vis, vis_area = visible_faces(P, F)
@@ -280,6 +285,15 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         fs = e2f[ei]
         if vis[fs[0]] and vis[fs[1]]:
             uv_gap_vis_len += float(L[ei])
+    ctx.update(area=area, front_len=front_len, front_area=front_area, vis=vis,
+               vis_area=vis_area, vis_seam_len=vis_seam_len, uv_gap_vis_len=uv_gap_vis_len)
+
+
+def _measure_summary(ctx, label, nchart):
+    L = ctx["L"]; ang = ctx["ang"]; seam = ctx["seam"]; seam_len = ctx["seam_len"]
+    uv_gap = ctx["uv_gap"]; uv_gap_len = ctx["uv_gap_len"]
+    uv_gap_on_crease = ctx["uv_gap_on_crease"]; on_crease = ctx["on_crease"]
+    area = ctx["area"]; dist = ctx["dist"]; good = ctx["good"]
     dgood = dist[good]
     if dgood.size:
         d50, d95, d99, dmax = (float(np.percentile(dgood, 50)),
@@ -289,9 +303,11 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
     else:
         # 全部面退化（3D 面积或 UV 面积为 0）：没有可算畸变的样本，给 0 哨兵而不是让 np.percentile 崩。
         d50 = d95 = d99 = dmax = 0.0
-    res = {
+    front_len = ctx["front_len"]; front_area = ctx["front_area"]
+    vis_area = ctx["vis_area"]; vis_seam_len = ctx["vis_seam_len"]
+    return {
         "label": label,
-        "faces": int(len(F)),
+        "faces": int(len(ctx["F"])),
         "charts": int(nchart),
         "area_mm2": round(area, 1),
         "seam_len_mm": round(seam_len, 1),
@@ -302,14 +318,14 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         "uv_gap_edges": int(uv_gap.sum()),
         "uv_gap_on_crease_mm": round(float(L[uv_gap_on_crease].sum()), 1),
         "uv_gap_on_crease_frac": round(float(L[uv_gap_on_crease].sum() / (uv_gap_len + 1e-12)), 3),
-        "uv_gap_vis_mm": round(uv_gap_vis_len, 1),
+        "uv_gap_vis_mm": round(ctx["uv_gap_vis_len"], 1),
         "dist_p50": round(d50, 3),
         "dist_p95": round(d95, 3),
         "dist_p99": round(d99, 3),
         "dist_max": round(dmax, 3),
         "seam_on_crease_frac": round(float(L[on_crease].sum() / (seam_len + 1e-12)), 3),
         "seam_on_crease_mm": round(float(L[on_crease].sum()), 1),
-        "crease_edges": int((ang > crease_deg).sum()),
+        "crease_edges": int((ang > ctx["crease_deg"]).sum()),
         "front_area_frac": round(front_area / (area + 1e-12), 3),
         "seam_front_mm": round(front_len, 1),
         "seam_front_frac": round(front_len / (seam_len + 1e-12), 3),
@@ -321,8 +337,27 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         "seam_vis_enrich": round((vis_seam_len / (seam_len + 1e-12))
                                  / (vis_area / (area + 1e-12) + 1e-12), 2),
     }
-    if return_masks:
-        return res, root, dist, {"P": P, "F": F, "E": E, "seam": seam, "vis": vis, "uv_gap": uv_gap, "angles": ang}
+
+
+def measure(P, F, UVp, UV, params=None, **overrides):
+    cfg = normalize_measure_params(params, **overrides)
+    # 位置焊接：原件本来就共享顶点，xatlas 输出靠它把重复顶点并回去（否则缝长读 0）
+    P, F = _measure_weld_inputs(P, F, UV)
+    A3 = face_areas3(P, F)
+    A2 = face_areas2(UVp, F, UV)
+    good = (A3 > 1e-14) & (A2 > 1e-14)
+    E, e2f = build_edges(F)
+    root, nchart = _measure_chart_roots(P, F, UVp, UV)
+    dist = _measure_distortion(A3, A2, root, good)
+    ctx = dict(P=P, F=F, UVp=UVp, UV=UV, E=E, e2f=e2f, root=root, A3=A3,
+               dist=dist, good=good, crease_deg=cfg["crease_deg"],
+               front_deg=cfg["front_deg"])
+    _measure_topology_fields(ctx)
+    _measure_visibility_fields(ctx)
+    res = _measure_summary(ctx, cfg["label"], nchart)
+    if cfg["return_masks"]:
+        return res, root, dist, {"P": P, "F": F, "E": E, "seam": ctx["seam"],
+                                 "vis": ctx["vis"], "uv_gap": ctx["uv_gap"], "angles": ctx["ang"]}
     return res, root, dist
 
 
@@ -415,7 +450,7 @@ def compare_regions(source, reference, crease, png=""):
     unit = 1000. if np.abs(v).max() < 10 else 1.
     def audit(x, faces, tex, indices):
         return measure(x[:, [2, 1, 0]] * [-unit, unit, unit], faces, tex, indices,
-                       crease, return_masks=True)
+                       crease_deg=crease, return_masks=True)
     local, _, _, lm = audit(v, f, u, ft)
     ref, _, _, rm = audit(p, g, b, gt)
     parts = classify_parts(v, f, build_edges(f)[1])
@@ -504,14 +539,14 @@ def main(argv=None):
     scale = 1000.0 if np.abs(V).max() < 10 else 1.0      # 米制资产换到 mm
     V = V * scale
     name = os.path.splitext(os.path.basename(a.obj))[0]
-    res0, cid0, d0 = measure(V, F, UVp, UV, a.crease_deg, label=name + "｜原件")
+    res0, cid0, d0 = measure(V, F, UVp, UV, crease_deg=a.crease_deg, label=name + "｜原件")
     rows = [res0]
     if a.png:
         layout_png(V, F, UVp, UV, cid0, d0, a.png, title=res0["label"])
     if a.xatlas:
         try:
             P2, F2, UVp2, UV2, dropped = xatlas_uv(V, F)
-            res1, cid1, d1 = measure(P2, F2, UVp2, UV2, a.crease_deg, label=name + "｜xatlas")
+            res1, cid1, d1 = measure(P2, F2, UVp2, UV2, crease_deg=a.crease_deg, label=name + "｜xatlas")
             res1["dropped_degenerate_faces"] = int(dropped)
             rows.append(res1)
             if a.png:
