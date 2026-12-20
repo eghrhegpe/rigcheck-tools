@@ -3,7 +3,7 @@
 
     blender -b 02_reheat.blend -P _rigcheck/pose_sweep.py -- \
         [--bone DEF-upper_arm.L] [--x -60,60,30] [--z -60,60,30] \
-        [--out sweep.json] [--shots 3 --shotdir shots/]
+        [--refine 24 --refine-top 3] [--out sweep.json] [--shots 3 --shotdir shots/]
 
 为什么要有（2026-12-06 夜）：
   `bind_audit` 的姿态表是**六条定值**（`upper_arm_fk.R` 40° 一类），一次只动一根骨、一个方向。
@@ -15,6 +15,9 @@
      每格只动这一根骨，其余 `matrix_basis` 清零。
   2. 每格测**所有边**的摆后/摆前长度比，按件分到 skin / hair / cloth 三档取最大。
   3. 输出最坏的若干格；`--shots N` 把最坏的 N 格渲出来（同一机位，便于对照）。
+  4. `--refine N` 可选自适应加密：按 skin/hair/cloth 各自 p99.9 最坏格（每类
+     `--refine-top` 个种子）在相邻粗格中点补扫，最多补 N 个点；不传时与网格扫描完全一致。
+     规划纯逻辑在 `core.sweep.refine_plan`，本文件只负责姿态测量。
 
 口径边界：
   - 只动一根骨，不含 IK 目标、不含肘/腕的联动；它是**压力扫描**，不是动作可用性验证。
@@ -130,7 +133,8 @@ def _pose_base_only(arm):
     _flush()
 
 
-def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
+def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_top=3,
+          stats=None):
     _clear(arm)
     if BASE:
         _cp.apply_base(arm, BASE)
@@ -169,6 +173,35 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
         E0 = E1 = np.zeros(0, dtype=np.int64)
         base_all = np.zeros(0)
         mid_all = np.zeros((0, 3))
+
+    def _measure(bone, ax, az):
+        if not _pose2(arm, bone, ax, az):
+            return []
+        cur = {o.name: _co(o) for o in meshes}
+        if not part_items:
+            return []
+        cat = np.concatenate([cur[n] for n in edge_order])
+        L_all = np.linalg.norm(cat[E0] - cat[E1], axis=1)
+        out = []
+        for n, e2, b0, lo, hi in part_items:
+            L = L_all[lo:hi]
+            r = L / b0
+            # 尖刺口径交给内核（ADR §十六/§二十.9）：比>2.5 且 伸长>10mm
+            sp = int(((r > mm.SPIKE_RATIO) & (L - b0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
+            i = int(r.argmax())
+            mid = mid_all[lo + i]
+            out.append({"bone": bone, "x": ax, "z": az, "part": n,
+                        "class": klass(n), "ratio": round(float(r.max()), 3),
+                        "p999": round(float(mm.quantile(r, mm.P999_Q)), 3),
+                        "els": round(float(np.abs(r - 1.0).mean()), 4),
+                        "abs_p999_mm": round(float(mm.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
+                        "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
+                        "spikes": sp,
+                        "n": int(len(r)),
+                        "spike_rate": round(float(sp) / max(len(r), 1), 5),
+                        "at": [round(float(v), 3) for v in mid]})
+        return out
+
     rows = []
     for bone in bones:
         if bone not in arm.pose.bones:
@@ -178,30 +211,17 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
             for az in zs:
                 if ax == 0 and az == 0:
                     continue
-                if not _pose2(arm, bone, ax, az):
-                    continue
-                cur = {o.name: _co(o) for o in meshes}
-                if not part_items:
-                    continue
-                cat = np.concatenate([cur[n] for n in edge_order])
-                L_all = np.linalg.norm(cat[E0] - cat[E1], axis=1)
-                for n, e2, b0, lo, hi in part_items:
-                    L = L_all[lo:hi]
-                    r = L / b0
-                    # 尖刺口径交给内核（ADR §十六/§二十.9）：比>2.5 且 伸长>10mm
-                    sp = int(((r > mm.SPIKE_RATIO) & (L - b0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
-                    i = int(r.argmax())
-                    mid = mid_all[lo + i]
-                    rows.append({"bone": bone, "x": ax, "z": az, "part": n,
-                                 "class": klass(n), "ratio": round(float(r.max()), 3),
-                                 "p999": round(float(mm.quantile(r, mm.P999_Q)), 3),
-                                 "els": round(float(np.abs(r - 1.0).mean()), 4),
-                                 "abs_p999_mm": round(float(mm.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
-                                 "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
-                                 "spikes": sp,
-                                 "n": int(len(r)),
-                                 "spike_rate": round(float(sp) / max(len(r), 1), 5),
-                                 "at": [round(float(v), 3) for v in mid]})
+                rows.extend(_measure(bone, ax, az))
+    refined_n = 0
+    if int(refine or 0) > 0:
+        plan = _cs.refine_plan(rows, xs, zs, top_k=refine_top, max_points=int(refine))
+        for bone, ax, az in plan:
+            if bone not in arm.pose.bones:
+                continue
+            rows.extend(_measure(bone, ax, az))
+        refined_n = len(plan)
+    if stats is not None:
+        stats["refined_points"] = refined_n
     _clear(arm)
     return rows
 
@@ -379,7 +399,10 @@ def main(argv=None) -> int:
         conv = _tpose_jump(arm, meshes)
         for c in ("skin", "hair", "cloth"):
             print("TPOSEJUMP %-5s 最坏 %.2fx（rest→T，只作参考，不计入判词）" % (c, conv[c]))
-    rows = sweep(arm, meshes, bones, xs, zs)
+    refine = int(o.get("refine", 0) or 0)
+    refine_top = int(o.get("refine-top", 3) or 3)
+    stats = {}
+    rows = sweep(arm, meshes, bones, xs, zs, refine=refine, refine_top=refine_top, stats=stats)
     limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
               "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
               "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
@@ -394,9 +417,15 @@ def main(argv=None) -> int:
         print("SWEEPTOP %.2fx p999 %.2fx %-6s %-14s %s x=%+.0f z=%+.0f at%s"
               % (r["ratio"], r["p999"], r["class"], r["part"], r["bone"], r["x"], r["z"], r["at"]))
     print("SWEEPV %s (%d 格 × %d 件)" % (v, len(xs) * len(zs), len(meshes)))
+    if refine > 0:
+        print("SWEEP adaptive +%d 格（top=%d/类）" % (stats.get("refined_points", 0), refine_top))
     res = {"tool_rev": SWEEP_REV, "bones": bones, "x": xs, "z": zs,
            "limits": limits, "worst": worst, "verdict": v, "top": top,
            "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff}}
+    if refine > 0:
+        res["sampling"] = {"mode": "adaptive", "coarse_grid": [len(xs), len(zs)],
+                           "refined_top": refine_top,
+                           "refined_points": stats.get("refined_points", 0)}
     if o.get("out"):
         print("json → %s" % write_json(str(o["out"]), res, indent=1))
     if o.get("heat"):
