@@ -391,7 +391,7 @@ def score(points, faces, triangles, growth):
     return report
 
 
-def main():
+def _parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('white', type=Path)
     parser.add_argument('output', type=Path)
@@ -411,21 +411,23 @@ def main():
     parser.add_argument('--root-vertex', type=int,
                         help='zero-based OBJ vertex index to anchor the cut tree')
     parser.add_argument('--blender', default=uv_regen.DEFAULT_BLENDER)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.output.exists() or args.report.exists() or args.output.resolve() == args.report.resolve():
         parser.error('provide fresh, distinct output paths')
     if not np.isfinite([args.bias, args.crease, args.strength]).all() or min(args.bias, args.crease) < 0 or args.strength <= 0:
         parser.error('use nonnegative costs and positive strength')
     if not 0 < args.root_fraction < 1:
         parser.error('--root-fraction must be between 0 and 1')
+    return parser, args
+
+
+def _load_strand(parser, args):
     vertices, _, raw = uv_regen.read_obj(args.white)
     mesh = np.array([item[0] for item in raw], dtype=int) - 1
     if not mesh.size or mesh.min() < 0 or mesh.max() >= len(vertices):
         parser.error('positive OBJ indices required')
     subset = hair.strand(vertices, mesh, args.seed_face)
     used, inverse = np.unique(mesh[subset], return_inverse=True)
-    points = vertices[used]
-    faces = inverse.reshape(-1, 3)
     local_vertices = {int(vertex): index for index, vertex in enumerate(used)}
     root_vertices = None
     if args.root_vertices:
@@ -438,44 +440,68 @@ def main():
         if args.root_vertex not in local_vertices:
             parser.error('--root-vertex outside selected strand: %s' % args.root_vertex)
         root_vertex = local_vertices[args.root_vertex]
+    return dict(vertices=vertices, mesh=mesh, subset=subset,
+                points=vertices[used], faces=inverse.reshape(-1, 3),
+                root_vertices=root_vertices, root_vertex=root_vertex)
+
+
+def _tri_area(triangles):
+    return abs(np.linalg.det(triangles[:, 1:] - triangles[:, :1])).sum() / 2
+
+
+def _apply_atlas(parser, args, ctx, aligned):
+    target, polygons = ctx['points'], ctx['faces']
+    if not args.atlas:
+        return target, polygons, aligned
+    vertices, mesh = ctx['vertices'], ctx['mesh']
+    saved, original, lookup, uv = metrics.load_obj(args.atlas)
+    if (not np.array_equal(mesh, original) or not np.array_equal(vertices, saved)
+            or lookup.min() < 0 or lookup.max() >= len(uv) or not np.isfinite(uv).all()):
+        parser.error('atlas must match the input geometry and contain complete UVs')
+    target, polygons = vertices, mesh
+    layout = uv[lookup]
+    subset = ctx['subset']
+    rest = np.ones(len(mesh), dtype=bool)
+    rest[subset] = False
+    world = metrics.face_areas3(vertices, mesh)
+    if not rest.any() or world[rest].sum() <= 0 or _tri_area(layout[rest]) <= 0:
+        parser.error('atlas must have textured faces outside the strand')
+    scale = np.sqrt(_tri_area(layout[rest]) / world[rest].sum()
+                    * world[subset].sum() / _tri_area(aligned))
+    layout[subset] = aligned * scale + 2
+    return target, polygons, layout
+
+
+def _export_and_score(args, ctx, aligned, growth, directory):
+    target, polygons = ctx['target'], ctx['polygons']
+    output = pack(target, polygons, aligned, directory, args.blender)
+    uv, corners = np.unique(output.reshape(-1, 2), axis=0, return_inverse=True)
+    candidate = directory / 'export.obj'
+    uv_regen.write_obj(candidate, target, uv, zip(polygons + 1, corners.reshape(-1, 3) + 1))
+    saved, original, lookup, uv = metrics.load_obj(candidate)
+    if not np.array_equal(polygons, original) or not np.allclose(target, saved, atol=5.1e-7, rtol=0):
+        raise ValueError('export changed geometry')
+    triangles = uv[lookup[ctx['subset']] if args.atlas else lookup]
+    report = score(ctx['points'], ctx['faces'], triangles, growth)
+    if any(report[key] for key in ('overlap_pairs', 'degenerate_triangles', 'flipped_faces', 'canonical_flipped_faces')):
+        raise ValueError('strand failed export audit: ' + str(report))
+    return candidate, report
+
+
+def main(argv=None):
+    parser, args = _parse_args(argv)
+    ctx = _load_strand(parser, args)
     with tempfile.TemporaryDirectory(prefix='strand_cut_') as temporary:
         directory = Path(temporary)
-        aligned, growth, plan = generate(points, faces, args.blender, args.bias, args.crease,
-                                         args.strength, directory, args.refine,
-                                         axis=AXES[args.axis], root_vertices=root_vertices,
-                                         root_vertex=root_vertex,
+        aligned, growth, plan = generate(ctx['points'], ctx['faces'], args.blender,
+                                         args.bias, args.crease, args.strength,
+                                         directory, args.refine, axis=AXES[args.axis],
+                                         root_vertices=ctx['root_vertices'],
+                                         root_vertex=ctx['root_vertex'],
                                          root_fraction=args.root_fraction)
-        target, polygons = points, faces
-        if args.atlas:
-            saved, original, lookup, uv = metrics.load_obj(args.atlas)
-            if (not np.array_equal(mesh, original) or not np.array_equal(vertices, saved)
-                    or lookup.min() < 0 or lookup.max() >= len(uv) or not np.isfinite(uv).all()):
-                parser.error('atlas must match the input geometry and contain complete UVs')
-            target, polygons = vertices, mesh
-            layout = uv[lookup]
-            rest = np.ones(len(mesh), dtype=bool)
-            rest[subset] = False
-
-            def area(triangles):
-                return abs(np.linalg.det(triangles[:, 1:] - triangles[:, :1])).sum() / 2
-
-            world = metrics.face_areas3(vertices, mesh)
-            if not rest.any() or world[rest].sum() <= 0 or area(layout[rest]) <= 0:
-                parser.error('atlas must have textured faces outside the strand')
-            scale = np.sqrt(area(layout[rest]) / world[rest].sum() * world[subset].sum() / area(aligned))
-            layout[subset] = aligned * scale + 2
-            aligned = layout
-        output = pack(target, polygons, aligned, directory, args.blender)
-        uv, corners = np.unique(output.reshape(-1, 2), axis=0, return_inverse=True)
-        candidate = directory / 'export.obj'
-        uv_regen.write_obj(candidate, target, uv, zip(polygons + 1, corners.reshape(-1, 3) + 1))
-        saved, original, lookup, uv = metrics.load_obj(candidate)
-        if not np.array_equal(polygons, original) or not np.allclose(target, saved, atol=5.1e-7, rtol=0):
-            raise ValueError('export changed geometry')
-        triangles = uv[lookup[subset] if args.atlas else lookup]
-        report = score(points, faces, triangles, growth)
-        if any(report[key] for key in ('overlap_pairs', 'degenerate_triangles', 'flipped_faces', 'canonical_flipped_faces')):
-            raise ValueError('strand failed export audit: ' + str(report))
+        target, polygons, aligned = _apply_atlas(parser, args, ctx, aligned)
+        ctx['target'], ctx['polygons'] = target, polygons
+        candidate, report = _export_and_score(args, ctx, aligned, growth, directory)
         result = dict(plan=plan, strand=report, bias=args.bias, crease=args.crease,
                       strength=args.strength, refine=args.refine)
         if args.atlas:
