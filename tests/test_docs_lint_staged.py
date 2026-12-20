@@ -99,6 +99,8 @@ class StagedOnly(unittest.TestCase):
         _git(self.tmp, "add", "docs/006-stock.md")
         _git(self.tmp, "commit", "-qm", "stock doc", env=self.env)
         _git(self.tmp, "mv", "docs/006-stock.md", "docs/007-moved.md")
+        (self.tmp / "docs" / "_archive" / "INDEX.md").write_text(
+            "| 文件 |\n| --- |\n| 001-ok.md |\n| 007-moved.md |\n", encoding="utf-8")
         _git(self.tmp, "add", "-A")
         self.assertIn("docs/007-moved.md", docs_lint._staged_md(self.tmp))
         pr, _ = self._staged()
@@ -108,6 +110,54 @@ class StagedOnly(unittest.TestCase):
         _git(self.tmp, "add", "docs/007-moved.md")
         pr2, _ = self._staged()
         self.assertTrue(any("相对链接失效" in x and "405-new.md" in x for x in pr2), pr2)
+
+    def test_renamed_doc_must_be_reindexed(self):
+        # 改名只判新增行，但新路径必须在 INDEX 里出现（否则原索引行变成旧名）。
+        (self.tmp / "docs" / "006-stock.md").write_text(
+            HEAD_OK.replace("001-ok", "006-stock"), encoding="utf-8")
+        _git(self.tmp, "add", "docs/006-stock.md")
+        _git(self.tmp, "commit", "-qm", "stock clean", env=self.env)
+        _git(self.tmp, "mv", "docs/006-stock.md", "docs/008-moved.md")
+        _git(self.tmp, "add", "-A")
+        pr, _ = self._staged()
+        self.assertTrue(any("未收录" in x and "008-moved.md" in x for x in pr), pr)
+
+    def test_renamed_skill_existing_negative_not_reblocked(self):
+        # 重命名 skill 不能被整份旧文连坐；只有新追加的禁令行才拦。
+        dp = self.tmp / ".agents" / "skills" / "old"
+        dp.mkdir(parents=True)
+        skill = dp / "SKILL.md"
+        skill.write_text("# skill\n\n禁止焊拓扑。\n", encoding="utf-8")
+        _git(self.tmp, "add", str(skill.relative_to(self.tmp)))
+        _git(self.tmp, "commit", "-qm", "old skill", env=self.env)
+        newp = self.tmp / ".agents" / "skills" / "new"
+        newp.mkdir(parents=True)
+        _git(self.tmp, "mv", ".agents/skills/old/SKILL.md", ".agents/skills/new/SKILL.md")
+        _git(self.tmp, "add", "-A")
+        cached = precommit_paths.staged_paths(str(self.tmp))
+        bad, msg = precommit_paths.skills_entry_gate(str(self.tmp), cached)
+        self.assertFalse(bad, msg)
+        moved = newp / "SKILL.md"
+        with open(moved, "a", encoding="utf-8") as f:
+            f.write("\n禁止改权重。\n")
+        _git(self.tmp, "add", str(moved.relative_to(self.tmp)))
+        cached = precommit_paths.staged_paths(str(self.tmp))
+        bad2, msg2 = precommit_paths.skills_entry_gate(str(self.tmp), cached)
+        self.assertTrue(bad2 and "禁止改权重" in msg2, msg2)
+
+    def test_skill_md_staged_and_gate_targets(self):
+        from infrastructure.ci import precommit_paths as P
+        skill = self.tmp / ".agents" / "skills" / "demo" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("看 [坏](../../../docs/404-nope.md)。\n", encoding="utf-8")
+        _git(self.tmp, "add", str(skill.relative_to(self.tmp)))
+        self.assertIn(".agents/skills/demo/SKILL.md", docs_lint._staged_md(self.tmp))
+        pr, _ = self._staged()
+        self.assertTrue(any("相对链接失效" in x and "404-nope.md" in x for x in pr), pr)
+        for pth in ("README.md", "ACTIVE.md", "REPO_MAP.md", "llms.txt",
+                    ".agents/skills/demo/SKILL.md", "docs/001-ok.md"):
+            self.assertTrue(P._is_doc_lint_target(pth), pth)
+        self.assertFalse(P._is_doc_lint_target("notes.md"))
 
     def test_hook_gate_skips_non_docs(self):
         self.assertEqual(precommit_paths.docs_lint_gate(str(self.tmp), ["_rigcheck/run.py"]),

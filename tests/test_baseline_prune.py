@@ -7,8 +7,12 @@
 
 用法: python3 tests/test_baseline_prune.py
 """
+import contextlib
+import io
+import json
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
@@ -54,6 +58,25 @@ try:
     compile(new, "<prune>", "exec")
 except SyntaxError as e:
     fails.append("剪出语法错误：%s\n%r" % (e, new))
+
+# ⑦ 无 status.json 时不得把 name_lint 全量冻结当成「字面量消失」
+with tempfile.TemporaryDirectory() as td:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        T.prune_baselines(td, write=False)
+    out = buf.getvalue()
+    check("name_lint_baseline 跳过" in out and "name_lint_baseline:" not in out,
+          "无 status.json 仍在剪 name_lint_baseline：\n" + out[:500])
+    rep = os.path.join(td, "reports")
+    os.makedirs(rep, exist_ok=True)
+    with open(os.path.join(rep, "status.json"), "w", encoding="utf-8") as fh:
+        json.dump({"assets": [{"dir": "foo-bar", "asset_id": "x"}]}, fh)
+    buf2 = io.StringIO()
+    with contextlib.redirect_stdout(buf2):
+        T.prune_baselines(td, write=False)
+    out2 = buf2.getvalue()
+    check("name_lint_baseline 跳过" not in out2,
+          "有 status.json 时仍跳过 name_lint_baseline 判据")
 
 print("tests/test_baseline_prune.py: %s" % ("FAIL %d" % len(fails) if fails else "OK"))
 for f in fails:

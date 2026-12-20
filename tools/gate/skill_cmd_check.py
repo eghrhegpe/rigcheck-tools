@@ -33,6 +33,15 @@ RUNPY = HERE / "run.py"
 SKIP_PY = {"run.py"}  # run.py 自己不是台账项
 
 
+def script_names(root: Path) -> set[str]:
+    """盘上规范脚本名（根级 + 族目录 + 分层）；技能文档可引用分类后的脚本。"""
+    try:
+        import registry
+        return {p.name for p in registry.script_paths(root) if p.exists()}
+    except Exception:  # noqa: BLE001
+        return {p.name for p in root.rglob("*.py")}
+
+
 def known_subs() -> set[str]:
     src = RUNPY.read_text(encoding="utf-8")
     subs = set(re.findall(r'add_parser\(\s*"([a-z0-9_\-]+)"', src))
@@ -52,7 +61,7 @@ def main() -> int:
     if not subs:
         print("SKILLCMDS_FAIL 解析不到 run.py 子命令清单（run.py 结构变了？）")
         return 2
-    py_files = {p.name for p in HERE.glob("*.py")}
+    py_files = script_names(HERE)
     for extra in ("rigcheck-binding", "rigcheck-dist", "rigcheck-assets"):
         d = ROOT / extra
         if d.is_dir():

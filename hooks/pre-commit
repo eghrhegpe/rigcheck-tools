@@ -29,7 +29,8 @@ staged_acm=$(git diff --cached --name-only --diff-filter=ACMRT)
 staged_py=$(printf '%s\n' "$staged_acm" | grep -E '\.py$')
 # 2026-12-19：族/分层目录化后 2093/2103 脚本在子目录，旧写法只看根级 + infrastructure/
 # 让 anim/、tools/、workflows/… 新增件不触发增量闸。所有新增 .py（除 __init__）都算。
-staged_add_tool=$(git diff --cached --name-only --diff-filter=A | grep -E '\.py$' \
+# 2026-12-20：git mv/复制来的 .py 是 R/C 不是 A；旧 --diff-filter=A 会让改名件绕过增量闸。
+staged_add_tool=$(git diff --cached -M --name-only --diff-filter=ACR | grep -E '\.py$' \
   | grep -v '/__init__\.py$' | grep -v '^__init__\.py$' || true)
 staged_uf=$(printf '%s\n' "$staged_acm" | grep -E '(\.py$|topo_uf_sites\.json|docs/1204-)')
 

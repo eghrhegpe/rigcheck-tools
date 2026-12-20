@@ -75,6 +75,17 @@ class TestReferenceFixture(unittest.TestCase):
                          {tuple(sorted(e)) for e in cut})
         self.assertLess(abs(sum(r["length_mm"] for r in recs) - stats["cut_length_mm"]), 0.01)
 
+    def test_reference_full_cut_keeps_legal_direct_snap(self):
+        ref = R.load_manifest(str(paths.uv_weld_reference_manifest()))
+        V, VT, F, FT = core.load_obj(ref["obj"])
+        with open(ref["cut_edges"], encoding="utf-8") as fh:
+            cut = json.load(fh)["cut_edges"]
+        _, report = M.run_experiment(V, VT, F, FT, cut, "B2", rings=2, max_rings=2)
+        self.assertEqual(report["status"], "WELDED", report)
+        self.assertEqual(report["reason"], "rigid_prealign_snap_closed_and_legal", report)
+        self.assertEqual(report["final_audit"]["flipped"], 0)
+        self.assertEqual(report["final_audit"]["overlaps"], 0)
+
     def test_canonicalize_uv_corners_merges_duplicate_vt_within_island(self):
         # 同一 UV 岛内共享边坐标连续，但右侧面复制了一套 vt 索引；
         # 归并后应恢复为单个 vt 连通片，且岛数仍为 1。

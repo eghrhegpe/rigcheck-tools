@@ -1359,7 +1359,8 @@ def _staged_md(root: Path) -> list:
         is_root = p in _ROOT_ENTRY_ALL
         is_doc = p.endswith((".md", ".markdown")) and p.startswith("docs/") \
             and not p.startswith("docs/_archive/")
-        if (is_root or is_doc) and (root / p).is_file():
+        is_skill = p.endswith((".md", ".markdown")) and p.startswith(".agents/skills/")
+        if (is_root or is_doc or is_skill) and (root / p).is_file():
             out.append(p)
     return out
 
@@ -1375,11 +1376,22 @@ def _added_linenos(root: Path, rel: str, old: str | None = None) -> set:
 
 
 def _staged_new(root: Path) -> list:
-    """staged 里本次**新增**的文件（ADD），供「新文档必须带索引」用。"""
-    import subprocess
+    """staged 里本次**新增**的文件（ADD），供「新文档全篇判」与「新文档必须带索引」用。"""
     r = run_capture(git_argv(str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=A"))
     return [p for p in (r.stdout or "").split("\0")
             if p and not p.startswith("docs/_archive/")]   # 归档件不算「新文档必须带索引」
+
+
+def _staged_new_paths(root: Path) -> list:
+    """staged 里本次新增/重命名/复制的**新路径**。
+
+    与 `_staged_new` 的区别：改名只算新增行（旧问题不连坐），但新文件名同样要进
+    `docs/_archive/INDEX.md`，否则改名会把原索引行变成旧名、新名成了未收录存量红。
+    """
+    r = run_capture(git_argv(str(root), "diff", "--cached", "-M", "--name-only", "-z",
+                             "--diff-filter=ACR"))
+    return [p for p in (r.stdout or "").split("\0")
+            if p and not p.startswith("docs/_archive/")]
 
 
 def lint_staged(root: Path, rels: list):
@@ -1409,7 +1421,7 @@ def lint_staged(root: Path, rels: list):
         index_text = _idx_map.get("docs/_archive/INDEX.md", "")
     else:
         index_text = index_p.read_text(encoding="utf-8", errors="ignore") if index_p.is_file() else ""
-    new_docs = [p for p in _staged_new(root) if p.startswith("docs/") and p.endswith(".md")
+    new_docs = [p for p in _staged_new_paths(root) if p.startswith("docs/") and p.endswith(".md")
                 and (root / p).is_file() and p.count("/") == 1 and Path(p).name != "README.md"]
     for p in new_docs:
         if Path(p).name not in index_text:

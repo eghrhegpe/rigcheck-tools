@@ -293,6 +293,79 @@ def _seam_component_groups(comp, pairs2):
     return out
 
 
+def _fit_component_pair(V, uv, F, FT, vts_a, vts_b, cross_pairs, all_pairs,
+                        all_faces, max_alpha_steps, group_info, full_step_only=False):
+    gap_before = round(seam_uv_gap(uv, all_pairs), 8)
+    ginfo = dict(group_info)
+    P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
+    Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
+    pc, qc = P.mean(axis=0), Q.mean(axis=0)
+    Pa, Qa = P - pc, Q - qc
+    cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
+    dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
+    theta = math.atan2(cross, dot)
+    ginfo["rotation_deg"] = round(math.degrees(theta), 6)
+    ginfo["gap_before"] = round(gap_before, 8)
+    if abs(theta) <= 1e-12 and float(np.linalg.norm(pc - qc)) <= 1e-12:
+        ginfo["gap_after"] = ginfo["gap_before"]
+        return uv.copy(), ginfo
+    # 两个孤立岛只决定「相对刚体变换」；变换整体落在哪个位置上是自由的。
+    # 依次尝试：只移 B 到 A（s=0）、只移 A 到 B（s=1）、两边各让一半（s=0.5）。
+    # 布局很满时，某一侧目标位置可能压到第三个岛，换一种分配即可保持接缝贴合且不重叠。
+    if abs(theta) > 1e-12:
+        cth, sth = math.cos(theta), math.sin(theta)
+        Rfull = np.array([[cth, -sth], [sth, cth]], float)
+        try:
+            center = np.linalg.solve(np.eye(2) - Rfull, pc - Rfull @ qc)
+        except Exception:
+            center = 0.5 * (pc + qc)
+    else:
+        center = None
+    translation = pc - qc
+
+    def _apply_split(split, alpha):
+        cand = uv.copy()
+        if center is None:
+            cand[vts_b] += (1.0 - split) * alpha * translation
+            cand[vts_a] -= split * alpha * translation
+            return cand
+        for vts, ang in (((vts_b, (1.0 - split) * alpha * theta)),
+                         ((vts_a, -split * alpha * theta))):
+            if abs(ang) <= 1e-15:
+                continue
+            ca, sa = math.cos(ang), math.sin(ang)
+            Rm = np.array([[ca, -sa], [sa, ca]], float)
+            cand[vts] = (uv[vts] - center) @ Rm.T + center
+        return cand
+
+    best_cand = None
+    best_ginfo = None
+    for split in (0.0, 1.0, 0.5):
+        alpha = 1.0
+        for _ in range(1 if full_step_only else max(1, int(max_alpha_steps))):
+            cand = _apply_split(split, alpha)
+            ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
+            if ok:
+                gap_after = round(seam_uv_gap(cand, all_pairs), 8)
+                if best_ginfo is None or alpha > best_ginfo["accepted_alpha"]:
+                    best_cand = cand
+                    best_ginfo = dict(ginfo)
+                    best_ginfo.update({"accepted_alpha": float(alpha),
+                                       "placement_split": float(split),
+                                       "audit": finfo, "gap_after": gap_after})
+                if alpha >= 1.0:
+                    ginfo.update(best_ginfo)
+                    return cand, ginfo
+                break
+            alpha *= 0.5
+    if best_cand is not None:
+        ginfo.update(best_ginfo)
+        return best_cand, ginfo
+    ginfo["gap_after"] = ginfo["gap_before"]
+    ginfo["audit"] = {"rejected": True}
+    return None, ginfo
+
+
 def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
                            all_faces, max_alpha_steps):
     """对单个接缝组做刚体预对齐；两分量用 Procrustes 旋转+平移，多分量用平移最小二乘。"""
@@ -304,81 +377,27 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
         return None, ginfo
     if len(group_comps) == 2:
         c_a, c_b = group_comps
-        forward = [(a, b) for a, b in grp_pairs if comp[a] == c_a and comp[b] == c_b]
-        cross_pairs = forward or [(a, b) for a, b in grp_pairs
-                                  if comp[a] == c_b and comp[b] == c_a]
-        if not forward:
+        # 锚定先出现的面，而非较小的 vt 编号；同一网格重编号不应互换落位优先级。
+        first = next(comp[t] for face in FT for t in face if comp[t] in gset)
+        if first == c_b:
             c_a, c_b = c_b, c_a
-        if not cross_pairs:
-            return None, ginfo
-        P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
-        Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
-        pc, qc = P.mean(axis=0), Q.mean(axis=0)
-        Pa, Qa = P - pc, Q - qc
-        cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
-        dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
-        theta = math.atan2(cross, dot)
-        ginfo["rotation_deg"] = round(math.degrees(theta), 6)
-        ginfo["gap_before"] = round(seam_uv_gap(uv, grp_pairs), 8)
-        if abs(theta) <= 1e-12 and float(np.linalg.norm(pc - qc)) <= 1e-12:
-            ginfo["gap_after"] = ginfo["gap_before"]
-            return uv.copy(), ginfo
-        vts_a, vts_b = groups[c_a], groups[c_b]
-        # 两个孤立岛只决定「相对刚体变换」；变换整体落在哪个位置上是自由的。
-        # 依次尝试：只移 B 到 A（s=0）、只移 A 到 B（s=1）、两边各让一半（s=0.5）。
-        # 布局很满时，某一侧目标位置可能压到第三个岛，换一种分配即可保持接缝贴合且不重叠。
-        if abs(theta) > 1e-12:
-            cth, sth = math.cos(theta), math.sin(theta)
-            Rfull = np.array([[cth, -sth], [sth, cth]], float)
-            try:
-                center = np.linalg.solve(np.eye(2) - Rfull, pc - Rfull @ qc)
-            except Exception:
-                center = 0.5 * (pc + qc)
-        else:
-            center = None
-        translation = pc - qc
-
-        def _apply_split(split, alpha):
-            cand = uv.copy()
-            if center is None:
-                cand[vts_b] += (1.0 - split) * alpha * translation
-                cand[vts_a] -= split * alpha * translation
-                return cand
-            for vts, ang in (((vts_b, (1.0 - split) * alpha * theta)),
-                             ((vts_a, -split * alpha * theta))):
-                if abs(ang) <= 1e-15:
-                    continue
-                ca, sa = math.cos(ang), math.sin(ang)
-                Rm = np.array([[ca, -sa], [sa, ca]], float)
-                cand[vts] = (uv[vts] - center) @ Rm.T + center
-            return cand
-
-        best_cand = None
-        best_ginfo = None
-        for split in (0.0, 1.0, 0.5):
-            alpha = 1.0
-            for _ in range(max(1, int(max_alpha_steps))):
-                cand = _apply_split(split, alpha)
-                ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
-                if ok:
-                    gap_after = round(seam_uv_gap(cand, grp_pairs), 8)
-                    if best_ginfo is None or alpha > best_ginfo["accepted_alpha"]:
-                        best_cand = cand
-                        best_ginfo = dict(ginfo)
-                        best_ginfo.update({"accepted_alpha": float(alpha),
-                                           "placement_split": float(split),
-                                           "audit": finfo, "gap_after": gap_after})
-                    if alpha >= 1.0:
-                        ginfo.update(best_ginfo)
-                        return cand, ginfo
-                    break
-                alpha *= 0.5
-        if best_cand is not None:
-            ginfo.update(best_ginfo)
-            return best_cand, ginfo
-        ginfo["gap_after"] = ginfo["gap_before"]
-        ginfo["audit"] = {"rejected": True}
-        return None, ginfo
+        # 切口对按 vt 编号排序，方向可能交错。统一为 A→B，不能丢掉反向对。
+        cross_pairs = [(a, b) if comp[a] == c_a else (b, a) for a, b in grp_pairs]
+        best, info = _fit_component_pair(
+            V, uv, F, FT, groups[c_a], groups[c_b], cross_pairs, grp_pairs,
+            all_faces, max_alpha_steps, ginfo)
+        # 三点近似刚体并不总有唯一可用落位。完整拟合撞到邻岛时，
+        # 试有界的三个双点拟合；仍以全部接缝点的残差选取，不跳过整图审计。
+        if len(cross_pairs) == 3 and info["accepted_alpha"] < 1.0:
+            for drop in range(3):
+                trial, trial_info = _fit_component_pair(
+                    V, uv, F, FT, groups[c_a], groups[c_b],
+                    cross_pairs[:drop] + cross_pairs[drop + 1:], grp_pairs,
+                    all_faces, max_alpha_steps, ginfo, full_step_only=True)
+                if (trial_info["accepted_alpha"] == 1.0
+                        and trial_info["gap_after"] < info["gap_after"]):
+                    best, info = trial, trial_info
+        return best, info
     # 多分量连通组：平移最小二乘，保持局部形状不变
     idx = {c: i for i, c in enumerate(group_comps)}
     k = len(group_comps)
@@ -420,8 +439,12 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
     return None, ginfo
 
 
-def _snap_merge_seam(uv, FT, pairs2):
-    """把切口两侧角点投影到同一平均 UV 坐标，并合并 VT 索引；用于刚体预对齐后的精确复核。"""
+def _snap_merge_seam_mode(uv, FT, pairs2, mode="mean"):
+    """按指定代表坐标合并切口两侧 vt：mean/median/first/last。
+
+    mean 保持两侧对称；first/last 保留某一侧角点原坐标，适用于极小三角形上
+    平均位置刚好压翻另一侧的情况（最终合法性/畸变口径仍严格审计，不降低门槛）。
+    """
     n = max(len(uv), max((max(p) for p in pairs2), default=0) + 1)
     find, union = _union_find(n)
     for a, b in pairs2:
@@ -432,9 +455,139 @@ def _snap_merge_seam(uv, FT, pairs2):
         groups[find(a)].extend([a, b])
     for root, vs in groups.items():
         uniq = sorted(set(vs))
-        merged[uniq] = merged[uniq].mean(axis=0)
+        vals = merged[uniq]
+        if mode == "mean":
+            p = vals.mean(axis=0)
+        elif mode == "median":
+            p = np.median(vals, axis=0)
+        elif mode == "first":
+            p = vals[0]
+        elif mode == "last":
+            p = vals[-1]
+        else:
+            raise ValueError("unknown snap merge mode: %s" % (mode,))
+        merged[uniq] = p
     new_FT = [[find(int(t)) for t in ft] for ft in FT]
     return merged, new_FT
+
+
+def _snap_merge_seam(uv, FT, pairs2):
+    """把切口两侧角点投影到同一平均 UV 坐标，并合并 VT 索引；用于刚体预对齐后的精确复核。"""
+    return _snap_merge_seam_mode(uv, FT, pairs2, "mean")
+
+
+def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None):
+    """逐接缝组选择目标坐标，消除精确合并后的小面积翻转。
+
+    全局 mean/median/first/last 让所有接缝组共用同一种代表点规则；这里允许每个
+    接缝组在其成员坐标/均值/中位数中独立选目标，用坐标下降最小化翻转三角形数
+    与翻转幅度。结果仍由调用方走完整合法性+畸变审计，不改变验收门槛。
+    """
+    n = max(len(cur_uv), max((max(p) for p in pairs2), default=0) + 1)
+    find, union = _union_find(n)
+    for a, b in pairs2:
+        union(a, b)
+    grouped = collections.defaultdict(list)
+    for a, b in pairs2:
+        grouped[find(a)].extend([a, b])
+    groups = []
+    for vs in grouped.values():
+        uniq = sorted(set(vs))
+        if uniq:
+            groups.append(uniq)
+    if not groups:
+        return cur_uv.copy(), {"groups": 0, "passes": 0}
+    tri = np.asarray(tris, int)
+    if tri.size:
+        r0 = rest_uv[tri[:, 0]]
+        r1 = rest_uv[tri[:, 1]]
+        r2 = rest_uv[tri[:, 2]]
+        rest_area = ((r1[:, 0] - r0[:, 0]) * (r2[:, 1] - r0[:, 1])
+                     - (r1[:, 1] - r0[:, 1]) * (r2[:, 0] - r0[:, 0]))
+    else:
+        rest_area = np.zeros((0,), float)
+    safe_rest = np.where(np.abs(rest_area) < 1e-16, 1.0, rest_area)
+
+    def apply_targets(targets):
+        uv = cur_uv.copy()
+        for vs, p in zip(groups, targets):
+            uv[vs] = p
+        return uv
+
+    def score_uv(uv, targets):
+        if tri.size == 0:
+            bad_count = 0
+            bad_mag = 0.0
+        else:
+            p0 = uv[tri[:, 0]]
+            p1 = uv[tri[:, 1]]
+            p2 = uv[tri[:, 2]]
+            area = ((p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1])
+                    - (p1[:, 1] - p0[:, 1]) * (p2[:, 0] - p0[:, 0]))
+            ratio = area / safe_rest
+            invalid = (ratio <= 1e-7) & (np.abs(rest_area) >= 1e-16)
+            bad_count = int(invalid.sum())
+            bad_mag = float(np.sum(np.clip(1e-5 - np.abs(ratio), 0.0, None)))
+        overlap_count = int(overlap_fn(uv)) if overlap_fn is not None else 0
+        # 次目标：组目标不要离均值过远，避免无边界的无谓位移
+        tie = 0.0
+        for vs, p in zip(groups, targets):
+            mean_p = cur_uv[vs].mean(axis=0)
+            tie += float(np.sum((p - mean_p) ** 2))
+        return bad_count + overlap_count, bad_count, overlap_count, bad_mag, tie
+
+    group_candidates = []
+    group_means = []
+    for vs in groups:
+        vals = cur_uv[vs]
+        mean_p = vals.mean(axis=0)
+        cands = [mean_p, np.median(vals, axis=0), vals[0], vals[-1]]
+        for v in vals:
+            cands.append(np.asarray(v, float))
+        # 去重（1e-9 内视为同一点）
+        uniq_cands = []
+        for p in cands:
+            if not any(float(np.linalg.norm(p - q)) < 1e-9 for q in uniq_cands):
+                uniq_cands.append(np.asarray(p, float))
+        group_candidates.append(uniq_cands)
+        group_means.append(mean_p)
+
+    starts = [
+        list(group_means),
+        [cur_uv[vs][0].copy() for vs in groups],
+        [cur_uv[vs][-1].copy() for vs in groups],
+    ]
+    best_uv = None
+    best_score = None
+    total_passes = 0
+    for targets in starts:
+        targets = [np.asarray(p, float).copy() for p in targets]
+        uv = apply_targets(targets)
+        cur_score = score_uv(uv, targets)
+        for _pass in range(4):
+            total_passes += 1
+            changed = False
+            for gi, vs in enumerate(groups):
+                for cand in group_candidates[gi]:
+                    if float(np.linalg.norm(cand - targets[gi])) < 1e-9:
+                        continue
+                    old_p = targets[gi]
+                    targets[gi] = cand
+                    trial = apply_targets(targets)
+                    sc = score_uv(trial, targets)
+                    if sc < cur_score:
+                        uv, cur_score = trial, sc
+                        changed = True
+                    else:
+                        targets[gi] = old_p
+            if not changed:
+                break
+        if best_score is None or cur_score < best_score:
+            best_score = cur_score
+            best_uv = uv.copy()
+    return best_uv, {"groups": len(groups), "passes": total_passes,
+                     "bad_triangles": int(best_score[1]) if best_score else None,
+                     "overlap_pairs": int(best_score[2]) if best_score else None}
 
 
 def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
@@ -604,6 +757,58 @@ def _legal_on_faces(V, uv, F, FT, faces):
 def _faces_for_vts(F, FT, vts):
     vts = set(int(x) for x in vts)
     return [fi for fi, ft in enumerate(FT) if any(int(t) in vts for t in ft)]
+
+
+def _distortion_within_limit(dist, ref_dist, distortion_tol):
+    """精确闭合候选的畸变预算：相对上一合法状态允许微小退化，但保留绝对上限。"""
+    return bool(
+        dist["p99"] <= max(ref_dist["p99"] * (1.0 + distortion_tol), 1.15)
+        and dist["max"] <= max(ref_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+        and dist["area_p99"] <= max(ref_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+    )
+
+
+def _try_repair_exact_merge(V, base_uv, rest_uv, orig, F, FT, pairs, tris,
+                            all_faces, ref_dist, distortion_tol):
+    """对已通过合法性审计的 base_uv 尝试逐接缝组目标修复并精确合并。
+
+    与主流程解耦：只要存在合法的 base_uv（刚体预对齐结果或局部 ARAP 的当前最好解），
+    就可以独立尝试精确闭合；成功与否只由完整合法性、重叠和畸变预算决定。
+    返回 (result_or_None, options)。result 含 mode/uv/ft/info/dist。
+    """
+    _, repaired_FT = _snap_merge_seam_mode(base_uv, FT, pairs, "mean")
+    seam_vts = sorted({int(t) for pr in pairs for t in pr})
+    near_vts = set(seam_vts)
+    for fi in _faces_for_vts(F, FT, seam_vts):
+        near_vts.update(int(t) for t in FT[fi])
+    local_faces = _faces_for_vts(F, FT, near_vts)
+
+    def _overlap_count(uv_try):
+        audit = _inj.audit_faces(
+            V, uv_try, F, repaired_FT, faces=local_faces,
+            include_pairs=False, compute_overlaps=True)
+        return int(audit.get("overlap_pairs", 0))
+
+    options = []
+    trials = [("per_group_repair", None),
+              ("per_group_repair_overlap", _overlap_count)]
+    for repair_mode, overlap_cb in trials:
+        cand_uv, repair_info = _repair_merged_seam_targets(
+            base_uv, rest_uv, pairs, tris, overlap_fn=overlap_cb)
+        ok_cand, info_cand = _legal_on_faces(
+            V, cand_uv, F, repaired_FT, all_faces)
+        dist_cand = _distortion(cand_uv, orig, tris)
+        dist_ok_cand = _distortion_within_limit(dist_cand, ref_dist, distortion_tol)
+        options.append({"mode": repair_mode, "legal": bool(ok_cand),
+                        "distortion_ok": bool(dist_ok_cand),
+                        "bad_triangles": repair_info.get("bad_triangles"),
+                        "overlap_pairs": repair_info.get("overlap_pairs")})
+        if ok_cand and dist_ok_cand:
+            return {
+                "mode": repair_mode, "uv": cand_uv, "ft": repaired_FT,
+                "info": info_cand, "dist": dist_cand,
+            }, options
+    return None, options
 
 
 # ---------------------------------------------------------------------------
@@ -842,21 +1047,43 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
     # 许多真实岛对只差很小的边界离散误差，局部 ARAP 的 preserve 项反而会把边界拉回旧位置；
     # 直接 snap 若仍合法且畸变在预算内，就是零额外变形的严格闭合解。
     if pre_info.get("accepted_alpha", 0.0) > 0.0:
-        snap_uv, snap_FT = _snap_merge_seam(work_uv, FT, pairs)
-        snap_ok, snap_info = _legal_on_faces(V, snap_uv, F, snap_FT, all_faces)
-        snap_dist = _distortion(snap_uv, orig, tris)
-        snap_dist_ok = (
-            snap_dist["p99"] <= max(rest_dist["p99"] * (1.0 + distortion_tol), 1.15)
-            and snap_dist["max"] <= max(rest_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
-            and snap_dist["area_p99"] <= max(rest_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
-        )
-        report["prealign_snap"] = {
-            "legal": bool(snap_ok), "distortion_ok": bool(snap_dist_ok),
-            "gap_before_merge": round(pre_gap_max, 8),
-            "distortion": {k: round(v, 8) if isinstance(v, float) else v
-                           for k, v in snap_dist.items()},
-        }
-        if snap_ok and snap_dist_ok:
+        snap_tried = []
+        snap_choice = None
+        for mode in ("mean", "median", "first", "last"):
+            u_mode, ft_mode = _snap_merge_seam_mode(work_uv, FT, pairs, mode)
+            ok_mode, info_mode = _legal_on_faces(V, u_mode, F, ft_mode, all_faces)
+            dist_mode = _distortion(u_mode, orig, tris)
+            dist_ok_mode = (
+                dist_mode["p99"] <= max(rest_dist["p99"] * (1.0 + distortion_tol), 1.15)
+                and dist_mode["max"] <= max(rest_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+                and dist_mode["area_p99"] <= max(rest_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+            )
+            snap_tried.append({"mode": mode, "legal": bool(ok_mode),
+                               "distortion_ok": bool(dist_ok_mode),
+                               "distortion": {k: round(v, 8) if isinstance(v, float) else v
+                                              for k, v in dist_mode.items()}})
+            if ok_mode and dist_ok_mode:
+                snap_choice = (mode, u_mode, ft_mode, info_mode, dist_mode)
+                break
+        if snap_choice is None:
+            # 记录 mean 口径供已有报告/测试读取
+            first = snap_tried[0]
+            report["prealign_snap"] = {
+                "legal": bool(first["legal"]), "distortion_ok": bool(first["distortion_ok"]),
+                "gap_before_merge": round(pre_gap_max, 8),
+                "distortion": dict(first["distortion"]),
+                "closed_modes_tried": [t["mode"] for t in snap_tried],
+            }
+        else:
+            mode, snap_uv, snap_FT, snap_info, snap_dist = snap_choice
+            report["prealign_snap"] = {
+                "legal": True, "distortion_ok": True,
+                "gap_before_merge": round(pre_gap_max, 8),
+                "closure_mode": mode,
+                "closed_modes_tried": [t["mode"] for t in snap_tried],
+                "distortion": {k: round(v, 8) if isinstance(v, float) else v
+                               for k, v in snap_dist.items()},
+            }
             report["status"] = "WELDED"
             report["reason"] = "rigid_prealign_snap_closed_and_legal"
             report["rings_used"] = (None if rings is None else max(1, int(rings)))
@@ -952,6 +1179,34 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                     report["expand_reason"] = last_code
                     report["rejected"] = rejected
                     continue
+            # 解耦：局部 ARAP 没有任何可接受步，不代表精确闭合不可行。work_uv 仍是
+            # 通过合法性审计的刚体预对齐基态；直接对基态尝试逐接缝组精确闭合，
+            # 避免“ARAP 不接受步”把后续本可合法的拓扑合并一并否决。
+            repair_res, repair_options = _try_repair_exact_merge(
+                V, cur_best, work_uv, orig, F, FT, pairs, tris,
+                all_faces, cur_dist, distortion_tol)
+            if repair_res is not None:
+                report["status"] = "WELDED"
+                report["reason"] = "seam_closed_and_legal"
+                report["rings_used"] = cur_rings
+                report["accepted_steps"] = 0
+                report["accepted_increments"] = []
+                report["rejected"] = rejected
+                report["seam_uv_gap_initial"] = round(pre_gap0_max, 8)
+                report["seam_uv_gap_before_merge"] = round(pre_gap_max, 8)
+                report["distortion_before"] = {k: round(v, 8) if isinstance(v, float) else v
+                                               for k, v in rest_dist.items()}
+                report["distortion_after"] = {k: round(v, 8) if isinstance(v, float) else v
+                                              for k, v in repair_res["dist"].items()}
+                report["final_closure_mode"] = repair_res["mode"]
+                report["final_closure_options"] = repair_options
+                report["final_audit"] = repair_res["info"]
+                report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v
+                                              for k, v in repair_res["dist"].items()}
+                report["final_legal"] = True
+                return {"status": "WELDED", "VT": repair_res["uv"],
+                        "FT": repair_res["ft"], "report": report}
+            report["final_closure_options"] = repair_options
             report["status"] = last_code or "REJECT_DISTORTION"
             report["reason"] = "all_increments_rejected"
             report["rejected"] = rejected
@@ -971,27 +1226,62 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
         report["distortion_after"] = {k: round(v, 8) if isinstance(v, float) else v
                                       for k, v in cur_dist.items()}
 
-        # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等（取平均）
-        find, union = _union_find(max(len(cur_best), max((max(p) for p in pairs), default=0) + 1))
-        for a, b in pairs:
-            union(a, b)
-        merged_uv = cur_best.copy()
-        groups = collections.defaultdict(list)
-        for a, b in pairs:
-            groups[find(a)].extend([a, b])
-        for root, vs in groups.items():
-            uniq = sorted(set(vs))
-            merged_uv[uniq] = cur_best[uniq].mean(axis=0)
-        new_FT = [[find(int(t)) for t in ft] for ft in FT]
-        final_ok, final_info = _legal_on_faces(V, merged_uv, F, new_FT, all_faces)
-        final_dist = _distortion(merged_uv, orig, tris)
+        # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等。
+        # 依次尝试 mean / median / first / last 代表坐标；极小三角形上 mean 可能刚好压翻，
+        # 改取某一侧原角点即可合法闭合，但始终走同一严格合法性+畸变门槛。
+        final_options = []
+        merged_uv = None
+        new_FT = None
+        final_ok = False
+        final_info = None
+        final_dist = None
+        final_dist_ok = False
+        for mode in ("mean", "median", "first", "last"):
+            u_mode, ft_mode = _snap_merge_seam_mode(cur_best, FT, pairs, mode)
+            ok_mode, info_mode = _legal_on_faces(V, u_mode, F, ft_mode, all_faces)
+            dist_mode = _distortion(u_mode, orig, tris)
+            dist_ok_mode = _distortion_within_limit(dist_mode, cur_dist, distortion_tol)
+            final_options.append({"mode": mode, "legal": bool(ok_mode),
+                                  "distortion_ok": bool(dist_ok_mode)})
+            if merged_uv is None:
+                merged_uv, new_FT = u_mode, ft_mode
+                final_ok, final_info, final_dist, final_dist_ok = ok_mode, info_mode, dist_mode, dist_ok_mode
+            if ok_mode and dist_ok_mode:
+                merged_uv, new_FT = u_mode, ft_mode
+                final_ok, final_info, final_dist, final_dist_ok = ok_mode, info_mode, dist_mode, dist_ok_mode
+                report["final_closure_mode"] = mode
+                break
+        if not (final_ok and final_dist_ok):
+            # 逐接缝组独立选目标坐标：全局 first/last/mean 仍失败时，不同接缝组可能需要
+            # 不同侧的代表点；修复后仍走同一完整合法性 + 畸变上限检查。
+            repair_res, repair_options = _try_repair_exact_merge(
+                V, cur_best, work_uv, orig, F, FT, pairs, tris,
+                all_faces, cur_dist, distortion_tol)
+            final_options.extend(repair_options)
+            if repair_res is not None:
+                merged_uv, new_FT = repair_res["uv"], repair_res["ft"]
+                final_ok, final_info = True, repair_res["info"]
+                final_dist, final_dist_ok = repair_res["dist"], True
+                report["final_closure_mode"] = repair_res["mode"]
+            elif accepted:
+                # 再解耦一层：局部 ARAP 可能把形状带到一个“当前最好解无法精确闭合”
+                # 的状态，而刚体预对齐基态 work_uv 本身合法且可能直接精确闭合；
+                # 两个基态独立评估，畸变预算分别以各自合法基态参考。
+                alt_res, alt_options = _try_repair_exact_merge(
+                    V, work_uv, work_uv, orig, F, FT, pairs, tris,
+                    all_faces, rest_dist, distortion_tol)
+                final_options.extend(alt_options)
+                if alt_res is not None:
+                    merged_uv, new_FT = alt_res["uv"], alt_res["ft"]
+                    final_ok, final_info = True, alt_res["info"]
+                    final_dist, final_dist_ok = alt_res["dist"], True
+                    report["final_closure_mode"] = alt_res["mode"]
+                    report["final_closure_base"] = "prealign_work_uv"
+        report["final_closure_options"] = final_options
         report["final_audit"] = final_info
         report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v
                                       for k, v in final_dist.items()}
         report["final_legal"] = bool(final_ok)
-        final_dist_ok = (final_dist["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
-                         and final_dist["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
-                         and final_dist["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0))
         if not final_ok or not final_dist_ok:
             # 最终合并（精确相等）才暴露重叠/翻转/畸变 → 先扩大可动区重试，而不是直接判切缝不可收
             if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
@@ -1011,6 +1301,7 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                     "FT": [list(x) for x in FT], "report": report}
         report["status"] = "WELDED"
         report["reason"] = "seam_closed_and_legal"
+        report.setdefault("final_closure_mode", "mean")
         return {"status": "WELDED", "VT": merged_uv, "FT": new_FT, "report": report}
 
 
