@@ -270,6 +270,38 @@ class CoarsenTests(unittest.TestCase):
         self.assertEqual(row['rejected']['direction'], 1)
         np.testing.assert_array_equal(trial, old)
 
+    def test_normalize_multi_arap_params_and_call_modes(self):
+        base = tool.normalize_multi_arap_params()
+        self.assertEqual(base['relocate'], 0)
+        self.assertEqual(base['depth'], 0)
+        self.assertIsNone(base['init'])
+        self.assertIsNone(base['candidate_id'])
+        cfg = tool.normalize_multi_arap_params({'steps': 2}, limit=2., delta=.05, relocate=1)
+        self.assertEqual((cfg['steps'], cfg['limit'], cfg['delta'], cfg['relocate']), (2, 2., .05, 1))
+        with self.assertRaises(ValueError):
+            tool.normalize_multi_arap_params({'not_a_param': 1})
+        with self.assertRaises(TypeError):
+            tool.normalize_multi_arap_params(not_a_param=1)
+        v = np.array([[0., 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [-1, 0, 0]])
+        f = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4]])
+        old = v[f, :2].copy()
+        old[1, 1, 0] -= .01
+        edges, adjacent = tool.panels.metrics.build_edges(f)
+        labels = np.zeros(3, int); weights = np.ones(3)
+        with patch.object(tool, 'sleeve_fit', return_value=None):
+            t1 = old.copy(); t2 = old.copy(); t3 = old.copy()
+            r1 = tool.multi_arap(v, f, t1, labels, weights, edges, adjacent, {}, 2, .05, 2)
+            r2 = tool.multi_arap(v, f, t2, labels, weights, edges, adjacent, {},
+                                 params={'limit': 2, 'delta': .05, 'steps': 2})
+            r3 = tool.multi_arap(v, f, t3, labels, weights, edges, adjacent, {},
+                                 limit=2, delta=.05, steps=2)
+            with self.assertRaises(TypeError):
+                tool.multi_arap(v, f, t3, labels, weights, edges, adjacent, {})
+        self.assertEqual(r1, r2)
+        self.assertEqual(r1, r3)
+        np.testing.assert_array_equal(t1, t2)
+        np.testing.assert_array_equal(t1, t3)
+
     def test_arap_rotation_excludes_reflections(self):
         turn = np.array([[0., -1], [1, 0]])
         rotations = tool.nearest_rotation(np.array([turn*3, np.diag([1., -2]), np.zeros((2, 2))]))

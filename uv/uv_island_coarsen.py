@@ -1328,6 +1328,16 @@ def sliding_weld(mesh, old, axis, forward, trace, ids):
     return None
 
 
+_MULTI_ARAP_MISSING = object()
+_MULTI_ARAP_DEFAULTS = {
+    "limit": _MULTI_ARAP_MISSING, "delta": _MULTI_ARAP_MISSING, "steps": _MULTI_ARAP_MISSING,
+    "relocate": 0, "depth": 0, "init": None, "candidate_id": None,
+}
+normalize_multi_arap_params = _uv_params.make_param_normalizer(
+    _MULTI_ARAP_DEFAULTS, "multi_arap")
+_MULTI_ARAP_LEGACY_KEYS = ("limit", "delta", "steps", "relocate", "depth", "init", "candidate_id")
+
+
 def _init_multi_arap_state(state):
     """初始化多 chart ARAP 的 paid 边、归属、发丝场与统计行。"""
     v = state['v']; f = state['f']; edges = state['edges']; adjacent = state['adjacent']
@@ -1603,11 +1613,21 @@ def _accept_multi_arap_trial(state, chart, cand, trial, kind):
     return True
 
 
-def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, steps, relocate=0, depth=0, init=None, candidate_id=None):
+def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, *legacy, params=None, **overrides):
     """Greedy best feasible prefix per chart, rebuilding remaining paths after each weld."""
+    cfg = normalize_multi_arap_params(params, **overrides)
+    if len(legacy) > len(_MULTI_ARAP_LEGACY_KEYS):
+        raise TypeError('multi_arap() takes at most %d positional config arguments' % len(_MULTI_ARAP_LEGACY_KEYS))
+    for key, value in zip(_MULTI_ARAP_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    missing = [k for k in ('limit', 'delta', 'steps') if cfg[k] is _MULTI_ARAP_MISSING]
+    if missing:
+        raise TypeError('multi_arap() missing required arguments: %s' % ', '.join(missing))
+    limit = cfg["limit"]; delta = cfg["delta"]; steps = cfg["steps"]
+    relocate = cfg["relocate"]; depth = cfg["depth"]; init = cfg["init"]; candidate_id = cfg["candidate_id"]
     state = dict(v=v, f=f, layout=layout, labels=labels, weights=weights, edges=edges,
-                 adjacent=adjacent, regions=regions, limit=limit, delta=delta, steps=steps,
-                 relocate=relocate, depth=depth, init=init, candidate_id=candidate_id)
+                 adjacent=adjacent, regions=regions)
+    state.update(cfg)
     paid, owner, fields, row = _init_multi_arap_state(state)
     layout = state['layout']
     for label in np.unique(labels):
@@ -2761,7 +2781,8 @@ def _merge_optional_stages(ctx):
                                      budget_summary=ctx['body_exchange_summary']))
     elif multi:
         history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions,
-                                  limit, delta, multi, relocate, ctx['depth'], init, ctx['candidate_id']))
+                                  limit=limit, delta=delta, steps=multi, relocate=relocate,
+                                  depth=ctx['depth'], init=init, candidate_id=ctx['candidate_id']))
     if ctx['local_slit']:
         history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta, ctx['arap']))
     for _ in range(ctx['slit_rounds']):
