@@ -325,6 +325,39 @@ class CutTests(unittest.TestCase):
         self.assertTrue(all(p['min_area2']>0 and p['max_turn']<15 for p in log['path']))
         self.assertAlmostEqual(log['path'][-1]['progress'],1.)
 
+    def test_progressive_weld_options_and_call_modes(self):
+        base = cut.c.normalize_progressive_weld_params()
+        self.assertEqual((base['steps'], base['area_floor'], base['tangent']), (12, 0., 0.))
+        self.assertFalse(base['independent'])
+        self.assertIsNone(base['patch'])
+        cfg = cut.c.normalize_progressive_weld_params({'steps': 64}, area_floor=.001,
+                                                       independent=True)
+        self.assertEqual((cfg['steps'], cfg['area_floor'], cfg['independent']), (64, .001, True))
+        with self.assertRaises(ValueError):
+            cut.c.normalize_progressive_weld_params({'not_a_param': 1})
+        with self.assertRaises(TypeError):
+            cut.c.normalize_progressive_weld_params(not_a_param=1)
+        top = np.array([[0,1,2],[0,2,3]])
+        old = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])[top]
+        old[1] += [.05,.1]
+        axis = np.array([[0.,-1.],[0.,-1.]])
+        logs = [{}, {}, {}]
+        s1 = cut.c.progressive_weld(top, old, axis, axis, logs[0], 64, .001)
+        s2 = cut.c.progressive_weld(top, old, axis, axis, logs[1],
+                                    params={'steps': 64, 'area_floor': .001})
+        s3 = cut.c.progressive_weld(top, old, axis, axis, logs[2], steps=64, area_floor=.001)
+        self.assertIsNotNone(s1)
+        np.testing.assert_array_equal(s1, s2)
+        np.testing.assert_array_equal(s1, s3)
+        self.assertEqual(logs[0], logs[1])
+        self.assertEqual(logs[0], logs[2])
+        with self.assertRaises(TypeError):
+            cut.c.progressive_weld(top, old, axis, axis, {}, 64, steps=64)
+        with self.assertRaises(TypeError):
+            cut.c.progressive_weld(top, old, axis, axis, {}, 64, params={'steps': 64})
+        with self.assertRaises(ValueError):
+            cut.c.progressive_weld(top, old, axis, axis, {}, area_floor=-.2)
+
     def test_progressive_incompatible_tangents(self):
         top = np.array([[0,1,2],[0,1,2]])
         old = np.array([[[0.,0.],[1.,0.],[0.,1.]]]*2)

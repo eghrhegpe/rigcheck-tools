@@ -779,103 +779,156 @@ def _body_exchange_summary(row, budget, chart_total, too_small):
     return dict(totals, budget=budget, chart_screen=chart_screen, by_region=by_region)
 
 
-def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False, sigma_floor=0., guard=None):
-    """Relax only a UV neighbourhood of welded corners using the input as rest shape."""
-    from scipy.optimize import minimize
-    mesh = np.asarray(mesh)
-    rest = np.asarray(old, dtype=float)
-    points = np.zeros((mesh.max()+1, 2))
-    np.add.at(points, mesh, rest)
-    points /= np.bincount(mesh.ravel())[:, None]
-    active = np.zeros(len(points), bool)
-    active[mesh[np.linalg.norm(points[mesh]-rest, axis=2) > 1e-12]] = True
-    if growth_uv is not None:
-        if straighten:
-            active[mesh[np.linalg.norm(growth_uv, axis=1) > 0]] = True
-        active[mesh[growth_uv[:,1] > 0]] = True
-    if safe:
-        active[:] = True
-    if not active.any():
-        return rest.copy()
-    for _ in range(rings):
-        active[mesh[active[mesh].any(axis=1)]] = True
-    mask = active[mesh].any(axis=1)
-    tri, ref = mesh[mask], rest[mask]
-    base = ref[:, 1:] - ref[:, :1]
-    areas = np.linalg.det(base)
-    if np.any(areas <= 1e-14):
-        raise ValueError('expected positive UV area')
-    scale = np.sqrt(np.median(areas))
-    inv = np.linalg.inv(base / scale)
-    weights = np.clip(areas / scale**2, .2, 5.)
-    if seed is not None:
-        points[active] = seed[active]
-    origin = points.copy()
-    factor = None
-    if arap and active.sum() <= 3072:
-        # Precondition with the rest-shape stiffness. Bound dense storage on large charts.
-        from scipy.sparse import coo_matrix
-        from scipy.linalg import solve_triangular
-        basis = np.concatenate((-inv.sum(axis=2, keepdims=True), inv), axis=2)
-        lap = basis.transpose(0, 2, 1) @ basis * weights[:, None, None]
-        ii, jj = np.broadcast_arrays(tri[:, :, None], tri[:, None, :])
-        matrix = coo_matrix((lap.ravel(), (ii.ravel(), jj.ravel())), shape=(len(points),)*2)
-        block = matrix.tocsr()[active][:, active].toarray()
-        factor = np.linalg.cholesky(block + np.eye(len(block))*1e-6)
-    if growth_uv is not None:
-        down = np.zeros((len(tri),2,2))
-        down[:,:,1] = growth_uv[mask]
-    turn_planes = []
-    if turn_flow is not None:
-        # Half planes bounding the transported tangent around its original direction.
-        axis = turn_flow[mask]
-        normal = axis[:, ::-1] * [-1., 1.]
-        for sign in (-1, 1):
-            bound = sign*normal - np.tan(np.deg2rad(14.5))*axis
-            turn_planes.append(axis[:, :, None]*bound[:, None, :])
-    cones = direction_cones(ref,guard=None if guard is None else guard[mask]) if direction_weight else None
-    area_weight = 16 if arap else 4
-    if safe and world_area is not None:
-        target = world_area[mask]/areas
-        target /= np.median(target)
+_LOCAL_WELD_DEFAULTS = {
+    "rings": 8, "arap": False, "direction_weight": 0., "growth_uv": None,
+    "straighten": 0., "turn_flow": None, "seed": None, "safe": False,
+    "world_area": None, "tail": None, "hard_cone": False,
+    "sigma_floor": 0., "guard": None,
+}
+normalize_local_weld_params = _uv_params.make_param_normalizer(
+    _LOCAL_WELD_DEFAULTS, "local_weld")
+_LOCAL_WELD_LEGACY_KEYS = (
+    "rings", "arap", "direction_weight", "growth_uv", "straighten",
+    "turn_flow", "seed", "safe", "world_area", "tail", "hard_cone",
+    "sigma_floor", "guard",
+)
 
-    def edges_at(x):
+
+class _LocalWeldState:
+    """一次 local_weld 求解的邻域、预条件与惩罚状态。"""
+
+    def __init__(self, mesh, old, cfg):
+        self.mesh = np.asarray(mesh)
+        self.rest = np.asarray(old, dtype=float)
+        self.cfg = cfg
+        self._prepare_domain()
+        if not self.active.any():
+            return
+        self._prepare_triangles()
+        self._prepare_penalties()
+
+    def _prepare_domain(self):
+        cfg = self.cfg; mesh = self.mesh; rest = self.rest
+        points = np.zeros((mesh.max()+1, 2))
+        np.add.at(points, mesh, rest)
+        points /= np.bincount(mesh.ravel())[:, None]
+        active = np.zeros(len(points), bool)
+        active[mesh[np.linalg.norm(points[mesh]-rest, axis=2) > 1e-12]] = True
+        growth_uv = cfg["growth_uv"]
+        if growth_uv is not None:
+            if cfg["straighten"]:
+                active[mesh[np.linalg.norm(growth_uv, axis=1) > 0]] = True
+            active[mesh[growth_uv[:,1] > 0]] = True
+        if cfg["safe"]:
+            active[:] = True
+        self.points = points
+        self.active = active
+        if not active.any():
+            return
+        for _ in range(cfg["rings"]):
+            active[mesh[active[mesh].any(axis=1)]] = True
+
+    def _prepare_triangles(self):
+        mask = self.active[self.mesh].any(axis=1)
+        tri, ref = self.mesh[mask], self.rest[mask]
+        base = ref[:, 1:] - ref[:, :1]
+        areas = np.linalg.det(base)
+        if np.any(areas <= 1e-14):
+            raise ValueError('expected positive UV area')
+        scale = np.sqrt(np.median(areas))
+        inv = np.linalg.inv(base / scale)
+        weights = np.clip(areas / scale**2, .2, 5.)
+        seed = self.cfg["seed"]
+        if seed is not None:
+            self.points[self.active] = seed[self.active]
+        origin = self.points.copy()
+        factor = None; solve_triangular = None
+        if self.cfg["arap"] and self.active.sum() <= 3072:
+            # Precondition with the rest-shape stiffness. Bound dense storage on large charts.
+            from scipy.sparse import coo_matrix
+            from scipy.linalg import solve_triangular as triangular_solver
+            basis = np.concatenate((-inv.sum(axis=2, keepdims=True), inv), axis=2)
+            lap = basis.transpose(0, 2, 1) @ basis * weights[:, None, None]
+            ii, jj = np.broadcast_arrays(tri[:, :, None], tri[:, None, :])
+            matrix = coo_matrix((lap.ravel(), (ii.ravel(), jj.ravel())), shape=(len(self.points),)*2)
+            block = matrix.tocsr()[self.active][:, self.active].toarray()
+            factor = np.linalg.cholesky(block + np.eye(len(block))*1e-6)
+            solve_triangular = triangular_solver
+        self.mask = mask; self.tri = tri; self.ref = ref; self.areas = areas
+        self.scale = scale; self.inv = inv; self.weights = weights
+        self.origin = origin; self.factor = factor; self.solve_triangular = solve_triangular
+
+    def _prepare_penalties(self):
+        cfg = self.cfg; mask = self.mask; tri = self.tri
+        growth_uv = cfg["growth_uv"]
+        down = None
+        if growth_uv is not None:
+            down = np.zeros((len(tri),2,2))
+            down[:,:,1] = growth_uv[mask]
+        self.down = down
+        turn_planes = []
+        turn_flow = cfg["turn_flow"]
+        if turn_flow is not None:
+            # Half planes bounding the transported tangent around its original direction.
+            axis = turn_flow[mask]
+            normal = axis[:, ::-1] * [-1., 1.]
+            for sign in (-1, 1):
+                bound = sign*normal - np.tan(np.deg2rad(14.5))*axis
+                turn_planes.append(axis[:, :, None]*bound[:, None, :])
+        self.turn_planes = turn_planes
+        guard = cfg["guard"]
+        self.cones = (direction_cones(self.ref, guard=None if guard is None else guard[mask])
+                      if cfg["direction_weight"] else None)
+        self.area_weight = 16 if cfg["arap"] else 4
+        target = None
+        if cfg["safe"] and cfg["world_area"] is not None:
+            target = cfg["world_area"][mask]/self.areas
+            target /= np.median(target)
+        self.target = target
+
+    def _edges_at(self, x):
         step = x.reshape(-1, 2)
-        if factor is not None:
-            step = solve_triangular(factor.T, step, check_finite=False)
-        points[active] = origin[active] + scale*step
-        q = points[tri]
-        return (q[:, 1:] - q[:, :1])/scale
+        if self.factor is not None:
+            step = self.solve_triangular(self.factor.T, step, check_finite=False)
+        self.points[self.active] = self.origin[self.active] + self.scale*step
+        q = self.points[self.tri]
+        return (q[:, 1:] - q[:, :1])/self.scale
 
-    def energy(x):
-        jac = inv @ edges_at(x)
+    def _energy(self, x):
+        cfg = self.cfg
+        arap = cfg["arap"]; safe = cfg["safe"]; growth_uv = cfg["growth_uv"]
+        straighten = cfg["straighten"]; direction_weight = cfg["direction_weight"]
+        inv = self.inv; weights = self.weights; tri = self.tri
+        active = self.active; factor = self.factor; points = self.points
+        jac = inv @ self._edges_at(x)
         a, b, c, d = jac.reshape(-1, 4).T
         det = a*d-b*c
         cof = np.stack((d,-c,-b,a), axis=1).reshape(jac.shape)
         diff = jac - (nearest_rotation(jac) if arap else np.eye(2))
         barrier = np.minimum(det-.55, 0)
         sq = np.sum(diff**2, axis=(1, 2))
-        cost = weights @ (sq + area_weight*(det-1)**2) + 100*(barrier @ barrier)
+        cost = weights @ (sq + self.area_weight*(det-1)**2) + 100*(barrier @ barrier)
         # Penalize concentrated shear even when the determinant stays near one.
         if arap:
             cost += .25*(sq @ sq)
         shape_weight = weights + .5*sq if arap else weights
-        grad = shape_weight[:, None, None]*diff + (area_weight*weights*(det-1)+100*barrier)[:, None, None]*cof
+        grad = shape_weight[:, None, None]*diff + (self.area_weight*weights*(det-1)+100*barrier)[:, None, None]*cof
         if safe:
             if not np.all(det > 0):
                 return np.inf, np.zeros_like(x)
             cost += .5*np.sum(det-1-np.log(det))
             grad += .25*(1-1/det)[:, None, None]*cof
-            if world_area is not None:
-                log_ratio = np.log(det/target)
+            if cfg["world_area"] is not None:
+                log_ratio = np.log(det/self.target)
                 cost += 100*(log_ratio @ log_ratio)
                 grad += (100*log_ratio/det)[:, None, None]*cof
-                if tail is not None:
-                    bounds, pressure = tail
+                if cfg["tail"] is not None:
+                    bounds, pressure = cfg["tail"]
                     penalty, derivative = tail_penalty(log_ratio, bounds)
                     cost += pressure*penalty
                     grad += (pressure*derivative/det)[:, None, None]*cof
         if growth_uv is not None:
+            down = self.down
             violation = np.maximum(np.sum(jac*down,axis=(1,2))+.01,0.)
             cost += 5000*(violation @ violation)
             grad += 5000*violation[:,None,None]*down
@@ -883,16 +936,16 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
                 lateral = np.sum(jac[:,:,0]*down[:,:,1], axis=1)
                 cost += straighten*(lateral @ lateral)
                 grad[:,:,0] += straighten*lateral[:,None]*down[:,:,1]
-        for plane in turn_planes:
+        for plane in self.turn_planes:
             excess = np.maximum(np.sum(jac*plane, axis=(1,2)), 0.)
             cost += 500*(excess @ excess)
             grad += 500*excess[:,None,None]*plane
-        if sigma_floor:
-            penalty, derivative = sigma_penalty(jac,sigma_floor+.02)
+        if cfg["sigma_floor"]:
+            penalty, derivative = sigma_penalty(jac,cfg["sigma_floor"]+.02)
             cost += 1000*penalty
             grad += 1000*derivative
-        if cones is not None:
-            penalty, derivative = cone_penalty(jac, cones)
+        if self.cones is not None:
+            penalty, derivative = cone_penalty(jac, self.cones)
             cost += direction_weight*penalty
             grad += direction_weight*derivative
         g = inv.transpose(0,2,1) @ grad
@@ -901,23 +954,24 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
         np.add.at(total, tri[:, 0], -g.sum(axis=1))
         direction = total[active]
         if factor is not None:
-            direction = solve_triangular(factor, direction, lower=True, check_finite=False)
+            direction = self.solve_triangular(factor, direction, lower=True, check_finite=False)
         return cost, 2*direction.ravel()
 
-    x = np.zeros(2*active.sum())
-    margin = None
-    if hard_cone:
-        if not safe or not turn_planes:
+    def hard_cone_seed(self, minimize, x):
+        cfg = self.cfg
+        if not cfg["safe"] or not self.turn_planes:
             raise ValueError('cone requires safe steps and growth tangents')
-        planes = np.stack(turn_planes)
-        if growth_uv is not None:
-            planes = np.concatenate((planes, down[None]))
+        planes = np.stack(self.turn_planes)
+        if cfg["growth_uv"] is not None:
+            planes = np.concatenate((planes, self.down[None]))
         used = np.any(planes != 0, axis=(2,3))
+        inv = self.inv; tri = self.tri; points = self.points
+        factor = self.factor; active = self.active
         def margin(edges):
             return -np.einsum('pfij,fij->pf', planes, inv @ edges)[used]
         # Phase I only constructs an interior seed. No infeasible iterate is exported.
         def feasibility(z):
-            jac = inv @ edges_at(z)
+            jac = inv @ self._edges_at(z)
             a,b,c,d = jac.reshape(-1,4).T
             gap = np.minimum(a*d-b*c-.08, 0.)
             cross = np.maximum(np.einsum('pfij,fij->pf', planes,jac)+.005, 0.)*used
@@ -928,24 +982,48 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
             np.add.at(total,tri[:,1:],g)
             np.add.at(total,tri[:,0],-g.sum(axis=1))
             if factor is not None:
-                total = solve_triangular(factor,total,lower=True,check_finite=False)
+                total = self.solve_triangular(factor,total,lower=True,check_finite=False)
             return .5*(gap@gap+np.sum(cross**2)+1e-7*(z@z)),total.ravel()+1e-7*z
-        if seed is None:
+        if cfg["seed"] is None:
             x = minimize(feasibility,x,jac=True,method='L-BFGS-B',
                          options={'maxiter':600,'ftol':1e-13}).x
-        e = edges_at(x)
+        e = self._edges_at(x)
         if not np.all(np.linalg.det(e)>0) or not np.all(margin(e)>0):
             raise ValueError('no interior seed')
-    if safe:
-        x = safe_relax(energy, edges_at, x, margin)
-    else:
-        x = minimize(energy, x, jac=True, method='L-BFGS-B',
-                     options={'maxiter': 400 if arap else 350, 'maxcor': 6}).x
-    energy(x)
-    trial = points[mesh]
-    trial[~active[mesh]] = rest[~active[mesh]]
-    return trial
+        return x, margin
 
+
+def local_weld(mesh, old, *legacy, params=None, **overrides):
+    """Relax only a UV neighbourhood of welded corners using the input as rest shape.
+
+    Optional configuration accepts a params mapping/keyword overrides; legacy
+    positional arguments remain supported in their original order.
+    """
+    from scipy.optimize import minimize
+    cfg = normalize_local_weld_params(params, **overrides)
+    if len(legacy) > len(_LOCAL_WELD_LEGACY_KEYS):
+        raise TypeError('local_weld() takes at most %d positional config arguments' % len(_LOCAL_WELD_LEGACY_KEYS))
+    for key in _LOCAL_WELD_LEGACY_KEYS[:len(legacy)]:
+        if key in overrides or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("local_weld() got multiple values for argument '%s'" % key)
+    for key, value in zip(_LOCAL_WELD_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    state = _LocalWeldState(mesh, old, cfg)
+    if not state.active.any():
+        return state.rest.copy()
+    x = np.zeros(2*state.active.sum())
+    margin = None
+    if cfg["hard_cone"]:
+        x, margin = state.hard_cone_seed(minimize, x)
+    if cfg["safe"]:
+        x = safe_relax(state._energy, state._edges_at, x, margin)
+    else:
+        x = minimize(state._energy, x, jac=True, method='L-BFGS-B',
+                     options={'maxiter': 400 if cfg['arap'] else 350, 'maxcor': 6}).x
+    state._energy(x)
+    trial = state.points[state.mesh]
+    trial[~state.active[state.mesh]] = state.rest[~state.active[state.mesh]]
+    return trial
 
 def paid_slits(v, faces, old, paid):
     """Rank prefix welds by actual two-face gap length, excluding nonmanifold joins."""
@@ -1009,53 +1087,84 @@ def crown_moves(v, faces, old, paid, budget, depth=0):
         yield float(gain), top, kind
 
 
-def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tangent=0., independent=False, patch=None):
-    """Keep old UV copies distinct until their gaps reach zero on a safe path."""
-    from scipy.optimize import linprog
-    from scipy.sparse import coo_matrix, vstack, eye, hstack
-    if not (0 <= area_floor < 1 and 0 <= tangent < 1):
-        raise ValueError('invalid continuation bounds')
-    keys = np.column_stack((top.ravel(),old.reshape(-1,2)))
-    unique, flat = np.unique(keys,axis=0,return_inverse=True)
-    mesh = flat.reshape(top.shape)
-    _, first, group = np.unique(unique[:,0],return_index=True,return_inverse=True)
-    duplicate = np.flatnonzero(first[group]!=np.arange(len(unique)))
-    if not len(duplicate):
-        log['stop'] = 'no closure'
-        return None
-    base = old[:,1:]-old[:,:1]
-    scale = np.sqrt(np.median(np.linalg.det(base)))
-    inv = np.linalg.inv(base/scale)
-    pos = (unique[:,1:]-old[0,0])/scale
-    target = first[group[duplicate]]
-    gap = pos[duplicate]-pos[target]
-    n = pos.size
-    idx = (mesh[:,:,None]*2+np.arange(2)).reshape(-1,6)
-    def matrix(planes):
-        grad = inv.transpose(0,2,1) @ planes
+_PROGRESSIVE_WELD_DEFAULTS = {
+    "steps": 12, "area_floor": 0., "tangent": 0.,
+    "independent": False, "patch": None,
+}
+normalize_progressive_weld_params = _uv_params.make_param_normalizer(
+    _PROGRESSIVE_WELD_DEFAULTS, "progressive_weld")
+_PROGRESSIVE_WELD_LEGACY_KEYS = (
+    "steps", "area_floor", "tangent", "independent", "patch",
+)
+
+
+class _ProgressiveWeldState:
+    """渐进焊缝一次求解的约束、patch 预算与当前坐标。"""
+
+    def __init__(self, geometry, log, cfg):
+        top, old, axis, forward = geometry
+        self.old = old; self.axis = axis; self.forward = forward
+        self.log = log; self.cfg = cfg; self.valid = False
+        self._prepare_geometry(top)
+        if self.valid and cfg["patch"] is not None:
+            self._prepare_patch()
+
+    def _prepare_geometry(self, top):
+        old = self.old
+        keys = np.column_stack((top.ravel(),old.reshape(-1,2)))
+        unique, flat = np.unique(keys,axis=0,return_inverse=True)
+        mesh = flat.reshape(top.shape)
+        _, first, group = np.unique(unique[:,0],return_index=True,return_inverse=True)
+        duplicate = np.flatnonzero(first[group]!=np.arange(len(unique)))
+        if not len(duplicate):
+            self.log['stop'] = 'no closure'
+            return
+        base = old[:,1:]-old[:,:1]
+        scale = np.sqrt(np.median(np.linalg.det(base)))
+        inv = np.linalg.inv(base/scale)
+        pos = (unique[:,1:]-old[0,0])/scale
+        target = first[group[duplicate]]
+        gap = pos[duplicate]-pos[target]
+        n = pos.size
+        idx = (mesh[:,:,None]*2+np.arange(2)).reshape(-1,6)
+        self.mesh = mesh; self.first = first; self.duplicate = duplicate
+        self.base = base; self.scale = scale; self.inv = inv
+        self.pos = pos; self.target = target; self.gap = gap
+        self.n = n; self.idx = idx
+        axis = self.axis
+        normal = axis[:,::-1]*[-1.,1.]
+        slope = np.tan(np.deg2rad(14.5))
+        down = np.zeros((len(mesh),2,2))
+        down[:,:,1] = self.forward
+        planes = [axis[:,:,None]*(sign*normal-slope*axis)[:,None,:] for sign in (-1,1)]+[down]
+        from scipy.sparse import coo_matrix, vstack
+        cone = vstack([self._matrix(p) for p in planes]).tocsr()
+        cone = cone[np.concatenate([np.any(p!=0,axis=(1,2)) for p in planes])]
+        pair = np.stack((duplicate,target),axis=1)
+        cols = (pair[:,None,:]*2+np.arange(2)[None,:,None]).reshape(-1,2)
+        equality = coo_matrix((np.tile([1.,-1.],len(cols)),(np.repeat(np.arange(len(cols)),2),cols.ravel())),
+                              shape=(len(cols),n)).tocsr()
+        self.normal = normal; self.cone = cone; self.cols = cols
+        self.equality = equality; self.valid = True
+
+    def _matrix(self, planes):
+        from scipy.sparse import coo_matrix
+        grad = self.inv.transpose(0,2,1) @ planes
         basis = np.concatenate((-grad.sum(1,keepdims=True),grad),axis=1).reshape(-1,6)
-        return coo_matrix((basis.ravel(),(np.repeat(np.arange(len(mesh)),6),idx.ravel())),
-                          shape=(len(mesh),n)).tocsr()
-    normal = axis[:,::-1]*[-1.,1.]
-    slope = np.tan(np.deg2rad(14.5))
-    down = np.zeros((len(mesh),2,2))
-    down[:,:,1] = forward
-    planes = [axis[:,:,None]*(sign*normal-slope*axis)[:,None,:] for sign in (-1,1)]+[down]
-    cone = vstack([matrix(p) for p in planes]).tocsr()
-    cone = cone[np.concatenate([np.any(p!=0,axis=(1,2)) for p in planes])]
-    pair = np.stack((duplicate,target),axis=1)
-    cols = (pair[:,None,:]*2+np.arange(2)[None,:,None]).reshape(-1,2)
-    equality = coo_matrix((np.tile([1.,-1.],len(cols)),(np.repeat(np.arange(len(cols)),2),cols.ravel())),
-                          shape=(len(cols),n)).tocsr()
-    def edges(p):
-        return p[mesh[:,1:]]-p[mesh[:,:1]]
-    if patch is not None:
-        pair_ids, ring, budget, limit = patch
-        area = np.linalg.det(base)[ring]
+        return coo_matrix((basis.ravel(),(np.repeat(np.arange(len(self.mesh)),6),self.idx.ravel())),
+                          shape=(len(self.mesh),self.n)).tocsr()
+
+    def _edges(self, p):
+        return p[self.mesh[:,1:]]-p[self.mesh[:,:1]]
+
+    def _prepare_patch(self):
+        from scipy.sparse import vstack
+        pair_ids, ring, budget, limit = self.cfg["patch"]
+        area = np.linalg.det(self.base)[ring]
         area /= area.sum()
-        unit = np.eye(2)
+        inv = self.inv
         def stencil(w):
-            return matrix(np.broadcast_to(w,inv.shape))
+            return self._matrix(np.broadcast_to(w,inv.shape))
         # Bound differences of deformation gradients across the shared edge.
         blocks = []
         bounds = []
@@ -1071,103 +1180,143 @@ def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tang
                 a,b = np.cos(t),np.sin(t)
                 blocks.append(stencil([[a-k,b],[b,-a-k]])[pair_ids])
                 bounds.extend([0.,0.])
-        fixed = vstack(blocks).tocsr()
-    progress = 0.
-    log['path'] = []
-    for _ in range(steps):
-        e = edges(pos)
-        jac = inv @ e
-        det = np.linalg.det(jac)
-        slack = -(cone @ pos.ravel())
-        if np.any(slack<=0) or np.any(det<=0):
-            log['stop'] = 'invalid start'
-            return None
-        a,b,c,d = jac.reshape(-1,4).T
-        derivative = matrix(np.stack((d,-c,-b,a),axis=1).reshape(jac.shape))
-        # Maximise simultaneous progress with an L1 displacement tie-break.
-        eye_n = eye(n,format='csr')
-        constraints = vstack((cone,-derivative,derivative)).tocsr()
-        A = vstack((hstack((constraints,coo_matrix((constraints.shape[0],n+1)))),
-                    hstack((eye_n,-eye_n,coo_matrix((n,1)))),
-                    hstack((-eye_n,-eye_n,coo_matrix((n,1))))))
-        # Within the active band forbid outward normal motion, leaving tangent
-        # and inward displacements free. Reserve area relative to each rest face.
-        normal_budget = np.minimum(slack*.95,np.maximum(0.,slack-tangent))
-        reserve = min(.025,area_floor*.2,(1-area_floor)*.5)
-        rhs = np.r_[normal_budget,(det-area_floor-reserve)*.6,det*.8,np.zeros(2*n)]
-        if patch is not None:
-            extra = fixed
-            room = np.asarray(bounds)-fixed@pos.ravel()
-            if budget:
-                # Neighbours may give up area together, without individual equalities.
-                extra = vstack([fixed,-(derivative[ring].T@area)[None,:]])
-                room = np.r_[room,.6*(area@det[ring]-budget-.005)]
-            A = vstack([A,hstack((extra,coo_matrix((len(room),n+1))))])
-            rhs = np.r_[rhs,room]
-        eq = hstack((equality,coo_matrix((len(cols),n)),gap.reshape(-1,1)))
-        beq = np.zeros(len(cols))
-        if independent:
-            # Bound the remaining L-infinity gap per pair. Corners may slide
-            # laterally or finish early, but all copies coincide at progress 1.
-            radius = np.repeat(np.max(abs(gap),axis=1),2)
-            residual = equality @ pos.ravel()
-            block = hstack((equality,coo_matrix((len(cols),n))))
-            A = vstack([A]+[hstack((sign*block,radius[:,None])) for sign in (-1,1)])
-            rhs = np.r_[rhs,radius*(1-progress)+residual,radius*(1-progress)-residual]
-            eq = beq = None
-        res = linprog(np.r_[np.zeros(n),np.full(n,1e-5/n),-1.],A_ub=A,b_ub=rhs,
-                      A_eq=eq,b_eq=beq,method='highs',
-                      bounds=[(-2.,2.)]*n+[(0,None)]*n+[(0,min(.25,1-progress))])
-        if not res.success or res.x[-1]<1e-7:
-            log['stop'] = 'stalled'
-            return None
-        move = res.x[:n].reshape(-1,2)
-        closing = progress+res.x[-1]>=1-1e-10
-        if closing:
-            move[duplicate] = pos[target]+move[target]-pos[duplicate]
-        step = min(positive_step(jac, inv@edges(move),area_floor) if area_floor else positive_step(e,edges(move)),
-                   cone_step(slack,-(cone@move.ravel())))
-        if patch is not None:
-            while step>1e-9:
-                trial = pos+step*move
-                g = inv@edges(trial)
-                if (area@np.linalg.det(g[ring]) >= budget and
-                        np.all(fixed@trial.ravel() <= np.asarray(bounds)+1e-8) and
-                        (not limit or np.linalg.cond(g[pair_ids]).max()<=limit+1e-7)):
-                    break
-                step *= .5
-        if area_floor and step*res.x[-1]<1e-7:
-            log['stop'] = 'area boundary'
-            return None
-        pos += step*move
-        progress += step*res.x[-1]
-        if closing and step==1:
-            pos[duplicate] = pos[target]
-        q = edges(pos)
-        turn = np.einsum('fi,fij->fj',axis,inv@q)
-        angle = np.abs(np.arctan2(np.sum(turn*normal,axis=1),np.sum(turn*axis,axis=1)))
-        minimum = float(np.linalg.det(q).min()*scale**2)
-        ratio = float(np.linalg.det(inv@q).min())
-        if minimum<=1e-14 or ratio<=area_floor or np.any(cone@pos.ravel()>=0) or angle.max()>np.deg2rad(14.5):
-            log['stop'] = 'numerical guard'
-            return None
-        log['path'].append(dict(progress=float(progress),min_area2=minimum,max_turn=float(np.degrees(angle.max()))))
-        if tangent or area_floor:
-            log['path'][-1].update(min_ratio=ratio,active=int(np.sum(slack<=tangent+1e-9)),
-                worst_gap=float(np.max(abs(equality@pos.ravel())/np.repeat(np.max(abs(gap),axis=1),2))),
-                weakest=int(np.argmin(np.linalg.det(inv@q))))
-        if patch is not None:
-            g = inv@q
-            log['path'][-1].update(ring_area=float(area@np.linalg.det(g[ring])),
-                pair_area=np.linalg.det(g[pair_ids]).tolist(),
-                pair_condition=float(np.linalg.cond(g[pair_ids]).max()),
-                gradient_jump=float(abs(g[pair_ids[0]]-g[pair_ids[1]]).max()))
-        if closing and step==1:
-            log['stop'] = 'closed'
-            return pos[first]*scale+old[0,0]
-    log['stop'] = 'step limit'
-    return None
+        self.patch_ring = ring; self.patch_budget = budget; self.patch_limit = limit
+        self.pair_ids = pair_ids; self.patch_area = area
+        self.fixed = vstack(blocks).tocsr(); self.bounds = bounds
 
+    def solve(self):
+        from scipy.optimize import linprog
+        from scipy.sparse import coo_matrix, vstack, eye, hstack
+        cfg = self.cfg; log = self.log
+        inv = self.inv; axis = self.axis; cone = self.cone
+        equality = self.equality; cols = self.cols; gap = self.gap
+        duplicate = self.duplicate; target = self.target; pos = self.pos
+        n = self.n; mesh = self.mesh; normal = self.normal
+        scale = self.scale; old = self.old; first = self.first
+        area_floor = cfg["area_floor"]; tangent = cfg["tangent"]
+        independent = cfg["independent"]; has_patch = cfg["patch"] is not None
+        if has_patch:
+            area = self.patch_area; ring = self.patch_ring
+            budget = self.patch_budget; limit = self.patch_limit
+            pair_ids = self.pair_ids; fixed = self.fixed; bounds = self.bounds
+        progress = 0.
+        log['path'] = []
+        for _ in range(cfg["steps"]):
+            e = self._edges(pos)
+            jac = inv @ e
+            det = np.linalg.det(jac)
+            slack = -(cone @ pos.ravel())
+            if np.any(slack<=0) or np.any(det<=0):
+                log['stop'] = 'invalid start'
+                return None
+            a,b,c,d = jac.reshape(-1,4).T
+            derivative = self._matrix(np.stack((d,-c,-b,a),axis=1).reshape(jac.shape))
+            # Maximise simultaneous progress with an L1 displacement tie-break.
+            eye_n = eye(n,format='csr')
+            constraints = vstack((cone,-derivative,derivative)).tocsr()
+            A = vstack((hstack((constraints,coo_matrix((constraints.shape[0],n+1)))),
+                        hstack((eye_n,-eye_n,coo_matrix((n,1)))),
+                        hstack((-eye_n,-eye_n,coo_matrix((n,1))))))
+            # Within the active band forbid outward normal motion, leaving tangent
+            # and inward displacements free. Reserve area relative to each rest face.
+            normal_budget = np.minimum(slack*.95,np.maximum(0.,slack-tangent))
+            reserve = min(.025,area_floor*.2,(1-area_floor)*.5)
+            rhs = np.r_[normal_budget,(det-area_floor-reserve)*.6,det*.8,np.zeros(2*n)]
+            if has_patch:
+                extra = fixed
+                room = np.asarray(bounds)-fixed@pos.ravel()
+                if budget:
+                    # Neighbours may give up area together, without individual equalities.
+                    extra = vstack([fixed,-(derivative[ring].T@area)[None,:]])
+                    room = np.r_[room,.6*(area@det[ring]-budget-.005)]
+                A = vstack([A,hstack((extra,coo_matrix((len(room),n+1))))])
+                rhs = np.r_[rhs,room]
+            eq = hstack((equality,coo_matrix((len(cols),n)),gap.reshape(-1,1)))
+            beq = np.zeros(len(cols))
+            if independent:
+                # Bound the remaining L-infinity gap per pair. Corners may slide
+                # laterally or finish early, but all copies coincide at progress 1.
+                radius = np.repeat(np.max(abs(gap),axis=1),2)
+                residual = equality @ pos.ravel()
+                block = hstack((equality,coo_matrix((len(cols),n))))
+                A = vstack([A]+[hstack((sign*block,radius[:,None])) for sign in (-1,1)])
+                rhs = np.r_[rhs,radius*(1-progress)+residual,radius*(1-progress)-residual]
+                eq = beq = None
+            res = linprog(np.r_[np.zeros(n),np.full(n,1e-5/n),-1.],A_ub=A,b_ub=rhs,
+                          A_eq=eq,b_eq=beq,method='highs',
+                          bounds=[(-2.,2.)]*n+[(0,None)]*n+[(0,min(.25,1-progress))])
+            if not res.success or res.x[-1]<1e-7:
+                log['stop'] = 'stalled'
+                return None
+            move = res.x[:n].reshape(-1,2)
+            closing = progress+res.x[-1]>=1-1e-10
+            if closing:
+                move[duplicate] = pos[target]+move[target]-pos[duplicate]
+            step = min(positive_step(jac, inv@self._edges(move),area_floor) if area_floor else positive_step(e,self._edges(move)),
+                       cone_step(slack,-(cone@move.ravel())))
+            if has_patch:
+                while step>1e-9:
+                    trial = pos+step*move
+                    g = inv@self._edges(trial)
+                    if (area@np.linalg.det(g[ring]) >= budget and
+                            np.all(fixed@trial.ravel() <= np.asarray(bounds)+1e-8) and
+                            (not limit or np.linalg.cond(g[pair_ids]).max()<=limit+1e-7)):
+                        break
+                    step *= .5
+            if area_floor and step*res.x[-1]<1e-7:
+                log['stop'] = 'area boundary'
+                return None
+            pos += step*move
+            progress += step*res.x[-1]
+            if closing and step==1:
+                pos[duplicate] = pos[target]
+            q = self._edges(pos)
+            turn = np.einsum('fi,fij->fj',axis,inv@q)
+            angle = np.abs(np.arctan2(np.sum(turn*normal,axis=1),np.sum(turn*axis,axis=1)))
+            minimum = float(np.linalg.det(q).min()*scale**2)
+            ratio = float(np.linalg.det(inv@q).min())
+            if minimum<=1e-14 or ratio<=area_floor or np.any(cone@pos.ravel()>=0) or angle.max()>np.deg2rad(14.5):
+                log['stop'] = 'numerical guard'
+                return None
+            log['path'].append(dict(progress=float(progress),min_area2=minimum,max_turn=float(np.degrees(angle.max()))))
+            if tangent or area_floor:
+                log['path'][-1].update(min_ratio=ratio,active=int(np.sum(slack<=tangent+1e-9)),
+                    worst_gap=float(np.max(abs(equality@pos.ravel())/np.repeat(np.max(abs(gap),axis=1),2))),
+                    weakest=int(np.argmin(np.linalg.det(inv@q))))
+            if has_patch:
+                g = inv@q
+                log['path'][-1].update(ring_area=float(area@np.linalg.det(g[ring])),
+                    pair_area=np.linalg.det(g[pair_ids]).tolist(),
+                    pair_condition=float(np.linalg.cond(g[pair_ids]).max()),
+                    gradient_jump=float(abs(g[pair_ids[0]]-g[pair_ids[1]]).max()))
+            if closing and step==1:
+                log['stop'] = 'closed'
+                return pos[first]*scale+old[0,0]
+        log['stop'] = 'step limit'
+        return None
+
+
+def progressive_weld(top, old, axis, forward, log, *legacy, **options):
+    """Keep old UV copies distinct until their gaps reach zero on a safe path.
+
+    Optional configuration accepts a params mapping or keyword overrides; legacy
+    positional arguments remain supported in their original order.
+    """
+    params = options.pop("params", None)
+    cfg = normalize_progressive_weld_params(params, **options)
+    if len(legacy) > len(_PROGRESSIVE_WELD_LEGACY_KEYS):
+        raise TypeError('progressive_weld() takes at most %d positional config arguments' % len(_PROGRESSIVE_WELD_LEGACY_KEYS))
+    for key in _PROGRESSIVE_WELD_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("progressive_weld() got multiple values for argument '%s'" % key)
+    for key, value in zip(_PROGRESSIVE_WELD_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    if not (0 <= cfg["area_floor"] < 1 and 0 <= cfg["tangent"] < 1):
+        raise ValueError('invalid continuation bounds')
+    state = _ProgressiveWeldState((top, old, axis, forward), log, cfg)
+    if not state.valid:
+        return None
+    return state.solve()
 
 def cone_linear_status(top, old, axis, flow):
     """Necessary condition only. Homogeneous strict half-planes can scale to unit slack."""

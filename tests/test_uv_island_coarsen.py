@@ -302,6 +302,33 @@ class CoarsenTests(unittest.TestCase):
         np.testing.assert_array_equal(t1, t2)
         np.testing.assert_array_equal(t1, t3)
 
+    def test_normalize_local_weld_params_and_call_modes(self):
+        base = tool.normalize_local_weld_params()
+        self.assertEqual((base['rings'], base['arap'], base['safe']), (8, False, False))
+        self.assertIsNone(base['growth_uv'])
+        self.assertIsNone(base['guard'])
+        cfg = tool.normalize_local_weld_params({'rings': 2}, arap=True, safe=True)
+        self.assertEqual((cfg['rings'], cfg['arap'], cfg['safe']), (2, True, True))
+        with self.assertRaises(ValueError):
+            tool.normalize_local_weld_params({'not_a_param': 1})
+        with self.assertRaises(TypeError):
+            tool.normalize_local_weld_params(not_a_param=1)
+        mesh = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]])
+        old = np.array([[[0., 0], [1, 0], [1, 1]],
+                        [[0., 0], [.9, 1], [0, 1]],
+                        [[3., 0], [4, 0], [3, 1]]])
+        t1 = tool.local_weld(mesh, old, 1, True)
+        t2 = tool.local_weld(mesh, old, params={'rings': 1, 'arap': True})
+        t3 = tool.local_weld(mesh, old, rings=1, arap=True)
+        np.testing.assert_array_equal(t1, t2)
+        np.testing.assert_array_equal(t1, t3)
+        with self.assertRaises(TypeError):
+            tool.local_weld(mesh, old, 1, rings=2)
+        with self.assertRaises(TypeError):
+            tool.local_weld(mesh, old, 1, params={'rings': 2})
+        with self.assertRaises(TypeError):
+            tool.local_weld(mesh, old, *([0] * (len(tool._LOCAL_WELD_LEGACY_KEYS) + 1)))
+
     def test_arap_rotation_excludes_reflections(self):
         turn = np.array([[0., -1], [1, 0]])
         rotations = tool.nearest_rotation(np.array([turn*3, np.diag([1., -2]), np.zeros((2, 2))]))
