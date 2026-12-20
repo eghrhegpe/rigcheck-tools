@@ -276,54 +276,68 @@ _REGEN_DEFAULTS = {
 normalize_regen_params = _uv_params.make_param_normalizer(_REGEN_DEFAULTS, "regen")
 
 
+def _tidy_input(src, tmpdir, stem, steps, do_tidy):
+    cur = src
+    if do_tidy:
+        V, VT, F = read_obj(src)
+        V2, VT2, F2, rep = tidy(V, VT, F)
+        cur = os.path.join(tmpdir, stem + ".obj")   # 保留 stem：OptCuts 用 stem 拼输出名
+        write_obj(cur, V2, VT2, F2)
+        steps.append({"step": "tidy", **rep})
+    return cur
+
+
+def _run_engine(cur, out, cfg, steps):
+    engine = cfg["engine"]
+    if engine == "optcuts":
+        if not BLENDER_PY:
+            blender_path.find()
+        run_optcuts(cur, out, cfg["upper_bound"], cfg["uvgami"], log=cfg["log"],
+                    protect=cfg["protect"], seam_weight=cfg["seam_weight"])
+    elif engine == "xatlas":
+        run_xatlas(cur, out)
+    elif engine == "smart":
+        blender_script(BLENDER_SMART, [cur, out], cfg["blender"])
+    elif engine == "none":
+        shutil.copy(cur, out)
+    else:
+        raise SystemExit("未知 engine %s" % engine)
+    steps.append({"step": "engine", "engine": engine,
+                  "upper_bound": cfg["upper_bound"] if engine == "optcuts" else None})
+
+
+def _pack_output(out, tmpdir, cfg, steps):
+    final = out
+    if cfg["pack"]:
+        packed = os.path.join(tmpdir, "packed.obj")
+        blender_script(BLENDER_PACK, [out, packed, str(cfg["pack_margin"])], cfg["blender"])
+        final = packed
+        steps.append({"step": "pack", "margin": cfg["pack_margin"]})
+    return final
+
+
+def _measure_result(src, dst, steps):
+    Vm, Fm, UVm, UVpm = uv_seam_metrics.load_obj(dst)
+    scale = 1000.0 if np.abs(Vm).max() < 10 else 1.0      # 米制资产换到 mm，和 CLI 同口径
+    res, _cid, _dist = uv_seam_metrics.measure(Vm * scale, Fm, UVpm, UVm, label="regen")
+    return {"src": os.path.basename(src), "dst": dst, "steps": steps, "metrics": dict(res)}
+
+
 def regen(src, dst, **options):
     params = options.pop("params", None)
     cfg = normalize_regen_params(params, **options)
-    engine, upper_bound = cfg["engine"], cfg["upper_bound"]
-    pack, pack_margin = cfg["pack"], cfg["pack_margin"]
-    protect, seam_weight = cfg["protect"], cfg["seam_weight"]
-    uvgami, blender = cfg["uvgami"], cfg["blender"]
-    do_tidy, log = cfg["do_tidy"], cfg["log"]
-    if blender is None:
-        blender = DEFAULT_BLENDER
+    if cfg["blender"] is None:
+        cfg["blender"] = DEFAULT_BLENDER
     steps = []
     tmpdir = tempfile.mkdtemp(prefix="uvregen_")
     try:
-        cur = src
         stem = os.path.splitext(os.path.basename(src))[0]
-        if do_tidy:
-            V, VT, F = read_obj(src)
-            V2, VT2, F2, rep = tidy(V, VT, F)
-            cur = os.path.join(tmpdir, stem + ".obj")   # 保留 stem：OptCuts 用 stem 拼输出名
-            write_obj(cur, V2, VT2, F2)
-            steps.append({"step": "tidy", **rep})
+        cur = _tidy_input(src, tmpdir, stem, steps, cfg["do_tidy"])
         out = os.path.join(tmpdir, "engine.obj")
-        if engine == "optcuts":
-            if not BLENDER_PY:
-                blender_path.find()
-            run_optcuts(cur, out, upper_bound, uvgami, log=log,
-                        protect=protect, seam_weight=seam_weight)
-        elif engine == "xatlas":
-            run_xatlas(cur, out)
-        elif engine == "smart":
-            blender_script(BLENDER_SMART, [cur, out], blender)
-        elif engine == "none":
-            shutil.copy(cur, out)
-        else:
-            raise SystemExit("未知 engine %s" % engine)
-        steps.append({"step": "engine", "engine": engine, "upper_bound": upper_bound if engine == "optcuts" else None})
-        final = out
-        if pack:
-            packed = os.path.join(tmpdir, "packed.obj")
-            blender_script(BLENDER_PACK, [out, packed, str(pack_margin)], blender)
-            final = packed
-            steps.append({"step": "pack", "margin": pack_margin})
+        _run_engine(cur, out, cfg, steps)
+        final = _pack_output(out, tmpdir, cfg, steps)
         shutil.copy(final, dst)
-        Vm, Fm, UVm, UVpm = uv_seam_metrics.load_obj(dst)
-        scale = 1000.0 if np.abs(Vm).max() < 10 else 1.0      # 米制资产换到 mm，和 CLI 同口径
-        res, _cid, _dist = uv_seam_metrics.measure(Vm * scale, Fm, UVpm, UVm, label="regen")
-        res = dict(res)
-        return {"src": os.path.basename(src), "dst": dst, "steps": steps, "metrics": res}
+        return _measure_result(src, dst, steps)
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
