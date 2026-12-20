@@ -4,9 +4,9 @@ import {viewer} from './view.mjs';
 
 const $ = id => document.getElementById(id);
 const words = {
-  title:['Inspect a GLB/OBJ','检查 GLB/OBJ 模型'],
-  privacy:['Drop a GLB or OBJ into the viewport or open a file. Your model stays in this browser.','拖入 GLB 或 OBJ，或打开文件。模型只在浏览器本地处理。'],
-  demo:['Load demo','载入示例'],open:['Open GLB/OBJ','打开 GLB/OBJ'],drop:['Drop one GLB or OBJ','松开以检查 GLB 或 OBJ'],
+  title:['Inspect a GLB, VRM or OBJ','检查 GLB/VRM/OBJ 模型'],
+  privacy:['Drop a GLB, VRM or OBJ into the viewport or open a file. Your model stays in this browser.','拖入 GLB、VRM 或 OBJ，或打开文件。模型只在浏览器本地处理。'],
+  demo:['Load demo','载入示例'],open:['Open GLB/VRM/OBJ','打开 GLB/VRM/OBJ'],drop:['Drop one GLB, VRM or OBJ','松开以检查 GLB、VRM 或 OBJ'],
   wire:['Wireframe','线框'],bend:['Illustrative bend','弯曲示意'],report:['Inspection','检查报告'],
   preset:['Target','目标'],save:['↓  Export JSON','↓  导出 JSON'],docs:['Full CLI guide ↗','完整 CLI 指南 ↗'],
   limits:['Supported files and limits','支持范围与限制'],
@@ -14,18 +14,19 @@ const words = {
   issues:['Findings','检查发现'],none:['No issues in checked items','已检查项未见异常'],
   skipped:['No weight data. Weight checks skipped.','没有权重数据，已跳过权重检查。'],
   subset:['Partial check • Geometry budgets and skin weights only. UVs, poses and animation are not tested.','局部检查 · 仅覆盖面骨预算与蒙皮权重，未检测 UV、姿态与动画。'],
-  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry and skin weights) and OBJ polygon meshes (geometry only, faces triangulated). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩的 GLB 2.0 三角网格（几何与蒙皮权重）与 OBJ 多边形网格（仅几何，面自动三角化）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
+  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry and skin weights), VRM files (read as their GLB container; VRM metadata and expressions are ignored) and OBJ polygon meshes (geometry only, faces triangulated). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何与蒙皮权重）、VRM 文件（按其 GLB 容器读取，忽略 VRM 元数据与表情）与 OBJ 多边形网格（仅几何，面自动三角化）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
   drag:['Drag to orbit · Scroll to zoom','拖动旋转 · 滚轮缩放'],focus:['Focus on vertices','聚焦顶点'],
   pins:['highlighted','个已标记'],home:['Reset view','重置视角'],plus:['Zoom in','放大'],minus:['Zoom out','缩小'],
   model:['3D mesh. Use arrow keys to orbit.','三维网格，方向键旋转。'],
   size:['File or mesh exceeds preview limits.','文件或网格超过预览上限。'],
   invalid:['Could not read the file. Check it and try again.','无法读取该文件，请检查后重试。'],
-  format:['Unsupported format. Use an uncompressed GLB 2.0 or a plain OBJ.','暂不支持此格式，请使用未压缩 GLB 2.0 或纯 OBJ。'],
+  format:['Unsupported format. Use an uncompressed GLB 2.0, VRM or a plain OBJ.','暂不支持此格式，请使用未压缩 GLB 2.0、VRM 或纯 OBJ。'],
   old:['Showing the previous model.','仍显示上一个模型。'],
   missing:['Weights checked on','已检查权重的顶点'],multi:['Multiple skins. Per-skin mapping and dominance skipped.','多套骨架，已跳过逐骨架映射与主导权重检查。'],
   plain:['Non-indexed triangles counted from positions.','无索引三角形按顶点数计算。'],
   graphics:['3D preview unavailable. Check WebGL 2 support. Reports still work.','三维预览不可用，请检查 WebGL 2 支持。仍可查看报告。'],
   demoError:['Cannot load demo. Restart the preview server.','无法载入示例，请重启预览服务。'],
+  objMeta:['OBJ geometry only: texture coordinates and normals are counted, not rendered.','OBJ 仅检查几何：UV 坐标与法线只计数，不渲染。'],
 };
 const descriptions = {
   UNWEIGHTED_VERTS:['Unweighted vertices','无权重顶点','These vertices have no bone influence. Assign them to deform bones before normalizing.','这些顶点没有骨骼影响。先分配到变形骨骼，再归一化。'],
@@ -123,6 +124,9 @@ function draw() {
     t('missing')+' '+model.weighted+' / '+model.vertices : t('skipped')));
   if (model.multiple) detail.append(node('p',t('multi')));
   if (model.unindexed) detail.append(node('p',t('plain')));
+  if (model.uvs !== undefined) {
+    detail.append(node('p', `${t('objMeta')} (vt ${num(model.uvs)} · vn ${num(model.normals)})`));
+  }
   detail.hidden = !detail.children.length;
   $('scope').textContent = t('subset');
   $('save').disabled = false;
@@ -131,7 +135,7 @@ async function open(file) {
   const ticket = ++sequence;
   try {
     const isObj = !!file && /\.obj$/i.test(file.name);
-    if (file && !/(\.glb|\.obj)$/i.test(file.name)) throw Error('format');
+    if (file && !/(\.glb|\.vrm|\.obj)$/i.test(file.name)) throw Error('format');
     if (file && file.size > maxBytes) throw Error('size');
     const data = file ? await file.arrayBuffer() : await fetch('./demo_bad_rig.glb').then(r=>r.arrayBuffer());
     if (ticket !== sequence) return;
@@ -142,6 +146,7 @@ async function open(file) {
     $('bend').hidden = !!file || isObj;
     $('bend').setAttribute('aria-pressed',bent);
     $('name').textContent = current.name;
+    $('fmt').textContent = isObj ? 'OBJ' : /\.vrm(\.glb)?$/i.test(current.name) ? 'VRM' : 'GLB';
     $('size').textContent = (data.byteLength/1024).toLocaleString('en-US',{maximumFractionDigits:0})+' KiB';
     draw(); error('');
   } catch (e) {

@@ -22,3 +22,20 @@ test('rejects empty or malformed OBJ', () => {
   assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nv 9 9 0\nf 1 2 99\n'), /format/);
 });
 
+test('accepts slashed face corners and counts vt/vn', () => {
+  const src = 'v 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nvt 0 0\r\nvt 1 0\r\nvt 0 1\r\nvn 0 0 1\r\n' +
+    'f 1/1/1 2/2/1 3/3/1\r\nf 1/1 2/2 3/3\r\nf 1//1 2//1 3//1\r\n';
+  const m = inspectObjText(src);
+  assert.equal(m.tri, 3);
+  assert.equal(m.uvs, 3);
+  assert.equal(m.normals, 1);
+  assert.deepEqual([...m.parts[0].indices], [0, 1, 2, 0, 1, 2, 0, 1, 2]);
+});
+
+test('counts vertex data lines even without faces using them', () => {
+  const m = inspectObjText('v 0 0 0\nvt 0 0\nvt 1 0\nvn 0 0 1\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+  assert.equal(m.uvs, 2);
+  assert.equal(m.normals, 1);
+  assert.equal(m.tri, 1);
+});
+

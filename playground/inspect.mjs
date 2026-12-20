@@ -21,7 +21,12 @@ export function inspect(buffer) {
   const start = end + 8;
   check(json.asset.version === '2.0' && json.buffers.length === 1 && !json.buffers[0].uri, 'format');
   check(start + u32(end) === data.byteLength && json.buffers[0].byteLength <= u32(end));
-  check(!json.extensionsRequired?.some(x => !['KHR_materials_unlit','KHR_texture_transform'].includes(x)), 'format');
+  // VRM 0/1 扩展只描述元数据/材质/弹簧骨，不改网格 accessor 布局，按 GLB 容器同样读取。
+  check(!json.extensionsRequired?.some(x => ![
+    'KHR_materials_unlit', 'KHR_texture_transform',
+    'VRM', 'VRMC_vrm', 'VRMC_vrm_animation', 'VRMC_springBone',
+    'VRMC_node_constraint', 'VRMC_materials_mtoon',
+  ].includes(x)), 'format');
   const {nodes = [], skins = [], meshes = []} = json;
   check(meshes.length > 0, 'format');
   check(meshes.length <= 2048 && nodes.length <= 20000, 'size');
