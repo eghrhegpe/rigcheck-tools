@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 仓根（2026-12
 from proc_io import json_sha16, read_json, write_json  # noqa: E402
 from view.view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
 from core import sidecar_contract as _SC  # noqa: E402  机位归一化（2026-12-20 下沉 core）
-from tools.gate.image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
+from core.image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
 from tools.viewer import edge_diff as E  # noqa: E402
 
 

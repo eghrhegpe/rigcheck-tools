@@ -48,8 +48,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-from tools.part import pixlib as P
-from tools.gate import verdict_map as qa  # 六档 QA 结论（docs/1157，additive）
+from core import pixlib as P
+from core import verdict_map as qa  # 六档 QA 结论（docs/1157，additive）
 from rigcheck_util import ensure_utf8_stdio
 
 # —— 阈值（2026-12-07 首版，按真图标定；改前先看 docs/1121 §三）——
@@ -63,7 +63,7 @@ C3_BG_TOL = 2         # C3 专用：工作台灰底的明暗边缘差 10~12 会�
 DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
 PALETTE_BINS = 4
-from tools.viewer.schema_constants import SELFCHECK_SCHEMA  # 自洽块版本，独立于 asset/contact 版本
+from core.schema_constants import SELFCHECK_SCHEMA  # 自洽块版本，独立于 asset/contact 版本
 # --strict 只升级「结构性」warn；描述性（色域）永远不升级，否则每次 strict 都被材质灯照红（docs/1126 §二）
 STRICT_ESCALATE = {"C4": True, "C6": False}
 SPECK_MAX_FRAC = 0.01
@@ -77,7 +77,7 @@ from view.view_io import (  # noqa: F401  re-export：认视角下沉（2026-12-
 )
 
 
-from tools.gate.image_metrics import (  # noqa: F401  （本文件内部与外部 V.* 调用都走这里）
+from core.image_metrics import (  # noqa: F401  （本文件内部与外部 V.* 调用都走这里）
     PALETTE_WARN, C6_DE_WARN, C6_DE_FAIL, C6_GATE_JACCARD, COMP_MIN_FRAC,
     NEAR_PX, SPECK_PX, load_mask, view_stats, row_profile, pixel_mad,
     palette_set, palette_profile, palette_deltae, mean_color_deltae, cast_deltae,

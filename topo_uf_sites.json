@@ -6,6 +6,11 @@
    "line": 33
   },
   {
+   "site": "core/pixlib.py",
+   "func": "components.find",
+   "line": 76
+  },
+  {
    "site": "core/topo.py",
    "func": "find",
    "line": 293
@@ -46,16 +51,6 @@
    "line": 89
   },
   {
-   "site": "tools/part/part_seg.py",
-   "func": "segment.find",
-   "line": 241
-  },
-  {
-   "site": "tools/part/part_split.py",
-   "func": "weld_material_aware.find",
-   "line": 378
-  },
-  {
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 58
@@ -66,19 +61,24 @@
    "line": 60
   },
   {
+   "site": "tools/part/part_seg.py",
+   "func": "segment.find",
+   "line": 241
+  },
+  {
+   "site": "tools/part/part_split.py",
+   "func": "weld_material_aware.find",
+   "line": 378
+  },
+  {
    "site": "tools/part/piece_texture.py",
    "func": "shells.f",
    "line": 81
   },
   {
-   "site": "tools/part/pixlib.py",
-   "func": "components.find",
-   "line": 82
-  },
-  {
    "site": "uv/uv_island_coarsen.py",
    "func": "recuts.root",
-   "line": 75
+   "line": 76
   },
   {
    "site": "uv/uv_semantic_seam.py",
@@ -356,15 +356,6 @@
    "why": "① 量化式 `round(V/eps)` 与 `round(V,4)` 不是同一函数（x=2.5e-4→2 vs 0.0003；3.5e-4→4 vs 0.0003；5e-5→0 vs 0.0001），键语义不可互换；② 合并方向 ra→rb 与 shell_key 相反，根号行为不同；③ 关键区别是 **ID 是用户手输选择器**（CLI `--shells` 与 JSON `shell` 字段是人会抄的号），不是一次运行内的临时标签。故不迁移、不为减少站点数改动，也不强行兼容其它站点的编号。",
    "future": "若将来要迁，必须先设计编号映射/版本化方案（旧号→新号的显式映射表 + 存量 JSON/脚本兼容期），不得只换原语。"
   },
-  "tools/part/pixlib.py::components.find": {
-   "key_space": "pixel",
-   "semantic": "像素掩膜 4/8 邻接",
-   "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
-   "root_policy": "—",
-   "output_policy": "ra→rb",
-   "compatibility": "ra→rb",
-   "status": "exception"
-  },
   "pmx/pmx_peek.py::_uv_shell_stats.find": {
    "key_space": "双域：quantized-position（3D 壳 ppar）+ (position-id, round4 u, round4 v)（UV 岛 upar）",
    "semantic": "两个独立关系各算一遍：ppar 全表预分配、upar 懒建；互不读写代表元，只在末尾做 shell→island 集合统计（bins / single_island_shell_pct）；两域都只数被面引用的根，未引用顶点不计入",
@@ -604,6 +595,15 @@
    "status": "canonical",
    "why": "仓内边/面连通标签唯一实现，geodesic_bind/island_motion_bind/bone_inside/asset_profile 共用；2026-12-17 内联并查集循环提速 4×，算法与根编号未变；2026-12-20 下沉 core/mesh_topo.py（原 mesh.mesh_topo 改兼容转发）",
    "reference": "tests/test_mesh_topo.py（内联后逐位等于旧 union_find 用例）；tests/test_core_shared_primitives.py"
+  },
+  "core/pixlib.py::components.find": {
+   "key_space": "pixel",
+   "semantic": "像素掩膜 4/8 邻接",
+   "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
+   "root_policy": "—",
+   "output_policy": "ra→rb",
+   "compatibility": "ra→rb",
+   "status": "exception"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
