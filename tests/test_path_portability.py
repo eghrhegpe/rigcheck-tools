@@ -133,7 +133,7 @@ def test_relocate_root_aware():
 #   - name_lint_baseline.py：历史字面量冻结清单（只减不增，单独治理）
 #   - 以下 tests 文件：规则样本 / 守卫负控断言（故意写本机路径证明扫描器抓得住）
 _ALLOW_PATH_LITERAL_FILES = {
-    "body/body_meter_page.py",
+    "tools/body/body_meter_page.py",
     "probes/probe_catalog.py",
     "infrastructure/ci/cleanroom_audit.py",
     "infrastructure/ci/repo_hygiene.py",

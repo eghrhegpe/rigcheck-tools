@@ -20,7 +20,7 @@ import os
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
-from body import body_metrics as BM
+from tools.body import body_metrics as BM
 
 
 def one(path):

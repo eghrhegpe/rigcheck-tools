@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
-from body import body_anthropometry as AN  # noqa: E402
+from tools.body import body_anthropometry as AN  # noqa: E402
 
 
 def _clear():

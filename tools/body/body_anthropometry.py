@@ -29,7 +29,7 @@ import os
 import json
 
 from core.cli import payload as _argv  # noqa: E402
-from body import body_metrics as BM
+from tools.body import body_metrics as BM
 
 BAND = dict(head_h=(0.125, 0.135), shoulder=(0.220, 0.245), crotch=(0.450, 0.480),
             knee=(0.275, 0.295), ankle=(0.035, 0.045))

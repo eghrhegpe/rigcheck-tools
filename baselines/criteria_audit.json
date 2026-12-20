@@ -16,7 +16,7 @@
    178,
    1231
   ],
-  "body/body_metrics.py": [
+  "tools/body/body_metrics.py": [
    224
   ],
   "chain/chain_gate.py": [

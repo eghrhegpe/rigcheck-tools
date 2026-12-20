@@ -26,7 +26,7 @@ MOVED = {
     "uv_sep": "uv/uv_sep.py",
     "weight_breadth_manifest": "weight/weight_breadth_manifest.py",
     "skirt_calib_metrics": "skirt/skirt_calib_metrics.py",
-    "body_anthropometry": "body/body_anthropometry.py",
+    "body_anthropometry": "tools/body/body_anthropometry.py",
     "weight_misbind_audit": "weight/weight_misbind_audit.py",
     "mesh_nonmanifold_vertex": "mesh/mesh_nonmanifold_vertex.py",
     "shot_compare_sheet": "shot/shot_compare_sheet.py",
@@ -147,7 +147,9 @@ def t_moved_ledger_entries_resolve():
         f = ent["file"]
         assert "/" in f, f"{stem} 的 file 仍在根：{f}"
         assert (ROOT / f).exists(), f"TOOLS {stem} 指向不存在的文件：{f}"
-        assert (ROOT / f).parent.name == f.split("/")[0], f"{stem} 的 file 不在自有族：{f}"
+        parts = f.split("/")
+        owned = parts[1] if parts[0] == "tools" else parts[0]
+        assert (ROOT / f).parent.name == owned, f"{stem} 的 file 不在自有族：{f}"
 
 
 def t_renamed_family_files_have_no_root_leftovers():

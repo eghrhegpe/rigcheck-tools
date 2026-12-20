@@ -1,7 +1,7 @@
 {
  "sites": [
   {
-   "site": "body/body_skin_classify.py",
+   "site": "tools/body/body_skin_classify.py",
    "func": "cluster.find",
    "line": 60
   },
@@ -572,7 +572,7 @@
    "status": "exception",
    "why": "uf-ledger W2 宽判据把 Subscript vs Name 的 while 条件误收为找根循环；本函数只做 Dijkstra 前驱回溯，不是并查集，也不做连通块合并。"
   },
-  "body/body_skin_classify.py::cluster.find": {
+  "tools/body/body_skin_classify.py::cluster.find": {
    "key_space": "spatial",
    "semantic": "网格哈希邻域聚类",
    "target_api": "保留本地（按空间距离合并，不是边连通）",

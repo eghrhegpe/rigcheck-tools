@@ -33,13 +33,6 @@
  ],
  "duplicate_group_names": [
   {
-   "token": "body",
-   "groups": [
-    "body",
-    "tools/body"
-   ]
-  },
-  {
    "token": "glb",
    "groups": [
     "glb",
@@ -94,7 +87,6 @@
   "anim",
   "bench_round2_b",
   "bind",
-  "body",
   "bone",
   "core",
   "diagnostics/probes",
@@ -121,6 +113,7 @@
   "split",
   "tex",
   "tools/asset",
+  "tools/body",
   "tools/gate",
   "tools/geometry",
   "tools/part",

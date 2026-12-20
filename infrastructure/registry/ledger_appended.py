@@ -636,7 +636,7 @@ def apply(T):
     T["arm_sweep"] = {"file": "pose/pose_arm_sweep.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "肩/肘参数扫掠：逐档跑 rig_parts2（SH_T/SPAN/LOOPN/ARMPIT/SHW），收 DISP/STRETCH，自动拼对比图 + summary.json"}
 
-    T["body_proportion"] = {"file": "body/body_proportion.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["body_proportion"] = {"file": "tools/body/body_proportion.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "体型比例标尺：头宽(全宽/颅骨带)/身体肩宽/臂切片，全部折成头宽倍数；--render 出头三视图"}
 
     T["armpit_constraint_probe"] = {"file": "rig/rig_armpit_constraint_probe.py", "runner": "blender_script",
@@ -749,17 +749,17 @@ def apply(T):
     T["weight_xside_legs"] = {"file": "weight/weight_xside_legs.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "跨侧对打修正：站在左侧却带右腿骨权重的顶点改判回同侧同名骨（--apply 落盘）"}
 
-    T["body_sheet"] = {"file": "body/body_sheet.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["body_sheet"] = {"file": "tools/body/body_sheet.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "三围量具出处六格图（穿衣/剥衣 × 正/侧/45°）：橙=参与计算顶点、环=周长多边形"}
 
     T["ref_proportions"] = {"file": "tools/body/ref_proportions.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同类参考件「可见比例」对照：未绑定源网格的臀/腰周长比，不涉及权重与动作"}
 
-    T["body_metrics"] = {"file": "body/body_metrics.py", "runner": "blender_script",
+    T["body_metrics"] = {"file": "tools/body/body_metrics.py", "runner": "blender_script",
                               "digest": None, "entry": "raw",
         "purpose": "三围/腿长唯一量具：本体掩码+该 z 切片 XY 凸包周长+五点中位；--selftest 合成椭圆与 0.937/1.05 缩放负控（误差 0.00%）；无权重时拒量并 WARN"}
 
-    T["body_adjust"] = {"file": "body/body_adjust.py", "runner": "blender_script",
+    T["body_adjust"] = {"file": "tools/body/body_adjust.py", "runner": "blender_script",
                             "digest": None, "entry": "raw",
         "purpose": "比例调整器：--leg 做分段 z-warp（总高恒 1.0，躯干反向压缩）改腿长，--waist/--hip 用单一 k(z) 曲线闭环改围长（裙整件按腰口 k 缩放）；输出含给生成器的 --hip-prior"}
 
@@ -1216,7 +1216,7 @@ def apply(T):
     T["src_vs_bind"] = {"file": "bind/bind_src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "源件/绑定件同口径形状差：裆高、可见腿长拉长比、臂高、逐层宽度差（顶点不配对，只走形状）"}
 
-    T["anthropometry"] = {"file": "body/body_anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anthropometry"] = {"file": "tools/body/body_anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "未绑定源网格人体测量：头高/肩宽/裆高/膝/踝/臀腰围，对参考带只做 sanity 不入闸"}
 
     T["script_audit"] = {"file": "infrastructure/inventory/script_audit.py", "runner": "python", "digest": None, "entry": "raw",

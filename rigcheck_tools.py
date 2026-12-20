@@ -996,11 +996,11 @@ TOOLS = {
                    "因为裙装件上任何「切片找双腿分叉」都会把裙摆下缘当裆线，量出 0.1mm 精度的假读数。"
                    "--ref 吃未绑定源网格（用户口径：参考件不碰绑定），只出网格侧比例。"},
     "body_meter": {
-        "file": "body/body_meter.py", "runner": "blender", "digest": ("体量", "METER"),
+        "file": "tools/body/body_meter.py", "runner": "blender", "digest": ("体量", "METER"),
         "purpose": "体量测量：上游源件与交付分件同尺子量（z 分带稳健宽深、尺度自检 mm/m、最宽水平轴拧到 x、--norm 身高归一），逐带对照出 DIVERGED；另报分件 bbox、跨件权重组、head 壳归属（到其它对象表面 p50 距离）。内核在 body_meter_core.py（纯 numpy，可 CI 单测），页面渲染在 body_meter_page.py",
     },
     "body_meter_page": {
-        "file": "body/body_meter_page.py", "runner": "python", "digest": ("体量", "PAGE"),
+        "file": "tools/body/body_meter_page.py", "runner": "python", "digest": ("体量", "PAGE"),
         "purpose": "把 body_meter 的 JSON 渲成单文件 HTML（轮廓 SVG + 逐带表 + 壳归属 + 权重域），页内数字全取自 JSON，不许手抄",
     },
     "head_split": {
@@ -1256,7 +1256,7 @@ TOOLS = {
         "purpose": "绑定覆盖体检（任意 blend）：每骨 wsum/wmax + 未加权率 + BIND_RISK 判词"},
     "bind_sweep": {"file": "bind/bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "一批候选件过同一副骨架、同一套 heat，产出「绑定是否真生效」的分布"},
-    "body_xray": {"file": "body/body_xray.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "body_xray": {"file": "tools/body/body_xray.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "去掉衣裙 + x 光透视，把骨柱画进体块里看位置。"},
     "bone_ledger": {"file": "bone_ledger.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "P1 跨件一致性（骨长台账 + 污染嫌疑骨分诊）。"},
