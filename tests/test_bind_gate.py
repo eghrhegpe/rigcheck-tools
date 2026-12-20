@@ -621,4 +621,52 @@ _tg2 = bg.run_torso_gate(None, [_tm], enabled=True, deform_enabled=False)
 check("B1.5 run_torso_gate deform 关闭时不扫描",
       _tg2.verdict == "SKIP" and _tg2.probe["reason"] == "disabled", vars(_tg2))
 
+# B1.6 静态门禁阶段显式化：G1/G2/G2b/G4/G5 与 G3/G10 日志格式
+_p1 = bg.run_partition_gate([_M("a", [], [[], []]), _M("b", [], [[]])], 3, 0.40)
+check("B1.6 run_partition_gate 读数与判词",
+      _p1.big == 2 and _p1.total == 3 and abs(_p1.share - 2 / 3) < 1e-9
+      and _p1.verdict == "FAIL" and _p1.log.startswith("GATE G1 part_share FAIL"),
+      vars(_p1))
+_hm = _M("m1", ["DEF-a", "other"], [[_GR(0, 1.0)], [_GR(0, 0.0)], [_GR(1, 1.0)]])
+_h1 = bg.run_heat_coverage_gate([_hm], {"DEF-a"}, 3, 0.99)
+check("B1.6 run_heat_coverage_gate 读数和零权重掩码",
+      _h1.good == 1 and _h1.worst == ("m1", 2, 3) and _h1.verdict == "FAIL"
+      and _h1.stuck["m1"].tolist() == [False, True, True]
+      and "GATE G2 heat_cov FAIL" in _h1.log, vars(_h1))
+_pw = bg.run_part_weight_gate([_hm], {"m1": bg.np.array([True, True, True])}, 200)
+check("B1.6 run_part_weight_gate 整件零权重判红",
+      _pw.verdict == "FAIL" and _pw.part_zero == [("m1", 3, 3)]
+      and _pw.log.startswith("GATE G2b part_weights FAIL"), vars(_pw))
+_ow = bg.run_owner_share_gate(
+    [_M("m1", ["DEF-a", "other"], [[_GR(0, 1.0), _GR(1, 2.0)], [_GR(0, 0.5)]])],
+    {"DEF-a"}, 0.30)
+check("B1.6 run_owner_share_gate 读数与判词",
+      _ow.verdict == "WARN" and _ow.owner == 1.0 and _ow.top == [("DEF-a", 1.5)]
+      and _ow.log.startswith("GATE G4 owner_share WARN"), vars(_ow))
+class _Z:
+    def __init__(self, z): self.z = z
+class _Mat1:
+    def __matmul__(self, v): return v
+class _MZ:
+    def __init__(self):
+        self.matrix_world = _Mat1()
+        self.data = _MD([_V(0, []), _V(1, [])])
+        self.data.vertices[0].co = _Z(0.0)
+        self.data.vertices[1].co = _Z(1.0)
+_bone_ok = type("_B", (), {"name": "A", "length": 0.5, "use_deform": True})()
+_bone_long = type("_B", (), {"name": "LONG", "length": 0.9, "use_deform": True})()
+_arm_ext = type("_A", (), {"data": type("_D", (), {"bones": [_bone_ok, _bone_long]})()})()
+_ex = bg.run_bone_extent_gate(_arm_ext, [_MZ()], {"A"}, engine=False)
+check("B1.6 run_bone_extent_gate 身高与可疑骨",
+      abs(_ex.height - 1.0) < 1e-9 and _ex.verdict == "WARN"
+      and _ex.suspicious == [("LONG", 0.9)]
+      and _ex.log.startswith("GATE G5 bone_extent WARN"), vars(_ex))
+check("B1.6 format_bone_live_log 保留阈值与死骨明细",
+      "GATE G3 bone_live FAIL 转 20°" in bg.format_bone_live_log(
+          "FAIL", [("DEF-a", 0.1, 1, None, "deform")], ["DEF-a"], 2, 20.0, 2.0, 20)
+      and "探针期静音 2 个约束" in bg.format_bone_live_log(
+          "FAIL", [("DEF-a", 0.1, 1, None, "deform")], ["DEF-a"], 2, 20.0, 2.0, 20))
+check("B1.6 format_finger_count_log 无手件",
+      bg.format_finger_count_log("SKIP", []).startswith("GATE G10 finger_count SKIP｜无手件"))
+
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹 + B1 helper）" % OK)

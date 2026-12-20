@@ -1668,6 +1668,141 @@ def auto_section(o, part, bone, deg, out_png, hot_edges=False):
     return p, z
 
 
+@dataclass
+class PartitionGateResult:
+    """G1 最大件占比阶段输出。"""
+    verdict: str
+    big: int
+    total: int
+    share: float
+    log: str
+
+
+def run_partition_gate(meshes, total, max_share):
+    big = max(len(m.data.vertices) for m in meshes)
+    share = big / max(1, total)
+    g1 = share_verdict(share, max_share)
+    log = ("GATE G1 part_share %s 最大件 %.1f%%（%d/%d 顶点，%d 件，阈值 ≤%.0f%%）"
+           % (g1, 100.0 * share, big, total, len(meshes), 100 * max_share))
+    return PartitionGateResult(g1, big, total, share, log)
+
+
+@dataclass
+class HeatCoverageResult:
+    """G2 热权重覆盖阶段输出（含零权重位掩码，供 G2b/G7 复用）。"""
+    verdict: str
+    good: int
+    worst: object
+    stuck: dict
+    coverage: float
+    total: int
+    log: str
+
+
+def run_heat_coverage_gate(meshes, deform_set, total, min_cov):
+    good, worst, stuck = weight_coverage(meshes, deform_set)
+    cov = good / max(1, total)
+    g2 = coverage_verdict(cov, min_cov)
+    log = ("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
+           % (g2, 100 * cov, good, total,
+              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
+    return HeatCoverageResult(g2, good, worst, stuck, cov, total, log)
+
+
+@dataclass
+class PartWeightResult:
+    """G2b 件级零权重阶段输出。"""
+    verdict: str
+    part_zero: list
+    part_partial: list
+    rows: list
+    log: str
+
+
+def run_part_weight_gate(meshes, stuck, min_verts):
+    rows = []
+    for m in meshes:
+        n = len(m.data.vertices)
+        mask = stuck.get(m.name)
+        rows.append((m.name, int(np.count_nonzero(mask)) if mask is not None and n else 0, n))
+    g2b, part_zero, part_partial = part_weight_verdict(rows, int(min_verts))
+    log = ("GATE G2b part_weights %s%s%s"
+           % (g2b,
+              "" if not part_zero else "｜零权重件 %d：%s"
+              % (len(part_zero), "，".join("%s %d/%d" % r for r in part_zero)),
+              "" if not part_partial else "｜部分零权重 %d：%s"
+              % (len(part_partial), "，".join("%s %d/%d (%d%%)"
+                                             % (r[0], r[1], r[2], 100 * r[1] // max(1, r[2]))
+                                             for r in part_partial))))
+    return PartWeightResult(g2b, part_zero, part_partial, rows, log)
+
+
+@dataclass
+class OwnerShareResult:
+    """G4 单骨吞权重阶段输出。"""
+    verdict: str
+    owner: float
+    top: list
+    totals: dict
+    log: str
+
+
+def run_owner_share_gate(meshes, deform_set, max_owner):
+    tot = deform_owner_totals(meshes, deform_set)
+    top = sorted(tot.items(), key=lambda kv: -kv[1])[:3]
+    owner = top[0][1] / max(1.0, sum(tot.values())) if top else 0.0
+    g4 = owner_verdict(owner, max_owner)
+    log = ("GATE G4 owner_share %s 最大骨 %s 占 %.1f%%（阈值 ≤%.0f%%）｜前三 %s"
+           % (g4, top[0][0] if top else "-", 100 * owner, 100 * max_owner,
+              ", ".join("%s %.1f%%" % (k, 100 * v / max(1e-9, sum(tot.values())))
+                        for k, v in top)))
+    return OwnerShareResult(g4, owner, top, tot, log)
+
+
+@dataclass
+class BoneExtentResult:
+    """G5 骨长合理性阶段输出。"""
+    verdict: str
+    height: float
+    suspicious: list
+    log: str
+
+
+def run_bone_extent_gate(arm, meshes, weighted, engine=False):
+    zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+    height = max(zs) - min(zs) if zs else 0.0
+    # engine 口径下导入器会把所有骨标成 use_deform（含 IK target / MCH），
+    # 那不是「这块皮会被谁拖走」，只拿真正吃到权重的骨来判（否则 15 根控制骨全是假 WARN）。
+    _g5_bones = [(b.name, b.length) for b in arm.data.bones
+                 if (b.name in weighted if engine else b.use_deform)]
+    g5 = suspect_bones(_g5_bones, height)
+    log = ("GATE G5 bone_extent %s 可疑骨 %d 根%s｜阈值 长>%.2fH（身高 %.0fmm）"
+           % ("WARN" if g5 else "OK", len(g5),
+              "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
+              0.35, height * 1000.0))
+    return BoneExtentResult("WARN" if g5 else "OK", height, g5, log)
+
+
+def format_bone_live_log(g3, moves, dead, muted_n, probe_deg, min_move, min_verts):
+    detail = "，".join("%s%s:%.1fmm/%dv" % (b, "" if a in (None, b) else "→%s" % a,
+                                            m if m is not None else float("nan"), c)
+                       for b, m, c, a, _k in moves)
+    return ("GATE G3 bone_live %s 转 %.0f° 位移 %s｜阈值 ≥%.1fmm 且 ≥%d 顶点%s%s"
+            % (g3, probe_deg, detail, min_move, min_verts,
+               "" if not dead else "｜死骨 %d 根：%s" % (len(dead), ", ".join(dead)),
+               "" if not muted_n else "｜（探针期静音 %d 个约束：COPY_TRANSFORMS 会盖掉直接摆骨）" % muted_n))
+
+
+def format_finger_count_log(g10, finger_rows):
+    return ("GATE G10 finger_count %s｜%s%s"
+            % (g10,
+               "，".join("%s %d 指（%d 顶点、候选 %d、蹼 %.2f）"
+                         % (r["side"], r["digits"], r["hand_verts"], r["tip_candidates"],
+                            (r.get("web") or {}).get("max_ratio", 0.0))
+                         for r in finger_rows) or "无手件",
+               "｜blend 拓扑口径（引擎复导会按 UV/法线拆点，指管不可数）"))
+
+
 def main(argv=None) -> int:
     o, _cfg = parse_gate_options(argv)
     max_share = _cfg["max_share"]
@@ -1756,10 +1891,9 @@ def main(argv=None) -> int:
           % (dm, len(bb_multi), "" if dm == "bbone" else "（已折叠为单段）"))
 
     # G1 最大件占比
-    big = max(len(m.data.vertices) for m in meshes)
-    g1 = share_verdict(big / max(1, total), max_share)
-    print("GATE G1 part_share %s 最大件 %.1f%%（%d/%d 顶点，%d 件，阈值 ≤%.0f%%）"
-          % (g1, 100.0 * big / max(1, total), big, total, len(meshes), 100 * max_share))
+    part_share = run_partition_gate(meshes, total, max_share)
+    g1, big = part_share.verdict, part_share.big
+    print(part_share.log)
 
     # G2 heat 覆盖（**至少一个 DEF 组有权重**就够）
     # 口径修正（ADR §二十.29）：原来是「权重和 ≥0.9」。Armature 修改器在变形时会按
@@ -1768,12 +1902,9 @@ def main(argv=None) -> int:
     # All），旧口径把它们判成「heat 没覆盖」→ 触发了整模重绑，反而把 1.76×/2.18× 的
     # 好权重换成 2.92×/3.04× 并摘掉臂骨（G3 FAIL）。这里只判「一个变形权重都没有」。
     deform_set = set(deform)
-    good, worst, stuck = weight_coverage(meshes, deform_set)
-    cov = good / max(1, total)
-    g2 = coverage_verdict(cov, min_cov)
-    print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
-          % (g2, 100 * cov, good, total,
-             "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
+    heat = run_heat_coverage_gate(meshes, deform_set, total, min_cov)
+    good, worst, stuck, cov, g2 = heat.good, heat.worst, heat.stuck, heat.coverage, heat.verdict
+    print(heat.log)
 
     # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
     weighted, chain_bad = skeleton_chain_gate(arm, meshes, o.get("tags"))
@@ -1785,31 +1916,13 @@ def main(argv=None) -> int:
                  "%s←%s %d" % (b, p, n) for b, p, n in chain_bad[:6])
              + (" 等" if len(chain_bad) > 6 else "")))
 
-    print("GATE G10 finger_count %s｜%s%s"
-          % (g10,
-             "，".join("%s %d 指（%d 顶点、候选 %d、蹼 %.2f）"
-                       % (r["side"], r["digits"], r["hand_verts"], r["tip_candidates"],
-                          (r.get("web") or {}).get("max_ratio", 0.0))
-                       for r in finger_rows) or "无手件",
-             "｜blend 拓扑口径（引擎复导会按 UV/法线拆点，指管不可数）"))
+    print(format_finger_count_log(g10, finger_rows))
     # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
     # 好权重平均进 100%（unicorn 的 hair_long_L 7136 顶点就是这么被漏掉的，还是单壳守卫
     # 顺带撞见的）。方向与 fit_probe 的骨→件 `EMPTY(nw=0)` 对称：这里是 件→骨。
-    part_rows = []
-    for m in meshes:
-        n = len(m.data.vertices)
-        mask = stuck.get(m.name)
-        part_rows.append((m.name, int(np.count_nonzero(mask)) if mask is not None and n else 0, n))
-    g2b, part_zero, part_partial = part_weight_verdict(
-        part_rows, int(o.get("part-min-verts", 200)))
-    print("GATE G2b part_weights %s%s%s"
-          % (g2b,
-             "" if not part_zero else "｜零权重件 %d：%s"
-             % (len(part_zero), "，".join("%s %d/%d" % r for r in part_zero)),
-             "" if not part_partial else "｜部分零权重 %d：%s"
-             % (len(part_partial), "，".join("%s %d/%d (%d%%)"
-                                            % (r[0], r[1], r[2], 100 * r[1] // max(1, r[2]))
-                                            for r in part_partial))))
+    part_w = run_part_weight_gate(meshes, stuck, int(o.get("part-min-verts", 200)))
+    g2b, part_zero, part_partial = part_w.verdict, part_w.part_zero, part_w.part_partial
+    print(part_w.log)
 
     rigid = run_rigid_gate(
         meshes, total, tags_path=o.get("tags"),
@@ -1831,36 +1944,17 @@ def main(argv=None) -> int:
     min_verts = int(o.get("min-moved-verts", 20))
     g3, moves, dead, muted_n = run_bone_live_gate(
         arm, meshes, probes, probe_empty, probe_deg, min_move, min_verts)
-    detail = "，".join("%s%s:%.1fmm/%dv" % (b, "" if a in (None, b) else "→%s" % a,
-                                            m if m is not None else float("nan"), c)
-                       for b, m, c, a, _k in moves)
-    print("GATE G3 bone_live %s 转 %.0f° 位移 %s｜阈值 ≥%.1fmm 且 ≥%d 顶点%s%s"
-          % (g3, probe_deg, detail, min_move, min_verts,
-             "" if not dead else "｜死骨 %d 根：%s" % (len(dead), ", ".join(dead)),
-             "" if not muted_n else "｜（探针期静音 %d 个约束：COPY_TRANSFORMS 会盖掉直接摆骨）" % muted_n))
+    print(format_bone_live_log(g3, moves, dead, muted_n, probe_deg, min_move, min_verts))
 
     # G4 单骨吞权重
-    tot = deform_owner_totals(meshes, deform_set)
-    top = sorted(tot.items(), key=lambda kv: -kv[1])[:3]
-    owner = top[0][1] / max(1.0, sum(tot.values())) if top else 0.0
-    g4 = owner_verdict(owner, max_owner)
-    print("GATE G4 owner_share %s 最大骨 %s 占 %.1f%%（阈值 ≤%.0f%%）｜前三 %s"
-          % (g4, top[0][0] if top else "-", 100 * owner, 100 * max_owner,
-             ", ".join("%s %.1f%%" % (k, 100 * v / max(1e-9, sum(tot.values())))
-                       for k, v in top)))
+    owner_gate = run_owner_share_gate(meshes, deform_set, max_owner)
+    g4, owner, top = owner_gate.verdict, owner_gate.owner, owner_gate.top
+    print(owner_gate.log)
 
     # G5 骨长合理性（跨半身废骨）：只 WARN
-    zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
-    height = max(zs) - min(zs) if zs else 0.0
-    # engine 口径下导入器会把所有骨标成 use_deform（含 IK target / MCH），
-    # 那不是「这块皮会被谁拖走」，只拿真正吃到权重的骨来判（否则 15 根控制骨全是假 WARN）。
-    _g5_bones = [(b.name, b.length) for b in arm.data.bones
-                 if (b.name in weighted if engine else b.use_deform)]
-    g5 = suspect_bones(_g5_bones, height)
-    print("GATE G5 bone_extent %s 可疑骨 %d 根%s｜阈值 长>%.2fH（身高 %.0fmm）"
-          % ("WARN" if g5 else "OK", len(g5),
-             "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
-             0.35, height * 1000.0))
+    extent = run_bone_extent_gate(arm, meshes, weighted, engine=engine)
+    g5, height = extent.suspicious, extent.height
+    print(extent.log)
 
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
     deform = run_deform_gate(
