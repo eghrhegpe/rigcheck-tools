@@ -45,3 +45,5 @@ python -m unittest discover -s tests -p test_workbench_build.py
 python -m unittest discover -s tests -p test_viewer_g1_evidence.py
 node --test workbench/semantics.test.mjs
 ```
+
+Viewer 的舞台缓存按已登记的完整模型路径和扩展名区分。旧 CLI 报告保留；首次打开各模型会重建 Viewer 缓存，不迁移旧缓存。可用上面的 `test_viewer_g1_evidence.py` 重放同名 OBJ/GLB、嵌套路径和热读期间缓存被替换的三类回归。

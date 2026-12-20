@@ -476,8 +476,7 @@ def out_default(path):
     if rel.split("/")[0] in (VOLUME_ASSETS, VOLUME_DIST):
         rel = "/".join(rel.split("/")[1:])
     adir = rel.split("/")[0] if not rel.startswith("..") else ""
-    # 缓存键含子目录（与 viewer_serve._three.json 同口径）：只取 basename 会让不同子目录
-    # 同名 obj 共用一份缓存、串读数。
+    # 保持 CLI 报告的旧命名；Viewer 的可重建缓存另存。
     tail = "/".join(rel.split("/")[1:]) if adir else rel
     stem = os.path.splitext(tail)[0].replace("/", "__")
     d = str(get_roots(tool_root=here).reports_root / "part" / adir) if adir else os.path.dirname(ap)

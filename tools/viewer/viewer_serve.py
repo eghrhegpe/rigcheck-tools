@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from tools.asset import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
-from paths_hash import sha256_file, sha256_of, reports_root, LOGICAL_TOOL_PREFIX  # noqa: E402
+from paths_hash import sha256_file, sha256_of, reports_root, LOGICAL_TOOL_PREFIX, text_digest, bytes_digest  # noqa: E402
 from paths import reports_url as _reports_url, tool_url as _tool_url  # noqa: E402
 from core import glbchunk  # noqa: E402
 from core.asset_locate import asset_bases as _asset_bases_core, locate_asset_file, find_asset_glb, find_asset_glb_norm  # noqa: E402
@@ -1036,8 +1036,8 @@ def _model_ref_prefix(adir, mdir):
     return md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
 
 
-def _whitelist_obj(rec, rel, *, strict=False):
-    """rel 必须是该资产 model_dirs 登记过的相对路径（.obj/.glb）→ 返回绝对路径，否则 None。"""
+def _registered_model(rec, rel, *, strict=False):
+    """Resolve the source and its registry entry together; strict requests never fall back."""
     rel_norm = str(rel).replace("\\", "/")
     adir = rec.get("dir") or ""
     matches = []
@@ -1051,37 +1051,36 @@ def _whitelist_obj(rec, rel, *, strict=False):
             legacy_root = not prefix and str(mdir).replace(chr(92), "/") == adir and f"{adir}/{n}" == rel_norm
             if canonical == rel_norm or (not strict and (n == rel_norm or legacy_root)):
                 cand = _asset_file("", os.path.join(mdir, n))
-                match = cand if cand and os.path.isfile(cand) else None
+                match = (cand, md, n, canonical) if cand and os.path.isfile(cand) else None
                 if not strict:
                     return match
                 matches.append(match)
     return matches[0] if len(matches) == 1 else None
 
 
-def _parts_json_for(rec, rel):
-    """变体名 → 对应的 part_peek *_parts.json（与 _partmap 同一 stem 规则"""
+def _whitelist_obj(rec, rel, *, strict=False):
+    match = _registered_model(rec, rel, strict=strict)
+    return match[0] if match else None
+
+
+def _parts_json_for(rec, md, n):
+    """Part report for the already-selected model entry, with the _partmap stem rules."""
     adir = rec.get("dir") or ""
-    rel_norm = str(rel).replace("\\", "/")
+    mdir = md["dir"]
+    n_norm = str(n).replace(chr(92), "/")
     dups, inner = duplicate_variant_scope(rec)
-    for md in rec.get("model_dirs") or []:
-        mdir = md.get("dir")
-        if not mdir:
-            continue
-        prefix = _model_ref_prefix(adir, mdir)
-        for n in (md.get("objs") or []) + (md.get("glbs") or []):
-            n_norm = str(n).replace("\\", "/")
-            legacy_prefix = prefix or (adir if str(mdir).replace(chr(92), "/") == adir else "")
-            if n_norm != rel_norm and not (legacy_prefix and f"{legacy_prefix}/{n_norm}" == rel_norm):
-                continue
-            base = os.path.splitext(os.path.basename(n_norm))[0]
-            stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
-            exts = {os.path.splitext(str(x).replace("\\", "/"))[1].lower()
-                    for x in (md.get("objs") or []) + (md.get("glbs") or [])
-                    if os.path.splitext(os.path.basename(str(x).replace("\\", "/")))[0] == base}
-            if len(exts) > 1:
-                stem = f"{stem}{os.path.splitext(n_norm)[1].lower()}"
-            return os.path.join(REPORTS, "part", adir, stem + "_parts.json")
-    return None
+    base = os.path.splitext(os.path.basename(n_norm))[0]
+    stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
+    names = [str(x).replace(chr(92), "/") for x in (md.get("objs") or []) + (md.get("glbs") or [])]
+    exts = {os.path.splitext(x)[1].lower() for x in names if os.path.splitext(os.path.basename(x))[0] == base}
+    if len(exts) > 1:
+        stem += os.path.splitext(n_norm)[1].lower()
+    return os.path.join(REPORTS, "part", adir, stem + "_parts.json")
+
+
+def _viewer_three_cache(adir, canonical):
+    """Viewer-owned cache; keep legacy generated/CLI reports untouched."""
+    return os.path.join(REPORTS, "part", adir, ".viewer-three-v2", text_digest(canonical) + "_three.json")
 
 
 def _asset_bases():
@@ -2864,42 +2863,51 @@ class Handler(SimpleHTTPRequestHandler):
         rec = _status_asset(adir)
         if rec is None:
             return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
-        src = _whitelist_obj(rec, rel, strict=True) if qs.get("exact") == ["1"] else _whitelist_obj(rec, rel)
-        if src is None:
+        match = _registered_model(rec, rel, strict=qs.get("exact") == ["1"])
+        if match is None:
             return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
-        stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
-        out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
-        pj = _parts_json_for(rec, rel)
-        deps = [src] + ([pj] if pj and os.path.isfile(pj) else [])
+        src, md, name, canonical = match
+        out = _viewer_three_cache(adir, canonical)
+        pj = _parts_json_for(rec, md, name)
         from core.mesh_io import MESH_SNAPSHOT_VERSION, mesh_source_snapshot
-        need = True
-        if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
+        try:
             try:
-                _cached = json.loads(_raw_json_bytes(out))
-                source_sha256 = _source_sha256(src)
-                need = (_cached.get("stage_source_snapshot") != MESH_SNAPSHOT_VERSION
-                        or not source_sha256 or _cached.get("stage_source_sha256") != source_sha256
-                        or any(k not in _cached for k in ("facing", "uv_density", "defect_edges")))
-            except Exception:
-                need = True
-        if need:
+                parts_bytes = Path(pj).read_bytes()
+            except FileNotFoundError:
+                parts_bytes = None
+            parts_digest = bytes_digest(parts_bytes) if parts_bytes is not None else None
             try:
-                from tools.part.obj_three import build
-                override = None
-                if pj and os.path.isfile(pj):
-                    override = _load_json_checked(pj).get("parts")
-                with mesh_source_snapshot(src) as snapshot:
-                    source_sha256 = sha256_file(snapshot)
-                    r = build(snapshot, parts_override=override, source_label=src)
-                    if "error" in r:
-                        return self._json({"error": str(r["error"]).replace(str(snapshot), rel)}, 500)
-                r["stage_source_sha256"] = source_sha256
-                r["stage_source_snapshot"] = MESH_SNAPSHOT_VERSION
-                write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
-                return self._json(r)
-            except Exception as e:
-                return self._json({"error": f"obj_three 生成失败: {type(e).__name__}"}, 500)
-        return self._json(_raw_json_bytes(out))
+                if os.path.getmtime(out) >= os.path.getmtime(src):
+                    cached_bytes = Path(out).read_bytes()
+                    cached = json.loads(cached_bytes)
+                    source_sha256 = _source_sha256(src)
+                    if (cached.get("stage_source_snapshot") == MESH_SNAPSHOT_VERSION
+                            and source_sha256 and cached.get("stage_source_sha256") == source_sha256
+                            and cached.get("stage_parts_sha256", "") == parts_digest
+                            and all(k in cached for k in ("facing", "uv_density", "defect_edges"))):
+                        return self._json(cached_bytes)
+            except (OSError, ValueError, AttributeError):
+                pass
+            from tools.part.obj_three import build
+            override = None
+            if parts_bytes is not None:
+                parts_report = json.loads(parts_bytes)
+                if not isinstance(parts_report, dict):
+                    raise ValueError("parts report must be a JSON object")
+                override = parts_report.get("parts")
+            with mesh_source_snapshot(src) as snapshot:
+                source_sha256 = sha256_file(snapshot)
+                r = build(snapshot, parts_override=override, source_label=src)
+                if "error" in r:
+                    return self._json({"error": str(r["error"]).replace(str(snapshot), rel)}, 500)
+            r["stage_source_sha256"] = source_sha256
+            r["stage_source_snapshot"] = MESH_SNAPSHOT_VERSION
+            r["stage_parts_sha256"] = parts_digest
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
+            return self._json(r)
+        except Exception as e:
+            return self._json({"error": f"obj_three 生成失败: {type(e).__name__}"}, 500)
 
     def _get_area3d(self):
         # 12-04 P1：面积预算 three 视图（顶点→壳 + 权威壳色）

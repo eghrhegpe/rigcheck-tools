@@ -2353,13 +2353,7 @@ def check_manifest_ref_surgical(here: Path):
 
 
 def check_three_cache_freshness(here: Path):
-    """R28-F9：活跃变体的 three.json 不得落后判据真源 part_peek *_parts.json。
-
-    obj_three 是 parts.json 的显示派生，缓存键只看源 OBJ mtime（viewer_serve.py 的
-    /api/obj-three，已修为同时看 parts.json）。这道闸挡住历史遗留的旧缓存继续回去
-    给「可疑件」计数与颜色——实测修前 24 组活跃变体里 12 组 suspect 分叉。
-    """
-    import json
+    """R28-F9：仅审计 Viewer 可重建缓存的时间，不把 CLI 导出当舞台缓存。"""
     from tools.viewer import viewer_serve as vs
 
     status = get_roots(tool_root=here).reports_root / "status.json"
@@ -2378,11 +2372,14 @@ def check_three_cache_freshness(here: Path):
             for v in pm.get("variants") or []:
                 if not v.get("registered") or not v.get("name"):
                     continue
-                pj = vs._parts_json_for(rec, v["name"])
-                if not pj or not os.path.isfile(pj):
+                match = vs._registered_model(rec, v["model_ref"], strict=True)
+                if not match:
                     continue
-                stem = os.path.splitext(str(v["name"]).replace("\\", "/"))[0].replace("/", "__")
-                tj = get_roots(tool_root=here).reports_root / "part" / adir / (stem + "_three.json")
+                _, md, name, canonical = match
+                pj = vs._parts_json_for(rec, md, name)
+                if not os.path.isfile(pj):
+                    continue
+                tj = Path(vs._viewer_three_cache(adir, canonical))
                 if tj.is_file() and tj.stat().st_mtime < os.path.getmtime(pj):
                     bad.append((adir, v["name"], round((os.path.getmtime(pj) - tj.stat().st_mtime) / 3600, 1)))
         return bad
