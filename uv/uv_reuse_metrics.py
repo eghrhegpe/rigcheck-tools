@@ -242,7 +242,8 @@ def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
         if len(h_mids):
             kd_h = cKDTree(h_mids)
             for a, b, _, _ in l_seams:
-                mid = (Vh_w[a] + Vh_w[b]) / 2.0
+                # l_seams 的 a/b 是低模焊接顶点索引，必须取低模坐标（曾误用 Vh_w）
+                mid = (Vl_w[a] + Vl_w[b]) / 2.0
                 d, _ = kd_h.query(mid)
                 if float(d) > threed * bbox_diag:
                     added += 1

@@ -380,6 +380,9 @@ def _mini_repo(tmp_path):
 
     (tmp_path / "infrastructure" / "lint").mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "infrastructure" / "lint" / "dupfunc_scan.py", tmp_path / "infrastructure" / "lint" / "dupfunc_scan.py")
+    # 夹具最小仓需带上 dupfunc_scan 的根级依赖（proc_io/paths_hash），否则子进程 import 失败
+    for _dep in ("proc_io.py", "paths_hash.py"):
+        shutil.copy(HERE / _dep, tmp_path / _dep)
     (tmp_path / "topo_uf_sites.json").write_text(
         '{"schema": 1, "sites": [], "notes": {}}', encoding="utf-8")
     subprocess.run(["git", "init", "-q", "."], cwd=tmp_path, check=True)

@@ -1,0 +1,64 @@
+{
+ "name": "uv_source_gate",
+ "provisional": true,
+ "provisional_note": "源 UV 可信度三档闸门（DIRECT/REPAIR/BLOCK）：阶段黑名单 + 既有全库审计读数；阈值按 74 件真 UV 分布暂定，非拟合。",
+ "pass_score": 95,
+ "rules": [
+  {
+   "id": "source_raw_stage_block",
+   "op": "max",
+   "terms": [
+    {
+     "key": "raw_stage_flag",
+     "limit": 0.5
+    }
+   ],
+   "unit": "flag",
+   "hard": true,
+   "why": "原始/混元生成源 13 件 flip 率中位 51.7%（其余组最高 2.35%）：默认禁止贴图复用，先修复/重展"
+  },
+  {
+   "id": "source_flip_rate",
+   "op": "max",
+   "terms": [
+    {
+     "key": "flipped_rate_pct",
+     "limit": 2.0
+    }
+   ],
+   "warn_limit": 10.0,
+   "unit": "% faces",
+   "hard": true,
+   "why": ">10% 翻面阻断；2%~10% 转修复/谨慎队列（非原始组当前最高 2.35%）"
+  },
+  {
+   "id": "source_cross_chart_rate",
+   "op": "max",
+   "terms": [
+    {
+     "key": "cross_chart_rate_pct",
+     "limit": 1.0
+    }
+   ],
+   "warn_limit": 2.0,
+   "unit": "% faces",
+   "hard": true,
+   "why": "跨 chart 对应率 >2% 阻断；1%~2% 提示（U034=5.64% 为唯一超阻断线）"
+  },
+  {
+   "id": "source_bad_charts_rate",
+   "op": "max",
+   "terms": [
+    {
+     "key": "bad_charts_rate_pct",
+     "limit": 0.5
+    }
+   ],
+   "warn_limit": 2.0,
+   "unit": "% charts",
+   "hard": false,
+   "why": "坏 chart 率 >0.5% 提示人工复核；>2% 强制修复，不直接阻断"
+  }
+ ],
+ "params": {}
+}

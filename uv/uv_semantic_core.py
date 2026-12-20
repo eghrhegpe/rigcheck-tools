@@ -275,3 +275,88 @@ def rotate_faces_uv(VT, F, FT, faces, alpha_rad, center=None):
     R = np.array([[ca, -sa], [sa, ca]])
     VT[ids] = (VT[ids] - cen) @ R.T + cen
     return ids
+
+def flip_breakdown(V, F, UVc, zero_tol=1e-12):
+    """把 UV 翻转拆成「整岛镜像」与「岛内局部折叠」两类（与 uv_gate_tier L1 同口径）。
+
+    V/F : 低模顶点与三角面（0-based）；UVc : (nf, 3, 2) 逐角点 UV。
+    返回 dict(raw_flipped_faces, canonical_flipped_faces, local_fold_faces, mirror_faces,
+             local_fold_face_ids, mirror_face_ids, local_fold_area_frac, mirror_area_frac)。
+    整岛镜像：整 chart 的法线一致性扣绕序后仍全为负且无混合符号（可采样/可烘焙，
+              仅纹理朝向镜像）；局部折叠：同 chart 混合符号或非整岛的反向面。
+    """
+    from uv import uv_injectivity as _inj
+
+    V = np.asarray(V, float)
+    F = np.asarray(F, dtype=object)
+    UVc = np.asarray(UVc, float)
+    nf = len(F)
+    if nf == 0:
+        return dict(raw_flipped_faces=0, canonical_flipped_faces=0,
+                    local_fold_faces=0, mirror_faces=0,
+                    local_fold_face_ids=[], mirror_face_ids=[],
+                    local_fold_area_frac=0.0, mirror_area_frac=0.0)
+    seen = {}
+    VT, FT = [], []
+    for fi in range(nf):
+        row = []
+        for k in range(3):
+            key = (round(float(UVc[fi, k, 0]), 6), round(float(UVc[fi, k, 1]), 6))
+            if key not in seen:
+                seen[key] = len(VT)
+                VT.append(UVc[fi, k])
+            row.append(seen[key])
+        FT.append(tuple(row))
+    faces = list(range(nf))
+    groups = _inj.chart_groups_from_corners(F, FT, faces)
+    _par, _bad, _nonman, reversed_winding, _comps = _inj.face_orientation_parity(F, faces)
+
+    raw_flip_ids, local_fold_ids, mirror_ids = set(), [], []
+    total_area = 0.0
+    local_area = 0.0
+    mirror_area = 0.0
+    for grp in groups:
+        face_raw, face_can = {}, {}
+        signed_can = 0.0
+        for fi in grp:
+            uv = UVc[fi]
+            if not np.isfinite(uv).all():
+                face_raw[fi] = 0.0
+                face_can[fi] = 0.0
+                continue
+            a2 = float((uv[1, 0] - uv[0, 0]) * (uv[2, 1] - uv[0, 1]) -
+                       (uv[1, 1] - uv[0, 1]) * (uv[2, 0] - uv[0, 0]))
+            face_raw[fi] = a2
+            mul = -1.0 if fi in reversed_winding else 1.0
+            face_can[fi] = mul * a2
+            abs_area = 0.5 * abs(a2)
+            total_area += abs_area
+            signed_can += 0.5 * face_can[fi]
+        for fi, a2 in face_raw.items():
+            if a2 < -zero_tol:
+                raw_flip_ids.add(fi)
+        flip = [fi for fi, a2 in face_can.items() if a2 < -zero_tol]
+        is_mirror = (len(flip) == len(grp) and len(grp) > 0 and signed_can < 0)
+        if is_mirror:
+            mirror_ids.extend(flip)
+            for fi in flip:
+                uv = UVc[fi]
+                a2 = float((uv[1, 0] - uv[0, 0]) * (uv[2, 1] - uv[0, 1]) -
+                           (uv[1, 1] - uv[0, 1]) * (uv[2, 0] - uv[0, 0]))
+                mirror_area += 0.5 * abs(a2)
+        else:
+            local_fold_ids.extend(flip)
+            for fi in flip:
+                uv = UVc[fi]
+                a2 = float((uv[1, 0] - uv[0, 0]) * (uv[2, 1] - uv[0, 1]) -
+                           (uv[1, 1] - uv[0, 1]) * (uv[2, 0] - uv[0, 0]))
+                local_area += 0.5 * abs(a2)
+    denom = max(total_area, 1e-18)
+    return dict(raw_flipped_faces=len(raw_flip_ids),
+                canonical_flipped_faces=len(set(local_fold_ids) | set(mirror_ids)),
+                local_fold_faces=len(set(local_fold_ids)),
+                mirror_faces=len(set(mirror_ids)),
+                local_fold_face_ids=sorted(set(local_fold_ids)),
+                mirror_face_ids=sorted(set(mirror_ids)),
+                local_fold_area_frac=local_area / denom,
+                mirror_area_frac=mirror_area / denom)
