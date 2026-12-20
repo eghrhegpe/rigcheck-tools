@@ -1,5 +1,5 @@
 /* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
-import {finding as g1Label, result as g1Result} from "./js/evidence_semantics.mjs";
+import {finding as g1Label, result as g1Result, readViewerRef} from "./js/evidence_semantics.mjs";
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
@@ -51,6 +51,13 @@ import { createCritPanel } from './js/crit_panel.js';
 
 let q = new URLSearchParams(location.search);
 const Q_INIT = new URLSearchParams(location.search);
+const _strictG1 = readViewerRef(Q_INIT);
+if (_strictG1) {
+  for (const legacy of ['data','obj','vobj','gen','outfit']) q.delete(legacy);
+  if (_strictG1.invalid) q.delete('asset');
+  else q.set('asset', _strictG1.asset);
+  q.set('tab','variant'); q.set('vtab','3d');
+}
 let _setAssetFirstCall = true;
 const $ = id => document.getElementById(id);
 const jobClient = createJobClient({ fetchJson });
@@ -312,7 +319,12 @@ function applyVariantTabGate(nVariants, genName) {
   }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
-async function loadG1EvidenceCard(obj, dir, modelD, isCurrent) {
+function evidenceRefNotice(message) {
+  const el = $('evidenceRefNotice');
+  el.hidden = false;
+  $('evidenceRefMessage').textContent = message;
+}
+async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) {
   const slot = $('v3dG1Evidence');
   if (!slot) return;
   slot.hidden = true;
@@ -320,7 +332,7 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent) {
   const stageIndices = triIdx;
   const currentStage = () => D === modelD && triIdx === stageIndices && isCurrent();
   try {
-    const r = await fetchJson(
+    const r = verified?.report ?? await fetchJson(
       `/api/g1-evidence?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`,
       { timeout: 12000 });
     const g = await resolveG1Stage(r, {
@@ -334,12 +346,14 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent) {
     };
     D.g1_finding = g.ok ? g.finding : null;
     if (!g.ok) {
+      if (verified) evidenceRefNotice("本机舞台未通过同版校验：" + g.reason + "。请回 Workbench 查看原报告。");
       if (r && (r.ok === true || r.verdict === 'REJECT' || r.msg)) {
         slot.hidden = false;
         slot.textContent = `G1 证据不可用于本版：${g.reason}` + (r.msg ? `｜原报告：${r.msg}` : '');
       }
       return;
     }
+    if (verified) evidenceRefNotice("同版 G1 证据已核验。点击「定位」查看涉及面。");
     const ev = g.finding.evidence;
     const first = ev[0] || {};
     const depth = Number.isFinite(first.pen_mm) ? first.pen_mm
@@ -354,12 +368,17 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent) {
       if (currentStage() && D.g1_finding === g.finding) toggleFindingHighlight(g.finding);
     };
   } catch (_) {
-    // 辅助定位端点失败不挡模型显示；保持隐藏，不把未知当 SAFE。
+    if (verified && currentStage()) evidenceRefNotice("证据核验未完成；请回 Workbench 查看原报告。");
+    // 辅助定位端点失败不挡模型显示；不把未知当 SAFE。
   }
 }
 
-async function openVariant3D(obj, dir) {
+async function openVariant3D(obj, dir, verified = null) {
   if (!obj || !dir) return;
+  if (_strictG1 && (!verified || dir !== _strictG1.asset || verified.report?.evidence_ref_id !== _strictG1.id)) {
+    evidenceRefNotice("当前是同版证据链接，不会自动换版。要浏览其他模型，请退出证据链接。");
+    return;
+  }
   const seq = ++_previewSeq;
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && _vActiveObj === obj;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
@@ -368,7 +387,9 @@ async function openVariant3D(obj, dir) {
   _vModeByStage.variant = want;
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
-  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
+  const path = verified?.model ?? obj;
+  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(path)}`
+                              + (verified ? "&exact=1" : ""));
   // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
   // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
   if (!ok || !isCurrent() || D.load_error) {
@@ -419,7 +440,7 @@ async function openVariant3D(obj, dir) {
   setVariantView('front');     // 载入即按朝向判据摆正面相机（D.facing 随 obj_three 读数来；Tripo 实测面朝 ±X，不摆=默认 +Z 斜着看）
   _vPicked = null;             // 换版后旧选中件失效
   renderVariantGuide();        // 指导栏按当前模式重算
-  loadG1EvidenceCard(obj, dir, D, isCurrent);
+  loadG1EvidenceCard(obj, dir, D, isCurrent, verified);
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
   requestAnimationFrame(resize);
   // 深链直达 vtab=3d 时，首帧 resize 可能早于 v3d-open 布局生效（canvas 停在 300×150 → 空白舞台）。
@@ -487,6 +508,24 @@ async function ensureVariant3D(wantArg = '') {
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { playable: vs } = variantPool(pm, gen?.dir);
+  if (_strictG1) {
+    const exact = vs.filter(v => v.model_ref === _strictG1.model);
+    if (_strictG1.invalid || _strictG1.asset !== dir || exact.length !== 1) {
+      evidenceRefNotice("没有找到唯一的已登记同版源件。请回 Workbench 查看原报告；不会换版。");
+      return;
+    }
+    const params = new URLSearchParams({dir, obj:_strictG1.model, g1ref:_strictG1.id});
+    let report;
+    try { report = await fetchJson("/api/g1-evidence?" + params, {timeout:12000}); }
+    catch (_) { report = null; }
+    if (!isCurrent()) return;
+    if (report?.ok !== true || report?.evidence_ref_id !== _strictG1.id) {
+      evidenceRefNotice((report?.reason || "本机未核验这份 G1 证据") + "。请回 Workbench 查看原报告。");
+      return;
+    }
+    await openVariant3D(exact[0].name, dir, {model:_strictG1.model,report});
+    return;
+  }
   const norm = x => String(x || '').replace(/\\/g, '/');
   const hit = want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)));
   if (want && !hit) toast('深链版未登记或不属于本生成源：' + want + '，已回退第一版');
@@ -2338,7 +2377,7 @@ if (apiOK) {
     const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
     const stageBefore = _wasQuad ? 'quad' : (_relay3d ? vTab : null);
     if (stageBefore === 'quad') exitQuad();   // 旧资产的四份场景先释放
-    const _srcQ = _setAssetFirstCall ? Q_INIT : q;
+    const _srcQ = _setAssetFirstCall && !_strictG1 ? Q_INIT : q;
     _setAssetFirstCall = false;
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
     const allOutfits = curAsset.outfits || [];
@@ -2391,6 +2430,9 @@ if (apiOK) {
   bindDimPicker();
   renderOverview();
   const preDir = q.get('asset');
+  if (_strictG1) evidenceRefNotice(_strictG1.invalid || !findAsset(preDir)
+    ? "证据引用无效或本机没有此资产。请回 Workbench 查看原报告。"
+    : "正在核验本机同版证据；不会自动换版。");
   if (preDir && findAsset(preDir)) setAsset(preDir,
     !DATA && q.get('tab') === 'defect' ? 'defect' : null);
   const startTab = startTabFromUrl() || 'overview';
@@ -2790,6 +2832,8 @@ window.addEventListener('keydown', e => {
 
 function toggleFindingHighlight(f) {
   if (!f) return;
+  if ((_strictG1 || f.origin === 'g1gate' || f.source === 'asset.json.checks.g1gate') &&
+      (!D.g1_evidence?.usable || f !== D.g1_finding)) return;
   hlLast = f;
   const box = (f.where || {});
   const faces = hasFaceLoc(box) ? facesFromWhere(box) : null;
@@ -3451,6 +3495,12 @@ function syncUrl(opts = {}) {
   const off = TOGGLE_IDS.filter(id => { const el = $(id); return el && !el.checked; });
   if (off.length) p.set('off', off.join(',')); else p.delete('off');
   if (dmode !== 'clay') p.set('dmode', dmode); else p.delete('dmode');
+  if (_strictG1 && !_strictG1.invalid) {
+    p.set('g1ref', _strictG1.id);
+    p.set('model_ref', _strictG1.model);
+    p.set('asset', _strictG1.asset);
+    p.delete('data'); p.delete('obj');
+  }
   history.replaceState(null, '', '?' + p.toString());
   q = new URLSearchParams(p);   // 深链判据（q）跟着 URL 走，别停在首次加载的参数上（URLSearchParams 没有 clear()）
   emitStateHook();

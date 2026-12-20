@@ -949,7 +949,7 @@ def load(path):
         raise ValueError(f"[self_intersect] {path} 是 FBX，不能按 OBJ/GLB 文本读取。")
     if ext == ".glb":
         from core.glbchunk import mesh_cloud
-        nv, (xs, ys, zs), faces = mesh_cloud(path, require_tri=True)
+        nv, (xs, ys, zs), faces = mesh_cloud(os.fspath(path), require_tri=True)
         return nv, (xs, ys, zs), [[a + 1, b + 1, c + 1] for a, b, c in faces]
     from core.mesh_io import load_obj_faces
     nv, coords, faces, _remap, _weld_nv = load_obj_faces(path)
@@ -968,17 +968,22 @@ def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
     在哪」，不是分布（2026-12-15 实测踩过：前 200 条 94% 落在同一高度带，全量只有 7.5%）。
     """
     from rigcheck_util import sha256_of
-    src_sha = sha256_of(path, short=None if record_face_order else 16)
-    nv, (xs, ys, zs), faces = load(path)
-    # Bind the decoded face order to file bytes, not merely to filename or size.
-    same_source = record_face_order and src_sha and src_sha == sha256_of(path)
+    if record_face_order:
+        from core.mesh_io import mesh_source_snapshot, MESH_SNAPSHOT_VERSION
+        with mesh_source_snapshot(path) as snapshot:
+            src_sha = sha256_of(snapshot)
+            nv, (xs, ys, zs), faces = load(snapshot)
+    else:
+        src_sha = sha256_of(path, short=16)
+        nv, (xs, ys, zs), faces = load(path)
+    same_source = record_face_order and bool(src_sha)
     r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates,
                    max_report=max_report, depth_summary_spec=depth_summary_spec,
                    record_face_order=bool(same_source))
     order_sha = r.pop("triangle_order_sha256", None)
     if order_sha and same_source:
         r["face_order"] = {"encoding": "u32le-v1", "source_sha256": src_sha,
-                           "indices_sha256": order_sha}
+                           "indices_sha256": order_sha, "source_snapshot": MESH_SNAPSHOT_VERSION}
     r["src_sha16"] = src_sha[:16] if src_sha else None
     r["file"] = str(path)
     return r

@@ -352,13 +352,15 @@ def uv_per_vertex(path, nv, polys, coords):
     return uvs, density, ({**meta, "n_vt": n_vt} if meta else {"reason": "no-valid-face", "n_vt": n_vt})
 
 
-def build(path, parts_override=None):
+def build(path, parts_override=None, *, source_label=None):
     """源 .obj|.glb → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。
 
     R28-F9：服务端必须把对应 *_parts.json 的 parts 传进来（parts_override），不要自己重跑
     analyze 后拿新判据当权威——否则 parts.json 未随判据重跑时，3D 分色/指导栏会跟逐件表
     对不上。几何（vertex_comp/positions）仍由本函数现算，只把件级判据换成权威读数。
+    `source_label` preserves the original public identity when path is a private snapshot.
     """
+    path = os.fspath(path)  # legacy facing entry still expects a path string
     (xs, ys, zs), polys = load_raw_mesh(path)
     nv = len(xs)
     # 性能护栏：白模页每次「现读现生成」几何，positions 是嵌套 list、前端还要 positions.flat()
@@ -429,11 +431,12 @@ def build(path, parts_override=None):
                    "reason": fr.get("reason", "")}
                   if fr.get("ok") else {"error": fr.get("reason", "判不出")})
     except Exception as e:
-        facing = {"error": f"{type(e).__name__}: {e}"}
+        facing = {"error": f"{type(e).__name__}: {e}".replace(str(path), str(source_label or path))}
+    label = rigcheck_util.repo_rel(source_label or path)
     return {
         "generated_kind": "obj_three",   # 前端据此知道白模读数（无 poses/severity）
-        "source": rigcheck_util.repo_rel(path),
-        "file": rigcheck_util.repo_rel(path),
+        "source": label,
+        "file": label,
         # 坐标空间：OBJ 原样；GLB 已应用 node 世界矩阵，是 glTF Y-up —— 两者都只用于显示，
         # 别互相当身高比较（bbox/y_band 由 part_peek 同一份坐标算）。
         "space": "gltf_yup_world" if str(path).lower().endswith(".glb") else "obj_native",

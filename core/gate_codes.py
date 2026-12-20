@@ -21,3 +21,48 @@ STRUCTURE_ROW_SPECS = (
      "UNVERIFIED"),
 )
 STRUCT_CODES = tuple(spec[0] for spec in STRUCTURE_ROW_SPECS)
+
+
+def g1_source_ref(path):
+    """Recognize repository-relative G1 asset identity, never a filesystem path from a URL."""
+    from pathlib import PurePosixPath
+    from paths_hash import VOLUME_ASSETS
+
+    if not isinstance(path, str) or "\\" in path or "\x00" in path:
+        return None
+    parts = path.split("/")
+    if len(parts) < 3 or parts[0] != VOLUME_ASSETS or any(p in ("", ".", "..") for p in parts):
+        return None
+    if PurePosixPath(path).suffix.lower() not in (".obj", ".glb"):
+        return None
+    return {"asset": parts[1], "model": "/".join(parts[2:])}
+
+
+def g1_finding_ref(source_ref, source_tag, tool_rev, verdict, checks):
+    """Identity of the checked evidence content, not an authorization or a face index."""
+    import json
+    import re
+    from paths_hash import text_digest
+    from core.mesh_io import MESH_SNAPSHOT_VERSION
+
+    rows = [r for r in checks if isinstance(r, dict) and r.get("code") == "SELF_INTERSECT"]
+    if not source_ref or len(rows) != 1 or type(tool_rev) is not int or tool_rev < 1:
+        return None
+    row = rows[0]
+    proof = row.get("face_order")
+    if (row.get("exec") != "OK" or row.get("level") not in ("BLOCKED","PASS_WITH_LIMITS")
+            or not isinstance(row.get("evidence"), list) or not row["evidence"]
+            or not isinstance(proof, dict) or proof.get("source_snapshot") != MESH_SNAPSHOT_VERSION
+            or proof.get("encoding") != "u32le-v1"):
+        return None
+    if any(not isinstance(proof.get(k), str) or not re.fullmatch(r"[a-f0-9]{64}", proof[k])
+           for k in ("source_sha256", "indices_sha256")):
+        return None
+    if source_tag != proof["source_sha256"][:16]:
+        return None
+    try:
+        data = json.dumps([1, source_ref, source_tag, tool_rev, verdict, row],
+                          sort_keys=True, separators=(",",":"), ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError):
+        return None
+    return {"v":1, **source_ref, "id":text_digest(data, algo="sha256")}

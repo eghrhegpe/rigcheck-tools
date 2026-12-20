@@ -578,6 +578,10 @@
   .dlvl-tab td { border-bottom:1px solid var(--line-soft); padding:4px 6px; font-size:11px; }
   .dlvl-tab .bad { color:#fda4af; }
   .dlvl-note { color:var(--dim); font-size:10px; margin-top:5px; }
+  #evidenceRefNotice:not([hidden]) { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 16px;
+    padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--line); color:var(--tx); font-size:13px; }
+  #evidenceRefNotice a { color:var(--accent); }
+
   .dstruct-note { border-color:#7c5a1a; background:#241f12; }
   .dstruct-note .dlvl-sec-k { color:#d9b64a; }
   #dPoseTable table { width:100%; border-collapse:collapse; font-size:11px; }

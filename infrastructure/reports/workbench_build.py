@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from paths_hash import TOOL_REPO_ROOT, VOLUME_ASSETS
 from proc_io import atomic_write_text, git_run, write_json
+from core.gate_codes import g1_source_ref, g1_finding_ref
 
 WORKBENCH = TOOL_REPO_ROOT / "workbench"
 
@@ -45,7 +46,8 @@ def row(path, raw, revision):
             if code == "SELF_INTERSECT":
                 fields += ("evidence",)
             selected[code] = {k: item[k] for k in fields if k in item}
-    return {"asset":path.parts[1], "name":name, "version":version, "key":str(path),
+    evidence_ref = g1_finding_ref(g1_source_ref(raw["file"]), sha, raw.get("g1gate_rev"), verdict, checks)
+    return {**({"evidence_ref":evidence_ref} if evidence_ref else {}), "asset":path.parts[1], "name":name, "version":version, "key":str(path),
             "source":f"https://github.com/eghrhegpe/rigcheck-data/blob/{revision}/{quote(str(path),safe='/')}",
             "model":model.name,"source_tag":sha, "rev":raw.get("g1gate_rev"),
             "verdict":verdict,"readout":{"before":raw["readouts"].get("components"),"after":raw["readouts"].get("weld_components")},

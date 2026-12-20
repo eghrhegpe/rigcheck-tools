@@ -23,6 +23,23 @@ class SnapshotContract(unittest.TestCase):
         self.assertEqual(r["structure"][0]["exec"],"UNVERIFIED")
         self.assertEqual(r["checks"]["SELF_INTERSECT"]["evidence"][0]["depth_mm"],17.8)
         self.assertIn(PIN,r["source"])
+    def test_evidence_ref_binds_only_matching_snapshot_payload_and_asset_path(self):
+        from core.manifest import s3_block
+        raw = self.report()
+        check = raw["checks"][0]
+        check["face_order"] = {"encoding":"u32le-v1", "source_snapshot":1,
+                               "source_sha256":"2"*64,"indices_sha256":"3"*64}
+        check["evidence"][0].update(face_a=0, face_b=1)
+        ref = row(PATH,raw,PIN)["evidence_ref"]
+        ledger = s3_block(raw)
+        self.assertEqual(ref["model"], "白模/角色-常服-v1.obj")
+        self.assertEqual(ledger["source_ref"], {"asset":"角色","model":ref["model"]})
+        self.assertRegex(ref["id"], r"^[a-f0-9]{64}$")
+        check["evidence"][0]["face_a"]=2
+        self.assertNotEqual(row(PATH,raw,PIN)["evidence_ref"]["id"],ref["id"])
+        check["exec"]="SKIPPED"
+        self.assertNotIn("evidence_ref",row(PATH,raw,PIN))
+
     def test_wrong_model_or_version_fails_closed(self):
         raw=self.report();raw["file"]=raw["file"].replace("v1.obj","v2.obj")
         with self.assertRaisesRegex(ValueError,"mismatch"):

@@ -40,3 +40,19 @@ test("new measured blockers stay visible without pretending to be 3D evidence", 
   delete checks.DUP_SHELL;
   assert.equal(strongest({checks}), "report");
 });
+
+test("strict route carries identity, not face indices or a fallback obj", async () => {
+  const {workbenchViewerRef,readViewerRef}=await import("../defect_viewer/js/evidence_semantics.mjs");
+  const evidence_ref={v:1,asset:"春琉",model:"常服 50%/源-v1.obj",id:"a".repeat(64)};
+  const r={asset:evidence_ref.asset,evidence_ref};
+  const url=workbenchViewerRef(r,"SELF_INTERSECT");
+  assert.equal(url.origin,"http://127.0.0.1:8123");
+  assert.deepEqual(readViewerRef(url.searchParams),{asset:evidence_ref.asset,model:evidence_ref.model,id:evidence_ref.id});
+  assert.equal(url.searchParams.has("obj"),false);
+  assert.equal(workbenchViewerRef(r,"WELD_STUCK"),null);
+  assert.equal(workbenchViewerRef(r,"STRUCT_HAND_COUNT"),null);
+  url.searchParams.append("model_ref","重复.obj");
+  assert.deepEqual(readViewerRef(url.searchParams),{invalid:true});
+  url.searchParams.set("model_ref","x/../y.obj");
+  assert.deepEqual(readViewerRef(url.searchParams),{invalid:true});
+});

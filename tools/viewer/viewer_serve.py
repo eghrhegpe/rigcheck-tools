@@ -1029,21 +1029,33 @@ def _probe_match(path, stem):
     return cands[0][1], ("按骨架名精确" if cands[0][0] == 3 else "按骨架名近似")
 
 
-def _whitelist_obj(rec, rel):
+def _model_ref_prefix(adir, mdir):
+    md_rel = str(mdir).replace(chr(92), "/")
+    if md_rel == adir:
+        return ""
+    return md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
+
+
+def _whitelist_obj(rec, rel, *, strict=False):
     """rel 必须是该资产 model_dirs 登记过的相对路径（.obj/.glb）→ 返回绝对路径，否则 None。"""
     rel_norm = str(rel).replace("\\", "/")
     adir = rec.get("dir") or ""
+    matches = []
     for md in rec.get("model_dirs") or []:
         mdir = md.get("dir")
         if not mdir:
             continue
-        md_rel = str(mdir).replace("\\", "/")
-        prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
+        prefix = _model_ref_prefix(adir, mdir)
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
-            if n == rel_norm or (prefix and f"{prefix}/{n}" == rel_norm):
+            canonical = f"{prefix}/{n}" if prefix else n
+            legacy_root = not prefix and str(mdir).replace(chr(92), "/") == adir and f"{adir}/{n}" == rel_norm
+            if canonical == rel_norm or (not strict and (n == rel_norm or legacy_root)):
                 cand = _asset_file("", os.path.join(mdir, n))
-                return cand if cand and os.path.isfile(cand) else None
-    return None
+                match = cand if cand and os.path.isfile(cand) else None
+                if not strict:
+                    return match
+                matches.append(match)
+    return matches[0] if len(matches) == 1 else None
 
 
 def _parts_json_for(rec, rel):
@@ -1055,11 +1067,11 @@ def _parts_json_for(rec, rel):
         mdir = md.get("dir")
         if not mdir:
             continue
-        md_rel = str(mdir).replace("\\", "/")
-        prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
+        prefix = _model_ref_prefix(adir, mdir)
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             n_norm = str(n).replace("\\", "/")
-            if n_norm != rel_norm and not (prefix and f"{prefix}/{n_norm}" == rel_norm):
+            legacy_prefix = prefix or (adir if str(mdir).replace(chr(92), "/") == adir else "")
+            if n_norm != rel_norm and not (legacy_prefix and f"{legacy_prefix}/{n_norm}" == rel_norm):
                 continue
             base = os.path.splitext(os.path.basename(n_norm))[0]
             stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
@@ -1203,7 +1215,9 @@ def _partmap(adir):
             md_rel = str(md["dir"]).replace("\\", "/")
             prefix = md_rel[len(adir) + 1:] if md_rel.startswith(adir + "/") else md_rel
             name = f"{prefix}/{n}" if (base_stem in dups or inner_dup) else n
-            e = {"name": name, "dir": md["dir"], "registered": False,
+            model_prefix = _model_ref_prefix(adir, md["dir"])
+            e = {"name": name, "dir": md["dir"], "model_ref": f"{model_prefix}/{n}" if model_prefix else n,
+                 "registered": False,
                  "format": os.path.splitext(n)[1].lower().lstrip("."),
                  "url_md": "/" + quote(md["dir"] + "/" + n),
                  "src_sha": _src_sha(_asset_file("", os.path.join(md["dir"], n)) or "")}
@@ -2357,7 +2371,7 @@ def _uv_correspondence(g, stem):
     return None
 
 
-def _g1_evidence_payload(adir, rel):
+def _g1_evidence_payload(adir, rel, *, evidence_id=None):
     """G1 SELF_INTERSECT evidence → 当前登记源件的面定位；UNKNOWN/REJECT 都不得当 SAFE。"""
     adir = str(adir or "").strip()
     rel = str(rel or "").replace("\\", "/").strip()
@@ -2385,7 +2399,9 @@ def _g1_evidence_payload(adir, rel):
     rec = _status_asset(adir)
     if rec is None:
         return unknown("status.json 无此资产（先跑 run.py status）")
-    src = _whitelist_obj(rec, rel)
+    if evidence_id is not None and not re.fullmatch(r"[a-f0-9]{64}", evidence_id):
+        return reject("跨端证据引用无效；请回 Workbench 查看原报告")
+    src = _whitelist_obj(rec, rel, strict=True) if evidence_id is not None else _whitelist_obj(rec, rel)
     if not src:
         return {**base, "ok": False, "error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400
 
@@ -2450,17 +2466,26 @@ def _g1_evidence_payload(adir, rel):
                  msg=row.get("detail") or row.get("msg") or "", action=row.get("action") or "")
     if row.get("exec") != "OK":
         return unknown("SELF_INTERSECT 未确认执行，报告可读但不可定位", **extra)
+    from core.mesh_io import MESH_SNAPSHOT_VERSION
     order = row.get("face_order")
-    if not isinstance(order, dict) or order.get("encoding") != "u32le-v1" or any(
+    if (not isinstance(order, dict) or order.get("source_snapshot") != MESH_SNAPSHOT_VERSION
+            or order.get("encoding") != "u32le-v1" or any(
         not isinstance(order.get(k), str) or not re.fullmatch(r"[a-f0-9]{64}", order[k])
         for k in ("source_sha256", "indices_sha256")
-    ):
-        return unknown("历史报告缺面序证明，报告可读；需针对同一源件重新检测", **extra)
+    )):
+        return unknown("历史报告缺同源面序证明，报告可读；需针对同一源件重新检测", **extra)
     if order["source_sha256"][:16] != gate_sha or _source_sha256(src) != order["source_sha256"]:
         return reject("完整源件 SHA 不一致，禁止按面号高亮", **extra)
     raw_evidence = row.get("evidence")
     if not isinstance(raw_evidence, list) or not raw_evidence:
         return unknown("SELF_INTERSECT 未携带 face_a/face_b 证据", **extra)
+
+    if evidence_id is not None:
+        from core.gate_codes import g1_finding_ref
+        scope = {"asset": adir, "model": rel}
+        ref = g1_finding_ref(scope, gate_sha, g1.get("tool_rev"), g1.get("verdict"), rows)
+        if g1.get("source_ref") != scope or not ref or ref["id"] != evidence_id:
+            return reject("本机这版 G1 证据与 Workbench 记录不同；请查看原报告", **extra)
 
     evidence, faces = [], set()
 
@@ -2494,6 +2519,7 @@ def _g1_evidence_payload(adir, rel):
         "reason": "报告已执行且源件已核对；仍须核对当前舞台三角序",
         **extra,
         "face_order": {k: order[k] for k in ("encoding", "source_sha256", "indices_sha256")},
+        **({"evidence_ref_id": evidence_id} if evidence_id else {}),
         "evidence": evidence,
         "faces": sorted(faces),
     }, 200
@@ -2702,12 +2728,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": False, "where": {}, "reason": f"{type(e).__name__}: {e}"}, 200)
 
     def _get_g1_evidence(self):
-        qs = parse_qs(urlparse(self.path).query)
+        qs = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+        refs = qs.get("g1ref")
         payload, code = _g1_evidence_payload(
             (qs.get("dir") or [""])[0],
             (qs.get("obj") or [""])[0],
+            evidence_id=refs[0] if refs and len(refs) == 1 else "" if refs else None,
         )
-        if payload.get("face_mapping_safe") is True and qs.get("uv_stem"):
+        if refs is None and payload.get("face_mapping_safe") is True and qs.get("uv_stem"):
             payload["uv_match"] = _uv_correspondence(payload, qs["uv_stem"][0])
         return self._json(payload, code)
 
@@ -2836,19 +2864,21 @@ class Handler(SimpleHTTPRequestHandler):
         rec = _status_asset(adir)
         if rec is None:
             return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
-        src = _whitelist_obj(rec, rel)
+        src = _whitelist_obj(rec, rel, strict=True) if qs.get("exact") == ["1"] else _whitelist_obj(rec, rel)
         if src is None:
             return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
         stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
         out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
         pj = _parts_json_for(rec, rel)
         deps = [src] + ([pj] if pj and os.path.isfile(pj) else [])
-        source_sha256 = _source_sha256(src)
+        from core.mesh_io import MESH_SNAPSHOT_VERSION, mesh_source_snapshot
         need = True
         if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
             try:
                 _cached = json.loads(_raw_json_bytes(out))
-                need = (not source_sha256 or _cached.get("stage_source_sha256") != source_sha256
+                source_sha256 = _source_sha256(src)
+                need = (_cached.get("stage_source_snapshot") != MESH_SNAPSHOT_VERSION
+                        or not source_sha256 or _cached.get("stage_source_sha256") != source_sha256
                         or any(k not in _cached for k in ("facing", "uv_density", "defect_edges")))
             except Exception:
                 need = True
@@ -2858,14 +2888,17 @@ class Handler(SimpleHTTPRequestHandler):
                 override = None
                 if pj and os.path.isfile(pj):
                     override = _load_json_checked(pj).get("parts")
-                r = build(src, parts_override=override)
-                if "error" in r:
-                    return self._json({"error": r["error"]}, 500)
-                if source_sha256 and _source_sha256(src) == source_sha256:
-                    r["stage_source_sha256"] = source_sha256
+                with mesh_source_snapshot(src) as snapshot:
+                    source_sha256 = sha256_file(snapshot)
+                    r = build(snapshot, parts_override=override, source_label=src)
+                    if "error" in r:
+                        return self._json({"error": str(r["error"]).replace(str(snapshot), rel)}, 500)
+                r["stage_source_sha256"] = source_sha256
+                r["stage_source_snapshot"] = MESH_SNAPSHOT_VERSION
                 write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
+                return self._json(r)
             except Exception as e:
-                return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
+                return self._json({"error": f"obj_three 生成失败: {type(e).__name__}"}, 500)
         return self._json(_raw_json_bytes(out))
 
     def _get_area3d(self):

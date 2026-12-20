@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
 import os
 import struct
 import tempfile
@@ -15,6 +16,7 @@ import sys
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
@@ -56,7 +58,7 @@ def _g1(*, ext=".glb", face_count=20, evidence=None, src_sha=SHA):
             "level": "BLOCKED",
             "exec": "OK",
             "face_order": {"encoding":"u32le-v1", "source_sha256": FULL_SHA,
-                           "indices_sha256":"2" * 64},
+                           "indices_sha256":"2" * 64, "source_snapshot":1},
             "detail": "深穿 1 处",
             "action": "修深穿",
             "evidence": evidence if evidence is not None else [{
@@ -74,7 +76,7 @@ def _g1(*, ext=".glb", face_count=20, evidence=None, src_sha=SHA):
 
 class TestG1EvidencePayload(unittest.TestCase):
     def _call(self, g1, *, src="C:/fake/source.glb", rel="原始/source.glb",
-              cur_sha=SHA, full_sha=FULL_SHA, ledger=None):
+              cur_sha=SHA, full_sha=FULL_SHA, ledger=None, **kwargs):
         rec = {"dir": "测试资产", "model_dirs": []}
         doc = ledger if ledger is not None else {"checks": {"g1gate": g1}}
         with mock.patch.object(vs, "_status_asset", return_value=rec), \
@@ -83,7 +85,7 @@ class TestG1EvidencePayload(unittest.TestCase):
              mock.patch.object(vs, "_source_sha256", return_value=full_sha), \
              mock.patch.object(vs, "_ledger_file", return_value="C:/fake/asset.json"), \
              mock.patch.object(vs, "_load_json_checked", return_value=doc):
-            return vs._g1_evidence_payload("测试资产", rel)
+            return vs._g1_evidence_payload("测试资产", rel, **kwargs)
 
     def test_safe_returns_real_evidence_and_faces(self):
         body, code = self._call(_g1(face_count=20000))
@@ -124,6 +126,67 @@ class TestG1EvidencePayload(unittest.TestCase):
         self.assertEqual(body["verdict"], "UNKNOWN")
         self.assertIn("面序", body["reason"])
         self.assertEqual(body["faces"], [])
+
+    def test_exact_path_does_not_accept_basename_or_ambiguous_registrations(self):
+        rec = {"dir":"角色","model_dirs":[{"dir":"角色/常服","objs":["v1.obj"]},
+                                         {"dir":"角色/礼服","objs":["v1.obj"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for group in ("常服","礼服"):
+                p = root / "角色" / group / "v1.obj"
+                p.parent.mkdir(parents=True)
+                p.write_text("v 0 0 0", encoding="ascii")
+            with mock.patch.object(vs,"_asset_file",side_effect=lambda _a,p: str(root/p)):
+                self.assertEqual(vs._whitelist_obj(rec,"常服/v1.obj",strict=True),
+                                 str(root/"角色/常服/v1.obj"))
+                self.assertIsNone(vs._whitelist_obj(rec,"v1.obj",strict=True))
+                rec["model_dirs"].append(rec["model_dirs"][0])
+                self.assertIsNone(vs._whitelist_obj(rec,"常服/v1.obj",strict=True))
+
+    def test_partmap_and_strict_lookup_agree_for_model_at_asset_root(self):
+        rec = {"dir": "角色", "model_dirs": [{"dir": "角色", "objs": ["v1.obj"]},
+                                         {"dir": "角色/常服", "objs": ["v1.obj"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for rel in ("角色/v1.obj", "角色/常服/v1.obj"):
+                src = root / rel
+                src.parent.mkdir(parents=True, exist_ok=True)
+                src.write_text("v 0 0 0", encoding="ascii")
+            with mock.patch.object(vs, "_status_asset", return_value=rec), \
+                 mock.patch.object(vs, "REPORTS", td), \
+                 mock.patch.object(vs, "_asset_file", side_effect=lambda _a, p: str(root / p)):
+                models = {row["model_ref"] for row in vs._partmap("角色")["variants"]}
+                self.assertEqual(models, {"v1.obj", "常服/v1.obj"})
+                legacy = "角色/v1.obj"
+                self.assertEqual(vs._whitelist_obj(rec, legacy), str(root / legacy))
+                self.assertIsNotNone(vs._parts_json_for(rec, legacy))
+                self.assertIsNone(vs._whitelist_obj(rec, legacy, strict=True))
+                for ref in models:
+                    self.assertEqual(vs._whitelist_obj(rec, ref, strict=True), str(root / "角色" / ref))
+
+    def test_strict_ref_requires_exact_registered_model_and_evidence_row(self):
+        from core.gate_codes import g1_finding_ref
+        rel = "常服/源件.glb"
+        g1 = _g1(evidence=[{"face_a":1, "face_b":2}])
+        g1["source_ref"] = {"asset":"测试资产", "model":rel}
+        ref = g1_finding_ref(g1["source_ref"], SHA, g1["tool_rev"], g1["verdict"], g1["checks"])
+        exact, _ = self._call(g1,rel=rel,evidence_id=ref["id"])
+        self.assertTrue(exact["ok"],exact)
+        other, _ = self._call(g1,rel="礼服/源件.glb",evidence_id=ref["id"])
+        self.assertFalse(other["ok"])
+        self.assertEqual(other["faces"],[])
+        g1["checks"][0]["evidence"][0]["face_a"] = 3
+        changed, _ = self._call(g1,rel=rel,evidence_id=ref["id"])
+        self.assertFalse(changed["ok"])
+        self.assertEqual(changed["faces"],[])
+
+    def test_pre_snapshot_witness_does_not_grant_highlight(self):
+        g1 = _g1(evidence=[{"face_a":1, "face_b":2}])
+        g1["checks"][0]["face_order"].pop("source_snapshot")
+        body, _ = self._call(g1)
+        self.assertEqual(body["verdict"], "UNKNOWN")
+        self.assertEqual(body["msg"], "深穿 1 处")
+        self.assertFalse(body["faces"])
 
     def test_same_prefix_different_source_rejects_without_faces(self):
         body, code = self._call(_g1(evidence=[{"face_a": 1, "face_b": 2}]),
@@ -248,6 +311,58 @@ def _write_ngon_glb(path):
         f.write(struct.pack("<III", 0x46546C67, 2, total))
         f.write(struct.pack("<II", len(jb), 0x4E4F534A) + jb)
         f.write(struct.pack("<II", len(binb), 0x004E4942) + binb)
+
+
+class TestStageSourceSnapshot(unittest.TestCase):
+    def test_rebuilds_legacy_cache_and_uses_one_snapshot_for_full_stage(self):
+        from paths_hash import sha256_file
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "quad.obj"
+            _write_quad_obj(src)
+            a = src.read_text(encoding="utf-8")
+            b = a.replace("v 0 0 0", "v 2 0 0")
+            sha = sha256_file(src)
+            out = root / "part" / "spring" / "quad_three.json"
+            out.parent.mkdir(parents=True)
+            out.write_text(json.dumps(dict(facing={}, uv_density=[], defect_edges=[],
+                                          stage_source_sha256=sha)), encoding="utf-8")
+            handler = mock.Mock()
+            handler.path = "/api/obj-three?" + urlencode(dict(dir="spring", obj=src.name))
+            handler._json.side_effect = lambda data, code=200: (data, code)
+            original = _obj_three.build
+
+            def during_build(snapshot, **kwargs):
+                swap = src.with_suffix(".part")
+                swap.write_text(b, encoding="utf-8")
+                swap.replace(src)
+                try:
+                    if Path(snapshot) == src:
+                        return original(snapshot, **kwargs)
+                    self.assertEqual(Path(snapshot).name, src.name)
+                    self.assertEqual(sha256_file(snapshot), sha)
+                    return original(snapshot, **kwargs)
+                finally:
+                    swap.write_text(a, encoding="utf-8")
+                    swap.replace(src)
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value={}),
+                                     _whitelist_obj=mock.Mock(return_value=str(src)),
+                                     _parts_json_for=mock.Mock(return_value=None)), \
+                    mock.patch.object(_obj_three, "build", side_effect=during_build) as built:
+                stage, code = vs.Handler._get_obj_three(handler)
+                self.assertEqual(code, 200, stage)
+                warm, code = vs.Handler._get_obj_three(handler)
+                self.assertEqual(code, 200)
+                built.assert_called_once()
+            self.assertEqual(stage["positions"][0], [0., 0., 0.])
+            self.assertEqual(stage["stage_source_sha256"], sha)
+            self.assertEqual(stage["stage_source_snapshot"], 1)
+            self.assertEqual(stage["triangles"], [0,1,2,0,2,3])
+            self.assertEqual(stage, json.loads(warm) if isinstance(warm, bytes) else warm)
+            self.assertNotIn("rigcheck-mesh-", json.dumps(stage))
+            self.assertNotIn("PosixPath", json.dumps(stage.get("facing")))
+            self.assertEqual(stage["facing"], original(str(src))["facing"])
 
 
 class TestTriangulationOrderConsistency(unittest.TestCase):

@@ -1,4 +1,4 @@
-import {result, execution, strongest, primaryEvidence, hasFinding, finding as labelFinding} from "./semantics.mjs";
+import {result, execution, strongest, primaryEvidence, hasFinding, workbenchViewerRef, finding as labelFinding} from "./semantics.mjs";
 const el=(id)=>document.getElementById(id);
 const txt=(id,value)=>{el(id).textContent=value};
 const modes=["summary","compare","uv","evidence"];
@@ -42,11 +42,14 @@ function panel(r,mode,finding){
     add(ul,"li","面 "+e.face_a+" / "+e.face_b+" · "+e.depth_mm+" mm"+(Array.isArray(e.position)?" · "+e.position.join(", "):""));
    }add(body,"p","仅展示报告保留的证据样本，不代表全部发现。","muted");}
   }
-  const d=add(body,"details","");add(d,"summary","在本机旧查看器打开此资产");
-  add(d,"p","仅带入资产和变体页；服装、OBJ 版本需核对，网页不自动高亮。默认端口 8123。","muted");
-  const viewer = new URL("http://127.0.0.1:8123/");
-  viewer.search=new URLSearchParams({asset:r.asset,tab:"variant"}).toString();
-  link(d,"打开本机查看器",viewer.href).target="_blank";
+  const viewer=workbenchViewerRef(r,finding);
+  if(viewer){
+   const a=link(body,"在本机 Viewer 核对这份证据",viewer.href);
+   a.target="_blank";a.rel="noopener noreferrer";
+   add(body,"p","请在运行 Viewer 的同一设备打开（默认端口 8123）。只有同版证据核验通过才可点定位。","muted");
+  }else{
+   add(body,"p","此分项没有可直达的同版定位凭证，请查阅原始报告。","muted");
+  }
  }
  sourceNotes(body,r);
 }

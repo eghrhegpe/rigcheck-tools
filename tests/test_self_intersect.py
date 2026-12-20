@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -73,6 +74,39 @@ class T(unittest.TestCase):
         self.assertEqual("PASS", r["status"], r["evidence"][:3])
 
     # ── 必检出 ────────────────────────────────────────────────────────
+    def test_file_face_order_cannot_vouch_for_replaced_input(self):
+        from core import self_intersect as impl
+        a = "v 0 0 0\nv 4 0 0\nv 0 4 0\nv 1 1 -1\nv 1 1 1\nv 2 1 0\nf 1 2 3\nf 4 5 6\n"
+        b = a.replace("v 1 1", "v 2 1")
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "crossing.obj"
+            path.write_text(a, encoding="ascii")
+            expected = SI.check_file(path, record_face_order=True)
+            original = impl.load
+
+            def replaced(loaded):
+                if Path(loaded) != path:
+                    return original(loaded)
+                swap = path.with_suffix(".part")
+                swap.write_text(b, encoding="ascii")
+                swap.replace(path)
+                try:
+                    return original(loaded)
+                finally:
+                    swap.write_text(a, encoding="ascii")
+                    swap.replace(path)
+
+            with patch.object(impl, "load", side_effect=replaced):
+                got = SI.check_file(path, record_face_order=True)
+            self.assertEqual(got, expected, "must not record A digest on evidence from B")
+
+    def test_glb_face_order_snapshot_preserves_detector_report(self):
+        path = ROOT / "fixtures" / "demo" / "demo_bad_rig.glb"
+        baseline = SI.check_file(str(path))
+        actual = SI.check_file(path, record_face_order=True)
+        self.assertEqual(baseline, actual)
+        self.assertGreater(actual["triangles"], 0)
+
     def test_file_face_order_is_opt_in_and_preserves_detector_report(self):
         verts, faces = cat(tri((0, 0, 0), (4, 0, 0), (0, 4, 0)),
                            tri((1, 1, -1), (1, 1, 1), (2, 1, 0)))
@@ -86,6 +120,7 @@ class T(unittest.TestCase):
             proof = actual.pop("face_order")
             self.assertEqual(baseline, actual)
             self.assertEqual(proof, {"encoding":"u32le-v1", "source_sha256":sha256_file(path),
+                                     "source_snapshot":1,
                                      "indices_sha256":bytes_digest(bytes.fromhex(
                                          "000000000100000002000000030000000400000005000000"))})
 

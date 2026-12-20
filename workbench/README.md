@@ -31,3 +31,17 @@ python -m http.server --bind 127.0.0.1 --directory /tmp/rigcheck-site 8765
 预览不可用不改变判词。可用 node --test workbench/semantics.test.mjs 验证展示映射，Node 不是网页运行依赖。
 
 构建输出目录必须为空，避免把上次留下的文件一起打包；需要重建时选一个新目录。
+
+## 跨端证据链接
+
+仅有同源面序证明、且确实执行过的 G1 深穿分项会显示「在本机 Viewer 核对这份证据」。它只传资产、完整登记相对路径和证据内容标识，不传面号。Viewer 必须在本机台账找到相同分项，再核对实际模型和舞台面序；任何不符都不换版，也不高亮。既有历史报告仍可读。
+
+首版只在 Viewer 默认选中的服装与生成源内定位。其他来源仍可读原报告，不会换到同名模型。
+
+复现正例：对已登记的 OBJ 重新运行 `run.py g1gate`，将同一份 JSON 既纳入用于构建快照的报告提交，又通过现有 manifest 的 `--g1gate` 路径写入本机台账。在 Viewer 所在设备启动 `run.py serve`（默认 8123），再从工作台对应分项进入。负例：保留同一模型，改用证据内容不同的报告，或让链接指向另一登记路径；两种情况都不得打开替代模型。
+
+```sh
+python -m unittest discover -s tests -p test_workbench_build.py
+python -m unittest discover -s tests -p test_viewer_g1_evidence.py
+node --test workbench/semantics.test.mjs
+```

@@ -1,7 +1,34 @@
 """OBJ 读取、焊接映射与网格坐标转换。NumPy 仅在需要数组运算时加载。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+
+
+MESH_SNAPSHOT_VERSION = 1
+
+
+@contextmanager
+def mesh_source_snapshot(path):
+    # Read the original once; give all path-only parsers a private stable copy.
+    def stamp(stream):
+        st = os.fstat(stream.fileno())
+        return st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    source = Path(path)
+    with TemporaryDirectory(prefix="rigcheck-mesh-") as folder:
+        copy = Path(folder) / source.name
+        with source.open("rb") as src, copy.open("xb") as dst:
+            before = stamp(src)
+            shutil.copyfileobj(src, dst, length=1 << 20)
+            if stamp(src) != before or dst.tell() != before[0]:
+                raise OSError("读取网格时文件有变化，无法确认完整来源")
+        yield copy
+
 
 WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
 

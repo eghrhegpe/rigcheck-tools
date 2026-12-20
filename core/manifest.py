@@ -605,7 +605,10 @@ def s3_block(s3):
     topk（前 3 件 + bbox/高度带）单独冻结：这是"计数不是位置"的落点——
     没有它，台账只能说"有几件可疑"，说不出"可疑在哪"。
     """
+    from core.gate_codes import g1_source_ref
+    source_ref = g1_source_ref(s3.get("file"))
     return {
+        **({"source_ref": source_ref} if source_ref else {}),
         "verdict": s3.get("verdict"),
         "rc": s3.get("rc"),
         "tool_rev": s3.get("g1gate_rev"),

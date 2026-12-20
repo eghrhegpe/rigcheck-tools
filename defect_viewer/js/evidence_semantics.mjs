@@ -40,3 +40,24 @@ export function trialStatus(trial, lang){
     ["Local trial unchecked","本地试算未计算"];
   return (labels[lang]??labels[0])+(trial?.accepted===false?" ("+trial.reasons.join(", ")+")":"");
 }
+
+// A cross-view reference carries only the identity of an already recorded finding.
+const validRefId = id => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
+const pathPieces = s => typeof s === "string" && s.length<=768 && s.split("/").every(
+  p => p && p!=="." && p!==".." && !/[\\\u0000-\u001f]/.test(p));
+const validModel = s => pathPieces(s) && /\.(obj|glb)$/i.test(s);
+const validAsset = s => pathPieces(s) && !s.includes("/");
+export function workbenchViewerRef(r, code){
+  const ref=r.evidence_ref;
+  if(code!=="SELF_INTERSECT" || ref?.v!==1 || ref.asset!==r.asset ||
+     !validRefId(ref.id)||!validAsset(ref.asset)||!validModel(ref.model))return null;
+  const url=new URL("http://127.0.0.1:8123/");
+  url.search=new URLSearchParams({g1ref:ref.id,asset:ref.asset,model_ref:ref.model,tab:"variant",vtab:"3d"}).toString();
+  return url;
+}
+export function readViewerRef(params){
+  if(!params.has("g1ref"))return null;
+  const one=k=>params.getAll(k).length===1?params.get(k):null;
+  const id=one("g1ref"),asset=one("asset"),model=one("model_ref");
+  return validRefId(id)&&validAsset(asset)&&validModel(model)?{id,asset,model}:{invalid:true};
+}
