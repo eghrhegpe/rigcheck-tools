@@ -1401,84 +1401,141 @@ def _whole_chart_aggregate(VT, F, FT, groups, zero_tol=1e-12, zero_tol_rel=None,
     return agg, bad
 
 
-def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                      include_pairs=True, max_pairs=200000, zero_tol_rel=None, groups=None,
-                      scan=None):
+_WHOLE_ATLAS_DEFAULTS = {
+    "zero_tol": 1e-12, "area_tol": 1e-12, "eps": 1e-12,
+    "include_pairs": True, "max_pairs": 200000, "zero_tol_rel": None,
+    "groups": None, "scan": None,
+}
+_WHOLE_ATLAS_LEGACY_KEYS = (
+    "zero_tol", "area_tol", "eps", "include_pairs", "max_pairs",
+    "zero_tol_rel", "groups", "scan",
+)
+normalize_whole_atlas_audit_params = _uv_params.make_param_normalizer(
+    _WHOLE_ATLAS_DEFAULTS, "whole_atlas_audit")
+
+
+class _WholeAtlasState:
+    @classmethod
+    def from_call(cls, mesh, legacy, options):
+        params = options.pop("params", None)
+        cfg = normalize_whole_atlas_audit_params(params, **options)
+        if len(legacy) > len(_WHOLE_ATLAS_LEGACY_KEYS):
+            raise TypeError('whole_atlas_audit() takes at most %d positional config arguments' % len(_WHOLE_ATLAS_LEGACY_KEYS))
+        for key in _WHOLE_ATLAS_LEGACY_KEYS[:len(legacy)]:
+            if key in options or (params is not None and hasattr(params, "keys") and key in params):
+                raise TypeError("whole_atlas_audit() got multiple values for argument '%s'" % key)
+        for key, value in zip(_WHOLE_ATLAS_LEGACY_KEYS, legacy):
+            cfg[key] = value
+        return cls(mesh, cfg)
+
+    def __init__(self, mesh, cfg):
+        self.V, self.VT, self.F, self.FT = mesh
+        self.cfg = cfg
+
+    def _resolve_scan(self, groups, area_tol):
+        cfg = self.cfg
+        max_pairs = cfg["max_pairs"]
+        eps = cfg["eps"]
+        scan = cfg["scan"]
+        truncated = True
+        tris = None
+        exact_scan = False
+        if scan is not None:
+            if scan.get('exact', False):
+                # 双门槛一次扫描得到的 area_tol 结果（可能已截断）：直接采用，不再重扫。
+                tris = scan['tris']
+                pairs = scan['pairs']
+                parea = float(scan.get('pair_area', 0.0))
+                truncated = bool(scan.get('truncated', len(pairs) >= int(max_pairs)))
+                exact_scan = True
+            elif not scan.get('truncated', True):
+                # 复用外部按更小 scan_tol 扫出的全图对：> area_tol 的子集与单独按 area_tol 扫描
+                # 的对集合同序（重叠面积 > area_tol 的三角自身面积必 > area_tol，不会被 scan_tol 漏掉）。
+                tris = scan['tris']
+                pairs = [p for p in scan['pairs'] if p[2] > area_tol]
+                parea = float(sum(p[2] for p in pairs))
+                truncated = False
+            elif scan.get('tris') is not None:
+                # scan 截断时仍需按 area_tol 重扫，但三角记录可直接复用 scan 的低门槛 tris：
+                # find_overlaps 内部按 0.5*|area2| > area_tol 过滤，与 _tri_records(min_area2=2*area_tol)
+                # 的合格子集及相对顺序完全一致（省一次全图 _tri_records）。
+                tris = scan['tris']
+        if truncated and not exact_scan:
+            if tris is None:
+                tris = _tri_records(self.VT, self.F, self.FT, groups, min_area2=2.0 * area_tol)
+            pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
+            truncated = len(pairs) >= int(max_pairs)
+        return tris, pairs, parea, truncated
+
+    def _aggregate(self, groups, scan_data):
+        area_tol, tris, pairs, truncated = scan_data
+        cfg = self.cfg
+        per_chart_pairs = collections.Counter()
+        if not truncated:
+            for a, b, _ar in pairs:
+                ga, gb = tris[a]['gi'], tris[b]['gi']
+                if ga == gb:
+                    per_chart_pairs[ga] += 1
+        agg = collections.Counter(); bad = []
+        fast_done = False
+        if not truncated:
+            _fast = _whole_chart_aggregate(
+                self.VT, self.F, self.FT, groups, zero_tol=cfg["zero_tol"],
+                zero_tol_rel=cfg["zero_tol_rel"], per_chart_pairs=per_chart_pairs)
+            if _fast is not None:
+                agg, bad = _fast
+                fast_done = True
+        if not fast_done:
+            for ci, faces in enumerate(groups):
+                if not truncated:
+                    r = inj.audit_faces(
+                        self.V, self.VT, self.F, self.FT, faces, zero_tol=cfg["zero_tol"],
+                        area_tol=area_tol, eps=cfg["eps"], include_pairs=False,
+                        zero_tol_rel=cfg["zero_tol_rel"], compute_overlaps=False)
+                    r['overlap_pairs'] = int(per_chart_pairs.get(ci, 0))
+                else:
+                    r = inj.audit_faces(
+                        self.V, self.VT, self.F, self.FT, faces, zero_tol=cfg["zero_tol"],
+                        area_tol=area_tol, eps=cfg["eps"], include_pairs=cfg["include_pairs"],
+                        zero_tol_rel=cfg["zero_tol_rel"])
+                for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
+                          'overlap_pairs', 'canonical_whole_island_mirrored'):
+                    agg[k] += int(r[k])
+                if not exact_legal(r):
+                    bad.append(ci)
+        return agg, bad
+
+    def run(self):
+        cfg = self.cfg
+        V, VT, F, FT = self.V, self.VT, self.F, self.FT
+        groups = cfg["groups"]
+        if groups is None:
+            groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+        area_tol = float(cfg["area_tol"])
+        tris, pairs, parea, truncated = self._resolve_scan(groups, area_tol)
+        agg, bad = self._aggregate(groups, (area_tol, tris, pairs, truncated))
+        cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
+        # triangles 口径：参与 area_tol 扫描的三角数（|area2| > 2·area_tol）；scan 复用时 tris 门槛更低，需过滤计数
+        scan = cfg["scan"]
+        ntri = len(tris) if not (scan is not None and tris is scan['tris']) else \
+            sum(1 for t in tris
+                if abs(t['a2'] if 'a2' in t else inj._tri_area2(t['pts'])) > 2.0 * area_tol)
+        return dict(charts=len(groups), faces=len(F), triangles=int(ntri), within=dict(agg),
+                    bad_charts=len(bad), whole_pairs=len(pairs), cross_chart_pairs=cross,
+                    whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
+
+
+def whole_atlas_audit(V, VT, F, FT, *legacy, **options):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
 
     性能：全图 find_overlaps 本来就把 chart 内/跨 chart 的对都扫出来了（未截断时是全集），
     因此先扫全图、再按 chart 回填 overlap_pairs，逐 chart 调 audit_faces(compute_overlaps=False)；
     省掉 N_chart 次逐 chart sweep-line（春琉 2,611 chart 实测 whole_atlas_audit 9.3s → ~1/3）。
     全图扫描被 max_pairs 截断时回退旧的逐 chart 精确扫描，保证 bad_charts 口径不因截断变松。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    if groups is None:
-        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    area_tol = float(area_tol)
-    truncated = True
-    tris = None
-    exact_scan = False
-    if scan is not None:
-        if scan.get('exact', False):
-            # 双门槛一次扫描得到的 area_tol 结果（可能已截断）：直接采用，不再重扫。
-            tris = scan['tris']
-            pairs = scan['pairs']
-            parea = float(scan.get('pair_area', 0.0))
-            truncated = bool(scan.get('truncated', len(pairs) >= int(max_pairs)))
-            exact_scan = True
-        elif not scan.get('truncated', True):
-            # 复用外部按更小 scan_tol 扫出的全图对：> area_tol 的子集与单独按 area_tol 扫描
-            # 的对集合同序（重叠面积 > area_tol 的三角自身面积必 > area_tol，不会被 scan_tol 漏掉）。
-            tris = scan['tris']
-            pairs = [p for p in scan['pairs'] if p[2] > area_tol]
-            parea = float(sum(p[2] for p in pairs))
-            truncated = False
-        elif scan.get('tris') is not None:
-            # scan 截断时仍需按 area_tol 重扫，但三角记录可直接复用 scan 的低门槛 tris：
-            # find_overlaps 内部按 0.5*|area2| > area_tol 过滤，与 _tri_records(min_area2=2*area_tol)
-            # 的合格子集及相对顺序完全一致（省一次全图 _tri_records）。
-            tris = scan['tris']
-    if truncated and not exact_scan:
-        if tris is None:
-            tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * area_tol)
-        pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
-        truncated = len(pairs) >= int(max_pairs)
-    per_chart_pairs = collections.Counter()
-    if not truncated:
-        for a, b, _ar in pairs:
-            ga, gb = tris[a]['gi'], tris[b]['gi']
-            if ga == gb:
-                per_chart_pairs[ga] += 1
-    agg = collections.Counter(); bad = []
-    fast_done = False
-    if not truncated:
-        _fast = _whole_chart_aggregate(VT, F, FT, groups, zero_tol=zero_tol,
-                                       zero_tol_rel=zero_tol_rel, per_chart_pairs=per_chart_pairs)
-        if _fast is not None:
-            agg, bad = _fast
-            fast_done = True
-    if not fast_done:
-        for ci, faces in enumerate(groups):
-            if not truncated:
-                r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                    include_pairs=False, zero_tol_rel=zero_tol_rel, compute_overlaps=False)
-                r['overlap_pairs'] = int(per_chart_pairs.get(ci, 0))
-            else:
-                r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                    include_pairs=include_pairs, zero_tol_rel=zero_tol_rel)
-            for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
-                      'overlap_pairs', 'canonical_whole_island_mirrored'):
-                agg[k] += int(r[k])
-            if not exact_legal(r):
-                bad.append(ci)
-    cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
-    # triangles 口径：参与 area_tol 扫描的三角数（|area2| > 2·area_tol）；scan 复用时 tris 门槛更低，需过滤计数
-    ntri = len(tris) if not (scan is not None and tris is scan['tris']) else \
-        sum(1 for t in tris
-            if abs(t['a2'] if 'a2' in t else inj._tri_area2(t['pts'])) > 2.0 * area_tol)
-    return dict(charts=len(groups), faces=len(F), triangles=int(ntri), within=dict(agg),
-                bad_charts=len(bad), whole_pairs=len(pairs), cross_chart_pairs=cross,
-                whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
-
+    state = _WholeAtlasState.from_call((V, VT, F, FT), legacy, options)
+    return state.run()
 
 def find_zero_area_triangles(V, F, area_tol=1e-14):
     """扇形三角化全部面，返回三维面积 <= area_tol 的三角面顶点索引列表 [[i,j,k], ...]。"""
@@ -1643,9 +1700,110 @@ def _within_degenerate(whole):
     return int(within.get('degenerate_triangles', 0))
 
 
-def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                    include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None,
-                    mem=None, groups=None):
+_ROUNDTRIP_DEFAULTS = {
+    "zero_tol": 1e-12, "area_tol": 1e-12, "eps": 1e-12,
+    "include_pairs": True, "max_pairs": 200000, "margin_mult": 4.0,
+    "tmp_path": None, "mem": None, "groups": None,
+}
+_ROUNDTRIP_LEGACY_KEYS = (
+    "zero_tol", "area_tol", "eps", "include_pairs", "max_pairs",
+    "margin_mult", "tmp_path", "mem", "groups",
+)
+normalize_roundtrip_audit_params = _uv_params.make_param_normalizer(
+    _ROUNDTRIP_DEFAULTS, "roundtrip_audit")
+
+
+class _RoundtripAuditState:
+    @classmethod
+    def from_call(cls, mesh, legacy, options):
+        params = options.pop("params", None)
+        cfg = normalize_roundtrip_audit_params(params, **options)
+        if len(legacy) > len(_ROUNDTRIP_LEGACY_KEYS):
+            raise TypeError('roundtrip_audit() takes at most %d positional config arguments' % len(_ROUNDTRIP_LEGACY_KEYS))
+        for key in _ROUNDTRIP_LEGACY_KEYS[:len(legacy)]:
+            if key in options or (params is not None and hasattr(params, "keys") and key in params):
+                raise TypeError("roundtrip_audit() got multiple values for argument '%s'" % key)
+        for key, value in zip(_ROUNDTRIP_LEGACY_KEYS, legacy):
+            cfg[key] = value
+        return cls(mesh, cfg)
+
+    def __init__(self, mesh, cfg):
+        self.V, self.VT, self.F, self.FT = mesh
+        self.cfg = cfg
+
+    def _memory_audit(self):
+        mem = self.cfg["mem"]
+        if mem is not None:
+            return mem
+        cfg = self.cfg
+        return whole_atlas_audit(
+            self.V, self.VT, self.F, self.FT, zero_tol=cfg["zero_tol"],
+            area_tol=cfg["area_tol"], eps=cfg["eps"], include_pairs=cfg["include_pairs"],
+            max_pairs=cfg["max_pairs"], groups=cfg["groups"])
+
+    def _reload_audit(self, mem):
+        import os
+        import tempfile
+        from core import uv_semantic_core as core
+        cfg = self.cfg
+        tmp_path = cfg["tmp_path"]
+        created = tmp_path is None
+        if created:
+            fd, tmp_path = tempfile.mkstemp(suffix='.obj', prefix='uv_roundtrip_')
+            os.close(fd)
+        try:
+            write_uv_obj(tmp_path, self.V, self.VT, self.F, self.FT)
+            V2, VT2, F2, FT2 = core.load_obj(tmp_path)
+            if _same_geometry(self.V, self.VT, self.F, self.FT, V2, VT2, F2, FT2):
+                # 落盘回读逐值无损（坐标在 8/12 位小数内可精确表示）：回读审计与内存审计是
+                # 同一输入上的同一个纯函数 → 直接复用 mem，不必再跑一遍全图 whole_atlas_audit。
+                rel = mem
+            else:
+                rel = whole_atlas_audit(
+                    V2, VT2, F2, FT2, zero_tol=cfg["zero_tol"], area_tol=cfg["area_tol"],
+                    eps=cfg["eps"], include_pairs=cfg["include_pairs"],
+                    max_pairs=cfg["max_pairs"], groups=cfg["groups"])
+        finally:
+            if created and os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        return rel
+
+    def _area_stats(self):
+        F, FT, VT = self.F, self.FT, self.VT
+        if (len(F) > 0 and all(len(FT[i]) == 3 and len(F[i]) == 3 for i in range(len(F)))):
+            _idx = np.asarray(FT.tolist(), dtype=np.int64)
+            _P = np.asarray(VT, float)[_idx]
+            a2 = np.abs((_P[:, 1, 0] - _P[:, 0, 0]) * (_P[:, 2, 1] - _P[:, 0, 1])
+                        - (_P[:, 1, 1] - _P[:, 0, 1]) * (_P[:, 2, 0] - _P[:, 0, 0]))
+        else:
+            tris = inj.triangle_faces(VT, F, FT)
+            a2 = np.array([abs(t['area2']) for t in tris], float) if tris else np.zeros(0)
+        thr = float(self.cfg["margin_mult"]) * float(self.cfg["area_tol"])
+        crit = int((a2 <= thr).sum()) if len(a2) else 0
+        return a2, crit
+
+    def run(self):
+        mem = self._memory_audit()
+        rel = self._reload_audit(mem)
+        a2, crit = self._area_stats()
+        # 注意：whole_atlas_audit 的结论在 audit_legal 键（exact_legal 判的是单 chart audit_faces 的扁平键，
+        # 对 whole_atlas_audit 的嵌套返回永远读到缺省 0，不能拿来判整图）。
+        mem_legal = bool(mem['audit_legal']); rel_legal = bool(rel['audit_legal'])
+        return dict(
+            in_memory_legal=mem_legal,
+            reload_legal=rel_legal,
+            legal_stable=bool(mem_legal == rel_legal),
+            bad_charts_in_memory=int(mem['bad_charts']),
+            bad_charts_reload=int(rel['bad_charts']),
+            degenerate_in_memory=_within_degenerate(mem),
+            degenerate_reload=_within_degenerate(rel),
+            whole_pairs_reload=int(rel['whole_pairs']),
+            min_abs_area2=float(a2.min()) if len(a2) else None,
+            critical_triangles=crit,
+        )
+
+
+def roundtrip_audit(V, VT, F, FT, *legacy, **options):
     """落盘回读复算守卫（artifact → reload 可复现性）：内存精确审计 vs write_uv_obj(12 位)→load_obj 重读审计。
 
     为什么需要：1e-6 网格上的 UV，最小非零 |area2| 恰是 1e-12 = 绝对退化阈值，内存略高于阈值判合法，
@@ -1661,58 +1819,9 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     坐标本就在 12 位小数内），回读审计与内存审计是同一输入上的同一纯函数 → 直接复用 mem，
     不再重跑回读 whole_atlas_audit（结果逐键一致；有舍入差时自动回退全量重扫）。
     返回 dict(...) 键由 uv_terms.API_KEYS['roundtrip_audit'] 登记。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    import os
-    import tempfile
-    from core import uv_semantic_core as core
-
-    if mem is None:
-        mem = whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                include_pairs=include_pairs, max_pairs=max_pairs, groups=groups)
-    created = tmp_path is None
-    if created:
-        fd, tmp_path = tempfile.mkstemp(suffix='.obj', prefix='uv_roundtrip_')
-        os.close(fd)
-    try:
-        write_uv_obj(tmp_path, V, VT, F, FT)
-        V2, VT2, F2, FT2 = core.load_obj(tmp_path)
-        if _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):
-            # 落盘回读逐值无损（坐标在 8/12 位小数内可精确表示）：回读审计与内存审计是
-            # 同一输入上的同一个纯函数 → 直接复用 mem，不必再跑一遍全图 whole_atlas_audit。
-            rel = mem
-        else:
-            rel = whole_atlas_audit(V2, VT2, F2, FT2, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                                   include_pairs=include_pairs, max_pairs=max_pairs, groups=groups)
-    finally:
-        if created and os.path.exists(tmp_path):
-            os.remove(tmp_path)
-
-    if (len(F) > 0 and all(len(FT[i]) == 3 and len(F[i]) == 3 for i in range(len(F)))):
-        _idx = np.asarray(FT.tolist(), dtype=np.int64)
-        _P = np.asarray(VT, float)[_idx]
-        a2 = np.abs((_P[:, 1, 0] - _P[:, 0, 0]) * (_P[:, 2, 1] - _P[:, 0, 1])
-                    - (_P[:, 1, 1] - _P[:, 0, 1]) * (_P[:, 2, 0] - _P[:, 0, 0]))
-    else:
-        tris = inj.triangle_faces(VT, F, FT)
-        a2 = np.array([abs(t['area2']) for t in tris], float) if tris else np.zeros(0)
-    thr = float(margin_mult) * float(area_tol)
-    crit = int((a2 <= thr).sum()) if len(a2) else 0
-    # 注意：whole_atlas_audit 的结论在 audit_legal 键（exact_legal 判的是单 chart audit_faces 的扁平键，
-    # 对 whole_atlas_audit 的嵌套返回永远读到缺省 0，不能拿来判整图）。
-    mem_legal = bool(mem['audit_legal']); rel_legal = bool(rel['audit_legal'])
-    return dict(
-        in_memory_legal=mem_legal,
-        reload_legal=rel_legal,
-        legal_stable=bool(mem_legal == rel_legal),
-        bad_charts_in_memory=int(mem['bad_charts']),
-        bad_charts_reload=int(rel['bad_charts']),
-        degenerate_in_memory=_within_degenerate(mem),
-        degenerate_reload=_within_degenerate(rel),
-        whole_pairs_reload=int(rel['whole_pairs']),
-        min_abs_area2=float(a2.min()) if len(a2) else None,
-        critical_triangles=crit,
-    )
-
+    return _RoundtripAuditState.from_call((V, VT, F, FT), legacy, options).run()
 
 _LEGALIZE_ATLAS_DEFAULTS = {
     "ref_V": None, "ref_F": None, "padding": 2, "resolution": 2048,

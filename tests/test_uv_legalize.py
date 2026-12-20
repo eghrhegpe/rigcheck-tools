@@ -1121,6 +1121,65 @@ def test_normalize_repair_and_nudge_params_name_call_modes_equivalence():
         pass
     print("OK normalize_repair_and_nudge_params_name_call_modes_equivalence")
 
+
+def test_normalize_whole_and_roundtrip_params_name_call_modes_equivalence():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0],
+                  [4, 0, 0], [5, 0, 0], [4, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 1, 3], [4, 5, 6]], dtype=object)
+    VT = np.array([[0, 0], [1, 0], [0, 1], [0.5, 0.8], [2, 2], [2, 3], [3, 2]], float)
+    FT = np.array([[0, 1, 2], [0, 1, 3], [4, 5, 6]], dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    wb = LG.normalize_whole_atlas_audit_params()
+    assert wb["zero_tol"] == 1e-12 and wb["area_tol"] == 1e-12 and wb["eps"] == 1e-12
+    assert wb["include_pairs"] is True and wb["max_pairs"] == 200000
+    assert wb["zero_tol_rel"] is None and wb["groups"] is None and wb["scan"] is None
+    wkw = dict(zero_tol=1e-11, area_tol=1e-11, eps=1e-11, include_pairs=False,
+               max_pairs=500, zero_tol_rel=1e-5, groups=groups, scan=None)
+    wa = LG.whole_atlas_audit(V, VT, F, FT, **wkw)
+    wp = LG.whole_atlas_audit(V, VT, F, FT, params=wkw)
+    wl = LG.whole_atlas_audit(V, VT, F, FT, *wkw.values())
+    assert wa == wp == wl
+    rb = LG.normalize_roundtrip_audit_params()
+    assert rb["zero_tol"] == 1e-12 and rb["margin_mult"] == 4.0
+    assert rb["tmp_path"] is None and rb["mem"] is None and rb["groups"] is None
+    rkw = dict(zero_tol=1e-11, area_tol=1e-11, eps=1e-11, include_pairs=False,
+               max_pairs=500, margin_mult=2.0, tmp_path=None, mem=None, groups=groups)
+    ra = LG.roundtrip_audit(V, VT, F, FT, **rkw)
+    rp = LG.roundtrip_audit(V, VT, F, FT, params=rkw)
+    rl = LG.roundtrip_audit(V, VT, F, FT, *rkw.values())
+    assert ra == rp == rl
+    for fn in (LG.normalize_whole_atlas_audit_params, LG.normalize_roundtrip_audit_params):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for call in (lambda: LG.whole_atlas_audit(V, VT, F, FT, 1e-12, zero_tol=1e-12),
+                 lambda: LG.whole_atlas_audit(V, VT, F, FT, 1e-12, params={"zero_tol": 1e-12}),
+                 lambda: LG.roundtrip_audit(V, VT, F, FT, 1e-12, zero_tol=1e-12),
+                 lambda: LG.roundtrip_audit(V, VT, F, FT, 1e-12, params={"zero_tol": 1e-12})):
+        try:
+            call()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    try:
+        LG.whole_atlas_audit(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+        assert False, "too many whole positional config args must fail"
+    except TypeError:
+        pass
+    try:
+        LG.roundtrip_audit(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+        assert False, "too many roundtrip positional config args must fail"
+    except TypeError:
+        pass
+    print("OK normalize_whole_and_roundtrip_params_name_call_modes_equivalence")
+
 CASES = [test_chart_relocation_commits_only_verified_layout, test_split_shared_uv_indices_preserves_unselected_and_reuses_clones,
          test_detach_then_relocate_without_3d_seam_split, test_repair_keeps_uvs_owned_by_other_faces, test_repair_and_reflection_leave_shared_indices_unmodified,
          test_repair_cross_query_prioritizes_cross_chart_candidates,
@@ -1155,7 +1214,8 @@ CASES = [test_chart_relocation_commits_only_verified_layout, test_split_shared_u
          test_roundtrip_audit_identity_fast_path_matches_full_reload,
          test_roundtrip_audit_skips_reload_rescan_when_geometry_identical,
          test_whole_chart_aggregate_fast_path_matches_per_chart_audit,
-         test_normalize_repair_and_nudge_params_name_call_modes_equivalence]
+         test_normalize_repair_and_nudge_params_name_call_modes_equivalence,
+         test_normalize_whole_and_roundtrip_params_name_call_modes_equivalence]
 if __name__ == '__main__':
     for c in CASES:
         c()
