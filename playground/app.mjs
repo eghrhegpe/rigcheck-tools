@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -288,6 +288,110 @@ function islandRanking(panel, session, selectIsland) {
   };
 }
 
+function seamTools(session, selectIsland, paint, project) {
+  const {model}=session;
+  const box=node('div',undefined,'seamTools');
+  const toggle=node('button',['UV boundaries','UV 接缝'][lang]);
+  const summary=node('p'), reading=node('p'), bar=node('div',undefined,'uvControls');
+  const neighbors=node('select'), mate=node('button',['Other side','跳到另一侧'][lang]);
+  const focus=node('button',['Focus edge','聚焦缝边'][lang]);
+  const legend=node('p',['Amber · seam / cyan · open / purple · uncertain. Pick an edge in either view.',
+    '橙色接缝 · 青色开放边 · 紫色待确认。点击 UV 或 3D 边线定位。'][lang]);
+  const unit=model.uvs===undefined?' m':[' units',' 模型单位'][lang];
+  const length=n=>Number(n.toPrecision(4))+unit;
+  const id=chart=>model.uvScales.islandStats.get(chart).id;
+  const uv=(s,k,fn)=>fn(s.face.uv[k*2],s.face.uv[k*2+1]);
+  neighbors.setAttribute('aria-label',['Adjacent island','相邻岛'][lang]);
+  bar.append(neighbors,focus,mate);
+  box.append(toggle,summary,bar,reading,legend);
+  let charts=[], data, active, zoom, groups=[];
+  function choose(side) {
+    active=side;
+    mate.disabled=!side?.mate;
+    focus.disabled=!side;
+    neighbors.value=String(groups.findIndex(([chart])=>chart===side?.mate?.chart));
+    reading.textContent=side ? '#'+id(side.chart)+' · F'+side.face.id+
+      (side.mate ? ' ↔ #'+id(side.mate.chart)+' · F'+side.mate.face.id :
+        side.edge.kind==='open' ? [' · open',' · 开放边'][lang] : [' · uncertain',' · 待确认'][lang])+
+      ' · '+length(side.edge.length) : '';
+    view.setEdges(data.sides,session.edgeXYZ,side);
+    paint();
+  }
+  function update(selection) {
+    charts=selection;
+    const on=!!session.edgesOn;
+    toggle.setAttribute('aria-pressed',on);
+    bar.hidden=summary.hidden=reading.hidden=legend.hidden=!on;
+    active=data=null;
+    if (!on) { paint(); return; }
+    session.edgeXYZ ??= view.positions();
+    session.edgeIndex ??= uvBoundaries(model.uvScales,session.edgeXYZ,model.uvs!==undefined);
+    data=boundarySelection(session.edgeIndex,charts);
+    groups=[...data.neighbors].map(([chart,sides])=>[chart,sides,sides.reduce((n,s)=>n+s.edge.length,0)])
+      .sort((a,b)=>b[2]-a[2]);
+    summary.textContent=['Seams ','接缝 '][lang]+length(data.length)+[' · Open ',' · 开放边 '][lang]+
+      length(data.open)+[' · Uncertain ',' · 待确认 '][lang]+data.ambiguous;
+    neighbors.replaceChildren(new Option(['Neighbors','相邻岛'][lang]+' ('+groups.length+')','-1'),
+      ...groups.map(([chart,,n],i)=>new Option('#'+id(chart)+' · '+length(n),String(i))));
+    neighbors.disabled=!groups.length;
+    choose(null);
+  }
+  toggle.onclick=()=>{
+    session.edgesOn=!session.edgesOn;
+    update(charts);
+    if (!session.edgesOn) view.setEdges();
+  };
+  neighbors.onchange=()=>{
+    const sides=groups[Number(neighbors.value)]?.[1];
+    choose(sides?.reduce((a,b)=>a.edge.length>=b.edge.length?a:b));
+  };
+  mate.onclick=()=>{
+    const target=active.mate;
+    selectIsland(target.face);
+    choose(target);
+  };
+  focus.onclick=()=>view.focusEdge();
+  function draw(ctx,detail) {
+    zoom=detail;
+    if (!data) return;
+    for (const [left,fn] of [[0,project],[320,zoom]]) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(left,0,320,320); ctx.clip();
+      for (const [kind,color] of [['open','#18cde6'],['ambiguous','#ac61ff'],['seam','#ffab12']]) {
+        ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=left?2.5:1.4;
+        for (const s of data.sides) if (s.edge.kind===kind) {
+          ctx.moveTo(...uv(s,s.i,fn)); ctx.lineTo(...uv(s,s.j,fn));
+        }
+        ctx.stroke();
+      }
+      for (const s of [active,active?.mate]) if (s) {
+        const a=uv(s,s.i,fn), b=uv(s,s.j,fn);
+        ctx.strokeStyle=s===active?'#ff245f':'#7847ff';
+        ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+        ctx.beginPath(); ctx.arc(...a,6,0,2*Math.PI); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  function pick(x,y) {
+    if (!data) return false;
+    const fn=x>320?zoom:project;
+    let best=8, hit;
+    for (const s of data.sides) {
+      const d=segmentDistance(x,y,uv(s,s.i,fn),uv(s,s.j,fn));
+      if (d<best) {best=d;hit=s;}
+    }
+    if (hit) choose(hit);
+    return !!hit;
+  }
+  function pick3D(event) {
+    const side=data?.sides[view.pickEdge(event)];
+    if (side) choose(side);
+    return !!side;
+  }
+  return {box,update,draw,pick,pick3D};
+}
+
 function uvNavigator(detail, samples, model, code) {
   const obj = model.uvs !== undefined;
   const session = current;
@@ -444,7 +548,8 @@ function uvNavigator(detail, samples, model, code) {
     pair = triangles;
     charts = selection?.size ? [...selection] : [...new Set(pair.map(f=>model.uvScales.islandOf.get(f)).filter(Boolean))];
     context = session.wholeIsland ? charts.flat().filter(f=>!pair.includes(f)) : [];
-    paint();
+    if (seams) seams.update(charts);
+    else paint();
     paintIslandInfo();
     session.probeId = pair[0].id;
     session.readFace?.(session.probeId);
@@ -540,6 +645,7 @@ function uvNavigator(detail, samples, model, code) {
       ctx.closePath(); ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1;
       ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 4; ctx.stroke();
     }
+    seams?.draw(ctx,zoom);
     label.textContent = free && charts.length>1 ? ['Batch selection','批量选择'][lang] : picked ?
       ['Island pick','岛选择'][lang]+' · '+['face ','面 '][lang]+'#'+pair[0].id :
       ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
@@ -549,7 +655,7 @@ function uvNavigator(detail, samples, model, code) {
   }
   map.onclick = e => {
     const x = e.offsetX*640/map.clientWidth, y = e.offsetY*320/map.clientHeight;
-    if (x>320) return;
+    if (seams?.pick(x,y) || x>320) return;
     let best = 20, hit = -1;
     dots.forEach(([u,v],i)=>{
       const d = Math.hypot(x-u,y-v);
@@ -565,6 +671,7 @@ function uvNavigator(detail, samples, model, code) {
   $('model').onpointerdown = e => { down = [e.clientX,e.clientY]; };
   $('model').onclick = e => {
     if (!down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>4) return;
+    if (seams?.pick3D(e)) return;
     const id = view?.pickFace(e,free);
     const hit = samples.findIndex(pair=>pair.some(f=>f.id===id));
     if (hit>=0) show(hit);
@@ -622,6 +729,8 @@ function uvNavigator(detail, samples, model, code) {
     }
     detail.insertBefore(tools,controls);
   }
+  const seams = free && view && !bent ? seamTools(session,selectIsland,paint,project) : null;
+  if (seams) detail.append(seams.box);
   const ranking = free ? islandRanking(detail,session,selectIsland) : null;
   session.refreshStats = () => {
     paintIslandInfo();
@@ -686,6 +795,7 @@ function revealUV() {
 function draw() {
   $('model').onclick = $('model').onpointerdown = null;
   if (!current) return;
+  view?.setEdges();
   current.repaintUV = current.refreshStats = null;
   const hadCharts = current.activeCharts?.length;
   current.activeCharts = [];

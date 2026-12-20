@@ -158,3 +158,8 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
 .rankRow{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center}
 .rankRow input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
 .rankRow:has(:checked) button{background:var(--accent-soft);color:var(--accent)}
+
+.seamTools{margin-top:10px;font-variant-numeric:tabular-nums}
+.seamTools select{min-width:0;max-width:100%;font-size:12px}
+.seamTools button{font-size:12px;padding:6px 9px}
+.seamTools p:empty,.seamTools [hidden]{display:none}

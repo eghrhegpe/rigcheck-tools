@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -268,4 +268,27 @@ test('isolation preserves corner order, reordered IDs, missing UVs and repeated 
   assert.deepEqual([...index.slice(0,3)],[0,1,2]);
   assert.equal(partitionIslandCorners(index,ids,new Set()),0);
   assert.equal(new Set(index).size,12);
+});
+
+test('UV seam pairing, continuity, split GLB vertices, OBJ identity and ambiguous edges',()=>{
+  const xyz=[0,0,0,3,4,0,0,4,0,3,4,0,0,0,0,3,0,0,1,0,1];
+  const a={verts:[0,1,2],uv:[0,0,1,1,0,1]},b={verts:[3,4,5],uv:[1,1,0,0,1,0]};
+  const c={verts:[0,1,6],uv:[0,0,1,0,1,1]};
+  const A=[a], B=[b], C=[c];
+  const scales={faceById:[a,b],islandOf:new Map([[a,A],[b,B],[c,C]])};
+  const read=(obj=false)=>boundarySelection(uvBoundaries(scales,xyz,obj),[A,B]);
+  assert.equal(read().length,0);
+  b.uv[0]=0.8;
+  assert.equal(read(true).length,0);
+  assert.equal(read().length,5);
+  assert.equal(read().open,14);
+  const side=read().neighbors.get(B)[0];
+  assert.equal(side.mate.mate,side);
+  assert.equal(side.mate.face,b);
+  b.verts=[1,0,5];
+  assert.equal(read(true).length,5);
+  scales.faceById.push(c);
+  assert.equal(read().ambiguous,1);
+  assert.equal(read().neighbors.size,0);
+  assert.equal(segmentDistance(2,3,[0,0],[4,0]),3);
 });

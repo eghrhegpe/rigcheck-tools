@@ -1,4 +1,4 @@
-import {partitionIslandCorners, UV_RAMP, rampPosition} from './inspectMesh.mjs';
+import {segmentDistance, partitionIslandCorners, UV_RAMP, rampPosition} from './inspectMesh.mjs';
 import {locateVertices} from './selection.js';
 import {aim, captureView, fitDistance, restoreView} from './camera.js';
 import {createBaseStage} from './stage_core.js';
@@ -368,6 +368,67 @@ export function viewer(canvas) {
       id += (item.geometry.index ?? item.geometry.attributes.position).count / 3;
     }
   }
+  function positions() {
+    const xyz=new Float32Array(group.userData.vertices*3);
+    for (const item of group.children)
+      xyz.set(item.geometry.attributes.position.array,item.userData.base*3);
+    return xyz;
+  }
+  let boundaries, endpoints;
+  const edgeInk = new T.LineBasicMaterial({vertexColors:true,transparent:true,depthTest:false,depthWrite:false});
+  const edgeDots = new T.PointsMaterial({color:0xff4277,size:9,sizeAttenuation:false,
+    transparent:true,depthTest:false,depthWrite:false});
+  function setEdges(sides=[],xyz,active) {
+    for (const object of [boundaries,endpoints]) if (object) {
+      scene.remove(object);
+      object.geometry.dispose();
+    }
+    boundaries=endpoints=null;
+    if (sides.length) {
+      const points=[], colors=[];
+      const point=(side,k)=>new T.Vector3().fromArray(xyz,side.face.verts[k]*3).applyMatrix4(group.matrixWorld);
+      for (const side of sides) {
+        const color=new T.Color(side===active || side===active?.mate ? 0xff4277 :
+          side.mate ? 0xffb52b : side.edge.kind==='open' ? 0x34e5fc : 0xbf81ff);
+        colors.push(...color.toArray(),...color.toArray());
+        points.push(point(side,side.i),point(side,side.j));
+      }
+      const geometry=new T.BufferGeometry().setFromPoints(points);
+      geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+      boundaries=new T.LineSegments(geometry,edgeInk);
+      boundaries.renderOrder=15;
+      scene.add(boundaries);
+      if (active) {
+        endpoints=new T.Points(new T.BufferGeometry().setFromPoints(
+          [point(active,active.i),point(active,active.j)]),edgeDots);
+        endpoints.renderOrder=16;
+        scene.add(endpoints);
+      }
+    }
+    render();
+  }
+  function pickEdge(event) {
+    if (!boundaries) return -1;
+    const rect=canvas.getBoundingClientRect(), pos=boundaries.geometry.attributes.position;
+    const screen=i=>{
+      const p=new T.Vector3().fromBufferAttribute(pos,i).project(camera);
+      return Math.abs(p.z)>1 ? null : [(p.x+1)*rect.width/2,(1-p.y)*rect.height/2];
+    };
+    let best=7, hit=-1;
+    for (let i=0;i<pos.count;i+=2) {
+      const a=screen(i), b=screen(i+1);
+      if (!a || !b) continue;
+      const d=segmentDistance(event.clientX-rect.left,event.clientY-rect.top,a,b);
+      if (d<best) {best=d;hit=i/2;}
+    }
+    return hit;
+  }
+  function focusEdge() {
+    if (!endpoints) return;
+    const sphere=new T.Box3().setFromObject(endpoints).getBoundingSphere(new T.Sphere());
+    aim(camera,controls,sphere.center,Math.max(0.005,sphere.radius*10/Math.min(1,camera.aspect)));
+    render();
+  }
   function focus() {
     if (!pins) return;
     const sphere = new T.Box3().setFromObject(pins).getBoundingSphere(new T.Sphere());
@@ -412,6 +473,7 @@ export function viewer(canvas) {
     controls.update(); render();
   };
   function dispose() {
+    setEdges(); edgeInk.dispose(); edgeDots.dispose();
     observer.disconnect();
     canvas.onkeydown = null;
     controls.removeEventListener('change', render);
@@ -425,5 +487,5 @@ export function viewer(canvas) {
     for (const material of [surface, lines, dot, ghost, isolatedSolid, hidden, ...crossing]) material.dispose();
     base.dispose();
   }
-  return {load, showMarks, shade, clearColors, home, mark, setSamples, pickFace, focus, orient, toggle, zoom, dispose};
+  return {positions,setEdges,pickEdge,focusEdge,load, showMarks, shade, clearColors, home, mark, setSamples, pickFace, focus, orient, toggle, zoom, dispose};
 }

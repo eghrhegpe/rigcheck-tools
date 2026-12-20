@@ -585,3 +585,64 @@ export function markCrossings(analyzer, samples) {
   return marked;
 }
 
+
+// Position keys recover split GLB vertices. OBJ retains independent position indices.
+export function uvBoundaries(scales, xyz, obj=false) {
+  const edges = new Map(), byChart = new Map(), keys = [];
+  const vertex = id => obj ? id : (keys[id] ??= [0,1,2].map(k=>q5(xyz[id*3+k])).join(','));
+  for (const face of scales.faceById) {
+    if (!face) continue;
+    for (let i=0;i<3;i++) {
+      const j=(i+1)%3, a=vertex(face.verts[i]), b=vertex(face.verts[j]);
+      if (a===b) continue;
+      const key = a<b ? a+'|'+b : b+'|'+a;
+      const side = {face,i:a<b?i:j,j:a<b?j:i,forward:a<b};
+      const prior = edges.get(key);
+      if (prior) prior.push(side);
+      else edges.set(key,[side]);
+    }
+  }
+  for (const sides of edges.values()) {
+    const [a,b] = sides;
+    const paired = sides.length===2 && a.forward!==b.forward && a.face!==b.face;
+    const coord = (s,k)=>q5(s.face.uv[2*(k<2?s.i:s.j)+k%2]);
+    if (paired && [0,1,2,3].every(k=>coord(a,k)===coord(b,k))) continue;
+    const u=a.face.verts[a.i]*3, v=a.face.verts[a.j]*3;
+    const length=Math.hypot(xyz[u]-xyz[v],xyz[u+1]-xyz[v+1],xyz[u+2]-xyz[v+2]);
+    if (!length) continue;
+    const edge = {length,kind:paired?'seam':b?'ambiguous':'open'};
+    for (const side of sides) {
+      side.edge=edge;
+      side.chart=scales.islandOf.get(side.face);
+      if (paired) side.mate=side===a?b:a;
+      if (!byChart.has(side.chart)) byChart.set(side.chart,[]);
+      byChart.get(side.chart).push(side);
+    }
+  }
+  return byChart;
+}
+
+export function boundarySelection(index, charts) {
+  const sides=[], seen=new Set(), neighbors=new Map();
+  let length=0, open=0, ambiguous=0;
+  for (const chart of charts) for (const side of index.get(chart) ?? []) {
+    sides.push(side);
+    const {edge,mate}=side;
+    if (mate && mate.chart!==chart) {
+      if (!neighbors.has(mate.chart)) neighbors.set(mate.chart,[]);
+      neighbors.get(mate.chart).push(side);
+    }
+    if (seen.has(edge)) continue;
+    seen.add(edge);
+    if (mate) length+=edge.length;
+    else if (edge.kind==='open') open+=edge.length;
+    else ambiguous++;
+  }
+  return {sides,length,open,ambiguous,neighbors};
+}
+
+export function segmentDistance(x,y,[a,b],[c,d]) {
+  const dx=c-a, dy=d-b;
+  const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
+  return Math.hypot(x-a-t*dx,y-b-t*dy);
+}
