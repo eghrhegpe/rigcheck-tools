@@ -37,6 +37,13 @@ BASELINE_ENV = {
     "test_nested_rigcheck_guard.py",
     # 需要真 blender 可执行文件（bpy 模块不够）：回归分片环境不装 Blender → 自报 ENV。
     "test_uv_regen_read_obj.py", "test_uv_semantic_seam.py",
+    # 2026-12-20 排查：同样要真 Blender 可执行文件（分片回归环境没有；native-blender lane 另跑）。
+    "test_skirt_depth_frames_override.py", "test_chain_p0_blender.py",
+    "test_export_assert_blender.py",
+    # 需要本地 .work/trials 中间产物（不入库，清空 .work 后无料可跑）。
+    "test_shell_bbox_match.py", "test_b1probe_repack.py",
+    # 渲染复现性默认不跑（需 EYEDIAG_BLEND 指向真实 blend + 起两次 Blender 约 2 分钟）。
+    "test_eyediag_render.py",
 }
 BASELINE_BPY = {
     "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",

@@ -1157,7 +1157,7 @@ class TestDistributionPortability(unittest.TestCase):
 
         ledger_path = HERE / "reports" / "critique" / "ledger.json"
         if not ledger_path.is_file():
-            self.skipTest("reports 账仓未 clone 或缺少 critique/ledger.json，判不了证据归属")
+            self.skipTest("reports 账仓未 checkout（或缺少 critique/ledger.json），判不了证据归属")
         ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         counts = {"账": 0, "账仓": 0, "复得": 0, "料": 0, "判不了": 0}
         bare = []
@@ -2402,7 +2402,12 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
         self.assertIn("from infrastructure.registry.status_scan import _stage_of as _name_stage", src)
         self.assertNotIn("def _name_stage(", src)
         from infrastructure.registry import status_scan
-        import test_stage_strategies as T
+        # 按文件路径加载测试夹具模块（tests/ 不在顶层包路径里；裸名 import 也过不了 cleanroom）
+        import importlib.util as _ilu
+        _spec = _ilu.spec_from_file_location("_test_stage_strategies_under_test",
+                                             _test_file("test_stage_strategies.py"))
+        T = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(T)
         self.assertIs(T._name_stage, status_scan._stage_of,
                       "S1 口径必须与生产同一函数对象（副本又会悄悄漂）")
 
@@ -3156,7 +3161,8 @@ class TestBrowserDiscovery(unittest.TestCase):
 
     def _mod(self):
         try:
-            from tools.viewer import cdp_harness
+            # 唯一实现在 core；tools/viewer/cdp_harness 是再导出壳，monkeypatch 穿不过去
+            from core import cdp_harness
         except SystemExit:
             self.skipTest("本机无 websockets：cdp_harness 在 import 阶段就退出")
         except ImportError:
@@ -5023,7 +5029,8 @@ class TestTargetPickPortability(unittest.TestCase):
     def test_tool_repo_library_beats_cwd(self):
         """工具仓住在库里时，cwd 在别的库也不换库（否则同一个检查件两天跑两个资产）。"""
         import os
-        from tools.part import target_pick as tp
+        # 工具实现已下沉 core；tools.part.target_pick 只是再导出壳（改壳上属性传不到实现）
+        from core import target_pick as tp
         tool_lib = self._lib([self._a("工具仓所在库", ["私服", "制服"], [("私服", 3)])])
         other = self._lib([self._a("别的库的资产", ["私服", "制服"], [("私服", 9)])])
         saved = os.getcwd()
@@ -5696,7 +5703,7 @@ class TestViewerServePreflight(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             sock.listen(1)
             port = sock.getsockname()[1]
-            p = subprocess.run([sys.executable, str(HERE / "viewer" / "viewer_serve.py"), "--port", str(port)],
+            p = subprocess.run([sys.executable, str(HERE / "tools" / "viewer" / "viewer_serve.py"), "--port", str(port)],
                                cwd=str(HERE), capture_output=True, text=True, timeout=120)
         finally:
             sock.close()

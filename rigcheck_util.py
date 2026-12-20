@@ -466,7 +466,7 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
 RULE_SOURCES = {
     # 路径一律写相对工具仓根的真实位置：上游按族下沉后，旧 basename 会静默读不到 rev。
     "bind_gate": ("bind/bind_gate.py", "GATE_REV"),
-    "split_gate": ("split/split_gate.py", "SPLIT_GATE_REV"),
+    "split_gate": ("core/split_gate.py", "SPLIT_GATE_REV"),
     "glb_gate": ("tools/glb/glb_gate.py", "GLB_GATE_REV"),
     "rig_families": ("core/rig_families.py", "RIG_FAMILIES_REV"),
     "probe_deform": ("bind/bind_probe_deform.py", "PROBE_DEFORM_REV"),
@@ -544,6 +544,47 @@ def _rule_source_path(rel: str):
     return p
 
 
+def follow_compat_alias(path):
+    """兼容转发壳 → 唯一实现文件；不是壳 / 没有同名实现可跟 ⇒ 原样返回。
+
+    族目录优先让 `registry.script_file("split_gate")` 命中 `split/split_gate.py`
+    这类垫片（AST 里没有常量、没有 def），阈值读取会得到空 dict。这里只做一件事：
+    壳顶部的 `import_module("core.x")` / `from core.x import ...` 指向同名实现时跟过去。
+    """
+    import ast
+
+    p = Path(path)
+    try:
+        src = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return p
+    head = src[:600]
+    if "兼容转发" not in head and "兼容别名" not in head:
+        return p
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return p
+    if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for n in tree.body):
+        return p
+    root = tools_dir()
+    for node in ast.walk(tree):
+        mod = None
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "import_module" and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)):
+            mod = node.args[0].value
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mod = node.module
+        if not mod:
+            continue
+        cand = root.joinpath(*mod.split(".")).with_suffix(".py")
+        if cand.name == p.name and cand.exists() and cand.resolve() != p.resolve():
+            return cand
+    return p
+
+
 def rule_rev(key):
     """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。
 
@@ -554,7 +595,7 @@ def rule_rev(key):
     src = RULE_SOURCES.get(key)
     if not src:
         return None
-    p = _rule_source_path(src[0])
+    p = follow_compat_alias(_rule_source_path(src[0]))
     try:
         st = p.stat()
     except OSError:

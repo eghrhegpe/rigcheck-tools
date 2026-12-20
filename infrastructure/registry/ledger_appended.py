@@ -1645,6 +1645,12 @@ def apply(T):
         "purpose": "只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。"}
     T["wsmooth_worst"] = {"file": "tools/weight/weight_smooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"}
+
+    # —— 2026-12-20：字面量区 1352 行超 1350 上限，把两条探针登记搬回追加区 ——
+    T["v8_hit_target_probe"] = {"file": "diagnostics/probes/v8_hit_target_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "v8 命中目标探针：把 525 个命中的「目标面」按连通岛归类，判是裙片互穿还是插进身体。"}
+    T["verdict_plan"] = {"file": "tools/rig/verdict_plan.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "B4 第三批：谁该接 `RESULT` 末行，**跑出来**再决定，不靠猜。"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
@@ -1684,6 +1690,7 @@ PUBLIC_LAYER = {
     "infrastructure/registry/limits": ("门限读取器：闸门代码写「越线了吗」，不写数字", 13),
     "infrastructure/registry/spec": ("判据口径的唯一出口（纯 stdlib，不开 Blender）", 13),
     "infrastructure/registry/status_scan": ("全树状态扫描（run.py status 的实现体）", 5),
+    "core/status_scan": ("全树状态扫描（run.py status 的实现体；core 归属，旧路径 shim 转发）", 5),
     "tools/viewer/render_common": ("渲染口径单源（灰模 / EEVEE / 正交相机 / 像素读取）", 10),
     "tools/glb/glbchunk": ("GLB 容器的唯一解析实现（纯 stdlib）", 8),
     "rigcheck_tools":  ("run.py 编排工具的集中台账（纯数据）", 5),

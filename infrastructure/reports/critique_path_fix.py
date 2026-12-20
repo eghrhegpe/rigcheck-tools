@@ -33,6 +33,8 @@ from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
+from datetime import date as _date
+from functools import lru_cache
 import re
 import sys
 from pathlib import Path
@@ -46,8 +48,26 @@ from paths import tool_logical  # noqa: E402
 
 RULES = {
     "family": "脚本进族目录：_rigcheck/<名> → _rigcheck/<族>/<名>",
+    "sunk": "实现下沉 core / tools：_rigcheck/[<族>/]<名> → 当前唯一跟踪的实现路径",
     "archive": "文档归档：docs/<编号>-* → docs/_archive/[gen-N/]<同名>",
 }
+
+_SUNK_SKIP_PARTS = ("tests", "reports", "archive", "_archive", ".git", ".work")
+
+
+@lru_cache(maxsize=8)
+def _sunk_index(root_rc_str: str) -> dict[str, list[str]]:
+    """工具仓「同名 → 跟踪路径」索引（剪掉 tests/reports/.git 等，只建一次）。"""
+    idx: dict[str, list[str]] = {}
+    for dirpath, dirnames, filenames in _os.walk(root_rc_str):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SUNK_SKIP_PARTS)
+        rel_dir = _os.path.relpath(dirpath, root_rc_str)
+        for fn in filenames:
+            if not fn.endswith(".py"):
+                continue
+            rel = fn if rel_dir == "." else _os.path.join(rel_dir, fn)
+            idx.setdefault(fn, []).append(tool_logical(rel.replace(_os.sep, "/")))
+    return {k: sorted(set(v)) for k, v in idx.items()}
 
 
 def _resolve_family(root: Path, path: str) -> tuple[str | None, str]:
@@ -59,12 +79,39 @@ def _resolve_family(root: Path, path: str) -> tuple[str | None, str]:
     root_rc = tool_repo_root(root)
     if not root_rc.is_dir():
         return None, "工具仓不在盘"
-    cands = sorted(tool_logical(q.relative_to(root_rc).as_posix())
-                   for q in root_rc.glob("*/" + base) if q.is_file())
+    # 不用 glob("*/名")：reports/.git 等大目录会把每次单层扫描拖到秒级；直接 scandir 一层
+    cands = []
+    for entry in _os.scandir(root_rc):
+        if entry.is_dir() and (Path(entry.path) / base).is_file():
+            cands.append(tool_logical(entry.name + "/" + base))
+    cands = sorted(cands)
     if len(cands) == 1:
         return cands[0], "unique"
     if not cands:
         return None, "族目录里也没有同名文件"
+    return None, "歧义：%d 个候选 %s" % (len(cands), cands[:3])
+
+
+def _resolve_sunk(root: Path, path: str) -> tuple[str | None, str]:
+    """R3：旧 `_rigcheck/[族/]x.py` 已下沉（core/ 或 tools/<类>/ 等）时找当前实现。
+
+    确定性优先：`core/<同名>.py` 存在且不是兼容垫片（无 def/class、docstring 标转发）→ 直接选它；
+    否则在工具仓里按同名找唯一一份实现（跳过 tests/ reports/ archive/）。多份候选一律报歧义。
+    """
+    if not path.startswith(LOGICAL_TOOL_PREFIX_SLASH):
+        return None, "不在 R3 形态（须为 _rigcheck/...）"
+    base = Path(path).name
+    root_rc = tool_repo_root(root)
+    if not root_rc.is_dir():
+        return None, "工具仓不在盘"
+    core_hit = root_rc / "core" / base
+    if core_hit.is_file():
+        return tool_logical(core_hit.relative_to(root_rc).as_posix()), "unique(core)"
+    cands = _sunk_index(str(root_rc)).get(base, [])
+    if len(cands) == 1:
+        return cands[0], "unique"
+    if not cands:
+        return None, "工具仓里也没有同名实现"
     return None, "歧义：%d 个候选 %s" % (len(cands), cands[:3])
 
 
@@ -97,21 +144,30 @@ def propose(root: Path, ledger: dict) -> tuple[list[dict], list[dict]]:
                 ep = CL.evidence_path(ev)
                 if (root / ep).exists():
                     continue
+                rule = "family"
                 if ep in seen:                      # 同一路径只解析一次
-                    new, why = seen[ep]
+                    new, why, rule = seen[ep]
                 elif ep.startswith(LOGICAL_TOOL_PREFIX_SLASH):
                     new, why = _resolve_family(root, ep)
+                    if not new and why.startswith("不在 R1 形态"):
+                        new, why = _resolve_sunk(root, ep)
+                        rule = "sunk"
+                    elif not new:
+                        # R1 形态但族目录唯一命中不了（歧义/没有）：再看一眼是否已下沉 core / tools
+                        sunk, why3 = _resolve_sunk(root, ep)
+                        if sunk:
+                            new, why, rule = sunk, why3, "sunk"
                 elif ep.startswith("docs/"):
                     new, why = _resolve_archive(root, ep)
+                    rule = "archive"
                 else:
                     new, why = None, "不属两类（跨仓 / 已删 / 其他）"
-                seen[ep] = (new, why)
+                seen[ep] = (new, why, rule)
                 if not new:
                     unresolved.append({"finding": fid, "path": ep, "why": why})
                     continue
                 tail = str(ev)[len(ep):]             # 保留 `:12-34`
-                changes.append({"finding": fid, "from": ev, "to": new + tail,
-                                "rule": "family" if ep.startswith(LOGICAL_TOOL_PREFIX_SLASH) else "archive"})
+                changes.append({"finding": fid, "from": ev, "to": new + tail, "rule": rule})
     return changes, unresolved
 
 
@@ -316,7 +372,7 @@ def main(argv=None) -> int:
             rp = lp.parent / rp          # 相对路径落在台账旁（账仓 critique/），不落在主仓根
         rp.parent.mkdir(parents=True, exist_ok=True)
         write_json(rp, {
-            "date": "2026-12-15",
+            "date": _date.today().isoformat(),
             "ledger": lp.name,
             "rules": RULES,
             "n_changes": len(changes) + len(l_changes),

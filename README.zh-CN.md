@@ -288,7 +288,7 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 
 ## 文档在哪
 
-本仓 `*.md` 只保留这一份 README；判断「为什么这么判、当时踩了什么坑」都在主仓 `docs/`，GitHub 上直接点：
+本仓的阅读入口是这份 README 与各目录组的 `STANDARD.md`（见下表「分组标准」行）；判断「为什么这么判、当时踩了什么坑」都在主仓 `docs/`，GitHub 上直接点：
 
 | 你想要的 | 链接 |
 |---|---|
@@ -299,6 +299,7 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 | 拓扑安全守卫（删面许可判据） | [`845`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/845-action_safety_gate_2026-12-13.md) |
 | 全库文档总索引 | [`docs/README.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/README.md) |
 | 入口宪法（预算 / 目录约定 / 十条红线） | [`AGENTS.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/AGENTS.md) |
+| 分组标准（各组入口、边界与验证命令） | [根级 `ROOT_STANDARD`](ROOT_STANDARD.md) · [`anim`](anim/STANDARD.md) · [`bench_round2_b`](bench_round2_b/STANDARD.md) · [`bind`](bind/STANDARD.md) · [`bone`](bone/STANDARD.md) · [`core`](core/STANDARD.md) · [`diagnostics/probes`](diagnostics/probes/STANDARD.md) · [`hair`](hair/STANDARD.md) · [`hand`](hand/STANDARD.md) · [`head`](head/STANDARD.md) · [`infrastructure/ci`](infrastructure/ci/STANDARD.md) · [`infrastructure/docs`](infrastructure/docs/STANDARD.md) · [`infrastructure/lint`](infrastructure/lint/STANDARD.md) · [`infrastructure/registry`](infrastructure/registry/STANDARD.md) · [`infrastructure/reports`](infrastructure/reports/STANDARD.md) · [`mesh`](mesh/STANDARD.md) · [`parts`](parts/STANDARD.md) · [`pose`](pose/STANDARD.md) · [`seam`](seam/STANDARD.md) · [`shell`](shell/STANDARD.md) · [`shot`](shot/STANDARD.md) · [`skirt`](skirt/STANDARD.md) · [`split`](split/STANDARD.md) · [`tex`](tex/STANDARD.md) · [`tools/asset`](tools/asset/STANDARD.md) · [`tools/body`](tools/body/STANDARD.md) · [`tools/gate`](tools/gate/STANDARD.md) · [`tools/geometry`](tools/geometry/STANDARD.md) · [`tools/glb`](tools/glb/STANDARD.md) · [`tools/part`](tools/part/STANDARD.md) · [`tools/rig`](tools/rig/STANDARD.md) · [`tools/uv`](tools/uv/STANDARD.md) · [`tools/viewer`](tools/viewer/STANDARD.md) · [`tools/weight`](tools/weight/STANDARD.md) · [`workflows/binding`](workflows/binding/STANDARD.md) · [`infrastructure/inventory` 架构测绘](infrastructure/inventory/ARCHITECTURE_CENSUS_STANDARD.md) · [`infrastructure/inventory` 路径架构](infrastructure/inventory/PATH_ARCHITECTURE_STANDARD.md) |
 
 读数与台账不住在本仓：`reports/` 是账仓 [`rigcheck-data`](https://github.com/eghrhegpe/rigcheck-data) 的挂载点，clone 到位才有数。
 

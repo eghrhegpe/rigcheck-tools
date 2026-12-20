@@ -24,7 +24,7 @@ from paths_hash import main_repo_root  # noqa: E402
 ROOT = main_repo_root(HERE.parent)
 
 
-@unittest.skipUnless((ROOT / "docs").is_dir(), "需主仓 docs/（独立 worktree 无主仓）")
+@unittest.skipUnless((ROOT / "docs").is_dir(), "需主仓 docs/（独立 worktree checkout 无主仓 docs）")
 class LazyTruthTest(unittest.TestCase):
     def setUp(self):
         self._real = docgen._truth

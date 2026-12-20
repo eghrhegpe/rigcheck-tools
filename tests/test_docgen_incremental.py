@@ -68,7 +68,7 @@ class PointerScanEquivalence(unittest.TestCase):
         self.assertEqual(len(D._PAT), first)
 
 
-@unittest.skipUnless((ROOT / "docs").is_dir(), "需主仓 docs/（独立 worktree 无主仓）")
+@unittest.skipUnless((ROOT / "docs").is_dir(), "需主仓 docs/（独立 worktree checkout 无主仓 docs）")
 class OnlyRestrictsTargets(unittest.TestCase):
     def test_only_uses_declared_globs(self):
         full = docgen._targets(ROOT)

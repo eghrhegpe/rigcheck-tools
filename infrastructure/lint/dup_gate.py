@@ -10,6 +10,10 @@
   pair  —— 同一 basename 出现在 >1 个路径（排除 `__init__.py`）
   same  —— 这些副本内容完全相同（只是搬运残留，可删）
   diff  —— 内容不同（真分叉：必须人工决定留哪份）
+  thin  —— 薄兼容转发件（2026-12-20 补）：无 def/class、≤80 行、只做符号转发或
+            `sys.modules[__name__]` 模块别名，且带「兼容/转发/别名」自述。它只是旧
+            路径的入口，不是第二份实现——同一 basename 只留 1 份实现时不算 pair；
+            真正的两份实现（哪怕很短）仍照常计入。
 `--check` 只在 pair 数或 diff 数**变大**时判红（棘轮），shrink 只提示。
 
 用法：
@@ -23,6 +27,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
+import ast
 import json
 import re
 import subprocess
@@ -58,6 +63,60 @@ def _blobs(root: Path) -> dict:
     return blobs
 
 
+def _blob_texts(root: Path, paths: list) -> dict:
+    """一次 `git cat-file --batch` 取回候选对的源码（逐件 `git show` 在百件级会慢到秒级）。"""
+    if not paths:
+        return {}
+    payload = "".join("HEAD:%s\n" % p for p in paths).encode("utf-8")
+    try:
+        out = run_capture(git_argv(str(root), "cat-file", "--batch"), text=False,
+                          check=True, input=payload).stdout
+    except (OSError, subprocess.SubprocessError, TypeError):
+        return {}
+    texts, i = {}, 0
+    for p in paths:
+        j = out.find(b"\n", i)
+        if j < 0:
+            break
+        hdr = out[i:j].split()
+        if len(hdr) < 3 or hdr[1] == b"missing":
+            i = j + 1
+            continue
+        size = int(hdr[2])
+        texts[p] = out[j + 1:j + 1 + size].decode("utf-8", "replace")
+        i = j + 1 + size + 1
+    return texts
+
+
+def _is_thin_reexport(src: str) -> bool:
+    """兼容转发垫片：无任何 def/class、≤80 行、只做符号转发/模块别名，且自述为兼容件。
+
+    判定要挡住「两份真实现」：只要定义了函数/类就不算垫片；常量各写一份（无转发 import）
+    也不算。只剩 sys.path 引导 + from … import … 或 importlib.import_module + sys.modules 替换。
+    """
+    if not src or len(src.splitlines()) > 80:
+        return False
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return False
+    doc = ""
+    body = tree.body
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        doc = body[0].value.value
+    forwards = any(
+        isinstance(n, ast.ImportFrom) and n.module
+        and any(a.name not in ("annotations",) for a in n.names)
+        for n in body)
+    alias = "import_module(" in src or "sys.modules[__name__]" in src
+    self_described = any(w in doc for w in ("兼容", "转发", "别名", "re-export"))
+    return (forwards or alias) and (self_described or alias)
+
+
 def survey(root: Path = HERE) -> dict:
     """→ {"pairs": {basename: [paths…]}, "same": n, "diff": {basename: [paths…]}, "count": n}"""
     blobs = _blobs(root)
@@ -67,7 +126,15 @@ def survey(root: Path = HERE) -> dict:
         if base == "__init__.py":
             continue
         by[base].append(name)
-    pairs = {k: sorted(v) for k, v in by.items() if len(v) > 1}
+    groups = {k: sorted(v) for k, v in by.items() if len(v) > 1}
+    texts = _blob_texts(root, [p for v in groups.values() for p in v])
+    pairs = {}
+    for k, v in groups.items():
+        # 薄兼容转发件不是第二份实现：只留 1 份实现（+ 任意个转发件）时整组收口，不计 pair。
+        impl = [p for p in v if not _is_thin_reexport(texts.get(p, ""))]
+        if len(impl) <= 1:
+            continue
+        pairs[k] = impl
     diff = {k: v for k, v in pairs.items() if len({blobs[p] for p in v}) > 1}
     return {"pairs": pairs, "same": len(pairs) - len(diff), "diff": diff, "count": len(pairs)}
 

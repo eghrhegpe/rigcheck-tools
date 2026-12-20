@@ -6,51 +6,36 @@
   "anim/anim_min.py": [
    291
   ],
-  "tools/asset/asset_precheck.py": [
-   86
-  ],
   "bind/bind_flow.py": [
-   166
+   165
   ],
   "bind/bind_gate.py": [
-   178,
-   1231
-  ],
-  "tools/body/body_metrics.py": [
-   224
+   179,
+   1232
   ],
   "chain/chain_gate.py": [
    386
   ],
-  "eye/eye_island_probe.py": [
-   203
+  "core/body_metrics.py": [
+   223
   ],
-  "eye/eye_ruler.py": [
-   169
+  "core/edge_diff.py": [
+   193
   ],
-  "tools/glb/glb_morph_peek.py": [
-   162
+  "core/glb_uv_peek.py": [
+   214
   ],
-  "tools/glb/glb_uv_peek.py": [
-   216
+  "core/hand_finger_count.py": [
+   119
   ],
-  "hand/hand_finger_count.py": [
-   122
+  "core/mesh_guard.py": [
+   76
   ],
-  "mesh/mesh_guard.py": [
-   78
+  "core/part_peek.py": [
+   205
   ],
-  "tools/part/part_adjudicate.py": [
-   458
-  ],
-  "tools/part/part_peek.py": [
-   208
-  ],
-  "tools/part/part_suite.py": [
-   438
-  ],
-  "pen/pen_calib.py": [
-   115
+  "core/sheet.py": [
+   497
   ],
   "diagnostics/probes/probe_b15_helpers.py": [
    65,
@@ -58,54 +43,69 @@
    95
   ],
   "diagnostics/probes/probe_b28_xside_effect.py": [
-   154
+   155
+  ],
+  "eye/eye_island_probe.py": [
+   203
+  ],
+  "eye/eye_ruler.py": [
+   169
+  ],
+  "pen/pen_calib.py": [
+   115
   ],
   "run.py": [
-   1885
+   1056
   ],
   "shot/shot_ssim.py": [
    149
   ],
+  "tools/asset/asset_precheck.py": [
+   86
+  ],
   "tools/asset/intake_watch.py": [
-   100
+   104
   ],
   "tools/gate/assets_purity_gate.py": [
-   150
+   156
   ],
   "tools/gate/flowcheck.py": [
-   261
+   265
   ],
   "tools/gate/semantic_bind_audit.py": [
    31
   ],
   "tools/gate/vmode_check.py": [
-   126
+   127
   ],
   "tools/geometry/multipart_audit.py": [
    126
   ],
+  "tools/glb/glb_morph_peek.py": [
+   162
+  ],
+  "tools/part/part_adjudicate.py": [
+   458
+  ],
+  "tools/part/part_suite.py": [
+   438
+  ],
   "tools/uv/postbind_suite.py": [
-   71
-  ],
-  "tools/viewer/composite_verdict.py": [
-   100
-  ],
-  "tools/viewer/edge_diff.py": [
-   201
-  ],
-  "tools/viewer/sheet.py": [
-   502
+   75
   ],
   "tools/uv/uv_semantic_check.py": [
-   185,
-   228,
-   229
+   204,
+   263,
+   264
   ],
   "tools/uv/uv_verdict.py": [
    178
   ],
+  "tools/viewer/composite_verdict.py": [
+   100
+  ],
   "tools/weight/weight_geodesic_bind.py": [
-   388
+   387
   ],
   "workflows/binding/attach_mat.py": [
    88

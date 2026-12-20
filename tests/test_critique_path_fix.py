@@ -120,3 +120,29 @@ def test_cross_repo_untouched():
     ch, un = F.propose(tmp_path, _ledger([{"id": "R1-F1",
                                           "evidence": ["../rigcheck-dist/x/蕾娜.glb"]}]))
     assert ch == [] and un[0]["why"].startswith("不属两类")
+
+
+def test_sunk_core_preferred():
+    tmp_path = Path(tempfile.mkdtemp(prefix="cpf_"))
+    _mk(tmp_path, ["_rigcheck/core/uv_peek.py", "_rigcheck/tools/uv/uv_peek.py"])
+    ch, un = F.propose(tmp_path, _ledger([{"id": "R1-F1",
+                                          "evidence": ["_rigcheck/uv/uv_peek.py:12"]}]))
+    assert [c["to"] for c in ch] == ["_rigcheck/core/uv_peek.py:12"]
+    assert ch[0]["rule"] == "sunk" and not un
+
+
+def test_sunk_unique_tools_dir():
+    tmp_path = Path(tempfile.mkdtemp(prefix="cpf_"))
+    _mk(tmp_path, ["_rigcheck/tools/uv/uv_hot_check.py"])
+    ch, un = F.propose(tmp_path, _ledger([{"id": "R1-F1",
+                                          "evidence": ["_rigcheck/uv/uv_hot_check.py:85"]}]))
+    assert [c["to"] for c in ch] == ["_rigcheck/tools/uv/uv_hot_check.py:85"]
+    assert ch[0]["rule"] == "sunk" and not un
+
+
+def test_sunk_ambiguous_refused():
+    tmp_path = Path(tempfile.mkdtemp(prefix="cpf_"))
+    _mk(tmp_path, ["_rigcheck/tools/a/x.py", "_rigcheck/tools/b/x.py"])
+    ch, un = F.propose(tmp_path, _ledger([{"id": "R1-F1",
+                                          "evidence": ["_rigcheck/uv/x.py"]}]))
+    assert ch == [] and len(un) == 1 and un[0]["why"].startswith("歧义")

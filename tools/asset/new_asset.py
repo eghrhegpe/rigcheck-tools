@@ -33,9 +33,10 @@ docgen/doctor 不解析它），定位同 known_limits：声明性意图，与�
 已存在则整链拒绝（幂等交给跑过的目录，不在这里覆盖）。
 """
 import os as _os, sys as _sys
+# 仓库根必须在 import paths_hash 之前进 sys.path（本件住在 tools/asset/ 两层下）
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 
 import riglib
 from infrastructure.registry import slots as SLOTS

@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
 
-from rigcheck_util import ensure_utf8_stdio, REPO_ROOT  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, REPO_ROOT, follow_compat_alias  # noqa: E402
 ROOT = REPO_ROOT
 
 # 判据 → 权威文档。一个判据只有一份权威；其余文档只能引用，不许复述阈值。
@@ -91,7 +91,8 @@ def tool_path(tool: str) -> Path:
         import registry
         hit = registry.script_file(HERE, tool)
         if hit is not None and Path(hit).exists():
-            return Path(hit)
+            # 族目录优先会命中兼容垫片（无 module 级常量）；AST 读阈值前跟到唯一实现
+            return follow_compat_alias(Path(hit))
     except ImportError:                                  # 单文件拷出去跑时没有 registry
         return p
     return p

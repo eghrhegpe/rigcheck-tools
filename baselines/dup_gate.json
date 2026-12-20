@@ -1,6 +1,9 @@
 {
- "count": 0,
+ "count": 2,
  "same": 0,
- "diff": 0,
- "diff_names": []
+ "diff": 2,
+ "diff_names": [
+  "cdp_harness.py",
+  "weight_util.py"
+ ]
 }

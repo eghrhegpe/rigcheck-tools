@@ -44,7 +44,7 @@ class TestPatterns(unittest.TestCase):
         self.assertTrue(any(p in "def-foot.l" for p in foot))
 
 
-@unittest.skipUnless(any(os.path.exists(b) for b in REAL_BLENDS), "真 blend 不在本机（设 RIGCHECK_LIAN_BLEND）")
+@unittest.skipUnless(any(os.path.exists(b) for b in REAL_BLENDS), "本机无真 blend（设 RIGCHECK_LIAN_BLEND 指定路径）")
 class TestRealRigs(unittest.TestCase):
     def test_facing_resolves(self):
         for b in REAL_BLENDS:
