@@ -370,6 +370,33 @@ class TestAutoRoute(unittest.TestCase):
         self.assertEqual(len(V2), 4)
         self.assertGreater(len(VT2), 4)
 
+    def test_auto_route_preserves_vertex_normals(self):
+        """UV 修复只改 UV，不得静默丢掉源 OBJ 的 vn；白模渲染依赖显式顶点法线。"""
+        obj = self.tmp / "vn_deg.obj"
+        obj.write_text("\n".join([
+            "o vn_deg",
+            "v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0",
+            "vt 0 0", "vt 0 0", "vt 0 0", "vt 0 0",
+            "vn 0 0 1", "vn 0 1 0", "vn 0 0 -1", "vn 1 0 0",
+            "f 1/1/1 2/2/2 3/3/3 4/4/4",
+        ]) + "\n", encoding="utf-8")
+        orig_vn = np.array([[0, 0, 1], [0, 1, 0], [0, 0, -1], [1, 0, 0]], float)
+        out = self.tmp / "vn_fixed.obj"
+        dec = texgen_plan.decide_auto_route(obj, out_path=out, res=512)
+        self.assertEqual(dec["status"], "accepted", dec)
+        lines = out.read_text(encoding="utf-8").splitlines()
+        vns = [l.split()[1:4] for l in lines if l.startswith("vn ")]
+        self.assertEqual(len(vns), 4, "必须保留 4 条 vn")
+        vns = np.asarray(vns, float)
+        face = next(l for l in lines if l.startswith("f ")).split()[1:]
+        self.assertEqual(len(face), 4)
+        for tok in face:
+            parts = tok.split("/")
+            self.assertEqual(len(parts), 3, tok)
+            vi, ni = int(parts[0]), int(parts[2])
+            self.assertTrue(np.allclose(vns[ni - 1], orig_vn[vi - 1], atol=1e-6),
+                            (tok, vns[ni - 1], orig_vn[vi - 1]))
+
     def test_rejects_unresolved_and_rolls_back(self):
         obj = self._unresolved_overlap()
         out = self.tmp / "ov_out.obj"

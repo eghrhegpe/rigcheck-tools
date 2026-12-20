@@ -116,6 +116,32 @@ def load_obj_vt(path):
     return verts, vts, faces
 
 
+def load_obj_vn(path):
+    """读 OBJ 的 vn 法与逐面角法线索引（0-based；缺法线为 None）。
+
+    与 load_obj_vt 的 faces 一一对应（同为每条 f 行一项），供只改 UV 的写出链路
+    保留源顶点法线；负索引按当前 vn 计数归一，与 load_obj_vt 的 v/vt 规则一致。
+    """
+    vns, faces = [], []
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("vn "):
+                p = line.split()
+                vns.append((float(p[1]), float(p[2]), float(p[3])))
+            elif line.startswith("f "):
+                nv_now = len(vns)
+                row = []
+                for tok in line.split()[1:]:
+                    parts = tok.split("/")
+                    if len(parts) > 2 and parts[2]:
+                        n = int(parts[2])
+                        row.append(n - 1 if n > 0 else nv_now + n)
+                    else:
+                        row.append(None)
+                faces.append(row)
+    return vns, faces
+
+
 def load_obj_uv_tri(path):
     """读 OBJ 的 v / vt / f 并扇形三角化，返回 (verts, vts, faces)。
 

@@ -1286,17 +1286,39 @@ def append_zero_area_triangles(V, VT, F, FT, ref_V, triangles):
     return V2, VT2, np.array(F2, dtype=object), np.array(FT2, dtype=object)
 
 
-def write_uv_obj(path, V, VT, F, FT):
-    """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（VT 用 12 位小数避免微小 chart 舍入引入重叠）。"""
+def write_uv_obj(path, V, VT, F, FT, VN=None, FN=None):
+    """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（VT 用 12 位小数避免微小 chart 舍入引入重叠）。
+
+    可选 VN (nvn,3) 与 FN（逐面角 0-based vn 索引；-1/None=该角无 vn）用于只改 UV 时
+    保留源顶点法线；不传时输出与原格式逐字节一致。VN/FN 必须成对提供。
+    """
+    if (VN is None) != (FN is None):
+        raise ValueError("VN 与 FN 必须同时提供或同时省略")
     with open(path, 'w', encoding='utf-8') as fh:
         for p in V:
             fh.write('v %.8f %.8f %.8f\n' % tuple(p[:3]))
         for t in VT:
             fh.write('vt %.12f %.12f\n' % tuple(t[:2]))
+        if VN is not None:
+            for n in VN:
+                fh.write('vn %.8f %.8f %.8f\n' % tuple(n[:3]))
         for fi in range(len(F)):
             vs = [int(v) + 1 for v in F[fi]]
             ts = [int(t) + 1 for t in FT[fi]]
-            fh.write('f ' + ' '.join('%d/%d' % (vs[j], ts[j]) for j in range(len(vs))) + '\n')
+            if FN is None:
+                toks = ['%d/%d' % (vs[j], ts[j]) for j in range(len(vs))]
+            else:
+                ns = FN[fi]
+                if len(ns) != len(vs):
+                    raise ValueError("FN 面角数与 F 不一致: face %d" % fi)
+                toks = []
+                for j in range(len(vs)):
+                    ni = ns[j]
+                    if ni is not None and int(ni) >= 0:
+                        toks.append('%d/%d/%d' % (vs[j], ts[j], int(ni) + 1))
+                    else:
+                        toks.append('%d/%d' % (vs[j], ts[j]))
+            fh.write('f ' + ' '.join(toks) + '\n')
 
 
 def _same_geometry(V, VT, F, FT, V2, VT2, F2, FT2):

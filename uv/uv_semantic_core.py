@@ -25,7 +25,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
 
-from rigcheck_util import load_obj_vt  # noqa: E402
+from rigcheck_util import load_obj_vt, load_obj_vn  # noqa: E402
 
 
 def load_obj(path):
@@ -37,6 +37,34 @@ def load_obj(path):
     FT = np.array([[(int(ti) - 1 if ti is not None else -1) for ti in ft]
                    for _fv, ft in faces], dtype=object) if faces else np.empty((0,), dtype=object)
     return V, VT, F, FT
+
+
+def align_obj_normals(src_path, V_src, F_src, V_out, F_out):
+    """把源 OBJ 的 vn 按顶点映射到输出面角序；只允许几何/面集合不变的 UV 改写。
+
+    源 vn 按顶点或面角拆分存储时，逐面以顶点号建映射（兼容修复中面角旋转/平移）；
+    任何几何变化、面集合不一致或无 vn 时返回 (None, None)，宁可丢法线也不写错法线。
+    """
+    vns, fn_src = load_obj_vn(src_path)
+    if not vns or len(fn_src) != len(F_src) or len(F_out) != len(F_src):
+        return None, None
+    V_src = np.asarray(V_src, float); V_out = np.asarray(V_out, float)
+    if V_src.shape != V_out.shape or not np.allclose(V_src, V_out, atol=1e-9):
+        return None, None
+    fn_out = []
+    any_valid = False
+    for fi in range(len(F_out)):
+        fsv = [int(v) for v in F_src[fi]]; fov = [int(v) for v in F_out[fi]]
+        if len(fsv) != len(fov) or sorted(fsv) != sorted(fov):
+            return None, None
+        mp = {v: n for v, n in zip(fsv, fn_src[fi])}
+        row = [mp.get(v) if mp.get(v) is not None else -1 for v in fov]
+        if any(int(n) >= 0 for n in row):
+            any_valid = True
+        fn_out.append(row)
+    if not any_valid:
+        return None, None
+    return np.asarray(vns, float), fn_out
 
 
 def write_obj_vt(src, dst, vt):
