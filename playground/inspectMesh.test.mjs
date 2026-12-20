@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {joinCategory,adaptiveJoin,joinRisk,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import fs from 'node:fs';
+import {inspectObjText} from './inspectObj.mjs';
+import {joinCategory,adaptiveJoin,joinRisk,joinTrial,joinBenefit,rigidRotationDeg,compareJoinCandidates,runJoinPlan,JOIN_STRATEGIES,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -375,4 +377,156 @@ test('batch only credits fully checked closed seams without residual overlap',()
   assert.equal(joinCategory({best:rigid},rigid),2);
   assert.equal(joinCategory({best,unchecked:1},rigid),3);
   assert.equal(joinCategory(null,rigid),3);
+});
+
+const joinFace = (id,verts,uv)=>({id,verts,uv});
+const joinLink = (a,b,length=1)=>({edges:[{face:a,i:0,j:1,mate:{face:b,i:0,j:1},
+  edge:{ends:a.verts.slice(0,2),length}}],length});
+const identityFit = {transform:(x,y)=>[x,y],rms:0};
+
+test('join trial separates rigid-clean but post-snap overlap and accepts a clean pair',()=>{
+  const a=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const clean=joinFace(1,[0,1,3],[0,0,1,0,0,-1]);
+  const ok=joinTrial([a],[clean],joinLink(a,clean),identityFit,null,{obj:true});
+  assert.equal(ok.accepted,true);
+  assert.deepEqual(ok.reasons,[]);
+  assert.equal(ok.metrics.ratio,0);
+  assert.equal(ok.metrics.selfArea,0);
+  assert.equal(ok.metrics.rotationDeg,0);
+  assert.deepEqual(ok.updates.map(u=>u.face),[a,clean]);
+  // Same seam edge, but the snaps pull both banks into each other: rigid overlap is 0.
+  const edit=joinFace(2,[0,1,3],[0.6,0.6,1.6,0.6,0.6,1.5]);
+  const rigid=joinRisk([a],[edit],joinLink(a,edit),identityFit,null,true);
+  assert.equal(rigid.area,0);
+  const bad=joinTrial([a],[edit],joinLink(a,edit),identityFit,null,{obj:true});
+  assert.equal(bad.accepted,false);
+  assert.ok(bad.reasons.includes('overlap'));
+  assert.ok(bad.metrics.ratio>0.1);
+  assert.deepEqual(a.uv,[0,0,1,0,0,1]);
+  assert.deepEqual(edit.uv,[0.6,0.6,1.6,0.6,0.6,1.5]);
+});
+
+test('join trial rejects conflicts with any other island after the move',()=>{
+  const a=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const b=joinFace(1,[0,1,3],[0,0,1,0,0,-1]);
+  const chain=joinLink(a,b);
+  const hit=joinTrial([a],[b],chain,identityFit,null,{obj:true,others:[{uv:[0,-0.9,1,-0.9,0,-0.1]}]});
+  assert.equal(hit.accepted,false);
+  assert.deepEqual(hit.reasons,['third-party']);
+  assert.ok(hit.metrics.thirdArea>0);
+  assert.equal(hit.updates,null);
+  const far=joinTrial([a],[b],chain,identityFit,null,{obj:true,others:[{uv:[5,5,6,5,5,6]}]});
+  assert.equal(far.accepted,true);
+  assert.equal(far.metrics.thirdArea,0);
+});
+
+test('join trial protects texture direction while recording rotation and local deviation',()=>{
+  const a=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const b=joinFace(1,[0,1,3],[0,0,0,1,1,0]);
+  const chain=joinLink(a,b);
+  const fit=seamAlignment(chain.edges);
+  assert.ok(Math.abs(rigidRotationDeg(fit)+90)<1e-9);
+  const trial=joinTrial([a],[b],chain,fit,null,{obj:true});
+  assert.equal(trial.accepted,false);
+  assert.deepEqual(trial.reasons,['rotation']);
+  assert.ok(Math.abs(trial.metrics.rotationDeg+90)<1e-9);
+  assert.ok(trial.metrics.directionB.mean>80);
+  assert.ok(trial.metrics.directionA.mean<1e-6);
+  const relaxed=joinTrial([a],[b],chain,fit,null,{obj:true,limits:{maxRotateDeg:180}});
+  assert.equal(relaxed.accepted,true);
+  assert.equal(relaxed.metrics.ratio,0);
+  assert.equal(relaxed.metrics.flips,0);
+});
+
+test('join strategies rank longest seam, low risk and actual gain differently',()=>{
+  const clean={flips:0,collapsed:0,degenerate:0,ratio:0};
+  const risky={flips:1,collapsed:0,degenerate:0,ratio:0};
+  const mk=(length,risk,benefit)=>({chain:{length},fit:{rms:0},risk,benefit});
+  const x=mk(5,risky,1), y=mk(1,clean,3), w=mk(2,{...clean,ratio:0.01},5);
+  const pick=strategy=>[x,y,w].sort((p,q)=>compareJoinCandidates(strategy,p,q))[0];
+  assert.equal(pick('longest'),x);
+  assert.equal(pick('lowRisk'),y);
+  assert.equal(pick('gain'),w);
+  assert.throws(()=>compareJoinCandidates('unknown',x,y));
+  assert.ok(joinBenefit({length:1},[{uv:[0,0,1,0,0,1]}],[{uv:[0,0,2,0,0,2]}])>0);
+});
+
+test('join plan applies accepted trials, rejects conflicts and leaves rejected UV untouched',()=>{
+  const A=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const B=joinFace(1,[0,1,3],[0,0,1,0,0,-1]);
+  const C=joinFace(2,[4,5,6],[5,-0.8,6,-0.8,5,-1.5]);
+  const D=joinFace(3,[4,5,7],[5,-0.8,6,-0.8,5,0.1]);
+  const E=joinFace(4,[8,9,10],[5,-0.8,6,-0.8,5,-0.1]);
+  const chA=[A],chB=[B],chC=[C],chD=[D],chE=[E];
+  const plan=runJoinPlan([chA,chB,chC,chD,chE],
+    [{a:chA,b:chB,chain:joinLink(A,B,2)},{a:chC,b:chD,chain:joinLink(C,D,1)}],null,
+    {strategy:'longest',obj:true,idOf:chart=>chart[0].id});
+  assert.equal(plan.summary.islandsBefore,5);
+  assert.equal(plan.summary.islandsAfter,4);
+  assert.equal(plan.summary.accepted,1);
+  assert.equal(plan.summary.rejected,1);
+  assert.equal(plan.summary.seamRemoved,2);
+  assert.equal(plan.decisions[0].status,'accepted');
+  assert.equal(plan.decisions[1].status,'rejected');
+  assert.deepEqual(plan.decisions[1].reasons,['third-party']);
+  const applied=new Set(plan.accepted.flatMap(row=>row.trial.updates.map(u=>u.face)));
+  assert.deepEqual([...applied],[A,B]);
+  assert.ok(!applied.has(C)&&!applied.has(D)&&!applied.has(E));
+  assert.equal(plan.decisions[1].trial.updates,null);
+});
+
+test('fixture weld reference matrix keeps gates honest across all three strategies',()=>{
+  const text=fs.readFileSync(new URL('../fixtures/uv/weld_reference/ref.obj',import.meta.url),'utf8');
+  const model=inspectObjText(text);
+  const xyz=model.parts[0].position, scales=model.uvScales;
+  const charts=[...scales.islandStats.keys()];
+  const idOf=chart=>scales.islandStats.get(chart).id;
+  const index=uvBoundaries(scales,xyz,true);
+  const candidates=[];
+  for (const a of charts) for (const [b,sides] of boundarySelection(index,[a]).neighbors) {
+    if (idOf(b)<=idOf(a)) continue;
+    for (const chain of seamChains(sides,scales.stretch).chains) {
+      const fit=seamAlignment(chain.edges);
+      if (fit) candidates.push({a,b,chain,fit,benefit:joinBenefit(chain,a,b)});
+    }
+  }
+  assert.equal(model.tri,2233);
+  assert.equal(charts.length,22);
+  assert.equal(candidates.length,11);
+  const summaries=JOIN_STRATEGIES.map(strategy=>
+    runJoinPlan(charts,candidates,xyz,{strategy,obj:true,idOf,trial:{limits:{maxRotateDeg:15}}}));
+  for (const plan of summaries) {
+    assert.equal(plan.summary.accepted,4);
+    assert.equal(plan.summary.islandsAfter,18);
+    assert.ok(plan.summary.seamRemoved>0.28&&plan.summary.seamRemoved<0.30);
+    assert.equal(plan.summary.flips,0);
+    assert.equal(plan.summary.selfArea,0);
+    assert.equal(plan.summary.thirdArea,0);
+    assert.ok(plan.decisions.filter(d=>d.status==='rejected').every(d=>d.reasons.includes('rotation')));
+  }
+  const relaxed=runJoinPlan(charts,candidates,xyz,{strategy:'lowRisk',obj:true,idOf,
+    trial:{limits:{maxRotateDeg:180}}});
+  assert.equal(relaxed.summary.accepted,10);
+  assert.equal(relaxed.summary.islandsAfter,12);
+  assert.ok(relaxed.summary.seamRemoved>0.48);
+  const rejected=relaxed.decisions.find(d=>d.status==='rejected');
+  assert.deepEqual(rejected.reasons,['face-distortion']);
+  assert.ok(rejected.trial.metrics.maxFaceRatio>3);
+  assert.ok(rejected.trial.metrics.distortion<0.01);
+});
+
+test('join trial can take the local relaxation preview instead of raw midpoint snap',()=>{
+  const a=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const b=joinFace(1,[0,1,3],[0,3,1,3,0,1]);
+  const chain=joinLink(a,b);
+  const snap=joinTrial([a],[b],chain,identityFit,null,{obj:true});
+  assert.equal(snap.accepted,false);
+  assert.ok(snap.reasons.includes('flip'));
+  assert.equal(snap.updates,null);
+  const relax=joinTrial([a],[b],chain,identityFit,null,{obj:true,mode:'relax'});
+  assert.equal(relax.accepted,true);
+  assert.deepEqual(relax.reasons,[]);
+  assert.equal(relax.metrics.flips,0);
+  assert.equal(relax.metrics.ratio,0);
+  assert.ok(relax.updates.length===2);
 });

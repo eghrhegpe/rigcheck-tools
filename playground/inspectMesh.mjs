@@ -830,9 +830,237 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,m
 }
 
 export function compareJoins(a,b) {
-  const risk=r=>r.flips+r.collapsed+r.degenerate;
-  return risk(a.risk)-risk(b.risk) || a.risk.ratio-b.risk.ratio ||
-    b.chain.length-a.chain.length || a.fit.rms-b.fit.rms;
+  const risk=r=>r?(r.flips+r.collapsed+r.degenerate):0;
+  const ratio=r=>r?.ratio??0;
+  return risk(a.risk)-risk(b.risk) || ratio(a.risk)-ratio(b.risk) ||
+    b.chain.length-a.chain.length || (a.fit?.rms??0)-(b.fit?.rms??0);
+}
+
+// Closed-loop join experiment. Test a candidate against post-snap self overlap,
+// every other island (third-party conflicts), distortion and texture direction,
+// then accept it with explicit UV updates or drop it unchanged (rollback = no update).
+export const JOIN_DEFAULTS = {
+  maxRatio: 0.002,        // cross-bank / third-party overlap area ÷ smaller island UV area
+  maxDistortion: 0.05,    // sum of absolute face area changes ÷ total area
+  maxFaceRatio: 2,        // worst single face area ratio (or its inverse)
+  maxRotateDeg: 15,       // rigid rotation of the moved bank (texture direction shift)
+  maxLocalDeg: 15,        // snap-induced face direction change on the fixed bank
+};
+
+const triSigned = uv => ((uv[2]-uv[0])*(uv[5]-uv[1])-(uv[3]-uv[1])*(uv[4]-uv[0]))/2;
+
+function chartArea(chart) {
+  let sum=0;
+  for (const f of chart) sum+=Math.abs(triSigned(f.uv));
+  return sum;
+}
+
+export function joinBenefit(chain,a,b) {
+  const scale=Math.sqrt(Math.min(chartArea(a),chartArea(b)));
+  return scale>0 ? chain.length/scale : 0;
+}
+
+export function rigidRotationDeg(fit) {
+  if (!fit) return null;
+  const o=fit.transform(0,0), x=fit.transform(1,0);
+  return Math.atan2(x[1]-o[1], x[0]-o[0])*180/Math.PI;
+}
+
+// Conservative AABB sweep over arbitrary UV triangles; every pair is counted once.
+function overlapSweep(list,others,{budget=Infinity}={}) {
+  const self=!others || others===list;
+  const box=(t,side)=>{const u=t.uv; return {uv:u,src:t,side,
+    x:Math.min(u[0],u[2],u[4]),r:Math.max(u[0],u[2],u[4]),
+    y:Math.min(u[1],u[3],u[5]),t:Math.max(u[1],u[3],u[5])};};
+  const all=self ? list.map(t=>box(t,0)) : list.map(t=>box(t,0)).concat(others.map(t=>box(t,1)));
+  all.sort((p,q)=>p.x-q.x);
+  const active=[];
+  let area=0,pairs=0;
+  for (const u of all) {
+    for (let i=active.length-1;i>=0;i--) {
+      if (--budget<0) return null;
+      const v=active[i];
+      if (v.r<=u.x) {active[i]=active[active.length-1];active.pop();continue;}
+      if (!self && v.side===u.side) continue;
+      if (v.t<=u.y || u.t<=v.y) continue;
+      const overlap=clipArea(u.uv,v.uv);
+      if (overlap>UV_DEGENERATE_AREA) {area+=overlap;pairs++;}
+    }
+    active.push(u);
+  }
+  return {area,pairs,budget};
+}
+
+function faceDirection(uv) { return Math.atan2(uv[3]-uv[1], uv[2]-uv[0]); }
+
+function directionShift(chart,mapped) {
+  let sum=0, weight=0, worst=0;
+  for (const f of chart) {
+    const after=mapped.get(f);
+    if (!after) continue;
+    const w=Math.abs(triSigned(f.uv));
+    if (!(w>UV_DEGENERATE_AREA)) continue;
+    const raw=faceDirection(after)-faceDirection(f.uv);
+    const deg=Math.abs(Math.atan2(Math.sin(raw),Math.cos(raw)))*180/Math.PI;
+    sum+=w*deg; weight+=w;
+    if (deg>worst) worst=deg;
+  }
+  return weight ? {mean:sum/weight,max:worst} : {mean:0,max:0};
+}
+
+function faceRatios(chart,mapped) {
+  let worst=1, before=0, change=0;
+  for (const f of chart) {
+    const after=mapped.get(f);
+    if (!after) continue;
+    const b=Math.abs(triSigned(f.uv)), a=Math.abs(triSigned(after));
+    if (!(b>UV_DEGENERATE_AREA)) continue;
+    before+=b; change+=Math.abs(a-b);
+    if (!(a>UV_DEGENERATE_AREA)) {worst=Infinity;continue;}
+    const ratio=a/b;
+    worst=Math.max(worst,ratio,1/ratio);
+  }
+  return {worst,change:before>0?change/before:0};
+}
+
+export function joinTrial(a,b,chain,fit,xyz,options={}) {
+  const {obj=false, budget=2000000, others=null, mode='snap',
+    passes=4, strength=1} = options;
+  const limits={...JOIN_DEFAULTS, ...(options.limits??{})};
+  if (!fit) return {accepted:false, reasons:['no-fit'], metrics:null, updates:null};
+  // draw=true keeps joinRisk's mapped UV table; trial needs it, overlays are ignored.
+  const risk=joinRisk(a,b,chain,fit,xyz,obj,true,budget,mode,passes,strength);
+  if (!risk) return {accepted:false, reasons:['unchecked'], metrics:null, updates:null};
+  const mapped=risk.mapped, bankTris=[[],[]], mappedTris=[];
+  for (const [bank,chart] of [a,b].entries()) for (const f of chart) {
+    const uv=mapped.get(f);
+    if (!uv) continue;
+    const item={uv};
+    bankTris[bank].push(item);
+    mappedTris.push(item);
+  }
+  let left=budget;
+  const selfA=overlapSweep(bankTris[0],bankTris[0],{budget:left});
+  if (!selfA) return {accepted:false, reasons:['budget'], metrics:null, updates:null};
+  left=selfA.budget;
+  const selfB=overlapSweep(bankTris[1],bankTris[1],{budget:left});
+  if (!selfB) return {accepted:false, reasons:['budget'], metrics:null, updates:null};
+  left=selfB.budget;
+  let third=null;
+  if (others!=null) {
+    third=overlapSweep(mappedTris,others,{budget:left});
+    if (!third) return {accepted:false, reasons:['budget'], metrics:null, updates:null};
+    left=third.budget;
+  }
+  const areaA=chartArea(a), areaB=chartArea(b), smaller=Math.min(areaA,areaB);
+  if (!(smaller>UV_DEGENERATE_AREA))
+    return {accepted:false, reasons:['degenerate-island'], metrics:null, updates:null};
+  const shiftA=directionShift(a,mapped), shiftB=directionShift(b,mapped);
+  const ratiosA=faceRatios(a,mapped), ratiosB=faceRatios(b,mapped);
+  const rotationDeg=rigidRotationDeg(fit);
+  const selfArea=selfA.area+selfB.area;
+  const thirdArea=third ? third.area : 0;
+  const metrics={
+    seam:chain.length, areaA, areaB, gain:chain.length/Math.sqrt(smaller),
+    flips:risk.flips, collapsed:risk.collapsed, degenerate:risk.degenerate,
+    area:risk.area, pairs:risk.pairs, ratio:risk.ratio,
+    selfArea, selfPairs:selfA.pairs+selfB.pairs, selfRatio:selfArea/smaller,
+    thirdArea, thirdPairs:third ? third.pairs : 0, thirdRatio:thirdArea/smaller,
+    distortion:risk.distortion,
+    maxFaceRatio:Math.max(ratiosA.worst,ratiosB.worst),
+    rotationDeg, directionA:shiftA, directionB:shiftB,
+  };
+  const reasons=[];
+  if (metrics.flips>0) reasons.push('flip');
+  if (metrics.collapsed>0) reasons.push('collapse');
+  if (metrics.ratio>limits.maxRatio) reasons.push('overlap');
+  if (metrics.selfRatio>limits.maxRatio) reasons.push('self-overlap');
+  if (third && metrics.thirdRatio>limits.maxRatio) reasons.push('third-party');
+  if (metrics.distortion>limits.maxDistortion) reasons.push('distortion');
+  if (metrics.maxFaceRatio>limits.maxFaceRatio) reasons.push('face-distortion');
+  if (Math.abs(rotationDeg)>limits.maxRotateDeg) reasons.push('rotation');
+  if (shiftA.mean>limits.maxLocalDeg) reasons.push('local-direction');
+  const updates=[...mapped].map(([face,uv])=>({face,uv:[...uv]}));
+  const accepted=reasons.length===0;
+  return {accepted, reasons, metrics, updates:accepted ? updates : null};
+}
+
+export const JOIN_STRATEGIES=['longest','lowRisk','gain'];
+
+export function compareJoinCandidates(strategy,x,y) {
+  if (strategy==='longest') return y.chain.length-x.chain.length || compareJoins(x,y);
+  if (strategy==='lowRisk') return compareJoins(x,y) || y.chain.length-x.chain.length;
+  if (strategy==='gain') {
+    const benefit=c=>Number.isFinite(c.benefit) ? c.benefit :
+      (c.a && c.b ? joinBenefit(c.chain,c.a,c.b) : 0);
+    return benefit(y)-benefit(x) || compareJoins(x,y);
+  }
+  throw new Error('unknown join strategy: '+strategy);
+}
+
+// Trial → accept → update working UV, or reject → keep original UV untouched.
+// Islands stay single-use: a chart that already joined is skipped by later candidates.
+export function runJoinPlan(charts,candidates,xyz,options={}) {
+  const strategy=options.strategy??'lowRisk';
+  const trialOptions={...options.trial};
+  if (!('obj' in trialOptions)) trialOptions.obj=options.obj??false;
+  if (!('budget' in trialOptions)) trialOptions.budget=options.budget??2000000;
+  const idOf=options.idOf ?? (chart=>charts.indexOf(chart)+1);
+  const current=new Map(), used=new Set(), decisions=[], accepted=[];
+  const uvOf=f=>current.get(f)??f.uv;
+  const sorted=[...candidates].sort((x,y)=>compareJoinCandidates(strategy,x,y));
+  for (const c of sorted) {
+    const row={a:c.a, b:c.b, aId:idOf(c.a), bId:idOf(c.b), chain:c.chain, length:c.chain.length};
+    if (used.has(c.a) || used.has(c.b)) {
+      decisions.push({...row, status:'skipped', reasons:['island-merged'], trial:null});
+      continue;
+    }
+    const fit=c.fit ?? seamAlignment(c.chain.edges);
+    row.fit=fit;
+    if (!fit) {
+      decisions.push({...row, status:'rejected', reasons:['no-fit'], trial:null});
+      continue;
+    }
+    let others=null;
+    if (options.checkThirdParty!==false) {
+      others=[];
+      for (const chart of charts) {
+        if (chart===c.a || chart===c.b) continue;
+        for (const f of chart) others.push({uv:uvOf(f)});
+      }
+    }
+    const trial=joinTrial(c.a,c.b,c.chain,fit,xyz,{...trialOptions, others});
+    row.trial=trial;
+    if (trial.accepted) {
+      for (const {face,uv} of trial.updates) current.set(face,uv);
+      used.add(c.a); used.add(c.b);
+      row.status='accepted';
+      accepted.push(row);
+    } else {
+      row.status='rejected';
+      row.reasons=trial.reasons;
+    }
+    decisions.push(row);
+  }
+  const acceptedMetrics=accepted.map(r=>r.trial.metrics);
+  const summary={
+    strategy,
+    islandsBefore:charts.length,
+    islandsAfter:charts.length-accepted.length,
+    accepted:accepted.length,
+    rejected:decisions.filter(d=>d.status==='rejected').length,
+    skipped:decisions.filter(d=>d.status==='skipped').length,
+    seamRemoved:accepted.reduce((s,r)=>s+r.length,0),
+    maxRotationDeg:acceptedMetrics.reduce((m,x)=>Math.max(m,Math.abs(x.rotationDeg)),0),
+    maxFaceRatio:acceptedMetrics.reduce((m,x)=>Math.max(m,x.maxFaceRatio),1),
+    maxDistortion:acceptedMetrics.reduce((m,x)=>Math.max(m,x.distortion),0),
+    maxRatio:acceptedMetrics.reduce((m,x)=>Math.max(m,x.ratio),0),
+    selfArea:acceptedMetrics.reduce((s,x)=>s+x.selfArea,0),
+    thirdArea:acceptedMetrics.reduce((s,x)=>s+x.thirdArea,0),
+    flips:acceptedMetrics.reduce((s,x)=>s+x.flips,0),
+    collapsed:acceptedMetrics.reduce((s,x)=>s+x.collapsed,0),
+  };
+  return {strategy, decisions, accepted, summary};
 }
 
 // Only compare closed seams. Rigid alignment is the no-join fallback.

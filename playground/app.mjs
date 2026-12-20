@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {joinCategory,adaptiveJoin,joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {joinCategory,joinTrial,compareJoinCandidates,rigidRotationDeg,JOIN_STRATEGIES,adaptiveJoin,joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -367,16 +367,28 @@ function seamTools(session, selectIsland, paint, project) {
     captions.lastChild.textContent=name;
     canvas.setAttribute('aria-label',captions.firstChild.textContent+' / '+name);
   }
-  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Preview only. No global validation.',
-    '红色为两岛间交区，按三角面交叠面积累加。仅预览，未做全局验收。'][lang]);
-  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,experiment,comparison,captions,canvas,hint);
+  const trialText=node('p',undefined,'joinRisk');
+  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Trial also checks post-snap same-bank overlap, every other island, distortion and texture rotation; nothing is written back without acceptance.',
+    '红色为两岛间交区，按三角面交叠面积累加。试算另查吸附后同岛重叠、其余所有岛冲突、畸变与纹理旋转；未通过则不改动 UV。'][lang]);
+  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,trialText,experiment,comparison,captions,canvas,hint);
   candidate.hidden=true;
   const rank=node('button',['Rank joins','候选排序'][lang]);
   const results=node('div',undefined,'joinResults');
   const batch=node('button',['Search all joins','批量自适应搜索'][lang]);
   const stop=node('button',['Stop search','停止搜索'][lang]);
   stop.hidden=true;
-  bar.append(rank,batch,stop);
+  const strategy=node('select');
+  strategy.setAttribute('aria-label',['Join strategy','合岛策略'][lang]);
+  const strategyNames={longest:['Longest seam','最长缝优先'][lang],lowRisk:['Lower risk','低风险优先'][lang],gain:['Actual gain','实际收益优先'][lang]};
+  for (const key of JOIN_STRATEGIES) strategy.append(new Option(strategyNames[key],key));
+  strategy.value='lowRisk';
+  const rankNotes={
+    longest:['Longest seam first, risk as tiebreak.','最长缝优先，风险次序位。'],
+    lowRisk:['Fewer flipped or degenerate faces, then less relative overlap, then longer seams.','依次优先翻转及退化面少、相对重叠小、可减缝长大。'],
+    gain:['Seam length relative to the smaller island area first, risk as tiebreak.','优先按缝长占较小岛面积的相对收益，风险次序位。']
+  };
+  strategy.onchange=()=>{ if (results.dataset.mode==='rank' && charts.length===1 && data) scan(false); };
+  bar.append(strategy,rank,batch,stop);
   box.append(candidate,results);
   const obj=model.uvs!==undefined;
   const pct=n=>Number((n*100).toPrecision(3))+'%';
@@ -445,12 +457,18 @@ function seamTools(session, selectIsland, paint, project) {
         } else {
           const risk=joinRisk(a,b,chain,fit,session.edgeXYZ,obj);
           if (!risk) {skipped++;continue;}
-          ranked.push({b,chain,risk,fit});
+          const areaA=model.uvScales.islandStats.get(a).uvArea;
+          const areaB=model.uvScales.islandStats.get(b).uvArea;
+          const scale=Math.sqrt(Math.min(areaA,areaB));
+          const benefit=scale>0 ? chain.length/scale : 0;
+          ranked.push({a,b,chain,risk,fit,benefit});
         }
         processed++;
       }
     }
-    ranked.sort(adaptive?(x,y)=>x.category-y.category || y.chain.length-x.chain.length:compareJoins);
+    ranked.sort(adaptive?(x,y)=>x.category-y.category || y.chain.length-x.chain.length:
+      (x,y)=>compareJoinCandidates(strategy.value,x,y));
+    results.dataset.mode=adaptive?'adaptive':'rank';
     busy(false);
     const head=node('p',adaptive?
       labels.map((label,i)=>label+' '+counts[i]).join(' · ')+[' · unchecked ',' · 未算完 '][lang]+skipped+
@@ -458,8 +476,7 @@ function seamTools(session, selectIsland, paint, project) {
       ['. Independent trials only. Combined joins and global overlap unchecked.',
        '。仅累加可尝试链，单独试算，未验证组合及全局重叠。'][lang]:
       ranked.length+[' ranked · ',' 条已排序 · '][lang]+skipped+
-      [' unchecked. Fewer flipped or degenerate faces, then less relative overlap, then longer seams.',
-       ' 条未计算。依次优先翻转及退化面少、相对重叠小、可减缝长大。'][lang]);
+      [' unchecked. ',' 条未计算。'][lang]+rankNotes[strategy.value][lang]);
     const list=node('div',undefined,'uvControls');
     const more=node('button',['Show more','显示更多'][lang]);
     let shown=0,visible=ranked;
@@ -467,7 +484,8 @@ function seamTools(session, selectIsland, paint, project) {
       for (const {b,chain,risk,category,detail} of visible.slice(shown,shown+6)) {
         const button=node('button',(++shown)+' · #'+id(b)+' · '+length(chain.length)+
           (adaptive?' · '+labels[category]+' · '+detail:
-            [' · overlap ',' · 重叠 '][lang]+pct(risk.ratio)+[' · flagged ',' · 风险面 '][lang]+issueCount(risk)));
+            [' · overlap ',' · 重叠 '][lang]+pct(risk.ratio)+[' · flagged ',' · 风险面 '][lang]+issueCount(risk)+
+            [' · rot ',' · 旋转 '][lang]+Math.abs(rigidRotationDeg(fit)??0).toFixed(1)+'°'));
         button.onclick=()=>{
           choose(chain.edges[0]);
           if (adaptive) {
@@ -527,6 +545,24 @@ function seamTools(session, selectIsland, paint, project) {
         [' · No unique rigid fit',' · 无法确定对齐方向'][lang]);
     captions.hidden=canvas.hidden=!fit;
     const risk=joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true);
+    let trial=null;
+    if (fit) {
+      const skip=new Set([...a,...b]), others=[];
+      for (const face of model.uvScales.faceById) if (face && !skip.has(face)) others.push({uv:face.uv});
+      trial=joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others});
+    }
+    if (trial) {
+      const m=trial.metrics;
+      const base=trial.accepted ? ['Trial accepted','试算通过'][lang] :
+        ['Trial rejected','试算拒绝'][lang]+' ('+trial.reasons.join(', ')+')';
+      trialText.textContent=trial.accepted && m ? base+[
+        ' · snap overlap '+pct(m.ratio)+' · self '+m.selfArea.toPrecision(3)+
+        ' · other islands '+m.thirdArea.toPrecision(3)+' · rotation '+m.rotationDeg.toFixed(1)+'°'+
+        ' · face ratio '+m.maxFaceRatio.toFixed(2),
+        ' · 吸附后重叠 '+pct(m.ratio)+' · 同岛重叠 '+m.selfArea.toPrecision(3)+
+        ' · 他岛冲突 '+m.thirdArea.toPrecision(3)+' · 旋转 '+m.rotationDeg.toFixed(1)+'°'+
+        ' · 最差面面积比 '+m.maxFaceRatio.toFixed(2)][lang] : base;
+    } else trialText.textContent=['Trial unchecked','试算未计算'][lang];
     riskText.textContent=risk ? [
       'Potential reduction '+length(chain.length)+' · UV overlap '+risk.area.toPrecision(3)+
         ' ('+pct(risk.ratio)+' of smaller island) · Snap flips '+risk.flips+
