@@ -188,6 +188,60 @@ def test_render_textured_param_modes():
             raise AssertionError("expected %s" % error.__name__)
 
 
+def test_draw_heat_param_modes():
+    from PIL import Image
+    from unittest.mock import patch
+
+    assert S.normalize_draw_heat_params() == {
+        "labels": None, "view": "front", "vmax": 3.7, "dpi": 140, "crop": None}
+    V = np.array([[0., 0., 0.], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+                  [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], float)
+    F = np.array([[[1, 2, 3], [1, 2, 3]], [[2, 4, 3], [2, 3, 1]],
+                  [[1, 3, 5], [1, 2, 3]]], int)
+    with tempfile.TemporaryDirectory() as d:
+        objs = [os.path.join(d, "a.obj"), os.path.join(d, "b.obj")]
+        for path in objs:
+            open(path, "w", encoding="utf-8").close()
+
+        def render(label, *args, **kwargs):
+            out = os.path.join(d, label + ".png")
+            with patch.object(S, "load", lambda p: (V.copy(), None, F.copy(), 10.0)), \
+                    patch.object(S, "load_for_measure",
+                                 lambda p: (V.copy(), F.copy(), None, None, None)), \
+                    patch.object(S, "face_dist",
+                                 lambda P, F0, UV, UVp: (np.array([1.0, 2.0, 4.0]), None)):
+                ret = S.draw_heat(objs, out, *args, **kwargs)
+            assert ret == out
+            return np.asarray(Image.open(out).convert("RGB"))
+
+        default_img = render("default")
+        crop = ((-2., 4.), (-1., 5.))
+        kw_img = render("kw", labels=("A", "B"), view="back", vmax=2.0, dpi=110, crop=crop)
+        np.testing.assert_array_equal(render("pos", ("A", "B"), "back", 2.0, 110, crop), kw_img)
+        np.testing.assert_array_equal(render("par", params={
+            "labels": ("A", "B"), "view": "back", "vmax": 2.0, "dpi": 110, "crop": crop}), kw_img)
+        nocrop_img = render("nocrop", labels=("A", "B"), vmax=2.0, dpi=110)
+        np.testing.assert_array_equal(render("pos_par", ("A", "B"),
+                                             params={"vmax": 2.0, "dpi": 110}), nocrop_img)
+        np.testing.assert_array_equal(render("override", params={"labels": ("A", "B"),
+                                                                 "vmax": 5.0},
+                                             vmax=2.0, dpi=110), nocrop_img)
+        np.testing.assert_array_equal(render("empty", params={}), default_img)
+        for bad_call, error in (
+            (lambda: S.normalize_draw_heat_params({"nope": 1}), ValueError),
+            (lambda: S.normalize_draw_heat_params(nope=1), TypeError),
+            (lambda: render("dup", ("A", "B"), labels=("A", "B")), TypeError),
+            (lambda: render("dup2", ("A", "B"), params={"labels": ("A", "B")}), TypeError),
+            (lambda: render("unk", foo=1), TypeError),
+            (lambda: render("many", ("A", "B"), "front", 2.0, 110, crop, 1), TypeError),
+        ):
+            try:
+                bad_call()
+            except error:
+                continue
+            raise AssertionError("expected %s" % error.__name__)
+
+
 def main():
     for fn in (t_parse_crop, t_front_box_is_xy, t_face_dist_matches_measure):
         fn()

@@ -281,7 +281,24 @@ def render_textured(blend, objname, tex, out, *legacy, **options):
 
 
 # ---------------------------------------------------------------- 畸变热图（matplotlib）
-def draw_heat(objs, out, labels=None, view="front", vmax=3.7, dpi=140, crop=None):
+_DRAW_HEAT_DEFAULTS = {
+    "labels": None, "view": "front", "vmax": 3.7, "dpi": 140, "crop": None,
+}
+_DRAW_HEAT_LEGACY_KEYS = ("labels", "view", "vmax", "dpi", "crop")
+normalize_draw_heat_params = _uv_params.make_param_normalizer(_DRAW_HEAT_DEFAULTS, "draw_heat")
+
+
+def draw_heat(objs, out, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _DRAW_HEAT_LEGACY_KEYS]
+    if bad:
+        raise TypeError("draw_heat() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_DRAW_HEAT_LEGACY_KEYS):
+        raise TypeError("draw_heat() takes from 2 to 7 positional arguments but %d were given"
+                        % (len(legacy) + 2))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_draw_heat_params, _DRAW_HEAT_LEGACY_KEYS, legacy, options, "draw_heat")
+    labels, view, vmax = cfg["labels"], cfg["view"], cfg["vmax"]
+    dpi, crop = cfg["dpi"], cfg["crop"]
     """把若干 OBJ 的面积畸变按面涂色、正面投影并排画出来（由远到近排序保证遮挡正确）。"""
     import matplotlib
     matplotlib.use("Agg")
