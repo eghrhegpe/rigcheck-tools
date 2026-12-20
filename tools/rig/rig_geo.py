@@ -3,6 +3,7 @@
 
 输入：任意单网格 .blend（无骨架、无 joints.json、无 ARP/Tripo 依赖）。
 输出：带 `DEF-*` 命名形变骨的 Armature + 网格上的 ARMATURE 修改器（权重另有 L1 工具写）。
+入口定位：专用「比例 DEF-* 骨架」（给 weight_rebind 白名单口径），不在 run.py skelbuild 的公共 builder 内；见 tools/rig/STANDARD.md。
 
 做什么：只按**包围盒比例**放关节，不猜姿态、不查外部文件。
   - 脊柱 7 段（`DEF-spine` … `DEF-spine.006`），骨名与 Rigify 形变骨同名，

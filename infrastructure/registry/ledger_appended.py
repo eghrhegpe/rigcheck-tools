@@ -1259,7 +1259,7 @@ def apply(T):
 
     T["rig_build_tpose"] = {"file": "tools/rig/rig_build_tpose.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
-        "purpose": "T-pose 分件基座 → 手臂骨位（分件跨度认件，医学比例只取段间比例不取绝对长度）"}
+        "purpose": "[INTERNAL prebind 阶段] T-pose 分件基座 → 手臂骨位；非零骨架公共入口，见 tools/rig/STANDARD.md"}
 
     T["rig_build_lian"] = {"file": "tools/rig/rig_build_lian.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
@@ -1396,11 +1396,11 @@ def apply(T):
     T["hair_cloth_ref"] = {"file": "hair/hair_cloth_ref.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "发梢参考轨：同一低头动作下刚性 / VRM 弹簧 / Cloth 三条轨迹并排，选驱动方式。"}
     T["rig_from_component"] = {"file": "tools/rig/rig_from_component.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "按连通块分件后只在手臂件上建骨并量 reach：避免腋下/袖根布片离臂轴 100mm+ 把「衣服远」记成「骨坏」。"}
+        "purpose": "[EXPERIMENT 手臂分件分支] 按连通块分件后只在手臂件上建骨并量 reach；非通用建骨入口，见 tools/rig/STANDARD.md"}
     T["rig_min_full"] = {"file": "tools/rig/rig_min_full.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "v8 T 姿最小全身骨（13 组）：按几何规则赋权，出 T/A45/抬臂30/前摆30 四张正视图看肩肘溶解与裙层。"}
+        "purpose": "[EXPERIMENT v8 专用演示] 13 组最小全身骨 + 四张正视图；非通用建骨入口，见 tools/rig/STANDARD.md"}
     T["rig_parts"] = {"file": "tools/rig/rig_parts.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "部位化绑骨 part-first：每部位先认领顶点、只在本部位骨链内分权重，末尾跑 leak 审计禁跨部位权重。"}
+        "purpose": "[DEPRECATED 2026-12-21 → rig_parts2] 旧 part-first 绑骨；仅留作对照，不得作为入口"}
     T["skirt_ab_qa"] = {"file": "skirt/skirt_ab_qa.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "A/B 渲染 QA：同一选点同一姿态只换权重，穿透面染红 2x2 出图（左原件右 BLEND / 上侧下前 3/4）。"}
     T["skirt_pushout"] = {"file": "skirt/skirt_pushout.py", "runner": "blender_script", "digest": None, "entry": "raw",

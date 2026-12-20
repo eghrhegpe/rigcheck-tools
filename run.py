@@ -2840,7 +2840,8 @@ def cmd_skelbuild(a) -> int:
     为什么需要单独入口：U2a 的 cover/solid/limbprobe 都要求**已经有一具骨架**；切件零骨架时
     没有命令可跑，历史结果是有人手搓骨链、绕开台账（2026-12-11）。本命令只做一件事：
     按 TOOLS 台账起 builder，参数原样透传，退出码原样返回。
-    只产出骨位，不建 Armature、不绑权重——**不等于绑定完成**。
+    产出骨架（rig_stub 可附带基础自动权重）——**不等于绑定完成/过闸**。
+    builder 白名单与分层见 tools/rig/STANDARD.md。
     """
     from rigcheck_tools import TOOLS
     tpl = a.builder
@@ -2858,11 +2859,8 @@ def cmd_skelbuild(a) -> int:
     if tpl == "rig_from_obj":
         args = [a.inp] + (["--save", a.out] if a.out else []) + (["--render", a.render] if a.render else [])
         return run_blender(meta["file"], args, label=tpl, verbose=a.verbose).returncode
-    if tpl == "rig_build_lian":
-        args = [a.inp, a.out, a.render or str(Path(a.out).parent / "skel_shots")]
-    else:
-        args = [a.inp, a.out] + (["--render", a.render] if a.render else [])
-    return run_blender(meta["file"], args, label=tpl, verbose=a.verbose).returncode
+    print(f"× builder {tpl} 尚无 skelbuild 参数适配（见 tools/rig/STANDARD.md）")
+    return 2
 
 
 def cmd_raw_cli(argv: list[str]) -> int:

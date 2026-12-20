@@ -1,4 +1,5 @@
-"""v8 T 姿最小全身骨：13 组骨（pelvis/spine/chest/neck/head + 双臂三段 + 双腿三段 + 裙），
+"""EXPERIMENT（v8 专用演示）—— 非通用建骨入口；通用入口见 run.py skelbuild / tools/rig/STANDARD.md。
+v8 T 姿最小全身骨：13 组骨（pelvis/spine/chest/neck/head + 双臂三段 + 双腿三段 + 裙），
 按几何规则赋权，出 T / A45 / 抬臂30 / 前摆30 四张正视图，用于看肩肘溶解与裙层表现。
 用法: blender -b -P _rigcheck/rig_min_full.py -- <v8.obj> <outdir>
 """

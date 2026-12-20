@@ -1,4 +1,5 @@
-"""T-pose 基座骨架生产（§二十.148）。
+"""INTERNAL（prebind 流程内部阶段）—— 非零骨架公共入口；通用入口见 run.py skelbuild / tools/rig/STANDARD.md。
+T-pose 基座骨架生产（§二十.148）。
 
 为什么必须是 T-pose：A-pose 下手臂与躯干互相遮挡，"某顶点归手臂还是躯干"本身有二义；
 T-pose 基座是分件网格（arm_L_01 / arm_L_02 …），归属由分件名直接给出，无需距离猜。

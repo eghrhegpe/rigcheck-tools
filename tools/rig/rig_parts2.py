@@ -1,5 +1,6 @@
 """部位插件化绑骨驱动：parts/ 下每个模块自带骨声明 / 认领 / 权重 / 允许骨集，
 本脚本只负责建 ctx、按 ORDER 跑认领、建骨、写权重、出 selftest 表 + leak 审计。
+入口定位：专用部位绑骨链（非通用建骨 builder；通用建骨见 run.py skelbuild / tools/rig/STANDARD.md）。
 
 用法: blender -b -P _rigcheck/rig_parts2.py -- <v8.obj> <out.glb> [--render outdir]
 """

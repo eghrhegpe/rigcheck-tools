@@ -463,8 +463,8 @@ def _parse_bind(sub, common, commands):
                      help="允许把扭骨当改派目标（默认禁止：实测会让发件 0 → 1564）")
     prt.set_defaults(func=commands["cmd_retarget"])
 
-    ps = sub.add_parser("skelbuild", help="无骨架→从几何建骨：T-pose 基座 → 手臂链（U2 前置）",
-                        description="零骨架的资产在这里建骨位；不建 Armature、不绑权重")
+    ps = sub.add_parser("skelbuild", help="无骨架→从网格几何立骨：整副基线 / 单件手臂链（U2 前置）",
+                        description="零骨架的资产在这里建骨架；只收裁决过的 builder（见 tools/rig/STANDARD.md）；不等于绑定完成")
     ps.add_argument("--in", dest="inp", required=True, help="T-pose 源件（obj/blend）")
     ps.add_argument("--out", required=True, help="输出 blend")
     ps.add_argument("--builder", default="rig_stub",

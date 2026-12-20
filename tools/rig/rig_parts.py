@@ -1,4 +1,7 @@
-"""部位化绑骨（part-first）：每个部位一个独立工具，先认领顶点、只在该部位的骨链内分权重，
+"""DEPRECATED 2026-12-21 —— 旧 part-first 绑骨，已被 rig_parts2.py（+ core/parts 插件）替代。
+仅留作审计对照，不得作为建骨/绑骨入口（通用建骨入口见 run.py skelbuild 与 tools/rig/STANDARD.md）。
+
+原说明：部位化绑骨（part-first）：每个部位一个独立工具，先认领顶点、只在该部位的骨链内分权重，
 最后跑 leak 审计，禁止跨部位权重（Tripo 那种「骨架黏在头发/裙子上」就是缺这一步）。
 
 用法: blender -b -P _rigcheck/rig_parts.py -- <v8.obj> <out.glb>

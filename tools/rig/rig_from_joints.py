@@ -4,6 +4,7 @@
 与 `tools/rig/rig_geo.py` 的分工：geo_rig 用「按身高归一的固定比例」放骨，适合无参照的冷启动；
 本工具吃一份**外部关节坐标**（人工绑定件的关节、扫描件、参照骨架），原样落到骨上，
 用于回答「骨放对地方之后，项目绑权重链路能不能过闸」。
+入口定位：外部关节坐标专用落骨（非 run.py skelbuild 公共 builder）；pmx_fit --emit-joints 的 roles 表请走 rig_stub --joints。
 
 关节文件格式（世界坐标，单位米，Blender Z-up）：
   {"bones": [{"name": "DEF-spine", "head": [x,y,z], "tail": [x,y,z], "parent": null}, ...]}

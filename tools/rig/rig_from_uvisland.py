@@ -1,4 +1,5 @@
-"""按 UV 岛分件 → 建手臂链 → 量 reach（§二十.155）。
+"""EXPERIMENT（手臂分件实验分支，arm_lab 专用）—— 非通用建骨入口；通用入口见 run.py skelbuild / tools/rig/STANDARD.md。
+按 UV 岛分件 → 建手臂链 → 量 reach（§二十.155）。
 
 为什么必须用 UV 岛而不是连通块：
   这类 Tripo 件没有裸皮肤手臂，**袖子本身就是手臂表面**，且袖子与躯干在肩部焊成同一块拓扑。
