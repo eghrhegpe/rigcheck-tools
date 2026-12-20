@@ -2,12 +2,14 @@
 
 用法:
   blender -b <blend> --factory-startup -P skirt/skirt_audit_props.py -- <tag>
+仓根运行默认写工具仓 .work/skirt-audit/；其他 cwd 保持原位。
 """
 import sys as _rigcheck_sys
 from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from paths import experiment_output_path  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from paths_hash import bytes_digest, text_digest  # noqa: E402  摘要唯一实现
 import json
@@ -76,5 +78,6 @@ for ob in bpy.data.objects:
             out["spring"]["n_bone_props"] = len(sb)
 
 out["actions"] = sorted(a.name for a in bpy.data.actions)
-write_json("props_%s.json" % TAG, out, indent=1, sort_keys=True, ensure_ascii=True)
+output = experiment_output_path("props_%s.json" % TAG, "skirt-audit", tool_root=_RIGCHECK_ROOT)
+write_json(output, out, indent=1, sort_keys=True, ensure_ascii=True)
 print("PROPS", TAG, json.dumps(out, sort_keys=True)[:600])
