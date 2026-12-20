@@ -1,4 +1,5 @@
 """Checks for merge candidate connectivity and rejection."""
+from contextlib import ExitStack
 from pathlib import Path
 import sys
 import unittest
@@ -10,6 +11,71 @@ from uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):
+    def test_natural_crease_mask_respects_fold_boundary(self):
+        faces = np.array([[0, 1, 2], [1, 0, 3]])
+        corners = np.array([[[0, 4], [1, 3]]])
+        for angle, expected in ((39., False), (41., True)):
+            rad = np.deg2rad(angle)
+            v = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.],
+                          [0., -np.cos(rad), np.sin(rad)]])
+            with self.subTest(angle=angle):
+                np.testing.assert_array_equal(tool._natural_crease_mask(v, faces, corners), [expected])
+
+    def test_body_exchange_trial_budget_and_stable_measured_gain(self):
+        import uv_cut_relocation as cut
+
+        labels = np.repeat([7, 1, 9], 3)
+        f = np.vstack([np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4]]) + 6*j for j in range(3)])
+        v = np.array([[0., 0, 0], [10, 0, 0], [0, 10, 0], [8, 10, 0],
+                      [-1, 1, 0], [-2, 1, 0]]*3)
+        v[13, 0] = 11.
+        edges = np.arange(18).reshape(9, 2)
+        corners = np.array([[[0, 1], [2, 3]], [[4, 5], [6, 7]], [[0, 8], [2, 3]]])
+        old = np.tile([[[0., 0], [1, 0], [0, 1]]], (9, 1, 1))
+        before, after0, after1 = [np.array(x, dtype=bool) for x in ((1, 1, 0), (0, 1, 1), (1, 0, 1))]
+
+        def network(faces, _uv, _paid):
+            j = int(faces[0, 0]) // 2
+            return np.arange(9).reshape(3, 3), edges[j:j+3], corners
+
+        def propose(faces, _uv, mesh, *_args, **_kwargs):
+            for kind, links in enumerate((((1, 0), (3, 2)), ((5, 4), (7, 6)))):
+                top = mesh.copy() + int(faces[0, 0])*2
+                for child, parent in links:
+                    top.ravel()[child] = top.ravel()[parent]
+                yield 999, top, kind  # The queue must instead rank measured gain.
+
+        for budget in (3, 4):
+            layout, attempts = old.copy(), []
+
+            def weld(top, uv, *_args, **_kwargs):
+                ident = (int(top[0, 0]//12), int(top.ravel()[1] != top.ravel()[0]))
+                attempts.append(ident)
+                if ident == (2, 0):
+                    raise ValueError("intentional")
+                return uv.copy()
+
+            with ExitStack() as mocks:
+                for obj, name, fn in (
+                    (cut, "network", network), (cut, "crease_paths", propose),
+                    (cut, "weld_turn_floor", lambda *_: np.zeros(3)),
+                    (tool, "detail_regions", lambda *_: {}),
+                    (tool, "local_weld", weld), (tool, "sleeve_fit", lambda _o, t, _w: t),
+                    (tool.panels, "rejection_reason", lambda *_: None),
+                    (tool, "stretch_ok", lambda *_: True), (tool, "winding_ok", lambda *_: True),
+                ):
+                    mocks.enter_context(patch.object(obj, name, side_effect=fn))
+                mocks.enter_context(patch.object(cut, "gaps", side_effect=[before]*3 + [after0, after0, after1]))
+                row = tool.body_exchange(v, f, layout, labels, np.ones(9), edges, [[0, 1]]*9,
+                                         {}, np.array(["other"]*9), 2., .1, budget)
+            self.assertEqual(attempts, [(2, 0), (1, 0), (0, 0), (2, 1)][:budget])
+            self.assertEqual((row["trials"], row["accepted"], row["options"]), (budget, budget-1, 6))
+            self.assertEqual([p["first_face"] for p in row["picks"]], [3, 0, 6][:budget-1])
+            self.assertEqual(row["rejected"], {"intentional": 1})
+            self.assertFalse(np.array_equal(layout[:6], old[:6]))
+            if budget == 3:
+                np.testing.assert_array_equal(layout[6:], old[6:])
+
     def test_garment_rest_axes_and_cross_stripes(self):
         f = np.array([[0,1,2]])
         uv = np.array([[[0.,0.],[1.,0.],[0.,1.]]])

@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -144,7 +145,9 @@ class CutTests(unittest.TestCase):
         def solve(mask, cost):
             lengths = np.where(crease,cost,2.)
             return list(cut.crease_paths(faces,old,mesh,corners,lengths,mask,3,8))
-        rows = solve(crease,1.)
+        with patch.object(cut, "split_edges", wraps=cut.split_edges) as scans:
+            rows = solve(crease,1.)
+        self.assertEqual(scans.call_count, 4, "each joined base needs only one full split scan")
         self.assertEqual(len(rows),1)
         gain, top, count = rows[0]
         self.assertEqual((gain,count),(2.,2))

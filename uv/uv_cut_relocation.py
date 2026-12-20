@@ -177,16 +177,20 @@ def network(faces, old, paid):
     return mesh, edges, np.asarray(corners, int).reshape(-1,2,2)
 
 
+def split_edges(topology, corners):
+    """Exact topological splits, distinct from the coordinate tolerance in gaps()."""
+    ends = topology.ravel()[corners]
+    return (ends[:, :, 0] != ends[:, :, 1]).any(1)
+
+
 def crease_exchange(v, faces, old, paid, patch, report):
     '''Close two paid edges together and release one connected shorter fold path.'''
     from itertools import combinations
     base, edges, corners = network(faces, old, paid)
-    def split(top):
-        return np.any(np.diff(top.ravel()[corners],axis=2)!=0,axis=(1,2))
     if not edges:
         report.update(old_edges=0,pairs=0,attempts=0,exact=0)
         return []
-    initial = split(base)
+    initial = split_edges(base, corners)
     before = gaps(old,corners)
     a,b,c = v[faces].transpose(1,0,2)
     normal = np.cross(b-a,c-a)
@@ -204,7 +208,7 @@ def crease_exchange(v, faces, old, paid, patch, report):
         top = join(base,base.ravel()[corners[list(pair)]].reshape(-1,2))
         expected = initial.copy()
         expected[list(pair)] = False
-        if not np.array_equal(split(top),expected):
+        if not np.array_equal(split_edges(top, corners),expected):
             continue
         credit = lengths[list(pair)].sum()
         allowed = np.flatnonzero(~initial & (angle>40) & (lengths<credit))
@@ -222,7 +226,7 @@ def crease_exchange(v, faces, old, paid, patch, report):
                 chain = path+(int(j),)
                 check = expected.copy()
                 check[list(chain)] = True
-                if not np.array_equal(split(trial),check):
+                if not np.array_equal(split_edges(trial, corners),check):
                     continue
                 net = float(balance-lengths[j])
                 info = dict(close=np.asarray(edges)[list(pair)].tolist(),
@@ -253,16 +257,13 @@ def gaps(trial, corners):
 def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=None):
     paths = list(c.slit_candidates(faces, old, paths_only=True))
     before = gaps(old, corners)
-    def split(top):
-        ends = top.ravel()[corners]
-        return (ends[:,:,0] != ends[:,:,1]).any(1)
     options = []
     for path in paths:
         choices = []
         for n in sorted(set([1,2,len(path)//4,len(path)//2,len(path)*3//4,len(path)])):
             if 0 < n <= len(path):
                 top = join(mesh, path[:n])
-                closed = before & ~split(top)
+                closed = before & ~split_edges(top, corners)
                 if closed.any():
                     choices.append((path[:n], closed))
         options.append(choices)
@@ -279,9 +280,10 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=No
             top = join(mesh,p)
             # A release must meet the remaining slit boundary near the closed prefix.
             end = top.ravel()[corners]
-            boundary = np.unique(end[split(top)])
+            opened = split_edges(top, corners)
+            boundary = np.unique(end[opened])
             near = np.unique(top[np.isin(top, end[closed]).any(1)])
-            for k in np.flatnonzero(~split(top) & ~before & np.isin(end[:,:,0],np.intersect1d(near,boundary)).any(1)):
+            for k in np.flatnonzero(~opened & ~before & np.isin(end[:,:,0],np.intersect1d(near,boundary)).any(1)):
                 if release_mask is not None and not release_mask[k]:
                     continue
                 gain = float(lengths[closed].sum()-lengths[k])
@@ -296,13 +298,13 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=No
                 top = join(mesh,pairs)
                 if k is not None:
                     top = release(top,top.ravel()[corners[k,:,0]])
-                    if not split(top)[k]:
+                    if not split_edges(top, corners)[k]:
                         continue
                 key = top.tobytes()
                 if key in seen:
                     continue
                 seen.add(key)
-                yield kind, top, np.flatnonzero(before & ~split(top)), k
+                yield kind, top, np.flatnonzero(before & ~split_edges(top, corners)), k
                 if len(seen)>=budget:
                     break
             if len(seen)>=budget:
@@ -312,17 +314,15 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=No
 def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget, min_depth=2, screen=None):
     """Close a slit prefix and open a simple crease chain before a single solve."""
     before = gaps(old, corners)
-    def split(top):
-        ends = top.ravel()[corners]
-        return (ends[:, :, 0] != ends[:, :, 1]).any(1)
-    initial = split(mesh)
+    initial = split_edges(mesh, corners)
     options = {}
     for path in c.slit_candidates(faces, old, paths_only=True):
         for n in sorted({len(path), len(path)*3//4, len(path)//2, 2, 3, min_depth}, reverse=True):
             if n > len(path) or n < min_depth:
                 continue
             base = join(mesh, path[:n])
-            closed = before & ~split(base)
+            base_open = split_edges(base, corners)
+            closed = before & ~base_open
             if screen is not None and not screen(closed):
                 continue
             credit = lengths[closed].sum()
@@ -347,9 +347,9 @@ def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget, min_
                         continue
                     candidate = release(top, top.ravel()[corners[k,:,0]])
                     opened = chain + (int(k),)
-                    expected = split(base)
+                    expected = base_open.copy()
                     expected[list(opened)] = True
-                    if not np.array_equal(split(candidate), expected):
+                    if not np.array_equal(split_edges(candidate, corners), expected):
                         continue
                     net = float(gain-lengths[k])
                     if len(opened) >= min_depth:

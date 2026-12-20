@@ -546,6 +546,15 @@ def garment_turn(old, trial, axes):
         axes[...,0]*moved[...,1]-axes[...,1]*moved[...,0],(axes*moved).sum(2))))))
 
 
+def _natural_crease_mask(v, faces, corners):
+    """Measure the same geometric fold for body and crown candidate search."""
+    a, b, c = v[faces].transpose(1, 0, 2)
+    normals = np.cross(b-a, c-a)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
+    pairs = normals[corners[:, 0] // 3]
+    return np.sum(pairs[:, 0]*pairs[:, 1], axis=1) < np.cos(np.deg2rad(40))
+
+
 def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False):
     '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
     import uv_cut_relocation as cut
@@ -576,17 +585,14 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
         group = owner[ids[0]]
         name = list(regions)[group] if group>=0 else str(parts[ids[0]])
         length = np.linalg.norm(np.diff(v[ee],axis=1)[:,0],axis=1)
-        rec = dict(label=int(label),region=name,faces=len(ids),old_mm=float(length[before].sum()*1000),
+        old_length = length[before].sum()
+        rec = dict(label=int(label),region=name,faces=len(ids),old_mm=float(old_length*1000),
                    options=0,tests=[])
         row['charts'].append(rec)
         if np.ptp(owner[ids]) or np.any(weights[ids]<=0) or np.any(np.linalg.det(old[:,1:]-old[:,:1])<=1e-14):
             rec['skip'] = 'mixed hair or invalid rest'
             continue
-        a,b,c = v[f[ids]].transpose(1,0,2)
-        normals = np.cross(b-a,c-a)
-        normals /= np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-30)
-        x,y = normals[cc[:,0]//3].transpose(1,0,2)
-        fold = (x*y).sum(1)<np.cos(np.deg2rad(40))
+        fold = _natural_crease_mask(v, f[ids], cc)
         rec['semantic'] = garment and name in ('sleeve','skirt','lower_body','footwear')
         floor = cut.weld_turn_floor(old,cc)
         rec['blocked_prefixes'] = 0
@@ -597,8 +603,8 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
             return True
         options = cut.crease_paths(f[ids],old,base,cc,length,fold,2,12,min_depth=1,screen=screen)
         for _,top,_ in options:
-            after = np.any(np.diff(top.ravel()[cc],axis=2)!=0,axis=(1,2))
-            gain = float(length[before].sum()-length[after].sum())
+            after = cut.split_edges(top, cc)
+            gain = float(old_length-length[after].sum())
             if gain<=0 or not np.any(after & ~before):
                 continue
             rec['options'] += 1
@@ -890,11 +896,7 @@ def crown_moves(v, faces, old, paid, budget, depth=0):
     mesh, edges, corners = cut.network(faces, old, paid)
     if not edges:
         return
-    a, b, c = v[faces].transpose(1, 0, 2)
-    normals = np.cross(b-a, c-a)
-    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
-    pairs = normals[corners[:, 0] // 3]
-    crease = np.sum(pairs[:, 0]*pairs[:, 1], axis=1) < np.cos(np.deg2rad(40))
+    crease = _natural_crease_mask(v, faces, corners)
     lengths = np.linalg.norm(np.diff(v[edges], axis=1)[:, 0], axis=1)
     if depth:
         for gain, top, count in cut.crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
