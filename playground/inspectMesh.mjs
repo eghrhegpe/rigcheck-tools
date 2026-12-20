@@ -468,6 +468,23 @@ export function rampPosition(value, reference, octaves=2) {
   if (!(value>0 && reference>0 && Number.isFinite(value) && Number.isFinite(reference))) return null;
   return Math.min(1, Math.max(0, 0.5 + Math.log2(value/reference)/(2*octaves)));
 }
+
+// Whole-island shading: every member face takes its island's median,
+// faces outside the selection keep the per-face value.
+export function islandScaleOverlay(scale, model, mode, charts) {
+  if (!scale || !charts?.length) return scale;
+  const byFace = new Map();
+  for (const chart of charts) {
+    const stat = model.uvScales?.islandStats?.get(chart);
+    const value = mode==='stretch' ? stat?.stretch : stat?.density;
+    if (!value) continue;
+    for (const face of chart) byFace.set(face.id, value);
+  }
+  if (!byFace.size) return scale;
+  const perFace = scale.value;
+  scale.value = id => byFace.get(id) ?? perFace(id);
+  return scale;
+}
 export function faceScale(model, mode, pixels=0) {
   const {stretch,density,unitsPerUV} = model.uvScales;
   if (mode==='stretch') return {reference:unitsPerUV>0 ? 1 : 0, value:id=>stretch[id]};

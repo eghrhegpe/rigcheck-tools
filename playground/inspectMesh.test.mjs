@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea} from './inspectMesh.mjs';
+import {rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -190,6 +190,13 @@ test('continuous UV scales preserve face IDs, physical density and missing data'
   assert.deepEqual(a.scales.islandStats.get(chart).faces,4);
   assert.equal(a.scales.islandStats.get(chart).uvArea,2);
   assert.equal(a.scales.islandStats.get(chart).density > 0,true);
+  const island = a.scales.islandStats.get(chart);
+  const overlay = islandScaleOverlay(
+    {reference:1, value: id => a.scales.stretch[id]},
+    {uvScales:a.scales}, 'stretch', [chart]);
+  assert.equal(overlay.value(1), island.stretch);
+  assert.equal(overlay.value(3), island.stretch);
+  assert.equal(overlay.value(0), a.scales.stretch[0]);
   assert.equal(faceScale(model,'density').reference,1024);
   model.uvs = 3;
   assert.equal(faceScale(model,'density').reference,0);

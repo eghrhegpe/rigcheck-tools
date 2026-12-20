@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, uvProjection, pickUvFace} from './inspectMesh.mjs';
+import {faceScale, UV_RAMP, uvProjection, pickUvFace, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -257,6 +257,8 @@ function uvNavigator(detail, samples, model, code) {
     island.setAttribute('aria-pressed',String(session.wholeIsland));
     if (picked) present([picked]);
     else show(index);
+    if (picked) session.activeCharts = session.wholeIsland ? charts : [];
+    updateShade();
   };
   let index = 0, pair = samples[0], context = [], charts = [], picked = null;
   const chartStats = () => charts.map(chart=>model.uvScales.islandStats?.get(chart)).filter(Boolean);
@@ -285,6 +287,8 @@ function uvNavigator(detail, samples, model, code) {
     session.sampleCode = code; session.sampleIndex = index;
     picked = null;
     present(samples[index]);
+    session.activeCharts = session.wholeIsland ? charts : [];
+    updateShade();
   }
   function selectIsland(face) {
     const chart = face && model.uvScales.islandOf.get(face);
@@ -293,6 +297,8 @@ function uvNavigator(detail, samples, model, code) {
     island.setAttribute('aria-pressed','true');
     picked = face;
     present([face]);
+    session.activeCharts = [chart];
+    updateShade();
     return true;
   }
   function paint() {
@@ -617,11 +623,14 @@ async function updateShade() {
   }
   const scale = faceScale(model,mode,current.pixels);
   if (scale) scale.octaves = $('fineScale').getAttribute('aria-pressed')==='true' ? 0.5 : 2;
+  const islandMode = !!(scale && current.wholeIsland && current.activeCharts?.length &&
+    islandScaleOverlay(scale, model, mode, current.activeCharts));
   const count = await view.shade(mode,model,localColor,scale);
   if (ticket!==shadeTicket) return;
   if (scale) {
     showScale(scale,mode,model);
     if (!(scale.reference>0)) info.textContent = model.uvs!==undefined && !localColor ? t('pickHint') : t('noScale');
+    else if (islandMode) info.textContent += [' · island medians',' · 岛级中位'][lang];
   }
   if (count===undefined || current.model!==model || $('shading').value!==mode) return;
   if (mode==='heat') info.textContent = t('heatKey') + (model.uv.overlapSkipped ? ' · '+t('noOverlap') : '');
