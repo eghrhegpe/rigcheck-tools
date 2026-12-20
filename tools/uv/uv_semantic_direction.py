@@ -30,66 +30,51 @@ normalize_growth_field_params = _uv_params.make_param_normalizer(
     _GROWTH_FIELD_DEFAULTS, "build_growth_field")
 
 
-def build_growth_field(V, F, face_ids, *legacy, **options):
-    cfg = _uv_params.bind_legacy_options(
-        normalize_growth_field_params, _GROWTH_FIELD_LEGACY_KEYS,
-        legacy, options, "build_growth_field")
-    root_vertex_ids, axis, top_frac, fallback_dir = (
-        cfg["root_vertex_ids"], cfg["axis"], cfg["top_frac"], cfg["fallback_dir"])
-    """Dijkstra 根→梢距离场与逐面方向 D（3D 单位向量）。
-
-    返回 (s, D, sf, comps, seeds)：
-      s[v] 顶点测地距离（非域内顶点 inf）；D[fi] 单位方向；sf[fi] 面平均距离；
-      comps 连通分量顶点列表；seeds 根种子集合。
-    默认根种子口径与 v24 hair 完全一致（每连通分量 axis 最大端 top_frac，axis=1 即 top 1.5cm）。
-    """
+def _domain_graph(V, F, hf):
     adj = collections.defaultdict(list)
-    hf = sorted(int(x) for x in face_ids)
     for fi in hf:
-        f = F[fi]
-        n = len(f)
+        f = F[fi]; n = len(f)
         for k in range(n):
             a, b = int(f[k]), int(f[(k + 1) % n])
             if a == b:
                 continue
             L = float(np.linalg.norm(V[a] - V[b]))
-            adj[a].append((b, L))
-            adj[b].append((a, L))
-    verts = set(adj.keys())
-    seen = set()
-    comps = []
-    for v in verts:
+            adj[a].append((b, L)); adj[b].append((a, L))
+    return adj
+
+def _graph_components(adj):
+    seen = set(); comps = []
+    for v in set(adj.keys()):
         if v in seen:
             continue
-        st = [v]
-        comp = []
-        seen.add(v)
+        st = [v]; comp = []; seen.add(v)
         while st:
-            x = st.pop()
-            comp.append(x)
+            x = st.pop(); comp.append(x)
             for y, _ in adj[x]:
                 if y not in seen:
-                    seen.add(y)
-                    st.append(y)
+                    seen.add(y); st.append(y)
         comps.append(comp)
-    s = np.full(len(V), np.inf)
+    return comps
+
+def _seed_vertices(V, comps, verts, cfg):
+    root_vertex_ids = cfg["root_vertex_ids"]
     if root_vertex_ids is None:
-        seeds = set()
+        top_frac, axis = cfg["top_frac"], cfg["axis"]; seeds = set()
         for comp in comps:
-            vals = np.array([V[v, axis] for v in comp])
-            vmax = vals.max()
+            vmax = np.array([V[v, axis] for v in comp]).max()
             seeds.update(v for v in comp if V[v, axis] >= vmax - top_frac)
-    else:
-        seeds = set(int(v) for v in root_vertex_ids)
-        missing = sorted(seeds - verts)
-        if missing:
-            raise ValueError("root_vertex_ids not in face domain: %s" % missing[:5])
-        if not seeds:
-            raise ValueError("root_vertex_ids is empty")
-    pq = []
+        return seeds
+    seeds = set(int(v) for v in root_vertex_ids); missing = sorted(seeds - verts)
+    if missing:
+        raise ValueError("root_vertex_ids not in face domain: %s" % missing[:5])
+    if not seeds:
+        raise ValueError("root_vertex_ids is empty")
+    return seeds
+
+def _shortest_distances(V, adj, seeds):
+    s = np.full(len(V), np.inf); pq = []
     for v in seeds:
-        s[v] = 0.0
-        heapq.heappush(pq, (0.0, v))
+        s[v] = 0.0; heapq.heappush(pq, (0.0, v))
     while pq:
         d, u = heapq.heappop(pq)
         if d > s[u] + 1e-12:
@@ -97,51 +82,65 @@ def build_growth_field(V, F, face_ids, *legacy, **options):
         for v, L in adj[u]:
             nd = d + L
             if nd < s[v] - 1e-12:
-                s[v] = nd
-                heapq.heappush(pq, (nd, v))
+                s[v] = nd; heapq.heappush(pq, (nd, v))
+    return s
+
+def _fallback_direction(axis, fallback_dir):
     if fallback_dir is None:
-        fb = np.zeros(3)
-        fb[axis] = -1.0
-    else:
-        fb = np.asarray(fallback_dir, dtype=float)
-        if np.linalg.norm(fb) > 0:
-            fb = fb / np.linalg.norm(fb)
-    D = {}
-    sf = {}
+        fb = np.zeros(3); fb[axis] = -1.0; return fb
+    fb = np.asarray(fallback_dir, dtype=float); nrm = np.linalg.norm(fb)
+    return fb / nrm if nrm > 0 else fb
+
+def _triangle_gradient(p0, p1, p2, sv, fb):
+    e1 = p1 - p0; e2 = p2 - p0
+    ar = 0.5 * np.linalg.norm(np.cross(e1, e2))
+    if ar < 1e-14:
+        return None
+    M = np.array([[e1 @ e1, e1 @ e2], [e1 @ e2, e2 @ e2]])
+    try:
+        ab = np.linalg.solve(M, [sv[0], sv[1]])
+    except Exception:
+        return None
+    g = ab[0] * e1 + ab[1] * e2
+    nn = np.cross(e1, e2); nn = nn / (np.linalg.norm(nn) + 1e-15)
+    g = g - (g @ nn) * nn; gn = np.linalg.norm(g)
+    if gn > 1e-8:
+        return ar * (g / gn), ar
+    dvec = fb - (fb @ nn) * nn; dn = np.linalg.norm(dvec)
+    return (ar * (dvec / dn), ar) if dn > 1e-8 else None
+
+def _face_directions(V, F, hf, s, fb):
+    D = {}; sf = {}
     for fi in hf:
-        f = F[fi]
-        acc = np.zeros(3)
-        area_sum = 0.0
+        f = F[fi]; acc = np.zeros(3); area_sum = 0.0
         svals = np.array([s[int(v)] if np.isfinite(s[int(v)]) else 0.0 for v in f])
         for k in range(1, len(f) - 1):
             p0, p1, p2 = V[int(f[0])], V[int(f[k])], V[int(f[k + 1])]
-            e1 = p1 - p0
-            e2 = p2 - p0
-            n = np.cross(e1, e2)
-            ar = 0.5 * np.linalg.norm(n)
-            if ar < 1e-14:
+            result = _triangle_gradient(p0, p1, p2, (svals[k] - svals[0], svals[k + 1] - svals[0]), fb)
+            if result is None:
                 continue
-            M = np.array([[e1 @ e1, e1 @ e2], [e1 @ e2, e2 @ e2]])
-            try:
-                ab = np.linalg.solve(M, [svals[k] - svals[0], svals[k + 1] - svals[0]])
-            except Exception:
-                continue
-            g = ab[0] * e1 + ab[1] * e2
-            nn = np.cross(e1, e2)
-            nn = nn / (np.linalg.norm(nn) + 1e-15)
-            g = g - (g @ nn) * nn
-            gn = np.linalg.norm(g)
-            if gn > 1e-8:
-                acc += ar * (g / gn)
-                area_sum += ar
-            else:
-                dvec = fb - (fb @ nn) * nn
-                dn = np.linalg.norm(dvec)
-                if dn > 1e-8:
-                    acc += ar * (dvec / dn)
-                    area_sum += ar
+            acc += result[0]; area_sum += result[1]
         D[fi] = acc / (np.linalg.norm(acc) + 1e-15) if area_sum > 0 else fb.copy()
         sf[fi] = float(np.mean(svals))
+    return D, sf
+
+def build_growth_field(V, F, face_ids, *legacy, **options):
+    cfg = _uv_params.bind_legacy_options(
+        normalize_growth_field_params, _GROWTH_FIELD_LEGACY_KEYS,
+        legacy, options, "build_growth_field")
+    """Dijkstra 根→梢距离场与逐面方向 D（3D 单位向量）。
+
+    返回 (s, D, sf, comps, seeds)：
+      s[v] 顶点测地距离（非域内顶点 inf）；D[fi] 单位方向；sf[fi] 面平均距离；
+      comps 连通分量顶点列表；seeds 根种子集合。
+    默认根种子口径与 v24 hair 完全一致（每连通分量 axis 最大端 top_frac，axis=1 即 top 1.5cm）。
+    """
+    hf = sorted(int(x) for x in face_ids)
+    adj = _domain_graph(V, F, hf)
+    comps = _graph_components(adj)
+    seeds = _seed_vertices(V, comps, set(adj.keys()), cfg)
+    s = _shortest_distances(V, adj, seeds)
+    D, sf = _face_directions(V, F, hf, s, _fallback_direction(cfg["axis"], cfg["fallback_dir"]))
     return s, D, sf, comps, seeds
 
 
