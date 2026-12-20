@@ -17,7 +17,6 @@ import numpy as np
 from uv import uv_chart_merge as CM
 from uv import uv_injectivity as inj
 from uv import uv_semantic_core as core
-from uv import uv_legalize as LG
 
 
 DEFAULT_THRESHOLDS = dict(
@@ -237,7 +236,7 @@ def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
             reasons['audit_error'] += 1
             attempts.append(dict(reason='audit_error', error=str(exc)[:120], **base_attempt))
             continue
-        if not LG.exact_legal(ar):
+        if not inj.exact_legal(ar):
             reasons['local_audit'] += 1
             attempts.append(dict(reason='local_audit', flipped=int(ar.get('flipped_faces', 0)),
                                  degenerate=int(ar.get('degenerate_triangles', 0)),

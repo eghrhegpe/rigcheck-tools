@@ -30,14 +30,8 @@ from uv import uv_injectivity as inj
 from uv import uv_geom as _geom
 
 
-def exact_legal(r):
-    """严格合法：canonical/raw 翻面=0、UV 退化=0、正面积重叠=0、整岛镜像=False。"""
-    return (int(r.get('canonical_flipped_faces', 0)) == 0
-            and int(r.get('flipped_faces', 0)) == 0
-            and int(r.get('degenerate_triangles', 0)) == 0
-            and int(r.get('overlap_pairs', 0)) == 0
-            and not bool(r.get('canonical_whole_island_mirrored', False))
-            and not bool(r.get('whole_island_mirrored', False)))
+# 兼容入口：严格合法判定单源在 uv_injectivity（与 audit_faces 字段同层维护）。
+exact_legal = inj.exact_legal
 
 
 def _chart_signed_uv_area(VT, F, FT, faces):

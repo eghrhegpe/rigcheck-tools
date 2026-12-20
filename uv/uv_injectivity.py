@@ -549,6 +549,16 @@ def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e
     return out
 
 
+def exact_legal(r):
+    """严格合法：canonical/raw 翻面=0、UV 退化=0、正面积重叠=0、整岛镜像=False。"""
+    return (int(r.get('canonical_flipped_faces', 0)) == 0
+            and int(r.get('flipped_faces', 0)) == 0
+            and int(r.get('degenerate_triangles', 0)) == 0
+            and int(r.get('overlap_pairs', 0)) == 0
+            and not bool(r.get('canonical_whole_island_mirrored', False))
+            and not bool(r.get('whole_island_mirrored', False)))
+
+
 def pick_legal_candidate(candidates, prefer='least_distortion', distortion_key='dist_p95'):
     """合法候选回退：只在 legal=True 中选；prefer in ('least_distortion','least_area','first')."""
     legal = [c for c in candidates if c.get('legal')]

@@ -17,9 +17,9 @@
  ],
  "baseline": {
   "files_gt_600": 8,
-  "func_args_ge_6": 173,
-  "func_args_ge_10": 52,
-  "funcs_gt_120": 28,
+  "func_args_ge_6": 170,
+  "func_args_ge_10": 49,
+  "funcs_gt_120": 27,
   "funcs_gt_150": 15,
   "main_gt_80": 10,
   "obj_reader_funcs": 0,
@@ -29,10 +29,5 @@
   "dup_groups": 0,
   "dup_excess": 0
  },
- "allowed_cycles": [
-  [
-   "uv_legalize",
-   "uv_merge_engine"
-  ]
- ]
+ "allowed_cycles": []
 }

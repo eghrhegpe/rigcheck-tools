@@ -840,6 +840,13 @@ _ClosureContext = collections.namedtuple(
     "_ClosureContext", "V F FT orig tris all_faces pairs")
 
 
+def _audit_closure_candidate(ctx, uv, ft, ref_dist, distortion_tol):
+    """对精确闭合候选统一走合法性审计 + 畸变预算比；三处候选搜索共用。"""
+    ok, info = _legal_on_faces(ctx.V, uv, ctx.F, ft, ctx.all_faces)
+    dist = _distortion(uv, ctx.orig, ctx.tris)
+    return ok, info, dist, _distortion_within_limit(dist, ref_dist, distortion_tol)
+
+
 def _make_closure_result(mode, fields, relax_alpha=None):
     uv, ft, info, dist = fields
     res = {"mode": mode, "uv": uv, "ft": ft, "info": info, "dist": dist}
@@ -856,7 +863,7 @@ def _try_repair_exact_merge(ctx, base_uv, rest_uv, ref_dist, distortion_tol):
     就可以独立尝试精确闭合；成功与否只由完整合法性、重叠和畸变预算决定。
     返回 (result_or_None, options)。result 含 mode/uv/ft/info/dist。
     """
-    V, F, FT, orig, tris, all_faces, pairs = ctx
+    V, F, FT, tris, pairs = ctx.V, ctx.F, ctx.FT, ctx.tris, ctx.pairs
     _, repaired_FT = _snap_merge_seam_mode(base_uv, FT, pairs, "mean")
     seam_vts = sorted({int(t) for pr in pairs for t in pr})
     near_vts = set(seam_vts)
@@ -919,10 +926,8 @@ def _try_repair_exact_merge(ctx, base_uv, rest_uv, ref_dist, distortion_tol):
         cand_uv, repair_info = _repair_merged_seam_targets(
             base_uv, rest_uv, pairs, tris, overlap_fn=overlap_cb,
             quality_fn=_quality)
-        ok_cand, info_cand = _legal_on_faces(
-            V, cand_uv, F, repaired_FT, all_faces)
-        dist_cand = _distortion(cand_uv, orig, tris)
-        dist_ok_cand = _distortion_within_limit(dist_cand, ref_dist, distortion_tol)
+        ok_cand, info_cand, dist_cand, dist_ok_cand = _audit_closure_candidate(
+            ctx, cand_uv, repaired_FT, ref_dist, distortion_tol)
         options.append({"mode": repair_mode, "legal": bool(ok_cand),
                         "distortion_ok": bool(dist_ok_cand),
                         "bad_triangles": repair_info.get("bad_triangles"),
@@ -1210,9 +1215,8 @@ def _try_relax_closed_candidate(ctx, base_uv, ref_dist, distortion_tol, iteratio
     relaxed_uv = _solve_closed_uv(base_uv, orig, topology, iterations=iterations)
     for alpha in _RELAX_ALPHAS:
         cand_uv = relaxed_uv if alpha == 1.0 else base_uv + alpha * (relaxed_uv - base_uv)
-        ok, info = _legal_on_faces(V, cand_uv, F, rel_FT, all_faces)
-        dist = _distortion(cand_uv, orig, tris)
-        dist_ok = _distortion_within_limit(dist, ref_dist, distortion_tol)
+        ok, info, dist, dist_ok = _audit_closure_candidate(
+            ctx, cand_uv, rel_FT, ref_dist, distortion_tol)
         if ok and dist_ok:
             return {"uv": cand_uv, "ft": rel_FT, "info": info, "dist": dist,
                     "relaxed": True, "relax_alpha": float(alpha)}
@@ -1227,7 +1231,7 @@ def _try_exact_closure_modes(ctx, base_uv, ref_dist, distortion_tol,
     与旧流程保持一致：遇到首个“合法且预算内”的直接候选立即停止；直接候选全失败时，
     按模式顺序对合法候选尝试闭缝松弛。所有验收走同一合法性与畸变预算。
     """
-    V, F, FT, orig, tris, all_faces, pairs = ctx
+    FT, pairs = ctx.FT, ctx.pairs
     options = []
     legal_snaps = []
     tried_modes = []
@@ -1235,9 +1239,8 @@ def _try_exact_closure_modes(ctx, base_uv, ref_dist, distortion_tol,
     for mode in _CLOSURE_MODES:
         tried_modes.append(mode)
         u_mode, ft_mode = _snap_merge_seam_mode(base_uv, FT, pairs, mode)
-        ok_mode, info_mode = _legal_on_faces(V, u_mode, F, ft_mode, all_faces)
-        dist_mode = _distortion(u_mode, orig, tris)
-        dist_ok_mode = _distortion_within_limit(dist_mode, ref_dist, distortion_tol)
+        ok_mode, info_mode, dist_mode, dist_ok_mode = _audit_closure_candidate(
+            ctx, u_mode, ft_mode, ref_dist, distortion_tol)
         option = {"mode": mode, "legal": bool(ok_mode),
                   "distortion_ok": bool(dist_ok_mode)}
         if record_distortion:
