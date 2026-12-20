@@ -132,7 +132,7 @@ if DRAW:
 # ════════════════════════════════════════════════════════════ blender 模式
 import bpy  # noqa: E402
 
-from pen import pen_ruler as pl
+from core import pen_ruler as pl
 import rigcheck_util as ru
 import skirt_metrics as SM  # noqa: E402
 

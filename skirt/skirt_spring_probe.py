@@ -30,7 +30,7 @@ import bpy, sys, os, math, json
 import numpy as np
 from mathutils import Vector
 
-from pen import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
+from core import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
 from core.units_contract import waist_z  # noqa: E402
 from proc_io import write_json  # noqa: E402
 

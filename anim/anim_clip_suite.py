@@ -110,7 +110,7 @@ def _maybe_skirt_follow():
     if os.environ.get("CLIP_SKIRT_FOLLOW", "") not in ("1", "true", "yes", "on"):
         return
     try:
-        from skirt import skirt_follow
+        from core import skirt_follow
         skirt_follow.apply(arm)
     except Exception as exc:
         print("SKIRT_FOLLOW_FAIL %s" % exc)

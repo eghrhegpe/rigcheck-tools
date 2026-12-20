@@ -28,7 +28,7 @@ from core.cli import payload as _argv  # noqa: E402
 from core import shot_meta as SMETA    # noqa: E402  抬头（sha8/时间）
 from tools.viewer import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from preview import preview_geom
-from tools.geometry import topology
+from core import topology
 from rigcheck_util import write_json, read_json, run_capture, py_argv  # noqa: E402
 from paths_hash import TOOL_REPO_ROOT, sha256_of  # noqa: E402
 from core.mesh_topo import union_find

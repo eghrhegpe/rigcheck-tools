@@ -74,7 +74,7 @@ import sys as _sys
 _sd = _os.path.dirname(_os.path.abspath(__file__))
 if _sd not in _sys.path:
     _sys.path.insert(0, _sd)
-from hair.hair_cross import penetration as _penetration  # noqa: E402
+from core.hair_cross import penetration as _penetration  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 

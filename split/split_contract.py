@@ -31,7 +31,7 @@ import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半
 from tools.asset import asset_contract as ac  # noqa: E402  五项的唯一实现
 from core import verdict_map as qa       # noqa: E402  六档 QA 结论（docs/1157，additive）
 from core import gate_rc                # noqa: E402  退出码语义唯一事实源
-from tools.geometry import topology               # noqa: E402  壳连通唯一实现
+from core import topology                        # noqa: E402  壳连通唯一实现
 from proc_io import write_json  # noqa: E402
 
 
