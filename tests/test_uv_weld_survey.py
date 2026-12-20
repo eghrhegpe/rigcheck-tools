@@ -98,6 +98,12 @@ class TestWeldSurvey(unittest.TestCase):
             data = S.survey(src, workers=1, run_solver=False)
             self.assertEqual(data["counts"]["by_status"].get("SKIPPED_NO_SOLVER"), 1)
 
+    def test_unknown_option_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = self._write_src(td)
+            with self.assertRaises(TypeError):
+                S.survey(src, bogus_option=1)
+
 
 if __name__ == "__main__":
     unittest.main()

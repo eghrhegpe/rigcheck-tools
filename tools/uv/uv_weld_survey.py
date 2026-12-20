@@ -87,40 +87,20 @@ def _extract_pair_patch(ctx, pair):
     return V2, VT2, F2, FT2, post_recs
 
 
-def _run_one(task):
-    """worker：对单个岛对做抽离与可选求解，返回精简结果行。"""
-    pair, pre_edges, pre_length_mm, opts = task
-    C = _SCAN_CTX
-    face_count = len(C["face_lists"].get(int(pair[0]), ())) + len(C["face_lists"].get(int(pair[1]), ()))
-    row = {
-        "islands": [int(pair[0]), int(pair[1])],
-        "faces": int(face_count),
-        "pre_cut_edges": int(pre_edges),
-        "pre_cut_length_mm": round(float(pre_length_mm), 3),
-    }
-    max_faces = int(opts.get("max_faces", 1200))
-    run_solver = bool(opts.get("run_solver", True))
-    if not run_solver:
-        row["solver"] = {"status": "SKIPPED_NO_SOLVER"}
-        return row
-    if face_count > max_faces:
-        row["solver"] = {"status": "SKIPPED_TOO_LARGE", "max_faces": max_faces}
-        return row
-    try:
-        V2, VT2, F2, FT2, post_recs = _extract_pair_patch(C, pair)
-    except Exception as ex:  # pragma: no cover - 防御性兜底，真实资产不应触发
-        row["solver"] = {"status": "EXTRACT_ERROR", "error": repr(ex)}
-        return row
+def _record_post_seams(row, post_recs, pre_edges, pre_length_mm):
+    """记录抽离后切口统计并返回供求解器使用的边列表。"""
     post_len = float(sum(r["length_mm"] for r in post_recs))
     row["post_cut_edges"] = int(len(post_recs))
     row["post_cut_length_mm"] = round(post_len, 3)
     row["extra_cut_edges"] = int(len(post_recs) - pre_edges)
     row["extra_cut_length_mm"] = round(post_len - float(pre_length_mm), 3)
     row["extra_seams"] = bool(len(post_recs) != pre_edges)
-    cut = [tuple(sorted(r["edge"])) for r in post_recs]
-    pairs = W.resolve_corner_pairs(F2, FT2, cut)
-    row["corner_pairs"] = len(pairs)
-    t0 = time.time()
+    return [tuple(sorted(r["edge"])) for r in post_recs]
+
+
+def _solve_patch(mesh, pairs, opts, t0):
+    """对单个岛对调用增量缝合法并收口 solver 报告字段。"""
+    V2, VT2, F2, FT2 = mesh
     res = W.incremental_seam_weld(
         V2, VT2, F2, FT2, pairs,
         rings=opts.get("rings", 2),
@@ -133,7 +113,7 @@ def _run_one(task):
     dist = rep.get("final_distortion") or {}
     rejected = rep.get("rejected") or []
     last_rej = rejected[-1] if rejected else {}
-    row["solver"] = {
+    return {
         "status": res.get("status"),
         "reason": rep.get("reason"),
         "prealign_alpha": pre.get("accepted_alpha"),
@@ -159,6 +139,37 @@ def _run_one(task):
         "final_area_p99": dist.get("area_p99"),
         "runtime_s": round(time.time() - t0, 3),
     }
+
+
+def _run_one(task):
+    """worker：对单个岛对做抽离与可选求解，返回精简结果行。"""
+    pair, pre_edges, pre_length_mm, opts = task
+    C = _SCAN_CTX
+    face_count = len(C["face_lists"].get(int(pair[0]), ())) + len(C["face_lists"].get(int(pair[1]), ()))
+    row = {
+        "islands": [int(pair[0]), int(pair[1])],
+        "faces": int(face_count),
+        "pre_cut_edges": int(pre_edges),
+        "pre_cut_length_mm": round(float(pre_length_mm), 3),
+    }
+    max_faces = int(opts.get("max_faces", 1200))
+    run_solver = bool(opts.get("run_solver", True))
+    if not run_solver:
+        row["solver"] = {"status": "SKIPPED_NO_SOLVER"}
+        return row
+    if face_count > max_faces:
+        row["solver"] = {"status": "SKIPPED_TOO_LARGE", "max_faces": max_faces}
+        return row
+    try:
+        V2, VT2, F2, FT2, post_recs = _extract_pair_patch(C, pair)
+    except Exception as ex:  # pragma: no cover - 防御性兜底，真实资产不应触发
+        row["solver"] = {"status": "EXTRACT_ERROR", "error": repr(ex)}
+        return row
+    cut = _record_post_seams(row, post_recs, pre_edges, pre_length_mm)
+    pairs = W.resolve_corner_pairs(F2, FT2, cut)
+    row["corner_pairs"] = len(pairs)
+    t0 = time.time()
+    row["solver"] = _solve_patch((V2, VT2, F2, FT2), pairs, opts, t0)
     return row
 
 
@@ -177,9 +188,21 @@ def _counts(rows):
             "by_reason": dict(reason.most_common()), "extra_seam_pairs": extra}
 
 
-def survey(obj_path, max_faces=1200, workers=0, rings=2, max_rings=2,
-           iterations=6, run_solver=True, limit=None, min_faces=0):
-    """扫描 obj 的所有跨岛共享边对；返回可直接 JSON 序列化的汇总。"""
+_SURVEY_DEFAULTS = {
+    "max_faces": 1200, "workers": 0, "rings": 2, "max_rings": 2,
+    "iterations": 6, "run_solver": True, "limit": None, "min_faces": 0,
+}
+
+
+def survey(obj_path, **opts):
+    """扫描 obj 的所有跨岛共享边对；扫描选项全部走关键字，返回可 JSON 序列化的汇总。"""
+    extra = set(opts) - set(_SURVEY_DEFAULTS)
+    if extra:
+        raise TypeError("uv_weld_survey.survey() unknown keyword(s): " + ", ".join(sorted(extra)))
+    cfg = {**_SURVEY_DEFAULTS, **opts}
+    max_faces, workers = cfg["max_faces"], cfg["workers"]
+    rings, max_rings, iterations = cfg["rings"], cfg["max_rings"], cfg["iterations"]
+    run_solver, limit, min_faces = cfg["run_solver"], cfg["limit"], cfg["min_faces"]
     t0 = time.time()
     ctx = _preprocess_source(obj_path)
     pairs_sorted = sorted(ctx["by_pair"].items(),
