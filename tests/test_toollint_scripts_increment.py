@@ -79,6 +79,13 @@ class ScriptsIncrementOnly(unittest.TestCase):
         src = (HERE / "toollint.py").read_text(encoding="utf-8")
         self.assertIn("only=set(nf_stems)", src)
 
+    def test_new_script_paths_excludes_library_modules(self):
+        """core/ 是 architecture.json 声明的纯库，不应进入 scripts-increment 判定。"""
+        paths = {"core/uv_atlas_io.py", "core/uv_terms.py",
+                 "tools/uv/uv_area_budget.py", "tests/test_uv_legalize.py"}
+        got = toollint._new_script_paths(HERE, paths)
+        self.assertEqual(got, ["tests/test_uv_legalize.py", "tools/uv/uv_area_budget.py"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

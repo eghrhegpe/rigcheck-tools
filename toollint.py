@@ -3773,6 +3773,19 @@ def _new_py_all(here: Path, since: str = ""):
                   if p.endswith(".py") and (here / p).is_file())
 
 
+def _new_script_paths(here: Path, paths):
+    """从新增 .py 里排除 `architecture.json.libraries` 声明的纯库目录。
+
+    `run_fast` 的行级规则会扫全层级 .py，但 `scripts-increment` 只该判脚本。
+    不筛这一步，新拆出的 `core/uv_*.py` 纯库模块会被误报成「新增未收编根级脚本」；
+    tests/ 等入口仍保留，交给 `check_scripts_increment` 的既有口径判定。
+    """
+    import registry
+    manifest = registry.architecture_manifest(here)
+    lib_roots = set((manifest.get("libraries") or {}).keys())
+    return sorted(p for p in paths if p.split("/", 1)[0] not in lib_roots)
+
+
 def _diff_py_all(here: Path, since: str = ""):
     """全层级行级规则保留 __init__.py，并复用同一份重命名行号口径。"""
     files, _, added = _diff_py(here, since, include_init=True)
@@ -3828,7 +3841,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
         return [h for h in hits if h[0] in keep_set and h[1] in (added.get(h[0]) or set())]
 
     if files:
-        nf_stems = sorted(p[:-3] for p in newf)
+        nf_stems = sorted(p[:-3] for p in _new_script_paths(here, newf))
         sinc = check_scripts_increment(root, here, extra=nf_stems, only=set(nf_stems))
         if sinc["error"]:
             rc = 1
