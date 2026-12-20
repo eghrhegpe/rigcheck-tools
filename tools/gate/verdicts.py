@@ -75,6 +75,9 @@ EXPLICIT = {
     # —— viewer 面映射安全位：SAFE = 口径一致可放行；REJECT = 映射不可信，必须拦 ——
     "SAFE": "PASS",
     "REJECT": "FAIL",
+    # —— 源 UV 三档闸门（uv_gate_tier.source_gate）：分流动作词而非质量判词 ——
+    "DIRECT": "PASS",   # 源可直接复用
+    "REPAIR": "WARN",   # 需修复/谨慎（BLOCK 已由前缀映射为 ERROR）
 }
 
 # 顺序有意义：先长前缀，再短前缀
