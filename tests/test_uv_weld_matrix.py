@@ -75,6 +75,13 @@ class TestMatrix(unittest.TestCase):
         with self.assertRaises(ValueError):
             M.run_matrix(V, VT, F, FT, cut, experiments=["Z9"])
 
+    def test_unknown_option_rejected(self):
+        V, VT, F, FT, cut = grids()
+        with self.assertRaises(TypeError):
+            M.run_matrix(V, VT, F, FT, cut, bogus_option=1)
+        with self.assertRaises(TypeError):
+            M.run_experiment(V, VT, F, FT, cut, "A0", bogus_option=1)
+
 
 if __name__ == "__main__":
     unittest.main()

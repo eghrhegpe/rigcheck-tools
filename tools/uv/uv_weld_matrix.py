@@ -74,8 +74,28 @@ def _audit_legal(V, VT, F, FT):
     return bool(ok), info
 
 
-def _zero_cut_control(V, VT, F, FT, rings=None):
+def _parse_options(fn_name, defaults, opts):
+    extra = [key for key in opts if key not in defaults]
+    if extra:
+        raise TypeError(f"{fn_name}() unknown option(s): {', '.join(sorted(extra))}")
+    return {**defaults, **opts}
+
+
+def _rounded_distortion(cand, ref, F, FT):
+    """畸变统计统一保留 8 位；非 float 字段原样保留。"""
+    return {k: round(v, 8) if isinstance(v, float) else v
+            for k, v in W._distortion(cand, ref, W._triangles(F, FT)).items()}
+
+
+def _zero_cut_status(ok, info, delta):
+    if not ok:
+        return "REJECT_FLIP" if info.get("flipped") or info.get("degenerate") else "REJECT_OVERLAP"
+    return "LEGAL_UNCHANGED" if delta < 1e-8 else "LEGAL_OPTIMIZED"
+
+
+def _zero_cut_control(mesh, rings=None):
     """A1/A2：不闭合切口，仅真实运行 ARAP+preserve 求解器；记录位移与合法性。"""
+    V, VT, F, FT = mesh
     n_vt = len(VT)
     if rings is None:
         movable = list(range(n_vt))
@@ -87,54 +107,48 @@ def _zero_cut_control(V, VT, F, FT, rings=None):
                             preserve=0.15, iterations=8)
     ok, info = _audit_legal(V, cand, F, FT)
     delta = float(np.max(np.abs(cand - VT))) if n_vt else 0.0
-    status = ("LEGAL_UNCHANGED" if delta < 1e-8 else "LEGAL_OPTIMIZED") if ok else (
-        "REJECT_FLIP" if info.get("flipped") or info.get("degenerate") else "REJECT_OVERLAP")
+    status = _zero_cut_status(ok, info, delta)
     return cand, status, {"legal": bool(ok), "audit": info,
                           "delta_max": delta, "movable": len(movable),
                           "status": status, "reason": "zero_cut_control"}
 
 
-def run_experiment(V, VT, F, FT, cut_edges, name, cut_override=None,
-                   rings=2, max_rings=8, full_island=False):
-    t0 = time.time()
-    cut = list(cut_edges if cut_override is None else cut_override)
-    pairs = W.resolve_corner_pairs(F, FT, cut)
-    base = {
-        "experiment": name,
-        "cut_edges": len(cut),
-        "cut_length_mm": round(W.seam_cut_length_mm(V, cut), 3),
-        "pairs": len(pairs),
-        "faces": len(F),
-    }
-    if name == "A0":
-        ok, info = _audit_legal(V, VT, F, FT)
-        base.update({"status": "LEGAL_UNCHANGED" if ok else "REJECT_ORIGINAL_INVALID",
-                     "reason": "baseline_no_optimization", "legal": bool(ok), "audit": info,
-                     "distortion": {k: round(v, 8) if isinstance(v, float) else v
-                                    for k, v in W._distortion(VT, VT, W._triangles(F, FT)).items()},
-                     "runtime_s": round(time.time() - t0, 3)})
-        return None, base
-    if name in ("A1", "A2"):
-        # 零切缝修改对照：A1 局部（切口邻近环），A2 全岛
-        if name == "A1" and pairs:
-            seeds = sorted({t for p in pairs for t in p})
-            movable = W.region_geodesic_rings(F, FT, seeds, 2)
-            cand = W.solve_local_uv(VT, VT, F, FT, movable, [], seam_strength=0.0,
-                                    preserve=0.15, iterations=8)
-            ok, info = _audit_legal(V, cand, F, FT)
-            delta = float(np.max(np.abs(cand - VT)))
-            status = ("LEGAL_UNCHANGED" if delta < 1e-8 else "LEGAL_OPTIMIZED") if ok else (
-                "REJECT_FLIP" if info.get("flipped") or info.get("degenerate") else "REJECT_OVERLAP")
-            rep = {"legal": bool(ok), "audit": info, "delta_max": delta,
-                   "movable": len(movable), "status": status, "reason": "zero_cut_local_control"}
-        else:
-            cand, status, rep = _zero_cut_control(V, VT, F, FT, rings=None)
-        base.update(rep)
-        base["distortion"] = {k: round(v, 8) if isinstance(v, float) else v
-                              for k, v in W._distortion(cand, VT, W._triangles(F, FT)).items()}
-        base["runtime_s"] = round(time.time() - t0, 3)
-        return None, base
-    # 缝合实验：B1–B5 / C1
+def _baseline_row(base, mesh, t0):
+    """A0：原切口/原 UV 的合法性基线。"""
+    V, VT, F, FT = mesh
+    ok, info = _audit_legal(V, VT, F, FT)
+    base.update({"status": "LEGAL_UNCHANGED" if ok else "REJECT_ORIGINAL_INVALID",
+                 "reason": "baseline_no_optimization", "legal": bool(ok), "audit": info,
+                 "distortion": _rounded_distortion(VT, VT, F, FT),
+                 "runtime_s": round(time.time() - t0, 3)})
+    return base
+
+
+def _zero_cut_row(base, mesh, name, pairs, t0):
+    """A1/A2：零切缝修改对照行；A1 有切口时只动切口邻近 2-ring，否则退化为全岛。"""
+    V, VT, F, FT = mesh
+    if name == "A1" and pairs:
+        seeds = sorted({t for p in pairs for t in p})
+        movable = W.region_geodesic_rings(F, FT, seeds, 2)
+        cand = W.solve_local_uv(VT, VT, F, FT, movable, [], seam_strength=0.0,
+                                preserve=0.15, iterations=8)
+        ok, info = _audit_legal(V, cand, F, FT)
+        delta = float(np.max(np.abs(cand - VT)))
+        status = _zero_cut_status(ok, info, delta)
+        rep = {"legal": bool(ok), "audit": info, "delta_max": delta,
+               "movable": len(movable), "status": status, "reason": "zero_cut_local_control"}
+    else:
+        cand, status, rep = _zero_cut_control(mesh, rings=None)
+    base.update(rep)
+    base["distortion"] = _rounded_distortion(cand, VT, F, FT)
+    base["runtime_s"] = round(time.time() - t0, 3)
+    return base
+
+
+def _weld_row(base, mesh, pairs, opts, t0):
+    """B1–B5 / C1：缝合求解并收口报告字段。"""
+    V, VT, F, FT = mesh
+    rings, max_rings, full_island = opts["rings"], opts["max_rings"], opts["full_island"]
     if full_island:
         rings_arg, max_rings_arg = None, None
         mode = "full_island"
@@ -165,8 +179,37 @@ def run_experiment(V, VT, F, FT, cut_edges, name, cut_override=None,
     return (res if res["status"] == "WELDED" else None), base
 
 
-def run_matrix(V, VT, F, FT, cut_edges, short_cut=None, experiments=None,
-               save_obj_dir=None, obj_stem="uv", src_path=None):
+_EXPERIMENT_DEFAULTS = {"cut_override": None, "rings": 2, "max_rings": 8, "full_island": False}
+_MATRIX_DEFAULTS = {"short_cut": None, "experiments": None, "save_obj_dir": None,
+                    "obj_stem": "uv", "src_path": None}
+
+
+def run_experiment(V, VT, F, FT, cut_edges, name, **opts):
+    """运行单个对照实验；选项 cut_override/rings/max_rings/full_island 均走关键字。"""
+    o = _parse_options("run_experiment", _EXPERIMENT_DEFAULTS, opts)
+    t0 = time.time()
+    cut = list(cut_edges if o["cut_override"] is None else o["cut_override"])
+    pairs = W.resolve_corner_pairs(F, FT, cut)
+    base = {
+        "experiment": name,
+        "cut_edges": len(cut),
+        "cut_length_mm": round(W.seam_cut_length_mm(V, cut), 3),
+        "pairs": len(pairs),
+        "faces": len(F),
+    }
+    mesh = (V, VT, F, FT)
+    if name == "A0":
+        return None, _baseline_row(base, mesh, t0)
+    if name in ("A1", "A2"):
+        return None, _zero_cut_row(base, mesh, name, pairs, t0)
+    return _weld_row(base, mesh, pairs, o, t0)
+
+
+def run_matrix(V, VT, F, FT, cut_edges, **opts):
+    """运行 A0–C1 对照矩阵；short_cut/experiments/save_obj_dir/obj_stem/src_path 走关键字。"""
+    o = _parse_options("run_matrix", _MATRIX_DEFAULTS, opts)
+    short_cut, experiments = o["short_cut"], o["experiments"]
+    save_obj_dir, obj_stem, src_path = o["save_obj_dir"], o["obj_stem"], o["src_path"]
     exp_names = experiments or ["A0", "A1", "A2", "B1", "B2", "B3", "B4", "B5", "C1"]
     derived_short, short_mm = prefix_cut_by_length(V, cut_edges, 191.0)
     if short_cut is not None:
