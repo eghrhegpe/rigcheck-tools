@@ -24,7 +24,8 @@
 
 3. **禁止新增重复布局字面量**
    - 同一布局路径字面量（如 `_rigcheck/reports/`、`rigcheck-assets/`、`reports/visual_proof/`）不得在多个业务模块里各自硬编码；应收敛到 `paths.py` / `paths_hash.py` 的常量或路径 API。
-   - `audit` 会列出跨文件重复字面量与重复拼接签名；存量命中已入基线，新文件/新增次数会让 `check` 失败。
+   - 规范常量单一来源在 `paths_hash.py`：`REPORTS_DIRNAME`、`VOLUME_ASSETS` / `VOLUME_DIST` / `VOLUME_BINDING` / `VOLUME_OPEN`、`MAIN_REPO_NAME`、`LOGICAL_TOOL_PREFIX` / `LOGICAL_TOOL_PREFIX_SLASH`、`LOGICAL_REPORTS_PREFIX` / `LOGICAL_REPORTS_PREFIX_SLASH`、`LEGACY_VISUAL_PROOF_REL`、`REPORTS_SHOTS_REL`、`SHOTS_SPEC_REL`；`rigcheck_util` 同步 re-export，业务脚本一律 import 常量。
+   - `audit` 会列出跨文件重复字面量与重复拼接签名；当前基线已清零，任何新增命中都会让 `check` 失败。
 
 4. **修改流程（每次改路径代码都执行）**
    1. 先跑 `map` 更新依赖图，确认改动会影响的模块/路径 API/环境变量边；

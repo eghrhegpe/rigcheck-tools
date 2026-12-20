@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 from infrastructure.reports import critique_log as CL  # noqa: E402
 from infrastructure.registry import input_provenance as PV  # noqa: E402
-from paths_hash import tool_repo_root  # noqa: E402
+from paths_hash import LOGICAL_TOOL_PREFIX, LOGICAL_TOOL_PREFIX_SLASH, tool_repo_root  # noqa: E402
 from paths import tool_logical  # noqa: E402
 
 RULES = {
@@ -53,7 +53,7 @@ RULES = {
 def _resolve_family(root: Path, path: str) -> tuple[str | None, str]:
     """R1：`_rigcheck/x.py` 缺失时，在 `_rigcheck/*/x.py` 里找唯一命中。"""
     p = Path(path)
-    if len(p.parts) != 2 or p.parts[0] != "_rigcheck":
+    if len(p.parts) != 2 or p.parts[0] != LOGICAL_TOOL_PREFIX:
         return None, "不在 R1 形态（须为 _rigcheck/<单层文件>）"
     base = p.name
     root_rc = tool_repo_root(root)
@@ -99,7 +99,7 @@ def propose(root: Path, ledger: dict) -> tuple[list[dict], list[dict]]:
                     continue
                 if ep in seen:                      # 同一路径只解析一次
                     new, why = seen[ep]
-                elif ep.startswith("_rigcheck/"):
+                elif ep.startswith(LOGICAL_TOOL_PREFIX_SLASH):
                     new, why = _resolve_family(root, ep)
                 elif ep.startswith("docs/"):
                     new, why = _resolve_archive(root, ep)
@@ -111,7 +111,7 @@ def propose(root: Path, ledger: dict) -> tuple[list[dict], list[dict]]:
                     continue
                 tail = str(ev)[len(ep):]             # 保留 `:12-34`
                 changes.append({"finding": fid, "from": ev, "to": new + tail,
-                                "rule": "family" if ep.startswith("_rigcheck/") else "archive"})
+                                "rule": "family" if ep.startswith(LOGICAL_TOOL_PREFIX_SLASH) else "archive"})
     return changes, unresolved
 
 
@@ -131,7 +131,7 @@ def propose_landed(root: Path, ledger: dict) -> tuple[list[dict], list[dict]]:
                 tok = m.group(0).rstrip(".")
                 if (root / tok).exists():
                     continue
-                if tok.startswith("_rigcheck/"):
+                if tok.startswith(LOGICAL_TOOL_PREFIX_SLASH):
                     new, why = _resolve_family(root, tok)
                 elif tok.startswith("docs/"):
                     new, why = _resolve_archive(root, tok)
@@ -142,7 +142,7 @@ def propose_landed(root: Path, ledger: dict) -> tuple[list[dict], list[dict]]:
                                        "why": "landed：" + why})
                     continue
                 changes.append({"finding": f.get("id"), "from": tok, "to": new,
-                                "rule": "family" if tok.startswith("_rigcheck/") else "archive",
+                                "rule": "family" if tok.startswith(LOGICAL_TOOL_PREFIX_SLASH) else "archive",
                                 "field": "landed"})
     # 去重（同一 finding 同一 token 只记一次）
     uniq, seen = [], set()

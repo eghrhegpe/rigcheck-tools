@@ -2625,7 +2625,7 @@ def render(doc: dict) -> str:
         p(f"    证据: {ev or '—'} | {nums}")
         if a.get("pointer") is not None:
             _d = str(a.get("diary") or "说明.md").replace("\\", "/")
-            _tag = "（成品区）" if _d.startswith("rigcheck-dist/") else ""
+            _tag = "（成品区）" if _d.startswith(f"{VOLUME_DIST}/") else ""
             ptr = f"说明.md{_tag}→S{a['pointer']}（{a['pointer_src']}）"
         elif any(f["code"] == "NO_SHUOMING" for f in a.get("flags") or []):
             ptr = "缺 说明.md"

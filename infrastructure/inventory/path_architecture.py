@@ -40,8 +40,16 @@ from proc_io import atomic_write_text, read_json, write_json  # noqa: E402
 from paths_hash import (  # noqa: E402
     DIST_MARK,
     INVAR_MARK,
+    LEGACY_TOOL_DIRNAME,
+    LOGICAL_REPORTS_PREFIX_SLASH,
     LOGICAL_TOOL_PREFIX,
+    MAIN_REPO_NAME,
+    REPORTS_DIRNAME,
     TOOL_REPO_ROOT,
+    VOLUME_ASSETS,
+    VOLUME_BINDING,
+    VOLUME_DIST,
+    VOLUME_OPEN,
     Roots,
     get_roots,
 )
@@ -57,8 +65,8 @@ SCHEMA_BASELINE = "path-architecture-baseline/v1"
 SKIP_DIRS = {"tests", "archive", "reports", ".git", "__pycache__", ".work",
              "node_modules", "vendor", "fixtures", "testdata"}
 LAYOUT_SEGMENTS = {
-    "_rigcheck", "rigcheck", "rigcheck-assets", "rigcheck-dist",
-    "rigcheck-binding", "rigcheck-open", "assets-3d-model", "reports",
+    LOGICAL_TOOL_PREFIX, LEGACY_TOOL_DIRNAME, VOLUME_ASSETS, VOLUME_DIST,
+    VOLUME_BINDING, VOLUME_OPEN, MAIN_REPO_NAME, REPORTS_DIRNAME,
 }
 ROOT_ENV_VARS = {
     "RIGCHECK_TOOL_ROOT", "RIGCHECK_MAIN_ROOT", "RIGCHECK_REPORTS_ROOT",
@@ -77,6 +85,11 @@ PATH_HASH_SYMBOLS = {
     "effective_tool_root", "auto_bind_root", "binding_env_root", "asset_dir_candidates",
     "ledger_path", "dist_path", "asset_path", "default_asset_root",
     "is_reports_under", "same_asset_file",
+    "REPORTS_DIRNAME", "VOLUME_ASSETS", "VOLUME_DIST", "VOLUME_BINDING", "VOLUME_OPEN",
+    "MAIN_REPO_NAME", "LEGACY_TOOL_DIRNAME", "LOGICAL_TOOL_PREFIX",
+    "LOGICAL_TOOL_PREFIX_SLASH", "LOGICAL_REPORTS_PREFIX", "LOGICAL_REPORTS_PREFIX_SLASH",
+    "LEGACY_VISUAL_PROOF_REL", "REPORTS_SHOTS_REL", "SHOTS_SPEC_REL",
+    "REPORT_BACKUP_MANIFEST_REL", "REPORT_CRITERIA_AUDIT_REL",
 }
 PATH_FACADE_SYMBOLS = {
     "REPORTS", "SHOTS", "FIXTURES_SHOTS", "FIXTURES_VRT", "ANALYSIS", "LEGACY",
@@ -295,8 +308,8 @@ def _markers(value: str) -> list[str]:
 
 
 _STRONG_LAYOUT_ROOTS = {
-    "_rigcheck", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding",
-    "rigcheck-open", "assets-3d-model",
+    LOGICAL_TOOL_PREFIX, VOLUME_ASSETS, VOLUME_DIST, VOLUME_BINDING,
+    VOLUME_OPEN, MAIN_REPO_NAME,
 }
 _REGEX_FUNCS = {"sub", "subn", "compile", "match", "search", "fullmatch",
                 "findall", "finditer", "split"}

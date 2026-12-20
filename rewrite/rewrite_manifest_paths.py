@@ -8,17 +8,18 @@ import argparse, json
 from pathlib import Path
 
 import paths
+from paths_hash import LEGACY_VISUAL_PROOF_REL, LOGICAL_TOOL_PREFIX_SLASH, REPORTS_SHOTS_REL  # noqa: E402
 ROOT = paths.HERE
 REPORTS = paths.REPORTS
 
 
 def _map(s, shots_root):
-    if "reports/visual_proof/" not in s:
+    if LEGACY_VISUAL_PROOF_REL not in s:
         return s, True
-    if s.startswith("_rigcheck/"):
-        new = s[len("_rigcheck/"):].replace("reports/visual_proof/", "reports/shots/")
+    if s.startswith(LOGICAL_TOOL_PREFIX_SLASH):
+        new = s[len(LOGICAL_TOOL_PREFIX_SLASH):].replace(LEGACY_VISUAL_PROOF_REL, REPORTS_SHOTS_REL)
     else:
-        new = s.replace("reports/visual_proof/", "reports/shots/")
+        new = s.replace(LEGACY_VISUAL_PROOF_REL, REPORTS_SHOTS_REL)
     return new, Path(new).exists()
 
 
@@ -27,7 +28,7 @@ def walk(obj, shots_root, missing):
         return {k: walk(v, shots_root, missing) for k, v in obj.items()}
     if isinstance(obj, list):
         return [walk(v, shots_root, missing) for v in obj]
-    if isinstance(obj, str) and "reports/visual_proof/" in obj:
+    if isinstance(obj, str) and LEGACY_VISUAL_PROOF_REL in obj:
         new, ok = _map(obj, shots_root)
         if not ok:
             missing.append((obj, new))

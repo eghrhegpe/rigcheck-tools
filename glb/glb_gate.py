@@ -35,7 +35,7 @@ from rig.rig_families import verdict as anatomy_verdict  # noqa: E402  （同目
 from rig.rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
 from tools.glb.glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import VOLUME_DIST, reports_root  # noqa: E402  报告根唯一事实源
 from proc_io import write_json  # noqa: E402
 
 try:                    # 头注既定「numpy 可选，用于加速权重扫描」，R14 把这句兑现进实现
@@ -102,9 +102,9 @@ def _split_verdict_for(path, reports_dir=None):
     ——「没测过」不等于「过」，但也不该在这里编造红灯（判据只在有读数时成立）。
     """
     parts = Path(path).parts
-    if "rigcheck-dist" not in parts:
+    if VOLUME_DIST not in parts:
         return None, None
-    i = parts.index("rigcheck-dist")
+    i = parts.index(VOLUME_DIST)
     if len(parts) <= i + 1:
         return None, None
     asset = parts[i + 1]

@@ -32,7 +32,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rigcheck_util import read_json  # noqa: E402
+from rigcheck_util import MAIN_REPO_NAME, read_json  # noqa: E402
 from tools.glb import glbchunk  # noqa: E402
 
 # Rigify DEF-* 骨名 → VRM 1.0 humanoid 语义名。
@@ -564,7 +564,7 @@ def main():
     ap.add_argument("glb", help="输入 GLB（已含 DEF-* 骨架）")
     ap.add_argument("--out", required=True, help="输出 VRM-ready GLB")
     ap.add_argument("--name", default="", help="VRM meta.name（资产名）")
-    ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
+    ap.add_argument("--author", default=MAIN_REPO_NAME, help="VRM meta.author")
     ap.add_argument("--spring-tags", default=None,
                     help="按标签表建 spring（四十五轮）：只生成 status=built 的链，缺节点/段长即 SystemExit")
     ap.add_argument("--name-map", default=None,

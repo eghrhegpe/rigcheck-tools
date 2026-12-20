@@ -26,10 +26,10 @@ from collections import Counter, defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 from proc_io import write_json, run_capture, git_argv  # noqa: E402
-from paths_hash import text_digest, reports_root  # noqa: E402  摘要/报告根唯一实现
+from paths_hash import REPORTS_DIRNAME, VOLUME_DIST, text_digest, reports_root  # noqa: E402  摘要/报告根唯一实现
 # archive/ 是墓地（archive/dead_tools/<日期>/）：归档的件不该继续算进"盘上脚本数"，
 # 否则归档等于没减量。_archive 是历史口径，一并留着。
-SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "archive", "rigcheck-dist"}
+SKIP_DIRS = {REPORTS_DIRNAME, ".git", "__pycache__", ".work", "_archive", "archive", VOLUME_DIST}
 
 
 def _git_ignored(paths):

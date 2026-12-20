@@ -31,6 +31,7 @@ arr = render_common.load_plane("path/to/img.png", 800)  # float32 RGBA
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                                      # 族内互引
+from paths_hash import VOLUME_ASSETS, VOLUME_DIST  # noqa: E402
 import os
 import sys
 from math import radians
@@ -143,7 +144,7 @@ def _asset_of(path):
     """
     parts = path.replace("\\", "/").split("/")
     for i, seg in enumerate(parts):
-        if seg in ("rigcheck-dist", "rigcheck-assets") and i + 2 < len(parts):
+        if seg in (VOLUME_DIST, VOLUME_ASSETS) and i + 2 < len(parts):
             return parts[i + 1], parts[i + 2]
     return "", ""
 

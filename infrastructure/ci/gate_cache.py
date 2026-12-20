@@ -21,7 +21,7 @@ if _rc_ROOT not in _sys.path:
 from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git
-from paths_hash import text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import LOGICAL_REPORTS_PREFIX, LOGICAL_TOOL_PREFIX, text_digest  # noqa: E402  摘要唯一实现
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
 
 import io
@@ -35,7 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
-REPOS = (".", "_rigcheck", "_rigcheck/reports") + ALL_VOLUMES
+REPOS = (".", LOGICAL_TOOL_PREFIX, LOGICAL_REPORTS_PREFIX) + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
 REV = "5"                      # 缓存格式版本：改缓存键语义时抬这个数
                                # 3 (2026-12-09)：脏文件补 (size, mtime_ns)，同一批脏文件的再次改动不再复用旧判词
@@ -45,11 +45,11 @@ REV = "5"                      # 缓存格式版本：改缓存键语义时抬�
 # `_rigcheck` 里新冒出的脚本会改 toollint 判词，所以它必须整仓算。
 GATE_SCOPE = {
     # toollint 还会读主仓 docs/016（未挂清单）与 README 计数，主仓必须算进来
-    "toollint": (".", "_rigcheck", "_rigcheck/reports"),
-    "entrycheck": (".", "_rigcheck"),
+    "toollint": (".", LOGICAL_TOOL_PREFIX, LOGICAL_REPORTS_PREFIX),
+    "entrycheck": (".", LOGICAL_TOOL_PREFIX),
     # docslint 的判据代码住在 run.py（_docslint_body），改它必须让判词失效
-    "docslint": (".", "_rigcheck"),
-    "table": (".", "_rigcheck", "_rigcheck/reports"),
+    "docslint": (".", LOGICAL_TOOL_PREFIX),
+    "table": (".", LOGICAL_TOOL_PREFIX, LOGICAL_REPORTS_PREFIX),
     # doctor 整体缓存包含各卷；内部 status 必须生成 schema 检查要消费的当前文档。
     "doctor": REPOS,
 }
@@ -70,14 +70,14 @@ GATE_PATHS = {
     # 其余（gate/ si/ topo/ 等读数）不是生成块的真源，却由各工具持续写入——
     # 2026-12-15 实测：不窄化时账仓 status 68KB、几秒一变，table 判词永远命中不了。
     "table": {".": ("docs", "README.md"),
-              "_rigcheck": (":(top,glob)*.py",),
-              "_rigcheck/reports": ("status.json", "critique", "uv")},
+              LOGICAL_TOOL_PREFIX: (":(top,glob)*.py",),
+              LOGICAL_REPORTS_PREFIX: ("status.json", "critique", "uv")},
 }
 
 
 # 这些仓的 .gitignore 藏了闸门会读的盘面文件（reports/legacy/*.json 被 rule 13 扫），
 # 所以要连 `--ignored=matching` 一起摘；其余仓开这个开关是整树重扫（assets 0.14s→1.9s），不开。
-IGNORED_REPOS = ("_rigcheck/reports",)
+IGNORED_REPOS = (LOGICAL_REPORTS_PREFIX,)
 
 
 def repo_path(repo: str) -> Path:
@@ -190,7 +190,7 @@ def audit() -> list[str]:
     """
     errs = []
     for name, scope in GATE_SCOPE.items():
-        if "_rigcheck" not in scope:
+        if LOGICAL_TOOL_PREFIX not in scope:
             errs.append(f"{name}: 指纹不含 _rigcheck —— 改判据代码后仍会复用旧判词")
         for repo in scope:
             p = repo_path(repo)

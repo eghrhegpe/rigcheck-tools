@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parents[2]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from paths_hash import VOLUME_ASSETS, VOLUME_DIST  # noqa: E402
 from proc_io import read_json  # noqa: E402
 from infrastructure.registry import status_scan  # noqa: E402
 from infrastructure.docs.stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: E402
@@ -81,7 +82,7 @@ def run_brief(a) -> int:
     _mat = rec.get("material")
     # 权威日记按「权威账本所在树」读（scan_asset 的 rec["diary"]），显示落点在哪本
     _diary = str(rec.get("diary") or (rec["dir"] + "/说明.md")).replace("\\", "/")
-    _tag = "成品区" if _diary.startswith("rigcheck-dist/") else ("资源区" if _diary.startswith("rigcheck-assets/") else "")
+    _tag = "成品区" if _diary.startswith(f"{VOLUME_DIST}/") else ("资源区" if _diary.startswith(f"{VOLUME_ASSETS}/") else "")
     # 首屏判定（2026-12-05）：结构过闸 ≠ 可用；形变超线必须与结构判词分列，不再让 PASS 单独出现。
     _vd = rec.get("verdict")
     _df = rec.get("deform") or {}

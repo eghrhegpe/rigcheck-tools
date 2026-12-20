@@ -8,6 +8,10 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from paths_hash import REPORT_BACKUP_MANIFEST_REL, REPORT_CRITERIA_AUDIT_REL  # noqa: E402
+
 FROZEN = {
     'anim/anim_action_eval.py': 6,
     'anim/anim_cycle_test.py': 1,
@@ -29,8 +33,8 @@ FROZEN = {
     'infrastructure/inventory/script_audit.py': 1,
     'infrastructure/lint/dupfunc_scan.py': 1,
     'infrastructure/registry/status_scan.py': 1,
-    'infrastructure/reports/backup_manifest.py': 1,
-    'infrastructure/reports/criteria_audit.py': 4,
+    REPORT_BACKUP_MANIFEST_REL: 1,
+    REPORT_CRITERIA_AUDIT_REL: 4,
     'infrastructure/reports/critique_log.py': 1,
     'mesh/mesh_figure.py': 1,
     'normalize/normalize_asset_paths.py': 1,

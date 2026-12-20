@@ -30,7 +30,7 @@ rcParams["font.family"] = ["Noto Serif CJK SC", "DejaVu Sans"]
 rcParams["axes.unicode_minus"] = False
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
+from rigcheck_util import VOLUME_ASSETS, ensure_utf8_stdio, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 from ref import ref_overlay as R  # noqa: E402
@@ -44,7 +44,7 @@ def asset_label(path):
     """
     parts = Path(path).parts
     for i, seg in enumerate(parts[:-2]):
-        if seg == "rigcheck-assets":
+        if seg == VOLUME_ASSETS:
             return f"{parts[i + 1]}·{parts[i + 2]}"
     return ""
 

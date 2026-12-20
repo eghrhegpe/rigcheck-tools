@@ -46,7 +46,7 @@ sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
 from infrastructure.registry import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import VOLUME_ASSETS, reports_root  # noqa: E402  报告根唯一事实源
 rigcheck_util.ensure_utf8_stdio()
 
 MESH = (".obj", ".glb")          # 下游工具链直接消费的格式
@@ -74,7 +74,7 @@ def _check_landing(root: Path, dst: Path) -> None:
                          "生成源必须进资源区仓 rigcheck-assets 的 <资产>/ 下。")
     top = Path(top).resolve()
     rc, url, _ = _git(["config", "--get", "remote.origin.url"], top)
-    if "rigcheck-assets" not in top.name.lower() and "rigcheck-assets" not in url.lower():
+    if VOLUME_ASSETS not in top.name.lower() and VOLUME_ASSETS not in url.lower():
         raise SystemExit(f"[genintake] 落点校验：当前仓 {top}（remote={url or '无'}）不是资源区 "
                          "rigcheck-assets。生成源放这里云端 AI 拿不到，也会和成品区双源分歧。")
     try:

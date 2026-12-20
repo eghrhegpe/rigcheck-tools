@@ -44,7 +44,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from rigcheck_util import default_asset_root  # 落点探测唯一实现（嵌套 B / 平级 A）
+from rigcheck_util import VOLUME_ASSETS, default_asset_root  # 落点探测唯一实现（嵌套 B / 平级 A）
 
 
 def check_asset_root(root: Path) -> None:
@@ -65,7 +65,7 @@ def check_asset_root(root: Path) -> None:
                          "新角色必须建在资源区仓 rigcheck-assets 下（先按 REPO_MAP bootstrap clone）。")
     top = Path(top).resolve()
     rc, url, _ = _git(["config", "--get", "remote.origin.url"], top)
-    if "rigcheck-assets" not in top.name.lower() and "rigcheck-assets" not in url.lower():
+    if VOLUME_ASSETS not in top.name.lower() and VOLUME_ASSETS not in url.lower():
         raise SystemExit(f"[new-asset] 落点校验：当前仓 {top}（remote={url or '无'}）不是资源区 "
                          "rigcheck-assets。参考图/生成源放这里会被 gitignore 吃掉，"
                          "genintake 也会拦——新角色请建在资源区。")

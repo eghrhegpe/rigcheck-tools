@@ -29,6 +29,11 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     ENV_DIST, ENV_BINDING, ENV_ASSETS, ENV_ASSET_ROOT_LEGACY,
     INVAR_MARK, DIST_MARK, is_tree_root,
     LOGICAL_TOOL_PREFIX, ASSETS_DIRNAME, DIST_DIRNAME, BINDING_DIRNAME,
+    REPORTS_DIRNAME, VOLUME_ASSETS, VOLUME_DIST, VOLUME_BINDING, VOLUME_OPEN,
+    MAIN_REPO_NAME, LEGACY_TOOL_DIRNAME, LOGICAL_TOOL_PREFIX_SLASH,
+    LOGICAL_REPORTS_PREFIX, LOGICAL_REPORTS_PREFIX_SLASH,
+    LEGACY_VISUAL_PROOF_REL, REPORTS_SHOTS_REL, SHOTS_SPEC_REL,
+    REPORT_BACKUP_MANIFEST_REL, REPORT_CRITERIA_AUDIT_REL,
 )
 
 from infrastructure.registry import slots
@@ -75,7 +80,7 @@ def is_reports_under(rel, sub=None):
     parts = Path(str(rel or "")).parts
     if parts[:1] == (LOGICAL_TOOL_PREFIX,):
         parts = parts[1:]
-    if not parts or parts[0] != "reports":
+    if not parts or parts[0] != REPORTS_DIRNAME:
         return False
     if sub is not None and (len(parts) < 3 or parts[1] != sub):
         return False
@@ -109,8 +114,8 @@ def default_asset_root(root=None) -> Path:
     return roots.assets_root
 
 
-# 六仓分卷短名唯一来源。此前 18 个文件各抄一遍名单，抄出的长度有 2 / 3 / 4 / 5 / 6 项
-# 五种，加第 7 卷时得找 18 处才改得全。
+# 六仓分卷短名唯一来源（常量本体在 paths_hash，本模块 re-export）。此前 18 个文件各抄一遍
+# 名单，抄出的长度有 2 / 3 / 4 / 5 / 6 项五种，加第 7 卷时得找 18 处才改得全。
 #
 # 长度不同**不是漂移**，是三件不同的事，所以拆成两个元组：
 #   ASSET_VOLUMES —— 住着「资产目录」的卷。layout_scan（存放规范闸门）与 status_scan
@@ -120,9 +125,6 @@ def default_asset_root(root=None) -> Path:
 #     2026-12-12 对三卷实跑：assets 12 / dist 12 / binding 0。加进表里不会多出一个
 #     资产目录，只会多一次 iterdir。**别再把它「补」进来。**
 #   ALL_VOLUMES —— 大字节卷全集，给「不入文档索引 / 不入工具索引 / 跨仓巡检」用。
-VOLUME_ASSETS = ASSETS_DIRNAME
-VOLUME_DIST = DIST_DIRNAME
-VOLUME_BINDING = BINDING_DIRNAME
 ASSET_VOLUMES = (VOLUME_ASSETS, VOLUME_DIST)
 ALL_VOLUMES = (VOLUME_ASSETS, VOLUME_DIST, VOLUME_BINDING)
 
@@ -1266,7 +1268,7 @@ def rebind_snapshots(ns):
 # os.walk + 剪枝实测 6.5s；扫全仓的件（dupfunc_scan / importability_audit /
 # test_side 等）一律走这里，别再各写一份 rglob。
 PRUNE_DIRS = frozenset({
-    "reports", ".work", "archive", "upstream", "__pycache__", ".git",
+    REPORTS_DIRNAME, ".work", "archive", "upstream", "__pycache__", ".git",
     "node_modules", "shots", ASSETS_DIRNAME, DIST_DIRNAME, "legacy",
 })
 

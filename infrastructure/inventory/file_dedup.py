@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 单一来源（docs/148）
+from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX, LOGICAL_TOOL_PREFIX_SLASH, REPORTS_DIRNAME, SNAPSHOT_BACKUP_DIR, VOLUME_ASSETS, VOLUME_DIST  # 单一来源（docs/148）
 from paths_hash import sha256_of  # noqa: E402
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
 
@@ -65,7 +65,7 @@ def _skip(rel: str) -> bool:
         return True
     if any(p in WORK_DIRS for p in parts):
         return True
-    if parts[0] == "_rigcheck" and len(parts) > 1:
+    if parts[0] == LOGICAL_TOOL_PREFIX and len(parts) > 1:
         if parts[1] == "reports":
             return False            # 报告副本要扫
         # 工具仓其他文件：源码跳过，其余（如 README）也跳过——与资产查重无关
@@ -76,7 +76,7 @@ def _skip(rel: str) -> bool:
 def _classify(rel: str) -> tuple[str, str]:
     """返回 (来源域, 角色标签)。角色标签用于去留建议。"""
     p = rel.replace("\\", "/")
-    if p.startswith("_rigcheck/reports/") or p.startswith("reports/"):
+    if p.startswith(LOGICAL_REPORTS_PREFIX_SLASH) or p.startswith(REPORTS_DIRNAME + "/"):
         return "report", "派生副本"
     if p.startswith("_animlib/"):
         return "animlib", "动画库镜像"
@@ -186,7 +186,7 @@ def _volume_asset_key(rel: str) -> str | None:
     石山卷（rigcheck-binding）不给键：那里的同名目录是过程现场，不是资产。
     """
     p = rel.split("/")
-    if len(p) >= 3 and p[0] in ("rigcheck-assets", "rigcheck-dist"):
+    if len(p) >= 3 and p[0] in (VOLUME_ASSETS, VOLUME_DIST):
         return f"{p[0]}/{p[1]}"
     return None
 
@@ -231,7 +231,7 @@ def scan(root: Path, min_size_kb: int = 1) -> dict:
             rel = p.relative_to(root).as_posix()
             if _skip(rel):
                 continue
-            if p.suffix.lower() in TOOL_SRC_EXT and rel.startswith("_rigcheck/"):
+            if p.suffix.lower() in TOOL_SRC_EXT and rel.startswith(LOGICAL_TOOL_PREFIX_SLASH):
                 continue
             try:
                 sz = p.stat().st_size

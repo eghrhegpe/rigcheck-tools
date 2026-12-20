@@ -27,7 +27,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import read_json  # noqa: E402
 
 import riglib
-from paths_hash import file_digest  # noqa: E402  文件摘要唯一实现（sha256 前 short 位）
+from paths_hash import LEGACY_VISUAL_PROOF_REL, file_digest  # noqa: E402  文件摘要唯一实现（sha256 前 short 位）
 
 import json
 import os
@@ -227,7 +227,7 @@ def audit_root(reports: Path, root: Path | None = None):
     code_refs = []
     for p in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
         txt = p.read_text(encoding="utf-8", errors="ignore")
-        if "reports/visual_proof/" in txt or "'visual_proof'" in txt or '"visual_proof"' in txt:
+        if LEGACY_VISUAL_PROOF_REL in txt or "'visual_proof'" in txt or '"visual_proof"' in txt:
             code_refs.append(p.name)
     if bad_links:
         errors.append(f"{len(bad_links)} 个软链目标不存在")

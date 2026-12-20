@@ -46,6 +46,23 @@ ENV_ASSET_ROOT_LEGACY = "RIGCHECK_ASSET_ROOT"
 INVAR_MARK = ".invar-only"
 DIST_MARK = "pack_stage.py"
 
+# 规范卷名 / 逻辑目录字面量（路径架构单一来源；业务模块 import 常量，不再各写裸串）。
+REPORTS_DIRNAME = "reports"
+VOLUME_ASSETS = ASSETS_DIRNAME
+VOLUME_DIST = DIST_DIRNAME
+VOLUME_BINDING = BINDING_DIRNAME
+VOLUME_OPEN = "rigcheck-open"
+MAIN_REPO_NAME = "assets-3d-model"
+LEGACY_TOOL_DIRNAME = "rigcheck"
+LOGICAL_TOOL_PREFIX_SLASH = LOGICAL_TOOL_PREFIX + "/"
+LOGICAL_REPORTS_PREFIX = LOGICAL_TOOL_PREFIX + "/" + REPORTS_DIRNAME
+LOGICAL_REPORTS_PREFIX_SLASH = LOGICAL_REPORTS_PREFIX + "/"
+LEGACY_VISUAL_PROOF_REL = REPORTS_DIRNAME + "/visual_proof/"
+REPORTS_SHOTS_REL = REPORTS_DIRNAME + "/shots/"
+SHOTS_SPEC_REL = REPORTS_DIRNAME + "/shots_spec"
+REPORT_BACKUP_MANIFEST_REL = f"infrastructure/{REPORTS_DIRNAME}/backup_manifest.py"
+REPORT_CRITERIA_AUDIT_REL = f"infrastructure/{REPORTS_DIRNAME}/criteria_audit.py"
+
 
 def _abs_path(raw: str) -> Path:
     p = Path(raw).expanduser()

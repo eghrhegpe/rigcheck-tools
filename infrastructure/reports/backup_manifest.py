@@ -38,7 +38,7 @@ if _TOOL_ROOT not in sys.path:
 from proc_io import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
-from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR, tool_repo_root, get_roots  # noqa: E402  （分块读，防大文件爆内存）
+from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, REPORTS_DIRNAME, sha256_of, SNAPSHOT_BACKUP_DIR, tool_repo_root, get_roots  # noqa: E402  （分块读，防大文件爆内存）
 
 EXTS = {".blend", ".glb", ".fbx", ".npz"}
 # 整夹不收（R38-F30）：第三方依赖 + 快照夹
@@ -47,7 +47,7 @@ EXCLUDE_DIRS = ("node_modules", ".git", "upstream")
 # 主仓根的 `reports/` 是六仓分治前的历史残留（REPO_MAP 已不认它，但盘上还有 4.9MB 读数），
 # 里面的 glb 同样是派生物（如 reports/gen/fangnai_fbx44.glb = 芳乃 FBX 转换产物）。
 # 项目本地便携运行时是可重新下载的依赖；Blender 自带的示例也不是资产。
-EXCLUDE_PREFIXES = ("_rigcheck/reports/", "reports/", f"{WORKSPACE_RUNTIME_DIR}/")
+EXCLUDE_PREFIXES = (LOGICAL_REPORTS_PREFIX_SLASH, REPORTS_DIRNAME + "/", f"{WORKSPACE_RUNTIME_DIR}/")
 
 
 def _excluded_by_rule(rel: str) -> bool:

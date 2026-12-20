@@ -29,6 +29,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
+from paths_hash import VOLUME_ASSETS  # noqa: E402
 
 import re
 import sys
@@ -80,7 +81,7 @@ def _check_landing(root: Path, dst: Path) -> None:
                          "参考图必须进资源区仓 rigcheck-assets 的 <资产>/ 下。")
     top = Path(top).resolve()
     rc, url, _ = _git(["config", "--get", "remote.origin.url"], top)
-    if "rigcheck-assets" not in top.name.lower() and "rigcheck-assets" not in url.lower():
+    if VOLUME_ASSETS not in top.name.lower() and VOLUME_ASSETS not in url.lower():
         raise SystemExit(f"[refintake] 落点校验：当前仓 {top}（remote={url or '无'}）不是资源区 "
                          "rigcheck-assets。参考图放这里云端 AI 拿不到。")
     try:

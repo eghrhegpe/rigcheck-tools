@@ -26,6 +26,7 @@ for _p in (str(_ROOT), str(_HERE)):
         sys.path.insert(0, _p)
 from proc_io import run_capture, git_argv  # noqa: E402
 from paths import tool_logical  # noqa: E402
+from paths_hash import LOGICAL_TOOL_PREFIX_SLASH  # noqa: E402
 
 HERE = Path(__file__).resolve().parents[2]
 
@@ -98,7 +99,7 @@ def stale(text: str, moved: dict) -> list:
         if stem not in out:
             out.append(stem)
     for m in under.finditer(text):
-        stem = m.group(0)[len("_rigcheck/"):]
+        stem = m.group(0)[len(LOGICAL_TOOL_PREFIX_SLASH):]
         if stem not in out:
             out.append(stem)
     return out

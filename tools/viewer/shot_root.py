@@ -21,7 +21,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import append_jsonl, read_json, read_jsonl, write_json, run_capture, git_argv  # noqa: E402
 from infrastructure.registry.blender_path import blender_argv  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import SHOTS_SPEC_REL, reports_root  # noqa: E402  报告根唯一事实源
 import riglib
 
 import argparse
@@ -161,7 +161,7 @@ def _spec_outdir(s, outdir="") -> str:
     """
     if outdir:
         return resolve_outdir(outdir)
-    out = s.get("output") or "reports/shots_spec"
+    out = s.get("output") or SHOTS_SPEC_REL
     p = Path(out)
     return str((p if p.is_absolute() else HERE.parent / p).resolve())
 

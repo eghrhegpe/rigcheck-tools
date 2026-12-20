@@ -20,7 +20,7 @@ for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from core.fswalk import walk_md_files  # noqa: E402
-from rigcheck_util import REPO_ROOT, ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
+from rigcheck_util import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX_SLASH, REPO_ROOT, VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
 ENTRY_REV = 18
@@ -43,9 +43,9 @@ LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
 #   _rigcheck/reports/  数据/读数目录（docs/README 规矩：只放 json/png，不放文档）
 #   _rigcheck/archive/  _rigcheck/baselines/  冻结读数与基线快照（料，不是知识）
 #   docs/freeze/        冻结快照（时间点读数，不进阅读路径）
-UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/",
+UNREACHABLE_EXEMPT = (f"{VOLUME_ASSETS}/", f"{VOLUME_BINDING}/", f"{VOLUME_DIST}/",
                       ".work/", "_rigcheck/.work/", ".zcode/",
-                      "_rigcheck/reports/", "_rigcheck/archive/",
+                      LOGICAL_REPORTS_PREFIX_SLASH, "_rigcheck/archive/",
                       "_rigcheck/baselines/", "docs/freeze/",
                       "_rigcheck/fixtures/",  # 夹具数据目录的说明文档，同 reports/baselines 不算知识文档
                       # 2026-12-12 修：原写 "_archive/"，但 rel 是相对仓库根的路径
@@ -72,7 +72,7 @@ def _key(p) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(str(p))))
 
 
-TREE_SKIP = ("rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "node_modules",
+TREE_SKIP = (VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, "node_modules",
              "__pycache__", "legacy", "papers", "upstream", "vendor")
 
 

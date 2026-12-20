@@ -34,6 +34,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import REPORT_CRITERIA_AUDIT_REL  # noqa: E402
 
 import argparse
 import importlib.util
@@ -131,7 +132,7 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
     # L02d 的探测：三个账本工具是否都把读数接上了 provenance（HEAD vs 工作树）。
     # 只数「真的调 PR.report」的，光 import 不算接上。
     _prov = 0
-    for _f in ("infrastructure/ci/rulebench.py", "infrastructure/reports/criteria_audit.py", "tools/gate/skip_audit.py"):
+    for _f in ("infrastructure/ci/rulebench.py", REPORT_CRITERIA_AUDIT_REL, "tools/gate/skip_audit.py"):
         _t = (HERE / _f).read_text(encoding="utf-8", errors="replace")
         _prov += int("import provenance as PR" in _t and "PR.report(" in _t)
     items = [

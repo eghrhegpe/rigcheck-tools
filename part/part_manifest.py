@@ -32,7 +32,7 @@ from proc_io import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (ensure_utf8_stdio, load_obj_faces,  # noqa: E402
                            repo_rel, uf_find, uf_union, WELD_TOL_DIGITS)
-from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file, VOLUME_ASSETS  # noqa: E402  文件摘要唯一实现
 
 SCHEMA_VERSION = 1
 WELD_MM = 10 ** (3 - WELD_TOL_DIGITS)     # digits=4 → 0.1 mm（由单源常量推导，不硬写）
@@ -120,7 +120,7 @@ def build_manifest(path, asset_id=None) -> dict:
         # 路径派生标签（不是跨版本身份，见约束 5）；取「资产/服装」两级，供人对账用
         parts = path.parts
         for i, seg in enumerate(parts):
-            if seg == "rigcheck-assets" and len(parts) >= i + 3:
+            if seg == VOLUME_ASSETS and len(parts) >= i + 3:
                 asset_id = "/".join(parts[i + 1:i + 3])
                 break
         else:

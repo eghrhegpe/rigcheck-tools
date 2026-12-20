@@ -23,7 +23,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import LOGICAL_TOOL_PREFIX_SLASH, reports_root  # noqa: E402  报告根唯一事实源
 
 import riglib
 
@@ -51,7 +51,7 @@ DOMAIN = {
     "entry.verdict": ".agents/skills + AGENTS.md",
     "docs.problems": "docs/",
     "docs.notes": "docs/",
-    "tools.verdict": "_rigcheck/",
+    "tools.verdict": LOGICAL_TOOL_PREFIX_SLASH,
     "tools.index_count": "_rigcheck/（docs/016 生成块）",
     "worktree.main_dirty": "工作树（主仓未提交件：文档/索引/资产说明）",
     "worktree.rig_dirty": "工作树（_rigcheck 未提交件：脚本/读数）",

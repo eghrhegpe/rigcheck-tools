@@ -3,6 +3,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
+from paths_hash import VOLUME_ASSETS, VOLUME_DIST  # noqa: E402
 
 import argparse
 import json
@@ -137,9 +138,9 @@ def check(profile, expected=None):
             if state is not None:
                 repos[name] = state
             add(f"repo:{name}", (state is not None, state["commit"] if state else f"不是独立 Git 仓：{path}"))
-        add("source-models", (has_payload(paths["rigcheck-assets"], {".obj", ".glb", ".fbx", ".gltf"}),
+        add("source-models", (has_payload(paths[VOLUME_ASSETS], {".obj", ".glb", ".fbx", ".gltf"}),
                               "资源区有实际源模型，非仅索引或 LFS 指针"))
-        add("blend-files", (has_payload(paths["rigcheck-dist"], {".blend"}), "成品区有实际 .blend"))
+        add("blend-files", (has_payload(paths[VOLUME_DIST], {".blend"}), "成品区有实际 .blend"))
         add("blender-executable", blender_status())
         if expected is not None:
             mismatches = [name for name in paths if name not in repos or name not in expected

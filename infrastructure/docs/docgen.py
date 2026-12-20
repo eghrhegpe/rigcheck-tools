@@ -57,7 +57,7 @@ for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
-from paths_hash import text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX, VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, VOLUME_OPEN, text_digest  # noqa: E402  摘要唯一实现
 from infrastructure.registry import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 from core import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的（2026-12-20 下沉 core）
@@ -951,9 +951,9 @@ SOURCES = {
     # 真源仍按**盘上** glob 数（block_guard 判的是「源目录还在不在」，与计数口径无关）；
     # 而块里的**数字**认工具仓 HEAD——两套口径各自解决一件事：源塌缩拒写、WIP 不污染计数。
     # 详见 _tool_counts 的 docstring。
-    "tool-count": ("_rigcheck/*.py",),
-    "tool-index": ("_rigcheck/*.py",),
-    "tool-count-short": ("_rigcheck/*.py",),
+    "tool-count": (f"{LOGICAL_TOOL_PREFIX}/*.py",),
+    "tool-index": (f"{LOGICAL_TOOL_PREFIX}/*.py",),
+    "tool-count-short": (f"{LOGICAL_TOOL_PREFIX}/*.py",),
     "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
     "critique-open": ("_rigcheck/reports/critique/ledger.json",),
     "critique-coverage": ("_rigcheck/reports/critique/ledger.json",),
@@ -1168,8 +1168,8 @@ def _targets(root: Path, only=None) -> list[Path]:
     # `.work` 是本仓的草稿区（日志、隔离副本、临时 worktree）。2026-12-12 实测：
     # 往 `.work/` 里放一份 CI 复现用的 worktree，主仓 table 立刻多报 3 条红——
     # 判的是副本而不是活文档，且副本随工具数变化永远追不上 HEAD。
-    skip_parts = {"_rigcheck", ".git", ".work", "upstream", "node_modules", "venv", ".venv",
-                  "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
+    skip_parts = {LOGICAL_TOOL_PREFIX, ".git", ".work", "upstream", "node_modules", "venv", ".venv",
+                  VOLUME_ASSETS, VOLUME_BINDING, VOLUME_DIST, VOLUME_OPEN}
     for p in _md_candidates(root, skip_parts):
         # 相对 root 判跳过：root 本身就在 rigcheck-dist/ 里时，绝对路径 parts 必含
         # "rigcheck-dist" ⇒ 整棵树被判「嵌套仓」跳过，各仓自己的 说明.md 永远没人查
@@ -1346,7 +1346,7 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
         # 在那边必然少读数 → 现算行数缩水 → 判「已过期」，指路还是「跑 table --write」，
         # 而 write 只会把缩水的表写回去（真源塌缩的另一张脸）。这类块本次不判，只计数。
         if blk is not None and os.environ.get("RIGCHECK_EVIDENCE_PARTIAL") == "1":
-            if any(s.startswith("_rigcheck/reports/") for s in SOURCES.get(blk, ())):
+            if any(s.startswith(LOGICAL_REPORTS_PREFIX_SLASH) for s in SOURCES.get(blk, ())):
                 _SKIPPED_BLOCKS.append(f"{rel}:{label}")
                 return
         # fact 占位符同理但更隐蔽：CI 的 status.json 少几件资产，`{{资产::tri}}`

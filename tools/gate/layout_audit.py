@@ -55,7 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from infrastructure.registry.slots import DELIVER, GEN_SRC, REF, WORKDIR, deliver_line  # noqa: E402  槽位名单一事实源
-from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402  账本权威在 dist（2026-12-03）
+from rigcheck_util import LOGICAL_TOOL_PREFIX, ledger_path, auto_bind_root  # noqa: E402  账本权威在 dist（2026-12-03）
 
 
 def _aj(d: Path) -> Path:
@@ -67,7 +67,7 @@ GEN_PREFIX = GEN_SRC
 WORK = WORKDIR
 HARD = {"A1", "A2", "B1", "B2", "B5", "B6", "C1", "E1"}
 # 资产根里允许存在的元目录（工具副本、动画库、阶段性产物、文档、报告、上游参考）
-META_DIRS = {"_rigcheck", "_animlib", "_stage", "docs", "reports", "upstream"}
+META_DIRS = {LOGICAL_TOOL_PREFIX, "_animlib", "_stage", "docs", "reports", "upstream"}
 # 文件名里的非服装词：生成端 / 阶段词 / 版本号 / 件类词。抽 token 时先剔掉，
 # 否则 `congyu_tripo_animated` 会把 tripo、animated 当成「服装 token」认下来。
 STOP_TOKENS = {

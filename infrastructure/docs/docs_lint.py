@@ -22,7 +22,7 @@ import os
 import re
 from pathlib import Path
 
-from rigcheck_util import asset_dir_candidates, auto_bind_root, run_capture, git_argv  # 账本/说明分仓（2026-12-03）
+from rigcheck_util import LOGICAL_TOOL_PREFIX_SLASH, asset_dir_candidates, auto_bind_root, run_capture, git_argv  # 账本/说明分仓（2026-12-03）
 from rigcheck_util import reports_root, effective_tool_root, tool_repo_root  # 读数/脚本在工具仓，不随 --path 资产根漂（2026-12-04 docs/753）
 
 # 引用形态两种：反引号里的编号/文件名（`602`、`105-defect_viewer_2026-11-28.md`），
@@ -766,8 +766,8 @@ def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
                 continue
             if any(k in line for k in RE_SELF_DECLARED):
                 continue
-            if tok.startswith("_rigcheck/"):
-                cands = [base / tok[len("_rigcheck/"):]]
+            if tok.startswith(LOGICAL_TOOL_PREFIX_SLASH):
+                cands = [base / tok[len(LOGICAL_TOOL_PREFIX_SLASH):]]
             else:
                 # 裸 `.work/…` 先认仓库根（文档的实际写法），再退回工具仓 scratch
                 cands = [root / tok, base / tok]

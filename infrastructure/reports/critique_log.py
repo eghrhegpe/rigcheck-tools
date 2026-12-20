@@ -58,7 +58,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_of  # noqa: E402
+from paths_hash import LOGICAL_REPORTS_PREFIX_SLASH, LOGICAL_TOOL_PREFIX_SLASH, sha256_of  # noqa: E402
 
 import argparse
 import functools
@@ -136,8 +136,8 @@ def _missing_script_refs(root: Path, text: str) -> list[str]:
     for m in _PY_REF_RE.finditer(text):
         tok = m.group(0).replace("\\", "/")
         tool = tool_repo_root(root)
-        if tok.startswith("_rigcheck/"):
-            if (tool / tok[len("_rigcheck/"):]).exists():
+        if tok.startswith(LOGICAL_TOOL_PREFIX_SLASH):
+            if (tool / tok[len(LOGICAL_TOOL_PREFIX_SLASH):]).exists():
                 continue
         if (root / tok).exists():
             continue
@@ -796,7 +796,7 @@ def edit_finding(root, fid, *, claim=None, category=None, tier=None, evidence=No
 # 所以给一个**受约束的退役出口**：只允许退役指向 `_rigcheck/reports/` 的死路径，
 # 且必须写 reason；退役项进 `evidence_retired[]` 留痕，不静默删除。
 # 指向代码/docs 的死路径不在这里处理——那是真漂移，只能改路径或改结论。
-_RETIRABLE_PREFIX = "_rigcheck/reports/"
+_RETIRABLE_PREFIX = LOGICAL_REPORTS_PREFIX_SLASH
 
 
 def prune_evidence(root, fid, reason) -> None:

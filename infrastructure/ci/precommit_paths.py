@@ -19,7 +19,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_jsonl, run_capture, git_argv, py_argv, ensure_utf8_stdio  # noqa: E402
-from paths_hash import text_digest, tool_repo_root  # noqa: E402  摘要唯一实现
+from paths_hash import LOGICAL_TOOL_PREFIX_SLASH, text_digest, tool_repo_root  # noqa: E402  摘要唯一实现
 import datetime
 import json
 import os
@@ -363,7 +363,7 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     """
     if not os.path.exists(os.path.join(repo, "docs", "_archive", "INDEX.md")):
         return False, ""
-    touch = any((p.startswith("_rigcheck/") and p.endswith(".py"))
+    touch = any((p.startswith(LOGICAL_TOOL_PREFIX_SLASH) and p.endswith(".py"))
                 or p.startswith("docs/016-") or p in ("docs/_archive/INDEX.md", "docs/README.md")
                 for p in cached)
     if not touch:
@@ -371,7 +371,7 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     # 只动了脚本（根级 *.py / _rigcheck/*.py）时，生成块里只可能变这三块：
     # tool-index（脚本清单）与两处 tool-count（计数）。收窄后 59.6s → 11.8s（2026-12-15 实测），
     # 且不会漏判——全量扫描留给「staged 里有 docs」的提交。
-    only_scripts = all(p.endswith(".py") and ("/" not in p or p.startswith("_rigcheck/"))
+    only_scripts = all(p.endswith(".py") and ("/" not in p or p.startswith(LOGICAL_TOOL_PREFIX_SLASH))
                        for p in cached)
     args = py_argv(os.path.join(str(tool_repo_root(repo)), "run.py"), "table", "--staged")
     if only_scripts:

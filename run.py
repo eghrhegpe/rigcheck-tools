@@ -94,7 +94,7 @@ def cmd_overlay(a) -> int:
 def _overlay_ref(*args, **kwargs):
     from tools.viewer import overlay_cmd
     return overlay_cmd._overlay_ref(*args, **kwargs)
-from paths_hash import sha16_file, sha256_file, tool_repo_root, get_roots, binding_env_root  # noqa: E402
+from paths_hash import LOGICAL_TOOL_PREFIX, VOLUME_DIST, sha16_file, sha256_file, tool_repo_root, get_roots, binding_env_root  # noqa: E402
 from infrastructure.registry import slots           # 槽位名单一事实源
 import paths
 from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
@@ -1475,7 +1475,7 @@ def cmd_toollint(a) -> int:
     return _gate("toollint", a, lambda: _toollint_body(a))
 
 
-_PROV_PATTERNS = {"toollint": ("_rigcheck/*.py", "docs/016-*.md"),
+_PROV_PATTERNS = {"toollint": (f"{LOGICAL_TOOL_PREFIX}/*.py", "docs/016-*.md"),
                   "critique": ("_rigcheck/reports/critique/*.json", "_rigcheck/critique_log.py")}
 
 
@@ -3013,9 +3013,9 @@ def texlink_plan(blend: Path):
     供 `texlink` 与 `relink --write` 共用，避免两处各写一遍选包逻辑。
     """
     parts = Path(blend).parts
-    if "rigcheck-dist" not in parts:
+    if VOLUME_DIST not in parts:
         return None, None
-    i = parts.index("rigcheck-dist")
+    i = parts.index(VOLUME_DIST)
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
     root = default_asset_root(ROOT) / asset
@@ -3060,9 +3060,9 @@ def cmd_texlink(a) -> int:
     from pathlib import Path as _P
     blend = _P(a.blend)
     parts = blend.parts
-    if "rigcheck-dist" not in parts:
+    if VOLUME_DIST not in parts:
         _die(f"--blend 不在 rigcheck-dist 下：{blend}")
-    i = parts.index("rigcheck-dist")
+    i = parts.index(VOLUME_DIST)
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
     root = default_asset_root(ROOT) / asset

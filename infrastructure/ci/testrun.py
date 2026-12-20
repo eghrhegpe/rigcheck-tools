@@ -48,7 +48,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from rigcheck_util import get_roots  # noqa: E402
+from rigcheck_util import VOLUME_ASSETS, VOLUME_DIST, get_roots  # noqa: E402
 BASELINE = get_roots(tool_root=ROOT).reports_root / "testrun_baseline.json"
 NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
 
@@ -296,7 +296,7 @@ def _env_missing(blob):
     """
     # 先认「料不进库」的仓位名：判词里带这条路径就说明缺的是环境，
     # 不管它以什么句式出现（FileNotFoundError / ValueError / 自造消息都行）。
-    for mark in ("reports/fixtures/", "rigcheck-assets/", "rigcheck-dist/", "/.work/",
+    for mark in ("reports/fixtures/", f"{VOLUME_ASSETS}/", f"{VOLUME_DIST}/", "/.work/",
                  "vendor/three", "/asset.json"):
         if not blob:
             continue
@@ -312,7 +312,7 @@ def _env_missing(blob):
         # 「料不进库」的四个仓位（docs/219）：这些路径在任何只 clone 三仓的机器上都不存在，
         # 缺它们是环境，不是判据坏了。12-12 CI 首次全跑：glb_cloud / piece_snapshot /
         # viewer_thumb / nested_rigcheck_guard / gate_cache 全栽在这里。
-        if any(k in p for k in ("/.work/", "rigcheck-dist/", "rigcheck-assets/",
+        if any(k in p for k in ("/.work/", f"{VOLUME_DIST}/", f"{VOLUME_ASSETS}/",
                                 "reports/fixtures/", "vendor/three")):
             return p
     if "零覆盖" in (blob or "") and "GLB" in blob:      # 一件 GLB 侧报告都没读到（本机没有 dist 产物）

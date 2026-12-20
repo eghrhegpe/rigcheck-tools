@@ -35,13 +35,13 @@ _ROOT = os.path.dirname(os.path.dirname(_HERE))
 for _p in (_ROOT, _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源
+from rigcheck_util import LOGICAL_TOOL_PREFIX, SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源
 from proc_io import ensure_utf8_stdio  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # 第三方 clone 树 / 试验中间件 / 工具仓 / 引擎缓存——全排除。
 # upstream/ 尤其关键：6 个 clone 仓库 509 个 md 全是它们的，不排除则扫描是废数。
-SKIP_DIRS = {".git", "upstream", ".work", "_rigcheck", "node_modules",
+SKIP_DIRS = {".git", "upstream", ".work", LOGICAL_TOOL_PREFIX, "node_modules",
              "sandbox", ".office-claw", ".workbuddy", "__pycache__",
              "legacy", "papers", "reference", "vendor"}
 SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 迁移快照夹（docs/148）：整夹已退出主仓，旧版 说明.md 是

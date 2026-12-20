@@ -22,6 +22,7 @@ import glob
 import os
 
 from paths import reports_url  # noqa: E402
+from paths_hash import LOGICAL_TOOL_PREFIX_SLASH  # noqa: E402
 
 
 def iter_ref_paths(refs):
@@ -45,7 +46,7 @@ def check_refs(asset_dir, refs, bases):
     if not asset_dir:
         return out
     for where, rel in iter_ref_paths(refs):
-        if rel.startswith(("http://", "https://", "_rigcheck/", "/")):
+        if rel.startswith(("http://", "https://", LOGICAL_TOOL_PREFIX_SLASH, "/")):
             continue                      # URL / 仓库绝对口径，不在本检查范围
         if not any(os.path.isfile(os.path.join(b, asset_dir, rel)) for b in bases):
             out.append({"kind": "ref_missing", "asset": asset_dir, "where": where, "path": rel})

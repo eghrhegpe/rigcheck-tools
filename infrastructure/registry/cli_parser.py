@@ -18,7 +18,7 @@ ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from rigcheck_util import BUDGET_TIERS, BONES_MIN, default_asset_root, get_roots  # noqa: E402
+from rigcheck_util import BUDGET_TIERS, BONES_MIN, MAIN_REPO_NAME, VOLUME_ASSETS, default_asset_root, get_roots  # noqa: E402
 from infrastructure.registry.pipeline_spec import DELIVER_STEPS  # noqa: E402
 
 
@@ -694,7 +694,7 @@ def _parse_tex(sub, common, commands):
 
     ta = sub.add_parser("texaudit", help="贴图库存审计：版本/分辨率/通道，只认字节不认目录名（不开 Blender）",
                         parents=[common])
-    ta.add_argument("path", nargs="?", default="rigcheck-assets", help="资产树根")
+    ta.add_argument("path", nargs="?", default=VOLUME_ASSETS, help="资产树根")
     ta.add_argument("--only", default="", help="只审计这些资产（逗号分隔）")
     ta.add_argument("--json", default=str(get_roots(tool_root=HERE).reports_root / "texture" / "textures.json"),
                     help="机读读数落盘（默认账仓 reports/texture/）")
@@ -711,7 +711,7 @@ def _parse_tex(sub, common, commands):
 
     tn = sub.add_parser("texnormalize", help="贴图存放/命名收敛：plan/apply/check（不开 Blender，docs/901）",
                         parents=[common])
-    tn.add_argument("path", nargs="?", default="rigcheck-assets", help="资产树根")
+    tn.add_argument("path", nargs="?", default=VOLUME_ASSETS, help="资产树根")
     tn.add_argument("--plan", action="store_true", help="只出账不改盘")
     tn.add_argument("--apply", action="store_true", help="执行并把全量 op 落改名账")
     tn.add_argument("--check", action="store_true", help="只判违规（rc=1 可进闸门）")
@@ -989,7 +989,7 @@ def _parse_deliver(sub, common, commands):
     vm.add_argument("glb", help="输入 GLB（已含 DEF-* 骨架，如交付件）")
     vm.add_argument("--out", required=True, help="输出 VRM-ready GLB")
     vm.add_argument("--name", default="", help="VRM meta.name（默认取文件名）")
-    vm.add_argument("--author", default="assets-3d-model", help="VRM meta.authors[0]")
+    vm.add_argument("--author", default=MAIN_REPO_NAME, help="VRM meta.authors[0]")
     vm.set_defaults(func=commands["cmd_vrm"])   # --verbose 走 common（-v）
 
 
