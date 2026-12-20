@@ -253,7 +253,21 @@ def cluster(points, faces, triangles, growth, strength, span=None, forward=None)
     return labels, sum(sum(row.values()) for row in graph) / 2
 
 
-def align(points, faces, triangles, labels, growth, forward=None):
+_ALIGN_DEFAULTS = {"forward": None}
+_ALIGN_LEGACY_KEYS = ("forward",)
+normalize_align_params = _uv_params.make_param_normalizer(_ALIGN_DEFAULTS, "align")
+
+
+def align(points, faces, triangles, labels, growth, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _ALIGN_LEGACY_KEYS]
+    if bad:
+        raise TypeError("align() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_ALIGN_LEGACY_KEYS):
+        raise TypeError("align() takes from 5 to 6 positional arguments but %d were given"
+                        % (len(legacy) + 5))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_align_params, _ALIGN_LEGACY_KEYS, legacy, options, "align")
+    forward = cfg["forward"]
     ids, radians, weights = hair.angles(points, faces, np.arange(len(faces)), triangles, growth)
     rotated = triangles.copy()
     errors = radians.copy()

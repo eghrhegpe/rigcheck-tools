@@ -139,5 +139,52 @@ class StrandCutTests(unittest.TestCase):
             strand.generate(vertices, faces, "b", 1., 0., 1, 2, 3, 4, 5, 6, 7, 8)
 
 
+    def test_align_options_and_call_modes(self):
+        points = np.zeros((4, 3))
+        faces = np.array([[0, 1, 2], [1, 3, 2], [0, 2, 3]])
+        triangles = np.array([[[0., 0.], [1., 0.], [0., 1.]],
+                              [[1., 0.], [1.3, 1.], [.2, 1.1]],
+                              [[2., 0.], [3., .2], [2.3, 1.2]]])
+        labels = np.array([0, 0, 1])
+        growth = np.ones(3)
+        forward = np.array([True, False, True])
+        self.assertEqual(strand.normalize_align_params(), {"forward": None})
+        with patch.object(strand.hair, "angles",
+                          lambda *a, **k: (np.array([0, 1, 2]),
+                                           np.array([.3, .5, 2.0]),
+                                           np.array([1., 2., 1.5]))):
+            kw = strand.align(points, faces, triangles, labels, growth, forward=forward)
+            pos = strand.align(points, faces, triangles, labels, growth, forward)
+            par = strand.align(points, faces, triangles, labels, growth,
+                               params={"forward": forward})
+            for got in (pos, par):
+                np.testing.assert_array_equal(got[0], kw[0])
+                self.assertEqual(got[1], kw[1])
+            off = strand.align(points, faces, triangles, labels, growth, params={"forward": None})
+            pos_off = strand.align(points, faces, triangles, labels, growth, None)
+            np.testing.assert_array_equal(off[0], pos_off[0])
+            self.assertEqual(off[1], pos_off[1])
+        with patch.object(strand.hair, "angles",
+                          lambda *a, **k: (np.array([0, 1, 2]),
+                                           np.array([0., np.pi, 2.0]),
+                                           np.array([1., 2., 1.5]))):
+            with self.assertRaises(ValueError):
+                strand.align(points, faces, triangles, labels, growth,
+                             forward=np.array([True, True, False]))
+        bad_calls = (
+            (lambda: strand.normalize_align_params({"nope": 1}), ValueError),
+            (lambda: strand.normalize_align_params(nope=1), TypeError),
+            (lambda: strand.align(points, faces, triangles, labels, growth,
+                                  forward, params={"forward": forward}), TypeError),
+            (lambda: strand.align(points, faces, triangles, labels, growth, None,
+                                  forward=forward), TypeError),
+            (lambda: strand.align(points, faces, triangles, labels, growth, None, 1), TypeError),
+            (lambda: strand.align(points, faces, triangles, labels, growth, nope=1), TypeError),
+        )
+        for call, error in bad_calls:
+            with self.assertRaises(error):
+                call()
+
+
 if __name__ == '__main__':
     unittest.main()
