@@ -211,6 +211,13 @@ class VolumeLayoutTest(unittest.TestCase):
             self.assertEqual(GC.repo_path(sibling.name), nested)
             self.assertEqual(GC.repo_path("_rigcheck"), GC.ROOT / "_rigcheck")
 
+    def test_tool_repo_key_resolves_real_checkout(self):
+        """逻辑工具仓键必须落到真实检出根；独立 worktree 不能落到旧 _rigcheck 壳目录。"""
+        tool = GC.repo_path("_rigcheck")
+        self.assertTrue((tool / "paths_hash.py").is_file(), f"工具仓键解析错：{tool}")
+        self.assertTrue((tool / "architecture.json").is_file(), f"工具仓键解析错：{tool}")
+        self.assertEqual(GC.repo_path("_rigcheck/reports"), tool / "reports")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

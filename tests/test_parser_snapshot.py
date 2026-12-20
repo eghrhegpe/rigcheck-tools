@@ -60,8 +60,17 @@ def _portable(v):
     # The sibling and nested layouts both refer to the same asset checkout.
     if v == str(root.parent / "rigcheck-assets"):
         return "<root>/rigcheck-assets"
-    if isinstance(v, str) and str(root) in v:
-        return v.replace(str(root), "<root>")
+    if isinstance(v, str):
+        tool = str(HERE)
+        if v == tool:
+            return "<root>/_rigcheck"
+        for sep in (os.sep, "/", "\\"):
+            prefix = tool + sep
+            if v.startswith(prefix):
+                tail = v[len(prefix):].replace("\\", "/")
+                return "<root>/_rigcheck/" + tail
+        if str(root) in v:
+            return v.replace(str(root), "<root>")
     return v
 
 

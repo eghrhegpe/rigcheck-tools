@@ -21,7 +21,7 @@ if _rc_ROOT not in _sys.path:
 from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git
-from paths_hash import LOGICAL_REPORTS_PREFIX, LOGICAL_TOOL_PREFIX, text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import LOGICAL_REPORTS_PREFIX, LOGICAL_TOOL_PREFIX, get_roots, text_digest  # noqa: E402  摘要唯一实现
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
 
 import io
@@ -81,7 +81,11 @@ IGNORED_REPOS = (LOGICAL_REPORTS_PREFIX,)
 
 
 def repo_path(repo: str) -> Path:
-    """Resolve the documented nested or sibling asset repositories consistently."""
+    """逻辑仓键 → 物理仓根；工具仓/账仓走 paths_hash 根解析，卷仓按嵌套/平级布局。"""
+    if repo == LOGICAL_TOOL_PREFIX:
+        return get_roots(root=ROOT).tool_root
+    if repo == LOGICAL_REPORTS_PREFIX:
+        return get_roots(root=ROOT).reports_root
     nested = ROOT / repo
     if repo in ALL_VOLUMES and not nested.exists():
         sibling = ROOT.parent / repo
