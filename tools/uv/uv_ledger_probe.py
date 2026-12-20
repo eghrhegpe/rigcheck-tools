@@ -80,25 +80,21 @@ def material_facts(js: dict | None) -> dict:
     return {"uv_sets": (max(sets) + 1) if sets else 0, "channels": sorted(chans)}
 
 
-def util(verts, faces, uv) -> dict:
-    V = np.asarray(verts, dtype=np.float64)
-    F = np.asarray(faces, dtype=np.int64)
-    UV = np.asarray(uv, dtype=np.float64)
-    a3 = _geom.face_areas3(V, F)
-    a2 = _geom.abs_area2(UV[F])
-    t2 = UV[F]
-    lab, n_isl = island_labels(V, F, UV)
+def _island_density(lab, n_isl, a2, a3):
     # 岛级密度（px/m）：a2/a3 是"每 m² 占多少 UV 单位²"，乘边长才是 px/m。
     # 全局密度会掩盖局部——8K 件全身平均 6255 px/m，脸上那块岛可能只有 1500。
     isl_a2 = np.bincount(lab, weights=a2, minlength=n_isl)
     isl_a3 = np.bincount(lab, weights=a3, minlength=n_isl)
     ok = isl_a3 > 0
-    isl_ratio = np.where(ok, isl_a2 / np.maximum(isl_a3, 1e-12), 0.0)
+    ratio = np.where(ok, isl_a2 / np.maximum(isl_a3, 1e-12), 0.0)
+    return ratio[ok], isl_a3[ok]
 
+
+def _sample_overlap_grid(lab, t2, a2):
     # 采样：每面按面积 4–16 点（重心坐标均匀）
     med = np.median(a2[a2 > 0]) if (a2 > 0).any() else 1.0
     k = np.clip(np.round(a2 / med * 4), 1, 16).astype(int)
-    idx = np.repeat(np.arange(len(F)), k)
+    idx = np.repeat(np.arange(len(t2)), k)
     rng = np.random.default_rng(7)
     r1, r2 = rng.random(len(idx)), rng.random(len(idx))
     s = np.sqrt(r1)
@@ -116,7 +112,19 @@ def util(verts, faces, uv) -> dict:
     # 逐格求 distinct island 数
     uniq_pairs = np.unique(np.stack([cs, isl_s], axis=1), axis=0)
     cell_ids, cnts = np.unique(uniq_pairs[:, 0], return_counts=True)
-    over = cell_ids[cnts >= 2]
+    return occ, cell_ids[cnts >= 2]
+
+
+def util(verts, faces, uv) -> dict:
+    V = np.asarray(verts, dtype=np.float64)
+    F = np.asarray(faces, dtype=np.int64)
+    UV = np.asarray(uv, dtype=np.float64)
+    a3 = _geom.face_areas3(V, F)
+    a2 = _geom.abs_area2(UV[F])
+    t2 = UV[F]
+    lab, n_isl = island_labels(V, F, UV)
+    isl_ratio, isl_w = _island_density(lab, n_isl, a2, a3)
+    occ, over = _sample_overlap_grid(lab, t2, a2)
     return {
         "islands": int(n_isl),
         "uv_area": float(a2.sum()),
@@ -127,8 +135,8 @@ def util(verts, faces, uv) -> dict:
         "grid_inflation": float(occ.sum() / (GRID * GRID) - min(a2.sum(), 1.0)),
         "overlap": float(len(over) / (GRID * GRID)),
         "degenerate": float((a2 < 1e-9).mean()),
-        "_isl_ratio": isl_ratio[ok],
-        "_isl_w": isl_a3[ok],
+        "_isl_ratio": isl_ratio,
+        "_isl_w": isl_w,
         "uv_bbox": [round(float(x), 3) for x in (*UV.min(0), *UV.max(0))],
     }
 
