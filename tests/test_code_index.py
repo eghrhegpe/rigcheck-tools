@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -144,6 +145,55 @@ except json.JSONDecodeError:
     FAILS.append(f"refs --json 不是 JSON：{ref_out.getvalue()[:120]}")
 
 check("未知脚本 rc=2", missing_rc, 2)
+
+# 文本结果截断不应影响 AST 导入边，即使真正的消费者排在所有提及之后。
+with tempfile.TemporaryDirectory() as d:
+    fixture = Path(d)
+    target = "test_index_target_example"
+    (fixture / f"{target}.py").write_text("def target_fn(): pass\n", encoding="utf-8")
+    (fixture / "a_notes.py").write_text(f"# {target}\n" * (code_index._MAX_MENTIONS + 1),
+                                       encoding="utf-8")
+    (fixture / "z_consumer.py").write_text(f"import {target}\n", encoding="utf-8")
+    (fixture / "docs").mkdir()
+    (fixture / "docs" / "ref.md").write_text(f"See {target}.\n", encoding="utf-8")
+    fixture_mods = code_index.scan_modules(fixture)
+    for order in (fixture_mods, dict(reversed(list(fixture_mods.items())))):
+        limited = code_index.references(target, order, root=fixture)
+        check("文本封顶不截断后置 AST 导入者", limited["importers"], ["z_consumer"])
+        check("文本提及仍封顶", len(limited["mentions"]), code_index._MAX_MENTIONS)
+        check("文档引用独立", limited["docs"], ["ref.md"])
+
+# 根级已有 test_* 时，CLI 仍要显式把 tests/ 纳入；不带 --tests 则保持隔离。
+with tempfile.TemporaryDirectory() as d:
+    fixture = Path(d)
+    (fixture / "tests").mkdir()
+    (fixture / "test_root_index.py").write_text("def first_test_probe(): pass\n", encoding="utf-8")
+    (fixture / "tests" / "test_root_index.py").write_text("def shadow_test_probe(): pass\n",
+                                                         encoding="utf-8")
+    (fixture / "producer.py").write_text("def producer(): pass\n", encoding="utf-8")
+    (fixture / "tests" / "test_nested_index.py").write_text("def nested_index_probe(): pass\n",
+                                                           encoding="utf-8")
+    with patch.object(code_index, "HERE", fixture), \
+            patch.dict(os.environ, {"RIGCHECK_NO_NUDGE": "1"}):
+        for flags, expected_rc in (([], 2), (["--tests"], 0)):
+            with contextlib.redirect_stdout(io.StringIO()) as captured:
+                rc = runner.main(["symbols", "^nested_index_probe$", *flags, "--json"])
+            check(f"CLI tests/ 范围 {flags}", rc, expected_rc)
+            rows = json.loads(captured.getvalue())
+            check(f"CLI tests/ 真实命中 {flags}",
+                  [row["name"] for row in rows], ["nested_index_probe"] if flags else [])
+
+    # 现成的主索引不需要重新解析非测试件。默认 API 命中和扫描优先顺序保持。
+    index_without_tests = {k: v for k, v in code_index.scan_modules(fixture).items()
+                           if not k.startswith("test_")}
+    with patch.object(code_index, "HERE", fixture), \
+            patch.object(code_index.ast, "parse", wraps=code_index.ast.parse) as parse:
+        selected = code_index.search(index_without_tests, "^(nested_index|first_test|shadow_test)_probe$",
+                                     include_tests=True)
+    check("测试索引扩展只重解析测试件", parse.call_count, 2)
+    check("测试索引扩展命中且保留根级同名优先", sorted(row["name"] for row in selected),
+          ["first_test_probe", "nested_index_probe"])
+
 
 if FAILS:
     for f in FAILS:

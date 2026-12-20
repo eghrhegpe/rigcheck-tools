@@ -85,14 +85,21 @@ def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
     第二套目录遍历口径；否则族/分层规则演进时这里会静默漏脚本。
     解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
     """
-    mods, errors = {}, []
+    return _scan_module_paths(_module_paths(here, include_tests))
+
+
+def _module_paths(here, include_tests):
     import registry
-    _files = list(registry.script_paths(here))
-    # 2026-12-11：test_*.py 搬进 tests/ 后默认**不进工具索引**（它们是测试不是工具，
-    # `test_tools_api` 断言「测试域 cap 必须 0」）。只有 `--tests` 检索时才扩这一层。
+    files = list(registry.script_paths(here))
+    # tests/ is not a tool inventory; use it only for an explicit test search.
     if include_tests:
-        _files += sorted((here / "tests").glob("test_*.py"))
-    for p in _files:
+        files += sorted((here / "tests").glob("test_*.py"))
+    return files
+
+
+def _scan_module_paths(files):
+    mods, errors = {}, []
+    for p in files:
         if p.stem in mods:
             continue          # 根级与族级同名时以先扫到的为准（同名本身就是 dup_gate 的事）
         stem = p.stem
@@ -141,10 +148,12 @@ def _compile(pattern: str):
 
 def search(mods: dict, pattern: str, in_doc: bool = False,
            include_tests: bool = False, limit: int = 40) -> list:
-    if include_tests and not any(k.startswith("test_") for k in mods):
-        mods = {**mods, **{k: v for k, v in scan_modules(include_tests=True).items()
-                           if k.startswith("test_")}}
     """按名字（`in_doc=True` 时并搜 docstring）找模块/函数/类。"""
+    if include_tests and not any(k.startswith("test_") for k in mods):
+        paths = (p for p in _module_paths(HERE, include_tests=True) if p.stem.startswith("test_"))
+        extras = _scan_module_paths(paths)
+        extras.pop("_parse_errors")
+        mods = {**mods, **extras}
     rx, _ = _compile(pattern)
     hits = []
     for stem, m in mods.items():
@@ -196,13 +205,14 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
             continue
         if stem in m["imports"]:
             importers.append(other)
+        # The text sample is bounded, but the AST import graph must be complete.
+        if len(mentions) >= _MAX_MENTIONS:
+            continue
         for no, line in enumerate(m["text"].splitlines(), 1):
             if pat.search(line):
                 mentions.append((other, no))
                 if len(mentions) >= _MAX_MENTIONS:
                     break
-        if len(mentions) >= _MAX_MENTIONS:
-            break
     tools = _tools_entry()
     entry = tools.get(stem)
     if entry is None and stem in _run_subcommands(tool_repo_root(root) / "run.py"):
@@ -301,7 +311,7 @@ def main(argv=None) -> int:
     r.add_argument("--root", default=str(ROOT), help="仓库根（扫 docs/ 用）")
     r.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    mods = scan_modules(HERE)
+    mods = scan_modules(HERE, include_tests=args.cmd == "symbols" and args.tests)
     for e in mods.get("_parse_errors") or []:
         print(f"· 解析失败跳过：{e}", file=sys.stderr)
     if args.cmd == "symbols":
