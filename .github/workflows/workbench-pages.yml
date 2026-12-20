@@ -32,7 +32,7 @@ jobs:
           git -C "$reports" remote add origin https://github.com/eghrhegpe/rigcheck-data.git
           git -C "$reports" fetch --depth 1 origin "$REPORTS_SHA"
           test "$(git -C "$reports" rev-parse FETCH_HEAD)" = "$REPORTS_SHA"
-          python3 workbench/build.py --reports "$reports" --revision "$REPORTS_SHA" --out _site/workbench
+          python3 -m infrastructure.reports.workbench_build --reports "$reports" --revision "$REPORTS_SHA" --out _site/workbench
           printf '%s\n' '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RigCheck</title><p><a href="./workbench/">打开 RigCheck 资产工作台</a></p></html>' > _site/index.html
       - name: Upload preview artifact
         if: ${{ !inputs.deploy || github.ref != 'refs/heads/master' }}

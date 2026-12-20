@@ -8,7 +8,7 @@
 
 ```sh
 python -m unittest discover -s tests -p test_workbench_build.py
-python workbench/build.py --reports /path/to/rigcheck-data --revision 6d9b2175701675eefacedc4f7b9b30dc5ac5ce09 --out /tmp/rigcheck-site/rigcheck-tools/workbench
+python -m infrastructure.reports.workbench_build --reports /path/to/rigcheck-data --revision 6d9b2175701675eefacedc4f7b9b30dc5ac5ce09 --out /tmp/rigcheck-site/rigcheck-tools/workbench
 python -m http.server --bind 127.0.0.1 --directory /tmp/rigcheck-site 8765
 ```
 
@@ -25,3 +25,5 @@ python -m http.server --bind 127.0.0.1 --directory /tmp/rigcheck-site 8765
 3. 在 master 上再次手动运行并勾 deploy；从实际部署回执打开 workbench/。普通 push 不发布，非 master 不部署。
 
 工作台构建只抽取本地 Viewer 的颜色、焦点和圆角变量（theme.css），不复用固定布局。总判词和证据执行状态是两列语义；预览不可用不改变判词。可用 node --test workbench/semantics.test.mjs 验证展示映射，Node 不是网页运行依赖。
+
+构建输出目录必须为空，避免把上次留下的文件一起打包；需要重建时选一个新目录。

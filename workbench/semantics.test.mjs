@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {result, execution, finding, strongest} from "./semantics.mjs";
+import {result, execution, finding, strongest, primaryEvidence} from "./semantics.mjs";
 
 test("historical verdict does not come from evidence availability", () => {
   assert.deepEqual(result("BLOCKED"), {text:"已阻断",tone:"blocked"});
@@ -21,4 +21,9 @@ test("skipped/unknown cannot masquerade as measured blockers", () => {
   r.checks.WELD_STUCK.exec="SKIPPED";
   r.checks.SELF_INTERSECT.exec=null;
   assert.equal(strongest(r),"report");
+});
+
+test("a report-level fallback is not an unrecorded finding", () => {
+  assert.equal(primaryEvidence("report", null), null);
+  assert.equal(primaryEvidence("WELD_STUCK", "OK").text, "已执行");
 });

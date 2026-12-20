@@ -1,4 +1,4 @@
-import {result, execution, strongest, finding as labelFinding} from "./semantics.mjs";
+import {result, execution, strongest, primaryEvidence, finding as labelFinding} from "./semantics.mjs";
 const el=(id)=>document.getElementById(id);
 const txt=(id,value)=>{el(id).textContent=value};
 const modes=["summary","compare","uv","evidence"];
@@ -82,7 +82,9 @@ function render(){
  opts(el("version"),groups.get(group(r)).map(x=>[x.key,x.version]),r.key);
  const next=priority(r), presentation=labelFinding(next);
  badge(el("verdict"),"G1 判词",result(r.verdict));
- badge(el("evidenceStatus"),"主项证据",execution(r.checks[next]?.exec));
+ const state=primaryEvidence(next,r.checks[next]?.exec);
+ el("evidenceStatus").hidden=!state;
+ if(state)badge(el("evidenceStatus"),"主项证据",state);
  txt("name",r.name+" · "+r.version);
  txt("next",presentation.title);
  txt("summary",r.checks[next]?.detail?.split("；")[0]??"总判词来自原报告；当前摘要没有定位到可直接处理的实测项。");

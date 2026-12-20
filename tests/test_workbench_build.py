@@ -1,13 +1,16 @@
+import tempfile
 import unittest
 from pathlib import Path
-from workbench.build import row, theme_css
+from infrastructure.reports.workbench_build import build, row, theme_css
+from paths_hash import TOOL_REPO_ROOT, VOLUME_ASSETS
+from proc_io import git_run, read_json, write_json
 
 PATH = "gate/角色/角色-常服-v1_g1gate.json"
 PIN = "1" * 40
 
 class SnapshotContract(unittest.TestCase):
     def report(self):
-        return {"file":"rigcheck-assets/角色/白模/角色-常服-v1.obj","src_sha":"2"*16,
+        return {"file":f"{VOLUME_ASSETS}/角色/白模/角色-常服-v1.obj","src_sha":"2"*16,
                 "verdict":"BLOCKED","g1gate_rev":5,"readouts":{"components":3,"weld_components":3},
                 "checks":[{"code":"SELF_INTERSECT","level":"PASS_WITH_LIMITS","exec":"OK","evidence":[{"depth_mm":17.8}]},
                           {"code":"WELD_STUCK","level":"BLOCKED","exec":"OK"},
@@ -32,12 +35,38 @@ class SnapshotContract(unittest.TestCase):
         raw=self.report()
         raw["checks"][0].pop("evidence")
         self.assertNotIn("evidence",row(PATH,raw,PIN)["checks"]["SELF_INTERSECT"])
+    def test_build_reads_committed_chinese_path_not_worktree(self):
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = tmp / "reports"
+            repo.mkdir()
+            git_run(repo, "init", "-q", check=True)
+            path = repo / PATH
+            path.parent.mkdir(parents=True)
+            report = self.report()
+            write_json(path, report)
+            git_run(repo, "add", "--", PATH, check=True)
+            git_run(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={tmp / 'empty-hooks'}",
+                    "commit", "-qm", "G1 fixture", check=True)
+            report["verdict"] = "PASS"
+            write_json(path, report)  # Not committed; must not change the snapshot.
+            out = tmp / "site"
+            build(repo, "HEAD", out)
+            got = read_json(out / "snapshot.json")
+            self.assertEqual(got["cases"][0]["verdict"], "BLOCKED")
+            self.assertEqual(got["cases"][0]["key"], PATH)
+            self.assertEqual({p.name for p in out.iterdir()},
+                             {"index.html","app.mjs","semantics.mjs","style.css","theme.css","snapshot.json"})
+            with self.assertRaisesRegex(ValueError, "must be empty"):
+                build(repo, "HEAD", out)
+
     def test_traversal_not_accepted(self):
         with self.assertRaisesRegex(ValueError,"invalid report"):
             row("gate/../角色-常服-v1_g1gate.json",self.report(),PIN)
 class ThemeContract(unittest.TestCase):
     def test_viewer_theme_exports_values_not_page_layout(self):
-        viewer = (Path(__file__).resolve().parents[1] / "defect_viewer" / "viewer.css").read_text(encoding="utf-8")
+        viewer = (TOOL_REPO_ROOT / "defect_viewer" / "viewer.css").read_text(encoding="utf-8")
         theme = theme_css(viewer)
         self.assertIn("--panel:#151c26", theme)
         self.assertIn("--grad-primary:linear-gradient", theme)
@@ -45,7 +74,7 @@ class ThemeContract(unittest.TestCase):
         self.assertNotIn("--rail-w", theme)
 
     def test_missing_or_duplicate_token_refuses_drift(self):
-        viewer = (Path(__file__).resolve().parents[1] / "defect_viewer" / "viewer.css").read_text(encoding="utf-8")
+        viewer = (TOOL_REPO_ROOT / "defect_viewer" / "viewer.css").read_text(encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "缺少"):
             theme_css(viewer.replace("--focus-ring:", "--focus-missing:"))
         with self.assertRaisesRegex(ValueError, "重复"):

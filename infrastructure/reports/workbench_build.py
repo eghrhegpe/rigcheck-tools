@@ -5,15 +5,19 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-import subprocess
 from urllib.parse import quote
+
+from paths_hash import TOOL_REPO_ROOT, VOLUME_ASSETS
+from proc_io import atomic_write_text, git_run, write_json
+
+WORKBENCH = TOOL_REPO_ROOT / "workbench"
 
 REPORT = re.compile(r"(.+?)-(v\d+(?:-.*)?)_g1gate\.json")
 VERDICTS = {"BLOCKED", "PASS", "PASS_WITH_LIMITS", "UNVERIFIED"}
 PIN = re.compile(r"[a-f0-9]{16,64}")
 
 def git(repo, *args):
-    return subprocess.check_output(["git", "-C", str(repo), *args])
+    return git_run(repo, *args, text=False, check=True, quote_path=True, timeout=30).stdout
 
 def row(path, raw, revision):
     path = PurePosixPath(path)
@@ -22,7 +26,7 @@ def row(path, raw, revision):
         raise ValueError(f"invalid report path: {path}")
     name, version = match.groups()
     model = PurePosixPath(raw["file"])
-    if model.is_absolute() or model.parts[:2] != ("rigcheck-assets",path.parts[1]) or ".." in model.parts or model.stem != path.stem.removesuffix("_g1gate"):
+    if model.is_absolute() or model.parts[:2] != (VOLUME_ASSETS, path.parts[1]) or ".." in model.parts or model.stem != path.stem.removesuffix("_g1gate"):
         raise ValueError(f"model/report mismatch: {path}")
     sha, verdict = raw["src_sha"], raw["verdict"]
     if not PIN.fullmatch(sha) or verdict not in VERDICTS:
@@ -70,17 +74,19 @@ def theme_css(viewer_css):
 
 
 def build(reports, revision, output, preview=None):
-    revision = git(reports, "rev-parse","--verify",revision+"^{commit}").decode().strip()
+    revision = git(reports, "rev-parse","--verify", "--end-of-options", revision+"^{commit}").decode("ascii").strip()
     paths = git(reports,"ls-tree","-rz","--name-only",revision,"gate").decode().split("\0")
     cases = [row(p,json.loads(git(reports,"show",f"{revision}:{p}")),revision)
              for p in sorted(paths) if p.endswith("_g1gate.json")]
     if not cases or len(cases) != len({(r["asset"],r["name"],r["version"]) for r in cases}):
         raise ValueError("report catalog is empty or has duplicate case identities")
     output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise ValueError("Workbench output directory must be empty")
     for p in ("index.html","app.mjs","semantics.mjs","style.css"):
-        shutil.copyfile(Path(__file__).with_name(p),output/p)
-    viewer = Path(__file__).resolve().parents[1] / "defect_viewer" / "viewer.css"
-    (output/"theme.css").write_text(theme_css(viewer.read_text(encoding="utf-8")),encoding="utf-8")
+        shutil.copyfile(WORKBENCH / p,output/p)
+    viewer = TOOL_REPO_ROOT / "defect_viewer" / "viewer.css"
+    atomic_write_text(output/"theme.css", theme_css(viewer.read_text(encoding="utf-8")))
     if preview:
         images={Path(x["asset"]).name:x for x in json.loads(preview.read_text()) if x.get("image")}
         for r in cases:
@@ -91,7 +97,7 @@ def build(reports, revision, output, preview=None):
                     name="preview-"+r["source_tag"]+".webp"
                     (output/name).write_bytes(image)
                     r["preview"]=name
-    (output/"snapshot.json").write_text(json.dumps({"schema":1,"revision":revision,"cases":cases},ensure_ascii=False,allow_nan=False)+"\n",encoding="utf-8")
+    write_json(output/"snapshot.json", {"schema":1,"revision":revision,"cases":cases}, newline=True)
     print(f"{len(cases)} reports at {revision[:8]}")
 def main():
     ap=argparse.ArgumentParser(description=__doc__)

@@ -13,6 +13,7 @@ const executions = new Map([
 const unavailable={text:"未记录",tone:"neutral"};
 export const result=(value)=>outcomes.get(value)??unavailable;
 export const execution=(value)=>executions.get(value)??unavailable;
+export const primaryEvidence=(code, state)=>code==="report"?null:execution(state);
 export const strongest=(r)=>["SELF_INTERSECT","WELD_STUCK"]
   .find(c=>r.checks[c]?.exec==="OK"&&r.checks[c].level==="BLOCKED")??"report";
 export function finding(code){

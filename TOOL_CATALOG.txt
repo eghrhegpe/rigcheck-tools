@@ -341,6 +341,7 @@ infrastructure/reports/goal_ledger.py
 infrastructure/reports/ledger.py
 infrastructure/reports/magnitude.py
 infrastructure/reports/reportlib.py
+infrastructure/reports/workbench_build.py
 joint/joint_loops.py
 joint/joint_prior.py
 joints/joints_from_skeleton_core.py
