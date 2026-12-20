@@ -25,7 +25,7 @@ import sys, os, math, json
 from collections import defaultdict
 
 import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现，R16-F6；sha256_of 源件指纹）
-from mesh.mesh_topo import list_union_find, union_find  # noqa: E402
+from core.mesh_topo import list_union_find, union_find  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 # 判据版本（docs/720 freshness 口径，与 part_peek.TOOL_REV 同型单源）：

@@ -27,7 +27,7 @@ from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
 import pen_ruler as pl  # noqa: E402
-from tools.gate.units_contract import waist_z  # noqa: E402
+from core.units_contract import waist_z  # noqa: E402
 
 argv = _argv()
 STRIDE = int(argv[0]) if argv else 2          # 帧步长

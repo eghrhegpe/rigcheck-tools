@@ -31,7 +31,7 @@ from uv import uv_semantic_core as core  # noqa: E402
 from uv import uv_swap_core as SW  # noqa: E402
 from uv import uv_weld_view as WV  # noqa: E402
 from uv import uv_minimal_repair as MR  # noqa: E402
-from mesh.mesh_topo import lazy_union_find  # noqa: E402
+from core.mesh_topo import lazy_union_find  # noqa: E402
 import texgen_atlas as TA  # noqa: E402
 
 

@@ -31,7 +31,7 @@ from preview import preview_geom
 from tools.geometry import topology
 from rigcheck_util import write_json, read_json, run_capture, py_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
-from mesh.mesh_topo import union_find
+from core.mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
 # 上轴自动判：包围盒最长轴。z-up（Blender 常规导入）与 y-up（OBJ 空间）都覆盖。

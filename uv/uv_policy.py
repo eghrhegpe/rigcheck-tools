@@ -307,7 +307,7 @@ def build_equivalence_groups(V, VT, F, FT, facts, relations, *, grid=512):
     stacks = [s for s in relations.get("stacks", []) if s.get("kind") in ("intentional_mirror_stack", "intentional_duplicate_stack")]
     if not stacks:
         return dict(groups=[], n_groups=0, max_instances=0, max_stack_depth=0)
-    from mesh.mesh_topo import lazy_union_find
+    from core.mesh_topo import lazy_union_find
     find, union, _c = lazy_union_find()
     involved = set()
     for s in stacks:

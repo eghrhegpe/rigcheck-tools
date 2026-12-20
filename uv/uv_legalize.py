@@ -92,7 +92,7 @@ def partition_chart_legal(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12, e
                 if key not in pairs:
                     pairs[key] = 1.0
     order = sorted(pairs.items(), key=lambda kv: (-kv[1], kv[0]))
-    from mesh.mesh_topo import lazy_union_find  # 统一并查集实现源
+    from core.mesh_topo import lazy_union_find  # 统一并查集实现源
     find, union, _count = lazy_union_find()
     members = {}
     for fi in faces:

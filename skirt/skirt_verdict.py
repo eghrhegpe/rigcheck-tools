@@ -31,7 +31,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
-from tools.gate.units_contract import waist_z  # noqa: E402
+from core.units_contract import waist_z  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import skirt_eval as SE  # noqa: E402
 

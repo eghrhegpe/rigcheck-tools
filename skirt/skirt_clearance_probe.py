@@ -25,7 +25,7 @@ import bpy, sys, os, math
 import numpy as np
 
 import rigcheck_util as ru  # noqa: E402
-from tools.gate.units_contract import waist_z  # noqa: E402
+from core.units_contract import waist_z  # noqa: E402
 import skirt_metrics as SM  # 共用 to_local / cyl / pen_of（原先本文件各留一份拷贝）
 
 argv = sys.argv[sys.argv.index("--") + 1:]

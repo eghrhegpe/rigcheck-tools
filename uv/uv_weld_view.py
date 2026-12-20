@@ -88,7 +88,7 @@ def weld_topology_view(V, VT, F, FT, vertex_digits=4, uv_digits=4):
     Fw = np.empty(nf, dtype=object)
     FTw = np.empty(nf, dtype=object)
     FT_orig = np.empty(nf, dtype=object)
-    from mesh.mesh_topo import lazy_union_find  # 统一并查集实现源
+    from core.mesh_topo import lazy_union_find  # 统一并查集实现源
     _find, _union, _count = lazy_union_find()
     for _fi in range(nf):
         _find(_fi)
@@ -174,7 +174,7 @@ def topology_views(V, VT, F, FT, *, material_of_face=None, normal_of_face=None,
     remap = view["remap_vertex"]
 
     def _groups(use_weld, barrier=None):
-        from mesh.mesh_topo import lazy_union_find
+        from core.mesh_topo import lazy_union_find
         find, union, _cnt = lazy_union_find()
         for i in range(nf):
             find(i)

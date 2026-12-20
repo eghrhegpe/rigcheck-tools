@@ -142,7 +142,7 @@ def island_of_faces(n_verts, faces):
 
     连通性口径与 mesh_topo.component_labels 完全一致：只吃边，不看面朝向。
     """
-    from mesh.mesh_topo import component_labels
+    from core.mesh_topo import component_labels
     edges = []
     for f in faces:
         k = len(f)

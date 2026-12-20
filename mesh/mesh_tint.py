@@ -87,5 +87,5 @@ def restore_material_color(scene):
 
 def heat(t, stops=None):
     """蓝→青→黄→红（与 limb_geom.heat 同一色带，供脚本内联用）"""
-    from tools.geometry.limb_geom import heat as _heat
+    from core.limb_geom import heat as _heat
     return _heat(t)

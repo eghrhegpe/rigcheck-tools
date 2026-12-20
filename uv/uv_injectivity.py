@@ -72,7 +72,7 @@ def chart_groups_from_corners(F, FT, faces=None):
     for fi in faces:
         for v, t in zip(F[fi], FT[fi]):
             corner[(int(v), int(t))].append(fi)
-    from mesh.mesh_topo import lazy_union_find  # 统一并查集实现源
+    from core.mesh_topo import lazy_union_find  # 统一并查集实现源
     find, union, _count = lazy_union_find()
     for fi in faces:
         find(fi)

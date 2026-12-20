@@ -39,7 +39,7 @@ def build_disk_mesh(V, F, faces, seam_edges=None):
     for fi in faces:
         for k in range(len(F[fi])):
             cid[(fi, k)] = c; c += 1
-    from mesh.mesh_topo import union_find  # 并查集唯一实现源（不自写 find/union）
+    from core.mesh_topo import union_find  # 并查集唯一实现源（不自写 find/union）
     find, union = union_find(c)
 
     edge_occ = collections.defaultdict(list)

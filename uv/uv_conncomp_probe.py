@@ -41,7 +41,7 @@ if not src or not out_json:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
-from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集
+from core.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集
 import riglib  # noqa: E402
 
 meshes, _, _ = riglib.import_model(src)

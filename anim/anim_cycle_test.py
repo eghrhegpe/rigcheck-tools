@@ -30,7 +30,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
-from tools.gate.units_contract import waist_z  # noqa: E402
+from core.units_contract import waist_z  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -1,9 +1,9 @@
 {
  "sites": [
   {
-   "site": "tools/body/body_skin_classify.py",
-   "func": "cluster.find",
-   "line": 60
+   "site": "core/mesh_topo.py",
+   "func": "component_labels",
+   "line": 33
   },
   {
    "site": "core/topo.py",
@@ -41,11 +41,6 @@
    "line": 64
   },
   {
-   "site": "mesh/mesh_topo.py",
-   "func": "component_labels",
-   "line": 36
-  },
-  {
    "site": "papers/sleeve_seam_probe.py",
    "func": "uv_islands.find",
    "line": 89
@@ -64,6 +59,11 @@
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 58
+  },
+  {
+   "site": "tools/body/body_skin_classify.py",
+   "func": "cluster.find",
+   "line": 60
   },
   {
    "site": "tools/part/piece_texture.py",
@@ -550,18 +550,6 @@
    "status": "pending-face",
    "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建 2026-12-15 修标签：节点是面、判据是二面角/颜色，**不是 UV 角键**，原先跟着 pending-uv 归类是错的（E2/E3 裁决表 §5）。"
   },
-  "mesh/mesh_topo.py::component_labels": {
-   "language": "python",
-   "key_space": "vertex",
-   "semantic": "边连通（按边并查集取连通块标签）",
-   "target_api": "本文件（边连通标签唯一对外入口）",
-   "root_policy": "rb→ra（与 core.topo.uf_union 逐行一致，根编号可逐位复现）",
-   "output_policy": "每点根索引 int64 数组",
-   "compatibility": "根编号逐位可复现（tests/test_mesh_topo.py 钉住）",
-   "status": "canonical",
-   "why": "仓内边/面连通标签唯一实现，geodesic_bind/island_motion_bind/bone_inside/asset_profile 共用；2026-12-17 内联并查集循环提速 4×，算法与根编号未变",
-   "reference": "tests/test_mesh_topo.py（内联后逐位等于旧 union_find 用例）"
-  },
   "uv/uv_semantic_seam.py::dijkstra_seam": {
    "key_space": "none（uf-ledger 误报：非并查集）",
    "semantic": "Dijkstra 最短路终点回溯 `while path[-1] != start`，没有 parent 数组、根或 union",
@@ -604,6 +592,18 @@
    "exception_reason": "角点级 UV 距离约束聚类，非拓扑连通分量，分组消费即弃",
    "migrated_to": "core.topo.lazy_union_find（anchor_key 排序后 union(ry, rx) 保持根选择）",
    "migration_note": "Round3n：删除局部 find 定义，委托 core.topo 并查集；同缓存回归见 tests/test_uv_geom.py 与 test_uv_transfer_surface.py"
+  },
+  "core/mesh_topo.py::component_labels": {
+   "language": "python",
+   "key_space": "vertex",
+   "semantic": "边连通（按边并查集取连通块标签）",
+   "target_api": "core/mesh_topo.py（边连通标签唯一对外入口；旧 mesh.mesh_topo 仅转发）",
+   "root_policy": "rb→ra（与 core.topo.uf_union 逐行一致，根编号可逐位复现）",
+   "output_policy": "每点根索引 int64 数组",
+   "compatibility": "根编号逐位可复现（tests/test_mesh_topo.py 钉住）",
+   "status": "canonical",
+   "why": "仓内边/面连通标签唯一实现，geodesic_bind/island_motion_bind/bone_inside/asset_profile 共用；2026-12-17 内联并查集循环提速 4×，算法与根编号未变；2026-12-20 下沉 core/mesh_topo.py（原 mesh.mesh_topo 改兼容转发）",
+   "reference": "tests/test_mesh_topo.py（内联后逐位等于旧 union_find 用例）；tests/test_core_shared_primitives.py"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
