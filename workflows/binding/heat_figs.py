@@ -13,7 +13,7 @@ def main():
     ap.add_argument("--outdir", default=os.path.join(tempfile.gettempdir(), "heat"))
     a=ap.parse_args()
     D=read_json(a.data)
-    import os; os.makedirs(a.outdir, exist_ok=True)
+    os.makedirs(a.outdir, exist_ok=True)
     OUT=a.outdir
     F='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
     FB='/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'

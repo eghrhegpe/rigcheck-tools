@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,15 @@ def _mk(src: str) -> Path:
 
 
 class TestShadowImport(unittest.TestCase):
+
+    def test_heat_figs_cli_help_starts(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "workflows" / "binding" / "heat_figs.py"
+        result = subprocess.run([sys.executable, str(script), "--help"], cwd=root,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--data", result.stdout)
+        self.assertIn("--outdir", result.stdout)
 
     def test_use_before_shadowing_import_is_red(self):
         f = _mk("from urllib.parse import parse_qs\n"
