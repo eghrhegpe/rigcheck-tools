@@ -166,6 +166,7 @@ function showPane(k) {
 async function openUVDensityPreview() {
   const seq = ++_previewSeq;
   const dir = curAsset?.dir;
+  const source = uvFaceSelection;
   const outfit = curOutfit;
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && outfit === curOutfit;
   if (!dir) { toast('先选择资产'); return; }
@@ -179,7 +180,9 @@ async function openUVDensityPreview() {
   if (!uvObj) { toast('当前服装/生成源下没有智能 UV 件（目录名需含「智能UV」或 OBJ 名含 uv）'); return; }
   if (curTab !== 'uv') showPane('uv');
   setPageTab('read');   // 宿主在判读 tab；从别的 tab 调入口也要先回到这里
-  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`);
+  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`, {
+    keepUvSource: () => isCurrent() && source?.dir === dir && source === uvFaceSelection,
+  });
   if (!ok || !isCurrent()) return;
   if (D.load_error) { toast('这件 3D 读数加载失败：' + D.load_error); return; }
   if (!borrowViewport($('uv3dHost'), 'uv')) { toast('3D 视口被其他预览占用，先收起再试'); return; }
@@ -2703,7 +2706,7 @@ function disposeObj(o) {
   }
 }
 
-function dropDataObjects() {
+function dropDataObjects(keepUvSource = false) {
   for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints, edgeLines, hlPts]) {
     if (!o) continue;
     scene.remove(o);
@@ -2711,7 +2714,8 @@ function dropDataObjects() {
   }
   mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = hlPts = null;
   hlKey = '';
-  uvFaceSelection = null;
+  // 跨 OBJ 对拍仍需原始面号和 SHA，不能让重建舞台中断正在等待的对应请求。
+  if (!keepUvSource) uvFaceSelection = null;
   detachPoseBar();
   const tr = $('hlTrace'); if (tr) { tr.hidden = true; tr.innerHTML = ''; }
   posedAttr = null;
@@ -3393,7 +3397,7 @@ async function switchData(url, opts = {}) {
   delete D.g1_finding;
   vlog('switchData.load ' + (next.split('/').pop() || next), !D.load_error, D.load_error);
   recomputeGate();
-  applyData();
+  applyData(!D.load_error && opts.keepUvSource?.());
   loadMappingGate();
   renderStats();
   renderSourcesHook();
@@ -3458,9 +3462,9 @@ function restoreUrlState() {
 }
 
 /* 姿态快照和叠加层一起重建，保证跟当前数据同源。 */
-function applyData() {
+function applyData(keepUvSource = false) {
   loadMappingGate();
-  dropDataObjects();
+  dropDataObjects(keepUvSource);
   uvDrawnKey = '';   // R14：换数据 = UV 预览的重绘凭证作废
   compAttr = null;
   susAttr = null;
