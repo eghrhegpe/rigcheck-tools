@@ -83,7 +83,8 @@ def chart_ids_of_faces(dst_uv, nd=5):
 def _grow(out, mask, owner, steps, iters):
     """各向异性膨胀：每轮沿 steps 里的偏移走一步，颜色按有效邻居平均，owner 跟着最近的邻居走"""
     for _ in range(iters):
-        acc = out.copy()
+        # 仅累加有效像素；新外扩像素尚未 mask，不能把它的默认填充值也算进分子
+        acc = out * mask[..., None]
         cnt = mask.astype(np.float32)
         own_acc = np.full(owner.shape, -1, np.int64)
         for dx, dy in steps:
@@ -503,7 +504,10 @@ def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters
     旋转、镜像、重参数化会改变目标切线基底；禁止像 basecolor 一样直接复制 RGB。
     """
     h, w = src_img.shape[:2]
+    # 合法中性法线是切线空间 (0,0,1) → 编码 (0.5,0.5,1.0)；(0.5,0.5,0.5) 解码是零向量，
+    # 一旦被采样会因归一化防零的余数随机定向成 90°/126° 假离群。
     out = np.full((res, res, 3), 0.5, np.float32)
+    out[..., 2] = 1.0
     mask = np.zeros((res, res), bool)
     chart = chart_ids_of_faces(dst_uv)
     owner = np.full((res, res), -1, np.int64)
@@ -542,11 +546,16 @@ def bake_tangent_normal_by_faces(P_tris, src_uv, dst_uv, src_img, res, pad_iters
         ns = col * 2.0 - 1.0
         nw = ns[..., 0:1] * T_s + ns[..., 1:2] * B_s + ns[..., 2:3] * N
         ln = np.linalg.norm(nw, axis=-1, keepdims=True)
+        bad = ln < 1e-6
         nw = nw / np.maximum(ln, 1e-12)
+        # 源像素解码成零/近零向量（例如未覆盖洞的 0.5,0.5,0.5）→ 回落几何法线 N，
+        # 变换到目标切线空间即平法线 (0,0,1)；否则截断小量会把浮点余数放大成随机方向。
+        nw = np.where(bad, N, nw)
         nt = np.stack([np.einsum("ijk,k->ij", nw, T_t),
                        np.einsum("ijk,k->ij", nw, B_t),
                        np.einsum("ijk,k->ij", nw, N)], axis=-1)
-        nt = nt / np.maximum(np.linalg.norm(nt, axis=-1, keepdims=True), 1e-12)
+        lnt = np.linalg.norm(nt, axis=-1, keepdims=True)
+        nt = np.where(lnt < 1e-6, np.array([0.0, 0.0, 1.0]), nt / np.maximum(lnt, 1e-12))
         enc = np.clip(nt * 0.5 + 0.5, 0.0, 1.0)
         out[gy[inside], gx[inside]] = enc[inside]
         mask[gy[inside], gx[inside]] = True

@@ -319,6 +319,35 @@ def test_bake_by_faces_diag_face_bary_src_xy():
     check("bake_by_faces 诊断字段 face_id/bary/src_xy", True)
 
 
+def test_tangent_normal_zero_source_and_background_fallback():
+    """无效零法线(0.5,0.5,0.5)与未覆盖背景必须回落到切线空间平法线(0.5,0.5,1.0)，不能靠浮点余数随机定向。"""
+    from uv import uv_swap_core as SW
+    P = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float)
+    uv = np.array([[[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]]], float)
+    neutral = np.array([0.5, 0.5, 1.0])
+    for fill in (0.5, 0.5 + 1e-7):
+        img = np.full((64, 64, 3), fill, np.float32)
+        out, mask = SW.bake_tangent_normal_by_faces(P, uv, uv, img, 96, pad_iters=0)
+        assert mask.any()
+        assert np.allclose(out[mask], neutral, atol=1e-3), (fill, out[mask].min(axis=0), out[mask].max(axis=0))
+        assert np.allclose(out[~mask], neutral, atol=1e-6), out[~mask].mean(axis=0)
+    check("零法线源/背景回落平法线", True)
+
+
+def test_grow_new_pixel_uses_only_valid_neighbors():
+    """外扩新像素只能平均有效邻居，不能把未覆盖处的默认填充值也加进分子。"""
+    from uv import uv_swap_core as C
+    out = np.full((5, 5, 3), 0.8, np.float32)
+    mask = np.zeros((5, 5), bool); owner = np.full((5, 5), -1, np.int64)
+    mask[2, 2] = True; out[2, 2] = np.array([0.2, 0.3, 0.4], np.float32); owner[2, 2] = 7
+    out2, mask2, owner2 = C._grow(out.copy(), mask.copy(), owner.copy(),
+                                   [(1, 0), (-1, 0), (0, 1), (0, -1)], 1)
+    for y, x in ((2, 1), (2, 3), (1, 2), (3, 2)):
+        assert mask2[y, x] and owner2[y, x] == 7
+        assert np.allclose(out2[y, x], [0.2, 0.3, 0.4], atol=1e-6), (y, x, out2[y, x])
+    check("_grow 新像素只平均有效邻居", True)
+
+
 for fn in list(globals().values()):
     if callable(fn) and getattr(fn, "__name__", "").startswith("test_"):
         fn()
