@@ -18,7 +18,7 @@
 
 - `layout`：平铺文件/目录数、根目录 .py 数
 - `name_split`：同时存在 `x` 与 `x+"s"` 的目录对（自动识别，不写死清单）
-- `orphans`：根目录 .py 中，**没有任何其他 .py 引用**的（死文件候选，需人工确认再归档）
+- `orphans`：全部规范脚本中，**没有任何其他 .py 引用**的（死文件候选，需人工确认再归档）
 
 「没有任何引用」不等于「可以删」：它可能被 Blender 菜单、外部脚本、或
 `run.py` 的子命令表按字符串调用。所以本工具只给候选，**不动文件**。
@@ -207,7 +207,7 @@ def render(r):
             lines.append(f"  {s['single']}/（{s['single_py']} py） vs {s['plural']}/（{s['plural_py']} py）→ {big}")
     else:
         lines.append("命名分裂：无")
-    lines.append(f"根目录 .py 存活判定：{r['live_files']} 个有 import/带引号引用；"
+    lines.append(f"规范脚本存活判定：{r['live_files']} 个有 import/带引号引用；"
                  f"{r['mention_only_count']} 个只在裸文本里出现（疑似死文件）；"
                  f"{r['dead_count']} 个完全无引用")
     for o in r["orphans"][:10]:

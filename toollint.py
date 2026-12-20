@@ -2887,7 +2887,7 @@ def run(root: Path, here: Path) -> int:
             except Exception:  # noqa: BLE001
                 n_tests = None
             tail = "" if not n_tests else f" / tests/ {n_tests}"
-            print(f"toollint/index：{len(scripts)} 个根级脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
+            print(f"toollint/index：{len(scripts)} 个规范脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
                   f"库 {b['lib']} / 根级测试 {b['test']}{tail}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
 
     bypass = check_blender_bypass(here)

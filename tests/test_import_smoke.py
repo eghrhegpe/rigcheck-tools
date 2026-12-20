@@ -45,6 +45,32 @@ class ImportSmokeTest(unittest.TestCase):
         self.assertIn(bad, fails)
         self.assertIn(bpy, skips)
 
+    def test_nested_package_is_discovered_and_checked(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        tag = "nestedpkg_" + uuid.uuid4().hex[:8]
+        self._mk(root, tag, "X = 1\n")
+        sub = root / tag / "sub"
+        sub.mkdir()
+        (sub / "__init__.py").write_text("import no_such_dep_nested\n", encoding="utf-8")
+        saved = list(sys.path)
+        try:
+            rep = ism.scan(root)
+        finally:
+            sys.path[:] = saved
+        self.assertIn(f"{tag}.sub", [f["pkg"] for f in rep["fail"]])
+        self.assertIn(tag, rep["ok"])
+
+    def test_live_tree_includes_nested_packages(self):
+        saved = list(sys.path)
+        try:
+            rep = ism.scan(HERE)
+        finally:
+            sys.path[:] = saved
+        self.assertIn("tools.uv", rep["ok"])
+        self.assertIn("infrastructure.lint", rep["ok"])
+
     def test_broken_error_names_the_missing_module(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -6,7 +6,7 @@
     声明了 ≠ 装上了；插了路径 ≠ 目标模块在
 干净检出上真正会炸的是后者。所以 A 闸补这一条**实际导入**：
 
-    对每个族目录包（有 __init__.py）跑一次 import：
+    对每个包（含 tools.* / infrastructure.* 子包，带 __init__.py）跑一次 import：
       OK        导入成功
       SKIP      ModuleNotFoundError 的缺失名属于 bpy 家族（本机/CI 无 Blender，按设计跳过）
       FAIL      其它任何异常（缺第三方、缺仓内件、__init__ 里写错）
@@ -37,13 +37,16 @@ BPY = {"bpy", "bmesh", "mathutils", "addon_utils", "bpy_extras", "bpy_types",
 
 
 def packages(root: Path) -> list[str]:
+    """所有带 __init__.py 的包（点分路径），递归覆盖 tools.* / infrastructure.* 子包。"""
+    root = Path(root)
     out = []
-    for d in sorted(Path(root).iterdir()):
-        if not d.is_dir() or d.name in SKIP_DIRS or d.name.startswith("."):
+    for dp, dns, fns in _os.walk(root):
+        dns[:] = [d for d in dns if d not in SKIP_DIRS and not d.startswith(".")]
+        p = Path(dp)
+        if p == root or "__init__.py" not in fns:
             continue
-        if (d / "__init__.py").exists():
-            out.append(d.name)
-    return out
+        out.append(p.relative_to(root).as_posix().replace("/", "."))
+    return sorted(out)
 
 
 def scan(root=None) -> dict:
