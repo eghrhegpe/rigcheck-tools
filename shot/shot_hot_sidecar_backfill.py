@@ -28,7 +28,7 @@ from paths_hash import TOOL_REPO_ROOT, reports_root  # noqa: E402  报告根/工
 HERE = TOOL_REPO_ROOT
 
 ensure_utf8_stdio()
-from tools.viewer import viewer_serve as vs                                # noqa: E402
+from core.asset_locate import asset_bases, find_asset_glb, find_asset_glb_norm  # noqa: E402
 
 # blender front_dir 标签 → (fx, fy, side_dir, back_dir)
 AXIS_VEC = {
@@ -86,9 +86,10 @@ def write_sidecar(shots_dir: str, stem: str, facing_label: str, source: str) -> 
 def run_one(stem: str, adir: str, apply: bool) -> tuple[str, str]:
     """判 facing 并写 sidecar。返回 (status, detail)。status: OK/FAIL/SKIP"""
     from run import run_blender   # noqa: E402
-    glb = vs._find_asset_glb(adir, stem)
+    _bases = asset_bases()
+    glb = find_asset_glb(adir, stem, _bases)
     if not glb:
-        glb, _matched = vs._find_asset_glb_norm(adir, stem)
+        glb, _matched = find_asset_glb_norm(adir, stem, _bases)
     if not glb:
         return "SKIP", f"找不到 GLB（成品区/资源区兜底都没有）"
 

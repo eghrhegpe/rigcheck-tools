@@ -5,16 +5,13 @@
 悄悄错的地方（`DEF-shin.L.001` 被当成没有侧别 → 对侧骨被算成「污染」）。
 """
 from __future__ import annotations
-# path bootstrap: repo root + script dir (moved into tools/geometry)
+# path bootstrap: 只补仓库根，不把 core/ 自身插到 sys.path 前面（否则 core/pose.py 会遮蔽顶层 pose 包）
 import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
-for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
-    if _rc_p not in _rc_sys.path:
-        _rc_sys.path.insert(0, _rc_p)
+if _rc_ROOT not in _rc_sys.path:
+    _rc_sys.path.insert(0, _rc_ROOT)
 
 import numpy as np
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import seg_dist as _seg_dist
 
 # 手指必须在列：Rigify 的 `DEF-f_index.01.L` 起头是 f_index，不在表里就等于「手没有骨」

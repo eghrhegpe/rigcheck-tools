@@ -20,6 +20,7 @@ from urllib.parse import urlparse, quote, unquote, parse_qs
 from paths_hash import sha256_file, sha256_of, reports_root, LOGICAL_TOOL_PREFIX  # noqa: E402
 from paths import reports_url as _reports_url, tool_url as _tool_url  # noqa: E402
 from core import glbchunk  # noqa: E402
+from core.asset_locate import asset_bases as _asset_bases_core, locate_asset_file, find_asset_glb, find_asset_glb_norm  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
 from rigcheck_util import implicit_main_outfit
@@ -1073,7 +1074,7 @@ def _parts_json_for(rec, rel):
 
 def _asset_bases():
     """资产可能落盘的三个物理根（顺序 = 主仓根 → rigcheck-assets → rigcheck-dist）。"""
-    return tuple(asset_dir_candidates(ROOT))
+    return _asset_bases_core(ROOT)
 
 
 def _asset_root(adir):
@@ -1125,11 +1126,7 @@ def _compare_views(aroot, adir, outfit_req, rel):
 
 def _asset_file(adir, rel):
     """登记件 → 绝对路径，跨资产物理根解析（账本搬家 0c4ef6d 收口漏网：_whitelist_obj"""
-    for base in _asset_bases():
-        cand = os.path.normpath(os.path.join(base, adir, rel))
-        if os.path.isfile(cand):
-            return cand
-    return None
+    return locate_asset_file(adir, rel, _asset_bases())
 
 
 def _src_sha(fp):
@@ -1288,49 +1285,13 @@ def _glb_bbox(fp):
 
 
 def _find_asset_glb(adir, stem):
-    """按 stem 找交付 GLB"""
-    hit = _asset_file(adir, stem + ".glb")
-    if hit:
-        return hit
-    try:
-        rec = _status_asset(adir) or {}
-        aj = _asset_file(adir, "asset.json")
-        if not aj:
-            return None
-        d = read_json(aj)
-        files = d.get("files") or {}
-        cands = [files.get("glb")]
-        cands += [(o or {}).get("glb") for o in (files.get("outfits") or {}).values()]
-        for rel in cands:
-            if not rel or os.path.splitext(os.path.basename(str(rel)))[0].lower() != stem.lower():
-                continue
-            norm = str(rel).replace("\\", "/")
-            if norm.startswith(adir + "/"):
-                sub = norm[len(adir) + 1:]
-            else:
-                sub = norm
-            found = _asset_file(adir, sub)
-            if found:
-                return found
-    except Exception:
-        pass
-    return None
+    """按 stem 找交付 GLB（实现单源 core.asset_locate）。"""
+    return find_asset_glb(adir, stem, _asset_bases())
 
 
 def _find_asset_glb_norm(adir, stem):
-    """资产根 glob 兜底：读数 stem 可能是历史生成版本名（连字符/大小写/`*_rigged` 变体），"""
-    norm = lambda s: re.sub(r"[-_]", "", s).lower()
-    for base in _asset_bases():
-        root = os.path.join(base, adir)
-        if not os.path.isdir(root):
-            continue
-        for fp in glob.glob(os.path.join(root, "**", "*.glb"), recursive=True):
-            b = os.path.splitext(os.path.basename(fp))[0]
-            if norm(b) == norm(stem):
-                return fp, "norm"
-            if norm(b) == norm(stem + "_rigged"):
-                return fp, "rigged"
-    return None, None
+    """资产根 glob 兜底（实现单源 core.asset_locate）。"""
+    return find_asset_glb_norm(adir, stem, _asset_bases())
 
 
 def _uv_hot_view(adir, stem, hot):

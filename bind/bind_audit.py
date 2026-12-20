@@ -657,7 +657,7 @@ def main(argv=None) -> int:
 
     shots = o.get("shots")
     if shots and bad:
-        from pose import pose_shot
+        from core import pose_shot
         need = [r for r in xtalk if any(
             g in FORBID.get(r["bone"], set()) and mm > a["xtalk"]
             for g, mm in r["displacement_mm"].items())]

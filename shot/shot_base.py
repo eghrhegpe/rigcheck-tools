@@ -195,7 +195,7 @@ def cross_view(shots: str):
     import numpy as np
     from pathlib import Path
     from PIL import Image
-    from view import view_selfcheck as V
+    from core import view_selfcheck as V
     paths, amb, notes = V.resolve_views(Path(shots))
     if not paths:
         extra = "；视图歧义：" + "，".join(f"{k}←{v}" for k, v in amb.items()) if amb else ""
