@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import registry  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio, read_json, run_capture  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, read_json, run_capture, default_asset_root  # noqa: E402
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 ensure_utf8_stdio()
@@ -41,7 +41,7 @@ ROOT_DEFAULT = HERE.parent  # 主仓根；平级布局（资源区在 ../rigchec
 
 def _resolve_glb(root: Path, rel: str) -> Path:
     """ITEMS 的仓内相对路径 → `<root>/rigcheck-assets/<rel>`（物理件落点）。"""
-    return root / "rigcheck-assets" / rel
+    return default_asset_root(root) / rel
 
 
 # 9 件可补（GLB 在盘、缺 front.png），来自 docs/754 §二的盘点。

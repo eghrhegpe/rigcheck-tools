@@ -25,6 +25,7 @@ for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from proc_io import run_capture, git_argv  # noqa: E402
+from paths import tool_logical  # noqa: E402
 
 HERE = Path(__file__).resolve().parents[2]
 
@@ -107,7 +108,7 @@ def rewrite(text: str, moved: dict) -> str:
     """只改生成块**之外**的文本：块内是标签列，改了下次重生成又回去（白改）。"""
     def fix(seg: str) -> str:
         for stem, real in moved.items():
-            seg = seg.replace(f"_rigcheck/{stem}", f"_rigcheck/{real}")
+            seg = seg.replace(tool_logical(stem), tool_logical(real))
             seg = re.sub(rf"(?<![\w/]){re.escape(stem)}(?![\w])", real, seg)
         return seg
 

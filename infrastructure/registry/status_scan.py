@@ -16,6 +16,7 @@ if _rc_ROOT not in _sys.path:
     _sys.path.insert(0, _rc_ROOT)
 
 from proc_io import read_json  # noqa: E402
+from paths import reports_logical  # noqa: E402
 # sha 已走 rigcheck_util.sha256_of（收敛 run._sha16/status_scan._sha256/backup_manifest 三份）
 import json
 import os
@@ -34,7 +35,7 @@ from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相
 from rigcheck_util import sha256_of  # noqa: E402  文件摘要唯一实现（缺件返回 None）
 from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
-from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root, tool_repo_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
+from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root, tool_repo_root, get_roots  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
 from rigcheck_util import INVAR_MARK  # noqa: E402  仓根标记单源（paths_hash）
 
 
@@ -66,7 +67,7 @@ def _load_sha_manifest(tool_root: Path) -> dict:
     """
     global _SHA_MANIFEST
     cands = [reports_root(tool_root) / "backup_manifest.sha256",
-             Path(_rc_ROOT) / "reports" / "backup_manifest.sha256"]
+             get_roots(tool_root=_rc_ROOT).reports_root / "backup_manifest.sha256"]
     for cand in cands:
         try:
             st = cand.stat()
@@ -508,11 +509,11 @@ def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None 
             pngs = meta.get("pngs") or []
             front = next((x for x in pngs if str(x).endswith("_front.png")), None)
             if front and cover_rel is None:
-                cover_rel = f"_rigcheck/reports/{adir}_parts/{front}"
+                cover_rel = reports_logical(f"{adir}_parts", front)
             for x in pngs:
                 if (pdir / x).is_file():
                     views.append({"tag": meta.get("tag"), "view": Path(x).stem.split("_")[-1],
-                                  "path": f"_rigcheck/reports/{adir}_parts/{x}"})
+                                  "path": reports_logical(f"{adir}_parts", x)})
     add("S1", "cover", "3D 分色正面（封面主图）", cover_rel,
         None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）",
         base=tool_root)
@@ -1519,8 +1520,8 @@ def _collect_versions(ctx):
     if rec["uv_reports"] == 0:
         # 静默 0 哨兵：权威根下没数，但资产根/主仓根下有 → 读数落错根或读侧挑错根。
         #  viewer 认 uv_reports===0 置灰 UV 页，此前这类错位全程无一处报错。
-        stray = next((p for p in (tool_repo_root(root) / "reports" / "uv" / d.name,
-                                  tool_repo_root(REPO_ROOT) / "reports" / "uv" / d.name)
+        stray = next((p for p in (get_roots(tool_root=tool_repo_root(root)).reports_root / "uv" / d.name,
+                                  get_roots(tool_root=tool_repo_root(REPO_ROOT)).reports_root / "uv" / d.name)
                       if p != uv_dir and p.is_dir() and any(p.glob("*.json"))), None)
         if stray:
             flag("yellow", "UV_REPORTS_PATH_MISMATCH",

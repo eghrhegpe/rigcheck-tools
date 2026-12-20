@@ -74,7 +74,7 @@ PATH_HASH_SYMBOLS = {
     "ENV_ASSET_ROOT_LEGACY", "INVAR_MARK", "DIST_MARK",
     "main_repo_root", "tool_repo_root", "is_tool_repo_root", "is_tree_root",
     "Roots", "get_roots", "repo_rel", "resolve", "reports_root",
-    "effective_tool_root", "auto_bind_root", "asset_dir_candidates",
+    "effective_tool_root", "auto_bind_root", "binding_env_root", "asset_dir_candidates",
     "ledger_path", "dist_path", "asset_path", "default_asset_root",
     "is_reports_under", "same_asset_file",
 }
@@ -83,6 +83,8 @@ PATH_FACADE_SYMBOLS = {
     "asset_root", "fixture_root", "analysis_root", "legacy_root",
     "vrt_fixture_root", "compat_visual_proof_root", "compat_vrt_root",
     "baseline_compat_path", "uv_weld_reference_dir", "uv_weld_reference_manifest",
+    "classify", "TOOL_URL_PREFIX", "REPORTS_URL_PREFIX", "tool_url", "reports_url",
+    "tool_logical", "reports_logical", "volume_root",
 }
 PATH_API_OWNERS = {}
 PATH_API_OWNERS.update({s: "paths_hash" for s in PATH_HASH_SYMBOLS})

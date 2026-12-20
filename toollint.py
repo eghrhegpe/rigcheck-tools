@@ -83,7 +83,7 @@
 from __future__ import annotations
 
 from proc_io import exit_cli, read_json, run_capture, git_argv, git_run, py_argv  # noqa: E402
-from paths_hash import text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import text_digest, get_roots  # noqa: E402  摘要唯一实现
 
 import ast
 from tools.animation import fastast
@@ -2272,7 +2272,7 @@ def check_three_cache_freshness(here: Path):
     import json
     from viewer import viewer_serve as vs
 
-    status = here / "reports" / "status.json"
+    status = get_roots(tool_root=here).reports_root / "status.json"
     if not status.is_file():
         return None
     try:
@@ -2292,7 +2292,7 @@ def check_three_cache_freshness(here: Path):
                 if not pj or not os.path.isfile(pj):
                     continue
                 stem = os.path.splitext(str(v["name"]).replace("\\", "/"))[0].replace("/", "__")
-                tj = here / "reports" / "part" / adir / (stem + "_three.json")
+                tj = get_roots(tool_root=here).reports_root / "part" / adir / (stem + "_three.json")
                 if tj.is_file() and tj.stat().st_mtime < os.path.getmtime(pj):
                     bad.append((adir, v["name"], round((os.path.getmtime(pj) - tj.stat().st_mtime) / 3600, 1)))
         return bad
@@ -2631,7 +2631,7 @@ def check_readout_fingerprints(here: Path):
     import fnmatch
     import json as _json
     from readout import readout_fp_baseline as fpb
-    rep = here / "reports"
+    rep = get_roots(tool_root=here).reports_root
     if not rep.is_dir():
         return None
     frozen = set(fpb.FROZEN_FILES)
@@ -2695,7 +2695,7 @@ def check_accounts_missing(here: Path):
     本条把隐性缺失变成显式红：**要么把删除提交掉（事实落账），要么还原**。
     账仓还没分家的 checkout 返回 None（跳过，不误红）。
     """
-    rep = here / "reports"
+    rep = get_roots(tool_root=here).reports_root
     if not (rep / ".git").exists():
         return None
     # 口径单源（2026-12-09，D11）：与 `run.py ledger` 同一份读数。原先这里自算一遍

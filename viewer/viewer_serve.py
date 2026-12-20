@@ -15,7 +15,8 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from tools.asset import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
-from paths_hash import sha256_file, sha256_of, reports_root  # noqa: E402
+from paths_hash import sha256_file, sha256_of, reports_root, LOGICAL_TOOL_PREFIX  # noqa: E402
+from paths import reports_url as _reports_url, tool_url as _tool_url  # noqa: E402
 from tools.glb import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
@@ -990,7 +991,7 @@ def defect_out_path(src, prefix, stem):
 
 def reports_url(fp):
     """读数文件 → 前端 URL（保留子目录；平铺时代写死 `reports/` + basename 的写法在这会断链）。"""
-    return "/_rigcheck/reports/" + os.path.relpath(fp, REPORTS).replace(os.sep, "/")
+    return _reports_url(os.path.relpath(fp, REPORTS).replace(os.sep, "/"))
 
 
 def _glb_skins(fp):
@@ -1156,14 +1157,14 @@ def _multipart_for(pdir, name):
         try:
             d = _load_json_checked(fp)
         except Exception:
-            return {"broken": True, "json": "/_rigcheck/reports/part/" + os.path.basename(pdir)
-                    + "/" + stem + suffix}
+            return {"broken": True, "json": _reports_url("part", os.path.basename(pdir),
+                                                          stem + suffix)}
         if ext == ".obj":
             d.setdefault("format", "obj")
         return {"file": d.get("file"), "rev": d.get("rev"), "verdict": d.get("verdict_code"),
                 "codes": d.get("codes"), "format": d.get("format"),
                 "l0": d.get("l0"), "summary": d.get("summary"), "parts": d.get("parts") or [],
-                "json": "/_rigcheck/reports/part/" + os.path.basename(pdir) + "/" + stem + suffix}
+                "json": _reports_url("part", os.path.basename(pdir), stem + suffix)}
     return None
 
 
@@ -1205,7 +1206,7 @@ def _partmap(adir):
                              verts=r.get("verts"), faces=r.get("faces"),
                              n_parts=len(parts),
                              n_suspect=sum(1 for p in parts if p.get("suspect")),
-                             json="/_rigcheck/reports/part/" + adir + "/" + os.path.basename(jp))
+                             json=_reports_url("part", adir, os.path.basename(jp)))
                 except Exception:
                     e["broken"] = True
             stems[read_stem] = e
@@ -1224,7 +1225,7 @@ def _partmap(adir):
         try:
             d = _load_json_checked(fp)
             out["diffs"].append({
-                "file": "/_rigcheck/reports/part/" + adir + "/" + os.path.basename(fp),
+                "file": _reports_url("part", adir, os.path.basename(fp)),
                 "a": d.get("a"), "b": d.get("b"), "axes_swapped": d.get("axes_swapped"),
                 "same_topology": d.get("same_topology"),
                 # 好坏判词已从 Δ 表撤掉（docs/1047）：真实对照不带方向。这里只如实给
@@ -1235,7 +1236,7 @@ def _partmap(adir):
                                  if m.get("delta")]})
         except Exception as e:  # noqa: BLE001
             out["diffs"].append({
-                "file": "/_rigcheck/reports/part/" + adir + "/" + os.path.basename(fp),
+                "file": _reports_url("part", adir, os.path.basename(fp)),
                 "broken": True, "why": f"{type(e).__name__}: {e}"})
     for mp in glob.glob(os.path.join(REPORTS, "*_parts", "*_meta.json")):
         try:
@@ -1249,7 +1250,7 @@ def _partmap(adir):
                 rel = os.path.relpath(os.path.dirname(mp), HERE).replace("\\", "/")
                 out["pngs"].append({"in": m["in"], "tag": m.get("tag"),
                                     "total_parts": m.get("total_parts"),
-                                    "dir": "/_rigcheck/" + rel + "/",
+                                    "dir": _tool_url(rel) + "/",
                                     "pngs": m.get("pngs") or []})
         except Exception:
             pass
@@ -1368,7 +1369,7 @@ def _uv_hot_view(adir, stem, hot):
         pts.append({"px": round(px, 1), "py": round(py, 1),
                     "xyz": xyz, "px_per_m": h.get("px_per_m"), "area_pct": h.get("area_pct")})
     src = face.get("source") or ""
-    return {"front": "/_rigcheck/reports/shots_" + stem + "/" + stem + "_front.png",
+    return {"front": _reports_url(f"shots_{stem}", f"{stem}_front.png"),
             "points": pts, "half_m": round(half, 4), "center": [round(v, 4) for v in ctr],
             "facing_axis": face.get("blender_axis") or "",
             "facing_source": src,
@@ -1708,7 +1709,7 @@ def _uv_map_fallback(adir, base, c):
     png = stem + "_uvmap.png"
     if not os.path.isfile(os.path.join(REPORTS, "uv", adir, png)):
         return c
-    return {**c, "uvmap": "_rigcheck/reports/uv/" + adir + "/" + png,
+    return {**c, "uvmap": _reports_url("uv", adir, png).lstrip("/"),
             "uvmap_note": (str(c.get("uvmap_note") or "") + " 此图为同 stem 在盘读数补登记（JSON 字段曾漏写）。").strip()}
 
 
@@ -1741,7 +1742,7 @@ def _uvreports(adir):
             if c.get("tool") == "uv_area_budget.py":
                 out["area_budgets"].append(_stamp_outfit(idx, {
                     **c,
-                    "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
+                    "jsonpath": _reports_url("uv", adir, base).lstrip("/"),
                     "mtime": os.path.getmtime(fp)}, "file", base))
             else:
                 c = _uv_map_fallback(adir, base, c)
@@ -1751,7 +1752,7 @@ def _uvreports(adir):
                     if hv:
                         c = {**c, "hot_view": hv}
                 out["reports"].append(_stamp_outfit(idx, {
-                    "file": "/_rigcheck/reports/uv/" + adir + "/" + base,
+                    "file": _reports_url("uv", adir, base),
                     "mtime": os.path.getmtime(fp), **c}, "file", base))
         except Exception as e:                 # 单份坏读数不该带走整页，但要留痕（别静默）
             print(f"[uv] 读数跳过 {fp}: {e}", file=sys.stderr)
@@ -1779,7 +1780,7 @@ def _texreports(adir):
         try:
             base = os.path.basename(fp)
             out["reports"].append(_stamp_outfit(idx, {
-                "file": "/_rigcheck/reports/texture/" + adir + "/" + base,
+                "file": _reports_url("texture", adir, base),
                 "mtime": os.path.getmtime(fp), **_load_json_checked(fp)}, "file", base))
         except Exception as e:  # noqa: BLE001
             print(f"[texture] 读数跳过 {fp}: {e}", file=sys.stderr)
@@ -2113,7 +2114,7 @@ def _post_compare_shots(h, req):
     aroot = _asset_root(adir) or ""
     views = _compare_views(aroot, adir, str(req.get("outfit", "") or "").strip(), rel)
     return h._json({"ok": True, "stem": stem + "_c",
-                       "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
+                       "pngs": [_reports_url("compare", adir, os.path.basename(x)) for x in pngs],
                        "views": views})
 
 
@@ -2306,8 +2307,9 @@ def _resolve_any(raw):
         return ""
     if raw.startswith("/"):
         raw = raw[1:]
-    variants = ((raw, raw[len("_rigcheck/"):]) if raw.startswith("_rigcheck/")
-                else (raw, os.path.join("_rigcheck", raw)))
+    prefix = LOGICAL_TOOL_PREFIX + "/"
+    variants = ((raw, raw[len(prefix):]) if raw.startswith(prefix)
+                else (raw, os.path.join(LOGICAL_TOOL_PREFIX, raw)))
     for base in (HERE, ROOT, os.getcwd()):
         for c in variants:
             q = os.path.normpath(os.path.join(base, c))
@@ -2620,7 +2622,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _get_root(self):
         qs = urlparse(self.path).query
-        loc = "/_rigcheck/defect_viewer/index.html" + (("?" + qs) if qs else "")
+        loc = _tool_url("defect_viewer", "index.html") + (("?" + qs) if qs else "")
         self.send_response(302)
         self.send_header("Location", loc)
         self.end_headers()
@@ -2645,7 +2647,7 @@ class Handler(SimpleHTTPRequestHandler):
                 asset = _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None)
                 if asset not in outfit_idx:
                     outfit_idx[asset] = _outfit_index(_status_asset(asset) or {})
-                entry = {"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
+                entry = {"file": _reports_url(rel), "rel": rel, "kind": _kind(b),
                          "name": b, "mtime": os.path.getmtime(fp),
                          "kb": os.path.getsize(fp) // 1024,
                          "asset": asset,

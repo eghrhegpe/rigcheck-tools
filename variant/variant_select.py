@@ -34,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 from proc_io import write_json, read_json  # noqa: E402
+from paths import reports_url  # noqa: E402
 
 from rigcheck_util import (duplicate_variant_scope, reports_root, resolve, sha256_of,  # noqa: E402
                            variant_readout_stem, ledger_path, auto_bind_root)
@@ -420,7 +421,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             variants.append({
                 "name": f"{prefix}/{n}" if (base_stem in dups or inner_dup) else n,
                 "group": md_rel,
-                "source": "/_rigcheck/reports/part/" + adir + "/" + jp.name,
+                "source": reports_url("part", adir, jp.name),
                 "metrics": aggregate(rep),
             })
             # 生成源 UV 岛数（720 §三② 归口）：只随读数透出，不进 ORDER 排序——

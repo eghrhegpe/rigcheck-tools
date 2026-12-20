@@ -44,7 +44,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import read_json  # noqa: E402
+from rigcheck_util import read_json, get_roots  # noqa: E402
 import rigcheck_util  # noqa: E402
 from part.part_peek import analyze, load_mesh  # noqa: E402  （焊 0.1mm 连通块、OBJ/GLB 读取唯一实现，别在这儿重写一套）
 from diagnostics.probes import edge_diag  # noqa: E402  （边分类唯一实现，服务端四图同口径）
@@ -476,7 +476,7 @@ def out_default(path):
     # 同名 obj 共用一份缓存、串读数。
     tail = "/".join(rel.split("/")[1:]) if adir else rel
     stem = os.path.splitext(tail)[0].replace("/", "__")
-    d = os.path.join(here, "reports", "part", adir) if adir else os.path.dirname(ap)
+    d = str(get_roots(tool_root=here).reports_root / "part" / adir) if adir else os.path.dirname(ap)
     return os.path.join(d, stem + "_three.json")
 
 

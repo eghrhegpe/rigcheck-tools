@@ -14,9 +14,9 @@ from proc_io import read_json, write_json  # noqa: E402
 from tools.glb import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))   # -I 会把脚本目录一并摘掉
-from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 编码兜底放 import 期（main 前统一 stdout 编码）；docs/143 修复 #6
+from rigcheck_util import ensure_utf8_stdio as _u8, get_roots; _u8()   # 编码兜底放 import 期（main 前统一 stdout 编码）；docs/143 修复 #6
 
-REP = Path(__file__).resolve().parents[2] / "reports"
+REP = get_roots(tool_root=Path(__file__).resolve().parents[2]).reports_root
 # ARP/graft 试验大件（419MB 二进制）已从 reports/ 迁到 legacy/lian_graft/，不进库
 GRAFT = REP.parent / "legacy" / "lian_graft"
 

@@ -78,7 +78,7 @@ def repo_state(path):
 
 def workspace(tools):
     # 延迟导入：空 venv 的 --install 必须先启动，不能先 import NumPy。
-    from rigcheck_util import ALL_VOLUMES
+    from rigcheck_util import ALL_VOLUMES, get_roots
     root = tools.parent
     nested = {name: root / name for name in ALL_VOLUMES}
     sibling = {name: root.parent / name for name in ALL_VOLUMES}
@@ -86,7 +86,7 @@ def workspace(tools):
     s = {name for name, path in sibling.items() if path.exists()}
     layout = "mixed" if n and s else "A" if s else "B" if n else "missing"
     volumes = sibling if layout == "A" else nested
-    return layout, {"main": root, "tools": tools, "data": tools / "reports", **volumes}
+    return layout, {"main": root, "tools": tools, "data": get_roots(tool_root=tools).reports_root, **volumes}
 
 
 def blender_status():

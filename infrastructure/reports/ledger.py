@@ -22,6 +22,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
+from paths_hash import get_roots  # noqa: E402
 
 from proc_io import git_text_raw as _git
 
@@ -41,7 +42,7 @@ RED_DIRTY = 400
 
 def ledger_root(root: Path | None = None) -> Path:
     # reports/ 就住在工具仓根（HERE）里；旧写法从主仓根拼 `_rigcheck`，worktree 改名即失准。
-    return Path(root) if root else HERE / "reports"
+    return Path(root) if root else get_roots(tool_root=HERE).reports_root
 
 
 def scan(root: Path | None = None) -> dict:

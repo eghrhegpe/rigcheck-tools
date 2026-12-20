@@ -38,7 +38,7 @@ if _TOOL_ROOT not in sys.path:
 from proc_io import read_json  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
-from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR, tool_repo_root  # noqa: E402  （分块读，防大文件爆内存）
+from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR, tool_repo_root, get_roots  # noqa: E402  （分块读，防大文件爆内存）
 
 EXTS = {".blend", ".glb", ".fbx", ".npz"}
 # 整夹不收（R38-F30）：第三方依赖 + 快照夹
@@ -166,7 +166,7 @@ def main(argv=None, root=None) -> int:
     except OSError:
         pass
     rows.sort()
-    out = os.path.join(str(tool_repo_root(root)), "reports", "backup_manifest.sha256")
+    out = str(get_roots(tool_root=tool_repo_root(root)).reports_root / "backup_manifest.sha256")
 
     # ── 差集自检（R38-F30）──
     old = _read_old(out)

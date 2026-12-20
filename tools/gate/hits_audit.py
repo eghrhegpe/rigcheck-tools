@@ -44,6 +44,7 @@ HERE = Path(__file__).resolve().parents[2]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from proc_io import write_json  # noqa: E402
+from rigcheck_util import get_roots  # noqa: E402
 
 HIT_FILE = "shot_spec_hits.jsonl"
 SPEC_ENGINE_SYMS = ("ENGINE", "shot_engine.py")
@@ -120,7 +121,7 @@ def audit(root=None, ledger=None):
             if "rendered_by" not in body:
                 fails.append("A3 hits_summary 没读 rendered_by：又回到信任行内自称的 covered")
 
-    path = Path(ledger or os.environ.get("RIGCHECK_SPEC_HITS") or (root / "reports" / HIT_FILE))
+    path = Path(ledger or os.environ.get("RIGCHECK_SPEC_HITS") or (get_roots(tool_root=root).reports_root / HIT_FILE))
     counts, phases = {}, {}
     if path.exists():
         for ln in path.read_text(encoding="utf-8").splitlines():

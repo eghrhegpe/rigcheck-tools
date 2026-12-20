@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 from infrastructure.registry import status_scan as ss  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import reports_root, dist_path  # noqa: E402  报告根/成品区唯一事实源
 
 REPORTS = reports_root()
 
@@ -127,7 +127,7 @@ def corpus(root: Path = REPORTS) -> list[tuple[str, dict, object]]:
         # asset.json 落在交付树（rigcheck-dist/），status.json 的 dir_path 指的却是
         # 中间件树（rigcheck-assets/）——两棵树同名不同物，首版只认前者，12 条全落空。
         for aj in (ROOT / (rec.get("dir_path") or "") / "asset.json",
-                   ROOT / "rigcheck-dist" / name / "asset.json"):
+                   dist_path(f"{name}/asset.json", root=ROOT)):
             if aj.is_file():
                 data = read_json(aj)
                 break

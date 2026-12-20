@@ -15,7 +15,7 @@ import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from paths_hash import REPO_ROOT, dist_path, reports_root  # noqa: E402  仓库根/成品区/报告根唯一事实源
+from paths_hash import REPO_ROOT, dist_path, reports_root, get_roots  # noqa: E402  仓库根/成品区/报告根唯一事实源
 from rigcheck_util import ensure_utf8_stdio, probe_failed_poses
 from pathlib import Path
 
@@ -55,7 +55,7 @@ def _abs_primary(primary, root):
     p = Path(str(primary))
     if p.is_absolute():
         return p if p.exists() else None
-    for base in (Path(root), Path(root) / "rigcheck-dist"):
+    for base in (Path(root), get_roots(main_root=Path(root)).dist_root):
         c = base / p
         if c.exists():
             return c

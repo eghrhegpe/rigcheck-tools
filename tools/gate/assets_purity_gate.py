@@ -17,11 +17,12 @@ v17/v19/v20 用一个不在黑名单里的目录名 `绑定基线/` 就绕过去
 退码：有 FAIL → 1，无法读取暂存区 → 2，否则 0。
 """
 import argparse, os, subprocess, sys
+from pathlib import Path
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 for _p in (_ROOT, os.path.dirname(os.path.abspath(__file__))):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-from rigcheck_util import run_capture, write_json, git_argv  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import run_capture, write_json, git_argv, default_asset_root  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from tools.glb import glbchunk  # noqa: E402
 
 SKIP_DIRS = {".git", "node_modules", "upstream", "__pycache__"}
@@ -113,8 +114,8 @@ def staged_files(root):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("root", nargs="?", default=os.path.join(
-        os.path.dirname(_ROOT), "rigcheck-assets"))
+    ap.add_argument("root", nargs="?", default=str(
+        default_asset_root(Path(os.path.dirname(_ROOT)))))
     ap.add_argument("--json")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--staged", action="store_true",

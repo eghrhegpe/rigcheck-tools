@@ -94,7 +94,7 @@ def cmd_overlay(a) -> int:
 def _overlay_ref(*args, **kwargs):
     from tools.viewer import overlay_cmd
     return overlay_cmd._overlay_ref(*args, **kwargs)
-from paths_hash import sha16_file, sha256_file, tool_repo_root  # noqa: E402
+from paths_hash import sha16_file, sha256_file, tool_repo_root, get_roots, binding_env_root  # noqa: E402
 from infrastructure.registry import slots           # 槽位名单一事实源
 import paths
 from infrastructure.registry import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
@@ -286,9 +286,9 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     invar = {"invar": True, "full": False}.get(getattr(a, "layer", "auto"))
     if invar is None:
         invar = status_scan.is_invar_layer(root)
-    # 绑定根（2026-12-03 分层）：--binding-root 优先，其次环境变量 RIGCHECK_BINDING
-    bind_raw = getattr(a, "binding_root", "") or os.environ.get("RIGCHECK_BINDING", "")
-    bind_root = Path(bind_raw).expanduser() if bind_raw else None
+    # 绑定根（2026-12-03 分层）：--binding-root 优先，其次解析层读 RIGCHECK_BINDING
+    bind_arg = getattr(a, "binding_root", "")
+    bind_root = Path(bind_arg).expanduser() if bind_arg else binding_env_root()
     if bind_root is not None and not bind_root.is_dir():
         print(f"× --binding-root 不是目录：{bind_root}")
         return 2
@@ -2663,7 +2663,7 @@ def _auto_refs(model_path, views):
     roots = [Path.cwd()] + [q for q in Path.cwd().parents[:5]]
     for i in range(len(parts) - 1):
         for root in roots:
-            a = root / "rigcheck-assets" / parts[i] / parts[i + 1]
+            a = default_asset_root(root) / parts[i] / parts[i + 1]
             if (a / "参考图").is_dir():
                 ref_root = a / "参考图"
                 break
@@ -3282,7 +3282,7 @@ def cmd_assetgate(a) -> int:
 
     # 1) 贴图布局（改名闸）
     rc, out = _run("texnormalize", py_argv(here / _script("tex_normalize"),
-                                           "--root", root / "rigcheck-assets", "--check"))
+                                           "--root", default_asset_root(root), "--check"))
     if rc:
         ok = False
         blocks.append(("texnormalize", out.strip().splitlines()[-1] if out.strip() else f"rc={rc}"))
@@ -3311,10 +3311,10 @@ def cmd_assetgate(a) -> int:
         print("[PASS] claim_ledger")
 
     # 4) 补证与审批分开：扫描不能改写用于判断历史红项的基线。
-    assets = root / "rigcheck-assets"
+    assets = default_asset_root(root)
     # 这里要用 __file__ 推的 here（不是全局 REPORTS）：测试会把 R.__file__ 指到临时仓，
     # 且 --path 指定的临时资产根也应读它自己的 reports 历史基线。
-    baseline = here / "reports" / "texture" / "textures.json"
+    baseline = get_roots(tool_root=here).reports_root / "texture" / "textures.json"
     try:
         prev = report_red_keys(read_json(baseline), assets)
     except (OSError, ValueError, KeyError, TypeError) as exc:

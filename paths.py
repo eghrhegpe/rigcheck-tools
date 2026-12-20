@@ -6,7 +6,7 @@
 from pathlib import Path
 import os
 
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源（与 paths_hash 同源）
+from paths_hash import LOGICAL_TOOL_PREFIX, get_roots, reports_root  # noqa: E402  报告根唯一事实源（与 paths_hash 同源）
 
 HERE = Path(__file__).resolve().parent
 REPORTS = reports_root()
@@ -18,6 +18,39 @@ LEGACY = REPORTS / "legacy"
 BASELINE_COMPAT = HERE / "baselines" / "c2" / "baseline_edges.json"
 # UV 增量缝合的本机固定参照物（脱钩路径：默认仓库内，可用环境变量指向外置挂载）。
 UV_WELD_REFERENCE = HERE / "fixtures" / "uv" / "weld_reference"
+TOOL_URL_PREFIX = f"/{LOGICAL_TOOL_PREFIX}"
+REPORTS_URL_PREFIX = f"{TOOL_URL_PREFIX}/reports"
+
+
+def _url_join(prefix: str, *parts: str) -> str:
+    clean = [str(p).strip("/") for p in parts if str(p).strip("/")]
+    return "/".join([prefix, *clean]) if clean else prefix + "/"
+
+
+def tool_url(*parts: str) -> str:
+    """工具仓逻辑路径 → 站内 URL（只生成 URL，不落盘）。"""
+    return _url_join(TOOL_URL_PREFIX, *parts)
+
+
+def reports_url(*parts: str) -> str:
+    """报告相对路径（分段）→ 站内 URL（只生成 URL，不落盘）。"""
+    return _url_join(REPORTS_URL_PREFIX, *parts)
+
+
+def tool_logical(*parts: str) -> str:
+    """工具仓相对路径（分段）→ 逻辑路径 `_rigcheck/...`（无前导斜杠）。"""
+    return _url_join(TOOL_URL_PREFIX, *parts).lstrip("/")
+
+
+def reports_logical(*parts: str) -> str:
+    """报告相对路径（分段）→ 逻辑路径 `_rigcheck/reports/...`（无前导斜杠）。"""
+    return _url_join(REPORTS_URL_PREFIX, *parts).lstrip("/")
+
+
+def volume_root(name: str, root=None) -> Path:
+    """主仓卷根（rigcheck-assets / rigcheck-dist / rigcheck-binding 等）：从根快照派生。"""
+    roots = get_roots(main_root=root) if root is not None else get_roots()
+    return roots.main_root / name
 
 
 def asset_root(asset: str) -> Path:

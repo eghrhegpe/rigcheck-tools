@@ -18,7 +18,7 @@ ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from rigcheck_util import BUDGET_TIERS, BONES_MIN, default_asset_root  # noqa: E402
+from rigcheck_util import BUDGET_TIERS, BONES_MIN, default_asset_root, get_roots  # noqa: E402
 from infrastructure.registry.pipeline_spec import DELIVER_STEPS  # noqa: E402
 
 
@@ -696,7 +696,7 @@ def _parse_tex(sub, common, commands):
                         parents=[common])
     ta.add_argument("path", nargs="?", default="rigcheck-assets", help="资产树根")
     ta.add_argument("--only", default="", help="只审计这些资产（逗号分隔）")
-    ta.add_argument("--json", default=str(HERE / "reports" / "texture" / "textures.json"),
+    ta.add_argument("--json", default=str(get_roots(tool_root=HERE).reports_root / "texture" / "textures.json"),
                     help="机读读数落盘（默认账仓 reports/texture/）")
     ta.add_argument("--md", action="store_true", help="同时写同名 .md 可读版")
     ta.add_argument("--quiet", action="store_true", help="只落盘不打印明细")

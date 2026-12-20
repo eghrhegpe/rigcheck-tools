@@ -45,6 +45,7 @@ import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from rigcheck_util import get_roots  # noqa: E402
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from proc_io import append_jsonl, write_json  # noqa: E402
@@ -195,8 +196,9 @@ CAPS_ALL = ("repository_tree", "asset_snapshot", "bpy", "git")
 def detect_environment(root: Path | None = None) -> dict:
     """返回能力布尔表。`SKIP` 是这次运行的结论，不是判据的永久属性。"""
     root = Path(root or ROOT)
+    reports = get_roots(tool_root=root).reports_root
     caps = {"repository_tree": True,
-            "asset_snapshot": (root / "reports").is_dir() and any((root / "reports").glob("*/")),
+            "asset_snapshot": reports.is_dir() and any(reports.glob("*/")),
             "git": (root / ".git").exists()}
     try:
         import bpy  # noqa: F401   —— 只探测可导入性

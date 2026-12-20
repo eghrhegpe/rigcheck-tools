@@ -27,7 +27,7 @@ from pathlib import Path
 
 from proc_io import read_json  # noqa: E402
 from core.astscan import exit_call_name, main_guard_ids, unreachable_after_stop  # noqa: E402
-from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
+from rigcheck_util import asset_dir_candidates, get_roots  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
 from infrastructure.lint.ratchet import apply_ratchet
 
 
@@ -795,7 +795,7 @@ def asset_names(here: Path):
     `默认` 剔除（它由 `derived:default` 合成，不是真名）；短名取目录最后一段（`千恋万花-丛雨` → `丛雨`）。
     """
     import json
-    sj = here / "reports" / "status.json"
+    sj = get_roots(tool_root=here).reports_root / "status.json"
     try:
         doc = read_json(sj)
     except (OSError, ValueError):

@@ -42,7 +42,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, write_json, default_asset_root  # noqa: E402
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 import tex_audit as T  # noqa: E402
 
@@ -476,7 +476,7 @@ def check_root(root: Path):
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="贴图存放/命名收敛（plan→apply→check）")
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent.parent / "rigcheck-assets"))
+    ap.add_argument("--root", default=str(default_asset_root(Path(__file__).resolve().parent.parent.parent)))
     ap.add_argument("--only", default="")
     ap.add_argument("--plan", default="", help="只出计划，落盘 JSON")
     ap.add_argument("--apply", action="store_true", help="执行计划并写改名账")

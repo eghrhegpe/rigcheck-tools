@@ -43,6 +43,7 @@ def families(here: Path = HERE) -> list:
                   and not d.name.startswith((".", "_"))
                   and (d / "__init__.py").is_file())
 from rigcheck_util import ensure_utf8_stdio, tool_repo_root, main_repo_root  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
+from paths import tool_logical  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ROOT = main_repo_root(HERE)
@@ -63,7 +64,7 @@ def source_rel(p: Path, root: Path) -> str:
     """脚本文件对外展示统一用逻辑路径 `_rigcheck/...`（worktree 检出名不同也不漂）。"""
     tool = tool_repo_root(root)
     try:
-        return "_rigcheck/" + p.resolve().relative_to(tool.resolve()).as_posix()
+        return tool_logical(p.resolve().relative_to(tool.resolve()).as_posix())
     except ValueError:
         return repo_rel(p, root)
 

@@ -30,7 +30,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from proc_io import write_json  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, VOLUME_BINDING  # noqa: E402
+from paths import volume_root  # noqa: E402
 from uv.uv_ledger_probe import util  # noqa: E402
 from tex.tex_structure_probe import DIST, density_spread, island_labels, shrink_islands  # noqa: E402
 
@@ -40,7 +41,7 @@ ensure_utf8_stdio()
 
 DEFAULT_CASES = {
     # 2026-12-11：小春 obj-8K 件在成品区被清空（§二十.151），实体留在绑定石山，这里指过去。
-    "小春·obj8K": str(DIST.parent / "rigcheck-binding" / "千恋万花-鞍马小春" / "绑定过程（obj-8K）" / "bind_koharu_obj8k.glb"),  # name-ok: 校准件在石山
+    "小春·obj8K": str(volume_root(VOLUME_BINDING, root=DIST.parent) / "千恋万花-鞍马小春" / "绑定过程（obj-8K）" / "bind_koharu_obj8k.glb"),  # name-ok: 校准件在石山
     "莲·常服": str(DIST / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo3d-p2）/莲-常服-绑定基线v21.glb"),  # name-ok: 主指针件
 }
 RES = (1024, 2048, 4096)

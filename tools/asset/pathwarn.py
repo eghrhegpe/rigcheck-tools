@@ -21,6 +21,8 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import glob
 import os
 
+from paths import reports_url  # noqa: E402
+
 
 def iter_ref_paths(refs):
     """把 refs 里所有相对路径拍平成 `(where, rel)`。where 是 `refs.outfits.私服.views.front` 这种。"""
@@ -76,7 +78,7 @@ def visual_proof_index(reports):
     idx = {}
     for fp in glob.glob(os.path.join(reports, "visual_proof", "*", "*.png")):
         rel = os.path.relpath(fp, reports).replace(os.sep, "/")
-        idx.setdefault(os.path.basename(fp), "/_rigcheck/reports/" + rel)
+        idx.setdefault(os.path.basename(fp), reports_url(rel))
     return idx
 
 

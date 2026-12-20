@@ -700,8 +700,8 @@ def _norm_bases():
     **嵌套仓先判、主仓垫底**，否则存量 `千恋万花-*/…` 写法全被加前缀冲掉。
     读侧对偶 status_scan._resolve_ptr 同口径（先同根后跨根、第一个存在为准）。
     """
-    from rigcheck_util import auto_bind_root
-    bases = [os.path.join(_REPO_PATH, "rigcheck-assets")]
+    from rigcheck_util import auto_bind_root, default_asset_root
+    bases = [default_asset_root(_REPO_PATH)]
     br = auto_bind_root(_REPO_PATH)          # 子目录布局优先，兄弟布局兜底（同一实现）
     if br:
         bases.append(str(br))

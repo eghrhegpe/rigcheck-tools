@@ -42,6 +42,7 @@ sys.path.insert(0, str(HERE))
 from infrastructure.reports import critique_log as CL  # noqa: E402
 from infrastructure.registry import input_provenance as PV  # noqa: E402
 from paths_hash import tool_repo_root  # noqa: E402
+from paths import tool_logical  # noqa: E402
 
 RULES = {
     "family": "脚本进族目录：_rigcheck/<名> → _rigcheck/<族>/<名>",
@@ -58,7 +59,7 @@ def _resolve_family(root: Path, path: str) -> tuple[str | None, str]:
     root_rc = tool_repo_root(root)
     if not root_rc.is_dir():
         return None, "工具仓不在盘"
-    cands = sorted("_rigcheck/" + q.relative_to(root_rc).as_posix()
+    cands = sorted(tool_logical(q.relative_to(root_rc).as_posix())
                    for q in root_rc.glob("*/" + base) if q.is_file())
     if len(cands) == 1:
         return cands[0], "unique"

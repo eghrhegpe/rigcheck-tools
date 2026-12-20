@@ -27,6 +27,7 @@ from mathutils import Matrix, Vector
 
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import show_all_objects  # noqa: E402
+from rigcheck_util import default_asset_root  # noqa: E402
 from core.foot_pose import reset_pose as reset_pose_basis, zero_thigh_parent_ik_fk  # noqa: E402
 from tools.viewer import render_common as RC  # noqa: E402
 
@@ -128,7 +129,8 @@ if MODE == "tex":
     import glob as _g
     for im in bpy.data.images:
         if im.size[0] == 0:
-            for cand in _g.glob(f"rigcheck-assets/*/*/生成源（混元3d-3.1）/原始/{im.name}"):
+            for cand in _g.glob(os.path.join(str(default_asset_root()), "*", "*",
+                                             "生成源（混元3d-3.1）", "原始", im.name)):
                 im.filepath = os.path.abspath(cand)
                 im.reload()
                 break

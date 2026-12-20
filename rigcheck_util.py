@@ -23,7 +23,7 @@ from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里
 
 from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-12-12）
     REPO_ROOT, TOOL_REPO_ROOT, main_repo_root, repo_rel, resolve, reports_root,
-    effective_tool_root, auto_bind_root, asset_dir_candidates, ledger_path, dist_path,
+    effective_tool_root, auto_bind_root, binding_env_root, asset_dir_candidates, ledger_path, dist_path,
     asset_path, sha256_of, file_digest, bytes_digest, text_digest, is_tool_repo_root,
     tool_repo_root, Roots, get_roots, ENV_TOOL_ROOT, ENV_MAIN_ROOT, ENV_REPORTS_ROOT,
     ENV_DIST, ENV_BINDING, ENV_ASSETS, ENV_ASSET_ROOT_LEGACY,
@@ -50,7 +50,7 @@ def _path_candidates(p, root):
     if q.is_absolute():
         return {q.resolve()}
     base = Path(root or REPO_ROOT)
-    return {(base / q).resolve(), (base / "rigcheck-dist" / q).resolve()}
+    return {(base / q).resolve(), dist_path(q, root=base).resolve()}
 
 
 def same_asset_file(a, b, root=None):

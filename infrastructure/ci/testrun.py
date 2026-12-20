@@ -46,7 +46,10 @@ from pathlib import Path
 
 # 从 `_rigcheck/infrastructure/ci/` 回到工具仓根。
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = ROOT / "reports" / "testrun_baseline.json"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from rigcheck_util import get_roots  # noqa: E402
+BASELINE = get_roots(tool_root=ROOT).reports_root / "testrun_baseline.json"
 NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
 
 #: `--blender` 档：把 `needs bpy` 的测试改用真 Blender 子进程跑。

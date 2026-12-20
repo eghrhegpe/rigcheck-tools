@@ -214,10 +214,16 @@ def _asset_env_path() -> Path | None:
     return _abs_path(raw) if raw else None
 
 
+def binding_env_root() -> Path | None:
+    """绑定卷环境根（RIGCHECK_BINDING）：解析层唯一读取口，业务侧不直读环境变量。"""
+    raw = os.environ.get(ENV_BINDING, "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
 def _env_dist_root(main_root: Path) -> Path:
-    env_bind = os.environ.get(ENV_BINDING, "").strip()
-    if env_bind and Path(env_bind).is_dir():
-        return Path(env_bind).resolve()
+    env_bind = binding_env_root()
+    if env_bind is not None and env_bind.is_dir():
+        return env_bind.resolve()
     env_dist = os.environ.get(ENV_DIST, "").strip()
     if env_dist:
         return Path(env_dist).expanduser().resolve()
@@ -425,9 +431,9 @@ def auto_bind_root(root):
     2026-12-03 成品区定稿后，`status rigcheck-assets` 不带参数也要能跨根认账本与交付件；
     只在推断目标真存在时返回，推断不出就 None（旧行为不变）。
     """
-    env = os.environ.get(ENV_BINDING, "")
-    if env and Path(env).is_dir():
-        return Path(env).resolve()
+    env = binding_env_root()
+    if env is not None and env.is_dir():
+        return env.resolve()
     return _layout_dist_root(root)
 
 

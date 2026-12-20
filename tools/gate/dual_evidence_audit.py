@@ -12,6 +12,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
+from paths import FIXTURES_SHOTS  # noqa: E402
 
 import riglib
 import argparse
@@ -98,7 +99,7 @@ def compare_one(d: Path):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("assets", nargs="*", default=DEFAULT_ASSETS)
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2] / "reports/fixtures/shots"))
+    ap.add_argument("--root", default=str(FIXTURES_SHOTS))
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
     results = []
