@@ -3,7 +3,6 @@
  "note": "依赖方向存量冻结（tests/test_dep_direction.py --write-baseline 生成；只减不增）",
  "frozen": {
   "domain": {
-   "agent/agent_api.py": 1,
    "anim/anim_defect_export.py": 1,
    "anim/anim_render.py": 3,
    "b1probe/render.py": 1,
@@ -24,10 +23,9 @@
    "hair/hair_follow_sweep.py": 1,
    "hand/hand_closeup.py": 1,
    "ik/ik_shot.py": 1,
-   "joint/joint_loops.py": 1,
    "joints/joints_symcheck.py": 1,
    "mesh/mesh_quad_paint.py": 1,
-   "mesh/mesh_render.py": 3,
+   "mesh/mesh_render.py": 2,
    "mesh/mesh_selfint_true_depth.py": 2,
    "mesh/mesh_si.py": 1,
    "pose/pose_deform_edge_forensics.py": 1,
@@ -40,14 +38,14 @@
    "pose/pose_shot.py": 2,
    "pose/pose_sweep.py": 3,
    "preview/preview_parts.py": 1,
-   "ref/ref_overlay_render.py": 3,
+   "ref/ref_overlay_render.py": 1,
    "section/section_compare.py": 1,
    "section/section_matrix.py": 1,
    "shot/__init__.py": 3,
    "shot/shot_base.py": 2,
    "shot/shot_engine.py": 2,
    "shot/shot_hot_sidecar_backfill.py": 1,
-   "shot/shot_turnaround.py": 3,
+   "shot/shot_turnaround.py": 2,
    "skirt/skirt_densify.py": 1,
    "skirt/skirt_densify_hem.py": 1,
    "skirt/skirt_gt_merged.py": 1,
@@ -63,9 +61,7 @@
    "tripo/tripo_stageb.py": 2,
    "variant/variant_scan.py": 3,
    "variant/variant_select.py": 3,
-   "view/view_baseline_store.py": 1,
-   "view/view_compare.py": 3,
-   "view/view_selfcheck.py": 2
+   "view/view_compare.py": 2
   }
  }
 }

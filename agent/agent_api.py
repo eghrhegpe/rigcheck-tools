@@ -875,7 +875,7 @@ def evidence_index() -> dict:
 
 def blender_bridge(cmd: str, code: str = "", out: str = "", timeout: float = 60.0) -> dict:
     """转调 bl_bridge 的 socket 协议：cmd ∈ ping / info / exec（--code）/ shot（--out）。GUI Blender 没开时返回引导。"""
-    from tools.rig import bl_bridge
+    from core import bl_bridge
     try:
         if cmd == "ping":
             r = bl_bridge.call({"type": "ping"}, timeout=timeout)

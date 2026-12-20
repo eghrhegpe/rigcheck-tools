@@ -156,7 +156,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             mw = max(float(a.max()), float(b.max())) or 1.0
             if baseline_edges:
                 import json as _json
-                from tools.viewer import edge_diff as _E
+                from core import edge_diff as _E
                 for view, ent in baseline_edges.items():
                     if view not in names or not ent:
                         continue
@@ -170,7 +170,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             worst = max(edge_detail.values(), key=lambda x: (x["max_run_over_floor"], x["max_edge_dev_px"]), default=None)
             agg = None
             if edge_detail:
-                from tools.viewer import edge_diff as _E2
+                from core import edge_diff as _E2
                 agg = _E2.aggregate_views(edge_detail)
             msg = f"profile corr {r:.3f} / 局部 {mx:.0f}px @row {imax}"
             if not worst:

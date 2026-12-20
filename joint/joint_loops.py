@@ -43,7 +43,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 
-from tools.geometry import obj_facing as OF  # noqa: E402  取点/轴向口径与朝向判据同源，别各量一遍
+from core import obj_facing as OF  # noqa: E402  取点/轴向口径与朝向判据同源，别各量一遍
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 QUAD_MIN = 0.50       # 带内 quad 占比低于此 → 判「无 quad 流」，走判据 B

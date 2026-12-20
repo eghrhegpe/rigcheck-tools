@@ -47,7 +47,7 @@ FROZEN = {
     "tools/asset/layout_scan.py": {
         "常服-分件图": 1,
     },
-    "tools/geometry/obj_facing.py": {
+    "core/obj_facing.py": {
         "参考（2026-12-01 丛雨实测指反，已退出判定）": 1,
         "参考（和服前腰蝴蝶结会顶成反号，已退出判定）": 1,
     },

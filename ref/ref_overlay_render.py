@@ -84,7 +84,7 @@ def main():
     geo_info = None
     manual = str(P.get("facing_front", "") or "")
     if manual:
-        from tools.geometry import obj_facing
+        from core import obj_facing
         # R38-F51：正面轴只认**水平**轴。报错文案一直自称「只认 +X/-X/+Y/-Y」，但原检查用
         # 含 ±Z 的 _AXIS_VEC 收口表放行了 Z——front=±Z 时 right 向量退化成零，u=V@right 全零、
         # model_w=0、相机中心==相机位置 → 静默出废图。补成与文案一致的水平轴白名单。
@@ -104,7 +104,7 @@ def main():
         else:
             f = np.array(info["facing_vec"], float)
     else:
-        from tools.geometry import obj_facing
+        from core import obj_facing
         geo_info = obj_facing.facing_from_scene()
         lab = geo_info.get("front")
         conf = geo_info.get("confidence")
