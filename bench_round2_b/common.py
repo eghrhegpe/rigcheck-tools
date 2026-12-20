@@ -13,14 +13,19 @@ if _ROOT not in sys.path:
 from proc_io import run_capture, write_json  # noqa: E402
 
 from pathlib import Path
-from paths_hash import REPO_ROOT as _MAIN_REPO
+from paths_hash import REPO_ROOT as _MAIN_REPO, get_roots
 
 def _bench_root():
     env = os.environ.get("BENCH_UPSTREAM_ROOT")
     if env:
         return env
-    for base in (Path(_ROOT).parent / "AI-3d-model-library" / "upstream",
+    try:
+        _rooted_main = get_roots().main_root / "upstream"
+    except Exception:  # noqa: BLE001
+        _rooted_main = Path(_MAIN_REPO) / "upstream"
+    for base in (_rooted_main,
                  Path(_MAIN_REPO) / "upstream",
+                 Path(_ROOT).parent / "AI-3d-model-library" / "upstream",
                  Path(_ROOT).parent / "upstream"):
         cand = base / "bench-2026-12-19"
         if cand.is_dir():

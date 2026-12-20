@@ -4401,6 +4401,24 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     return rc
 
 
+def entry_roots(here: Path):
+    """入口根解析：统一走 paths_hash.get_roots（支持 RIGCHECK_* 覆盖与 worktree 布局）。
+
+    返回 (主仓根 root, 工具仓根 tool)。旧实现直接 `_here.parent`，在兄弟 worktree /
+    自定义 main 根布局下会拿仓库父目录当主仓，docs 检查静默 SKIP、报告扫描基准也走偏。
+    """
+    from paths_hash import TOOL_REPO_ROOT, get_roots
+    h = Path(here).resolve()
+    try:
+        if h == Path(TOOL_REPO_ROOT).resolve():
+            roots = get_roots()
+        else:
+            roots = get_roots(tool_root=h)
+    except OSError:
+        return h.parent, h
+    return roots.main_root, roots.tool_root
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -4409,6 +4427,7 @@ if __name__ == "__main__":
     import sys
 
     _here = Path(__file__).resolve().parent
+    _root, _tool = entry_roots(_here)
     if "--tree" in _sys.argv:
         i = _sys.argv.index("--tree")
         tgt = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
@@ -4419,21 +4438,21 @@ if __name__ == "__main__":
         print(f"written {write_viewer_contract(_here)}")
         sys.exit(0)
     if "--triage-reports" in _sys.argv:
-        sys.exit(triage_reports_root(_here.parent, write="--write" in _sys.argv))
+        sys.exit(triage_reports_root(_root, write="--write" in _sys.argv))
     if "--prune" in _sys.argv:
         sys.exit(prune_baselines(_here, write="--write" in _sys.argv))
     if "--fast" in _sys.argv:
-        sys.exit(run_fast(_here.parent, _here))
+        sys.exit(run_fast(_root, _tool))
     if "--tier" in _sys.argv:
         i = _sys.argv.index("--tier")
         tier = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
         if tier not in ("fast", "full"):
             sys.exit("用法：toollint.py --tier fast|full（契约驱动，规则来自 rule_contract.RULES）")
-        sys.exit(run_tier(_here.parent, _here, tier))
+        sys.exit(run_tier(_root, _tool, tier))
     if "--since" in _sys.argv:
         i = _sys.argv.index("--since")
         rev = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
         if not rev:
             sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
-        sys.exit(run_fast(_here.parent, _here, since=rev))
-    sys.exit(main_rc(_here.parent, _here))
+        sys.exit(run_fast(_root, _tool, since=rev))
+    sys.exit(main_rc(_root, _tool))
