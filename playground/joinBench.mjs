@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {inspectObjText} from './inspectObj.mjs';
 import {uvBoundaries, boundarySelection, seamChains, seamAlignment, joinRisk,
-  joinBenefit, runJoinPlan, JOIN_STRATEGIES} from './inspectMesh.mjs';
+  joinBenefit, runJoinPlan, runJoinLoop, JOIN_STRATEGIES} from './inspectMesh.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -66,6 +66,17 @@ for (const strategy of JOIN_STRATEGIES) {
   };
 }
 
+const loops = {};
+for (const strategy of JOIN_STRATEGIES) {
+  const plan = runJoinLoop(charts, index, scales.stretch, xyz, {
+    strategy, obj: true, idOf, trial: {limits},
+  });
+  loops[strategy] = {
+    summary: plan.summary,
+    merges: plan.accepted.map(row => `#${row.aId}+#${row.bId}`),
+  };
+}
+
 const result = {
   schema: 'playground/joinBench/v1',
   obj: objPath.replaceAll('\\', '/').split('/').slice(-4).join('/'),
@@ -74,6 +85,7 @@ const result = {
   candidates: candidates.length,
   limits,
   strategies: rows,
+  loop: loops,
 };
 if (outPath) fs.writeFileSync(outPath, JSON.stringify(result, null, 1) + '\n');
 console.log(`${result.faces} faces · ${result.islands} islands · ${result.candidates} seam candidates`);
@@ -83,5 +95,11 @@ for (const strategy of JOIN_STRATEGIES) {
     ` · islands ${s.islandsBefore}→${s.islandsAfter} · seam ${s.seamRemoved.toFixed(4)}` +
     ` · max rot ${s.maxRotationDeg.toFixed(1)}° · max ratio ${s.maxRatio.toPrecision(3)}` +
     ` · max distortion ${s.maxDistortion.toPrecision(3)}`);
+}
+for (const strategy of JOIN_STRATEGIES) {
+  const s = loops[strategy].summary;
+  console.log(`loop ${strategy.padEnd(8)} accepted ${s.accepted} / rejected ${s.rejected}` +
+    ` · islands ${s.islandsBefore}→${s.islandsAfter} · seam ${s.seamRemoved.toFixed(4)}` +
+    ` · neighbor ${s.neighborArea.toPrecision(3)} · unresolved ${s.unresolvedOverlap.toPrecision(3)}`);
 }
 if (outPath) console.log('wrote', outPath);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {inspectObjText} from './inspectObj.mjs';
-import {joinCategory,adaptiveJoin,joinRisk,joinTrial,joinBenefit,rigidRotationDeg,compareJoinCandidates,runJoinPlan,JOIN_STRATEGIES,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {joinCategory,adaptiveJoin,joinRisk,joinTrial,joinBenefit,rigidRotationDeg,compareJoinCandidates,runJoinPlan,runJoinLoop,JOIN_STRATEGIES,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -529,4 +529,94 @@ test('join trial can take the local relaxation preview instead of raw midpoint s
   assert.equal(relax.metrics.flips,0);
   assert.equal(relax.metrics.ratio,0);
   assert.ok(relax.updates.length===2);
+});
+
+test('join trial reports adjacent island overlap separately from remote conflicts',()=>{
+  const a=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const b=joinFace(1,[0,1,3],[0,0,1,0,0,-1]);
+  const chain=joinLink(a,b);
+  const strip={uv:[0,-0.9,1,-0.9,0,-0.1]};
+  const near=joinTrial([a],[b],chain,identityFit,null,{obj:true,others:[],adjacent:[strip]});
+  assert.equal(near.accepted,true);
+  assert.ok(near.metrics.neighborArea>0);
+  assert.equal(near.metrics.thirdArea,0);
+  const remote=joinTrial([a],[b],chain,identityFit,null,{obj:true,others:[strip],adjacent:[]});
+  assert.equal(remote.accepted,false);
+  assert.deepEqual(remote.reasons,['third-party']);
+  assert.equal(remote.metrics.neighborArea,0);
+});
+
+const loopSides=(A,B,ai,bi,ends,length)=>{
+  const edge={length,kind:'seam',ends};
+  const a={chart:A.chart,face:A.face,i:ai[0],j:ai[1],edge};
+  const b={chart:B.chart,face:B.face,i:bi[0],j:bi[1],edge};
+  a.mate=b; b.mate=a;
+  return [a,b];
+};
+
+test('join loop re-discovers seams and chains a three-island boundary together',()=>{
+  const A=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const B=joinFace(1,[0,1,3],[0,0.01,1,0.01,0,-0.99]);
+  const C=joinFace(2,[1,3,4],[1,0.02,0,-0.98,1.5,-0.48]);
+  const chA=[A],chB=[B],chC=[C];
+  const [sideA,sideBab]=loopSides({chart:chA,face:A},{chart:chB,face:B},[0,1],[0,1],[0,1],1);
+  const [sideBbc,sideC]=loopSides({chart:chB,face:B},{chart:chC,face:C},[1,2],[0,1],[1,3],Math.SQRT2);
+  const index=new Map([[chA,[sideA]],[chB,[sideBab,sideBbc]],[chC,[sideC]]]);
+  for (const strategy of JOIN_STRATEGIES) {
+    const loop=runJoinLoop([chA,chB,chC],index,[],null,
+      {obj:true,strategy,idOf:chart=>chart[0].id});
+    assert.equal(loop.summary.islandsBefore,3);
+    assert.equal(loop.summary.islandsAfter,1);
+    assert.equal(loop.summary.accepted,2);
+    assert.equal(loop.summary.rejected,0);
+    assert.equal(loop.summary.thirdArea,0);
+    assert.equal(loop.summary.unresolvedOverlap,0);
+    assert.ok(loop.summary.neighborArea>0);
+    assert.equal(loop.groups.length,1);
+    assert.equal(loop.groups[0].label,'0+1+2');
+    // A-B snap also moves B's corner shared with C: the final UV stays welded.
+    const uvB=loop.uv.get(B), uvC=loop.uv.get(C);
+    assert.ok(Math.abs(uvB[1])<1e-9&&Math.abs(uvB[3])<1e-9);
+    assert.ok(Math.abs(uvB[1]-uvC[1])<1e-9&&Math.abs(uvB[5]-uvC[3])<1e-9);
+  }
+});
+
+test('join loop rejects a remote island conflict and keeps the rejected UV untouched',()=>{
+  const A=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const B=joinFace(1,[0,1,3],[0,0,1,0,0,-1]);
+  const C=joinFace(2,[4,5,6],[5,-0.8,6,-0.8,5,-1.5]);
+  const D=joinFace(3,[4,5,7],[5,-0.8,6,-0.8,5,0.1]);
+  const E=joinFace(4,[8,9,10],[5,-0.8,6,-0.8,5,-0.1]);
+  const chA=[A],chB=[B],chC=[C],chD=[D],chE=[E];
+  const [sideA,sideBab]=loopSides({chart:chA,face:A},{chart:chB,face:B},[0,1],[0,1],[0,1],2);
+  const [sideC,sideD]=loopSides({chart:chC,face:C},{chart:chD,face:D},[0,1],[0,1],[4,5],1);
+  const index=new Map([[chA,[sideA]],[chB,[sideBab]],[chC,[sideC]],[chD,[sideD]],[chE,[]]]);
+  const loop=runJoinLoop([chA,chB,chC,chD,chE],index,[],null,
+    {strategy:'longest',obj:true,idOf:chart=>chart[0].id});
+  assert.equal(loop.summary.accepted,1);
+  assert.equal(loop.summary.rejected,1);
+  assert.equal(loop.summary.islandsAfter,4);
+  assert.ok(!loop.uv.has(C)&&!loop.uv.has(D)&&!loop.uv.has(E));
+  assert.equal(loop.decisions.find(d=>d.status==='rejected').reasons[0],'third-party');
+});
+
+test('fixture weld reference loop matches the static plan and resolves all overlaps',()=>{
+  const text=fs.readFileSync(new URL('../fixtures/uv/weld_reference/ref.obj',import.meta.url),'utf8');
+  const model=inspectObjText(text);
+  const xyz=model.parts[0].position, scales=model.uvScales;
+  const charts=[...scales.islandStats.keys()];
+  const idOf=chart=>scales.islandStats.get(chart).id;
+  const index=uvBoundaries(scales,xyz,true);
+  const strict=runJoinLoop(charts,index,scales.stretch,xyz,
+    {strategy:'lowRisk',obj:true,idOf,trial:{limits:{maxRotateDeg:15}}});
+  assert.equal(strict.summary.accepted,4);
+  assert.equal(strict.summary.islandsAfter,18);
+  assert.equal(strict.summary.unresolvedOverlap,0);
+  assert.equal(strict.summary.neighborArea,0);
+  const relaxed=runJoinLoop(charts,index,scales.stretch,xyz,
+    {strategy:'gain',obj:true,idOf,trial:{limits:{maxRotateDeg:180}}});
+  assert.equal(relaxed.summary.accepted,10);
+  assert.equal(relaxed.summary.islandsAfter,12);
+  assert.equal(relaxed.summary.unresolvedOverlap,0);
+  assert.equal(relaxed.decisions.find(d=>d.status==='rejected').reasons[0],'face-distortion');
 });

@@ -545,11 +545,16 @@ function seamTools(session, selectIsland, paint, project) {
         [' · No unique rigid fit',' · 无法确定对齐方向'][lang]);
     captions.hidden=canvas.hidden=!fit;
     const risk=joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true);
-    let trialOthers=null;
+    let trialOthers=null, trialAdjacent=null;
     if (fit) {
-      const skip=new Set([...a,...b]);
-      trialOthers=[];
-      for (const face of model.uvScales.faceById) if (face && !skip.has(face)) trialOthers.push({uv:face.uv});
+      const skip=new Set([...a,...b]), near=new Set();
+      for (const chart of [a,b]) for (const side of session.edgeIndex?.get(chart) ?? []) {
+        const other=side.mate?.chart;
+        if (other && !skip.has(other)) near.add(other);
+      }
+      trialOthers=[]; trialAdjacent=[];
+      for (const face of model.uvScales.faceById) if (face && !skip.has(face))
+        (near.has(model.uvScales.islandOf.get(face)) ? trialAdjacent : trialOthers).push({uv:face.uv});
     }
     function showTrial(result,prefix='') {
       if (!result) {trialText.textContent=prefix+['Trial unchecked','试算未计算'][lang];return;}
@@ -558,13 +563,15 @@ function seamTools(session, selectIsland, paint, project) {
         ['Trial rejected','试算拒绝'][lang]+' ('+result.reasons.join(', ')+')';
       trialText.textContent=prefix+base+(result.accepted && m ? [
         ' · snap overlap '+pct(m.ratio)+' · self '+m.selfArea.toPrecision(3)+
-        ' · other islands '+m.thirdArea.toPrecision(3)+' · rotation '+m.rotationDeg.toFixed(1)+'°'+
-        ' · face ratio '+m.maxFaceRatio.toFixed(2),
+        ' · other islands '+m.thirdArea.toPrecision(3)+
+        (m.neighborArea>0?' · adjacent '+m.neighborArea.toPrecision(3):'')+
+        ' · rotation '+m.rotationDeg.toFixed(1)+'°'+' · face ratio '+m.maxFaceRatio.toFixed(2),
         ' · 吸附后重叠 '+pct(m.ratio)+' · 同岛重叠 '+m.selfArea.toPrecision(3)+
-        ' · 他岛冲突 '+m.thirdArea.toPrecision(3)+' · 旋转 '+m.rotationDeg.toFixed(1)+'°'+
-        ' · 最差面面积比 '+m.maxFaceRatio.toFixed(2)][lang] : '');
+        ' · 他岛冲突 '+m.thirdArea.toPrecision(3)+
+        (m.neighborArea>0?' · 相邻岛边界 '+m.neighborArea.toPrecision(3):'')+
+        ' · 旋转 '+m.rotationDeg.toFixed(1)+'°'+' · 最差面面积比 '+m.maxFaceRatio.toFixed(2)][lang] : '');
     }
-    showTrial(fit ? joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers}) : null);
+    showTrial(fit ? joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent}) : null);
     riskText.textContent=risk ? [
       'Potential reduction '+length(chain.length)+' · UV overlap '+risk.area.toPrecision(3)+
         ' ('+pct(risk.ratio)+' of smaller island) · Snap flips '+risk.flips+
@@ -634,7 +641,7 @@ function seamTools(session, selectIsland, paint, project) {
         if (fallback>=0) {
           buttons[fallback].click();
           if (fallback===0) trialText.textContent=['Trial skipped · no join','试算跳过：不合岛'][lang];
-          else showTrial(joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,mode:'snap'}),
+          else showTrial(joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent,mode:'snap'}),
             ['Midpoint trial · ','中点吸附试算 · '][lang]);
           return;
         }
@@ -648,7 +655,7 @@ function seamTools(session, selectIsland, paint, project) {
         buttons.push(winner);
         comparison.append(winner);
         winner.click();
-        showTrial(joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,mode:'relax',passes,strength}),
+        showTrial(joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent,mode:'relax',passes,strength}),
           action+[' · trial ',' · 试算 '][lang]);
       };
     };

@@ -924,7 +924,7 @@ function faceRatios(chart,mapped) {
 }
 
 export function joinTrial(a,b,chain,fit,xyz,options={}) {
-  const {obj=false, budget=2000000, others=null, mode='snap',
+  const {obj=false, budget=2000000, others=null, adjacent=null, mode='snap',
     passes=4, strength=1} = options;
   const limits={...JOIN_DEFAULTS, ...(options.limits??{})};
   if (!fit) return {accepted:false, reasons:['no-fit'], metrics:null, updates:null};
@@ -952,6 +952,14 @@ export function joinTrial(a,b,chain,fit,xyz,options={}) {
     if (!third) return {accepted:false, reasons:['budget'], metrics:null, updates:null};
     left=third.budget;
   }
+  // Adjacent islands share seam edges with the joined pair: their strip overlap
+  // is reported separately instead of being treated as a remote collision.
+  let neighbor=null;
+  if (adjacent!=null) {
+    neighbor=overlapSweep(mappedTris,adjacent,{budget:left});
+    if (!neighbor) return {accepted:false, reasons:['budget'], metrics:null, updates:null};
+    left=neighbor.budget;
+  }
   const areaA=chartArea(a), areaB=chartArea(b), smaller=Math.min(areaA,areaB);
   if (!(smaller>UV_DEGENERATE_AREA))
     return {accepted:false, reasons:['degenerate-island'], metrics:null, updates:null};
@@ -960,12 +968,14 @@ export function joinTrial(a,b,chain,fit,xyz,options={}) {
   const rotationDeg=rigidRotationDeg(fit);
   const selfArea=selfA.area+selfB.area;
   const thirdArea=third ? third.area : 0;
+  const neighborArea=neighbor ? neighbor.area : 0;
   const metrics={
     seam:chain.length, areaA, areaB, gain:chain.length/Math.sqrt(smaller),
     flips:risk.flips, collapsed:risk.collapsed, degenerate:risk.degenerate,
     area:risk.area, pairs:risk.pairs, ratio:risk.ratio,
     selfArea, selfPairs:selfA.pairs+selfB.pairs, selfRatio:selfArea/smaller,
     thirdArea, thirdPairs:third ? third.pairs : 0, thirdRatio:thirdArea/smaller,
+    neighborArea, neighborPairs:neighbor ? neighbor.pairs : 0, neighborRatio:neighborArea/smaller,
     distortion:risk.distortion,
     maxFaceRatio:Math.max(ratiosA.worst,ratiosB.worst),
     rotationDeg, directionA:shiftA, directionB:shiftB,
@@ -1087,4 +1097,171 @@ export function joinCategory(result,rigid) {
   if (!result || result.unchecked) return 3;
   if (result.best===rigid) return 2;
   return result.best.area>UV_DEGENERATE_AREA || result.best.degenerate ? 1 : 0;
+}
+
+// Cross-group overlap over a flat [{uv,group}] list; pairs in the same group are ignored.
+function groupOverlapArea(entries,budget) {
+  const all=entries.map(t=>{const u=t.uv; return {uv:u,group:t.group,
+    x:Math.min(u[0],u[2],u[4]),r:Math.max(u[0],u[2],u[4]),
+    y:Math.min(u[1],u[3],u[5]),t:Math.max(u[1],u[3],u[5])};});
+  all.sort((p,q)=>p.x-q.x);
+  const active=[];
+  let area=0;
+  for (const u of all) {
+    for (let i=active.length-1;i>=0;i--) {
+      if (--budget<0) return null;
+      const v=active[i];
+      if (v.r<=u.x) {active[i]=active[active.length-1];active.pop();continue;}
+      if (v.group===u.group) continue;
+      if (v.t<=u.y || u.t<=v.y) continue;
+      const overlap=clipArea(u.uv,v.uv);
+      if (overlap>UV_DEGENERATE_AREA) area+=overlap;
+    }
+    active.push(u);
+  }
+  return area;
+}
+
+// Closed loop with re-discovery: after each accepted merge the combined island is
+// re-screened against every remaining island through the boundary side index,
+// so chained merges and seams formed by two previously separate charts are found.
+export function runJoinLoop(charts,index,stretch,xyz,options={}) {
+  const strategy=options.strategy??'lowRisk';
+  const trialOptions={...options.trial};
+  if (!('obj' in trialOptions)) trialOptions.obj=options.obj??false;
+  if (!('budget' in trialOptions)) trialOptions.budget=options.budget??2000000;
+  const obj=trialOptions.obj, budget=trialOptions.budget;
+  const idOf=options.idOf ?? (chart=>charts.indexOf(chart)+1);
+  const current=new Map(), cache=new Map(), rejected=new Set();
+  const decisions=[], accepted=[];
+  const idKey=chart=>String(idOf(chart));
+  const labelOf=group=>group.members.map(idKey)
+    .sort((a,b)=>(Number(a)-Number(b))||a.localeCompare(b)).join('+');
+  const cloneFor=face=>{
+    const uv=current.get(face);
+    return uv ? {...face, uv, _src:face} : face;
+  };
+  let groups=charts.map(chart=>({members:[chart], faces:chart, label:idKey(chart)}));
+  const maxMerges=options.maxMerges ?? charts.length-1;
+
+  function discover() {
+    const owner=new Map();
+    for (const [gi,g] of groups.entries()) for (const chart of g.members) owner.set(chart,gi);
+    const out=[];
+    for (const [gi,g] of groups.entries()) {
+      const neighbors=new Map();
+      for (const chart of g.members) for (const side of index.get(chart) ?? []) {
+        const mateChart=side.mate?.chart;
+        const hi=mateChart ? owner.get(mateChart) : undefined;
+        if (hi===undefined || hi===gi) continue;
+        if (!neighbors.has(hi)) neighbors.set(hi,[]);
+        neighbors.get(hi).push(side);
+      }
+      for (const [hi,raw] of neighbors) {
+        if (hi<=gi) continue;
+        const sides=raw.map(s=>({...s, face:cloneFor(s.face),
+          mate:{...s.mate, face:cloneFor(s.mate.face)}}));
+        const aLabel=labelOf(g), bLabel=labelOf(groups[hi]);
+        const pairKey=aLabel<bLabel ? aLabel+':'+bLabel : bLabel+':'+aLabel;
+        for (const chain of seamChains(sides,stretch).chains) {
+          const fit=seamAlignment(chain.edges);
+          if (!fit) continue;
+          const sig=pairKey+'|'+chain.edges.map(s=>
+            `${s.face.id}:${s.i}:${s.j}<->${s.mate.face.id}:${s.mate.i}:${s.mate.j}`).sort().join(';');
+          if (!rejected.has(sig)) out.push({gi,hi,chain,fit,sig});
+        }
+      }
+    }
+    return out;
+  }
+
+  while (accepted.length<maxMerges) {
+    const candidates=discover();
+    if (!candidates.length) break;
+    for (const c of candidates) {
+      let cached=cache.get(c.sig);
+      if (!cached) {
+        const gFaces=groups[c.gi].faces.map(cloneFor);
+        const hFaces=groups[c.hi].faces.map(cloneFor);
+        const smaller=Math.min(chartArea(gFaces),chartArea(hFaces));
+        const benefit=smaller>0 ? c.chain.length/Math.sqrt(smaller) : 0;
+        const risk=joinRisk(gFaces,hFaces,c.chain,c.fit,xyz,obj,false,budget);
+        cached={benefit,risk};
+        cache.set(c.sig,cached);
+      }
+      c.benefit=cached.benefit;
+      c.risk=cached.risk;
+    }
+    candidates.sort((x,y)=>compareJoinCandidates(strategy,x,y));
+    let merged=null;
+    for (const c of candidates) {
+      const g=groups[c.gi], h=groups[c.hi];
+      const gFaces=g.faces.map(cloneFor), hFaces=h.faces.map(cloneFor);
+      let others=null, adjacent=null;
+      if (options.checkThirdParty!==false) {
+        const owner=new Map();
+        for (const [oi,og] of groups.entries()) for (const chart of og.members) owner.set(chart,oi);
+        const near=new Set();
+        for (const chart of [...g.members,...h.members])
+          for (const side of index.get(chart) ?? []) {
+            const mateChart=side.mate?.chart;
+            const oi=mateChart ? owner.get(mateChart) : undefined;
+            if (oi!==undefined && oi!==c.gi && oi!==c.hi) near.add(oi);
+          }
+        others=[]; adjacent=[];
+        for (const [oi,other] of groups.entries()) {
+          if (oi===c.gi || oi===c.hi) continue;
+          const target=near.has(oi) ? adjacent : others;
+          for (const face of other.faces) target.push({uv:current.get(face) ?? face.uv});
+        }
+      }
+      const trial=joinTrial(gFaces,hFaces,c.chain,c.fit,xyz,{...trialOptions, others, adjacent});
+      const row={aId:g.label, bId:h.label, chain:c.chain, length:c.chain.length,
+        neighborArea:trial.metrics?.neighborArea ?? 0, trial};
+      if (trial.accepted) {
+        for (const u of trial.updates) current.set(u.face._src ?? u.face, u.uv);
+        const combined={members:[...g.members,...h.members], faces:[...g.faces,...h.faces]};
+        combined.label=labelOf(combined);
+        groups=groups.filter(group=>group!==g && group!==h);
+        groups.push(combined);
+        row.status='accepted';
+        decisions.push(row);
+        accepted.push(row);
+        merged=combined;
+        break;
+      }
+      rejected.add(c.sig);
+      row.status='rejected';
+      row.reasons=trial.reasons;
+      decisions.push(row);
+    }
+    if (!merged) break;
+  }
+
+  const metrics=accepted.map(row=>row.trial.metrics);
+  const entries=[];
+  for (const [gi,g] of groups.entries()) for (const face of g.faces)
+    entries.push({uv:current.get(face) ?? face.uv, group:gi});
+  const unresolved=groups.length>1 ? groupOverlapArea(entries,budget*4) : 0;
+  return {
+    strategy, decisions, accepted, groups, uv:current,
+    summary:{
+      strategy,
+      islandsBefore:charts.length,
+      islandsAfter:groups.length,
+      accepted:accepted.length,
+      rejected:decisions.filter(d=>d.status==='rejected').length,
+      seamRemoved:accepted.reduce((sum,row)=>sum+row.length,0),
+      maxRotationDeg:metrics.reduce((m,x)=>Math.max(m,Math.abs(x.rotationDeg)),0),
+      maxFaceRatio:metrics.reduce((m,x)=>Math.max(m,x.maxFaceRatio),1),
+      maxDistortion:metrics.reduce((m,x)=>Math.max(m,x.distortion),0),
+      maxRatio:metrics.reduce((m,x)=>Math.max(m,x.ratio),0),
+      selfArea:metrics.reduce((sum,x)=>sum+x.selfArea,0),
+      thirdArea:metrics.reduce((sum,x)=>sum+x.thirdArea,0),
+      neighborArea:metrics.reduce((sum,x)=>sum+x.neighborArea,0),
+      unresolvedOverlap:unresolved===null ? Infinity : unresolved,
+      flips:metrics.reduce((sum,x)=>sum+x.flips,0),
+      collapsed:metrics.reduce((sum,x)=>sum+x.collapsed,0),
+    },
+  };
 }
