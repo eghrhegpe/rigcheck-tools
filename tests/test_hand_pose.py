@@ -23,6 +23,25 @@ def t_pad_and_trim():
 
 def t_negative():
     assert hp.parse_curl("-12,-10,-8") == [-12.0, -10.0, -8.0], "负角＝过伸（张开）"
+
+
+def t_rest_co_applies_world_matrix():
+    import numpy as np
+    from types import SimpleNamespace
+
+    class _Mat:
+        def __matmul__(self, v):
+            return np.array([v[0] + 2.0, v[1] + 3.0, v[2] + 4.0])
+
+    ob = SimpleNamespace(
+        matrix_world=_Mat(),
+        data=SimpleNamespace(vertices=[SimpleNamespace(co=np.array([1.0, 0.0, 0.0])),
+                                       SimpleNamespace(co=np.array([0.0, 1.0, 0.0]))]),
+    )
+    V = hp.rest_co(ob)
+    assert np.allclose(V, [[3, 3, 4], [2, 4, 4]])
+
+
 from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

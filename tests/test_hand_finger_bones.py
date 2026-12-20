@@ -32,6 +32,14 @@ def t_segments_cover_tip_to_base():
 def t_short_path_no_crash():
     p = np.array([[0, 0, 0]], float)
     assert np.allclose(hb.path_point(p, 0.7), [0, 0, 0])
+
+
+def t_path_point_clamps_out_of_range():
+    p = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0]], float)
+    assert np.allclose(hb.path_point(p, -0.5), [0, 0, 0])
+    assert np.allclose(hb.path_point(p, 1.5), [2, 0, 0])
+
+
 from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

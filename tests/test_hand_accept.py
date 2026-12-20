@@ -36,6 +36,18 @@ def t_min_cover_skips_proximal_seg():
 
 def t_min_cover_empty():
     assert ha.min_cover({}) == (0.0, 0.0)
+
+
+def t_has_finger_bones_per_side():
+    from types import SimpleNamespace
+    arm = SimpleNamespace(data=SimpleNamespace(bones=[
+        SimpleNamespace(name="DEF-f1.01.L"),
+        SimpleNamespace(name="DEF-hand.L"),
+    ]))
+    assert ha.has_finger_bones(arm, "L") is True
+    assert ha.has_finger_bones(arm, "R") is False
+
+
 from infrastructure.ci import testkit  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
