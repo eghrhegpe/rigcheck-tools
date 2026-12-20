@@ -424,11 +424,26 @@ def t_certificate_opt_in_preserves_formal_gate():
     assert "certified_cell_lower" not in fewer["coverage_diagnostic"]["analytic_bounds"]
 
 
+def t_identical_coverage_is_not_proof_of_reuse():
+    uv = [(.1, .2), (.9, .2), (.5, .65)] * 2
+    f = [[0, 1, 2], [3, 4, 5]]
+    vertices = np.array([(0., 0., 0.), (1., 0., 0.), (0., 1., 0.),
+                         (0., 0., 1.), (1., 0., 1.), (0., 1., 1.)])
+    legal = GT.gate_tier(vertices, uv, f, f, coverage_grid=128, coverage_bounds=True)
+    vertices[5, 1] = 2.
+    mismatch = GT.gate_tier(vertices, uv, f, f, coverage_grid=128, coverage_bounds=True)
+    assert legal["coverage_diagnostic"] == mismatch["coverage_diagnostic"]
+    assert GT.has_category(legal, "legal_reuse") and legal["verdict"]["tiers"]["L1"] == "WARN"
+    assert GT.has_category(mismatch, "unexpected_overlap")
+    assert mismatch["verdict"]["tiers"]["L1"] == "FAIL"
+
+
 
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
          t_unique_coverage_does_not_double_count_legal_stack,
          t_unique_coverage_only_reports_on_valid_l0,
          t_certificate_opt_in_preserves_formal_gate,
+         t_identical_coverage_is_not_proof_of_reuse,
          t_coverage_bounds_clip_empty_and_partial_canvas,
          t_coverage_bounds_can_run_without_raster,
          t_coverage_bounds_enclose_area_missed_by_thin_comb_grid,
