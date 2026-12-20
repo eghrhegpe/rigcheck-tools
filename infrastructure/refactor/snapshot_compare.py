@@ -28,10 +28,12 @@ class SnapshotError(RuntimeError):
 
 
 def _run_snapshot(script: Path, root: Path, out_path: Path, timeout: int):
-    cmd = [sys.executable, str(script), str(root), str(out_path)]
+    if str(Path(__file__).resolve().parents[2]) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from proc_io import py_argv, run_capture
+    cmd = py_argv(script, root, out_path)
     try:
-        proc = subprocess.run(
-            cmd, cwd=str(root), capture_output=True, text=True, timeout=timeout)
+        proc = run_capture(cmd, cwd=str(root), timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SnapshotError(f"运行快照脚本失败 ({root}): {exc}") from exc
     if proc.returncode != 0:

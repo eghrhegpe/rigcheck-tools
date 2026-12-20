@@ -2,6 +2,9 @@
 """test_uv_atlas_match.py — 图集匹配入口参数兼容钉桩。"""
 import os
 import sys
+import tempfile
+import unittest
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -59,3 +62,11 @@ def test_normalize_match_params_and_call_modes_equivalence(tmp_path):
     assert _fails(lambda: AM.match(obj, atlas, 32, params={"res": 32}), TypeError)
     assert _fails(lambda: AM.match(obj, atlas, foo=1), TypeError)
     assert _fails(lambda: AM.match(obj, atlas, 32, 0, 0.9, 0.5, 1), TypeError)
+
+
+class TestUvAtlasMatch(unittest.TestCase):
+    """pytest tmp_path 风格函数在 testrun 下补标准 unittest 入口。"""
+
+    def test_normalize_match_params_and_call_modes_equivalence(self):
+        with tempfile.TemporaryDirectory() as d:
+            test_normalize_match_params_and_call_modes_equivalence(Path(d))
