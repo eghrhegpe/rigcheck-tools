@@ -153,26 +153,31 @@ def _face_3d_area(V, vid3):
     return 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
 
 
-def _pair_reuse_evidence(V, ta, tb, tol_area, tol_centroid):
+def _pair_reuse_evidence(V, ta, tb, overlap_area, tol_area, tol_centroid):
     """判断跨 chart 重叠对是否为「全等叠放」复用候选。
 
     可复核规则（不只凭形状相似白名单）：
       · 两三角 UV 面积比在 tol_area 内；
       · 两三角 3D 面积比在 tol_area 内；
-      · UV 质心距离 ≤ tol_centroid（确实叠在同一区域，而非相邻接触）。
-    三条同时满足记 reuse_candidate=True；是否放行由调用方策略决定。
+      · UV 质心距离 ≤ tol_centroid；
+      · 实际交面积分别覆盖两三角至少 1 - tol_area。
+    只作为几何复用候选，不能推定资产的贴图复用意图。
     """
     a2_a, a2_b = abs(ta['area2']), abs(tb['area2'])
     uv_ratio = min(a2_a, a2_b) / max(a2_a, a2_b, 1e-30)
+    # area2 是有向面积的两倍；除以较大面积得到两侧覆盖率的较小值。
+    uv_overlap_coverage_min = min(1.0, overlap_area / max(0.5 * a2_a, 0.5 * a2_b, 1e-30))
     a3_a = _face_3d_area(V, ta['vid3']) if V is not None else None
     a3_b = _face_3d_area(V, tb['vid3']) if V is not None else None
     a3_ratio = (min(a3_a, a3_b) / max(a3_a, a3_b, 1e-30)) if a3_a is not None else None
     ca = ta['pts'].mean(axis=0); cb = tb['pts'].mean(axis=0)
     centroid = float(np.linalg.norm(ca - cb))
     candidate = (uv_ratio >= 1.0 - tol_area and centroid <= tol_centroid
+                 and uv_overlap_coverage_min >= 1.0 - tol_area
                  and (a3_ratio is None or a3_ratio >= 1.0 - tol_area))
     return {"reuse_candidate": bool(candidate),
             "uv_area_ratio": float(uv_ratio),
+            "uv_overlap_coverage_min": float(uv_overlap_coverage_min),
             "geo_area_ratio": (None if a3_ratio is None else float(a3_ratio)),
             "centroid_dist_uv": centroid}
 
@@ -275,7 +280,7 @@ def _l1_checks(V, VT, F, FT, groups, params):
         ta, tb = tris[a], tris[b]
         ga, gb = tri_chart.get(ta["face"]), tri_chart.get(tb["face"])
         agg["cross_chart_pairs"] += int(ga != gb)
-        ev = _pair_reuse_evidence(V, ta, tb,
+        ev = _pair_reuse_evidence(V, ta, tb, ar,
                                   float(params["reuse_area_tol"]),
                                   float(params["reuse_centroid_tol"]))
         ev.update({"face_a": int(ta["face"]), "face_b": int(tb["face"]),
