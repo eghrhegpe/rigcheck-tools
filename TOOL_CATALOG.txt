@@ -289,6 +289,7 @@ infrastructure/inventory/path_architecture.py
 infrastructure/inventory/script_audit.py
 infrastructure/inventory/script_inventory.py
 infrastructure/inventory/script_snapshot.py
+infrastructure/inventory/split_plan.py
 infrastructure/lint/baseline_prune.py
 infrastructure/lint/check_thresholds.py
 infrastructure/lint/comment_audit.py

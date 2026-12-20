@@ -1,0 +1,79 @@
+# bind/ 函数拆分计划
+
+## 原则
+- 不为行数而拆：每一阶段至少要产出一个**可独立测试的边界**，或一条可被测试钉住的行为契约。
+- 纯搬移与语义修复分开提交；搬移不得顺手改阈值、默认值、打印文本和 JSON 字段。
+- 每阶段收口都跑定向测试 + `tests/test_dep_direction.py` + `architecture_census.py check` + `toollint.py --tier fast`，并直接推送 `origin/master`。
+- 若某段同时依赖 Blender 状态、控制流出口（return/break/continue）和大量局部变量，先保留在主函数，只抽可测试的纯子步骤，不硬拆。
+
+## 通用拆分脚本
+`infrastructure/inventory/split_plan.py`（只读，不自动改源码）：
+
+```bash
+# 1. 扫候选：行数 / 分支 / 嵌套 / return 数 / 风险形态
+python3 infrastructure/inventory/split_plan.py scan bind/bind_gate.py --min-lines 80
+
+# 2. 给指定顶层语句区间生成抽函数草案（参数、返回、call、风险）
+python3 infrastructure/inventory/split_plan.py extract bind/bind_gate.py main 720 779
+
+# 3. 也可以输出 JSON 给后续脚本/汇总
+python3 infrastructure/inventory/split_plan.py scan bind --min-lines 80 --json /tmp/bind_plan.json
+```
+
+口径说明：`params` 采用保守口径（块内读到的外层局部名都列入参）；`returns` 为块内绑定且块后被读取的名字；含 `return/break/continue/yield/await/global/nonlocal` 会在 `blocking_risks` 标出，需人工决定是否改用返值/提前退出。
+
+## 基线（2026-12-21）
+- `bind/bind_gate.py`：1607 行，`main` 900 行（703–1602），分支 239，嵌套 6；已有 `tests/test_bind_gate.py` 主要覆盖纯判据和源码字符串断言。
+- `bind/bind_flow.py`：732 行，`main` 492 行（236–727），分支 101；已有 `tests/test_bind_flow.py` 覆盖阶段决策与 helper。
+- `bind/bind_views.py`：896 行，`main` 370 行（522–891），分支 110；已有 `tests/test_bind_views.py`、`tests/test_bind_views_iso.py`。
+- `bind/bind_probe_deform.py`：697 行，`main` 287 行（407–693），分支 55；缺少专门单测/真实 Blender 冒烟。
+
+## Phase B1：`bind/bind_gate.py`
+目标：`main` 900 → ≤ 200 行；单个新 helper ≤ 150 行；不改变任何判词与 JSON 字段。
+
+1. 选项解析：抽 `_parse_gate_options(argv)`，集中默认值、probe 列表、布尔开关、`probe-empty`；补纯 Python 测试覆盖默认值与显式覆盖。
+2. 纯统计助手：
+   - `_weight_coverage(meshes, deform_set)`：G2 覆盖与 `stuck` 位掩码；
+   - `_deform_owner_totals(meshes, deform_set)`：G4 单骨权重；
+   - `_rigid_part_rows(meshes)`：G6r 刚体/主导骨行。
+   用假 mesh/vertex/group 对象测边界（0 顶点、无权重、跨件累加）。
+3. G10 手指门：抽 `_run_finger_gate(o)`，返回 `(finger_rows, g10, finger_mode)`，保持“engine 复导前计算”的顺序。
+4. 骨架选择与 scope：抽 `_select_gate_arm(o)` 与 `_gate_meshes(arm, o)`，保持无骨架/无网格时退出码 2 与打印行为。
+5. `_auto_section` 从 `main` 内嵌函数提为模块级 helper。
+6. 逐闸阶段提取：`_run_bone_live_gate`（G3）、`_run_rigid_gate`（G6r）、`_run_deform_gate`（G6）、`_run_torso_gate`（G6t）、`_run_penetration_gate`（G7）、`_run_clip_gate`（G8）；每个 helper 返回自身判词与报告所需数据，禁止在 helper 内直接写 `return 1/2`。
+7. 报告组装：抽 `_build_gate_report(state)` 与 `_emit_gate_report(o, doc, quiet)`；用合成 state 测顶层字段、rounding、FAIL/WARN 汇总。
+
+验证：
+```bash
+python3 tests/test_bind_gate.py
+python3 infrastructure/ci/testrun.py test_bind_gate test_bind_flow test_bind_views
+python3 tests/test_dep_direction.py
+python3 infrastructure/inventory/architecture_census.py check
+python3 toollint.py --tier fast
+```
+注意：`tests/test_bind_gate.py` 含源码字符串断言（如 `"ps.verdict(rows6, lim6)"`、`'("G6", g6)'`）；搬移时要么保留字面量，要么在同一提交里把断言改成行为级测试，不能静默删断言。
+
+## Phase B2：`bind/bind_flow.py`
+目标：`main` 492 → ≤ 150 行。
+- 按顺序抽：`_stage_split`、`_stage_split_contract`、`_stage_head_follow`、`_stage_defrig`、`_stage_weight`（rebuild/reheat）、`_stage_rigid`、`_stage_clav`、`_stage_gate`、`_stage_report`。
+- 保留 `_PENDING_MANIFEST` / `_flush_manifest` 的 finally 语义与每个阶段的 early-return rc；stage helper 返回 `(rc, manifest_stage)`，由 main 统一写 manifest 和打印 `FLOW ...`。
+- 先用现有 `tests/test_bind_flow.py` 的 `_read`/`_V`/`_O` 假对象补 stage helper 测试，再动主流程。
+
+## Phase B3：`bind/bind_probe_deform.py`
+目标：`main` 287 → ≤ 120 行。
+- 抽 `_parse_cli(argv)`、`_select_bones(arm, args)`、`_scan_single_bone(...)`、`_scan_named_poses(...)`、`_build_report(...)`、`_print_summary(...)`。
+- 这是低风险试点：无 `return` 交织，适合用 `split_plan.py extract` 直接生成首版草案；需要补一个 Blender 合成骨架冒烟（单骨姿态 + 1 个命名姿态 + REPORT 字段）。
+
+## Phase B4：`bind/bind_views.py`
+目标：`main` 370 → ≤ 150 行。
+- 拆 `_parse_view_options`、`_preset_states`、`_render_tiles`、`_build_sheet`；复用已有 `test_bind_views.py` / `test_bind_views_iso.py` 的契约。
+
+## 停止条件
+- 连续尝试仍无法把目标段拆出可独立测试的 helper（只得到参数搬运）→ 停止该文件，不刷行数。
+- 改动会导致既有判词/JSON 不可复现且没有回归证据 → 回退，不合并。
+- 上游并行会话正在大改同一文件，导致无干净 rebase 基线 → 让行，记录到 `bind/STANDARD.md`。
+
+## 风险与护栏
+- `bind_gate.main` 里有 Blender 依赖与 `try/finally` 恢复约束/相机状态；阶段提取后必须用真实 Blender 冒烟覆盖至少一条正常路径和一条 FAIL 路径（若本机有可用 `.blend`/合成夹具）。
+- `bind_flow` 的 `_PENDING_MANIFEST` 是全局状态，拆 stage 后不能改变异常/早退时的 flush 时机。
+- 新增脚本或测试文件需登记 `TOOL_CATALOG.txt`，并重新跑 `script_inventory.py --write-catalog`。
