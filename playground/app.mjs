@@ -292,15 +292,15 @@ function islandRanking(panel, session, selectIsland) {
 function drawJoin(canvas,a,b,edges,fit,obj,risk) {
   const ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,640,320);
-  const moved=b.map(({uv})=>({uv:[...fit.transform(uv[0],uv[1]),
+  const moved=risk?.charts?.[1]??b.map(({uv})=>({uv:[...fit.transform(uv[0],uv[1]),
     ...fit.transform(uv[2],uv[3]),...fit.transform(uv[4],uv[5])]}));
   for (const left of [0,320]) {
-    const project=uvProjection(a.concat(left?moved:b),left,false,obj);
+    const project=uvProjection((left && risk?.charts?risk.charts[0]:a).concat(left?moved:b),left,false,obj);
     ctx.save();
     ctx.beginPath(); ctx.rect(left,0,320,320); ctx.clip();
     for (const other of [false,true]) {
-      const chart=other?b:a;
-      const point=(uv,i)=>other && left ? project(...fit.transform(uv[i],uv[i+1])) : project(uv[i],uv[i+1]);
+      const chart=left && risk?.charts?risk.charts[+other]:other?b:a;
+      const point=(uv,i)=>other && left && !risk?.charts ? project(...fit.transform(uv[i],uv[i+1])) : project(uv[i],uv[i+1]);
       ctx.fillStyle=ctx.strokeStyle=other?'#b285ff':'#27ced2';
       ctx.globalAlpha=0.57;
       ctx.lineWidth=0.65;
@@ -317,7 +317,8 @@ function drawJoin(canvas,a,b,edges,fit,obj,risk) {
       ctx.beginPath();
       for (const side of edges) {
         const s=other?side.mate:side;
-        ctx.moveTo(...point(s.face.uv,s.i*2)); ctx.lineTo(...point(s.face.uv,s.j*2));
+        const coords=left && risk?.mapped?risk.mapped.get(s.face):s.face.uv;
+        ctx.moveTo(...point(coords,s.i*2)); ctx.lineTo(...point(coords,s.j*2));
       }
       ctx.stroke();
     }
@@ -358,9 +359,17 @@ function seamTools(session, selectIsland, paint, project) {
   const captions=node('div',undefined,'uvCaptions');
   captions.append(node('span',['Original','原始位置'][lang]),node('span',['Rigid fit','刚性对齐'][lang]));
   const riskText=node('p',undefined,'joinRisk');
-  const hint=node('p',['Red: rigid overlap summed over face pairs. Midpoint snap only, no unwrap or global validation.',
-    '红色为刚性对齐后交区，按三角面交叠面积累加。仅模拟缝边中点吸附，未重新展开或全局验收。'][lang]);
-  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,captions,canvas,hint);
+  const experiment=node('button',['Compare local relaxation','对比局部松弛'][lang]);
+  const comparison=node('div',undefined,'joinCompare');
+  comparison.setAttribute('aria-live','polite');
+  const names=lang?['刚性对齐','中点吸附','局部松弛']:['Rigid fit','Midpoint','Local relax'];
+  function caption(name) {
+    captions.lastChild.textContent=name;
+    canvas.setAttribute('aria-label',captions.firstChild.textContent+' / '+name);
+  }
+  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Preview only. No global validation.',
+    '红色为两岛间交区，按三角面交叠面积累加。仅预览，未做全局验收。'][lang]);
+  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,experiment,comparison,captions,canvas,hint);
   candidate.hidden=true;
   const rank=node('button',['Rank joins','候选排序'][lang]);
   const results=node('div',undefined,'joinResults');
@@ -457,6 +466,36 @@ function seamTools(session, selectIsland, paint, project) {
     ][lang] : ['Unchecked · invalid fit or calculation limit','未计算 · 无有效对齐或超出计算上限'][lang];
     if (risk && risk.pairs>risk.polygons.length)
       riskText.textContent+=[' · Partial overlay',' · 仅绘制部分交区'][lang];
+    caption(names[0]);
+    comparison.replaceChildren();
+    experiment.hidden=!risk;
+    experiment.disabled=false;
+    experiment.onclick=()=>{
+      experiment.disabled=true;
+      if (a.length+b.length>30000) {
+        comparison.textContent=['Preview limited to 30,000 faces','两岛合计超过 3 万面，跳过松弛预览'][lang];
+        return;
+      }
+      comparison.append(node('p',[
+        'Four passes with fixed seam. Overlap / flips / new collapses / sum of absolute UV area changes divided by original area.',
+        '固定缝边，扩散位移四轮。依次为跨岛重叠面积 / 翻转面 / 新退化面 / 逐面 UV 面积绝对变化之和占原总面积比例。'][lang]));
+      const buttons=[];
+      for (const [i,mode] of ['rigid','snap','relax'].entries()) {
+        const r=joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true,2000000,mode);
+        const label=r?[r.area.toPrecision(3),r.flips,r.collapsed,pct(r.distortion)].join(' / ')+
+          (r.pairs>r.polygons.length?[' · Partial overlay',' · 交区未画全'][lang]:''):['Limit exceeded','超出计算上限'][lang];
+        const button=node('button',names[i]+' · '+label);
+        button.disabled=!r;
+        button.onclick=()=>{
+          for (const item of buttons) item.setAttribute('aria-pressed',String(item===button));
+          caption(names[i]);
+          drawJoin(canvas,a,b,chain.edges,fit,obj,r);
+        };
+        buttons.push(button);
+        comparison.append(button);
+      }
+      buttons.filter(b=>!b.disabled).at(-1)?.click();
+    };
     if (fit) drawJoin(canvas,a,b,chain.edges,fit,obj,risk);
   }
   chainSelect.onchange=()=>choose(analysis.chains[Number(chainSelect.value)].edges[0]);

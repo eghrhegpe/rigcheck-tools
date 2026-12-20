@@ -171,3 +171,6 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
 
 .joinRisk{border-left:3px solid var(--accent);padding:6px 10px;background:var(--accent-soft)}
 .joinResults .uvControls button{width:100%;text-align:left;font-variant-numeric:tabular-nums}
+.joinCompare:not(:empty){display:grid;gap:5px;margin:8px 0}
+.joinCompare button{text-align:left;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.joinCompare button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}

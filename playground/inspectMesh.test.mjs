@@ -336,3 +336,18 @@ test('join preview separates rigid overlap, midpoint flips and collapse without 
   assert.equal(read().flips,1);
   assert.deepEqual(a.uv,[0,0,1,0,0,1]);
 });
+
+test('local relaxation keeps seam fixed and diffuses displacement without changing source',()=>{
+  const a={verts:[0,1,2],uv:[0,0,1,0,0,1]},b={verts:[0,1,3],uv:[0,3,1,3,0,1]};
+  const chain={edges:[{face:a,i:0,j:1,mate:{face:b,i:0,j:1}}]};
+  const read=mode=>joinRisk([a],[b],chain,{transform:(x,y)=>[x,y]},null,true,true,100,mode);
+  const rigid=read('rigid'),snap=read('snap'),relax=read('relax');
+  assert.equal(rigid.distortion,0);
+  assert.equal(snap.flips,1);
+  assert.ok(snap.area>0);
+  assert.equal(relax.flips,0);
+  assert.equal(relax.area,0);
+  assert.equal(relax.distortion,0);
+  assert.deepEqual(relax.mapped.get(a).slice(0,4),snap.mapped.get(b).slice(0,4));
+  assert.deepEqual(a.uv,[0,0,1,0,0,1]);
+});

@@ -731,9 +731,36 @@ export function seamAlignment(edges) {
   return {transform,rms:Math.sqrt(error/total)};
 }
 
+// Diffuse displacement, not coordinates. Four synchronous passes limit
+// influence to four mesh edges. Seam nodes are fixed Dirichlet constraints.
+function diffuse(chart,key,targets,transform) {
+  const nodes=new Map();
+  for (const face of chart) {
+    const tri=[0,1,2].map(i=>{
+      const id=key(face,i);
+      if (!nodes.has(id)) {
+        const p=transform(face.uv[2*i],face.uv[2*i+1]), q=targets.get(id)??p;
+        nodes.set(id,{d:[q[0]-p[0],q[1]-p[1]],adj:new Set()});
+      }
+      return nodes.get(id);
+    });
+    for (const u of tri) for (const v of tri) if (u!==v) u.adj.add(v);
+  }
+  const free=[...nodes].filter(([id,u])=>!targets.has(id) && u.adj.size);
+  for (let pass=0;pass<4;pass++) {
+    for (const [,u] of free) {
+      let x=0,y=0;
+      for (const v of u.adj) {x+=v.d[0];y+=v.d[1];}
+      u.next=[x/u.adj.size,y/u.adj.size];
+    }
+    for (const [,u] of free) u.d=u.next;
+  }
+  return new Map(free.map(([id,u])=>[id,u.d]));
+}
+
 // Preview only. Measure rigid A/B intersections separately from the winding
 // changes caused by snapping both banks to the midpoint of each matched pair.
-export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000) {
+export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,mode=null) {
   if (!fit || a.length+b.length>budget) return null;
   const key=(face,i)=>{
     const id=face.verts[i];
@@ -751,6 +778,10 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000) 
       targets[bank].set(node,mid);
     }
   }
+  const offsets=mode==='relax' ? [diffuse(a,key,targets[0],(x,y)=>[x,y]),
+    diffuse(b,key,targets[1],fit.transform)] : null;
+  const charts=mode?[[],[]]:null, mapped=mode?new Map():null;
+  let change=0;
   const signed=t=>((t[2]-t[0])*(t[5]-t[1])-(t[3]-t[1])*(t[4]-t[0]))/2;
   const bounds=[], polygons=draw?[]:null;
   let flips=0,collapsed=0,degenerate=0,area=0,pairs=0;
@@ -760,12 +791,20 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000) 
     for (let i=0;i<3;i++) {
       const x=f.uv[i*2],y=f.uv[i*2+1],p=bank?fit.transform(x,y):[x,y];
       uv.push(...p);
-      snapped.push(...(targets[bank].get(key(f,i))??p));
+      const id=key(f,i),d=offsets?.[bank].get(id);
+      snapped.push(...(d?[p[0]+d[0],p[1]+d[1]]:targets[bank].get(id)??p));
     }
-    const before=signed(uv),after=signed(snapped);
+    const before=signed(uv);
+    if (mode) {
+      if (mode!=='rigid') uv.splice(0,6,...snapped);
+      charts[bank].push({uv});
+      mapped.set(f,uv);
+    }
+    const after=signed(mode?uv:snapped);
     if (Math.abs(before)<=UV_DEGENERATE_AREA) {degenerate++;continue;}
     if (Math.abs(after)<=UV_DEGENERATE_AREA) collapsed++;
     else if (before*after<0) flips++;
+    if (mode) change+=Math.abs(Math.abs(after)-Math.abs(before));
     sizes[bank]+=Math.abs(before);
     bounds.push({uv,bank,x:Math.min(uv[0],uv[2],uv[4]),r:Math.max(uv[0],uv[2],uv[4]),
       y:Math.min(uv[1],uv[3],uv[5]),t:Math.max(uv[1],uv[3],uv[5])});
@@ -786,7 +825,8 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000) 
     }
     active[u.bank].push(u);
   }
-  return {flips,collapsed,degenerate,area,pairs,ratio:area/Math.min(...sizes),polygons};
+  const preview=mode?{charts,mapped,distortion:change/(sizes[0]+sizes[1])}:{};
+  return {...preview,flips,collapsed,degenerate,area,pairs,ratio:area/Math.min(...sizes),polygons};
 }
 
 export function compareJoins(a,b) {
