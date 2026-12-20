@@ -251,7 +251,8 @@ export function inspect(buffer, expectVrm = false) {
   }
   const materialInfo = inspectMaterial(json, data, start, json.buffers[0].byteLength);
   const uvAnalyzer = createUvAnalyzer({maxOverlap:MAX_UV_OVERLAP, texSizes:materialInfo.materialTextureSizes});
-  const material = {...materialInfo, materialTextureSizes: undefined};
+  const {baseColors, materialTextureSizes, ...material} = materialInfo;
+  const uvLayers = [];
   const zero = [], sums = [];
   const fail = (code, where) => findings.push({code, level:'FAIL', where});
   const flags = new Set();
@@ -278,6 +279,7 @@ export function inspect(buffer, expectVrm = false) {
       const m0=wm[0], m1=wm[1], m2=wm[2], m4=wm[4], m5=wm[5], m6=wm[6],
             m8=wm[8], m9=wm[9], m10=wm[10], m12=wm[12], m13=wm[13], m14=wm[14];
       const material = uint(p.material) ? p.material : -1;
+      uvLayers.push({material,uv,indices});
       for (let t = 0; t < corners / 3; t++) {
         const a = indices ? indices[t*3] : t*3;
         const b = indices ? indices[t*3+1] : t*3+1;
@@ -290,7 +292,7 @@ export function inspect(buffer, expectVrm = false) {
           m0*ax+m4*ay+m8*az+m12, m1*ax+m5*ay+m9*az+m13, m2*ax+m6*ay+m10*az+m14,
           m0*bx+m4*by+m8*bz+m12, m1*bx+m5*by+m9*bz+m13, m2*bx+m6*by+m10*bz+m14,
           m0*cx+m4*cy+m8*cz+m12, m1*cx+m5*cy+m9*cz+m13, m2*cx+m6*cy+m10*cz+m14,
-          material, {id:tri - corners/3 + t, verts:[vertices+a, vertices+b, vertices+c]});
+          material, {material, id:tri - corners/3 + t, verts:[vertices+a, vertices+b, vertices+c]});
       }
     }
     check(!Object.keys(attr).some(k => /^(WEIGHTS|JOINTS)_/.test(k) && !/_[01]$/.test(k)), 'format');
@@ -393,7 +395,7 @@ export function inspect(buffer, expectVrm = false) {
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
-  return {uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
+  return {baseColors, uvLayers, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
     multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), topology, uv, maxInfluences,
     material, ...(animations ? {animations} : {}), ...(vrm ? {vrm} : {})};
 }

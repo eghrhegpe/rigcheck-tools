@@ -103,7 +103,8 @@ export function inspectObjText(text) {
   if (count > VERT_WARN) findings.push({code:'VERT_BUDGET', level:'INFO', where:{count}});
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
-  return {uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
+  const uvLayers = [{material:0, uv:Float32Array.from(vtCoords), indices:Int32Array.from(uvCorners)}];
+  return {uvLayers, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
     findings, weighted:0, shares:[], multiple:false, unindexed:false,
     uvs:vtCount, normals:vnCount, topology, uv};
 }

@@ -374,3 +374,15 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
   }
   return {add, finish, samples};
 }
+
+// Fit bounding corners or triangles. OBJ uses a bottom-left UV origin.
+export function uvProjection(list, offset, unit, obj) {
+  const u = [], v = [];
+  if (unit) { u.push(0,1); v.push(0,1); }
+  for (const {uv} of list) for (let i=0;i<uv.length;i+=2) {
+    u.push(uv[i]); v.push(uv[i+1]);
+  }
+  const x = (Math.min(...u)+Math.max(...u))/2, y = (Math.min(...v)+Math.max(...v))/2;
+  const scale = 280/Math.max(1e-12, Math.max(...u)-Math.min(...u),Math.max(...v)-Math.min(...v));
+  return (a,b) => [offset+160+(a-x)*scale,160+(b-y)*scale*(obj?-1:1)];
+}

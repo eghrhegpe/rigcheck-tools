@@ -1,3 +1,4 @@
+import {uvProjection} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -16,7 +17,7 @@ const words = {
   crossing:['Static triangle crossings','静态穿插面组数'],
   skippedCrossing:['Skipped (compute limit)','已跳过（计算量超限）'],
   subset:['Partial check • Geometry budgets, topology, UV structure, material and texture structure, skin weights, animation structure and VRM humanoid mapping. Deformation, poses, rendered appearance and animation playback are not tested.','局部检查 · 覆盖几何预算、拓扑、UV 结构、材质贴图结构、蒙皮权重、动画结构与 VRM 人形骨骼映射，未检测形变、姿态、渲染观感与动画播放。'],
-  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry, topology, UV structure, PNG/JPEG texture dimensions, skin weights and animation channels), VRM files (GLB container plus humanoid mapping check; rendered appearance, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry, triangulated faces, topology and vt UV structure; vn counted only). First node per mesh, base positions only. No texture decoding, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何、拓扑、UV 结构、PNG/JPEG 贴图尺寸、蒙皮权重与动画通道）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估渲染观感、表情与弹簧物理）与 OBJ 多边形网格（几何、三角化面、拓扑与 vt UV 结构，法线仅计数）。每个网格显示首个节点的基础几何，不解码贴图、不做蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
+  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry, topology, UV structure, PNG/JPEG texture dimensions, skin weights and animation channels), VRM files (GLB container plus humanoid mapping check; rendered appearance, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry, triangulated faces, topology and vt UV structure; vn counted only). First node per mesh, base positions only. UV previews use compatible embedded base colors or an OBJ image you choose. No skin deformation or automatic external downloads. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何、拓扑、UV 结构、PNG/JPEG 贴图尺寸、蒙皮权重与动画通道）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估渲染观感、表情与弹簧物理）与 OBJ 多边形网格（几何、三角化面、拓扑与 vt UV 结构，法线仅计数）。每个网格显示首个节点的基础几何，UV 预览支持兼容的内嵌底色图或手动选择的 OBJ 贴图。不做蒙皮变形，不自动下载外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
   drag:['Drag to orbit · Scroll to zoom','拖动旋转 · 滚轮缩放'],focus:['Focus on vertices','聚焦顶点'],
   pins:['highlighted','个已标记'],home:['Reset view','重置视角'],plus:['Zoom in','放大'],minus:['Zoom out','缩小'],
   model:['3D mesh. Use arrow keys to orbit.','三维网格，方向键旋转。'],
@@ -28,7 +29,7 @@ const words = {
   plain:['Non-indexed triangles counted from positions.','无索引三角形按顶点数计算。'],
   graphics:['3D preview unavailable. Check WebGL 2 support. Reports still work.','三维预览不可用，请检查 WebGL 2 支持。仍可查看报告。'],
   demoError:['Cannot load demo. Restart the preview server.','无法载入示例，请重启预览服务。'],
-  objMeta:['OBJ geometry and vt UV structure are checked; normals are counted only. Textures are not rendered.','OBJ 检查几何与 vt UV 结构，法线仅计数，不渲染贴图。'],
+  objMeta:['OBJ geometry and vt UV structure are checked; normals are counted only. Choose a local base color in the UV preview.','OBJ 检查几何与 vt UV 结构，法线仅计数。可在 UV 预览中选择本地底色图。'],
   vrmMeta:['VRM {version} · humanoid {mapped} mapped · required missing {missing} · invalid nodes {invalid} · expressions {expressions} · spring chains {springs}','VRM {version} · 人形骨骼 {mapped} 已映射 · 必填缺失 {missing} · 无效节点 {invalid} · 表情 {expressions} · 弹簧链 {springs}'],
   topoMeta:['Topology: {boundary} boundary edges · {nonmanifold} non-manifold edges · {degenerate} degenerate faces','拓扑：边界边 {boundary} · 非流形边 {nonmanifold} · 退化面 {degenerate}'],
   uvMeta:['UV: {triangles}/{total} tris · {islands} islands · coverage {coverage}% · degenerate {degenerate} · overlap {overlap}%','UV：{triangles}/{total} 三角面 · {islands} 个岛 · 覆盖 {coverage}% · 退化 {degenerate} · 重叠 {overlap}%'],
@@ -120,7 +121,9 @@ function meter(key,n,max) {
   return box;
 }
 // Left: sample locations in UV space. Right: the selected triangle(s), fitted together.
-function uvNavigator(detail, samples, obj) {
+function uvNavigator(detail, samples, model) {
+  const obj = model.uvs !== undefined;
+  const session = current;
   const map = node('canvas');
   map.width = 640; map.height = 320; map.className = 'uvLocator';
   const hint = ['Pick a UV dot or a cyan marker in 3D. Detail on right.',
@@ -136,24 +139,114 @@ function uvNavigator(detail, samples, obj) {
   const reset = node('button',['Overview','全景'][lang]);
   const faces = samples.flat();
   view?.setSamples(faces);
-  function projection(list, offset, unit) {
-    const u = [], v = [];
-    if (unit) { u.push(0,1); v.push(0,1); }
-    for (const {uv} of list) for (let i=0;i<6;i+=2) {
-      u.push(uv[i]); v.push(uv[i+1]);
-    }
-    const x = (Math.min(...u)+Math.max(...u))/2, y = (Math.min(...v)+Math.max(...v))/2;
-    const scale = 280/Math.max(1e-12, Math.max(...u)-Math.min(...u),Math.max(...v)-Math.min(...v));
-    return (a,b) => [offset+160+(a-x)*scale,160+(b-y)*scale*(obj?-1:1)];
+  const [loU,hiU,loV,hiV] = model.uv.bbox;
+  const project = uvProjection([{uv:[loU,loV,hiU,hiV]}],0,true,obj);
+  const wire = node('button',['UV wireframe','UV 线框'][lang]);
+  const texture = node('button',['Base color','底色贴图'][lang]);
+  const status = node('p','');
+  const choose = node('button',['Choose base color','选择底色贴图'][lang]);
+  const file = node('input');
+  file.type = 'file'; file.accept = 'image/png,image/jpeg'; file.hidden = true;
+  choose.onclick = () => file.click();
+  file.onchange = () => {
+    const image = file.files[0];
+    if (!image) return;
+    if (image.size > maxBytes) { status.textContent = t('size'); return; }
+    session.localColor = image;
+    texture.setAttribute('aria-pressed','true');
+    paint();
+  };
+  for (const button of [wire,texture]) {
+    button.setAttribute('aria-pressed','true');
+    button.onclick = () => {
+      button.setAttribute('aria-pressed',button.getAttribute('aria-pressed') !== 'true');
+      paint();
+    };
   }
-  const project = projection(faces,0,true);
+  function wireLayer(material, left, x,y,sx,sy) {
+    if (!left && session.overview?.material===material) return session.overview.canvas;
+    const canvas = node('canvas');
+    canvas.width = canvas.height = 320;
+    const pen = canvas.getContext('2d');
+    pen.strokeStyle = color('accent');
+    pen.lineWidth = left ? 1.5 : 0.7;
+    pen.lineJoin = 'round';
+    let count = 0;
+    for (const layer of model.uvLayers) {
+      if (layer.material!==material) continue;
+      const {uv,indices} = layer;
+      const n = indices?.length ?? uv.length/2;
+      for (let i=0;i+2<n;i+=3) {
+        const a=indices?.[i] ?? i, b=indices?.[i+1] ?? i+1, c=indices?.[i+2] ?? i+2;
+        if (a<0 || b<0 || c<0) continue;
+        const ax=x+sx*uv[a*2], bx=x+sx*uv[b*2], cx=x+sx*uv[c*2];
+        if (Math.max(ax,bx,cx)<0 || Math.min(ax,bx,cx)>320) continue;
+        const ay=y+sy*uv[a*2+1], by=y+sy*uv[b*2+1], cy=y+sy*uv[c*2+1];
+        if (Math.max(ay,by,cy)<0 || Math.min(ay,by,cy)>320) continue;
+        pen.moveTo(ax,ay); pen.lineTo(bx,by); pen.lineTo(cx,cy); pen.closePath();
+        if (++count%512===0) { pen.stroke(); pen.beginPath(); }
+      }
+    }
+    pen.stroke();
+    if (!left) session.overview = {material,canvas};
+    return canvas;
+  }
+  function bitmap(material) {
+    const source = obj ? session.localColor : model.baseColors.get(material);
+    if (!source) {
+      status.textContent = obj ? ['Choose the matching OBJ base color.','可选择 OBJ 配套底色图。'][lang] :
+        ['No compatible embedded UV0 base color.','没有可直接叠加的内嵌 UV0 底色图。'][lang];
+      return;
+    }
+    if (session.source !== source) {
+      session.image?.close();
+      session.image = null;
+      session.source = source;
+      session.decoding = createImageBitmap(obj ? source : new Blob([source])).then(image=>{
+        if (current!==session || session.source!==source) { image.close(); return; }
+        session.image = image;
+      }).catch(()=>{});
+    }
+    if (session.image) {
+      status.textContent = (obj ? source.name : ['Material ','材质 '][lang]+material) +
+        ' · '+session.image.width+' × '+session.image.height;
+      return session.image;
+    }
+    status.textContent = ['Decoding…','解码中…'][lang];
+    session.decoding.then(()=>{
+      if (!map.isConnected || session.source!==source || texture.getAttribute('aria-pressed')==='false') return;
+      if (session.image) paint();
+      else status.textContent = ['Image decoding failed','贴图解码失败'][lang];
+    });
+  }
+  function background(projector,left,material,image) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left,0,320,320); ctx.clip();
+    const [x,y] = projector(0,0), [u,v] = projector(1,1);
+    if (image) ctx.drawImage(image,x,Math.min(y,v),u-x,Math.abs(v-y));
+    if (wire.getAttribute('aria-pressed')==='true') {
+      ctx.globalAlpha = left ? 0.7 : 0.35;
+      ctx.drawImage(wireLayer(material,left,x-left,y,u-x,v-y),left,0);
+    }
+    ctx.restore();
+  }
   const dots = samples.map(([{uv}])=>project((uv[0]+uv[2]+uv[4])/3,(uv[1]+uv[3]+uv[5])/3));
   let index = 0;
   function show(i) {
     index = (i+samples.length)%samples.length;
     const pair = samples[index];
-    const zoom = projection(pair,320,false);
+    paint();
+    if (view?.mark(pair.flatMap(f=>f.verts),true)) view.focus();
+  }
+  function paint() {
+    const pair = samples[index];
+    const material = pair[0].material ?? 0;
+    const zoom = uvProjection(pair,320,false,obj);
+    status.textContent = '';
+    const image = texture.getAttribute('aria-pressed')==='true' ? bitmap(material) : null;
     ctx.clearRect(0,0,640,320);
+    background(project,0,material,image);
+    background(zoom,320,material,image);
     ctx.strokeStyle = color('muted');
     ctx.lineWidth = 2;
     const [x,y] = project(0,0), [u,v] = project(1,1);
@@ -177,7 +270,6 @@ function uvNavigator(detail, samples, obj) {
     }
     label.textContent = ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
       [' · Triangle ',' · 三角面 '][lang]+pair.map(f=>'#'+f.id).join(' + ');
-    if (view?.mark(pair.flatMap(f=>f.verts),true)) view.focus();
   }
   map.onclick = e => {
     const x = e.offsetX*640/map.clientWidth, y = e.offsetY*320/map.clientHeight;
@@ -200,7 +292,9 @@ function uvNavigator(detail, samples, obj) {
   prev.onclick = () => show(index-1);
   next.onclick = () => show(index+1);
   reset.onclick = () => view?.home();
-  detail.append(map,label,node('p',hint));
+  detail.append(map,label,node('p',hint),wire,texture);
+  if (obj) detail.append(choose,file);
+  detail.append(status);
   if (samples.length>1) detail.append(prev,next);
   if (view) detail.append(reset);
   show(0);
@@ -244,7 +338,7 @@ function draw() {
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
     const samples = model.uvSamples?.[f.code];
-    if (samples?.length) uvNavigator(detail,samples,model.uvs !== undefined);
+    if (samples?.length) uvNavigator(detail,samples,model);
     if (view && f.code === 'SELFINT_CROSSING' && cross?.samples?.length) {
       const pairs = cross.samples;
       const label = node('p','');
@@ -346,6 +440,7 @@ async function open(file) {
     if (ticket !== sequence) return;
     const model = isObj ? inspectObjText(new TextDecoder().decode(data)) : inspect(data,isVrm);
     view?.load(model,!file);
+    current?.image?.close();
     current = {model,name:file?.name ?? 'demo_bad_rig.glb'};
     selected = 0; bent = !file;
     $('bend').hidden = !!file || isObj;

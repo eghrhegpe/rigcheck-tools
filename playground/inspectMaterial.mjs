@@ -86,6 +86,7 @@ export function inspectMaterial(json, data, binStart, bufferLength) {
   const bufferViews = Array.isArray(json.bufferViews) ? json.bufferViews : [];
   const required = new Set((json.extensionsRequired || []).filter(x => (json.extensionsUsed || []).includes(x)));
   const imageInfo = [];
+  const baseColors = new Map();
   let externalImages = 0, unknownSizeImages = 0, totalTexels = 0;
   let potOk = true;
   const sizes = new Map();
@@ -96,9 +97,9 @@ export function inspectMaterial(json, data, binStart, bufferLength) {
       externalImages++;
     } else {
       const view = objectAt(bufferViews, im.bufferView);
-      if (view && view.buffer === 0 && uint(view.byteOffset) && uint(view.byteLength) &&
-        view.byteOffset + view.byteLength <= bufferLength) {
-        size = imageSize(data, binStart + view.byteOffset, view.byteLength);
+      if (view && view.buffer === 0 && uint(view.byteOffset ?? 0) && uint(view.byteLength) &&
+        (view.byteOffset ?? 0) + view.byteLength <= bufferLength) {
+        size = imageSize(data, binStart + (view.byteOffset ?? 0), view.byteLength);
       }
     }
     const pot = size ? isPowerOfTwo(size.w) && isPowerOfTwo(size.h) : null;
@@ -139,9 +140,18 @@ export function inspectMaterial(json, data, binStart, bufferLength) {
     potOk: images.length ? potOk : null,
     uniqueSizes: [...sizes.values()].sort((a, b) => b.w * b.h - a.w * a.h),
     textureSizes: Object.fromEntries(textureSizes),
+    baseColors,
     materialTextureSizes: new Map(materials.map((mat, mi) => {
       const ref = slotAt(mat, [['pbrMetallicRoughness', 'baseColorTexture']]);
       const image = ref ? slotImage(textures, images, required, ref.index).image : null;
+      const size = imageInfo[image]?.size;
+      // Only overlay untransformed UV0. Keep external image references offline.
+      if (size && size.w*size.h <= 33554432 && (ref.texCoord ?? 0) === 0 &&
+          !ref.extensions?.KHR_texture_transform) {
+        const bv = bufferViews[images[image].bufferView];
+        baseColors.set(mi, new Uint8Array(data.buffer,
+          data.byteOffset + binStart + (bv.byteOffset ?? 0), bv.byteLength));
+      }
       return [mi, image === null ? null : imageInfo[image]?.size || null];
     })),
   };

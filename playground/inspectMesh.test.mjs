@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {topologyStats, createUvAnalyzer, overlapArea, clipArea} from './inspectMesh.mjs';
+import {uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -156,4 +156,12 @@ test('strict crossings exclude contact and never report truncated scans as clean
   assert.equal(probe(1).pairs, 0);
   assert.equal(probe(-1,{maxCandidatePairs:0}).skipped,true);
   assert.equal(probe(-1,{maxTriangles:1}).skipped,true);
+});
+
+test('UV overview fits two bounding corners and keeps OBJ and glTF origins distinct', () => {
+  const box = [{uv:[0,0,1,1]}];
+  assert.deepEqual(uvProjection(box,0,true,false)(0,0),[20,20]);
+  assert.deepEqual(uvProjection(box,0,true,true)(0,0),[20,300]);
+  const local = uvProjection([{uv:[0,0,0.5,0,0,0.5]}],320,false,true);
+  assert.deepEqual(local(0.5,0.5),[620,20]);
 });

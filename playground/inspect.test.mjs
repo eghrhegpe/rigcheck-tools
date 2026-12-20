@@ -348,9 +348,18 @@ test('reads embedded texture dimensions and PBR slots', () => {
   const model = inspect(bytes(buf));
   assert.equal(model.material.images, 1);
   assert.equal(model.material.totalTexels, 4);
+  assert.deepEqual(Buffer.from(model.baseColors.get(0)), image);
+  assert.ok(!('baseColors' in model.material));
   assert.equal(model.material.potOk, true);
   assert.deepEqual(model.material.slotMissing, {baseColor:0, metalRough:0, normal:0, emissive:0, occlusion:0});
   assert.equal(model.findings.some(f=>f.code.startsWith('TEXTURE_')), false);
+});
+
+test('UV0 overlay excludes alternate UV sets and transformed textures', () => {
+  for (const ref of [{texCoord:1},{extensions:{KHR_texture_transform:{offset:[0.2,0]}}}]) {
+    const glb = texturedGlb(pngBytes(2,2),{pbrMetallicRoughness:{baseColorTexture:{index:0,...ref}}});
+    assert.equal(inspect(bytes(glb)).baseColors.size,0);
+  }
 });
 
 test('flags external, broken, unknown-size and non-POT textures', () => {
