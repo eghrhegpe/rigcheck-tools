@@ -188,6 +188,45 @@ def test_incomplete_path_scan_refuses_check_and_baseline():
     return True
 
 
+def test_path_sanitizer_reuses_scan_local_roots():
+    """替换顺序保留，同时证明同一进程切换快照不会串用替换表。"""
+    from pathlib import PurePosixPath, PureWindowsPath
+    from types import SimpleNamespace
+    from unittest import mock
+
+    # 用合成路径钉顺序，不要求 CI 跑在 Windows。
+    alias = PurePosixPath("/a/b")
+    roots = SimpleNamespace(tool_root=alias, main_root=PurePosixPath("/b/cd"),
+                            reports_root=alias, dist_root=None,
+                            assets_root=PureWindowsPath(r"C:\scan\asset"))
+    sanitize = pa._make_sanitizer(roots)
+    assert sanitize("/a/b/resource") == "<REPORTS>/resource"
+    assert sanitize("/a/b/cd") == "/a<MAIN>"  # 不能改成先到先替换的正则
+    assert sanitize(r"C:\scan\asset\one.obj") == r"<ASSETS>\one.obj"
+    assert sanitize("C:/scan/asset/one.obj") == "<ASSETS>/one.obj"
+    assert sanitize("relative/one.obj") == "relative/one.obj"
+
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d) / "tool"
+        nested = root / "private-location"
+        for name in ("a", "b"):
+            write(root, f"{name}.py", f"p = Path({nested.as_posix()!r}) / 'reports'\n")
+        base = dict(tool_root=root, main_root=root.parent, reports_root=nested)
+        as_dist = pa.Roots(**base, dist_root=nested)
+        as_reports = pa.Roots(**base, dist_root=root / "another-location")
+        with mock.patch.object(pa, "_make_sanitizer", wraps=pa._make_sanitizer) as make:
+            for snapshot, label in ((as_dist, "<DIST>"), (as_reports, "<REPORTS>"),
+                                    (as_dist, "<DIST>")):
+                mp = pa.build_map(root, snapshot)
+                assert not mp["parse_errors"]
+                for name in ("a", "b"):
+                    joins = mp["modules"][f"_rigcheck/{name}.py"]["raw_joins"]
+                    assert len(joins) == 1 and label in joins[0]["expr"]
+                    assert nested.as_posix() not in joins[0]["expr"]
+            assert make.call_count == 3  # 每次真实扫描一次，而非每个文件或每个字面量一次
+    return True
+
+
 def test_unregistered_scripts_scanned():
     """registry 未收编的盘上脚本仍须进入路径体检，跳过目录仍排除。"""
     with tempfile.TemporaryDirectory() as d:
@@ -339,6 +378,7 @@ def main():
         ("baseline_incremental_gate", test_baseline_incremental_gate),
         ("cli_roundtrip", test_cli_roundtrip),
         ("incomplete_path_scan", test_incomplete_path_scan_refuses_check_and_baseline),
+        ("scan_local_sanitizer", test_path_sanitizer_reuses_scan_local_roots),
         ("unregistered_scripts_scanned", test_unregistered_scripts_scanned),
         ("manual_root_derivation_flagged", test_manual_root_derivation_flagged),
         ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),

@@ -353,7 +353,8 @@ def _fstring_path_like(parts: list[str]) -> bool:
     return not any(tok in text for tok in ("：", "→", "`", "**", "，", "。"))
 
 
-def _sanitize(text: str, roots: Roots) -> str:
+def _make_sanitizer(roots: Roots):
+    """Build one scan’s path aliases, preserving sequential replacement order."""
     pairs = {}
     for label, path in (("<TOOL>", roots.tool_root), ("<MAIN>", roots.main_root),
                         ("<REPORTS>", roots.reports_root), ("<DIST>", roots.dist_root),
@@ -364,10 +365,14 @@ def _sanitize(text: str, roots: Roots) -> str:
             if raw and len(raw) > 1:
                 pairs[raw] = label
                 pairs[raw.replace("\\", "/")] = label
-    out = text
-    for raw, label in sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True):
-        out = out.replace(raw, label)
-    return out
+    ordered = tuple(sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True))
+
+    def sanitize(text: str) -> str:
+        for raw, label in ordered:
+            text = text.replace(raw, label)
+        return text
+
+    return sanitize
 
 
 def _flatten_binop(node, op_type):
@@ -554,7 +559,7 @@ def _collect_manual_root_derivations(tree, nodes, parents, rel: str, src: str):
     return semantic
 
 
-def _collect_path_syntax(nodes, parents, roots):
+def _collect_path_syntax(nodes, parents, sanitize):
     docs = _docstring_nodes(nodes)
     literals, joins = [], []  # type: list[dict], list[dict]
 
@@ -569,7 +574,7 @@ def _collect_path_syntax(nodes, parents, roots):
             continue
         if isinstance(par, ast.JoinedStr) or _inside_regex_call(node, parents):
             continue
-        value = _sanitize(node.value, roots)
+        value = sanitize(node.value)
         if _is_path_literal_value(value):
             literals.append({"line": node.lineno, "value": value,
                              "markers": _markers(value)})
@@ -590,12 +595,12 @@ def _collect_path_syntax(nodes, parents, roots):
             parts = []
             for operand in operands:
                 if isinstance(operand, ast.Constant) and isinstance(operand.value, str):
-                    parts.append(repr(_sanitize(operand.value, roots)))
+                    parts.append(repr(sanitize(operand.value)))
                 else:
                     parts.append("<expr>")
             sig = sep.join(parts)
             joins.append({"line": line, "kind": kind,
-                          "expr": _sanitize(ast.unparse(node), roots),
+                          "expr": sanitize(ast.unparse(node)),
                           "literals": hits, "signature": sig})
         elif isinstance(node, ast.Call):
             func = node.func
@@ -607,10 +612,10 @@ def _collect_path_syntax(nodes, parents, roots):
                 if not hits:
                     continue
                 sig = "<Path>(" + ", ".join(
-                    repr(_sanitize(a.value, roots)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                    repr(sanitize(a.value)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     else "<expr>" for a in node.args) + ")"
                 joins.append({"line": line, "kind": "path_join_ctor",
-                              "expr": _sanitize(ast.unparse(node), roots),
+                              "expr": sanitize(ast.unparse(node)),
                               "literals": hits, "signature": sig})
             elif fname == "joinpath":
                 strings = _const_strs(node.args)
@@ -618,10 +623,10 @@ def _collect_path_syntax(nodes, parents, roots):
                 if not hits:
                     continue
                 sig = ".joinpath(" + ", ".join(
-                    repr(_sanitize(a.value, roots)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                    repr(sanitize(a.value)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     else "<expr>" for a in node.args) + ")"
                 joins.append({"line": line, "kind": "path_joinpath",
-                              "expr": _sanitize(ast.unparse(node), roots),
+                              "expr": sanitize(ast.unparse(node)),
                               "literals": hits, "signature": sig})
             elif fname == "join":
                 recv = ast.unparse(func.value) if isinstance(func, ast.Attribute) else ""
@@ -632,10 +637,10 @@ def _collect_path_syntax(nodes, parents, roots):
                 if not hits:
                     continue
                 sig = "os.path.join(" + ", ".join(
-                    repr(_sanitize(a.value, roots)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                    repr(sanitize(a.value)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     else "<expr>" for a in node.args) + ")"
                 joins.append({"line": line, "kind": "os.path.join",
-                              "expr": _sanitize(ast.unparse(node), roots),
+                              "expr": sanitize(ast.unparse(node)),
                               "literals": hits, "signature": sig})
         elif isinstance(node, ast.JoinedStr):
             strings = [n.value for n in ast.walk(node)
@@ -646,13 +651,13 @@ def _collect_path_syntax(nodes, parents, roots):
             sig_parts = []
             for val in node.values:
                 if isinstance(val, ast.Constant) and isinstance(val.value, str):
-                    sig_parts.append(_sanitize(val.value, roots))
+                    sig_parts.append(sanitize(val.value))
                 else:
                     sig_parts.append("{}")
             if not _fstring_path_like(sig_parts):
                 continue
             joins.append({"line": line, "kind": "path_join_fstring",
-                          "expr": _sanitize(ast.unparse(node), roots),
+                          "expr": sanitize(ast.unparse(node)),
                           "literals": hits, "signature": "".join(sig_parts)})
 
     literals.sort(key=lambda r: (r["line"], r["value"]))
@@ -696,6 +701,7 @@ def _family(rel: str) -> str:
 def build_map(here=HERE, roots=None) -> dict:
     root = Path(here).resolve()
     snap = _snapshot(root, roots)
+    sanitize = _make_sanitizer(snap)
     scripts = _iter_scripts(root)
     dotted, packages, stems = _build_index(scripts, root)
     modules = {}
@@ -717,7 +723,7 @@ def build_map(here=HERE, roots=None) -> dict:
         imports = _collect_imports(nodes, rel, dotted, packages, stems, mod_id)
         path_mods, path_apis = _collect_path_apis(nodes)
         env_vars = _collect_env_vars(nodes)
-        literals, joins = _collect_path_syntax(nodes, parents, snap)
+        literals, joins = _collect_path_syntax(nodes, parents, sanitize)
         root_derivations = _collect_manual_root_derivations(tree, nodes, parents, rel, src)
         modules[mod_id] = {
             "family": _family(rel),
