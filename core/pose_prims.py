@@ -26,22 +26,18 @@ from core import partclass as _pc    # 件角色分类唯一实现（core.partcl
 SKIN = _pc.SKIN
 HAIR = _pc.HAIR
 CONTROL = _pc.CONTROL
-_ROLE_CLASS = {}
+# 兼容引用：覆盖态唯一实现在 core.partclass，这里不再持有第二份字典。
+_ROLE_CLASS = _pc._ROLE_CLASS
 
 
 def klass(name):
-    """件 → 形变桶；几何 role 覆盖态与单独消费本模块的调用方共用同一份缓存。"""
-    if _ROLE_CLASS:
-        c = _ROLE_CLASS.get(name)
-        if c:
-            return c
-    return _pc.classify(name)
+    """件 → 形变桶；与 partclass / bind_audit 读同一份覆盖态。"""
+    return _pc.klass(name)
 
 
 def set_role_classes(cls):
-    """更新几何 role 覆盖表（由 pose_sweep.enable_role_classification 调用）。"""
-    _ROLE_CLASS.clear()
-    _ROLE_CLASS.update(cls or {})
+    """更新几何 role 覆盖表（转发到 core.partclass 唯一状态）。"""
+    _pc.set_role_classes(cls)
 
 def _co(ob):
     """世界坐标（惰性 import：顶层不拉 bpy，这个模块的纯函数要能在 CI 里跑）。"""

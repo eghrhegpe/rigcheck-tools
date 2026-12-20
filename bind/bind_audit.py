@@ -73,35 +73,21 @@ SKIN = _pc.SKIN           # 兼容旧引用；判据见 core/partclass.py
 HAIR = _pc.HAIR
 CONTROL = _pc.CONTROL
 
-# 几何 role 口径的形变桶（`--roles` 打开后填）：件名带资产前缀或改名过时，
-# 按名分类会落进 cloth 桶、阈值更宽；按 role 判才是该件的本来桶。
-# 默认空 = 仍按名分类，读数与历史可比。
-_ROLE_CLASS = {}
+# 几何 role 覆盖态唯一实现在 core.partclass（pose_sweep / bind_audit / pose_prims 共用）。
+# 这里保留旧名引用，避免外部读 _ROLE_CLASS 的代码拿到第二份字典。
+_ROLE_CLASS = _pc._ROLE_CLASS
 
 
 def _kind(name):
     """件 → 形变桶（按 role 口径已开时优先，否则按名）。"""
-    if _ROLE_CLASS:
-        c = _ROLE_CLASS.get(name)
-        if c:
-            return c
-    return _pc.classify(name)
+    return _pc.klass(name)
 
 
 def enable_role_classification(meshes, arm, *, tag="AUDIT"):
-    """按几何 role 重分类（开关 `--roles`），并打印与按名口径的差异清单。"""
+    """按几何 role 重分类（开关 `--roles`）：共享实现见 core.part_features。"""
     from core import part_features as pf
 
-    bones = [b.name for b in arm.data.bones if b.use_deform]
-    cls, diff, roles = pf.role_classes(meshes, bones)
-    _ROLE_CLASS.clear()
-    _ROLE_CLASS.update(cls)
-    print("%s ROLECLASS 按几何 role 分类 %d 件，差异 %d 件"
-          % (tag, len(cls), len(diff)))
-    for d in diff:
-        print("%s ROLECLASS %-24s role=%-14s conf=%-4s 按名=%-6s 按role=%s"
-              % (tag, d["name"], d["role"], d["conf"], d["by_name"], d["by_role"]))
-    return diff
+    return pf.enable_role_classification(meshes, arm, tag=tag)
 
 
 def _flush(n=3):

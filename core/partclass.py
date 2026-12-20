@@ -31,6 +31,25 @@ SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
 HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
 CONTROL = ("wgt", "control", "ctrl", "empty")
 
+# 几何 role 覆盖态（`--roles` 打开后由 core.part_features.enable_role_classification 写入）。
+# 唯一一份：pose_sweep / bind_audit / pose_prims 都读写这里，禁止各自缓存。
+_ROLE_CLASS = {}
+
+
+def set_role_classes(cls):
+    """更新几何 role 覆盖表（传空/None 清空）。"""
+    _ROLE_CLASS.clear()
+    _ROLE_CLASS.update(cls or {})
+
+
+def klass(name):
+    """有效形变桶：几何 role 覆盖优先，否则回落到 `classify(name)`。"""
+    if _ROLE_CLASS:
+        c = _ROLE_CLASS.get(name)
+        if c:
+            return c
+    return classify(name)
+
 
 def classify_role(role: str) -> str:
     """role → 形变桶（skin/hair/cloth/control）。未知 role 落 cloth（与旧名表同）。"""

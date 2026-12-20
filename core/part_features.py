@@ -92,6 +92,21 @@ def role_classes(meshes, bones):
     return cls, diff, roles
 
 
+def enable_role_classification(meshes, arm, *, tag="AUDIT"):
+    """按几何 role 重分类、写入 core.partclass 唯一覆盖态，并打印差异清单。"""
+    from core import partclass as pc
+
+    bones = [b.name for b in arm.data.bones if b.use_deform]
+    cls, diff, roles = role_classes(meshes, bones)
+    pc.set_role_classes(cls)
+    print("%s ROLECLASS 按几何 role 分类 %d 件，差异 %d 件"
+          % (tag, len(cls), len(diff)))
+    for d in diff:
+        print("%s ROLECLASS %-24s role=%-14s conf=%-4s 按名=%-6s 按role=%s"
+              % (tag, d["name"], d["role"], d["conf"], d["by_name"], d["by_role"]))
+    return diff
+
+
 def main(argv=None) -> int:
     """只在 `blender -b x.blend -P part_features.py -- --json out.json` 下跑。
 

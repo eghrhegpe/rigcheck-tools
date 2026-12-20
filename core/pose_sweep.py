@@ -27,10 +27,11 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 import riglib
 from core.pose_prims import (  # noqa: F401  re-export：姿态原语唯一实现在 core.pose_prims
     BASE, _co, _flush, _clear, _pose2, _pose2_xyz, _edges, tpose_base, set_tpose,
-    klass, set_role_classes as _set_role_classes,
+    klass,
 )
 from core import partclass as _pc, sweep as _cs, cli as _cli   # 分类/判词/区间（批23）
 from core import metrics as mm                                   # 边长/尖刺/p999 内核（批23 搬进 core.metrics）
+from core.part_features import enable_role_classification as _pf_enable_role_classification  # noqa: E402
 from core import pose as _cp                                    # 底姿铺开/叠角（批22）
 
 
@@ -75,18 +76,8 @@ def parse_range(s, default):
 
 
 def enable_role_classification(meshes, arm, *, tag="SWEEP"):
-    """按几何 role 重分类（开关 `--roles`），并打印与按名口径的差异清单。"""
-    from core import part_features as pf
-
-    bones = [b.name for b in arm.data.bones if b.use_deform]
-    cls, diff, roles = pf.role_classes(meshes, bones)
-    _set_role_classes(cls)
-    print("%s ROLECLASS 按几何 role 分类 %d 件，差异 %d 件"
-          % (tag, len(cls), len(diff)))
-    for d in diff:
-        print("%s ROLECLASS %-24s role=%-14s conf=%-4s 按名=%-6s 按role=%s"
-              % (tag, d["name"], d["role"], d["conf"], d["by_name"], d["by_role"]))
-    return diff
+    """按几何 role 重分类（开关 `--roles`）：共享实现见 core.part_features。"""
+    return _pf_enable_role_classification(meshes, arm, tag=tag)
 
 
 def worst_rows(rows, key="ratio", k=5, klass_filter=None):
