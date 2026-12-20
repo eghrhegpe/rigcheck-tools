@@ -8,6 +8,7 @@
 4. 行号不阻断：挪行只产生「漂移」提醒，不产生错误。
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -159,10 +160,12 @@ def test_site_only_check_does_not_render_docs():
 
 
 def test_cli_check_rc():
-    r = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
-                       cwd=HERE, capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "错误 0" in r.stdout
+    # 真树已由 _sites 和 CI g20 扫描；此处只验 CLI 的成功退出与摘要。
+    with tempfile.TemporaryDirectory() as td:
+        fixture = _mini_repo(Path(td))
+        r = _ufcheck(fixture, "--index")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "错误 0" in r.stdout
 
 
 def test_carrier_roundtrip():
@@ -432,15 +435,23 @@ def _mini_repo(tmp_path):
     (tmp_path / "topo_uf_sites.json").write_text(
         '{"schema": 1, "sites": [], "notes": {}}', encoding="utf-8")
     subprocess.run(["git", "init", "-q", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "topo_uf_sites.json"], cwd=tmp_path, check=True)
     return tmp_path
 
 
 def _ufcheck(root, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(PYTHONPATH=str(HERE), GATE_CACHE_DIR=str(root / ".gate_cache"), PYTHONIOENCODING="utf-8")
     return subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check", *args],
-                          cwd=str(root), capture_output=True, text=True)
+                          cwd=str(root), capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
 
 
-def test_index_scope_audits_staged_and_ignores_worktree(tmp_path):
+def test_index_scope_audits_staged_and_ignores_worktree():
+    with tempfile.TemporaryDirectory() as td:
+        _check_index_scope_audits_staged_and_ignores_worktree(Path(td))
+
+
+def _check_index_scope_audits_staged_and_ignores_worktree(tmp_path):
     d = _mini_repo(tmp_path)
     (d / "bad.py").write_text(_UF_SRC, encoding="utf-8")
 
@@ -456,12 +467,18 @@ def test_index_scope_audits_staged_and_ignores_worktree(tmp_path):
     assert r_idx2.returncode != 0 and "未登记" in r_idx2.stdout, r_idx2.stdout
 
 
-def test_index_scope_registration_closes_the_red(tmp_path):
+def test_index_scope_registration_closes_the_red():
+    with tempfile.TemporaryDirectory() as td:
+        _check_index_scope_registration_closes_the_red(Path(td))
+
+
+def _check_index_scope_registration_closes_the_red(tmp_path):
     """登记 notes 是唯一放行方式；写完 must 立刻回绿（否则闸门会逼人用 SKIP）。"""
     d = _mini_repo(tmp_path)
     (d / "bad.py").write_text(_UF_SRC, encoding="utf-8")
-    subprocess.run(["git", "add", "bad.py"], cwd=d, check=True)
-    assert _ufcheck(d, "--index").returncode != 0
+    subprocess.run(["git", "add", "bad.py", "topo_uf_sites.json"], cwd=d, check=True)
+    blocked = _ufcheck(d, "--index")
+    assert blocked.returncode == 1 and "bad.py::f.find" in blocked.stdout, blocked.stdout + blocked.stderr
 
     led = json.loads((d / "topo_uf_sites.json").read_text(encoding="utf-8"))
     led["notes"]["bad.py::f.find"] = {
@@ -470,8 +487,11 @@ def test_index_scope_registration_closes_the_red(tmp_path):
         "compatibility": "分组 only", "status": "pending",
     }
     (d / "topo_uf_sites.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
+    unstaged = _ufcheck(d, "--index")
+    assert unstaged.returncode == 1 and "bad.py::f.find" in unstaged.stdout
+    subprocess.run(["git", "add", "topo_uf_sites.json"], cwd=d, check=True)
     r = _ufcheck(d, "--index")
-    assert r.returncode == 0, r.stdout
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 # ---- 端到端：本地显式跳过 ≠ 远端放行 ----
@@ -528,7 +548,12 @@ def _tree_of_head(d, dest):
     return dest
 
 
-def test_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
+def test_local_skip_does_not_excuse_ci_tree_scan():
+    with tempfile.TemporaryDirectory() as td:
+        _check_local_skip_does_not_excuse_ci_tree_scan(Path(td))
+
+
+def _check_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
     import os
 
     d = _gate_repo(tmp_path)
@@ -544,8 +569,7 @@ def test_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
 
     # CI 等价：对提交树独立扫一遍 → 必须红
     tree = _tree_of_head(d, tmp_path / "ci_tree")
-    r = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
-                       cwd=str(tree), capture_output=True, text=True)
+    r = _ufcheck(tree)
     assert r.returncode != 0, r.stdout
     assert "bad2.py::g.find" in r.stdout, r.stdout
 
@@ -558,6 +582,5 @@ def test_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
     }
     led["notes"]["bad2.py::g.find"] = dict(led["notes"]["bad.py::f.find"])
     (tree / "topo_uf_sites.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
-    r2 = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
-                        cwd=str(tree), capture_output=True, text=True)
+    r2 = _ufcheck(tree)
     assert r2.returncode == 0, r2.stdout

@@ -535,7 +535,7 @@ def write_baseline(path: Path, aud: dict) -> dict:
         "layer_root_files": f.get("layer_root_files", []),
         "empty_declared_subdirs": f.get("empty_declared_subdirs", []),
     }
-    Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_json(path, data, indent=1, newline=True, allow_nan=True)
     return data
 
 

@@ -32,6 +32,7 @@ from pathlib import Path
 _IMPORT_ROOT = Path(__file__).resolve().parents[2]
 if str(_IMPORT_ROOT) not in sys.path:
     sys.path.insert(0, str(_IMPORT_ROOT))
+from proc_io import write_json  # noqa: E402
 from paths_hash import TOOL_REPO_ROOT, text_digest  # noqa: E402
 
 HERE = TOOL_REPO_ROOT
@@ -255,16 +256,12 @@ def main(argv=None):
             "baseline": {k: metrics.get(k, 0) for k in RATCHET_KEYS},
             "allowed_cycles": details["import_cycles"],
         }
-        baseline_path.parent.mkdir(parents=True, exist_ok=True)
-        baseline_path.write_text(json.dumps(baseline, ensure_ascii=False, indent=1) + "\n",
-                                 encoding="utf-8")
+        write_json(baseline_path, baseline, indent=1, newline=True, allow_nan=True)
         print("uv_arch_audit: 基线已写入 %s" % baseline_path)
 
     if args.json:
         out = Path(args.json)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"metrics": metrics, "details": details},
-                                  ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(out, {"metrics": metrics, "details": details}, indent=1, newline=True, allow_nan=True)
         print("uv_arch_audit: JSON=%s" % out)
 
     print("uv_arch_audit: files=%d lines=%d cli=%d funcs=%d edges=%d cycles=%d dup_groups=%d" % (

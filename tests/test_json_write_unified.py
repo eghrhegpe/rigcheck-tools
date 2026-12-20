@@ -108,9 +108,18 @@ ATOMIC_ALLOW = {
     "tools/glb/glb_to_obj.py",          # 外部导出器写 tmp，这里只做替换
     "mesh/mesh_hygiene.py",       # bpy save_as_mainfile 写 tmp，非 Python 写盘
     "hooks/bypass_log.py",        # mkstemp 占名额后 claim-rename，防并发抢名
-    "toollint.py",                # 文件搬迁（git mv / 移动），不是写盘
 }
 ATOMIC_EXCLUDE_FILES = {"tools/gate/gate_mutation_probe.py"}
+
+
+def _report_moves(rel, tree):
+    # 只认分诊时移动已存在的原报告，不把整文件的临时件替换放行。
+    if rel != "infrastructure/lint/baseline_prune.py":
+        return set()
+    return {call for fn in tree.body
+            if isinstance(fn, ast.FunctionDef) and fn.name == "triage_reports_root"
+            for call in ast.walk(fn) if isinstance(call, ast.Call)
+            and ast.unparse(call) == "_os.replace(src, tgt)"}
 
 
 def scan_atomic_replace():
@@ -129,8 +138,9 @@ def scan_atomic_replace():
             tree = ast.parse(src)
         except SyntaxError:
             continue
+        report_moves = _report_moves(rel, tree)
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            if node in report_moves or not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
                 continue
             fn = node.func
             recv = fn.value
@@ -176,6 +186,16 @@ def scan_json_dump_calls():
                     and node.func.value.id in aliases):
                 bad.append(f"{rel}:{node.lineno} json.dump(...) 直写盘（用 proc_io.write_json）")
     return bad
+
+
+# 负控：搬迁豁免不随函数、临时文件形状或旧路径泛化。
+_fixture = ast.parse("def triage_reports_root():\n"
+                     "    _os.replace(src, tgt)\n"
+                     "    _os.replace(tmp, tgt)\n"
+                     "def unrelated():\n"
+                     "    _os.replace(src, tgt)\n")
+assert {n.lineno for n in _report_moves("infrastructure/lint/baseline_prune.py", _fixture)} == {2}
+assert not _report_moves("toollint.py", _fixture)
 
 
 bad = scan()
