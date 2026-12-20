@@ -1432,10 +1432,10 @@ def check_family_health(here: Path):
         except OSError:
             continue
         key = str(p.resolve())
-        abs_to_rel[key] = rel
         sig = (st.st_mtime_ns, st.st_size)
-        got = _facts_get("family_health_v2", key, sig, st.st_mtime_ns, gate_cache)
+        got = _facts_get("family_health_v3", key, sig, st.st_mtime_ns, gate_cache)
         if got is None:
+            abs_to_rel[key] = rel
             pending.append((p, rel, st, key, sig))
             continue
         if got.get("dup"):
@@ -1492,20 +1492,32 @@ def check_family_health(here: Path):
             res["skipped"] = f"flake8 返回 {cp.returncode}：判据跳过"
             return res
         by_rel = {}
+        incomplete = False
         for ln in (cp.stdout or "").splitlines():
-            if "F821" not in ln:
-                continue
             line = ln.strip()
-            path_part = line.split(":", 1)[0]
+            if not line:
+                continue
+            match = _F821_RE.fullmatch(line)
             try:
-                rel = abs_to_rel.get(str(Path(path_part).resolve()), path_part)
+                rel = abs_to_rel.get(str(Path(match.group(1)).resolve())) if match else None
             except OSError:
-                rel = path_part
-            by_rel.setdefault(rel, []).append(line)
+                rel = None
+            if rel is None:
+                incomplete = True
+            else:
+                by_rel.setdefault(rel, []).append(line)
+        # rc=1 also covers launcher errors (e.g. no flake8 module). Likewise,
+        # unattributable output does not prove that the other files are clean.
+        if incomplete or (cp.returncode == 1 and not by_rel):
+            for lines in by_rel.values():
+                res["f821"].extend(lines)
+            res["f821"].sort()
+            res["skipped"] = f"flake8 返回 {cp.returncode}，F821 结果不完整：判据跳过"
+            return res
         for p, rel, st, key, sig, rec in metas:
             rec["f821"] = by_rel.get(rel, [])
             res["f821"].extend(rec["f821"])
-            _facts_put("family_health_v2", key, sig, st.st_mtime_ns, rec, gate_cache)
+            _facts_put("family_health_v3", key, sig, st.st_mtime_ns, rec, gate_cache)
         gate_cache.facts_flush()
     res["f821"] = sorted(res["f821"])
     return res
@@ -3089,9 +3101,10 @@ def run(root: Path, here: Path) -> int:
             print(f"× 族目录件未定义名 {len(fh['f821'])} 处（F821：迁移吃掉 import 的典型长相）：")
             for ln in fh["f821"][:10]:
                 print("   - " + ln)
-        if not (fh["dup_boot"] or fh["boot_before_doc"] or fh["f821"]):
-            note = f"，F821 判据跳过（{fh['skipped']}）" if fh["skipped"] else ""
-            print(f"toollint/family-health：{fh['checked']} 件引导唯一、位置正确、无未定义名{note}")
+        if fh["skipped"]:
+            print(f"toollint/family-health：部分检查跳过（{fh['skipped']}）")
+        elif not (fh["dup_boot"] or fh["boot_before_doc"] or fh["f821"]):
+            print(f"toollint/family-health：{fh['checked']} 件引导唯一、位置正确、无未定义名")
 
     # ── 规则 36：隐式公共层（硬）──
     pl = check_public_layer(here)
@@ -3745,15 +3758,15 @@ def run_tree(path: Path) -> int:
 # 同时 _TIER_TAG / _TIER_FIX 保留为派生只读视图，兼容既有测试与报告。
 
 def _verdict_family_health(res):
-    if res.get("skipped"):
-        return 0, f"跳过（{res['skipped']}）"
     if res.get("error"):
         return 2, "判不了：" + res["error"]
+    skipped = res.get("skipped")
+    note = f"；另有检查跳过（{skipped}）" if skipped else ""
     stray = res.get("stray") or []
     if stray:
         return 1, (f"族目录混入不合前缀件 {len(stray)}：{'、'.join(stray)}"
                    "（会让该族掉出判定，其余件检查静默消失）"
-                   " → 修：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用")
+                   " → 修：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用" + note)
     bad = len(res["dup_boot"]) + len(res["boot_before_doc"]) + len(res["f821"])
     if bad:
         detail = []
@@ -3763,7 +3776,9 @@ def _verdict_family_health(res):
             detail.append("引导块在 docstring 之前：" + "、".join(res["boot_before_doc"]))
         if res["f821"]:
             detail.append("F821 未定义名 " + str(len(res["f821"])) + " 处（首条：" + res["f821"][0][:120] + "）")
-        return 1, f"卫生问题 {bad} 处：" + "；".join(detail)
+        return 1, f"卫生问题 {bad} 处：" + "；".join(detail) + note
+    if skipped:
+        return 0, f"跳过（{skipped}）"
     return 0, f"{res['checked']} 件引导唯一/位置正确/无未定义名"
 
 

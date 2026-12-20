@@ -8,11 +8,13 @@
 为什么值得单测：这条规则此前在 `rulebench` 里**没有负控**——判据写错、永远不命中，
 读数也照绿。造一棵 tmp 树是唯一能证伪它的方式。
 """
-import os
+import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
@@ -32,36 +34,40 @@ def _family(root: Path, name: str, files: dict) -> Path:
 
 
 class FamilyHealthTest(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
-
-    def tearDown(self):
-        self._tmp.cleanup()
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        _family(root, "fam", {
+            "dup.py": f'"""x"""\n{BOOT}\n{BOOT}\n',
+            "early.py": f'{BOOT}\n"""首句在这里。"""\n',
+            "ok.py": f'"""先说用途，再引导。"""\n{BOOT}\nimport sys\n',
+            "inner.py": ('"""先说用途。"""\n' + BOOT + "\n\n\n"
+                         "def main():\n    import os as _os, sys as _sys\n    return 0\n"),
+            "unknown.py": '"""未定义名负控。"""\nprint(family_health_missing_symbol)\n',
+        })
+        cls.result = toollint.check_family_health(root)
 
     def test_dup_boot_is_flagged(self):
-        _family(self.root, "fam", {"dup.py": f'"""x"""\n{BOOT}\n{BOOT}\n'})
-        res = toollint.check_family_health(self.root)
-        self.assertEqual(res["dup_boot"], ["fam/fam_dup.py"], res)
+        self.assertEqual([Path(p).as_posix() for p in self.result["dup_boot"]],
+                         ["fam/fam_dup.py"], self.result)
 
     def test_boot_before_docstring_is_flagged(self):
-        _family(self.root, "fam", {"early.py": f'{BOOT}\n"""首句在这里。"""\n'})
-        res = toollint.check_family_health(self.root)
-        self.assertEqual(res["boot_before_doc"], ["fam/fam_early.py"], res)
+        self.assertEqual([Path(p).as_posix() for p in self.result["boot_before_doc"]],
+                         ["fam/fam_early.py"], self.result)
 
-    def test_clean_family_has_no_findings(self):
-        _family(self.root, "fam", {"ok.py": '"""先说用途，再引导。"""\n' + BOOT + "\nimport sys\n"})
-        res = toollint.check_family_health(self.root)
-        self.assertEqual((res["dup_boot"], res["boot_before_doc"]), ([], []), res)
-        self.assertGreaterEqual(res["checked"], 1, res)
+    def test_all_fixture_files_are_checked(self):
+        self.assertEqual(self.result["checked"], 5, self.result)
 
-    def test_indented_boot_is_not_dup(self):
-        """函数内的自包含引导（4 空格缩进）不算重复——2026-12-12 实测 4 件都是合法写法。"""
-        body = ('"""先说用途。"""\n' + BOOT + "\n\n\n"
-                "def main():\n    import os as _os, sys as _sys\n    return 0\n")
-        _family(self.root, "fam", {"inner.py": body})
-        res = toollint.check_family_health(self.root)
-        self.assertEqual(res["dup_boot"], [], res)
+    def test_actual_flake8_reports_undefined_name(self):
+        if find_spec("flake8") is None:
+            self.skipTest("flake8 未安装；CI 依赖必须实跑")
+        self.assertFalse(self.result["skipped"], self.result)
+        lines = self.result["f821"]
+        self.assertEqual(len(lines), 1, self.result)
+        self.assertIn("fam_unknown.py:2:", lines[0])
+        self.assertIn("F821 undefined name 'family_health_missing_symbol'", lines[0])
 
     def test_live_tree_has_no_docstring_degradation(self):
         """真树守卫：本仓族目录里不许再出现「引导块顶掉 docstring」。
@@ -73,6 +79,57 @@ class FamilyHealthTest(unittest.TestCase):
         res = toollint.check_family_health(HERE)
         self.assertEqual(res["boot_before_doc"], [], res)
         self.assertEqual(res["dup_boot"], [], res)
+
+
+class FamilyHealthIncompleteF821Test(unittest.TestCase):
+    def test_tool_failure_is_not_a_clean_fact(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _family(root, "fam", {"dup.py": f'"""x"""\n{BOOT}\n{BOOT}\n'})
+            for stdout, stderr in (("", "python: No module named flake8"),
+                                   ("unreadable wrapper output\n", "")):
+                with self.subTest(stdout=stdout, stderr=stderr):
+                    cp = subprocess.CompletedProcess([], 1, stdout, stderr)
+                    with mock.patch.object(toollint, "run_capture", return_value=cp), \
+                            mock.patch.object(toollint, "_facts_get", return_value=None), \
+                            mock.patch.object(toollint, "_facts_put") as put:
+                        res = toollint.check_family_health(root)
+                    self.assertTrue(res["skipped"], res)
+                    self.assertEqual([Path(p).as_posix() for p in res["dup_boot"]],
+                                     ["fam/fam_dup.py"], res)
+                    put.assert_not_called()
+                    rc, msg = toollint._tier_verdict("check_family_health", res)
+                    self.assertEqual(rc, 1, msg)
+                    self.assertIn("跳过", msg)
+
+    def test_partial_output_keeps_attributed_findings_without_caching(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            fam = _family(root, "fam", {"bad.py": "print(missing_name)\n"})
+            found = f"{(fam / 'fam_bad.py').resolve()}:1:7: F821 undefined name 'missing_name'"
+            unrelated = r"C:\another_tree\bad.py:1:7: F821 undefined name 'other'"
+            self.assertEqual(toollint._F821_RE.fullmatch(unrelated).group(1),
+                             r"C:\another_tree\bad.py")
+            cp = subprocess.CompletedProcess([], 1, found + "\n" + unrelated + "\n", "")
+            with mock.patch.object(toollint, "run_capture", return_value=cp), \
+                    mock.patch.object(toollint, "_facts_get", return_value=None), \
+                    mock.patch.object(toollint, "_facts_put") as put:
+                res = toollint.check_family_health(root)
+            self.assertEqual(res["f821"], [found], res)
+            self.assertTrue(res["skipped"], res)
+            self.assertEqual(toollint._tier_verdict("check_family_health", res)[0], 1)
+            put.assert_not_called()
+
+    def test_skip_does_not_override_other_confirmed_results(self):
+        defaults = {"skipped": "flake8 unavailable", "error": "", "stray": [],
+                    "dup_boot": [], "boot_before_doc": [], "f821": [], "checked": 1}
+        self.assertEqual(toollint._tier_verdict("check_family_health", defaults)[0], 0)
+        for field in ("stray", "boot_before_doc", "f821"):
+            with self.subTest(field=field):
+                self.assertEqual(toollint._tier_verdict(
+                    "check_family_health", dict(defaults, **{field: ["fam/example.py"]}))[0], 1)
+        self.assertEqual(toollint._tier_verdict(
+            "check_family_health", dict(defaults, error="registry unreadable"))[0], 2)
 
 
 if __name__ == "__main__":

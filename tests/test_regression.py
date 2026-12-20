@@ -6607,9 +6607,13 @@ class TestFamilyHealthGate(unittest.TestCase):
     bpy 直跑件，破坏只在 Blender 里以 NameError 显形。这条测试钉的就是「别再静默发生」。
     """
 
-    def test_families_boot_unique_and_no_undefined_names(self):
+    @classmethod
+    def setUpClass(cls):
         import toollint
-        res = toollint.check_family_health(HERE)
+        cls.result = toollint.check_family_health(HERE)
+
+    def test_families_boot_unique_and_no_undefined_names(self):
+        res = self.result
         self.assertFalse(res["error"], res["error"])
         self.assertEqual([], res["dup_boot"], "族目录件出现重复引导块")
         self.assertEqual([], res["boot_before_doc"], "引导块插在 module docstring 之前")
@@ -6618,9 +6622,7 @@ class TestFamilyHealthGate(unittest.TestCase):
 
     def test_gate_available(self):
         """判据本身要能跑出数——`skipped` 不算通过（那等于「没判」）。"""
-        import toollint
-        res = toollint.check_family_health(HERE)
-        self.assertFalse(res.get("skipped"), res.get("skipped"))
+        self.assertFalse(self.result.get("skipped"), self.result.get("skipped"))
 
 
 class TestPublicLayerGate(unittest.TestCase):
