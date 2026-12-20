@@ -209,11 +209,8 @@ jobs:
         # 所以改用 --since（与 pre-commit 的 --staged 同一套判据、同一份 TOOLS 台账）。
         run: |
           cd main/_rigcheck
-          BASE=origin/master
-          git fetch --no-tags -q origin master || true
-          if ! git rev-parse -q --verify "$BASE" >/dev/null; then BASE=HEAD~1; fi
-          if [ "$(git rev-parse "$BASE")" = "$(git rev-parse HEAD)" ]; then BASE=HEAD~1; fi
-          echo "增量基线：$BASE（$(git rev-parse --short "$BASE")）"
+          BASE=$(python3 core/ci_checkout_refs.py lint-base) || exit $?
+          echo "增量基线（${GITHUB_EVENT_NAME}）：${BASE} → ${GITHUB_SHA}"
           set +e
           python toollint.py --since "$BASE" 2>&1 | tee /tmp/toollint.log
           rc=${PIPESTATUS[0]}

@@ -82,7 +82,7 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture, git_argv, git_run, py_argv  # noqa: E402
+from proc_io import exit_cli, read_json, run_capture, git_argv, git_run, py_argv  # noqa: E402
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
 import ast
@@ -3446,8 +3446,6 @@ def _diff_py(here: Path, since: str = "", *, include_init: bool = False):
     `git mv old.py new.py && 改内容` 的提交在 pre-commit 整件跳过；现按 `--name-status -z -M`
     解析 R/C 的目标路径，并用旧+新两路径做行级 diff，避免把重命名误判成「整份新文件」。
     """
-    import subprocess
-
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
 
     def _keep(p: str) -> bool:
@@ -3457,7 +3455,7 @@ def _diff_py(here: Path, since: str = "", *, include_init: bool = False):
                 and (here / p).is_file())
 
     r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-z", "--name-status",
-                             "--diff-filter=AMCRT"))
+                             "--diff-filter=AMCRT"), check=True)
     toks = [t for t in (r.stdout or "").split("\0") if t != ""]
     files, newf, olds = [], set(), {}
     i = 0
@@ -3486,7 +3484,7 @@ def _diff_py(here: Path, since: str = "", *, include_init: bool = False):
     for rel in files:
         paths = [rel] + ([olds[rel]] if rel in olds else [])
         r = run_capture(git_argv(str(here), "diff", *rng, "-M", "-U0", "--no-color",
-                                 "--", *paths))
+                                 "--", *paths), check=True)
         added[rel] = added_line_numbers(r.stdout)
     return files, newf, added
 
@@ -3495,7 +3493,7 @@ def _new_py_all(here: Path, since: str = ""):
     """本次新增（A）的全部 `.py` 相对路径（任意层级）；给 stdio-guard 等新件级规则用。"""
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
     r = run_capture(git_argv(str(here), "diff", *rng,
-                             "--name-only", "-z", "--diff-filter=A"))
+                             "--name-only", "-z", "--diff-filter=A"), check=True)
     return sorted(p for p in (r.stdout or "").split("\0")
                   if p.endswith(".py") and (here / p).is_file())
 
@@ -4184,7 +4182,7 @@ if __name__ == "__main__":
     if "--prune" in _sys.argv:
         sys.exit(prune_baselines(_here, write="--write" in _sys.argv))
     if "--fast" in _sys.argv:
-        sys.exit(run_fast(_root, _tool))
+        sys.exit(exit_cli(run_fast, _root, _tool))
     if "--tier" in _sys.argv:
         i = _sys.argv.index("--tier")
         tier = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
@@ -4196,5 +4194,5 @@ if __name__ == "__main__":
         rev = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
         if not rev:
             sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
-        sys.exit(run_fast(_root, _tool, since=rev))
+        sys.exit(exit_cli(run_fast, _root, _tool, since=rev))
     sys.exit(main_rc(_root, _tool))

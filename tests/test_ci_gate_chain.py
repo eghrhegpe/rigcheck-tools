@@ -87,6 +87,12 @@ def main():
     if not (HERE / "core" / "ci_checkout_refs.py").is_file():
         fails.append("版本取证命令指向不存在的脚本")
     jobs = wf["jobs"]
+    g04 = next((step.get("run", "") for step in jobs["gate-checks"]["steps"]
+                if step.get("id") == "g04"), "")
+    if ('BASE=$(python3 core/ci_checkout_refs.py lint-base) || exit $?' not in g04
+            or 'toollint.py --since "$BASE"' not in g04
+            or "origin/master" in g04):
+        fails.append("g04 须先确认事件基线、拒绝后停止，再检查该区间")
     shard = jobs["regression"]
     strategy = shard["strategy"]
     if strategy.get("fail-fast") is not False or strategy["matrix"].get("shard") != [1, 2, 3]:

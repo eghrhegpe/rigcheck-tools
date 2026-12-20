@@ -5,10 +5,9 @@ from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
-from proc_io import run_capture, write_json, git_argv  # noqa: E402
+from proc_io import exit_cli, git_argv, read_json, run_capture, write_json  # noqa: E402
 
 import argparse
-import json
 import os
 from pathlib import Path
 import re
@@ -56,6 +55,37 @@ def plan(manual, tools):
     return checked
 
 
+def lint_base(event, expected_head, payload):
+    """Choose the ancestor for the actual checkout, never a live remote branch."""
+    head = sha(expected_head, "GITHUB_SHA")
+    if git("rev-parse", "--verify", "HEAD") != head:
+        raise ValueError("lint baseline: checkout does not match GITHUB_SHA")
+    if event == "push":
+        base = sha(payload.get("before", ""), "push.before")
+        if base == "0" * 40:
+            raise ValueError("lint baseline: branch creation has no push.before commit")
+        if sha(payload.get("after", ""), "push.after") != head or base == head:
+            raise ValueError("lint baseline: push does not describe a change to the checked-out commit")
+        git("merge-base", "--is-ancestor", base, head)
+        return base
+    if event == "pull_request":
+        base = sha(payload["pull_request"]["base"]["sha"], "pull_request.base.sha")
+        git("rev-parse", "--verify", "HEAD^2")
+        if git("rev-parse", "--verify", "HEAD^1") != base:
+            raise ValueError("lint baseline: PR merge checkout does not start from the event base")
+        return base
+    if event in ("schedule", "workflow_dispatch"):
+        # No push range on these events: replay the checkout's latest integration.
+        return git("rev-parse", "--verify", "HEAD^1")
+    raise ValueError(f"lint baseline: unsupported event {event!r}")
+
+
+def _print_lint_base():
+    event = os.environ["GITHUB_EVENT_NAME"]
+    payload = read_json(os.environ["GITHUB_EVENT_PATH"]) if event in ("push", "pull_request") else {}
+    print(lint_base(event, os.environ["GITHUB_SHA"], payload))
+
+
 def attest(root, expected):
     """Nested paths cannot silently resolve to their enclosing Git checkout."""
     found = {}
@@ -76,6 +106,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("plan")
+    sub.add_parser("lint-base")
     record = sub.add_parser("record")
     record.add_argument("--scope", choices=["gate", "binding"], required=True)
     record.add_argument("--root", type=Path, default=Path.cwd())
@@ -86,6 +117,8 @@ def main():
                     os.environ["GITHUB_SHA"])
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
             fp.writelines(f"{k}={v}\n" for k, v in refs.items())
+    elif a.mode == "lint-base":
+        return exit_cli(_print_lint_base)
     else:
         roles = REPOSITORIES if a.scope == "gate" else ("docs", "tools")
         payload = attest(a.root, {r: os.environ[f"PIN_{r.upper()}"] for r in roles})
