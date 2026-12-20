@@ -12,6 +12,7 @@
     否则亚像素岛在 3D 视图和 UV 图里都看不见。本工具仅出统计与汇总图，不绑具体渲染机位。
 """
 import argparse
+import collections
 import json
 import math
 import os
@@ -68,6 +69,70 @@ def _poly_area_centroid(verts, face_vi):
     return area, [cx / area, cy / area, cz / area]
 
 
+_IslandContext = collections.namedtuple(
+    '_IslandContext',
+    'faces_v faces_vt verts vts areas3 centroids3 total_area face_bucket_out face_island_out')
+
+
+def _island_record(ctx, iid, r, groups):
+    """单个岛的分桶、面积/质心、UV 中心与 3D 包围盒，并回填逐面桶/岛编号。"""
+    verts, vts = ctx.verts, ctx.vts
+    faces_v, faces_vt = ctx.faces_v, ctx.faces_vt
+    areas3, centroids3 = ctx.areas3, ctx.centroids3
+    g = groups[r]
+    fc = len(g)
+    b = face_bucket(fc)
+    a3 = sum(areas3[f] for f in g)
+    cx = cy = cz = 0.0
+    us, vs = [], []
+    bmin = [float("inf")] * 3
+    bmax = [float("-inf")] * 3
+    for f in g:
+        w = areas3[f]
+        cx += centroids3[f][0] * w
+        cy += centroids3[f][1] * w
+        cz += centroids3[f][2] * w
+        for v in faces_v[f]:
+            p = verts[v - 1]
+            for k in range(3):
+                if p[k] < bmin[k]: bmin[k] = p[k]
+                if p[k] > bmax[k]: bmax[k] = p[k]
+        for t in faces_vt[f]:
+            if t is not None and 1 <= t <= len(vts):
+                u, vv = vts[t - 1]
+                us.append(u); vs.append(vv)
+        ctx.face_bucket_out[f] = b
+        ctx.face_island_out[f] = iid
+    c3 = [cx / a3, cy / a3, cz / a3] if a3 > 1e-18 else [
+        sum(verts[v - 1][k] for f in g for v in faces_v[f]) /
+        max(1, sum(len(faces_v[f]) for f in g)) for k in range(3)]
+    return {
+        "id": iid,
+        "root": int(r) if isinstance(r, (int, np.integer)) else r,
+        "faces": fc,
+        "bucket": b,
+        "area3": round(a3, 6),
+        "area3_frac": round(a3 / ctx.total_area, 6) if ctx.total_area > 0 else 0.0,
+        "centroid3": [round(x, 5) for x in c3],
+        "centroid_uv": [round(sum(us) / len(us), 5), round(sum(vs) / len(vs), 5)] if us else [0.0, 0.0],
+        "bbox3": [[round(bmin[k], 4), round(bmax[k], 4)] for k in range(3)],
+    }
+
+
+def _build_summary(islands):
+    summary = {}
+    for b in range(5):
+        sel = [x for x in islands if x["bucket"] == b]
+        summary[b] = {
+            "name": BUCKET_NAMES[b],
+            "islands": len(sel),
+            "islands_frac": round(len(sel) / max(1, len(islands)), 4),
+            "faces": sum(x["faces"] for x in sel),
+            "area3_frac": round(sum(x["area3_frac"] for x in sel), 4),
+        }
+    return summary
+
+
 def compute(obj_path: str):
     verts, vts, faces = load_obj_vt(obj_path)
     _nv, _coords, _raw_faces, remap, _weld_nv = load_obj_faces(obj_path)
@@ -94,59 +159,13 @@ def compute(obj_path: str):
             groups.setdefault(r, []).append(fi)
     roots_sorted = sorted(groups, key=lambda r: (-len(groups[r]), r))
 
-    islands = []
     face_bucket_out = [0] * n_faces
     face_island_out = [0] * n_faces
-    for iid, r in enumerate(roots_sorted):
-        g = groups[r]
-        fc = len(g)
-        b = face_bucket(fc)
-        a3 = sum(areas3[f] for f in g)
-        cx = cy = cz = 0.0
-        us, vs = [], []
-        bmin = [float("inf")] * 3
-        bmax = [float("-inf")] * 3
-        for f in g:
-            w = areas3[f]
-            cx += centroids3[f][0] * w
-            cy += centroids3[f][1] * w
-            cz += centroids3[f][2] * w
-            for v in faces_v[f]:
-                p = verts[v - 1]
-                for k in range(3):
-                    if p[k] < bmin[k]: bmin[k] = p[k]
-                    if p[k] > bmax[k]: bmax[k] = p[k]
-            for t in faces_vt[f]:
-                if t is not None and 1 <= t <= len(vts):
-                    u, vv = vts[t - 1]
-                    us.append(u); vs.append(vv)
-            face_bucket_out[f] = b
-            face_island_out[f] = iid
-        c3 = [cx / a3, cy / a3, cz / a3] if a3 > 1e-18 else [
-            sum(verts[v - 1][k] for f in g for v in faces_v[f]) /
-            max(1, sum(len(faces_v[f]) for f in g)) for k in range(3)]
-        islands.append({
-            "id": iid,
-            "root": int(r) if isinstance(r, (int, np.integer)) else r,
-            "faces": fc,
-            "bucket": b,
-            "area3": round(a3, 6),
-            "area3_frac": round(a3 / total_area, 6) if total_area > 0 else 0.0,
-            "centroid3": [round(x, 5) for x in c3],
-            "centroid_uv": [round(sum(us) / len(us), 5), round(sum(vs) / len(vs), 5)] if us else [0.0, 0.0],
-            "bbox3": [[round(bmin[k], 4), round(bmax[k], 4)] for k in range(3)],
-        })
+    ctx = _IslandContext(faces_v, faces_vt, verts, vts, areas3, centroids3,
+                         total_area, face_bucket_out, face_island_out)
+    islands = [_island_record(ctx, iid, r, groups) for iid, r in enumerate(roots_sorted)]
 
-    summary = {}
-    for b in range(5):
-        sel = [x for x in islands if x["bucket"] == b]
-        summary[b] = {
-            "name": BUCKET_NAMES[b],
-            "islands": len(sel),
-            "islands_frac": round(len(sel) / max(1, len(islands)), 4),
-            "faces": sum(x["faces"] for x in sel),
-            "area3_frac": round(sum(x["area3_frac"] for x in sel), 4),
-        }
+    summary = _build_summary(islands)
     n_small = sum(1 for x in islands if x["faces"] < 101)
     return {
         "obj": os.path.abspath(obj_path),

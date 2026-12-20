@@ -41,11 +41,17 @@ def t_two_islands_buckets_and_area():
     finally:
         os.unlink(path)
 
+def t_degenerate_polygon_centroid_falls_back_to_vertex_average():
+    verts = [(0, 0, 0), (1, 0, 0), (2, 0, 0)]
+    area, centroid = s._poly_area_centroid(verts, [1, 2, 3])
+    assert area == 0.0 and centroid == [1.0, 0.0, 0.0], (area, centroid)
+
 def main():
-    for fn in (t_bucket_boundaries, t_two_islands_buckets_and_area):
+    for fn in (t_bucket_boundaries, t_two_islands_buckets_and_area,
+               t_degenerate_polygon_centroid_falls_back_to_vertex_average):
         fn()
         print("PASS %s" % fn.__name__)
-    print("2/2 PASS")
+    print("3/3 PASS")
 
 
 if __name__ == "__main__":
