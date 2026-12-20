@@ -14,6 +14,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）
+from core.topo import face_islands  # noqa: E402  （面连通岛共享实现：core/topo.py）
 import parts
 from parts.reframe import fit
 from parts.base import Part
@@ -52,18 +53,13 @@ co = [MW @ v.co for v in me.vertices]; n = len(co)
 cx = sum(c.x for c in co)/n; cy = sum(c.y for c in co)/n
 H = max(c.z for c in co) - min(c.z for c in co)
 
-bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
-seen = set(); isl = []
-for f in bm.faces:
-    if f.index in seen: continue
-    st = [f]; seen.add(f.index); vs = set()
-    while st:
-        c = st.pop()
-        for v in c.verts: vs.add(v.index)
-        for e in c.edges:
-            for nf in e.link_faces:
-                if nf.index not in seen: seen.add(nf.index); st.append(nf)
-    isl.append(sorted(vs))
+bm = bmesh.new(); bm.from_mesh(me)
+bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+isl = face_islands(
+    len(bm.faces),
+    [[f.index for f in e.link_faces] for e in bm.edges],
+    [[v.index for v in f.verts] for f in bm.faces],
+)
 bm.free()
 INFO = []
 for vs in isl:

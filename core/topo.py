@@ -80,6 +80,38 @@ def face_components(nf, face_pairs):
     return components(nf, face_pairs)
 
 
+def face_islands(nf, edge_faces, face_verts):
+    """按共享边求面连通岛，返回按首面下标升序的顶点集合列表（组内升序）。
+
+    这是 `rig_parts2` 旧内联面 BFS 的共享替代入口：语义是「凡共享一条边（含非流形
+    边上的多面）的面属同一岛；只共顶点不共享边不算相邻」。`edge_faces` 是每条边挂的
+    面下标列表，`face_verts` 是每个面的顶点下标列表（都按面下标 0..nf-1 排列）。
+    排序与旧 BFS 一致（按首次遇到的面下标升序），因此 `ctx["isl"]` 的编号与消费方
+    看到的顺序不变；连通划分本身由 `face_components` 的并查集给出。
+    """
+    nf = int(nf)
+    if nf <= 0:
+        return []
+    pairs = []
+    for fs in edge_faces:
+        fs = [int(f) for f in fs]
+        if len(fs) >= 2:
+            f0 = fs[0]
+            for f in fs[1:]:
+                if f != f0:
+                    pairs.append((f0, f))
+    labels, _sizes = face_components(nf, pairs)
+    groups = {}
+    first = {}
+    for fi in range(nf):
+        lab = int(labels[fi])
+        if lab not in groups:
+            groups[lab] = set()
+            first[lab] = fi
+        groups[lab].update(int(v) for v in face_verts[fi])
+    return [sorted(groups[lab]) for lab in sorted(groups, key=first.__getitem__)]
+
+
 def face_edge_counts(faces):
     """每条边被几个面共用。返回 (edges_unique[N,2] 升序, counts[N])。"""
     # 面可能是 (N,k) 定长数组，也可能是 ragged（同一网格混三角/四边），一律逐面迭代
