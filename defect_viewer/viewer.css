@@ -1255,3 +1255,15 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
 @keyframes hudIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 tr.hl-row { cursor: pointer; }
 tr.hl-row:hover td, tr.hl-row:focus td { background: rgba(89,195,255,.10); }
+
+#v3dG1Card { flex:none; margin:0 0 10px; }
+#v3dG1TraceHost .hl-trace-docked {
+  position:static; width:100%; margin-bottom:8px; background:var(--panel);
+  box-shadow:none; backdrop-filter:none; animation:none;
+}
+.hl-trace-docked .hud-kpi-row { flex-wrap:wrap; }
+.hl-trace-docked .hud-gate-pill[data-gate="safe"] { color:var(--accent); background:var(--panel-2); }
+.hl-trace-docked .hud-technical { padding:0 10px 8px; }
+.hl-trace-docked .hud-technical summary { cursor:pointer; color:var(--accent); }
+.hl-trace-docked .hud-meta-grid dd { white-space:normal; overflow-wrap:anywhere; }
+.hl-trace-docked > button { margin:0 10px 8px; }

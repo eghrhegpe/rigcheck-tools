@@ -1,5 +1,5 @@
 /* 控制台前端：把 /api 读数铺成阶段轴与各页视图，维护 3D 视口。 */
-import {finding as g1Label, result as g1Result, readViewerRef} from "./js/evidence_semantics.mjs";
+import {finding as g1Label, result as g1Result, readViewerRef, evidenceCardModel, renderEvidenceCard} from "./js/evidence_semantics.mjs";
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
@@ -146,6 +146,8 @@ function cancelStrictStageLoad() {
   if (!_strictG1) return;
   ++_previewSeq;
   ++_switchSeq;
+  const card = $('v3dG1Card');
+  if (card) { card.hidden = true; card.replaceChildren(); }
   _dataCtrl?.abort();
   delete D.g1_finding;
   delete D.g1_evidence;
@@ -377,6 +379,25 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) 
     const first = ev[0] || {};
     const depth = Number.isFinite(first.pen_mm) ? first.pen_mm
       : (Number.isFinite(first.depth_mm) ? first.depth_mm : null);
+    if (verified) {
+      const card = $('v3dG1Card');
+      const ui = evidenceCardModel({asset:stemOf(obj),code:"SELF_INTERSECT",level:r.level,
+        exec:"OK",location:"verified"});
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.dataset.testid = 'vw-g1-evidence';
+      action.textContent = ui.action + ' ' + g.finding.where.faces.length + ' 个涉及面';
+      action.setAttribute('aria-pressed', 'false');
+      action.onclick = () => {
+        if (currentStage() && D.g1_finding === g.finding) {
+          toggleFindingHighlight(g.finding);
+          action.setAttribute('aria-pressed', String(!!hlKey));
+        }
+      };
+      renderEvidenceCard(card,ui,action,
+        '保留证据 ' + ev.length + ' 条' + (depth == null ? '' : ' · 样本最深 ' + depth + ' mm'));
+      return;
+    }
     slot.hidden = false;
     slot.innerHTML = `<span>G1 ${esc(g1Label("SELF_INTERSECT").label)} · 报告分项：${esc(g1Result(r.level).text)}</span> `
       + `<button type="button" class="sum-link" data-testid="vw-g1-evidence" `
@@ -452,8 +473,8 @@ async function openVariant3D(obj, dir, verified = null) {
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
-    <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>
-    ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}
+    ${verified ? "" : '<span style="color:var(--dim)">读数：obj_three（纯 Python）</span>'}
+    ${!verified && vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}
     <div id="v3dG1Evidence" data-testid="vw-g1-evidence-box" class="dlvl-note" hidden></div>`;
   $('vSumSus').onclick = () => setVariantTab('parts');
   const semEl = $('vSumSem');
@@ -539,6 +560,9 @@ async function ensureVariant3D(wantArg = '') {
     if (mesh) mesh.visible = false;
     if (wire) wire.visible = false;
     $('v3dSummary').textContent = '';
+    const card = $('v3dG1Card');
+    card.hidden = true;
+    card.replaceChildren();
     $('v3dPick').hidden = true;
     evidenceRefNotice('正在核验本机同版证据；不会自动换版。');
   }
@@ -2869,6 +2893,7 @@ function clearFindingHighlight() {
   hlKey = '';
   uvFaceSelection = null;
   detachPoseBar();
+  $('v3dG1Card')?.querySelector('button')?.setAttribute('aria-pressed', 'false');
   const t = $('hlTrace'); if (t) { t.hidden = true; t.innerHTML = ''; }
 }
 
@@ -2921,15 +2946,23 @@ function toggleFindingHighlight(f) {
     source: isG1 ? 'asset.json.checks.g1gate' : 'asset.json',
     sourceLabel: isG1 ? 'g1gate evidence' : 'glb_gate_brief',
     evidence: isG1 ? f.evidence : undefined,
+    compactEvidence: isG1 && !!_strictG1,
+    label: isG1 && _strictG1 ? g1Label(f.code).label : undefined,
+    srcTag: isG1 && _strictG1 ? D.g1_evidence.src_sha : undefined,
   };
   const paint = () => {
     if (!t) return;
     t.style.setProperty('--hud-accent', '#' + st.hex.toString(16).padStart(6, '0'));
+    (traceMeta.compactEvidence ? $('v3dG1TraceHost') : $('viewport'))?.append(t);
+    t.classList.toggle('hl-trace-docked', traceMeta.compactEvidence);
     t.innerHTML = traceHtml(f, traceMeta);
     // skipped=本来就没有空间定位（joint/bones），不是失败，不用红色告警条。
     if (!r.ok && !r.skipped) t.insertAdjacentHTML('afterbegin', `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`);
     const btn = t.querySelector('.hud-close');
-    if (btn) btn.onclick = () => clearFindingHighlight();
+    if (btn) btn.onclick = () => {
+      clearFindingHighlight();
+      if (traceMeta.compactEvidence) $('v3dG1Card')?.querySelector('button')?.focus();
+    };
     if (r.ok && isG1 && uvFaceSelection) {
       const jump = document.createElement('button');
       jump.type = 'button';
@@ -2942,7 +2975,7 @@ function toggleFindingHighlight(f) {
       };
       t.append(jump);
     }
-    attachPoseBar();
+    if (!traceMeta.compactEvidence) attachPoseBar();
     t.hidden = false;
   };
   if (!r.ok) { paint(); return; }

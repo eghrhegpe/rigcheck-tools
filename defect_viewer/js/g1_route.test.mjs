@@ -18,7 +18,7 @@ function setup(variants=[fallback,exact], strict=true) {
     partmap:async()=>({variants}),takeDeepObj:()=>'', evidenceRefNotice:s=>events.push(['notice',s]),
     renderDimPicker:noop,renderPageHeader:noop,renderSourcesHook:noop,renderVariant:noop,renderV3dPick:noop,
     renderVariantGrid:noop,emitStateHook:noop,syncVariantFocus:noop,clearFindingHighlight:noop,
-    mesh:null,wire:null,D:{},$:()=>({}),
+    mesh:null,wire:null,D:{},$:()=>({replaceChildren:noop}),
     fetchJson:async url=>{events.push(['proof',url]);return {ok:true,evidence_ref_id:'match'};},
     openVariant3D:async (name,dir,v)=>events.push(['stage',name,dir,v?.model])};
   const start=app.indexOf('async function ensureVariant3D(');
@@ -84,7 +84,7 @@ test('owned directory comparison supports Windows slashes without suffix matchin
 test('leaving a strict stage aborts data and clears the previous locator', () => {
   const control = new AbortController();
   const ctx = {_strictG1:{},_previewSeq:4,_switchSeq:6,_dataCtrl:control,
-    D:{g1_evidence:{},g1_finding:{}},window:{__viewerReady:true},cleared:false};
+    D:{g1_evidence:{},g1_finding:{}},$:()=>null,window:{__viewerReady:true},cleared:false};
   ctx.clearFindingHighlight=()=>{ctx.cleared=true;};
   const start=app.indexOf('function cancelStrictStageLoad(');
   runInNewContext(app.slice(start,app.indexOf('\n}',start)+2),ctx);
@@ -127,7 +127,7 @@ test('a late exact stage body that ignores abort cannot commit data', async t =>
     const events=[], noop=()=>{}, previous={data:'existing'};
     const ctx={AbortController,_strictG1:{},_previewSeq:1,_switchSeq:0,_dataCtrl:null,
       DATA:'prior-url',D:previous,curTab:'variant',curAsset:asset,metas:[],window:{__viewerReady:true},
-      clearFindingHighlight:noop,$:()=>({}),vlog:noop,recomputeGate:noop,loadMappingGate:noop,
+      clearFindingHighlight:noop,$:()=>({replaceChildren:noop}),vlog:noop,recomputeGate:noop,loadMappingGate:noop,
       renderStats:noop,renderSourcesHook:noop,emitState:noop,showPane:noop,console:{log:noop},
       applyData:()=>events.push('apply'),syncUrl:()=>events.push('url')};
     ctx.loadJson=createDataLoader({$:ctx.$,statsEmpty:()=>null,getToken:()=>ctx._switchSeq,

@@ -84,9 +84,12 @@ class SnapshotContract(unittest.TestCase):
             self.assertEqual(got["cases"][0]["verdict"], "BLOCKED")
             self.assertEqual(got["cases"][0]["key"], PATH)
             self.assertEqual({p.name for p in out.iterdir()},
-                             {"index.html","app.mjs","semantics.mjs","style.css","theme.css","snapshot.json"})
+                             {"index.html","app.mjs","semantics.mjs","style.css","theme.css","snapshot.json","evidence_card.css"})
             canonical = TOOL_REPO_ROOT / "defect_viewer/js/evidence_semantics.mjs"
             self.assertEqual((out / "semantics.mjs").read_bytes(), canonical.read_bytes())
+            css = out / "evidence_card.css"
+            self.assertEqual(css.read_bytes(), (TOOL_REPO_ROOT / "defect_viewer" / css.name).read_bytes())
+            self.assertIn(f'href="./{css.name}"', (out / "index.html").read_text(encoding="utf-8"))
             with self.assertRaisesRegex(ValueError, "must be empty"):
                 build(repo, "HEAD", out)
 

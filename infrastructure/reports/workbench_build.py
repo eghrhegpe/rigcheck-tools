@@ -95,6 +95,7 @@ def build(reports, revision, output, preview=None):
         shutil.copyfile(WORKBENCH / p,output/p)
     viewer = TOOL_REPO_ROOT / "defect_viewer"
     shutil.copyfile(viewer / "js" / "evidence_semantics.mjs", output / "semantics.mjs")
+    shutil.copyfile(viewer / "evidence_card.css", output / "evidence_card.css")
     atomic_write_text(output/"theme.css", theme_css((viewer / "viewer.css").read_text(encoding="utf-8")))
     if preview:
         images={Path(x["asset"]).name:x for x in json.loads(preview.read_text()) if x.get("image")}

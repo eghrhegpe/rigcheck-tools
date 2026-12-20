@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RigCheck · 资产工作台</title><link rel="stylesheet" href="./theme.css"><link rel="stylesheet" href="./style.css"><script type="module" src="./app.mjs"></script></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RigCheck · 资产工作台</title><link rel="stylesheet" href="./theme.css"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./evidence_card.css"><script type="module" src="./app.mjs"></script></head><body>
 <header><div class="wrap"><b>RIGCHECK <span>资产工作台</span></b><small id="stamp">只读报告</small></div></header>
 <main class="wrap">
 <h1>资产验收</h1><p class="muted">先看是否可放行，再打开对应版本的证据。</p>
@@ -6,9 +6,11 @@
 <p id="error" role="alert" hidden></p>
 <div id="case" hidden>
 <section class="grid" aria-label="验收摘要">
-<figure class="panel"><figcaption>白模预览 <small>不参与判定</small></figcaption><img id="mesh" alt="" hidden><p class="muted empty" id="noMesh">无已核验的同版本预览，可直接查看报告。</p></figure>
-<div class="panel decision"><div class="badges"><p id="verdict" class="status"></p><p id="evidenceStatus" class="status"></p></div><h2 id="name"></h2><div class="finding"><h3 id="next"></h3><p id="summary"></p></div>
+<figure id="previewPanel" class="panel" hidden><figcaption>白模预览 <small>不参与判定</small></figcaption><img id="mesh" alt="" hidden><p class="muted empty" id="noMesh">无已核验的同版本预览，可直接查看报告。</p></figure>
+<div class="panel decision"><div class="badges"><p id="verdict" class="status"></p><p id="evidenceStatus" class="status"></p></div><h2 id="name"></h2><div class="finding" id="primaryFinding"><h3 id="next"></h3><p id="summary"></p></div>
+<section id="evidenceCard" class="evidence-card" aria-label="缺陷证据" hidden></section>
 <details class="readouts"><summary>其他读数与结构检查</summary><dl><div><dt>最深穿模</dt><dd id="depth"></dd></div><div><dt>焊后连通块</dt><dd id="weld"></dd></div></dl><p id="struct" class="muted"></p></details>
+<p id="previewNote" class="muted"></p>
 <a id="primary" class="primary">查看报告证据</a>
 <p><a id="source" target="_blank" rel="noopener noreferrer">GitHub 原始报告</a></p></div></section>
 <nav aria-label="同版本的工作区"><a id="summaryLink">概览</a><a id="compareLink">版本对比</a><a id="uvLink">UV 前置</a></nav>

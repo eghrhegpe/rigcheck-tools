@@ -171,6 +171,11 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
   ok(hg.includes('pen 26.53 mm') && hg.includes('out 12.18 mm') && hg.includes('pos [0.1, 0.2, 0.3]'),
      'G1 HUD：显示深度、内外分量与交点坐标');
   ok(hg.includes('面映射已固化 · SAFE'), 'G1 HUD：显示面映射 SAFE');
+  const compact = traceHtml(g.finding,{faceMappingSafe:true,compactEvidence:true,label:'深穿',srcTag:'abc'});
+  ok(compact.includes('面序已核验') && !compact.includes('SAFE') &&
+     compact.includes('<details class="hud-technical"><summary>技术细节</summary>') &&
+     compact.includes('源件指纹'), '严格 G1：独立核验标签与默认收起的技术细节');
+
 }
 
 console.log(`\nfinding_highlight：${pass} 过 / ${fail} 红`);

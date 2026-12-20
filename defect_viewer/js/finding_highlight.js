@@ -224,7 +224,7 @@ export function traceHtml(finding, meta = {}) {
   const isVerts = Array.isArray(w.verts) || Array.isArray(w.rows);
   const isFaces = hasFaceLoc(w);
   const gate = isFaces
-    ? (meta.faceMappingSafe === true ? ['safe', '面映射已固化 · SAFE']
+    ? (meta.faceMappingSafe === true ? ['safe', meta.compactEvidence ? '面序已核验' : '面映射已固化 · SAFE']
     : (meta.faceMappingSafe === false ? ['reject', '面映射错位 · 已拦截'] : ['unverified', '未固化 · 越界保护']))
     : (!isVerts ? ['n/a', '无需顶点映射']
     : (mapSafe === true ? ['safe', '映射已固化 · SAFE']
@@ -250,18 +250,21 @@ export function traceHtml(finding, meta = {}) {
     }
     return bits.map(escLite).join(' · ');
   }).join('<br>');
+  const compact = meta.compactEvidence;
   return `<header class="hud-head">`
-    + `<span class="hud-dot"></span><code class="hud-code">${escLite(f.code || '?')}</code>`
-    + `<span class="hud-title">${escLite(style.name)}</span>`
+    + `<span class="hud-dot"></span>` + (compact ? "" : `<code class="hud-code">${escLite(f.code || '?')}</code>`)
+    + `<span class="hud-title">${escLite(meta.label || style.name)}</span>`
     + `<button class="hud-close" data-testid="vw-hl-close" title="取消高亮 (Esc)">×</button></header>`
     + `<div class="hud-kpi-row">${kpiHtml(w, total, shown, trunc)}`
     + `<span class="hud-gate-pill" data-gate="${gate[0]}" data-testid="vw-hl-gate">${gate[1]}</span></div>`
+    + (compact ? `<details class="hud-technical"><summary>技术细节</summary>` : "")
     + `<dl class="hud-meta-grid">`
     + `<dt>读数</dt><dd title="${escLite(f.msg || '')}">${escLite(f.msg || '')}</dd>`
     + `<dt>索引口径</dt><dd><code>${escLite(wl[0])}</code> · ${escLite(meta.georef || wl[1])}</dd>`
     + `<dt>数据来源</dt><dd><code>${escLite(source)}</code> · ${escLite(sourceLabel)}</dd>`
     + (evHtml ? `<dt>证据</dt><dd class="hud-evidence">${evHtml}</dd>` : '')
-    + `</dl><footer class="hud-pose-bar" data-testid="vw-hl-pose"></footer>`;
+    + (compact && meta.srcTag ? `<dt>源件指纹</dt><dd><code>${escLite(meta.srcTag)}</code></dd>` : "")
+    + `</dl>` + (compact ? `</details>` : `<footer class="hud-pose-bar" data-testid="vw-hl-pose"></footer>`);
 }
 
 const escLite = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')

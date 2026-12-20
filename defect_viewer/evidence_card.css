@@ -1,0 +1,25 @@
+.evidence-card {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem 1rem;
+  padding:.75rem 1rem; border:1px solid var(--line); border-inline-start:3px solid var(--accent);
+  border-radius:var(--radius); background:var(--panel); color:var(--tx);
+}
+.evidence-card[hidden] {display:none}
+.evidence-card-body {min-width:0}
+.evidence-card-title {margin:0 0 .35rem; font-size:1rem; line-height:1.35; overflow-wrap:anywhere}
+.evidence-card-summary {margin:.35rem 0 0; color:var(--muted); font-size:.875rem; line-height:1.45}
+.evidence-card-badges {display:flex; flex-wrap:wrap; gap:.35rem}
+.evidence-card-badge {
+  padding:.13rem .5rem; border:1px solid var(--line); border-radius:var(--radius-pill);
+  background:var(--panel-2); color:var(--muted); font-size:.78rem; font-weight:650;
+}
+.evidence-card-badge[data-tone="blocked"] {color:var(--red)}
+.evidence-card-badge[data-tone="limited"] {color:var(--amber)}
+.evidence-card-badge[data-tone="pass"] {color:var(--green)}
+.evidence-card-badge[data-tone="measured"] {color:var(--accent)}
+.evidence-card-action {
+  display:inline-flex; align-items:center; min-height:44px; justify-content:center; padding:.4rem .85rem;
+  border:1px solid var(--accent); border-radius:var(--radius-sm); background:var(--panel-2);
+  color:var(--tx); font:inherit; font-weight:690; text-decoration:none; cursor:pointer;
+}
+.evidence-card-action:hover,.evidence-card-action[aria-pressed="true"] {background:var(--accent-soft)}
+.evidence-card-action:focus-visible {outline:3px solid var(--focus-ring); outline-offset:3px}

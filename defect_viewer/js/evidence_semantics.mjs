@@ -61,3 +61,36 @@ export function readViewerRef(params){
   const id=one("g1ref"),asset=one("asset"),model=one("model_ref");
   return validRefId(id)&&validAsset(asset)&&validModel(model)?{id,asset,model}:{invalid:true};
 }
+
+export function evidenceCardModel({asset,code,level,exec,location}){
+  const verdict=result(level), run=execution(exec);
+  const verified=exec==="OK"&&location==="verified";
+  const handoff=exec==="OK"&&location==="handoff";
+  return {
+    title:[asset,finding(code).label].filter(Boolean).join(" · "),
+    fields:[
+      {text:"报告分项："+verdict.text,tone:verdict.tone},
+      {text:"报告检测："+run.text,tone:run.tone},
+      {text:"本机定位："+(verified?"同版已核验":handoff?"待核验":"不可定位"),tone:verified?"measured":"neutral"},
+    ],
+    action:verified?"定位":handoff?"在 Viewer 核对":null,
+  };
+}
+
+export function renderEvidenceCard(slot,model,action=null,summary=""){
+  const add=(parent,tag,value,className)=>{
+    const n=slot.ownerDocument.createElement(tag);
+    n.textContent=value;n.className=className;parent.append(n);return n;
+  };
+  slot.replaceChildren();
+  const body=add(slot,"div","","evidence-card-body");
+  add(body,"h3",model.title,"evidence-card-title");
+  const badges=add(body,"div","","evidence-card-badges");
+  for(const field of model.fields)add(badges,"span",field.text,"evidence-card-badge").dataset.tone=field.tone;
+  if(summary)add(body,"p",summary,"evidence-card-summary");
+  if(action&&model.action){
+    action.classList.add("evidence-card-action");
+    slot.append(action);
+  }
+  slot.hidden=false;
+}

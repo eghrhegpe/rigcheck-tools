@@ -7,3 +7,6 @@ nav{display:flex;flex-wrap:wrap;gap:0 17px;border-block:1px solid var(--line);ma
 
 .badges{display:flex;flex-wrap:wrap;gap:6px}.status{margin:0;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);border-radius:var(--radius-pill)}.status[data-tone=blocked]{color:var(--red)}.status[data-tone=limited]{color:var(--amber)}.status[data-tone=pass]{color:var(--green)}.status[data-tone=measured]{color:var(--accent)}.finding{border-inline-start:2px solid var(--accent);padding-inline-start:10px}.readouts summary{cursor:pointer;color:var(--accent);padding-block:8px}
 @media(max-width:690px){#case{display:grid}.grid{display:contents}.decision{grid-row:1}nav{grid-row:2}#panel{grid-row:3}.grid figure{grid-row:4}.panel img{height:190px}}
+.grid.no-preview{grid-template-columns:minmax(0,1fr)}
+.grid.no-preview .decision{max-inline-size:56rem;width:100%}
+.decision #primary:not(.primary){display:inline-block}

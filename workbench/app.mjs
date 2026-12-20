@@ -1,4 +1,4 @@
-import {result, execution, strongest, primaryEvidence, hasFinding, workbenchViewerRef, finding as labelFinding} from "./semantics.mjs";
+import {result, execution, strongest, primaryEvidence, hasFinding, workbenchViewerRef, finding as labelFinding, evidenceCardModel, renderEvidenceCard} from "./semantics.mjs";
 const el=(id)=>document.getElementById(id);
 const txt=(id,value)=>{el(id).textContent=value};
 const modes=["summary","compare","uv","evidence"];
@@ -42,14 +42,8 @@ function panel(r,mode,finding){
     add(ul,"li","面 "+e.face_a+" / "+e.face_b+" · "+e.depth_mm+" mm"+(Array.isArray(e.position)?" · "+e.position.join(", "):""));
    }add(body,"p","仅展示报告保留的证据样本，不代表全部发现。","muted");}
   }
-  const viewer=workbenchViewerRef(r,finding);
-  if(viewer){
-   const a=link(body,"在本机 Viewer 核对这份证据",viewer.href);
-   a.target="_blank";a.rel="noopener noreferrer";
-   add(body,"p","请在运行 Viewer 的同一设备打开（默认端口 8123）。只有同版证据核验通过才可点定位。","muted");
-  }else{
+  if(c&&!workbenchViewerRef(r,finding))
    add(body,"p","此分项没有可直达的同版定位凭证，请查阅原始报告。","muted");
-  }
  }
  sourceNotes(body,r);
 }
@@ -64,10 +58,14 @@ function renderPreview(r){
  const empty=el("noMesh");
  empty.hidden=false;
  empty.textContent=r.preview?"正在加载同版本白模预览…":"无已核验的同版本预览，可直接查看报告。";
+ const panel=el("previewPanel"), note=el("previewNote");
+ panel.hidden=!r.preview; panel.parentNode.classList.toggle("no-preview",!r.preview);
+ note.hidden=!!r.preview;note.textContent="无已核验的同版白模预览，报告仍可查看。";
  if(!r.preview)return;
  img.addEventListener("error",()=>{
   if(el("mesh")!==img)return;
-  img.hidden=true;empty.hidden=false;empty.textContent="同版本预览不可用，可直接查看报告。";
+  panel.hidden=true;panel.parentNode.classList.add("no-preview");note.hidden=false;
+  note.textContent="同版白模预览加载失败，报告仍可查看。";
  },{once:true});
  img.addEventListener("load",()=>{
   if(el("mesh")!==img)return;
@@ -97,6 +95,22 @@ function render(){
  for(const c of r.structure){const state=execution(c.exec).text;markers.set(state,(markers.get(state)??0)+1);}
  txt("struct",markers.size?"结构分项："+Array.from(markers,([state,n])=>state+" "+n+" 项").join(" · "):"结构分项未记录");
  txt("primary",presentation.cta);el("primary").href=href(r,"evidence",next);el("source").href=r.source;
+ const code=mode==="evidence"?finding:next;
+ const check=r.checks[code], ref=workbenchViewerRef(r,code);
+ const compact=!!check&&code===next;
+ el("name").hidden=el("primaryFinding").hidden=compact;
+ el("evidenceStatus").hidden=compact||!state;
+ const card=el("evidenceCard");
+ card.hidden=!check;
+ el("primary").classList.toggle("primary",!(ref&&check?.exec==="OK"));
+ if(check){
+  const m=evidenceCardModel({asset:r.name+" · "+r.version,code,level:check.level,
+   exec:check.exec,location:ref?"handoff":null});
+  const a=ref&&m.action?document.createElement("a"):null;
+  if(a){a.href=ref.href;a.textContent=m.action;a.target="_blank";a.rel="noopener noreferrer";}
+  renderEvidenceCard(card,m,a,check.detail?.split("；")[0]??"");
+  if(a)a.title="需在运行本机 Viewer 的设备打开";
+ }
  renderPreview(r);
  for(const [id,m] of routes){const a=el(id);a.href=href(r,m);if(m===mode)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}
  panel(r,mode,finding);
