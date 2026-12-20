@@ -3,27 +3,67 @@
   "goals": {
     "G1": {
       "title": "判据外置第一批（rules/json + limits + verdicts）",
-      "files": ["infrastructure/registry/criteria.py", "limits.py", "tools/gate/verdicts.py", "criteria/anim_clip.json", "criteria/glb_gate.json"],
+      "files": [
+        "infrastructure/registry/criteria.py",
+        "limits.py",
+        "tools/gate/verdicts.py",
+        "criteria/anim_clip.json",
+        "criteria/glb_gate.json"
+      ],
       "evidence": "41ab2d5",
-      "tests": ["python3", "-m", "unittest", "tests.test_limits", "tests.test_gate_rules"]
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_limits",
+        "tests.test_gate_rules"
+      ]
     },
     "G2": {
       "title": "修复路由器（route 表 + 拉黑 + lessons）",
-      "files": ["tools/weight/repair_router.py", "criteria/repair_routes.json"],
+      "files": [
+        "tools/weight/repair_router.py",
+        "criteria/repair_routes.json"
+      ],
       "evidence": "e4512c6",
-      "tests": ["python3", "-m", "unittest", "tests.test_repair_router"]
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_repair_router"
+      ]
     },
     "G3": {
       "title": "执行器 + 判词源（bpy 接线 / 分级 / 阈值无关）",
-      "files": ["tools/gate/repair_run.py", "tools/weight/judge_tiers.py", "tools/weight/judge_sources.py", "weight_report.py"],
+      "files": [
+        "tools/gate/repair_run.py",
+        "tools/weight/judge_tiers.py",
+        "tools/weight/judge_sources.py",
+        "weight_report.py"
+      ],
       "evidence": "cc9e6ef",
-      "tests": ["python3", "-m", "unittest", "tests.test_repair_run", "tests.test_judge_sources", "tests.test_judge_tiers", "tests.test_judge_sources_gate"]
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_repair_run",
+        "tests.test_judge_sources",
+        "tests.test_judge_tiers",
+        "tests.test_judge_sources_gate"
+      ]
     },
     "G4": {
       "title": "G6r 口径（远端骨豁免 / 按件门槛 / g6r 导出）",
-      "files": ["bind_gate.py"],
+      "files": [
+        "bind_gate.py"
+      ],
       "evidence": "cc9e6ef",
-      "tests": ["python3", "-m", "unittest", "tests.test_rigid_exempt"]
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_rigid_exempt"
+      ]
     },
     "G5": {
       "title": "带 Dirichlet 边界的局部权重求解器（未开工）",
@@ -33,9 +73,52 @@
     },
     "G6": {
       "title": "自适应姿态扫描第二代风险搜索、G6 影子验证与局部权重修复实验",
-      "files": ["core/sweep.py", "core/pose_sweep.py", "bind/bind_gate.py", "bind/bind_pose_repair_probe.py", "tests/test_pose_sweep_risk.py", "tests/test_pose_sweep_risk_fields.py", "tests/test_bind_gate_shadow.py"],
+      "files": [
+        "core/sweep.py",
+        "core/pose_sweep.py",
+        "bind/bind_gate.py",
+        "bind/bind_pose_repair_probe.py",
+        "tests/test_pose_sweep_risk.py",
+        "tests/test_pose_sweep_risk_fields.py",
+        "tests/test_bind_gate_shadow.py"
+      ],
       "evidence": "7842ddf1",
-      "tests": ["python3", "-m", "unittest", "tests.test_pose_sweep_adaptive", "tests.test_pose_sweep_risk", "tests.test_pose_sweep_risk_fields", "tests.test_bind_gate_shadow"]
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_pose_sweep_adaptive",
+        "tests.test_pose_sweep_risk",
+        "tests.test_pose_sweep_risk_fields",
+        "tests.test_bind_gate_shadow"
+      ]
+    },
+    "G7": {
+      "title": "自适应姿态搜索第三轮：同进程预算基准、Sobol/DIRECT 对照与消融、多关节耦合扫描、多候选权重修复与独立盲测",
+      "files": [
+        "core/sweep.py",
+        "core/pose_sweep.py",
+        "bind/bind_pose_repair_probe.py",
+        "bind/bind_pose_coupling_probe.py",
+        "bind/bind_pose_search_fields_bench.py",
+        "bind/bind_pose_sweep_bench.py",
+        "bind/bind_pose_sweep_injected_probe.py",
+        "tests/test_pose_sweep_search.py"
+      ],
+      "evidence": "81bbd5d7",
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_pose_sweep_search",
+        "tests.test_pose_sweep_adaptive",
+        "tests.test_pose_sweep_risk",
+        "tests.test_pose_sweep_risk_fields",
+        "tests.test_bind_gate_shadow",
+        "tests.test_pose_sweep",
+        "tests.test_bind_gate",
+        "tests.test_dep_direction"
+      ]
     }
   }
 }
