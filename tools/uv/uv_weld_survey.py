@@ -194,19 +194,10 @@ _SURVEY_DEFAULTS = {
 }
 
 
-def survey(obj_path, **opts):
-    """扫描 obj 的所有跨岛共享边对；扫描选项全部走关键字，返回可 JSON 序列化的汇总。"""
-    extra = set(opts) - set(_SURVEY_DEFAULTS)
-    if extra:
-        raise TypeError("uv_weld_survey.survey() unknown keyword(s): " + ", ".join(sorted(extra)))
-    cfg = {**_SURVEY_DEFAULTS, **opts}
-    max_faces, workers = cfg["max_faces"], cfg["workers"]
-    rings, max_rings, iterations = cfg["rings"], cfg["max_rings"], cfg["iterations"]
-    run_solver, limit, min_faces = cfg["run_solver"], cfg["limit"], cfg["min_faces"]
-    t0 = time.time()
-    ctx = _preprocess_source(obj_path)
+def _select_tasks(ctx, cfg):
     pairs_sorted = sorted(ctx["by_pair"].items(),
                           key=lambda kv: (-sum(r["length_mm"] for r in kv[1]), kv[0]))
+    min_faces, limit = cfg["min_faces"], cfg["limit"]
     if min_faces:
         pairs_sorted = [
             (p, rs) for p, rs in pairs_sorted
@@ -214,15 +205,17 @@ def survey(obj_path, **opts):
         ]
     if limit:
         pairs_sorted = pairs_sorted[:int(limit)]
-    tasks = [(p, len(rs), sum(r["length_mm"] for r in rs),
-              {"max_faces": int(max_faces), "run_solver": bool(run_solver),
-               "rings": int(rings), "max_rings": int(max_rings),
-               "iterations": int(iterations)})
-             for p, rs in pairs_sorted]
+    return [(p, len(rs), sum(r["length_mm"] for r in rs),
+             {"max_faces": int(cfg["max_faces"]), "run_solver": bool(cfg["run_solver"]),
+              "rings": int(cfg["rings"]), "max_rings": int(cfg["max_rings"]),
+              "iterations": int(cfg["iterations"])})
+            for p, rs in pairs_sorted]
+
+
+def _execute_tasks(ctx, tasks, workers):
     global _SCAN_CTX
     _SCAN_CTX = ctx
     cpu = workers or max(1, min(4, (os.cpu_count() or 1) - 0))
-    rows = []
     if cpu > 1 and len(tasks) > 1 and "fork" in multiprocessing.get_all_start_methods():
         mp = multiprocessing.get_context("fork")
         with mp.Pool(processes=cpu) as pool:
@@ -230,7 +223,11 @@ def survey(obj_path, **opts):
     else:
         rows = [_run_one(t) for t in tasks]
     rows.sort(key=lambda r: (r["islands"][0], r["islands"][1]))
-    summary = {
+    return rows, cpu
+
+
+def _build_summary(ctx, rows, cfg, cpu, t0):
+    return {
         "kind": "uv_weld_real_seam_survey",
         "source": {
             "path": ctx["src_path"],
@@ -243,15 +240,27 @@ def survey(obj_path, **opts):
             "seam_edges": int(len(ctx["recs"])),
             "seam_pairs": len(ctx["by_pair"]),
         },
-        "options": {"max_faces": int(max_faces), "min_faces": int(min_faces),
-                    "rings": int(rings), "max_rings": int(max_rings),
-                    "iterations": int(iterations), "run_solver": bool(run_solver),
-                    "workers": int(cpu), "limit": limit},
+        "options": {"max_faces": int(cfg["max_faces"]), "min_faces": int(cfg["min_faces"]),
+                    "rings": int(cfg["rings"]), "max_rings": int(cfg["max_rings"]),
+                    "iterations": int(cfg["iterations"]), "run_solver": bool(cfg["run_solver"]),
+                    "workers": int(cpu), "limit": cfg["limit"]},
         "counts": _counts(rows),
         "runtime_s": round(time.time() - t0, 3),
         "pairs": rows,
     }
-    return summary
+
+
+def survey(obj_path, **opts):
+    """扫描 obj 的所有跨岛共享边对；扫描选项全部走关键字，返回可 JSON 序列化的汇总。"""
+    extra = set(opts) - set(_SURVEY_DEFAULTS)
+    if extra:
+        raise TypeError("uv_weld_survey.survey() unknown keyword(s): " + ", ".join(sorted(extra)))
+    cfg = {**_SURVEY_DEFAULTS, **opts}
+    t0 = time.time()
+    ctx = _preprocess_source(obj_path)
+    tasks = _select_tasks(ctx, cfg)
+    rows, cpu = _execute_tasks(ctx, tasks, cfg["workers"])
+    return _build_summary(ctx, rows, cfg, cpu, t0)
 
 
 def main(argv=None):
