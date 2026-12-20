@@ -120,68 +120,88 @@ def emit_all_fill(ob, res, path):
     return float((px[..., 0] > 0.5).mean())
 
 
-def main():
-    kv = _kv(_argv())
+def _parse_options(kv):
     src, outdir = kv.get("src"), kv.get("outdir")
-    tag = kv.get("tag", "uv")
-    margin = float(kv.get("margin", 0.001))
-    pack = int(kv.get("pack", 0))
-    pack_margin = float(kv.get("pack_margin", 0.002))
-    res = int(kv.get("res", 512))
-    do_emit = int(kv.get("emit_all", "1"))
     if not (src and outdir):
-        print("uv_fill_audit: 需要 --src --outdir")
-        return 2
-    os.makedirs(outdir, exist_ok=True)
+        return None
+    return {"src": src, "outdir": outdir, "tag": kv.get("tag", "uv"),
+            "margin": float(kv.get("margin", 0.001)), "pack": int(kv.get("pack", 0)),
+            "pack_margin": float(kv.get("pack_margin", 0.002)),
+            "res": int(kv.get("res", 512)), "do_emit": int(kv.get("emit_all", "1")),
+            "angle_deg": float(kv.get("angle_deg", 66.0))}
 
-    V, F = load_obj(src)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    ob = build("A", V, F)
-    import math
-    angle = float(kv.get("angle_deg", 66.0))
-    unwrap(ob, margin, pack, pack_margin, math.radians(angle))
+
+def _measure(ob, n_faces):
     uv_a, tri_a, uvs = areas(ob)
-
     fill = float(sum(uv_a))
     us = [p[0] for p in uvs]
     vs = [p[1] for p in uvs]
     bbox = [round(min(us), 4), round(min(vs), 4), round(max(us), 4), round(max(vs), 4)]
     bbox_area = (max(us) - min(us)) * (max(vs) - min(vs))
     deg = sum(1 for a in uv_a if a < 1e-6)
-    isl = count_islands(ob)
-    # 3D 有面积、UV 塌陷：诊断用 UV 下这类面不可贴图
-    collapsed_big = [i for i in range(len(F))
-                     if uv_a[i] < 1e-6 and tri_a[i] > 1e-4]
-    ratio = [uv_a[i] / tri_a[i] for i in range(len(F)) if tri_a[i] > 1e-9]
+    collapsed_big = [i for i in range(n_faces) if uv_a[i] < 1e-6 and tri_a[i] > 1e-4]
+    ratio = [uv_a[i] / tri_a[i] for i in range(n_faces) if tri_a[i] > 1e-9]
     ratio.sort()
+    return {"fill": fill, "bbox": bbox, "bbox_area": bbox_area,
+            "uv_islands": count_islands(ob), "degenerate_uv_faces": deg,
+            "collapsed_but_3d_area_faces": len(collapsed_big),
+            "uv_per_3d_p50": round(ratio[len(ratio) // 2], 6) if ratio else None,
+            "uv_per_3d_p95": round(ratio[int(len(ratio) * 0.95)], 6) if ratio else None}
 
+
+def _report(src, cfg, n_faces, metrics):
     out = {"src": os.path.abspath(src), "contract": "uv-fill-audit/2026-12-15",
-           "margin": margin, "angle_deg": float(kv.get("angle_deg", 66.0)),
-           "pack": bool(pack), "pack_margin": pack_margin if pack else None,
-           "faces": len(F), "fill": round(fill, 4), "bbox": bbox,
-           "bbox_area": round(bbox_area, 4),
-           "fill_of_bbox": round(fill / bbox_area, 4) if bbox_area > 0 else None,
-           "uv_islands": isl, "degenerate_uv_faces": deg,
-           "collapsed_but_3d_area_faces": len(collapsed_big),
-           "uv_per_3d_p50": round(ratio[len(ratio) // 2], 6) if ratio else None,
-           "uv_per_3d_p95": round(ratio[int(len(ratio) * 0.95)], 6) if ratio else None}
-    if do_emit:
+           "margin": cfg["margin"], "angle_deg": cfg["angle_deg"],
+           "pack": bool(cfg["pack"]), "pack_margin": cfg["pack_margin"] if cfg["pack"] else None,
+           "faces": n_faces, "fill": round(metrics["fill"], 4), "bbox": metrics["bbox"],
+           "bbox_area": round(metrics["bbox_area"], 4),
+           "fill_of_bbox": (round(metrics["fill"] / metrics["bbox_area"], 4)
+                            if metrics["bbox_area"] > 0 else None),
+           "uv_islands": metrics["uv_islands"], "degenerate_uv_faces": metrics["degenerate_uv_faces"],
+           "collapsed_but_3d_area_faces": metrics["collapsed_but_3d_area_faces"],
+           "uv_per_3d_p50": metrics["uv_per_3d_p50"], "uv_per_3d_p95": metrics["uv_per_3d_p95"]}
+    return out
+
+
+def _emit_if_requested(ob, cfg, out, dest):
+    if cfg["do_emit"]:
         out["emit_all_texel_ratio"] = round(emit_all_fill(
-            ob, res, os.path.join(outdir, "%s_emit_all.png" % tag)), 4)
-        out["emit_vs_fill"] = round(out["emit_all_texel_ratio"] / fill, 3) if fill else None
+            ob, cfg["res"], os.path.join(dest, "%s_emit_all.png" % cfg["tag"])), 4)
+        out["emit_vs_fill"] = round(out["emit_all_texel_ratio"] / out["fill"], 3) if out["fill"] else None
 
-    write_json(os.path.join(outdir, "%s_audit.json" % tag), out, indent=1)
 
+def _print_report(cfg, out, dest):
     print("UV margin %.4f angle %.0f° pack %s | fill %.3f（bbox 面积 %.3f，bbox 内占 %.1f%%）"
-          % (margin, out["angle_deg"], pack, fill, bbox_area, 100 * (fill / bbox_area if bbox_area else 0)))
+          % (cfg["margin"], out["angle_deg"], cfg["pack"], out["fill"], out["bbox_area"],
+             100 * (out["fill"] / out["bbox_area"] if out["bbox_area"] else 0)))
     print("UV 岛数 %d | 塌陷面 %d 个（其中 3D 仍有面积 %d）| uv/3d p50 %s"
-          % (isl, deg, len(collapsed_big), out["uv_per_3d_p50"]))
-    if do_emit:
+          % (out["uv_islands"], out["degenerate_uv_faces"], out["collapsed_but_3d_area_faces"],
+             out["uv_per_3d_p50"]))
+    if cfg["do_emit"]:
         print("UV EMIT 实占 texel %.3f | texel/fill = %s（≈1 才算面积算法与 UV 应用都对上）"
               % (out["emit_all_texel_ratio"], out["emit_vs_fill"]))
-    print("UV → %s" % os.path.join(outdir, "%s_audit.json" % tag))
-    return 0
+    print("UV → %s" % dest)
 
+
+def main():
+    cfg = _parse_options(_kv(_argv()))
+    if cfg is None:
+        print("uv_fill_audit: 需要 --src --outdir")
+        return 2
+    os.makedirs(cfg["outdir"], exist_ok=True)
+
+    V, F = load_obj(cfg["src"])
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ob = build("A", V, F)
+    import math
+    unwrap(ob, cfg["margin"], cfg["pack"], cfg["pack_margin"], math.radians(cfg["angle_deg"]))
+    out = _report(cfg["src"], cfg, len(F), _measure(ob, len(F)))
+    _emit_if_requested(ob, cfg, out, cfg["outdir"])
+
+    dest = os.path.join(cfg["outdir"], "%s_audit.json" % cfg["tag"])
+    write_json(dest, out, indent=1)
+    _print_report(cfg, out, dest)
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())
