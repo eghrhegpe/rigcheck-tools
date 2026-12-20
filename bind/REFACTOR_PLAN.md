@@ -36,7 +36,9 @@ python3 infrastructure/inventory/split_plan.py scan bind --min-lines 80 --json /
 - **B1.4 已完成（G6/G7 阶段抽取）**：新增 `DeformGateResult`/`run_deform_gate`（G6 合成姿态抽检 + abs_floor 降级 + closeup，显式返回判词、原始判词、最坏形变、行与限值）与 `PenetrationGateResult`/`run_penetration_gate`（G7 穿透判定）；`main` 475 → 401 行，G6/G7 由 `main` 内联块改为显式阶段调用；G6t 仍内联并复用 `deform.limits["cloth"]`。真实夹具 `tests/test_bind_gate_blender.py` 通过，同一夹具 GATE JSON 与拆分前 `EQUAL`，`tests/test_bind_gate.py` 151 项通过。
 - **B1.5 已完成（G6t 阶段抽取）**：新增 `TorsoGateResult`/`run_torso_gate`，显式输入探针规格、类别、union 口径、限值、尖刺阈值、`abs_floor`、skin 模式及切面选项；显式返回判词、最坏读数（`worst`/`wt`/`wpart`/`wbone`）、扫描行、探针/覆盖状态、件→骨集合、切面与矩阵证据。`main` 不再内联 G6t 块；禁跑路径仍保留报告所需默认字段。真实夹具 GATE JSON 与拆分前 `EQUAL`，`tests/test_bind_gate.py` 增至 153 项，夹具测试新增 G6t `measured`/骨/行数断言。
 - **B1.6 已完成（静态门禁阶段抽取）**：新增 `PartitionGateResult`/`run_partition_gate`（G1）、`HeatCoverageResult`/`run_heat_coverage_gate`（G2，显式保留 `stuck` 位掩码供 G2b/G7 复用）、`PartWeightResult`/`run_part_weight_gate`（G2b）、`OwnerShareResult`/`run_owner_share_gate`（G4）、`BoneExtentResult`/`run_bone_extent_gate`（G5），以及纯格式化 `format_bone_live_log`（G3）与 `format_finger_count_log`（G10）；`main` 291 → 250 行，日志顺序与文本不变。真实夹具 JSON 与拆分前 `EQUAL`、GATE 日志逐行 `EQUAL`；`tests/test_bind_gate.py` 增至 159 项。
-- 下一步：B1.7 收尾 `main` 中剩余装配（骨架选择/形变模型/引擎复导/报告写出），随后推进 B2–B4。
+- **B1.7 已完成（入口装配阶段抽取）**：新增 `ScopeGateResult`/`resolve_gate_scope`（骨架选择与作用域结论，返回显式字段与日志，失败返回 None）、`run_engine_roundtrip`（--engine glb 复导日志）、`DeformModelResult`/`configure_deform_model`（形变模型选择与 B-Bone 折叠）、`ChainGateResult`/`run_chain_gate`（G9 封装）；`main` 250 → 193 行。真实夹具 JSON `EQUAL`、GATE 日志逐行 `EQUAL`；`tests/test_bind_gate.py` 增至 162 项。
+- B1 收口状态：`bind_gate.main` 由 900 行降至 193 行，所有门禁阶段均有独立结果对象/显式输入输出；剩余主体为阶段调用编排、`GateReportState` 显式装配与写出，不再继续拆编排层（继续拆只会改行数、不产生新边界）。
+- 下一步：B2 `bind/bind_flow.py`、B3 `bind/bind_probe_deform.py`、B4 `bind/bind_views.py`，随后 Part 2（glb_gate）与 Part 3（anim 步态基线）。
 
 ## Phase B1：`bind/bind_gate.py`
 目标：`main` 900 → ≤ 200 行；单个新 helper ≤ 150 行；不改变任何判词与 JSON 字段。

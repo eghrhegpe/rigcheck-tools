@@ -669,4 +669,22 @@ check("B1.6 format_bone_live_log 保留阈值与死骨明细",
 check("B1.6 format_finger_count_log 无手件",
       bg.format_finger_count_log("SKIP", []).startswith("GATE G10 finger_count SKIP｜无手件"))
 
+# B1.7 入口装配阶段显式化：形变模型选择、G9 链门禁封装
+_bb = type("_BB", (), {"name": "DEF-spine", "bbone_segments": 8, "use_deform": True})()
+_arm_dm = type("_ADM", (), {"data": type("_DDM", (), {"bones": [_bb]})()})()
+_dm1 = bg.configure_deform_model(_arm_dm, {})
+check("B1.7 configure_deform_model 多段 B-Bone 默认 bbone",
+      _dm1.model == "bbone" and _dm1.bbone_multi == [("DEF-spine", 8)]
+      and _bb.bbone_segments == 8 and "GATE deform_model bbone" in _dm1.log, vars(_dm1))
+_dm2 = bg.configure_deform_model(_arm_dm, {"deform-model": "lbs"})
+check("B1.7 configure_deform_model lbs 折叠 B-Bone",
+      _dm2.model == "lbs" and _bb.bbone_segments == 1
+      and "已折叠为单段" in _dm2.log, vars(_dm2))
+_arm9.data.bones  # 已存在的 G9 假骨架
+_w9c, _b9c = bg.skeleton_chain_gate(_arm9, [_mesh9], None)
+_ch = bg.run_chain_gate(_arm9, [_mesh9], None, "warn")
+check("B1.7 run_chain_gate 输出判词/权重骨/断链与日志",
+      _ch.verdict == "OK" and _ch.weighted == _w9c and _ch.broken == _b9c
+      and _ch.log.startswith("GATE G9 skeleton_chain OK"), vars(_ch))
+
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹 + B1 helper）" % OK)

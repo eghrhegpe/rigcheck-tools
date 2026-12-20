@@ -1803,6 +1803,117 @@ def format_finger_count_log(g10, finger_rows):
                "｜blend 拓扑口径（引擎复导会按 UV/法线拆点，指管不可数）"))
 
 
+@dataclass
+class ScopeGateResult:
+    """骨架选择 + 作用域结论阶段输出（None 表示入口应返回 2）。"""
+    arm: object
+    meshes: list
+    bmap: dict
+    deform: list
+    total: int
+    scope: dict
+    scope_verdict: str
+    logs: list
+
+
+def run_engine_roundtrip():
+    """--engine：glb 导出再导入，返回日志行（不改判词逻辑）。"""
+    tmp = engine_tmp_path()
+    try:
+        bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", export_skins=True,
+                                  export_all_influences=False, export_materials="NONE",
+                                  use_selection=False)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=tmp)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError as e:
+            print("GATE ENGINE 清理临时 glb 失败：%s" % e)
+    return ("GATE ENGINE glb 复导（约束烘进层级，B-Bone 折单段）｜顶点会按 UV/法线拆点，"
+            "件内绝对数不可与 blend 口径直接对比")
+
+
+def resolve_gate_scope(o):
+    """选主骨架并汇总作用域；无可跑骨架/网格时打印原因并返回 None。"""
+    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
+    if not arms:
+        print("GATE arm 找不到骨架")
+        return None
+    _objs = list(bpy.context.view_layer.objects)
+    want = str(o.get("arm", ""))
+    if want:
+        arm = next((x for x in arms if x.name == want), None)
+        if arm is None:
+            print("GATE arm 找不到骨架 %s（有：%s）" % (want, ", ".join(x.name for x in arms)))
+            return None
+    else:
+        arm = bs.pick_primary_armature(_objs, tie_break=lambda x: len(_deform_names(x)))
+        if arm is None:
+            arm = max(arms, key=lambda x: len(_deform_names(x)))
+    scope = bs.scope_summary(_objs, arm=arm)
+    meshes = scope["meshes"]
+    bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
+    if not meshes:
+        print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
+              % (arm.name, ", ".join("%s=%d件" % (x.name, len(_meshes(x))) for x in arms)))
+        return None
+    deform = _deform_names(arm)
+    total = sum(len(m.data.vertices) for m in meshes)
+    scope_verdict = bs.scope_verdict(scope["unbound"], scope["other"])
+    logs = ["GATE scope %s｜主骨架 %s 绑定件 %d｜未绑定 %d｜其他骨架 %d"
+            % (scope_verdict, arm.name, len(meshes), len(scope["unbound"]),
+               sum(len(v) for v in scope["other"].values()))]
+    if scope["unbound"]:
+        logs.append("GATE scope 未绑定网格：" + ", ".join(scope["unbound"]))
+    if scope["other"]:
+        logs.append("GATE scope 其他骨架网格：" + "; ".join(
+            "%s(%s)" % (k, ",".join(v)) for k, v in scope["other"].items()))
+    return ScopeGateResult(arm, meshes, bmap, deform, total, scope, scope_verdict, logs)
+
+
+@dataclass
+class DeformModelResult:
+    """形变模型选择阶段输出。"""
+    model: str
+    bbone_multi: list
+    log: str
+
+
+def configure_deform_model(arm, o):
+    bb_multi = [(b.name, b.bbone_segments) for b in arm.data.bones if b.bbone_segments > 1]
+    dm = resolve_deform_model(str(o.get("deform-model", "")), len(bb_multi))
+    if "collapse-bbones" in o or dm == "lbs":
+        for b in arm.data.bones:
+            if b.bbone_segments > 1:
+                b.bbone_segments = 1
+        dm = "lbs"
+    log = ("GATE deform_model %s｜B-Bone 多段骨 %d 根%s"
+           % (dm, len(bb_multi), "" if dm == "bbone" else "（已折叠为单段）"))
+    return DeformModelResult(dm, bb_multi, log)
+
+
+@dataclass
+class ChainGateResult:
+    """G9 骨架摊派阶段输出。"""
+    verdict: str
+    weighted: list
+    broken: list
+    log: str
+
+
+def run_chain_gate(arm, meshes, tags_path=None, mode="warn"):
+    weighted, chain_bad = skeleton_chain_gate(arm, meshes, tags_path)
+    g9 = chain_verdict(len(chain_bad), mode)
+    log = ("GATE G9 skeleton_chain %s｜带权重骨 %d｜断链 %d%s%s"
+           % (g9, len(weighted), len(chain_bad),
+              "（mode=%s）" % mode if mode != "warn" else "",
+              "" if not chain_bad else "：" + "，".join(
+                  "%s←%s %d" % (b, p, n) for b, p, n in chain_bad[:6])
+              + (" 等" if len(chain_bad) > 6 else "")))
+    return ChainGateResult(g9, weighted, chain_bad, log)
+
+
 def main(argv=None) -> int:
     o, _cfg = parse_gate_options(argv)
     max_share = _cfg["max_share"]
@@ -1820,75 +1931,23 @@ def main(argv=None) -> int:
     finger_rows, g10, finger_mode = run_finger_gate(o)
 
     # --engine：把当前件导出成 glb 再重导入，后面所有闸都在**无约束骨链**上跑。
-    # 为什么（ADR §二十.65）：blend 里的 DEF 骨被 COPY_TRANSFORMS/Stretch To 钉住，
-    # 直接掰 DEF 得到的是「局部动、链路不动」的读数（G6 skin 2.58× 就是这么来的）；
-    # 引擎看到的是烘进层级后的骨架，和 chain_gate / seam_audit / SKCHK --glb 1 同源。
     if engine:
-        tmp = engine_tmp_path()
-        try:
-            bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", export_skins=True,
-                                      export_all_influences=False, export_materials="NONE",
-                                      use_selection=False)
-            bpy.ops.wm.read_factory_settings(use_empty=True)
-            bpy.ops.import_scene.gltf(filepath=tmp)
-        finally:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        print("GATE ENGINE glb 复导（约束烘进层级，B-Bone 折单段）｜顶点会按 UV/法线拆分，"
-              "件内绝对数不可与 blend 口径直接对比")
+        print(run_engine_roundtrip())
 
-    # 骨架选择：Rigify 件里 Metarig（控制骨、无网格）常排在真骨架前面，
-    # 直接取第一根会误报「骨架下没有网格」（芦花 2026-12-07 实测）。
-    # 规则：--arm 显式指定 > 绑网格顶点最多的那根；并列取形变骨多的。
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    if not arms:
-        print("GATE arm 找不到骨架")
+    # 骨架选择：--arm 显式 > 绑网格顶点最多 > 形变骨最多；作用域与选臂同源。
+    scope_res = resolve_gate_scope(o)
+    if scope_res is None:
         return 2
-    _objs = list(bpy.context.view_layer.objects)
-    want = str(o.get("arm", ""))
-    if want:
-        arm = next((x for x in arms if x.name == want), None)
-        if arm is None:
-            print("GATE arm 找不到骨架 %s（有：%s）" % (want, ", ".join(x.name for x in arms)))
-            return 2
-    else:
-        arm = bs.pick_primary_armature(_objs, tie_break=lambda x: len(_deform_names(x)))
-        if arm is None:   # 没有任何绑定网格时仍先选骨架，下面走「没有网格」的明确拒跑
-            arm = max(arms, key=lambda x: len(_deform_names(x)))
-    _scope = bs.scope_summary(_objs, arm=arm)
-    meshes = _scope["meshes"]
-    _bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
-    if not meshes:
-        print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
-              % (arm.name, ", ".join("%s=%d件" % (x.name, len(_meshes(x))) for x in arms)))
-        return 2
-    deform = _deform_names(arm)
-    total = sum(len(m.data.vertices) for m in meshes)
-    _scope_v = bs.scope_verdict(_scope["unbound"], _scope["other"])
-    print("GATE scope %s｜主骨架 %s 绑定件 %d｜未绑定 %d｜其他骨架 %d"
-          % (_scope_v, arm.name, len(meshes), len(_scope["unbound"]),
-             sum(len(v) for v in _scope["other"].values())))
-    if _scope["unbound"]:
-        print("GATE scope 未绑定网格：" + ", ".join(_scope["unbound"]))
-    if _scope["other"]:
-        print("GATE scope 其他骨架网格：" + "; ".join(
-            "%s(%s)" % (k, ",".join(v)) for k, v in _scope["other"].items()))
+    arm, meshes, _bmap = scope_res.arm, scope_res.meshes, scope_res.bmap
+    deform, total = scope_res.deform, scope_res.total
+    _scope, _scope_v = scope_res.scope, scope_res.scope_verdict
+    for line in scope_res.logs:
+        print(line)
 
-    # 形变模型自报（ADR §二十.11）：Rigify 的 DEF 骨大量带 8/10 段 B-Bone，顶点按参数落到
-    # 某一段、拿到该段矩阵；相邻顶点跨段就是一次跳变。unicorn cloth_top 4.34× 的真因是它，
-    # 不是骨白名单。`--deform-model lbs`（或 `--collapse-bbones`）把 B-Bone 折成单段再测，
-    # 那才是 glTF/引擎看到的 LBS。**两种模型的绝对值不可比**，只做同一模型内比较。
-    bb_multi = [(b.name, b.bbone_segments) for b in arm.data.bones if b.bbone_segments > 1]
-    dm = resolve_deform_model(str(o.get("deform-model", "")), len(bb_multi))
-    if "collapse-bbones" in o or dm == "lbs":
-        for b in arm.data.bones:
-            if b.bbone_segments > 1:
-                b.bbone_segments = 1
-        dm = "lbs"
-    print("GATE deform_model %s｜B-Bone 多段骨 %d 根%s"
-          % (dm, len(bb_multi), "" if dm == "bbone" else "（已折叠为单段）"))
+    # 形变模型自报（ADR §二十.11）：显式指定 > 多段 B-Bone 则 bbone，否则 lbs。
+    dm_res = configure_deform_model(arm, o)
+    dm, bb_multi = dm_res.model, dm_res.bbone_multi
+    print(dm_res.log)
 
     # G1 最大件占比
     part_share = run_partition_gate(meshes, total, max_share)
@@ -1907,14 +1966,9 @@ def main(argv=None) -> int:
     print(heat.log)
 
     # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
-    weighted, chain_bad = skeleton_chain_gate(arm, meshes, o.get("tags"))
-    g9 = chain_verdict(len(chain_bad), chain_mode)
-    print("GATE G9 skeleton_chain %s｜带权重骨 %d｜断链 %d%s%s"
-          % (g9, len(weighted), len(chain_bad),
-             "（mode=%s）" % chain_mode if chain_mode != "warn" else "",
-             "" if not chain_bad else "：" + "，".join(
-                 "%s←%s %d" % (b, p, n) for b, p, n in chain_bad[:6])
-             + (" 等" if len(chain_bad) > 6 else "")))
+    chain = run_chain_gate(arm, meshes, o.get("tags"), chain_mode)
+    g9, weighted, chain_bad = chain.verdict, chain.weighted, chain.broken
+    print(chain.log)
 
     print(format_finger_count_log(g10, finger_rows))
     # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
