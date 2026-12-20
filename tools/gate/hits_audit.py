@@ -56,7 +56,14 @@ _ALLOW_HIT_FILE = {"tools/viewer/shot_root.py", "shot.py", "reports_root_baselin
 
 
 def _py_files(root: Path):
-    for p in sorted(Path(root).glob("*.py")):
+    """扫描规范脚本（根级 + 族目录 + 分层）；旧 root.glob 在分类后只看到 10 件、审计失明。"""
+    root = Path(root)
+    try:
+        import registry
+        files = registry.script_paths(root)
+    except Exception:  # noqa: BLE001
+        files = sorted(root.glob("*.py"))
+    for p in sorted(files):
         if p.name == Path(__file__).name:      # 本文件里出现这些字符串是在描述它们
             continue
         yield p, p.read_text(encoding="utf-8", errors="replace")
@@ -81,8 +88,9 @@ def audit(root=None, ledger=None):
     root = Path(root or HERE)
     fails, callers = [], []
     for p, text in _py_files(root):
-        if HIT_FILE in text and p.name not in _ALLOW_HIT_FILE:
-            fails.append("A1 台账路径出现在非 shot.py：%s" % p.name)
+        rel = p.relative_to(root).as_posix() if p.is_relative_to(root) else p.name
+        if HIT_FILE in text and p.name not in _ALLOW_HIT_FILE and rel not in _ALLOW_HIT_FILE:
+            fails.append("A1 台账路径出现在非 shot.py：%s" % rel)
         lines = text.splitlines()
         for i, line in enumerate(lines, 1):
             if "record_hit(" in line and "def record_hit" not in line:
@@ -143,7 +151,10 @@ def audit(root=None, ledger=None):
     if path.exists():
         try:
             sys.path.insert(0, str(root))
-            import shot as _S
+            if (Path(root) / "tools" / "viewer" / "shot_root.py").exists():
+                from tools.viewer import shot_root as _S
+            else:
+                import shot as _S
             summ = _S.hits_summary()
         except Exception as e:                      # 台账在但 shot 不可用：报出来，不静默
             fails.append("A7 无法加载 shot.hits_summary：%s" % e)

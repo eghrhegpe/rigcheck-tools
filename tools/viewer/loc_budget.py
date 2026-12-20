@@ -43,10 +43,21 @@ def in_cluster(p: Path) -> bool:
     return bool(CLUSTER_RE.search(p.stem))
 
 
-def scan(names=()) -> dict:
-    """簇成员 = 命中 CLUSTER_RE **或** 已登记在清单里（清单即准入，见 2026-12-08 评审）。"""
+def scan(names=(), root=None) -> dict:
+    """簇成员 = 命中 CLUSTER_RE **或** 已登记在清单里（清单即准入，见 2026-12-08 评审）。
+
+    2026-12-20：分类后脚本在子目录；旧写法只 glob 根级，report 恒报「0 文件、删掉 84 个」。
+    清单键历史上有裸文件名也有相对路径，这里统一按 basename 对应（当前无同名脚本）。
+    """
+    here = Path(root or HERE)
+    names = {Path(str(n)).name for n in names}
+    try:
+        import registry
+        pool = registry.script_paths(here)
+    except Exception:  # noqa: BLE001
+        pool = sorted(here.glob("*.py"))
     files = {}
-    for p in sorted(HERE.glob("*.py")):
+    for p in sorted(pool):
         if not (in_cluster(p) or p.name in names):
             continue
         kind = "test" if p.name.startswith("test_") else "prod"
@@ -86,8 +97,9 @@ def fixture_groups() -> int:
 
 def report(check: bool = False) -> int:
     conf = read_conf()
-    now = scan(conf["files"].keys())
-    base = conf["files"]
+    base = {Path(k).name: v for k, v in conf["files"].items()}
+    now = scan(base)
+    now = {k: v for k, v in now.items()}
     budget = conf.get("budget", BUDGET)
 
     gone = [n for n in base if n not in now]
