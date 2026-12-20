@@ -202,6 +202,107 @@ def test_evaluate_pair_structured_failure_and_gate_attempts():
     print('OK evaluate_pair_structured_failure_and_gate_attempts', r1['candidate_reasons'], r2['candidate_reasons'])
 
 
+
+def test_normalize_merge_params_and_call_modes_equivalence():
+    def plain(x):
+        if isinstance(x, np.ndarray):
+            return ('nd', str(x.dtype), x.shape, x.tolist())
+        if isinstance(x, np.generic):
+            return x.item()
+        if isinstance(x, dict):
+            return {k: plain(v) for k, v in x.items() if k != "elapsed_s"}
+        if isinstance(x, list):
+            return [plain(v) for v in x]
+        if isinstance(x, tuple):
+            return tuple(plain(v) for v in x)
+        return x
+
+    V, VT, F, FT = _two_squares()
+    groups = [[0, 1], [2, 3]]
+    # _cross_overlap_pairs
+    VTov = VT.copy(); VTov[4:] = VTov[:4] * 0.8 + 0.1
+    xb = ME.normalize_cross_overlap_pairs_params()
+    assert xb["area_tol"] == 1e-12 and xb["eps"] == 1e-12 and xb["max_report"] == 8
+    assert xb["other_bboxes"] is None and xb["other_tris"] is None
+    ob = [ME._faces_uv_bbox(VTov, F, FT, [2, 3])]
+    tr = inj.triangle_faces(VTov, F, FT, [2, 3])
+    gt = [(tr, ME._tris_boxes(tr))]
+    xkw = dict(area_tol=1e-6, eps=1e-12, max_report=1, other_bboxes=ob, other_tris=gt)
+    xa = ME._cross_overlap_pairs(VTov, F, FT, [0, 1], [[2, 3]], **xkw)
+    xp = ME._cross_overlap_pairs(VTov, F, FT, [0, 1], [[2, 3]], params=xkw)
+    xl = ME._cross_overlap_pairs(VTov, F, FT, [0, 1], [[2, 3]], *xkw.values())
+    assert xa == xp == xl and len(xa) >= 1
+    # evaluate_pair
+    eb = ME.normalize_evaluate_pair_params()
+    assert eb["groups"] is None and eb["pair_indices"] is None and eb["thresholds"] is None
+    assert eb["check_cross_overlap"] is True and eb["area_tol"] == 1e-12
+    assert eb["groups_bboxes"] is None and eb["groups_tris"] is None
+    boxes = [ME._faces_uv_bbox(VT, F, FT, gr) for gr in groups]
+    gtris = [(inj.triangle_faces(VT, F, FT, gr), ME._tris_boxes(inj.triangle_faces(VT, F, FT, gr)))
+             for gr in groups]
+    ekw = dict(groups=groups, pair_indices=(0, 1), thresholds=dict(max_scale_dev=0.2),
+               check_cross_overlap=True, area_tol=1e-12, groups_bboxes=boxes, groups_tris=gtris)
+    ea = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], **ekw)
+    ep = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], params=ekw)
+    el = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], *ekw.values())
+    assert plain(ea) == plain(ep) == plain(el) and ea["ok"]
+    # _merge_loop
+    mb = ME.normalize_merge_loop_params()
+    assert mb["parents"] is None and mb["thresholds"] is None
+    assert mb["check_cross_overlap"] is True and mb["max_merges"] is None
+    assert mb["verbose"] is False and mb["t0"] is None
+    mkw = dict(parents=[0, 0], thresholds=None, check_cross_overlap=True,
+               max_merges=None, verbose=False, t0=0.0)
+    ma = ME._merge_loop(V, VT, F, FT, groups, **mkw)
+    mp = ME._merge_loop(V, VT, F, FT, groups, params=mkw)
+    ml = ME._merge_loop(V, VT, F, FT, groups, *mkw.values())
+    assert plain(ma) == plain(mp) == plain(ml) and ma[3]["merges"] == 1
+    # merge_atlas_charts
+    ab = ME.normalize_merge_atlas_charts_params()
+    assert ab["groups"] is None and ab["parents"] is None and ab["thresholds"] is None
+    assert ab["check_cross_overlap"] is True and ab["max_merges"] is None and ab["verbose"] is False
+    akw = dict(groups=groups, parents=[0, 0], thresholds=None,
+               check_cross_overlap=True, max_merges=None, verbose=False)
+    aa = ME.merge_atlas_charts(V, VT, F, FT, **akw)
+    ap = ME.merge_atlas_charts(V, VT, F, FT, params=akw)
+    al = ME.merge_atlas_charts(V, VT, F, FT, *akw.values())
+    assert plain(aa) == plain(ap) == plain(al) and aa[3]["merges"] == 1
+    for fn in (ME.normalize_cross_overlap_pairs_params, ME.normalize_evaluate_pair_params,
+               ME.normalize_merge_loop_params, ME.normalize_merge_atlas_charts_params):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for call in (lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1e-12, area_tol=1e-12),
+                 lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1e-12, params={"area_tol": 1e-12}),
+                 lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], groups, groups=groups),
+                 lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], groups, params={"groups": groups}),
+                 lambda: ME._merge_loop(V, VT, F, FT, groups, [0, 0], parents=[0, 0]),
+                 lambda: ME._merge_loop(V, VT, F, FT, groups, [0, 0], params={"parents": [0, 0]}),
+                 lambda: ME.merge_atlas_charts(V, VT, F, FT, groups, groups=groups),
+                 lambda: ME.merge_atlas_charts(V, VT, F, FT, groups, params={"groups": groups})):
+        try:
+            call()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    for call in (lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1, 2, 3, 4, 5, 6),
+                 lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], 1, 2, 3, 4, 5, 6, 7, 8),
+                 lambda: ME._merge_loop(V, VT, F, FT, groups, 1, 2, 3, 4, 5, 6, 7),
+                 lambda: ME.merge_atlas_charts(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7)):
+        try:
+            call()
+            assert False, "too many positional config args must fail"
+        except TypeError:
+            pass
+    print("OK normalize_merge_params_and_call_modes_equivalence")
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_') and callable(fn):

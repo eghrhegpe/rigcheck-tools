@@ -15,6 +15,7 @@ import time
 import numpy as np
 
 from tools.uv import uv_chart_merge as CM
+from tools.uv import uv_params as _uv_params
 from core import uv_injectivity as inj
 from core import uv_semantic_core as core
 
@@ -29,6 +30,19 @@ DEFAULT_THRESHOLDS = dict(
     bounds=(0.0, 0.0, 1.0, 1.0),
     bounds_tol=1e-9,
 )
+
+
+def _bind_legacy_options(normalize, keys, legacy, options, name):
+    params = options.pop("params", None)
+    cfg = normalize(params, **options)
+    if len(legacy) > len(keys):
+        raise TypeError('%s() takes at most %d positional config arguments' % (name, len(keys)))
+    for key in keys[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("%s() got multiple values for argument '%s'" % (name, key))
+    for key, value in zip(keys, legacy):
+        cfg[key] = value
+    return cfg
 
 
 def chart_parents_from_lineage(groups, face_parent):
@@ -113,14 +127,29 @@ def _tris_boxes(tris):
                      pts[:, :, 0].max(1), pts[:, :, 1].max(1)], axis=1)
 
 
-def _cross_overlap_pairs(VT, F, FT, union, other_groups, area_tol=1e-12, eps=1e-12, max_report=8,
-                         other_bboxes=None, other_tris=None):
+_CROSS_OVERLAP_DEFAULTS = {
+    "area_tol": 1e-12, "eps": 1e-12, "max_report": 8,
+    "other_bboxes": None, "other_tris": None,
+}
+_CROSS_OVERLAP_LEGACY_KEYS = ("area_tol", "eps", "max_report", "other_bboxes", "other_tris")
+normalize_cross_overlap_pairs_params = _uv_params.make_param_normalizer(
+    _CROSS_OVERLAP_DEFAULTS, "_cross_overlap_pairs")
+
+
+def _cross_overlap_pairs(VT, F, FT, union, other_groups, *legacy, **options):
     """候选 union chart 与其他 chart 的精确正面积重叠（bbox 粗筛 + 三角 bbox 过滤 + sweep SAT+clip）。
 
     other_bboxes 可选：与 other_groups 对齐的已缓存整 chart bbox。
     other_tris 可选：与 other_groups 对齐的 (tris, tri_bbox_boxes) 缓存；只把三角 bbox 与候选 union
     相交的其他 chart 三角送入 sweep-line，避免把大 chart 的全量三角/已有跨 chart 重叠重复算一遍。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
+    cfg = _bind_legacy_options(normalize_cross_overlap_pairs_params, _CROSS_OVERLAP_LEGACY_KEYS, legacy, options, "_cross_overlap_pairs")
+    area_tol = cfg["area_tol"]
+    eps = cfg["eps"]
+    max_report = cfg["max_report"]
+    other_bboxes = cfg["other_bboxes"]
+    other_tris = cfg["other_tris"]
     triU = inj.triangle_faces(VT, F, FT, union)
     ub = _bbox_of_tris(triU)
     triO = []
@@ -185,181 +214,367 @@ def _candidate_list(V, VT, F, FT, big, small, max_candidates=2):
     return out
 
 
-def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
-                  thresholds=None, check_cross_overlap=True, area_tol=1e-12,
-                  groups_bboxes=None, groups_tris=None):
-    """评估一对 chart 的可合并候选。返回 dict(ok, reason, cand, before, after, union, cross)。
+_EVALUATE_PAIR_DEFAULTS = {
+    "groups": None, "pair_indices": None, "thresholds": None,
+    "check_cross_overlap": True, "area_tol": 1e-12,
+    "groups_bboxes": None, "groups_tris": None,
+}
+_EVALUATE_PAIR_LEGACY_KEYS = (
+    "groups", "pair_indices", "thresholds", "check_cross_overlap",
+    "area_tol", "groups_bboxes", "groups_tris",
+)
+normalize_evaluate_pair_params = _uv_params.make_param_normalizer(
+    _EVALUATE_PAIR_DEFAULTS, "evaluate_pair")
 
-    groups 为当前全部 chart 列表（用于跨岛检查）；pair_indices=(A,B) 指 facesA/facesB 在 groups 中的下标。
-    不修改输入。
-    """
-    th = dict(DEFAULT_THRESHOLDS)
-    if thresholds:
-        th.update(thresholds)
-    facesA = [int(x) for x in facesA]; facesB = [int(x) for x in facesB]
-    union = sorted(set(facesA) | set(facesB))
-    before = core.chart_metrics_raw(V, VT, F, FT, union, None)
-    big, small = (facesA, facesB) if len(facesA) >= len(facesB) else (facesB, facesA)
-    cands, stitch_diags = _candidate_list_diag(V, VT, F, FT, big, small)
-    if not cands:
-        causes = collections.Counter(d['reason'] for d in stitch_diags)
+
+class _EvaluatePairState:
+    def __init__(self, request, cfg):
+        V, VT, F, FT, facesA, facesB = request
+        self.V, self.VT, self.F, self.FT = V, VT, F, FT
+        self.cfg = cfg
+        th = dict(DEFAULT_THRESHOLDS)
+        if cfg["thresholds"]:
+            th.update(cfg["thresholds"])
+        self.th = th
+        self.facesA = [int(x) for x in facesA]
+        self.facesB = [int(x) for x in facesB]
+        self.union = sorted(set(self.facesA) | set(self.facesB))
+        self.before = core.chart_metrics_raw(V, VT, F, FT, self.union, None)
+        self.big, self.small = ((self.facesA, self.facesB)
+                                if len(self.facesA) >= len(self.facesB) else (self.facesB, self.facesA))
+        self.cands, self.stitch_diags = _candidate_list_diag(V, VT, F, FT, self.big, self.small)
+
+    def _no_candidates(self):
+        causes = collections.Counter(d['reason'] for d in self.stitch_diags)
         return dict(ok=False, reason='stitch_failed', failure_stage='candidate_generation',
                     reasons=dict(causes), candidate_reasons=dict(causes), stitch_failure=dict(
-                        stage='candidate_generation', causes=dict(causes), attempts=stitch_diags),
-                    attempts=[dict(stage='stitch_pair', **d) for d in stitch_diags],
-                    stitch_diags=stitch_diags,
-                    before=before, union=union, big=big, small=small)
-    reasons = collections.Counter()
-    attempts = []
-    for cand in cands:
+                        stage='candidate_generation', causes=dict(causes), attempts=self.stitch_diags),
+                    attempts=[dict(stage='stitch_pair', **d) for d in self.stitch_diags],
+                    stitch_diags=self.stitch_diags,
+                    before=self.before, union=self.union, big=self.big, small=self.small)
+
+    def _evaluate_candidate(self, cand):
+        cfg = self.cfg
+        th = self.th
+        V, F = self.V, self.F
+        union = self.union
         newVT, newFT = cand['VT'], cand['FT']
         base_attempt = dict(stage='gate', scale=float(cand['sim']['scale']),
                             same_direction_edges=cand.get('same_direction_edges', 0),
                             shared_components=cand.get('shared_components', 1),
                             components_dropped=cand.get('components_dropped', 0))
         if abs(float(cand['sim']['scale']) - 1.0) > th['max_scale_dev']:
-            reasons['scale_gate'] += 1
-            attempts.append(dict(reason='scale_gate', **base_attempt))
-            continue
+            return None, None, dict(reason='scale_gate', **base_attempt)
         bounds = th.get('bounds')
         if bounds is not None:
             bb = _faces_uv_bbox(newVT, F, newFT, union)
             tol = float(th.get('bounds_tol', 1e-9))
             if (bb[0] < bounds[0] - tol or bb[1] < bounds[1] - tol
                     or bb[2] > bounds[2] + tol or bb[3] > bounds[3] + tol):
-                reasons['canvas_bounds'] += 1
-                attempts.append(dict(reason='canvas_bounds', bbox=list(bb), **base_attempt))
-                continue
+                return None, None, dict(reason='canvas_bounds', bbox=list(bb), **base_attempt)
         try:
-            ar = inj.audit_faces(V, newVT, F, newFT, union, area_tol=area_tol, include_pairs=False)
+            ar = inj.audit_faces(V, newVT, F, newFT, union,
+                                 area_tol=cfg["area_tol"], include_pairs=False)
         except Exception as exc:
-            reasons['audit_error'] += 1
-            attempts.append(dict(reason='audit_error', error=str(exc)[:120], **base_attempt))
-            continue
+            return None, None, dict(reason='audit_error', error=str(exc)[:120], **base_attempt)
         if not inj.exact_legal(ar):
-            reasons['local_audit'] += 1
-            attempts.append(dict(reason='local_audit', flipped=int(ar.get('flipped_faces', 0)),
-                                 degenerate=int(ar.get('degenerate_triangles', 0)),
-                                 whole_mirrored=bool(ar.get('whole_island_mirrored', False)),
-                                 overlap_pairs=int(ar.get('overlap_pairs', 0)), **base_attempt))
-            continue
+            return None, None, dict(reason='local_audit', flipped=int(ar.get('flipped_faces', 0)),
+                                    degenerate=int(ar.get('degenerate_triangles', 0)),
+                                    whole_mirrored=bool(ar.get('whole_island_mirrored', False)),
+                                    overlap_pairs=int(ar.get('overlap_pairs', 0)), **base_attempt)
         after = core.chart_metrics_raw(V, newVT, F, newFT, union, None)
-        if after.get('dist_p95') is None or before.get('dist_p95') is None:
-            reasons['metric_none'] += 1
-            attempts.append(dict(reason='metric_none', **base_attempt))
-            continue
-        p95_lim = max(before['dist_p95'] * th['p95_ratio'], before['dist_p95'] + th['p95_add'])
-        p99_lim = max(before['dist_p99'] * th['p99_ratio'], before['dist_p99'] + th['p99_add'])
+        if after.get('dist_p95') is None or self.before.get('dist_p95') is None:
+            return after, None, dict(reason='metric_none', **base_attempt)
+        p95_lim = max(self.before['dist_p95'] * th['p95_ratio'], self.before['dist_p95'] + th['p95_add'])
+        p99_lim = max(self.before['dist_p99'] * th['p99_ratio'], self.before['dist_p99'] + th['p99_add'])
         if after['dist_p95'] > p95_lim or after['dist_p99'] > p99_lim:
-            reasons['quality_dist'] += 1
-            attempts.append(dict(reason='quality_dist', p95_before=before['dist_p95'],
-                                 p95_after=after['dist_p95'], p99_before=before['dist_p99'],
-                                 p99_after=after['dist_p99'], **base_attempt))
-            continue
-        uv_slack = max(1e-9, th['uvarea_tol'] * max(abs(before['uvarea']), 1e-9))
-        if abs(after['uvarea'] - before['uvarea']) > uv_slack:
-            reasons['uvarea'] += 1
-            attempts.append(dict(reason='uvarea', uvarea_before=before['uvarea'],
-                                 uvarea_after=after['uvarea'], **base_attempt))
-            continue
+            return after, None, dict(reason='quality_dist', p95_before=self.before['dist_p95'],
+                                     p95_after=after['dist_p95'], p99_before=self.before['dist_p99'],
+                                     p99_after=after['dist_p99'], **base_attempt)
+        uv_slack = max(1e-9, th['uvarea_tol'] * max(abs(self.before['uvarea']), 1e-9))
+        if abs(after['uvarea'] - self.before['uvarea']) > uv_slack:
+            return after, None, dict(reason='uvarea', uvarea_before=self.before['uvarea'],
+                                     uvarea_after=after['uvarea'], **base_attempt)
         cross = []
-        if check_cross_overlap and groups is not None and pair_indices is not None:
+        groups = cfg["groups"]
+        pair_indices = cfg["pair_indices"]
+        if cfg["check_cross_overlap"] and groups is not None and pair_indices is not None:
             other = [gr for gi, gr in enumerate(groups) if gi not in pair_indices]
             other_boxes = None
-            if groups_bboxes is not None:
-                other_boxes = [groups_bboxes[gi] for gi in range(len(groups)) if gi not in pair_indices]
+            if cfg["groups_bboxes"] is not None:
+                other_boxes = [cfg["groups_bboxes"][gi] for gi in range(len(groups)) if gi not in pair_indices]
             other_tris = None
-            if groups_tris is not None:
-                other_tris = [groups_tris[gi] for gi in range(len(groups)) if gi not in pair_indices]
-            cross = _cross_overlap_pairs(newVT, F, newFT, union, other, area_tol=area_tol,
+            if cfg["groups_tris"] is not None:
+                other_tris = [cfg["groups_tris"][gi] for gi in range(len(groups)) if gi not in pair_indices]
+            cross = _cross_overlap_pairs(newVT, F, newFT, union, other, area_tol=cfg["area_tol"],
                                          other_bboxes=other_boxes, other_tris=other_tris)
             if cross:
-                reasons['cross_overlap'] += 1
-                attempts.append(dict(reason='cross_overlap', n_pairs=len(cross), **base_attempt))
+                return after, None, dict(reason='cross_overlap', n_pairs=len(cross), **base_attempt)
+        return after, cross, None
+
+    def run(self):
+        if not self.cands:
+            return self._no_candidates()
+        reasons = collections.Counter()
+        attempts = []
+        for cand in self.cands:
+            after, cross, reject = self._evaluate_candidate(cand)
+            if reject is not None:
+                reasons[reject['reason']] += 1
+                attempts.append(reject)
                 continue
-        return dict(ok=True, reason='accepted', cand=cand, before=before, after=after,
-                    union=union, cross=cross, big=big, small=small,
-                    candidate_reasons=dict(reasons), attempts=attempts,
-                    stitch_diags=stitch_diags)
-    return dict(ok=False, reason='all_failed', reasons=dict(reasons), candidate_reasons=dict(reasons),
-                failure_stage='gate', attempts=attempts, stitch_diags=stitch_diags,
-                before=before, union=union, big=big, small=small)
+            return dict(ok=True, reason='accepted', cand=cand, before=self.before, after=after,
+                        union=self.union, cross=cross, big=self.big, small=self.small,
+                        candidate_reasons=dict(reasons), attempts=attempts,
+                        stitch_diags=self.stitch_diags)
+        return dict(ok=False, reason='all_failed', reasons=dict(reasons), candidate_reasons=dict(reasons),
+                    failure_stage='gate', attempts=attempts, stitch_diags=self.stitch_diags,
+                    before=self.before, union=self.union, big=self.big, small=self.small)
 
 
-def _merge_loop(V, VT, F, FT, groups, parents, thresholds, check_cross_overlap,
-                max_merges, verbose, t0):
-    VT = np.asarray(VT, float).copy()
-    FT = [list(map(int, row)) for row in FT]
-    groups = [sorted(int(x) for x in gr) for gr in groups]
-    parents = [int(p) for p in parents] if parents is not None else None
-    before_charts = len(groups)
-    attempts = 0; rejects = collections.Counter(); by_reject = collections.Counter()
-    accepted = []
-    groups_bboxes = ([_faces_uv_bbox(VT, F, FT, gr) for gr in groups]
-                     if check_cross_overlap else None)
-    groups_tris = None
-    if check_cross_overlap:
-        groups_tris = []
-        for gr in groups:
-            tr = inj.triangle_faces(VT, F, FT, gr)
-            groups_tris.append((tr, _tris_boxes(tr)))
-    while True:
-        if max_merges is not None and len(accepted) >= max_merges:
-            break
-        pairs = same_parent_pairs(F, FT, groups, parents)
-        if not pairs:
-            break
-        did = False
-        for item in pairs:
-            A, B = item['pair']
-            attempts += 1
-            res = evaluate_pair(V, VT, F, FT, groups[A], groups[B], groups=groups,
-                                pair_indices=(A, B), thresholds=thresholds,
-                                check_cross_overlap=check_cross_overlap,
-                                groups_bboxes=groups_bboxes, groups_tris=groups_tris)
-            for k, n in res.get('candidate_reasons', {}).items():
-                by_reject[k] += n
-            if verbose and attempts % 100 == 0:
-                print('  attempts=%d accepted=%d charts=%d elapsed=%.1fs last=%s' % (
-                    attempts, len(accepted), len(groups), time.time() - t0, res.get('reason')),
-                    flush=True)
-            if not res['ok']:
-                rejects[res['reason']] += 1
-                continue
-            cand = res['cand']
-            union = res['union']
-            VT = np.asarray(cand['VT'], float)
-            FT = cand['FT']
-            new_parent = parents[A] if parents is not None else None
-            keep = [gi for gi in range(len(groups)) if gi not in (A, B)]
-            if groups_bboxes is not None:
-                new_bbox = _faces_uv_bbox(VT, F, FT, union)
-                groups_bboxes = [groups_bboxes[gi] for gi in keep] + [new_bbox]
-            if groups_tris is not None:
-                new_tris = inj.triangle_faces(VT, F, FT, union)
-                groups_tris = [groups_tris[gi] for gi in keep] + [(new_tris, _tris_boxes(new_tris))]
-            groups = [groups[gi] for gi in keep] + [union]
-            if parents is not None:
-                parents = [parents[gi] for gi in keep] + [new_parent]
-            accepted.append(dict(pair=item['pair'], shared_edges=item['shared_edges'],
-                                 nfaces=len(union), scale=float(cand['sim']['scale']),
-                                 distortion_before=res['before'].get('dist_p95'),
-                                 distortion_after=res['after'].get('dist_p95'),
-                                 distortion_p99_before=res['before'].get('dist_p99'),
-                                 distortion_p99_after=res['after'].get('dist_p99')))
-            did = True
-            if verbose and len(accepted) % 25 == 0:
-                print('  merged %d, charts=%d elapsed=%.1fs' % (len(accepted), len(groups), time.time() - t0), flush=True)
-            break
-        if not did:
-            break
-    return VT, FT, groups, dict(merges=len(accepted), attempts=attempts, rejects=dict(rejects),
-                                 by_reject=dict(by_reject), accepted=accepted,
-                                 before_charts=before_charts, after_charts=len(groups))
+def evaluate_pair(V, VT, F, FT, facesA, facesB, *legacy, **options):
+    """评估一对 chart 的可合并候选。返回 dict(ok, reason, cand, before, after, union, cross)。
+
+    groups 为当前全部 chart 列表（用于跨岛检查）；pair_indices=(A,B) 指 facesA/facesB 在 groups 中的下标。
+    不修改输入。可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    cfg = _bind_legacy_options(normalize_evaluate_pair_params, _EVALUATE_PAIR_LEGACY_KEYS, legacy, options, "evaluate_pair")
+    state = _EvaluatePairState((V, VT, F, FT, facesA, facesB), cfg)
+    return state.run()
+
+_MERGE_LOOP_DEFAULTS = {
+    "parents": None, "thresholds": None, "check_cross_overlap": True,
+    "max_merges": None, "verbose": False, "t0": None,
+}
+_MERGE_LOOP_LEGACY_KEYS = (
+    "parents", "thresholds", "check_cross_overlap", "max_merges", "verbose", "t0",
+)
+normalize_merge_loop_params = _uv_params.make_param_normalizer(
+    _MERGE_LOOP_DEFAULTS, "_merge_loop")
 
 
-def merge_atlas_charts(V, VT, F, FT, groups=None, parents=None, thresholds=None,
-                       check_cross_overlap=True, max_merges=None, verbose=False):
+class _MergeLoopState:
+    def __init__(self, request, cfg):
+        V, VT, F, FT, groups = request
+        self.V, self.F = V, F
+        self.cfg = cfg
+        self.VT = np.asarray(VT, float).copy()
+        self.FT = [list(map(int, row)) for row in FT]
+        self.groups = [sorted(int(x) for x in gr) for gr in groups]
+        self.parents = [int(p) for p in cfg["parents"]] if cfg["parents"] is not None else None
+        self.t0 = cfg["t0"] if cfg["t0"] is not None else time.time()
+        self.before_charts = len(self.groups)
+        self.attempts = 0; self.rejects = collections.Counter(); self.by_reject = collections.Counter()
+        self.accepted = []
+        if cfg["check_cross_overlap"]:
+            self.groups_bboxes = [_faces_uv_bbox(self.VT, self.F, self.FT, gr) for gr in self.groups]
+            self.groups_tris = []
+            for gr in self.groups:
+                tr = inj.triangle_faces(self.VT, self.F, self.FT, gr)
+                self.groups_tris.append((tr, _tris_boxes(tr)))
+        else:
+            self.groups_bboxes = None
+            self.groups_tris = None
+
+    def _evaluate(self, A, B):
+        cfg = self.cfg
+        res = evaluate_pair(
+            self.V, self.VT, self.F, self.FT, self.groups[A], self.groups[B],
+            groups=self.groups, pair_indices=(A, B), thresholds=cfg["thresholds"],
+            check_cross_overlap=cfg["check_cross_overlap"],
+            groups_bboxes=self.groups_bboxes, groups_tris=self.groups_tris)
+        for k, n in res.get('candidate_reasons', {}).items():
+            self.by_reject[k] += n
+        if cfg["verbose"] and self.attempts % 100 == 0:
+            print('  attempts=%d accepted=%d charts=%d elapsed=%.1fs last=%s' % (
+                self.attempts, len(self.accepted), len(self.groups),
+                time.time() - self.t0, res.get('reason')), flush=True)
+        return res
+
+    def _apply(self, item, res):
+        A, B = item['pair']
+        cand = res['cand']
+        union = res['union']
+        self.VT = np.asarray(cand['VT'], float)
+        self.FT = cand['FT']
+        new_parent = self.parents[A] if self.parents is not None else None
+        keep = [gi for gi in range(len(self.groups)) if gi not in (A, B)]
+        if self.groups_bboxes is not None:
+            new_bbox = _faces_uv_bbox(self.VT, self.F, self.FT, union)
+            self.groups_bboxes = [self.groups_bboxes[gi] for gi in keep] + [new_bbox]
+        if self.groups_tris is not None:
+            new_tris = inj.triangle_faces(self.VT, self.F, self.FT, union)
+            self.groups_tris = [self.groups_tris[gi] for gi in keep] + [(new_tris, _tris_boxes(new_tris))]
+        self.groups = [self.groups[gi] for gi in keep] + [union]
+        if self.parents is not None:
+            self.parents = [self.parents[gi] for gi in keep] + [new_parent]
+        self.accepted.append(dict(
+            pair=item['pair'], shared_edges=item['shared_edges'], nfaces=len(union),
+            scale=float(cand['sim']['scale']),
+            distortion_before=res['before'].get('dist_p95'),
+            distortion_after=res['after'].get('dist_p95'),
+            distortion_p99_before=res['before'].get('dist_p99'),
+            distortion_p99_after=res['after'].get('dist_p99')))
+
+    def run(self):
+        cfg = self.cfg
+        while True:
+            if cfg["max_merges"] is not None and len(self.accepted) >= cfg["max_merges"]:
+                break
+            pairs = same_parent_pairs(self.F, self.FT, self.groups, self.parents)
+            if not pairs:
+                break
+            did = False
+            for item in pairs:
+                A, B = item['pair']
+                self.attempts += 1
+                res = self._evaluate(A, B)
+                if not res['ok']:
+                    self.rejects[res['reason']] += 1
+                    continue
+                self._apply(item, res)
+                did = True
+                if cfg["verbose"] and len(self.accepted) % 25 == 0:
+                    print('  merged %d, charts=%d elapsed=%.1fs' % (
+                        len(self.accepted), len(self.groups), time.time() - self.t0), flush=True)
+                break
+            if not did:
+                break
+        return self.VT, self.FT, self.groups, dict(
+            merges=len(self.accepted), attempts=self.attempts, rejects=dict(self.rejects),
+            by_reject=dict(self.by_reject), accepted=self.accepted,
+            before_charts=self.before_charts, after_charts=len(self.groups))
+
+
+def _merge_loop(V, VT, F, FT, groups, *legacy, **options):
+    """内部合并循环：按轮尝试相邻同父 chart 并应用通过的候选。
+
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    cfg = _bind_legacy_options(normalize_merge_loop_params, _MERGE_LOOP_LEGACY_KEYS, legacy, options, "_merge_loop")
+    state = _MergeLoopState((V, VT, F, FT, groups), cfg)
+    result = state.run()
+    return result
+
+_MERGE_ATLAS_DEFAULTS = {
+    "groups": None, "parents": None, "thresholds": None,
+    "check_cross_overlap": True, "max_merges": None, "verbose": False,
+}
+_MERGE_ATLAS_LEGACY_KEYS = (
+    "groups", "parents", "thresholds", "check_cross_overlap", "max_merges", "verbose",
+)
+normalize_merge_atlas_charts_params = _uv_params.make_param_normalizer(
+    _MERGE_ATLAS_DEFAULTS, "merge_atlas_charts")
+
+
+class _MergeAtlasState:
+    def __init__(self, mesh, cfg):
+        V, VT, F, FT = mesh
+        self.t0 = time.time()
+        self.cfg = cfg
+        self.V = V
+        self.F = F
+        self.FT = FT
+        self.VT = np.asarray(VT, float)
+
+    def _groups(self):
+        cfg = self.cfg
+        if cfg["groups"] is None:
+            groups = inj.chart_groups_from_corners(
+                self.F, [list(r) for r in self.FT], list(range(len(self.F))))
+        else:
+            groups = cfg["groups"]
+        return [sorted(int(x) for x in gr) for gr in groups]
+
+    def _run_global(self, groups, parents):
+        cfg = self.cfg
+        V2, FT2, g2, log = _merge_loop(
+            self.V, self.VT, self.F, [list(r) for r in self.FT], groups, parents=parents,
+            thresholds=cfg["thresholds"], check_cross_overlap=cfg["check_cross_overlap"],
+            max_merges=cfg["max_merges"], verbose=cfg["verbose"], t0=self.t0)
+        log['elapsed_s'] = round(time.time() - self.t0, 3)
+        return V2, FT2, g2, log
+
+    def _process_bucket(self, p, ch_ids):
+        cfg = self.cfg
+        groups, parents = self.groups, self.parents
+        if len(ch_ids) == 1:
+            # 单 chart parent 没有可合并对象，直接保留其 VT/FT 并重编号到输出 VT
+            gr = groups[ch_ids[0]]
+            vtids = sorted({int(t) for fi in gr for t in self.FT[fi]})
+            vtmap = {t: len(self.newVT_list) + i for i, t in enumerate(vtids)}
+            self.newVT_list.extend(np.asarray(self.VT[vtids], float).tolist())
+            for fi in gr:
+                self.newFT[fi] = [vtmap[int(t)] for t in self.FT[fi]]
+            self.out_groups.append(gr)
+            return
+        faces = sorted(fi for ci in ch_ids for fi in groups[ci])
+        pvt = sorted({int(t) for fi in faces for t in self.FT[fi]})
+        pv = sorted({int(v) for fi in faces for v in self.F[fi]})
+        vmap = {v: i for i, v in enumerate(pv)}
+        vtmap0 = {t: i for i, t in enumerate(pvt)}
+        Vp = np.asarray(self.V, float)[pv]
+        Fp = [[vmap[int(v)] for v in self.F[fi]] for fi in faces]
+        FTp = [[vtmap0[int(t)] for t in self.FT[fi]] for fi in faces]
+        VTp = np.asarray(self.VT, float)[pvt]
+        Gl = inj.chart_groups_from_corners(Fp, FTp, list(range(len(Fp))))
+        VTp2, FTp2, G2, mlog = _merge_loop(
+            Vp, VTp, Fp, FTp, Gl, parents=None, thresholds=cfg["thresholds"],
+            check_cross_overlap=cfg["check_cross_overlap"], max_merges=cfg["max_merges"],
+            verbose=cfg["verbose"], t0=self.t0)
+        base = len(self.newVT_list)
+        self.newVT_list.extend(np.asarray(VTp2, float).tolist())
+        for lfi, gfi in enumerate(faces):
+            self.newFT[gfi] = [base + int(t) for t in FTp2[lfi]]
+        for gr in G2:
+            self.out_groups.append(sorted(faces[int(lf)] for lf in gr))
+        total = self.total
+        total['merges'] += mlog['merges']; total['attempts'] += mlog['attempts']
+        total['rejects'].update(mlog['rejects']); total['by_reject'].update(mlog['by_reject'])
+        total['rejects'].update(mlog['rejects']); total['by_reject'].update(mlog['by_reject'])
+        total['accepted'].extend([dict(parent=p, **a) for a in mlog['accepted']])
+        total['by_parent'][p] = dict(merges=mlog['merges'], before=mlog['before_charts'],
+                                     after=mlog['after_charts'], attempts=mlog['attempts'])
+        if cfg["verbose"] and mlog['merges']:
+            print('  parent %s: charts %d -> %d, merges=%d, elapsed=%.1fs' % (
+                p, mlog['before_charts'], mlog['after_charts'], mlog['merges'],
+                time.time() - self.t0), flush=True)
+
+    def _run_grouped(self, groups, parents):
+        cfg = self.cfg
+        parents = [int(p) for p in parents]
+        if len(parents) != len(groups):
+            raise ValueError('parents length must equal groups length')
+        buckets = collections.OrderedDict()
+        for ci, p in enumerate(parents):
+            buckets.setdefault(p, []).append(ci)
+        self.groups = groups
+        self.parents = parents
+        self.newVT_list = []
+        self.newFT = [None] * len(self.F)
+        self.out_groups = []
+        self.total = dict(merges=0, attempts=0, rejects=collections.Counter(),
+                          by_reject=collections.Counter(), accepted=[], by_parent={})
+        for p, ch_ids in buckets.items():
+            self._process_bucket(p, ch_ids)
+        total = self.total
+        log = dict(merges=total['merges'], attempts=total['attempts'], rejects=dict(total['rejects']),
+                   by_reject=dict(total['by_reject']), accepted=total['accepted'],
+                   before_charts=len(groups), after_charts=len(self.out_groups),
+                   by_parent=total['by_parent'], elapsed_s=round(time.time() - self.t0, 3))
+        return np.asarray(self.newVT_list, float), np.asarray(self.newFT, dtype=object), self.out_groups, log
+
+    def run(self):
+        groups = self._groups()
+        parents = self.cfg["parents"]
+        if parents is None or self.cfg["check_cross_overlap"]:
+            # 需要跨岛检查时必须全局求解（不同 parent 的 chart 也可能在 UV 上重叠）；
+            # parents=None 同样没有可独立拆分的桶。此时只做同 parent 过滤（若给 parents）。
+            return self._run_global(groups, parents)
+        return self._run_grouped(groups, parents)
+
+
+def merge_atlas_charts(V, VT, F, FT, *legacy, **options):
     """在全部合法 chart 之间执行保持单射的合并循环。
 
     参数：
@@ -372,70 +587,9 @@ def merge_atlas_charts(V, VT, F, FT, groups=None, parents=None, thresholds=None,
       check_cross_overlap：是否对其他 chart 做精确跨岛重叠门（默认 True）。
     返回：(VT_new, FT_new, groups_new, log)。
     log 含 merges / attempts / rejects / by_reject / accepted / before_charts / after_charts / elapsed_s。
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
     """
-    t0 = time.time()
-    VT = np.asarray(VT, float)
-    if groups is None:
-        groups = inj.chart_groups_from_corners(F, [list(r) for r in FT], list(range(len(F))))
-    groups = [sorted(int(x) for x in gr) for gr in groups]
-    if parents is None or check_cross_overlap:
-        # 需要跨岛检查时必须全局求解（不同 parent 的 chart 也可能在 UV 上重叠）；
-        # parents=None 同样没有可独立拆分的桶。此时只做同 parent 过滤（若给 parents）。
-        V2, FT2, g2, log = _merge_loop(V, VT, F, [list(r) for r in FT], groups, parents, thresholds,
-                                       check_cross_overlap, max_merges, verbose, t0)
-        log['elapsed_s'] = round(time.time() - t0, 3)
-        return V2, FT2, g2, log
-
-    parents = [int(p) for p in parents]
-    if len(parents) != len(groups):
-        raise ValueError('parents length must equal groups length')
-    buckets = collections.OrderedDict()
-    for ci, p in enumerate(parents):
-        buckets.setdefault(p, []).append(ci)
-    newVT_list = []
-    newFT = [None] * len(F)
-    out_groups = []
-    total = dict(merges=0, attempts=0, rejects=collections.Counter(),
-                 by_reject=collections.Counter(), accepted=[], by_parent={})
-    for p, ch_ids in buckets.items():
-        if len(ch_ids) == 1:
-            # 单 chart parent 没有可合并对象，直接保留其 VT/FT 并重编号到输出 VT
-            gr = groups[ch_ids[0]]
-            vtids = sorted({int(t) for fi in gr for t in FT[fi]})
-            vtmap = {t: len(newVT_list) + i for i, t in enumerate(vtids)}
-            newVT_list.extend(np.asarray(VT[vtids], float).tolist())
-            for fi in gr:
-                newFT[fi] = [vtmap[int(t)] for t in FT[fi]]
-            out_groups.append(gr)
-            continue
-        faces = sorted(fi for ci in ch_ids for fi in groups[ci])
-        pvt = sorted({int(t) for fi in faces for t in FT[fi]})
-        pv = sorted({int(v) for fi in faces for v in F[fi]})
-        vmap = {v: i for i, v in enumerate(pv)}
-        vtmap0 = {t: i for i, t in enumerate(pvt)}
-        Vp = np.asarray(V, float)[pv]
-        Fp = [[vmap[int(v)] for v in F[fi]] for fi in faces]
-        FTp = [[vtmap0[int(t)] for t in FT[fi]] for fi in faces]
-        VTp = np.asarray(VT, float)[pvt]
-        Gl = inj.chart_groups_from_corners(Fp, FTp, list(range(len(Fp))))
-        VTp2, FTp2, G2, mlog = _merge_loop(Vp, VTp, Fp, FTp, Gl, None, thresholds,
-                                           check_cross_overlap, max_merges, verbose, t0)
-        base = len(newVT_list)
-        newVT_list.extend(np.asarray(VTp2, float).tolist())
-        for lfi, gfi in enumerate(faces):
-            newFT[gfi] = [base + int(t) for t in FTp2[lfi]]
-        for gr in G2:
-            out_groups.append(sorted(faces[int(lf)] for lf in gr))
-        total['merges'] += mlog['merges']; total['attempts'] += mlog['attempts']
-        total['rejects'].update(mlog['rejects']); total['by_reject'].update(mlog['by_reject'])
-        total['accepted'].extend([dict(parent=p, **a) for a in mlog['accepted']])
-        total['by_parent'][p] = dict(merges=mlog['merges'], before=mlog['before_charts'],
-                                     after=mlog['after_charts'], attempts=mlog['attempts'])
-        if verbose and mlog['merges']:
-            print('  parent %s: charts %d -> %d, merges=%d, elapsed=%.1fs' % (
-                p, mlog['before_charts'], mlog['after_charts'], mlog['merges'], time.time() - t0), flush=True)
-    log = dict(merges=total['merges'], attempts=total['attempts'], rejects=dict(total['rejects']),
-               by_reject=dict(total['by_reject']), accepted=total['accepted'],
-               before_charts=len(groups), after_charts=len(out_groups),
-               by_parent=total['by_parent'], elapsed_s=round(time.time() - t0, 3))
-    return np.asarray(newVT_list, float), np.asarray(newFT, dtype=object), out_groups, log
+    cfg = _bind_legacy_options(normalize_merge_atlas_charts_params, _MERGE_ATLAS_LEGACY_KEYS, legacy, options, "merge_atlas_charts")
+    state = _MergeAtlasState((V, VT, F, FT), cfg)
+    vt2, ft2, groups2, log = state.run()
+    return vt2, ft2, groups2, log
