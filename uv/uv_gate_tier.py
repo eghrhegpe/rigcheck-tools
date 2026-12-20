@@ -568,9 +568,16 @@ def _validated_coverage_grid(value):
     return int(value)
 
 
-def _coverage_bounds_evidence(VT, F, FT, rules):
-    from uv.uv_raster_coverage import analytic_coverage_bounds
+def _coverage_bounds_evidence(VT, F, FT, rules, grid):
+    from uv.uv_raster_coverage import analytic_coverage_bounds, certified_cell_lower
     lower, upper, reason = analytic_coverage_bounds(VT, F, FT)
+    cell_lower = None
+    if reason is None and grid is not None and not (grid & (grid - 1)):
+        cell_lower = certified_cell_lower(VT, F, FT, grid)
+        if cell_lower > upper:
+            lower, upper, reason = 0., 1., "inconsistent_bounds"
+        else:
+            lower = max(lower, cell_lower)
     fail, warn = rules["L2_coverage_fail"], rules["L2_coverage_warn"]
     if reason:
         tier = "UNVERIFIED"
@@ -582,7 +589,10 @@ def _coverage_bounds_evidence(VT, F, FT, rules):
         tier = "WARN"
     else:
         tier, reason = "UNVERIFIED", "interval_crosses_threshold"
-    return dict(lower=lower, upper=upper, coverage_only_tier=tier, reason=reason)
+    result = dict(lower=lower, upper=upper, coverage_only_tier=tier, reason=reason)
+    if cell_lower is not None:
+        result["certified_cell_lower"] = cell_lower
+    return result
 
 
 def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=None,
@@ -593,7 +603,8 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=Non
     优先级高于形状候选）。
     coverage_grid: 可选格栅边长（1–2048，不等于贴图边长 res）；只补充测量证据，
     分辨率不足时可能漏掉细岛。不修改阈值、判词或退出状态。
-    coverage_bounds: 可单独开启解析区间；不能证明区间同档则为 UNVERIFIED。
+    coverage_bounds: 可单独开启解析区间；同时给出 2 的幂次 grid 时加算可证明的
+    全格下界（不把格心占用当下界）。不能证明区间同档则为 UNVERIFIED。
     """
     if coverage_grid is not None:
         coverage_grid = _validated_coverage_grid(coverage_grid)
@@ -659,7 +670,7 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=Non
             diag.update(unique_raster=unique_coverage(VT, F, FT, coverage_grid),
                         grid=coverage_grid, sampling="cell_center")
         if coverage_bounds:
-            diag["analytic_bounds"] = _coverage_bounds_evidence(VT, F, FT, rules)
+            diag["analytic_bounds"] = _coverage_bounds_evidence(VT, F, FT, rules, coverage_grid)
         result["coverage_diagnostic"] = diag
     return result
 
@@ -687,7 +698,7 @@ def main(argv=None):
     ap.add_argument("--coverage-grid", type=int, metavar="N",
                     help="附加 N×N 格心占用估计（1–%d，不参与判词）" % MAX_COVERAGE_GRID)
     ap.add_argument("--coverage-bounds", action="store_true",
-                    help="附加裁剪后扇形三角并集的保守区间（不参与判词）")
+                    help="附加裁剪后扇形三角并集的保守区间；与 2 的幂次格栅同开可收紧下界")
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
     ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
                     help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")

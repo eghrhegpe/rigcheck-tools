@@ -77,10 +77,33 @@ def t_analytic_coverage_combs_and_budget():
 
 
 
+def t_analytic_coverage_deduplicates_equal_clipped_footprints():
+    # Different off-canvas bases, but each leaves the same area-1/8 triangle.
+    vt = [(.5, .5), (-1., -.25), (-1., 1.25), (-2., -.75), (-2., 1.75)]
+    corners = [[0, 1, 2], [4, 3, 0]]
+    assert rc.analytic_coverage_bounds(vt, corners, corners) == (.125, .125, None)
+
+
+
+def t_whole_cells_are_a_lower_bound_not_center_occupancy():
+    tiny = [(7/16, 7/16), (9/16, 7/16), (9/16, 9/16), (7/16, 9/16)]
+    face = [[0, 1, 2, 3]]
+    assert rc.unique_coverage(tiny, face, face, 1) == 1.
+    assert rc.certified_cell_lower(tiny, face, face, 1) == 0.
+    square = [(0., 0.), (.5, 0.), (.5, .5), (0., .5)]
+    lower = rc.certified_cell_lower(square, face, face, 128)
+    assert .22 < lower <= .25
+    reversed_stack = face + [[0, 3, 2, 1]]
+    assert rc.certified_cell_lower(square, reversed_stack, reversed_stack, 128) == lower
+
+
+
 def main():
     fns = (t_full_uv_square_is_fully_covered, t_half_uv_square_covered_half,
            t_overlapping_duplicate_counts_stack,
-           t_unique_array_coverage_clips_and_deduplicates, t_analytic_coverage_combs_and_budget)
+           t_unique_array_coverage_clips_and_deduplicates, t_analytic_coverage_combs_and_budget,
+           t_analytic_coverage_deduplicates_equal_clipped_footprints,
+           t_whole_cells_are_a_lower_bound_not_center_occupancy)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)

@@ -410,10 +410,25 @@ def t_return_contract():
     assert r['verdict']['tiers']['L3'] == 'READONLY'
     print('OK return_contract')
 
+def t_certificate_opt_in_preserves_formal_gate():
+    tri = [(0., 0.), (1., 0.), (0., 1.)]
+    mesh = _mesh([tri])
+    original = GT.gate_tier(*mesh, coverage_bounds=True)
+    combined = GT.gate_tier(*mesh, coverage_bounds=True, coverage_grid=64)
+    bounds = combined.pop("coverage_diagnostic")["analytic_bounds"]
+    assert 0. < bounds["certified_cell_lower"] < .5
+    original_bounds = original.pop("coverage_diagnostic")["analytic_bounds"]
+    assert "certified_cell_lower" not in original_bounds
+    assert combined == original and bounds["coverage_only_tier"] == "PASS"
+    fewer = GT.gate_tier(*mesh, coverage_bounds=True, coverage_grid=63)
+    assert "certified_cell_lower" not in fewer["coverage_diagnostic"]["analytic_bounds"]
+
+
 
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
          t_unique_coverage_does_not_double_count_legal_stack,
          t_unique_coverage_only_reports_on_valid_l0,
+         t_certificate_opt_in_preserves_formal_gate,
          t_coverage_bounds_clip_empty_and_partial_canvas,
          t_coverage_bounds_can_run_without_raster,
          t_coverage_bounds_enclose_area_missed_by_thin_comb_grid,

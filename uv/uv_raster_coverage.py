@@ -71,9 +71,56 @@ MAX_BOUNDS_TRIANGLES = 65_536
 _MAX_COMPONENT_PAIR_SCAN = 16
 
 
-def _canvas_polygon(triangle):
-    p = [tuple(Fraction(x) for x in xy) for xy in triangle]
-    for axis, edge, direction in ((0, 0, 1), (0, 1, -1), (1, 0, 1), (1, 1, -1)):
+def certified_cell_lower(VT, F, FT, G):
+    """Lower bound from cells provably inside individual fan triangles."""
+    if not 1 <= G <= 2048 or G & (G - 1):
+        raise ValueError("certified cells require a power-of-two grid up to 2048")
+    scale = 1 << 22
+    step = scale // G
+    lines = np.arange(G, dtype=np.int64) * step
+    covered = np.zeros((G, G), dtype=bool)
+    for triangle in _fan_triangles(VT, F, FT):
+        # Skipping coordinates outside the int64 proof range only weakens a
+        # lower bound. Power-of-two scaling preserves binary64; rounding contributes at most 0.5.
+        if not all(-1 <= x <= 2 for uv in triangle for x in uv):
+            continue
+        tri = tuple(tuple(round(float(x) * scale) for x in uv) for uv in triangle)
+        (x, y), (u, v), (w, z) = tri
+        orient = (u - x) * (z - y) - (v - y) * (w - x)
+        if not orient:
+            continue
+        if orient < 0:
+            tri = (tri[0], tri[2], tri[1])
+        xs, ys = zip(*tri)
+        i0, i1 = max(0, -(-min(xs) // step)), min(G, max(xs) // step)
+        j0, j1 = max(0, -(-min(ys) // step)), min(G, max(ys) // step)
+        if i0 >= i1 or j0 >= j1:
+            continue
+        region = covered[j0:j1, i0:i1]
+        if region.all():
+            continue
+        I, J = lines[i0:i1], lines[j0:j1]
+        full = np.ones(region.shape, dtype=bool)
+        for (x, y), (u, v) in zip(tri, tri[1:] + tri[:1]):
+            dx, dy = u - x, v - y
+            # For the affine edge expression, these are the worst corners.
+            rx = I + (step if dy > 0 else 0) - x
+            ry = J + (step if dx < 0 else 0) - y
+            wx = max(abs(i0 * step - x), abs(i1 * step - x))
+            wy = max(abs(j0 * step - y), abs(j1 * step - y))
+            # d=b-a and r=corner-a. Rounding errors are at most 1 and 1/2
+            # per component: 2*|Δ det(d,r)| <= 2*(wx+wy)+|dx|+|dy|+2.
+            # Under [-1,2] input bounds the scaled products fit int64.
+            err2 = 2 * (wx + wy) + abs(dx) + abs(dy) + 2
+            full &= 2 * ((dx * ry)[:, None] - (dy * rx)[None, :]) > err2
+        region |= full
+    return int(covered.sum()) / (G * G)
+
+
+
+def _canvas_polygon(triangle, scale):
+    p = triangle
+    for axis, edge, direction in ((0, 0, 1), (0, scale, -1), (1, 0, 1), (1, scale, -1)):
         if not p:
             break
         out = []
@@ -82,7 +129,7 @@ def _canvas_polygon(triangle):
         for curr in p:
             d1 = direction * (curr[axis] - edge)
             if (d0 < 0) != (d1 < 0):
-                t = d0 / (d0 - d1)
+                t = Fraction(d0, d0 - d1)
                 out.append(tuple(a + t * (b - a) for a, b in zip(prev, curr)))
             if d1 >= 0:
                 out.append(curr)
@@ -100,7 +147,7 @@ def _inside_disjoint(a, b):
     return False
 
 
-def _component_interval(component, axis):
+def _component_interval(component, axis, square):
     lower = max(lo for _, lo, _ in component)
     if 1 < len(component) <= _MAX_COMPONENT_PAIR_SCAN:
         # Greedily build a proven non-overlapping subset in small components.
@@ -113,25 +160,25 @@ def _component_interval(component, axis):
     coords = [p[1 - axis] for poly, _, _ in component for p in poly]
     extent = max(p[axis] for poly, _, _ in component for p in poly)
     start = min(p[axis] for poly, _, _ in component for p in poly)
-    rect = (extent - start) * (max(coords) - min(coords)) * _AREA_UNIT
-    rect_up = -(-rect.numerator // rect.denominator)
+    rect = (extent - start) * (max(coords) - min(coords))
+    rect_up = -(-(rect.numerator * _AREA_UNIT) // (rect.denominator * square))
     return lower, min(rect_up, sum(hi for _, _, hi in component))
 
 
-def _axis_interval(polygons, axis):
+def _axis_interval(polygons, axis, square):
     # Projection components have disjoint interiors, so their intervals add.
     intervals = [(min(p[axis] for p in poly), max(p[axis] for p in poly), poly, lo, hi)
                  for poly, lo, hi in polygons]
     component, top, lower, upper = [], 0, 0, 0
     for start, end, poly, lo, hi in sorted(intervals, key=lambda x: x[0]):
         if component and start >= top:
-            a, b = _component_interval(component, axis)
+            a, b = _component_interval(component, axis, square)
             lower, upper = lower + a, upper + b
             component = []
         top = max(top, end)
         component.append((poly, lo, hi))
     if component:
-        a, b = _component_interval(component, axis)
+        a, b = _component_interval(component, axis, square)
         lower, upper = lower + a, upper + b
     return lower, upper
 
@@ -140,21 +187,33 @@ def analytic_coverage_bounds(VT, F, FT, *, max_triangles=MAX_BOUNDS_TRIANGLES):
     """Conservative clipped fan-triangle union interval on finite validated UVs."""
     if sum(len(f) - 2 for f in F) > max_triangles:
         return 0., 1., "triangle_budget_exceeded"
-    polygons = []
-    seen = set()
-    for triangle in _fan_triangles(VT, F, FT):
-        identity = tuple(sorted(tuple(float(coord) for coord in uv) for uv in triangle))
-        if identity in seen:
-            continue
-        seen.add(identity)
-        poly = _canvas_polygon(identity)
+    triangles = dict.fromkeys(
+        tuple(sorted(tuple(float(coord) for coord in uv) for uv in triangle))
+        for triangle in _fan_triangles(VT, F, FT))
+    # Binary64 vertices share an exact power-of-two lattice. Do most arithmetic
+    # with integers on that lattice; only new clipping intersections may be
+    # non-dyadic. Limit collection to vertices in the already-budgeted triangles.
+    ratios = {x: x.as_integer_ratio() for tri in triangles for uv in tri for x in uv}
+    scale = max((d for _, d in ratios.values()), default=1)
+    square = scale * scale
+    coords = {x: n * (scale // d) for x, (n, d) in ratios.items()}
+
+    polygons = {}
+    for identity in triangles:
+        triangle = tuple((coords[x], coords[y]) for x, y in identity)
+        if all(0 <= x <= scale and 0 <= y <= scale for x, y in triangle):
+            poly = triangle
+        else:
+            poly = _canvas_polygon(triangle, scale)
         area2 = sum(x * v - y * u for (x, y), (u, v) in zip(poly, poly[1:] + poly[:1]))
         if not area2:
             continue
-        area_units = abs(area2) * (_AREA_UNIT // 2)
-        lo, rem = divmod(area_units.numerator, area_units.denominator)
-        polygons.append((poly if area2 > 0 else poly[::-1], lo, lo + bool(rem)))
-    x, y = (_axis_interval(polygons, axis) for axis in (0, 1))
+        footprint = tuple(sorted(poly))
+        if footprint in polygons:
+            continue
+        lo, rem = divmod(abs(area2.numerator) * (_AREA_UNIT // 2), area2.denominator * square)
+        polygons[footprint] = (poly if area2 > 0 else poly[::-1], lo, lo + bool(rem))
+    x, y = (_axis_interval(polygons.values(), axis, square) for axis in (0, 1))
     lower, upper = max(x[0], y[0]), min(x[1], y[1], _AREA_UNIT)
     return lower / _AREA_UNIT, upper / _AREA_UNIT, None
 
