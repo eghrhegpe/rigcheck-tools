@@ -1814,8 +1814,7 @@ def _peek_codes(here: Path, rel: str):
     用 AST 读源码而不是 import 模块：探针 import 有副作用风险，lint 必须秒级、零 import。
     """
     import ast
-    import registry
-    tree = fastast.parse(registry.script_file(here, rel).read_text(encoding="utf-8", errors="replace"))
+    tree = fastast.parse(_probe_impl_path(here, rel).read_text(encoding="utf-8", errors="replace"))
     found = set()
     for node in fastast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -1825,26 +1824,86 @@ def _peek_codes(here: Path, rel: str):
     return found
 
 
+def _probe_impl_path(here: Path, rel: str) -> Path:
+    """探针真源文件：旧路径若是「兼容转发 shim」（模块顶层只有 `from core.<mod> import ...`、
+    没有自己的 def/class），跟到 core/<mod>.py 取实现（最多 5 跳，防环）。
+
+    2026-12-20：glb_uv_peek / glb_texture_peek 下沉 core 后旧路径只剩多行 re-export，
+    `_peek_codes` 直接读 shim 会收集到空码表（契约与源码两侧一起失真）。
+    """
+    import ast
+    import registry
+    p = registry.script_file(here, rel)
+    seen = set()
+    for _ in range(5):
+        try:
+            key = p.resolve()
+        except OSError:
+            key = p
+        if key in seen:
+            break
+        seen.add(key)
+        try:
+            tree = fastast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            break
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for n in tree.body):
+            break                        # 自己就是实现件，不再跟
+        mod = None
+        for node in tree.body:
+            if (isinstance(node, ast.ImportFrom) and node.module
+                    and node.module.startswith("core.") and (node.level or 0) == 0):
+                mod = node.module.split(".")[1]
+                break
+        if not mod:
+            break
+        cand = here / "core" / f"{mod}.py"
+        if not cand.is_file():
+            break
+        p = cand
+    return p
+
+
+def _rev_from_file(path: Path, here: Path, seen: set):
+    """在一个文件里找 REV 字面量；没有就沿 `from core.<mod> import ... REV ...`（单名或多行括号均可）递归。"""
+    import ast
+    try:
+        key = path.resolve()
+    except OSError:
+        key = path
+    if key in seen:
+        return None
+    seen.add(key)
+    src = path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r'^REV\s*=\s*"([^"]+)"', src, re.M)
+    if m:
+        return m.group(1)
+    try:
+        tree = fastast.parse(src)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("core."):
+            if any(a.name == "REV" for a in node.names):
+                cand = here / "core" / f"{node.module.split('.')[1]}.py"
+                if cand.is_file():
+                    got = _rev_from_file(cand, here, seen)
+                    if got:
+                        return got
+    return None
+
+
 def _peek_rev(here: Path, rel: str) -> str:
     """探针脚本自记的 REV 常量（只读源码取字面量，不 import）。
 
-    2026-12-20：REV 可以下沉 core 后由 `from core.<mod> import REV` 再导出（glb_uv_peek
-    改走 core/uv_peek_rev.py，基础设施 docgen 只允许依赖 core），这里两条路都认：
-    本文件里直接 `REV = "..."` 优先，其次跟 `from core.<mod> import REV` 去 core/<mod>.py 取字面量。
+    2026-12-20：REV 下沉 core 后由 shim 多行 `from core.<mod> import (..., REV, ...)` 再导出
+    （glb_uv_peek → core/glb_uv_peek.py → core/uv_peek_rev.py），这里沿 core import 逐跳找到字面量。
     """
     import registry
-    src = registry.script_file(here, rel).read_text(encoding="utf-8", errors="replace")
-    m = re.search(r'^REV\s*=\s*"([^"]+)"', src, re.M)
-    if not m:
-        mi = re.search(r'^\s*from\s+core\.(\w+)\s+import\s+REV\b', src, re.M)
-        if mi:
-            core_p = here / "core" / f"{mi.group(1)}.py"
-            if core_p.is_file():
-                m = re.search(r'^REV\s*=\s*"([^"]+)"',
-                              core_p.read_text(encoding="utf-8", errors="replace"), re.M)
-    if not m:
+    got = _rev_from_file(registry.script_file(here, rel), here, set())
+    if not got:
         raise SystemExit(f"toollint: {rel} 缺 REV 常量，生成件无法渲染")
-    return m.group(1)
+    return got
 
 
 def render_viewer_contract(here: Path) -> str:
