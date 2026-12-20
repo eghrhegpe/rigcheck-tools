@@ -16,7 +16,7 @@
   "dup_excess"
  ],
  "baseline": {
-  "files_gt_600": 2,
+  "files_gt_600": 0,
   "func_args_ge_6": 48,
   "func_args_ge_10": 5,
   "funcs_gt_120": 0,
@@ -25,7 +25,7 @@
   "obj_reader_funcs": 0,
   "manual_obj_parsers": 0,
   "sys_path_insert_files": 63,
-  "bare_uv_import_files": 22,
+  "bare_uv_import_files": 24,
   "dup_groups": 0,
   "dup_excess": 0
  },
