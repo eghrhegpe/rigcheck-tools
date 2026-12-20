@@ -2987,7 +2987,7 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, params=None, **overrides):
     return _merge_pack_result(ctx)
 
 
-def main():
+def _build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
@@ -3027,7 +3027,10 @@ def main():
                         help='report shortlisted, attempted and untried options per region for --body-exchange')
     parser.add_argument('--joint-release',action='store_true',help='with --garment-flow, close slit groups while releasing 3 to 8 hidden fold edges and forbid chart growth')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
-    args = parser.parse_args()
+    return parser
+
+
+def _validate_args(parser, args):
     if args.body_exchange_summary and args.body_exchange is None:
         parser.error('--body-exchange-summary requires --body-exchange')
     if args.garment_flow and not args.body_exchange:
@@ -3099,30 +3102,39 @@ def main():
         parser.error('larger groups require --recut')
     if args.output.exists() or args.report.exists() or args.report.suffix.lower() != '.json' or args.output.suffix.lower() != '.obj':
         parser.error('use fresh OBJ and JSON paths')
+
+
+def _load_mesh(parser, args):
     v, uv, f, ft = plan.core.load_obj(str(args.source))
     if not len(f) or any(len(row) != 3 for row in f):
         parser.error('expected triangles')
     f, ft = f.astype(int), ft.astype(int)
     if ft.min() < 0 or ft.max() >= len(uv) or f.min() < 0 or f.max() >= len(v):
         parser.error('incomplete mesh or UV')
-    try:
-        with tempfile.TemporaryDirectory(prefix='island_retry_') as tmp:
-            packed, decisions = merge(
-                v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
-                recut=args.recut, group_size=args.group_size, small_first=args.small_first,
-                scope=args.scope, edge_only=args.edge_only,
-                pair_nonmanifold=args.pair_nonmanifold, long_first=args.long_first,
-                slit_rounds=args.slit_rounds, boundary_weld=args.boundary_weld,
-                delta=args.stretch_delta, tail_only=args.tail_slits,
-                local_slit=args.local_slit, arap=args.arap, multi=args.arap_multi,
-                strand_seed=args.strand_seed, protect_crown=args.protect_crown,
-                face_seed=args.face_seed, forward_cluster=args.forward_cluster,
-                relocate=args.body_exchange or args.crown_relocate, elastic=args.elastic_cap,
-                depth=args.crease_path,
-                init=('garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init),
-                candidate_id=args.path_candidate, joint_release=args.joint_release,
-                body_exchange_summary=args.body_exchange_summary)
-    except NoCandidate as error:
+    return v, uv, f, ft
+
+
+def _run_merge(args, mesh):
+    v, uv, f, ft = mesh
+    with tempfile.TemporaryDirectory(prefix='island_retry_') as tmp:
+        return merge(
+            v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
+            recut=args.recut, group_size=args.group_size, small_first=args.small_first,
+            scope=args.scope, edge_only=args.edge_only,
+            pair_nonmanifold=args.pair_nonmanifold, long_first=args.long_first,
+            slit_rounds=args.slit_rounds, boundary_weld=args.boundary_weld,
+            delta=args.stretch_delta, tail_only=args.tail_slits,
+            local_slit=args.local_slit, arap=args.arap, multi=args.arap_multi,
+            strand_seed=args.strand_seed, protect_crown=args.protect_crown,
+            face_seed=args.face_seed, forward_cluster=args.forward_cluster,
+            relocate=args.body_exchange or args.crown_relocate, elastic=args.elastic_cap,
+            depth=args.crease_path,
+            init=('garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init),
+            candidate_id=args.path_candidate, joint_release=args.joint_release,
+            body_exchange_summary=args.body_exchange_summary)
+
+
+def _no_candidate(args, error):
         # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
         args.output.parent.mkdir(exist_ok=True, parents=True)
         plan.write_json(args.report, dict(source=str(args.source), scope=args.scope, failed=True,
@@ -3130,6 +3142,10 @@ def main():
                                           strand_seed=args.strand_seed), indent=2)
         print(0, 0, 'NO_CANDIDATE', args.scope, [str(error)])
         return 1
+
+
+def _summarize_output(args, mesh, packed, decisions):
+    v, uv, f, ft = mesh
     texture, indices = np.unique(packed.reshape(-1, 2), axis=0, return_inverse=True)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     retry.legal.write_uv_obj_preserving(args.source, args.output, v, texture, f, indices.reshape(-1, 3), v, f)
@@ -3176,6 +3192,19 @@ def main():
             report['directions'][name] = [hair.stats(*hair.angles(v, f, ids, t, field)[1:])
                                           for t in (uv[ft], saved[lookup.astype(int)])]
     plan.write_json(args.report, report, indent=2)
+    return report, verdict
+
+
+def main():
+    parser = _build_parser()
+    args = parser.parse_args()
+    _validate_args(parser, args)
+    mesh = _load_mesh(parser, args)
+    try:
+        packed, decisions = _run_merge(args, mesh)
+    except NoCandidate as error:
+        return _no_candidate(args, error)
+    report, verdict = _summarize_output(args, mesh, packed, decisions)
     print(len(decisions), sum(row['accepted'] for row in decisions), verdict, report['semantic'], report['reasons'])
     return 0 if verdict in ('OK', 'SEAM_CLEAN') and report['semantic'] == 'PASS' else 1
 

@@ -689,6 +689,44 @@ class CoarsenTests(unittest.TestCase):
         self.assertTrue(str(error).startswith('no valid crown candidate: '))
         self.assertIs(error.rows, rows)
 
+    def test_cli_validation_and_no_candidate_report(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        import io
+        import json
+        import tempfile
+        parser = tool._build_parser()
+        args = parser.parse_args(['in.obj', 'out.obj', '--report', 'rep.json',
+                                  '--rounds', '0', '--scope', 'details'])
+        self.assertIsNone(tool._validate_args(parser, args))
+        self.assertEqual(args.scope, 'details')
+        for argv in (['prog', 'in.obj', 'out.obj', '--report', 'rep.json', '--elastic-cap'],
+                     ['prog', 'in.obj', 'out.obj', '--report', 'rep.json', '--arap'],
+                     ['prog', 'in.obj', 'out.obj', '--report', 'rep.json',
+                      '--path-init', 'progressive']):
+            with self.subTest(argv=argv), patch.object(sys, 'argv', argv), \
+                    redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                tool.main()
+            self.assertEqual(raised.exception.code, 2)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / 'in.obj'
+            source.write_text('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n', encoding='utf-8')
+            output, report = root / 'out.obj', root / 'rep.json'
+            rows = [dict(fraction=0.08, reject='direction')]
+            argv = ['prog', str(source), str(output), '--report', str(report),
+                    '--rounds', '0', '--scope', 'details']
+            stdout = io.StringIO()
+            with patch.object(sys, 'argv', argv), \
+                    patch.object(tool, '_run_merge', side_effect=tool.NoCandidate('details', rows)), \
+                    redirect_stdout(stdout):
+                code = tool.main()
+            self.assertEqual(code, 1)
+            self.assertIn('NO_CANDIDATE details', stdout.getvalue())
+            ledger = json.loads(report.read_text(encoding='utf-8'))
+            self.assertTrue(ledger['failed'])
+            self.assertEqual(ledger['candidates'], rows)
+            self.assertFalse(output.exists())
+
 
 if __name__ == '__main__':
     unittest.main()
