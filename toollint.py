@@ -4027,158 +4027,210 @@ def run_tree(path: Path) -> int:
 #   · `run_tier("fast")`：跑 `rule_contract` 里 tier=fast 的**全部**规则（全量口径），约 9.7s，接在 pre-push
 # 规则集合**只从 rule_contract 取**，这里不再手抄一份名单（两份名单必然漂移）。
 # 契约里登记了但没有调用适配 ⇒ 直接 rc=2，不静默跳过——「漏跑一条」比「跑慢」严重得多。
-_TIER_TAG = {
-    "check_family_health": "family-health",
-    "check_def_drift": "def-drift",
-    "check_tools_registry": "tools-registry",
-    "check_index": "index",
-    "check_index_coverage": "index-coverage",
-    "check_scripts_increment": "scripts-increment",
-    "check_entry_convention": "entry-conv",
-    "check_stdio_guard": "stdio-guard",
-    "check_rc_wording": "rc-wording",
-    "check_hook_integrity": "hook-integrity",
-    "check_guard_wiring": "guard-wiring",
-}
+# ── fast 层运行时注册表：一条规则只在一处登记（tag / fix / call / verdict）──
+# 旧实现把 tag、修法、调用、判读拆成 4 个平行结构（_TIER_TAG/_TIER_FIX/_tier_call/
+# _tier_verdict 的 if 链），新增规则漏登记其中一处就会静默跳过。这里合成单一真源，
+# 同时 _TIER_TAG / _TIER_FIX 保留为派生只读视图，兼容既有测试与报告。
+
+def _verdict_family_health(res):
+    if res.get("skipped"):
+        return 0, f"跳过（{res['skipped']}）"
+    if res.get("error"):
+        return 2, "判不了：" + res["error"]
+    stray = res.get("stray") or []
+    if stray:
+        return 1, (f"族目录混入不合前缀件 {len(stray)}：{'、'.join(stray)}"
+                   "（会让该族掉出判定，其余件检查静默消失）"
+                   " → 修：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用")
+    bad = len(res["dup_boot"]) + len(res["boot_before_doc"]) + len(res["f821"])
+    if bad:
+        detail = []
+        if res["dup_boot"]:
+            detail.append("引导块重复：" + "、".join(res["dup_boot"]))
+        if res["boot_before_doc"]:
+            detail.append("引导块在 docstring 之前：" + "、".join(res["boot_before_doc"]))
+        if res["f821"]:
+            detail.append("F821 未定义名 " + str(len(res["f821"])) + " 处（首条：" + res["f821"][0][:120] + "）")
+        return 1, f"卫生问题 {bad} 处：" + "；".join(detail)
+    return 0, f"{res['checked']} 件引导唯一/位置正确/无未定义名"
 
 
-# 每条失败规则对应的「怎么修」——fast 层红的时候给人一句可执行的下一步，而不是只报数字。
-_TIER_FIX = {
-    "check_family_health": "族目录文件必须以 <族名>_ 开头：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用",
-    "check_def_drift": "同一模块顶层有同名但签名不同的 def/class：删掉被覆盖的那份或改名",
-    "check_tools_registry": "修 _rigcheck/rigcheck_tools.py 的 file/entry：文件不存在就改名/补件，entry 不是真子命令就改对",
-    "check_scripts_increment": "把新脚本登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import",
-    "check_hook_integrity": "把 .githooks 钩子按 _rigcheck/hooks/install.sh 装到 core.hooksPath 指向的目录并加可执行位",
+def _verdict_def_drift(res):
+    drift, unparsed = res
+    rc = 1 if drift else (2 if unparsed else 0)
+    return rc, f"同名重定义 {len(drift)} 处" + (f" / 未判 {len(unparsed)}" if unparsed else "")
+
+
+def _verdict_tools_registry(res):
+    if res.get("skipped"):
+        return 0, f"跳过（{res['skipped']}）"
+    if res.get("error"):
+        return 1, res["error"]
+    bad = len(res["missing"]) + len(res["bad_entry"])
+    return (1 if bad else 0), (f"缺文件 {len(res['missing'])} / 坏 entry {len(res['bad_entry'])}"
+                               f" / 未收编 {res['unreferenced']}")
+
+
+def _verdict_index(res):
+    from registry import CATALOG_NAME
+    doc_name, scripts, missing, _temps = res
+    if doc_name is None:
+        return 0, "无 docs/016（工具仓单独 checkout 属正常）"
+    summary = f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
+    if missing:
+        summary += f"（{'、'.join(missing)}） → 修：{_index_repair(doc_name == CATALOG_NAME)}"
+    return (1 if missing else 0), summary
+
+
+def _verdict_index_coverage(res):
+    if res.get("skipped"):
+        return 0, f"跳过（{res['skipped']}）"
+    if res.get("error"):
+        return 2, "判不了：" + res["error"]
+    missing, extra = res["missing"], res.get("extra", [])
+    n = res["n_scripts"]
+    summary = f"覆盖 {n - len(missing)} / {n}"
+    issues = []
+    if missing:
+        issues.append("缺：" + "、".join(missing))
+    if extra:
+        issues.append("多余：" + "、".join(extra))
+    if res.get("noncanonical") and not issues:
+        issues.append("格式或顺序不一致")
+    if issues:
+        summary += f"，{'；'.join(issues)} → 修：{_index_repair('noncanonical' in res)}"
+    return (1 if issues else 0), summary
+
+
+def _verdict_scripts_increment(res):
+    if res.get("skipped"):
+        return 0, f"跳过（{res['skipped']}）"
+    if res.get("error"):
+        return 1, res["error"]
+    nu = res["new_unregistered"]
+    if nu:
+        return 1, (f"新增未收编 {len(nu)}：{'、'.join(nu)} / 存量 {len(res['stock_unregistered'])}"
+                   " → 修：登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import")
+    return 0, f"新增未收编 0 / 存量 {len(res['stock_unregistered'])}"
+
+
+def _verdict_entry_convention(res):
+    if getattr(res, "get", None) and res.get("skipped"):
+        return 0, f"跳过（{res['skipped']}）"
+    return 0, f"{len(res)} 个（只告警）"
+
+
+def _verdict_stdio_guard(res):
+    return (1 if res else 0), f"缺兜底 {len(res)}"
+
+
+def _verdict_rc_wording(res):
+    return 0, f"{len(res)} 处待改（只告警）"
+
+
+def _verdict_guard_wiring(res):
+    if res.get("skipped"):
+        return 0, f"跳过（{res['skipped']}）"
+    bad = res.get("unwired") or []
+    if not bad:
+        return 0, f"{res['checked']} 个安全边界声明，均已接线"
+    m = bad[0]
+    return 1, (f"{len(bad)}/{res['checked']} 个安全边界零调用者："
+               f"{m['module']} 的 {'/'.join(m['names'][:3])}（写了闸但没人走）")
+
+
+def _verdict_hook_integrity(res):
+    # 三态：已证实违反 → 1（违规）；证明不了 → 2（没判成，不许当通过）。
+    # 这条规则对自己的失败**没有豁免**：integrity 坏了就是红了，不降级放行。
+    st = res.get("status")
+    if st in ("POLICY", "INTEGRITY"):
+        f = res.get("findings") or ["未知"]
+        return 1, f"门禁不在执行路径 {len(f)} 处：{f[0]}"
+    if st == "UNPROVEN":
+        return 2, "无法证明被调用（远端不可达/超时），不按通过处理"
+    return 0, f"hooks 目录 {res['dir'].rsplit('/', 1)[-1]}（{res['kind']}）/ 存在且可执行"
+
+
+_TIER_SPECS = {
+    "check_family_health": {
+        "tag": "family-health",
+        "fix": "族目录文件必须以 <族名>_ 开头：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用",
+        "call": lambda root, here, catalog=None: check_family_health(here),
+        "verdict": _verdict_family_health,
+    },
+    "check_def_drift": {
+        "tag": "def-drift",
+        "fix": "同一模块顶层有同名但签名不同的 def/class：删掉被覆盖的那份或改名",
+        "call": lambda root, here, catalog=None: check_def_drift(here),
+        "verdict": _verdict_def_drift,
+    },
+    "check_tools_registry": {
+        "tag": "tools-registry",
+        "fix": "修 _rigcheck/rigcheck_tools.py 的 file/entry：文件不存在就改名/补件，entry 不是真子命令就改对",
+        "call": lambda root, here, catalog=None: check_tools_registry(root, here),
+        "verdict": _verdict_tools_registry,
+    },
+    "check_index": {
+        "tag": "index",
+        "call": lambda root, here, catalog=None: check_index(root, here, catalog=catalog),
+        "verdict": _verdict_index,
+    },
+    "check_index_coverage": {
+        "tag": "index-coverage",
+        "call": lambda root, here, catalog=None: check_index_coverage(root, here, catalog=catalog),
+        "verdict": _verdict_index_coverage,
+    },
+    "check_scripts_increment": {
+        "tag": "scripts-increment",
+        "fix": "把新脚本登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import",
+        "call": lambda root, here, catalog=None: check_scripts_increment(root, here),
+        "verdict": _verdict_scripts_increment,
+    },
+    "check_entry_convention": {
+        "tag": "entry-conv",
+        "call": lambda root, here, catalog=None: check_entry_convention(here),
+        "verdict": _verdict_entry_convention,
+    },
+    "check_stdio_guard": {
+        "tag": "stdio-guard",
+        "call": lambda root, here, catalog=None: check_stdio_guard(here),
+        "verdict": _verdict_stdio_guard,
+    },
+    "check_rc_wording": {
+        "tag": "rc-wording",
+        "call": lambda root, here, catalog=None: check_rc_wording(here),
+        "verdict": _verdict_rc_wording,
+    },
+    "check_hook_integrity": {
+        "tag": "hook-integrity",
+        "fix": "把 .githooks 钩子按 _rigcheck/hooks/install.sh 装到 core.hooksPath 指向的目录并加可执行位",
+        "call": lambda root, here, catalog=None: check_hook_integrity(here),
+        "verdict": _verdict_hook_integrity,
+    },
+    "check_guard_wiring": {
+        "tag": "guard-wiring",
+        "call": lambda root, here, catalog=None: check_guard_wiring(here),
+        "verdict": _verdict_guard_wiring,
+    },
 }
+_TIER_TAG = {k: v["tag"] for k, v in _TIER_SPECS.items()}
+_TIER_FIX = {k: v["fix"] for k, v in _TIER_SPECS.items() if v.get("fix")}
 
 
 def _tier_call(name, root: Path, here: Path, catalog=None):
-    if name == "check_family_health":
-        return check_family_health(here)
-    if name == "check_def_drift":
-        return check_def_drift(here)
-    if name == "check_tools_registry":
-        return check_tools_registry(root, here)
-    if name == "check_index":
-        return check_index(root, here, catalog=catalog)
-    if name == "check_index_coverage":
-        return check_index_coverage(root, here, catalog=catalog)
-    if name == "check_scripts_increment":
-        return check_scripts_increment(root, here)
-    if name == "check_entry_convention":
-        return check_entry_convention(here)
-    if name == "check_stdio_guard":
-        return check_stdio_guard(here)
-    if name == "check_rc_wording":
-        return check_rc_wording(here)
-    if name == "check_hook_integrity":
-        return check_hook_integrity(here)
-    if name == "check_guard_wiring":
-        return check_guard_wiring(here)
-    raise KeyError(name)
+    spec = _TIER_SPECS.get(name)
+    if spec is None:
+        raise KeyError(name)
+    return spec["call"](root, here, catalog)
 
 
 def _tier_verdict(name, res):
-    """一条规则的原始结果 → (rc, 摘要)。**每条显式分支**，不做通用反射渲染：
+    """一条规则的原始结果 → (rc, 摘要)。**每条显式适配**，不做通用反射渲染：
     `{"debt": 82}` 这种「正常存量」被通用规则当成违规，是分层最容易翻的车。"""
-    if name == "check_family_health":
-        if res.get("skipped"):
-            return 0, f"跳过（{res['skipped']}）"
-        if res.get("error"):
-            return 2, "判不了：" + res["error"]
-        stray = res.get("stray") or []
-        if stray:
-            return 1, (f"族目录混入不合前缀件 {len(stray)}：{'、'.join(stray)}"
-                       "（会让该族掉出判定，其余件检查静默消失）"
-                       " → 修：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用")
-        bad = len(res["dup_boot"]) + len(res["boot_before_doc"]) + len(res["f821"])
-        if bad:
-            detail = []
-            if res["dup_boot"]:
-                detail.append("引导块重复：" + "、".join(res["dup_boot"]))
-            if res["boot_before_doc"]:
-                detail.append("引导块在 docstring 之前：" + "、".join(res["boot_before_doc"]))
-            if res["f821"]:
-                detail.append("F821 未定义名 " + str(len(res["f821"])) + " 处（首条：" + res["f821"][0][:120] + "）")
-            return 1, f"卫生问题 {bad} 处：" + "；".join(detail)
-        return 0, f"{res['checked']} 件引导唯一/位置正确/无未定义名"
-    if name == "check_def_drift":
-        drift, unparsed = res
-        rc = 1 if drift else (2 if unparsed else 0)
-        return rc, f"同名重定义 {len(drift)} 处" + (f" / 未判 {len(unparsed)}" if unparsed else "")
-    if name == "check_tools_registry":
-        if res.get("skipped"):
-            return 0, f"跳过（{res['skipped']}）"
-        if res.get("error"):
-            return 1, res["error"]
-        bad = len(res["missing"]) + len(res["bad_entry"])
-        return (1 if bad else 0), (f"缺文件 {len(res['missing'])} / 坏 entry {len(res['bad_entry'])}"
-                                   f" / 未收编 {res['unreferenced']}")
-    if name == "check_index":
-        from registry import CATALOG_NAME
-        doc_name, scripts, missing, _temps = res
-        if doc_name is None:
-            return 0, "无 docs/016（工具仓单独 checkout 属正常）"
-        summary = f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
-        if missing:
-            summary += f"（{'、'.join(missing)}） → 修：{_index_repair(doc_name == CATALOG_NAME)}"
-        return (1 if missing else 0), summary
-    if name == "check_index_coverage":
-        if res.get("skipped"):
-            return 0, f"跳过（{res['skipped']}）"
-        if res.get("error"):
-            return 2, "判不了：" + res["error"]
-        missing, extra = res["missing"], res.get("extra", [])
-        n = res["n_scripts"]
-        summary = f"覆盖 {n - len(missing)} / {n}"
-        issues = []
-        if missing:
-            issues.append("缺：" + "、".join(missing))
-        if extra:
-            issues.append("多余：" + "、".join(extra))
-        if res.get("noncanonical") and not issues:
-            issues.append("格式或顺序不一致")
-        if issues:
-            summary += f"，{'；'.join(issues)} → 修：{_index_repair('noncanonical' in res)}"
-        return (1 if issues else 0), summary
-    if name == "check_scripts_increment":
-        if res.get("skipped"):
-            return 0, f"跳过（{res['skipped']}）"
-        if res.get("error"):
-            return 1, res["error"]
-        nu = res["new_unregistered"]
-        if nu:
-            return 1, (f"新增未收编 {len(nu)}：{'、'.join(nu)} / 存量 {len(res['stock_unregistered'])}"
-                       " → 修：登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import")
-        return 0, f"新增未收编 0 / 存量 {len(res['stock_unregistered'])}"
-    if name == "check_entry_convention":
-        if getattr(res, "get", None) and res.get("skipped"):
-            return 0, f"跳过（{res['skipped']}）"
-        return 0, f"{len(res)} 个（只告警）"
-    if name == "check_stdio_guard":
-        return (1 if res else 0), f"缺兜底 {len(res)}"
-    if name == "check_rc_wording":
-        return 0, f"{len(res)} 处待改（只告警）"
-    if name == "check_guard_wiring":
-        if res.get("skipped"):
-            return 0, f"跳过（{res['skipped']}）"
-        bad = res.get("unwired") or []
-        if not bad:
-            return 0, f"{res['checked']} 个安全边界声明，均已接线"
-        m = bad[0]
-        return 1, (f"{len(bad)}/{res['checked']} 个安全边界零调用者："
-                   f"{m['module']} 的 {'/'.join(m['names'][:3])}（写了闸但没人走）")
-    if name == "check_hook_integrity":
-        # 三态：已证实违反 → 1（违规）；证明不了 → 2（没判成，不许当通过）。
-        # 这条规则对自己的失败**没有豁免**：integrity 坏了就是红了，不降级放行。
-        st = res.get("status")
-        if st in ("POLICY", "INTEGRITY"):
-            f = res.get("findings") or ["未知"]
-            return 1, f"门禁不在执行路径 {len(f)} 处：{f[0]}"
-        if st == "UNPROVEN":
-            return 2, "无法证明被调用（远端不可达/超时），不按通过处理"
-        return 0, f"hooks 目录 {res['dir'].rsplit('/', 1)[-1]}（{res['kind']}）/ 存在且可执行"
-    raise KeyError(name)
+    spec = _TIER_SPECS.get(name)
+    if spec is None:
+        raise KeyError(name)
+    return spec["verdict"](res)
 
 
 def check_hook_integrity(here: Path) -> dict:

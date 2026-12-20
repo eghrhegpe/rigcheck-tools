@@ -6988,6 +6988,19 @@ class TestRuleContract(unittest.TestCase):
         self.assertEqual(set(), set(rc.RULES) - called,
                          "full run() 漏跑契约里的规则")
 
+    def test_fast_runtime_specs_are_complete(self):
+        """运行时注册表必须一条一档：tag 唯一、call/verdict 可调用、键集等于契约 fast 集。"""
+        import toollint
+        from infrastructure.lint import rule_contract as rc
+        self.assertEqual(set(rc.fast_rules()), set(toollint._TIER_SPECS))
+        tags = []
+        for name, spec in toollint._TIER_SPECS.items():
+            self.assertTrue(spec.get("tag"), f"{name}: 缺 tag")
+            self.assertTrue(callable(spec.get("call")), f"{name}: 缺 call")
+            self.assertTrue(callable(spec.get("verdict")), f"{name}: 缺 verdict")
+            tags.append(spec["tag"])
+        self.assertEqual(len(tags), len(set(tags)), "tag 重复会让报告无法定位规则")
+
     def test_fast_budget(self):
         from infrastructure.lint import rule_contract as rc
         self.assertLess(rc.fast_budget(), rc.FAST_BUDGET_S,
