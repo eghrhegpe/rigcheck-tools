@@ -56,6 +56,40 @@ class HairTests(unittest.TestCase):
                     self.assertFalse(changes)
                     np.testing.assert_array_equal(output, split)
 
+    def test_merge_round_options_and_call_modes(self):
+        growth = hair.field(self.points, self.mesh, self.ids)
+        split = self.uv.copy()
+        split[1] += [2, 0]
+        with tempfile.TemporaryDirectory() as directory:
+            def unwrap(script, args, blender):
+                np.save(args[1], self.uv)
+
+            opts = dict(growth=growth, blender=None, directory=directory, step=3)
+            cfg = hair.normalize_merge_round_params(opts)
+            self.assertEqual(cfg["step"], 3)
+            self.assertIs(cfg["growth"], growth)
+            with patch.object(hair.uv_regen, 'blender_script', unwrap):
+                legacy = hair.merge_round(self.points, self.mesh, self.ids, split,
+                                          growth, None, directory, 3)
+                keyword = hair.merge_round(self.points, self.mesh, self.ids, split, **opts)
+                params = hair.merge_round(self.points, self.mesh, self.ids, split,
+                                          params=opts)
+            for got in (keyword, params):
+                np.testing.assert_array_equal(got[0], legacy[0])
+                self.assertEqual(got[1], legacy[1])
+            bad_calls = (
+                (lambda: hair.normalize_merge_round_params({"nope": 1}), ValueError),
+                (lambda: hair.merge_round(self.points, self.mesh, self.ids, split,
+                                          growth, growth=growth, directory=directory, step=3),
+                 TypeError),
+                (lambda: hair.merge_round(self.points, self.mesh, self.ids, split,
+                                          growth, None, directory, nope=1), TypeError),
+            )
+            for call, error in bad_calls:
+                with self.assertRaises(error):
+                    call()
+
+
     def test_selection_requires_unambiguous_strand(self):
         with self.assertRaises(ValueError):
             hair.strand(self.points, self.mesh)

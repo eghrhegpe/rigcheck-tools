@@ -14,6 +14,7 @@ import uv_semantic_core as core
 import uv_peek
 import uv_regen
 from proc_io import write_json
+from core import uv_params as _uv_params
 import uv_seam_metrics as metrics
 from core.topo import components
 
@@ -98,7 +99,38 @@ def orient(vertices, mesh, subset, triangles, growth, rotate=True):
     return result, report
 
 
-def merge_round(vertices, mesh, subset, triangles, growth, blender, directory, step):
+_REQUIRED = object()
+_MERGE_ROUND_DEFAULTS = {
+    "growth": _REQUIRED, "blender": _REQUIRED, "directory": _REQUIRED, "step": _REQUIRED,
+}
+_MERGE_ROUND_LEGACY_KEYS = ("growth", "blender", "directory", "step")
+normalize_merge_round_params = _uv_params.make_param_normalizer(
+    _MERGE_ROUND_DEFAULTS, "merge_round")
+
+
+def _missing_merge_round_options(cfg):
+    missing = [key for key in _MERGE_ROUND_LEGACY_KEYS if cfg[key] is _REQUIRED]
+    if not missing:
+        return
+    suffix = "" if len(missing) == 1 else "s"
+    if len(missing) == 1:
+        quoted = "'%s'" % missing[0]
+    else:
+        quoted = ", ".join("'%s'" % key for key in missing[:-1]) + ", and '%s'" % missing[-1]
+    raise TypeError("merge_round() missing %d required positional argument%s: %s"
+                    % (len(missing), suffix, quoted))
+
+
+def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _MERGE_ROUND_LEGACY_KEYS]
+    if bad:
+        raise TypeError("merge_round() got an unexpected keyword argument '%s'" % bad[0])
+    cfg = _uv_params.bind_legacy_options(
+        normalize_merge_round_params, _MERGE_ROUND_LEGACY_KEYS,
+        legacy, options, "merge_round")
+    _missing_merge_round_options(cfg)
+    growth, blender, directory, step = (
+        cfg["growth"], cfg["blender"], cfg["directory"], cfg["step"])
     from collections import defaultdict
     from core.topo import lazy_union_find
     local = mesh[subset]
