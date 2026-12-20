@@ -109,6 +109,7 @@ deliver/deliver_snapshot.py
 deliver/deliver_whitelist.py
 diagnostics/experiment/arm_lab.py
 diagnostics/experiment/baseline_readings.py
+diagnostics/experiment/buried_band_calib.py
 diagnostics/experiment/clearance_screen.py
 diagnostics/experiment/fuzz_baseline.py
 diagnostics/experiment/hy31_bind_lab.py

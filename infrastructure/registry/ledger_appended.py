@@ -1613,6 +1613,12 @@ def apply(T):
         "purpose": "多版白模选版冲突维度空间定位图集（升格自 2026-12-18 春琉 .work 冲突定位图集）：P1 自穿模深度逐多边形热图 + 深穿簇空间聚类与射线可见性、P2 quadq 逐面拓扑缺陷、P3 连通件随机着色 + H1–H3/裙独立硬裁（复用 g1_pick._structure）与四条硬裁高度带叠加、G2 smart66 逐面 UV 岛密度、atlas_06 高度带×版本载荷矩阵、atlas_07 相对 --ref 基准版的深穿面空间差异（面心最近邻匹配）→ 正交 front/back 出 atlas_00..07.png + atlas_summary.json + atlas_ranking.json（排名/帕累托）+ atlas_faces.json（每版 ≥线深穿多边形索引 [poly, depth_mm] + 簇清单，供 Blender 按索引选中复核）+ atlas_ranking.json 的 recommendation（前沿内 无≥20mm阻断→硬裁→严格支配数 自动初筛倾向版本 + 理由 + 残留可见深穿簇 Top8 清理优先级，报告 §0.2）+ atlas_faces.json 的 visible_deep 可见深穿子集与簇 y_norm/seen_ratio/polys/visible_polys（簇级多边形索引可直接按簇选区清理，报告 §0.2 带可见面号样例） + atlas_report.md（文字摘要，--title 资产名前缀；§2c 外部对拍）+ 可选 --xcheck pml（已装 pymeshlab 时机械对拍自相交面选择 → atlas_crosscheck.json：recall/IoU/深度构成/贴面面号，不改读数）；只读诊断，不改闸门阈值/正式读数，退出码不表 pass/fail",
     }
 
+    # 2026-12-21：埋入复采候选下沿标定实验入口（只读，改生产同一条路径的常量后恢复）
+    T["buried_band_calib"] = {
+        "file": "diagnostics/experiment/buried_band_calib.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "埋入复采候选下沿 BURIED_RECHECK_MIN_FRAC 标定实验（只读）：每个白模解析一次几何，逐候选下沿临时改生产常量并调 g1gate._shell_rows(..., buried_area_recheck=True)，记录候选/复采对数、各状态计数、绕数工作量、耗时与跨种子/高密度参考组一致性；下沿≥5%为空带如实标记；precision/recall 需真值标注故输出 null；不改生产常量与 reports/ 读数，退出码不表 pass/fail",
+    }
+
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。
     T["part_select_apply"] = {
         "file": "tools/part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
