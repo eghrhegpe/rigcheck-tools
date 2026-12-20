@@ -914,6 +914,178 @@ def run_bone_live_gate(arm, meshes, probes, probe_empty, probe_deg, min_move, mi
     return g3, moves, dead, muted_n
 
 
+def build_gate_report(st):
+    """把 main 的局部状态快照组装成 GATE JSON 文档（字段顺序与旧实现一致）。"""
+    wsrc = st["wsrc"]
+    fail, warns = st["fail"], st["warns"]
+    max_share, min_cov, min_move = st["max_share"], st["min_cov"], st["min_move"]
+    min_verts, max_owner, probe_deg = st["min_verts"], st["max_owner"], st["probe_deg"]
+    arm, meshes, total = st["arm"], st["meshes"], st["total"]
+    _scope, _scope_v = st["_scope"], st["_scope_v"]
+    o = st["o"]
+    g1, big = st["g1"], st["big"]
+    g2, cov, worst = st["g2"], st["cov"], st["worst"]
+    g3, moves, probe_empty, dead = st["g3"], st["moves"], st["probe_empty"], st["dead"]
+    g4, owner, top = st["g4"], st["owner"], st["top"]
+    g5, height = st["g5"], st["height"]
+    g2b, part_zero, part_partial = st["g2b"], st["part_zero"], st["part_partial"]
+    g8, clip_info = st["g8"], st["clip_info"]
+    g10, finger_mode, finger_rows = st["g10"], st["finger_mode"], st["finger_rows"]
+    g9, chain_mode, weighted, chain_bad = st["g9"], st["chain_mode"], st["weighted"], st["chain_bad"]
+    engine, dm = st["engine"], st["dm"]
+    union_all, union, union_class, bb_multi = st["union_all"], st["union"], st["union_class"], st["bb_multi"]
+    g6, g6_raw, g6_shot = st["g6"], st["g6_raw"], st["g6_shot"]
+    worst6, rows6 = st["worst6"], st["rows6"]
+    g6t, torso_probe, tclasses = st["g6t"], st["torso_probe"], st["tclasses"]
+    worst_t, wt, wpart, wbone = st["worst_t"], st["wt"], st["wpart"], st["wbone"]
+    sect_png, sect_mat, mat_cells, mat_rows = st["sect_png"], st["sect_mat"], st["mat_cells"], st["mat_rows"]
+    rows_t, tb, arm_b, arm_parts, pb_all, _bmap = (
+        st["rows_t"], st["tb"], st["arm_b"], st["arm_parts"], st["pb_all"], st["_bmap"])
+    g7, pen = st["g7"], st["pen"]
+    g6r, rigid_share, raw_share, g6r_raw = st["g6r"], st["rigid_share"], st["raw_share"], st["g6r_raw"]
+    acc_rows, acc_share, acc_verdict = st["acc_rows"], st["acc_share"], st["acc_verdict"]
+    rigid_parts, dom_bad = st["rigid_parts"], st["dom_bad"]
+    doc = {"rev": GATE_REV,
+           "weights_source": wsrc,
+           "fail": fail,
+           "warns": warns,
+           "thresholds": {"max_share": max_share, "min_cov": min_cov,
+                          "min_move_mm": min_move, "min_moved_verts": min_verts,
+                          "max_owner": max_owner,
+                          "probe_deg": probe_deg},
+           "scope": {"verdict": _scope_v, "arm": arm.name, "meshes": len(meshes),
+                     "verts": total, "unbound": _scope["unbound"],
+                     "other_armatures": _scope["other"]},
+           "g1": {"verdict": g1, "max_share": round(big / max(1, total), 4),
+                  "parts": len(meshes), "verts": total},
+           "g2": {"verdict": g2, "coverage": round(cov, 4), "worst": worst},
+           "g3": {"verdict": g3,
+                  "moves": {b: {"max_mm": (None if m is None else round(m, 2)),
+                                "n_moved": c, "as": a, "bone_type": k}
+                            for b, m, c, a, k in moves},
+                  "expected_empty": sorted(probe_empty),
+                  "min_moved_verts": min_verts, "dead": dead},
+           "g4": {"verdict": g4, "owner": round(owner, 4),
+                  "top": [[k, round(v, 2)] for k, v in top]},
+           "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
+                  "bones": [[n, round(r, 3)] for n, r in g5]},
+           "g2b": {"verdict": g2b,
+                   "zero_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_zero],
+                   "partial_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_partial]},
+           "g8": {"verdict": g8,
+                  "clips": clip_info.get("clips", []),
+                  "dead": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
+                            "bone_mm": round(r["bone_mm"], 1)} for r in clip_info.get("dead", [])],
+                  "big_suspect": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
+                                   "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
+                                  for r in clip_info.get("big_suspect", [])],
+                  "reason": clip_info.get("reason")},
+           "g10": {"verdict": g10, "mode": finger_mode,
+                   "expect": int(o.get("finger-expect", 5)),
+                   "sides": [{"side": r["side"], "digits": r["digits"],
+                              "hand_verts": r["hand_verts"],
+                              "tips": r["tip_candidates"],
+                              "web": r.get("web"),
+                              "points": [p for _, p in r["points"]]} for r in finger_rows]},
+           "g9": {"verdict": g9, "mode": chain_mode,
+                  "weighted": len(weighted),
+                  "broken": [{"bone": b, "parent": p, "verts": n}
+                             for b, p, n in chain_bad]},
+           "engine": bool(engine),
+           "deform_model": dm,
+           "union": ("all" if union_all else bool(union)),
+           "union_class": union_class if union_all else None,
+           "bbone_multi": len(bb_multi),
+           "g6": {"verdict": g6, "verdict_raw": g6_raw,
+                  "auto_shot": g6_shot,
+                  "worst": {c: (None if not worst6.get(c) else
+                                {"p999": round(worst6[c]["p999"], 3),
+                                 "max": round(worst6[c]["ratio"], 3),
+                                 "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
+                  "cells": len(rows6),
+                  "parts": [] if union else _by_part(rows6)},
+           "g6t": {"verdict": g6t,
+                   "torso_probe": torso_probe,
+                   "classes": sorted(tclasses),
+                   "worst": (None if not worst_t else
+                             {"p999": round(wt["p999"], 3),
+                              "els": round(wt.get("els", 0.0), 4),
+                              "abs_p999_mm": round(wt.get("abs_p999_mm", 0.0), 2),
+                              "abs_max_mm": round(wt.get("abs_max_mm", 0.0), 2),
+                              "class": wt.get("class"),
+                              "spike_rate": round(wt.get("spike_rate", 0.0), 5),
+                              "part": wpart,
+                              "bone": wbone,
+                              "deg": wt["x"]}),
+                   "auto_section": sect_png,
+                   "auto_section_matrix": sect_mat,
+                   "auto_section_matrix_cells": mat_cells,
+                   "section_matrix_rows": mat_rows,
+                   "parts": [] if union else
+                            _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
+                                                  else set(tb)) for n in pb_all}, _bmap)},
+           "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
+                   "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
+                   "worst": pen.get("worst")} |
+                  ({"hair": pen.get("hair"), "total": pen.get("total"), "hair_links": pen.get("hair_links"),
+                    "limit": pen.get("limit"), "reason": pen.get("reason")} if pen else {})),
+           "motion_smoke": {"ran": bool(rows6 or clip_info.get("clips")),
+                            "g6": g6, "g8": g8,
+                            "clip": len(clip_info.get("clips", [])),
+                            "cells": len(rows6),
+                  "parts": _by_part(rows6)},
+           "g6r": {"verdict": g6r, "rigid_share": round(100 * rigid_share, 2),
+                   "raw_verdict": g6r_raw, "raw_share": round(100 * raw_share, 2),
+                   "accessories": [{"part": nm, "verts": n} for nm, n, _nv in acc_rows],
+                   "accessory_share": round(100 * acc_share, 2),
+                   "accessory_verdict": acc_verdict,
+                   # 只导「真刚体」件（nb/n≥0.95），不是全部 62 件；dom_bad 单独列
+                   "parts": [{"part": nm, "verts": n} for nm, n in rigid_parts],
+                   "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}
+                                 for nm, sh, n in sorted(dom_bad, key=lambda x: -x[2])[:10]]},
+           "verdict": "FAIL" if fail else "OK"}
+    return doc
+
+
+def skeleton_chain_gate(arm, meshes, tags_path=None):
+    """G9 骨架摊派：带权重的骨必须挂在带权重的骨下（返回 weighted, chain_bad）。"""
+    # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
+    wcnt = {}
+    for m in meshes:
+        gname = [g.name for g in m.vertex_groups]
+        ng = len(gname)
+        for v in m.data.vertices:
+            for gr in v.groups:
+                if gr.weight > 0:
+                    gi = gr.group
+                    nm = gname[gi] if gi < ng else None
+                    wcnt[nm] = wcnt.get(nm, 0) + 1
+    bones_all = {b.name for b in arm.data.bones}
+    parent_of = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
+    weighted = {n for n in wcnt if n in bones_all}
+    chain_bad = [[b, parent_of.get(b), wcnt.get(b, 0)] for b in sorted(weighted)
+                 if parent_of.get(b) not in weighted and parent_of.get(b) not in ("root", None)]
+    # 2026-12-10 四十六轮：G9 也按同一张标签表豁免——「分段刚性 + 零权重过桥」是**结构形状**，
+    # 不是绑错：中间 G06–G10 只做关节树，承重只在段骨上。判据收窄到「断点两端都在同一条 built 链里」，
+    # 跨链的断点照样报（防止拿一张宽标签把真断链一起免掉）。
+    if tags_path:
+        from core import bone_tags as _bt
+        _td = _bt.load(tags_path)
+        _structural = set()
+        for _t in _bt.built_tags(_td):
+            _structural |= set(_t.get("joints") or [])
+        _ex9 = [r for r in chain_bad if r[0] in _structural and r[1] in _structural]
+        if _ex9 and len(_ex9) + len([r for r in chain_bad if r not in _ex9]) != len(chain_bad):
+            print("EXEMPT-SHAPE G9 豁免切分不守恒", file=sys.stderr)
+            raise SystemExit(2)
+        if _ex9:
+            print("GATE G9 exempt %d 条（built 链内零权重过桥）：%s｜非豁免断链 %d 条"
+                  % (len(_ex9), "，".join("%s←%s" % (b, p) for b, p, _n in _ex9),
+                     len(chain_bad) - len(_ex9)))
+            chain_bad = [r for r in chain_bad if r not in _ex9]
+    return weighted, chain_bad
+
+
 def auto_section(o, part, bone, deg, out_png, hot_edges=False):
     """G6t 判红自动切面（原 main 内嵌函数；失败返回 ("", None) 不把判词带崩）。"""
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
@@ -1042,39 +1214,7 @@ def main(argv=None) -> int:
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
 
     # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
-    wcnt = {}
-    for m in meshes:
-        gname = [g.name for g in m.vertex_groups]
-        ng = len(gname)
-        for v in m.data.vertices:
-            for gr in v.groups:
-                if gr.weight > 0:
-                    gi = gr.group
-                    nm = gname[gi] if gi < ng else None
-                    wcnt[nm] = wcnt.get(nm, 0) + 1
-    bones_all = {b.name for b in arm.data.bones}
-    parent_of = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
-    weighted = {n for n in wcnt if n in bones_all}
-    chain_bad = [[b, parent_of.get(b), wcnt.get(b, 0)] for b in sorted(weighted)
-                 if parent_of.get(b) not in weighted and parent_of.get(b) not in ("root", None)]
-    # 2026-12-10 四十六轮：G9 也按同一张标签表豁免——「分段刚性 + 零权重过桥」是**结构形状**，
-    # 不是绑错：中间 G06–G10 只做关节树，承重只在段骨上。判据收窄到「断点两端都在同一条 built 链里」，
-    # 跨链的断点照样报（防止拿一张宽标签把真断链一起免掉）。
-    if o.get("tags"):
-        from core import bone_tags as _bt
-        _td = _bt.load(o["tags"])
-        _structural = set()
-        for _t in _bt.built_tags(_td):
-            _structural |= set(_t.get("joints") or [])
-        _ex9 = [r for r in chain_bad if r[0] in _structural and r[1] in _structural]
-        if _ex9 and len(_ex9) + len([r for r in chain_bad if r not in _ex9]) != len(chain_bad):
-            print("EXEMPT-SHAPE G9 豁免切分不守恒", file=sys.stderr)
-            raise SystemExit(2)
-        if _ex9:
-            print("GATE G9 exempt %d 条（built 链内零权重过桥）：%s｜非豁免断链 %d 条"
-                  % (len(_ex9), "，".join("%s←%s" % (b, p) for b, p, _n in _ex9),
-                     len(chain_bad) - len(_ex9)))
-            chain_bad = [r for r in chain_bad if r not in _ex9]
+    weighted, chain_bad = skeleton_chain_gate(arm, meshes, o.get("tags"))
     g9 = chain_verdict(len(chain_bad), chain_mode)
     print("GATE G9 skeleton_chain %s｜带权重骨 %d｜断链 %d%s%s"
           % (g9, len(weighted), len(chain_bad),
@@ -1549,105 +1689,7 @@ def main(argv=None) -> int:
                                    "" if not warns else "（%s WARN）" % "/".join(warns),
                                    "" if not wsrc else "｜weights_source=%s" % wsrc))
     if o.get("json"):
-        doc = {"rev": GATE_REV,
-               "weights_source": wsrc,
-               "fail": fail,
-               "warns": warns,
-               "thresholds": {"max_share": max_share, "min_cov": min_cov,
-                              "min_move_mm": min_move, "min_moved_verts": min_verts,
-                              "max_owner": max_owner,
-                              "probe_deg": probe_deg},
-               "scope": {"verdict": _scope_v, "arm": arm.name, "meshes": len(meshes),
-                         "verts": total, "unbound": _scope["unbound"],
-                         "other_armatures": _scope["other"]},
-               "g1": {"verdict": g1, "max_share": round(big / max(1, total), 4),
-                      "parts": len(meshes), "verts": total},
-               "g2": {"verdict": g2, "coverage": round(cov, 4), "worst": worst},
-               "g3": {"verdict": g3,
-                      "moves": {b: {"max_mm": (None if m is None else round(m, 2)),
-                                    "n_moved": c, "as": a, "bone_type": k}
-                                for b, m, c, a, k in moves},
-                      "expected_empty": sorted(probe_empty),
-                      "min_moved_verts": min_verts, "dead": dead},
-               "g4": {"verdict": g4, "owner": round(owner, 4),
-                      "top": [[k, round(v, 2)] for k, v in top]},
-               "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
-                      "bones": [[n, round(r, 3)] for n, r in g5]},
-               "g2b": {"verdict": g2b,
-                       "zero_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_zero],
-                       "partial_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_partial]},
-               "g8": {"verdict": g8,
-                      "clips": clip_info.get("clips", []),
-                      "dead": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
-                                "bone_mm": round(r["bone_mm"], 1)} for r in clip_info.get("dead", [])],
-                      "big_suspect": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
-                                       "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
-                                      for r in clip_info.get("big_suspect", [])],
-                      "reason": clip_info.get("reason")},
-               "g10": {"verdict": g10, "mode": finger_mode,
-                       "expect": int(o.get("finger-expect", 5)),
-                       "sides": [{"side": r["side"], "digits": r["digits"],
-                                  "hand_verts": r["hand_verts"],
-                                  "tips": r["tip_candidates"],
-                                  "web": r.get("web"),
-                                  "points": [p for _, p in r["points"]]} for r in finger_rows]},
-               "g9": {"verdict": g9, "mode": chain_mode,
-                      "weighted": len(weighted),
-                      "broken": [{"bone": b, "parent": p, "verts": n}
-                                 for b, p, n in chain_bad]},
-               "engine": bool(engine),
-               "deform_model": dm,
-               "union": ("all" if union_all else bool(union)),
-               "union_class": union_class if union_all else None,
-               "bbone_multi": len(bb_multi),
-               "g6": {"verdict": g6, "verdict_raw": g6_raw,
-                      "auto_shot": g6_shot,
-                      "worst": {c: (None if not worst6.get(c) else
-                                    {"p999": round(worst6[c]["p999"], 3),
-                                     "max": round(worst6[c]["ratio"], 3),
-                                     "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
-                      "cells": len(rows6),
-                      "parts": [] if union else _by_part(rows6)},
-               "g6t": {"verdict": g6t,
-                       "torso_probe": torso_probe,
-                       "classes": sorted(tclasses),
-                       "worst": (None if not worst_t else
-                                 {"p999": round(wt["p999"], 3),
-                                  "els": round(wt.get("els", 0.0), 4),
-                                  "abs_p999_mm": round(wt.get("abs_p999_mm", 0.0), 2),
-                                  "abs_max_mm": round(wt.get("abs_max_mm", 0.0), 2),
-                                  "class": wt.get("class"),
-                                  "spike_rate": round(wt.get("spike_rate", 0.0), 5),
-                                  "part": wpart,
-                                  "bone": wbone,
-                                  "deg": wt["x"]}),
-                       "auto_section": sect_png,
-                       "auto_section_matrix": sect_mat,
-                       "auto_section_matrix_cells": mat_cells,
-                       "section_matrix_rows": mat_rows,
-                       "parts": [] if union else
-                                _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
-                                                      else set(tb)) for n in pb_all}, _bmap)},
-               "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
-                       "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
-                       "worst": pen.get("worst")} |
-                      ({"hair": pen.get("hair"), "total": pen.get("total"), "hair_links": pen.get("hair_links"),
-                        "limit": pen.get("limit"), "reason": pen.get("reason")} if pen else {})),
-               "motion_smoke": {"ran": bool(rows6 or clip_info.get("clips")),
-                                "g6": g6, "g8": g8,
-                                "clip": len(clip_info.get("clips", [])),
-                                "cells": len(rows6),
-                      "parts": _by_part(rows6)},
-               "g6r": {"verdict": g6r, "rigid_share": round(100 * rigid_share, 2),
-                       "raw_verdict": g6r_raw, "raw_share": round(100 * raw_share, 2),
-                       "accessories": [{"part": nm, "verts": n} for nm, n, _nv in acc_rows],
-                       "accessory_share": round(100 * acc_share, 2),
-                       "accessory_verdict": acc_verdict,
-                       # 只导「真刚体」件（nb/n≥0.95），不是全部 62 件；dom_bad 单独列
-                       "parts": [{"part": nm, "verts": n} for nm, n in rigid_parts],
-                       "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}
-                                     for nm, sh, n in sorted(dom_bad, key=lambda x: -x[2])[:10]]},
-               "verdict": "FAIL" if fail else "OK"}
+        doc = build_gate_report(locals())
         write_json(o["json"], doc, indent=1)
         if not quiet:
             print("GATE json -> %s" % o["json"])

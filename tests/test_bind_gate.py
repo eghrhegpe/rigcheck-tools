@@ -494,4 +494,88 @@ finally:
     else:
         delattr(_core_pkg, "section_compare")
 
+# B1.2 G9 helper：统计正权重骨、找断链、标签表只豁免链内零权重过桥
+class _GB:
+    def __init__(self, name, parent=None):
+        self.name = name
+        self.parent = parent
+
+_r0 = _GB("root")
+_a0 = _GB("A", _r0)
+_b0 = _GB("B", _a0)
+_c0 = _GB("C", _a0)
+_m0 = _GB("MCH")
+_d0 = _GB("D")
+_arm9 = type("_Arm9", (), {"data": type("_D", (), {"bones": [_r0, _a0, _b0, _c0, _m0, _d0]})()})()
+_vg = [type("_G9", (), {"name": n})() for n in ("A", "B", "C", "D")]
+_vts = [
+    type("_V", (), {"groups": [type("_GR", (), {"group": 0, "weight": 1.0})(),
+                               type("_GR", (), {"group": 1, "weight": 0.5})(),
+                               type("_GR", (), {"group": 2, "weight": 1.0})(),
+                               type("_GR", (), {"group": 3, "weight": 0.0})()]})(),
+]
+_mesh9 = type("_M9", (), {"vertex_groups": _vg, "data": type("_MD", (), {"vertices": _vts})()})()
+_w9, _bad9 = bg.skeleton_chain_gate(_arm9, [_mesh9], None)
+check("B1.2 skeleton_chain_gate 权重骨与断链",
+      _w9 == {"A", "B", "C"} and _bad9 == [["C", "A", 1]], (_w9, _bad9))
+
+_old_bt = getattr(_core_pkg, "bone_tags", None)
+_core_pkg.bone_tags = type("_BT", (), {
+    "load": staticmethod(lambda p: {}),
+    "built_tags": staticmethod(lambda d: [{"joints": ["C", "A"]}]),
+})()
+try:
+    _w9e, _bad9e = bg.skeleton_chain_gate(_arm9, [_mesh9], "fake.json")
+    check("B1.2 skeleton_chain_gate 链内标签豁免",
+          _w9e == {"A", "B", "C"} and _bad9e == [], _bad9e)
+finally:
+    if _old_bt is None:
+        delattr(_core_pkg, "bone_tags")
+    else:
+        _core_pkg.bone_tags = _old_bt
+
+_rep_state = {
+    "wsrc": "artist", "fail": [], "warns": ["G5"],
+    "max_share": 0.4, "min_cov": 0.9, "min_move": 2.0, "min_verts": 10,
+    "max_owner": 0.6, "probe_deg": 30.0,
+    "arm": type("_ArmR", (), {"name": "Rig"})(), "meshes": [1], "total": 4,
+    "_scope": {"unbound": [], "other": []}, "_scope_v": "OK", "o": {"finger-expect": 5},
+    "g1": "OK", "big": 1, "g2": "OK", "cov": 1.0, "worst": None,
+    "g3": "OK", "moves": [("DEF-hand.L", 10.0, 2, "DEF-hand.L", "deform")],
+    "probe_empty": {"EXP"}, "dead": [],
+    "g4": "OK", "owner": 0.25, "top": [("B", 1.0)],
+    "g5": [], "height": 1.6, "g2b": "OK", "part_zero": [], "part_partial": [],
+    "g8": "SKIP", "clip_info": {},
+    "g10": "OK", "finger_mode": "warn", "finger_rows": [],
+    "g9": "OK", "chain_mode": "warn", "weighted": {"A", "B"}, "chain_bad": [],
+    "engine": False, "dm": "lbs", "union_all": False, "union": False,
+    "union_class": "cloth", "bb_multi": [],
+    "g6": "SKIP", "g6_raw": "SKIP", "g6_shot": "", "worst6": {}, "rows6": [],
+    "g6t": "SKIP", "torso_probe": {"reason": ""}, "tclasses": {"cloth"},
+    "worst_t": {}, "wt": {}, "wpart": "", "wbone": "",
+    "sect_png": "", "sect_mat": "", "mat_cells": "", "mat_rows": [], "rows_t": [],
+    "tb": [], "arm_b": [], "arm_parts": [], "pb_all": {}, "_bmap": {},
+    "g7": "SKIP", "pen": {},
+    "g6r": "OK", "rigid_share": 0.0, "raw_share": 0.0, "g6r_raw": "OK",
+    "acc_rows": [], "acc_share": 0.0, "acc_verdict": "OK",
+    "rigid_parts": [("acc", 3)], "dom_bad": [("acc", 0.125, 3)],
+}
+_doc = bg.build_gate_report(_rep_state)
+check("B1.2 build_gate_report 顶层与核心字段",
+      _doc["rev"] == bg.GATE_REV and _doc["weights_source"] == "artist"
+      and _doc["verdict"] == "OK" and _doc["fail"] == []
+      and _doc["g1"] == {"verdict": "OK", "max_share": 0.25, "parts": 1, "verts": 4}
+      and _doc["g4"]["top"] == [["B", 1.0]], _doc["g1"])
+check("B1.2 build_gate_report 嵌套读数与判定",
+      _doc["g3"]["moves"]["DEF-hand.L"] == {"max_mm": 10.0, "n_moved": 2,
+                                            "as": "DEF-hand.L", "bone_type": "deform"}
+      and _doc["g9"] == {"verdict": "OK", "mode": "warn", "weighted": 2, "broken": []}
+      and _doc["g6r"]["dom_parts"] == [{"part": "acc", "share": 0.125, "verts": 3}]
+      and _doc["g10"]["expect"] == 5
+      and _doc["g2b"] == {"verdict": "OK", "zero_parts": [], "partial_parts": []},
+      _doc["g9"])
+_fail_state = dict(_rep_state, fail=["G3"])
+_docf = bg.build_gate_report(_fail_state)
+check("B1.2 build_gate_report FAIL 状态", _docf["verdict"] == "FAIL" and _docf["fail"] == ["G3"])
+
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹 + B1 helper）" % OK)
