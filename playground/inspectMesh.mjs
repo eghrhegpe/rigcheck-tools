@@ -364,17 +364,43 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       } : null,
     } : null;
     const overlap = triangles && !overlapSkipped ? overlapStats(valid, areaSum, remember) : null;
-    // Retain only components reached by navigable evidence, after all unions.
-    const selected = new Set(Object.values(samples).flat(2));
-    const charts = new Map();
+    const groups = new Map();
     scales.islandOf = new Map();
-    for (const {face,k0} of metrics) {
-      if (!selected.has(face)) continue;
+    scales.faceById = [];
+    for (const metric of metrics) {
+      const {face,k0} = metric;
+      if (!face) continue;
       const root = find(k0);
-      if (!charts.has(root)) charts.set(root, []);
-      scales.islandOf.set(face, charts.get(root));
+      if (!groups.has(root)) groups.set(root, {faces:[], metrics:[]});
+      const group = groups.get(root);
+      group.faces.push(face);
+      group.metrics.push(metric);
+      scales.faceById[face.id] = face;
+      scales.islandOf.set(face, group.faces);
     }
-    for (const {face,k0} of metrics) if (face) charts.get(find(k0))?.push(face);
+    scales.islandStats = new Map();
+    let islandId = 0;
+    for (const group of groups.values()) {
+      let uvArea = 0, worldArea = 0, densityWorld = 0, pixelArea = 0;
+      const stretches = [];
+      for (const metric of group.metrics) {
+        uvArea += metric.area;
+        worldArea += metric.area3;
+        const tex = texSizes?.get(metric.material);
+        if (tex?.w && tex?.h && metric.area > UV_DEGENERATE_AREA) {
+          pixelArea += metric.area * tex.w * tex.h;
+          densityWorld += metric.area3;
+        }
+        const stretch = metric.face && scales.stretch[metric.face.id];
+        if (stretch > 0) stretches.push(stretch);
+      }
+      stretches.sort((a, b) => a - b);
+      scales.islandStats.set(group.faces, {
+        id:++islandId, faces:group.faces.length, uvArea, worldArea,
+        stretch:stretches.length ? quantile(stretches, 0.5) : null,
+        density:densityWorld > UV_DEGENERATE_AREA ? Math.sqrt(pixelArea / densityWorld) : null,
+      });
+    }
     const quality = triangles ? {
       flipped, outCanvas, needle, distorted,
       areaFrac: {
@@ -413,6 +439,27 @@ export function uvProjection(list, offset, unit, obj) {
   const x=(lo+hi)/2, y=(bottom+top)/2;
   const scale=280/Math.max(1e-12, hi-lo, top-bottom);
   return (a,b) => [offset+160+(a-x)*scale,160+(b-y)*scale*(obj?-1:1)];
+}
+
+export function pickUvFace(layers, x, y, project) {
+  const inside = (ax,ay,bx,by,cx,cy) => {
+    const d = (bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+    if (Math.abs(d) < 1e-9) return false;
+    const a = ((bx-x)*(cy-y)-(by-y)*(cx-x))/d;
+    const b = ((cx-x)*(ay-y)-(cy-y)*(ax-x))/d;
+    return a >= -1e-6 && b >= -1e-6 && a+b <= 1+1e-6;
+  };
+  for (let l=layers.length-1;l>=0;l--) {
+    const {uv,indices,faceIds} = layers[l];
+    const n = indices?.length ?? uv.length/2;
+    for (let t=n-3;t>=0;t-=3) {
+      const a=indices?.[t] ?? t, b=indices?.[t+1] ?? t+1, c=indices?.[t+2] ?? t+2;
+      if (a<0 || b<0 || c<0) continue;
+      const A=project(uv[a*2],uv[a*2+1]), B=project(uv[b*2],uv[b*2+1]), C=project(uv[c*2],uv[c*2+1]);
+      if (inside(A[0],A[1],B[0],B[1],C[0],C[1])) return faceIds?.[t/3] ?? null;
+    }
+  }
+  return null;
 }
 
 // A doubling and a halving are equally far from the reference on this scale.

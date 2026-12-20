@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inspectObjText} from './inspectObj.mjs';
-import {createUvAnalyzer as islandAnalyzer, uvProjection as fitIsland} from './inspectMesh.mjs';
+import {createUvAnalyzer as islandAnalyzer, pickUvFace, uvProjection as fitIsland} from './inspectMesh.mjs';
 
 test('parses triangle and quad faces with 1-based indices', () => {
   const m = inspectObjText('v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n');
@@ -61,6 +61,7 @@ test('checks OBJ topology and vt UV islands', () => {
   assert.equal(m.uv.present, true);
   assert.equal(m.uv.triangles, 2);
   assert.equal(m.uv.islands, 1);
+  assert.deepEqual([...m.uvLayers[0].faceIds],[0,1]);
   assert.equal(m.uv.overlap.verdict, 'NO_OVERLAP');
   assert.equal(m.findings.some(f => ['UV_ABSENT','UV_OVERLAP','UV_DEGENERATE'].includes(f.code)), false);
 });
@@ -116,5 +117,12 @@ test('UV island context follows final connectivity, separates seams and handles 
   assert.equal(a.finish().islands,2);
   assert.deepEqual(a.scales.islandOf.get(faces[0]),faces.slice(0,3));
   assert.deepEqual(a.scales.islandOf.get(faces[3]),[faces[3]]);
+  assert.deepEqual(a.scales.islandStats.get(a.scales.islandOf.get(faces[0])),{
+    id:1,faces:3,uvArea:1.5,worldArea:1.5,stretch:1,density:null,
+  });
+  assert.deepEqual(pickUvFace([{uv:[0,0,1,0,0,1],indices:[0,1,2],faceIds:[7]}],
+    .25,.25,(u,v)=>[u,v]),7);
+  assert.equal(pickUvFace([{uv:[0,0,1,0,0,1],indices:[0,1,2],faceIds:[7]}],
+    .8,.8,(u,v)=>[u,v]),null);
   assert.deepEqual(fitIsland(Array(100000).fill(faces[0]),320,false,false)(2.5,.5),[480,160]);
 });

@@ -185,6 +185,11 @@ test('continuous UV scales preserve face IDs, physical density and missing data'
   const model = {uv:a.finish(5),uvScales:a.scales};
   assert.deepEqual([...a.scales.stretch],[0,0.5,1,2,0]);
   assert.deepEqual([...a.scales.density],[0,2048,1024,512,0]);
+  const chart = a.scales.islandOf.get(a.scales.faceById[1]);
+  assert.deepEqual(chart.map(face=>face.id),[1,2,3,4]);
+  assert.deepEqual(a.scales.islandStats.get(chart).faces,4);
+  assert.equal(a.scales.islandStats.get(chart).uvArea,2);
+  assert.equal(a.scales.islandStats.get(chart).density > 0,true);
   assert.equal(faceScale(model,'density').reference,1024);
   model.uvs = 3;
   assert.equal(faceScale(model,'density').reference,0);

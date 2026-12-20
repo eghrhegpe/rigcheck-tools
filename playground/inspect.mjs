@@ -279,7 +279,7 @@ export function inspect(buffer, expectVrm = false) {
       const m0=wm[0], m1=wm[1], m2=wm[2], m4=wm[4], m5=wm[5], m6=wm[6],
             m8=wm[8], m9=wm[9], m10=wm[10], m12=wm[12], m13=wm[13], m14=wm[14];
       const material = uint(p.material) ? p.material : -1;
-      parts.at(-1).uvLayer = {material,uv,indices};
+      parts.at(-1).uvLayer = {material,uv,indices,faceIds:[]};
       uvLayers.push(parts.at(-1).uvLayer);
       for (let t = 0; t < corners / 3; t++) {
         const a = indices ? indices[t*3] : t*3;
@@ -288,12 +288,14 @@ export function inspect(buffer, expectVrm = false) {
         const ax = position[a*3], ay = position[a*3+1], az = position[a*3+2];
         const bx = position[b*3], by = position[b*3+1], bz = position[b*3+2];
         const cx = position[c*3], cy = position[c*3+1], cz = position[c*3+2];
+        const face = {material, id:tri - corners/3 + t, verts:[vertices+a, vertices+b, vertices+c]};
+        parts.at(-1).uvLayer.faceIds.push(face.id);
         uvAnalyzer.add(
           uv[a*2], uv[a*2+1], uv[b*2], uv[b*2+1], uv[c*2], uv[c*2+1],
           m0*ax+m4*ay+m8*az+m12, m1*ax+m5*ay+m9*az+m13, m2*ax+m6*ay+m10*az+m14,
           m0*bx+m4*by+m8*bz+m12, m1*bx+m5*by+m9*bz+m13, m2*bx+m6*by+m10*bz+m14,
           m0*cx+m4*cy+m8*cz+m12, m1*cx+m5*cy+m9*cz+m13, m2*cx+m6*cy+m10*cz+m14,
-          material, {material, id:tri - corners/3 + t, verts:[vertices+a, vertices+b, vertices+c]});
+          material, face);
       }
     }
     check(!Object.keys(attr).some(k => /^(WEIGHTS|JOINTS)_/.test(k) && !/_[01]$/.test(k)), 'format');

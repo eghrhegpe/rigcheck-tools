@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, uvProjection} from './inspectMesh.mjs';
+import {faceScale, UV_RAMP, uvProjection, pickUvFace} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -142,14 +142,16 @@ function uvNavigator(detail, samples, model, code) {
   const session = current;
   const map = node('canvas');
   map.width = 640; map.height = 320; map.className = 'uvLocator';
-  const hint = ['Pick a UV dot or a cyan marker in 3D. Detail on right.',
-    '点选 UV 圆点或 3D 中青色样本点。右侧为局部放大。'][lang];
+  const hint = ['Pick a UV dot, click any UV island, or click the model. Detail on right.',
+    '点选 UV 圆点、任意 UV 岛或 3D 模型，右侧为局部放大。'][lang];
   map.setAttribute('aria-label',hint);
   const ctx = map.getContext('2d');
   const styles = getComputedStyle(map);
   const color = key => styles.getPropertyValue('--'+key).trim();
   const label = node('p','');
   label.setAttribute('aria-live','polite');
+  const islandInfo = node('p','');
+  islandInfo.setAttribute('aria-live','polite');
   const prev = node('button',['Previous sample','上一个样本'][lang]);
   const next = node('button',['Next sample','下一个样本'][lang]);
   const reset = node('button',['Overview','全景'][lang]);
@@ -253,22 +255,47 @@ function uvNavigator(detail, samples, model, code) {
   island.onclick = () => {
     session.wholeIsland = !session.wholeIsland;
     island.setAttribute('aria-pressed',String(session.wholeIsland));
-    show(index);
+    if (picked) present([picked]);
+    else show(index);
   };
-  let index = 0, context = [], charts = [];
-  function show(i) {
-    index = (i+samples.length)%samples.length;
-    session.sampleCode = code; session.sampleIndex = index;
-    const pair = samples[index];
+  let index = 0, pair = samples[0], context = [], charts = [], picked = null;
+  const chartStats = () => charts.map(chart=>model.uvScales.islandStats?.get(chart)).filter(Boolean);
+  function paintIslandInfo() {
+    const stats = chartStats();
+    islandInfo.textContent = stats.map(stat => {
+      const stretch = stat.stretch ? stat.stretch.toFixed(2)+'×' : '—';
+      const density = stat.density ? Math.round(stat.density)+' px/m' : '— px/m';
+      return ['Island ','岛 '][lang]+'#'+stat.id+' · '+stat.faces+[' faces',' 面'][lang]+
+        ' · UV '+stat.uvArea.toPrecision(3)+' · '+['stretch ','拉伸 '][lang]+stretch+
+        ' · '+['density ','密度 '][lang]+density;
+    }).join('  /  ');
+  }
+  function present(triangles) {
+    pair = triangles;
     charts = [...new Set(pair.map(f=>model.uvScales.islandOf.get(f)).filter(Boolean))];
     context = session.wholeIsland ? charts.flat().filter(f=>!pair.includes(f)) : [];
     paint();
+    paintIslandInfo();
     session.probeId = pair[0].id;
     session.readFace?.(session.probeId);
     if (view?.mark(pair.concat(context).flatMap(f=>f.verts),true,pair.length*3)) view.focus();
   }
+  function show(i) {
+    index = (i+samples.length)%samples.length;
+    session.sampleCode = code; session.sampleIndex = index;
+    picked = null;
+    present(samples[index]);
+  }
+  function selectIsland(face) {
+    const chart = face && model.uvScales.islandOf.get(face);
+    if (!chart) return false;
+    session.wholeIsland = true;
+    island.setAttribute('aria-pressed','true');
+    picked = face;
+    present([face]);
+    return true;
+  }
   function paint() {
-    const pair = samples[index];
     const material = pair[0].material ?? 0;
     const zoom = uvProjection(pair.concat(context),320,false,obj);
     status.textContent = '';
@@ -312,8 +339,10 @@ function uvNavigator(detail, samples, model, code) {
       ctx.closePath(); ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1;
       ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 4; ctx.stroke();
     }
-    label.textContent = ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
-      [' · Triangle ',' · 三角面 '][lang]+pair.map(f=>'#'+f.id).join(' + ');
+    label.textContent = picked ?
+      ['Island pick','岛选择'][lang]+' · '+['face ','面 '][lang]+'#'+pair[0].id :
+      ['Sample ','样本 '][lang]+(index+1)+' / '+samples.length+
+        [' · Triangle ',' · 三角面 '][lang]+pair.map(f=>'#'+f.id).join(' + ');
     if (session.wholeIsland) label.textContent += ' · '+charts.length+
       [' island(s) · ',' 岛 · '][lang]+(context.length+pair.length)+[' faces',' 面'][lang];
   }
@@ -326,6 +355,10 @@ function uvNavigator(detail, samples, model, code) {
       if (d<best) { best=d; hit=i; }
     });
     if (hit>=0) show(hit);
+    else {
+      const id = pickUvFace(model.uvLayers,x,y,project);
+      if (id !== null) selectIsland(model.uvScales.faceById?.[id]);
+    }
   };
   let down;
   $('model').onpointerdown = e => { down = [e.clientX,e.clientY]; };
@@ -334,6 +367,7 @@ function uvNavigator(detail, samples, model, code) {
     const id = view?.pickFace(e);
     const hit = samples.findIndex(pair=>pair.some(f=>f.id===id));
     if (hit>=0) show(hit);
+    else if (id !== null && id !== undefined) selectIsland(model.uvScales.faceById?.[id]);
   };
   prev.onclick = () => show(index-1);
   next.onclick = () => show(index+1);
@@ -341,7 +375,7 @@ function uvNavigator(detail, samples, model, code) {
   session.repaintUV = paint;
   const captions = node('div',undefined,'uvCaptions');
   captions.append(node('span',['UV layout','UV 全图'][lang]),node('span',['Detail','局部放大'][lang]));
-  detail.append(label,captions,map);
+  detail.append(label,islandInfo,captions,map);
   const controls = node('div',undefined,'uvControls');
   detail.append(controls,node('p',hint),status);
   if (samples.length>1) controls.append(prev,next);
