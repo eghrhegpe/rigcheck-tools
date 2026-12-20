@@ -11,6 +11,7 @@
 """
 import os
 import sys
+from unittest.mock import patch
 
 import numpy as np
 
@@ -134,6 +135,36 @@ def t_legal_stack_reuse():
 
 
 # ------------------------------------------- 样本 (e) 非法重叠（非全等正面积交叠）
+def t_l1_measures_only_triangles_participating_in_repeated_overlaps():
+    tri = [(0.1, 0.1), (0.4, 0.1), (0.1, 0.4)]
+    away = [(0.6, 0.6), (0.9, 0.6), (0.6, 0.9)]
+    V, VT, F, FT = _mesh([tri]*12 + [away])
+    with patch.object(GT, "_face_3d_area", wraps=GT._face_3d_area) as area:
+        result = GT.gate_tier(V, VT, F, FT, res=64)
+    assert area.call_count == 12, area.call_count
+    reuse = GT.category(result, "legal_reuse")["evidence"]
+    assert reuse["pair_count"] == 66 and len(reuse["pairs"]) == 50, reuse
+    assert all(p["geo_area_ratio"] == 1.0 for p in reuse["pairs"])
+    assert not GT.has_category(result, "unexpected_overlap")
+    no_3d = GT.gate_tier(None, VT, F, FT, res=64)
+    pairs = GT.category(no_3d, "legal_reuse")["evidence"]["pairs"]
+    assert all(p["geo_area_ratio"] is None for p in pairs)
+
+
+def t_l1_fan_triangles_do_not_share_a_face_level_cache_entry():
+    quad = [(0.1, 0.1), (0.8, 0.1), (0.8, 0.35), (0.1, 0.7)]
+    V, VT, F, FT = _mesh([quad, quad[:3], [quad[i] for i in (0, 2, 3)]])
+    V[7:, 1] *= 2
+    result = GT.gate_tier(V, VT, F, FT, res=64)
+    matched = GT.category(result, "legal_reuse")["evidence"]["pairs"]
+    rejected = GT.category(result, "unexpected_overlap")["evidence"]["pairs"]
+    assert len(matched) == len(rejected) == 1, result
+    assert {matched[0]["face_a"], matched[0]["face_b"]} == {0, 1}
+    assert {rejected[0]["face_a"], rejected[0]["face_b"]} == {0, 2}
+    assert matched[0]["geo_area_ratio"] == 1.0
+    assert np.isclose(rejected[0]["geo_area_ratio"], 0.5)
+
+
 def t_unique_coverage_does_not_double_count_legal_stack():
     a = [(0.1, 0.2), (0.9, 0.2), (0.1, 0.7)]
     for faces, analytical in (([a], 0.2), ([a, a], 0.4)):
@@ -440,6 +471,8 @@ def t_identical_coverage_is_not_proof_of_reuse():
 
 
 CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
+         t_l1_measures_only_triangles_participating_in_repeated_overlaps,
+         t_l1_fan_triangles_do_not_share_a_face_level_cache_entry,
          t_unique_coverage_does_not_double_count_legal_stack,
          t_unique_coverage_only_reports_on_valid_l0,
          t_certificate_opt_in_preserves_formal_gate,

@@ -45,6 +45,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import argparse  # noqa: E402
 import collections  # noqa: E402
 import math  # noqa: E402
+from typing import NamedTuple  # noqa: E402
 import numpy as np  # noqa: E402
 
 from infrastructure.registry import limits as LIM  # noqa: E402
@@ -195,7 +196,19 @@ def _face_3d_area(V, vid3):
     return 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
 
 
-def _pair_reuse_evidence(V, ta, tb, overlap_area, tol_area, tol_centroid):
+class _ReuseGeometry(NamedTuple):
+    uv_area2: float
+    geo_area: float | None
+    centroid: np.ndarray
+
+
+def _reuse_geometry(V, tri):
+    return _ReuseGeometry(abs(tri["area2"]),
+                          _face_3d_area(V, tri["vid3"]) if V is not None else None,
+                          tri["pts"].mean(axis=0))
+
+
+def _pair_reuse_evidence(ta, tb, overlap_area, tol_area, tol_centroid):
     """判断跨 chart 重叠对是否为「全等叠放」复用候选。
 
     可复核规则（不只凭形状相似白名单）：
@@ -205,15 +218,13 @@ def _pair_reuse_evidence(V, ta, tb, overlap_area, tol_area, tol_centroid):
       · 实际交面积分别覆盖两三角至少 1 - tol_area。
     只作为几何复用候选，不能推定资产的贴图复用意图。
     """
-    a2_a, a2_b = abs(ta['area2']), abs(tb['area2'])
+    a2_a, a2_b = ta.uv_area2, tb.uv_area2
     uv_ratio = min(a2_a, a2_b) / max(a2_a, a2_b, 1e-30)
     # area2 是有向面积的两倍；除以较大面积得到两侧覆盖率的较小值。
     uv_overlap_coverage_min = min(1.0, overlap_area / max(0.5 * a2_a, 0.5 * a2_b, 1e-30))
-    a3_a = _face_3d_area(V, ta['vid3']) if V is not None else None
-    a3_b = _face_3d_area(V, tb['vid3']) if V is not None else None
+    a3_a, a3_b = ta.geo_area, tb.geo_area
     a3_ratio = (min(a3_a, a3_b) / max(a3_a, a3_b, 1e-30)) if a3_a is not None else None
-    ca = ta['pts'].mean(axis=0); cb = tb['pts'].mean(axis=0)
-    centroid = float(np.linalg.norm(ca - cb))
+    centroid = float(np.linalg.norm(ta.centroid - tb.centroid))
     candidate = (uv_ratio >= 1.0 - tol_area and centroid <= tol_centroid
                  and uv_overlap_coverage_min >= 1.0 - tol_area
                  and (a3_ratio is None or a3_ratio >= 1.0 - tol_area))
@@ -320,11 +331,18 @@ def _l1_checks(V, VT, F, FT, groups, params, *, bounded_overlap=False):
     agg["overlap_pairs"] = len(pairs)
     agg["overlap_pair_area"] = float(parea)
     reuse_pairs, unexpected_pairs = [], []
+    triangle_geometry = {}
+
+    def geometry(i):
+        if i not in triangle_geometry:
+            triangle_geometry[i] = _reuse_geometry(V, tris[i])
+        return triangle_geometry[i]
+
     for a, b, ar in pairs:
         ta, tb = tris[a], tris[b]
         ga, gb = tri_chart.get(ta["face"]), tri_chart.get(tb["face"])
         agg["cross_chart_pairs"] += int(ga != gb)
-        ev = _pair_reuse_evidence(V, ta, tb, ar,
+        ev = _pair_reuse_evidence(geometry(a), geometry(b), ar,
                                   float(params["reuse_area_tol"]),
                                   float(params["reuse_centroid_tol"]))
         ev.update({"face_a": int(ta["face"]), "face_b": int(tb["face"]),
