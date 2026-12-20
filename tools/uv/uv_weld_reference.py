@@ -210,11 +210,8 @@ normalize_extract_patch_params = _uv_params.make_param_normalizer(
     _EXTRACT_PATCH_DEFAULTS, "extract_patch")
 
 
-def extract_patch(V, VT, F, FT, islands, **options):
-    params = options.pop("params", None)
-    cfg = normalize_extract_patch_params(params, **options)
-    target_cut_mm = cfg["target_cut_mm"]
-    """抽离指定 UV 岛集合为独立 (V2, VT2, F2, FT2, cut_edges, info)。"""
+def _select_patch_faces(V, VT, F, FT, islands):
+    """焊接源顶点并定位目标岛对应的面，返回量化后的网格与岛标签。"""
     V = np.asarray(V, float)
     VT = np.asarray(VT, float)
     # 源 OBJ 可能按法线/面复制顶点；先按仓库统一量化键焊 3D 顶点，UV/vt 不动。
@@ -223,18 +220,21 @@ def extract_patch(V, VT, F, FT, islands, **options):
     keep_face = [i for i, f in enumerate(F) if len({int(v) for v in f}) >= 3]
     F = [F[i] for i in keep_face]
     FT = [FT[i] for i in keep_face]
-    labels, n_islands = face_island_labels(V, VT, F, FT)
+    labels, _n_islands = face_island_labels(V, VT, F, FT)
     want = {int(x) for x in islands}
     face_ids = [i for i, lab in enumerate(labels) if lab in want]
     if not face_ids:
         raise ValueError("no faces matched islands %s" % sorted(want))
-    # 记录选中面中的 UV 岛
     got_islands = sorted({labels[i] for i in face_ids})
     missing = sorted(want - set(got_islands))
     if missing:
         raise ValueError("islands not found in OBJ: %s" % missing)
+    return V, VT, F, FT, labels, face_ids, got_islands
 
-    # 全部跨岛缝边（基于原网格），再筛到两端都在选中面集内的边
+
+def _order_patch_seams(V, VT, F, FT, selection):
+    """筛出选中面内部的跨岛缝，并按岛对缝长降序、边界环顺序排列。"""
+    labels, face_ids = selection
     all_seams = seam_edges(V, VT, F, FT, labels)
     chosen_face_set = set(face_ids)
     # seam_edges 通过顶点对直接给出，需确认两邻面都在选中集；用共享面映射过滤
@@ -246,7 +246,6 @@ def extract_patch(V, VT, F, FT, islands, **options):
             recs.append(r)
     if not recs:
         raise ValueError("selected islands share no seam edges")
-
     # 按「UV 岛对」分组并按缝总长降序排列（组内按边界环连续顺序），保证切口边文件顺序
     # 与主缝一致；多岛对夹具里 191mm 短切口前缀会落在最长的那条缝上，而不是跨岛对乱切。
     by_pair = collections.defaultdict(list)
@@ -257,15 +256,19 @@ def extract_patch(V, VT, F, FT, islands, **options):
         rec_map = {tuple(sorted(r["edge"])): r for r in by_pair[pair]}
         for loop in _boundary_loops(by_pair[pair]):
             ordered.extend(rec_map[e] for e in loop)
-    recs = ordered
+    return ordered
 
-    if target_cut_mm is not None:
-        cut_keys, cut_mm = prefix_cut_records(recs, float(target_cut_mm))
-        recs = [r for r in recs if tuple(sorted(r["edge"])) in set(cut_keys)]
-    else:
-        cut_mm = float(sum(r["length_mm"] for r in recs))
 
-    # 顶点/UV/面压缩重编号
+def _slice_patch_seams(records, target_cut_mm):
+    if target_cut_mm is None:
+        return records, float(sum(r["length_mm"] for r in records))
+    cut_keys, cut_mm = prefix_cut_records(records, float(target_cut_mm))
+    kept = [r for r in records if tuple(sorted(r["edge"])) in set(cut_keys)]
+    return kept, cut_mm
+
+
+def _compact_patch(mesh, face_ids, records):
+    V, VT, F, FT = mesh
     used_v = sorted({int(v) for fi in face_ids for v in F[fi]})
     used_vt = sorted({int(t) for fi in face_ids for t in FT[fi]})
     vmap = {old: i for i, old in enumerate(used_v)}
@@ -276,13 +279,23 @@ def extract_patch(V, VT, F, FT, islands, **options):
     FT2 = [[vtmap[int(t)] for t in FT[fi]] for fi in face_ids]
     VT2, FT2 = canonicalize_uv_corners(V2, VT2, F2, FT2)
     cut_edges = [[vmap[int(e[0])], vmap[int(e[1])]] for e in
-                 [tuple(sorted(r["edge"])) for r in recs]]
+                 [tuple(sorted(r["edge"])) for r in records]]
     # 去重保序
     seen = set()
     cut_edges = [e for e in cut_edges if not (tuple(e) in seen or seen.add(tuple(e)))]
+    return V2, VT2, F2, FT2, cut_edges
 
+
+def extract_patch(V, VT, F, FT, islands, **options):
+    """抽离指定 UV 岛集合为独立 (V2, VT2, F2, FT2, cut_edges, info)。"""
+    params = options.pop("params", None)
+    cfg = normalize_extract_patch_params(params, **options)
+    V, VT, F, FT, labels, face_ids, got_islands = _select_patch_faces(V, VT, F, FT, islands)
+    recs = _order_patch_seams(V, VT, F, FT, (labels, face_ids))
+    recs, cut_mm = _slice_patch_seams(recs, cfg["target_cut_mm"])
+    V2, VT2, F2, FT2, cut_edges = _compact_patch((V, VT, F, FT), face_ids, recs)
     # 抽离后重新统计岛数与 UV 合法性
-    lab2, n2 = face_island_labels(V2, VT2, F2, FT2)
+    _lab2, n2 = face_island_labels(V2, VT2, F2, FT2)
     stats = {
         "faces": len(F2),
         "vertices": len(V2),
