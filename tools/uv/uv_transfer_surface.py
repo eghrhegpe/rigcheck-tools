@@ -428,33 +428,7 @@ def _corner_buckets(Fl, face_chart, UVc, uncovered, areas, area_weight):
     return buckets
 
 
-def _cluster_edge_connected(Fl, buckets, face_chart, tol):
-    """沿共享低模边 + 同 chart + 边两端 UV 差 ≤ tol 做并查集聚类。"""
-    from core.topo import lazy_union_find
-    clusters_out = []
-    find, union, _count = lazy_union_find()
-    members = {}
-    anchor = {}
-    anchor_key = {}
-    nodes = []
-
-    def add(x, uv, w):
-        if x not in members:
-            find(x)
-            nodes.append(x)
-            members[x] = []
-            anchor[x] = uv
-            anchor_key[x] = x
-        members[x].append((x, uv, w))
-
-    node_uv = {}
-    node_w = {}
-    for entries in buckets.values():
-        for fi, ki, uv, w in entries:
-            x = (fi, ki)
-            node_uv[x] = uv; node_w[x] = w
-            add(x, uv, w)
-
+def _edge_corner_holders(Fl, node_uv):
     edge_holders = {}
     for fi in range(len(Fl)):
         for ki in range(3):
@@ -464,22 +438,67 @@ def _cluster_edge_connected(Fl, buckets, face_chart, tol):
                 continue
             key = (a, b) if a < b else (b, a)
             edge_holders.setdefault(key, []).append((fi, ka, kb, a, b))
+    return edge_holders
 
-    def try_union(x, y):
-        rx, ry = find(x), find(y)
-        if rx == ry:
+
+def _merge_bucket_roots(ctx, x, y):
+    find, union = ctx['find'], ctx['union']
+    members, anchor, anchor_key = ctx['members'], ctx['anchor'], ctx['anchor_key']
+    rx, ry = find(x), find(y)
+    if rx == ry:
+        return
+    # 选择先出现的锚点（按角点节点下标）保证确定性
+    if anchor_key[ry] < anchor_key[rx]:
+        rx, ry = ry, rx
+    ax = anchor[rx]
+    for _node, uv, _w in members[ry]:
+        if ctx['tol'] is not None and float(np.linalg.norm(uv - ax)) > ctx['tol'] + 1e-15:
             return
-        # 选择先出现的锚点（按角点节点下标）保证确定性
-        if anchor_key[ry] < anchor_key[rx]:
-            rx, ry = ry, rx
-        ax = anchor[rx]
-        for _node, uv, _w in members[ry]:
-            if tol is not None and float(np.linalg.norm(uv - ax)) > tol + 1e-15:
-                return
-        union(ry, rx)
-        members[rx].extend(members[ry])
-        members[ry] = []
+    union(ry, rx)
+    members[rx].extend(members[ry])
+    members[ry] = []
 
+
+def _collect_edge_clusters(nodes, find, members, node_uv, node_w):
+    comps = {}
+    for x in nodes:
+        root = find(x)
+        if not members[root]:
+            continue
+        comps.setdefault(root, []).append(x)
+    clusters_out = []
+    for _root, nodes_ in comps.items():
+        entries = [(x[0], x[1], node_uv[x], node_w[x]) for x in nodes_]
+        entries.sort(key=lambda e: (e[0], e[1]))
+        clusters_out.append(entries)
+    return clusters_out
+
+
+def _cluster_edge_connected(Fl, buckets, face_chart, tol):
+    """沿共享低模边 + 同 chart + 边两端 UV 差 ≤ tol 做并查集聚类。"""
+    from core.topo import lazy_union_find
+    find, union, _count = lazy_union_find()
+    members = {}
+    anchor = {}
+    anchor_key = {}
+    nodes = []
+    node_uv = {}
+    node_w = {}
+    for entries in buckets.values():
+        for fi, ki, uv, w in entries:
+            x = (fi, ki)
+            node_uv[x] = uv; node_w[x] = w
+            if x not in members:
+                find(x)
+                nodes.append(x)
+                members[x] = []
+                anchor[x] = uv
+                anchor_key[x] = x
+            members[x].append((x, uv, w))
+
+    edge_holders = _edge_corner_holders(Fl, node_uv)
+    ctx = dict(find=find, union=union, members=members, anchor=anchor,
+               anchor_key=anchor_key, tol=tol)
     for holders in edge_holders.values():
         if len(holders) < 2:
             continue
@@ -496,21 +515,9 @@ def _cluster_edge_connected(Fl, buckets, face_chart, tol):
                         continue
                     if float(np.linalg.norm(node_uv[xb] - node_uv[sjb])) > tol + 1e-15:
                         continue
-                try_union(xa, kja)
-                try_union(xb, sjb)
-
-    comps = {}
-    for x in nodes:
-        if not members[find(x)]:
-            continue
-        comps.setdefault(find(x), []).append(x)
-    for root, nodes_ in comps.items():
-        entries = []
-        for x in nodes_:
-            entries.append((x[0], x[1], node_uv[x], node_w[x]))
-        entries.sort(key=lambda e: (e[0], e[1]))
-        clusters_out.append(entries)
-    return clusters_out
+                _merge_bucket_roots(ctx, xa, kja)
+                _merge_bucket_roots(ctx, xb, sjb)
+    return _collect_edge_clusters(nodes, find, members, node_uv, node_w)
 
 
 def _cluster_greedy(buckets, tol):
