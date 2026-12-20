@@ -12,28 +12,9 @@ from paths_hash import sha16_file  # noqa: E402  文件摘要唯一实现
 import os, sys, json, math
 
 
-def main():
-    argv = sys.argv
-    from collections import defaultdict
-    import numpy as np
-    from PIL import Image
-
+def _shell_labels(verts, faces):
     import rigcheck_util  # noqa: E402
-    rigcheck_util.ensure_utf8_stdio()   # Windows 控制台打印 → 统一兜底
-    from rigcheck_util import load_obj_vt, write_json  # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
-
-    obj, tex = sys.argv[1], sys.argv[2]
-    opt = cli.opt_in(argv)
-
-    def parse(path):
-        # R43-F6：收敛到 rigcheck_util.load_obj_vt；返回 1-based 正索引（负索引读时归一），
-        # 与本文件下方 norm(i,n)=i-1 if i>0 的取值口径一致。
-        return load_obj_vt(path)
-
-    verts, vts, faces = parse(obj)
-    nv, nvt = len(verts), len(vts)
-    def norm(i, n): return i-1 if i>0 else n+i
-
+    nv = len(verts)
     # 0.1mm 焊接（round4 量化）
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(verts, 1):
@@ -42,59 +23,67 @@ def main():
 
     # 壳
     parent = list(range(nv+1))
-    find = lambda a: rigcheck_util.uf_find(parent, a)
     for vi, _ in faces:
         base = remap.get(vi[0], vi[0])
         for v in vi[1:]:
             rigcheck_util.uf_union(parent, base, remap.get(v, v))
     shell_lab = {}
     for v in range(1, nv+1):
-        r = find(remap.get(v, v))
+        r = rigcheck_util.uf_find(parent, remap.get(v, v))
         shell_lab.setdefault(r, len(shell_lab))
+    return parent, remap, shell_lab
 
+
+def _collect_triangles(verts, faces, shell_state):
+    from collections import defaultdict
+    import numpy as np
+    import rigcheck_util
+    parent, remap, shell_lab = shell_state
+    nv = len(verts)
     P = np.array(verts)
     area = defaultdict(float); cen = defaultdict(lambda: [0.0,0.0,0.0,0])
     tris = []
     for vi, ti in faces:
         if len(ti) < 3 or any(t is None for t in ti): continue
-        sh = shell_lab[find(remap.get(vi[0], vi[0]))]
-        pts = [P[norm(v, nv)-0] for v in vi]
+        sh = shell_lab[rigcheck_util.uf_find(parent, remap.get(vi[0], vi[0]))]
+        pts = [P[(v-1 if v>0 else nv+v)] for v in vi]
         for j in range(1, len(pts)-1):
             tris.append((vi[0], vi[j], vi[j+1], ti[0], ti[j], ti[j+1], sh))
             area[sh] += 0.5*float(np.linalg.norm(np.cross(pts[j]-pts[0], pts[j+1]-pts[0])))
         for p in pts:
             cen[sh][0]+=p[0]; cen[sh][1]+=p[1]; cen[sh][2]+=p[2]; cen[sh][3]+=1
-    tot = sum(area.values()) or 1
-    lo, hi = P.min(axis=0), P.max(axis=0)
-    ext = hi-lo; up = int(np.argmax(ext)); H = ext[up]
-    base_z = lo[up]
+    return P, area, cen, tris
 
-    lo_all = P.min(axis=0); hi_all = P.max(axis=0)
+
+def _face_shells(P, area, cen):
+    import numpy as np
+    tot = sum(area.values()) or 1
+    lo = P.min(axis=0); hi = P.max(axis=0)
+    ext = hi-lo; up = int(np.argmax(ext)); H = ext[up]; base_z = lo[up]
     face_shells = []
-    ext = hi_all - lo_all
-    up = int(np.argmax(ext)); H = ext[up]; base_z = lo_all[up]
     for sh in area:
         c = cen[sh]
         z = c[up]/max(c[3],1)
         frac = (z-base_z)/H
         if frac > 0.6 and area[sh]/tot < 0.005:
             face_shells.append(sh)
+    return face_shells
 
-    # 脸壳的 UV 包围盒 + 像素数（在贴图分辨率下）
-    img = Image.open(tex).convert("RGB")
-    TW, TH = img.size
-    arr = np.asarray(img)
+
+def _rasterize_faces(tris, face_shells, vts, TW, TH):
+    import numpy as np
+    nvt = len(vts)
     uvmin = [1e9, 1e9]; uvmax = [-1e9, -1e9]
-    face_uv_px = 0
     mask = np.zeros((TH, TW), dtype=bool)
     for (a, b, c, ta, tb, tc, sh) in tris:
         if sh not in face_shells: continue
         for t in (ta, tb, tc):
-            u, v = vts[norm(t, nvt)]
+            u, v = vts[(t-1 if t>0 else nvt+t)]
             uvmin[0] = min(uvmin[0], u); uvmin[1] = min(uvmin[1], v)
             uvmax[0] = max(uvmax[0], u); uvmax[1] = max(uvmax[1], v)
         # 三角形像素数（近似）
-        p = [(vts[norm(t, nvt)][0]*TW, (1-vts[norm(t, nvt)][1])*TH) for t in (ta, tb, tc)]
+        p = [(vts[(t-1 if t>0 else nvt+t)][0]*TW,
+              (1-vts[(t-1 if t>0 else nvt+t)][1])*TH) for t in (ta, tb, tc)]
         x0=max(int(min(q[0] for q in p)),0); x1=min(int(max(q[0] for q in p))+1,TW)
         y0=max(int(min(q[1] for q in p)),0); y1=min(int(max(q[1] for q in p))+1,TH)
         if x1<=x0 or y1<=y0: continue
@@ -107,10 +96,14 @@ def main():
         w2=1-w0-w1
         ins=(w0>=-1e-9)&(w1>=-1e-9)&(w2>=-1e-9)
         mask[y0:y1, x0:x1] |= ins
+    return uvmin, uvmax, int(mask.sum())
 
-    face_px = int(mask.sum())
 
-    res = {
+def _build_result(obj, tex, size, scanned):
+    from paths_hash import sha16_file
+    TW, TH = size
+    face_shells, area, tot, uvmin, uvmax, face_px = scanned
+    return {
         "tool": "face_crop.py",
         "rev": 1,
         "src_sha": sha16_file(obj),
@@ -123,6 +116,44 @@ def main():
         "face_tex_px_share": round(face_px/float(TW*TH), 6),
         "face_tex_px_at_4k": round(face_px*4, 0),
     }
+
+
+def _save_crop(arr, size, bbox, out):
+    from PIL import Image
+    TW, TH = size
+    uvmin, uvmax = bbox
+    x0 = max(int(uvmin[0]*TW)-8, 0); x1 = min(int(uvmax[0]*TW)+8, TW)
+    y0 = max(int((1-uvmax[1])*TH)-8, 0); y1 = min(int((1-uvmin[1])*TH)+8, TH)
+    crop = arr[y0:y1, x0:x1]
+    im2 = Image.fromarray(crop)
+    im2 = im2.resize((im2.width*3, im2.height*3), Image.LANCZOS)  # 放大 3× 看细节
+    im2.save(out)
+    return im2.size
+
+
+def main():
+    argv = sys.argv
+    import numpy as np
+    from PIL import Image
+    import rigcheck_util  # noqa: E402
+    rigcheck_util.ensure_utf8_stdio()   # Windows 控制台打印 → 统一兜底
+    from rigcheck_util import load_obj_vt, write_json  # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
+
+    obj, tex = sys.argv[1], sys.argv[2]
+    opt = cli.opt_in(argv)
+    verts, vts, faces = load_obj_vt(obj)
+    shell_state = _shell_labels(verts, faces)
+    P, area, cen, tris = _collect_triangles(verts, faces, shell_state)
+    tot = sum(area.values()) or 1
+    face_shells = _face_shells(P, area, cen)
+
+    # 脸壳的 UV 包围盒 + 像素数（在贴图分辨率下）
+    img = Image.open(tex).convert("RGB")
+    TW, TH = img.size
+    arr = np.asarray(img)
+    uvmin, uvmax, face_px = _rasterize_faces(tris, face_shells, vts, TW, TH)
+    res = _build_result(obj, tex, (TW, TH),
+                        (face_shells, area, tot, uvmin, uvmax, face_px))
     print(json.dumps(res, ensure_ascii=False, indent=1))
 
     jout = opt("--json")
@@ -132,14 +163,8 @@ def main():
 
     out = opt("--out")
     if out:
-        x0 = max(int(uvmin[0]*TW)-8, 0); x1 = min(int(uvmax[0]*TW)+8, TW)
-        y0 = max(int((1-uvmax[1])*TH)-8, 0); y1 = min(int((1-uvmin[1])*TH)+8, TH)
-        crop = arr[y0:y1, x0:x1]
-        im2 = Image.fromarray(crop)
-        im2 = im2.resize((im2.width*3, im2.height*3), Image.LANCZOS)  # 放大 3× 看细节
-        im2.save(out)
-        print("crop →", out, im2.size)
-
+        size = _save_crop(arr, (TW, TH), (uvmin, uvmax), out)
+        print("crop →", out, size)
 
 if __name__ == "__main__":
     main()
