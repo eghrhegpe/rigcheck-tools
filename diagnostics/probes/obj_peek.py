@@ -1,99 +1,17 @@
-"""diagnostics/probes/obj_peek.py — 不开 Blender 读 OBJ：面数/四边形占比/连通块/边界边/UV/材质
+# -*- coding: utf-8 -*-
+"""diagnostics/probes/obj_peek.py — 兼容转发：唯一实现已下沉 core/obj_peek.py（2026-12-20，解 domain→diagnostics 依赖）。
 
-    python _rigcheck\\diagnostics/probes/obj_peek.py x.obj [y.obj ...] [--json out.json]
-
-为什么单写一个：智能网格（quad remesh）的卖点是「四边形 + 面数可控」，这两条决定了
-能不能进预算闸门。Blender 导入一次要十几秒，这里纯 Python 读文本，一个文件 2–3 秒。
-
-读得懂的就这些字段，读不懂的不猜：v/vt/vn/f、面片边数直方图、包围盒、连通块数、
-边界边（只用一次）与非流形边（用超过两次）、是否有 UV、引用的 mtllib。
+新代码请直接 `from core import obj_peek`；旧路径继续可用（shim 保留 script 入口）。
 """
-# path bootstrap: repo root + script dir (layered migration)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
-_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
-for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
-    if _rc_p not in _rc_sys.path:
-        _rc_sys.path.insert(0, _rc_p)
-import json
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
-from rigcheck_util import repo_rel  # noqa: E402
-from core import mesh_topology    # noqa: E402
-from core.objfile import tri_only  # noqa: E402,F401  re-export：实现已下沉 core（2026-12-20）
-
-
-def peek(path, topo=None):
-    """OBJ 读数；topo 传 mesh_topology.Topology 时直接消费，避免二次建拓扑。"""
-    if topo is None:
-        topo = mesh_topology.build(path)
-    arity = topo.arity
-    return {
-        "file": repo_rel(path),
-        "mb": topo.mb,
-        "verts": topo.nv, "uv": topo.nvt, "normals": topo.nvn,
-        "faces": sum(arity.values()),
-        "arity": {str(k): v for k, v in sorted(arity.items())},
-        "quads_pct": round(100.0 * arity.get(4, 0) / max(1, sum(arity.values())), 1),
-        "tri_equiv": mesh_topology.tri_equiv(arity),
-        "bbox_m": topo.bbox_m,
-        # OBJ 的上轴不规范：这里只报三轴跨度，别把它当身高用
-        "size_m": topo.size_m,
-        "height_m": topo.height_m,
-        "flip_edges": topo.flip_edges,
-        "neg_vol_comps": topo.neg_vol_comps,
-        "sheet_comps": topo.sheet_comps,
-        "components": topo.components,
-        "comp_top": topo.comp_top,
-        "comp_lt_100": topo.comp_lt_100,
-        "dup_verts": topo.dup_verts,
-        "weld_verts": topo.weld_nv,
-        "weld_components": topo.weld_components,
-        "weld_largest_pct": topo.weld_largest_pct,
-        "weld_boundary_edges": topo.weld_boundary_edges,
-        "weld_nonmanifold_edges": topo.weld_nonmanifold_edges,
-        "largest_comp_pct": topo.largest_comp_pct,
-        "boundary_edges": topo.boundary_edges,
-        "nonmanifold_edges": topo.nonmanifold_edges,
-        "mtllib": topo.mtllib,
-    }
-
-
-def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    out = None
-    if "--json" in sys.argv:
-        out = sys.argv[sys.argv.index("--json") + 1]
-        args = [a for a in args if a != out]
-    rows = []
-    for p in args:
-        r = peek(p)
-        rows.append(r)
-        a = r["arity"]
-        print(f"{os.path.basename(p):34s} v={r['verts']:7d} f={r['faces']:7d} "
-              f"tri={a.get('3', 0):6d} quad={a.get('4', 0):6d} ngon={sum(v for k, v in a.items() if int(k) > 4):4d} "
-              f"quad%={r['quads_pct']:5.1f} tri≈{r['tri_equiv']:7d} size={r['size_m']}m "
-              f"comp={r['components']:3d} bnd={r['boundary_edges']:5d} nm={r['nonmanifold_edges']:4d} "
-              f"uv={r['uv']} mtl={'Y' if r['mtllib'] else '-'}")
-        print(f"{'':34s}   最大块 {r['largest_comp_pct']}%，前几块 {r['comp_top'][:5]}，"
-              f"<100 点的小块 {r['comp_lt_100']} 个，重合顶点 {r['dup_verts']}，"
-              f"绕向冲突边 {r['flip_edges']}，体积为负的块 {r['neg_vol_comps']}，"
-              f"零体积薄片块 {r['sheet_comps']}")
-        print(f"{'':34s}   焊 0.1mm 后：顶点 {r['weld_verts']}，连通块 {r['weld_components']}"
-              f"（最大块 {r['weld_largest_pct']}%），边界边 {r['weld_boundary_edges']}，"
-              f"非流形边 {r['weld_nonmanifold_edges']}")
-
-    if out:
-        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        write_json(out, rows, indent=1)
-        print(f"json → {out}")
-    return 0
-
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
+if _rc_ROOT in _rc_sys.path:
+    _rc_sys.path.remove(_rc_ROOT)
+_rc_sys.path.insert(0, _rc_ROOT)
+from core.obj_peek import (  # noqa: E402,F401
+    peek, main, tri_only,
+)
 
 if __name__ == "__main__":
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
-    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
-    sys.exit(main())
+    from core.obj_peek import main as _rc_main
+    _rc_sys.exit(_rc_main())

@@ -53,6 +53,10 @@ def _install_fakes(zone_rc=2, shell_rc=0):
     sys.modules["tools"] = tm
     sys.modules["tools.part"] = tpm
     sys.modules["tools.part.zone_split"] = zm
+    # zone_split 唯一实现已下沉 core（2026-12-20）：split_dispatch 改从 core 取，桩同步注入 core
+    import core as _core_pkg
+    _core_pkg.zone_split = zm
+    sys.modules["core.zone_split"] = zm
     pm = types.ModuleType("part")
     psm = types.ModuleType("part.part_split")
 
@@ -66,6 +70,9 @@ def _install_fakes(zone_rc=2, shell_rc=0):
     psm.main = pmain
     psm.PART_SPLIT_REV = 2
     pm.part_split = psm
+    # split_dispatch 现按 tools.part 导 part_split（ddc455fa 归位）：假包同步挂上子模块
+    tpm.part_split = psm
+    sys.modules["tools.part.part_split"] = psm
     import tools.part as tp
     tp.zone_split = zm
     sys.modules["tools.part.zone_split"] = zm

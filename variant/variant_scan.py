@@ -37,7 +37,7 @@ ROOT = REPO_ROOT
 from proc_io import write_json  # noqa: E402
 
 from core import part_peek            # noqa: E402  analyze(path) -> dict
-from tools.geometry import obj_diff  # noqa: E402  diff_json(a, b) -> dict
+from core import obj_diff  # noqa: E402  diff_json(a, b) -> dict
 
 def diff_mode(ra: str, rb: str) -> str:
     """对照口径的唯一实现在 obj_diff.pair_mode；这里留个别名给本仓既有调用与测试。"""
