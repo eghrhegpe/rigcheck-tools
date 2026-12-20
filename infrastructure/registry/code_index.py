@@ -59,6 +59,15 @@ def repo_rel(p: Path, root: Path) -> str:
         return p.as_posix()
 
 
+def source_rel(p: Path, root: Path) -> str:
+    """脚本文件对外展示统一用逻辑路径 `_rigcheck/...`（worktree 检出名不同也不漂）。"""
+    tool = tool_repo_root(root)
+    try:
+        return "_rigcheck/" + p.resolve().relative_to(tool.resolve()).as_posix()
+    except ValueError:
+        return repo_rel(p, root)
+
+
 def _first_doc_line(node) -> str:
     d = ast.get_docstring(node) or ""
     for line in d.strip().splitlines():
@@ -216,7 +225,7 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
         except OSError:
             continue
     return {
-        "target": target, "found": True, "file": repo_rel(mods_wo[stem]["path"], root),
+        "target": target, "found": True, "file": source_rel(mods_wo[stem]["path"], root),
         "doc": mods_wo[stem]["doc"],
         "entry": entry, "via_raw": via_raw,
         "in_tools": stem in tools,
