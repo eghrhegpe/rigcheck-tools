@@ -103,7 +103,7 @@ def _zero_cut_control(mesh, rings=None):
         # 局部对照以切口两端顶点为种子；无切口边时退化为全岛
         seeds = list(range(n_vt))
         movable = W.region_geodesic_rings(F, FT, seeds, rings)
-    cand = W.solve_local_uv(VT, VT, F, FT, movable, [], seam_strength=0.0,
+    cand = W.solve_local_uv(VT, VT, F, FT, movable, seam_pairs=[], seam_strength=0.0,
                             preserve=0.15, iterations=8)
     ok, info = _audit_legal(V, cand, F, FT)
     delta = float(np.max(np.abs(cand - VT))) if n_vt else 0.0
@@ -130,7 +130,7 @@ def _zero_cut_row(base, mesh, name, pairs, t0):
     if name == "A1" and pairs:
         seeds = sorted({t for p in pairs for t in p})
         movable = W.region_geodesic_rings(F, FT, seeds, 2)
-        cand = W.solve_local_uv(VT, VT, F, FT, movable, [], seam_strength=0.0,
+        cand = W.solve_local_uv(VT, VT, F, FT, movable, seam_pairs=[], seam_strength=0.0,
                                 preserve=0.15, iterations=8)
         ok, info = _audit_legal(V, cand, F, FT)
         delta = float(np.max(np.abs(cand - VT)))

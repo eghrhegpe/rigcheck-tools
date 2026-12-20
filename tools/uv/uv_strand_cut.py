@@ -26,7 +26,6 @@ AXES = {'x': 0, 'y': 1, 'z': 2}
 _LONGITUDINAL_DEFAULTS = {
     "bias": 1., "crease": .0, "axis": 1, "root_vertex": None,
 }
-_LONGITUDINAL_LEGACY_KEYS = ("bias", "crease", "axis", "root_vertex")
 normalize_longitudinal_params = _uv_params.make_param_normalizer(
     _LONGITUDINAL_DEFAULTS, "longitudinal")
 
@@ -35,10 +34,6 @@ _GENERATE_DEFAULTS = {
     "strength": _REQUIRED, "directory": _REQUIRED, "refine": False,
     "axis": 1, "root_vertices": None, "root_vertex": None, "root_fraction": .12,
 }
-_GENERATE_LEGACY_KEYS = (
-    "strength", "directory", "refine", "axis", "root_vertices",
-    "root_vertex", "root_fraction",
-)
 normalize_generate_params = _uv_params.make_param_normalizer(
     _GENERATE_DEFAULTS, "generate")
 
@@ -55,14 +50,13 @@ def axis_index(axis):
     return value
 
 
-def longitudinal(points, faces, distance, growth, *legacy, **options):
+def longitudinal(points, faces, distance, growth, **options):
     """Connect tips to a shared path, complete the cut graph via the dual tree and prune spurs.
 
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_longitudinal_params, _LONGITUDINAL_LEGACY_KEYS,
-        legacy, options, "longitudinal")
+    params = options.pop("params", None)
+    cfg = normalize_longitudinal_params(params, **options)
     bias = cfg["bias"]
     crease = cfg["crease"]
     axis = cfg["axis"]
@@ -178,19 +172,12 @@ def forward_masks(count, ids, radians, forward):
 
 
 _CLUSTER_DEFAULTS = {"span": None, "forward": None}
-_CLUSTER_LEGACY_KEYS = ("span", "forward")
 normalize_cluster_params = _uv_params.make_param_normalizer(_CLUSTER_DEFAULTS, "cluster")
 
 
-def cluster(points, faces, triangles, growth, strength, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _CLUSTER_LEGACY_KEYS]
-    if bad:
-        raise TypeError("cluster() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_CLUSTER_LEGACY_KEYS):
-        raise TypeError("cluster() takes from 5 to 7 positional arguments but %d were given"
-                        % (len(legacy) + 5))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_cluster_params, _CLUSTER_LEGACY_KEYS, legacy, options, "cluster")
+def cluster(points, faces, triangles, growth, strength, **options):
+    params = options.pop("params", None)
+    cfg = normalize_cluster_params(params, **options)
     span, forward = cfg["span"], cfg["forward"]
     """Merge adjacent faces by direction coherence per saved seam length, excluding overlaps."""
     edges, adjacent = metrics.build_edges(faces)
@@ -268,19 +255,12 @@ def cluster(points, faces, triangles, growth, strength, *legacy, **options):
 
 
 _ALIGN_DEFAULTS = {"forward": None}
-_ALIGN_LEGACY_KEYS = ("forward",)
 normalize_align_params = _uv_params.make_param_normalizer(_ALIGN_DEFAULTS, "align")
 
 
-def align(points, faces, triangles, labels, growth, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _ALIGN_LEGACY_KEYS]
-    if bad:
-        raise TypeError("align() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_ALIGN_LEGACY_KEYS):
-        raise TypeError("align() takes from 5 to 6 positional arguments but %d were given"
-                        % (len(legacy) + 5))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_align_params, _ALIGN_LEGACY_KEYS, legacy, options, "align")
+def align(points, faces, triangles, labels, growth, **options):
+    params = options.pop("params", None)
+    cfg = normalize_align_params(params, **options)
     forward = cfg["forward"]
     ids, radians, weights = hair.angles(points, faces, np.arange(len(faces)), triangles, growth)
     rotated = triangles.copy()
@@ -316,13 +296,13 @@ def unfold(points, faces, cuts, blender, path):
     return triangles
 
 
-def generate(points, faces, blender, bias, crease, *legacy, **options):
+def generate(points, faces, blender, bias, crease, **options):
     """Unwrap one strand. Axis and root seeds default to the original Y-up hair path.
 
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_generate_params, _GENERATE_LEGACY_KEYS, legacy, options, "generate")
+    params = options.pop("params", None)
+    cfg = normalize_generate_params(params, **options)
     if cfg["strength"] is _REQUIRED:
         raise TypeError("generate() missing required argument: 'strength'")
     if cfg["directory"] is _REQUIRED:
@@ -352,7 +332,7 @@ def generate(points, faces, blender, bias, crease, *legacy, **options):
         local = np.asarray(root_vertices, dtype=int)
         center = points[local].mean(0)
         root_vertex = int(local[np.argmin(np.linalg.norm(points[local] - center, axis=1))])
-    cuts = longitudinal(points, faces, distance, growth, bias, crease,
+    cuts = longitudinal(points, faces, distance, growth, bias=bias, crease=crease,
                         axis=axis, root_vertex=root_vertex)
     triangles = unfold(points, faces, cuts, blender, directory / 'unwrapped.obj')
     labels, extra = cluster(points, faces, triangles, growth, strength, span=span)
@@ -494,9 +474,9 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix='strand_cut_') as temporary:
         directory = Path(temporary)
         aligned, growth, plan = generate(ctx['points'], ctx['faces'], args.blender,
-                                         args.bias, args.crease, args.strength,
-                                         directory, args.refine, axis=AXES[args.axis],
-                                         root_vertices=ctx['root_vertices'],
+                                         args.bias, args.crease, strength=args.strength,
+                                         directory=directory, refine=args.refine,
+                                         axis=AXES[args.axis], root_vertices=ctx['root_vertices'],
                                          root_vertex=ctx['root_vertex'],
                                          root_fraction=args.root_fraction)
         target, polygons, aligned = _apply_atlas(parser, args, ctx, aligned)

@@ -20,11 +20,6 @@ _LOCAL_WELD_DEFAULTS = {
 }
 normalize_local_weld_params = _uv_params.make_param_normalizer(
     _LOCAL_WELD_DEFAULTS, "local_weld")
-_LOCAL_WELD_LEGACY_KEYS = (
-    "rings", "arap", "direction_weight", "growth_uv", "straighten",
-    "turn_flow", "seed", "safe", "world_area", "tail", "hard_cone",
-    "sigma_floor", "guard",
-)
 
 
 class _LocalWeldState:
@@ -226,21 +221,14 @@ class _LocalWeldState:
         return x, margin
 
 
-def local_weld(mesh, old, *legacy, params=None, **overrides):
+def local_weld(mesh, old, **overrides):
     """Relax only a UV neighbourhood of welded corners using the input as rest shape.
 
-    Optional configuration accepts a params mapping/keyword overrides; legacy
-    positional arguments remain supported in their original order.
+    Optional configuration accepts a params mapping or keyword overrides.
     """
+    params = overrides.pop("params", None)
     from scipy.optimize import minimize
     cfg = normalize_local_weld_params(params, **overrides)
-    if len(legacy) > len(_LOCAL_WELD_LEGACY_KEYS):
-        raise TypeError('local_weld() takes at most %d positional config arguments' % len(_LOCAL_WELD_LEGACY_KEYS))
-    for key in _LOCAL_WELD_LEGACY_KEYS[:len(legacy)]:
-        if key in overrides or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("local_weld() got multiple values for argument '%s'" % key)
-    for key, value in zip(_LOCAL_WELD_LEGACY_KEYS, legacy):
-        cfg[key] = value
     state = _LocalWeldState(mesh, old, cfg)
     if not state.active.any():
         return state.rest.copy()

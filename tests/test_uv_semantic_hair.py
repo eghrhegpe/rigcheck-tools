@@ -26,7 +26,7 @@ class HairTests(unittest.TestCase):
                 rotation = np.array([[np.cos(angle), np.sin(angle)], [-np.sin(angle), np.cos(angle)]])
                 source = self.uv @ rotation
                 result, _ = hair.orient(vertices, self.mesh, self.ids, source, growth)
-                _, report = hair.orient(vertices, self.mesh, self.ids, result, growth, False)
+                _, report = hair.orient(vertices, self.mesh, self.ids, result, growth, rotate=False)
                 self.assertLess(report['error_deg'], 1e-6)
                 np.testing.assert_allclose(result - result.mean((0, 1)), self.uv - .5, atol=1e-10)
 
@@ -48,7 +48,8 @@ class HairTests(unittest.TestCase):
 
                 with patch.object(hair.uv_regen, 'blender_script', unwrap):
                     output, changes = hair.merge_round(self.points, self.mesh, self.ids, split,
-                                                       growth, None, directory, 0)
+                                                       growth=growth, blender=None,
+                                                       directory=directory, step=0)
                 if sign == 1:
                     self.assertEqual(len(changes), 1)
                     np.testing.assert_allclose(output - output.min((0, 1)), self.uv)
@@ -69,19 +70,15 @@ class HairTests(unittest.TestCase):
             self.assertEqual(cfg["step"], 3)
             self.assertIs(cfg["growth"], growth)
             with patch.object(hair.uv_regen, 'blender_script', unwrap):
-                legacy = hair.merge_round(self.points, self.mesh, self.ids, split,
-                                          growth, None, directory, 3)
                 keyword = hair.merge_round(self.points, self.mesh, self.ids, split, **opts)
                 params = hair.merge_round(self.points, self.mesh, self.ids, split,
                                           params=opts)
-            for got in (keyword, params):
-                np.testing.assert_array_equal(got[0], legacy[0])
-                self.assertEqual(got[1], legacy[1])
+            np.testing.assert_array_equal(keyword[0], params[0])
+            self.assertEqual(keyword[1], params[1])
             bad_calls = (
                 (lambda: hair.normalize_merge_round_params({"nope": 1}), ValueError),
                 (lambda: hair.merge_round(self.points, self.mesh, self.ids, split,
-                                          growth, growth=growth, directory=directory, step=3),
-                 TypeError),
+                                          growth, None, directory, 3), TypeError),
                 (lambda: hair.merge_round(self.points, self.mesh, self.ids, split,
                                           growth, None, directory, nope=1), TypeError),
             )
@@ -94,12 +91,10 @@ class HairTests(unittest.TestCase):
         growth = hair.field(self.points, self.mesh, self.ids)
         self.assertEqual(hair.normalize_orient_params(), {"rotate": True})
         kw = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth)
-        pos = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth, True)
         par = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
                           params={"rotate": True})
-        for got in (pos, par):
-            np.testing.assert_array_equal(got[0], kw[0])
-            self.assertEqual(got[1], kw[1])
+        np.testing.assert_array_equal(par[0], kw[0])
+        self.assertEqual(par[1], kw[1])
         off = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth, rotate=False)
         off_par = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
                               params={"rotate": False})
@@ -109,6 +104,8 @@ class HairTests(unittest.TestCase):
         bad_calls = (
             (lambda: hair.normalize_orient_params({"nope": 1}), ValueError),
             (lambda: hair.normalize_orient_params(nope=1), TypeError),
+            (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
+                                 True), TypeError),
             (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
                                  False, params={"rotate": False}), TypeError),
             (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,

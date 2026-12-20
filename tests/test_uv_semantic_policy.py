@@ -245,8 +245,7 @@ def t_normalize_policy_params_and_call_modes_equivalence():
     ekw = dict(corner_nodes=FT, direction_mode='radial', radial_center=(0.2, 0.2))
     ea = sp.evaluate_solution(V, VT, F, FT, [0], D0, res, **ekw)
     ebp = sp.evaluate_solution(V, VT, F, FT, [0], D0, res, params=ekw)
-    ecl = sp.evaluate_solution(V, VT, F, FT, [0], D0, res, *ekw.values())
-    assert ea == ebp == ecl
+    assert ea == ebp
     sb = sp.normalize_schedule_chart_strategy_params()
     assert sb["s"] is None and sb["policy"] is None and sb["structure"] is None
     assert sb["solve_fn"] is None and sb["solve_lambdas"] is None and sb["cut_candidates"] is None
@@ -255,8 +254,7 @@ def t_normalize_policy_params_and_call_modes_equivalence():
                solver_kwargs=None, cut_candidates=[])
     pa = sp.schedule_chart_strategy(V, VT, F, FT, faces, D, **skw)
     pp = sp.schedule_chart_strategy(V, VT, F, FT, faces, D, params=skw)
-    pl = sp.schedule_chart_strategy(V, VT, F, FT, faces, D, *skw.values())
-    assert pa == pp == pl
+    assert pa == pp
     assert pa["decision"] == "keep" and pa["gate_pass"] is True
     for fn in (sp.normalize_evaluate_solution_params, sp.normalize_schedule_chart_strategy_params):
         try:
@@ -269,8 +267,10 @@ def t_normalize_policy_params_and_call_modes_equivalence():
             assert False, "unknown keyword must fail"
         except TypeError:
             pass
-    for call in (lambda: sp.evaluate_solution(V, VT, F, FT, [0], D0, res, FT, corner_nodes=FT),
+    for call in (lambda: sp.evaluate_solution(V, VT, F, FT, [0], D0, res, *ekw.values()),
+                 lambda: sp.evaluate_solution(V, VT, F, FT, [0], D0, res, FT, corner_nodes=FT),
                  lambda: sp.evaluate_solution(V, VT, F, FT, [0], D0, res, FT, params={"corner_nodes": FT}),
+                 lambda: sp.schedule_chart_strategy(V, VT, F, FT, faces, D, *skw.values()),
                  lambda: sp.schedule_chart_strategy(V, VT, F, FT, faces, D, None, s=None),
                  lambda: sp.schedule_chart_strategy(V, VT, F, FT, faces, D, None, params={"s": None})):
         try:

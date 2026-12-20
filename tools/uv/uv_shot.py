@@ -148,21 +148,13 @@ print("UVSHOT", dst)
 _RENDER_CHECKER_DEFAULTS = {
     "res": 700, "view": "front", "blender": None, "margin": 1.12, "crop": None,
 }
-_RENDER_CHECKER_LEGACY_KEYS = ("res", "view", "blender", "margin", "crop")
 normalize_render_checker_params = _uv_params.make_param_normalizer(
     _RENDER_CHECKER_DEFAULTS, "render_checker")
 
 
-def render_checker(obj, out, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _RENDER_CHECKER_LEGACY_KEYS]
-    if bad:
-        raise TypeError("render_checker() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_RENDER_CHECKER_LEGACY_KEYS):
-        raise TypeError("render_checker() takes from 2 to 7 positional arguments but %d were given"
-                        % (len(legacy) + 2))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_render_checker_params, _RENDER_CHECKER_LEGACY_KEYS, legacy, options,
-        "render_checker")
+def render_checker(obj, out, **options):
+    params = options.pop("params", None)
+    cfg = normalize_render_checker_params(params, **options)
     res, view, blender = cfg["res"], cfg["view"], cfg["blender"]
     margin, crop = cfg["margin"], cfg["crop"]
     """渲染「UV 当棋盘」的一张图。返回输出路径；Blender 缺失时抛 RuntimeError。"""
@@ -249,21 +241,13 @@ print("UVSHOT", dst)
 
 
 _RENDER_TEXTURED_DEFAULTS = {"res": 800, "view": "front", "blender": None, "zoom": 1.0}
-_RENDER_TEXTURED_LEGACY_KEYS = ("res", "view", "blender", "zoom")
 normalize_render_textured_params = _uv_params.make_param_normalizer(
     _RENDER_TEXTURED_DEFAULTS, "render_textured")
 
 
-def render_textured(blend, objname, tex, out, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _RENDER_TEXTURED_LEGACY_KEYS]
-    if bad:
-        raise TypeError("render_textured() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_RENDER_TEXTURED_LEGACY_KEYS):
-        raise TypeError("render_textured() takes from 4 to 8 positional arguments but %d were given"
-                        % (len(legacy) + 4))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_render_textured_params, _RENDER_TEXTURED_LEGACY_KEYS, legacy, options,
-        "render_textured")
+def render_textured(blend, objname, tex, out, **options):
+    params = options.pop("params", None)
+    cfg = normalize_render_textured_params(params, **options)
     res, view, blender, zoom = cfg["res"], cfg["view"], cfg["blender"], cfg["zoom"]
     """用真实贴图渲一张（材质临时换成该贴图自发光，看纹素密度/拉伸）。"""
     b = blender or find_blender()
@@ -284,19 +268,12 @@ def render_textured(blend, objname, tex, out, *legacy, **options):
 _DRAW_HEAT_DEFAULTS = {
     "labels": None, "view": "front", "vmax": 3.7, "dpi": 140, "crop": None,
 }
-_DRAW_HEAT_LEGACY_KEYS = ("labels", "view", "vmax", "dpi", "crop")
 normalize_draw_heat_params = _uv_params.make_param_normalizer(_DRAW_HEAT_DEFAULTS, "draw_heat")
 
 
-def draw_heat(objs, out, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _DRAW_HEAT_LEGACY_KEYS]
-    if bad:
-        raise TypeError("draw_heat() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_DRAW_HEAT_LEGACY_KEYS):
-        raise TypeError("draw_heat() takes from 2 to 7 positional arguments but %d were given"
-                        % (len(legacy) + 2))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_draw_heat_params, _DRAW_HEAT_LEGACY_KEYS, legacy, options, "draw_heat")
+def draw_heat(objs, out, **options):
+    params = options.pop("params", None)
+    cfg = normalize_draw_heat_params(params, **options)
     labels, view, vmax = cfg["labels"], cfg["view"], cfg["vmax"]
     dpi, crop = cfg["dpi"], cfg["crop"]
     """把若干 OBJ 的面积畸变按面涂色、正面投影并排画出来（由远到近排序保证遮挡正确）。"""

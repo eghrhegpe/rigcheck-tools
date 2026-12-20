@@ -37,7 +37,6 @@ _MULTI_ARAP_DEFAULTS = {
 }
 normalize_multi_arap_params = _uv_params.make_param_normalizer(
     _MULTI_ARAP_DEFAULTS, "multi_arap")
-_MULTI_ARAP_LEGACY_KEYS = ("limit", "delta", "steps", "relocate", "depth", "init", "candidate_id")
 
 
 def _init_multi_arap_state(state):
@@ -171,7 +170,7 @@ def _multi_arap_safe_retry(state, chart, cand, attempt):
             counts['no_seed'] += 1
             start = None
     if start is not None:
-        trial = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength,
+        trial = local_weld(mesh, old, rings=16, arap=True, growth_uv=flow, straighten=strength,
                            turn_flow=turn_flow, seed=start, safe=True,
                            world_area=weights[ids] if init != 'safe' else None)
         signed = np.linalg.det(trial[:, 1:] - trial[:, :1])
@@ -186,7 +185,7 @@ def _multi_arap_safe_retry(state, chart, cand, attempt):
             row.setdefault('tail_trials', []).append(record)
             start[mesh] = trial
             for pressure in (5000., 30000.):
-                candidate = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength,
+                candidate = local_weld(mesh, old, rings=16, arap=True, growth_uv=flow, straighten=strength,
                                        turn_flow=turn_flow, seed=start, safe=True,
                                        world_area=weights[ids], tail=(bounds, pressure))
                 reject = panels.rejection_reason(weights[ids], candidate, limit)
@@ -261,7 +260,7 @@ def _multi_arap_try_cone(state, chart, cand, attempt):
             test['reason'] = 'infeasible direction planes'
             continue
         try:
-            q = local_weld(top, old, 16, True, growth_uv=flow, turn_flow=turn_flow, safe=True,
+            q = local_weld(top, old, rings=16, arap=True, growth_uv=flow, turn_flow=turn_flow, safe=True,
                            world_area=weights[ids], tail=(bounds, 5000.), hard_cone=True)
             why = panels.rejection_reason(weights[ids], q, limit)
             if not why and not stretch_ok(weights[ids], ref, q, labels[ids], delta):
@@ -315,13 +314,10 @@ def _accept_multi_arap_trial(state, chart, cand, trial, kind):
     return True
 
 
-def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, *legacy, params=None, **overrides):
+def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, **overrides):
     """Greedy best feasible prefix per chart, rebuilding remaining paths after each weld."""
+    params = overrides.pop("params", None)
     cfg = normalize_multi_arap_params(params, **overrides)
-    if len(legacy) > len(_MULTI_ARAP_LEGACY_KEYS):
-        raise TypeError('multi_arap() takes at most %d positional config arguments' % len(_MULTI_ARAP_LEGACY_KEYS))
-    for key, value in zip(_MULTI_ARAP_LEGACY_KEYS, legacy):
-        cfg[key] = value
     missing = [k for k in ('limit', 'delta', 'steps') if cfg[k] is _MULTI_ARAP_MISSING]
     if missing:
         raise TypeError('multi_arap() missing required arguments: %s' % ', '.join(missing))
@@ -355,7 +351,7 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, *legacy,
                         row['direction_retries'] = row.get('direction_retries', 0) + 1
                     attempt = dict(strength=strength, record=None, bounds=None,
                                    trial=None, reason=None, current=None, prev=None)
-                    attempt['trial'] = local_weld(mesh, cand['old'], 16, True, growth_uv=cand['flow'],
+                    attempt['trial'] = local_weld(mesh, cand['old'], rings=16, arap=True, growth_uv=cand['flow'],
                                                   straighten=strength, turn_flow=cand['turn_flow'],
                                                   seed=cand['seed'], safe=cand['continuing'],
                                                   hard_cone=cand['continuing'])

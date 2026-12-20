@@ -99,10 +99,10 @@ class PlanTests(unittest.TestCase):
         mesh = np.array([[0, 1, 2], [0, 2, 3]])
         lookup = np.array([0, 1, 2, 0, 2, 3])
         uv = np.array([[0., 0], [1, 0], [1, 1], [0, 1]])
-        args = (vertices + offset, mesh, {}, dict(parts={}), Path('.'), Path('base.obj'), None)
         with patch.object(planner.cut.metrics, 'load_obj', return_value=(vertices, mesh, lookup, uv)), \
                 patch.object(planner.cut.panels, 'evaluate', return_value={'charts': 2}):
-            return planner.assemble(*args)
+            return planner.assemble(vertices + offset, mesh, {}, dict(parts={}), Path('.'),
+                                    base=Path('base.obj'), blender=None)
 
     def test_assemble_survives_the_obj_decimal_round_trip(self):
         self.assertEqual(self.assemble_case(4e-7)['selected'], 'base')
@@ -127,7 +127,7 @@ class PlanTests(unittest.TestCase):
                 patch.object(planner.cut.panels, 'evaluate', return_value={'charts': 2}):
             return planner.assemble(vertices, mesh, {'cap': np.array([0, 1])},
                                     dict(parts={'cap': dict(winner='cap_00')}),
-                                    Path('.'), Path('base.obj'), None)
+                                    Path('.'), base=Path('base.obj'), blender=None)
 
     def test_part_guard_uses_the_same_round_trip_tolerance(self):
         with np.errstate(divide='ignore'):

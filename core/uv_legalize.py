@@ -154,10 +154,6 @@ _NUDGE_DEFAULTS = {
     "include_pairs": True, "max_rounds": 2, "search_dirs": 8,
     "margin_mult": 1.0,
 }
-_NUDGE_LEGACY_KEYS = (
-    "area_tol", "target_mult", "safety", "include_pairs",
-    "max_rounds", "search_dirs", "margin_mult",
-)
 normalize_nudge_degenerate_params = _uv_params.make_param_normalizer(
     _NUDGE_DEFAULTS, "nudge_degenerate_faces")
 
@@ -284,7 +280,7 @@ class _NudgeState:
                               margin_mult=float(self.cfg["margin_mult"]), threshold=float(self.thresh))
 
 
-def nudge_degenerate_faces(V, VT, F, FT, faces, *legacy, **options):
+def nudge_degenerate_faces(V, VT, F, FT, faces, **options):
     """把 chart 内贴着/低于绝对退化阈值的微三角“外推”回合法，不重排、不重建面。
 
     做法：对每个 |area2| <= area_tol 的三角，挑该 chart 内被引用最少的 UV 顶点当自由顶点，
@@ -300,17 +296,10 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, *legacy, **options):
 
     report: dict(moved=[dict(face, vertex, displacement, area2_before, area2_after)],
                  unfixed=[face...], max_displacement, rounds, audit)
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_nudge_degenerate_params(params, **options)
-    if len(legacy) > len(_NUDGE_LEGACY_KEYS):
-        raise TypeError('nudge_degenerate_faces() takes at most %d positional config arguments' % len(_NUDGE_LEGACY_KEYS))
-    for key in _NUDGE_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("nudge_degenerate_faces() got multiple values for argument '%s'" % key)
-    for key, value in zip(_NUDGE_LEGACY_KEYS, legacy):
-        cfg[key] = value
     return _NudgeState((V, VT, F, FT, faces), cfg).run()
 
 
@@ -398,9 +387,6 @@ _REPAIR_ILLEGAL_DEFAULTS = {
     "zero_tol": 1e-12, "area_tol": 1e-12, "eps": 1e-12,
     "greedy_max_faces": 256, "verbose": False, "return_lineage": False,
 }
-_REPAIR_ILLEGAL_LEGACY_KEYS = (
-    "zero_tol", "area_tol", "eps", "greedy_max_faces", "verbose", "return_lineage",
-)
 normalize_repair_illegal_params = _uv_params.make_param_normalizer(
     _REPAIR_ILLEGAL_DEFAULTS, "repair_illegal_charts")
 
@@ -552,7 +538,7 @@ class _RepairIllegalState:
         return VTn, FTn, stats
 
 
-def repair_illegal_charts(V, VT, F, FT, *legacy, **options):
+def repair_illegal_charts(V, VT, F, FT, **options):
     """整图预修复：把所有非法 chart 变成精确合法 chart，返回 (VTn, FTn, stats)。
 
     - 合法 chart 原样保留（UV 坐标/形状不变）；
@@ -562,17 +548,10 @@ def repair_illegal_charts(V, VT, F, FT, *legacy, **options):
     - 每个最终 chart 分配独立 VT id，使下游 seam-split/xatlas 识别为独立岛。
     输入 F 需为三角面；3D 几何 V/F 不变，仅 FT/VT 变化。
     return_lineage=True 时额外返回 face_parent 列表（每个输入面所属的原始输入 chart 序号），供后续同父 chart 合并。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_repair_illegal_params(params, **options)
-    if len(legacy) > len(_REPAIR_ILLEGAL_LEGACY_KEYS):
-        raise TypeError('repair_illegal_charts() takes at most %d positional config arguments' % len(_REPAIR_ILLEGAL_LEGACY_KEYS))
-    for key in _REPAIR_ILLEGAL_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("repair_illegal_charts() got multiple values for argument '%s'" % key)
-    for key, value in zip(_REPAIR_ILLEGAL_LEGACY_KEYS, legacy):
-        cfg[key] = value
     state = _RepairIllegalState((V, VT, F, FT), cfg)
     result = state.run()
     return result
@@ -1406,26 +1385,14 @@ _WHOLE_ATLAS_DEFAULTS = {
     "include_pairs": True, "max_pairs": 200000, "zero_tol_rel": None,
     "groups": None, "scan": None,
 }
-_WHOLE_ATLAS_LEGACY_KEYS = (
-    "zero_tol", "area_tol", "eps", "include_pairs", "max_pairs",
-    "zero_tol_rel", "groups", "scan",
-)
 normalize_whole_atlas_audit_params = _uv_params.make_param_normalizer(
     _WHOLE_ATLAS_DEFAULTS, "whole_atlas_audit")
 
 
 class _WholeAtlasState:
     @classmethod
-    def from_call(cls, mesh, legacy, options):
-        params = options.pop("params", None)
+    def from_call(cls, mesh, params, options):
         cfg = normalize_whole_atlas_audit_params(params, **options)
-        if len(legacy) > len(_WHOLE_ATLAS_LEGACY_KEYS):
-            raise TypeError('whole_atlas_audit() takes at most %d positional config arguments' % len(_WHOLE_ATLAS_LEGACY_KEYS))
-        for key in _WHOLE_ATLAS_LEGACY_KEYS[:len(legacy)]:
-            if key in options or (params is not None and hasattr(params, "keys") and key in params):
-                raise TypeError("whole_atlas_audit() got multiple values for argument '%s'" % key)
-        for key, value in zip(_WHOLE_ATLAS_LEGACY_KEYS, legacy):
-            cfg[key] = value
         return cls(mesh, cfg)
 
     def __init__(self, mesh, cfg):
@@ -1525,16 +1492,17 @@ class _WholeAtlasState:
                     whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
 
 
-def whole_atlas_audit(V, VT, F, FT, *legacy, **options):
+def whole_atlas_audit(V, VT, F, FT, **options):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
 
     性能：全图 find_overlaps 本来就把 chart 内/跨 chart 的对都扫出来了（未截断时是全集），
     因此先扫全图、再按 chart 回填 overlap_pairs，逐 chart 调 audit_faces(compute_overlaps=False)；
     省掉 N_chart 次逐 chart sweep-line（春琉 2,611 chart 实测 whole_atlas_audit 9.3s → ~1/3）。
     全图扫描被 max_pairs 截断时回退旧的逐 chart 精确扫描，保证 bad_charts 口径不因截断变松。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    state = _WholeAtlasState.from_call((V, VT, F, FT), legacy, options)
+    params = options.pop("params", None)
+    state = _WholeAtlasState.from_call((V, VT, F, FT), params, options)
     return state.run()
 
 def find_zero_area_triangles(V, F, area_tol=1e-14):
@@ -1700,26 +1668,14 @@ _ROUNDTRIP_DEFAULTS = {
     "include_pairs": True, "max_pairs": 200000, "margin_mult": 4.0,
     "tmp_path": None, "mem": None, "groups": None,
 }
-_ROUNDTRIP_LEGACY_KEYS = (
-    "zero_tol", "area_tol", "eps", "include_pairs", "max_pairs",
-    "margin_mult", "tmp_path", "mem", "groups",
-)
 normalize_roundtrip_audit_params = _uv_params.make_param_normalizer(
     _ROUNDTRIP_DEFAULTS, "roundtrip_audit")
 
 
 class _RoundtripAuditState:
     @classmethod
-    def from_call(cls, mesh, legacy, options):
-        params = options.pop("params", None)
+    def from_call(cls, mesh, params, options):
         cfg = normalize_roundtrip_audit_params(params, **options)
-        if len(legacy) > len(_ROUNDTRIP_LEGACY_KEYS):
-            raise TypeError('roundtrip_audit() takes at most %d positional config arguments' % len(_ROUNDTRIP_LEGACY_KEYS))
-        for key in _ROUNDTRIP_LEGACY_KEYS[:len(legacy)]:
-            if key in options or (params is not None and hasattr(params, "keys") and key in params):
-                raise TypeError("roundtrip_audit() got multiple values for argument '%s'" % key)
-        for key, value in zip(_ROUNDTRIP_LEGACY_KEYS, legacy):
-            cfg[key] = value
         return cls(mesh, cfg)
 
     def __init__(self, mesh, cfg):
@@ -1798,7 +1754,7 @@ class _RoundtripAuditState:
         )
 
 
-def roundtrip_audit(V, VT, F, FT, *legacy, **options):
+def roundtrip_audit(V, VT, F, FT, **options):
     """落盘回读复算守卫（artifact → reload 可复现性）：内存精确审计 vs write_uv_obj(12 位)→load_obj 重读审计。
 
     为什么需要：1e-6 网格上的 UV，最小非零 |area2| 恰是 1e-12 = 绝对退化阈值，内存略高于阈值判合法，
@@ -1814,9 +1770,10 @@ def roundtrip_audit(V, VT, F, FT, *legacy, **options):
     坐标本就在 12 位小数内），回读审计与内存审计是同一输入上的同一纯函数 → 直接复用 mem，
     不再重跑回读 whole_atlas_audit（结果逐键一致；有舍入差时自动回退全量重扫）。
     返回 dict(...) 键由 uv_terms.API_KEYS['roundtrip_audit'] 登记。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    return _RoundtripAuditState.from_call((V, VT, F, FT), legacy, options).run()
+    params = options.pop("params", None)
+    return _RoundtripAuditState.from_call((V, VT, F, FT), params, options).run()
 
 _LEGALIZE_ATLAS_DEFAULTS = {
     "ref_V": None, "ref_F": None, "padding": 2, "resolution": 2048,

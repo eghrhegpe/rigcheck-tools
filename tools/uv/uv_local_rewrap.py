@@ -54,18 +54,12 @@ _CHECKED_KEYS = ("engine", "density_match")
 _CHECKED_DEFAULTS = {"engine": "xatlas", "density_match": True}
 
 
-def _resolve_options(keys, legacy, opts, defaults):
-    """兼容旧位置参数并把可选参数收口到关键字，未知关键字显式报错。"""
-    if len(legacy) > len(keys):
-        raise TypeError(f"too many positional options (expected at most {len(keys)})")
+def _resolve_options(keys, opts, defaults):
+    """可选参数收口到关键字，未知关键字显式报错。"""
     cfg = dict(defaults)
-    for k, v in zip(keys, legacy):
-        cfg[k] = v
     for k, v in opts.items():
         if k not in keys:
             raise TypeError(f"unknown option: {k}")
-        if k in keys[:len(legacy)]:
-            raise TypeError(f"multiple values for option: {k}")
         cfg[k] = v
     return cfg
 
@@ -118,7 +112,7 @@ def _validate_candidate(mesh, UV, UV_new, defect, decisions):
     return False
 
 
-def rewrap_local(V, F, UV, defect_faces, *legacy, **opts):
+def rewrap_local(V, F, UV, defect_faces, **opts):
     """局部重展缺陷面。
 
     V, F : 顶点 / 三角面（0-based）；UV : (nf, 3, 2) 逐角点 UV；
@@ -127,7 +121,7 @@ def rewrap_local(V, F, UV, defect_faces, *legacy, **opts):
     validate（保向 + 缺陷探针双重守卫，宁可不修不制造新缺陷）。
     返回 dict(UV (nf,3,2), decisions)。
     """
-    cfg = _resolve_options(_REWRAP_KEYS, legacy, opts, _REWRAP_DEFAULTS)
+    cfg = _resolve_options(_REWRAP_KEYS, opts, _REWRAP_DEFAULTS)
     UV_new = UV.copy()
     decisions = dict(engine=cfg["engine"], rewrapped_faces=[],
                      density_scale=None, failed=[], rejected=False)
@@ -195,7 +189,7 @@ def _whole_atlas_gate(data, report):
     return True
 
 
-def rewrap_local_checked(V, VT, F, FT, defect_faces, *legacy, **opts):
+def rewrap_local_checked(V, VT, F, FT, defect_faces, **opts):
     """Opt in to exact whole-atlas UV geometry checks before using a local candidate.
 
     F and FT are matching (face, 3) integer arrays, with zero-based indices.
@@ -204,7 +198,7 @@ def rewrap_local_checked(V, VT, F, FT, defect_faces, *legacy, **opts):
     rejection. The audit reconstructs the patch indices from its corner UVs;
     it does not certify exact xatlas seam IDs, textures or [0, 1] placement.
     """
-    cfg = _resolve_options(_CHECKED_KEYS, legacy, opts, _CHECKED_DEFAULTS)
+    cfg = _resolve_options(_CHECKED_KEYS, opts, _CHECKED_DEFAULTS)
     V, VT, F, FT, chosen = _checked_inputs(V, VT, F, FT, defect_faces)
     original = VT[FT]
     trial = rewrap_local(V, F, original, np.unique(chosen).tolist(),

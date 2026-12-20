@@ -83,10 +83,6 @@ _TRANSFER_SURFACE_DEFAULTS = {
     "candidate_k": None, "chart_atol": 1e-6, "strict_island": False,
     "island_precision": None, "island_action": "auto",
 }
-_TRANSFER_SURFACE_LEGACY_KEYS = (
-    "max_dist", "bbox_diag", "normal_filter", "candidate_k",
-    "chart_atol", "strict_island", "island_precision", "island_action",
-)
 normalize_transfer_surface_params = _uv_params.make_param_normalizer(
     _TRANSFER_SURFACE_DEFAULTS, "transfer_surface")
 
@@ -95,10 +91,6 @@ _WELD_CORNER_DEFAULTS = {
     "edge_connected": False, "preserve_orientation": False,
     "orientation_fallback": True,
 }
-_WELD_CORNER_LEGACY_KEYS = (
-    "uncovered", "area_weight", "cluster_tol", "edge_connected",
-    "preserve_orientation", "orientation_fallback",
-)
 normalize_weld_corner_uvs_params = _uv_params.make_param_normalizer(
     _WELD_CORNER_DEFAULTS, "weld_corner_uvs")
 
@@ -254,7 +246,7 @@ class _SurfaceTransfer:
                     chart_root=self.chart_root, dist=self.dist0, tri_id=self.tri0)
 
 
-def transfer_surface(Vh, Fh, UVh, Vl, Fl, *legacy, **options):
+def transfer_surface(Vh, Fh, UVh, Vl, Fl, **options):
     """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
 
     参数
@@ -287,11 +279,10 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, *legacy, **options):
          island_action str 实际处置, island_precision float 实际精度,
          island_support (nf,) 每面 seed 3D 岛支持占比, dist (nl,), tri_id (nl,))
 
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_transfer_surface_params, _TRANSFER_SURFACE_LEGACY_KEYS,
-        legacy, options, "transfer_surface")
+    params = options.pop("params", None)
+    cfg = normalize_transfer_surface_params(params, **options)
     Vh = np.asarray(Vh, float)
     Fh = np.asarray(Fh, int)
     UVh = np.asarray(UVh, float)
@@ -506,7 +497,7 @@ def _apply_clusters(UVc, clusters_out, preserve_orientation, orientation_fallbac
     return cur, rejected, fallback
 
 
-def weld_corner_uvs(Vl, Fl, UVc, face_chart, *legacy, **options):
+def weld_corner_uvs(Vl, Fl, UVc, face_chart, **options):
     """共享角点 UV 咬合：同一低模顶点 + 同一高模种子 chart 的角点合并为一个 UV。
 
     R2 面级对应逐面独立投影后，相邻低模面即使落在同一高模 chart 内，共享顶点
@@ -526,11 +517,10 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, *legacy, **options):
 
     返回 dict(uv (nf,3,2), groups, clusters, rejected_clusters,
               changed_corners, max_uv_shift)。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_weld_corner_uvs_params, _WELD_CORNER_LEGACY_KEYS,
-        legacy, options, "weld_corner_uvs")
+    params = options.pop("params", None)
+    cfg = normalize_weld_corner_uvs_params(params, **options)
     uncovered = cfg["uncovered"]
     area_weight = cfg["area_weight"]
     cluster_tol = cfg["cluster_tol"]

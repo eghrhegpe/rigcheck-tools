@@ -133,7 +133,6 @@ def t_solve_dir_lscm_options_and_call_modes():
     faces = list(range(len(F)))
     s, D, sf, comps, seeds = sd.build_growth_field(V, F, faces, axis=1, top_frac=0.2)
     opts = dict(lam=.3, g_target=.6, pin_weight=20., target_v_scale=.8)
-    r_legacy = sd.solve_dir_lscm(V, F, faces, D, s, .3, .6, 20., .8)
     r_kw = sd.solve_dir_lscm(V, F, faces, D, s, **opts)
     r_params = sd.solve_dir_lscm(V, F, faces, D, s, params=opts)
     def same(a, b):
@@ -143,10 +142,11 @@ def t_solve_dir_lscm_options_and_call_modes():
         assert list(a['uv']) == list(b['uv'])
         for k in a['uv']:
             np.testing.assert_array_equal(a['uv'][k], b['uv'][k])
-    same(r_legacy, r_kw)
-    same(r_legacy, r_params)
-    for call in (lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3, lam=.3),
-                 lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3, params={'lam': .3})):
+    same(r_params, r_kw)
+    for call in (lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3),
+                 lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3, lam=.3),
+                 lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3, params={'lam': .3}),
+                 lambda: sd.solve_dir_lscm(V, F, faces, D, s, *opts.values())):
         got = False
         try:
             call()
@@ -172,10 +172,8 @@ def t_growth_field_options_and_call_modes():
     opts = {"root_vertex_ids": None, "axis": 1, "top_frac": 0.2, "fallback_dir": None}
     ref = sd.build_growth_field(V, F, faces, axis=1, top_frac=0.2)
     calls = (
-        lambda: sd.build_growth_field(V, F, faces, None, 1, 0.2, None),
         lambda: sd.build_growth_field(V, F, faces, **opts),
         lambda: sd.build_growth_field(V, F, faces, params=opts),
-        lambda: sd.build_growth_field(V, F, faces, None, 1, 0.2),
     )
     for call in calls:
         got = call()
@@ -183,7 +181,9 @@ def t_growth_field_options_and_call_modes():
         assert got[2] == ref[2] and sorted(got[3]) == sorted(ref[3]) and got[4] == ref[4]
         for fi in faces:
             np.testing.assert_array_equal(got[1][fi], ref[1][fi])
-    for call in (lambda: sd.build_growth_field(V, F, faces, None, 1, axis=1),
+    for call in (lambda: sd.build_growth_field(V, F, faces, None),
+                 lambda: sd.build_growth_field(V, F, faces, None, 1, axis=1),
+                 lambda: sd.build_growth_field(V, F, faces, *opts.values()),
                  lambda: sd.build_growth_field(V, F, faces, None, params={"root_vertex_ids": None})):
         got = False
         try:

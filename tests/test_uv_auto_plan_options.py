@@ -55,12 +55,16 @@ class TestUvAutoPlanOptions(unittest.TestCase):
             ap.select(rows)
 
 
-    def test_option_parser_supports_legacy_positional_and_rejects_unknown(self):
-        cfg = ap._resolve_options(("blender", "explore"), ("blender.exe", True), {},
+    def test_option_parser_accepts_keywords_and_rejects_positional(self):
+        cfg = ap._resolve_options(("blender", "explore"), {"blender": "blender.exe", "explore": True},
                                   {"blender": "default", "explore": False})
         assert cfg == {"blender": "blender.exe", "explore": True}
-        with self.assertRaisesRegex(TypeError, "multiple values"):
-            ap._resolve_options(("blender", "explore"), ("x", True), {"explore": True}, {})
+        with self.assertRaisesRegex(TypeError, "unknown option"):
+            ap._resolve_options(("blender", "explore"), {"typo": True}, {})
+        with self.assertRaises(TypeError):
+            ap.plan_part("tail", [0], None, None, None, "blender.exe")
+        with self.assertRaises(TypeError):
+            ap.assemble(None, None, {}, {}, None, "base.obj")
         with self.assertRaisesRegex(TypeError, "unknown option"):
             ap.plan_part("tail", [0], None, None, None, typo=True)
         with self.assertRaisesRegex(TypeError, "unknown option"):

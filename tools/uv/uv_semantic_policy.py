@@ -68,25 +68,17 @@ def evaluate_uv(V, VT, F, FT, faces, D_map, direction_mode='parallel', radial_ce
 _EVALUATE_SOLUTION_DEFAULTS = {
     "corner_nodes": None, "direction_mode": 'parallel', "radial_center": None,
 }
-_EVALUATE_SOLUTION_LEGACY_KEYS = ("corner_nodes", "direction_mode", "radial_center")
 normalize_evaluate_solution_params = _uv_params.make_param_normalizer(
     _EVALUATE_SOLUTION_DEFAULTS, "evaluate_solution")
 
 
-def evaluate_solution(V, VT_base, F, FT, faces, D_map, res, *legacy, **options):
+def evaluate_solution(V, VT_base, F, FT, faces, D_map, res, **options):
     """评估 solve_dir_lscm 的解：corner_nodes=None 用 3D 顶点编号（头发原口径），否则用 UV 角点编号。
 
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_evaluate_solution_params(params, **options)
-    if len(legacy) > len(_EVALUATE_SOLUTION_LEGACY_KEYS):
-        raise TypeError('evaluate_solution() takes at most %d positional config arguments' % len(_EVALUATE_SOLUTION_LEGACY_KEYS))
-    for key in _EVALUATE_SOLUTION_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("evaluate_solution() got multiple values for argument '%s'" % key)
-    for key, value in zip(_EVALUATE_SOLUTION_LEGACY_KEYS, legacy):
-        cfg[key] = value
     faces = sorted(int(x) for x in faces)
     corner_nodes = cfg["corner_nodes"]
     if corner_nodes is None:
@@ -274,10 +266,6 @@ _SCHEDULE_DEFAULTS = {
     "solve_fn": None, "solve_lambdas": None, "corner_nodes": None,
     "solver_kwargs": None, "cut_candidates": None,
 }
-_SCHEDULE_LEGACY_KEYS = (
-    "s", "policy", "structure", "radial_center", "solve_fn", "solve_lambdas",
-    "corner_nodes", "solver_kwargs", "cut_candidates",
-)
 normalize_schedule_chart_strategy_params = _uv_params.make_param_normalizer(
     _SCHEDULE_DEFAULTS, "schedule_chart_strategy")
 
@@ -376,20 +364,13 @@ class _ScheduleState:
         return self.plan
 
 
-def schedule_chart_strategy(V, VT, F, FT, faces, D_map, *legacy, **options):
+def schedule_chart_strategy(V, VT, F, FT, faces, D_map, **options):
     """自适应调度单 chart：L0 保留/径向保留 → L1 刚性旋转 → L2/L3 方向 LSCM → L4 剪裁候选 → 回退。
 
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_schedule_chart_strategy_params(params, **options)
-    if len(legacy) > len(_SCHEDULE_LEGACY_KEYS):
-        raise TypeError('schedule_chart_strategy() takes at most %d positional config arguments' % len(_SCHEDULE_LEGACY_KEYS))
-    for key in _SCHEDULE_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("schedule_chart_strategy() got multiple values for argument '%s'" % key)
-    for key, value in zip(_SCHEDULE_LEGACY_KEYS, legacy):
-        cfg[key] = value
     state = _ScheduleState((V, VT, F, FT, faces, D_map), cfg)
     result = state.run()
     return result

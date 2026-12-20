@@ -106,7 +106,7 @@ def _weld_pair_trial(ctx, a, b, shared):
         forward = abs(initial) <= np.pi / 2
         flow[np.searchsorted(ids, samples[forward])] = np.stack(
             (np.sin(initial[forward]), -np.cos(initial[forward])), axis=1)
-        trial = c.local_weld(top, old, 16, True, growth_uv=flow)
+        trial = c.local_weld(top, old, rings=16, arap=True, growth_uv=flow)
         _, current, after_weights = hair.angles(vertices, faces[ids], np.arange(len(ids)), trial,
                                                 {k: field[i] for k, i in enumerate(ids)})
         if current.shape != initial.shape:

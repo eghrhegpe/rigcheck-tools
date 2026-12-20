@@ -119,20 +119,20 @@ _CROSS_OVERLAP_DEFAULTS = {
     "area_tol": 1e-12, "eps": 1e-12, "max_report": 8,
     "other_bboxes": None, "other_tris": None,
 }
-_CROSS_OVERLAP_LEGACY_KEYS = ("area_tol", "eps", "max_report", "other_bboxes", "other_tris")
 normalize_cross_overlap_pairs_params = _uv_params.make_param_normalizer(
     _CROSS_OVERLAP_DEFAULTS, "_cross_overlap_pairs")
 
 
-def _cross_overlap_pairs(VT, F, FT, union, other_groups, *legacy, **options):
+def _cross_overlap_pairs(VT, F, FT, union, other_groups, **options):
     """候选 union chart 与其他 chart 的精确正面积重叠（bbox 粗筛 + 三角 bbox 过滤 + sweep SAT+clip）。
 
     other_bboxes 可选：与 other_groups 对齐的已缓存整 chart bbox。
     other_tris 可选：与 other_groups 对齐的 (tris, tri_bbox_boxes) 缓存；只把三角 bbox 与候选 union
     相交的其他 chart 三角送入 sweep-line，避免把大 chart 的全量三角/已有跨 chart 重叠重复算一遍。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(normalize_cross_overlap_pairs_params, _CROSS_OVERLAP_LEGACY_KEYS, legacy, options, "_cross_overlap_pairs")
+    params = options.pop("params", None)
+    cfg = normalize_cross_overlap_pairs_params(params, **options)
     area_tol = cfg["area_tol"]
     eps = cfg["eps"]
     max_report = cfg["max_report"]
@@ -207,10 +207,6 @@ _EVALUATE_PAIR_DEFAULTS = {
     "check_cross_overlap": True, "area_tol": 1e-12,
     "groups_bboxes": None, "groups_tris": None,
 }
-_EVALUATE_PAIR_LEGACY_KEYS = (
-    "groups", "pair_indices", "thresholds", "check_cross_overlap",
-    "area_tol", "groups_bboxes", "groups_tris",
-)
 normalize_evaluate_pair_params = _uv_params.make_param_normalizer(
     _EVALUATE_PAIR_DEFAULTS, "evaluate_pair")
 
@@ -320,13 +316,14 @@ class _EvaluatePairState:
                     before=self.before, union=self.union, big=self.big, small=self.small)
 
 
-def evaluate_pair(V, VT, F, FT, facesA, facesB, *legacy, **options):
+def evaluate_pair(V, VT, F, FT, facesA, facesB, **options):
     """评估一对 chart 的可合并候选。返回 dict(ok, reason, cand, before, after, union, cross)。
 
     groups 为当前全部 chart 列表（用于跨岛检查）；pair_indices=(A,B) 指 facesA/facesB 在 groups 中的下标。
-    不修改输入。可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    不修改输入。可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(normalize_evaluate_pair_params, _EVALUATE_PAIR_LEGACY_KEYS, legacy, options, "evaluate_pair")
+    params = options.pop("params", None)
+    cfg = normalize_evaluate_pair_params(params, **options)
     state = _EvaluatePairState((V, VT, F, FT, facesA, facesB), cfg)
     return state.run()
 
@@ -334,9 +331,6 @@ _MERGE_LOOP_DEFAULTS = {
     "parents": None, "thresholds": None, "check_cross_overlap": True,
     "max_merges": None, "verbose": False, "t0": None,
 }
-_MERGE_LOOP_LEGACY_KEYS = (
-    "parents", "thresholds", "check_cross_overlap", "max_merges", "verbose", "t0",
-)
 normalize_merge_loop_params = _uv_params.make_param_normalizer(
     _MERGE_LOOP_DEFAULTS, "_merge_loop")
 
@@ -434,12 +428,13 @@ class _MergeLoopState:
             before_charts=self.before_charts, after_charts=len(self.groups))
 
 
-def _merge_loop(V, VT, F, FT, groups, *legacy, **options):
+def _merge_loop(V, VT, F, FT, groups, **options):
     """内部合并循环：按轮尝试相邻同父 chart 并应用通过的候选。
 
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(normalize_merge_loop_params, _MERGE_LOOP_LEGACY_KEYS, legacy, options, "_merge_loop")
+    params = options.pop("params", None)
+    cfg = normalize_merge_loop_params(params, **options)
     state = _MergeLoopState((V, VT, F, FT, groups), cfg)
     result = state.run()
     return result
@@ -448,9 +443,6 @@ _MERGE_ATLAS_DEFAULTS = {
     "groups": None, "parents": None, "thresholds": None,
     "check_cross_overlap": True, "max_merges": None, "verbose": False,
 }
-_MERGE_ATLAS_LEGACY_KEYS = (
-    "groups", "parents", "thresholds", "check_cross_overlap", "max_merges", "verbose",
-)
 normalize_merge_atlas_charts_params = _uv_params.make_param_normalizer(
     _MERGE_ATLAS_DEFAULTS, "merge_atlas_charts")
 
@@ -562,7 +554,7 @@ class _MergeAtlasState:
         return self._run_grouped(groups, parents)
 
 
-def merge_atlas_charts(V, VT, F, FT, *legacy, **options):
+def merge_atlas_charts(V, VT, F, FT, **options):
     """在全部合法 chart 之间执行保持单射的合并循环。
 
     参数：
@@ -575,9 +567,10 @@ def merge_atlas_charts(V, VT, F, FT, *legacy, **options):
       check_cross_overlap：是否对其他 chart 做精确跨岛重叠门（默认 True）。
     返回：(VT_new, FT_new, groups_new, log)。
     log 含 merges / attempts / rejects / by_reject / accepted / before_charts / after_charts / elapsed_s。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(normalize_merge_atlas_charts_params, _MERGE_ATLAS_LEGACY_KEYS, legacy, options, "merge_atlas_charts")
+    params = options.pop("params", None)
+    cfg = normalize_merge_atlas_charts_params(params, **options)
     state = _MergeAtlasState((V, VT, F, FT), cfg)
     vt2, ft2, groups2, log = state.run()
     return vt2, ft2, groups2, log

@@ -14,10 +14,6 @@ _SOLVE_LOCAL_UV_DEFAULTS = {
 }
 
 
-_SOLVE_LOCAL_UV_LEGACY_KEYS = (
-    "seam_pairs", "seam_strength", "preserve", "arap_weight",
-    "iterations", "seam_target",
-)
 
 
 normalize_solve_local_uv_params = _uv_params.make_param_normalizer(
@@ -173,16 +169,15 @@ class _LocalUvState:
         return self.uv
 
 
-def solve_local_uv(initial, rest_uv, F, FT, movable, *legacy, **options):
+def solve_local_uv(initial, rest_uv, F, FT, movable, **options):
     """在 movable 节点上求解 ARAP + seam 弹簧 + preserve（frozen 节点保持 initial）。
 
     seam_pairs: [(vt_a, vt_b), ...]；接缝目标为两侧相等（seam_target=None），或给定
     {pair_index: (xa, xb)} 目标位置（用于保持/进一步拉近）。
-    返回新的 VT 副本。可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    返回新的 VT 副本。可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_solve_local_uv_params, _SOLVE_LOCAL_UV_LEGACY_KEYS,
-        legacy, options, "solve_local_uv")
+    params = options.pop("params", None)
+    cfg = normalize_solve_local_uv_params(params, **options)
     if cfg["seam_pairs"] is _REQUIRED:
         raise TypeError("solve_local_uv() missing required argument: 'seam_pairs'")
     if cfg["seam_strength"] is _REQUIRED:

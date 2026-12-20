@@ -25,7 +25,6 @@ from tools.uv import uv_params as _uv_params  # noqa: E402
 _GROWTH_FIELD_DEFAULTS = {
     "root_vertex_ids": None, "axis": 1, "top_frac": 0.015, "fallback_dir": None,
 }
-_GROWTH_FIELD_LEGACY_KEYS = ("root_vertex_ids", "axis", "top_frac", "fallback_dir")
 normalize_growth_field_params = _uv_params.make_param_normalizer(
     _GROWTH_FIELD_DEFAULTS, "build_growth_field")
 
@@ -124,10 +123,9 @@ def _face_directions(V, F, hf, s, fb):
         sf[fi] = float(np.mean(svals))
     return D, sf
 
-def build_growth_field(V, F, face_ids, *legacy, **options):
-    cfg = _uv_params.bind_legacy_options(
-        normalize_growth_field_params, _GROWTH_FIELD_LEGACY_KEYS,
-        legacy, options, "build_growth_field")
+def build_growth_field(V, F, face_ids, **options):
+    params = options.pop("params", None)
+    cfg = normalize_growth_field_params(params, **options)
     """Dijkstra 根→梢距离场与逐面方向 D（3D 单位向量）。
 
     返回 (s, D, sf, comps, seeds)：
@@ -181,10 +179,6 @@ _DIR_LSCM_DEFAULTS = {
 }
 normalize_dir_lscm_params = _uv_params.make_param_normalizer(
     _DIR_LSCM_DEFAULTS, "solve_dir_lscm")
-_DIR_LSCM_LEGACY_KEYS = (
-    "lam", "g_target", "pin_weight", "target_v_scale",
-    "corner_nodes", "target_uv_dirs", "pin_uv_dir",
-)
 
 
 class _DirLscmState:
@@ -379,7 +373,7 @@ class _DirLscmState:
                     lam=cfg["lam"], g_target=cfg["g_target"])
 
 
-def solve_dir_lscm(V, F, faces, D_map, s, *legacy, **options):
+def solve_dir_lscm(V, F, faces, D_map, s, **options):
     """解单 chart 的方向约束 LSCM；返回 dict(uv=节点→uv, vid, vertex_of_node, root, tip, slen, lam, g_target)。
 
     节点口径：
@@ -394,20 +388,13 @@ def solve_dir_lscm(V, F, faces, D_map, s, *legacy, **options):
       （岛内 s 最小节点置 (0,0)），避免梯度能量对平移奇异。
       `target_uv_dirs`（默认 None）：None = Parallel 模式，目标方向恒为 +UV V；
       也可传 {face_id: (tx, ty)} 指定每面 UV 目标单位方向（如 Radial 模式的逐面径向）。
-    可选配置通过 params 映射或关键字覆盖传入，旧位置参数保持兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     不修改输入几何/UV；无有效三角返回 None。
     """
+    params = options.pop("params", None)
     from scipy import sparse
     from scipy.sparse.linalg import spsolve
-    params = options.pop("params", None)
     cfg = normalize_dir_lscm_params(params, **options)
-    if len(legacy) > len(_DIR_LSCM_LEGACY_KEYS):
-        raise TypeError('solve_dir_lscm() takes at most %d positional config arguments' % len(_DIR_LSCM_LEGACY_KEYS))
-    for key in _DIR_LSCM_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("solve_dir_lscm() got multiple values for argument '%s'" % key)
-    for key, value in zip(_DIR_LSCM_LEGACY_KEYS, legacy):
-        cfg[key] = value
     state = _DirLscmState((V, F, faces, D_map, s), cfg)
     if not state.tris:
         return None

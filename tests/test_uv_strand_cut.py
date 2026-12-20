@@ -63,7 +63,7 @@ class StrandCutTests(unittest.TestCase):
         self.assertTrue(all(right - left == 8 for left, right in cuts))
 
 
-    def test_strand_cut_param_modes_and_bind_legacy(self):
+    def test_strand_cut_param_modes(self):
         vertices = np.array([[.1 * np.cos(angle), height, .1 * np.sin(angle)]
                              for height in range(4) for angle in np.arange(8) * np.pi / 4])
         faces = []
@@ -78,9 +78,7 @@ class StrandCutTests(unittest.TestCase):
         kw = dict(bias=2., crease=.5, axis=1, root_vertex=0)
         a = strand.longitudinal(vertices, faces, distance, growth, **kw)
         b = strand.longitudinal(vertices, faces, distance, growth, params=kw)
-        c = strand.longitudinal(vertices, faces, distance, growth, *kw.values())
         self.assertEqual(a, b)
-        self.assertEqual(a, c)
         d = strand.normalize_generate_params({"strength": 16., "directory": Path("/tmp/x")})
         self.assertEqual(d["refine"], False)
         self.assertEqual(d["axis"], 1)
@@ -115,9 +113,7 @@ class StrandCutTests(unittest.TestCase):
                        axis="y", root_vertices=[0, 1, 2], root_vertex=2, root_fraction=.2)
             ga = strand.generate(vertices, faces, "blender", 1.2, .3, **gkw)
             gb = strand.generate(vertices, faces, "blender", 1.2, .3, params=gkw)
-            gc = strand.generate(vertices, faces, "blender", 1.2, .3, *gkw.values())
             self.assertEqual(plain(ga), plain(gb))
-            self.assertEqual(plain(ga), plain(gc))
         with self.assertRaises(TypeError):
             strand.generate(vertices, faces, "blender", 1., 0.)
         with self.assertRaises(TypeError):
@@ -127,10 +123,10 @@ class StrandCutTests(unittest.TestCase):
                 fn({"not_a_param": 1})
             with self.assertRaises(TypeError):
                 fn(not_a_param=1)
-        for call in (lambda: strand.longitudinal(vertices, faces, distance, growth, 2., bias=2.),
-                     lambda: strand.longitudinal(vertices, faces, distance, growth, 2., params={"bias": 2.}),
+        for call in (lambda: strand.longitudinal(vertices, faces, distance, growth, 2.),
+                     lambda: strand.longitudinal(vertices, faces, distance, growth, *kw.values()),
                      lambda: strand.generate(vertices, faces, "b", 1., 0., 16.),
-                     lambda: strand.generate(vertices, faces, "b", 1., 0., params={"strength": 16.})):
+                     lambda: strand.generate(vertices, faces, "b", 1., 0., *gkw.values())):
             with self.assertRaises(TypeError):
                 call()
         with self.assertRaises(TypeError):
@@ -154,16 +150,14 @@ class StrandCutTests(unittest.TestCase):
                                            np.array([.3, .5, 2.0]),
                                            np.array([1., 2., 1.5]))):
             kw = strand.align(points, faces, triangles, labels, growth, forward=forward)
-            pos = strand.align(points, faces, triangles, labels, growth, forward)
             par = strand.align(points, faces, triangles, labels, growth,
                                params={"forward": forward})
-            for got in (pos, par):
-                np.testing.assert_array_equal(got[0], kw[0])
-                self.assertEqual(got[1], kw[1])
-            off = strand.align(points, faces, triangles, labels, growth, params={"forward": None})
-            pos_off = strand.align(points, faces, triangles, labels, growth, None)
-            np.testing.assert_array_equal(off[0], pos_off[0])
-            self.assertEqual(off[1], pos_off[1])
+            np.testing.assert_array_equal(par[0], kw[0])
+            self.assertEqual(par[1], kw[1])
+            off = strand.align(points, faces, triangles, labels, growth, forward=None)
+            off_par = strand.align(points, faces, triangles, labels, growth, params={"forward": None})
+            np.testing.assert_array_equal(off[0], off_par[0])
+            self.assertEqual(off[1], off_par[1])
         with patch.object(strand.hair, "angles",
                           lambda *a, **k: (np.array([0, 1, 2]),
                                            np.array([0., np.pi, 2.0]),
@@ -174,6 +168,7 @@ class StrandCutTests(unittest.TestCase):
         bad_calls = (
             (lambda: strand.normalize_align_params({"nope": 1}), ValueError),
             (lambda: strand.normalize_align_params(nope=1), TypeError),
+            (lambda: strand.align(points, faces, triangles, labels, growth, forward), TypeError),
             (lambda: strand.align(points, faces, triangles, labels, growth,
                                   forward, params={"forward": forward}), TypeError),
             (lambda: strand.align(points, faces, triangles, labels, growth, None,
@@ -196,13 +191,12 @@ class StrandCutTests(unittest.TestCase):
         self.assertEqual(strand.normalize_cluster_params(),
                          {"span": None, "forward": None})
         base = strand.cluster(points, faces, triangles, growth, 16)
-        pos = strand.cluster(points, faces, triangles, growth, 16, 0.01, forward)
         par = strand.cluster(points, faces, triangles, growth, 16,
                              params={"span": 0.01, "forward": forward})
         both = strand.cluster(points, faces, triangles, growth, 16, span=0.01, forward=forward)
-        for got in (pos, par, both):
-            np.testing.assert_array_equal(got[0], pos[0])
-            self.assertEqual(got[1], pos[1])
+        for got in (par, both):
+            np.testing.assert_array_equal(got[0], both[0])
+            self.assertEqual(got[1], both[1])
         np.testing.assert_array_equal(base[0], both[0])
         self.assertEqual(base[1], both[1])
         flipped = strand.cluster(points, faces, triangles, flip, 16)
@@ -214,8 +208,7 @@ class StrandCutTests(unittest.TestCase):
         for bad_call, error in (
             (lambda: strand.normalize_cluster_params({"nope": 1}), ValueError),
             (lambda: strand.normalize_cluster_params(nope=1), TypeError),
-            (lambda: strand.cluster(points, faces, triangles, growth, 16, 0.01,
-                                    span=0.01), TypeError),
+            (lambda: strand.cluster(points, faces, triangles, growth, 16, 0.01), TypeError),
             (lambda: strand.cluster(points, faces, triangles, growth, 16, 0.01,
                                     params={"span": 0.01}), TypeError),
             (lambda: strand.cluster(points, faces, triangles, growth, 16,

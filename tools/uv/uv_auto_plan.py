@@ -109,19 +109,12 @@ def export(path, points, faces, layout):
     uv_regen.write_obj(path, points, uv, zip(faces + 1, corners.reshape(-1, 3) + 1))
 
 
-def _resolve_options(keys, legacy, opts, defaults):
-    """Resolve optional settings; reject unknown or duplicated keyword options."""
+def _resolve_options(keys, opts, defaults):
+    """Resolve optional settings; reject unknown keyword options."""
     extra = set(opts) - set(keys)
     if extra:
         raise TypeError(f"unknown option: {sorted(extra)[0]}")
-    if len(legacy) > len(keys):
-        raise TypeError(f"too many positional options (expected at most {len(keys)})")
-    positional = set(keys[:len(legacy)])
-    duplicate = positional & set(opts)
-    if duplicate:
-        raise TypeError(f"multiple values for option: {sorted(duplicate)[0]}")
     result = dict(defaults)
-    result.update(zip(keys, legacy))
     result.update(opts)
     return result
 
@@ -146,8 +139,8 @@ def _run_candidate(role, index, params, ctx):
     return row
 
 
-def plan_part(role, ids, vertices, mesh, directory, *legacy, **opts):
-    cfg = _resolve_options(('blender', 'explore'), legacy, opts,
+def plan_part(role, ids, vertices, mesh, directory, **opts):
+    cfg = _resolve_options(('blender', 'explore'), opts,
                            {'blender': uv_regen.DEFAULT_BLENDER, 'explore': False})
     used, inverse = np.unique(mesh[ids], return_inverse=True)
     points = vertices[used]
@@ -202,8 +195,8 @@ def _evaluate_assembled(path, vertices, mesh, baseline, changed):
                 regressions=regressions, selected='assembled' if passed and not regressions else 'base')
 
 
-def assemble(vertices, mesh, parts, result, directory, *legacy, **opts):
-    cfg = _resolve_options(('base', 'blender'), legacy, opts, {'base': None, 'blender': None})
+def assemble(vertices, mesh, parts, result, directory, **opts):
+    cfg = _resolve_options(('base', 'blender'), opts, {'base': None, 'blender': None})
     if cfg['base'] is None:
         raise TypeError('base is required')
     base, blender = cfg['base'], cfg['blender']
@@ -244,7 +237,7 @@ def _run_parts(args, parts, vertices, faces, result):
     for role in dict.fromkeys(args.parts):
         if role in parts:
             result['parts'][role] = plan_part(role, parts[role], vertices, faces, args.output,
-                                              args.blender, args.explore)
+                                              blender=args.blender, explore=args.explore)
         else:
             result['parts'][role] = dict(winner=None, reason='not detected')
         write_json(args.report, result, indent=2)
@@ -255,7 +248,8 @@ def _run_whole(args, vertices, faces, parts, result):
     layout, _, _ = cut.panels.unwrap(vertices, faces, args.blender, 16, 2., sleeves=True)
     base = args.output / 'base.obj'
     export(base, vertices, faces, layout)
-    result['whole'] = assemble(vertices, faces, parts, result, args.output, base, args.blender)
+    result['whole'] = assemble(vertices, faces, parts, result, args.output,
+                               base=base, blender=args.blender)
     write_json(args.report, result, indent=2)
     if result['whole']['selected'] != 'assembled':
         print('kept baseline; assembled candidate not accepted')

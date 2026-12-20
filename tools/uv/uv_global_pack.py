@@ -19,7 +19,7 @@ from tools.uv import uv_params as _uv_params
 
 from core.uv_density_layout import (  # noqa: E402
     _chart_payload, _chart_centroid, _render_chart_mask, _rot_matrix,
-    _CALIBRATE_DEFAULTS, _CALIBRATE_LEGACY_KEYS,
+    _CALIBRATE_DEFAULTS,
     normalize_calibrate_chart_density_params, _DensityCalibrationState,
     calibrate_chart_density, _normalize_density_weights, select_faces_in_bbox,
     density_weights_from_regions,
@@ -373,10 +373,6 @@ _PACK_GLOBAL_DEFAULTS = {
     "shrink_trials": 24, "max_candidates": 20000, "verbose": False,
     "match_backend": 'auto',
 }
-_PACK_GLOBAL_LEGACY_KEYS = (
-    "groups", "resolution", "padding", "margin", "targets", "rotate_flags",
-    "allow_shrink", "shrink_trials", "max_candidates", "verbose", "match_backend",
-)
 normalize_pack_charts_global_params = _uv_params.make_param_normalizer(
     _PACK_GLOBAL_DEFAULTS, "pack_charts_global")
 
@@ -558,7 +554,7 @@ class _GlobalPackState:
         return self._rebuild()
 
 
-def pack_charts_global(VT, F, FT, *legacy, **options):
+def pack_charts_global(VT, F, FT, **options):
     """零缩放全局刚体重排。
 
     参数：
@@ -573,15 +569,8 @@ def pack_charts_global(VT, F, FT, *legacy, **options):
       max_candidates：合法位置超过该数时均匀抽样，控制排序耗时且保持确定性。
       match_backend：'auto'（默认，有 cv2 时用 matchTemplate）| 'cv2' | 'scipy'（fftconvolve）。
     返回 dict(VT, FT, groups, placements, stats)；放不下时抛 RuntimeError。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_pack_charts_global_params(params, **options)
-    if len(legacy) > len(_PACK_GLOBAL_LEGACY_KEYS):
-        raise TypeError('pack_charts_global() takes at most %d positional config arguments' % len(_PACK_GLOBAL_LEGACY_KEYS))
-    for key in _PACK_GLOBAL_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("pack_charts_global() got multiple values for argument '%s'" % key)
-    for key, value in zip(_PACK_GLOBAL_LEGACY_KEYS, legacy):
-        cfg[key] = value
     return _GlobalPackState((VT, F, FT), cfg).run()

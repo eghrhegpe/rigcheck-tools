@@ -150,10 +150,16 @@ def t_invalid_corner_output_keeps_original_uv():
 
 
 
-def t_option_contract_rejects_unknown_and_keeps_legacy_positional():
+def t_option_contract_rejects_unknown_and_positional():
     V, F, UV = _mesh()
-    out = lr.rewrap_local(V, F, UV, [], "xatlas", True, True)
+    out = lr.rewrap_local(V, F, UV, [], engine="xatlas", density_match=True, validate=True)
     assert out["decisions"]["engine"] == "xatlas"
+    raised = False
+    try:
+        lr.rewrap_local(V, F, UV, [], "xatlas", True, True)
+    except TypeError:
+        raised = True
+    assert raised
     for fn, args in ((lr.rewrap_local, (V, F, UV, [])),
                      (lr.rewrap_local_checked, (V, UV.reshape(-1, 2), F, F))):
         raised = False
@@ -177,8 +183,8 @@ def main():
     print("PASS t_split_atlas_vertices_keep_distinct_face_corners")
     t_invalid_corner_output_keeps_original_uv()
     print("PASS t_invalid_corner_output_keeps_original_uv")
-    t_option_contract_rejects_unknown_and_keeps_legacy_positional()
-    print("PASS t_option_contract_rejects_unknown_and_keeps_legacy_positional")
+    t_option_contract_rejects_unknown_and_positional()
+    print("PASS t_option_contract_rejects_unknown_and_positional")
     print("7/7 PASS")
 
 

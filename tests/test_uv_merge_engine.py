@@ -230,8 +230,7 @@ def test_normalize_merge_params_and_call_modes_equivalence():
     xkw = dict(area_tol=1e-6, eps=1e-12, max_report=1, other_bboxes=ob, other_tris=gt)
     xa = ME._cross_overlap_pairs(VTov, F, FT, [0, 1], [[2, 3]], **xkw)
     xp = ME._cross_overlap_pairs(VTov, F, FT, [0, 1], [[2, 3]], params=xkw)
-    xl = ME._cross_overlap_pairs(VTov, F, FT, [0, 1], [[2, 3]], *xkw.values())
-    assert xa == xp == xl and len(xa) >= 1
+    assert xa == xp and len(xa) >= 1
     # evaluate_pair
     eb = ME.normalize_evaluate_pair_params()
     assert eb["groups"] is None and eb["pair_indices"] is None and eb["thresholds"] is None
@@ -244,8 +243,7 @@ def test_normalize_merge_params_and_call_modes_equivalence():
                check_cross_overlap=True, area_tol=1e-12, groups_bboxes=boxes, groups_tris=gtris)
     ea = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], **ekw)
     ep = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], params=ekw)
-    el = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], *ekw.values())
-    assert plain(ea) == plain(ep) == plain(el) and ea["ok"]
+    assert plain(ea) == plain(ep) and ea["ok"]
     # _merge_loop
     mb = ME.normalize_merge_loop_params()
     assert mb["parents"] is None and mb["thresholds"] is None
@@ -255,8 +253,7 @@ def test_normalize_merge_params_and_call_modes_equivalence():
                max_merges=None, verbose=False, t0=0.0)
     ma = ME._merge_loop(V, VT, F, FT, groups, **mkw)
     mp = ME._merge_loop(V, VT, F, FT, groups, params=mkw)
-    ml = ME._merge_loop(V, VT, F, FT, groups, *mkw.values())
-    assert plain(ma) == plain(mp) == plain(ml) and ma[3]["merges"] == 1
+    assert plain(ma) == plain(mp) and ma[3]["merges"] == 1
     # merge_atlas_charts
     ab = ME.normalize_merge_atlas_charts_params()
     assert ab["groups"] is None and ab["parents"] is None and ab["thresholds"] is None
@@ -265,8 +262,7 @@ def test_normalize_merge_params_and_call_modes_equivalence():
                check_cross_overlap=True, max_merges=None, verbose=False)
     aa = ME.merge_atlas_charts(V, VT, F, FT, **akw)
     ap = ME.merge_atlas_charts(V, VT, F, FT, params=akw)
-    al = ME.merge_atlas_charts(V, VT, F, FT, *akw.values())
-    assert plain(aa) == plain(ap) == plain(al) and aa[3]["merges"] == 1
+    assert plain(aa) == plain(ap) and aa[3]["merges"] == 1
     for fn in (ME.normalize_cross_overlap_pairs_params, ME.normalize_evaluate_pair_params,
                ME.normalize_merge_loop_params, ME.normalize_merge_atlas_charts_params):
         try:
@@ -279,26 +275,21 @@ def test_normalize_merge_params_and_call_modes_equivalence():
             assert False, "unknown keyword must fail"
         except TypeError:
             pass
-    for call in (lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1e-12, area_tol=1e-12),
-                 lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1e-12, params={"area_tol": 1e-12}),
-                 lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], groups, groups=groups),
-                 lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], groups, params={"groups": groups}),
-                 lambda: ME._merge_loop(V, VT, F, FT, groups, [0, 0], parents=[0, 0]),
-                 lambda: ME._merge_loop(V, VT, F, FT, groups, [0, 0], params={"parents": [0, 0]}),
-                 lambda: ME.merge_atlas_charts(V, VT, F, FT, groups, groups=groups),
-                 lambda: ME.merge_atlas_charts(V, VT, F, FT, groups, params={"groups": groups})):
-        try:
-            call()
-            assert False, "duplicate positional/keyword/params must fail"
-        except TypeError:
-            pass
-    for call in (lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1, 2, 3, 4, 5, 6),
+    for call in (lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1e-12),
+                 lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], *xkw.values()),
+                 lambda: ME._cross_overlap_pairs(VT, F, FT, [0], [], 1, 2, 3, 4, 5, 6),
+                 lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], 1),
+                 lambda: ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], *ekw.values()),
                  lambda: ME.evaluate_pair(V, VT, F, FT, [0, 1], [2, 3], 1, 2, 3, 4, 5, 6, 7, 8),
+                 lambda: ME._merge_loop(V, VT, F, FT, groups, [0, 0]),
+                 lambda: ME._merge_loop(V, VT, F, FT, groups, *mkw.values()),
                  lambda: ME._merge_loop(V, VT, F, FT, groups, 1, 2, 3, 4, 5, 6, 7),
+                 lambda: ME.merge_atlas_charts(V, VT, F, FT, groups),
+                 lambda: ME.merge_atlas_charts(V, VT, F, FT, *akw.values()),
                  lambda: ME.merge_atlas_charts(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7)):
         try:
             call()
-            assert False, "too many positional config args must fail"
+            assert False, "positional config args must fail"
         except TypeError:
             pass
     print("OK normalize_merge_params_and_call_modes_equivalence")

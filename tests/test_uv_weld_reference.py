@@ -168,15 +168,14 @@ class TestReferenceFixture(unittest.TestCase):
             V, VT, F, FT = core.load_obj(src)
         self.assertEqual(R.normalize_extract_patch_params(), {"target_cut_mm": None})
         base = R.extract_patch(V, VT, F, FT, [0, 1])
-        pos = R.extract_patch(V, VT, F, FT, [0, 1], 0.5)
         kw = R.extract_patch(V, VT, F, FT, [0, 1], target_cut_mm=0.5)
         par = R.extract_patch(V, VT, F, FT, [0, 1], params={"target_cut_mm": 0.5})
-        for got in (pos, kw, par):
-            self.assertEqual(got[5], pos[5])
-            self.assertEqual(got[4], pos[4])
-            np.testing.assert_array_equal(got[0], pos[0])
-        np.testing.assert_array_equal(base[0], pos[0])
-        self.assertEqual(base[5], pos[5])
+        for got in (kw, par):
+            self.assertEqual(got[5], kw[5])
+            self.assertEqual(got[4], kw[4])
+            np.testing.assert_array_equal(got[0], kw[0])
+        np.testing.assert_array_equal(base[0], kw[0])
+        self.assertEqual(base[5], kw[5])
         par_none = R.extract_patch(V, VT, F, FT, [0, 1], params={"target_cut_mm": None})
         np.testing.assert_array_equal(par_none[0], base[0])
         self.assertEqual(par_none[5], base[5])
@@ -187,10 +186,8 @@ class TestReferenceFixture(unittest.TestCase):
         for bad_call, error in (
             (lambda: R.normalize_extract_patch_params({"nope": 1}), ValueError),
             (lambda: R.normalize_extract_patch_params(nope=1), TypeError),
-            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5,
-                                     target_cut_mm=0.5), TypeError),
-            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5,
-                                     params={"target_cut_mm": 0.5}), TypeError),
+            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5), TypeError),
+            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], *[0.5] * 8), TypeError),
             (lambda: R.extract_patch(V, VT, F, FT, [0, 1], foo=1), TypeError),
             (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5, 1), TypeError),
         ):
@@ -215,10 +212,9 @@ class TestReferenceFixture(unittest.TestCase):
 
             base = dump("base")
             self.assertTrue(base.startswith("# uv_weld_reference\n"))
-            custom = dump("custom", "custom")
+            custom = dump("custom", name="custom")
             self.assertTrue(custom.startswith("# custom\n"))
-            for got in (dump("pos", "custom"), dump("kw", name="custom"),
-                        dump("par", params={"name": "custom"})):
+            for got in (dump("kw", name="custom"), dump("par", params={"name": "custom"})):
                 self.assertEqual(got, custom)
             self.assertEqual(dump("par_none", params={"name": None}).splitlines()[0], "# None")
             self.assertEqual(dump("override", params={"name": "x"},
@@ -227,9 +223,8 @@ class TestReferenceFixture(unittest.TestCase):
             for bad_call, error in (
                 (lambda: R.normalize_write_patch_obj_params({"nope": 1}), ValueError),
                 (lambda: R.normalize_write_patch_obj_params(nope=1), TypeError),
+                (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom"), TypeError),
                 (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom", name="custom"), TypeError),
-                (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom",
-                                           params={"name": "custom"}), TypeError),
                 (lambda: R.write_patch_obj("x", V, VT, F, FT, foo=1), TypeError),
                 (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom", 1), TypeError),
             ):

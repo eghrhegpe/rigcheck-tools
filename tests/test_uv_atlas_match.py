@@ -2,9 +2,6 @@
 """test_uv_atlas_match.py — 图集匹配入口参数兼容钉桩。"""
 import os
 import sys
-import tempfile
-import unittest
-from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -43,27 +40,22 @@ def _fails(fn, error):
     return False
 
 
-class TestUvAtlasMatch(unittest.TestCase):
-    def test_normalize_match_params_and_call_modes_equivalence(self):
-        with tempfile.TemporaryDirectory() as td:
-            obj, atlas = _fixtures(Path(td))
-            base = AM.normalize_match_params()
-            assert base == {"res": 1024, "erode": 2, "min_cover": 0.97, "min_fill": 0.55}
-            opts = {"res": 32, "erode": 0, "min_cover": 0.9, "min_fill": 0.5}
-            rk = AM.match(obj, atlas, **opts)
-            rp = AM.match(obj, atlas, params=opts)
-            rl = AM.match(obj, atlas, 32, 0, 0.9, 0.5)
-            assert _strip_vis(rk) == _strip_vis(rp) == _strip_vis(rl)
-            assert rk["verdict"] == "MATCH" and rk["cover_eroded"] == 1.0
-            assert _strip_vis(AM.match(obj, atlas, params={"res": 32}, erode=0))
-            assert AM.match(obj, atlas, params={}) == AM.match(obj, atlas, params=None)
-            assert _fails(lambda: AM.normalize_match_params({"not_a_param": 1}), ValueError)
-            assert _fails(lambda: AM.normalize_match_params(not_a_param=1), TypeError)
-            assert _fails(lambda: AM.match(obj, atlas, 32, res=32), TypeError)
-            assert _fails(lambda: AM.match(obj, atlas, 32, params={"res": 32}), TypeError)
-            assert _fails(lambda: AM.match(obj, atlas, foo=1), TypeError)
-            assert _fails(lambda: AM.match(obj, atlas, 32, 0, 0.9, 0.5, 1), TypeError)
-
-
-if __name__ == "__main__":
-    unittest.main()
+def test_normalize_match_params_and_call_modes_equivalence(tmp_path):
+    obj, atlas = _fixtures(tmp_path)
+    base = AM.normalize_match_params()
+    assert base == {"res": 1024, "erode": 2, "min_cover": 0.97, "min_fill": 0.55}
+    opts = {"res": 32, "erode": 0, "min_cover": 0.9, "min_fill": 0.5}
+    rk = AM.match(obj, atlas, **opts)
+    rp = AM.match(obj, atlas, params=opts)
+    assert _strip_vis(rk) == _strip_vis(rp)
+    assert rk["verdict"] == "MATCH" and rk["cover_eroded"] == 1.0
+    assert _strip_vis(AM.match(obj, atlas, params={"res": 32}, erode=0))
+    assert AM.match(obj, atlas, params={}) == AM.match(obj, atlas, params=None)
+    assert _fails(lambda: AM.normalize_match_params({"not_a_param": 1}), ValueError)
+    assert _fails(lambda: AM.normalize_match_params(not_a_param=1), TypeError)
+    assert _fails(lambda: AM.match(obj, atlas, *opts.values()), TypeError)
+    assert _fails(lambda: AM.match(obj, atlas, 32), TypeError)
+    assert _fails(lambda: AM.match(obj, atlas, 32, res=32), TypeError)
+    assert _fails(lambda: AM.match(obj, atlas, 32, params={"res": 32}), TypeError)
+    assert _fails(lambda: AM.match(obj, atlas, foo=1), TypeError)
+    assert _fails(lambda: AM.match(obj, atlas, 32, 0, 0.9, 0.5, 1), TypeError)

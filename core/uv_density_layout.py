@@ -72,10 +72,6 @@ _CALIBRATE_DEFAULTS = {
     "guard_legal": False, "guard_canvas": False, "area_tol": 1e-12,
     "canvas_limit": 0.95, "guard_safety": 1.05,
 }
-_CALIBRATE_LEGACY_KEYS = (
-    "groups", "target_uvarea", "density_weights", "guard_legal",
-    "guard_canvas", "area_tol", "canvas_limit", "guard_safety",
-)
 normalize_calibrate_chart_density_params = _uv_params.make_param_normalizer(
     _CALIBRATE_DEFAULTS, "calibrate_chart_density")
 
@@ -233,7 +229,7 @@ class _DensityCalibrationState:
         return self._apply_scales()
 
 
-def calibrate_chart_density(V, VT, F, FT, *legacy, **options):
+def calibrate_chart_density(V, VT, F, FT, **options):
     """按 chart 做均匀缩放，把各 chart 的 3D 面积 / UV 面积密度标定到基础目标值 × 权重。
 
     用于把“各部件独立归一化/来源不同尺度”的 chart 喂给零缩放 `pack_charts_global` 之前，
@@ -252,17 +248,10 @@ def calibrate_chart_density(V, VT, F, FT, *legacy, **options):
     返回 dict(VT, FT, groups, scales, scales_unguarded, densities_before, densities_after, target_density,
               target_densities, density_weights, area3_total, uvarea_before, uvarea_after,
               degenerate_charts, clamped_charts, clamp_reasons)。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_calibrate_chart_density_params(params, **options)
-    if len(legacy) > len(_CALIBRATE_LEGACY_KEYS):
-        raise TypeError('calibrate_chart_density() takes at most %d positional config arguments' % len(_CALIBRATE_LEGACY_KEYS))
-    for key in _CALIBRATE_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("calibrate_chart_density() got multiple values for argument '%s'" % key)
-    for key, value in zip(_CALIBRATE_LEGACY_KEYS, legacy):
-        cfg[key] = value
     return _DensityCalibrationState((V, VT, F, FT), cfg).run()
 
 

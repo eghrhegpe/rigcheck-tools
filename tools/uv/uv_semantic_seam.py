@@ -225,19 +225,15 @@ _CYLINDER_STRIP_UV_DEFAULTS = {
     "theta0": 0.0, "axis": 1, "plane": (0, 2),
     "radius_mode": "binned", "nb": 12, "scale": 1.0,
 }
-_CYLINDER_STRIP_UV_LEGACY_KEYS = (
-    "theta0", "axis", "plane", "radius_mode", "nb", "scale",
-)
 normalize_cylinder_strip_uv_params = _uv_params.make_param_normalizer(
     _CYLINDER_STRIP_UV_DEFAULTS, "cylinder_strip_uv")
 
 
-def cylinder_strip_uv(V, F, face_ids, *legacy, **options):
+def cylinder_strip_uv(V, F, face_ids, **options):
     """把一个管状面集合展成圆柱条带 UV（缝在极角 theta0）。
     返回 {global_face_id: [(u, v)]（与面角序一致）}；结果平移至 min=(0,0) 并乘 scale。"""
-    cfg = _uv_params.bind_legacy_options(
-        normalize_cylinder_strip_uv_params, _CYLINDER_STRIP_UV_LEGACY_KEYS,
-        legacy, options, "cylinder_strip_uv")
+    params = options.pop("params", None)
+    cfg = normalize_cylinder_strip_uv_params(params, **options)
     theta0, axis, plane = cfg["theta0"], cfg["axis"], cfg["plane"]
     radius_mode, nb, scale = cfg["radius_mode"], cfg["nb"], cfg["scale"]
     face_ids = list(face_ids)
@@ -375,19 +371,14 @@ _RUN_BLENDER_LSCM_UNWRAP_DEFAULTS = {
     "method": "ANGLE_BASED", "margin": 0.002, "blender": None,
     "pack": True, "pack_rotate": True, "timeout": 300,
 }
-_RUN_BLENDER_LSCM_UNWRAP_LEGACY_KEYS = (
-    "method", "margin", "blender", "pack", "pack_rotate", "timeout",
-)
 normalize_run_blender_lscm_unwrap_params = _uv_params.make_param_normalizer(
     _RUN_BLENDER_LSCM_UNWRAP_DEFAULTS, "run_blender_lscm_unwrap")
 
 
-def run_blender_lscm_unwrap(verts, faces, seams, out_obj, *legacy, **options):
+def run_blender_lscm_unwrap(verts, faces, seams, out_obj, **options):
     """用 Blender 对局部网格按 `seams`（局部顶点对）标缝并做 LSCM 重摊（可选 pack），导出到 `out_obj`。"""
-    cfg = _uv_params.bind_legacy_options(
-        normalize_run_blender_lscm_unwrap_params,
-        _RUN_BLENDER_LSCM_UNWRAP_LEGACY_KEYS, legacy, options,
-        "run_blender_lscm_unwrap")
+    params = options.pop("params", None)
+    cfg = normalize_run_blender_lscm_unwrap_params(params, **options)
     method, margin = cfg["method"], cfg["margin"]
     blender, pack = cfg["blender"], cfg["pack"]
     pack_rotate, timeout = cfg["pack_rotate"], cfg["timeout"]

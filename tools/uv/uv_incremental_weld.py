@@ -35,14 +35,10 @@ from tools.uv.uv_weld_metrics import (  # noqa: F401,E402
 )
 from tools.uv.uv_weld_rigid import (  # noqa: F401,E402
     _ALIGN_COMPONENT_GROUP_DEFAULTS,
-    _ALIGN_COMPONENT_GROUP_LEGACY_KEYS,
     _ComponentMeshContext,
     _FIT_COMPONENT_PAIR_DEFAULTS,
-    _FIT_COMPONENT_PAIR_LEGACY_KEYS,
     _RIGID_PREALIGN_DEFAULTS,
-    _RIGID_PREALIGN_LEGACY_KEYS,
     _SEARCH_LEGAL_ALPHA_DEFAULTS,
-    _SEARCH_LEGAL_ALPHA_LEGACY_KEYS,
     _align_component_group,
     _fit_component_pair,
     _repair_merged_seam_targets,
@@ -58,7 +54,6 @@ from tools.uv.uv_weld_rigid import (  # noqa: F401,E402
 from tools.uv.uv_weld_local import (  # noqa: F401,E402
     _LocalUvState,
     _SOLVE_LOCAL_UV_DEFAULTS,
-    _SOLVE_LOCAL_UV_LEGACY_KEYS,
     normalize_solve_local_uv_params,
     solve_local_uv,
 )

@@ -504,7 +504,8 @@ def experiment(source, ledger_path, output, budget, direction_weight=0.):
         clock = time.perf_counter()
         base = old.copy()
         # Run the unmodified greedy solver on this chart with global paid edges.
-        greedy = c.multi_arap(v,faces,base,roots[ids],w,edges,adj,{},2.,.05,4)
+        greedy = c.multi_arap(v,faces,base,roots[ids],w,edges,adj,{},
+                              limit=2., delta=.05, steps=4)
         row['greedy'] = dict(trials=greedy['trials'],rejected=dict(greedy['rejected']),
                              accepted=greedy['accepted'],seconds=time.perf_counter()-clock,**metrics(base))
         clock = time.perf_counter()
@@ -518,7 +519,7 @@ def experiment(source, ledger_path, output, budget, direction_weight=0.):
                                                mm=float(lengths[k]), minimum_deg=float(floor[k])))
                 reject['direction_bound'] += 1
                 continue
-            q = c.local_weld(top,old,16,True,direction_weight)
+            q = c.local_weld(top, old, rings=16, arap=True, direction_weight=direction_weight)
             if not c.panels.acceptable(w,q,2.):
                 reject['geometry']+=1
                 continue

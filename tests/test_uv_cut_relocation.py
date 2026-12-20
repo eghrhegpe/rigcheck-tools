@@ -104,7 +104,7 @@ class CutTests(unittest.TestCase):
     def test_growth_uv_moves_only_active_component(self):
         mesh = np.arange(6).reshape(2,3)
         old = np.array([[[0.,0.],[1.,0.],[0.,1.]],[[2.,2.],[3.,2.],[2.,3.]]])
-        new = cut.c.local_weld(mesh,old,1,True,growth_uv=np.array([[1.,.12],[0.,0.]]))
+        new = cut.c.local_weld(mesh, old, rings=1, arap=True, growth_uv=np.array([[1.,.12],[0.,0.]]))
         np.testing.assert_array_equal(new[1],old[1])
         self.assertLess(np.dot([1.,.12],new[0,1:,1]-new[0,0,1]),0)
 
@@ -121,8 +121,8 @@ class CutTests(unittest.TestCase):
         old = np.array([[[0.,0.],[1.,0.],[0.,1.]],[[1.,0.],[1.,1.],[0.,1.]]])
         mesh = np.array([[0,1,2],[1,3,2]])
         flow = np.tile([.6,-.8], (2,1))
-        np.testing.assert_array_equal(cut.c.local_weld(mesh,old,1,True,growth_uv=flow),old)
-        new = cut.c.local_weld(mesh,old,1,True,growth_uv=flow,straighten=.6)
+        np.testing.assert_array_equal(cut.c.local_weld(mesh, old, rings=1, arap=True, growth_uv=flow), old)
+        new = cut.c.local_weld(mesh, old, rings=1, arap=True, growth_uv=flow, straighten=.6)
         np.testing.assert_array_equal(new[0,[1,2]],new[1,[0,2]])
         self.assertLess(abs(flow[0] @ (new[0,1:,0]-new[0,0,0])),.6)
         self.assertTrue(np.all(np.linalg.det(new[:,1:]-new[:,:1])>0))
@@ -171,7 +171,7 @@ class CutTests(unittest.TestCase):
         for sign in (-1,1):
             flow = np.array([[sign*.8,-.6]])
             for bounded in (False,True):
-                uv = cut.c.local_weld(mesh,old,1,True,growth_uv=flow,straighten=2.,
+                uv = cut.c.local_weld(mesh, old, rings=1, arap=True, growth_uv=flow, straighten=2.,
                                       turn_flow=flow if bounded else None)
                 vec = flow[0] @ (uv[0,1:]-uv[0,0])
                 cosine = flow[0] @ vec/np.linalg.norm(vec)
@@ -346,7 +346,7 @@ class CutTests(unittest.TestCase):
         old[1] += [.05,.1]
         axis = np.array([[0.,-1.],[0.,-1.]])
         logs = [{}, {}, {}]
-        s1 = cut.c.progressive_weld(top, old, axis, axis, logs[0], 64, .001)
+        s1 = cut.c.progressive_weld(top, old, axis, axis, logs[0], steps=64, area_floor=.001)
         s2 = cut.c.progressive_weld(top, old, axis, axis, logs[1],
                                     params={'steps': 64, 'area_floor': .001})
         s3 = cut.c.progressive_weld(top, old, axis, axis, logs[2], steps=64, area_floor=.001)
@@ -355,10 +355,11 @@ class CutTests(unittest.TestCase):
         np.testing.assert_array_equal(s1, s3)
         self.assertEqual(logs[0], logs[1])
         self.assertEqual(logs[0], logs[2])
-        with self.assertRaises(TypeError):
-            cut.c.progressive_weld(top, old, axis, axis, {}, 64, steps=64)
-        with self.assertRaises(TypeError):
-            cut.c.progressive_weld(top, old, axis, axis, {}, 64, params={'steps': 64})
+        for bad_call in (lambda: cut.c.progressive_weld(top, old, axis, axis, {}, 64, .001),
+                         lambda: cut.c.progressive_weld(top, old, axis, axis, {}, 64, steps=64),
+                         lambda: cut.c.progressive_weld(top, old, axis, axis, {}, 64, params={'steps': 64})):
+            with self.assertRaises(TypeError):
+                bad_call()
         with self.assertRaises(ValueError):
             cut.c.progressive_weld(top, old, axis, axis, {}, area_floor=-.2)
 

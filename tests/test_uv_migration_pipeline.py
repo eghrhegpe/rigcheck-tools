@@ -350,11 +350,10 @@ def test_source_gate_for_uvc_param_call_modes_equivalence():
         kw = dict(res=512, mapping_evidence=True)
         MP.source_gate_for_uvc(V, F, UV, "body", **kw)
         MP.source_gate_for_uvc(V, F, UV, "body", params=kw)
-        MP.source_gate_for_uvc(V, F, UV, "body", 512, mapping_evidence=True)
         MP.source_gate_for_uvc(V, F, UV, "body", params={"res": 128}, res=512,
                                mapping_evidence=True)
         assert seen[0][0] == "body" and seen[0][2] == {"res": 512, "mapping_evidence": True}
-        assert seen[1] == seen[0] and seen[2] == seen[0] and seen[3] == seen[0]
+        assert seen[1] == seen[0] and seen[2] == seen[0]
 
     def _fails(fn, error):
         try:
@@ -365,6 +364,8 @@ def test_source_gate_for_uvc_param_call_modes_equivalence():
 
     assert _fails(lambda: MP.normalize_source_gate_for_uvc_params({"bad": 1}), ValueError)
     assert _fails(lambda: MP.normalize_source_gate_for_uvc_params(bad=1), TypeError)
+    assert _fails(lambda: MP.source_gate_for_uvc(V, F, UV, "body", 512), TypeError)
+    assert _fails(lambda: MP.source_gate_for_uvc(V, F, UV, "body", *kw.values()), TypeError)
     assert _fails(lambda: MP.source_gate_for_uvc(V, F, UV, "body", 512, res=512), TypeError)
     assert _fails(lambda: MP.source_gate_for_uvc(V, F, UV, "body", 512, params={"res": 512}), TypeError)
     assert _fails(lambda: MP.source_gate_for_uvc(V, F, UV, "body", foo=1), TypeError)

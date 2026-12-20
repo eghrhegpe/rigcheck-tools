@@ -72,7 +72,7 @@ def _run_zero_cut_control(mesh, report, opts):
     V, orig, F, FT = mesh
     all_faces = list(range(len(F)))
     n_vt = len(orig)
-    cand = solve_local_uv(orig, orig, F, FT, list(range(n_vt)), [], seam_strength=0.0,
+    cand = solve_local_uv(orig, orig, F, FT, list(range(n_vt)), seam_pairs=[], seam_strength=0.0,
                           preserve=opts.preserve, arap_weight=opts.arap_weight,
                           iterations=opts.iterations)
     ok, info = facade_attr("tools.uv.uv_incremental_weld", "_legal_on_faces", _legal_on_faces)(V, cand, F, FT, all_faces)
@@ -320,7 +320,7 @@ def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
     closure_ctx = _ClosureContext(V, F, FT, orig, tris, all_faces, pairs)
     # 若切口两侧是被布局拉开的不同 UV 岛，先做刚体平移预对齐（不改局部形状、仍走合法性检查）
     work_uv, pre_info = rigid_prealign_uv(
-        V, orig, F, FT, pairs, all_faces, alpha_refine=opts.prealign_refine)
+        V, orig, F, FT, pairs, all_faces=all_faces, alpha_refine=opts.prealign_refine)
     if pre_info.get("accepted_alpha", 0.0) <= 0.0:
         work_uv = orig.copy()
     pre_gap_max = max(float(np.linalg.norm(work_uv[a] - work_uv[b])) for a, b in pairs)
@@ -353,7 +353,7 @@ def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
         accepted = []
         rejected = []
         for strength in (() if pre_closed else opts.increments):
-            cand = solve_local_uv(cur_best, work_uv, F, FT, movable, pairs,
+            cand = solve_local_uv(cur_best, work_uv, F, FT, movable, seam_pairs=pairs,
                                   seam_strength=float(strength),
                                   preserve=opts.preserve, arap_weight=opts.arap_weight,
                                   iterations=opts.iterations)

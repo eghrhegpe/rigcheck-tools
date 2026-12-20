@@ -129,23 +129,14 @@ def normalize_migration_params(params=None):
 
 
 _SOURCE_GATE_FOR_UVC_DEFAULTS = {"res": 2048, "mapping_evidence": False}
-_SOURCE_GATE_FOR_UVC_LEGACY_KEYS = ("res",)
 normalize_source_gate_for_uvc_params = _uv_params.make_param_normalizer(
     _SOURCE_GATE_FOR_UVC_DEFAULTS, "source_gate_for_uvc")
 
 
-def source_gate_for_uvc(V, F, UVc, stage_group, *legacy, **options):
+def source_gate_for_uvc(V, F, UVc, stage_group, **options):
     """对高模逐角点 UV (nf,3,2) 做源 UV 三档闸门。"""
-    bad = [key for key in options
-           if key != "params" and key not in _SOURCE_GATE_FOR_UVC_DEFAULTS]
-    if bad:
-        raise TypeError("source_gate_for_uvc() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_SOURCE_GATE_FOR_UVC_LEGACY_KEYS):
-        raise TypeError("source_gate_for_uvc() takes from 4 to 5 positional arguments but %d were given"
-                        % (len(legacy) + 4))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_source_gate_for_uvc_params, _SOURCE_GATE_FOR_UVC_LEGACY_KEYS,
-        legacy, options, "source_gate_for_uvc")
+    params = options.pop("params", None)
+    cfg = normalize_source_gate_for_uvc_params(params, **options)
     res, mapping_evidence = cfg["res"], cfg["mapping_evidence"]
     VT, FT = _ts.index_uv_corners(np.asarray(UVc, float))
     Fobj = np.asarray([list(map(int, row)) for row in F], dtype=object)

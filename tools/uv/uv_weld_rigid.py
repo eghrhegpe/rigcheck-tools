@@ -22,23 +22,21 @@ _SEARCH_LEGAL_ALPHA_DEFAULTS = {
 }
 
 
-_SEARCH_LEGAL_ALPHA_LEGACY_KEYS = ("apply_fn", "max_alpha_steps", "refine")
 
 
 normalize_search_legal_alpha_params = _uv_params.make_param_normalizer(
     _SEARCH_LEGAL_ALPHA_DEFAULTS, "_search_legal_alpha")
 
 
-def _search_legal_alpha(V, uv, F, FT, all_faces, *legacy, **options):
+def _search_legal_alpha(V, uv, F, FT, all_faces, **options):
     """在 [0,1] 上搜索最大的合法插值步长。
 
     refine=True 时先试满步，再在 [0,1] 二分上界，找到 0.5~1 之间更接近
     合法边界的步长；refine=False 保留旧的 1, 1/2, 1/4... 粗步长作为独立备选。
     所有试验仍走同一 _legal_on_faces 审计；找不到合法正步长返回 (0, None, None)。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_search_legal_alpha_params, _SEARCH_LEGAL_ALPHA_LEGACY_KEYS,
-        legacy, options, "_search_legal_alpha")
+    params = options.pop("params", None)
+    cfg = normalize_search_legal_alpha_params(params, **options)
     _raise_missing_required("_search_legal_alpha",
                             ("apply_fn", "max_alpha_steps"), cfg)
     apply_fn, max_alpha_steps = cfg["apply_fn"], cfg["max_alpha_steps"]
@@ -81,19 +79,15 @@ _FIT_COMPONENT_PAIR_DEFAULTS = {
 }
 
 
-_FIT_COMPONENT_PAIR_LEGACY_KEYS = (
-    "audit_cfg", "group_info", "full_step_only", "alpha_refine",
-)
 
 
 normalize_fit_component_pair_params = _uv_params.make_param_normalizer(
     _FIT_COMPONENT_PAIR_DEFAULTS, "_fit_component_pair")
 
 
-def _fit_component_pair(geom, vts_a, vts_b, cross_pairs, all_pairs, *legacy, **options):
-    cfg = _uv_params.bind_legacy_options(
-        normalize_fit_component_pair_params, _FIT_COMPONENT_PAIR_LEGACY_KEYS,
-        legacy, options, "_fit_component_pair")
+def _fit_component_pair(geom, vts_a, vts_b, cross_pairs, all_pairs, **options):
+    params = options.pop("params", None)
+    cfg = normalize_fit_component_pair_params(params, **options)
     _raise_missing_required("_fit_component_pair",
                             ("audit_cfg", "group_info"), cfg)
     audit_cfg, group_info = cfg["audit_cfg"], cfg["group_info"]
@@ -149,12 +143,13 @@ def _fit_component_pair(geom, vts_a, vts_b, cross_pairs, all_pairs, *legacy, **o
         if full_step_only:
             a, cand, finfo = _search_legal_alpha(
                 V, uv, F, FT, all_faces,
-                lambda alpha, sp=split: _apply_split(sp, alpha), 1, refine=alpha_refine)
+                apply_fn=lambda alpha, sp=split: _apply_split(sp, alpha),
+                max_alpha_steps=1, refine=alpha_refine)
         else:
             a, cand, finfo = _search_legal_alpha(
                 V, uv, F, FT, all_faces,
-                lambda alpha, sp=split: _apply_split(sp, alpha), max_alpha_steps,
-                refine=alpha_refine)
+                apply_fn=lambda alpha, sp=split: _apply_split(sp, alpha),
+                max_alpha_steps=max_alpha_steps, refine=alpha_refine)
         if a > 0.0:
             gap_after = round(seam_uv_gap(cand, all_pairs), 8)
             if best_ginfo is None or a > best_ginfo["accepted_alpha"]:
@@ -189,18 +184,16 @@ _ALIGN_COMPONENT_GROUP_DEFAULTS = {
 }
 
 
-_ALIGN_COMPONENT_GROUP_LEGACY_KEYS = ("all_faces", "max_alpha_steps", "alpha_refine")
 
 
 normalize_align_component_group_params = _uv_params.make_param_normalizer(
     _ALIGN_COMPONENT_GROUP_DEFAULTS, "_align_component_group")
 
 
-def _align_component_group(mesh_ctx, uv, group_comps, *legacy, **options):
+def _align_component_group(mesh_ctx, uv, group_comps, **options):
     """对单个接缝组做刚体预对齐；两分量用 Procrustes 旋转+平移，多分量用平移最小二乘。"""
-    cfg = _uv_params.bind_legacy_options(
-        normalize_align_component_group_params, _ALIGN_COMPONENT_GROUP_LEGACY_KEYS,
-        legacy, options, "_align_component_group")
+    params = options.pop("params", None)
+    cfg = normalize_align_component_group_params(params, **options)
     _raise_missing_required("_align_component_group",
                             ("all_faces", "max_alpha_steps"), cfg)
     V, F, FT = mesh_ctx.V, mesh_ctx.F, mesh_ctx.FT
@@ -271,8 +264,8 @@ def _align_component_group(mesh_ctx, uv, group_comps, *legacy, **options):
         return cand
 
     a, cand, finfo = _search_legal_alpha(
-        V, uv, F, FT, all_faces, _apply_group_translation, max_alpha_steps,
-        refine=alpha_refine)
+        V, uv, F, FT, all_faces, apply_fn=_apply_group_translation,
+        max_alpha_steps=max_alpha_steps, refine=alpha_refine)
     if a > 0.0:
         ginfo["accepted_alpha"] = float(a)
         ginfo["audit"] = finfo
@@ -444,14 +437,13 @@ _RIGID_PREALIGN_DEFAULTS = {
 }
 
 
-_RIGID_PREALIGN_LEGACY_KEYS = ("all_faces", "max_alpha_steps", "alpha_refine")
 
 
 normalize_rigid_prealign_params = _uv_params.make_param_normalizer(
     _RIGID_PREALIGN_DEFAULTS, "rigid_prealign_uv")
 
 
-def rigid_prealign_uv(V, uv, F, FT, pairs, *legacy, **options):
+def rigid_prealign_uv(V, uv, F, FT, pairs, **options):
     """按 UV 连通分量求最佳刚体预对齐，再进入合法/重叠审计。
 
     单接缝组：两分量用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）；多分量用平移
@@ -459,9 +451,8 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, *legacy, **options):
     检查，避免把互不相关的旋转岛绑在同一个平移最小二乘里。任何 alpha 都非法则不采用。
     返回 (new_uv, info)。同一连通分量内的自切口不受影响（留给局部 ARAP）。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_rigid_prealign_params, _RIGID_PREALIGN_LEGACY_KEYS,
-        legacy, options, "rigid_prealign_uv")
+    params = options.pop("params", None)
+    cfg = normalize_rigid_prealign_params(params, **options)
     _raise_missing_required("rigid_prealign_uv", ("all_faces",), cfg)
     all_faces, max_alpha_steps = cfg["all_faces"], cfg["max_alpha_steps"]
     alpha_refine = cfg["alpha_refine"]
@@ -484,7 +475,8 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, *legacy, **options):
         any_accepted = False
         for grp in seam_groups:
             cand, ginfo = _align_component_group(
-                mesh_ctx, work, grp, all_faces, max_alpha_steps, alpha_refine=alpha_refine)
+                mesh_ctx, work, grp, all_faces=all_faces,
+                max_alpha_steps=max_alpha_steps, alpha_refine=alpha_refine)
             group_infos.append(ginfo)
             if cand is not None:
                 work = cand
@@ -508,7 +500,8 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, *legacy, **options):
     # 用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）先刚体对齐，仍走合法/重叠检查。
     if k == 2:
         best, ginfo = _align_component_group(
-            mesh_ctx, uv, involved, all_faces, max_alpha_steps, alpha_refine=alpha_refine)
+            mesh_ctx, uv, involved, all_faces=all_faces,
+            max_alpha_steps=max_alpha_steps, alpha_refine=alpha_refine)
         for key in ("rotation_deg", "accepted_alpha", "audit", "gap_after", "placement_split"):
             if key in ginfo:
                 info[key] = ginfo[key]
@@ -548,8 +541,8 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, *legacy, **options):
         return cand
 
     a, cand, finfo = _search_legal_alpha(
-        V, uv, F, FT, all_faces, _apply_translation, max_alpha_steps,
-        refine=alpha_refine)
+        V, uv, F, FT, all_faces, apply_fn=_apply_translation,
+        max_alpha_steps=max_alpha_steps, refine=alpha_refine)
     if a > 0.0:
         info["accepted_alpha"] = float(a)
         info["audit"] = finfo

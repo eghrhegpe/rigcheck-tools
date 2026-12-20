@@ -198,7 +198,7 @@ class TestIncrementalWeld(unittest.TestCase):
     def test_rigid_prealign_is_invariant_to_uv_index_permutation(self):
         V, VT, F, FT = self._rotated_pair_mesh()
         pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
-        expected, expected_info = W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1])
+        expected, expected_info = W.rigid_prealign_uv(V, VT, F, FT, pairs, all_faces=[0, 1])
         self.assertAlmostEqual(expected_info["rotation_deg"], -30.0, places=6)
         self.assertEqual(expected_info["gap_after"], 0.0)
         # First order interleaves the seam endpoints; second also swaps component IDs.
@@ -208,7 +208,7 @@ class TestIncrementalWeld(unittest.TestCase):
                 ft = [[int(old_to_new[t]) for t in face] for face in FT]
                 renumbered = VT[order]
                 pairs = W.resolve_corner_pairs(F, ft, [(1, 2)])
-                aligned, info = W.rigid_prealign_uv(V, renumbered, F, ft, pairs, [0, 1])
+                aligned, info = W.rigid_prealign_uv(V, renumbered, F, ft, pairs, all_faces=[0, 1])
                 self.assertEqual(info["accepted_alpha"], 1.0)
                 self.assertEqual(info["gap_after"], 0.0, info)
                 self.assertAlmostEqual(info["rotation_deg"], expected_info["rotation_deg"], places=6)
@@ -226,7 +226,7 @@ class TestIncrementalWeld(unittest.TestCase):
         F = F1 + [[v + 6 for v in f] for f in F2]
         FT = FT1 + [[t + 8 for t in f] for f in FT2]
         pairs = W.resolve_corner_pairs(F, FT, [(1, 2), (7, 8)])
-        uv, info = W.rigid_prealign_uv(V, VT, F, FT, pairs, list(range(len(F))))
+        uv, info = W.rigid_prealign_uv(V, VT, F, FT, pairs, all_faces=list(range(len(F))))
         self.assertEqual(info["seam_groups"], 2)
         self.assertEqual(info["accepted_alpha"], 1.0)
         self.assertEqual(len(info["groups"]), 2)
@@ -249,7 +249,7 @@ class TestIncrementalWeld(unittest.TestCase):
         FT2 = FT + [[8, 9, 10, 11]]
         VT2 = np.vstack([VT, [[1.2, 0], [1.8, 0], [1.8, 1], [1.2, 1]]])
         pairs = W.resolve_corner_pairs(F2, FT2, [(1, 2)])
-        uv, info = W.rigid_prealign_uv(V2, VT2, F2, FT2, pairs, list(range(len(F2))))
+        uv, info = W.rigid_prealign_uv(V2, VT2, F2, FT2, pairs, all_faces=list(range(len(F2))))
         self.assertEqual(info["accepted_alpha"], 1.0)
         self.assertEqual(info["placement_split"], 1.0)
         self.assertLess(info["gap_after"], 1e-8)
@@ -297,7 +297,7 @@ class TestIncrementalWeld(unittest.TestCase):
             return cand
 
         a, best_uv, audit = W._search_legal_alpha(
-            V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20)
+            V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn=apply_fn, max_alpha_steps=20)
         self.assertGreater(a, 0.74)
         self.assertLessEqual(a, 0.75)
         self.assertIsNotNone(best_uv)
@@ -306,11 +306,12 @@ class TestIncrementalWeld(unittest.TestCase):
         self.assertFalse(ok)
         # 粗步长备选仍取 1/2^k 档位，作为独立合法基态保留
         a_coarse, _, _ = W._search_legal_alpha(
-            V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20, refine=False)
+            V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn=apply_fn, max_alpha_steps=20,
+            refine=False)
         self.assertAlmostEqual(a_coarse, 0.5)
 
 
-    def test_prealign_helpers_param_modes_and_bind_legacy(self):
+    def test_prealign_helpers_param_modes(self):
         F = [[0, 1, 2, 3], [4, 5, 6, 7]]
         FT = [[0, 1, 2, 3], [4, 5, 6, 7]]
         qa = np.array([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
@@ -323,21 +324,20 @@ class TestIncrementalWeld(unittest.TestCase):
         kw = dict(all_faces=[0, 1], max_alpha_steps=5, alpha_refine=True)
         a = W.rigid_prealign_uv(V, VT, F, FT, pairs, **kw)
         b = W.rigid_prealign_uv(V, VT, F, FT, pairs, params=kw)
-        c = W.rigid_prealign_uv(V, VT, F, FT, pairs, *kw.values())
-        d = W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1], 5, alpha_refine=True)
-        self.assertTrue(_same_value(a, b) and _same_value(a, c) and _same_value(a, d))
+        self.assertTrue(_same_value(a, b))
         self.assertIs(W.normalize_rigid_prealign_params()["all_faces"], W._REQUIRED)
         self.assertEqual(W.normalize_rigid_prealign_params()["max_alpha_steps"], 20)
         with self.assertRaisesRegex(TypeError, "missing 1 required positional argument: 'all_faces'"):
             W.rigid_prealign_uv(V, VT, F, FT, pairs)
         with self.assertRaisesRegex(TypeError, "unknown rigid_prealign_uv params"):
-            W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1], bogus=1)
+            W.rigid_prealign_uv(V, VT, F, FT, pairs, all_faces=[0, 1], bogus=1)
         with self.assertRaisesRegex(ValueError, "unknown rigid_prealign_uv params"):
             W.rigid_prealign_uv(V, VT, F, FT, pairs, params={"bogus": 1})
-        with self.assertRaisesRegex(TypeError, "got multiple values for argument 'all_faces'"):
-            W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1], all_faces=[0])
-        with self.assertRaisesRegex(TypeError, "takes at most 3 positional config arguments"):
-            W.rigid_prealign_uv(V, VT, F, FT, pairs, [0], 5, True, 1)
+        for bad_call in (lambda: W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1]),
+                         lambda: W.rigid_prealign_uv(V, VT, F, FT, pairs, *kw.values()),
+                         lambda: W.rigid_prealign_uv(V, VT, F, FT, pairs, [0], 5, True, 1)):
+            with self.assertRaises(TypeError):
+                bad_call()
 
         geom = (V, VT, F, FT)
         cross = [(2, 6), (3, 7)]
@@ -347,15 +347,19 @@ class TestIncrementalWeld(unittest.TestCase):
                    full_step_only=True, alpha_refine=False)
         fa = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, **kwf)
         fb = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, params=kwf)
-        fc = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, *kwf.values())
-        fd = W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
-                                   audit_cfg, ginfo, full_step_only=True, alpha_refine=False)
-        self.assertTrue(_same_value(fa, fb) and _same_value(fa, fc) and _same_value(fa, fd))
+        self.assertTrue(_same_value(fa, fb))
         with self.assertRaisesRegex(TypeError, "missing 1 required positional argument: 'group_info'"):
-            W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs, audit_cfg)
+            W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
+                                  audit_cfg=audit_cfg)
         with self.assertRaisesRegex(TypeError, "unknown _fit_component_pair params"):
             W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
                                   audit_cfg=audit_cfg, group_info=ginfo, bogus=1)
+        for bad_call in (lambda: W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
+                                                       *kwf.values()),
+                         lambda: W._fit_component_pair(geom, [0, 1, 2, 3], [4, 5, 6, 7], cross, pairs,
+                                                       audit_cfg, ginfo)):
+            with self.assertRaises(TypeError):
+                bad_call()
 
         pairs2 = W._pairs_vt(pairs)
         comp, groups = W._vt_components(F, FT, len(VT))
@@ -363,13 +367,16 @@ class TestIncrementalWeld(unittest.TestCase):
         kwa = dict(all_faces=[0, 1], max_alpha_steps=5, alpha_refine=True)
         aa = W._align_component_group(ctx, VT, [0, 1], **kwa)
         ab = W._align_component_group(ctx, VT, [0, 1], params=kwa)
-        ac = W._align_component_group(ctx, VT, [0, 1], *kwa.values())
-        ad = W._align_component_group(ctx, VT, [0, 1], [0, 1], 5, alpha_refine=True)
-        self.assertTrue(_same_value(aa, ab) and _same_value(aa, ac) and _same_value(aa, ad))
+        self.assertTrue(_same_value(aa, ab))
         with self.assertRaisesRegex(TypeError, "missing 2 required positional arguments"):
             W._align_component_group(ctx, VT, [0, 1])
         with self.assertRaisesRegex(TypeError, "unknown _align_component_group params"):
-            W._align_component_group(ctx, VT, [0, 1], [0, 1], 5, bogus=1)
+            W._align_component_group(ctx, VT, [0, 1], all_faces=[0, 1], max_alpha_steps=5, bogus=1)
+        for bad_call in (lambda: W._align_component_group(ctx, VT, [0, 1], *kwa.values()),
+                         lambda: W._align_component_group(ctx, VT, [0, 1], [0, 1], 5,
+                                                          alpha_refine=True)):
+            with self.assertRaises(TypeError):
+                bad_call()
 
         vt = np.array([[0., 0.], [1., 0.], [0., 1.]])
 
@@ -381,15 +388,19 @@ class TestIncrementalWeld(unittest.TestCase):
         kws = dict(apply_fn=apply_fn, max_alpha_steps=20, refine=False)
         sa = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], **kws)
         sb = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], params=kws)
-        sc = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], *kws.values())
-        sd = W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20, refine=False)
-        self.assertTrue(_same_value(sa, sb) and _same_value(sa, sc) and _same_value(sa, sd))
+        self.assertTrue(_same_value(sa, sb))
         with self.assertRaisesRegex(TypeError, "missing 2 required positional arguments"):
             W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0])
         with self.assertRaisesRegex(TypeError, "missing 1 required positional argument: 'max_alpha_steps'"):
-            W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn)
+            W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn=apply_fn)
         with self.assertRaisesRegex(ValueError, "unknown _search_legal_alpha params"):
             W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]], [[0, 1, 2]], [0], params={"bogus": 1})
+        for bad_call in (lambda: W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]],
+                                                       [[0, 1, 2]], [0], *kws.values()),
+                         lambda: W._search_legal_alpha(np.zeros((3, 3)), vt, [[0, 1, 2]],
+                                                       [[0, 1, 2]], [0], apply_fn, 20)):
+            with self.assertRaises(TypeError):
+                bad_call()
 
 
 class TestPerGroupRepair(unittest.TestCase):
@@ -567,7 +578,7 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
         self.assertTrue(W._distortion_within_limit(res["dist"], ref, 0.02))
 
-    def test_solve_local_uv_param_modes_and_bind_legacy(self):
+    def test_solve_local_uv_param_modes(self):
         F = np.array([[0, 1, 2], [1, 3, 2]], dtype=object)
         FT = np.array([[0, 1, 2], [1, 3, 2]], dtype=object)
         VT = np.array([[0., 0.], [1., 0.], [0., 1.], [1., 1.]], float)
@@ -576,13 +587,7 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
                   arap_weight=2., iterations=2, seam_target=None)
         a = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], **kw)
         b = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], params=kw)
-        c = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], *kw.values())
         np.testing.assert_array_equal(a, b)
-        np.testing.assert_array_equal(a, c)
-        # 部分位置 + 关键字混合，以及 normalizer 默认值
-        d = W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)], seam_strength=2.,
-                             preserve=.5, arap_weight=2., iterations=2)
-        np.testing.assert_array_equal(a, d)
         norm = W.normalize_solve_local_uv_params()
         self.assertIs(norm["seam_pairs"], W._REQUIRED)
         self.assertIs(norm["seam_strength"], W._REQUIRED)
@@ -593,13 +598,16 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "missing required argument: 'seam_pairs'"):
             W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3])
         with self.assertRaisesRegex(TypeError, "missing required argument: 'seam_strength'"):
-            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)])
-        with self.assertRaisesRegex(TypeError, "takes at most 6 positional"):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], seam_pairs=[(0, 2)])
+        with self.assertRaises(TypeError):
             W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], 1, 2, 3, 4, 5, 6, 7)
-        with self.assertRaisesRegex(TypeError, "got multiple values for argument 'seam_strength'"):
+        with self.assertRaises(TypeError):
             W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)], 2., seam_strength=3.)
         with self.assertRaisesRegex(TypeError, "unknown solve_local_uv params"):
-            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], [(0, 2)], 1., bogus=2)
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], seam_pairs=[(0, 2)],
+                             seam_strength=1., bogus=2)
+        with self.assertRaises(TypeError):
+            W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], *kw.values())
         with self.assertRaisesRegex(ValueError, "unknown solve_local_uv params"):
             W.solve_local_uv(VT, rest, F, FT, [0, 1, 2, 3], params={"bogus": 1})
 

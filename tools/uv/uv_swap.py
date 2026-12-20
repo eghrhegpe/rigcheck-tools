@@ -42,17 +42,13 @@ _RUN_SWAP_DEFAULTS = {
     "out_blend": "", "checker": "", "baked": "", "res": 2048,
     "q": 1e-4, "blender": DEFAULT_BLENDER, "timeout": 1800, "tex": None,
 }
-_RUN_SWAP_LEGACY_KEYS = (
-    "out_blend", "checker", "baked", "res", "q", "blender", "timeout", "tex",
-)
 normalize_run_swap_params = _uv_params.make_param_normalizer(
     _RUN_SWAP_DEFAULTS, "run_swap")
 
 
-def run_swap(blend, obj, old, new, *legacy, **options):
-    cfg = _uv_params.bind_legacy_options(
-        normalize_run_swap_params, _RUN_SWAP_LEGACY_KEYS,
-        legacy, options, "run_swap")
+def run_swap(blend, obj, old, new, **options):
+    params = options.pop("params", None)
+    cfg = normalize_run_swap_params(params, **options)
     out_blend, checker, baked = cfg["out_blend"], cfg["checker"], cfg["baked"]
     res, q, blender = cfg["res"], cfg["q"], cfg["blender"]
     timeout, tex = cfg["timeout"], cfg["tex"]

@@ -37,7 +37,7 @@ def shorten_longest(v, f, layout, labels, eligible, weights, limit, delta, arap=
             remap[y] = x
         _, mesh = np.unique(remap[inverse], return_inverse=True)
         for radius in ((48, 32, 16) if arap else (24, 8)):
-            trial = local_weld(mesh.reshape(-1, 3), old, radius, arap)
+            trial = local_weld(mesh.reshape(-1, 3), old, rings=radius, arap=arap)
             reason = 'accepted'
             if not panels.acceptable(weights[target], trial, limit):
                 reason = 'area or overlap'
@@ -224,7 +224,7 @@ def protect_strand(v, f, ids, original, layout, limit, isolated=()):
         growth = np.zeros((len(ids),2))
         growth[order[forward]] = np.stack((np.sin(radians[forward]),-np.cos(radians[forward])),1)
         growth[order[split]] *= -1
-        trial = local_weld(index.reshape(-1,3),rest,6,True,growth_uv=growth)
+        trial = local_weld(index.reshape(-1,3),rest,rings=6,arap=True,growth_uv=growth)
         active = np.setdiff1d(np.arange(len(ids)), isolated)
         if (not panels.acceptable(world,trial,limit) or not winding_ok(v,f[ids[active]],trial[active])
                 or any(not winding_ok(v,f[ids[[i]]],trial[[i]]) for i in isolated)):
@@ -306,7 +306,7 @@ def replan_cap(v, f, ids, layout, work, blender, limit, protect=False, forward_c
     for fraction, bias, crease in configs:
         dist, flow, *_ = cut.hair.direction.build_growth_field(
             p, q, domain, top_frac=fraction*np.ptp(p[:, 1]))
-        guides = cut.longitudinal(p, q, dist, flow, bias, crease)
+        guides = cut.longitudinal(p, q, dist, flow, bias=bias, crease=crease)
         cut.seam.run_blender_lscm_unwrap(p, q, guides, str(path), method='MINIMUM_STRETCH',
                                          blender=blender, pack=False)
         points, mesh, ix, uv = panels.metrics.load_obj(path)
@@ -446,7 +446,7 @@ def elastic_cap_fit(ctx):
     if np.any(np.linalg.det(trial[:, 1:] - trial[:, :1]) <= 1e-14):
         raise ValueError('nonpositive rest triangle')
     for strength in (0., .15, .6, 2.):
-        relaxed = local_weld(mesh, trial, 8, True, growth_uv=flow, straighten=strength)
+        relaxed = local_weld(mesh, trial, rings=8, arap=True, growth_uv=flow, straighten=strength)
         if (not area_check(weights, relaxed, limit) or not winding_ok(v, f[ids], relaxed)
                 or (delta is not None and not stretch_ok(weights, old, relaxed, labels, delta))):
             continue

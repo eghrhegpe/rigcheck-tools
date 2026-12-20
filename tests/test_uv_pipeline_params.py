@@ -23,7 +23,7 @@ def _write_obj(path):
 
 
 class TestPipelineParamModes(unittest.TestCase):
-    def test_regen_param_modes_and_bind_legacy(self):
+    def test_regen_param_modes_and_keywords(self):
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "a.obj")
             _write_obj(src)
@@ -32,23 +32,21 @@ class TestPipelineParamModes(unittest.TestCase):
                       blender=R.DEFAULT_BLENDER, do_tidy=True, log=None)
             a = R.regen(src, os.path.join(d, "a.obj"), engine="none", pack=False, do_tidy=True)
             b = R.regen(src, os.path.join(d, "a.obj"), params={"engine": "none", "pack": False, "do_tidy": True})
-            c = R.regen(src, os.path.join(d, "a.obj"), "none", 2.5, False, 0.002, None, 8,
-                        R.DEFAULT_UVGAMI, R.DEFAULT_BLENDER, True, None)
             self.assertEqual(a["steps"], b["steps"])
-            self.assertEqual(a["steps"], c["steps"])
             self.assertEqual(a["metrics"], b["metrics"])
-            self.assertEqual(a["metrics"], c["metrics"])
             self.assertEqual(R.normalize_regen_params(), kw)
             with self.assertRaisesRegex(TypeError, "unknown regen params"):
                 R.regen(src, src, bogus=1)
             with self.assertRaisesRegex(ValueError, "unknown regen params"):
                 R.regen(src, src, params={"bogus": 1})
-            with self.assertRaisesRegex(TypeError, "got multiple values for argument 'engine'"):
+            with self.assertRaises(TypeError):
+                R.regen(src, src, "none")
+            with self.assertRaises(TypeError):
                 R.regen(src, src, "none", engine="none")
-            with self.assertRaisesRegex(TypeError, "takes at most 10 positional config arguments"):
+            with self.assertRaises(TypeError):
                 R.regen(src, src, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
 
-    def test_run_swap_param_modes_and_bind_legacy(self):
+    def test_run_swap_param_modes_and_keywords(self):
         calls = []
 
         def fake_capture(cmd, timeout=None):
@@ -64,20 +62,20 @@ class TestPipelineParamModes(unittest.TestCase):
                 patch.object(S, "run_capture", fake_capture):
             a = S.run_swap(*args, **kw)
             b = S.run_swap(*args, params=kw)
-            c = S.run_swap(*args, *kw.values())
         self.assertEqual(a, b)
-        self.assertEqual(a, c)
-        self.assertEqual(len(calls), 3)
-        self.assertTrue(calls[0][0] == calls[1][0] == calls[2][0])
-        self.assertTrue(calls[0][1] == calls[1][1] == calls[2][1] == 30)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][0] == calls[1][0])
+        self.assertTrue(calls[0][1] == calls[1][1] == 30)
         self.assertEqual(S.normalize_run_swap_params()["blender"], S.DEFAULT_BLENDER)
         with self.assertRaisesRegex(TypeError, "unknown run_swap params"):
             S.run_swap(*args, bogus=1)
         with self.assertRaisesRegex(ValueError, "unknown run_swap params"):
             S.run_swap(*args, params={"bogus": 1})
-        with self.assertRaisesRegex(TypeError, "got multiple values for argument 'out_blend'"):
+        with self.assertRaises(TypeError):
+            S.run_swap(*args, "/o")
+        with self.assertRaises(TypeError):
             S.run_swap(*args, "/o", out_blend="/o")
-        with self.assertRaisesRegex(TypeError, "takes at most 8 positional config arguments"):
+        with self.assertRaises(TypeError):
             S.run_swap(*args, 1, 2, 3, 4, 5, 6, 7, 8, 9)
         with self.assertRaises(TypeError):
             S.run_swap("/a.blend", "body", "/old.obj")

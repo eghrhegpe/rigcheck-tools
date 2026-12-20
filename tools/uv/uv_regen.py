@@ -273,16 +273,12 @@ _REGEN_DEFAULTS = {
     "uvgami": DEFAULT_UVGAMI, "blender": DEFAULT_BLENDER,
     "do_tidy": True, "log": None,
 }
-_REGEN_LEGACY_KEYS = (
-    "engine", "upper_bound", "pack", "pack_margin", "protect",
-    "seam_weight", "uvgami", "blender", "do_tidy", "log",
-)
 normalize_regen_params = _uv_params.make_param_normalizer(_REGEN_DEFAULTS, "regen")
 
 
-def regen(src, dst, *legacy, **options):
-    cfg = _uv_params.bind_legacy_options(
-        normalize_regen_params, _REGEN_LEGACY_KEYS, legacy, options, "regen")
+def regen(src, dst, **options):
+    params = options.pop("params", None)
+    cfg = normalize_regen_params(params, **options)
     engine, upper_bound = cfg["engine"], cfg["upper_bound"]
     pack, pack_margin = cfg["pack"], cfg["pack_margin"]
     protect, seam_weight = cfg["protect"], cfg["seam_weight"]

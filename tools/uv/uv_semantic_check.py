@@ -85,12 +85,11 @@ def _needle_arrays(VT, F, FT, res=2048):
 _NEEDLE_STATS_DEFAULTS = {
     "res": 2048, "aspect_levels": (100.0, 1000.0, 10000.0), "_arrays": None,
 }
-_NEEDLE_STATS_LEGACY_KEYS = ("res", "aspect_levels", "_arrays")
 normalize_needle_stats_params = _uv_params.make_param_normalizer(
     _NEEDLE_STATS_DEFAULTS, "needle_stats")
 
 
-def needle_stats(VT, F, FT, *legacy, **options):
+def needle_stats(VT, F, FT, **options):
     """针状/退化三角统计（逐面，UV 单位下算 aspect 再换算 px）。
 
     aspect = 最长 UV 边² / |UV 面积²|（对三角即 最长边/最小高；对多边形是统一代理），
@@ -99,12 +98,8 @@ def needle_stats(VT, F, FT, *legacy, **options):
     返回键：faces / collapsed_faces / needle_max_aspect / needle_max_edge_px / needle_faces_aspect_gt_<L>... /
     needle_uv_area_frac（默认阈值 100/1000/10000）。
     """
-    bad = [key for key in options if key != "params" and key not in _NEEDLE_STATS_LEGACY_KEYS]
-    if bad:
-        raise TypeError("needle_stats() got an unexpected keyword argument '%s'" % bad[0])
-    cfg = _uv_params.bind_legacy_options(
-        normalize_needle_stats_params, _NEEDLE_STATS_LEGACY_KEYS,
-        legacy, options, "needle_stats")
+    params = options.pop("params", None)
+    cfg = normalize_needle_stats_params(params, **options)
     res, aspect_levels, _arrays = cfg["res"], cfg["aspect_levels"], cfg["_arrays"]
     arr = _arrays if _arrays is not None else _needle_arrays(VT, F, FT, res=res)
     levels = [float(x) for x in aspect_levels]
@@ -144,10 +139,6 @@ _SEMANTIC_AUDIT_DEFAULTS = {
     "roundtrip": True, "canvas": True, "max_pairs": 200000,
     "risky_charts_limit": 20,
 }
-_SEMANTIC_AUDIT_LEGACY_KEYS = (
-    "res", "area_tol", "zero_tol", "eps", "flag_frac", "aspect_levels",
-    "roundtrip", "canvas", "max_pairs", "risky_charts_limit",
-)
 normalize_semantic_audit_params = _uv_params.make_param_normalizer(
     _SEMANTIC_AUDIT_DEFAULTS, "semantic_audit")
 
@@ -310,7 +301,7 @@ class _SemanticAuditState:
         return self._build_result(reasons, risky)
 
 
-def semantic_audit(V, VT, F, FT, *legacy, **options):
+def semantic_audit(V, VT, F, FT, **options):
     """一条命令给 UV 图集的语义档位（PASS/WARN/FAIL）与中文原因。
 
     汇总五道检查（全部复用既有共享实现，不另立判据）：
@@ -322,17 +313,10 @@ def semantic_audit(V, VT, F, FT, *legacy, **options):
       dormant_pairs, dormant_cross_chart, dormant_flagged, dormant_max_frac, dormant_truncated,
       rescalable_max_scale, needle_faces_aspect_gt_100/1000/10000, needle_uv_area_frac,
       needle_max_edge_px, collapsed_faces, out_of_canvas_faces, risky_charts, res, area_tol, flag_frac。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
     params = options.pop("params", None)
     cfg = normalize_semantic_audit_params(params, **options)
-    if len(legacy) > len(_SEMANTIC_AUDIT_LEGACY_KEYS):
-        raise TypeError('semantic_audit() takes at most %d positional config arguments' % len(_SEMANTIC_AUDIT_LEGACY_KEYS))
-    for key in _SEMANTIC_AUDIT_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("semantic_audit() got multiple values for argument '%s'" % key)
-    for key, value in zip(_SEMANTIC_AUDIT_LEGACY_KEYS, legacy):
-        cfg[key] = value
     state = _SemanticAuditState((V, VT, F, FT), cfg)
     return state.run()
 

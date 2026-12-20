@@ -81,9 +81,6 @@ _PROGRESSIVE_WELD_DEFAULTS = {
 }
 normalize_progressive_weld_params = _uv_params.make_param_normalizer(
     _PROGRESSIVE_WELD_DEFAULTS, "progressive_weld")
-_PROGRESSIVE_WELD_LEGACY_KEYS = (
-    "steps", "area_floor", "tangent", "independent", "patch",
-)
 
 
 class _ProgressiveWeldState:
@@ -284,7 +281,7 @@ class _ProgressiveWeldState:
         return None
 
 
-def progressive_weld(top, old, axis, forward, log, *legacy, **options):
+def progressive_weld(top, old, axis, forward, log, **options):
     """Keep old UV copies distinct until their gaps reach zero on a safe path.
 
     Optional configuration accepts a params mapping or keyword overrides; legacy
@@ -292,13 +289,6 @@ def progressive_weld(top, old, axis, forward, log, *legacy, **options):
     """
     params = options.pop("params", None)
     cfg = normalize_progressive_weld_params(params, **options)
-    if len(legacy) > len(_PROGRESSIVE_WELD_LEGACY_KEYS):
-        raise TypeError('progressive_weld() takes at most %d positional config arguments' % len(_PROGRESSIVE_WELD_LEGACY_KEYS))
-    for key in _PROGRESSIVE_WELD_LEGACY_KEYS[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("progressive_weld() got multiple values for argument '%s'" % key)
-    for key, value in zip(_PROGRESSIVE_WELD_LEGACY_KEYS, legacy):
-        cfg[key] = value
     if not (0 <= cfg["area_floor"] < 1 and 0 <= cfg["tangent"] < 1):
         raise ValueError('invalid continuation bounds')
     state = _ProgressiveWeldState((top, old, axis, forward), log, cfg)

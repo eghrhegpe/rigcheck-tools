@@ -58,14 +58,12 @@ from tools.uv.uv_island_body import (  # noqa: F401,E402
 )
 from tools.uv.uv_island_local import (  # noqa: F401,E402
     _LOCAL_WELD_DEFAULTS,
-    _LOCAL_WELD_LEGACY_KEYS,
     _LocalWeldState,
     local_weld,
     normalize_local_weld_params,
 )
 from tools.uv.uv_island_prog import (  # noqa: F401,E402
     _PROGRESSIVE_WELD_DEFAULTS,
-    _PROGRESSIVE_WELD_LEGACY_KEYS,
     _ProgressiveWeldState,
     cone_linear_status,
     cone_releases,
@@ -81,7 +79,6 @@ from tools.uv.uv_island_prog import (  # noqa: F401,E402
 )
 from tools.uv.uv_island_arap import (  # noqa: F401,E402
     _MULTI_ARAP_DEFAULTS,
-    _MULTI_ARAP_LEGACY_KEYS,
     _MULTI_ARAP_MISSING,
     _accept_multi_arap_trial,
     _init_multi_arap_state,

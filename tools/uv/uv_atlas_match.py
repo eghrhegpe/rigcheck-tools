@@ -57,19 +57,12 @@ def painted_mask(atlas_path, res, black=8):
 
 
 _MATCH_DEFAULTS = {"res": 1024, "erode": 2, "min_cover": 0.97, "min_fill": 0.55}
-_MATCH_LEGACY_KEYS = ("res", "erode", "min_cover", "min_fill")
 normalize_match_params = _uv_params.make_param_normalizer(_MATCH_DEFAULTS, "match")
 
 
-def match(obj, atlas, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _MATCH_LEGACY_KEYS]
-    if bad:
-        raise TypeError("match() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_MATCH_LEGACY_KEYS):
-        raise TypeError("match() takes from 2 to 6 positional arguments but %d were given"
-                        % (len(legacy) + 2))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_match_params, _MATCH_LEGACY_KEYS, legacy, options, "match")
+def match(obj, atlas, **options):
+    params = options.pop("params", None)
+    cfg = normalize_match_params(params, **options)
     res, erode = cfg["res"], cfg["erode"]
     min_cover, min_fill = cfg["min_cover"], cfg["min_fill"]
     vt, faces = read_obj_uv(obj)
@@ -112,15 +105,15 @@ def selftest():
     bad_img = Image.new("RGB", (256, 256), (0, 0, 0))
     ImageDraw.Draw(bad_img).rectangle([5, 5, 50, 50], fill=(200, 180, 170))
     p_bad = os.path.join(d, "bad.png"); bad_img.save(p_bad)
-    a = match(obj, p_ok, 256, 0, 0.9, 0.5)
-    b = match(obj, p_bad, 256, 0, 0.9, 0.0)
+    a = match(obj, p_ok, res=256, erode=0, min_cover=0.9, min_fill=0.5)
+    b = match(obj, p_bad, res=256, erode=0, min_cover=0.9, min_fill=0.0)
     print("  self-pair:", a["verdict"], a["cover"], a["fill"])
     print("  shifted  :", b["verdict"], b["cover"], b["fill"])
     assert a["verdict"] == "MATCH", a
     assert b["verdict"] == "MISMATCH", b
     # 掩膜自洽：纯黑图 → cover 应接近 0
     black = os.path.join(d, "k.png"); Image.new("RGB", (256, 256)).save(black)
-    c = match(obj, black, 256, 0, 0.9, 0.0)
+    c = match(obj, black, res=256, erode=0, min_cover=0.9, min_fill=0.0)
     print("  black    :", c["verdict"], c["cover"])
     assert c["verdict"] == "MISMATCH" and c["cover"] < 0.01
     print("selftest PASS")
@@ -143,7 +136,7 @@ def main():
         return 0
     if not (a.obj and a.atlas):
         ap.error("需要 --obj 与 --atlas（或用 --selftest）")
-    r = match(a.obj, a.atlas, a.res, a.erode, a.min_cover, a.min_fill)
+    r = match(a.obj, a.atlas, res=a.res, erode=a.erode, min_cover=a.min_cover, min_fill=a.min_fill)
     vis = r.pop("_vis", None)
     print("UVATLAS %s vs %s → %s cover=%.3f(eroded) fill=%.3f uv/painted=%.2f" % (
         a.obj.split("/")[-1], a.atlas.split("/")[-1], r["verdict"],

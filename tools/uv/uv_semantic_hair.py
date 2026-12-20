@@ -71,19 +71,12 @@ def stats(radians, weights):
 
 
 _ORIENT_DEFAULTS = {"rotate": True}
-_ORIENT_LEGACY_KEYS = ("rotate",)
 normalize_orient_params = _uv_params.make_param_normalizer(_ORIENT_DEFAULTS, "orient")
 
 
-def orient(vertices, mesh, subset, triangles, growth, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _ORIENT_LEGACY_KEYS]
-    if bad:
-        raise TypeError("orient() got an unexpected keyword argument '%s'" % bad[0])
-    if len(legacy) > len(_ORIENT_LEGACY_KEYS):
-        raise TypeError("orient() takes from 5 to 6 positional arguments but %d were given"
-                        % (len(legacy) + 5))
-    cfg = _uv_params.bind_legacy_options(
-        normalize_orient_params, _ORIENT_LEGACY_KEYS, legacy, options, "orient")
+def orient(vertices, mesh, subset, triangles, growth, **options):
+    params = options.pop("params", None)
+    cfg = normalize_orient_params(params, **options)
     rotate = cfg["rotate"]
     uv, lookup = np.unique(triangles.reshape(-1, 2), axis=0, return_inverse=True)
     roots, count = uv_peek.uv_topo_face_labels((mesh + 1).tolist(),
@@ -117,13 +110,13 @@ _REQUIRED = object()
 _MERGE_ROUND_DEFAULTS = {
     "growth": _REQUIRED, "blender": _REQUIRED, "directory": _REQUIRED, "step": _REQUIRED,
 }
-_MERGE_ROUND_LEGACY_KEYS = ("growth", "blender", "directory", "step")
+_MERGE_ROUND_KEYS = ("growth", "blender", "directory", "step")
 normalize_merge_round_params = _uv_params.make_param_normalizer(
     _MERGE_ROUND_DEFAULTS, "merge_round")
 
 
 def _missing_merge_round_options(cfg):
-    missing = [key for key in _MERGE_ROUND_LEGACY_KEYS if cfg[key] is _REQUIRED]
+    missing = [key for key in _MERGE_ROUND_KEYS if cfg[key] is _REQUIRED]
     if not missing:
         return
     suffix = "" if len(missing) == 1 else "s"
@@ -241,13 +234,9 @@ def _place_merges(triangles, options):
     return output, accepted
 
 
-def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _MERGE_ROUND_LEGACY_KEYS]
-    if bad:
-        raise TypeError("merge_round() got an unexpected keyword argument '%s'" % bad[0])
-    cfg = _uv_params.bind_legacy_options(
-        normalize_merge_round_params, _MERGE_ROUND_LEGACY_KEYS,
-        legacy, options, "merge_round")
+def merge_round(vertices, mesh, subset, triangles, **options):
+    params = options.pop("params", None)
+    cfg = normalize_merge_round_params(params, **options)
     _missing_merge_round_options(cfg)
     growth, blender, directory, step = (
         cfg["growth"], cfg["blender"], cfg["directory"], cfg["step"])
@@ -322,11 +311,13 @@ def main():
     mesh = inverse[faces]
     subset = strand(vertices, mesh, args.seed_face)
     growth = field(vertices, mesh, subset, args.root_fraction)
-    rotated, before = orient(vertices, mesh, subset, texture[lookup], growth, not (args.control or args.fixed))
+    rotated, before = orient(vertices, mesh, subset, texture[lookup], growth,
+                             rotate=not (args.control or args.fixed))
     with tempfile.TemporaryDirectory(prefix='hair_uv_') as directory:
         merges = []
         for step in range(args.merge_rounds):
-            rotated, accepted = merge_round(vertices, mesh, subset, rotated, growth, args.blender, directory, step)
+            rotated, accepted = merge_round(vertices, mesh, subset, rotated, growth=growth,
+                                            blender=args.blender, directory=directory, step=step)
             if not accepted:
                 break
             merges.append(accepted)
@@ -343,7 +334,7 @@ def main():
     saved, polygons, ids, coords = metrics.load_obj(args.output)
     if not np.array_equal(faces, polygons) or not np.allclose(saved, points, rtol=0, atol=5.1e-7):
         raise ValueError('geometry changed')
-    _, after = orient(vertices, mesh, subset, coords[ids], growth, False)
+    _, after = orient(vertices, mesh, subset, coords[ids], growth, rotate=False)
     report = dict(strand_faces=len(subset), root_fraction=args.root_fraction, before=before, after=after)
     if args.merge_rounds:
         report['merges'] = merges

@@ -233,8 +233,7 @@ def test_normalize_semantic_audit_params_and_call_modes_equivalence():
               max_pairs=50000, risky_charts_limit=3)
     rk = SC.semantic_audit(V, VT, F, FT, **kw)
     rp = SC.semantic_audit(V, VT, F, FT, params=kw)
-    rl = SC.semantic_audit(V, VT, F, FT, *kw.values())
-    assert rk == rp == rl, (rk, rp, rl)
+    assert rk == rp, (rk, rp)
     assert rk["res"] == 1024 and rk["area_tol"] == 1e-11 and rk["flag_frac"] == 1.0
     assert rk["needle_faces_aspect_gt_100"] == 3 and rk["semantic_verdict"] == "WARN"
     for fn in (SC.normalize_semantic_audit_params,):
@@ -248,18 +247,14 @@ def test_normalize_semantic_audit_params_and_call_modes_equivalence():
             assert False, "unknown keyword must fail"
         except TypeError:
             pass
-    for call in (lambda: SC.semantic_audit(V, VT, F, FT, 1024, res=1024),
-                 lambda: SC.semantic_audit(V, VT, F, FT, 1024, params={"res": 1024})):
+    for call in (lambda: SC.semantic_audit(V, VT, F, FT, 1024),
+                 lambda: SC.semantic_audit(V, VT, F, FT, 1024, res=1024),
+                 lambda: SC.semantic_audit(V, VT, F, FT, *kw.values())):
         try:
             call()
-            assert False, "duplicate positional/keyword/params must fail"
+            assert False, "positional config args must fail"
         except TypeError:
             pass
-    try:
-        SC.semantic_audit(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
-        assert False, "too many positional config args must fail"
-    except TypeError:
-        pass
 
 
 def test_normalize_needle_stats_params_and_call_modes_equivalence():
@@ -271,8 +266,7 @@ def test_normalize_needle_stats_params_and_call_modes_equivalence():
     opts = dict(res=512, aspect_levels=(50.0, 2000.0), _arrays=None)
     rk = SC.needle_stats(VT, F, FT, **opts)
     rp = SC.needle_stats(VT, F, FT, params=opts)
-    rl = SC.needle_stats(VT, F, FT, 512, (50.0, 2000.0), None)
-    assert rk == rp == rl
+    assert rk == rp
     def _fails(fn, error):
         try:
             fn()
@@ -282,7 +276,7 @@ def test_normalize_needle_stats_params_and_call_modes_equivalence():
 
     assert _fails(lambda: SC.normalize_needle_stats_params({"not_a_param": 1}), ValueError)
     assert _fails(lambda: SC.normalize_needle_stats_params(not_a_param=1), TypeError)
-    for call in (lambda: SC.needle_stats(VT, F, FT, 512, res=512),
-                 lambda: SC.needle_stats(VT, F, FT, 512, params={"res": 512}),
-                 lambda: SC.needle_stats(VT, F, FT, 512, (10.0,), None, 1)):
+    for call in (lambda: SC.needle_stats(VT, F, FT, 512),
+                 lambda: SC.needle_stats(VT, F, FT, 512, (50.0, 2000.0), None),
+                 lambda: SC.needle_stats(VT, F, FT, *opts.values())):
         assert _fails(call, TypeError)

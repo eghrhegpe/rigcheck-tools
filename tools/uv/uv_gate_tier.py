@@ -351,12 +351,11 @@ _GATE_TIER_DEFAULTS = {
     "res": 2048, "whitelist_reuse": None, "coverage_grid": None,
     "coverage_bounds": False,
 }
-_GATE_TIER_LEGACY_KEYS = ("res", "whitelist_reuse", "coverage_grid", "coverage_bounds")
 normalize_gate_tier_params = _uv_params.make_param_normalizer(
     _GATE_TIER_DEFAULTS, "gate_tier")
 
 
-def gate_tier(V, VT, F, FT, *legacy, **options):
+def gate_tier(V, VT, F, FT, **options):
     """四层闸门主入口。输入 0-based 数组（与 uv_semantic_core.load_obj 同形）。
 
     whitelist_reuse: 可选 set[(face_a, face_b)]，显式登记为复用的面对（证据最强，
@@ -365,10 +364,10 @@ def gate_tier(V, VT, F, FT, *legacy, **options):
     分辨率不足时可能漏掉细岛。不修改阈值、判词或退出状态。
     coverage_bounds: 可单独开启解析区间；同时给出 2 的幂次 grid 时加算可证明的
     全格下界（不把格心占用当下界）。不能证明区间同档则为 UNVERIFIED。
-    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    可选配置通过 params 映射或关键字覆盖传入。
     """
-    cfg = _uv_params.bind_legacy_options(
-        normalize_gate_tier_params, _GATE_TIER_LEGACY_KEYS, legacy, options, "gate_tier")
+    params = options.pop("params", None)
+    cfg = normalize_gate_tier_params(params, **options)
     res = cfg["res"]
     coverage_grid = cfg["coverage_grid"]
     coverage_bounds = cfg["coverage_bounds"]

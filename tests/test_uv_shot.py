@@ -96,22 +96,19 @@ def test_render_checker_param_modes():
         default_seen = list(seen)
         run_case(res=256, view="back", blender="/my/bl", margin=1.5, crop=crop)
         keyword_seen = list(seen)
-        run_case(256, "back", "/my/bl", 1.5, crop)
-        assert seen == keyword_seen
         run_case(params={"res": 256, "view": "back", "blender": "/my/bl",
                          "margin": 1.5, "crop": crop})
         assert seen == keyword_seen
-        run_case(256, "front", params={"blender": "/my/bl"})
-        run_case(256, "front", "/my/bl")
-        assert seen == list(seen)
         run_case(params={"res": 128}, res=256, view="front", blender="/my/bl")
-        run_case(256, "front", "/my/bl")
-        assert seen == list(seen)
+        override_seen = list(seen)
+        run_case(res=256, view="front", blender="/my/bl")
+        assert seen == override_seen
         run_case(params={})
         assert seen == default_seen
         for bad_call, error in (
             (lambda: S.normalize_render_checker_params({"nope": 1}), ValueError),
             (lambda: S.normalize_render_checker_params(nope=1), TypeError),
+            (lambda: run_case(256), TypeError),
             (lambda: run_case(256, res=256), TypeError),
             (lambda: run_case(256, params={"res": 256}), TypeError),
             (lambda: run_case(foo=1), TypeError),
@@ -161,21 +158,18 @@ def test_render_textured_param_modes():
         default_seen = list(seen)
         run_case(res=256, view="back", blender="/my/bl", zoom=1.5)
         keyword_seen = list(seen)
-        run_case(256, "back", "/my/bl", 1.5)
-        assert seen == keyword_seen
         run_case(params={"res": 256, "view": "back", "blender": "/my/bl", "zoom": 1.5})
         assert seen == keyword_seen
-        run_case(256, "front", params={"blender": "/my/bl"})
-        run_case(256, "front", "/my/bl")
-        assert seen == list(seen)
         run_case(params={"res": 256, "view": "back"}, res=128, view="top")
-        run_case(128, "top")
-        assert seen == list(seen)
+        override_seen = list(seen)
+        run_case(res=128, view="top")
+        assert seen == override_seen
         run_case(params={})
         assert seen == default_seen
         for bad_call, error in (
             (lambda: S.normalize_render_textured_params({"nope": 1}), ValueError),
             (lambda: S.normalize_render_textured_params(nope=1), TypeError),
+            (lambda: run_case(256), TypeError),
             (lambda: run_case(256, res=256), TypeError),
             (lambda: run_case(256, params={"res": 256}), TypeError),
             (lambda: run_case(foo=1), TypeError),
@@ -217,12 +211,9 @@ def test_draw_heat_param_modes():
         default_img = render("default")
         crop = ((-2., 4.), (-1., 5.))
         kw_img = render("kw", labels=("A", "B"), view="back", vmax=2.0, dpi=110, crop=crop)
-        np.testing.assert_array_equal(render("pos", ("A", "B"), "back", 2.0, 110, crop), kw_img)
         np.testing.assert_array_equal(render("par", params={
             "labels": ("A", "B"), "view": "back", "vmax": 2.0, "dpi": 110, "crop": crop}), kw_img)
         nocrop_img = render("nocrop", labels=("A", "B"), vmax=2.0, dpi=110)
-        np.testing.assert_array_equal(render("pos_par", ("A", "B"),
-                                             params={"vmax": 2.0, "dpi": 110}), nocrop_img)
         np.testing.assert_array_equal(render("override", params={"labels": ("A", "B"),
                                                                  "vmax": 5.0},
                                              vmax=2.0, dpi=110), nocrop_img)
@@ -230,6 +221,7 @@ def test_draw_heat_param_modes():
         for bad_call, error in (
             (lambda: S.normalize_draw_heat_params({"nope": 1}), ValueError),
             (lambda: S.normalize_draw_heat_params(nope=1), TypeError),
+            (lambda: render("pos", ("A", "B")), TypeError),
             (lambda: render("dup", ("A", "B"), labels=("A", "B")), TypeError),
             (lambda: render("dup2", ("A", "B"), params={"labels": ("A", "B")}), TypeError),
             (lambda: render("unk", foo=1), TypeError),
