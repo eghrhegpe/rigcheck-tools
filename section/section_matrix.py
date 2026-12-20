@@ -21,7 +21,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
-from pose import pose_sweep as ps    # noqa: E402
+from core import pose_sweep as ps    # noqa: E402
 import section_compare as sc  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 

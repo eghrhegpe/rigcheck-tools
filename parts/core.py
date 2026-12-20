@@ -1,21 +1,12 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from .base import Part
+# -*- coding: utf-8 -*-
+"""parts/core.py — 兼容别名：唯一实现在 core/parts/core.py。"""
+import importlib as _rc_importlib
+import os as _rc_os
+import sys as _rc_sys
 
-
-class Skeleton(Part):
-    """躯干链：位置全部由 ref（z_hip / H / z1）推，不写死 0.42/0.52/0.63/0.74。"""
-    name = "core"
-
-    def bones(self, ctx):
-        r = ctx["ref"]
-        hip = r.z_hip
-        f = lambda k: hip + k * r.H
-        return [("DEF-pelvis", (0, 0, hip - 0.06 * r.H), (0, 0, hip + 0.04 * r.H), None),
-                ("DEF-spine", (0, 0, hip + 0.04 * r.H), (0, 0, f(0.16)), "DEF-pelvis"),
-                ("DEF-chest", (0, 0, f(0.16)), (0, 0, f(0.27)), "DEF-spine"),
-                ("DEF-neck", (0, 0, f(0.27)), (0, 0, f(0.32)), "DEF-chest"),
-                ("DEF-head", (0, 0, f(0.32)), (0, 0, r.z1 - 0.05 * r.H), "DEF-neck")]
-
-    def claim(self, ctx, taken):
-        return {}
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
+if _rc_ROOT not in _rc_sys.path:
+    _rc_sys.path.insert(0, _rc_ROOT)
+_target = _rc_importlib.import_module("core.parts.core")
+if __name__ != "__main__":
+    _rc_sys.modules[__name__] = _target

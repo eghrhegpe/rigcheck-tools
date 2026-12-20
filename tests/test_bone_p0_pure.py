@@ -73,7 +73,7 @@ def main():
 
     # 第四轮：骨族骨架选择口径统一（bone_geom.pick_armature），不再各写各的选法
     root = Path(__file__).resolve().parent.parent
-    geom_src = (root / "bone" / "bone_geom.py").read_text(encoding="utf-8")
+    geom_src = (root / "core" / "bone_geom.py").read_text(encoding="utf-8")
     check("bone_geom 暴露 pick_armature", "def pick_armature(default=None)" in geom_src, True)
     check("bone_geom pick_armature 导出", '"pick_armature"' in geom_src, True)
     for nm in ("inside", "cover", "solid", "align_audit", "extent", "geom_audit",

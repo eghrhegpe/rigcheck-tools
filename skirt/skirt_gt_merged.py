@@ -10,7 +10,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy, sys, os, math, re
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from core.reframe import fit
-from parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as hn_mod
+from core.parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as hn_mod
 import skirt_gt
 
 SK = re.compile(r"スカート|裙", re.I)

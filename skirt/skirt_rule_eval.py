@@ -12,8 +12,8 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from core.reframe import fit
-import parts
-from parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as hn_mod, torso as tq_mod
+from core import parts
+from core.parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as hn_mod, torso as tq_mod
 
 _MAIN = __name__ == "__main__"
 a = sys.argv[sys.argv.index("--") + 1:] if _MAIN else []

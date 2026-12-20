@@ -1,40 +1,12 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from .base import Part
+# -*- coding: utf-8 -*-
+"""parts/headneck.py — 兼容别名：唯一实现在 core/parts/headneck.py。"""
+import importlib as _rc_importlib
+import os as _rc_os
+import sys as _rc_sys
 
-
-class HeadNeck(Part):
-    name = "headneck"
-
-    def claim(self, ctx, taken):
-        r = ctx["ref"]
-        zhead = r.z_hip + 0.32 * r.H
-        zneck = r.z_hip + 0.27 * r.H
-        yneck = 1.05 * abs(r.yL)
-        out = {}
-        for i in range(ctx["n"]):
-            if i in taken or i in out:
-                continue
-            if ctx["co"][i].z > zhead:
-                out[i] = "head"
-        for i in range(ctx["n"]):
-            if i in taken or i in out:
-                continue
-            p = ctx["co"][i]
-            if p.z > zneck and abs(p.y) < yneck:
-                out[i] = "neck"
-        return out
-
-    def weight(self, ctx, i, sub, W):
-        r = ctx["ref"]
-        z = ctx["co"][i].z
-        zneck = r.z_hip + 0.27 * r.H
-        if sub == "head":
-            W("DEF-head", i, 1.0)
-        else:
-            k = ctx["ramp"](z, zneck, zneck + 0.03 * r.H)
-            W("DEF-neck", i, k)
-            W("DEF-chest", i, 1 - k)
-
-    def allowed(self, ctx):
-        return {"DEF-head", "DEF-neck", "DEF-chest"}
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
+if _rc_ROOT not in _rc_sys.path:
+    _rc_sys.path.insert(0, _rc_ROOT)
+_target = _rc_importlib.import_module("core.parts.headneck")
+if __name__ != "__main__":
+    _rc_sys.modules[__name__] = _target

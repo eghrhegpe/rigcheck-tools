@@ -1,6 +1,14 @@
-"""部位化绑骨的部位插件集：每个部位一个模块，自带骨声明/认领/权重/允许骨集 + selftest。"""
-from . import core, skirt, hair, arm, leg, headneck, torso
+# -*- coding: utf-8 -*-
+"""parts — 兼容别名包：唯一实现在 core/parts/。"""
+import importlib as _rc_importlib
+import os as _rc_os
+import sys as _rc_sys
 
-# 认领顺序即优先级：先到先得，前者不会被后者抢走
-ORDER = [core.Skeleton, hair.Hair, leg.Leg, skirt.Skirt, arm.Arm, headneck.HeadNeck, torso.Torso]
-PARTS = ORDER
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))
+if _rc_ROOT not in _rc_sys.path:
+    _rc_sys.path.insert(0, _rc_ROOT)
+_target = _rc_importlib.import_module("core.parts")
+for _name in ("base", "contract", "core", "hair", "headneck", "leg", "skirt", "torso", "arm", "reframe"):
+    _rc_sys.modules[__name__ + "." + _name] = _rc_importlib.import_module("core.parts." + _name)
+if __name__ != "__main__":
+    _rc_sys.modules[__name__] = _target

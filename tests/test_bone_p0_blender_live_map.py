@@ -249,7 +249,7 @@ print('ASYM5_DONE')
         self.assertIn("bvh_world(mesh)", par)
         self.assertIn("world_seg(arm, b)", par)
         self.assertNotIn("aw @ b.head_local", par)
-        geom = (BONE / "bone_geom.py").read_text(encoding="utf-8")
+        geom = (BONE.parent / "core" / "bone_geom.py").read_text(encoding="utf-8")
         self.assertIn("aw @ bone.head_local", geom)
 
 

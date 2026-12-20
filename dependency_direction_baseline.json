@@ -4,17 +4,13 @@
  "frozen": {
   "domain": {
    "bind/bind_audit.py": 1,
-   "bind/bind_gate.py": 4,
+   "bind/bind_gate.py": 2,
    "bind/bind_prebind_selftest.py": 1,
    "mesh/mesh_selfint_true_depth.py": 2,
    "pose/pose_deform_ledger.py": 1,
    "pose/pose_foot_roll_probe.py": 1,
-   "pose/pose_sweep.py": 1,
-   "section/section_matrix.py": 1,
    "shot/shot_base.py": 1,
    "shot/shot_hot_sidecar_backfill.py": 1,
-   "skirt/skirt_gt_merged.py": 1,
-   "skirt/skirt_rule_eval.py": 2,
    "tripo/tripo_stageb.py": 1,
    "variant/variant_scan.py": 1,
    "variant/variant_select.py": 1
