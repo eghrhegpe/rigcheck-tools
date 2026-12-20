@@ -26,6 +26,15 @@ const words = {
   privacy:['Drop a GLB, VRM or OBJ into the viewport or open a file. Your model stays in this browser.','拖入 GLB、VRM 或 OBJ，或打开文件。模型只在浏览器本地处理。'],
   demo:['Load demo','载入示例'],open:['Open GLB/VRM/OBJ','打开 GLB/VRM/OBJ'],drop:['Drop one GLB, VRM or OBJ','松开以检查 GLB、VRM 或 OBJ'],
   wire:['Wireframe','线框'],bend:['Illustrative bend','弯曲示意'],report:['Inspection','检查报告'],
+  previewLabel:['Local inspection and trials · not formal acceptance','本地检查与试算 · 不等于正式验收'],
+  undoPreview:['Undo last preview edit','撤销上次试改'],
+  editedReport:['↓ Download edited preview report JSON','↓ 下载试改后的诊断 JSON'],
+  previewObj:['Only this tab changes. Refreshing or opening another file discards preview edits.',
+    '只改当前标签页的预览。刷新或打开其他文件会丢弃试改，源文件不变。'],
+  previewReadOnly:['Read-only preview. Applying UV trials is available for OBJ only.',
+    '当前只读。只有 OBJ 可以把 UV 试算应用到预览。'],
+  previewApplied:['Applied to preview · UV islands ','已应用到预览 · UV 岛 '],
+  previewUndone:['Undid last preview edit · UV islands ','已撤销上次试改 · UV 岛 '],
   preset:['Target','目标'],save:['↓  Export JSON','↓  导出 JSON'],docs:['Full CLI guide ↗','完整 CLI 指南 ↗'],
   limits:['Supported files and limits','支持范围与限制'],
   vertices:['Vertices','顶点'],tri:['Triangles','三角面'],bones:['Joints','骨骼'],parts:['Primitives','图元'],
@@ -336,14 +345,53 @@ function drawJoin(canvas,a,b,edges,fit,obj,risk) {
   }
 }
 
+function selectJoinPreview(mode, paint, check, show) {
+  paint();
+  show(mode === 'rigid' ? null : check());
+}
+
+function loadJoinPreview(session, next, feedback) {
+  session.editFeedback=feedback;
+  session.model=next;
+  session.edgeIndex=session.edgeXYZ=session.freeFace=null;
+  session.activeCharts=[];
+  view.load(next,bent);
+  view.showMarks(true);
+  changeShade();
+  draw();
+}
+
+function undoPreviewJoin(session) {
+  if (!session || !view) return false;
+  const previous=session.undo?.pop();
+  if (!previous) return false;
+  loadJoinPreview(session,previous,'previewUndone');
+  return true;
+}
+
+function renderPreviewState(session) {
+  const edited=!!session.undo?.length;
+  $('previewState').hidden=false;
+  $('undoPreview').hidden=!edited;
+  $('undoPreview').disabled=!edited;
+  const feedback=session.editFeedback;
+  $('previewFeedback').textContent=feedback
+    ? t(feedback)+session.model.uvScales.islandStats.size+[' · source file unchanged',' · 源文件不变'][lang]
+    : t(session.model.uvs===undefined?'previewReadOnly':'previewObj');
+  $('name').textContent=session.name+(edited?[' · edited preview',' · 试改预览'][lang]:'');
+  $('save').textContent=t(edited?'editedReport':'save');
+}
+$('undoPreview').onclick=()=>{
+  if (!undoPreviewJoin(current)) return;
+  if ($('undoPreview').hidden) $('open').focus({preventScroll:true});
+};
+
 function seamTools(session, selectIsland, paint, project) {
   const {model}=session;
   const box=node('div',undefined,'seamTools');
   const toggle=node('button',['UV boundaries','UV 接缝'][lang]);
   const summary=node('p'), reading=node('p'), bar=node('div',undefined,'uvControls');
   const neighbors=node('select'), mate=node('button',['Other side','跳到另一侧'][lang]);
-  const undo=node('button',['Undo applied join','撤销已应用合岛'][lang]);
-  undo.hidden=!(session.undo?.length && view);
   const focus=node('button',['Focus edge','聚焦缝边'][lang]);
   const legend=node('p',['Amber · seam / cyan · open / purple · uncertain. Pick an edge in either view.',
     '橙色接缝 · 青色开放边 · 紫色待确认。点击 UV 或 3D 边线定位。'][lang]);
@@ -352,7 +400,7 @@ function seamTools(session, selectIsland, paint, project) {
   const id=chart=>model.uvScales.islandStats.get(chart).id;
   const uv=(s,k,fn)=>fn(s.face.uv[k*2],s.face.uv[k*2+1]);
   neighbors.setAttribute('aria-label',['Adjacent island','相邻岛'][lang]);
-  bar.append(neighbors,focus,mate,undo);
+  bar.append(neighbors,focus,mate);
   box.append(toggle,summary,bar,reading,legend);
   const candidate=node('div',undefined,'joinPreview');
   const chainSelect=node('select'), stats=node('p'), quality=node('p');
@@ -372,13 +420,12 @@ function seamTools(session, selectIsland, paint, project) {
     canvas.setAttribute('aria-label',captions.firstChild.textContent+' / '+name);
   }
   const trialText=node('p',undefined,'joinRisk');
-  const apply=node('button',['Apply join to model','应用合岛到模型'][lang]);
+  const apply=node('button',['Apply to this preview','应用到本次预览'][lang]);
   apply.hidden=true;
   const editNote=node('p',undefined,'joinRisk');
   editNote.setAttribute('aria-live','polite');
-  editNote.textContent=session.editMessage??'';
-  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Trial also checks post-snap same-bank overlap, every other island, distortion and texture rotation. Showing an accepted trial stays read-only until you apply it to the OBJ model; undo restores the previous model snapshot.',
-    '红色为两岛间交区，按三角面交叠面积累加。试算另查吸附后同岛重叠、其余所有岛冲突、畸变与纹理旋转。试算通过只读展示，点击应用才写回 OBJ 模型；撤销可恢复上一个模型快照。'][lang]);
+  const hint=node('p',['Red shows cross-island overlap summed by triangle pair. Trial also checks post-snap same-bank overlap, every other island, distortion and texture rotation. Applying a trial changes only this preview, not the source OBJ. Undo restores the previous preview.',
+    '红色为两岛间交区，按三角面交叠面积累加。试算另查吸附后同岛重叠、其余所有岛冲突、畸变与纹理旋转。试算通过只读展示，应用只修改当前预览，源 OBJ 不变；撤销可恢复上一版预览。'][lang]);
   candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,trialText,apply,editNote,experiment,comparison,captions,canvas,hint);
   candidate.hidden=true;
   const rank=node('button',['Rank joins','候选排序'][lang]);
@@ -400,24 +447,6 @@ function seamTools(session, selectIsland, paint, project) {
   bar.append(strategy,rank,batch,stop);
   box.append(candidate,results);
   const obj=model.uvs!==undefined;
-  function reloadModel(next,message) {
-    session.editMessage=message;
-    session.model=next;
-    session.edgeIndex=null;
-    session.edgeXYZ=null;
-    session.freeFace=null;
-    session.activeCharts=[];
-    view.load(next,bent);
-    view.showMarks(true);
-    $('name').textContent=session.name+(session.undo?.length?[' · edited',' · 已合岛'][lang]:'');
-    changeShade();
-    draw();
-  }
-  undo.onclick=()=>{
-    const prev=session.undo?.pop();
-    if (!prev || !view) return;
-    reloadModel(prev.model,['Undid last join · islands ','已撤销上次合岛 · 岛数 '][lang]+prev.model.uvScales.islandStats.size);
-  };
   const pct=n=>Number((n*100).toPrecision(3))+'%';
   const issueCount=r=>r.flips+r.collapsed+r.degenerate;
   let run=0;
@@ -543,6 +572,9 @@ function seamTools(session, selectIsland, paint, project) {
   };
   let charts=[], data, active, zoom, groups=[], analysis, displayed, highlighted;
   function analyze(side) {
+    apply.hidden=apply.disabled=true;
+    apply.onclick=null;
+    editNote.textContent='';
     highlighted=null;
     candidate.hidden=true;
     if (!side?.mate || side.chart===side.mate.chart) return;
@@ -602,16 +634,18 @@ function seamTools(session, selectIsland, paint, project) {
         ' · 旋转 '+m.rotationDeg.toFixed(1)+'°'+' · 最差面面积比 '+m.maxFaceRatio.toFixed(2)][lang] : '');
     }
     apply.onclick=()=>{
-      if (!pending || session.model!==model || !view) return;
+      if (!pending || candidate.hidden || !apply.isConnected || session.model!==model || !view) return;
       const updates=pending.updates??[];
       if (!updates.length) {editNote.textContent=['Trial has no UV updates','试算没有可应用的 UV 修改'][lang];return;}
       let next;
       try { next=applyJoinModel(model,updates).model; }
       catch (e) {editNote.textContent=['Apply failed: ','应用失败：'][lang]+e.message;return;}
-      (session.undo??=[]).push({model,name:session.name});
-      reloadModel(next,['Applied join · islands ','已应用合岛 · 岛数 '][lang]+next.uvScales.islandStats.size);
+      (session.undo??=[]).push(model);
+      loadJoinPreview(session,next,'previewApplied');
     };
-    showTrial(fit ? joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent}) : null);
+    const checked=(mode,passes,strength)=>joinTrial(a,b,chain,fit,session.edgeXYZ,
+      {obj,others:trialOthers,adjacent:trialAdjacent,mode,passes,strength});
+    const noJoin=['Rigid preview only · no join','仅刚性预览 · 不合岛'][lang];
     riskText.textContent=risk ? [
       'Potential reduction '+length(chain.length)+' · UV overlap '+risk.area.toPrecision(3)+
         ' ('+pct(risk.ratio)+' of smaller island) · Snap flips '+risk.flips+
@@ -622,7 +656,12 @@ function seamTools(session, selectIsland, paint, project) {
     ][lang] : ['Unchecked · invalid fit or calculation limit','未计算 · 无有效对齐或超出计算上限'][lang];
     if (risk && risk.pairs>risk.polygons.length)
       riskText.textContent+=[' · Partial overlay',' · 仅绘制部分交区'][lang];
-    caption(names[0]);
+    const snapPreview=fit && joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true,2000000,'snap');
+    const trialMode=snapPreview?'snap':'rigid';
+    selectJoinPreview(trialMode,()=>{
+      caption(names[snapPreview?1:0]);
+      if (fit) drawJoin(canvas,a,b,chain.edges,fit,obj,snapPreview||risk);
+    },()=>checked('snap'),result=>showTrial(result));
     comparison.replaceChildren();
     experiment.hidden=!risk;
     experiment.disabled=false;
@@ -636,6 +675,7 @@ function seamTools(session, selectIsland, paint, project) {
         'Four passes with fixed seam. Overlap / flips / new collapses / sum of absolute UV area changes divided by original area.',
         '固定缝边，扩散位移四轮。依次为跨岛重叠面积 / 翻转面 / 新退化面 / 逐面 UV 面积绝对变化之和占原总面积比例。'][lang]));
       const buttons=[],samples=[];
+      let selection=0;
       for (const [i,mode] of ['rigid','snap','relax'].entries()) {
         const r=joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true,2000000,mode);
         samples.push(r);
@@ -645,8 +685,14 @@ function seamTools(session, selectIsland, paint, project) {
         button.disabled=!r;
         button.onclick=()=>{
           for (const item of buttons) item.setAttribute('aria-pressed',String(item===button));
-          caption(names[i]);
-          drawJoin(canvas,a,b,chain.edges,fit,obj,r);
+          selection++;
+          selectJoinPreview(mode,()=>{
+            caption(names[i]);
+            drawJoin(canvas,a,b,chain.edges,fit,obj,r);
+          },()=>checked(mode),(result)=>{
+            showTrial(result);
+            if (mode==='rigid') trialText.textContent=noJoin;
+          });
         };
         buttons.push(button);
         comparison.append(button);
@@ -659,14 +705,23 @@ function seamTools(session, selectIsland, paint, project) {
       buttons.find(b=>!b.disabled)?.click();
       search.onclick=async()=>{
         search.disabled=true;
+        const choice=++selection;
+        showTrial(null);
+        const isSearchCurrent=()=>search.isConnected&&!candidate.hidden&&choice===selection;
         const result=await adaptiveJoin(rigid,snap,async(passes,strength,n)=>{
-          if (!search.isConnected || candidate.hidden) return null;
+          if (!isSearchCurrent()) return null;
           search.textContent=['Searching ','搜索中 '][lang]+(n+1)+'/12';
           await new Promise(resolve=>setTimeout(resolve,0));
-          if (!search.isConnected || candidate.hidden) return null;
+          if (!isSearchCurrent()) return null;
           return joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true,2000000,'relax',passes,strength);
         });
-        if (!search.isConnected || candidate.hidden) return;
+        if (!isSearchCurrent()) {
+          if (search.isConnected) {
+            search.disabled=false;
+            search.textContent=['Adaptive search','自适应搜索'][lang];
+          }
+          return;
+        }
         const {best,passes,strength,total,flips,collapsed,overlap,unchecked}=result;
         search.textContent=['Search complete','搜索完成'][lang];
         const fallback=best===rigid?0:best===snap?1:-1;
@@ -680,26 +735,24 @@ function seamTools(session, selectIsland, paint, project) {
            '。重叠须不超过刚性和吸附两者，优先降低重叠，再比较面积变化。'][lang];
         if (fallback>=0) {
           buttons[fallback].click();
-          if (fallback===0) trialText.textContent=['Trial skipped · no join','试算跳过：不合岛'][lang];
-          else showTrial(joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent,mode:'snap'}),
-            ['Midpoint trial · ','中点吸附试算 · '][lang]);
           return;
         }
         const winner=node('button',action+' · '+[best.area.toPrecision(7),best.flips,best.collapsed,pct(best.distortion)].join(' / ')+
           (best.pairs>best.polygons.length?[' · Partial overlay',' · 交区未画全'][lang]:''));
         winner.onclick=()=>{
           for (const item of buttons) item.setAttribute('aria-pressed',String(item===winner));
-          caption(action);
-          drawJoin(canvas,a,b,chain.edges,fit,obj,best);
+          selection++;
+          selectJoinPreview('relax',()=>{
+            caption(action);
+            drawJoin(canvas,a,b,chain.edges,fit,obj,best);
+          },()=>checked('relax',passes,strength),
+          result=>showTrial(result,action+[' · trial ',' · 试算 '][lang]));
         };
         buttons.push(winner);
         comparison.append(winner);
         winner.click();
-        showTrial(joinTrial(a,b,chain,fit,session.edgeXYZ,{obj,others:trialOthers,adjacent:trialAdjacent,mode:'relax',passes,strength}),
-          action+[' · trial ',' · 试算 '][lang]);
       };
     };
-    if (fit) drawJoin(canvas,a,b,chain.edges,fit,obj,risk);
   }
   chainSelect.onchange=()=>choose(analysis.chains[Number(chainSelect.value)].edges[0]);
   function choose(side) {
@@ -1220,6 +1273,7 @@ function draw() {
   current.activeCharts = [];
   current.probeId = undefined;
   const {model,name} = current;
+  renderPreviewState(current);
   const explore = $('exploreUV');
   explore.hidden = !model.uvScales?.islandStats?.size;
   explore.textContent = current.explore ? ['Return to findings','返回缺陷定位'][lang] :

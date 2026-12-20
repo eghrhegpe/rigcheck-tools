@@ -41,6 +41,8 @@ for finding in report["structure"]["findings"]:
 
 Expected output is `[0, 1, 2, 3, 4, 5, 6, 7]`. For large findings, `where.count` gives the total and the report includes up to 64 example locations. Findings without a reliable location omit `where`.
 
+For the local Playground, run `python playground/preview.py` (requires the Viewer Three.js files). With `fixtures/uv/weld_reference/ref.obj`, open the UV explorer, select island #3 and neighbor #4, and compare midpoint snap with rigid alignment. Rigid alignment is preview only. Apply an accepted snap, leave the UV explorer, then undo from the preview header. Browser trials and diagnosis JSON do not write the source OBJ or grant formal acceptance.
+
 ## Check your own GLB in CI
 
 ```sh

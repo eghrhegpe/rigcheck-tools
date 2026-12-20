@@ -174,3 +174,12 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
 .joinCompare:not(:empty){display:grid;gap:5px;margin:8px 0}
 .joinCompare button{text-align:left;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .joinCompare button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+
+.previewState{
+  display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem 1rem;
+  margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-inline-start:3px solid var(--accent);
+  border-radius:var(--radius);background:var(--panel)
+}
+.previewState strong{color:var(--accent)}
+.previewState p{margin:2px 0 0;color:var(--muted)}
+.previewState button{min-height:44px}
