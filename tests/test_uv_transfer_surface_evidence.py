@@ -113,7 +113,10 @@ class SurfaceTransferEvidence(unittest.TestCase):
         Fl = np.array([[0, 1, 2]], int)
         base = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0)
         self.assertEqual(base["island_precision"], 0.0)
+        self.assertEqual(base["island_action"], "preserve")
         self.assertFalse(base["uncovered"].any())
+        self.assertTrue(base["island_conflict"].any())
+        self.assertFalse(base["island_conflict_qualified"].any())
         self.assertAlmostEqual(float(base["island_support"][0]), 2.0 / 3.0, places=12)
         mid = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.5)
         loose = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.2)
@@ -121,8 +124,20 @@ class SurfaceTransferEvidence(unittest.TestCase):
         self.assertTrue(mid["uncovered"].any())
         self.assertFalse(loose["uncovered"].any())
         self.assertTrue(strict["uncovered"].any())
+        preserved = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0,
+                                        island_precision=1.0, island_action="preserve")
+        self.assertEqual(preserved["island_action"], "preserve")
+        self.assertTrue(preserved["island_conflict_qualified"].any())
+        self.assertFalse(preserved["uncovered"].any())
+        self.assertTrue(np.isfinite(preserved["low_uvc"]).all())
+        explicitly_dropped = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0,
+                                                 island_action="drop")
+        self.assertEqual(explicitly_dropped["island_precision"], 1.0)
+        self.assertTrue(explicitly_dropped["uncovered"].any())
         with self.assertRaises(ValueError):
             ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=1.01)
+        with self.assertRaises(ValueError):
+            ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_action="bogus")
 
     def test_experiment_never_overwrites_output_with_fabricated_uv(self):
         V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])

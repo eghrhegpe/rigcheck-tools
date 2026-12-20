@@ -62,18 +62,32 @@ def t_cross_chart_face_flagged():
     # 低模一个三角跨在两高模三角之间（顶点取两三角邻近位置）
     Vl = np.array([[0.5, 0.2, 0.0], [2.5, 0.2, 0.0], [1.0, 0.8, 0.0]], float)
     Fl = np.array([[0, 1, 2]], int)
-    # 默认档保留 Round3c 验收基线：跨缝/跨岛角点按 seed 三角投影，避免真实服装大面积判未覆盖
+    # 默认档保留 Round3c 验收基线：跨岛冲突只记录（preserve），保留 seed 三角投影不丢角点
     out = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0)
     assert out["cross_chart_faces"].tolist() == [True], "跨两 chart 的面应标记跨缝"
+    assert out["island_action"] == "preserve"
+    assert out["island_conflict"].any(), "默认档应独立记录跨岛冲突"
+    assert not out["island_conflict_qualified"].any(), "precision=0 不应产生可丢弃冲突"
     assert not out["uncovered"].any(), "默认档不应把跨 chart 角点整片丢空"
     assert np.isfinite(out["low_uvc"]).all()
-    # 严格档：不能为别的 chart 上远离种子且无同岛对应的角点编 UV
+    # 严格档：drop 策略把远离种子的异岛角点标 uncovered
     strict = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, strict_island=True)
     assert strict["cross_chart_faces"].tolist() == [True], "跨两 chart 的面应标记跨缝"
+    assert strict["island_action"] == "drop"
     assert strict["uncovered"].any(), "严格档应把远离种子的异岛角点标 uncovered"
     assert np.isnan(strict["low_uvc"][strict["uncovered"]]).all()
     valid = strict["low_uvc"][~strict["uncovered"]]
     assert len(valid) and np.all((valid >= 0) & (valid <= 1))
+    # 检测与处置分离：显式 preserve + precision=1 只标冲突，不丢角点/不写 NaN
+    preserved = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0,
+                                    island_precision=1.0, island_action="preserve")
+    assert preserved["island_action"] == "preserve"
+    assert preserved["island_conflict"].any() and preserved["island_conflict_qualified"].any()
+    assert not preserved["uncovered"].any() and np.isfinite(preserved["low_uvc"]).all()
+    # 显式 drop 且未给 precision 时按严格档 1.0 处理
+    dropped = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_action="drop")
+    assert dropped["island_action"] == "drop" and dropped["island_precision"] == 1.0
+    assert dropped["uncovered"].any()
     # 连续精度：该面 seed 岛支持占比 2/3；0.5 足够触发，0.2 仍放行
     graded = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, island_precision=0.5)
     assert abs(graded["island_precision"] - 0.5) < 1e-12
@@ -83,6 +97,8 @@ def t_cross_chart_face_flagged():
     assert not loose["uncovered"].any(), "precision=0.2 应容忍少数跨岛角点"
     assert _raises_value_error(lambda: ts.transfer_surface(
         V, F, UV, Vl, Fl, max_dist=1.0, island_precision=1.2)), "超出 [0,1] 应抛 ValueError"
+    assert _raises_value_error(lambda: ts.transfer_surface(
+        V, F, UV, Vl, Fl, max_dist=1.0, island_action="bogus")), "非法 island_action 应抛 ValueError"
 
 
 def t_uncovered_flagged_when_off_surface():

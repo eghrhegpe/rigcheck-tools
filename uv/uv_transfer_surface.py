@@ -208,9 +208,33 @@ def _surface_islands(Fw):
     return np.asarray(labels)
 
 
+def resolve_island_policy(strict_island=False, island_precision=None,
+                          island_action="auto"):
+    """解析跨岛策略为 (action, precision)：检测与处置分离。
+
+    action: "preserve" 只记录跨岛冲突，不丢角点；"drop" 把满足精度条件的冲突角点
+    标 uncovered/NaN。"auto" 在 precision>0 或 strict_island 时为 "drop"，否则 preserve。
+    显式 "drop" 且 precision=0 时按严格档 precision=1.0 处理。
+    """
+    precision = 0.0 if island_precision is None else float(island_precision)
+    if not np.isfinite(precision) or precision < 0.0 or precision > 1.0:
+        raise ValueError("island_precision must be within [0, 1], got %r" % (island_precision,))
+    action = "auto" if island_action is None else str(island_action).strip().lower()
+    if action not in ("auto", "preserve", "drop"):
+        raise ValueError("island_action must be auto/preserve/drop, got %r" % (island_action,))
+    if strict_island:
+        action, precision = "drop", 1.0
+    elif action == "auto":
+        action = "drop" if precision > 0.0 else "preserve"
+    elif action == "drop" and precision == 0.0:
+        precision = 1.0
+    return action, precision
+
+
 def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
                      normal_filter=True, candidate_k=None, chart_atol=1e-6,
-                     strict_island=False, island_precision=None):
+                     strict_island=False, island_precision=None,
+                     island_action="auto"):
     """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
 
     参数
@@ -225,34 +249,32 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         无同向候选时退回最近距离。
     candidate_k : 法线不匹配时搜索同向面的质心 KDTree 候选数（缺省 24）。
     chart_atol : 高模 chart 合并的 UV 容差（默认 1e-6）。
-    island_precision : 跨 3D 分离岛的连续精度旋钮 [0, 1]，默认 0.0（保留 Round3c 验收基线行为：
-        同一 3D 连通件/跨缝角点按 seed 三角投影）。取值越高越严格：对每个面计算
+    island_precision : 跨 3D 分离岛的连续精度旋钮 [0, 1]。对每个面计算
         「角点最近表面位于 seed 3D 岛的占比」support；当 support >= 1 - precision 时，
-        跨另一 3D 岛且到 seed 三角距离 > max_dist 的角点标 uncovered 不编 UV。
-        0 等价关闭（不丢角点），1 等价旧 strict_island=True（任意跨岛冲突都标未覆盖），中间值按面支持度分级。
-    strict_island : 兼容旧调用；True 等价 island_precision=1.0（显式 island_precision 时以严格者为准）。
+        跨另一 3D 岛且到 seed 三角距离 > max_dist 的角点进入 island_conflict_qualified。
+    island_action : 跨岛检测的处置策略："auto"（默认：precision>0 或 strict 时 drop，
+        否则 preserve）/ "preserve"（只记录 island_conflict，保留投影不丢角点）/
+        "drop"（把 qualified 冲突角点标 uncovered 并写 NaN）。
+    strict_island : 兼容旧调用；True 等价 island_action="drop" + island_precision=1.0。
 
     返回
     ----
     dict(low_uvc (nf,3,2) 低模角点 UV, high_uvc (nf,3,2) 种子 chart 插值 UV,
          uncovered (nf,3) bool, face_chart (nf,) 种子 chart,
          cross_chart_faces (nf,) 无约束最近 chart 与种子不一致的跨缝面,
-         island_precision float 实际使用的精度, island_support (nf,) 每面 seed 3D 岛支持占比,
-         dist (nl,), tri_id (nl,))
+         island_conflict (nf,3) bool 原始跨岛冲突,
+         island_conflict_qualified (nf,3) bool 按 precision/support 命中过滤条件的冲突,
+         island_action str 实际处置, island_precision float 实际精度,
+         island_support (nf,) 每面 seed 3D 岛支持占比, dist (nl,), tri_id (nl,))
     """
     import trimesh
     from scipy.spatial import cKDTree
 
     n_l = len(Vl)
     n_f = len(Fl)
-    if island_precision is None:
-        precision = 1.0 if strict_island else 0.0
-    else:
-        precision = float(island_precision)
-        if not np.isfinite(precision) or precision < 0.0 or precision > 1.0:
-            raise ValueError("island_precision must be within [0, 1], got %r" % (island_precision,))
-        if strict_island:
-            precision = 1.0
+    action, precision = resolve_island_policy(
+        strict_island=strict_island, island_precision=island_precision,
+        island_action=island_action)
     if bbox_diag is None:
         bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
     if max_dist is None:
@@ -285,6 +307,8 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
     uncovered = np.zeros((n_f, 3), bool)
     face_chart = np.full(n_f, -1, int)
     cross = np.zeros(n_f, bool)
+    island_conflict = np.zeros((n_f, 3), bool)
+    island_conflict_qualified = np.zeros((n_f, 3), bool)
     island_support = np.zeros(n_f, float)
 
     if n_f:
@@ -332,13 +356,14 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
                     and d_surf <= max_dist and _coplanar_faces(Vh, Fh, best_t, nearest, bbox_diag)):
                 t = nearest
                 bary = _barycentric(closest0[v], *Vh[Fh[t]])
-            if bary is None or not np.isfinite(d_surf) or d_surf > max_dist:
-                uncovered[fi, ki] = True
-                continue
-            if (precision > 0.0 and nearest != best_t and chart_root[nearest] != seed
-                    and surf_island[nearest] != surf_island[best_t]
-                    and (not np.isfinite(d_seed) or d_seed > max_dist)
+            conflict = bool(nearest != best_t and chart_root[nearest] != seed
+                            and surf_island[nearest] != surf_island[best_t]
+                            and (not np.isfinite(d_seed) or d_seed > max_dist))
+            island_conflict[fi, ki] = conflict
+            if (conflict and precision > 0.0
                     and island_support[fi] >= (1.0 - precision)):
+                island_conflict_qualified[fi, ki] = True
+            if bary is None or not np.isfinite(d_surf) or d_surf > max_dist:
                 uncovered[fi, ki] = True
                 continue
             mapped = bary @ UVh[t]
@@ -347,9 +372,20 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
                 continue
             high_uvc[fi, ki] = low_uvc[fi, ki] = mapped
 
+    # 跨岛检测与处置分离：drop 策略才把 qualified 冲突角点退出投影与 weld。
+    if action == "drop":
+        drop = island_conflict_qualified & ~uncovered
+        if drop.any():
+            uncovered |= drop
+            low_uvc[drop] = np.nan
+            high_uvc[drop] = np.nan
+
     return dict(low_uvc=low_uvc, high_uvc=high_uvc, uncovered=uncovered,
                 face_chart=face_chart, cross_chart_faces=cross,
-                island_precision=float(precision), island_support=island_support,
+                island_conflict=island_conflict,
+                island_conflict_qualified=island_conflict_qualified,
+                island_action=action, island_precision=float(precision),
+                island_support=island_support,
                 chart_root=chart_root, dist=dist0, tri_id=tri0)
 
 def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,

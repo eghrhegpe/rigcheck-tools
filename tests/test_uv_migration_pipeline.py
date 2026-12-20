@@ -90,6 +90,8 @@ def t_obj_io_and_cli():
         assert rc == 0, (rc, buf.getvalue())
         assert "UVMIGRATE" in buf.getvalue() and "DIRECT" in buf.getvalue()
         assert os.path.isfile(op) and os.path.isfile(rp)
+        rep = json.load(open(rp, encoding="utf-8"))
+        assert rep["island_action"] == "preserve" and rep["island_precision"] == 0.0, rep
         V2, F2, UV2 = TS.read_obj_uv(op)
         assert len(F2) == len(F) and np.isfinite(UV2).all()
         # BLOCK 时 CLI 必须返回非零且不写输出 OBJ
@@ -122,7 +124,7 @@ def t_malformed_source_reports_block_even_with_override():
         assert evidence["source_gate"]["input_defects"], evidence
 
 
-def t_strict_island_opt_in():
+def t_island_policy_controls():
     V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],
                   [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
     F = np.array([[0, 1, 2], [3, 4, 5]], int)
@@ -137,22 +139,41 @@ def t_strict_island_opt_in():
          "weld_orientation_fallback": 1}
     base = MP.migrate_surface(V, F, UV, Vl, Fl, params=p)
     assert base["strict_island"] is False and base["island_precision"] == 0.0
+    assert base["island_action"] == "preserve"
     assert not base["transfer"]["uncovered"].any()
     summary = MP.migration_summary(base)
+    assert summary["island_action"] == "preserve"
     assert summary["island_precision"] == 0.0
+    assert summary["transfer"]["island_conflict_corners"] == 1
+    assert summary["transfer"]["island_conflict_qualified_corners"] == 0
     assert "islands_fully_supported" in summary["transfer"]
     graded = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, island_precision=0.5)
-    assert graded["island_precision"] == 0.5
+    assert graded["island_action"] == "drop" and graded["island_precision"] == 0.5
     assert graded["transfer"]["uncovered"].any()
+    assert MP.migration_summary(graded)["transfer"]["island_conflict_qualified_corners"] == 1
     loose = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, island_precision=0.2)
     assert not loose["transfer"]["uncovered"].any()
+    preserved = MP.migrate_surface(V, F, UV, Vl, Fl, params=p,
+                                   island_precision=1.0, island_action="preserve")
+    assert preserved["island_action"] == "preserve"
+    assert not preserved["transfer"]["uncovered"].any()
+    assert np.isfinite(preserved["uv"]).all()
+    assert MP.migration_summary(preserved)["transfer"]["island_conflict_corners"] == 1
+    assert MP.migration_summary(preserved)["transfer"]["island_conflict_qualified_corners"] == 1
     strict = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, strict_island=True)
     assert strict["strict_island"] is True and strict["island_precision"] == 1.0
+    assert strict["island_action"] == "drop"
     assert strict["transfer"]["uncovered"].any()
-    assert MP.load_migration_params()["transfer_island_precision"] == 0.0
+    explicitly_dropped = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, island_action="drop")
+    assert explicitly_dropped["island_precision"] == 1.0
+    assert explicitly_dropped["transfer"]["uncovered"].any()
+    lp = MP.load_migration_params()
+    assert lp["transfer_island_precision"] == 0.0 and lp["transfer_island_action"] == "auto"
     assert _raises_value_error(lambda: MP.migrate_surface(
         V, F, UV, Vl, Fl, params=p, island_precision=-0.1)), "非法 island_precision 应抛 ValueError"
-    print("OK island_precision_controls")
+    assert _raises_value_error(lambda: MP.migrate_surface(
+        V, F, UV, Vl, Fl, params=p, island_action="bogus")), "非法 island_action 应抛 ValueError"
+    print("OK island_policy_controls")
 
 
 def t_migration_reports_source_mapping_without_changing_route():
@@ -186,7 +207,7 @@ def main():
     t_export_uncovered_policy()
     t_obj_io_and_cli()
     t_malformed_source_reports_block_even_with_override()
-    t_strict_island_opt_in()
+    t_island_policy_controls()
     t_migration_reports_source_mapping_without_changing_route()
     print("7/7 PASS")
 
