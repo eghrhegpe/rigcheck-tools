@@ -759,6 +759,58 @@ def _faces_for_vts(F, FT, vts):
     return [fi for fi, ft in enumerate(FT) if any(int(t) in vts for t in ft)]
 
 
+def _distortion_within_limit(dist, ref_dist, distortion_tol):
+    """精确闭合候选的畸变预算：相对上一合法状态允许微小退化，但保留绝对上限。"""
+    return bool(
+        dist["p99"] <= max(ref_dist["p99"] * (1.0 + distortion_tol), 1.15)
+        and dist["max"] <= max(ref_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+        and dist["area_p99"] <= max(ref_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+    )
+
+
+def _try_repair_exact_merge(V, base_uv, rest_uv, orig, F, FT, pairs, tris,
+                            all_faces, ref_dist, distortion_tol):
+    """对已通过合法性审计的 base_uv 尝试逐接缝组目标修复并精确合并。
+
+    与主流程解耦：只要存在合法的 base_uv（刚体预对齐结果或局部 ARAP 的当前最好解），
+    就可以独立尝试精确闭合；成功与否只由完整合法性、重叠和畸变预算决定。
+    返回 (result_or_None, options)。result 含 mode/uv/ft/info/dist。
+    """
+    _, repaired_FT = _snap_merge_seam_mode(base_uv, FT, pairs, "mean")
+    seam_vts = sorted({int(t) for pr in pairs for t in pr})
+    near_vts = set(seam_vts)
+    for fi in _faces_for_vts(F, FT, seam_vts):
+        near_vts.update(int(t) for t in FT[fi])
+    local_faces = _faces_for_vts(F, FT, near_vts)
+
+    def _overlap_count(uv_try):
+        audit = _inj.audit_faces(
+            V, uv_try, F, repaired_FT, faces=local_faces,
+            include_pairs=False, compute_overlaps=True)
+        return int(audit.get("overlap_pairs", 0))
+
+    options = []
+    trials = [("per_group_repair", None),
+              ("per_group_repair_overlap", _overlap_count)]
+    for repair_mode, overlap_cb in trials:
+        cand_uv, repair_info = _repair_merged_seam_targets(
+            base_uv, rest_uv, pairs, tris, overlap_fn=overlap_cb)
+        ok_cand, info_cand = _legal_on_faces(
+            V, cand_uv, F, repaired_FT, all_faces)
+        dist_cand = _distortion(cand_uv, orig, tris)
+        dist_ok_cand = _distortion_within_limit(dist_cand, ref_dist, distortion_tol)
+        options.append({"mode": repair_mode, "legal": bool(ok_cand),
+                        "distortion_ok": bool(dist_ok_cand),
+                        "bad_triangles": repair_info.get("bad_triangles"),
+                        "overlap_pairs": repair_info.get("overlap_pairs")})
+        if ok_cand and dist_ok_cand:
+            return {
+                "mode": repair_mode, "uv": cand_uv, "ft": repaired_FT,
+                "info": info_cand, "dist": dist_cand,
+            }, options
+    return None, options
+
+
 # ---------------------------------------------------------------------------
 # 局部 ARAP / preserve / seam 求解
 # ---------------------------------------------------------------------------
@@ -1127,6 +1179,34 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                     report["expand_reason"] = last_code
                     report["rejected"] = rejected
                     continue
+            # 解耦：局部 ARAP 没有任何可接受步，不代表精确闭合不可行。work_uv 仍是
+            # 通过合法性审计的刚体预对齐基态；直接对基态尝试逐接缝组精确闭合，
+            # 避免“ARAP 不接受步”把后续本可合法的拓扑合并一并否决。
+            repair_res, repair_options = _try_repair_exact_merge(
+                V, cur_best, work_uv, orig, F, FT, pairs, tris,
+                all_faces, cur_dist, distortion_tol)
+            if repair_res is not None:
+                report["status"] = "WELDED"
+                report["reason"] = "seam_closed_and_legal"
+                report["rings_used"] = cur_rings
+                report["accepted_steps"] = 0
+                report["accepted_increments"] = []
+                report["rejected"] = rejected
+                report["seam_uv_gap_initial"] = round(pre_gap0_max, 8)
+                report["seam_uv_gap_before_merge"] = round(pre_gap_max, 8)
+                report["distortion_before"] = {k: round(v, 8) if isinstance(v, float) else v
+                                               for k, v in rest_dist.items()}
+                report["distortion_after"] = {k: round(v, 8) if isinstance(v, float) else v
+                                              for k, v in repair_res["dist"].items()}
+                report["final_closure_mode"] = repair_res["mode"]
+                report["final_closure_options"] = repair_options
+                report["final_audit"] = repair_res["info"]
+                report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v
+                                              for k, v in repair_res["dist"].items()}
+                report["final_legal"] = True
+                return {"status": "WELDED", "VT": repair_res["uv"],
+                        "FT": repair_res["ft"], "report": report}
+            report["final_closure_options"] = repair_options
             report["status"] = last_code or "REJECT_DISTORTION"
             report["reason"] = "all_increments_rejected"
             report["rejected"] = rejected
@@ -1160,9 +1240,7 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
             u_mode, ft_mode = _snap_merge_seam_mode(cur_best, FT, pairs, mode)
             ok_mode, info_mode = _legal_on_faces(V, u_mode, F, ft_mode, all_faces)
             dist_mode = _distortion(u_mode, orig, tris)
-            dist_ok_mode = (dist_mode["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
-                            and dist_mode["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
-                            and dist_mode["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0))
+            dist_ok_mode = _distortion_within_limit(dist_mode, cur_dist, distortion_tol)
             final_options.append({"mode": mode, "legal": bool(ok_mode),
                                   "distortion_ok": bool(dist_ok_mode)})
             if merged_uv is None:
@@ -1176,45 +1254,29 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
         if not (final_ok and final_dist_ok):
             # 逐接缝组独立选目标坐标：全局 first/last/mean 仍失败时，不同接缝组可能需要
             # 不同侧的代表点；修复后仍走同一完整合法性 + 畸变上限检查。
-            _, repaired_FT = _snap_merge_seam_mode(cur_best, FT, pairs, "mean")
-            seam_vts = sorted(set(seeds))
-            near_vts = set(seam_vts)
-            for fi in _faces_for_vts(F, FT, seam_vts):
-                near_vts.update(int(t) for t in FT[fi])
-            local_faces = _faces_for_vts(F, FT, near_vts)
-
-            def _overlap_count(uv_try):
-                audit = _inj.audit_faces(
-                    V, uv_try, F, repaired_FT, faces=local_faces,
-                    include_pairs=False, compute_overlaps=True)
-                return int(audit.get("overlap_pairs", 0))
-
-            repaired_uv, ok_repair, info_repair, dist_repair, dist_ok_repair = (
-                None, False, None, None, False)
-            repair_trials = [("per_group_repair", None), ("per_group_repair_overlap", _overlap_count)]
-            for repair_mode, overlap_cb in repair_trials:
-                cand_uv, repair_info = _repair_merged_seam_targets(
-                    cur_best, work_uv, pairs, tris, overlap_fn=overlap_cb)
-                ok_cand, info_cand = _legal_on_faces(
-                    V, cand_uv, F, repaired_FT, all_faces)
-                dist_cand = _distortion(cand_uv, orig, tris)
-                dist_ok_cand = (
-                    dist_cand["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
-                    and dist_cand["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
-                    and dist_cand["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
-                )
-                final_options.append({"mode": repair_mode, "legal": bool(ok_cand),
-                                      "distortion_ok": bool(dist_ok_cand),
-                                      "bad_triangles": repair_info.get("bad_triangles"),
-                                      "overlap_pairs": repair_info.get("overlap_pairs")})
-                if ok_cand and dist_ok_cand:
-                    repaired_uv, ok_repair = cand_uv, ok_cand
-                    info_repair, dist_repair, dist_ok_repair = info_cand, dist_cand, dist_ok_cand
-                    merged_uv, new_FT = cand_uv, repaired_FT
-                    final_ok, final_info, final_dist, final_dist_ok = (
-                        ok_cand, info_cand, dist_cand, dist_ok_cand)
-                    report["final_closure_mode"] = repair_mode
-                    break
+            repair_res, repair_options = _try_repair_exact_merge(
+                V, cur_best, work_uv, orig, F, FT, pairs, tris,
+                all_faces, cur_dist, distortion_tol)
+            final_options.extend(repair_options)
+            if repair_res is not None:
+                merged_uv, new_FT = repair_res["uv"], repair_res["ft"]
+                final_ok, final_info = True, repair_res["info"]
+                final_dist, final_dist_ok = repair_res["dist"], True
+                report["final_closure_mode"] = repair_res["mode"]
+            elif accepted:
+                # 再解耦一层：局部 ARAP 可能把形状带到一个“当前最好解无法精确闭合”
+                # 的状态，而刚体预对齐基态 work_uv 本身合法且可能直接精确闭合；
+                # 两个基态独立评估，畸变预算分别以各自合法基态参考。
+                alt_res, alt_options = _try_repair_exact_merge(
+                    V, work_uv, work_uv, orig, F, FT, pairs, tris,
+                    all_faces, rest_dist, distortion_tol)
+                final_options.extend(alt_options)
+                if alt_res is not None:
+                    merged_uv, new_FT = alt_res["uv"], alt_res["ft"]
+                    final_ok, final_info = True, alt_res["info"]
+                    final_dist, final_dist_ok = alt_res["dist"], True
+                    report["final_closure_mode"] = alt_res["mode"]
+                    report["final_closure_base"] = "prealign_work_uv"
         report["final_closure_options"] = final_options
         report["final_audit"] = final_info
         report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v

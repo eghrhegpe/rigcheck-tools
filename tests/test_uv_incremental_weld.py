@@ -291,3 +291,29 @@ class TestPerGroupRepair(unittest.TestCase):
         self.assertAlmostEqual(float(uv[1, 1]), 0.0)
         self.assertAlmostEqual(float(uv[4, 1]), 1.0)
         self.assertAlmostEqual(float(uv[5, 1]), 1.0)
+
+
+class TestDecoupledExactClosure(unittest.TestCase):
+    def test_try_repair_exact_merge_when_all_global_modes_fail(self):
+        """全局 mean/first/last 都非法时，逐组精确闭合仍应找到合法目标。"""
+        cur = np.array([
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+            [0.0, 0.0], [0.0, 1.0], [0.5, 0.5], [2.0, 0.5],
+        ], float)
+        pairs = [(0, 1), (4, 5)]
+        tris = [(0, 2, 3), (5, 6, 7)]
+        F = [[0, 2, 3], [5, 6, 7]]
+        FT = [[0, 2, 3], [5, 6, 7]]
+        V = np.zeros((8, 3))
+        V[:, :2] = cur
+        self.assertTrue(W._legal_on_faces(V, cur, F, FT, [0, 1])[0])
+        for mode in ("mean", "median", "first", "last"):
+            uv, ft = W._snap_merge_seam_mode(cur, FT, pairs, mode)
+            self.assertFalse(W._legal_on_faces(V, uv, F, ft, [0, 1])[0])
+        rest = W._distortion(cur, cur, tris)
+        res, opts = W._try_repair_exact_merge(
+            V, cur, cur, cur, F, FT, pairs, tris, [0, 1], rest, 0.02)
+        self.assertIsNotNone(res, opts)
+        self.assertTrue(res["mode"].startswith("per_group_repair"))
+        self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
+        self.assertTrue(W._distortion_within_limit(res["dist"], rest, 0.02))
