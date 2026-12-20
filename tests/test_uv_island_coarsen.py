@@ -10,6 +10,43 @@ from uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):
+    def test_forward_cluster_separates_opposite_samples(self):
+        cut = tool.plan.cut
+        p = np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[1.,1.,0.]])
+        q = np.array([[0,1,2],[1,3,2]])
+        tri = p[q,:2]
+        with patch.object(cut.hair, 'angles', return_value=(np.arange(2), np.array([0.,np.pi]), np.ones(2))):
+            for guard, count in ((None,1), (np.array([True,False]),1), (np.ones(2,bool),2)):
+                labels, _ = cut.cluster(p,q,tri,{},.1,forward=guard)
+                self.assertEqual(len(set(labels)),count)
+            with self.assertRaisesRegex(ValueError,'common forward'):
+                cut.align(p,q,tri,np.zeros(2,int),{},forward=np.ones(2,bool))
+
+    def test_forward_rotation_wrap_and_weight_imbalance(self):
+        cut = tool.plan.cut
+        for degrees in ([179,-179], [0,170]):
+            samples = np.arange(2), np.deg2rad(degrees), np.array([100.,1.])
+            with patch.object(cut.hair,'angles',return_value=samples):
+                _, stats = cut.align(None,[0,1],np.zeros((2,3,2)),np.zeros(2,int),{},forward=np.ones(2,bool))
+                self.assertEqual(stats['rev90'],0.)
+
+    def test_face_frame_upright(self):
+        points = np.array([[[0., 0., 0.], [0., 0., -1.], [0., 1., 0.]]])
+        tri = np.array([[[0., 0.], [0., 1.], [-1., 0.]]])
+        aligned, before, after = tool.face_frame(points, tri, np.array([True]))
+        self.assertAlmostEqual(before, 90.)
+        self.assertAlmostEqual(after, 0.)
+        np.testing.assert_allclose(aligned, points[:, :, [2, 1]]*[-1., 1.], atol=1e-12)
+        with self.assertRaises(ValueError):
+            tool.face_frame(points, tri, np.array([False]))
+
+    def test_relax_extreme_compression(self):
+        tex = np.array([[0., 0.], [1., 0.], [0., 1.], [0., -.05], [1., 1.]])
+        corners = np.array([[0,1,2], [1,0,3], [1,4,2]])
+        result = tool.relax_extremes(tex, corners, np.ones(3))
+        self.assertGreater(np.linalg.det(result[:, 1:]-result[:, :1]).min(), 1/6)
+        np.testing.assert_array_equal(result[0, 0], result[1, 1])
+
     def test_root_turn_checks_each_sample_and_wraps(self):
         def check(a, b):
             return tool.root_turn_ok(np.deg2rad(a), np.deg2rad(b))
@@ -364,6 +401,29 @@ class CoarsenTests(unittest.TestCase):
         self.assertTrue(tool.winding_ok(v, self.f[:2], self.t[:2]))
         reversed_face = np.array([[0, 1, 2], [1, 2, 3]])
         self.assertFalse(tool.winding_ok(v, reversed_face, self.t[:2]))
+
+    def test_cap_scope_regions_accepts_standalone_patch(self):
+        ids = np.array([1, 2, 3])
+        self.assertEqual(list(tool.cap_scope_regions({'cap': ids}, 9)['cap']), [1, 2, 3])
+        np.testing.assert_array_equal(tool.cap_scope_regions({}, 4)['cap'], np.arange(4))
+        with self.assertRaisesRegex(ValueError, 'strand-seed'):
+            tool.cap_scope_regions({'tail': ids}, 9)
+
+    def test_area_check_ignores_zero_area_faces(self):
+        tri = np.array([[[0., 0.], [1., 0.], [0., 1.]],
+                        [[3., 0.], [4., 0.], [3., 1.]],
+                        [[6., 0.], [7., 0.], [6., 1.]]])          # each UV det = 1
+        self.assertFalse(tool.panels.acceptable(np.array([0., 1., 1.]), tri, 2.))   # the bug
+        self.assertTrue(tool.area_check(np.array([0., 1., 1.]), tri, 2.))
+        self.assertFalse(tool.area_check(np.array([0., 1., 16.]), tri, 2.))  # negative control: real stretch
+        self.assertFalse(tool.area_check(np.zeros(3), tri, 2.))              # nothing measurable
+
+    def test_no_candidate_keeps_ledger(self):
+        rows = [dict(fraction=0.08, reject='direction')]
+        error = tool.NoCandidate('crown', rows)
+        self.assertIsInstance(error, ValueError)      # old catch sites still match
+        self.assertTrue(str(error).startswith('no valid crown candidate: '))
+        self.assertIs(error.rows, rows)
 
 
 if __name__ == '__main__':

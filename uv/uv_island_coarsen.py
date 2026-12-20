@@ -335,7 +335,158 @@ def cone_penalty(jac, cones):
     return float(np.sum(residual**2)), (cones.transpose(0,2,1) @ residual).reshape(jac.shape)
 
 
-def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None):
+def path_initial(v, faces, mesh, old, mode):
+    """Seed the new topology only. ARAP still measures against the original UV."""
+    count = np.bincount(mesh.ravel())
+    def average(tri):
+        result = np.zeros((len(count), 2))
+        np.add.at(result, mesh, tri)
+        return result / count[:, None]
+    if mode == 'rigid':
+        # Alternate per-face proper rigid fits and shared-corner consensus.
+        pos = average(old)
+        centered = old - old.mean(1, keepdims=True)
+        for _ in range(6):
+            target = pos[mesh]
+            rot = nearest_rotation(centered.transpose(0, 2, 1) @ target)
+            pos = average(centered @ rot + target.mean(1, keepdims=True))
+        return pos
+    from uv import uv_disk_param as disk
+    vertices = np.empty(len(count), int)
+    vertices[mesh] = faces
+    result = disk.slim_optimize(v[vertices], mesh.tolist(), range(len(mesh)),
+                                maxiter=80 if mode == 'slim' else 0)
+    ids = np.asarray(result['mesh']['face_cvs'])
+    if len(np.unique(ids)) != len(count):
+        raise ValueError('changed fan topology')
+    remap = np.empty(len(count), int)
+    remap[mesh] = ids
+    if not np.array_equal(remap[mesh], ids):
+        raise ValueError('split fan')
+    pos = result['pos'][remap]
+    pos -= pos.mean(0)
+    if np.linalg.det(pos[mesh[:, 1:]]-pos[mesh[:, :1]]).sum() < 0:
+        pos[:, 1] *= -1
+    if not np.isfinite(pos).all() or np.any(np.linalg.det(pos[mesh[:, 1:]]-pos[mesh[:, :1]]) <= 0):
+        raise ValueError('invalid seed orientation')
+    rot = nearest_rotation((pos[mesh].reshape(-1, 2).T @ (old-old.mean((0, 1))).reshape(-1, 2))[None])[0]
+    return (pos @ rot)*np.sqrt(area(old)/area(pos[mesh])) + old.mean((0, 1))
+
+
+def untangle_seed(mesh, old, trial):
+    """Seek a nearby positive seed. Only safe_relax must stay positive along its path."""
+    start = np.zeros((mesh.max()+1, 2))
+    start[mesh] = trial
+    from scipy.optimize import minimize
+    base = np.linalg.det(old[:, 1:]-old[:, :1])
+    scale = np.sqrt(np.median(base))
+    def untangle(x):
+        a, b, c = (start[mesh]/scale+x.reshape(-1, 2)[mesh]).transpose(1, 0, 2)
+        u, w = b-a, c-a
+        gap = np.minimum(u[:,0]*w[:,1]-u[:,1]*w[:,0]-.25*base/scale**2, 0)
+        du = gap[:,None]*w[:,::-1]*[1.,-1.]
+        dw = gap[:,None]*u[:,::-1]*[-1.,1.]
+        g = np.zeros_like(start)
+        np.add.at(g, mesh, np.stack((-du-dw, du, dw), axis=1))
+        return .5*(gap @ gap + .001*(x @ x)), g.ravel()+.001*x
+    shift = minimize(untangle, np.zeros(start.size), jac=True, method='L-BFGS-B').x
+    start += scale*shift.reshape(-1, 2)
+    return start
+
+
+def positive_step(edges, delta):
+    """Limit motion before the first zero of any triangle, including double roots."""
+    def cross(u, v):
+        return u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]
+    a, b = edges[:, 0], edges[:, 1]
+    u, w = delta[:, 0], delta[:, 1]
+    c = cross(a, b)
+    if not np.all(c > 0):
+        raise ValueError('invalid start orientation')
+    # Reciprocal roots of c + linear*t + quadratic*t**2.
+    linear = cross(a, w)+cross(u, b)
+    disc = linear**2-4*c*cross(u, w)
+    inv = np.where(disc >= 0, (np.sqrt(np.maximum(disc, 0))-linear)/(2*c), 0.)
+    return .9/max(.9, float(inv.max()))
+
+
+def cone_step(slack, change):
+    """Interior fraction before the first linear tangent constraint becomes tight."""
+    if not np.all(slack > 0):
+        raise ValueError('outside direction cone')
+    shrinking = change < 0
+    return min(1., .95*np.min(slack[shrinking]/-change[shrinking], initial=np.inf))
+
+
+def safe_relax(energy, edges_at, x, margin=None):
+    """Preconditioned L-BFGS with orientation-limited Armijo search."""
+    history = []
+    cost, g = energy(x)
+    if not np.isfinite(cost):
+        raise ValueError('invalid start orientation or energy')
+    for _ in range(400):
+        q = g.copy()
+        alpha = []
+        for s, y, rho in reversed(history):
+            alpha.append(rho*(s @ q))
+            q -= alpha[-1]*y
+        if history:
+            s, y, rho = history[-1]
+            q *= (s @ y)/(y @ y)
+        for s, y, rho in history:
+            q += (alpha.pop()-rho*(y @ q))*s
+        slope = g @ q
+        if slope < 1e-16:
+            break
+        edges = edges_at(x)
+        delta = edges_at(x-q)-edges
+        step = positive_step(edges, delta)
+        if margin is not None:
+            step = min(step, cone_step(margin(edges), margin(delta)))
+        for _ in range(30):
+            z = x-step*q
+            value, grad = energy(z)
+            if value <= cost-1e-4*step*slope:
+                break
+            step *= .5
+        else:
+            break
+        s, y = z-x, grad-g
+        if s @ y > 1e-15:
+            history = history[-5:]+[(s, y, 1./(s @ y))]
+        x, g = z, grad
+        if cost-value <= 1e-10*max(1., cost):
+            break
+        cost = value
+    return x
+
+
+def tail_penalty(log_ratio, limits):
+    """Squared log-area hinges, exempting outliers above each percentile's upper rank.
+
+    Ratios use the fixed rest median during descent. The final gate recomputes
+    the actual median and linearly interpolated percentiles.
+    """
+    order = np.argsort(np.abs(log_ratio))
+    half_grad = np.zeros_like(log_ratio)
+    cost = 0.
+    for q, bound in zip((.95, .99), limits):
+        ids = order[:int(np.ceil((len(order)-1)*q))+1]
+        z = log_ratio[ids]
+        radius = max(0., np.log(bound)-.065)
+        excess = z-np.clip(z, -radius, radius)
+        cost += excess @ excess
+        half_grad[ids] += excess
+    return cost, half_grad
+
+
+def chart_percentiles(weights, uv):
+    r = weights/np.abs(np.linalg.det(uv[:,1:]-uv[:,:1]))
+    r /= np.median(r)
+    return np.percentile(np.maximum(r, 1/r), [95, 99])
+
+
+def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False):
     """Relax only a UV neighbourhood of welded corners using the input as rest shape."""
     from scipy.optimize import minimize
     mesh = np.asarray(mesh)
@@ -346,7 +497,11 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
     active = np.zeros(len(points), bool)
     active[mesh[np.linalg.norm(points[mesh]-rest, axis=2) > 1e-12]] = True
     if growth_uv is not None:
+        if straighten:
+            active[mesh[np.linalg.norm(growth_uv, axis=1) > 0]] = True
         active[mesh[growth_uv[:,1] > 0]] = True
+    if safe:
+        active[:] = True
     if not active.any():
         return rest.copy()
     for _ in range(rings):
@@ -360,6 +515,8 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
     scale = np.sqrt(np.median(areas))
     inv = np.linalg.inv(base / scale)
     weights = np.clip(areas / scale**2, .2, 5.)
+    if seed is not None:
+        points[active] = seed[active]
     origin = points.copy()
     factor = None
     if arap and active.sum() <= 3072:
@@ -375,16 +532,30 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
     if growth_uv is not None:
         down = np.zeros((len(tri),2,2))
         down[:,:,1] = growth_uv[mask]
+    turn_planes = []
+    if turn_flow is not None:
+        # Half planes bounding the transported tangent around its original direction.
+        axis = turn_flow[mask]
+        normal = axis[:, ::-1] * [-1., 1.]
+        for sign in (-1, 1):
+            bound = sign*normal - np.tan(np.deg2rad(14.5))*axis
+            turn_planes.append(axis[:, :, None]*bound[:, None, :])
     cones = direction_cones(ref) if direction_weight else None
     area_weight = 16 if arap else 4
+    if safe and world_area is not None:
+        target = world_area[mask]/areas
+        target /= np.median(target)
 
-    def energy(x):
+    def edges_at(x):
         step = x.reshape(-1, 2)
         if factor is not None:
             step = solve_triangular(factor.T, step, check_finite=False)
         points[active] = origin[active] + scale*step
         q = points[tri]
-        jac = inv @ ((q[:, 1:] - q[:, :1])/scale)
+        return (q[:, 1:] - q[:, :1])/scale
+
+    def energy(x):
+        jac = inv @ edges_at(x)
         a, b, c, d = jac.reshape(-1, 4).T
         det = a*d-b*c
         cof = np.stack((d,-c,-b,a), axis=1).reshape(jac.shape)
@@ -397,10 +568,32 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
             cost += .25*(sq @ sq)
         shape_weight = weights + .5*sq if arap else weights
         grad = shape_weight[:, None, None]*diff + (area_weight*weights*(det-1)+100*barrier)[:, None, None]*cof
+        if safe:
+            if not np.all(det > 0):
+                return np.inf, np.zeros_like(x)
+            cost += .5*np.sum(det-1-np.log(det))
+            grad += .25*(1-1/det)[:, None, None]*cof
+            if world_area is not None:
+                log_ratio = np.log(det/target)
+                cost += 100*(log_ratio @ log_ratio)
+                grad += (100*log_ratio/det)[:, None, None]*cof
+                if tail is not None:
+                    bounds, pressure = tail
+                    penalty, derivative = tail_penalty(log_ratio, bounds)
+                    cost += pressure*penalty
+                    grad += (pressure*derivative/det)[:, None, None]*cof
         if growth_uv is not None:
             violation = np.maximum(np.sum(jac*down,axis=(1,2))+.01,0.)
             cost += 5000*(violation @ violation)
             grad += 5000*violation[:,None,None]*down
+            if straighten:
+                lateral = np.sum(jac[:,:,0]*down[:,:,1], axis=1)
+                cost += straighten*(lateral @ lateral)
+                grad[:,:,0] += straighten*lateral[:,None]*down[:,:,1]
+        for plane in turn_planes:
+            excess = np.maximum(np.sum(jac*plane, axis=(1,2)), 0.)
+            cost += 500*(excess @ excess)
+            grad += 500*excess[:,None,None]*plane
         if cones is not None:
             penalty, derivative = cone_penalty(jac, cones)
             cost += direction_weight*penalty
@@ -414,9 +607,43 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
             direction = solve_triangular(factor, direction, lower=True, check_finite=False)
         return cost, 2*direction.ravel()
 
-    result = minimize(energy, np.zeros(2*active.sum()), jac=True, method='L-BFGS-B',
-                      options={'maxiter': 400 if arap else 350, 'maxcor': 6})
-    energy(result.x)
+    x = np.zeros(2*active.sum())
+    margin = None
+    if hard_cone:
+        if not safe or not turn_planes:
+            raise ValueError('cone requires safe steps and growth tangents')
+        planes = np.stack(turn_planes)
+        if growth_uv is not None:
+            planes = np.concatenate((planes, down[None]))
+        used = np.any(planes != 0, axis=(2,3))
+        def margin(edges):
+            return -np.einsum('pfij,fij->pf', planes, inv @ edges)[used]
+        # Phase I only constructs an interior seed. No infeasible iterate is exported.
+        def feasibility(z):
+            jac = inv @ edges_at(z)
+            a,b,c,d = jac.reshape(-1,4).T
+            gap = np.minimum(a*d-b*c-.08, 0.)
+            cross = np.maximum(np.einsum('pfij,fij->pf', planes,jac)+.005, 0.)*used
+            grad = gap[:,None,None]*np.stack((d,-c,-b,a),axis=1).reshape(jac.shape)
+            grad += np.einsum('pf,pfij->fij',cross,planes)
+            g = inv.transpose(0,2,1) @ grad
+            total = np.zeros_like(points)
+            np.add.at(total,tri[:,1:],g)
+            np.add.at(total,tri[:,0],-g.sum(axis=1))
+            if factor is not None:
+                total = solve_triangular(factor,total,lower=True,check_finite=False)
+            return .5*(gap@gap+np.sum(cross**2)+1e-7*(z@z)),total.ravel()+1e-7*z
+        x = minimize(feasibility,x,jac=True,method='L-BFGS-B',
+                     options={'maxiter':600,'ftol':1e-13}).x
+        e = edges_at(x)
+        if not np.all(np.linalg.det(e)>0) or not np.all(margin(e)>0):
+            raise ValueError('no interior seed')
+    if safe:
+        x = safe_relax(energy, edges_at, x, margin)
+    else:
+        x = minimize(energy, x, jac=True, method='L-BFGS-B',
+                     options={'maxiter': 400 if arap else 350, 'maxcor': 6}).x
+    energy(x)
     trial = points[mesh]
     trial[~active[mesh]] = rest[~active[mesh]]
     return trial
@@ -466,7 +693,85 @@ def root_turn_ok(before, after):
                 and not np.any((abs(before) <= np.pi/2) & (abs(after) > np.pi/2)))
 
 
-def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, steps):
+def crown_moves(v, faces, old, paid, budget, depth=0):
+    """Joint slit closures or a shorter release on a natural crease."""
+    import uv_cut_relocation as cut
+    mesh, edges, corners = cut.network(faces, old, paid)
+    if not edges:
+        return
+    a, b, c = v[faces].transpose(1, 0, 2)
+    normals = np.cross(b-a, c-a)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
+    pairs = normals[corners[:, 0] // 3]
+    crease = np.sum(pairs[:, 0]*pairs[:, 1], axis=1) < np.cos(np.deg2rad(40))
+    lengths = np.linalg.norm(np.diff(v[edges], axis=1)[:, 0], axis=1)
+    if depth:
+        for gain, top, count in cut.crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
+            yield gain, top, f'path_{count}'
+        return
+    for kind, top, closed, k in cut.proposals(faces, old, edges, corners, mesh, lengths,
+                                               budget, release_mask=crease):
+        gain = lengths[closed].sum() - (lengths[k] if k is not None else 0.)
+        yield float(gain), top, kind
+
+
+def cone_linear_status(top, old, axis, flow):
+    """Necessary condition only. Homogeneous strict half-planes can scale to unit slack."""
+    from scipy.optimize import linprog
+    from scipy.sparse import coo_matrix
+    normal = axis[:,::-1]*[-1.,1.]
+    slope = np.tan(np.deg2rad(14.5))
+    planes = [axis[:,:,None]*(sign*normal-slope*axis)[:,None,:] for sign in (-1,1)]
+    down = np.zeros_like(planes[0])
+    down[:,:,1] = flow
+    inv = np.linalg.inv(old[:,1:]-old[:,:1])
+    grad = inv.transpose(0,2,1) @ np.stack(planes+[down])
+    basis = np.concatenate((-grad.sum(2,keepdims=True),grad),axis=2).reshape(-1,6)
+    idx = np.tile((top[:,:,None]*2+np.arange(2)).reshape(-1,6),(3,1))
+    ok = np.any(basis!=0,axis=1)
+    vals = basis[ok]/np.linalg.norm(basis[ok],axis=1)[:,None]
+    matrix = coo_matrix((vals.ravel(),(np.repeat(np.arange(len(vals)),6),idx[ok].ravel())),
+                        shape=(len(vals),2*(top.max()+1))).tocsr()
+    res = linprog(np.zeros(matrix.shape[1]),A_ub=matrix,b_ub=-np.ones(len(vals)),
+                  bounds=(None,None),method='highs')
+    return int(res.status)
+
+
+def cone_releases(v, faces, old, mesh, paid, hit, gain, report):
+    """Try the existing path and nearby paid creases without reopening welded seams."""
+    import uv_cut_relocation as cut
+    base, edges, corners = cut.network(faces, old, paid)
+    a,b,c = v[faces].transpose(1,0,2)
+    n = np.cross(b-a,c-a)
+    n /= np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-30)
+    pair = n[corners[:,0]//3]
+    angle = np.degrees(np.arccos(np.clip(np.sum(pair[:,0]*pair[:,1],axis=1),-1,1)))
+    length = np.linalg.norm(np.diff(v[edges],axis=1)[:,0],axis=1)
+    def split(top):
+        return (np.diff(top.ravel()[corners],axis=2)!=0).any((1,2))
+    opened = split(mesh)
+    near = np.unique(faces[np.isin(faces,faces[hit]).any(1)])
+    mask = (angle>40) & ~opened & ~split(base) & np.isin(edges,near).any(1)
+    report['nearby'] = [dict(edge=list(map(int,edges[j])),mm=float(length[j]*1000),fold=float(angle[j]))
+                        for j in np.flatnonzero(mask)]
+    yield mesh, gain, None
+    for j in np.flatnonzero(mask & (length < gain)):
+        top = cut.release(mesh,mesh.ravel()[corners[j,:,0]])
+        if np.array_equal(np.flatnonzero(split(top)!=opened),[j]):
+            yield top, float(gain-length[j]), list(map(int,edges[j]))
+
+
+    # Pay for a different crease by closing one edge of the proposed release.
+    for k in np.flatnonzero(opened & ~split(base)):
+        joined = cut.join(mesh,mesh.ravel()[corners[k]])
+        for j in np.flatnonzero(mask & (length < gain+length[k])):
+            top = cut.release(joined,joined.ravel()[corners[j,:,0]])
+            if set(np.flatnonzero(split(top)!=opened)) == {j,k}:
+                yield top, float(gain+length[k]-length[j]), dict(
+                    open=list(map(int,edges[j])), close=list(map(int,edges[k])))
+
+
+def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, steps, relocate=0, depth=0, init=None):
     """Greedy best feasible prefix per chart, rebuilding remaining paths after each weld."""
     paid = {tuple(sorted(e)) for e, p in zip(edges, adjacent) if len(p) == 2}
     owner = np.full(len(f), -1)
@@ -482,6 +787,8 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                 or np.any(np.linalg.det(ref[:, 1:] - ref[:, :1]) <= 1e-14)):
             continue
         group = owner[ids[0]]
+        if relocate and (group < 0 or list(regions)[group] != 'cap'):
+            continue
         if group >= 0:
             field = fields[group]
             hair = plan.cut.hair
@@ -492,29 +799,153 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
             local = {k: field[i] for k, i in enumerate(ids)}
         for _ in range(steps):
             old = layout[ids]
-            for gain, mesh in paid_slits(v, f[ids], old, paid):
+            flow = turn_flow = None
+            if relocate:
+                flow = np.zeros((len(ids), 2))
+                forward = abs(initial) <= np.pi/2
+                angles = hair.angles(v, f, ids, layout, field)[1][forward]
+                flow[np.searchsorted(ids, samples[forward])] = np.stack(
+                    (np.sin(angles), -np.cos(angles)), axis=1)
+                if depth:
+                    turn_flow = np.zeros_like(flow)
+                    current = hair.angles(v, f, ids, layout, field)[1]
+                    turn_flow[np.searchsorted(ids, samples)] = np.stack(
+                        (np.sin(current), -np.cos(current)), axis=1)
+                moves = crown_moves(v, f[ids], old, paid, relocate, depth)
+            else:
+                moves = ((gain, mesh, 'prefix') for gain, mesh in paid_slits(v, f[ids], old, paid))
+            for gain, mesh, kind in moves:
+                if relocate:
+                    row[kind] = row.get(kind, 0) + 1
                 row['trials'] += 1
-                trial = local_weld(mesh, old, 16, True)
-                if not np.isfinite(trial).all() or not panels.acceptable(weights[ids], trial, limit):
-                    row['rejected']['geometry'] += 1
-                    continue
-                if not stretch_ok(weights[ids], ref, trial, labels[ids], delta):
-                    row['rejected']['stretch'] += 1
-                    continue
-                if group < 0:
-                    trial = sleeve_fit(ref, trial, weights[ids])
-                else:
+                seed = None
+                if init and init not in ('safe','safe-area','safe-tail','safe-cone'):
                     try:
-                        prev = hair.stats(*hair.angles(v, f, ids, layout, field)[1:])
-                        trial, stats = cap_fit(v, f, ids, trial, field, prev)
-                        indices, current, _ = hair.angles(v, f[ids], np.arange(len(ids)), trial, local)
-                        if (not np.array_equal(samples, ids[indices]) or not root_turn_ok(initial, current)
-                                or any(stats[k] > prev[k]+1e-10 for k in ('error_deg', 'rev90', 'rev120'))):
-                            trial = None
-                    except ValueError:
+                        seed = path_initial(v, f[ids], mesh, old, init)
+                    except (ValueError, np.linalg.LinAlgError) as exc:
+                        row['rejected']['seed'] += 1
+                        row.setdefault('seed_errors', defaultdict(int))[str(exc)] += 1
+                        continue
+                failure = 'direction'
+                for strength in ((0., .01, .04, .15) if depth else (0.,)):
+                    record = None
+                    if strength:
+                        row['direction_retries'] = row.get('direction_retries', 0) + 1
+                    trial = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength, turn_flow=turn_flow, seed=seed)
+                    reason = panels.rejection_reason(weights[ids], trial, limit)
+                    if init in ('safe','safe-area','safe-tail','safe-cone') and reason == 'orientation_or_zero_area':
+                        counts = row.setdefault('safe_steps', defaultdict(int))
+                        counts['attempts'] += 1
+                        start = untangle_seed(mesh, old, trial)
+                        if np.any(np.linalg.det(start[mesh[:,1:]]-start[mesh[:,:1]]) <= 0):
+                            try:
+                                start = path_initial(v, f[ids], mesh, old, 'tutte')
+                                counts['tutte'] += 1
+                            except (ValueError, np.linalg.LinAlgError):
+                                counts['no_seed'] += 1
+                                start = None
+                        if start is not None:
+                            trial = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength,
+                                               turn_flow=turn_flow, seed=start, safe=True,
+                                               world_area=weights[ids] if init != 'safe' else None)
+                            signed = np.linalg.det(trial[:,1:]-trial[:,:1])
+                            counts['nonpositive'] += int(signed.min() <= 0)
+                            reason = panels.rejection_reason(weights[ids], trial, limit)
+                            counts[reason or 'geometry_pass'] += 1
+                            if init in ('safe-tail','safe-cone') and not reason and not stretch_ok(
+                                    weights[ids], ref, trial, labels[ids], delta):
+                                bounds = chart_percentiles(weights[ids], ref)+delta
+                                record = dict(candidate=row['trials'], strength=strength, limits=bounds.tolist(),
+                                              before=chart_percentiles(weights[ids], trial).tolist(), attempts=[])
+                                row.setdefault('tail_trials', []).append(record)
+                                start[mesh] = trial
+                                for pressure in (5000., 30000.):
+                                    candidate = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength,
+                                                           turn_flow=turn_flow, seed=start, safe=True,
+                                                           world_area=weights[ids], tail=(bounds, pressure))
+                                    reject = panels.rejection_reason(weights[ids], candidate, limit)
+                                    if not reject and not stretch_ok(weights[ids], ref, candidate, labels[ids], delta):
+                                        reject = 'stretch'
+                                    record['attempts'].append(dict(pressure=pressure, reason=reject,
+                                        after=chart_percentiles(weights[ids], candidate).tolist()))
+                                    if not reject:
+                                        trial = candidate
+                                        break
+                    if reason:
+                        if depth:
+                            row.setdefault('geometry_detail', defaultdict(int))[reason] += 1
+                        failure = 'geometry'
                         trial = None
+                        break
+                    if not stretch_ok(weights[ids], ref, trial, labels[ids], delta):
+                        failure = 'stretch'
+                        trial = None
+                        break
+                    if group < 0:
+                        trial = sleeve_fit(ref, trial, weights[ids])
+                    else:
+                        try:
+                            prev = hair.stats(*hair.angles(v, f, ids, layout, field)[1:])
+                            trial, stats = cap_fit(v, f, ids, trial, field, prev, initial if record is not None else None)
+                            indices, current, _ = hair.angles(v, f[ids], np.arange(len(ids)), trial, local)
+                            if record is not None and current.shape == initial.shape:
+                                turn = abs(np.angle(np.exp(1j*(current-initial))))
+                                peak = int(np.argmax(turn))
+                                record.update(max_turn_deg=float(np.rad2deg(turn[peak])),
+                                              new_reverse=int(np.sum((abs(initial)<=np.pi/2) & (abs(current)>np.pi/2))),
+                                              direction_delta={k:float(stats[k]-prev[k]) for k in ('error_deg','rev90','rev120')},
+                                              peak_face=int(samples[peak]),
+                                              peak_before_deg=float(np.degrees(initial[peak])),
+                                              peak_after_deg=float(np.degrees(current[peak])),
+                                              peak_reversed=bool(abs(initial[peak])>np.pi/2),
+                                              reversed_before=int(np.sum(abs(initial)>np.pi/2)),
+                                              reversed_after=int(np.sum(abs(current)>np.pi/2)))
+                            if (not np.array_equal(samples, ids[indices]) or not root_turn_ok(initial, current)
+                                    or any(stats[k] > prev[k]+1e-10 for k in ('error_deg', 'rev90', 'rev120'))):
+                                trial = None
+                        except ValueError:
+                            trial = None
+                    if record is not None:
+                        record['direction_pass'] = trial is not None
+                    if init == 'safe-cone' and record is not None and not strength and trial is None and 'max_turn_deg' in record:
+                        peak = int(np.argmax(abs(np.angle(np.exp(1j*(current-initial))))))
+                        face = int(samples[peak])
+                        detail = record['cone'] = dict(face=face, before_deg=float(np.degrees(initial[peak])),
+                            after_deg=float(np.degrees(current[peak])), gain_mm=float(gain*1000), tests=[])
+                        for top, net, extra in cone_releases(v,f[ids],old,mesh,paid,int(np.searchsorted(ids,face)),gain,detail):
+                            test = dict(extra=extra, net_mm=float(net*1000))
+                            detail['tests'].append(test)
+                            test['linear_status'] = cone_linear_status(top,old,turn_flow,flow)
+                            if test['linear_status'] == 2:
+                                test['reason'] = 'infeasible direction planes'
+                                continue
+                            try:
+                                q = local_weld(top,old,16,True,growth_uv=flow,turn_flow=turn_flow,safe=True,
+                                               world_area=weights[ids],tail=(bounds,5000.),hard_cone=True)
+                                why = panels.rejection_reason(weights[ids],q,limit)
+                                if not why and not stretch_ok(weights[ids],ref,q,labels[ids],delta):
+                                    why = 'stretch'
+                                if why:
+                                    test['reason'] = why
+                                    continue
+                                q, stats = cap_fit(v,f,ids,q,field,prev,initial)
+                                ii, ang, _ = hair.angles(v,f[ids],np.arange(len(ids)),q,local)
+                                if (not np.array_equal(samples,ids[ii]) or not root_turn_ok(initial,ang)
+                                        or any(stats[k]>prev[k]+1e-10 for k in ('error_deg','rev90','rev120'))):
+                                    test['reason'] = 'direction'
+                                    continue
+                                if not winding_ok(v,f[ids],q):
+                                    test['reason'] = 'winding'
+                                    continue
+                                trial, gain = q, net
+                                test['reason'] = 'pass'
+                                break
+                            except ValueError as exc:
+                                test['reason'] = str(exc)
+                    if trial is not None:
+                        break
                 if trial is None:
-                    row['rejected']['direction'] += 1
+                    row['rejected'][failure] += 1
                     continue
                 if not winding_ok(v, f[ids], trial):
                     row['rejected']['winding'] += 1
@@ -522,6 +953,10 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                 layout[ids] = (trial-trial.mean((0, 1))) * np.sqrt(area(ref)/area(trial))
                 row['accepted'] += 1
                 row['picks'].append(dict(first_face=int(ids[0]), length=gain, hair=bool(group >= 0)))
+                if relocate:
+                    row['picks'][-1]['kind'] = kind
+                    if depth:
+                        row['picks'][-1]['straighten'] = strength
                 break
             else:
                 break
@@ -735,6 +1170,26 @@ def protect_strand(v, f, ids, original, layout, limit, isolated=()):
     raise ValueError('no strand candidate preserves forward samples')
 
 
+def cap_scope_regions(regions, count):
+    """Crown and cap scopes need a hair region; a standalone part patch is entirely hair."""
+    if 'cap' in regions:
+        return {'cap': regions['cap']}
+    if not regions:
+        return {'cap': np.arange(count)}
+    raise ValueError('no crown region in this atlas; pass --strand-seed for one shell')
+
+
+def area_check(weights, triangles, limit):
+    """Accept the faces that can actually carry texel information.
+
+    A zero-area 3D triangle has no world/UV ratio to fail, yet rejection_reason()
+    reports the whole region as orientation_or_zero_area when any is present. The
+    relabel paths already skip those faces, so the area gate does the same here.
+    """
+    keep = weights > 0
+    return bool(keep.any()) and panels.acceptable(weights[keep], triangles[keep], limit)
+
+
 def strand_faces(f, seed):
     """Select an isolated two-face-connected strand by zero-based seed triangle."""
     if not 0 <= seed < len(f):
@@ -744,7 +1199,16 @@ def strand_faces(f, seed):
     return np.flatnonzero(shell == shell[seed])
 
 
-def replan_cap(v, f, ids, layout, work, blender, limit, protect=False):
+class NoCandidate(ValueError):
+    """Every re-unwrap candidate failed; carry the ledger so the report can keep it."""
+
+    def __init__(self, scope, rows):
+        super().__init__(f'no valid {scope} candidate: ' + str(rows))
+        self.scope = scope
+        self.rows = rows
+
+
+def replan_cap(v, f, ids, layout, work, blender, limit, protect=False, forward_cluster=False):
     cut = plan.cut
     used, q = manifold_fans(f[ids])
     p = v[used]
@@ -761,7 +1225,11 @@ def replan_cap(v, f, ids, layout, work, blender, limit, protect=False):
     rows = []
     path = work / 'crown.obj'
     configs = ((.08, 1., 2.), (.04, 1., 7.), (.12, .5, 12.))
-    if protect:
+    forward = None
+    if forward_cluster:
+        samples, angles, _ = cut.hair.angles(v, f, ids, layout, field)
+        forward = np.isin(ids, samples[abs(angles) <= np.pi/2])
+    elif protect:
         configs = ((.10, .5, 10.), (.12, 1., 16.), (.14, .75, 8.))
     for fraction, bias, crease in configs:
         dist, flow, *_ = cut.hair.direction.build_growth_field(
@@ -789,8 +1257,8 @@ def replan_cap(v, f, ids, layout, work, blender, limit, protect=False):
             except ValueError as exc:
                 row['reject'] = str(exc)
                 continue
-            groups, _ = cut.cluster(p, q, trial, growth, 1)
-            aligned, stats = cut.align(p, q, trial, groups, growth)
+            groups, _ = cut.cluster(p, q, trial, growth, 1, forward=forward)
+            aligned, stats = cut.align(p, q, trial, groups, growth, forward=forward)
             if protect:
                 candidate = layout.copy()
                 candidate[ids] = aligned
@@ -807,7 +1275,7 @@ def replan_cap(v, f, ids, layout, work, blender, limit, protect=False):
             if any(stats[key] > old[key] for key in ('error_deg', 'rev90', 'rev120')):
                 row['reject'] = 'direction'
                 continue
-            if not panels.acceptable(weights, aligned, limit):
+            if not area_check(weights, aligned, limit):
                 row['reject'] = 'stretch or overlap'
                 continue
             # Every isolated seed face must become its own valid, positive UV island.
@@ -827,18 +1295,24 @@ def replan_cap(v, f, ids, layout, work, blender, limit, protect=False):
     if best is None:
         if protect:
             return dict(accepted=0, candidates=rows, winner=None)
-        raise ValueError('no valid crown candidate: ' + str(rows))
+        raise NoCandidate('crown', rows)
     _, winner, aligned = best
     layout[ids] = (aligned-aligned.mean((0, 1))) * np.sqrt(area(layout[ids])/area(aligned))
     return dict(accepted=1, candidates=rows, winner=winner)
 
 
-def cap_rotation(radians, weights, baseline):
+def cap_rotation(radians, weights, baseline, initial=None):
     """Search rigid rotations without increasing either reversed-area fraction."""
     angles = np.deg2rad(np.arange(-180, 180))
     diff = np.abs((radians[None, :] + angles[:, None] + np.pi) % (2*np.pi) - np.pi)
     weights = weights / weights.sum()
     feasible = np.ones(len(angles), bool)
+    if initial is not None:
+        if initial.shape != radians.shape:
+            raise ValueError('changed growth samples')
+        turns = (radians-initial+np.pi)%(2*np.pi)-np.pi
+        feasible &= np.all(abs((turns[None,:]+angles[:,None]+np.pi)%(2*np.pi)-np.pi) <= np.deg2rad(15), axis=1)
+        feasible &= np.all(diff[:,abs(initial)<=np.pi/2] <= np.pi/2, axis=1)
     for threshold, key in ((90, 'rev90'), (120, 'rev120')):
         # Keep a small margin at the strict 90/120 degree readback thresholds.
         fraction = ((diff > np.deg2rad(threshold) - 1e-8) * weights).sum(axis=1)
@@ -847,13 +1321,48 @@ def cap_rotation(radians, weights, baseline):
     return angles[np.argmin(np.where(feasible, error, np.inf))] if feasible.any() else 0.
 
 
-def cap_fit(v, f, ids, trial, growth, baseline):
+def cap_fit(v, f, ids, trial, growth, baseline, initial=None):
     hair = plan.cut.hair
     local = {k: growth[i] for k, i in enumerate(ids)}
     _, radians, weights = hair.angles(v, f[ids], np.arange(len(ids)), trial, local)
-    angle = cap_rotation(radians, weights, baseline)
+    angle = cap_rotation(radians, weights, baseline, initial)
     c, s = np.cos(angle), np.sin(angle)
     return trial @ np.array([[c, s], [-s, c]]), hair.stats(radians + angle, weights)
+
+
+def elastic_cap_fit(v, f, ids, old, trial, growth, baseline, weights, limit, delta, labels):
+    """Relax a connected candidate without splitting tips or reversing forward samples."""
+    hair = plan.cut.hair
+    local = {k: growth[i] for k, i in enumerate(ids)}
+    subset = np.arange(len(ids))
+    samples, before, _ = hair.angles(v, f[ids], subset, old, local)
+    def check(uv):
+        indices, angle, w = hair.angles(v, f[ids], subset, uv, local)
+        if not np.array_equal(samples, indices):
+            raise ValueError('changed growth samples')
+        stats = hair.stats(angle, w)
+        good = (not np.any((abs(before) <= np.pi/2) & (abs(angle) > np.pi/2))
+                and all(stats[k] <= baseline[k]+1e-10 for k in ('error_deg', 'rev90', 'rev120')))
+        return good, angle, stats
+    good, angle, stats = check(trial)
+    if good:
+        return trial, stats, False
+    flow = np.zeros((len(ids), 2))
+    forward = abs(before) <= np.pi/2
+    flow[samples[forward]] = np.stack((np.sin(angle[forward]), -np.cos(angle[forward])), axis=1)
+    mesh = np.unique(np.column_stack((f[ids].ravel(), trial.reshape(-1, 2))),
+                     axis=0, return_inverse=True)[1].reshape(-1, 3)
+    if np.any(np.linalg.det(trial[:, 1:] - trial[:, :1]) <= 1e-14):
+        raise ValueError('nonpositive rest triangle')
+    for strength in (0., .15, .6, 2.):
+        relaxed = local_weld(mesh, trial, 8, True, growth_uv=flow, straighten=strength)
+        if (not area_check(weights, relaxed, limit) or not winding_ok(v, f[ids], relaxed)
+                or (delta is not None and not stretch_ok(weights, old, relaxed, labels, delta))):
+            continue
+        good, _, stats = check(relaxed)
+        if good:
+            return relaxed, stats, True
+    raise ValueError('elastic fit rejected')
 
 
 def cap_priority(edge, cosine, flow, visible):
@@ -1103,11 +1612,98 @@ def unwrap_legs(v, f, ids, layout, weights, work, blender, limit):
     raise ValueError('no valid posterior leg unwrap')
 
 
+def face_frame(points, tri, visible):
+    """Fit a shared upright frame from visible +X-facing projected triangles."""
+    front = points[:, :, [2, 1]] * [-1., 1.]
+    basis = front[:, 1:] - front[:, :1]
+    area = np.linalg.det(basis)
+    keep = visible & (area > 1e-15)
+    if not keep.any():
+        raise ValueError('no visible front-facing triangles')
+    jac = np.linalg.solve(basis[keep], (tri[:, 1:] - tri[:, :1])[keep])
+    theta = np.arctan2(jac[:, 0, 1]-jac[:, 1, 0], jac[:, 0, 0]+jac[:, 1, 1])
+    weight = area[keep]
+    turn = np.angle(np.sum(weight*np.exp(1j*theta)))
+    def error(t):
+        return float(np.average(abs(np.angle(np.exp(1j*t), deg=True)), weights=weight))
+    c, s = np.cos(turn), np.sin(turn)
+    return tri @ np.array([[c, -s], [s, c]]), error(theta), error(theta-turn)
+
+
+def relax_extremes(tex, corners, weights):
+    """Relieve extreme signed areas with a fixed-frame edge displacement cost."""
+    from scipy.optimize import minimize
+    old = tex[corners]
+    scale = np.median(np.linalg.det(old[:, 1:]-old[:, :1])/weights)
+    target = weights * scale
+    if scale <= 0:
+        return old
+
+    def energy(x):
+        tri = x.reshape(-1, 2)[corners]
+        edges = tri[:, 1:]-tri[:, :1]
+        ratio = np.linalg.det(edges)/target
+        excess = ratio - np.clip(ratio, .21, 4.8)
+        delta = tri-old
+        diff = delta-delta.mean(axis=1, keepdims=True)
+        grad = diff/target[:, None, None]
+        cofactor = (np.roll(tri, -1, axis=1)-np.roll(tri, 1, axis=1))[:, :, ::-1]*[1., -1.]
+        grad += (100*excess/target)[:, None, None]*cofactor
+        acc = np.zeros_like(tex)
+        np.add.at(acc, corners, grad)
+        return .5*(np.sum(diff**2/target[:, None, None])+100*excess@excess), acc.ravel()
+
+    result = minimize(energy, tex.ravel(), jac=True, method='L-BFGS-B', options={'maxiter': 80})
+    return result.x.reshape(-1, 2)[corners]
+
+
+def replan_face(v, f, ids, layout, work, blender, limit):
+    used, q = manifold_fans(f[ids])
+    p = v[used]
+    weights = panels.metrics.face_areas3(p, q)
+    unit = 1000. if np.abs(v).max() < 10 else 1.
+    vis = panels.metrics.visible_faces(v[:, [2, 1, 0]] * [-unit, unit, unit], f)[0][ids]
+    exposed = {tuple(e) for e, pair in zip(*panels.metrics.build_edges(q))
+               if len(pair) == 2 and vis[pair].all()}
+    old = face_frame(p[q], layout[ids], vis)[1]
+    path = work / 'face.obj'
+    rows, best = [], None
+    for axis, order in [('X', [1, 0, 2]), ('Z', [0, 2, 1])]:
+        for penalty in (.7, 1.3, 2.):
+            cuts = palm_cuts(p[:, order], q, penalty)
+            if not cuts:
+                continue
+            def length(edges):
+                return float(sum(np.linalg.norm(p[i]-p[j]) for i,j in sorted(edges))*unit)
+            row = dict(axis=axis, penalty=penalty, cut_mm=length(cuts), visible_mm=length(cuts & exposed))
+            rows.append(row)
+            plan.cut.seam.run_blender_lscm_unwrap(p, q, cuts, str(path), method='MINIMUM_STRETCH', blender=blender)
+            _, faces, corners, tex = panels.metrics.load_obj(path)
+            if not np.array_equal(faces, q):
+                raise ValueError('face unwrap changed face order')
+            trial = tex[corners]
+            if not panels.acceptable(weights, trial, limit):
+                trial = relax_extremes(tex, corners, weights)
+                row['relaxed'] = True
+            trial, _, err = face_frame(p[q], trial, vis)
+            row['error_deg'] = err
+            if err > old or not panels.acceptable(weights, trial, limit) or not winding_ok(v, f[ids], trial):
+                row['reject'] = True
+                continue
+            score = row['cut_mm'] + 2*row['visible_mm']
+            if best is None or score < best[0]:
+                best = score, trial, len(rows)-1
+    if best is None:
+        raise ValueError('no valid face candidate: ' + str(rows))
+    layout[ids] = (best[1]-best[1].mean((0, 1))) * np.sqrt(area(layout[ids])/area(best[1]))
+    return dict(accepted=1, before_deg=old, selected=best[2], candidates=rows)
+
+
 def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2, small_first=False,
           scope='body', edge_only=False, pair_nonmanifold=False, long_first=False, slit_rounds=0,
-          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False):
+          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0, init=None):
     edges, adjacent = panels.metrics.build_edges(f)
-    if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
+    if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'face'):
         # Preserve existing joins on multi-face edges when processing a saved atlas.
         roots, _ = panels.metrics.up.uv_topo_face_labels(
             (f + 1).tolist(), (ft + 1).tolist(), uv.tolist(), len(v))
@@ -1129,7 +1725,7 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
                 raise ValueError('strand shares a chart with another component')
             regions = {'cap': ids}
         else:
-            regions = {'cap': regions['cap']}
+            regions = cap_scope_regions(regions, len(f))
     if scope == 'body':
         protected = set(labels[locked])
         links = [(a, b, s) for a, b, s in links if labels[a] != labels[b]
@@ -1160,9 +1756,17 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         links = [(i, j, np.linalg.norm(v[a] - v[b])) for i, j, _ in links
                  for a, b in [edge_of[tuple(sorted((i, j)))]]]
     history = []
+    if scope == 'face':
+        shell = strand_faces(f, face_seed)
+        ids = shell[weights[shell] > 0]
+        if locked[shell].any() or np.intersect1d(labels[shell], labels[np.setdiff1d(np.arange(len(f)), shell)]).size:
+            raise ValueError('face shell intersects protected or shared charts')
+        history.append(replan_face(v, f, ids, layout, work, blender, limit))
+        labels[ids] = next_id
+        rounds = 0
     if scope == 'crown':
         ids = regions['cap']
-        history.append(replan_cap(v, f, ids, layout, work, blender, limit, protect_crown))
+        history.append(replan_cap(v, f, ids, layout, work, blender, limit, protect_crown, forward_cluster))
         if strand_seed is not None:
             history[-1]['protection'] = protect_strand(v,f,ids,uv[ft],layout,limit)
         if history[-1]['accepted']:
@@ -1275,7 +1879,7 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
             trials = np.load(dst).astype(float)
         offset = 0
         accepted = partial = rejected = discontinuous = unacceptable = 0
-        direction_rejected = 0
+        direction_rejected = relaxed_count = attempts = 0
         for pair, mesh, ids, single in jobs:
             trial = trials[offset:offset + len(ids)]
             offset += len(ids)
@@ -1299,6 +1903,11 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
                     previous = plan.cut.hair.stats(*plan.cut.hair.angles(v, f, ids, layout, growth)[1:])
                     if scope == 'cap':
                         trial, stats = cap_fit(v, f, ids, trial, growth, previous)
+                        if elastic:
+                            attempts += 1
+                            trial, stats, changed = elastic_cap_fit(
+                                v, f, ids, layout[ids], trial, growth, previous, weights[ids], limit, delta, labels[ids])
+                            relaxed_count += int(changed)
                     else:
                         trial, stats = direction_fit(v, f, ids, trial, growth)
                 except ValueError:
@@ -1330,8 +1939,10 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         history.append(dict(pairs=len(pairs), accepted=accepted, single=partial, rejected_exact=rejected,
                             candidates=len(jobs), discontinuous=discontinuous, unacceptable=unacceptable,
                             direction_rejected=direction_rejected))
+        if elastic:
+            history[-1].update(checked=attempts, relaxed=relaxed_count)
         print(step, history[-1], flush=True)
-    if scope in ('hair', 'cap'):
+    if not elastic and scope in ('hair', 'cap'):
         for ids in members.values():
             if owner[ids[0]] < 0:
                 continue
@@ -1360,7 +1971,7 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
     if multi:
-        history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi))
+        history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init))
     if local_slit:
         history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta, arap))
     for _ in range(slit_rounds):
@@ -1369,7 +1980,7 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         print(row, flush=True)
         if not row['accepted']:
             break
-    if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
+    if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'face'):
         # Split only the temporary packing mesh along UV discontinuities.
         keys = np.column_stack((np.repeat(labels, 3), f.ravel(), layout.reshape(-1, 2)))
         unique, inverse = np.unique(keys, axis=0, return_inverse=True)
@@ -1389,9 +2000,11 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--blender', default=plan.uv_regen.DEFAULT_BLENDER)
     parser.add_argument('--rounds', type=int, default=16)
+    parser.add_argument('--forward-cluster', action='store_true', help='require a common forward rotation during final crown grouping')
     parser.add_argument('--protect-crown',action='store_true',help='try alternative longitudinal cuts with per-sample growth protection')
+    parser.add_argument('--face-seed', type=int, help='zero-based face on isolated head shell (+X front, Y up)')
     parser.add_argument('--strand-seed', type=int, help='replan the isolated hair shell containing this zero-based face with --scope crown')
-    parser.add_argument('--scope', choices=('body', 'hair', 'sleeve', 'details', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'skirt'), default='body')
+    parser.add_argument('--scope', choices=('body', 'hair', 'sleeve', 'details', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'face', 'skirt'), default='body')
     parser.add_argument('--edge-only', action='store_true', help='fit detail islands along a single edge')
     parser.add_argument('--recut', action='store_true', help='rebuild local corner connectivity around shared edges')
     parser.add_argument('--group-size', type=int, choices=range(2, 6), default=2)
@@ -1407,12 +2020,30 @@ def main():
     parser.add_argument('--local-slit', action='store_true',
                         help='relax the longest skirt slit from existing UVs; use --scope skirt --rounds 0')
     parser.add_argument('--arap', action='store_true', help='use rotation-aware local slit relaxation')
+    parser.add_argument('--crown-relocate', type=int, default=0,
+                        help='joint and crease-release budget per mode per crown chart with --arap-multi')
     parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
+    parser.add_argument('--elastic-cap', action='store_true', help='guard and relax joined crown charts')
+    parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
+    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone'),
+                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), safe-cone adds tangent bounds and crease swaps')
     args = parser.parse_args()
+    if args.path_init and not args.crease_path:
+        parser.error('--path-init requires --crease-path')
+    if args.crease_path and (not args.crown_relocate or not 2 <= args.crease_path <= 8):
+        parser.error('--crease-path requires --crown-relocate and depth 2..8')
+    if args.elastic_cap and (args.scope != 'cap' or args.slit_rounds):
+        parser.error('--elastic-cap requires --scope cap without slit rounds')
+    if (args.scope == 'face') != (args.face_seed is not None):
+        parser.error('--scope face requires --face-seed and vice versa')
+    if args.forward_cluster and not args.protect_crown:
+        parser.error('--forward-cluster requires --protect-crown')
     if args.protect_crown and (args.scope != 'crown' or args.strand_seed is not None):
         parser.error('--protect-crown requires whole crown')
     if args.strand_seed is not None and args.scope != 'crown':
         parser.error('--strand-seed requires --scope crown')
+    if args.crown_relocate < 0 or (args.crown_relocate and not args.arap_multi):
+        parser.error('--crown-relocate requires --arap-multi and a positive budget')
     if args.arap_multi:
         if (args.arap_multi < 0 or args.scope != 'body' or args.rounds or args.slit_rounds
                 or args.recut or args.pair_nonmanifold or args.long_first or args.boundary_weld):
@@ -1423,9 +2054,9 @@ def main():
         parser.error('--arap requires --local-slit')
     if args.local_slit and (args.scope != 'skirt' or args.rounds or args.slit_rounds):
         parser.error('--local-slit requires --scope skirt --rounds 0 and no slit rounds')
-    if args.scope in ('footwear', 'hands', 'legs', 'torso', 'crown') and (args.pair_nonmanifold or args.slit_rounds or args.recut
+    if args.scope in ('footwear', 'hands', 'legs', 'torso', 'crown', 'face') and (args.pair_nonmanifold or args.slit_rounds or args.recut
                                  or args.long_first or args.boundary_weld or args.stretch_delta is not None):
-        parser.error('footwear/hands/legs/torso/crown is a standalone re-unwrap')
+        parser.error('footwear/hands/legs/torso/crown/face is a standalone re-unwrap')
     if args.scope == 'skirt':
         if args.tail_slits or args.pair_nonmanifold:
             parser.error('skirt only processes skirt panels')
@@ -1462,11 +2093,20 @@ def main():
     f, ft = f.astype(int), ft.astype(int)
     if ft.min() < 0 or ft.max() >= len(uv) or f.min() < 0 or f.max() >= len(v):
         parser.error('incomplete mesh or UV')
-    with tempfile.TemporaryDirectory(prefix='island_retry_') as tmp:
-        packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
-                                  args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
-                                  args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                  args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown)
+    try:
+        with tempfile.TemporaryDirectory(prefix='island_retry_') as tmp:
+            packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
+                                      args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
+                                      args.pair_nonmanifold, args.long_first, args.slit_rounds,
+                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.crown_relocate, args.elastic_cap, args.crease_path, args.path_init)
+    except NoCandidate as error:
+        # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
+        args.output.parent.mkdir(exist_ok=True, parents=True)
+        plan.write_json(args.report, dict(source=str(args.source), scope=args.scope, failed=True,
+                                          error=str(error), candidates=error.rows, limit=args.limit,
+                                          strand_seed=args.strand_seed), indent=2)
+        print(0, 0, 'NO_CANDIDATE', args.scope, [str(error)])
+        return 1
     texture, indices = np.unique(packed.reshape(-1, 2), axis=0, return_inverse=True)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     retry.legal.write_uv_obj(args.output, v, texture, f, indices.reshape(-1, 3))
@@ -1481,9 +2121,19 @@ def main():
                   slit_rounds=args.slit_rounds, local_slit=args.local_slit, arap=args.arap,
                   geometry=verdict, semantic=semantic['semantic_verdict'],
                   reasons=reasons + semantic['reasons'])
+    if args.face_seed is not None:
+        report['face_seed'] = args.face_seed
     if args.arap_multi:
+        if args.crown_relocate:
+            report['crown_relocate'] = args.crown_relocate
+            if args.crease_path:
+                report['crease_path'] = args.crease_path
+                if args.path_init:
+                    report['path_init'] = args.path_init
         report['arap_multi'] = args.arap_multi
         report['arap'] = True
+    if args.elastic_cap:
+        report['elastic_cap'] = True
     if args.arap_multi or args.scope in ('hair', 'cap', 'crown'):
         _, saved, _, lookup = plan.core.load_obj(str(args.output))
         report['directions'] = {}
