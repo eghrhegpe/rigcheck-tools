@@ -84,18 +84,8 @@ def build_kd(V, F):
     return tree
 
 
-def main():
-    a = parse_args()
-    V, VT, F = read_obj(a.new)
-    idx = build_index(V, F, a.q)
-    kd = build_kd(V, F)
-
-    ob = bpy.data.objects[a.object]
-    me = ob.data
-    if not me.uv_layers:
-        me.uv_layers.new(name="UVMap")
-    uv = me.uv_layers.active
-
+def _write_uv_layer(a, context):
+    uv, me, V, VT, F, idx, kd = context
     mismatched = []
     set_count = 0
     for poly in me.polygons:
@@ -136,101 +126,130 @@ def main():
             coord = VT[t - 1] if 0 < t <= len(VT) else (0.0, 0.0)
             uv.data[li].uv = coord
             set_count += 1
+    return set_count, mismatched
 
+
+def _save_checker(a, stats):
+    img = checker_image(a.res)
+    bi = bpy.data.images.new("checker", a.res, a.res, alpha=False)
+    bi.pixels.foreach_set(to_bpy_pixels(img))
+    bi.filepath_raw = a.checker
+    bi.file_format = "PNG"
+    bi.save()
+    stats["checker"] = a.checker
+
+
+def _collect_baked_faces(a, me, context):
+    V, VT, F, idx = context
+    Vo, VTo, Fo = read_obj(a.old)
+    ixo = build_index(Vo, Fo, a.q)
+    src_uv, dst_uv = [], []
+    for poly in me.polygons:
+        coords = [to_obj_space(me.vertices[me.loops[li].vertex_index].co) for li in poly.loop_indices]
+        key = face_key(coords, a.q)
+        cand_o = ixo.get(key)
+        cand_n = idx.get(key)
+        if not cand_o or not cand_n:
+            continue
+        fo = cand_o[0][0]
+        fn = cand_n[0][0]
+        vs_o, ts_o = Fo[fo]
+        vs_n, ts_n = F[fn]
+        # 角配对：**先按顶点索引**（同一网格重出 UV，顶点号不变；实测 8505/8508 逐角一致），
+        # 只有 bowtie 拆点的那几个面才退回按 3D 坐标最近。
+        # 早先只按坐标最近配对：岛被搬动/旋转后同面三角的角会错配，
+        # 真贴图上坏 7.6% 的面（棋盘替身看不出来，见 uv_tex_check）。
+        fcoords = cand_n[0][1]
+        sost = cand_o[0][1]
+        src_tri, dst_tri = [], []
+        for k in range(3):
+            dst_tri.append(VT[ts_n[k] - 1])
+            bo = next((j for j in range(3) if vs_o[j] == vs_n[k]), None)
+            if bo is None:
+                c = fcoords[k]
+                bo, bd = 0, 1e9
+                for j, cc in enumerate(sost):
+                    d = abs(c[0] - cc[0]) + abs(c[1] - cc[1]) + abs(c[2] - cc[2])
+                    if d < bd:
+                        bo, bd = j, d
+            src_tri.append(VTo[ts_o[bo] - 1])
+        src_uv.append(src_tri)
+        dst_uv.append(dst_tri)
+    src_uv = np.array(src_uv, np.float32)
+    dst_uv = np.array(dst_uv, np.float32)
+    return src_uv, dst_uv
+
+
+def _bake_textures(a, src_uv, dst_uv, stats):
+    # 真实贴图：bpy 像素缓冲第 0 行 = 图的下边 = v0，与内部数组同向，不翻转
+    outs = []
+    for tp in a.tex:
+        im = bpy.data.images.load(tp)
+        w, h = im.size
+        px = np.empty(w * h * 4, np.float32)
+        im.pixels.foreach_get(px)
+        src = px.reshape(h, w, 4)[..., :3]
+        baked, mask = bake_by_faces(src_uv, dst_uv, src, a.res, pad_iters=a.pad)
+        bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
+        bi.pixels.foreach_set(to_bpy_pixels(baked))
+        tag = os.path.splitext(os.path.basename(tp))[0]
+        for k in ("basecolor", "metallic", "normal", "roughness"):
+            if k in tag.lower():
+                tag = k
+                break
+        else:
+            tag = "basecolor" if not outs else tag      # 无关键字的通常是底色图
+        out = a.baked if len(a.tex) == 1 else \
+            "%s_%s%s" % (os.path.splitext(a.baked)[0], tag, os.path.splitext(a.baked)[1])
+        bi.filepath_raw = out
+        bi.file_format = "PNG"
+        bi.save()
+        outs.append(out)
+        stats.setdefault("bake_coverage", float(mask.mean()))
+        print("SWAPBAKE %s src=%dx%d cov=%.3f" % (out, w, h, float(mask.mean())))
+    stats["baked"] = outs if len(outs) > 1 else outs[0]
+    stats["tex"] = list(a.tex)
+
+
+def _bake_checker_preview(a, src_uv, dst_uv, stats):
+    checker = checker_image(a.res)
+    baked, mask = bake_by_faces(src_uv, dst_uv, checker, a.res, pad_iters=a.pad)
+    bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
+    bi.pixels.foreach_set(to_bpy_pixels(baked))
+    bi.filepath_raw = a.baked
+    bi.file_format = "PNG"
+    bi.save()
+    stats["baked"] = a.baked
+    stats["bake_coverage"] = float(mask.mean())
+
+
+def main():
+    a = parse_args()
+    V, VT, F = read_obj(a.new)
+    idx = build_index(V, F, a.q)
+    kd = build_kd(V, F)
+
+    ob = bpy.data.objects[a.object]
+    me = ob.data
+    if not me.uv_layers:
+        me.uv_layers.new(name="UVMap")
+    uv = me.uv_layers.active
+
+    set_count, mismatched = _write_uv_layer(a, (uv, me, V, VT, F, idx, kd))
     print("SWAP uv_written=%d mismatched_faces=%d" % (set_count, len(mismatched)))
-
     stats = {"uv_written": set_count, "mismatched_faces": len(mismatched)}
 
     if a.checker:
-        img = checker_image(a.res)
-        bi = bpy.data.images.new("checker", a.res, a.res, alpha=False)
-        bi.pixels.foreach_set(to_bpy_pixels(img))
-        bi.filepath_raw = a.checker
-        bi.file_format = "PNG"
-        bi.save()
-        stats["checker"] = a.checker
-
+        _save_checker(a, stats)
     if a.baked:
-        Vo, VTo, Fo = read_obj(a.old)
-        ixo = build_index(Vo, Fo, a.q)
-        src_uv, dst_uv = [], []
-        for poly in me.polygons:
-            coords = [to_obj_space(me.vertices[me.loops[li].vertex_index].co) for li in poly.loop_indices]
-            key = face_key(coords, a.q)
-            cand_o = ixo.get(key)
-            cand_n = idx.get(key)
-            if not cand_o or not cand_n:
-                continue
-            fo = cand_o[0][0]
-            fn = cand_n[0][0]
-            vs_o, ts_o = Fo[fo]
-            vs_n, ts_n = F[fn]
-            # 角配对：**先按顶点索引**（同一网格重出 UV，顶点号不变；实测 8505/8508 逐角一致），
-            # 只有 bowtie 拆点的那几个面才退回按 3D 坐标最近。
-            # 早先只按坐标最近配对：岛被搬动/旋转后同面三角的角会错配，
-            # 真贴图上坏 7.6% 的面（棋盘替身看不出来，见 uv_tex_check）。
-            fcoords = cand_n[0][1]
-            sost = cand_o[0][1]
-            src_tri, dst_tri = [], []
-            for k in range(3):
-                dst_tri.append(VT[ts_n[k] - 1])
-                bo = next((j for j in range(3) if vs_o[j] == vs_n[k]), None)
-                if bo is None:
-                    c = fcoords[k]
-                    bo, bd = 0, 1e9
-                    for j, cc in enumerate(sost):
-                        d = abs(c[0] - cc[0]) + abs(c[1] - cc[1]) + abs(c[2] - cc[2])
-                        if d < bd:
-                            bo, bd = j, d
-                src_tri.append(VTo[ts_o[bo] - 1])
-            src_uv.append(src_tri)
-            dst_uv.append(dst_tri)
-        src_uv = np.array(src_uv, np.float32)
-        dst_uv = np.array(dst_uv, np.float32)
+        src_uv, dst_uv = _collect_baked_faces(a, me, (V, VT, F, idx))
         if a.tex:
-            # 真实贴图：bpy 像素缓冲第 0 行 = 图的下边 = v0，与内部数组同向，不翻转
-            outs = []
-            for tp in a.tex:
-                im = bpy.data.images.load(tp)
-                w, h = im.size
-                px = np.empty(w * h * 4, np.float32)
-                im.pixels.foreach_get(px)
-                src = px.reshape(h, w, 4)[..., :3]
-                baked, mask = bake_by_faces(src_uv, dst_uv, src, a.res, pad_iters=a.pad)
-                bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
-                bi.pixels.foreach_set(to_bpy_pixels(baked))
-                tag = os.path.splitext(os.path.basename(tp))[0]
-                for k in ("basecolor", "metallic", "normal", "roughness"):
-                    if k in tag.lower():
-                        tag = k
-                        break
-                else:
-                    tag = "basecolor" if not outs else tag      # 无关键字的通常是底色图
-                out = a.baked if len(a.tex) == 1 else \
-                    "%s_%s%s" % (os.path.splitext(a.baked)[0], tag, os.path.splitext(a.baked)[1])
-                bi.filepath_raw = out
-                bi.file_format = "PNG"
-                bi.save()
-                outs.append(out)
-                stats.setdefault("bake_coverage", float(mask.mean()))
-                print("SWAPBAKE %s src=%dx%d cov=%.3f" % (out, w, h, float(mask.mean())))
-            stats["baked"] = outs if len(outs) > 1 else outs[0]
-            stats["tex"] = list(a.tex)
+            _bake_textures(a, src_uv, dst_uv, stats)
         else:
-            checker = checker_image(a.res)
-            baked, mask = bake_by_faces(src_uv, dst_uv, checker, a.res, pad_iters=a.pad)
-            bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
-            bi.pixels.foreach_set(to_bpy_pixels(baked))
-            bi.filepath_raw = a.baked
-            bi.file_format = "PNG"
-            bi.save()
-            stats["baked"] = a.baked
-            stats["bake_coverage"] = float(mask.mean())
-
+            _bake_checker_preview(a, src_uv, dst_uv, stats)
     if a.out_blend:
         bpy.ops.wm.save_as_mainfile(filepath=a.out_blend)
         stats["out_blend"] = a.out_blend
-
     print("SWAPSTATS " + json.dumps(stats, ensure_ascii=False))
 
 
