@@ -2389,7 +2389,13 @@ def _flake8_f821(here: Path, rels):
 
 def _unbound_candidates(here: Path, scope, only):
     if scope == "all":
-        _it = here.rglob("*.py")
+        _all = []
+        for dirpath, dirnames, filenames in os.walk(here):
+            dirnames[:] = [d for d in dirnames if d != ".git"]
+            for name in filenames:
+                if name.endswith(".py"):
+                    _all.append(Path(dirpath) / name)
+        _it = sorted(_all)
     elif scope == "root":
         _it = here.glob("*.py")
     else:
@@ -2412,6 +2418,12 @@ class _FullF821Batch:
     def __init__(self, here: Path):
         self.here = here
         self.evidence = None
+        self._all_candidates = None
+
+    def all_candidates(self):
+        if self._all_candidates is None:
+            self._all_candidates = _unbound_candidates(self.here, "all", None)
+        return self._all_candidates
 
     @staticmethod
     def _stamp(st):
@@ -2427,7 +2439,7 @@ class _FullF821Batch:
         # Keep the original argument and diagnostics paths on Windows/aliased trees.
         if os.name != "posix" or not self.here.is_absolute() or self.here.resolve() != self.here:
             return None
-        cand = _unbound_candidates(self.here, "all", None)
+        cand = self.all_candidates()
         requested = {str(p): self._stamp(st) for p, _, st, *_ in metas}
         paths = {str(p): rel for p, rel in cand}
         if not requested.keys() <= paths.keys():

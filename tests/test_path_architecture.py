@@ -377,9 +377,7 @@ def test_local_script_refs_resolve():
     import re
     skip = {"tests", "archive", "reports", ".git", "__pycache__", ".work"}
     bad = []
-    for f in pa.HERE.rglob("*.py"):
-        if any(part in skip for part in f.relative_to(pa.HERE).parts):
-            continue
+    for f in pa._walk_py_files(pa.HERE):
         src = f.read_text(encoding="utf-8", errors="ignore")
         try:
             tree = ast.parse(src)

@@ -122,6 +122,24 @@ def _snapshot(here, roots=None) -> Roots:
     return Roots(tool_root=here, main_root=here.parent, reports_root=here / LOGICAL_TOOL_PREFIX)
 
 
+def _walk_py_files(root: Path, *, only_init: bool = False):
+    """Walk only scanned trees once, pruning skip dirs before descending (.git etc.)."""
+    root = Path(root)
+    for dirpath, dirnames, filenames in _os.walk(root):
+        base = Path(dirpath)
+        rel_parts = base.relative_to(root).parts
+        if any(part in SKIP_DIRS for part in rel_parts):
+            dirnames[:] = []
+            continue
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            if not name.endswith(".py"):
+                continue
+            if only_init and name != "__init__.py":
+                continue
+            yield base / name
+
+
 def _iter_scripts(root: Path) -> list[Path]:
     """registry 收编脚本 ∪ 盘上非跳过目录的 Python 脚本（未收编不等于不存在）。"""
     root = Path(root).resolve()
@@ -131,11 +149,8 @@ def _iter_scripts(root: Path) -> list[Path]:
         paths = [Path(p).resolve() for p in registry.script_paths(root)]
     except Exception:  # noqa: BLE001
         paths = []
-    for p in root.rglob("*.py"):
+    for p in _walk_py_files(root):
         if p.name == "__init__.py":
-            continue
-        rel = p.relative_to(root)
-        if any(part in SKIP_DIRS for part in rel.parts):
             continue
         if p.is_file():
             paths.append(p.resolve())
@@ -146,10 +161,8 @@ def _iter_scripts(root: Path) -> list[Path]:
 
 def _package_index(root: Path) -> dict:
     out = {}
-    for p in Path(root).rglob("__init__.py"):
+    for p in _walk_py_files(root, only_init=True):
         rel = p.relative_to(root)
-        if any(part in SKIP_DIRS for part in rel.parts):
-            continue
         pkg = rel.parent.as_posix().replace("/", ".")
         if pkg:
             out[pkg] = _module_id(rel.as_posix())
