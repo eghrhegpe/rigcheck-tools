@@ -39,7 +39,7 @@ OUT_NAME = "交付现状"
 def _epoch() -> str:
     """与截图栈同一个 epoch：manifest 里两边不同代就没法并读。"""
     try:
-        import shot as S
+        from core import shot_root as S
         return getattr(S, "CURRENT_EPOCH", "") or ""
     except Exception:
         return ""

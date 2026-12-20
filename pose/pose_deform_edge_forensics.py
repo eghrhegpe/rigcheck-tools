@@ -31,7 +31,7 @@ from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO  # noqa: E402
 ensure_utf8_stdio()
 
 from proc_io import write_json  # noqa: E402
-from tools.glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
+from core import glbchunk as _gg    # 容器 + accessor 唯一实现（已下沉 core）
 
 AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
 
@@ -121,7 +121,7 @@ def load_skinned(path):
     每个 primitive 的顶点先乘自己所在节点的世界矩阵烘到场景空间，随后统一按 W_mesh=I 蒙皮
     （等价于 jointMatrix' = W_joint @ IBM @ W_mesh），这样多节点/多 primitive 也只有一个坐标系。
     """
-    g, binc, _ = _gg.parse_glb(path)
+    g, binc, _ = _gg.parse_strict(path)
     if not g.get("skins"):
         raise SystemExit("没有 skin：这不是绑定件（生成源 GLB 没有权重）")
     skin = g["skins"][0]

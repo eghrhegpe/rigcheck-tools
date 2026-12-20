@@ -18,6 +18,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from proc_io import write_json  # noqa: E402
+from core.hand_curl import PALM_N, curl_bone  # noqa: E402  屈曲原语单源（mesh_si 共用）
 
 try:
     import bpy
@@ -25,8 +26,6 @@ except ModuleNotFoundError:                     # pragma: no cover
     bpy = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-PALM_N = np.array([0.325, -0.463, 0.824])       # 手部 PCA 最小特征向量（掌面法线）
 
 
 def parse_curl(s):
@@ -39,19 +38,6 @@ def parse_curl(s):
 def rest_co(ob):
     """静止坐标：必须读原始 mesh，不能读 evaluated（否则已经是变形后的坐标）。"""
     return np.array([ob.matrix_world @ v.co for v in ob.data.vertices], float)
-
-
-def curl_bone(pb, deg, palm_n=PALM_N):
-    """绕「骨向量 × 掌面法线」屈曲 deg 度（基空间轴换算）。"""
-    from mathutils import Matrix, Vector
-    bd = np.array(pb.bone.tail_local, float) - np.array(pb.bone.head_local, float)
-    bd /= np.linalg.norm(bd) + 1e-12
-    ax = np.cross(bd, np.asarray(palm_n, float))
-    ax /= np.linalg.norm(ax) + 1e-12
-    pb.rotation_mode = "QUATERNION"
-    pb.matrix_basis = Matrix.Rotation(math.radians(deg), 4,
-                                     pb.bone.matrix_local.to_3x3().inverted()
-                                     @ Vector(ax.tolist()))
 
 
 def main(argv=None):

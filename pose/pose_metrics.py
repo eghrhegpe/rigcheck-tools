@@ -81,7 +81,7 @@ def _topw(ob, i, k=2):
 
 def main():
     import numpy as np
-    from bind import bind_views as BV
+    from core.deform_stretch import edge_topo as _edge_topo, stretch as _stretch
 
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     o = _parse(argv)
@@ -92,7 +92,7 @@ def main():
     zs = sorted(p.z for p in rest)
     H = zs[int(0.998 * len(zs))] - zs[int(0.002 * len(zs))]
     gate = o["gate_mm"] or 9.0 * H
-    topo = BV._edge_topo([ob], [np.array([[p.x, p.y, p.z] for p in rest], dtype=np.float64)])
+    topo = _edge_topo([ob], [np.array([[p.x, p.y, p.z] for p in rest], dtype=np.float64)])
     n_edges = len(topo[0][1]) if topo and topo[0] else 0
     print("POSEMETRIC rig=%s verts=%d edges=%d H=%.1fmm gate=%.1fmm" % (arm.name, len(rest), n_edges, H * 1000, gate))
 
@@ -114,7 +114,7 @@ def main():
         m2 = ev.to_mesh()
         posed = [ev.matrix_world @ v.co for v in m2.vertices]
         disp = sorted((posed[i] - rest[i]).length * 1000.0 for i in range(len(rest)))
-        pv, peak, over = BV._stretch(topo, [np.array([[p.x, p.y, p.z] for p in posed], dtype=np.float64)], gate)
+        pv, peak, over = _stretch(topo, [np.array([[p.x, p.y, p.z] for p in posed], dtype=np.float64)], gate)
         sv = pv[0]
         sv_sorted = sorted(float(x) for x in sv)   # _stretch 内部已换成 mm，别再乘一次
         worst_i = int(np.argmax(sv))

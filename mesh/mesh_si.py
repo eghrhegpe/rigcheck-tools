@@ -29,7 +29,7 @@ import bpy
 from mathutils.bvhtree import BVHTree
 
 HERE = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-from hand import hand_pose as hp
+from core.hand_curl import curl_bone
 from core import finger_weight_rules as wc
 from rigcheck_util import parse_kv_argv
 from proc_io import write_json  # noqa: E402
@@ -79,7 +79,7 @@ def main():
         b.matrix_basis = Matrix.Identity(4)
     for f in [b for b in arm.pose.bones if wc.is_finger(b.name, side)]:
         if abs(deg) > 1e-6:
-            hp.curl_bone(f, deg)
+            curl_bone(f, deg)
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()

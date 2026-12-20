@@ -7,24 +7,19 @@
    "bind/bind_flow.py": 1,
    "bind/bind_gate.py": 4,
    "bind/bind_prebind_selftest.py": 1,
-   "deliver/deliver_shots.py": 1,
    "hair/hair_follow_sweep.py": 1,
    "mesh/mesh_selfint_true_depth.py": 2,
-   "mesh/mesh_si.py": 1,
-   "pose/pose_deform_edge_forensics.py": 1,
    "pose/pose_deform_ledger.py": 1,
    "pose/pose_foot_roll_probe.py": 1,
-   "pose/pose_metrics.py": 1,
    "pose/pose_sweep.py": 1,
    "section/section_matrix.py": 1,
    "shot/shot_base.py": 1,
    "shot/shot_hot_sidecar_backfill.py": 1,
    "skirt/skirt_gt_merged.py": 1,
    "skirt/skirt_rule_eval.py": 2,
-   "split/split_contract.py": 1,
-   "tripo/tripo_stageb.py": 2,
+   "tripo/tripo_stageb.py": 1,
    "variant/variant_scan.py": 1,
-   "variant/variant_select.py": 3
+   "variant/variant_select.py": 1
   }
  }
 }

@@ -137,7 +137,7 @@ def sidecar_load(base: Path, stem: str, suffix: str, src_path=None):
 
 def gate_facts(d: dict) -> dict:
     """从 g1gate JSON 取：verdict / 阻断代码 / 结构层三行的 exec / 结构签收数。"""
-    from tools.gate.g1gate import STRUCT_CODES          # 单源：别在选版里手抄代码表
+    from core.gate_codes import STRUCT_CODES          # 单源：别在选版里手抄代码表
     checks = d.get("checks") or []
     struct = {c.get("code"): c.get("exec") for c in checks if c.get("code") in STRUCT_CODES}
     return {
@@ -181,8 +181,8 @@ def structure_facts(src_path):
     if not (src_path and Path(src_path).is_file()):
         return {"err": "源件不在盘"}
     try:
-        from tools.gate import g1_pick
-        return g1_pick.structure_of(str(src_path))
+        from core.structure_probe import structure_of
+        return structure_of(str(src_path))
     except (OSError, ImportError, KeyError, IndexError, ValueError, TypeError,
             RuntimeError, AttributeError) as exc:
         return {"err": f"{type(exc).__name__}: {exc}"}

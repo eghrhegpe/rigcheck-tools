@@ -34,7 +34,8 @@ from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数�
 from core.rig_families import verdict as anatomy_verdict  # noqa: E402  （2026-12-20 下沉 core；无第三方依赖）
 from core.rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
 from core.glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
-    NUM_COMPONENTS as _NUM_COMPONENTS, tri_count as _tri_count  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
+    NUM_COMPONENTS as _NUM_COMPONENTS, tri_count as _tri_count, \
+    accessor_np  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7/R19）
 from paths_hash import REPO_ROOT, VOLUME_DIST, reports_root  # noqa: E402  报告根/资产库根唯一事实源
 from proc_io import write_json  # noqa: E402
 
@@ -42,36 +43,6 @@ try:                    # 头注既定「numpy 可选，用于加速权重扫描
     import numpy as _np
 except ImportError:
     _np = None
-
-_NP_DTYPE = {5120: "int8", 5121: "uint8", 5122: "int16",
-             5123: "uint16", 5125: "uint32", 5126: "float32"}
-
-
-def accessor_np(g, binc, idx):
-    """accessor → 二维 numpy 视图 (count×n)。无 numpy / sparse / 容器结构非常规一律回 None，
-    调用方退回 struct 慢路径——只加速批量扫描，不改任何读数语义。"""
-    if _np is None:
-        return None
-    a = g["accessors"][idx]
-    if "sparse" in a or a.get("componentType") not in _NP_DTYPE:
-        return None
-    n = _NUM_COMPONENTS.get(a.get("type"))
-    if not n or "bufferView" not in a:
-        return None
-    bv = g["bufferViews"][a["bufferView"]]
-    dt = _np.dtype(_NP_DTYPE[a["componentType"]]).newbyteorder("<")
-    item = dt.itemsize
-    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-    stride = bv.get("byteStride") or item * n
-    count = a.get("count", 0)
-    if count <= 0 or base % item or base + (count - 1) * stride + item * n > len(binc):
-        return None
-    tail = _np.frombuffer(binc, dtype=dt)[base // item:]
-    if stride == item * n:
-        if tail.size < count * n:
-            return None
-        return tail[:count * n].reshape(count, n)
-    return _np.lib.stride_tricks.as_strided(tail, shape=(count, n), strides=(stride, item))
 
 # 面数预算（超出只 WARN，因为不同管线阈值不同；改这里或传参）
 VERT_WARN = 200_000

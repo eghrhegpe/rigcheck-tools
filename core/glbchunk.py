@@ -1,5 +1,5 @@
 # AI生成
-"""glbchunk.py — GLB 容器的唯一解析实现（L0，纯 stdlib，不 import bpy / numpy）
+"""glbchunk.py — GLB 容器的唯一解析实现（L0，不 import bpy；numpy 仅在 accessor_np 中按需使用）
 
 为什么有它：2026-11-29 重复度锐评（`docs/critiques/README.md` R9-F5）实测，
 同一份「解 magic/version、遍历 chunk、取 JSON+BIN」在四个脚本里各写一遍：
@@ -78,6 +78,39 @@ def read_accessor(js, binc, idx):
     for k in range(a["count"]):
         out.append(struct.unpack_from("<" + fmt * n, binc, base + k * stride))
     return out
+
+
+_NP_DTYPE = {5120: "int8", 5121: "uint8", 5122: "int16",
+             5123: "uint16", 5125: "uint32", 5126: "float32"}
+
+
+def accessor_np(js, binc, idx):
+    """accessor → 二维 numpy 视图 (count×n)。无 numpy / sparse / 容器结构非常规一律回 None，
+    调用方退回 struct 慢路径——只加速批量扫描，不改任何读数语义。"""
+    try:
+        import numpy as _np
+    except ImportError:
+        return None
+    a = js["accessors"][idx]
+    if "sparse" in a or a.get("componentType") not in _NP_DTYPE:
+        return None
+    n = NUM_COMPONENTS.get(a.get("type"))
+    if not n or "bufferView" not in a:
+        return None
+    bv = js["bufferViews"][a["bufferView"]]
+    dt = _np.dtype(_NP_DTYPE[a["componentType"]]).newbyteorder("<")
+    item = dt.itemsize
+    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = bv.get("byteStride") or item * n
+    count = a.get("count", 0)
+    if count <= 0 or base % item or base + (count - 1) * stride + item * n > len(binc):
+        return None
+    tail = _np.frombuffer(binc, dtype=dt)[base // item:]
+    if stride == item * n:
+        if tail.size < count * n:
+            return None
+        return tail[:count * n].reshape(count, n)
+    return _np.lib.stride_tricks.as_strided(tail, shape=(count, n), strides=(stride, item))
 
 
 def iter_chunks(data: bytes, start: int = 12):

@@ -28,7 +28,7 @@ from mathutils.bvhtree import BVHTree
 
 from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
-from tools.asset import asset_contract as ac  # noqa: E402  五项的唯一实现
+from core import asset_contract as ac  # noqa: E402  五项的唯一实现（已下沉 core）
 from core import verdict_map as qa       # noqa: E402  六档 QA 结论（docs/1157，additive）
 from core import gate_rc                # noqa: E402  退出码语义唯一事实源
 from core import topology                        # noqa: E402  壳连通唯一实现
