@@ -147,44 +147,43 @@ def _render_layout_png(png_out, raster, area):
     Image.fromarray(img).save(png_out)
 
 
-def main(argv=None):
+def _parse_options(argv):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         print(__doc__)
-        return 2
+        return None
 
     def getopt(flag, default=None):
         return argv[argv.index(flag) + 1] if flag in argv else default
 
-    src = Path(argv[0])
-    if not src.is_file():
-        print(f"uv_island_stats: 文件不存在：{src}")
-        return 1
-    res = int(getopt("--res", "2048"))
-    png_out = getopt("--png")
-    json_out = getopt("--json")
+    return dict(src=Path(argv[0]), res=int(getopt("--res", "2048")),
+                png_out=getopt("--png"), json_out=getopt("--json"))
 
+
+def _load_obj(src):
     # ---- 读 OBJ（解析走 uv_peek.parse_uv 单源；负索引在其内部归一）----
     faces_v, faces_vt, vts, v_count, _mtllib, _tex = uv_peek.parse_uv(str(src))
     if not vts:
         print("uv_island_stats: vt=0（无 UV）")
-        return 1
+        return None
+    return faces_v, faces_vt, vts, v_count
+
+
+def _measure_layout(src, res, png_out, loaded):
+    faces_v, faces_vt, vts, v_count = loaded
     n_vt = len(vts)
     uv = np.array(vts, dtype=np.float64)
     print(f"vt={n_vt} faces={len(faces_v)}")
-
     corners, n_islands, n_islands_welded, island_of_face, n_isl_used = _island_layout(
         src, faces_v, faces_vt, vts, v_count)
     tri_vt, tri_island = _triangulate(faces_vt, corners, island_of_face, n_vt)
     area = _island_areas(uv, tri_vt, tri_island, n_isl_used)
     dist = _area_distribution(area)
-    total, top, big, sizes = dist["total"], dist["top"], dist["big"], dist["sizes"]
-
     ctx = _raster_context(uv, res)
     uniq = float(_raster_mask(uv, tri_vt, ctx).mean())
     if png_out:
         _render_layout_png(png_out, (uv, tri_vt, tri_island, ctx), area)
-
+    total, sizes = dist["total"], dist["sizes"]
     res_d = {
         "file": src.name,
         "tool_rev": TOOL_REV,
@@ -197,16 +196,31 @@ def main(argv=None):
         "islands_welded": n_islands_welded,
         "islands_raw": n_islands,
         "uv_total_area": float(total),
-        "topN_coverage": top,
-        "islands_ge_2pct": big,
+        "topN_coverage": dist["top"],
+        "islands_ge_2pct": dist["big"],
         "largest_island_pct": float(sizes[0] / total) if len(sizes) and total else 0.0,
         "median_island_pct": float(np.median(sizes) / total) if len(sizes) and total else 0.0,
         "unique_coverage": uniq,
         "grid": [ctx.W, ctx.H],
     }
+    return res_d
+
+
+def main(argv=None):
+    opts = _parse_options(argv)
+    if opts is None:
+        return 2
+    src = opts["src"]
+    if not src.is_file():
+        print(f"uv_island_stats: 文件不存在：{src}")
+        return 1
+    loaded = _load_obj(src)
+    if loaded is None:
+        return 1
+    res_d = _measure_layout(src, opts["res"], opts["png_out"], loaded)
     print(json.dumps(res_d, ensure_ascii=False, indent=2))
-    if json_out:
-        write_json(Path(json_out), res_d, indent=2)
+    if opts["json_out"]:
+        write_json(Path(opts["json_out"]), res_d, indent=2)
     return 0
 
 
