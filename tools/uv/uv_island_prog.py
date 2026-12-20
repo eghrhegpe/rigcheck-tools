@@ -65,7 +65,8 @@ def crown_moves(v, faces, old, paid, budget, depth=0):
     crease = _natural_crease_mask(v, faces, corners)
     lengths = np.linalg.norm(np.diff(v[edges], axis=1)[:, 0], axis=1)
     if depth:
-        for gain, top, count in cut.crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
+        ctx = cut.CutPathContext(faces, old, mesh, corners, lengths, crease)
+        for gain, top, count in cut.crease_paths(ctx, depth, budget):
             yield gain, top, f'path_{count}'
         return
     for kind, top, closed, k in cut.proposals(faces, old, edges, corners, mesh, lengths,

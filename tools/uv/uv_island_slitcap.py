@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """uv_island_slitcap.py — 细缝、帽片与弹性帽/鞋/手部相关几何辅助。"""
+from dataclasses import dataclass
 from tools.uv.uv_island_base import (
     area,
     chain,
@@ -111,7 +112,28 @@ def stretch_ok(weights, old, trial, labels, delta):
                   np.percentile(before, [95, 99]) + delta + 1e-10)
 
 
-def trim_slits(v, f, layout, labels, locked, weights, work, blender, limit, delta=None, growth=None, cap=False):
+@dataclass
+class TrimSlitsContext:
+    """Mesh/layout state and options for trim_slits."""
+    v: object
+    f: object
+    layout: object
+    labels: object
+    locked: object
+    weights: object
+    work: object
+    blender: object
+    limit: object
+    delta: object = None
+    growth: object = None
+    cap: bool = False
+
+
+def trim_slits(ctx):
+    v, f, layout, labels, locked, weights, work, blender, limit = (
+        ctx.v, ctx.f, ctx.layout, ctx.labels, ctx.locked, ctx.weights, ctx.work,
+        ctx.blender, ctx.limit)
+    delta, growth, cap = ctx.delta, ctx.growth, ctx.cap
     jobs, points, meshes = [], [], []
     offset = 0
     for label in np.unique(labels):
@@ -380,8 +402,27 @@ def cap_fit(v, f, ids, trial, growth, baseline, initial=None):
     return trial @ np.array([[c, s], [-s, c]]), hair.stats(radians + angle, weights)
 
 
-def elastic_cap_fit(v, f, ids, old, trial, growth, baseline, weights, limit, delta, labels):
+@dataclass
+class ElasticCapContext:
+    """Connected cap candidate state for forward-direction relaxation."""
+    v: object
+    f: object
+    ids: object
+    old: object
+    trial: object
+    growth: object
+    baseline: object
+    weights: object
+    limit: object
+    delta: object
+    labels: object
+
+
+def elastic_cap_fit(ctx):
     """Relax a connected candidate without splitting tips or reversing forward samples."""
+    v, f, ids, old, trial, growth, baseline, weights, limit, delta, labels = (
+        ctx.v, ctx.f, ctx.ids, ctx.old, ctx.trial, ctx.growth, ctx.baseline,
+        ctx.weights, ctx.limit, ctx.delta, ctx.labels)
     hair = plan.cut.hair
     local = {k: growth[i] for k, i in enumerate(ids)}
     subset = np.arange(len(ids))

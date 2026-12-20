@@ -48,6 +48,7 @@ from tools.uv.uv_island_base import (  # noqa: F401,E402
     winding_ok,
 )
 from tools.uv.uv_island_body import (  # noqa: F401,E402
+    BodyExchangeContext,
     _body_exchange_summary,
     _exchange_chart_screen_bucket,
     _init_body_exchange_state,
@@ -94,6 +95,8 @@ from tools.uv.uv_island_arap import (  # noqa: F401,E402
     normalize_multi_arap_params,
 )
 from tools.uv.uv_island_slitcap import (  # noqa: F401,E402
+    ElasticCapContext,
+    TrimSlitsContext,
     NoCandidate,
     area_check,
     cap_borders,

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """uv_island_body.py — body_exchange 候选队列、试解与报告摘要。"""
+from dataclasses import dataclass
 from tools.uv.uv_island_base import (
     _natural_crease_mask,
     area,
@@ -103,10 +104,12 @@ def _queue_body_exchange_options(ctx, st):
 
         if rec['release']:
             release_mask = np.array([not visible_edges.get(tuple(sorted(e)), True) for e in ee])
-            options = cut.joint_release(f[ids], old, base, cc, length, fold, release_mask,
+            ctx = cut.CutPathContext(f[ids], old, base, cc, length, fold)
+            options = cut.joint_release(ctx, release_mask,
                                         budget=4, min_depth=3, max_depth=8, pairs=1, screen=screen)
         else:
-            options = cut.crease_paths(f[ids], old, base, cc, length, fold, 2, 12, min_depth=1, screen=screen)
+            ctx = cut.CutPathContext(f[ids], old, base, cc, length, fold)
+            options = cut.crease_paths(ctx, 2, 12, min_depth=1, screen=screen)
         for option in options:
             if rec['release']:
                 _, top, depth, closed, groups = option
@@ -216,15 +219,32 @@ def _run_body_exchange_trials(ctx, st):
     return row
 
 
-def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False,
-                  release=False, *, budget_summary=False):
+@dataclass
+class BodyExchangeContext:
+    """Geometry and options for global paid-slit exchange search."""
+    v: object
+    f: object
+    layout: object
+    labels: object
+    weights: object
+    edges: object
+    adjacent: object
+    regions: object
+    parts: object
+    limit: object
+    delta: object
+    budget: object
+    garment: bool = False
+    release: bool = False
+    budget_summary: bool = False
+
+
+def body_exchange(ctx):
     '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
-    ctx = dict(v=v, f=f, layout=layout, labels=labels, weights=weights, edges=edges,
-               adjacent=adjacent, regions=regions, parts=parts, limit=limit, delta=delta,
-               budget=budget, garment=garment, release=release, budget_summary=budget_summary)
-    st = _init_body_exchange_state(ctx)
-    _queue_body_exchange_options(ctx, st)
-    return _run_body_exchange_trials(ctx, st)
+    data = vars(ctx).copy()
+    st = _init_body_exchange_state(data)
+    _queue_body_exchange_options(data, st)
+    return _run_body_exchange_trials(data, st)
 
 
 def _exchange_chart_screen_bucket(chart):

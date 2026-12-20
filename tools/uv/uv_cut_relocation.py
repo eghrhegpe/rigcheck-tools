@@ -2,6 +2,7 @@
 import argparse
 import json
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from collections import Counter, defaultdict
 from itertools import combinations
@@ -309,8 +310,21 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=No
                 break
 
 
-def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget, min_depth=2, screen=None):
+@dataclass(frozen=True)
+class CutPathContext:
+    """Shared relocation geometry for crease/release path search."""
+    faces: object
+    old: object
+    mesh: object
+    corners: object
+    lengths: object
+    crease: object
+
+
+def crease_paths(ctx, depth, budget, *, min_depth=2, screen=None):
     """Close a slit prefix and open a simple crease chain before a single solve."""
+    faces, old, mesh, corners, lengths, crease = (
+        ctx.faces, ctx.old, ctx.mesh, ctx.corners, ctx.lengths, ctx.crease)
     before = gaps(old, corners)
     initial = split_edges(mesh, corners)
     options = {}
@@ -361,9 +375,11 @@ def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget, min_
     yield from ranked[:budget]
 
 
-def joint_release(faces, old, mesh, corners, lengths, crease, release_mask,
-                  budget=16, min_depth=3, max_depth=8, pairs=2, screen=None):
+def joint_release(ctx, release_mask, *, budget=16, min_depth=3, max_depth=8,
+                  pairs=2, screen=None):
     """Close one or two slit groups and release a connected 3D fold chain."""
+    faces, old, mesh, corners, lengths, crease = (
+        ctx.faces, ctx.old, ctx.mesh, ctx.corners, ctx.lengths, ctx.crease)
     before = gaps(old, corners)
     initial = split_edges(mesh, corners)
     paths = list(c.slit_candidates(faces, old, paths_only=True))

@@ -144,7 +144,8 @@ class CutTests(unittest.TestCase):
         crease = np.array([e in ((1,6),(6,11)) for e in edges])
         def solve(mask, cost):
             lengths = np.where(crease,cost,2.)
-            return list(cut.crease_paths(faces,old,mesh,corners,lengths,mask,3,8))
+            ctx = cut.CutPathContext(faces, old, mesh, corners, lengths, mask)
+            return list(cut.crease_paths(ctx, 3, 8))
         with patch.object(cut, "split_edges", wraps=cut.split_edges) as scans:
             rows = solve(crease,1.)
         self.assertEqual(scans.call_count, 4, "each joined base needs only one full split scan")
@@ -156,10 +157,13 @@ class CutTests(unittest.TestCase):
         self.assertFalse(solve(crease,2.))
         self.assertFalse(solve(crease & (np.arange(len(edges))!=edges.index((1,6))),1.))
 
-        args = (faces,old,mesh,corners,np.where(crease,1.,2.),crease,2,8)
-        self.assertFalse(list(cut.crease_paths(*args,min_depth=1,screen=lambda closed:False)))
-        self.assertTrue(any(count==1 for _,_,count in
-                            cut.crease_paths(*args,min_depth=1,screen=lambda closed:True)))
+        ctx = cut.CutPathContext(faces, old, mesh, corners,
+                                 np.where(crease, 1., 2.), crease)
+        self.assertFalse(list(cut.crease_paths(ctx, 2, 8, min_depth=1,
+                                               screen=lambda closed: False)))
+        self.assertTrue(any(count == 1 for _, _, count in
+                            cut.crease_paths(ctx, 2, 8, min_depth=1,
+                                             screen=lambda closed: True)))
 
     def test_turn_cone_limits_straightening_both_sides(self):
         mesh = np.arange(3).reshape(1,3)

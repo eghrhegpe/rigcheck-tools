@@ -19,9 +19,10 @@ class CoarsenTests(unittest.TestCase):
         mesh, edges, corners = cut.network(faces, old, {(0, 1)})
         self.assertTrue(cut.gaps(old, corners)[0])
         # A closed slit cannot donate credit for a release on its own.
-        got = list(cut.joint_release(faces, old, mesh, corners,
-                                     np.ones(len(edges)), np.ones(len(edges), bool),
-                                     np.ones(len(edges), bool), min_depth=1, max_depth=2))
+        ctx = cut.CutPathContext(faces, old, mesh, corners,
+                                 np.ones(len(edges)), np.ones(len(edges), bool))
+        got = list(cut.joint_release(ctx, np.ones(len(edges), bool),
+                                     min_depth=1, max_depth=2))
         self.assertEqual(got, [])
 
     def test_uv_island_count_matches_chart_contract(self):
@@ -59,9 +60,10 @@ class CoarsenTests(unittest.TestCase):
         for region in ('sleeve', 'other'):
             with self.subTest(region=region):
                 layout = original.copy()
-                row = tool.body_exchange(v,f,layout,np.zeros(3,int),np.ones(3),
-                                         edges,adjacent,{},np.repeat(region,3),2.,.05,2,
-                                         garment=True,release=True,budget_summary=True)
+                row = tool.body_exchange(tool.BodyExchangeContext(
+                    v, f, layout, np.zeros(3, int), np.ones(3),
+                    edges, adjacent, {}, np.repeat(region, 3), 2., .05, 2,
+                    garment=True, release=True, budget_summary=True))
                 self.assertEqual(row['charts'][0]['skip'],'outside joint release regions')
                 summary = row['budget_summary']
                 screen = summary['chart_screen']
@@ -96,8 +98,9 @@ class CoarsenTests(unittest.TestCase):
                 with self.subTest(screen=screen, garment=garment):
                     plain, diagnostic = layout.copy(), layout.copy()
                     args = (np.array(labels),np.ones(3),edges,adjacent,{},parts,2.,.05,2,garment)
-                    legacy = tool.body_exchange(v,f,plain,*args)
-                    row = tool.body_exchange(v,f,diagnostic,*args,budget_summary=True)
+                    legacy = tool.body_exchange(tool.BodyExchangeContext(v, f, plain, *args))
+                    row = tool.body_exchange(tool.BodyExchangeContext(
+                        v, f, diagnostic, *args, budget_summary=True))
                     summary = row.pop('budget_summary')
                     self.assertEqual(row,legacy)
                     self.assertEqual(summary['chart_screen'],screen)
@@ -121,7 +124,8 @@ class CoarsenTests(unittest.TestCase):
             j = int(faces[0, 0]) // 2
             return np.arange(9).reshape(3, 3), edges[j:j+3], corners
 
-        def propose(faces, _uv, mesh, *_args, **_kwargs):
+        def propose(ctx, _depth, _budget, *_args, **_kwargs):
+            faces, mesh = ctx.faces, ctx.mesh
             for kind, links in enumerate((((1, 0), (3, 2)), ((5, 4), (7, 6)))):
                 top = mesh.copy() + int(faces[0, 0])*2
                 for child, parent in links:
@@ -149,9 +153,10 @@ class CoarsenTests(unittest.TestCase):
                 ):
                     mocks.enter_context(patch.object(obj, name, side_effect=fn))
                 mocks.enter_context(patch.object(cut, "gaps", side_effect=[before]*3 + [after0, after0, after1]))
-                row = tool.body_exchange(v, f, layout, labels, np.ones(9), edges, [[0, 1]]*9,
-                                         {}, np.repeat(["lower_body", "other", "skirt"], 3), 2., .1, budget,
-                                         budget_summary=True)
+                row = tool.body_exchange(tool.BodyExchangeContext(
+                    v, f, layout, labels, np.ones(9), edges, [[0, 1]]*9,
+                    {}, np.repeat(["lower_body", "other", "skirt"], 3), 2., .1, budget,
+                    budget_summary=True))
             self.assertEqual(attempts, [(2, 0), (1, 0), (0, 0), (2, 1)][:budget])
             self.assertEqual((row["trials"], row["accepted"], row["options"]), (budget, budget-1, 6))
             self.assertEqual([p["first_face"] for p in row["picks"]], [3, 0, 6][:budget-1])

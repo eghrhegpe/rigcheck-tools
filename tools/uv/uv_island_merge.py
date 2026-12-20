@@ -23,9 +23,11 @@ from tools.uv.uv_island_base import (
     sleeve_fit,
     winding_ok,
 )
-from tools.uv.uv_island_body import body_exchange
+from tools.uv.uv_island_body import BodyExchangeContext, body_exchange
 from tools.uv.uv_island_arap import multi_arap
 from tools.uv.uv_island_slitcap import (
+    ElasticCapContext,
+    TrimSlitsContext,
     cap_fit,
     cap_links,
     cap_scope_regions,
@@ -302,8 +304,9 @@ def _merge_accept_round(ctx, batch, trials):
                     trial, stats = cap_fit(v, f, ids, trial, growth, previous)
                     if elastic:
                         attempts += 1
-                        trial, stats, changed = elastic_cap_fit(
-                            v, f, ids, layout[ids], trial, growth, previous, weights[ids], limit, delta, labels[ids])
+                        trial, stats, changed = elastic_cap_fit(ElasticCapContext(
+                            v, f, ids, layout[ids], trial, growth, previous, weights[ids],
+                            limit, delta, labels[ids]))
                         relaxed_count += int(changed)
                 else:
                     trial, stats = direction_fit(v, f, ids, trial, growth)
@@ -388,9 +391,10 @@ def _merge_optional_stages(ctx):
     history = ctx['history']; locked = ctx['locked']; tail_growth = ctx['tail_growth']
     init = ctx['init']; relocate = ctx['relocate']; multi = ctx['multi']
     if init in ('body-exchange', 'garment-flow'):
-        history.append(body_exchange(v, f, layout, labels, weights, edges, adjacent, regions, parts, limit, delta, relocate,
-                                     init == 'garment-flow', release=ctx['joint_release'],
-                                     budget_summary=ctx['body_exchange_summary']))
+        history.append(body_exchange(BodyExchangeContext(
+            v, f, layout, labels, weights, edges, adjacent, regions, parts, limit, delta, relocate,
+            init == 'garment-flow', release=ctx['joint_release'],
+            budget_summary=ctx['body_exchange_summary'])))
     elif multi:
         history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions,
                                   limit=limit, delta=delta, steps=multi, relocate=relocate,
@@ -398,8 +402,9 @@ def _merge_optional_stages(ctx):
     if ctx['local_slit']:
         history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta, ctx['arap']))
     for _ in range(ctx['slit_rounds']):
-        row = trim_slits(v, f, layout, labels, locked, weights, ctx['work'], ctx['blender'],
-                         limit, delta, tail_growth, cap=ctx['scope'] == 'cap')
+        row = trim_slits(TrimSlitsContext(
+            v, f, layout, labels, locked, weights, ctx['work'], ctx['blender'],
+            limit, delta=delta, growth=tail_growth, cap=ctx['scope'] == 'cap'))
         history.append(row)
         print(row, flush=True)
         if not row['accepted']:
