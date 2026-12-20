@@ -106,9 +106,12 @@ class T1_单源指向工具仓(unittest.TestCase):
             "tex/tex_normalize.py", "status_scan.py", "run.py", "tools/rig/verdict_plan.py",
             "tools/uv/outfit_scope.py", "infrastructure/inventory/script_audit.py",
         )
+        import registry
         offenders = []
         for name in files:
-            for no, ln in enumerate((HERE / name).read_text(encoding="utf-8").splitlines(), 1):
+            p = registry.script_file(HERE, name)
+            self.assertTrue(p.is_file(), f"路径已迁移（用 registry 解析）：{name}")
+            for no, ln in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
                 if "HERE" in ln and '"reports"' in ln and not ln.lstrip().startswith("#"):
                     offenders.append(f"{name}:{no}: {ln.strip()}")
         self.assertEqual(offenders, [], f"迁移过的消费者又回到 HERE/reports：{offenders}")
