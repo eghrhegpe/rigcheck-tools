@@ -320,6 +320,10 @@ def flip_breakdown(V, F, UVc, zero_tol=1e-12):
         signed_can = 0.0
         for fi in grp:
             uv = UVc[fi]
+            if not np.isfinite(uv).all():
+                face_raw[fi] = 0.0
+                face_can[fi] = 0.0
+                continue
             a2 = float((uv[1, 0] - uv[0, 0]) * (uv[2, 1] - uv[0, 1]) -
                        (uv[1, 1] - uv[0, 1]) * (uv[2, 0] - uv[0, 0]))
             face_raw[fi] = a2

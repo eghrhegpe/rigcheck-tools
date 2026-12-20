@@ -48,11 +48,21 @@ def t_single_folded_face_in_chart_counted_as_local_fold():
     assert r["mirror_faces"] == 0
 
 
+def t_nonfinite_uv_does_not_poison_area_fraction():
+    V, F = _quad()
+    UV = np.array([[[0, 0], [1, 0], [0, 1]], [[1, 0], [1, 1], [0, 1]]], float)
+    UV[1, 1] = np.nan   # 未覆盖角点（transfer_surface 用 NaN 标记）
+    r = sc.flip_breakdown(V, F, UV)
+    assert np.isfinite(r["local_fold_area_frac"]) and np.isfinite(r["mirror_area_frac"])
+    assert r["raw_flipped_faces"] == 0 and r["local_fold_faces"] == 0
+
+
 def main():
     t_positive_chart_no_flips(); print("PASS t_positive_chart_no_flips")
     t_whole_island_mirror_counted_as_mirror_not_local(); print("PASS t_whole_island_mirror_counted_as_mirror_not_local")
     t_single_folded_face_in_chart_counted_as_local_fold(); print("PASS t_single_folded_face_in_chart_counted_as_local_fold")
-    print("3/3 PASS")
+    t_nonfinite_uv_does_not_poison_area_fraction(); print("PASS t_nonfinite_uv_does_not_poison_area_fraction")
+    print("4/4 PASS")
 
 
 if __name__ == "__main__":
