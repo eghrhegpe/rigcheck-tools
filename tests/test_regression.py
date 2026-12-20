@@ -5444,7 +5444,6 @@ class TestToollintRefusal(unittest.TestCase):
             return real(name, *a, **k)
 
         with mock.patch.object(builtins, "__import__", side_effect=fake):
-            sys.modules.pop("rigcheck_tools", None)
             with self.assertRaises(toollint.CheckUnavailable) as cm:
                 toollint._buckets(HERE, ["a", "b"])
         self.assertIn("rigcheck_tools", str(cm.exception))
@@ -5459,7 +5458,6 @@ class TestToollintRefusal(unittest.TestCase):
             return real(name, *a, **k)
 
         with mock.patch.object(builtins, "__import__", side_effect=fake):
-            sys.modules.pop("rigcheck_tools", None)
             with self.assertRaises(toollint.CheckUnavailable):
                 toollint.check_blender_dep(HERE)
 
@@ -5472,42 +5470,90 @@ class TestToollintRefusal(unittest.TestCase):
         self.assertEqual(b["tool"], 1, f"{stem} 在登记表里，必须算 tool 桶")
         self.assertGreater(len(rigcheck_tools.TOOLS), 10)
 
-    def _run_with_catalog_read(self, catalog_missing, later_violation=False):
-        import registry
-
-        original = Path.read_text
-
-        def read(path, *args, **kwargs):
-            if catalog_missing and path == HERE / registry.CATALOG_NAME:
-                raise FileNotFoundError(registry.CATALOG_NAME)
-            return original(path, *args, **kwargs)
-
-        later = [("demo_tool", "py", True)] if later_violation else []
-        with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(Path, "read_text", read), \
-                mock.patch.object(toollint, "check_blender_dep", return_value=(later, [], 1)), \
-                contextlib.redirect_stdout(io.StringIO()) as out:
-            rc = toollint.run(Path(d), HERE)
-        return rc, out.getvalue()
-
     def test_standalone_uses_catalog_not_main_docs(self):
-        _, out = self._run_with_catalog_read(catalog_missing=False)
-        self.assertRegex(out, r"toollint/index-coverage：覆盖 [1-9][0-9]* / [1-9][0-9]*，缺 0")
-        self.assertNotIn("找不到 docs/016", out)
+        """保留一次真实仓集成；g04 只跑增量，不能替代这条。"""
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as out:
+            toollint.run(Path(d), HERE)
+        output = out.getvalue()
+        self.assertRegex(output, r"toollint/index-coverage：覆盖 [1-9][0-9]* / [1-9][0-9]*，缺 0")
+        self.assertNotIn("找不到 docs/016", output)
 
-    def test_run_refuses_without_catalog(self):
-        rc, out = self._run_with_catalog_read(catalog_missing=True)
-        self.assertEqual(rc, 2)
-        self.assertIn("TOOL_CATALOG.txt 无法读取", out)
-        self.assertIn("拒绝执行", out)
+    def _run_catalog_fixture(self, catalog_state, *, later_violation=False):
+        import registry
+        import rigcheck_tools
+        from proc_io import git_argv, run_capture
+
+        with tempfile.TemporaryDirectory() as d:
+            root, here = Path(d) / "project", Path(d) / "tools"
+            root.mkdir()
+            here.mkdir()
+            # 不继承提交钩子的真实 GIT_INDEX_FILE、GIT_DIR 和工作树。
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            with mock.patch.dict(os.environ, env, clear=True):
+                def git(*args):
+                    run_capture(git_argv(here, *args), check=True, timeout=10)
+
+                git("init", "-q")
+                git("config", "core.hooksPath", ".git/hooks")
+                hook = here / ".git" / "hooks" / "pre-push"
+                hook.parent.mkdir(exist_ok=True)
+                hook.write_text("#!/bin/sh\n# RIGCHECK_HOOK_PROBE\nexit 0\n", encoding="utf-8")
+                hook.chmod(0o755)
+                (here / "rigcheck_tools.py").touch()  # 触发工具仓目录判据，不导入这个标记文件
+                (here / "demo.py").write_text(
+                    "import bpy\n" if later_violation else "pass\n", encoding="utf-8")
+                git("add", "demo.py", "rigcheck_tools.py")
+                git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+                catalog = here / registry.CATALOG_NAME
+                if catalog_state == "valid":
+                    catalog.write_text(registry.CATALOG_HEADER + "demo.py\nrigcheck_tools.py\n",
+                                       encoding="utf-8", newline="\n")
+                elif catalog_state == "stale":
+                    catalog.write_text(registry.CATALOG_HEADER + "rigcheck_tools.py\n",
+                                       encoding="utf-8", newline="\n")
+                elif catalog_state == "unreadable":
+                    catalog.write_bytes(b"\xff")
+                else:
+                    self.assertEqual(catalog_state, "missing")
+                # 小仓没有生产公共库或查看器。目录读盘、宿主扫描、返回码编排全部真跑。
+                with mock.patch.object(sys, "path", sys.path.copy()), \
+                        mock.patch.object(rigcheck_tools, "TOOLS",
+                                          {"demo_tool": {"file": "demo.py", "runner": "py"}}), \
+                        mock.patch.object(rigcheck_tools, "PUBLIC_LAYER", {}), \
+                        mock.patch.object(toollint, "check_outfit_source_alignment", return_value=[]), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    rc = toollint.run(root, here)
+                return rc, out.getvalue()
+
+    def test_run_distinguishes_missing_unreadable_and_stale_catalog(self):
+        for state, expected in (("valid", 0), ("stale", 1), ("missing", 2), ("unreadable", 2)):
+            with self.subTest(catalog=state):
+                rc, out = self._run_catalog_fixture(state)
+                self.assertEqual(rc, expected, out)
+                if expected == 2:
+                    self.assertIn("TOOL_CATALOG.txt 无法读取", out)
+                    self.assertIn("拒绝执行", out)
+                    self.assertNotIn("toollint/index-coverage：覆盖", out)
+                else:
+                    coverage = "覆盖 2 / 2，缺 0" if state == "valid" else "覆盖 1 / 2，缺 1"
+                    self.assertIn(coverage, out)
+                    self.assertNotIn("拒绝执行", out)
 
     def test_refusal_beats_later_violation(self):
-        rc, out = self._run_with_catalog_read(catalog_missing=True, later_violation=True)
-        self.assertEqual(rc, 2, "拒跑优先：既没法判又撞违规，退 2 不是 1")
-        self.assertIn("demo_tool: runner=py import_bpy=True", out)
-        self.assertIn("TOOL_CATALOG.txt 无法读取", out)
-        self.assertIn("拒绝执行", out)
-
+        for state, expected in (("missing", 2), ("valid", 1)):
+            with self.subTest(catalog=state):
+                rc, out = self._run_catalog_fixture(state, later_violation=True)
+                self.assertEqual(rc, expected, out)
+                self.assertIn("demo_tool: runner=py import_bpy=True", out)
+                refusal = "TOOL_CATALOG.txt 无法读取"
+                if expected == 2:
+                    self.assertIn(refusal, out)
+                    self.assertIn("拒绝执行", out)
+                    self.assertLess(out.index(refusal), out.index("demo_tool: runner=py"))
+                else:
+                    self.assertNotIn(refusal, out)
+                    self.assertNotIn("拒绝执行", out)
 
 
 class TestSeamReadingBad(unittest.TestCase):
