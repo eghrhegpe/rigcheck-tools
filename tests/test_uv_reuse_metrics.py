@@ -34,11 +34,9 @@ def _plane():
 def _two_chart():
     V = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0],
                   [0, 1, 0], [1, 1, 0], [2, 1, 0]], float)
-    F = np.array([[0, 1, 4], [1, 2, 5], [3, 4, 1], [4, 5, 2]], int)
-    UV = np.array([[[0.0, 0.0], [0.5, 0.0], [0.5, 0.5]],
-                   [[0.5, 0.0], [1.0, 0.0], [1.0, 0.5]],
-                   [[0.0, 1.0], [0.5, 1.0], [0.5, 0.5]],
-                   [[0.5, 1.0], [1.0, 1.0], [1.0, 0.5]]], float)
+    F = np.array([[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]], int)
+    UV = 0.25 * V[F, :2]
+    UV[2:, :, 0] += 0.25
     return V, F, UV
 
 
@@ -67,11 +65,8 @@ def t_seam_preserved_on_coarse_mesh():
 
 def t_seam_destroyed_when_continuous():
     V, F, UV = _two_chart()
-    # 低模两侧都压到左半 chart 的连续 UV（缝被抹掉）
-    flat = np.array([[[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]],
-                     [[0.2, 0.1], [0.3, 0.1], [0.3, 0.2]],
-                     [[0.1, 0.3], [0.2, 0.3], [0.2, 0.2]],
-                     [[0.2, 0.3], [0.3, 0.3], [0.3, 0.2]]], float)
+    # 同一几何的连续 UV，两侧图岛已连在一起。
+    flat = 0.1 * V[F, :2] + 0.1
     rep = rm.seam_breakage(V, F, UV, V, F, flat, uv_sep=0.02)
     assert rep["destroyed"] >= 1, rep
     assert rep["preserved"] == 0
@@ -95,14 +90,54 @@ def t_added_seam_uses_low_vertex_coords():
     Vl = V[perm]
     Fl = inv[F]
     # 原坐标 UV 按新顶点重排（保持与 _two_chart 相同的 chart 划分）
-    UVv = np.zeros((len(V), 2))
-    for f in range(len(F)):
-        for k in range(3):
-            UVv[F[f, k]] = UV[f, k]
-    UVl = UVv[perm][Fl]
+    UVl = UV.copy()   # 只重排 3D 顶点，不合并缝两侧的面角 UV。
     rep_fixed = rm.seam_breakage(V, F, UV, Vl, Fl, UVl, uv_sep=0.02)
     assert rep_fixed["added_seams"] == 0, rep_fixed
     assert rep_fixed["preserved_frac"] > 0.5, rep_fixed
+
+
+def t_continuous_uv_not_seam_at_different_texel_densities():
+    V, F, UV = _two_chart()
+    for scale in (0.1, 0.5, 2.0):
+        low_uv = scale * V[F, :2] + 0.1
+        rep = rm.seam_breakage(V, F, UV, V, F, low_uv)
+        assert rep["source_seams"] > 0
+        assert rep["destroyed"] == rep["source_seams"], rep
+        assert rep["preserved"] == rep["unmatched"] == 0, rep
+
+
+def t_uncovered_or_nonfinite_seam_is_unmatched():
+    V, F, UV = _two_chart()
+    for low_v, low_uv in ((V + [0, 0, 5], UV),
+                          (V, np.full_like(UV, np.nan))):
+        rep = rm.seam_breakage(V, F, UV, low_v, F, low_uv)
+        assert rep["source_seams"] > 0
+        assert rep["unmatched"] == rep["source_seams"], rep
+        assert rep["preserved"] == rep["destroyed"] == 0, rep
+
+
+def t_face_reuse_weights_the_low_surface():
+    F = np.array([[0, 1, 2], [3, 4, 5]])
+    low = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],
+                    [2, 0, 0], [4, 0, 0], [2, 2, 0]], float)
+    high = low[::-1].copy()   # 高模编号空间不同，面面积顺序恰好相反。
+    uv = 0.1 * low[F, :2]
+    changed = uv.copy()
+    changed[1] += 0.1
+    correspondences = dict(high_uvc=uv, uncovered=np.zeros((2, 3), bool),
+                           cross_chart_faces=np.zeros(2, bool))
+    rep = rm.face_reuse(high, F, uv, low, F, changed, transfer=correspondences)
+    assert rep["face_reuse_frac"] == 0.5, rep
+    np.testing.assert_allclose(rep["area_weighted_reuse"], 0.2)
+
+
+def t_texel_reuse_skips_nonfinite_faces_on_either_input():
+    _, F, UV, _ = _plane()
+    good = rm.texel_reuse(F[:1], UV[:1], F[:1], UV[:1], res=32)
+    for invalid in (np.nan, np.inf, -np.inf):
+        bad = UV[:2].copy()
+        bad[1, 0, 0] = invalid
+        assert rm.texel_reuse(F[:2], bad, F[:2], bad, res=32) == good
 
 
 def main():
@@ -118,7 +153,15 @@ def main():
     print("PASS t_seam_na_for_new_atlas")
     t_added_seam_uses_low_vertex_coords()
     print("PASS t_added_seam_uses_low_vertex_coords")
-    print("6/6 PASS")
+    t_continuous_uv_not_seam_at_different_texel_densities()
+    print("PASS t_continuous_uv_not_seam_at_different_texel_densities")
+    t_uncovered_or_nonfinite_seam_is_unmatched()
+    print("PASS t_uncovered_or_nonfinite_seam_is_unmatched")
+    t_face_reuse_weights_the_low_surface()
+    print("PASS t_face_reuse_weights_the_low_surface")
+    t_texel_reuse_skips_nonfinite_faces_on_either_input()
+    print("PASS t_texel_reuse_skips_nonfinite_faces_on_either_input")
+    print("10/10 PASS")
 
 
 if __name__ == "__main__":

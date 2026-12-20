@@ -86,12 +86,13 @@ def _barycentric(p, a, b, c):
 
 def _closest_point_tri(p, a, b, c):
     """点到三角最近点（Ericson），返回 (closest, 距离, 重心)。退化返回 None。"""
-    bary = _barycentric(p, a, b, c)
-    if bary is None:
+    from core.si_geom import closest_on_tris
+
+    # Clamping barycentrics does not give the Euclidean projection onto an edge.
+    cp = closest_on_tris(p[None], a[None], b[None], c[None])[0, 0]
+    bary = _barycentric(cp, a, b, c)
+    if bary is None or not np.isfinite(bary).all():
         return None
-    bary = np.clip(bary, 0.0, 1.0)
-    bary = bary / bary.sum()
-    cp = bary[0] * a + bary[1] * b + bary[2] * c
     return cp, float(np.linalg.norm(p - cp)), bary
 
 
@@ -160,17 +161,17 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
     Vh, Fh : 高模顶点 / 三角面（0-based）
     UVh    : (nf, 3, 2) 高模逐角点 UV
     Vl, Fl : 低模顶点 / 三角面
-    max_dist : uncovered 距离阈值；缺省取 bbox_diag 的 0.5%
+    max_dist : 面心及每角点到匹配表面的距离阈值；缺省取 bbox_diag 的 0.5%
     bbox_diag : 高模包围盒对角（缺省自算）
     normal_filter : True（默认）时在最近若干候选高模面里优先选与低模面几何法线
         同向（dot > 0）的面，避免薄片/双层衣物上选中背面种子导致 UV 镜像翻转；
         无同向候选时退回最近距离。
-    candidate_k : 质心 KDTree 候选数；缺省开法线过滤 24、关闭 12。
+    candidate_k : 法线不匹配时搜索同向面的质心 KDTree 候选数（缺省 24）。
     chart_atol : 高模 chart 合并的 UV 容差（默认 1e-6）。
 
     返回
     ----
-    dict(low_uvc (nf,3,2) 低模角点 UV, high_uvc (nf,3,2) 种子高模三角插值 UV,
+    dict(low_uvc (nf,3,2) 低模角点 UV, high_uvc (nf,3,2) 种子 chart 插值 UV,
          uncovered (nf,3) bool, face_chart (nf,) 种子 chart,
          cross_chart_faces (nf,) 无约束最近 chart 与种子不一致的跨缝面,
          dist (nl,), tri_id (nl,))
@@ -184,6 +185,7 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
     if max_dist is None:
         max_dist = 0.005 * bbox_diag
+    distance_tie_tol = 1e-12 * max(bbox_diag, 1.0)
 
     mesh = trimesh.Trimesh(vertices=Vh, faces=Fh, process=False)
     q = trimesh.proximity.ProximityQuery(mesh)
@@ -192,13 +194,11 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
     Vhw, Fhw = _weld(Vh, Fh)
     chart_root = _high_chart_root(Fhw, UVh, atol=float(chart_atol))
 
-    # 面级对应：低模面心在高模三角质心 KDTree 里取候选，选最近三角作为该面的
-    # 对应高模面；角点只在这张对应三角上做重心插值。源网格按面复制顶点，逐顶点
-    # 最近邻会在缝顶点的重复副本间随机跳三角，面级对应可避免该问题。
-    cents = Vh[Fh].mean(axis=1)
-    kd_all = cKDTree(cents)
-    K = int(candidate_k) if candidate_k is not None else (24 if normal_filter else 12)
+    # 先用实际三角表面的最近点确定面级种子，质心只用于同向面的备选。
+    # 保持面内 chart 一致；同 chart 的精确最近角点不必压回种子三角边缘。
     if normal_filter:
+        kd_all = cKDTree(Vh[Fh].mean(axis=1))
+        K = int(candidate_k) if candidate_k is not None else 24
         def _tri_normals(V, F):
             n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
             ln = np.linalg.norm(n, axis=1, keepdims=True)
@@ -206,7 +206,7 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         n_h = _tri_normals(Vh, Fh)
         n_l = _tri_normals(Vl, Fl)
 
-    _, dist0, tri0 = q.on_surface(Vl)
+    closest0, dist0, tri0 = q.on_surface(Vl)
 
     low_uvc = np.full((n_f, 3, 2), np.nan)
     high_uvc = np.full((n_f, 3, 2), np.nan)
@@ -216,50 +216,56 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
 
     if n_f:
         cent_l = Vl[Fl].mean(axis=1)
-        _, _, tri0_cent = q.on_surface(cent_l)
+        _, dist_cent, tri0_cent = q.on_surface(cent_l)
     for fi in range(n_f):
-        cent = Vl[Fl[fi]].mean(axis=0)
-        cand = kd_all.query(cent, k=min(K, len(Fh)))[1]
-        if np.isscalar(cand):
-            cand = [cand]
-        best_t, best_d = int(tri0_cent[fi]), np.inf
-        best_same_t, best_same_d = None, np.inf
-        l_norm = n_l[fi] if normal_filter else None
-        for ci in cand:
-            t = int(ci)
-            res = _closest_point_tri(cent, Vh[Fh[t, 0]], Vh[Fh[t, 1]], Vh[Fh[t, 2]])
-            if res is None:
-                continue
-            _, d, _ = res
-            if d < best_d:
-                best_t, best_d = t, d
-            if normal_filter and float(np.dot(l_norm, n_h[t])) > 0.0:
-                if d < best_same_d:
-                    best_same_t, best_same_d = t, d
-        if normal_filter and best_same_t is not None:
-            best_t, best_d = best_same_t, best_same_d
+        best_t, best_d = int(tri0_cent[fi]), float(dist_cent[fi])
+        if normal_filter and float(np.dot(n_l[fi], n_h[best_t])) <= 0.0:
+            cent = cent_l[fi]
+            cand = np.atleast_1d(kd_all.query(cent, k=min(K, len(Fh)))[1])
+            best_same_t, best_same_d = None, np.inf
+            for t in cand:
+                if float(np.dot(n_l[fi], n_h[t])) <= 0.0:
+                    continue
+                res = _closest_point_tri(cent, *Vh[Fh[t]])
+                if res is not None and res[1] < best_same_d:
+                    best_same_t, best_same_d = int(t), res[1]
+            if best_same_t is not None:
+                best_t, best_d = best_same_t, best_same_d
         seed = int(chart_root[best_t])
         face_chart[fi] = seed
-        if best_d > max_dist:
+        if not np.isfinite(best_d) or best_d > max_dist:
             uncovered[fi, :] = True
             continue
-        for ki, v in enumerate(Fl[fi]):
-            v = int(v)
-            res = _closest_point_tri(Vl[v], Vh[Fh[best_t, 0]], Vh[Fh[best_t, 1]],
-                                     Vh[Fh[best_t, 2]])
-            if res is None:
+        # Nearby evidence in a different source chart remains a cross-seam warning
+        # even when that corner cannot safely be interpolated in the chosen chart.
+        vertices = Fl[fi]
+        cross[fi] = bool(np.any((dist0[vertices] <= max_dist)
+                                & (chart_root[tri0[vertices]] != seed)))
+        for ki, v in enumerate(vertices):
+            nearest = int(tri0[v])
+            t = best_t
+            if nearest == best_t:
+                d = dist0[v]
+                bary = _barycentric(closest0[v], *Vh[Fh[t]])
+            else:
+                res = _closest_point_tri(Vl[v], *Vh[Fh[best_t]])
+                d = res[1] if res is not None else np.inf
+                bary = res[2] if res is not None else None
+                if (chart_root[nearest] == seed and dist0[v] <= max_dist
+                        and (d > max_dist or dist0[v] + distance_tie_tol < d)):
+                    # Equal-distance hits may come from overlapping faces within one chart.
+                    # Preserve the chosen face on ties; switch only for a closer projection.
+                    t = nearest
+                    d = dist0[v]
+                    bary = _barycentric(closest0[v], *Vh[Fh[t]])
+            if bary is None or not np.isfinite(d) or d > max_dist:
                 uncovered[fi, ki] = True
                 continue
-            _, d, bary = res
-            high_uvc[fi, ki] = bary @ UVh[best_t]
-            low_uvc[fi, ki] = high_uvc[fi, ki]
-
-    # 跨缝面：对应高模面 chart 与角点无约束最近三角 chart 不一致
-    for fi in range(n_f):
-        for ki, v in enumerate(Fl[fi]):
-            v = int(v)
-            if not uncovered[fi, ki] and int(chart_root[tri0[v]]) != face_chart[fi]:
-                cross[fi] = True
+            mapped = bary @ UVh[t]
+            if not np.isfinite(mapped).all():
+                uncovered[fi, ki] = True
+                continue
+            high_uvc[fi, ki] = low_uvc[fi, ki] = mapped
 
     return dict(low_uvc=low_uvc, high_uvc=high_uvc, uncovered=uncovered,
                 face_chart=face_chart, cross_chart_faces=cross,

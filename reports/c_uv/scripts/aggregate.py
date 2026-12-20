@@ -64,7 +64,7 @@ def main():
     lines = ["| 路线 | n | 面复用中位 | 面积加权复用 | texel 命中 | 缝保留 | 缝破坏 | 缝新增 | 跨缝面 | charts | 翻转面 | 覆盖 | 重叠 | 缺陷面积 | 几何 RMS |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for route in ROUTES:
-        e = summary[route]
+        e = summary.get(route)
         if not e:
             continue
         lines.append("| %s | %d | %.3f | %.3f | %.3f | %s | %s | %.3f | %.3f | %.0f | %.1f | %.3f | %.3f | %.3f | %.4f |" % (

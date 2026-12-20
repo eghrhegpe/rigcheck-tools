@@ -12,6 +12,7 @@
   models/<uid>__<route>.obj
   measurements/results.csv  逐资产 × 路线
   measurements/results.json  完整读数
+  measurements/unverified_routes.json  未覆盖、未参与比较的路线
 """
 import csv
 import json
@@ -36,6 +37,7 @@ from uv import uv_reuse_metrics as reuse  # noqa: E402
 from uv import uv_seam_metrics as sm  # noqa: E402
 from uv import uv_raster_coverage as raster  # noqa: E402
 from uv import uv_semantic_check as sem  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def read_pairs():
@@ -62,7 +64,8 @@ def to_vtft(UVc):
 
 
 def write_uv_obj(path, V, F, UVc):
-    UVc = np.where(np.isnan(UVc), 0.0, UVc)
+    if not np.isfinite(UVc).all():
+        raise ValueError("cannot export OBJ with unverified UV corners")
     VT, FT = to_vtft(UVc)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
@@ -102,7 +105,8 @@ def measure_route(uid, route, Vh, Fh, UVh, Vl, Fl, UVc, route_obj,
                   defect_faces=None):
     if UVc is None:
         Vl, Fl, UVc = ts.read_obj_uv(route_obj)
-    UVc = np.where(np.isnan(UVc), 0.0, UVc)  # 未覆盖角点按越界处理，避免栅格化 NaN 崩溃
+    if not np.isfinite(UVc).all():
+        raise ValueError("cannot measure complete atlas metrics with unverified UV corners")
     VT, FT = to_vtft(UVc)
     res, root, dist = sm.measure(Vl, Fl, VT, FT, label="%s-%s" % (uid, route))
     sem_res = sem.semantic_audit(Vl, VT, Fl.tolist(), FT.tolist(), res=2048)
@@ -148,7 +152,7 @@ def main():
         if a.startswith("--only="):
             only.update(x for x in a.split("=", 1)[1].split(",") if x)
     pairs = read_pairs()
-    results = []
+    results, unverified = [], []
     for r in pairs:
         uid = r["uid"]
         if only and uid not in only:
@@ -174,16 +178,18 @@ def main():
         Vl3, Fl3, _ = ts.read_obj_uv(geo_prot)
         tr3 = ts.transfer_surface(Vh, Fh, UVh, Vl3, Fl3)
         uv3 = tr3["low_uvc"]
-        # R4：修好的 R2 场上探针挑真正缺陷面，xatlas 局部重展
-        rep2 = probe.probe(Vl, Fl, uv2)
-        r4 = rewrap.rewrap_local(Vl, Fl, uv2, rep2["defect_faces"], density_match=True)
-        uv4 = r4["UV"]
-        rep4 = probe.probe(Vl, Fl, uv4)
-
         routes = {"R1": (r1, None, None, False),
                   "R2": (os.path.join(MODELS, "%s__R2.obj" % uid), uv2, tr2, False),
-                  "R3": (r3, uv3, tr3, False),
-                  "R4": (os.path.join(MODELS, "%s__R4.obj" % uid), uv4, None, False)}
+                  "R3": (r3, uv3, tr3, False)}
+        # 未覆盖时 R4 不制造补洞，不把上一轮的 OBJ 当作本轮证据。
+        if np.isfinite(uv2).all():
+            rep2 = probe.probe(Vl, Fl, uv2)
+            r4 = rewrap.rewrap_local(Vl, Fl, uv2, rep2["defect_faces"], density_match=True)
+            uv4 = r4["UV"]
+            rep4 = probe.probe(Vl, Fl, uv4)
+            routes["R4"] = (os.path.join(MODELS, "%s__R4.obj" % uid), uv4, None, False)
+        else:
+            unverified.append(dict(uid=uid, route="R4", reason="R2_uncovered_uv"))
         r5 = os.path.join(MODELS, "%s__R5.obj" % uid)
         if not os.path.exists(r5):
             subprocess.run([UVENV_PY, os.path.join(ROOT, "scripts", "uvunwrap_run.py"),
@@ -198,6 +204,12 @@ def main():
                 Vl_r, Fl_r, uv_r = Vl, Fl, uvc
             if uv_r is None:
                 Vl_r, Fl_r, uv_r = ts.read_obj_uv(obj)
+            invalid = int((~np.isfinite(uv_r).all(axis=2)).sum())
+            if invalid:
+                unverified.append(dict(uid=uid, route=route, reason="uncovered_uv",
+                                       nonfinite_corners=invalid))
+                print("  %s UNVERIFIED (%d nonfinite UV corners)" % (route, invalid), flush=True)
+                continue
             if route in ("R2", "R3", "R4"):
                 write_uv_obj(obj, Vl_r, Fl_r, uv_r)
             if route == "R5":
@@ -225,6 +237,9 @@ def main():
                      m["seam_added_frac"], m["defect_area_frac"] or 0.0, m["dev_rms"]),
                   flush=True)
 
+    write_json(os.path.join(MEAS, "unverified_routes.json"), unverified, indent=1)
+    if not results:
+        raise RuntimeError("no verified route measurements; see unverified_routes.json")
     fields = list(results[0].keys())
     with open(os.path.join(MEAS, "results.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
