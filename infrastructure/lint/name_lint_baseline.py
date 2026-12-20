@@ -28,9 +28,7 @@ FROZEN = {
         "闪耀星骑士-百可花/生成源（tripo3d-p2）/贴图/百可花-v2-拆件-贴图-动作.glb": 1,
         "鞍马小春-带贴图": 1,
     },
-    "tools/rig/rig_fix_joints_sym.py": {
-        "  （参考 千恋万花-鞍马小春/.work/tripo_redo/build_joints_geom.py）": 1,
-    },
+    
     "workflows/binding/graft_summary.py": {
         "../../永不枯萎的世界与终焉之花-莲/生成基础建模/莲-50k-最终绑定.glb": 1,
         "ch_lian_deform.json": 1,
