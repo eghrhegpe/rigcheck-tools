@@ -40,11 +40,31 @@ def uv_bbox(me):
     return [min(us), min(vs), max(us), max(vs)]
 
 
-def scale_one(path, outdir, margin):
-    """整体等比缩放 UV 到 0–1，不动岛内布局：岛数/拓扑不变，面积按 s² 放大。"""
+def _import_mesh(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.obj_import(filepath=path)
-    obj = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    return next(o for o in bpy.context.scene.objects if o.type == "MESH")
+
+
+def _export_mesh(path, out):
+    bpy.ops.wm.obj_export(filepath=out, export_uv=True, export_normals=True,
+                          export_materials=True, export_selected_objects=True)
+
+
+def _mesh_record(path, me, state):
+    out, before, bbox0, bbox1 = state
+    after = uv_area(me)
+    return dict(group=os.path.splitext(os.path.basename(path))[0],
+                faces=len(me.polygons), uv_area_before=round(before, 4),
+                uv_area_after=round(after, 4),
+                gain=round(after / before, 3) if before else None,
+                bbox_before=[round(x, 3) for x in bbox0],
+                bbox_after=[round(x, 3) for x in bbox1], out=out)
+
+
+def scale_one(path, outdir, margin):
+    """整体等比缩放 UV 到 0–1，不动岛内布局：岛数/拓扑不变，面积按 s² 放大。"""
+    obj = _import_mesh(path)
     me = obj.data
     before = uv_area(me)
     bbox0 = uv_bbox(me)
@@ -55,22 +75,13 @@ def scale_one(path, outdir, margin):
     for d in uv:
         d.uv.x = 0.5 + (d.uv.x - cx) * s
         d.uv.y = 0.5 + (d.uv.y - cy) * s
-    after = uv_area(me)
     out = os.path.join(outdir, os.path.basename(path))
-    bpy.ops.wm.obj_export(filepath=out, export_uv=True, export_normals=True,
-                          export_materials=True, export_selected_objects=True)
-    return dict(group=os.path.splitext(os.path.basename(path))[0],
-                faces=len(me.polygons), uv_area_before=round(before, 4),
-                uv_area_after=round(after, 4),
-                gain=round(after / before, 3) if before else None,
-                bbox_before=[round(x, 3) for x in bbox0],
-                bbox_after=[round(x, 3) for x in uv_bbox(me)], out=out)
+    _export_mesh(path, out)
+    return _mesh_record(path, me, (out, before, bbox0, uv_bbox(me)))
 
 
 def pack_one(path, outdir, margin, rotate):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.wm.obj_import(filepath=path)
-    obj = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    obj = _import_mesh(path)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     me = obj.data
@@ -81,18 +92,9 @@ def pack_one(path, outdir, margin, rotate):
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=rotate, margin=margin)
     bpy.ops.object.mode_set(mode="OBJECT")
-    after = uv_area(me)
-    bbox1 = uv_bbox(me)
     out = os.path.join(outdir, os.path.basename(path))
-    bpy.ops.wm.obj_export(filepath=out, export_uv=True, export_normals=True,
-                          export_materials=True, export_selected_objects=True)
-    return dict(group=os.path.splitext(os.path.basename(path))[0],
-                faces=len(me.polygons), uv_area_before=round(before, 4),
-                uv_area_after=round(after, 4),
-                gain=round(after / before, 3) if before else None,
-                bbox_before=[round(x, 3) for x in bbox0],
-                bbox_after=[round(x, 3) for x in bbox1], out=out)
-
+    _export_mesh(path, out)
+    return _mesh_record(path, me, (out, before, bbox0, uv_bbox(me)))
 
 def main():
     a = parse_args()
