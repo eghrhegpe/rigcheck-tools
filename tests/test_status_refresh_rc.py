@@ -25,7 +25,7 @@ def ok(name, cond):
         FAIL.append(name)
 
 
-spec = importlib.util.spec_from_file_location("vs", HERE / "viewer" / "viewer_serve.py")
+spec = importlib.util.spec_from_file_location("vs", HERE / "tools" / "viewer" / "viewer_serve.py")
 vs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vs)
 
@@ -36,7 +36,7 @@ ok("rc=1 不产生 stale（反向：返回值必须是 bool）", isinstance(vs._
 ok("信号杀（负 rc）算失败", vs._refresh_failed(-9) is True)
 ok("超时假值 rc=124 算失败", vs._refresh_failed(124) is True)
 
-src = (HERE / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
+src = (HERE / "tools" / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
 ok("stale 判定走 _refresh_failed（旧写法已消失）",
    "_refresh_failed(st_run.returncode)" in src
    and not re.search(r"d_stale\s*=\s*st_run\.returncode\s*!=\s*0", src))

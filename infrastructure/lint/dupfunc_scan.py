@@ -482,7 +482,7 @@ def uf_render(sites, doc) -> str:
 UF_BEGIN, UF_END = "<!-- uf-ledger -->", "<!-- /uf-ledger -->"
 
 
-def uf_doc_text(path, index=False) -> str:
+def uf_doc_text(path, index=False, *, required=False) -> str:
     """读文档正文：`index=True` 读该文件所属仓库的暂存区版本。
 
     台账工具在工具仓里跑，文档在主仓里——两个 git 仓，不能拿本仓 `git show` 去取。
@@ -494,24 +494,35 @@ def uf_doc_text(path, index=False) -> str:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     r = run_capture(git_argv(str(p.parent.resolve()), "rev-parse", "--show-toplevel"), env=_git_env())
     if r.returncode != 0:
-        return p.read_text(encoding="utf-8") if p.is_file() else ""
+        return p.read_text(encoding="utf-8") if not required and p.is_file() else ""
     root = Path(r.stdout.strip())
-    rel = p.resolve().relative_to(root).as_posix()
+    indexed_path = p.parent.resolve() / p.name if required else p.resolve()
+    rel = indexed_path.relative_to(root).as_posix()
     idx = run_capture(git_argv(str(root), "show", ":" + rel), env=_git_env())
     if idx.returncode != 0:
         return ""                            # 文档还没进 index：无从比对
+    if required:
+        return idx.stdout                   # CI 明确选 index，不混读工作区
     work = p.read_text(encoding="utf-8") if p.is_file() else ""
     if work and work != idx.stdout:
         return ""                            # 有未暂存修改：跳过，别拿两种版本互判
     return idx.stdout
 
 
-def uf_doc_problem(path, text, index=False) -> str:
-    """文档块与现算不一致 → 返回问题描述；一致/无标记/版本不可判 → 空串。"""
+def _uf_single_doc_block(src: str) -> bool:
+    return src.count(UF_BEGIN) == src.count(UF_END) == 1 and src.index(UF_BEGIN) < src.index(UF_END)
+
+
+def uf_doc_problem(path, text, index=False, *, required=False) -> str:
+    """本地可选比对保留旧行为；CI 要求文档存在且只有一对有效标记。"""
     try:
-        src = uf_doc_text(path, index)
-    except OSError as e:
+        src = uf_doc_text(path, index, required=required)
+    except (OSError, ValueError) as e:
         return f"读不到 {path}（{e}）"
+    if required and not src:
+        return f"文档不可用：{path}（需有可读正文{'; 从暂存区读取' if index else ''}）"
+    if required and not _uf_single_doc_block(src):
+        return f"文档块标记无效：{path}（应有唯一、有序的首尾标记）"
     if not src or UF_BEGIN not in src or UF_END not in src:
         return ""
     block = src.split(UF_BEGIN, 1)[1].split(UF_END, 1)[0].strip()
@@ -523,8 +534,8 @@ def uf_doc_problem(path, text, index=False) -> str:
 def uf_apply(path, text) -> bool:
     p = Path(path)
     src = p.read_text(encoding="utf-8")
-    if UF_BEGIN not in src or UF_END not in src:
-        print(f"× {path} 缺 {UF_BEGIN} / {UF_END} 标记")
+    if not _uf_single_doc_block(src):
+        print(f"× {path} 需要唯一、有序的 {UF_BEGIN} / {UF_END} 标记")
         return False
     head, rest = src.split(UF_BEGIN, 1)
     _, tail = rest.split(UF_END, 1)
@@ -535,7 +546,10 @@ def uf_apply(path, text) -> bool:
     return True
 
 
-def uf_ledger(mode: str, apply_to=None, doc_path=None, index=False) -> int:
+def uf_ledger(mode: str, apply_to=None, doc_path=None, index=False, *, require_doc=False) -> int:
+    if require_doc and not doc_path:
+        print("× 必须指定文档（--doc）")
+        return 1
     sites, failed = uf_scan(index)
     doc = uf_load(index)
     if mode == "write":
@@ -547,9 +561,9 @@ def uf_ledger(mode: str, apply_to=None, doc_path=None, index=False) -> int:
         print(uf_stats(sites, doc))
         return 0
     err, info = uf_check(sites, doc, failed)
-    text = uf_render(sites, doc)
+    text = uf_render(sites, doc) if doc_path or mode == "render" else ""
     if doc_path:
-        bad = uf_doc_problem(doc_path, text, index)
+        bad = uf_doc_problem(doc_path, text, index, required=require_doc)
         if bad:
             err.append(bad)
     for e in err:
@@ -578,12 +592,15 @@ def main():
                          "render 出文档块（配 --apply 写回）")
     ap.add_argument("--apply", help="render 的目标文档（需含 <!-- uf-ledger --> 标记）")
     ap.add_argument("--doc", help="check 时顺带比对的目标文档（块 != 现算即红）")
+    ap.add_argument("--require-doc", action="store_true", help="文档和唯一、有序的生成块都不得缺失")
     ap.add_argument("--index", action="store_true",
                     help="读 git index 而不是工作区（提交判词对着要提交的快照）")
     a = ap.parse_args()
 
+    if a.require_doc and a.uf_ledger != "check":
+        ap.error("--require-doc 只用于 --uf-ledger check")
     if a.uf_ledger:
-        return uf_ledger(a.uf_ledger, a.apply, a.doc, a.index)
+        return uf_ledger(a.uf_ledger, a.apply, a.doc, a.index, require_doc=a.require_doc)
 
     groups = defaultdict(list)
     bad = 0

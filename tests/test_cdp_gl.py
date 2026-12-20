@@ -7,6 +7,7 @@ app.js 在模块顶层就建 WebGLRenderer → 整页只剩外壳。`CDP_GL=1` �
 """
 import os
 import sys
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -54,6 +55,14 @@ finally:
         os.environ.pop(k, None)
     if old is not None:
         os.environ["CDP_GL"] = old
+
+ok("默认服务入口随 harness 同目录", ch.VIEWER_SERVE_SCRIPT.is_file())
+with patch.object(ch, "http_json") as http:
+    dead = ch.wait_http("unused", bool, 20, exited=lambda: True)
+    ok("已退出服务不浪费 HTTP 等待", dead is False and http.call_count == 0)
+with patch.object(ch, "http_json", return_value={"assets": []}) as http:
+    live = ch.wait_http("unused", lambda value: "assets" in value, 20, exited=lambda: False)
+    ok("运行中的服务仍须返回资产状态", live is True and http.call_count == 1)
 
 if FAIL:
     print(f"FAIL {len(FAIL)}")

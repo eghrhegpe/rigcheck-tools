@@ -232,9 +232,14 @@ def free_port():
         return s.getsockname()[1]
 
 
-def wait_http(url, pred, limit):
+VIEWER_SERVE_SCRIPT = Path(__file__).with_name("viewer_serve.py")
+
+
+def wait_http(url, pred, limit, *, exited=None):
     t0 = time.time()
     while time.time() - t0 < limit:
+        if exited is not None and exited():
+            return False
         try:
             if pred(http_json(url)):
                 return True
@@ -356,7 +361,7 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
         # 不知道是起不来还是 /api/status 报错——run 306~308 连瞎三次）。
         serve_log = tempfile.NamedTemporaryFile(prefix="serve_", suffix=".log", delete=False)
         serve = subprocess.Popen(
-            serve_cmd or py_argv(os.path.join(HERE, "viewer", "viewer_serve.py"), "--port", serve_port),
+            serve_cmd or py_argv(VIEWER_SERVE_SCRIPT, "--port", serve_port),
             cwd=serve_cwd or (HERE if serve_cmd else REPO),
             stdout=serve_log, stderr=subprocess.STDOUT)
     edge = errlog = None
@@ -378,7 +383,8 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
         # 是空目录（夹具模式自己合成读数），用非空判会让 serve 永远"没就绪"——run 306/307
         # 的「临时 serve 未就绪」就是这么来的。端口占用上面已经挡过，不会连到旧服务。
         if with_serve and not wait_http(f"http://127.0.0.1:{serve_port}/api/status",
-                                        lambda d: isinstance(d, dict) and "assets" in d, 20):
+                                        lambda d: isinstance(d, dict) and "assets" in d, 20,
+                                        exited=lambda: serve.poll() is not None):
             try:
                 body = http_json(f"http://127.0.0.1:{serve_port}/api/status")
             except Exception as exc:                      # noqa: BLE001

@@ -112,6 +112,52 @@ def test_doc_problem_no_marker():
     assert D.uf_doc_problem(tmp, "任意") == ""
 
 
+def test_required_doc_rejects_unavailable_or_ambiguous_blocks():
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "doc.md"
+        good = f"{D.UF_BEGIN}\ncurrent\n{D.UF_END}\n"
+        assert D.uf_doc_problem(path, "current", required=True)
+        for invalid in ("", "no markers", D.UF_BEGIN, D.UF_END,
+                        f"{D.UF_END}\n{D.UF_BEGIN}", D.UF_END + good, good + good):
+            path.write_text(invalid, encoding="utf-8")
+            assert D.uf_doc_problem(path, "current", required=True), invalid
+            assert not D.uf_apply(path, "replacement")
+            assert path.read_text(encoding="utf-8") == invalid
+        path.write_text(good, encoding="utf-8")
+        assert not D.uf_doc_problem(path, "current", required=True)
+        assert "过期" in D.uf_doc_problem(path, "stale", required=True)
+
+
+def test_required_doc_checks_index_not_dirty_worktree():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        path = root / "doc.md"
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        good = f"{D.UF_BEGIN}\ncurrent\n{D.UF_END}\n"
+        path.write_text("bad staged body", encoding="utf-8")
+        assert D.uf_doc_problem(path, "current", index=True, required=True)
+        subprocess.run(["git", "add", path.name], cwd=root, check=True)
+        path.write_text(good, encoding="utf-8")
+        assert D.uf_doc_problem(path, "current", index=True, required=True)
+        subprocess.run(["git", "add", path.name], cwd=root, check=True)
+        path.write_text("dirty worktree copy", encoding="utf-8")
+        assert not D.uf_doc_problem(path, "current", index=True, required=True)
+
+
+def test_cli_required_doc_refuses_empty_option():
+    for args in ([], ["--doc", ""]):
+        r = _ufcheck(HERE, "--require-doc", *args)
+        assert r.returncode != 0 and "文档" in r.stdout + r.stderr, (r.stdout, r.stderr)
+
+
+def test_site_only_check_does_not_render_docs():
+    from unittest.mock import patch
+    with (patch.object(D, "uf_scan", return_value=([], [])),
+          patch.object(D, "uf_load", return_value={}),
+          patch.object(D, "uf_render", side_effect=AssertionError("不比文档，无需渲染"))):
+        assert D.uf_ledger("check") == 0
+
+
 def test_cli_check_rc():
     r = subprocess.run([sys.executable, "infrastructure/lint/dupfunc_scan.py", "--uf-ledger", "check"],
                        cwd=HERE, capture_output=True, text=True)

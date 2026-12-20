@@ -21,15 +21,18 @@
 用当前量刷新基线（只允许在治理评审后执行）。
 """
 from __future__ import annotations
-from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 
 import argparse
 import ast
-import hashlib
 import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+_IMPORT_ROOT = Path(__file__).resolve().parents[2]
+if str(_IMPORT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_IMPORT_ROOT))
+from paths_hash import TOOL_REPO_ROOT, text_digest  # noqa: E402
 
 HERE = TOOL_REPO_ROOT
 DEFAULT_BASELINE = "uv/architecture_baseline.json"
@@ -105,7 +108,7 @@ def _scan_functions(path, source, tree, metrics, dup_groups):
                 if "open(" in segment and ('startswith("v ")' in segment or "startswith('v ')" in segment):
                     metrics["manual_obj_parsers"] += 1
                 if loc >= 4:
-                    digest = hashlib.md5(_norm_body(child).encode("utf-8")).hexdigest()[:12]
+                    digest = text_digest(_norm_body(child), algo="md5", short=12)
                     dup_groups[digest].append((path.name, child.name, loc))
                 walk(child)
             elif isinstance(child, ast.ClassDef):

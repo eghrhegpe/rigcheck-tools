@@ -193,6 +193,11 @@ def main():
             or preflight.get("if") is not None
             or (tailstep.get("env") or {}).get("DEVCHECK_OUTCOME") != "${{ steps.devcheck_selftest.outcome }}"):
         fails.append("开发预检自测需独立运行、失败不截断其余门禁且仍阻断汇总")
+    g20 = (by_id.get("g20") or {}).get("run", "")
+    if ('shopt -s nullglob' not in g20 or 'docs=(main/docs/1204-*.md)' not in g20
+            or '[ "${#docs[@]}" -ne 1 ]' not in g20
+            or '--index --require-doc --doc "${docs[0]}"' not in g20):
+        fails.append("g20 须核对唯一文档及其暂存区生成块，不能退回仅扫站点")
     g24 = (by_id.get("g24") or {}).get("run", "")
     writes = [line.strip() for line in g24.splitlines() if "run.py table main --write" in line]
     if len(writes) != 1 or "--only docs-index" not in writes[0]:

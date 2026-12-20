@@ -490,8 +490,13 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          doc=$(ls main/docs/1204-*.md 2>/dev/null | head -1)
-          python main/_rigcheck/infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
+          shopt -s nullglob
+          docs=(main/docs/1204-*.md)
+          if [ "${#docs[@]}" -ne 1 ]; then
+            echo "::error::g20 需要唯一的 1204 台账文档，匹配到 ${#docs[@]} 件"
+            exit 1
+          fi
+          python main/_rigcheck/infrastructure/lint/dupfunc_scan.py --uf-ledger check --index --require-doc --doc "${docs[0]}" 2>&1 | tee /tmp/uf.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/uf.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
