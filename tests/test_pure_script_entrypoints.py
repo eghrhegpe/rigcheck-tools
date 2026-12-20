@@ -84,11 +84,17 @@ def test_fix_obj_yup_transform_and_cli():
         assert "vt 0.5 0.5\n" in out and "f 1/1/1 2/2/1\n" in out
 
 
-def _tiny_glb(js):
+def _tiny_glb(js, binc=None):
     payload = json.dumps(js).encode("utf-8")
     payload += b" " * ((4 - len(payload) % 4) % 4)
-    return struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(payload)) + \
-        struct.pack("<II", len(payload), 0x4E4F534A) + payload
+    if binc is None:
+        return struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(payload)) + \
+            struct.pack("<II", len(payload), 0x4E4F534A) + payload
+    binc += b"\0" * ((4 - len(binc) % 4) % 4)
+    total = 12 + 8 + len(payload) + 8 + len(binc)
+    return struct.pack("<III", 0x46546C67, 2, total) + \
+        struct.pack("<II", len(payload), 0x4E4F534A) + payload + \
+        struct.pack("<II", len(binc), 0x004E4942) + binc
 
 
 def test_probe_glb_reads_container_and_main():
@@ -110,9 +116,62 @@ def test_probe_glb_reads_container_and_main():
         assert "skin joints: 0" in buf.getvalue(), buf.getvalue()
 
 
+def test_probe_glb_animated_sampler():
+    js = {"asset": {"version": "2.0"}, "skins": [{"joints": [0]}], "nodes": [{"name": "Bone"}],
+          "animations": [{"name": "Test", "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}],
+                          "samplers": [{"input": 0, "output": 1}]}],
+          "accessors": [{"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR"},
+                        {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC4"}],
+          "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 8},
+                          {"buffer": 0, "byteOffset": 8, "byteLength": 32}],
+          "buffers": [{"byteLength": 40}]}
+    binc = struct.pack("<10f", 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.8660254)
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "anim.glb"
+        p.write_bytes(_tiny_glb(js, binc))
+        from diagnostics.probes import probe_glb as pg
+        old = sys.argv
+        sys.argv = ["diagnostics/probes/probe_glb.py", "--", str(p)]
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                pg.main()
+        finally:
+            sys.argv = old
+        out = buf.getvalue()
+        assert "animations: 1" in out and "out=2 vals" in out and "non-identity=1" in out, out
+
+
+def test_archive_work_keeps_state_json():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("archive_work_under_test", HERE / "scripts" / "archive_work.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        f = root / ".work" / "job" / "mask.json"
+        f.parent.mkdir(parents=True)
+        f.write_text("{}", encoding="utf-8")
+        old_root, old_dest = mod.ROOT, mod.DEST
+        mod.ROOT, mod.DEST = str(root), str(root / "_archive")
+        old_argv = sys.argv
+        sys.argv = ["archive_work.py"]
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                mod.main()
+        finally:
+            mod.ROOT, mod.DEST = old_root, old_dest
+            sys.argv = old_argv
+        out = buf.getvalue()
+        assert "P4_state_json" in out, out
+
+
 CASES = [("入口守卫+import 无副作用", test_entrypoint_shape_and_import_safe),
          ("fix_obj_yup 坐标映射与 CLI", test_fix_obj_yup_transform_and_cli),
-         ("probe_glb 容器解析与 main", test_probe_glb_reads_container_and_main)]
+         ("probe_glb 容器解析与 main", test_probe_glb_reads_container_and_main),
+         ("probe_glb 动画采样读取", test_probe_glb_animated_sampler),
+         ("archive_work 状态 JSON 保护", test_archive_work_keeps_state_json)]
 
 if __name__ == "__main__":
     bad = 0

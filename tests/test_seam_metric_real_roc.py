@@ -71,17 +71,22 @@ def run_one(path: Path) -> list[dict]:
         if len(pairs) < 50:
             continue
 
-        def sample(P, flip):
+        def sample(P, flip, tex_):
             Q = P.copy()
             if flip[0]:
                 Q[:, [0, 2]] = 1 - Q[:, [0, 2]]
             if flip[1]:
                 Q[:, [1, 3]] = 1 - Q[:, [1, 3]]
-            return sample_bilinear(tex, Q[:, 0], Q[:, 1]), sample_bilinear(tex, Q[:, 2], Q[:, 3])
+            return sample_bilinear(tex_, Q[:, 0], Q[:, 1]), sample_bilinear(tex_, Q[:, 2], Q[:, 3])
 
-        flip = min(FLIPS, key=lambda f: np.median(np.linalg.norm(
-            sample(pairs, f)[0] - sample(pairs, f)[1], axis=1)))
-        cA, cB = sample(pairs, flip)
+        best_flip = None
+        for f in FLIPS:
+            ca, cb = sample(pairs, f, tex)
+            score = float(np.median(np.linalg.norm(ca - cb, axis=1)))
+            if best_flip is None or score < best_flip[0]:
+                best_flip = (score, f)
+        flip = best_flip[1]
+        cA, cB = sample(pairs, flip, tex)
         s = np.linalg.norm(cA - cB, axis=1)
 
         Q = pairs.copy()
