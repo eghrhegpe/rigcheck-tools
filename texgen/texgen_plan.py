@@ -116,7 +116,7 @@ def inspect_model(path) -> dict:
         feat["material_names"] = info["material_names"]
         feat["mtllib"] = info["mtllib"]
         try:
-            from uv import uv_peek
+            from core import uv_peek
         except ImportError as exc:
             feat["probe_errors"].append(f"导入 uv_peek 失败: {exc}")
             return feat

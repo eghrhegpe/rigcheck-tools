@@ -1,6 +1,11 @@
 {
  "sites": [
   {
+   "site": "core/body_skin_classify.py",
+   "func": "cluster.find",
+   "line": 60
+  },
+  {
    "site": "core/mesh_topo.py",
    "func": "component_labels",
    "line": 33
@@ -54,11 +59,6 @@
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 58
-  },
-  {
-   "site": "tools/body/body_skin_classify.py",
-   "func": "cluster.find",
-   "line": 60
   },
   {
    "site": "tools/part/part_seg.py",
@@ -551,15 +551,6 @@
    "status": "exception",
    "why": "uf-ledger W2 宽判据把 Subscript vs Name 的 while 条件误收为找根循环；本函数只做 Dijkstra 前驱回溯，不是并查集，也不做连通块合并。"
   },
-  "tools/body/body_skin_classify.py::cluster.find": {
-   "key_space": "spatial",
-   "semantic": "网格哈希邻域聚类",
-   "target_api": "保留本地（按空间距离合并，不是边连通）",
-   "root_policy": "—",
-   "output_policy": "ra→rb",
-   "compatibility": "ra→rb",
-   "status": "exception"
-  },
   "uv/uv_incremental_weld.py::_union_find.find": {
    "key_space": "vt-index",
    "semantic": "增量切口缝合求解器内部：把 seam pairs 归并成连通分量（缝合连通块），局部求解用",
@@ -600,6 +591,15 @@
    "key_space": "pixel",
    "semantic": "像素掩膜 4/8 邻接",
    "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
+   "root_policy": "—",
+   "output_policy": "ra→rb",
+   "compatibility": "ra→rb",
+   "status": "exception"
+  },
+  "core/body_skin_classify.py::cluster.find": {
+   "key_space": "spatial",
+   "semantic": "网格哈希邻域聚类",
+   "target_api": "保留本地（按空间距离合并，不是边连通）",
    "root_policy": "—",
    "output_policy": "ra→rb",
    "compatibility": "ra→rb",

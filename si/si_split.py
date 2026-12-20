@@ -216,7 +216,7 @@ def _site_clusters(ev, radius_mm=DEFAULT_SITE_RADIUS_MM, deep_mm=DEFAULT_SITE_DE
 
 
 def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidates=0, lines_mm=None):
-    from tools.geometry import self_intersect as SI
+    from core import self_intersect as SI
     import part_peek
 
     kw = {"max_candidates": None if not max_candidates else max_candidates, "max_report": 10 ** 9}

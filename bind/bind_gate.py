@@ -602,7 +602,7 @@ def torso_spec(bones_arg, deg_arg, have, *, rig=None):
     names = [b.strip() for b in str(bones_arg if explicit else ",".join(TORSO_BONES)).split(",")]
     bones = list(dict.fromkeys(b for b in names if b and b in have))
     if not explicit and not bones and rig is not None:
-        from tools.rig.rig_bind_semantics import spine_chain
+        from core.rig_bind_semantics import spine_chain
         chain = [b for b in spine_chain(rig) if b in have]
         bones = chain if len(chain) <= 3 else [chain[0], chain[len(chain) // 2], chain[-1]]
     degs = []
@@ -1260,7 +1260,7 @@ def main(argv=None) -> int:
     tb, degs = [], []
     _, torso_probe = torso_coverage("SKIP", [], [], 0, enabled=False)
     if do_deform and do_torso:
-        from tools.rig.rig_bind_semantics import Bone, inspect
+        from core.rig_bind_semantics import Bone, inspect
         rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
                             tuple(b.head_local), b.use_deform) for b in arm.data.bones])
         tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()), rig=rig)

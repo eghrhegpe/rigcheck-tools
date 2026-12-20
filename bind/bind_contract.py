@@ -27,7 +27,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
     bpy = None
 import numpy as np
 
-from infrastructure.reports import reportlib
+from core import reportlib
 from core import assetrules
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 try:

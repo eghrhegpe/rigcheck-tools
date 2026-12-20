@@ -54,7 +54,7 @@ if ROOT not in sys.path:
 HERE = ROOT          # bone_inside.py 仍在仓根
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
-from tools.body import body_skin_classify as skin_classify  # noqa: E402
+from core import body_skin_classify as skin_classify  # noqa: E402
 
 DEFRIG_REV = 2
 SHOULDER_MM = 65.0

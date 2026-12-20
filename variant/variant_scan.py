@@ -41,7 +41,7 @@ from tools.geometry import obj_diff  # noqa: E402  diff_json(a, b) -> dict
 def diff_mode(ra: str, rb: str) -> str:
     """对照口径的唯一实现在 obj_diff.pair_mode；这里留个别名给本仓既有调用与测试。"""
     return obj_diff.pair_mode(ra, rb)
-from uv import uv_peek  # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
+from core import uv_peek  # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 from tools.glb import glb_uv_peek          # noqa: E402  main(path, json_out=...)
 from variant import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from infrastructure.registry.status_scan import scan_tree   # noqa: E402

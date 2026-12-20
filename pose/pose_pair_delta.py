@@ -156,7 +156,7 @@ def parse_spec(raw):
 
 def confirm_pair(a, b, eps):
     from core.si_geom import closest_on_tris
-    from tools.geometry.self_intersect import _pair_kind
+    from core.self_intersect import _pair_kind
 
     kind, point, props = _pair_kind(a, b, eps)
     if kind not in ("TRANSVERSE", "EDGE_PIERCE") or point is None:
@@ -244,7 +244,7 @@ def measure_asset(path, spec, expected=None):
     from core.eval import rest_world_array, vert_map
     from core.pose_prims import _clear
     import pose_util
-    from tools.geometry.self_intersect import DEFAULT_EPS_REL
+    from core.self_intersect import DEFAULT_EPS_REL
 
     digest = file_digest(path)
     bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
