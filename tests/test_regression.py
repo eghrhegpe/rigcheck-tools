@@ -5072,6 +5072,32 @@ class TestToolRepoRootLayout(unittest.TestCase):
             cfg.write_text("{}", encoding="utf-8")
             self.assertEqual(tp._config_path(wt), cfg)
 
+    def test_tripo_config_path_and_layout_tree_detect_sibling_worktree_main(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        import types
+        from tools.asset import layout_scan
+        from tripo import tripo_pipeline as tp
+        with tempfile.TemporaryDirectory() as td:
+            wt = Path(td) / "wt"
+            main, tool = wt / "main", wt / "rigcheck"
+            (main / "docs").mkdir(parents=True)
+            tool.mkdir()
+            (tool / "paths_hash.py").write_text("", encoding="utf-8")
+            (tool / "architecture.json").write_text("", encoding="utf-8")
+            cfg = tool / "configs" / "tripo_pipeline.json"
+            cfg.parent.mkdir()
+            cfg.write_text("{}", encoding="utf-8")
+            self.assertEqual(tp._config_path(main), cfg)
+            out = Path(td) / "layout.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = layout_scan.cmd_layout(
+                    types.SimpleNamespace(path=str(main), json=None), json_out=str(out))
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["records"], [])
+
     def test_backup_manifest_writes_renamed_worktree_reports_not_nested(self):
         import tempfile
         from infrastructure.reports import backup_manifest as bm

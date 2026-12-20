@@ -17,7 +17,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
-from paths_hash import is_tool_repo_root  # noqa: E402
+from paths_hash import tool_repo_root  # noqa: E402
 
 import json
 from pathlib import Path
@@ -54,11 +54,7 @@ def _config_path(root=None) -> Path:
     跨工程时 config 跟着库走：换一个库就该读那个库的表，而不是实现脚本所在库的表。
     """
     if root is not None:
-        cand = Path(root)
-        if is_tool_repo_root(cand):
-            cand = cand / "configs" / "tripo_pipeline.json"
-        else:
-            cand = cand / "_rigcheck" / "configs" / "tripo_pipeline.json"
+        cand = tool_repo_root(root) / "configs" / "tripo_pipeline.json"
         if cand.is_file():
             return cand
     return CONFIG
