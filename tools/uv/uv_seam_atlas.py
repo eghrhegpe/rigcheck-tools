@@ -26,19 +26,11 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw
 
-import uv_peek as up
 import uv_seam_metrics as M
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("obj")
-    ap.add_argument("--out", required=True, help="输出前缀，会加 _charts.png / _seams.png")
-    ap.add_argument("--res", type=int, default=2048)
-    ap.add_argument("--crease-deg", type=float, default=40.0)
-    a = ap.parse_args(argv)
-
-    P, F, UVi, UVc = M.load_obj(a.obj)   # F 面对顶点索引 / UVi 面对 UV 索引 / UVc UV 坐标
+def _load_charts(path, res):
+    P, F, UVi, UVc = M.load_obj(path)   # F 面对顶点索引 / UVi 面对 UV 索引 / UVc UV 坐标
     # 必须先按位置焊顶点：xatlas/Tripo 会按片复制顶点，不焊则缝两侧没有共享边（缝长读 0）
     inv, first = M.weld_by_position(P, F, UVi)
     Fw = inv[F]
@@ -48,16 +40,23 @@ def main(argv=None):
     E, e2f = M.build_edges(F)
     # 片标签：chart_id 只比 UV 坐标，对焊接与否不敏感（实测 823 片 vs uv_seam_metrics 811）
     cid = M.chart_id(F, UVi, UVc, E, e2f)
-    nchart = int(cid.max()) + 1
+    return {"P": P, "F": F, "UVi": UVi, "UVc": UVc, "E": E, "e2f": e2f,
+            "cid": cid, "nchart": int(cid.max()) + 1, "W": res}
 
+
+def _chart_colors(nchart):
     # 每片一个色相（黄金分割散开），低饱和低亮度差，避免刺眼
     cols = []
     for i in range(nchart):
         h = (i * 0.61803398875) % 1.0
         r, g, b = colorsys.hsv_to_rgb(h, 0.55, 0.95)
         cols.append((int(r * 255), int(g * 255), int(b * 255)))
+    return cols
 
-    W = a.res
+
+def _draw_charts(ctx, out):
+    F, UVi, UVc, cid, W = ctx["F"], ctx["UVi"], ctx["UVc"], ctx["cid"], ctx["W"]
+    cols = _chart_colors(ctx["nchart"])
     img = Image.new("RGB", (W, W), (255, 255, 255))
     dr = ImageDraw.Draw(img)
     for fi, f in enumerate(F):
@@ -65,8 +64,11 @@ def main(argv=None):
             continue
         pts = [tuple(UVc[UVi[fi, k]] * W) for k in range(3)]
         dr.polygon(pts, fill=cols[cid[fi]])
-    img.save("%s_charts.png" % a.out)
+    img.save("%s_charts.png" % out)
 
+
+def _draw_seams(ctx, crease_deg, out):
+    P, F, UVi, UVc, E, e2f, cid, W = (ctx[k] for k in ("P", "F", "UVi", "UVc", "E", "e2f", "cid", "W"))
     # 缝线图：缝合边（两侧面不同片）按「是否压折边」分色
     seam = Image.new("RGB", (W, W), (255, 255, 255))
     ds = ImageDraw.Draw(seam)
@@ -78,7 +80,7 @@ def main(argv=None):
             continue
         if cid[fs[0]] < 0 or cid[fs[0]] == cid[fs[1]]:
             continue
-        on_crease = ang[ei] > a.crease_deg
+        on_crease = ang[ei] > crease_deg
         if on_crease:
             n_crease += 1
         else:
@@ -92,12 +94,23 @@ def main(argv=None):
                     ys.append(UVc[UVi[face, k]][1] * W)
             if len(xs) == 2:
                 ds.line(list(zip(xs, ys)), fill=(20, 20, 20) if on_crease else (220, 30, 30), width=2)
-    seam.save("%s_seams.png" % a.out)
+    seam.save("%s_seams.png" % out)
+    return n_crease, n_soft
 
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("obj")
+    ap.add_argument("--out", required=True, help="输出前缀，会加 _charts.png / _seams.png")
+    ap.add_argument("--res", type=int, default=2048)
+    ap.add_argument("--crease-deg", type=float, default=40.0)
+    a = ap.parse_args(argv)
+    ctx = _load_charts(a.obj, a.res)
+    _draw_charts(ctx, a.out)
+    n_crease, n_soft = _draw_seams(ctx, a.crease_deg, a.out)
     print("UVSEAM_ATLAS charts=%d seam_edges=%d crease=%d soft=%d out=%s_{charts,seams}.png"
-          % (nchart, n_crease + n_soft, n_crease, n_soft, a.out))
+          % (ctx["nchart"], n_crease + n_soft, n_crease, n_soft, a.out))
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
