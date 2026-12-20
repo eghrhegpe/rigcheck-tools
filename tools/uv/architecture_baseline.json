@@ -16,15 +16,15 @@
   "dup_excess"
  ],
  "baseline": {
-  "files_gt_600": 7,
-  "func_args_ge_6": 112,
-  "func_args_ge_10": 15,
+  "files_gt_600": 5,
+  "func_args_ge_6": 80,
+  "func_args_ge_10": 13,
   "funcs_gt_120": 7,
   "funcs_gt_150": 2,
   "main_gt_80": 8,
   "obj_reader_funcs": 0,
   "manual_obj_parsers": 0,
-  "sys_path_insert_files": 60,
+  "sys_path_insert_files": 63,
   "bare_uv_import_files": 22,
   "dup_groups": 0,
   "dup_excess": 0
