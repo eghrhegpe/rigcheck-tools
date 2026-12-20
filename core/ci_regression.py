@@ -71,6 +71,7 @@ BASELINE_BPY = {
     "test_reference_green.py",
     # 2026-12-21 CI #1244：模块顶层 import bpy，纯 Python 分片环境 SKIP(needs bpy)。
     "test_hand_phase4_smoke.py", "test_hand_finger_bones_smoke.py", "test_hand_web_smoke.py",
+    "test_bind_probe_deform.py",
 }
 
 
