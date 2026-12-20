@@ -168,6 +168,71 @@ def test_repair_does_not_shrink_into_an_unlisted_chart():
             assert not fixes and np.array_equal(output, VT), fixes
 
 
+def test_split_shared_uv_indices_preserves_unselected_and_reuses_clones():
+    VT = np.array([[.2,.2], [.4,.2], [.2,.4], [.05,.2], [.2,.05],
+                   [.4,.2], [.2,.4], [.4,.05], [.55,.2]])
+    FT = [[0, 1, 2], [0, 3, 4], [0, 5, 6, 2], [5, 7, 8], [0, 6, 8]]
+    groups = [[0, 1], [2, 4]]
+    new_vt, new_ft = LG.split_shared_uv_indices(VT, FT, groups)
+    assert new_ft.tolist() == [[0, 1, 2], [0, 3, 4], [9, 11, 6, 10], [5, 7, 8], [9, 6, 12]]
+    assert np.array_equal(new_vt[:len(VT)], VT)
+    assert np.array_equal(new_vt[9:], VT[[0, 2, 5, 8]])
+    for old, new in zip(FT, new_ft):
+        assert np.array_equal(VT[old], new_vt[list(new)])
+    again, indices = LG.split_shared_uv_indices(new_vt, new_ft, groups)
+    assert np.array_equal(again, new_vt) and indices.tolist() == new_ft.tolist()
+    assert FT[2] == [0, 5, 6, 2]
+    for invalid in ([[0], [0]], [[-1]], [[5]]):
+        try:
+            LG.split_shared_uv_indices(VT, FT, invalid)
+        except ValueError as exc:
+            assert 'disjoint valid face indices' in str(exc)
+        else:
+            raise AssertionError(f'invalid chart faces accepted: {invalid}')
+
+
+def test_detach_then_relocate_without_3d_seam_split():
+    VT = np.array([[.2,.2], [.4,.2], [.2,.4], [.05,.2], [.2,.05],
+                  [.4,.2], [.2,.4], [.4,.05], [.55,.2]])
+    FT = np.array([[0,1,2], [0,3,4], [0,5,6], [5,7,8]])
+    F = np.arange(12).reshape(-1, 3)
+    V = np.column_stack((VT[FT.ravel()], np.zeros(12)))
+    groups = [[0], [1], [2], [3]]
+    base_v, base_f = V.copy(), F.copy()
+    new_vt, new_ft = LG.split_shared_uv_indices(VT, FT, [groups[0]])
+    assert len(new_vt) == len(VT) + 1 and new_ft[0][0] == len(VT)
+    assert LG.find_cross_chart_overlaps(VT, F, FT, groups) == LG.find_cross_chart_overlaps(new_vt, F, new_ft, groups)
+    out, fixes = LG.relocate_cross_uv_overlaps(V, new_vt, F, new_ft, groups, grid_res=128, pad_px=1)
+    assert fixes and fixes[0]['target'] == 0
+    for face in (1, 2, 3):
+        assert np.array_equal(out[list(new_ft[face])], VT[FT[face]])
+    assert not LG.find_cross_chart_overlaps(out, F, new_ft, groups)
+    assert np.array_equal(V, base_v) and np.array_equal(F, base_f)
+
+
+def test_chart_relocation_commits_only_verified_layout():
+    VT = np.array([[.2,.2], [.4,.2], [.2,.4], [.05,.2], [.2,.05], [.4,.2], [.2,.4]])
+    FT = np.array([[0,1,2], [0,3,4], [0,5,6]])
+    F = np.arange(9).reshape(-1, 3)
+    args = (VT, F, FT, 0)
+    start = LG.find_cross_chart_overlaps(VT, F, FT)
+    assert len(start) == 1
+    for delta in ([(.01, 0)], [(2., 0)]):
+        with patch.object(LG, '_find_free_shifts', return_value=delta):
+            a, b, receipt = LG.relocate_uv_chart_transaction(*args, grid_res=128, max_shift=None)
+        assert receipt['status'] == 'NO_VALID_PLACEMENT' and receipt['added_uvs'] == 0
+        assert a is VT and b is FT
+    a, b, receipt = LG.relocate_uv_chart_transaction(*args, grid_res=128, max_shift=.001)
+    assert receipt['status'] == 'NO_VALID_PLACEMENT' and a is VT and b is FT
+    new_vt, new_ft, receipt = LG.relocate_uv_chart_transaction(*args, grid_res=128, pad_px=1, max_shift=.5)
+    assert receipt['status'] == 'RELOCATED' and receipt['added_uvs'] == 1
+    assert not LG.find_cross_chart_overlaps(new_vt, F, new_ft)
+    assert np.array_equal(new_ft[1:], FT[1:]) and np.array_equal(new_vt[FT[1:]], VT[FT[1:]])
+    assert np.allclose(new_vt[list(new_ft[0])] - VT[FT[0]], receipt['delta'])
+    a, b, receipt = LG.relocate_uv_chart_transaction(new_vt, F, new_ft, 0, grid_res=128, max_shift=.5)
+    assert receipt['status'] == 'NO_OVERLAP' and a is new_vt and b is new_ft
+
+
 def test_repair_keeps_uvs_owned_by_other_faces():
     VT = np.array([[.2,.2], [.4,.2], [.2,.4], [.05,.2], [.2,.05],
                    [.2,.2], [.4,.2], [.2,.4], [.35,.35], [.45,.35], [.45,.45]])
@@ -968,7 +1033,8 @@ def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeat
     print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
 
 
-CASES = [test_repair_keeps_uvs_owned_by_other_faces, test_repair_and_reflection_leave_shared_indices_unmodified,
+CASES = [test_chart_relocation_commits_only_verified_layout, test_split_shared_uv_indices_preserves_unselected_and_reuses_clones,
+         test_detach_then_relocate_without_3d_seam_split, test_repair_keeps_uvs_owned_by_other_faces, test_repair_and_reflection_leave_shared_indices_unmodified,
          test_repair_cross_query_prioritizes_cross_chart_candidates,
          test_repair_does_not_shrink_into_an_unlisted_chart, test_roundtrip_audit_empty_mesh_does_not_crash, test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,

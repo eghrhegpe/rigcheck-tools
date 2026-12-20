@@ -506,12 +506,41 @@ def split_charts_to_seams(V, VT, F, FT, chart_faces):
             np.array(Fn, dtype=object), np.array(FTn, dtype=object), fcid)
 
 
+def split_shared_uv_indices(VT, FT, chart_faces):
+    """只拆分跨 chart 共用的 VT 索引，返回新 (VT, FT)，不复制 3D 顶点。
+
+    chart_faces 是要隔离的、不重叠的面集合；未选面保留原索引。
+    原索引留给未选面或首个引用它的分组，后续分组按原 VT 索引顺序追加拷贝。
+    """
+    groups = [tuple(map(int, faces)) for faces in chart_faces]
+    selected = [fi for faces in groups for fi in faces]
+    if any(fi < 0 or fi >= len(FT) for fi in selected) or len(set(selected)) != len(selected):
+        raise ValueError('chart_faces must contain disjoint valid face indices')
+    uv = np.asarray(VT)
+    corners = [list(row) for row in FT]
+    ids_by_chart, used = _chart_uv_references(FT, groups)
+    clones = []
+    for faces, ids in zip(groups, ids_by_chart):
+        if ids and (ids[0] < 0 or ids[-1] >= len(uv)):
+            raise ValueError('selected face has an invalid UV index')
+        remap = {}
+        for t in ids:
+            if t in used:
+                remap[t] = len(uv) + len(clones)
+                clones.append(t)
+            used.add(t)
+        if remap:
+            for fi in faces:
+                corners[fi] = [remap.get(t, t) for t in corners[fi]]
+    return np.concatenate((uv, uv[clones])), np.array(corners, dtype=object)
+
+
 def canonicalize_whole_negative_charts(V, VT, F, FT, groups=None):
     """在 bbox 内镜像回正独占 UV 索引的负向 chart；返回 (VT2, mirrored_chart_ids)。"""
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
-    _, movable = _chart_uv_ownership(F, FT, groups)
+    _, movable = _chart_uv_ownership(FT, groups)
     mirrored = []
     for ci, faces in enumerate(groups):
         if movable[ci] and _chart_signed_uv_area(VT2, F, FT, faces) < 0.0:
@@ -691,15 +720,20 @@ def _scale_chart(VT, faces, F, FT, factor):
     VT[tids] = (p - cen) * factor + cen
 
 
-def _chart_uv_ids(F, FT, faces):
+def _chart_uv_ids(FT, faces):
     return sorted({int(t) for fi in faces for t in FT[int(fi)]})
 
 
-def _chart_uv_ownership(F, FT, groups):
-    ids_by_chart = [_chart_uv_ids(F, FT, faces) for faces in groups]
-    owners = collections.Counter(t for ids in ids_by_chart for t in ids)
+def _chart_uv_references(FT, groups):
+    ids_by_chart = [_chart_uv_ids(FT, faces) for faces in groups]
     covered = {int(fi) for faces in groups for fi in faces}
     outside = {int(t) for fi, row in enumerate(FT) if fi not in covered for t in row}
+    return ids_by_chart, outside
+
+
+def _chart_uv_ownership(FT, groups):
+    ids_by_chart, outside = _chart_uv_references(FT, groups)
+    owners = collections.Counter(t for ids in ids_by_chart for t in ids)
     movable = [all(t >= 0 and owners[t] == 1 and t not in outside for t in ids)
                for ids in ids_by_chart]
     return ids_by_chart, movable
@@ -768,7 +802,7 @@ def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
     dilated = binary_dilation(occ.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool))
     if dilated.all():
         return []
-    ids = _chart_uv_ids(F, FT, faces)
+    ids = _chart_uv_ids(FT, faces)
     if not ids:
         return []
     p = VT[ids]; mn = p.min(0); mx = p.max(0)
@@ -825,6 +859,66 @@ def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
     return out
 
 
+def _chart_bboxes(VT, ids_by_chart):
+    return [_chart_bbox_from_ids(VT, ids) if ids else (np.zeros(2), np.zeros(2))
+            for ids in ids_by_chart]
+
+
+def _verified_chart_translation(VT, F, FT, groups, tgt, ids, bboxes, grid_res, pad_px, *,
+                                unit_tile=False, max_shift=None):
+    occ = _raster_occupancy(VT, F, FT, groups[tgt], grid_res)
+    if occ is None:
+        return None
+    for du, dv in _find_free_shifts(VT, F, FT, groups[tgt], occ, grid_res, pad_px=pad_px):
+        if max_shift is not None and np.hypot(du, dv) > max_shift:
+            continue
+        trial = VT.copy()
+        trial[ids] += np.array([du, dv], float)
+        box = _chart_bbox_from_ids(trial, ids)
+        if unit_tile and (np.any(box[0] < -1e-12) or np.any(box[1] > 1 + 1e-12)):
+            continue
+        if not _chart_collides_all(trial, tgt, groups, bboxes, F, FT, candidate_bbox=box):
+            return trial, box, [float(du), float(dv)]
+    return None
+
+
+def relocate_uv_chart_transaction(VT, F, FT, target_face, *, max_shift, grid_res=2048, pad_px=2):
+    """尝试独立平移目标面的 chart；仅在消除该 chart 所有跨岛相交时返回新 (VT, FT)。
+
+    返回 (VT, FT, receipt)。不修改 3D 拓扑；不保证整张图集合法。
+    max_shift 为 UV 平面位移上限；只有显式传 None 才允许任意距离。
+    无可用位置时返回原 UV 数组和原角点索引，不保留临时拆分。
+    """
+    if not 0 <= target_face < len(F) or grid_res < 2 or pad_px < 0:
+        raise ValueError('invalid target face or relocation raster parameters')
+    if max_shift is not None and (not np.isfinite(max_shift) or max_shift < 0):
+        raise ValueError('max_shift must be finite and nonnegative or None')
+    uv = np.asarray(VT, dtype=float)
+    if uv.ndim != 2 or uv.shape[1] != 2 or not np.isfinite(uv).all():
+        raise ValueError('relocation requires finite UV coordinates')
+    if len(F) != len(FT) or any(len(f) != len(ft) for f, ft in zip(F, FT)):
+        raise ValueError('relocation requires one UV index per face corner')
+    groups = inj.chart_groups_from_corners(F, FT)
+    tgt = next(i for i, faces in enumerate(groups) if target_face in faces)
+    ids_by_chart = [_chart_uv_ids(FT, faces) for faces in groups]
+    if any(ids and ids[-1] >= len(uv) for ids in ids_by_chart):
+        raise ValueError('relocation requires valid UV indices')
+    bboxes = _chart_bboxes(uv, ids_by_chart)
+    receipt = dict(target_face=int(target_face), target_chart=tgt, added_uvs=0,
+                   max_shift=None if max_shift is None else float(max_shift))
+    if not _chart_collides_all(uv, tgt, groups, bboxes, F, FT):
+        return VT, FT, dict(receipt, status='NO_OVERLAP')
+    staged_uv, staged_ft = split_shared_uv_indices(uv, FT, [groups[tgt]])
+    ids = _chart_uv_ids(staged_ft, groups[tgt])
+    # Index isolation has not changed per-corner positions, so original bboxes remain valid.
+    move = _verified_chart_translation(staged_uv, F, staged_ft, groups, tgt, ids, bboxes,
+                                       grid_res, pad_px, unit_tile=True, max_shift=max_shift)
+    if move is None:
+        return VT, FT, dict(receipt, status='NO_VALID_PLACEMENT')
+    moved, _, delta = move
+    return moved, staged_ft, dict(receipt, status='RELOCATED', delta=delta, added_uvs=len(moved) - len(uv))
+
+
 def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=2,
                                search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3),
                                max_iters=30):
@@ -837,11 +931,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
     fixes = []
-    ids_by_chart, movable = _chart_uv_ownership(F, FT, groups)
-    def _bboxes():
-        return [_chart_bbox_from_ids(VT2, ids) if ids else (np.array([0.0, 0.0]), np.array([0.0, 0.0]))
-                for ids in ids_by_chart]
-    bboxes = _bboxes()
+    ids_by_chart, movable = _chart_uv_ownership(FT, groups)
+    bboxes = _chart_bboxes(VT2, ids_by_chart)
 
     def _collides_with_tmp(VTtmp, tgt, others):
         ta = _chart_tris(VTtmp, F, FT, groups[tgt])
@@ -871,21 +962,13 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             if tgt is None:
                 continue
             others = [oc for oc in colliders.get(tgt, {b}) if oc != tgt]
-            handled = False
-            # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置
-            occ = _raster_occupancy(VT2, F, FT, groups[tgt], grid_res)
-            if occ is not None:
-                for du, dv in _find_free_shifts(VT2, F, FT, groups[tgt], occ, grid_res, pad_px=pad_px):
-                    VTt = VT2.copy(); VTt[ids_by_chart[tgt]] += np.array([du, dv], float)
-                    old_bb = bboxes[tgt]
-                    bboxes[tgt] = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
-                    if not _chart_collides_all(VTt, tgt, groups, bboxes, F, FT):
-                        VT2 = VTt
-                        fixes.append(dict(action='relocate', step=it, target=tgt, delta=[float(du), float(dv)],
-                                          factor=1.0, pair=(a, b), area=float(ar_pair)))
-                        seen.add(tgt); progressed = True; handled = True; break
-                    bboxes[tgt] = old_bb
-            if handled:
+            move = _verified_chart_translation(VT2, F, FT, groups, tgt, ids_by_chart[tgt],
+                                               bboxes, grid_res, pad_px)
+            if move is not None:
+                VT2, bboxes[tgt], delta = move
+                fixes.append(dict(action='relocate', step=it, target=tgt, delta=delta,
+                                  factor=1.0, pair=(a, b), area=float(ar_pair)))
+                seen.add(tgt); progressed = True
                 continue
             # 2) 无空闲位置：对全部碰撞对象做最小缩放搜索
             ok = False; chosen = None
@@ -928,7 +1011,7 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
     fixes = []
-    ids_by_chart, movable = _chart_uv_ownership(F, FT, groups)
+    ids_by_chart, movable = _chart_uv_ownership(FT, groups)
 
     def _collides_with(VTtmp, tgt, others):
         ta = _chart_tris(VTtmp, F, FT, groups[tgt])
@@ -944,8 +1027,7 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
         if not cross:
             break
         if saturated:
-            bboxes = [_chart_bbox_from_ids(VT2, ids) if ids else (np.zeros(2), np.zeros(2))
-                      for ids in ids_by_chart]
+            bboxes = _chart_bboxes(VT2, ids_by_chart)
         pair_area = {}
         colliders = {}
         for ga, gb, ar in cross:
