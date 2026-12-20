@@ -10,8 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parents[1]      # _rigcheck
-ROOT = HERE.parent                               # 主仓：docs/ 在这层
 sys.path.insert(0, str(HERE))
+from paths_hash import main_repo_root  # noqa: E402
+ROOT = main_repo_root(HERE)                     # 主仓：docs/ 在这层（兼容同级 worktree）
 
 from infrastructure.docs import docgen  # noqa: E402
 from infrastructure.docs import docs_pointer_fix as D  # noqa: E402
@@ -63,6 +64,7 @@ class PointerScanEquivalence(unittest.TestCase):
         self.assertEqual(len(D._PAT), first)
 
 
+@unittest.skipUnless((ROOT / "docs").is_dir(), "需主仓 docs/（独立 worktree 无主仓）")
 class OnlyRestrictsTargets(unittest.TestCase):
     def test_only_uses_declared_globs(self):
         full = docgen._targets(ROOT)

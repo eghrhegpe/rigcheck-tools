@@ -19,10 +19,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from infrastructure.docs import docgen  # noqa: E402
+from paths_hash import main_repo_root  # noqa: E402
 
-ROOT = HERE.parent.parent
+ROOT = main_repo_root(HERE.parent)
 
 
+@unittest.skipUnless((ROOT / "docs").is_dir(), "需主仓 docs/（独立 worktree 无主仓）")
 class LazyTruthTest(unittest.TestCase):
     def setUp(self):
         self._real = docgen._truth

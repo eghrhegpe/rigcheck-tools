@@ -90,7 +90,11 @@ _ref_core = code_index.references("uv_swap_core", MODS)
 check_true("uv_swap_core 被 uv_verdict import",
            "uv_verdict" in _ref_core.get("importers", []), _ref_core.get("importers"))
 check_true("uv_peek 有字符串提及", len(ref_uv["mentions"]) > 0)
-check_true("uv_peek 被 docs 引用", ref_uv["docs_total"] > 0)
+# 独立 worktree 没有主仓 docs/：docs 引用是环境事实，缺料时显式跳过而不是假红。
+if (code_index.ROOT / "docs").is_dir():
+    check_true("uv_peek 被 docs 引用", ref_uv["docs_total"] > 0)
+else:
+    print("  SKIP uv_peek 被 docs 引用：当前布局无主仓 docs/（独立 worktree）")
 check_true("refs 文件路径是仓内相对", ref_uv["file"].startswith("_rigcheck/"), ref_uv["file"])
 
 # ③ run.py 模块 import 驱动的不算无入口
