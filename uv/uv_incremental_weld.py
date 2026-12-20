@@ -20,6 +20,7 @@ import collections
 import math
 import os
 import sys
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -1082,24 +1083,36 @@ def _rigid_align_uv_to_reference(uv, ref):
     return P @ R.T + cr
 
 
-def _solve_closed_uv(initial, rest_uv, F, FT, pairs, iterations=20, arap_weight=1.0):
+@dataclass(frozen=True)
+class _ClosedSeamTopology:
+    root_of: tuple[int, ...]
+    merged_ft: list[list[int]]
+    rest_triangles: tuple[tuple[int, int, int], ...]
+
+
+def _closed_seam_topology(n, FT, pairs, rest_triangles):
+    """Preserve ordered seam representatives and the unmerged rest mesh."""
+    find, union = _union_find(n)
+    for a, b in _pairs_vt(pairs):
+        union(a, b)
+    root_of = tuple(find(i) for i in range(n))
+    merged_ft = [[root_of[int(t)] for t in face] for face in FT]
+    return _ClosedSeamTopology(root_of, merged_ft, tuple(rest_triangles))
+
+
+def _solve_closed_uv(initial, rest_uv, topology, iterations=20, arap_weight=1.0):
     """在“接缝已合并”的拓扑上做 2D ARAP，保持精确闭缝并降低局部畸变。
 
     变量是 union-find 后的共享接缝组；三角形 rest 边仍取原始未合并的 rest_uv，
     所以合并后两侧被压坏的局部形状可以重新分配回各自岛内顶点。积分器沿用标准
     ARAP 边项（每个三角形每条边计一次），不加 preserve 锚点，最后用刚体对齐消掉
-    全局平移/旋转规范自由度。返回 (展开回原 vt 长度的 uv, 合并后的 FT)。
+    全局平移/旋转规范自由度。返回展开回原 vt 长度的 UV。
     """
     initial = np.asarray(initial, float)
     rest_uv = np.asarray(rest_uv, float)
-    n = len(initial)
-    pairs2 = _pairs_vt(pairs)
-    find, union = _union_find(n)
-    for a, b in pairs2:
-        union(a, b)
-    roots = sorted({find(i) for i in range(n)})
+    roots = sorted(set(topology.root_of))
     rid = {r: i for i, r in enumerate(roots)}
-    group_of = np.array([rid[find(i)] for i in range(n)], int)
+    group_of = np.array([rid[root] for root in topology.root_of], int)
     n_groups = len(roots)
     groups = collections.defaultdict(list)
     for i, g in enumerate(group_of):
@@ -1108,12 +1121,11 @@ def _solve_closed_uv(initial, rest_uv, F, FT, pairs, iterations=20, arap_weight=
     for g, vs in groups.items():
         init[g] = initial[vs].mean(axis=0)
 
-    tris = [(int(a), int(b), int(c)) for a, b, c in _triangles(F, FT)]
     mtris = [(int(group_of[a]), int(group_of[b]), int(group_of[c]), (a, b, c))
-             for a, b, c in tris]
+             for a, b, c in topology.rest_triangles]
     has_edges = any(not (mi == mj == mk) for mi, mj, mk, _old in mtris)
     if not has_edges:
-        return initial.copy(), [[int(find(int(t))) for t in ft] for ft in FT]
+        return initial.copy()
 
     try:
         from scipy import sparse
@@ -1167,9 +1179,7 @@ def _solve_closed_uv(initial, rest_uv, F, FT, pairs, iterations=20, arap_weight=
         uv = new
 
     expanded = uv[group_of]
-    expanded = _rigid_align_uv_to_reference(expanded, initial)
-    merged_FT = [[int(find(int(t))) for t in ft] for ft in FT]
-    return expanded, merged_FT
+    return _rigid_align_uv_to_reference(expanded, initial)
 
 
 def _try_relax_closed_candidate(V, base_uv, F, FT, pairs, orig, tris, all_faces,
@@ -1180,16 +1190,12 @@ def _try_relax_closed_candidate(V, base_uv, F, FT, pairs, orig, tris, all_faces,
     从合法基态到满松弛解线段上尝试递减步长。返回含 compact 结果/诊断的 dict 或 None。
     """
     base_uv = np.asarray(base_uv, float)
-    pairs2 = _pairs_vt(pairs)
-    find, union = _union_find(len(base_uv))
-    for a, b in pairs2:
-        union(a, b)
-    merged_FT = [[int(find(int(t))) for t in ft] for ft in FT]
-    ok0, _info0 = _legal_on_faces(V, base_uv, F, merged_FT, all_faces)
+    topology = _closed_seam_topology(len(base_uv), FT, pairs, tris)
+    rel_FT = topology.merged_ft
+    ok0, _info0 = _legal_on_faces(V, base_uv, F, rel_FT, all_faces)
     if not ok0:
         return None
-    relaxed_uv, rel_FT = _solve_closed_uv(
-        base_uv, orig, F, FT, pairs2, iterations=iterations)
+    relaxed_uv = _solve_closed_uv(base_uv, orig, topology, iterations=iterations)
     for alpha in (1.0, 0.75, 0.5, 0.25):
         cand_uv = relaxed_uv if alpha == 1.0 else base_uv + alpha * (relaxed_uv - base_uv)
         ok, info = _legal_on_faces(V, cand_uv, F, rel_FT, all_faces)

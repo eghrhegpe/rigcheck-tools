@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -294,10 +295,6 @@ class TestIncrementalWeld(unittest.TestCase):
         self.assertAlmostEqual(a_coarse, 0.5)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestPerGroupRepair(unittest.TestCase):
     def test_per_group_targets_fix_opposite_side_flips(self):
         """全局 first/last 各会压翻一侧；逐组选目标应同时消掉两处翻转。"""
@@ -368,6 +365,17 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         pairs = W._pairs_vt(W.resolve_corner_pairs(F, FT, [(0, 1)]))
         return V, VT, F, FT, pairs
 
+    def test_shared_topology_preserves_ordered_roots_and_unused_coordinates(self):
+        initial = np.array([[0, 0], [1, 0], [0, 1], [9, 9]], float)
+        rest = W._triangles([[0, 1, 2]], [[0, 1, 2]])
+        topology = W._closed_seam_topology(len(initial), [[0, 1, 2]], [(2, 1), (1, 0)], rest)
+        self.assertEqual(topology.root_of, (2, 2, 2, 3))
+        self.assertEqual(topology.merged_ft, [[2, 2, 2]])
+        self.assertEqual(topology.rest_triangles, ((0, 1, 2),))
+        uv = W._solve_closed_uv(initial, initial, topology)
+        np.testing.assert_array_equal(uv, initial)
+        self.assertFalse(np.shares_memory(uv, initial))
+
     def test_closed_arap_recovers_legal_over_budget_merge(self):
         V, VT, F, FT, pairs = self._two_open_triangles()
         tris = W._triangles(F, FT)
@@ -377,12 +385,21 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         self.assertTrue(ok, info)
         dist0 = W._distortion(base, VT, tris)
         self.assertFalse(W._distortion_within_limit(dist0, ref, 0.02))
-        res = W._try_relax_closed_candidate(
-            V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02)
+        previous = base.copy()
+        with patch.object(W, "_union_find", wraps=W._union_find) as dsu:
+            res = W._try_relax_closed_candidate(
+                V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02)
+        self.assertEqual(dsu.call_count, 1)
+        np.testing.assert_array_equal(base, previous)
         self.assertIsNotNone(res)
         self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
         self.assertTrue(W._distortion_within_limit(res["dist"], ref, 0.02))
         self.assertLess(res["dist"]["p99"], 1.15)
+        self.assertEqual(res["ft"], [[0, 1, 2], [1, 0, 5]])
+        self.assertEqual(res["relax_alpha"], 1.0)
+        np.testing.assert_allclose(
+            res["uv"], [[.2, 0], [.2, 1], [-.8, .5], [.2, 0], [.2, 1], [1.2, .5]],
+            atol=1e-9, rtol=0)
         # 接缝在变量层面共享同一坐标，而不是仅靠弹簧拉近
         for a, b in pairs:
             self.assertAlmostEqual(float(np.linalg.norm(res["uv"][a] - res["uv"][b])), 0.0)
@@ -394,8 +411,29 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         base, ft_merged = W._snap_merge_seam_mode(VT, FT, pairs, "mean")
         base[5] = [-0.5, 0.5]
         self.assertFalse(W._legal_on_faces(V, base, F, ft_merged, [0, 1])[0])
-        self.assertIsNone(W._try_relax_closed_candidate(
-            V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02))
+        with patch.object(W, "_solve_closed_uv", side_effect=AssertionError("illegal base must not solve")):
+            self.assertIsNone(W._try_relax_closed_candidate(
+                V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02))
+
+    def test_closed_arap_can_stay_over_budget_after_all_legal_trials(self):
+        V, VT, F, FT, pairs = self._two_open_triangles()
+        VT[3:, 1] *= 2
+        tris = W._triangles(F, FT)
+        ref = W._distortion(VT, VT, tris)
+        base, merged = W._snap_merge_seam_mode(VT, FT, pairs, "mean")
+        previous = base.copy()
+        with (patch.object(W, "_union_find", wraps=W._union_find) as dsu,
+              patch.object(W, "_legal_on_faces", wraps=W._legal_on_faces) as audit):
+            res = W._try_relax_closed_candidate(
+                V, base, F, FT, pairs, VT, tris, [0, 1], ref, 0.02)
+        self.assertIsNone(res)
+        self.assertEqual(dsu.call_count, 1)
+        self.assertEqual(audit.call_count, 5)
+        for call in audit.call_args_list:
+            v, uv, f, ft, faces = call.args
+            self.assertEqual(ft, merged)
+            self.assertTrue(W._legal_on_faces(v, uv, f, ft, faces)[0])
+        np.testing.assert_array_equal(base, previous)
 
     def test_repair_exact_merge_uses_closed_relaxation_when_legal_over_budget(self):
         V, VT, F, FT, pairs = self._two_open_triangles()
@@ -407,3 +445,7 @@ class TestClosedTopologyRelaxation(unittest.TestCase):
         self.assertTrue(res.get("relaxed"), res)
         self.assertTrue(W._legal_on_faces(V, res["uv"], F, res["ft"], [0, 1])[0])
         self.assertTrue(W._distortion_within_limit(res["dist"], ref, 0.02))
+
+
+if __name__ == "__main__":
+    unittest.main()
