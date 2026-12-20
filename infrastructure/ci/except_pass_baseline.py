@@ -77,8 +77,6 @@ FROZEN = {
     'tools/viewer/shot_root.py': 1,
     'tools/viewer/turntable_render.py': 1,
     'tools/uv/uv_conncomp_probe.py': 1,
-    'tools/uv/uv_legalize.py': 1,
-    'tools/uv/uv_policy.py': 1,
     'tools/viewer/viewer_serve.py': 13,
     'tools/weight/weight_rebind.py': 1,
     'tools/weight/weight_shell_envelope.py': 1,

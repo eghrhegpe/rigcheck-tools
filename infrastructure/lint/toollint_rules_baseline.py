@@ -68,7 +68,6 @@ STOCK = {
         'tools/viewer/home_shot.py': 1,
         'tools/viewer/turntable_render.py': 1,
         'tools/uv/uv_conncomp_probe.py': 1,
-        'tools/uv/uv_legalize.py': 1,
         'tools/uv/uv_semantic_direction.py': 1,
         'variant/variant_select.py': 1,
         'tools/viewer/viewer_serve.py': 10,

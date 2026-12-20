@@ -30,7 +30,7 @@ from proc_io import write_json  # noqa: E402
 from core import uv_semantic_core as core  # noqa: E402
 from core import uv_swap_core as SW  # noqa: E402
 from core import uv_weld_view as WV  # noqa: E402
-from tools.uv import uv_minimal_repair as MR  # noqa: E402
+from core import uv_minimal_repair as MR  # noqa: E402
 from core.mesh_topo import lazy_union_find  # noqa: E402
 import texgen_atlas as TA  # noqa: E402
 
@@ -246,7 +246,7 @@ def run_pipeline(model, out_dir, *, basecolor="", route="min_repair",
                                                    "fixed_faces", "verdict")})
         route_log["overlap_fixes"] = len(r["log"].get("overlap_fixes", []))
     elif route == "xatlas":
-        from tools.uv import uv_legalize as LG
+        from core import uv_legalize as LG
         VT2, FT2, log = LG.legalize_atlas_pipeline(V, VT, F, FT, padding=pad_px, resolution=budget_res, use_xatlas=True)
         VT, FT = VT2, FT2
         route_log.update(charts_after=int(log.get("charts_after", 0)))
@@ -290,7 +290,7 @@ def run_pipeline(model, out_dir, *, basecolor="", route="min_repair",
         src_tris = np.asarray(VT, float)[np.asarray(tri_uv_ids, dtype=int)].astype(np.float32)
         res = res_by_name.get(g["name"], int(budget_res))
         # 用 xatlas 原生 packer 把组内 chart 紧密重排到独立 0-1 图集（保留形状，仅平移/旋转/整体缩放）
-        from tools.uv import uv_legalize as _LG
+        from core import uv_legalize as _LG
         pk = _LG.xatlas_pack_existing(Vc, UVc, Ft, None, padding=pad_px, resolution=res)
         Vg = np.asarray(pk["V"], float)
         Fp = np.asarray([[int(x) for x in row] for row in pk["F"]], dtype=int)

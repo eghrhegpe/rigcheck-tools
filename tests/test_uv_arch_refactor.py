@@ -32,7 +32,7 @@ def test_exact_legal_is_l0_single_source_without_legalize_cycle():
     ]:
         assert inj.exact_legal(r) is expected
     # merge engine 只依赖 L0 判定，不应再 import 编排层 uv_legalize
-    with open(os.path.join(REPO, 'tools', 'uv', 'uv_merge_engine.py'), encoding='utf-8') as fh:
+    with open(os.path.join(REPO, 'core', 'uv_merge_engine.py'), encoding='utf-8') as fh:
         src = fh.read()
     assert 'uv_legalize' not in src
 

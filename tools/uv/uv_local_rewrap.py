@@ -146,7 +146,7 @@ def rewrap_local_checked(V, VT, F, FT, defect_faces, engine="xatlas", density_ma
     rejection. The audit reconstructs the patch indices from its corner UVs;
     it does not certify exact xatlas seam IDs, textures or [0, 1] placement.
     """
-    from tools.uv.uv_legalize import whole_atlas_audit
+    from core.uv_legalize import whole_atlas_audit
 
     V, VT = np.asarray(V, float), np.asarray(VT, float)
     F, FT, chosen = np.asarray(F), np.asarray(FT), np.asarray(defect_faces)

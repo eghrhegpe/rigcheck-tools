@@ -332,7 +332,7 @@ def _quality_summary(facts: dict, rep: dict, res: int) -> dict:
 
 
 def _evaluate_uv_arrays(V, VT, F, FT, res: int):
-    from tools.uv import uv_policy as POL
+    from core import uv_policy as POL
     facts = POL.measure_uv_facts(V, VT, F, FT, res=res)
     rel = POL.classify_uv_relations(facts)
     rep = POL.evaluate_uv_policy(facts, rel, policy=AUTO_POLICY, res=res)
@@ -418,7 +418,7 @@ def _accept_candidate(q_before: dict, q_after: dict, cost: dict) -> tuple[bool, 
 
 
 def _write_candidate_atomic(out_path, V, VT, F, FT, attrs=None) -> str:
-    from tools.uv import uv_legalize as LG
+    from core import uv_legalize as LG
     out = Path(out_path).expanduser().resolve()
     if attrs is None or attrs.is_empty:
         return atomic_write_path(out, lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT),
@@ -461,7 +461,7 @@ def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
         if out_p == p:
             raise ValueError("auto_out 不能与输入模型同路径（事务式输出不能覆盖原输入）")
     from core import uv_semantic_core as core
-    from tools.uv import uv_minimal_repair as MR
+    from core import uv_minimal_repair as MR
     V, VT, F, FT = core.load_obj(str(p))
     if len(F) == 0 or len(VT) == 0:
         base.update({

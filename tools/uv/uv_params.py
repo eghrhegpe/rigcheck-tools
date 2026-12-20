@@ -1,44 +1,19 @@
 # -*- coding: utf-8 -*-
-"""uv_params.py — UV 管线参数归一化的共享原语（默认值 + params 映射 + 关键字覆盖）。"""
-from collections.abc import Mapping
+"""tools/uv/uv_params.py — 兼容别名：唯一实现在 core/uv_params.py。
 
+导入旧路径时直接复用同一个模块对象，保留 monkeypatch 与模块级状态语义。
+"""
+import importlib as _rc_importlib
+import os as _rc_os
+import sys as _rc_sys
 
-def merge_pipeline_params(defaults, params=None, overrides=None, name="pipeline"):
-    """在 defaults 基础上合并 params 映射与关键字 overrides，拒绝未知键。
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_os.path.dirname(_rc_os.path.abspath(__file__)), _rc_ROOT):
+    if _rc_p in _rc_sys.path:
+        _rc_sys.path.remove(_rc_p)
+    _rc_sys.path.insert(0, _rc_p)
 
-    返回新 dict；params 非映射或含未知键抛 ValueError，overrides 含未知键抛 TypeError。
-    """
-    out = dict(defaults)
-    if params is not None:
-        if not isinstance(params, Mapping):
-            raise ValueError("params must be a mapping or None")
-        unknown = set(params) - set(out)
-        if unknown:
-            raise ValueError("unknown %s params: %s" % (name, sorted(unknown)))
-        out.update(dict(params))
-    unknown = set(overrides or {}) - set(out)
-    if unknown:
-        raise TypeError("unknown %s params: %s" % (name, sorted(unknown)))
-    out.update(dict(overrides or {}))
-    return out
-
-
-def make_param_normalizer(defaults, name):
-    """生成绑定默认值与管线名的 normalize(params=None, **overrides) 函数。"""
-    def normalize(params=None, **overrides):
-        return merge_pipeline_params(defaults, params, overrides, name=name)
-    return normalize
-
-
-def bind_legacy_options(normalize, keys, legacy, options, name):
-    """绑定 params/关键字覆盖并兼容旧位置参数；拒绝未知键与重复赋值。"""
-    params = options.pop("params", None)
-    cfg = normalize(params, **options)
-    if len(legacy) > len(keys):
-        raise TypeError("%s() takes at most %d positional config arguments" % (name, len(keys)))
-    for key in keys[:len(legacy)]:
-        if key in options or (params is not None and hasattr(params, "keys") and key in params):
-            raise TypeError("%s() got multiple values for argument '%s'" % (name, key))
-    for key, value in zip(keys, legacy):
-        cfg[key] = value
-    return cfg
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+_target = _rc_importlib.import_module("core.uv_params")
+if __name__ != "__main__":
+    _rc_sys.modules[__name__] = _target

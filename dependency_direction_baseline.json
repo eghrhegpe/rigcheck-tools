@@ -34,9 +34,7 @@
    "split/split_contract.py": 1,
    "split/split_dispatch.py": 1,
    "split/split_shots_tree.py": 1,
-   "texgen/texgen_atlas_pipeline.py": 3,
    "texgen/texgen_check.py": 1,
-   "texgen/texgen_plan.py": 3,
    "tripo/tripo_stageb.py": 2,
    "variant/variant_scan.py": 1,
    "variant/variant_select.py": 3
