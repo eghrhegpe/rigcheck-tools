@@ -18,6 +18,7 @@
     stdout 里没有现成 `RESULT ` 行
 """
 from __future__ import annotations
+import tempfile
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
@@ -126,7 +127,7 @@ def build_worktree(path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--worktree", default="/tmp/b4w")
+    ap.add_argument("--worktree", default=os.path.join(tempfile.gettempdir(), "b4w"))
     ap.add_argument("--timeout", type=float, default=25)
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--ab", nargs="+", default=None, help="已转换文件做 A/B（在 worktree 里）")

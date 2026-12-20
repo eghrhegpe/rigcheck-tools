@@ -7,6 +7,7 @@
 读数口径与 strain_scan 完全一致（推 foot_ik 40mm、边增量、l0>=2.5mm 才计），
 但不再为每个件起一次 Blender。绑定一律走 bindlab（含朝向对齐），报告里带 rot_deg。
 """
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
@@ -32,7 +33,7 @@ for chunk in o.get("pairs", "").split("|"):
         continue
     lab, f = chunk.split(":", 1)
     pairs.append((lab.strip(), f.strip()))
-out_path = o.get("out", "/tmp/pairs.jsonl")
+out_path = o.get("out", os.path.join(tempfile.gettempdir(), "pairs.jsonl"))
 MINL0 = float(o.get("minl0", 2.5))
 MM = float(o.get("mm", 40))
 

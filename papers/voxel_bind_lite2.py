@@ -13,6 +13,7 @@
   blender -b in.blend -P voxel_bind_lite2.py -- --out /tmp/vb2.blend --json r.json \
       [--voxel 0.01] [--band 1.2] [--pow 3] [--max-inf 4] [--seed-radius 2]
 """
+import os, tempfile
 import sys as _rigcheck_sys
 from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
@@ -72,8 +73,8 @@ def main():
     max_inf = int(o.get("max-inf", "4"))
     srad = int(o.get("seed-radius", "2"))
     only_under = float(o.get("only-under", "0"))   # >0 = 只补权重和低于此值的顶点（保留现有 heat）
-    out_blend = o.get("out", "/tmp/vb2.blend")
-    out_json = o.get("json", "/tmp/vb2.json")
+    out_blend = o.get("out", os.path.join(tempfile.gettempdir(), "vb2.blend"))
+    out_json = o.get("json", os.path.join(tempfile.gettempdir(), "vb2.json"))
     t_all = time.time()
 
     deps = bpy.context.evaluated_depsgraph_get()

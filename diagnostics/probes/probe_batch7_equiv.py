@@ -13,6 +13,7 @@
 
 用法：$RIGCHECK_BLENDER -b -P _rigcheck/probe_batch7_equiv.py -- [rig.glb]
 """
+import os, tempfile
 import glob
 import random
 import re
@@ -191,7 +192,7 @@ def main():
     ok = check_pct()
     ok = check_bilinear() and ok
     ok = check_names() and ok
-    ok = check_eval_pos(argv[0] if argv else "/tmp/rebuild6/base3.glb") and ok
+    ok = check_eval_pos(argv[0] if argv else os.path.join(tempfile.gettempdir(), "rebuild6", "base3.glb")) and ok
     print("\nVERDICT", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

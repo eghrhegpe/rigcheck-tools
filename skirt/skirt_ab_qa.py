@@ -5,6 +5,7 @@
 
 用法：blender -b -P _rigcheck/skirt_ab_qa.py -- <glb> <sel.txt> <out.png> [TAG=name] [DEG=60]
 """
+import tempfile
 from pathlib import Path
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
@@ -152,8 +153,8 @@ for label in ("orig", "blend"):
     n, hit = evaluate(DEG)
     paint(hit)
     print("QA %-5s %s deg=%d pairs=%d hitverts=%d" % (label, tag, DEG, n, len(hit)))
-    panels.append(shoot("/tmp/qa_%s_%s_side.png" % (tag, label), 0.0))
-    panels.append(shoot("/tmp/qa_%s_%s_q34.png" % (tag, label), -0.95))
+    panels.append(shoot(os.path.join(tempfile.gettempdir(), "qa_%s_%s_side.png") % (tag, label), 0.0))
+    panels.append(shoot(os.path.join(tempfile.gettempdir(), "qa_%s_%s_q34.png") % (tag, label), -0.95))
     restore()
 
 print("QA_PANELS", ";".join(panels))

@@ -13,6 +13,7 @@
   blender -b x.blend -P part_sweep.py -- --out shots/partsweep \
       [--pose "DEF-upper_arm.L:y:-90"] [--min-verts 50] [--res 180x240] [--pairs 4]
 """
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -47,7 +48,7 @@ def opt(name, default, cast=str):
 OPT = parse_kv_argv()
 
 
-OUT = opt("--out", "/tmp/partsweep")
+OUT = opt("--out", os.path.join(tempfile.gettempdir(), "partsweep"))
 POSE = opt("--pose", "DEF-upper_arm.L:y:-90")
 MINV = opt("--min-verts", 50, int)
 RES = opt("--res", "180x240")

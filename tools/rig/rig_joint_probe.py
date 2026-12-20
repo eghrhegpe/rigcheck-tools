@@ -14,6 +14,7 @@
 用法:
   blender -b --factory-startup <weighted.blend> -P tools/rig/rig_joint_probe.py -- <outdir> [--joint elbow|all]
 """
+import tempfile
 import bpy, sys, os, json, math
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
@@ -26,7 +27,7 @@ from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated 
 from core.geom import build_kdtree  # noqa: E402
 
 A = _argv()
-outdir = A[0] if A and not A[0].startswith("--") else "/tmp/joint"
+outdir = A[0] if A and not A[0].startswith("--") else os.path.join(tempfile.gettempdir(), "joint")
 os.makedirs(outdir, exist_ok=True)
 
 rig = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]

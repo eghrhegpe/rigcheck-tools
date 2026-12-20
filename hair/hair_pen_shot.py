@@ -195,7 +195,7 @@ def main():
         raise ValueError("specify <blend> after --, or preload it with raw --blend")
     src = os.path.abspath(src)
     pose = arg("--pose", "Head:45X")
-    outdir = arg("--out", "/tmp/lian/pen_shot")
+    outdir = arg("--out", os.path.join(tempfile.gettempdir(), "lian", "pen_shot"))
     return _deliver(outdir, dict(source=src, pose=pose, args=args[1:] if explicit else args,
                                  blender=bpy.app.version_string),
                     lambda stage: _capture(stage, src, pose, preloaded=not explicit))

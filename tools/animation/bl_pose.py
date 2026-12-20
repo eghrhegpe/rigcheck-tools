@@ -1,3 +1,4 @@
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
@@ -54,8 +55,9 @@ i = int(np.argmin(np.linalg.norm(R - tgt, axis=1)))
 print("DISPCHK max %.2f  p99 %.2f  | v%d disp %.2f mm at (%.1f,%.1f,%.1f) vec(%.2f,%.2f,%.2f)" % (
     d.max(), np.percentile(d, 99), i, d[i], R[i][0]*1000, R[i][1]*1000, R[i][2]*1000,
     (C[i][0]-R[i][0])*1000, (C[i][1]-R[i][1])*1000, (C[i][2]-R[i][2])*1000))
-np.savez("/tmp/bl_disp.npz", pos=R * 1000.0, disp=(C - R) * 1000.0, w=nzg)
-print("DUMP /tmp/bl_disp.npz verts %d" % len(R))
+_dump_path = os.path.join(tempfile.gettempdir(), "bl_disp.npz")
+np.savez(_dump_path, pos=R * 1000.0, disp=(C - R) * 1000.0, w=nzg)
+print("DUMP %s verts %d" % (_dump_path, len(R)))
 ntr = len(tris)
 incs = []
 for i in range(3):

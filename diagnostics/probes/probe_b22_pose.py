@@ -13,6 +13,7 @@
 
 用法：$RIGCHECK_BLENDER -b --factory-startup -P probe_b22_pose.py
 """
+import tempfile
 import importlib
 import math
 import struct
@@ -21,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, "/tmp")
+sys.path.insert(0, tempfile.gettempdir())
 
 import bpy
 from mathutils import Matrix, Quaternion

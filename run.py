@@ -3092,7 +3092,7 @@ def cmd_texlink(a) -> int:
     for k in ("basecolor", "normal", "rough", "metal"):
         print(f"  {k:<10} {pick['channels'].get(k, '（缺）')}")
     if not a.apply:
-        print("\n（只报。加 --apply --out /tmp/x.blend 才真接节点）")
+        print("\n（只报。加 --apply --out <临时目录>/x.blend 才真接节点）")
         return 0
     if not a.out:
         _die("--apply 必须给 --out（另存，不动原 blend）")

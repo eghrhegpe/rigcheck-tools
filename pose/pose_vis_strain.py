@@ -1,4 +1,5 @@
 """pose_vis_strain.py — 抬脚形变的权重/鞋面锁定可视化（glow/基线模式）。"""
+import os, tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # 族内互引
@@ -108,4 +109,4 @@ for side in ("L","R"):
     for k in o[:6]:
         print("TOPS6 %s inc=%.2f z=%d vis=%s A=%s | B=%s"%(side,inc[k],int((Z[e[k,0]]+Z[e[k,1]])/2),bool(vmap[k]),comp(e[k,0]),comp(e[k,1])))
 print("RESULT %s %s"%(TAG,json.dumps(out)))
-if MODE=="glow": bpy.ops.wm.save_as_mainfile(filepath="/tmp/mz_ankle_%s.blend"%TAG)
+if MODE=="glow": bpy.ops.wm.save_as_mainfile(filepath=os.path.join(tempfile.gettempdir(), "mz_ankle_%s.blend")%TAG)

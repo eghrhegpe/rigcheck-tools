@@ -5,6 +5,7 @@
 对每个锁骨角 θ（0/10/20/30°），用一维搜索找上臂角 ua*，使**手尖高度与 θ=0,ua=60 相同**，
 再在同手高条件下比较：中袖刚体残差、袖根-躯干缝宽、躯干位移、最大边拉伸。
 """
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -23,7 +24,7 @@ from core.geom import build_kdtree  # noqa: E402
 from mathutils import Matrix, Vector, Quaternion, kdtree
 
 argv = _argv()
-out_json = argv[0] if argv else "/tmp/clav.json"
+out_json = argv[0] if argv else os.path.join(tempfile.gettempdir(), "clav.json")
 
 rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
 mesh = riglib.pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])

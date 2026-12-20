@@ -22,6 +22,7 @@
 `--preview obj:axis:lo:hi[:cuts]`：对某件在带状区域加环线（subdivide，权重插值）当
 「预期修复」的拓扑代理，产物只用于方向验证，文件名带 expected_，**不进交付台账**。
 """
+import tempfile
 import bpy, bmesh, os, sys, json, math
 from mathutils import Vector
 
@@ -41,7 +42,7 @@ argv = _argv()
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 def flag(k): return ("--" + k) in argv
 
-outdir = kv("outdir", "/tmp/shots_compare")
+outdir = kv("outdir", os.path.join(tempfile.gettempdir(), "shots_compare"))
 tag = kv("tag", "cmp")
 poses = [p for p in kv("pose", "").split(";") if p.strip()]
 vraw = kv("view", "side")

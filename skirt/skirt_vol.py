@@ -11,6 +11,7 @@
     blender -b --factory-startup -P skirt_vol.py -- phantom [out.json]
     blender -b --factory-startup -P skirt_vol.py -- <blend> <out.json> [angles=0,30,45] [mode=both]
 """
+import tempfile
 import json
 import math
 import os
@@ -113,7 +114,7 @@ def phantom(out):
 
 
 if argv and argv[0] == "phantom":
-    phantom(argv[1] if len(argv) > 1 else "/tmp/phantom_vol.json")
+    phantom(argv[1] if len(argv) > 1 else os.path.join(tempfile.gettempdir(), "phantom_vol.json"))
     sys.exit(0)
 
 

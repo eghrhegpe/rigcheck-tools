@@ -15,6 +15,7 @@
 
 输出 `SKCHK OK|BAD`；BAD 时逐条打印 `SKCHK BAD child<-parent (verts n)`。
 """
+import os, tempfile
 import json
 import sys
 from pathlib import Path
@@ -89,11 +90,11 @@ def main(argv=None):
     o = parse_argv(argv)
     tag = Path(bpy.data.filepath).name if bpy.data.filepath else "(new)"
     if o["glb"]:
-        bpy.ops.export_scene.gltf(filepath="/tmp/skchk.glb", export_format="GLB",
+        bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "skchk.glb"), export_format="GLB",
                                   export_skins=True, export_all_influences=False,
                                   export_materials="NONE", use_selection=False)
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath="/tmp/skchk.glb")
+        bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "skchk.glb"))
     arm = pick_arm()
     parent_of, weighted, counts = collect(arm)
     r = audit(parent_of, weighted, counts, allow=(o["allow_parent"],))

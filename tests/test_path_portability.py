@@ -390,6 +390,53 @@ def test_tracked_data_and_config_portability():
     ck(not bad_cfg, f"bench/工具配置无 /tmp、/opt、/usr/bin/python3 字面量：{bad_cfg[:2]}")
 
 
+_ALLOW_TMP_LITERAL_FILES = {
+    # 检测器/归一化器自身的匹配串：不是默认路径，换成 tempfile 反而抓不到任意日志里的 /tmp。
+    "diagnostics/probes/probe_testkit_equiv.py",
+    "tools/gate/gate_snap.py",
+    "tools/gate/shared_check.py",
+}
+
+
+def test_no_tmp_path_literals():
+    """非测试脚本的代码字面量不再写死 /tmp/（统一走 tempfile.gettempdir() / 环境变量）。
+
+    注释、docstring、tests/ 夹具与 archive/ 历史件不算；扫描器自身的匹配正则与日志归一化
+    模式集中列在上方白名单。`f"/tmp/x_{k}"` 会产生含 `/tmp/` 的 Constant 片段，也会被抓。
+    """
+    print("· 非测试脚本：代码字面量不写死 /tmp 前缀")
+    import ast
+    skip = {"tests", "archive", "reports", ".work", "__pycache__", ".git"}
+    bad, scanned = [], 0
+    for p in sorted(HERE.rglob("*.py")):
+        rel = p.relative_to(HERE)
+        if any(part in skip for part in rel.parts):
+            continue
+        if rel.as_posix() in _ALLOW_TMP_LITERAL_FILES:
+            continue
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        scanned += 1
+        docs = set()
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                b = getattr(n, "body", None)
+                if (b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant)
+                        and isinstance(b[0].value.value, str)):
+                    docs.add(id(b[0].value))
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Constant) and isinstance(n.value, str)) or id(n) in docs:
+                continue
+            v = n.value
+            if "/tmp/" in v or v.startswith("/tmp"):
+                bad.append(f"{rel.as_posix()}:{n.lineno} {v[:60]}")
+    ck(scanned > 100, f"扫描覆盖非测试脚本（{scanned} 个文件）")
+    ck(not bad, f"无写死 /tmp 前缀的代码字面量（发现 {len(bad)}）"
+                + ("：" + "；".join(bad[:5]) if bad else ""))
+
+
 def main() -> int:
     ensure_utf8_stdio()   # 打印 ✓/✗ 撞 GBK 控制台会崩（docs/143 修复 #6）
     print("test_path_portability：治理层可移植性闸门回归")
@@ -398,7 +445,8 @@ def main() -> int:
                test_relocate_root_aware,
                test_abs_path_gate_uses_active_tool_and_csv,
                test_tracked_data_and_config_portability,
-               test_no_machine_bound_literals):
+               test_no_machine_bound_literals,
+               test_no_tmp_path_literals):
         fn()
     if FAILS:
         print(f"FAIL（{len(FAILS)} 项）")

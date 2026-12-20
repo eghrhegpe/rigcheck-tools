@@ -11,6 +11,7 @@
   blender -b in.blend -P voxel_bind.py -- --out /tmp/voxelbind.blend --json r.json \
       [--voxel 0.01] [--band 1.2] [--pow 3] [--max-inf 4]
 """
+import os, tempfile
 import sys as _rigcheck_sys
 from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
@@ -50,8 +51,8 @@ def main():
     band = float(o.get("band", "1.2")) * step
     power = float(o.get("pow", "3"))
     max_inf = int(o.get("max-inf", "4"))
-    out_blend = o.get("out", "/tmp/voxelbind.blend")
-    out_json = o.get("json", "/tmp/voxelbind.json")
+    out_blend = o.get("out", os.path.join(tempfile.gettempdir(), "voxelbind.blend"))
+    out_json = o.get("json", os.path.join(tempfile.gettempdir(), "voxelbind.json"))
     t_all = time.time()
 
     deps = bpy.context.evaluated_depsgraph_get()

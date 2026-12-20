@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import re
 import subprocess
 import sys
@@ -359,9 +360,9 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("工作区交接件豁免", set(), dict(desc=GOOD, docs={".work/handoff/x.md": "# 交接\n"})),
         ("工作区本地运行环境", set(), dict(desc=GOOD, docs={
             ".rigcheck-runtime/blender/README.md": "# 第三方说明",
-            ".venv/pyvenv.cfg": "home = /tmp/python",
+            ".venv/pyvenv.cfg": "home = " + os.path.join(tempfile.gettempdir(), "python"),
             ".venv/lib/README.md": "# 依赖说明",
-            ".venv-bpy/pyvenv.cfg": "home = /tmp/python3",
+            ".venv-bpy/pyvenv.cfg": "home = " + os.path.join(tempfile.gettempdir(), "python3"),
             ".venv-bpy/lib/README.md": "# 依赖说明",
         })),
         ("环境目录同名非豁免", {"E17"}, dict(desc=GOOD, docs={

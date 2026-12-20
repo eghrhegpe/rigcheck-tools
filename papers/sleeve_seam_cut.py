@@ -22,6 +22,7 @@
   bbox_delta_mm                                 两件包围盒并集与原件的差（应 0，切不改坐标）
 """
 from __future__ import annotations
+import tempfile
 
 import json
 import os
@@ -41,7 +42,7 @@ ensure_utf8_stdio()
 OPT = parse_kv_argv()
 PART = OPT.get("part", "coat_01")
 CRIT = OPT.get("criterion", "C").upper()
-OUT = OPT.get("out", "/tmp/sleeve_cut.blend")
+OUT = OPT.get("out", os.path.join(tempfile.gettempdir(), "sleeve_cut.blend"))
 DRY = OPT.get("dry-run", "1") != "0"   # 默认只报数：真切要显式 --dry-run 0
 MIN_SHARE = float(OPT.get("min-face-share", 1.0))   # 面进袖侧所需「袖顶点占比」
 R_MM = float(OPT.get("r-mm", 50))

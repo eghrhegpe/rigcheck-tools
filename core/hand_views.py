@@ -22,6 +22,7 @@
 口径边界：分区数 = 指尖候选数 × Voronoi 归属，**不是**解剖学意义上的手指——手还没成形
 （刀片手）或指尖大片粘连时，分区数仍然可能等于候选数，必须配合 `--mode wire` 的缝看。
 """
+import tempfile
 import json
 import math
 import os
@@ -251,7 +252,7 @@ def main(argv=None):
         [str(o.get("side", "R")).upper()[:1]]
     modes = [x.strip() for x in str(o.get("mode", "wire,part")).split(",") if x.strip() in MODES] or ["wire", "part"]
     az = int(o.get("azimuths", 8))
-    out = str(o.get("out", "/tmp/hand_views"))
+    out = str(o.get("out", os.path.join(tempfile.gettempdir(), "hand_views")))
     ortho = float(o.get("ortho", 0.13))
     res = [render_side(s, o.get("part") if s == "L" else o.get("part-r"), modes, az, out, ortho,
                        merge=float(o.get("merge", 0.018)),

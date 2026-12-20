@@ -16,6 +16,7 @@ from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
@@ -1375,8 +1376,8 @@ def _parse_misc(sub, common, commands):
                         parents=[common])
     lp.add_argument("--write", action="store_true", help="真重导（默认只报；不自动改 asset.json）")
     lp.add_argument("--strict", action="store_true", help="有不可重导项时 rc=1（默认只读恒 0）")
-    lp.add_argument("--out-dir", default="/tmp/relink_out",
-                    help="--write 的三段链产物落点（默认 /tmp/relink_out，不动资产）")
+    lp.add_argument("--out-dir", default=os.path.join(tempfile.gettempdir(), "relink_out"),
+                    help="--write 的三段链产物落点（默认系统临时目录/relink_out，不动资产）")
     lp.add_argument("--inplace", action="store_true",
                     help="落回账里 files.glb 指的真实路径（默认落 --out-dir）")
     lp.add_argument("--stamp", action="store_true",

@@ -24,6 +24,7 @@
   - `uv_islands ≥2` 才能用 D；否则切完 UV 仍是同一片，换皮/贴图会错位。
 """
 from __future__ import annotations
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -49,7 +50,7 @@ MINV = int(OPT.get("min-verts", 100))
 PARTS = [x.strip() for x in OPT.get("parts", OPT.get("part", "coat_01")).split(",") if x.strip()]
 R_MM = float(OPT.get("r-mm", 50))
 POSE = OPT.get("pose", "rest").lower()      # rest|tpose：A 姿件在 rest 上算 C 口径会切到裙摆
-OUT = OPT.get("out", "/tmp/sleeve_seam.json")
+OUT = OPT.get("out", os.path.join(tempfile.gettempdir(), "sleeve_seam.json"))
 TOP = int(OPT.get("top", 8))
 
 ARM_CHAIN = ("shoulder", "upper_arm", "forearm", "hand")

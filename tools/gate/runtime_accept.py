@@ -10,6 +10,7 @@
   python _rigcheck/tools/gate/runtime_accept.py run --vrm X.vrm --fps 60 --axis x --out run.json [--node-dir /tmp/vrmtest]
 """
 from __future__ import annotations
+import os
 # path bootstrap: repo root + script dir (moved into tools/gate)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
@@ -101,7 +102,7 @@ def main(argv=None):
     a1.add_argument("--fps", type=int, required=True)
     a1.add_argument("--axis", required=True)
     a1.add_argument("--out", required=True)
-    a1.add_argument("--node-dir", default="/tmp/vrmtest")
+    a1.add_argument("--node-dir", default=os.path.join(tempfile.gettempdir(), "vrmtest"))
     a1.add_argument("--seconds", type=float, default=2.0)
     a1.add_argument("--part-prefix", default="Torpedo", help="要跟踪的网格件骨名前缀（资产相关）")
     a1.add_argument("--center", default="DEF-spine.002")

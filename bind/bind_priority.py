@@ -27,6 +27,7 @@
 退出码：0（OK）/ 1（FAIL、NEEDS_SPLIT）/ 2（BLOCKED、UNTESTED）。
 """
 from __future__ import annotations
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -193,7 +194,7 @@ def meshes():
 def main():
     ensure_utf8_stdio()
     opt = parse_kv_argv()
-    out_dir = S.outdir(opt.get("out", "/tmp/bind_priority"))
+    out_dir = S.outdir(opt.get("out", os.path.join(tempfile.gettempdir(), "bind_priority")))
     resp_path = opt.get("response", "")
     silh_path = opt.get("silhouette", "")
     try:

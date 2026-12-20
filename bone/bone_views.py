@@ -14,6 +14,7 @@
 
 口径：这是**单骨特写**，用来看绑定细节；整体三视图仍走 shots_compare / hand_views。
 """
+import tempfile
 import json
 import os
 import sys
@@ -313,7 +314,7 @@ def main(argv=None):
               if x.type == "MESH" and x not in (m, wire)]
     for x in others:
         x.hide_render = True
-    out = str(o.get("out", "/tmp/bone_views"))
+    out = str(o.get("out", os.path.join(tempfile.gettempdir(), "bone_views")))
     os.makedirs(out, exist_ok=True)
     center = 0.5 * (p0 + p1)
     shots = {"cage": [], mode: []}

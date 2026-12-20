@@ -7,6 +7,7 @@
 是谁没跟上。修权重要么按件对下手，要么按骨下手，得先知道分布。
 口径：glb（导出→重导入，无约束骨链），整链均摊 total° 到 6 节脊柱，量贴合点分离。
 """
+import os, tempfile
 import json
 import sys
 from collections import Counter
@@ -43,12 +44,12 @@ def pick_arm():
 
 def main():
     o = parse_argv()
-    bpy.ops.export_scene.gltf(filepath="/tmp/seam_audit.glb", export_format="GLB",
+    bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "seam_audit.glb"), export_format="GLB",
                               export_skins=True,
                               export_all_influences=(o["influences"] == "all"),
                               export_materials="NONE", use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath="/tmp/seam_audit.glb")
+    bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "seam_audit.glb"))
     arm = pick_arm()
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
               and len(m.vertex_groups)]

@@ -13,6 +13,7 @@
 - 覆盖只算指区（`--region-mm 35`）：不加半径上限会把掌面/袖面家族权重 <0.2 的点算进去。
 - 动作档只有存在 .01/.02/.03 指骨时才判；否则 SKIP（不是 FAIL）。
 """
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -85,7 +86,7 @@ def main(argv=None):
     min_region = int(o.get("min-region", 20))
     judge_segs = tuple(x.strip() for x in str(o.get("judge-segs", ".02,.03")).split(",") if x.strip())
     res = {"sides": {}, "merge": merge, "region_mm": region_mm, "curl": curl}
-    tmpdir = "/tmp"
+    tmpdir = tempfile.gettempdir()
 
     for side in sides:
         arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"

@@ -10,6 +10,7 @@
   python eyediag_draw.py --selftest
 """
 from __future__ import annotations
+import tempfile
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
@@ -210,7 +211,7 @@ def selftest() -> int:
     c2 = _cmap(2.0, lo, hi)
     assert c2[0] > c2[2], f"正值应偏红，得 {c2}"
     # 落盘冒烟：合成一张 200×140
-    tmp = Path("/tmp/eyediag_selftest")
+    tmp = Path(os.path.join(tempfile.gettempdir(), "eyediag_selftest"))
     tmp.mkdir(parents=True, exist_ok=True)
     fake = {
         "rev": "selftest", "ok": True, "verdict": "EYEDIAG_OK", "codes": [],

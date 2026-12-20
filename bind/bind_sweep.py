@@ -8,6 +8,7 @@
 真跟脚率 = 该侧顶点里，推同侧 foot_ik 40mm 后位移 >0.5mm 的占比。
 它是「权重有没有落在参与求值的链上」的直接读数，heat 静默失败会被它一眼照出来。
 """
+import tempfile
 import json
 import os
 import sys
@@ -28,7 +29,7 @@ o = parse_kv_argv()
 src = o.get("src")
 cands = o.get("cands", "")
 cands = cands.split(",") if isinstance(cands, str) else list(cands)
-out_path = o.get("out", "/tmp/bind_sweep.jsonl")
+out_path = o.get("out", os.path.join(tempfile.gettempdir(), "bind_sweep.jsonl"))
 
 arm, src_mesh, rig_name = bindlab.load_skeleton(src)
 print(f"SKEL {rig_name} bones={len(arm.data.bones)} src_verts={len(src_mesh.data.vertices)}")

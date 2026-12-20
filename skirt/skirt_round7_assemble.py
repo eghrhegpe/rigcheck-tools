@@ -13,6 +13,7 @@
     · 原始读数逐字搬，不做四舍五入到整毫米；
     · 任何一份都不写阈值字段。
 """
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -215,7 +216,7 @@ def _freeze(out, assets):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--raw", default="/tmp")
+    ap.add_argument("--raw", default=tempfile.gettempdir())
     ap.add_argument("--out", default=os.path.join(ROOT, "baselines"))
     ap.add_argument("--assets", nargs="*", default=[])
     a = ap.parse_args()

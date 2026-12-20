@@ -20,6 +20,7 @@
   · 肘渐变：最坏边 ≤1.0 且 p99 不超过 0.5（再大就是拿形状换数字）
 """
 from __future__ import annotations
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json, run_capture  # noqa: E402
@@ -70,7 +71,7 @@ def baseline_stretch(asset, pose, shw, crop, extra):
     env.update({"POSES": "T," + pose, "SHW": str(shw), "CROP": crop,
                 "ARMPITN": "0", "LOOPN": "0", "SPAN": "0.012"})
     env.update(extra)
-    base_dir = Path("/tmp/arm_sweep/_base")
+    base_dir = Path(os.path.join(tempfile.gettempdir(), "arm_sweep", "_base"))
     base_dir.mkdir(parents=True, exist_ok=True)
     p = run_capture(blender_argv(BLENDER, str(registry.find_script(HERE, "rig_parts2.py")), asset, str(base_dir / "b.glb"), "--render", str(base_dir), exit_code="1"), env=env, timeout=1800)
     txt = p.stdout + p.stderr
@@ -129,7 +130,7 @@ def main():
     ap.add_argument("--pose", default="UP60", help="UP60 / DN60 / UP90 / ELB90")
     ap.add_argument("--shw", default="0.2")
     ap.add_argument("--crop", default="arm")
-    ap.add_argument("--out", default="/tmp/arm_sweep")
+    ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "arm_sweep"))
     ap.add_argument("--title", default="参数扫掠")
     ap.add_argument("--extra", default="", help="额外 env，形如 A=1,B=2")
     ap.add_argument("--stretch-gate", type=float, default=0.30,

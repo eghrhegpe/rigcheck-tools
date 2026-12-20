@@ -10,6 +10,7 @@
   blender -b A.blend --python weight_heat.py -- --mode stretch --part head \
       --bone DEF-spine.003 --deg -70 --outdir D --z 0.70 --scale 0.34
 """
+import tempfile
 import sys
 import os
 
@@ -97,7 +98,7 @@ def main():
     o = parse_kv_argv()
     mode = str(o.get("mode", "weight"))
     part = str(o.get("part", "head"))
-    outdir = str(o.get("outdir", "/tmp/heat"))
+    outdir = str(o.get("outdir", os.path.join(tempfile.gettempdir(), "heat")))
     os.makedirs(outdir, exist_ok=True)
     px = int(o.get("px", 520))
     zc, scale = float(o.get("z", 0.70)), float(o.get("scale", 0.34))

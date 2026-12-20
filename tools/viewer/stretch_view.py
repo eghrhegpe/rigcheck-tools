@@ -11,6 +11,7 @@ p99.9 1.77×）是一小片腕背，躯干整片 2.95× 根本没出镜。这个
 对比既有工具：`limb_probe` 是单骨段静息|摆后|差异三联（按骨段取景、只渲不判）；
 `_auto_section` 是 FAIL 才出的切面；`heat_figs` 是权重分布。这里补的是「当前格 × 拉伸」。
 """
+import tempfile
 # path bootstrap: repo root + script dir (moved into tools/viewer)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
@@ -52,11 +53,11 @@ out_close = "%s/%s_focus.png" % (outdir, tag)
 if GLB not in ("", "0", "false"):
     # glb 口径：blend 里 DEF 骨被 COPY_TRANSFORMS 钉住，直接掰 DEF 只动局部；
     # 导出重导入后才是「无约束骨链」，链式累加与引擎一致（同 chain_gate）。
-    bpy.ops.export_scene.gltf(filepath="/tmp/stretch_rest.glb", export_format="GLB",
+    bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "stretch_rest.glb"), export_format="GLB",
                               export_skins=True, export_all_influences=False,
                               export_materials="NONE", use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath="/tmp/stretch_rest.glb")
+    bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "stretch_rest.glb"))
 
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 200
           and any(md.type == 'ARMATURE' and md.object for md in o.modifiers)]

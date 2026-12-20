@@ -1,3 +1,4 @@
+import tempfile
 # path bootstrap: repo root + script dir (moved into workflows/binding)
 import os as _rc_os, sys as _rc_sys  # noqa: E402
 _rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
@@ -15,7 +16,7 @@ from section import section_compare as sc
 from core import pose as core_pose
 from rigcheck_util import parse_kv_argv
 o = parse_kv_argv()
-out_json = str(o.get("out", "/tmp/heat_data.json"))
+out_json = str(o.get("out", os.path.join(tempfile.gettempdir(), "heat_data.json")))
 part = str(o.get("part", "head"))
 band_lo, band_hi = float(o.get("lo", 0.55)), float(o.get("hi", 0.85))
 DEGS = [float(x) for x in str(o.get("degs", "-10,-20,-30,-45,-55,-70")).split(",")]

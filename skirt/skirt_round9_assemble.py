@@ -14,6 +14,7 @@
     · 单侧件交叉质量 = 0；包裹件必须带 WRAPPED_GARMENT_MULTI_SIDE_DRIVE；
     · 骨架/几何身份在修复前后相同，权重身份必须不同。
 """
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -30,7 +31,7 @@ ROOT = str(TOOL_REPO_ROOT)
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--raw", default="/tmp")
+    ap.add_argument("--raw", default=tempfile.gettempdir())
     ap.add_argument("--out", default=os.path.join(ROOT, "baselines"))
     ap.add_argument("--repaired", required=True)
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])

@@ -3,6 +3,7 @@
     blender -b x.blend -P tools/rig/rig_leg_probe.py -- --poses DEF-thigh.L:90,DEF-shin.L:-90 --tag raiseL \
         --out shots/legs
 """
+import tempfile
 import sys, os, math
 import bpy, numpy as np
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) if "__file__" in dir() else os.getcwd()
@@ -19,7 +20,7 @@ def kv(k, d=""):
 
 poses = kv("poses", "DEF-thigh.L:90").split(",")
 tag = kv("tag", "pose")
-out = kv("out", "/tmp/legs")
+out = kv("out", os.path.join(tempfile.gettempdir(), "legs"))
 os.makedirs(out, exist_ok=True)
 
 arm = pick_armature()

@@ -3,6 +3,7 @@
 
     blender -b -P _rigcheck/batch_link_probe.py -- --outdir /tmp/linked --json /tmp/blp.json
 """
+import tempfile
 import sys, os, json, math, argparse
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
@@ -13,7 +14,7 @@ from tools.rig.rig_name_map import map_names
 
 argv = _argv()
 ap = argparse.ArgumentParser()
-ap.add_argument("--outdir", default="/tmp/linked")
+ap.add_argument("--outdir", default=os.path.join(tempfile.gettempdir(), "linked"))
 ap.add_argument("--json", default="")
 ap.add_argument("--root", default=VOLUME_DIST)
 a = ap.parse_args(argv)

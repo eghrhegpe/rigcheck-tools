@@ -14,6 +14,7 @@
   * 两侧候选各算一遍，离散度 >15% 判 UNSTABLE
 输出：<prefix>.png（左：锚点画在原图上；右：两条宽度曲线 + 选中行）、<prefix>.json
 """
+import tempfile
 import json
 import sys
 from pathlib import Path
@@ -108,7 +109,7 @@ def one_ref(path, tag):
     skin = skin_mask_art(rgb, body)
     a = anchors(body, skin, tag)
     if a and "h" in a:
-        draw(f"/tmp/annot_{tag}", Image.open(path), body, skin, a, f"{tag}")
+        draw(_os.path.join(tempfile.gettempdir(), f"annot_{tag}"), Image.open(path), body, skin, a, f"{tag}")
     else:
         print(f"  !! {tag} 锚点失败：{a}")
     return a, how
@@ -116,7 +117,7 @@ def one_ref(path, tag):
 
 def main():
     ap = {k: v for k, v in zip(sys.argv[1::2], sys.argv[2::2])}
-    prefix = ap.get("--out-prefix", "/tmp/head")
+    prefix = ap.get("--out-prefix", _os.path.join(tempfile.gettempdir(), "head"))
 
     refs = [("主参考", ap.get("--ref", ""))]
     for spec in (ap.get("--ref2", ""), ap.get("--ref3", "")):
@@ -159,7 +160,7 @@ def main():
     # 汇总板
     tiles = []
     for tag, a in arts:
-        fp = f"/tmp/annot_{tag}.png"
+        fp = _os.path.join(tempfile.gettempdir(), f"annot_{tag}.png")
         if Path(fp).exists():
             tiles.append(Image.open(fp))
     tiles.append(Image.open(prefix + "_model.png"))

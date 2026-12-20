@@ -7,6 +7,7 @@
   - 跨侧：一件同时有 y>+20mm 与 y<−20mm 的顶点（左右混在一件里）
 用法：blender -b --factory-startup -P part_audit.py -- <blend> [out.json]
 """
+import tempfile
 import json
 import os
 import sys
@@ -21,7 +22,7 @@ from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0] if argv else bpy.data.filepath
-OUT = argv[1] if len(argv) > 1 else "/tmp/part_audit.json"
+OUT = argv[1] if len(argv) > 1 else os.path.join(tempfile.gettempdir(), "part_audit.json")
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
 arm = pick_largest_armature()

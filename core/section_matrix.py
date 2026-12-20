@@ -12,7 +12,9 @@
 该格 p99.9，文件名带读数，拼图时直接当标签。复用 `section_compare` 的切/拍与
 `pose_sweep.sweep` 的判据，不另立一套口径。
 """
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 try:  # Blender 宿主；纯 Python 单测可按需 stub
@@ -66,7 +68,7 @@ def main(argv=None):
     part = str(o.get("part", "cloth_top"))
     bones = [b.strip() for b in str(o.get("bones", "")).split(",") if b.strip()]
     degs = [float(x) for x in str(o.get("degs", "")).split(",") if x.strip()]
-    outdir = Path(str(o.get("outdir", "/tmp/mat")))
+    outdir = Path(str(o.get("outdir", os.path.join(tempfile.gettempdir(), "mat"))))
     if not bones or not degs:
         print("matrix 需要 --bones 与 --degs", file=sys.stderr)
         return 2

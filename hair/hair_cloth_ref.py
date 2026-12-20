@@ -10,6 +10,7 @@ Cloth 是"衣物级"真解算（发根 pin、身体碰撞），可以当**物理
 口径：三条轨跑同一条 Head 0→45° 阶跃（帧 1–20 静止 settle，帧 30 到位，保持到末尾），
 逐帧记录同一个发梢顶点（hairB 末段权重最大的最低顶点）的世界坐标。
 """
+import tempfile
 import json
 import math
 import os
@@ -67,7 +68,7 @@ def main():
     mode = arg("--mode", "rigid")
     frames = int(arg("--frames", "200"))
     costume = arg("--torso", "tripo_part_4")
-    out = arg("--out", "/tmp/lian/cloth_ref_%s.json" % mode)
+    out = arg("--out", os.path.join(tempfile.gettempdir(), "lian", "cloth_ref_%s.json") % mode)
 
     if mode in ("spring", "cloth"):
         import addon_utils

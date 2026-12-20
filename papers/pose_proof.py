@@ -19,6 +19,7 @@
           [--parts hand_L_01,hand_R_01,cloth_top_20] [--diff 1]
 姿态语法：多骨用 `|` 连接（**不能用 `+`**：角度本身带 `+90`，会被当成骨分隔符）。
 """
+import tempfile
 import bpy, sys, os, json
 import numpy as np
 from mathutils import Vector
@@ -48,7 +49,7 @@ STD = ",".join([
     "spine.006:X:+25",                      # 点头 25°
 ])
 
-OUT = g("--out", "/tmp/proof")
+OUT = g("--out", os.path.join(tempfile.gettempdir(), "proof"))
 POSES = [x for x in g("--poses", STD).split(",") if x]
 VIEWS = [x for x in g("--views", "front,side,q34").split(",") if x]
 RES = g("--res", "640x900")

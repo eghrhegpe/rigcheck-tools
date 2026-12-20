@@ -27,6 +27,7 @@
   - 源 atlas 岛屿极多（tripo 8K 有 6,432 岛）时岛缝处会出现细黑线；
   - 分辨率受内存限制，2048 在全身像上眼睛细节偏软。
 """
+import tempfile
 import bpy
 import os
 import sys
@@ -370,7 +371,7 @@ def main():
     assign_source_texture(src, a["basecolor"])
     align_source(src, tgt)   # 先对齐，烘焙与投影才在同一空间
 
-    tmp = os.path.join("/tmp", "_texture_transfer_ray.png")
+    tmp = os.path.join(tempfile.gettempdir(), "_texture_transfer_ray.png")
     if a["ray"]:
         ray_bake(tgt, src, a["res"], tmp)
     IMG = project_fill(tgt, src, a["basecolor"], a["out_tex"], a["res"])

@@ -5,6 +5,7 @@
 
 用法：blender -b -P _rigcheck/skirt_topo_pipeline.py -- <glb> <chains> <levels> <nbones> <parent> <zlo> <zhi> <rmin> [extend_z]
 """
+import tempfile
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -15,7 +16,7 @@ from core.weight import LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + �
 import bpy,sys,math,os,bmesh,json
 from mathutils import Matrix, kdtree
 from mathutils.bvhtree import BVHTree
-sys.path.insert(0,"/tmp")
+sys.path.insert(0,tempfile.gettempdir())
 import skirt_bone_generator as addon
 try: addon.register()
 except (RuntimeError, AttributeError): pass   # 插件已注册/模块缺属性：本脚本只要能 import 就行

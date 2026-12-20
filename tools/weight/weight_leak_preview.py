@@ -17,6 +17,7 @@
 判据与 `misbind_audit --limb-only` 完全同源：主导骨 ∈ {hand,palm,f_*,thumb,forearm,
 upper_arm,foot,toe,shin} 且顶点离该骨段 > tol。
 """
+import tempfile
 import bpy
 import sys
 import os
@@ -35,7 +36,7 @@ from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: 
 
 o = parse_kv_argv() if "--" in sys.argv else {}   # parse_kv_argv 要吃带 "--" 的整段 argv
 TOL = float(o.get("tol", 0.12))
-OUT = o.get("outdir", "/tmp/leakpreview")
+OUT = o.get("outdir", os.path.join(tempfile.gettempdir(), "leakpreview"))
 RES = o.get("res", "640x900")
 VIEWS = [v.strip() for v in o.get("views", "front,side").split(",") if v.strip()]
 POSE = o.get("pose", "upper_arm_fk.L:y:-90")

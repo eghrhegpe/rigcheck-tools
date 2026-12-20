@@ -3,6 +3,7 @@
 
 用法: blender -b -P _rigcheck/rig_parts.py -- <v8.obj> <out.glb>
 """
+import tempfile
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
@@ -201,7 +202,7 @@ sh.show_cavity = True; sh.cavity_type = "BOTH"
 sc.render.resolution_x = 620; sc.render.resolution_y = 880
 sc.world = bpy.data.worlds.new("W"); sc.world.color = (0.95,0.95,0.97)
 import os
-od = os.environ.get("PARTOUT", "/tmp/rvp")
+od = os.environ.get("PARTOUT", os.path.join(tempfile.gettempdir(), "rvp"))
 for nm, loc, rot in (("front", (2.4,0,0.52), (math.radians(90),0,math.radians(90))),
                      ("side", (0,2.4,0.52), (math.radians(90),0,math.radians(180)))):
     cam.location = Vector(loc); cam.rotation_euler = rot

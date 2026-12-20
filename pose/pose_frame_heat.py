@@ -12,6 +12,7 @@
 读数才和 gate 可比。视角用轴对齐正交相机（本资产 FRONT_DIR 自动判会反，见 u2-bind-core.md）。
 量程 fixed 0..15mm：0 深蓝 / 6mm 青 / 9mm 绿 / 12mm 黄 / 15mm 红。
 """
+import tempfile
 """walk_cycle 第 N 帧的边拉伸热力证据图（逐顶点色 = 相邻边最大伸长 mm）。"""
 import sys, os, math
 import bpy, numpy as np
@@ -33,7 +34,7 @@ def kv(a, k, d=None):
 
 action = kv(argv, "action", "walk_cycle")
 frame = int(kv(argv, "frame", "12"))
-out = kv(argv, "out", "/tmp/heat")
+out = kv(argv, "out", os.path.join(tempfile.gettempdir(), "heat"))
 os.makedirs(out, exist_ok=True)
 
 

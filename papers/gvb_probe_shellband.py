@@ -7,6 +7,7 @@
 用法：
   blender -b x.blend -P gvb_probe.py -- --bone DEF-upper_arm.L --voxel 0.01 --out r.json
 """
+import os, tempfile
 import sys as _rigcheck_sys
 from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
@@ -119,7 +120,7 @@ def main():
     a = kv(argv_after_dd())
     bone = a.get("bone", "DEF-upper_arm.L")
     step = float(a.get("voxel", "0.01"))
-    out = a.get("out", "/tmp/gvb_probe.json")
+    out = a.get("out", os.path.join(tempfile.gettempdir(), "gvb_probe.json"))
 
     ob = biggest_mesh()
     me = ob.data

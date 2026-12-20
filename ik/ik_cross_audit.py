@@ -8,6 +8,7 @@ ik_edge_field 的 top N 显示榜首全是 DEF-thigh.L|DEF-thigh.R、DEF-thigh.L
 用法：blender -b --factory-startup -P ik_cross_audit.py -- <blend> [--mm 40] [--side L]
 输出：CROSS {json}
 """
+import tempfile
 
 import os
 # -*- coding: utf-8 -*-
@@ -130,7 +131,7 @@ if len(rows):
                          zn=round(r["zn"], 3), x=round(r["x"], 1), y=round(r["y"], 1),
                          ta=r["ta"], tb=r["tb"], wa=round(r["wa"], 2), wb=round(r["wb"], 2))
                     for r in big]
-np.savez("/tmp/cross_audit.npz",
+np.savez(os.path.join(tempfile.gettempdir(), "cross_audit.npz"),
          co=np.concatenate([rest[m.name] for m in ms]),
          new=np.concatenate([cur[m.name] for m in ms]),
          mids=np.array([[r["x"], r["y"], r["z"]] for r in rows]) / 1000.0,

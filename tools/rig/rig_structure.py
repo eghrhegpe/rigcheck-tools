@@ -7,6 +7,7 @@
   - 发链段数分布、父子接缝距离（tail 到子 head）
 用法：blender -b --factory-startup -P rig_structure.py -- <blend> [out.json]
 """
+import tempfile
 import json
 import os
 import sys
@@ -21,7 +22,7 @@ from core.scene_boot import pick_largest_armature  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0] if argv else bpy.data.filepath
-OUT = argv[1] if len(argv) > 1 else "/tmp/rig_structure.json"
+OUT = argv[1] if len(argv) > 1 else os.path.join(tempfile.gettempdir(), "rig_structure.json")
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
 arm = pick_largest_armature()

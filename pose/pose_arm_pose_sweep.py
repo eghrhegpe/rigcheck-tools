@@ -15,6 +15,7 @@
 用法:
   blender -b --factory-startup <rigged.blend> -P pose/pose_arm_pose_sweep.py -- <outdir>
 """
+import tempfile
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Matrix, Vector, Quaternion
@@ -25,7 +26,7 @@ from core.mesh_scan import mesh_edges  # noqa: E402
 from proc_io import write_jsonl  # noqa: E402
 
 A = _argv()
-outdir = A[0] if A else "/tmp/pose"
+outdir = A[0] if A else os.path.join(tempfile.gettempdir(), "pose")
 os.makedirs(outdir, exist_ok=True)
 
 rig = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]

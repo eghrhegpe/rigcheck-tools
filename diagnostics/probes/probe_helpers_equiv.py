@@ -16,6 +16,7 @@
     $RIGCHECK_BLENDER -b -P _rigcheck/probe_helpers_equiv.py -- <rig.glb>
 默认 rig 用 /tmp/rebuild6/base3.glb（重建产物的 md5 应为 de2237ab…）。
 """
+import os, tempfile
 import math
 import random
 import struct
@@ -204,7 +205,7 @@ def main():
     ok = check_read_weights()
     ok = check_seg() and ok
     ok = check_static() and ok
-    rig_path = argv[0] if argv else "/tmp/rebuild6/base3.glb"
+    rig_path = argv[0] if argv else os.path.join(tempfile.gettempdir(), "rebuild6", "base3.glb")
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=rig_path)

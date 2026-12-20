@@ -13,6 +13,7 @@
   FAIL  = 引擎自己裁（fixture 抓到了引擎的 bug）。
 """
 from __future__ import annotations
+import os, tempfile
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
@@ -36,7 +37,7 @@ from paths_hash import REPO_ROOT, TOOL_REPO_ROOT, dist_path, reports_root, repo_
 HERE = Path(__file__).resolve().parent
 ROOT = REPO_ROOT
 ENGINE = HERE / "shot_engine.py"
-OUT = Path("/tmp/shot_shadow")
+OUT = Path(os.path.join(tempfile.gettempdir(), "shot_shadow"))
 MULT = 1.15
 
 

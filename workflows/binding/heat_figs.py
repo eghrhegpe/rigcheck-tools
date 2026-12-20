@@ -1,3 +1,4 @@
+import os, tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from rigcheck_util import read_json  # noqa: E402
@@ -8,8 +9,8 @@ import argparse
 
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument("--data", default="/tmp/heat_data.json")
-    ap.add_argument("--outdir", default="/tmp/heat")
+    ap.add_argument("--data", default=os.path.join(tempfile.gettempdir(), "heat_data.json"))
+    ap.add_argument("--outdir", default=os.path.join(tempfile.gettempdir(), "heat"))
     a=ap.parse_args()
     D=read_json(a.data)
     import os; os.makedirs(a.outdir, exist_ok=True)

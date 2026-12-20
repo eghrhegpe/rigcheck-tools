@@ -13,6 +13,7 @@
   blender -b --factory-startup <blend> --python skirt_flare_probe.py -- <deg> [lock]
   产物：stdout 一行 FLARE 读数 + /tmp/flare_sweep.json
 """
+import os, tempfile
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
@@ -87,4 +88,4 @@ res=[]
 for A in (0,5,10,15,20,25,30):
     res.append((A,pairs(coords(A))))
 print("FLARE deg=%g rest=%d %s"%(DEG,rest,res))
-write_json("/tmp/flare_sweep.json", {"deg":DEG,"rest":rest,"sweep":res})
+write_json(os.path.join(tempfile.gettempdir(), "flare_sweep.json"), {"deg":DEG,"rest":rest,"sweep":res})

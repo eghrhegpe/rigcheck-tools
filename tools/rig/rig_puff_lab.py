@@ -3,6 +3,7 @@
 用法：blender -b --factory-startup -P tools/rig/rig_puff_lab.py -- <w.blend> <outdir>
 逐变体：抬上臂 ±60°，输出 front 渲染 + 中袖"刚体残差"（相对绕肩点整体旋转的偏差）。
 """
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -121,7 +122,7 @@ def set_weights(kind):
 
 report = {}
 for variant in ("baseline", "dq", "rigid", "rigid+dq"):
-    if os.path.exists("/tmp/puff_src.blend"):
+    if os.path.exists(os.path.join(tempfile.gettempdir(), "puff_src.blend")):
         pass
     bpy.ops.wm.open_mainfile(filepath=src)
     rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]

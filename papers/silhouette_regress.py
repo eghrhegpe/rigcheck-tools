@@ -24,6 +24,7 @@
 相机/剪影/IoU/取景全在 `shotlib`（唯一实现）；本文件只留"回归判据的接线"。
 """
 from __future__ import annotations
+import tempfile
 
 import json
 import os
@@ -41,7 +42,7 @@ ensure_utf8_stdio()
 OPT = parse_kv_argv()
 OBJ_A = OPT.get("obj-a")
 OBJ_T = OPT.get("obj-t")
-OUT = S.outdir(OPT.get("out", "/tmp/silh"))
+OUT = S.outdir(OPT.get("out", os.path.join(tempfile.gettempdir(), "silh")))
 RES = OPT.get("res", "720x900")
 rw, rh = (int(x) for x in RES.lower().split("x"))
 TH_IOU = float(OPT.get("iou", 0.95))

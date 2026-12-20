@@ -20,6 +20,7 @@
 口径边界：structural **不等于可以放过**——真结构被拉长 10mm 一样是缺陷，只是它的修法
 （加骨/改拓扑）和噪声（补权重/焊边）不同。判词只报账，不替人做决定。
 """
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 
@@ -73,10 +74,10 @@ def run(part, bone, ax, az, attach=None, engine=False):
     # blend 里的 DEF 骨被 COPY_TRANSFORMS 钉住（实测摆 60° 位移 0.0mm），所以默认先把
     # 件导出 glb 再复导，在无约束骨链上摆姿——与 bind_gate `--engine 1` 同口径。
     if engine:
-        bpy.ops.export_scene.gltf(filepath="/tmp/spike_sal.glb", export_format="GLB",
+        bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "spike_sal.glb"), export_format="GLB",
                                   export_skins=True, export_materials="NONE", use_selection=False)
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath="/tmp/spike_sal.glb")
+        bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "spike_sal.glb"))
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones), None)
     if arm is None:
         raise SystemExit("缺骨 %s" % bone)

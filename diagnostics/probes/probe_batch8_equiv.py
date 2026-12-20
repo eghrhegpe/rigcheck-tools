@@ -9,6 +9,7 @@
 
 `_co` 特意不比 float64：这两处下游阈值按 float32 标定过，换精度等于换阈值。
 """
+import os
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 HERE = TOOL_REPO_ROOT
-ROOT = Path("/tmp/rebuild6/base3.glb")
+ROOT = Path(os.path.join(tempfile.gettempdir(), "rebuild6", "base3.glb"))
 
 
 def _ref_co(ob):

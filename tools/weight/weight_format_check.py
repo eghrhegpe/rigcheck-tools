@@ -13,6 +13,7 @@
 `--glb 1` 时先导出（LIMIT TOTAL=4）再重导入，量的是**引擎看到的数**：
   此时 JOINTS_0/WEIGHTS_0 已被导出器归一化，和 2 的差异只可能来自量化。
 """
+import os, tempfile
 import json
 import sys
 from pathlib import Path
@@ -86,11 +87,11 @@ def main():
     o = parse_argv()
     tag = Path(bpy.data.filepath).name if bpy.data.filepath else "(new)"
     if o["glb"]:
-        bpy.ops.export_scene.gltf(filepath="/tmp/wfc.glb", export_format="GLB",
+        bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "wfc.glb"), export_format="GLB",
                                   export_skins=True, export_all_influences=(o["top"] > 4),
                                   export_materials="NONE", use_selection=False)
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath="/tmp/wfc.glb")
+        bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "wfc.glb"))
     arm = pick_arm()
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
               and len(m.vertex_groups)]

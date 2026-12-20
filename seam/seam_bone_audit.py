@@ -8,6 +8,7 @@
   2. 两侧各自的 **主导骨** 是什么；
   3. 主导骨 == 最近骨 吗？不相等的那一侧，才算「没跟上骨位」的一方。
 """
+import os, tempfile
 import json
 import sys
 from pathlib import Path
@@ -37,11 +38,11 @@ from proc_io import write_json  # noqa: E402
 
 def main():
     o = parse_argv()
-    bpy.ops.export_scene.gltf(filepath="/tmp/sba.glb", export_format="GLB", export_skins=True,
+    bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "sba.glb"), export_format="GLB", export_skins=True,
                               export_all_influences=False, export_materials="NONE",
                               use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath="/tmp/sba.glb")
+    bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "sba.glb"))
     arm = max([a for a in bpy.data.objects if a.type == "ARMATURE"],
               key=lambda a: sum(1 for m in bpy.data.objects if m.type == "MESH" and m.parent == a))
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm]

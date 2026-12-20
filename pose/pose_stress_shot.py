@@ -7,6 +7,7 @@
 为什么：正弦步态在大腿/小腿角差 <20° 时，刚性长棍与真弯折长得一样；只有深折（thigh 55°/shin -80°）
 才能把「缺链」放大成可见位移。默认不挂 action（--anim 0），确保测的是姿态而非动画。
 """
+import tempfile
 import bpy, sys, os, math
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,7 +18,7 @@ from core.view_cam import aim_at  # noqa: E402
 argv = _argv()
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
-outdir = kv("outdir", "/tmp/stress"); tag = kv("tag", "stress")
+outdir = kv("outdir", os.path.join(tempfile.gettempdir(), "stress")); tag = kv("tag", "stress")
 side = kv("side", "L"); res = int(kv("res", "760")); anim = kv("anim", "0") == "1"
 which = kv("stress", "all")
 PRESET = {

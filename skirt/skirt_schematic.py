@@ -9,6 +9,7 @@
   blender -b --factory-startup <blend> -P skirt_schematic.py -- <part> <out.json>
   python3 skirt_schematic.py --draw <out.json> <out.png>
 """
+import os, tempfile
 
 # -*- coding: utf-8 -*-
 
@@ -71,7 +72,7 @@ import bpy  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 part = argv[0] if argv else "tripo_part_7"
-out = argv[1] if len(argv) > 1 else "/tmp/skirt_bones.json"
+out = argv[1] if len(argv) > 1 else os.path.join(tempfile.gettempdir(), "skirt_bones.json")
 
 ob = bpy.data.objects[part]
 arm = pick_largest_armature()

@@ -6,6 +6,7 @@
 在件上按腿链关节高度套发光环，输出 3/4 正、背两视图 PNG，供台账与复核做视觉凭证。
 环高取自 parent 链实算（含 .001 段），不接受手填 z。
 """
+import tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -56,7 +57,7 @@ def shot(az,el,name):
     cam.location=(r*math.sin(a)*math.cos(e), -r*math.cos(a)*math.cos(e), cz+r*math.sin(e))
     S.render.filepath=name+".png"
     bpy.ops.render.render(write_still=True)
-OUT=_ARGV[1] if len(_ARGV)>1 else "/tmp"
+OUT=_ARGV[1] if len(_ARGV)>1 else tempfile.gettempdir()
 os.makedirs(OUT,exist_ok=True)
 shot(148,6,os.path.join(OUT,"halo_front"))
 shot(212,6,os.path.join(OUT,"halo_back"))

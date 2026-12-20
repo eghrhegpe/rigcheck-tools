@@ -11,6 +11,7 @@
 
 装订期断言：修复后必须 B01–B08 全 PASS，且 cloth 的 thigh 质量不得因裁剪塌掉。
 """
+import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
@@ -40,7 +41,7 @@ def gate_block(rep_path, ver_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--raw", default="/tmp")
+    ap.add_argument("--raw", default=tempfile.gettempdir())
     ap.add_argument("--out", default=os.path.join(ROOT, "baselines"))
     ap.add_argument("--fixed-asset", default="")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])

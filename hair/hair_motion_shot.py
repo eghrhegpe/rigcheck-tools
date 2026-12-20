@@ -9,6 +9,7 @@
 动作（24fps，全 96 帧）：1–20 静止 settle（能看到重力垂落）→ 20–30 低头 45° →
 30–46 保持 → 46–56 回正 → 56–68 侧摆 20° → 68–80 回正 → 80–96 保持。
 """
+import tempfile
 import math
 import os
 import sys
@@ -30,7 +31,7 @@ def arg(name, default=None):
 
 def main():
     src = sys.argv[sys.argv.index("--") + 1]
-    outdir = arg("--out", "/tmp/lian/motion")
+    outdir = arg("--out", os.path.join(tempfile.gettempdir(), "lian", "motion"))
     view = arg("--view", "side")
     fend = int(arg("--fend", "96"))
     res = arg("--res", "640x800")

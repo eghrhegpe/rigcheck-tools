@@ -8,6 +8,7 @@
 真实前屈 70° 会分到 3–7 节；闸门现行「单骨 70°」是协议造出来的极端档。
 只读：导出 glb → 导入（无约束）→ 每节各转 total/N → 量 skin 并集。
 """
+import os, tempfile
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -51,11 +52,11 @@ def measure(arm, meshes, rest, edges, base):
 def main():
     o = parse_argv()
     arm0 = pick_arm_by_meshes(); meshes0 = skin_meshes(arm0)
-    bpy.ops.export_scene.gltf(filepath="/tmp/spine_split_rest.glb", export_format="GLB",
+    bpy.ops.export_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "spine_split_rest.glb"), export_format="GLB",
                               export_skins=True, export_all_influences=True,
                               export_materials="NONE", use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath="/tmp/spine_split_rest.glb")
+    bpy.ops.import_scene.gltf(filepath=os.path.join(tempfile.gettempdir(), "spine_split_rest.glb"))
     arm = pick_arm_by_meshes(); meshes = skin_meshes(arm)
 
     rest = {m.name: ps._co(m) for m in meshes}
