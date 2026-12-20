@@ -141,9 +141,36 @@ def test_normalize_minimal_repair_params_and_mapping_call():
     print("OK normalize_minimal_repair_params_and_mapping_call")
 
 
+def test_normalize_relax_params_and_mapping_call():
+    base = MR.normalize_relax_params()
+    assert base["res"] == 2048 and base["ring"] == 0 and base["max_sweeps"] == 8
+    cfg = MR.normalize_relax_params({"ring": 1, "max_sweeps": 2}, ring=0, res=512)
+    assert cfg["res"] == 512 and cfg["ring"] == 0 and cfg["max_sweeps"] == 2
+    assert base["ring"] == 0 and base["max_sweeps"] == 8
+    try:
+        MR.normalize_relax_params({"not_a_param": 1})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown mapping key must fail")
+    try:
+        MR.normalize_relax_params(not_a_param=1)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("unknown keyword must fail")
+    V = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0.2, 0.2, 0]]
+    VT = [[0.0, 0.0], [0.8, 0.0], [0.0, 0.8], [0.2, 0.2]]
+    F = [[0, 1, 2], [0, 3, 2]]
+    _, rl = MR.relax_self_overlaps(V, VT, F, F, params={"res": 512, "ring": 0, "max_sweeps": 1})
+    assert rl["res"] == 512 and rl["max_sweeps"] == 1 and rl["ring"] == 0, rl
+    print("OK normalize_relax_params_and_mapping_call")
+
+
 CASES = [test_mirrored_chart_canonicalized_without_split, test_local_flip_only_detaches_bad_face,
          test_tiny_overlap_is_not_globally_rebuilt, test_degenerate_quad_repaired_inside_canvas,
-         test_concave_quad_fan_rotation_preserves_mapping, test_phase2_nudges_unknown_cross_overlap]
+         test_concave_quad_fan_rotation_preserves_mapping, test_phase2_nudges_unknown_cross_overlap,
+         test_normalize_minimal_repair_params_and_mapping_call, test_normalize_relax_params_and_mapping_call]
 
 if __name__ == "__main__":
     for c in CASES:
