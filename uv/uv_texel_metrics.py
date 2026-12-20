@@ -12,6 +12,7 @@
   栅格只用于像素预算/串色诊断，不参与合法性判定。
 """
 import os as _os, sys as _sys
+from collections import namedtuple
 import numpy as np
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -40,71 +41,88 @@ def _percentiles(vals, weights=None, qs=(5, 50, 95)):
     return {str(q): float(v[o][min(len(v)-1, np.searchsorted(cw, q/100.0))]) for q in qs}
 
 
-def chart_texel_stats(V, VT, F, FT, faces, res=2048, unit_to_mm=1000.0):
-    """单 chart 的 Jacobian 方向纹素密度、面积密度、最小边高与 2D 像素包围盒。"""
-    faces = [int(x) for x in faces]
+def _options(opts, defaults, fn_name):
+    unknown = sorted(set(opts) - set(defaults))
+    if unknown:
+        raise TypeError('%s() got unexpected keyword(s): %s' % (fn_name, ', '.join(unknown)))
+    out = dict(defaults)
+    out.update(opts)
+    return out
+
+
+_ChartCfg = namedtuple('_ChartCfg', 'faces scale res')
+
+
+def _chart_samples(V, VT, F, FT, cfg):
+    """单片样本收集：面积密度、最小边高、逐三角 Jacobian 最小方向密度。"""
+    faces = [int(x) for x in cfg.faces]
+    scale = cfg.scale; res = cfg.res
     _require_uv(FT, faces)
-    rho_min = []  # px/mm
-    rho_area = []
-    w3 = []
-    alt_px = []
+    rho_area = []; w3 = []; alt_px = []
+    rho_min = []; wmin = []
     deg = 0
     uvarea = 0.0; area3 = 0.0
-    scale = float(res) / float(unit_to_mm)
     for fi in faces:
         f = [int(x) for x in F[fi]]; ft = [int(x) for x in FT[fi]]
         p = [np.asarray(V[i], float) for i in f]
         uv = np.asarray(VT[[int(t) for t in ft]], float)
         a3 = 0.0; auv = 0.0
-        for k in range(1, len(f)-1):
-            a3 += 0.5 * np.linalg.norm(np.cross(p[k]-p[0], p[k+1]-p[0]))
-            auv += 0.5 * abs((uv[k,0]-uv[0,0])*(uv[k+1,1]-uv[0,1])
-                             - (uv[k+1,0]-uv[0,0])*(uv[k,1]-uv[0,1]))
+        for k in range(1, len(f) - 1):
+            a3 += 0.5 * np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0]))
+            auv += 0.5 * abs((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
+                             - (uv[k + 1, 0] - uv[0, 0]) * (uv[k, 1] - uv[0, 1]))
         area3 += a3; uvarea += auv
         # 面级面积密度（与现有 chart_metrics_raw 同粒度）
         if a3 > 1e-16 and auv > 1e-16:
             rho_area.append(scale * np.sqrt(auv / a3))
             w3.append(a3)
-        for k in range(1, len(f)-1):
-            tri_auv = 0.5 * abs((uv[k,0]-uv[0,0])*(uv[k+1,1]-uv[0,1])
-                                - (uv[k+1,0]-uv[0,0])*(uv[k,1]-uv[0,1]))
+        # 逐三角 rho_min 权重需要三角 3D 面积；与退化计数共用同一遍三角形遍历
+        for k in range(1, len(f) - 1):
+            tri_area = 0.5 * np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0]))
+            tri_auv = 0.5 * abs((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
+                                - (uv[k + 1, 0] - uv[0, 0]) * (uv[k, 1] - uv[0, 1]))
             if tri_auv <= 1e-16:
                 deg += 1
-        if auv > 1e-16:
-            alts = []
-            for k in range(len(f)):
-                L = float(np.linalg.norm(uv[(k+1) % len(f)] - uv[k]))
-                if L > 1e-12:
-                    alts.append(2.0 * auv / len(f) / L)
-            if alts:
-                alt_px.append(res * min(alts))
-    # rho_min 权重需要逐三角 3D 面积；单独重收集保证 p5/p50/p95 是 3D 面积加权
-    rho_min = []; wmin = []
-    for fi in faces:
-        f = [int(x) for x in F[fi]]; ft = [int(x) for x in FT[fi]]
-        p = [np.asarray(V[i], float) for i in f]
-        uv = np.asarray(VT[[int(t) for t in ft]], float)
-        for k in range(1, len(f)-1):
-            tri_area = 0.5 * np.linalg.norm(np.cross(p[k]-p[0], p[k+1]-p[0]))
-            tri_auv = 0.5 * abs((uv[k,0]-uv[0,0])*(uv[k+1,1]-uv[0,1])
-                                - (uv[k+1,0]-uv[0,0])*(uv[k,1]-uv[0,1]))
-            if tri_auv <= 1e-16:
                 continue
-            res_j, _area = core.triangle_uv_jacobian(p[0], p[k], p[k+1], uv[0], uv[k], uv[k+1])
+            res_j, _area = core.triangle_uv_jacobian(p[0], p[k], p[k + 1], uv[0], uv[k], uv[k + 1])
             if res_j is None:
                 continue
             J, _bx, _by = res_j
             sv = np.linalg.svd(J, compute_uv=False)
             rho_min.append(scale * float(sv[-1])); wmin.append(tri_area)
+        if auv > 1e-16:
+            alts = []
+            for k in range(len(f)):
+                L = float(np.linalg.norm(uv[(k + 1) % len(f)] - uv[k]))
+                if L > 1e-12:
+                    alts.append(2.0 * auv / len(f) / L)
+            if alts:
+                alt_px.append(res * min(alts))
     return dict(area3=float(area3), uvarea=float(uvarea), degenerate_triangles=int(deg),
-                rho_area_px_per_mm=_percentiles(rho_area, w3),
-                rho_min_px_per_mm=_percentiles(rho_min, wmin),
+                rho_area=rho_area, w3=w3, rho_min=rho_min, wmin=wmin, alt_px=alt_px)
+
+
+def _chart_summary(samples):
+    rho_min = samples['rho_min']
+    return dict(area3=samples['area3'], uvarea=samples['uvarea'],
+                degenerate_triangles=samples['degenerate_triangles'],
+                rho_area_px_per_mm=_percentiles(samples['rho_area'], samples['w3']),
+                rho_min_px_per_mm=_percentiles(rho_min, samples['wmin']),
                 rho_min_min=float(min(rho_min)) if rho_min else None,
-                min_altitude_px=_percentiles(alt_px, None))
+                min_altitude_px=_percentiles(samples['alt_px'], None))
 
 
-def effective_interior_pixels(VT, F, FT, faces, res=2048, pad_px=1, chart_id=1):
+def chart_texel_stats(V, VT, F, FT, faces, **opts):
+    """单 chart 的 Jacobian 方向纹素密度、面积密度、最小边高与 2D 像素包围盒。"""
+    o = _options(opts, {'res': 2048, 'unit_to_mm': 1000.0}, 'chart_texel_stats')
+    return _chart_summary(_chart_samples(V, VT, F, FT, _ChartCfg(
+        faces, float(o['res']) / float(o['unit_to_mm']), o['res'])))
+
+
+def effective_interior_pixels(VT, F, FT, faces, **opts):
     """栅格化单 chart 并腐蚀 pad_px；返回内部可绘制像素数/面积/占比。"""
+    o = _options(opts, {'res': 2048, 'pad_px': 1, 'chart_id': 1}, 'effective_interior_pixels')
+    res = o['res']; pad_px = o['pad_px']
     from PIL import Image, ImageDraw
     from scipy import ndimage
     faces = [int(x) for x in faces]
@@ -124,7 +142,7 @@ def effective_interior_pixels(VT, F, FT, faces, res=2048, pad_px=1, chart_id=1):
     img = Image.new('L', (W, H), 0); d = ImageDraw.Draw(img)
     for fi in faces:
         uv = np.asarray(VT[[int(t) for t in FT[fi]]], float)
-        poly = [((float(u)*res - x0), (float(v)*res - y0)) for u, v in uv]
+        poly = [((float(u) * res - x0), (float(v) * res - y0)) for u, v in uv]
         d.polygon(poly, fill=1)
     fill = np.array(img) > 0
     # 用方形结构 element 做腐蚀（Chebyshev 半径 pad_px），并把 canvas 外视为不可用（边界自动扣）
@@ -139,40 +157,21 @@ def effective_interior_pixels(VT, F, FT, faces, res=2048, pad_px=1, chart_id=1):
                 erosion_px=int(pad_px), bbox_px=int(W * H))
 
 
-def atlas_texel_stats(V, VT, F, FT, groups, res=2048, unit_to_mm=1000.0, pads=(1, 2)):
+def atlas_texel_stats(V, VT, F, FT, groups, **opts):
     """全图集三层指标汇总：面积/方向密度、面边高、有效内部像素。"""
+    o = _options(opts, {'res': 2048, 'unit_to_mm': 1000.0, 'pads': (1, 2)}, 'atlas_texel_stats')
+    res = o['res']; pads = o['pads']
     rho_min = []; wmin = []; rho_area = []; w3 = []
     alt_px = []
     per = []
     for ci, faces in enumerate(groups):
-        st = chart_texel_stats(V, VT, F, FT, faces, res=res, unit_to_mm=unit_to_mm)
+        s = _chart_samples(V, VT, F, FT, _ChartCfg(faces, float(res) / float(o['unit_to_mm']), res))
+        st = _chart_summary(s)
         per.append(dict(chart=ci, **st))
         alt_px.append(st['min_altitude_px']['5'] if st['min_altitude_px']['5'] is not None else 0.0)
-        # 重新收集加权值（chart_texel_stats 输出的分位不保留样本）
-        for fi in faces:
-            f = [int(x) for x in F[fi]]; ft = [int(x) for x in FT[fi]]
-            p = [np.asarray(V[i], float) for i in f]
-            uv = np.asarray(VT[[int(t) for t in ft]], float)
-            a3 = 0.0; auv = 0.0
-            for k in range(1, len(f)-1):
-                a3 += 0.5*np.linalg.norm(np.cross(p[k]-p[0], p[k+1]-p[0]))
-                auv += 0.5*abs((uv[k,0]-uv[0,0])*(uv[k+1,1]-uv[0,1])
-                               - (uv[k+1,0]-uv[0,0])*(uv[k,1]-uv[0,1]))
-            if a3 > 1e-16 and auv > 1e-16:
-                rho_area.append((res/unit_to_mm)*np.sqrt(auv/a3)); w3.append(a3)
-            for k in range(1, len(f)-1):
-                a3t = 0.5*np.linalg.norm(np.cross(p[k]-p[0], p[k+1]-p[0]))
-                tri_auv = 0.5*abs((uv[k,0]-uv[0,0])*(uv[k+1,1]-uv[0,1])
-                                  - (uv[k+1,0]-uv[0,0])*(uv[k,1]-uv[0,1]))
-                if tri_auv <= 1e-16:
-                    continue
-                res_j, _area = core.triangle_uv_jacobian(p[0], p[k], p[k+1], uv[0], uv[k], uv[k+1])
-                if res_j is None:
-                    continue
-                J, _, _ = res_j
-                sv = np.linalg.svd(J, compute_uv=False)
-                rho_min.append((res/unit_to_mm)*float(sv[-1])); wmin.append(a3t)
-    out = dict(res=res, unit_to_mm=unit_to_mm,
+        rho_area.extend(s['rho_area']); w3.extend(s['w3'])
+        rho_min.extend(s['rho_min']); wmin.extend(s['wmin'])
+    out = dict(res=res, unit_to_mm=o['unit_to_mm'],
                rho_area_px_per_mm=_percentiles(rho_area, w3),
                rho_min_px_per_mm=_percentiles(rho_min, wmin),
                min_altitude_px_per_face_p95=float(np.percentile(alt_px, 5)) if alt_px else None,
@@ -191,15 +190,10 @@ def atlas_texel_stats(V, VT, F, FT, groups, res=2048, unit_to_mm=1000.0, pads=(1
     return out
 
 
-def mip_bleed_stats(VT, F, FT, groups=None, res=2048, radii=(1, 2, 4, 8, 16), dilate=0):
-    """chart ID 栅格化后的 mip 串色审计：统计不同 chart 在不同像素偏移下的相邻像素对。
-
-    - 每个 chart 用唯一非零 ID 填充（后画覆盖先画，与栅格化顺序一致）；
-    - 对每个偏移 r，在 (0,r)/(r,0)/(r,r)/(r,-r) 四个方向采样像素对，仅统计两端都非零且 chart 不同的对；
-    - bleed_rate = 串色像素对数 / 任一非零像素对数；另返回去重 chart 对数；
-    - dilate>0 时先对 ID 图做方形膨胀（0 像素半径），用于模拟 mip 滤波前/后的边界串色。
-    返回 dict(res, charts, coverage, mip_bleed={str(r): {bleed_pixel_pairs, bleed_unique_chart_pairs, bleed_rate}})。
-    """
+def mip_bleed_stats(VT, F, FT, groups=None, **opts):
+    """chart ID 栅格化后的 mip 串色审计：统计不同 chart 在不同像素偏移下的相邻像素对。"""
+    o = _options(opts, {'res': 2048, 'radii': (1, 2, 4, 8, 16), 'dilate': 0}, 'mip_bleed_stats')
+    res = o['res']; radii = o['radii']; dilate = o['dilate']
     from PIL import Image, ImageDraw
     from uv import uv_injectivity as inj
     VT = np.asarray(VT, float)
@@ -218,7 +212,6 @@ def mip_bleed_stats(VT, F, FT, groups=None, res=2048, radii=(1, 2, 4, 8, 16), di
     if dilate and int(dilate) > 0:
         from scipy import ndimage
         k = 2 * int(dilate) + 1
-        # 用最近 chart ID 填洞的简化膨胀：对非零区域做最大值滤波（保持 chart 归属近似）
         filled = ndimage.grey_dilation(ids, size=(k, k))
         ids = np.where(ids > 0, ids, filled)
     coverage = float(np.mean(ids > 0))
@@ -228,7 +221,7 @@ def mip_bleed_stats(VT, F, FT, groups=None, res=2048, radii=(1, 2, 4, 8, 16), di
         r = int(r)
         if r <= 0:
             raise ValueError('radii must be positive integers')
-        cnt = 0; tot = 0; pairs = set()   # 每个半径独立去重，不能把上一档的 chart 对累计进来
+        cnt = 0; tot = 0; pairs = set()
         for dy, dx in ((0, r), (r, 0), (r, r), (r, -r)):
             if dy >= N or abs(dx) >= N:
                 continue

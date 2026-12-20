@@ -128,3 +128,21 @@ if __name__=='__main__':
     for t in tests:
         t(); print('OK',t.__name__)
     print('ALL PASS',len(tests))
+
+
+def test_options_reject_unknown_keywords():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    VT = np.array([[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]], float)
+    F = np.array([[0, 1, 2]], dtype=object); FT = F.copy()
+    calls = [
+        lambda: TM.chart_texel_stats(V, VT, F, FT, [0], bogus=1),
+        lambda: TM.effective_interior_pixels(VT, F, FT, [0], bogus=1),
+        lambda: TM.atlas_texel_stats(V, VT, F, FT, [[0]], bogus=1),
+        lambda: TM.mip_bleed_stats(VT, F, FT, [[0]], res=32, bogus=1),
+    ]
+    for fn in calls:
+        try:
+            fn()
+            assert False, 'unknown keyword must fail'
+        except TypeError as e:
+            assert 'bogus' in str(e), str(e)
