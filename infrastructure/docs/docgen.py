@@ -1322,7 +1322,8 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
     problems, infos = [], []
     # 台账坏 = 三个 critique 生成块的现算内容必然是「读不了」，此时「已过期」是连坐而非文档漂了；
     # 先单独报一条，省得有人去跑 table --write 把三张表真写成警告（修好 JSON 再写才复原）。
-    _, led_err = _ledger_for(root)
+    check_ledger = not only or any(name.startswith("critique-") for name in only)
+    led_err = _ledger_for(root)[1] if check_ledger else None
     if led_err:
         problems.append(
             f"锐评台账 JSON 坏了（{led_err[:70]}）：auto:critique-rounds/open/coverage "
@@ -1426,9 +1427,11 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
         hits = 0
         block_spans = []
         for m in BLOCK_RE.finditer(masked):
-            hits += 1
             block_spans.append((m.start(), m.end()))
             name = m.group("name")
+            if only and name not in only:
+                continue
+            hits += 1
             if name in legacy_tools:
                 # 冻结历史快照不再重算，但「文档自洽」照样要查：表体 1074、页脚 1071
                 # 曾因整块被跳过而在 table --check 里判绿（2026-12-17 实测）。
@@ -1450,8 +1453,10 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
         for m in INLINE_RE.finditer(masked):
             if any(a <= m.start() < b for a, b in block_spans):
                 continue        # 块级记号不被行内正则重复消费
-            hits += 1
             name = m.group("name")
+            if only and name not in only:
+                continue
+            hits += 1
             if name in legacy_tools:
                 continue
             gen = GENERATORS.get(name)
@@ -1460,7 +1465,8 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
                 continue
             have = text[m.start("body"):m.end("body")]
             _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=True, blk=name)
-        for m in FACT_RE.finditer(masked):
+        facts = [] if only else list(FACT_RE.finditer(masked))
+        for m in facts:
             hits += 1
             key = m.group("key").strip()
             want = _render_fact(root, truth, key)
@@ -1478,8 +1484,8 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
                     f"→ 跑 `python _rigcheck\\run.py table --write`")
         # 裸占位符（没值 / 写错语法）：一定会被抓出来。
         # 只查**没被 FACT_RE 消费**的那些——否则正常占位符的开标记会被误报成裸的。
-        consumed = [(m.start("open"), m.start("close")) for m in FACT_RE.finditer(masked)]
-        for m in FACT_BARE_RE.finditer(masked):
+        consumed = [(m.start("open"), m.start("close")) for m in facts]
+        for m in (() if only else FACT_BARE_RE.finditer(masked)):
             if any(s <= m.start() < e for s, e in consumed):
                 continue
             problems.append(
@@ -1492,7 +1498,11 @@ def check(root: Path, only=None, staged=False) -> tuple[list[str], list[str]]:
         #   · 真块被误放进围栏时必须红（那正是本护栏存在的目的）。
         # 且不再只认行首——行内块本来就不在行首（R38-F23）。
         guard = _CODE_SPAN_RE.sub(lambda mm: re.sub(r"[^\n]", " ", mm.group(0)), text)
-        if hits == 0 and re.search(r"<!--\s*(?:auto:|fact:)", guard):
+        if only:
+            has_marker = any(name in only for name in re.findall(r"<!--\s*auto:([\w-]+)", guard))
+        else:
+            has_marker = bool(re.search(r"<!--\s*(?:auto:|fact:)", guard))
+        if hits == 0 and has_marker:
             problems.append(
                 f"{doc.relative_to(root)}: 行首有生成块记号，却一个都没解析出来"
                 f"——被代码围栏屏蔽了；此时该文件的生成块**完全没在受检**"
@@ -1640,8 +1650,9 @@ def write(root: Path, allow_shrink: bool = False, only=None, staged=False) -> tu
             rep = _inline_repl(m)
             if rep is not None:
                 edits.append((m.start(), m.end(), rep))
-        for m in FACT_RE.finditer(masked):
-            edits.append((m.start(), m.end(), _fact_repl(m)))
+        if not only:
+            for m in FACT_RE.finditer(masked):
+                edits.append((m.start(), m.end(), _fact_repl(m)))
         if not edits:
             continue
         edits.sort(key=lambda e: e[0])

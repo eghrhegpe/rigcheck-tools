@@ -1660,8 +1660,9 @@ def cmd_health(a) -> int:
 
 
 def cmd_table(a) -> int:
-    if getattr(a, "write", False):
-        return _table_body(a)         # --write 重写文档，不缓存
+    if getattr(a, "write", False) or getattr(a, "only", None) or getattr(a, "staged", False):
+        # 普通缓存不区分块选择或 index 视图，不能跨模式复用判词。
+        return _table_body(a)
     return _gate("table", a, lambda: _table_body(a))
 
 
@@ -1691,8 +1692,13 @@ def _table_body(a) -> int:
     from infrastructure.docs import docgen
     root = Path(a.path).resolve()
     staged = bool(getattr(a, "staged", False))
+    requested = getattr(a, "only", None)
+    only = [name.strip() for arg in requested for name in arg.split(",")] if requested else None
+    unknown = [name for name in (only or ()) if name not in docgen.GENERATORS]
+    if unknown:
+        from core.gate_rc import refuse
+        return refuse(f"table --only：未知生成块 {', '.join(map(repr, unknown))}")
     if getattr(a, "write", False):
-        only = getattr(a, "only", None)
         n, skipped = docgen.write(root, allow_shrink=bool(getattr(a, "allow_shrink", False)),
                                   only=only, staged=staged)
         print(f"\ntable --write：重写 {n} 个文档" + (f"（only={'/'.join(only)}）" if only else "")
@@ -1704,7 +1710,9 @@ def _table_body(a) -> int:
         # 一条命令收口：生成块重写后，散文里的旧脚本名也一起改到族路径。
         # 拆成两条命令时谁先谁后都会互相打回（2026-12-12 实测：修 159 处 → table 重生成
         # → 又 9 处，因为兄弟在两步之间又搬了一族）。搬族是常态，就别让人记顺序。
-        if getattr(a, "skip_pointer", False):
+        if only:
+            print("docs 指针：--only 只改选中的生成块，不重写散文")
+        elif getattr(a, "skip_pointer", False):
             print("docs 指针：按 --skip-pointer 跳过（散文旧名重写实测常 0 处）")
         else:
             try:
@@ -1724,7 +1732,7 @@ def _table_body(a) -> int:
                       f"（如 {pend[0]}）——INDEX 只描述 HEAD，先 commit 再跑一遍 --write；"
                       f"或改跑 table --write --staged")
         return 1 if skipped else 0
-    problems, infos = docgen.check(root, only=getattr(a, "only", None), staged=staged)
+    problems, infos = docgen.check(root, only=only, staged=staged)
     for p in problems:
         print("× " + p)
     for i in infos:

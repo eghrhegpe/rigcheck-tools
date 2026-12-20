@@ -3,7 +3,11 @@
 口径不变的证据：`stale()` 对同一批文档必须和参考实现给出同一答案（含 `_rigcheck/` 前缀、
 裸名、其他族目录路径不该被误判、名字带扩展名）。
 """
+import argparse
 import re
+import subprocess
+import tempfile
+from contextlib import ExitStack
 import sys
 import unittest
 from pathlib import Path
@@ -96,6 +100,119 @@ class LazyTruth(unittest.TestCase):
         with mock.patch.object(docgen, "_truth", lambda root: {"a": 1}):
             t = docgen._LazyTruth(HERE)
             self.assertEqual(t.get("b", "dflt"), "dflt")
+
+class ScopedDocgen(unittest.TestCase):
+    def setUp(self):
+        stack = self.enterContext(ExitStack())
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.doc = self.root / "README.md"
+        self.start = (
+            "# Handwritten\n\n"
+            "<!-- auto:target -->\nold block\n<!-- /auto -->\n"
+            "Inline <!--auto:target-->old inline<!--/auto-->.\n"
+            "<!-- auto:other -->\nstale block\n<!-- /auto -->\n"
+            "Other <!--auto:other-->stale inline<!--/auto-->.\n"
+            "Fact <!--fact:asset::tri-->12<!--/fact-->.\n"
+        )
+        self.doc.write_text(self.start, encoding="utf-8")
+        self.other = mock.Mock(return_value="other new")
+        self.fact = mock.Mock(return_value="15")
+        self.ledger = mock.Mock(return_value=(None, None))
+        stack.enter_context(mock.patch.object(docgen, "GENERATORS", {
+            "target": (lambda root, truth: "target new", ("README.md",)),
+            "other": (self.other, ("README.md",)),
+        }))
+        stack.enter_context(mock.patch.object(docgen, "_truth", return_value={}))
+        stack.enter_context(mock.patch.object(docgen, "_render_fact", self.fact))
+        stack.enter_context(mock.patch.object(docgen, "_ledger_for", self.ledger))
+
+    def test_only_checks_and_regenerates_requested_blocks(self):
+        problems, _ = docgen.check(self.root, only=["target"])
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(all("auto:target" in issue for issue in problems))
+        self.assertEqual(docgen.write(self.root, only=["target"]), (1, []))
+        expected = self.start.replace("old block", "target new").replace("old inline", "target new")
+        self.assertEqual(self.doc.read_text(encoding="utf-8"), expected)
+        self.assertEqual(docgen.check(self.root, only=["target"])[0], [])
+        self.assertEqual(docgen.write(self.root, only=["target"]), (0, []))
+        self.other.assert_not_called()
+        self.fact.assert_not_called()
+        self.ledger.assert_not_called()
+
+    def test_scoped_write_preserves_parallel_fact_change_in_git_merge(self):
+        base = self.root / "base"
+        peer = self.root / "peer"
+        # Leave unchanged context between the generated block and the fact.
+        original = self.start.replace("Fact ", "\nseparate paragraph\n\nFact ")
+        base.write_text(original, encoding="utf-8")
+        self.doc.write_text(original, encoding="utf-8")
+        peer.write_text(original.replace("-->12<!--/fact", "-->20<!--/fact"), encoding="utf-8")
+        self.assertEqual(docgen.write(self.root, only=["target"]), (1, []))
+        merged = subprocess.run(["git", "merge-file", "-p", str(self.doc), str(base), str(peer)],
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+        self.assertIn("target new", merged.stdout)
+        self.assertIn("-->20<!--/fact", merged.stdout)
+
+    def test_unscoped_still_checks_and_writes_other_blocks_and_facts(self):
+        self.assertEqual(len(docgen.check(self.root)[0]), 5)
+        self.assertEqual(docgen.write(self.root), (1, []))
+        self.assertEqual(docgen.check(self.root)[0], [])
+        self.assertIn("Fact <!--fact:asset::tri-->15<!--/fact-->", self.doc.read_text(encoding="utf-8"))
+        self.ledger.assert_called()
+
+    def test_other_parsed_markers_do_not_mask_fenced_selected_block(self):
+        self.doc.write_text(
+            "```\n<!-- auto:target -->\nstale\n<!-- /auto -->\n```\n"
+            "Other <!--auto:other-->other new<!--/auto-->.\n", encoding="utf-8")
+        problems, _ = docgen.check(self.root, only=["target"])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("代码围栏", problems[0])
+
+
+class ScopedTableCommand(unittest.TestCase):
+    def test_scoped_staged_read_bypasses_full_cache_and_splits_hook_selector(self):
+        import run
+
+        args = argparse.Namespace(path=str(run.HERE.parent), staged=True, write=False,
+                                  only=["tool-index,tool-count", "tool-count-short"])
+        with mock.patch.object(run.gate_cache, "cached", return_value=0) as cached, \
+                mock.patch.object(docgen, "check", return_value=(["stale"], [])) as check:
+            self.assertEqual(run.cmd_table(args), 1)
+        cached.assert_not_called()
+        check.assert_called_once_with(run.HERE.parent, only=["tool-index", "tool-count", "tool-count-short"],
+                                      staged=True)
+
+    def test_unscoped_staged_read_also_bypasses_full_cache(self):
+        import run
+
+        args = argparse.Namespace(path=str(run.HERE.parent), staged=True, write=False, only=None)
+        with mock.patch.object(run.gate_cache, "cached", return_value=0) as cached, \
+                mock.patch.object(docgen, "check", return_value=(["stale"], [])):
+            self.assertEqual(run.cmd_table(args), 1)
+        cached.assert_not_called()
+
+    def test_unknown_selector_is_not_a_green_noop(self):
+        import run
+
+        args = argparse.Namespace(path=str(run.HERE.parent), staged=False, write=False,
+                                  only=["docs-index,typo"])
+        with mock.patch.object(docgen, "check", return_value=([], [])) as check, \
+                mock.patch.object(run.gate_cache, "cached", side_effect=lambda name, fn: fn()):
+            self.assertEqual(run.cmd_table(args), 2)
+        check.assert_not_called()
+
+    def test_scoped_write_does_not_run_prose_rewrite(self):
+        import run
+
+        args = argparse.Namespace(path=str(run.HERE.parent), staged=True, write=True,
+                                  only=["docs-index"], skip_pointer=False)
+        with mock.patch.object(docgen, "write", return_value=(0, [])) as write, \
+                mock.patch.object(D, "table", return_value={}), \
+                mock.patch.object(D, "run", return_value=(0, 0)) as rewrite:
+            self.assertEqual(run.cmd_table(args), 0)
+        write.assert_called_once()
+        rewrite.assert_not_called()
 
 
 if __name__ == "__main__":

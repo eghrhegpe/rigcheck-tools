@@ -64,6 +64,17 @@ python infrastructure/inventory/script_inventory.py --check-staged-catalog
 
 目录命令不自动暂存。遇到未合并的源码路径或分层配置，它应拒绝写入；暂存检查以暂存区为准，提交检查以 HEAD 为准。不要用全局 Git 合并驱动覆盖规则、基线和证据。
 
+半自动文档先合并正文和自动块标记，清除冲突标记，并暂存已解决的源文档。文档仓的归档索引可按需单独重建：
+
+```bash
+python _rigcheck/run.py table . --write --staged --only docs-index
+git diff -- docs/_archive/INDEX.md
+git add docs/_archive/INDEX.md
+python _rigcheck/run.py table . --check --staged --only docs-index
+```
+
+`--only` 不顺带重写散文指针、资产事实值或其他自动块。暂存检查不用工作树判词缓存；全量门禁照常运行。不同块的数据源不一定都有暂存视图，不要把 `--staged` 当成已核验所有外仓证据。
+
 ## 阶段输出物
 
 - 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、依赖边）
