@@ -359,6 +359,16 @@ def test_tracked_data_and_config_portability():
     ck(bool(shots) and all(not Path(x).is_absolute() and not _machine_bound_literal(x) for x in shots),
        f"C2 基线 shots_dir 为仓库相对（{len(shots)} 条）")
 
+    side = json.loads((HERE / "baselines/skirt_side_fix_card2_v2.json").read_text(encoding="utf-8"))
+    saved = side.get("saved") or ""
+    ck(bool(saved) and not Path(saved).is_absolute() and not _machine_bound_literal(saved),
+       f"裙装侧映射基线 saved 为仓库相对：{saved}")
+    import hashlib
+    fr = json.loads((HERE / "baselines/skirt_freeze_v3.json").read_text(encoding="utf-8"))
+    cur = hashlib.sha256((HERE / "baselines/skirt_side_fix_card2_v2.json").read_bytes()).hexdigest()
+    ck(fr["items"].get("baselines/skirt_side_fix_card2_v2.json") == cur,
+       "冻结清单 v3 的基线哈希与文件一致（改路径已合法重冻结）")
+
     fixture = json.loads((HERE / "fixtures/uv/weld_reference/manifest.json").read_text(encoding="utf-8"))
     src_path = (fixture.get("source") or {}).get("path", "")
     ck(bool(src_path) and not Path(src_path).is_absolute() and not _machine_bound_literal(src_path),

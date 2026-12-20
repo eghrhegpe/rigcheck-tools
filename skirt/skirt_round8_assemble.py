@@ -15,7 +15,7 @@ import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT, repo_rel  # noqa: E402
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 import argparse
@@ -24,6 +24,10 @@ import os
 import sys
 
 ROOT = str(TOOL_REPO_ROOT)
+
+
+def _portable_saved(saved):
+    return repo_rel(saved) if saved else saved
 
 
 def gate_block(rep_path, ver_path):
@@ -98,7 +102,7 @@ def main():
             "cross_mass": side["verify"]["cross_mass"]["cloth_long"],
             "why": "包裹件绕一圈，前后中线附近被两条腿同时驱动是结构而非缺陷；判 SKIP 并记录占比",
         },
-        "saved": side.get("saved"),
+        "saved": _portable_saved(side.get("saved")),
         "provenance": {"raw": os.path.basename("side_apply4.json"),
                        "raw_sha256": sha256_file(os.path.join(R, "side_apply4.json"))},
     })

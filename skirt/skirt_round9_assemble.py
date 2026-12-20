@@ -18,7 +18,7 @@ import tempfile
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT, repo_rel  # noqa: E402
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 import argparse
@@ -27,6 +27,10 @@ import os
 import sys
 
 ROOT = str(TOOL_REPO_ROOT)
+
+
+def _portable_saved(saved):
+    return repo_rel(saved) if saved else saved
 
 
 def main():
@@ -79,7 +83,7 @@ def main():
             "MIDLINE_BONE_NO_SIDE": "中线骨侧别无定义",
             "BONE_ABSENT": "网格上没有成对的同名组（不再因此跳过判定，仅记录）",
         },
-        "saved": side.get("saved"),
+        "saved": _portable_saved(side.get("saved")),
     })
 
     dump("skirt_weight_trim_card2_v2.json", {

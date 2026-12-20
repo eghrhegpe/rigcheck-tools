@@ -238,5 +238,5 @@
   "MIDLINE_BONE_NO_SIDE": "中线骨侧别无定义",
   "BONE_ABSENT": "网格上没有成对的同名组（不再因此跳过判定，仅记录）"
  },
- "saved": "/home/user/dev/AI-3d-model-library/_archive/work-2026-12-10/.work/side_fix_2026-12-14/card2_v3_sidefix.blend"
+ "saved": "_archive/work-2026-12-10/.work/side_fix_2026-12-14/card2_v3_sidefix.blend"
 }
