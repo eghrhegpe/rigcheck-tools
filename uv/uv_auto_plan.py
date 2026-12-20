@@ -18,6 +18,9 @@ from proc_io import write_json
 
 OBJECTIVES = ('uv_gap_len_mm', 'uv_gap_vis_mm', 'dist_p95', 'error_deg', 'charts')
 
+# OBJ writes six decimals, so a saved atlas may come back half a micron off.
+ROUND_TRIP = 5.1e-7
+
 
 def discover(vertices, faces):
     _, neighbors = cut.metrics.build_edges(faces)
@@ -60,6 +63,24 @@ def discover(vertices, faces):
                 if 'fringe' not in ranked or score > ranked['fringe'][0]:
                     ranked['fringe'] = (score, ids)
     return {role: item[1] for role, item in ranked.items()}
+
+
+def manifold_core(mesh, ids, floor=.5):
+    """Trim faces sitting on a 3+ face edge so the strand planner sees a sheet.
+
+    Tripo fuses hair cards to each other and to the scalp at a few edges. Removing
+    those faces keeps the rest of the shell, and the trimmed faces keep their old UV.
+    Returns (kept ids, dropped) with the input unchanged when the trim is not safe.
+    """
+    region = mesh[ids]
+    edges, adjacent = cut.metrics.build_edges(region)
+    bad = {int(x) for edge, pair in zip(edges, adjacent) if len(pair) > 2 for x in edge}
+    if not bad:
+        return ids, 0
+    keep = np.flatnonzero(~np.isin(region, np.fromiter(bad, int, len(bad))).any(axis=1))
+    if len(keep) < max(32, floor * len(ids)):
+        return ids, 0
+    return ids[keep], len(ids) - len(keep)
 
 
 def choices(points, role, explore=False):
@@ -112,7 +133,7 @@ def select(rows):
 
 def assess(path, points, faces, growth):
     saved, polygons, lookup, uv = cut.metrics.load_obj(path)
-    if not np.array_equal(polygons, faces) or not np.allclose(saved, points, rtol=0, atol=5.1e-7):
+    if not np.array_equal(polygons, faces) or not np.allclose(saved, points, rtol=0, atol=ROUND_TRIP):
         raise RuntimeError('export changed mesh')
     report = cut.score(points, faces, uv[lookup], growth)
     verdict, reasons = uv_verdict.judge(uv_verdict.read_part(str(path), 2048))
@@ -154,7 +175,7 @@ def plan_part(role, ids, vertices, mesh, directory, blender, explore):
 
 def assemble(vertices, mesh, parts, result, directory, base, blender):
     points, faces, lookup, uv = cut.metrics.load_obj(base)
-    if (not np.array_equal(points, vertices) or not np.array_equal(faces, mesh)
+    if (not np.allclose(points, vertices, rtol=0, atol=ROUND_TRIP) or not np.array_equal(faces, mesh)
             or lookup.min() < 0 or lookup.max() >= len(uv) or not np.isfinite(uv).all()):
         raise ValueError('base atlas must match the white mesh and have complete UVs')
     layout = uv[lookup]
@@ -166,7 +187,7 @@ def assemble(vertices, mesh, parts, result, directory, base, blender):
         ids = parts[role]
         path = directory / (part['winner'] + '.obj')
         saved, polygons, indices, texture = cut.metrics.load_obj(path)
-        if not np.array_equal(saved[polygons], vertices[mesh[ids]]):
+        if not np.allclose(saved[polygons], vertices[mesh[ids]], rtol=0, atol=ROUND_TRIP):
             raise ValueError('candidate geometry mismatch')
         candidate = texture[indices]
         def area(triangles):
@@ -213,8 +234,14 @@ def main():
     if len(texture) or not faces.size or faces.min() < 0 or faces.max() >= len(vertices):
         parser.error('expected zero-UV OBJ with positive vertex indices')
     parts = discover(vertices, faces)
+    trimmed = {}
+    for role in list(parts):
+        parts[role], dropped = manifold_core(faces, parts[role])
+        if dropped:
+            trimmed[role] = dict(dropped=dropped, faces=len(parts[role]))
     args.output.mkdir(parents=True, exist_ok=False)
-    result = dict(source=args.white.name, faces=len(faces), objectives=OBJECTIVES, explore=args.explore, parts={})
+    result = dict(source=args.white.name, faces=len(faces), objectives=OBJECTIVES, explore=args.explore,
+                  parts={}, trim=trimmed)
     for role in dict.fromkeys(args.parts):
         if role in parts:
             result['parts'][role] = plan_part(role, parts[role], vertices, faces, args.output, args.blender, args.explore)
