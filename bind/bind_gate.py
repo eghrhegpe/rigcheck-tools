@@ -940,12 +940,60 @@ class DeformGateResult:
     union_all: bool
     union_class: str
     limits: dict = field(default_factory=dict)
+    shadow: dict = field(default_factory=dict)
+
+
+def split_sweep_grid_rows(rows, xs, zs):
+    """把混合扫描行拆回固定网格行与加密行（影子验证不污染正式固定网格判词）。"""
+    gx = {round(float(v), 6) for v in xs or ()}
+    gz = {round(float(v), 6) for v in zs or ()}
+    grid, extra = [], []
+    for r in rows or ():
+        try:
+            on_grid = round(float(r.get("x")), 6) in gx and round(float(r.get("z")), 6) in gz
+        except (TypeError, ValueError):
+            on_grid = False
+        (grid if on_grid else extra).append(r)
+    return grid, extra
+
+
+def shadow_g6_compare(fixed_rows, extra_rows, limits, abs_floor=8.0):
+    """影子 G6 对比（纯函数）：正式判词只看 fixed_rows，全量行只用于额外发现。"""
+    from core import pose_sweep as ps
+    all_rows = list(fixed_rows or []) + list(extra_rows or [])
+    worst_f, v_f_raw = ps.verdict(fixed_rows or [], limits)
+    v_f = abs_floor_verdict(v_f_raw, worst_f, float(abs_floor))
+    worst_a, v_a_raw = ps.verdict(all_rows, limits)
+    v_a = abs_floor_verdict(v_a_raw, worst_a, float(abs_floor))
+    new_fail = [c for c in ("skin", "hair", "cloth")
+                if c.upper() in v_a.replace("+", " ").split()
+                and c.upper() not in v_f.replace("+", " ").split()]
+    delta, worst_shadow = {}, {}
+    for c in ("skin", "hair", "cloth"):
+        wf, wa = worst_f.get(c), worst_a.get(c)
+        delta[c] = (None if not wf or not wa
+                    else round(float(wa["p999"]) - float(wf["p999"]), 3))
+        worst_shadow[c] = (None if not wa else {
+            "p999": round(float(wa["p999"]), 3),
+            "max": round(float(wa["ratio"]), 3),
+            "part": wa.get("part"),
+            "bone": wa.get("bone"),
+            "x": wa.get("x"),
+            "z": wa.get("z"),
+        })
+    poses = {(str(r.get("bone", "")), round(float(r.get("x", 0.0)), 6),
+              round(float(r.get("z", 0.0)), 6)) for r in (extra_rows or [])}
+    return {"verdict_fixed": v_f, "verdict_shadow": v_a,
+            "verdict_shadow_raw": v_a_raw, "new_class_fail": new_fail,
+            "delta_p999": delta, "worst_shadow": worst_shadow,
+            "extra_cells": len(extra_rows or []), "extra_poses": len(poses)}
 
 
 def run_deform_gate(arm, meshes, *, enabled=True, union="0", union_class="cloth",
                     deform_bones=DEFAULT_DEFORM_BONES, x_range="-60,60,60",
                     z_range="-60,60", skin_limit=None, hair_limit=None,
-                    cloth_limit=None, abs_floor=8.0):
+                    cloth_limit=None, abs_floor=8.0, shadow_refine=0,
+                    shadow_mode="risk"):
     """G6 合成姿态抽检阶段（打印保持旧顺序，结果显式返回）。"""
     union_flag = str(union).lower() in ("1", "true", "yes", "on", "auto", "all")
     union_all = str(union).lower() == "all"
@@ -955,15 +1003,42 @@ def run_deform_gate(arm, meshes, *, enabled=True, union="0", union_class="cloth"
     pbones = expand_probes(deform_bones)
     dxs = ps.parse_range(x_range, (-60, 60, 60))
     dzs = ps.parse_range(z_range, (-60, 60, 120))
-    rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
-                            klass_override=(union_class if union_all else None)) if union_flag
-             else ps.sweep(arm, meshes, pbones, dxs, dzs))
-    ps._clear(arm)
     lim6 = {
         "skin": float(rp.ACCEPT_STRETCH_SKIN if skin_limit is None else skin_limit),
         "hair": float(rp.ACCEPT_STRETCH_HAIR if hair_limit is None else hair_limit),
         "cloth": float(rp.ACCEPT_STRETCH_CLOTH if cloth_limit is None else cloth_limit),
     }
+    shadow = {}
+    try:
+        shadow_refine = int(shadow_refine or 0)
+    except (TypeError, ValueError):
+        shadow_refine = 0
+    if shadow_refine > 0:
+        stats = {}
+        if union_flag:
+            all_rows = ps.sweep_union(
+                arm, meshes, pbones, dxs, dzs,
+                klass_override=(union_class if union_all else None),
+                refine=shadow_refine, refine_mode=shadow_mode, limits=lim6, stats=stats)
+        else:
+            all_rows = ps.sweep(
+                arm, meshes, pbones, dxs, dzs, refine=shadow_refine,
+                refine_mode=shadow_mode, limits=lim6, stats=stats)
+        rows6, extra_rows = split_sweep_grid_rows(all_rows, dxs, dzs)
+        shadow = shadow_g6_compare(rows6, extra_rows, lim6, abs_floor)
+        shadow.update({"mode": str(shadow_mode),
+                       "refined_points": stats.get("refined_points", 0),
+                       "poses_scanned": stats.get("poses_scanned", 0),
+                       "elapsed_s": stats.get("elapsed_s", 0.0)})
+        print("GATE G6 shadow mode=%s fixed=%s shadow=%s extra_poses=%d new_fail=%s p999_delta=%s"
+              % (shadow["mode"], shadow["verdict_fixed"], shadow["verdict_shadow"],
+                 shadow["extra_poses"], "/".join(shadow["new_class_fail"]) or "-",
+                 shadow["delta_p999"]))
+    else:
+        rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
+                                klass_override=(union_class if union_all else None)) if union_flag
+                 else ps.sweep(arm, meshes, pbones, dxs, dzs))
+    ps._clear(arm)
     worst6, g6 = ps.verdict(rows6, lim6)
     g6_raw = g6
     g6 = abs_floor_verdict(g6, worst6, abs_floor)
@@ -988,8 +1063,11 @@ def run_deform_gate(arm, meshes, *, enabled=True, union="0", union_class="cloth"
     print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
           % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
              lim6["skin"], lim6["hair"], lim6["cloth"]))
+    if shadow:
+        shadow["fixed_verdict"] = g6
     return DeformGateResult(g6, g6_raw, g6_shot, worst6, rows6,
-                            union_flag, union_all, union_class, limits=lim6)
+                            union_flag, union_all, union_class, limits=lim6,
+                            shadow=shadow)
 
 
 @dataclass
@@ -1474,6 +1552,7 @@ class GateReportState:
     acc_verdict: object
     rigid_parts: object
     dom_bad: object
+    shadow6: object = field(default_factory=dict)
 
 
 def build_gate_report(st):
@@ -1606,6 +1685,8 @@ def build_gate_report(st):
                    "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}
                                  for nm, sh, n in sorted(dom_bad, key=lambda x: -x[2])[:10]]},
            "verdict": "FAIL" if fail else "OK"}
+    if getattr(st, "shadow6", None):
+        doc["g6"]["shadow"] = st.shadow6
     return doc
 
 
@@ -2023,6 +2104,8 @@ def main(argv=None) -> int:
         hair_limit=float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
         cloth_limit=float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH)),
         abs_floor=g6_abs,
+        shadow_refine=int(o.get("g6-shadow-refine", 0) or 0),
+        shadow_mode=str(o.get("g6-shadow-mode", "risk")),
     )
     g6, g6_raw, g6_shot = deform.verdict, deform.verdict_raw, deform.auto_shot
     worst6, rows6 = deform.worst, deform.rows
@@ -2101,7 +2184,7 @@ def main(argv=None) -> int:
             rows_t=rows_t, tb=tb, arm_b=arm_b, arm_parts=arm_parts, pb_all=pb_all, _bmap=_bmap,
             g7=g7, pen=pen, g6r=g6r, rigid_share=rigid_share, raw_share=raw_share,
             g6r_raw=g6r_raw, acc_rows=acc_rows, acc_share=acc_share, acc_verdict=acc_verdict,
-            rigid_parts=rigid_parts, dom_bad=dom_bad)
+            rigid_parts=rigid_parts, dom_bad=dom_bad, shadow6=deform.shadow)
         doc = build_gate_report(state)
         write_json(o["json"], doc, indent=1)
         if not quiet:

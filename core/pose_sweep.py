@@ -3,7 +3,8 @@
 
     blender -b 02_reheat.blend -P _rigcheck/pose_sweep.py -- \
         [--bone DEF-upper_arm.L] [--x -60,60,30] [--z -60,60,30] \
-        [--refine 24 --refine-top 3] [--out sweep.json] [--shots 3 --shotdir shots/]
+        [--refine 24 --refine-top 3] [--refine-mode legacy|risk|uniform] \
+        [--out sweep.json] [--shots 3 --shotdir shots/]
 
 为什么要有（2026-12-06 夜）：
   `bind_audit` 的姿态表是**六条定值**（`upper_arm_fk.R` 40° 一类），一次只动一根骨、一个方向。
@@ -15,9 +16,10 @@
      每格只动这一根骨，其余 `matrix_basis` 清零。
   2. 每格测**所有边**的摆后/摆前长度比，按件分到 skin / hair / cloth 三档取最大。
   3. 输出最坏的若干格；`--shots N` 把最坏的 N 格渲出来（同一机位，便于对照）。
-  4. `--refine N` 可选自适应加密：按 skin/hair/cloth 各自 p99.9 最坏格（每类
-     `--refine-top` 个种子）在相邻粗格中点补扫，最多补 N 个点；不传时与网格扫描完全一致。
-     规划纯逻辑在 `core.sweep.refine_plan`，本文件只负责姿态测量。
+  4. `--refine N` 可选加密，最多补 N 个点；不传时与网格扫描完全一致。
+     `--refine-mode legacy|risk|uniform` 分别对应第一代按类 p99.9 种子加密、
+     第二代姿态聚合+分类配额+梯度/探索混合风险搜索、同预算 Halton 均匀补点。
+     规划纯逻辑在 `core/sweep.py`，本文件只负责姿态测量。
 
 口径边界：
   - 只动一根骨，不含 IK 目标、不含肘/腕的联动；它是**压力扫描**，不是动作可用性验证。
@@ -46,6 +48,7 @@ except ModuleNotFoundError:    # pragma: no cover
     mathutils = None
 import os
 import sys
+import time
 
 import numpy as np
 
@@ -133,8 +136,21 @@ def _pose_base_only(arm):
     _flush()
 
 
+def _refine_points(rows, xs, zs, n, top_k, mode, limits, spike_limits):
+    mode = str(mode or "v1").lower()
+    if mode in ("v1", "legacy", "adaptive"):
+        return _cs.refine_plan(rows, xs, zs, top_k=top_k, max_points=n)
+    if mode in ("risk", "v2"):
+        return _cs.refine_plan_risk(rows, xs, zs, top_k=top_k, max_points=n,
+                                    limits=limits, spike_limits=spike_limits)
+    if mode == "uniform":
+        return _cs.uniform_refine_plan(rows, xs, zs, max_points=n)
+    raise ValueError("unknown refine_mode: %s" % mode)
+
+
 def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_top=3,
-          stats=None):
+          refine_mode="v1", limits=None, spike_limits=None, stats=None):
+    t0 = time.perf_counter()
     _clear(arm)
     if BASE:
         _cp.apply_base(arm, BASE)
@@ -203,6 +219,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
         return out
 
     rows = []
+    poses_n = 0
     for bone in bones:
         if bone not in arm.pose.bones:
             print("SWEEP 缺骨 %s" % bone)
@@ -212,21 +229,28 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
                 if ax == 0 and az == 0:
                     continue
                 rows.extend(_measure(bone, ax, az))
+                poses_n += 1
     refined_n = 0
     if int(refine or 0) > 0:
-        plan = _cs.refine_plan(rows, xs, zs, top_k=refine_top, max_points=int(refine))
+        plan = _refine_points(rows, xs, zs, int(refine), refine_top, refine_mode,
+                              limits, spike_limits)
         for bone, ax, az in plan:
             if bone not in arm.pose.bones:
                 continue
             rows.extend(_measure(bone, ax, az))
+            poses_n += 1
         refined_n = len(plan)
     if stats is not None:
         stats["refined_points"] = refined_n
+        stats["poses_scanned"] = poses_n
+        stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
     _clear(arm)
     return rows
 
 
-def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=None):
+def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=None,
+                refine=0, refine_top=3, refine_mode="v1", limits=None, spike_limits=None,
+                stats=None):
     """并集口径扫：同一格内把同类件的边**合成一套读数**，不分件取百分位。
 
     与 `sweep` 的唯一差别是账本：`sweep` 逐件出 p99.9 再按件取最坏（闸门旧口径），
@@ -236,6 +260,7 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
     返回行形如 {"part": "*union*", "class": c, "part_worst": 件名, ...}；
     `part_worst` 是全局最坏边所在件，留给判红自动切面/矩阵定位用。
     """
+    t0 = time.perf_counter()
     _clear(arm)
     if BASE:
         _cp.apply_base(arm, BASE)
@@ -244,7 +269,53 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
     edges = _edges(meshes)
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
     keep = {n: mm.keep_mask(b) for n, b in base.items()}
+
+    def _measure_union(bone, ax, az):
+        if not _pose2(arm, bone, ax, az):
+            return []
+        cur = {o.name: _co(o) for o in meshes}
+        # klass_override：把全部件塞进同一个桶（`--union all`）。件名/分件边界变了、
+        # 但边集没变时，只有这一档能读出同一个数（ADR §二十.24 的 matsuri 2.92 基线）。
+        groups = {}          # class -> [(part, l0, l1, r)]
+        for n, e in edges.items():
+            k = keep[n]
+            if not k.any():
+                continue
+            e2 = e[k]
+            b0 = base[n][k]
+            L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
+            groups.setdefault(klass_override or klass(n), []).append((n, b0, L, L / b0))
+        out = []
+        for c, parts in groups.items():
+            if klass_filter and c != klass_filter:
+                continue
+            u = mm.union_metrics([(b0, L) for _n, b0, L, _r in parts])
+            flat = np.concatenate([p[3] for p in parts])
+            i = int(flat.argmax())
+            pw, m = parts[0][0], 0
+            for nm, b0, L, rr in parts:
+                if i < m + len(rr):
+                    pw = nm
+                    break
+                m += len(rr)
+            j = i - m
+            mid = 0.5 * (rest[pw][edges[pw][keep[pw]][j, 0]]
+                         + rest[pw][edges[pw][keep[pw]][j, 1]])
+            out.append({"part": "*union*", "class": c, "part_worst": pw,
+                        "bone": bone, "x": ax, "z": az,
+                        "ratio": round(float(flat.max()), 3),
+                        "p999": round(u["p999"], 3),
+                        "els": round(u.get("els", 0.0), 4),
+                        "abs_p999_mm": round(u.get("abs_p999_mm", 0.0), 2),
+                        "abs_max_mm": round(u.get("abs_max_mm", 0.0), 2),
+                        "spikes": u["spikes"],
+                        "n": int(u.get("n", 0)),
+                        "spike_rate": round(u["spike_rate"], 5),
+                        "at": [round(float(v), 3) for v in mid]})
+        return out
+
     rows = []
+    poses_n = 0
     for bone in bones:
         if bone not in arm.pose.bones:
             print("SWEEP 缺骨 %s" % bone)
@@ -253,46 +324,22 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
             for az in zs:
                 if ax == 0 and az == 0:
                     continue
-                if not _pose2(arm, bone, ax, az):
-                    continue
-                cur = {o.name: _co(o) for o in meshes}
-                # klass_override：把全部件塞进同一个桶（`--union all`）。件名/分件边界变了、
-                # 但边集没变时，只有这一档能读出同一个数（ADR §二十.24 的 matsuri 2.92 基线）。
-                groups = {}          # class -> [(part, l0, l1, r)]
-                for n, e in edges.items():
-                    k = keep[n]
-                    if not k.any():
-                        continue
-                    e2 = e[k]
-                    b0 = base[n][k]
-                    L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
-                    groups.setdefault(klass_override or klass(n), []).append((n, b0, L, L / b0))
-                for c, parts in groups.items():
-                    if klass_filter and c != klass_filter:
-                        continue
-                    u = mm.union_metrics([(b0, L) for _n, b0, L, _r in parts])
-                    flat = np.concatenate([p[3] for p in parts])
-                    i = int(flat.argmax())
-                    pw, m = parts[0][0], 0
-                    for nm, b0, L, rr in parts:
-                        if i < m + len(rr):
-                            pw = nm
-                            break
-                        m += len(rr)
-                    j = i - m
-                    mid = 0.5 * (rest[pw][edges[pw][keep[pw]][j, 0]]
-                                 + rest[pw][edges[pw][keep[pw]][j, 1]])
-                    rows.append({"part": "*union*", "class": c, "part_worst": pw,
-                                 "bone": bone, "x": ax, "z": az,
-                                 "ratio": round(float(flat.max()), 3),
-                                 "p999": round(u["p999"], 3),
-                                 "els": round(u.get("els", 0.0), 4),
-                                 "abs_p999_mm": round(u.get("abs_p999_mm", 0.0), 2),
-                                 "abs_max_mm": round(u.get("abs_max_mm", 0.0), 2),
-                                 "spikes": u["spikes"],
-                                 "n": int(u.get("n", 0)),
-                                 "spike_rate": round(u["spike_rate"], 5),
-                                 "at": [round(float(v), 3) for v in mid]})
+                rows.extend(_measure_union(bone, ax, az))
+                poses_n += 1
+    refined_n = 0
+    if int(refine or 0) > 0:
+        plan = _refine_points(rows, xs, zs, int(refine), refine_top, refine_mode,
+                              limits, spike_limits)
+        for bone, ax, az in plan:
+            if bone not in arm.pose.bones:
+                continue
+            rows.extend(_measure_union(bone, ax, az))
+            poses_n += 1
+        refined_n = len(plan)
+    if stats is not None:
+        stats["refined_points"] = refined_n
+        stats["poses_scanned"] = poses_n
+        stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
     _clear(arm)
     return rows
 
@@ -401,11 +448,13 @@ def main(argv=None) -> int:
             print("TPOSEJUMP %-5s 最坏 %.2fx（rest→T，只作参考，不计入判词）" % (c, conv[c]))
     refine = int(o.get("refine", 0) or 0)
     refine_top = int(o.get("refine-top", 3) or 3)
+    refine_mode = str(o.get("refine-mode", "legacy")).lower()
     stats = {}
-    rows = sweep(arm, meshes, bones, xs, zs, refine=refine, refine_top=refine_top, stats=stats)
     limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
               "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
               "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
+    rows = sweep(arm, meshes, bones, xs, zs, refine=refine, refine_top=refine_top,
+                 refine_mode=refine_mode, limits=limits, stats=stats)
     worst, v = verdict(rows, limits)
     for c in ("skin", "hair", "cloth"):
         w = worst[c]
@@ -418,14 +467,21 @@ def main(argv=None) -> int:
               % (r["ratio"], r["p999"], r["class"], r["part"], r["bone"], r["x"], r["z"], r["at"]))
     print("SWEEPV %s (%d 格 × %d 件)" % (v, len(xs) * len(zs), len(meshes)))
     if refine > 0:
-        print("SWEEP adaptive +%d 格（top=%d/类）" % (stats.get("refined_points", 0), refine_top))
+        print("SWEEP adaptive +%d 格（mode=%s top=%d/类 poses=%d elapsed=%.2fs）" % (
+            stats.get("refined_points", 0), refine_mode, refine_top,
+            stats.get("poses_scanned", 0), stats.get("elapsed_s", 0.0)))
     res = {"tool_rev": SWEEP_REV, "bones": bones, "x": xs, "z": zs,
            "limits": limits, "worst": worst, "verdict": v, "top": top,
            "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff}}
     if refine > 0:
-        res["sampling"] = {"mode": "adaptive", "coarse_grid": [len(xs), len(zs)],
+        mode_label = ("adaptive" if refine_mode in ("v1", "legacy", "adaptive")
+                      else ("risk" if refine_mode in ("risk", "v2") else "uniform"))
+        res["sampling"] = {"mode": mode_label, "refine_mode": refine_mode,
+                           "coarse_grid": [len(xs), len(zs)],
                            "refined_top": refine_top,
-                           "refined_points": stats.get("refined_points", 0)}
+                           "refined_points": stats.get("refined_points", 0),
+                           "poses_scanned": stats.get("poses_scanned", 0),
+                           "elapsed_s": stats.get("elapsed_s", 0.0)}
     if o.get("out"):
         print("json → %s" % write_json(str(o["out"]), res, indent=1))
     if o.get("heat"):

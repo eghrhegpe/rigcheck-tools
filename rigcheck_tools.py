@@ -1256,6 +1256,8 @@ TOOLS = {
         "purpose": "绑定覆盖体检（任意 blend）：每骨 wsum/wmax + 未加权率 + BIND_RISK 判词"},
     "bind_sweep": {"file": "bind/bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "一批候选件过同一副骨架、同一套 heat，产出「绑定是否真生效」的分布"},
+    "bind_pose_repair_probe": {"file": "bind/bind_pose_repair_probe.py", "runner": "blender_file", "digest": None, "entry": "raw",
+        "purpose": "实验入口：最坏姿态证据驱动局部权重平滑候选，优化集/留出集复测后接受或回滚。"},
     "body_xray": {"file": "tools/body/body_xray.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "去掉衣裙 + x 光透视，把骨柱画进体块里看位置。"},
     "bone_ledger": {"file": "bone_ledger.py", "runner": "blender_script", "digest": None, "entry": "raw",

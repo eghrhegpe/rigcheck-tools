@@ -51,6 +51,7 @@ bind/bind_flow_support.py
 bind/bind_gate.py
 bind/bind_lab.py
 bind/bind_pair_scan.py
+bind/bind_pose_repair_probe.py
 bind/bind_prebind_check.py
 bind/bind_prebind_selftest.py
 bind/bind_priority.py
