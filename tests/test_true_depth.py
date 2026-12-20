@@ -605,7 +605,7 @@ class T(unittest.TestCase):
                 self.assertEqual("UNVERIFIED" if p == untrusted else "OK", check["exec"])
 
     def test_area_depth_fallback_budget_and_bad_shell_evidence(self):
-        from tools.gate import g1gate
+        from core import buried_sheet as bs
 
         indices = np.array([0, 0, 1, 1, 2])
         unsafe = TD._shells_with_bad_depth_evidence({"evidence": [
@@ -622,7 +622,7 @@ class T(unittest.TestCase):
                 on_positive(source, target, (), ())
             return result
 
-        with patch.object(g1gate, "buried_sheet_rows", side_effect=many_positive), \
+        with patch.object(bs, "buried_sheet_rows", side_effect=many_positive), \
              patch.object(TD, "_area_sample_depth", return_value={"sampled_lower_bound_mm": 1.0}) as depth:
             r = TD._buried_sheet_crosscheck({}, [], [], [], "winding", True,
                                             fallback=True, unsafe_shells=unsafe)

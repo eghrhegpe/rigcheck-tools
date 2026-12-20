@@ -32,7 +32,7 @@ FROZEN = {
     'infrastructure/docs/docgen.py': 1,
     'infrastructure/inventory/script_audit.py': 1,
     'infrastructure/lint/dupfunc_scan.py': 1,
-    'infrastructure/registry/status_scan.py': 1,
+    'core/status_scan.py': 1,
     REPORT_BACKUP_MANIFEST_REL: 1,
     REPORT_CRITERIA_AUDIT_REL: 4,
     'infrastructure/reports/critique_log.py': 1,

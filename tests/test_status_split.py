@@ -44,7 +44,7 @@ eq("SPLIT_OK + 无形变读数 → PASS_NO_DEFORM",
    ss._verdict(rec({"verdict": "SPLIT_OK"}), data(poses=0)), "PASS_NO_DEFORM")
 
 # ── 5. 源码守卫
-src = (Path(__file__).resolve().parent.parent / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parent.parent / "core/status_scan.py").read_text(encoding="utf-8")
 for name in ("SPLIT_BLOCKED", "SPLIT_PARTIAL", "SPLIT_UNKNOWN"):
     if name not in src:
         FAIL.append(f"源码缺状态 {name}")

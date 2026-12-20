@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as td:
     (tex / "朝武芳乃-私服-v4_2K.glb").unlink()
     eq("无同服装候选 → None", ss.final_texture_source(white), None)
 
-src = (Path(__file__).resolve().parent.parent / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parent.parent / "core/status_scan.py").read_text(encoding="utf-8")
 for name in ("final_texture_source", "GEN_PTR_STALE"):
     if name not in src:
         FAIL.append(f"源码缺 {name}")

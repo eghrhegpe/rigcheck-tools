@@ -70,7 +70,7 @@ class T1_单源指向工具仓(unittest.TestCase):
         主仓根恰好对、资产根/成品根静默读空（magnitude 实测 44→0）。
         """
         offenders = []
-        consumers = ("infrastructure/registry/status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
+        consumers = ("core/status_scan.py", "variant/variant_scan.py", "variant/variant_select.py",
                      "infrastructure/docs/docs_lint.py", "toollint.py", "infrastructure/reports/critique_log.py",
                      "infrastructure/reports/dead_evidence_report.py", "infrastructure/docs/docgen.py", "infrastructure/reports/magnitude.py")
         for name in consumers:

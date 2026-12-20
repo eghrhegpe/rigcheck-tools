@@ -599,7 +599,8 @@ def write_selection(root: Path, rec: dict, dups: set | None = None,
 
 
 def main(argv=None) -> int:
-    from infrastructure.registry.status_scan import scan_tree
+    from core import status_scan as _ss
+    scan_tree = _ss.scan_tree
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser()

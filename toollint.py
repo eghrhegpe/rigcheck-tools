@@ -2228,7 +2228,7 @@ def check_outfit_source_alignment(here: Path):
     两种写法都认，负向判据（g.primary 退档）仍全文禁。
     """
     bad = []
-    ss = (here / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
+    ss = (here / "core/status_scan.py").read_text(encoding="utf-8")
     # 2026-12-20：viewer_serve.py 分层后搬进 tools/viewer/（原 viewer/ 目录已撤），旧路径兜底认
     _vs_p = here / "tools" / "viewer" / "viewer_serve.py"
     if not _vs_p.is_file():
@@ -2238,7 +2238,7 @@ def check_outfit_source_alignment(here: Path):
     js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
     js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())
     if 'files.get("primary_outfit")' not in ss:
-        bad.append(("infrastructure/registry/status_scan.py", "不再读 files.primary_outfit",
+        bad.append(("core/status_scan.py", "不再读 files.primary_outfit",
                     "恢复 rec['primary_outfit'] 的显式声明优先"))
     if 'declared_outfit = (aj.get("files") or {}).get("primary_outfit")' not in vs:
         bad.append(("viewer_serve.py", "_refimgs 未接回 files.primary_outfit",

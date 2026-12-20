@@ -47,7 +47,7 @@ STOCK = {
         'bind/bind_priority.py': 1,
         'chain/chain_prune.py': 1,
         'infrastructure/docs/docgen.py': 1,
-        'infrastructure/registry/status_scan.py': 3,
+        'core/status_scan.py': 3,
         'ref/ref_overlay.py': 1,
         'tools/rig/rig_add_island_bones.py': 1,
         'tools/rig/rig_smart_fingers.py': 1,

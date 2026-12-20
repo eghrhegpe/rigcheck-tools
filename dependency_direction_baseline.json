@@ -1,11 +1,5 @@
 {
  "schema": 1,
  "note": "依赖方向存量冻结（tests/test_dep_direction.py --write-baseline 生成；只减不增）",
- "frozen": {
-  "domain": {
-   "mesh/mesh_selfint_true_depth.py": 2,
-   "variant/variant_scan.py": 1,
-   "variant/variant_select.py": 1
-  }
- }
+ "frozen": {}
 }

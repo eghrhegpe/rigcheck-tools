@@ -44,6 +44,7 @@ import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 from tools.gate import g1gate  # noqa: E402
+from core import buried_sheet as bs  # noqa: E402
 
 BOX_V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
          (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
@@ -314,8 +315,8 @@ class DiscriminationAudit(unittest.TestCase):
                 ], [], {0: True, 1: True})
                 sheet = np.array([[[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]],
                                   [[0.5, 0, 0], [0.5, 0.5, 0], [0, 0.5, 0]]])
-                with patch.object(g1gate, "_part_tris", side_effect=[sheet, np.zeros((4, 3, 3))]) as tris, \
-                     patch.object(g1gate, "_points_in_closed_shell", side_effect=lambda points, *_:
+                with patch.object(bs, "_part_tris", side_effect=[sheet, np.zeros((4, 3, 3))]) as tris, \
+                     patch.object(bs, "_points_in_closed_shell", side_effect=lambda points, *_:
                                   np.ones(len(points), dtype=bool)):
                     g1gate.buried_sheet_rows(mesh, checks)
                 self.assertEqual(tris.call_count, 2 if overlaps else 0)
@@ -369,8 +370,8 @@ class DiscriminationAudit(unittest.TestCase):
                 with self.subTest(scale=scale, hits=hits):
                     checks = []
                     hit = np.arange(n) < hits
-                    with patch.object(g1gate, "_part_tris", side_effect=[sheet, sheet[:4]]), \
-                         patch.object(g1gate, "_points_in_closed_shell", return_value=hit):
+                    with patch.object(bs, "_part_tris", side_effect=[sheet, sheet[:4]]), \
+                         patch.object(bs, "_points_in_closed_shell", return_value=hit):
                         g1gate.buried_sheet_rows(mesh, checks)
                     row = next(c for c in checks if c["code"] == "BURIED_SHEET")
                     self.assertEqual(hits >= 30, row["level"] == "PASS_WITH_LIMITS", row["detail"])
