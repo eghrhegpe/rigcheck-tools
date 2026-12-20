@@ -124,6 +124,70 @@ def test_render_checker_param_modes():
             raise AssertionError("expected %s" % error.__name__)
 
 
+def test_render_textured_param_modes():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    assert S.normalize_render_textured_params() == {
+        "res": 800, "view": "front", "blender": None, "zoom": 1.0}
+    with tempfile.TemporaryDirectory() as d:
+        blend = os.path.join(d, "a.blend")
+        tex = os.path.join(d, "t.png")
+        out = os.path.join(d, "out.png")
+        open(blend, "w", encoding="utf-8").close()
+        open(tex, "w", encoding="utf-8").close()
+        seen = []
+
+        def fake_argv(b, script, *args, **kwargs):
+            seen.append((b, args, kwargs))
+            return ["cmd"]
+
+        def fake_run(cmd):
+            return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+        def run_case(*args, **kwargs):
+            if os.path.exists(out):
+                os.unlink(out)
+            open(out, "w", encoding="utf-8").close()
+            seen.clear()
+            with patch.object(S, "find_blender", lambda: "/fake/bl"), \
+                    patch.object(S, "blender_argv", fake_argv), \
+                    patch.object(S, "run_capture", fake_run):
+                ret = S.render_textured(blend, "Body", tex, out, *args, **kwargs)
+            assert ret == out and seen
+
+        core = (blend, "Body", tex, out)
+        run_case()
+        default_seen = list(seen)
+        run_case(res=256, view="back", blender="/my/bl", zoom=1.5)
+        keyword_seen = list(seen)
+        run_case(256, "back", "/my/bl", 1.5)
+        assert seen == keyword_seen
+        run_case(params={"res": 256, "view": "back", "blender": "/my/bl", "zoom": 1.5})
+        assert seen == keyword_seen
+        run_case(256, "front", params={"blender": "/my/bl"})
+        run_case(256, "front", "/my/bl")
+        assert seen == list(seen)
+        run_case(params={"res": 256, "view": "back"}, res=128, view="top")
+        run_case(128, "top")
+        assert seen == list(seen)
+        run_case(params={})
+        assert seen == default_seen
+        for bad_call, error in (
+            (lambda: S.normalize_render_textured_params({"nope": 1}), ValueError),
+            (lambda: S.normalize_render_textured_params(nope=1), TypeError),
+            (lambda: run_case(256, res=256), TypeError),
+            (lambda: run_case(256, params={"res": 256}), TypeError),
+            (lambda: run_case(foo=1), TypeError),
+            (lambda: run_case(256, "front", "/b", 1.2, 1), TypeError),
+        ):
+            try:
+                bad_call()
+            except error:
+                continue
+            raise AssertionError("expected %s" % error.__name__)
+
+
 def main():
     for fn in (t_parse_crop, t_front_box_is_xy, t_face_dist_matches_measure):
         fn()

@@ -248,7 +248,23 @@ print("UVSHOT", dst)
 '''
 
 
-def render_textured(blend, objname, tex, out, res=800, view="front", blender=None, zoom=1.0):
+_RENDER_TEXTURED_DEFAULTS = {"res": 800, "view": "front", "blender": None, "zoom": 1.0}
+_RENDER_TEXTURED_LEGACY_KEYS = ("res", "view", "blender", "zoom")
+normalize_render_textured_params = _uv_params.make_param_normalizer(
+    _RENDER_TEXTURED_DEFAULTS, "render_textured")
+
+
+def render_textured(blend, objname, tex, out, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _RENDER_TEXTURED_LEGACY_KEYS]
+    if bad:
+        raise TypeError("render_textured() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_RENDER_TEXTURED_LEGACY_KEYS):
+        raise TypeError("render_textured() takes from 4 to 8 positional arguments but %d were given"
+                        % (len(legacy) + 4))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_render_textured_params, _RENDER_TEXTURED_LEGACY_KEYS, legacy, options,
+        "render_textured")
+    res, view, blender, zoom = cfg["res"], cfg["view"], cfg["blender"], cfg["zoom"]
     """用真实贴图渲一张（材质临时换成该贴图自发光，看纹素密度/拉伸）。"""
     b = blender or find_blender()
     if not b:
