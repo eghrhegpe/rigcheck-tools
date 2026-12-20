@@ -31,7 +31,7 @@ import bpy
 import numpy as np
 
 from core import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
-from tools.viewer import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
+from core import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
 import riglib  # noqa: E402
 from core import rig_profile as rp
 from core import palette_util as pu  # noqa: E402

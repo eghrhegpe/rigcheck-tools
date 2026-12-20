@@ -26,7 +26,7 @@ import bpy
 import numpy as np
 
 from core import render_common   # noqa: E402
-from tools.viewer import shotlib as S    # noqa: E402
+from core import shotlib as S    # noqa: E402
 from core import sidecar_contract as SC  # noqa: E402
 
 ENGINE = "shot-engine/0.1"

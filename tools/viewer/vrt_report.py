@@ -221,7 +221,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
                 "--caller", "vrt_report"])
     # contact 是派生证据，也必须进 raw manifest；否则 shot_audit 会把它判成“来历不明 PNG”。
     try:
-        from tools.viewer import shotlib as _S
+        from core import shotlib as _S
         from PIL import Image as _Img
         w, h = _Img.open(panel).size
         _S.stamp(out, [str(panel)], "vrt_report", 1, view="contact", res=(w, h),

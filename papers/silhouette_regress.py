@@ -35,7 +35,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
-from tools.viewer import shotlib as S  # noqa: E402
+from core import shotlib as S  # noqa: E402
 
 ensure_utf8_stdio()
 OPT = parse_kv_argv()

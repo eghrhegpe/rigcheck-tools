@@ -117,7 +117,7 @@ def main():
         RC.render_to(scene, os.path.join(png_dir, f"f{i + 1:04d}"), guard=False)
 
     # 序列抽帧守门（docs/1167 §4 序列组）：只判有没有东西，不判构图（绕圈贴边正常）
-    from tools.viewer.shotlib import assert_sequence_samples
+    from core.shotlib import assert_sequence_samples
     picks = [os.path.join(png_dir, "f%04d.png" % i)
              for i in (1, max(1, n_frames // 2), n_frames)]
     picks = [p for p in picks if os.path.isfile(p)]

@@ -53,7 +53,7 @@ check("CONSTANT 档位严格递增", all(C._STEP_POS[i] < C._STEP_POS[i + 1] for
 run_src = ((HERE / "infrastructure" / "registry" / "cli_parser.py").read_text(encoding="utf-8")
            + (HERE / "tools" / "viewer" / "shot_cmd.py").read_text(encoding="utf-8"))
 st_src = registry.find_script(HERE, "shot_turnaround.py").read_text(encoding="utf-8")
-sl_src = (HERE / "tools" / "viewer" / "shotlib.py").read_text(encoding="utf-8")
+sl_src = (HERE / "core" / "shotlib.py").read_text(encoding="utf-8")
 check("run.py 有 --cel 入口", 'sh.add_argument("--cel"' in run_src)
 check("run.py 默认落 shots_cel_*", 'f"shots_cel_{p.stem}"' in run_src)
 check("run.py --cel 跳 view_selfcheck", 'mode != "cel"' in run_src)

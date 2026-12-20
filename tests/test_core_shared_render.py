@@ -24,6 +24,18 @@ def test_render_common_single_implementation_and_legacy_forwarder():
     assert toollint.check_render_common_mirror(HERE) == []
 
 
+def test_shotlib_single_implementation_and_legacy_forwarder():
+    from core import shotlib
+    from tools.viewer import shotlib as legacy
+    assert Path(shotlib.__file__).resolve() == (HERE / "core" / "shotlib.py").resolve()
+    for name in ("ortho_setup", "shot", "views", "render", "annotate_cells", "framed"):
+        assert getattr(shotlib, name) is getattr(legacy, name)
+    assert legacy._FONT_CANDIDATES == shotlib._FONT_CANDIDATES
+    src = (HERE / "tools" / "viewer" / "shotlib.py").read_text(encoding="utf-8")
+    assert "唯一实现在 core/shotlib.py" in src
+    assert "def annotate_cells(" not in src
+
+
 def test_img_probe_single_implementation_and_legacy_forwarder():
     assert Path(img_probe.__file__).resolve() == (HERE / "core" / "img_probe.py").resolve()
     for name in ("coverage", "foreground_mask", "framed", "assert_framed",

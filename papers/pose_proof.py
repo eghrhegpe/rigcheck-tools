@@ -24,7 +24,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tools.viewer import shotlib as S                   # 出图清单（blend/机位/姿势）
+from core import shotlib as S                   # 出图清单（blend/机位/姿势）
 from core import pose_util    # noqa: E402 （静音约束：不然底姿被 COPY_TRANSFORMS 盖回 rest，出的是假图）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

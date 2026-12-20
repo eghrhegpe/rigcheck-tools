@@ -26,7 +26,7 @@ from mathutils import Vector
 from core import facing as facing_mod                 # noqa: E402  正面轴判据（2026-12-20 下沉 core）
 from core import obj_facing                            # noqa: E402  无骨架白模的几何朝向判据
 from core import render_common                  # noqa: E402  渲染口径单源（带材质/相机）
-from tools.viewer import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
+from core import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
 from core import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
 from rigcheck_util import argv_after_ddash  # noqa: E402
 from core import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）

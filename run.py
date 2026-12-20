@@ -39,7 +39,7 @@ from infrastructure.registry.run_runtime import (  # noqa: E402
     find_blender, hand_block_state, in_blender,
     parse_bind_records, run, run_blender, run_py, summarise_gate, _resolve_script,
 )
-from tools.viewer.shotlib import _FONT_CANDIDATES, _ui_font, annotate_cells  # noqa: E402  截图标注（2026-12-20 上移：PIL 画图+回写 manifest 属 viewer 域）
+from core.shotlib import _FONT_CANDIDATES, _ui_font, annotate_cells  # noqa: E402  截图标注（2026-12-20 上移：PIL 画图+回写 manifest 属 viewer 域）
 from workflows.delivery import delivery as _delivery  # noqa: E402
 
 deform_needs_glb = _delivery.deform_needs_glb

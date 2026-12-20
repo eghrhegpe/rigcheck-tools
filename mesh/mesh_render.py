@@ -20,7 +20,7 @@ from mathutils import Vector
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
 from core import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
 from core import render_common  # noqa: E402  灰模 Workbench 口径单源
-from tools.viewer import shotlib as S   # noqa: E402  出图清单（manifest：来源/weld/flat/机位）
+from core import shotlib as S   # noqa: E402  出图清单（manifest：来源/weld/flat/机位）
 
 
 def parse_args():
