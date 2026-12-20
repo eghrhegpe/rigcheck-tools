@@ -13,21 +13,21 @@
 
 口径：`hand/hand_*.py`，不含 `__init__.py`；由 `python3 infrastructure/lint/style_census.py --tree hand` 现算。
 
-- 规模：**17 个模块 / 2,199 行**；其中 **14 个业务模块 + 3 个 core 兼容壳**。
-- 函数：**50 个**；`main > 80 行` 7/11（`hand_finger_bones` 151、`hand_web_cut` 114、`hand_web_blend` 114、`hand_follow` 108、`hand_accept` 105、`hand_joint_ring` 97，另有 `hand_stub_del` 71 等）。
-- 最大文件：`hand_finger_bones.py`(217 行)、`hand_accept.py`(177)、`hand_gate.py`(171)、`hand_pose.py`(169)、`hand_closeup.py`(162)、`hand_follow.py`(161)。
+- 规模：**17 个模块 / 2,263 行**；其中 **14 个业务模块 + 3 个 core 兼容壳**。
+- 函数：**60 个**；`main > 80 行` 6/11（`hand_web_cut` 114、`hand_web_blend` 114、`hand_follow` 108、`hand_accept` 105、`hand_joint_ring` 97、`hand_dead_probe` 97）；`hand_finger_bones.main` 已由 151 行拆到 80 行以下。
+- 最大文件：`hand_finger_bones.py`(281 行，拆分后仍在 300 行预算内)、`hand_accept.py`(177)、`hand_gate.py`(171)、`hand_pose.py`(169)、`hand_closeup.py`(162)、`hand_follow.py`(161)。
 - 导入形态：10/14 业务模块可在无 bpy 的纯 Python 下 import；`hand_gate.py`、`hand_dead_probe.py`、`hand_fit.py` 在模块顶层直接 `import bpy`，`hand_region.py` 在顶层依赖 `mathutils`；这 4 个模块拆分前不能直接做纯 Python 单测。
 - 重复扫描：`style_census` 近重复函数体 0 组 / 0 函数；`dupe_audit` 只命中 CLI 引导、`ensure_utf8_stdio` 等短样板，无算法重复。
 - 特殊形态：`hand_gate.py` 没有 `main()`，在模块顶层读 `sys.argv` 并执行门禁；`hand_fit.py` 只有 `run()`；这两个文件拆分时必须先把“参数/加载/判据/输出”与顶层副作用分离。
 
 ## 4. 测试体检
 
-基线验证：`testrun.py` 该目录相关测试 **18 PASS / 2 SKIP**；两个 SKIP 是 `test_hand_views.py`（纯 Python 缺 bpy，真实 Blender 下 8/8 PASS）和 `test_snapshot.py`（需要外置参照 blend，本工作区实际跳过，不算覆盖）。
+基线验证：`testrun.py` 该目录相关测试 **18 PASS / 3 SKIP**；三个 SKIP 是 `test_hand_views.py`（纯 Python 缺 bpy，真实 Blender 下 8/8 PASS）、`test_snapshot.py`（需要外置参照 blend，本工作区实际跳过，不算覆盖）和 `test_hand_finger_bones_smoke.py`（真实 Blender 下跑通 12 骨/4 管/JSON/POS/POSE）。
 
 | 模块 | 现有测试 | 覆盖判断 | 拆分前还缺什么 |
 |---|---|---|---|
 | `hand_accept.py` | `test_hand_accept.py`（overall/min_cover/has_finger_bones）、`test_limits.py`、registry | 纯判据较完整 | `main` 五条判据编排与 JSON/退出码无 Blender 集成测试 |
-| `hand_finger_bones.py` | `test_hand_finger_bones.py`（`path_point`/`SEGS`）、argv 扫描 | 仅纯取点 | 151 行 `main`（建管/命名/建骨/权重/自验/保存）无测试 |
+| `hand_finger_bones.py` | `test_hand_finger_bones.py`（纯 helper 全覆盖）、`test_hand_finger_bones_smoke.py`（真实 Blender 合成夹具） | 纯函数与主流程冒烟均已覆盖 | 真实资产夹具的建骨自验阈值仍需实测 |
 | `hand_pose.py` | `test_hand_pose.py`（`parse_curl`/`rest_co`）、`core.hand_curl` | 纯函数较完整 | `_smooth_weights` 与姿势/读数主流程无单测 |
 | `hand_web_blend.py` | `test_hand_web_blend.py`（`classify_edge`） | 纯分类完整 | 权重平滑循环与测量主流程无单测 |
 | `hand_web_cut.py` | `test_hand_web_cut.py`（`is_web_face`）、`test_limits.py` | 纯判定完整 | bmesh 删面/补面与主流程无单测 |
@@ -91,9 +91,9 @@
 
 ## 6. 拆除准备顺序（小步可回滚）
 
-1. **Phase 0（已完成本轮）**：补齐纯函数安全网——`follow`、`joint_ring`、`stub_mound`、`closeup` 新测试，扩展 `accept`/`pose`/`finger_bones`；记录未覆盖主流程清单。结果：相关 testrun 18 PASS / 2 SKIP，真实 Blender `test_hand_views` 8/8 PASS。
-2. **Phase 1（试点）**：拆 `hand_finger_bones.py:main`（151 行）为 `_parse_options` / `_load_side_context` / `_build_tubes` / `_name_tubes` / `_create_bones` / `_assign_weights` / `_verify_bones` / `_save_outputs`；纯逻辑留在 hand，入口路径不动。
-3. **Phase 2**：拆 `hand_web_cut.py`、`hand_web_blend.py`、`hand_accept.py` 主流程；先复用 `hand_pose.rest_co` / `core.hand_curl` / `core.mesh_guard`，只抽真正重复的链标签/测量 helper，不制造第二份。
+1. **Phase 0（已完成）**：补齐纯函数安全网——`follow`、`joint_ring`、`stub_mound`、`closeup` 新测试，扩展 `accept`/`pose`/`finger_bones`；记录未覆盖主流程清单。结果：相关 testrun 18 PASS / 2 SKIP，真实 Blender `test_hand_views` 8/8 PASS。
+2. **Phase 1（已完成，试点）**：`hand_finger_bones.py:main` 已拆为 `_parse_options` / `_build_tubes` / `tube_path` / `rank_tube_names` / `weights_for_f` / `bone_segments` / `_create_bones` / `_assign_weights` / `_verify_positions` / `_verify_pose_leak` / `_save_outputs`；顺带修复 `names` 与 `tubes` 下标错配（原按投影排序 append 后 zip 原 tubes）。`main` 48 行，纯 helper 已补单测，真实 Blender 合成夹具跑通建骨/权重/POS/POSE/JSON。
+3. **Phase 2（下一批）**：拆 `hand_web_cut.py`、`hand_web_blend.py`、`hand_accept.py` 主流程；先复用 `hand_pose.rest_co` / `core.hand_curl` / `core.mesh_guard`，只抽真正重复的链标签/测量 helper，不制造第二份。
 4. **Phase 3**：拆 `hand_follow.py`、`hand_joint_ring.py`、`hand_closeup.py`、`hand_stub_mound.py`、`hand_stub_del.py`；同步给 bmesh/权重写回补真实 Blender 冒烟。
 5. **Phase 4（高风险，后置）**：`hand_gate.py` 先改造成 `main(argv=None)` + 阶段函数并消除 import 期执行；`hand_dead_probe.py`、`hand_fit.py` 把 bpy import 延迟/加 guard；`hand_region.py` 待有 mathutils/bpy 夹具后再决定是否把纯 PCA 抽为可单测 helper（优先留原位）。
 6. **暂不动**：`hand_views.py` / `hand_finger_count.py` / `hand_geo_guard.py` 转发壳；`hand_region.py` 的 MASK-v1 口径；所有既有入口文件名与报告路径。
@@ -117,4 +117,4 @@ blender -b --factory-startup --python-exit-code 1 -P tests/test_hand_views.py
 - `hand_gate.py` / `hand_dead_probe.py` / `hand_fit.py` 顶层直接依赖 bpy，导入即失败；测试和拆分前先分离副作用。
 - `hand_stub_mound.mound` 的 docstring 说“基座环不动”，但实现 `V2[S] = base + along*axis + radial*rad` 会把基座环的径向也乘 `rad`；拆分前不要把它当既有契约锁死，需要单独确认这是否是预期行为并补测试。
 - `test_snapshot.py` 在本工作区没有参照 blend，打印 PASS 但实际跳过；不能把它算作 `hand_region` 覆盖。
-- 所有 11 个带 `main` 的脚本目前都没有真实 Blender 集成测试；Phase 1 试点前应先造最小手部夹具或至少保留真实 Blender 冒烟脚本。
+- 所有 11 个带 `main` 的脚本中，`hand_finger_bones` 已有合成 Blender 夹具冒烟，其余 10 个仍无真实 Blender 集成测试；Phase 2 继续前应优先补 bmesh/权重写回夹具。
