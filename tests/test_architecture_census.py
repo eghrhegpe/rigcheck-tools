@@ -2,6 +2,7 @@
 """architecture_census 测绘/体检/治理回归：临时假仓 + 活仓基线。"""
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -134,6 +135,47 @@ class ArchitectureCensusTest(unittest.TestCase):
             self.assertIn("NEW duplicate_group_names: uv", out.getvalue())
             self.assertIn("workflows/uv", out.getvalue())
             scan.assert_called_once_with(root)
+
+    def test_compound_group_names_keep_filename_only_test_evidence(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write(root, "architecture.json", json.dumps({
+                "schema": 1,
+                "layers": {"tools": {"scripts": True, "subdirs": ["sub_foo"]}},
+            }))
+            _write(root, "ren_film/render.py", "pass\n")
+            _write(root, "tools/sub_foo/entry.py", "pass\n")
+            for stem in (
+                "ren_film_smoke", "ren__film_smoke", "ren_films_smoke",
+                "tools_sub_foo_only", "toolssub_foo", "sub__foo_smoke",
+            ):
+                _write(root, f"tests/test_{stem}.py", "pass\n")
+            report = ac.build_map(root)
+            groups = report["groups"]
+            self.assertEqual(groups["ren_film"]["rule_layer"]["tests"],
+                             ["tests/test_ren_film_smoke.py"])
+            self.assertEqual(groups["tools/sub_foo"]["rule_layer"]["tests"],
+                             ["tests/test_tools_sub_foo_only.py"])
+            missing = ac.audit_map(report)["findings"]["missing_rule_layer"]
+            self.assertNotIn("ren_film", missing)
+            self.assertNotIn("tools/sub_foo", missing)
+
+    def test_filename_index_matches_legacy_underscore_boundaries(self):
+        self.assertEqual(ac._group_test_name_tokens("Tools/Sub_Foo"),
+                         {"tools/sub_foo", "tools_sub_foo", "sub_foo"})
+        self.assertEqual(ac._group_test_name_tokens("(root)"), set())
+        wanted = {"test", "ren_film", "ren__film", "film_smoke", "smoke",
+                  "tools_sub_foo", "sub_foo", "_foo_", "片_段", "foo.bar"}
+        stems = {
+            "", "test", "TEST_REN_FILM_SMOKE", "test_ren__film_smoke",
+            "test_ren_films_smoke", "test__foo__under", "test_片_段",
+            "test_tools_sub_foo", "test_smoke\n", "test_foo.bar", "test_foo-bar",
+        }
+        for stem in stems:
+            with self.subTest(stem=stem):
+                expected = {t for t in wanted
+                            if re.search(rf"(^|_){re.escape(t)}(_|$)", stem.lower())}
+                self.assertEqual(set(ac._filename_test_tokens(stem, wanted)), expected)
 
     def test_live_baseline_is_green(self):
         mp = ac.build_map(HERE)

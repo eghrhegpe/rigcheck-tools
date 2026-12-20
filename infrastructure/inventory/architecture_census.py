@@ -200,17 +200,26 @@ def _global_rules() -> list[dict]:
         return []
 
 
-def _test_match(stem: str, group_name: str, rel_token: str) -> bool:
-    low = stem.lower()
-    if group_name == "(root)":
-        return False
-    tokens = {group_name.lower(), rel_token.lower(), group_name.split("/")[-1].lower()}
-    for t in tokens:
-        if not t or len(t) < 2:
-            continue
-        if re.search(rf"(^|_){re.escape(t)}(_|$)", low):
-            return True
-    return False
+def _group_test_name_tokens(group: str) -> set[str]:
+    if group == "(root)":
+        return set()
+    tokens = {group.lower(), group.replace("/", "_").lower(), group.split("/")[-1].lower()}
+    return {token for token in tokens if len(token) >= 2}
+
+
+def _filename_test_tokens(stem: str, wanted: set[str]):
+    """Index exact tokens between start/end or underscore boundaries."""
+    stem = stem.lower()
+    separators = [i for i, ch in enumerate(stem) if ch == "_"]
+    ends = [*separators, len(stem)]
+    if stem.endswith("\n"):
+        ends.append(len(stem) - 1)  # Preserve the old regex's `$` boundary.
+    for start in (0, *(i + 1 for i in separators)):
+        for end in ends:
+            if end - start >= 2:
+                token = stem[start:end]
+                if token in wanted:
+                    yield token
 
 
 def build_map(root: Path) -> dict:
@@ -234,12 +243,10 @@ def build_map(root: Path) -> dict:
     wiring_idents = {wrel: set(re.findall(r"[A-Za-z_]\w*", wtext))
                      for wrel, wtext in wiring.items()}
     src_cache = {}
-    test_corpus = {}
-    test_imports = {}
-    test_paths = {}
     import_re = re.compile(r"(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))")
     path_re = re.compile(r"[A-Za-z0-9_][\w./-]*/")
-    test_quoted = {}
+    group_name_tokens = {name: _group_test_name_tokens(name) for name in grouped}
+    wanted_tokens = set().union(*group_name_tokens.values())
     name_token_tests = defaultdict(set)
     import_token_tests = defaultdict(set)
     path_prefix_tests = defaultdict(set)
@@ -250,8 +257,7 @@ def build_map(root: Path) -> dict:
             body = (root / t).read_text(encoding="utf-8", errors="replace")
         except OSError:
             body = ""
-        test_corpus[t] = body
-        test_quoted[t] = set(re.findall(r"['\"]([A-Za-z0-9_.-]+\.py)['\"]", body))
+        quoted = set(re.findall(r"['\"]([A-Za-z0-9_.-]+\.py)['\"]", body))
         toks = set()
         for m in import_re.finditer(body):
             mod = m.group(1) or m.group(2) or ""
@@ -259,10 +265,9 @@ def build_map(root: Path) -> dict:
                 parts = tok.split(".")
                 for i in range(1, len(parts) + 1):
                     toks.add(".".join(parts[:i]))
-        test_imports[t] = toks
         for tok in toks:
             import_token_tests[tok].add(t)
-        for tok in test_quoted[t]:
+        for tok in quoted:
             quoted_to_tests[tok].add(t)
         for ident in set(re.findall(r"[A-Za-z_]\w*", body)):
             ident_to_tests[ident].add(t)
@@ -271,12 +276,8 @@ def build_map(root: Path) -> dict:
             parts = pp.split("/")
             for i in range(1, len(parts) + 1):
                 path_prefix_tests["/".join(parts[:i]) + "/"].add(t)
-        stem_tail = Path(t).stem.lower()
-        if stem_tail.startswith("test_"):
-            stem_tail = stem_tail[5:]
-        for part in re.split(r"_+", stem_tail):
-            if len(part) >= 2:
-                name_token_tests[part].add(t)
+        for token in _filename_test_tokens(Path(t).stem, wanted_tokens):
+            name_token_tests[token].add(t)
 
     def src(rel: str) -> str:
         if rel not in src_cache:
@@ -291,7 +292,6 @@ def build_map(root: Path) -> dict:
         files = sorted(grouped[name])
         kind, layer = meta[name]
         token = name.split("/")[-1]
-        rel_token = name.replace("/", "_")
         matched_tests = set()
         group_dots = set()
         group_stems = {Path(f).stem for f in files}
@@ -300,8 +300,8 @@ def build_map(root: Path) -> dict:
             group_dots.add(name.replace("/", "."))
             if "/" not in name and kind == "family":
                 group_dots.add(name)
-            matched_tests |= name_token_tests.get(token.lower(), set())
-            matched_tests |= name_token_tests.get(rel_token.lower(), set())
+            for key in group_name_tokens[name]:
+                matched_tests |= name_token_tests.get(key, set())
         # 源码导入/路径/引号文件名：只认真正指向该组包或模块的测试
         for gd in group_dots:
             matched_tests |= import_token_tests.get(gd, set())
