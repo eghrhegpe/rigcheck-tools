@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -321,6 +322,28 @@ class TestAutoRoute(unittest.TestCase):
         self.assertFalse(out.exists())
         self.assertEqual(dec["quality_before"]["verdict"], "PASS")
         self.assertTrue(dec["unmeasured"])
+
+    def test_candidate_write_failure_keeps_previous_output(self):
+        from uv import uv_legalize
+
+        out = self.tmp / "existing.obj"
+        original = b"previous candidate"
+        out.write_bytes(original)
+
+        def fail_writer(tmp, *_mesh):
+            staged = Path(tmp)
+            self.assertEqual(staged.parent, out.parent.resolve())
+            self.assertTrue(staged.name.startswith(".auto_route_"))
+            self.assertEqual(staged.suffix, ".obj")
+            staged.write_bytes(b"partial OBJ")
+            self.assertEqual(out.read_bytes(), original)
+            raise OSError("candidate writer failed")
+
+        with patch.object(uv_legalize, "write_uv_obj", side_effect=fail_writer):
+            with self.assertRaisesRegex(OSError, "candidate writer failed"):
+                texgen_plan._write_candidate_atomic(out, None, None, None, None)
+        self.assertEqual(out.read_bytes(), original)
+        self.assertEqual(list(self.tmp.glob(".auto_route_*.obj")), [])
 
     def test_accepts_minimal_repair_and_writes_atomically(self):
         obj = self._degenerate()

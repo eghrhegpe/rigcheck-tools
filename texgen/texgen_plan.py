@@ -34,7 +34,7 @@ sys.path.insert(0, _R)
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import texgen_routes as routes  # noqa: E402
-from proc_io import write_json  # noqa: E402
+from proc_io import atomic_write_path, write_json  # noqa: E402
 
 REV = "texgen_plan=1"
 IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}
@@ -419,18 +419,8 @@ def _accept_candidate(q_before: dict, q_after: dict, cost: dict) -> tuple[bool, 
 def _write_candidate_atomic(out_path, V, VT, F, FT) -> str:
     from uv import uv_legalize as LG
     out = Path(out_path).expanduser().resolve()
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".auto_route_", suffix=".obj", dir=str(out.parent))
-    _os.close(fd)
-    try:
-        LG.write_uv_obj(tmp, V, VT, F, FT)
-        _os.replace(tmp, out)
-    except Exception:
-        if _os.path.exists(tmp):
-            with contextlib.suppress(OSError):
-                _os.unlink(tmp)
-        raise
-    return str(out)
+    return atomic_write_path(out, lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT),
+                             prefix=".auto_route_", suffix=".obj")
 
 
 def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
