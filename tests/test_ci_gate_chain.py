@@ -8,12 +8,17 @@
 
 用法: python3 tests/test_ci_gate_chain.py
 """
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
+
+from paths_hash import LOGICAL_TOOL_PREFIX, main_repo_root
 
 WF = HERE / ".github" / "workflows" / "ci.yml"
 
@@ -64,11 +69,16 @@ def main():
     for cmd in PREPUSH_FORBIDDEN:
         if cmd in ptext:
             fails.append("pre-push 不得带回文档比对（挪主仓/CI）：%s" % cmd)
-    mp = HERE.parent / ".githooks" / "pre-push"
-    mtext = mp.read_text(encoding="utf-8") if mp.is_file() else ""
-    for cmd in MAIN_PREPUSH_REQUIRED:
-        if cmd not in mtext:
-            fails.append("主仓 pre-push 缺命令：%s" % cmd)
+    main_root = main_repo_root(HERE)
+    # 独立工具仓没有主仓钩子可查；实际主仓检出时，缺钩子或缺命令仍是错误。
+    if ((main_root / "docs").is_dir() or
+            ((main_root / LOGICAL_TOOL_PREFIX).resolve() == HERE
+             and (main_root / ".git").exists())):
+        mp = main_root / ".githooks" / "pre-push"
+        mtext = mp.read_text(encoding="utf-8") if mp.is_file() else ""
+        for cmd in MAIN_PREPUSH_REQUIRED:
+            if cmd not in mtext:
+                fails.append("主仓 pre-push 缺命令：%s" % cmd)
     for name in ("pre-push", "pre-commit"):
         p = HERE / ".githooks" / name
         wrapper = p.read_text(encoding="utf-8") if p.is_file() else ""
@@ -176,6 +186,34 @@ def main():
         if s.get("continue-on-error") is not True:
             fails.append("闸步骤 %s 缺 continue-on-error: true" % s.get("id"))
     tailstep = gsteps[-1]
+    preflight = by_id.get("devcheck_selftest", {})
+    preflight_calls = [s for s in gsteps if "tests/test_devcheck.py" in s.get("run", "")]
+    if (not preflight or preflight_calls != [preflight]
+            or preflight.get("continue-on-error") is not True
+            or preflight.get("if") is not None
+            or (tailstep.get("env") or {}).get("DEVCHECK_OUTCOME") != "${{ steps.devcheck_selftest.outcome }}"):
+        fails.append("开发预检自测需独立运行、失败不截断其余门禁且仍阻断汇总")
+    g24 = (by_id.get("g24") or {}).get("run", "")
+    writes = [line.strip() for line in g24.splitlines() if "run.py table main --write" in line]
+    if len(writes) != 1 or "--only docs-index" not in writes[0]:
+        fails.append("g24 归档索引诊断只能定向重建 docs-index")
+    bash = shutil.which("bash")
+    if bash:
+        cases = (
+            ("success", "success", 0),
+            ("failure", "success", 1),
+            ("skipped", "success", 1),
+            ("success", "skipped", 1),
+            ("success", "failure", 1),
+        )
+        for preflight_result, first_gate, expected_rc in cases:
+            outcomes = [f"g{n:02d}={first_gate if n == 1 else 'success'}" for n in range(1, 25)]
+            env = dict(os.environ, DEVCHECK_OUTCOME=preflight_result,
+                       GATE_OUTCOMES=" ".join(outcomes), GATE_NAMES="g01=test")
+            proc = subprocess.run([bash, "-e", "-c", tailstep["run"]], capture_output=True,
+                                  text=True, encoding="utf-8", env=env, timeout=10)
+            if proc.returncode != expected_rc or (expected_rc and "全部绿" in proc.stdout):
+                fails.append(f"汇总误判：开发预检={preflight_result}，g01={first_gate}，rc={proc.returncode}")
     if tailstep.get("if") != "always()" or "GATE_OUTCOMES" not in (tailstep.get("env") or {}):
         fails.append("gate job 末尾缺全量报告汇总裁定（if: always() + GATE_OUTCOMES）")
     for s in gated:

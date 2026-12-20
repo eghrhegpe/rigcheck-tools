@@ -142,8 +142,13 @@ jobs:
           python -m venv "$RUNNER_TEMP/rigcheck-venv"
           py="$RUNNER_TEMP/rigcheck-venv/bin/python"
           "$py" main/_rigcheck/infrastructure/ci/devcheck.py tools --install
-          "$py" main/_rigcheck/tests/test_devcheck.py
           echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
+
+      # 自测不是其余工具的运行依赖；红了仍由末尾汇总拒绝。
+      - name: 开发预检自测
+        id: devcheck_selftest
+        continue-on-error: true
+        run: python main/_rigcheck/tests/test_devcheck.py
 
       - &three_deps
         name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
@@ -566,12 +571,13 @@ jobs:
               echo "::error::table --check 没有输出 × 行——按崩溃处理，末 15 行："
               tail -15 /tmp/table.log | while IFS= read -r l; do echo "::error::$l"; done
             fi
-            # 2026-12-14：只报「过期」看不出差在哪（本地同版本、同输入却 0 过期，CI 却红）。
-            # 失败时在 CI 自己的 checkout 里跑一次 --write，把真实 diff 打进注解。
-            python main/_rigcheck/run.py table main --write >/dev/null 2>&1 || true
-            git -C main --no-pager diff -- docs/_archive/INDEX.md 2>/dev/null | head -60 \
-              | while IFS= read -r l; do echo "::error::DIFF $l"; done
-            echo "::error::生成块过期：本地跑 python _rigcheck/run.py table --write 后一起提交"
+            # 只为确认过期的归档索引计算 diff，不顺带刷新别的块或在拒判时写文档。
+            if [ "$rc" -eq 1 ] && grep -Eq '^× .*生成块 auto:docs-index 已过期' /tmp/table.log; then
+              python main/_rigcheck/run.py table main --write --only docs-index >/dev/null 2>&1 || true
+              git -C main --no-pager diff -- docs/_archive/INDEX.md 2>/dev/null | head -60 \
+                | while IFS= read -r l; do echo "::error::DIFF $l"; done
+            fi
+            echo "::error::生成块检查失败（rc=$rc）：先检查上面的过期块或执行错误"
           fi
           exit "$rc"
 
@@ -579,6 +585,7 @@ jobs:
       - name: 汇总裁定（全量报告：任一闸红 → 本 job 红；前面已全部跑完）
         if: always()
         env:
+          DEVCHECK_OUTCOME: ${{ steps.devcheck_selftest.outcome }}
           GATE_OUTCOMES: >-
             g01=${{ steps.g01.outcome }} g02=${{ steps.g02.outcome }} g03=${{ steps.g03.outcome }} g04=${{ steps.g04.outcome }} g05=${{ steps.g05.outcome }} g06=${{ steps.g06.outcome }} g07=${{ steps.g07.outcome }} g08=${{ steps.g08.outcome }} g09=${{ steps.g09.outcome }} g10=${{ steps.g10.outcome }} g11=${{ steps.g11.outcome }} g12=${{ steps.g12.outcome }} g13=${{ steps.g13.outcome }} g14=${{ steps.g14.outcome }} g15=${{ steps.g15.outcome }} g16=${{ steps.g16.outcome }} g17=${{ steps.g17.outcome }} g18=${{ steps.g18.outcome }} g19=${{ steps.g19.outcome }} g20=${{ steps.g20.outcome }} g21=${{ steps.g21.outcome }} g22=${{ steps.g22.outcome }} g23=${{ steps.g23.outcome }} g24=${{ steps.g24.outcome }}
           GATE_NAMES: "g01=真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调;g02=查看器完整契约（夹具读数_四页 24 项，含深链/图层/边表/写回/台账筛选）;g03=查看器与 Playground JS 单测;g04=toollint（只判本分支相对基线的增量_存量另跑不阻塞）;g05=docs 指针（docs_pointer_fix --check_搬家后必跑）;g06=docs_lint（文档闸_问题必须 0_13 条提醒是基线，不判红）;g07=term_lint（术语歧义全量棘轮_裸「岛」/裸 canonical/旧别名「;g08=doc_scale（文档规模预算棘轮_总行数/现役行数只减不增）;g09=entry_check（技能入口契约_AGENTS 行数/skill 声明/链接;g10=目标交接账（goal_ledger check all）;g11=台账路径（ledger_paths --check_file 必须指向真实文件）;g12=干净检出三判据（cleanroom_audit --check）;g13=函数内 import 遮蔽（shadow_import_gate --check;g14=导入可达性（import_smoke --check）;g15=判据尺子（rulebench --check-coverage）;g16=阈值单源（check_thresholds --check）;g17=纯几何合同（geom_contract --check_7 个已知缺陷夹具）;g18=读数契约（dep_contract --check_主文件与旁挂 meta 必须;g19=skip 债（skip_audit，obsolete/unclassified/;g20=并查集台账（dupfunc_scan --uf-ledger check）;g21=证据摘要（evidence_summary --check，五态 + 棘轮）;g22=判据账本（criteria_audit --check，只减不增）;g23=同名模块双份账（dup_gate --check，只减不增）;g24=生成块新鲜度（run.py table --check）"
@@ -587,17 +594,20 @@ jobs:
           for kv in $GATE_OUTCOMES; do
             total=$((total+1))
             k=${kv%%=*}; v=${kv#*=}
-            case "$v" in success|skipped) ;; *)
+            case "$v" in success) ;; *)
               fail=$((fail+1))
               nm=$(echo "$GATE_NAMES" | tr ';' '\n' | grep "^$k=" | cut -d= -f2-)
               echo "::error::闸红：$k（$nm）判词=$v"
             ;; esac
           done
-          if [ "$fail" -ne 0 ]; then
-            echo "::error::全量报告：${fail}/${total} 道闸红（每条已各自给出注解/summary；其余照跑，未被跳过）"
+          if [ "$DEVCHECK_OUTCOME" != success ]; then
+            echo "::error::开发预检自测未通过：$DEVCHECK_OUTCOME"
+          fi
+          if [ "$fail" -ne 0 ] || [ "$total" -ne 24 ] || [ "$DEVCHECK_OUTCOME" != success ]; then
+            echo "::error::全量报告：${fail}/${total} 道闸失败或未验证（应有 24 道），开发预检自测=$DEVCHECK_OUTCOME"
             exit 1
           fi
-          echo "常规门禁：${total} 道闸全部绿"
+          echo "常规门禁：${total} 道闸与开发预检自测全部绿"
   regression:
     name: regression (${{ matrix.shard }}/3)
     needs: checkout-refs

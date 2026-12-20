@@ -7,11 +7,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core import blender_path as BP
 from infrastructure.ci import devcheck as D
-from infrastructure.registry import blender_path as BP
 
 
 class DevcheckTests(unittest.TestCase):
+    def test_discovery_shim_forwards_the_runtime_under_test(self):
+        from infrastructure.registry import blender_path as shim
+
+        self.assertIs(shim.asset_runtime, BP.asset_runtime)
+        self.assertIs(D.asset_runtime, BP.asset_runtime)
+
     def test_layout_does_not_mix_roots(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "main"
