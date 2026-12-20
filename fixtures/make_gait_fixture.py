@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""生成最小程序化步态夹具（GLB）：骨架 + 带实际权重的分段网格。
+
+用途：给 anim_ik_walk/run 提供可重复的真实 Blender 行为基线，不依赖任何外部资产。
+生成的是 .glb（load_rig_scope 走 glTF 导入），而不是 .blend。
+
+用法：
+  blender -b --factory-startup --python-exit-code 1 -P fixtures/make_gait_fixture.py -- --out /tmp/gait.glb
+"""
+import argparse
+import os
+import sys
+
+import bpy
+
+
+def _box(verts, faces, c, h):
+    i0 = len(verts)
+    for dx in (-1, 1):
+        for dy in (-1, 1):
+            for dz in (-1, 1):
+                verts.append((c[0] + dx * h[0], c[1] + dy * h[1], c[2] + dz * h[2]))
+    for q in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
+              (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+        faces.append(tuple(i0 + x for x in q))
+
+
+def build(out_path):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ad = bpy.data.armatures.new("gait_rig")
+    rig = bpy.data.objects.new("gait_rig", ad)
+    bpy.context.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = ad.edit_bones
+
+    def bone(name, head, tail, parent=None, deform=True):
+        b = eb.new(name)
+        b.head, b.tail, b.use_deform = head, tail, deform
+        if parent is not None:
+            b.parent = eb[parent]
+        return b
+
+    bone("DEF-pelvis", (0, 0, 0.90), (0, 0, 1.00))
+    bone("DEF-spine", (0, 0, 1.00), (0, 0, 1.20), "DEF-pelvis")
+    bone("DEF-chest", (0, 0, 1.20), (0, 0, 1.42), "DEF-spine")
+    bone("DEF-neck", (0, 0, 1.42), (0, 0, 1.50), "DEF-chest")
+    bone("DEF-head", (0, 0, 1.50), (0, 0, 1.70), "DEF-neck")
+    for s, sy in (("L", 1.0), ("R", -1.0)):
+        y = 0.12 * sy
+        bone("DEF-thigh." + s, (0, y, 0.90), (0, y, 0.52), "DEF-pelvis")
+        bone("DEF-shin." + s, (0, y, 0.52), (0, y, 0.12), "DEF-thigh." + s)
+        bone("DEF-foot." + s, (0, y, 0.12), (0.14, y, 0.06), "DEF-shin." + s)
+        bone("DEF-toe." + s, (0.14, y, 0.06), (0.22, y, 0.04), "DEF-foot." + s)
+        ay = 0.22 * sy
+        bone("DEF-upper_arm." + s, (0, ay, 1.38), (0, ay + 0.20 * sy, 1.38), "DEF-chest")
+        bone("DEF-forearm." + s, (0, ay + 0.20 * sy, 1.38),
+             (0, ay + 0.40 * sy, 1.38), "DEF-upper_arm." + s)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    verts, faces, owner = [], [], []
+
+    def part(bone_name, c, h):
+        start = len(verts)
+        _box(verts, faces, c, h)
+        owner.extend([bone_name] * (len(verts) - start))
+
+    part("DEF-pelvis", (0, 0, 0.95), (0.08, 0.15, 0.06))
+    part("DEF-spine", (0, 0, 1.10), (0.09, 0.16, 0.09))
+    part("DEF-chest", (0, 0, 1.31), (0.10, 0.17, 0.10))
+    part("DEF-head", (0, 0, 1.60), (0.10, 0.10, 0.10))
+    for s, sy in (("L", 1.0), ("R", -1.0)):
+        y = 0.12 * sy
+        part("DEF-thigh." + s, (0, y, 0.71), (0.055, 0.055, 0.18))
+        part("DEF-shin." + s, (0, y, 0.32), (0.045, 0.045, 0.19))
+        part("DEF-foot." + s, (0.055, y, 0.055), (0.085, 0.05, 0.055))
+        part("DEF-toe." + s, (0.19, y, 0.035), (0.035, 0.045, 0.035))
+        ay = 0.22 * sy
+        part("DEF-upper_arm." + s, (0, ay + 0.10 * sy, 1.38), (0.04, 0.10, 0.04))
+        part("DEF-forearm." + s, (0, ay + 0.30 * sy, 1.38), (0.035, 0.10, 0.035))
+
+    weights = [{bn: 1.0} for bn in owner]
+
+    def blend_column(y, rings, rx=0.03, ry=0.03):
+        """连续分段柱：跨关节环用混合权重，供边长变化/拉伸基线使用。"""
+        base = len(verts)
+        for k, (z, wd) in enumerate(rings):
+            for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                verts.append((dx * rx, y + dy * ry, z))
+                weights.append(dict(wd))
+        for k in range(len(rings) - 1):
+            a = base + k * 4
+            b = a + 4
+            for j in range(4):
+                faces.append((a + j, a + (j + 1) % 4, b + (j + 1) % 4, b + j))
+
+    for s_, sy in (("L", 1.0), ("R", -1.0)):
+        y = 0.12 * sy
+        blend_column(y, [
+            (0.90, {"DEF-thigh." + s_: 1.0}),
+            (0.70, {"DEF-thigh." + s_: 1.0}),
+            (0.52, {"DEF-thigh." + s_: 0.5, "DEF-shin." + s_: 0.5}),
+            (0.32, {"DEF-shin." + s_: 1.0}),
+            (0.12, {"DEF-shin." + s_: 1.0}),
+        ])
+    # arms blended column (along y) is omitted; legs are the gait stretch baseline.
+    me = bpy.data.meshes.new("gait_body")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new("gait_body", me)
+    bpy.context.collection.objects.link(ob)
+    all_groups = sorted({k for wd in weights for k in wd})
+    groups = {vname: ob.vertex_groups.new(name=vname) for vname in all_groups}
+    for i, wd in enumerate(weights):
+        for bn, wv in wd.items():
+            groups[bn].add([i], wv, "REPLACE")
+    ob.parent = rig
+    mod = ob.modifiers.new("Armature", "ARMATURE")
+    mod.object = rig
+
+    for o in bpy.context.scene.objects:
+        o.select_set(True)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=out_path, export_format="GLB", use_selection=True,
+                              export_animations=False, export_apply=False)
+    print("GAIT_FIXTURE verts=%d faces=%d bones=%d out=%s" %
+          (len(verts), len(faces), len(ad.bones), out_path))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    build(args.out)

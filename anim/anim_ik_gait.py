@@ -74,6 +74,7 @@ def run_gait(mode):
     BOB = spec["bob"]
     ARM = spec["arm"]
     ELBOW = spec["elbow"] or 70.0
+    edge_metric = "--edge-metric" in argv
 
     scope, ao = load_scope(src)
     if ao is None or not scope.meshes:
@@ -272,7 +273,18 @@ def run_gait(mode):
     prev_x = {"L": None, "R": None}
     slides = []
     grounds = []
+    edge_ref = []
+    if edge_metric:
+        for info in mesh_infos:
+            _ob = info["obj"]
+            _vs0 = np.array([tuple(v) for v in evald(_ob)], dtype=np.float64)
+            _es = np.array([tuple(e.vertices) for e in _ob.data.edges], dtype=np.int64)
+            _l0 = np.linalg.norm(_vs0[_es[:, 0]] - _vs0[_es[:, 1]], axis=1)
+            _ok = _l0 > 1e-9
+            edge_ref.append((_ob, _es[_ok], _l0[_ok]))
+    max_edge_ratio = 0.0
     log = []
+    knee_fwd_mm, pelvis_zs = [], []
     for f in range(frames + 1):
         bpy.context.scene.frame_set(f)
         t = f / frames
@@ -568,6 +580,18 @@ def run_gait(mode):
                     f, s, sole[s] * 1000, min(sole["L"], sole["R"]) * 1000))
             prev_x[s] = cen[s].x if planted else None
         log.append([f, round(sole["L"], 4), round(sole["R"], 4), round(cen["L"].x, 3), round(cen["R"].x, 3)])
+        pelvis_zs.append(wmat(ao, PELVIS).to_translation().z)
+        if edge_ref:
+            for _ob, _es, _l0 in edge_ref:
+                _vs = np.array([tuple(v) for v in evald(_ob)], dtype=np.float64)
+                if len(_es):
+                    _l = np.linalg.norm(_vs[_es[:, 0]] - _vs[_es[:, 1]], axis=1)
+                    max_edge_ratio = max(max_edge_ratio, float((_l / _l0).max()))
+        for _s in "LR":
+            _H = wmat(ao, "DEF-thigh." + _s).to_translation()
+            _K = wmat(ao, "DEF-shin." + _s).to_translation()
+            _A = wmat(ao, "DEF-foot." + _s).to_translation()
+            knee_fwd_mm.append((_K - 0.5 * (_H + _A)).dot(FWD3) * 1000.0)
 
     act.use_fake_user = True
     ad.action = None
@@ -679,6 +703,10 @@ def run_gait(mode):
              "sole_max_mm": round(mx_ground * 1000, 2),
              "sole_dual_max_mm": round(mx_dual * 1000, 2),
              "slide_max_mm": round(mx_slide * 1000, 2),
+             "knee_forward_min_mm": round(min(knee_fwd_mm), 3) if knee_fwd_mm else None,
+             "pelvis_z_range_mm": (round((max(pelvis_zs) - min(pelvis_zs)) * 1000, 3)
+                                   if pelvis_zs else None),
+             "max_edge_ratio": round(max_edge_ratio, 3) if edge_metric else None,
              "log": log}, indent=1)
         print("JSON", rpt)
     return 0 if ok else 1
