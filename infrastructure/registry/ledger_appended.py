@@ -1663,6 +1663,18 @@ def apply(T):
         "purpose": "v8 命中目标探针：把 525 个命中的「目标面」按连通岛归类，判是裙片互穿还是插进身体。"}
     T["verdict_plan"] = {"file": "tools/rig/verdict_plan.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "B4 第三批：谁该接 `RESULT` 末行，**跑出来**再决定，不靠猜。"}
+
+    # —— 2026-12-21：字面量区 1358 行超 1350 上限，把姿态实验入口登记搬回追加区 ——
+    T["bind_pose_repair_probe"] = {"file": "bind/bind_pose_repair_probe.py", "runner": "blender_file", "digest": None, "entry": "raw",
+        "purpose": "实验入口：最坏姿态证据驱动局部权重平滑候选，优化集/留出集复测后接受或回滚。"}
+    T["bind_pose_sweep_bench"] = {"file": "bind/bind_pose_sweep_bench.py", "runner": "blender_file", "digest": None, "entry": "raw",
+        "purpose": "实验入口：同进程交替运行 coarse/uniform/legacy/risk/sobol/direct 姿态搜索，分离阶段耗时与重复求值。"}
+    T["bind_pose_coupling_probe"] = {"file": "bind/bind_pose_coupling_probe.py", "runner": "blender_file", "digest": None, "entry": "raw",
+        "purpose": "实验入口：骨骼权重影响重叠筛选 + 双骨 4D 耦合姿态网格扫描，寻找单关节扫描漏检。"}
+    T["bind_pose_sweep_injected_probe"] = {"file": "bind/bind_pose_sweep_injected_probe.py", "runner": "blender_file", "digest": None, "entry": "raw",
+        "purpose": "实验入口：真实网格内存副本注入可控局部权重缺陷，比较粗网格与风险/Sobol/DIRECT 搜索捕获率。"}
+    T["bind_pose_search_fields_bench"] = {"file": "bind/bind_pose_search_fields_bench.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "实验入口：纯 Python 合成风险场对照（粗网格/Uniform/Legacy/Risk V2/Sobol/DIRECT/消融）。"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
