@@ -16,6 +16,8 @@
     直接构造 `Roots(tool, main, reports)` 时 dist/assets 只走纯布局探测，便于测试注入。
   · 兼容函数 `reports_root` / `repo_rel` / `resolve` / `dist_path` / `asset_path` 等
     保留旧签名，内部统一委托给 `get_roots()`。
+  · 仓根角色（主仓/工具仓/不变量层/成品区）统一走 `is_tree_root()`，reports 候选路径
+    统一走 `Roots.report_candidates()`，业务模块不再自己拼 `_rigcheck` 布局假设。
 """
 from __future__ import annotations
 
@@ -36,6 +38,9 @@ ENV_DIST = "RIGCHECK_DIST"
 ENV_BINDING = "RIGCHECK_BINDING"
 ENV_ASSETS = "RIGCHECK_ASSETS"
 ENV_ASSET_ROOT_LEGACY = "RIGCHECK_ASSET_ROOT"
+# 仓库角色标记：不变量层（assets）/成品区（dist）的仓根哨兵，layout_scan 与 status_scan 共用。
+INVAR_MARK = ".invar-only"
+DIST_MARK = "pack_stage.py"
 
 
 def _abs_path(raw: str) -> Path:
@@ -163,6 +168,26 @@ def main_repo_root(tool_root=None) -> Path:
 REPO_ROOT = main_repo_root()
 
 
+def is_tree_root(path) -> bool:
+    """路径是否为仓库树根（主仓/工具仓/不变量层/成品区），而不是单个资产目录。
+
+    统一 layout_scan / 调用方对 `_rigcheck`、`.invar-only`、`pack_stage.py` 与 worktree
+    `main + rigcheck` 形状的判定，避免各模块各写一份并漂移。
+    """
+    p = Path(path)
+    if is_tool_repo_root(p) or (p / INVAR_MARK).is_file() or (p / DIST_MARK).is_file():
+        return True
+    if (p / LOGICAL_TOOL_PREFIX).exists():
+        return True
+    tool = _detect_tool_root(p)
+    if _marked_tool_repo(tool):
+        try:
+            return _detect_main_root(tool).resolve() == p.resolve()
+        except OSError:
+            return False
+    return False
+
+
 def _layout_dist_root(root) -> Path | None:
     """纯布局推断成品区：兄弟目录优先（root 可能是 assets 仓），其次子目录；不存在返回 None。"""
     r = Path(root)
@@ -233,6 +258,20 @@ class Roots:
         else:
             object.__setattr__(self, "assets_root", Path(self.assets_root))
 
+    def _mounts(self):
+        """逻辑挂载表：(物理根, 逻辑前缀)；顺序即 `rel` 的归属优先级。"""
+        return (
+            (self.reports_root, f"{LOGICAL_TOOL_PREFIX}/reports"),
+            (self.tool_root, LOGICAL_TOOL_PREFIX),
+            (self.main_root, ""),
+        )
+
+    @staticmethod
+    def _join_mount(prefix: str, rel: str) -> str:
+        if rel in ("", "."):
+            return prefix or "."
+        return f"{prefix}/{rel}" if prefix else rel
+
     def rel(self, p, *, base=None) -> str:
         """路径 → 逻辑相对路径：reports_root 优先映射 `_rigcheck/reports/...`，工具仓映射
         `_rigcheck/...`，主仓内取相对 main_root，仓外保留绝对路径。"""
@@ -241,32 +280,25 @@ class Roots:
         q = Path(str(p))
         anchor = Path(base) if base is not None else Path.cwd()
         lex = Path(os.path.abspath(str(q if q.is_absolute() else anchor / q)))
-        reports_lex = Path(os.path.abspath(str(self.reports_root)))
-        if lex.is_relative_to(reports_lex):
-            rel = lex.relative_to(reports_lex).as_posix()
-            suffix = f"/{rel}" if rel not in ("", ".") else ""
-            return f"{LOGICAL_TOOL_PREFIX}/reports{suffix}"
-        tool_lex = Path(os.path.abspath(str(self.tool_root)))
-        if lex.is_relative_to(tool_lex):
-            rel = lex.relative_to(tool_lex).as_posix()
-            return LOGICAL_TOOL_PREFIX if rel in ("", ".") else f"{LOGICAL_TOOL_PREFIX}/{rel}"
-        main_lex = Path(os.path.abspath(str(self.main_root)))
-        if lex.is_relative_to(main_lex):
-            return lex.relative_to(main_lex).as_posix()
+        for root, prefix in self._mounts():
+            root_lex = Path(os.path.abspath(str(root)))
+            if lex.is_relative_to(root_lex):
+                return self._join_mount(prefix, lex.relative_to(root_lex).as_posix())
         real = lex.resolve()
-        reports_real = self.reports_root.resolve()
-        if real.is_relative_to(reports_real):
-            rel = real.relative_to(reports_real).as_posix()
-            suffix = f"/{rel}" if rel not in ("", ".") else ""
-            return f"{LOGICAL_TOOL_PREFIX}/reports{suffix}"
-        tool_real = self.tool_root.resolve()
-        if real.is_relative_to(tool_real):
-            rel = real.relative_to(tool_real).as_posix()
-            return LOGICAL_TOOL_PREFIX if rel in ("", ".") else f"{LOGICAL_TOOL_PREFIX}/{rel}"
-        main_real = self.main_root.resolve()
-        if real.is_relative_to(main_real):
-            return real.relative_to(main_real).as_posix()
+        for root, prefix in self._mounts():
+            root_real = root.resolve()
+            if real.is_relative_to(root_real):
+                return self._join_mount(prefix, real.relative_to(root_real).as_posix())
         return real.as_posix()
+
+    def _logical_default(self, q: Path):
+        """逻辑路径的默认物理落点：`_rigcheck/reports` 走 reports_root，其余走 tool_root。"""
+        if not q.parts or q.parts[0] != LOGICAL_TOOL_PREFIX:
+            return None
+        rest = q.parts[1:]
+        if rest and rest[0] == "reports":
+            return self.reports_root.joinpath(*rest[1:])
+        return self.tool_root.joinpath(*rest)
 
     def resolve(self, p, *, cwd=None):
         """逻辑相对路径 → 绝对 Path。`cwd` 仅在显式给出时参与（默认不依赖进程 CWD）。"""
@@ -275,16 +307,9 @@ class Roots:
         q = Path(str(p))
         if q.is_absolute():
             return q
-        logical_default = None
-        if q.parts and q.parts[0] == LOGICAL_TOOL_PREFIX:
-            logical_tail = Path(*q.parts[1:]) if len(q.parts) > 1 else Path()
-            if logical_tail.parts and logical_tail.parts[0] == "reports":
-                rest = Path(*logical_tail.parts[1:]) if len(logical_tail.parts) > 1 else Path()
-                logical_default = self.reports_root / rest
-            else:
-                logical_default = self.tool_root / logical_tail
-            if logical_default.exists():
-                return logical_default
+        logical_default = self._logical_default(q)
+        if logical_default is not None and logical_default.exists():
+            return logical_default
         bases = ([Path(cwd)] if cwd is not None else []) + [self.main_root, self.tool_root]
         for base in bases:
             cand = base / q
@@ -294,6 +319,26 @@ class Roots:
             return logical_default
         return self.main_root / q
 
+    def report_candidates(self, rel="", *, fallback_root=None) -> list[Path]:
+        """reports 下某文件的候选落点：权威 reports_root 优先，可带旧单仓 fallback_root。
+
+        fallback 兼容 `<root>/reports/...` 与 `<root>/_rigcheck/reports/...`；结果按绝对路径
+        去重并保持顺序，调用方按 `is_file()` 取第一个存在项。
+        """
+        parts = (str(rel),) if str(rel) else ()
+        bases = [self.reports_root]
+        if fallback_root is not None:
+            r = Path(fallback_root)
+            bases.extend((r / "reports", r / LOGICAL_TOOL_PREFIX / "reports"))
+        out, seen = [], set()
+        for base in bases:
+            cand = base.joinpath(*parts)
+            key = os.path.abspath(str(cand))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(cand)
+        return out
 
 def get_roots(root=None, *, tool_root=None, main_root=None, reports_root=None,
               dist_root=None, assets_root=None) -> Roots:

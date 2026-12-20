@@ -276,6 +276,66 @@ def test_roots_env_dist_assets_captured_and_asset_alias_unified():
             assert rigcheck_util.default_asset_root(main) == new
 
 
+def test_is_tree_root_classifies_main_assets_dist_and_leaf():
+    """树根识别收口：主仓/工具仓/不变量层/成品区为树根，普通资产目录不是。"""
+    import paths_hash
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        main = base / "main"
+        tool = main / "_rigcheck"
+        tool.mkdir(parents=True)
+        (tool / "paths_hash.py").write_text("", encoding="utf-8")
+        (tool / "architecture.json").write_text("", encoding="utf-8")
+        leaf = main / "rigcheck-assets" / "角色"
+        leaf.mkdir(parents=True)
+        assert paths_hash.is_tree_root(main)
+        assert paths_hash.is_tree_root(tool)
+        assert not paths_hash.is_tree_root(leaf)
+        assets = base / "assets"
+        assets.mkdir()
+        (assets / paths_hash.INVAR_MARK).write_text("", encoding="utf-8")
+        assert paths_hash.is_tree_root(assets)
+        dist = base / "dist"
+        dist.mkdir()
+        (dist / paths_hash.DIST_MARK).write_text("", encoding="utf-8")
+        assert paths_hash.is_tree_root(dist)
+        wt = base / "wt"
+        (wt / "main" / "docs").mkdir(parents=True)
+        wtool = wt / "rigcheck"
+        wtool.mkdir()
+        (wtool / "paths_hash.py").write_text("", encoding="utf-8")
+        (wtool / "architecture.json").write_text("", encoding="utf-8")
+        assert paths_hash.is_tree_root(wt / "main")
+        assert paths_hash.is_tree_root(wtool)
+        assert not paths_hash.is_tree_root(wt)
+
+
+def test_report_candidates_dedup_and_target_pick_fallback():
+    """reports 候选走 Roots；工具仓 reports 优先，单仓 root/reports 兜底且去重。"""
+    import paths_hash
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        main = base / "main"
+        tool = main / "_rigcheck"
+        rep = tool / "reports"
+        rep.mkdir(parents=True)
+        (tool / "paths_hash.py").write_text("", encoding="utf-8")
+        (tool / "architecture.json").write_text("", encoding="utf-8")
+        status = rep / "status.json"
+        status.write_text("{}", encoding="utf-8")
+        roots = paths_hash.get_roots(root=main)
+        cands = roots.report_candidates("status.json", fallback_root=main)
+        assert cands[0] == status, cands
+        assert len(cands) == len({str(p) for p in cands}), cands
+        single = base / "single"
+        (single / "reports").mkdir(parents=True)
+        single_status = single / "reports" / "status.json"
+        single_status.write_text("{}", encoding="utf-8")
+        from tools.part import target_pick
+        assert target_pick._has_status(single)
+        assert target_pick._status_path(single) == single_status
+
+
 if __name__ == "__main__":
     bad = 0
     tests = (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back,
@@ -285,7 +345,9 @@ if __name__ == "__main__":
              test_roots_explicit_args_outrank_env_and_methods_are_self_contained,
              test_roots_env_flows_into_legacy_asset_dist_helpers,
              test_roots_is_pure_snapshot_not_env_proxy,
-             test_roots_env_dist_assets_captured_and_asset_alias_unified)
+             test_roots_env_dist_assets_captured_and_asset_alias_unified,
+             test_is_tree_root_classifies_main_assets_dist_and_leaf,
+             test_report_candidates_dedup_and_target_pick_fallback)
     for fn in tests:
         try:
             fn()

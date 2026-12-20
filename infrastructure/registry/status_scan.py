@@ -35,6 +35,7 @@ from rigcheck_util import sha256_of  # noqa: E402  文件摘要唯一实现（�
 from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
 from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root, tool_repo_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
+from rigcheck_util import INVAR_MARK  # noqa: E402  仓根标记单源（paths_hash）
 
 
 # 时间口径：一律按 +08:00 输出（项目唯一时区，asset.json 的 generated 也是 +08:00）。
@@ -410,7 +411,6 @@ def asset_dir_names(root: Path) -> list:
 # 「交付件不存在」在不变量层里不是缺陷、是分层定义本身。判定不猜、认仓根标记文件：
 # 有 `.invar-only` = 本根是不变量层，指向交付目录的指针一律标 layer="out"，不报红。
 # 反过来的风险必须堵住：生成源真丢了仍然是红（GEN_SRC_MISSING 不豁免），别让分层变成静音。
-INVAR_MARK = ".invar-only"
 DELIVER_DIRS = slots.DELIVER          # 别名保留（旧引用名），真源在 slots.py
 
 

@@ -25,6 +25,7 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     asset_path, sha256_of, file_digest, bytes_digest, text_digest, is_tool_repo_root,
     tool_repo_root, Roots, get_roots, ENV_TOOL_ROOT, ENV_MAIN_ROOT, ENV_REPORTS_ROOT,
     ENV_DIST, ENV_BINDING, ENV_ASSETS, ENV_ASSET_ROOT_LEGACY,
+    INVAR_MARK, DIST_MARK, is_tree_root,
 )
 
 from infrastructure.registry import slots

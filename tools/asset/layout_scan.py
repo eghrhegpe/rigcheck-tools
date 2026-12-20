@@ -206,14 +206,8 @@ def cmd_layout(a, json_out=_UNSET) -> int:
     # dist 仓根有 `pack_stage.py`。三种根都要下钻枚举资产目录，仓根本身不是资产目录——
     # 旧判据只认 `_rigcheck`，`layout rigcheck-dist` 把 dist 根当一个资产，
     # 判出 3 条假硬违规「子目录 asset.json 旧副本」，真资产树 0 件。
-    from paths_hash import is_tool_repo_root, tool_repo_root, main_repo_root
-    tr = tool_repo_root(root)
-    is_tree = ((root / "_rigcheck").exists()
-               or (root / ".invar-only").is_file()
-               or (root / "pack_stage.py").is_file()
-               or is_tool_repo_root(root)
-               or ((tr / "architecture.json").is_file()
-                   and main_repo_root(tr).resolve() == root.resolve()))
+    from paths_hash import is_tree_root
+    is_tree = is_tree_root(root)
     if is_tree:
         # 顶层目录 ≠ 资产目录。`upstream/`（.gitignore 里的第三方下载区）、`reports/`、
         # `docs/` 都不参与存放判定——曾扫出 864 条假硬违规，把真违规埋掉（2026-11-29）。

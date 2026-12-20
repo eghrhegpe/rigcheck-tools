@@ -67,22 +67,22 @@ def find_root(start=None, max_up: int = 6):
     return None
 
 
+def _status_candidates(root) -> list[Path]:
+    from paths_hash import get_roots
+    root = Path(root)
+    return get_roots(root=root).report_candidates("status.json", fallback_root=root)
+
+
 def _has_status(root: Path) -> bool:
-    from paths_hash import tool_repo_root
-    return ((tool_repo_root(root) / "reports" / "status.json").is_file()
-            or (Path(root) / "reports" / "status.json").is_file())
+    return any(cand.is_file() for cand in _status_candidates(root))
 
 
 def _status_path(root) -> Path:
-    from paths_hash import tool_repo_root
-    root = Path(root)
-    tool = tool_repo_root(root)
-    for cand in (tool / "reports" / "status.json",
-                 root / "reports" / "status.json",
-                 root / "_rigcheck" / "reports" / "status.json"):
+    cands = _status_candidates(root)
+    for cand in cands:
         if cand.is_file():
             return cand
-    return tool / "reports" / "status.json"
+    return cands[0]
 
 
 def load(root=None):
