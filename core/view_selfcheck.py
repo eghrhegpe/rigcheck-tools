@@ -123,11 +123,16 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     # C1 正交标定
     ortho = [k for k in names if k in _ORTHO]
     if len(ortho) >= 2:
-        stat_c1 = {k: view_stats(c1_names[k]) for k in c1_names}
-        height = max(stat_c1[k]["size"][1] for k in ortho)
+        # C1 只需要画布高度和 bbox，无需重做组件统计。
+        if c1_views:
+            masks = (np.asarray(c1_names[k], bool) for k in ortho)
+            geometry = [(m.shape[0], P.bbox(m)) for m in masks]
+        else:
+            geometry = [(stat[k]["size"][1], stat[k]["bbox"]) for k in ortho]
+        height = max(h for h, _ in geometry)
         tol = max(int(tol_px), int(height * 0.002))
-        tops = [stat_c1[k]["bbox"][1] for k in ortho]
-        bots = [stat_c1[k]["bbox"][3] for k in ortho]
+        tops = [box[1] for _, box in geometry]
+        bots = [box[3] for _, box in geometry]
         dtop, dbot = max(tops) - min(tops), max(bots) - min(bots)
         _ev = [{"view": max(ortho, key=lambda k: stat[k]["bbox"][1]), "metric": "top_y",
                 "value": max(tops)},

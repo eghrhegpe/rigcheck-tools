@@ -386,9 +386,14 @@ def main():
     _l = np.zeros((256, 256), bool); _l[13:240, 30:220] = True
     _rgb = np.full((256, 256, 3), 86, np.uint8)
     _imgs = {k: _rgb for k in ("front", "back", "left", "right")}
-    _bad = V.check({"front": _b, "back": _b, "left": _l, "right": _b}, _imgs)
-    _good = V.check({"front": _b, "back": _b, "left": _l, "right": _b}, _imgs,
-                    c1_views={"front": _b, "back": _b, "left": _b, "right": _b})
+    from unittest.mock import patch
+    with patch.object(V, "view_stats", wraps=V.view_stats) as stat_calls:
+        _bad = V.check({"front": _b, "back": _b, "left": _l, "right": _b}, _imgs)
+        ok("C1 默认轮廓只取已计算几何", stat_calls.call_count == 4, str(stat_calls.call_count))
+    with patch.object(V, "view_stats", wraps=V.view_stats) as stat_calls:
+        _good = V.check({"front": _b, "back": _b, "left": _l, "right": _b}, _imgs,
+                        c1_views={"front": _b, "back": _b, "left": _b, "right": _b})
+        ok("C1 专用轮廓不重复统计连通块", stat_calls.call_count == 4, str(stat_calls.call_count))
     _c1bad = [c for c in _bad["checks"] if c["id"] == "C1"][0]
     _c1good = [c for c in _good["checks"] if c["id"] == "C1"][0]
     ok("C1 默认 mask 顶差 3px → fail", _c1bad["level"] == "fail", f"{_c1bad['level']} {_c1bad['values']}")
