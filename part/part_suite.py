@@ -19,7 +19,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pose import pose_util    # noqa: E402
+from core import pose_util    # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from weight.weight_blame_pick import pick_blame  # noqa: E402
 from rigcheck_util import gate_mm as gate_of_height, write_json  # noqa: E402

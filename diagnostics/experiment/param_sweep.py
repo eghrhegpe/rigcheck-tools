@@ -30,7 +30,7 @@ import numpy as np
 from mathutils import kdtree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from pose import pose_util
+from core import pose_util
 
 o = {}
 a = _argv()

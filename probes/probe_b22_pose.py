@@ -28,7 +28,7 @@ from mathutils import Matrix, Quaternion
 
 import core.pose as CP
 from pose import pose_sweep as NEW
-from pose import pose_util
+from core import pose_util
 import riglib
 
 OLD = importlib.import_module("pose_sweep_old")

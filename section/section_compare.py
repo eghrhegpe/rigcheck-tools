@@ -29,7 +29,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
-from pose import pose_util    # noqa: E402
+from core import pose_util    # noqa: E402
 from tools.viewer import render_common as rc  # noqa: E402（出图口径单源，ADR §二十.40）
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.eval import rest_world_array, vert_array  # noqa: E402

@@ -17,7 +17,7 @@ import bpy
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, HERE)
-from pose import pose_util    # noqa: E402
+from core import pose_util    # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from core.eval import evald  # noqa: E402
 

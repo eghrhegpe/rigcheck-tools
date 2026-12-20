@@ -129,7 +129,7 @@ def check_pose_by_world(rig):
     import bpy
     from mathutils import Matrix
     from pose import pose_sweep as ps
-    from pose import pose_util
+    from core import pose_util
     from riglib import pose_by_world
     from core.eval import vert_array
 

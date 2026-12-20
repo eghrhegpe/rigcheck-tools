@@ -100,13 +100,13 @@ def clear_basis(arm):
 
 
 def mute_all(arm):
-    from pose import pose_util
+    from core import pose_util
     for pb in arm.pose.bones:
         pose_util.mute(pb)
 
 
 def unmute_all(arm=None):
-    from pose import pose_util
+    from core import pose_util
     pose_util.unmute_all()
 
 

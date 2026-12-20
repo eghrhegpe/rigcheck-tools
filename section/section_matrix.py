@@ -32,7 +32,7 @@ def render_cells(part, bones, degs, outdir, px=240, scale=0.34, z_default=None):
     闸门自动出图也走它（bind_gate 判红时按最坏骨出一行），口径只有这一处。
     """
     import bpy
-    from pose import pose_util as pu
+    from core import pose_util as pu
     outdir = Path(str(outdir))
     outdir.mkdir(parents=True, exist_ok=True)
     arm = sc._main_armature()

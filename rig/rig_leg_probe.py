@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) if "__file__" in d
 from core.cli import payload as _argv  # noqa: E402
 from riglib import pick_armature, clear_pose
 from core.mesh_scan import mesh_edges  # noqa: E402
-from pose import pose_util
+from core import pose_util
 
 argv = _argv()
 def kv(k, d=""):

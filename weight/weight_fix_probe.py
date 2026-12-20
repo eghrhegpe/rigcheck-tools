@@ -28,7 +28,7 @@ from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
-from pose import pose_util    # noqa: E402
+from core import pose_util    # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 

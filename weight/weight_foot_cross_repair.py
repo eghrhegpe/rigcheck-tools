@@ -21,7 +21,7 @@ from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, appl
 from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-from rig import rig_health as rh
+from core import fk_control as fk
 from rigcheck_util import pick_by_side
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 
@@ -122,15 +122,15 @@ def main():
             b.bbone_segments = 1
     bpy.context.view_layer.update()
 
-    rh.force_ik(rig); rh.settle()
+    fk.force_ik(rig); fk.settle()
     b_me = rig.pose.bones[ik].location[:]
     b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
 
     def pose_and_measure():
-        apply_split_foot_pose(rig, ik, ik_o, SD, D, rh.settle)
+        apply_split_foot_pose(rig, ik, ik_o, SD, D, fk.settle)
         ev = snap(mesh)
         pm = pose_matrices(rig, names)
-        restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
+        restore_foot_pose(rig, ik, ik_o, b_me, b_op, fk.settle)
         d = pm[fb] @ np.linalg.inv(rest_m[fb])
         own = rigid_apply(d, rest_v[region])
         res = residual_mm(ev[region], own)
@@ -202,7 +202,7 @@ def main():
         for n, v in top:
             mesh.vertex_groups[n].add([i], v / tot, 'REPLACE')
         fixed += 1
-    bpy.context.view_layer.update(); rh.settle()
+    bpy.context.view_layer.update(); fk.settle()
 
     res1 = pose_and_measure()
     p99_1 = float(np.percentile(res1, 99))
@@ -213,7 +213,7 @@ def main():
     # 还原段数后落盘
     for b in rig.data.bones:
         b.bbone_segments = seg.get(b.name, b.bbone_segments)
-    bpy.context.view_layer.update(); rh.settle()
+    bpy.context.view_layer.update(); fk.settle()
     bpy.ops.wm.save_mainfile()
     print("  SAVED %s" % path)
     return 0

@@ -18,7 +18,7 @@ from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, appl
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
 import numpy as np
-from rig import rig_health as rh
+from core import fk_control as fk
 from rigcheck_util import pick_by_side
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 
@@ -45,7 +45,7 @@ def main():
 
     bones = [b for b in rig.data.bones if b.use_deform and b.name in {b2.name for b2 in rig.data.bones}]
     bone_names = {b.name for b in bones}
-    rh.force_ik(rig); rh.settle()
+    fk.force_ik(rig); fk.settle()
 
     print("CROSS %s seg=%d" % (os.path.basename(path), nseg))
     for sd in ("L", "R"):
@@ -63,9 +63,9 @@ def main():
         ik_o = pick(names, FOOT_IK_CANDS, "R" if sd == "L" else "L")
         b_me = rig.pose.bones[ik].location[:]
         b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
-        apply_split_foot_pose(rig, ik, ik_o, sd, D, rh.settle)
+        apply_split_foot_pose(rig, ik, ik_o, sd, D, fk.settle)
         pm = pose_matrices(rig, names)
-        restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
+        restore_foot_pose(rig, ik, ik_o, b_me, b_op, fk.settle)
 
         dcross = np.zeros(len(region)); dsingle = np.zeros(len(region)); mass = np.zeros(len(region))
         for k, i in enumerate(region):

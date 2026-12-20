@@ -677,7 +677,7 @@ def pose_by_world(arm, bone, rot):
     依赖延迟导入（原语在 pose_prims，2026-12-12 下沉）。
     """
     from pose import pose_prims as ps
-    from pose import pose_util
+    from core import pose_util
 
     pb = arm.pose.bones.get(bone)
     if pb is None:

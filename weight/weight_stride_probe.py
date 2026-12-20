@@ -21,7 +21,7 @@ from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  #
 from core.foot_pose import FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh  # noqa: E402
-from rig import rig_health as rh
+from core import fk_control as fk
 
 FOOT_IK_L = side_candidates(FOOT_IK_CANDS, "L")
 FOOT_IK_R = side_candidates(FOOT_IK_CANDS, "R")
@@ -65,8 +65,8 @@ def main():
     rest_L = rest_cache[fbL]
     rest_R = rest_cache[fbR] if fbR in names else None
 
-    rh.force_ik(rig)
-    rh.settle()
+    fk.force_ik(rig)
+    fk.settle()
     regionL = foot_region_vertices(mesh, grpL)
     if len(regionL) < 50:
         print("SKIP 足区过小 n=%d" % len(regionL))
@@ -79,7 +79,7 @@ def main():
         l = list(base)
         l[1] += dy
         pb.location = l
-    rh.settle()
+    fk.settle()
     m_split = snap(mesh)
     SPLIT = pose_state(rig, [n for n in (fbL, fbR) if n in names])
 
@@ -87,14 +87,14 @@ def main():
     l = list(rig.pose.bones[ikL].location[:])
     l[2] += 0.04
     rig.pose.bones[ikL].location = l
-    rh.settle()
+    fk.settle()
     m_probe = snap(mesh)
     PROBE = pose_state(rig, [n for n in (fbL, fbR) if n in names])
 
     # 复原
     rig.pose.bones[ikL].location = bL
     rig.pose.bones[ikR].location = bR
-    rh.settle()
+    fk.settle()
 
     rest_co = np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float)
     DL = PROBE[fbL] @ np.linalg.inv(rest_L)          # pose ∘ rest^-1，才是蒙皮用的刚性变换

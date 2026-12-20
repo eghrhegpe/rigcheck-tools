@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, HERE)
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
-from pose import pose_util
+from core import pose_util
 from tools.viewer import edge_metrics as em
 from shot import shot_framing as SF
 from core.weight import ensure_group  # noqa: E402

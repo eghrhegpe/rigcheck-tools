@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np, bpy
 from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from pose import pose_util
+from core import pose_util
 from rigcheck_util import parse_kv_argv
 from core.eval import rest_world_array, vert_array  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402

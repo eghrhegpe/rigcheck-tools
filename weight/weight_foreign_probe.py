@@ -30,7 +30,7 @@ import os
 import sys
 import numpy as np
 
-from rig import rig_health as rh
+from core import fk_control as fk
 from proc_io import write_json  # noqa: E402
 
 HAND_FAMS = ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb",
@@ -160,8 +160,8 @@ def run_probe(region="hand", sides=("L", "R")):
     rest_v, rest_m = rig_mesh_rest(rig, mesh)
     names = {b.name for b in rig.data.bones}
     muted = mute_actions(rig)
-    rh.force_ik(rig)
-    rh.settle()
+    fk.force_ik(rig)
+    fk.settle()
     spec = REGIONS[region]
     out = {"file": os.path.basename(bpy.data.filepath), "region": region,
            "muted_actions": muted, "sides": {}}
@@ -182,11 +182,11 @@ def run_probe(region="hand", sides=("L", "R")):
         if ik:
             b = rig.pose.bones[ik].location[:]
             rig.pose.bones[ik].location = (0, 1.2 * S / 1000.0, 0)
-            rh.settle()
+            fk.settle()
             l = list(rig.pose.bones[ik].location)
             l[2] += 0.3 * S / 1000.0
             rig.pose.bones[ik].location = l
-            rh.settle()
+            fk.settle()
             restore = ("loc", ik, b)
             how = "IK平移 %.1f+%.1fmm" % (1.2 * S, 0.3 * S)
         else:
@@ -200,7 +200,7 @@ def run_probe(region="hand", sides=("L", "R")):
             old = pb.rotation_quaternion[:]
             from mathutils import Quaternion
             pb.rotation_quaternion = Quaternion((0, 0, 1), math.radians(45))
-            rh.settle()
+            fk.settle()
             restore = ("rot", rc, old)
             how = "FK %s 转 45°" % rc
 
@@ -209,7 +209,7 @@ def run_probe(region="hand", sides=("L", "R")):
             rig.pose.bones[restore[1]].location = restore[2]
         else:
             rig.pose.bones[restore[1]].rotation_quaternion = restore[2]
-        rh.settle()
+        fk.settle()
 
         dfor = np.zeros(len(region_idx))
         mass = np.zeros(len(region_idx))

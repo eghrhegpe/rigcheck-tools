@@ -20,7 +20,7 @@ from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertice
 from core.rigid import pose_matrix, residual_mm, rest_matrix, rigid_apply  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh, rig_mesh_rest  # noqa: E402
-from rig import rig_health as rh
+from core import fk_control as fk
 from proc_io import append_jsonl  # noqa: E402
 
 IK = {S: side_candidates(FOOT_IK_CANDS, S) for S in ("L", "R")}
@@ -47,8 +47,8 @@ def main():
     names = {b.name for b in rig.data.bones}
     rest_co, _ = rig_mesh_rest(rig, mesh)
 
-    rh.force_ik(rig)
-    rh.settle()
+    fk.force_ik(rig)
+    fk.settle()
 
     report = {"file": os.path.basename(path), "sides": {}}
     for S in ("L", "R"):
@@ -82,18 +82,18 @@ def main():
             l = list(rig.pose.bones[name].location[:])
             l[1] += dy
             rig.pose.bones[name].location = l
-        rh.settle()
+        fk.settle()
 
         # 探针：本侧再抬 0.15D
         l = list(rig.pose.bones[ik].location[:])
         l[2] += 0.15 * D / 1000.0
         rig.pose.bones[ik].location = l
-        rh.settle()
+        fk.settle()
         m1 = snap(mesh)
         pose_m = pose_matrix(rig, fb)
         for n, loc in base.items():
             rig.pose.bones[n].location = loc
-        rh.settle()
+        fk.settle()
 
         delta = pose_m @ np.linalg.inv(rest_m)
         exp = rigid_apply(delta, rest_co[region])

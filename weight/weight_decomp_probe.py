@@ -21,7 +21,7 @@ from core.rigid import pose_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import (foot_region_vertices, region_diagonal_mm)  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
-from rig import rig_health as rh
+from core import fk_control as fk
 
 IK = ("足ＩＫ.L", "foot_ik.L", "ik_foot.L")
 GRP = ("足.L", "DEF-foot.L", "foot.L")
@@ -53,16 +53,16 @@ def main():
     D = region_diagonal_mm(rest_v, region)
 
 
-    rh.force_ik(rig)
-    rh.settle()
+    fk.force_ik(rig)
+    fk.settle()
     base = rig.pose.bones[ik].location[:]
     l = list(base); l[2] += 0.15 * D / 1000.0
     rig.pose.bones[ik].location = l
-    rh.settle()
+    fk.settle()
     ev = snap(mesh)
     pose_m = pose_matrices(rig, names)
     rig.pose.bones[ik].location = base
-    rh.settle()
+    fk.settle()
 
     # 每个顶点：权重归一化后的 LBS 预测
     full = np.zeros((len(mesh.data.vertices), 3))

@@ -35,7 +35,7 @@ from core.eval import sample_world as sample  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
-from pose import pose_util    # noqa: E402
+from core import pose_util    # noqa: E402
 from diagnostics.probes import response_core as rc  # noqa: E402
 from proc_io import write_json  # noqa: E402
 

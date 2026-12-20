@@ -27,7 +27,7 @@ import measure_metrics as mm
 from pose import pose_sweep as ps
 from tools.viewer import render_common
 from core.view_cam import aim_at  # noqa: E402
-from pose import pose_util
+from core import pose_util
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]

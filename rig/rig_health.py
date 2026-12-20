@@ -15,6 +15,19 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
+# IK/FK 开关读写与姿态求值是跨领域通用原语，唯一实现在 core.fk_control；
+# 这里保留同名转发，避免既有 rig_health 调用和测试断链。
+from core.fk_control import (  # noqa: E402,F401
+    FK_PROP_RE,
+    _fk_owners,
+    find_fk_switches,
+    force_fk,
+    force_ik,
+    is_fk_prop,
+    restore_fk,
+    settle,
+)
+
 
 INF_MAX = 4            # 影响骨数上限
 SUM_TOL = 1e-3         # 权重和容差
@@ -270,81 +283,7 @@ def classify_orphans(orphan_names, whitelist=CAPABILITY_PREFIXES):
     return {"capability": sorted(cap), "structural": sorted(structural),
             "ok": not structural}
 
-FK_PROP_RE = r"^(IK_FK|FK_IK|IKFK)(\..*)?$"
-
-
-def is_fk_prop(name):
-    """判断一个自定义属性是不是「IK/FK 切换开关」（rigify 里挂在肢体控制骨上，值 0=IK、1=FK）。"""
-    import re
-    return bool(re.match(FK_PROP_RE, name, re.I))
-
-
-def find_fk_switches(rig):
-    """收集 rig 与各 pose bone 上的 IK/FK 开关：[(owner_name, prop, value)]。"""
-    out = []
-    for owner_name, owner in _fk_owners(rig):
-        for k in owner.keys():
-            if is_fk_prop(k):
-                out.append((owner_name, k, float(owner[k])))
-    return out
-
-
-def _fk_owners(rig):
-    owners = [("<rig>", rig)]
-    for pb in rig.pose.bones:
-        owners.append((pb.name, pb))
-    return owners
-
-
-def force_fk(rig):
-    """把全部 IK/FK 开关置 1（FK），返回可回滚的 [(owner_name, prop, old)]。
-
-    为什么要前置：`IK_FK=0` 时 FK 骨的旋转被 IK 解覆盖，探针会读到「位移 0.0mm」，
-    误判成「骨没接上/蒙皮死了」。§二十.66 那次全套误判就是这么来的。
-    """
-    tokens = []
-    owners = dict(_fk_owners(rig))
-    for owner_name, prop, val in find_fk_switches(rig):
-        if abs(val - 1.0) > 1e-6:
-            tokens.append((owner_name, prop, val))
-            owners[owner_name][prop] = 1.0
-    return tokens
-
-
-def settle():
-    """两次 frame_set + 更新视图层：改完约束/开关后必须这么求值，否则拿到旧 pose。
-
-    §二十.72（静音事故）、§二十.77（113.78mm 伪影）、本轮（force_ik 后 r0 仍是 FK pose）
-    是同一个病：改状态后只调一次 view_layer.update()。
-    """
-    import bpy
-    sc = bpy.context.scene
-    sc.frame_set(sc.frame_current)
-    sc.frame_set(sc.frame_current)
-    bpy.context.view_layer.update()
-
-
-def force_ik(rig):
-    """把全部 IK/FK 开关置 0（IK），返回可回滚的 [(owner_name, prop, old)]。
-
-    跟手探针必须在 IK 模式下测：`IK_FK=1` 时 `foot_ik.L` 只摆控制器不动蒙皮，
-    实测会读到「骨移 40.0 / 蒙皮 0.0 / ratio 0.0」，被误判成脚部死绑（26 件里 6 件）。
-    """
-    tokens = []
-    owners = dict(_fk_owners(rig))
-    for owner_name, prop, val in find_fk_switches(rig):
-        if abs(val - 0.0) > 1e-6:
-            tokens.append((owner_name, prop, val))
-            owners[owner_name][prop] = 0.0
-    return tokens
-
-
-def restore_fk(rig, tokens):
-    owners = dict(_fk_owners(rig))
-    for owner_name, prop, old in tokens:
-        owners[owner_name][prop] = old
-
-
+# IK/FK 开关读写（core.fk_control 转发）在文件头部导入，activity_probe 直接使用。
 def activity_probe(rig, meshes, bone, deg=40, frame=None, force=True, compare=False):
     """测「转这根骨会不会真的动蒙皮」，返回 dict。
 
