@@ -30,12 +30,13 @@ from mathutils import kdtree
 
 import os
 import sys
+from proc_io import argv_after_ddash
 from uv_swap_core import (read_obj, to_obj_space, face_key, build_index,
                           checker_image, bake_by_faces)
 
 
 def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = argv_after_ddash()
     ap = argparse.ArgumentParser()
     ap.add_argument("--object", required=True)
     ap.add_argument("--old", required=True, help="原件导出（旧 UV）obj")

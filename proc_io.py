@@ -92,6 +92,35 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
+def parse_group_pack_args(argv=None, *, prog="uv_pack_groups", modes=("pack",)):
+    """Blender 组 OBJ 打包脚本共用的 argparse 入口（`--dir/--outdir/--margin/--mode/--rotate`）。
+
+    统一用于 `uv_pack_groups.py` 与 `uv_weld_pack.py`：接受 Blender `--` 之后或普通 argv；
+    缺必填/未知参数由 argparse 以退出码 2 报错，`--rotate 0|false|False` 为 False，其余为 True。
+    返回 argparse.Namespace（属性访问；旧手写 dict 的键顺序/拼写保持一致）。
+    """
+    import argparse
+
+    def _bool_arg(value):
+        return value not in ("0", "false", "False")
+
+    ap = argparse.ArgumentParser(prog=prog)
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--outdir", required=True)
+    ap.add_argument("--margin", type=float, default=0.002)
+    ap.add_argument("--mode", choices=tuple(modes), default="pack")
+    ap.add_argument("--rotate", type=_bool_arg, default=True)
+    if argv is None:
+        args = argv_after_ddash()
+    elif "--" in argv:
+        args = argv_after_ddash(argv)
+    elif argv and not str(argv[0]).startswith("-"):
+        args = []  # Blender 原始 argv 但未带 `--`：沿用旧脚本“无参数”口径
+    else:
+        args = list(argv)  # 已归一化的普通参数列表
+    return ap.parse_args(args)
+
+
 def open_stdin_pipe(argv):
     """Start a streaming binary writer. Use as a context manager to close stdin and wait."""
     import subprocess

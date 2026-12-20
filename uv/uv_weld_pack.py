@@ -23,44 +23,18 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import riglib
 import json
 import os
-import sys
 
 import bpy
 import bmesh
 
 from mesh.mesh_weld_remap import round4_remap_obj  # noqa: E402  焊映射纯逻辑（round4，docs/1069）
-from proc_io import write_json  # noqa: E402
+from proc_io import parse_group_pack_args, write_json  # noqa: E402
 
 TOOL_REV = 2
 
 
-def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = {"dir": None, "outdir": None, "margin": 0.002,
-         "mode": "pack", "rotate": True}
-    i = 0
-    while i < len(argv):
-        k = argv[i]
-        if k == "--dir":
-            a["dir"] = argv[i + 1]; i += 2
-        elif k == "--outdir":
-            a["outdir"] = argv[i + 1]; i += 2
-        elif k == "--margin":
-            a["margin"] = float(argv[i + 1]); i += 2
-        elif k == "--mode":
-            a["mode"] = argv[i + 1]; i += 2
-        elif k == "--rotate":
-            a["rotate"] = argv[i + 1] not in ("0", "false", "False"); i += 2
-        else:
-            print("unknown arg: %s" % k, file=sys.stderr)
-            raise SystemExit(2)
-    if not a["dir"] or not a["outdir"]:
-        print("need --dir and --outdir", file=sys.stderr)
-        raise SystemExit(2)
-    if a["mode"] not in ("pack", "weld"):
-        print("--mode must be pack|weld", file=sys.stderr)
-        raise SystemExit(2)
-    return a
+def parse_args(argv=None):
+    return parse_group_pack_args(argv, prog="uv_weld_pack", modes=("pack", "weld"))
 
 
 def uv_area(me):
@@ -76,7 +50,7 @@ def one(path, outdir, margin, rotate, mode):
     me = obj.data
     nv0, nface0 = len(me.vertices), len(me.polygons)
     if nv0 != nv_obj:
-        print("顶点数不一致：OBJ %d / 导入 %d，无法按序号焊" % (nv_obj, nv0), file=sys.stderr)
+        print("顶点数不一致：OBJ %d / 导入 %d，无法按序号焊" % (nv_obj, nv0), file=_sys.stderr)
         raise SystemExit(2)
     area0 = uv_area(me)
     bm = bmesh.new(); bm.from_mesh(me)
@@ -110,20 +84,20 @@ def one(path, outdir, margin, rotate, mode):
 
 def main():
     a = parse_args()
-    os.makedirs(a["outdir"], exist_ok=True)
+    os.makedirs(a.outdir, exist_ok=True)
     recs = []
-    for fn in sorted(os.listdir(a["dir"])):
+    for fn in sorted(os.listdir(a.dir)):
         if not fn.lower().endswith(".obj"):
             continue
-        rec = one(os.path.join(a["dir"], fn), a["outdir"], a["margin"],
-                  a["rotate"], a["mode"])
+        rec = one(os.path.join(a.dir, fn), a.outdir, a.margin,
+                  a.rotate, a.mode)
         recs.append(rec)
         print("WELD+PACK %-6s faces=%5d verts %5d→%5d (dup %.1f%%) area %.4f→%.4f (×%.2f)" %
               (rec["group"], rec["faces"], rec["verts_before"], rec["verts_after"],
                rec["dup_pct"], rec["uv_area_before"], rec["uv_area_final"], rec["gain"] or 0))
-    man = dict(tool="uv_weld_pack", rev=TOOL_REV, src=a["dir"], weld="round4",
-               margin=a["margin"], rotate=a["rotate"], mode=a["mode"], groups=recs)
-    mp = os.path.join(a["outdir"], "weld_pack_manifest.json")
+    man = dict(tool="uv_weld_pack", rev=TOOL_REV, src=a.dir, weld="round4",
+               margin=a.margin, rotate=a.rotate, mode=a.mode, groups=recs)
+    mp = os.path.join(a.outdir, "weld_pack_manifest.json")
     write_json(mp, man, indent=1)
     print("manifest →", mp)
 

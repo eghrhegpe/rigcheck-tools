@@ -20,7 +20,7 @@ import collections
 import math
 import os
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields as _dataclass_fields, replace
 
 import numpy as np
 
@@ -841,7 +841,7 @@ _ClosureContext = collections.namedtuple(
 
 
 @dataclass(frozen=True)
-class _WeldOptions:
+class SeamWeldOptions:
     rings: object = 4
     max_rings: object = None
     increments: tuple = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6)
@@ -852,6 +852,41 @@ class _WeldOptions:
     distortion_tol: float = 0.02
     max_alpha_steps: int = 8
     prealign_refine: bool = True
+
+
+_WeldOptions = SeamWeldOptions
+
+
+def normalize_seam_weld_options(options=None, **overrides):
+    """合并 dataclass / dict / 关键字覆盖并校验范围；未知键显式报错。"""
+    valid = {f.name for f in _dataclass_fields(SeamWeldOptions)}
+    if options is None:
+        merged = {}
+    elif isinstance(options, SeamWeldOptions):
+        merged = {f.name: getattr(options, f.name) for f in _dataclass_fields(options)}
+    elif isinstance(options, dict):
+        merged = dict(options)
+    else:
+        raise TypeError('options must be SeamWeldOptions, dict, or None')
+    unknown = (set(merged) | set(overrides)) - valid
+    if unknown:
+        raise ValueError('unknown seam weld option(s): %s' % ', '.join(sorted(unknown)))
+    merged.update(overrides)
+    opts = SeamWeldOptions(**merged)
+    increments = () if opts.increments is None else tuple(float(x) for x in opts.increments)
+    if any((not math.isfinite(x)) or x < 0 for x in increments):
+        raise ValueError('increments must be finite non-negative numbers')
+    if float(opts.preserve) < 0 or float(opts.arap_weight) < 0 or int(opts.iterations) < 0:
+        raise ValueError('preserve, arap_weight and iterations must be non-negative')
+    if float(opts.overlap_area_tol) < 0 or float(opts.distortion_tol) < 0:
+        raise ValueError('overlap_area_tol and distortion_tol must be non-negative')
+    if int(opts.max_alpha_steps) < 1:
+        raise ValueError('max_alpha_steps must be at least 1')
+    if opts.rings is not None and int(opts.rings) < 0:
+        raise ValueError('rings must be non-negative or None')
+    if opts.max_rings is not None and int(opts.max_rings) < 1:
+        raise ValueError('max_rings must be positive or None')
+    return replace(opts, increments=increments)
 
 
 def _audit_closure_candidate(ctx, uv, ft, ref_dist, distortion_tol):
@@ -1678,11 +1713,7 @@ def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
         return {"status": "WELDED", "VT": choice["uv"], "FT": choice["ft"], "report": report}
 
 
-def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
-                          increments=(0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6),
-                          preserve=0.15, arap_weight=1.0, iterations=6,
-                          overlap_area_tol=1e-12, distortion_tol=0.02,
-                          max_alpha_steps=8):
+def incremental_seam_weld(V, VT, F, FT, seam_pairs, **params):
     """保留原 UV 初值的增量式切口缝合。
 
     rings: 初始可动区环数；None=全岛。overlap/flip 时自动扩大 rings 重试。
@@ -1691,10 +1722,12 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
     谁成功就返回谁；两者都失败返回精修版结果。这样保留粗步长在密集布局中
     错峰落位的优势，而不是用精修结果单向覆盖它。
     """
-    opts = _WeldOptions(rings=rings, max_rings=max_rings, increments=increments,
-                        preserve=preserve, arap_weight=arap_weight, iterations=iterations,
-                        overlap_area_tol=overlap_area_tol, distortion_tol=distortion_tol,
-                        max_alpha_steps=max_alpha_steps)
+    cfg = params.pop('options', None)
+    if 'params' in params:
+        if cfg is not None:
+            raise TypeError('pass either options= or params=, not both')
+        cfg = params.pop('params')
+    opts = normalize_seam_weld_options(cfg, **params)
     primary = _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts)
     if (primary.get("status") == "WELDED"
             or not str(primary.get("status", "")).startswith("REJECT_")

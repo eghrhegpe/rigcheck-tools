@@ -20,35 +20,13 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import riglib
 import json
 import os
-import sys
 
 import bpy
-from proc_io import write_json  # noqa: E402
+from proc_io import parse_group_pack_args, write_json  # noqa: E402
 
 
-def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = {"dir": None, "outdir": None, "margin": 0.002, "rotate": True, "mode": "pack"}
-    i = 0
-    while i < len(argv):
-        k = argv[i]
-        if k == "--dir":
-            a["dir"] = argv[i + 1]; i += 2
-        elif k == "--outdir":
-            a["outdir"] = argv[i + 1]; i += 2
-        elif k == "--margin":
-            a["margin"] = float(argv[i + 1]); i += 2
-        elif k == "--mode":
-            a["mode"] = argv[i + 1]; i += 2
-        elif k == "--rotate":
-            a["rotate"] = argv[i + 1] not in ("0", "false", "False"); i += 2
-        else:
-            print("unknown arg: %s" % k, file=sys.stderr)
-            raise SystemExit(2)
-    if not a["dir"] or not a["outdir"]:
-        print("need --dir and --outdir", file=sys.stderr)
-        raise SystemExit(2)
-    return a
+def parse_args(argv=None):
+    return parse_group_pack_args(argv, prog="uv_pack_groups", modes=("pack", "scale"))
 
 
 def uv_area(me):
@@ -118,21 +96,21 @@ def pack_one(path, outdir, margin, rotate):
 
 def main():
     a = parse_args()
-    os.makedirs(a["outdir"], exist_ok=True)
+    os.makedirs(a.outdir, exist_ok=True)
     recs = []
-    for fn in sorted(os.listdir(a["dir"])):
+    for fn in sorted(os.listdir(a.dir)):
         if not fn.lower().endswith(".obj"):
             continue
-        if a["mode"] == "scale":
-            rec = scale_one(os.path.join(a["dir"], fn), a["outdir"], a["margin"])
+        if a.mode == "scale":
+            rec = scale_one(os.path.join(a.dir, fn), a.outdir, a.margin)
         else:
-            rec = pack_one(os.path.join(a["dir"], fn), a["outdir"], a["margin"], a["rotate"])
+            rec = pack_one(os.path.join(a.dir, fn), a.outdir, a.margin, a.rotate)
         recs.append(rec)
         print("PACK %-6s faces=%5d area %.4f→%.4f (×%.2f) bbox %s" %
               (rec["group"], rec["faces"], rec["uv_area_before"], rec["uv_area_after"],
                rec["gain"] or 0, rec["bbox_after"]))
-    man = dict(src=a["dir"], margin=a["margin"], rotate=a["rotate"], mode=a["mode"], groups=recs)
-    mp = os.path.join(a["outdir"], "pack_manifest.json")
+    man = dict(src=a.dir, margin=a.margin, rotate=a.rotate, mode=a.mode, groups=recs)
+    mp = os.path.join(a.outdir, "pack_manifest.json")
     write_json(mp, man, indent=1)
     print("manifest →", mp)
 
