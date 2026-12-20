@@ -133,6 +133,9 @@ _UV_CACHE_LOCK = threading.Lock()
 _UV_MESH_MAX_ENTRIES = 24
 _UV_MESH_WAIT_TIMEOUT = 18          # 前端 /api/uvmesh 20s，等待同件解析失败要更早返回
 _UV_GLB_NONE_TTL = 15               # 缺件结果短缓存：导出后新 GLB 落盘最多 15s 可见
+_STAGE_INFLIGHT = {}                # {(cache_path, parts_digest, source_sha, version): Future((payload, code))}
+_STAGE_INFLIGHT_LOCK = threading.Lock()
+_STAGE_WAIT_TIMEOUT = 120           # 等待同身份舞台构建的上限（秒）
 _THUMB_CACHE = OrderedDict()
 _THUMB_LOCK = threading.Lock()
 _THUMB_MAX_ENTRIES = 128
@@ -1122,6 +1125,31 @@ def _stage_parts_issue(cached, parts_digest):
     if cached["stage_parts_sha256"] != parts_digest:
         return "部件报告已移除" if parts_digest is None else "部件报告内容与缓存不一致"
     return None
+
+
+def _stage_inflight_call(key, builder):
+    """同身份舞台的冷启动只构建一次；等待者复用 leader 的结果或异常。"""
+    with _STAGE_INFLIGHT_LOCK:
+        fut = _STAGE_INFLIGHT.get(key)
+        owner = fut is None
+        if owner:
+            fut = Future()
+            _STAGE_INFLIGHT[key] = fut
+    if not owner:
+        return fut.result(timeout=_STAGE_WAIT_TIMEOUT)
+    try:
+        result = builder()
+    except BaseException as e:
+        if not fut.done():
+            fut.set_exception(e)
+        raise
+    else:
+        fut.set_result(result)
+        return result
+    finally:
+        with _STAGE_INFLIGHT_LOCK:
+            if _STAGE_INFLIGHT.get(key) is fut:
+                del _STAGE_INFLIGHT[key]
 
 
 def _asset_bases():
@@ -2916,24 +2944,37 @@ class Handler(SimpleHTTPRequestHandler):
             hit = _read_stage_hit(out, src, parts_digest, MESH_SNAPSHOT_VERSION)
             if hit is not None:
                 return self._json(hit)
-            from tools.part.obj_three import build
-            override = None
-            if parts_bytes is not None:
-                parts_report = json.loads(parts_bytes)
-                if not isinstance(parts_report, dict):
-                    raise ValueError("parts report must be a JSON object")
-                override = parts_report.get("parts")
-            with mesh_source_snapshot(src) as snapshot:
-                source_sha256 = sha256_file(snapshot)
-                r = build(snapshot, parts_override=override, source_label=src)
-                if "error" in r:
-                    return self._json({"error": str(r["error"]).replace(str(snapshot), rel)}, 500)
-            r["stage_source_sha256"] = source_sha256
-            r["stage_source_snapshot"] = MESH_SNAPSHOT_VERSION
-            r["stage_parts_sha256"] = parts_digest
-            os.makedirs(os.path.dirname(out), exist_ok=True)
-            write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
-            return self._json(r)
+
+            def build_stage():
+                again = _read_stage_hit(out, src, parts_digest, MESH_SNAPSHOT_VERSION)
+                if again is not None:
+                    return again, 200
+                from tools.part.obj_three import build
+                override = None
+                if parts_bytes is not None:
+                    parts_report = json.loads(parts_bytes)
+                    if not isinstance(parts_report, dict):
+                        raise ValueError("parts report must be a JSON object")
+                    override = parts_report.get("parts")
+                with mesh_source_snapshot(src) as snapshot:
+                    built_sha256 = sha256_file(snapshot)
+                    r = build(snapshot, parts_override=override, source_label=src)
+                    if "error" in r:
+                        return {"error": str(r["error"]).replace(str(snapshot), rel)}, 500
+                r["stage_source_sha256"] = built_sha256
+                r["stage_source_snapshot"] = MESH_SNAPSHOT_VERSION
+                r["stage_parts_sha256"] = parts_digest
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
+                return r, 200
+
+            source_key = _source_sha256(src)
+            if source_key is None:
+                payload, code = build_stage()
+            else:
+                key = (out, parts_digest, source_key, MESH_SNAPSHOT_VERSION)
+                payload, code = _stage_inflight_call(key, build_stage)
+            return self._json(payload, code)
         except Exception as e:
             return self._json({"error": f"obj_three 生成失败: {type(e).__name__}"}, 500)
 

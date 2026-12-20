@@ -13,6 +13,8 @@ import os
 import struct
 import tempfile
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -402,6 +404,224 @@ class TestStageSourceSnapshot(unittest.TestCase):
                 os.utime(src, ns=(1_000_000_000, 1_000_000_000))
                 rebuilt = self._query(adir, "a.obj")
                 self.assertEqual(rebuilt["positions"][0], [3.0, 0.0, 0.0])
+                self.assertEqual(build.call_count, 2)
+
+    def test_same_size_same_mtime_content_change_is_not_cached_by_stat(self):
+        from paths_hash import sha256_file
+
+        adir = "spring"
+        rec = {"dir": adir, "model_dirs": [{"dir": adir, "objs": ["a.obj"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            st = src.stat()
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", wraps=_obj_three.build) as build:
+                cold = self._query(adir, "a.obj")
+                before = vs._source_sha256(str(src))
+                src.write_text(src.read_text(encoding="utf-8").replace("v 0 0 0", "v 2 0 0"), encoding="utf-8")
+                os.utime(src, ns=(st.st_atime_ns, st.st_mtime_ns))
+                self.assertEqual((src.stat().st_size, src.stat().st_mtime_ns), (st.st_size, st.st_mtime_ns))
+                after = vs._source_sha256(str(src))
+                self.assertNotEqual(after, before)
+                self.assertEqual(after, sha256_file(src))
+                warm = self._query(adir, "a.obj")
+                self.assertNotEqual(warm["stage_source_sha256"], cold["stage_source_sha256"])
+                self.assertEqual(warm["stage_source_sha256"], after)
+                self.assertEqual(warm["positions"][0], [2.0, 0.0, 0.0])
+                self.assertEqual(build.call_count, 2)
+
+    def test_source_replaced_during_fingerprint_computation_rebuilds_from_new_bytes(self):
+        from paths_hash import sha256_file
+
+        adir = "spring"
+        rec = {"dir": adir, "model_dirs": [{"dir": adir, "objs": ["a.obj"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            changed = src.read_text(encoding="utf-8").replace("v 0 0 0", "v 3 0 0")
+            real_sha = vs.sha256_file
+            fired = []
+
+            def racing_sha(path, *args, **kwargs):
+                digest = real_sha(path, *args, **kwargs)
+                if not fired and Path(path) == src:
+                    fired.append(1)
+                    swap = src.with_suffix(".swap")
+                    swap.write_text(changed, encoding="utf-8")
+                    swap.replace(src)
+                return digest
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", wraps=_obj_three.build) as build:
+                cold = self._query(adir, "a.obj")
+                vs._SRC_SHA_CACHE.pop(str(src), None)
+                with mock.patch.object(vs, "sha256_file", side_effect=racing_sha):
+                    rebuilt = self._query(adir, "a.obj")
+                self.assertEqual(fired, [1])
+                self.assertEqual(rebuilt["positions"][0], [3.0, 0.0, 0.0])
+                self.assertEqual(rebuilt["stage_source_sha256"], sha256_file(src))
+                self.assertNotEqual(rebuilt["stage_source_sha256"], cold["stage_source_sha256"])
+                self.assertEqual(build.call_count, 2)
+
+    def test_source_replaced_during_build_keeps_identity_and_rebuilds_next(self):
+        from paths_hash import sha256_file
+
+        adir = "spring"
+        rec = {"dir": adir, "model_dirs": [{"dir": adir, "objs": ["a.obj"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            old_sha = sha256_file(src)
+            changed = src.read_text(encoding="utf-8").replace("v 0 0 0", "v 3 0 0")
+            real_build = _obj_three.build
+
+            def swap_during_build(snapshot, **kwargs):
+                result = real_build(snapshot, **kwargs)
+                swap = src.with_suffix(".swap")
+                swap.write_text(changed, encoding="utf-8")
+                swap.replace(src)
+                return result
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", side_effect=swap_during_build) as build:
+                first = self._query(adir, "a.obj")
+                self.assertEqual(first["stage_source_sha256"], old_sha)
+                self.assertEqual(first["positions"][0], [0.0, 0.0, 0.0])
+                second = self._query(adir, "a.obj")
+                self.assertEqual(second["stage_source_sha256"], sha256_file(src))
+                self.assertEqual(second["positions"][0], [3.0, 0.0, 0.0])
+                self.assertEqual(build.call_count, 2)
+
+    def test_concurrent_cold_requests_share_one_build(self):
+        adir = "spring"
+        rec = {"dir": adir, "model_dirs": [{"dir": adir, "objs": ["a.obj"]}]}
+        n = 4
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            barrier = threading.Barrier(n)
+            results, errors = [], []
+
+            def slow_build(snapshot, **kwargs):
+                time.sleep(0.05)
+                return {"facing": {}, "uv_density": [], "defect_edges": [],
+                        "positions": [[0.0, 0.0, 0.0]], "stage_source_sha256": "x"}
+
+            def worker():
+                try:
+                    handler = mock.Mock()
+                    handler.path = "/api/obj-three?" + urlencode(dict(dir=adir, obj="a.obj"))
+                    handler._json.side_effect = lambda data, code=200: (data, code)
+                    barrier.wait(timeout=10)
+                    results.append(vs.Handler._get_obj_three(handler))
+                except Exception as e:          # noqa: BLE001 - 线程异常要带回主线程断言
+                    errors.append(e)
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", side_effect=slow_build) as build:
+                threads = [threading.Thread(target=worker) for _ in range(n)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=10)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(results), n)
+                self.assertEqual(build.call_count, 1)
+                bodies = [json.loads(body) if isinstance(body, bytes) else body for body, _code in results]
+                codes = {code for _body, code in results}
+                self.assertEqual(codes, {200})
+                self.assertEqual(len({b.get("stage_source_sha256") for b in bodies}), 1)
+
+    def test_failed_build_signals_waiters_and_is_not_pinned(self):
+        adir = "spring"
+        rec = {"dir": adir, "model_dirs": [{"dir": adir, "objs": ["a.obj"]}]}
+        n = 3
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            barrier = threading.Barrier(n)
+            results, errors = [], []
+            calls = []
+
+            def flaky_build(snapshot, **kwargs):
+                calls.append(1)
+                time.sleep(0.05)
+                if len(calls) == 1:
+                    raise RuntimeError("boom")
+                return {"facing": {}, "uv_density": [], "defect_edges": [],
+                        "positions": [[0.0, 0.0, 0.0]]}
+
+            def worker():
+                try:
+                    handler = mock.Mock()
+                    handler.path = "/api/obj-three?" + urlencode(dict(dir=adir, obj="a.obj"))
+                    handler._json.side_effect = lambda data, code=200: (data, code)
+                    barrier.wait(timeout=10)
+                    results.append(vs.Handler._get_obj_three(handler))
+                except Exception as e:          # noqa: BLE001
+                    errors.append(e)
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", side_effect=flaky_build):
+                threads = [threading.Thread(target=worker) for _ in range(n)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=10)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(results), n)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual({code for _body, code in results}, {500})
+                retry = self._query(adir, "a.obj")
+                self.assertEqual(retry["positions"][0], [0.0, 0.0, 0.0])
+                self.assertEqual(len(calls), 2)
+
+    def test_parts_removed_during_build_does_not_mix_old_and_new_evidence(self):
+        adir = "spring"
+        md = {"dir": adir, "objs": ["a.obj"]}
+        rec = {"dir": adir, "model_dirs": [md]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            pj = None
+            real_build = _obj_three.build
+
+            def remove_parts_during_build(snapshot, **kwargs):
+                result = real_build(snapshot, **kwargs)
+                pj.unlink(missing_ok=True)
+                return result
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", side_effect=remove_parts_during_build) as build:
+                pj = Path(vs._parts_json_for(rec, md, "a.obj"))
+                pj.parent.mkdir(parents=True)
+                pj.write_text(json.dumps({"parts": [{"name": "old"}]}), encoding="utf-8")
+                self._query(adir, "a.obj")
+                self.assertEqual(build.call_args_list[0].kwargs["parts_override"], [{"name": "old"}])
+                cache = Path(vs._viewer_three_cache(adir, "a.obj"))
+                self.assertIsNotNone(json.loads(cache.read_bytes())["stage_parts_sha256"])
+                self._query(adir, "a.obj")
+                self.assertIsNone(build.call_args_list[1].kwargs["parts_override"])
+                self.assertIsNone(json.loads(cache.read_bytes())["stage_parts_sha256"])
                 self.assertEqual(build.call_count, 2)
 
     def test_parts_cache_lint_and_viewer_agree_on_content_changes(self):
