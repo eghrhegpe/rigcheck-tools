@@ -252,7 +252,7 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
   const heat = new Map();
   // Viewer-only arrays indexed by original triangle ID, including holes without UV.
   const scales = {};
-  const levels = {UV_OUT_OF_CANVAS:1, UV_DISTORTED:1, UV_NEEDLE:2, UV_DEGENERATE:2, UV_OVERLAP:3};
+  const levels = {UV_OUT_OF_CANVAS:1, UV_DISTORTED:1, UV_NEEDLE:2, UV_DEGENERATE:2, UV_OVERLAP:3, SELFINT_CROSSING:3};
   function remember(code, face, other) {
     if (!face) return;
     const level = levels[code];
@@ -464,6 +464,8 @@ export function pickUvFace(layers, x, y, project) {
 
 // A doubling and a halving are equally far from the reference on this scale.
 export const UV_RAMP = ['#3544ae','#26bce1','#eff3db','#faaa38','#c52143'];
+// Defect heat colors mirror the 3D viewer palette (level 0..3).
+export const UV_HEAT_HEX = ['#296899','#ffbf39','#ff405c','#b275ff'];
 export function rampPosition(value, reference, octaves=2) {
   if (!(value>0 && reference>0 && Number.isFinite(value) && Number.isFinite(reference))) return null;
   return Math.min(1, Math.max(0, 0.5 + Math.log2(value/reference)/(2*octaves)));
@@ -491,3 +493,44 @@ export function faceScale(model, mode, pixels=0) {
   const reference = unitsPerUV>0 ? pixels/unitsPerUV : 0;
   return {reference, value:id=>stretch[id] ? reference/stretch[id] : 0};
 }
+
+// Map strict self-intersection vertex triples onto the UV faces so the 2D
+// navigator and island summaries can render the crossing defect heat.
+export function markCrossings(analyzer, samples) {
+  if (!samples?.length) return 0;
+  const byVert = new Map();
+  for (const face of analyzer.scales.faceById ?? []) {
+    for (const v of face?.verts ?? []) {
+      const set = byVert.get(v) ?? new Set();
+      set.add(face);
+      byVert.set(v, set);
+    }
+  }
+  const list = analyzer.samples.SELFINT_CROSSING ?? (analyzer.samples.SELFINT_CROSSING = []);
+  let marked = 0;
+  for (const triple of samples) {
+    const faceOf = off => {
+      const ids = triple.slice(off, off+3);
+      for (const face of byVert.get(ids[0]) ?? [])
+        if (ids.every(id => face.verts?.includes(id))) return face;
+      return null;
+    };
+    const a = faceOf(0), b = faceOf(3);
+    if (!a || !b || a === b || list.length >= 256) continue;
+    list.push([a, b]);
+    analyzer.heat.set(a.id, 3);
+    analyzer.heat.set(b.id, 3);
+    const charts = new Set();
+    for (const face of [a, b]) {
+      const chart = analyzer.scales.islandOf?.get(face);
+      if (chart) charts.add(chart);
+    }
+    for (const chart of charts) {
+      const stat = analyzer.scales.islandStats?.get(chart);
+      if (stat) stat.crossings = (stat.crossings || 0) + 1;
+    }
+    marked++;
+  }
+  return marked;
+}
+

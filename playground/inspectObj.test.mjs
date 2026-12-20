@@ -126,3 +126,18 @@ test('UV island context follows final connectivity, separates seams and handles 
     .8,.8,(u,v)=>[u,v]),null);
   assert.deepEqual(fitIsland(Array(100000).fill(faces[0]),320,false,false)(2.5,.5),[480,160]);
 });
+test('self-intersection findings project onto UV faces, heat and island stats', () => {
+  const cross = inspectObjText(
+    'v 0 0 0\nv 2 0 0\nv 0 2 0\n' +
+    'v 0.5 0.5 -1\nv 0.5 0.5 1\nv 3 3 1\n' +
+    'vt 0 0\nvt 1 0\nvt 0 1\n' +
+    'vt 0.5 0.5\nvt 0.5 0.9\nvt 0.9 0.5\n' +
+    'f 1/1 2/2 3/3\nf 4/4 5/5 6/6\n');
+  assert.ok(cross.selfIntersection.pairs);
+  const pairs = cross.uvSamples.SELFINT_CROSSING;
+  assert.deepEqual(pairs.map(pair => pair.map(f => f.id)), [[0,1]]);
+  assert.deepEqual([...cross.uvHeat.values()], [3,3]);
+  const stat = cross.uvScales.islandStats.get(cross.uvScales.islandOf.get(pairs[0][0]));
+  assert.equal(stat.crossings, 1);
+  assert.equal(cross.findings.some(f => f.code === 'SELFINT_CROSSING'), true);
+});

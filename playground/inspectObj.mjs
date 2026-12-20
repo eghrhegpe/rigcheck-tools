@@ -4,7 +4,7 @@ import {selfIntersectionStats} from './inspectSelfint.mjs';
 // 面角支持 v、v/vt、v//vn、v/vt/vn；vt 用于 UV 结构检查，vn 只计数。
 import {maxBytes} from './inspect.mjs';
 import {topologyStats, createUvAnalyzer, UV_DEGENERATE_WARN, MAX_UV_OVERLAP,
-  VERT_WARN} from './inspectMesh.mjs';
+  markCrossings, VERT_WARN} from './inspectMesh.mjs';
 
 function check(ok, code = 'format') { if (!ok) throw Error(code); }
 
@@ -102,6 +102,7 @@ export function inspectObjText(text) {
   }
   if (count > VERT_WARN) findings.push({code:'VERT_BUDGET', level:'INFO', where:{count}});
   const selfIntersection = selfIntersectionStats(parts);
+  markCrossings(uvAnalyzer, selfIntersection.samples);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
   const uvLayers = [{material:0, uv:Float32Array.from(vtCoords), indices:Int32Array.from(uvCorners),
     faceIds:Array.from({length:indices.length/3},(_,i)=>i)}];

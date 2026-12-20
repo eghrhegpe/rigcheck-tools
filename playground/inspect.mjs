@@ -1,6 +1,6 @@
 import {selfIntersectionStats} from './inspectSelfint.mjs';
 import {topologyStats, createUvAnalyzer, UV_DEGENERATE_WARN, MAX_UV_OVERLAP,
-  VERT_WARN, INFLUENCE_WARN, JOINT_PALETTE_WARN} from './inspectMesh.mjs';
+  markCrossings, VERT_WARN, INFLUENCE_WARN, JOINT_PALETTE_WARN} from './inspectMesh.mjs';
 import {inspectMaterial, materialFindings} from './inspectMaterial.mjs';
 
 // Read the original accessors. A renderer may normalize skin weights on import.
@@ -397,6 +397,7 @@ export function inspect(buffer, expectVrm = false) {
   const total = [...mass.values()].reduce((a,b)=>a+b,0);
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
   const selfIntersection = selfIntersectionStats(parts);
+  markCrossings(uvAnalyzer, selfIntersection.samples);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
   return {baseColors, uvLayers, uvScales:uvAnalyzer.scales, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
     multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), topology, uv, maxInfluences,

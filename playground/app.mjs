@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, uvProjection, pickUvFace, islandScaleOverlay} from './inspectMesh.mjs';
+import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -15,8 +15,8 @@ const words = {
   noValue:['Unavailable','无有效读数'],
   marks:['Markers','标记'],shading:['3D display','3D 显示'],solid:['Inspection','检查材质'],baseColor:['Base color','真实底色'],
   checker:['Checkerboard','棋盘格'],heat:['UV heatmap','UV 缺陷热力图'],pickColor:['Choose image','选择贴图'],
-  heatKey:['Purple: overlap · Red: collapsed / needle · Amber: distortion / outside · Blue: other · Gray: no UV',
-    '紫色 重叠 · 红色 塌陷或针状 · 黄色 畸变或越界 · 蓝色 其他 · 灰色 无 UV'],
+  heatKey:['Purple: overlap or crossing · Red: collapsed / needle · Amber: distortion / outside · Blue: other · Gray: no UV',
+    '紫色 重叠或穿插 · 红色 塌陷或针状 · 黄色 畸变或越界 · 蓝色 其他 · 灰色 无 UV'],
   noOverlap:['Overlap skipped','重叠已跳过'],gray:['Gray indicates missing UVs or texture','灰色表示缺少 UV 或贴图'],
   decoding:['Loading base color…','正在读取底色图…'],pickHint:['Choose the OBJ base color','请选择 OBJ 底色图'],
 
@@ -269,7 +269,8 @@ function uvNavigator(detail, samples, model, code) {
       const density = stat.density ? Math.round(stat.density)+' px/m' : '— px/m';
       return ['Island ','岛 '][lang]+'#'+stat.id+' · '+stat.faces+[' faces',' 面'][lang]+
         ' · UV '+stat.uvArea.toPrecision(3)+' · '+['stretch ','拉伸 '][lang]+stretch+
-        ' · '+['density ','密度 '][lang]+density;
+        ' · '+['density ','密度 '][lang]+density+
+        (stat.crossings ? ' · '+stat.crossings+[' crossings',' 穿插'][lang] : '');
     }).join('  /  ');
     const mode = $('shading')?.value;
     if (session.wholeIsland && mode &&
@@ -333,6 +334,22 @@ function uvNavigator(detail, samples, model, code) {
       }
       ctx.globalAlpha = 1;
     }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0,0,320,320); ctx.clip();
+    for (const [id, level] of model.uvHeat ?? []) {
+      const face = model.uvScales.faceById?.[id];
+      if (!face?.uv?.some(Number.isFinite)) continue;
+      ctx.beginPath();
+      for (let k=0;k<6;k+=2) {
+        const point = project(face.uv[k],face.uv[k+1]);
+        if (k) ctx.lineTo(...point); else ctx.moveTo(...point);
+      }
+      ctx.closePath();
+      ctx.globalAlpha = level === 3 ? 0.7 : 0.45;
+      ctx.fillStyle = UV_HEAT_HEX[level] ?? UV_HEAT_HEX[0];
+      ctx.fill();
+    }
+    ctx.restore();
     for (const j of [...dots.keys(),index]) {
       const [a,b] = dots[j];
       ctx.beginPath(); ctx.arc(a,b,j===index?9:5,0,2*Math.PI);
