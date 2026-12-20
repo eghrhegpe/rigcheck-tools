@@ -31,10 +31,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
-from rig.rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
-from rig.rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
+from core.rig_families import verdict as anatomy_verdict  # noqa: E402  （2026-12-20 下沉 core；无第三方依赖）
+from core.rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
 from core.glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
-    NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
+    NUM_COMPONENTS as _NUM_COMPONENTS, tri_count as _tri_count  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 from paths_hash import VOLUME_DIST, reports_root  # noqa: E402  报告根唯一事实源
 from proc_io import write_json  # noqa: E402
 
@@ -180,7 +180,6 @@ def gate(path, edge_mm=0.0, reports_dir=None):
     })
 
     total_verts = 0
-    total_tris = 0
     morph = 0
     has_j = has_w = has_j1 = False
     wsum_bad = zero_w = 0
@@ -216,8 +215,6 @@ def gate(path, edge_mm=0.0, reports_dir=None):
                         hi = rec.setdefault("_bbox_max", [-1e9, -1e9, -1e9])
                         lo[i] = min(lo[i], mn[i])
                         hi[i] = max(hi[i], mx[i])
-            if "indices" in p:
-                total_tris += g["accessors"][p["indices"]].get("count", 0) // 3
             if "JOINTS_1" in at or "WEIGHTS_1" in at:
                 has_j1 = True
             if "JOINTS_0" in at:
@@ -316,6 +313,7 @@ def gate(path, edge_mm=0.0, reports_dir=None):
                         for row in rows:
                             jmax = max(jmax, max(row))
 
+    total_tris = _tri_count(g)   # 与 docgen 同一口径（core.glbchunk.tri_count 单一实现）
     rec.update({
         "vertices": total_verts,
         "triangles": total_tris,

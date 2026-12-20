@@ -1811,10 +1811,22 @@ def _peek_codes(here: Path, rel: str):
 
 
 def _peek_rev(here: Path, rel: str) -> str:
-    """探针脚本自记的 REV 常量（只读源码取字面量，不 import）。"""
+    """探针脚本自记的 REV 常量（只读源码取字面量，不 import）。
+
+    2026-12-20：REV 可以下沉 core 后由 `from core.<mod> import REV` 再导出（glb_uv_peek
+    改走 core/uv_peek_rev.py，基础设施 docgen 只允许依赖 core），这里两条路都认：
+    本文件里直接 `REV = "..."` 优先，其次跟 `from core.<mod> import REV` 去 core/<mod>.py 取字面量。
+    """
     import registry
-    m = re.search(r'^REV\s*=\s*"([^"]+)"',
-                  registry.script_file(here, rel).read_text(encoding="utf-8", errors="replace"), re.M)
+    src = registry.script_file(here, rel).read_text(encoding="utf-8", errors="replace")
+    m = re.search(r'^REV\s*=\s*"([^"]+)"', src, re.M)
+    if not m:
+        mi = re.search(r'^\s*from\s+core\.(\w+)\s+import\s+REV\b', src, re.M)
+        if mi:
+            core_p = here / "core" / f"{mi.group(1)}.py"
+            if core_p.is_file():
+                m = re.search(r'^REV\s*=\s*"([^"]+)"',
+                              core_p.read_text(encoding="utf-8", errors="replace"), re.M)
     if not m:
         raise SystemExit(f"toollint: {rel} 缺 REV 常量，生成件无法渲染")
     return m.group(1)
@@ -2143,7 +2155,11 @@ def check_outfit_source_alignment(here: Path):
     """
     bad = []
     ss = (here / "infrastructure/registry/status_scan.py").read_text(encoding="utf-8")
-    vs = (here / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
+    # 2026-12-20：viewer_serve.py 分层后搬进 tools/viewer/（原 viewer/ 目录已撤），旧路径兜底认
+    _vs_p = here / "tools" / "viewer" / "viewer_serve.py"
+    if not _vs_p.is_file():
+        _vs_p = here / "viewer" / "viewer_serve.py"
+    vs = _vs_p.read_text(encoding="utf-8")
     js_files = [here / "defect_viewer" / "app.js"]
     js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
     js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())

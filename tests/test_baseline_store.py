@@ -5,7 +5,7 @@ import paths
 
 import numpy as np
 
-from infrastructure.reports import baseline_store as B
+from view import baseline_store as B
 from view import view_selfcheck as V
 from tools.viewer import edge_diff as E
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))

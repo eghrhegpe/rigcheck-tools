@@ -123,7 +123,7 @@ def _source_tri(asset_dir: Path) -> int | None:
     **版本优先**：同一资产常有多个版本件（百可花 v1 / v2-多视图），
     取**版本号最高**的那个——与人工约定一致（百可花的「下一步」写明用 v2）。
     """
-    from diagnostics.probes import obj_peek
+    from core import objfile   # tri_only 原在 diagnostics.probes.obj_peek，2026-12-20 下沉 core
     # R18-F1（继 R17-F4）：文件系统事实口径仍只扫一层——v3 三层（生成源（…）/智能网格/v1/）
     # 实测漏掉全部嵌套件，且退到 GLB 时错把 `.work`/`绑定成品` 的交付件当生成件
     # （丛雨 src_dirs=['.work','绑定成品']，读交付 GLB 49692 冒充生成件）。改调
@@ -134,15 +134,17 @@ def _source_tri(asset_dir: Path) -> int | None:
         try:
             # R15：tri 真源只要 tri_equiv → obj_peek.tri_only 快路（同一 tokenize 与折算，
             # 实测 4 件未出库资产 2.8s→~0.9s；全量 peek 的拓扑/焊接在这里用不上）
-            return obj_peek.tri_only(str(best))
+            return objfile.tri_only(str(best))
         except Exception:
             pass
     glbs = sorted(status_scan._mesh_files(asset_dir, ".glb"))
     if glbs:
         best = max(glbs, key=lambda f: _ver_rank(f.stem))
         try:
-            from tools.glb import glb_gate
-            return glb_gate.gate(str(best)).get("triangles")
+            # 2026-12-20：不再调领域闸门 glb_gate（基础设施只依赖 core）；三角面口径单源 = core.glbchunk.tri_count
+            from core import glbchunk
+            js, _ = glbchunk.load(str(best))
+            return glbchunk.tri_count(js)
         except Exception:
             return None
     return None
@@ -610,7 +612,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     rev 列就是防线：不等于当前 `glb_uv_peek.REV` 的行标 ⚠，说明该件读数出自旧解析，须重跑。
     """
     import json as _json
-    from tools.glb import glb_uv_peek
+    from core.uv_peek_rev import REV as _UV_PEEK_REV   # 2026-12-20 下沉 core（原 glb_uv_peek.REV）
     base = reports_root(effective_tool_root(root)) / "uv"
 
     rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
@@ -631,7 +633,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
         isl = d.get("island_density") or {}
         desc = d.get("tex_desc") or "无"
         rev = d.get("rev")
-        rev_s = rev if rev == glb_uv_peek.REV else f"⚠ {rev or '无 rev'}"
+        rev_s = rev if rev == _UV_PEEK_REV else f"⚠ {rev or '无 rev'}"
         blur = ("—" if isl.get("blurred_lt500") is None
                 else f"{isl.get('blurred_lt500')}（{isl.get('blur_area_pct', 0)}%）")
         rows.append(f"| {rp.parent.name} | `{d.get('file', '—')}` | {rev_s} | {isl_n} "
@@ -913,7 +915,7 @@ def _render_tool_index(root: Path, truth: dict) -> str:
 
 
 def _render_uv_terms(root: Path, truth: dict) -> str:
-    """docs/017 §十二 的 UV 指标术语表：真源 = 工具仓 `uv/uv_terms.py` 本身。
+    """docs/017 §十二 的 UV 指标术语表：真源 = 工具仓 `core/uv_terms.py` 本身（2026-12-20 自 uv/ 下沉 core）。
 
     表是 `uv_terms.to_markdown()` 的逐字输出（指标/别名数量见 uv_terms --check，不在这里写死；别名在表里带「」引用，便于词形机检放过“引用旧词”）。做成生成块而不是手抄：
     指标名是测试按**运行时返回键**对账的那一份（tests/test_uv_metric_terms.py），
@@ -921,7 +923,7 @@ def _render_uv_terms(root: Path, truth: dict) -> str:
 
     不读 truth：uv_terms 是静态注册表，与资产账本无关。
     """
-    from uv import uv_terms as UT
+    from core import uv_terms as UT   # 2026-12-20 下沉 core（基础设施只依赖 core）
     return UT.to_markdown()
 
 
@@ -960,7 +962,7 @@ SOURCES = {
     "docs-index": ("docs/[0-9]*.md",),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
     # 术语表真源 = 注册表模块本身（静态，不读账本）；挂 glob 只为 block_guard 判「模块在不在」。
-    "uv-terms": ("_rigcheck/uv/uv_terms.py",),
+    "uv-terms": ("_rigcheck/core/uv_terms.py",),   # 2026-12-20 下沉 core（原 uv/uv_terms.py）
     # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
     # 挂这条 glob 是为了 block_guard：docs/decisions/ 被清空时「现算出空表」必须拒写而不是覆盖。
     # 真源多一条 status.json：「影响」列要点名资产（pending_decisions），只看 ADR 文件算不出来。

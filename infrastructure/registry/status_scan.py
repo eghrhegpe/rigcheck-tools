@@ -1257,7 +1257,7 @@ def _collect_judgement(ctx):
                  f"files.part_map → {_pm_path} 不存在：role 选择键已声明但盘上无映射表")
         elif _gp_hit is not None:
             try:
-                from part import part_map as _pm  # noqa: E402
+                from core import part_map as _pm  # noqa: E402  （2026-12-20 下沉 core）
                 _pm_res = _pm.check(str(_gp_hit), str(_pm_hit))
             except Exception as _e:  # noqa: BLE001
                 flag("yellow", "PART_MAP_STALE", f"part_map 校验异常: {_e}")

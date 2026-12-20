@@ -356,3 +356,17 @@ def mesh_cloud(path, require_tri=True):
     if not xs:
         raise ValueError("GLB 里没有可读的 POSITION 三角面")
     return len(xs), (xs, ys, zs), faces
+
+def tri_count(doc: dict) -> int:
+    """三角面总数：每个 primitive 的索引访问器 count // 3 求和（无 indices 的 primitive 不计）。
+
+    单一实现：glb_gate.gate 的 `triangles` 与 docgen `_source_tri` 的 GLB 分支都走这里，
+    阈值判据与文档读数不会各算各的（2026-12-20）。
+    """
+    total = 0
+    accs = doc.get("accessors") or []
+    for m in doc.get("meshes") or []:
+        for prim in m.get("primitives") or []:
+            if "indices" in prim:
+                total += accs[prim["indices"]].get("count", 0) // 3
+    return total

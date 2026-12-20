@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from uv import uv_terms as T
+from core import uv_terms as T  # 2026-12-20 下沉 core（原 uv/uv_terms.py）
 from uv import uv_injectivity as INJ
 from uv import uv_legalize as LG
 from uv import uv_global_pack as GP
@@ -217,7 +217,7 @@ def test_docgen_generator_registered_and_same_source():
     assert g is not None, 'GENERATORS 缺 uv-terms'
     renderer, docglobs = g
     assert any('017' in x for x in docglobs), docglobs
-    assert docgen.SOURCES.get('uv-terms') == ('_rigcheck/uv/uv_terms.py',)
+    assert docgen.SOURCES.get('uv-terms') == ('_rigcheck/core/uv_terms.py',)
     assert renderer(None, None) == T.to_markdown()
 
 
@@ -229,10 +229,10 @@ def test_docgen_check_and_write_roundtrip():
     td = tempfile.mkdtemp()
     root = Path(td)
     (root / 'docs').mkdir(parents=True)
-    (root / '_rigcheck' / 'uv').mkdir(parents=True)
+    (root / '_rigcheck' / 'core').mkdir(parents=True)
     import shutil
-    shutil.copy(os.path.join(HERE, 'uv', 'uv_terms.py'),
-                root / '_rigcheck' / 'uv' / 'uv_terms.py')
+    shutil.copy(os.path.join(HERE, 'core', 'uv_terms.py'),
+                root / '_rigcheck' / 'core' / 'uv_terms.py')
     doc = root / 'docs' / '017-GLOSSARY.md'
     body = T.to_markdown().replace('| `uv_area_frac` |', '| `uv_area_frak` |', 1)
     doc.write_text(f'# 017\n\n<!-- auto:uv-terms -->\n{body}\n<!-- /auto -->\n', encoding='utf-8')

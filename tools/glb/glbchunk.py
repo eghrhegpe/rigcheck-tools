@@ -30,5 +30,6 @@ from core.glbchunk import (  # noqa: F401  兼容转发（旧路径）
     parse_strict,
     read_accessor,
     read_stream_json,
+    tri_count,
     write,
 )

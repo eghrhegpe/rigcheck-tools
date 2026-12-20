@@ -109,7 +109,7 @@ def families_present(names: list) -> set:
     if not names:
         return set()
     try:
-        from rig.rig_families import classify_all
+        from core.rig_families import classify_all
         cls = classify_all(list(names))
     except Exception:                # noqa: BLE001 - 分类器不在=不做该层降噪
         return set()

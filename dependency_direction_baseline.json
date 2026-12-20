@@ -2,9 +2,6 @@
  "schema": 1,
  "note": "依赖方向存量冻结（tests/test_dep_direction.py --write-baseline 生成；只减不增）",
  "frozen": {
-  "core": {
-   "core/quickcheck.py": 1
-  },
   "domain": {
    "agent/agent_api.py": 1,
    "anim/anim_clip_suite.py": 1,
@@ -150,8 +147,9 @@
    "variant/variant_scan.py": 5,
    "variant/variant_select.py": 6,
    "variant/variant_selection_check.py": 2,
+   "view/baseline_store.py": 2,
    "view/view_compare.py": 4,
-   "view/view_selfcheck.py": 7,
+   "view/view_selfcheck.py": 6,
    "vrm/vrm_inject.py": 1,
    "weight/weight_arm.py": 1,
    "weight/weight_bind_contract.py": 1,
@@ -170,13 +168,6 @@
    "weight/weight_profile.py": 1,
    "weight/weight_prune4.py": 1,
    "weight/weight_rebind.py": 4
-  },
-  "infrastructure": {
-   "infrastructure/ci/prune_compat_links.py": 1,
-   "infrastructure/docs/docgen.py": 4,
-   "infrastructure/registry/run_runtime.py": 1,
-   "infrastructure/registry/status_scan.py": 1,
-   "infrastructure/reports/baseline_store.py": 4
   }
  }
 }

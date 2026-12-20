@@ -11,8 +11,8 @@
 `tests/test_uv_metric_terms.py` 把各公开函数的真实返回键与注册表对账，漏登记即 FAIL。
 
 用法：
-  python _rigcheck/uv/uv_terms.py --doc     # 打印 markdown 表（贴进 017 §十二）
-  python _rigcheck/uv/uv_terms.py --check   # 自检：别名指向、必填字段、键名冲突
+  python _rigcheck/core/uv_terms.py --doc     # 打印 markdown 表（贴进 017 §十二）
+  python _rigcheck/core/uv_terms.py --check   # 自检：别名指向、必填字段、键名冲突
 """
 from __future__ import annotations
 

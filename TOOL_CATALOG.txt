@@ -329,7 +329,6 @@ infrastructure/registry/status_schema.py
 infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
 infrastructure/reports/backup_manifest.py
-infrastructure/reports/baseline_store.py
 infrastructure/reports/brief.py
 infrastructure/reports/criteria_audit.py
 infrastructure/reports/critique_log.py
@@ -1061,7 +1060,6 @@ uv/uv_strand_cut.py
 uv/uv_swap.py
 uv/uv_swap_blend.py
 uv/uv_swap_core.py
-uv/uv_terms.py
 uv/uv_tex_check.py
 uv/uv_texel_metrics.py
 uv/uv_topology.py
@@ -1078,6 +1076,7 @@ variant/variant_redesign_check.py
 variant/variant_scan.py
 variant/variant_select.py
 variant/variant_selection_check.py
+view/baseline_store.py
 view/view_compare.py
 view/view_contract.py
 view/view_io.py

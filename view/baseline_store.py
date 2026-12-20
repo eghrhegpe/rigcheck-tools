@@ -1,4 +1,7 @@
-"""基线存储：env_hash + pose_hash 三级索引，显式审批，不做自动漂移。
+"""baseline_store.py — 基线存储：env_hash + pose_hash 三级索引，显式审批，不做自动漂移。
+
+2026-12-20 从 infrastructure/reports/ 移入 view/：它是「视图边缘回归」的基线库，
+读侧全是 viewer/view 域（shot_cmd / view_selfcheck），不该长在基础设施里。
 
 结构：
 {
@@ -32,9 +35,10 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 仓根（2026-12-20 从 infrastructure/reports 移入 view：父目录少一层）
 from proc_io import json_sha16, read_json, write_json  # noqa: E402
 from view.view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
+from core import sidecar_contract as _SC  # noqa: E402  机位归一化（2026-12-20 下沉 core）
 from tools.gate.image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
 from tools.viewer import edge_diff as E  # noqa: E402
 
@@ -91,9 +95,8 @@ def view_signature_from_sidecar(side: dict) -> str | None:
     cams 先经 sidecar_contract 归一化：legacy 的 16-float 列表与 spec 的
     {ortho_scale,loc,matrix} 都收成同一种矩阵列表，同一机位才不会因写法不同换签名。
     """
-    from tools.gate import sidecar_contract as SC
-    cams = SC.normalize_cams(side.get("cams"))
-    front = SC.normalize_front_dir(side.get("front_dir"))
+    cams = _SC.normalize_cams(side.get("cams"))
+    front = _SC.normalize_front_dir(side.get("front_dir"))
     if not cams and front is None:
         return None
     return stable_hash({"front_dir": front, "cams": cams})

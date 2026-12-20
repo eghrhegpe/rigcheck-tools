@@ -16,6 +16,7 @@ from paths_hash import sha256_of  # noqa: E402
 from rigcheck_util import write_json, asset_dir_candidates, repo_rel  # noqa: E402
 from infrastructure.registry import status_scan  # noqa: E402
 from infrastructure.registry import run_runtime as rt  # noqa: E402
+from tools.viewer import shotlib as _shotlib  # noqa: E402  截图标注（annotate_cells 已上移到 shotlib）
 
 
 def _overlay_asset_glb(ad: Path):
@@ -114,7 +115,7 @@ def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
         except ValueError:
             data = None
     if res.returncode == 0 and out_png.is_file() and data:
-        rt.annotate_cells(out_png, [], note="IoU=%.4f · 长宽比=%.4f · 躯干带误差 均%.1f%%/峰%.1f%%" % (
+        _shotlib.annotate_cells(out_png, [], note="IoU=%.4f · 长宽比=%.4f · 躯干带误差 均%.1f%%/峰%.1f%%" % (
             data.get("iou", 0.0), data.get("aspect_ratio_model_over_ref", 0.0),
             data.get("torso_width_err_mean", 0.0) * 100.0,
             data.get("torso_width_err_max", 0.0) * 100.0), pos="top")

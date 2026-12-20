@@ -10,10 +10,15 @@ import argparse, json, re
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from pathlib import Path
-from shot.shot_audit import _load
+import riglib   # read_json_or：根级公共层（基础设施不 import shot 领域包）
 import paths
 
 REPORTS = paths.REPORTS
+
+
+def _load(p):
+    """读基线（坏/缺 → {}）；与 shot.shot_audit._load 同一实现（riglib.read_json_or）。"""
+    return riglib.read_json_or(p, {})
 
 
 def _refs(reports: Path):

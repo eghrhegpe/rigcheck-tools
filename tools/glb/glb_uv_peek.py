@@ -38,7 +38,7 @@ rigcheck_util.ensure_utf8_stdio()
 # 读数指纹：改解析/改判据必须 +1（viewer 与 doctor 据此判「重导过没重固化」，同 overlay 的 tool_version 口径）
 # 2026-12-01a: JPEG SOF 偏移修正（旧版把「分量数<<8|首分量id」读成宽=769）→ tex_desc / texel 密度 / total_texels 全重算
 # 2026-12-01b: 判词拆成三问（方法/观感/成本）+ 会糊改按**面积**判 + 阈值收进 rigcheck_util → 旧 rev 读数不可横比
-REV = "2026-12-19e"
+from core.uv_peek_rev import REV  # noqa: E402  单一实现在 core（基础设施 docgen 也要读）
 
 
 def load_glb(path):

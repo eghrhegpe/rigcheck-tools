@@ -180,7 +180,7 @@ def cmd_shots(a) -> int:
                            "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
                     if bs and not _noarm:
                         rt._die("pose_hash 为空，拒绝登记/比对基线")
-                from infrastructure.reports import baseline_store as _B
+                from view import baseline_store as _B
                 env = _B.env_from_sidecar(side)
                 ver = _B.major_blender(side.get("blender_version") or "")
                 if getattr(a, "env_hash", None) and a.env_hash != env:
