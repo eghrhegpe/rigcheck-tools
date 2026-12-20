@@ -215,6 +215,58 @@ def t_l0_illegal_index():
     print('OK l0_illegal_index')
 
 
+def _assert_bad_face_data(F, FT):
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    VT = np.array([[0.1, 0.1], [0.4, 0.1], [0.4, 0.4], [0.1, 0.4]], float)
+    r = GT.gate_tier(V, VT, F, FT, res=128)
+    assert r['schema'] == 'uv_gate_tier/v1', r
+    assert r['verdict']['tiers']['L0'] == 'FAIL', r
+    assert r['verdict']['overall'] == 'FAIL', r
+    assert r['verdict']['not_evaluated_tiers'] == ['L1', 'L2', 'L3'], r
+    assert r['verdict']['reasons'] and any(d['severity'] == 'hard' for d in r['defects']), r
+    return r
+
+
+def t_l0_missing_ft_row():
+    _assert_bad_face_data([[0, 1, 2], [0, 2, 3]], [[0, 1, 2]])
+
+
+def t_l0_excess_ft_row():
+    _assert_bad_face_data([[0, 1, 2]], [[0, 1, 2], [0, 2, 3]])
+
+
+def t_l0_short_ft_face():
+    _assert_bad_face_data([[0, 1, 2, 3]], [[0, 1, 2]])
+
+
+def t_l0_long_ft_face():
+    _assert_bad_face_data([[0, 1, 2]], [[0, 1, 2, 3]])
+
+
+def t_l0_negative_f_index():
+    _assert_bad_face_data([[0, 1, -1]], [[0, 1, 2]])
+
+
+def t_l0_out_of_range_f_index():
+    _assert_bad_face_data([[0, 1, 4]], [[0, 1, 2]])
+
+
+def t_l0_fractional_f_index():
+    _assert_bad_face_data([[0, 1, 2.5]], [[0, 1, 2]])
+
+
+def t_l0_malformed_uv_and_missing_geometry_are_distinct():
+    V, VT, F, FT = _mesh([[(0.1, 0.1), (0.7, 0.1), (0.1, 0.7)]])
+    invalid = GT.gate_tier(V, VT[:, 0], F, FT, res=128)
+    assert invalid['verdict']['tiers']['L0'] == 'FAIL', invalid
+    assert invalid['verdict']['not_evaluated_tiers'] == ['L1', 'L2', 'L3'], invalid
+    uv_only = GT.gate_tier(None, VT, F, FT, res=128)
+    assert uv_only['verdict']['tiers']['L0'] == 'PASS', uv_only
+    assert uv_only['raw']['coverage_analytical'] > 0, uv_only
+    assert uv_only['raw']['density_p5_ratio'] is None, uv_only
+    assert 'not_evaluated_tiers' not in uv_only['verdict'], uv_only
+
+
 # ------------------------------------------------- 样本 (g) 退化零面积面
 def t_degenerate_zero_area():
     # 三点共线 → UV 零面积退化面
@@ -248,7 +300,10 @@ CASES = [t_clean_uv, t_whole_island_mirror, t_local_fold, t_legal_stack_reuse,
          t_equal_area_and_centroid_are_not_proof_of_stacked_reuse,
          t_nearly_coincident_stack_remains_a_reuse_candidate,
          t_unexpected_overlap, t_l0_nonfinite_uv, t_l0_missing_corner,
-         t_l0_illegal_index, t_degenerate_zero_area, t_return_contract]
+         t_l0_illegal_index, t_l0_missing_ft_row, t_l0_excess_ft_row,
+         t_l0_short_ft_face, t_l0_long_ft_face, t_l0_negative_f_index,
+         t_l0_out_of_range_f_index, t_l0_fractional_f_index,
+         t_l0_malformed_uv_and_missing_geometry_are_distinct, t_degenerate_zero_area, t_return_contract]
 
 if __name__ == '__main__':
     for c in CASES:

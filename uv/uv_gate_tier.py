@@ -26,6 +26,8 @@
     "thresholds": {实际取用的阈值与来源}
   }
 
+L0 失败时 verdict.not_evaluated_tiers 列明未执行的层；对应 tiers 值仅为兼容占位。
+
 用法：
   python3 uv/uv_gate_tier.py <asset.obj> [--res 2048] [--json out.json]
   退出码：0 PASS / 1 FAIL / 2 WARN。函数入口 gate_tier(V, VT, F, FT)。
@@ -101,51 +103,77 @@ def _uv_bbox(VT, face_ids, F, FT):
 
 
 # ------------------------------------------------------------------ L0 数据合法性
+def _coords(values, width):
+    if values is None:
+        return None
+    try:
+        arr = np.asarray(values, float)
+    except (TypeError, ValueError, OverflowError):
+        return np.empty((0, 0), float)
+    return arr.reshape(0, width) if arr.shape == (0,) else arr
+
+
 def _l0_checks(V, VT, F, FT):
     defects = []
-    n_faces = len(F) if F is not None else 0
-    if VT is None or len(VT) == 0:
+    n_faces = len(F) if F.ndim else 0
+    raw = {"faces": n_faces, "zero_uv": VT is None or VT.shape == (0, 2)}
+
+    def invalid_shape(reason):
+        defects.append(_defect("invalid_face", [], [], None, None, {"reason": reason}))
+
+    if F.ndim not in (1, 2):
+        invalid_shape("F 必须是逐面角点索引列表")
+    if raw["zero_uv"]:
         defects.append(_defect("zero_uv", list(range(n_faces)), [], None, 1.0,
                                {"reason": "VT 为空：该件没有 UV（零 UV 白模），无法采样"}))
-        return defects, {"faces": n_faces, "zero_uv": True}
+        return defects, raw
+    if VT.ndim != 2 or VT.shape[1] != 2:
+        invalid_shape("VT 必须是 N×2 数值坐标")
+    if V is not None and (V.ndim != 2 or V.shape[1] != 3):
+        invalid_shape("V 必须是 N×3 数值坐标，或省略")
+    if FT.ndim not in (1, 2) or len(FT) != n_faces:
+        invalid_shape("F 和 FT 的面数必须一致")
+    if defects:
+        return defects, raw
 
-    vt = np.asarray(VT, float)
-    if not np.isfinite(vt).all():
-        bad = np.unique(np.where(~np.isfinite(vt))[0])
+    if not np.isfinite(VT).all():
+        bad = np.unique(np.where(~np.isfinite(VT))[0])
         defects.append(_defect("nonfinite_uv", [], [], None, None,
                                {"vt_ids": [int(x) for x in bad],
                                 "reason": "UV 坐标含 NaN/Inf"}))
-    if V is not None and len(V):
-        vv = np.asarray(V, float)
-        if not np.isfinite(vv).all():
-            defects.append(_defect("nonfinite_vertex", [], [], None, None,
-                                   {"reason": "3D 顶点含 NaN/Inf"}))
+    if V is not None and not np.isfinite(V).all():
+        defects.append(_defect("nonfinite_vertex", [], [], None, None,
+                               {"reason": "3D 顶点含 NaN/Inf"}))
 
     missing, illegal, invalid = [], [], []
-    nvt = len(vt)
-    for fi in range(n_faces):
-        ft = FT[fi]
-        ft = [None if x is None else int(x) for x in ft]
-        if len(ft) < 3:
+    index_types = (int, np.integer)
+    for fi, (f, ft) in enumerate(zip(F, FT)):
+        if (not isinstance(f, (list, tuple, np.ndarray))
+                or not isinstance(ft, (list, tuple, np.ndarray))
+                or (isinstance(f, np.ndarray) and not f.ndim)
+                or (isinstance(ft, np.ndarray) and not ft.ndim)
+                or len(f) < 3 or len(f) != len(ft)):
             invalid.append(fi)
             continue
-        for ti in ft:
-            if ti is None or ti < 0:
-                missing.append(fi)
-                break
-            if ti >= nvt:
-                illegal.append(fi)
-                break
+        if any(not isinstance(x, index_types) or isinstance(x, bool)
+               or x < 0 or (V is not None and x >= len(V)) for x in f):
+            illegal.append(fi)
+            continue
+        if any(x is not None and (not isinstance(x, index_types) or isinstance(x, bool)
+                                  or x < -1 or x >= len(VT)) for x in ft):
+            illegal.append(fi)
+        if any(x is None or (isinstance(x, index_types) and x == -1) for x in ft):
+            missing.append(fi)
     if missing:
         defects.append(_defect("missing_corner", missing, [], None, None,
                                {"reason": "面角点 UV 索引缺失（-1/空），无法取 UV 坐标"}))
     if illegal:
         defects.append(_defect("illegal_index", illegal, [], None, None,
-                               {"reason": "UV 索引越界（≥ vt 数量）"}))
+                               {"reason": "V/VT 角点索引越界或不是整数"}))
     if invalid:
         defects.append(_defect("invalid_face", invalid, [], None, None,
-                                {"reason": "面角数 <3"}))
-    return defects, {"faces": n_faces, "zero_uv": False}
+                               {"reason": "F/FT 面角数不相等、少于 3 或无角点行"}))
+    return defects, raw
 
 
 # ------------------------------------------------------------------ L1 映射合法性
@@ -324,8 +352,9 @@ def _face_areas(V, VT, F, FT):
         f = [int(v) for v in F[fi]]; t = [int(x) for x in FT[fi]]
         for k in range(1, len(f) - 1):
             vid3 = (f[0], f[k], f[k + 1]); vt3 = (t[0], t[k], t[k + 1])
-            p = [V[v] for v in vid3]
-            a3[fi] += 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
+            if V is not None:
+                p = [V[v] for v in vid3]
+                a3[fi] += 0.5 * float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0])))
             q = [VT[vi] for vi in vt3]
             s2 = float((q[1][0] - q[0][0]) * (q[2][1] - q[0][1])
                        - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]))
@@ -534,8 +563,7 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
     优先级高于形状候选）。返回结构见模块 docstring。
     """
     rules, params = _thresholds()
-    V = None if V is None else np.asarray(V, float)
-    VT = np.asarray(VT, float) if VT is not None else np.empty((0, 2), float)
+    V, VT = _coords(V, 3), _coords(VT, 2)
     F = np.asarray(F, dtype=object) if F is not None else np.empty((0,), dtype=object)
     FT = np.asarray(FT, dtype=object) if FT is not None else np.empty((0,), dtype=object)
 
@@ -578,12 +606,15 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None):
             or any(d["severity"] == "warn" for d in defects))
     overall = "FAIL" if blocking else ("WARN" if warn else "PASS")
 
+    verdict = {"overall": overall, "tiers": tiers,
+               "reasons": reasons["L0"] + reasons["L1"] + reasons["L2"]}
+    if tiers["L0"] == "FAIL":
+        verdict["not_evaluated_tiers"] = ["L1", "L2", "L3"]
     return {
         "schema": SCHEMA,
         "raw": raw,
         "defects": defects,
-        "verdict": {"overall": overall, "tiers": tiers,
-                    "reasons": reasons["L0"] + reasons["L1"] + reasons["L2"]},
+        "verdict": verdict,
         "thresholds": {"rules": rules, "params": params, "provisional": True},
     }
 
@@ -626,9 +657,10 @@ def main(argv=None):
         return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
     r = gate_tier_obj(a.obj, res=a.res)
     v = r["verdict"]
+    shown = v["tiers"] | dict.fromkeys(v.get("not_evaluated_tiers", ()), "NOT_RUN")
     print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (
-        _os.path.basename(a.obj), v["overall"], v["tiers"]["L0"], v["tiers"]["L1"],
-        v["tiers"]["L2"], v["tiers"]["L3"]))
+        _os.path.basename(a.obj), v["overall"], shown["L0"], shown["L1"],
+        shown["L2"], shown["L3"]))
     for s in v["reasons"]:
         print("  - " + s)
     if a.json:
