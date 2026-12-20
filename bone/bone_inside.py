@@ -357,7 +357,7 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
     from mathutils import Vector
     import numpy as np
 
-    from tools.viewer import render_common as rc
+    from core import render_common as rc
     import riglib
     from core.facing import resolve_front
 

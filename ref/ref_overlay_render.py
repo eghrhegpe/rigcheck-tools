@@ -38,7 +38,7 @@ from core import facing as facing_mod                 # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.eval import eval_mesh_world_array  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
-from tools.viewer import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
+from core import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
 from core.view_cam import aim_at  # noqa: E402
 
 

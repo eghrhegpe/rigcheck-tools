@@ -44,7 +44,7 @@ from mathutils import Vector
 
 from core import facing as facing_mod                 # noqa: E402  骨架正面轴判据
 from core import obj_facing                            # noqa: E402  无骨架白模几何朝向判据
-from tools.viewer import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
+from core import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
 from core.view_cam import aim_at  # noqa: E402
 from tools.viewer import shotlib as S                   # noqa: E402
 from core import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）

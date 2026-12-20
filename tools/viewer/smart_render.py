@@ -32,7 +32,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
-from tools.viewer import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
+from core import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from core.obj_import import import_obj_welded  # noqa: E402
 
 argv = _argv()

@@ -26,7 +26,7 @@ if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 ROOT = TOOL_REPO_ROOT
-from tools.viewer import render_common  # noqa: E402
+from core import render_common  # noqa: E402
 
 
 def _load_meshes(paths):

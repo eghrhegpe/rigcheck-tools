@@ -2455,6 +2455,12 @@ def check_render_common_mirror(here: Path):
             return Skipped("无 run.py 且无 render_common.py：口径单源契约不适用")
         return ["render_common.py 缺失（口径单源本体，别删）"]
     rtext = rc_file.read_text(encoding="utf-8", errors="replace")
+    # 2026-12-20：实现下沉 core/render_common.py，tools/viewer 保留兼容转发；规则查真正实现。
+    if "唯一实现在 core/render_common.py" in rtext:
+        impl = here / "core" / "render_common.py"
+        if impl.is_file():
+            rc_file = impl
+            rtext = rc_file.read_text(encoding="utf-8", errors="replace")
     bad = []
     for fn in ("setup_gray_workbench", "setup_tex_eevee", "create_ortho_cam"):
         if f"def {fn}(" not in rtext:
@@ -2465,7 +2471,9 @@ def check_render_common_mirror(here: Path):
             bad.append(f"{name} 不在盘（登记在册的口径消费者）")
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
-        if not any(k in text for k in ("import render_common", "from tools.viewer import render_common", "from tools.viewer.render_common import")):
+        if not any(k in text for k in ("import render_common", "from core import render_common",
+                                       "from core.render_common import", "from tools.viewer import render_common",
+                                       "from tools.viewer.render_common import")):
             bad.append(f"{name} 未 import render_common（口径脱源）")
         for i, ln in enumerate(text.splitlines(), 1):
             s = ln.strip()

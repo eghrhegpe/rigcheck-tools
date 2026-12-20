@@ -25,7 +25,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-from tools.viewer import render_common   # noqa: E402
+from core import render_common   # noqa: E402
 from tools.viewer import shotlib as S    # noqa: E402
 from core import sidecar_contract as SC  # noqa: E402
 

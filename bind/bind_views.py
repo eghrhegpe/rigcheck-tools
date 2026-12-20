@@ -46,7 +46,7 @@ from core import palette_util as pu  # noqa: E402
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from core import heat_palette  # noqa: E402  热力色标唯一实现（图例脚本共用同一份）
 from core import pose_util    # noqa: E402
-from tools.viewer import render_common  # noqa: E402  出图守门单源（docs/1164）
+from core import render_common  # noqa: E402  出图守门单源（docs/1164）
 from tools.viewer import shotlib as S  # noqa: E402  （相机/采样唯一实现）
 from core import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
 

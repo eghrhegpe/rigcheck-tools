@@ -37,7 +37,7 @@ except ModuleNotFoundError:       # pragma: no cover
     bpy = None
     Vector = None
 
-from tools.viewer import render_common            # noqa: E402
+from core import render_common            # noqa: E402
 import riglib                   # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 from rigcheck_util import (parse_kv_argv as opts, ensure_utf8_stdio,     # noqa: E402
