@@ -296,27 +296,10 @@ def unfold(points, faces, cuts, blender, path):
     return triangles
 
 
-def generate(points, faces, blender, bias, crease, **options):
-    """Unwrap one strand. Axis and root seeds default to the original Y-up hair path.
-
-    可选配置通过 params 映射或关键字覆盖传入。
-    """
-    params = options.pop("params", None)
-    cfg = normalize_generate_params(params, **options)
-    if cfg["strength"] is _REQUIRED:
-        raise TypeError("generate() missing required argument: 'strength'")
-    if cfg["directory"] is _REQUIRED:
-        raise TypeError("generate() missing required argument: 'directory'")
-    strength = cfg["strength"]
-    directory = cfg["directory"]
-    refine = cfg["refine"]
-    axis = cfg["axis"]
+def _prepare_growth_field(points, faces, cfg, axis):
     root_vertices = cfg["root_vertices"]
     root_vertex = cfg["root_vertex"]
     root_fraction = cfg["root_fraction"]
-    axis = axis_index(axis)
-    if not 0 < root_fraction < 1:
-        raise ValueError('root_fraction must be between 0 and 1')
     domain = np.arange(len(faces))
     span = np.ptp(points[:, axis])
     if span <= 0:
@@ -332,6 +315,28 @@ def generate(points, faces, blender, bias, crease, **options):
         local = np.asarray(root_vertices, dtype=int)
         center = points[local].mean(0)
         root_vertex = int(local[np.argmin(np.linalg.norm(points[local] - center, axis=1))])
+    return root_vertex, span, distance, growth, seeds
+
+
+def generate(points, faces, blender, bias, crease, **options):
+    """Unwrap one strand. Axis and root seeds default to the original Y-up hair path.
+
+    可选配置通过 params 映射或关键字覆盖传入。
+    """
+    params = options.pop("params", None)
+    cfg = normalize_generate_params(params, **options)
+    if cfg["strength"] is _REQUIRED:
+        raise TypeError("generate() missing required argument: 'strength'")
+    if cfg["directory"] is _REQUIRED:
+        raise TypeError("generate() missing required argument: 'directory'")
+    strength = cfg["strength"]
+    directory = cfg["directory"]
+    refine = cfg["refine"]
+    axis = axis_index(cfg["axis"])
+    root_fraction = cfg["root_fraction"]
+    if not 0 < root_fraction < 1:
+        raise ValueError('root_fraction must be between 0 and 1')
+    root_vertex, span, distance, growth, seeds = _prepare_growth_field(points, faces, cfg, axis)
     cuts = longitudinal(points, faces, distance, growth, bias=bias, crease=crease,
                         axis=axis, root_vertex=root_vertex)
     triangles = unfold(points, faces, cuts, blender, directory / 'unwrapped.obj')
