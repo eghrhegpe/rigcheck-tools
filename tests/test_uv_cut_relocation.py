@@ -263,3 +263,24 @@ class CutTests(unittest.TestCase):
         swaps = [extra for _,_,extra in moves if isinstance(extra,dict)]
         self.assertTrue(swaps)
         self.assertTrue(all(item['close']==[0,3] for item in swaps))
+
+    def test_progressive_gap(self):
+        top = np.array([[0,1,2],[0,2,3]])
+        old = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])[top]
+        old[1] += [.05,.1]
+        axis = np.array([[0.,-1.],[0.,-1.]])
+        log = {}
+        seed = cut.c.progressive_weld(top,old,axis,axis,log)
+        self.assertIsNotNone(seed,log)
+        self.assertGreaterEqual(len(log['path']),4)
+        self.assertTrue(all(p['min_area2']>0 and p['max_turn']<15 for p in log['path']))
+        self.assertAlmostEqual(log['path'][-1]['progress'],1.)
+
+    def test_progressive_incompatible_tangents(self):
+        top = np.array([[0,1,2],[0,1,2]])
+        old = np.array([[[0.,0.],[1.,0.],[0.,1.]]]*2)
+        old[1] *= -1
+        axis = np.array([[0.,-1.],[0.,-1.]])
+        log = {}
+        self.assertIsNone(cut.c.progressive_weld(top,old,axis,axis,log))
+        self.assertTrue(all(p['progress']<1 and p['max_turn']<15 for p in log['path']))

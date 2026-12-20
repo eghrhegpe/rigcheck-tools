@@ -633,8 +633,9 @@ def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=No
             if factor is not None:
                 total = solve_triangular(factor,total,lower=True,check_finite=False)
             return .5*(gap@gap+np.sum(cross**2)+1e-7*(z@z)),total.ravel()+1e-7*z
-        x = minimize(feasibility,x,jac=True,method='L-BFGS-B',
-                     options={'maxiter':600,'ftol':1e-13}).x
+        if seed is None:
+            x = minimize(feasibility,x,jac=True,method='L-BFGS-B',
+                         options={'maxiter':600,'ftol':1e-13}).x
         e = edges_at(x)
         if not np.all(np.linalg.det(e)>0) or not np.all(margin(e)>0):
             raise ValueError('no interior seed')
@@ -713,6 +714,95 @@ def crown_moves(v, faces, old, paid, budget, depth=0):
                                                budget, release_mask=crease):
         gain = lengths[closed].sum() - (lengths[k] if k is not None else 0.)
         yield float(gain), top, kind
+
+
+def progressive_weld(top, old, axis, forward, log, steps=12):
+    """Keep old UV copies distinct until their gaps reach zero on a safe path."""
+    from scipy.optimize import linprog
+    from scipy.sparse import coo_matrix, vstack
+    keys = np.column_stack((top.ravel(),old.reshape(-1,2)))
+    unique, flat = np.unique(keys,axis=0,return_inverse=True)
+    mesh = flat.reshape(top.shape)
+    _, first, group = np.unique(unique[:,0],return_index=True,return_inverse=True)
+    duplicate = np.flatnonzero(first[group]!=np.arange(len(unique)))
+    if not len(duplicate):
+        log['stop'] = 'no closure'
+        return None
+    base = old[:,1:]-old[:,:1]
+    scale = np.sqrt(np.median(np.linalg.det(base)))
+    inv = np.linalg.inv(base/scale)
+    pos = (unique[:,1:]-old[0,0])/scale
+    target = first[group[duplicate]]
+    gap = pos[duplicate]-pos[target]
+    n = pos.size
+    idx = (mesh[:,:,None]*2+np.arange(2)).reshape(-1,6)
+    def matrix(planes):
+        grad = inv.transpose(0,2,1) @ planes
+        basis = np.concatenate((-grad.sum(1,keepdims=True),grad),axis=1).reshape(-1,6)
+        return coo_matrix((basis.ravel(),(np.repeat(np.arange(len(mesh)),6),idx.ravel())),
+                          shape=(len(mesh),n)).tocsr()
+    normal = axis[:,::-1]*[-1.,1.]
+    slope = np.tan(np.deg2rad(14.5))
+    down = np.zeros((len(mesh),2,2))
+    down[:,:,1] = forward
+    planes = [axis[:,:,None]*(sign*normal-slope*axis)[:,None,:] for sign in (-1,1)]+[down]
+    cone = vstack([matrix(p) for p in planes]).tocsr()
+    cone = cone[np.concatenate([np.any(p!=0,axis=(1,2)) for p in planes])]
+    pair = np.stack((duplicate,target),axis=1)
+    cols = (pair[:,None,:]*2+np.arange(2)[None,:,None]).reshape(-1,2)
+    equality = coo_matrix((np.tile([1.,-1.],len(cols)),(np.repeat(np.arange(len(cols)),2),cols.ravel())),
+                          shape=(len(cols),n)).tocsr()
+    def edges(p):
+        return p[mesh[:,1:]]-p[mesh[:,:1]]
+    progress = 0.
+    log['path'] = []
+    for _ in range(steps):
+        e = edges(pos)
+        jac = inv @ e
+        det = np.linalg.det(jac)
+        slack = -(cone @ pos.ravel())
+        if np.any(slack<=0) or np.any(det<=0):
+            log['stop'] = 'invalid start'
+            return None
+        a,b,c,d = jac.reshape(-1,4).T
+        derivative = matrix(np.stack((d,-c,-b,a),axis=1).reshape(jac.shape))
+        # Maximise simultaneous progress with an L1 displacement tie-break.
+        from scipy.sparse import eye, hstack
+        eye_n = eye(n,format='csr')
+        constraints = vstack((cone,-derivative,derivative)).tocsr()
+        A = vstack((hstack((constraints,coo_matrix((constraints.shape[0],n+1)))),
+                    hstack((eye_n,-eye_n,coo_matrix((n,1)))),
+                    hstack((-eye_n,-eye_n,coo_matrix((n,1))))))
+        rhs = np.r_[slack*.95,det*.6,det*.8,np.zeros(2*n)]
+        eq = hstack((equality,coo_matrix((len(cols),n)),gap.reshape(-1,1)))
+        res = linprog(np.r_[np.zeros(n),np.full(n,1e-5/n),-1.],A_ub=A,b_ub=rhs,
+                      A_eq=eq,b_eq=np.zeros(len(cols)),method='highs',
+                      bounds=[(-2.,2.)]*n+[(0,None)]*n+[(0,min(.25,1-progress))])
+        if not res.success or res.x[-1]<1e-7:
+            log['stop'] = 'stalled'
+            return None
+        move = res.x[:n].reshape(-1,2)
+        closing = progress+res.x[-1]>=1-1e-10
+        if closing:
+            move[duplicate] = pos[target]+move[target]-pos[duplicate]
+        step = min(positive_step(e,edges(move)),cone_step(slack,-(cone@move.ravel())))
+        pos += step*move
+        progress += step*res.x[-1]
+        if closing and step==1:
+            pos[duplicate] = pos[target]
+        q = edges(pos)
+        turn = np.einsum('fi,fij->fj',axis,inv@q)
+        angle = np.abs(np.arctan2(np.sum(turn*normal,axis=1),np.sum(turn*axis,axis=1)))
+        minimum = float(np.linalg.det(q).min()*scale**2)
+        if minimum<=1e-14 or np.any(cone@pos.ravel()>=0) or angle.max()>np.deg2rad(14.5):
+            log['stop'] = 'numerical guard'
+            return None
+        log['path'].append(dict(progress=float(progress),min_area2=minimum,max_turn=float(np.degrees(angle.max()))))
+        if closing and step==1:
+            log['stop'] = 'closed'
+            return pos[first]*scale+old[0,0]
+    log['stop'] = 'step limit'
+    return None
 
 
 def cone_linear_status(top, old, axis, flow):
@@ -819,7 +909,14 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                     row[kind] = row.get(kind, 0) + 1
                 row['trials'] += 1
                 seed = None
-                if init and init not in ('safe','safe-area','safe-tail','safe-cone'):
+                if init == 'progressive':
+                    trace = dict(candidate=row['trials'],gain_mm=float(gain*1000))
+                    row.setdefault('progressive',[]).append(trace)
+                    seed = progressive_weld(mesh,old,turn_flow,flow,trace)
+                    if seed is None:
+                        row['rejected']['continuation'] += 1
+                        continue
+                elif init and init not in ('safe','safe-area','safe-tail','safe-cone'):
                     try:
                         seed = path_initial(v, f[ids], mesh, old, init)
                     except (ValueError, np.linalg.LinAlgError) as exc:
@@ -831,7 +928,9 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                     record = None
                     if strength:
                         row['direction_retries'] = row.get('direction_retries', 0) + 1
-                    trial = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength, turn_flow=turn_flow, seed=seed)
+                    trial = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength,
+                                       turn_flow=turn_flow, seed=seed, safe=init=='progressive',
+                                       hard_cone=init=='progressive')
                     reason = panels.rejection_reason(weights[ids], trial, limit)
                     if init in ('safe','safe-area','safe-tail','safe-cone') and reason == 'orientation_or_zero_area':
                         counts = row.setdefault('safe_steps', defaultdict(int))
@@ -886,7 +985,7 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                     else:
                         try:
                             prev = hair.stats(*hair.angles(v, f, ids, layout, field)[1:])
-                            trial, stats = cap_fit(v, f, ids, trial, field, prev, initial if record is not None else None)
+                            trial, stats = cap_fit(v, f, ids, trial, field, prev, initial if record is not None or init == 'progressive' else None)
                             indices, current, _ = hair.angles(v, f[ids], np.arange(len(ids)), trial, local)
                             if record is not None and current.shape == initial.shape:
                                 turn = abs(np.angle(np.exp(1j*(current-initial))))
@@ -2025,8 +2124,8 @@ def main():
     parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
     parser.add_argument('--elastic-cap', action='store_true', help='guard and relax joined crown charts')
     parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
-    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone'),
-                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), safe-cone adds tangent bounds and crease swaps')
+    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive'),
+                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), progressive closes slits from the input UV')
     args = parser.parse_args()
     if args.path_init and not args.crease_path:
         parser.error('--path-init requires --crease-path')
