@@ -12,6 +12,28 @@ from uv import uv_island_coarsen as tool
 
 
 class CoarsenTests(unittest.TestCase):
+    def test_joint_release_returns_connected_fold_chain(self):
+        faces = np.array([[0, 1, 2], [1, 0, 3]])
+        old = np.array([[[0., 0.], [1., 0.], [0., 1.]],
+                        [[1.2, 0.], [0.2, 0.], [0., 1.]]])
+        mesh, edges, corners = cut.network(faces, old, {(0, 1)})
+        self.assertTrue(cut.gaps(old, corners)[0])
+        # A closed slit cannot donate credit for a release on its own.
+        got = list(cut.joint_release(faces, old, mesh, corners,
+                                     np.ones(len(edges)), np.ones(len(edges), bool),
+                                     np.ones(len(edges), bool), min_depth=1, max_depth=2))
+        self.assertEqual(got, [])
+
+    def test_uv_island_count_matches_chart_contract(self):
+        faces = np.array([[0, 1, 2], [1, 0, 3]])
+        layout = np.array([[[0., 0.], [1., 0.], [0., 1.]],
+                           [[1., 0.], [0., 0.], [0., 1.]]])
+        edges = np.array([[0, 1]])
+        self.assertEqual(tool.uv_island_count(layout, faces, edges, [[0, 1]]), 1)
+        split = layout.copy()
+        split[1, :, 0] += 2.
+        self.assertEqual(tool.uv_island_count(split, faces, edges, [[0, 1]]), 2)
+
     def test_natural_crease_mask_respects_fold_boundary(self):
         faces = np.array([[0, 1, 2], [1, 0, 3]])
         corners = np.array([[[0, 4], [1, 3]]])

@@ -555,8 +555,15 @@ def _natural_crease_mask(v, faces, corners):
     return np.sum(pairs[:, 0]*pairs[:, 1], axis=1) < np.cos(np.deg2rad(40))
 
 
+def uv_island_count(layout, faces, edges, adjacent):
+    """Count face charts for a full layout using the project's corner contract."""
+    from uv import uv_seam_metrics as metrics
+    corners = np.arange(len(faces)*3, dtype=int).reshape(-1, 3)
+    return len(np.unique(metrics.chart_id(faces, corners, layout.reshape(-1, 2), edges, adjacent)))
+
+
 def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False,
-                  *, budget_summary=False):
+                  release=False, *, budget_summary=False):
     '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
     from uv import uv_cut_relocation as cut
     paid = {tuple(sorted(e)) for e,p in zip(edges,adjacent) if len(p)==2}
@@ -573,6 +580,15 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
     for name,ids in detail_regions(v,f,adjacent,parts,parts!='other').items():
         parts[ids] = name
     guards = garment_axes(v,f,parts,layout) if garment else None
+    visible_edges = None
+    current_charts = None
+    if release:
+        from uv import uv_seam_metrics as metrics
+        unit = 1000. if np.abs(v).max() < 10 else 1.
+        visible, _ = metrics.visible_faces(v[:, [2, 1, 0]] * [-unit, unit, unit], f, res=512)
+        visible_edges = {tuple(sorted(e)): bool(visible[pair].any())
+                         for e, pair in zip(edges, adjacent) if len(pair) == 2}
+        current_charts = uv_island_count(layout, f, edges, adjacent)
     queue = []
     chart_labels = np.unique(labels)
     too_small = 0
@@ -599,6 +615,10 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
             continue
         fold = _natural_crease_mask(v, f[ids], cc)
         rec['semantic'] = garment and name in ('sleeve','skirt','lower_body','footwear')
+        rec['release'] = bool(release and name in ('skirt','lower_body','footwear'))
+        if release and not rec['release']:
+            rec['skip'] = 'outside joint release regions'
+            continue
         floor = cut.weld_turn_floor(old,cc)
         rec['blocked_prefixes'] = 0
         def screen(closed):
@@ -606,24 +626,36 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
                 rec['blocked_prefixes'] += 1
                 return False
             return True
-        options = cut.crease_paths(f[ids],old,base,cc,length,fold,2,12,min_depth=1,screen=screen)
-        for _,top,_ in options:
+        if rec['release']:
+            release_mask = np.array([not visible_edges.get(tuple(sorted(e)), True) for e in ee])
+            options = cut.joint_release(f[ids],old,base,cc,length,fold,release_mask,
+                                        budget=4,min_depth=3,max_depth=8,pairs=1,screen=screen)
+        else:
+            options = cut.crease_paths(f[ids],old,base,cc,length,fold,2,12,min_depth=1,screen=screen)
+        for option in options:
+            if rec['release']:
+                _,top,depth,closed,groups = option
+            else:
+                _,top,_ = option
+                depth,groups = 0,1
             after = cut.split_edges(top, cc)
             gain = float(old_length-length[after].sum())
             if gain<=0 or not np.any(after & ~before):
                 continue
             rec['options'] += 1
             rec.setdefault('best_mm',gain*1000)
-            queue.append((gain,ids,rec,top,cc,before,after))
+            queue.append((gain,ids,rec,top,cc,before,after,depth,groups))
     row['options'] = len(queue)
     used = set()
-    for gain,ids,rec,top,cc,before,after in sorted(queue,key=lambda q:-q[0]):
+    for gain,ids,rec,top,cc,before,after,depth,groups in sorted(queue,key=lambda q:-q[0]):
         if row['trials']>=budget:
             break
         if rec['label'] in used:
             continue
         row['trials'] += 1
         item = dict(net_mm=gain*1000,closed=int(sum(before & ~after)),opened=int(sum(after & ~before)))
+        if rec['release']:
+            item.update(release_edges=depth,closed_groups=groups)
         rec['tests'].append(item)
         group = owner[ids[0]]
         old = layout[ids]
@@ -638,8 +670,12 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
                 flow = axis.copy()
                 flow[flow[:,1]>0] = 0
             guard = guards[ids] if rec["semantic"] else None
-            trial = local_weld(top,old,6,True,guard=guard,direction_weight=50000 if group<0 else 0,
-                               growth_uv=flow,turn_flow=axis,sigma_floor=.5,straighten=.15 if group>=0 else 0.)
+            if rec['release'] and guard is not None:
+                trial = local_weld(top,old,24,True,guard=guard,growth_uv=flow,turn_flow=axis,
+                                   sigma_floor=.5,safe=True)
+            else:
+                trial = local_weld(top,old,6,True,guard=guard,direction_weight=50000 if group<0 else 0,
+                                   growth_uv=flow,turn_flow=axis,sigma_floor=.5,straighten=.15 if group>=0 else 0.)
             trial = (trial-trial.mean((0,1)))*np.sqrt(area(old)/area(trial))
             jac = np.linalg.solve(old[:,1:]-old[:,:1],trial[:,1:]-trial[:,:1])
             sv = np.linalg.svd(jac,compute_uv=False)
@@ -670,11 +706,19 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
                 raise ValueError('winding')
             if not np.array_equal(cut.gaps(trial,cc),after):
                 raise ValueError('gap mismatch')
+            if release:
+                layout[ids] = trial
+                grown = uv_island_count(layout, f, edges, adjacent)
+                if grown > current_charts:
+                    layout[ids] = old
+                    raise ValueError('chart_growth')
+                current_charts = grown
         except (ValueError,np.linalg.LinAlgError) as exc:
             item['reason'] = str(exc)
             row['rejected'][str(exc)] += 1
             continue
-        layout[ids] = trial
+        if not release:
+            layout[ids] = trial
         used.add(rec['label'])
         row['accepted'] += 1
         row['picks'].append(dict(first_face=int(ids[0]),region=rec['region'],length=gain))
@@ -2230,8 +2274,9 @@ def replan_face(v, f, ids, layout, work, blender, limit):
 
 def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2, small_first=False,
           scope='body', edge_only=False, pair_nonmanifold=False, long_first=False, slit_rounds=0,
-          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0, init=None, candidate_id=None,
-          *, body_exchange_summary=False):
+          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None,
+          protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0,
+          init=None, candidate_id=None, joint_release=False, *, body_exchange_summary=False):
     edges, adjacent = panels.metrics.build_edges(f)
     if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'face'):
         # Preserve existing joins on multi-face edges when processing a saved atlas.
@@ -2501,8 +2546,8 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
     if init in ('body-exchange','garment-flow'):
-        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,
-                                     limit,delta,relocate,init=='garment-flow',
+        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,relocate,
+                                     init=='garment-flow',release=joint_release,
                                      budget_summary=body_exchange_summary))
     elif multi:
         history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init, candidate_id))
@@ -2565,12 +2610,15 @@ def main():
     parser.add_argument('--body-exchange',type=int,help='global fold exchange trial budget with --arap-multi 1, sigma >= 0.5')
     parser.add_argument('--body-exchange-summary', action='store_true',
                         help='report shortlisted, attempted and untried options per region for --body-exchange')
+    parser.add_argument('--joint-release',action='store_true',help='with --garment-flow, close slit groups while releasing 3 to 8 hidden fold edges and forbid chart growth')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
     if args.body_exchange_summary and args.body_exchange is None:
         parser.error('--body-exchange-summary requires --body-exchange')
     if args.garment_flow and not args.body_exchange:
         parser.error('--garment-flow requires --body-exchange')
+    if args.joint_release and (not args.garment_flow or args.rounds or args.arap_multi != 1):
+        parser.error('--joint-release requires --garment-flow, --arap-multi 1 and --rounds 0')
     if args.body_exchange is not None:
         if args.body_exchange<1 or args.arap_multi!=1 or args.crown_relocate or args.path_init or args.crease_path:
             parser.error('--body-exchange requires --arap-multi 1 without crown options')
@@ -2647,7 +2695,11 @@ def main():
             packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                       args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                       args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap, args.crease_path, 'garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init, args.path_candidate,
+                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap,
+                                      args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed,
+                                      args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap,
+                                      args.crease_path, 'garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init,
+                                      args.path_candidate, joint_release=args.joint_release,
                                       body_exchange_summary=args.body_exchange_summary)
     except NoCandidate as error:
         # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
@@ -2685,6 +2737,7 @@ def main():
         if args.body_exchange:
             report['body_exchange'] = args.body_exchange
             report['garment_flow'] = args.garment_flow
+            report['joint_release'] = args.joint_release
         report['arap_multi'] = args.arap_multi
         report['arap'] = True
     if args.elastic_cap:

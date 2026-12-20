@@ -363,6 +363,80 @@ def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget, min_
     yield from ranked[:budget]
 
 
+def joint_release(faces, old, mesh, corners, lengths, crease, release_mask,
+                  budget=16, min_depth=3, max_depth=8, pairs=2, screen=None):
+    """Close one or two slit groups and release a connected 3D fold chain."""
+    before = gaps(old, corners)
+    initial = split_edges(mesh, corners)
+    paths = list(c.slit_candidates(faces, old, paths_only=True))
+    prefix = {}
+    for i, path in enumerate(paths):
+        choices = []
+        for n in sorted({len(path), len(path)*3//4, len(path)//2, 3, 2}, reverse=True):
+            if not min_depth <= n <= len(path):
+                continue
+            top = join(mesh, path[:n])
+            opened = split_edges(top, corners)
+            closed = before & ~opened
+            if closed.any() and (screen is None or screen(closed)):
+                choices.append((path[:n], closed))
+        prefix[i] = choices
+    batches = []
+    for i, choices in prefix.items():
+        for pair, closed in choices:
+            batches.append((pair, closed, 1))
+    if pairs > 1:
+        for i, j in combinations(prefix, 2):
+            if set(paths[i]) & set(paths[j]):
+                continue
+            for p, a in prefix[i]:
+                for q, b in prefix[j]:
+                    if not (a & b).any():
+                        batches.append((p+q, a | b, 2))
+    options = {}
+    for pairs_uv, closed, groups in batches:
+        base = join(mesh, pairs_uv)
+        base_open = split_edges(base, corners)
+        if not np.array_equal(closed, before & ~base_open):
+            continue
+        credit = float(lengths[closed].sum())
+        if credit <= 0:
+            continue
+        ends = base.ravel()[corners[:, :, 0]]
+        links = defaultdict(list)
+        allowed = release_mask & crease & ~initial & (lengths < credit)
+        for k in np.flatnonzero(allowed):
+            x, y = ends[k]
+            links[int(x)].append((k, int(y)))
+            links[int(y)].append((k, int(x)))
+        sides = np.sort(np.stack((base, np.roll(base, 1, axis=1)), axis=2).reshape(-1, 2), axis=1)
+        unique, counts = np.unique(sides, axis=0, return_counts=True)
+        boundary = set(unique[counts == 1].ravel().tolist())
+        near = set(base[np.isin(base, ends[closed]).any(1)].ravel().tolist())
+        for start in sorted(near & boundary):
+            stack = [(start, (start,), (), credit, base)]
+            while stack:
+                x, seen, chain, gain, top = stack.pop()
+                for k, y in links[x]:
+                    if y in seen or lengths[k] >= gain:
+                        continue
+                    candidate = release(top, top.ravel()[corners[k, :, 0]])
+                    opened = chain + (int(k),)
+                    expected = base_open.copy()
+                    expected[list(opened)] = True
+                    if not np.array_equal(split_edges(candidate, corners), expected):
+                        continue
+                    net = float(gain-lengths[k])
+                    if len(opened) >= min_depth:
+                        options[candidate.tobytes()] = (net, candidate, len(opened), closed, groups)
+                    if len(opened) < max_depth:
+                        stack.append((y, seen+(y,), opened, net, candidate))
+    ranked = sorted(options.values(), key=lambda item: -item[0])
+    if len(ranked) > budget and budget >= 2:
+        ranked = ranked[:budget-budget//2] + ranked[-(budget//2):]
+    yield from ranked[:budget]
+
+
 def pareto(rows):
     keys = ('gap_mm','visible_mm','p95','p99','turn_deg')
     def dominates(a,b):
