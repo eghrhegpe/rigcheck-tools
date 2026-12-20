@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import collections
-import json
 import multiprocessing
 import os
 import sys
@@ -34,6 +33,7 @@ from uv import uv_semantic_core as core  # noqa: E402
 from uv import uv_weld_reference as R  # noqa: E402
 from uv import uv_incremental_weld as W  # noqa: E402
 import paths_hash  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 _SCAN_CTX = {}
 
@@ -245,9 +245,7 @@ def main(argv=None):
                  rings=args.rings, max_rings=args.max_rings,
                  iterations=args.iterations, run_solver=not args.no_solver,
                  limit=args.limit, min_faces=args.min_faces)
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, ensure_ascii=False, indent=2)
+    write_json(args.out, out, indent=2, allow_nan=True)
     c = out["counts"]
     print("survey pairs=%d status=%s extra_seams=%d runtime=%.2fs out=%s" % (
         c["total"], c["by_status"], c["extra_seam_pairs"], out["runtime_s"], args.out))

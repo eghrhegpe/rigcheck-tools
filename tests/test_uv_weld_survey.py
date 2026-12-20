@@ -5,6 +5,8 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -60,6 +62,19 @@ class TestWeldSurvey(unittest.TestCase):
             self.assertFalse(row["extra_seams"])
             self.assertEqual(row["solver"]["status"], "WELDED")
             self.assertEqual(row["solver"]["reason"], "rigid_prealign_snap_closed_and_legal")
+
+    def test_cli_preserves_report_bytes_and_intentional_replacement(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "nested" / "报告.json"
+            result = {"counts": {"total": 0, "by_status": {}, "extra_seam_pairs": 0},
+                      "runtime_s": 0.0, "label": "测试", "legacy_nan": float("nan")}
+            args = ["--obj", "unused.obj", "--out", str(out)]
+            with mock.patch.object(S, "survey", return_value=result):
+                self.assertEqual(S.main(args), 0)
+                out.write_bytes(b"old report")
+                self.assertEqual(S.main(args), 0)
+            expected = json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8")
+            self.assertEqual(out.read_bytes(), expected)
 
     def test_survey_respects_max_faces_skip(self):
         with tempfile.TemporaryDirectory() as td:
