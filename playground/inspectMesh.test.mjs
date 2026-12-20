@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {joinRisk,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {adaptiveJoin,joinRisk,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -350,4 +350,19 @@ test('local relaxation keeps seam fixed and diffuses displacement without changi
   assert.equal(relax.distortion,0);
   assert.deepEqual(relax.mapped.get(a).slice(0,4),snap.mapped.get(b).slice(0,4));
   assert.deepEqual(a.uv,[0,0,1,0,0,1]);
+});
+
+test('adaptive join rejects unsafe trials, retains midpoint ties and falls back on missing data',async()=>{
+  const rigid={area:1},snap={area:0.5,distortion:0.2,flips:0,collapsed:0};
+  const run=(base,trial)=>adaptiveJoin(rigid,base,()=>trial);
+  for (const trial of [null,{...snap,flips:1},{...snap,collapsed:1},{...snap,area:0.51},snap]) {
+    const r=await run(snap,trial);
+    assert.equal(r.best,snap);
+    assert.equal(r.total,12);
+  }
+  const unsafe={...snap,flips:1};
+  assert.equal((await run(unsafe,unsafe)).best,rigid);
+  assert.equal((await run({...snap,area:2},{...snap,area:1.1})).best,rigid);
+  const r=await adaptiveJoin(rigid,snap,(passes,strength)=>({...snap,distortion:0.19+Math.abs(strength-0.5)+Math.abs(passes-2)}));
+  assert.deepEqual([r.passes,r.strength],[2,0.5]);
 });

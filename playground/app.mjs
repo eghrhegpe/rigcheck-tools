@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {adaptiveJoin,joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -479,10 +479,11 @@ function seamTools(session, selectIsland, paint, project) {
       comparison.append(node('p',[
         'Four passes with fixed seam. Overlap / flips / new collapses / sum of absolute UV area changes divided by original area.',
         '固定缝边，扩散位移四轮。依次为跨岛重叠面积 / 翻转面 / 新退化面 / 逐面 UV 面积绝对变化之和占原总面积比例。'][lang]));
-      const buttons=[];
+      const buttons=[],samples=[];
       for (const [i,mode] of ['rigid','snap','relax'].entries()) {
         const r=joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true,2000000,mode);
-        const label=r?[r.area.toPrecision(3),r.flips,r.collapsed,pct(r.distortion)].join(' / ')+
+        samples.push(r);
+        const label=r?[r.area.toPrecision(7),r.flips,r.collapsed,pct(r.distortion)].join(' / ')+
           (r.pairs>r.polygons.length?[' · Partial overlay',' · 交区未画全'][lang]:''):['Limit exceeded','超出计算上限'][lang];
         const button=node('button',names[i]+' · '+label);
         button.disabled=!r;
@@ -494,7 +495,45 @@ function seamTools(session, selectIsland, paint, project) {
         buttons.push(button);
         comparison.append(button);
       }
-      buttons.filter(b=>!b.disabled).at(-1)?.click();
+      const search=node('button',['Adaptive search','自适应搜索'][lang]);
+      const report=node('p',undefined,'adaptiveReport');
+      comparison.append(search,report);
+      const [rigid,snap]=samples;
+      search.disabled=!rigid || !snap;
+      buttons.find(b=>!b.disabled)?.click();
+      search.onclick=async()=>{
+        search.disabled=true;
+        const result=await adaptiveJoin(rigid,snap,async(passes,strength,n)=>{
+          if (!search.isConnected || candidate.hidden) return null;
+          search.textContent=['Searching ','搜索中 '][lang]+(n+1)+'/12';
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if (!search.isConnected || candidate.hidden) return null;
+          return joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true,2000000,'relax',passes,strength);
+        });
+        if (!search.isConnected || candidate.hidden) return;
+        const {best,passes,strength,total,flips,collapsed,overlap,unchecked}=result;
+        search.textContent=['Search complete','搜索完成'][lang];
+        const fallback=best===rigid?0:best===snap?1:-1;
+        const action=fallback===0?['No join · rigid only','不合岛，回退到刚性对齐'][lang]:
+          fallback===1?['Keep midpoint','保留中点吸附'][lang]:
+          passes+[' passes · ',' 轮 · 强度 '][lang]+pct(strength);
+        report.textContent=action+' · '+total+[' trials. Excluded by first issue: flips ',' 组。按首个原因排除，翻转 '][lang]+
+          flips+[' · collapse ',' · 退化 '][lang]+collapsed+[' · overlap ',' · 重叠恶化 '][lang]+overlap+
+          [' · unchecked ',' · 未计算 '][lang]+unchecked+
+          ['. Overlap must satisfy both baselines, then prefer less overlap and lower area change.',
+           '。重叠须不超过刚性和吸附两者，优先降低重叠，再比较面积变化。'][lang];
+        if (fallback>=0) {buttons[fallback].click();return;}
+        const winner=node('button',action+' · '+[best.area.toPrecision(7),best.flips,best.collapsed,pct(best.distortion)].join(' / ')+
+          (best.pairs>best.polygons.length?[' · Partial overlay',' · 交区未画全'][lang]:''));
+        winner.onclick=()=>{
+          for (const item of buttons) item.setAttribute('aria-pressed',String(item===winner));
+          caption(action);
+          drawJoin(canvas,a,b,chain.edges,fit,obj,best);
+        };
+        buttons.push(winner);
+        comparison.append(winner);
+        winner.click();
+      };
     };
     if (fit) drawJoin(canvas,a,b,chain.edges,fit,obj,risk);
   }

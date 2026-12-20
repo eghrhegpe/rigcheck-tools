@@ -731,9 +731,9 @@ export function seamAlignment(edges) {
   return {transform,rms:Math.sqrt(error/total)};
 }
 
-// Diffuse displacement, not coordinates. Four synchronous passes limit
-// influence to four mesh edges. Seam nodes are fixed Dirichlet constraints.
-function diffuse(chart,key,targets,transform) {
+// Diffuse displacement, not coordinates. Each pass extends influence
+// by at most one mesh edge. Seam nodes are fixed Dirichlet constraints.
+function diffuse(chart,key,targets,transform,passes,strength) {
   const nodes=new Map();
   for (const face of chart) {
     const tri=[0,1,2].map(i=>{
@@ -747,7 +747,7 @@ function diffuse(chart,key,targets,transform) {
     for (const u of tri) for (const v of tri) if (u!==v) u.adj.add(v);
   }
   const free=[...nodes].filter(([id,u])=>!targets.has(id) && u.adj.size);
-  for (let pass=0;pass<4;pass++) {
+  for (let pass=0;pass<passes;pass++) {
     for (const [,u] of free) {
       let x=0,y=0;
       for (const v of u.adj) {x+=v.d[0];y+=v.d[1];}
@@ -755,12 +755,12 @@ function diffuse(chart,key,targets,transform) {
     }
     for (const [,u] of free) u.d=u.next;
   }
-  return new Map(free.map(([id,u])=>[id,u.d]));
+  return new Map(free.map(([id,u])=>[id,u.d.map(x=>x*strength)]));
 }
 
 // Preview only. Measure rigid A/B intersections separately from the winding
 // changes caused by snapping both banks to the midpoint of each matched pair.
-export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,mode=null) {
+export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,mode=null,passes=4,strength=1) {
   if (!fit || a.length+b.length>budget) return null;
   const key=(face,i)=>{
     const id=face.verts[i];
@@ -778,8 +778,8 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,m
       targets[bank].set(node,mid);
     }
   }
-  const offsets=mode==='relax' ? [diffuse(a,key,targets[0],(x,y)=>[x,y]),
-    diffuse(b,key,targets[1],fit.transform)] : null;
+  const offsets=mode==='relax' ? [diffuse(a,key,targets[0],(x,y)=>[x,y],passes,strength),
+    diffuse(b,key,targets[1],fit.transform,passes,strength)] : null;
   const charts=mode?[[],[]]:null, mapped=mode?new Map():null;
   let change=0;
   const signed=t=>((t[2]-t[0])*(t[5]-t[1])-(t[3]-t[1])*(t[4]-t[0]))/2;
@@ -833,4 +833,23 @@ export function compareJoins(a,b) {
   const risk=r=>r.flips+r.collapsed+r.degenerate;
   return risk(a.risk)-risk(b.risk) || a.risk.ratio-b.risk.ratio ||
     b.chain.length-a.chain.length || a.fit.rms-b.fit.rms;
+}
+
+// Only compare closed seams. Rigid alignment is the no-join fallback.
+export async function adaptiveJoin(rigid,snap,trial) {
+  if (!rigid || !snap) return null;
+  const limit=Math.min(rigid.area,snap.area)+UV_DEGENERATE_AREA;
+  const reject=r=>!r?'unchecked':r.flips?'flips':r.collapsed?'collapsed':r.area>limit?'overlap':null;
+  const result={best:reject(snap)?rigid:snap,total:0,flips:0,collapsed:0,overlap:0,unchecked:0};
+  for (const passes of [1,2,4,8]) for (const strength of [0.25,0.5,1]) {
+    const r=await trial(passes,strength,result.total);
+    result.total++;
+    const reason=reject(r);
+    if (reason) {result[reason]++;continue;}
+    const best=result.best,delta=r.area-best.area;
+    if (best===rigid || delta < -UV_DEGENERATE_AREA ||
+        (Math.abs(delta)<=UV_DEGENERATE_AREA && r.distortion<best.distortion))
+      Object.assign(result,{best:r,passes,strength});
+  }
+  return result;
 }
