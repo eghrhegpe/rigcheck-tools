@@ -97,14 +97,9 @@ class RealRepoWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = HERE.parent
-        # 分层布局后脚本进了族目录/声明层；只收产品脚本核心子树 + 嵌套账仓样点，
-        # 不把 800+ 测试件也算进整份指纹（每次 git hash-object 都白读一遍）。
-        cls.rels = IP.corpus(cls.root, [
-            "_rigcheck/core/**/*.py", "_rigcheck/tools/**/*.py",
-            "_rigcheck/infrastructure/**/*.py", "_rigcheck/mesh/**/*.py",
-            "_rigcheck/anim/**/*.py", "_rigcheck/reports/critique/ledger.json",
-            "docs/016-*.md",
-        ])
+        # 保留原始全量语料（含 tests/ 与全部族目录）；重复成本在旧实现是每用例重扫，
+        # setUpClass 单次采集后全量实测 ~17s，无需靠缩范围换 60s 预算（2026-12-21 消融）。
+        cls.rels = IP.corpus(cls.root, ["_rigcheck/**/*.py", "docs/016-*.md"])
         cls.prov = IP.bulk_stamp(cls.root, cls.rels, "worktree")
         cls.dm = IP.diff_modes(cls.root, cls.rels)
 
