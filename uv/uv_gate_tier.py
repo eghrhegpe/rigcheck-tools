@@ -466,6 +466,39 @@ def source_gate_from_counts(stage_group, faces, flipped_faces, cross_chart_pairs
                        m["bad_charts_rate_pct"])
 
 
+def source_gate_from_audit(stage_group, audit):
+    """从 uv_semantic_check.semantic_audit 返回字典直接过源闸门。"""
+    keys = ("faces", "flipped_faces", "cross_chart_pairs", "bad_charts")
+    missing = [k for k in keys if k not in audit]
+    if missing:
+        raise ValueError("source audit missing keys: %s" % ", ".join(missing))
+    r = source_gate_from_counts(stage_group, audit["faces"], audit["flipped_faces"],
+                                audit["cross_chart_pairs"], audit["bad_charts"])
+    r["audit_summary"] = {k: int(audit[k]) for k in keys}
+    if "charts" in audit:
+        r["audit_summary"]["charts"] = int(audit["charts"])
+    return r
+
+
+def source_gate_mesh(V, VT, F, FT, stage_group, res=2048, **audit_kw):
+    """对内存网格跑 semantic_audit 并直接返回源 UV 三档闸门结果。"""
+    audit = SC.semantic_audit(V, VT, F, FT, res=res, **audit_kw)
+    r = source_gate_from_audit(stage_group, audit)
+    r["audit"] = {k: audit.get(k) for k in (
+        "semantic_verdict", "audit_legal", "legal_stable", "faces", "bad_charts",
+        "cross_chart_pairs", "flipped_faces")}
+    r["audit"]["chart_count"] = int(audit.get("charts", 0))
+    return r
+
+
+def source_gate_obj(path, stage_group, res=2048, **audit_kw):
+    """读取 OBJ 后跑 semantic_audit + 源 UV 三档闸门。"""
+    V, VT, F, FT = CORE.load_obj(path)
+    r = source_gate_mesh(V, VT, F, FT, stage_group, res=res, **audit_kw)
+    r["source"] = str(path)
+    return r
+
+
 def source_gate(stage_group, flipped_rate_pct, cross_chart_rate_pct,
                 bad_charts_rate_pct):
     """源 UV 三档闸门：DIRECT 可直接贴图复用 / REPAIR 修复或谨慎 / BLOCK 阻断。
@@ -576,10 +609,21 @@ def main(argv=None):
     ap.add_argument("obj")
     ap.add_argument("--res", type=int, default=2048, help="图集边长（只影响密度/px 读数）")
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
+    ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
+                    help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")
     a = ap.parse_args(argv)
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
+    if a.source_gate:
+        r = source_gate_obj(a.obj, a.source_gate, res=a.res)
+        v = r["verdict"]
+        print("UVSOURCE %-32s %-6s %s" % (
+            _os.path.basename(a.obj), v, " ".join(r["reasons"]) or "-"))
+        if a.json:
+            write_json(a.json, r, ensure_ascii=False, indent=1)
+            print("UVSOURCE json=%s" % a.json)
+        return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
     r = gate_tier_obj(a.obj, res=a.res)
     v = r["verdict"]
     print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (

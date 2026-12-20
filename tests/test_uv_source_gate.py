@@ -3,6 +3,8 @@
 import os
 import sys
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -78,6 +80,25 @@ def t_threshold_boundaries_are_inclusive():
     assert _g(bad_charts_rate_pct=2.5)["verdict"] == "REPAIR"
 
 
+def t_from_audit_and_mesh():
+    assert _raises_value_error(lambda: gt.source_gate_from_audit("贴图生成", {"faces": 10}))
+    a = dict(faces=100, flipped_faces=0, cross_chart_pairs=0, bad_charts=0)
+    r = gt.source_gate_from_audit("贴图生成", a)
+    assert r["verdict"] == "DIRECT", r
+    assert r["audit_summary"]["faces"] == 100
+
+    # 干净两三角正方形：semantic_audit → source_gate_mesh 应 DIRECT
+    V = np.asarray([(0.05, 0.05, 0), (0.45, 0.05, 0),
+                    (0.45, 0.45, 0), (0.05, 0.45, 0)], float)
+    VT = np.asarray([(0.05, 0.05), (0.45, 0.05),
+                     (0.45, 0.45), (0.05, 0.45)], float)
+    F = np.asarray([[0, 1, 3], [1, 2, 3]], dtype=object)
+    FT = np.asarray([[0, 1, 3], [1, 2, 3]], dtype=object)
+    rm = gt.source_gate_mesh(V, VT, F, FT, "贴图生成", res=256)
+    assert rm["verdict"] == "DIRECT", rm
+    assert rm["audit"]["faces"] == 2 and rm["audit"]["chart_count"] == 1
+
+
 def main():
     t_direct(); print("PASS t_direct")
     t_raw_stage_blocked_even_with_clean_metrics(); print("PASS t_raw_stage_blocked_even_with_clean_metrics")
@@ -86,7 +107,8 @@ def main():
     t_rates_from_counts_use_face_denominator(); print("PASS t_rates_from_counts_use_face_denominator")
     t_counts_validation(); print("PASS t_counts_validation")
     t_threshold_boundaries_are_inclusive(); print("PASS t_threshold_boundaries_are_inclusive")
-    print("7/7 PASS")
+    t_from_audit_and_mesh(); print("PASS t_from_audit_and_mesh")
+    print("8/8 PASS")
 
 
 if __name__ == "__main__":
