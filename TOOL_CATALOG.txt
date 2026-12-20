@@ -1086,8 +1086,10 @@ tools/viewer/stretch_view.py
 tools/viewer/suspect_render.py
 tools/viewer/turntable_render.py
 tools/viewer/viewer_a11y_check.py
+tools/viewer/viewer_browser_bench.py
 tools/viewer/viewer_checks.py
 tools/viewer/viewer_contract_check.py
+tools/viewer/viewer_perf_bench.py
 tools/viewer/viewer_serve.py
 tools/viewer/viewer_vertex_correspondence.py
 tools/viewer/vrt_calib.py

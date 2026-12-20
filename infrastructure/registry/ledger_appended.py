@@ -1675,6 +1675,11 @@ def apply(T):
         "purpose": "实验入口：真实网格内存副本注入可控局部权重缺陷，比较粗网格与风险/Sobol/DIRECT 搜索捕获率。"}
     T["bind_pose_search_fields_bench"] = {"file": "bind/bind_pose_search_fields_bench.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "实验入口：纯 Python 合成风险场对照（粗网格/Uniform/Legacy/Risk V2/Sobol/DIRECT/消融）。"}
+    # —— 2026-12-21：Viewer 缓存专项收尾，补后端/浏览器两套可复现基准 ——
+    T["viewer_perf_bench"] = {"file": "tools/viewer/viewer_perf_bench.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "Viewer 舞台缓存后端基准：同一次请求内绑定分段耗时（冷/热/touch/parts 更新/并发 single-flight）"}
+    T["viewer_browser_bench"] = {"file": "tools/viewer/viewer_browser_bench.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "Viewer 真实浏览器基准（CDP）：TTFB/启动/报告可见/模型首帧/可交互/失效证据提示，每轮独立无头浏览器"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

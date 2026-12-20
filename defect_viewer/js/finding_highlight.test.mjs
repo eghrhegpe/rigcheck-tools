@@ -162,6 +162,25 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
   ok(!g1EvidenceFinding({ ...rep, evidence: [{ face_a: 2, face_b: 0 }] }, 2, fullSha, ordered).ok,
      'G1 负控：越界面号拒绝');
   ok(!g1EvidenceFinding({ ...rep, evidence: [] }, 2, fullSha, ordered).ok, 'G1 负控：无 evidence 不猜');
+  {
+    // 2×2 来源矩阵：只有同代舞台配同代报告才可定位；旧/新交叉必须拒绝。
+    const oldSha = '11'.repeat(32), newSha = '22'.repeat(32);
+    const tri = [0, 1, 2, 3, 4, 5];
+    const order = await g1StageFaceOrder(tri);
+    const mkRep = sha => ({ ...rep, face_order: { encoding: 'u32le-v1', source_sha256: sha, indices_sha256: order } });
+    const mkStage = sha => ({ triangles: tri, stage_source_sha256: sha });
+    const go = (r, s) => resolveG1Stage(r, s, () => true);
+    const oldStage = mkStage(oldSha), newStage = mkStage(newSha);
+    const oldRep = mkRep(oldSha), newRep = mkRep(newSha);
+    ok((await go(oldRep, oldStage))?.ok, 'G1 矩阵：旧舞台+旧报告 → 自洽可定位（仅非最新）');
+    ok(!(await go(newRep, oldStage))?.ok, 'G1 矩阵：旧舞台+新报告 → 拒绝定位');
+    ok(!(await go(oldRep, newStage))?.ok, 'G1 矩阵：新舞台+旧报告 → 拒绝定位');
+    ok((await go(newRep, newStage))?.ok, 'G1 矩阵：新舞台+新报告 → 正常定位');
+    ok((await go(newRep, oldStage))?.reason === '当前舞台与 G1 的完整源件指纹缺失或不同',
+       'G1 矩阵：旧舞台+新报告 的拒绝原因指向源件指纹');
+    ok((await go(oldRep, newStage))?.reason === '当前舞台与 G1 的完整源件指纹缺失或不同',
+       'G1 矩阵：新舞台+旧报告 的拒绝原因指向源件指纹');
+  }
   const hg = traceHtml(g.finding, {
     faceMappingSafe: true, source: g.finding.source, sourceLabel: 'g1gate evidence',
     evidence: g.finding.evidence,
