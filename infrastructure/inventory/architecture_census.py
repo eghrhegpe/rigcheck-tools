@@ -23,6 +23,7 @@ if _ROOT not in _sys.path:
 
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
+import ast
 import json
 import re
 from collections import defaultdict
@@ -153,6 +154,59 @@ def _wiring_corpus(root: Path) -> dict[str, str]:
     return out
 
 
+def _registered_tool_files(root: Path, canonical: set[str] | None = None) -> dict[str, str]:
+    """从 TOOLS 台账读取「文件 → 台账文件」：被 run.py raw 分发的脚本算已接线。
+
+    静态解析 `rigcheck_tools.py` 与 `ledger_appended.py` 的 dict 字面量，不 import 业务模块；
+    `TOOLS["cmd"] = {"file": "x.py", ...}` 是唯一台账形态，AST 足够稳定。
+    """
+    out: dict[str, str] = {}
+    for rel in ("rigcheck_tools.py", "infrastructure/registry/ledger_appended.py"):
+        p = Path(root) / rel
+        if not p.is_file():
+            continue
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Dict):
+                continue
+            for k, v in zip(node.keys, node.values):
+                if not (isinstance(k, ast.Constant) and k.value == "file"):
+                    continue
+                if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                    target = v.value
+                    if "/" not in target and canonical:
+                        stem = target[:-3] if target.endswith(".py") else target
+                        hits = [c for c in canonical if Path(c).stem == stem]
+                        if len(hits) == 1:
+                            target = hits[0]
+                    out.setdefault(target, rel)
+    return out
+
+
+def _imported_module_importers(root: Path, files: list[str]) -> dict[str, set[str]]:
+    """canonical 脚本之间的真实 import 边（只认 AST import，不认注释/字符串提及）。"""
+    importers: dict[str, set[str]] = defaultdict(set)
+    for rel in files:
+        p = Path(root) / rel
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    importers[alias.name].add(rel)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                importers[node.module].add(rel)
+                for alias in node.names:
+                    if alias.name != "*":
+                        importers[f"{node.module}.{alias.name}"].add(rel)
+    return importers
+
+
 def _walk_suffixes(root: Path, suffixes: tuple) -> list[str]:
     """仓内指定后缀文件（git ls-files 优先；回退 os.walk 并剪掉测试/归档等目录）。"""
     root = Path(root).resolve()
@@ -227,6 +281,8 @@ def build_map(root: Path) -> dict:
     root = Path(root).resolve()
     layers = _layers(root)
     canonical = set(_canonical_scripts(root))
+    registered_tools = _registered_tool_files(root, canonical)
+    imported_by = _imported_module_importers(root, sorted(canonical))
     scripts = _all_py(root)
     grouped = defaultdict(list)
     meta = {}
@@ -325,6 +381,12 @@ def build_map(root: Path) -> dict:
             hit_tests = sorted(ident_to_tests.get(stem, ()))
             if hit_tests:
                 wired.append(hit_tests[0])
+            if f in registered_tools:
+                wired.append(registered_tools[f])
+            mod_path = f[:-3].replace("/", ".")
+            runtime_users = sorted(u for u in imported_by.get(mod_path, ()) if u != f)
+            if runtime_users:
+                wired.append(runtime_users[0])
             gates.append({
                 "path": f,
                 "entry": _entry_kind(body),

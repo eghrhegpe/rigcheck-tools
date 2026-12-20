@@ -268,6 +268,9 @@ def apply(T):
     T["skirt_audit_chain"] = {"file": "skirt/skirt_audit_chain.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "逐帧形变连续性审计：速度 / 加速度 / 法线角变化（世界空间，裙件）。"}
+    T["skirt_hit_audit"] = {"file": "skirt/skirt_hit_audit.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "碰撞目标审计：按连通岛/权重骨/射线判定命中的目标面属于碎片、皮肤还是裙褶，导出只留命中岛的可选调试图。"}
     T["skirt_audit_props"] = {"file": "skirt/skirt_audit_props.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "属性完整性快照：几何 / 权重 / 修改器 / 骨骼 / 弹簧参数，输出 JSON 供跨版本 diff。"}

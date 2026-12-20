@@ -177,6 +177,34 @@ class ArchitectureCensusTest(unittest.TestCase):
                             if re.search(rf"(^|_){re.escape(t)}(_|$)", stem.lower())}
                 self.assertEqual(set(ac._filename_test_tokens(stem, wanted)), expected)
 
+    def test_rule_script_wired_by_registry_runtime_import_not_string_mention(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write(root, "architecture.json", json.dumps({
+                "schema": 1,
+                "layers": {"tools": {"scripts": True, "subdirs": ["gate", "uv"]}},
+            }))
+            _write(root, "tools/__init__.py", "")
+            _write(root, "tools/gate/__init__.py", "")
+            _write(root, "tools/uv/__init__.py", "")
+            _write(root, "tools/gate/registry_audit.py", "X = 1\n")
+            _write(root, "rigcheck_tools.py",
+                   "TOOLS = {'registry_audit': {'file': 'registry_audit.py', 'runner': 'py'}}\n")
+            _write(root, "tools/gate/runtime_audit.py", "X = 1\n")
+            _write(root, "tools/uv/uv_consumer.py",
+                   "from tools.gate import runtime_audit\n")
+            _write(root, "tools/gate/mention_audit.py", "X = 1\n")
+            _write(root, "tools/uv/uv_text_only.py",
+                   "TEXT = 'mention_audit.py'  # 不是 import\n")
+            mp = ac.build_map(root)
+            gates = {g["path"]: g["wired_to"]
+                     for g in mp["groups"]["tools/gate"]["rule_layer"]["gates"]}
+            self.assertIn("rigcheck_tools.py", gates["tools/gate/registry_audit.py"])
+            self.assertIn("tools/uv/uv_consumer.py", gates["tools/gate/runtime_audit.py"])
+            self.assertEqual(gates["tools/gate/mention_audit.py"], [])
+            self.assertEqual(ac.audit_map(mp)["findings"]["unwired_rule_scripts"],
+                             ["tools/gate/mention_audit.py"])
+
     def test_live_baseline_is_green(self):
         mp = ac.build_map(HERE)
         aud = ac.audit_map(mp)
