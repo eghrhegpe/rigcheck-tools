@@ -311,6 +311,7 @@ infrastructure/registry/input_provenance.py
 infrastructure/registry/ledger_appended.py
 infrastructure/registry/limits.py
 infrastructure/registry/pipeline_spec.py
+infrastructure/registry/provenance.py
 infrastructure/registry/refgraph.py
 infrastructure/registry/run_runtime.py
 infrastructure/registry/slots.py

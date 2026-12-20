@@ -264,18 +264,10 @@
   },
   "infrastructure": {
    "infrastructure/ci/prune_compat_links.py": 1,
-   "infrastructure/ci/rulebench.py": 1,
-   "infrastructure/docs/docgen.py": 6,
-   "infrastructure/docs/docs_lint.py": 2,
-   "infrastructure/inventory/script_inventory.py": 1,
-   "infrastructure/lint/toollint_rules.py": 1,
-   "infrastructure/registry/cli_parser.py": 2,
-   "infrastructure/registry/criteria.py": 1,
-   "infrastructure/registry/input_provenance.py": 1,
+   "infrastructure/docs/docgen.py": 5,
    "infrastructure/registry/run_runtime.py": 1,
    "infrastructure/registry/status_scan.py": 1,
-   "infrastructure/reports/baseline_store.py": 4,
-   "infrastructure/reports/criteria_audit.py": 1
+   "infrastructure/reports/baseline_store.py": 4
   }
  }
 }

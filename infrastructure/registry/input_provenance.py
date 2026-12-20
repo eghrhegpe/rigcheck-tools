@@ -34,7 +34,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from diagnostics.probes import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
+from infrastructure.registry import provenance as PR   # 六态分类（commit-backed / worktree-differs / …）与 CI strict_rc（2026-12-20 上移到 infrastructure）
 
 READ_MODES = ("worktree", "index", "committed")
 

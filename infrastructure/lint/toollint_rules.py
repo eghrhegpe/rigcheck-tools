@@ -19,7 +19,7 @@ if _TOOL_ROOT not in _sys.path:
     _sys.path.insert(0, _TOOL_ROOT)
 
 import ast
-from tools.animation import fastast
+from core import fastast
 import json
 import os
 import re

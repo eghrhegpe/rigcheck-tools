@@ -1491,7 +1491,7 @@ def main(argv=None) -> int:
     print(f"\ndocs-lint：{len(problems)} 个问题 / {len(infos)} 条提醒")
     # 门牌：这一轮 lint 覆盖的 md 里有多少还没入库。CI 检出后 untracked 恒为 0，
     # 所以「本地报缺收录、CI 绿」的一种常见成因是：那份文档只 staged/untracked。
-    from diagnostics.probes import provenance as _pv     # 同目录件；import 不上就是环境坏了，该红不该静默
+    from infrastructure.registry import provenance as _pv     # 同目录件；import 不上就是环境坏了，该红不该静默
     print("· " + _pv.count_label(_pv.count(root, "docs/*.md"), "docs"))
     return 1 if problems else 0
 
@@ -1505,5 +1505,5 @@ if __name__ == "__main__":
     # 从来不给——于是 `python docs_lint.py main` 静默地 lint 了 cwd（12-05 实测：
     # 在 CI 布局里传 main 却报「docs/README.md 不存在」，因为 cwd 是 /tmp/ci4）。
     # 参数被吃掉比报错更坏：看起来像仓坏了。
-    from tools.gate import gate_rc
+    from core import gate_rc
     raise SystemExit(gate_rc.run_guarded(main, _sys.argv[1:]))

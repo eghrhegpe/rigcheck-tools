@@ -274,7 +274,7 @@ def main(argv=None) -> int:
         print("判据外置账本：基线 %d 行 / 现算 %d 行 → %s"
               % (base.get("total", 0), cur["total"], "有新增" if d["worse"] else "未变差"))
         # 账本自己也要报门牌：这份「未变差」是按 HEAD 算的，还是只在本机成立
-        from diagnostics.probes import provenance as PR
+        from infrastructure.registry import provenance as PR
         print("criteria_audit/provenance：")
         rc = PR.report([BASE], root=root)
         return rc or (1 if d["worse"] else 0)

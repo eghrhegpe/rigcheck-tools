@@ -292,7 +292,7 @@ def main(argv) -> int:
           f" = {cov['ratio']:.1%}（基线 {cov['min_coverage']}）"
           f" / 冻结无尺 {len(cov['no_control'])}")
     # 读数门牌：这个 65.2% 读的是 HEAD，还是只在本机成立（2026-12-13 连红三次的形态）
-    from diagnostics.probes import provenance as PR
+    from infrastructure.registry import provenance as PR
     print("rulebench/provenance：")
     prov_rc = PR.report([COV_BASE], root=HERE)
 

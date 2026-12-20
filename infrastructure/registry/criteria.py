@@ -297,7 +297,7 @@ def evaluate(crit: Criteria, metrics: dict, baseline: dict | None = None) -> dic
 
 def _class_of(verdict: str) -> str:
     try:
-        from tools.gate.verdicts import normalize
+        from core.verdicts import normalize
         return normalize(verdict)
     except Exception:                     # 判词模块不可用时按前缀兜底
         if verdict == "OK":

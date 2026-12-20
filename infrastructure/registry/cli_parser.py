@@ -420,8 +420,6 @@ def _parse_bind(sub, common, commands):
     bc.add_argument("--smooth", type=int, default=8, help="重绑后件内 Laplacian 迭代数（0=关）")
     bc.set_defaults(func=commands["cmd_bindchain"])
 
-    from spring import spring_probe as _spring
-
     mp = sub.add_parser("multipart", help="原生多部件 GLB/OBJ：L0 结构闸 + 逐件 UV/岛/贴图/POT/小图/draw call（docs/751）",
                         parents=[common])
     mp.add_argument("path", nargs="?", default=".", help="单个 .glb / .obj 文件")
@@ -622,10 +620,12 @@ def _parse_bind(sub, common, commands):
 
 def _parse_skirt(sub, common, commands):
     """skirt —— 4 个命令的声明（从 build_parser 按域切出，纯搬家）。"""
-    from spring import spring_probe as _spring   # 原来这条 import 落在 bindchain 块旁，切组后跟过来
+    # 依赖安装提示与 spring/spring_probe.py 的 INSTALL_CMD 同文（源在那边）；这里不再 import
+    # spring 领域模块——基础设施只依赖 core（见 architecture.json imports 与 tests/test_dep_direction.py）。
     sp = sub.add_parser("spring", help="VRM SpringBone 探针：链节参数解析 + node 无头垂落/超调测量（docs/1114）",
                         parents=[common],
-                        epilog="依赖安装（node_modules 不入库）：" + _spring.INSTALL_CMD)
+                        epilog="依赖安装（node_modules 不入库）：mkdir -p .work/spring_node_deps && "
+                               "npm --prefix .work/spring_node_deps install three@0.187.0 @pixiv/three-vrm@3.6.1")
     sp.add_argument("path", nargs="?", default=".", help="单个 .glb/.vrm 文件")
     sp.add_argument("--run", action="store_true", help="跑 node 运行时测量（默认只做纯 Python 解析，不开 node）")
     sp.add_argument("--tip", default="", help="tip 节点名（默认首链末节 joint）")
