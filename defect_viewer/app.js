@@ -46,7 +46,7 @@ import { statsEmpty } from './js/empty_stats.js';
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 import { createDefectTabs } from './js/defect_tabs.js';
 import { createVariantReads } from './js/variant_reads.js';
-import { variantPool } from './js/variant_pool.js';
+import { variantPool, strictVariantTarget } from './js/variant_pool.js';
 import { createCritPanel } from './js/crit_panel.js';
 
 let q = new URLSearchParams(location.search);
@@ -142,6 +142,15 @@ function startTabFromUrl() {
   }
   return t;
 }
+function cancelStrictStageLoad() {
+  if (!_strictG1) return;
+  ++_previewSeq;
+  ++_switchSeq;
+  _dataCtrl?.abort();
+  delete D.g1_finding;
+  delete D.g1_evidence;
+  if (window.__viewerReady) clearFindingHighlight();
+}
 function showPane(k) {
   const leavingVariant = curTab === 'variant' && k !== 'variant';
   const leavingBorrowed = k !== curTab && (curTab === 'uv' || curTab === 'anim');
@@ -159,7 +168,7 @@ function showPane(k) {
     if (el) el.style.display = (p === k) ? (flex ? 'flex' : 'block') : 'none';
   }
   if (leavingVariant || leavingBorrowed) {
-    if (leavingVariant) { ++_variantScopeSeq; ++_previewSeq; exitQuad(); }
+    if (leavingVariant) { ++_variantScopeSeq; ++_previewSeq; cancelStrictStageLoad(); exitQuad(); }
     releaseViewport();
     if (k === 'defect') setStageLayers('defect');
   }
@@ -294,9 +303,9 @@ const { borrowViewport, borrow3DToVariant, releaseViewport, return3DToDefect, wh
 let vTab = 'overview';
 let _vGateNote = null, _vGateState = {};
 function applyVariantTabGate(nVariants, genName) {
-  const g = _vGateState = { quad: nVariants >= 2, parts: nVariants >= 1 };
+  const g = _vGateState = { quad: !_strictG1 && nVariants >= 2, parts: nVariants >= 1 };
   const why = {
-    quad: nVariants >= 2 ? '' : `仅 ${nVariants} 版登记，多模同框至少需 2 版`,
+    quad: _strictG1 ? '证据链接只定位一个模型' : nVariants >= 2 ? '' : `仅 ${nVariants} 版登记，多模同框至少需 2 版`,
     parts: nVariants >= 1 ? '' : (genName ? `生成源「${genName}」无变体读数（先跑 variant_scan）` : '尚无已登记的逐件读数'),
   };
   for (const s of V_TAB_SPECS) {
@@ -389,7 +398,7 @@ async function openVariant3D(obj, dir, verified = null) {
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   const path = verified?.model ?? obj;
   const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(path)}`
-                              + (verified ? "&exact=1" : ""));
+                              + (verified ? "&exact=1" : ""), {force:!!verified});
   // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
   // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
   if (!ok || !isCurrent() || D.load_error) {
@@ -410,7 +419,7 @@ async function openVariant3D(obj, dir, verified = null) {
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
   if (!isCurrent()) return;
-  const vv = (pm?.variants || []).find(x => x.name === obj) || {};
+  const vv = (pm?.variants || []).find(x => verified ? x.model_ref === verified.model : x.name === obj) || {};
   // 未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
   // 不能把「没跑探针」显示成绿色 0 可疑；用现算 parts 兜底并标注未登记。
   const calcParts = !vv.registered && Array.isArray(D.parts) ? D.parts : null;
@@ -450,10 +459,11 @@ async function openVariant3D(obj, dir, verified = null) {
 function setVariantTab(tab) {
   if (!V_TAB_BY_KEY[tab]) tab = 'overview';
   // 多模同框不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
-  if (tab === 'quad' && $('quadBtn')?.disabled) tab = '3d';
+  if (tab === 'quad' && (_strictG1 || $('quadBtn')?.disabled)) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
   ++_variantScopeSeq;
   ++_previewSeq;
+  cancelStrictStageLoad();
   if (vTab === 'quad' && tab !== 'quad') exitQuad();
   vTab = tab;
   const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 多模同框占用借来的 #viewport
@@ -473,6 +483,7 @@ function setVariantTab(tab) {
     return;
   }
   if (tab === '3d') {
+    if (_strictG1) { ensureVariant3D(); return; }
     renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
     const scope = _variantScopeSeq;
     renderV3dPick().then(() => {
@@ -500,18 +511,25 @@ async function ensureVariant3D(wantArg = '') {
   const want = wantArg || takeDeepObj();
   const seq = ++_previewSeq;
   const dir = curAsset?.dir;
-  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir;
-  // 原条件 `!$('v3dHost').hidden` 会在「3D 已可见」时直接返回——切资产后舞台正是可见的，
-  // 于是新资产不铺第一版，旧资产模型/摘要留在原地。stage 是否需要重铺由调用方决定（无 _vActiveObj 才进来）。
+  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && curTab === 'variant' && vTab === '3d';
   if (!dir || vTab !== '3d' || quadOn) return;
+  if (_strictG1) {
+    clearFindingHighlight();
+    delete D.g1_finding;
+    delete D.g1_evidence;
+    if (mesh) mesh.visible = false;
+    if (wire) wire.visible = false;
+    $('v3dSummary').textContent = '';
+    $('v3dPick').hidden = true;
+    evidenceRefNotice('正在核验本机同版证据；不会自动换版。');
+  }
   const pm = await partmap(dir);
   if (!isCurrent()) return;
-  const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const { playable: vs } = variantPool(pm, gen?.dir);
   if (_strictG1) {
-    const exact = vs.filter(v => v.model_ref === _strictG1.model);
-    if (_strictG1.invalid || _strictG1.asset !== dir || exact.length !== 1) {
-      evidenceRefNotice("没有找到唯一的已登记同版源件。请回 Workbench 查看原报告；不会换版。");
+    const target = strictVariantTarget(pm, curAsset, _strictG1);
+    if (!target || target.unresolvedScope) {
+      evidenceRefNotice((target ? "这份证据的生成源归属无法唯一核对。" : "没有找到唯一的已登记同版源件。")
+        + "请回 Workbench 查看原报告；不会换版。");
       return;
     }
     const params = new URLSearchParams({dir, obj:_strictG1.model, g1ref:_strictG1.id});
@@ -523,9 +541,19 @@ async function ensureVariant3D(wantArg = '') {
       evidenceRefNotice((report?.reason || "本机未核验这份 G1 证据") + "。请回 Workbench 查看原报告。");
       return;
     }
-    await openVariant3D(exact[0].name, dir, {model:_strictG1.model,report});
+    curOutfit = target.outfit;
+    curGen = target.gen;
+    renderPageHeader();
+    renderSourcesHook();
+    await renderVariant();
+    if (!isCurrent()) return;
+    await renderV3dPick();
+    if (!isCurrent()) return;
+    await openVariant3D(target.model.name, dir, {model:_strictG1.model,report});
     return;
   }
+  const gen = (curAsset?.generations || []).find(g => g.name === curGen);
+  const { playable: vs } = variantPool(pm, gen?.dir);
   const norm = x => String(x || '').replace(/\\/g, '/');
   const hit = want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)));
   if (want && !hit) toast('深链版未登记或不属于本生成源：' + want + '，已回退第一版');
@@ -936,9 +964,9 @@ function renderDimPicker() {
   if (!ow || !gw || !os || !gs) return;
   const a = curAsset || {};
   const outfits = a.outfits || [], vg = visibleGens();
-  ow.hidden = !outfits.length;
+  ow.hidden = !outfits.length || (!!_strictG1 && !curOutfit);
   if (outfits.length) {
-    os.disabled = outfits.length < 2;
+    os.disabled = !!_strictG1 || outfits.length < 2;
     os.title = outfits.length < 2 ? '当前资产只有这一套服装' : '切换服装：UV/贴图/形变/选版总拼图都收敛到这一套';
     const src = (outfits.find(o => o.name === curOutfit) || {}).source || '';
     ow.title = src === 'asset.json' ? '✓ 服装归属来自 asset.json（单一事实源）'
@@ -950,10 +978,12 @@ function renderDimPicker() {
     sel.innerHTML = items.map(it => `<option value="${esc(it.name)}"${it.name === cur ? ' selected' : ''}>${esc(it.name)}</option>`).join('');
   };
   fill(os, outfits, curOutfit);
-  gw.hidden = vg.length < 2;
+  gw.hidden = _strictG1 ? !curGen : vg.length < 2;
+  gs.disabled = !!_strictG1;
   fill(gs, vg, curGen);
 }
 function setOutfit(name) {
+    if (_strictG1) return;
     const stageBefore = curTab === 'variant'
       ? (vTab === 'quad' || vTab === '3d' ? vTab : null)
       : null;
@@ -984,6 +1014,7 @@ function setOutfit(name) {
 function bindDimPicker() {
   $('outfitSel')?.addEventListener('change', e => setOutfit(e.target.value));
   $('genSel')?.addEventListener('change', e => {
+    if (_strictG1) return;
     curGen = e.target.value;
     _vActiveObj = null;
     _vPicked = null;   // 同源族：换生成源换了 parts 清单，旧拾取下标同样失效
@@ -1254,14 +1285,15 @@ async function renderV3dPick() {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const { playable: vs } = variantPool(pm, gen?.dir);
+  const target = _strictG1 ? strictVariantTarget(pm, curAsset, _strictG1) : null;
+  const vs = _strictG1 ? (target && !target.unresolvedScope ? [target.model] : []) : variantPool(pm, gen?.dir).playable;
   if (!vs.length) { pick.hidden = true; return; }
   pick.hidden = false;
   pick.innerHTML = vs.map(v => `<button type="button" class="chipbtn${v.name === _vFocus ? ' on' : ''}"
-    data-testid="vw-variant-3d-pick-chip" data-n="${esc(v.name)}"
+    data-testid="vw-variant-3d-pick-chip"${_strictG1 ? ' disabled' : ''} data-n="${esc(v.name)}"
     title="${esc(v.name)} · 连通块 ${v.n_parts ?? '—'}（≠语义部件） · 可疑 ${v.n_suspect ?? 0}">${esc(stemOf(v.name))}${v.n_suspect ? ` <span class="warn">⚠${v.n_suspect}</span>` : ''}</button>`).join('');
   pick.querySelectorAll('.chipbtn[data-n]').forEach(b => b.onclick = () => {
-    if (!isCurrent()) return;
+    if (_strictG1 || !isCurrent()) return;
     const obj = b.dataset.n;
     syncVariantFocus(obj);
     openVariant3D(obj, curAsset.dir);
@@ -2372,6 +2404,7 @@ if (apiOK) {
   setAsset = (dir, jump) => {
     curAsset = findAsset(dir);
     if (!curAsset) return;
+    cancelStrictStageLoad();
     // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
     const _wasQuad = $('viewport')?.classList.contains('quad-on');
     const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
@@ -3495,10 +3528,15 @@ function syncUrl(opts = {}) {
   const off = TOGGLE_IDS.filter(id => { const el = $(id); return el && !el.checked; });
   if (off.length) p.set('off', off.join(',')); else p.delete('off');
   if (dmode !== 'clay') p.set('dmode', dmode); else p.delete('dmode');
-  if (_strictG1 && !_strictG1.invalid) {
-    p.set('g1ref', _strictG1.id);
-    p.set('model_ref', _strictG1.model);
-    p.set('asset', _strictG1.asset);
+  if (_strictG1) {
+    if (_strictG1.invalid) {
+      p.delete('asset');
+      for (const given of Q_INIT.getAll('asset')) p.append('asset', given);
+    } else {
+      p.set('g1ref', _strictG1.id);
+      p.set('model_ref', _strictG1.model);
+      p.set('asset', _strictG1.asset);
+    }
     p.delete('data'); p.delete('obj');
   }
   history.replaceState(null, '', '?' + p.toString());
