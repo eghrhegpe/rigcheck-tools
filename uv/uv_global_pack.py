@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 from uv import uv_injectivity as inj
+from uv import uv_params as _uv_params
 
 
 def _chart_payload(VT, F, FT, faces):
@@ -462,11 +463,172 @@ def estimate_pack_target_range(V, VT, F, FT, groups=None, resolution=1024,
     return dict(low=float(low), high=float(high), target_fill=target_fill,
                 low_fill=low_fill, details=details)
 
-def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
-                              candidates=None, steps=4, density_weights=None,
-                              audit=True, pack_kwargs=None, calibrate_kwargs=None,
-                              verbose=False, auto_range=False, descend_factor=0.9,
-                              max_descend=8):
+_SEARCH_PACK_DEFAULTS = {
+    "groups": None, "low": None, "high": None, "candidates": None, "steps": 4,
+    "density_weights": None, "audit": True, "pack_kwargs": None, "calibrate_kwargs": None,
+    "verbose": False, "auto_range": False, "descend_factor": 0.9, "max_descend": 8,
+}
+normalize_search_pack_params = _uv_params.make_param_normalizer(
+    _SEARCH_PACK_DEFAULTS, "search_pack_target_uvarea")
+
+
+def _prepare_search_targets(V, VT, F, FT, cfg):
+    """校验输入并生成搜索区间/候选列表；返回 (cand, auto_mode, lo, hi, estimate)。"""
+    estimate = None
+    auto_mode = False
+    if cfg["candidates"] is not None:
+        cand = [float(t) for t in cfg["candidates"]]
+        if not cand or any((not math.isfinite(t)) or t <= 0 for t in cand):
+            raise ValueError('candidates must be non-empty positive finite numbers')
+        return sorted(set(cand)), auto_mode, None, None, estimate
+    low, high, steps = cfg["low"], cfg["high"], cfg["steps"]
+    if low is None and high is None:
+        if not cfg["auto_range"]:
+            raise ValueError('either candidates or both low/high must be given')
+        pk_preview = dict(cfg["pack_kwargs"] or {})
+        estimate = estimate_pack_target_range(
+            V, VT, F, FT, groups=cfg["groups"],
+            resolution=pk_preview.get('resolution', 1024),
+            padding=pk_preview.get('padding', 1),
+            margin=pk_preview.get('margin', 1),
+            density_weights=cfg["density_weights"])
+        lo, hi = float(estimate['low']), float(estimate['high'])
+        if float(cfg["descend_factor"]) <= 0 or float(cfg["descend_factor"]) >= 1:
+            raise ValueError('descend_factor must be in (0, 1)')
+        if int(cfg["max_descend"]) < 0:
+            raise ValueError('max_descend must be >= 0')
+        if int(steps) < 0:
+            raise ValueError('steps must be >= 0')
+        return None, True, lo, hi, estimate
+    if low is None or high is None:
+        raise ValueError('either candidates or both low/high must be given')
+    lo, hi = float(low), float(high)
+    if (not math.isfinite(lo)) or (not math.isfinite(hi)) or lo <= 0 or hi <= lo:
+        raise ValueError('require 0 < low < high finite')
+    if int(steps) < 0:
+        raise ValueError('steps must be >= 0')
+    return None, False, lo, hi, estimate
+
+
+def _attempt_pack_target(ctx, t):
+    """单次 target_uvarea 尝试：标定密度 → 全局排料 → 可选整图精确审计。"""
+    t0 = time.time()
+    rec = dict(target_uvarea=float(t), ok=False, reason=None)
+    try:
+        cal = calibrate_chart_density(ctx["V"], ctx["VT"], ctx["F"], ctx["FT"],
+                                      groups=ctx["groups"], target_uvarea=float(t), **ctx["cal_kw"])
+        pk = pack_charts_global(cal['VT'], ctx["F"], cal['FT'], groups=cal['groups'], **ctx["pk_kw"])
+    except RuntimeError as e:
+        rec.update(reason='pack_failed', error=str(e), elapsed_s=round(time.time() - t0, 2))
+        return rec, None, None, None
+    audit_res = None
+    if ctx["audit"]:
+        audit_res = ctx["LG"].whole_atlas_audit(ctx["V"], pk['VT'], ctx["F"], pk['FT'])
+        if not audit_res.get('audit_legal'):
+            rec.update(reason='audit_failed', audit=audit_res,
+                       elapsed_s=round(time.time() - t0, 2))
+            return rec, cal, pk, audit_res
+    rec.update(ok=True, reason='ok', stats=pk.get('stats'), audit=audit_res,
+               elapsed_s=round(time.time() - t0, 2))
+    return rec, cal, pk, audit_res
+
+
+def _record_target_attempt(attempts, rec, t, verbose, prefix):
+    attempts.append(rec)
+    if verbose:
+        print('  %s %.6f: %s%s' % (prefix, t, rec['ok'],
+                                   '' if rec['ok'] else ' (%s)' % rec['reason']), flush=True)
+
+
+def _search_candidate_targets(ctx, cand, verbose):
+    attempts = []
+    best = None
+    for t in cand:
+        rec, cal, pk, aud = _attempt_pack_target(ctx, t)
+        _record_target_attempt(attempts, rec, t, verbose, 'target')
+        if rec['ok']:
+            best = (rec, cal, pk, aud)
+    return attempts, best
+
+
+def _search_auto_range_targets(ctx, lo, hi, estimate, cfg):
+    verbose = cfg["verbose"]
+    attempts = []
+    tried = []
+    t = hi
+    prev_failed = None
+    success = None
+    for k in range(int(cfg["max_descend"]) + 1):
+        if k == 0:
+            t_try = hi
+        else:
+            t_try = max(lo, t * float(cfg["descend_factor"]))
+        if tried and abs(t_try - tried[-1]) < 1e-12:
+            break
+        tried.append(t_try)
+        rec, cal, pk, aud = _attempt_pack_target(ctx, t_try)
+        _record_target_attempt(attempts, rec, t_try, verbose, 'auto target')
+        if rec['ok']:
+            success = (rec, cal, pk, aud)
+            break
+        prev_failed = float(t_try)
+        if t_try <= lo + 1e-12:
+            break
+        t = t_try
+    if success is None and (not tried or abs(tried[-1] - lo) > 1e-12):
+        rec, cal, pk, aud = _attempt_pack_target(ctx, lo)
+        _record_target_attempt(attempts, rec, lo, verbose, 'auto target')
+        if rec['ok']:
+            success = (rec, cal, pk, aud)
+        else:
+            prev_failed = float(lo)
+    if success is None:
+        raise RuntimeError('auto pack target search failed even at low=%.6f (estimate=%s): attempts=%s'
+                           % (lo, estimate, attempts))
+    best = success
+    lo_ok = float(success[0]['target_uvarea'])
+    hi_fail = prev_failed if prev_failed is not None else lo_ok
+    for _ in range(int(cfg["steps"])):
+        if hi_fail <= lo_ok + 1e-12:
+            break
+        mid = 0.5 * (lo_ok + hi_fail)
+        rec_m, cal_m, pk_m, aud_m = _attempt_pack_target(ctx, mid)
+        _record_target_attempt(attempts, rec_m, mid, verbose, 'auto refine')
+        if rec_m['ok']:
+            best = (rec_m, cal_m, pk_m, aud_m)
+            lo_ok = mid
+        else:
+            hi_fail = mid
+    return attempts, best
+
+
+def _search_binary_targets(ctx, lo, hi, cfg):
+    verbose = cfg["verbose"]
+    attempts = []
+    rec, cal, pk, aud = _attempt_pack_target(ctx, hi)
+    _record_target_attempt(attempts, rec, hi, verbose, 'target')
+    if rec['ok']:
+        best = (rec, cal, pk, aud)
+        lo = hi
+    else:
+        rec_lo, cal_lo, pk_lo, aud_lo = _attempt_pack_target(ctx, lo)
+        _record_target_attempt(attempts, rec_lo, lo, verbose, 'target')
+        if not rec_lo['ok']:
+            raise RuntimeError('pack target search failed even at low=%.6f: %s' % (lo, attempts))
+        best = (rec_lo, cal_lo, pk_lo, aud_lo)
+        for _ in range(int(cfg["steps"])):
+            mid = 0.5 * (lo + hi)
+            rec_m, cal_m, pk_m, aud_m = _attempt_pack_target(ctx, mid)
+            _record_target_attempt(attempts, rec_m, mid, verbose, 'target')
+            if rec_m['ok']:
+                best = (rec_m, cal_m, pk_m, aud_m)
+                lo = mid
+            else:
+                hi = mid
+    return attempts, best
+
+
+def search_pack_target_uvarea(V, VT, F, FT, params=None, **overrides):
     """自动搜索可排下的最大总 UV 面积 target_uvarea（标定 → 零缩放排料 → 可选全图审计）。
 
     两种模式：
@@ -483,172 +645,31 @@ def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
     下探到 low 仍失败则抛 RuntimeError（含全部 attempts，资产侧据此明确回退，不沿用旧常量）。
     返回 dict(target_uvarea, calibrated, packed, audit, attempts, elapsed_s, auto_range)；
     无可行目标时抛 RuntimeError（含每次尝试摘要）。
+    params 可传配置映射，关键字覆盖项兼容旧调用（由 normalize_search_pack_params 校验）。
     """
-    import time as _time
-    estimate = None
-    auto_mode = False
-    if candidates is not None:
-        cand = [float(t) for t in candidates]
-        if not cand or any((not math.isfinite(t)) or t <= 0 for t in cand):
-            raise ValueError('candidates must be non-empty positive finite numbers')
-        cand = sorted(set(cand))
-    elif low is None and high is None:
-        if not auto_range:
-            raise ValueError('either candidates or both low/high must be given')
-        pk_preview = dict(pack_kwargs or {})
-        estimate = estimate_pack_target_range(
-            V, VT, F, FT, groups=groups,
-            resolution=pk_preview.get('resolution', 1024),
-            padding=pk_preview.get('padding', 1),
-            margin=pk_preview.get('margin', 1),
-            density_weights=density_weights)
-        lo, hi = float(estimate['low']), float(estimate['high'])
-        if float(descend_factor) <= 0 or float(descend_factor) >= 1:
-            raise ValueError('descend_factor must be in (0, 1)')
-        if int(max_descend) < 0:
-            raise ValueError('max_descend must be >= 0')
-        if int(steps) < 0:
-            raise ValueError('steps must be >= 0')
-        cand = None; auto_mode = True
-    else:
-        if low is None or high is None:
-            raise ValueError('either candidates or both low/high must be given')
-        lo, hi = float(low), float(high)
-        if (not math.isfinite(lo)) or (not math.isfinite(hi)) or lo <= 0 or hi <= lo:
-            raise ValueError('require 0 < low < high finite')
-        if int(steps) < 0:
-            raise ValueError('steps must be >= 0')
-        cand = None
-    pk_kw = dict(pack_kwargs or {})
-    cal_kw = dict(calibrate_kwargs or {})
-    if density_weights is not None:
-        cal_kw['density_weights'] = density_weights
-    if audit:
+    cfg = normalize_search_pack_params(params, **overrides)
+    cand, auto_mode, lo, hi, estimate = _prepare_search_targets(V, VT, F, FT, cfg)
+    pk_kw = dict(cfg["pack_kwargs"] or {})
+    cal_kw = dict(cfg["calibrate_kwargs"] or {})
+    if cfg["density_weights"] is not None:
+        cal_kw['density_weights'] = cfg["density_weights"]
+    LG = None
+    if cfg["audit"]:
         from uv import uv_legalize as LG
-    t_all = _time.time()
-
-    def _attempt(t):
-        t0 = _time.time()
-        rec = dict(target_uvarea=float(t), ok=False, reason=None)
-        try:
-            cal = calibrate_chart_density(V, VT, F, FT, groups=groups,
-                                         target_uvarea=float(t), **cal_kw)
-            pk = pack_charts_global(cal['VT'], F, cal['FT'], groups=cal['groups'], **pk_kw)
-        except RuntimeError as e:
-            rec.update(reason='pack_failed', error=str(e), elapsed_s=round(_time.time() - t0, 2))
-            return rec, None, None, None
-        audit_res = None
-        if audit:
-            audit_res = LG.whole_atlas_audit(V, pk['VT'], F, pk['FT'])
-            if not audit_res.get('audit_legal'):
-                rec.update(reason='audit_failed', audit=audit_res,
-                           elapsed_s=round(_time.time() - t0, 2))
-                return rec, cal, pk, audit_res
-        rec.update(ok=True, reason='ok', stats=pk.get('stats'), audit=audit_res,
-                   elapsed_s=round(_time.time() - t0, 2))
-        return rec, cal, pk, audit_res
-
-    attempts = []
-    best = None
+    ctx = dict(V=V, VT=VT, F=F, FT=FT, groups=cfg["groups"], cal_kw=cal_kw, pk_kw=pk_kw,
+               audit=bool(cfg["audit"]), LG=LG)
+    t_all = time.time()
     if cand is not None:
-        for t in cand:
-            rec, cal, pk, aud = _attempt(t)
-            attempts.append(rec)
-            if verbose:
-                print('  target %.6f: %s%s' % (t, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
-                      flush=True)
-            if rec['ok']:
-                best = (rec, cal, pk, aud)
+        attempts, best = _search_candidate_targets(ctx, cand, cfg["verbose"])
     elif auto_mode:
-        tried = []
-        t = hi
-        prev_failed = None
-        success = None
-        for k in range(int(max_descend) + 1):
-            if k == 0:
-                t_try = hi
-            else:
-                t_try = max(lo, t * float(descend_factor))
-            if tried and abs(t_try - tried[-1]) < 1e-12:
-                break
-            tried.append(t_try)
-            rec, cal, pk, aud = _attempt(t_try)
-            attempts.append(rec)
-            if verbose:
-                print('  auto target %.6f: %s%s' % (t_try, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
-                      flush=True)
-            if rec['ok']:
-                success = (rec, cal, pk, aud)
-                break
-            prev_failed = float(t_try)
-            if t_try <= lo + 1e-12:
-                break
-            t = t_try
-        if success is None and (not tried or abs(tried[-1] - lo) > 1e-12):
-            rec, cal, pk, aud = _attempt(lo)
-            attempts.append(rec)
-            if verbose:
-                print('  auto target %.6f: %s%s' % (lo, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
-                      flush=True)
-            if rec['ok']:
-                success = (rec, cal, pk, aud)
-            else:
-                prev_failed = float(lo)
-        if success is None:
-            raise RuntimeError('auto pack target search failed even at low=%.6f (estimate=%s): attempts=%s'
-                               % (lo, estimate, attempts))
-        best = success
-        lo_ok = float(success[0]['target_uvarea'])
-        hi_fail = prev_failed if prev_failed is not None else lo_ok
-        for _ in range(int(steps)):
-            if hi_fail <= lo_ok + 1e-12:
-                break
-            mid = 0.5 * (lo_ok + hi_fail)
-            rec_m, cal_m, pk_m, aud_m = _attempt(mid)
-            attempts.append(rec_m)
-            if verbose:
-                print('  auto refine %.6f: %s%s' % (mid, rec_m['ok'], '' if rec_m['ok'] else ' (%s)' % rec_m['reason']),
-                      flush=True)
-            if rec_m['ok']:
-                best = (rec_m, cal_m, pk_m, aud_m)
-                lo_ok = mid
-            else:
-                hi_fail = mid
+        attempts, best = _search_auto_range_targets(ctx, lo, hi, estimate, cfg)
     else:
-        rec, cal, pk, aud = _attempt(hi)
-        attempts.append(rec)
-        if verbose:
-            print('  target %.6f: %s%s' % (hi, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
-                  flush=True)
-        if rec['ok']:
-            best = (rec, cal, pk, aud)
-            lo = hi
-        else:
-            rec_lo, cal_lo, pk_lo, aud_lo = _attempt(lo)
-            attempts.append(rec_lo)
-            if verbose:
-                print('  target %.6f: %s%s' % (lo, rec_lo['ok'], '' if rec_lo['ok'] else ' (%s)' % rec_lo['reason']),
-                      flush=True)
-            if not rec_lo['ok']:
-                raise RuntimeError('pack target search failed even at low=%.6f: %s' % (lo, attempts))
-            best = (rec_lo, cal_lo, pk_lo, aud_lo)
-            for _ in range(int(steps)):
-                mid = 0.5 * (lo + hi)
-                rec_m, cal_m, pk_m, aud_m = _attempt(mid)
-                attempts.append(rec_m)
-                if verbose:
-                    print('  target %.6f: %s%s' % (mid, rec_m['ok'], '' if rec_m['ok'] else ' (%s)' % rec_m['reason']),
-                          flush=True)
-                if rec_m['ok']:
-                    best = (rec_m, cal_m, pk_m, aud_m)
-                    lo = mid
-                else:
-                    hi = mid
+        attempts, best = _search_binary_targets(ctx, lo, hi, cfg)
     if best is None:
         raise RuntimeError('no packable target_uvarea found: %s' % attempts)
     rec, cal, pk, aud = best
     return dict(target_uvarea=float(rec['target_uvarea']), calibrated=cal, packed=pk,
-                audit=aud, attempts=attempts, elapsed_s=round(_time.time() - t_all, 2),
+                audit=aud, attempts=attempts, elapsed_s=round(time.time() - t_all, 2),
                 auto_range=estimate)
 
 

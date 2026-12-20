@@ -245,6 +245,34 @@ def test_search_pack_target_uvarea_candidates_binary_and_errors():
 
 
 
+def test_normalize_search_pack_params_defaults_overrides_and_unknown():
+    base = GP.normalize_search_pack_params()
+    assert base["steps"] == 4 and base["audit"] is True and base["auto_range"] is False
+    cfg = GP.normalize_search_pack_params({"low": 0.1, "high": 0.5, "steps": 2},
+                                          low=0.08, audit=False)
+    assert cfg["low"] == 0.08 and cfg["high"] == 0.5 and cfg["steps"] == 2 and cfg["audit"] is False
+    assert base["low"] is None and base["audit"] is True
+    for bad in ({"not_a_param": 1},):
+        try:
+            GP.normalize_search_pack_params(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unknown mapping key must fail")
+    try:
+        GP.normalize_search_pack_params(not_a_param=1)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("unknown keyword must fail")
+    V, VT, F, FT = _two_different_density_squares()
+    pk = dict(resolution=256, padding=1, margin=1, rotate_flags=[False, False],
+              targets=[(0.25, 0.5), (0.75, 0.5)])
+    r = GP.search_pack_target_uvarea(V, VT, F, FT, params={"candidates": [0.08], "pack_kwargs": pk})
+    assert abs(r["target_uvarea"] - 0.08) < 1e-12 and r["attempts"][0]["ok"] is True, r
+    print("OK normalize_search_pack_params_defaults_overrides_and_unknown")
+
+
 def test_estimate_pack_target_range_and_auto_search():
     V, VT, F, FT = _two_different_density_squares()
     est = GP.estimate_pack_target_range(V, VT, F, FT, resolution=256, padding=1, margin=1)
