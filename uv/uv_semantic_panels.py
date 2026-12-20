@@ -15,35 +15,7 @@ import uv_regen
 from proc_io import write_json
 import uv_semantic_seam as seam
 from core.topo import components
-
-
-def regions(vertices, faces, adjacent):
-    labels, sizes = components(len(faces), [pair for pair in adjacent if len(pair) == 2])
-    labels = np.asarray(labels)
-    lower = vertices.min(0)
-    extent = np.ptp(vertices, axis=0)
-    unit = (vertices - lower) / np.maximum(extent, 1e-12)
-    centers = unit[faces].mean(1)
-    parts = np.full(len(faces), 'other', dtype='<U8')
-    hidden = np.zeros(len(faces), bool)
-    for shell, count in enumerate(sizes):
-        if count < 32:
-            continue
-        subset = np.flatnonzero(labels == shell)
-        points = unit[faces[subset]].reshape(-1, 3)
-        low, high = points.min(0), points.max(0)
-        width = high[2] - low[2]
-        if width > .55 and low[1] > .42 and high[1] < .93:
-            arms = subset[np.abs(centers[subset, 2] - .5) > .16]
-            parts[subset] = 'torso'
-            parts[arms] = 'sleeve'
-            if len(arms):
-                hidden[arms] = centers[arms, 1] < np.percentile(centers[arms, 1], 18)
-        elif width > .23 and .25 < low[1] < .6 and high[1] < .72 and high[1] - low[1] < .32:
-            parts[subset] = 'skirt'
-            lateral = np.abs(centers[subset, 2] - (high[2] + low[2]) / 2)
-            hidden[subset] = lateral > .39 * width
-    return parts, hidden
+from uv.uv_part_regions import regions
 
 
 def adjacency(vertices, faces, semantic=True):

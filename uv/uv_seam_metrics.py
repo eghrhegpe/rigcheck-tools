@@ -36,6 +36,7 @@ import uv_peek as up          # 岛口径唯一实现（round(uv,4) 坐标键 + 
 from proc_io import write_json  # noqa: E402
 from uv import uv_obj_io as _obj_io  # noqa: E402
 from uv import uv_geom as _geom  # noqa: E402
+from uv.uv_part_regions import classify_parts  # noqa: E402
 
 
 # 单源 adapter：uv_obj_io.contract_tri_arrays（四元组契约不变）
@@ -409,7 +410,6 @@ def matched_faces(v, f, p, g, tolerance=2e-6):
 
 def compare_regions(source, reference, crease, png=""):
     """Use identical edge lengths, camera and anatomical labels on both sides."""
-    import uv_island_coarsen as coarsen
     v, f, ft, u = load_obj(source)
     p, g, gt, b = load_obj(reference)
     match, proof = matched_faces(v, f, p, g)
@@ -421,13 +421,7 @@ def compare_regions(source, reference, crease, png=""):
                        crease, return_masks=True)
     local, _, _, lm = audit(v, f, u, ft)
     ref, _, _, rm = audit(p, g, b, gt)
-    parts, _ = coarsen.panels.adjacency(v, f)
-    parts = parts.astype(object)
-    for name, ids in coarsen.plan.discover(v, f).items():
-        parts[ids] = name
-    details = coarsen.detail_regions(v, f, build_edges(f)[1], parts, parts != 'other')
-    for name, ids in details.items():
-        parts[ids] = name
+    parts = classify_parts(v, f, build_edges(f)[1])
     def pairs(mask):
         _, adj = build_edges(mask['F'])
         return {tuple(sorted(fs)): i for i, fs in enumerate(adj) if len(fs) == 2}

@@ -13,7 +13,7 @@ import uv_semantic_check as quality
 import uv_semantic_core as core
 import uv_strand_cut as cut
 import uv_verdict
-from core.topo import components
+from uv.uv_part_regions import hair_regions
 from proc_io import write_json
 
 OBJECTIVES = ('uv_gap_len_mm', 'uv_gap_vis_mm', 'dist_p95', 'error_deg', 'charts')
@@ -24,45 +24,7 @@ ROUND_TRIP = 5.1e-7
 
 def discover(vertices, faces):
     _, neighbors = cut.metrics.build_edges(faces)
-    labels, sizes = components(len(faces), [pair for pair in neighbors if len(pair) == 2])
-    labels = np.asarray(labels)
-    height = np.ptp(vertices[:, 1])
-    if not height:
-        raise ValueError('expected Y-up character')
-    lower = vertices[:, 1].min()
-    ranked = {}
-    for label, size in enumerate(sizes):
-        if size < 32:
-            continue
-        ids = np.flatnonzero(labels == label)
-        points = vertices[np.unique(faces[ids])]
-        span = np.ptp(points, axis=0) / height
-        top = (points[:, 1].max() - lower) / height
-        if top < .88:
-            continue
-        if top > .9 and .32 < span[1] < .8 and span[2] < .5:
-            role, score = 'tail', span[1]
-        elif top > .95 and .10 < span[1] < .28 and .1 < span[2] < .32 and span[0] > .08:
-            role, score = 'cap', size
-        else:
-            continue
-        if role not in ranked or score > ranked[role][0]:
-            ranked[role] = (score, ids)
-    if 'cap' in ranked:
-        cap = vertices[np.unique(faces[ranked['cap'][1]])]
-        front = np.quantile(cap[:, 0], .7)
-        for label, size in enumerate(sizes):
-            if size < 32:
-                continue
-            ids = np.flatnonzero(labels == label)
-            points = vertices[np.unique(faces[ids])]
-            span = np.ptp(points, axis=0) / height
-            if (points[:, 0].mean() > front and points[:, 1].min() > cap[:, 1].min()
-                    and .045 < span[1] < .15 and span[1] > 1.6 * max(span[0], span[2])):
-                score = span[1] * np.sqrt(size)
-                if 'fringe' not in ranked or score > ranked['fringe'][0]:
-                    ranked['fringe'] = (score, ids)
-    return {role: item[1] for role, item in ranked.items()}
+    return hair_regions(vertices, faces, neighbors)
 
 
 def manifold_core(mesh, ids, floor=.5):
