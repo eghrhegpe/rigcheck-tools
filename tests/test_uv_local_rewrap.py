@@ -50,12 +50,39 @@ def t_empty_defect_keeps_original():
     assert np.allclose(out["UV"], UV)
 
 
+def t_reject_orientation_regression_falls_back():
+    V, F, UV = _mesh()
+    defect = [0, 1]   # 原 UV 为正向面；镜像候选会让它们翻面 → 必须回退
+
+    class _FakeXatlas:
+        @staticmethod
+        def parametrize(Vsub, Fsub):
+            uvs = np.stack([-Vsub[:, 0].astype(float), Vsub[:, 1].astype(float)], axis=1)
+            vm = np.arange(len(Vsub), dtype=np.int32)
+            return vm, np.zeros((0, 3), dtype=np.uint32), uvs
+
+    saved = sys.modules.get("xatlas")
+    sys.modules["xatlas"] = _FakeXatlas
+    try:
+        out = lr.rewrap_local(V, F, UV, defect, density_match=True)
+    finally:
+        if saved is None:
+            sys.modules.pop("xatlas", None)
+        else:
+            sys.modules["xatlas"] = saved
+    assert np.allclose(out["UV"], UV), "保向守卫拒绝时应完整回退原 UV"
+    assert out["decisions"].get("rejected") is True
+    assert out["decisions"]["rewrapped_faces"] == []
+
+
 def main():
     t_healthy_kept_defect_rewrapped()
     print("PASS t_healthy_kept_defect_rewrapped")
     t_empty_defect_keeps_original()
     print("PASS t_empty_defect_keeps_original")
-    print("2/2 PASS")
+    t_reject_orientation_regression_falls_back()
+    print("PASS t_reject_orientation_regression_falls_back")
+    print("3/3 PASS")
 
 
 if __name__ == "__main__":

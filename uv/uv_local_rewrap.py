@@ -24,7 +24,25 @@ def _uv_area(uv):
     return 0.5 * np.abs(du[:, 0] * dv[:, 1] - du[:, 1] * dv[:, 0])
 
 
-def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True):
+def _signed_area(uv):
+    """逐面有符号 UV 面积（(m,3,2) → (m,)）；>0 表示与 3D 绕序同向。"""
+    du = uv[:, 1] - uv[:, 0]
+    dv = uv[:, 2] - uv[:, 0]
+    return 0.5 * (du[:, 0] * dv[:, 1] - du[:, 1] * dv[:, 0])
+
+
+def _orientation_regression(before, after, tol=1e-12):
+    """候选 UV 是否让绕序变差：原正向面变非正，或负面积面数增加。"""
+    ab = _signed_area(before)
+    aa = _signed_area(after)
+    if not np.isfinite(after).all():
+        return True
+    if ((ab > tol) & (aa <= tol)).any():
+        return True
+    return int((aa < -tol).sum()) > int((ab < -tol).sum())
+
+
+def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True, validate=True):
     """局部重展缺陷面。
 
     参数
@@ -34,6 +52,9 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True):
     defect_faces : 缺陷面序号清单（探针输出）
     engine : 局部展开器（当前仅 xatlas）
     density_match : 是否按原缺陷区 UV 面积做密度匹配缩放
+    validate : 保向守卫。xatlas 重排的缺陷子图集可能整体/部分镜像或密度失衡；
+      若候选让原正向面变非正、负面积面数增加或出现非有限值，整批回退原 UV，
+      decisions["rejected"]=True（宁可不修，不制造新翻转）。
 
     返回
     ----
@@ -41,7 +62,7 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True):
     """
     UV_new = UV.copy()
     decisions = dict(engine=engine, rewrapped_faces=[],
-                     density_scale=None, failed=[])
+                     density_scale=None, failed=[], rejected=False)
 
     if not defect_faces:
         decisions["rewrapped_faces"] = []
@@ -81,5 +102,11 @@ def rewrap_local(V, F, UV, defect_faces, engine="xatlas", density_match=True):
 
     for li, fi in enumerate(defect):
         UV_new[fi] = local_uv[Fsub[li]]
+    if validate and _orientation_regression(UV[defect], UV_new[defect]):
+        decisions["rejected"] = True
+        decisions["reject_reason"] = "orientation_regression"
+        decisions["orig_neg_faces"] = int((_signed_area(UV[defect]) < -1e-12).sum())
+        decisions["candidate_neg_faces"] = int((_signed_area(UV_new[defect]) < -1e-12).sum())
+        return dict(UV=UV.copy(), decisions=decisions)
     decisions["rewrapped_faces"] = [int(x) for x in defect]
     return dict(UV=UV_new, decisions=decisions)
