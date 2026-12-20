@@ -114,32 +114,61 @@ np.save(dest, values.reshape(-1,3,2))
 """
 
 
+def _sleeve_patch(vertices, faces, parts, depth, side):
+    region = np.flatnonzero((parts == 'sleeve') & (side * depth > 0))
+    if len(region) < 32:
+        return None
+    distance = side * depth[region]
+    subset = region[distance < distance.min() + .94 * np.ptp(distance)]
+    if len(subset) < 32:
+        return None
+    used, inverse = np.unique(faces[subset], return_inverse=True)
+    local = inverse.reshape(-1, 3)
+    points = vertices[used]
+    counts, _, boundary = seam.edge_info(local)
+    loops = seam.boundary_loops(points, boundary)
+    if len(loops) != 2 or max(counts.values()) > 2:
+        return None
+    coefficients, _ = seam.fit_axis_centerline(points, 2, (0, 1))
+    theta = seam.axis_theta_fn(points, coefficients, 2, (0, 1))
+    _, sizes = components(len(subset), [pair for pair in metrics.build_edges(local)[1] if len(pair) == 2])
+    if len(sizes) != 1:
+        return None
+    return subset, points, local, loops, theta
+
+
+def _sleeve_costs(ctx, subset, trial):
+    selected = set(subset)
+    costs = np.zeros((2, 2))
+    for edge, pair in zip(ctx['edges'], ctx['adjacent']):
+        if len(pair) != 2 or selected.isdisjoint(pair):
+            continue
+        left, right = pair
+        corners = [(list(ctx['faces'][left]).index(vertex),
+                    list(ctx['faces'][right]).index(vertex)) for vertex in edge]
+        length = np.linalg.norm(ctx['vertices'][edge[0]] - ctx['vertices'][edge[1]])
+        for index, layout in enumerate((ctx['texture'], trial)):
+            if any(not np.array_equal(layout[left, first], layout[right, second])
+                   for first, second in corners):
+                costs[index, 0] += length
+                if ctx['visible'][left] and ctx['visible'][right]:
+                    costs[index, 1] += length
+    return costs
+
+
 def sleeve_trials(vertices, faces, parts, texture, blender, limit, directory):
     center = (vertices[:, 2].max() + vertices[:, 2].min()) / 2
     depth = vertices[faces, 2].mean(1) - center
     visible, _ = metrics.visible_faces(vertices[:, [2, 1, 0]] * [-1, 1, 1], faces)
     edges, adjacent = metrics.build_edges(faces)
+    ctx = dict(vertices=vertices, faces=faces, texture=texture,
+               edges=edges, adjacent=adjacent, visible=visible)
     decisions = []
     for side in (-1, 1):
-        region = np.flatnonzero((parts == 'sleeve') & (side * depth > 0))
-        if len(region) < 32:
+        patch = _sleeve_patch(vertices, faces, parts, depth, side)
+        if patch is None:
             continue
-        distance = side * depth[region]
-        subset = region[distance < distance.min() + .94 * np.ptp(distance)]
-        if len(subset) < 32:
-            continue
-        used, inverse = np.unique(faces[subset], return_inverse=True)
-        local = inverse.reshape(-1, 3)
-        points = vertices[used]
-        counts, _, boundary = seam.edge_info(local)
-        loops = seam.boundary_loops(points, boundary)
-        if len(loops) != 2 or max(counts.values()) > 2:
-            continue
-        coefficients, _ = seam.fit_axis_centerline(points, 2, (0, 1))
-        theta = seam.axis_theta_fn(points, coefficients, 2, (0, 1))
-        _, sizes = components(len(subset), [pair for pair in metrics.build_edges(local)[1] if len(pair) == 2])
-        if len(sizes) != 1:
-            continue
+        subset, points, local, loops, theta = patch
         cuts, _ = seam.tube_seam(points, local, *loops, theta, -np.pi / 2)
         target = str(Path(directory) / f'sleeve{side}.obj')
         seam.run_blender_lscm_unwrap(points, local, cuts, target, blender=blender)
@@ -152,19 +181,7 @@ def sleeve_trials(vertices, faces, parts, texture, blender, limit, directory):
             continue
         trial = texture.copy()
         trial[subset] = candidate + [texture.max() + 2, 0]
-        selected = set(subset)
-        costs = np.zeros((2, 2))
-        for edge, pair in zip(edges, adjacent):
-            if len(pair) != 2 or selected.isdisjoint(pair):
-                continue
-            left, right = pair
-            corners = [(list(faces[left]).index(vertex), list(faces[right]).index(vertex)) for vertex in edge]
-            length = np.linalg.norm(vertices[edge[0]] - vertices[edge[1]])
-            for index, layout in enumerate((texture, trial)):
-                if any(not np.array_equal(layout[left, first], layout[right, second]) for first, second in corners):
-                    costs[index, 0] += length
-                    if visible[left] and visible[right]:
-                        costs[index, 1] += length
+        costs = _sleeve_costs(ctx, subset, trial)
         accepted = bool(costs[1, 0] < costs[0, 0] and costs[1, 1] <= costs[0, 1])
         decisions.append(dict(side=side, accepted=accepted, before_after=costs.tolist()))
         if accepted:
@@ -172,22 +189,23 @@ def sleeve_trials(vertices, faces, parts, texture, blender, limit, directory):
     return decisions
 
 
+def _run_trial(ctx, mode, points, polygons, texture=None):
+    source = ctx['source']
+    target = source.with_suffix('.npy')
+    np.savez(source, verts=points, faces=polygons, uv=texture)
+    uv_regen.blender_script(SCRIPT, [str(source), str(target), mode], ctx['blender'])
+    result = np.load(target).astype(float)
+    target.unlink()
+    return result
+
+
 def unwrap(vertices, faces, blender, rounds, limit, semantic=True, sleeves=False):
     parts, links = adjacency(vertices, faces, semantic)
     area = metrics.face_areas3(vertices, faces)
     history = []
     with tempfile.TemporaryDirectory(prefix='uv_panels_') as directory:
-        source = Path(directory) / 'mesh.npz'
-
-        def run(mode, points, polygons, texture=None):
-            target = source.with_suffix('.npy')
-            np.savez(source, verts=points, faces=polygons, uv=texture)
-            uv_regen.blender_script(SCRIPT, [str(source), str(target), mode], blender)
-            result = np.load(target).astype(float)
-            target.unlink()
-            return result
-
-        texture = run('seed', vertices, faces)
+        ctx = dict(source=Path(directory) / 'mesh.npz', blender=blender)
+        texture = _run_trial(ctx, 'seed', vertices, faces)
         uv, corners = np.unique(texture.reshape(-1, 2), axis=0, return_inverse=True)
         labels = metrics.chart_id(faces, corners.reshape(-1, 3), uv, *metrics.build_edges(faces))
         blocked = set()
@@ -204,7 +222,7 @@ def unwrap(vertices, faces, blender, rounds, limit, semantic=True, sleeves=False
             owners = np.repeat(np.arange(len(pairs)), list(map(len, batches)))
             keys = faces[ordered] + owners[:, None] * len(vertices)
             unique, inverse = np.unique(keys, return_inverse=True)
-            trial = run('join', vertices[unique % len(vertices)], inverse.reshape(-1, 3))
+            trial = _run_trial(ctx, 'join', vertices[unique % len(vertices)], inverse.reshape(-1, 3))
             accepted = Counter()
             start = 0
             for pair, subset in zip(pairs, batches):
@@ -222,7 +240,7 @@ def unwrap(vertices, faces, blender, rounds, limit, semantic=True, sleeves=False
         if sleeves:
             decisions = sleeve_trials(vertices, faces, parts, texture, blender, limit, directory)
             history.append(dict(sleeves=decisions))
-        output = run('pack', vertices, faces, texture)
+        output = _run_trial(ctx, 'pack', vertices, faces, texture)
     return output, history, dict(Counter(parts.tolist()))
 
 
