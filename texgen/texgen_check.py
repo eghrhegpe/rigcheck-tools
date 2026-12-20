@@ -110,7 +110,7 @@ def _obj_materials_and_mtl(path: Path):
 
 
 def check_obj(path: Path, expect: str = "basecolor", res: int = POT_EXPECTED_DEFAULT) -> dict:
-    from tex import tex_audit
+    from core import tex_audit
     issues = []
     usemtl, mtllibs = _obj_materials_and_mtl(path)
     channels = {}

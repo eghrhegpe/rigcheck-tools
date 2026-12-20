@@ -32,7 +32,7 @@ import time
 import numpy as np
 
 from proc_io import write_json  # noqa: E402
-from mesh import mesh_selfint_peek as SI  # noqa: E402
+from core import mesh_selfint_peek as SI  # noqa: E402
 
 THIN_P5_MM = 0.4          # 树脂/SLA 结构壁下限；FDM 需 1.2mm，读者自行上调
 VISIBLE_MM = 0.5          # 引擎里开始看得见的穿出深度（与 selfint_peek 分档同一口径）

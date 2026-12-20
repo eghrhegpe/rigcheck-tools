@@ -9,7 +9,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import write_json  # noqa: E402
 import argparse, json, os, shutil
 from pathlib import Path
-from shot import shot_classify as C
+from core import shot_classify as C
 import paths
 
 

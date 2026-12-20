@@ -44,7 +44,7 @@ import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 from bind import bind_flow_args as flow_args  # noqa: E402  纯参数拼装
 from core import part_split    # noqa: E402  （PART_SPLIT_REV；拆件决策统一走 split_dispatch）
-from split import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
+from core import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
 from core import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 

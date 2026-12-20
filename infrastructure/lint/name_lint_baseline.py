@@ -77,7 +77,7 @@ FROZEN = {
 FROZEN.update({
     "tools/rig/build_head_crop.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
     "tools/rig/build_head_crop_shells.py": {".work/trials/t3_shells/fanai_私服_weld_packed": 1},
-    "shot/shot_classify.py": {"朝武芳乃": 1},
+    "core/shot_classify.py": {"朝武芳乃": 1},
     "uv_diag_viz.py": {"丛雨·刀服": 1, "刀服": 1, "千恋万花-丛雨": 1,
                        "千恋万花-鞍马小春": 1, "常服": 1,
                        "永不枯萎的世界与终焉之花-莲": 1, "私服": 1, "莲·常服": 1},

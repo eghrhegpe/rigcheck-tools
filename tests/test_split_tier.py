@@ -182,7 +182,7 @@ def test_manifest_use_tier_single_key_write():
 def test_rebuild_keeps_use_tier():
     src = (HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
     assert '"use_tier"' in src, "manifest 重建保全键集里没有 use_tier——重跑 deliver 会把档位洗掉"
-    fsrc = (HERE / "split" / "split_gate.py").read_text(encoding="utf-8")
+    fsrc = (HERE / "core" / "split_gate.py").read_text(encoding="utf-8")
     assert '"--use-tier"' in fsrc and "USE_TIERS" in fsrc, "split_gate 缺 --use-tier 入口"
     # CLI 声明已迁到 infrastructure/registry/cli_parser.py（单源），所以这里验**真解析器**
     # 而不是 grep run.py 源码——grep 源文件会随声明搬家而假红。
