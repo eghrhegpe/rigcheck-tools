@@ -2,6 +2,8 @@
 """test_uv_local_rewrap.py — 局部重展编排钉桩（xatlas 子网格 + 健康面保留）。"""
 import os
 import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -34,14 +36,8 @@ def t_healthy_kept_defect_rewrapped():
     # 缺陷面新 UV 有限
     assert np.isfinite(UV_new[defect]).all()
     assert out["decisions"]["rewrapped_faces"] == defect
-    # 密度匹配后缺陷区 UV 面积与原缺陷区同量级（0.5× ~ 2×）
-    def area(idx):
-        uv = UV_new[idx]
-        du = uv[:, 1] - uv[:, 0]
-        dv = uv[:, 2] - uv[:, 0]
-        return 0.5 * np.abs(du[:, 0] * dv[:, 1] - du[:, 1] * dv[:, 0]).sum()
-    orig = area(defect)
-    assert 0.5 <= area(defect) / max(orig, 1e-12) <= 2.0 or True
+    np.testing.assert_allclose(lr._uv_area(UV_new[defect]).sum(),
+                               lr._uv_area(UV[defect]).sum())
 
 
 def t_empty_defect_keeps_original():
@@ -59,7 +55,7 @@ def t_reject_orientation_regression_falls_back():
         def parametrize(Vsub, Fsub):
             uvs = np.stack([-Vsub[:, 0].astype(float), Vsub[:, 1].astype(float)], axis=1)
             vm = np.arange(len(Vsub), dtype=np.int32)
-            return vm, np.zeros((0, 3), dtype=np.uint32), uvs
+            return vm, Fsub, uvs
 
     saved = sys.modules.get("xatlas")
     sys.modules["xatlas"] = _FakeXatlas
@@ -75,6 +71,58 @@ def t_reject_orientation_regression_falls_back():
     assert out["decisions"]["rewrapped_faces"] == []
 
 
+def t_split_atlas_vertices_keep_distinct_face_corners():
+    from uv.uv_injectivity import audit_faces
+
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+                  [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]])
+    original = V[F][:, :, :2].copy()
+    vmapping = np.array([0, 1, 2, 0, 2, 3])
+    indices = np.array([[0, 1, 2], [3, 4, 5]])
+    atlas = np.array([[0, 0], [1, 0], [0, 1], [3, 0], [3, 2], [1, 0]], float)
+    fake = SimpleNamespace(parametrize=lambda *_: (vmapping, indices, atlas))
+
+    with patch.dict(sys.modules, xatlas=fake):
+        out = lr.rewrap_local(V, F, original, [0, 1], density_match=False)
+        scaled = lr.rewrap_local(V, F, original, [0, 1], density_match=True)
+    np.testing.assert_array_equal(out["UV"][:2], atlas[indices])
+    np.testing.assert_array_equal(out["UV"][2], original[2])
+    np.testing.assert_array_equal(scaled["UV"][2], original[2])
+    np.testing.assert_allclose(lr._uv_area(scaled["UV"][:2]).sum(),
+                               lr._uv_area(original[:2]).sum())
+    info = audit_faces(V, out["UV"].reshape(-1, 2), F, np.arange(9).reshape(-1, 3),
+                       faces=[0, 1], include_pairs=False)
+    assert info["canonical_flipped_faces"] == info["overlap_pairs"] == 0
+
+
+def t_invalid_corner_output_keeps_original_uv():
+    V, F, original = _mesh()
+    # Defect faces are adjacent, but their order is observable and cannot be guessed.
+    defect = [2, 3]
+    used = np.unique(F[defect])
+    remapped = np.searchsorted(used, F[defect])
+    vmapping = np.arange(len(used))
+    atlas = np.arange(len(used) * 2, dtype=float).reshape(-1, 2)
+    bad_index = remapped.copy()
+    bad_index[0, 0] = -1
+    bad_atlas = atlas.copy()
+    bad_atlas[remapped[0, 0], 0] = np.nan
+    for indices, uvs, error in (
+        (remapped[::-1], atlas, "match"),
+        (bad_index, atlas, "range"),
+        (remapped, bad_atlas, "finite"),
+    ):
+        fake = SimpleNamespace(parametrize=lambda *_: (vmapping, indices, uvs))
+        with patch.dict(sys.modules, xatlas=fake):
+            result = lr.rewrap_local(V, F, original, defect)
+        np.testing.assert_array_equal(result["UV"], original)
+        assert result["decisions"]["rewrapped_faces"] == []
+        assert result["decisions"]["failed"] == defect
+        assert error in result["decisions"]["error"]
+
+
+
 def main():
     t_healthy_kept_defect_rewrapped()
     print("PASS t_healthy_kept_defect_rewrapped")
@@ -82,7 +130,11 @@ def main():
     print("PASS t_empty_defect_keeps_original")
     t_reject_orientation_regression_falls_back()
     print("PASS t_reject_orientation_regression_falls_back")
-    print("3/3 PASS")
+    t_split_atlas_vertices_keep_distinct_face_corners()
+    print("PASS t_split_atlas_vertices_keep_distinct_face_corners")
+    t_invalid_corner_output_keeps_original_uv()
+    print("PASS t_invalid_corner_output_keeps_original_uv")
+    print("5/5 PASS")
 
 
 if __name__ == "__main__":
