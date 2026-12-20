@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "part"))
+sys.path.insert(0, str(ROOT / "tools" / "part"))
 
 import numpy as np  # noqa: E402
 
@@ -189,7 +189,7 @@ def test_s13_missing_candidates_ground_truth():
     asym_upper 的右鞋面是被人为删掉的，真值已知：15–45mm 右半侧、且属于鞋壳的面。
     指标：召回（真值面被收进候选的比例）与精确率（候选里真值面的比例）。
     """
-    sys.path.insert(0, str(ROOT / "part"))
+    sys.path.insert(0, str(ROOT / "tools" / "part"))
     import part_sym_missing as M  # noqa: E402
 
     V, F, _ = _load("asym_upper.obj")

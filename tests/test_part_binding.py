@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "part"))
 import part_binding as PB  # noqa: E402
 import part_manifest as PM  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402

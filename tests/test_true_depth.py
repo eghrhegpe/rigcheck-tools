@@ -24,7 +24,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "part"))
+sys.path.insert(0, str(ROOT / "tools" / "part"))
 
 from core import si_geom  # noqa: E402
 from mesh import mesh_selfint_true_depth as TD  # noqa: E402

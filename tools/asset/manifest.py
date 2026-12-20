@@ -462,7 +462,7 @@ def _part_map_check_block(glb, map_ptr, out_path):
     下游会按旧 ID→role 选错件；这里把「陈旧/损坏映射」挡在台账落盘之前。
     返回可写入 `checks.part_map` 的证据块；PASS 才返回。
     """
-    from part import part_map as pm
+    from tools.part import part_map as pm
     raw = str(map_ptr).replace("\\", "/")
     cands = [raw] if os.path.isabs(raw) else [
         os.path.join(os.path.dirname(os.path.abspath(out_path)), raw),

@@ -38,7 +38,7 @@ except ModuleNotFoundError:   # pragma: no cover
     bpy = None
 import numpy as np
 
-from part import part_split as ps    # noqa: E402
+from tools.part import part_split as ps    # noqa: E402
 from rig import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
@@ -90,7 +90,7 @@ def _kind(name):
 
 def enable_role_classification(meshes, arm, *, tag="AUDIT"):
     """按几何 role 重分类（开关 `--roles`），并打印与按名口径的差异清单。"""
-    from part import part_features as pf
+    from tools.part import part_features as pf
 
     bones = [b.name for b in arm.data.bones if b.use_deform]
     cls, diff, roles = pf.role_classes(meshes, bones)

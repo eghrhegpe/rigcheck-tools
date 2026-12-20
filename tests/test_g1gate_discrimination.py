@@ -390,7 +390,7 @@ class DiscriminationAudit(unittest.TestCase):
         import itertools
         import numpy as np
         import trimesh
-        from part import part_peek
+        from tools.part import part_peek
 
         # 单片三角按截面相似比可手算；跨入段长度占一半/十分之一，面积为 25%/1%。
         cases = (
@@ -499,7 +499,7 @@ class DiscriminationAudit(unittest.TestCase):
 
     def test_shell_controls_match_in_obj_and_glb(self):
         import trimesh
-        from part import part_peek
+        from tools.part import part_peek
 
         outside = [(-0.3, 0.5, -0.05), (0.3, 0.5, -0.05), (0.3, 0.5, 0.05), (-0.3, 0.5, 0.05)]
         across = [(x, 0.0, z) for x, _, z in outside]
@@ -687,7 +687,7 @@ class DiscriminationAudit(unittest.TestCase):
 
     def test_optional_buried_recheck_keeps_obj_and_glb_gate_unchanged(self):
         import trimesh
-        from part import part_peek
+        from tools.part import part_peek
         name = self._sheet_in_box("probe.obj", [(0., 0., -.05), (2.6, 0., -.05),
                                                 (2.6, 0., .05), (0., 0., .05)])
         p = Path(self.tmp) / name

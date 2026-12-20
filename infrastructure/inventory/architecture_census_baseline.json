@@ -8,7 +8,6 @@
   "mesh/mesh_shape_gate.py",
   "mesh/mesh_topo_gate.py",
   "mesh/mesh_verify_weld_mapping.py",
-  "part/part_audit.py",
   "rig/rig_audit.py",
   "rig/rig_gate.py",
   "seam/seam_audit.py",
@@ -26,19 +25,13 @@
   "tools/gate/importability_audit.py",
   "tools/gate/semantic_bind_audit.py",
   "tools/gate/side_audit.py",
+  "tools/part/part_audit.py",
   "uv/uv_tex_check.py",
   "weight/weight_format_check.py",
   "weight/weight_group_audit.py",
   "weight/weight_influence_audit.py"
  ],
  "duplicate_group_names": [
-  {
-   "token": "part",
-   "groups": [
-    "part",
-    "tools/part"
-   ]
-  },
   {
    "token": "rig",
    "groups": [
@@ -68,7 +61,6 @@
   "bind",
   "bone",
   "core",
-  "diagnostics/probes",
   "hair",
   "hand",
   "head",
@@ -79,7 +71,6 @@
   "infrastructure/reports",
   "mesh",
   "papers",
-  "part",
   "parts",
   "pose",
   "rig",
@@ -91,7 +82,6 @@
   "tex",
   "tools/gate",
   "tools/geometry",
-  "tools/part",
   "tools/rig",
   "tools/uv",
   "weight",

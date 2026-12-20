@@ -3,7 +3,7 @@
 
 为什么住在 core 而不是 part/：这张表被两个方向都要用——
   - `core/partclass.py`（闸门分类：决定用哪条阈值）在 core；
-  - `part/part_roles.py`（角色推断与权重白名单）在 part/。
+  - `tools/part/part_roles.py`（角色推断与权重白名单）在 part/。
 core 不能反向 import part/，所以词表下沉到 core，两边都从它取，
 免得同一件在「分类」与「白名单」里被判成不同东西（ADR §十八）。
 

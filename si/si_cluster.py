@@ -36,8 +36,8 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if os.path.join(_HERE, "part") not in sys.path:
-    sys.path.insert(0, os.path.join(_HERE, "part"))
+if os.path.join(_HERE, "tools", "part") not in sys.path:
+    sys.path.insert(0, os.path.join(_HERE, "tools", "part"))
 
 from core.geom import edge_scale_mm
 from proc_io import write_json  # noqa: E402

@@ -64,7 +64,7 @@ class Fixture:
         (self.asset_dir / "夏日装扮" / "生成源（test）").mkdir(parents=True)
         for sub in ("part", "gate", "topo", "si"):
             (self.tool_root / "_rigcheck" / "reports" / sub / ASSET).mkdir(parents=True)
-        from part import part_peek
+        from tools.part import part_peek
         self.variants = variants
         self.struct_map = {}          # 结构硬裁（H1/H2/H3）按文件名注入，默认全过
         for v in variants:

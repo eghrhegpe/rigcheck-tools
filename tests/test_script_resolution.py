@@ -13,7 +13,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
-sys.path[:0] = [str(_ROOT), str(_ROOT / "part")]
+sys.path[:0] = [str(_ROOT), str(_ROOT / "tools" / "part")]
 
 import registry  # noqa: E402
 import part_roles  # noqa: E402

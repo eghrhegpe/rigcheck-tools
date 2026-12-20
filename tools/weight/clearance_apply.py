@@ -59,7 +59,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "part"))
+sys.path.insert(0, str(HERE / "tools" / "part"))
 from core.cli import parse_probe_args as parse_args  # noqa: E402
 
 

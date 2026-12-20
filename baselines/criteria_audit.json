@@ -40,13 +40,13 @@
   "mesh/mesh_guard.py": [
    78
   ],
-  "part/part_adjudicate.py": [
+  "tools/part/part_adjudicate.py": [
    458
   ],
-  "part/part_peek.py": [
+  "tools/part/part_peek.py": [
    208
   ],
-  "part/part_suite.py": [
+  "tools/part/part_suite.py": [
    438
   ],
   "pen/pen_calib.py": [

@@ -31,7 +31,7 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _p in (_HERE, os.path.join(_HERE, "part"), os.path.join(_HERE, "core")):
+for _p in (_HERE, os.path.join(_HERE, "tools", "part"), os.path.join(_HERE, "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -43,7 +43,7 @@ REVISION = "qo_v1"
 
 
 def _load(path):
-    from part import part_peek
+    from tools.part import part_peek
     import numpy as np
 
     if path.lower().endswith(".glb"):

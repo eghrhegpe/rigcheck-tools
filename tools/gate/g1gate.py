@@ -782,7 +782,7 @@ def _shell_rows(pa, coords, faces, checks, *, buried_area_recheck=False):
 def gate_obj(path, intent="bind", *, buried_area_recheck=False):
     """OBJ 白模：三数 obj_peek、逐件 part_peek、岛数 uv_peek、预算 rigfit——全部既有实现。"""
     from diagnostics.probes import obj_peek
-    from part import part_peek
+    from tools.part import part_peek
     from mesh import mesh_topology
     checks = []
     r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "g1gate_rev": G1GATE_REV,
@@ -944,7 +944,7 @@ def gate_glb(path, intent="bind", *, buried_area_recheck=False):
     import io
     import contextlib
     import tempfile
-    from part import part_peek
+    from tools.part import part_peek
     checks = []
     r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "g1gate_rev": G1GATE_REV,
          "ext": ".glb", "readouts": {}}

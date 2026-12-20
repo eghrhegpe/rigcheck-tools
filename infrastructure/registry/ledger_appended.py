@@ -226,28 +226,28 @@ def apply(T):
 
     # —— GSD 阶段一~三的 4 件 part_*（2026-12-14 搬出字面量区：1370 → 1342）——
     T["part_manifest"] = {
-        "file": "part/part_manifest.py", "runner": "python", "digest": ("G1 PASS", "壳 "),
+        "file": "tools/part/part_manifest.py", "runner": "python", "digest": ("G1 PASS", "壳 "),
         "doc": "docs/903",
         "what": "面级资产基线：原始面 →(weld_remap)→ 焊接壳 → manifest，附 G1 六项断言（只读）",
         "purpose": "GSD 第一阶段：证明每个原始面去了哪里、记录属于哪个版本；不做语义推断（初始全 unknown）",
         "entry": "partmanifest",
     }
     T["part_review"] = {
-        "file": "part/part_review.py", "runner": "python", "digest": ("P0 PASS", "面 "),
+        "file": "tools/part/part_review.py", "runner": "python", "digest": ("P0 PASS", "面 "),
         "doc": "docs/906",
         "what": "审核工作台 P0/P1：原始文本↔加载器↔proxy↔region 四处逐面对齐 + 只读 proxy（face_id=原始面号）",
         "purpose": "证明人看到的每个面就是资产里的那个面；proxy 不焊接/不重排/不三角化，绝不写回资产",
         "entry": "partreview",
     }
     T["part_region"] = {
-        "file": "part/part_region.py", "runner": "python", "digest": ("G3 PASS", "region "),
+        "file": "tools/part/part_region.py", "runner": "python", "digest": ("G3 PASS", "region "),
         "doc": "docs/905",
         "what": "语义区域层：人工/视觉裁决 → region 面集（多对多壳关系），未认领面自动进 region_unknown",
         "purpose": "G3：证明单壳可切多语义、多壳可归一语义，且面索引/SHA/覆盖率/冲突都可查",
         "entry": "partregion",
     }
     T["part_classify"] = {
-        "file": "part/part_classify.py", "runner": "python", "digest": ("G2 PASS", "候选 "),
+        "file": "tools/part/part_classify.py", "runner": "python", "digest": ("G2 PASS", "候选 "),
         "doc": "docs/904",
         "what": "几何候选规则：结构读数（环状/薄/贴合度/有向体积）→ 候选语义 + 置信度 + 证据，独立 candidates.json",
         "purpose": "GSD 阶段二：方向性语义（前后/左右/内外）禁止几何下结论；宁可 unknown 也不冒充",
@@ -549,7 +549,7 @@ def apply(T):
         "entry": None,
         "purpose": "头/脸锚点的对抗输入攻击矩阵（11 条，按 P0/P1/P2 排；红=找到漏洞）"}
 
-    T["part_features_probe"] = {"file": "part/part_features_probe.py", "runner": "py", "digest": None,
+    T["part_features_probe"] = {"file": "tools/part/part_features_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "PART 特征语义量对拍：11 条带真值攻击（尺度/侧别/退化输入），红=找到漏洞"}
 
@@ -788,7 +788,7 @@ def apply(T):
                               "entry": "raw",
                               "purpose": "首屏判定出口体检：每条 return 有没有真读数/网格反例，同标签几条来路"}
 
-    T["part_scan"] = {"file": "part/part_scan.py", "runner": "blender_script", "digest": None,
+    T["part_scan"] = {"file": "tools/part/part_scan.py", "runner": "blender_script", "digest": None,
                           "entry": "raw",
                           "purpose": "易混部位统一摸排：跨类权重/薄片/裙域逐件扫描（2026-12-09 文档）"}
 
@@ -1117,7 +1117,7 @@ def apply(T):
     T["param_sweep"] = {"file": "diagnostics/experiment/param_sweep.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "单进程内批量扫「空间平滑」参数，按客观读数选最佳档"}
 
-    T["part_zone_rebind"] = {"file": "part/part_zone_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["part_zone_rebind"] = {"file": "tools/part/part_zone_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
                                 "purpose": "只对指定件按白名单重算距离权重（历史件 A/B 取证用）"}
 
     T["shell_map"] = {"file": "shell/shell_map.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1138,13 +1138,13 @@ def apply(T):
     T["heat_figs"] = {"file": "workflows/binding/heat_figs.py", "runner": "py", "digest": None, "entry": None,
                          "purpose": "读 heat_data.json 出热力图（PIL，系统 python 直跑）"}
 
-    T["part_join"] = {"file": "part/part_join.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["part_join"] = {"file": "tools/part/part_join.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "U1d 分件装配通用工具：开口环配对→桥接→复测→审计单"}
 
-    T["part_sheet"] = {"file": "part/part_sheet.py", "runner": "py", "digest": None, "entry": None,
+    T["part_sheet"] = {"file": "tools/part/part_sheet.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "part_suite 的图册：图+数据卡，按难度/空间关系排序（系统 python，要 PIL）"}
 
-    T["part_suite"] = {"file": "part/part_suite.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["part_suite"] = {"file": "tools/part/part_suite.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "按部位跑标准测试动作：固定顺序、自动隔离、出读数+出图素材"}
 
     T["plot_sweep"] = {"file": "diagnostics/experiment/plot_sweep.py", "runner": "py", "digest": None, "entry": None,
@@ -1280,7 +1280,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "同源带骨件关节实测（只解析 glb JSON，不起 Blender）：肩/肘/腕的 d 与上下臂占比，网格侧兜底的真值源"}
 
-    T["part_retarget"] = {"file": "part/part_retarget.py", "runner": "blender_script",
+    T["part_retarget"] = {"file": "tools/part/part_retarget.py", "runner": "blender_script",
         "digest": None, "entry": "retarget",
         "purpose": "权重改派：把被外链骨吃掉的权重按距离场收回指定骨链，质量守恒；扭骨默认不作目标（§二十.168）"}
 
@@ -1607,7 +1607,7 @@ def apply(T):
 
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。
     T["part_select_apply"] = {
-        "file": "part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "tools/part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 partmap 的角色/ID 选择写成源 blend 的 PSEL_* 顶点组（不拆件、不覆写源件）。",
     }
 
@@ -1658,7 +1658,7 @@ PUBLIC_LAYER = {
     "core/mesh_io": ("网格读取、焊接映射与坐标转换", 3),
     "core/geom": ("点到骨段距离等几何原语", 3),
     "core/verdict": ("统一判定词表与结果出口", 3),
-    "part/part_commands": ("拆件命令参数适配", 1),
+    "tools/part/part_commands": ("拆件命令参数适配", 1),
     "tools/viewer/viewer_checks": ("查看器自动化契约检查", 1),
     "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
     "riglib":          ("几个 Blender 探针共用的小工具", 60),

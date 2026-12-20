@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-from part import part_map as pm  # noqa: E402
+from tools.part import part_map as pm  # noqa: E402
 
 # CLI 子进程按 UTF-8 出字（仓库全程 PYTHONIOENCODING=utf-8），
 # 父进程别用本地代码页解码：Windows 上默认 GBK 会把中文诊断读崩（fail.stdout 变 None）。
@@ -201,7 +201,7 @@ class TestPartMap(unittest.TestCase):
         self.assertIn("MAP_SHAPE_BAD", {c["code"] for c in r["codes"]})
 
     def test_role_taxonomy_single_source(self):
-        from part import part_roles as pr
+        from tools.part import part_roles as pr
         self.assertEqual(set(pm.ALLOWED_ROLES), set(pr._ROLE_FAMILIES.keys()))
 
     def test_select_rejects_unknown_and_empty(self):
@@ -221,7 +221,7 @@ class TestPartMap(unittest.TestCase):
     def test_cli_exit_codes(self):
         sha = _make_glb(self.glb, [0, 1])
         self.map.write_text(json.dumps(self._map(sha, ids=(0, 1)), ensure_ascii=False), encoding="utf-8")
-        ok = subprocess.run([sys.executable, str(HERE / "part" / "part_map.py"),
+        ok = subprocess.run([sys.executable, str(HERE / "tools" / "part" / "part_map.py"),
                              "check", str(self.glb), str(self.map)],
                             capture_output=True, text=True, timeout=30,
                             encoding="utf-8", env=_CLI_ENV)
@@ -229,7 +229,7 @@ class TestPartMap(unittest.TestCase):
         self.assertIn("PART_MAP PASS", ok.stdout)
         bad = dict(self._map(sha, ids=(0, 1)), glb_sha256="f" * 64)
         self.map.write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
-        fail = subprocess.run([sys.executable, str(HERE / "part" / "part_map.py"),
+        fail = subprocess.run([sys.executable, str(HERE / "tools" / "part" / "part_map.py"),
                                "check", str(self.glb), str(self.map)],
                               capture_output=True, text=True, timeout=30,
                               encoding="utf-8", env=_CLI_ENV)
@@ -238,7 +238,7 @@ class TestPartMap(unittest.TestCase):
         # 合法映射 + 未知角色：select 必须 rc=1，不能把空选择当 PASS
         self.map.write_text(json.dumps(self._map(sha, ids=(0, 1), roles={"0": "hair"}),
                                        ensure_ascii=False), encoding="utf-8")
-        bad_role = subprocess.run([sys.executable, str(HERE / "part" / "part_map.py"),
+        bad_role = subprocess.run([sys.executable, str(HERE / "tools" / "part" / "part_map.py"),
                                    "select", str(self.glb), str(self.map), "--role", "hat"],
                                   capture_output=True, text=True, timeout=30,
                                   encoding="utf-8", env=_CLI_ENV)

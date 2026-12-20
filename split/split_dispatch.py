@@ -40,7 +40,7 @@ def split_inprocess(out_blend, out_json=None, mode="auto", hair_chain=None, segm
     mode: auto（默认：zone 先，被守卫挡回 rc=2 再 shells）/ zones / shells。
     """
     from tools.part import zone_split
-    from part import part_split
+    from tools.part import part_split
     mode = str(mode or "auto").lower()
     if mode in ("auto", "zones"):
         extra = ["--json", out_json] if out_json else []

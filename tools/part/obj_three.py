@@ -46,7 +46,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import VOLUME_ASSETS, VOLUME_DIST, read_json, get_roots  # noqa: E402
 import rigcheck_util  # noqa: E402
-from part.part_peek import analyze, load_mesh  # noqa: E402  （焊 0.1mm 连通块、OBJ/GLB 读取唯一实现，别在这儿重写一套）
+from tools.part.part_peek import analyze, load_mesh  # noqa: E402  （焊 0.1mm 连通块、OBJ/GLB 读取唯一实现，别在这儿重写一套）
 from diagnostics.probes import edge_diag  # noqa: E402  （边分类唯一实现，服务端四图同口径）
 
 rigcheck_util.ensure_utf8_stdio()

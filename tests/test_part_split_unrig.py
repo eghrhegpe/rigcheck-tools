@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-from part import part_split as p    # noqa: E402
+from tools.part import part_split as p    # noqa: E402
 
 H = 1.0
 

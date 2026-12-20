@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from tools.viewer import viewer_serve as vs  # noqa: E402
-from part import part_peek  # noqa: E402
+from tools.part import part_peek  # noqa: E402
 
 # 几何库在分层布局的 tools/ 族目录下（tools/geometry、tools/part、tools/glb）。
 # 一律走包路径 import（module 段是 "tools"）：裸顶层名 import 会被 cleanroom_audit

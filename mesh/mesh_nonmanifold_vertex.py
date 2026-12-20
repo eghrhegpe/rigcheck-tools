@@ -66,7 +66,7 @@ def _load_mesh(path):
     0-based 但为了两个入口同一契约，这里统一减 1——检测器内部一律 0-based，越界会直接炸，
     比静默错一位安全。
     """
-    from part import part_peek
+    from tools.part import part_peek
 
     if path.lower().endswith(".glb"):
         nv, (xs, ys, zs), faces = part_peek.load_glb_mesh(path)

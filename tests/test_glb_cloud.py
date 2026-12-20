@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent   # 主仓根 D:\GameDev\assets-3d
 RIG = Path(__file__).resolve().parent.parent            # _rigcheck
 sys.path.insert(0, str(RIG))
 
-from part import part_peek     # noqa: E402
+from tools.part import part_peek     # noqa: E402
 from tools.geometry import obj_facing  # noqa: E402
 from tools.glb.glbchunk import mesh_cloud  # noqa: E402
 from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates  # noqa: E402

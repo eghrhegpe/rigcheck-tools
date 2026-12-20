@@ -120,7 +120,7 @@ from tools.viewer.viewer_checks import (
     _run_viewer_ai_contract,
     _run_viewer_a11y_contract,
 )
-from part.part_commands import (
+from tools.part.part_commands import (
     cmd_partblender,
     cmd_partadjudicate,
     cmd_partbinding,

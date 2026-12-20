@@ -54,8 +54,8 @@ import sys
 _HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-if os.path.join(_HERE, "part") not in sys.path:
-    sys.path.insert(0, os.path.join(_HERE, "part"))
+if os.path.join(_HERE, "tools", "part") not in sys.path:
+    sys.path.insert(0, os.path.join(_HERE, "tools", "part"))
 
 from proc_io import write_json
 from core.cli import parse_probe_args as parse_argv

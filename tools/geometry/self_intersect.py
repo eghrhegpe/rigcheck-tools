@@ -946,7 +946,7 @@ def _cross_pair_test(Va, Ta, Vb, Tb, *, eps_rel, max_report):
 
 def load(path):
     """按扩展名读件（复用 part_peek.load_mesh 的唯一实现，不另开一套读取）。"""
-    from part.part_peek import load_mesh
+    from tools.part.part_peek import load_mesh
     return load_mesh(path)
 
 

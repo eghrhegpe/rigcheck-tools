@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "part"))
 
 import part_measure as MM  # noqa: E402
 

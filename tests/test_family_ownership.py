@@ -20,7 +20,7 @@ from pathlib import Path  # noqa: E402
 ROOT = Path(HERE)
 MOVED = {
     "split_dispatch": "split/split_dispatch.py",
-    "part_features_probe": "part/part_features_probe.py",
+    "part_features_probe": "tools/part/part_features_probe.py",
     "hand_closeup": "hand/hand_closeup.py",
     "uv_fill_audit": "uv/uv_fill_audit.py",
     "uv_sep": "uv/uv_sep.py",

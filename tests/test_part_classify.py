@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "part"))
 import part_classify as C  # noqa: E402
 import part_manifest as PM  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))

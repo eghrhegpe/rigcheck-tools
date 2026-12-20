@@ -46,7 +46,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parents[2]
 _ROOT = _HERE
-for _p in (_ROOT, _ROOT / "part"):
+for _p in (_ROOT, _ROOT / "tools" / "part"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
@@ -241,7 +241,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
            candidate_mode="all_cross", si_json=None, reuse_cache=True):
     """对每个（壳, 方向）生成试件并写一行结果。返回 dict(base, rows)。"""
     from tools.geometry import self_intersect as SI
-    from part import part_peek
+    from tools.part import part_peek
     from mesh import mesh_selfint_true_depth as TD
 
     base = os.path.abspath(str(base))

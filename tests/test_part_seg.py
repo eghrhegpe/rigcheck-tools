@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "part"))
 import part_manifest as PM  # noqa: E402
 import part_seg as PS  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402

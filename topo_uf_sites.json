@@ -46,12 +46,12 @@
    "line": 89
   },
   {
-   "site": "part/part_seg.py",
+   "site": "tools/part/part_seg.py",
    "func": "segment.find",
    "line": 241
   },
   {
-   "site": "part/part_split.py",
+   "site": "tools/part/part_split.py",
    "func": "weld_material_aware.find",
    "line": 378
   },
@@ -302,7 +302,7 @@
    "compatibility": "需定契约",
    "status": "pending-uv"
   },
-  "part/part_join.py::main._f": {
+  "tools/part/part_join.py::main._f": {
    "key_space": "vertex",
    "semantic": "边连通（bm）",
    "target_api": "core.topo.components",
@@ -313,7 +313,7 @@
    "migrated": "B2-2 / 2026-12-14",
    "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
-  "part/part_join.py::main.f": {
+  "tools/part/part_join.py::main.f": {
    "key_space": "vertex",
    "semantic": "边连通（bm）",
    "target_api": "core.topo.components",
@@ -324,7 +324,7 @@
    "migrated": "B2-2 / 2026-12-14",
    "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
-  "part/part_join.py::obj_stats.f": {
+  "tools/part/part_join.py::obj_stats.f": {
    "key_space": "vertex",
    "semantic": "边连通",
    "target_api": "core.topo.components",
@@ -335,7 +335,7 @@
    "migrated": "B2-2 / 2026-12-14",
    "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
-  "part/part_split.py::weld_material_aware.find": {
+  "tools/part/part_split.py::weld_material_aware.find": {
    "key_space": "vertex",
    "semantic": "空间近邻焊接（dist + 材质组 + 法线 thin 保护）",
    "target_api": "components（在焊后索引上）",
@@ -540,7 +540,7 @@
    "compatibility": "逐位 ids",
    "status": "migrated"
   },
-  "part/part_seg.py::segment.find": {
+  "tools/part/part_seg.py::segment.find": {
    "key_space": "face",
    "semantic": "按共享边分面块，但折痕边/边界边/非流形边一律当缝（不是纯共享边连通）",
    "target_api": "face_components（构对由本处给：只对 len(fl)==2 且法线夹角未过 crease_deg 的边出对）",

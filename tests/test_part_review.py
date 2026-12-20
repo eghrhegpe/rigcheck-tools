@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools" / "part"))
 import part_manifest as PM  # noqa: E402
 import part_region as PR  # noqa: E402
 import part_review as RV  # noqa: E402

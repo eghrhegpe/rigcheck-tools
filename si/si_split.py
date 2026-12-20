@@ -59,9 +59,9 @@ import os
 import sys
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_PARTS = os.path.join(_HERE, "part")
+_PARTS = os.path.join(_HERE, "tools", "part")
 if _PARTS not in sys.path:
-    sys.path.insert(0, os.path.join(_HERE, "part"))
+    sys.path.insert(0, os.path.join(_HERE, "tools", "part"))
 
 from proc_io import write_json
 from paths_hash import sha16_file as _sha16  # noqa: E402

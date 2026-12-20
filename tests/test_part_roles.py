@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from part import part_roles as pr
+from tools.part import part_roles as pr
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -114,7 +114,7 @@ check("kimono_03 的判定会给出理由", bool(p["why"]))
 
 # 5) 文档同步闸：part-roles.md 的角色表必须与机器真源一致（真源在代码，文档不许各抄一份）
 import re  # noqa: E402
-from part import part_map as pm  # noqa: E402
+from tools.part import part_map as pm  # noqa: E402
 
 DOC = (Path(__file__).resolve().parents[2] / ".agents" / "skills" / "3d-asset-pipeline"
        / "references" / "part-roles.md")
@@ -286,7 +286,7 @@ check("stem 规范表的 role 全是合法 role",
 # 11) 拆分侧静态漂移扫描：part_split.py 发出的 stem 必须都在规范表里
 import ast  # noqa: E402
 
-SPLIT = Path(__file__).resolve().parent.parent / "part" / "part_split.py"
+SPLIT = Path(__file__).resolve().parent.parent / "tools" / "part" / "part_split.py"
 tree = ast.parse(SPLIT.read_text(encoding="utf-8"))
 emitted = set()
 for node in ast.walk(tree):
