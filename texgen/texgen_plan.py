@@ -169,7 +169,7 @@ def inspect_model(path) -> dict:
 
     if suf == ".glb":
         try:
-            from tools.glb import glb_texture_peek, glb_uv_peek
+            from core import glb_texture_peek, glb_uv_peek
         except ImportError as exc:
             feat["probe_errors"].append(f"导入 GLB 探针失败: {exc}")
             return feat

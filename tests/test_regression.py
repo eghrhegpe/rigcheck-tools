@@ -1841,7 +1841,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertEqual(gone, [])
 
     def test_glb_uv_peek_writes_named_tool_rev(self):
-        src = read_src("glb_uv_peek.py")
+        src = (HERE / "core" / "glb_uv_peek.py").read_text(encoding="utf-8")
         self.assertIn('"tool_rev": REV', src,
                       "新读数必须带具名判据版本键（裸 rev 保留给 viewer，但不能当唯一指纹）")
         self.assertIn('"rev": REV', src, "`rev` 要保留：viewer 贴图UV页照旧读它")

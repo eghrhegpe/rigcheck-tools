@@ -53,7 +53,7 @@ def _check_sizes(issues, sizes, expect_res):
 
 
 def check_glb(path: Path, expect: str = "basecolor", res: int = POT_EXPECTED_DEFAULT) -> dict:
-    from tools.glb import glb_texture_peek
+    from core import glb_texture_peek
     import rigcheck_util
     tr = glb_texture_peek.probe_texture(str(path))
     issues = []
