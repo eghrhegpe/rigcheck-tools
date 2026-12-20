@@ -1,0 +1,25 @@
+# RigCheck 资产工作台
+
+只读静态入口。复用项目查看器配色，只做 G1 结论、版本对比、证据和 UV 前置，不启动 Blender、不写回报告、不替换现有 Viewer 或 Playground。
+
+## 复刻
+
+在工具仓根目录运行，另准备已克隆的 `rigcheck-data`：
+
+```sh
+python -m unittest discover -s tests -p test_workbench_build.py
+python workbench/build.py --reports /path/to/rigcheck-data --revision 6d9b2175701675eefacedc4f7b9b30dc5ac5ce09 --out /tmp/rigcheck-site/rigcheck-tools/workbench
+python -m http.server --bind 127.0.0.1 --directory /tmp/rigcheck-site 8765
+```
+
+打开 `http://127.0.0.1:8765/rigcheck-tools/workbench/`。部署时只上传生成的 `workbench/` 内容，不上传仓库根、Python 工作区、原始模型或账仓。无需服务端 Node；可部署在 GitHub Pages 子路径，但本批不启用 Pages、不改任何 CI 配置。
+
+构建使用账仓指定 **Git 提交树**中 `gate/*/*_g1gate.json`，不是当前工作树的未提交文件；报告和模型版本不匹配、重复记录时停止。案例链接内部使用同一语义版本，这不是指向旧 Viewer 里某个面。无经核对的预览显示占位；可通过可选的同源渲染清单 `--preview` 提供预览 WebP，其模型 SHA256 必须匹配报告的原始指纹前缀。初次交付站点包含四个已核对的静态预览，重新构建时无此清单仍可验收所有报告。
+
+该数据仅包含 G1；UV 页没有 G2 验收判词，也不会执行实验。
+
+## GitHub Pages（手动）
+
+1. 在 Actions → Workbench Pages 运行工作流，保持 deploy 关闭。下载并检查 rigcheck-workbench-preview：只有根入口和 workbench 的静态文件。
+2. 若确认需要公开站点，在仓库 Settings → Pages → Source 选择 GitHub Actions。
+3. 在 master 上再次手动运行并勾 deploy；从实际部署回执打开 workbench/。普通 push 不发布，非 master 不部署。

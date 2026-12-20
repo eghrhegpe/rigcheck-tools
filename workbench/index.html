@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RigCheck · 资产工作台</title><link rel="stylesheet" href="./style.css"><script type="module" src="./app.mjs"></script></head><body>
+<header><div class="wrap"><b>RIGCHECK <span>资产工作台</span></b><small id="stamp">只读报告</small></div></header>
+<main class="wrap">
+<h1>资产验收</h1><p class="muted">先看是否可放行，再打开对应版本的证据。</p>
+<div class="picker"><label>资产与服装<select id="group"></select></label><label>版本<select id="version"></select></label></div>
+<p id="error" role="alert" hidden></p>
+<div id="case" hidden>
+<section class="grid" aria-label="验收摘要">
+<figure class="panel"><figcaption>白模预览 <small>不参与判定</small></figcaption><img id="mesh" alt="" hidden><p class="muted empty" id="noMesh">无已核验的同版本预览，可直接查看报告。</p></figure>
+<div class="panel decision"><p id="verdict" class="status"></p><h2 id="name"></h2><h3 id="next"></h3><p id="summary"></p>
+<dl><div><dt>最深穿模</dt><dd id="depth"></dd></div><div><dt>焊后连通块</dt><dd id="weld"></dd></div><div><dt>结构未核实</dt><dd id="struct"></dd></div></dl>
+<a id="primary" class="primary">查看报告证据</a>
+<p><a id="source" target="_blank" rel="noopener noreferrer">GitHub 原始报告</a></p></div></section>
+<nav aria-label="同版本的工作区"><a id="summaryLink">概览</a><a id="compareLink">版本对比</a><a id="uvLink">UV 前置</a></nav>
+<section id="panel" class="panel details" aria-labelledby="detailTitle" hidden><h2 id="detailTitle" tabindex="-1"></h2><div id="body"></div></section>
+</div><p class="muted foot">历史报告快照。此页不重跑几何检测、不改资产、不写回报告。</p>
+</main></body></html>
