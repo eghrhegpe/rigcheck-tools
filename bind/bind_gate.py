@@ -858,6 +858,62 @@ def rigid_part_rows(meshes):
     return rigid_rows, dom_rows
 
 
+def run_bone_live_gate(arm, meshes, probes, probe_empty, probe_deg, min_move, min_verts):
+    """G3 死骨检测：每根探针骨转一个角度，看皮动没动（探针期临时静音约束并恢复）。"""
+    # G3 死骨检测：每根探针骨转一个角度，看皮动没动
+    # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
+    # `pose.bones[x].rotation_euler` 会被约束**整个盖掉**，位移读 0.0mm → 9 根骨全报死。
+    # 这不是死骨，是「测法被约束吃了」。所以探针期间把该骨的约束**临时静音**，
+    # 测完原样恢复；读数旁边打印静音个数，避免下一次又被当成结论。
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = _eval_pts(meshes, dg)
+    dead, moves, muted_n = [], [], 0
+    # 探针名回退（ADR §二十.28）：手绑/Rigify 混用的资产里形变骨可能就叫 `upper_arm.L`，
+    # 没有 `DEF-` 前缀。缺 DEF-xxx 时按裸名再找一次，并在 JSON 记录 bone_type，别当成死骨。
+    plan = []
+    for bn in probes:
+        if bn in arm.pose.bones:
+            plan.append((bn, bn, "deform"))
+        elif bn.startswith("DEF-") and bn[4:] in arm.pose.bones:
+            plan.append((bn, bn[4:], "raw"))
+        else:
+            plan.append((bn, None, "missing"))
+    for bn, actual, kind in plan:
+        if bn in probe_empty:
+            moves.append((bn, None, 0, None, "expected_empty"))
+            continue
+        pb = arm.pose.bones.get(actual) if actual else None
+        if pb is None:
+            moves.append((bn, None, 0, None, kind))
+            continue
+        cons = [(c, c.mute) for c in pb.constraints]
+        old_mode = pb.rotation_mode
+        old_basis = pb.matrix_basis.copy()
+        old = list(pb.rotation_euler)
+        try:
+            for c, _ in cons:
+                c.mute = True
+            muted_n += len(cons)
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (old[0] + math.radians(probe_deg), old[1], old[2])
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            now = _eval_pts(meshes, dg)
+            mm = max((max_disp(a, b) for a, b in zip(rest, now)), default=0.0)
+            nv = sum(moved_count(a, b, min_move) for a, b in zip(rest, now))
+        finally:
+            pb.rotation_mode = old_mode
+            pb.matrix_basis = old_basis
+            for c, m0 in cons:
+                c.mute = m0
+            bpy.context.view_layer.update()
+        moves.append((bn, mm, nv, actual, kind))
+        if mm < min_move or nv < min_verts:
+            dead.append(bn)
+    g3 = "FAIL" if dead else "OK"
+    return g3, moves, dead, muted_n
+
+
 def auto_section(o, part, bone, deg, out_png, hot_edges=False):
     """G6t 判红自动切面（原 main 内嵌函数；失败返回 ("", None) 不把判词带崩）。"""
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
@@ -1154,57 +1210,9 @@ def main(argv=None) -> int:
               % (g6r_raw, len(raw_parts), len(rigid_rows) + len(acc_rows), 100 * raw_share))
 
     # G3 死骨检测：每根探针骨转一个角度，看皮动没动
-    # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
-    # `pose.bones[x].rotation_euler` 会被约束**整个盖掉**，位移读 0.0mm → 9 根骨全报死。
-    # 这不是死骨，是「测法被约束吃了」。所以探针期间把该骨的约束**临时静音**，
-    # 测完原样恢复；读数旁边打印静音个数，避免下一次又被当成结论。
-    dg = bpy.context.evaluated_depsgraph_get()
-    rest = _eval_pts(meshes, dg)
     min_verts = int(o.get("min-moved-verts", 20))
-    dead, moves, muted_n = [], [], 0
-    # 探针名回退（ADR §二十.28）：手绑/Rigify 混用的资产里形变骨可能就叫 `upper_arm.L`，
-    # 没有 `DEF-` 前缀。缺 DEF-xxx 时按裸名再找一次，并在 JSON 记录 bone_type，别当成死骨。
-    plan = []
-    for bn in probes:
-        if bn in arm.pose.bones:
-            plan.append((bn, bn, "deform"))
-        elif bn.startswith("DEF-") and bn[4:] in arm.pose.bones:
-            plan.append((bn, bn[4:], "raw"))
-        else:
-            plan.append((bn, None, "missing"))
-    for bn, actual, kind in plan:
-        if bn in probe_empty:
-            moves.append((bn, None, 0, None, "expected_empty"))
-            continue
-        pb = arm.pose.bones.get(actual) if actual else None
-        if pb is None:
-            moves.append((bn, None, 0, None, kind))
-            continue
-        cons = [(c, c.mute) for c in pb.constraints]
-        old_mode = pb.rotation_mode
-        old_basis = pb.matrix_basis.copy()
-        old = list(pb.rotation_euler)
-        try:
-            for c, _ in cons:
-                c.mute = True
-            muted_n += len(cons)
-            pb.rotation_mode = "XYZ"
-            pb.rotation_euler = (old[0] + math.radians(probe_deg), old[1], old[2])
-            bpy.context.view_layer.update()
-            dg = bpy.context.evaluated_depsgraph_get()
-            now = _eval_pts(meshes, dg)
-            mm = max((max_disp(a, b) for a, b in zip(rest, now)), default=0.0)
-            nv = sum(moved_count(a, b, min_move) for a, b in zip(rest, now))
-        finally:
-            pb.rotation_mode = old_mode
-            pb.matrix_basis = old_basis
-            for c, m0 in cons:
-                c.mute = m0
-            bpy.context.view_layer.update()
-        moves.append((bn, mm, nv, actual, kind))
-        if mm < min_move or nv < min_verts:
-            dead.append(bn)
-    g3 = "FAIL" if dead else "OK"
+    g3, moves, dead, muted_n = run_bone_live_gate(
+        arm, meshes, probes, probe_empty, probe_deg, min_move, min_verts)
     detail = "，".join("%s%s:%.1fmm/%dv" % (b, "" if a in (None, b) else "→%s" % a,
                                             m if m is not None else float("nan"), c)
                        for b, m, c, a, _k in moves)

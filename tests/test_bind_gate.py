@@ -420,6 +420,64 @@ _rr, _dr = bg.rigid_part_rows([
 check("B1 rigid_part_rows 空件跳过、单骨件计数", _rr == [("m1", 2, 3)], str(_rr))
 check("B1 rigid_part_rows 主导骨比例", _dr == [("m1", 0.8, 3, "A")], str(_dr))
 
+# G3 helper：探针期静音约束并在 finally 恢复；缺骨/expected_empty 不判死
+class _C:
+    def __init__(self):
+        self.mute = False
+
+class _PB:
+    def __init__(self):
+        self.constraints = [_C()]
+        self.rotation_mode = "QUATERNION"
+        self.matrix_basis = [1.0, 2.0]
+        self.rotation_euler = (0.0, 0.0, 0.0)
+
+class _Arm:
+    def __init__(self):
+        self.pose = type("_Pose", (), {"bones": {"DEF-hand.L": _PB()},
+                                      "get": lambda self, k: self.bones.get(k)})()
+        self.pose.__dict__["bones"] = self.pose.bones
+        self._pb = self.pose.bones["DEF-hand.L"]
+
+class _FakeBpy:
+    def __init__(self):
+        self.context = type("_Ctx", (), {})()
+        self.context.view_layer = type("_VL", (), {"update": staticmethod(lambda: None)})()
+        self.context.evaluated_depsgraph_get = staticmethod(lambda: None)
+
+_bg_bpy = bg.bpy
+_bg_eval = bg._eval_pts
+_arm3 = _Arm()
+_pb3 = _arm3._pb
+_calls3 = []
+def _fake_eval(meshes, dg):
+    _calls3.append(1)
+    return [[[0.0, 0.0, 0.0]]] if len(_calls3) % 2 else [[[0.01, 0.0, 0.0]]]
+bg.bpy = _FakeBpy()
+bg._eval_pts = _fake_eval
+try:
+    _g3, _m3, _d3, _mut3 = bg.run_bone_live_gate(
+        _arm3, [], ["DEF-hand.L", "DEF-missing"], {"EXP"}, 20.0, 2.0, 1)
+    check("B1 G3 helper 缺骨不判死且记录类型",
+          _g3 == "OK" and len(_d3) == 0
+          and [m[4] for m in _m3] == ["deform", "missing"], str(_m3))
+    check("B1 G3 helper 探针静音数、姿态与约束恢复",
+          _mut3 == 1 and _pb3.rotation_mode == "QUATERNION"
+          and _pb3.matrix_basis == [1.0, 2.0]
+          and _pb3.constraints[0].mute is False, (_mut3, _pb3.rotation_mode))
+    _calls3.clear()
+    bg._eval_pts = lambda meshes, dg: [[[0.0, 0.0, 0.0]]]
+    _g3d, _m3d, _d3d, _ = bg.run_bone_live_gate(
+        _arm3, [], ["DEF-hand.L", "EXP"], set(), 20.0, 2.0, 1)
+    check("B1 G3 helper 零位移判死骨", _g3d == "FAIL" and _d3d == ["DEF-hand.L"], str(_m3d))
+    _g3e, _m3e, _d3e, _ = bg.run_bone_live_gate(
+        _arm3, [], ["EXP"], {"EXP"}, 20.0, 2.0, 1)
+    check("B1 G3 helper expected_empty 记 SKIP 不判死",
+          _g3e == "OK" and _d3e == [] and _m3e[0][4] == "expected_empty", str(_m3e))
+finally:
+    bg.bpy = _bg_bpy
+    bg._eval_pts = _bg_eval
+
 import core as _core_pkg  # noqa: E402
 _has_sc = hasattr(_core_pkg, "section_compare")
 _old_sc = getattr(_core_pkg, "section_compare", None)
