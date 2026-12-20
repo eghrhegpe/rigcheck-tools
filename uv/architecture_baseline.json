@@ -17,17 +17,17 @@
  ],
  "baseline": {
   "files_gt_600": 8,
-  "func_args_ge_6": 171,
-  "func_args_ge_10": 49,
-  "funcs_gt_120": 27,
+  "func_args_ge_6": 173,
+  "func_args_ge_10": 52,
+  "funcs_gt_120": 28,
   "funcs_gt_150": 15,
   "main_gt_80": 10,
-  "obj_reader_funcs": 8,
-  "manual_obj_parsers": 1,
+  "obj_reader_funcs": 0,
+  "manual_obj_parsers": 0,
   "sys_path_insert_files": 58,
   "bare_uv_import_files": 24,
-  "dup_groups": 4,
-  "dup_excess": 5
+  "dup_groups": 0,
+  "dup_excess": 0
  },
  "allowed_cycles": [
   [

@@ -21,6 +21,5 @@ FROZEN = {
     'skirt/skirt_ring_bind.py': 1,
     'tools/uv/atlas_batch.py': 1,
     'tools/uv/xatlas_quad.py': 1,
-    'uv/uv_atlas_match.py': 1,
     'viewer/viewer_serve.py': 1,
 }

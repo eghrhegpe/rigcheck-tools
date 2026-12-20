@@ -26,6 +26,7 @@ import sys, os, json
 from tools.glb import glbchunk  # noqa: E402  （同目录）
 import struct  # noqa: F401
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from uv import uv_geom as _geom  # noqa: E402
 
 
 def load(path):
@@ -118,8 +119,8 @@ def collect_tris(js, binb):
     return tris
 
 
-def tri_area2(ax, ay, bx, by, cx, cy):
-    return (bx-ax)*(cy-ay) - (by-ay)*(cx-ax)
+# 2D 三角有符号双倍面积单源：uv_geom.tri_area2
+tri_area2 = _geom.tri_area2
 
 
 def overlap_area(t1, t2):

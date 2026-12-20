@@ -20,6 +20,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
+from uv import uv_obj_io as _obj_io
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 ap_src = argv[0]
@@ -40,17 +41,8 @@ MATNAME = opt("--name") or os.path.splitext(os.path.basename(OBJ))[0]
 TEXDIR = os.path.dirname(os.path.abspath(OBJ))
 
 
-def load_obj(path):
-    """读 OBJ 为 (V, VT, F)，0-based 面角表、缺 vt 记 -1；保留原多边形角序。
-
-    本脚本按 Blender 多边形集合匹配，不能扇形三角化；解析单源是
-    ``core.mesh_io.load_obj_vt``（与 uv_semantic_core 同契约）。
-    """
-    from core.mesh_io import load_obj_vt
-    vs, vts, faces = load_obj_vt(path)
-    F = [[(vi - 1, ti - 1 if ti is not None else -1) for vi, ti in zip(fv, ft)]
-         for fv, ft in faces]
-    return vs, vts, F
+# 单源 adapter：uv_obj_io.contract_poly_corners（保留多边形角序）
+load_obj = _obj_io.contract_poly_corners
 
 
 def to_bl(pos, nd):

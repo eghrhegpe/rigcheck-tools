@@ -34,25 +34,16 @@ import numpy as np
 
 import uv_peek as up          # 岛口径唯一实现（round(uv,4) 坐标键 + 可焊），不要另立一套
 from proc_io import write_json  # noqa: E402
+from uv import uv_obj_io as _obj_io  # noqa: E402
+from uv import uv_geom as _geom  # noqa: E402
 
 
-def load_obj(path):
-    """读 OBJ 为 (V, F, UV_index, VT)，0-based 三角化面，缺 vt 记 -1。
-
-    解析/三角化/负索引归一单源在 ``core.mesh_io.load_obj_uv_tri``；本包装只做
-    1-based → 0-based 与缺 vt 占位转换，保持既有四元组契约不变。
-    """
-    from core.mesh_io import load_obj_uv_tri
-    vs, vts, tris = load_obj_uv_tri(path)
-    F = [[vi - 1 for vi in fv] for fv, _ft in tris]
-    UV = [[(ti - 1 if ti is not None else -1) for ti in ft] for _fv, ft in tris]
-    return np.array(vs, float), np.array(F, int), np.array(UV, int), np.array(vts, float)
+# 单源 adapter：uv_obj_io.contract_tri_arrays（四元组契约不变）
+load_obj = _obj_io.contract_tri_arrays
 
 
-def face_areas3(P, F):
-    a = P[F[:, 1]] - P[F[:, 0]]
-    b = P[F[:, 2]] - P[F[:, 0]]
-    return 0.5 * np.linalg.norm(np.cross(a, b), axis=1)
+# 单源：uv_geom.face_areas3
+face_areas3 = _geom.face_areas3
 
 
 def face_areas2(UVp, F, UV):

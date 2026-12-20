@@ -31,6 +31,7 @@ for _p in (_REPO, _HERE):
         sys.path.insert(0, _p)
 
 from uv import uv_injectivity as _inj  # noqa: E402
+from uv import uv_geom as _geom  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -77,20 +78,9 @@ def resolve_corner_pairs(F, FT, cut_edges):
 
 
 def _union_find(n):
-    par = list(range(n))
-
-    def find(a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[rb] = ra
-
-    return find, union
+    """委托 core.topo.UnionFind（并查集唯一实现，list 空间 rb→ra）。"""
+    from core.topo import UnionFind
+    return UnionFind(n).pair()
 
 
 def _pairs_vt(pairs):
@@ -766,7 +756,7 @@ def _triangles(F, FT):
 def _tri_signed_area2(uv, tri):
     a, b, c = tri
     p0, p1, p2 = uv[a], uv[b], uv[c]
-    return float((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]))
+    return float(_geom.tri_area2(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]))
 
 
 def _distortion(uv, rest_uv, tris):

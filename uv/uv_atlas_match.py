@@ -29,26 +29,13 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from uv import uv_obj_io as _obj_io  # noqa: E402
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
 
-def read_obj_uv(path):
-    vt, faces = [], []
-    for line in open(path, "r", errors="ignore", encoding="utf-8"):
-        if line.startswith("vt "):
-            p = line.split()
-            vt.append((float(p[1]), float(p[2])))
-        elif line.startswith("f "):
-            idx = []
-            for tok in line.split()[1:]:
-                parts = tok.split("/")
-                if len(parts) > 1 and parts[1]:
-                    rt = int(parts[1])
-                    idx.append(rt - 1 if rt > 0 else len(vt) + rt)
-            if len(idx) >= 3:
-                faces.append(idx)
-    return vt, faces
+# 单源 adapter：uv_obj_io.contract_vt_polygons
+read_obj_uv = _obj_io.contract_vt_polygons
 
 
 def uv_coverage(vt, faces, res):

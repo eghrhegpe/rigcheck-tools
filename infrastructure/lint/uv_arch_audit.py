@@ -11,7 +11,8 @@
 - 规模：文件数、物理行数、>600 行文件数；
 - 函数：总函数数（含嵌套/类方法）、参数数 ≥6/≥10、行数 >120/>150、顶层 main >80；
 - 入口：带顶层 main 的文件数、sys.path.insert 文件数、裸 `import uv_*` 文件数；
-- IO：OBJ 读取函数（load_obj/read_obj/read_obj_uv）与手写行解析器数量；
+- IO：OBJ 读取函数（load_obj/read_obj/read_obj_uv；契约 adapter 统一在 uv_obj_io.py，旧模块用 alias）
+  与手写行解析器数量；
 - 依赖：uv 内部 import 边数、有内部依赖的模块数、强连通分量中的环；
 - 重复：归一化 AST 函数体（名字/字面量泛化，长度 ≥4 行）跨文件重复组数/冗余份数。
 

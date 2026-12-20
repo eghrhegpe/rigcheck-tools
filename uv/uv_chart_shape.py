@@ -31,19 +31,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 import uv_peek
 from proc_io import write_json  # noqa: E402
+from uv import uv_obj_io as _obj_io  # noqa: E402
 
 
-def load_obj(path):
-    """读 OBJ 为 (V, UV, F)，0-based 三角化 corners，缺 vt 记 -1。
-
-    解析/三角化/负索引归一单源在 ``core.mesh_io.load_obj_uv_tri``；旧版只收三角面，
-    现四边形白模同样按扇形展开，不再静默丢面。
-    """
-    from core.mesh_io import load_obj_uv_tri
-    vs, vts, tris = load_obj_uv_tri(path)
-    F = [[(vi - 1, ti - 1 if ti is not None else -1) for vi, ti in zip(fv, ft)]
-         for fv, ft in tris]
-    return np.array(vs, float), np.array(vts, float), F
+# 单源 adapter：uv_obj_io.contract_tri_corners（core.mesh_io 解析）
+load_obj = _obj_io.contract_tri_corners
 
 
 def chart_stats(UV, tris, labels, pos, vkey):

@@ -34,22 +34,12 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
+from uv import uv_geom as _geom  # noqa: E402
+from uv import uv_obj_io as _obj_io  # noqa: E402
 
 
-def read_obj_uv(path):
-    """Adapt the shared OBJ reader to 0-based triangles and NaN for missing UV."""
-    from core.mesh_io import load_obj_uv_tri
-
-    verts, vts, faces = load_obj_uv_tri(path, projection=True)
-    v = np.asarray(verts, dtype=float)
-    f = np.asarray([fv for fv, _ in faces], dtype=int) - 1
-    uv = np.full((len(faces), 3, 2), np.nan)
-    if faces and vts:
-        ft = np.asarray([[i - 1 if i is not None else -1 for i in row]
-                         for _, row in faces], dtype=int)
-        known = ft >= 0
-        uv[known] = np.asarray(vts, dtype=float)[ft[known]]
-    return v, f, uv
+# OBJ 读取单源：契约 adapter 集中在 uv_obj_io（core.mesh_io projection 严格校验）
+read_obj_uv = _obj_io.contract_uv_corners
 
 
 def index_uv_corners(UVc):
@@ -109,60 +99,9 @@ def _closest_point_tri(p, a, b, c):
     return cp, float(np.linalg.norm(p - cp)), bary
 
 
-def _weld(V, F, decimals=6):
-    """按 3D 位置焊接重复顶点；面序保持 1:1。"""
-    keys = np.round(V, decimals)
-    lookup = {}
-    Vw, Fw = [], []
-    for f in F:
-        row = []
-        for vi in f:
-            k = tuple(keys[int(vi)])
-            if k not in lookup:
-                lookup[k] = len(Vw)
-                Vw.append(V[int(vi)])
-            row.append(lookup[k])
-        Fw.append(row)
-    return np.asarray(Vw, float), np.asarray(Fw, int)
-
-
-def _high_chart_root(F, UV, atol=1e-6):
-    """高模按 UV 连续性并 chart：共享边且两端角点 UV 相等则同 chart。
-
-    返回 root[fi]（连通分量编号）。口径与 uv_peek 岛连通一致，边并查集复用
-    `core.topo.face_components`。
-    """
-    n = len(F)
-    pairs = []
-
-    edge = {}
-    for fi, f in enumerate(F):
-        for k in range(3):
-            a, b = int(f[k]), int(f[(k + 1) % 3])
-            key = (min(a, b), max(a, b))
-            edge.setdefault(key, []).append((fi, k))
-
-    def corner_uv(fi, vert):
-        for ki in range(3):
-            if F[fi, ki] == vert:
-                return UV[fi, ki]
-        return None
-
-    for holders in edge.values():
-        if len(holders) != 2:
-            continue
-        (i, ki), (j, kj) = holders
-        a, b = int(F[i, ki]), int(F[i, (ki + 1) % 3])
-        ui_a, ui_b = corner_uv(i, a), corner_uv(i, b)
-        uj_a, uj_b = corner_uv(j, a), corner_uv(j, b)
-        same = (ui_a is not None and uj_a is not None and uj_b is not None
-                and np.allclose(ui_a, uj_a, atol=atol)
-                and np.allclose(ui_b, uj_b, atol=atol))
-        if same:
-            pairs.append((i, j))
-    from core import topo as _topo
-    labels, _ = _topo.face_components(n, pairs)
-    return labels.astype(int)
+# 几何/图表原语单源在 uv_geom
+_weld = _geom.weld_faces_by_position
+_high_chart_root = _geom.uv_chart_labels
 
 
 def _coplanar_faces(V, F, i, j, diag, tol=1e-7):
@@ -433,10 +372,7 @@ def summarize_transfer(tr):
         faces=int(len(tr["low_uvc"])))
 
 
-def _signed_area(uv_rows):
-    a = uv_rows[:, 1] - uv_rows[:, 0]
-    b = uv_rows[:, 2] - uv_rows[:, 0]
-    return 0.5 * (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
+_signed_area = _geom.signed_area2
 
 
 def _corner_buckets(Fl, face_chart, UVc, uncovered, areas, area_weight):
@@ -460,21 +396,18 @@ def _corner_buckets(Fl, face_chart, UVc, uncovered, areas, area_weight):
 
 def _cluster_edge_connected(Fl, buckets, face_chart, tol):
     """沿共享低模边 + 同 chart + 边两端 UV 差 ≤ tol 做并查集聚类。"""
+    from core.topo import lazy_union_find
     clusters_out = []
-    parent = {}
+    find, union, _count = lazy_union_find()
     members = {}
     anchor = {}
     anchor_key = {}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
+    nodes = []
 
     def add(x, uv, w):
-        if x not in parent:
-            parent[x] = x
+        if x not in members:
+            find(x)
+            nodes.append(x)
             members[x] = []
             anchor[x] = uv
             anchor_key[x] = x
@@ -509,7 +442,7 @@ def _cluster_edge_connected(Fl, buckets, face_chart, tol):
         for _node, uv, _w in members[ry]:
             if tol is not None and float(np.linalg.norm(uv - ax)) > tol + 1e-15:
                 return
-        parent[ry] = rx
+        union(ry, rx)
         members[rx].extend(members[ry])
         members[ry] = []
 
@@ -533,13 +466,13 @@ def _cluster_edge_connected(Fl, buckets, face_chart, tol):
                 try_union(xb, sjb)
 
     comps = {}
-    for x in parent:
+    for x in nodes:
         if not members[find(x)]:
             continue
         comps.setdefault(find(x), []).append(x)
-    for root, nodes in comps.items():
+    for root, nodes_ in comps.items():
         entries = []
-        for x in nodes:
+        for x in nodes_:
             entries.append((x[0], x[1], node_uv[x], node_w[x]))
         entries.sort(key=lambda e: (e[0], e[1]))
         clusters_out.append(entries)

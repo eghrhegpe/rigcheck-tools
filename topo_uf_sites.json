@@ -76,11 +76,6 @@
    "line": 82
   },
   {
-   "site": "uv/uv_incremental_weld.py",
-   "func": "_union_find.find",
-   "line": 81
-  },
-  {
    "site": "uv/uv_island_coarsen.py",
    "func": "recuts.root",
    "line": 75
@@ -94,11 +89,6 @@
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
    "line": 169
-  },
-  {
-   "site": "uv/uv_transfer_surface.py",
-   "func": "_cluster_edge_connected.find",
-   "line": 495
   }
  ],
  "notes": {
@@ -598,8 +588,10 @@
    "root_policy": "rb→ra，路径减半，先 root 后接线",
    "output_policy": "分组 only：只用于本次求解的分组/配对面，不落盘不对外",
    "compatibility": "分组 only：labels 编号不外泄；与 core.topo 的连通划分口径一致",
-   "status": "exception",
-   "exception_reason": "vt 索引空间的局部 seam 连通块，消费即弃；求解器纯 Python/numpy 增量切口专用"
+   "status": "migrated",
+   "exception_reason": "vt 索引空间的局部 seam 连通块，消费即弃；求解器纯 Python/numpy 增量切口专用",
+   "migrated_to": "core.topo.UnionFind（list 空间 rb→ra，直接 pair()）",
+   "migration_note": "Round3n：删除局部 find 定义，委托 core.topo 并查集；同缓存回归见 tests/test_uv_geom.py 与 test_uv_transfer_surface.py"
   },
   "uv/uv_transfer_surface.py::_cluster_edge_connected.find": {
    "key_space": "低模角点节点 (fi,ki)，非拓扑顶点",
@@ -608,8 +600,10 @@
    "root_policy": "half-path 压缩，先出现角点为锚点，按共享边顺序合并",
    "output_policy": "分组 only：簇内角点 UV 面积加权咬合，不落盘根编号",
    "compatibility": "局部小并查集，节点是角点 UV 而非网格顶点/面，与 core.topo.components 不同空间，不迁移",
-   "status": "exception",
-   "exception_reason": "角点级 UV 距离约束聚类，非拓扑连通分量，分组消费即弃"
+   "status": "migrated",
+   "exception_reason": "角点级 UV 距离约束聚类，非拓扑连通分量，分组消费即弃",
+   "migrated_to": "core.topo.lazy_union_find（anchor_key 排序后 union(ry, rx) 保持根选择）",
+   "migration_note": "Round3n：删除局部 find 定义，委托 core.topo 并查集；同缓存回归见 tests/test_uv_geom.py 与 test_uv_transfer_surface.py"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",

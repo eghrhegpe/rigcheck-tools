@@ -6,11 +6,11 @@
 
 统计口径：`uv/*.py`（不含 `__init__.py`），由 `python3 infrastructure/lint/uv_arch_audit.py --json <out>` 现算；快照基线存于 `uv/architecture_baseline.json`。
 
-- 规模：**67 个模块，26,007 物理行**；中位文件 282 行，>600 行文件 8 个（最大 `uv_island_coarsen.py` 2,461 行）。
+- 规模：**69 个模块，26,453 物理行**（Round3n 新增 L0 `uv_geom.py`、`uv_obj_io.py`）；>600 行文件 8 个（最大 `uv_island_coarsen.py` 2,461 行）。
 - 入口：**45/67 带 CLI `main`**；其中 10 个 `main` 超过 80 行。
-- 函数：**772 个函数/方法**（含嵌套与类方法）；参数 ≥6 的 171 个（≥10 的 49 个），>120 行的 27 个（>150 行的 15 个）。
-- 依赖：uv 内部 import 边 **54** 条，涉及 21 个模块；核心汇点 `uv_semantic_core`（14 个调用方）、`uv_injectivity`（12）、`uv_legalize`（9）；存在 1 个 import 环 `uv_legalize ↔ uv_merge_engine`。
-- 调用形态：58/67 在模块内做 `sys.path.insert`；24 个文件使用裸 `import uv_*`，另有 56 处 `from uv import ...`，两套导入风格并存；38 个文件用 argparse，另有 17 个手写 argv 解析候选。
+- 函数：**776 个函数/方法**（含嵌套与类方法）；参数 ≥6 的 173 个（≥10 的 52 个；其中相对上轮 +2/+3、>120 行 +1 来自 Round3n rebase 的上游 2a84970a..aa4cfdee，存量债未清），>120 行的 28 个（>150 行的 15 个）。
+- 依赖：uv 内部 import 边 **71** 条，涉及 30 个模块（Round3n 把旧裸 `import uv_*` 改为显式 `from uv import ...` 后计入）；核心汇点 `uv_semantic_core`、`uv_injectivity`、`uv_legalize`，以及新 L0 `uv_geom` / `uv_obj_io` 的高扇入；存在 1 个 import 环 `uv_legalize ↔ uv_merge_engine`。
+- 调用形态：58/69 在模块内做 `sys.path.insert`；24 个文件仍含裸 `import uv_*`；38 个文件用 argparse，另有 17 个手写 argv 解析候选。
 
 ### 1.1 功能分区
 
@@ -30,7 +30,8 @@
 
 ```
 L0 原语（纯 numpy/无 CLI/无 bpy，不 import L2/L3）
-   uv_semantic_core, uv_injectivity, uv_chart_merge, uv_winding, uv_defect_probe
+   uv_geom, uv_obj_io, uv_semantic_core, uv_injectivity, uv_chart_merge,
+   uv_winding, uv_defect_probe
         ↓
 L1 引擎（审计/求解/修复/布局，可 import L0）
    uv_legalize, uv_merge_engine, uv_incremental_weld, uv_global_pack,
@@ -51,16 +52,11 @@ L3 CLI/可视化/一次性入口（薄壳，delegate 到 L1/L2）
 
 现有扫描交叉验证（`dupfunc_scan.py --nested`、`dupe_audit.py --dir uv`、`samename_scan.py` 与 AST 归一化）：
 
-- **精确/改名克隆**：
-  - `_weld`（15 行）：`uv/uv_reuse_metrics.py:71` 与 `uv/uv_transfer_surface.py:138` 完全相同；`corner_uv` 内嵌 5 行同样重复。
-  - `read_obj`（10 行）：`uv/uv_regen.py:49` 与 `uv/uv_swap_core.py:14` 完全相同（都应只保留 core adapter）。
-  - `_signed_area`（3 行）：`uv/uv_local_rewrap.py:27` 与 `uv/uv_transfer_surface.py:462`。
-  - 并查集 `find`（5 行）至少 3 处：`uv/uv_incremental_weld.py:81`、`uv/uv_island_coarsen.py:75`、`uv/uv_transfer_surface.py:495`（台账已登记为例外，但新代码不得再抄第四份）。
-  - 手写 argv 解析窗口：`uv/uv_pack_groups.py:29-...` 与 `uv/uv_weld_pack.py:37-...` 多处逐行相同。
+- **精确/改名克隆（Round3n 已清零：`dup_groups=0`，`dup_excess=0`）**：原 `_weld`、`corner_uv`/`_chart_root`、`_signed_area`、`_face_areas3` 已收口到 L0 `uv/uv_geom.py`（调用方保留 alias）；原 `read_obj` 双份、`_union_find.find` 与 `_cluster_edge_connected.find` 已迁 `uv_obj_io` / `core.topo`；仅剩 `uv_island_coarsen.recuts.root` 作为 `topo_uf_sites.json` 登记的 recut 例外。
 - **语义重复（不同名/不同输入形状）**：
-  - 三角面积公式至少 7 种写法：`uv_injectivity._tri_area2`、`uv_overlap.tri_area2`、`uv_legalize._signed_uv_area_pts`、`uv_local_rewrap._signed_area`、`uv_minimal_repair._polygon_signed_area`、`uv_incremental_weld._tri_signed_area2`、`uv_transfer_surface._signed_area`，另有 3D 版 `uv_seam_metrics.face_areas3`、`uv_reuse_metrics._face_areas3`、`uv_minimal_repair._face_area3`、`uv_defect_probe._face_areas`。其中 2D signed 与 3D 面积是不同契约，但同一坐标系内应只有一个规范实现。
-  - OBJ 读取有 **8 个入口、4 套返回契约**：`uv_chart_shape.load_obj`、`uv_from_2kpbr.load_obj`、`uv_seam_metrics.load_obj`、`uv_semantic_core.load_obj` 返回形状各不相同；`uv_regen.read_obj`、`uv_swap_core.read_obj` 返回 1-based；`uv_transfer_surface.read_obj_uv` 是唯一仍手写逐行解析的 OBJ reader（缺 vt 记 NaN）；`uv_atlas_match.read_obj_uv` 也独立解析。这是“调用难度”的头号来源。
-- 重复扫描基线：跨文件归一化克隆 **4 组 / 5 份冗余**（`dup_groups=4`, `dup_excess=5`）；新增必须为 0，触碰重复对时优先抽到 L0/`core.mesh_io`，不能复制到第三处。
+  - 2D 面积公式已收口到 `uv_geom.tri_area2` / `signed_area2` / `abs_area2` / `polygon_signed_area`：`uv_injectivity._tri_area2`、`uv_overlap.tri_area2`、`uv_legalize._signed_uv_area_pts`、`uv_local_rewrap._signed_area`、`uv_minimal_repair._polygon_signed_area`、`uv_incremental_weld._tri_signed_area2`、`uv_transfer_surface._signed_area` 均委托单源；3D 三角面积 `uv_seam_metrics.face_areas3` / `uv_reuse_metrics._face_areas3` 亦委托 `uv_geom.face_areas3`。`uv_minimal_repair._face_area3`（多边形扇区面积）与 `uv_defect_probe._face_areas`（含 UV 面积混合）仍是各自单一实现但命名相近，触碰时按 R4 统一。
+  - OBJ 读取：8 个模块入口现均为 `uv/uv_obj_io.py` 的 alias（7 个契约函数集中定义、统一委托 `core.mesh_io`），`manual_obj_parsers=0`、`obj_reader_funcs=0`（不再有模块自建 `load_obj/read_obj/read_obj_uv` 定义）。四套返回契约见 `uv_obj_io.py` 模块 docstring。
+- 重复扫描基线：跨文件归一化克隆 **0 组 / 0 份冗余**（`dup_groups=0`, `dup_excess=0`）；新增必须为 0，触碰同类实现优先复用 `uv_geom` / `uv_obj_io` / `core.mesh_io` / `core.topo`，不能复制到第二处。
 
 ### 2.2 单函数多功能 / 参数爆炸
 
@@ -153,15 +149,15 @@ L3 CLI/可视化/一次性入口（薄壳，delegate 到 L1/L2）
 
 | 指标 | 基线 | 说明/下一治目标 |
 |---|---:|---|
-| 模块 / 行数 | 67 / 26,007 | 新模块不计入坏味道，但受 R1 ≤600 行约束 |
+| 模块 / 行数 | 69 / 26,453 | Round3n 新增 L0 `uv_geom.py`、`uv_obj_io.py` |
 | >600 行文件 | 8 | 优先拆 `uv_island_coarsen`、`uv_incremental_weld`、`uv_legalize` |
-| 参数 ≥6 / ≥10 函数 | 171 / 49 | 新函数 >6 参数必须用配置对象；先从 31 参 `merge`、24 参 `legalize_atlas_pipeline` 收口 |
-| >120 />150 行函数 | 27 / 15 | 优先拆 `_incremental_seam_weld_impl`(352)、`merge`(292)、`relax_self_overlaps`(258) |
+| 参数 ≥6 / ≥10 函数 | 173 / 52 | 新函数 >6 参数必须用配置对象；存量从 31 参 `merge`、24 参 `legalize_atlas_pipeline` 收口（+2/+3、>120 行 +1 为上游 2a84970a..aa4cfdee 带入） |
+| >120 />150 行函数 | 28 / 15 | 优先拆 `_incremental_seam_weld_impl`(352)、`merge`(292)、`relax_self_overlaps`(258) |
 | main >80 行 | 10 | 首拆 `uv_area_budget`(189)、`uv_peek`(170)、`uv_island_coarsen`(162) |
 | `sys.path.insert` 文件 | 58 | 新模块禁止；存量按目录逐步改包导入 |
 | 裸 `uv_*` import 文件 | 24 | 新代码禁止；触碰旧文件顺手迁 `from uv import` |
-| OBJ reader 函数 | 8 | 新代码只用 `core.mesh_io`；手写解析器仅 `uv_transfer_surface.read_obj_uv` 一处存量 |
-| 归一化重复组 / 冗余份 | 4 / 5 | `_weld`、`read_obj`、`corner_uv`、并查集 `find`；下一轮优先归并 `_weld`/`read_obj`/`_signed_area` |
+| OBJ reader 自建定义 / 手写解析器 | 0 / 0 | 新代码只用 `uv_obj_io` 契约 adapter 或 `core.mesh_io` |
+| 归一化重复组 / 冗余份 | 0 / 0 | 已清零；新重复直接失败 |
 | import 环 | 1 | `uv_legalize ↔ uv_merge_engine`；触碰时拆除并删除 `allowed_cycles` 条目 |
 
-**下一轮治理顺序建议**：① 把 `_weld`/`corner_uv`/`_signed_area` 与 OBJ 读取 adapter 收到单一真源（减少 5 份重复 + 降低调用难度）；② 拆 `uv_island_coarsen.merge` 与 `uv_incremental_weld._incremental_seam_weld_impl` 的参数对象/阶段函数；③ 拆 `uv_legalize ↔ uv_merge_engine` 环；每完成一步用 `--write-baseline` 收紧基线并保留旧/新回归证据。
+**下一轮治理顺序建议**：① ~~归并 `_weld`/`corner_uv`/`_signed_area` 与 OBJ 读取 adapter~~（Round3n 已完成，重复组 4→0、手写 parser 1→0）；② 拆 `uv_island_coarsen.merge` 与 `uv_incremental_weld._incremental_seam_weld_impl` 的参数对象/阶段函数；③ 拆 `uv_legalize ↔ uv_merge_engine` 环；每完成一步用 `--write-baseline` 收紧基线并保留旧/新回归证据。

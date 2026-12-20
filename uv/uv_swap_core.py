@@ -9,18 +9,11 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
+from uv import uv_obj_io as _obj_io
 
 
-def read_obj(path):
-    """读 OBJ 为 (V, VT, F)，1-based 顶点/vt 索引、缺 vt 记 0。
-
-    解析单源在 ``core.mesh_io.load_obj_uv_tri``；旧版只收三角面、静默丢四边形，
-    现与 uv_regen / uv_seam_metrics 共用同一三角化与负索引归一。
-    """
-    from core.mesh_io import load_obj_uv_tri
-    V, VT, tris = load_obj_uv_tri(path)
-    F = [(vs, [t if t is not None else 0 for t in ts]) for vs, ts in tris]
-    return np.array(V, float), np.array(VT, float), F
+# 单源 adapter：uv_obj_io.contract_tri_1based（1-based，缺 vt=0）
+read_obj = _obj_io.contract_tri_1based
 
 
 def to_obj_space(co):

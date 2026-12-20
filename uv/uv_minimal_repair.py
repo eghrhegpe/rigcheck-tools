@@ -26,6 +26,7 @@ from uv import uv_legalize as LG  # noqa: E402
 from uv import uv_injectivity as inj  # noqa: E402
 from uv import uv_policy as POL  # noqa: E402
 from uv import uv_weld_view as WV  # noqa: E402
+from uv import uv_geom as _geom  # noqa: E402
 
 
 def _face_degenerate(VT, F, FT, fi, zero_tol):
@@ -44,8 +45,8 @@ def _face_degenerate(VT, F, FT, fi, zero_tol):
 
 
 def _polygon_signed_area(pts):
-    x = pts[:, 0]; y = pts[:, 1]
-    return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    """多边形有符号面积单源：uv_geom.polygon_signed_area。"""
+    return _geom.polygon_signed_area(pts)
 
 
 def _fan_positive(pts, tol=1e-16):

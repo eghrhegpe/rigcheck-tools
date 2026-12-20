@@ -26,20 +26,14 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
 
+from uv import uv_obj_io as _obj_io  # noqa: E402
 from rigcheck_util import (  # noqa: E402
     load_obj_vt, load_obj_vn, load_obj_vtn, align_obj_attributes, align_obj_normals as _align_obj_normals,
 )
 
 
-def load_obj(path):
-    """读 OBJ 为 (V, VT, F, FT)；V/VT 为 float ndarray，F/FT 为 object ndarray（面角序）。"""
-    verts, vts, faces = load_obj_vt(path)
-    V = np.array(verts, dtype=float) if verts else np.empty((0, 3), dtype=float)
-    VT = np.array(vts, dtype=float) if vts else np.empty((0, 2), dtype=float)
-    F = np.array([[int(vi) - 1 for vi in fv] for fv, _ft in faces], dtype=object) if faces else np.empty((0,), dtype=object)
-    FT = np.array([[(int(ti) - 1 if ti is not None else -1) for ti in ft]
-                   for _fv, ft in faces], dtype=object) if faces else np.empty((0,), dtype=object)
-    return V, VT, F, FT
+# 单源 adapter：uv_obj_io.contract_poly_arrays（保留多边形角序，0-based）
+load_obj = _obj_io.contract_poly_arrays
 
 
 def align_obj_normals(src_path, V_src, F_src, V_out, F_out):

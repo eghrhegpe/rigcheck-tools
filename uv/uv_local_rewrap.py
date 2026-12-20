@@ -16,19 +16,12 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
+from uv import uv_geom  # noqa: E402
 
 
-def _uv_area(uv):
-    du = uv[:, 1] - uv[:, 0]
-    dv = uv[:, 2] - uv[:, 0]
-    return 0.5 * np.abs(du[:, 0] * dv[:, 1] - du[:, 1] * dv[:, 0])
-
-
-def _signed_area(uv):
-    """逐面有符号 UV 面积（(m,3,2) → (m,)）；>0 表示与 3D 绕序同向。"""
-    du = uv[:, 1] - uv[:, 0]
-    dv = uv[:, 2] - uv[:, 0]
-    return 0.5 * (du[:, 0] * dv[:, 1] - du[:, 1] * dv[:, 0])
+# 单源：uv_geom（面积公式唯一实现）
+_uv_area = uv_geom.abs_area2
+_signed_area = uv_geom.signed_area2
 
 
 def _orientation_regression(before, after, tol=1e-12):

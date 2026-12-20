@@ -27,6 +27,7 @@ import numpy as np
 
 from core.mesh_io import ObjAttributes, ObjFaceState, ObjMetadata, align_obj_attributes, load_obj_vtn
 from uv import uv_injectivity as inj
+from uv import uv_geom as _geom
 
 
 def exact_legal(r):
@@ -117,8 +118,8 @@ def _signed_uv_area_pts(pts):
     """扇形三角化多边形 UV 点的 signed 面积（仅用于单面修复辅助）。"""
     a = 0.0
     for k in range(1, len(pts) - 1):
-        a += float((pts[k, 0] - pts[0, 0]) * (pts[k + 1, 1] - pts[0, 1])
-                   - (pts[k, 1] - pts[0, 1]) * (pts[k + 1, 0] - pts[0, 0]))
+        a += float(_geom.tri_area2(pts[0, 0], pts[0, 1], pts[k, 0], pts[k, 1],
+                                   pts[k + 1, 0], pts[k + 1, 1]))
     return 0.5 * a
 
 

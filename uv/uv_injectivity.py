@@ -13,6 +13,7 @@
 import os as _os, sys as _sys
 import collections
 import numpy as np
+from uv import uv_geom as _geom
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
@@ -40,8 +41,7 @@ def require_uv_corners(FT, faces=None):
 
 
 def _tri_area2(pts):
-    return ((pts[1][0]-pts[0][0])*(pts[2][1]-pts[0][1])
-            - (pts[1][1]-pts[0][1])*(pts[2][0]-pts[0][0]))
+    return _geom.tri_area2(pts[0][0], pts[0][1], pts[1][0], pts[1][1], pts[2][0], pts[2][1])
 
 
 def triangle_faces(VT, F, FT, faces=None):

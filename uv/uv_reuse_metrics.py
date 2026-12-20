@@ -35,63 +35,13 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 
 from uv import uv_transfer_surface as _ts
+from uv import uv_geom as _geom
 
 
-def _chart_root(F, UV, atol=1e-6):
-    """共享边且两端 UV 连续 → 同 chart 的并查集分量（与 uv_peek 岛连通同口径）。"""
-    n = len(F)
-    pairs = []
-
-    def corner_uv(fi, vert):
-        for ki in range(3):
-            if F[fi, ki] == vert:
-                return UV[fi, ki]
-        return None
-
-    edge = {}
-    for fi, f in enumerate(F):
-        for k in range(3):
-            a, b = int(f[k]), int(f[(k + 1) % 3])
-            edge.setdefault((min(a, b), max(a, b)), []).append(fi)
-    for (a, b), holders in edge.items():
-        if len(holders) != 2:
-            continue
-        i, j = holders
-        ui_a, ui_b = corner_uv(i, a), corner_uv(i, b)
-        uj_a, uj_b = corner_uv(j, a), corner_uv(j, b)
-        if (ui_a is not None and uj_a is not None and uj_b is not None
-                and np.allclose(ui_a, uj_a, atol=atol)
-                and np.allclose(ui_b, uj_b, atol=atol)):
-            pairs.append((i, j))
-    from core import topo as _topo
-    labels, _ = _topo.face_components(n, pairs)
-    return labels.astype(int)
-
-
-def _weld(V, F, decimals=6):
-    """按 3D 位置焊接重复顶点（tripo 导出常按面复制顶点），返回 (Vw, Fw)。"""
-    keys = np.round(V, decimals)
-    lookup = {}
-    Vw, Fw = [], []
-    for f in F:
-        row = []
-        for vi in f:
-            k = tuple(keys[int(vi)])
-            if k not in lookup:
-                lookup[k] = len(Vw)
-                Vw.append(V[int(vi)])
-            row.append(lookup[k])
-        Fw.append(row)
-    return np.asarray(Vw, float), np.asarray(Fw, int)
-
-
-def _face_areas3(V, F):
-    a = np.zeros(len(F))
-    for fi, f in enumerate(F):
-        p = V[f]
-        n = np.cross(p[1] - p[0], p[2] - p[0])
-        a[fi] = 0.5 * np.linalg.norm(n)
-    return a
+# 单源：uv_geom（chart 连通 / 按位焊点 / 3D 面面积）
+_chart_root = _geom.uv_chart_labels
+_weld = _geom.weld_faces_by_position
+_face_areas3 = _geom.face_areas3
 
 
 def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,

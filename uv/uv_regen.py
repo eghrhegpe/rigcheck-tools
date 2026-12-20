@@ -21,6 +21,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import exit_cli, run_capture  # noqa: E402
+from uv import uv_obj_io as _obj_io  # noqa: E402
 from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 import argparse
 import json
@@ -46,16 +47,8 @@ BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER) if DEFAULT_BLENDER els
 
 
 # ---------------------------------------------------------------- obj 读写
-def read_obj(path):
-    """读 OBJ（顶点 / 主 UV / 三角化面），1-based 索引，缺 vt 记 0。
-
-    解析单源在 ``core.mesh_io.load_obj_uv_tri``（负索引按当前计数归一，多边形
-    扇形三角化）；这里只保留 uv_regen 的 1-based/缺 vt=0 兼容契约。
-    """
-    from core.mesh_io import load_obj_uv_tri
-    V, VT, tris = load_obj_uv_tri(path)
-    F = [(vs, [t if t is not None else 0 for t in ts]) for vs, ts in tris]
-    return np.array(V, float), np.array(VT, float), F
+# 单源 adapter：uv_obj_io.contract_tri_1based（1-based，缺 vt=0）
+read_obj = _obj_io.contract_tri_1based
 
 
 def write_obj(path, V, VT, F):

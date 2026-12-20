@@ -972,6 +972,7 @@ uv/uv_disk_param.py
 uv/uv_fill_audit.py
 uv/uv_from_2kpbr.py
 uv/uv_gate_tier.py
+uv/uv_geom.py
 uv/uv_global_pack.py
 uv/uv_hot_check.py
 uv/uv_incremental_weld.py
@@ -989,6 +990,7 @@ uv/uv_merge_engine.py
 uv/uv_micro_absorb.py
 uv/uv_migration_pipeline.py
 uv/uv_minimal_repair.py
+uv/uv_obj_io.py
 uv/uv_overlap.py
 uv/uv_pack_groups.py
 uv/uv_peek.py
