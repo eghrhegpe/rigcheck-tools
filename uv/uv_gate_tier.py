@@ -314,7 +314,8 @@ def _l1_checks(V, VT, F, FT, groups, params):
                                {"reason": "整岛镜像：整 chart 同向负号、共用边一致；映射可采样/可烘焙，纹理朝向镜像，单列不归入局部翻折"}))
 
     # 全图精确重叠扫描（复用 injectivity sweep-line），区分同 chart / 跨 chart 复用
-    pairs, parea, byface = INJ.find_overlaps(tris, area_tol=area_tol)
+    pairs, parea, byface = INJ.find_overlaps(
+        tris, area_tol=area_tol, max_pairs=INJ.DEFAULT_MAX_OVERLAP_PAIRS)
     agg["overlap_pairs"] = len(pairs)
     agg["overlap_pair_area"] = float(parea)
     reuse_pairs, unexpected_pairs = [], []
@@ -355,6 +356,28 @@ def _l1_checks(V, VT, F, FT, groups, params):
                                 "reason": "非预期正面积重叠（非全等叠放），烘焙/贴图会串色",
                                 "pairs": unexpected_pairs[:50]}))
     return defects, agg
+
+
+def _l1_tier(defects):
+    if any(d["severity"] == "hard" for d in defects):
+        return "FAIL"
+    return "WARN" if any(d["severity"] == "warn" for d in defects) else "PASS"
+
+
+def _source_mapping_evidence(V, VT, F, FT):
+    """独立映射读数：只跑正式 L1，不将源复用门槛当作映射判词。"""
+    _, params = _thresholds()
+    groups = INJ.chart_groups_from_corners(F, FT, list(range(len(F))))
+    defects, raw = _l1_checks(V, VT, F, FT, groups, params)
+    tier = _l1_tier(defects)
+    # The overlap scanner may stop enumerating some pairs once saturated.
+    # A witnessed failure is still valid, but incomplete evidence cannot pass.
+    complete = raw["overlap_pairs"] < INJ.DEFAULT_MAX_OVERLAP_PAIRS
+    if not complete and tier != "FAIL":
+        tier = "UNVERIFIED"
+    return dict(l1_tier=tier, categories=sorted({d["category"] for d in defects}),
+                overlap_scan_complete=complete)
+
 
 
 # ------------------------------------------------------------------ L2 生产可用性
@@ -533,18 +556,22 @@ def source_gate_from_audit(stage_group, audit):
     return r
 
 
-def source_gate_mesh(V, VT, F, FT, stage_group, res=2048, **audit_kw):
-    """对已通过 L0 的三维网格跑源 UV 审计；坏输入阻断并保留缺陷。"""
+def source_gate_mesh(V, VT, F, FT, stage_group, res=2048, *, mapping_evidence=False,
+                     **audit_kw):
+    """源 UV 审计；可另跑 L1 映射证据，不改变源判词或迁移动作。"""
     V, VT, F, FT = _normalize_gate_inputs(V, VT, F, FT)
     l0_defects, raw = _l0_checks(V, VT, F, FT)
     if not l0_defects and (V is None or raw["faces"] == 0):
         reason = "源 UV 审计需要 3D 顶点" if V is None else "源 UV 审计需要至少一个面"
         l0_defects.append(_defect("invalid_face", [], [], None, None, {"reason": reason}))
     if l0_defects:
-        return dict(verdict="BLOCK", states={"source_input_l0": "FAIL"}, metrics={},
-                    reasons=["source_input_l0=FAIL"] + [d["evidence"]["reason"] for d in l0_defects],
-                    audit={"status": "NOT_RUN"}, audit_summary={"faces": raw["faces"]},
-                    input_defects=l0_defects)
+        r = dict(verdict="BLOCK", states={"source_input_l0": "FAIL"}, metrics={},
+                 reasons=["source_input_l0=FAIL"] + [d["evidence"]["reason"] for d in l0_defects],
+                 audit={"status": "NOT_RUN"}, audit_summary={"faces": raw["faces"]},
+                 input_defects=l0_defects)
+        if mapping_evidence:
+            r["mapping_evidence"] = {"l1_tier": "NOT_RUN", "categories": []}
+        return r
 
     audit = SC.semantic_audit(V, VT, F, FT, res=res, **audit_kw)
     r = source_gate_from_audit(stage_group, audit)
@@ -552,6 +579,8 @@ def source_gate_mesh(V, VT, F, FT, stage_group, res=2048, **audit_kw):
         "semantic_verdict", "audit_legal", "legal_stable", "faces", "bad_charts",
         "cross_chart_pairs", "flipped_faces")}
     r["audit"]["chart_count"] = int(audit.get("charts", 0))
+    if mapping_evidence:
+        r["mapping_evidence"] = _source_mapping_evidence(V, VT, F, FT)
     return r
 
 
@@ -655,9 +684,7 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=Non
         groups = INJ.chart_groups_from_corners(F, FT, list(range(len(F))))
         l1_defects, l1_raw = _l1_checks(V, VT, F, FT, groups, params)
         defects.extend(l1_defects)
-        hard_l1 = any(d["severity"] == "hard" for d in l1_defects)
-        warn_l1 = any(d["severity"] == "warn" for d in l1_defects)
-        tiers["L1"] = "FAIL" if hard_l1 else ("WARN" if warn_l1 else "PASS")
+        tiers["L1"] = _l1_tier(l1_defects)
         for d in l1_defects:
             reasons["L1"].append("[%s] %s" % (d["category"], d["evidence"].get("reason", "")))
         l1_raw["charts"] = len(groups)
@@ -732,7 +759,11 @@ def main(argv=None):
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
     ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
                     help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")
+    ap.add_argument("--mapping-evidence", action="store_true",
+                    help="源门禁模式另报 L1 映射证据，不改变源判词或退出码")
     a = ap.parse_args(argv)
+    if a.mapping_evidence and a.source_gate is None:
+        ap.error("--mapping-evidence requires --source-gate")
     if a.source_gate is not None:
         if not a.source_gate.strip():
             ap.error("--source-gate requires a nonblank stage group")
@@ -747,10 +778,16 @@ def main(argv=None):
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
     if a.source_gate is not None:
-        r = source_gate_obj(a.obj, a.source_gate, res=a.res)
+        r = source_gate_obj(a.obj, a.source_gate, res=a.res,
+                            mapping_evidence=a.mapping_evidence)
         v = r["verdict"]
         print("UVSOURCE %-32s %-6s %s" % (
             _os.path.basename(a.obj), v, " ".join(r["reasons"]) or "-"))
+        if a.mapping_evidence:
+            evidence = r["mapping_evidence"]
+            print("UVMAPPING L1=%s categories=%s%s" % (
+                evidence["l1_tier"], ",".join(evidence["categories"]) or "-",
+                " overlap_scan=INCOMPLETE" if evidence.get("overlap_scan_complete") is False else ""))
         if a.json:
             write_json(a.json, r, ensure_ascii=False, indent=1)
             print("UVSOURCE json=%s" % a.json)

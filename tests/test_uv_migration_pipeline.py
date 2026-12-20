@@ -144,6 +144,31 @@ def t_strict_island_opt_in():
     print("OK strict_island_opt_in")
 
 
+def t_migration_reports_source_mapping_without_changing_route():
+    v, f, uv = _quad()
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp)
+        high, low = p / "源.obj", p / "低.obj"
+        report = p / "report.json"
+        TS.write_transfer_obj(high, v, f, uv)
+        TS.write_transfer_obj(low, v, f, uv)
+        args = ["--high", str(high), "--low", str(low), "--report", str(report), "--gate-res", "64"]
+        with redirect_stdout(io.StringIO()):
+            assert MP.main(args + ["--stage", "贴图生成"]) == 0
+        prior = json.loads(report.read_text(encoding="utf-8"))
+        with redirect_stdout(io.StringIO()):
+            assert MP.main(args + ["--stage", "贴图生成", "--mapping-evidence"]) == 0
+        new = json.loads(report.read_text(encoding="utf-8"))
+        assert new["source_gate"].pop("mapping_evidence") == {
+            "l1_tier": "PASS", "categories": [], "overlap_scan_complete": True}
+        assert new == prior and new["gate_action"] == "proceed"
+        with redirect_stdout(io.StringIO()):
+            assert MP.main(args + ["--stage", "贴图生成", "--mapping-evidence", "--strict-island"]) == 0
+        both = json.loads(report.read_text(encoding="utf-8"))
+        assert both["strict_island"] and both["source_gate"]["mapping_evidence"]["l1_tier"] == "PASS"
+
+
+
 def main():
     t_clean_quad_migrates_and_passes_gate()
     t_blocked_source_refuses_and_override()
@@ -151,7 +176,8 @@ def main():
     t_obj_io_and_cli()
     t_malformed_source_reports_block_even_with_override()
     t_strict_island_opt_in()
-    print("6/6 PASS")
+    t_migration_reports_source_mapping_without_changing_route()
+    print("7/7 PASS")
 
 
 if __name__ == "__main__":

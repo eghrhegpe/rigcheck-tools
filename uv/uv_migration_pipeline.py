@@ -45,28 +45,32 @@ def load_migration_params():
     return out
 
 
-def source_gate_for_uvc(V, F, UVc, stage_group, res=2048):
+def source_gate_for_uvc(V, F, UVc, stage_group, res=2048, *, mapping_evidence=False):
     """对高模逐角点 UV (nf,3,2) 做源 UV 三档闸门。"""
     VT, FT = _ts.index_uv_corners(np.asarray(UVc, float))
     Fobj = np.asarray([list(map(int, row)) for row in F], dtype=object)
     FTobj = np.asarray([list(map(int, row)) for row in FT], dtype=object)
     return _gt.source_gate_mesh(np.asarray(V, float), np.asarray(VT, float),
-                                Fobj, FTobj, stage_group, res=res)
+                                Fobj, FTobj, stage_group, res=res, mapping_evidence=mapping_evidence)
 
 
 def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
-                    allow_blocked=False, gate_res=2048, strict_island=False):
+                    allow_blocked=False, gate_res=2048, strict_island=False,
+                    *, mapping_evidence=False):
     """运行 源闸门(可选) → 表面迁移 → 保向咬合。
 
     返回 dict(uv, transfer, weld, source_gate, gate_action, params, bbox_diag)。
     gate_action: DIRECT -> "proceed"；REPAIR -> "proceed_with_repair_review"；
     BLOCK 且 allow_blocked -> "proceed_allowed_blocked"；未给 stage_group -> "skipped"。
     """
+    if mapping_evidence and (not isinstance(stage_group, str) or not stage_group.strip()):
+        raise ValueError("mapping evidence requires a nonblank source stage")
     Vh = np.asarray(Vh, float); UVh = np.asarray(UVh, float)
     Vl = np.asarray(Vl, float)
     gate = None
     if stage_group:
-        gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=gate_res)
+        gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=gate_res,
+                                   mapping_evidence=mapping_evidence)
         if gate["verdict"] == "BLOCK" and (not allow_blocked or gate.get("input_defects")):
             raise SourceGateBlocked(gate)
         if gate["verdict"] == "DIRECT":
@@ -106,12 +110,16 @@ def migration_summary(result, high_path=None, low_path=None, out_path=None):
     """把管道结果收成可 JSON 序列化的摘要（不含逐面数组）。"""
     tr = result["transfer"]
     gate = result.get("source_gate")
+    source = None
+    if gate is not None:
+        source = dict(verdict=gate["verdict"], reasons=gate["reasons"],
+                      metrics=gate["metrics"], audit_summary=gate.get("audit_summary"))
+        if "mapping_evidence" in gate:
+            source["mapping_evidence"] = gate["mapping_evidence"]
     return dict(
         high=high_path, low=low_path, output=out_path,
         gate_action=result.get("gate_action"),
-        source_gate=(None if gate is None else dict(
-            verdict=gate["verdict"], reasons=gate["reasons"],
-            metrics=gate["metrics"], audit_summary=gate.get("audit_summary"))),
+        source_gate=source,
         transfer=dict(cross_chart_faces=int(np.sum(tr["cross_chart_faces"])),
                       uncovered_corners=int(np.sum(tr["uncovered"])),
                       faces=int(len(result["uv"]))),
@@ -134,13 +142,13 @@ def export_uv_obj(path, V, F, uv, uncovered_policy="error"):
 
 def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
                         params=None, allow_blocked=False, gate_res=2048,
-                        uncovered_policy="error", strict_island=False):
+                        uncovered_policy="error", strict_island=False, *, mapping_evidence=False):
     """读 OBJ → 迁移 → 可选写出 UV OBJ；返回 (result, summary)。"""
     Vh, Fh, UVh = _ts.read_obj_uv(high_path)
     Vl, Fl, _ = _ts.read_obj_uv(low_path)
     r = migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=stage_group, params=params,
                         allow_blocked=allow_blocked, gate_res=gate_res,
-                        strict_island=strict_island)
+                        strict_island=strict_island, mapping_evidence=mapping_evidence)
     if out_path:
         export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
     summary = migration_summary(r, high_path, low_path, out_path)
@@ -162,7 +170,11 @@ def main(argv=None):
                     help="未覆盖(NaN) UV 角点处理：error 报错（默认）/ zero 写 0 占位")
     ap.add_argument("--strict-island", action="store_true",
                     help="严格档：跨 3D 分离岛且远离 seed 的角点标未覆盖（默认关闭，保留验收基线）")
+    ap.add_argument("--mapping-evidence", action="store_true",
+                    help="在报告中另列源网格 L1；不验收迁移后的低模")
     a = ap.parse_args(argv)
+    if a.mapping_evidence and (not a.stage or not a.stage.strip() or not a.report):
+        ap.error("--mapping-evidence requires --stage and --report")
     for pth, label in ((a.high, "高模 OBJ"), (a.low, "低模 OBJ")):
         if not _os.path.isfile(pth):
             print("UVMIGRATE ERROR: %s 不存在: %s" % (label, pth))
@@ -171,7 +183,8 @@ def main(argv=None):
         r, summary = migrate_surface_obj(
             a.high, a.low, stage_group=a.stage, out_path=a.out,
             allow_blocked=a.allow_blocked, gate_res=a.gate_res,
-            uncovered_policy=a.uncovered, strict_island=a.strict_island)
+            uncovered_policy=a.uncovered, strict_island=a.strict_island,
+            mapping_evidence=a.mapping_evidence)
     except SourceGateBlocked as exc:
         g = exc.gate
         print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))

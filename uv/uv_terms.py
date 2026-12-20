@@ -553,6 +553,7 @@ STRUCTURAL_KEYS = {
     "signed_uv_area_max_abs_diff",
     # uv_gate_tier 结构与缺陷类别/定位字段
     "schema", "raw", "defects", "verdict", "thresholds", "not_evaluated_tiers",
+    "mapping_evidence", "l1_tier", "categories", "overlap_scan_complete",
     "coverage_diagnostic", "unique_raster", "grid", "sampling", "clipped_to_unit_square",
     "analytic_bounds", "lower", "upper", "coverage_only_tier", "certified_cell_lower",
     "category", "severity", "face_ids", "chart_ids", "bbox", "evidence",

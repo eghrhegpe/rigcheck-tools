@@ -192,6 +192,60 @@ def t_invalid_source_cli_returns_a_block_report_not_exception():
 
 
 
+def t_source_mapping_evidence_explains_direct_without_changing_it():
+    # One degenerate chart among 225 keeps the old rate policy DIRECT.
+    uv = []
+    for i in range(225):
+        x, y = (i % 15) / 16, (i // 15) / 16
+        uv.extend([(x, y), (x + .02, y), (x, y + .02)])
+    uv[2] = (.01, 0.)
+    v = [(x, y, i) for i in range(225) for x, y in ((0, 0), (1, 0), (0, 1))]
+    f = [list(range(3*i, 3*i+3)) for i in range(225)]
+    mesh = (v, uv, f, f)
+    old = gt.source_gate_mesh(*mesh, "贴图生成", res=64)
+    assert old["verdict"] == "DIRECT"
+    with patch.object(gt, "_l2_checks", side_effect=AssertionError("L2 ran")):
+        new = gt.source_gate_mesh(*mesh, "贴图生成", res=64, mapping_evidence=True)
+    assert new.pop("mapping_evidence") == {
+        "l1_tier": "FAIL", "categories": ["degenerate"], "overlap_scan_complete": True}
+    assert new == old
+
+
+def t_source_mapping_evidence_legal_reuse_and_scan_limit_are_explicit():
+    v = [(x, y, z) for z in (0, 1) for x, y in ((0, 0), (1, 0), (0, 1))]
+    uv = [[.1, .2], [.9, .2], [.5, .65]] * 2
+    f = [[0, 1, 2], [3, 4, 5]]
+    mesh = (v, uv, f, f)
+    r = gt.source_gate_mesh(*mesh, "贴图生成", res=64, mapping_evidence=True)
+    assert r["verdict"] == "BLOCK" and r["mapping_evidence"] == {
+        "l1_tier": "WARN", "categories": ["legal_reuse"], "overlap_scan_complete": True}
+    with patch.object(gt.INJ, "DEFAULT_MAX_OVERLAP_PAIRS", 1):
+        r = gt.source_gate_mesh(*mesh, "贴图生成", res=64, mapping_evidence=True)
+        assert r["mapping_evidence"] == {
+            "l1_tier": "UNVERIFIED", "categories": ["legal_reuse"], "overlap_scan_complete": False}
+        v[5] = (0, 2, 1)
+        r = gt.source_gate_mesh(*mesh, "贴图生成", res=64, mapping_evidence=True)
+        assert r["mapping_evidence"] == {
+            "l1_tier": "FAIL", "categories": ["unexpected_overlap"], "overlap_scan_complete": False}
+
+
+def t_source_mapping_cli_is_opt_in_and_skips_invalid_input():
+    with tempfile.TemporaryDirectory() as tmp:
+        obj = Path(tmp) / "zero.obj"
+        obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        script = os.path.join(HERE, "uv", "uv_gate_tier.py")
+        out = obj.with_suffix(".json")
+        args = [sys.executable, script, str(obj), "--mapping-evidence", "--json", str(out)]
+        p = subprocess.run(args, capture_output=True)
+        assert p.returncode == 2 and not out.exists(), p
+        p = subprocess.run(args + ["--source-gate", "贴图生成"], capture_output=True)
+        assert p.returncode == 1 and b"UVMAPPING L1=NOT_RUN" in p.stdout, p
+        r = json.loads(out.read_text(encoding="utf-8"))
+        assert r["verdict"] == "BLOCK" and r["mapping_evidence"] == {
+            "l1_tier": "NOT_RUN", "categories": []}
+
+
+
 def main():
     t_direct(); print("PASS t_direct")
     t_raw_stage_blocked_even_with_clean_metrics(); print("PASS t_raw_stage_blocked_even_with_clean_metrics")
@@ -205,7 +259,10 @@ def main():
     t_source_cli_blocks_off_canvas_and_rejects_blank_mode(); print("PASS off-canvas CLI")
     t_invalid_source_mesh_never_runs_geometry_audit(); print("PASS malformed source API")
     t_invalid_source_cli_returns_a_block_report_not_exception(); print("PASS malformed source CLI")
-    print("12/12 PASS")
+    t_source_mapping_evidence_explains_direct_without_changing_it()
+    t_source_mapping_evidence_legal_reuse_and_scan_limit_are_explicit()
+    t_source_mapping_cli_is_opt_in_and_skips_invalid_input()
+    print("15/15 PASS")
 
 
 if __name__ == "__main__":

@@ -159,7 +159,11 @@ def _sat_axes(flat):
     return out
 
 
-def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000, second_tol=None):
+DEFAULT_MAX_OVERLAP_PAIRS = 100_000
+
+
+def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
+                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None):
     """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
 
     性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
