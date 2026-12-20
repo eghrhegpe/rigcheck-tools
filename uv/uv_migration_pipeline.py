@@ -12,7 +12,6 @@
 不负责减面（decimate 需要 Blender），输入低模由调用方提供；纯 numpy/trimesh，可单测。
 """
 import argparse
-import json
 import os as _os
 import sys as _sys
 
@@ -24,6 +23,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from uv import uv_gate_tier as _gt  # noqa: E402
 from uv import uv_transfer_surface as _ts  # noqa: E402
 from infrastructure.registry import limits as _LIM  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 class SourceGateBlocked(RuntimeError):
@@ -144,13 +144,6 @@ def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
     return r, summary
 
 
-def _write_json(path, obj):
-    os_dir = _os.path.dirname(_os.path.abspath(path))
-    if os_dir:
-        _os.makedirs(os_dir, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, ensure_ascii=False, indent=1)
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="高模源 UV → 低模：源闸门 → 表面迁移 → 保向咬合")
@@ -177,15 +170,15 @@ def main(argv=None):
         g = exc.gate
         print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))
         if a.report:
-            _write_json(a.report, dict(gate_action="blocked", source_gate=g,
-                                       high=a.high, low=a.low, output=None))
+            write_json(a.report, dict(gate_action="blocked", source_gate=g,
+                                       high=a.high, low=a.low, output=None), indent=1)
         return 1
     gate_v = "-" if r["source_gate"] is None else r["source_gate"]["verdict"]
     print("UVMIGRATE %-28s gate=%s action=%s faces=%d rejected=%d" % (
         _os.path.basename(a.low), gate_v, r["gate_action"], len(r["uv"]),
         r["weld"]["rejected_clusters"]))
     if a.report:
-        _write_json(a.report, summary)
+        write_json(a.report, summary, indent=1)
         print("UVMIGRATE report=%s" % a.report)
     return 0
 

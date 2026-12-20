@@ -9,6 +9,8 @@ if __package__:
 else:
     import uv_island_coarsen as c
 
+from proc_io import write_json
+
 m = c.panels.metrics
 
 
@@ -224,8 +226,7 @@ def main(argv=None):
     for row in result['anatomy']:
         print(f"ANATOMY {json.dumps({k: v for k, v in row.items() if k != 'rows'}, ensure_ascii=False)}")
     if args.json:
-        args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf8')
+        write_json(args.json, result, indent=2)
     print('AUDIT OK')
     return 0
 
