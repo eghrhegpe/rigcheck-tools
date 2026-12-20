@@ -135,7 +135,20 @@ def longitudinal(points, faces, distance, growth, bias=1., crease=.0,
     return [tuple(map(int, edges[index])) for index in sorted(cuts) if len(adjacent[index]) == 2]
 
 
-def cluster(points, faces, triangles, growth, strength, span=None):
+ROTATIONS = np.deg2rad(np.arange(-180, 180))
+
+
+def forward_masks(count, ids, radians, forward):
+    """One bit per feasible degree of rotation, with margin for OBJ rounding."""
+    masks = [(1 << len(ROTATIONS))-1] * count
+    for i, angle in zip(ids, radians):
+        if forward[i]:
+            valid = np.cos(ROTATIONS + angle) > np.sin(np.deg2rad(.1))
+            masks[i] = int.from_bytes(np.packbits(valid, bitorder='little').tobytes(), 'little')
+    return masks
+
+
+def cluster(points, faces, triangles, growth, strength, span=None, forward=None):
     """Merge adjacent faces by direction coherence per saved seam length, excluding overlaps."""
     edges, adjacent = metrics.build_edges(faces)
     graph = [defaultdict(float) for _ in faces]
@@ -164,7 +177,11 @@ def cluster(points, faces, triangles, growth, strength, span=None):
     groups = [{index} for index in range(len(faces))]
     queue = []
 
+    masks = forward_masks(len(faces), ids, radians, forward) if forward is not None else None
+
     def push(left, right):
+        if masks is not None and not (masks[left] & masks[right]):
+            return
         if conflicts[left].isdisjoint(groups[right]):
             loss = abs(vectors[left]) + abs(vectors[right]) - abs(vectors[left] + vectors[right])
             heapq.heappush(queue, (loss / graph[left][right], left, right, len(groups[left]), len(groups[right])))
@@ -182,6 +199,8 @@ def cluster(points, faces, triangles, growth, strength, span=None):
             continue
         if size_left < size_right:
             left, right = right, left
+        if masks is not None:
+            masks[left] &= masks[right]
         groups[left].update(groups[right])
         groups[right].clear()
         conflicts[left].update(conflicts[right])
@@ -205,7 +224,7 @@ def cluster(points, faces, triangles, growth, strength, span=None):
     return labels, sum(sum(row.values()) for row in graph) / 2
 
 
-def align(points, faces, triangles, labels, growth):
+def align(points, faces, triangles, labels, growth, forward=None):
     ids, radians, weights = hair.angles(points, faces, np.arange(len(faces)), triangles, growth)
     rotated = triangles.copy()
     errors = radians.copy()
@@ -213,6 +232,12 @@ def align(points, faces, triangles, labels, growth):
         group = labels == label
         selected = group[ids]
         angle = -np.angle(np.sum(weights[selected] * np.exp(1j*radians[selected])))
+        if forward is not None:
+            guarded = radians[selected & forward[ids]]
+            feasible = ROTATIONS[np.all(np.cos(ROTATIONS[:, None] + guarded) > np.sin(np.deg2rad(.1)), axis=1)]
+            if not len(feasible):
+                raise ValueError('no common forward rotation')
+            angle = feasible[np.argmax(np.cos(feasible-angle))]
         errors[selected] += angle
         cosine, sine = np.cos(angle), np.sin(angle)
         rotated[group] = triangles[group] @ np.array([[cosine, sine], [-sine, cosine]])
