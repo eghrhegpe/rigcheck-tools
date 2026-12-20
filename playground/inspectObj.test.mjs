@@ -39,3 +39,13 @@ test('counts vertex data lines even without faces using them', () => {
   assert.equal(m.tri, 1);
 });
 
+test('accepts tab-separated records and rejects non-integer face indices', () => {
+  const m = inspectObjText('v\t0\t0\t0\nv\t1\t0\t0\nv\t0\t1\t0\nvt\t0\t0\nvn\t0\t0\t1\nf\t1/1/1\t2/1/1\t3/1/1\n');
+  assert.equal(m.tri, 1);
+  assert.equal(m.uvs, 1);
+  assert.equal(m.normals, 1);
+  assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1.5 2 3\n'), /format/);
+  assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nvt\nf 1 2 3\n'), /format/);
+  assert.throws(() => inspectObjText('v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 1\nf 1 2 3\n'), /format/);
+});
+

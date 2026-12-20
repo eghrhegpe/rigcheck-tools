@@ -8,8 +8,65 @@ const formats = {
   5121: ['getUint8', 1, 255], 5123: ['getUint16', 2, 65535],
   5125: ['getUint32', 4, 4294967295], 5126: ['getFloat32', 4, 1],
 };
+// 只影响材质、贴图或灯光，不改变网格 accessor 布局；压缩几何仍拒绝。
+const passExtensions = new Set([
+  'KHR_materials_unlit', 'KHR_materials_specular', 'KHR_materials_ior',
+  'KHR_materials_emissive_strength', 'KHR_materials_clearcoat', 'KHR_materials_sheen',
+  'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_iridescence',
+  'KHR_materials_anisotropy', 'KHR_materials_dispersion', 'KHR_materials_variants',
+  'KHR_materials_pbrSpecularGlossiness', 'KHR_materials_mtoon',
+  'KHR_texture_transform', 'KHR_texture_basisu', 'EXT_texture_webp',
+  'KHR_lights_punctual', 'KHR_xmp_json_ld',
+  'VRM', 'VRMC_vrm', 'VRMC_vrm_animation', 'VRMC_springBone',
+  'VRMC_node_constraint', 'VRMC_materials_mtoon',
+]);
+// 与 vrm/vrm_inject.py REQUIRED_BONES 同源：1.0 必需 15 根，0.x 另需 chest / neck。
+const VRM1_REQUIRED = [
+  'hips', 'spine', 'head',
+  'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
+  'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
+  'leftUpperArm', 'leftLowerArm', 'leftHand',
+  'rightUpperArm', 'rightLowerArm', 'rightHand',
+];
+const VRM0_REQUIRED = [
+  'hips', 'spine', 'chest', 'neck', 'head',
+  'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
+  'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
+  'leftUpperArm', 'leftLowerArm', 'leftHand',
+  'rightUpperArm', 'rightLowerArm', 'rightHand',
+];
+const objectSize = x => x && typeof x === 'object' ? Object.keys(x).length : 0;
+const arraySize = x => Array.isArray(x) ? x.length : 0;
 
-export function inspect(buffer) {
+function inspectVrm(json, nodes) {
+  const ext = json.extensions || {};
+  const v1 = ext.VRMC_vrm, v0 = ext.VRM;
+  if (!v1 && !v0) return null;
+  const raw = v1 || v0, bones = new Map();
+  if (v1) {
+    for (const [name, slot] of Object.entries(v1.humanoid?.humanBones || {})) bones.set(name, slot?.node);
+  } else {
+    for (const slot of Array.isArray(v0.humanoid?.humanBones) ? v0.humanoid.humanBones : [])
+      if (slot && typeof slot.bone === 'string') bones.set(slot.bone, slot.node);
+  }
+  const invalid = [];
+  let mapped = 0;
+  for (const [name, node] of bones) {
+    if (uint(node) && node < nodes.length) mapped++;
+    else invalid.push(name);
+  }
+  const required = v1 ? VRM1_REQUIRED : VRM0_REQUIRED;
+  const missing = required.filter(name => !bones.has(name));
+  return {
+    version: v1 ? String(v1.specVersion || '1.0') : '0.x',
+    humanoid: {mapped, required: required.length, missing, invalid},
+    expressions: v1 ? objectSize(v1.expressions?.preset) + objectSize(v1.expressions?.custom)
+      : arraySize(v0.blendShapeMaster?.blendShapeGroups),
+    springs: v1 ? arraySize(ext.VRMC_springBone?.springs) : arraySize(v0.secondaryAnimation?.boneGroups),
+  };
+}
+
+export function inspect(buffer, expectVrm = false) {
   check(buffer.byteLength <= maxBytes, 'size');
   const data = new DataView(buffer);
   const u32 = offset => data.getUint32(offset, true);
@@ -22,14 +79,11 @@ export function inspect(buffer) {
   check(json.asset.version === '2.0' && json.buffers.length === 1 && !json.buffers[0].uri, 'format');
   check(start + u32(end) === data.byteLength && json.buffers[0].byteLength <= u32(end));
   // VRM 0/1 扩展只描述元数据/材质/弹簧骨，不改网格 accessor 布局，按 GLB 容器同样读取。
-  check(!json.extensionsRequired?.some(x => ![
-    'KHR_materials_unlit', 'KHR_texture_transform',
-    'VRM', 'VRMC_vrm', 'VRMC_vrm_animation', 'VRMC_springBone',
-    'VRMC_node_constraint', 'VRMC_materials_mtoon',
-  ].includes(x)), 'format');
+  check(!json.extensionsRequired?.some(x => !passExtensions.has(x)), 'format');
   const {nodes = [], skins = [], meshes = []} = json;
   check(meshes.length > 0, 'format');
   check(meshes.length <= 2048 && nodes.length <= 20000, 'size');
+  const vrm = inspectVrm(json, nodes);
   const validNode = n => uint(n) && n < nodes.length;
   for (const skin of skins) check(skin.joints.every(validNode));
   const joints = skins.reduce((n, s) => n + s.joints.length, 0);
@@ -120,13 +174,18 @@ export function inspect(buffer) {
   check(vertices > 0);
   if (skins.length && !joints) flags.add('RIG_EMPTY_SKIN');
   for (const code of flags) fail(code);
+  if (expectVrm && !vrm) fail('VRM_EXT_MISSING');
+  if (vrm?.humanoid.missing.length)
+    fail('VRM_HUMANOID_MISSING', {count:vrm.humanoid.missing.length, bones:vrm.humanoid.missing});
+  if (vrm?.humanoid.invalid.length)
+    fail('VRM_HUMANOID_OOR', {count:vrm.humanoid.invalid.length, bones:vrm.humanoid.invalid});
   if (skins.length && maxJoint >= joints) fail('JOINT_INDEX_OOR', {joint:maxJoint});
   if (zero.length) fail('UNWEIGHTED_VERTS', {count:zero.length, verts:zero.slice(0,64)});
   if (sums.length) fail('WEIGHT_SUM', {count:sums.length, rows:sums.slice(0,64)});
   const total = [...mass.values()].reduce((a,b)=>a+b,0);
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
   return {parts, nodes, vertices, tri, joints, findings, weighted, shares,
-    multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices)};
+    multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), ...(vrm ? {vrm} : {})};
 }
 
 export function report(model, target, rules, name) {
@@ -143,5 +202,7 @@ export function report(model, target, rules, name) {
   if (multiple) skipped.push('per-skin mapping and dominance');
   if (multiple) skipped.push('joint index checks per skin');
   if (unindexed) skipped.push('CLI triangle parity for non-indexed geometry');
-  return {tool:'rigcheck-playground', scope:'partial', model:name, target, vertices, weighted, budget, findings, skipped};
+  if (model.vrm) skipped.push('VRM expressions and spring physics');
+  return {tool:'rigcheck-playground', scope:'partial', model:name, target, vertices, weighted, budget, findings, skipped,
+    ...(model.vrm ? {vrm:model.vrm} : {})};
 }

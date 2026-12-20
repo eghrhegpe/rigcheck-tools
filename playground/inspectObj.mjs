@@ -12,19 +12,22 @@ export function inspectObjText(text) {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
-    if (line.startsWith('v ')) {
-      const f = line.split(/\s+/);
-      const x = +f[1], y = +f[2], z = +f[3];
+    const [head, ...f] = line.split(/\s+/);
+    if (head === 'v') {
+      check(f.length >= 3);
+      const x = +f[0], y = +f[1], z = +f[2];
       check(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z));
       positions.push(x, y, z);
       seen = positions.length / 3;
-    } else if (line.startsWith('vt ')) {
+    } else if (head === 'vt') {
+      check(f.length >= 1 && Number.isFinite(+f[0]));
       vtCount++;
-    } else if (line.startsWith('vn ')) {
+    } else if (head === 'vn') {
+      check(f.length >= 3 && f.slice(0, 3).every(v => Number.isFinite(+v)));
       vnCount++;
-    } else if (line.startsWith('f ')) {
-      const idx = line.split(/\s+/).slice(1).map(tok => {
-        const n = parseInt(tok.split('/')[0], 10);
+    } else if (head === 'f') {
+      const idx = f.map(tok => {
+        const n = Number(tok.split('/')[0]);
         check(Number.isInteger(n) && n !== 0, 'format');
         return n > 0 ? n - 1 : seen + n;
       });

@@ -74,3 +74,95 @@ test('rejects truncated, external, sparse and out-of-range inputs',()=>{
     change((j,b)=>b.writeUInt32LE(999999,8+j.bufferViews[2].byteOffset))])
     assert.throws(()=>inspect(bytes(file)));
 });
+
+const VRM_BONES = ['hips','spine','head','leftUpperLeg','leftLowerLeg','leftFoot',
+  'rightUpperLeg','rightLowerLeg','rightFoot','leftUpperArm','leftLowerArm','leftHand',
+  'rightUpperArm','rightLowerArm','rightHand'];
+const VRM0_BONES = [...VRM_BONES.slice(0,2),'chest','neck',...VRM_BONES.slice(2)];
+const addBones = (j,names=VRM_BONES) => {
+  const base = j.nodes.length;
+  for (const name of names) j.nodes.push({name});
+  return base;
+};
+
+test('summarizes VRM 1.0 humanoid, expressions and spring chains',()=>{
+  const buf = change(j=>{
+    const base = addBones(j);
+    const humanBones = Object.fromEntries(VRM_BONES.map((name,i)=>[name,{node:base+i}]));
+    j.extensions = {
+      VRMC_vrm:{specVersion:'1.0', humanoid:{humanBones},
+        expressions:{preset:{happy:{},angry:{}}, custom:{blink:{}}}},
+      VRMC_springBone:{springs:[{},{}]},
+    };
+  });
+  const model = inspect(bytes(buf), true);
+  assert.equal(model.vrm.version, '1.0');
+  assert.equal(model.vrm.humanoid.mapped, 15);
+  assert.deepEqual(model.vrm.humanoid.missing, []);
+  assert.deepEqual(model.vrm.humanoid.invalid, []);
+  assert.equal(model.vrm.expressions, 3);
+  assert.equal(model.vrm.springs, 2);
+  assert.equal(model.findings.some(f=>f.code.startsWith('VRM_')), false);
+  const out = report(model,'quest',rules,'fixture.vrm');
+  assert.deepEqual(out.vrm, model.vrm);
+  assert.ok(out.skipped.includes('VRM expressions and spring physics'));
+});
+
+test('flags missing and out-of-range VRM humanoid bones',()=>{
+  const buf = change(j=>{
+    j.extensions = {VRMC_vrm:{humanoid:{humanBones:{hips:{node:0},spine:{node:99999}}}}};
+  });
+  const model = inspect(bytes(buf), true);
+  assert.equal(model.vrm.humanoid.mapped, 1);
+  assert.equal(model.vrm.humanoid.missing.length, 13);
+  assert.deepEqual(model.vrm.humanoid.invalid, ['spine']);
+  const missing = model.findings.find(f=>f.code==='VRM_HUMANOID_MISSING');
+  const invalid = model.findings.find(f=>f.code==='VRM_HUMANOID_OOR');
+  assert.equal(missing.where.count, 13);
+  assert.ok(missing.where.bones.includes('head'));
+  assert.deepEqual(invalid.where.bones, ['spine']);
+});
+
+test('reads VRM 0.x humanoid array, blend shapes and spring groups',()=>{
+  const buf = change(j=>{
+    const base = addBones(j,VRM0_BONES);
+    j.extensions = {VRM:{
+      humanoid:{humanBones:VRM0_BONES.map((bone,i)=>({bone,node:base+i}))},
+      blendShapeMaster:{blendShapeGroups:[{},{}]},
+      secondaryAnimation:{boneGroups:[{}]},
+    }};
+  });
+  const model = inspect(bytes(buf), true);
+  assert.equal(model.vrm.version, '0.x');
+  assert.equal(model.vrm.humanoid.mapped, 17);
+  assert.equal(model.vrm.humanoid.required, 17);
+  assert.equal(model.vrm.expressions, 2);
+  assert.equal(model.vrm.springs, 1);
+  assert.equal(model.findings.some(f=>f.code.startsWith('VRM_')), false);
+});
+
+test('requires chest and neck for VRM 0.x humanoid mapping',()=>{
+  const buf = change(j=>{
+    const base = addBones(j);
+    j.extensions = {VRM:{humanoid:{humanBones:VRM_BONES.map((bone,i)=>({bone,node:base+i}))}}};
+  });
+  const model = inspect(bytes(buf), true);
+  assert.equal(model.vrm.humanoid.required, 17);
+  assert.deepEqual(model.vrm.humanoid.missing, ['chest','neck']);
+  assert.equal(model.findings.find(f=>f.code==='VRM_HUMANOID_MISSING').where.count, 2);
+});
+
+test('flags a VRM filename with no VRM extension',()=>{
+  const model = inspect(bytes(raw), true);
+  assert.equal(model.vrm, undefined);
+  assert.ok(model.findings.some(f=>f.code==='VRM_EXT_MISSING'));
+});
+
+test('ignores material-only required extensions but rejects geometry compression',()=>{
+  const material = change(j=>{ j.extensionsRequired = ['KHR_materials_specular','KHR_texture_basisu']; });
+  assert.doesNotThrow(()=>inspect(bytes(material)));
+  for (const ext of ['KHR_mesh_quantization','KHR_draco_mesh_compression']) {
+    const bad = change(j=>{ j.extensionsRequired = [ext]; });
+    assert.throws(()=>inspect(bytes(bad)), /format/);
+  }
+});

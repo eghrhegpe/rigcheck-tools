@@ -13,8 +13,8 @@ const words = {
   vertices:['Vertices','顶点'],tri:['Triangles','三角面'],bones:['Joints','骨骼'],parts:['Primitives','图元'],
   issues:['Findings','检查发现'],none:['No issues in checked items','已检查项未见异常'],
   skipped:['No weight data. Weight checks skipped.','没有权重数据，已跳过权重检查。'],
-  subset:['Partial check • Geometry budgets and skin weights only. UVs, poses and animation are not tested.','局部检查 · 仅覆盖面骨预算与蒙皮权重，未检测 UV、姿态与动画。'],
-  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry and skin weights), VRM files (read as their GLB container; VRM metadata and expressions are ignored) and OBJ polygon meshes (geometry only, faces triangulated). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何与蒙皮权重）、VRM 文件（按其 GLB 容器读取，忽略 VRM 元数据与表情）与 OBJ 多边形网格（仅几何，面自动三角化）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
+  subset:['Partial check • Geometry budgets, skin weights and VRM humanoid mapping only. UVs, poses and animation are not tested.','局部检查 · 仅覆盖面骨预算、蒙皮权重与 VRM 人形骨骼映射，未检测 UV、姿态与动画。'],
+  support:['Up to 96 MiB. Uncompressed GLB 2.0 triangle meshes (geometry and skin weights), VRM files (GLB container plus humanoid mapping check; materials, expressions and spring physics are not evaluated) and OBJ polygon meshes (geometry only, faces triangulated; vt/vn counted only). First node per mesh, base positions only. No textures, skin deformation or external files. The bend changes the demo display only. For repeated meshes, multiple skins or non-indexed triangles, verify with the CLI.','上限 96 MiB。支持未压缩 GLB 2.0 三角网格（几何与蒙皮权重）、VRM 文件（按 GLB 容器读取并检查人形骨骼映射，不评估材质、表情与弹簧物理）与 OBJ 多边形网格（仅几何，面自动三角化，vt/vn 仅计数）。每个网格显示首个节点的基础几何，无贴图、蒙皮变形或外部文件。弯曲仅为示例显示效果。重复实例、多套骨架或无索引网格请另用 CLI 核实。'],
   drag:['Drag to orbit · Scroll to zoom','拖动旋转 · 滚轮缩放'],focus:['Focus on vertices','聚焦顶点'],
   pins:['highlighted','个已标记'],home:['Reset view','重置视角'],plus:['Zoom in','放大'],minus:['Zoom out','缩小'],
   model:['3D mesh. Use arrow keys to orbit.','三维网格，方向键旋转。'],
@@ -27,6 +27,7 @@ const words = {
   graphics:['3D preview unavailable. Check WebGL 2 support. Reports still work.','三维预览不可用，请检查 WebGL 2 支持。仍可查看报告。'],
   demoError:['Cannot load demo. Restart the preview server.','无法载入示例，请重启预览服务。'],
   objMeta:['OBJ geometry only: texture coordinates and normals are counted, not rendered.','OBJ 仅检查几何：UV 坐标与法线只计数，不渲染。'],
+  vrmMeta:['VRM {version} · humanoid {mapped} mapped · required missing {missing} · invalid nodes {invalid} · expressions {expressions} · spring chains {springs}','VRM {version} · 人形骨骼 {mapped} 已映射 · 必填缺失 {missing} · 无效节点 {invalid} · 表情 {expressions} · 弹簧链 {springs}'],
 };
 const descriptions = {
   UNWEIGHTED_VERTS:['Unweighted vertices','无权重顶点','These vertices have no bone influence. Assign them to deform bones before normalizing.','这些顶点没有骨骼影响。先分配到变形骨骼，再归一化。'],
@@ -39,10 +40,14 @@ const descriptions = {
   RIG_NO_WEIGHTS:['Missing weights','缺少权重','Export WEIGHTS_0 with JOINTS_0.','将 WEIGHTS_0 和 JOINTS_0 一同导出。'],
   RIG_EMPTY_SKIN:['Empty skin','空蒙皮','Check the exported skeleton.','检查导出的骨架。'],
   JOINT_INDEX_OOR:['Invalid joint index','骨骼索引越界','Check joint indices against skin.joints.','将骨骼索引与 skin.joints 核对。'],
+  VRM_EXT_MISSING:['Missing VRM extension','缺少 VRM 扩展','A .vrm file needs the VRM or VRMC_vrm extension. Export it from a VRM exporter.','.vrm 文件需要 VRM 或 VRMC_vrm 扩展，请用 VRM 导出器重新导出。'],
+  VRM_HUMANOID_MISSING:['Missing humanoid bones','缺少人形必需骨','VRM requires 15 humanoid bones. Map the missing bones before delivery.','VRM 要求 15 根必需人形骨，交付前补全映射。'],
+  VRM_HUMANOID_OOR:['Invalid humanoid bone node','人形骨骼节点无效','A humanoid bone points to a missing or out-of-range node. Fix the mapping.','有人形骨骼指向不存在或越界的节点，请修正映射。'],
 };
 let lang = 1, view, rules, current, selected = 0, bent = true, sequence = 0;
 const t = k => words[k][lang];
 const num = n => n.toLocaleString('en-US');
+const fill = (text,vars) => text.replace(/\{(\w+)\}/g,(_,k)=>vars[k]);
 function node(tag,text,cls) {
   const el = document.createElement(tag);
   if (text !== undefined) el.textContent = text;
@@ -106,7 +111,7 @@ function draw() {
   detail.replaceChildren();
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
-    if (f.where?.bones) detail.append(node('p',f.where.bones[0]));
+    if (f.where?.bones) detail.append(node('p',f.where.bones.join(', ')));
     if (ids.length && mapped) {
       const focus = node('button',t('focus')+' ↗');
       let restore;
@@ -127,6 +132,12 @@ function draw() {
   if (model.uvs !== undefined) {
     detail.append(node('p', `${t('objMeta')} (vt ${num(model.uvs)} · vn ${num(model.normals)})`));
   }
+  if (model.vrm) {
+    const v = model.vrm;
+    detail.append(node('p', fill(t('vrmMeta'), {version:v.version, mapped:num(v.humanoid.mapped),
+      missing:v.humanoid.missing.length, invalid:v.humanoid.invalid.length,
+      expressions:num(v.expressions), springs:num(v.springs)})));
+  }
   detail.hidden = !detail.children.length;
   $('scope').textContent = t('subset');
   $('save').disabled = false;
@@ -135,18 +146,19 @@ async function open(file) {
   const ticket = ++sequence;
   try {
     const isObj = !!file && /\.obj$/i.test(file.name);
+    const isVrm = !!file && /\.vrm(\.glb)?$/i.test(file.name);
     if (file && !/(\.glb|\.vrm|\.obj)$/i.test(file.name)) throw Error('format');
     if (file && file.size > maxBytes) throw Error('size');
     const data = file ? await file.arrayBuffer() : await fetch('./demo_bad_rig.glb').then(r=>r.arrayBuffer());
     if (ticket !== sequence) return;
-    const model = isObj ? inspectObjText(new TextDecoder().decode(data)) : inspect(data);
+    const model = isObj ? inspectObjText(new TextDecoder().decode(data)) : inspect(data,isVrm);
     view?.load(model,!file);
     current = {model,name:file?.name ?? 'demo_bad_rig.glb'};
     selected = 0; bent = !file;
     $('bend').hidden = !!file || isObj;
     $('bend').setAttribute('aria-pressed',bent);
     $('name').textContent = current.name;
-    $('fmt').textContent = isObj ? 'OBJ' : /\.vrm(\.glb)?$/i.test(current.name) ? 'VRM' : 'GLB';
+    $('fmt').textContent = isObj ? 'OBJ' : (isVrm || model.vrm) ? 'VRM' : 'GLB';
     $('size').textContent = (data.byteLength/1024).toLocaleString('en-US',{maximumFractionDigits:0})+' KiB';
     draw(); error('');
   } catch (e) {
