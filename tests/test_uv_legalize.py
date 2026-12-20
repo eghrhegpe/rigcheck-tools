@@ -786,6 +786,21 @@ def test_dual_scan_matches_separate_scans_and_whole():
             assert w_exact[k] == w_rescan[k], (mp, k, w_exact[k], w_rescan[k])
     print('OK dual_scan_matches_separate_scans_and_whole')
 
+def test_dual_scan_handles_single_triangle_and_empty_scan():
+    # find_overlaps 的 n<2 早退分支必须与正常双门槛返回同序同型：
+    # (pairs, pair_area_sum, byface, pairs2, pair_area_sum2, byface2)
+    VT = np.array([[0.1, 0.1], [0.3, 0.1], [0.1, 0.3]], float)
+    F = np.array([[0, 1, 2]], dtype=object); FT = np.array([[0, 1, 2]], dtype=object)
+    s1, s2 = LG._scan_pairs_dual(VT, F, FT, [[0]], scan_tol=1e-18, area_tol=1e-6)
+    assert s1['pairs'] == [] and s1['pair_area'] == 0.0 and s1['truncated'] is False
+    assert s2['pairs'] == [] and s2['pair_area'] == 0.0 and s2['truncated'] is False
+    assert isinstance(s1['pair_area'], float) and isinstance(s2['pair_area'], float)
+    empty = np.array([], dtype=object)
+    p, a, b, p2, a2, b2 = inj.find_overlaps([], area_tol=1e-18, second_tol=1e-6)
+    assert p == [] and p2 == [] and a == 0.0 and a2 == 0.0 and isinstance(a2, float), (p, a, p2, a2)
+    print('OK dual_scan_handles_single_triangle_and_empty_scan')
+
+
 def _grid_quad_chart(mirror=False, u0=0.1, u1=0.5, v0=0.1, v1=0.5, xoff=0.0):
     """3x3 平面网格组成的单个 UV chart；mirror=True 时整岛 signed area 为负。"""
     nx = ny = 2
@@ -874,7 +889,7 @@ def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeat
     print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
 
 
-CASES = [test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
+CASES = [test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
          test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,

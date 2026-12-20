@@ -172,7 +172,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000, second_tol=
     n = len(tris)
     if n < 2:
         if second_tol is not None:
-            return [], [], collections.Counter(), [], 0.0, collections.Counter()
+            return [], 0.0, collections.Counter(), [], 0.0, collections.Counter()
         return [], 0.0, collections.Counter()
     from uv_overlap import clip_area_pre, clip_prep
     faces_l = [int(t['face']) for t in tris]
