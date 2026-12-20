@@ -34,7 +34,9 @@
 11. **manifest refs 入口保全**（2026-12-01）：`tools/asset/manifest.py --ref-view/--ref-art` 只许改 `refs`；
    实测单跑一次就把 `bind: ok→-`、`files.blend/glb` 指针清 null、`geometry/rig/checks` 整段洗掉。
    本闸在临时 fixture 上真跑该入口，逐键比对非 refs 段；同时要求「裸重建」与「refs 混重建参数」都拒绝。
-12. **未绑定名字**（2026-12-02）：脚本里「只被读取、整个文件从未绑定」的名字即硬失败。
+12. **未绑定名字**（2026-12-02；2026-12-20 升级 flake8 F821 作用域分析 + 全层级）：
+    脚本里「只被读取、从未绑定」的名字即硬失败；`--fast` 对任一 staged .py 的新增行判，
+    全量 run() 扫全树。
     R16 收敛把 `tripo_move_to_sym.py` 的 `fr = act.frame_range` 随循环删掉、print 还在读，
     公共脚本当场跑不起来而 `py_compile` 与前 11 条全绿——语法抓不到、对拍靠人自觉，这条补静态兜底（`215` §五）。
 13. **读数不含仓内绝对路径**（2026-12-02）：`reports/**/*.json` 与 `*/asset.json` 里，整串以本仓库根
@@ -2160,36 +2162,98 @@ def check_three_cache_freshness(here: Path):
         return [("检查自身失败", str(e), "viewer_serve._partmap/_parts_json_for")]
 
 
-def check_unbound_names(here: Path, only=None):
+_F821_RE = re.compile(r"^(.+?):(\d+):(\d+): F821 undefined name '([^']+)'")
+
+
+def _flake8_f821(here: Path, rels):
+    """批量跑 flake8 F821（未定义名，pyflakes 作用域分析）。返回 (hits, why)。
+
+    hits = [(相对路径, 行号, 列号, 名字)]；why 非空表示 flake8 不可用/没跑成（hits=None）——
+    调用方必须回退旧扫描器或标成跳过，不能把「没跑成」当成「0 处」。
+    与 check_family_health 的 F821 同一口径（`--isolated --max-line-length=200`），
+    一次子进程批量跑：逐文件起 flake8 会把门禁拖成分钟级。
+    """
+    if not rels:
+        return [], ""
+    try:
+        cp = run_capture(py_argv("-m", "flake8", "--select=F821", "--isolated",
+                                 "--max-line-length=200", *rels),
+                         cwd=str(here), timeout=180)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"flake8 无法执行：{type(e).__name__}: {e}"
+    if cp.returncode not in (0, 1) or "No module named" in (cp.stderr or ""):
+        return None, f"flake8 返回 {cp.returncode}：{(cp.stderr or '').strip()[:120]}"
+    hits = []
+    for ln in (cp.stdout or "").splitlines():
+        m = _F821_RE.match(ln.strip())
+        if not m:
+            continue
+        rel = m.group(1).replace("\\", "/")
+        if rel.startswith("./"):
+            rel = rel[2:]
+        hits.append((rel, int(m.group(2)), int(m.group(3)), m.group(4)))
+    return sorted(hits), ""
+
+
+def _snippet_of(here: Path, rel: str, ln: int, cache: dict) -> str:
+    if rel not in cache:
+        try:
+            cache[rel] = (here / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            cache[rel] = []
+    lines = cache[rel]
+    return lines[ln - 1].strip()[:90] if 0 < ln <= len(lines) else ""
+
+
+def check_unbound_names(here: Path, only=None, scope=None):
     """规则 12：静态抓「只读、从未绑定」的名字（NameError 类回归）。
 
     动因（2026-12-02 实测）：`e85b670`（R16 重复收敛，11-30）把 `tripo_move_to_sym.py` 的挂轨
     循环换成 `riglib.nla_add()`，赋值 `fr = act.frame_range` 随循环一起删了，紧跟的 print 还在读
     `fr` → 该公共脚本当天起一跑即崩，而 `py_compile` 与此前 11 条规则全绿（语法没错，只是名字没绑）。
     `docs/136` §五 写了「改公共脚本先跑 9 件对拍」却没闸兜着，收敛时没人重跑。
-    口径与假阳性控制见 `diagnostics/probes/unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
 
-    `only` = 只判这些文件名（pre-commit 的 staged 集）；返回 (文件, 行号, 「名字  |  片段」)，
-    与 run_fast 里其余行级规则同形（`_new_hits` 按 (文件, 行号) 取本次新增）。
+    2026-12-20（全仓脚本质量摸排后的收口）：判据从 `unbound_scan`（按整文件并集收集绑定名）
+    升级为 flake8 F821（pyflakes 作用域分析）。旧实现把别处同名局部变量/参数也算「已绑定」
+    → 跨函数漏报；且 `--fast` 的 `_diff_py` 只收根级文件，摸排修掉的 14 处真实 undefined name
+    全在子目录（tools/ workflows/ diagnostics/ scripts/ tests/ archive/）且全被漏掉。
+    flake8 不可用时回退旧扫描器：行为不劣化，也不把「没工具」报成「0 处」。
+    `scope`: None = 遵循 TOOLLINT_SCOPE（默认 root）；全量 run() 传 "all" 扫全树。
+
+    `only` = 文件名或相对路径集合（pre-commit 的 staged 集）；返回 (相对路径, 行号, 「名字  |  片段」)，
+    与 run_fast 里其余行级规则同形（按 (文件, 行号) 取本次新增）。
     """
-    from diagnostics.probes import unbound_scan
-    hits = []
-    # 视野口径与 toollint_rules._scan 同一开关：默认根级（钩子按文件名判本次），
-    # `TOOLLINT_SCOPE=all` 递归到子目录（2026-12-12；子目录里 490 个文件曾在视野外）。
     import os
-    _scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    _scope = (scope or os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
     _it = here.rglob("*.py") if _scope == "all" else here.glob("*.py")
-    for p in sorted(q for q in _it if ".git" not in q.parts):
-        if only is not None and p.name not in only:
+    cand = []
+    for p in sorted(q for q in _it if ".git" not in q.parts and q.is_file()):
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            rel = p.name
+        if only is not None and p.name not in only and rel not in only:
             continue
-        for ln, name, snippet in unbound_scan.scan_file(str(p)):
-            # 报相对路径而不是 basename：递归口径下同名文件（tests/ 与根级）会互相冒名，
-            # 2026-12-12 实测 5 条命中全被配错文件，等于报了个改不动的坐标。
-            try:
-                rel = p.relative_to(here).as_posix()
-            except ValueError:
-                rel = str(p)
-            hits.append((rel, ln, "%s  |  %s" % (name, snippet)))
+        cand.append((p, rel))
+    if not cand:
+        return []
+    raw, _why = _flake8_f821(here, [rel for _, rel in cand])
+    if raw is None:
+        from diagnostics.probes import unbound_scan
+        hits, seen = [], set()
+        for p, rel in cand:
+            for ln, name, snippet in unbound_scan.scan_file(str(p)):
+                if (rel, ln, name) not in seen:
+                    seen.add((rel, ln, name))
+                    hits.append((rel, ln, "%s  |  %s" % (name, snippet)))
+        return sorted(hits)
+    lines_cache, hits, seen = {}, [], set()
+    for rel, ln, _col, name in raw:
+        if (rel, ln, name) in seen:
+            continue
+        seen.add((rel, ln, name))
+        snippet = _snippet_of(here, rel, ln, lines_cache)
+        hits.append((rel, ln, "%s  |  %s" % (name, snippet)))
     return sorted(hits)
 
 
@@ -3086,7 +3150,7 @@ def run(root: Path, here: Path) -> int:
     rc = _emit_stock_rules(here, rc)
 
 
-    unbound = check_unbound_names(here)
+    unbound = check_unbound_names(here, scope="all")
     if unbound:
         rc = 1
         print(f"× 脚本里读到从未绑定的名字 {len(unbound)} 处（跑到该行必 NameError，语法检查看不见，`215` §五）：")
@@ -3228,6 +3292,49 @@ def _diff_py(here: Path, since: str = ""):
     return files, newf, added
 
 
+def _diff_py_all(here: Path, since: str = ""):
+    """本次改动的**全部** `.py`（任意层级，含根级）：(相对路径列表, {路径: 新增行号集合})。
+
+    为什么另开一份而不改 `_diff_py`：`_diff_py` 的「根级文件名」口径被 scripts-increment /
+    stdio / 其余行级规则共用，直接放开会让那些规则拿到带目录的坐标而匹配不上；
+    这里只服务全层级规则（unbound-name）。`--since` 与 `--staged` 同一套 diff 区间。
+    """
+    rng = ["--cached"] if not since else [f"{since}...HEAD"]
+    r = run_capture(git_argv(str(here), "diff", *rng,
+                             "--name-only", "-z", "--diff-filter=AM"))
+    paths = [p for p in (r.stdout or "").split("\0")
+             if p.endswith(".py") and (here / p).is_file()]
+    added = {}
+    for p in paths:
+        rr = run_capture(git_argv(str(here), "diff", *rng, "-U0", "--no-color", "--", p))
+        added[p] = added_line_numbers(rr.stdout)
+    return paths, added
+
+
+def _staged_undefined_hits(here: Path, paths, added):
+    """本次新增行里的未定义名（flake8 F821，全层级）。返回 (hits, why)。
+
+    只认新增行：老文件没改到的历史问题不连坐（与其余行级规则同一契约）。
+    flake8 不可用时回退 unbound_scan（文件级近似）并返回 why 供调用方打印。
+    """
+    raw, why = _flake8_f821(here, list(paths))
+    if raw is None:
+        from diagnostics.probes import unbound_scan
+        out = []
+        for rel in paths:
+            for ln, name, snippet in unbound_scan.scan_file(str(here / rel)):
+                if ln in (added.get(rel) or ()):
+                    out.append((rel, ln, "%s  |  %s" % (name, snippet)))
+        return sorted(out), why
+    lines_cache, out = {}, []
+    for rel, ln, _col, name in raw:
+        if ln not in (added.get(rel) or ()):
+            continue
+        snippet = _snippet_of(here, rel, ln, lines_cache)
+        out.append((rel, ln, "%s  |  %s" % (name, snippet)))
+    return sorted(out), why
+
+
 def _staged_py(here: Path):
     """兼容旧名：pre-commit 形态（等价 `_diff_py(here, "")`）。"""
     return _diff_py(here, "")
@@ -3243,16 +3350,39 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     这些是全树一致性、且由并行会话共同决定，拿它们拦单人提交只会逼出 SKIP_PRECOMMIT。
     """
     files, newf, added = _diff_py(here, since)
-    if not files:
-        where = f"相对 {since}" if since else "本次"
-        print(f"toollint(fast)：{where}没有根级 _rigcheck/*.py 改动（跳）")
+    all_py, added_all = _diff_py_all(here, since)
+    where = f"相对 {since}" if since else "本次"
+    if not files and not all_py:
+        print(f"toollint(fast)：{where}没有 .py 改动（跳）")
         return 0
+    for _k, _v in added_all.items():
+        added.setdefault(_k, _v)
     rc = 0
 
+    # 2026-12-20：staged 只动了子目录脚本时，旧实现直接「没有根级改动（跳）」→
+    # tools/ workflows/ diagnostics/ scripts/ tests/ archive/ 的 undefined name 无人判。
+    # 这里只跑全层级 unbound-name（flake8 F821，只认新增行），不牵连其他根级规则。
+    if not files:
+        hits, why = _staged_undefined_hits(here, all_py, added)
+        if why:
+            print(f"toollint(fast)/unbound-name：flake8 不可用（{why}），已回退旧扫描器")
+        if hits:
+            print(f"× 读到从未绑定的名字（跑到该行必 NameError）：本次新增 {len(hits)} 处：")
+            for f, ln, what in hits[:10]:
+                print(f"   - {f}:{ln}  {what}")
+            if len(hits) > 10:
+                print(f"   …… 其余 {len(hits) - 10} 处略")
+        print(f"toollint(fast)/unbound-name：{len(hits)}")
+        verdict = "FAIL" if hits else "OK"
+        shown = ", ".join(all_py[:6]) + (" …" if len(all_py) > 6 else "")
+        print(f"toollint(fast)：{verdict}  （{where}无根级脚本改动，只判了 {len(all_py)} 个非根级 .py：{shown}）")
+        return 1 if hits else 0
+
     fileset = set(files)
+    keep_set = set(files) | set(all_py)
 
     def _new_hits(hits):
-        return [h for h in hits if h[0] in files and h[1] in (added.get(h[0]) or set())]
+        return [h for h in hits if h[0] in keep_set and h[1] in (added.get(h[0]) or set())]
 
     nf_stems = sorted(p[:-3] for p in newf)
     sinc = check_scripts_increment(root, here, extra=nf_stems, only=set(nf_stems))
@@ -3285,7 +3415,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
         # 12-11 `_stretch` / `riglib.*` 七处）。以前它只在全量 toollint 里报 15 条存量、
         # 不在钩子里 → 新的一直进得来。接进 fast 后只判本次 + 行，存量不连坐。
         ("unbound-name", "读到从未绑定的名字（跑到该行必 NameError）",
-         check_unbound_names(here, only=fileset)),
+         _staged_undefined_hits(here, all_py, added)[0]),
         ("exit-code", "SystemExit(字符串) 退出码是 1，run.py 只拦 rc≥2",
          trules.check_exit_code_contract(here, only=fileset)),
         ("test-exit", "test_*.py 的 __main__ 不传失败码",
@@ -3336,7 +3466,8 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
 
     # rc=2 与 rc=1 分开说：前者是「没判成」，后者才是「有违规」，别让人拿着 2 去改代码
     verdict = {0: "OK", 1: "FAIL", 2: "拒判"}.get(rc, f"rc={rc}")
-    print(f"toollint(fast)：{verdict}  （判了 {len(files)} 个文件："
+    n_other = sum(1 for p in all_py if "/" in p)
+    print(f"toollint(fast)：{verdict}  （判了 {len(files)} 个根级 + {n_other} 个非根级 .py："
           f"{', '.join(files[:6])}{' …' if len(files) > 6 else ''}）")
     return rc
 

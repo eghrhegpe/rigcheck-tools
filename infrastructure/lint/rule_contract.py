@@ -39,8 +39,9 @@ RULES = {
                                    "541 件都要判「碰不碰 bpy」，是逐文件全量，没有局部化余地"),
     "check_blender_bypass":       ("static-analysis", "full", 3.11, "根级 *.py 全文",
                                    "找「绕开 blender_path 硬拼路径」，要读全文正文"),
-    "check_unbound_names":        ("static-analysis", "full", 3.71, "根级 + 族 *.py",
-                                   "作用域分析要建符号表，按文件全量"),
+    "check_unbound_names":        ("static-analysis", "full", 13.70, "全树 *.py（flake8 F821，作用域分析）",
+                                   "作用域分析要建符号表，全量 flake8 约 13s；提交期由 run_fast 对 staged "
+                                   "文件做增量版（只认新增行），全量判据留给推送/CI"),
     "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级 *.py", ""),
     "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级 *.py", ""),
     "check_stdio_guard":          ("static-analysis", "fast", 0.11, "根级 *.py", ""),

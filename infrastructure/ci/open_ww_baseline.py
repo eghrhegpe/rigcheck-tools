@@ -65,7 +65,6 @@ FROZEN = {
     'skirt_phys_probe.py': 1,
     'skirt_pushout.py': 1,
     'skirt_ring_bind.py': 2,
-    'skirt_rule_eval.py': 1,
     'rig/rig_smart_joints.py': 1,
     'tools/asset/source_scan.py': 2,
     'spring/spring_inject.py': 2,
