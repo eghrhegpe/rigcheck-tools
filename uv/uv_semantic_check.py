@@ -30,7 +30,7 @@ import math
 import numpy as np
 
 from uv import uv_legalize as LG
-from uv import uv_semantic_core as core
+from core import uv_semantic_core as core
 
 
 def _aspect_key(level):
@@ -140,7 +140,7 @@ def semantic_audit(V, VT, F, FT, res=2048, area_tol=1e-12, zero_tol=1e-12, eps=1
     V = np.asarray(V, float); VT = np.asarray(VT, float)
     F = np.asarray(F, dtype=object); FT = np.asarray(FT, dtype=object)
     # chart 分组只算一次（写盘回读面序不变，同一 groups 可复用）；whole/dor/risky 共用
-    from uv import uv_injectivity as _inj
+    from core import uv_injectivity as _inj
     groups = _inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     # 一次 scan_tol=area_tol*1e-6 全图扫描同时供 whole（>area_tol 子集）与 dormant（<=area_tol）使用；
     # 若扫描被 max_pairs 截断，whole 回退自己的 area_tol 扫描 + 逐 chart 精确回退（口径不变）。

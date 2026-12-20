@@ -15,8 +15,8 @@ import time
 import numpy as np
 
 from uv import uv_chart_merge as CM
-from uv import uv_injectivity as inj
-from uv import uv_semantic_core as core
+from core import uv_injectivity as inj
+from core import uv_semantic_core as core
 
 
 DEFAULT_THRESHOLDS = dict(

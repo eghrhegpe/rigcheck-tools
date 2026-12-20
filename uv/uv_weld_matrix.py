@@ -44,7 +44,7 @@ import paths  # noqa: E402
 
 
 def _load_obj(path):
-    from uv import uv_semantic_core as core
+    from core import uv_semantic_core as core
     return core.load_obj(path)
 
 

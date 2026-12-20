@@ -238,7 +238,7 @@ def build_atlas_plan(model, feat, *, budget_res=2048, max_groups=5) -> dict:
     if not feat.get("has_uv"):
         return {"available": False, "reason": "模型无 UV，先走 UV 展开再规划 Atlas Group"}
     try:
-        from uv import uv_semantic_core as core
+        from core import uv_semantic_core as core
         import texgen_atlas_pipeline as TP
         import texgen_atlas as TA
         V, VT, F, FT = core.load_obj(str(model))
@@ -460,7 +460,7 @@ def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
         out_p = Path(out_path).expanduser().resolve()
         if out_p == p:
             raise ValueError("auto_out 不能与输入模型同路径（事务式输出不能覆盖原输入）")
-    from uv import uv_semantic_core as core
+    from core import uv_semantic_core as core
     from uv import uv_minimal_repair as MR
     V, VT, F, FT = core.load_obj(str(p))
     if len(F) == 0 or len(VT) == 0:

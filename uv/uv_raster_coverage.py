@@ -17,7 +17,7 @@ from fractions import Fraction  # noqa: E402
 import json  # noqa: E402
 import numpy as np  # noqa: E402
 
-from uv.uv_semantic_core import load_obj  # noqa: E402
+from core.uv_semantic_core import load_obj  # noqa: E402
 
 
 def _fan_triangles(VT, F, FT):

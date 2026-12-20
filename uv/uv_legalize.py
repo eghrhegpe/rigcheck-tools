@@ -27,9 +27,9 @@ from collections.abc import Mapping
 import numpy as np
 
 from core.mesh_io import ObjAttributes, ObjFaceState, ObjMetadata, align_obj_attributes, load_obj_vtn
-from uv import uv_injectivity as inj
+from core import uv_injectivity as inj
 from uv import uv_params as _uv_params
-from uv import uv_geom as _geom
+from core import uv_geom as _geom
 
 
 # 兼容入口：严格合法判定单源在 uv_injectivity（与 audit_faces 字段同层维护）。
@@ -1566,7 +1566,7 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     """
     import os
     import tempfile
-    from uv import uv_semantic_core as core
+    from core import uv_semantic_core as core
 
     if mem is None:
         mem = whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,

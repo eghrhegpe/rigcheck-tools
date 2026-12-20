@@ -19,8 +19,8 @@ _R = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _R); _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from uv import uv_merge_engine as ME  # noqa: E402
-from uv import uv_weld_view as WV  # noqa: E402
-from uv import uv_injectivity as inj  # noqa: E402
+from core import uv_weld_view as WV  # noqa: E402
+from core import uv_injectivity as inj  # noqa: E402
 
 PROTECT_RE = re.compile(r"(expression|emotion|eye|highlight|brow|lash|mouth|tooth|tear|blush|"
                         r"alpha|transparent|glass|veil|card|toon|sph|memo)", re.I)
@@ -296,7 +296,7 @@ def main(argv=None):
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
-    from uv import uv_semantic_core as core, uv_legalize as LG
+    from core import uv_semantic_core as core, uv_legalize as LG
     V, VT, F, FT = core.load_obj(a.obj)
     VT2, FT2, groups, log = absorb_micro_charts(V, VT, F, FT, max_faces=a.max_faces, max_merges=a.max_merges)
     if a.out:

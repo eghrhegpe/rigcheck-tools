@@ -27,9 +27,9 @@ _sys.path.insert(0, _R)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 from proc_io import write_json  # noqa: E402
-from uv import uv_semantic_core as core  # noqa: E402
+from core import uv_semantic_core as core  # noqa: E402
 from core import uv_swap_core as SW  # noqa: E402
-from uv import uv_weld_view as WV  # noqa: E402
+from core import uv_weld_view as WV  # noqa: E402
 from uv import uv_minimal_repair as MR  # noqa: E402
 from core.mesh_topo import lazy_union_find  # noqa: E402
 import texgen_atlas as TA  # noqa: E402

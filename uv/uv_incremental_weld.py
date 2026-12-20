@@ -30,8 +30,8 @@ for _p in (_REPO, _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from uv import uv_injectivity as _inj  # noqa: E402
-from uv import uv_geom as _geom  # noqa: E402
+from core import uv_injectivity as _inj  # noqa: E402
+from core import uv_geom as _geom  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -1754,7 +1754,7 @@ def seam_uv_gap(uv, pairs):
 
 
 def _load_uv_obj(path):
-    from uv import uv_semantic_core as core
+    from core import uv_semantic_core as core
     return core.load_obj(path)
 
 

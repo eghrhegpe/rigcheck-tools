@@ -26,7 +26,7 @@ import sys, os, json
 from core import glbchunk  # noqa: E402  （同目录）
 import struct  # noqa: F401
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
-from uv import uv_geom as _geom  # noqa: E402
+from core import uv_geom as _geom  # noqa: E402
 
 
 def load(path):

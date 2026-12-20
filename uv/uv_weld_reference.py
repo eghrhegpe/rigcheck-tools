@@ -34,7 +34,7 @@ for _p in (_REPO, _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from uv import uv_semantic_core as core  # noqa: E402
+from core import uv_semantic_core as core  # noqa: E402
 from core import uv_peek  # noqa: E402
 from core.mesh_io import weld_key  # noqa: E402
 import paths_hash  # noqa: E402

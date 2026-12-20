@@ -16,7 +16,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
-from uv import uv_geom  # noqa: E402
+from core import uv_geom  # noqa: E402
 
 
 # 单源：uv_geom（面积公式唯一实现）

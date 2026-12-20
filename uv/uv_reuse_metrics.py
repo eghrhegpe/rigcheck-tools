@@ -35,7 +35,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 
 from uv import uv_transfer_surface as _ts
-from uv import uv_geom as _geom
+from core import uv_geom as _geom
 
 
 # 单源：uv_geom（chart 连通 / 按位焊点 / 3D 面面积）

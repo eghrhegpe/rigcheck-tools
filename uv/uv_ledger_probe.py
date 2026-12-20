@@ -39,7 +39,7 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from core import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
 from tex.tex_structure_probe import island_labels  # noqa: E402
-from uv import uv_geom as _geom  # noqa: E402
+from core import uv_geom as _geom  # noqa: E402
 
 import numpy as np  # noqa: E402
 

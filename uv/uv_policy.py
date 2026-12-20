@@ -26,9 +26,9 @@ _sys.path.insert(0, _R)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 from proc_io import write_json, ensure_utf8_stdio  # noqa: E402
-from uv import uv_injectivity as inj  # noqa: E402
+from core import uv_injectivity as inj  # noqa: E402
 from uv import uv_legalize as LG  # noqa: E402
-from uv import uv_weld_view as WV  # noqa: E402
+from core import uv_weld_view as WV  # noqa: E402
 
 POLICIES = {
     # 投影 / 程序化烘焙：允许经几何证据验证的镜像/重复部件堆叠；微小未知重叠仅记风险
@@ -481,7 +481,7 @@ def main(argv=None):
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
-    from uv import uv_semantic_core as core
+    from core import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(a.obj)
     out = evaluate_uv(V, VT, F, FT, policy=a.policy, res=a.res,
                       area_tol=a.area_tol, zero_tol=a.zero_tol)

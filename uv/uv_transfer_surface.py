@@ -34,7 +34,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
-from uv import uv_geom as _geom  # noqa: E402
+from core import uv_geom as _geom  # noqa: E402
 from core import uv_obj_io as _obj_io  # noqa: E402
 
 

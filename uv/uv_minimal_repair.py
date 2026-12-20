@@ -23,11 +23,11 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 from proc_io import write_json  # noqa: E402
 from uv import uv_legalize as LG  # noqa: E402
-from uv import uv_injectivity as inj  # noqa: E402
+from core import uv_injectivity as inj  # noqa: E402
 from uv import uv_params as _uv_params  # noqa: E402
 from uv import uv_policy as POL  # noqa: E402
-from uv import uv_weld_view as WV  # noqa: E402
-from uv import uv_geom as _geom  # noqa: E402
+from core import uv_weld_view as WV  # noqa: E402
+from core import uv_geom as _geom  # noqa: E402
 
 
 def _face_degenerate(VT, F, FT, fi, zero_tol):
@@ -714,7 +714,7 @@ def main(argv=None):
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
-    from uv import uv_semantic_core as core
+    from core import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(a.obj)
     ov = {}
     if a.self_overlap_budget_px is not None:

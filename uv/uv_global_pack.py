@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from uv import uv_injectivity as inj
+from core import uv_injectivity as inj
 from uv import uv_params as _uv_params
 
 

@@ -78,7 +78,7 @@
   {
    "site": "uv/uv_island_coarsen.py",
    "func": "recuts.root",
-   "line": 76
+   "line": 77
   },
   {
    "site": "uv/uv_semantic_seam.py",

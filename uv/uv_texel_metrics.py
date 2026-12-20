@@ -17,12 +17,12 @@ import numpy as np
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
-from uv import uv_semantic_core as core
+from core import uv_semantic_core as core
 
 
 
 def _require_uv(FT, faces):
-    from uv.uv_injectivity import require_uv_corners
+    from core.uv_injectivity import require_uv_corners
     require_uv_corners(FT, faces)
 
 
@@ -195,7 +195,7 @@ def mip_bleed_stats(VT, F, FT, groups=None, **opts):
     o = _options(opts, {'res': 2048, 'radii': (1, 2, 4, 8, 16), 'dilate': 0}, 'mip_bleed_stats')
     res = o['res']; radii = o['radii']; dilate = o['dilate']
     from PIL import Image, ImageDraw
-    from uv import uv_injectivity as inj
+    from core import uv_injectivity as inj
     VT = np.asarray(VT, float)
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))

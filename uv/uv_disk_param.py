@@ -18,7 +18,7 @@ from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import spsolve
 from scipy.optimize import minimize
 
-from uv import uv_injectivity as inj
+from core import uv_injectivity as inj
 
 
 def _oriented_corners(F, faces, rev_set):
