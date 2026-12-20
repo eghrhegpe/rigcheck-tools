@@ -233,6 +233,63 @@ def t_default_solve_options_and_metrics():
     assert b['kind'] == 'lscm' and b['metrics']['flips'] == 0, b
 
 
+
+def t_normalize_policy_params_and_call_modes_equivalence():
+    V, VT, F, FT = _grid()
+    faces = list(range(len(F)))
+    D = {fi: np.array([0.0, -1.0, 0.0]) for fi in faces}
+    eb = sp.normalize_evaluate_solution_params()
+    assert eb["corner_nodes"] is None and eb["direction_mode"] == "parallel" and eb["radial_center"] is None
+    s0, D0, _sf, _c, _se = sd.build_growth_field(V, F, [0], axis=1, top_frac=0.2)
+    res = sd.solve_dir_lscm(V, F, [0], D0, s0, lam=1.0, corner_nodes=FT)
+    ekw = dict(corner_nodes=FT, direction_mode='radial', radial_center=(0.2, 0.2))
+    ea = sp.evaluate_solution(V, VT, F, FT, [0], D0, res, **ekw)
+    ebp = sp.evaluate_solution(V, VT, F, FT, [0], D0, res, params=ekw)
+    ecl = sp.evaluate_solution(V, VT, F, FT, [0], D0, res, *ekw.values())
+    assert ea == ebp == ecl
+    sb = sp.normalize_schedule_chart_strategy_params()
+    assert sb["s"] is None and sb["policy"] is None and sb["structure"] is None
+    assert sb["solve_fn"] is None and sb["solve_lambdas"] is None and sb["cut_candidates"] is None
+    skw = dict(s=None, policy=dict(dict(sp.DEFAULT_POLICY), quality_dir=0.5), structure=None,
+               radial_center=None, solve_fn=None, solve_lambdas=None, corner_nodes=FT,
+               solver_kwargs=None, cut_candidates=[])
+    pa = sp.schedule_chart_strategy(V, VT, F, FT, faces, D, **skw)
+    pp = sp.schedule_chart_strategy(V, VT, F, FT, faces, D, params=skw)
+    pl = sp.schedule_chart_strategy(V, VT, F, FT, faces, D, *skw.values())
+    assert pa == pp == pl
+    assert pa["decision"] == "keep" and pa["gate_pass"] is True
+    for fn in (sp.normalize_evaluate_solution_params, sp.normalize_schedule_chart_strategy_params):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for call in (lambda: sp.evaluate_solution(V, VT, F, FT, [0], D0, res, FT, corner_nodes=FT),
+                 lambda: sp.evaluate_solution(V, VT, F, FT, [0], D0, res, FT, params={"corner_nodes": FT}),
+                 lambda: sp.schedule_chart_strategy(V, VT, F, FT, faces, D, None, s=None),
+                 lambda: sp.schedule_chart_strategy(V, VT, F, FT, faces, D, None, params={"s": None})):
+        try:
+            call()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    try:
+        sp.evaluate_solution(V, VT, F, FT, [0], D0, res, 1, 2, 3, 4)
+        assert False, "too many evaluate_solution positional config args must fail"
+    except TypeError:
+        pass
+    try:
+        sp.schedule_chart_strategy(V, VT, F, FT, faces, D, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+        assert False, "too many schedule positional config args must fail"
+    except TypeError:
+        pass
+    print("OK normalize_policy_params_and_call_modes_equivalence")
+
 def main():
     fns = (t_optimal_rigid_rotation_preserves_distortion_and_flips,
            t_scheduler_keep_when_baseline_clean,
@@ -242,7 +299,8 @@ def main():
            t_solve_target_uv_dirs_parallel_and_u_target,
            t_pareto_front_excludes_dominated,
            t_distortion_guard_handles_zero_uv_area_without_crashing,
-           t_default_solve_options_and_metrics)
+           t_default_solve_options_and_metrics,
+           t_normalize_policy_params_and_call_modes_equivalence)
     for fn in fns:
         fn()
         print('PASS', fn.__name__)

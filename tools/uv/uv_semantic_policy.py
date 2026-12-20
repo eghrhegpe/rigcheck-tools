@@ -21,9 +21,11 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 try:
     from . import uv_semantic_core as core
     from . import uv_semantic_direction as sd
+    from . import uv_params as _uv_params
 except ImportError:  # 直接脚本/smoke 导入
     import uv_semantic_core as core
     import uv_semantic_direction as sd
+    import uv_params as _uv_params
 
 DEFAULT_POLICY = dict(
     quality_dir=0.65,
@@ -63,21 +65,41 @@ def evaluate_uv(V, VT, F, FT, faces, D_map, direction_mode='parallel', radial_ce
     return out
 
 
-def evaluate_solution(V, VT_base, F, FT, faces, D_map, res, corner_nodes=None,
-                      direction_mode='parallel', radial_center=None):
-    """评估 solve_dir_lscm 的解：corner_nodes=None 用 3D 顶点编号（头发原口径），否则用 UV 角点编号。"""
+_EVALUATE_SOLUTION_DEFAULTS = {
+    "corner_nodes": None, "direction_mode": 'parallel', "radial_center": None,
+}
+_EVALUATE_SOLUTION_LEGACY_KEYS = ("corner_nodes", "direction_mode", "radial_center")
+normalize_evaluate_solution_params = _uv_params.make_param_normalizer(
+    _EVALUATE_SOLUTION_DEFAULTS, "evaluate_solution")
+
+
+def evaluate_solution(V, VT_base, F, FT, faces, D_map, res, *legacy, **options):
+    """评估 solve_dir_lscm 的解：corner_nodes=None 用 3D 顶点编号（头发原口径），否则用 UV 角点编号。
+
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    params = options.pop("params", None)
+    cfg = normalize_evaluate_solution_params(params, **options)
+    if len(legacy) > len(_EVALUATE_SOLUTION_LEGACY_KEYS):
+        raise TypeError('evaluate_solution() takes at most %d positional config arguments' % len(_EVALUATE_SOLUTION_LEGACY_KEYS))
+    for key in _EVALUATE_SOLUTION_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("evaluate_solution() got multiple values for argument '%s'" % key)
+    for key, value in zip(_EVALUATE_SOLUTION_LEGACY_KEYS, legacy):
+        cfg[key] = value
     faces = sorted(int(x) for x in faces)
+    corner_nodes = cfg["corner_nodes"]
     if corner_nodes is None:
         uvVT = np.zeros((len(V), 2), dtype=float)
         for v in res['vid']:
             uvVT[int(v)] = res['uv'][int(v)]
         return evaluate_uv(V, uvVT, F, F, faces, D_map,
-                           direction_mode=direction_mode, radial_center=radial_center)
+                           direction_mode=cfg["direction_mode"], radial_center=cfg["radial_center"])
     vt = np.array(VT_base, dtype=float, copy=True)
     for nd, uv in res['uv'].items():
         vt[int(nd)] = uv
     return evaluate_uv(V, vt, F, FT, faces, D_map,
-                       direction_mode=direction_mode, radial_center=radial_center)
+                       direction_mode=cfg["direction_mode"], radial_center=cfg["radial_center"])
 
 
 def _policy(policy=None):
@@ -247,74 +269,127 @@ def _fallback_candidate(candidates, base, p):
                 selected=best, reason='fallback_feasible_no_clean_candidate')
 
 
-def schedule_chart_strategy(V, VT, F, FT, faces, D_map, s=None, policy=None,
-                            structure=None, radial_center=None,
-                            solve_fn=None, solve_lambdas=None, corner_nodes=None,
-                            solver_kwargs=None, cut_candidates=None):
-    """自适应调度单 chart：L0 保留/径向保留 → L1 刚性旋转 → L2/L3 方向 LSCM → L4 剪裁候选 → 回退。"""
-    p = _policy(policy)
-    faces = sorted(int(x) for x in faces)
-    solver_kwargs = dict(solver_kwargs or {})
-    ctx = _ChartCtx(V, VT, F, FT, faces, D_map)
-    base = _eval_ctx(ctx)
-    candidates = [dict(kind='baseline', name='baseline', metrics=base)]
-    plan = dict(faces=len(faces), base=base, candidates=candidates, policy=dict(p))
+_SCHEDULE_DEFAULTS = {
+    "s": None, "policy": None, "structure": None, "radial_center": None,
+    "solve_fn": None, "solve_lambdas": None, "corner_nodes": None,
+    "solver_kwargs": None, "cut_candidates": None,
+}
+_SCHEDULE_LEGACY_KEYS = (
+    "s", "policy", "structure", "radial_center", "solve_fn", "solve_lambdas",
+    "corner_nodes", "solver_kwargs", "cut_candidates",
+)
+normalize_schedule_chart_strategy_params = _uv_params.make_param_normalizer(
+    _SCHEDULE_DEFAULTS, "schedule_chart_strategy")
 
-    # 径向（扇环）结构：自然扇环先评估径向对齐，达标则直接保留
-    if structure == 'radial':
-        rc = radial_center
+
+class _ScheduleState:
+    def __init__(self, request, cfg):
+        V, VT, F, FT, faces, D_map = request
+        self.cfg = cfg
+        self.p = _policy(cfg["policy"])
+        faces = sorted(int(x) for x in faces)
+        self.ctx = _ChartCtx(V, VT, F, FT, faces, D_map)
+        self.solver_kwargs = dict(cfg["solver_kwargs"] or {})
+        self.base = _eval_ctx(self.ctx)
+        self.candidates = [dict(kind='baseline', name='baseline', metrics=self.base)]
+        self.plan = dict(faces=len(faces), base=self.base, candidates=self.candidates, policy=dict(self.p))
+        self.lscm_used = 0
+
+    def _try_radial(self):
+        if self.cfg["structure"] != 'radial':
+            return False
+        ctx, VT, F, FT = self.ctx, self.ctx.VT, self.ctx.F, self.ctx.FT
+        rc = self.cfg["radial_center"]
         if rc is None:
-            rc = sd.fit_uv_radial_center(VT, F, FT, faces)
+            rc = sd.fit_uv_radial_center(VT, F, FT, ctx.faces)
         rm = _eval_ctx(ctx, direction_mode='radial', radial_center=rc)
         rec = dict(kind='baseline_radial', name='keep_radial', metrics=rm)
-        candidates.append(rec)
-        if chart_quality_pass(rm, p):
-            plan.update(decision='keep_radial', gate_pass=True, selected=rec,
-                        radial_center=[float(rc[0]), float(rc[1])], reason='radial_quality_pass')
-            return plan
+        self.candidates.append(rec)
+        if chart_quality_pass(rm, self.p):
+            self.plan.update(decision='keep_radial', gate_pass=True, selected=rec,
+                             radial_center=[float(rc[0]), float(rc[1])], reason='radial_quality_pass')
+            return True
+        return False
 
-    # L0 原始 UV 已满足语义质量门
-    if chart_quality_pass(base, p):
-        plan.update(decision='keep', gate_pass=True, selected=candidates[0], reason='baseline_quality_pass')
-        return plan
+    def _try_rotation(self):
+        if self.cfg["structure"] == 'radial':
+            return False
+        ctx = self.ctx
+        rot = optimal_rigid_rotation(ctx.V, ctx.VT, ctx.F, ctx.FT, ctx.faces, ctx.D_map)
+        self.candidates.append(rot)
+        if chart_quality_pass(rot['metrics'], self.p):
+            self.plan.update(decision='rotate', gate_pass=True, selected=rot, reason='rigid_rotation_quality_pass')
+            return True
+        return False
 
-    # L1 零畸变代价刚性旋转（径向结构不优先旋转；扇环先保持自然参数化）
-    if structure != 'radial':
-        rot = optimal_rigid_rotation(V, VT, F, FT, faces, D_map)
-        candidates.append(rot)
-        if chart_quality_pass(rot['metrics'], p):
-            plan.update(decision='rotate', gate_pass=True, selected=rot, reason='rigid_rotation_quality_pass')
-            return plan
+    def _try_lscm(self):
+        ctx = self.ctx
+        cfg = self.cfg
+        if cfg["solve_fn"] is not None or cfg["s"] is not None:
+            lambdas = tuple(cfg["solve_lambdas"] if cfg["solve_lambdas"] is not None else self.p['lambdas'])
+            spec = _SolveSpec(cfg["solve_fn"], cfg["s"], lambdas, cfg["corner_nodes"], self.solver_kwargs)
+            for cand, lam in _iter_lscm_candidates(ctx, spec):
+                self.lscm_used += 1
+                if cand is None:
+                    continue
+                cand['guard'] = distortion_guard(cand['metrics'], self.base, self.p)
+                self.candidates.append(cand)
+                if cand['guard']['ok'] and chart_quality_pass(cand['metrics'], self.p):
+                    self.plan.update(decision='lscm', gate_pass=True, selected=cand,
+                                     lscm_solves=self.lscm_used, reason='direction_lscm_quality_pass')
+                    return True
+        self.plan['lscm_solves'] = self.lscm_used
+        return False
 
-    # L2/L3 固定拓扑方向约束 LSCM（自适应 λ：首个通过者即停，不做全网格盲扫）
-    lscm_used = 0
-    if solve_fn is not None or s is not None:
-        lambdas = tuple(solve_lambdas if solve_lambdas is not None else p['lambdas'])
-        spec = _SolveSpec(solve_fn, s, lambdas, corner_nodes, solver_kwargs)
-        for cand, lam in _iter_lscm_candidates(ctx, spec):
-            lscm_used += 1
-            if cand is None:
-                continue
-            cand['guard'] = distortion_guard(cand['metrics'], base, p)
-            candidates.append(cand)
-            if cand['guard']['ok'] and chart_quality_pass(cand['metrics'], p):
-                plan.update(decision='lscm', gate_pass=True, selected=cand, lscm_solves=lscm_used,
-                            reason='direction_lscm_quality_pass')
-                return plan
-    plan['lscm_solves'] = lscm_used
+    def _try_cut(self):
+        records, cut_clean = _evaluate_cuts(
+            self.ctx, self.cfg["cut_candidates"] or [], self.base, self.p)
+        self.candidates.extend(records)
+        if cut_clean:
+            best = max(cut_clean, key=lambda c: (c['metrics']['dir_cons'], -c['metrics']['dist_p95']))
+            self.plan.update(decision='cut', gate_pass=True, selected=best, reason='semantic_cut_quality_pass')
+            return True
+        return False
 
-    # L4 剪裁候选：只有前面全部失败时才评估；剪裁候选格式 {'name','vt','changed_vt'[, 'metrics']}
-    records, cut_clean = _evaluate_cuts(ctx, cut_candidates or [], base, p)
-    candidates.extend(records)
-    if cut_clean:
-        best = max(cut_clean, key=lambda c: (c['metrics']['dir_cons'], -c['metrics']['dist_p95']))
-        plan.update(decision='cut', gate_pass=True, selected=best, reason='semantic_cut_quality_pass')
-        return plan
+    def _finish(self):
+        fb = _fallback_candidate(self.candidates, self.base, self.p)
+        if fb:
+            self.plan.update(fb)
+            return
+        self.plan.update(decision='keep', gate_pass=chart_quality_pass(self.base, self.p),
+                         selected=self.candidates[0], reason='no_beneficial_candidate')
 
-    fb = _fallback_candidate(candidates, base, p)
-    if fb:
-        plan.update(fb)
-        return plan
-    plan.update(decision='keep', gate_pass=chart_quality_pass(base, p),
-                selected=candidates[0], reason='no_beneficial_candidate')
-    return plan
+    def run(self):
+        if self._try_radial():
+            return self.plan
+        if chart_quality_pass(self.base, self.p):
+            self.plan.update(decision='keep', gate_pass=True, selected=self.candidates[0],
+                             reason='baseline_quality_pass')
+            return self.plan
+        if self._try_rotation():
+            return self.plan
+        if self._try_lscm():
+            return self.plan
+        if self._try_cut():
+            return self.plan
+        self._finish()
+        return self.plan
+
+
+def schedule_chart_strategy(V, VT, F, FT, faces, D_map, *legacy, **options):
+    """自适应调度单 chart：L0 保留/径向保留 → L1 刚性旋转 → L2/L3 方向 LSCM → L4 剪裁候选 → 回退。
+
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    params = options.pop("params", None)
+    cfg = normalize_schedule_chart_strategy_params(params, **options)
+    if len(legacy) > len(_SCHEDULE_LEGACY_KEYS):
+        raise TypeError('schedule_chart_strategy() takes at most %d positional config arguments' % len(_SCHEDULE_LEGACY_KEYS))
+    for key in _SCHEDULE_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("schedule_chart_strategy() got multiple values for argument '%s'" % key)
+    for key, value in zip(_SCHEDULE_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    state = _ScheduleState((V, VT, F, FT, faces, D_map), cfg)
+    result = state.run()
+    return result
