@@ -165,3 +165,14 @@ test('UV overview fits two bounding corners and keeps OBJ and glTF origins disti
   const local = uvProjection([{uv:[0,0,0.5,0,0,0.5]}],320,false,true);
   assert.deepEqual(local(0.5,0.5),[620,20]);
 });
+
+test('heat covers unsampled faces and preserves collapsed-face priority', () => {
+  const analyzer = createUvAnalyzer({maxOverlap:0});
+  for (let id=0;id<300;id++) {
+    analyzer.add(0,0, 0,0, 0,0, 0,0,0, 1,0,0, 0,1,0, 0, {id});
+  }
+  analyzer.finish();
+  assert.equal(analyzer.samples.UV_DEGENERATE.length,256);
+  assert.equal(analyzer.heat.size,300);
+  assert.equal(analyzer.heat.get(299),2);
+});

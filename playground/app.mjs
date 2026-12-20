@@ -5,6 +5,13 @@ import {viewer} from './view.mjs';
 
 const $ = id => document.getElementById(id);
 const words = {
+  marks:['Markers','标记'],shading:['3D display','3D 显示'],solid:['Inspection','检查材质'],baseColor:['Base color','真实底色'],
+  checker:['Checkerboard','棋盘格'],heat:['UV heatmap','UV 缺陷热力图'],pickColor:['Choose image','选择贴图'],
+  heatKey:['Purple: overlap · Red: collapsed / needle · Amber: distortion / outside · Blue: other · Gray: no UV',
+    '紫色 重叠 · 红色 塌陷或针状 · 黄色 畸变或越界 · 蓝色 其他 · 灰色 无 UV'],
+  noOverlap:['Overlap skipped','重叠已跳过'],gray:['Gray indicates missing UVs or texture','灰色表示缺少 UV 或贴图'],
+  decoding:['Loading base color…','正在读取底色图…'],pickHint:['Choose the OBJ base color','请选择 OBJ 底色图'],
+
   title:['Inspect a GLB, VRM or OBJ','检查 GLB/VRM/OBJ 模型'],
   privacy:['Drop a GLB, VRM or OBJ into the viewport or open a file. Your model stays in this browser.','拖入 GLB、VRM 或 OBJ，或打开文件。模型只在浏览器本地处理。'],
   demo:['Load demo','载入示例'],open:['Open GLB/VRM/OBJ','打开 GLB/VRM/OBJ'],drop:['Drop one GLB, VRM or OBJ','松开以检查 GLB、VRM 或 OBJ'],
@@ -109,6 +116,7 @@ function translate() {
     $(id).title = t(id); $(id).setAttribute('aria-label',t(id));
   }
   $('limits').textContent = t('support');
+  updateShade();
   draw();
 }
 function meter(key,n,max) {
@@ -153,6 +161,7 @@ function uvNavigator(detail, samples, model) {
     if (!image) return;
     if (image.size > maxBytes) { status.textContent = t('size'); return; }
     session.localColor = image;
+    view?.clearColors(); updateShade();
     texture.setAttribute('aria-pressed','true');
     paint();
   };
@@ -292,6 +301,7 @@ function uvNavigator(detail, samples, model) {
   prev.onclick = () => show(index-1);
   next.onclick = () => show(index+1);
   reset.onclick = () => view?.home();
+  session.repaintUV = paint;
   detail.append(map,label,node('p',hint),wire,texture);
   if (obj) detail.append(choose,file);
   detail.append(status);
@@ -303,6 +313,7 @@ function uvNavigator(detail, samples, model) {
 function draw() {
   $('model').onclick = $('model').onpointerdown = null;
   if (!current) return;
+  current.repaintUV = null;
   const {model,name} = current;
   const result = report(model,$('preset').value,rules,name);
   current.result = result;
@@ -429,6 +440,37 @@ function draw() {
   $('scope').textContent = t('subset');
   $('save').disabled = false;
 }
+async function updateShade() {
+  if (!current || !view) return;
+  const {model,localColor} = current;
+  const mode = $('shading').value;
+  const info = $('shadeInfo');
+  info.textContent = mode==='color' ? t('decoding') : '';
+  const count = await view.shade(mode,model,localColor);
+  if (count===undefined || current.model!==model || $('shading').value!==mode) return;
+  if (mode==='heat') info.textContent = t('heatKey') + (model.uv.overlapSkipped ? ' · '+t('noOverlap') : '');
+  if (mode==='checker') info.textContent = ['64 × 64 · Gray means no UV','64 × 64 · 灰色表示无 UV'][lang];
+  if (mode==='color') info.textContent = model.uvs!==undefined && !localColor ? t('pickHint') :
+    count+' / '+model.parts.length+' '+t('parts')+' · '+t('gray');
+}
+function changeShade() {
+  const wire = $('shading').value==='solid';
+  if (($('wire').getAttribute('aria-pressed')==='true')!==wire) $('wire').click();
+  updateShade();
+}
+$('shading').onchange = changeShade;
+$('pickColor').onclick = () => $('colorFile').click();
+$('colorFile').onchange = e => {
+  const file = e.target.files[0];
+  e.target.value='';
+  if (!file || current?.model.uvs===undefined) return;
+  if (file.size>maxBytes) { error(t('size')); return; }
+  current.localColor = file;
+  view.clearColors();
+  $('shading').value = 'color';
+  changeShade();
+  current.repaintUV?.();
+};
 async function open(file) {
   const ticket = ++sequence;
   try {
@@ -442,6 +484,14 @@ async function open(file) {
     view?.load(model,!file);
     current?.image?.close();
     current = {model,name:file?.name ?? 'demo_bad_rig.glb'};
+    $('shading').disabled = !view || !model.uv?.triangles;
+    $('shading').value = 'solid';
+    $('pickColor').hidden = !isObj || $('shading').disabled;
+    if (view) {
+      $('marks').setAttribute('aria-pressed','true');
+      view.showMarks(true);
+      changeShade();
+    }
     selected = 0; bent = !file;
     $('bend').hidden = !!file || isObj;
     $('bend').setAttribute('aria-pressed',bent);
@@ -457,20 +507,25 @@ async function open(file) {
 }
 translate();
 try { view = viewer($('model')); } catch {
-  for (const id of ['wire','bend','plus','minus','home']) $(id).disabled = true;
+  for (const id of ['wire','marks','bend','plus','minus','home']) $(id).disabled = true;
 }
 rules = await fetch('./rules.json').then(r=>r.json());
 for (const key of Object.keys(rules.tiers)) $('preset').add(new Option(key.toUpperCase(),key));
 $('preset').value = 'quest';
 $('preset').onchange = () => {selected=0; draw();};
 $('lang').onclick = () => {lang=1-lang; translate();};
+$('marks').onclick = () => {
+  const visible = $('marks').getAttribute('aria-pressed')!=='true';
+  $('marks').setAttribute('aria-pressed',visible);
+  view.showMarks(visible);
+};
 $('wire').onclick = () => $('wire').setAttribute('aria-pressed',view.toggle());
-$('home').onclick = () => { view.home(); draw(); };
+$('home').onclick = () => { view.home(); };
 $('plus').onclick = () => view.zoom(0.8);
 $('minus').onclick = () => view.zoom(1.25);
 $('bend').onclick = () => {
   if (!current) return;
-  bent = !bent; view.load(current.model,bent); $('bend').setAttribute('aria-pressed',bent); draw();
+  bent = !bent; view.load(current.model,bent); updateShade(); $('bend').setAttribute('aria-pressed',bent); draw();
 };
 $('demo').onclick = () => open(null);
 $('open').onclick = () => $('file').click();

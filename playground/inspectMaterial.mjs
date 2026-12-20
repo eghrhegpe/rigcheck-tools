@@ -86,7 +86,7 @@ export function inspectMaterial(json, data, binStart, bufferLength) {
   const bufferViews = Array.isArray(json.bufferViews) ? json.bufferViews : [];
   const required = new Set((json.extensionsRequired || []).filter(x => (json.extensionsUsed || []).includes(x)));
   const imageInfo = [];
-  const baseColors = new Map();
+  const baseColors = new Map(), embedded = new Map();
   let externalImages = 0, unknownSizeImages = 0, totalTexels = 0;
   let potOk = true;
   const sizes = new Map();
@@ -149,8 +149,9 @@ export function inspectMaterial(json, data, binStart, bufferLength) {
       if (size && size.w*size.h <= 33554432 && (ref.texCoord ?? 0) === 0 &&
           !ref.extensions?.KHR_texture_transform) {
         const bv = bufferViews[images[image].bufferView];
-        baseColors.set(mi, new Uint8Array(data.buffer,
+        if (!embedded.has(image)) embedded.set(image, new Uint8Array(data.buffer,
           data.byteOffset + binStart + (bv.byteOffset ?? 0), bv.byteLength));
+        baseColors.set(mi, embedded.get(image));
       }
       return [mi, image === null ? null : imageInfo[image]?.size || null];
     })),

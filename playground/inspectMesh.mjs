@@ -248,8 +248,16 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
   const metrics = [];
   // Viewer-only evidence. Keep it out of the exported summary.
   const samples = {};
+  // Color priority only. Do not change the inspection verdict or sample limit.
+  const heat = new Map();
+  const levels = {UV_OUT_OF_CANVAS:1, UV_DISTORTED:1, UV_NEEDLE:2, UV_DEGENERATE:2, UV_OVERLAP:3};
   function remember(code, face, other) {
     if (!face) return;
+    const level = levels[code];
+    if (level) {
+      heat.set(face.id, Math.max(heat.get(face.id) || 0, level));
+      if (other) heat.set(other.id, level);
+    }
     const list = samples[code] ??= [];
     if (list.length < 256) list.push(other ? [face, other] : [face]);
   }
@@ -372,7 +380,7 @@ export function createUvAnalyzer({maxOverlap = MAX_UV_OVERLAP, texSizes = null} 
       overlap: triangles && !overlapSkipped ? overlapStats(valid, areaSum, remember) : null,
     };
   }
-  return {add, finish, samples};
+  return {add, finish, samples, heat};
 }
 
 // Fit bounding corners or triangles. OBJ uses a bottom-left UV origin.

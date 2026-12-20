@@ -104,7 +104,8 @@ export function inspectObjText(text) {
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
   const uvLayers = [{material:0, uv:Float32Array.from(vtCoords), indices:Int32Array.from(uvCorners)}];
-  return {uvLayers, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
+  parts[0].uvLayer = uvLayers[0];
+  return {uvLayers, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes:[{}], vertices:count, tri:indices.length / 3, joints:0,
     findings, weighted:0, shares:[], multiple:false, unindexed:false,
     uvs:vtCount, normals:vnCount, topology, uv};
 }

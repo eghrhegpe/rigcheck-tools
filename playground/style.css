@@ -83,3 +83,7 @@ summary{cursor:pointer}
 @media(max-width:460px){.brand{display:none}#legend{font-size:11px}.wrap{width:94%}.tools button{font-size:12px}.filebar{padding:12px}.actions button{font-size:13px}.stats b{font-size:16px}}
 .uvLocator{display:block;width:100%;height:auto;background:var(--panel);border-radius:var(--radius-sm);cursor:crosshair}
 @media(min-width:881px){.desk:has(.uvLocator) .stage{align-self:start;position:sticky;top:12px;height:clamp(500px,82vh,900px)}}
+.shading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.shading button{padding:6px 10px;font-size:13px}
+#shadeInfo{font-size:12px;color:var(--muted);flex:1 1 150px;overflow-wrap:anywhere}
+#shadeInfo:empty{display:none}

@@ -70,6 +70,7 @@ test('flags overlapping OBJ UVs, non-manifold edges and missing UVs', () => {
     'vt 0 0\nvt 1 0\nvt 0 1\n' +
     'f 1/1 2/2 3/3\nf 4/1 5/2 6/3\n');
   assert.equal(overlap.uv.overlap.verdict, 'OVERLAP');
+  assert.deepEqual([...overlap.uvHeat.values()], [3,3]);
   const [pair] = overlap.uvSamples.UV_OVERLAP;
   assert.deepEqual(pair.map(f=>f.id).sort(),[0,1]);
   assert.deepEqual(pair[0].uv,pair[1].uv);

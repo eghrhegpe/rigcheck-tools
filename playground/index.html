@@ -31,9 +31,21 @@
   <div class="desk">
     <section class="stage">
       <div class="filebar"><span class="tag" id="fmt">GLB</span><strong id="name">…</strong><span id="size"></span></div>
+      <div class="shading">
+        <label for="shading" data-t="shading"></label>
+        <select id="shading" disabled>
+          <option value="solid" data-t="solid"></option>
+          <option value="color" data-t="baseColor"></option>
+          <option value="checker" data-t="checker"></option>
+          <option value="heat" data-t="heat"></option>
+        </select>
+        <button id="pickColor" data-t="pickColor" hidden></button>
+        <input type="file" id="colorFile" accept="image/png,image/jpeg" hidden>
+        <span id="shadeInfo" role="status"></span>
+      </div>
       <div id="viewport">
         <canvas id="model" tabindex="0" aria-label="3D viewport"></canvas>
-        <div class="tools"><button id="wire" aria-pressed="true" data-t="wire"></button><button id="bend" aria-pressed="true" data-t="bend"></button></div>
+        <div class="tools"><button id="wire" aria-pressed="true" data-t="wire"></button><button id="marks" aria-pressed="true" data-t="marks"></button><button id="bend" aria-pressed="true" data-t="bend"></button></div>
         <div class="zoom"><button id="plus">＋</button><button id="minus">−</button><button id="home">⌂</button></div>
         <div id="legend"></div><div id="drop" data-t="drop" hidden></div>
       </div>

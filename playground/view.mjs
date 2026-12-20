@@ -30,7 +30,7 @@ export function viewer(canvas) {
   const key = new T.DirectionalLight(0xfffaff,2.1);
   key.position.set(3,5,4);
   scene.add(key);
-  let group, pins, wire = true;
+  let group, pins, wire = true, marks = true;
   const crossing = [0xff5679, 0xffd452].map(color => new T.MeshBasicMaterial({
     color, side:T.DoubleSide, transparent:true, opacity:0.84, depthTest:false, depthWrite:false
   }));
@@ -54,6 +54,113 @@ export function viewer(canvas) {
   const observer = new ResizeObserver(base.resize);
   observer.observe(canvas);
 
+  const basic = {side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1};
+  const absent = new T.MeshBasicMaterial({...basic,color:0x787f89});
+  const heat = new T.MeshLambertMaterial({...basic,vertexColors:true});
+  const palette = [0x296899,0xffbf39,0xff405c,0xb275ff].map(c=>new T.Color(c));
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 64;
+  const brush = tile.getContext('2d');
+  brush.fillStyle = '#edf3fa'; brush.fillRect(0,0,64,64);
+  brush.fillStyle = '#283342'; brush.fillRect(0,0,32,32); brush.fillRect(32,32,32,32);
+  function mapped(map) {
+    map.colorSpace = T.SRGBColorSpace;
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy());
+    return new T.MeshBasicMaterial({...basic,map});
+  }
+  const checker = mapped(new T.CanvasTexture(tile));
+  checker.map.repeat.set(32,32);
+  const baseMaterials = new Map();
+  function clearColors() {
+    for (const mat of baseMaterials.values()) {
+      mat.map.dispose(); mat.map.image.close(); mat.dispose();
+    }
+    baseMaterials.clear();
+  }
+  function releaseGroup() {
+    clearColors();
+    for (const item of group?.children ?? []) {
+      item.geometry.dispose();
+      item.children[1]?.geometry.dispose();
+    }
+  }
+  // Keep the indexed surface intact for picking. Expand display corners for OBJ
+  // seams and face-constant heat colors; missing UVs share a single gray draw.
+  function overlay(item,layer,firstFace,model) {
+    const source = item.geometry;
+    const pos = source.attributes.position;
+    const n = source.index?.count ?? pos.count;
+    const xyz = new Float32Array(n*3), uv = new Float32Array(n*2), rgb = new Float32Array(n*3);
+    let front = 0, back = n;
+    for (let i=0;i<n;i+=3) {
+      const valid = !layer.indices || (layer.indices[i]>=0 && layer.indices[i+1]>=0 && layer.indices[i+2]>=0);
+      const dst = valid ? front : (back-=3);
+      if (valid) front+=3;
+      const color = palette[model.uvHeat.get(firstFace+i/3) ?? 0];
+      for (let j=0;j<3;j++) {
+        const vi = source.index?.getX(i+j) ?? i+j;
+        const ti = layer.indices?.[i+j] ?? i+j;
+        const k = dst+j;
+        xyz[k*3]=pos.getX(vi); xyz[k*3+1]=pos.getY(vi); xyz[k*3+2]=pos.getZ(vi);
+        if (!valid) continue;
+        uv[k*2]=layer.uv[ti*2];
+        uv[k*2+1]=model.uvs===undefined ? layer.uv[ti*2+1] : 1-layer.uv[ti*2+1];
+        color.toArray(rgb,k*3);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position',new T.BufferAttribute(xyz,3));
+    g.computeVertexNormals();
+    g.setAttribute('uv',new T.BufferAttribute(uv,2));
+    g.setAttribute('color',new T.BufferAttribute(rgb,3));
+    if (front) g.addGroup(0,front,0);
+    if (back<n) g.addGroup(back,n-back,1);
+    const mesh = new T.Mesh(g,[absent,absent]);
+    item.add(mesh);
+    return mesh;
+  }
+  let generation = 0;
+  async function shade(mode,model,localColor) {
+    const ticket = ++generation;
+    const active = mode !== 'solid';
+    surface.visible = !active;
+    let firstFace = 0;
+    const pending = new Map();
+    for (const [i,item] of group.children.entries()) {
+      const layer = model.parts[i].uvLayer;
+      item.material = active && !layer ? absent : surface;
+      let mesh = item.children[1];
+      if (active && layer) {
+        mesh ??= overlay(item,layer,firstFace,model);
+        const source = localColor ?? model.baseColors?.get(layer.material);
+        mesh.material[0] = mode==='heat' ? heat : mode==='checker' ? checker : baseMaterials.get(source) ?? absent;
+        if (mode==='color' && source && !baseMaterials.has(source)) {
+          if (!pending.has(source)) pending.set(source,[]);
+          pending.get(source).push(mesh);
+        }
+      }
+      if (mesh) mesh.visible = active;
+      firstFace += (item.geometry.index?.count ?? item.geometry.attributes.position.count)/3;
+    }
+    render();
+    for (const [source,meshes] of pending) {
+      if (ticket!==generation) return;
+      let image;
+      try { image = await createImageBitmap(source instanceof Blob ? source : new Blob([source])); }
+      catch { continue; }
+      if (ticket!==generation) { image.close(); return; }
+      const map = new T.Texture(image);
+      map.flipY = false;
+      map.needsUpdate = true;
+      const mat = mapped(map);
+      baseMaterials.set(source,mat);
+      for (const mesh of meshes) mesh.material[0] = mat;
+      render();
+    }
+    if (ticket!==generation) return;
+    return group.children.filter(item=>item.children[1] && item.children[1].material[0]!==absent).length;
+  }
   function load(model,bend) {
     const next = new T.Group();
     const parents = new Map(), transforms = new Map();
@@ -109,8 +216,9 @@ export function viewer(canvas) {
     next.scale.setScalar(scale); next.updateMatrixWorld();
     if (group) {
       scene.remove(group);
-      for (const item of group.children) item.geometry.dispose();
+      releaseGroup();
     }
+    generation++; surface.visible = true;
     next.userData.vertices = model.vertices;
     group = next; scene.add(group); home(); mark([]);
   }
@@ -132,6 +240,7 @@ export function viewer(canvas) {
         if (points.length === 6) geometry.addGroup(3,3,1);
         pins = new T.Mesh(geometry,crossing);
       } else pins = new T.Points(geometry,dot);
+      pins.visible = marks;
       pins.renderOrder = 10; scene.add(pins);
     }
     render();
@@ -159,13 +268,14 @@ export function viewer(canvas) {
       return center.divideScalar(3).applyMatrix4(group.matrixWorld);
     });
     markers = new T.Points(new T.BufferGeometry().setFromPoints(points),sampleMaterial);
+    markers.visible = marks;
     markers.userData.ids = faces.map(f=>f.id);
     markers.renderOrder = 9;
     scene.add(markers);
   }
   // Raycast only the mesh surfaces, excluding wireframe children and overlays.
   function pickFace(event) {
-    if (!group) return;
+    if (!group || !marks) return;
     const rect = canvas.getBoundingClientRect();
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2(2*(event.clientX-rect.left)/rect.width-1,
@@ -203,6 +313,12 @@ export function viewer(canvas) {
       render();
     };
   }
+  function showMarks(value) {
+    marks = value;
+    if (markers) markers.visible = marks;
+    if (pins) pins.visible = marks;
+    render();
+  }
   function toggle() {
     wire = !wire;
     for (const child of group.children) child.children[0].visible = wire;
@@ -226,7 +342,8 @@ export function viewer(canvas) {
     canvas.onkeydown = null;
     controls.removeEventListener('change', render);
     controls.dispose();
-    for (const item of group?.children ?? []) item.geometry.dispose();
+    generation++; releaseGroup();
+    checker.map.dispose(); checker.dispose(); heat.dispose(); absent.dispose();
     setSamples(null);
     sampleMaterial.dispose();
     pins?.geometry.dispose();
@@ -234,5 +351,5 @@ export function viewer(canvas) {
     for (const material of [surface, lines, dot, ...crossing]) material.dispose();
     base.dispose();
   }
-  return {load, home, mark, setSamples, pickFace, focus, toggle, zoom, dispose};
+  return {load, showMarks, shade, clearColors, home, mark, setSamples, pickFace, focus, toggle, zoom, dispose};
 }

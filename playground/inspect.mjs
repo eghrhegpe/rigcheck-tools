@@ -279,7 +279,8 @@ export function inspect(buffer, expectVrm = false) {
       const m0=wm[0], m1=wm[1], m2=wm[2], m4=wm[4], m5=wm[5], m6=wm[6],
             m8=wm[8], m9=wm[9], m10=wm[10], m12=wm[12], m13=wm[13], m14=wm[14];
       const material = uint(p.material) ? p.material : -1;
-      uvLayers.push({material,uv,indices});
+      parts.at(-1).uvLayer = {material,uv,indices};
+      uvLayers.push(parts.at(-1).uvLayer);
       for (let t = 0; t < corners / 3; t++) {
         const a = indices ? indices[t*3] : t*3;
         const b = indices ? indices[t*3+1] : t*3+1;
@@ -395,7 +396,7 @@ export function inspect(buffer, expectVrm = false) {
   const shares = [...mass].map(([name,w]) => ({name,pct:100*w/total})).sort((a,b)=>b.pct-a.pct);
   const selfIntersection = selfIntersectionStats(parts);
   if (selfIntersection.pairs) findings.push({code:'SELFINT_CROSSING',level:'INFO',where:{count:selfIntersection.pairs}});
-  return {baseColors, uvLayers, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
+  return {baseColors, uvLayers, uvHeat:uvAnalyzer.heat, uvSamples:uvAnalyzer.samples, selfIntersection, parts, nodes, vertices, tri, joints, findings, weighted, shares,
     multiple:skins.length > 1, unindexed:parts.some(p=>!p.indices), topology, uv, maxInfluences,
     material, ...(animations ? {animations} : {}), ...(vrm ? {vrm} : {})};
 }
