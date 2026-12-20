@@ -162,34 +162,10 @@ def _sat_axes(flat):
 DEFAULT_MAX_OVERLAP_PAIRS = 100_000
 
 
-def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
-                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None, *, hard_cap=False, group_ids=None):
-    """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
-
-    性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
-      · 循环内不再每对调 tri_positive_overlap（每次重算 area2/np.asarray），预取 pts/area2/flat 复用；
-      · 去掉内层循环每对调 len(pairs) 的 11M 次开销，改用计数到 max_pairs 才 break；
-      · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）；
-      · SAT 轴法向与自投影区间预计算（_sat_axes），内层单次判离手写展开，不再每对建投影 list / 调 max/min。
-    hard_cap=True 时各阈值分别保留扫描顺序的前 max_pairs 对，面积和面计数对应所保留的对。
-    达到上限不能断言完整；默认保留旧版按行截断行为。
-    group_ids 与 tris 一一对应；指定时只查询不同组的重叠。
-    """
-    if hard_cap and max_pairs <= 0:
-        raise ValueError('max_pairs must be positive')
-    n = len(tris)
-    if group_ids is not None and len(group_ids) != n:
-        raise ValueError('group_ids must correspond to tris')
-    if n < 2:
-        if second_tol is not None:
-            return [], 0.0, collections.Counter(), [], 0.0, collections.Counter()
-        return [], 0.0, collections.Counter()
-    from uv_overlap import clip_area_pre, clip_prep
+def _prefetch_overlap_data(tris, area_tol, second_tol):
+    """预取扁平面片坐标、bbox、面积资格、SAT 轴并按 minx 排序扫描顺序。"""
     faces_l = [int(t['face']) for t in tris]
-    # 预取扁平坐标并直接用 Python float 算 bbox/|area2|（省掉 51k 次 numpy _aabb/_tri_area2 小数组调用）
-    flat_l = []
-    boxes = []
-    area2 = []
+    flat_l = []; boxes = []; area2 = []
     for t in tris:
         f = tuple(t['pts'].ravel().tolist())
         flat_l.append(f)
@@ -213,17 +189,15 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
     eligible2 = [0.5 * abs(a2) > tol2 for a2 in area2] if dual else None
     sat_l = [_sat_axes(f) if eligible[i] else None for i, f in enumerate(flat_l)]
     x1s = [b[1] for b in boxes]
-    order = sorted([i for i in range(n) if eligible[i]],
+    order = sorted([i for i in range(len(tris)) if eligible[i]],
                    key=lambda i: (boxes[i][0], boxes[i][2], i))
-    active = []
-    pairs = []
-    pair_area_sum = 0.0
-    byface = collections.Counter()
-    npairs = 0
-    if dual:
-        pairs2 = []; pair_area_sum2 = 0.0; byface2 = collections.Counter(); npairs2 = 0
-    # 自适应宽相：bbox 均匀（无跨 >64 格大三角）时用二维均匀网格收候选，否则回退原 sweep-line。
-    # 两条路径候选都按「已插入秩升序」遍历并做同一套 bbox/SAT/clip 判定，保证 pairs 顺序与面积逐值一致。
+    return dict(faces_l=faces_l, flat_l=flat_l, boxes=boxes, eligible=eligible,
+                eligible2=eligible2, sat_l=sat_l, x1s=x1s, order=order,
+                dual=dual, tol2=tol2)
+
+
+def _build_overlap_grid(boxes, order, eps):
+    """自适应二维均匀网格宽相；不适合时返回 grid_ok=False 回退 sweep-line。"""
     m = len(order)
     grid_ok = False
     cell = 0.0
@@ -280,12 +254,61 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
         if probe_cand > 64 * pk:
             grid_ok = False
     if grid_ok:
-        # 网格 key 用单个整数（cx*stride+cy）+ 标记数组去重，避开每对/每 i 的 tuple 哈希与 set 分配
         mincy = min(sp[2] for sp in spans)
         maxcy = max(sp[3] for sp in spans)
         stride = maxcy - mincy + 1
         seen_marks = [0] * m
-        grid_tok = 0
+        return dict(grid_ok=True, cell=cell, spans=spans, cells=cells,
+                    stride=stride, seen_marks=seen_marks)
+    return dict(grid_ok=False, cell=cell)
+
+
+def _grid_candidates(grid, token, box, eps):
+    """取网格宽相中与当前 bbox 相交的已插入行秩，按秩升序去重。"""
+    cell = grid["cell"]; stride = grid["stride"]; seen_marks = grid["seen_marks"]; cells = grid["cells"]
+    x0, x1, y0, y1 = box
+    qx0 = int((x0 - eps) // cell); qx1 = int((x1 + eps) // cell)
+    qy0 = int((y0 - eps) // cell); qy1 = int((y1 + eps) // cell); cands = []
+    for cx in range(qx0, qx1 + 1):
+        base = cx * stride
+        for cy in range(qy0, qy1 + 1):
+            lst = cells.get(base + cy)
+            if lst:
+                for jr in lst:
+                    if seen_marks[jr] != token:
+                        seen_marks[jr] = token; cands.append(jr)
+    if len(cands) > 1:
+        cands.sort()
+    return cands
+
+
+def _grid_insert_row(grid, r):
+    """把已扫描行秩插入其覆盖的所有网格单元，供后续三角查询。"""
+    spans = grid["spans"]; cells = grid["cells"]; stride = grid["stride"]
+    cx0, cx1, cy0, cy1 = spans[r]
+    for cx in range(cx0, cx1 + 1):
+        base = cx * stride
+        for cy in range(cy0, cy1 + 1):
+            key = base + cy; lst = cells.get(key)
+            if lst is None:
+                cells[key] = [r]
+            else:
+                lst.append(r)
+
+
+def _scan_overlap_rows(data, grid, cfg):
+    """按已插入秩扫描候选对，执行 bbox/SAT/clip 精确判定并累计结果。"""
+    flat_l = data["flat_l"]; boxes = data["boxes"]; order = data["order"]
+    sat_l = data["sat_l"]; eligible2 = data["eligible2"]; x1s = data["x1s"]
+    faces_l = data["faces_l"]; dual = data["dual"]; tol2 = data["tol2"]
+    area_tol = cfg["area_tol"]; eps = cfg["eps"]; max_pairs = cfg["max_pairs"]
+    hard_cap = cfg["hard_cap"]; group_ids = cfg["group_ids"]
+    clip_area_pre = cfg["clip_area_pre"]; clip_prep = cfg["clip_prep"]
+    grid_ok = grid["grid_ok"]
+    pairs = []; pair_area_sum = 0.0; byface = collections.Counter(); npairs = 0
+    if dual:
+        pairs2 = []; pair_area_sum2 = 0.0; byface2 = collections.Counter(); npairs2 = 0
+    active = []; grid_tok = 0
     for r, i in enumerate(order):
         act1 = not hard_cap or npairs < max_pairs
         strict_open = dual and (not hard_cap or npairs2 < max_pairs)
@@ -296,21 +319,8 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
         fi = flat_l[i]; sat_i = sat_l[i]
         ix0, iy0, ix1, iy1, ix2, iy2 = fi
         if grid_ok:
-            qx0 = int((x0 - eps) // cell); qx1 = int((x1 + eps) // cell)
-            qy0 = int((y0 - eps) // cell); qy1 = int((y1 + eps) // cell)
             grid_tok += 1
-            cands = []
-            for cx in range(qx0, qx1 + 1):
-                base = cx * stride
-                for cy in range(qy0, qy1 + 1):
-                    lst = cells.get(base + cy)
-                    if lst:
-                        for jr in lst:
-                            if seen_marks[jr] != grid_tok:
-                                seen_marks[jr] = grid_tok; cands.append(jr)
-            if len(cands) > 1:
-                cands.sort()
-            cand_iter = cands
+            cand_iter = _grid_candidates(grid, grid_tok, (x0, x1, y0, y1), eps)
         else:
             # drop boxes with maxx < x0 - eps
             active = [j for j in active if x1s[j] >= x0 - eps]
@@ -390,16 +400,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
                 if not act1 and not act2:
                     break
         if grid_ok:
-            cx0, cx1, cy0, cy1 = spans[r]
-            for cx in range(cx0, cx1 + 1):
-                base = cx * stride
-                for cy in range(cy0, cy1 + 1):
-                    key = base + cy
-                    lst = cells.get(key)
-                    if lst is None:
-                        cells[key] = [r]
-                    else:
-                        lst.append(r)
+            _grid_insert_row(grid, r)
         else:
             active.append(i)
     if dual:
@@ -407,6 +408,34 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
     return pairs, pair_area_sum, byface
 
 
+def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
+                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None, *, hard_cap=False, group_ids=None):
+    """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
+
+    性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
+      · 循环内不再每对调 tri_positive_overlap（每次重算 area2/np.asarray），预取 pts/area2/flat 复用；
+      · 去掉内层循环每对调 len(pairs) 的 11M 次开销，改用计数到 max_pairs 才 break；
+      · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）；
+      · SAT 轴法向与自投影区间预计算（_sat_axes），内层单次判离手写展开，不再每对建投影 list / 调 max/min。
+    hard_cap=True 时各阈值分别保留扫描顺序的前 max_pairs 对，面积和面计数对应所保留的对。
+    达到上限不能断言完整；默认保留旧版按行截断行为。
+    group_ids 与 tris 一一对应；指定时只查询不同组的重叠。
+    """
+    if hard_cap and max_pairs <= 0:
+        raise ValueError('max_pairs must be positive')
+    n = len(tris)
+    if group_ids is not None and len(group_ids) != n:
+        raise ValueError('group_ids must correspond to tris')
+    if n < 2:
+        if second_tol is not None:
+            return [], 0.0, collections.Counter(), [], 0.0, collections.Counter()
+        return [], 0.0, collections.Counter()
+    from uv_overlap import clip_area_pre, clip_prep
+    data = _prefetch_overlap_data(tris, area_tol, second_tol)
+    grid = _build_overlap_grid(data["boxes"], data["order"], eps)
+    cfg = dict(area_tol=area_tol, eps=eps, max_pairs=max_pairs, hard_cap=hard_cap,
+               group_ids=group_ids, clip_area_pre=clip_area_pre, clip_prep=clip_prep)
+    return _scan_overlap_rows(data, grid, cfg)
 
 
 def face_orientation_parity(F, faces):
