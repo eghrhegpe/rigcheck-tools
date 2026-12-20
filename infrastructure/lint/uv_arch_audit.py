@@ -37,11 +37,13 @@ from paths_hash import TOOL_REPO_ROOT, text_digest  # noqa: E402
 
 HERE = TOOL_REPO_ROOT
 DEFAULT_BASELINE = "tools/uv/architecture_baseline.json"
-RATCHET_KEYS = (
+BASE_RATCHET_KEYS = (
     "files_gt_600", "func_args_ge_6", "func_args_ge_10", "funcs_gt_120",
     "funcs_gt_150", "main_gt_80", "obj_reader_funcs", "manual_obj_parsers",
     "sys_path_insert_files", "bare_uv_import_files", "dup_groups", "dup_excess",
 )
+CORE_RATCHET_KEYS = tuple("core_" + key for key in BASE_RATCHET_KEYS)
+RATCHET_KEYS = BASE_RATCHET_KEYS + CORE_RATCHET_KEYS
 OBJ_READER_NAMES = {"load_obj", "read_obj", "read_obj_uv"}
 
 
@@ -86,28 +88,31 @@ def _strongconnect(node, graph, index, low, stack, on_stack, counter, sccs):
             sccs.append(sorted(comp))
 
 
-def _scan_functions(path, source, tree, metrics, dup_groups):
+def _scan_functions(path, source, tree, metrics, dup_groups, prefix=""):
+    def key(name):
+        return prefix + name
+
     def walk(node):
         for child in node.body:
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 n_args = len(child.args.args) + len(child.args.kwonlyargs)
                 loc = child.end_lineno - child.lineno + 1
-                metrics["funcs_total"] += 1
+                metrics[key("funcs_total")] += 1
                 if n_args >= 6:
-                    metrics["func_args_ge_6"] += 1
+                    metrics[key("func_args_ge_6")] += 1
                 if n_args >= 10:
-                    metrics["func_args_ge_10"] += 1
+                    metrics[key("func_args_ge_10")] += 1
                 if loc > 120:
-                    metrics["funcs_gt_120"] += 1
+                    metrics[key("funcs_gt_120")] += 1
                 if loc > 150:
-                    metrics["funcs_gt_150"] += 1
+                    metrics[key("funcs_gt_150")] += 1
                 if child.name == "main" and loc > 80:
-                    metrics["main_gt_80"] += 1
+                    metrics[key("main_gt_80")] += 1
                 if child.name in OBJ_READER_NAMES:
-                    metrics["obj_reader_funcs"] += 1
+                    metrics[key("obj_reader_funcs")] += 1
                 segment = ast.get_source_segment(source, child) or ""
                 if "open(" in segment and ('startswith("v ")' in segment or "startswith('v ')" in segment):
-                    metrics["manual_obj_parsers"] += 1
+                    metrics[key("manual_obj_parsers")] += 1
                 if loc >= 4:
                     digest = text_digest(_norm_body(child), algo="md5", short=12)
                     dup_groups[digest].append((path.name, child.name, loc))
@@ -128,6 +133,28 @@ def _internal_imports(path, tree, uv_dir):
                     if (uv_dir / (alias.name + ".py")).exists():
                         edges.add(alias.name)
     return edges
+
+
+def _core_internal_imports(path, tree, core_dir):
+    edges = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.module and node.module.startswith("core.uv_"):
+                edges.add(node.module.split(".")[1])
+            elif node.module == "core":
+                for alias in node.names:
+                    if (core_dir / (alias.name + ".py")).exists():
+                        edges.add(alias.name)
+    return edges
+
+
+def _cycle_groups(graph):
+    index, low, stack, on_stack, cycles = {}, {}, [], set(), []
+    counter = [0]
+    for node in sorted(graph):
+        if node not in index:
+            _strongconnect(node, graph, index, low, stack, on_stack, counter, cycles)
+    return sorted(cycles)
 
 
 def audit_tree(root):
@@ -171,15 +198,67 @@ def audit_tree(root):
     metrics["uv_import_edges"] = sum(len(v) for v in graph.values())
     metrics["uv_import_modules"] = len(graph)
 
-    index, low, stack, on_stack, cycles = {}, {}, [], set(), []
-    counter = [0]
-    for node in sorted(graph):
-        if node not in index:
-            _strongconnect(node, graph, index, low, stack, on_stack, counter, cycles)
+    cycles = _cycle_groups(graph)
     metrics["import_cycles"] = len(cycles)
+    core_metrics, core_details, _core_graph = _audit_core(root)
+    metrics.update(core_metrics)
     details = {
         "files": [p.name for p in files],
-        "import_cycles": sorted(cycles),
+        "import_cycles": cycles,
+        "dup_groups": [sorted(set((name, fn) for name, fn, _loc in items))
+                       for items in cross_groups],
+        "core_files": core_details["files"],
+        "core_import_cycles": core_details["import_cycles"],
+        "core_dup_groups": core_details["dup_groups"],
+    }
+    return dict(metrics), details, graph
+
+
+def _audit_core(root):
+    """扫描 core/uv_*.py，返回与 tools 同口径的 core_ 前缀度量。"""
+    core_dir = Path(root) / "core"
+    files = sorted(p for p in core_dir.glob("uv_*.py") if p.name != "__init__.py")
+    metrics = defaultdict(int)
+    for key in ("lines", "files_gt_600", "cli_files", "funcs_total", "func_args_ge_6",
+                "func_args_ge_10", "funcs_gt_120", "funcs_gt_150", "main_gt_80",
+                "obj_reader_funcs", "manual_obj_parsers", "sys_path_insert_files",
+                "bare_uv_import_files", "dup_groups", "dup_excess", "uv_import_edges",
+                "uv_import_modules", "import_cycles"):
+        metrics["core_" + key] = 0
+    metrics["core_files"] = len(files)
+    graph = {}
+    dup_groups = defaultdict(list)
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        lines = len(source.splitlines())
+        metrics["core_lines"] += lines
+        if lines > 600:
+            metrics["core_files_gt_600"] += 1
+        if any(isinstance(n, ast.FunctionDef) and n.name == "main" for n in tree.body):
+            metrics["core_cli_files"] += 1
+        if "sys.path.insert" in source:
+            metrics["core_sys_path_insert_files"] += 1
+        if any(line.strip().startswith(("import uv_", "from uv_"))
+               for line in source.splitlines()):
+            metrics["core_bare_uv_import_files"] += 1
+        imp = _core_internal_imports(path, tree, core_dir)
+        if imp:
+            graph[path.stem] = imp
+        _scan_functions(path, source, tree, metrics, dup_groups, prefix="core_")
+
+    cross_groups = [items for items in dup_groups.values()
+                    if len({name for name, _fn, _loc in items}) >= 2]
+    metrics["core_dup_groups"] = len(cross_groups)
+    metrics["core_dup_excess"] = sum(len({name for name, _fn, _loc in items}) - 1
+                                     for items in cross_groups)
+    metrics["core_uv_import_edges"] = sum(len(v) for v in graph.values())
+    metrics["core_uv_import_modules"] = len(graph)
+    cycles = _cycle_groups(graph)
+    metrics["core_import_cycles"] = len(cycles)
+    details = {
+        "files": [p.name for p in files],
+        "import_cycles": cycles,
         "dup_groups": [sorted(set((name, fn) for name, fn, _loc in items))
                        for items in cross_groups],
     }
@@ -193,6 +272,15 @@ def _unique_fields(pairs):
             raise ValueError(f"重复字段: {key}")
         fields[key] = value
     return fields
+
+
+def _cycle_set(value, name):
+    if (not isinstance(value, list) or any(
+            not isinstance(cycle, list) or not cycle
+            or any(not isinstance(module, str) or not module for module in cycle)
+            for cycle in value)):
+        raise ValueError("%s 必须是非空模块名列表组成的列表" % name)
+    return {tuple(sorted(cycle)) for cycle in value}
 
 
 def _baseline_policy(baseline):
@@ -214,18 +302,14 @@ def _baseline_policy(baseline):
         if (not isinstance(keys, list) or len(keys) != len(RATCHET_KEYS)
                 or any(not isinstance(key, str) for key in keys) or set(keys) != expected):
             raise ValueError("ratchet_keys 与当前门禁不同")
-    cycles = baseline.get("allowed_cycles", [])
-    if (not isinstance(cycles, list) or any(
-            not isinstance(cycle, list) or not cycle
-            or any(not isinstance(module, str) or not module for module in cycle)
-            for cycle in cycles)):
-        raise ValueError("allowed_cycles 必须是非空模块名列表组成的列表")
-    return base, {tuple(sorted(cycle)) for cycle in cycles}
+    allowed = _cycle_set(baseline.get("allowed_cycles", []), "allowed_cycles")
+    core_allowed = _cycle_set(baseline.get("allowed_core_cycles", []), "allowed_core_cycles")
+    return base, allowed, core_allowed
 
 
 def check_baseline(metrics, details, baseline):
     """返回违规列表；基线不合法则拒判，而非跳过对应规则。"""
-    base, allowed_cycles = _baseline_policy(baseline)
+    base, allowed_cycles, allowed_core_cycles = _baseline_policy(baseline)
     violations = []
     for key in RATCHET_KEYS:
         if metrics.get(key, 0) > base[key]:
@@ -233,6 +317,9 @@ def check_baseline(metrics, details, baseline):
     for cycle in details.get("import_cycles", []):
         if tuple(sorted(cycle)) not in allowed_cycles:
             violations.append("新增 import 环（未登记允许清单）: %s" % " -> ".join(cycle))
+    for cycle in details.get("core_import_cycles", []):
+        if tuple(sorted(cycle)) not in allowed_core_cycles:
+            violations.append("新增 core import 环（未登记允许清单）: %s" % " -> ".join(cycle))
     return violations
 
 
@@ -255,6 +342,7 @@ def main(argv=None):
             "ratchet_keys": list(RATCHET_KEYS),
             "baseline": {k: metrics.get(k, 0) for k in RATCHET_KEYS},
             "allowed_cycles": details["import_cycles"],
+            "allowed_core_cycles": details["core_import_cycles"],
         }
         write_json(baseline_path, baseline, indent=1, newline=True, allow_nan=True)
         print("uv_arch_audit: 基线已写入 %s" % baseline_path)
@@ -267,6 +355,10 @@ def main(argv=None):
     print("uv_arch_audit: files=%d lines=%d cli=%d funcs=%d edges=%d cycles=%d dup_groups=%d" % (
         metrics["files"], metrics["lines"], metrics["cli_files"], metrics["funcs_total"],
         metrics["uv_import_edges"], metrics["import_cycles"], metrics["dup_groups"]))
+    print("uv_arch_audit: core_files=%d core_lines=%d core_cli=%d core_funcs=%d core_edges=%d core_cycles=%d core_dup_groups=%d" % (
+        metrics["core_files"], metrics["core_lines"], metrics["core_cli_files"],
+        metrics["core_funcs_total"], metrics["core_uv_import_edges"],
+        metrics["core_import_cycles"], metrics["core_dup_groups"]))
     if args.check:
         if not baseline_path.is_file():
             print("uv_arch_audit: 缺少基线 %s（先 --write-baseline）" % baseline_path, file=sys.stderr)
