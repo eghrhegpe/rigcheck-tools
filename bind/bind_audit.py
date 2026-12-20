@@ -38,7 +38,7 @@ except ModuleNotFoundError:   # pragma: no cover
     bpy = None
 import numpy as np
 
-from tools.part import part_split as ps    # noqa: E402
+from core import part_split as ps    # noqa: E402
 from core import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
 from tools.weight import weight_rebind as wr    # noqa: E402

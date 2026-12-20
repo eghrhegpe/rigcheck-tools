@@ -27,6 +27,9 @@ GEOM_TOP_HIGH = 0.85       # 长壳顶边高于 85% 身高 → 头发
 GEOM_HEAD_GAP = 0.03       # 长壳顶边离头壳 < 3% 身高 → 头发（芦花那条）
 GEOM_HEAD_GAP_BAND = 0.03  # 量 head_gap 时取顶边多厚（占壳自身高度）
 
+# ── 拆件/闸门共用上限（split_gate / part_split）──
+MAX_VERT_SHARE = 0.45        # 最大件顶点占比上限（超过视为留了大头）
+
 # ── 长发链（part_split --hair-chain）──────────────────────────────────────
 HAIR_ROOT_ANCHOR = 0.12    # 发根留给挂点骨的比例
 HAIR_SEGMENTS = 2          # 默认段数
@@ -60,6 +63,7 @@ PARAMS = [
     ("GEOM_TOP_HIGH", GEOM_TOP_HIGH, "几何", "part_split.zone_of", "重跑拆件"),
     ("GEOM_HEAD_GAP", GEOM_HEAD_GAP, "几何", "part_split.zone_of / bind_audit", "重跑拆件"),
     ("GEOM_HEAD_GAP_BAND", GEOM_HEAD_GAP_BAND, "几何", "part_split.head_gap_of", "只影响 gap 读数"),
+    ("MAX_VERT_SHARE", MAX_VERT_SHARE, "拆件", "split_gate / part_split", "重跑拆件/门禁"),
     ("HAIR_ROOT_ANCHOR", HAIR_ROOT_ANCHOR, "长发链", "part_split.hair_chain_weights", "重看发根滑移"),
     ("HAIR_SEGMENTS", HAIR_SEGMENTS, "长发链", "part_split --hair-chain", "重看摆动分带"),
     ("WEIGHT_SMOOTH_ITERS", WEIGHT_SMOOTH_ITERS, "权重", "weight_rebind --fix", "重跑 --fix"),

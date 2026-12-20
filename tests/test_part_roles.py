@@ -286,7 +286,7 @@ check("stem 规范表的 role 全是合法 role",
 # 11) 拆分侧静态漂移扫描：part_split.py 发出的 stem 必须都在规范表里
 import ast  # noqa: E402
 
-SPLIT = Path(__file__).resolve().parent.parent / "tools" / "part" / "part_split.py"
+SPLIT = Path(__file__).resolve().parent.parent / "core" / "part_split.py"
 tree = ast.parse(SPLIT.read_text(encoding="utf-8"))
 emitted = set()
 for node in ast.walk(tree):

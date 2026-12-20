@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from proc_io import write_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from core.limb_geom import WRIST_ABOVE_BAND, hand_level, wrist_from_band  # noqa: E402
 
 REV = 3
 
@@ -106,50 +107,6 @@ def rig_layout(z_min: float, z_max: float,
 
     return {"height": round(h, 4), "center": [round(cx, 4), round(cy, 4)],
             "hand_z": round(hz, 4), "bones": b}
-
-
-WRIST_ABOVE_BAND = 0.10   # 腕在「臂段下缘」上方多少身高：长袖和服的袖摆会比手低一大截
-
-
-def wrist_from_band(rel: float) -> float:
-    """臂段下缘的相对高度 → 腕的相对高度（纯函数）。"""
-    return min(0.78, max(0.45, float(rel) + WRIST_ABOVE_BAND))
-
-
-def hand_level(co, bins=20, ratio=0.6, default=0.50) -> float:
-    """量手的高度：**按 z 分带看宽度**，最下面那条「还够宽」的带的底边就是腕高。
-
-    为什么不用「最远点」：Tripo 件常有细丝带/发梢甩到身侧最远处（card1 实测最远
-    0.44m 只挂着 356 个点，z 全在 0.25 一带），拿最远点会把手判到胸口。
-    逐带取 |x| 的 p90 当「这带有多宽」，宽度 > peak*ratio 的最底一条带 ≈ 袖/臂下缘。
-    返回值是**世界 z**；量不出来时退回 `z_min + default*H`。纯函数，测试喂点云。
-    """
-    import numpy as np
-
-    co = np.asarray(co, dtype=float)
-    if len(co) < 2:
-        return 0.0
-    cx = 0.5 * (co[:, 0].min() + co[:, 0].max())
-    z0, z1 = float(co[:, 2].min()), float(co[:, 2].max())
-    h = z1 - z0
-    if h <= 0 or len(co) < 50:
-        return z0 + default * h
-    ax = np.abs(co[:, 0] - cx)
-    edges = np.linspace(z0, z1, bins + 1)
-    idx = np.clip(np.digitize(co[:, 2], edges) - 1, 0, bins - 1)
-    widths = np.zeros(bins)
-    for b in range(bins):
-        m = idx == b
-        if m.sum() >= 10:
-            widths[b] = float(np.percentile(ax[m], 90))
-    peak = float(widths.max())
-    if peak <= 0:
-        return z0 + default * h
-    wide = widths >= peak * ratio
-    lo_b = int(np.argmax(wide))          # 从下往上第一条"够宽"的带
-    if not wide.any() or lo_b >= bins - 2:
-        return z0 + default * h
-    return float(edges[lo_b])
 
 
 def _bounds(co) -> dict:

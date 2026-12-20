@@ -1690,7 +1690,8 @@ PUBLIC_LAYER = {
     "cdp_harness":     ("CDP 无头 Edge 验证脚本的共用样板", 7),
     "tools/geometry/facing": ("判定角色正面轴与 rig 约定是否 canonical", 7),
     "measure_metrics": ("薄壳：实现在 core.metrics", 7),
-    "infrastructure/registry/slots": ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
+    "core/slots": ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
+    "infrastructure/registry/slots": ("槽位名单兼容转发壳（run.py 顶层 import；实现已下沉 core/slots）", 1),
     "tools/geometry/obj_facing": ("无骨架白模 OBJ 的几何朝向判据", 6),
     # ── 环 1/2：run.py 一启动就 import 的（断供半径 1-2；扇入低，但坏了每条子命令全挂）──
     # 这批不是靠扇入抓出来的——从 run.py 的顶层 import 图 BFS 才看得见（904 件里只 17 件可达）。
@@ -1704,8 +1705,8 @@ PUBLIC_LAYER = {
     "infrastructure/docs/stage_docs": ("阶段 → 该读文档表的唯一数据源", 1),
     "infrastructure/registry/ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),
     # ── 2026-12-20：run.py 顶层改从 tools.viewer.shotlib 取 annotate_cells（原在 run_runtime）→ 启动闭包新增 4 件 ──
-    "tools/viewer/shotlib": ("Blender 侧出图公共底座：清单/像素指纹/截图标注", 8),
+    "core/shotlib": ("Blender 侧出图公共底座：清单/像素指纹/截图标注", 8),
     "core/view_cam": ("视图/相机共享原语：按包围盒定视图轴、正交机位与正交相机创建", 8),
-    "diagnostics/probes/img_probe": ("出图判读的图像原语（纯 numpy，不 import bpy）", 1),
-    "tools/viewer/schema_constants": ("序列化对象的 schema 版本常量（唯一落位）", 2),
+    "core/img_probe": ("出图判读的图像原语（纯 numpy，不 import bpy）", 1),
+    "core/schema_constants": ("序列化对象的 schema 版本常量（唯一落位）", 2),
 }
