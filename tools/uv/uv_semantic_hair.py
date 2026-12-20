@@ -121,16 +121,20 @@ def _missing_merge_round_options(cfg):
                     % (len(missing), suffix, quoted))
 
 
-def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
-    bad = [key for key in options if key != "params" and key not in _MERGE_ROUND_LEGACY_KEYS]
-    if bad:
-        raise TypeError("merge_round() got an unexpected keyword argument '%s'" % bad[0])
-    cfg = _uv_params.bind_legacy_options(
-        normalize_merge_round_params, _MERGE_ROUND_LEGACY_KEYS,
-        legacy, options, "merge_round")
-    _missing_merge_round_options(cfg)
-    growth, blender, directory, step = (
-        cfg["growth"], cfg["blender"], cfg["directory"], cfg["step"])
+def _chain_run(valid):
+    run = [valid.pop(0)]
+    covered = set(run[0])
+    while valid:
+        next_edge = next((edge for edge in valid if len(covered.intersection(edge)) == 1), None)
+        if next_edge is None:
+            break
+        run.append(next_edge)
+        covered.update(next_edge)
+        valid.remove(next_edge)
+    return run
+
+
+def _build_edge_batches(vertices, mesh, subset, triangles, growth):
     from collections import defaultdict
     from core.topo import lazy_union_find
     local = mesh[subset]
@@ -145,7 +149,7 @@ def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
         shared[tuple(sorted(labels[pair]))].append(edge)
         tangents[tuple(edge)] = growth[subset[pair[0]]]
     if not shared:
-        return triangles, []
+        return None
     batches = []
     point_blocks = []
     face_blocks = []
@@ -162,15 +166,7 @@ def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
         valid.sort(key=lambda edge: -np.linalg.norm(vertices[edge[0]] - vertices[edge[1]]))
         if not valid:
             continue
-        run = [valid.pop(0)]
-        covered = set(run[0])
-        while valid:
-            next_edge = next((edge for edge in valid if len(covered.intersection(edge)) == 1), None)
-            if next_edge is None:
-                break
-            run.append(next_edge)
-            covered.update(next_edge)
-            valid.remove(next_edge)
+        run = _chain_run(valid)
         for size in sorted({len(run), max(1, len(run)//2), 1}, reverse=True):
             find, union, _ = lazy_union_find()
             for vertex in set(np.ravel(run[:size])):
@@ -185,12 +181,12 @@ def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
             cross = sum(abs((vertices[left] - vertices[right]) @ tangents[(left, right)]) for left, right in run[:size])
             batches.append((pair, ids, polys, length, cross))
     if not batches:
-        return triangles, []
-    source = Path(directory) / f'join{step}.npz'
-    dest = source.with_suffix('.npy')
-    np.savez(source, verts=np.vstack(point_blocks), faces=np.vstack(face_blocks))
-    uv_regen.blender_script(panels.SCRIPT, [str(source), str(dest), 'join'], blender)
-    trial = np.load(dest).astype(float)
+        return None
+    return batches, point_blocks, face_blocks
+
+
+def _merge_candidates(vertices, mesh, growth, state):
+    triangles, batches, trial = state["triangles"], state["batches"], state["trial"]
     area = metrics.face_areas3(vertices, mesh)
     start = 0
     options = []
@@ -215,6 +211,10 @@ def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
             continue
         oriented *= np.sqrt(original_area / new_area)
         options.append((2 * length - cross, pair, ids, oriented, length))
+    return options
+
+
+def _place_merges(triangles, options):
     output = triangles.copy()
     taken = set()
     accepted = []
@@ -226,6 +226,29 @@ def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
         accepted.append(dict(faces=len(ids), chain_length=float(length)))
     return output, accepted
 
+
+def merge_round(vertices, mesh, subset, triangles, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _MERGE_ROUND_LEGACY_KEYS]
+    if bad:
+        raise TypeError("merge_round() got an unexpected keyword argument '%s'" % bad[0])
+    cfg = _uv_params.bind_legacy_options(
+        normalize_merge_round_params, _MERGE_ROUND_LEGACY_KEYS,
+        legacy, options, "merge_round")
+    _missing_merge_round_options(cfg)
+    growth, blender, directory, step = (
+        cfg["growth"], cfg["blender"], cfg["directory"], cfg["step"])
+    built = _build_edge_batches(vertices, mesh, subset, triangles, growth)
+    if built is None:
+        return triangles, []
+    batches, point_blocks, face_blocks = built
+    source = Path(directory) / f'join{step}.npz'
+    dest = source.with_suffix('.npy')
+    np.savez(source, verts=np.vstack(point_blocks), faces=np.vstack(face_blocks))
+    uv_regen.blender_script(panels.SCRIPT, [str(source), str(dest), 'join'], blender)
+    trial = np.load(dest).astype(float)
+    options = _merge_candidates(vertices, mesh, growth,
+                                {"triangles": triangles, "batches": batches, "trial": trial})
+    return _place_merges(triangles, options)
 
 def place_changes(mesh, subset, original, merged):
     import uv_legalize as legal
