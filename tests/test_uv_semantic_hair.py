@@ -90,6 +90,38 @@ class HairTests(unittest.TestCase):
                     call()
 
 
+    def test_orient_options_and_call_modes(self):
+        growth = hair.field(self.points, self.mesh, self.ids)
+        self.assertEqual(hair.normalize_orient_params(), {"rotate": True})
+        kw = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth)
+        pos = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth, True)
+        par = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
+                          params={"rotate": True})
+        for got in (pos, par):
+            np.testing.assert_array_equal(got[0], kw[0])
+            self.assertEqual(got[1], kw[1])
+        off = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth, rotate=False)
+        off_par = hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
+                              params={"rotate": False})
+        np.testing.assert_array_equal(off[0], -self.uv)
+        np.testing.assert_array_equal(off_par[0], off[0])
+        self.assertEqual(off_par[1], off[1])
+        bad_calls = (
+            (lambda: hair.normalize_orient_params({"nope": 1}), ValueError),
+            (lambda: hair.normalize_orient_params(nope=1), TypeError),
+            (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
+                                 False, params={"rotate": False}), TypeError),
+            (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth,
+                                 False, rotate=True), TypeError),
+            (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth, False, 1),
+             TypeError),
+            (lambda: hair.orient(self.points, self.mesh, self.ids, -self.uv, growth, nope=1),
+             TypeError),
+        )
+        for call, error in bad_calls:
+            with self.assertRaises(error):
+                call()
+
     def test_selection_requires_unambiguous_strand(self):
         with self.assertRaises(ValueError):
             hair.strand(self.points, self.mesh)

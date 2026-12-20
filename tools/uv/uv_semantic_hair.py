@@ -70,7 +70,21 @@ def stats(radians, weights):
                 rev120=float(np.average(errors > 2 * np.pi / 3, weights=weights)))
 
 
-def orient(vertices, mesh, subset, triangles, growth, rotate=True):
+_ORIENT_DEFAULTS = {"rotate": True}
+_ORIENT_LEGACY_KEYS = ("rotate",)
+normalize_orient_params = _uv_params.make_param_normalizer(_ORIENT_DEFAULTS, "orient")
+
+
+def orient(vertices, mesh, subset, triangles, growth, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _ORIENT_LEGACY_KEYS]
+    if bad:
+        raise TypeError("orient() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_ORIENT_LEGACY_KEYS):
+        raise TypeError("orient() takes from 5 to 6 positional arguments but %d were given"
+                        % (len(legacy) + 5))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_orient_params, _ORIENT_LEGACY_KEYS, legacy, options, "orient")
+    rotate = cfg["rotate"]
     uv, lookup = np.unique(triangles.reshape(-1, 2), axis=0, return_inverse=True)
     roots, count = uv_peek.uv_topo_face_labels((mesh + 1).tolist(),
         (lookup.reshape(-1, 3) + 1).tolist(), uv.tolist(), len(vertices))
