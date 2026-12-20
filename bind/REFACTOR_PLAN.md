@@ -7,7 +7,8 @@
 - 若某段同时依赖 Blender 状态、控制流出口（return/break/continue）和大量局部变量，先保留在主函数，只抽可测试的纯子步骤，不硬拆。
 
 ## 通用拆分脚本
-`infrastructure/inventory/split_plan.py`（只读，不自动改源码）：
+- 跨文件下沉顶层纯函数（tier A）用 `infrastructure/refactor/extract_core.py`。
+- 同文件长函数拆阶段（tier B）用 `infrastructure/inventory/split_plan.py`（只读，不自动改源码）：
 
 ```bash
 # 1. 扫候选：行数 / 分支 / 嵌套 / return 数 / 风险形态

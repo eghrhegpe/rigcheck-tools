@@ -1,5 +1,7 @@
 # 重构辅助工具（tier A）
 
+> 同文件长函数拆阶段（tier B）的只读测绘与抽函数草案：`infrastructure/inventory/split_plan.py`（`scan` / `extract`）。
+
 UV 结构治理按三档拆分，本目录只自动化**第一档（tier A）**：
 
 1. **tier A（可机械）**：顶层纯函数下沉到 `core/`，原模块保留同名重导出。
