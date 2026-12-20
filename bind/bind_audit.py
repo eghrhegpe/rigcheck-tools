@@ -41,7 +41,7 @@ import numpy as np
 from core import part_split as ps    # noqa: E402
 from core import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
-from tools.weight import weight_rebind as wr    # noqa: E402
+from core import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json, _finite_json  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -218,7 +218,7 @@ def audit_leaks(arm, meshes, dist_m=0.12):
     只报不判：进 WARN `WEIGHT_LEAK`，不进 FAIL；thigh/spine/head 不在肢端骨里，
     长裙挂 thigh、长发挂 spine.006 属合法远距。
     """
-    from tools.weight import weight_misbind_audit as mb
+    from core import weight_misbind_audit as mb
     limbs = {b.name for b in arm.data.bones if wr.is_limb_end_bone(b.name)}
     doc = mb.scan(arm, meshes, tol=dist_m, bones=limbs, quiet=True)
     return {"verts": doc["over_total"], "dist_mm": round(dist_m * 1000.0, 1),

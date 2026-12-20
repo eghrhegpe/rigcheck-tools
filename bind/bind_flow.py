@@ -171,7 +171,7 @@ def _run_split_contract(blend_path, out_json, src=""):
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,
             "new_islands": new_isl, "lost_islands": lost_isl, "rc_class": rc_class}
 from core import rig_profile as rp    # noqa: E402
-from tools.weight import weight_rebind as wr    # noqa: E402
+from core import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402

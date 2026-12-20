@@ -3,11 +3,9 @@
  "note": "依赖方向存量冻结（tests/test_dep_direction.py --write-baseline 生成；只减不增）",
  "frozen": {
   "domain": {
-   "bind/bind_audit.py": 3,
-   "bind/bind_flow.py": 1,
+   "bind/bind_audit.py": 1,
    "bind/bind_gate.py": 4,
    "bind/bind_prebind_selftest.py": 1,
-   "hair/hair_follow_sweep.py": 1,
    "mesh/mesh_selfint_true_depth.py": 2,
    "pose/pose_deform_ledger.py": 1,
    "pose/pose_foot_roll_probe.py": 1,
