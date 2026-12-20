@@ -162,6 +162,59 @@ def t_texel_reuse_skips_nonfinite_faces_on_either_input():
         assert rm.texel_reuse(F[:2], bad, F[:2], bad, res=32) == good
 
 
+def _same(a, b):
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return (isinstance(a, np.ndarray) and isinstance(b, np.ndarray)
+                and a.shape == b.shape and a.dtype == b.dtype
+                and np.array_equal(a, b, equal_nan=True))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return type(a) is type(b) and len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, float) and isinstance(b, float) and np.isnan(a) and np.isnan(b):
+        return True
+    return a == b
+
+
+def _expect_param_error(fn):
+    try:
+        fn()
+    except (TypeError, ValueError):
+        return
+    raise AssertionError("expected parameter error")
+
+
+def t_reuse_param_modes_and_bind_legacy():
+    V, F, UV, UVv = _plane()
+    shift = (UVv[F] + 0.3) % 1.0
+    kw = dict(alpha_texel=2.0, res=64, bbox_diag=2.5, transfer=None)
+    a = rm.face_reuse(V, F, UV, V, F, shift, **kw)
+    b = rm.face_reuse(V, F, UV, V, F, shift, params=kw)
+    c = rm.face_reuse(V, F, UV, V, F, shift, *kw.values())
+    d = rm.face_reuse(V, F, UV, V, F, shift, 2.0, 64, bbox_diag=2.5)
+    assert _same(a, b) and _same(a, c) and _same(a, d)
+    assert rm.normalize_face_reuse_params() == rm._FACE_REUSE_DEFAULTS
+    for bad in (lambda: rm.face_reuse(V, F, UV, V, F, UV, bogus=1),
+                lambda: rm.face_reuse(V, F, UV, V, F, UV, params={"bogus": 1}),
+                lambda: rm.face_reuse(V, F, UV, V, F, UV, 1.0, alpha_texel=2.0),
+                lambda: rm.face_reuse(V, F, UV, V, F, UV, 1, 2, 3, 4, 5)):
+        _expect_param_error(bad)
+
+    V2, F2, UV2 = _two_chart()
+    kw2 = dict(bbox_diag=2.0, uv_sep=0.1, threed=0.2, atlas_new=False)
+    a2 = rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, **kw2)
+    b2 = rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, params=kw2)
+    c2 = rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, *kw2.values())
+    d2 = rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, 2.0, uv_sep=0.1, threed=0.2)
+    assert _same(a2, b2) and _same(a2, c2) and _same(a2, d2)
+    assert rm.normalize_seam_breakage_params() == rm._SEAM_BREAKAGE_DEFAULTS
+    for bad in (lambda: rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, bogus=1),
+                lambda: rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, params={"bogus": 1}),
+                lambda: rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, 2.0, 0.1, uv_sep=0.2),
+                lambda: rm.seam_breakage(V2, F2, UV2, V2, F2, UV2, 1, 2, 3, 4, 5)):
+        _expect_param_error(bad)
+
+
 def main():
     t_reuse_full_when_identical()
     print("PASS t_reuse_full_when_identical")
@@ -185,7 +238,9 @@ def main():
     print("PASS t_texel_reuse_skips_nonfinite_faces_on_either_input")
     t_empty_low_faces_keep_empty_reuse_report()
     print("PASS t_empty_low_faces_keep_empty_reuse_report")
-    print("11/11 PASS")
+    t_reuse_param_modes_and_bind_legacy()
+    print("PASS t_reuse_param_modes_and_bind_legacy")
+    print("12/12 PASS")
 
 
 if __name__ == "__main__":

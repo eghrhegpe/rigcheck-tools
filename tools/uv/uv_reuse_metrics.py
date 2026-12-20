@@ -35,6 +35,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 
 from tools.uv import uv_transfer_surface as _ts
+from core import uv_params as _uv_params
 from core import uv_geom as _geom
 
 
@@ -78,8 +79,15 @@ def _dev_summary(dev, valid):
             float(np.nanpercentile(dev[valid], 95)))
 
 
-def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,
-               res=512, bbox_diag=None, transfer=None):
+_FACE_REUSE_DEFAULTS = {
+    "alpha_texel": 1.0, "res": 512, "bbox_diag": None, "transfer": None,
+}
+_FACE_REUSE_LEGACY_KEYS = ("alpha_texel", "res", "bbox_diag", "transfer")
+normalize_face_reuse_params = _uv_params.make_param_normalizer(
+    _FACE_REUSE_DEFAULTS, "face_reuse")
+
+
+def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, *legacy, **options):
     """逐面 UV 复用率（角点 UV 口径）。
 
     high_V/high_F/high_UV : 可信高模（几何 + 逐角点 UV）
@@ -87,6 +95,11 @@ def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,
     alpha_texel           : 一致性容差（texel，@res）
     transfer              : 可选预计算的 transfer_surface 结果（避免重复 BVH 查询）
     """
+    cfg = _uv_params.bind_legacy_options(
+        normalize_face_reuse_params, _FACE_REUSE_LEGACY_KEYS,
+        legacy, options, "face_reuse")
+    alpha_texel, res = cfg["alpha_texel"], cfg["res"]
+    bbox_diag, transfer = cfg["bbox_diag"], cfg["transfer"]
     transfer = _transfer_to_low((high_V, high_F, high_UV), low_V, low_F,
                                 bbox_diag, transfer)
     dev, consistent = _face_deviations(low_UVc, transfer["high_uvc"],
@@ -224,8 +237,16 @@ def _count_added_seams(Vh_w, Vl_w, h_seams, l_seams, max_dist):
     return added
 
 
+_SEAM_BREAKAGE_DEFAULTS = {
+    "bbox_diag": None, "uv_sep": 0.02, "threed": 0.01, "atlas_new": False,
+}
+_SEAM_BREAKAGE_LEGACY_KEYS = ("bbox_diag", "uv_sep", "threed", "atlas_new")
+normalize_seam_breakage_params = _uv_params.make_param_normalizer(
+    _SEAM_BREAKAGE_DEFAULTS, "seam_breakage")
+
+
 def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
-                  bbox_diag=None, uv_sep=0.02, threed=0.01, atlas_new=False):
+                  *legacy, **options):
     """源缝保留 / 破坏 / 新增比例（两侧内点选面，在同一 3D 位置比较 UV）。
 
     threed × bbox_diag 限制源样点与低模表面的对应距离。任一侧不支持
@@ -235,6 +256,11 @@ def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
     atlas_new : True 时与原高模 chart 无对应（如 R5 新图集），preserved/destroyed
                 记 None（N/A），仅统计低模自身新增缝。
     """
+    cfg = _uv_params.bind_legacy_options(
+        normalize_seam_breakage_params, _SEAM_BREAKAGE_LEGACY_KEYS,
+        legacy, options, "seam_breakage")
+    bbox_diag = cfg["bbox_diag"]
+    uv_sep, threed, atlas_new = cfg["uv_sep"], cfg["threed"], cfg["atlas_new"]
     Vh_w, Fh_w = _weld(high_V, high_F)
     Vl_w, Fl_w = _weld(low_V, low_F)
     h_root = _chart_root(Fh_w, high_UV)
