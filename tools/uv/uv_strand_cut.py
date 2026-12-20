@@ -177,7 +177,21 @@ def forward_masks(count, ids, radians, forward):
     return masks
 
 
-def cluster(points, faces, triangles, growth, strength, span=None, forward=None):
+_CLUSTER_DEFAULTS = {"span": None, "forward": None}
+_CLUSTER_LEGACY_KEYS = ("span", "forward")
+normalize_cluster_params = _uv_params.make_param_normalizer(_CLUSTER_DEFAULTS, "cluster")
+
+
+def cluster(points, faces, triangles, growth, strength, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _CLUSTER_LEGACY_KEYS]
+    if bad:
+        raise TypeError("cluster() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_CLUSTER_LEGACY_KEYS):
+        raise TypeError("cluster() takes from 5 to 7 positional arguments but %d were given"
+                        % (len(legacy) + 5))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_cluster_params, _CLUSTER_LEGACY_KEYS, legacy, options, "cluster")
+    span, forward = cfg["span"], cfg["forward"]
     """Merge adjacent faces by direction coherence per saved seam length, excluding overlaps."""
     edges, adjacent = metrics.build_edges(faces)
     graph = [defaultdict(float) for _ in faces]

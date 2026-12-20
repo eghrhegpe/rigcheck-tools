@@ -186,5 +186,46 @@ class StrandCutTests(unittest.TestCase):
                 call()
 
 
+    def test_cluster_options_and_call_modes(self):
+        points = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
+        faces = np.array([[0, 1, 2], [1, 3, 2]])
+        triangles = points[faces, :2]
+        growth = {0: np.array([0., -1., 0.]), 1: np.array([0., -1., 0.])}
+        flip = {0: np.array([0., -1., 0.]), 1: np.array([0., 1., 0.])}
+        forward = np.array([True, True])
+        self.assertEqual(strand.normalize_cluster_params(),
+                         {"span": None, "forward": None})
+        base = strand.cluster(points, faces, triangles, growth, 16)
+        pos = strand.cluster(points, faces, triangles, growth, 16, 0.01, forward)
+        par = strand.cluster(points, faces, triangles, growth, 16,
+                             params={"span": 0.01, "forward": forward})
+        both = strand.cluster(points, faces, triangles, growth, 16, span=0.01, forward=forward)
+        for got in (pos, par, both):
+            np.testing.assert_array_equal(got[0], pos[0])
+            self.assertEqual(got[1], pos[1])
+        np.testing.assert_array_equal(base[0], both[0])
+        self.assertEqual(base[1], both[1])
+        flipped = strand.cluster(points, faces, triangles, flip, 16)
+        self.assertNotEqual(set(flipped[0]), set(base[0]))
+        par_override = strand.cluster(points, faces, triangles, growth, 16,
+                                      params={"span": 0.01}, span=None)
+        np.testing.assert_array_equal(par_override[0], base[0])
+        self.assertEqual(par_override[1], base[1])
+        for bad_call, error in (
+            (lambda: strand.normalize_cluster_params({"nope": 1}), ValueError),
+            (lambda: strand.normalize_cluster_params(nope=1), TypeError),
+            (lambda: strand.cluster(points, faces, triangles, growth, 16, 0.01,
+                                    span=0.01), TypeError),
+            (lambda: strand.cluster(points, faces, triangles, growth, 16, 0.01,
+                                    params={"span": 0.01}), TypeError),
+            (lambda: strand.cluster(points, faces, triangles, growth, 16,
+                                    foo=1), TypeError),
+            (lambda: strand.cluster(points, faces, triangles, growth, 16, 0.01,
+                                    forward, 1), TypeError),
+        ):
+            with self.assertRaises(error):
+                bad_call()
+
+
 if __name__ == '__main__':
     unittest.main()
