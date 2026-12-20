@@ -2,6 +2,7 @@
 
 用法:
   blender -b <blend> --factory-startup -P skirt/skirt_audit_chain.py -- <tag>
+仓根运行默认写工具仓 .work/skirt-audit/；其他 cwd 保持原位。
 
 输出: audit_<tag>.json，并打印 CUT 附近的逐帧极值。
   vel_mm   : 该帧相对上一帧的顶点最大位移
@@ -14,6 +15,7 @@ from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from paths import experiment_output_path  # noqa: E402
 from proc_io import write_json  # noqa: E402
 import json
 import sys
@@ -73,7 +75,8 @@ for i, f in enumerate(FR):
         acc = np.linalg.norm(p - 2 * pm + pmm, axis=1).max() * 1000.0
     rows.append({"f": f, "vel_mm": float(vel), "acc_mm": float(acc), "nrm_deg": float(nrm), "nv": int(len(p))})
 
-write_json("audit_%s.json" % TAG, rows, indent=1, ensure_ascii=True)
+output = experiment_output_path("audit_%s.json" % TAG, "skirt-audit", tool_root=_RIGCHECK_ROOT)
+write_json(output, rows, indent=1, ensure_ascii=True)
 print("AUDIT", TAG, "nv", rows[0]["nv"])
 for r in rows:
     if 24 <= r["f"] <= 34:

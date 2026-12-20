@@ -6,7 +6,7 @@
 from pathlib import Path
 import os
 
-from paths_hash import LOGICAL_TOOL_PREFIX, get_roots, reports_root  # noqa: E402  报告根唯一事实源（与 paths_hash 同源）
+from paths_hash import LOGICAL_TOOL_PREFIX, get_roots, main_repo_root, reports_root  # noqa: E402  报告根唯一事实源（与 paths_hash 同源）
 
 HERE = Path(__file__).resolve().parent
 REPORTS = reports_root()
@@ -71,6 +71,18 @@ def legacy_root(name: str) -> Path:
 
 def vrt_fixture_root(name: str) -> Path:
     return FIXTURES_VRT / name
+
+
+def experiment_output_path(filename: str, experiment: str, *, tool_root=HERE, cwd=None) -> Path:
+    """默认探针产物不落仓根；独立工作目录保留原来的相对输出。"""
+    leaf = Path(filename)
+    if leaf.name != filename or filename in {"", ".", ".."} or "\\" in filename:
+        raise ValueError(f"实验产物文件名不能包含目录: {filename!r}")
+    tool = Path(tool_root).resolve()
+    here = Path(cwd).resolve() if cwd is not None else Path.cwd().resolve()
+    main = main_repo_root(tool).resolve()
+    at_main = here == main and (main / "docs").is_dir() and (main / "AGENTS.md").is_file()
+    return tool / ".work" / experiment / leaf if here == tool or at_main else leaf
 
 
 def compat_visual_proof_root(reports: Path | None = None) -> Path:

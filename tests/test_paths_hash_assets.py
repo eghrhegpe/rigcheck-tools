@@ -357,6 +357,27 @@ def test_main_repo_root_finds_unique_sibling_checkout_in_hub():
         assert paths_hash.main_repo_root(tool) == hub
 
 
+def test_experiment_output_only_redirects_recognized_roots():
+    from paths import experiment_output_path
+    with tempfile.TemporaryDirectory() as td:
+        hub = Path(td)
+        main = hub / "main"
+        tool = main / "_rigcheck"
+        tool.mkdir(parents=True)
+        (main / "docs").mkdir()
+        (main / "AGENTS.md").touch()
+        temp = hub / "probe"
+        temp.mkdir()
+        standalone = hub / "standalone"
+        standalone.mkdir()
+        for name in ("audit_demo.json", "props_demo.json"):
+            expected = tool / ".work" / "skirt-audit" / name
+            for cwd in (tool, main):
+                assert experiment_output_path(name, "skirt-audit", tool_root=tool, cwd=cwd) == expected
+            assert experiment_output_path(name, "skirt-audit", tool_root=tool, cwd=temp) == Path(name)
+            assert experiment_output_path(name, "skirt-audit", tool_root=standalone, cwd=hub) == Path(name)
+
+
 if __name__ == "__main__":
     bad = 0
     tests = (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back,
@@ -369,7 +390,8 @@ if __name__ == "__main__":
              test_roots_env_dist_assets_captured_and_asset_alias_unified,
              test_is_tree_root_classifies_main_assets_dist_and_leaf,
              test_report_candidates_dedup_and_target_pick_fallback,
-             test_main_repo_root_finds_unique_sibling_checkout_in_hub)
+             test_main_repo_root_finds_unique_sibling_checkout_in_hub,
+             test_experiment_output_only_redirects_recognized_roots)
     for fn in tests:
         try:
             fn()
