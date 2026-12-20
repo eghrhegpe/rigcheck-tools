@@ -8,6 +8,8 @@ import math
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -193,3 +195,67 @@ def test_run_blender_lscm_unwrap_tube_optional():
             p = VT2[list(ft[:3])]
             area2 = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])
             assert abs(area2) > 1e-12
+
+
+def _expect_error(fn, exc):
+    try:
+        fn()
+    except exc:
+        return
+    raise AssertionError("expected parameter error")
+
+
+def test_semantic_seam_param_modes_and_bind_legacy():
+    V, F = _tube(nt=8, ny=4)
+    ids = list(range(len(F)))
+    kw = dict(theta0=math.pi, axis=1, plane=(0, 2), radius_mode="median", nb=4, scale=2.0)
+    a = SS.cylinder_strip_uv(V, F, ids, **kw)
+    b = SS.cylinder_strip_uv(V, F, ids, params=kw)
+    c = SS.cylinder_strip_uv(V, F, ids, *kw.values())
+    d = SS.cylinder_strip_uv(V, F, ids, math.pi, 1, (0, 2), "median", 4, 2.0)
+    assert a == b == c == d
+    assert SS.normalize_cylinder_strip_uv_params()["nb"] == 12
+    for bad, exc in ((lambda: SS.cylinder_strip_uv(V, F, ids, bogus=1), TypeError),
+                     (lambda: SS.cylinder_strip_uv(V, F, ids, params={"bogus": 1}), ValueError),
+                     (lambda: SS.cylinder_strip_uv(V, F, ids, 1.0, theta0=2.0), TypeError),
+                     (lambda: SS.cylinder_strip_uv(V, F, ids, 1, 2, 3, 4, 5, 6, 7), TypeError)):
+        _expect_error(bad, exc)
+
+    calls = []
+
+    def fake_argv(blender, *args, **kwargs):
+        calls.append((blender, args, kwargs))
+        return ["BLENDER"] + list(args)
+
+    def fake_capture(cmd, timeout=None):
+        calls.append((list(cmd), timeout))
+        with open(cmd[3], "w", encoding="utf-8") as fh:
+            fh.write("v 0 0 0\n")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    with tempfile.TemporaryDirectory() as td:
+        blender = os.path.join(td, "blender")
+        open(blender, "w", encoding="utf-8").close()
+        out = os.path.join(td, "out.obj")
+        kw2 = dict(method="MINIMUM_STRETCH", margin=0.01, blender=blender,
+                   pack=False, pack_rotate=False, timeout=12)
+        verts = V.tolist()
+        faces = F
+        seams = [(0, 1)]
+        with patch.object(SS, "blender_argv", fake_argv), patch.object(SS, "run_capture", fake_capture):
+            a2 = SS.run_blender_lscm_unwrap(verts, faces, seams, out, **kw2)
+            b2 = SS.run_blender_lscm_unwrap(verts, faces, seams, out, params=kw2)
+            c2 = SS.run_blender_lscm_unwrap(verts, faces, seams, out, *kw2.values())
+        assert a2 == b2 == c2 == out
+        assert len(calls) == 6
+        assert calls[0][0] == calls[2][0] == calls[4][0]
+        assert calls[0][1][2:] == calls[2][1][2:] == calls[4][1][2:]
+        assert calls[0][2] == calls[2][2] == calls[4][2]
+        assert calls[1][0][3:] == calls[3][0][3:] == calls[5][0][3:]
+        assert calls[1][1] == calls[3][1] == calls[5][1] == 12
+        assert SS.normalize_run_blender_lscm_unwrap_params()["method"] == "ANGLE_BASED"
+        for bad, exc in ((lambda: SS.run_blender_lscm_unwrap(verts, faces, seams, out, bogus=1), TypeError),
+                         (lambda: SS.run_blender_lscm_unwrap(verts, faces, seams, out, params={"bogus": 1}), ValueError),
+                         (lambda: SS.run_blender_lscm_unwrap(verts, faces, seams, out, "m", method="x"), TypeError),
+                         (lambda: SS.run_blender_lscm_unwrap(verts, faces, seams, out, 1, 2, 3, 4, 5, 6, 7), TypeError)):
+            _expect_error(bad, exc)
