@@ -91,7 +91,7 @@ def structure_probe(model: Path) -> dict:
 def joint_names(model: Path) -> list:
     """骨架里的骨名（只读 JSON 块，不读 bin）。拿不到就回空表，调用方降级。"""
     try:
-        from tools.glb.glbchunk import parse_strict
+        from core.glbchunk import parse_strict
         g, _binc, _n = parse_strict(str(model))
     except Exception:                # noqa: BLE001 - 名字读不出=解剖层不可用，不是判词
         return []

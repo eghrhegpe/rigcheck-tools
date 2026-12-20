@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
-from tools.glb import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
+from core import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))   # -I 会把脚本目录一并摘掉
 from rigcheck_util import ensure_utf8_stdio as _u8, get_roots; _u8()   # 编码兜底放 import 期（main 前统一 stdout 编码）；docs/143 修复 #6

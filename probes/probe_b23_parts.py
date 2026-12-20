@@ -17,7 +17,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
-from tools.glb import glbchunk
+from core import glbchunk
 
 import core.cli as CL
 import core.partclass as PC

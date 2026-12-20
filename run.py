@@ -509,7 +509,7 @@ def cmd_unpack(a) -> int:
     if not path.is_file() or path.suffix.lower() != ".glb":
         print(f"用法错误：unpack 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
         return 2
-    from tools.glb import glbchunk
+    from core import glbchunk
     js, _ = None, None
     try:
         js, _ = glbchunk.load(path)
@@ -545,8 +545,8 @@ def cmd_unpack(a) -> int:
 def cmd_eyeprobe(a) -> int:
     """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
     from eye import eye_island_probe as eip
-    from tools.glb import glbchunk
-    from tools.glb.glbchunk import MeshoptCompressed as glbchunk_meshopt
+    from core import glbchunk
+    from core.glbchunk import MeshoptCompressed as glbchunk_meshopt
     path = Path(a.path)
     if not path.is_file() or path.suffix.lower() != ".glb":
         print(f"用法错误：eyeprobe 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)

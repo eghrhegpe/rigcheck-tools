@@ -103,7 +103,7 @@ def load_glb_mesh(path):
     逐位一致——旧实现显式检查 mode != 4 跳过）。mesh_cloud 出 **0-based** 面，
     这里 +1 转成 load_obj 的 1-based 契约 ⇒ 对外契约一字不变（tools/part/obj_three.py 依赖 1-based）。
     """
-    from tools.glb.glbchunk import mesh_cloud as _mesh_cloud
+    from core.glbchunk import mesh_cloud as _mesh_cloud
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
         raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 Blender）")
     nv, (xs, ys, zs), faces = _mesh_cloud(path, require_tri=True)

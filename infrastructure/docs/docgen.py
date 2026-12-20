@@ -437,7 +437,7 @@ def _anims_of(path: Path) -> list[str] | str:
         key = (str(path), st.st_mtime_ns, st.st_size)
         if key in _ANIM_CACHE:
             return _ANIM_CACHE[key]
-        from tools.glb import glbchunk
+        from core import glbchunk
         js, _ = glbchunk.load(path)
         names = [a.get("name") or f"anim{i}"
                  for i, a in enumerate(js.get("animations") or [])]

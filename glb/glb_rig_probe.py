@@ -14,7 +14,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import sys, json, glob
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 
 A = sys.argv[1:]
 path = A[0]

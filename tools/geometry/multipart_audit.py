@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import struct  # noqa: E402
 
-from tools.glb import glbchunk  # noqa: E402  容器/accessor 唯一实现
+from core import glbchunk  # noqa: E402  容器/accessor 唯一实现
 from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 glb_uv_peek 同源）
 import rigcheck_util  # noqa: E402
 from glb.glb_uv_peek import image_size  # noqa: E402  JPEG SOF / PNG IHDR 唯一实现

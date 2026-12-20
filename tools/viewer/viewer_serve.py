@@ -17,7 +17,7 @@ from urllib.parse import urlparse, quote, unquote, parse_qs
 
 from paths_hash import sha256_file, sha256_of, reports_root, LOGICAL_TOOL_PREFIX  # noqa: E402
 from paths import reports_url as _reports_url, tool_url as _tool_url  # noqa: E402
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
 from rigcheck_util import implicit_main_outfit
@@ -1474,7 +1474,7 @@ def _uv_mesh(adir, stem):
         return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
                          "读数仍有效，几何视图跳过"}
     try:
-        from tools.glb import glbchunk
+        from core import glbchunk
         before = os.stat(glb)
         doc, binb = glbchunk.load(glb)
         accs = doc.get("accessors") or []

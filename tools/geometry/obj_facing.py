@@ -142,7 +142,7 @@ def load_glb_cloud(path, weld=True):
     """
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
         raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 --in-blender）")
-    from tools.glb.glbchunk import mesh_cloud as _mesh_cloud
+    from core.glbchunk import mesh_cloud as _mesh_cloud
     raw_nv, (xs, ys, zs), faces = _mesh_cloud(path, require_tri=True)
     verts = [(xs[i], ys[i], zs[i]) for i in range(raw_nv)]
     if not verts:

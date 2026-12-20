@@ -36,7 +36,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
 from tex.tex_structure_probe import island_labels  # noqa: E402
 

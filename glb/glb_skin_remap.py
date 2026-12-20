@@ -21,7 +21,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from PIL import Image
 
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 from diagnostics.probes import rebake_probe as rb  # noqa: E402
 from diagnostics.probes.rebake_probe import bake, fidelity  # noqa: E402
 from tools.uv.xatlas_pack import atlas_generate  # noqa: E402

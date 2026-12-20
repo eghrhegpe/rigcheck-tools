@@ -977,7 +977,7 @@ def topn_weight(w, vi):
 def load_glb_or_exit(path):
     """容器解析走 glbchunk；不是 GLB 就打一行并 SystemExit(2)（CLI 探针的统一失败语义）。"""
     import sys as _s
-    from tools.glb import glbchunk
+    from core import glbchunk
     try:
         return glbchunk.load(path)
     except (OSError, ValueError) as e:

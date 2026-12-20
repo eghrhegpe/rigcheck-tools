@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
 
-from tools.glb.glbchunk import load, node_world_matrices, read_accessor, mesh_cloud  # noqa: E402
+from core.glbchunk import load, node_world_matrices, read_accessor, mesh_cloud  # noqa: E402
 
 _IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
              0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]

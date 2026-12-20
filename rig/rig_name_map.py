@@ -16,7 +16,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys, re, argparse
 from rigcheck_util import write_json  # noqa: E402
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 
 CANON = {   # 各族"标准名"，优先于家族正则：改名半途时旧名不得抢槽
  "hips": ["hips", "Hips", "下半身", "センター"], "spine": ["spine", "Spine", "上半身"],

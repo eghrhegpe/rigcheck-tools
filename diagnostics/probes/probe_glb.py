@@ -11,7 +11,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 import struct
 
 def load_glb_json(path):

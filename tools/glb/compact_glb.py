@@ -11,7 +11,7 @@ if _ARCH_ROOT not in _arch_sys.path:
 import argparse, os, sys, json, struct
 import numpy as np
 from glb import glb_skin_remap as B
-from tools.glb import glbchunk
+from core import glbchunk
 
 
 def collect(js):

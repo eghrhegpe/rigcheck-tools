@@ -22,7 +22,7 @@ import re
 import struct
 import sys
 from rigcheck_util import read_json  # noqa: E402
-from tools.glb import glbchunk  # noqa: E402
+from core import glbchunk  # noqa: E402
 
 HAIR_RE = re.compile(r"^h\d+_\d+$")
 SKIRT_RE = re.compile(r"^SKIRT-(\d+)-(\d+)$")

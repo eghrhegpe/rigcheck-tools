@@ -27,7 +27,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import riglib
 import sys, os, json, struct, math
 
-from tools.glb import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
+from core import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
 from core.image_header import png_dimensions, pot_dimensions, pot_summary  # noqa: E402
 from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
