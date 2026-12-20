@@ -14,8 +14,8 @@ if os.path.dirname(os.path.abspath(__file__)) not in _sys.path:
 import common  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
-REMESH = '/tmp/bench_full/remesh'
-ASSETS = '/tmp/bench_full/assets'
+REMESH = common.REMESH
+ASSETS = common.ASSETS
 OUT_JSON = os.path.join(common.ROOT, 'round2', 'B', 'data', 'gradient_decimate.json')
 TARGETS = [10000, 20000]
 # 最差资产 + S032 对照

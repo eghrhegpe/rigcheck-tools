@@ -141,10 +141,20 @@ def resolve_asset(name: str, asset_root: Path | None, repo: Path = _ROOT) -> Pat
 
 
 def _rel_or_abs(path: Path, base: Path | None = None) -> str:
+    p = Path(path)
     try:
-        return str(path.resolve().relative_to((base or _ROOT).resolve()))
+        return str(p.resolve().relative_to((base or _ROOT).resolve()))
     except Exception:
-        return str(path)
+        pass
+    # 资产在主仓（如 rigcheck-dist/）时不在工具仓根下：再按工具仓/资产仓逻辑根相对化
+    try:
+        from rigcheck_util import repo_rel
+        rel = str(repo_rel(str(p))).replace("\\", "/")
+        if rel and rel != str(p):
+            return rel
+    except Exception:
+        return str(p)
+    return str(p)
 
 
 def _tool_scripts(case: RegressionCase) -> list[Path]:

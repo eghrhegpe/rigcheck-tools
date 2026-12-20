@@ -1,10 +1,10 @@
 """面数梯度低模 UV：uvunwrap 展平 10k/20k 低模（参数同 full/scripts/bake_full_prep.py，
 max_chart_angle=60 回退）。5k 已有 UV 复用。
-用法：/tmp/uvenv/bin/python gradient_prep.py
+用法：python3 gradient_prep.py（需装有 uvunwrap 的外部解释器，可用 UVENV_PY 指定）
 """
 import sys, json, time, os, importlib
 import numpy as np
-# uvunwrap 只装在 /tmp/uvenv 外部环境（不进仓库依赖），按需加载
+# uvunwrap 只装在外部环境（不进仓库依赖），按需加载
 uvunwrap = importlib.import_module('uvunwrap')
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
@@ -14,8 +14,8 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import common  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
-REMESH = '/tmp/bench_full/remesh'
-BAKE = '/tmp/bench_full/bake'
+REMESH = common.REMESH
+BAKE = common.BAKE
 AIDS = ['S104', 'S096', 'S131', 'S107', 'S108', 'S109', 'S032']
 TARGETS = [10000, 20000]
 OUT_JSON = os.path.join(common.ROOT, 'round2', 'B', 'data', 'gradient_uv.json')

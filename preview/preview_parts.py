@@ -171,7 +171,7 @@ def render(a, objs):
 def make_sheet(a, meta):
     import shutil
     here = str(TOOL_REPO_ROOT)
-    py = shutil.which("python3") or "/usr/bin/python3"
+    py = sys.executable or shutil.which("python3") or "python3"
     outdir = os.path.abspath(a.outdir)
     views = [v.strip() for v in a.views.split(",") if v.strip()]
     title = a.title or ("%s · %s · %d视图" % (a.tag, meta["mode"], len(views)))

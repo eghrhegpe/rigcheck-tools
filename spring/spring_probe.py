@@ -200,13 +200,13 @@ def resolve_node_modules(cli_arg: str | Path | None = None) -> Path:
 
 
 def _resolve_node() -> str:
+    env_bin = os.environ.get("RIGCHECK_SPRING_NODE") or os.environ.get("NODE_BIN")
+    if env_bin and os.path.exists(env_bin):
+        return env_bin
     found = shutil.which("node")
     if found:
         return found
-    fallback = "/opt/nodejs/22/bin/node"
-    if os.path.exists(fallback):
-        return fallback
-    raise SpringProbeError("PATH 上找不到 node，且 /opt/nodejs/22/bin/node 不存在")
+    raise SpringProbeError("PATH 上找不到 node（可用 RIGCHECK_SPRING_NODE/NODE_BIN 指定可执行文件）")
 
 
 def run_runtime(

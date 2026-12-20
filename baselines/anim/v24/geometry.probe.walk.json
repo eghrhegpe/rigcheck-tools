@@ -6,7 +6,7 @@
  "environment": {
   "asset": "baselines/anim/v24/_work/20261219_223337_228294/geometry.probe.walk/prep/walk_smoke.blend",
   "asset_sha256": "79f89758193a76317bb1aa1ae2f190b6f980fc23b21bf2247c5581e5bde5d740",
-  "source_asset": "/home/user/dev/AI-3d-model-library/rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
+  "source_asset": "rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v24.blend",
   "source_asset_sha256": "c4aabfdac5d6d3d87f4b78e9d48d31bbe2a880ebcb71c571df2a47d0ae82df0c",
   "prepare_signature": "60496c2fea941851",
   "blender_version": "Blender 5.2.5 LTS",

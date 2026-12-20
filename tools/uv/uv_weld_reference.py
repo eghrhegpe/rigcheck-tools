@@ -300,6 +300,15 @@ def write_patch_obj(path, V, VT, F, FT, name="uv_weld_reference"):
     return path
 
 
+def _source_label(source_obj) -> str:
+    """来源标注：仓内写仓库相对，仓外只留文件名（sha256 才是身份；下游不解析此字段）。"""
+    ap = os.path.abspath(source_obj)
+    rel = str(paths_hash.repo_rel(ap))
+    if rel != ap:
+        return rel
+    return os.path.basename(ap)
+
+
 def write_reference(out_dir, source_obj, islands, target_cut_mm=None, name=None):
     """抽离并写 ref.obj / cut.json / manifest.json 到 out_dir。"""
     t0 = time.time()
@@ -325,7 +334,7 @@ def write_reference(out_dir, source_obj, islands, target_cut_mm=None, name=None)
         "is_original_target": False,
         "note": "本机真实资产抽离的固定参照物；不是原始 392 岛基线，也不能替代原目标资产验收。",
         "source": {
-            "path": os.path.abspath(source_obj),
+            "path": _source_label(source_obj),
             "sha256": paths_hash.file_digest(source_obj),
             "faces": len(F),
             "vertices_raw": len(V),

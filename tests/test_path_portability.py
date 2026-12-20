@@ -335,6 +335,61 @@ def test_no_machine_bound_literals():
                 + ("：" + "；".join(bad[:5]) if bad else ""))
 
 
+def test_tracked_data_and_config_portability():
+    """受控基线/夹具里的路径字段与 bench/工具配置不再绑定本机临时目录或系统前缀。"""
+    print("· 基线数据、夹具与 bench 配置：路径不写死本机前缀")
+    import json
+    from paths_hash import REPO_ROOT, TOOL_REPO_ROOT
+    from tools.gate import anim_regression as AR
+    from view import view_baseline_store as VBS
+
+    man = json.loads((HERE / "baselines/anim/v24/manifest.json").read_text(encoding="utf-8"))
+    bad_anim = []
+    for cid, entry in man.get("cases", {}).items():
+        env = entry.get("environment") or {}
+        for k in ("asset", "source_asset"):
+            val = env.get(k) or ""
+            if Path(val).is_absolute() or _machine_bound_literal(val):
+                bad_anim.append(f"{cid}.{k}={val[:50]}")
+    ck(not bad_anim, f"anim v24 环境路径为仓库相对：{bad_anim[:2]}")
+
+    c2 = json.loads((HERE / "baselines/c2/baseline_edges.json").read_text(encoding="utf-8"))
+    shots = [e.get("shots_dir") for a, vs in (c2.get("assets") or {}).items()
+             for v, es in vs.items() for h, e in es.items() if e.get("shots_dir")]
+    ck(bool(shots) and all(not Path(x).is_absolute() and not _machine_bound_literal(x) for x in shots),
+       f"C2 基线 shots_dir 为仓库相对（{len(shots)} 条）")
+
+    fixture = json.loads((HERE / "fixtures/uv/weld_reference/manifest.json").read_text(encoding="utf-8"))
+    src_path = (fixture.get("source") or {}).get("path", "")
+    ck(bool(src_path) and not Path(src_path).is_absolute() and not _machine_bound_literal(src_path),
+       f"UV 夹具来源不写本机绝对路径：{src_path}")
+
+    rel = AR._rel_or_abs(REPO_ROOT / "rigcheck-dist" / "x.blend", TOOL_REPO_ROOT)
+    ck(not Path(rel).is_absolute(), f"anim_regression 环境路径相对化：{rel}")
+    stored = VBS._portable_dir(TOOL_REPO_ROOT / "reports" / "shots" / "__probe__")
+    ck(not Path(stored).is_absolute(), f"view_baseline_store shots_dir 写入相对：{stored}")
+
+    import ast
+    bad_cfg = []
+    for f in ("bench_round2_b/common.py", "bench_round2_b/gradient_decimate.py",
+              "bench_round2_b/gradient_prep.py", "spring/spring_probe.py",
+              "preview/preview_parts.py"):
+        tree = ast.parse((HERE / f).read_text(encoding="utf-8"))
+        docs = set()
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                b = getattr(n, "body", None)
+                if (b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant)
+                        and isinstance(b[0].value.value, str)):
+                    docs.add(id(b[0].value))
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                if ("/tmp/" in n.value or "/opt/nodejs" in n.value
+                        or "/usr/bin/python3" in n.value or _machine_bound_literal(n.value)):
+                    bad_cfg.append(f"{f}:{n.lineno} {n.value[:50]}")
+    ck(not bad_cfg, f"bench/工具配置无 /tmp、/opt、/usr/bin/python3 字面量：{bad_cfg[:2]}")
+
+
 def main() -> int:
     ensure_utf8_stdio()   # 打印 ✓/✗ 撞 GBK 控制台会崩（docs/143 修复 #6）
     print("test_path_portability：治理层可移植性闸门回归")
@@ -342,6 +397,7 @@ def main() -> int:
                test_abs_readout_does_not_cache_replaced_bytes, test_abs_readout_invalidates_old_cache_and_reuses_current,
                test_relocate_root_aware,
                test_abs_path_gate_uses_active_tool_and_csv,
+               test_tracked_data_and_config_portability,
                test_no_machine_bound_literals):
         fn()
     if FAILS:

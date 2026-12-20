@@ -26,8 +26,13 @@ def rewrite(doc, shots_root=None):
                     name = Path(sd).name
                     new = str(Path(shots_root or paths.SHOTS) / name)
                     if Path(new).is_dir():
-                        e["shots_dir"] = new
-                        rows.append((a, v, h, old, new))
+                        try:
+                            from rigcheck_util import repo_rel
+                            stored = str(repo_rel(new))
+                        except Exception:
+                            stored = new
+                        e["shots_dir"] = stored
+                        rows.append((a, v, h, old, stored))
                     else:
                         rows.append((a, v, h, old, "TARGET_MISSING:" + new))
     return rows

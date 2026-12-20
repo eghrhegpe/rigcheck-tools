@@ -5,7 +5,8 @@
  "is_original_target": false,
  "note": "本机真实资产抽离的固定参照物；不是原始 392 岛基线，也不能替代原目标资产验收。",
  "source": {
-  "path": "/home/user/Doubao/chats/38461212209686018/uv_tuning/v4_welded_legalized.obj",
+  "path": "uv_tuning/v4_welded_legalized.obj",
+  "origin": "原会话 38461212209686018 工作目录（未随仓；仅来源记录，下游不读取 path）",
   "sha256": "b36c9a5b7e11d15ce9b0969219ccbe46e7345ab3ae9a5e5387ccbc688e881ada",
   "faces": 50269,
   "vertices_raw": 38785,

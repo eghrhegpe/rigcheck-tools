@@ -234,8 +234,13 @@ def cmd_shots(a) -> int:
                     vrt_dir = outdir / "vrt" / a.env_hash
                     for view, ent in baseline_edges.items():
                         sd = (ent or {}).get("shots_dir")
-                        if sd and Path(sd).is_dir() and view in detail:
-                            _VR.make_panel(Path(sd), outdir, vrt_dir, view)
+                        if sd:
+                            sp = Path(sd)
+                            if not sp.is_absolute():
+                                from rigcheck_util import resolve as _resolve_stored
+                                sp = Path(_resolve_stored(sd))
+                            if sp.is_dir() and view in detail:
+                                _VR.make_panel(sp, outdir, vrt_dir, view)
                     rep["vrt_report_path"] = str(vrt_dir)
                     print(f"VRT_REPORT {vrt_dir}")
                 c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)

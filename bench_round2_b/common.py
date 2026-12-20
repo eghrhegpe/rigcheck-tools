@@ -1,7 +1,9 @@
 """B 组（混合烘焙 + 自适应面数预算）公共口径。
 
 复用 full/scripts/analyze_bake_full.py 的指标定义，不改动 full/ 历史基线与已有
-tb_Sxxx / tb_tight_Sxxx 缓存。所有新烘焙结果写入 /tmp/bench_full/bake/r2_* 目录。
+tb_Sxxx / tb_tight_Sxxx 缓存。所有新烘焙结果写入 <临时目录>/bench_full/bake/r2_* 目录
+（临时根默认系统 tempfile.gettempdir()，可用 BENCH_TMP_DIR 覆盖；bake/remesh/assets 子目录
+也可分别用 BENCH_BAKE_DIR / BENCH_REMESH_DIR / BENCH_ASSETS_DIR 覆盖）。
 
 线程约束：重计算单进程，OMP/OPENBLAS/RAYON 线程数 1–2。
 """
@@ -10,7 +12,7 @@ _boot_ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(_
 if _boot_ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _boot_ROOT)
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
-import os, re, json, time, subprocess, sys
+import os, re, json, time, subprocess, sys, tempfile
 
 _ROOT = str(TOOL_REPO_ROOT)
 from proc_io import run_capture, write_json  # noqa: E402
@@ -28,7 +30,6 @@ def _bench_root():
         _rooted_main = Path(_MAIN_REPO) / "upstream"
     for base in (_rooted_main,
                  Path(_MAIN_REPO) / "upstream",
-                 Path(_ROOT).parent / "AI-3d-model-library" / "upstream",
                  Path(_ROOT).parent / "upstream"):
         cand = base / "bench-2026-12-19"
         if cand.is_dir():
@@ -39,12 +40,14 @@ ROOT = _bench_root()
 FULL = os.path.join(ROOT, 'full')
 TB = os.environ.get("TEXTURE_BAKER_BIN") or os.path.join(
     os.path.dirname(ROOT), 'ref', 'texture-baker', 'target', 'release', 'texture-baker')
-BAKE = '/tmp/bench_full/bake'
-REMESH = '/tmp/bench_full/remesh'
-ASSETS = '/tmp/bench_full/assets'
+_TMP_ROOT = os.environ.get("BENCH_TMP_DIR") or tempfile.gettempdir()
+_FULL_TMP = os.path.join(_TMP_ROOT, "bench_full")
+BAKE = os.environ.get("BENCH_BAKE_DIR") or os.path.join(_FULL_TMP, "bake")
+REMESH = os.environ.get("BENCH_REMESH_DIR") or os.path.join(_FULL_TMP, "remesh")
+ASSETS = os.environ.get("BENCH_ASSETS_DIR") or os.path.join(_FULL_TMP, "assets")
 from infrastructure.registry import blender_path  # noqa: E402
 BLENDER = blender_path.try_find() or os.environ.get("BLENDER", "")
-UVENV_PY = '/tmp/uvenv/bin/python'
+UVENV_PY = os.environ.get("UVENV_PY") or sys.executable
 
 WIDTH, HEIGHT, DILATION = 512, 512, 4
 

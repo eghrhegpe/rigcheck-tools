@@ -133,6 +133,16 @@ def edges_from_json(left, right) -> tuple[np.ndarray, np.ndarray]:
     return cv(left), cv(right)
 
 
+def _portable_dir(p: Path) -> str:
+    """目录引用写仓库相对（rigcheck_util.repo_rel）；仓外仍保留绝对。"""
+    ap = str(Path(p).resolve())
+    try:
+        from rigcheck_util import repo_rel
+        return str(repo_rel(ap))
+    except Exception:
+        return ap
+
+
 def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
                  approved_by: str, views: list[str], floor: int | None = None,
                  force: bool = False, note: str = "", view_signature: str | None = None) -> dict:
@@ -156,7 +166,7 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
             "right_edges": edges_to_json(left, right)[1],
             "band_fg": E.band_fg(mask),
             "far_components": _far_sigs(mask),
-            "shots_dir": str(Path(shots).resolve()),
+            "shots_dir": _portable_dir(shots),
             "floor": f, "run_min": max(3, h // 256),
             "approved_by": approved_by,
             "approval_note": note,
