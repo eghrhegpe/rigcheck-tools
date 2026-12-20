@@ -27,6 +27,31 @@ import xatlas
 DEFAULT_BRUTE_MAX_TRIS = 80_000
 
 
+def _mesh_arrays(verts, tris):
+    V = np.asarray(verts, dtype=np.float32)
+    F = np.asarray(tris, dtype=np.uint32).reshape(-1, 3)
+    if V.ndim != 2 or V.shape[1] != 3:
+        raise ValueError(f"verts 必须是 (N,3)，收到 {V.shape}")
+    if F.ndim != 2 or F.shape[1] != 3:
+        raise ValueError(f"tris 必须是 (M,3)，收到 {F.shape}")
+    return V, F
+
+
+def _apply_xatlas_options(target, options, prefix, used, label):
+    for key, value in options.items():
+        if not hasattr(target, key):
+            raise AttributeError(f"xatlas.{label}Options 没有字段 {key!r}")
+        setattr(target, key, value)
+        used[prefix + key] = value
+
+
+def _generate_atlas(V, F, opts, chart_opts, normals, verbose):
+    atlas = xatlas.Atlas()
+    atlas.add_mesh(V, F, normals=normals)
+    atlas.generate(chart_options=chart_opts, pack_options=opts, verbose=bool(verbose))
+    return atlas.get_mesh(0)
+
+
 def atlas_generate(verts, tris, *, brute_force=None,
                    rotate_charts_to_axis=True, rotate_charts=True,
                    max_brute_tris=DEFAULT_BRUTE_MAX_TRIS, verbose=False,
@@ -38,17 +63,10 @@ def atlas_generate(verts, tris, *, brute_force=None,
     其余 pack_options 按 xatlas.PackOptions 字段名透传，未知字段直接报错，
     不再静默忽略。
     """
-    V = np.asarray(verts, dtype=np.float32)
-    F = np.asarray(tris, dtype=np.uint32).reshape(-1, 3)
-    if V.ndim != 2 or V.shape[1] != 3:
-        raise ValueError(f"verts 必须是 (N,3)，收到 {V.shape}")
-    if F.ndim != 2 or F.shape[1] != 3:
-        raise ValueError(f"tris 必须是 (M,3)，收到 {F.shape}")
-
+    V, F = _mesh_arrays(verts, tris)
     opts = xatlas.PackOptions()
     if brute_force is None:
         brute_force = len(F) <= int(max_brute_tris)
-
     used = {
         "bruteForce": bool(brute_force),
         "rotate_charts_to_axis": bool(rotate_charts_to_axis),
@@ -57,26 +75,12 @@ def atlas_generate(verts, tris, *, brute_force=None,
     }
     co = xatlas.ChartOptions()
     if chart_options:
-        for key, value in chart_options.items():
-            if not hasattr(co, key):
-                raise AttributeError(f"xatlas.ChartOptions 没有字段 {key!r}")
-            setattr(co, key, value)
-            used["chart." + key] = value
-
-    for key, value in pack_options.items():
-        if not hasattr(opts, key):
-            raise AttributeError(f"xatlas.PackOptions 没有字段 {key!r}")
-        setattr(opts, key, value)
-        used[key] = value
-
+        _apply_xatlas_options(co, chart_options, "chart.", used, "Chart")
+    _apply_xatlas_options(opts, pack_options, "", used, "Pack")
     opts.bruteForce = bool(brute_force)
     opts.rotate_charts_to_axis = bool(rotate_charts_to_axis)
     opts.rotate_charts = bool(rotate_charts)
-
-    atlas = xatlas.Atlas()
-    atlas.add_mesh(V, F, normals=normals)
-    atlas.generate(chart_options=co, pack_options=opts, verbose=bool(verbose))
-    vmapping, indices, uvs = atlas.get_mesh(0)
+    vmapping, indices, uvs = _generate_atlas(V, F, opts, co, normals, verbose)
     return vmapping, indices, uvs, used
 
 
