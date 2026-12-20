@@ -15,7 +15,7 @@ class LiveFamilyHealth(unittest.TestCase):
         """真树必须非空、无重复/抢占引导；不能拿未运行的 F821 当通过。"""
         self.assertIsNotNone(find_spec("flake8"), "全树验收需要 requirements-ci.txt 的 Flake8")
         res = toollint.check_family_health(HERE)
-        self.assertGreater(res["checked"], 0, res)
+        self.assertGreater(res["checked"], 300, "族目录覆盖异常，不能算全树验收")
         self.assertFalse(res["error"], res)
         self.assertFalse(res["skipped"], res)
         self.assertEqual(res["boot_before_doc"], [], res)

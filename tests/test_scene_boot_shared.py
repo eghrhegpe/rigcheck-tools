@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
 """core.scene_boot 场景选择/rest 快照共享实现（假 bpy 纯 Python 测）。"""
 from __future__ import annotations
-import sys, types
+import ast
+import os
+import sys
+import types
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent.parent
@@ -136,7 +140,6 @@ SKIP_DIRS = {".git", "__pycache__", "archive", "probes", "probe", "reports", "te
 
 
 def _is_arm_max(node):
-    import ast
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             and node.func.id == "max" and len(node.args) >= 1
             and isinstance(node.args[0], (ast.ListComp, ast.GeneratorExp))):
@@ -151,7 +154,6 @@ def _is_arm_max(node):
 
 
 def _is_mesh_max(node):
-    import ast
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             and node.func.id == "max" and len(node.args) >= 1
             and isinstance(node.args[0], (ast.ListComp, ast.GeneratorExp))):
@@ -165,35 +167,8 @@ def _is_mesh_max(node):
             and "bpy.data.objects" in ast.unparse(comp.generators[0].iter))
 
 
-def test_no_inline_largest_selection():
-    """原语守卫：活跃代码里最大骨架/最大蒙皮网格的选择只走 core.scene_boot 两函数。"""
-    import ast
-    # 负控：确认守卫抓得住两种旧写法
-    assert _is_arm_max(ast.parse('max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda o: len(o.data.bones))', mode='eval').body)
-    assert _is_mesh_max(ast.parse('max([o for o in bpy.data.objects if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)], key=lambda o: len(o.data.vertices))', mode='eval').body)
-    import warnings
-    bad = []
-    for path in sorted(HERE.rglob("*.py")):
-        rel = path.relative_to(HERE).as_posix()
-        if rel == "core/scene_boot.py" or path.name.startswith("probe"):
-            continue
-        if set(rel.split("/")[:-1]) & SKIP_DIRS:
-            continue
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", SyntaxWarning)
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError):
-            continue
-        for node in ast.walk(tree):
-            if _is_arm_max(node) or _is_mesh_max(node):
-                bad.append(f"{rel}:{node.lineno}")
-    assert not bad, "最大骨架/蒙皮网格选择内联未收敛: %r" % bad[:8]
-
-
 def _is_unhide_loop(node):
     """`for o in bpy.data.objects: o.hide_set(False); o.hide_viewport = False` 的整段。"""
-    import ast
     if not (isinstance(node, ast.For) and isinstance(node.target, ast.Name)
             and isinstance(node.iter, ast.Attribute) and node.iter.attr == "objects"
             and "bpy.data.objects" in ast.unparse(node.iter)):
@@ -210,32 +185,8 @@ def _is_unhide_loop(node):
     return hid == 2
 
 
-def test_no_inline_unhide_all_loop():
-    """原语守卫：全场景取消隐藏只走 core.scene_boot.show_all_objects。"""
-    import ast, warnings
-    assert _is_unhide_loop(ast.parse('for o in bpy.data.objects:\n o.hide_set(False)\n o.hide_viewport = False\n').body[0])
-    bad = []
-    for path in sorted(HERE.rglob("*.py")):
-        rel = path.relative_to(HERE).as_posix()
-        if rel in ("core/scene_boot.py", "tests/test_scene_boot_shared.py") or path.name.startswith("probe"):
-            continue
-        if set(rel.split("/")[:-1]) & SKIP_DIRS:
-            continue
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", SyntaxWarning)
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError):
-            continue
-        for node in ast.walk(tree):
-            if _is_unhide_loop(node):
-                bad.append(f"{rel}:{node.lineno}")
-    assert not bad, "全场景取消隐藏内联未收敛: %r" % bad[:8]
-
-
 def _is_zero_thigh_ik_loop(node):
     """内联清零 thigh_parent.L/R 的 IK_FK（不带属性存在性检查）的循环。"""
-    import ast
     if not isinstance(node, ast.For):
         return False
     it = ast.unparse(node.iter)
@@ -247,30 +198,101 @@ def _is_zero_thigh_ik_loop(node):
     return "IK_FK" in src and ("= 0.0" in src or "= 0" in src)
 
 
-def test_no_inline_zero_thigh_ik_loop():
-    """原语守卫：thigh_parent 的 IK_FK 清零只走 core.foot_pose.zero_thigh_parent_ik_fk。"""
-    import ast, warnings
-    assert _is_zero_thigh_ik_loop(ast.parse('for n in ("thigh_parent.L", "thigh_parent.R"):\n if arm.pose.bones.get(n):\n  arm.pose.bones[n]["IK_FK"] = 0.0\n').body[0])
-    bad = []
-    for path in sorted(HERE.rglob("*.py")):
-        rel = path.relative_to(HERE).as_posix()
-        if rel in ("core/foot_pose.py", "tests/test_scene_boot_shared.py") or path.name.startswith("probe"):
-            continue
-        if set(rel.split("/")[:-1]) & SKIP_DIRS:
-            continue
+def _scene_script_paths(root):
+    """只遍历会参与检查的子树，保留原有路径排序和 probe 排除。"""
+    paths = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        paths.extend(Path(base) / name for name in files
+                     if name.endswith(".py") and not name.startswith("probe"))
+    return sorted(paths)
+
+
+def _inline_scene_sites(root):
+    """一份当前源码快照，同时核对三个原语；不跨调用缓存。"""
+    hits = {"largest": [], "unhide": [], "thigh_ik": []}
+    for path in _scene_script_paths(root):
+        rel = path.relative_to(root).as_posix()
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", SyntaxWarning)
-                tree = ast.parse(path.read_text(encoding="utf-8"))
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
         except (OSError, SyntaxError):
             continue
+        from_shared_scene = rel == "core/scene_boot.py"
+        from_shared_foot = rel == "core/foot_pose.py"
         for node in ast.walk(tree):
-            if _is_zero_thigh_ik_loop(node):
-                bad.append(f"{rel}:{node.lineno}")
-    assert not bad, "thigh_parent IK_FK 清零内联未收敛: %r" % bad[:8]
+            if isinstance(node, ast.Call) and not from_shared_scene:
+                if _is_arm_max(node) or _is_mesh_max(node):
+                    hits["largest"].append(f"{rel}:{node.lineno}")
+            elif isinstance(node, ast.For):
+                if not from_shared_scene and _is_unhide_loop(node):
+                    hits["unhide"].append(f"{rel}:{node.lineno}")
+                if not from_shared_foot and _is_zero_thigh_ik_loop(node):
+                    hits["thigh_ik"].append(f"{rel}:{node.lineno}")
+    return hits
 
 
-CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair), ("最大骨架/网格选择守卫", test_no_inline_largest_selection), ("全场景取消隐藏守卫", test_no_inline_unhide_all_loop), ("thigh IK_FK 清零守卫", test_no_inline_zero_thigh_ik_loop)]
+def test_inline_scene_predicates_detect_old_patterns():
+    assert _is_arm_max(ast.parse(
+        'max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda o: len(o.data.bones))',
+        mode="eval").body)
+    assert _is_mesh_max(ast.parse(
+        'max([o for o in bpy.data.objects if o.type == "MESH" and any(m.type == "ARMATURE" '
+        'for m in o.modifiers)], key=lambda o: len(o.data.vertices))', mode="eval").body)
+    assert _is_unhide_loop(ast.parse(
+        'for o in bpy.data.objects:\n o.hide_set(False)\n o.hide_viewport = False\n').body[0])
+    assert _is_zero_thigh_ik_loop(ast.parse(
+        'for n in ("thigh_parent.L", "thigh_parent.R"):\n if arm.pose.bones.get(n):\n'
+        '  arm.pose.bones[n]["IK_FK"] = 0.0\n').body[0])
+
+
+def test_no_inline_scene_patterns():
+    hits = _inline_scene_sites(HERE)
+    errors = [
+        f"{label}内联未收敛: {hits[key][:8]!r}"
+        for key, label in (("largest", "最大骨架/蒙皮网格选择"),
+                           ("unhide", "全场景取消隐藏"), ("thigh_ik", "thigh_parent IK_FK 清零"))
+        if hits[key]
+    ]
+    assert not errors, "\n".join(errors)
+
+
+def test_inline_scene_scan_preserves_scope_and_rule_exceptions():
+    import tempfile
+    from unittest import mock
+
+    src = (
+        'a = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda o: len(o.data.bones))\n'
+        'for o in bpy.data.objects:\n o.hide_set(False)\n o.hide_viewport = False\n'
+        'for n in ("thigh_parent.L", "thigh_parent.R"):\n arm.pose.bones[n]["IK_FK"] = 0.0\n'
+    )
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        rels = ("tools/active.py", "core/scene_boot.py", "core/foot_pose.py",
+                "tools/probe_ignored.py", "tools/archive/ignored.py")
+        for rel in rels:
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(src, encoding="utf-8")
+        with mock.patch.object(ast, "parse", wraps=ast.parse) as parse:
+            hits = _inline_scene_sites(root)
+        assert parse.call_count == 3, parse.call_count
+        assert hits == {
+            "largest": ["core/foot_pose.py:1", "tools/active.py:1"],
+            "unhide": ["core/foot_pose.py:2", "tools/active.py:2"],
+            "thigh_ik": ["core/scene_boot.py:5", "tools/active.py:5"],
+        }, hits
+
+
+CASES = [
+    ("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers),
+    ("打开场景/网格列表/取消隐藏", test_open_rig_scene),
+    ("最大骨架/网格配对", test_open_rig_pair),
+    ("内联原语负控", test_inline_scene_predicates_detect_old_patterns),
+    ("活跃脚本范围与原语例外", test_inline_scene_scan_preserves_scope_and_rule_exceptions),
+    ("三个内联原语全树守卫", test_no_inline_scene_patterns),
+]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:
