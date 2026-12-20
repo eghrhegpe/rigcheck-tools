@@ -74,3 +74,192 @@ class CutTests(unittest.TestCase):
             a = np.deg2rad([left,right])
             old[:,1] = np.column_stack((np.cos(a),np.sin(a)))
             self.assertAlmostEqual(cut.weld_turn_floor(old,corners)[0],expected)
+
+    def test_straighten_forward_without_splitting(self):
+        old = np.array([[[0.,0.],[1.,0.],[0.,1.]],[[1.,0.],[1.,1.],[0.,1.]]])
+        mesh = np.array([[0,1,2],[1,3,2]])
+        flow = np.tile([.6,-.8], (2,1))
+        np.testing.assert_array_equal(cut.c.local_weld(mesh,old,1,True,growth_uv=flow),old)
+        new = cut.c.local_weld(mesh,old,1,True,growth_uv=flow,straighten=.6)
+        np.testing.assert_array_equal(new[0,[1,2]],new[1,[0,2]])
+        self.assertLess(abs(flow[0] @ (new[0,1:,0]-new[0,0,0])),.6)
+        self.assertTrue(np.all(np.linalg.det(new[:,1:]-new[:,:1])>0))
+
+    def test_crown_no_paid_edges(self):
+        v = np.eye(3)
+        f = np.array([[0,1,2]])
+        self.assertEqual(list(cut.c.crown_moves(v,f,v[f][:,:,:2],set(),1)),[])
+
+    def test_connected_crease_release_requires_net_gain(self):
+        grid = np.array([(x,y) for y in range(5) for x in range(5)],float)
+        faces = np.array([tri for i in range(20) if i%5 != 4
+                          for tri in ((i,i+1,i+6),(i,i+6,i+5))])
+        old = grid[faces]
+        right = old[:,:,0].mean(1) > 2
+        old[right[:,None] & np.isin(faces,[2,7]),0] += .1
+        paid = {tuple(sorted(e)) for e in cut.m.build_edges(faces)[0]}
+        mesh, edges, corners = cut.network(faces,old,paid)
+        crease = np.array([e in ((1,6),(6,11)) for e in edges])
+        def solve(mask, cost):
+            lengths = np.where(crease,cost,2.)
+            return list(cut.crease_paths(faces,old,mesh,corners,lengths,mask,3,8))
+        rows = solve(crease,1.)
+        self.assertEqual(len(rows),1)
+        gain, top, count = rows[0]
+        self.assertEqual((gain,count),(2.,2))
+        ends = top.ravel()[corners]
+        np.testing.assert_array_equal((ends[:,:,0]!=ends[:,:,1]).any(1),crease)
+        self.assertFalse(solve(crease,2.))
+        self.assertFalse(solve(crease & (np.arange(len(edges))!=edges.index((1,6))),1.))
+
+    def test_turn_cone_limits_straightening_both_sides(self):
+        mesh = np.arange(3).reshape(1,3)
+        old = np.array([[[0.,0.],[1.,0.],[0.,1.]]])
+        for sign in (-1,1):
+            flow = np.array([[sign*.8,-.6]])
+            for bounded in (False,True):
+                uv = cut.c.local_weld(mesh,old,1,True,growth_uv=flow,straighten=2.,
+                                      turn_flow=flow if bounded else None)
+                vec = flow[0] @ (uv[0,1:]-uv[0,0])
+                cosine = flow[0] @ vec/np.linalg.norm(vec)
+                self.assertEqual(cosine > np.cos(np.deg2rad(15)),bounded)
+
+    def test_path_seeds_preserve_corner_mapping_and_area(self):
+        v = np.array([[0,0,0],[1,0,0],[1,1,0],[0,1,0],[.4,.5,.1]],float)
+        f = np.array([[0,1,4],[1,2,4],[2,3,4],[3,0,4]])
+        perm = np.array([2,0,4,1,3])
+        old = v[f,:2]*.05 + [.41,.17]
+        for mode in ('rigid','tutte','slim'):
+            seed = cut.c.path_initial(v,f,perm[f],old,mode)
+            uv = seed[perm[f]]
+            self.assertTrue(np.all(np.linalg.det(uv[:,1:]-uv[:,:1])>0))
+            self.assertAlmostEqual(cut.c.area(uv),cut.c.area(old),places=9)
+            shifted = cut.c.path_initial(v,f,perm[f],old+3,mode)
+            np.testing.assert_allclose(shifted,seed+3,atol=1e-9)
+
+    def test_disk_seed_rejects_disconnected_triangles(self):
+        v = np.array([[0,0,0],[1,0,0],[0,1,0],[2,0,0],[3,0,0],[2,1,0]],float)
+        f = np.arange(6).reshape(2,3)
+        for mode in ('tutte','slim'):
+            with self.assertRaises(ValueError):
+                cut.c.path_initial(v,f,f,v[f,:2],mode)
+
+    def test_geometry_rejection_accounting(self):
+        panels = cut.c.panels
+        tri = np.array([[0.,0.],[1.,0.],[0.,1.]])
+        for other, expected in ((tri+2,None),(tri,'overlap'),(tri[::-1],'orientation_or_zero_area'),
+                                (tri*.1+2,'area_ratio'),(tri*np.nan,'nonfinite')):
+            pair = np.stack((tri,other))
+            self.assertEqual(panels.rejection_reason(np.ones(2),pair,2.),expected)
+            self.assertEqual(panels.acceptable(np.ones(2),pair,2.),expected is None)
+
+    def test_positive_step(self):
+        e = np.eye(2)[None]
+        for delta, expected in ((-2*e,.45), (e,1.), (np.diag([-2.,0.])[None],.45),
+                                (np.diag([-4.,-2.])[None],.225)):
+            self.assertAlmostEqual(cut.c.positive_step(e,delta),expected)
+        with self.assertRaises(ValueError):
+            cut.c.positive_step(e[:,::-1], e)
+
+    def test_safe_weld(self):
+        mesh = np.array([[0,1,2],[0,2,3]])
+        old = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])[mesh]
+        broken = old.copy()
+        broken[1,2] = [.6,.4]
+        seed = cut.c.untangle_seed(mesh, old, broken)
+        self.assertTrue(np.all(np.linalg.det(seed[mesh[:,1:]]-seed[mesh[:,:1]]) > 0))
+        trial = cut.c.local_weld(mesh, old, arap=True, seed=seed, safe=True)
+        self.assertTrue(cut.c.panels.acceptable(np.ones(2),trial,2.))
+        np.testing.assert_array_equal(trial[0,[0,2]],trial[1,:2])
+        weighted = cut.c.local_weld(mesh, old, arap=True, seed=seed, safe=True,
+                                    world_area=np.array([1., 2.]))
+        signed = np.linalg.det(weighted[:,1:]-weighted[:,:1])
+        self.assertGreater(signed.min(), 0.)
+        self.assertGreater(signed[1]/signed[0], 1.5)
+        with self.assertRaises(ValueError):
+            cut.c.local_weld(mesh, old, arap=True, seed=seed[:,::-1], safe=True)
+
+    def test_tail_gradient_and_ranks(self):
+        z = np.linspace(.001, 1., 101)
+        z[::2] *= -1
+        bounds = np.array([1.3, 1.5])
+        _, g = cut.c.tail_penalty(z, bounds)
+        self.assertEqual(g[-1], 0.)
+        self.assertEqual(g[0], 0.)
+        for i in (55, 95, 96, 99, 100):
+            step = np.zeros_like(z)
+            step[i] = 1e-7
+            diff = cut.c.tail_penalty(z+step, bounds)[0]-cut.c.tail_penalty(z-step, bounds)[0]
+            self.assertAlmostEqual(diff/2e-7, 2*g[i], places=6)
+
+    def test_tail_matches_chart_gate(self):
+        tri = np.array([[0.,0.],[1.,0.],[0.,1.]])
+        old = np.tile(tri,(101,1,1))
+        w = np.ones(len(old))
+        labels = np.zeros(len(old),int)
+        for n in (1,2,6):
+            candidate = old.copy()
+            candidate[:n,1,0] *= .5
+            p = cut.c.chart_percentiles(w, candidate*3)
+            self.assertEqual(cut.c.stretch_ok(w,old,candidate,labels,.05), np.all(p <= 1.05))
+            np.testing.assert_allclose(p, [2 if n>=6 else 1, 2 if n>=2 else 1])
+
+    def test_tail_rotation_limits_each_sample(self):
+        initial = np.deg2rad([40., 20.])
+        current = np.deg2rad([40., 10.])
+        w = np.array([10., 1.])
+        base = dict(rev90=0., rev120=0.)
+        free = cut.c.cap_rotation(current,w,base)
+        constrained = cut.c.cap_rotation(current,w,base,initial)
+        self.assertFalse(cut.c.root_turn_ok(initial,current+free))
+        self.assertTrue(cut.c.root_turn_ok(initial,current+constrained))
+        self.assertLess(constrained, 0.)
+        with self.assertRaises(ValueError):
+            cut.c.cap_rotation(current,w,base,initial[:1])
+
+    def test_cone_step(self):
+        slack = np.array([.2,.1])
+        self.assertAlmostEqual(cut.c.cone_step(slack,np.array([-1.,2.])),.19)
+        self.assertEqual(cut.c.cone_step(slack,slack),1.)
+        with self.assertRaises(ValueError):
+            cut.c.cone_step(-slack,slack)
+
+    def test_cone_weld(self):
+        mesh = np.array([[0,1,2],[0,2,3]])
+        old = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])[mesh]
+        old[1] += [.04,.03]
+        flow = np.array([[0.,-1.],[0.,-1.]])
+        trial = cut.c.local_weld(mesh,old,arap=True,growth_uv=flow,turn_flow=flow,
+                                 safe=True,hard_cone=True)
+        jac = np.linalg.inv(old[:,1:]-old[:,:1]) @ (trial[:,1:]-trial[:,:1])
+        self.assertTrue(np.all(np.linalg.det(jac)>0))
+        self.assertTrue(np.all(abs(jac[:,1,0]) < np.tan(np.deg2rad(14.5))*jac[:,1,1]))
+        np.testing.assert_array_equal(trial[0,[0,2]],trial[1,:2])
+
+    def test_fold_release_budget(self):
+        f = np.array([[0,1,2],[1,0,3]])
+        v = np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]])
+        old = np.array([[0.,0.],[1.,0.],[0.,1.],[0.,-1.]])[f]
+        for gain, count in ((.9,1),(1.1,2)):
+            result = list(cut.c.cone_releases(v,f,old,f,{(0,1)},0,gain,{}))
+            self.assertEqual(len(result),count)
+            self.assertTrue(all(net>0 for _,net,_ in result))
+
+    def test_linear_cone_feasibility(self):
+        f = np.array([[0,1,2],[0,1,2]])
+        old = np.array([[[0.,0.],[1.,0.],[0.,1.]]]*2)
+        axis = np.array([[0.,-1.],[0.,-1.]])
+        self.assertEqual(cut.c.cone_linear_status(f,old,axis,axis),0)
+        old[1] *= -1
+        self.assertEqual(cut.c.cone_linear_status(f,old,axis,axis),2)
+
+    def test_swap_uses_corner_to_vertex_map(self):
+        f = np.array([[0,1,2],[0,2,3],[0,3,1]])
+        v = np.array([[0.,0.,1.],[1.,0.,0.],[0.,1.,0.],[-1.,-1.,0.]])
+        old = v[f,:2]
+        top = f.copy()
+        top[2,1] = 4
+        moves = list(cut.c.cone_releases(v,f,old,top,{(0,1),(0,2),(0,3)},2,.1,{}))
+        swaps = [extra for _,_,extra in moves if isinstance(extra,dict)]
+        self.assertTrue(swaps)
+        self.assertTrue(all(item['close']==[0,3] for item in swaps))

@@ -190,7 +190,7 @@ def gaps(trial, corners):
     return np.max(abs(ends[:,:,0]-ends[:,:,1]), axis=(1,2)) > 1e-4
 
 
-def proposals(faces, old, edges, corners, mesh, lengths, budget):
+def proposals(faces, old, edges, corners, mesh, lengths, budget, release_mask=None):
     paths = list(c.slit_candidates(faces, old, paths_only=True))
     before = gaps(old, corners)
     def split(top):
@@ -222,6 +222,8 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget):
             boundary = np.unique(end[split(top)])
             near = np.unique(top[np.isin(top, end[closed]).any(1)])
             for k in np.flatnonzero(~split(top) & ~before & np.isin(end[:,:,0],np.intersect1d(near,boundary)).any(1)):
+                if release_mask is not None and not release_mask[k]:
+                    continue
                 gain = float(lengths[closed].sum()-lengths[k])
                 if gain > 0:
                     batches['move'].append((gain,p,int(k)))
@@ -245,6 +247,54 @@ def proposals(faces, old, edges, corners, mesh, lengths, budget):
                     break
             if len(seen)>=budget:
                 break
+
+
+def crease_paths(faces, old, mesh, corners, lengths, crease, depth, budget):
+    """Close a slit prefix and open a simple crease chain before a single solve."""
+    before = gaps(old, corners)
+    def split(top):
+        ends = top.ravel()[corners]
+        return (ends[:, :, 0] != ends[:, :, 1]).any(1)
+    initial = split(mesh)
+    options = {}
+    for path in c.slit_candidates(faces, old, paths_only=True):
+        for n in sorted({len(path), len(path)*3//4, len(path)//2, 2, 3}, reverse=True):
+            if n > len(path) or n < 2:
+                continue
+            base = join(mesh, path[:n])
+            closed = before & ~split(base)
+            credit = lengths[closed].sum()
+            if credit <= 0:
+                continue
+            ends = base.ravel()[corners[:, :, 0]]
+            links = defaultdict(list)
+            for k in np.flatnonzero(crease & ~initial & (lengths < credit)):
+                x, y = ends[k]
+                links[x].append((k, y))
+                links[y].append((k, x))
+            # A new slit must originate on a boundary of the joined chart.
+            sides = np.sort(np.stack((base, np.roll(base, 1, axis=1)), axis=2).reshape(-1,2),axis=1)
+            unique, counts = np.unique(sides, axis=0, return_counts=True)
+            near = np.unique(base[np.isin(base, ends[closed]).any(1)])
+            starts = np.intersect1d(near, unique[counts == 1])
+            stack = [(x, (x,), (), credit, base) for x in starts]
+            while stack:
+                x, seen, chain, gain, top = stack.pop()
+                for k, y in links[x]:
+                    if y in seen or lengths[k] >= gain:
+                        continue
+                    candidate = release(top, top.ravel()[corners[k,:,0]])
+                    opened = chain + (int(k),)
+                    expected = split(base)
+                    expected[list(opened)] = True
+                    if not np.array_equal(split(candidate), expected):
+                        continue
+                    net = float(gain-lengths[k])
+                    if len(opened) >= 2:
+                        options[candidate.tobytes()] = (net, candidate, len(opened))
+                    if len(opened) < depth:
+                        stack.append((y, seen+(y,), opened, net, candidate))
+    yield from sorted(options.values(), key=lambda item: -item[0])[:budget]
 
 
 def pareto(rows):
