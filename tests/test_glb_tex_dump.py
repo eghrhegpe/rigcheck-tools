@@ -18,7 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from tools.glb.glbchunk import encode_bytes  # noqa: E402
-SCRIPT = HERE / "glb" / "glb_tex_dump.py"
+from registry import script_file  # noqa: E402
+SCRIPT = script_file(HERE, "glb_tex_dump.py")
 
 
 def _make_glb(tex: bool, trim_declared=0) -> bytes:
@@ -38,10 +39,12 @@ def _make_glb(tex: bool, trim_declared=0) -> bytes:
 
 class GlbTexDump(unittest.TestCase):
     def _run(self, data, name="x.glb"):
-        t = tempfile.mkdtemp()
-        src = Path(t) / name
+        self.assertTrue(SCRIPT.is_file(), f"GLB 贴图入口不存在：{SCRIPT}")
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        src = Path(t.name) / name
         src.write_bytes(data)
-        out = Path(t) / "out"
+        out = Path(t.name) / "out"
         r = subprocess.run([sys.executable, str(SCRIPT), str(src), "--outdir", str(out)],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         return r, out
