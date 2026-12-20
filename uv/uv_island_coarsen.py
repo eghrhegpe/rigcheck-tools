@@ -716,7 +716,7 @@ def crown_moves(v, faces, old, paid, budget, depth=0):
         yield float(gain), top, kind
 
 
-def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tangent=0., independent=False):
+def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tangent=0., independent=False, patch=None):
     """Keep old UV copies distinct until their gaps reach zero on a safe path."""
     from scipy.optimize import linprog
     from scipy.sparse import coo_matrix, vstack, eye, hstack
@@ -756,6 +756,29 @@ def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tang
                           shape=(len(cols),n)).tocsr()
     def edges(p):
         return p[mesh[:,1:]]-p[mesh[:,:1]]
+    if patch is not None:
+        pair_ids, ring, budget, limit = patch
+        area = np.linalg.det(base)[ring]
+        area /= area.sum()
+        unit = np.eye(2)
+        def stencil(w):
+            return matrix(np.broadcast_to(w,inv.shape))
+        # Bound differences of deformation gradients across the shared edge.
+        blocks = []
+        bounds = []
+        for w in np.eye(4).reshape(4,2,2):
+            x,y = stencil(w)[pair_ids]
+            blocks.extend([x-y,y-x])
+            bounds.extend([.08,.08])
+        if limit:
+            # |anti-conformal part| <= k * trace/2 implies condition <= limit.
+            # Circumscribe the norm by eight supporting directions with inset.
+            k = (limit-1)/(limit+1)*np.cos(np.pi/8)
+            for t in np.arange(8)*np.pi/4:
+                a,b = np.cos(t),np.sin(t)
+                blocks.append(stencil([[a-k,b],[b,-a-k]])[pair_ids])
+                bounds.extend([0.,0.])
+        fixed = vstack(blocks).tocsr()
     progress = 0.
     log['path'] = []
     for _ in range(steps):
@@ -779,6 +802,15 @@ def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tang
         normal_budget = np.minimum(slack*.95,np.maximum(0.,slack-tangent))
         reserve = min(.025,area_floor*.2,(1-area_floor)*.5)
         rhs = np.r_[normal_budget,(det-area_floor-reserve)*.6,det*.8,np.zeros(2*n)]
+        if patch is not None:
+            extra = fixed
+            room = np.asarray(bounds)-fixed@pos.ravel()
+            if budget:
+                # Neighbours may give up area together, without individual equalities.
+                extra = vstack([fixed,-(derivative[ring].T@area)[None,:]])
+                room = np.r_[room,.6*(area@det[ring]-budget-.005)]
+            A = vstack([A,hstack((extra,coo_matrix((len(room),n+1))))])
+            rhs = np.r_[rhs,room]
         eq = hstack((equality,coo_matrix((len(cols),n)),gap.reshape(-1,1)))
         beq = np.zeros(len(cols))
         if independent:
@@ -802,6 +834,15 @@ def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tang
             move[duplicate] = pos[target]+move[target]-pos[duplicate]
         step = min(positive_step(jac, inv@edges(move),area_floor) if area_floor else positive_step(e,edges(move)),
                    cone_step(slack,-(cone@move.ravel())))
+        if patch is not None:
+            while step>1e-9:
+                trial = pos+step*move
+                g = inv@edges(trial)
+                if (area@np.linalg.det(g[ring]) >= budget and
+                        np.all(fixed@trial.ravel() <= np.asarray(bounds)+1e-8) and
+                        (not limit or np.linalg.cond(g[pair_ids]).max()<=limit+1e-7)):
+                    break
+                step *= .5
         if area_floor and step*res.x[-1]<1e-7:
             log['stop'] = 'area boundary'
             return None
@@ -822,6 +863,12 @@ def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tang
             log['path'][-1].update(min_ratio=ratio,active=int(np.sum(slack<=tangent+1e-9)),
                 worst_gap=float(np.max(abs(equality@pos.ravel())/np.repeat(np.max(abs(gap),axis=1),2))),
                 weakest=int(np.argmin(np.linalg.det(inv@q))))
+        if patch is not None:
+            g = inv@q
+            log['path'][-1].update(ring_area=float(area@np.linalg.det(g[ring])),
+                pair_area=np.linalg.det(g[pair_ids]).tolist(),
+                pair_condition=float(np.linalg.cond(g[pair_ids]).max()),
+                gradient_jump=float(abs(g[pair_ids[0]]-g[pair_ids[1]]).max()))
         if closing and step==1:
             log['stop'] = 'closed'
             return pos[first]*scale+old[0,0]
@@ -883,6 +930,46 @@ def cone_releases(v, faces, old, mesh, paid, hit, gain, report):
             if set(np.flatnonzero(split(top)!=opened)) == {j,k}:
                 yield top, float(gain+length[k]-length[j]), dict(
                     open=list(map(int,edges[j])), close=list(map(int,edges[k])))
+
+
+def patch_weld(mesh, old, axis, forward, trace, ids, xyz):
+    """Discover a continuous flat neighbour of the weakest face on the sliding path."""
+    runs = trace['runs'] = []
+    def solve(patch):
+        run = dict(area_floor=.001,tangent=.0005,independent=True,path=[])
+        if patch is not None:
+            run.update(budget=patch[2],condition_limit=patch[3])
+        runs.append(run)
+        seed = progressive_weld(mesh,old,axis,forward,run,steps=64,area_floor=.001,
+                                tangent=.0005,independent=True,patch=patch)
+        for step in run['path']:
+            step['weakest_face'] = int(ids[step['weakest']])
+        return seed
+    seed = solve(None)
+    if seed is not None or not runs[0]['path']:
+        trace['stop'] = runs[0]['stop']
+        return seed
+    i = runs[0]['path'][-1]['weakest']
+    a,b,c = xyz.transpose(1,0,2)
+    normal = np.cross(b-a,c-a)
+    normal /= np.maximum(np.linalg.norm(normal,axis=1,keepdims=True),1e-30)
+    keys = np.unique(np.column_stack((mesh.ravel(),old.reshape(-1,2))),axis=0,
+                     return_inverse=True)[1].reshape(mesh.shape)
+    dot = normal@normal[i]
+    near = np.flatnonzero((np.isin(keys,keys[i]).sum(1)==2)&(dot>=np.cos(np.deg2rad(3))))
+    if not len(near):
+        trace['stop'] = 'no coplanar neighbour'
+        return None
+    pair = np.array([i,near[dot[near].argmax()]])
+    ring = np.flatnonzero(np.isin(keys,keys[pair]).any(1))
+    trace.update(patch_faces=ids[pair].tolist(),ring_faces=ids[ring].tolist())
+    for budget,limit in ((0.,0),(.5,0),(.5,8),(.5,32),(.25,64),(0.,128)):
+        seed = solve((pair,ring,budget,limit))
+        if seed is not None:
+            trace['stop'] = 'closed'
+            return seed
+    trace['stop'] = 'no closure'
+    return None
 
 
 def sliding_weld(mesh, old, axis, forward, trace, ids):
@@ -955,11 +1042,13 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                 if candidate_id is not None and row['trials'] != candidate_id:
                     row['skipped'] = row.get('skipped',0)+1
                     continue
-                continuing = init in ('progressive','sliding')
+                continuing = init in ('progressive','sliding','patch')
                 if continuing:
                     trace = dict(candidate=row['trials'],gain_mm=float(gain*1000))
                     row.setdefault('progressive',[]).append(trace)
-                    if init == 'sliding':
+                    if init == 'patch':
+                        seed = patch_weld(mesh,old,turn_flow,flow,trace,ids,v[f[ids]])
+                    elif init == 'sliding':
                         seed = sliding_weld(mesh,old,turn_flow,flow,trace,ids)
                     else:
                         seed = progressive_weld(mesh,old,turn_flow,flow,trace)
@@ -2176,13 +2265,13 @@ def main():
     parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
     parser.add_argument('--elastic-cap', action='store_true', help='guard and relax joined crown charts')
     parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
-    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding'),
-                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure')
+    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding','patch'),
+                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure, patch protects a coplanar pair and its one-ring')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
-    if args.path_candidate is not None and (args.path_candidate<1 or args.path_init not in ('progressive','sliding')
+    if args.path_candidate is not None and (args.path_candidate<1 or args.path_init not in ('progressive','sliding','patch')
                                              or args.arap_multi!=1 or args.rounds!=0):
-        parser.error('--path-candidate requires progressive/sliding, --arap-multi 1 and --rounds 0')
+        parser.error('--path-candidate requires progressive/sliding/patch, --arap-multi 1 and --rounds 0')
     if args.path_init and not args.crease_path:
         parser.error('--path-init requires --crease-path')
     if args.crease_path and (not args.crown_relocate or not 2 <= args.crease_path <= 8):

@@ -291,6 +291,25 @@ class CutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cut.c.positive_step(eye,eye,1.)
 
+    def test_patch_continuation(self):
+        top = np.array([[0,1,2],[0,2,3],[0,3,4]])
+        uv = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.],[-1.,1.]])[top]
+        axis = np.tile([0.,-1.],(3,1))
+        for scale in (.1,1.,10.):
+            old = uv.copy()
+            old[2] += [.1,.05]
+            log = {}
+            seed = cut.c.progressive_weld(top,old*scale,axis,axis,log,area_floor=.001,
+                independent=True,patch=(np.arange(2),np.arange(3),.5,8))
+            self.assertIsNotNone(seed,log)
+            self.assertTrue(all(x['ring_area']>=.5 and x['pair_condition']<=8 and
+                x['gradient_jump']<=.08000001 and x['max_turn']<14.5 for x in log['path']))
+            self.assertAlmostEqual(log['path'][-1]['worst_gap'],0.)
+        log = {}
+        self.assertIsNone(cut.c.patch_weld(top,uv,axis,axis,log,np.arange(3),
+                                           np.dstack((uv,np.zeros((3,3))))))
+        self.assertEqual(log['stop'],'no closure')
+
     def test_sliding_weld_bounds(self):
         top = np.array([[0,1,2],[0,2,3]])
         uv = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])[top]
