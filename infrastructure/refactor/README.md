@@ -1,5 +1,6 @@
 # 重构辅助工具（tier A）
 
+> 下一批重构目标、候选盘点与进入条件见 `ROADMAP.md`。
 > 同文件长函数拆阶段（tier B）的只读测绘与抽函数草案：`infrastructure/inventory/split_plan.py`（`scan` / `extract`）。
 
 UV 结构治理按三档拆分，本目录只自动化**第一档（tier A）**：
