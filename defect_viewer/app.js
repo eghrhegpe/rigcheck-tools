@@ -4028,14 +4028,15 @@ async function toggleQuad() {
 
 /* window.__V 是给脚本和测试的结构化出口，别删。 */
 function snapshot() {
+  const ownership = dataOwnership();
   return {
     ready: !!window.__viewerReady,
     three_rev: String(THREE.REVISION || '?'),
     asset: curAsset ? curAsset.dir : null,
     asset_status: curAsset ? curAsset.status : null,
     outfit: curOutfit || null,
-    data_outfit: (metas || []).find(m => m.file === DATA)?.outfit || null,
-    data_cross_outfit: dataOwnership().crossOutfit,
+    data_outfit: ownership.outfit,
+    data_cross_outfit: ownership.crossOutfit,
     gen: curGen || null,
     tab: curTab,
     vtab: curTab === 'variant' ? vTab : null,
@@ -4044,8 +4045,8 @@ function snapshot() {
     vmode: curTab === 'variant' && vTab === '3d' ? vMode : null,
     dmode: curTab === 'defect' ? effDMode() : null,
     data: DATA || null,
-    data_owner: dataOwnership().owner,
-    data_foreign: dataOwnership().foreign,
+    data_owner: ownership.owner,
+    data_foreign: ownership.foreign,
     caliber: 'diagnostic',
     g2: (window.__G2 && curAsset && window.__G2.asset === curAsset.dir) ? window.__G2 : null,
     gate_mm: gate,
