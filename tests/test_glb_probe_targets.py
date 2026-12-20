@@ -24,6 +24,6 @@ def test_probe_targets_exist_after_family_move():
 
 
 def test_glb_probe_uses_registry_not_here_concat():
-    src = (HERE / "glb" / "glb_probe.py").read_text(encoding="utf-8")
+    src = Path(glb_probe.__file__).read_text(encoding="utf-8")
     assert 'HERE + "/" + target' not in src, "又回到拼 HERE 的老路——anim_probe 在 anim/ 族里，会再次 FileNotFoundError"
     assert "registry.script_file" in src

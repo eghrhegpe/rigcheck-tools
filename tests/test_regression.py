@@ -1067,6 +1067,8 @@ class TestDistributionPortability(unittest.TestCase):
         一次报全（旧代码逐条 self.fail，修一条才看见下一条，等于把闸门伪装成会自愈）。
         """
         import subprocess
+        from functools import cache
+
         LEDGER_REPO = HERE / "reports"
 
         def git(repo, *args):
@@ -1123,9 +1125,9 @@ class TestDistributionPortability(unittest.TestCase):
         _NESTED_NAMES = {"rigcheck-assets", "rigcheck-binding", "rigcheck-dist",
                          "rigcheck-open", "rigcheck-core", "reports"}
 
-        def classify(ev):
-            """→ "账" | "账仓" | "复得"（vendor 有版本钉） | "料" | None（判不了不算料）"""
-            p = evidence_path(ev)
+        @cache
+        def classify(p):
+            """同一测试的仓库快照固定，同一证据路径只查一次。"""
             repo, rel = ((HERE, p[len("_rigcheck/"):]) if p.startswith("_rigcheck/")
                          else (HERE.parent, p))
             if not p.startswith("_rigcheck/"):
@@ -1164,7 +1166,7 @@ class TestDistributionPortability(unittest.TestCase):
                 evs = f.get("evidence") or []
                 if not evs:
                     continue
-                cls = [classify(e) for e in evs]
+                cls = [classify(evidence_path(e)) for e in evs]
                 for c in cls:
                     counts["判不了" if c is None else c] += 1
                 if all(c in ("料", None) for c in cls) and "料" in cls:
