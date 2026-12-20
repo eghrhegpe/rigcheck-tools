@@ -123,7 +123,7 @@ _META_MAX_ENTRIES = 48              # 现存 16 份 × 3 余量；pattern 可扩
 _META_MAX_BYTES = 512 * 1024 * 1024  # 16 份全驻留 102MB 的 5 倍，防大件被逐出后反复重解析
 _RAW_JSON_CACHE = {}                # {fp: (mtime, bytes)} — obj-three 命中后直通序列化好的字节
 _PROBE_ARM_CACHE = {}               # {fp: (mtime, armature)} — 探针只扫头部字段，不整份 json.load
-_SRC_SHA_CACHE = {}                 # {fp: (mtime, size, sha16)}
+_SRC_SHA_CACHE = {}                 # {fp: (file stamp, full sha256)}
 _STATUS_CACHE = []                  # [(mtime,size), assets 列表] — _status_asset 与 60s 目录名缓存脱节的重复读
 _INTAKE_CACHE = {}                  # {fp: (mtime, size, row)} — intake 逐份 txt 的 flags/asset 现算结果
 _UV_MESH_CACHE = OrderedDict()
@@ -1129,18 +1129,29 @@ def _asset_file(adir, rel):
     return locate_asset_file(adir, rel, _asset_bases())
 
 
-def _src_sha(fp):
-    """源件 sha256 前 16 位（生成侧字节凭据）。同 _RAW_JSON_CACHE 口径：mtime 变即失效。"""
-    try:
+def _source_sha256(fp):
+    """Full source fingerprint for linking evidence to the decoded stage."""
+    def stamp():
         st = os.stat(fp)
+        return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size
+
+    try:
+        before = stamp()
         hit = _SRC_SHA_CACHE.get(fp)
-        if hit and (hit[0], hit[1]) == (st.st_mtime_ns, st.st_size):
-            return hit[2]
-        sha = sha256_file(fp)[:16]
-        _SRC_SHA_CACHE[fp] = (st.st_mtime_ns, st.st_size, sha)
+        if hit and hit[0] == before:
+            return hit[1]
+        sha = sha256_file(fp)
+        if before != stamp():
+            return None
+        _SRC_SHA_CACHE[fp] = (before, sha)
         return sha
     except OSError:
         return None
+
+
+def _src_sha(fp):
+    sha = _source_sha256(fp)
+    return sha[:16] if sha else None
 
 
 def _multipart_for(pdir, name):
@@ -2432,7 +2443,21 @@ def _g1_evidence_payload(adir, rel):
             if isinstance(c, dict) and c.get("code") == "SELF_INTERSECT"]
     if not rows:
         return unknown("checks.g1gate 未保存非 PASS 的 SELF_INTERSECT 行", **extra)
+    if len(rows) != 1:
+        return unknown("重复 SELF_INTERSECT 记录，无法确认定位来源", **extra)
     row = rows[0]
+    extra.update(level=row.get("level"), checked=row.get("exec"),
+                 msg=row.get("detail") or row.get("msg") or "", action=row.get("action") or "")
+    if row.get("exec") != "OK":
+        return unknown("SELF_INTERSECT 未确认执行，报告可读但不可定位", **extra)
+    order = row.get("face_order")
+    if not isinstance(order, dict) or order.get("encoding") != "u32le-v1" or any(
+        not isinstance(order.get(k), str) or not re.fullmatch(r"[a-f0-9]{64}", order[k])
+        for k in ("source_sha256", "indices_sha256")
+    ):
+        return unknown("历史报告缺面序证明，报告可读；需针对同一源件重新检测", **extra)
+    if order["source_sha256"][:16] != gate_sha or _source_sha256(src) != order["source_sha256"]:
+        return reject("完整源件 SHA 不一致，禁止按面号高亮", **extra)
     raw_evidence = row.get("evidence")
     if not isinstance(raw_evidence, list) or not raw_evidence:
         return unknown("SELF_INTERSECT 未携带 face_a/face_b 证据", **extra)
@@ -2466,11 +2491,9 @@ def _g1_evidence_payload(adir, rel):
         "ok": True,
         "verdict": "SAFE",
         "face_mapping_safe": True,
-        "reason": "源件 SHA、格式与 G1 三角化面数口径一致",
+        "reason": "报告已执行且源件已核对；仍须核对当前舞台三角序",
         **extra,
-        "level": row.get("level"),
-        "msg": row.get("detail") or row.get("msg") or "",
-        "action": row.get("action") or "",
+        "face_order": {k: order[k] for k in ("encoding", "source_sha256", "indices_sha256")},
         "evidence": evidence,
         "faces": sorted(faces),
     }, 200
@@ -2820,11 +2843,13 @@ class Handler(SimpleHTTPRequestHandler):
         out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
         pj = _parts_json_for(rec, rel)
         deps = [src] + ([pj] if pj and os.path.isfile(pj) else [])
+        source_sha256 = _source_sha256(src)
         need = True
         if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
             try:
                 _cached = json.loads(_raw_json_bytes(out))
-                need = any(k not in _cached for k in ("facing", "uv_density", "defect_edges"))
+                need = (not source_sha256 or _cached.get("stage_source_sha256") != source_sha256
+                        or any(k not in _cached for k in ("facing", "uv_density", "defect_edges")))
             except Exception:
                 need = True
         if need:
@@ -2836,6 +2861,8 @@ class Handler(SimpleHTTPRequestHandler):
                 r = build(src, parts_override=override)
                 if "error" in r:
                     return self._json({"error": r["error"]}, 500)
+                if source_sha256 and _source_sha256(src) == source_sha256:
+                    r["stage_source_sha256"] = source_sha256
                 write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
             except Exception as e:
                 return self._json({"error": f"obj_three 生成失败: {e}"}, 500)

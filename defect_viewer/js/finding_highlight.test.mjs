@@ -1,6 +1,6 @@
 // finding_highlight 单测：索引安全、拒涂条件、追溯文案口径。node 直跑，无 three / 无 DOM。
 import { buildHighlightPoints, buildHighlightFaces, facesFromEvidence, facesFromWhere, hasFaceLoc,
-  g1EvidenceFinding, traceHtml, hlStyle } from './finding_highlight.js';
+  g1EvidenceFinding, g1StageFaceOrder, resolveG1Stage, traceHtml, hlStyle } from './finding_highlight.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, label, extra = '') => {
@@ -123,8 +123,12 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
 }
 
 {
-  // G1 evidence：服务端 SAFE 后，前端还须对拍舞台面数和可选源件 SHA。
+  const fullSha = 'ab'.repeat(32);
+  const ordered = await g1StageFaceOrder([0,1,2,3,4,5]);
+  const reordered = await g1StageFaceOrder([3,4,5,0,1,2]);
   const rep = {
+    checked: 'OK',
+    face_order: {encoding:'u32le-v1', source_sha256:fullSha, indices_sha256:ordered},
     ok: true, verdict: 'SAFE', face_mapping_safe: true, face_count: 2,
     src_sha: 'abcdef0123456789',
     msg: '深穿 1 处', level: 'BLOCKED',
@@ -135,18 +139,29 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
       { face_a: 0, face_b: null, type: 'DEGENERATE_GEOMETRY' },
     ],
   };
-  const g = g1EvidenceFinding(rep, 2, 'abcdef0123456789');
-  ok(g.ok, 'G1：同 SHA + 面数 → 允许定位');
+  const g = g1EvidenceFinding(rep, 2, fullSha, ordered);
+  ok(g.ok, 'G1：完整源指纹与面序一致 → 允许定位');
+  ok(!g1EvidenceFinding(rep, 2, fullSha, reordered).ok, 'G1 负控：等面数换序拒绝');
+  ok(!g1EvidenceFinding(rep, 2, fullSha).ok, 'G1 负控：无面序证明拒绝');
+  ok(!g1EvidenceFinding({ ...rep, checked:'SKIPPED' }, 2, fullSha, ordered).ok, 'G1 负控：跳过拒绝');
+  const stage = {triangles:[0,1,2,3,4,5], stage_source_sha256:fullSha};
+  ok((await resolveG1Stage(rep, stage, () => true))?.ok, 'G1：实际舞台和证明匹配');
+  let current = true;
+  const pending = resolveG1Stage(rep, stage, () => current);
+  current = false;
+  ok(await pending === null, 'G1 负控：切版后旧摘要回执不得定位');
+  ok(await g1StageFaceOrder([0, 1, -1]) === null, '面序证明拒绝负索引');
+  ok(!g1EvidenceFinding(rep, 2).ok, 'G1 负控：缺舞台源件假绿');
   ok(g.finding?.where?.faces?.join(',') === '0,1', 'G1：face_a/face_b 去重后成为 where.faces');
   ok(g.finding?.origin === 'g1gate' && g.finding?.source === 'asset.json.checks.g1gate',
      'G1：finding 保留真实来源');
   ok(!g1EvidenceFinding({ ...rep, face_mapping_safe: false }, 2).ok,
      'G1 负控：face_mapping_safe=false 拒绝');
-  ok(!g1EvidenceFinding(rep, 3).ok, 'G1 负控：舞台面数不一致拒绝');
-  ok(!g1EvidenceFinding(rep, 2, '0000000000000000').ok, 'G1 负控：变体源 SHA 不一致拒绝');
-  ok(!g1EvidenceFinding({ ...rep, evidence: [{ face_a: 2, face_b: 0 }] }, 2).ok,
+  ok(!g1EvidenceFinding(rep, 3, fullSha, ordered).ok, 'G1 负控：舞台面数不一致拒绝');
+  ok(!g1EvidenceFinding(rep, 2, '00'.repeat(32), ordered).ok, 'G1 负控：变体源 SHA 不一致拒绝');
+  ok(!g1EvidenceFinding({ ...rep, evidence: [{ face_a: 2, face_b: 0 }] }, 2, fullSha, ordered).ok,
      'G1 负控：越界面号拒绝');
-  ok(!g1EvidenceFinding({ ...rep, evidence: [] }, 2).ok, 'G1 负控：无 evidence 不猜');
+  ok(!g1EvidenceFinding({ ...rep, evidence: [] }, 2, fullSha, ordered).ok, 'G1 负控：无 evidence 不猜');
   const hg = traceHtml(g.finding, {
     faceMappingSafe: true, source: g.finding.source, sourceLabel: 'g1gate evidence',
     evidence: g.finding.evidence,

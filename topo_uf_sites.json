@@ -58,7 +58,7 @@
   {
    "site": "papers/sleeve_seam_probe.py",
    "func": "uv_islands.find",
-   "line": 89
+   "line": 90
   },
   {
    "site": "seam/seam_budget.py",
@@ -76,14 +76,14 @@
    "line": 85
   },
   {
-   "site": "tools/uv/uv_island_coarsen.py",
+   "site": "tools/uv/uv_island_base.py",
    "func": "recuts.root",
-   "line": 77
+   "line": 73
   },
   {
    "site": "tools/uv/uv_semantic_seam.py",
    "func": "dijkstra_seam",
-   "line": 141
+   "line": 142
   },
   {
    "site": "tools/uv/uv_topology.py",
@@ -92,7 +92,7 @@
   }
  ],
  "notes": {
-  "tools/uv/uv_island_coarsen.py::recuts.root": {
+  "tools/uv/uv_island_base.py::recuts.root": {
    "key_space": "face-index",
    "semantic": "对偶图并查集：节点=三角面，边=同一 recut 组内相邻面对（mode 决定 weld/swap/open 触发集合），局部 recut 分组用",
    "target_api": "none",

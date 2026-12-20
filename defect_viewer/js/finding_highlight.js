@@ -114,26 +114,47 @@ export function facesFromWhere(w) {
   return facesFromEvidence([x]);
 }
 
-/** G1 证据 → viewer finding：服务端 SAFE 之后，再要求当前舞台面数/源 SHA 完全一致。
- *  返回 {ok:true, finding} 或 {ok:false, reason}；任何不确定都不得当 SAFE。 */
-export function g1EvidenceFinding(report, nTris, expectedSha = '') {
+/** Hash the actual stage index sequence using the detector's u32le-v1 encoding. */
+export async function g1StageFaceOrder(indices) {
+  if (!indices.length || indices.length % 3 || !globalThis.crypto?.subtle) return null;
+  const bytes = new DataView(new ArrayBuffer(indices.length * 4));
+  for (let i = 0; i < indices.length; i++) {
+    const v = indices[i];
+    if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) return null;
+    bytes.setUint32(i * 4, v, true);
+  }
+  const hash = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes.buffer));
+  return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** A finished digest is still invalid if the caller has switched models. */
+export async function resolveG1Stage(report, stage, isCurrent) {
+  if (!isCurrent()) return null;
+  const indices = stage.triangles ?? [];
+  const order = report?.face_mapping_safe === true ? await g1StageFaceOrder(indices) : null;
+  if (!isCurrent()) return null;
+  return g1EvidenceFinding(report, indices.length / 3, stage.stage_source_sha256, order ?? '');
+}
+
+/** Formal gate result is independent of permission to locate its faces. */
+export function g1EvidenceFinding(report, nTris, stageSha = '', stageOrder = '') {
   const bad = reason => ({ ok: false, reason });
   if (!report || report.ok !== true || report.verdict !== 'SAFE') {
     return bad(report?.reason || 'G1 证据未通过服务端来源核验');
   }
-  if (report.face_mapping_safe !== true) {
-    return bad('G1 面映射未固化 SAFE，禁止按 face_a/face_b 涂面');
+  if (report.face_mapping_safe !== true || report.checked !== 'OK') {
+    return bad('G1 未确认执行或未通过来源核验，禁止按面号高亮');
   }
-  const wantFaces = Number(report.face_count);
-  if (!Number.isInteger(wantFaces) || wantFaces < 1) {
-    return bad('G1 证据缺有效 face_count');
+  const wantFaces = report.face_count;
+  if (!Number.isInteger(wantFaces) || wantFaces < 1) return bad('G1 证据缺有效 face_count');
+  if (nTris !== wantFaces) return bad('当前舞台三角面数与 G1 不一致');
+  const order = report.face_order;
+  if (order?.encoding !== 'u32le-v1' || !/^[a-f0-9]{64}$/.test(stageSha)
+      || stageSha !== order.source_sha256) {
+    return bad('当前舞台与 G1 的完整源件指纹缺失或不同');
   }
-  if (!Number.isInteger(Number(nTris)) || Number(nTris) !== wantFaces) {
-    return bad(`舞台三角面数 ${Number.isFinite(Number(nTris)) ? Number(nTris) : '?'} 与 G1 记录的 ${wantFaces} 不一致`);
-  }
-  if (expectedSha && (!report.src_sha ||
-      String(expectedSha).toLowerCase() !== String(report.src_sha).toLowerCase())) {
-    return bad(`当前变体源 SHA ${expectedSha} 与 G1 来源 SHA ${report.src_sha || '?'} 不一致`);
+  if (!/^[a-f0-9]{64}$/.test(stageOrder) || stageOrder !== order.indices_sha256) {
+    return bad('当前舞台与 G1 的面序缺证明或不同');
   }
   const evidence = Array.isArray(report.evidence) ? report.evidence : [];
   if (!evidence.length) return bad('G1 SELF_INTERSECT 没有 face_a/face_b 证据');

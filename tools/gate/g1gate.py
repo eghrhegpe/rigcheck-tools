@@ -868,7 +868,8 @@ def self_intersect_row(path, checks):
     try:
         from tools.geometry import self_intersect as SI
         r = SI.check_file(path, max_candidates=SELF_INTERSECT_MAX_CAND,
-                          max_report=SELF_INTERSECT_MAX_EV, depth_summary_spec=_si_summary_spec())
+                          max_report=SELF_INTERSECT_MAX_EV, depth_summary_spec=_si_summary_spec(),
+                          record_face_order=True)
     except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过", exec="UNVERIFIED")
@@ -993,6 +994,9 @@ def self_intersect_row(path, checks):
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS", f"未判：未知检测状态 {r['status']!r}",
              "复查检测器输出，不要当通过", exec="UNVERIFIED")
 
+    if r.get("face_order") and checks[-1].get("exec") == "OK" and checks[-1].get("evidence"):
+        checks[-1]["face_order"] = r["face_order"]
+
 
 def gate(path, intent="bind", *, buried_area_recheck=False):
     ext = os.path.splitext(path)[1].lower()
@@ -1009,7 +1013,11 @@ def gate(path, intent="bind", *, buried_area_recheck=False):
         raise SystemExit("[g1gate] blend 走 run.py audit/budget；g1gate 吃生成件 .obj / .glb")
     else:
         raise SystemExit(f"[g1gate] 不认识的类型 {ext}：吃 .obj / .glb")
+
     self_intersect_row(path, checks)
+    order = checks[-1].get("face_order") if checks and checks[-1]["code"] == "SELF_INTERSECT" else None
+    if order and order["source_sha256"][:16] != r["src_sha"]:
+        checks[-1].pop("face_order")
     structure_rows(checks)
     verdict = "PASS"
     for c in checks:

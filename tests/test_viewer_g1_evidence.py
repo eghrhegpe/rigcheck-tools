@@ -40,6 +40,7 @@ _write_glb = _mod._write_glb
 
 
 SHA = "abcdef0123456789"
+FULL_SHA = SHA + "1" * 48
 
 
 def _g1(*, ext=".glb", face_count=20, evidence=None, src_sha=SHA):
@@ -53,6 +54,9 @@ def _g1(*, ext=".glb", face_count=20, evidence=None, src_sha=SHA):
         "checks": [{
             "code": "SELF_INTERSECT",
             "level": "BLOCKED",
+            "exec": "OK",
+            "face_order": {"encoding":"u32le-v1", "source_sha256": FULL_SHA,
+                           "indices_sha256":"2" * 64},
             "detail": "深穿 1 处",
             "action": "修深穿",
             "evidence": evidence if evidence is not None else [{
@@ -70,12 +74,13 @@ def _g1(*, ext=".glb", face_count=20, evidence=None, src_sha=SHA):
 
 class TestG1EvidencePayload(unittest.TestCase):
     def _call(self, g1, *, src="C:/fake/source.glb", rel="原始/source.glb",
-              cur_sha=SHA, ledger=None):
+              cur_sha=SHA, full_sha=FULL_SHA, ledger=None):
         rec = {"dir": "测试资产", "model_dirs": []}
         doc = ledger if ledger is not None else {"checks": {"g1gate": g1}}
         with mock.patch.object(vs, "_status_asset", return_value=rec), \
              mock.patch.object(vs, "_whitelist_obj", return_value=src), \
              mock.patch.object(vs, "_src_sha", return_value=cur_sha), \
+             mock.patch.object(vs, "_source_sha256", return_value=full_sha), \
              mock.patch.object(vs, "_ledger_file", return_value="C:/fake/asset.json"), \
              mock.patch.object(vs, "_load_json_checked", return_value=doc):
             return vs._g1_evidence_payload("测试资产", rel)
@@ -110,6 +115,31 @@ class TestG1EvidencePayload(unittest.TestCase):
         self.assertEqual(body["evidence"], [])
         self.assertEqual(body["faces"], [])
         self.assertIn("SHA 不一致", body["reason"])
+
+    def test_legacy_without_order_witness_is_read_only(self):
+        g1 = _g1(face_count=20, evidence=[{"face_a": 1, "face_b": 2}])
+        g1["checks"][0].pop("face_order")
+        body, code = self._call(g1)
+        self.assertEqual(code, 200)
+        self.assertEqual(body["verdict"], "UNKNOWN")
+        self.assertIn("面序", body["reason"])
+        self.assertEqual(body["faces"], [])
+
+    def test_same_prefix_different_source_rejects_without_faces(self):
+        body, code = self._call(_g1(evidence=[{"face_a": 1, "face_b": 2}]),
+                                full_sha=SHA + "0" * 48)
+        self.assertEqual(code, 200)
+        self.assertEqual(body["verdict"], "REJECT")
+        self.assertEqual(body["faces"], [])
+
+    def test_unexecuted_with_face_numbers_is_not_locatable(self):
+        for state in ("UNVERIFIED", "SKIPPED", None):
+            g1 = _g1(face_count=20, evidence=[{"face_a": 1, "face_b": 2}])
+            g1["checks"][0]["exec"] = state
+            body, code = self._call(g1)
+            self.assertEqual(code, 200)
+            self.assertEqual(body["verdict"], "UNKNOWN")
+            self.assertEqual(body["faces"], [])
 
     def test_missing_g1_is_unknown_not_safe(self):
         body, code = self._call(None, ledger={})

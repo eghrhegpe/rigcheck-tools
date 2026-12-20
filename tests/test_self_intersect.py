@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools.geometry import self_intersect as SI  # noqa: E402
+from paths_hash import bytes_digest, sha256_file  # noqa: E402
 
 
 def box(V=None, s=1.0, off=(0, 0, 0)):
@@ -71,6 +73,22 @@ class T(unittest.TestCase):
         self.assertEqual("PASS", r["status"], r["evidence"][:3])
 
     # ── 必检出 ────────────────────────────────────────────────────────
+    def test_file_face_order_is_opt_in_and_preserves_detector_report(self):
+        verts, faces = cat(tri((0, 0, 0), (4, 0, 0), (0, 4, 0)),
+                           tri((1, 1, -1), (1, 1, 1), (2, 1, 0)))
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "crossing.obj"
+            body = ["v %g %g %g" % tuple(v) for v in verts]
+            body += ["f %d %d %d" % f for f in faces]
+            path.write_text("\n".join(body) + "\n", encoding="ascii")
+            baseline = SI.check_file(path)
+            actual = SI.check_file(path, record_face_order=True)
+            proof = actual.pop("face_order")
+            self.assertEqual(baseline, actual)
+            self.assertEqual(proof, {"encoding":"u32le-v1", "source_sha256":sha256_file(path),
+                                     "indices_sha256":bytes_digest(bytes.fromhex(
+                                         "000000000100000002000000030000000400000005000000"))})
+
     def test_transverse_penetration_fails(self):
         """一个竖直三角形穿过水平三角形内部，且不共享顶点。"""
         flat = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))

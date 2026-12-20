@@ -618,7 +618,8 @@ def _broad_limit_result(n, stage):
 
 
 def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=200,
-               max_candidates=MAX_CANDIDATES, depth_summary_spec=None, max_broad_work=None):
+               max_candidates=MAX_CANDIDATES, depth_summary_spec=None, max_broad_work=None,
+               record_face_order=False):
     """单件自交。返回 dict（含证据与容差），不是布尔值。
 
     `only` 可给三角形子集（0-based 下标）只查这些——供探针与分块排查。
@@ -880,6 +881,9 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     # 只对确有需要的内部调用给全量分档。不改默认 CLI 报告，也不在候选断档时补假统计。
     if depth_summary_spec is not None and status == "FAIL" and not overflow and report["evidence_truncated"]:
         report["depth_summary"] = summarize_depth(hits, **depth_summary_spec)
+    if record_face_order and only is None and (hits or degen_ev) and not overflow and int(T.min()) >= 0:
+        from paths_hash import bytes_digest
+        report["triangle_order_sha256"] = bytes_digest(T.astype("<u4", copy=False).tobytes())
     return report
 
 
@@ -953,7 +957,7 @@ def load(path):
 
 
 def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
-               max_report=200, depth_summary_spec=None):
+               max_report=200, depth_summary_spec=None, record_face_order=False):
     """单文件入口：返回单件自交报告（含文件路径与容差）。
 
     `max_candidates=None` 表示**不限**，全量精判。大件会慢（90k 面约 60s），
@@ -964,11 +968,18 @@ def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
     在哪」，不是分布（2026-12-15 实测踩过：前 200 条 94% 落在同一高度带，全量只有 7.5%）。
     """
     from rigcheck_util import sha256_of
-    src_sha16 = sha256_of(path, short=16)
+    src_sha = sha256_of(path, short=None if record_face_order else 16)
     nv, (xs, ys, zs), faces = load(path)
+    # Bind the decoded face order to file bytes, not merely to filename or size.
+    same_source = record_face_order and src_sha and src_sha == sha256_of(path)
     r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates,
-                   max_report=max_report, depth_summary_spec=depth_summary_spec)
-    r["src_sha16"] = src_sha16
+                   max_report=max_report, depth_summary_spec=depth_summary_spec,
+                   record_face_order=bool(same_source))
+    order_sha = r.pop("triangle_order_sha256", None)
+    if order_sha and same_source:
+        r["face_order"] = {"encoding": "u32le-v1", "source_sha256": src_sha,
+                           "indices_sha256": order_sha}
+    r["src_sha16"] = src_sha[:16] if src_sha else None
     r["file"] = str(path)
     return r
 

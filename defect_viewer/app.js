@@ -41,7 +41,7 @@ import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
 import { buildHighlightPoints, buildHighlightFaces, traceHtml, hlStyle, hasVertexLoc, hasFaceLoc,
-  facesFromWhere, g1EvidenceFinding } from './js/finding_highlight.js';
+  facesFromWhere, resolveG1Stage } from './js/finding_highlight.js';
 import { statsEmpty } from './js/empty_stats.js';
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 import { createDefectTabs } from './js/defect_tabs.js';
@@ -312,21 +312,21 @@ function applyVariantTabGate(nVariants, genName) {
   }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
-async function loadG1EvidenceCard(obj, dir, expectedSha, modelD, isCurrent) {
+async function loadG1EvidenceCard(obj, dir, modelD, isCurrent) {
   const slot = $('v3dG1Evidence');
   if (!slot) return;
   slot.hidden = true;
   slot.textContent = '';
+  const stageIndices = triIdx;
+  const currentStage = () => D === modelD && triIdx === stageIndices && isCurrent();
   try {
     const r = await fetchJson(
       `/api/g1-evidence?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`,
       { timeout: 12000 });
-    if (D !== modelD || !isCurrent()) return;
-    // obj_three 的 n_tris 是 flat 索引数组长度（真实面数 × 3）；G1 face 号对应
-    // self_intersect 三角化后的三角形序号，必须从舞台将索引的实际三角形表算面数。
-    const triFlat = Array.isArray(D.triangles) ? D.triangles.flat() : [];
-    const nTris = triFlat.length ? triFlat.length / 3 : Number.NaN;
-    const g = g1EvidenceFinding(r, nTris, expectedSha);
+    const g = await resolveG1Stage(r, {
+      triangles: stageIndices, stage_source_sha256: modelD.stage_source_sha256,
+    }, currentStage);
+    if (!g || !currentStage()) return;
     D.g1_evidence = {
       ...r,
       usable: g.ok,
@@ -334,9 +334,9 @@ async function loadG1EvidenceCard(obj, dir, expectedSha, modelD, isCurrent) {
     };
     D.g1_finding = g.ok ? g.finding : null;
     if (!g.ok) {
-      if (r && (r.ok === true || r.verdict === 'REJECT')) {
+      if (r && (r.ok === true || r.verdict === 'REJECT' || r.msg)) {
         slot.hidden = false;
-        slot.textContent = `G1 证据不可用于本版：${g.reason}`;
+        slot.textContent = `G1 证据不可用于本版：${g.reason}` + (r.msg ? `｜原报告：${r.msg}` : '');
       }
       return;
     }
@@ -347,10 +347,12 @@ async function loadG1EvidenceCard(obj, dir, expectedSha, modelD, isCurrent) {
     slot.hidden = false;
     slot.innerHTML = `<span>G1 ${esc(g1Label("SELF_INTERSECT").label)} · 报告分项：${esc(g1Result(r.level).text)}</span> `
       + `<button type="button" class="sum-link" data-testid="vw-g1-evidence" `
-      + `title="按 G1 evidence 的真实面号定位；同源 SHA 与面数已对拍">定位 ${g.finding.where.faces.length} 个涉及面</button>`
+      + `title="按 G1 evidence 的真实面号定位；完整源件指纹与面序已核验">定位 ${g.finding.where.faces.length} 个涉及面</button>`
       + `<span> · 证据 ${ev.length} 条${depth == null ? '' : ` · 最深 ${esc(depth)} mm`}</span>`;
     const btn = slot.querySelector('[data-testid="vw-g1-evidence"]');
-    if (btn) btn.onclick = () => toggleFindingHighlight(g.finding);
+    if (btn) btn.onclick = () => {
+      if (currentStage() && D.g1_finding === g.finding) toggleFindingHighlight(g.finding);
+    };
   } catch (_) {
     // 辅助定位端点失败不挡模型显示；保持隐藏，不把未知当 SAFE。
   }
@@ -417,7 +419,7 @@ async function openVariant3D(obj, dir) {
   setVariantView('front');     // 载入即按朝向判据摆正面相机（D.facing 随 obj_three 读数来；Tripo 实测面朝 ±X，不摆=默认 +Z 斜着看）
   _vPicked = null;             // 换版后旧选中件失效
   renderVariantGuide();        // 指导栏按当前模式重算
-  loadG1EvidenceCard(obj, dir, vv.src_sha || '', D, isCurrent);
+  loadG1EvidenceCard(obj, dir, D, isCurrent);
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
   requestAnimationFrame(resize);
   // 深链直达 vtab=3d 时，首帧 resize 可能早于 v3d-open 布局生效（canvas 停在 300×150 → 空白舞台）。
@@ -2799,7 +2801,7 @@ function toggleFindingHighlight(f) {
   const isG1 = !!(D.g1_finding && f === D.g1_finding);
   const mapSafe = (typeof D.vertex_mapping_safe === 'boolean') ? D.vertex_mapping_safe : undefined;
   const faceSafe = isG1
-    ? (D.g1_evidence?.face_mapping_safe === true && D.g1_evidence?.verdict === 'SAFE')
+    ? (D.g1_evidence?.usable === true && D.g1_evidence?.face_mapping_safe === true && D.g1_evidence?.verdict === 'SAFE')
     : ((typeof D.face_mapping_safe === 'boolean') ? D.face_mapping_safe : undefined);
   // joint/bones 定位没有空间可涂：不建叠加层、不弹「未启用高亮」，HUD 照常出追溯卡。
   let r, isFaces = false;
