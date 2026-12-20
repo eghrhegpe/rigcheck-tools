@@ -1,4 +1,4 @@
-/* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
+/* 控制台前端：把 /api 读数铺成阶段轴与各页视图，维护 3D 视口。 */
 import {finding as g1Label, result as g1Result, readViewerRef} from "./js/evidence_semantics.mjs";
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
@@ -63,7 +63,7 @@ const $ = id => document.getElementById(id);
 const jobClient = createJobClient({ fetchJson });
 
 const _statP = fetchJson('/api/status', { timeout: 12000 }).catch(() => null);
-// 启动期两请求并行：status 冷启动约 5s，datasources 不必等它。
+// 启动期两请求并行：status 冷启动约5s，datasources 不等它。
 const _metasP = fetchJson('/api/datasources', { timeout: 12000 }).catch(() => null);
 
 let DATA = q.get('data') || '';
