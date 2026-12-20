@@ -227,6 +227,55 @@ def test_path_sanitizer_reuses_scan_local_roots():
     return True
 
 
+def test_raw_join_display_redacts_configured_root_spellings():
+    """隐藏展示字段中的已知根，不改变规则、基线签名或去重口径。"""
+    import ast
+    from pathlib import PureWindowsPath
+    from types import SimpleNamespace
+
+    drive = PureWindowsPath(r"C:\people\O'Neil\reports")
+    unc = PureWindowsPath(r"\\server\share\reports")
+    braced = PureWindowsPath(r"C:\braced{root}\reports")
+    drive_raw = str(drive) + "/mesh.json"
+    drive_slash = drive.as_posix() + "/mesh.json"
+    drive_with_both_quotes = str(drive) + '/quote"suffix'
+    unc_raw = str(unc) + "/cache.json"
+    unknown = "Z:/unconfigured/reports/public.json"
+    formatted = braced.as_posix().replace("{", "{{").replace("}", "}}") + "/{item}"
+    roots = SimpleNamespace(tool_root=braced, main_root=None, reports_root=drive,
+                            dist_root=None, assets_root=unc, rel=lambda _: ".")
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        write(root, "demo.py",
+              f"Path({drive_raw!r}); Path({drive_slash!r})\n"
+              f"os.path.join({unc_raw!r}, 'index')\n"
+              f"Path({drive_with_both_quotes!r})\n"
+              f"Path({unknown!r})\n"
+              f"p = f{formatted!r}\n")
+        mp = pa.build_map(root, roots)
+        assert not mp["parse_errors"], mp["parse_errors"]
+        raw = mp["modules"]["_rigcheck/demo.py"]["raw_joins"]
+        assert len(raw) == 6
+        twins = [r for r in raw if r["line"] == 1]
+        signature = "<Path>(" + repr("<REPORTS>/mesh.json") + ")"
+        assert [r["signature"] for r in twins] == [signature, signature]
+        assert all(ast.parse(r["expr"], mode="eval").body.args[0].value == "<REPORTS>/mesh.json"
+                   for r in twins)
+        assert all(r["literals"] == ["<REPORTS>/mesh.json"] for r in twins)
+        assert "<ASSETS>" in raw[2]["expr"]
+        assert raw[2]["literals"] == ["<ASSETS>/cache.json"]
+        assert "<REPORTS>" in raw[3]["expr"] and "O'Neil" not in raw[3]["expr"]
+        assert raw[4]["expr"] == f"Path({unknown!r})" and raw[4]["literals"] == [unknown]
+        assert raw[5]["kind"] == "path_join_fstring"
+        assert "<TOOL>/{item}" in raw[5]["expr"]
+        assert raw[5]["literals"] == ["<TOOL>/"]
+        aud = pa.audit_map(mp)
+        assert pa.baseline_counts(aud)[f"_rigcheck/demo.py::raw-path-concat::{signature}"] == 2
+        payload = json.dumps([mp, aud], ensure_ascii=False)
+        assert all(piece not in payload for piece in ("people", "server", "braced"))
+    return True
+
+
 def test_unregistered_scripts_scanned():
     """registry 未收编的盘上脚本仍须进入路径体检，跳过目录仍排除。"""
     with tempfile.TemporaryDirectory() as d:
@@ -402,6 +451,7 @@ def main():
         ("cli_roundtrip", test_cli_roundtrip),
         ("incomplete_path_scan", test_incomplete_path_scan_refuses_check_and_baseline),
         ("scan_local_sanitizer", test_path_sanitizer_reuses_scan_local_roots),
+        ("raw_join_redaction", test_raw_join_display_redacts_configured_root_spellings),
         ("unregistered_scripts_scanned", test_unregistered_scripts_scanned),
         ("manual_root_derivation_flagged", test_manual_root_derivation_flagged),
         ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),

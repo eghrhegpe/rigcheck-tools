@@ -365,10 +365,26 @@ def _make_sanitizer(roots: Roots):
             if raw and len(raw) > 1:
                 pairs[raw] = label
                 pairs[raw.replace("\\", "/")] = label
-    ordered = tuple(sorted(pairs.items(), key=lambda kv: len(kv[0]), reverse=True))
+    def ordered(table):
+        return tuple(sorted(table.items(), key=lambda kv: len(kv[0]), reverse=True))
 
-    def sanitize(text: str) -> str:
-        for raw, label in ordered:
+    plain = ordered(pairs)
+    source_pairs = pairs.copy()
+    for raw, label in pairs.items():
+        # The enclosing literal chooses its quote, not the path by itself.
+        escaped = raw.replace("\\", "\\\\")
+        for alias in (repr(raw)[1:-1], escaped,
+                      escaped.replace("'", "\\'"), escaped.replace('"', '\\"')):
+            source_pairs.setdefault(alias, label)
+    rendered = ordered(source_pairs)
+    fstring_pairs = source_pairs.copy()
+    for raw, label in source_pairs.items():
+        fstring_pairs.setdefault(raw.replace("{", "{{").replace("}", "}}"), label)
+    formatted = ordered(fstring_pairs) if len(fstring_pairs) != len(source_pairs) else rendered
+
+    def sanitize(text: str, *, source: bool = False, fstring: bool = False) -> str:
+        table = formatted if fstring else rendered if source else plain
+        for raw, label in table:
             text = text.replace(raw, label)
         return text
 
@@ -563,6 +579,11 @@ def _collect_path_syntax(nodes, parents, sanitize):
     docs = _docstring_nodes(nodes)
     literals, joins = [], []  # type: list[dict], list[dict]
 
+    def add_join(node, kind, hits, signature):
+        expr = ast.unparse(node)
+        joins.append({"line": node.lineno, "kind": kind, "expr": sanitize(expr),
+                      "literals": hits, "signature": signature, "source_expr": expr})
+
     # 1) 布局路径字面量（跳过 docstring / help 文本 / f-string 片段）
     for node in nodes:
         if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
@@ -583,7 +604,6 @@ def _collect_path_syntax(nodes, parents, sanitize):
     for node in _join_like_nodes(nodes, parents):
         if _inside_regex_call(node, parents):
             continue
-        line = getattr(node, "lineno", 0)
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
             operands = _flatten_binop(node, type(node.op))
             strings = _const_strs(operands)
@@ -599,9 +619,7 @@ def _collect_path_syntax(nodes, parents, sanitize):
                 else:
                     parts.append("<expr>")
             sig = sep.join(parts)
-            joins.append({"line": line, "kind": kind,
-                          "expr": sanitize(ast.unparse(node)),
-                          "literals": hits, "signature": sig})
+            add_join(node, kind, hits, sig)
         elif isinstance(node, ast.Call):
             func = node.func
             fname = func.id if isinstance(func, ast.Name) else (
@@ -614,9 +632,7 @@ def _collect_path_syntax(nodes, parents, sanitize):
                 sig = "<Path>(" + ", ".join(
                     repr(sanitize(a.value)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     else "<expr>" for a in node.args) + ")"
-                joins.append({"line": line, "kind": "path_join_ctor",
-                              "expr": sanitize(ast.unparse(node)),
-                              "literals": hits, "signature": sig})
+                add_join(node, "path_join_ctor", hits, sig)
             elif fname == "joinpath":
                 strings = _const_strs(node.args)
                 hits = sorted({s for s in strings if _markers(s)})
@@ -625,9 +641,7 @@ def _collect_path_syntax(nodes, parents, sanitize):
                 sig = ".joinpath(" + ", ".join(
                     repr(sanitize(a.value)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     else "<expr>" for a in node.args) + ")"
-                joins.append({"line": line, "kind": "path_joinpath",
-                              "expr": sanitize(ast.unparse(node)),
-                              "literals": hits, "signature": sig})
+                add_join(node, "path_joinpath", hits, sig)
             elif fname == "join":
                 recv = ast.unparse(func.value) if isinstance(func, ast.Attribute) else ""
                 if recv not in ("os.path", "posixpath", "ntpath", "path"):
@@ -639,9 +653,7 @@ def _collect_path_syntax(nodes, parents, sanitize):
                 sig = "os.path.join(" + ", ".join(
                     repr(sanitize(a.value)) if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     else "<expr>" for a in node.args) + ")"
-                joins.append({"line": line, "kind": "os.path.join",
-                              "expr": sanitize(ast.unparse(node)),
-                              "literals": hits, "signature": sig})
+                add_join(node, "os.path.join", hits, sig)
         elif isinstance(node, ast.JoinedStr):
             strings = [n.value for n in ast.walk(node)
                        if isinstance(n, ast.Constant) and isinstance(n.value, str)]
@@ -656,9 +668,7 @@ def _collect_path_syntax(nodes, parents, sanitize):
                     sig_parts.append("{}")
             if not _fstring_path_like(sig_parts):
                 continue
-            joins.append({"line": line, "kind": "path_join_fstring",
-                          "expr": sanitize(ast.unparse(node)),
-                          "literals": hits, "signature": "".join(sig_parts)})
+            add_join(node, "path_join_fstring", hits, "".join(sig_parts))
 
     literals.sort(key=lambda r: (r["line"], r["value"]))
     # 同一行同一签名只保留一条（f-string 内部常量不会进入 here）
@@ -667,6 +677,10 @@ def _collect_path_syntax(nodes, parents, sanitize):
         key = (row["line"], row["kind"], row["signature"], row["expr"])
         if key not in seen:
             seen.add(key)
+            # Redact display evidence only after applying the existing signature and dedup.
+            row["expr"] = sanitize(row.pop("source_expr"), source=True,
+                                   fstring=row["kind"] == "path_join_fstring")
+            row["literals"] = [sanitize(hit) for hit in row["literals"]]
             uniq_joins.append(row)
     return literals, uniq_joins
 
