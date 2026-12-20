@@ -1,4 +1,8 @@
-"""core/mesh_scan.py — 权重体检常用的网格/边/主导骨扫描。"""
+"""core/mesh_scan.py — 权重体检常用的网格/边扫描原语（纯 numpy，不 import bpy）。
+
+2026-12-20：`mesh_dom_scan` 移入 weight/weight_util.py——它读主导骨（weight_util.dominant/
+group_names），只有权重域工具用；留在 core 会让地基反向依赖 weight（见 tests/test_dep_direction.py）。
+"""
 from __future__ import annotations
 
 import heapq
@@ -98,22 +102,6 @@ def weighted_edge_adjacency(edges, weights, n=None):
 def mesh_adjacency(me, n=None, as_set=False):
     """Blender Mesh 的无向邻接表；内部复用 mesh_edges，避免各脚本手写边循环。"""
     return edge_adjacency(mesh_edges(me), n=n, as_set=as_set)
-
-
-def mesh_dom_scan(ob):
-    """返回 (me, n, co, ed, names, dom)：rest 坐标、边索引与主导骨。"""
-    import numpy as np
-    from riglib import rest_coords
-    from weight.weight_util import dominant, group_names
-    me = ob.data
-    n = len(me.vertices)
-    co = rest_coords(ob)
-    ed = np.empty(len(me.edges) * 2, dtype=np.int32)
-    me.edges.foreach_get("vertices", ed)
-    ed = ed.reshape(-1, 2)
-    names = group_names(ob)
-    dom = dominant(names, me.vertices)
-    return me, n, co, ed, names, dom
 
 
 def count_welded_shells(lab, sizes, d, min_vertices=200, hi=0.25, lo=0.05):

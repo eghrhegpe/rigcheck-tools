@@ -15,7 +15,7 @@
   - semantic_group 在 all_bound 基础上按（部件, 主导骨族, 空间区域）分组；
                    材质只作辅助记录，不参与分组，避免「同一身体区域因材质拆件」被误拆。
 
-绑定口径复用 bind.bind_scope：只有 Armature modifier 明确指向非空骨架的网格才算绑定，
+绑定口径复用 core.bind_scope（唯一实现；旧路径 bind.bind_scope 兼容转发）：只有 Armature modifier 明确指向非空骨架的网格才算绑定，
 WGT-/VIS-/SECTION_* 辅助体不参与资产统计；顺序一律按网格名排序，消除对象列表顺序影响。
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from bind.bind_scope import (
+from core.bind_scope import (
     armature_target,
     bound_pairs,
     is_helper_mesh,

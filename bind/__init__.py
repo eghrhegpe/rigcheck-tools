@@ -1,7 +1,7 @@
 # 族目录包（2026-12-12 分层）：bind_* 移入，命名自证由 registry.family_dirs 校验。
 """bind/ — 绑定工具链职责地图（2026-12-19 作用域口径收敛）。
 
-- bind_scope          统一「骨架 × 网格 × 辅助件」作用域选择（纯逻辑，无 bpy）
+- bind_scope          兼容转发 → core.bind_scope（唯一实现；统一「骨架 × 网格 × 辅助件」作用域选择，纯逻辑，无 bpy）
 - bind_lab            受控绑定实验共享层（导入/归一/heat/权重迁移/覆盖与 gate，bpy）
 - bind_check          交付体检：mesh ↔ armature 真实绑定关系（JSON records）
 - bind_prebind_check  绑前骨架闸门 CLI（只读骨架，OK/WARN/FAIL）

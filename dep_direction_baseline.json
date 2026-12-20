@@ -3,11 +3,7 @@
  "note": "依赖方向存量冻结（tests/test_dep_direction.py --write-baseline 生成；只减不增）",
  "frozen": {
   "core": {
-   "core/mesh_scan.py": 1,
-   "core/mesh_scope.py": 1,
-   "core/pose_roundtrip.py": 2,
-   "core/quickcheck.py": 2,
-   "core/workbench.py": 1
+   "core/quickcheck.py": 2
   },
   "domain": {
    "agent/agent_api.py": 1,
@@ -87,7 +83,7 @@
    "joints/joints_symcheck.py": 1,
    "mesh/mesh_health.py": 1,
    "mesh/mesh_hygiene.py": 1,
-   "mesh/mesh_long_edge_cut.py": 2,
+   "mesh/mesh_long_edge_cut.py": 3,
    "mesh/mesh_nonmanifold_vertex.py": 1,
    "mesh/mesh_penetration_util.py": 1,
    "mesh/mesh_quad_orient.py": 1,
@@ -257,7 +253,7 @@
    "weight/weight_misbind_audit.py": 1,
    "weight/weight_parts_rewight.py": 2,
    "weight/weight_probe.py": 3,
-   "weight/weight_procedural_probe.py": 2,
+   "weight/weight_procedural_probe.py": 3,
    "weight/weight_profile.py": 1,
    "weight/weight_prune4.py": 1,
    "weight/weight_rebind.py": 5,

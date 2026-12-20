@@ -23,7 +23,7 @@ from proc_io import write_json  # noqa: E402
 from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
 from core.geom import seg_dist as _seg_dist  # noqa: E402  （全仓唯一实现）
-from core.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
+from pose.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402

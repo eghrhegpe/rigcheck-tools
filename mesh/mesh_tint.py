@@ -21,6 +21,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 
+from core.workbench import use_vertex_color  # noqa: E402,F401  兼容转发：实现在 core.workbench（2026-12-20 下沉，旧 import 路径不改）
+
 DEFAULT_BASE = (0.55, 0.55, 0.58)
 ATTR = "tint"
 
@@ -77,24 +79,6 @@ def tint_palette(meshes, group_of, palette, base=DEFAULT_BASE, attr=ATTR):
             cols[g == gid] = palette[int(gid) % len(palette)]
         colors[ob.name] = cols
     return tint_by_vertex(meshes, colors, base=base, attr=attr)
-
-
-def use_vertex_color(scene, flat=False):
-    """切 Workbench 到 VERTEX 着色（调用前要确认 scene.render.engine 已设）
-
-    `view_transform="Standard"`：默认 AgX/Filmic 会把纯色压灰压暗，色块图会看不出区别。"""
-    sh = scene.display.shading
-    sh.color_type = "VERTEX"
-    sh.light = "FLAT" if flat else "STUDIO"
-    # 用枚举先问一句，不靠 try/except 吞：老版本 Blender 没有 Standard 时要知道自己没切成
-    try:
-        prop = scene.view_settings.bl_rna.properties["view_transform"]
-        ok = "Standard" in [i.identifier for i in prop.enum_items]
-    except (KeyError, AttributeError):
-        ok = True                      # 拿不到枚举就别挡道，按原样赋
-    if ok:
-        scene.view_settings.view_transform = "Standard"
-        scene.view_settings.look = "None"
 
 
 def restore_material_color(scene):

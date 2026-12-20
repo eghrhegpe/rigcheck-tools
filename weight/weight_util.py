@@ -52,6 +52,27 @@ def chain_weight(names, verts, pred):
 def group_names(ob):
     return [g.name for g in ob.vertex_groups]
 
+
+def mesh_dom_scan(ob):
+    """返回 (me, n, co, ed, names, dom)：rest 坐标、边索引与主导骨。
+
+    2026-12-20 从 core.mesh_scan 移入：函数体调 dominant/group_names（本模块）+ rest_coords，
+    只有权重域工具用（weight_geodesic_bind / tools/part/component_audit）；留在 core 会让
+    地基反向依赖领域（被依赖方向契约冻结的越界边）。
+    """
+    import numpy as np
+    from riglib import rest_coords
+    me = ob.data
+    n = len(me.vertices)
+    co = rest_coords(ob)
+    ed = np.empty(len(me.edges) * 2, dtype=np.int32)
+    me.edges.foreach_get("vertices", ed)
+    ed = ed.reshape(-1, 2)
+    names = group_names(ob)
+    dom = dominant(names, me.vertices)
+    return me, n, co, ed, names, dom
+
+
 def dominant_share(names, verts, allow=None):
     """(每顶点主导组下标, 每组的「主导顶点数」)。计数口径：**顶点数**，不是权重和。"""
     dom = dominant(names, verts, allow)

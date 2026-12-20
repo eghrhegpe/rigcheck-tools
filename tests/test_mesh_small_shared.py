@@ -107,11 +107,9 @@ def test_setup_vertex_color_ortho():
         cameras=SimpleNamespace(new=lambda n: SimpleNamespace(name=n, type=None, ortho_scale=0)),
         objects=SimpleNamespace(new=lambda n, d: cam_obj))
     old_bpy = sys.modules.get("bpy"); sys.modules["bpy"] = fake_bpy
-    fake_mesh = types.ModuleType("mesh"); fake_mesh.__path__ = []
-    fake_tint = types.ModuleType("mesh.mesh_tint")
-    fake_tint.use_vertex_color = lambda sc, flat=False: called.append((sc, flat))
-    old_mesh = sys.modules.get("mesh"); old_tint = sys.modules.get("mesh.mesh_tint")
-    sys.modules["mesh"] = fake_mesh; sys.modules["mesh.mesh_tint"] = fake_tint
+    import core.workbench as _wb
+    old_uvc = _wb.use_vertex_color
+    _wb.use_vertex_color = lambda sc, flat=False: called.append((sc, flat))
     try:
         from core.workbench import setup_vertex_color_ortho
         cam = setup_vertex_color_ortho(scene, 2.5, name="O")
@@ -127,9 +125,9 @@ def test_setup_vertex_color_ortho():
         assert views["front"][0] == (0.0, -3.0, 0.0)
         assert len(ortho_views(("front", "back", "left"))) == 3
     finally:
-        for k, old in [("bpy", old_bpy), ("mesh", old_mesh), ("mesh.mesh_tint", old_tint)]:
-            if old is None: sys.modules.pop(k, None)
-            else: sys.modules[k] = old
+        _wb.use_vertex_color = old_uvc
+        if old_bpy is None: sys.modules.pop("bpy", None)
+        else: sys.modules["bpy"] = old_bpy
 
 
 def test_activate_only():

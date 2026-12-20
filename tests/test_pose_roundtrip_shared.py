@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""core.pose_roundtrip 共享实现（假 bpy / pose / riglib 纯 Python 测）。"""
+"""pose.pose_roundtrip 共享实现（假 bpy / pose.pose_sweep / riglib 纯 Python 测）。"""
 from __future__ import annotations
 
 import sys
@@ -38,19 +38,23 @@ def test_pose_roundtrip_glb():
         klass=lambda name: "skin" if name.endswith("_s") else "cloth",
         _pose2=lambda arm, bone, deg, x: (calls.append(("pose", bone, deg)), bone != "DEF-b")[1],
         _clear=lambda arm: calls.append(("clear", arm.name)))
-    fake_pose_pkg = types.ModuleType("pose")
-    fake_pose_pkg.pose_sweep = fake_ps
     fake_xform = types.SimpleNamespace(world_rot=lambda arm, bone: "R:" + bone)
     fake_core = sys.modules.get("core")
     fake_riglib = types.SimpleNamespace(pick_arm_by_meshes=lambda: arm2)
 
-    saved = {k: sys.modules.get(k) for k in ["bpy", "pose", "core.xform", "riglib"]}
+    # 2026-12-20 实现从 core/pose_roundtrip.py 移入 pose 族：pose 包本身很轻（__init__ 只有注释），
+    # 不再整包替换，只把 pose.pose_sweep 换成假件（sys.modules + 包属性双写，from pose import 两条路都吃到）。
+    import pose as pose_pkg
+    _has_ps = hasattr(pose_pkg, "pose_sweep")
+    _old_ps_attr = getattr(pose_pkg, "pose_sweep", None)
+    saved = {k: sys.modules.get(k) for k in ["bpy", "pose.pose_sweep", "core.xform", "riglib"]}
     sys.modules["bpy"] = fake_bpy
-    sys.modules["pose"] = fake_pose_pkg
+    sys.modules["pose.pose_sweep"] = fake_ps
+    pose_pkg.pose_sweep = fake_ps
     sys.modules["core.xform"] = fake_xform
     sys.modules["riglib"] = fake_riglib
     try:
-        from core.pose_roundtrip import skin_meshes, pose_roundtrip_glb
+        from pose.pose_roundtrip import skin_meshes, pose_roundtrip_glb
         assert skin_meshes(arm2) == [skin]
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "sub" / "res.json"
@@ -67,6 +71,11 @@ def test_pose_roundtrip_glb():
         for k, v in saved.items():
             if v is None: sys.modules.pop(k, None)
             else: sys.modules[k] = v
+        if _has_ps:
+            pose_pkg.pose_sweep = _old_ps_attr
+        else:
+            try: delattr(pose_pkg, "pose_sweep")
+            except AttributeError: pass
 
 
 CASES = [("GLB 往返姿态基线", test_pose_roundtrip_glb)]
