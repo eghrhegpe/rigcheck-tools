@@ -32,11 +32,12 @@ HERE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HERE))
 
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 import rigcheck_tools  # noqa: E402
 
-DOCS_016 = next((p for p in (HERE.parent / "docs" / "016-tool_index_2026-11-29.md",
+DOCS_016 = next((p for p in (REPO_ROOT / "docs" / "016-tool_index_2026-11-29.md",
                             HERE / "docs" / "016-tool_index_2026-11-29.md") if p.exists()),
-                HERE.parent / "docs" / "016-tool_index_2026-11-29.md")
+                REPO_ROOT / "docs" / "016-tool_index_2026-11-29.md")
 
 
 def parse_args():

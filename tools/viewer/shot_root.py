@@ -108,7 +108,7 @@ def resolve_outdir(outdir) -> str:
         return ""
     p = Path(outdir)
     if not p.is_absolute():
-        p = HERE.parent / p
+        p = ROOT / p
     return str(p.resolve())
 
 
@@ -163,7 +163,7 @@ def _spec_outdir(s, outdir="") -> str:
         return resolve_outdir(outdir)
     out = s.get("output") or SHOTS_SPEC_REL
     p = Path(out)
-    return str((p if p.is_absolute() else HERE.parent / p).resolve())
+    return str((p if p.is_absolute() else ROOT / p).resolve())
 
 
 def cmd_render(a) -> int:
@@ -293,11 +293,11 @@ def source_key(source: str) -> str:
     为什么必须有：`per_asset` 是按 source 字符串去重的。`cmd_shots --glb ../rigcheck-dist/x.glb`
     与 `shot.py render --asset x`（内部 source 是 `rigcheck-dist/x.glb`）会写成两个不同字符串，
     「接管资产 2」就会把同一件资产数成两件——这是「19A+1B」漏洞的路径版本。
-    解析顺序：原样 → 仓库根(HERE.parent) → _rigcheck 内；取第一个存在的，realpath 归一。
+    解析顺序：原样 → 仓库根(ROOT) → _rigcheck 内；取第一个存在的，realpath 归一。
     解析不到就退回原字符串（不猜）。
     """
     raw = str(source)
-    for base in (Path("."), HERE.parent, HERE):
+    for base in (Path("."), ROOT, HERE):
         cand = (base / raw) if not Path(raw).is_absolute() else Path(raw)
         try:
             if cand.exists():

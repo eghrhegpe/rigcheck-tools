@@ -29,7 +29,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent.parent
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+HERE = TOOL_REPO_ROOT
 BASE = "HEAD"
 TMPDIR_RE = re.compile(r"/tmp/tmp[A-Za-z0-9_]+")
 # 时间戳天生随运行时刻变（test_gate_snapshot 会打"盘上一条 <mtime>"），比之前先归一

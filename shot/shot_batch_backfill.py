@@ -24,12 +24,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import registry  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, read_json, run_capture, default_asset_root, REPO_ROOT  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import TOOL_REPO_ROOT, reports_root  # noqa: E402  报告根/工具仓根唯一事实源
+HERE = TOOL_REPO_ROOT
 
 ensure_utf8_stdio()
 

@@ -32,7 +32,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json, run_capture  # noqa: E402
-from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402  主仓/工具仓根唯一来源
 from core import glbchunk  # noqa: E402
 
 import argparse
@@ -46,7 +46,7 @@ from pathlib import Path
 
 REV = 1
 
-HERE = Path(__file__).resolve().parent.parent
+HERE = TOOL_REPO_ROOT
 DEFAULT_MODULES = REPO_ROOT / ".work" / "spring_node_deps" / "node_modules"
 NODE_SCRIPT = HERE / "spring_node" / "measure.mjs"
 

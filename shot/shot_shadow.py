@@ -31,7 +31,7 @@ import yaml
 from PIL import Image
 from rigcheck_util import ensure_utf8_stdio
 from core import limits as LIM
-from paths_hash import REPO_ROOT, dist_path, reports_root, repo_rel  # noqa: E402  仓库根/成品区/报告根唯一事实源
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT, dist_path, reports_root, repo_rel  # noqa: E402  仓库根/工具仓根/成品区/报告根唯一事实源
 
 HERE = Path(__file__).resolve().parent
 ROOT = REPO_ROOT
@@ -82,7 +82,7 @@ def render(asset: str, src: Path, aspect: str, lying: bool, base: int) -> dict:
     }
     if lying:
         spec["gates"] = []          # 横躺位故意不出整身构图，只量 margin，不跑裁边守门
-    reg = yaml.safe_load((HERE.parent / "shots" / "front_axis_registry.yaml").read_text(encoding="utf-8"))
+    reg = yaml.safe_load((TOOL_REPO_ROOT / "shots" / "front_axis_registry.yaml").read_text(encoding="utf-8"))
     ax = (reg.get("assets") or {}).get(asset) or (reg.get("series") or {}).get(asset.split("-")[0])
     if not ax:
         raise SystemExit(f"FRONT_AXIS_UNREGISTERED {asset}")

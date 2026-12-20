@@ -12,13 +12,13 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 族目录：上提一层到 _rigcheck/
 from proc_io import read_json, write_json  # noqa: E402
 from rigcheck_util import pct  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import TOOL_REPO_ROOT, reports_root  # noqa: E402  报告根/工具仓根唯一事实源
+HERE = TOOL_REPO_ROOT
 import json
 import statistics
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent   # 族目录：脚本的「仓库根」是 _rigcheck/，不是本文件所在目录
 BAND = reports_root() / "pmx_baseline_band"
 
 # 自家交付件对照：不硬编码——从 _rigcheck/reports/status.json 的 deform_summary 派生

@@ -179,6 +179,19 @@ def test_unregistered_scripts_scanned():
     return True
 
 
+def test_repo_root_not_derived_from_tool_parent():
+    """主仓根必须来自 paths_hash，不允许业务脚本按 `ROOT = HERE.parent` 猜嵌套布局。"""
+    import re
+    pat = re.compile(r"^\s*(?:ROOT|ROOT_DEFAULT|REPO_ROOT|_RIG)\s*=\s*(?:HERE|REPO|AGENT_DIR)\.parent\b", re.M)
+    bad = []
+    for p in pa._iter_scripts(pa.HERE):
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        if pat.search(text):
+            bad.append(p.relative_to(pa.HERE).as_posix())
+    assert not bad, f"仍有脚本用父目录推导主仓根：{bad[:10]}"
+    return True
+
+
 def test_repo_baseline_clean():
     """真身对照基线：新增路径债务会让测试直接红（不只靠手工跑 check）。"""
     assert pa.DEFAULT_BASELINE.is_file(), "missing path architecture baseline"
@@ -197,6 +210,7 @@ def main():
         ("baseline_incremental_gate", test_baseline_incremental_gate),
         ("cli_roundtrip", test_cli_roundtrip),
         ("unregistered_scripts_scanned", test_unregistered_scripts_scanned),
+        ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),
         ("repo_baseline_clean", test_repo_baseline_clean),
     ]
     failed = 0

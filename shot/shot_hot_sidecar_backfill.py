@@ -20,12 +20,12 @@ import os
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import TOOL_REPO_ROOT, reports_root  # noqa: E402  报告根/工具仓根唯一事实源
+HERE = TOOL_REPO_ROOT
 
 ensure_utf8_stdio()
 from tools.viewer import viewer_serve as vs                                # noqa: E402

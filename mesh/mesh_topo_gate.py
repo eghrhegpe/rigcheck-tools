@@ -26,7 +26,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
-from paths_hash import md5_of  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT, md5_of  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import bpy
 import bmesh
@@ -35,8 +35,7 @@ import os
 from pathlib import Path
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 
-HERE = Path(__file__).resolve().parent.parent
-REGISTRY = HERE / "known_limits.json"
+REGISTRY = TOOL_REPO_ROOT / "known_limits.json"
 
 RED_DENS, RED_EDGES = 10.0, 100
 YELLOW_DENS = 3.0

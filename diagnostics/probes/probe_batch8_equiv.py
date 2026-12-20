@@ -20,8 +20,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(HERE))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+HERE = TOOL_REPO_ROOT
 ROOT = Path("/tmp/rebuild6/base3.glb")
 
 

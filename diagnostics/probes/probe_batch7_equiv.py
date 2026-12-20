@@ -19,10 +19,10 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from core.cli import payload as _argv  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import TOOL_REPO_ROOT, reports_root  # noqa: E402  报告根/工具仓根唯一事实源
+HERE = TOOL_REPO_ROOT
 
 
 # ── 1 eval_pos ───────────────────────────────────────────────────────────────

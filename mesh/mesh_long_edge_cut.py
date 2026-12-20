@@ -17,9 +17,8 @@ import bpy
 import numpy as np
 import mathutils
 
-HERE = Path(__file__).resolve().parent.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402

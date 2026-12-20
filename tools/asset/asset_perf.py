@@ -22,6 +22,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json, run_capture  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
 import argparse
 import json
 import re
@@ -29,8 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent.parent   # 仓库根（子脚本按 HERE/script 定位）
-sys.path.insert(0, str(HERE))
+HERE = TOOL_REPO_ROOT   # 仓库根（子脚本按 HERE/script 定位）
 from infrastructure.registry import blender_path
 BLENDER = blender_path.find()
 BASELINE = 3.69          # 人工作者参照件 abs max

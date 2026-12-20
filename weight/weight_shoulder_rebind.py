@@ -18,9 +18,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-HERE = Path(__file__).resolve().parent.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 BONES = ["DEF-shoulder", "DEF-spine.005", "DEF-spine.006"]
 
