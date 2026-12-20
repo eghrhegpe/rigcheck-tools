@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uv_injectivity as audit
 import uv_regen
+import uv_params as _uv_params
 from proc_io import write_json
 import uv_seam_metrics as metrics
 import uv_semantic_hair as hair
@@ -21,6 +22,25 @@ from core.topo import lazy_union_find
 
 
 AXES = {'x': 0, 'y': 1, 'z': 2}
+
+_LONGITUDINAL_DEFAULTS = {
+    "bias": 1., "crease": .0, "axis": 1, "root_vertex": None,
+}
+_LONGITUDINAL_LEGACY_KEYS = ("bias", "crease", "axis", "root_vertex")
+normalize_longitudinal_params = _uv_params.make_param_normalizer(
+    _LONGITUDINAL_DEFAULTS, "longitudinal")
+
+_REQUIRED = object()
+_GENERATE_DEFAULTS = {
+    "strength": _REQUIRED, "directory": _REQUIRED, "refine": False,
+    "axis": 1, "root_vertices": None, "root_vertex": None, "root_fraction": .12,
+}
+_GENERATE_LEGACY_KEYS = (
+    "strength", "directory", "refine", "axis", "root_vertices",
+    "root_vertex", "root_fraction",
+)
+normalize_generate_params = _uv_params.make_param_normalizer(
+    _GENERATE_DEFAULTS, "generate")
 
 
 def axis_index(axis):
@@ -35,9 +55,18 @@ def axis_index(axis):
     return value
 
 
-def longitudinal(points, faces, distance, growth, bias=1., crease=.0,
-                 axis=1, root_vertex=None):
-    """Connect tips to a shared path, complete the cut graph via the dual tree and prune spurs."""
+def longitudinal(points, faces, distance, growth, *legacy, **options):
+    """Connect tips to a shared path, complete the cut graph via the dual tree and prune spurs.
+
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    cfg = _uv_params.bind_legacy_options(
+        normalize_longitudinal_params, _LONGITUDINAL_LEGACY_KEYS,
+        legacy, options, "longitudinal")
+    bias = cfg["bias"]
+    crease = cfg["crease"]
+    axis = cfg["axis"]
+    root_vertex = cfg["root_vertex"]
     edges, adjacent = metrics.build_edges(faces)
     if any(len(pair) > 2 for pair in adjacent):
         raise ValueError('non-manifold edge in strand')
@@ -259,9 +288,24 @@ def unfold(points, faces, cuts, blender, path):
     return triangles
 
 
-def generate(points, faces, blender, bias, crease, strength, directory, refine=False,
-             axis=1, root_vertices=None, root_vertex=None, root_fraction=.12):
-    """Unwrap one strand. Axis and root seeds default to the original Y-up hair path."""
+def generate(points, faces, blender, bias, crease, *legacy, **options):
+    """Unwrap one strand. Axis and root seeds default to the original Y-up hair path.
+
+    可选配置也可通过 params 映射或关键字覆盖传入；旧位置参数按原顺序兼容。
+    """
+    cfg = _uv_params.bind_legacy_options(
+        normalize_generate_params, _GENERATE_LEGACY_KEYS, legacy, options, "generate")
+    if cfg["strength"] is _REQUIRED:
+        raise TypeError("generate() missing required argument: 'strength'")
+    if cfg["directory"] is _REQUIRED:
+        raise TypeError("generate() missing required argument: 'directory'")
+    strength = cfg["strength"]
+    directory = cfg["directory"]
+    refine = cfg["refine"]
+    axis = cfg["axis"]
+    root_vertices = cfg["root_vertices"]
+    root_vertex = cfg["root_vertex"]
+    root_fraction = cfg["root_fraction"]
     axis = axis_index(axis)
     if not 0 < root_fraction < 1:
         raise ValueError('root_fraction must be between 0 and 1')

@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -60,6 +61,82 @@ class StrandCutTests(unittest.TestCase):
         cuts = strand.longitudinal(vertices, faces, distance, growth, axis='z')
         self.assertEqual(len(cuts), 3)
         self.assertTrue(all(right - left == 8 for left, right in cuts))
+
+
+    def test_strand_cut_param_modes_and_bind_legacy(self):
+        vertices = np.array([[.1 * np.cos(angle), height, .1 * np.sin(angle)]
+                             for height in range(4) for angle in np.arange(8) * np.pi / 4])
+        faces = []
+        for index in range(24):
+            neighbor = index // 8 * 8 + (index + 1) % 8
+            faces.extend([[index, neighbor, index + 8], [neighbor, neighbor + 8, index + 8]])
+        faces = np.array(faces)
+        distance = 3 - vertices[:, 1]
+        growth = {index: np.array([0., -1., 0.]) for index in range(len(faces))}
+        self.assertEqual(strand.normalize_longitudinal_params(),
+                         {"bias": 1., "crease": .0, "axis": 1, "root_vertex": None})
+        kw = dict(bias=2., crease=.5, axis=1, root_vertex=0)
+        a = strand.longitudinal(vertices, faces, distance, growth, **kw)
+        b = strand.longitudinal(vertices, faces, distance, growth, params=kw)
+        c = strand.longitudinal(vertices, faces, distance, growth, *kw.values())
+        self.assertEqual(a, b)
+        self.assertEqual(a, c)
+        d = strand.normalize_generate_params({"strength": 16., "directory": Path("/tmp/x")})
+        self.assertEqual(d["refine"], False)
+        self.assertEqual(d["axis"], 1)
+        self.assertEqual(d["root_vertices"], None)
+        self.assertEqual(d["root_vertex"], None)
+        self.assertEqual(d["root_fraction"], .12)
+
+        def plain(x):
+            if isinstance(x, np.ndarray):
+                return ('nd', str(x.dtype), x.shape, x.tolist())
+            if isinstance(x, np.generic):
+                return plain(x.item())
+            if isinstance(x, dict):
+                return {k: plain(v) for k, v in x.items()}
+            if isinstance(x, (list, tuple)):
+                return tuple(plain(v) for v in x)
+            return x
+
+        def fake_unfold(points, faces_, cuts, blender, path):
+            return np.stack([points[faces_][:, :, 0], points[faces_][:, :, 2]], axis=-1)
+
+        def fake_cluster(points, faces_, tris, growth_, strength, span=None):
+            return np.zeros(len(faces_), dtype=int), float(strength)
+
+        def fake_align(points, faces_, tris, labels, growth_):
+            return tris.copy(), growth_
+
+        with patch.object(strand, "unfold", fake_unfold), \
+                patch.object(strand, "cluster", fake_cluster), \
+                patch.object(strand, "align", fake_align):
+            gkw = dict(strength=8., directory=Path("/tmp/sc_test"), refine=True,
+                       axis="y", root_vertices=[0, 1, 2], root_vertex=2, root_fraction=.2)
+            ga = strand.generate(vertices, faces, "blender", 1.2, .3, **gkw)
+            gb = strand.generate(vertices, faces, "blender", 1.2, .3, params=gkw)
+            gc = strand.generate(vertices, faces, "blender", 1.2, .3, *gkw.values())
+            self.assertEqual(plain(ga), plain(gb))
+            self.assertEqual(plain(ga), plain(gc))
+        with self.assertRaises(TypeError):
+            strand.generate(vertices, faces, "blender", 1., 0.)
+        with self.assertRaises(TypeError):
+            strand.generate(vertices, faces, "blender", 1., 0., strength=16.)
+        for fn in (strand.normalize_longitudinal_params, strand.normalize_generate_params):
+            with self.assertRaises(ValueError):
+                fn({"not_a_param": 1})
+            with self.assertRaises(TypeError):
+                fn(not_a_param=1)
+        for call in (lambda: strand.longitudinal(vertices, faces, distance, growth, 2., bias=2.),
+                     lambda: strand.longitudinal(vertices, faces, distance, growth, 2., params={"bias": 2.}),
+                     lambda: strand.generate(vertices, faces, "b", 1., 0., 16.),
+                     lambda: strand.generate(vertices, faces, "b", 1., 0., params={"strength": 16.})):
+            with self.assertRaises(TypeError):
+                call()
+        with self.assertRaises(TypeError):
+            strand.longitudinal(vertices, faces, distance, growth, 1, 2, 3, 4, 5)
+        with self.assertRaises(TypeError):
+            strand.generate(vertices, faces, "b", 1., 0., 1, 2, 3, 4, 5, 6, 7, 8)
 
 
 if __name__ == '__main__':
