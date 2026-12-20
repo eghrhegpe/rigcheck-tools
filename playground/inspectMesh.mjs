@@ -923,7 +923,7 @@ function faceRatios(chart,mapped) {
   return {worst,change:before>0?change/before:0};
 }
 
-export function joinTrial(a,b,chain,fit,xyz,options={}) {
+function trialOnce(a,b,chain,fit,xyz,options={}) {
   const {obj=false, budget=2000000, others=null, adjacent=null, mode='snap',
     passes=4, strength=1} = options;
   const limits={...JOIN_DEFAULTS, ...(options.limits??{})};
@@ -993,6 +993,31 @@ export function joinTrial(a,b,chain,fit,xyz,options={}) {
   const updates=[...mapped].map(([face,uv])=>({face,uv:[...uv]}));
   const accepted=reasons.length===0;
   return {accepted, reasons, metrics, updates:accepted ? updates : null};
+}
+
+// mode:'auto' keeps midpoint snap as the first choice, then searches the local
+// relaxation grid and returns the accepted result with the least worst-face change.
+export function joinTrial(a,b,chain,fit,xyz,options={}) {
+  if ((options.mode??'snap')!=='auto') return trialOnce(a,b,chain,fit,xyz,options);
+  const snap=trialOnce(a,b,chain,fit,xyz,{...options, mode:'snap'});
+  if (snap.accepted || snap.reasons.includes('budget'))
+    return {...snap, chosen:snap.accepted ? {mode:'snap',passes:0,strength:0,tried:1} : null};
+  const passesList=options.searchPasses??[1,2,4,8];
+  const strengths=options.searchStrengths??[0.25,0.5,1];
+  let best=null, tried=1;
+  for (const passes of passesList) {
+    for (const strength of strengths) {
+      const t=trialOnce(a,b,chain,fit,xyz,{...options, mode:'relax', passes, strength});
+      tried++;
+      if (t.reasons.includes('budget')) break;
+      if (!t.accepted) continue;
+      if (!best || t.metrics.maxFaceRatio<best.metrics.maxFaceRatio ||
+          (t.metrics.maxFaceRatio===best.metrics.maxFaceRatio &&
+           t.metrics.distortion<best.metrics.distortion))
+        best={...t, chosen:{mode:'relax',passes,strength,tried}};
+    }
+  }
+  return best ?? {...snap, reasons:snap.reasons, chosen:null, tried};
 }
 
 export const JOIN_STRATEGIES=['longest','lowRisk','gain'];

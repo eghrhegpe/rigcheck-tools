@@ -66,7 +66,7 @@ for (const strategy of JOIN_STRATEGIES) {
   };
 }
 
-const loops = {};
+const loops = {}, autoLoops = {};
 for (const strategy of JOIN_STRATEGIES) {
   const plan = runJoinLoop(charts, index, scales.stretch, xyz, {
     strategy, obj: true, idOf, trial: {limits},
@@ -74,6 +74,17 @@ for (const strategy of JOIN_STRATEGIES) {
   loops[strategy] = {
     summary: plan.summary,
     merges: plan.accepted.map(row => `#${row.aId}+#${row.bId}`),
+  };
+  const auto = runJoinLoop(charts, index, scales.stretch, xyz, {
+    strategy, obj: true, idOf, trial: {limits, mode: 'auto'},
+  });
+  autoLoops[strategy] = {
+    summary: auto.summary,
+    merges: auto.accepted.map(row => ({
+      pair: `#${row.aId}+#${row.bId}`,
+      solver: row.trial.chosen ? `${row.trial.chosen.mode}` +
+        (row.trial.chosen.mode === 'relax' ? `(${row.trial.chosen.passes}×${row.trial.chosen.strength})` : '') : 'none',
+    })),
   };
 }
 
@@ -86,6 +97,7 @@ const result = {
   limits,
   strategies: rows,
   loop: loops,
+  autoLoop: autoLoops,
 };
 if (outPath) fs.writeFileSync(outPath, JSON.stringify(result, null, 1) + '\n');
 console.log(`${result.faces} faces · ${result.islands} islands · ${result.candidates} seam candidates`);
@@ -101,5 +113,11 @@ for (const strategy of JOIN_STRATEGIES) {
   console.log(`loop ${strategy.padEnd(8)} accepted ${s.accepted} / rejected ${s.rejected}` +
     ` · islands ${s.islandsBefore}→${s.islandsAfter} · seam ${s.seamRemoved.toFixed(4)}` +
     ` · neighbor ${s.neighborArea.toPrecision(3)} · unresolved ${s.unresolvedOverlap.toPrecision(3)}`);
+}
+for (const strategy of JOIN_STRATEGIES) {
+  const s = autoLoops[strategy].summary;
+  console.log(`auto ${strategy.padEnd(8)} accepted ${s.accepted} / rejected ${s.rejected}` +
+    ` · islands ${s.islandsBefore}→${s.islandsAfter} · seam ${s.seamRemoved.toFixed(4)}` +
+    ` · unresolved ${s.unresolvedOverlap.toPrecision(3)}`);
 }
 if (outPath) console.log('wrote', outPath);

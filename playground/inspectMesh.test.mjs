@@ -620,3 +620,48 @@ test('fixture weld reference loop matches the static plan and resolves all overl
   assert.equal(relaxed.summary.unresolvedOverlap,0);
   assert.equal(relaxed.decisions.find(d=>d.status==='rejected').reasons[0],'face-distortion');
 });
+
+test('join trial auto mode keeps midpoint when safe and searches relaxation otherwise',()=>{
+  const a=joinFace(0,[0,1,2],[0,0,1,0,0,1]);
+  const clean=joinFace(1,[0,1,3],[0,0,1,0,0,-1]);
+  const ok=joinTrial([a],[clean],joinLink(a,clean),identityFit,null,{obj:true,mode:'auto'});
+  assert.equal(ok.accepted,true);
+  assert.deepEqual(ok.chosen,{mode:'snap',passes:0,strength:0,tried:1});
+  const flip=joinFace(2,[0,1,3],[0,3,1,3,0,1]);
+  const snap=joinTrial([a],[flip],joinLink(a,flip),identityFit,null,{obj:true});
+  assert.equal(snap.accepted,false);
+  const auto=joinTrial([a],[flip],joinLink(a,flip),identityFit,null,{obj:true,mode:'auto'});
+  assert.equal(auto.accepted,true);
+  assert.equal(auto.chosen.mode,'relax');
+  assert.ok(auto.chosen.passes>0&&auto.chosen.strength>0);
+  assert.ok(auto.chosen.tried>1);
+  assert.equal(auto.metrics.flips,0);
+  assert.equal(auto.updates.length,2);
+});
+
+test('fixture weld reference auto loop welds all pairs once rotation protection is relaxed',()=>{
+  const text=fs.readFileSync(new URL('../fixtures/uv/weld_reference/ref.obj',import.meta.url),'utf8');
+  const model=inspectObjText(text);
+  const xyz=model.parts[0].position, scales=model.uvScales;
+  const charts=[...scales.islandStats.keys()];
+  const idOf=chart=>scales.islandStats.get(chart).id;
+  const index=uvBoundaries(scales,xyz,true);
+  const strict=runJoinLoop(charts,index,scales.stretch,xyz,
+    {strategy:'lowRisk',obj:true,idOf,trial:{mode:'auto',limits:{maxRotateDeg:15}}});
+  assert.equal(strict.summary.accepted,4);
+  assert.equal(strict.summary.islandsAfter,18);
+  const auto=runJoinLoop(charts,index,scales.stretch,xyz,
+    {strategy:'lowRisk',obj:true,idOf,trial:{mode:'auto',limits:{maxRotateDeg:180}}});
+  assert.equal(auto.summary.accepted,11);
+  assert.equal(auto.summary.rejected,0);
+  assert.equal(auto.summary.islandsAfter,11);
+  assert.ok(auto.summary.seamRemoved>0.503);
+  assert.equal(auto.summary.unresolvedOverlap,0);
+  assert.equal(auto.summary.flips,0);
+  assert.equal(auto.summary.thirdArea,0);
+  assert.ok(auto.accepted.some(row=>row.trial.chosen.mode==='relax'));
+  for (const row of auto.accepted) {
+    assert.ok(row.trial.chosen);
+    assert.ok(row.trial.metrics.maxFaceRatio<=2);
+  }
+});
