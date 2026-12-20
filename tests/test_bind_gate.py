@@ -93,7 +93,7 @@ check("GATE 作用域：其他骨架进 FAIL 汇总", '("OTHER_ARMATURE", "FAIL"
 check("GATE 作用域：报告带 scope 字段", '"scope": {"verdict": _scope_v' in _src)
 
 # ── G7 穿透（2026-12-07）：补 G6 的盲区「整件搬错」，但前提必须先查 ──
-_pu = (HERE / "mesh" / "mesh_penetration_util.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
+_pu = (HERE / "core" / "mesh_penetration_util.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
 check("GATE_REV 升到 4（G8 真实动作参与度）", "GATE_REV = 4" in _src)
 check("G7 阈值默认 3 对（hair 类变号）", '"pen-hair-max", 3' in _src)
 check("G7 计入 FAIL 汇总", '("G7", g7)' in _src)
