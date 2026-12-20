@@ -6,11 +6,11 @@
 
 统计口径：`uv/*.py`（不含 `__init__.py`），由 `python3 infrastructure/lint/uv_arch_audit.py --json <out>` 现算；快照基线存于 `uv/architecture_baseline.json`。
 
-- 规模：**70 个模块，26,153 物理行**（L0 `uv_params.py` 统一参数归一化；`relax_self_overlaps`/`search_pack_target_uvarea`/`estimate_pack_target_range`/`body_exchange`/`find_overlaps`/`multi_arap`/`merge`/`texel_metrics` 已拆阶段 helper）；>600 行文件 7 个（最大 `uv_island_coarsen.py` 3,014 行）。
-- 入口：**44 个模块带 CLI `main`**；其中 10 个 `main` 超过 80 行。
-- 函数：**835 个函数/方法**（含嵌套与类方法）；参数 ≥6 的 158 个（≥10 的 42 个），>120 行的 17 个（>150 行的 7 个）。
-- 依赖：uv 内部 import 边 **82** 条，涉及 35 个模块（Round3n 把旧裸 `import uv_*` 改为显式 `from uv import ...` 后计入）；核心汇点 `uv_semantic_core`、`uv_injectivity`、`uv_legalize`，以及新 L0 `uv_geom` / `uv_obj_io` 的高扇入；**import 环 0 个**（`uv_merge_engine` 已改为直接复用 L0 `uv_injectivity.exact_legal`）。
-- 调用形态：58/70 在模块内做 `sys.path.insert`；24 个文件仍含裸 `import uv_*`；38 个文件用 argparse，另有 17 个手写 argv 解析候选。
+- 规模：**70 个模块，25,341 物理行**（L0 `uv_params.py` 统一参数归一化；`relax_self_overlaps`/`search_pack_target_uvarea`/`estimate_pack_target_range`/`body_exchange`/`find_overlaps`/`multi_arap`/`merge`/`texel_metrics`/`micro_absorb` 已拆阶段 helper）；>600 行文件 7 个（最大 `uv_island_coarsen.py` 3,014 行）。
+- 入口：**42 个模块带 CLI `main`**；其中 10 个 `main` 超过 80 行。
+- 函数：**804 个函数/方法**（含嵌套与类方法）；参数 ≥6 的 153 个（≥10 的 42 个），>120 行的 16 个（>150 行的 6 个）。
+- 依赖：uv 内部 import 边 **74** 条，涉及 30 个模块（Round3n 把旧裸 `import uv_*` 改为显式 `from uv import ...` 后计入）；核心汇点 `uv_semantic_core`、`uv_injectivity`、`uv_legalize`，以及新 L0 `uv_geom` / `uv_obj_io` 的高扇入；**import 环 0 个**（`uv_merge_engine` 已改为直接复用 L0 `uv_injectivity.exact_legal`）。
+- 调用形态：60/70 在模块内做 `sys.path.insert`；24 个文件仍含裸 `import uv_*`；38 个文件用 argparse，另有 17 个手写 argv 解析候选。
 
 ### 1.1 功能分区
 
@@ -76,7 +76,7 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 | `uv_minimal_repair.minimal_repair_uv` | 81 | 5 | 17 参/149 行已收口为 `params` 映射 + `_repair_local_bad_faces` / `_repair_unknown_cross_overlaps` 两阶段 helper |
 | `uv_area_budget.main` / `uv_peek.main` / `uv_island_coarsen.main` | 189 / 170 / 162 | 0 | CLI 编排与业务逻辑/IO 混合 |
 
-全模块：参数 ≥6 共 158 个函数、≥10 共 42 个；>120 行函数 17 个、>150 行函数 7 个；9 个 `main` >80 行。
+全模块：参数 ≥6 共 153 个函数、≥10 共 42 个；>120 行函数 16 个、>150 行函数 6 个；9 个 `main` >80 行。
 
 ### 2.3 调用难度 / 编排理解难度
 
@@ -156,10 +156,10 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 
 | 指标 | 基线 | 说明/下一治目标 |
 |---|---:|---|
-| 模块 / 行数 | 70 / 26,153 | L0 `uv_params.py`；`uv_terms.py` 已下沉 core；>600 行文件 7 |
+| 模块 / 行数 | 70 / 25,341 | L0 `uv_params.py`；`uv_terms.py` 已下沉 core；>600 行文件 7 |
 | >600 行文件 | 7 | 优先拆 `uv_island_coarsen`、`uv_incremental_weld`、`uv_legalize` |
-| 参数 ≥6 / ≥10 函数 | 158 / 42 | 新函数 >6 参数必须用配置对象；`merge` 33 参已收口为 9 参（params 映射），`legalize_atlas_pipeline` / `minimal_repair_uv` / `relax_self_overlaps` / `search_pack_target_uvarea` / `estimate_pack_target_range` / `incremental_seam_weld` / `slim_optimize` / `repair_to_uv` / 纹素四入口已收口为 ≤5 参 |
-| >120 />150 行函数 | 17 / 7 | `merge` 已拆至 23 行，`multi_arap` 已拆至 69 行；`_incremental_seam_weld_impl` 118 行 / 6 参，`minimal_repair_uv` 81 行 / 5 参，`relax_self_overlaps` 37 行 / 5 参，`search_pack_target_uvarea` 43 行 / 5 参，`estimate_pack_target_range` 43 行 / 5 参，`body_exchange` 已拆至 9 行，`find_overlaps` 已拆至 28 行，`multi_arap` 已拆至 69 行，`merge` 已拆至 23 行；`uv_diag_viz.render` 已拆 `_GeomBundle` + 栏绘制 helper（191 行 → 编排 45 行） |
+| 参数 ≥6 / ≥10 函数 | 153 / 42 | 新函数 >6 参数必须用配置对象；`merge` 33 参已收口为 9 参（params 映射），`legalize_atlas_pipeline` / `minimal_repair_uv` / `relax_self_overlaps` / `search_pack_target_uvarea` / `estimate_pack_target_range` / `incremental_seam_weld` / `slim_optimize` / `repair_to_uv` / 纹素四入口已收口为 ≤5 参 |
+| >120 />150 行函数 | 16 / 6 | `merge` 已拆至 23 行，`multi_arap` 已拆至 69 行；`_incremental_seam_weld_impl` 118 行 / 6 参，`minimal_repair_uv` 81 行 / 5 参，`relax_self_overlaps` 37 行 / 5 参，`search_pack_target_uvarea` 43 行 / 5 参，`estimate_pack_target_range` 43 行 / 5 参，`body_exchange` 已拆至 9 行，`find_overlaps` 已拆至 28 行，`multi_arap` 已拆至 69 行，`merge` 已拆至 23 行；`uv_diag_viz.render` 已拆 `_GeomBundle` + 栏绘制 helper（191 行 → 编排 45 行）；`uv_micro_absorb.absorb_micro_charts` 172 行/9 参 → `_AbsorbState` 状态类 + 漏斗/候选/拒因/接受 helper（入口 5 参） |
 | main >80 行 | 10 | 首拆 `uv_area_budget`(189)、`uv_island_coarsen`(185)、`uv_peek`(170) |
 | `sys.path.insert` 文件 | 58 | 新模块禁止；存量按目录逐步改包导入 |
 | 裸 `uv_*` import 文件 | 24 | 新代码禁止；触碰旧文件顺手迁 `from uv import` |

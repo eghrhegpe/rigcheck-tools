@@ -17,14 +17,14 @@
  ],
  "baseline": {
   "files_gt_600": 7,
-  "func_args_ge_6": 158,
+  "func_args_ge_6": 153,
   "func_args_ge_10": 42,
-  "funcs_gt_120": 17,
-  "funcs_gt_150": 7,
+  "funcs_gt_120": 16,
+  "funcs_gt_150": 6,
   "main_gt_80": 9,
   "obj_reader_funcs": 0,
   "manual_obj_parsers": 0,
-  "sys_path_insert_files": 58,
+  "sys_path_insert_files": 60,
   "bare_uv_import_files": 24,
   "dup_groups": 0,
   "dup_excess": 0

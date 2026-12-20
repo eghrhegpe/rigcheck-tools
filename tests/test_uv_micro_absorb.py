@@ -75,3 +75,12 @@ if __name__ == "__main__":
     for c in CASES:
         c()
     print("ALL PASS", len(CASES))
+
+
+def test_absorb_micro_charts_rejects_unknown_keyword():
+    V, VT, F, FT = _strip_mesh()
+    try:
+        MA.absorb_micro_charts(V, VT, F, FT, max_faces=1, bogus_option=1)
+        assert False, 'unknown keyword must fail'
+    except TypeError as e:
+        assert 'bogus_option' in str(e), str(e)
