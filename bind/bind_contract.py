@@ -28,7 +28,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 import numpy as np
 
 from infrastructure.reports import reportlib
-from tools.rig import assetrules
+from core import assetrules
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 try:
     import riglib                    # 探针侧唯一几何内核（2026-08 起 17 个脚本共用）

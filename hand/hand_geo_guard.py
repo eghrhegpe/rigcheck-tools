@@ -31,7 +31,7 @@ except ModuleNotFoundError:                     # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-from mesh import mesh_guard as mg
+from core import mesh_guard as mg
 from proc_io import write_json  # noqa: E402
 
 

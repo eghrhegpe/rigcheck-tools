@@ -30,7 +30,7 @@ from mathutils.bvhtree import BVHTree
 
 HERE = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 from hand import hand_pose as hp
-from weight import weight_cross as wc
+from core import finger_weight_rules as wc
 from rigcheck_util import parse_kv_argv
 from proc_io import write_json  # noqa: E402
 

@@ -42,7 +42,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import run_capture, py_argv  # noqa: E402
 import numpy as np
 
-from tools.part import palette_util as pu  # noqa: E402
+from core import palette_util as pu  # noqa: E402
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 from core import heat_palette  # noqa: E402  热力色标唯一实现（图例脚本共用同一份）
 from core import pose_util    # noqa: E402

@@ -42,7 +42,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    from weight import weight_cross as wc
+    from core import finger_weight_rules as wc
     import hand_pose as hp
 
     side = str(o.get("side", "R"))
@@ -84,7 +84,7 @@ def main(argv=None):
 
     def measure(deg):
         from mathutils import Matrix
-        from mesh import mesh_guard as mg
+        from core import mesh_guard as mg
         for b in arm.pose.bones:
             b.rotation_mode = "QUATERNION"
             b.matrix_basis = Matrix.Identity(4)
