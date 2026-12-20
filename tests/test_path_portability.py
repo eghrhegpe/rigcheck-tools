@@ -84,6 +84,9 @@ def test_abs_path_gate():
             json.dumps({"glb": absA}, ensure_ascii=False), encoding="utf-8")
         badB = toollint.check_readout_abs_paths(rootB)
         ck(not badB, f"别仓路径在本仓视角下不算违规：{badB}")
+        empty = _mk_fake_repo(base, "no-reports-no-ledger")
+        ck(toollint.check_readout_abs_paths(empty) is None,
+           "无 reports/ 且无资产台账时返回 None（按 SKIP 处理，不再误报名单缺项）")
 
 
 def test_relocate_root_aware():

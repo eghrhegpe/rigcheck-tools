@@ -12,13 +12,30 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 from proc_io import run_capture, write_json  # noqa: E402
 
-ROOT = '/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19'
+from pathlib import Path
+from paths_hash import REPO_ROOT as _MAIN_REPO
+
+def _bench_root():
+    env = os.environ.get("BENCH_UPSTREAM_ROOT")
+    if env:
+        return env
+    for base in (Path(_ROOT).parent / "AI-3d-model-library" / "upstream",
+                 Path(_MAIN_REPO) / "upstream",
+                 Path(_ROOT).parent / "upstream"):
+        cand = base / "bench-2026-12-19"
+        if cand.is_dir():
+            return str(cand)
+    return str(Path(_MAIN_REPO) / "upstream" / "bench-2026-12-19")
+
+ROOT = _bench_root()
 FULL = os.path.join(ROOT, 'full')
-TB = '/home/user/dev/AI-3d-model-library/upstream/ref/texture-baker/target/release/texture-baker'
+TB = os.environ.get("TEXTURE_BAKER_BIN") or os.path.join(
+    os.path.dirname(ROOT), 'ref', 'texture-baker', 'target', 'release', 'texture-baker')
 BAKE = '/tmp/bench_full/bake'
 REMESH = '/tmp/bench_full/remesh'
 ASSETS = '/tmp/bench_full/assets'
-BLENDER = '/home/user/blender-5.2.5-linux-x64/blender'
+from infrastructure.registry import blender_path  # noqa: E402
+BLENDER = blender_path.try_find() or os.environ.get("BLENDER", "")
 UVENV_PY = '/tmp/uvenv/bin/python'
 
 WIDTH, HEIGHT, DILATION = 512, 512, 4

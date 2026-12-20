@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -659,8 +660,8 @@ def _parse_skirt(sub, common, commands):
                         parents=[common])
     rl.add_argument("--base", required=True, help="T-pose 基座 blend（如 lian_tpose/_work/lk3.blend）")
     rl.add_argument("--out", default="", help="中间件目录（默认临时目录）")
-    rl.add_argument("--dest", default="/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful",
-                    help="安装目标目录")
+    rl.add_argument("--dest", default=os.environ.get("RIGCHECK_LIAN_DEST", ""),
+                    help="安装目标目录（默认取 RIGCHECK_LIAN_DEST，未设为空）")
     rl.add_argument("--install", action="store_true", help="闸 PASS 后安装（默认只跑不装）")
     rl.add_argument("--force", action="store_true", help="覆盖已存在件（先备份到 _work/prev_<时间>）")
     rl.add_argument("--follow", type=float, default=0.18)

@@ -2511,6 +2511,8 @@ def check_readout_abs_paths(root: Path):
     for base in asset_dir_candidates(root):
         ledgers += [p for p in base.glob("*/asset.json") if p.is_file()]
     files = _json_files(rep) + ledgers
+    if not files:
+        return None   # 无 reports/ 且无资产台账：判据不适用，调用方显式 SKIP，别冒充 0 处
     slash, roots = _repo_prefixes(root)
 
     def _one(p):
@@ -3220,28 +3222,31 @@ def run(root: Path, here: Path) -> int:
         print("toollint/manifest-ref-safety：--ref-view/--ref-art 只改 refs；裸重建被拒")
 
     absread = check_readout_abs_paths(root)
-    # 证据类豁免（readout_abs_baseline）：日志原文 / 台账叙述里的绝对路径不可相对化，
-    # 名单内算存量、名单外算新增；名单里已消失的条目点名要求删掉（不留死名单）。
-    try:
-        from readout import readout_abs_baseline as rab
-        frozen = set(rab.FROZEN)
-    except ImportError:
-        frozen = set()
-    new_abs = [h for h in absread if h[0] not in frozen]
-    gone = sorted(frozen - {h[0] for h in absread})
-    if new_abs:
-        rc = 1
-        print(f"× 读数里含「仓内绝对路径」新增 {len(new_abs)} 份（换机即废；写侧走 "
-              f"rigcheck_util.repo_rel，存量用 tools/rig/relocate_paths.py --write，`217`）：")
-        for rel, ln, seg in new_abs[:15]:
-            print(f"   - {rel}:{ln}  …/{seg}")
-        if len(new_abs) > 15:
-            print(f"   …… 其余 {len(new_abs) - 15} 份略")
-    if gone:
-        print("· 证据类豁免名单里这些条目已不再命中（文件删了或已相对化 → 把条目删掉）：")
-        for rel in gone:
-            print("   - " + rel)
-    print(f"toollint/readout-abs-path：新增 {len(new_abs)} / 存量豁免 {len(absread) - len(new_abs)}")
+    if absread is None:
+        print("toollint/readout-abs-path：SKIP（无 reports/ 且无资产台账）")
+    else:
+        # 证据类豁免（readout_abs_baseline）：日志原文 / 台账叙述里的绝对路径不可相对化，
+        # 名单内算存量、名单外算新增；名单里已消失的条目点名要求删掉（不留死名单）。
+        try:
+            from readout import readout_abs_baseline as rab
+            frozen = set(rab.FROZEN)
+        except ImportError:
+            frozen = set()
+        new_abs = [h for h in absread if h[0] not in frozen]
+        gone = sorted(frozen - {h[0] for h in absread})
+        if new_abs:
+            rc = 1
+            print(f"× 读数里含「仓内绝对路径」新增 {len(new_abs)} 份（换机即废；写侧走 "
+                  f"rigcheck_util.repo_rel，存量用 tools/rig/relocate_paths.py --write，`217`）：")
+            for rel, ln, seg in new_abs[:15]:
+                print(f"   - {rel}:{ln}  …/{seg}")
+            if len(new_abs) > 15:
+                print(f"   …… 其余 {len(new_abs) - 15} 份略")
+        if gone:
+            print("· 证据类豁免名单里这些条目已不再命中（文件删了或已相对化 → 把条目删掉）：")
+            for rel in gone:
+                print("   - " + rel)
+        print(f"toollint/readout-abs-path：新增 {len(new_abs)} / 存量豁免 {len(absread) - len(new_abs)}")
 
     grow = check_reports_root_growth(root)
     if grow is None:

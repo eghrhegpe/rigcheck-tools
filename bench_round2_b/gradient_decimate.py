@@ -9,11 +9,14 @@ import sys as _sys
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
+if os.path.dirname(os.path.abspath(__file__)) not in _sys.path:
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 REMESH = '/tmp/bench_full/remesh'
 ASSETS = '/tmp/bench_full/assets'
-OUT_JSON = '/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19/round2/B/data/gradient_decimate.json'
+OUT_JSON = os.path.join(common.ROOT, 'round2', 'B', 'data', 'gradient_decimate.json')
 TARGETS = [10000, 20000]
 # 最差资产 + S032 对照
 AIDS = ['S104', 'S096', 'S131', 'S107', 'S108', 'S109', 'S032']
