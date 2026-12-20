@@ -39,7 +39,7 @@ python3 -m unittest tests.test_architecture_census
    - 该组专属 baseline；
    - `rule_contract.RULES` 中依赖该组的全局规则；
    - 或一个明确的组标准文档（同时仍需可执行规则）。
-3. **规则脚本必须接线**：新增规则脚本不能被任何入口或测试引用；要么接入门禁/测试，要么不按规则脚本命名。
+3. **规则脚本必须接线**：新增规则脚本必须被 hooks/toollint/run.py/CI 入口或测试引用，或被 `rigcheck_tools.TOOLS` 收编（`run.py raw` 可分发），或被其他规范脚本真实 `import`；仅注释/字符串提及不算接线。否则不要按规则脚本命名。
 4. **大组必须有标准**：≥10 个文件的组必须有一份 `STANDARD/README/CONTRACT/ARCHITECTURE` 文档。
 5. **禁止新增同名组分裂**：同一职能 token 不得同时出现在顶层族和 `tools/<name>`（如 `uv` 与 `tools/uv`）。
    存量分裂冻结，迁移时只允许减少。
