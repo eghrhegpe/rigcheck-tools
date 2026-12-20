@@ -32,13 +32,30 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import uv_seam_metrics
 
 from core import blender_path
+from core import uv_params as _uv_params
 from proc_io import write_json  # noqa: E402
 DEFAULT_BLENDER = blender_path.find()
 BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")
 
 
-def run_swap(blend, obj, old, new, out_blend="", checker="", baked="", res=2048,
-             q=1e-4, blender=DEFAULT_BLENDER, timeout=1800, tex=None):
+_RUN_SWAP_DEFAULTS = {
+    "out_blend": "", "checker": "", "baked": "", "res": 2048,
+    "q": 1e-4, "blender": DEFAULT_BLENDER, "timeout": 1800, "tex": None,
+}
+_RUN_SWAP_LEGACY_KEYS = (
+    "out_blend", "checker", "baked", "res", "q", "blender", "timeout", "tex",
+)
+normalize_run_swap_params = _uv_params.make_param_normalizer(
+    _RUN_SWAP_DEFAULTS, "run_swap")
+
+
+def run_swap(blend, obj, old, new, *legacy, **options):
+    cfg = _uv_params.bind_legacy_options(
+        normalize_run_swap_params, _RUN_SWAP_LEGACY_KEYS,
+        legacy, options, "run_swap")
+    out_blend, checker, baked = cfg["out_blend"], cfg["checker"], cfg["baked"]
+    res, q, blender = cfg["res"], cfg["q"], cfg["blender"]
+    timeout, tex = cfg["timeout"], cfg["tex"]
     cmd = blender_path.blender_argv(blender, BLENDER_SCRIPT, "--object", obj, "--old", old, "--new", new, "--q", str(q), "--res", str(res), blend=blend, exit_code="1", python_flag='--python')
     if out_blend:
         cmd += ["--out-blend", out_blend]

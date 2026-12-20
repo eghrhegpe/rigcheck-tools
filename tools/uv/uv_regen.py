@@ -22,6 +22,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import exit_cli, run_capture  # noqa: E402
 from core import uv_obj_io as _obj_io  # noqa: E402
+from core import uv_params as _uv_params  # noqa: E402
 from paths_hash import REPO_ROOT  # noqa: E402  仓库根唯一事实源
 import argparse
 import json
@@ -266,9 +267,27 @@ def blender_script(script, args, blender):
 
 
 # ---------------------------------------------------------------- 主流程
-def regen(src, dst, engine="optcuts", upper_bound=2.5, pack=True, pack_margin=0.002,
-          protect=None, seam_weight=8,
-          uvgami=DEFAULT_UVGAMI, blender=DEFAULT_BLENDER, do_tidy=True, log=None):
+_REGEN_DEFAULTS = {
+    "engine": "optcuts", "upper_bound": 2.5, "pack": True,
+    "pack_margin": 0.002, "protect": None, "seam_weight": 8,
+    "uvgami": DEFAULT_UVGAMI, "blender": DEFAULT_BLENDER,
+    "do_tidy": True, "log": None,
+}
+_REGEN_LEGACY_KEYS = (
+    "engine", "upper_bound", "pack", "pack_margin", "protect",
+    "seam_weight", "uvgami", "blender", "do_tidy", "log",
+)
+normalize_regen_params = _uv_params.make_param_normalizer(_REGEN_DEFAULTS, "regen")
+
+
+def regen(src, dst, *legacy, **options):
+    cfg = _uv_params.bind_legacy_options(
+        normalize_regen_params, _REGEN_LEGACY_KEYS, legacy, options, "regen")
+    engine, upper_bound = cfg["engine"], cfg["upper_bound"]
+    pack, pack_margin = cfg["pack"], cfg["pack_margin"]
+    protect, seam_weight = cfg["protect"], cfg["seam_weight"]
+    uvgami, blender = cfg["uvgami"], cfg["blender"]
+    do_tidy, log = cfg["do_tidy"], cfg["log"]
     if blender is None:
         blender = DEFAULT_BLENDER
     steps = []
