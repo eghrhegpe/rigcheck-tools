@@ -817,7 +817,7 @@ def category(result, category):
     return None
 
 
-def main(argv=None):
+def _parse_args(argv=None):
     ap = argparse.ArgumentParser(description="UV 四层分级闸门（L0 数据 / L1 映射 / L2 可用性 / L3 编辑友好）")
     ap.add_argument("obj")
     ap.add_argument("--res", type=int, default=2048, help="图集边长（只影响密度/px 读数）")
@@ -843,34 +843,27 @@ def main(argv=None):
             _validated_coverage_grid(a.coverage_grid)
         except ValueError as exc:
             ap.error(str(exc))
-    from core.cli import require_input_file
-    if not require_input_file(a.obj, "输入 OBJ"):
-        return 2
-    if a.source_gate is not None:
-        r = source_gate_obj(a.obj, a.source_gate, res=a.res,
-                            mapping_evidence=a.mapping_evidence)
-        v = r["verdict"]
-        print("UVSOURCE %-32s %-6s %s" % (
-            _os.path.basename(a.obj), v, " ".join(r["reasons"]) or "-"))
-        if a.mapping_evidence:
-            evidence = r["mapping_evidence"]
-            print("UVMAPPING L1=%s categories=%s%s" % (
-                evidence["l1_tier"], ",".join(evidence["categories"]) or "-",
-                " overlap_scan=INCOMPLETE" if evidence.get("overlap_scan_complete") is False else ""))
-        if a.json:
-            write_json(a.json, r, ensure_ascii=False, indent=1)
-            print("UVSOURCE json=%s" % a.json)
-        return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
-    r = gate_tier_obj(a.obj, res=a.res, coverage_grid=a.coverage_grid,
-                      coverage_bounds=a.coverage_bounds)
+    return a
+
+
+def _run_source_gate(a):
+    r = source_gate_obj(a.obj, a.source_gate, res=a.res,
+                        mapping_evidence=a.mapping_evidence)
     v = r["verdict"]
-    shown = v["tiers"] | dict.fromkeys(v.get("not_evaluated_tiers", ()), "NOT_RUN")
-    print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (
-        _os.path.basename(a.obj), v["overall"], shown["L0"], shown["L1"],
-        shown["L2"], shown["L3"]))
-    for s in v["reasons"]:
-        print("  - " + s)
-    diag = r.get("coverage_diagnostic", {})
+    print("UVSOURCE %-32s %-6s %s" % (
+        _os.path.basename(a.obj), v, " ".join(r["reasons"]) or "-"))
+    if a.mapping_evidence:
+        evidence = r["mapping_evidence"]
+        print("UVMAPPING L1=%s categories=%s%s" % (
+            evidence["l1_tier"], ",".join(evidence["categories"]) or "-",
+            " overlap_scan=INCOMPLETE" if evidence.get("overlap_scan_complete") is False else ""))
+    if a.json:
+        write_json(a.json, r, ensure_ascii=False, indent=1)
+        print("UVSOURCE json=%s" % a.json)
+    return {"DIRECT": 0, "BLOCK": 1, "REPAIR": 2}[v]
+
+
+def _print_coverage_diagnostics(diag):
     if "unique_raster" in diag:
         print("  画布占用估计 %.2f%%（%d×%d 格心；不参与判词）" % (
             100 * diag["unique_raster"], diag["grid"], diag["grid"]))
@@ -880,10 +873,33 @@ def main(argv=None):
             bounds["lower"], bounds["upper"], bounds["coverage_only_tier"]))
         if bounds["reason"] == "triangle_budget_exceeded":
             print("    超出三角形预算，未做解析裁剪")
+
+
+def _run_tier_gate(a):
+    r = gate_tier_obj(a.obj, res=a.res, coverage_grid=a.coverage_grid,
+                      coverage_bounds=a.coverage_bounds)
+    v = r["verdict"]
+    shown = v["tiers"] | dict.fromkeys(v.get("not_evaluated_tiers", ()), "NOT_RUN")
+    print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (
+        _os.path.basename(a.obj), v["overall"], shown["L0"], shown["L1"],
+        shown["L2"], shown["L3"]))
+    for s in v["reasons"]:
+        print("  - " + s)
+    _print_coverage_diagnostics(r.get("coverage_diagnostic", {}))
     if a.json:
         write_json(a.json, r, ensure_ascii=False, indent=1)
         print("UVGATE json=%s" % a.json)
     return {"PASS": 0, "FAIL": 1, "WARN": 2}[v["overall"]]
+
+
+def main(argv=None):
+    a = _parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, "输入 OBJ"):
+        return 2
+    if a.source_gate is not None:
+        return _run_source_gate(a)
+    return _run_tier_gate(a)
 
 
 if __name__ == "__main__":
