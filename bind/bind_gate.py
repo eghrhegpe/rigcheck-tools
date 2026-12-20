@@ -700,23 +700,30 @@ def _g6_closeup(arm, row, out_png, scale=0.14):
         ps._clear(arm)
 
 
-def main(argv=None) -> int:
+def parse_gate_options(argv=None):
+    """把 main 的选项默认值收在一处（纯函数，便于单测默认阈值不漂）。"""
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
-    max_share = float(o.get("max-share", 0.40))
-    min_cov = float(o.get("min-cov", 0.99))
-    min_move = float(o.get("min-move-mm", 2.0))
-    max_owner = float(o.get("max-owner", 0.30))
-    probe_deg = float(o.get("probe-deg", 20.0))
-    chain_mode = str(o.get("chain-mode", "warn")).lower()
-    g6_abs = float(o.get("g6-abs-mm", 8.0))
-    probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
-        or list(DEFAULT_PROBES)
-    # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
-    # 但 JSON 里留 expected_empty，避免下次换个资产又当死骨（ADR §二十.29）。
-    probe_empty = {b.strip() for b in str(o.get("probe-empty", "")).split(",") if b.strip()}
-    quiet = "quiet" in o
-    engine = str(o.get("engine", "")).lower() not in ("", "0", "false")
+    cfg = {
+        "max_share": float(o.get("max-share", 0.40)),
+        "min_cov": float(o.get("min-cov", 0.99)),
+        "min_move": float(o.get("min-move-mm", 2.0)),
+        "max_owner": float(o.get("max-owner", 0.30)),
+        "probe_deg": float(o.get("probe-deg", 20.0)),
+        "chain_mode": str(o.get("chain-mode", "warn")).lower(),
+        "g6_abs": float(o.get("g6-abs-mm", 8.0)),
+        "probes": [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()]
+                  or list(DEFAULT_PROBES),
+        # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
+        # 但 JSON 里留 expected_empty，避免下次换个资产又当死骨（ADR §二十.29）。
+        "probe_empty": {b.strip() for b in str(o.get("probe-empty", "")).split(",") if b.strip()},
+        "quiet": "quiet" in o,
+        "engine": str(o.get("engine", "")).lower() not in ("", "0", "false"),
+    }
+    return o, cfg
 
+
+def run_finger_gate(o):
+    """G10 手指计数（必须在 engine 复导之前算，blend 原网格拓扑口径）。"""
     # G10 手指计数（2026-12-10 加）：白模阶段最容易漏的一类——多指/连蹼。只认手部顶点
     # （hand/finger/thumb 组）+ 测地指尖，不看视角。**必须在 engine 复导之前算**：glb 会把
     # 网格按 UV/法线拆成三点小岛（koharu 实测 arm_L 拆成 1192 个分量、指管数成 17），
@@ -775,7 +782,117 @@ def main(argv=None) -> int:
         except Exception as e:
             print("GATE G10 geo SKIP（%s）" % e)
     g10 = finger_gate_verdict(finger_rows, int(o.get("finger-expect", 5)), finger_mode)
+    return finger_rows, g10, finger_mode
 
+
+def weight_coverage(meshes, deform_set):
+    """G2/G2b/G7 共享的逐顶点权重覆盖统计（纯假对象可测）。"""
+    good = 0
+    worst = None
+    stuck = {}          # 件名 -> 权重和<0.9 的顶点位掩码（G7 用来分「拖动」与「卡住」）
+    for m in meshes:
+        names = [g.name for g in m.vertex_groups]
+        is_def = [nm in deform_set for nm in names]
+        zero = 0
+        for v in m.data.vertices:
+            s = 0.0
+            for gr in v.groups:                 # 显式循环：25k 顶点逐点 sum(generator) 在莲门禁占比明显
+                w = gr.weight
+                if w > 0 and is_def[gr.group]:
+                    s += w
+            if s > 1e-4:
+                good += 1
+            else:
+                zero += 1
+                if m.name not in stuck:
+                    stuck[m.name] = np.zeros(len(m.data.vertices), dtype=bool)
+                stuck[m.name][v.index] = True
+        if zero and (worst is None or zero > worst[1]):
+            worst = (m.name, zero, len(m.data.vertices))
+    return good, worst, stuck
+
+
+def deform_owner_totals(meshes, deform_set):
+    """G4 单骨吃权重统计：只累加变形骨上的正权重。"""
+    tot = {}
+    for m in meshes:
+        names = [g.name for g in m.vertex_groups]
+        for v in m.data.vertices:
+            for gr in v.groups:
+                if not (0 <= gr.group < len(names)):
+                    continue
+                nm = names[gr.group]
+                if nm in deform_set and gr.weight > 0:
+                    tot[nm] = tot.get(nm, 0.0) + gr.weight
+    return tot
+
+
+def rigid_part_rows(meshes):
+    """G6r 刚体/主导骨按件统计（不依赖 bpy；空件跳过）。"""
+    rigid_rows = []
+    dom_rows = []
+    for m in meshes:
+        n = len(m.data.vertices)
+        if not n:
+            continue
+        nb = 0
+        tot = {}
+        gi = [g.name for g in m.vertex_groups]
+        ngi = len(gi)
+        for v in m.data.vertices:
+            live_n = 0
+            for g in v.groups:
+                w = g.weight
+                if w > 1e-3:
+                    live_n += 1
+                    gidx = g.group
+                    nm = gi[gidx] if gidx < ngi else None
+                    if nm:
+                        tot[nm] = tot.get(nm, 0.0) + float(w)
+            if live_n <= 1:
+                nb += 1
+        rigid_rows.append((m.name, nb, n))
+        s = sum(tot.values())
+        dom_bone = max(tot, key=tot.get) if tot else ""
+        dom_rows.append((m.name, (max(tot.values()) / s) if s > 0 else 0.0, n, dom_bone))
+    return rigid_rows, dom_rows
+
+
+def auto_section(o, part, bone, deg, out_png, hot_edges=False):
+    """G6t 判红自动切面（原 main 内嵌函数；失败返回 ("", None) 不把判词带崩）。"""
+    # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
+    # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
+    # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
+    try:
+        from core import section_compare as _sc
+    except Exception:
+        return "", None
+    z, n_hot = _sc.hottest_z(part, bone, deg)
+    if z is None:
+        return "", None
+    p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)),
+                         hot=hot_edges)
+    if p:
+        print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
+              % (part, bone, deg, z, n_hot, out_png))
+    return p, z
+
+
+def main(argv=None) -> int:
+    o, _cfg = parse_gate_options(argv)
+    max_share = _cfg["max_share"]
+    min_cov = _cfg["min_cov"]
+    min_move = _cfg["min_move"]
+    max_owner = _cfg["max_owner"]
+    probe_deg = _cfg["probe_deg"]
+    chain_mode = _cfg["chain_mode"]
+    g6_abs = _cfg["g6_abs"]
+    probes = _cfg["probes"]
+    probe_empty = _cfg["probe_empty"]
+    quiet = _cfg["quiet"]
+    engine = _cfg["engine"]
+
+    finger_rows, g10, finger_mode = run_finger_gate(o)
 
     # --engine：把当前件导出成 glb 再重导入，后面所有闸都在**无约束骨链**上跑。
     # 为什么（ADR §二十.65）：blend 里的 DEF 骨被 COPY_TRANSFORMS/Stretch To 钉住，
@@ -860,29 +977,8 @@ def main(argv=None) -> int:
     # 效果完全一样。matsuri 源权重里有 4563 个顶点和落在 0.5–0.9（美术手刷未 Normalize
     # All），旧口径把它们判成「heat 没覆盖」→ 触发了整模重绑，反而把 1.76×/2.18× 的
     # 好权重换成 2.92×/3.04× 并摘掉臂骨（G3 FAIL）。这里只判「一个变形权重都没有」。
-    good = 0
-    worst = None
-    stuck = {}          # 件名 -> 权重和<0.9 的顶点位掩码（G7 用来分「拖动」与「卡住」）
     deform_set = set(deform)
-    for m in meshes:
-        names = [g.name for g in m.vertex_groups]
-        is_def = [nm in deform_set for nm in names]
-        zero = 0
-        for v in m.data.vertices:
-            s = 0.0
-            for gr in v.groups:                 # 显式循环：25k 顶点逐点 sum(generator) 在莲门禁占比明显
-                w = gr.weight
-                if w > 0 and is_def[gr.group]:
-                    s += w
-            if s > 1e-4:
-                good += 1
-            else:
-                zero += 1
-                if m.name not in stuck:
-                    stuck[m.name] = np.zeros(len(m.data.vertices), dtype=bool)
-                stuck[m.name][v.index] = True
-        if zero and (worst is None or zero > worst[1]):
-            worst = (m.name, zero, len(m.data.vertices))
+    good, worst, stuck = weight_coverage(meshes, deform_set)
     cov = good / max(1, total)
     g2 = coverage_verdict(cov, min_cov)
     print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
@@ -959,32 +1055,7 @@ def main(argv=None) -> int:
 
     # G6r 刚体件（2026-12-10 加）：G6 的边长比对「绑死在单骨」完全不敏感（刚体恒 1.00×），
     # 凌波 124/257 件单骨 8,800v/29.3% 却报 G6 skin 1.00× OK。按件统计，不按顶点。
-    rigid_rows = []
-    dom_rows = []
-    for m in meshes:
-        n = len(m.data.vertices)
-        if not n:
-            continue
-        nb = 0
-        tot = {}
-        gi = [g.name for g in m.vertex_groups]
-        ngi = len(gi)
-        for v in m.data.vertices:
-            live_n = 0
-            for g in v.groups:
-                w = g.weight
-                if w > 1e-3:
-                    live_n += 1
-                    gidx = g.group
-                    nm = gi[gidx] if gidx < ngi else None
-                    if nm:
-                        tot[nm] = tot.get(nm, 0.0) + float(w)
-            if live_n <= 1:
-                nb += 1
-        rigid_rows.append((m.name, nb, n))
-        s = sum(tot.values())
-        dom_bone = max(tot, key=tot.get) if tot else ""
-        dom_rows.append((m.name, (max(tot.values()) / s) if s > 0 else 0.0, n, dom_bone))
+    rigid_rows, dom_rows = rigid_part_rows(meshes)
     # 2026-12-10 四十五轮：刚性道具按标签豁免（**不是放宽 3% 线**）。
     # 挂架 876v 整件挂一根骨盆骨是**正确**结构（原件就是分段刚挂件），G6r 却按"单骨=缺陷"计。
     # 豁免只对标签里登记的前缀生效，并带两条反断言：命中 0 件 → EMPTY-MATCH；
@@ -1143,16 +1214,7 @@ def main(argv=None) -> int:
              "" if not muted_n else "｜（探针期静音 %d 个约束：COPY_TRANSFORMS 会盖掉直接摆骨）" % muted_n))
 
     # G4 单骨吞权重
-    tot = {}
-    for m in meshes:
-        names = [g.name for g in m.vertex_groups]
-        for v in m.data.vertices:
-            for gr in v.groups:
-                if not (0 <= gr.group < len(names)):
-                    continue
-                nm = names[gr.group]
-                if nm in deform and gr.weight > 0:
-                    tot[nm] = tot.get(nm, 0.0) + gr.weight
+    tot = deform_owner_totals(meshes, deform_set)
     top = sorted(tot.items(), key=lambda kv: -kv[1])[:3]
     owner = top[0][1] / max(1.0, sum(tot.values())) if top else 0.0
     g4 = owner_verdict(owner, max_owner)
@@ -1186,24 +1248,6 @@ def main(argv=None) -> int:
     union_all = str(o.get("union", "0")).lower() == "all"
     union_class = str(o.get("union-class", "cloth"))
     g6, g6_raw, g6_shot, worst6, rows6 = "SKIP", "SKIP", "", {}, []
-    # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
-    # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
-    # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
-    def _auto_section(part, bone, deg, out_png, hot_edges=False):
-        try:
-            from core import section_compare as _sc
-        except Exception:
-            return "", None
-        z, n_hot = _sc.hottest_z(part, bone, deg)
-        if z is None:
-            return ""
-        p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)),
-                             hot=hot_edges)
-        if p:
-            print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
-                  % (part, bone, deg, z, n_hot, out_png))
-        return p, z
-
     g6t, worst_t, rows_t = "SKIP", {}, []
     # --torso-check 0 时下面这块不跑，json 仍要读这四个名（2026-12-09 实测的 UnboundLocal）
     sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
@@ -1355,8 +1399,8 @@ def main(argv=None) -> int:
             # 引入时即如此），只在「G6t 判红 + 有最坏件」那条路径才会炸，跑不到就一直没被发现。
             base = _P(o["json"]) if o.get("json") else _P(".")
             sect_png = str(base.with_suffix("")) + "_section.png"
-            sect_png, _z = _auto_section(wpart, wbone, float(wt.get("x", 0.0)),
-                                         sect_png, hot_edges=True)
+            sect_png, _z = auto_section(o, wpart, wbone, float(wt.get("x", 0.0)),
+                                        sect_png, hot_edges=True)
             sect_png = sect_png or ""
             # 用 GATE 前缀：run.py 的 VERDICT_KEEP 只放行判词行，别的前缀会被静默吃掉
             if sect_png:

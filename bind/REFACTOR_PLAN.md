@@ -29,6 +29,10 @@ python3 infrastructure/inventory/split_plan.py scan bind --min-lines 80 --json /
 - `bind/bind_views.py`：896 行，`main` 370 行（522–891），分支 110；已有 `tests/test_bind_views.py`、`tests/test_bind_views_iso.py`。
 - `bind/bind_probe_deform.py`：697 行，`main` 287 行（407–693），分支 55；缺少专门单测/真实 Blender 冒烟。
 
+## 进度（2026-12-21）
+- **B1.1 已完成**：抽 `parse_gate_options`、`run_finger_gate`、`weight_coverage`、`deform_owner_totals`、`rigid_part_rows`、`auto_section`；`main` 900 → 766 行；修复 `auto_section` 无热边时返回字符串导致解包崩溃的问题；`tests/test_bind_gate.py` 增至 140 项。
+- 下一步：B1.2 抽 G3 死骨阶段与 G1–G10 报告组装/写出，再继续压缩 `main`。
+
 ## Phase B1：`bind/bind_gate.py`
 目标：`main` 900 → ≤ 200 行；单个新 helper ≤ 150 行；不改变任何判词与 JSON 字段。
 

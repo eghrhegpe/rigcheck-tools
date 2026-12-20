@@ -364,4 +364,76 @@ check("G10 5/5 且几何 FAIL → FAIL 改件脏", bg.finger_gate_verdict(_g("FA
 check("G10 5/5 且几何 PASS → OK 5", bg.finger_gate_verdict(_g("PASS", 1.0, 0)) == "OK 5")
 check("G10 8 根仍按多指报（不触发低置信）", "低置信" not in bg.finger_gate_verdict(_i(8, 8)))
 
-print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
+# Phase B1 helpers：选项默认值 / 权重统计 / 刚体行 / 自动切面，纯 Python 假对象可测
+_o0, _c0 = bg.parse_gate_options([])
+check("B1 默认阈值集中解析", _c0["max_share"] == 0.40 and _c0["min_cov"] == 0.99
+      and _c0["min_move"] == 2.0 and _c0["max_owner"] == 0.30
+      and _c0["chain_mode"] == "warn" and _c0["g6_abs"] == 8.0
+      and _c0["probes"] == list(bg.DEFAULT_PROBES)
+      and _c0["probe_empty"] == set() and not _c0["quiet"] and not _c0["engine"], str(_c0))
+_o1, _c1 = bg.parse_gate_options(
+    ["--", "--max-share", "0.5", "--quiet", "--engine", "1",
+     "--probe-bones", "A, B", "--probe-empty", "X", "--chain-mode", "FAIL"])
+check("B1 显式选项覆盖默认值", _c1["max_share"] == 0.5 and _c1["quiet"] and _c1["engine"]
+      and _c1["probes"] == ["A", "B"] and _c1["probe_empty"] == {"X"}
+      and _c1["chain_mode"] == "fail", str(_c1))
+check("B1 finger-mode off 走纯 Python 路径", bg.run_finger_gate({"finger-mode": "off"})
+      == ([], "SKIP", "off"))
+
+class _GR:
+    def __init__(self, group, weight):
+        self.group = group
+        self.weight = weight
+
+class _V:
+    def __init__(self, index, groups):
+        self.index = index
+        self.groups = groups
+
+class _VG:
+    def __init__(self, name):
+        self.name = name
+
+class _MD:
+    def __init__(self, vs):
+        self.vertices = vs
+
+class _M:
+    def __init__(self, name, groups, vs):
+        self.name = name
+        self.vertex_groups = [_VG(g) for g in groups]
+        self.data = _MD([_V(i, gs) for i, gs in enumerate(vs)])
+
+_good, _worst, _stuck = bg.weight_coverage(
+    [_M("m1", ["DEF-a", "other"], [[_GR(0, 1.0)], [_GR(0, 0.0)], [_GR(1, 1.0)]])],
+    {"DEF-a"})
+check("B1 weight_coverage 只认变形骨正权重", _good == 1 and _worst == ("m1", 2, 3), (_good, _worst))
+check("B1 weight_coverage 记录零权重位掩码", _stuck["m1"].tolist() == [False, True, True], str(_stuck))
+_tot = bg.deform_owner_totals(
+    [_M("m1", ["DEF-a", "other"], [[_GR(0, 1.0), _GR(1, 2.0)], [_GR(0, 0.5), _GR(5, 9.0)]])],
+    {"DEF-a"})
+check("B1 deform_owner_totals 累加变形骨并跳过越界组", _tot == {"DEF-a": 1.5}, str(_tot))
+_rr, _dr = bg.rigid_part_rows([
+    _M("empty", [], []),
+    _M("m1", ["A", "B"], [[_GR(0, 1.0)], [_GR(0, 1.0)], [_GR(0, 0.6), _GR(1, 0.4)]]),
+])
+check("B1 rigid_part_rows 空件跳过、单骨件计数", _rr == [("m1", 2, 3)], str(_rr))
+check("B1 rigid_part_rows 主导骨比例", _dr == [("m1", 0.8, 3, "A")], str(_dr))
+
+import core as _core_pkg  # noqa: E402
+_has_sc = hasattr(_core_pkg, "section_compare")
+_old_sc = getattr(_core_pkg, "section_compare", None)
+_core_pkg.section_compare = type("_FakeSC", (), {
+    "hottest_z": staticmethod(lambda part, bone, deg: (None, 0)),
+    "render_slice": staticmethod(lambda *a, **k: ""),
+})()
+try:
+    check("B1 auto_section 无热边返回二元组不炸", bg.auto_section(
+        {}, "part", "bone", 30, "/tmp/x.png") == ("", None))
+finally:
+    if _has_sc:
+        _core_pkg.section_compare = _old_sc
+    else:
+        delattr(_core_pkg, "section_compare")
+
+print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹 + B1 helper）" % OK)
