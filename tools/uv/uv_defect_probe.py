@@ -24,10 +24,21 @@ import numpy as np  # noqa: E402
 EPS = 1e-12
 
 
-def _face_areas(V, F, UV):
+def _uv_signed_areas(UV):
+    """逐面 UV 有向面积（0.5 叉积）；翻折判据与面积口径共用这一份计算。"""
+    out = np.zeros(len(UV))
+    for fi, uv in enumerate(UV):
+        du = uv[1] - uv[0]
+        dv = uv[2] - uv[0]
+        out[fi] = 0.5 * (du[0] * dv[1] - du[1] * dv[0])
+    return out
+
+
+def _face_geometry(V, F, UV):
+    """逐面 3D 面积、UV 有向面积与针状 aspect。"""
     n = len(F)
     a3 = np.zeros(n)
-    a2 = np.zeros(n)
+    signed2 = _uv_signed_areas(UV)
     aspect = np.zeros(n)
     for fi, f in enumerate(F):
         p = V[f]
@@ -36,17 +47,20 @@ def _face_areas(V, F, UV):
         b = p[2] - p[0]
         nrm = np.cross(a, b)
         a3[fi] = 0.5 * np.linalg.norm(nrm)
-        du = uv[1] - uv[0]
-        dv = uv[2] - uv[0]
-        cross2 = du[0] * dv[1] - du[1] * dv[0]
-        a2[fi] = 0.5 * abs(cross2)
+        a2 = abs(signed2[fi])
         edges = [np.linalg.norm(uv[(k + 1) % 3] - uv[k]) for k in range(3)]
         longest = max(edges)
-        if a2[fi] > EPS:
-            aspect[fi] = longest * longest / (2.0 * a2[fi])
+        if a2 > EPS:
+            aspect[fi] = longest * longest / (2.0 * a2)
         else:
             aspect[fi] = np.inf
-    return a3, a2, aspect
+    return a3, signed2, aspect
+
+
+def _face_areas(V, F, UV):
+    """兼容返回 (3D 面积, |UV 面积|, aspect)。"""
+    a3, signed2, aspect = _face_geometry(V, F, UV)
+    return a3, np.abs(signed2), aspect
 
 
 def _tri_fill_mask(uv, G):
@@ -109,7 +123,33 @@ def _overlap_mask(F, UV, res=256, frac_thr=0.3):
     return overlap
 
 
-def probe(V, F, UV, aspect_thr=1000.0, distort_thr=3.0, canvas_eps=1e-6):
+def _out_canvas_mask(UV, canvas_eps):
+    """角点含 NaN 或越出 [0,1] 容差范围的面掩码。"""
+    out = np.zeros(len(UV), bool)
+    for fi in range(len(UV)):
+        if np.any(np.isnan(UV[fi])) or np.any((UV[fi] < -canvas_eps) | (UV[fi] > 1.0 + canvas_eps)):
+            out[fi] = True
+    return out
+
+
+def _distortion_flags(a3, a2, distort_thr):
+    """面积畸变比（按中位数归一）及畸变面掩码。"""
+    n = len(a3)
+    good = (a3 > EPS) & (a2 > EPS)
+    ratio = np.ones(n)
+    if good.any():
+        raw = (a3[good] / a2[good])
+        med = float(np.median(raw))
+        ratio[good] = (a3[good] / a2[good]) / med
+    distorted = good & ((ratio > distort_thr) | (ratio < 1.0 / distort_thr))
+    distorted = distorted | ((~good) & ((a3 > EPS)))
+    return ratio, distorted
+
+
+_PROBE_DEFAULTS = {"aspect_thr": 1000.0, "distort_thr": 3.0, "canvas_eps": 1e-6}
+
+
+def probe(V, F, UV, **opts):
     """逐面缺陷判定。
 
     参数
@@ -119,37 +159,24 @@ def probe(V, F, UV, aspect_thr=1000.0, distort_thr=3.0, canvas_eps=1e-6):
     aspect_thr   : 针状面 aspect 阈值
     distort_thr  : 畸变比阈值（> 或 < 1/thr 判畸变）
     canvas_eps   : 画布边界容差
+    以上选项均为关键字；未知选项抛 TypeError。
 
     返回
     ----
     dict(faces, defect_faces, defect_area_frac, area3, area2, aspect, ratio, thresholds)
     """
-    n = len(F)
-    a3, a2, aspect = _face_areas(V, F, UV)
-
-    signed2 = np.zeros(n)
-    for fi, f in enumerate(F):
-        uv = UV[fi]
-        du = uv[1] - uv[0]
-        dv = uv[2] - uv[0]
-        signed2[fi] = 0.5 * (du[0] * dv[1] - du[1] * dv[0])
-
+    extra = set(opts) - set(_PROBE_DEFAULTS)
+    if extra:
+        raise TypeError("uv_defect_probe.probe() unknown option(s): " + ", ".join(sorted(extra)))
+    cfg = {**_PROBE_DEFAULTS, **opts}
+    aspect_thr, distort_thr, canvas_eps = cfg["aspect_thr"], cfg["distort_thr"], cfg["canvas_eps"]
+    a3, signed2, aspect = _face_geometry(V, F, UV)
+    a2 = np.abs(signed2)
     flipped = signed2 < -EPS
-    out_canvas = np.zeros(n, bool)
-    for fi in range(n):
-        if np.any(np.isnan(UV[fi])) or np.any((UV[fi] < -canvas_eps) | (UV[fi] > 1.0 + canvas_eps)):
-            out_canvas[fi] = True
+    out_canvas = _out_canvas_mask(UV, canvas_eps)
     needle = aspect > aspect_thr
     overlap = _overlap_mask(F, UV)
-
-    good = (a3 > EPS) & (a2 > EPS)
-    ratio = np.ones(n)
-    if good.any():
-        raw = (a3[good] / a2[good])
-        med = float(np.median(raw))
-        ratio[good] = (a3[good] / a2[good]) / med
-    distorted = good & ((ratio > distort_thr) | (ratio < 1.0 / distort_thr))
-    distorted = distorted | ((~good) & ((a3 > EPS)))
+    ratio, distorted = _distortion_flags(a3, a2, distort_thr)
 
     defect = flipped | out_canvas | needle | distorted | overlap
     defect_faces = sorted(np.flatnonzero(defect).tolist())

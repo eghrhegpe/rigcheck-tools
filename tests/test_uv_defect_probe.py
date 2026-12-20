@@ -68,12 +68,24 @@ def t_area_fraction_and_serializable():
     json.dumps(rep, default=str)
 
 
+def t_unknown_option_rejected():
+    V, F = _mesh()
+    try:
+        dp.probe(V, F, np.zeros((len(F), 3, 2)), bogus_option=1)
+    except TypeError as exc:
+        assert "bogus_option" in str(exc), exc
+    else:
+        raise AssertionError("unknown option must raise TypeError")
+
+
 def main():
     t_defect_faces_flagged()
     print("PASS t_defect_faces_flagged")
     t_area_fraction_and_serializable()
     print("PASS t_area_fraction_and_serializable")
-    print("2/2 PASS")
+    t_unknown_option_rejected()
+    print("PASS t_unknown_option_rejected")
+    print("3/3 PASS")
 
 
 if __name__ == "__main__":
