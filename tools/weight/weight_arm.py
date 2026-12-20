@@ -55,6 +55,7 @@ save = A[A.index("--save") + 1] if "--save" in A else None
 from bind import bind_lab as bindlab  # noqa
 from core.topo import components  # noqa
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.arm import weight_core as WC  # noqa: E402  （纯数学口径：core/arm/weight_core.py）
 
 mesh = [x for x in bpy.data.objects if x.type == "MESH"][0]
 rig = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
@@ -95,28 +96,9 @@ for b in rig.data.bones:
     segs[b.name] = (np.array(h[:]), np.array(t[:]))
 
 
-def dist_seg(pts, h, t):
-    ht = t - h
-    L2 = float(ht @ ht)
-    if L2 < 1e-12:
-        return np.linalg.norm(pts - h, axis=1)
-    u = np.clip(((pts - h) @ ht) / L2, 0.0, 1.0)[:, None]
-    return np.linalg.norm(pts - (h + u * ht), axis=1)
-
-
 names = sorted(segs)
-D = np.stack([dist_seg(P, *segs[k]) for k in names], 1)   # (n, nb)
-
-# 只允许同侧骨参与
-allow = np.ones_like(D, dtype=bool)
-for j, k in enumerate(names):
-    if k.endswith(".L"):
-        allow[:, j] = side_of > 0
-    elif k.endswith(".R"):
-        allow[:, j] = side_of < 0
-Dm = np.where(allow, D, np.inf)
-if anchor and anchor in names:
-    Dm[:, names.index(anchor)] = np.inf
+# 只允许同侧骨参与；锚骨不参与距离竞争（数学口径见 core/arm/weight_core.py）
+Dm = WC.distance_matrix(P, names, segs, side_of, anchor=anchor)   # (n, nb)，禁止列=inf
 
 # 只在臂壳内刷：100mm 半径会把胸锁骨、发丝一并吃进来（已实测溢色）
 E = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
@@ -238,15 +220,7 @@ d0 = Dm.min(1)
 j0 = Dm.argmin(1)
 in_scope &= (d0 <= radius * 1.6)
 
-W = np.zeros_like(Dm)
-W[in_scope] = 1.0 / np.power(np.where(np.isfinite(Dm[in_scope]), Dm[in_scope], 1e6) + 1e-4, power)
-# top-k 裁剪
-if topk < len(names):
-    idx = np.argpartition(-W, topk, axis=1)[:, topk:]
-    np.put_along_axis(W, idx, 0.0, axis=1)
-s = W.sum(1, keepdims=True)
-s[s == 0] = 1.0
-W = W / s
+W = WC.inverse_distance_weights(Dm, in_scope, power=power, topk=topk)
 
 # 部件渐变：中袖从胸侧根部到袖口，w 从 0 到 1，余量给锚骨
 if scope_used == "part" and ramp.any() and anchor and anchor in names:
@@ -287,7 +261,7 @@ if lb:
         if not m_arm.any():
             continue
         vcen = float(np.mean(v_norm2[m_arm]))
-        dax = dist_seg(P, *segs[k])
+        dax = WC.dist_seg(P, *segs[k])
         dlat_v = np.abs(P[:, lat] - clat) / H
         in_v = np.abs(v_norm2 - vcen) < 0.06
         # d1 必须落在"该侧壳真正的外缘"上：内膜壳可能比给定带宽更外，
@@ -324,7 +298,7 @@ if margin > 0:
             continue
         h = segs[k][0]
         vsh = (h[up] - lo) / H
-        dax = dist_seg(P, *segs[k])
+        dax = WC.dist_seg(P, *segs[k])
         dlat = np.abs(P[:, lat] - clat) / H
         sel = ((side_of == side) & (~in_scope) & (dax < margin)
                & (np.abs(vcoord - vsh) < 0.07) & (dlat > 0.040) & (dlat < 0.21))
@@ -333,9 +307,7 @@ if margin > 0:
         if sel.any():
             j = names.index(k_b)
             # 三个窗口都用连续衰减，硬切会在窗口边界撕出 50× 拉伸（姿态测试实测）
-            m_v = np.clip(1.0 - (np.abs(vcoord[sel] - vsh) / 0.07) ** 2, 0, 1)
-            m_d = np.clip(np.minimum((dlat[sel] - 0.040) / 0.02, (0.21 - dlat[sel]) / 0.02), 0, 1)
-            w = np.clip(1.0 - dax[sel] / margin, 0.0, 1.0) * bg * m_v * m_d
+            w = np.clip(1.0 - dax[sel] / margin, 0.0, 1.0) * bg * WC.shoulder_window(vcoord[sel], vsh, dlat[sel])
             W[sel, :] = 0.0
             W[sel, j] = w
             if anchor and anchor in names:
@@ -364,8 +336,7 @@ if ebl > 0:
         sel = m_arm & (np.abs(dlat4 - e_d) <= ebl) & (np.abs(v_norm4 - vcen) < 0.06)
         if not sel.any():
             continue
-        t = np.clip((dlat4[sel] - (e_d - ebl)) / max(1e-6, 2 * ebl), 0, 1)
-        t = t * t * (3 - 2 * t)                 # smoothstep，避免窗口边界折角
+        t = WC.elbow_blend_t(dlat4[sel], e_d, ebl)   # smoothstep，避免窗口边界折角
         # 只重新分配"臂侧那份"权重；胸口那份保持原值。
         # 直接清零会把渐变覆盖成 1.0，在 5.5mm 的边上跳 0.46（实测 5.64×）
         ca = names.index(anchor) if (anchor and anchor in names) else None

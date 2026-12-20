@@ -17,6 +17,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import write_json  # noqa: E402
+from core.arm import mirror_rules as MR  # noqa: E402  （筛选/镜像规则单源：core/arm/mirror_rules.py）
 
 import json
 import sys
@@ -25,8 +26,7 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
-ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand", "palm", "thumb",
-             "f_index", "f_middle", "f_ring", "f_pinky"}
+ARM_BASES = MR.ARM_BASES
 
 
 def _args():
@@ -45,19 +45,17 @@ def main() -> int:
 
     rows = []
     for name in [b.name for b in eb]:
-        if not name.startswith("DEF-") or not name.endswith(".R"):
-            continue
-        base = name[4:-2]
-        if base not in ARM_BASES:
+        base = MR.arm_mirror_base(name)
+        if base is None:
             continue
         left = eb.get(f"DEF-{base}.L")
         if left is None:
             continue
         b = eb[name]
         before = (round(b.length * 1000, 1), tuple(round(v, 3) for v in b.head))
-        b.head = Vector((-left.head.x, left.head.y, left.head.z))
-        b.tail = Vector((-left.tail.x, left.tail.y, left.tail.z))
-        b.roll = -left.roll
+        b.head = Vector(MR.mirror_point(left.head))
+        b.tail = Vector(MR.mirror_point(left.tail))
+        b.roll = MR.mirror_roll(left.roll)
         rows.append({"bone": name, "len_before_mm": before[0],
                      "len_after_mm": round(b.length * 1000, 1),
                      "head_before": before[1]})

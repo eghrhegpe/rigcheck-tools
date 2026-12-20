@@ -8,6 +8,7 @@
 - 不新增 CLI/入口脚本：需要独立运行的能力放到 `tools/` 或 `diagnostics/`，`core/` 只保留可复用函数、数据结构与纯逻辑。
 - 路径必须经 `paths_hash` 等唯一来源解析，不写死本机绝对路径。
 - `core/` 的模块变更必须同步覆盖直接依赖它的测试；不通过 `TOOLS` 台账接线。
+- 子领域共享口径：`core/arm/`（手臂纯规则/度量，拆分规范见 `core/arm/STANDARD.md`）；`core/parts/`（部位语义）。
 
 ## 验证
 ```bash

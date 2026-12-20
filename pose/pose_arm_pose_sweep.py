@@ -24,6 +24,7 @@ from core.cli import payload as _argv  # noqa: E402
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 from core.mesh_scan import mesh_edges  # noqa: E402
 from proc_io import write_jsonl  # noqa: E402
+from core.arm import pose_rules as PR  # noqa: E402  （轴系/保护区/应变口径单源：core/arm/pose_rules.py）
 
 A = _argv()
 outdir = A[0] if A else os.path.join(tempfile.gettempdir(), "pose")
@@ -35,20 +36,15 @@ me = mesh.data
 P0 = rest_world_array(mesh)   # 唯一实现：core.eval.rest_world_array
 n = len(P0)
 
-spans = P0.max(0) - P0.min(0)
-up = int(np.argmax(spans))
-rest_ax = [i for i in range(3) if i != up]
-lat = rest_ax[int(np.argmax([spans[i] for i in rest_ax]))]
-dep = [i for i in range(3) if i not in (up, lat)][0]
-H = float(spans[up]); lo = float(P0[:, up].min())
-vcoord = (P0[:, up] - lo) / H
-clat = (float(P0[:, lat].max()) + float(P0[:, lat].min())) / 2
-dlat = np.abs(P0[:, lat] - clat) / H
+_lay = PR.axes_layout(P0)
+spans, up, lat, dep = _lay["spans"], _lay["up"], _lay["lat"], _lay["dep"]
+H, lo, clat = _lay["H"], _lay["lo"], _lay["clat"]
 AXIS = {0: "X", 1: "Y", 2: "Z"}
 print("SWEEP axes up=%s lat=%s dep=%s H=%.4f" % (AXIS[up], AXIS[lat], AXIS[dep], H))
 
 # 躯干判据：低处(v<0.62) 或 靠近中线(d<0.055)，这些顶点在任何手臂姿态下都不许动
-torso = (vcoord < 0.62) | (dlat < 0.055)
+torso = PR.torso_mask(P0, up, lat, H, lo, clat)
+E = mesh_edges(me)
 
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.mode_set(mode="POSE")
@@ -128,20 +124,7 @@ def render(tag):
 
 
 def metrics(cur, extra=None):
-    disp = np.linalg.norm(cur - P0, axis=1)
-    moved = disp > 1e-4
-    # 边长拉伸（用 rest 边长做分母）
-    E = mesh_edges(me)
-    l0 = np.linalg.norm(P0[E[:, 0]] - P0[E[:, 1]], axis=1)
-    l1 = np.linalg.norm(cur[E[:, 0]] - cur[E[:, 1]], axis=1)
-    ok = l0 > 1e-6
-    ratio = l1[ok] / l0[ok]
-    d = dict(moved=int(moved.sum()), max_disp_mm=round(float(disp.max()) * 1000, 1),
-             torso_moved=int((moved & torso).sum()),
-             torso_moved_1mm=int(((disp > 1e-3) & torso).sum()),
-             stretch_p99=round(float(np.percentile(ratio, 99)), 3),
-             stretch_max=round(float(ratio.max()), 3),
-             compress_min=round(float(ratio.min()), 3))
+    d = PR.stretch_metrics(P0, cur, E, torso)
     if extra:
         d.update(extra)
     return d

@@ -29,6 +29,7 @@ import numpy as np
 
 from core import topo  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.arm import torso_rules as TR  # noqa: E402  （分类/形状判据单源：core/arm/torso_rules.py）
 
 argv = _argv()
 SRC = argv[0]
@@ -52,10 +53,6 @@ E = mesh_edges(me)
 labels, sizes = topo.components(nv, E)
 gidx = group_name_map(ob)
 
-ARM = ("shoulder", "upper_arm", "forearm", "hand", "palm", "f_index", "thumb")
-TORSO = ("spine", "pelvis", "breast", "torso", "hips", "chest")
-
-
 def wd(vi):
     return {gidx[g.group]: g.weight for g in me.vertices[vi].groups if g.weight > 1e-4}
 
@@ -64,18 +61,10 @@ def topn(vi):
     return riglib.topn_weight(wd(vi), vi)
 
 
-def cls(n):
-    if any(k in n for k in ARM):
-        return "arm"
-    if any(k in n for k in TORSO):
-        return "torso"
-    return None
-
-
 z = co[:, 2]
 zmin = float(z.min())
 H = float(z.max() - zmin)
-zlo, zhi = zmin + ZLO * H, zmin + ZHI * H
+zlo, zhi = TR.z_band(zmin, H, ZLO, ZHI)
 
 rows = []
 for a, b in E:
@@ -84,7 +73,7 @@ for a, b in E:
         continue
     ta, _ = topn(int(a))
     tb, _ = topn(int(b))
-    ca, cb = cls(ta), cls(tb)
+    ca, cb = TR.classify_bone(ta), TR.classify_bone(tb)
     if not ca or not cb or ca == cb:
         continue
     if topo.wjump(wd(int(a)), wd(int(b))) <= 0.9:
@@ -103,17 +92,15 @@ M = np.array([r["mid"] for r in rows])
 pair = {}
 side = {"L": 0, "R": 0, "?": 0}
 for r in rows:
-    k = "|".join(sorted((r["ta"], r["tb"])))
+    k = TR.pair_key(r["ta"], r["tb"])
     pair[k] = pair.get(k, 0) + 1
-    s = "L" if (r["ta"].endswith(".L") or r["tb"].endswith(".L")) else (
-        "R" if (r["ta"].endswith(".R") or r["tb"].endswith(".R")) else "?")
-    side[s] += 1
+    side[TR.side_of_pair(r["ta"], r["tb"])] += 1
 
 # 形状判据：在 xz 平面把边点按 x 排序，看 x 跨度 / z 跨度
 sx = float(M[:, 0].max() - M[:, 0].min())
 sz = float(M[:, 2].max() - M[:, 2].min())
 sy = float(M[:, 1].max() - M[:, 1].min())
-shape = "ring" if (max(sx, sy) / max(sz, 1e-6)) > 3.0 else "strip"
+shape = TR.edge_shape(sx, sy, sz)
 
 res = dict(file=SRC.split("/")[-1], band=[ZLO, ZHI], n=len(rows),
            band_mm=[round(zlo * 1000, 1), round(zhi * 1000, 1)],

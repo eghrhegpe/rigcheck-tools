@@ -21,15 +21,6 @@ import math
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
-TORSO = {"DEF-chest", "DEF-spine", "DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
-         "DEF-spine.004", "DEF-spine.005", "DEF-spine.006", "DEF-neck", "DEF-pelvis"}
-SLEEVE = ("DEF-shoulder.", "DEF-upper_arm.")
-PUSH_LIMIT = 0.030          # 单点最大推离 30mm（超过视为约束失效）
-REST_Z = 0.782              # 袖底判据（rest 空间）
-REST_Y = 0.16
-CENTROID_NEAR = 0.004            # 自交对的中心距上限（超过不算"折在一处"）
-
-
 def load(path):
     return load_rig_dom(path)   # 唯一实现：core/io.py
 
@@ -42,6 +33,14 @@ from core.cli import payload as _argv  # noqa: E402
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import reset_pose_basis  # noqa: E402
+from core.arm import armpit_rules as AR  # noqa: E402  （候选/自交对判据单源：core/arm/armpit_rules.py）
+
+TORSO = AR.TORSO
+SLEEVE = AR.SLEEVE
+PUSH_LIMIT = AR.PUSH_LIMIT
+REST_Z = AR.REST_Z              # 袖底判据（rest 空间）
+REST_Y = AR.REST_Y
+CENTROID_NEAR = AR.CENTROID_NEAR  # 自交对的中心距上限（超过不算"折在一处"）
 
 
 def pose(ao, deg, share=0.2):
@@ -109,58 +108,17 @@ def push_out(vs, ins, bvh):
 
 
 def self_overlap_faces(vs, tris, ids, dom):
-    """返回 (对数, 参与自交的面索引集合)"""
-    sel = [t for t in tris if all(dom[i].startswith(SLEEVE) for i in t)]
+    """返回 (对数, 参与自交的面索引集合)；判据复用 arm.armpit_rules。"""
+    sel = [t for t in tris if AR.is_sleeve_face(t, dom)]
     if not sel:
         return 0, set()
     bvh = BVHTree.FromPolygons([tuple(v) for v in vs], sel, all_triangles=True)
-    pairs = bvh.overlap(bvh)
-    faces, seen, cnt = set(), set(), 0
-    for a, b in pairs:
-        if a >= b:
-            continue
-        ta, tb = sel[a], sel[b]
-        if set(ta) & set(tb):
-            continue
-        ca = sum((vs[i] for i in ta), Vector()) / 3
-        cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > CENTROID_NEAR:
-            continue
-        k = (a, b)
-        if k in seen:
-            continue
-        seen.add(k)
-        cnt += 1
-        faces.add(a)
-        faces.add(b)
-    return cnt, faces
+    return AR.dedupe_overlap_pairs(bvh.overlap(bvh), sel, vs)
 
 
 def self_overlap(vs, tris, ids, dom):
-    """袖壳自交：只取袖底三角面，两两 BVH overlap，排除共享顶点的相邻面"""
-    sel = [t for t in tris if all(dom[i].startswith(SLEEVE) for i in t)]
-    if not sel:
-        return 0
-    bvh = BVHTree.FromPolygons([tuple(v) for v in vs], sel, all_triangles=True)
-    pairs = bvh.overlap(bvh)
-    cnt = 0
-    seen = set()
-    for a, b in pairs:
-        if a >= b:
-            continue
-        ta, tb = sel[a], sel[b]
-        if set(ta) & set(tb):
-            continue
-        ca = sum((vs[i] for i in ta), Vector()) / 3
-        cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > CENTROID_NEAR:
-            continue
-        k = (min(a, b), max(a, b))
-        if k in seen:
-            continue
-        seen.add(k)
-        cnt += 1
-    return cnt
+    """袖壳自交对数（与 self_overlap_faces 同一口径，不再各算一套）。"""
+    return self_overlap_faces(vs, tris, ids, dom)[0]
 
 
 def main():
@@ -172,9 +130,7 @@ def main():
     outdir = argv[argv.index("--out") + 1] if "--out" in argv else None
     o, ao, dom = load(src)
 
-    rest = [v.co for v in o.data.vertices]
-    ids = [i for i, c in enumerate(rest)
-           if dom[i].startswith(SLEEVE) and c.z < REST_Z and abs(c.y) < REST_Y]
+    ids = AR.rest_candidate_ids([v.co for v in o.data.vertices], dom)
     print("REST 袖底候选 %d 点" % len(ids))
 
     results = []
