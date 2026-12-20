@@ -560,7 +560,7 @@ _rep_state = {
     "acc_rows": [], "acc_share": 0.0, "acc_verdict": "OK",
     "rigid_parts": [("acc", 3)], "dom_bad": [("acc", 0.125, 3)],
 }
-_doc = bg.build_gate_report(_rep_state)
+_doc = bg.build_gate_report(bg.GateReportState(**_rep_state))
 check("B1.2 build_gate_report 顶层与核心字段",
       _doc["rev"] == bg.GATE_REV and _doc["weights_source"] == "artist"
       and _doc["verdict"] == "OK" and _doc["fail"] == []
@@ -575,7 +575,33 @@ check("B1.2 build_gate_report 嵌套读数与判定",
       and _doc["g2b"] == {"verdict": "OK", "zero_parts": [], "partial_parts": []},
       _doc["g9"])
 _fail_state = dict(_rep_state, fail=["G3"])
-_docf = bg.build_gate_report(_fail_state)
+_docf = bg.build_gate_report(bg.GateReportState(**_fail_state))
 check("B1.2 build_gate_report FAIL 状态", _docf["verdict"] == "FAIL" and _docf["fail"] == ["G3"])
+
+# B1.3 阶段结果显式化：G6r 严格/策略分离、豁免记录、G8 未启用状态、汇总结论
+_rmesh = _M("solo", ["A"], [[_GR(0, 1.0)], [_GR(0, 1.0)]])
+_rig = bg.run_rigid_gate([_rmesh], 2, warn=0.03, fail=0.10, part_min_verts=1,
+                         accessory_ext=0.0)
+check("B1.3 run_rigid_gate 输出严格读数/策略判词/豁免结构",
+      _rig.raw_verdict == "FAIL" and _rig.verdict == "FAIL"
+      and _rig.raw_parts == [("solo", 2)] and _rig.rigid_parts == [("solo", 2)]
+      and set(_rig.exemptions) == {"tags", "head", "accessories", "distal"}
+      and any("GATE G6r rigid_parts FAIL" in line for line in _rig.logs),
+      (_rig.raw_verdict, _rig.verdict, _rig.exemptions))
+_clip_off = bg.run_clip_gate(None, [], enabled=False)
+check("B1.3 run_clip_gate 未启用时明确 SKIP 且不执行",
+      _clip_off.verdict == "SKIP" and _clip_off.ran is False
+      and _clip_off.used == [] and _clip_off.skipped == [], vars(_clip_off))
+class _ArmSum:
+    def get(self, k):
+        return "rebuild" if k == "rigcheck_weights_source" else None
+_sum = bg.summarize_gate_verdict(
+    {"unbound": [], "other": []}, g1="OK", g2="OK", g2b="OK", g3="OK", g4="WARN",
+    g5=[("x", 0.5)], g6="OK", g6t="SKIP", g6r="WARN", g7="SKIP", g8="OK",
+    g9="OK", g10="SKIP", arm=_ArmSum())
+check("B1.3 summarize_gate_verdict 输出阻断/警告/来源与日志",
+      _sum.fail == [] and _sum.warns == ["G4", "G5", "G6r"]
+      and _sum.weights_source == "rebuild"
+      and _sum.log == "GATE verdict OK（G4/G5/G6r WARN）｜weights_source=rebuild", str(_sum))
 
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹 + B1 helper）" % OK)

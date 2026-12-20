@@ -32,7 +32,8 @@ python3 infrastructure/inventory/split_plan.py scan bind --min-lines 80 --json /
 ## 进度（2026-12-21）
 - **B1.1 已完成**：抽 `parse_gate_options`、`run_finger_gate`、`weight_coverage`、`deform_owner_totals`、`rigid_part_rows`、`run_bone_live_gate`、`auto_section`；`main` 900 → 718 行；修复 `auto_section` 无热边时返回字符串导致解包崩溃的问题；`tests/test_bind_gate.py` 增至 144 项。
 - **B1.2 已完成**：抽 `skeleton_chain_gate`（G9 权重骨/断链统计 + tags 链内豁免）与 `build_gate_report`（G1–G10 JSON 文档组装，保持字段顺序和取整口径）；`main` 718 → 588 行；`tests/test_bind_gate.py` 增至 148 项，新增 G9 断链/豁免与报告组装行为测试。
-- 下一步：继续从 `main` 抽可测阶段（`gate_verdict_summary` 的 scope/汇总段、G6r 刚体段、G6/G6t/G7/G8 阶段），目标 `main ≤ 200`；继续保留判词、打印文本与 JSON 字段不变。
+- **B1.3 已完成**：新增显式阶段结果 `RigidGateResult`/`ClipGateResult`/`VerdictSummary` 与 `run_rigid_gate`、`run_clip_gate`、`summarize_gate_verdict`；G6r 保留严格读数、策略判词、tags/head/accessory/distal 豁免记录；`GateReportState` 替代 `build_gate_report(locals())` 隐式状态依赖；`main` 588 → 475 行（含显式状态构造，不以行数为验收）。新增真实 Blender 夹具 `fixtures/make_bind_gate_fixture.py` 与 `tests/test_bind_gate_blender.py`：6 件/156 顶点/10 带权重骨/`walk_fixture` Action，覆盖 G6r raw FAIL→策略 WARN、G8 OK、G6/G6t 形变读数与 JSON 契约；`tests/test_bind_gate.py` 151 项。
+- 下一步：B1.4 继续抽 G6/G6t/G7 阶段并逐步改用结构化结果；随后 B2–B4。
 
 ## Phase B1：`bind/bind_gate.py`
 目标：`main` 900 → ≤ 200 行；单个新 helper ≤ 150 行；不改变任何判词与 JSON 字段。

@@ -53,6 +53,7 @@ import os
 import re
 import sys
 import tempfile
+from dataclasses import dataclass, field
 
 try:
     import bpy
@@ -722,6 +723,211 @@ def parse_gate_options(argv=None):
     return o, cfg
 
 
+@dataclass
+class RigidGateResult:
+    """G6r 阶段输出：严格读数、策略判词、豁免记录与需打印日志。"""
+    verdict: str
+    rigid_share: float
+    rigid_parts: list
+    raw_verdict: str
+    raw_share: float
+    raw_parts: list
+    accessories: list
+    accessory_share: float
+    accessory_verdict: str
+    dom_bad: list
+    exemptions: dict = field(default_factory=dict)
+    logs: list = field(default_factory=list)
+
+
+def run_rigid_gate(meshes, total, *, tags_path=None, warn=0.03, fail=0.10,
+                   part_min_verts=8.0, accessory_ext=0.10, distal_exempt=False):
+    """G6r 刚体件阶段：保留原口径严格读数，策略豁免只改可执行判词，不改证据。"""
+    logs = []
+    exemptions = {"tags": [], "head": {"rigid": [], "dom": []},
+                  "accessories": [], "distal": []}
+    # 原始严格读数必须在任何 tags/头部/配件/远端豁免之前留档。
+    rigid_rows, dom_rows = rigid_part_rows(meshes)
+    g6r_raw, raw_share, raw_parts = rigid_part_verdict(
+        rigid_rows, warn=warn, fail=fail, min_part_verts=part_min_verts)
+    if tags_path:
+        from core import bone_tags
+        _td = bone_tags.load(tags_path)
+        _pref = bone_tags.exempt_prefixes(_td)
+        if _pref:
+            _ex = [r for r in rigid_rows if any(str(r[0]).startswith(p) for p in _pref)]
+            _rest = [r for r in rigid_rows if r not in _ex]
+            if not _ex:
+                print("EMPTY-MATCH G6r 豁免命中 0 件（前缀 %s）" % _pref, file=sys.stderr)
+                raise SystemExit(2)
+            if len(_rest) + len(_ex) != len(rigid_rows) or sum(r[2] for r in _rest) + sum(r[2] for r in _ex) != sum(r[2] for r in rigid_rows):
+                print("EXEMPT-SHAPE 豁免切分不守恒（不允许在此丢件或丢顶点）", file=sys.stderr)
+                raise SystemExit(2)
+            exemptions["tags"] = list(_ex)
+            logs.append("GATE G6r exempt %d 件 / %d v（前缀 %s）｜非豁免件分子分母 %d/%d 逐位不变"
+                        % (len(_ex), sum(r[2] for r in _ex), _pref,
+                           sum(r[1] for r in _rest), sum(r[2] for r in _rest)))
+            rigid_rows = _rest
+            dom_rows = [r for r in dom_rows if not any(str(r[0]).startswith(p) for p in _pref)]
+    _hbones = {nm: bone for nm, _sh, _n, bone in dom_rows}
+    _r_rest, _r_head = exempt_head(rigid_rows, _hbones)
+    _d_rest, _d_head = exempt_head(dom_rows, _hbones)
+    if _r_head or _d_head:
+        exemptions["head"] = {"rigid": list(_r_head), "dom": list(_d_head)}
+        logs.append("GATE G6r head-exempt｜头部刚性件 %d 件 / %d v（余 %d 件 / %d v）"
+                    % (len(_r_head), sum(r[2] for r in _r_head),
+                       len(_r_rest), sum(r[2] for r in _r_rest)))
+    rigid_rows, dom_rows = _r_rest, _d_rest
+    acc_rows = []
+    _ax = float(accessory_ext)
+    if _ax > 0 and rigid_rows:
+        _ext, _h = mesh_world_extents(meshes)
+        _r_deform, acc_rows = split_rigid_accessories(rigid_rows, _ext, _h, _ax)
+        if acc_rows:
+            exemptions["accessories"] = list(acc_rows)
+            _anames = {r[0] for r in acc_rows}
+            logs.append("GATE G6r accessories｜配件尺度刚性 %d 件 / %d v（bbox≤%.2fH，限 %.3fm）｜%s"
+                        % (len(acc_rows), sum(r[2] for r in acc_rows), _ax,
+                           _ax * _h if _h > 0 else 0.0,
+                           "，".join("%s %d" % (r[0], r[2]) for r in acc_rows[:6])
+                           + ("…" if len(acc_rows) > 6 else "")))
+            rigid_rows = _r_deform
+            dom_rows = [r for r in dom_rows if r[0] not in _anames]
+    if distal_exempt:
+        _bones = {nm: bone for nm, _sh, _n, bone in dom_rows}
+        _before_rows = list(rigid_rows)
+        _before = len(rigid_rows)
+        rigid_rows = exempt_distal(rigid_rows, _bones)
+        dom_rows = exempt_distal(dom_rows, _bones)
+        exemptions["distal"] = [r for r in _before_rows if r not in rigid_rows]
+        logs.append("GATE G6r distal-exempt｜剔除远端骨件 %d 件（余 %d 件）"
+                    % (_before - len(rigid_rows), len(rigid_rows)))
+    g6r, rigid_share, rigid_parts = rigid_part_verdict(
+        rigid_rows, warn=warn, fail=fail, min_part_verts=part_min_verts)
+    _acc_v = sum(r[2] for r in acc_rows)
+    acc_share = (_acc_v / float(total)) if total else 0.0
+    acc_verdict = "WARN" if acc_share > warn else "OK"
+    if acc_rows:
+        logs.append("GATE G6r accessories %s｜配件刚性 %d 件 / %d v / %.1f%% 总顶点（仅提示，不参与按件 FAIL）"
+                    % (acc_verdict, len(acc_rows), _acc_v, 100 * acc_share))
+        if g6r != "FAIL" and acc_verdict != "OK":
+            g6r = "WARN"
+    dom_bad = [(nm, share, n) for nm, share, n, bone in dom_rows
+               if not LIM.over("bind_gate", "dom_verts", n)
+               and LIM.over("bind_gate", "dom_share", share)
+               and not head_locked_bone(bone)]
+    if dom_bad:
+        g6r = "FAIL" if g6r != "FAIL" else g6r
+        logs.append("GATE G6r_dom FAIL｜件≥200v 且单骨占比≥90%% 共 %d 件：%s"
+                    % (len(dom_bad), "，".join("%s %.0f%%/%dv" % (nm, 100 * sh, n)
+                                               for nm, sh, n in
+                                               sorted(dom_bad, key=lambda x: -x[2])[:5])))
+    logs.append("GATE G6r rigid_parts %s｜整件单骨 %d/%d 件、%.1f%% 顶点（阈值 WARN>3%% FAIL>10%%）%s"
+                % (g6r, len(rigid_parts), len(rigid_rows), 100 * rigid_share,
+                   "" if not rigid_parts else "｜最大：" + "，".join(
+                       "%s %d" % r for r in sorted(rigid_parts, key=lambda x: -x[1])[:4])))
+    if acc_rows:
+        logs.append("GATE G6r raw(strict) %s｜按原口径（含配件）整件单骨 %d/%d 件、%.1f%% 顶点（仅存档，不覆盖策略判词）"
+                    % (g6r_raw, len(raw_parts), len(rigid_rows) + len(acc_rows), 100 * raw_share))
+    return RigidGateResult(
+        verdict=g6r, rigid_share=rigid_share, rigid_parts=rigid_parts,
+        raw_verdict=g6r_raw, raw_share=raw_share, raw_parts=raw_parts,
+        accessories=acc_rows, accessory_share=acc_share,
+        accessory_verdict=acc_verdict, dom_bad=dom_bad,
+        exemptions=exemptions, logs=logs)
+
+
+@dataclass
+class ClipGateResult:
+    """G8 阶段输出：动作归属、执行情况、跳过原因与动作读数。"""
+    verdict: str
+    info: dict
+    used: list
+    rows: list
+    skipped: list
+    ran: bool
+    log: str = ""
+
+
+def run_clip_gate(arm, meshes, *, enabled=True, picks=None, max_n=2, step=8,
+                  dead_r=0.20, wild_r=2.0, min_bone_mm=20.0):
+    """G8 真实动作参与度阶段：选片 → 逐件位移/骨弧长 → clip_util 判词。"""
+    if not enabled:
+        return ClipGateResult("SKIP", {}, [], [], [], False, "")
+    from core import clip_util as cu
+    picks = [a.strip() for a in (picks or []) if a.strip()]
+    acts = bpy.data.actions
+    if picks:
+        acts = [a for a in acts if a.name in picks]
+    else:
+        acts = pick_clip_actions(bpy.data.actions, arm.name, None, max_n)
+    rows8, used, reasons, skipped = [], [], [], []
+    for act in acts[:max_n]:
+        rows, why = _clip_rows(arm, meshes, act, step)
+        if rows is None:
+            reasons.append("%s：%s" % (act.name, why))
+            skipped.append((act.name, why))
+            continue
+        used.append(act.name)
+        rows8 += rows
+    g8, clip_info = "SKIP", {}
+    if used:
+        g8, clip_info = cu.clip_verdict(rows8, dead_r, wild_r, min_bone_mm)
+        clip_info["clips"] = used
+        if clip_info.get("dead"):
+            clip_info["worst"] = cu.worst_line(clip_info["dead"][0])
+    else:
+        others = [a.name for a in bpy.data.actions][:6]
+        clip_info = {"reason": "；".join(reasons) or (
+            "文件里没有可绑到该骨架的 action"
+            + ("（有 %d 段：%s，slot 都不是 OB%s）"
+               % (len(bpy.data.actions), ",".join(others), arm.name)
+               if others else ""))}
+    log = ("GATE G8 clip_motion %s｜clips %s｜%s%s"
+           % (g8, ",".join(used) or "-",
+              clip_info.get("reason") or "DEAD %d｜SUSPECT %d｜%s"
+              % (len(clip_info.get("dead", [])), len(clip_info.get("big_suspect", [])),
+                 clip_info.get("worst", "")),
+              ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
+    bpy.context.scene.frame_set(bpy.context.scene.frame_current)
+    return ClipGateResult(g8, clip_info, used, rows8, skipped, True, log)
+
+
+@dataclass(frozen=True)
+class VerdictSummary:
+    """最终汇总结论：阻断项、警告项、执行归因（weights_source）与打印行。"""
+    scope_fail: list
+    fail: list
+    warns: list
+    weights_source: str
+    log: str
+
+
+def summarize_gate_verdict(scope, *, g1, g2, g2b, g3, g4, g5, g6, g6t, g6r,
+                           g7, g8, g9, g10, arm):
+    _scope_fail = []
+    if scope["unbound"]:
+        _scope_fail.append(("UNBOUND", "FAIL"))
+    if scope["other"]:
+        _scope_fail.append(("OTHER_ARMATURE", "FAIL"))
+    _sum = gate_verdict_summary(
+        (("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3), ("G6", g6), ("G6t", g6t),
+         ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10))
+        + tuple(_scope_fail),
+        (("G4", g4), ("G5", "WARN" if g5 else "OK"), ("G6", g6), ("G6t", g6t),
+         ("G6r", g6r), ("G9", g9), ("G10", g10)))
+    fail, warns = _sum["fail"], _sum["warns"]
+    wsrc = ""
+    try:
+        wsrc = str(arm.get("rigcheck_weights_source") or "")
+    except Exception:
+        wsrc = ""
+    log = ("GATE verdict %s%s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
+                                    "" if not warns else "（%s WARN）" % "/".join(warns),
+                                    "" if not wsrc else "｜weights_source=%s" % wsrc))
+    return VerdictSummary(_scope_fail, fail, warns, wsrc, log)
+
+
 def run_finger_gate(o):
     """G10 手指计数（必须在 engine 复导之前算，blend 原网格拓扑口径）。"""
     # G10 手指计数（2026-12-10 加）：白模阶段最容易漏的一类——多指/连蹼。只认手部顶点
@@ -914,37 +1120,122 @@ def run_bone_live_gate(arm, meshes, probes, probe_empty, probe_deg, min_move, mi
     return g3, moves, dead, muted_n
 
 
+@dataclass
+class GateReportState:
+    """GATE JSON 组装所需的显式阶段输出/输入（替代 locals() 隐式字典）。"""
+    wsrc: object
+    fail: object
+    warns: object
+    max_share: object
+    min_cov: object
+    min_move: object
+    min_verts: object
+    max_owner: object
+    probe_deg: object
+    arm: object
+    meshes: object
+    total: object
+    _scope: object
+    _scope_v: object
+    o: object
+    g1: object
+    big: object
+    g2: object
+    cov: object
+    worst: object
+    g3: object
+    moves: object
+    probe_empty: object
+    dead: object
+    g4: object
+    owner: object
+    top: object
+    g5: object
+    height: object
+    g2b: object
+    part_zero: object
+    part_partial: object
+    g8: object
+    clip_info: object
+    g10: object
+    finger_mode: object
+    finger_rows: object
+    g9: object
+    chain_mode: object
+    weighted: object
+    chain_bad: object
+    engine: object
+    dm: object
+    union_all: object
+    union: object
+    union_class: object
+    bb_multi: object
+    g6: object
+    g6_raw: object
+    g6_shot: object
+    worst6: object
+    rows6: object
+    g6t: object
+    torso_probe: object
+    tclasses: object
+    worst_t: object
+    wt: object
+    wpart: object
+    wbone: object
+    sect_png: object
+    sect_mat: object
+    mat_cells: object
+    mat_rows: object
+    rows_t: object
+    tb: object
+    arm_b: object
+    arm_parts: object
+    pb_all: object
+    _bmap: object
+    g7: object
+    pen: object
+    g6r: object
+    rigid_share: object
+    raw_share: object
+    g6r_raw: object
+    acc_rows: object
+    acc_share: object
+    acc_verdict: object
+    rigid_parts: object
+    dom_bad: object
+
+
 def build_gate_report(st):
-    """把 main 的局部状态快照组装成 GATE JSON 文档（字段顺序与旧实现一致）。"""
-    wsrc = st["wsrc"]
-    fail, warns = st["fail"], st["warns"]
-    max_share, min_cov, min_move = st["max_share"], st["min_cov"], st["min_move"]
-    min_verts, max_owner, probe_deg = st["min_verts"], st["max_owner"], st["probe_deg"]
-    arm, meshes, total = st["arm"], st["meshes"], st["total"]
-    _scope, _scope_v = st["_scope"], st["_scope_v"]
-    o = st["o"]
-    g1, big = st["g1"], st["big"]
-    g2, cov, worst = st["g2"], st["cov"], st["worst"]
-    g3, moves, probe_empty, dead = st["g3"], st["moves"], st["probe_empty"], st["dead"]
-    g4, owner, top = st["g4"], st["owner"], st["top"]
-    g5, height = st["g5"], st["height"]
-    g2b, part_zero, part_partial = st["g2b"], st["part_zero"], st["part_partial"]
-    g8, clip_info = st["g8"], st["clip_info"]
-    g10, finger_mode, finger_rows = st["g10"], st["finger_mode"], st["finger_rows"]
-    g9, chain_mode, weighted, chain_bad = st["g9"], st["chain_mode"], st["weighted"], st["chain_bad"]
-    engine, dm = st["engine"], st["dm"]
-    union_all, union, union_class, bb_multi = st["union_all"], st["union"], st["union_class"], st["bb_multi"]
-    g6, g6_raw, g6_shot = st["g6"], st["g6_raw"], st["g6_shot"]
-    worst6, rows6 = st["worst6"], st["rows6"]
-    g6t, torso_probe, tclasses = st["g6t"], st["torso_probe"], st["tclasses"]
-    worst_t, wt, wpart, wbone = st["worst_t"], st["wt"], st["wpart"], st["wbone"]
-    sect_png, sect_mat, mat_cells, mat_rows = st["sect_png"], st["sect_mat"], st["mat_cells"], st["mat_rows"]
+    """GateReportState → GATE JSON 文档（字段顺序与旧实现一致）。"""
+    wsrc = st.wsrc
+    fail, warns = st.fail, st.warns
+    max_share, min_cov, min_move = st.max_share, st.min_cov, st.min_move
+    min_verts, max_owner, probe_deg = st.min_verts, st.max_owner, st.probe_deg
+    arm, meshes, total = st.arm, st.meshes, st.total
+    _scope, _scope_v = st._scope, st._scope_v
+    o = st.o
+    g1, big = st.g1, st.big
+    g2, cov, worst = st.g2, st.cov, st.worst
+    g3, moves, probe_empty, dead = st.g3, st.moves, st.probe_empty, st.dead
+    g4, owner, top = st.g4, st.owner, st.top
+    g5, height = st.g5, st.height
+    g2b, part_zero, part_partial = st.g2b, st.part_zero, st.part_partial
+    g8, clip_info = st.g8, st.clip_info
+    g10, finger_mode, finger_rows = st.g10, st.finger_mode, st.finger_rows
+    g9, chain_mode, weighted, chain_bad = st.g9, st.chain_mode, st.weighted, st.chain_bad
+    engine, dm = st.engine, st.dm
+    union_all, union, union_class, bb_multi = st.union_all, st.union, st.union_class, st.bb_multi
+    g6, g6_raw, g6_shot = st.g6, st.g6_raw, st.g6_shot
+    worst6, rows6 = st.worst6, st.rows6
+    g6t, torso_probe, tclasses = st.g6t, st.torso_probe, st.tclasses
+    worst_t, wt, wpart, wbone = st.worst_t, st.wt, st.wpart, st.wbone
+    sect_png, sect_mat, mat_cells, mat_rows = st.sect_png, st.sect_mat, st.mat_cells, st.mat_rows
     rows_t, tb, arm_b, arm_parts, pb_all, _bmap = (
-        st["rows_t"], st["tb"], st["arm_b"], st["arm_parts"], st["pb_all"], st["_bmap"])
-    g7, pen = st["g7"], st["pen"]
-    g6r, rigid_share, raw_share, g6r_raw = st["g6r"], st["rigid_share"], st["raw_share"], st["g6r_raw"]
-    acc_rows, acc_share, acc_verdict = st["acc_rows"], st["acc_share"], st["acc_verdict"]
-    rigid_parts, dom_bad = st["rigid_parts"], st["dom_bad"]
+        st.rows_t, st.tb, st.arm_b, st.arm_parts, st.pb_all, st._bmap)
+    g7, pen = st.g7, st.pen
+    g6r, rigid_share, raw_share, g6r_raw = st.g6r, st.rigid_share, st.raw_share, st.g6r_raw
+    acc_rows, acc_share, acc_verdict = st.acc_rows, st.acc_share, st.acc_verdict
+    rigid_parts, dom_bad = st.rigid_parts, st.dom_bad
     doc = {"rev": GATE_REV,
            "weights_source": wsrc,
            "fail": fail,
@@ -1249,105 +1540,21 @@ def main(argv=None) -> int:
                                             % (r[0], r[1], r[2], 100 * r[1] // max(1, r[2]))
                                             for r in part_partial))))
 
-    # G6r 刚体件（2026-12-10 加）：G6 的边长比对「绑死在单骨」完全不敏感（刚体恒 1.00×），
-    # 凌波 124/257 件单骨 8,800v/29.3% 却报 G6 skin 1.00× OK。按件统计，不按顶点。
-    rigid_rows, dom_rows = rigid_part_rows(meshes)
-    # 2026-12-10 四十五轮：刚性道具按标签豁免（**不是放宽 3% 线**）。
-    # 挂架 876v 整件挂一根骨盆骨是**正确**结构（原件就是分段刚挂件），G6r 却按"单骨=缺陷"计。
-    # 豁免只对标签里登记的前缀生效，并带两条反断言：命中 0 件 → EMPTY-MATCH；
-    # 摘掉的件必须**逐个前缀匹配**，非豁免件的分子/分母逐位不变。
-    # 真正的「原口径（不豁免）」严格读数：在任何 tags/头部/配件/远端豁免之前留档，
-    # 策略豁免只能影响 g6r，不能抹掉证据。
-    g6r_raw, raw_share, raw_parts = rigid_part_verdict(
-        rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
+    rigid = run_rigid_gate(
+        meshes, total, tags_path=o.get("tags"),
+        warn=float(o.get("rigid-warn", 0.03)),
         fail=float(o.get("rigid-fail", 0.10)),
-        min_part_verts=float(o.get("rigid-part-min", 8)))
-    if o.get("tags"):
-        from core import bone_tags
-        _td = bone_tags.load(o["tags"])
-        _pref = bone_tags.exempt_prefixes(_td)
-        if _pref:
-            _ex = [r for r in rigid_rows if any(str(r[0]).startswith(p) for p in _pref)]
-            _rest = [r for r in rigid_rows if r not in _ex]
-            if not _ex:
-                print("EMPTY-MATCH G6r 豁免命中 0 件（前缀 %s）" % _pref, file=sys.stderr)
-                raise SystemExit(2)
-            if len(_rest) + len(_ex) != len(rigid_rows) or sum(r[2] for r in _rest) + sum(r[2] for r in _ex) != sum(r[2] for r in rigid_rows):
-                print("EXEMPT-SHAPE 豁免切分不守恒（不允许在此丢件或丢顶点）", file=sys.stderr)
-                raise SystemExit(2)
-            print("GATE G6r exempt %d 件 / %d v（前缀 %s）｜非豁免件分子分母 %d/%d 逐位不变"
-                  % (len(_ex), sum(r[2] for r in _ex), _pref,
-                     sum(r[1] for r in _rest), sum(r[2] for r in _rest)))
-            rigid_rows = _rest
-            dom_rows = [r for r in dom_rows if not any(str(r[0]).startswith(p) for p in _pref)]
-    # 与 G6r_dom 同源：头部/面部刚性件整件随头骨是解剖正确，不计入刚体缺陷口径。
-    # 必须在 tags/distal 之前剔除，保持「分子/分母守恒」的可核对打印。
-    _hbones = {nm: bone for nm, _sh, _n, bone in dom_rows}
-    _r_rest, _r_head = exempt_head(rigid_rows, _hbones)
-    _d_rest, _d_head = exempt_head(dom_rows, _hbones)
-    if _r_head or _d_head:
-        print("GATE G6r head-exempt｜头部刚性件 %d 件 / %d v（余 %d 件 / %d v）"
-              % (len(_r_head), sum(r[2] for r in _r_head),
-                 len(_r_rest), sum(r[2] for r in _r_rest)))
-    rigid_rows, dom_rows = _r_rest, _d_rest
-    # 配件尺度豁免（默认 0.15H；传 0 关闭）：只拆出实际 bbox 很小的刚性挂件，
-    # 保留在 G6r accessories 行里 WARN 报告，不参与按件 FAIL（见 split_rigid_accessories）。
-    acc_rows = []
-    _ax = float(o.get("rigid-accessory-ext", 0.10))
-    if _ax > 0 and rigid_rows:
-        _ext, _h = mesh_world_extents(meshes)
-        _r_deform, acc_rows = split_rigid_accessories(rigid_rows, _ext, _h, _ax)
-        if acc_rows:
-            _anames = {r[0] for r in acc_rows}
-            print("GATE G6r accessories｜配件尺度刚性 %d 件 / %d v（bbox≤%.2fH，限 %.3fm）｜%s"
-                  % (len(acc_rows), sum(r[2] for r in acc_rows), _ax,
-                     _ax * _h if _h > 0 else 0.0,
-                     "，".join("%s %d" % (r[0], r[2]) for r in acc_rows[:6])
-                     + ("…" if len(acc_rows) > 6 else "")))
-            rigid_rows = _r_deform
-            dom_rows = [r for r in dom_rows if r[0] not in _anames]
-    if str(o.get("rigid-exempt-distal", "0")) not in ("0", "", "false", "False"):
-        _bones = {nm: bone for nm, _sh, _n, bone in dom_rows}
-        _before = len(rigid_rows)
-        rigid_rows = exempt_distal(rigid_rows, _bones)
-        dom_rows = exempt_distal(dom_rows, _bones)
-        print("GATE G6r distal-exempt｜剔除远端骨件 %d 件（余 %d 件）"
-              % (_before - len(rigid_rows), len(rigid_rows)))
-    g6r, rigid_share, rigid_parts = rigid_part_verdict(
-        rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
-        fail=float(o.get("rigid-fail", 0.10)),
-        # 按件口径的最小件门槛：小挂件（睫毛/扣/带）不参与按件判，仍计入顶点占比
-        min_part_verts=float(o.get("rigid-part-min", 8)))
-    # 配件刚体：只记 WARN（顶点占比 > warn），永不单独构成 FAIL；应变形件仍按原阈值判。
-    _acc_v = sum(r[2] for r in acc_rows)
-    acc_share = (_acc_v / float(total)) if total else 0.0
-    acc_verdict = "WARN" if acc_share > float(o.get("rigid-warn", 0.03)) else "OK"
-    if acc_rows:
-        print("GATE G6r accessories %s｜配件刚性 %d 件 / %d v / %.1f%% 总顶点（仅提示，不参与按件 FAIL）"
-              % (acc_verdict, len(acc_rows), _acc_v, 100 * acc_share))
-        if g6r != "FAIL" and acc_verdict != "OK":
-            g6r = "WARN"
-    # 2026-12-10 补：只看「骨数≤1」会漏掉「2 根骨但 98% 集中在 1 根」——凌波 hand_L_01
-    # 1229v 全条前臂 98% 绑 DEF-hand.L，G6 因此报 skin 1.00× 全绿，而它根本不弯。
-    # 2026-12-10 补二：头部/面部刚性是解剖正确，不是缺陷——脸、耳、眉、睫、牙本就该随枕骨整体走。
-    # 凌波 skin_耳朵_07 526v 99%% DEF-spine.006 被 dom 判 FAIL，属假阳性。
-    dom_bad = [(nm, share, n) for nm, share, n, bone in dom_rows
-               if not LIM.over("bind_gate", "dom_verts", n)
-               and LIM.over("bind_gate", "dom_share", share)
-               and not head_locked_bone(bone)]
-    if dom_bad:
-        g6r = "FAIL" if g6r != "FAIL" else g6r
-        print("GATE G6r_dom FAIL｜件≥200v 且单骨占比≥90%% 共 %d 件：%s"
-              % (len(dom_bad), "，".join("%s %.0f%%/%dv" % (nm, 100 * sh, n)
-                                         for nm, sh, n in
-                                         sorted(dom_bad, key=lambda x: -x[2])[:5])))
-    print("GATE G6r rigid_parts %s｜整件单骨 %d/%d 件、%.1f%% 顶点（阈值 WARN>3%% FAIL>10%%）%s"
-          % (g6r, len(rigid_parts), len(rigid_rows), 100 * rigid_share,
-             "" if not rigid_parts else "｜最大：" + "，".join(
-                 "%s %d" % r for r in sorted(rigid_parts, key=lambda x: -x[1])[:4])))
-    if acc_rows:
-        print("GATE G6r raw(strict) %s｜按原口径（含配件）整件单骨 %d/%d 件、%.1f%% 顶点（仅存档，不覆盖策略判词）"
-              % (g6r_raw, len(raw_parts), len(rigid_rows) + len(acc_rows), 100 * raw_share))
+        part_min_verts=float(o.get("rigid-part-min", 8)),
+        accessory_ext=float(o.get("rigid-accessory-ext", 0.10)),
+        distal_exempt=str(o.get("rigid-exempt-distal", "0")) not in ("0", "", "false", "False"),
+    )
+    g6r, rigid_share, rigid_parts = rigid.verdict, rigid.rigid_share, rigid.rigid_parts
+    g6r_raw, raw_share = rigid.raw_verdict, rigid.raw_share
+    acc_rows, acc_share, acc_verdict = (
+        rigid.accessories, rigid.accessory_share, rigid.accessory_verdict)
+    dom_bad = rigid.dom_bad
+    for line in rigid.logs:
+        print(line)
 
     # G3 死骨检测：每根探针骨转一个角度，看皮动没动
     min_verts = int(o.get("min-moved-verts", 20))
@@ -1621,75 +1828,46 @@ def main(argv=None) -> int:
                               ("｜" + pen["reason"]) if pen.get("reason") else ""))
         ps._clear(arm)
 
-    # G8 真实动作参与度（2026-12-07 加）：前面几道全是合成姿势，没一条问过
-    # 「这段真动画里，这件跟没跟上自己那根骨」。判词在 clip_util（单测钉住 NO_MOTION/DEAD 边界）。
-    do_clip = str(o.get("clip-check", "1")) not in ("0", "false", "no")
-    g8, clip_info = "SKIP", {}
-    if do_clip:
-        from core import clip_util as cu
-        picks = [a.strip() for a in str(o.get("clip-pick", "")).split(",") if a.strip()]
-        acts = bpy.data.actions
-        if picks:
-            acts = [a for a in acts if a.name in picks]
-        else:   # 默认只挑两段：走路优先，再挑一段非 idle
-            # 且必须**真的属于这套骨架**（有 OB<骨架名> slot）——一个 blend 里常同时存着
-            # 别人的动作（koharu 文件里躺着 3 段 matsuri 的 slot），拿别人的 clip 判自己＝假红。
-            acts = pick_clip_actions(bpy.data.actions, arm.name, None,
-                                     int(o.get("clip-max", 2)))
-        rows8, used, reasons = [], [], []
-        for act in acts[:int(o.get("clip-max", 2))]:
-            rows, why = _clip_rows(arm, meshes, act, int(o.get("clip-step", 8)))
-            if rows is None:
-                reasons.append("%s：%s" % (act.name, why))
-                continue
-            used.append(act.name)
-            rows8 += rows
-        if used:
-            g8, clip_info = cu.clip_verdict(
-                rows8, float(o.get("clip-dead", 0.20)), float(o.get("clip-wild", 2.0)),
-                float(o.get("clip-min-bone-mm", 20.0)))
-            clip_info["clips"] = used
-            if clip_info.get("dead"):
-                clip_info["worst"] = cu.worst_line(clip_info["dead"][0])
-        else:
-            others = [a.name for a in bpy.data.actions][:6]
-            clip_info = {"reason": "；".join(reasons) or (
-                "文件里没有可绑到该骨架的 action"
-                + ("（有 %d 段：%s，slot 都不是 OB%s）"
-                   % (len(bpy.data.actions), ",".join(others), arm.name)
-                   if others else ""))}
-        print("GATE G8 clip_motion %s｜clips %s｜%s%s"
-              % (g8, ",".join(used) or "-",
-                 clip_info.get("reason") or "DEAD %d｜SUSPECT %d｜%s"
-                 % (len(clip_info.get("dead", [])), len(clip_info.get("big_suspect", [])),
-                    clip_info.get("worst", "")),
-                 ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
-        bpy.context.scene.frame_set(bpy.context.scene.frame_current)
+    clip = run_clip_gate(
+        arm, meshes,
+        enabled=str(o.get("clip-check", "1")) not in ("0", "false", "no"),
+        picks=str(o.get("clip-pick", "")).split(","),
+        max_n=int(o.get("clip-max", 2)),
+        step=int(o.get("clip-step", 8)),
+        dead_r=float(o.get("clip-dead", 0.20)),
+        wild_r=float(o.get("clip-wild", 2.0)),
+        min_bone_mm=float(o.get("clip-min-bone-mm", 20.0)),
+    )
+    g8, clip_info = clip.verdict, clip.info
+    if clip.ran:
+        print(clip.log)
 
-    _scope_fail = []
-    if _scope["unbound"]:
-        _scope_fail.append(("UNBOUND", "FAIL"))
-    if _scope["other"]:
-        _scope_fail.append(("OTHER_ARMATURE", "FAIL"))
-    _sum = gate_verdict_summary(
-        (("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3), ("G6", g6), ("G6t", g6t),
-         ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10))
-        + tuple(_scope_fail),
-        (("G4", g4), ("G5", "WARN" if g5 else "OK"), ("G6", g6), ("G6t", g6t),
-         ("G6r", g6r), ("G9", g9), ("G10", g10)))
-    fail, warns = _sum["fail"], _sum["warns"]
-    # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
-    # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
-    wsrc = ""
-    try:
-        wsrc = str(arm.get("rigcheck_weights_source") or "")
-    except Exception:
-        wsrc = ""
-    print("GATE verdict %s%s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
-                                   "" if not warns else "（%s WARN）" % "/".join(warns),
-                                   "" if not wsrc else "｜weights_source=%s" % wsrc))
+    summary = summarize_gate_verdict(
+        _scope, g1=g1, g2=g2, g2b=g2b, g3=g3, g4=g4, g5=g5, g6=g6, g6t=g6t,
+        g6r=g6r, g7=g7, g8=g8, g9=g9, g10=g10, arm=arm)
+    fail, warns, wsrc = summary.fail, summary.warns, summary.weights_source
+    print(summary.log)
     if o.get("json"):
-        doc = build_gate_report(locals())
+        state = GateReportState(
+            wsrc=wsrc, fail=fail, warns=warns,
+            max_share=max_share, min_cov=min_cov, min_move=min_move, min_verts=min_verts,
+            max_owner=max_owner, probe_deg=probe_deg,
+            arm=arm, meshes=meshes, total=total, _scope=_scope, _scope_v=_scope_v, o=o,
+            g1=g1, big=big, g2=g2, cov=cov, worst=worst, g3=g3, moves=moves,
+            probe_empty=probe_empty, dead=dead, g4=g4, owner=owner, top=top,
+            g5=g5, height=height, g2b=g2b, part_zero=part_zero, part_partial=part_partial,
+            g8=g8, clip_info=clip_info, g10=g10, finger_mode=finger_mode, finger_rows=finger_rows,
+            g9=g9, chain_mode=chain_mode, weighted=weighted, chain_bad=chain_bad,
+            engine=engine, dm=dm, union_all=union_all, union=union,
+            union_class=union_class, bb_multi=bb_multi, g6=g6, g6_raw=g6_raw, g6_shot=g6_shot,
+            worst6=worst6, rows6=rows6, g6t=g6t, torso_probe=torso_probe, tclasses=tclasses,
+            worst_t=worst_t, wt=wt, wpart=wpart, wbone=wbone,
+            sect_png=sect_png, sect_mat=sect_mat, mat_cells=mat_cells, mat_rows=mat_rows,
+            rows_t=rows_t, tb=tb, arm_b=arm_b, arm_parts=arm_parts, pb_all=pb_all, _bmap=_bmap,
+            g7=g7, pen=pen, g6r=g6r, rigid_share=rigid_share, raw_share=raw_share,
+            g6r_raw=g6r_raw, acc_rows=acc_rows, acc_share=acc_share, acc_verdict=acc_verdict,
+            rigid_parts=rigid_parts, dom_bad=dom_bad)
+        doc = build_gate_report(state)
         write_json(o["json"], doc, indent=1)
         if not quiet:
             print("GATE json -> %s" % o["json"])
