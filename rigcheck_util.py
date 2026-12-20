@@ -28,6 +28,7 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     tool_repo_root, Roots, get_roots, ENV_TOOL_ROOT, ENV_MAIN_ROOT, ENV_REPORTS_ROOT,
     ENV_DIST, ENV_BINDING, ENV_ASSETS, ENV_ASSET_ROOT_LEGACY,
     INVAR_MARK, DIST_MARK, is_tree_root,
+    LOGICAL_TOOL_PREFIX, ASSETS_DIRNAME, DIST_DIRNAME, BINDING_DIRNAME,
 )
 
 from infrastructure.registry import slots
@@ -72,7 +73,7 @@ def is_reports_under(rel, sub=None):
     照样会被收进账——路径合法但证据不在统一落点，下一轮没人知道去哪儿复核。
     """
     parts = Path(str(rel or "")).parts
-    if parts[:1] == ("_rigcheck",):
+    if parts[:1] == (LOGICAL_TOOL_PREFIX,):
         parts = parts[1:]
     if not parts or parts[0] != "reports":
         return False
@@ -119,9 +120,9 @@ def default_asset_root(root=None) -> Path:
 #     2026-12-12 对三卷实跑：assets 12 / dist 12 / binding 0。加进表里不会多出一个
 #     资产目录，只会多一次 iterdir。**别再把它「补」进来。**
 #   ALL_VOLUMES —— 大字节卷全集，给「不入文档索引 / 不入工具索引 / 跨仓巡检」用。
-VOLUME_ASSETS = "rigcheck-assets"
-VOLUME_DIST = "rigcheck-dist"
-VOLUME_BINDING = "rigcheck-binding"
+VOLUME_ASSETS = ASSETS_DIRNAME
+VOLUME_DIST = DIST_DIRNAME
+VOLUME_BINDING = BINDING_DIRNAME
 ASSET_VOLUMES = (VOLUME_ASSETS, VOLUME_DIST)
 ALL_VOLUMES = (VOLUME_ASSETS, VOLUME_DIST, VOLUME_BINDING)
 
@@ -1266,7 +1267,7 @@ def rebind_snapshots(ns):
 # test_side 等）一律走这里，别再各写一份 rglob。
 PRUNE_DIRS = frozenset({
     "reports", ".work", "archive", "upstream", "__pycache__", ".git",
-    "node_modules", "shots", "rigcheck-assets", "rigcheck-dist", "legacy",
+    "node_modules", "shots", ASSETS_DIRNAME, DIST_DIRNAME, "legacy",
 })
 
 

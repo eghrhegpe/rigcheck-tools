@@ -19,11 +19,12 @@ import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))))  # noqa: E402
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import git_status, git_argv  # noqa: E402
+from paths_hash import ASSETS_DIRNAME, BINDING_DIRNAME, DIST_DIRNAME, LOGICAL_TOOL_PREFIX  # noqa: E402
 
 
 import os
 
-REPO_NAMES = ["", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding", "_rigcheck"]
+REPO_NAMES = ["", ASSETS_DIRNAME, DIST_DIRNAME, BINDING_DIRNAME, LOGICAL_TOOL_PREFIX]
 VERSIONED = ".githooks"
 FAIL_STATES = {"VERSIONED_NOT_CONFIGURED", "VERSIONED_NOT_EXECUTABLE"}
 

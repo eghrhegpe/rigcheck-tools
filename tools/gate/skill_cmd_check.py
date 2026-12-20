@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from paths_hash import ASSETS_DIRNAME, BINDING_DIRNAME, DIST_DIRNAME  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -62,7 +63,7 @@ def main() -> int:
         print("SKILLCMDS_FAIL 解析不到 run.py 子命令清单（run.py 结构变了？）")
         return 2
     py_files = script_names(HERE)
-    for extra in ("rigcheck-binding", "rigcheck-dist", "rigcheck-assets"):
+    for extra in (BINDING_DIRNAME, DIST_DIRNAME, ASSETS_DIRNAME):
         d = ROOT / extra
         if d.is_dir():
             py_files |= {p.name for p in d.rglob("*.py")}

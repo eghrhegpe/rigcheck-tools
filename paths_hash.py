@@ -30,6 +30,10 @@ from pathlib import Path
 TOOL_REPO_ROOT = Path(__file__).resolve().parent
 # 仓内所有工具仓文件的逻辑前缀：不随检出目录名（_rigcheck / rigcheck / _wt_xxx）变化。
 LOGICAL_TOOL_PREFIX = "_rigcheck"
+# 三仓物理目录名唯一来源：工具/闸门/巡检模块需要拼或判布局时引用常量，不再各自抄字符串。
+ASSETS_DIRNAME = "rigcheck-assets"
+DIST_DIRNAME = "rigcheck-dist"
+BINDING_DIRNAME = "rigcheck-binding"
 # 显式根覆盖（优先级：显式参数 > 环境变量 > 布局探测）。工具/主仓必须真实存在，报错不静默回落。
 ENV_TOOL_ROOT = "RIGCHECK_TOOL_ROOT"
 ENV_MAIN_ROOT = "RIGCHECK_MAIN_ROOT"
@@ -191,7 +195,7 @@ def is_tree_root(path) -> bool:
 def _layout_dist_root(root) -> Path | None:
     """纯布局推断成品区：兄弟目录优先（root 可能是 assets 仓），其次子目录；不存在返回 None。"""
     r = Path(root)
-    for sib in (r.parent / "rigcheck-dist", r / "rigcheck-dist"):
+    for sib in (r.parent / DIST_DIRNAME, r / DIST_DIRNAME):
         if sib.is_dir():
             return sib
     return None
@@ -200,10 +204,10 @@ def _layout_dist_root(root) -> Path | None:
 def _layout_assets_root(main_root) -> Path:
     """纯布局推断资源区：嵌套 `<main>/rigcheck-assets` 优先，其次同级；都没有返回嵌套位。"""
     base = Path(main_root)
-    for cand in (base / "rigcheck-assets", base.parent / "rigcheck-assets"):
+    for cand in (base / ASSETS_DIRNAME, base.parent / ASSETS_DIRNAME):
         if cand.is_dir():
             return cand
-    return base / "rigcheck-assets"
+    return base / ASSETS_DIRNAME
 
 
 def _asset_env_path() -> Path | None:
@@ -227,7 +231,7 @@ def _env_dist_root(main_root: Path) -> Path:
     env_dist = os.environ.get(ENV_DIST, "").strip()
     if env_dist:
         return Path(env_dist).expanduser().resolve()
-    return _layout_dist_root(main_root) or (Path(main_root) / "rigcheck-dist")
+    return _layout_dist_root(main_root) or (Path(main_root) / DIST_DIRNAME)
 
 
 def _env_assets_root(main_root: Path) -> Path:
@@ -255,7 +259,7 @@ class Roots:
         for name in ("tool_root", "main_root", "reports_root"):
             object.__setattr__(self, name, Path(getattr(self, name)))
         if self.dist_root is None:
-            dist = _layout_dist_root(self.main_root) or (self.main_root / "rigcheck-dist")
+            dist = _layout_dist_root(self.main_root) or (self.main_root / DIST_DIRNAME)
             object.__setattr__(self, "dist_root", Path(dist))
         else:
             object.__setattr__(self, "dist_root", Path(self.dist_root))
@@ -448,7 +452,7 @@ def asset_dir_candidates(root):
     out, seen = [], set()
     # 主仓根下两仓是**子目录**（rigcheck-assets/、rigcheck-dist/）；以仓根为 root 时
     # dist 是**兄弟**——auto_bind_root 管那种情形。三种形态都收，按 resolve 去重。
-    for cand in [root, root / "rigcheck-assets", root / "rigcheck-dist", auto_bind_root(root)]:
+    for cand in [root, root / ASSETS_DIRNAME, root / DIST_DIRNAME, auto_bind_root(root)]:
         if cand is None or not Path(cand).is_dir():
             continue
         k = str(Path(cand).resolve())

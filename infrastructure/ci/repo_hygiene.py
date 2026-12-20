@@ -23,6 +23,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
 from proc_io import git_text_raw as _git
+from paths_hash import ASSETS_DIRNAME, BINDING_DIRNAME, DIST_DIRNAME  # noqa: E402
 
 import argparse
 import json
@@ -111,8 +112,8 @@ def dir_size_mb(p: Path) -> float:
     return round(total / 1048576, 1)
 
 
-CHAIN = {"assets-3d-model", "rigcheck-tools", "rigcheck-assets", "rigcheck-dist",
-         "rigcheck-open", "rigcheck-binding", "AI-3d-model-library"}
+CHAIN = {"assets-3d-model", "rigcheck-tools", ASSETS_DIRNAME, DIST_DIRNAME,
+         "rigcheck-open", BINDING_DIRNAME, "AI-3d-model-library"}
 
 
 def kind_of(repo: Path, remote: str = "") -> str:

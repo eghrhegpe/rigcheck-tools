@@ -83,7 +83,7 @@
 from __future__ import annotations
 
 from proc_io import exit_cli, read_json, run_capture, git_argv, git_run, py_argv  # noqa: E402
-from paths_hash import text_digest, get_roots  # noqa: E402  摘要唯一实现
+from paths_hash import text_digest, get_roots, ASSETS_DIRNAME, BINDING_DIRNAME, DIST_DIRNAME  # noqa: E402  摘要唯一实现
 
 import ast
 from tools.animation import fastast
@@ -695,7 +695,7 @@ def check_shim_copies(root: Path, here: Path):
     hits = []
     # 只找工具脚本的影子副本：资产区三仓（2.4GB/927MB/540MB）里没有 .work 同名件
     # （2026-12-07 实测：全树 .work 下 py 共 4 个，全在 _rigcheck），跳过能把 4.4s 走查砍掉
-    shim_skip = frozenset(SKIP_DIRS) | {"rigcheck-assets", "rigcheck-dist", "rigcheck-binding"}
+    shim_skip = frozenset(SKIP_DIRS) | {ASSETS_DIRNAME, DIST_DIRNAME, BINDING_DIRNAME}
     for dirpath, dirnames, filenames in _walk(root, shim_skip):
         if os.path.basename(dirpath) != ".work":
             continue
