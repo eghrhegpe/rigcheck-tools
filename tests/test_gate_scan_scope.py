@@ -9,8 +9,10 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from infrastructure.ci import cleanroom_audit, dir_hygiene  # noqa: E402
 from infrastructure.inventory import script_inventory  # noqa: E402
-from infrastructure.lint import dupe_audit  # noqa: E402
+from infrastructure.lint import dupe_audit, style_census  # noqa: E402
+from tools.gate import check_path_literals  # noqa: E402
 from tools.gate import hits_audit, skill_cmd_check  # noqa: E402
 from tools.viewer import loc_budget  # noqa: E402
 
@@ -55,6 +57,46 @@ class GateScanScope(unittest.TestCase):
             (root / "anim").mkdir()
             (root / "anim" / "anim_x.py").write_text("x = 1\n", encoding="utf-8")
             self.assertIn("anim_x.py", [p.name for p in script_inventory._source_files(root)])
+
+
+    def test_dir_hygiene_orphans_scan_family_script(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "anim").mkdir()
+            (root / "anim" / "anim_x.py").write_text("x = 1\n", encoding="utf-8")
+            r = dir_hygiene.orphans(root, refs=set(), blob="")
+            names = {i["file"] for i in r["dead"] + r["mention_only"]}
+            self.assertIn("anim/anim_x.py", names)
+
+    def test_path_literals_scan_family_script(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "shot").mkdir()
+            (root / "shot" / "shot_x.py").write_text(
+                'X = "reports/shots/a.png"\n', encoding="utf-8")
+            hits = check_path_literals.scan(root)
+            self.assertEqual([h["file"] for h in hits], ["shot/shot_x.py"])
+
+    def test_style_census_scans_family_script(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "anim").mkdir()
+            (root / "anim" / "anim_x.py").write_text("x = 1\n", encoding="utf-8")
+            names = [p.name for p in style_census.files_of(root, recursive=False)]
+            self.assertIn("anim_x.py", names)
+
+    def test_cleanroom_bootstrap_checks_layered_bare_import(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "tests").mkdir()
+            (root / "tools" / "geometry").mkdir(parents=True)
+            (root / "tools" / "geometry" / "geo_x.py").write_text("Y = 1\n", encoding="utf-8")
+            (root / "tests" / "test_a.py").write_text("import geo_x\n", encoding="utf-8")
+            from unittest import mock
+            with mock.patch.object(cleanroom_audit, "_py_files",
+                                   return_value=[str(root / "tools" / "geometry" / "geo_x.py")]):
+                hits = cleanroom_audit.scan_test_bootstrap(root)
+            self.assertEqual([h["file"] for h in hits], ["tests/test_a.py"], hits)
 
 
 if __name__ == "__main__":

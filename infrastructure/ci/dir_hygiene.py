@@ -131,7 +131,7 @@ def _has_quoted_ref(blob: str, stem: str) -> bool:
 
 
 def orphans(root: Path = ROOT, refs=None, blob=None):
-    """根目录 .py 的三档存活判定。
+    """规范脚本（根级 + 族目录 + 分层）的三档存活判定。
 
     - `imported`：被 import（最强，挪位置必断）
     - `quoted`  ：被带引号的字符串引用（台账 `{"file": "x.py"}`、子命令表）
@@ -142,11 +142,20 @@ def orphans(root: Path = ROOT, refs=None, blob=None):
     if blob is None:
         blob = text_blob(root)
     live, mention_only, dead = [], [], []
-    for p in sorted(root.glob("*.py")):
+    try:
+        import registry
+        paths = registry.script_paths(Path(root))
+    except Exception:  # noqa: BLE001
+        paths = sorted(Path(root).glob("*.py"))
+    for p in sorted(paths):
         stem = p.stem
         if stem == "__init__":
             continue
-        item = dict(file=p.name, bytes=p.stat().st_size)
+        try:
+            shown = p.relative_to(root).as_posix()
+        except Exception:  # noqa: BLE001
+            shown = p.name
+        item = dict(file=shown, bytes=p.stat().st_size)
         if stem in refs:
             live.append(item)
         elif _has_quoted_ref(blob, stem):

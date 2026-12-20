@@ -26,8 +26,15 @@ HERE = Path(__file__).resolve().parents[2]
 
 
 def files_of(root: Path, recursive: bool):
-    it = root.rglob("*.py") if recursive else root.glob("*.py")
-    return [p for p in it if p.name != "__init__.py" and ".git" not in p.parts]
+    if recursive:
+        it = root.rglob("*.py")
+        return [p for p in it if p.name != "__init__.py" and ".git" not in p.parts]
+    try:
+        import registry
+        paths = registry.script_paths(root)
+    except Exception:  # noqa: BLE001
+        paths = sorted(root.glob("*.py"))
+    return [p for p in paths if p.name != "__init__.py" and ".git" not in p.parts]
 
 
 def norm_body(node):
@@ -253,7 +260,7 @@ def main(argv=None):
         show(Path(a.tree).name, d)
     else:
         d = census(HERE, recursive=False)
-        show("本仓 _rigcheck 根级", d)
+        show("本仓 _rigcheck 规范脚本", d)
     if a.json:
         write_json(Path(a.json), d, indent=1, default=str)
         print(f"→ {a.json}")
