@@ -680,7 +680,7 @@ def cmd_rebuild_lian(a) -> int:
         chain_in = wf_out
     t_wf = time.time()
 
-    spring = blender_path.blender_argv(blender, os.path.join(here, "hair_spring.py"), chain_in, os.path.join(work, "LIN_rigged.vrm"), factory_startup=True, exit_code="1")
+    spring = blender_path.blender_argv(blender, registry.find_script(here, "hair_spring.py"), chain_in, os.path.join(work, "LIN_rigged.vrm"), factory_startup=True, exit_code="1")
     env = {"COL_R": "0.050,0.075,0.070",        # 漏了就是发静止 124mm 炸毛（ADR 二十.217）
            "SKIRT_COL": "0" if not a.skirt_collider else "1",
            "SKIRT_HIT": "0.02", "SAVE_BLEND": "1", "COLLIDERS": "1"}

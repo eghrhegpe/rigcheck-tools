@@ -404,12 +404,16 @@ def test_local_script_refs_resolve():
                     refs.append([x.value for x in reversed(seq)])
             elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                   and n.func.attr == "join" and n.args
-                  and isinstance(n.args[0], ast.Name) and n.args[0].id == "HERE"
                   and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in n.args[1:])):
+                first = n.args[0]
+                # 临时目录生成的脚本不是"搬家后的静态引用"；其余 join(<base>, ... .py) 一律核对
+                first_txt = ast.unparse(first) if hasattr(ast, "unparse") else ""
+                if any(k in first_txt.lower() for k in ("tmp", "temp", "td")):
+                    continue
                 refs.append([a.value for a in n.args[1:]])
         for parts in refs:
             rel = " / ".join(parts)
-            if ".py" not in rel:
+            if ".py" not in rel or any(ch in rel for ch in "*?"):
                 continue
             if f.name in ("probe_batch7_equiv.py", "probe_batch8_equiv.py"):
                 continue  # 自测夹具：glob 模板 / 运行时写临时文件

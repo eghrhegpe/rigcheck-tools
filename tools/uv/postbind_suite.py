@@ -148,7 +148,7 @@ def main(argv=None) -> int:
             # 签名口径（docs/1137 §四）：1.0mm² / 1.0mm，scope=delivery，按位退出码
             cmd = blender_path.blender_argv(BLENDER, registry.find_script(script, "asset_contract.py"), "--tiny-mode", "strict", "--tiny-scope", "delivery", "--tiny-area", str(a.contract_tiny_area), "--tiny-diag", str(a.contract_tiny_diag), "--skip-transforms", "--rc-mode", "mask", "--json", os.path.join(out, "contract.json"), blend=a.blend, exit_code="2")
         elif sid == "partgap":
-            cmd = blender_path.blender_argv(BLENDER, os.path.join(script, "part_gap.py"), "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json"), blend=a.blend, exit_code="2")
+            cmd = blender_path.blender_argv(BLENDER, registry.find_script(script, "part_gap.py"), "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json"), blend=a.blend, exit_code="2")
             if a.part_gap_class_tol:
                 cmd += ["--class-tol", a.part_gap_class_tol]
         elif sid == "seamrelax":
@@ -191,7 +191,7 @@ def main(argv=None) -> int:
 
         # 视觉出口：真 T 姿（清 basis + 全静音 + 整链对齐）
         shots = os.path.join(out, "shots")
-        rc, txt, sec = run(blender_path.blender_argv(BLENDER, os.path.join(script, "bind_views.py"), "--outdir", shots, "--preset", "tpose", "--views", "front,side", "--res", "720x900", blend=a.blend, exit_code="2"), a.clip_timeout)
+        rc, txt, sec = run(blender_path.blender_argv(BLENDER, registry.find_script(script, "bind_views.py"), "--outdir", shots, "--preset", "tpose", "--views", "front,side", "--res", "720x900", blend=a.blend, exit_code="2"), a.clip_timeout)
         results.append({"id": "tpose_shot", "level": "advisory", "desc": "真 T 姿出图",
                         "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc, txt), sec))
@@ -231,7 +231,7 @@ def main(argv=None) -> int:
             print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc, txt), sec))
 
         # 绑定对象优先级：放在出图之后跑，才能把 silhouette 的 S0 结论带进来
-        prio = blender_path.blender_argv(BLENDER, os.path.join(script, "bind_priority.py"), "--out", os.path.join(out, "priority"), blend=a.blend, exit_code="2")
+        prio = blender_path.blender_argv(BLENDER, registry.find_script(script, "bind_priority.py"), "--out", os.path.join(out, "priority"), blend=a.blend, exit_code="2")
         rj = os.path.join(out, "response.json")
         if os.path.exists(rj):
             prio += ["--response", rj]
