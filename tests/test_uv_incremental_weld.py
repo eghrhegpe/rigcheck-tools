@@ -179,6 +179,29 @@ class TestIncrementalWeld(unittest.TestCase):
         VT = np.vstack([np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float), right])
         return V, VT + np.asarray(offset_uv, float), F, FT
 
+    def test_rigid_prealign_is_invariant_to_uv_index_permutation(self):
+        V, VT, F, FT = self._rotated_pair_mesh()
+        pairs = W.resolve_corner_pairs(F, FT, [(1, 2)])
+        expected, expected_info = W.rigid_prealign_uv(V, VT, F, FT, pairs, [0, 1])
+        self.assertAlmostEqual(expected_info["rotation_deg"], -30.0, places=6)
+        self.assertEqual(expected_info["gap_after"], 0.0)
+        # First order interleaves the seam endpoints; second also swaps component IDs.
+        for order in ([0, 1, 7, 3, 4, 5, 6, 2], [7, 4, 0, 1, 2, 6, 3, 5]):
+            with self.subTest(order=order):
+                old_to_new = np.argsort(order)
+                ft = [[int(old_to_new[t]) for t in face] for face in FT]
+                renumbered = VT[order]
+                pairs = W.resolve_corner_pairs(F, ft, [(1, 2)])
+                aligned, info = W.rigid_prealign_uv(V, renumbered, F, ft, pairs, [0, 1])
+                self.assertEqual(info["accepted_alpha"], 1.0)
+                self.assertEqual(info["gap_after"], 0.0, info)
+                self.assertAlmostEqual(info["rotation_deg"], expected_info["rotation_deg"], places=6)
+                np.testing.assert_allclose(aligned[old_to_new], expected, atol=1e-10, rtol=0)
+                result = W.incremental_seam_weld(V, renumbered, F, ft, pairs, rings=1, max_rings=1)
+                self.assertEqual(result["report"]["reason"], "rigid_prealign_snap_closed_and_legal")
+                self.assertEqual(result["status"], "WELDED")
+                self.assertEqual(result["report"]["final_audit"]["overlaps"], 0)
+
     def test_multi_seam_groups_prealign_each_rotated_pair_independently(self):
         V1, VT1, F1, FT1 = self._rotated_pair_mesh((0.0, 0.0))
         V2, VT2, F2, FT2 = self._rotated_pair_mesh((0.0, 5.0))

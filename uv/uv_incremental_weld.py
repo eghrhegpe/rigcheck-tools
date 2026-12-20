@@ -293,6 +293,79 @@ def _seam_component_groups(comp, pairs2):
     return out
 
 
+def _fit_component_pair(V, uv, F, FT, vts_a, vts_b, cross_pairs, all_pairs,
+                        all_faces, max_alpha_steps, group_info, full_step_only=False):
+    gap_before = round(seam_uv_gap(uv, all_pairs), 8)
+    ginfo = dict(group_info)
+    P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
+    Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
+    pc, qc = P.mean(axis=0), Q.mean(axis=0)
+    Pa, Qa = P - pc, Q - qc
+    cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
+    dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
+    theta = math.atan2(cross, dot)
+    ginfo["rotation_deg"] = round(math.degrees(theta), 6)
+    ginfo["gap_before"] = round(gap_before, 8)
+    if abs(theta) <= 1e-12 and float(np.linalg.norm(pc - qc)) <= 1e-12:
+        ginfo["gap_after"] = ginfo["gap_before"]
+        return uv.copy(), ginfo
+    # 两个孤立岛只决定「相对刚体变换」；变换整体落在哪个位置上是自由的。
+    # 依次尝试：只移 B 到 A（s=0）、只移 A 到 B（s=1）、两边各让一半（s=0.5）。
+    # 布局很满时，某一侧目标位置可能压到第三个岛，换一种分配即可保持接缝贴合且不重叠。
+    if abs(theta) > 1e-12:
+        cth, sth = math.cos(theta), math.sin(theta)
+        Rfull = np.array([[cth, -sth], [sth, cth]], float)
+        try:
+            center = np.linalg.solve(np.eye(2) - Rfull, pc - Rfull @ qc)
+        except Exception:
+            center = 0.5 * (pc + qc)
+    else:
+        center = None
+    translation = pc - qc
+
+    def _apply_split(split, alpha):
+        cand = uv.copy()
+        if center is None:
+            cand[vts_b] += (1.0 - split) * alpha * translation
+            cand[vts_a] -= split * alpha * translation
+            return cand
+        for vts, ang in (((vts_b, (1.0 - split) * alpha * theta)),
+                         ((vts_a, -split * alpha * theta))):
+            if abs(ang) <= 1e-15:
+                continue
+            ca, sa = math.cos(ang), math.sin(ang)
+            Rm = np.array([[ca, -sa], [sa, ca]], float)
+            cand[vts] = (uv[vts] - center) @ Rm.T + center
+        return cand
+
+    best_cand = None
+    best_ginfo = None
+    for split in (0.0, 1.0, 0.5):
+        alpha = 1.0
+        for _ in range(1 if full_step_only else max(1, int(max_alpha_steps))):
+            cand = _apply_split(split, alpha)
+            ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
+            if ok:
+                gap_after = round(seam_uv_gap(cand, all_pairs), 8)
+                if best_ginfo is None or alpha > best_ginfo["accepted_alpha"]:
+                    best_cand = cand
+                    best_ginfo = dict(ginfo)
+                    best_ginfo.update({"accepted_alpha": float(alpha),
+                                       "placement_split": float(split),
+                                       "audit": finfo, "gap_after": gap_after})
+                if alpha >= 1.0:
+                    ginfo.update(best_ginfo)
+                    return cand, ginfo
+                break
+            alpha *= 0.5
+    if best_cand is not None:
+        ginfo.update(best_ginfo)
+        return best_cand, ginfo
+    ginfo["gap_after"] = ginfo["gap_before"]
+    ginfo["audit"] = {"rejected": True}
+    return None, ginfo
+
+
 def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
                            all_faces, max_alpha_steps):
     """对单个接缝组做刚体预对齐；两分量用 Procrustes 旋转+平移，多分量用平移最小二乘。"""
@@ -304,81 +377,27 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
         return None, ginfo
     if len(group_comps) == 2:
         c_a, c_b = group_comps
-        forward = [(a, b) for a, b in grp_pairs if comp[a] == c_a and comp[b] == c_b]
-        cross_pairs = forward or [(a, b) for a, b in grp_pairs
-                                  if comp[a] == c_b and comp[b] == c_a]
-        if not forward:
+        # 锚定先出现的面，而非较小的 vt 编号；同一网格重编号不应互换落位优先级。
+        first = next(comp[t] for face in FT for t in face if comp[t] in gset)
+        if first == c_b:
             c_a, c_b = c_b, c_a
-        if not cross_pairs:
-            return None, ginfo
-        P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
-        Q = np.array([uv[b] for _a, b in cross_pairs], float)  # 待移（岛 B）
-        pc, qc = P.mean(axis=0), Q.mean(axis=0)
-        Pa, Qa = P - pc, Q - qc
-        cross = float(np.sum(Qa[:, 0] * Pa[:, 1] - Qa[:, 1] * Pa[:, 0]))
-        dot = float(np.sum(Qa[:, 0] * Pa[:, 0] + Qa[:, 1] * Pa[:, 1]))
-        theta = math.atan2(cross, dot)
-        ginfo["rotation_deg"] = round(math.degrees(theta), 6)
-        ginfo["gap_before"] = round(seam_uv_gap(uv, grp_pairs), 8)
-        if abs(theta) <= 1e-12 and float(np.linalg.norm(pc - qc)) <= 1e-12:
-            ginfo["gap_after"] = ginfo["gap_before"]
-            return uv.copy(), ginfo
-        vts_a, vts_b = groups[c_a], groups[c_b]
-        # 两个孤立岛只决定「相对刚体变换」；变换整体落在哪个位置上是自由的。
-        # 依次尝试：只移 B 到 A（s=0）、只移 A 到 B（s=1）、两边各让一半（s=0.5）。
-        # 布局很满时，某一侧目标位置可能压到第三个岛，换一种分配即可保持接缝贴合且不重叠。
-        if abs(theta) > 1e-12:
-            cth, sth = math.cos(theta), math.sin(theta)
-            Rfull = np.array([[cth, -sth], [sth, cth]], float)
-            try:
-                center = np.linalg.solve(np.eye(2) - Rfull, pc - Rfull @ qc)
-            except Exception:
-                center = 0.5 * (pc + qc)
-        else:
-            center = None
-        translation = pc - qc
-
-        def _apply_split(split, alpha):
-            cand = uv.copy()
-            if center is None:
-                cand[vts_b] += (1.0 - split) * alpha * translation
-                cand[vts_a] -= split * alpha * translation
-                return cand
-            for vts, ang in (((vts_b, (1.0 - split) * alpha * theta)),
-                             ((vts_a, -split * alpha * theta))):
-                if abs(ang) <= 1e-15:
-                    continue
-                ca, sa = math.cos(ang), math.sin(ang)
-                Rm = np.array([[ca, -sa], [sa, ca]], float)
-                cand[vts] = (uv[vts] - center) @ Rm.T + center
-            return cand
-
-        best_cand = None
-        best_ginfo = None
-        for split in (0.0, 1.0, 0.5):
-            alpha = 1.0
-            for _ in range(max(1, int(max_alpha_steps))):
-                cand = _apply_split(split, alpha)
-                ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
-                if ok:
-                    gap_after = round(seam_uv_gap(cand, grp_pairs), 8)
-                    if best_ginfo is None or alpha > best_ginfo["accepted_alpha"]:
-                        best_cand = cand
-                        best_ginfo = dict(ginfo)
-                        best_ginfo.update({"accepted_alpha": float(alpha),
-                                           "placement_split": float(split),
-                                           "audit": finfo, "gap_after": gap_after})
-                    if alpha >= 1.0:
-                        ginfo.update(best_ginfo)
-                        return cand, ginfo
-                    break
-                alpha *= 0.5
-        if best_cand is not None:
-            ginfo.update(best_ginfo)
-            return best_cand, ginfo
-        ginfo["gap_after"] = ginfo["gap_before"]
-        ginfo["audit"] = {"rejected": True}
-        return None, ginfo
+        # 切口对按 vt 编号排序，方向可能交错。统一为 A→B，不能丢掉反向对。
+        cross_pairs = [(a, b) if comp[a] == c_a else (b, a) for a, b in grp_pairs]
+        best, info = _fit_component_pair(
+            V, uv, F, FT, groups[c_a], groups[c_b], cross_pairs, grp_pairs,
+            all_faces, max_alpha_steps, ginfo)
+        # 三点近似刚体并不总有唯一可用落位。完整拟合撞到邻岛时，
+        # 试有界的三个双点拟合；仍以全部接缝点的残差选取，不跳过整图审计。
+        if len(cross_pairs) == 3 and info["accepted_alpha"] < 1.0:
+            for drop in range(3):
+                trial, trial_info = _fit_component_pair(
+                    V, uv, F, FT, groups[c_a], groups[c_b],
+                    cross_pairs[:drop] + cross_pairs[drop + 1:], grp_pairs,
+                    all_faces, max_alpha_steps, ginfo, full_step_only=True)
+                if (trial_info["accepted_alpha"] == 1.0
+                        and trial_info["gap_after"] < info["gap_after"]):
+                    best, info = trial, trial_info
+        return best, info
     # 多分量连通组：平移最小二乘，保持局部形状不变
     idx = {c: i for i, c in enumerate(group_comps)}
     k = len(group_comps)
