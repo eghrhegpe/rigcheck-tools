@@ -26,6 +26,7 @@ from paths_hash import TOOL_REPO_ROOT, sha256_file as _sha256  # noqa: E402  文
 import json
 import os
 import sys
+from dataclasses import dataclass
 
 try:
     import bpy
@@ -233,233 +234,263 @@ def choose_weight_stage(bones, part_names, mode="auto") -> str:
     return "reheat"
 
 
-def main(argv=None) -> int:
-    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+@dataclass
+class FlowStageResult:
+    """阶段统一返回：rc=0 继续；非 0 由 main 统一走 _flow_exit（落盘 manifest 并标中止）。"""
+    rc: int = 0
+    qa: str = ""
+    stage: str = ""
+    payload: object = None
+
+
+def stage_open_input(o):
+    """打开输入 blend、初始化 manifest 与全局 pending 指针；失败返回中止结果。"""
+    global _PENDING_MANIFEST
     src = o.get("src")
     work = o.get("work")
-    if not work:
-        print("用法：-- --src 整模.blend --work <目录> [--hair-chain 骨] [--head-follow 1.0] [--shots]",
-              file=sys.stderr)
-        return _flow_exit(2, "input_error", "no-work")
     os.makedirs(work, exist_ok=True)
     if src:
         try:
             bpy.ops.wm.open_mainfile(filepath=os.path.abspath(src))
         except Exception as e:
             print(f"FLOW 打开输入失败：{type(e).__name__}: {e}", file=sys.stderr)
-            return _flow_exit(2, "input_error", "open-input")
+            return FlowStageResult(2, "input_error", "open-input")
     elif not bpy.data.filepath:
         print("没有 --src，也没有打开的 blend", file=sys.stderr)
-        return _flow_exit(2, "input_error", "no-src")
+        return FlowStageResult(2, "input_error", "no-src")
     src_path = bpy.data.filepath
     manifest = {"rev": BIND_FLOW_REV, "profile_rev": rp.RIG_PROFILE_REV,
                 "src": {"path": src_path, "sha256": fs.file_sha256(src_path)},
                 "stages": [], "params": {k: v for k, v in o.items() if k != "src"}}
-    global _PENDING_MANIFEST
     _PENDING_MANIFEST = (os.path.join(work, "manifest.json"), manifest)
-    manifest["scope"] = vm.file_scope(src_path)  # full SHA256；manifest.src.sha256 同样是完整 64 位
+    manifest["scope"] = vm.file_scope(src_path)
     manifest["scope_issues"] = vm.scope_issues(manifest["scope"], "suite")
     if manifest["scope_issues"]:
         print("FLOW scope: " + "; ".join(i["level"] + ":" + i["key"]
                                          for i in manifest["scope_issues"]),
               file=sys.stderr)
+    return FlowStageResult(payload={"src_path": src_path, "manifest": manifest})
 
-    _objs = list(bpy.context.view_layer.objects)
-    arm = bs.pick_primary_armature(_objs) or wr._pick_arm()
+
+def stage_inspect_input(manifest):
+    """选主骨架并记录输入网格/骨骼统计；无骨架返回中止结果。"""
+    objs = list(bpy.context.view_layer.objects)
+    arm = bs.pick_primary_armature(objs) or wr._pick_arm()
     if arm is None:
         print("NO_ARMATURE")
-        return _flow_exit(2, "input_error", "no-armature")
-    _scope = bs.scope_summary(_objs, arm=arm)
-    meshes = _scope["meshes"]
-    total = sum(len(o.data.vertices) for o in meshes)
+        return FlowStageResult(2, "input_error", "no-armature")
+    scope = bs.scope_summary(objs, arm=arm)
+    meshes = scope["meshes"]
+    total = sum(len(ob.data.vertices) for ob in meshes)
     manifest["input"] = {"meshes": len(meshes), "verts": total,
                          "bones": len(arm.data.bones),
-                         "unbound_meshes": _scope["unbound"],
-                         "other_armatures": _scope["other"]}
+                         "unbound_meshes": scope["unbound"],
+                         "other_armatures": scope["other"]}
+    return FlowStageResult(payload={"arm": arm, "meshes": meshes, "total": total})
 
-    # ── 段 1：拆件（可选跳过）──
+
+def stage_split(o, src_path, work, meshes, total, manifest):
+    """段 1：拆件；返回 parts_path。--skip-split 直接复用输入。"""
     if o.get("skip-split"):
-        parts_path = src_path
         print(f"FLOW split 跳过（--skip-split），直接拿 {os.path.basename(src_path)} 绑")
+        return FlowStageResult(payload=src_path)
+    if _looks_split(meshes, total):
+        print(f"REFUSE 输入已拆过：{len(meshes)} 件、最大件只占 "
+              f"{max(len(m.data.vertices) for m in meshes) / max(1, total):.0%} 顶点；"
+              f"要绑已拆的件请加 --skip-split", file=sys.stderr)
+        return FlowStageResult(2, "input_error", "looks-split")
+    parts_path = os.path.join(work, "01_parts.blend")
+    zjson = os.path.join(work, "01_parts_zones.json")
+    rc, split_tool = split_dispatch.split_inprocess(
+        parts_path, out_json=zjson, mode="auto",
+        hair_chain=o.get("hair-chain"),
+        segments=o.get("segments") or rp.HAIR_SEGMENTS)
+    if rc != 0:
+        print(f"FLOW split 失败 rc={rc}（最后一步 {split_tool}）", file=sys.stderr)
+        return FlowStageResult(rc, vm.from_gate(rc, split_tool), "split")
+    manifest["stages"].append({"stage": "split", "tool": split_tool,
+                               "tool_rev": part_split.PART_SPLIT_REV if split_tool == "part_split" else None,
+                               "params": {k: o.get(k) for k in ("hair-chain", "segments")},
+                               "out": parts_path, "sha256": _sha256(parts_path)})
+    print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
+    return FlowStageResult(payload=parts_path)
+
+
+def stage_split_contract(src_path, parts_path, work, manifest):
+    """段 1.2：拆件出口契约；critical 阻断时返回中止结果。"""
+    gate_json = os.path.join(work, "01_parts_contract.json")
+    try:
+        contract_src = fs.copy_source_snapshot(src_path, work)
+    except OSError as e:
+        print(f"FLOW 源快照 00_src.blend 失败：{type(e).__name__}: {e}", file=sys.stderr)
+        return FlowStageResult(2, "input_error", "split-contract-src")
+    gate = _run_split_contract(parts_path, gate_json, src=contract_src)
+    manifest["stages"].append(fs.contract_stage_record(gate, gate_json))
+    print(f"FLOW split_contract -> {gate['verdict']} rc={gate['rc']}")
+    if gate["rc"] != 0:
+        print(f"FLOW split_contract 阻断：critical={gate['critical']}，拒绝进绑定", file=sys.stderr)
+        return FlowStageResult(1, vm.from_gate(gate["rc"], gate["verdict"]), "split_contract")
+    return FlowStageResult()
+
+
+def stage_head_follow(o, arm, manifest):
+    """段 1.5：头跟颈开关（生成侧默认 0，流水线显式写入或记录未写入原因）。"""
+    hf_pb = arm.pose.bones.get("torso")
+    dec = fs.head_follow_decision(o.get("head-follow"), hf_pb is not None,
+                                  hf_pb is not None and "head_follow" in hf_pb)
+    if not dec["ok"]:
+        print(f"FLOW head_follow 失败：{dec.get('error')}", file=sys.stderr)
+        return FlowStageResult(2, "input_error", "head-follow")
+    manifest["head_follow"] = dec["value"]
+    manifest["head_follow_applied"] = dec["applied"]
+    if dec["applied"]:
+        hf_pb["head_follow"] = dec["value"]
+        print(f"FLOW head_follow = {dec['value']}")
     else:
-        if _looks_split(meshes, total):
-            print(f"REFUSE 输入已拆过：{len(meshes)} 件、最大件只占 "
-                  f"{max(len(m.data.vertices) for m in meshes) / max(1, total):.0%} 顶点；"
-                  f"要绑已拆的件请加 --skip-split", file=sys.stderr)
-            return _flow_exit(2, "input_error", "looks-split")
-        parts_path = os.path.join(work, "01_parts.blend")
-        zjson = os.path.join(work, "01_parts_zones.json")
-        # 决策只在 split_dispatch 一处：zone_split 先（单壳），被守卫挡回再 part_split（按岛）。
-        rc, split_tool = split_dispatch.split_inprocess(
-            parts_path, out_json=zjson, mode="auto",
-            hair_chain=o.get("hair-chain"),
-            segments=o.get("segments") or rp.HAIR_SEGMENTS)
-        if rc != 0:
-            print(f"FLOW split 失败 rc={rc}（最后一步 {split_tool}）", file=sys.stderr)
-            return _flow_exit(rc, vm.from_gate(rc, split_tool), "split")
-        manifest["stages"].append({"stage": "split", "tool": split_tool,
-                                   "tool_rev": part_split.PART_SPLIT_REV if split_tool == "part_split" else None,
-                                   "params": {k: o.get(k) for k in ("hair-chain", "segments")},
-                                   "out": parts_path, "sha256": _sha256(parts_path)})
-        print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
+        manifest["head_follow_note"] = dec["reason"]
+        print(f"FLOW head_follow = {dec['value']}（未写入：{dec['reason']}）")
+    return FlowStageResult()
 
-        # ── 段 1.2：拆件出口契约（L0 五项 critical 阻断；两条诊断只报告）──
-        # 成品态多是合并单体、区分力全在拆件态；这里挂上才有读数。docs/1137
-        # --src 必须指向真实存在的源快照 00_src.blend，否则「零面积面是源自带还是切件产生」归因失效。
-        gate_json = os.path.join(work, "01_parts_contract.json")
-        try:
-            contract_src = fs.copy_source_snapshot(src_path, work)
-        except OSError as e:
-            print(f"FLOW 源快照 00_src.blend 失败：{type(e).__name__}: {e}", file=sys.stderr)
-            return _flow_exit(2, "input_error", "split-contract-src")
-        gate = _run_split_contract(parts_path, gate_json, src=contract_src)
-        manifest["stages"].append(fs.contract_stage_record(gate, gate_json))
-        print(f"FLOW split_contract -> {gate['verdict']} rc={gate['rc']}")
-        if gate["rc"] != 0:
-            print(f"FLOW split_contract 阻断：critical={gate['critical']}，拒绝进绑定", file=sys.stderr)
-            return _flow_exit(1, vm.from_gate(gate["rc"], gate["verdict"]), "split_contract")
 
-    # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死；缺属性不许静默降级）──
-    _hf_pb = arm.pose.bones.get("torso")
-    _hf_dec = fs.head_follow_decision(o.get("head-follow"), _hf_pb is not None,
-                                      _hf_pb is not None and "head_follow" in _hf_pb)
-    if not _hf_dec["ok"]:
-        print(f"FLOW head_follow 失败：{_hf_dec.get('error')}", file=sys.stderr)
-        return _flow_exit(2, "input_error", "head-follow")
-    manifest["head_follow"] = _hf_dec["value"]
-    manifest["head_follow_applied"] = _hf_dec["applied"]
-    if _hf_dec["applied"]:
-        _hf_pb["head_follow"] = _hf_dec["value"]
-        print(f"FLOW head_follow = {_hf_dec['value']}")
-    else:
-        manifest["head_follow_note"] = _hf_dec["reason"]
-        print(f"FLOW head_follow = {_hf_dec['value']}（未写入：{_hf_dec['reason']}）")
+def stage_defrig(o, work, manifest):
+    """段 1.8：可选 DEF-only 手臂重建；返回新 arm（未启用返回 None）。"""
+    if not o.get("defrig"):
+        return FlowStageResult(payload=None)
+    sides = parse_defrig(o.get("defrig"))
+    if sides is None:
+        print("× --defrig 要写全两侧：--defrig \"L=件名,R=件名\"", file=sys.stderr)
+        return FlowStageResult(2, "input_error", "defrig-arg")
+    missing = [v for v in sides.values() if v not in bpy.data.objects]
+    if missing:
+        print(f"× --defrig 的件不在场景里：{missing}", file=sys.stderr)
+        return FlowStageResult(2, "input_error", "defrig-missing")
+    from bind import bind_defrig_build as drb
+    arm, _rows = drb.build(sides["L"], sides["R"])
+    defrig_path = os.path.join(work, "01b_defrig.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=defrig_path)
+    manifest["stages"].append({"stage": "defrig", "tool_rev": drb.DEFRIG_REV,
+                               "params": {"sleeve_l": sides["L"], "sleeve_r": sides["R"],
+                                          "shoulder_mm": drb.SHOULDER_MM,
+                                          "upper_mm": drb.UPPER_MM,
+                                          "fore_mm": drb.FORE_MM,
+                                          "hand_mm": drb.HAND_MM},
+                               "out": defrig_path, "sha256": _sha256(defrig_path)})
+    print(f"FLOW defrig -> {defrig_path} sha={_sha256(defrig_path)}")
+    return FlowStageResult(payload=arm)
 
-    # ── 段 1.8：可选 —— 丢掉 rigify，按网格重建 DEF-only 手臂（docs/1003 §十六之二）──
-    if o.get("defrig"):
-        sides = parse_defrig(o.get("defrig"))
-        if sides is None:
-            print("× --defrig 要写全两侧：--defrig \"L=件名,R=件名\"", file=sys.stderr)
-            return _flow_exit(2, "input_error", "defrig-arg")
-        missing = [v for v in sides.values() if v not in bpy.data.objects]
-        if missing:
-            print(f"× --defrig 的件不在场景里：{missing}", file=sys.stderr)
-            return _flow_exit(2, "input_error", "defrig-missing")
-        from bind import bind_defrig_build as drb
-        arm, _rows = drb.build(sides["L"], sides["R"])
-        defrig_path = os.path.join(work, "01b_defrig.blend")
-        bpy.ops.wm.save_as_mainfile(filepath=defrig_path)
-        manifest["stages"].append({"stage": "defrig", "tool_rev": drb.DEFRIG_REV,
-                                   "params": {"sleeve_l": sides["L"], "sleeve_r": sides["R"],
-                                              "shoulder_mm": drb.SHOULDER_MM,
-                                              "upper_mm": drb.UPPER_MM,
-                                              "fore_mm": drb.FORE_MM,
-                                              "hand_mm": drb.HAND_MM},
-                                   "out": defrig_path, "sha256": _sha256(defrig_path)})
-        print(f"FLOW defrig -> {defrig_path} sha={_sha256(defrig_path)}")
 
-    # ── 段 2：权重后端：最小骨架+可识别件名走 rebuild（软截断），否则按件重跑 heat ──
+def stage_weight(o, arm, work, manifest):
+    """段 2：按骨架/件名选择 rebuild 或 reheat；返回 reheat_path。"""
     reheat_path = os.path.join(work, "02_reheat.blend")
-    _wp = [x.name for x in bpy.data.objects if x.type == "MESH"
-           and not x.name.startswith(("WGT-", "VIS-"))]
-    _wmode = choose_weight_stage([b_.name for b_ in arm.data.bones], _wp,
-                                 o.get("weights", "auto"))
-    if _wmode == "rebuild":
-        _cut = float(o.get("cutoff", wr.REBUILD_CUTOFF))
-        rargs = ["--", "--rebuild", "--cutoff", str(_cut), "--out", reheat_path]
+    part_names = [x.name for x in bpy.data.objects if x.type == "MESH"
+                  and not x.name.startswith(("WGT-", "VIS-"))]
+    wmode = choose_weight_stage([b_.name for b_ in arm.data.bones], part_names,
+                                o.get("weights", "auto"))
+    if wmode == "rebuild":
+        cut = float(o.get("cutoff", wr.REBUILD_CUTOFF))
+        rargs = ["--", "--rebuild", "--cutoff", str(cut), "--out", reheat_path]
         rc = wr.main(rargs)
         if rc != 0:
             print(f"FLOW rebuild 失败 rc={rc}", file=sys.stderr)
-            return _flow_exit(rc, vm.from_gate(rc, "rebuild"), "rebuild")
+            return FlowStageResult(rc, vm.from_gate(rc, "rebuild"), "rebuild")
         manifest["stages"].append({"stage": "rebuild", "tool_rev": wr.WEIGHT_REBIND_REV,
-                                   "params": {"cutoff": _cut, "side_gate": True},
+                                   "params": {"cutoff": cut, "side_gate": True},
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
-        print(f"FLOW rebuild cutoff={_cut} -> {reheat_path} sha={_sha256(reheat_path)}")
+        print(f"FLOW rebuild cutoff={cut} -> {reheat_path} sha={_sha256(reheat_path)}")
     else:
         rargs = ["--", "--reheat", "--out", reheat_path]
         if not o.get("reheat-hair"):
-            rargs.append("--keep-hair")     # 发型手写权重比 heat 懂长发（实测 1.00× vs 3.62×）
+            rargs.append("--keep-hair")
         rc = wr.main(rargs)
         if rc != 0:
             print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
-            return _flow_exit(rc, vm.from_gate(rc, "reheat"), "reheat")
+            return FlowStageResult(rc, vm.from_gate(rc, "reheat"), "reheat")
         manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
                                    "params": {"normalize": True,
                                               "keep_hair": not o.get("reheat-hair")},
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
         print(f"FLOW reheat -> {reheat_path} sha={_sha256(reheat_path)}")
+    return FlowStageResult(payload=reheat_path)
 
-    # ── 段 2.5：刚性件（袖壳/头壳这类「本该整体跟一根骨」的件）──
-    # heat 会把它们摊成「胸+臂」「头+上胸」的混合，转头/抬臂时自己先拉一遍：
-    # 袖筒 2.56×、头壳给发根白送 22.7mm 滑移。这里按 `--rigid "件=骨,..."` 绑成单骨 1.0。
-    _base_reheat = reheat_path          # 段 2 产物基线名；后续自愈阶段各写各的版本化文件
+
+def stage_rigid(o, reheat_path, base_reheat, manifest):
+    """段 2.5：--rigid 刚性件单骨绑定；版本化产出后发布回标准路径。"""
     rigid_spec = str(o.get("rigid", "")).strip()
-    if rigid_spec:
-        from core import weight_smooth as ws
-        _out = fs.versioned_path(_base_reheat, "rigid")
-        rc = ws.main(["--", "--rigid", rigid_spec, "--out", _out])
-        if rc != 0:
-            print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)
-            return _flow_exit(rc, vm.from_gate(rc, "rigid"), "rigid")
-        _prev = fs.archive_canonical(reheat_path, "rigid", manifest["stages"])
-        _pub = fs.publish_file(_out, reheat_path)
-        manifest["stages"].append({"stage": "rigid", "tool_rev": ws.SMOOTH_REV,
-                                   "params": {"rigid": rigid_spec},
-                                   "out": reheat_path, "artifact": _out, "previous": _prev,
-                                   "sha256": _pub})
-        print(f"FLOW rigid -> {reheat_path} sha={_pub}")
+    if not rigid_spec:
+        return FlowStageResult(payload=reheat_path)
+    from core import weight_smooth as ws
+    out = fs.versioned_path(base_reheat, "rigid")
+    rc = ws.main(["--", "--rigid", rigid_spec, "--out", out])
+    if rc != 0:
+        print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)
+        return FlowStageResult(rc, vm.from_gate(rc, "rigid"), "rigid")
+    prev = fs.archive_canonical(reheat_path, "rigid", manifest["stages"])
+    pub = fs.publish_file(out, reheat_path)
+    manifest["stages"].append({"stage": "rigid", "tool_rev": ws.SMOOTH_REV,
+                               "params": {"rigid": rigid_spec},
+                               "out": reheat_path, "artifact": out, "previous": prev,
+                               "sha256": pub})
+    print(f"FLOW rigid -> {reheat_path} sha={pub}")
+    return FlowStageResult(payload=reheat_path)
 
-    # ── 段 2.6：锁骨修正（`--clav`）──
-    # `DEF-shoulder` 出厂 head 在脖子上（z 0.958，比肩关节高 22cm），heat 把前襟肩部
-    # 整片判给 upper_arm（肩区均 0.92、shoulder 0.00）→ 抬臂整块肩线跟着抬。
-    # 挪成锁骨 + 把肩轭份额交给 shoulder：p99.9 2.27→1.80、肩线位移点 734→335。
-    if o.get("clav"):
-        from bind import bind_clav_yoke as cy
-        _out = fs.versioned_path(_base_reheat, "clav")
-        cargs = ["--", "--pieces", str(o.get("clav-pieces", "cloth_top_01")),
-                 "--share", str(o.get("clav-share", 0.55)),
-                 "--x", str(o.get("clav-x", "0.10,0.26")),
-                 "--z", str(o.get("clav-z", "0.66,0.74")),
-                 "--out", _out]
-        rc = cy.main(cargs)
-        if rc != 0:
-            print(f"FLOW clav 失败 rc={rc}", file=sys.stderr)
-            return _flow_exit(rc, vm.from_gate(rc, "clav"), "clav")
-        _prev = fs.archive_canonical(reheat_path, "clav", manifest["stages"])
-        _pub = fs.publish_file(_out, reheat_path)
-        manifest["stages"].append({"stage": "clav", "tool_rev": cy.CLAV_REV,
-                                   "params": {"pieces": str(o.get("clav-pieces", "cloth_top_01")),
-                                              "share": float(o.get("clav-share", 0.55))},
-                                   "out": reheat_path, "artifact": _out, "previous": _prev,
-                                   "sha256": _pub})
-        print(f"FLOW clav -> {reheat_path} sha={_pub}")
 
-    # ── 段 2.9：形变契约（docs/1173）权重说该走多远，实测必须走多远 ──
+def stage_clav(o, reheat_path, base_reheat, manifest):
+    """段 2.6：--clav 锁骨修正。"""
+    if not o.get("clav"):
+        return FlowStageResult(payload=reheat_path)
+    from bind import bind_clav_yoke as cy
+    out = fs.versioned_path(base_reheat, "clav")
+    pieces = str(o.get("clav-pieces", "cloth_top_01"))
+    share = float(o.get("clav-share", 0.55))
+    cargs = ["--", "--pieces", pieces,
+             "--share", str(o.get("clav-share", 0.55)),
+             "--x", str(o.get("clav-x", "0.10,0.26")),
+             "--z", str(o.get("clav-z", "0.66,0.74")),
+             "--out", out]
+    rc = cy.main(cargs)
+    if rc != 0:
+        print(f"FLOW clav 失败 rc={rc}", file=sys.stderr)
+        return FlowStageResult(rc, vm.from_gate(rc, "clav"), "clav")
+    prev = fs.archive_canonical(reheat_path, "clav", manifest["stages"])
+    pub = fs.publish_file(out, reheat_path)
+    manifest["stages"].append({"stage": "clav", "tool_rev": cy.CLAV_REV,
+                               "params": {"pieces": pieces, "share": share},
+                               "out": reheat_path, "artifact": out, "previous": prev,
+                               "sha256": pub})
+    print(f"FLOW clav -> {reheat_path} sha={pub}")
+    return FlowStageResult(payload=reheat_path)
+
+
+def stage_contract(o, work, manifest):
+    """段 2.9：形变契约；非通过态按 rc=2（未测）/1（不达标）中止。"""
     import bind_contract as bc, assetrules
-    _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
-    _th = (_rules or {}).get("thresholds") or {}
-    _objs = list(bpy.data.objects)
-    _rig = bs.pick_primary_armature(_objs) or pick_largest_armature(default=None)
-    _scope = bs.scope_summary(_objs, arm=_rig)
-    _meshes = _scope["meshes"]
-    _bone = o.get("contract-bone", "head")
-    if _rig is not None and _bone in _rig.pose.bones:
-        _tol, _tol_src = bc.resolve_tol(_rules, _meshes, rig=_rig, objs=_objs)
-        _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)),
-                    tol_mm=_tol)
-        contract_path = os.path.join(work, "03_contract.json")
-        _ru.write_json(contract_path, _ru._finite_json(_c), indent=1)
-        manifest["stages"].append({"stage": "contract", "params": {"bone": _bone, "deg": float(o.get("contract-deg", 10.0))},
-                                   "out": contract_path, "sha256": _sha256(contract_path),
-                                   "verdict": _c["verdict"]})
-        print(f"FLOW contract {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm")
-        if _c["verdict"] not in ("OK", "PASS_WITH_LIMITS"):
-            # 零样本 = UNTESTED（不是 OK）：按「未测」rc=2 收口，别让缺证据的契约静默放行
-            return _flow_exit(2 if _c["verdict"] == "UNTESTED" else 1, _c["verdict"], "contract")
-        if _c["verdict"] == "PASS_WITH_LIMITS":
-            print("FLOW contract PASS_WITH_LIMITS（部分探针缺失或零样本，见 03_contract.json）")
+    rules = assetrules.load(o.get("rules")) if o.get("rules") else None
+    objs = list(bpy.data.objects)
+    rig = bs.pick_primary_armature(objs) or pick_largest_armature(default=None)
+    scope = bs.scope_summary(objs, arm=rig)
+    meshes = scope["meshes"]
+    bone = o.get("contract-bone", "head")
+    if rig is None or bone not in rig.pose.bones:
+        return FlowStageResult()
+    tol, _tol_src = bc.resolve_tol(rules, meshes, rig=rig, objs=objs)
+    cdoc = bc.run(rig, meshes, bone=bone, deg=float(o.get("contract-deg", 10.0)), tol_mm=tol)
+    contract_path = os.path.join(work, "03_contract.json")
+    _ru.write_json(contract_path, _ru._finite_json(cdoc), indent=1)
+    manifest["stages"].append({"stage": "contract",
+                               "params": {"bone": bone, "deg": float(o.get("contract-deg", 10.0))},
+                               "out": contract_path, "sha256": _sha256(contract_path),
+                               "verdict": cdoc["verdict"]})
+    print(f"FLOW contract {cdoc['verdict']} samples={cdoc['samples']} mean={cdoc['mean_mm']}mm")
+    if cdoc["verdict"] not in ("OK", "PASS_WITH_LIMITS"):
+        return FlowStageResult(2 if cdoc["verdict"] == "UNTESTED" else 1,
+                               cdoc["verdict"], "contract")
+    if cdoc["verdict"] == "PASS_WITH_LIMITS":
+        print("FLOW contract PASS_WITH_LIMITS（部分探针缺失或零样本，见 03_contract.json）")
+    return FlowStageResult()
 
-    # ── 段 3：判词（只认刚产出的这个内存状态，等于 02 文件）──
+
+def stage_audit(o, work, manifest):
+    """段 3：bind_audit 判词；返回 args/rc/rep/audit_path 供自愈后重跑。"""
     audit_path = os.path.join(work, "03_audit.json")
     args = ["--", "--out", audit_path]
     if o.get("shots"):
@@ -473,8 +504,11 @@ def main(argv=None) -> int:
     if rep is not None:
         manifest["verdict"] = rep.get("verdict")
         manifest["thresholds"] = rep.get("thresholds")
+    return FlowStageResult(payload={"audit_path": audit_path, "args": args, "rc": rc, "rep": rep})
 
-    # ── 段 3.5：闸门（判「变形到底存不存在」，audit 只判「变形有多难看」）──
+
+def stage_gate(o, work, manifest):
+    """段 3.5：bind_gate 闸门；返回 gargs/grc/gate/gate_path。"""
     gate_path = os.path.join(work, "04_gate.json")
     gargs = fs.gate_cli_args(o, gate_path)
     grc, gate = fs.run_report(bind_gate.main, gargs, gate_path)
@@ -484,236 +518,326 @@ def main(argv=None) -> int:
                                "params": gate.get("thresholds"),
                                "out": gate_path,
                                "sha256": _sha256(gate_path) if gate else None})
+    return FlowStageResult(payload={"gate_path": gate_path, "gargs": gargs, "grc": grc, "gate": gate})
 
-    def _rerun_after_heal(tag):
-        """自愈后重跑 audit + gate：先留档旧标准报告（旧 stage 改指留档，sha 仍可复现），
-        新报告写回标准路径 03_audit.json / 04_gate.json，下游读标准名永远是最终判词。"""
-        nonlocal rc, grc, rep
-        a_prev = fs.archive_canonical(audit_path, tag, manifest["stages"])
-        rc, rep = fs.run_report(bind_audit.main, args, audit_path)
-        rc = fs.report_rc(rc, rep)
-        if rep is not None:
-            manifest["verdict"] = rep.get("verdict")
-            manifest["thresholds"] = rep.get("thresholds")
-        manifest["stages"].append({"stage": "audit_after_" + tag,
-                                   "tool_rev": bind_audit.BIND_AUDIT_REV,
-                                   "out": audit_path, "previous": a_prev,
-                                   "sha256": _sha256(audit_path) if rep is not None else None})
-        g_prev = fs.archive_canonical(gate_path, tag, manifest["stages"])
-        grc2, gdoc = fs.run_report(bind_gate.main, gargs, gate_path)
-        grc = fs.report_rc(grc2, gdoc)
-        manifest["stages"].append({"stage": "gate_after_" + tag,
-                                   "tool_rev": bind_gate.GATE_REV,
-                                   "out": gate_path, "previous": g_prev,
-                                   "sha256": _sha256(gate_path) if gdoc is not None else None})
-        manifest["gate"] = (gdoc or {}).get("verdict")
-        return gdoc or {}, a_prev, g_prev
 
-    def _rollback_heal(tag, stage_idx, prev_blend, audit_prev, gate_prev,
-                       before_rep, before_gate, before_rc, before_grc, reason):
-        """自愈候选比上一版更差：留档被拒产物，标准路径与同进程 bpy 状态都退回上一版。"""
-        nonlocal rc, grc, rep, gate
+class FlowHealSession:
+    """自愈重跑/回滚会话：显式持有 audit/gate 路径与最新判词，避免 main 内嵌闭包状态。"""
 
-        def _keep_rejected(path, suffix):
+    def __init__(self, o, work, manifest, reheat_path, base_reheat,
+                 audit_path, args, gate_path, gargs, rc, rep, grc, gate):
+        self.o = o
+        self.work = work
+        self.manifest = manifest
+        self.reheat_path = reheat_path
+        self.base_reheat = base_reheat
+        self.audit_path = audit_path
+        self.args = args
+        self.gate_path = gate_path
+        self.gargs = gargs
+        self.rc = rc
+        self.rep = rep
+        self.grc = grc
+        self.gate = gate
+
+    def rerun_after_heal(self, tag):
+        """自愈后重跑 audit + gate：旧报告留档，新报告写回标准路径。"""
+        m = self.manifest
+        a_prev = fs.archive_canonical(self.audit_path, tag, m["stages"])
+        self.rc, self.rep = fs.run_report(bind_audit.main, self.args, self.audit_path)
+        self.rc = fs.report_rc(self.rc, self.rep)
+        if self.rep is not None:
+            m["verdict"] = self.rep.get("verdict")
+            m["thresholds"] = self.rep.get("thresholds")
+        m["stages"].append({"stage": "audit_after_" + tag,
+                            "tool_rev": bind_audit.BIND_AUDIT_REV,
+                            "out": self.audit_path, "previous": a_prev,
+                            "sha256": _sha256(self.audit_path) if self.rep is not None else None})
+        g_prev = fs.archive_canonical(self.gate_path, tag, m["stages"])
+        grc2, gdoc = fs.run_report(bind_gate.main, self.gargs, self.gate_path)
+        self.grc = fs.report_rc(grc2, gdoc)
+        m["stages"].append({"stage": "gate_after_" + tag,
+                            "tool_rev": bind_gate.GATE_REV,
+                            "out": self.gate_path, "previous": g_prev,
+                            "sha256": _sha256(self.gate_path) if gdoc is not None else None})
+        m["gate"] = (gdoc or {}).get("verdict")
+        self.gate = gdoc or {}
+        return self.gate, a_prev, g_prev
+
+    def rollback_heal(self, tag, stage_idx, prev_blend, audit_prev, gate_prev,
+                      before_rep, before_gate, before_rc, before_grc, reason):
+        """自愈候选更差：留档被拒产物，标准路径与 bpy 状态退回上一版。"""
+        m = self.manifest
+
+        def keep_rejected(path, suffix):
             if not path or not os.path.isfile(path):
                 return None
             dst = fs.versioned_path(path, suffix)
             fs.publish_file(path, dst)
             return dst
 
-        rej_blend = _keep_rejected(reheat_path, "rejected_" + tag)
-        rej_audit = _keep_rejected(audit_path, "rejected_" + tag)
-        rej_gate = _keep_rejected(gate_path, "rejected_" + tag)
+        rej_blend = keep_rejected(self.reheat_path, "rejected_" + tag)
+        rej_audit = keep_rejected(self.audit_path, "rejected_" + tag)
+        rej_gate = keep_rejected(self.gate_path, "rejected_" + tag)
         if prev_blend and os.path.isfile(prev_blend):
-            fs.publish_file(prev_blend, reheat_path)
+            fs.publish_file(prev_blend, self.reheat_path)
         if audit_prev and os.path.isfile(audit_prev):
-            fs.publish_file(audit_prev, audit_path)
+            fs.publish_file(audit_prev, self.audit_path)
         if gate_prev and os.path.isfile(gate_prev):
-            fs.publish_file(gate_prev, gate_path)
-        rec = manifest["stages"][stage_idx]
+            fs.publish_file(gate_prev, self.gate_path)
+        rec = m["stages"][stage_idx]
         if rej_blend:
             rec["out"] = rej_blend
             rec["sha256"] = _sha256(rej_blend)
         rec["rolled_back"] = True
         rec["rollback_reason"] = reason
-        for r in reversed(manifest["stages"]):
+        for r in reversed(m["stages"]):
             if r.get("stage") == "audit_after_" + tag and rej_audit:
                 r["out"] = rej_audit
                 r["sha256"] = _sha256(rej_audit)
                 r["rolled_back"] = True
                 r["rollback_reason"] = reason
                 break
-        for r in reversed(manifest["stages"]):
+        for r in reversed(m["stages"]):
             if r.get("stage") == "gate_after_" + tag and rej_gate:
                 r["out"] = rej_gate
                 r["sha256"] = _sha256(rej_gate)
                 r["rolled_back"] = True
                 r["rollback_reason"] = reason
                 break
-        rc, grc, rep, gate = before_rc, before_grc, before_rep, before_gate
+        self.rc, self.grc, self.rep, self.gate = before_rc, before_grc, before_rep, before_gate
         if before_rep is not None:
-            manifest["verdict"] = before_rep.get("verdict")
-            manifest["thresholds"] = before_rep.get("thresholds")
-        manifest["gate"] = (before_gate or {}).get("verdict")
+            m["verdict"] = before_rep.get("verdict")
+            m["thresholds"] = before_rep.get("thresholds")
+        m["gate"] = (before_gate or {}).get("verdict")
         if prev_blend and os.path.isfile(prev_blend):
-            # 必须重载场景：weight_smooth 已改过内存权重，只恢复磁盘文件会让后续 views 仍用被拒权重
-            bpy.ops.wm.open_mainfile(filepath=reheat_path)
+            bpy.ops.wm.open_mainfile(filepath=self.reheat_path)
             bpy.context.view_layer.update()
         print(f"FLOW 自愈回滚 {tag}（{reason}）：恢复 {os.path.basename(prev_blend or '')}")
-    # ── 段 3.7：G6 皮肤拉伸自愈（整件平滑，可多轮，默认最多 3 轮）──
-    # 真实蕾娜（2026-12-19 复测）：单轮 16 轮平滑 4.25×→2.555× 仍高于 2.00；
-    # 第二轮腿 2.20×、第三轮 2.01×（绝对位移 <8mm 降 WARN）后闸门 OK、audit OK。
-    # 每轮只对当前仍超阈的 skin 件平滑，整轮后重跑 audit+gate；最坏值不再下降就停手，
-    # 避免为了追阈值无限糊权重。每轮产物/报告按轮次留档，manifest 可逐轮追溯。
-    from core import rig_profile as _rp
-    _lim_skin = float(o.get("limit-skin", _rp.ACCEPT_STRETCH_SKIN))
-    _smooth_iters = int(o.get("smooth-iters", 16))
-    _smooth_lam = float(o.get("smooth-lam", 0.5))
-    _max_rounds = max(1, int(o.get("g6-heal-rounds", 3)))
-    _prev_worst = fs.g6_skin_worst_p999(gate)
-    for _r in range(1, _max_rounds + 1):
-        _bad_skin = [p for p in fs.g6_over_skin_parts(gate, _lim_skin)
-                     if p in bpy.data.objects]
-        if not _bad_skin:
-            break
-        from core import weight_smooth as ws2
-        _tag = "g6_smooth" if _r == 1 else f"g6_smooth_r{_r}"
-        _out_s = fs.versioned_path(_base_reheat, _tag)
-        sargs = ["--", "--whole", "1", "--piece", ",".join(_bad_skin),
-                 "--iters", str(_smooth_iters), "--lam", str(_smooth_lam), "--out", _out_s]
-        rc_s = ws2.main(sargs)
-        if rc_s != 0:
-            msg = f"weight_smooth rc={rc_s}"
-            print(f"FLOW {_tag} 失败（{msg}）；保留上一版权重，不再自愈", file=sys.stderr)
-            manifest["stages"].append({"stage": _tag, "tool_rev": ws2.SMOOTH_REV,
-                                       "params": {"pieces": _bad_skin, "whole": True,
-                                                  "iters": _smooth_iters, "lam": _smooth_lam},
-                                       "error": msg})
-            break
-        _prev = fs.archive_canonical(reheat_path, _tag, manifest["stages"])
-        _pub = fs.publish_file(_out_s, reheat_path)
-        _sidx = len(manifest["stages"])
-        manifest["stages"].append({"stage": _tag, "tool_rev": ws2.SMOOTH_REV,
-                                   "params": {"pieces": _bad_skin, "whole": True,
-                                              "iters": _smooth_iters, "lam": _smooth_lam,
-                                              "round": _r},
-                                   "before_worst_p999": round(_prev_worst, 3),
-                                   "out": reheat_path, "artifact": _out_s,
-                                   "previous": _prev, "sha256": _pub})
-        print(f"FLOW {_tag} {','.join(_bad_skin)}（{_smooth_iters} 轮，第 {_r}/{_max_rounds} 次）")
-        before_gate, before_rep = gate, rep
-        before_rc, before_grc = rc, grc
-        gate, a_prev, g_prev = _rerun_after_heal(_tag)
-        _after_worst = fs.g6_skin_worst_p999(gate)
-        manifest["stages"][_sidx]["after_worst_p999"] = round(_after_worst, 3)
-        _accept, _why = fs.heal_decision(before_gate, gate, "g6_skin")
-        if not _accept:
-            _rollback_heal(_tag, _sidx, _prev, a_prev, g_prev,
-                           before_rep, before_gate, before_rc, before_grc, _why)
-            break
-        print(f"FLOW gate(修后 {_tag}) {gate.get('verdict')}｜g6 "
-              f"{((gate.get('g6') or {}).get('verdict'))}｜skin worst "
-              f"{_prev_worst:.3f}×→{_after_worst:.3f}×")
-        if _after_worst <= 0 or not fs.g6_should_continue_heal(
-                _r, _max_rounds, _prev_worst, _after_worst):
-            break
-        _prev_worst = _after_worst
-    # ── 段 3.75：G6t 躯干弯折自愈（轻量 1 轮整件平滑，最多 1 轮）──
-    # 真实莲（tripo_part_4 1587v 长裙/袍身上段，锁躯干链后）：audit 四肢拉伸已 OK（cloth 1.81×），
-    # 但 G6t 脊柱弯 70° 仍 3.31× / +32.3mm（rebuild power=8 的过渡带过陡）。整件平滑 1 轮
-    # （lam 0.5）→ G6t 2.62× / +22.9mm，audit 2.43×，两边同时过阈；平滑 3 轮以上 audit 反升 3.11×。
-    _g6t = gate.get("g6t") or {}
-    _g6t_worst = (_g6t.get("worst") or {}).get("part")
-    if "FAIL" in str(_g6t.get("verdict") or "") and _g6t_worst and _g6t_worst in bpy.data.objects:
-        _g6t_before = {"verdict": _g6t.get("verdict"), "worst": _g6t.get("worst")}
-        before_gate, before_rep = gate, rep
-        before_rc, before_grc = rc, grc
+
+    def run_g6_skin_heal(self):
+        """段 3.7：G6 皮肤拉伸自愈（整件平滑，多轮，默认最多 3 轮）。"""
+        from core import rig_profile as _rp
+        o, m, gate = self.o, self.manifest, self.gate
+        lim_skin = float(o.get("limit-skin", _rp.ACCEPT_STRETCH_SKIN))
+        smooth_iters = int(o.get("smooth-iters", 16))
+        smooth_lam = float(o.get("smooth-lam", 0.5))
+        max_rounds = max(1, int(o.get("g6-heal-rounds", 3)))
+        prev_worst = fs.g6_skin_worst_p999(gate)
+        for r in range(1, max_rounds + 1):
+            bad_skin = [p for p in fs.g6_over_skin_parts(gate, lim_skin)
+                        if p in bpy.data.objects]
+            if not bad_skin:
+                break
+            from core import weight_smooth as ws2
+            tag = "g6_smooth" if r == 1 else f"g6_smooth_r{r}"
+            out_s = fs.versioned_path(self.base_reheat, tag)
+            sargs = ["--", "--whole", "1", "--piece", ",".join(bad_skin),
+                     "--iters", str(smooth_iters), "--lam", str(smooth_lam), "--out", out_s]
+            rc_s = ws2.main(sargs)
+            if rc_s != 0:
+                msg = f"weight_smooth rc={rc_s}"
+                print(f"FLOW {tag} 失败（{msg}）；保留上一版权重，不再自愈", file=sys.stderr)
+                m["stages"].append({"stage": tag, "tool_rev": ws2.SMOOTH_REV,
+                                    "params": {"pieces": bad_skin, "whole": True,
+                                               "iters": smooth_iters, "lam": smooth_lam},
+                                    "error": msg})
+                break
+            prev = fs.archive_canonical(self.reheat_path, tag, m["stages"])
+            pub = fs.publish_file(out_s, self.reheat_path)
+            sidx = len(m["stages"])
+            m["stages"].append({"stage": tag, "tool_rev": ws2.SMOOTH_REV,
+                                "params": {"pieces": bad_skin, "whole": True,
+                                           "iters": smooth_iters, "lam": smooth_lam,
+                                           "round": r},
+                                "before_worst_p999": round(prev_worst, 3),
+                                "out": self.reheat_path, "artifact": out_s,
+                                "previous": prev, "sha256": pub})
+            print(f"FLOW {tag} {','.join(bad_skin)}（{smooth_iters} 轮，第 {r}/{max_rounds} 次）")
+            before_gate, before_rep = gate, self.rep
+            before_rc, before_grc = self.rc, self.grc
+            gate, a_prev, g_prev = self.rerun_after_heal(tag)
+            after_worst = fs.g6_skin_worst_p999(gate)
+            m["stages"][sidx]["after_worst_p999"] = round(after_worst, 3)
+            accept, why = fs.heal_decision(before_gate, gate, "g6_skin")
+            if not accept:
+                self.rollback_heal(tag, sidx, prev, a_prev, g_prev,
+                                   before_rep, before_gate, before_rc, before_grc, why)
+                break
+            print(f"FLOW gate(修后 {tag}) {gate.get('verdict')}｜g6 "
+                  f"{((gate.get('g6') or {}).get('verdict'))}｜skin worst "
+                  f"{prev_worst:.3f}×→{after_worst:.3f}×")
+            if after_worst <= 0 or not fs.g6_should_continue_heal(
+                    r, max_rounds, prev_worst, after_worst):
+                break
+            prev_worst = after_worst
+
+    def run_g6t_heal(self):
+        """段 3.75：G6t 躯干弯折自愈（轻量 1 轮整件平滑，最多 1 轮）。"""
+        o, m, gate = self.o, self.manifest, self.gate
+        g6t = gate.get("g6t") or {}
+        g6t_worst = (g6t.get("worst") or {}).get("part")
+        if "FAIL" not in str(g6t.get("verdict") or "") or not g6t_worst or g6t_worst not in bpy.data.objects:
+            return
+        g6t_before = {"verdict": g6t.get("verdict"), "worst": g6t.get("worst")}
+        before_gate, before_rep = gate, self.rep
+        before_rc, before_grc = self.rc, self.grc
         from core import weight_smooth as ws3
-        _t_it = int(o.get("g6t-smooth-iters", 1))
-        _out_s = fs.versioned_path(_base_reheat, "g6t_smooth")
-        sargs = ["--", "--whole", "1", "--piece", str(_g6t_worst),
-                 "--iters", str(_t_it), "--lam", str(o.get("smooth-lam", 0.5)),
-                 "--out", _out_s]
+        t_it = int(o.get("g6t-smooth-iters", 1))
+        out_s = fs.versioned_path(self.base_reheat, "g6t_smooth")
+        sargs = ["--", "--whole", "1", "--piece", str(g6t_worst),
+                 "--iters", str(t_it), "--lam", str(o.get("smooth-lam", 0.5)),
+                 "--out", out_s]
         rc_s = ws3.main(sargs)
         if rc_s != 0:
             msg = f"weight_smooth rc={rc_s}"
             print(f"FLOW g6t_smooth 失败（{msg}）；保留上一版权重", file=sys.stderr)
-            manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
-                                       "params": {"pieces": [str(_g6t_worst)], "whole": True,
-                                                  "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
-                                       "error": msg})
+            m["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
+                                "params": {"pieces": [str(g6t_worst)], "whole": True,
+                                           "iters": t_it, "lam": float(o.get("smooth-lam", 0.5))},
+                                "error": msg})
         if rc_s == 0:
-            _prev = fs.archive_canonical(reheat_path, "g6t_smooth", manifest["stages"])
-            _pub = fs.publish_file(_out_s, reheat_path)
-            _sidx = len(manifest["stages"])
-            manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
-                                       "params": {"pieces": [str(_g6t_worst)], "whole": True,
-                                                  "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
-                                       "before": _g6t_before,
-                                       "out": reheat_path, "artifact": _out_s,
-                                       "previous": _prev, "sha256": _pub})
-            print(f"FLOW g6t_smooth {_g6t_worst}（{_t_it} 轮）")
-            gate, a_prev, g_prev = _rerun_after_heal("g6t_smooth")
-            _after_g6t = (gate.get("g6t") or {}).get("worst")
-            manifest["stages"][_sidx]["after"] = {
-                "verdict": (gate.get("g6t") or {}).get("verdict"), "worst": _after_g6t}
-            _accept, _why = fs.heal_decision(before_gate, gate, "g6t")
-            if not _accept:
-                _rollback_heal("g6t_smooth", _sidx, _prev, a_prev, g_prev,
-                               before_rep, before_gate, before_rc, before_grc, _why)
+            prev = fs.archive_canonical(self.reheat_path, "g6t_smooth", m["stages"])
+            pub = fs.publish_file(out_s, self.reheat_path)
+            sidx = len(m["stages"])
+            m["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
+                                "params": {"pieces": [str(g6t_worst)], "whole": True,
+                                           "iters": t_it, "lam": float(o.get("smooth-lam", 0.5))},
+                                "before": g6t_before,
+                                "out": self.reheat_path, "artifact": out_s,
+                                "previous": prev, "sha256": pub})
+            print(f"FLOW g6t_smooth {g6t_worst}（{t_it} 轮）")
+            gate, a_prev, g_prev = self.rerun_after_heal("g6t_smooth")
+            after_g6t = (gate.get("g6t") or {}).get("worst")
+            m["stages"][sidx]["after"] = {
+                "verdict": (gate.get("g6t") or {}).get("verdict"), "worst": after_g6t}
+            accept, why = fs.heal_decision(before_gate, gate, "g6t")
+            if not accept:
+                self.rollback_heal("g6t_smooth", sidx, prev, a_prev, g_prev,
+                                   before_rep, before_gate, before_rc, before_grc, why)
             else:
                 print(f"FLOW g6t_smooth 采纳：G6t "
                       f"{fs.g6t_worst_p999(before_gate):.3f}×→{fs.g6t_worst_p999(gate):.3f}×")
+
+
+def stage_views(o, work, manifest):
+    """段 4：视觉联审（默认开，--no-views 关闭）；返回 vrc，视图异常不吞判词。"""
+    if not flow_args.views_enabled(o):
+        print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
+        return FlowStageResult(payload=0)
+    vargs = flow_args.views_args(o, work, tag="flow")
+    verr = ""
+    try:
+        vrc = bind_views.main(vargs)
+    except Exception as e:
+        vrc = 1
+        verr = "%s: %s" % (type(e).__name__, e)
+        print("FLOW views 异常（%s）；继续收口写 manifest" % verr, file=sys.stderr)
+    vout = vargs[vargs.index("--outdir") + 1]
+    sheet = os.path.join(vout, "flow_sheet.png")
+    import glob as _glob
+    sheets = ([sheet] if os.path.exists(sheet)
+              else sorted(_glob.glob(os.path.join(vout, "flow_sheet_p*.png"))))
+    vstage = {"stage": "views", "tool_rev": bind_views.VIEWS_REV,
+              "params": {"preset": vargs[vargs.index("--preset") + 1],
+                         "views": vargs[vargs.index("--views") + 1],
+                         "heat": "--heat" in vargs},
+              "out": sheets[0] if sheets else sheet,
+              "sheets": sheets,
+              "sheet_records": fs.sheet_records(sheets),
+              "sha256": _sha256(sheets[0]) if sheets else None}
+    if verr:
+        vstage["error"] = verr
+    elif vrc != 0:
+        vstage["error"] = "views_rc=%d" % vrc
+    manifest["stages"].append(vstage)
+    if verr or vrc != 0:
+        print("FLOW views 未成功（rc=%d%s）：交付时不能当已看图验证"
+              % (vrc, "，" + verr if verr else ""), file=sys.stderr)
+    elif not sheets:
+        print("FLOW views 返回 rc=0 但没有任何汇总表产物：交付不完整", file=sys.stderr)
+        vstage["error"] = "views_no_sheet"
+        vrc = vrc or 4
+    else:
+        print("FLOW views -> %s" % "，".join(sheets))
+    return FlowStageResult(payload=vrc)
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    work = o.get("work")
+    if not work:
+        print("用法：-- --src 整模.blend --work <目录> [--hair-chain 骨] [--head-follow 1.0] [--shots]",
+              file=sys.stderr)
+        return _flow_exit(2, "input_error", "no-work")
+    opened = stage_open_input(o)
+    if opened.rc != 0:
+        return _flow_exit(opened.rc, opened.qa, opened.stage)
+    src_path = opened.payload["src_path"]
+    manifest = opened.payload["manifest"]
+
+    inspected = stage_inspect_input(manifest)
+    if inspected.rc != 0:
+        return _flow_exit(inspected.rc, inspected.qa, inspected.stage)
+    arm = inspected.payload["arm"]
+    meshes = inspected.payload["meshes"]
+    total = inspected.payload["total"]
+
+    split_res = stage_split(o, src_path, work, meshes, total, manifest)
+    if split_res.rc != 0:
+        return _flow_exit(split_res.rc, split_res.qa, split_res.stage)
+    parts_path = split_res.payload
+    if not o.get("skip-split"):
+        con_res = stage_split_contract(src_path, parts_path, work, manifest)
+        if con_res.rc != 0:
+            return _flow_exit(con_res.rc, con_res.qa, con_res.stage)
+
+    hf_res = stage_head_follow(o, arm, manifest)
+    if hf_res.rc != 0:
+        return _flow_exit(hf_res.rc, hf_res.qa, hf_res.stage)
+
+    dr_res = stage_defrig(o, work, manifest)
+    if dr_res.rc != 0:
+        return _flow_exit(dr_res.rc, dr_res.qa, dr_res.stage)
+    if dr_res.payload is not None:
+        arm = dr_res.payload
+
+    wt_res = stage_weight(o, arm, work, manifest)
+    if wt_res.rc != 0:
+        return _flow_exit(wt_res.rc, wt_res.qa, wt_res.stage)
+    reheat_path = wt_res.payload
+    base_reheat = reheat_path
+
+    for stage_fn in (stage_rigid, stage_clav):
+        st_res = stage_fn(o, reheat_path, base_reheat, manifest)
+        if st_res.rc != 0:
+            return _flow_exit(st_res.rc, st_res.qa, st_res.stage)
+        reheat_path = st_res.payload
+
+    ct_res = stage_contract(o, work, manifest)
+    if ct_res.rc != 0:
+        return _flow_exit(ct_res.rc, ct_res.qa, ct_res.stage)
+
+    aud = stage_audit(o, work, manifest).payload
+    rc, rep, audit_path, args = aud["rc"], aud["rep"], aud["audit_path"], aud["args"]
+    gst = stage_gate(o, work, manifest).payload
+    grc, gate = gst["grc"], gst["gate"]
+    gate_path, gargs = gst["gate_path"], gst["gargs"]
+
+    heal = FlowHealSession(o, work, manifest, reheat_path, base_reheat,
+                           audit_path, args, gate_path, gargs, rc, rep, grc, gate)
+    heal.run_g6_skin_heal()
+    heal.run_g6t_heal()
+    rc, rep, grc, gate = heal.rc, heal.rep, heal.grc, heal.gate
+
     manifest["gate"] = gate.get("verdict")
     manifest["reports"] = {"audit": audit_path, "gate": gate_path}
     if os.path.isfile(reheat_path):
         manifest["final_blend"] = {"path": reheat_path, "sha256": _sha256(reheat_path)}
     print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
 
-    # ── 段 4：视觉联审（默认出图；`--no-views` 才关）──
-    # 为什么默认开：12-07 一天里三次「读数安静、画面上在崩」都是人肉补渲才发现的。
-    # 指望下一个人记得截图是不现实的，所以把「跑完就有图」写进流程本身。
-    vrc = 0
-    if flow_args.views_enabled(o):
-        vargs = flow_args.views_args(o, work, tag="flow")
-        _verr = ""
-        try:
-            vrc = bind_views.main(vargs)
-        except Exception as e:  # 视图崩溃不能吃掉 manifest/判词，也不能静默当成功
-            vrc = 1
-            _verr = "%s: %s" % (type(e).__name__, e)
-            print("FLOW views 异常（%s）；继续收口写 manifest" % _verr, file=sys.stderr)
-        vout = vargs[vargs.index("--outdir") + 1]
-        sheet = os.path.join(vout, "flow_sheet.png")
-        # tools/viewer/sheet.py 默认每 2 行一页：多状态时产物是 flow_sheet_p1..pN.png，不是 flow_sheet.png。
-        # 旧流程只登记不存在的 flow_sheet.png（sha=None）并报成功 —— 现在按实际产物登记。
-        import glob as _glob
-        _sheets = ([sheet] if os.path.exists(sheet)
-                   else sorted(_glob.glob(os.path.join(vout, "flow_sheet_p*.png"))))
-        vstage = {"stage": "views", "tool_rev": bind_views.VIEWS_REV,
-                  "params": {"preset": vargs[vargs.index("--preset") + 1],
-                             "views": vargs[vargs.index("--views") + 1],
-                             "heat": "--heat" in vargs},
-                  "out": _sheets[0] if _sheets else sheet,
-                  "sheets": _sheets,
-                  "sheet_records": fs.sheet_records(_sheets),
-                  "sha256": _sha256(_sheets[0]) if _sheets else None}
-        if _verr:
-            vstage["error"] = _verr
-        elif vrc != 0:
-            vstage["error"] = "views_rc=%d" % vrc
-        manifest["stages"].append(vstage)
-        if _verr or vrc != 0:
-            print("FLOW views 未成功（rc=%d%s）：交付时不能当已看图验证"
-                  % (vrc, "，" + _verr if _verr else ""), file=sys.stderr)
-        elif not _sheets:
-            print("FLOW views 返回 rc=0 但没有任何汇总表产物：交付不完整", file=sys.stderr)
-            vstage["error"] = "views_no_sheet"
-            vrc = vrc or 4
-        else:
-            print("FLOW views -> %s" % "，".join(_sheets))
-    else:
-        print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
+    vres = stage_views(o, work, manifest)
+    vrc = vres.payload
 
     mp = _flush_manifest()
     print(f"FLOW manifest -> {mp}")

@@ -281,6 +281,49 @@ def test_xray_render_restores_state_on_success_and_failure():
             bpy.data.meshes.remove(bm)
 
 
+class _PB(dict):
+    pass
+
+
+class _Arm:
+    def __init__(self, pb):
+        self.pose = type("P", (), {"bones": {"torso": pb} if pb is not None else {}})()
+
+
+def test_stage_split_skip_split_reuses_src():
+    mf = {"stages": []}
+    r = f.stage_split({"skip-split": True}, "a.blend", "/tmp", [_O(100)], 100, mf)
+    assert r.rc == 0 and r.payload == "a.blend" and mf["stages"] == []
+
+
+def test_stage_split_refuses_already_split():
+    mf = {"stages": []}
+    r = f.stage_split({}, "a.blend", "/tmp", [_O(59), _O(41)], 100, mf)
+    assert r.rc == 2 and r.qa == "input_error" and r.stage == "looks-split"
+
+
+def test_stage_head_follow_applied_and_missing_prop():
+    pb = _PB(head_follow=0.0)
+    mf = {"stages": []}
+    r = f.stage_head_follow({"head-follow": "1.0"}, _Arm(pb), mf)
+    assert r.rc == 0 and mf["head_follow"] == 1.0 and mf["head_follow_applied"] is True
+    assert pb["head_follow"] == 1.0
+    mf2 = {}
+    r2 = f.stage_head_follow({}, _Arm(_PB()), mf2)
+    assert r2.rc == 0 and mf2["head_follow"] == 1.0 and mf2["head_follow_applied"] is False
+    assert "head_follow_note" in mf2
+    r3 = f.stage_head_follow({"head-follow": "1.0"}, _Arm(None), {})
+    assert r3.rc == 0
+    r4 = f.stage_head_follow({"head-follow": "0.5"}, _Arm(_PB()), {})
+    assert r4.rc == 2 and r4.stage == "head-follow"
+
+
+def test_stage_views_disabled_returns_zero_without_stage():
+    mf = {"stages": []}
+    r = f.stage_views({"no-views": True}, "/tmp", mf)
+    assert r.rc == 0 and r.payload == 0 and mf["stages"] == []
+
+
 from infrastructure.ci import testkit  # noqa: E402
 
 
