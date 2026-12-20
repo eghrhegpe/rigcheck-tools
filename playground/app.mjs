@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {joinRisk, compareJoins, seamChains, seamAlignment, uvBoundaries, boundarySelection, segmentDistance, faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, filterIslands, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -289,7 +289,7 @@ function islandRanking(panel, session, selectIsland) {
 }
 
 // Draw both original islands and a rigid candidate using the same UV orientation.
-function drawJoin(canvas,a,b,edges,fit,obj) {
+function drawJoin(canvas,a,b,edges,fit,obj,risk) {
   const ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,640,320);
   const moved=b.map(({uv})=>({uv:[...fit.transform(uv[0],uv[1]),
@@ -321,6 +321,14 @@ function drawJoin(canvas,a,b,edges,fit,obj) {
       }
       ctx.stroke();
     }
+    if (left && risk) {
+      ctx.fillStyle='#ff332c';
+      for (const poly of risk.polygons) {
+        ctx.beginPath();
+        for (const [x,y] of poly) ctx.lineTo(...project(x,y));
+        ctx.closePath(); ctx.fill();
+      }
+    }
     ctx.restore();
   }
 }
@@ -349,10 +357,65 @@ function seamTools(session, selectIsland, paint, project) {
   canvas.setAttribute('aria-label',['Original and rigidly aligned UV islands','原始 UV 岛与刚性对齐预览'][lang]);
   const captions=node('div',undefined,'uvCaptions');
   captions.append(node('span',['Original','原始位置'][lang]),node('span',['Rigid fit','刚性对齐'][lang]));
-  const hint=node('p',['Cyan A · purple B · no overlap check or unwrap','青色为当前岛，紫色为邻岛。未检查对齐后重叠，未重新展开。'][lang]);
-  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,captions,canvas,hint);
+  const riskText=node('p',undefined,'joinRisk');
+  const hint=node('p',['Red: rigid overlap summed over face pairs. Midpoint snap only, no unwrap or global validation.',
+    '红色为刚性对齐后交区，按三角面交叠面积累加。仅模拟缝边中点吸附，未重新展开或全局验收。'][lang]);
+  candidate.append(node('h3',['Join candidate','合岛候选预览'][lang]),stats,chainSelect,quality,riskText,captions,canvas,hint);
   candidate.hidden=true;
-  box.append(candidate);
+  const rank=node('button',['Rank joins','候选排序'][lang]);
+  const results=node('div',undefined,'joinResults');
+  bar.append(rank);
+  box.append(candidate,results);
+  const obj=model.uvs!==undefined;
+  const pct=n=>Number((n*100).toPrecision(3))+'%';
+  const issueCount=r=>r.flips+r.collapsed+r.degenerate;
+  let run=0;
+  rank.onclick=async()=>{
+    const token=++run, source=data, a=charts[0], ranked=[];
+    let skipped=0, processed=0, last=performance.now(), remaining=4000000;
+    rank.disabled=true;
+    for (const [b,sides] of source.neighbors) {
+      for (const chain of seamChains(sides,model.uvScales.stretch).chains) {
+        if (token!==run || !box.isConnected) return;
+        if (performance.now()-last>24) {
+          results.textContent=['Checking ','正在计算 '][lang]+processed;
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if (token!==run || !box.isConnected) return;
+          last=performance.now();
+        }
+        // Bound repeated scans of a large source chart across many neighbors.
+        if (a.length+b.length>remaining) { skipped++; continue; }
+        remaining-=a.length+b.length;
+        const fit=seamAlignment(chain.edges);
+        const risk=joinRisk(a,b,chain,fit,session.edgeXYZ,obj);
+        if (risk) ranked.push({b,chain,risk,fit});
+        else skipped++;
+        processed++;
+      }
+    }
+    ranked.sort(compareJoins);
+    rank.disabled=false;
+    const head=node('p',ranked.length+[' ranked · ',' 条已排序 · '][lang]+skipped+
+      [' unchecked. Fewer flipped or degenerate faces, then less relative overlap, then longer seams.',
+       ' 条未计算。依次优先翻转及退化面少、相对重叠小、可减缝长大。'][lang]);
+    const list=node('div',undefined,'uvControls');
+    const more=node('button',['Show more','显示更多'][lang]);
+    let shown=0;
+    more.onclick=()=>{
+      for (const {b,chain,risk} of ranked.slice(shown,shown+6)) {
+        const button=node('button',(++shown)+' · #'+id(b)+' · '+length(chain.length)+
+          [' · overlap ',' · 重叠 '][lang]+pct(risk.ratio)+[' · flagged ',' · 风险面 '][lang]+issueCount(risk));
+        button.onclick=()=>{
+          choose(chain.edges[0]);
+          candidate.scrollIntoView({block:'nearest'});
+        };
+        list.append(button);
+      }
+      more.hidden=shown>=ranked.length;
+    };
+    results.replaceChildren(head,list,more);
+    more.onclick();
+  };
   let charts=[], data, active, zoom, groups=[], analysis, displayed, highlighted;
   function analyze(side) {
     highlighted=null;
@@ -383,7 +446,18 @@ function seamTools(session, selectIsland, paint, project) {
       (fit ? [' · UV endpoint RMS ',' · UV 端点均方根误差 '][lang]+fit.rms.toPrecision(3) :
         [' · No unique rigid fit',' · 无法确定对齐方向'][lang]);
     captions.hidden=canvas.hidden=!fit;
-    if (fit) drawJoin(canvas,a,b,chain.edges,fit,model.uvs!==undefined);
+    const risk=joinRisk(a,b,chain,fit,session.edgeXYZ,obj,true);
+    riskText.textContent=risk ? [
+      'Potential reduction '+length(chain.length)+' · UV overlap '+risk.area.toPrecision(3)+
+        ' ('+pct(risk.ratio)+' of smaller island) · Snap flips '+risk.flips+
+        ' · New collapses '+risk.collapsed+' · Existing degeneracies '+risk.degenerate,
+      '可减缝长上限 '+length(chain.length)+' · UV 重叠面积 '+risk.area.toPrecision(3)+
+        '（占较小岛 '+pct(risk.ratio)+'） · 吸附翻转 '+risk.flips+
+        ' 面 · 新增退化 '+risk.collapsed+' 面 · 原有退化 '+risk.degenerate+' 面'
+    ][lang] : ['Unchecked · invalid fit or calculation limit','未计算 · 无有效对齐或超出计算上限'][lang];
+    if (risk && risk.pairs>risk.polygons.length)
+      riskText.textContent+=[' · Partial overlay',' · 仅绘制部分交区'][lang];
+    if (fit) drawJoin(canvas,a,b,chain.edges,fit,obj,risk);
   }
   chainSelect.onchange=()=>choose(analysis.chains[Number(chainSelect.value)].edges[0]);
   function choose(side) {
@@ -401,6 +475,8 @@ function seamTools(session, selectIsland, paint, project) {
   }
   function update(selection) {
     charts=selection;
+    run++; results.replaceChildren();
+    rank.hidden=selection.length!==1;
     const on=!!session.edgesOn;
     toggle.setAttribute('aria-pressed',on);
     bar.hidden=summary.hidden=reading.hidden=legend.hidden=!on;
@@ -416,7 +492,7 @@ function seamTools(session, selectIsland, paint, project) {
       length(data.open)+[' · Uncertain ',' · 待确认 '][lang]+data.ambiguous;
     neighbors.replaceChildren(new Option(['Neighbors','相邻岛'][lang]+' ('+groups.length+')','-1'),
       ...groups.map(([chart,,n],i)=>new Option('#'+id(chart)+' · '+length(n),String(i))));
-    neighbors.disabled=!groups.length;
+    neighbors.disabled=rank.disabled=!groups.length;
     choose(null);
   }
   toggle.onclick=()=>{

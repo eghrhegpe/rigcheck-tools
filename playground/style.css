@@ -168,3 +168,6 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
 .joinPreview canvas{width:100%;height:auto;border-radius:var(--radius-sm);background:linear-gradient(90deg,#102036 49.8%,#456078 50%,#102036 50.2%)}
 .joinPreview select{width:100%}
 .joinPreview p{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+.joinRisk{border-left:3px solid var(--accent);padding:6px 10px;background:var(--accent-soft)}
+.joinResults .uvControls button{width:100%;text-align:left;font-variant-numeric:tabular-nums}

@@ -135,7 +135,7 @@ function lineHit(p, q, a, b) {
   return [p[0] + t * qx, p[1] + t * qy];
 }
 
-export function clipArea(t1, t2) {
+export function clipArea(t1, t2, polygons=null) {
   const ox = t2[0], oy = t2[1];
   let poly = [[t1[0] - ox, t1[1] - oy], [t1[2] - ox, t1[3] - oy], [t1[4] - ox, t1[5] - oy]];
   const a2 = [[0, 0], [t2[2] - ox, t2[3] - oy], [t2[4] - ox, t2[5] - oy]];
@@ -163,6 +163,7 @@ export function clipArea(t1, t2) {
     const a = poly[i], b = poly[(i + 1) % poly.length];
     s += a[0] * b[1] - b[0] * a[1];
   }
+  if (polygons && Math.abs(s)>2*UV_DEGENERATE_AREA) polygons.push(poly.map(([x,y])=>[x+ox,y+oy]));
   return 0.5 * Math.abs(s);
 }
 
@@ -728,4 +729,68 @@ export function seamAlignment(edges) {
     error+=w*((a-x)**2+(b-y)**2);
   }
   return {transform,rms:Math.sqrt(error/total)};
+}
+
+// Preview only. Measure rigid A/B intersections separately from the winding
+// changes caused by snapping both banks to the midpoint of each matched pair.
+export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000) {
+  if (!fit || a.length+b.length>budget) return null;
+  const key=(face,i)=>{
+    const id=face.verts[i];
+    const pos=obj?id:[0,1,2].map(k=>q5(xyz[id*3+k])).join(',');
+    return pos+'|'+q5(face.uv[2*i])+','+q5(face.uv[2*i+1]);
+  };
+  const targets=[new Map(),new Map()];
+  const point=(s,k)=>s.face.uv.slice(2*s[k],2*s[k]+2);
+  for (const s of chain.edges) for (const k of ['i','j']) {
+    const p=point(s,k),q=fit.transform(...point(s.mate,k));
+    const mid=[(p[0]+q[0])/2,(p[1]+q[1])/2];
+    for (const [bank,side] of [s,s.mate].entries()) {
+      const node=key(side.face,side[k]), old=targets[bank].get(node);
+      if (old && Math.hypot(old[0]-mid[0],old[1]-mid[1])>1e-5) return null;
+      targets[bank].set(node,mid);
+    }
+  }
+  const signed=t=>((t[2]-t[0])*(t[5]-t[1])-(t[3]-t[1])*(t[4]-t[0]))/2;
+  const bounds=[], polygons=draw?[]:null;
+  let flips=0,collapsed=0,degenerate=0,area=0,pairs=0;
+  const sizes=[0,0];
+  for (const [bank,chart] of [a,b].entries()) for (const f of chart) {
+    const uv=[],snapped=[];
+    for (let i=0;i<3;i++) {
+      const x=f.uv[i*2],y=f.uv[i*2+1],p=bank?fit.transform(x,y):[x,y];
+      uv.push(...p);
+      snapped.push(...(targets[bank].get(key(f,i))??p));
+    }
+    const before=signed(uv),after=signed(snapped);
+    if (Math.abs(before)<=UV_DEGENERATE_AREA) {degenerate++;continue;}
+    if (Math.abs(after)<=UV_DEGENERATE_AREA) collapsed++;
+    else if (before*after<0) flips++;
+    sizes[bank]+=Math.abs(before);
+    bounds.push({uv,bank,x:Math.min(uv[0],uv[2],uv[4]),r:Math.max(uv[0],uv[2],uv[4]),
+      y:Math.min(uv[1],uv[3],uv[5]),t:Math.max(uv[1],uv[3],uv[5])});
+  }
+  if (!Math.min(...sizes)) return null;
+  bounds.sort((u,v)=>u.x-v.x);
+  const active=[[],[]];
+  for (const u of bounds) {
+    const list=active[1-u.bank];
+    for (let i=list.length-1;i>=0;i--) {
+      if (--budget<0) return null;
+      const v=list[i];
+      if (v.r<=u.x) {list[i]=list[list.length-1];list.pop();continue;}
+      if (v.t<=u.y || u.t<=v.y) continue;
+      // Limit retained polygon data independently of the numerical sum.
+      const overlap=clipArea(u.uv,v.uv,polygons?.length>=20000 ? null : polygons);
+      if (overlap>UV_DEGENERATE_AREA) {area+=overlap;pairs++;}
+    }
+    active[u.bank].push(u);
+  }
+  return {flips,collapsed,degenerate,area,pairs,ratio:area/Math.min(...sizes),polygons};
+}
+
+export function compareJoins(a,b) {
+  const risk=r=>r.flips+r.collapsed+r.degenerate;
+  return risk(a.risk)-risk(b.risk) || a.risk.ratio-b.risk.ratio ||
+    b.chain.length-a.chain.length || a.fit.rms-b.fit.rms;
 }

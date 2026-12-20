@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {joinRisk,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -314,4 +314,25 @@ test('seam paths split at branches, disconnected components and UV jumps, includ
   const weighted=seamChains([ab,heavy],[0.5,0,1.2]);
   assert.deepEqual(weighted.chains[0].stretch,[1.2,null]);
   assert.equal(weighted.chains[0].length,4);
+});
+
+test('join preview separates rigid overlap, midpoint flips and collapse without editing source',()=>{
+  const a={verts:[0,1,2],uv:[0,0,1,0,0,1]},b={verts:[0,1,3],uv:[0,0,1,0,0,-1]};
+  const chain={edges:[{face:a,i:0,j:1,mate:{face:b,i:0,j:1}}],length:1};
+  const fit={transform:(x,y)=>[x,y]};
+  const read=(limit)=>joinRisk([a],[b],chain,fit,null,true,true,limit);
+  const clean=read();
+  assert.equal(clean.area,0);
+  assert.equal(clean.flips,0);
+  b.uv=[0,0,1,0,0,1];
+  const overlap=read();
+  assert.equal(overlap.area,0.5);
+  assert.equal(overlap.polygons.length,1);
+  assert.ok(compareJoins({risk:clean},{risk:overlap})<0);
+  assert.equal(read(0),null);
+  b.uv=[0,2,1,2,0,3];
+  assert.equal(read().collapsed,1);
+  b.uv=[0,3,1,3,0,4];
+  assert.equal(read().flips,1);
+  assert.deepEqual(a.uv,[0,0,1,0,0,1]);
 });
