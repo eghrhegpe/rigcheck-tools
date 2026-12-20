@@ -5072,6 +5072,23 @@ class TestToolRepoRootLayout(unittest.TestCase):
             cfg.write_text("{}", encoding="utf-8")
             self.assertEqual(tp._config_path(wt), cfg)
 
+    def test_backup_manifest_writes_renamed_worktree_reports_not_nested(self):
+        import tempfile
+        from infrastructure.reports import backup_manifest as bm
+        with tempfile.TemporaryDirectory() as td:
+            wt = self._worktree(td)
+            self.assertEqual(bm.main([], root=str(wt)), 0)
+            self.assertTrue((wt / "reports" / "backup_manifest.sha256").is_file())
+            self.assertFalse((wt / "_rigcheck").exists())
+
+    def test_ledger_root_uses_tool_repo_itself(self):
+        from unittest import mock
+        from infrastructure.reports import ledger
+        with tempfile.TemporaryDirectory() as td:
+            wt = self._worktree(td)
+            with mock.patch.object(ledger, "HERE", wt):
+                self.assertEqual(ledger.ledger_root(), wt / "reports")
+
 
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。

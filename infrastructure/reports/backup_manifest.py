@@ -166,7 +166,9 @@ def main(argv=None, root=None) -> int:
     except OSError:
         pass
     rows.sort()
-    out = os.path.join(root, "_rigcheck/reports/backup_manifest.sha256")
+    out = (os.path.join(root, "reports", "backup_manifest.sha256")
+           if is_tool_repo_root(root)
+           else os.path.join(root, "_rigcheck", "reports", "backup_manifest.sha256"))
 
     # ── 差集自检（R38-F30）──
     old = _read_old(out)

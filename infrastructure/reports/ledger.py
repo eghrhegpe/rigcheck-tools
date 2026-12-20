@@ -40,7 +40,8 @@ RED_DIRTY = 400
 
 
 def ledger_root(root: Path | None = None) -> Path:
-    return Path(root) if root else ROOT / "_rigcheck" / "reports"
+    # reports/ 就住在工具仓根（HERE）里；旧写法从主仓根拼 `_rigcheck`，worktree 改名即失准。
+    return Path(root) if root else HERE / "reports"
 
 
 def scan(root: Path | None = None) -> dict:
