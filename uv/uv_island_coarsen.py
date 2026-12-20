@@ -10,6 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uv_island_retry as retry
 import uv_chart_merge
+from uv.uv_part_regions import detail_regions
 
 panels = retry.panels
 plan = retry.plan
@@ -142,34 +143,6 @@ def sleeve_fit(old, trial, weights):
 def direction_fit(v, f, ids, trial, growth):
     local = {k: growth[i] for k, i in enumerate(ids)}
     return plan.cut.align(v, f[ids], trial, np.zeros(len(ids), int), local)
-
-
-def detail_regions(v, f, adjacent, parts, locked):
-    """Conservative normalized bounds for Y-up T-pose accessory shells."""
-    shells, sizes = panels.components(len(f), [p for p in adjacent if len(p) == 2])
-    shells = np.asarray(shells)
-    unit = (v - v.min(0)) / np.maximum(np.ptp(v, axis=0), 1e-12)
-    groups = defaultdict(list)
-    for shell, size in enumerate(sizes):
-        ids = np.flatnonzero(shells == shell)
-        if locked[ids].any() or np.any(parts[ids] != 'other'):
-            continue
-        pts = unit[f[ids]].reshape(-1, 3)
-        lo, hi = pts.min(0), pts.max(0)
-        if hi[1] < .14:
-            name = 'footwear'
-        elif lo[1] < .15 and .4 < hi[1] < .69:
-            name = 'lower_body'
-        elif .73 < lo[1] and hi[1] < .82 and (hi[2] < .16 or lo[2] > .84):
-            name = 'hands'
-        elif .69 < lo[1] and hi[1] < .80 and lo[2] > .37 and hi[2] < .63:
-            name = 'chest_detail'
-        elif .38 < lo[1] and hi[1] < .65:
-            name = 'skirt_detail'
-        else:
-            continue
-        groups[name].extend(ids)
-    return {key: np.asarray(ids) for key, ids in groups.items()}
 
 
 def edge_fit(faces, layout, split, edge):
@@ -730,6 +703,19 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
 
 
 
+
+def _exchange_chart_screen_bucket(chart):
+    """Keep an intentional scope exclusion separate from invalid chart input."""
+    skip = chart.get('skip')
+    if skip == 'outside joint release regions':
+        return 'outside_joint_release_regions'
+    if skip == 'mixed hair or invalid rest':
+        return 'invalid_rest_or_mixed_hair'
+    if skip is not None:
+        return 'other_prescreen_skip'
+    return 'with_candidates' if chart['options'] else 'with_gap_no_candidate'
+
+
 def _body_exchange_summary(row, budget, chart_total, too_small):
     """Account separately for charts screened and shortlisted options budgeted."""
     chart_screen = dict(total=chart_total, too_small=too_small,
@@ -738,12 +724,8 @@ def _body_exchange_summary(row, budget, chart_total, too_small):
     fields = ('queued', 'attempted', 'accepted', 'rejected', 'untried_after_win', 'untried_budget')
     by_region = {}
     for chart in row['charts']:
-        if 'skip' in chart:
-            chart_screen['invalid_rest_or_mixed_hair'] += 1
-        elif chart['options']:
-            chart_screen['with_candidates'] += 1
-        else:
-            chart_screen['with_gap_no_candidate'] += 1
+        bucket = _exchange_chart_screen_bucket(chart)
+        chart_screen[bucket] = chart_screen.get(bucket, 0) + 1
         counts = by_region.setdefault(chart['region'], dict.fromkeys(fields, 0))
         tests = chart['tests']
         attempted = len(tests)

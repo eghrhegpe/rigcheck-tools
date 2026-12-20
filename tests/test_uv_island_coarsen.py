@@ -44,6 +44,33 @@ class CoarsenTests(unittest.TestCase):
             with self.subTest(angle=angle):
                 np.testing.assert_array_equal(tool._natural_crease_mask(v, faces, corners), [expected])
 
+    def test_unknown_exchange_prescreen_reason_is_not_invalid(self):
+        row = dict(charts=[dict(skip='future policy',region='other',tests=[],options=0)])
+        screen = tool._body_exchange_summary(row,1,1,0)['chart_screen']
+        self.assertEqual(screen['other_prescreen_skip'],1)
+        self.assertEqual(screen['invalid_rest_or_mixed_hair'],0)
+
+    def test_joint_release_outside_scope_is_not_invalid_geometry(self):
+        v = np.array([[0.,0,0],[1.,0,0],[1.,1,0],[0.,1,0],[-1.,0,0]])
+        f = np.array([[0,1,2],[0,2,3],[0,3,4]])
+        original = v[f,:2].copy()
+        original[1,1,0] += .01
+        edges, adjacent = tool.panels.metrics.build_edges(f)
+        for region in ('sleeve', 'other'):
+            with self.subTest(region=region):
+                layout = original.copy()
+                row = tool.body_exchange(v,f,layout,np.zeros(3,int),np.ones(3),
+                                         edges,adjacent,{},np.repeat(region,3),2.,.05,2,
+                                         garment=True,release=True,budget_summary=True)
+                self.assertEqual(row['charts'][0]['skip'],'outside joint release regions')
+                summary = row['budget_summary']
+                screen = summary['chart_screen']
+                self.assertEqual(screen['invalid_rest_or_mixed_hair'],0)
+                self.assertEqual(screen['outside_joint_release_regions'],1)
+                self.assertEqual(screen['total'],sum(v for k,v in screen.items() if k!='total'))
+                self.assertEqual((summary['queued'],summary['attempted'],summary['untried_budget']),(0,0,0))
+                np.testing.assert_array_equal(layout,original)
+
     def test_body_exchange_chart_screen_separates_early_stages(self):
         v = np.array([[0.,0,0],[1.,0,0],[1.,1,0],[0.,1,0],[-1.,0,0]])
         f = np.array([[0,1,2],[0,2,3],[0,3,4]])

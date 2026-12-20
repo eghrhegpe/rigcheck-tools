@@ -12,6 +12,8 @@ if __package__:
 else:
     import uv_island_coarsen as c
 
+from uv.uv_part_regions import classify_parts
+
 m = c.panels.metrics
 
 
@@ -64,12 +66,8 @@ def ledger(source, reference, out, png):
     r, right = audit(p, g, b, gt)
     if not np.array_equal(a['F'],f):
         raise ValueError('source requires unique positions')
-    parts = c.panels.adjacency(v, f)[0].astype(object)
     adj = m.build_edges(f)[1]
-    for name, ids in c.plan.discover(v, f).items():
-        parts[ids] = name
-    for name, ids in c.detail_regions(v, f, adj, parts, parts != 'other').items():
-        parts[ids] = name
+    parts = classify_parts(v, f, adj)
     shell = np.asarray(c.panels.components(len(f), [pair for pair in adj if len(pair)==2])[0])
     bounds = {}
     for s in np.unique(shell[parts == 'other']):

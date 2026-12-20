@@ -6,6 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from uv import uv_part_regions as parts
 from uv import uv_semantic_panels as panels
 
 
@@ -36,6 +37,27 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(bool(hidden.any()), expected != 'other')
             moved, _ = panels.regions(vertices * 100 + 7, faces, adjacent)
             np.testing.assert_array_equal(regions, moved)
+
+    def test_shared_part_classifier_preserves_bounds_and_overlays(self):
+        bands = ((.05,.10,.5),(.08,.55,.5),(.74,.80,.08),
+                 (.72,.76,.5),(.45,.55,.5),(.50,.55,.5))
+        vertices = np.array([[0.,0.,0.],[1.,1.,1.]] +
+                            [point for lo,hi,z in bands
+                             for point in ((.2,lo,z),(.3,hi,z),(.2,hi,z+.02))])
+        faces = np.arange(2,len(vertices)).reshape(-1,3)
+        before = vertices.copy()
+        labels = parts.classify_parts(vertices,faces,[])
+        self.assertEqual(labels.tolist(),
+                         ['footwear','lower_body','hands','chest_detail','skirt_detail','skirt_detail'])
+        labels[:] = 'other'
+        labels[4] = 'skirt'
+        locked = np.zeros(len(labels),bool)
+        old_labels = labels.copy()
+        details = parts.detail_regions(vertices,faces,[[4,5]],labels,locked)
+        self.assertNotIn('skirt_detail',details)
+        np.testing.assert_array_equal(labels,old_labels)
+        np.testing.assert_array_equal(vertices,before)
+        self.assertIs(panels.regions,parts.regions)
 
     def test_rejected_pair_releases_neighbor(self):
         links = [(0, 1, 3), (1, 2, 2), (2, 3, 1)]

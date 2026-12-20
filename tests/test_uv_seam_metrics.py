@@ -132,14 +132,38 @@ def t_reference_matching():
         m.matched_faces(P6, F6, changed, F6)
 
 
+
+def t_pair_metrics_do_not_import_uv_solver():
+    import builtins
+    from pathlib import Path
+    from unittest.mock import patch
+
+    source = Path(HERE) / 'fixtures' / 'uv' / 'weld_reference' / 'ref.obj'
+    original_import = builtins.__import__
+    blocked = {'uv_island_coarsen', 'uv_island_retry', 'uv_auto_plan', 'uv_strand_cut',
+               'uv_semantic_panels', 'uv_regen', 'uv_chart_merge', 'bpy'}
+
+    def import_guard(name, globals=None, locals=None, fromlist=(), level=0):
+        names = {name.rsplit('.', 1)[-1], *(fromlist or ())}
+        assert not names & blocked, f'paired metrics imported a solver: {names & blocked}'
+        return original_import(name, globals, locals, fromlist, level)
+
+    with patch.object(builtins, '__import__', side_effect=import_guard):
+        report = m.compare_regions(source, source, 40.)
+    assert report['correspondence']['matched'] == 2233
+    assert report['common_mm']['total']['local'] == report['common_mm']['total']['reference']
+    assert report['common_mm']['total']['local'] > 0
+
+
 def main():
     for fn in (t_no_seam_single_chart, t_split_uv_makes_seam, t_duplicate_vertices_are_welded,
                t_visible_faces_zbuffer, t_seam_vis_counts_only_hidden,
                t_uv_gap_second_caliber_on_split, t_same_island_internal_gap_counted,
-               t_all_degenerate_faces_measure_returns_zero_dist_not_crash, t_reference_matching):
+               t_all_degenerate_faces_measure_returns_zero_dist_not_crash, t_reference_matching,
+               t_pair_metrics_do_not_import_uv_solver):
         fn()
         print("PASS %s" % fn.__name__)
-    print("9/9 PASS")
+    print("10/10 PASS")
 
 
 if __name__ == "__main__":
