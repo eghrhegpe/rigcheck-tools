@@ -457,6 +457,120 @@ def _snap_merge_seam(uv, FT, pairs2):
     return _snap_merge_seam_mode(uv, FT, pairs2, "mean")
 
 
+def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None):
+    """逐接缝组选择目标坐标，消除精确合并后的小面积翻转。
+
+    全局 mean/median/first/last 让所有接缝组共用同一种代表点规则；这里允许每个
+    接缝组在其成员坐标/均值/中位数中独立选目标，用坐标下降最小化翻转三角形数
+    与翻转幅度。结果仍由调用方走完整合法性+畸变审计，不改变验收门槛。
+    """
+    n = max(len(cur_uv), max((max(p) for p in pairs2), default=0) + 1)
+    find, union = _union_find(n)
+    for a, b in pairs2:
+        union(a, b)
+    grouped = collections.defaultdict(list)
+    for a, b in pairs2:
+        grouped[find(a)].extend([a, b])
+    groups = []
+    for vs in grouped.values():
+        uniq = sorted(set(vs))
+        if uniq:
+            groups.append(uniq)
+    if not groups:
+        return cur_uv.copy(), {"groups": 0, "passes": 0}
+    tri = np.asarray(tris, int)
+    if tri.size:
+        r0 = rest_uv[tri[:, 0]]
+        r1 = rest_uv[tri[:, 1]]
+        r2 = rest_uv[tri[:, 2]]
+        rest_area = ((r1[:, 0] - r0[:, 0]) * (r2[:, 1] - r0[:, 1])
+                     - (r1[:, 1] - r0[:, 1]) * (r2[:, 0] - r0[:, 0]))
+    else:
+        rest_area = np.zeros((0,), float)
+    safe_rest = np.where(np.abs(rest_area) < 1e-16, 1.0, rest_area)
+
+    def apply_targets(targets):
+        uv = cur_uv.copy()
+        for vs, p in zip(groups, targets):
+            uv[vs] = p
+        return uv
+
+    def score_uv(uv, targets):
+        if tri.size == 0:
+            bad_count = 0
+            bad_mag = 0.0
+        else:
+            p0 = uv[tri[:, 0]]
+            p1 = uv[tri[:, 1]]
+            p2 = uv[tri[:, 2]]
+            area = ((p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1])
+                    - (p1[:, 1] - p0[:, 1]) * (p2[:, 0] - p0[:, 0]))
+            ratio = area / safe_rest
+            invalid = (ratio <= 1e-7) & (np.abs(rest_area) >= 1e-16)
+            bad_count = int(invalid.sum())
+            bad_mag = float(np.sum(np.clip(1e-5 - np.abs(ratio), 0.0, None)))
+        overlap_count = int(overlap_fn(uv)) if overlap_fn is not None else 0
+        # 次目标：组目标不要离均值过远，避免无边界的无谓位移
+        tie = 0.0
+        for vs, p in zip(groups, targets):
+            mean_p = cur_uv[vs].mean(axis=0)
+            tie += float(np.sum((p - mean_p) ** 2))
+        return bad_count + overlap_count, bad_count, overlap_count, bad_mag, tie
+
+    group_candidates = []
+    group_means = []
+    for vs in groups:
+        vals = cur_uv[vs]
+        mean_p = vals.mean(axis=0)
+        cands = [mean_p, np.median(vals, axis=0), vals[0], vals[-1]]
+        for v in vals:
+            cands.append(np.asarray(v, float))
+        # 去重（1e-9 内视为同一点）
+        uniq_cands = []
+        for p in cands:
+            if not any(float(np.linalg.norm(p - q)) < 1e-9 for q in uniq_cands):
+                uniq_cands.append(np.asarray(p, float))
+        group_candidates.append(uniq_cands)
+        group_means.append(mean_p)
+
+    starts = [
+        list(group_means),
+        [cur_uv[vs][0].copy() for vs in groups],
+        [cur_uv[vs][-1].copy() for vs in groups],
+    ]
+    best_uv = None
+    best_score = None
+    total_passes = 0
+    for targets in starts:
+        targets = [np.asarray(p, float).copy() for p in targets]
+        uv = apply_targets(targets)
+        cur_score = score_uv(uv, targets)
+        for _pass in range(4):
+            total_passes += 1
+            changed = False
+            for gi, vs in enumerate(groups):
+                for cand in group_candidates[gi]:
+                    if float(np.linalg.norm(cand - targets[gi])) < 1e-9:
+                        continue
+                    old_p = targets[gi]
+                    targets[gi] = cand
+                    trial = apply_targets(targets)
+                    sc = score_uv(trial, targets)
+                    if sc < cur_score:
+                        uv, cur_score = trial, sc
+                        changed = True
+                    else:
+                        targets[gi] = old_p
+            if not changed:
+                break
+        if best_score is None or cur_score < best_score:
+            best_score = cur_score
+            best_uv = uv.copy()
+    return best_uv, {"groups": len(groups), "passes": total_passes,
+                     "bad_triangles": int(best_score[1]) if best_score else None,
+                     "overlap_pairs": int(best_score[2]) if best_score else None}
+
+
 def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
     """按 UV 连通分量求最佳刚体预对齐，再进入合法/重叠审计。
 
@@ -1040,6 +1154,48 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
                 final_ok, final_info, final_dist, final_dist_ok = ok_mode, info_mode, dist_mode, dist_ok_mode
                 report["final_closure_mode"] = mode
                 break
+        if not (final_ok and final_dist_ok):
+            # 逐接缝组独立选目标坐标：全局 first/last/mean 仍失败时，不同接缝组可能需要
+            # 不同侧的代表点；修复后仍走同一完整合法性 + 畸变上限检查。
+            _, repaired_FT = _snap_merge_seam_mode(cur_best, FT, pairs, "mean")
+            seam_vts = sorted(set(seeds))
+            near_vts = set(seam_vts)
+            for fi in _faces_for_vts(F, FT, seam_vts):
+                near_vts.update(int(t) for t in FT[fi])
+            local_faces = _faces_for_vts(F, FT, near_vts)
+
+            def _overlap_count(uv_try):
+                audit = _inj.audit_faces(
+                    V, uv_try, F, repaired_FT, faces=local_faces,
+                    include_pairs=False, compute_overlaps=True)
+                return int(audit.get("overlap_pairs", 0))
+
+            repaired_uv, ok_repair, info_repair, dist_repair, dist_ok_repair = (
+                None, False, None, None, False)
+            repair_trials = [("per_group_repair", None), ("per_group_repair_overlap", _overlap_count)]
+            for repair_mode, overlap_cb in repair_trials:
+                cand_uv, repair_info = _repair_merged_seam_targets(
+                    cur_best, work_uv, pairs, tris, overlap_fn=overlap_cb)
+                ok_cand, info_cand = _legal_on_faces(
+                    V, cand_uv, F, repaired_FT, all_faces)
+                dist_cand = _distortion(cand_uv, orig, tris)
+                dist_ok_cand = (
+                    dist_cand["p99"] <= max(cur_dist["p99"] * (1.0 + distortion_tol), 1.15)
+                    and dist_cand["max"] <= max(cur_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+                    and dist_cand["area_p99"] <= max(cur_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+                )
+                final_options.append({"mode": repair_mode, "legal": bool(ok_cand),
+                                      "distortion_ok": bool(dist_ok_cand),
+                                      "bad_triangles": repair_info.get("bad_triangles"),
+                                      "overlap_pairs": repair_info.get("overlap_pairs")})
+                if ok_cand and dist_ok_cand:
+                    repaired_uv, ok_repair = cand_uv, ok_cand
+                    info_repair, dist_repair, dist_ok_repair = info_cand, dist_cand, dist_ok_cand
+                    merged_uv, new_FT = cand_uv, repaired_FT
+                    final_ok, final_info, final_dist, final_dist_ok = (
+                        ok_cand, info_cand, dist_cand, dist_ok_cand)
+                    report["final_closure_mode"] = repair_mode
+                    break
         report["final_closure_options"] = final_options
         report["final_audit"] = final_info
         report["final_distortion"] = {k: round(v, 8) if isinstance(v, float) else v

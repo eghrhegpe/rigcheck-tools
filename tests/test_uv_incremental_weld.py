@@ -250,3 +250,21 @@ class TestIncrementalWeld(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPerGroupRepair(unittest.TestCase):
+    def test_per_group_targets_fix_opposite_side_flips(self):
+        """全局 first/last 各会压翻一侧；逐组选目标应同时消掉两处翻转。"""
+        cur = np.array([
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+        ], float)
+        pairs = [(0, 1), (4, 5)]
+        tris = [(0, 2, 3), (5, 6, 7)]
+        uv, info = W._repair_merged_seam_targets(cur, cur, pairs, tris)
+        self.assertEqual(info["bad_triangles"], 0)
+        # 第一组选 first(0,0)，第二组选 last(0,1)
+        self.assertAlmostEqual(float(uv[0, 1]), 0.0)
+        self.assertAlmostEqual(float(uv[1, 1]), 0.0)
+        self.assertAlmostEqual(float(uv[4, 1]), 1.0)
+        self.assertAlmostEqual(float(uv[5, 1]), 1.0)
