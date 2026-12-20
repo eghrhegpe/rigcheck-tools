@@ -303,6 +303,34 @@ def test_estimate_pack_target_range_and_auto_search():
     print('OK estimate_pack_target_range_and_auto_search', est['low'], est['high'], r['target_uvarea'])
 
 
+def test_normalize_estimate_pack_params_defaults_overrides_and_unknown():
+    base = GP.normalize_estimate_pack_params()
+    assert base["resolution"] == 1024 and base["padding"] == 1 and base["margin"] == 1
+    assert base["target_fill"] == 0.88 and base["low_fill"] == 0.30
+    assert base["min_target"] == 0.02 and base["max_target"] == 0.92
+    cfg = GP.normalize_estimate_pack_params({"resolution": 256, "padding": 2}, margin=3)
+    assert cfg["resolution"] == 256 and cfg["padding"] == 2 and cfg["margin"] == 3
+    assert base["resolution"] == 1024 and base["padding"] == 1
+    V, VT, F, FT = _two_different_density_squares()
+    a = GP.estimate_pack_target_range(V, VT, F, FT, resolution=256, padding=1, margin=1)
+    b = GP.estimate_pack_target_range(V, VT, F, FT,
+                                      params={"resolution": 256, "padding": 1, "margin": 1})
+    assert a == b, (a, b)
+    try:
+        GP.normalize_estimate_pack_params({"not_a_param": 1})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown mapping key must fail")
+    try:
+        GP.normalize_estimate_pack_params(not_a_param=1)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("unknown keyword must fail")
+    print("OK normalize_estimate_pack_params_defaults_overrides_and_unknown")
+
+
 def test_density_weights_from_regions_and_select_faces_in_bbox():
     V, VT, F, FT = _two_different_density_squares()
     groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))

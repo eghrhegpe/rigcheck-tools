@@ -378,40 +378,37 @@ def density_weights_from_regions(F, FT=None, groups=None, regions=None,
                 aggregate=aggregate, default_weight=default_weight)
 
 
-def estimate_pack_target_range(V, VT, F, FT, groups=None, resolution=1024,
-                               padding=1, margin=1, density_weights=None,
-                               target_fill=0.88, low_fill=0.30,
-                               min_target=0.02, max_target=0.92):
-    """按 chart 数 / 外接框密度 / 掩膜膨胀开销估计可排 target_uvarea 搜索区间。
+_ESTIMATE_PACK_DEFAULTS = {
+    "groups": None, "resolution": 1024, "padding": 1, "margin": 1,
+    "density_weights": None, "target_fill": 0.88, "low_fill": 0.30,
+    "min_target": 0.02, "max_target": 0.92,
+}
+normalize_estimate_pack_params = _uv_params.make_param_normalizer(
+    _ESTIMATE_PACK_DEFAULTS, "estimate_pack_target_range")
 
-    做法：把输入按密度标定到参考总 UV 面积 0.5，逐 chart 用与 pack_charts_global 相同的
-    PIL 掩膜栅格化与 padding 方形膨胀统计像素；将占用率建模为 occ(t)=A*(t/0.5)+B*sqrt(t/0.5)
-    （A 为未膨胀掩膜面积占比，B 为膨胀附加面积），分别求 occ=target_fill / low_fill 对应的 t。
-    返回 dict(low, high, target_fill, low_fill, details)，details 含 charts、退化 chart 数、
-    外接框密度 bbox_density、参考面积掩膜占比与膨胀后占比。该区间只是 pack 搜索的起点/下界，
-    search_pack_target_uvarea 仍必须用真实排料和精确审计判断每次尝试是否可行。
-    """
-    from scipy.ndimage import binary_dilation
-    N = int(resolution); P = N - 1
+
+def _validate_estimate_pack_config(cfg):
+    """校验估计参数并归一化为 (N, P, padding, target_fill, low_fill, min/max target)。"""
+    N = int(cfg["resolution"]); P = N - 1
     if N < 7:
         raise ValueError('resolution too small')
+    padding = cfg["padding"]; margin = cfg["margin"]
     if padding < 0 or margin < 0:
         raise ValueError('padding/margin must be >= 0')
-    target_fill = float(target_fill); low_fill = float(low_fill)
-    min_target = float(min_target); max_target = float(max_target)
+    target_fill = float(cfg["target_fill"]); low_fill = float(cfg["low_fill"])
+    min_target = float(cfg["min_target"]); max_target = float(cfg["max_target"])
     if not (0 < low_fill < target_fill < 1):
         raise ValueError('require 0 < low_fill < target_fill < 1')
     if not (0 < min_target < max_target <= 1):
         raise ValueError('require 0 < min_target < max_target <= 1')
-    t_ref = 0.5
-    cal = calibrate_chart_density(V, VT, F, FT, groups=groups,
-                                  target_uvarea=t_ref, density_weights=density_weights)
-    groups2 = cal['groups']
-    weights = cal['density_weights']
+    return N, P, padding, target_fill, low_fill, min_target, max_target
+
+
+def _estimate_pack_mask_stats(cal, F, P, pp, struct):
+    """逐 chart 统计未膨胀/膨胀掩膜像素、外接框面积与退化 chart 数。"""
+    from scipy.ndimage import binary_dilation
     mask0 = 0; maskd_sum = 0; bbox_sum = 0.0; skipped = 0
-    struct = np.ones((2 * int(padding) + 1, 2 * int(padding) + 1), bool) if padding > 0 else None
-    pp = int(padding)
-    for ci, faces in enumerate(groups2):
+    for ci, faces in enumerate(cal['groups']):
         nodes, VTl, FTl = _chart_payload(cal['VT'], F, cal['FT'], faces)
         rng = VTl.max(0) - VTl.min(0)
         bbox_sum += float(rng[0] * rng[1])
@@ -428,30 +425,53 @@ def estimate_pack_target_range(V, VT, F, FT, groups=None, resolution=1024,
         else:
             maskd = mask
         maskd_sum += int(maskd.sum())
+    return mask0, maskd_sum, bbox_sum, skipped
+
+
+def _solve_estimate_fill(A, B, fill, min_target, max_target):
+    """解 occ(t)=fill（occ=A*(t/t_ref)+B*sqrt(t/t_ref)，t_ref=0.5）并夹到目标区间。"""
+    fill = float(fill)
+    if A <= 1e-15:
+        z = fill / B if B > 1e-15 else 0.0
+    else:
+        z = (-B + math.sqrt(B * B + 4.0 * A * fill)) / (2.0 * A)
+    t = 0.5 * z * z
+    return float(min(max_target, max(min_target, t)))
+
+
+def estimate_pack_target_range(V, VT, F, FT, params=None, **overrides):
+    """按 chart 数 / 外接框密度 / 掩膜膨胀开销估计可排 target_uvarea 搜索区间。
+
+    做法：把输入按密度标定到参考总 UV 面积 0.5，逐 chart 用与 pack_charts_global 相同的
+    PIL 掩膜栅格化与 padding 方形膨胀统计像素；将占用率建模为 occ(t)=A*(t/0.5)+B*sqrt(t/0.5)
+    （A 为未膨胀掩膜面积占比，B 为膨胀附加面积），分别求 occ=target_fill / low_fill 对应的 t。
+    返回 dict(low, high, target_fill, low_fill, details)，details 含 charts、退化 chart 数、
+    外接框密度 bbox_density、参考面积掩膜占比与膨胀后占比。该区间只是 pack 搜索的起点/下界，
+    search_pack_target_uvarea 仍必须用真实排料和精确审计判断每次尝试是否可行。
+    params 可传配置映射，关键字覆盖项兼容旧调用（由 normalize_estimate_pack_params 校验）。
+    """
+    cfg = normalize_estimate_pack_params(params, **overrides)
+    N, P, padding, target_fill, low_fill, min_target, max_target = _validate_estimate_pack_config(cfg)
+    pp = int(padding); t_ref = 0.5
+    cal = calibrate_chart_density(V, VT, F, FT, groups=cfg["groups"],
+                                  target_uvarea=t_ref, density_weights=cfg["density_weights"])
+    groups2 = cal['groups']; weights = cal['density_weights']
+    struct = np.ones((2 * pp + 1, 2 * pp + 1), bool) if padding > 0 else None
+    mask0, maskd_sum, bbox_sum, skipped = _estimate_pack_mask_stats(cal, F, P, pp, struct)
     cells = float(N * N)
     A = mask0 / cells
     B = max(0.0, (maskd_sum - mask0) / cells)
     if A <= 1e-12 and B <= 1e-12:
         raise ValueError('all charts are degenerate; cannot estimate pack target range')
-
-    def _solve(fill):
-        fill = float(fill)
-        if A <= 1e-15:
-            z = fill / B if B > 1e-15 else 0.0
-        else:
-            z = (-B + math.sqrt(B * B + 4.0 * A * fill)) / (2.0 * A)
-        t = t_ref * z * z
-        return float(min(max_target, max(min_target, t)))
-
-    high = _solve(target_fill)
-    low = _solve(low_fill)
+    high = _solve_estimate_fill(A, B, target_fill, min_target, max_target)
+    low = _solve_estimate_fill(A, B, low_fill, min_target, max_target)
     if low >= high:
         high = min(max_target, max(high, low * 1.15))
         if low >= high:
             low = high * 0.75
     details = dict(
         charts=len(groups2), skipped_degenerate=int(skipped),
-        resolution=N, padding=int(padding), margin=int(margin),
+        resolution=N, padding=int(padding), margin=int(cfg["margin"]),
         uvarea_ref=t_ref, bbox_area_at_ref=float(bbox_sum),
         bbox_density=float(bbox_sum / t_ref) if t_ref > 0 else None,
         mask_frac_ref=float(A), dilated_frac_ref=float((mask0 + maskd_sum - mask0) / cells),
