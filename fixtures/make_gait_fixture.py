@@ -25,7 +25,7 @@ def _box(verts, faces, c, h):
         faces.append(tuple(i0 + x for x in q))
 
 
-def build(out_path):
+def build(out_path, fault=""):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ad = bpy.data.armatures.new("gait_rig")
     rig = bpy.data.objects.new("gait_rig", ad)
@@ -96,12 +96,15 @@ def build(out_path):
 
     for s_, sy in (("L", 1.0), ("R", -1.0)):
         y = 0.12 * sy
+        mid_w = {"DEF-thigh." + s_: 0.5, "DEF-shin." + s_: 0.5}
+        low_w = ({"DEF-pelvis": 1.0} if fault == "stretch"
+                 else {"DEF-shin." + s_: 1.0})
         blend_column(y, [
             (0.90, {"DEF-thigh." + s_: 1.0}),
             (0.70, {"DEF-thigh." + s_: 1.0}),
-            (0.52, {"DEF-thigh." + s_: 0.5, "DEF-shin." + s_: 0.5}),
+            (0.52, mid_w),
             (0.32, {"DEF-shin." + s_: 1.0}),
-            (0.12, {"DEF-shin." + s_: 1.0}),
+            (0.12, low_w),
         ])
     # arms blended column (along y) is omitted; legs are the gait stretch baseline.
     me = bpy.data.meshes.new("gait_body")
@@ -130,5 +133,7 @@ def build(out_path):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--fault", choices=("", "stretch"), default="",
+                    help="仅负控测试：stretch=膝部硬切权重制造异常拉伸")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
-    build(args.out)
+    build(args.out, args.fault)

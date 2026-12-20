@@ -26,6 +26,53 @@ GAIT_SPECS = {
 def _v(x):
     return (float(x[0]), float(x[1]), float(x[2]))
 
+# 步态验收判据阈值（单源）：生成器与纯判定测试共用，不在脚本里另抄一套。
+GAIT_GROUND_TOL_M = 0.002
+GAIT_DUAL_GROUND_TOL_M = 0.012
+GAIT_SLIDE_TOL_MM = 2.0
+GAIT_KNEE_FORWARD_MIN_MM = -5.0
+GAIT_MAX_EDGE_RATIO = 1.5
+GAIT_SKIRT_TORSO_MAX = 69
+
+
+def evaluate_gait_verdict(mode, *, sole_max_m, sole_dual_max_m, slide_max_m,
+                          skirt_log, base_pt, knee_forward_min_mm=None,
+                          max_edge_ratio=None):
+    """纯判据：返回 (ok, reasons)。reasons 为空 = 通过；失败时给出可追溯原因。
+
+    - 脚底单/双支撑离地用米；滑步、膝盖前向、裙摆读数用毫米；
+    - knee_forward_min_mm / max_edge_ratio 为 None 表示该轮未测（不阻断旧调用）；
+    - 保持旧有 walk/run 裙摆口径，不改变正常基线。
+    """
+    reasons = []
+    if sole_max_m > GAIT_GROUND_TOL_M:
+        reasons.append("sole_max_mm=%.1f>%.0f" % (sole_max_m * 1000.0, GAIT_GROUND_TOL_M * 1000.0))
+    if sole_dual_max_m > GAIT_DUAL_GROUND_TOL_M:
+        reasons.append("sole_dual_mm=%.1f>%.0f" % (sole_dual_max_m * 1000.0,
+                                                  GAIT_DUAL_GROUND_TOL_M * 1000.0))
+    if slide_max_m * 1000.0 > GAIT_SLIDE_TOL_MM:
+        reasons.append("slide_mm=%.2f>%.1f" % (slide_max_m * 1000.0, GAIT_SLIDE_TOL_MM))
+    if knee_forward_min_mm is not None and knee_forward_min_mm < GAIT_KNEE_FORWARD_MIN_MM:
+        reasons.append("knee_forward_min_mm=%.2f<%.1f" % (knee_forward_min_mm,
+                                                         GAIT_KNEE_FORWARD_MIN_MM))
+    if max_edge_ratio is not None and max_edge_ratio > GAIT_MAX_EDGE_RATIO:
+        reasons.append("max_edge_ratio=%.3f>%.2f" % (max_edge_ratio, GAIT_MAX_EDGE_RATIO))
+    if not skirt_log:
+        reasons.append("skirt_log_empty")
+    else:
+        leg_max = max(x[1] for x in skirt_log)
+        torso_vals = [x[2] for x in skirt_log]
+        if leg_max != 0:
+            reasons.append("skirt_leg_max=%d>0" % leg_max)
+        if mode == "walk":
+            if base_pt > GAIT_SKIRT_TORSO_MAX:
+                reasons.append("skirt_base_pt=%d>%d" % (base_pt, GAIT_SKIRT_TORSO_MAX))
+            if max(torso_vals) != base_pt or min(torso_vals) != base_pt:
+                reasons.append("skirt_torso_range=%d..%d!=%d" % (min(torso_vals), max(torso_vals), base_pt))
+        elif max(torso_vals) > GAIT_SKIRT_TORSO_MAX:
+            reasons.append("skirt_torso_max=%d>%d" % (max(torso_vals), GAIT_SKIRT_TORSO_MAX))
+    return (not reasons), reasons
+
 
 def _sub(a, b):
     return (a[0] - b[0], a[1] - b[1], a[2] - b[2])

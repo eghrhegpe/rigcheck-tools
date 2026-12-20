@@ -91,6 +91,11 @@ class TestSharding(unittest.TestCase):
         paths = ["tests/test_a.py", "tests/test_b.py", "test_c.py"]
         native = list(ci.NATIVE_BLENDER_TESTS)
         self.assertIn("tests/test_anim_defect_sweep.py", native)
+        for must in ("tests/test_anim_gait_blender.py", "tests/test_bind_gate_blender.py",
+                     "tests/test_bind_probe_deform.py"):
+            self.assertIn(must, native)
+            self.assertNotIn(Path(must).name, ci.BASELINE_ENV)
+            self.assertNotIn(Path(must).name, ci.BASELINE_BPY)
         expected = paths + native
         groups, assigned = ci.lane_plan(ROOT, expected)
         self.assertCountEqual(sum(groups, []) + assigned, expected)

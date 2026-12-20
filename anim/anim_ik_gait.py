@@ -25,7 +25,8 @@ from core.skirt_bvh import skirt_pairs as _skirt_pairs   # noqa: E402  （裙穿
 from core.contact_solver import solve_contact_plan  # noqa: E402  （足部接触约束纯逻辑）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from anim_ik_math import (GAIT_SPECS, ankle_target, derive_pole, solve_knee,  # noqa: E402
-                           resolve_forward, collect_forward_candidates)
+                           resolve_forward, collect_forward_candidates,
+                           evaluate_gait_verdict)
 
 import os
 import sys
@@ -671,17 +672,19 @@ def run_gait(mode):
     print("EXPORTED", dst)
 
     if mode == "walk":
-        ok = (base_pt <= 69 and mx_ground <= GROUND_TOL and mx_dual <= 0.012
-              and max(x[1] for x in skirt_log) == 0
-              and max(x[2] for x in skirt_log) == min(x[2] for x in skirt_log) == base_pt)
         print("SKIRT_WALK_GATE 裙×腿 max=%d（要求 0）｜裙×躯干 %d..%d（要求 = %d）" % (
             max(x[1] for x in skirt_log), min(x[2] for x in skirt_log), max(x[2] for x in skirt_log), base_pt))
-    else:
-        ok = (mx_ground <= GROUND_TOL and mx_dual <= 0.012
-              and max(x[1] for x in skirt_log) == 0 and max(x[2] for x in skirt_log) <= 69)
+    knee_min = min(knee_fwd_mm) if knee_fwd_mm else None
+    edge_ratio = max_edge_ratio if edge_metric else None
+    ok, fail_reasons = evaluate_gait_verdict(
+        mode, sole_max_m=mx_ground, sole_dual_max_m=mx_dual, slide_max_m=mx_slide,
+        skirt_log=skirt_log, base_pt=base_pt, knee_forward_min_mm=knee_min,
+        max_edge_ratio=edge_ratio)
     print("VERDICT %s｜单支撑离地 %.1fmm（≤%.0f）｜双支撑离地 %.1fmm（≤12，髋只有一只）｜速度抖动 %.1fmm/帧" %
           ("PASS" if ok else "FAIL", mx_ground * 1000, GROUND_TOL * 1000,
            mx_dual * 1000, mx_slide * 1000))
+    if not ok:
+        print("GATE_FAIL " + "; ".join(fail_reasons))
     if outdir:
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
@@ -707,6 +710,8 @@ def run_gait(mode):
              "pelvis_z_range_mm": (round((max(pelvis_zs) - min(pelvis_zs)) * 1000, 3)
                                    if pelvis_zs else None),
              "max_edge_ratio": round(max_edge_ratio, 3) if edge_metric else None,
+             "verdict": "PASS" if ok else "FAIL",
+             "fail_reasons": fail_reasons,
              "log": log}, indent=1)
         print("JSON", rpt)
     return 0 if ok else 1

@@ -35,15 +35,20 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
     def setUpClass(cls):
         cls.exe = try_find()
         if not cls.exe:
+            strict = os.environ.get("RIGCHECK_REQUIRE_BLENDER") == "1" or "RIGCHECK_BLENDER" in os.environ
+            if strict:
+                raise RuntimeError("必须运行真实 Blender，但找不到可执行文件（禁止跳过）")
             raise unittest.SkipTest("跳过（不算通过）：找不到 blender")
 
     def _run(self, script, *args, timeout=240):
+        parts = [str(ROOT)]
+        if os.environ.get("PYTHONPATH"):
+            parts.append(os.environ["PYTHONPATH"])
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(parts))
         return subprocess.run(
             [self.exe, "-b", "--factory-startup", "--python-exit-code", "1",
              "-P", str(script), "--", *map(str, args)],
-            capture_output=True, text=True, timeout=timeout,
-            env=dict(os.environ, PYTHONPATH=os.pathsep.join(
-                [str(ROOT), "/home/user/dev/_tools/pylib", os.environ.get("PYTHONPATH", "")])))
+            capture_output=True, text=True, timeout=timeout, env=env)
 
     def test_walk_run_baseline_and_contract(self):
         with tempfile.TemporaryDirectory() as td:
@@ -84,6 +89,8 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
                 self.assertLess(d["max_edge_ratio"], 1.5)
                 self.assertEqual(d["scope"]["meshes"], 1)
                 self.assertTrue(d["parts"]["body"]["has_foot"])
+                self.assertEqual(d["verdict"], "PASS")
+                self.assertEqual(d["fail_reasons"], [])
                 # 导出 GLB：动作名、槽/通道数与关键帧摘要
                 g = _glb_json(out_glb)
                 anims = {a.get("name"): a for a in g.get("animations", [])}
@@ -93,6 +100,27 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
                 self.assertGreater(len(act.get("channels", [])), 0)
                 key_counts = {g["accessors"][s["input"]]["count"] for s in act.get("samplers", [])}
                 self.assertIn(25, key_counts)
+
+
+    def test_fault_injection_rejects_excess_stretch(self):
+        """负控：把下腿列底环错绑到骨盆，真实 run 必须报 FAIL 且 rc!=0。"""
+        with tempfile.TemporaryDirectory() as td:
+            bad_glb = os.path.join(td, "bad_stretch.glb")
+            gen = self._run(MAKE, "--out", bad_glb, "--fault", "stretch")
+            self.assertEqual(gen.returncode, 0, (gen.stdout + gen.stderr)[-2000:])
+            out_glb = os.path.join(td, "run.glb")
+            outdir = os.path.join(td, "out")
+            r = self._run(ROOT / "anim" / "anim_ik_run.py", bad_glb, out_glb,
+                          "--out", outdir, "--edge-metric")
+            log = (r.stdout or "") + "\n" + (r.stderr or "")
+            self.assertNotEqual(r.returncode, 0, log[-3000:])
+            self.assertIn("VERDICT FAIL", log)
+            self.assertIn("GATE_FAIL", log)
+            d = json.loads((Path(outdir) / "run_ik.json").read_text(encoding="utf-8"))
+            self.assertEqual(d["verdict"], "FAIL")
+            self.assertGreater(d["max_edge_ratio"], 1.5)
+            self.assertTrue(any("max_edge_ratio" in x for x in d["fail_reasons"]))
+            self.assertLessEqual(d["sole_max_mm"], 2.0)
 
 
 if __name__ == "__main__":

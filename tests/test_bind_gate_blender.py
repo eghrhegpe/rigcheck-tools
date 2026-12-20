@@ -29,6 +29,9 @@ class TestBindGateBlenderFixture(unittest.TestCase):
     def setUpClass(cls):
         cls.exe = try_find()
         if not cls.exe:
+            strict = os.environ.get("RIGCHECK_REQUIRE_BLENDER") == "1" or "RIGCHECK_BLENDER" in os.environ
+            if strict:
+                raise RuntimeError("必须运行真实 Blender，但找不到可执行文件（禁止跳过）")
             raise unittest.SkipTest("跳过（不算通过）：找不到 blender")
 
     def _run(self, *args, timeout=180):

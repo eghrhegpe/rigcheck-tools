@@ -43,6 +43,7 @@ python3 infrastructure/inventory/split_plan.py scan bind --min-lines 80 --json /
 - **B4 已完成**：`bind/bind_views.py` 抽成 `ViewOptions`/`ViewRenderContext`、`parse_custom_states`、`parse_view_options`、`prepare_view_targets`、`configure_view_scene`、`aim_view`、`apply_pose_state`、`auto_heat_vmax`、`render_view_rows`、`finish_view_delivery`；`main` 370 → 约 90 行；`tests/test_bind_views.py` 25 → 30 项，`test_bind_views_iso.py` 6 项通过。
 - **Part 2 已完成**（`236c3d20`）：`tools/glb/glb_gate.py::gate` 拆为 `scan_glb`（单次遍历测量事实）+ `apply_structure_findings`/`apply_split_findings`/`scan_animation_keys`/`apply_animation_findings`/`apply_anatomy_findings`；新增 `tests/test_glb_gate_stages.py` 6 项边界测试；真实夹具报告逐字段 EQUAL。
 - **Part 3 已完成**（`e9e97f43`）：新增 `fixtures/make_gait_fixture.py`（17 骨 / 168 顶点 / 128 面，含跨膝 0.5/0.5 混合权重柱）与 `tests/test_anim_gait_blender.py`；`anim/anim_ik_gait.py` 报告新增 `knee_forward_min_mm`/`pelvis_z_range_mm`/`max_edge_ratio`（`--edge-metric` 可选，默认关闭不增常态开销）；真实 Blender walk/run `VERDICT PASS`，基线测试通过。
+- **审核跟进（检测能力验证）**：步态判据抽到 `core/anim_ik_math.evaluate_gait_verdict`，将滑步、膝盖前向、异常拉伸纳入拒判，报告新增 `verdict`/`fail_reasons`；夹具增加 `--fault stretch` 负控，真实 Blender `run` 实测 `max_edge_ratio=1.851` → `VERDICT FAIL`、rc=1；纯判据测试覆盖滑步/反关节/拉伸/离地/裙摆注入。CI：`test_anim_gait_blender.py`、`test_bind_gate_blender.py`、`test_bind_probe_deform.py` 移入 `NATIVE_BLENDER_TESTS` 强制真实 Blender 执行（缺环境/跳过即失败），移除对应 ENV/BPY 跳过基线；步态测试去掉硬编码 pylib 路径。
 
 ## Phase B1：`bind/bind_gate.py`
 目标：`main` 900 → ≤ 200 行；单个新 helper ≤ 150 行；不改变任何判词与 JSON 字段。
