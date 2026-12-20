@@ -93,15 +93,18 @@ def _island_density(g, uv, tex: int) -> tuple[np.ndarray, np.ndarray, dict]:
     dens = np.zeros(n)
     dens[ok] = tex * np.sqrt(i2[ok] / i3[ok])
     # 按 3D 面积加权的分位
-    w = i3[ok]
-    d = dens[ok]
-    order = np.argsort(d)
-    cum = np.cumsum(w[order]) / w.sum()
-    q = {f"p{p}": float(d[order][np.searchsorted(cum, p / 100)]) for p in (5, 50, 95)}
+    q = _weighted_quantiles(dens[ok], i3[ok])
     return dens[lab], a3, {"islands": int(n), **{k: round(v) for k, v in q.items()},
                            "global": round(tex * np.sqrt(i2.sum() / i3.sum())),
                            "_dens_isl": dens[ok], "_w_isl": i3[ok],
                            "_uv_isl": i2[ok], "_lab": lab, "_n": int(n), "need": None}
+
+
+def _weighted_quantiles(d, w):
+    """按权重 w 对 d 求 p5/p50/p95 分位。"""
+    order = np.argsort(d)
+    cum = np.cumsum(w[order]) / w.sum()
+    return {f"p{p}": float(d[order][np.searchsorted(cum, p / 100)]) for p in (5, 50, 95)}
 
 
 def _panel_base(img, tex: int | None) -> Image.Image:
@@ -151,6 +154,44 @@ def _panel_density(geom: _GeomBundle, dens_per_face) -> Image.Image:
     return B
 
 
+def _accumulate_triangle(occ, tri):
+    """把单个三角形的像素覆盖累加进占用栅格（像素中心重心判定）。"""
+    x0i, y0i = int(np.floor(tri[:, 0].min())), int(np.floor(tri[:, 1].min()))
+    x1i, y1i = int(np.ceil(tri[:, 0].max())), int(np.ceil(tri[:, 1].max()))
+    x0i, y0i = max(x0i, 0), max(y0i, 0)
+    x1i, y1i = min(x1i, S - 1), min(y1i, S - 1)
+    if x1i <= x0i or y1i <= y0i:
+        return
+    yy, xx = np.mgrid[y0i:y1i + 1, x0i:x1i + 1]
+    px, py = xx + 0.5, yy + 0.5
+    d = ((tri[1, 1] - tri[2, 1]) * (tri[0, 0] - tri[2, 0]) + (tri[2, 0] - tri[1, 0]) * (tri[0, 1] - tri[2, 1]))
+    if abs(d) < 1e-9:
+        return
+    w0 = ((tri[1, 1] - tri[2, 1]) * (px - tri[2, 0]) + (tri[2, 0] - tri[1, 0]) * (py - tri[2, 1])) / d
+    w1 = ((tri[2, 1] - tri[0, 1]) * (px - tri[2, 0]) + (tri[0, 0] - tri[2, 0]) * (py - tri[2, 1])) / d
+    w2 = 1 - w0 - w1
+    inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+    occ[yy[inside], xx[inside]] += 1
+
+
+def _occupancy_rgb(occ):
+    """占用计数 -> 空置黑 / 覆盖绿 / 重叠洋红。"""
+    rgb = np.zeros((S, S, 3), dtype=np.uint8)
+    rgb[occ > 0] = (60, 170, 90)
+    rgb[occ > 1] = (214, 56, 190)
+    return rgb
+
+
+def _island_brightness_map(F, UV, kf):
+    """逐面按岛面积份额画明度蒙版并归一为 0–1 数组。"""
+    Wm = Image.new("L", (S, S), 0)
+    dwm = ImageDraw.Draw(Wm)
+    for f, kv in zip(F, kf):
+        p3 = [(float(UV[i, 0]) * S, (1 - float(UV[i, 1])) * S) for i in f]
+        dwm.polygon(p3, fill=int(kv * 255))
+    return np.asarray(Wm, dtype=np.float32)[..., None] / 255.0
+
+
 def _panel_occupancy(geom: _GeomBundle) -> Image.Image:
     """③ 空置 / 重叠：逐三角形精确栅格，按 3D 面积份额压暗碎岛。"""
     F, UV, a3, lab_f, n_isl = geom
@@ -158,43 +199,18 @@ def _panel_occupancy(geom: _GeomBundle) -> Image.Image:
     pix[:, :, 1] = S - pix[:, :, 1]
     occ = np.zeros((S, S), dtype=np.uint8)
     for tri in pix:
-        x0i, y0i = int(np.floor(tri[:, 0].min())), int(np.floor(tri[:, 1].min()))
-        x1i, y1i = int(np.ceil(tri[:, 0].max())), int(np.ceil(tri[:, 1].max()))
-        x0i, y0i = max(x0i, 0), max(y0i, 0)
-        x1i, y1i = min(x1i, S - 1), min(y1i, S - 1)
-        if x1i <= x0i or y1i <= y0i:
-            continue
-        yy, xx = np.mgrid[y0i:y1i + 1, x0i:x1i + 1]
-        px, py = xx + 0.5, yy + 0.5
-        d = ((tri[1, 1] - tri[2, 1]) * (tri[0, 0] - tri[2, 0]) + (tri[2, 0] - tri[1, 0]) * (tri[0, 1] - tri[2, 1]))
-        if abs(d) < 1e-9:
-            continue
-        w0 = ((tri[1, 1] - tri[2, 1]) * (px - tri[2, 0]) + (tri[2, 0] - tri[1, 0]) * (py - tri[2, 1])) / d
-        w1 = ((tri[2, 1] - tri[0, 1]) * (px - tri[2, 0]) + (tri[0, 0] - tri[2, 0]) * (py - tri[2, 1])) / d
-        w2 = 1 - w0 - w1
-        inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
-        occ[yy[inside], xx[inside]] += 1
-    rgb = np.zeros((S, S, 3), dtype=np.uint8)
-    rgb[occ > 0] = (60, 170, 90)
-    rgb[occ > 1] = (214, 56, 190)
+        _accumulate_triangle(occ, tri)
+    rgb = _occupancy_rgb(occ)
     kf = _island_brightness(lab_f, a3, n_isl)
-    Wm = Image.new("L", (S, S), 0)
-    dwm = ImageDraw.Draw(Wm)
-    for f, kv in zip(F, kf):
-        p3 = [(float(UV[i, 0]) * S, (1 - float(UV[i, 1])) * S) for i in f]
-        dwm.polygon(p3, fill=int(kv * 255))
-    wf = np.asarray(Wm, dtype=np.float32)[..., None] / 255.0
+    wf = _island_brightness_map(F, UV, kf)
     return Image.fromarray((rgb.astype(np.float32) * wf).astype(np.uint8))
 
 
-def _add_worst_island_inset(A, img, geom: _GeomBundle, dens_per_face, need: float) -> None:
-    """在①角标贴最糊岛的 1:1 原生像素窗口。"""
-    F, UV, a3, lab_f, n_isl = geom
-    inset = 340
+def _pick_inset_island(lab_f, a3, dens_per_face, need, n_isl):
+    """选角标岛：密度不达标且 3D 面积最大的糊岛；否则取大面积样本岛。"""
     area_w = np.bincount(lab_f, weights=a3, minlength=n_isl)
     dens_all = np.full(n_isl, 1e9)
     dens_all[lab_f] = dens_per_face
-    # 选"最大的一块糊岛"：密度低于要求的岛里，3D 面积最大那块；没有这类岛就取密度最低的
     starved_ids = np.where((dens_all < need) & (area_w > 0.01))[0]
     if len(starved_ids):
         worst = int(starved_ids[int(np.argmax(area_w[starved_ids]))])
@@ -203,6 +219,15 @@ def _add_worst_island_inset(A, img, geom: _GeomBundle, dens_per_face, need: floa
         big = np.where(area_w > np.percentile(area_w[area_w > 0], 90))[0]
         worst = int(big[int(np.argmax(area_w[big]))]) if len(big) else 0
         picked = "样本岛"
+    return worst, picked, area_w, dens_all
+
+
+def _add_worst_island_inset(A, img, geom: _GeomBundle, dens_per_face, need: float) -> None:
+    """在①角标贴最糊岛的 1:1 原生像素窗口。"""
+    F, UV, a3, lab_f, n_isl = geom
+    inset = 340
+    worst, picked, area_w, dens_all = _pick_inset_island(
+        lab_f, a3, dens_per_face, need, n_isl)
     m = lab_f == worst
     uv_w = UV[F[m]].reshape(-1, 2)
     cx_u, cy_u = uv_w[:, 0].mean(), uv_w[:, 1].mean()
@@ -242,6 +267,11 @@ def _draw_header(out, label: str, tex, stat, need: float) -> None:
            font=_font(28), fill=(232, 176, 48) if ut > 0.3 else (150, 150, 150))
     d.text((20 + (S + 20) * 2, 52), "（③ 里这些碎岛已压暗；亮绿=真占身体）",
            font=_font(20), fill=(140, 140, 140))
+    _draw_panel_labels(d)
+
+
+def _draw_panel_labels(d) -> None:
+    """三栏底部的固定栏目标题。"""
     for lab, x in (("① 贴图 + UV 岛边界（角标 1:1）", 20), ("② 密度热力（UV 空间）", 20 + S + 20),
                    ("③ 空置/重叠（同按 3D 份额压暗）", 20 + (S + 20) * 2)):
         d.text((x, HDR - 30), lab, font=_font(20), fill=(150, 150, 150))
@@ -289,17 +319,21 @@ def _draw_colorbar(out, preset: str, need: float) -> None:
            font=_font(20), fill=(140, 140, 140))
 
 
+def _apply_stat_fractions(stat: dict, need: float) -> None:
+    """把预置要求换算成三块面积占比读数：碎岛贴图占比、欠密度占比、4× 富余占比。"""
+    w, dd, uv_isl = stat["_w_isl"], stat["_dens_isl"], stat["_uv_isl"]
+    tiny = (w / max(w.sum(), 1e-9)) < 0.01
+    stat["uv_on_tiny"] = float(uv_isl[tiny].sum() / max(uv_isl.sum(), 1e-9))
+    stat["starved_frac"] = float(w[dd < need].sum() / max(w.sum(), 1e-9))
+    stat["over_frac"] = float(w[dd > 4 * need].sum() / max(w.sum(), 1e-9))
+
+
 def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Image.Image:
     g, uv, img, tex, _area = _load(glb)
     dens_per_face, a3, stat = _island_density(g, uv, tex or 2048)
     lab_f, n_isl = stat["_lab"], stat["_n"]
     need = vc.px_per_m(preset)
-    w, dd = stat["_w_isl"], stat["_dens_isl"]
-    uv_isl = stat["_uv_isl"]
-    tiny = (w / max(w.sum(), 1e-9)) < 0.01
-    stat["uv_on_tiny"] = float(uv_isl[tiny].sum() / max(uv_isl.sum(), 1e-9))
-    stat["starved_frac"] = float(w[dd < need].sum() / max(w.sum(), 1e-9))
-    stat["over_frac"] = float(w[dd > 4 * need].sum() / max(w.sum(), 1e-9))
+    _apply_stat_fractions(stat, need)
 
     geom = _GeomBundle(np.asarray(g.faces, dtype=np.int64), np.asarray(uv, dtype=np.float64),
                        a3, lab_f, n_isl)
