@@ -2262,7 +2262,7 @@ def _post_defect(h, req):
 
 
 class _PostSink:
-    """把现有 `_post_*` 处理体包成可在线程里跑的 callable（只依赖 h._json，入队执行不必伪造 socket）。"""
+    """把现有 `_post_*` 处理体包成线程可执行 callable（仅依赖 h._json）。"""
 
     def __init__(self):
         self.code = 200

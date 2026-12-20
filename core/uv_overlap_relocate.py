@@ -10,7 +10,7 @@ from core import uv_params as _uv_params
 from core.uv_chart_partition import (
     _chart_uv_ids, _chart_uv_ownership, split_shared_uv_indices,
 )
-from core.uv_overlap_audit import _scan_cross_chart_overlaps
+from core.uv_overlap_scan import _scan_cross_chart_overlaps
 
 
 def _chart_tris(VT, F, FT, faces):

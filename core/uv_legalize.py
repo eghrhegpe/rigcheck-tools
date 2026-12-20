@@ -5,7 +5,7 @@
 保持 `tools/uv/uv_legalize.py` 模块别名、既有 monkeypatch 路径与调用方兼容：
   uv_chart_partition  : 合法子 chart 划分、空间二分、拆缝、共享 VT 拆分、整岛回正
   uv_chart_repair     : 单面修复、退化微三角推正、整图非法 chart 预修复
-  uv_overlap_audit    : 跨岛重叠扫描、灰区审计、whole atlas/roundtrip 审计
+  uv_overlap_scan     : 跨岛重叠扫描、灰区审计、whole atlas/roundtrip 审计
   uv_overlap_relocate : 占用栅格、空闲平移、事务平移与缩放学消解
   uv_atlas_io         : 零 UV 补位、零面积三角、OBJ 写出与回读几何校验
   uv_atlas_pipeline   : xatlas 排料与端到端合法化编排
@@ -22,7 +22,7 @@ from core.uv_chart_repair import (  # noqa: F401
     _NudgeState, nudge_degenerate_faces, _REPAIR_ILLEGAL_DEFAULTS, normalize_repair_illegal_params,
     _RepairIllegalState, repair_illegal_charts,
 )
-from core.uv_overlap_audit import (  # noqa: F401
+from core.uv_overlap_scan import (  # noqa: F401
     _tri_records, find_cross_chart_overlaps, _REPAIR_CROSS_PAIR_LIMIT, _scan_cross_chart_overlaps,
     _scan_pairs, _scan_pairs_dual, subthreshold_overlap_audit, _whole_chart_aggregate,
     _WHOLE_ATLAS_DEFAULTS, normalize_whole_atlas_audit_params, _WholeAtlasState, whole_atlas_audit,
