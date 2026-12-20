@@ -5975,6 +5975,15 @@ class TestViewerPayloadPerf(unittest.TestCase):
         uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
         self.assertIn("compact=1", uv_js, "判读页应请求紧凑几何")
 
+    def test_g1_jump_opens_uv_density_preview(self):
+        # V2 联动：G1 高亮 HUD 的「查看对应 UV 岛」必须拉起 UV 3D 预览，
+        # 只切页签的话 uvFaceSelection 对拍不会跑，岛选择永远不出现。
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        start = app.index("查看对应 UV 岛")
+        block = app[start:app.index("};", start)]
+        self.assertIn("openUVDensityPreview()", block,
+                      "跳转按钮必须调用 openUVDensityPreview 触发借视口与岛对拍")
+
     def test_uv_error_states_are_visible_and_retryable(self):
         """2026-12-06 可靠性：3D 报错要传给 2D；读数错误不落缓存；缺图给重出命令。"""
         uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")

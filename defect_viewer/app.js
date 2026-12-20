@@ -2820,6 +2820,7 @@ function toggleFindingHighlight(f) {
       jump.onclick = () => {
         document.querySelector('#rail button[data-tab="uv"]')?.click();
         if (curTab === 'uv') setPageTab('read');
+        openUVDensityPreview();
       };
       t.append(jump);
     }
