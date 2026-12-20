@@ -42,30 +42,25 @@ def judge_empty_state(env_ready, sample):
     return hidden, json.dumps(sample, ensure_ascii=False), False
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨")
-    ap.add_argument("--serve-port", type=int, default=9000)
-    ap.add_argument("--cdp-port", type=int, default=9251)
-    a = ap.parse_args()
+_DISPOSE_KW = ("平涂", "取色", "扩 UV", "留档", "known_limits", "单图集",
+               "draw call", "不受限", "重跑", "回生成端")
+_BAND_KW = ("脚", "腿", "臀", "胸", "腰", "颈", "肩", "头", "顶")
 
-    async def run():
-        # 本脚本不自起 serve，指到 --serve-port（默认 9000）上已在跑的控制台
-        async with cdp_session(a.serve_port, a.cdp_port, with_serve=False, prefix="uvhot") as cdp:
-            ev = cdp.ev
-            checks = []
-            def check(name, ok, detail=""):
-                checks.append({"name": name, "ok": bool(ok), "detail": detail})
-                print(("  ✅ " if ok else "  × ") + name + (f" — {detail}" if detail else ""))
 
-            await cdp.emulate()
-            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=uv")
-            ok = await cdp.wait("!!window.__viewerReady && !document.getElementById('uvHot').hidden "
-                                "&& document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length > 0", 30)
-            n_pts = await ev("document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length")
-            check("A UV 页热区面板渲染出投影点", ok, f"ready={ok}, pts={n_pts}")
+def _add_check(checks, name, ok, detail=""):
+    checks.append({"name": name, "ok": bool(ok), "detail": detail})
+    print(("  ✅ " if ok else "  × ") + name + (f" — {detail}" if detail else ""))
 
-            shell = await ev("""(() => ({
+
+async def _check_hot_panel(cdp, a, add):
+    ev = cdp.ev
+    await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=uv")
+    ok = await cdp.wait("!!window.__viewerReady && !document.getElementById('uvHot').hidden "
+                        "&& document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length > 0", 30)
+    n_pts = await ev("document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length")
+    add("A UV 页热区面板渲染出投影点", ok, f"ready={ok}, pts={n_pts}")
+
+    shell = await ev("""(() => ({
               hidden: document.getElementById('uvHot').hidden,
               srcBtns: document.querySelectorAll('[data-testid=vw-uv-hot-srcbtn]').length,
               pts: document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length,
@@ -73,75 +68,95 @@ def main():
               detail: document.getElementById('uvHotDetail').textContent.trim(),
               tip: document.querySelector('#uvHotDetail .uv-hot-tip')?.textContent.trim() || ''
             }))()""")
-            check("B 默认报告有 src 标注与详情", shell["srcBtns"] >= 1 and shell["pts"] >= 3
-                  and "中位" in shell["src"] and "选中热区" in shell["detail"],
-                  f"srcBtns={shell['srcBtns']} pts={shell['pts']}")
-            # C 的关键词跟着 139 五轮的三问处置文案改：旧列表（平涂/取色/部位/扩 UV）
-            # 对应的是「拿 verdict 串正则猜」那版措辞，现在文案出自 UV_DISPOSE[code]，
-            # 判据不变——必须同时给出**部位**与**处置**。
-            DISPOSE_KW = ("平涂", "取色", "扩 UV", "留档", "known_limits", "单图集",
-                          "draw call", "不受限", "重跑", "回生成端")
-            BAND_KW = ("脚", "腿", "臀", "胸", "腰", "颈", "肩", "头", "顶")
-            check("C 指导文案含部位与处置", any(k in shell["tip"] for k in DISPOSE_KW)
-                  and any(k in shell["tip"] for k in BAND_KW), shell["tip"][:90])
+    add("B 默认报告有 src 标注与详情", shell["srcBtns"] >= 1 and shell["pts"] >= 3
+        and "中位" in shell["src"] and "选中热区" in shell["detail"],
+        f"srcBtns={shell['srcBtns']} pts={shell['pts']}")
+    # C 的关键词跟着 139 五轮的三问处置文案改：旧列表（平涂/取色/部位/扩 UV）
+    # 对应的是「拿 verdict 串正则猜」那版措辞，现在文案出自 UV_DISPOSE[code]，
+    # 判据不变——必须同时给出**部位**与**处置**。
+    add("C 指导文案含部位与处置", any(k in shell["tip"] for k in _DISPOSE_KW)
+        and any(k in shell["tip"] for k in _BAND_KW), shell["tip"][:90])
 
-            # 点第二个投影点 → 详情切换
-            before = shell["detail"]
-            await ev("document.querySelectorAll('[data-testid=vw-uv-hot-pt]')[1].click()")
-            await asyncio.sleep(0.4)
-            picked = await ev("""(() => ({
+    before = shell["detail"]
+    await ev("document.querySelectorAll('[data-testid=vw-uv-hot-pt]')[1].click()")
+    await asyncio.sleep(0.4)
+    picked = await ev("""(() => ({
               detail: document.getElementById('uvHotDetail').textContent.trim(),
               onIdx: [...document.querySelectorAll('[data-testid=vw-uv-hot-pt]')]
                      .findIndex(e => e.classList.contains('on'))
             }))()""")
-            check("D 点选热区切换详情与高亮", picked["onIdx"] == 1 and picked["detail"] != before,
-                  f"onIdx={picked['onIdx']}")
+    add("D 点选热区切换详情与高亮", picked["onIdx"] == 1 and picked["detail"] != before,
+        f"onIdx={picked['onIdx']}")
+    return shell
 
-            # 多报告切换（丛雨有 textured + sym_animated 两份）
-            if shell["srcBtns"] >= 2:
-                await ev("document.querySelectorAll('[data-testid=vw-uv-hot-srcbtn]')[1].click()")
-                await asyncio.sleep(0.4)
-                switched = await ev("""(() => ({
+
+async def _check_report_switch(cdp, shell, add):
+    ev = cdp.ev
+    if shell["srcBtns"] >= 2:
+        await ev("document.querySelectorAll('[data-testid=vw-uv-hot-srcbtn]')[1].click()")
+        await asyncio.sleep(0.4)
+        switched = await ev("""(() => ({
                   src: document.getElementById('uvHotSrc').textContent.trim(),
                   pts: document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length,
                   on: document.querySelectorAll('[data-testid=vw-uv-hot-srcbtn].on').length
                 }))()""")
-                check("E 切换报告更新热区", switched["on"] == 1 and switched["pts"] >= 3,
-                      switched["src"][:70])
-            else:
-                check("E 切换报告更新热区", True, "单报告资产，跳过")
+        add("E 切换报告更新热区", switched["on"] == 1 and switched["pts"] >= 3,
+            switched["src"][:70])
+    else:
+        add("E 切换报告更新热区", True, "单报告资产，跳过")
 
-            png = os.path.join(str(reports_root()), "uv_hot.png")
-            await cdp.shot(png)
 
-            # 空态：无 UV 读数的资产应隐藏热区面板（蕾娜 reports=0）
-            # R38-F69/F74：原 `sleep(2.5)` 不等就绪 + 取值直接下标（JS 抛错时 ev 返回 None
-            # → TypeError 崩、连 VERDICT 都打不出，且"没就绪"被当"面板没隐藏"的假红）。
-            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote('千恋万花-蕾娜')}&tab=uv")
-            f_ready = await cdp.wait("!!window.__viewerReady", 30)
-            f_sample = None
-            if f_ready:
-                f_sample = await ev("""(() => ({
+async def _check_empty_state(cdp, a, add):
+    ev = cdp.ev
+    # 空态：无 UV 读数的资产应隐藏热区面板（蕾娜 reports=0）
+    # R38-F69/F74：原 `sleep(2.5)` 不等就绪 + 取值直接下标（JS 抛错时 ev 返回 None
+    # → TypeError 崩、连 VERDICT 都打不出，且"没就绪"被当"面板没隐藏"的假红）。
+    await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote('千恋万花-蕾娜')}&tab=uv")
+    ready = await cdp.wait("!!window.__viewerReady", 30)
+    sample = None
+    if ready:
+        sample = await ev("""(() => ({
                   ready: !!window.__viewerReady,
                   hidden: document.getElementById('uvHot').hidden
                 }))()""", on_error="dict")
-            ok_f, detail_f, env_blocked = judge_empty_state(f_ready, f_sample)
-            check("F 无热区读数资产隐藏面板", ok_f, detail_f)
+    ok, detail, env_blocked = judge_empty_state(ready, sample)
+    add("F 无热区读数资产隐藏面板", ok, detail)
+    return env_blocked
 
-            failed = [c for c in checks if not c["ok"]]
-            if not failed:
-                verdict = "PASS"
-            elif env_blocked and len(failed) == 1:
-                verdict = "UNKNOWN"     # 没量到 ≠ 业务不过（R38-F74）
-            else:
-                verdict = "FAIL"
-            return {"checks": checks, "verdict": verdict}
 
-    result = asyncio.run(run())
+def _verdict(checks, env_blocked):
+    failed = [c for c in checks if not c["ok"]]
+    if not failed:
+        return "PASS"
+    if env_blocked and len(failed) == 1:
+        return "UNKNOWN"     # 没量到 ≠ 业务不过（R38-F74）
+    return "FAIL"
+
+
+async def _run_checks(a):
+    # 本脚本不自起 serve，指到 --serve-port（默认 9000）上已在跑的控制台
+    async with cdp_session(a.serve_port, a.cdp_port, with_serve=False, prefix="uvhot") as cdp:
+        checks = []
+        add = lambda name, ok, detail="": _add_check(checks, name, ok, detail)
+        await cdp.emulate()
+        shell = await _check_hot_panel(cdp, a, add)
+        await _check_report_switch(cdp, shell, add)
+        png = os.path.join(str(reports_root()), "uv_hot.png")
+        await cdp.shot(png)
+        env_blocked = await _check_empty_state(cdp, a, add)
+        return {"checks": checks, "verdict": _verdict(checks, env_blocked)}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--asset", default="千恋万花-丛雨")
+    ap.add_argument("--serve-port", type=int, default=9000)
+    ap.add_argument("--cdp-port", type=int, default=9251)
+    a = ap.parse_args(argv)
+    result = asyncio.run(_run_checks(a))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("VERDICT:", result["verdict"])
     return {"PASS": 0, "FAIL": 1}.get(result["verdict"], 2)
-
 
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))
