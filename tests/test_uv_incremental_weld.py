@@ -270,6 +270,29 @@ class TestIncrementalWeld(unittest.TestCase):
         self.assertEqual(len(r0), len(set(seeds)))
         self.assertGreaterEqual(len(r1), len(r0))
 
+    def test_search_legal_alpha_refines_beyond_half(self):
+        """满步非法但 0.75 仍合法时，应二分找到 0.5 以上的最大合法步长。"""
+        V = np.zeros((3, 3), float)
+        uv = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
+
+        def apply_fn(alpha):
+            cand = uv.copy()
+            cand[2, 1] = 1.0 - (4.0 / 3.0) * alpha  # >0 当且仅当 alpha < 0.75
+            return cand
+
+        a, best_uv, audit = W._search_legal_alpha(
+            V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20)
+        self.assertGreater(a, 0.74)
+        self.assertLessEqual(a, 0.75)
+        self.assertIsNotNone(best_uv)
+        self.assertEqual(audit.get("flipped", 0), 0)
+        ok, _ = W._legal_on_faces(V, apply_fn(0.75), [[0, 1, 2]], [[0, 1, 2]], [0])
+        self.assertFalse(ok)
+        # 粗步长备选仍取 1/2^k 档位，作为独立合法基态保留
+        a_coarse, _, _ = W._search_legal_alpha(
+            V, uv, [[0, 1, 2]], [[0, 1, 2]], [0], apply_fn, 20, refine=False)
+        self.assertAlmostEqual(a_coarse, 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

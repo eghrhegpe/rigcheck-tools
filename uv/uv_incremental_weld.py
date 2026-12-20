@@ -293,8 +293,49 @@ def _seam_component_groups(comp, pairs2):
     return out
 
 
+def _search_legal_alpha(V, uv, F, FT, all_faces, apply_fn, max_alpha_steps,
+                        refine=True):
+    """在 [0,1] 上搜索最大的合法插值步长。
+
+    refine=True 时先试满步，再在 [0,1] 二分上界，找到 0.5~1 之间更接近
+    合法边界的步长；refine=False 保留旧的 1, 1/2, 1/4... 粗步长作为独立备选。
+    所有试验仍走同一 _legal_on_faces 审计；找不到合法正步长返回 (0, None, None)。
+    """
+    steps = max(1, int(max_alpha_steps))
+    cand = apply_fn(1.0)
+    ok, info = _legal_on_faces(V, cand, F, FT, all_faces)
+    if ok:
+        return 1.0, cand, info
+    if not refine:
+        alpha = 0.5
+        for _ in range(steps - 1):
+            cand = apply_fn(alpha)
+            ok, info = _legal_on_faces(V, cand, F, FT, all_faces)
+            if ok:
+                return alpha, cand, info
+            alpha *= 0.5
+        return 0.0, None, None
+    lo, hi = 0.0, 1.0
+    best_a, best_uv, best_info = 0.0, None, None
+    for _ in range(steps - 1):
+        alpha = 0.5 * (lo + hi)
+        if alpha <= 1e-12:
+            break
+        cand = apply_fn(alpha)
+        ok, info = _legal_on_faces(V, cand, F, FT, all_faces)
+        if ok:
+            lo = alpha
+            best_a, best_uv, best_info = alpha, cand, info
+        else:
+            hi = alpha
+        if hi - lo <= 1e-7:
+            break
+    return best_a, best_uv, best_info
+
+
 def _fit_component_pair(V, uv, F, FT, vts_a, vts_b, cross_pairs, all_pairs,
-                        all_faces, max_alpha_steps, group_info, full_step_only=False):
+                        all_faces, max_alpha_steps, group_info, full_step_only=False,
+                        alpha_refine=True):
     gap_before = round(seam_uv_gap(uv, all_pairs), 8)
     ginfo = dict(group_info)
     P = np.array([uv[a] for a, _b in cross_pairs], float)  # 目标（岛 A）
@@ -341,23 +382,26 @@ def _fit_component_pair(V, uv, F, FT, vts_a, vts_b, cross_pairs, all_pairs,
     best_cand = None
     best_ginfo = None
     for split in (0.0, 1.0, 0.5):
-        alpha = 1.0
-        for _ in range(1 if full_step_only else max(1, int(max_alpha_steps))):
-            cand = _apply_split(split, alpha)
-            ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
-            if ok:
-                gap_after = round(seam_uv_gap(cand, all_pairs), 8)
-                if best_ginfo is None or alpha > best_ginfo["accepted_alpha"]:
-                    best_cand = cand
-                    best_ginfo = dict(ginfo)
-                    best_ginfo.update({"accepted_alpha": float(alpha),
-                                       "placement_split": float(split),
-                                       "audit": finfo, "gap_after": gap_after})
-                if alpha >= 1.0:
-                    ginfo.update(best_ginfo)
-                    return cand, ginfo
-                break
-            alpha *= 0.5
+        if full_step_only:
+            a, cand, finfo = _search_legal_alpha(
+                V, uv, F, FT, all_faces,
+                lambda alpha, sp=split: _apply_split(sp, alpha), 1, refine=alpha_refine)
+        else:
+            a, cand, finfo = _search_legal_alpha(
+                V, uv, F, FT, all_faces,
+                lambda alpha, sp=split: _apply_split(sp, alpha), max_alpha_steps,
+                refine=alpha_refine)
+        if a > 0.0:
+            gap_after = round(seam_uv_gap(cand, all_pairs), 8)
+            if best_ginfo is None or a > best_ginfo["accepted_alpha"]:
+                best_cand = cand
+                best_ginfo = dict(ginfo)
+                best_ginfo.update({"accepted_alpha": float(a),
+                                   "placement_split": float(split),
+                                   "audit": finfo, "gap_after": gap_after})
+            if a >= 1.0:
+                ginfo.update(best_ginfo)
+                return cand, ginfo
     if best_cand is not None:
         ginfo.update(best_ginfo)
         return best_cand, ginfo
@@ -367,7 +411,7 @@ def _fit_component_pair(V, uv, F, FT, vts_a, vts_b, cross_pairs, all_pairs,
 
 
 def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
-                           all_faces, max_alpha_steps):
+                           all_faces, max_alpha_steps, alpha_refine=True):
     """对单个接缝组做刚体预对齐；两分量用 Procrustes 旋转+平移，多分量用平移最小二乘。"""
     gset = set(group_comps)
     grp_pairs = [(a, b) for a, b in pairs2
@@ -385,7 +429,7 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
         cross_pairs = [(a, b) if comp[a] == c_a else (b, a) for a, b in grp_pairs]
         best, info = _fit_component_pair(
             V, uv, F, FT, groups[c_a], groups[c_b], cross_pairs, grp_pairs,
-            all_faces, max_alpha_steps, ginfo)
+            all_faces, max_alpha_steps, ginfo, alpha_refine=alpha_refine)
         # 三点近似刚体并不总有唯一可用落位。完整拟合撞到邻岛时，
         # 试有界的三个双点拟合；仍以全部接缝点的残差选取，不跳过整图审计。
         if len(cross_pairs) == 3 and info["accepted_alpha"] < 1.0:
@@ -393,7 +437,8 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
                 trial, trial_info = _fit_component_pair(
                     V, uv, F, FT, groups[c_a], groups[c_b],
                     cross_pairs[:drop] + cross_pairs[drop + 1:], grp_pairs,
-                    all_faces, max_alpha_steps, ginfo, full_step_only=True)
+                    all_faces, max_alpha_steps, ginfo, full_step_only=True,
+                    alpha_refine=alpha_refine)
                 if (trial_info["accepted_alpha"] == 1.0
                         and trial_info["gap_after"] < info["gap_after"]):
                     best, info = trial, trial_info
@@ -422,18 +467,21 @@ def _align_component_group(V, uv, F, FT, comp, groups, pairs2, group_comps,
     ginfo["translation_max"] = float(np.max(np.abs(t))) if k else 0.0
     ginfo["gap_before"] = round(seam_uv_gap(uv, grp_pairs), 8)
     comp_vts = [groups[c] for c in group_comps]
-    alpha = 1.0
-    for _ in range(max(1, int(max_alpha_steps))):
+
+    def _apply_group_translation(alpha):
         cand = uv.copy()
         for ci, vts in enumerate(comp_vts):
             cand[vts] += alpha * t[ci]
-        ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
-        if ok:
-            ginfo["accepted_alpha"] = float(alpha)
-            ginfo["audit"] = finfo
-            ginfo["gap_after"] = round(seam_uv_gap(cand, grp_pairs), 8)
-            return cand, ginfo
-        alpha *= 0.5
+        return cand
+
+    a, cand, finfo = _search_legal_alpha(
+        V, uv, F, FT, all_faces, _apply_group_translation, max_alpha_steps,
+        refine=alpha_refine)
+    if a > 0.0:
+        ginfo["accepted_alpha"] = float(a)
+        ginfo["audit"] = finfo
+        ginfo["gap_after"] = round(seam_uv_gap(cand, grp_pairs), 8)
+        return cand, ginfo
     ginfo["gap_after"] = ginfo["gap_before"]
     ginfo["audit"] = {"rejected": True}
     return None, ginfo
@@ -599,7 +647,8 @@ def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None,
                      "overlap_pairs": int(best_score[2]) if best_score else None}
 
 
-def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
+def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=20,
+                      alpha_refine=True):
     """按 UV 连通分量求最佳刚体预对齐，再进入合法/重叠审计。
 
     单接缝组：两分量用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）；多分量用平移
@@ -625,7 +674,8 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
         any_accepted = False
         for grp in seam_groups:
             cand, ginfo = _align_component_group(
-                V, work, F, FT, comp, groups, pairs2, grp, all_faces, max_alpha_steps)
+                V, work, F, FT, comp, groups, pairs2, grp, all_faces, max_alpha_steps,
+                alpha_refine=alpha_refine)
             group_infos.append(ginfo)
             if cand is not None:
                 work = cand
@@ -649,7 +699,8 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
     # 用 2D Procrustes（只允许 det=+1 的旋转+平移，不缩放）先刚体对齐，仍走合法/重叠检查。
     if k == 2:
         best, ginfo = _align_component_group(
-            V, uv, F, FT, comp, groups, pairs2, involved, all_faces, max_alpha_steps)
+            V, uv, F, FT, comp, groups, pairs2, involved, all_faces, max_alpha_steps,
+            alpha_refine=alpha_refine)
         for key in ("rotation_deg", "accepted_alpha", "audit", "gap_after", "placement_split"):
             if key in ginfo:
                 info[key] = ginfo[key]
@@ -681,22 +732,24 @@ def rigid_prealign_uv(V, uv, F, FT, pairs, all_faces, max_alpha_steps=12):
         t = np.linalg.lstsq(A, rhs, rcond=None)[0]
     info["translation_max"] = float(np.max(np.abs(t))) if k else 0.0
     comp_vts = [groups[c] for c in involved]
-    best = uv.copy()
-    alpha = 1.0
-    for _ in range(max(1, int(max_alpha_steps))):
+
+    def _apply_translation(alpha):
         cand = uv.copy()
         for ci, vts in enumerate(comp_vts):
             cand[vts] += alpha * t[ci]
-        ok, finfo = _legal_on_faces(V, cand, F, FT, all_faces)
-        if ok:
-            info["accepted_alpha"] = float(alpha)
-            info["audit"] = finfo
-            info["gap_after"] = round(seam_uv_gap(cand, pairs2), 8)
-            return cand, info
-        alpha *= 0.5
+        return cand
+
+    a, cand, finfo = _search_legal_alpha(
+        V, uv, F, FT, all_faces, _apply_translation, max_alpha_steps,
+        refine=alpha_refine)
+    if a > 0.0:
+        info["accepted_alpha"] = float(a)
+        info["audit"] = finfo
+        info["gap_after"] = round(seam_uv_gap(cand, pairs2), 8)
+        return cand, info
     info["gap_after"] = info["gap_before"]
     info["audit"] = {"rejected": True}
-    return best, info
+    return uv.copy(), info
 
 
 def _triangles(F, FT):
@@ -1003,16 +1056,11 @@ def solve_local_uv(initial, rest_uv, F, FT, movable, seam_pairs, seam_strength,
 # 主流程
 # ---------------------------------------------------------------------------
 
-def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
-                          increments=(0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6),
-                          preserve=0.15, arap_weight=1.0, iterations=6,
-                          overlap_area_tol=1e-12, distortion_tol=0.02,
-                          max_alpha_steps=8):
-    """保留原 UV 初值的增量式切口缝合。
-
-    rings: 初始可动区环数；None=全岛。overlap/flip 时自动扩大 rings 重试。
-    返回 dict(status, VT, FT, report)。
-    """
+def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
+                                increments=(0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6),
+                                preserve=0.15, arap_weight=1.0, iterations=6,
+                                overlap_area_tol=1e-12, distortion_tol=0.02,
+                                max_alpha_steps=8, _prealign_refine=True):
     V = np.asarray(V, float) if V is not None else None
     orig = np.asarray(VT, float).copy()
     F = [[int(x) for x in f] for f in F]
@@ -1084,7 +1132,8 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
     tris = _triangles(F, FT)
     rest_dist = _distortion(orig, orig, tris)
     # 若切口两侧是被布局拉开的不同 UV 岛，先做刚体平移预对齐（不改局部形状、仍走合法性检查）
-    work_uv, pre_info = rigid_prealign_uv(V, orig, F, FT, pairs, all_faces)
+    work_uv, pre_info = rigid_prealign_uv(
+        V, orig, F, FT, pairs, all_faces, alpha_refine=_prealign_refine)
     if pre_info.get("accepted_alpha", 0.0) > 0.0:
         work_uv = work_uv
     else:
@@ -1263,6 +1312,8 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
             report["final_closure_options"] = repair_options
             report["status"] = last_code or "REJECT_DISTORTION"
             report["reason"] = "all_increments_rejected"
+            report["final_legal"] = False
+            report["final_audit"] = rejected[-1].get("info") if rejected else None
             report["rejected"] = rejected
             return {"status": report["status"], "VT": orig.copy(),
                     "FT": [list(x) for x in FT], "report": report}
@@ -1357,6 +1408,37 @@ def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
         report["reason"] = "seam_closed_and_legal"
         report.setdefault("final_closure_mode", "mean")
         return {"status": "WELDED", "VT": merged_uv, "FT": new_FT, "report": report}
+
+
+def incremental_seam_weld(V, VT, F, FT, seam_pairs, rings=4, max_rings=None,
+                          increments=(0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6),
+                          preserve=0.15, arap_weight=1.0, iterations=6,
+                          overlap_area_tol=1e-12, distortion_tol=0.02,
+                          max_alpha_steps=8):
+    """保留原 UV 初值的增量式切口缝合。
+
+    rings: 初始可动区环数；None=全岛。overlap/flip 时自动扩大 rings 重试。
+    先跑“最大合法预对齐步长”的二分精修；若整体失败，再独立跑一次旧的
+    1/2^k 粗步长预对齐作为备选合法基态。两条路都使用同一最终合法性/畸变审计，
+    谁成功就返回谁；两者都失败返回精修版结果。这样保留粗步长在密集布局中
+    错峰落位的优势，而不是用精修结果单向覆盖它。
+    """
+    kw = dict(rings=rings, max_rings=max_rings, increments=increments,
+              preserve=preserve, arap_weight=arap_weight, iterations=iterations,
+              overlap_area_tol=overlap_area_tol, distortion_tol=distortion_tol,
+              max_alpha_steps=max_alpha_steps)
+    primary = _incremental_seam_weld_impl(
+        V, VT, F, FT, seam_pairs, _prealign_refine=True, **kw)
+    if (primary.get("status") == "WELDED"
+            or not str(primary.get("status", "")).startswith("REJECT_")
+            or primary.get("status") in ("REJECT_ORIGINAL_INVALID", "REJECT_TOPOLOGY")):
+        return primary
+    coarse = _incremental_seam_weld_impl(
+        V, VT, F, FT, seam_pairs, _prealign_refine=False, **kw)
+    if coarse.get("status") == "WELDED":
+        coarse.setdefault("report", {})["prealign_fallback"] = "coarse_halving"
+        return coarse
+    return primary
 
 
 def seam_cut_length_mm(V, cut_edges):

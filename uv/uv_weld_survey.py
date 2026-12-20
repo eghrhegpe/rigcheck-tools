@@ -152,6 +152,7 @@ def _run_one(task):
         "final_legal": rep.get("final_legal"),
         "final_closure_mode": rep.get("final_closure_mode"),
         "final_closure_base": rep.get("final_closure_base"),
+        "prealign_fallback": rep.get("prealign_fallback"),
         "final_p99": dist.get("p99"),
         "final_max": dist.get("max"),
         "final_area_p99": dist.get("area_p99"),
