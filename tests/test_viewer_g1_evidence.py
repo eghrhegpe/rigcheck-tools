@@ -379,6 +379,31 @@ class TestStageSourceSnapshot(unittest.TestCase):
                 self.assertEqual(json.loads(out.read_bytes())["positions"], [[999, 999, 999]])
                 build.assert_called_once()
 
+    def test_touched_source_with_identical_bytes_reuses_verified_stage(self):
+        adir = "spring"
+        rec = {"dir": adir, "model_dirs": [{"dir": adir, "objs": ["a.obj"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "a.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src))), \
+                    mock.patch.object(_obj_three, "build", wraps=_obj_three.build) as build:
+                cold = self._query(adir, "a.obj")
+                later = src.stat().st_mtime_ns + 5 * 1_000_000_000
+                os.utime(src, ns=(later, later))   # 只动 mtime，字节不变
+                warm = self._query(adir, "a.obj")
+                self.assertEqual(warm, cold)
+                build.assert_called_once()
+                # 反向：字节变了但 mtime 比缓存旧，仍必须按内容指纹重建
+                changed = src.read_text(encoding="utf-8").replace("v 0 0 0", "v 3 0 0")
+                src.write_text(changed, encoding="utf-8")
+                os.utime(src, ns=(1_000_000_000, 1_000_000_000))
+                rebuilt = self._query(adir, "a.obj")
+                self.assertEqual(rebuilt["positions"][0], [3.0, 0.0, 0.0])
+                self.assertEqual(build.call_count, 2)
+
     def test_parts_cache_lint_and_viewer_agree_on_content_changes(self):
         import toollint
 

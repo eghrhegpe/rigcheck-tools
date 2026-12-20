@@ -1103,8 +1103,6 @@ def _stage_parts_snapshot(pj):
 
 def _read_stage_hit(out, src, parts_digest, version):
     try:
-        if os.path.getmtime(out) < os.path.getmtime(src):
-            return None
         body = Path(out).read_bytes()
         cached = json.loads(body)
         if (_stage_parts_issue(cached, parts_digest) or cached.get("stage_source_snapshot") != version
