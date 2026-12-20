@@ -87,6 +87,23 @@ check("rest 标题不出现 None", "None" not in cap2 and "°" not in cap2, cap2
 cap3 = cs.tile_caption({"state": "rest", "labels": {"front": "front · C3 fail"}}, "front")
 check("显式 labels 优先", cap3 == "front · C3 fail", cap3)
 
+# 5 新增显式阶段边界：自定义状态解析 / 选项解析
+rows = bv.parse_custom_states("Spin=Label:45X,B:10:20,Twist:45Y")
+check("自定义状态标签/单轴/双轴解析",
+      rows == [("Spin", "Label", 45.0, 0.0, 0.0), ("B", "B", 10.0, 0.0, 20.0),
+               ("Twist", "Twist", 0.0, 45.0, 0.0)], str(rows))
+opts, rc0 = bv.parse_view_options({"outdir": "/tmp/v", "preset": "parts", "res": "100x200",
+                                   "heat": "1", "quiet": "1"})
+check("选项解析：preset/res/heat/quiet", rc0 == 0 and opts is not None
+      and (opts.rw, opts.rh) == (100, 200) and opts.heat and opts.quiet
+      and len(opts.states) == 1 and opts.views == ["front", "right", "back"])
+opts2, rc2 = bv.parse_view_options({"outdir": "/tmp/v", "states": "A=Lab:30X", "views": "front"})
+check("选项解析：自定义 states", rc2 == 0 and opts2.states == [("A", "Lab", 30.0, 0.0, 0.0)])
+bad, rcb = bv.parse_view_options({"outdir": "/tmp/v", "views": "nope"})
+check("非法视角返回 rc=2 且不出选项", rcb == 2 and bad is None)
+bad2, rcb2 = bv.parse_view_options({})
+check("缺 outdir 返回 rc=2", rcb2 == 2 and bad2 is None)
+
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:

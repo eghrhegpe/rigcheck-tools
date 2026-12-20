@@ -29,6 +29,7 @@ import json
 import math
 import os
 import sys
+from dataclasses import dataclass
 
 try:
     import bpy
@@ -519,40 +520,81 @@ def _run_sheet(index, out, tile_w, root, sheet_py):
     return run_capture(py_argv(sheet_py, *argv, exe=_sheet_python()), inherit=True).returncode
 
 
-def main(argv=None) -> int:
-    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+@dataclass
+class ViewOptions:
+    outdir: str
+    tag: str
+    preset: str
+    states: list
+    views: list
+    rw: int
+    rh: int
+    heat: bool
+    thresh: float
+    vmax: float
+    quiet: bool
+
+
+@dataclass
+class ViewRenderContext:
+    """一次出图会话显式上下文：渲染行与收口交付共用，不再从 main locals 猜值。"""
+    sc: object
+    arm: object
+    meshes: list
+    outdir: str
+    tag: str
+    views: list
+    o: dict
+    heat: bool
+    hmode: str
+    gate_mm: float
+    vmax: float
+    topo: object
+    rest: list
+    wnames: list
+    dist: float
+    cam: object
+    overlay: tuple
+    bones_opt: object
+    base: dict
+    cam_center: object
+    cam_data: object
+
+
+def parse_custom_states(txt):
+    """`骨名[=标签]:ax:az,...` 或单轴 `骨名:45Y` → [(state,bone,ax,ay,az)]。"""
+    rows = []
+    for tok in str(txt).split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        q = tok.split(":")
+        lab = None
+        if "=" in q[0]:
+            lab, q[0] = q[0].split("=", 1)
+        bn = q[0].strip()
+        ax = ay = az = 0.0
+        if len(q) == 2 and q[1] and q[1][-1] in "XYZxyz":
+            v = float(q[1][:-1])
+            ax, ay, az = (v, 0.0, 0.0) if q[1][-1] in "Xx" else (
+                (0.0, v, 0.0) if q[1][-1] in "Yy" else (0.0, 0.0, v))
+        else:
+            ax = float(q[1]) if len(q) > 1 and q[1] else 0.0
+            az = float(q[2]) if len(q) > 2 and q[2] else 0.0
+        rows.append((lab or bn, bn, ax, ay, az))
+    return rows
+
+
+def parse_view_options(o):
+    """解析并校验 bind_views 参数；失败打印原提示并返回 (None, 2)。"""
     outdir = o.get("outdir")
     if not outdir:
         print("用法：-- --outdir <目录> [--preset arms|probe|parts] [--views front,side,back]",
               file=sys.stderr)
-        return 2
+        return None, 2
     tag = o.get("tag", "views")
     preset = str(o.get("preset", "arms"))
-    # 任意骨名逐条摆姿态：`骨名[=标签]:ax:az,...`。存在的理由：`preset` 里的骨名是硬编码
-    # DEF-*，同源带骨件（Tripo 的 L_CalfTwist01 一类）根本匹配不上，等于对着真值件没法取证。
-    def _parse_states(txt):
-        rows = []
-        for tok in str(txt).split(","):
-            tok = tok.strip()
-            if not tok:
-                continue
-            q = tok.split(":")
-            lab = None
-            if "=" in q[0]:
-                lab, q[0] = q[0].split("=", 1)
-            bn = q[0].strip()
-            ax = ay = az = 0.0
-            if len(q) == 2 and q[1] and q[1][-1] in "XYZxyz":
-                # 单轴写法：`L_CalfTwist01:45Y` = 只绕本地 Y（扭骨的轴向扭转）
-                v = float(q[1][:-1])
-                ax, ay, az = (v, 0.0, 0.0) if q[1][-1] in "Xx" else (
-                    (0.0, v, 0.0) if q[1][-1] in "Yy" else (0.0, 0.0, v))
-            else:
-                ax = float(q[1]) if len(q) > 1 and q[1] else 0.0
-                az = float(q[2]) if len(q) > 2 and q[2] else 0.0
-            rows.append((lab or bn, bn, ax, ay, az))
-        return rows
-    states = _parse_states(o["states"]) if o.get("states") else [
+    states = parse_custom_states(o["states"]) if o.get("states") else [
         (a, b, x, 0.0, z) for a, b, x, z in preset_states(preset)]
     if o.get("states"):
         print("VIEWS  STATES 自定义 %d 条" % len(states))
@@ -561,56 +603,43 @@ def main(argv=None) -> int:
     if bad_views:
         print("VIEWS 未知视角：%s（支持：%s）" % (", ".join(bad_views), ", ".join(VC.CANONICAL)),
               file=sys.stderr)
-        return 2
-    # tpose 并入前（papers/tpose_shot.py）默认 720x900；不给 --res 时保持旧默认，
-    # 否则 postbind_suite 的 T 姿图会静默换尺寸，两轮对比直接 INVALID。
-    default_res = "720x900" if str(o.get("preset", "arms")) == "tpose" else "420x600"
+        return None, 2
+    default_res = "720x900" if preset == "tpose" else "420x600"
     rw, rh = (int(x) for x in str(o.get("res", default_res)).lower().split("x"))
-    heat = bool(o.get("heat"))
-    thresh = float(o.get("heat-thresh", 5))
-    vmax = float(o.get("heat-max", 0))     # 默认自动量程（与 flow_args/注释口径一致）
-    quiet = "quiet" in o
+    return ViewOptions(outdir=outdir, tag=tag, preset=preset, states=states, views=views,
+                       rw=rw, rh=rh, heat=bool(o.get("heat")),
+                       thresh=float(o.get("heat-thresh", 5)),
+                       vmax=float(o.get("heat-max", 0)), quiet="quiet" in o), 0
 
-    _objs = list(bpy.data.objects)
-    arms = [x for x in _objs if x.type == "ARMATURE"]
+
+def prepare_view_targets():
+    """选主骨架/绑定网格并归一渲染可见性；失败返回 (None, [], 2)。"""
+    objs = list(bpy.data.objects)
+    arms = [x for x in objs if x.type == "ARMATURE"]
     if not arms:
         print("NO_ARMATURE")
-        return 2
-    # 多骨架文件（Tripo 件常见 Metarig + RIG-*）：与 cov/gate 同口径，挑绑定顶点最多的骨架
-    # （旧实现按网格件数，3 个小配件就能把主骨架骗走）。
-    arm, meshes = bs.pick_targets(_objs)
+        return None, [], 2
+    arm, meshes = bs.pick_targets(objs)
     if arm is None or not meshes:
         print("NO_MESH_UNDER_ARMATURE")
-        return 2
-    # 渲染可见性归一（2026-12-17 莲实测）：源件常把绑定件全部 hide_render=True（只剩
-    # SECTION_CUT 这类剖面辅助体可见）——旧流程只渲出那块切片，先触发 img_probe 空图/
-    # 覆盖不足崩溃，就算不崩也是在拿无关几何做「视觉联审」。出图前统一：绑定件必须可见，
-    # 非绑定网格（剖面/参考体）一律隐藏；不写回源 blend，只影响本次视图进程。
-    _unhidden = [m.name for m in meshes if m.hide_render]
+        return None, [], 2
+    unhidden = [m.name for m in meshes if m.hide_render]
     for m in meshes:
         m.hide_render = False
-    _extra_hidden = []
-    _bound = set(m.name for m in meshes)
+    extra_hidden = []
+    bound = set(m.name for m in meshes)
     for ob in bpy.data.objects:
-        if ob.type == "MESH" and ob.name not in _bound and not ob.hide_render:
+        if ob.type == "MESH" and ob.name not in bound and not ob.hide_render:
             ob.hide_render = True
-            _extra_hidden.append(ob.name)
-    if _unhidden or _extra_hidden:
+            extra_hidden.append(ob.name)
+    if unhidden or extra_hidden:
         print("VIEWS 可见性修正：唤醒绑定件 %d，隐藏非绑定网格 %d（%s）"
-              % (len(_unhidden), len(_extra_hidden), ", ".join(_extra_hidden[:4])))
-    if preset == "tpose":
-        return _tpose(o, outdir, arm, meshes, rw, rh)
-    meshes = _isolate(meshes, o)
-    bpy.context.view_layer.update()
-    wnames = [n.strip() for n in str(o.get("weight-bones", "")).split(",") if n.strip()]
-    cross = str(o.get("cross-mask", "")).strip()
-    if cross:
-        _paint_cross(meshes, cross)
-    elif wnames:
-        _paint_weights(meshes, wnames)
-    os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
+              % (len(unhidden), len(extra_hidden), ", ".join(extra_hidden[:4])))
+    return arm, meshes, 0
 
-    sc = bpy.context.scene
+
+def configure_view_scene(o, sc, meshes, rw, rh, heat, wnames, cross):
+    """配置 Workbench 引擎/背景/胶片色/热力或 xray 显示与对象调色板。"""
     sc.render.engine = "BLENDER_WORKBENCH"
     sc.display.shading.light = "STUDIO"
     sc.display.shading.show_cavity = True
@@ -620,7 +649,6 @@ def main(argv=None) -> int:
     sc.render.resolution_x, sc.render.resolution_y = rw, rh
     sc.display.shading.color_type = "VERTEX" if (heat or wnames or cross) else "OBJECT"
     if o.get("xray"):
-        # 与 bone_inside 的链模式同口径：灰模半透 + 管状骨，判「骨在不在肉里」要这个，不是裁剪
         sc.display.shading.show_xray = True
         sc.display.shading.xray_alpha = float(o.get("xray-alpha", 0.25))
     if not heat:
@@ -629,121 +657,80 @@ def main(argv=None) -> int:
         for m in meshes:
             m.color = pal.get(m.name, pu.DEFAULT_RGB)
 
-    cam, cam_data, _ = S.ortho(sc, "BINDVIEWS")
 
-    dg = bpy.context.evaluated_depsgraph_get()
-    rest = _pts(meshes, dg)
-    # 12-07 修：blend 里的「静息」不是 basis=identity。Tripo 捆好的件存着一整套
-    # 对齐姿态（DEF-spine 绕 Y 90° 等），清 basis 会把整件拧成破布（实测 rest 格
-    # 裙摆撕裂、手臂消失），热力也会把「清姿态」的 90° 位移算进读数。
-    # 正确基线 = 文件保存时的 pose（baseline），每格在它上面加增量。
-    base = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
-    P = np.vstack(rest)
-    lo, hi = P.min(0), P.max(0)
-    center = (lo + hi) / 2.0
-    margin = float(o.get("margin", 1.18))
-    cam_data.ortho_scale = float(max(hi - lo)) * margin
-    dist = float(max(hi - lo)) * 3.0
-    # 判据口径（12-11）：stretch = 边长伸长（对刚体免疫）；disp = 旧位移读数（杠杆臂，只留对照）
-    hmode = str(o.get("heat-mode", "stretch") or "stretch")
-    H_m = float(hi[2] - lo[2])                      # 身高 = z 跨度，与 glb_probe 的 height_m 同义
-    gate_mm = float(o.get("gate-mm", 0) or 0) or 9.0 * max(1e-6, H_m)   # 9mm/1m，与 glb_probe 同源
-    topo = _edge_topo(meshes, rest) if hmode == "stretch" else None
-    print("VIEWS  METRIC %s gate=%.2fmm H=%.3fm" % (hmode, gate_mm, H_m))
+def aim_view(view, cam, center, cam_data, dist):
+    """把正交相机放到 view 对应 yaw/pitch（0°=+Y 正面）。"""
+    yaw, pitch = view_angle(view)
+    S.place_yaw_pitch(cam, center, cam_data.ortho_scale, yaw, pitch, dist=dist)
 
-    def aim(view):
-        # yaw=0 → 相机在 +Y 侧（模型面朝 +Y，看到的是正脸）；-90 → −X 侧（= pose_shot 的 side）
-        yaw, pitch = view_angle(view)
-        S.place_yaw_pitch(cam, center, cam_data.ortho_scale, yaw, pitch, dist=dist)
 
-    bones_opt = o.get("bones")
-    overlay = ([], [])
-    if bones_opt:
-        if str(bones_opt).strip() == "all":
-            names = [b.name for b in arm.data.bones if b.name.startswith("DEF-")]
-        else:
-            names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
-        overlay = _bone_overlay(arm, names)
-        print("VIEWS  BONES overlay %d 根" % (len(overlay[0])))
-
-    total = sum(len(m.data.vertices) for m in meshes)
-    doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
-           "columns": views, "rows": [], "heat": heat, "res": [rw, rh],
-           "verts": total, "parts": len(meshes)}
-
+def apply_pose_state(arm, base, bones, ax, az, ay=0.0):
+    """恢复文件保存姿态，再在目标骨叠增量；返回 (depsgraph, 真正摆到的骨名)。"""
     from mathutils import Matrix
-
-    def apply_state(bones, ax, az, ay=0.0):
-        """恢复文件保存姿态，再在目标骨上叠增量；返回 (depsgraph, 真正摆到的骨名)。
-
-        返回第二项是为了一次「静默假绿」：preset 里的骨名是硬编码 DEF-*，
-        同源带骨件叫 L_Upperarm 之类时一根都匹配不上，函数照常返回、姿态纹丝不动，
-        8 格全报 +0.0mm / 0 边——看上去像完美绑定。实测 2026-12-11 莲真值件即如此。
-        """
-        pose_util.unmute_all()
-        for pb in arm.pose.bones:
-            pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
-        applied = []
-        if bones:
-            for bn in [b for b in str(bones).split("+") if b]:
-                pb = arm.pose.bones.get(bn)
-                if pb is None:
-                    print("WARN 找不到骨 %s" % bn, file=sys.stderr)
-                    continue
-                pose_util.mute(pb)
-                m = base.get(bn)
-                m = m.copy() if m is not None else pb.matrix_basis.copy()
-                m = m @ Matrix.Rotation(math.radians(ax), 4, "X") \
-                      @ Matrix.Rotation(math.radians(ay), 4, "Y") \
-                      @ Matrix.Rotation(math.radians(az), 4, "Z")
-                pb.matrix_basis = m
-                applied.append(bn)
-        bpy.context.view_layer.update()
-        return bpy.context.evaluated_depsgraph_get(), applied
-
-    # 12-07：热力量程改为自动（--heat-max 0）。固定 60mm 在抬臂 90° 时整片截顶、
-    # 固定 200mm 时小位移全糊成蓝；先扫一遍所有状态取峰值向上取整。
-    # 12-11：量程跟着口径走——stretch 模式下峰值是伸长量（几 mm~几十 mm），
-    # 不再是 379mm 的杠杆位移，所以粒度降到 5mm。
-    if heat and vmax <= 0:
-        peaks = []
-        for state, bones, ax, ay, az in states:
-            if not bones:
+    pose_util.unmute_all()
+    for pb in arm.pose.bones:
+        pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
+    applied = []
+    if bones:
+        for bn in [b for b in str(bones).split("+") if b]:
+            pb = arm.pose.bones.get(bn)
+            if pb is None:
+                print("WARN 找不到骨 %s" % bn, file=sys.stderr)
                 continue
-            dg2, _ap2 = apply_state(bones, ax, az, ay)
-            if not _ap2:
-                continue
-            now2 = _pts(meshes, dg2)
-            if hmode == "stretch":
-                _, pk, _ = _stretch(topo, now2, gate_mm)
-                peaks.append(pk)
-            else:
-                peaks.append(max(float(np.linalg.norm(a - b, axis=1).max() * 1000.0)
-                                 for a, b in zip(rest, now2)))
-        peak = max(peaks) if peaks else 0.0
-        step = 5.0 if hmode == "stretch" else 25.0
-        floor = 10.0 if hmode == "stretch" else 25.0
-        vmax = max(floor, math.ceil(peak / step) * step)
-        print("VIEWS  HEAT_MAX auto %.0fmm（跨状态峰值 %.1f，口径 %s）" % (vmax, peak, hmode))
-    # 扫完回到基线，避免热区图从上一姿态起渲
-    apply_state(None, 0, 0)
-    if heat:
-        doc["subtitle"] = ("伸长 0–%.0f mm · 蓝→红（超量程截顶，gate %.1fmm）" % (vmax, gate_mm)
-                           if hmode == "stretch" else
-                           "位移 0–%.0f mm · 蓝→红（杠杆臂，非缺陷读数）" % vmax)
+            pose_util.mute(pb)
+            m = base.get(bn)
+            m = m.copy() if m is not None else pb.matrix_basis.copy()
+            m = m @ Matrix.Rotation(math.radians(ax), 4, "X") \
+                  @ Matrix.Rotation(math.radians(ay), 4, "Y") \
+                  @ Matrix.Rotation(math.radians(az), 4, "Z")
+            pb.matrix_basis = m
+            applied.append(bn)
+    bpy.context.view_layer.update()
+    return bpy.context.evaluated_depsgraph_get(), applied
 
+
+def auto_heat_vmax(states, meshes, arm, base, rest, topo, hmode, gate_mm):
+    """--heat-max 0 时先扫全状态峰值并向上取整到量程粒度，返回 (vmax, peak, step)。"""
+    peaks = []
+    for state, bones, ax, ay, az in states:
+        if not bones:
+            continue
+        dg2, ap2 = apply_pose_state(arm, base, bones, ax, az, ay)
+        if not ap2:
+            continue
+        now2 = _pts(meshes, dg2)
+        if hmode == "stretch":
+            _, pk, _ = _stretch(topo, now2, gate_mm)
+            peaks.append(pk)
+        else:
+            peaks.append(max(float(np.linalg.norm(a - b, axis=1).max() * 1000.0)
+                             for a, b in zip(rest, now2)))
+    peak = max(peaks) if peaks else 0.0
+    step = 5.0 if hmode == "stretch" else 25.0
+    floor = 10.0 if hmode == "stretch" else 25.0
+    vmax = max(floor, math.ceil(peak / step) * step)
+    print("VIEWS  HEAT_MAX auto %.0fmm（跨状态峰值 %.1f，口径 %s）" % (vmax, peak, hmode))
+    return vmax
+
+
+def render_view_rows(ctx, states):
+    """逐状态摆姿/测拉伸/出图；返回 doc rows（打印 TILE 原样）。"""
+    sc, arm, meshes, o = ctx.sc, ctx.arm, ctx.meshes, ctx.o
+    heat, hmode, vmax, topo = ctx.heat, ctx.hmode, ctx.vmax, ctx.topo
+    rest, wnames = ctx.rest, ctx.wnames
+    rows = []
     for state, bones, ax, ay, az in states:
         moved = 0
         unmatched = False
         missing_bones = []
         if bones:
             requested = [b for b in str(bones).split("+") if b]
-            dg, applied = apply_state(bones, ax, az, ay)
+            dg, applied = apply_pose_state(arm, ctx.base, bones, ax, az, ay)
             unmatched = not applied
             missing_bones = [b for b in requested if b not in applied]
             now = _pts(meshes, dg)
             if hmode == "stretch":
-                pv, maxmm, over = _stretch(topo, now, gate_mm)
+                pv, maxmm, over = _stretch(topo, now, ctx.gate_mm)
                 moved = over
                 if heat and not wnames:
                     _paint_vals(meshes, pv, vmax)
@@ -761,7 +748,7 @@ def main(argv=None) -> int:
                     _paint_vals(meshes, [np.zeros(len(m.data.vertices), dtype=np.float32)
                                          for m in meshes], vmax)
                 else:
-                    _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
+                    _paint_heat(meshes, rest, rest, vmax)
         if unmatched:
             maxmm = None
             read = "骨名不匹配（该 preset 对本骨架不适用）"
@@ -770,28 +757,34 @@ def main(argv=None) -> int:
                 "+%.1f mm · %s 边超线" % (maxmm, format(moved, ",")) if hmode == "stretch"
                 else "max %.1f mm · %s v" % (maxmm, format(moved, ",")))
         tiles = {}
-        for v in views:
-            aim(v)
-            if bones_opt:
+        for v in ctx.views:
+            aim_view(v, ctx.cam, ctx.cam_center, ctx.cam_data, ctx.dist)
+            if ctx.bones_opt:
                 from mathutils import Vector
-                pd = (Vector((0, 0, 0)) - cam.location)
+                pd = (Vector((0, 0, 0)) - ctx.cam.location)
                 pd = pd.normalized() if pd.length > 1e-9 else Vector((0, 0, 1))
-                _place_overlay(overlay[0], overlay[1], arm, pd, push=dist * 0.02)
-            path = os.path.join(outdir, "tiles", "%s_%s_%s.png" % (tag, state, v))
-            if o.get("xray") and bones_opt:
+                _place_overlay(ctx.overlay[0], ctx.overlay[1], arm, pd, push=ctx.dist * 0.02)
+            path = os.path.join(ctx.outdir, "tiles", "%s_%s_%s.png" % (ctx.tag, state, v))
+            if o.get("xray") and ctx.bones_opt:
                 body_p = path.replace(".png", "_body.png")
                 bone_p = path.replace(".png", "_bone.png")
-                _render_xray_pair(sc, meshes, overlay, body_p, bone_p, path)
+                _render_xray_pair(sc, meshes, ctx.overlay, body_p, bone_p, path)
             else:
-                render_common.render_to(sc, path)   # 出图守门：空图/裁边
+                render_common.render_to(sc, path)
             tiles[v] = path
-        doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
-                            "az": az if bones else None, "read": read,
-                            "unmatched": unmatched, "missing_bones": missing_bones,
-                            "max_mm": (None if maxmm is None else round(float(maxmm), 1)),
-                            "tiles": tiles})
+        rows.append({"state": state, "bone": bones, "deg": ax if bones else None,
+                     "az": az if bones else None, "read": read,
+                     "unmatched": unmatched, "missing_bones": missing_bones,
+                     "max_mm": (None if maxmm is None else round(float(maxmm), 1)),
+                     "tiles": tiles})
         print("TILE %-10s %s" % (state, read or "rest"))
+    return rows
 
+
+def finish_view_delivery(doc, ctx, rw, rh, preset, quiet, total):
+    """恢复姿态、写抬头信息/索引/汇总表/manifest 并返回最终 rc。"""
+    sc, arm, meshes, o = ctx.sc, ctx.arm, ctx.meshes, ctx.o
+    base, heat, hmode, vmax, gate_mm = ctx.base, ctx.heat, ctx.hmode, ctx.vmax, ctx.gate_mm
     pose_util.unmute_all()
     for pb in arm.pose.bones:
         pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
@@ -802,20 +795,19 @@ def main(argv=None) -> int:
                 m.data.color_attributes.remove(a)
         sc.display.shading.color_type = "OBJECT"
 
-    # 抬头信息（关掉会话后仍要能看懂）：哪件、哪一版、最坏一格多少 mm、骨架规模
-    _n_bone = sum(1 for r in doc["rows"] if r.get("bone"))
-    _n_unm = sum(1 for r in doc["rows"] if r.get("unmatched"))
-    _misall = bool(_n_bone) and _n_unm == _n_bone
-    if _misall:
+    n_bone = sum(1 for r in doc["rows"] if r.get("bone"))
+    n_unm = sum(1 for r in doc["rows"] if r.get("unmatched"))
+    misall = bool(n_bone) and n_unm == n_bone
+    if misall:
         print("PRESET_MISMATCH 全部 %d 个姿态一根骨都没匹配上——这张图不能当「全零=绑得好」读，"
-              "改用 --states \"骨名:45X\"" % _n_bone, file=sys.stderr)
+              "改用 --states \"骨名:45X\"" % n_bone, file=sys.stderr)
     elif any(r.get("missing_bones") for r in doc["rows"]):
         print("PRESET_PARTIAL 部分状态有骨名缺失（见 index.json 的 missing_bones）：%s"
               % ", ".join(sorted({b for r in doc["rows"] for b in (r.get("missing_bones") or [])})),
               file=sys.stderr)
     rows_mm = [(r.get("max_mm") or 0.0, r.get("state")) for r in doc["rows"] if r.get("bone")]
     worst_mm, worst_state = max(rows_mm) if rows_mm else (0.0, "")
-    _unit = "伸长" if hmode == "stretch" else "位移"
+    unit = "伸长" if hmode == "stretch" else "位移"
     try:
         bones_all = list(arm.data.bones)
         rig = {"armatures": 1, "bones": len(bones_all),
@@ -826,15 +818,15 @@ def main(argv=None) -> int:
                                       if getattr(m, "vertex_groups", None) and len(m.vertex_groups)),
                "meshes_armature_mod": sum(1 for m in meshes
                                           if any(md.type == "ARMATURE" for md in m.modifiers))}
-    except Exception as e:      # 骨架读数不该让出图失败，但要在卡上明说
+    except Exception as e:
         rig = {"error": "%s: %s" % (type(e).__name__, e)}
         print("VIEWS  RIG_UNAVAILABLE %s" % e, file=sys.stderr)
     doc["info"] = {
         "subtitle": doc.get("subtitle") or "%d 状态 × %d 视角 · %d 件" % (
-            len(doc["rows"]), len(views), len(meshes)),
+            len(doc["rows"]), len(ctx.views), len(meshes)),
         "meta": SMETA.meta_line(
             asset=os.path.basename(bpy.data.filepath or "blend"),
-            key=(("worst %s %.1fmm @ %s" % (_unit, worst_mm, worst_state))
+            key=(("worst %s %.1fmm @ %s" % (unit, worst_mm, worst_state))
                  + (("  gate %.1fmm" % gate_mm) if hmode == "stretch" else ""))
                 if worst_state else "",
             sha=SMETA.sha8(bpy.data.filepath) if bpy.data.filepath else "",
@@ -843,52 +835,118 @@ def main(argv=None) -> int:
         "extra": "heat 量程 %s mm · 口径 %s" % ((("%.0f" % vmax) if heat else "关"),
                                               hmode if heat else "-"),
     }
-    if _misall:
+    if misall:
         print("VIEWS  META PRESET_MISMATCH（骨名全不匹配，读数无效）bones=%s"
               % rig.get("bones", "-"))
     else:
         print("VIEWS  META worst%s=%.1fmm@%s gate=%.1fmm bones=%s"
-              % (_unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
+              % (unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
 
-    idx = os.path.join(outdir, "%s_index.json" % tag)
+    idx = os.path.join(ctx.outdir, "%s_index.json" % ctx.tag)
     write_json(idx, doc, indent=1)
-    print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
+    print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(ctx.views)))
+    sheet_fail = False
     if "no-sheet" not in o:
-        sheet = os.path.join(outdir, "%s_sheet.png" % tag)
-        # 2026-12-17：bind_views.py 分层到 bind/ 后 HERE=.../bind，tools/viewer/sheet.py 在仓库根；
-        # 旧路径找不到文件 rc=2，只打 WARN 仍 return 0 —— 流程账上「有图」，实际
-        # flow_sheet.png 从未生成（莲 work4 实测）。按仓库根解析，并把「无任何表产物」判失败。
-        _root = str(TOOL_REPO_ROOT)
-        _sheet_py = os.path.join(_root, "tools/viewer/sheet.py")
-        if not os.path.exists(_sheet_py):
-            _sheet_py = os.path.join(HERE, "tools/viewer/sheet.py")
-        # 右栏卡片：抬头行 + RIG 读数；有 PIL 时进程内拼表，无 PIL 回退子进程
-        rc = _run_sheet(idx, sheet, rw, _root, _sheet_py)
-        _have = os.path.exists(sheet)
-        if not _have:
+        sheet = os.path.join(ctx.outdir, "%s_sheet.png" % ctx.tag)
+        root = str(TOOL_REPO_ROOT)
+        sheet_py = os.path.join(root, "tools/viewer/sheet.py")
+        if not os.path.exists(sheet_py):
+            sheet_py = os.path.join(HERE, "tools/viewer/sheet.py")
+        rc = _run_sheet(idx, sheet, rw, root, sheet_py)
+        have = os.path.exists(sheet)
+        if not have:
             import glob as _glob
-            _pages = sorted(_glob.glob(os.path.join(outdir, "%s_sheet_p*.png" % tag)))
+            pages = sorted(_glob.glob(os.path.join(ctx.outdir, "%s_sheet_p*.png" % ctx.tag)))
         else:
-            _pages = [sheet]
-        if rc != 0 or not _pages:
-            print("WARN tools/viewer/sheet.py index 失败 rc=%d，且无表产物（单格图仍在 %s）" % (rc, outdir),
+            pages = [sheet]
+        if rc != 0 or not pages:
+            print("WARN tools/viewer/sheet.py index 失败 rc=%d，且无表产物（单格图仍在 %s）" % (rc, ctx.outdir),
                   file=sys.stderr)
-            _sheet_fail = True
+            sheet_fail = True
         else:
-            print("VIEWS  SHEET %d 页：%s" % (len(_pages), ", ".join(os.path.basename(x) for x in _pages)))
+            print("VIEWS  SHEET %d 页：%s" % (len(pages), ", ".join(os.path.basename(x) for x in pages)))
     files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []
-    man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
+    man = S.stamp(ctx.outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=ctx.cam,
                   view=",".join(doc["columns"]), pose="preset:%s" % preset,
                   res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})
     print("VIEWS  MANIFEST %s" % man)
-    print("VIEWS %s" % outdir)
-    # 骨名全不匹配 = 这张图不能作为判据，非零退出让调用方（postbind_suite / CI）别当绿过；
-    # 汇总表没有任何产物同样非零（单格存在但没表 = 视觉联审交付不完整）。
-    if _misall:
+    print("VIEWS %s" % ctx.outdir)
+    if misall:
         return 3
-    if locals().get("_sheet_fail"):
+    if sheet_fail:
         return 4
     return 0
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    opts, rc = parse_view_options(o)
+    if rc != 0:
+        return rc
+    outdir, tag, preset = opts.outdir, opts.tag, opts.preset
+    arm, meshes, trc = prepare_view_targets()
+    if trc != 0:
+        return trc
+    if preset == "tpose":
+        return _tpose(o, outdir, arm, meshes, opts.rw, opts.rh)
+    meshes = _isolate(meshes, o)
+    bpy.context.view_layer.update()
+    wnames = [n.strip() for n in str(o.get("weight-bones", "")).split(",") if n.strip()]
+    cross = str(o.get("cross-mask", "")).strip()
+    if cross:
+        _paint_cross(meshes, cross)
+    elif wnames:
+        _paint_weights(meshes, wnames)
+    os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
+
+    sc = bpy.context.scene
+    configure_view_scene(o, sc, meshes, opts.rw, opts.rh, opts.heat, wnames, cross)
+    cam, cam_data, _ = S.ortho(sc, "BINDVIEWS")
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = _pts(meshes, dg)
+    base = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
+    P = np.vstack(rest)
+    lo, hi = P.min(0), P.max(0)
+    center = (lo + hi) / 2.0
+    margin = float(o.get("margin", 1.18))
+    cam_data.ortho_scale = float(max(hi - lo)) * margin
+    dist = float(max(hi - lo)) * 3.0
+    hmode = str(o.get("heat-mode", "stretch") or "stretch")
+    H_m = float(hi[2] - lo[2])
+    gate_mm = float(o.get("gate-mm", 0) or 0) or 9.0 * max(1e-6, H_m)
+    topo = _edge_topo(meshes, rest) if hmode == "stretch" else None
+    print("VIEWS  METRIC %s gate=%.2fmm H=%.3fm" % (hmode, gate_mm, H_m))
+
+    bones_opt = o.get("bones")
+    overlay = ([], [])
+    if bones_opt:
+        if str(bones_opt).strip() == "all":
+            names = [b.name for b in arm.data.bones if b.name.startswith("DEF-")]
+        else:
+            names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
+        overlay = _bone_overlay(arm, names)
+        print("VIEWS  BONES overlay %d 根" % (len(overlay[0])))
+
+    total = sum(len(m.data.vertices) for m in meshes)
+    doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
+           "columns": opts.views, "rows": [], "heat": opts.heat, "res": [opts.rw, opts.rh],
+           "verts": total, "parts": len(meshes)}
+    vmax = opts.vmax
+    if opts.heat and vmax <= 0:
+        vmax = auto_heat_vmax(opts.states, meshes, arm, base, rest, topo, hmode, gate_mm)
+    apply_pose_state(arm, base, None, 0, 0)
+    if opts.heat:
+        doc["subtitle"] = ("伸长 0–%.0f mm · 蓝→红（超量程截顶，gate %.1fmm）" % (vmax, gate_mm)
+                           if hmode == "stretch" else
+                           "位移 0–%.0f mm · 蓝→红（杠杆臂，非缺陷读数）" % vmax)
+
+    ctx = ViewRenderContext(sc=sc, arm=arm, meshes=meshes, outdir=outdir, tag=tag,
+                            views=opts.views, o=o, heat=opts.heat, hmode=hmode,
+                            gate_mm=gate_mm, vmax=vmax, topo=topo, rest=rest, wnames=wnames,
+                            dist=dist, cam=cam, overlay=overlay, bones_opt=bones_opt, base=base,
+                            cam_center=center, cam_data=cam_data)
+    doc["rows"] = render_view_rows(ctx, opts.states)
+    return finish_view_delivery(doc, ctx, opts.rw, opts.rh, preset, opts.quiet, total)
 
 
 if __name__ == "__main__":
