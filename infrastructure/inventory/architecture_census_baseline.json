@@ -2,13 +2,13 @@
  "schema": "architecture-census-baseline/v1",
  "missing_rule_layer": [],
  "unwired_rule_scripts": [
+  "diagnostics/probes/probe_b24_bind_audit_ab.py",
   "hand/hand_gate.py",
   "ik/ik_cross_audit.py",
   "mesh/mesh_shape_gate.py",
   "mesh/mesh_topo_gate.py",
   "mesh/mesh_verify_weld_mapping.py",
   "part/part_audit.py",
-  "probes/probe_b24_bind_audit_ab.py",
   "rig/rig_audit.py",
   "rig/rig_gate.py",
   "seam/seam_audit.py",
@@ -37,13 +37,6 @@
    "groups": [
     "part",
     "tools/part"
-   ]
-  },
-  {
-   "token": "probes",
-   "groups": [
-    "diagnostics/probes",
-    "probes"
    ]
   },
   {
@@ -89,7 +82,6 @@
   "part",
   "parts",
   "pose",
-  "probes",
   "rig",
   "seam",
   "shell",
@@ -99,7 +91,6 @@
   "tex",
   "tools/gate",
   "tools/geometry",
-  "tools/glb",
   "tools/part",
   "tools/rig",
   "tools/uv",
@@ -116,7 +107,6 @@
   "parts",
   "playground",
   "probe",
-  "probes",
   "ren_film",
   "scripts"
  ],

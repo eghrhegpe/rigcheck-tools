@@ -8,7 +8,7 @@
 
 这里钉：
   ① `b1probe/metrics.py` 不存在，`b1probe/eye_width.py` 在且仍有 `measure(`；
-  ② 除了带 `rev=` 的历史取证（probes/probe_b16_split 读旧提交，属档案）之外，
+  ② 除了带 `rev=` 的历史取证（diagnostics/probes/probe_b16_split 读旧提交，属档案）之外，
      没有别处引用 `b1probe/metrics.py`；
   ③ `tests/test_b1probe_metrics.py` 能 import 到新模块并跑通已知答案。
 """

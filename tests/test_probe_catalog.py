@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from probes import probe_catalog as PC
+from diagnostics.probes import probe_catalog as PC
 
 
 class Catalog(unittest.TestCase):

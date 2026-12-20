@@ -602,7 +602,7 @@ def apply(T):
         "purpose": "姿态传递：dump 参照解算后的骨姿态增量 -> apply 到 DEF 骨，解决「转某根骨量不到形变」（IK/约束/平行链驱动）"}
 
     for _k, _v in _B_PROBES.items():
-        T[_k] = {"file": "probes/" + _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
+        T[_k] = {"file": "diagnostics/probes/" + _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
                      "purpose": _v}
 
     T["prebind_check"] = {"file": "bind/bind_prebind_check.py", "runner": "blender_script",

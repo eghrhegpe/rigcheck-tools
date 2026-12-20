@@ -1,5 +1,5 @@
 """探针集策略测试：钉住「role 决定弯臂，权重不参与」。"""
-from probes import probe_policy as pp
+from core import probe_policy as pp
 
 
 def test_sleeve_gets_arms_even_without_arm_weights():

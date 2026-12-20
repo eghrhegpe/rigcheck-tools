@@ -91,7 +91,7 @@ class T1_单源指向工具仓(unittest.TestCase):
             "e1_synthetic_test.py", "home_shot.py", "cdp_harness.py", "infrastructure/registry/refgraph.py",
             "infrastructure/registry/tool_registry.py", "pmx/pmx_band_run.py",
             "pmx/pmx_band_summary.py", "pmx/pmx_joint_band_summary.py",
-            "probes/probe_batch7_equiv.py", "render_registry_check.py", "sheet_usage.py",
+            "diagnostics/probes/probe_batch7_equiv.py", "render_registry_check.py", "sheet_usage.py",
             "shot/shot_batch_backfill.py", "shot/shot_hot_sidecar_backfill.py",
             "shot/shot_shadow.py", "tools/asset/genintake.py", "tools/gate/dimension_check.py",
             "tools/gate/discrim_power.py", "tools/gate/tab_insights_check.py",

@@ -116,12 +116,12 @@ def t_all_callers_flag():
 def t_blender_argv_single_source():
     """活跃脚本不得再手拼 Blender argv（统一走 blender_path.blender_argv）。
 
-    只豁免 tests/（其中夹具故意构造正反例）与冻结实验脚本 probes/probe_batch10_equiv.py；
+    只豁免 tests/（其中夹具故意构造正反例）与冻结实验脚本 diagnostics/probes/probe_batch10_equiv.py；
     新脚本即使 flag 顺序写对，也应在唯一实现里构造，避免再漂移出 `--`/顺序/类型分支。
     """
     import ast as _ast
     import pathlib
-    allowed = {"probes/probe_batch10_equiv.py"}
+    allowed = {"diagnostics/probes/probe_batch10_equiv.py"}
     bad = []
     for f in pathlib.Path(ROOT, "_rigcheck").rglob("*.py"):
         if "tests" in f.parts or f.name in allowed:

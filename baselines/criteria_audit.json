@@ -52,12 +52,12 @@
   "pen/pen_calib.py": [
    115
   ],
-  "probes/probe_b15_helpers.py": [
+  "diagnostics/probes/probe_b15_helpers.py": [
    65,
    81,
    95
   ],
-  "probes/probe_b28_xside_effect.py": [
+  "diagnostics/probes/probe_b28_xside_effect.py": [
    154
   ],
   "run.py": [

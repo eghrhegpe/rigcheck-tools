@@ -284,7 +284,7 @@ def _script_refs(here: Path):
     # probes/ 不是族目录（文件名是 probe_ 单数，族目录按 dirname + "_" 判定），
     # 但里面的等价性探针确实在引用根级脚本与公共层；漏扫会把「有引用」误判成
     # 「未收编新增」/「生产扇入腰斩」。
-    _pd = here / "probes"
+    _pd = here / "diagnostics" / "probes"
     if _pd.is_dir():
         _roots += sorted(_pd.glob("*.py"))
     # manifest 声明的分层目录（infrastructure/…）：搬迁后的治理件同样会引用根级
@@ -672,7 +672,7 @@ def check_blender_bypass(here: Path):
     的硬编码在子目录里，规则从没看见它。"""
     hits = []
     files = _canonical_py(here)
-    for sub in ("tests", "probes"):
+    for sub in ("tests", "diagnostics/probes"):
         d = here / sub
         if d.is_dir():
             files += sorted(d.glob("*.py"))
