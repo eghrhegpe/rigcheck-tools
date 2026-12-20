@@ -153,3 +153,45 @@ test('a late exact stage body that ignores abort cannot commit data', async t =>
     assert.deepEqual(events,leave?[]:['apply','url']);
   }
 });
+
+test('failed exact stage offers a fresh same-version check, never a model switch', async () => {
+  const start = app.indexOf('async function openVariant3D(');
+  for (const strict of [true, false]) {
+    const retries = [], noop = () => {}, summary = {}, button = {}, banner = {}, message = {};
+    const elements = {v3dSummary:summary, evidenceRefNotice:banner,
+      evidenceRefMessage:message, evidenceRefRetry:button};
+    let request;
+    const ctx = {_strictG1:strict ? {asset:'asset', id:'match'} : null,
+      _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset, quadOn:false, _vActiveObj:null,
+      _vModeByStage:{variant:'home'}, vModeAllowed:()=>true, syncVariantFocus:noop,
+      switchData:async (...args)=>{ request = args; return true; },
+      D:{load_error:'HTTP 503'}, mesh:{visible:true}, wire:{visible:true}, $:id=>elements[id],
+      esc:x=>x, stemOf:x=>x, toast:noop,
+      setVariantTab:t=>retries.push(t)};
+    const noticeStart=app.indexOf('function evidenceRefNotice(');
+    runInNewContext(app.slice(noticeStart,app.indexOf('\n}',noticeStart)+2) + '\n'
+      + app.slice(start,app.indexOf('\n}',start)+2),ctx);
+    await ctx.openVariant3D(exact.name,asset.dir,strict ? {model:exact.model_ref,
+      report:{evidence_ref_id:'match'}} : null);
+    assert.equal(ctx.mesh.visible,false);
+    assert.equal(ctx.wire.visible,false);
+    assert.match(summary.innerHTML,/HTTP 503/);
+    assert.equal(request[0].endsWith('&exact=1'),strict);
+    if (strict) {
+      assert.match(message.textContent,/加载失败.*不会换版/);
+      assert.equal(button.hidden,false);
+      button.onclick();
+      assert.equal(button.disabled,true);
+      ctx.curTab='overview';
+      button.onclick();
+      assert.deepEqual(retries,['3d']);
+      ctx.evidenceRefNotice('正在核验');
+      assert.equal(button.hidden,true);
+      assert.equal(button.onclick,null);
+    } else {
+      assert.match(summary.innerHTML,/重选同一版/);
+      assert.equal(button.onclick,undefined);
+      assert.equal(message.textContent,undefined);
+    }
+  }
+});

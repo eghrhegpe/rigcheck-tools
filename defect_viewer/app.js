@@ -334,10 +334,14 @@ function applyVariantTabGate(nVariants, genName) {
   }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
-function evidenceRefNotice(message) {
+function evidenceRefNotice(message, onRetry = null) {
   const el = $('evidenceRefNotice');
   el.hidden = false;
   $('evidenceRefMessage').textContent = message;
+  const retry = $('evidenceRefRetry');
+  retry.hidden = !onRetry;
+  retry.disabled = false;
+  retry.onclick = onRetry;
 }
 async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) {
   const slot = $('v3dG1Evidence');
@@ -416,7 +420,15 @@ async function openVariant3D(obj, dir, verified = null) {
       const err = D.load_error ? String(D.load_error) : '未返回本版数据';
       $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
         + '<span style="color:#e5484d">读数加载失败：' + esc(err) + '（画面已清空，不代表空模型）</span><br>'
-        + '<span style="color:var(--dim)">可重试：重选同一版会强制重取，不用刷新页面</span>';
+        + (verified ? '' : '<span style="color:var(--dim)">可重试：重选同一版会强制重取，不用刷新页面</span>');
+      if (verified) {
+        evidenceRefNotice("本机同版模型加载失败，未定位证据；重试时不会换版。", () => {
+          const retry = $('evidenceRefRetry');
+          if (retry.disabled || !isCurrent() || curTab !== 'variant' || vTab !== '3d') return;
+          retry.disabled = true;
+          setVariantTab('3d');
+        });
+      }
       toast('本版读数加载失败：' + stemOf(obj));
     }
     return;
