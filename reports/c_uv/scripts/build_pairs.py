@@ -17,10 +17,12 @@ import sys
 
 import numpy as np
 
-ROOT = "/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19"
+from _bench_paths import BENCH_DIR, C_ROOT, FULL_TMP, portable  # noqa: E402  路径配置去硬编码（2026-12-20）
+
+ROOT = str(BENCH_DIR)
 FULL = os.path.join(ROOT, "full")
-OUT_CSV = os.path.join(ROOT, "round2", "C", "asset_pairs.csv")
-OUT_JSON = os.path.join(ROOT, "round2", "C", "asset_pairs_geometry.json")
+OUT_CSV = os.path.join(C_ROOT, "asset_pairs.csv")
+OUT_JSON = os.path.join(C_ROOT, "asset_pairs_geometry.json")
 
 # 人工选定的可信 UV 样本（贴图生成 30 个内），覆盖不同角色 / 服装复杂度。
 SELECTION = [
@@ -84,9 +86,9 @@ def resolve_u_path(rec):
     p = rec["obj"]
     if os.path.exists(p):
         return p, "源 OBJ 直读"
-    alt = os.path.join("/tmp/bench_full/uv_objs", rec["uid"] + ".obj")
+    alt = os.path.join(FULL_TMP, "uv_objs", rec["uid"] + ".obj")
     if os.path.exists(alt):
-        return alt, "转换体 OBJ（/tmp/bench_full/uv_objs）"
+        return alt, "转换体 OBJ（%s）" % os.path.join(FULL_TMP, "uv_objs")
     return None, "缺失"
 
 
@@ -115,7 +117,7 @@ def main():
             return -len(set(stem_u) & set(stem_s))
         cands = sorted(cands, key=score)
         s = cands[0]
-        s_path = os.path.join("/tmp/bench_full/assets", s["asset"] + "_welded.obj")
+        s_path = os.path.join(FULL_TMP, "assets", s["asset"] + "_welded.obj")
 
         v_u, f_u = load_geom(u_path)
         v_s, f_s = load_geom(s_path)
@@ -140,7 +142,7 @@ def main():
                    rec.get("version", "?"), s["version"], u2s["median"], rms_diag * 100))
         rows.append(dict(
             uid=uid, char=rec["char"], outfit=rec["outfit"],
-            u_obj=u_path, u_source_kind=u_kind,
+            u_obj=portable(u_path), u_source_kind=u_kind,   # 仓内路径写相对（换机可用），仓外保留绝对
             s_asset=s["asset"], s_obj=s_path, s_version=s["version"],
             u_verts=len(v_u), u_faces=len(f_u), s_verts=len(v_s), s_faces=len(f_s),
             diag_u=round(diag_u, 4), diag_s=round(diag_s, 4),

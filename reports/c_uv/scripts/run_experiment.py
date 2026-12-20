@@ -22,21 +22,20 @@ import sys
 
 import numpy as np
 
-ROOT = "/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19/round2/C"
-WORKTREE = "/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19/round2/worktrees/C"
-BLENDER = "/home/user/blender-5.2.5-linux-x64/blender"
-UVENV_PY = "/tmp/uvenv/bin/python"
+from _bench_paths import (C_ROOT as ROOT, BLENDER, UVENV_PY, resolve_path,  # noqa: E402  路径配置去硬编码（2026-12-20）
+                          HERE as SCRIPT_DIR)
+
 MODELS = os.path.join(ROOT, "models")
 MEAS = os.path.join(ROOT, "measurements")
 
-sys.path.insert(0, WORKTREE)
-from uv import uv_transfer_surface as ts  # noqa: E402
-from uv import uv_defect_probe as probe  # noqa: E402
-from uv import uv_local_rewrap as rewrap  # noqa: E402
-from uv import uv_reuse_metrics as reuse  # noqa: E402
-from uv import uv_seam_metrics as sm  # noqa: E402
-from uv import uv_raster_coverage as raster  # noqa: E402
-from uv import uv_semantic_check as sem  # noqa: E402
+# 实现单源在工具仓 tools/uv（不再指向 bench worktree 快照）
+from tools.uv import uv_transfer_surface as ts  # noqa: E402
+from tools.uv import uv_defect_probe as probe  # noqa: E402
+from tools.uv import uv_local_rewrap as rewrap  # noqa: E402
+from tools.uv import uv_reuse_metrics as reuse  # noqa: E402
+from tools.uv import uv_seam_metrics as sm  # noqa: E402
+from tools.uv import uv_raster_coverage as raster  # noqa: E402
+from tools.uv import uv_semantic_check as sem  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 
@@ -49,7 +48,7 @@ def read_pairs():
 
 
 def decimate(src, geo, r1, protect):
-    cmd = [BLENDER, "-b", "--python", os.path.join(ROOT, "scripts", "blender_decimate.py"),
+    cmd = [BLENDER, "-b", "--python", os.path.join(SCRIPT_DIR, "blender_decimate.py"),
            "--", "--src", src, "--out-geo", geo, "--out-r1", r1,
            "--protect", str(int(protect)), "--target", "5000"]
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
@@ -128,7 +127,7 @@ def main():
         uid = r["uid"]
         if only and uid not in only:
             continue
-        src = r["u_obj"]
+        src = resolve_path(r["u_obj"])   # 读数里 u_obj 是仓库相对（rigcheck-assets/...）
         print("=== %s <- %s" % (uid, os.path.basename(src)), flush=True)
         Vh, Fh, UVh = ts.read_obj_uv(src)
         geo = os.path.join(MODELS, "%s__geo.obj" % uid)
@@ -163,7 +162,7 @@ def main():
             unverified.append(dict(uid=uid, route="R4", reason="R2_uncovered_uv"))
         r5 = os.path.join(MODELS, "%s__R5.obj" % uid)
         if not os.path.exists(r5):
-            subprocess.run([UVENV_PY, os.path.join(ROOT, "scripts", "uvunwrap_run.py"),
+            subprocess.run([UVENV_PY, os.path.join(SCRIPT_DIR, "uvunwrap_run.py"),
                             geo, r5], check=True, timeout=600,
                            env=dict(os.environ, OPENBLAS_NUM_THREADS="1"))
         routes["R5"] = (r5, None, None, True)

@@ -173,6 +173,30 @@ def test_abs_readout_invalidates_old_cache_and_reuses_current():
         ck(again == hits and not reads, "稳定读数沿用新版缓存且不再读文件")
 
 
+def test_abs_path_gate_uses_active_tool_and_csv():
+    """规则13 在 worktree 下应扫当前工具仓的 reports（不是主 checkout），并覆盖 CSV 读数。"""
+    print("· check_readout_abs_paths：显式工具仓 + CSV 读数")
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        main = _mk_fake_repo(base, "main-repo")
+        wt = base / "wt_tool"
+        (wt / "reports").mkdir(parents=True, exist_ok=True)   # 独立工具 checkout：reports/ 直接在工具仓根下
+        abs_main = (main / "某资产" / "model.glb").as_posix()
+        # 主 checkout 的旧读数有违规；当前 worktree 干净 → 按当前工具仓判必须达标
+        (main / "_rigcheck" / "reports" / "old.json").write_text(
+            json.dumps({"glb": abs_main}, ensure_ascii=False), encoding="utf-8")
+        (wt / "reports" / "clean.json").write_text(
+            json.dumps({"glb": "某资产/model.glb"}, ensure_ascii=False), encoding="utf-8")
+        bad = toollint.check_readout_abs_paths(main, wt)
+        ck(bad == [], f"worktree 工具仓只扫自己的 reports：{bad}")
+        # worktree 的 CSV 读数含仓内绝对路径 → 必须抓到（原先只扫 *.json）
+        (wt / "reports" / "pairs.csv").write_text("uid,u_obj\nU1," + abs_main + "\n", encoding="utf-8")
+        toollint._WALK.clear()   # _walk 有目录清单缓存（同进程新增文件后需失效，同真实进程每轮新起）
+        bad = toollint.check_readout_abs_paths(main, wt)
+        ck(bool(bad) and any("pairs.csv" in str(x[0]) for x in bad),
+           f"CSV 读数里的仓内绝对路径会被抓：{bad}")
+
+
 def test_relocate_root_aware():
     print("· relocate_paths 的相对化基准跟着 --root 走")
     with tempfile.TemporaryDirectory() as td:
@@ -229,6 +253,7 @@ _ALLOW_PATH_LITERAL_FILES = {
     "tests/test_path_portability.py",
 }
 _SCAN_SKIP_DIRS = {"archive", "reports", ".work", "__pycache__", ".git"}
+_SCAN_KEEP_UNDER_REPORTS = {"scripts"}   # 实验脚本（reports/*/scripts）不再豁免：2026-12-20 c_uv 5 脚本 11 处漏检
 
 
 def _machine_bound_literal(s: str) -> bool:
@@ -271,7 +296,8 @@ def test_no_machine_bound_literals():
             continue
         rel = p.relative_to(HERE)
         if any(part in _SCAN_SKIP_DIRS for part in rel.parts):
-            continue
+            if not ("reports" in rel.parts and _SCAN_KEEP_UNDER_REPORTS & set(rel.parts[:-1])):
+                continue
         if rel.as_posix() in _ALLOW_PATH_LITERAL_FILES:
             continue
         src = p.read_text(encoding="utf-8", errors="ignore")
@@ -315,6 +341,7 @@ def main() -> int:
     for fn in (test_repo_prefixes_runtime, test_abs_path_gate, test_abs_path_json_values_and_evidence,
                test_abs_readout_does_not_cache_replaced_bytes, test_abs_readout_invalidates_old_cache_and_reuses_current,
                test_relocate_root_aware,
+               test_abs_path_gate_uses_active_tool_and_csv,
                test_no_machine_bound_literals):
         fn()
     if FAILS:

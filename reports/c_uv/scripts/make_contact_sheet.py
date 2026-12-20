@@ -5,7 +5,8 @@ import os
 
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = "/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19/round2/C"
+from _bench_paths import C_ROOT as ROOT  # noqa: E402  路径配置去硬编码（2026-12-20）
+
 FIG = os.path.join(ROOT, "figures")
 UIDS = ["U005", "U034", "U022"]
 COLS = ["high", "R1", "R2", "R4"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """R5 对照：对纯几何低模跑 uvunwrap 全量重展，输出带 UV 的 OBJ。
 
-用法：/tmp/uvenv/bin/python uvunwrap_run.py <geo.obj> <out.obj>
+用法：python3 uvunwrap_run.py <geo.obj> <out.obj>（需在装有 uvunwrap 包的解释器里跑，如 C 组用的 uvenv）
 与 full/scripts/bake_full_prep.py 同口径（page_size=2048, padding=2, packing=shape）；
 S060 类 faer AMD panic 回退 max_chart_angle=60（沿用既有口径）。
 """

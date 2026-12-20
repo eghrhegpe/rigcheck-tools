@@ -18,8 +18,5 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 # 键 = `rigcheck_util.repo_rel()` 形态（含 `_rigcheck/` 前缀）
-FROZEN = {
-    "_rigcheck/reports/anim_check.json":
-        "Blender 报错原文整句落盘（Cannot read file \"…\"）：路径是**证据**，"
-        "相对化即篡改日志；该文件只用于回溯那次失败，不被任何代码解析"
-}
+# 2026-12-20：唯一旧条目 `_rigcheck/reports/anim_check.json` 已消失（文件已删/已相对化），清空死名单。
+FROZEN = {}

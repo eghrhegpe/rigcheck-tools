@@ -18,17 +18,15 @@ import time
 
 import numpy as np
 
-ROOT = "/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19/round2/C"
-WORKTREE = "/home/user/dev/AI-3d-model-library/upstream/bench-2026-12-19/round2/worktrees/C"
-BAKER = "/home/user/dev/AI-3d-model-library/upstream/ref/texture-baker/target/release/texture-baker"
-TMP = "/tmp/bake_wc"
+from _bench_paths import (C_ROOT as ROOT, BAKER, BAKE_TMP as TMP,  # noqa: E402  路径配置去硬编码（2026-12-20）
+                          resolve_path)
+
 MODELS = os.path.join(ROOT, "models")
 MEAS = os.path.join(ROOT, "measurements")
 REPS = ["U005", "U034", "U022"]
 ROUTES = ["R1", "R2", "R3", "R4", "R5"]
 
-sys.path.insert(0, WORKTREE)
-from uv import uv_transfer_surface as ts  # noqa: E402
+from tools.uv import uv_transfer_surface as ts  # noqa: E402  实现单源在工具仓（不再指向 bench worktree）
 
 
 def write_uv_obj(path, V, F, UVc):
@@ -75,7 +73,7 @@ def main():
     records = []
 
     for uid in REPS:
-        src = pairs[uid]["u_obj"]
+        src = resolve_path(pairs[uid]["u_obj"])   # 读数里 u_obj 是仓库相对（rigcheck-assets/...）
         for route in ROUTES:
             low = os.path.join(MODELS, "%s__%s.obj" % (uid, route))
             if not os.path.exists(low):

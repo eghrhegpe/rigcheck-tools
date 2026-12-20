@@ -2767,21 +2767,28 @@ def _readout_raw_hit(txt, slash, roots):
     return None
 
 
-def check_readout_abs_paths(root: Path):
+def check_readout_abs_paths(root: Path, tool_root: Path = None):
     """规则 13：读数里不许再出现「仓内绝对路径」（2026-12-02，`docs/217`）。
 
     写侧单源是 `rigcheck_util.repo_rel()`，但**存量与新增都可能漂回去**（一句 `os.path.abspath`
     就够）——12-02 实测迁移前 495 份 JSON 里 266 份含绝对路径、519 处指向本仓库内（换机即废）。
     JSON 字符串值按路径边界判；日志正文里的确切路径仍可作为冻结证据。
     **仓外路径不算违规**，损坏 JSON 保留旧文本判据。
+    2026-12-20：① `tool_root` 显式传当前工具仓（worktree 下不再误扫主 checkout 的 reports）；
+    ② 读数 CSV（如 bench 的 asset_pairs.csv）一并按文本判据扫，不再只覆盖 JSON。
     """
-    rep = reports_root(effective_tool_root(root))
+    if tool_root is not None:
+        from paths_hash import get_roots
+        rep = get_roots(tool_root=Path(tool_root)).reports_root   # 显式工具仓：worktree/独立 checkout 根下 reports/
+    else:
+        rep = reports_root(effective_tool_root(root))
     bad = []
     # 账本搬家（2026-12-03）：权威账本可能在 dist，候选根下的 */asset.json 一并扫绝对路径
     ledgers = []
     for base in asset_dir_candidates(root):
         ledgers += [p for p in base.glob("*/asset.json") if p.is_file()]
-    files = _json_files(rep) + ledgers
+    csvs = [Path(dp) / f for dp, _dn, fn in _walk(rep) for f in fn if f.endswith(".csv")]
+    files = _json_files(rep) + ledgers + csvs
     if not files:
         return None   # 无 reports/ 且无资产台账：判据不适用，调用方显式 SKIP，别冒充 0 处
     slash, roots = _repo_prefixes(root)
@@ -3492,7 +3499,7 @@ def run(root: Path, here: Path) -> int:
     elif refsafe is not None:
         print("toollint/manifest-ref-safety：--ref-view/--ref-art 只改 refs；裸重建被拒")
 
-    absread = check_readout_abs_paths(root)
+    absread = check_readout_abs_paths(root, here)
     if absread is None:
         print("toollint/readout-abs-path：SKIP（无 reports/ 且无资产台账）")
     else:
