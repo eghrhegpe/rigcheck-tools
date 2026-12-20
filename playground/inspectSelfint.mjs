@@ -230,6 +230,8 @@ export function selfIntersectionStats(parts, opts = {}) {
     visits = 0,
     pairs = 0;
 
+  // Two ordered vertex triples per crossing, bounded independently of the total.
+  const samples = [];
   for (let ii = 0; ii < order.length; ii++) {
     const i = order[ii],
       end = upperBound(sortedLo, hi[i * 3]),
@@ -260,9 +262,12 @@ export function selfIntersectionStats(parts, opts = {}) {
         tris[i1 + 2] === tris[j1 + 2]
       )
         continue;
-      if (strictHit(coords, i, j, margin) || strictHit(coords, j, i, margin))
+      if (strictHit(coords, i, j, margin) || strictHit(coords, j, i, margin)) {
         pairs++;
+        if (samples.length < 256)
+          samples.push([...tris.subarray(i1, i1 + 3), ...tris.subarray(j1, j1 + 3)]);
+      }
     }
   }
-  return { triangles: total, candidates, pairs };
+  return { triangles: total, candidates, pairs, samples };
 }

@@ -149,10 +149,34 @@ function draw() {
   $('legend').className = ids.length && mapped ? 'marked' : '';
   $('legend').textContent = !view ? t('graphics') : !mapped ?
     ['Vertex mapping unavailable', '顶点映射不可用'][lang] : (ids.length ? ids.length+' '+t('pins')+' · ' : '')+t('drag');
+  const cross = model.selfIntersection;
   const detail = $('detail');
   detail.replaceChildren();
   if (f) {
     detail.append(node('code',f.code),node('p',descriptions[f.code][lang+2]));
+    if (view && f.code === 'SELFINT_CROSSING' && cross?.samples?.length) {
+      const pairs = cross.samples;
+      const label = node('p','');
+      label.setAttribute('aria-live','polite');
+      const prev = node('button',['Previous pair','上一对'][lang]);
+      const next = node('button',['Next pair','下一对'][lang]);
+      const back = node('button',['Overview','全景'][lang]);
+      let index = 0;
+      function showPair(i) {
+        index = (i + pairs.length) % pairs.length;
+        const ok = view.mark(pairs[index],true);
+        label.textContent = ok ? (['Sample','样本'][lang] + ' ' + (index+1) + ' / ' + pairs.length +
+          [' of ',' · 总计 '][lang] + num(cross.pairs)) : ['Mapping unavailable','映射不可用'][lang];
+        if (ok) view.focus();
+      }
+      prev.onclick = () => showPair(index-1);
+      next.onclick = () => showPair(index+1);
+      back.onclick = () => view.home();
+      detail.append(label);
+      if (pairs.length > 1) detail.append(prev,next);
+      detail.append(back);
+      showPair(0);
+    }
     if (f.where?.anims) detail.append(node('p',f.where.anims.join(', ')));
     if (f.where?.bones) detail.append(node('p',f.where.bones.join(', ')));
     if (ids.length && mapped) {
@@ -186,7 +210,6 @@ function draw() {
     detail.append(node('p', fill(t('topoMeta'), {boundary:num(tp.boundaryEdges),
       nonmanifold:num(tp.nonmanifoldEdges), degenerate:num(tp.degenerate)})));
   }
-  const cross = model.selfIntersection;
   if (cross) detail.append(node('p', t('crossing') + ' · ' + (cross.skipped ? t('skippedCrossing') : num(cross.pairs))));
   if (model.uv?.triangles) {
     const u = model.uv;

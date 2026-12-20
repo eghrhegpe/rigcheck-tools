@@ -145,6 +145,13 @@ test('strict crossings exclude contact and never report truncated scans as clean
     0,0,0, 2,0,0, 0,2,0, .5,.5,z, .5,.5,1, 3,3,1
   ]}], opts);
   assert.equal(probe(-1).pairs, 1);
+  assert.deepEqual(probe(-1).samples, [[0,1,2,3,4,5]]);
+  const split = selfIntersectionStats([
+    {base:0, position:[0,0,0, 2,0,0, 0,2,0], indices:[2,1,0]},
+    {base:3, position:[.5,.5,-1, .5,.5,1, 3,3,1]}
+  ]);
+  assert.deepEqual(split.samples, [[2,1,0,3,4,5]]);
+  assert.deepEqual(probe(0).samples, []);
   assert.equal(probe(0).pairs, 0);
   assert.equal(probe(1).pairs, 0);
   assert.equal(probe(-1,{maxCandidatePairs:0}).skipped,true);

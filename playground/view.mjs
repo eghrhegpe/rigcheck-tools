@@ -31,6 +31,9 @@ export function viewer(canvas) {
   key.position.set(3,5,4);
   scene.add(key);
   let group, pins, wire = true;
+  const crossing = [0xff5679, 0xffd452].map(color => new T.MeshBasicMaterial({
+    color, side:T.DoubleSide, transparent:true, opacity:0.84, depthTest:false, depthWrite:false
+  }));
   const surface = new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:0.7});
   const lines = new T.MeshBasicMaterial({color:0x102943,wireframe:true,transparent:true,opacity:0.42});
   surface.polygonOffset = true;
@@ -111,7 +114,7 @@ export function viewer(canvas) {
     next.userData.vertices = model.vertices;
     group = next; scene.add(group); home(); mark([]);
   }
-  function mark(ids) {
+  function mark(ids, faces=false) {
     if (pins) { scene.remove(pins); pins.geometry.dispose(); pins = null; }
     if (!ids.length) { render(); return true; }
     const spans = group.children.map(item => ({
@@ -123,7 +126,12 @@ export function viewer(canvas) {
       .fromBufferAttribute(group.children[part].geometry.attributes.position, local)
       .applyMatrix4(group.matrixWorld));
     if (points.length) {
-      pins = new T.Points(new T.BufferGeometry().setFromPoints(points),dot);
+      const geometry = new T.BufferGeometry().setFromPoints(points);
+      if (faces) {
+        geometry.addGroup(0,3,0);
+        geometry.addGroup(3,3,1);
+        pins = new T.Mesh(geometry,crossing);
+      } else pins = new T.Points(geometry,dot);
       pins.renderOrder = 10; scene.add(pins);
     }
     render();
@@ -135,7 +143,7 @@ export function viewer(canvas) {
     const state = captureView(camera, controls);
     const aspect = camera.aspect;
     aim(camera, controls, sphere.center, fitDistance(camera, sphere.radius,
-      Math.max(0.22, sphere.radius * 4.7 / Math.min(1, camera.aspect))));
+      Math.max(pins.isMesh ? 0.08 : 0.22, sphere.radius * 4.7 / Math.min(1, camera.aspect))));
     render();
     return () => {
       restoreView(camera, controls, state);
@@ -170,7 +178,7 @@ export function viewer(canvas) {
     for (const item of group?.children ?? []) item.geometry.dispose();
     pins?.geometry.dispose();
     dot.map.dispose();
-    for (const material of [surface, lines, dot]) material.dispose();
+    for (const material of [surface, lines, dot, ...crossing]) material.dispose();
     base.dispose();
   }
   return {load, home, mark, focus, toggle, zoom, dispose};
