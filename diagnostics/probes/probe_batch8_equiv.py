@@ -144,7 +144,7 @@ def check_save():
 
 def check_selftest():
     """peek 的 selftest 现在来自 uv_overlap：与 HEAD 版输出逐行比。"""
-    head = run_capture(["git", "show", "HEAD:glb_uv_overlap_peek.py"], cwd=str(HERE), check=True).stdout
+    head = run_capture(["git", "show", "HEAD:tools/glb/glb_uv_overlap_peek.py"], cwd=str(HERE), check=True).stdout
     tmp = HERE / "_abh_peek.py"
     tmp.write_text(head, encoding="utf-8")
     try:

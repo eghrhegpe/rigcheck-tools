@@ -180,6 +180,7 @@ def script_file(root, name):
     `name` 可带 `.py` 也可不带。找不到时返回根级候选（调用方读文件会拿到 FileNotFoundError，
     报错信息里带的是「本该在哪」，比静默 None 好判）。
     """
+    root = Path(root)
     stem = name[:-3] if name.endswith(".py") else name
     p = root / f"{stem}.py"
     if p.exists():

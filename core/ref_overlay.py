@@ -33,9 +33,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 from core import limits as LIM
 from proc_io import run_capture, write_json  # noqa: E402
-from paths_hash import REPO_ROOT, bytes_digest  # noqa: E402  摘要唯一实现
+from paths_hash import TOOL_REPO_ROOT, bytes_digest  # noqa: E402  摘要唯一实现
 
-HERE = os.path.join(str(REPO_ROOT), "ref")
+HERE = os.path.join(str(TOOL_REPO_ROOT), "ref")
 FILL = (255, 0, 255)
 DBG = bool(os.environ.get("REF_OVERLAY_DEBUG"))
 
@@ -366,7 +366,7 @@ def _mtime(path):
 
 def _tool_version():
     """工具版本 = 两个脚本源码的 sha256 短哈希（代码一改就变）。"""
-    paths = (os.path.join(str(REPO_ROOT), "core", "ref_overlay.py"),
+    paths = (os.path.join(str(TOOL_REPO_ROOT), "core", "ref_overlay.py"),
              os.path.join(HERE, "ref_overlay_render.py"))
     chunks = []
     for fp in paths:

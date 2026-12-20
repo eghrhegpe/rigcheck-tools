@@ -45,6 +45,8 @@ def test_layered_manifest_exposes_nested_scripts():
         assert rels == ["infrastructure/lint/deep/a_tool.py", "root_tool.py"], rels
         assert Path(repo / "infrastructure/lint/deep/a_tool.py") in registry.script_paths(repo)
         assert registry.script_file(repo, "a_tool.py").name == "a_tool.py"
+        # 调用方常把 HERE 传成 str（e1_gate 等）：script_file 必须同口径接受，不能 TypeError
+        assert registry.script_file(str(repo), "a_tool.py").name == "a_tool.py"
         assert "a_tool" in registry.tracked_stems(repo)
 
 

@@ -3,6 +3,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402
+import registry  # noqa: E402  分层脚本定位唯一入口
 from pathlib import Path
 
 from proc_io import read_json, run_capture  # noqa: E402
@@ -2058,7 +2059,7 @@ def _post_render_variant(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = blender_argv(BLENDER, os.path.join(HERE, "part_color.py"), "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta", factory_startup=True, exit_code="2", python_flag='--python')
+    cmd = blender_argv(BLENDER, str(registry.script_file(TOOL_REPO_ROOT, "part_color.py")), "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta", factory_startup=True, exit_code="2", python_flag='--python')
     with _RENDER_LOCK:
         try:
             r = _run(cmd, 300)
@@ -2099,7 +2100,7 @@ def _post_compare_shots(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = blender_argv(BLENDER, os.path.join(HERE, "mesh_render.py"), "--in", src, "--outdir", outdir, "--tag", stem + "_c", "--views", "front,back,left", factory_startup=True, exit_code="2", python_flag='--python')
+    cmd = blender_argv(BLENDER, str(registry.script_file(TOOL_REPO_ROOT, "mesh_render.py")), "--in", src, "--outdir", outdir, "--tag", stem + "_c", "--views", "front,back,left", factory_startup=True, exit_code="2", python_flag='--python')
     with _RENDER_LOCK:
         try:
             r = _run(cmd, 300)
@@ -2170,7 +2171,7 @@ def _post_defect(h, req):
     stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(path))[0])
     if mode == "anim":
         out = defect_out_path(path, "animdefect", stem)
-        cmd = blender_argv(BLENDER, os.path.join(HERE, "anim_defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
+        cmd = blender_argv(BLENDER, str(registry.script_file(TOOL_REPO_ROOT, "anim_defect_export.py")), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
         for k in ("step", "top_frames", "top_edges"):
             if k in req:
                 cmd += ["--" + k.replace("_", "-"), str(req[k])]

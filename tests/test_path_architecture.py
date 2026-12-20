@@ -283,6 +283,54 @@ def test_root_entry_layout_refs_resolve():
     return True
 
 
+def test_local_script_refs_resolve():
+    """分层搬迁后，模块内 `HERE / "x.py"` / `os.path.join(HERE, "x.py")` 必须还能落到真文件。"""
+    import ast
+    import re
+    skip = {"tests", "archive", "reports", ".git", "__pycache__", ".work"}
+    bad = []
+    for f in pa.HERE.rglob("*.py"):
+        if any(part in skip for part in f.relative_to(pa.HERE).parts):
+            continue
+        src = f.read_text(encoding="utf-8", errors="ignore")
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        # 少数模块的 HERE 显式指向工具仓子目录（如 ref/），按源码里的字面段一并作为候选根
+        extra_roots = []
+        for line in src.splitlines():
+            if line.strip().startswith("HERE =") and "TOOL_REPO_ROOT" in line:
+                segs = re.findall(r'"([^"]+)"', line)
+                if segs:
+                    extra_roots.append(pa.HERE.joinpath(*segs))
+        refs = []
+        for n in ast.walk(tree):
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div):
+                seq, cur = [], n
+                while isinstance(cur, ast.BinOp) and isinstance(cur.op, ast.Div):
+                    seq.append(cur.right)
+                    cur = cur.left
+                if (isinstance(cur, ast.Name) and cur.id == "HERE"
+                        and all(isinstance(x, ast.Constant) and isinstance(x.value, str) for x in seq)):
+                    refs.append([x.value for x in reversed(seq)])
+            elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                  and n.func.attr == "join" and n.args
+                  and isinstance(n.args[0], ast.Name) and n.args[0].id == "HERE"
+                  and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in n.args[1:])):
+                refs.append([a.value for a in n.args[1:]])
+        for parts in refs:
+            rel = " / ".join(parts)
+            if ".py" not in rel:
+                continue
+            if f.name in ("probe_batch7_equiv.py", "probe_batch8_equiv.py"):
+                continue  # 自测夹具：glob 模板 / 运行时写临时文件
+            if not any(base.joinpath(*parts).exists() for base in [f.parent, pa.HERE, *extra_roots]):
+                bad.append(f"{f.relative_to(pa.HERE).as_posix()}:{' / '.join(parts)}")
+    assert not bad, f"脚本内引用指向已搬家/不存在的文件：{bad[:10]}"
+    return True
+
+
 def main():
     checks = [
         ("map_dependencies", test_map_dependencies),
@@ -296,6 +344,7 @@ def main():
         ("repo_root_not_derived_from_tool_parent", test_repo_root_not_derived_from_tool_parent),
         ("repo_baseline_clean", test_repo_baseline_clean),
         ("root_entry_layout_refs_resolve", test_root_entry_layout_refs_resolve),
+        ("local_script_refs_resolve", test_local_script_refs_resolve),
     ]
     failed = 0
     for name, fn in checks:

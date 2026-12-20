@@ -181,7 +181,7 @@ def main():
     # 3. part_color 全模型正面图（补手指的主判据——纯 Python 测不出「缺件」）
     hand_png = os.path.join(outdir, f"{tag}_front.png")
     if os.path.exists(BLENDER):
-        run(blender_argv(BLENDER, os.path.join(HERE, "part_color.py"), "--in", prod, "--outdir", outdir, "--tag", tag, "--views", "front", "--res", "700x900", factory_startup=True, exit_code="2"))
+        run(blender_argv(BLENDER, _script_path("part_color.py"), "--in", prod, "--outdir", outdir, "--tag", tag, "--views", "front", "--res", "700x900", factory_startup=True, exit_code="2"))
         # 手部判定用全模型正面图（part_color front）：T-pose 手在腰侧张开，五指/脚趾在 700x900 正面图上
         # 已清晰可数（tripo p2 小春实测）。不再跑易框偏的 --box 手部特写——三次实测全框到空气/躯干。
         # 目检位置：图高 60%~52%（手）、95% 以下（脚趾）两行像素带。

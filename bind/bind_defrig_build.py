@@ -54,7 +54,7 @@ except ModuleNotFoundError:           # pragma: no cover
     BVHTree = None
 
 ROOT = str(TOOL_REPO_ROOT)
-HERE = ROOT          # bone_inside.py 仍在仓根
+HERE = ROOT          # 工具仓根（bone_inside.py 已迁至 bone/）
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 from core import body_skin_classify as skin_classify  # noqa: E402
@@ -348,7 +348,7 @@ def main(argv=None) -> int:
         print("json → %s" % write_json(str(o["json"]), res, indent=1))
     if o.get("shot"):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("bi", os.path.join(HERE, "bone_inside.py"))
+        spec = importlib.util.spec_from_file_location("bi", os.path.join(HERE, "bone", "bone_inside.py"))
         bi = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bi)
         meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
