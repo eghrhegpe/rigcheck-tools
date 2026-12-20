@@ -928,6 +928,127 @@ def summarize_gate_verdict(scope, *, g1, g2, g2b, g3, g4, g5, g6, g6t, g6r,
     return VerdictSummary(_scope_fail, fail, warns, wsrc, log)
 
 
+@dataclass
+class DeformGateResult:
+    """G6 动作抽检输出：原始/绝对下限判词、最坏行、扫描行与并集口径。"""
+    verdict: str
+    verdict_raw: str
+    auto_shot: str
+    worst: dict
+    rows: list
+    union: bool
+    union_all: bool
+    union_class: str
+    limits: dict = field(default_factory=dict)
+
+
+def run_deform_gate(arm, meshes, *, enabled=True, union="0", union_class="cloth",
+                    deform_bones=DEFAULT_DEFORM_BONES, x_range="-60,60,60",
+                    z_range="-60,60", skin_limit=None, hair_limit=None,
+                    cloth_limit=None, abs_floor=8.0):
+    """G6 合成姿态抽检阶段（打印保持旧顺序，结果显式返回）。"""
+    union_flag = str(union).lower() in ("1", "true", "yes", "on", "auto", "all")
+    union_all = str(union).lower() == "all"
+    if not enabled:
+        return DeformGateResult("SKIP", "SKIP", "", {}, [], union_flag, union_all, union_class)
+    from core import pose_sweep as ps
+    pbones = expand_probes(deform_bones)
+    dxs = ps.parse_range(x_range, (-60, 60, 60))
+    dzs = ps.parse_range(z_range, (-60, 60, 120))
+    rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
+                            klass_override=(union_class if union_all else None)) if union_flag
+             else ps.sweep(arm, meshes, pbones, dxs, dzs))
+    ps._clear(arm)
+    lim6 = {
+        "skin": float(rp.ACCEPT_STRETCH_SKIN if skin_limit is None else skin_limit),
+        "hair": float(rp.ACCEPT_STRETCH_HAIR if hair_limit is None else hair_limit),
+        "cloth": float(rp.ACCEPT_STRETCH_CLOTH if cloth_limit is None else cloth_limit),
+    }
+    worst6, g6 = ps.verdict(rows6, lim6)
+    g6_raw = g6
+    g6 = abs_floor_verdict(g6, worst6, abs_floor)
+    if g6 != g6_raw:
+        print("GATE G6 abs_floor 降级 %s → %s（绝对 p99.9 < %.1fmm）" % (g6_raw, g6, abs_floor))
+    g6_shot = ""
+    if str(g6_raw).startswith("FAIL"):
+        _cl = [c for c in ("skin", "hair", "cloth")
+               if worst6.get(c) and str(g6_raw).find(c.upper()) >= 0]
+        _c = _cl[0] if _cl else "skin"
+        _w = worst6.get(_c) or {}
+        if _w.get("at"):
+            try:
+                g6_shot = _g6_closeup(arm, _w, str(reports_root() /
+                    ("g6_%s_%s_%+.0f.png" % (_w.get("part", "x"), _w.get("bone", "b").replace("DEF-", ""),
+                                             float(_w.get("x", 0))))))
+            except Exception as e:
+                print("GATE G6 closeup 失败：%s" % e)
+                g6_shot = ""
+    desc = "，".join("%s p99.9 %.2fx（%s）" % (
+        c, worst6[c]["p999"], worst6[c]["part"]) for c in ("skin", "hair", "cloth") if worst6[c])
+    print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
+          % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
+             lim6["skin"], lim6["hair"], lim6["cloth"]))
+    return DeformGateResult(g6, g6_raw, g6_shot, worst6, rows6,
+                            union_flag, union_all, union_class, limits=lim6)
+
+
+@dataclass
+class PenetrationGateResult:
+    """G7 穿透阶段输出：判词、明细、逐格行与贴合点对数量。"""
+    verdict: str
+    info: dict
+    rows: list
+    links: int
+    logs: list = field(default_factory=list)
+
+
+def run_penetration_gate(arm, meshes, stuck, *, enabled=True, hair_max=3, near=0.0015,
+                         hair_arm_exempt="0"):
+    """G7 穿透阶段：贴合点对 → 姿态扫 → hair 变号判词。"""
+    if not enabled:
+        return PenetrationGateResult("SKIP", {}, [], 0, [])
+    from core import mesh_penetration_util as pu
+    from core import pose_sweep as ps
+    R, T = pu.rest_state(arm, meshes)
+    L = pu.build_links(R, T, near)
+    plan = [("DEF-upper_arm.L", 60.0, 0.0), ("DEF-upper_arm.L", -60.0, 0.0),
+            ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
+    hair_names = set(pu.hair_parts(arm, meshes))
+    n_hair_links = sum(name in hair_names for name in L["A"])
+    rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck,
+                     hair_names=hair_names) if len(L["A"]) else []
+    n_ex = 0
+    logs = []
+    if str(hair_arm_exempt).lower() in ("auto", "1", "yes", "true"):
+        arm_g = {b.name for b in arm.data.bones
+                 if b.name.split(".")[0] in ("DEF-upper_arm", "DEF-forearm", "DEF-hand")}
+        w_arm = 0.0
+        for ob in meshes:
+            if ps.klass(ob.name) != "hair":
+                continue
+            gi = {g.index for g in ob.vertex_groups if g.name in arm_g}
+            for v in ob.data.vertices:
+                for g in v.groups:
+                    if g.group in gi:
+                        w_arm += g.weight
+        if w_arm < 0.5:
+            rows7, n_ex = apply_hair_arm_exempt(rows7, w_arm)
+            if n_ex:
+                logs.append("GATE  note hair-arm-collision 豁免 %d（长发件对臂骨权重和 %.2f<0.5）"
+                            % (n_ex, w_arm))
+    g7, pen = pu.verdict(rows7, hair_max, n_links=len(L["A"]),
+                         n_hair_pieces=len(hair_names), n_hair_links=n_hair_links)
+    pen["hair_exempt"] = n_ex
+    w = pen.get("worst") or {}
+    logs.append("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（拖 %d/卡 %d，限 %d）｜总变号 %d"
+                "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen.get("hair_dragged", 0),
+                                pen.get("hair_stuck", 0), hair_max, pen["total"],
+                                "%.2fmm" % w.get("max_mm", 0) if w else "-",
+                                ("｜" + pen["reason"]) if pen.get("reason") else ""))
+    ps._clear(arm)
+    return PenetrationGateResult(g7, pen, rows7, len(L["A"]), logs)
+
+
 def run_finger_gate(o):
     """G10 手指计数（必须在 engine 复导之前算，blend 原网格拓扑口径）。"""
     # G10 手指计数（2026-12-10 加）：白模阶段最容易漏的一类——多指/连蹼。只认手部顶点
@@ -1591,60 +1712,26 @@ def main(argv=None) -> int:
              "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
              0.35, height * 1000.0))
 
-    # G6 动作抽检（2026-12-06 加）：G1–G5 全绿也可能是坏权重。
-    # 判据与 pose_sweep 同源（p99.9 边长比），阈值取 RIG_PARAMS，不另立一套。
-    # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
-    # 并集口径（ADR §二十.24）：量「这条边伸了多少」，不按件分组取百分位。
-    # 拆件/拓扑改动前后只有这一口径可比（per-part 会因件边界变化漂 3.256→3.45）。
-    union = str(o.get("union", "0")).lower() in ("1", "true", "yes", "on", "auto", "all")
-    # "all"：全部件塞进一个桶（类由 --union-class 指定，默认 cloth）。拆件/改拓扑前后
-    # 边集不变时，只有这一档判词不动（ADR §二十.24）。
-    union_all = str(o.get("union", "0")).lower() == "all"
-    union_class = str(o.get("union-class", "cloth"))
-    g6, g6_raw, g6_shot, worst6, rows6 = "SKIP", "SKIP", "", {}, []
+    deform = run_deform_gate(
+        arm, meshes,
+        enabled=do_deform,
+        union=o.get("union", "0"),
+        union_class=str(o.get("union-class", "cloth")),
+        deform_bones=o.get("deform-bones", DEFAULT_DEFORM_BONES),
+        x_range=o.get("deform-x", "-60,60,60"),
+        z_range=o.get("deform-z", "-60,60"),
+        skin_limit=float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+        hair_limit=float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
+        cloth_limit=float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH)),
+        abs_floor=g6_abs,
+    )
+    g6, g6_raw, g6_shot = deform.verdict, deform.verdict_raw, deform.auto_shot
+    worst6, rows6 = deform.worst, deform.rows
+    union, union_all, union_class = deform.union, deform.union_all, deform.union_class
     g6t, worst_t, rows_t = "SKIP", {}, []
     # --torso-check 0 时下面这块不跑，json 仍要读这四个名（2026-12-09 实测的 UnboundLocal）
     sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
-    if do_deform:
-        from core import pose_sweep as ps
-        from core import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
-        pbones = expand_probes(o.get("deform-bones", DEFAULT_DEFORM_BONES))
-        dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
-        dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
-        rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
-                                klass_override=(union_class if union_all else None)) if union
-                 else ps.sweep(arm, meshes, pbones, dxs, dzs))
-        ps._clear(arm)                   # 扫完把姿势清掉，别把最后那格带进 json/后续步骤
-        lim6 = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
-                "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
-                "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
-        worst6, g6 = ps.verdict(rows6, lim6)
-        g6_raw = g6
-        g6 = abs_floor_verdict(g6, worst6, g6_abs)
-        if g6 != g6_raw:
-            print("GATE G6 abs_floor 降级 %s → %s（绝对 p99.9 < %.1fmm）" % (g6_raw, g6, g6_abs))
-        # 判红自动出特写：坏点位置 rows 里就有（`at`），140mm 视野钉在那一圈，
-        # 不然整身图上 11mm 的折痕根本看不见（ADR §二十.65 十一）。
-        if str(g6_raw).startswith("FAIL"):
-            _cl = [c for c in ("skin", "hair", "cloth")
-                   if worst6.get(c) and str(g6_raw).find(c.upper()) >= 0]
-            _c = _cl[0] if _cl else "skin"
-            _w = worst6.get(_c) or {}
-            if _w.get("at"):
-                try:
-                    _shot = _g6_closeup(arm, _w, str(reports_root() /
-                        ("g6_%s_%s_%+.0f.png" % (_w.get("part", "x"), _w.get("bone", "b").replace("DEF-", ""),
-                                                 float(_w.get("x", 0))))))
-                    g6_shot = _shot
-                except Exception as e:
-                    print("GATE G6 closeup 失败：%s" % e)
-                    g6_shot = ""
-        desc = "，".join("%s p99.9 %.2fx（%s）" % (
-            c, worst6[c]["p999"], worst6[c]["part"]) for c in ("skin", "hair", "cloth") if worst6[c])
-        print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
-              % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
-                 lim6["skin"], lim6["hair"], lim6["cloth"]))
 
     # G6t 躯干弯折抽检（2026-12-08 加）：G6 的探针只有四肢骨 + spine.006，看不见
     # torso 上衣在 spine 弯折下的撕裂 —— card1 实测 spine.003 45° p99.9 4.26×、尖刺 201 条，
@@ -1659,6 +1746,8 @@ def main(argv=None) -> int:
     tb, degs = [], []
     _, torso_probe = torso_coverage("SKIP", [], [], 0, enabled=False)
     if do_deform and do_torso:
+        from core import pose_sweep as ps
+        from core import probe_policy as pp
         from core.rig_bind_semantics import Bone, inspect
         rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
                             tuple(b.head_local), b.use_deform) for b in arm.data.bones])
@@ -1700,7 +1789,7 @@ def main(argv=None) -> int:
                         (best[k]["p999"], best[k].get("spike_rate", 0)):
                     best[k] = r
             rows_t = list(best.values())
-        lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH)),
+        lim_t = {"cloth": (deform.limits.get("cloth") if do_deform else None) or float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH)),
                  "skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
                  "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR))}
         sp_lim_t = {c: float(o.get("torso-spike-rate", 0.005)) for c in tclasses}
@@ -1778,55 +1867,16 @@ def main(argv=None) -> int:
                 except Exception as e:                      # 出图失败不能把判词带崩
                     print("GATE  note matrix 失败：%s" % e)
 
-    # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
-    # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。
-    do_pen = str(o.get("pen-check", "1")) not in ("0", "false", "no")
-    g7, pen = "SKIP", {}
-    if do_pen:
-        from core import mesh_penetration_util as pu
-        pen_hair_max = int(o.get("pen-hair-max", 3))
-        near = float(o.get("pen-near", 0.0015))
-        R, T = pu.rest_state(arm, meshes)
-        L = pu.build_links(R, T, near)
-        plan = [("DEF-upper_arm.L", 60.0, 0.0), ("DEF-upper_arm.L", -60.0, 0.0),
-                ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
-        # 真头发件按**主导骨**算（ADR §二十.32）：只按名字会把「上衣侧片」当头发，
-        # 也会让「资产没有头发骨」的情况假 OK；没有真头发件时 G7 应 SKIP。
-        hair_names = set(pu.hair_parts(arm, meshes))
-        n_hair_links = sum(name in hair_names for name in L["A"])
-        rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck,
-                         hair_names=hair_names) if len(L["A"]) else []
-        # G7 口径扩展（opt-in，默认关）：长发件若与臂骨**完全无权重往来**，手臂格里的 hair 变号
-        # 是「抬手扫进静态长发」的姿势碰撞，不是权重缺陷（unicorn hair_long_L 臂骨权重 0 条、
-        # 父链根在 DEF-spine.006）。默认不做，历史判词可复现；`--hair-arm-exempt auto` 显式开。
-        n_ex = 0
-        if str(o.get("hair-arm-exempt", "0")).lower() in ("auto", "1", "yes", "true"):
-            arm_g = {b.name for b in arm.data.bones
-                     if b.name.split(".")[0] in ("DEF-upper_arm", "DEF-forearm", "DEF-hand")}
-            w_arm = 0.0
-            for ob in meshes:
-                if ps.klass(ob.name) != "hair":
-                    continue
-                gi = {g.index for g in ob.vertex_groups if g.name in arm_g}
-                for v in ob.data.vertices:
-                    for g in v.groups:
-                        if g.group in gi:
-                            w_arm += g.weight
-            if w_arm < 0.5:
-                rows7, n_ex = apply_hair_arm_exempt(rows7, w_arm)
-                if n_ex:
-                    print("GATE  note hair-arm-collision 豁免 %d（长发件对臂骨权重和 %.2f<0.5）"
-                          % (n_ex, w_arm))
-        g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]),
-                             n_hair_pieces=len(hair_names), n_hair_links=n_hair_links)
-        pen["hair_exempt"] = n_ex
-        w = pen.get("worst") or {}
-        print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（拖 %d/卡 %d，限 %d）｜总变号 %d"
-              "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen.get("hair_dragged", 0),
-                              pen.get("hair_stuck", 0), pen_hair_max, pen["total"],
-                              "%.2fmm" % w.get("max_mm", 0) if w else "-",
-                              ("｜" + pen["reason"]) if pen.get("reason") else ""))
-        ps._clear(arm)
+    penetration = run_penetration_gate(
+        arm, meshes, stuck,
+        enabled=str(o.get("pen-check", "1")) not in ("0", "false", "no"),
+        hair_max=int(o.get("pen-hair-max", 3)),
+        near=float(o.get("pen-near", 0.0015)),
+        hair_arm_exempt=o.get("hair-arm-exempt", "0"),
+    )
+    g7, pen = penetration.verdict, penetration.info
+    for line in penetration.logs:
+        print(line)
 
     clip = run_clip_gate(
         arm, meshes,

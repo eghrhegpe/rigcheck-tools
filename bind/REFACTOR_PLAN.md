@@ -33,7 +33,8 @@ python3 infrastructure/inventory/split_plan.py scan bind --min-lines 80 --json /
 - **B1.1 已完成**：抽 `parse_gate_options`、`run_finger_gate`、`weight_coverage`、`deform_owner_totals`、`rigid_part_rows`、`run_bone_live_gate`、`auto_section`；`main` 900 → 718 行；修复 `auto_section` 无热边时返回字符串导致解包崩溃的问题；`tests/test_bind_gate.py` 增至 144 项。
 - **B1.2 已完成**：抽 `skeleton_chain_gate`（G9 权重骨/断链统计 + tags 链内豁免）与 `build_gate_report`（G1–G10 JSON 文档组装，保持字段顺序和取整口径）；`main` 718 → 588 行；`tests/test_bind_gate.py` 增至 148 项，新增 G9 断链/豁免与报告组装行为测试。
 - **B1.3 已完成**：新增显式阶段结果 `RigidGateResult`/`ClipGateResult`/`VerdictSummary` 与 `run_rigid_gate`、`run_clip_gate`、`summarize_gate_verdict`；G6r 保留严格读数、策略判词、tags/head/accessory/distal 豁免记录；`GateReportState` 替代 `build_gate_report(locals())` 隐式状态依赖；`main` 588 → 475 行（含显式状态构造，不以行数为验收）。新增真实 Blender 夹具 `fixtures/make_bind_gate_fixture.py` 与 `tests/test_bind_gate_blender.py`：6 件/156 顶点/10 带权重骨/`walk_fixture` Action，覆盖 G6r raw FAIL→策略 WARN、G8 OK、G6/G6t 形变读数与 JSON 契约；`tests/test_bind_gate.py` 151 项。
-- 下一步：B1.4 继续抽 G6/G6t/G7 阶段并逐步改用结构化结果；随后 B2–B4。
+- **B1.4 已完成（G6/G7 阶段抽取）**：新增 `DeformGateResult`/`run_deform_gate`（G6 合成姿态抽检 + abs_floor 降级 + closeup，显式返回判词、原始判词、最坏形变、行与限值）与 `PenetrationGateResult`/`run_penetration_gate`（G7 穿透判定）；`main` 475 → 401 行，G6/G7 由 `main` 内联块改为显式阶段调用；G6t 仍内联并复用 `deform.limits["cloth"]`。真实夹具 `tests/test_bind_gate_blender.py` 通过，同一夹具 GATE JSON 与拆分前 `EQUAL`，`tests/test_bind_gate.py` 151 项通过。
+- 下一步：B1.5 抽 G6t 躯干弯折阶段（显式输入 `deform.limits`/union 设置，输出判词与读数），随后收尾 `main` 其余门禁阶段并推进 B2–B4。
 
 ## Phase B1：`bind/bind_gate.py`
 目标：`main` 900 → ≤ 200 行；单个新 helper ≤ 150 行；不改变任何判词与 JSON 字段。
