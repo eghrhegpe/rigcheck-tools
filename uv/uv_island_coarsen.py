@@ -557,7 +557,7 @@ def _natural_crease_mask(v, faces, corners):
 
 def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False):
     '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
-    import uv_cut_relocation as cut
+    from uv import uv_cut_relocation as cut
     paid = {tuple(sorted(e)) for e,p in zip(edges,adjacent) if len(p)==2}
     owner = np.full(len(f),-1)
     fields = []

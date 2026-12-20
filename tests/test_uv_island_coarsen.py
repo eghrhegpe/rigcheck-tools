@@ -7,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from uv import uv_cut_relocation as cut
 from uv import uv_island_coarsen as tool
 
 
@@ -22,8 +23,6 @@ class CoarsenTests(unittest.TestCase):
                 np.testing.assert_array_equal(tool._natural_crease_mask(v, faces, corners), [expected])
 
     def test_body_exchange_trial_budget_and_stable_measured_gain(self):
-        import uv_cut_relocation as cut
-
         labels = np.repeat([7, 1, 9], 3)
         f = np.vstack([np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4]]) + 6*j for j in range(3)])
         v = np.array([[0., 0, 0], [10, 0, 0], [0, 10, 0], [8, 10, 0],
