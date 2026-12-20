@@ -11,6 +11,11 @@
    "line": 33
   },
   {
+   "site": "core/part_split.py",
+   "func": "weld_material_aware.find",
+   "line": 374
+  },
+  {
    "site": "core/pixlib.py",
    "func": "components.find",
    "line": 76
@@ -64,11 +69,6 @@
    "site": "tools/part/part_seg.py",
    "func": "segment.find",
    "line": 241
-  },
-  {
-   "site": "tools/part/part_split.py",
-   "func": "weld_material_aware.find",
-   "line": 378
   },
   {
    "site": "tools/part/piece_texture.py",
@@ -335,7 +335,7 @@
    "migrated": "B2-2 / 2026-12-14",
    "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
-  "tools/part/part_split.py::weld_material_aware.find": {
+  "core/part_split.py::weld_material_aware.find": {
    "key_space": "vertex",
    "semantic": "空间近邻焊接（dist + 材质组 + 法线 thin 保护）",
    "target_api": "components（在焊后索引上）",

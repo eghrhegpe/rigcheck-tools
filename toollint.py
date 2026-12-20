@@ -1824,6 +1824,21 @@ def _peek_codes(here: Path, rel: str):
     return found
 
 
+def _probe_core_rev_paths(here: Path, tree):
+    """枚举顶层公开 REV 再导出，只接受仓内 core 模块。"""
+    import ast
+
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+            continue
+        module = re.fullmatch(r"core\.(\w+)", node.module)
+        if module is None or not any(a.name == "REV" and a.asname in (None, "REV") for a in node.names):
+            continue
+        candidate = here / "core" / f"{module[1]}.py"
+        if candidate.is_file() and candidate.resolve().parent == here.resolve() / "core":
+            yield candidate
+
+
 def _probe_impl_path(here: Path, rel: str) -> Path:
     """探针真源文件：旧路径若是「兼容转发 shim」（模块顶层只有 `from core.<mod> import ...`、
     没有自己的 def/class），跟到 core/<mod>.py 取实现（最多 5 跳，防环）。
@@ -1849,16 +1864,8 @@ def _probe_impl_path(here: Path, rel: str) -> Path:
             break
         if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for n in tree.body):
             break                        # 自己就是实现件，不再跟
-        mod = None
-        for node in tree.body:
-            if (isinstance(node, ast.ImportFrom) and node.module
-                    and node.module.startswith("core.") and (node.level or 0) == 0):
-                mod = node.module.split(".")[1]
-                break
-        if not mod:
-            break
-        cand = here / "core" / f"{mod}.py"
-        if not cand.is_file():
+        cand = next(_probe_core_rev_paths(here, tree), None)
+        if cand is None:
             break
         p = cand
     return p
@@ -1866,30 +1873,23 @@ def _probe_impl_path(here: Path, rel: str) -> Path:
 
 def _rev_from_file(path: Path, here: Path, seen: set):
     """在一个文件里找 REV 字面量；没有就沿 `from core.<mod> import ... REV ...`（单名或多行括号均可）递归。"""
-    import ast
-    try:
-        key = path.resolve()
-    except OSError:
-        key = path
+    from rigcheck_util import read_const
+
+    key = path.resolve()
     if key in seen:
         return None
     seen.add(key)
-    src = path.read_text(encoding="utf-8", errors="replace")
-    m = re.search(r'^REV\s*=\s*"([^"]+)"', src, re.M)
-    if m:
-        return m.group(1)
+    rev = read_const(path, "REV")
+    if isinstance(rev, str) and rev:
+        return rev
     try:
-        tree = fastast.parse(src)
+        tree = fastast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except SyntaxError:
         return None
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("core."):
-            if any(a.name == "REV" for a in node.names):
-                cand = here / "core" / f"{node.module.split('.')[1]}.py"
-                if cand.is_file():
-                    got = _rev_from_file(cand, here, seen)
-                    if got:
-                        return got
+    for candidate in _probe_core_rev_paths(here, tree):
+        got = _rev_from_file(candidate, here, seen)
+        if got:
+            return got
     return None
 
 

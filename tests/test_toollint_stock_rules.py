@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -93,9 +94,43 @@ def test_no_hits_keeps_rc_and_summaries():
     assert out[-1] == "toollint/exit-in-library：新增 0 / 存量 0（0 个文件）"
 
 
+def test_moved_probe_contract_matches_checked_in_viewer():
+    expected = (HERE / toollint.VIEWER_CONTRACT).read_text(encoding="utf-8")
+    assert toollint.render_viewer_contract(HERE) == expected
+
+
+def test_probe_source_forwarding_is_static_and_missing_rev_still_fails():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "core").mkdir()
+        (root / "fixture.py").write_text(
+            'from core.unrelated import TOOL\nfrom core.fixture import (\n    REV,\n)\n"WRAPPER_ONLY"\n', encoding="utf-8")
+        (root / "core" / "unrelated.py").write_text('TOOL = True\n', encoding="utf-8")
+        source = root / "core" / "fixture.py"
+        source.write_text(
+            'from core.version import REV\nraise RuntimeError("MUST_NOT_EXECUTE")\n'
+            'def main(): pass\n'
+            '"REAL_CODE"\n', encoding="utf-8")
+        revision = root / "core" / "version.py"
+        revision.write_text('REV = "sample-rev"\n', encoding="utf-8")
+        assert "REAL_CODE" in toollint._peek_codes(root, "fixture.py")
+        assert "WRAPPER_ONLY" not in toollint._peek_codes(root, "fixture.py")
+        assert toollint._peek_rev(root, "fixture.py") == "sample-rev"
+        revision.write_text('"""\nREV = "fake-docstring-rev"\n"""\n', encoding="utf-8")
+        try:
+            toollint._peek_rev(root, "fixture.py")
+        except SystemExit as exc:
+            assert "fixture.py 缺 REV 常量" in str(exc), exc
+        else:
+            raise AssertionError("missing REV must not pass")
+
+
 CASES = [("规格表形状", test_specs_shape_and_check_functions_exist),
          ("输出模板逐行一致", test_emit_output_matches_legacy_template),
-         ("零命中保 rc", test_no_hits_keeps_rc_and_summaries)]
+         ("零命中保 rc", test_no_hits_keeps_rc_and_summaries),
+         ("迁移探针契约不漂移", test_moved_probe_contract_matches_checked_in_viewer),
+         ("静态跟随转发且缺失 REV 仍拒绝",
+          test_probe_source_forwarding_is_static_and_missing_rev_still_fails)]
 
 if __name__ == "__main__":
     bad = 0
@@ -103,7 +138,7 @@ if __name__ == "__main__":
         try:
             fn()
             print("  OK " + name)
-        except Exception as e:
+        except (Exception, SystemExit) as e:
             print("  FAIL %s: %s: %s" % (name, type(e).__name__, e))
             bad += 1
     print("toollint 规则表 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
