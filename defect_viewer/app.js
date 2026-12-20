@@ -81,7 +81,7 @@ let _switchSeq = 0;
 // refimgs/partmap/partjson/texture 请求仍可能在 await 后写旧 DOM。
 let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
 // 3D 预览共用 #viewport，所有 open* 共用一个意图代次。
-let _previewSeq = 0;
+let _previewSeq = 0, _quadSeq = 0;
 let _statRefreshSeq = 0, _metasSeq = 0;
 let _dataCtrl = null;   // switchData 的旧大 JSON 请求：新切换直接 abort，不靠 seq 空跑
 
@@ -90,7 +90,8 @@ const loadJson = createDataLoader({
   getD: () => D, setD: v => { D = v; }, normalizeD, emptyD,
 });
 
-const _stat0 = await _statP;
+const checkedStatus = data => Array.isArray(data?.assets) ? data : null;
+const _stat0 = checkedStatus(await _statP);
 let stat = _stat0;
 if (stat?.viewer?.three && String(stat.viewer.three) !== window.__viewerThreeRev) {
   vlog(`three 版本不一致：页面 r${window.__viewerThreeRev} vs 服务端元信息 r${stat.viewer.three}`, false, '检查 vendor/ 与 THREE_VERSION');
@@ -150,7 +151,7 @@ function showPane(k) {
     if (el) el.style.display = (p === k) ? (flex ? 'flex' : 'block') : 'none';
   }
   if (leavingVariant || leavingBorrowed) {
-    if (leavingVariant && typeof exitQuad === 'function') exitQuad();
+    if (leavingVariant) { ++_variantScopeSeq; ++_previewSeq; exitQuad(); }
     releaseViewport();
     if (k === 'defect') setStageLayers('defect');
   }
@@ -306,7 +307,6 @@ function applyVariantTabGate(nVariants, genName) {
   if (g[vTab] === false) {
     // 当前停在多模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
     const fallback = vTab === 'quad' ? '3d' : 'overview';
-    vTab = fallback;
     setVariantTab(fallback);
   }
 }
@@ -428,6 +428,9 @@ function setVariantTab(tab) {
   // 多模同框不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
   if (tab === 'quad' && $('quadBtn')?.disabled) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
+  ++_variantScopeSeq;
+  ++_previewSeq;
+  if (vTab === 'quad' && tab !== 'quad') exitQuad();
   vTab = tab;
   const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 多模同框占用借来的 #viewport
   for (const s of V_TAB_SPECS) {
@@ -440,7 +443,6 @@ function setVariantTab(tab) {
   $('v3dPick').hidden = tab !== '3d';   // 多模同框四版同看，顶部单版切换器隐藏
   syncUrl({ tab: 'variant' });
   if (!stage) {
-    if (quadOn) exitQuad();          // 离开舞台：先释放四份场景
     return3DToDefect();              // 把 #viewport 还回形变页，避免隐藏 tab 里挂活渲染器
     $('pane-variant').style.display = 'block';   // showPane 内联 display 优先，还原块布局
     if (tab === 'parts') renderPart();          // 分件预期：逐件读数在切 tab 时才拉（同其余 tab 的懒加载口径）
@@ -448,8 +450,9 @@ function setVariantTab(tab) {
   }
   if (tab === '3d') {
     renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
-    if (quadOn) exitQuad();
-    renderV3dPick().then(() => {   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
+    const scope = _variantScopeSeq;
+    renderV3dPick().then(() => {
+      if (scope !== _variantScopeSeq || curTab !== 'variant' || vTab !== '3d') return;   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
       const pend = takeDeepObj();
       if (pend) ensureVariant3D(pend);            // 深链指定版优先，别被 _vActiveObj 回填抢跑
       else if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
@@ -496,7 +499,7 @@ async function refreshVariantScope({ stage = null } = {}) {
   await renderVariant();                 // 卡片、diff、门控都在这里落定
   if (token !== _variantScopeSeq || curTab !== 'variant') return;
   if (vTab === '3d' || stage === '3d' || stage === 'quad') await renderV3dPick();
-  if (!stage) return;
+  if (!stage || token !== _variantScopeSeq || curTab !== 'variant') return;
   if (stage === 'quad') {
     // 门控已由 renderVariant 更新；不足 2 版就落单版，不留空 2×2、也不甩回概览
     if (!$('quadBtn')?.disabled) setVariantTab('quad');
@@ -910,7 +913,7 @@ function renderDimPicker() {
 }
 function setOutfit(name) {
     const stageBefore = curTab === 'variant'
-      ? ($('viewport')?.classList.contains('quad-on') ? 'quad' : (vTab === '3d' ? '3d' : null))
+      ? (vTab === 'quad' || vTab === '3d' ? vTab : null)
       : null;
     const hadBorrow = !!viewport.borrower();
     if (hadBorrow) releaseViewport();
@@ -926,7 +929,7 @@ function setOutfit(name) {
       _vActiveObj = null;
       _vPicked = null;   // 同换源路径：服装切换改了 parts 清单，旧拾取下标失效
     }
-    if ($('viewport')?.classList.contains('quad-on')) exitQuad();   // 旧服装的四份场景先释放
+    if (vTab === 'quad' || quadOn) exitQuad();   // 旧服装的四份场景先释放
     renderDimPicker();
     renderHome(); renderRefImg();
     if (curTab === 'defect') setDefectTab(dTab);
@@ -943,9 +946,9 @@ function bindDimPicker() {
     _vActiveObj = null;
     _vPicked = null;   // 同源族：换生成源换了 parts 清单，旧拾取下标同样失效
     const stageBefore = curTab === 'variant'
-      ? ($('viewport')?.classList.contains('quad-on') ? 'quad' : (vTab === '3d' ? '3d' : null))
+      ? (vTab === 'quad' || vTab === '3d' ? vTab : null)
       : null;
-    if ($('viewport')?.classList.contains('quad-on')) exitQuad();
+    if (vTab === 'quad' || quadOn) exitQuad();
     if (curTab === 'variant') refreshVariantScope({ stage: stageBefore });
     else TABFN[curTab]?.();
     syncUrl();
@@ -1552,10 +1555,12 @@ function matchAssetDefect(a, prefix) {
 
 const renderAnim = createAnimPane({
   $, sevCss, getAsset: () => curAsset, getOutfit: () => curOutfit,
-  getGate: () => gate, matchAssetDefect, openAnim3D,
+  getGate: () => gate, matchAssetDefect, openAnim3D, setOutfit,
 });
 
 const renderHome = createHomePane({
+  getStatus: () => stat, setOutfit,
+  openSources: () => { showPane('ledger'); ledTab('src'); },
   $, getAsset: () => curAsset, getOutfit: () => curOutfit, getTab: () => curTab,
   matchAssetDefect,
   assetVisual: a => assetVisual(a), assetBudgetHtml: () => assetBudgetHtml(),
@@ -1669,7 +1674,7 @@ function renderDefectOverview() {
   const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
   const warn = $('dWarn');
   if (warn) {
-    warn.removeAttribute('data-testid');   // 跨服装标记只属于当前这次判定，别残留到下一套
+    warn.replaceChildren();   // 保留静态警告容器，跨服装标记随本次内容清除
     const how = hit?.how;
     const srcName = (D.glb || D.source || '').split(/[\\/]/).pop() || '未知源件';
     const { owner: dmOwner, foreign, own, outfit: dmOutfit, crossOutfit } = dataOwnership();
@@ -1682,9 +1687,8 @@ function renderDefectOverview() {
       warn.hidden = true;
     } else if (crossOutfit) {
       warn.hidden = false; warn.className = 'dwarn bad';
-      warn.setAttribute('data-testid', 'vw-defect-scope');
-      warn.innerHTML = `⛔ 跨服装读数：这份形变读数归 <b>${esc(dmOutfit)}</b>，当前看 <b>${esc(curOutfit)}</b>——`
-        + `下方姿态数字与 3D 都是那套的，勿据此判读本套。切顶栏到 ${esc(dmOutfit)} 再看判读。`;
+      warn.innerHTML = `<span data-testid="vw-defect-scope">⛔ 跨服装读数：这份形变读数归 <b>${esc(dmOutfit)}</b>，当前看 <b>${esc(curOutfit)}</b>——`
+        + `下方姿态数字与 3D 都是那套的，勿据此判读本套。切顶栏到 ${esc(dmOutfit)} 再看判读。</span>`;
     } else if (foreign) {
       warn.hidden = false; warn.className = 'dwarn bad';
       warn.innerHTML = `⛔ 跨资产读数：这份读数归属 <b>${esc(dmOwner)}</b>，不是当前资产 <b>${esc(curAsset.dir)}</b>——`
@@ -2100,6 +2104,7 @@ if (apiOK) {
     if (!curAsset) return;
     const acts = curAsset.actions || [];
     curNext = acts[0] || '';
+    $('btnCopy').disabled = !curNext;
     $('bbAsset').textContent = `当前资产：${curAsset.dir} · S${curAsset.pointer ?? '—'} · ${curAsset.status}`;
     $('bbNext').textContent = curNext ||
       (acts.length ? '' : (curAsset.status || '').startsWith('PASS') ? '（PASS：无待办命令）' : '（无 actions）');
@@ -2114,6 +2119,7 @@ if (apiOK) {
 
   function renderOverview() {
     if (!stat || !stat.assets) {
+      $('drawerGrid').textContent = '无法读取资产库，请检查查看器服务后刷新。';
       $('astatus').textContent = (stat && stat.error) || 'status 数据不可用（裸 http.server 无 /api）';
       _svcMeta = ''; paintStamp(null);
       return;
@@ -2225,6 +2231,8 @@ if (apiOK) {
         <div><div class="dname">${esc(a.dir)}</div><div class="dmeta">${statusLabel(a.status)} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</div></div>
         <div class="dstage">S${a.pointer ?? '—'}${a.path_warn ? `<span class="pw-badge" title="引用路径预警 ${a.path_warn} 条：到「台账 → 数据源」看清单">⚠${a.path_warn}</span>` : ''}</div></div>`;
     }).join('');
+    if (!stat.assets.length) $('drawerGrid').textContent = stat.status_boot
+      ? '正在生成资产列表…' : '资产库为空，请在素材页新建资产。';
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
     // 重填 options 会把 value 打回占位：curAsset 已定时回填，否则深链/刷新后顶栏显示「— 选择资产 —」而数据已加载
@@ -2324,9 +2332,9 @@ if (apiOK) {
     if (!curAsset) return;
     // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
     const _wasQuad = $('viewport')?.classList.contains('quad-on');
-    const stageBefore = _wasQuad ? 'quad' : (window.__viewerReady && curTab === 'variant' && vTab === '3d' ? '3d' : null);
     const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
-    if (_wasQuad) exitQuad();   // 旧资产的四份场景先释放
+    const stageBefore = _wasQuad ? 'quad' : (_relay3d ? vTab : null);
+    if (stageBefore === 'quad') exitQuad();   // 旧资产的四份场景先释放
     const _srcQ = _setAssetFirstCall ? Q_INIT : q;
     _setAssetFirstCall = false;
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
@@ -2435,6 +2443,7 @@ if (apiOK) {
       const url = '/api/status' + (force ? '?force=1' : '');
       const nextStat = await fetchJson(url, { timeout: poll ? 12000 : 20000 });
       if (seq !== _statRefreshSeq) return;   // 手动刷新已开始，旧 poll 不得回写
+      if (!checkedStatus(nextStat)) throw new Error('资产列表不可用，请检查 /api/status');
       stat = nextStat;
       // 过期 status 的后台刷新：先保留旧读数，轮询到新文件再重铺。
       if (stat?.status_refreshing) {
@@ -2609,6 +2618,7 @@ if (apiOK) {
     // 点击背景关闭
     pal.querySelector('[data-cmd-close]')?.addEventListener('click', close);
     // 顶栏可见入口（ discoverability：不只靠快捷键）
+    if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('btnCmd').textContent = 'Ctrl K';
     $('btnCmd')?.addEventListener('click', open);
   })();
 } else {
@@ -3854,6 +3864,8 @@ function makeQuadScene(js, v) {
   return sc;
 }
 function exitQuad() {
+  ++_quadSeq;
+  $('quadBtn').disabled = _vGateState.quad === false;
   if (!quadOn) return;
   quadOn = false;
   $('viewport').classList.remove('quad-on');
@@ -3870,7 +3882,11 @@ async function toggleQuad() {
   if (quadOn) return exitQuad();
   const dir = curAsset?.dir;
   if (!dir) return toast('先在顶栏选资产');
+  const seq = ++_quadSeq, outfit = curOutfit, generation = curGen;
+  const active = () => seq === _quadSeq && curTab === 'variant' && vTab === 'quad'
+    && dir === curAsset?.dir && outfit === curOutfit && generation === curGen;
   const pm = await partmap(dir);
+  if (!active()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { playable } = variantPool(pm, gen?.dir);
   const vs = playable.slice(0, 4);
@@ -3889,12 +3905,14 @@ async function toggleQuad() {
     return;
   }
   $('quadBtn').disabled = true;
-  toast('四版同看：正在取 4 份白模读数…');
+  toast(`正在加载 ${vs.length} 版白模…`);
   try {
     const jsons = await Promise.all(vs.map(v => {
       const url = `/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(v.name)}`;
       return cachedJson('objthree', url, url);   // 取不到给 null：makeQuadScene 自己有「无读数就空场景」的分支
     }));
+    // 共享缓存请求可能在换页之后才完成，旧任务不能再接管视口。
+    if (!active()) return;
     disposeQuad();
     jsons.forEach((j, i) => { quadScenes.push(makeQuadScene(j, vs[i])); quadMeta.push(vs[i]); });
     $('quadLabels').innerHTML = vs.map(v => `<div class="qlabel">${esc(stemOf(v.name))}
@@ -3905,14 +3923,15 @@ async function toggleQuad() {
     $('viewport').classList.add('quad-on');
     $('v3dHost').classList.add('quad-dock');     // dock 挪到底部，别压右上象限（720p 实测挡 38%）
     $('vResTag').style.display = 'none';         // 单版分辨率行不属于四版对比，退出时恢复
-    $('v3dSummary').innerHTML = `<b style="color:var(--tx)">四版对比</b><br>${vs.length} 版并排 · 同步转/缩<br>
+    $('v3dSummary').innerHTML = `<b style="color:var(--tx)">多模同框</b><br>${vs.length} 版并排 · 同步转/缩<br>
       <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}；分辨率/面数判词只随单版看，点「3D」回单版。</span>`;
     requestAnimationFrame(resize);
-    toast('四版同看已开：拖任一处，四版同步转');
+    toast(`${vs.length} 版已同框，拖动任一模型同步旋转`);
   } catch (e) {
+    if (!active()) return;
     vlog('quad', false, String(e));
-    toast('四版同看失败：' + String(e).slice(0, 60));
-  } finally { $('quadBtn').disabled = _vGateState.quad === false; }  // 恢复门控态，别把能力禁用抹掉
+    toast('多模同框失败：' + String(e).slice(0, 60));
+  } finally { if (seq === _quadSeq) $('quadBtn').disabled = _vGateState.quad === false; }  // 恢复门控态，别把能力禁用抹掉
 }
 
 

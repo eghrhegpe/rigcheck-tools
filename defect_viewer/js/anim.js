@@ -22,7 +22,14 @@ export function createAnimPane(ctx) {
       $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ `
         + `归属 ${animOutfit}${hit.meta?.outfit_inferred ? '（推定）' : ''} ｜ 当前服装「${curOutfit}」无动作读数（已隐藏该归属的逐帧表）`;
       body.innerHTML = `<div class="guide info" data-testid="vw-anim-scope">当前服装「${esc(curOutfit)}」没有动作读数；
-        已隐藏归属「${esc(animOutfit)}」的指针动作表与逐帧读数。切顶栏到那套查看，别把两套的撕裂数字混读。</div>`;
+        已隐藏归属「${esc(animOutfit)}」的指针动作表与逐帧读数。</div>`;
+      if (a.outfits?.some(o => o.name === animOutfit)) {
+        const btn = document.createElement('button');
+        btn.className = 'chipbtn';
+        btn.textContent = '切换到' + animOutfit + '查看动作';
+        btn.onclick = () => ctx.setOutfit(animOutfit);
+        body.querySelector('.guide').append(btn);
+      }
       return;
     }
     const frameNote = keys.length
@@ -45,7 +52,7 @@ export function createAnimPane(ctx) {
            <div class="anim-skeleton-cap">读数到位后，这里按动作段出卡（帧数 · 最坏 mm · 点开 3D 逐帧）</div></div>`) +
       (ads.length ? `<div style="margin-top:10px">${ads.map(m =>
         `<button class="adb chipbtn" data-f="${esc(m.file)}" data-testid="vw-anim-card" data-file="${esc(m.file)}">
-          ◇ ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max, m.gate_mm || agate)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}
+          查看逐帧 · ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max, m.gate_mm || agate)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}
         <div style="color:var(--dim); font-size:11px">${esc(matchNote(hit.how, '动作逐帧'))} · 点开 = 在本页就地 3D 逐帧看撕裂位置与骨归因（506），可拖动旋转、点姿态切换</div></div>`
         : `<div style="color:var(--dim); font-size:11px; margin-top:8px">${esc(matchNote(hit.how, '动作逐帧'))}。要 3D 复核撕裂：
           台账→进门分析→「出动作 defect 数据」。</div>`);

@@ -14,6 +14,15 @@ export function createHomePane(ctx) {
     const curAsset = getAsset();
     const curOutfit = getOutfit();
     if (!curAsset) {
+      const status = ctx.getStatus();
+      if (!status || status.status_boot) {
+        body.innerHTML = status
+          ? '<div class="empty-state" role="status">正在生成资产列表，完成后自动更新…</div>'
+          : '<div class="empty-state err" role="alert"><strong>无法读取资产库</strong><p>查看器服务没有返回有效的资产列表。请检查 /api/status，或用 _rigcheck/serve.cmd 启动服务。</p><button class="chipbtn" id="homeRetry">重新连接</button></div>';
+        if (!status) $('homeRetry').onclick = () => location.reload();
+        return;
+      }
+      const empty = !status.assets.length;
       // ASCII 球空态（借 wem-mv ascii.js 的亮度→字符密度 ramp，静态单帧 + CSS 呼吸，零定时器）
       const RAMP = ' .:o0#';
       const SPHERE = 17;
@@ -36,17 +45,12 @@ export function createHomePane(ctx) {
       }
       body.innerHTML = `<div class="home-hero">
         <div class="hero-visual"><pre class="ascii-sphere" aria-hidden="true">${grid.join('\n')}</pre>
-          <div class="hero-placeholder"><strong>还没有选择资产</strong>选一件角色开始阶段检查，或直接新建一件（S0 脚手架）。</div></div>
+          <div class="hero-placeholder"><strong>${empty ? '资产库为空' : '还没有选择资产'}</strong>${empty ? '从新建资产开始登记素材。' : '从资产库选择角色，开始阶段检查。'}</div></div>
         <div class="hero-info">
-          <div class="hero-status panel-card"><div><div class="big">资产工作台</div><div class="sub">状态、探针读数与下一步动作会在这里汇总。</div></div></div>
-          <div class="home-metrics">
-            <div class="home-metric"><span>资产</span><strong>—</strong></div>
-            <div class="home-metric"><span>当前阶段</span><strong>—</strong></div>
-            <div class="home-metric"><span>指针件</span><strong>—</strong></div>
-          </div>
+          <div class="hero-status panel-card"><div><div class="big">资产工作台</div><div class="sub">已登记 ${status.assets.length} 件资产</div></div></div>
           <div class="home-actions">
-            <button class="primary" id="homeNew">＋ 新建资产（S0 脚手架）</button>
-            <button id="homeOpenDrawer">打开资产库</button>
+            <button class="${empty ? 'primary' : ''}" id="homeNew">＋ 新建资产（S0 脚手架）</button>
+            <button class="primary" id="homeOpenDrawer" ${empty ? 'hidden' : ''}>打开资产库</button>
           </div>
         </div></div>`;
       $('homeOpenDrawer').onclick = () => togglePanel('library');
@@ -104,6 +108,8 @@ export function createHomePane(ctx) {
     const pointerOutfit = outfitOfGlbRef(glbMeta.path || glbMeta.raw);
     const rawPointerOutfit = outfitOfGlbRef(glbMeta.raw);
     const pointerOff = !!(curOutfit && pointerOutfit && pointerOutfit !== curOutfit);
+    const stale = glbMeta.stale === 'content_changed';
+    const canSwitch = pointerOff && (a.outfits || []).some(o => o.name === pointerOutfit);
     const pointerResolved = glbMeta.resolved_by && glbMeta.path && glbMeta.raw && glbMeta.path !== glbMeta.raw
       ? `<div class="guide info">指针声明的「${esc(rawPointerOutfit || '未知')}」路径不存在，已按${esc(glbMeta.resolved_by)}改用「${esc(pointerOutfit || '未知')}」的同名件；读数归属按实际路径算。</div>` : '';
     body.innerHTML = `<div class="home-hero">
@@ -113,16 +119,20 @@ export function createHomePane(ctx) {
         ${matBadge || `<span class="status-badge ${statusClass(a.status)}">${statusLabel(a.status)}</span>`}</div>
       </div>
       <div class="hero-info">
-        <div class="hero-status panel-card"><div><div class="big">${stageTxt ? esc(stageTxt) + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${led ? `台账 ${esc(led)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
-        ${pointerOff ? `<div class="guide info" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
-          + `当前看的是「${esc(curOutfit)}」——不是这一套的读数；切顶栏到 ${esc(pointerOutfit)} 再看判读。</div>` : ''}
+        <div class="hero-status panel-card"><div><div class="big">${stageTxt ? esc(stageTxt) + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${led ? `台账 ${esc(led)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta && !pointerOff && !stale ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
+        ${pointerOff ? `<div class="guide scope-warning" data-testid="vw-home-pointer-outfit">
+          当前查看「${esc(curOutfit)}」，检测件属于「${esc(pointerOutfit)}」。
+          ${canSwitch ? `<button class="chipbtn" id="homeSwitch">切换到${esc(pointerOutfit)}</button>` : `该服装未登记。<button class="chipbtn" id="homeSource">查看数据源</button>`}</div>` : ''}
         ${pointerResolved}
+        ${stale && !pointerOff ? '<div class="guide scope-warning">模型内容已变，读数过期，请复测后再判读。</div>' : ''}
+        ${pointerOff ? `<details class="scope-metrics"><summary>查看${esc(pointerOutfit)}的历史读数${stale ? '（已过期）' : ''}</summary>` : ''}
         <div class="home-metrics">
           <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:10px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
           <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:10px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>
           <div class="home-metric"><span>超线姿态</span><strong>${olp ? olp.n + '<small style="font-size:10px;color:var(--dim)"> /' + olp.m + '（' + olp.pct + '%）</small>' : '—'}</strong></div>
           <div class="home-metric"><span>动作最坏</span><strong>${worstAnim != null ? worstAnim.toFixed(1) + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
         </div>
+        ${pointerOff ? '</details>' : ''}
         ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + groupFlags(hflags).map(g => {
           const icon = g.level === 'red' ? '■' : g.level === 'info' ? '○' : '▲';
           const tip = g.n > 1 ? g.msgs.map((m, i) => `${i + 1}. ${m}`).join('\n') : (g.msgs[0] || '');
@@ -136,7 +146,7 @@ export function createHomePane(ctx) {
     </div>
     <div class="home-lower">
       <div class="panel-card" style="padding:16px;">
-        <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
+        <div class="section-title"><h3>读数摘要${pointerOff ? ' · ' + esc(pointerOutfit) : ''}${stale ? ' · 已过期' : ''}</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
         ${assetBudgetHtml()}
         <table class="pt"><thead><tr><th scope="col">检查</th><th scope="col">结果</th><th scope="col">说明</th></tr></thead><tbody>
           <tr><td>结构 / 绑定</td><td>${gateCell}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}${gateNote}${gateFind ? ` · glb_gate ${gateFind} 项` : ''}</td></tr>
@@ -156,6 +166,8 @@ export function createHomePane(ctx) {
         <div class="limit-list">${limits.length ? limits.slice(0, 4).map(l => `<div class="limit-item">${esc(l)}</div>`).join('') : '<div style="color:var(--dim);font-size:12px;">asset.json 未登记 known_limits。</div>'}</div>
       </div>
     </div>`;
+    if (pointerOff && !canSwitch) $('homeSource').onclick = ctx.openSources;
+    if (canSwitch) $('homeSwitch').onclick = () => ctx.setOutfit(pointerOutfit);
     $('homeRef').onclick = () => showPane('refimg');
     $('homeDefect').onclick = () => hit.meta ? gotoDefect(hit.meta.file, a.dir) : showPane('ledger');
   };

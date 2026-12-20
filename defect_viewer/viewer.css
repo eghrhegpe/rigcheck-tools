@@ -247,6 +247,8 @@
   .home-metric:hover { opacity:1; }
   .home-metric span { display:block; color:var(--dim); font-size:10px; }
   .home-metric strong { display:block; margin-top:3px; font-size:17px; font-variant-numeric:tabular-nums; color:var(--tx); }
+  .guide.scope-warning { color:var(--warn-tx); background:var(--warn-bg); border-color:var(--warn-line); }
+  .scope-metrics summary { color:var(--warn-tx); cursor:pointer; padding:6px 0; }
   .home-actions { display:flex; gap:9px; margin-top:auto; }
   .home-actions button { flex:1; border-radius:var(--radius-md); padding:10px 12px; border:1px solid var(--line); background:var(--panel-2); color:var(--tx); font-weight:650; font-size:12px; }
   .home-actions button.primary { background:var(--grad-primary); border-color:#2563eb55; color:#fff; }

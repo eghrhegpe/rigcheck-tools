@@ -15,10 +15,19 @@ export function createPageTabHost({ getPage, syncUrl, onEnterNew, onChange }) {
     els.forEach(el => { el.hidden = el.id !== id; });
   }
 
+  // 页签只创建一次，切页时保留节点和键盘绑定，隐藏非当前页的控件。
+  const generated = ['refimg', 'uv'].flatMap(page => specsFor(page));
   function render() {
     if (!host) return;
     const page = getPage();
-    host.querySelectorAll(':scope > button.pt').forEach(b => b.remove());   // 幂等：showPane 每次重渲
+    const specs = specsFor(page);
+    if (!host.querySelector(':scope > button.pt')) {
+      host.insertAdjacentHTML('afterbegin', generated.map(s =>
+        `<button id="pt-${s.key}" data-testid="${s.testid}" class="pt" role="tab"
+          aria-selected="false" aria-controls="${s.panel}" tabindex="-1" hidden>${esc(s.label)}</button>`).join(''));
+      for (const s of generated) document.getElementById('pt-' + s.key).onclick = () => set(s.key);
+    }
+    for (const s of generated) document.getElementById('pt-' + s.key).hidden = !specs.includes(s);
 
     if (HOSTED[page]) {
       host.hidden = false;
@@ -28,8 +37,6 @@ export function createPageTabHost({ getPage, syncUrl, onEnterNew, onChange }) {
       return;
     }
     showHosted('');
-
-    const specs = specsFor(page);
     if (!specs.length) {
       host.hidden = true;
       host.setAttribute('role', 'presentation');
@@ -41,11 +48,6 @@ export function createPageTabHost({ getPage, syncUrl, onEnterNew, onChange }) {
     host.setAttribute('role', 'tablist');
     host.setAttribute('aria-label', '页内视图');
     if (!specs.some(s => s.key === active)) active = specs[0].key;
-    host.insertAdjacentHTML('afterbegin', specs.map(s =>
-      `<button id="pt-${s.key}" data-testid="${s.testid}" class="pt" role="tab"
-         aria-selected="${s.key === active ? 'true' : 'false'}" aria-controls="${s.panel}"
-         tabindex="${s.key === active ? 0 : -1}">${esc(s.label)}</button>`).join(''));
-    for (const s of specs) document.getElementById('pt-' + s.key).onclick = () => set(s.key);
   }
 
   function set(key) {
