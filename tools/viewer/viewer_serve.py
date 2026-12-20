@@ -1036,25 +1036,31 @@ def _model_ref_prefix(adir, mdir):
     return md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
 
 
-def _registered_model(rec, rel, *, strict=False):
-    """Resolve the source and its registry entry together; strict requests never fall back."""
-    rel_norm = str(rel).replace("\\", "/")
+def _registered_model_rows(rec):
     adir = rec.get("dir") or ""
-    matches = []
     for md in rec.get("model_dirs") or []:
         mdir = md.get("dir")
         if not mdir:
             continue
         prefix = _model_ref_prefix(adir, mdir)
-        for n in (md.get("objs") or []) + (md.get("glbs") or []):
-            canonical = f"{prefix}/{n}" if prefix else n
-            legacy_root = not prefix and str(mdir).replace(chr(92), "/") == adir and f"{adir}/{n}" == rel_norm
-            if canonical == rel_norm or (not strict and (n == rel_norm or legacy_root)):
-                cand = _asset_file("", os.path.join(mdir, n))
-                match = (cand, md, n, canonical) if cand and os.path.isfile(cand) else None
-                if not strict:
-                    return match
-                matches.append(match)
+        for name in (md.get("objs") or []) + (md.get("glbs") or []):
+            yield md, name, f"{prefix}/{name}" if prefix else name
+
+
+def _registered_model(rec, rel, *, strict=False):
+    """Resolve a registered model."""
+    rel_norm = str(rel).replace(chr(92), "/")
+    adir = rec.get("dir") or ""
+    matches = []
+    for md, name, canonical in _registered_model_rows(rec):
+        mdir = md["dir"]
+        legacy_root = str(mdir).replace(chr(92), "/") == adir and f"{adir}/{name}" == rel_norm
+        if canonical == rel_norm or (not strict and (name == rel_norm or legacy_root)):
+            cand = _asset_file("", os.path.join(mdir, name))
+            match = (cand, md, name, canonical) if cand and os.path.isfile(cand) else None
+            if not strict:
+                return match
+            matches.append(match)
     return matches[0] if len(matches) == 1 else None
 
 
@@ -1063,24 +1069,61 @@ def _whitelist_obj(rec, rel, *, strict=False):
     return match[0] if match else None
 
 
-def _parts_json_for(rec, md, n):
-    """Part report for the already-selected model entry, with the _partmap stem rules."""
+def _parts_json_for(rec, md, n, *, reports=None, scope=None):
+    """Part report of the selected model."""
     adir = rec.get("dir") or ""
     mdir = md["dir"]
     n_norm = str(n).replace(chr(92), "/")
-    dups, inner = duplicate_variant_scope(rec)
+    dups, inner = duplicate_variant_scope(rec) if scope is None else scope
     base = os.path.splitext(os.path.basename(n_norm))[0]
     stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
     names = [str(x).replace(chr(92), "/") for x in (md.get("objs") or []) + (md.get("glbs") or [])]
     exts = {os.path.splitext(x)[1].lower() for x in names if os.path.splitext(os.path.basename(x))[0] == base}
     if len(exts) > 1:
         stem += os.path.splitext(n_norm)[1].lower()
-    return os.path.join(REPORTS, "part", adir, stem + "_parts.json")
+    return os.path.join(reports if reports is not None else REPORTS, "part", adir, stem + "_parts.json")
 
 
-def _viewer_three_cache(adir, canonical):
-    """Viewer-owned cache; keep legacy generated/CLI reports untouched."""
-    return os.path.join(REPORTS, "part", adir, ".viewer-three-v2", text_digest(canonical) + "_three.json")
+def _viewer_three_cache_dir(adir, *, reports=None):
+    return Path(reports if reports is not None else REPORTS) / "part" / adir / ".viewer-three-v2"
+
+
+def _viewer_three_cache(adir, canonical, *, reports=None):
+    """Viewer-only cache."""
+    return str(_viewer_three_cache_dir(adir, reports=reports) / (text_digest(canonical) + "_three.json"))
+
+
+def _stage_parts_snapshot(pj):
+    try:
+        body = Path(pj).read_bytes()
+    except FileNotFoundError:
+        return None, None
+    return body, bytes_digest(body)
+
+
+def _read_stage_hit(out, src, parts_digest, version):
+    try:
+        if os.path.getmtime(out) < os.path.getmtime(src):
+            return None
+        body = Path(out).read_bytes()
+        cached = json.loads(body)
+        if (_stage_parts_issue(cached, parts_digest) or cached.get("stage_source_snapshot") != version
+                or not all(k in cached for k in ("facing", "uv_density", "defect_edges"))):
+            return None
+        source_sha256 = _source_sha256(src)
+        return body if source_sha256 and cached.get("stage_source_sha256") == source_sha256 else None
+    except (OSError, ValueError):
+        return None
+
+
+def _stage_parts_issue(cached, parts_digest):
+    if not isinstance(cached, dict):
+        return "缓存不是 JSON 对象"
+    if "stage_parts_sha256" not in cached:
+        return "缓存缺少部件报告指纹"
+    if cached["stage_parts_sha256"] != parts_digest:
+        return "部件报告已移除" if parts_digest is None else "部件报告内容与缓存不一致"
+    return None
 
 
 def _asset_bases():
@@ -2871,23 +2914,10 @@ class Handler(SimpleHTTPRequestHandler):
         pj = _parts_json_for(rec, md, name)
         from core.mesh_io import MESH_SNAPSHOT_VERSION, mesh_source_snapshot
         try:
-            try:
-                parts_bytes = Path(pj).read_bytes()
-            except FileNotFoundError:
-                parts_bytes = None
-            parts_digest = bytes_digest(parts_bytes) if parts_bytes is not None else None
-            try:
-                if os.path.getmtime(out) >= os.path.getmtime(src):
-                    cached_bytes = Path(out).read_bytes()
-                    cached = json.loads(cached_bytes)
-                    source_sha256 = _source_sha256(src)
-                    if (cached.get("stage_source_snapshot") == MESH_SNAPSHOT_VERSION
-                            and source_sha256 and cached.get("stage_source_sha256") == source_sha256
-                            and cached.get("stage_parts_sha256", "") == parts_digest
-                            and all(k in cached for k in ("facing", "uv_density", "defect_edges"))):
-                        return self._json(cached_bytes)
-            except (OSError, ValueError, AttributeError):
-                pass
+            parts_bytes, parts_digest = _stage_parts_snapshot(pj)
+            hit = _read_stage_hit(out, src, parts_digest, MESH_SNAPSHOT_VERSION)
+            if hit is not None:
+                return self._json(hit)
             from tools.part.obj_three import build
             override = None
             if parts_bytes is not None:

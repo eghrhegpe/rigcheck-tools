@@ -379,6 +379,76 @@ class TestStageSourceSnapshot(unittest.TestCase):
                 self.assertEqual(json.loads(out.read_bytes())["positions"], [[999, 999, 999]])
                 build.assert_called_once()
 
+    def test_parts_cache_lint_and_viewer_agree_on_content_changes(self):
+        import toollint
+
+        adir = "spring"
+        md = {"dir": adir, "objs": ["quad.obj"]}
+        rec = {"dir": adir, "model_dirs": [md]}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / adir / "quad.obj"
+            src.parent.mkdir()
+            _write_quad_obj(src)
+            (root / "status.json").write_text(json.dumps({"assets": [rec]}), encoding="utf-8")
+
+            def audit():
+                before = vs._asset_file.call_count
+                rows = toollint.check_three_cache_freshness(HERE)
+                self.assertEqual(vs._asset_file.call_count, before)
+                vs._partmap.assert_not_called()
+                return rows
+
+            with mock.patch.multiple(vs, REPORTS=td, _status_asset=mock.Mock(return_value=rec),
+                                     _asset_file=mock.Mock(return_value=str(src)),
+                                     _partmap=mock.Mock(return_value={
+                                         "variants": [{"registered": True, "name": src.name,
+                                                       "model_ref": src.name}]})), \
+                    mock.patch.object(toollint, "get_roots", return_value=mock.Mock(reports_root=root)), \
+                    mock.patch.object(_obj_three, "build", return_value={
+                        "facing": {}, "uv_density": [], "defect_edges": []}) as build:
+                pj = Path(vs._parts_json_for(rec, md, src.name))
+                pj.parent.mkdir(parents=True)
+                pj.write_text('{"parts":["old"]}', encoding="utf-8")
+                legacy = pj.parent / "quad_three.json"
+                legacy.write_text("legacy CLI output", encoding="utf-8")
+                os.utime(legacy, (1, 1))
+                self.assertEqual(audit(), [])
+                self._query(adir, src.name)
+                cache = Path(vs._viewer_three_cache(adir, src.name))
+                self.assertTrue(cache.is_file())
+
+                stamp = cache.stat().st_mtime_ns + 1_000_000_000
+                os.utime(pj, ns=(stamp, stamp))
+                self.assertEqual(audit(), [])
+                self._query(adir, src.name)
+                self.assertEqual(build.call_count, 1)
+
+                def assert_reports_stale(reason):
+                    before = cache.read_bytes(), cache.stat().st_mtime_ns
+                    rows = audit()
+                    self.assertEqual(rows, [(adir, src.name, reason)])
+                    self.assertEqual((cache.read_bytes(), cache.stat().st_mtime_ns), before)
+
+                pj.write_text('{"parts":["new"]}', encoding="utf-8")
+                os.utime(pj, ns=(1_000_000_000, 1_000_000_000))
+                assert_reports_stale("部件报告内容与缓存不一致")
+                self._query(adir, src.name)
+                self.assertEqual(build.call_args.kwargs["parts_override"], ["new"])
+                pj.unlink()
+                assert_reports_stale("部件报告已移除")
+                self._query(adir, src.name)
+                self.assertIsNone(build.call_args.kwargs["parts_override"])
+                for corrupt, reason in ((b"{", "舞台缓存损坏或不可读"),
+                                        (b"[]", "缓存不是 JSON 对象"),
+                                        (b'{"stage_source_snapshot": 1}', "缓存缺少部件报告指纹")):
+                    cache.write_bytes(corrupt)
+                    assert_reports_stale(reason)
+                    self._query(adir, src.name)
+                self.assertEqual(audit(), [])
+                self.assertEqual(build.call_count, 6)
+                self.assertEqual(legacy.read_text(encoding="utf-8"), "legacy CLI output")
+
     def test_exact_root_model_uses_its_own_parts_and_invalidates_when_removed(self):
         adir = "spring"
         sub = {"dir": "spring/nested", "objs": ["a.obj"]}

@@ -2353,10 +2353,12 @@ def check_manifest_ref_surgical(here: Path):
 
 
 def check_three_cache_freshness(here: Path):
-    """R28-F9：仅审计 Viewer 可重建缓存的时间，不把 CLI 导出当舞台缓存。"""
+    """R28-F9：只核对已生成舞台的部件报告身份；不读模型、不构建或迁移缓存。"""
+    import json
     from tools.viewer import viewer_serve as vs
 
-    status = get_roots(tool_root=here).reports_root / "status.json"
+    reports = get_roots(tool_root=here).reports_root
+    status = reports / "status.json"
     if not status.is_file():
         return None
     try:
@@ -2364,27 +2366,36 @@ def check_three_cache_freshness(here: Path):
         bad = []
         for rec in assets:
             adir = rec.get("dir")
-            if not adir:
+            if not adir or vs._asset_dir_ok(adir) or not vs._viewer_three_cache_dir(adir, reports=reports).is_dir():
                 continue
-            pm = vs._partmap(adir)
-            if pm.get("error"):
-                continue
-            for v in pm.get("variants") or []:
-                if not v.get("registered") or not v.get("name"):
+            entries = {}
+            for md, name, canonical in vs._registered_model_rows(rec):
+                entries[canonical] = (md, name) if canonical not in entries else None
+            scope = vs.duplicate_variant_scope(rec)
+            for canonical, entry in entries.items():
+                if entry is None:
                     continue
-                match = vs._registered_model(rec, v["model_ref"], strict=True)
-                if not match:
+                tj = Path(vs._viewer_three_cache(adir, canonical, reports=reports))
+                if not tj.is_file():
                     continue
-                _, md, name, canonical = match
-                pj = vs._parts_json_for(rec, md, name)
-                if not os.path.isfile(pj):
+                try:
+                    cached = json.loads(tj.read_bytes())
+                except FileNotFoundError:
                     continue
-                tj = Path(vs._viewer_three_cache(adir, canonical))
-                if tj.is_file() and tj.stat().st_mtime < os.path.getmtime(pj):
-                    bad.append((adir, v["name"], round((os.path.getmtime(pj) - tj.stat().st_mtime) / 3600, 1)))
+                except (ValueError, OSError):
+                    bad.append((adir, canonical, "舞台缓存损坏或不可读"))
+                    continue
+                try:
+                    pj = vs._parts_json_for(rec, *entry, reports=reports, scope=scope)
+                    _, parts_digest = vs._stage_parts_snapshot(pj)
+                    issue = vs._stage_parts_issue(cached, parts_digest)
+                except OSError:
+                    issue = "部件报告不可读"
+                if issue:
+                    bad.append((adir, canonical, issue))
         return bad
     except Exception as e:
-        return [("检查自身失败", str(e), "viewer_serve._partmap/_parts_json_for")]
+        return [("检查自身失败", str(e), "无法核对 Viewer 舞台缓存")]
 
 
 _F821_RE = re.compile(r"^(.+?):(\d+):(\d+): F821 undefined name '([^']+)'")
@@ -3470,9 +3481,9 @@ def run(root: Path, here: Path) -> int:
     cache_stale = check_three_cache_freshness(here)
     if cache_stale:
         rc = 1
-        print(f"× 白模 three.json 落后 part_peek 判据 {len(cache_stale)} 组（R28-F9）：")
-        for adir, rel, hours in cache_stale[:20]:
-            print(f"   - {adir} / {rel}：parts.json 新 {hours}h → 重新打开 3D tab 刷新缓存")
+        print(f"× 白模 three.json 与部件报告不一致 {len(cache_stale)} 组（R28-F9）：")
+        for adir, rel, reason in cache_stale[:20]:
+            print(f"   - {adir} / {rel}：{reason} → 检查报告后重新打开 3D tab")
         if len(cache_stale) > 20:
             print(f"   …… 其余 {len(cache_stale) - 20} 组略")
     print(f"toollint/three-cache-fresh：落后 {len(cache_stale or [])}")

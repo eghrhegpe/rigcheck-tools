@@ -70,8 +70,8 @@ RULES = {
     "check_visible_banner":       ("repo-discipline", "full", 0.01, "根级 *.py", ""),
 
     # ── 资产状态（读的是资产仓，不是代码）──
-    "check_three_cache_freshness": ("asset-state", "full", 5.88, "reports/status.json + 各资产目录",
-                                    "要 stat 全部活跃变体的 three.json 与源 OBJ mtime，是资产面不是代码面"),
+    "check_three_cache_freshness": ("asset-state", "full", 5.88, "reports/status.json + 已有 Viewer 缓存及部件报告",
+                                    "只核对唯一登记件的部件报告内容指纹，不扫描或读取源模型"),
     "check_accounts_missing":     ("asset-state", "full", 0.83, "资产仓目录",
                                    "要遍历资产仓目录结构找缺件，是资产面不是代码面"),
     "check_reports_root_growth":  ("asset-state", "full", 0.02, "reports/", ""),
