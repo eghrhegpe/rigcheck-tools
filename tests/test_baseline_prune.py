@@ -92,6 +92,9 @@ with tempfile.TemporaryDirectory() as td:
     check(T.name_lint_scan(__import__("pathlib").Path(td)) is None,
           "无 status.json 时 name_lint_scan 仍返回结果，可能误报全量名单可收紧")
 
+from infrastructure.lint import baseline_prune as _bp
+check(T._prune_text is _bp.prune_text and T.prune_baselines is _bp.prune_baselines,
+      "toollint 与 baseline_prune 的入口别名不一致")
 print("tests/test_baseline_prune.py: %s" % ("FAIL %d" % len(fails) if fails else "OK"))
 for f in fails:
     print("  - " + f)

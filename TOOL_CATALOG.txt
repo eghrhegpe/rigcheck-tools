@@ -276,6 +276,7 @@ infrastructure/inventory/file_dedup.py
 infrastructure/inventory/script_audit.py
 infrastructure/inventory/script_inventory.py
 infrastructure/inventory/script_snapshot.py
+infrastructure/lint/baseline_prune.py
 infrastructure/lint/check_thresholds.py
 infrastructure/lint/comment_audit.py
 infrastructure/lint/comment_prune.py
