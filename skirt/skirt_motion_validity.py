@@ -20,11 +20,11 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE.parent))             # 引导：先让 paths_hash 可导入
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT, sha256_file  # noqa: E402  主仓/工具仓根与文件摘要唯一实现
+ROOT = TOOL_REPO_ROOT
 
 import skirt_experiment_identity as XI  # noqa: E402
 

@@ -23,11 +23,11 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
-from rigcheck_util import ensure_utf8_stdio
+from rigcheck_util import ensure_utf8_stdio, REPO_ROOT
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 REPORT = reports_root() / "refgraph.json"
 CLUSTER_RE = re.compile(
     r"(shot|render|contact_sheet|view_contract|viewer_serve|view_|viewcompare|"

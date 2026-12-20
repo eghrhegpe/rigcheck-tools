@@ -34,7 +34,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import REPORT_CRITERIA_AUDIT_REL  # noqa: E402
+from paths_hash import REPORT_CRITERIA_AUDIT_REL, REPO_ROOT  # noqa: E402
 
 import argparse
 import importlib.util
@@ -44,7 +44,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 CI_YML = HERE / ".github" / "workflows" / "ci.yml"
 BASE = HERE / "baselines" / "evidence.json"
 

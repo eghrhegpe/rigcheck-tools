@@ -21,13 +21,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent           # _rigcheck/skirt/
-ROOT = HERE.parent                               # _rigcheck/
-REPO = ROOT.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE.parent))             # 引导：先让 paths_hash 可导入
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, run_capture, write_json  # noqa: E402
 from core.blender_path import blender_argv  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import REPO_ROOT, TOOL_REPO_ROOT, sha256_file  # noqa: E402  主仓/工具仓根与文件摘要唯一实现
+ROOT = TOOL_REPO_ROOT                            # _rigcheck/
+REPO = REPO_ROOT                                 # 资产库根
 
 import skirt_calib_matrix as M  # noqa: E402
 import skirt_anatomical_side as AS  # noqa: E402

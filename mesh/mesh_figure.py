@@ -41,9 +41,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-_RIG = HERE.parent
-if str(_RIG) not in sys.path:
-    sys.path.insert(0, str(_RIG))
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+_RIG = TOOL_REPO_ROOT
 if str(_RIG / "part") not in sys.path:
     sys.path.insert(0, str(_RIG / "part"))
 from proc_io import write_json  # noqa: E402

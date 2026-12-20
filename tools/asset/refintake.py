@@ -29,7 +29,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
-from paths_hash import VOLUME_ASSETS  # noqa: E402
+from paths_hash import VOLUME_ASSETS, REPO_ROOT  # noqa: E402
 
 import re
 import sys
@@ -41,7 +41,7 @@ from infrastructure.registry import slots
 ensure_utf8_stdio()
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 # 官方多视图键序（g0-reference §槽序）：下载名 multiview_N 即 前/左/后/右

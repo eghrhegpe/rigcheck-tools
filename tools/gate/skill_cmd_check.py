@@ -21,13 +21,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from proc_io import write_json  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, REPO_ROOT  # noqa: E402
 from paths_hash import ASSETS_DIRNAME, BINDING_DIRNAME, DIST_DIRNAME  # noqa: E402
 
 ensure_utf8_stdio()
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 SKILLS = ROOT / ".agents" / "skills"
 RUNPY = HERE / "run.py"
 

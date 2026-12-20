@@ -14,6 +14,7 @@
 
 1. **根解析单源**
    - 物理根只允许在 `paths_hash.py` 内探测；根环境变量（`RIGCHECK_TOOL_ROOT`、`RIGCHECK_MAIN_ROOT`、`RIGCHECK_REPORTS_ROOT`、`RIGCHECK_DIST`、`RIGCHECK_BINDING`、`RIGCHECK_ASSETS`、历史别名 `RIGCHECK_ASSET_ROOT`）只允许解析层读取。
+   - 主仓根用 `REPO_ROOT`（或 `get_roots().main_root` / `main_repo_root()`），工具仓根用 `TOOL_REPO_ROOT`（或 `get_roots().tool_root`）；业务模块不得再写 `ROOT = HERE.parent` 假定标准嵌套布局，否则在独立 worktree / 同级布局下会指错仓。
    - 业务代码需要根路径时，使用 `paths_hash.get_roots()` / `Roots` 字段，或 `reports_root()` / `dist_path()` / `asset_path()` / `ledger_path()` / `default_asset_root()` / `report_candidates()` 等兼容入口。
    - 禁止在 `paths_hash.py`、`paths.py` 之外新增读取上述根环境变量的代码。
 

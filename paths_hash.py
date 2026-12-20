@@ -101,19 +101,22 @@ def _existing_tool_repo(path: Path) -> bool:
 
 
 def _detect_tool_root(root=None) -> Path:
-    """纯布局探测工具仓根（不读环境变量）。"""
+    """纯布局探测工具仓根（不读环境变量）。
+
+    默认解析优先返回**当前正在执行的检出根**（`TOOL_REPO_ROOT`，带 marker 时）：
+    独立 worktree 里 `REPO_ROOT` 指向主仓，主仓下可能另有一份旧 `_rigcheck` 克隆，
+    默认再猜过去会让 reports/缓存落到错检出的树上。
+    """
     if root is None:
+        if _marked_tool_repo(TOOL_REPO_ROOT):
+            return TOOL_REPO_ROOT
         hub = Path(REPO_ROOT)
         for cand in (hub / "_rigcheck", hub / "rigcheck"):
             if _marked_tool_repo(cand):
                 return cand
-        if _marked_tool_repo(TOOL_REPO_ROOT) and hub == TOOL_REPO_ROOT.parent:
-            return TOOL_REPO_ROOT
         for cand in (hub / "_rigcheck", hub / "rigcheck"):
             if _existing_tool_repo(cand):
                 return cand
-        if _marked_tool_repo(TOOL_REPO_ROOT):
-            return TOOL_REPO_ROOT
         return hub / "_rigcheck"
     p = Path(root)
     if _marked_tool_repo(p):
@@ -159,8 +162,19 @@ def tool_repo_root(root=None) -> Path:
     return _detect_tool_root(root)
 
 
+def _looks_like_main_checkout(path: Path) -> bool:
+    """主仓检出特征：有 docs/AGENTS.md 且带工具仓入口（不靠目录名猜）。"""
+    return (path.is_dir() and (path / "docs").is_dir()
+            and (path / "AGENTS.md").is_file()
+            and (path / LOGICAL_TOOL_PREFIX).is_dir())
+
+
 def _detect_main_root(tool_root: Path) -> Path:
-    """纯布局探测主仓根：标准布局取父目录，`<wt>/rigcheck` 取同级 `<wt>/main`。"""
+    """纯布局探测主仓根：标准布局取父目录，`<wt>/rigcheck` 取同级 `<wt>/main`。
+
+    独立 worktree 直接命名（如 `_wt_xxx`）且位于多仓枢纽目录时，若父目录下恰好只有一个
+    带主仓标记的兄弟检出，则认定它是主仓；多个候选不猜，保持旧行为返回父目录。
+    """
     parent = tool_root.parent
     if tool_root.name == "_rigcheck":
         return parent
@@ -169,6 +183,14 @@ def _detect_main_root(tool_root: Path) -> Path:
                              or (sibling / "AGENTS.md").is_file()
                              or (sibling / ".git").exists()):
         return sibling
+    if _marked_tool_repo(tool_root):
+        try:
+            candidates = [d for d in parent.iterdir()
+                          if d.is_dir() and d != tool_root and _looks_like_main_checkout(d)]
+        except OSError:
+            candidates = []
+        if len(candidates) == 1:
+            return candidates[0]
     return parent
 
 

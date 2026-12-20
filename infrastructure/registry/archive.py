@@ -29,10 +29,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv
+from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv, REPO_ROOT
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 LEGACY = HERE / "legacy"
 
 

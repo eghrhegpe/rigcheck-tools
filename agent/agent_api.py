@@ -17,6 +17,7 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture, py_argv  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 
 import argparse
 import csv
@@ -32,7 +33,7 @@ from typing import Any, NotRequired, TypedDict
 
 AGENT_DIR = Path(__file__).resolve().parent      # _rigcheck/agent
 HERE = AGENT_DIR.parent                           # _rigcheck（工具仓根；子脚本都在它下面）
-ROOT = HERE.parent                                # 主仓根（相对路径按它解析；子进程 cwd）
+ROOT = REPO_ROOT                                # 主仓根（相对路径按它解析；子进程 cwd）
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 

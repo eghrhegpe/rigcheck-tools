@@ -23,7 +23,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
-from paths_hash import LOGICAL_TOOL_PREFIX_SLASH, reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import LOGICAL_TOOL_PREFIX_SLASH, reports_root, REPO_ROOT  # noqa: E402  报告根唯一事实源
 
 import riglib
 
@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parents[2]
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()  # 直跑打印 ✓⚠ 时 Windows/重定向编码兜底（toollint/stdio-guard）
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 CHECKS = reports_root() / "checks"
 DEFAULT_OUT = CHECKS / "snapshot.json"
 HISTORY_KEEP = 10

@@ -21,7 +21,7 @@ if _rc_ROOT not in _sys.path:
 from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git
-from paths_hash import LOGICAL_REPORTS_PREFIX, LOGICAL_TOOL_PREFIX, get_roots, text_digest  # noqa: E402  摘要唯一实现
+from paths_hash import LOGICAL_REPORTS_PREFIX, LOGICAL_TOOL_PREFIX, get_roots, text_digest, REPO_ROOT  # noqa: E402  摘要唯一实现
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
 
 import io
@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 REPOS = (".", LOGICAL_TOOL_PREFIX, LOGICAL_REPORTS_PREFIX) + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
 REV = "5"                      # 缓存格式版本：改缓存键语义时抬这个数

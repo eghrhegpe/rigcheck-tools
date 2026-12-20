@@ -23,14 +23,14 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file as _sha256_file, dist_path  # noqa: E402  文件摘要唯一实现 + 成品区根
+from paths_hash import sha256_file as _sha256_file, dist_path, REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402  文件摘要唯一实现 + 成品区根
 
 import argparse
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
-ROOT = REPO.parent                              # 资产库根（rigcheck-dist 所在层）
+REPO = TOOL_REPO_ROOT   # 工具仓根（_rigcheck）
+ROOT = REPO_ROOT                              # 资产库根（rigcheck-dist 所在层）
 SUB = "体检图/交付现状"
 
 

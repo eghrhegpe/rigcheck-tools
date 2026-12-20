@@ -29,10 +29,10 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file as _sha256_file, REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402  文件摘要唯一实现
 
-REPO = Path(__file__).resolve().parent.parent   # 工具仓根（_rigcheck）
-ROOT = REPO.parent                              # 资产库根
+REPO = TOOL_REPO_ROOT   # 工具仓根（_rigcheck）
+ROOT = REPO_ROOT                              # 资产库根
 OUT_NAME = "交付现状"
 
 

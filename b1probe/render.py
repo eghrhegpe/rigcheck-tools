@@ -22,9 +22,10 @@ import bpy
 from mathutils import Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+ROOT = TOOL_REPO_ROOT
 from tools.viewer import render_common  # noqa: E402
 
 

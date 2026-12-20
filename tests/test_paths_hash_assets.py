@@ -336,6 +336,27 @@ def test_report_candidates_dedup_and_target_pick_fallback():
         assert target_pick._status_path(single) == single_status
 
 
+def test_main_repo_root_finds_unique_sibling_checkout_in_hub():
+    """独立 worktree 位于枢纽目录：唯一带主仓标记的兄弟检出应被识别，多候选不猜。"""
+    import paths_hash
+    with tempfile.TemporaryDirectory() as td:
+        hub = Path(td) / "hub"
+        main = hub / "AI-3d-model-library"
+        (main / "docs").mkdir(parents=True)
+        (main / "AGENTS.md").write_text("", encoding="utf-8")
+        (main / "_rigcheck").mkdir()
+        tool = hub / "_wt_demo"
+        tool.mkdir(parents=True)
+        (tool / "paths_hash.py").write_text("", encoding="utf-8")
+        (tool / "architecture.json").write_text("", encoding="utf-8")
+        assert paths_hash.main_repo_root(tool) == main
+        other = hub / "second-main"
+        (other / "docs").mkdir(parents=True)
+        (other / "AGENTS.md").write_text("", encoding="utf-8")
+        (other / "_rigcheck").mkdir()
+        assert paths_hash.main_repo_root(tool) == hub
+
+
 if __name__ == "__main__":
     bad = 0
     tests = (test_dist_path_layout_and_env, test_asset_path_finds_and_falls_back,
@@ -347,7 +368,8 @@ if __name__ == "__main__":
              test_roots_is_pure_snapshot_not_env_proxy,
              test_roots_env_dist_assets_captured_and_asset_alias_unified,
              test_is_tree_root_classifies_main_assets_dist_and_leaf,
-             test_report_candidates_dedup_and_target_pick_fallback)
+             test_report_candidates_dedup_and_target_pick_fallback,
+             test_main_repo_root_finds_unique_sibling_checkout_in_hub)
     for fn in tests:
         try:
             fn()

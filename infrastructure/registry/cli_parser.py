@@ -14,11 +14,11 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from rigcheck_util import BUDGET_TIERS, BONES_MIN, MAIN_REPO_NAME, VOLUME_ASSETS, default_asset_root, get_roots  # noqa: E402
+from rigcheck_util import BUDGET_TIERS, BONES_MIN, MAIN_REPO_NAME, VOLUME_ASSETS, default_asset_root, get_roots, REPO_ROOT  # noqa: E402
+ROOT = REPO_ROOT
 from infrastructure.registry.pipeline_spec import DELIVER_STEPS  # noqa: E402
 
 

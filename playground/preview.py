@@ -8,8 +8,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE.parent))
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402  工具仓根唯一来源
+ROOT = TOOL_REPO_ROOT
 from proc_io import write_json
 from rigcheck_util import BUDGET_TIERS, BIND_BLOCK_TRI, BONES_MIN
 from rig.rig_families import TOO_DOMINANT_PCT

@@ -41,12 +41,12 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
 from infrastructure.registry import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
-from paths_hash import VOLUME_ASSETS, reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import VOLUME_ASSETS, reports_root, REPO_ROOT  # noqa: E402  报告根唯一事实源
+ROOT = REPO_ROOT
 rigcheck_util.ensure_utf8_stdio()
 
 MESH = (".obj", ".glb")          # 下游工具链直接消费的格式

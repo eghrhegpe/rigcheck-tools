@@ -14,7 +14,7 @@ from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__)))))  # noqa: E402
 from proc_io import run_capture, py_argv  # noqa: E402
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import reports_root, REPO_ROOT  # noqa: E402  报告根唯一事实源
 
 
 import argparse
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 SNAP_DIR = reports_root() / "gates"
 
 # 要拍的闸门：名字 → run.py 子命令（None = 直接用备选命令）

@@ -31,8 +31,9 @@ _HERE = Path(__file__).resolve().parents[2]
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from proc_io import write_json  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402  主仓根唯一来源
 HERE = _HERE
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 
 
 def _module(name: str):

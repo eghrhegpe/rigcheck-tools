@@ -36,11 +36,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
 
 sys.path.insert(0, str(HERE))
 from infrastructure.registry import status_scan as ss  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
+from rigcheck_util import ensure_utf8_stdio, REPO_ROOT  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
+ROOT = REPO_ROOT
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import reports_root, dist_path  # noqa: E402  报告根/成品区唯一事实源
 

@@ -14,12 +14,12 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
-ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from proc_io import read_json, run_capture, py_argv  # noqa: E402
-from paths_hash import sha16_file, get_roots  # noqa: E402
+from paths_hash import sha16_file, get_roots, REPO_ROOT  # noqa: E402
+ROOT = REPO_ROOT
 from rigcheck_util import write_json  # noqa: E402
 
 REPORTS = get_roots(tool_root=HERE).reports_root
