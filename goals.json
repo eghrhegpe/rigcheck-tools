@@ -30,6 +30,12 @@
       "files": [],
       "evidence": null,
       "tests": []
+    },
+    "G6": {
+      "title": "自适应姿态扫描第二代风险搜索、G6 影子验证与局部权重修复实验",
+      "files": ["core/sweep.py", "core/pose_sweep.py", "bind/bind_gate.py", "bind/bind_pose_repair_probe.py", "tests/test_pose_sweep_risk.py", "tests/test_pose_sweep_risk_fields.py", "tests/test_bind_gate_shadow.py"],
+      "evidence": "7842ddf1",
+      "tests": ["python3", "-m", "unittest", "tests.test_pose_sweep_adaptive", "tests.test_pose_sweep_risk", "tests.test_pose_sweep_risk_fields", "tests.test_bind_gate_shadow"]
     }
   }
 }
