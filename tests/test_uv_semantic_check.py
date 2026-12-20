@@ -220,3 +220,43 @@ def test_shared_scan_matches_separate_whole_and_subthreshold_audits():
     scan_tr = LG._scan_pairs(VT, F, FT, groups, scan_tol=1e-18, eps=1e-12, max_pairs=1)
     assert scan_tr['truncated'] is True
     assert LG.whole_atlas_audit(V, VT, F, FT, groups=groups, scan=scan_tr) == wa_plain
+
+
+def test_normalize_semantic_audit_params_and_call_modes_equivalence():
+    V, VT, F, FT = _needle_mesh()
+    base = SC.normalize_semantic_audit_params()
+    assert base["res"] == 2048 and base["area_tol"] == 1e-12 and base["zero_tol"] == 1e-12
+    assert base["eps"] == 1e-12 and base["flag_frac"] == 0.25 and base["max_pairs"] == 200000
+    assert base["roundtrip"] is True and base["canvas"] is True and base["risky_charts_limit"] == 20
+    kw = dict(res=1024, area_tol=1e-11, zero_tol=1e-11, eps=1e-11, flag_frac=1.0,
+              aspect_levels=(500.0, 5000.0), roundtrip=False, canvas=True,
+              max_pairs=50000, risky_charts_limit=3)
+    rk = SC.semantic_audit(V, VT, F, FT, **kw)
+    rp = SC.semantic_audit(V, VT, F, FT, params=kw)
+    rl = SC.semantic_audit(V, VT, F, FT, *kw.values())
+    assert rk == rp == rl, (rk, rp, rl)
+    assert rk["res"] == 1024 and rk["area_tol"] == 1e-11 and rk["flag_frac"] == 1.0
+    assert rk["needle_faces_aspect_gt_100"] == 3 and rk["semantic_verdict"] == "WARN"
+    for fn in (SC.normalize_semantic_audit_params,):
+        try:
+            fn({"not_a_param": 1})
+            assert False, "unknown mapping key must fail"
+        except ValueError:
+            pass
+        try:
+            fn(not_a_param=1)
+            assert False, "unknown keyword must fail"
+        except TypeError:
+            pass
+    for call in (lambda: SC.semantic_audit(V, VT, F, FT, 1024, res=1024),
+                 lambda: SC.semantic_audit(V, VT, F, FT, 1024, params={"res": 1024})):
+        try:
+            call()
+            assert False, "duplicate positional/keyword/params must fail"
+        except TypeError:
+            pass
+    try:
+        SC.semantic_audit(V, VT, F, FT, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+        assert False, "too many positional config args must fail"
+    except TypeError:
+        pass
