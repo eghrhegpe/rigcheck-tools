@@ -152,7 +152,7 @@ def _high_chart_root(F, UV, atol=1e-6):
 
 
 def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
-                     normal_filter=True):
+                     normal_filter=True, candidate_k=None, chart_atol=1e-6):
     """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
 
     参数
@@ -165,6 +165,8 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
     normal_filter : True（默认）时在最近若干候选高模面里优先选与低模面几何法线
         同向（dot > 0）的面，避免薄片/双层衣物上选中背面种子导致 UV 镜像翻转；
         无同向候选时退回最近距离。
+    candidate_k : 质心 KDTree 候选数；缺省开法线过滤 24、关闭 12。
+    chart_atol : 高模 chart 合并的 UV 容差（默认 1e-6）。
 
     返回
     ----
@@ -188,14 +190,14 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
 
     # 高模常按面复制顶点：先按 3D 位置焊接再并 chart（面序 1:1，UVh 仍按面索引）
     Vhw, Fhw = _weld(Vh, Fh)
-    chart_root = _high_chart_root(Fhw, UVh)
+    chart_root = _high_chart_root(Fhw, UVh, atol=float(chart_atol))
 
     # 面级对应：低模面心在高模三角质心 KDTree 里取候选，选最近三角作为该面的
     # 对应高模面；角点只在这张对应三角上做重心插值。源网格按面复制顶点，逐顶点
     # 最近邻会在缝顶点的重复副本间随机跳三角，面级对应可避免该问题。
     cents = Vh[Fh].mean(axis=1)
     kd_all = cKDTree(cents)
-    K = 24 if normal_filter else 12
+    K = int(candidate_k) if candidate_k is not None else (24 if normal_filter else 12)
     if normal_filter:
         def _tri_normals(V, F):
             n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
@@ -264,7 +266,8 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
                 chart_root=chart_root, dist=dist0, tri_id=tri0)
 
 def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
-                    cluster_tol=None):
+                    cluster_tol=0.1, edge_connected=False, preserve_orientation=False,
+                    orientation_fallback=True):
     """共享角点 UV 咬合：同一低模顶点 + 同一高模种子 chart 的角点合并为一个 UV。
 
     R2 面级对应逐面独立投影后，相邻低模面即使落在同一高模 chart 内，共享顶点
@@ -272,17 +275,24 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
     本函数以 (低模顶点, 种子 chart) 为组，对组内有效角点做面积加权平均并回写，
     使同 chart 内共享角点连续；不同种子 chart 之间保持分离（保住源缝）。
 
-    cluster_tol（默认 None = 组内全合并，保持历史行为）：
+    cluster_tol（默认 0.1 UV；None = 组内全合并，兼容旧行为）：
       非 None 时做 UV 距离贪心聚类——每个角点只并入「锚点距离 ≤ cluster_tol」的
-      最近簇，避免同一顶点因错配/跨缝出现相距半张图集的 UV 被强行平均。锚点为簇内
-      首个角点，簇内其余点到锚点均 ≤ cluster_tol，限制咬合位移与局部折叠。
+      最近簇，避免同一顶点因错配/跨缝出现相距半张图集的 UV 被强行平均。
+    edge_connected=True：只允许沿共享低模边（且该边两端 UV 差均 ≤ cluster_tol）
+      传播合并，禁止仅共享顶点的角点跨缝合并；簇内仍限制到锚点距离 ≤ cluster_tol。
+    preserve_orientation=True：按簇面积权重从大到小尝试应用合并；若加权均值会让任一
+      原本非负 UV 面积的面变成 ≤0（折叠/翻面），orientation_fallback=True 时依次回退
+      到簇内成员原 UV（按面积权重降序）作为合并目标，仍不行则拒绝该簇。回退成功的簇
+      计入 fallback_clusters，被拒簇计入 rejected_clusters。
 
-    返回 dict(uv (nf,3,2), groups, clusters, changed_corners, max_uv_shift)。
+    返回 dict(uv (nf,3,2), groups, clusters, rejected_clusters,
+              changed_corners, max_uv_shift)。
     """
     out = np.array(UVc, float, copy=True)
     n_f = len(Fl)
     if n_f == 0:
-        return dict(uv=out, groups=0, clusters=0, changed_corners=0, max_uv_shift=0.0)
+        return dict(uv=out, groups=0, clusters=0, rejected_clusters=0,
+                    fallback_clusters=0, changed_corners=0, max_uv_shift=0.0)
 
     tri = Vl[np.asarray(Fl, int)]
     areas = 0.5 * np.linalg.norm(
@@ -304,38 +314,168 @@ def weld_corner_uvs(Vl, Fl, UVc, face_chart, uncovered=None, area_weight=True,
             key = (int(Fl[fi, ki]), ch)
             buckets.setdefault(key, []).append((fi, ki, uv.astype(float), w))
 
+    tol = None if cluster_tol is None else float(cluster_tol)
     clusters_out = []
-    for entries in buckets.values():
-        if cluster_tol is None:
+    if edge_connected:
+        # 节点：(fi,ki)；按共享低模边 + 同 chart + 边两端 UV 差 ≤ tol 做并查集，
+        # 合并前检查两簇全部成员到锚点距离 ≤ tol，限制咬合位移。
+        parent = {}
+        members = {}
+        anchor = {}
+        anchor_key = {}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def add(x, uv, w):
+            if x not in parent:
+                parent[x] = x
+                members[x] = []
+                anchor[x] = uv
+                anchor_key[x] = x
+            members[x].append((x, uv, w))
+
+        node_uv = {}
+        node_w = {}
+        for entries in buckets.values():
+            for fi, ki, uv, w in entries:
+                x = (fi, ki)
+                node_uv[x] = uv; node_w[x] = w
+                add(x, uv, w)
+
+        edge_holders = {}
+        for fi in range(n_f):
+            for ki in range(3):
+                a = int(Fl[fi, ki]); b = int(Fl[fi, (ki + 1) % 3])
+                ka, kb = (fi, ki), (fi, (ki + 1) % 3)
+                if ka not in node_uv or kb not in node_uv:
+                    continue
+                key = (a, b) if a < b else (b, a)
+                edge_holders.setdefault(key, []).append((fi, ka, kb, a, b))
+
+        def try_union(x, y):
+            rx, ry = find(x), find(y)
+            if rx == ry:
+                return
+            # 选择先出现的锚点（按角点节点下标）保证确定性
+            if anchor_key[ry] < anchor_key[rx]:
+                rx, ry = ry, rx
+            ax = anchor[rx]
+            for _node, uv, _w in members[ry]:
+                if tol is not None and float(np.linalg.norm(uv - ax)) > tol + 1e-15:
+                    return
+            parent[ry] = rx
+            members[rx].extend(members[ry])
+            members[ry] = []
+
+        for holders in edge_holders.values():
+            if len(holders) < 2:
+                continue
+            for i in range(len(holders)):
+                fi, ka, kb, a, b = holders[i]
+                for j in range(i + 1, len(holders)):
+                    fj, kja, sjb, aj, bj = holders[j]
+                    if int(face_chart[fi]) != int(face_chart[fj]) or fi == fj:
+                        continue
+                    # 对齐端点（统一按顶点 a/b 比较）
+                    xa, xb = (ka, kb) if a == aj and b == bj else (kb, ka)
+                    if tol is not None:
+                        if float(np.linalg.norm(node_uv[xa] - node_uv[kja])) > tol + 1e-15:
+                            continue
+                        if float(np.linalg.norm(node_uv[xb] - node_uv[sjb])) > tol + 1e-15:
+                            continue
+                    try_union(xa, kja)
+                    try_union(xb, sjb)
+
+        comps = {}
+        for x in parent:
+            if not members[find(x)]:
+                continue
+            comps.setdefault(find(x), []).append(x)
+        for root, nodes in comps.items():
+            entries = []
+            for x in nodes:
+                entries.append((x[0], x[1], node_uv[x], node_w[x]))
+            entries.sort(key=lambda e: (e[0], e[1]))
             clusters_out.append(entries)
-            continue
-        local = []  # (anchor, [entries])
-        for e in entries:
-            uv = e[2]
-            best = None
-            best_d = float(cluster_tol) + 1e-15
-            for ci, (anchor, members) in enumerate(local):
-                d = float(np.linalg.norm(uv - anchor))
-                if d <= best_d:
-                    best_d = d
-                    best = ci
-            if best is None:
-                local.append((uv, [e]))
-            else:
-                local[best][1].append(e)
-        clusters_out.extend(members for _, members in local)
+    else:
+        for entries in buckets.values():
+            if tol is None:
+                clusters_out.append(entries)
+                continue
+            local = []  # (anchor, [entries])
+            for e in entries:
+                uv = e[2]
+                best = None
+                best_d = tol + 1e-15
+                for ci, (anc, mem) in enumerate(local):
+                    d = float(np.linalg.norm(uv - anc))
+                    if d <= best_d:
+                        best_d = d
+                        best = ci
+                if best is None:
+                    local.append((uv, [e]))
+                else:
+                    local[best][1].append(e)
+            clusters_out.extend(mem for _, mem in local)
+
+    def _signed_area(uv_rows):
+
+        a = uv_rows[:, 1] - uv_rows[:, 0]
+        b = uv_rows[:, 2] - uv_rows[:, 0]
+        return 0.5 * (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
+
+    cur = np.array(UVc, float, copy=True)
+    rejected = 0
+    fallback = 0
+    prepared = []
+    for members_list in clusters_out:
+        wsum = sum(e[3] for e in members_list)
+        merged = sum(e[2] * e[3] for e in members_list) / wsum
+        prepared.append((wsum, merged, members_list))
+    if preserve_orientation:
+        prepared.sort(key=lambda z: (-z[0], z[2][0][0], z[2][0][1]))
+
+    for wsum, merged, members_list in prepared:
+        if preserve_orientation:
+            aff = sorted({e[0] for e in members_list})
+            before = _signed_area(cur[aff])
+            # 候选：加权均值优先；若均值导致新翻面，回退到簇内成员原 UV（按面积权重降序）
+            targets = [merged]
+            if orientation_fallback:
+                for _fi, _ki, uv, _w in sorted(members_list, key=lambda e: -e[3]):
+                    if not any(np.allclose(uv, t, atol=1e-12) for t in targets):
+                        targets.append(uv)
+            applied = False
+            for ti, target in enumerate(targets):
+                cand = cur.copy()
+                for fi, ki, _uv, _w in members_list:
+                    cand[fi, ki] = target
+                after = _signed_area(cand[aff])
+                violate = bool(((before > 1e-12) & (after <= 1e-12)).any())
+                if not violate:
+                    cur = cand
+                    applied = True
+                    if ti > 0:
+                        fallback += 1
+                    break
+            if not applied:
+                rejected += 1
+        else:
+            for fi, ki, _uv, _w in members_list:
+                cur[fi, ki] = merged
 
     changed = 0
     max_shift = 0.0
-    for members in clusters_out:
-        wsum = sum(e[3] for e in members)
-        merged = sum(e[2] * e[3] for e in members) / wsum
-        for fi, ki, uv, _ in members:
-            d = float(np.linalg.norm(merged - uv))
-            if d > 1e-12:
+    for fi in range(n_f):
+        for ki in range(3):
+            d = float(np.linalg.norm(cur[fi, ki] - UVc[fi, ki]))
+            if np.isfinite(d) and d > 1e-12:
                 changed += 1
                 max_shift = max(max_shift, d)
-            out[fi, ki] = merged
-    return dict(uv=out, groups=len(buckets), clusters=len(clusters_out),
+    return dict(uv=cur, groups=len(buckets), clusters=len(clusters_out),
+                rejected_clusters=rejected, fallback_clusters=fallback,
                 changed_corners=changed, max_uv_shift=max_shift)
-

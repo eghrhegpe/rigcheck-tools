@@ -77,7 +77,7 @@ def t_weld_merges_same_chart_corners():
     UVc = np.zeros((2, 3, 2))
     UVc[0] = [[0, 0], [1, 0], [0, 1]]
     UVc[1] = [[1.2, 0.2], [1, 1], [0.2, 1.2]]  # 顶点1/2 与面0不一致
-    out = ts.weld_corner_uvs(V, F, UVc, np.array([7, 7]))
+    out = ts.weld_corner_uvs(V, F, UVc, np.array([7, 7]), cluster_tol=None)
     uv = out["uv"]
     # 共享顶点 1：面0角1 与 面1角0 相等；顶点 2：面0角2 与 面1角2 相等
     assert np.allclose(uv[0, 1], uv[1, 0], atol=1e-12)
@@ -109,7 +109,7 @@ def t_weld_area_weighted_and_uncovered_untouched():
     UVc[1] = [[1, 1], [1, 1], [0, 1]]
     unc = np.zeros((2, 3), bool)
     unc[1, 0] = True  # 面1角0 uncovered，不参与合并也不回写
-    out = ts.weld_corner_uvs(V, F, UVc, np.array([3, 3]), uncovered=unc)
+    out = ts.weld_corner_uvs(V, F, UVc, np.array([3, 3]), uncovered=unc, cluster_tol=None)
     uv = out["uv"]
     assert np.isclose(uv[0, 1, 0], 0.0) and np.isclose(uv[0, 1, 1], 0.0)
     assert np.allclose(uv[1, 0], [1, 1]), "uncovered 角点不应被改写"
@@ -172,6 +172,48 @@ def t_transfer_normal_filter_avoids_backface_seed():
     assert float(out_old["low_uvc"][0][:, 0].min()) > 0.5
 
 
+
+
+def t_weld_preserve_orientation_rejects_flipping_cluster():
+    # 面0 顶点1 UV(0.1,0) 是一块很薄的三角；面1 同顶点 UV(-0.2,0)。合并后顶点1变 -0.05 -> 面0 翻面。
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], float)
+    F = np.array([[0, 1, 2], [1, 3, 2]], int)
+    UVc = np.zeros((2, 3, 2))
+    UVc[0] = [[0, 0], [0.1, 0], [0, 1]]
+    UVc[1] = [[-0.2, 0], [1, 1], [0, 1]]
+    out_bad = ts.weld_corner_uvs(V, F, UVc, np.array([5, 5]), cluster_tol=0.4)
+    assert out_bad["uv"][0, 1, 0] < 0, "不保护时合并会让面0翻转（测试前提）"
+    out = ts.weld_corner_uvs(V, F, UVc, np.array([5, 5]), cluster_tol=0.4,
+                             preserve_orientation=True)
+    # 均值 -0.05 会翻面 -> 回退到簇成员原 UV（先试权重最大的面0角点 0.1），合并且不翻面
+    assert np.allclose(out["uv"][0, 1], out["uv"][1, 0], atol=1e-12), "回退目标仍应完成合并"
+    assert abs(out["uv"][0, 1, 0] - 0.1) < 1e-12
+    for fi in range(2):
+        uv = out["uv"][fi]
+        area = 0.5 * ((uv[1, 0] - uv[0, 0]) * (uv[2, 1] - uv[0, 1]) -
+                      (uv[1, 1] - uv[0, 1]) * (uv[2, 0] - uv[0, 0]))
+        assert area > 0, "回退后不得产生翻面"
+    assert out["fallback_clusters"] >= 1
+
+
+def t_weld_edge_connected_only_merges_via_shared_edges():
+    # 面0/面1 共享边(1,2)；面2 只在顶点1 与它们相邻（不共享边）。三者 UV 都接近。
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [1, -1, 0], [2, -1, 0]], float)
+    F = np.array([[0, 1, 2], [1, 3, 2], [1, 4, 5]], int)
+    UVc = np.zeros((3, 3, 2))
+    UVc[0] = [[0, 0], [0.20, 0.20], [0, 1]]
+    UVc[1] = [[0.21, 0.20], [1, 1], [0, 1]]
+    UVc[2] = [[0.22, 0.20], [1, 0], [1, -1]]
+    out = ts.weld_corner_uvs(V, F, UVc, np.array([7, 7, 7]), cluster_tol=0.1,
+                             edge_connected=True)
+    uv = out["uv"]
+    assert np.allclose(uv[0, 1], uv[1, 0], atol=1e-12), "共享边的近邻角点应合并"
+    assert np.allclose(uv[2, 0], [0.22, 0.20]), "仅共享顶点、不共享边的角点不应被合并"
+    out_uv = ts.weld_corner_uvs(V, F, UVc, np.array([7, 7, 7]), cluster_tol=0.1,
+                                edge_connected=False)
+    assert np.allclose(out_uv["uv"][0, 1], out_uv["uv"][2, 0], atol=1e-12), "纯 UV 距离模式会合并三者"
+
+
 def main():
     t_transfer_recovers_planar_uv()
     print("PASS t_transfer_recovers_planar_uv")
@@ -191,7 +233,11 @@ def main():
     print("PASS t_weld_cluster_tol_merges_near_uv_only")
     t_transfer_normal_filter_avoids_backface_seed()
     print("PASS t_transfer_normal_filter_avoids_backface_seed")
-    print("9/9 PASS")
+    t_weld_preserve_orientation_rejects_flipping_cluster()
+    print("PASS t_weld_preserve_orientation_rejects_flipping_cluster")
+    t_weld_edge_connected_only_merges_via_shared_edges()
+    print("PASS t_weld_edge_connected_only_merges_via_shared_edges")
+    print("11/11 PASS")
 
 
 if __name__ == "__main__":
