@@ -37,45 +37,19 @@ import numpy as np  # noqa: E402
 
 
 def read_obj_uv(path):
-    """读 OBJ 为 (V, F, UV_corner)；UV_corner 形状 (nf, 3, 2)，0-based。
+    """Adapt the shared OBJ reader to 0-based triangles and NaN for missing UV."""
+    from core.mesh_io import load_obj_uv_tri
 
-    多边形扇形三角化；缺 vt 的角点记 (-1, -1)。
-    """
-    V, VT, F, FT = [], [], [], []
-    with open(path, encoding="utf-8", errors="ignore") as fh:
-        for line in fh:
-            if line.startswith("v "):
-                V.append([float(x) for x in line.split()[1:4]])
-            elif line.startswith("vt "):
-                VT.append([float(x) for x in line.split()[1:3]])
-            elif line.startswith("f "):
-                vs, ts = [], []
-                for tok in line.split()[1:]:
-                    q = tok.split("/")
-                    v = int(q[0])
-                    vs.append(v if v > 0 else len(V) + v + 1)
-                    if len(q) > 1 and q[1]:
-                        t = int(q[1])
-                        ts.append(t if t > 0 else len(VT) + t + 1)
-                    else:
-                        ts.append(0)
-                if len(vs) == 3:
-                    F.append(vs)
-                    FT.append(ts)
-                elif len(vs) > 3:
-                    for k in range(1, len(vs) - 1):
-                        F.append([vs[0], vs[k], vs[k + 1]])
-                        FT.append([ts[0], ts[k], ts[k + 1]])
-    V = np.array(V, float)
-    VT = np.array(VT, float)
-    F = np.array(F, int) - 1
-    FT = np.array(FT, int) - 1
-    UV = np.zeros((len(F), 3, 2))
-    for fi in range(len(F)):
-        for ki in range(3):
-            ti = FT[fi, ki]
-            UV[fi, ki] = VT[ti] if ti >= 0 else np.nan
-    return V, F, UV
+    verts, vts, faces = load_obj_uv_tri(path, projection=True)
+    v = np.asarray(verts, dtype=float)
+    f = np.asarray([fv for fv, _ in faces], dtype=int) - 1
+    uv = np.full((len(faces), 3, 2), np.nan)
+    if faces and vts:
+        ft = np.asarray([[i - 1 if i is not None else -1 for i in row]
+                         for _, row in faces], dtype=int)
+        known = ft >= 0
+        uv[known] = np.asarray(vts, dtype=float)[ft[known]]
+    return v, f, uv
 
 
 def index_uv_corners(UVc):

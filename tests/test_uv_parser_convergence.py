@@ -22,6 +22,7 @@ from uv import uv_chart_shape as CS
 from uv import uv_regen as R
 from uv import uv_seam_metrics as M
 from uv import uv_swap_core as SW
+from uv import uv_transfer_surface as TS
 
 OBJ_TEXT = """# quad + negative indices + missing vt
 v 0 0 0
@@ -75,6 +76,44 @@ def test_wrappers_keep_contracts_and_keep_quads():
     assert len(Fc) == 4 and Fc[0] == [(0, 0), (1, 1), (2, 2)]
     assert Fc[1] == [(0, 0), (2, 2), (3, 3)]
     assert Fc[3] == [(0, -1), (1, -1), (2, -1)]
+
+
+def test_projection_reader_keeps_fans_relative_faces_and_missing_uv():
+    prefix = OBJ_TEXT.split("f ", 1)[0]
+    text = (prefix + "vn deliberately unused\n"
+            "f -4/5/unused -3/-4 -2/-3 -1/-2\n"
+            "f 1//unused 2/2 3\n"
+            "v 9 9 9\nvt 0.25 0.75\n")
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "forward.obj")
+        with open(path, "w", encoding="utf-8") as fp:
+            fp.write(text)
+        v, faces, uv = TS.read_obj_uv(path)
+    assert v.shape == (5, 3)
+    assert faces.tolist() == [[0, 1, 2], [0, 2, 3], [0, 1, 2]]
+    assert np.array_equal(uv[:2], [[[0.25, 0.75], [0, 0], [1, 0]],
+                                 [[0.25, 0.75], [1, 0], [1, 1]]]), uv
+    assert np.isnan(uv[2, [0, 2]]).all() and uv[2, 1].tolist() == [1, 0]
+
+
+def test_projection_reader_rejects_explicit_zero_and_invalid_indices():
+    prefix = OBJ_TEXT.split("f ", 1)[0]
+    cases = (("0/1", "v", True), ("1/0", "vt", True),
+             ("-5/1", "v", True), ("1/-5", "vt", True),
+             ("5/1", "v", False), ("1/5", "vt", False))
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "invalid.obj")
+        for corner, kind, append in cases:
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write(prefix + f"f {corner} 2/2 3/3\n")
+                if append:
+                    fp.write("v 9 9 9\nvt 0.25 0.75\n")
+            try:
+                TS.read_obj_uv(path)
+            except ValueError as exc:
+                assert f":10: {kind} index" in str(exc), exc
+            else:
+                raise AssertionError(f"accepted malformed {kind} corner {corner}")
 
 
 def test_chart_shape_measure_accepts_quad_after_convergence():

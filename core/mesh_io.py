@@ -188,19 +188,57 @@ def load_obj_vtn(path, with_meta=False):
         负索引在读到该 f 行时按当前元素数归一（OBJ 语义）；
       - meta.mtllibs 为原始 mtllib 行；meta.face_states 与 faces 一一对应。
     """
+    return _load_obj_vtn(path, with_meta=with_meta)
+
+
+class ObjUVIndexError(ValueError):
+    """A geometry or UV corner index cannot be resolved in projection mode."""
+
+    def __init__(self, path, line, kind, token):
+        self.path = str(path)
+        self.line = line
+        self.kind = kind
+        self.token = token
+        super().__init__(f"{path}:{line}: {kind} index {token!r} is invalid")
+
+
+class _ProjectionIndices:
+    def __init__(self, path):
+        self.path = path
+        self.forward = []
+
+    def parse(self, token, kind, count, line):
+        try:
+            index = int(token)
+        except ValueError:
+            raise ObjUVIndexError(self.path, line, kind, token) from None
+        if index == 0 or index < -count:
+            raise ObjUVIndexError(self.path, line, kind, token)
+        if index > count:
+            self.forward.append((line, kind, token, index))
+        return index - 1 if index > 0 else count + index
+
+    def validate_forward(self, nv, nvt):
+        for line, kind, token, index in self.forward:
+            if index > (nv if kind == "v" else nvt):
+                raise ObjUVIndexError(self.path, line, kind, token)
+
+
+def _load_obj_vtn(path, with_meta=False, *, projection=False):
+    indices = _ProjectionIndices(path) if projection else None
     verts, vts, vns, faces = [], [], [], []
     mtllibs = []
     face_states = [] if with_meta else None
     state_o = state_g = state_usemtl = state_s = None
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
+        for line_no, line in enumerate(f, 1):
             if line.startswith("v "):
                 p = line.split()
                 verts.append((float(p[1]), float(p[2]), float(p[3])))
             elif line.startswith("vt "):
                 p = line.split()
                 vts.append((float(p[1]), float(p[2])))
-            elif line.startswith("vn "):
+            elif not projection and line.startswith("vn "):
                 p = line.split()
                 vns.append((float(p[1]), float(p[2]), float(p[3])))
             elif line.startswith("f "):
@@ -208,14 +246,20 @@ def load_obj_vtn(path, with_meta=False):
                 vi, ti, ni = [], [], []
                 for tok in line.split()[1:]:
                     parts = tok.split("/")
-                    v = int(parts[0])
-                    vi.append(v - 1 if v > 0 else nv_now + v)
+                    if indices is None:
+                        v = int(parts[0])
+                        vi.append(v - 1 if v > 0 else nv_now + v)
+                    else:
+                        vi.append(indices.parse(parts[0], "v", nv_now, line_no))
                     if len(parts) > 1 and parts[1]:
-                        t = int(parts[1])
-                        ti.append(t - 1 if t > 0 else nvt_now + t)
+                        if indices is None:
+                            t = int(parts[1])
+                            ti.append(t - 1 if t > 0 else nvt_now + t)
+                        else:
+                            ti.append(indices.parse(parts[1], "vt", nvt_now, line_no))
                     else:
                         ti.append(None)
-                    if len(parts) > 2 and parts[2]:
+                    if not projection and len(parts) > 2 and parts[2]:
                         n = int(parts[2])
                         ni.append(n - 1 if n > 0 else nvn_now + n)
                     else:
@@ -238,6 +282,8 @@ def load_obj_vtn(path, with_meta=False):
                     state_usemtl = s
                 elif kw == "s":
                     state_s = s
+    if indices is not None:
+        indices.validate_forward(len(verts), len(vts))
     if with_meta:
         meta = ObjMetadata(tuple(mtllibs), tuple(face_states))
         return verts, vts, vns, faces, meta
@@ -252,7 +298,11 @@ def load_obj_vt(path):
     R38-F45；事后再归一已拿不到当时的 nv/nvt），ti 缺 vt 的位置为 None。
     统一委托 load_obj_vtn，保持历史 1-based 契约不变。
     """
-    verts, vts, _vns, faces0 = load_obj_vtn(path)
+    return _load_obj_vt(path)
+
+
+def _load_obj_vt(path, *, projection=False):
+    verts, vts, _vns, faces0 = _load_obj_vtn(path, projection=projection)
     faces = [([vi + 1 for vi in fv], [ti + 1 if ti is not None else None for ti in ft])
              for fv, ft, _fn in faces0]
     return verts, vts, faces
@@ -354,15 +404,16 @@ def align_obj_normals(src_path, V_src, F_src, V_out, F_out):
     return np.asarray(attrs.normals, float), fn
 
 
-def load_obj_uv_tri(path):
+def load_obj_uv_tri(path, *, projection=False):
     """读 OBJ 的 v / vt / f 并扇形三角化，返回 (verts, vts, faces)。
 
     唯一三角化 UV 解析入口：verts=[(x,y,z)...]、vts=[(u,v)...]、faces=[(vs, ts)]；
     vs / ts 均为 **1-based 正索引**，无 vt 的角在 ts 中为 None。负索引在读取该 f 行时
     按当时的 v/vt 数归一（见 load_obj_vt / R38-F45），多边形按 (v0, vk, vk+1) 展开，
     少于 3 角的 f 行跳过。
+    projection=True 用于 UV 投影：不读法线，严格校验 v/vt 索引，仍允许合法正向引用。
     """
-    verts, vts, faces = load_obj_vt(path)
+    verts, vts, faces = _load_obj_vt(path, projection=projection)
     tris = []
     for fv, ft in faces:
         if len(fv) < 3:

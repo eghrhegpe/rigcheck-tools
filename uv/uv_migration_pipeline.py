@@ -25,6 +25,7 @@ import numpy as np
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
+from core.mesh_io import ObjUVIndexError  # noqa: E402
 from uv import uv_gate_tier as _gt  # noqa: E402
 from uv import uv_transfer_surface as _ts  # noqa: E402
 from infrastructure.registry import limits as _LIM  # noqa: E402
@@ -299,6 +300,16 @@ def main(argv=None):
             uncovered_policy=a.uncovered, strict_island=a.strict_island,
             island_precision=a.island_precision, island_action=a.island_action,
             mapping_evidence=a.mapping_evidence)
+    except ObjUVIndexError as exc:
+        role = "high" if exc.path == a.high else "low"
+        print("UVMIGRATE BLOCK %s :: %s" % (role, exc))
+        if a.report:
+            write_json(a.report, dict(gate_action="blocked", source_gate=None,
+                                      high=a.high, low=a.low, output=None,
+                                      input_error=dict(code="invalid_obj_index", role=role,
+                                                       line=exc.line, index_kind=exc.kind,
+                                                       token=exc.token)), indent=1)
+        return 1
     except SourceGateBlocked as exc:
         g = exc.gate
         print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))

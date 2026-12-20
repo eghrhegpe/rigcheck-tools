@@ -187,6 +187,30 @@ def t_cli_rejects_report_aliases():
     print("OK cli_rejects_report_aliases")
 
 
+def t_cli_reports_wrong_indices_before_any_projection():
+    v, f, uv = _quad()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        high, low, out, report = (root / name for name in ("high.obj", "low.obj", "out.obj", "report.json"))
+        out.write_bytes(b"original")
+        for index, invalid in enumerate((high, low)):
+            TS.write_transfer_obj(high, v, f, uv)
+            TS.write_transfer_obj(low, v, f, uv)
+            obj = invalid.read_text(encoding="utf-8").replace("f 1/1", "f 1/0", 1)
+            invalid.write_text(obj + "vt 0.5 0.5\n", encoding="utf-8")
+            args = [str(x) for x in ("--high", high, "--low", low, "--out", out,
+                                     "--report", report, "--allow-blocked")]
+            with patch.object(MP, "migrate_surface", side_effect=AssertionError("must not project")):
+                with redirect_stdout(io.StringIO()):
+                    assert MP.main(args) == 1
+            evidence = json.loads(report.read_text(encoding="utf-8"))
+            assert evidence["output"] is None and evidence["source_gate"] is None, evidence
+            assert evidence["input_error"]["role"] == ("high", "low")[index], evidence
+            assert evidence["input_error"]["code"] == "invalid_obj_index", evidence
+            assert evidence["input_error"]["index_kind"] == "vt", evidence
+            assert out.read_bytes() == b"original"
+
+
 def t_island_policy_controls():
     V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],
                   [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
@@ -308,7 +332,8 @@ def main():
     t_migration_reports_source_mapping_without_changing_route()
     t_cli_reports_refused_export_without_touching_obj()
     t_cli_rejects_report_aliases()
-    print("10/10 PASS")
+    t_cli_reports_wrong_indices_before_any_projection()
+    print("11/11 PASS")
 
 
 if __name__ == "__main__":
