@@ -570,6 +570,19 @@ def find_cross_chart_overlaps(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
     return out
 
 
+_REPAIR_CROSS_PAIR_LIMIT = 200_000
+
+
+def _scan_cross_chart_overlaps(VT, F, FT, groups, *, max_pairs=None):
+    """修复候选只计跨岛相交；达到上限的清单不能用于排除其它邻岛。"""
+    if max_pairs is None:
+        max_pairs = _REPAIR_CROSS_PAIR_LIMIT
+    tris = _tri_records(VT, F, FT, groups, min_area2=2e-12)
+    chart_ids = [t['gi'] for t in tris]
+    pairs, _, _ = inj.find_overlaps(tris, max_pairs=max_pairs, hard_cap=True, group_ids=chart_ids)
+    return [(chart_ids[a], chart_ids[b], ar) for a, b, ar in pairs], len(pairs) >= max_pairs
+
+
 def _scan_pairs(VT, F, FT, groups, scan_tol, eps=1e-12, max_pairs=200000):
     """一次 find_overlaps 全图扫描（按 scan_tol 枚举所有正重叠对），供 whole/dormant 共用，
     避免同一图集在同一阈值口径附近扫两遍。返回 dict(tris, pairs, pair_area, truncated)。"""
@@ -686,9 +699,10 @@ def _chart_bbox_from_ids(VT, ids):
     return p.min(0), p.max(0)
 
 
-def _chart_collides_all(VT, tgt, groups, bboxes, F, FT, area_tol=1e-12, eps=1e-12):
+def _chart_collides_all(VT, tgt, groups, bboxes, F, FT, area_tol=1e-12, eps=1e-12,
+                        *, candidate_bbox=None):
     """精确检查 target chart 是否与任意其它 chart 有正面积 UV 相交（bbox 预筛）。"""
-    tlo, thi = bboxes[tgt]
+    tlo, thi = bboxes[tgt] if candidate_bbox is None else candidate_bbox
     ta = _chart_tris(VT, F, FT, groups[tgt])
     for oc, faces in enumerate(groups):
         if oc == tgt:
@@ -823,7 +837,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
         return False
 
     for it in range(max_iters):
-        cross = find_cross_chart_overlaps(VT2, F, FT, groups)
+        cross, saturated = _scan_cross_chart_overlaps(VT2, F, FT, groups)
         if not cross:
             break
         pair_area = {}; colliders = {}
@@ -859,14 +873,19 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             ok = False; chosen = None
             for sc in search_factors:
                 VTt = VT2.copy(); _scale_chart(VTt, groups[tgt], F, FT, sc)
-                if not _collides_with_tmp(VTt, tgt, others):
+                if saturated:
+                    bbox = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
+                    collides = _chart_collides_all(VTt, tgt, groups, bboxes, F, FT, candidate_bbox=bbox)
+                else:
+                    collides = _collides_with_tmp(VTt, tgt, others)
+                if not collides:
                     VT2 = VTt
                     bboxes[tgt] = _chart_bbox_from_ids(VT2, ids_by_chart[tgt])
                     chosen = float(sc); ok = True; break
             if ok:
                 fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
                 seen.add(tgt); progressed = True
-            else:
+            elif not saturated:
                 _scale_chart(VT2, groups[a], F, FT, 0.95)
                 _scale_chart(VT2, groups[b], F, FT, 0.95)
                 bboxes[a] = _chart_bbox_from_ids(VT2, ids_by_chart[a])
@@ -902,9 +921,13 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
         return False
 
     for it in range(max_iters):
-        cross = find_cross_chart_overlaps(VT2, F, FT, groups)
+        cross, saturated = _scan_cross_chart_overlaps(VT2, F, FT, groups)
         if not cross:
             break
+        if saturated:
+            ids_by_chart = [_chart_uv_ids(F, FT, g) for g in groups]
+            bboxes = [_chart_bbox_from_ids(VT2, ids) if ids else (np.zeros(2), np.zeros(2))
+                      for ids in ids_by_chart]
         pair_area = {}
         colliders = {}
         for ga, gb, ar in cross:
@@ -923,12 +946,20 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
             ok = False; chosen = None
             for sc in search_factors:
                 VTt = VT2.copy(); _scale_chart(VTt, groups[tgt], F, FT, sc)
-                if not _collides_with(VTt, tgt, others):
-                    VT2 = VTt; chosen = float(sc); ok = True; break
+                if saturated:
+                    bbox = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
+                    collides = _chart_collides_all(VTt, tgt, groups, bboxes, F, FT, candidate_bbox=bbox)
+                else:
+                    collides = _collides_with(VTt, tgt, others)
+                if not collides:
+                    VT2 = VTt
+                    if saturated:
+                        bboxes[tgt] = bbox
+                    chosen = float(sc); ok = True; break
             if ok:
                 fixes.append(dict(step=it, target=tgt, factor=chosen, pair=(a, b), area=float(_ar)))
                 seen.add(tgt); progressed = True
-            else:
+            elif not saturated:
                 # 单侧缩到 0.3 仍相交（多为近重合双层皮面）：双方各缩 0.95 一次，下一轮重算
                 _scale_chart(VT2, groups[a], F, FT, 0.95)
                 _scale_chart(VT2, groups[b], F, FT, 0.95)

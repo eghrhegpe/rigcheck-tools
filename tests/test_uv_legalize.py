@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """uv_legalize 原语单测：非法 chart 精确拆分、拆缝重建、整岛镜像回正、跨岛重叠全图审计、零 UV 微三角补位。"""
 import os, sys
+from unittest.mock import patch
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
 from uv import uv_legalize as LG, uv_injectivity as inj
@@ -129,6 +130,42 @@ def test_fill_zero_uv_faces_free_preserves_existing_uv():
     pts = VT2[FT2[1]]
     assert 0.0 <= pts.min() and pts.max() <= 1.0, pts
     print('OK fill_zero_uv_faces_free_preserves_existing_uv', meta['positions'])
+
+
+def test_repair_cross_query_prioritizes_cross_chart_candidates():
+    def tri(x, y, d):
+        return [(u, v, u, v) for u, v in ((x, y), (x + d, y), (x, y + d))]
+
+    repeated = tri(0., 0., .4)
+    for padding in (0, 64):
+        faces = [repeated, repeated, tri(.21, .1, .45), tri(.2, .3, .15)]
+        faces += [tri(2 + i, .3, .25) for i in range(padding)]
+        V, VT, F, FT = _mesh(faces)
+        groups = [[0, 1, 2], [3]] + [[i] for i in range(4, len(faces))]
+        expected = LG.find_cross_chart_overlaps(VT, F, FT, groups)
+        assert len(expected) == 1 and expected[0][:2] == (1, 0)
+        assert LG.find_cross_chart_overlaps(VT, F, FT, groups, max_pairs=1) == []
+        hits, saturated = LG._scan_cross_chart_overlaps(VT, F, FT, groups, max_pairs=1)
+        assert hits == expected and saturated
+        hits, saturated = LG._scan_cross_chart_overlaps(VT, F, FT, groups, max_pairs=2)
+        assert hits == expected and not saturated
+
+
+def test_repair_does_not_shrink_into_an_unlisted_chart():
+    def tri(x, y, d):
+        return [(u, v, u, v) for u, v in ((x, y), (x + d, y), (x, y + d))]
+
+    V, VT, F, FT = _mesh([tri(.1, .1, .6), tri(.08, .1, .10), tri(.24, .24, .08)])
+    groups = [[0], [1], [2]]
+    hits, saturated = LG._scan_cross_chart_overlaps(VT, F, FT, groups, max_pairs=1)
+    assert saturated and hits[0][:2] == (1, 0)
+    candidate = VT.copy()
+    LG._scale_chart(candidate, [0], F, FT, .5)
+    assert [(a, b) for a, b, _ in LG.find_cross_chart_overlaps(candidate, F, FT, groups)] == [(0, 2)]
+    with patch.object(LG, '_REPAIR_CROSS_PAIR_LIMIT', 1), patch.object(LG, '_raster_occupancy', return_value=None):
+        for repair in (LG.relocate_cross_uv_overlaps, LG.resolve_cross_uv_overlaps):
+            output, fixes = repair(V, VT, F, FT, groups=groups, max_iters=1, search_factors=(.5,))
+            assert not fixes and np.array_equal(output, VT), fixes
 
 
 def test_resolve_cross_overlaps_is_minimal_and_deduped():
@@ -900,7 +937,8 @@ def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeat
     print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
 
 
-CASES = [test_roundtrip_audit_empty_mesh_does_not_crash, test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
+CASES = [test_repair_cross_query_prioritizes_cross_chart_candidates,
+         test_repair_does_not_shrink_into_an_unlisted_chart, test_roundtrip_audit_empty_mesh_does_not_crash, test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
          test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,

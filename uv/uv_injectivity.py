@@ -163,7 +163,7 @@ DEFAULT_MAX_OVERLAP_PAIRS = 100_000
 
 
 def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
-                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None, *, hard_cap=False):
+                  max_pairs=DEFAULT_MAX_OVERLAP_PAIRS, second_tol=None, *, hard_cap=False, group_ids=None):
     """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face).
 
     性能（2026-12-19）：50k 三角全集实测 4.6s → ~2s；蛋糕 final 逐 chart 回退 48s → ~10s：
@@ -172,11 +172,14 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
       · 面积不足（0.5|area2| <= area_tol）的三角预先剔除出扫描候选（等价于 tri_positive_overlap 的早退）；
       · SAT 轴法向与自投影区间预计算（_sat_axes），内层单次判离手写展开，不再每对建投影 list / 调 max/min。
     hard_cap=True 时各阈值分别保留扫描顺序的前 max_pairs 对，面积和面计数对应所保留的对。
-    达到上限不能断言完整；默认保留旧版按行截断行为，供现有审计和修复调用。
+    达到上限不能断言完整；默认保留旧版按行截断行为。
+    group_ids 与 tris 一一对应；指定时只查询不同组的重叠。
     """
     if hard_cap and max_pairs <= 0:
         raise ValueError('max_pairs must be positive')
     n = len(tris)
+    if group_ids is not None and len(group_ids) != n:
+        raise ValueError('group_ids must correspond to tris')
     if n < 2:
         if second_tol is not None:
             return [], 0.0, collections.Counter(), [], 0.0, collections.Counter()
@@ -315,6 +318,8 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
         clip_pre_i = None
         for jr in (cand_iter if act1 or act2 else ()):
             j = order[jr] if grid_ok else jr
+            if group_ids is not None and group_ids[i] == group_ids[j]:
+                continue
             bx0, bx1, by0, by1 = boxes[j]
             if bx1 < x0 - eps or x1 < bx0 - eps or by1 < y0 - eps or y1 < by0 - eps:
                 continue
