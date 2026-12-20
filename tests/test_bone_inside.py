@@ -10,6 +10,8 @@
   2. 采样点排除骨的两端（关节头尾本来就在表面附近，算进去全是假红）；
   3. 壳划分用并查集，退化面不许把两个壳并成一个。
 """
+import ast
+import inspect
 import sys
 from pathlib import Path
 
@@ -18,7 +20,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
 try:                                                       # noqa: E402
-    from bone.bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
+    from bone.bone_inside import (CHAIN_RGBA, SAMPLE_T, _shoot, bone_chain, bone_verdict,  # noqa: E402
                              island_of_faces, pick_owner, sample_points, shot_color,
                              shot_legend)
 except ImportError as _e:                                  # noqa: E402
@@ -107,7 +109,16 @@ def main():
     check("world_seg 乘 matrix_world", "aw @ bone.head_local" in geom_src, True)
     check("cover 仅作证明不进距离判定", "cover_ratio < 0.999 or" not in src, True)
     check("退化面不建 BVH", "except ValueError" in src, True)
-    check("front 不硬编码 +Y", "resolve_front(arm" in src, True)
+    # 从调用方实际绑定的渲染函数取 AST；兼容转发或移文件都不改变朝向约束。
+    render = ast.parse(inspect.getsource(_shoot))
+    check("front 走共享方向解析并透传覆盖设置",
+          any(isinstance(n, ast.Call)
+              and ((isinstance(n.func, ast.Name) and n.func.id == "resolve_front")
+                   or (isinstance(n.func, ast.Attribute) and n.func.attr == "resolve_front"))
+              and len(n.args) >= 2
+              and all(isinstance(arg, ast.Name) and arg.id == name
+                      for arg, name in zip(n.args, ("arm", "front_override")))
+              for n in ast.walk(render)), True)
     check("全骨叠加开关", "shot-all" in src, True)
     # 第三轮：退出码对齐全仓 core.verdict（1=asset_fail，不再用 3）+ 末行 RESULT
     check("strict 失败 rc=1 非 3", "return 3" not in src, True)
