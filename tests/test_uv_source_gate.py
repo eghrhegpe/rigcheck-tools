@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
 """test_uv_source_gate.py — 源 UV 三档闸门（DIRECT / REPAIR / BLOCK）。"""
+import json
 import os
+from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
 import numpy as np
 
@@ -99,6 +103,47 @@ def t_from_audit_and_mesh():
     assert rm["audit"]["faces"] == 2 and rm["audit"]["chart_count"] == 1
 
 
+def t_source_mesh_does_not_authorize_out_of_canvas_uvs():
+    V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+    F = FT = [[0, 1, 2]]
+    clean = np.array([[.1, .1], [.4, .1], [.1, .4]])
+    ok = gt.source_gate_mesh(V, clean, F, FT, "贴图生成", res=64)
+    bad = gt.source_gate_mesh(V, clean + 2, F, FT, "贴图生成", res=64)
+    assert ok["verdict"] == "DIRECT", ok
+    assert bad["audit"]["semantic_verdict"] == "FAIL", bad
+    assert bad["verdict"] == "BLOCK", bad
+    assert bad["audit_summary"]["out_of_canvas_faces"] == 1, bad
+    assert "source_out_of_canvas=FAIL" in bad["reasons"], bad
+    # Optional evidence does not change the legacy count-only contract.
+    assert gt.source_gate_from_counts("贴图生成", 1, 0, 0, 0)["verdict"] == "DIRECT"
+    audit = dict(faces=100, flipped_faces=0, cross_chart_pairs=0, bad_charts=3,
+                 semantic_verdict="FAIL", out_of_canvas_faces=0)
+    assert gt.source_gate_from_audit("贴图生成", audit)["verdict"] == "REPAIR"
+
+
+def t_source_cli_blocks_off_canvas_and_rejects_blank_mode():
+    obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 2 2\nvt 3 2\nvt 2 3\nf 1/1 2/2 3/3\n"
+    script = os.path.join(HERE, "uv", "uv_gate_tier.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "off.obj"
+        path.write_text(obj, encoding="utf-8")
+        out = Path(tmp) / "source.json"
+        argv = [sys.executable, script, str(path), "--res", "64", "--source-gate"]
+        result = subprocess.run(argv + ["贴图生成", "--json", str(out)],
+                                capture_output=True)
+        assert result.returncode == 1 and b"BLOCK" in result.stdout, result
+        evidence = json.loads(out.read_text(encoding="utf-8"))
+        assert evidence["verdict"] == "BLOCK", evidence
+        assert evidence["audit_summary"]["out_of_canvas_faces"] == 1, evidence
+        blank = Path(tmp) / "blank.json"
+        for value, flags in (("", ["--coverage-bounds"]), ("   ", []), ("", [])):
+            result = subprocess.run(argv + [value, *flags, "--json", str(blank)],
+                                    capture_output=True)
+            assert result.returncode == 2 and not blank.exists(), result
+            assert b"nonblank" in result.stderr, result
+
+
+
 def main():
     t_direct(); print("PASS t_direct")
     t_raw_stage_blocked_even_with_clean_metrics(); print("PASS t_raw_stage_blocked_even_with_clean_metrics")
@@ -108,7 +153,9 @@ def main():
     t_counts_validation(); print("PASS t_counts_validation")
     t_threshold_boundaries_are_inclusive(); print("PASS t_threshold_boundaries_are_inclusive")
     t_from_audit_and_mesh(); print("PASS t_from_audit_and_mesh")
-    print("8/8 PASS")
+    t_source_mesh_does_not_authorize_out_of_canvas_uvs(); print("PASS off-canvas API")
+    t_source_cli_blocks_off_canvas_and_rejects_blank_mode(); print("PASS off-canvas CLI")
+    print("10/10 PASS")
 
 
 if __name__ == "__main__":

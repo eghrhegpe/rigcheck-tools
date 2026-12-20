@@ -501,7 +501,7 @@ def source_gate_from_counts(stage_group, faces, flipped_faces, cross_chart_pairs
 
 
 def source_gate_from_audit(stage_group, audit):
-    """从 uv_semantic_check.semantic_audit 返回字典直接过源闸门。"""
+    """从语义审计过源闸门；额外的画布越界证据阻断单图集直接复用。"""
     keys = ("faces", "flipped_faces", "cross_chart_pairs", "bad_charts")
     missing = [k for k in keys if k not in audit]
     if missing:
@@ -511,6 +511,17 @@ def source_gate_from_audit(stage_group, audit):
     r["audit_summary"] = {k: int(audit[k]) for k in keys}
     if "charts" in audit:
         r["audit_summary"]["charts"] = int(audit["charts"])
+    # Legacy count-only callers have no canvas evidence. On the full audit
+    # path, don't approve direct reuse when the single-atlas canvas failed.
+    outside = audit.get("out_of_canvas_faces", 0)
+    if (isinstance(outside, (bool, np.bool_)) or not isinstance(outside, (int, np.integer))
+            or outside < 0):
+        raise ValueError("out_of_canvas_faces must be a non-negative integer")
+    if outside:
+        r["audit_summary"]["out_of_canvas_faces"] = int(outside)
+        r["states"]["source_out_of_canvas"] = "FAIL"
+        r["reasons"].append("source_out_of_canvas=FAIL")
+        r["verdict"] = "BLOCK"
     return r
 
 
@@ -703,8 +714,11 @@ def main(argv=None):
     ap.add_argument("--source-gate", metavar="STAGE_GROUP", default=None,
                     help="改跑源 UV 三档闸门（例如 贴图生成 / 原始/混元生成源）")
     a = ap.parse_args(argv)
-    if a.source_gate and (a.coverage_grid is not None or a.coverage_bounds):
-        ap.error("coverage diagnostics require the tier gate, not --source-gate")
+    if a.source_gate is not None:
+        if not a.source_gate.strip():
+            ap.error("--source-gate requires a nonblank stage group")
+        if a.coverage_grid is not None or a.coverage_bounds:
+            ap.error("coverage diagnostics require the tier gate, not --source-gate")
     if a.coverage_grid is not None:
         try:
             _validated_coverage_grid(a.coverage_grid)
@@ -713,7 +727,7 @@ def main(argv=None):
     from core.cli import require_input_file
     if not require_input_file(a.obj, "输入 OBJ"):
         return 2
-    if a.source_gate:
+    if a.source_gate is not None:
         r = source_gate_obj(a.obj, a.source_gate, res=a.res)
         v = r["verdict"]
         print("UVSOURCE %-32s %-6s %s" % (
