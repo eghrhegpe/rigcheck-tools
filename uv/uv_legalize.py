@@ -23,6 +23,7 @@
 import math
 import collections
 import time
+from collections.abc import Mapping
 import numpy as np
 
 from core.mesh_io import ObjAttributes, ObjFaceState, ObjMetadata, align_obj_attributes, load_obj_vtn
@@ -1614,21 +1615,50 @@ def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     )
 
 
-def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, resolution=2048,
-                            brute_force=True, rotate_charts=False, rotate_charts_to_axis=False,
-                            zero3_area_tol=1e-14, fill_grid_res=2048, fill_pad_px=2,
-                            tri_half=0.0009, tri_h=0.0018, max_iters=30, include_pairs=True,
-                            repair_greedy_max_faces=256, merge_same_parent_charts=False,
-                            merge_check_cross_overlap=False, merge_thresholds=None,
-                            merge_max_merges=None, merge_verbose=False):
+_LEGALIZE_ATLAS_DEFAULTS = {
+    "ref_V": None, "ref_F": None, "padding": 2, "resolution": 2048,
+    "brute_force": True, "rotate_charts": False, "rotate_charts_to_axis": False,
+    "zero3_area_tol": 1e-14, "fill_grid_res": 2048, "fill_pad_px": 2,
+    "tri_half": 0.0009, "tri_h": 0.0018, "max_iters": 30, "include_pairs": True,
+    "repair_greedy_max_faces": 256, "merge_same_parent_charts": False,
+    "merge_check_cross_overlap": False, "merge_thresholds": None,
+    "merge_max_merges": None, "merge_verbose": False,
+}
+
+
+def normalize_legalize_atlas_params(params=None, **overrides):
+    """合并合法化管线默认值、params 映射与关键字覆盖项，拒绝未知键。"""
+    out = dict(_LEGALIZE_ATLAS_DEFAULTS)
+    if params is not None:
+        if not isinstance(params, Mapping):
+            raise ValueError("params must be a mapping or None")
+        unknown = set(params) - set(out)
+        if unknown:
+            raise ValueError("unknown legalize_atlas_pipeline params: %s" % sorted(unknown))
+        out.update(dict(params))
+    unknown = set(overrides) - set(out)
+    if unknown:
+        raise TypeError("unknown legalize_atlas_pipeline params: %s" % sorted(unknown))
+    out.update(overrides)
+    return out
+
+
+def legalize_atlas_pipeline(V, VT, F, FT, params=None, **overrides):
     """端到端 UV 合法化/重排料编排（不绑定任何资产路径）。
 
     输入为已有 UV 候选图集（三角/多边形均可，内部需为三角化面；候选可由 G2/旧 xatlas/Blender 产出），
     可选 ref_V/ref_F 为原始白模，用于补回三维零面积三角面（受 zero3_area_tol 控制）。
     merge_same_parent_charts=True 时在修复与 xatlas 重排之间调用 uv_merge_engine，把同一原始 chart 拆出的
     相邻合法子片按质量门合并回去（merge_check_cross_overlap/merge_thresholds/merge_max_merges 透传）。
+    params 可传配置映射，关键字覆盖项仍兼容旧调用（由 normalize_legalize_atlas_params 统一校验）。
     返回 dict(V, VT, F, FT, log)；log 字段兼容蛋糕店员报告结构，便于跨资产复用。
     """
+    cfg = normalize_legalize_atlas_params(params, **overrides)
+    (ref_V, ref_F, padding, resolution, brute_force, rotate_charts,
+     rotate_charts_to_axis, zero3_area_tol, fill_grid_res, fill_pad_px,
+     tri_half, tri_h, max_iters, include_pairs, repair_greedy_max_faces,
+     merge_same_parent_charts, merge_check_cross_overlap, merge_thresholds,
+     merge_max_merges, merge_verbose) = (cfg[k] for k in _LEGALIZE_ATLAS_DEFAULTS)
     base_F, base_V = len(F), len(V)
     zero3 = find_zero_area_triangles(ref_V, ref_F, area_tol=zero3_area_tol) if (ref_V is not None and ref_F is not None) else []
     log = dict(base=dict(F=base_F, V=base_V, zero3_faces_in_white=len(zero3)))

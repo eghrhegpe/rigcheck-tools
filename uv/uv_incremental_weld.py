@@ -1536,6 +1536,28 @@ def _select_final_closure(ctx, inp):
     }
 
 
+def _handle_final_rejection(ctx, report, choice, ring_state):
+    """最终精确闭合仍失败：先扩环重试，不能再扩时按重叠/翻转/畸变收口。"""
+    cur_rings, max_rings = ring_state
+    if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
+        next_rings = min((max_rings if max_rings is not None else cur_rings * 2), cur_rings * 2)
+        report["expanded"] += 1
+        report["expand_reason"] = ("final_overlap_or_flip"
+                                   if not choice["ok"] else "final_distortion")
+        return "expand", next_rings
+    if not choice["ok"]:
+        report["status"] = ("REJECT_FLIP"
+                             if choice["info"].get("flipped") or choice["info"].get("degenerate")
+                             else "REJECT_OVERLAP")
+        report["reason"] = "final_weld_not_legal"
+        return "result", {"status": report["status"], "VT": ctx.orig.copy(),
+                          "FT": [list(x) for x in ctx.FT], "report": report}
+    report["status"] = "REJECT_DISTORTION"
+    report["reason"] = "final_weld_distortion_exceeds_limit"
+    return "result", {"status": report["status"], "VT": ctx.orig.copy(),
+                      "FT": [list(x) for x in ctx.FT], "report": report}
+
+
 def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
     V = np.asarray(V, float) if V is not None else None
     orig = np.asarray(VT, float).copy()
@@ -1580,15 +1602,12 @@ def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
     # 直接 snap 若仍合法且畸变在预算内，就是零额外变形的严格闭合解。
     pre_result = _try_prealign_exact_closure(
         closure_ctx, work_uv, report,
-        (pre_info, pre_gap0_max, pre_gap_max, opts.rings, rest_dist),
-        opts.distortion_tol)
+        (pre_info, pre_gap0_max, pre_gap_max, opts.rings, rest_dist), opts.distortion_tol)
     if pre_result is not None:
         return pre_result
 
     cur_rings = None if opts.rings is None else max(1, int(opts.rings))
-    max_rings = opts.max_rings
-    if max_rings is None:
-        max_rings = 8 if cur_rings is not None else None
+    max_rings = opts.max_rings if opts.max_rings is not None else (8 if cur_rings is not None else None)
 
     while True:
         rm = region_geodesic_rings(F, FT, seeds, cur_rings)
@@ -1639,9 +1658,8 @@ def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
         # 最终真正消除切缝：精确合并 vt ID，并令两侧 UV 完全相等。
         # 四种代表坐标 + 合法但超预算时的闭缝松弛，统一走同一合法性/畸变门槛。
         choice = _select_final_closure(
-            closure_ctx,
-            _FinalClosureInputs(cur_best, work_uv, cur_dist, rest_dist,
-                                accepted, opts.distortion_tol))
+            closure_ctx, _FinalClosureInputs(cur_best, work_uv, cur_dist, rest_dist,
+                                             accepted, opts.distortion_tol))
         if choice["result"] is not None:
             _record_closure_choice(report, choice["result"], choice["base"])
         report["final_closure_options"] = choice["options"]
@@ -1649,26 +1667,13 @@ def _incremental_seam_weld_impl(V, VT, F, FT, seam_pairs, opts):
         report["final_distortion"] = _rounded_distortion(choice["dist"])
         report["final_legal"] = bool(choice["ok"])
         if not choice["ok"] or not choice["dist_ok"]:
-            # 最终合并（精确相等）才暴露重叠/翻转/畸变 → 先扩大可动区重试，而不是直接判切缝不可收
-            if cur_rings is not None and (max_rings is None or cur_rings < max_rings):
-                cur_rings = min((max_rings if max_rings is not None else cur_rings * 2), cur_rings * 2)
-                report["expanded"] += 1
-                report["expand_reason"] = ("final_overlap_or_flip"
-                                           if not choice["ok"] else "final_distortion")
+            # 最终精确合并才暴露重叠/翻转/畸变 → 先扩大可动区重试，而不是直接判切缝不可收
+            action, payload = _handle_final_rejection(closure_ctx, report, choice, (cur_rings, max_rings))
+            if action == "expand":
+                cur_rings = payload
                 continue
-            if not choice["ok"]:
-                report["status"] = ("REJECT_FLIP"
-                                     if choice["info"].get("flipped") or choice["info"].get("degenerate")
-                                     else "REJECT_OVERLAP")
-                report["reason"] = "final_weld_not_legal"
-                return {"status": report["status"], "VT": orig.copy(),
-                        "FT": [list(x) for x in FT], "report": report}
-            report["status"] = "REJECT_DISTORTION"
-            report["reason"] = "final_weld_distortion_exceeds_limit"
-            return {"status": report["status"], "VT": orig.copy(),
-                    "FT": [list(x) for x in FT], "report": report}
-        report["status"] = "WELDED"
-        report["reason"] = "seam_closed_and_legal"
+            return payload
+        report["status"], report["reason"] = "WELDED", "seam_closed_and_legal"
         report.setdefault("final_closure_mode", "mean")
         return {"status": "WELDED", "VT": choice["uv"], "FT": choice["ft"], "report": report}
 

@@ -1033,6 +1033,28 @@ def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeat
     print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
 
 
+def test_normalize_legalize_atlas_params_defaults_overrides_and_unknown():
+    base = LG.normalize_legalize_atlas_params()
+    assert base["padding"] == 2 and base["resolution"] == 2048 and base["brute_force"] is True
+    cfg = LG.normalize_legalize_atlas_params({"padding": 1, "resolution": 512}, resolution=256,
+                                             merge_same_parent_charts=True)
+    assert cfg["padding"] == 1 and cfg["resolution"] == 256 and cfg["merge_same_parent_charts"] is True
+    assert base["resolution"] == 2048
+    try:
+        LG.normalize_legalize_atlas_params({"not_a_param": 1})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown mapping key must fail")
+    try:
+        LG.normalize_legalize_atlas_params(not_a_param=1)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("unknown keyword must fail")
+    print("OK normalize_legalize_atlas_params_defaults_overrides_and_unknown")
+
+
 CASES = [test_chart_relocation_commits_only_verified_layout, test_split_shared_uv_indices_preserves_unselected_and_reuses_clones,
          test_detach_then_relocate_without_3d_seam_split, test_repair_keeps_uvs_owned_by_other_faces, test_repair_and_reflection_leave_shared_indices_unmodified,
          test_repair_cross_query_prioritizes_cross_chart_candidates,
