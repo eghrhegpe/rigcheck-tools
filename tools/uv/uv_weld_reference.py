@@ -302,7 +302,23 @@ def extract_patch(V, VT, F, FT, islands, *legacy, **options):
     return V2, VT2, F2, FT2, cut_edges, stats
 
 
-def write_patch_obj(path, V, VT, F, FT, name="uv_weld_reference"):
+_WRITE_PATCH_OBJ_DEFAULTS = {"name": "uv_weld_reference"}
+_WRITE_PATCH_OBJ_LEGACY_KEYS = ("name",)
+normalize_write_patch_obj_params = _uv_params.make_param_normalizer(
+    _WRITE_PATCH_OBJ_DEFAULTS, "write_patch_obj")
+
+
+def write_patch_obj(path, V, VT, F, FT, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _WRITE_PATCH_OBJ_LEGACY_KEYS]
+    if bad:
+        raise TypeError("write_patch_obj() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_WRITE_PATCH_OBJ_LEGACY_KEYS):
+        raise TypeError("write_patch_obj() takes from 5 to 6 positional arguments but %d were given"
+                        % (len(legacy) + 5))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_write_patch_obj_params, _WRITE_PATCH_OBJ_LEGACY_KEYS, legacy, options,
+        "write_patch_obj")
+    name = cfg["name"]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("# %s\n" % name)
         fh.write("o %s\n" % name)

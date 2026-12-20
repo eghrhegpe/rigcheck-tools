@@ -198,5 +198,44 @@ class TestReferenceFixture(unittest.TestCase):
                 bad_call()
 
 
+    def test_write_patch_obj_options_and_call_modes(self):
+        with tempfile.TemporaryDirectory() as td:
+            V = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+            VT = [[.1, .2], [.8, .2], [.1, .9]]
+            F, FT = [[0, 1, 2]], [[0, 1, 2]]
+            self.assertEqual(R.normalize_write_patch_obj_params(),
+                             {"name": "uv_weld_reference"})
+
+            def dump(label, *args, **kwargs):
+                path = os.path.join(td, label + ".obj")
+                ret = R.write_patch_obj(path, V, VT, F, FT, *args, **kwargs)
+                self.assertEqual(ret, path)
+                with open(path, encoding="utf-8") as fh:
+                    return fh.read()
+
+            base = dump("base")
+            self.assertTrue(base.startswith("# uv_weld_reference\n"))
+            custom = dump("custom", "custom")
+            self.assertTrue(custom.startswith("# custom\n"))
+            for got in (dump("pos", "custom"), dump("kw", name="custom"),
+                        dump("par", params={"name": "custom"})):
+                self.assertEqual(got, custom)
+            self.assertEqual(dump("par_none", params={"name": None}).splitlines()[0], "# None")
+            self.assertEqual(dump("override", params={"name": "x"},
+                                  name="uv_weld_reference"), base)
+            self.assertEqual(dump("empty", params={}), base)
+            for bad_call, error in (
+                (lambda: R.normalize_write_patch_obj_params({"nope": 1}), ValueError),
+                (lambda: R.normalize_write_patch_obj_params(nope=1), TypeError),
+                (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom", name="custom"), TypeError),
+                (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom",
+                                           params={"name": "custom"}), TypeError),
+                (lambda: R.write_patch_obj("x", V, VT, F, FT, foo=1), TypeError),
+                (lambda: R.write_patch_obj("x", V, VT, F, FT, "custom", 1), TypeError),
+            ):
+                with self.assertRaises(error):
+                    bad_call()
+
+
 if __name__ == "__main__":
     unittest.main()
