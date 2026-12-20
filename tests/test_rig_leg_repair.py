@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rig.rig_leg_repair import eligible, lower_weights
+from tools.rig.rig_leg_repair import eligible, lower_weights
 
 
 class LegRepairTest(unittest.TestCase):

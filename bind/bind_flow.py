@@ -171,7 +171,7 @@ def _run_split_contract(blend_path, out_json, src=""):
     rc_class = gate_rc.resolve(gate_doc, p.returncode, p.stdout + p.stderr)
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,
             "new_islands": new_isl, "lost_islands": lost_isl, "rc_class": rc_class}
-from rig import rig_profile as rp    # noqa: E402
+from tools.rig import rig_profile as rp    # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 from proc_io import write_json  # noqa: E402
@@ -566,7 +566,7 @@ def main(argv=None) -> int:
     # 第二轮腿 2.20×、第三轮 2.01×（绝对位移 <8mm 降 WARN）后闸门 OK、audit OK。
     # 每轮只对当前仍超阈的 skin 件平滑，整轮后重跑 audit+gate；最坏值不再下降就停手，
     # 避免为了追阈值无限糊权重。每轮产物/报告按轮次留档，manifest 可逐轮追溯。
-    from rig import rig_profile as _rp
+    from tools.rig import rig_profile as _rp
     _lim_skin = float(o.get("limit-skin", _rp.ACCEPT_STRETCH_SKIN))
     _smooth_iters = int(o.get("smooth-iters", 16))
     _smooth_lam = float(o.get("smooth-lam", 0.5))

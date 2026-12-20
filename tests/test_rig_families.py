@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(_ROOT), str(_ROOT / "rig")]
+sys.path[:0] = [str(_ROOT), str(_ROOT / "tools" / "rig")]
 
 from rig_families import family_of  # noqa: E402
 

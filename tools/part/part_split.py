@@ -45,7 +45,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core.mesh_topo import component_labels  # noqa: E402  并查集唯一实现
-from rig.rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
+from tools.rig.rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
 from rigcheck_util import (side_or_x as _side_or_x, lr_sign_from_rig,
@@ -508,7 +508,7 @@ def split_body(body, arm, *, quiet=False, geometric=False):
     z0 = float(co[:, 2].min())
     wrist_rel = 0.45
     if geo and height > 0:
-        from rig.rig_geo import hand_level
+        from tools.rig.rig_geo import hand_level
         mw = body.matrix_world
         wco = np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64)
         wrist_rel = (hand_level(wco) - z0) / height

@@ -1,0 +1,88 @@
+# -*- coding: utf-8 -*-
+"""rig_spine_split_probe.py — 把「70° 单骨」拆成 N 个关节分摊，量应变随 N 的下降（glb 口径）。
+
+    blender -b chain_koharu_pin3.blend --python spine_split_probe.py -- \
+        --total 70 --joints 1,2,3,4,7 --out reports/.../koharu_split70.json
+
+回答「要不要整条人体骨架」：本 rig 已是 7 节 DEF-spine（每节 87mm），
+真实前屈 70° 会分到 3–7 节；闸门现行「单骨 70°」是协议造出来的极端档。
+只读：导出 glb → 导入（无约束）→ 每节各转 total/N → 量 skin 并集。
+"""
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
+import riglib
+import json
+import sys
+from pathlib import Path
+
+import bpy
+import numpy as np
+import mathutils
+
+from proc_io import write_json  # noqa: E402
+from riglib import measure_current, pick_arm_by_meshes  # noqa: E402
+
+import measure_metrics as mm  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
+
+CHAIN = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
+         "DEF-spine.005", "DEF-spine.006"]
+
+
+def parse_argv():
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'total': 70.0, 'joints': '1,2,3,4,6', 'out': 'split.json', 'asset': 'asset'}, options={'total': 'total', 'joints': 'joints', 'out': 'out', 'asset': 'asset'}, casts={'total': float})
+
+
+def skin_meshes(arm):
+    return [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
+            and ps.klass(m.name) == "skin"]
+
+
+apply_chain = riglib.apply_chain
+
+
+def measure(arm, meshes, rest, edges, base):
+    return measure_current(meshes, rest, edges, base, mm.MIN_EDGE)
+
+
+def main():
+    o = parse_argv()
+    arm0 = pick_arm_by_meshes(); meshes0 = skin_meshes(arm0)
+    bpy.ops.export_scene.gltf(filepath="/tmp/spine_split_rest.glb", export_format="GLB",
+                              export_skins=True, export_all_influences=True,
+                              export_materials="NONE", use_selection=False)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath="/tmp/spine_split_rest.glb")
+    arm = pick_arm_by_meshes(); meshes = skin_meshes(arm)
+
+    rest = {m.name: ps._co(m) for m in meshes}
+    edges = ps._edges(meshes)
+    base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1)
+            for n, e in edges.items()}
+    rows = []
+    for n in [int(x) for x in o["joints"].split(",") if x.strip()]:
+        bones = CHAIN[:n]
+        # 单节情形用 DEF-spine.002（闸门原档），多节从 .001 起摊
+        if n == 1:
+            bones = ["DEF-spine.002"]
+        ps._clear(arm)
+        apply_chain(arm, bones, o["total"] / n)
+        r = measure(arm, meshes, rest, edges, base)
+        r.update({"joints": n, "bones": bones, "deg_each": round(o["total"] / n, 1)})
+        rows.append(r)
+        print("SPLIT N=%d  每节 %.1f°  p999 %.2f  ELS %.3f  abs %.1fmm  max %.1fmm  disp %.1fmm"
+              % (n, o["total"] / n, r["p999"], r["els"], r["abs_p999_mm"],
+                 r["abs_max_mm"], r["max_disp_mm"]))
+        ps._clear(arm)
+
+    data = {"asset": o["asset"], "total_deg": o["total"], "rows": rows}
+    out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
+    write_json(out, data, indent=1)
+    print("SPLIT -> %s" % out)
+
+
+if __name__ == "__main__":
+    main()

@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-from rig.rig_fix_joints_sym import check  # noqa: E402  （判据唯一实现，含 PAIRS/X_TOL/Z_TOL）
+from tools.rig.rig_fix_joints_sym import check  # noqa: E402  （判据唯一实现，含 PAIRS/X_TOL/Z_TOL）
 from rigcheck_util import ensure_utf8_stdio as _u8, asset_dir_candidates, read_json  # noqa: E402
 _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
 

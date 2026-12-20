@@ -7,6 +7,6 @@
 from __future__ import annotations
 
 FROZEN = {
-    'rig/rig_build_tpose.py': 2,
+    'tools/rig/rig_build_tpose.py': 2,
     'tools/viewer/cdp_harness.py': 7,
 }

@@ -20,7 +20,7 @@
   TOO_DOMINANT 只 WARN（阈值设在 40%，明显低于它的 32.7% 不清算，那是躯干网格形状问题不是错配）。
 
 2026-12-20 从 rig/ 下沉 core：纯 stdlib 骨族分类/判据（core.quickcheck、glb_gate 与 rig 域共用）。
-旧路径 rig/rig_families.py 留兼容转发。
+旧路径 tools/rig/rig_families.py 留兼容转发。
 """
 from __future__ import annotations
 

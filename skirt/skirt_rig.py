@@ -472,7 +472,7 @@ def main() -> int:
                       % (ob.name, d0, d1, moved, wname))
     if o.get("strict-weight-budget"):
         from weight.weight_bind_contract import constrain
-        from rig.rig_profile import WEIGHT_MAX_INFLUENCES
+        from tools.rig.rig_profile import WEIGHT_MAX_INFLUENCES
         deform = {b.name for b in arm.data.bones if b.use_deform}
         for ob, sel in zip(parts, SEL):
             groups = {g.index: g for g in ob.vertex_groups if g.name in deform}

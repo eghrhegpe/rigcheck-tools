@@ -12,7 +12,7 @@ import sys, os, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 import bpy
-from rig.rig_name_map import SLOTS, map_names
+from tools.rig.rig_name_map import SLOTS, map_names
 
 argv = _argv()
 ap = argparse.ArgumentParser()

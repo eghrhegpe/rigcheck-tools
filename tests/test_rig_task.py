@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-from rig import rig_task as rt    # noqa: E402
+from tools.rig import rig_task as rt    # noqa: E402
 import rigcheck_util as u  # noqa: E402
 
 OK, BAD = 0, []

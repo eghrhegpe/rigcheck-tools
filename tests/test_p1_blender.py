@@ -107,12 +107,12 @@ class P1Blender(unittest.TestCase):
             inb = Path(tmp) / 'in.blend'; outb = Path(tmp) / 'out.blend'
             mk = self._write(tmp, _MAKE_TOE, 'mk.py')
             r = self._blender(tmp, mk, args=[inb]); self.assertEqual(r.returncode, 0, r.stdout[-1000:])
-            r = self._blender(tmp, ROOT / 'rig/rig_add_toe_bones.py', args=[outb], blend=inb)
+            r = self._blender(tmp, ROOT / 'tools/rig/rig_add_toe_bones.py', args=[outb], blend=inb)
             self.assertEqual(r.returncode, 0, r.stdout[-2000:])
             self.assertRegex(r.stdout, r"toe weights L: [1-9]")
             self.assertIn('saved', r.stdout)
             # 第二次在同一 blend 上执行必须拒绝而不是造出 DEF-toe.L.001 之类重名派生骨
-            r2 = self._blender(tmp, ROOT / 'rig/rig_add_toe_bones.py', args=[Path(tmp) / 'out2.blend'], blend=outb)
+            r2 = self._blender(tmp, ROOT / 'tools/rig/rig_add_toe_bones.py', args=[Path(tmp) / 'out2.blend'], blend=outb)
             self.assertNotEqual(r2.returncode, 0, r2.stdout[-1500:])
             self.assertIn('已存在派生骨', r2.stdout)
             self.assertFalse((Path(tmp) / 'out2.blend').exists())
@@ -122,7 +122,7 @@ class P1Blender(unittest.TestCase):
             inb = Path(tmp) / 'in.blend'; outb = Path(tmp) / 'out.blend'
             mk = self._write(tmp, _MAKE_ALIGN, 'mk.py')
             r = self._blender(tmp, mk, args=[inb]); self.assertEqual(r.returncode, 0, r.stdout[-1000:])
-            r = self._blender(tmp, ROOT / 'rig/rig_align.py', args=[inb, '--apply', outb])
+            r = self._blender(tmp, ROOT / 'tools/rig/rig_align.py', args=[inb, '--apply', outb])
             self.assertEqual(r.returncode, 0, r.stdout[-2000:])
             self.assertIn('AL APPLIED', r.stdout)
             self.assertTrue(outb.exists())

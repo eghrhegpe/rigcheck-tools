@@ -170,7 +170,7 @@ check("G6t 角度正负都扫", _dg == [-30, 30, -45, 45], str(_dg))
 _tb2, _ = bg.torso_spec("DEF-spine.002,DEF-nope", "45", {"DEF-spine.002"})
 check("G6t 剔掉不存在的骨（不许静默放过）", _tb2 == ["DEF-spine.002"], str(_tb2))
 check("G6t 坏角度被忽略", bg.torso_spec("", "abc,45", set(bg.TORSO_BONES))[1] == [-45, 45])
-from rig.rig_bind_semantics import Bone as _TorsoBone, inspect as _inspect_torso
+from tools.rig.rig_bind_semantics import Bone as _TorsoBone, inspect as _inspect_torso
 
 for _names in [
     ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck"),

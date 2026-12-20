@@ -15,7 +15,7 @@ import sys
 import bpy
 
 from core.prebind import DROOP_OK, report
-from rig.rig_build_tpose import prebind_guard
+from tools.rig.rig_build_tpose import prebind_guard
 
 
 def make_rig(droop_deg, with_leg=True, with_hand=True):

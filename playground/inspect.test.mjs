@@ -16,7 +16,7 @@ const bytes = b => Uint8Array.from(b).buffer;
 const python = process.env.PYTHON || 'python';
 const opts = {cwd,env:{...process.env,PYTHONUTF8:'1'},encoding:'utf8'};
 const rules = JSON.parse(execFileSync(python,['-c',
-  'import json; from rigcheck_util import BUDGET_TIERS,BIND_BLOCK_TRI,BONES_MIN; from rig.rig_families import TOO_DOMINANT_PCT; print(json.dumps(dict(tiers=BUDGET_TIERS,block=BIND_BLOCK_TRI,minBones=BONES_MIN,dominant=TOO_DOMINANT_PCT)))'],opts));
+  'import json; from rigcheck_util import BUDGET_TIERS,BIND_BLOCK_TRI,BONES_MIN; from tools.rig.rig_families import TOO_DOMINANT_PCT; print(json.dumps(dict(tiers=BUDGET_TIERS,block=BIND_BLOCK_TRI,minBones=BONES_MIN,dominant=TOO_DOMINANT_PCT)))'],opts));
 
 function change(fn) {
   const end=20+raw.readUInt32LE(12);

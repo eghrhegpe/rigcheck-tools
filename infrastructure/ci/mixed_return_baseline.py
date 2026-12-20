@@ -6,7 +6,7 @@ from __future__ import annotations
 
 FROZEN = {
     'infrastructure/registry/status_schema.py': 1,
-    'rig/rig_view.py': 1,
+    'tools/rig/rig_view.py': 1,
     'tools/viewer/viewer_a11y_check.py': 1,
     'tools/viewer/viewer_serve.py': 1,
 }

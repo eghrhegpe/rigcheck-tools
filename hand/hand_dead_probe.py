@@ -19,7 +19,7 @@ import sys
 import bpy
 import numpy as np
 
-from rig import rig_health as rh
+from tools.rig import rig_health as rh
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh  # noqa: E402
 
 SD = os.environ.get("SIDE", "L")

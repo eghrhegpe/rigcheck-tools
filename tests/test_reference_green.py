@@ -47,7 +47,7 @@ def main():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
                     if "__file__" in globals() else ".")
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from rig import rig_health as rh
+    from tools.rig import rig_health as rh
 
     bpy.ops.wm.open_mainfile(filepath=REF)
     rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))

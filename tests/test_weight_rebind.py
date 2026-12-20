@@ -713,7 +713,7 @@ class RebuildBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(sum(x for _, x in p8), 1.0, places=6)
 
     def test_rebuild_defaults_tie_to_profile(self):
-        from rig.rig_profile import WEIGHT_CUTOFF
+        from tools.rig.rig_profile import WEIGHT_CUTOFF
         self.assertEqual(w.REBUILD_CUTOFF, WEIGHT_CUTOFF)
         self.assertEqual(w.REBUILD_POWER, 8.0)
 

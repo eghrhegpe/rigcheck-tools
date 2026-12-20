@@ -2,7 +2,7 @@
 """IK/FK 开关读写与姿态求值（L0 场景原语，bpy 按需导入）。
 
 多个领域的探针都需要「改开关后回滚、改完状态必须双 frame_set 求值」；
-原地在 rig/rig_health.py 导致 weight 等包为两个通用动作依赖 rig。
+原地在 tools/rig/rig_health.py 导致 weight 等包为两个通用动作依赖 rig。
 这里是唯一实现，rig.rig_health 保留同名转发以兼容既有调用。
 """
 import re

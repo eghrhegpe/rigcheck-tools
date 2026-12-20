@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import fk_control, pose_util
 from pose import pose_util as pose_util_compat
-from rig import rig_health
+from tools.rig import rig_health
 
 
 class _Constraint:

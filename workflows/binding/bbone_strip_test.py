@@ -14,7 +14,7 @@ from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertice
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
-from rig import rig_health as rh
+from tools.rig import rig_health as rh
 
 SD = os.environ.get("SIDE", "L")
 IK = side_candidates(FOOT_IK_CANDS, SD)

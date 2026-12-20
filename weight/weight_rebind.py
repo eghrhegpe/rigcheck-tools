@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rig.rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
+from tools.rig.rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
                          WEIGHT_OFFZONE_LIFT, WEIGHT_SMOOTH_ITERS)
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, seg_dist, write_json
 from rigcheck_util import side_of as _side_of  # noqa: E402
@@ -941,7 +941,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
     seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
                     np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
     if trace_path or semantic:
-        from rig.rig_bind_semantics import Bone, inspect, part_side, small_piece_region
+        from tools.rig.rig_bind_semantics import Bone, inspect, part_side, small_piece_region
         from weight.weight_bind_contract import audit, mesh_plan, trace_part
         rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
                             tuple(mw_a @ b.head_local), b.use_deform) for b in arm.data.bones])

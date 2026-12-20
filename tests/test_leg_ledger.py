@@ -15,7 +15,7 @@ if HERE not in sys.path:
 # leg_ledger 顶部 import bpy；这里只需要它的纯函数，桩掉即可（bpy.data 只在函数体内用）
 sys.modules.setdefault("bpy", types.ModuleType("bpy"))
 
-from rig import rig_leg_ledger as LL
+from tools.rig import rig_leg_ledger as LL
 
 
 def test_ankle_bands():
@@ -74,7 +74,7 @@ def test_crotch_scan_empty():
 
 def test_mmd_bones_are_leg_tokens():
     """日文标准骨必须进腿组，IK/影子骨必须被挡掉——否则 PMX 出的读数是脏的。"""
-    from rig import rig_leg_ledger as L
+    from tools.rig import rig_leg_ledger as L
     for k in ("足.L", "ひざ.L", "足首.L", "足先EX.L"):
         assert any(t in k.lower() for t in L.LEG_TOKENS), k
     for k in ("足IK.L", "_dummy_足D.L", "_shadow_足首D.L", "左足捩.L"):
@@ -83,7 +83,7 @@ def test_mmd_bones_are_leg_tokens():
 
 def test_ankle_band_is_mmd_calibrated():
     """真人内踝 0.039/0.050 不能套 ACG——7 个成品有 4 个超 0.055。旧带会把正常件判死。"""
-    from rig import rig_leg_ledger as L
+    from tools.rig import rig_leg_ledger as L
     assert L.ANKLE_BAND == (0.015, 0.080)
     for pct in (0.0164, 0.0626, 0.0784):
         assert L.ankle_verdict(pct)[0] == "ANKLE_OK", pct
@@ -91,13 +91,13 @@ def test_ankle_band_is_mmd_calibrated():
 
 def test_hip_median_matches_phys():
     """MMD 实测中位 0.5305 与人体测量 0.53 对上了，两边互为旁证。"""
-    from rig import rig_leg_ledger as L
+    from tools.rig import rig_leg_ledger as L
     assert abs(L.MMD_HIP_MEDIAN - L.PHYS_HIP) < 0.005
 
 
 def test_girth_needs_two_checks():
     """点数与围长必须同时看：单看一个都会放行脏数据。"""
-    from rig import rig_leg_ledger as L
+    from tools.rig import rig_leg_ledger as L
     assert L.girth_verdict(46, 0.2568) == "OK"            # 初音大腿根
     assert L.girth_verdict(137, 0.6644) == "CONTAMINATED"  # koharu 大腿中段：点数不多，环很大
     assert L.girth_verdict(600, 0.57) == "CONTAMINATED"    # 芭芭拉：点数超上限

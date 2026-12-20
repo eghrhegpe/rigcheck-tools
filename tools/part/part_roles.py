@@ -196,7 +196,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import re as _re
 
-from rig.rig_bind_semantics import legacy_family as family  # noqa: E402
+from tools.rig.rig_bind_semantics import legacy_family as family  # noqa: E402
 
 
 try:                                      # 唯一口径（core/side.py）；族目录引导没跑时回退同款正则
@@ -269,7 +269,7 @@ def zone_for(role: str, side: str, bones, *, rig=None) -> set | None:
     tags = _ROLE_FAMILIES.get(role)
     if tags is None or not tags:
         return None
-    from rig.rig_bind_semantics import expand
+    from tools.rig.rig_bind_semantics import expand
     use_normalized = rig is not None and rig["profile"] != "numbered"
     fams = {} if use_normalized else bone_families(bones)
 

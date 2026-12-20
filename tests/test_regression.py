@@ -65,7 +65,7 @@ import rigcheck_util  # noqa: E402
 from tools.viewer import viewer_serve  # noqa: E402
 from infrastructure.registry import status_scan  # noqa: E402
 from tools.asset import manifest  # noqa: E402
-from rig import rig_families    # noqa: E402
+from tools.rig import rig_families    # noqa: E402
 from tools.glb import glb_gate    # noqa: E402
 from infrastructure.registry import blender_path  # noqa: E402
 from tools.part import part_peek    # noqa: E402

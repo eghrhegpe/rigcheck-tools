@@ -8,7 +8,7 @@ import numpy as np
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rig.rig_auto_repair import POSES, decide, main, run
+from tools.rig.rig_auto_repair import POSES, decide, main, run
 
 
 def sample(gap):
@@ -78,9 +78,9 @@ class AutoTest(unittest.TestCase):
                 effects = [(row, np.zeros((1, 3)), np.zeros((1, 2))) for row in (before, after)]
                 if verdict == "ERROR":
                     effects[1] = RuntimeError("failed probe")
-                with patch("rig.rig_auto_repair.repair", side_effect=lambda _, out: out.write_bytes(b"trial")), \
-                     patch("rig.rig_auto_repair._snapshot", side_effect=effects), \
-                     patch("rig.rig_auto_repair._gate", side_effect=[(r["gate"], r["torso"]) for r in (before, after)]):
+                with patch("tools.rig.rig_auto_repair.repair", side_effect=lambda _, out: out.write_bytes(b"trial")), \
+                     patch("tools.rig.rig_auto_repair._snapshot", side_effect=effects), \
+                     patch("tools.rig.rig_auto_repair._gate", side_effect=[(r["gate"], r["torso"]) for r in (before, after)]):
                     if verdict == "ERROR":
                         with self.assertRaises(RuntimeError):
                             run(src, work, {})

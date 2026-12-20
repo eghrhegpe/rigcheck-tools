@@ -1003,7 +1003,7 @@ def cmd_cover(a) -> int:
 
 def cmd_task(a) -> int:
     """任务卡（docs/792）：阶段/阻塞/下一步/验收/识图要求。纯读盘，不起 Blender。"""
-    from rig import rig_task
+    from tools.rig import rig_task
     argv = []
     if a.all:
         argv.append("--all")

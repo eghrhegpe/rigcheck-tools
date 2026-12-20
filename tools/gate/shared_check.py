@@ -30,7 +30,7 @@ CORE = [
     ("asset_precheck", "asset_precheck.py", "blender", "资产前置体检：骨/根/件/顶点/影响数（只数骨）"),
     ("source_scan", "tools/asset/source_scan.py", "py", "未绑定源网格全扫：连通块/边界/UV/skin 逐件登记"),
     ("rig_stub", "rig_stub.py", "blender", "无骨架时凭空生成基线骨架（biped/chain）+ 距离权重兜底"),
-    ("tree_join", "rig/rig_tree_join.py", "blender", "多根骨架并一棵：只动非承重根骨"),
+    ("tree_join", "tools/rig/rig_tree_join.py", "blender", "多根骨架并一棵：只动非承重根骨"),
     ("glb_export", "glb_export.py", "blender", "blend→glb（--all/--keep-all-bones）"),
     ("vrm_inject", "vrm_inject.py", "py", "VRM 注入：humanoid 子树承重 + 名字表 + spring 标签"),
     ("vrm_node_audit", "vrm_node_audit.py", "py", "导出件复判：节点/链/件数/humanoid 空骨"),

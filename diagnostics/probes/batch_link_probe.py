@@ -9,7 +9,7 @@ from core.cli import payload as _argv  # noqa: E402
 import bpy
 from rigcheck_util import VOLUME_DIST, write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector
-from rig.rig_name_map import map_names
+from tools.rig.rig_name_map import map_names
 
 argv = _argv()
 ap = argparse.ArgumentParser()

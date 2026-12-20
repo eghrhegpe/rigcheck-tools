@@ -538,7 +538,7 @@ def humanoid_cover(blend):
     vrms = [f for f in sorted(os.listdir(d)) if f.lower().endswith((".vrm", ".glb"))]
     if not vrms:
         return None
-    tool = os.path.join(HERE, "rig/rig_name_map.py")
+    tool = os.path.join(HERE, "tools/rig/rig_name_map.py")
     if not os.path.exists(tool):
         return None
     r = run_capture(py_argv(tool, "--glb", os.path.join(d, vrms[0])))
