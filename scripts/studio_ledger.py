@@ -7,16 +7,19 @@
 
 输出 bind-studio/SOURCES.json
 """
-import os, glob, json, re
+import os, glob, json, re, sys
 
 # 主仓根 = _rigcheck 的上一级；资产区按“嵌套/平级”两种布局探测，不写死本机绝对路径。
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _RIGCHECK_ROOT = os.path.dirname(_HERE)
 ROOT = os.path.dirname(_RIGCHECK_ROOT)
+if _RIGCHECK_ROOT not in sys.path:
+    sys.path.insert(0, _RIGCHECK_ROOT)
+from paths_hash import VOLUME_ASSETS  # noqa: E402
 ASSETS = next(
-    (c for c in (os.path.join(ROOT, "rigcheck-assets"), os.path.join(os.path.dirname(ROOT), "rigcheck-assets"))
+    (c for c in (os.path.join(ROOT, VOLUME_ASSETS), os.path.join(os.path.dirname(ROOT), VOLUME_ASSETS))
      if os.path.isdir(c)),
-    os.path.join(ROOT, "rigcheck-assets"),
+    os.path.join(ROOT, VOLUME_ASSETS),
 )
 OUT = os.path.join(ROOT, "bind-studio", "SOURCES.json")
 
@@ -40,12 +43,8 @@ def family(path):
     return "UNKNOWN", "unknown"
 
 
-sys_path = os.path.join(os.path.dirname(os.path.abspath(__file__)))
-if sys_path not in __import__("sys").path:
-    __import__("sys").path.insert(0, sys_path)
-_RIGCHECK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _RIGCHECK_ROOT not in __import__("sys").path:
-    __import__("sys").path.insert(0, _RIGCHECK_ROOT)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 from proc_io import write_json  # noqa: E402
 
 

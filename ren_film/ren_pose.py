@@ -1,12 +1,17 @@
 """blender -b --factory-startup -P _rigcheck/ren_film/ren_pose.py"""
 import bpy as b
 import numpy as np
+import sys as _rigcheck_sys
 from pathlib import Path
+_RIGCHECK_ROOT = Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from paths_hash import VOLUME_DIST
 from mathutils import Matrix
 from math import sin, cos, pi
 out=Path('.work/promo')
 out.mkdir(exist_ok=True,parents=True)
-b.ops.wm.open_mainfile(filepath=str(next(Path('rigcheck-dist').glob('*莲/常服/*/*24.blend')).resolve()))
+b.ops.wm.open_mainfile(filepath=str(next(Path(VOLUME_DIST).glob('*莲/常服/*/*24.blend')).resolve()))
 r=b.data.objects['DEF_Rig']
 o=b.data.objects['tripo_part_0']
 m=o.data

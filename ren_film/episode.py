@@ -4,15 +4,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from proc_io import open_stdin_pipe
+from paths_hash import LOGICAL_TOOL_PREFIX, VOLUME_ASSETS
 
 from functools import lru_cache
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont,ImageOps
 out=Path('.work/g01')
-sys.path[:0]=['.work/promo/lib','_rigcheck','_rigcheck/core']
+sys.path[:0]=['.work/promo/lib',LOGICAL_TOOL_PREFIX,f'{LOGICAL_TOOL_PREFIX}/core']
 import moderngl as gl
 from tools.viewer import clayqa
-root=next(Path('rigcheck-assets').glob('*莲/常服'))
+root=next(Path(VOLUME_ASSETS).glob('*莲/常服'))
 ref=root/'参考图'
 atlas=Image.open(next(root.glob('*/*/*v1*basecolor.jpg'))).convert('RGB')
 ctx=gl.create_standalone_context()

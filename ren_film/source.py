@@ -1,8 +1,13 @@
 """Read two archived generation assets without modifying the originals."""
+import sys as _rigcheck_sys
 from pathlib import Path
+_RIGCHECK_ROOT = Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
 import bpy
 import numpy as np
-src=next(Path('rigcheck-assets').glob('*莲/常服/生成源*'))
+from paths_hash import VOLUME_ASSETS
+src=next(Path(VOLUME_ASSETS).glob('*莲/常服/生成源*'))
 out=Path('.work/g01')
 out.mkdir(exist_ok=True,parents=True)
 for name,pattern in [('white','智能网格/3*/*.obj'),('color','贴图生成*/*2kpbr.obj')]:

@@ -37,7 +37,7 @@
 5. **基线纪律**
    - 基线文件：`infrastructure/inventory/path_architecture_baseline.json`，键为 `文件::规则::签名` 的计数，不含行号，行漂移不会误报。
    - 基线只允许随债务清理变小；不允许用 `baseline --force` 吞掉新增违规。确需重新冻结（例如规则升级后的受控迁移），必须在提交说明里写明原因与审核结论。
-   - 豁免文件仅限解析层 `paths_hash.py` 与路径门面 `paths.py`；测试/夹具不进入 `registry.script_paths` 的规范脚本扫描范围。
+   - 豁免文件仅限解析层 `paths_hash.py` 与路径门面 `paths.py`；测试/夹具由 `SKIP_DIRS` 排除。扫描范围是「`registry.script_paths` 已收编脚本 ∪ 其余非跳过目录的盘上 `.py`」，未收编脚本不构成盲区。
 
 ## 阶段输出物
 

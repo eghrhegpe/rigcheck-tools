@@ -5,6 +5,7 @@ import sys,wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from proc_io import open_stdin_pipe
+from paths_hash import VOLUME_ASSETS
 
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
@@ -12,7 +13,7 @@ from functools import lru_cache
 out=Path('.work/promo')
 sys.path.insert(0,str(out/'lib'))
 import moderngl as gl
-root=next(Path('rigcheck-assets').glob('*莲/常服'))
+root=next(Path(VOLUME_ASSETS).glob('*莲/常服'))
 ctx=gl.create_standalone_context()
 ctx.enable(gl.DEPTH_TEST)
 N=1080

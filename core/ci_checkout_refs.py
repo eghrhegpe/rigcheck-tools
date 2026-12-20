@@ -6,6 +6,12 @@ _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
 from proc_io import exit_cli, git_argv, read_json, run_capture, write_json  # noqa: E402
+from paths_hash import (  # noqa: E402
+    ASSETS_DIRNAME,
+    DIST_DIRNAME,
+    LOGICAL_REPORTS_PREFIX,
+    LOGICAL_TOOL_PREFIX,
+)
 
 import argparse
 import os
@@ -15,10 +21,10 @@ import re
 OWNER = "eghrhegpe"
 REPOSITORIES = {
     "docs": ("AI-3d-model-library", "main"),
-    "tools": ("rigcheck-tools", "main/_rigcheck"),
-    "reports": ("rigcheck-data", "main/_rigcheck/reports"),
-    "dist": ("rigcheck-dist", "main/rigcheck-dist"),
-    "assets": ("rigcheck-assets", "main/rigcheck-assets"),
+    "tools": ("rigcheck-tools", f"main/{LOGICAL_TOOL_PREFIX}"),
+    "reports": ("rigcheck-data", f"main/{LOGICAL_REPORTS_PREFIX}"),
+    "dist": (DIST_DIRNAME, f"main/{DIST_DIRNAME}"),
+    "assets": (ASSETS_DIRNAME, f"main/{ASSETS_DIRNAME}"),
 }
 EXTERNAL = tuple(role for role in REPOSITORIES if role != "tools")
 SHA_RE = re.compile(r"[0-9a-fA-F]{40}")

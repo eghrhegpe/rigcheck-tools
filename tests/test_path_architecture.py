@@ -154,6 +154,31 @@ def test_cli_roundtrip():
     return True
 
 
+def test_unregistered_scripts_scanned():
+    """registry 未收编的盘上脚本仍须进入路径体检，跳过目录仍排除。"""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        build_repo(root)
+        write(root, "legacy/deep/extra.py", "x = 1\n")
+        write(root, "tests/test_hidden.py", "x = 1\n")
+        old = sys.modules.get("registry")
+        class _FakeRegistry:
+            @staticmethod
+            def script_paths(_root):
+                return [Path(_root) / "alpha.py"]
+        sys.modules["registry"] = _FakeRegistry
+        try:
+            mp = pa.build_map(root)
+        finally:
+            if old is None:
+                sys.modules.pop("registry", None)
+            else:
+                sys.modules["registry"] = old
+        assert "_rigcheck/legacy/deep/extra.py" in mp["modules"]
+        assert "_rigcheck/tests/test_hidden.py" not in mp["modules"]
+    return True
+
+
 def test_repo_baseline_clean():
     """真身对照基线：新增路径债务会让测试直接红（不只靠手工跑 check）。"""
     assert pa.DEFAULT_BASELINE.is_file(), "missing path architecture baseline"
@@ -171,6 +196,7 @@ def main():
         ("prose_and_regex_not_flagged", test_prose_and_regex_not_flagged),
         ("baseline_incremental_gate", test_baseline_incremental_gate),
         ("cli_roundtrip", test_cli_roundtrip),
+        ("unregistered_scripts_scanned", test_unregistered_scripts_scanned),
         ("repo_baseline_clean", test_repo_baseline_clean),
     ]
     failed = 0

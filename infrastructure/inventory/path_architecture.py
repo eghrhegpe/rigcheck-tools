@@ -122,6 +122,7 @@ def _snapshot(here, roots=None) -> Roots:
 
 
 def _iter_scripts(root: Path) -> list[Path]:
+    """registry 收编脚本 ∪ 盘上非跳过目录的 Python 脚本（未收编不等于不存在）。"""
     root = Path(root).resolve()
     paths = []
     try:
@@ -129,15 +130,15 @@ def _iter_scripts(root: Path) -> list[Path]:
         paths = [Path(p).resolve() for p in registry.script_paths(root)]
     except Exception:  # noqa: BLE001
         paths = []
-    paths = [p for p in paths if p.suffix == ".py" and p.name != "__init__.py" and p.is_file()]
-    if not paths:
-        for p in root.rglob("*.py"):
-            if p.name == "__init__.py":
-                continue
-            rel = p.relative_to(root)
-            if any(part in SKIP_DIRS for part in rel.parts):
-                continue
+    for p in root.rglob("*.py"):
+        if p.name == "__init__.py":
+            continue
+        rel = p.relative_to(root)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        if p.is_file():
             paths.append(p.resolve())
+    paths = [p for p in paths if p.suffix == ".py" and p.name != "__init__.py" and p.is_file()]
     uniq = {p: p.relative_to(root).as_posix() for p in paths if p.is_relative_to(root)}
     return [p for p, _ in sorted(uniq.items(), key=lambda kv: kv[1])]
 

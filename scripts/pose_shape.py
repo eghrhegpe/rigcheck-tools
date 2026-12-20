@@ -21,7 +21,7 @@ _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
 from proc_io import write_json  # noqa: E402
-from paths_hash import REPO_ROOT, reports_root  # noqa: E402  仓库根与报告根唯一事实源
+from paths_hash import REPO_ROOT, VOLUME_ASSETS, reports_root  # noqa: E402  仓库根/资产区/报告根唯一事实源
 import os, sys, glob, json
 
 def measure(path):
@@ -71,7 +71,7 @@ def measure(path):
 if __name__ == "__main__":
     ROOT = str(REPO_ROOT)
     files = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else \
-        sorted(glob.glob(os.path.join(ROOT, "rigcheck-assets", "**", "*.obj"), recursive=True))
+        sorted(glob.glob(os.path.join(ROOT, VOLUME_ASSETS, "**", "*.obj"), recursive=True))
     out = []
     from collections import Counter
     for p in files:
