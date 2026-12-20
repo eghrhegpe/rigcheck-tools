@@ -111,6 +111,50 @@ def t_solve_radial_lscm_synthetic_fan():
     fs = core.flip_stats_map(V, F, faces, res['uv'], zero_tol=0.0, inclusive_zero=True)
     assert fs['flips'] == 0, fs
 
+def t_solve_dir_lscm_options_and_call_modes():
+    base = sd.normalize_dir_lscm_params()
+    assert (base['lam'], base['g_target'], base['pin_weight'], base['target_v_scale']) == (1.0, 0.72, 50.0, 0.6)
+    assert base['corner_nodes'] is None and base['target_uv_dirs'] is None and base['pin_uv_dir'] is None
+    cfg = sd.normalize_dir_lscm_params({'lam': .3}, g_target=.6, pin_weight=20., target_v_scale=.8)
+    assert (cfg['lam'], cfg['g_target'], cfg['pin_weight'], cfg['target_v_scale']) == (.3, .6, 20., .8)
+    got = False
+    try:
+        sd.normalize_dir_lscm_params({'not_a_param': 1})
+    except ValueError:
+        got = True
+    assert got
+    got = False
+    try:
+        sd.normalize_dir_lscm_params(not_a_param=1)
+    except TypeError:
+        got = True
+    assert got
+    V, F = _grid()
+    faces = list(range(len(F)))
+    s, D, sf, comps, seeds = sd.build_growth_field(V, F, faces, axis=1, top_frac=0.2)
+    opts = dict(lam=.3, g_target=.6, pin_weight=20., target_v_scale=.8)
+    r_legacy = sd.solve_dir_lscm(V, F, faces, D, s, .3, .6, 20., .8)
+    r_kw = sd.solve_dir_lscm(V, F, faces, D, s, **opts)
+    r_params = sd.solve_dir_lscm(V, F, faces, D, s, params=opts)
+    def same(a, b):
+        assert list(a) == list(b)
+        for k in ('vid', 'vertex_of_node', 'root', 'tip', 'slen', 'lam', 'g_target'):
+            assert a[k] == b[k], (k, a[k], b[k])
+        assert list(a['uv']) == list(b['uv'])
+        for k in a['uv']:
+            np.testing.assert_array_equal(a['uv'][k], b['uv'][k])
+    same(r_legacy, r_kw)
+    same(r_legacy, r_params)
+    for call in (lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3, lam=.3),
+                 lambda: sd.solve_dir_lscm(V, F, faces, D, s, .3, params={'lam': .3})):
+        got = False
+        try:
+            call()
+        except TypeError:
+            got = True
+        assert got
+
+
 def main():
     fns = (t_growth_field_default_top_seeds_point_down,
            t_growth_field_explicit_roots_flip_direction_and_validate,
@@ -118,7 +162,8 @@ def main():
            t_projected_direction_field_basic,
            t_solve_dir_lscm_corner_nodes_split_seam,
            t_solve_dir_lscm_default_path_unchanged,
-           t_solve_radial_lscm_synthetic_fan)
+           t_solve_radial_lscm_synthetic_fan,
+           t_solve_dir_lscm_options_and_call_modes)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)

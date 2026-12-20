@@ -19,6 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
+from tools.uv import uv_params as _uv_params  # noqa: E402
 
 
 def build_growth_field(V, F, face_ids, root_vertex_ids=None, axis=1, top_frac=0.015, fallback_dir=None):
@@ -161,8 +162,212 @@ def build_projected_direction_field(V, F, face_ids, direction):
         D[fi] = d / dn if dn > 1e-6 else dv.copy()
     return D
 
-def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.0, target_v_scale=0.6,
-                    corner_nodes=None, target_uv_dirs=None, pin_uv_dir=None):
+_DIR_LSCM_DEFAULTS = {
+    "lam": 1.0, "g_target": 0.72, "pin_weight": 50.0,
+    "target_v_scale": 0.6, "corner_nodes": None,
+    "target_uv_dirs": None, "pin_uv_dir": None,
+}
+normalize_dir_lscm_params = _uv_params.make_param_normalizer(
+    _DIR_LSCM_DEFAULTS, "solve_dir_lscm")
+_DIR_LSCM_LEGACY_KEYS = (
+    "lam", "g_target", "pin_weight", "target_v_scale",
+    "corner_nodes", "target_uv_dirs", "pin_uv_dir",
+)
+
+
+class _DirLscmState:
+    """一次方向 LSCM 的拓扑、三角局部标架与稀疏装配状态。"""
+
+    def __init__(self, req, cfg):
+        self.V, self.F, faces, self.D_map, self.s = req
+        self.faces = sorted(int(x) for x in faces)
+        self.corner_nodes = cfg["corner_nodes"]
+        self.cfg = cfg
+        self.rows = []; self.cols = []; self.vals = []; self.rhs = []; self.row = 0
+        self._prepare_topology()
+        self._prepare_triangles()
+
+    def _prepare_topology(self):
+        node_corners = {}
+        node_vertex = {}
+        for fi in self.faces:
+            f = self.F[fi]
+            if self.corner_nodes is None:
+                nodes = [int(v) for v in f]
+            else:
+                ct = self.corner_nodes[fi]
+                if len(ct) != len(f):
+                    raise ValueError('corner_nodes[%d] len mismatch' % fi)
+                nodes = [int(t) for t in ct]
+            node_corners[fi] = nodes
+            for v, nd in zip(f, nodes):
+                vv = int(v)
+                if nd in node_vertex and node_vertex[nd] != vv:
+                    raise ValueError('UV node %d mapped to multiple 3D vertices' % nd)
+                node_vertex[nd] = vv
+        self.node_corners = node_corners
+        self.node_vertex = node_vertex
+        self.vid = sorted(node_vertex.keys())
+        self.vmap = {v: i for i, v in enumerate(self.vid)}
+        self.nv = len(self.vid)
+
+    def _prepare_triangles(self):
+        tris = []
+        V = self.V; F = self.F; D_map = self.D_map
+        vmap = self.vmap; node_corners = self.node_corners
+        for fi in self.faces:
+            f = F[fi]
+            nodes = node_corners[fi]
+            p = [V[int(v)] for v in f]
+            Df = D_map[int(fi)]
+            for k in range(1, len(f) - 1):
+                p0, p1, p2 = p[0], p[k], p[k + 1]
+                e1 = p1 - p0
+                e2 = p2 - p0
+                n = np.cross(e1, e2)
+                A2 = np.linalg.norm(n)
+                area = 0.5 * A2
+                if area < 1e-14:
+                    continue
+                nn = n / A2
+                bx = e1 / (np.linalg.norm(e1) + 1e-15)
+                by = np.cross(nn, bx)
+                loc = np.array([[0., 0.], [e1 @ bx, e1 @ by], [e2 @ bx, e2 @ by]])
+                dloc = np.array([Df @ bx, Df @ by])
+                dn = np.linalg.norm(dloc)
+                if dn < 1e-9:
+                    dloc = np.array([0., -1.])
+                else:
+                    dloc = dloc / dn
+                ids = [vmap[nodes[0]], vmap[nodes[k]], vmap[nodes[k + 1]]]
+                tris.append((loc, area, dloc, ids))
+        self.tris = tris
+
+    def _add_entries(self, entries, b):
+        for ccoef, val in entries:
+            if abs(val) > 1e-15:
+                self.rows.append(self.row)
+                self.cols.append(ccoef)
+                self.vals.append(val)
+        self.rhs.append(b)
+        self.row += 1
+
+    def _build_rows(self):
+        cfg = self.cfg; lam = cfg["lam"]; g_target = cfg["g_target"]
+        target_uv_dirs = cfg["target_uv_dirs"]; nv = self.nv
+        last_face = self.faces[-1]
+        for loc, area, dloc, ids in self.tris:
+            (x0, y0), (x1, y1), (x2, y2) = loc
+            gxs = [(y1 - y2) / (2 * area), (y2 - y0) / (2 * area), (y0 - y1) / (2 * area)]
+            gys = [(x2 - x1) / (2 * area), (x0 - x2) / (2 * area), (x1 - x0) / (2 * area)]
+            w = area ** 0.5
+            ent = []
+            for j in range(3):
+                ent.append((ids[j], w * gxs[j]))
+                ent.append((nv + ids[j], -w * gys[j]))
+            self._add_entries(ent, 0.0)
+            ent = []
+            for j in range(3):
+                ent.append((ids[j], w * gys[j]))
+                ent.append((nv + ids[j], w * gxs[j]))
+            self._add_entries(ent, 0.0)
+            wd = (lam * area) ** 0.5
+            dx, dy = dloc
+            dg = [dx * gxs[j] + dy * gys[j] for j in range(3)]
+            if target_uv_dirs is None:
+                tx, ty = 0.0, 1.0
+            else:
+                tv = np.asarray(target_uv_dirs[int(last_face)], dtype=float)
+                tn = float(np.linalg.norm(tv))
+                tx, ty = (tv[0] / tn, tv[1] / tn) if tn > 1e-12 else (0.0, 1.0)
+            ent = [(ids[j], wd * dg[j]) for j in range(3)]
+            self._add_entries(ent, wd * g_target * tx)
+            ent = [(nv + ids[j], wd * dg[j]) for j in range(3)]
+            self._add_entries(ent, wd * g_target * ty)
+
+    def _root_and_pin(self):
+        cfg = self.cfg
+        V = self.V; s = self.s; vid = self.vid; node_vertex = self.node_vertex
+        verts_of_vid = np.array([node_vertex[t] for t in vid], dtype=int)
+        svals = np.array([s[node_vertex[t]] for t in vid])
+        svals = np.where(np.isfinite(svals), svals, V[verts_of_vid, 1] * -1 + 10)
+        i_root = int(np.argmin(svals))
+        i_tip = int(np.argmax(svals))
+        if i_tip == i_root:
+            i_tip = int(np.argmax(np.linalg.norm(V[verts_of_vid] - V[verts_of_vid[i_root]], axis=1)))
+        slen = max(float(svals[i_tip] - svals[i_root]), 0.02)
+        target_uv_dirs = cfg["target_uv_dirs"]; pin_uv_dir = cfg["pin_uv_dir"]
+        if pin_uv_dir is None:
+            if target_uv_dirs is None:
+                px, py = 0.0, 1.0
+            else:
+                acc = np.zeros(2)
+                for tv in target_uv_dirs.values():
+                    tv = np.asarray(tv, dtype=float)
+                    tn = float(np.linalg.norm(tv))
+                    if tn > 1e-12:
+                        acc += tv / tn
+                pn = float(np.linalg.norm(acc))
+                px, py = (acc[0] / pn, acc[1] / pn) if pn > 0.15 else (0.0, 1.0)
+        else:
+            pv = np.asarray(pin_uv_dir, dtype=float)
+            pn = float(np.linalg.norm(pv))
+            px, py = (pv[0] / pn, pv[1] / pn) if pn > 1e-12 else (0.0, 1.0)
+        return i_root, i_tip, slen, px, py, svals
+
+    def _anchor_indices(self, sparse, i_root, i_tip, svals):
+        # 每个连通 UV 岛至少钉一个平移锚点：只钉全局 root/tip 时，不含它们的分裂岛
+        # 只剩梯度能量，平移是零空间 → 方程奇异，稀疏求解器给的结果随平台漂移（CI 曾偶发异常/None）。
+        from scipy.sparse.csgraph import connected_components
+        vmap = self.vmap; node_corners = self.node_corners; nv = self.nv
+        adj_r = []
+        adj_c = []
+        for fi in self.faces:
+            nds = [vmap[t] for t in node_corners[fi]]
+            for k in range(1, len(nds)):
+                adj_r.extend([nds[0], nds[k]])
+                adj_c.extend([nds[k], nds[0]])
+        G = sparse.coo_matrix((np.ones(len(adj_r)), (adj_r, adj_c)), shape=(nv, nv)).tocsr()
+        _, comp_label = connected_components(G, directed=False)
+        pinned_labels = {int(comp_label[i_root]), int(comp_label[i_tip])}
+        comp_nodes = {}
+        for i in range(nv):
+            comp_nodes.setdefault(int(comp_label[i]), []).append(i)
+        anchor_idx = []
+        for croot, idxs in sorted(comp_nodes.items()):
+            if croot in pinned_labels:
+                continue
+            # 该岛 s 最小（同值取节点号最小）的节点作平移锚，固定 (u,v)=(0,0)
+            anchor_idx.append(min(idxs, key=lambda i: (float(svals[i]), self.vid[i])))
+        return anchor_idx
+
+    def solve(self, sparse, spsolve):
+        cfg = self.cfg; nv = self.nv; vid = self.vid
+        self._build_rows()
+        i_root, i_tip, slen, px, py, svals = self._root_and_pin()
+        anchor_idx = self._anchor_indices(sparse, i_root, i_tip, svals)
+        wpin = cfg["pin_weight"]
+        self._add_entries([(i_root, wpin)], 0.0)
+        self._add_entries([(nv + i_root, wpin)], 0.0)
+        self._add_entries([(i_tip, wpin)], wpin * cfg["target_v_scale"] * slen * px)
+        self._add_entries([(nv + i_tip, wpin)], wpin * cfg["target_v_scale"] * slen * py)
+        for i_anchor in anchor_idx:
+            self._add_entries([(i_anchor, wpin)], 0.0)
+            self._add_entries([(nv + i_anchor, wpin)], 0.0)
+        A = sparse.coo_matrix((self.vals, (self.rows, self.cols)), shape=(self.row, 2 * nv)).tocsr()
+        b = np.array(self.rhs)
+        H = (A.T @ A).tocsc()
+        rhsvec = A.T @ b
+        x = spsolve(H, rhsvec)
+        if not np.all(np.isfinite(x)):
+            return None
+        uv = {vid[i]: np.array([x[i], x[nv + i]]) for i in range(nv)}
+        return dict(uv=uv, vid=vid, vertex_of_node={t: self.node_vertex[t] for t in vid},
+                    root=vid[i_root], tip=vid[i_tip], slen=slen,
+                    lam=cfg["lam"], g_target=cfg["g_target"])
+
+
+def solve_dir_lscm(V, F, faces, D_map, s, *legacy, **options):
     """解单 chart 的方向约束 LSCM；返回 dict(uv=节点→uv, vid, vertex_of_node, root, tip, slen, lam, g_target)。
 
     节点口径：
@@ -177,171 +382,24 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
       （岛内 s 最小节点置 (0,0)），避免梯度能量对平移奇异。
       `target_uv_dirs`（默认 None）：None = Parallel 模式，目标方向恒为 +UV V；
       也可传 {face_id: (tx, ty)} 指定每面 UV 目标单位方向（如 Radial 模式的逐面径向）。
+    可选配置通过 params 映射或关键字覆盖传入，旧位置参数保持兼容。
     不修改输入几何/UV；无有效三角返回 None。
     """
     from scipy import sparse
     from scipy.sparse.linalg import spsolve
-    faces = sorted(int(x) for x in faces)
-    # 拓扑节点：默认每个 3D 顶点一个 UV 变量（chart 内无内部 UV 缝，头发 v24 口径）；
-    # 若传入 corner_nodes（如 FT），则按 UV 角点编号建变量，可表达 chart 内部被切开的缝（腿/袖筒）。
-    node_corners = {}
-    node_vertex = {}
-    for fi in faces:
-        f = F[fi]
-        if corner_nodes is None:
-            nodes = [int(v) for v in f]
-        else:
-            ct = corner_nodes[fi]
-            if len(ct) != len(f):
-                raise ValueError('corner_nodes[%d] len mismatch' % fi)
-            nodes = [int(t) for t in ct]
-        node_corners[fi] = nodes
-        for v, nd in zip(f, nodes):
-            vv = int(v)
-            if nd in node_vertex and node_vertex[nd] != vv:
-                raise ValueError('UV node %d mapped to multiple 3D vertices' % nd)
-            node_vertex[nd] = vv
-    vid = sorted(node_vertex.keys())
-    vmap = {v: i for i, v in enumerate(vid)}
-    nv = len(vid)
-    tris = []
-    for fi in faces:
-        f = F[fi]
-        nodes = node_corners[fi]
-        p = [V[int(v)] for v in f]
-        Df = D_map[int(fi)]
-        for k in range(1, len(f) - 1):
-            p0, p1, p2 = p[0], p[k], p[k + 1]
-            e1 = p1 - p0
-            e2 = p2 - p0
-            n = np.cross(e1, e2)
-            A2 = np.linalg.norm(n)
-            area = 0.5 * A2
-            if area < 1e-14:
-                continue
-            nn = n / A2
-            bx = e1 / (np.linalg.norm(e1) + 1e-15)
-            by = np.cross(nn, bx)
-            loc = np.array([[0., 0.], [e1 @ bx, e1 @ by], [e2 @ bx, e2 @ by]])
-            dloc = np.array([Df @ bx, Df @ by])
-            dn = np.linalg.norm(dloc)
-            if dn < 1e-9:
-                dloc = np.array([0., -1.])
-            else:
-                dloc = dloc / dn
-            ids = [vmap[nodes[0]], vmap[nodes[k]], vmap[nodes[k + 1]]]
-            tris.append((loc, area, dloc, ids))
-    if not tris:
+    params = options.pop("params", None)
+    cfg = normalize_dir_lscm_params(params, **options)
+    if len(legacy) > len(_DIR_LSCM_LEGACY_KEYS):
+        raise TypeError('solve_dir_lscm() takes at most %d positional config arguments' % len(_DIR_LSCM_LEGACY_KEYS))
+    for key in _DIR_LSCM_LEGACY_KEYS[:len(legacy)]:
+        if key in options or (params is not None and hasattr(params, "keys") and key in params):
+            raise TypeError("solve_dir_lscm() got multiple values for argument '%s'" % key)
+    for key, value in zip(_DIR_LSCM_LEGACY_KEYS, legacy):
+        cfg[key] = value
+    state = _DirLscmState((V, F, faces, D_map, s), cfg)
+    if not state.tris:
         return None
-    rows = []
-    cols = []
-    vals = []
-    rhs = []
-    row = 0
-
-    def add_entries(entries, b):
-        nonlocal row
-        for ccoef, val in entries:
-            if abs(val) > 1e-15:
-                rows.append(row)
-                cols.append(ccoef)
-                vals.append(val)
-        rhs.append(b)
-        row += 1
-
-    for loc, area, dloc, ids in tris:
-        (x0, y0), (x1, y1), (x2, y2) = loc
-        gxs = [(y1 - y2) / (2 * area), (y2 - y0) / (2 * area), (y0 - y1) / (2 * area)]
-        gys = [(x2 - x1) / (2 * area), (x0 - x2) / (2 * area), (x1 - x0) / (2 * area)]
-        w = area ** 0.5
-        ent = []
-        for j in range(3):
-            ent.append((ids[j], w * gxs[j]))
-            ent.append((nv + ids[j], -w * gys[j]))
-        add_entries(ent, 0.0)
-        ent = []
-        for j in range(3):
-            ent.append((ids[j], w * gys[j]))
-            ent.append((nv + ids[j], w * gxs[j]))
-        add_entries(ent, 0.0)
-        wd = (lam * area) ** 0.5
-        dx, dy = dloc
-        dg = [dx * gxs[j] + dy * gys[j] for j in range(3)]
-        if target_uv_dirs is None:
-            tx, ty = 0.0, 1.0
-        else:
-            tv = np.asarray(target_uv_dirs[int(fi)], dtype=float)
-            tn = float(np.linalg.norm(tv))
-            tx, ty = (tv[0] / tn, tv[1] / tn) if tn > 1e-12 else (0.0, 1.0)
-        ent = [(ids[j], wd * dg[j]) for j in range(3)]
-        add_entries(ent, wd * g_target * tx)
-        ent = [(nv + ids[j], wd * dg[j]) for j in range(3)]
-        add_entries(ent, wd * g_target * ty)
-    verts_of_vid = np.array([node_vertex[t] for t in vid], dtype=int)
-    svals = np.array([s[node_vertex[t]] for t in vid])
-    svals = np.where(np.isfinite(svals), svals, V[verts_of_vid, 1] * -1 + 10)
-    i_root = int(np.argmin(svals))
-    i_tip = int(np.argmax(svals))
-    if i_tip == i_root:
-        i_tip = int(np.argmax(np.linalg.norm(V[verts_of_vid] - V[verts_of_vid[i_root]], axis=1)))
-    slen = max(float(svals[i_tip] - svals[i_root]), 0.02)
-    wpin = pin_weight
-    if pin_uv_dir is None:
-        if target_uv_dirs is None:
-            px, py = 0.0, 1.0
-        else:
-            acc = np.zeros(2)
-            for tv in target_uv_dirs.values():
-                tv = np.asarray(tv, dtype=float)
-                tn = float(np.linalg.norm(tv))
-                if tn > 1e-12:
-                    acc += tv / tn
-            pn = float(np.linalg.norm(acc))
-            px, py = (acc[0] / pn, acc[1] / pn) if pn > 0.15 else (0.0, 1.0)
-    else:
-        pv = np.asarray(pin_uv_dir, dtype=float)
-        pn = float(np.linalg.norm(pv))
-        px, py = (pv[0] / pn, pv[1] / pn) if pn > 1e-12 else (0.0, 1.0)
-    # 每个连通 UV 岛至少钉一个平移锚点：只钉全局 root/tip 时，不含它们的分裂岛
-    # 只剩梯度能量，平移是零空间 → 方程奇异，稀疏求解器给的结果随平台漂移（CI 曾偶发异常/None）。
-    from scipy.sparse.csgraph import connected_components
-    adj_r = []
-    adj_c = []
-    for fi in faces:
-        nds = [vmap[t] for t in node_corners[fi]]
-        for k in range(1, len(nds)):
-            adj_r.extend([nds[0], nds[k]])
-            adj_c.extend([nds[k], nds[0]])
-    G = sparse.coo_matrix((np.ones(len(adj_r)), (adj_r, adj_c)), shape=(nv, nv)).tocsr()
-    _, comp_label = connected_components(G, directed=False)
-    pinned_labels = {int(comp_label[i_root]), int(comp_label[i_tip])}
-    comp_nodes = {}
-    for i in range(nv):
-        comp_nodes.setdefault(int(comp_label[i]), []).append(i)
-    anchor_idx = []
-    for croot, idxs in sorted(comp_nodes.items()):
-        if croot in pinned_labels:
-            continue
-        # 该岛 s 最小（同值取节点号最小）的节点作平移锚，固定 (u,v)=(0,0)
-        anchor_idx.append(min(idxs, key=lambda i: (float(svals[i]), vid[i])))
-    add_entries([(i_root, wpin)], 0.0)
-    add_entries([(nv + i_root, wpin)], 0.0)
-    add_entries([(i_tip, wpin)], wpin * target_v_scale * slen * px)
-    add_entries([(nv + i_tip, wpin)], wpin * target_v_scale * slen * py)
-    for i_anchor in anchor_idx:
-        add_entries([(i_anchor, wpin)], 0.0)
-        add_entries([(nv + i_anchor, wpin)], 0.0)
-    A = sparse.coo_matrix((vals, (rows, cols)), shape=(row, 2 * nv)).tocsr()
-    b = np.array(rhs)
-    H = (A.T @ A).tocsc()
-    rhsvec = A.T @ b
-    x = spsolve(H, rhsvec)
-    if not np.all(np.isfinite(x)):
-        return None
-    uv = {vid[i]: np.array([x[i], x[nv + i]]) for i in range(nv)}
-    return dict(uv=uv, vid=vid, vertex_of_node={t: node_vertex[t] for t in vid},
-                root=vid[i_root], tip=vid[i_tip], slen=slen, lam=lam, g_target=g_target)
-
+    return state.solve(sparse, spsolve)
 
 def _circle_fit_center(pts):
     """Kasa 代数圆拟合；points 不足或退化返回 None。"""
