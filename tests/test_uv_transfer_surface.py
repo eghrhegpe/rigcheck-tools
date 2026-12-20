@@ -54,11 +54,17 @@ def t_cross_chart_face_flagged():
     # 低模一个三角跨在两高模三角之间（顶点取两三角邻近位置）
     Vl = np.array([[0.5, 0.2, 0.0], [2.5, 0.2, 0.0], [1.0, 0.8, 0.0]], float)
     Fl = np.array([[0, 1, 2]], int)
+    # 默认档保留 Round3c 验收基线：跨缝/跨岛角点按 seed 三角投影，避免真实服装大面积判未覆盖
     out = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0)
     assert out["cross_chart_faces"].tolist() == [True], "跨两 chart 的面应标记跨缝"
-    assert out["uncovered"].any(), "不能为别的 chart 上远离种子且无同岛对应的角点编 UV"
-    assert np.isnan(out["low_uvc"][out["uncovered"]]).all()
-    valid = out["low_uvc"][~out["uncovered"]]
+    assert not out["uncovered"].any(), "默认档不应把跨 chart 角点整片丢空"
+    assert np.isfinite(out["low_uvc"]).all()
+    # 严格档：不能为别的 chart 上远离种子且无同岛对应的角点编 UV
+    strict = ts.transfer_surface(V, F, UV, Vl, Fl, max_dist=1.0, strict_island=True)
+    assert strict["cross_chart_faces"].tolist() == [True], "跨两 chart 的面应标记跨缝"
+    assert strict["uncovered"].any(), "严格档应把远离种子的异岛角点标 uncovered"
+    assert np.isnan(strict["low_uvc"][strict["uncovered"]]).all()
+    valid = strict["low_uvc"][~strict["uncovered"]]
     assert len(valid) and np.all((valid >= 0) & (valid <= 1))
 
 

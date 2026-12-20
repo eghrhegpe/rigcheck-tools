@@ -55,7 +55,7 @@ def source_gate_for_uvc(V, F, UVc, stage_group, res=2048):
 
 
 def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
-                    allow_blocked=False, gate_res=2048):
+                    allow_blocked=False, gate_res=2048, strict_island=False):
     """运行 源闸门(可选) → 表面迁移 → 保向咬合。
 
     返回 dict(uv, transfer, weld, source_gate, gate_action, params, bbox_diag)。
@@ -85,7 +85,8 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
         max_dist=float(p["transfer_max_dist_frac"]) * bbox_diag,
         normal_filter=bool(int(p["transfer_normal_filter"])),
         candidate_k=int(p["transfer_candidate_k"]),
-        chart_atol=float(p["transfer_chart_atol"]))
+        chart_atol=float(p["transfer_chart_atol"]),
+        strict_island=bool(strict_island))
     w = _ts.weld_corner_uvs(
         Vl, Fl, tr["low_uvc"], tr["face_chart"],
         uncovered=tr["uncovered"],
@@ -97,7 +98,8 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
     weld_meta = {k: w[k] for k in ("groups", "clusters", "rejected_clusters",
                                    "fallback_clusters", "changed_corners", "max_uv_shift")}
     return dict(uv=w["uv"], transfer=tr, weld=weld_meta, source_gate=gate,
-                gate_action=gate_action, params=p, bbox_diag=bbox_diag)
+                gate_action=gate_action, params=p, bbox_diag=bbox_diag,
+                strict_island=bool(strict_island))
 
 
 def migration_summary(result, high_path=None, low_path=None, out_path=None):
@@ -113,6 +115,7 @@ def migration_summary(result, high_path=None, low_path=None, out_path=None):
         transfer=dict(cross_chart_faces=int(np.sum(tr["cross_chart_faces"])),
                       uncovered_corners=int(np.sum(tr["uncovered"])),
                       faces=int(len(result["uv"]))),
+        strict_island=bool(result.get("strict_island", False)),
         weld=result["weld"], params=result["params"], bbox_diag=result["bbox_diag"])
 
 
@@ -131,12 +134,13 @@ def export_uv_obj(path, V, F, uv, uncovered_policy="error"):
 
 def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
                         params=None, allow_blocked=False, gate_res=2048,
-                        uncovered_policy="error"):
+                        uncovered_policy="error", strict_island=False):
     """读 OBJ → 迁移 → 可选写出 UV OBJ；返回 (result, summary)。"""
     Vh, Fh, UVh = _ts.read_obj_uv(high_path)
     Vl, Fl, _ = _ts.read_obj_uv(low_path)
     r = migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=stage_group, params=params,
-                        allow_blocked=allow_blocked, gate_res=gate_res)
+                        allow_blocked=allow_blocked, gate_res=gate_res,
+                        strict_island=strict_island)
     if out_path:
         export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
     summary = migration_summary(r, high_path, low_path, out_path)
@@ -156,6 +160,8 @@ def main(argv=None):
     ap.add_argument("--gate-res", type=int, default=2048, help="源闸门 semantic_audit 分辨率")
     ap.add_argument("--uncovered", choices=("error", "zero"), default="error",
                     help="未覆盖(NaN) UV 角点处理：error 报错（默认）/ zero 写 0 占位")
+    ap.add_argument("--strict-island", action="store_true",
+                    help="严格档：跨 3D 分离岛且远离 seed 的角点标未覆盖（默认关闭，保留验收基线）")
     a = ap.parse_args(argv)
     for pth, label in ((a.high, "高模 OBJ"), (a.low, "低模 OBJ")):
         if not _os.path.isfile(pth):
@@ -165,7 +171,7 @@ def main(argv=None):
         r, summary = migrate_surface_obj(
             a.high, a.low, stage_group=a.stage, out_path=a.out,
             allow_blocked=a.allow_blocked, gate_res=a.gate_res,
-            uncovered_policy=a.uncovered)
+            uncovered_policy=a.uncovered, strict_island=a.strict_island)
     except SourceGateBlocked as exc:
         g = exc.gate
         print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))

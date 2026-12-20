@@ -182,8 +182,35 @@ def _high_chart_root(F, UV, atol=1e-6):
     return labels.astype(int)
 
 
+def _coplanar_faces(V, F, i, j, diag, tol=1e-7):
+    """两个三角是否共面同向（法线平行且平面偏移可忽略）。"""
+    p = V[F[i]]; q = V[F[j]]
+    n1 = np.cross(p[1] - p[0], p[2] - p[0]); n2 = np.cross(q[1] - q[0], q[2] - q[0])
+    l1 = float(np.linalg.norm(n1)); l2 = float(np.linalg.norm(n2))
+    if l1 <= 1e-18 or l2 <= 1e-18:
+        return False
+    n1 = n1 / l1; n2 = n2 / l2
+    if float(np.dot(n1, n2)) < 1.0 - 1e-9:
+        return False
+    return abs(float(np.dot(n1, q[0] - p[0]))) <= tol * max(float(diag), 1.0)
+
+
+def _surface_islands(Fw):
+    """焊接后高模面按共享边分 3D 连通块（同一件衣服的相邻 chart 同岛；分离的三角/配件不同岛）。"""
+    from core import topo as _topo
+    edge = {}
+    for fi, f in enumerate(Fw):
+        for k in range(3):
+            a, b = int(f[k]), int(f[(k + 1) % 3])
+            edge.setdefault((min(a, b), max(a, b)), []).append(fi)
+    pairs = [(hs[0], hs[1]) for hs in edge.values() if len(hs) == 2]
+    labels, _ = _topo.face_components(len(Fw), pairs)
+    return np.asarray(labels)
+
+
 def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
-                     normal_filter=True, candidate_k=None, chart_atol=1e-6):
+                     normal_filter=True, candidate_k=None, chart_atol=1e-6,
+                     strict_island=False):
     """把高模角点 UV 迁移到低模角点（面内 chart 一致）。
 
     参数
@@ -198,6 +225,9 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         无同向候选时退回最近距离。
     candidate_k : 法线不匹配时搜索同向面的质心 KDTree 候选数（缺省 24）。
     chart_atol : 高模 chart 合并的 UV 容差（默认 1e-6）。
+    strict_island : 默认 False（保留 Round3c 验收基线行为：同一 3D 连通件/跨缝角点按 seed 三角投影）。
+        True 时，角点最近处若落在 3D 分离的另一块（另一 chart 岛）且到 seed 三角距离也 > max_dist，
+        标 uncovered 不编 UV（R3c 之后上游回归测试使用的严格档，实测真实服装会把大量跨缝角点判未覆盖）。
 
     返回
     ----
@@ -215,7 +245,6 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         bbox_diag = float(np.linalg.norm(np.ptp(Vh, axis=0))) if len(Vh) else 1.0
     if max_dist is None:
         max_dist = 0.005 * bbox_diag
-    distance_tie_tol = 1e-12 * max(bbox_diag, 1.0)
 
     mesh = trimesh.Trimesh(vertices=Vh, faces=Fh, process=False)
     q = trimesh.proximity.ProximityQuery(mesh)
@@ -223,6 +252,7 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
     # 高模常按面复制顶点：先按 3D 位置焊接再并 chart（面序 1:1，UVh 仍按面索引）
     Vhw, Fhw = _weld(Vh, Fh)
     chart_root = _high_chart_root(Fhw, UVh, atol=float(chart_atol))
+    surf_island = _surface_islands(Fhw)
 
     # 先用实际三角表面的最近点确定面级种子，质心只用于同向面的备选。
     # 保持面内 chart 一致；同 chart 的精确最近角点不必压回种子三角边缘。
@@ -274,21 +304,20 @@ def transfer_surface(Vh, Fh, UVh, Vl, Fl, max_dist=None, bbox_diag=None,
         for ki, v in enumerate(vertices):
             nearest = int(tri0[v])
             t = best_t
-            if nearest == best_t:
-                d = dist0[v]
+            d_surf = float(dist0[v])
+            res = _closest_point_tri(Vl[v], *Vh[Fh[best_t]])
+            d_seed = res[1] if res is not None else np.inf
+            bary = res[2] if res is not None else None
+            if (res is not None and nearest != best_t and chart_root[nearest] == seed
+                    and d_surf <= max_dist and _coplanar_faces(Vh, Fh, best_t, nearest, bbox_diag)):
+                t = nearest
                 bary = _barycentric(closest0[v], *Vh[Fh[t]])
-            else:
-                res = _closest_point_tri(Vl[v], *Vh[Fh[best_t]])
-                d = res[1] if res is not None else np.inf
-                bary = res[2] if res is not None else None
-                if (chart_root[nearest] == seed and dist0[v] <= max_dist
-                        and (d > max_dist or dist0[v] + distance_tie_tol < d)):
-                    # Equal-distance hits may come from overlapping faces within one chart.
-                    # Preserve the chosen face on ties; switch only for a closer projection.
-                    t = nearest
-                    d = dist0[v]
-                    bary = _barycentric(closest0[v], *Vh[Fh[t]])
-            if bary is None or not np.isfinite(d) or d > max_dist:
+            if bary is None or not np.isfinite(d_surf) or d_surf > max_dist:
+                uncovered[fi, ki] = True
+                continue
+            if (strict_island and nearest != best_t and chart_root[nearest] != seed
+                    and surf_island[nearest] != surf_island[best_t]
+                    and (not np.isfinite(d_seed) or d_seed > max_dist)):
                 uncovered[fi, ki] = True
                 continue
             mapped = bary @ UVh[t]

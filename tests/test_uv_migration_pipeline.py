@@ -122,6 +122,27 @@ def t_malformed_source_reports_block_even_with_override():
         assert evidence["source_gate"]["input_defects"], evidence
 
 
+def t_strict_island_opt_in():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],
+                  [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
+    F = np.array([[0, 1, 2], [3, 4, 5]], int)
+    UV = np.array([[[0.0, 0.0], [0.3, 0.0], [0.0, 0.3]],
+                   [[0.7, 0.7], [1.0, 0.7], [0.7, 1.0]]], float)
+    Vl = np.array([[0.5, 0.2, 0], [2.5, 0.2, 0], [1.0, 0.8, 0]], float)
+    Fl = np.array([[0, 1, 2]], int)
+    p = {"transfer_max_dist_frac": 0.3, "transfer_normal_filter": 0,
+         "transfer_candidate_k": 24, "transfer_chart_atol": 1e-6,
+         "weld_area_weight": 1, "weld_cluster_tol": 0.1,
+         "weld_edge_connected": 1, "weld_preserve_orientation": 1,
+         "weld_orientation_fallback": 1}
+    base = MP.migrate_surface(V, F, UV, Vl, Fl, params=p)
+    assert base["strict_island"] is False
+    assert not base["transfer"]["uncovered"].any()
+    strict = MP.migrate_surface(V, F, UV, Vl, Fl, params=p, strict_island=True)
+    assert strict["strict_island"] is True
+    assert strict["transfer"]["uncovered"].any()
+    print("OK strict_island_opt_in")
+
 
 def main():
     t_clean_quad_migrates_and_passes_gate()
@@ -129,7 +150,8 @@ def main():
     t_export_uncovered_policy()
     t_obj_io_and_cli()
     t_malformed_source_reports_block_even_with_override()
-    print("5/5 PASS")
+    t_strict_island_opt_in()
+    print("6/6 PASS")
 
 
 if __name__ == "__main__":
