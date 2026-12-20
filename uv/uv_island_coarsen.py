@@ -555,7 +555,8 @@ def _natural_crease_mask(v, faces, corners):
     return np.sum(pairs[:, 0]*pairs[:, 1], axis=1) < np.cos(np.deg2rad(40))
 
 
-def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False):
+def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,budget,garment=False,
+                  *, budget_summary=False):
     '''Rank paid slit exchanges globally. Disjoint charts permit one win per chart.'''
     from uv import uv_cut_relocation as cut
     paid = {tuple(sorted(e)) for e,p in zip(edges,adjacent) if len(p)==2}
@@ -573,10 +574,14 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
         parts[ids] = name
     guards = garment_axes(v,f,parts,layout) if garment else None
     queue = []
-    for label in np.unique(labels):
+    chart_labels = np.unique(labels)
+    too_small = 0
+    for label in chart_labels:
         ids = np.flatnonzero(labels==label)
         old = layout[ids]
         if len(ids)<3:
+            if budget_summary:
+                too_small += 1
             continue
         base,ee,cc = cut.network(f[ids],old,paid)
         before = cut.gaps(old,cc)
@@ -674,8 +679,40 @@ def body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,d
         row['accepted'] += 1
         row['picks'].append(dict(first_face=int(ids[0]),region=rec['region'],length=gain))
         item['reason'] = 'accepted'
+    if budget_summary:
+        row['budget_summary'] = _body_exchange_summary(row, budget, len(chart_labels), too_small)
     print(row['options'],row['trials'],row['accepted'],dict(row['rejected']),flush=True)
     return row
+
+
+
+def _body_exchange_summary(row, budget, chart_total, too_small):
+    """Account separately for charts screened and shortlisted options budgeted."""
+    chart_screen = dict(total=chart_total, too_small=too_small,
+                        no_paid_internal_gap=chart_total-too_small-len(row['charts']),
+                        invalid_rest_or_mixed_hair=0, with_gap_no_candidate=0, with_candidates=0)
+    fields = ('queued', 'attempted', 'accepted', 'rejected', 'untried_after_win', 'untried_budget')
+    by_region = {}
+    for chart in row['charts']:
+        if 'skip' in chart:
+            chart_screen['invalid_rest_or_mixed_hair'] += 1
+        elif chart['options']:
+            chart_screen['with_candidates'] += 1
+        else:
+            chart_screen['with_gap_no_candidate'] += 1
+        counts = by_region.setdefault(chart['region'], dict.fromkeys(fields, 0))
+        tests = chart['tests']
+        attempted = len(tests)
+        accepted = sum(test['reason'] == 'accepted' for test in tests)
+        queued = chart['options']
+        counts['queued'] += queued
+        counts['attempted'] += attempted
+        counts['accepted'] += accepted
+        counts['rejected'] += attempted - accepted
+        # A chart that won cannot use another option, even if the loop stopped first.
+        counts['untried_after_win' if accepted else 'untried_budget'] += queued - attempted
+    totals = {field: sum(counts[field] for counts in by_region.values()) for field in fields}
+    return dict(totals, budget=budget, chart_screen=chart_screen, by_region=by_region)
 
 
 def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None, straighten=0., turn_flow=None, seed=None, safe=False, world_area=None, tail=None, hard_cone=False, sigma_floor=0., guard=None):
@@ -2193,7 +2230,8 @@ def replan_face(v, f, ids, layout, work, blender, limit):
 
 def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2, small_first=False,
           scope='body', edge_only=False, pair_nonmanifold=False, long_first=False, slit_rounds=0,
-          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0, init=None, candidate_id=None):
+          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0, init=None, candidate_id=None,
+          *, body_exchange_summary=False):
     edges, adjacent = panels.metrics.build_edges(f)
     if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'face'):
         # Preserve existing joins on multi-face edges when processing a saved atlas.
@@ -2463,7 +2501,9 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
     if init in ('body-exchange','garment-flow'):
-        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,limit,delta,relocate,init=='garment-flow'))
+        history.append(body_exchange(v,f,layout,labels,weights,edges,adjacent,regions,parts,
+                                     limit,delta,relocate,init=='garment-flow',
+                                     budget_summary=body_exchange_summary))
     elif multi:
         history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init, candidate_id))
     if local_slit:
@@ -2523,8 +2563,12 @@ def main():
                         help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure, patch protects a coplanar pair and its one-ring, exchange trades two old seam edges for one fold path')
     parser.add_argument('--garment-flow',action='store_true',help='use 5 degree semantic garment cones with --body-exchange')
     parser.add_argument('--body-exchange',type=int,help='global fold exchange trial budget with --arap-multi 1, sigma >= 0.5')
+    parser.add_argument('--body-exchange-summary', action='store_true',
+                        help='report shortlisted, attempted and untried options per region for --body-exchange')
     parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
+    if args.body_exchange_summary and args.body_exchange is None:
+        parser.error('--body-exchange-summary requires --body-exchange')
     if args.garment_flow and not args.body_exchange:
         parser.error('--garment-flow requires --body-exchange')
     if args.body_exchange is not None:
@@ -2603,7 +2647,8 @@ def main():
             packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                       args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                       args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap, args.crease_path, 'garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init, args.path_candidate)
+                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.body_exchange or args.crown_relocate, args.elastic_cap, args.crease_path, 'garment-flow' if args.garment_flow else 'body-exchange' if args.body_exchange else args.path_init, args.path_candidate,
+                                      body_exchange_summary=args.body_exchange_summary)
     except NoCandidate as error:
         # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
         args.output.parent.mkdir(exist_ok=True, parents=True)

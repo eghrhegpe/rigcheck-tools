@@ -22,6 +22,41 @@ class CoarsenTests(unittest.TestCase):
             with self.subTest(angle=angle):
                 np.testing.assert_array_equal(tool._natural_crease_mask(v, faces, corners), [expected])
 
+    def test_body_exchange_chart_screen_separates_early_stages(self):
+        v = np.array([[0.,0,0],[1.,0,0],[1.,1,0],[0.,1,0],[-1.,0,0]])
+        f = np.array([[0,1,2],[0,2,3],[0,3,4]])
+        old = v[f,:2].copy()
+        edges, adjacent = tool.panels.metrics.build_edges(f)
+        parts, _ = tool.panels.adjacency(v,f)
+        gap = old.copy()
+        gap[1,1,0] += .01
+        invalid = gap.copy()
+        invalid[0,[1,2]] = invalid[0,[2,1]]
+        cases = (
+            (old,[0,1,2], dict(total=3,too_small=3,no_paid_internal_gap=0,
+                                invalid_rest_or_mixed_hair=0,with_gap_no_candidate=0,with_candidates=0)),
+            (old,[0,0,0], dict(total=1,too_small=0,no_paid_internal_gap=1,
+                                invalid_rest_or_mixed_hair=0,with_gap_no_candidate=0,with_candidates=0)),
+            (gap,[0,0,0], dict(total=1,too_small=0,no_paid_internal_gap=0,
+                                invalid_rest_or_mixed_hair=0,with_gap_no_candidate=1,with_candidates=0)),
+            (invalid,[0,0,0], dict(total=1,too_small=0,no_paid_internal_gap=0,
+                                    invalid_rest_or_mixed_hair=1,with_gap_no_candidate=0,with_candidates=0)),
+        )
+        for layout, labels, screen in cases:
+            for garment in (False, True):
+                with self.subTest(screen=screen, garment=garment):
+                    plain, diagnostic = layout.copy(), layout.copy()
+                    args = (np.array(labels),np.ones(3),edges,adjacent,{},parts,2.,.05,2,garment)
+                    legacy = tool.body_exchange(v,f,plain,*args)
+                    row = tool.body_exchange(v,f,diagnostic,*args,budget_summary=True)
+                    summary = row.pop('budget_summary')
+                    self.assertEqual(row,legacy)
+                    self.assertEqual(summary['chart_screen'],screen)
+                    self.assertEqual(summary['untried_budget'],0)
+                    self.assertEqual(summary['queued'],0)
+                    np.testing.assert_array_equal(plain,layout)
+                    np.testing.assert_array_equal(diagnostic,layout)
+
     def test_body_exchange_trial_budget_and_stable_measured_gain(self):
         labels = np.repeat([7, 1, 9], 3)
         f = np.vstack([np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4]]) + 6*j for j in range(3)])
@@ -66,11 +101,30 @@ class CoarsenTests(unittest.TestCase):
                     mocks.enter_context(patch.object(obj, name, side_effect=fn))
                 mocks.enter_context(patch.object(cut, "gaps", side_effect=[before]*3 + [after0, after0, after1]))
                 row = tool.body_exchange(v, f, layout, labels, np.ones(9), edges, [[0, 1]]*9,
-                                         {}, np.array(["other"]*9), 2., .1, budget)
+                                         {}, np.repeat(["lower_body", "other", "skirt"], 3), 2., .1, budget,
+                                         budget_summary=True)
             self.assertEqual(attempts, [(2, 0), (1, 0), (0, 0), (2, 1)][:budget])
             self.assertEqual((row["trials"], row["accepted"], row["options"]), (budget, budget-1, 6))
             self.assertEqual([p["first_face"] for p in row["picks"]], [3, 0, 6][:budget-1])
             self.assertEqual(row["rejected"], {"intentional": 1})
+            summary = row['budget_summary']
+            self.assertEqual(summary['chart_screen'],
+                             dict(total=3,too_small=0,no_paid_internal_gap=0,
+                                  invalid_rest_or_mixed_hair=0,with_gap_no_candidate=0,with_candidates=3))
+            self.assertEqual(summary["budget"], budget)
+            self.assertEqual(summary["by_region"], {
+                "skirt": dict(queued=2, attempted=budget-2, accepted=budget-3,
+                                   rejected=1, untried_after_win=0, untried_budget=4-budget),
+                "other": dict(queued=2, attempted=1, accepted=1, rejected=0,
+                              untried_after_win=1, untried_budget=0),
+                "lower_body": dict(queued=2, attempted=1, accepted=1, rejected=0,
+                              untried_after_win=1, untried_budget=0),
+            })
+            self.assertEqual(summary["attempted"], budget)
+            self.assertEqual(summary["queued"], 6)
+            self.assertEqual(summary["untried_budget"], 4-budget)
+            self.assertEqual(summary["untried_after_win"], 2)
+            self.assertNotIn("by_region", row)
             self.assertFalse(np.array_equal(layout[:6], old[:6]))
             if budget == 3:
                 np.testing.assert_array_equal(layout[6:], old[6:])
