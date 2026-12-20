@@ -40,6 +40,16 @@ class SourceGateBlocked(RuntimeError):
         super().__init__("source UV gate BLOCK: %s" % (reasons or gate.get("verdict")))
 
 
+class UncoveredUVError(ValueError):
+    """Export policy refused nonfinite UVs; the OBJ was not touched."""
+
+    def __init__(self, corners):
+        self.corners = corners
+        self.summary = None
+        super().__init__("cannot export OBJ with unverified UV corners "
+                         "(use uncovered_policy='zero' to write 0 placeholders)")
+
+
 def load_migration_params():
     """读取 criteria/uv_migration.json 的 params：整数还原为 int，数值保留 float，字符串原样保留。"""
     crit = _LIM.crit("uv_migration")
@@ -216,11 +226,11 @@ def export_uv_obj(path, V, F, uv, uncovered_policy="error"):
     uv = np.asarray(uv, float)
     if uncovered_policy not in ("error", "zero"):
         raise ValueError("uncovered_policy must be 'error' or 'zero'")
-    if not np.isfinite(uv).all():
+    finite = np.isfinite(uv)
+    if not finite.all():
         if uncovered_policy == "error":
-            raise ValueError("cannot export OBJ with unverified UV corners "
-                             "(use uncovered_policy='zero' to write 0 placeholders)")
-        uv = np.where(np.isfinite(uv), uv, 0.0)
+            raise UncoveredUVError(int(np.count_nonzero(~finite.all(axis=-1))))
+        uv = np.where(finite, uv, 0.0)
     _ts.write_transfer_obj(path, V, F, uv)
 
 
@@ -236,10 +246,17 @@ def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
                         allow_blocked=allow_blocked, gate_res=gate_res,
                         strict_island=strict_island, island_precision=island_precision,
                         island_action=island_action, mapping_evidence=mapping_evidence)
-    if out_path:
-        export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
-    summary = migration_summary(r, high_path, low_path, out_path)
+    summary = migration_summary(r, high_path, low_path)
     summary["uncovered_policy"] = uncovered_policy
+    if out_path:
+        try:
+            export_uv_obj(out_path, Vl, Fl, r["uv"], uncovered_policy=uncovered_policy)
+        except UncoveredUVError as exc:
+            summary.update(output_status="blocked_uncovered", requested_output=out_path,
+                           output_nonfinite_corners=exc.corners)
+            exc.summary = summary
+            raise
+    summary["output"] = out_path
     return r, summary
 
 
@@ -266,6 +283,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.mapping_evidence and (not a.stage or not a.stage.strip() or not a.report):
         ap.error("--mapping-evidence requires --stage and --report")
+    if a.report:
+        report_path = _os.path.normcase(_os.path.realpath(a.report))
+        if any(report_path == _os.path.normcase(_os.path.realpath(p))
+               for p in (a.high, a.low, a.out) if p):
+            ap.error("--report must not name an input OBJ or --out")
     for pth, label in ((a.high, "高模 OBJ"), (a.low, "低模 OBJ")):
         if not _os.path.isfile(pth):
             print("UVMIGRATE ERROR: %s 不存在: %s" % (label, pth))
@@ -283,6 +305,12 @@ def main(argv=None):
         if a.report:
             write_json(a.report, dict(gate_action="blocked", source_gate=g,
                                        high=a.high, low=a.low, output=None), indent=1)
+        return 1
+    except UncoveredUVError as exc:
+        print("UVMIGRATE BLOCK %s :: %d uncovered UV corners" % (a.out, exc.corners))
+        if a.report:
+            write_json(a.report, exc.summary, indent=1)
+            print("UVMIGRATE report=%s" % a.report)
         return 1
     gate_v = "-" if r["source_gate"] is None else r["source_gate"]["verdict"]
     print("UVMIGRATE %-28s gate=%s action=%s faces=%d rejected=%d" % (

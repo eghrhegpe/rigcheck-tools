@@ -17,6 +17,7 @@ if HERE not in sys.path:
 
 from uv import uv_migration_pipeline as MP  # noqa: E402
 from uv import uv_transfer_surface as TS  # noqa: E402
+from proc_io import py_argv, run_capture  # noqa: E402
 
 
 def _raises_value_error(fn):
@@ -122,6 +123,68 @@ def t_malformed_source_reports_block_even_with_override():
         assert evidence["gate_action"] == "blocked", evidence
         assert evidence["source_gate"]["audit"]["status"] == "NOT_RUN", evidence
         assert evidence["source_gate"]["input_defects"], evidence
+
+
+def t_cli_reports_refused_export_without_touching_obj():
+    v, f, uv = _quad()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        high, low = root / "高.obj", root / "低.obj"
+        out, report = root / "候选.obj", root / "reports" / "report.json"
+        TS.write_transfer_obj(high, v, f, uv)
+        low_faces = np.vstack((f, [[4, 5, 6]]))
+        TS.write_transfer_obj(low, np.vstack((v, v[:3] + [0, 0, 10])), low_faces,
+                              np.concatenate((uv, uv[:1])))
+        argv = py_argv(Path(MP.__file__), "--high", high, "--low", low,
+                       "--stage", "贴图生成", "--gate-res", 64, "--mapping-evidence",
+                       "--out", out, "--report", report)
+        first = run_capture(argv)
+        assert first.returncode == 1 and "Traceback" not in first.stderr, first
+        assert not out.exists(), out
+        denied = json.loads(report.read_text(encoding="utf-8"))
+        assert denied["output_status"] == "blocked_uncovered", denied
+        assert denied["output"] is None and denied["requested_output"] == str(out), denied
+        assert denied["output_nonfinite_corners"] == denied["transfer"]["uncovered_corners"] == 3, denied
+        assert denied["gate_action"] == "proceed", denied
+        assert denied["source_gate"]["mapping_evidence"]["l1_tier"] == "PASS", denied
+        assert denied["uncovered_policy"] == "error", denied
+        assert _raises_value_error(lambda: MP.migrate_surface_obj(str(high), str(low), out_path=str(out)))
+        previous = b"prior OBJ must survive"
+        out.write_bytes(previous)
+        assert run_capture(argv).returncode == 1
+        assert out.read_bytes() == previous
+
+        zero = run_capture([*argv, "--uncovered", "zero"])
+        assert zero.returncode == 0, zero
+        exported = json.loads(report.read_text(encoding="utf-8"))
+        assert exported["output"] == str(out) and exported["uncovered_policy"] == "zero", exported
+        assert "output_status" not in exported and exported["transfer"]["uncovered_corners"] == 3, exported
+        _, faces, uv_out = TS.read_obj_uv(out)
+        assert np.array_equal(faces, low_faces) and np.all(uv_out[-1] == 0), uv_out
+        assert np.allclose(uv_out[:2], uv), uv_out
+
+        report_only = run_capture([*argv[:-4], "--report", str(report)])
+        assert report_only.returncode == 0, report_only
+        observed = json.loads(report.read_text(encoding="utf-8"))
+        assert observed["output"] is None and "output_status" not in observed, observed
+        assert observed["transfer"]["uncovered_corners"] == 3, observed
+    print("OK cli_reports_refused_export_without_touching_obj")
+
+
+def t_cli_rejects_report_aliases():
+    v, f, uv = _quad()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        high, low, out = (root / name for name in ("high.obj", "low.obj", "out.obj"))
+        for path in (high, low, out):
+            TS.write_transfer_obj(path, v, f, uv)
+        snapshots = [path.read_bytes() for path in (high, low, out)]
+        argv = py_argv(Path(MP.__file__), "--high", high, "--low", low, "--out", out)
+        for path in (high, low, out):
+            result = run_capture([*argv, "--report", str(path)])
+            assert result.returncode == 2 and "--report" in result.stderr, result
+        assert [path.read_bytes() for path in (high, low, out)] == snapshots
+    print("OK cli_rejects_report_aliases")
 
 
 def t_island_policy_controls():
@@ -243,7 +306,9 @@ def main():
     t_island_policy_controls()
     t_param_normalization_and_partial_overrides()
     t_migration_reports_source_mapping_without_changing_route()
-    print("8/8 PASS")
+    t_cli_reports_refused_export_without_touching_obj()
+    t_cli_rejects_report_aliases()
+    print("10/10 PASS")
 
 
 if __name__ == "__main__":
