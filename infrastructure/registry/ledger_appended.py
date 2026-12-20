@@ -1619,6 +1619,12 @@ def apply(T):
         "purpose": "埋入复采候选下沿 BURIED_RECHECK_MIN_FRAC 标定实验（只读）：每个白模解析一次几何，逐候选下沿临时改生产常量并调 g1gate._shell_rows(..., buried_area_recheck=True)，记录候选/复采对数、各状态计数、绕数工作量、耗时与跨种子/高密度参考组一致性；下沿≥5%为空带如实标记；precision/recall 需真值标注故输出 null；不改生产常量与 reports/ 读数，退出码不表 pass/fail",
     }
 
+    # 2026-12-21：埋入复采两段区间覆盖率审计（合成几何真值）
+    T["buried_recheck_coverage"] = {
+        "file": "diagnostics/experiment/buried_recheck_coverage.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "埋入复采两段抽样区间覆盖率审计（只读、合成几何）：闭合立方盒+穿盒开放片解析真值 p 网格 × 多随机种子，调用生产 core.buried_recheck.recheck，统计 above/below/uncertain 频率、第一段 Wilson 区间覆盖率、最终采用区间覆盖率、进入第二段子集的条件覆盖率（查选择机制偏差），并用同量 7200 点单段估计作不提前停对照；不改生产常量、不写 reports/，退出码不表 pass/fail",
+    }
+
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。
     T["part_select_apply"] = {
         "file": "tools/part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
