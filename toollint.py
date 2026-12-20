@@ -2335,33 +2335,56 @@ _F821_RE = re.compile(r"^(.+?):(\d+):(\d+): F821 undefined name '([^']+)'")
 
 
 def _flake8_f821(here: Path, rels):
-    """批量跑 flake8 F821（未定义名，pyflakes 作用域分析）。返回 (hits, why)。
+    """Return attributed F821 rows and a reason if the batch was incomplete.
 
-    hits = [(相对路径, 行号, 列号, 名字)]；why 非空表示 flake8 不可用/没跑成（hits=None）——
-    调用方必须回退旧扫描器或标成跳过，不能把「没跑成」当成「0 处」。
-    与 check_family_health 的 F821 同一口径（`--isolated --max-line-length=200`），
-    一次子进程批量跑：逐文件起 flake8 会把门禁拖成分钟级。
+    Partial rows remain usable, but a nonempty reason requires the caller to supplement
+    them with the legacy scan. None means no trustworthy rows from an incomplete batch.
     """
     if not rels:
         return [], ""
+
+    def path_key(name):
+        return os.path.normcase(name).replace("\\", "/") if os.name == "nt" else name
+
+    aliases = {}
+    for rel in rels:
+        for spelling in (rel, "./" + rel, (here / rel).absolute().as_posix()):
+            key = path_key(spelling)
+            aliases[key] = rel if key not in aliases or aliases[key] == rel else None
+
     try:
         cp = run_capture(py_argv("-m", "flake8", "--select=F821", "--isolated",
                                  "--max-line-length=200", *rels),
                          cwd=str(here), timeout=180)
     except (OSError, subprocess.SubprocessError) as e:
-        return None, f"flake8 无法执行：{type(e).__name__}: {e}"
-    if cp.returncode not in (0, 1) or "No module named" in (cp.stderr or ""):
-        return None, f"flake8 返回 {cp.returncode}：{(cp.stderr or '').strip()[:120]}"
+        return None, f"flake8 无法执行：{type(e).__name__}"
     hits = []
-    for ln in (cp.stdout or "").splitlines():
-        m = _F821_RE.match(ln.strip())
-        if not m:
+    malformed = 0
+    for raw in (cp.stdout or "").splitlines():
+        line = raw.strip()
+        if not line:
             continue
-        rel = m.group(1).replace("\\", "/")
-        if rel.startswith("./"):
-            rel = rel[2:]
-        hits.append((rel, int(m.group(2)), int(m.group(3)), m.group(4)))
-    return sorted(hits), ""
+        match = _F821_RE.fullmatch(line)
+        rel = aliases.get(path_key(match[1])) if match else None
+        if rel is None:
+            malformed += 1
+            continue
+        try:
+            row, col = int(match[2]), int(match[3])
+        except ValueError:
+            malformed += 1
+            continue
+        if row < 1 or col < 1:
+            malformed += 1
+            continue
+        hits.append((rel, row, col, match[4]))
+
+    why = ""
+    if cp.returncode not in (0, 1) or "No module named" in (cp.stderr or ""):
+        why = f"flake8 未完成（rc={cp.returncode}）"
+    elif malformed or bool(cp.returncode) != bool(hits):
+        why = f"flake8 结果不完整（rc={cp.returncode}，无法归属的行={malformed}）"
+    return (sorted(hits) if hits or not why else None), why
 
 
 def _unbound_candidates(here: Path, scope, only):
@@ -2460,6 +2483,37 @@ def _snippet_of(here: Path, rel: str, ln: int, cache: dict) -> str:
     return lines[ln - 1].strip()[:90] if 0 < ln <= len(lines) else ""
 
 
+def _render_unbound_hits(here, cand, raw, why, *, added=None):
+    def in_scope(rel, line):
+        return added is None or line in (added.get(rel) or ())
+
+    out, seen, lines_cache = [], set(), {}
+    for rel, line, _col, name in raw or ():
+        key = (rel, line, name)
+        if not in_scope(rel, line) or (added is None and key in seen):
+            continue
+        seen.add(key)
+        snippet = _snippet_of(here, rel, line, lines_cache)
+        out.append((rel, line, "%s  |  %s" % (name, snippet)))
+
+    if why or raw is None:
+        from diagnostics.probes import unbound_scan
+        for p, rel in cand:
+            if added is not None and not added.get(rel):
+                continue
+            for line, name, snippet in unbound_scan.scan_file(str(p)):
+                key = (rel, line, name)
+                if in_scope(rel, line) and key not in seen:
+                    seen.add(key)
+                    out.append((rel, line, "%s  |  %s" % (name, snippet)))
+    return sorted(out)
+
+
+def _note_unbound_fallback(why):
+    if why:
+        print(f"toollint/unbound-name：F821 降级：{why}；保留已确认项并使用近似扫描补查", file=_sys.stderr)
+
+
 def check_unbound_names(here: Path, only=None, scope=None, *, full_f821=None):
     """规则 12：静态抓「只读、从未绑定」的名字（NameError 类回归）。
 
@@ -2485,25 +2539,11 @@ def check_unbound_names(here: Path, only=None, scope=None, *, full_f821=None):
         return []
     raw = (full_f821.for_unbound(cand)
            if full_f821 is not None and _scope == "all" and only is None else None)
+    why = ""
     if raw is None:
-        raw, _why = _flake8_f821(here, [rel for _, rel in cand])
-    if raw is None:
-        from diagnostics.probes import unbound_scan
-        hits, seen = [], set()
-        for p, rel in cand:
-            for ln, name, snippet in unbound_scan.scan_file(str(p)):
-                if (rel, ln, name) not in seen:
-                    seen.add((rel, ln, name))
-                    hits.append((rel, ln, "%s  |  %s" % (name, snippet)))
-        return sorted(hits)
-    lines_cache, hits, seen = {}, [], set()
-    for rel, ln, _col, name in raw:
-        if (rel, ln, name) in seen:
-            continue
-        seen.add((rel, ln, name))
-        snippet = _snippet_of(here, rel, ln, lines_cache)
-        hits.append((rel, ln, "%s  |  %s" % (name, snippet)))
-    return sorted(hits)
+        raw, why = _flake8_f821(here, [rel for _, rel in cand])
+    _note_unbound_fallback(why)
+    return _render_unbound_hits(here, cand, raw, why)
 
 
 # 渲染口径三消费者（2026-12-03 收口：口径单源 render_common.py，`1007`）
@@ -3626,22 +3666,10 @@ def _staged_undefined_hits(here: Path, paths, added):
     只认新增行：老文件没改到的历史问题不连坐（与其余行级规则同一契约）。
     flake8 不可用时回退 unbound_scan（文件级近似）并返回 why 供调用方打印。
     """
-    raw, why = _flake8_f821(here, list(paths))
-    if raw is None:
-        from diagnostics.probes import unbound_scan
-        out = []
-        for rel in paths:
-            for ln, name, snippet in unbound_scan.scan_file(str(here / rel)):
-                if ln in (added.get(rel) or ()):
-                    out.append((rel, ln, "%s  |  %s" % (name, snippet)))
-        return sorted(out), why
-    lines_cache, out = {}, []
-    for rel, ln, _col, name in raw:
-        if ln not in (added.get(rel) or ()):
-            continue
-        snippet = _snippet_of(here, rel, ln, lines_cache)
-        out.append((rel, ln, "%s  |  %s" % (name, snippet)))
-    return sorted(out), why
+    paths = list(paths)
+    raw, why = _flake8_f821(here, paths)
+    cand = [(here / rel, rel) for rel in paths]
+    return _render_unbound_hits(here, cand, raw, why, added=added), why
 
 
 def _staged_py(here: Path):
@@ -3709,12 +3737,14 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     print(f"toollint(fast)/stdio-guard：{len(stdio)}")
 
     from infrastructure.lint import toollint_rules as trules
+    unbound, unbound_why = _staged_undefined_hits(here, all_py, added)
+    _note_unbound_fallback(unbound_why)
     rules = [
         # 收敛时「删了赋值/import，留下消费」是本仓最高频的真 bug 形状（12-02 `fr`、12-09 `out`、
         # 12-11 `_stretch` / `riglib.*` 七处）。以前它只在全量 toollint 里报 15 条存量、
         # 不在钩子里 → 新的一直进得来。接进 fast 后只判本次 + 行，存量不连坐。
         ("unbound-name", "读到从未绑定的名字（跑到该行必 NameError）",
-         _staged_undefined_hits(here, all_py, added)[0]),
+         unbound),
         ("exit-code", "SystemExit(字符串) 退出码是 1，run.py 只拦 rc≥2",
          trules.check_exit_code_contract(here, only=staged_only)),
         ("test-exit", "test_*.py 的 __main__ 不传失败码",
