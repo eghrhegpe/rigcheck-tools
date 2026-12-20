@@ -3,7 +3,7 @@
 
 把已验收的 Round3c final 路径产品化为一个入口：
   1) 源 UV 闸门（可选，传入 stage_group 即启用）：`source_gate_mesh` 给 DIRECT/REPAIR/BLOCK；
-     BLOCK 默认直接拒绝（SourceGateBlocked），allow_blocked=True 时放行并记录，
+     策略 BLOCK 默认拒绝（SourceGateBlocked），allow_blocked=True 可放行并记录；无效输入不可覆盖，
      REPAIR 放行但标记需要修复复核；
   2) 表面迁移：`uv_transfer_surface.transfer_surface`，参数读取 criteria/uv_migration.json；
   3) 保向咬合：`uv_transfer_surface.weld_corner_uvs`（edge_connected + preserve_orientation
@@ -12,7 +12,6 @@
 不负责减面（decimate 需要 Blender），输入低模由调用方提供；纯 numpy/trimesh，可单测。
 """
 import argparse
-import json
 import os as _os
 import sys as _sys
 
@@ -24,10 +23,11 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from uv import uv_gate_tier as _gt  # noqa: E402
 from uv import uv_transfer_surface as _ts  # noqa: E402
 from infrastructure.registry import limits as _LIM  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 class SourceGateBlocked(RuntimeError):
-    """源 UV 闸门判 BLOCK 且调用方未 allow_blocked。"""
+    """源 UV 无效，或策略判 BLOCK 且调用方未 allow_blocked。"""
 
     def __init__(self, gate):
         self.gate = gate
@@ -67,7 +67,7 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
     gate = None
     if stage_group:
         gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=gate_res)
-        if gate["verdict"] == "BLOCK" and not allow_blocked:
+        if gate["verdict"] == "BLOCK" and (not allow_blocked or gate.get("input_defects")):
             raise SourceGateBlocked(gate)
         if gate["verdict"] == "DIRECT":
             gate_action = "proceed"
@@ -144,13 +144,6 @@ def migrate_surface_obj(high_path, low_path, stage_group=None, out_path=None,
     return r, summary
 
 
-def _write_json(path, obj):
-    os_dir = _os.path.dirname(_os.path.abspath(path))
-    if os_dir:
-        _os.makedirs(os_dir, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, ensure_ascii=False, indent=1)
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="高模源 UV → 低模：源闸门 → 表面迁移 → 保向咬合")
@@ -177,15 +170,15 @@ def main(argv=None):
         g = exc.gate
         print("UVMIGRATE BLOCK %s :: %s" % (a.low, "; ".join(g.get("reasons") or []) or "BLOCK"))
         if a.report:
-            _write_json(a.report, dict(gate_action="blocked", source_gate=g,
-                                       high=a.high, low=a.low, output=None))
+            write_json(a.report, dict(gate_action="blocked", source_gate=g,
+                                       high=a.high, low=a.low, output=None), indent=1)
         return 1
     gate_v = "-" if r["source_gate"] is None else r["source_gate"]["verdict"]
     print("UVMIGRATE %-28s gate=%s action=%s faces=%d rejected=%d" % (
         _os.path.basename(a.low), gate_v, r["gate_action"], len(r["uv"]),
         r["weld"]["rejected_clusters"]))
     if a.report:
-        _write_json(a.report, summary)
+        write_json(a.report, summary, indent=1)
         print("UVMIGRATE report=%s" % a.report)
     return 0
 

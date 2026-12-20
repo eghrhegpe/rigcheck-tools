@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 import numpy as np
 
@@ -146,6 +147,51 @@ def t_source_cli_blocks_off_canvas_and_rejects_blank_mode():
 
 
 
+def t_invalid_source_mesh_never_runs_geometry_audit():
+    v = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+    vt = [[.1, .1], [.6, .1], [.1, .6]]
+    f = [[0, 1, 2]]
+    cases = [
+        (v, [], f, [[-1, -1, -1]], "zero_uv"),
+        (v, vt, f, [[0, 1, -1]], "missing_corner"),
+        (v, [[float("nan"), .1], *vt[1:]], f, f, "nonfinite_uv"),
+        (v, vt, f, [[0, 1, 9]], "illegal_index"),
+        (v, vt, [], [], "invalid_face"),
+        (None, vt, f, f, "invalid_face"),
+    ]
+    with patch.object(gt.SC, "semantic_audit", side_effect=AssertionError("invalid audit executed")):
+        for v0, vt0, f0, ft0, defect in cases:
+            r = gt.source_gate_mesh(v0, vt0, f0, ft0, "贴图生成", res=64)
+            assert r["verdict"] == "BLOCK", r
+            assert r["audit"] == {"status": "NOT_RUN"}, r
+            assert r["states"] == {"source_input_l0": "FAIL"}, r
+            assert r["metrics"] == {}, r
+            assert defect in {d["category"] for d in r["input_defects"]}, r
+
+
+def t_invalid_source_cli_returns_a_block_report_not_exception():
+    base = "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+    cases = [
+        ("f 1 2 3\n", "zero_uv"),
+        ("vt .1 .1\nvt .6 .1\nf 1/1 2/2 3\n", "missing_corner"),
+        ("vt nan .1\nvt .6 .1\nvt .1 .6\nf 1/1 2/2 3/3\n", "nonfinite_uv"),
+    ]
+    script = os.path.join(HERE, "uv", "uv_gate_tier.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        for snippet, category in cases:
+            path = Path(tmp) / (category + ".obj")
+            out = path.with_suffix(".json")
+            path.write_text(base + snippet, encoding="utf-8")
+            r = subprocess.run([sys.executable, script, str(path), "--res", "64",
+                                "--source-gate", "贴图生成", "--json", str(out)],
+                               capture_output=True)
+            assert r.returncode == 1 and b"BLOCK" in r.stdout and b"Traceback" not in r.stderr, r
+            report = json.loads(out.read_text(encoding="utf-8"))
+            assert report["audit"]["status"] == "NOT_RUN", report
+            assert category in {d["category"] for d in report["input_defects"]}, report
+
+
+
 def main():
     t_direct(); print("PASS t_direct")
     t_raw_stage_blocked_even_with_clean_metrics(); print("PASS t_raw_stage_blocked_even_with_clean_metrics")
@@ -157,7 +203,9 @@ def main():
     t_from_audit_and_mesh(); print("PASS t_from_audit_and_mesh")
     t_source_mesh_does_not_authorize_out_of_canvas_uvs(); print("PASS off-canvas API")
     t_source_cli_blocks_off_canvas_and_rejects_blank_mode(); print("PASS off-canvas CLI")
-    print("10/10 PASS")
+    t_invalid_source_mesh_never_runs_geometry_audit(); print("PASS malformed source API")
+    t_invalid_source_cli_returns_a_block_report_not_exception(); print("PASS malformed source CLI")
+    print("12/12 PASS")
 
 
 if __name__ == "__main__":
