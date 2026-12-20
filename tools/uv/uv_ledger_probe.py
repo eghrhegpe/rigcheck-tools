@@ -152,6 +152,26 @@ def detail_ladder(img, steps: int = 3) -> list[dict]:
     return out
 
 
+def _density_quantiles(isl_ratio, isl_w, w_h):
+    """按 3D 面积加权的逐岛密度分位与观看预置欠密度占比。"""
+    if not (w_h and len(isl_ratio) > 10):
+        return None, None, None, {}
+    dens_isl = w_h[0] * np.sqrt(isl_ratio)
+    # 按 3D 面积加权：不加权的话 p5 会被一堆 0.0001 m² 的碎岛（袖口、扣子）主导
+    wts = isl_w
+    order = np.argsort(dens_isl)
+    cum = np.cumsum(wts[order]) / wts.sum()
+    d_p5, d_p50, d_p95 = (round(float(dens_isl[order][np.searchsorted(cum, q / 100)]))
+                          for q in (5, 50, 95))
+    # 欠密度"体表面积"占比：比 p5 直观——"有 X% 的身体低于该预置要求"
+    from core import viewing_conditions as vc
+    starved = {}
+    for pr in ("full_1440", "close_1440", "hud_1080"):
+        need = vc.px_per_m(pr)
+        starved[pr] = round(float(wts[dens_isl < need].sum() / wts.sum()), 3)
+    return d_p5, d_p50, d_p95, starved
+
+
 def probe(path: str) -> dict:
     import trimesh
     js = _glb_json(path)
@@ -177,22 +197,7 @@ def probe(path: str) -> dict:
     # 有效分辨率：把"只有 45% 被用到"折回边长，得到这张贴图**实际承载**的像素尺度
     eff_px = round(w_h[0] * big["coverage_geo"] ** 0.5) if w_h else None
     area_m2 = float(sum(g.area for g in geoms))
-    starved = {}
-    if w_h and len(isl_ratio) > 10:
-        dens_isl = w_h[0] * np.sqrt(isl_ratio)
-        # 按 3D 面积加权：不加权的话 p5 会被一堆 0.0001 m² 的碎岛（袖口、扣子）主导
-        wts = isl_w
-        order = np.argsort(dens_isl)
-        cum = np.cumsum(wts[order]) / wts.sum()
-        d_p5, d_p50, d_p95 = (round(float(dens_isl[order][np.searchsorted(cum, q / 100)]))
-                              for q in (5, 50, 95))
-        # 欠密度"体表面积"占比：比 p5 直观——"有 X% 的身体低于该预置要求"
-        from core import viewing_conditions as vc
-        for pr in ("full_1440", "close_1440", "hud_1080"):
-            need = vc.px_per_m(pr)
-            starved[pr] = round(float(wts[dens_isl < need].sum() / wts.sum()), 3)
-    else:
-        d_p5 = d_p50 = d_p95 = None
+    d_p5, d_p50, d_p95, starved = _density_quantiles(isl_ratio, isl_w, w_h)
     dens = round(w_h[0] * (big["coverage_geo"] / area_m2) ** 0.5) if (w_h and area_m2 > 0) else None
     waste_m = round(w_h[0] * w_h[1] * (1 - big["coverage_geo"]) / 1e6, 1) if w_h else None
     return {
@@ -212,7 +217,6 @@ def probe(path: str) -> dict:
         "starved_frac": starved,
     }
 
-
 def quadrant(verdict: str, dn_per_cm: float, flat_area: float) -> str:
     """密度 × 内容 四象限：别动 / 可降档 / 值得升档 / 先重画。"""
     ok = verdict != "LOW"
@@ -226,25 +230,19 @@ def quadrant(verdict: str, dn_per_cm: float, flat_area: float) -> str:
     return "先重画"
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("glb", nargs="?")
-    ap.add_argument("--all", action="store_true")
-    ap.add_argument("--json-out")
-    ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
-    ap.add_argument("--content", action="store_true",
-                    help="给 --plan 表加内容能量轴（DN/cm、平涂面积）与四象限判词")
-    ap.add_argument("--plan", nargs="?", const="full_1440", help="按观看条件给出「降到哪一档为止」")
-    ap.add_argument("--ladder", action="store_true", help="贴图细节阶梯：逐档减半的 RMS（单文件）")
-    ap.add_argument("--usage", nargs="?", const="full_1440",
-                    help="按使用方式登记给降档建议（未登记一律不降，fail-closed）")
-    a = ap.parse_args(argv)
+def _collect_paths(ap, a):
     if a.all:
-        paths = sorted(str(p) for p in DIST.rglob("*.glb") if "/.work/" not in str(p))
-    elif a.glb:
-        paths = [a.glb]
-    else:
-        ap.error("给一个 .glb 或 --all")
+        return sorted(str(p) for p in DIST.rglob("*.glb") if "/.work/" not in str(p))
+    if a.glb:
+        return [a.glb]
+    ap.error("给一个 .glb 或 --all")
+
+
+def _dist_rel(path) -> str:
+    return "/".join(Path(path).relative_to(DIST).parts[:2])[:30]
+
+
+def _print_probe_table(paths):
     rows = []
     print(f"{'资产':<30}{'岛':>6}{'套装':>5}{'覆盖':>7}{'重叠':>7}{'退化':>7}  通道 / 贴图")
     for p in paths:
@@ -261,101 +259,133 @@ def main(argv=None) -> int:
         print(f"  {name:<30}{r['islands']:>6}{r['uv_sets']:>5}{r['coverage']:>7.2f}"
               f"{r['overlap']:>7.3f}{r['degenerate']:>7.3f}  {'+'.join(r['channels']) or '-':<28}"
               f"{r['tex_size']} {r['tex_format']}")
+    return rows
+
+
+def _print_ladder(path):
+    import trimesh
+    sc = trimesh.load(path, process=False)
+    imgs = [getattr(getattr(g.visual, "material", None), "baseColorTexture", None)
+            for g in sc.geometry.values()]
+    img = max([i for i in imgs if i is not None], key=lambda i: i.size[0] * i.size[1])
+    print(f"\n细节阶梯 {Path(path).name}  原生 {img.size[0]}²")
+    for row in detail_ladder(img):
+        print(f"  降到 {row['size']}²（÷{row['factor']}）  RMS {row['rms_dn']:>5.2f} DN   p99 {row['p99_dn']:>5.1f}")
+    print("  参考：JPEG q90 自身噪声约 1–2 DN；RMS 在这条线以下 = 该档信息在编码噪声底下。")
+
+
+def _print_usage(rows, usage):
+    from core import viewing_conditions as vc
+    uc = vc.load_usage()
+    print(f"\n使用方式登记（默认 {uc['_default']['usage']}）：{usage} 预置要求 {vc.px_per_m(usage):.0f} px/m")
+    print(f"  {'资产':<30}{'使用方式':>12}{'现档':>7}{'建议档':>8}{'可省texelM':>11}{'可省MB':>9}")
+    tot_m = tot_tex = 0.0
+    for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
+                     and "_split" not in Path(x["path"]).stem],
+                    key=lambda x: -x["waste_mtexel"]):
+        rel = _dist_rel(r["path"])
+        u = vc.usage_for(r["path"], uc)
+        sug = vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"], usage,
+                      usage="minify_only")["can_drop_to"]
+        sug = sug or r["tex_size"][0]
+        saved_tex = (r["tex_size"][0] ** 2 - sug ** 2) / 1e6
+        note = "" if vc.can_downgrade(u) else "  ←未登记/需1:1"
+        if sug < r["tex_size"][0]:
+            tot_m += saved_tex * 4
+            tot_tex += saved_tex
+        print(f"  {rel:<30}{u:>12}{r['tex_size'][0]:>7}{sug:>8}{saved_tex:>11.1f}"
+              f"{saved_tex*4:>9.1f}{note}")
+    reg = sum(1 for _ in (uc.get("assets") or {}))
+    print(f"\n若全部登记为 minify_only：可省 {tot_tex:.1f} M texel / ≈{tot_m:.0f} MB；"
+          f"当前已登记 {reg} 件 → 实际可省 0（fail-closed）。")
+    print("  注：未登记的代价是显存，误登记的代价是删掉的信息——后者删了就回不来，所以默认不降。")
+
+
+def _print_plan(rows, plan, content):
+    from core import viewing_conditions as vc
+    ce = None
+    if content:
+        from core import content_energy_probe as ce
+    print(f"\n观看条件 {plan}：要求 {vc.px_per_m(plan):.0f} px/m\n"
+          f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}"
+          + (f"{'DN/cm':>7}{'象限':>8}" if ce else ""))
+    for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
+                     and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
+        rel = _dist_rel(r["path"])
+        st = (r.get("starved_frac") or {}).get(plan)
+        pl = vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"], plan,
+                     usage=vc.usage_for(r["path"]), starved_frac=st)
+        p5 = r.get("density_p5")
+        p5v = "—"
+        if p5:
+            need = vc.px_per_m(plan)
+            p5v = "OK" if p5 >= need else "LOW"
+        if pl["can_drop_to"]:
+            tail = str(pl["can_drop_to"])
+        elif pl.get("blocked_by_usage"):
+            tail = "不可降*"
+        else:
+            tail = f"升{pl['upgrade_to']}"
+        mark = " ←低" if pl["verdict"] == "LOW" else ""
+        extra = ""
+        if ce is not None:
+            cm = ce.measure(r["path"])
+            if cm:
+                dn, flat = cm["dn_per_cm_p50"], cm["flat_area"]
+                q = quadrant(pl["verdict"], dn, flat)
+                extra = f"{dn:>7.1f}{q:>8}"
+        print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
+              f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}"
+              f"{(str(round(st*100))+'%') if st is not None else '—':>7}{tail:>9}{mark}{extra}")
+    print("\n读法：判词 LOW=该预置下密度不足（有效边长够不够由密度算，不看 coverage）；")
+    print("      可降到=保住该预置密度的最大档位（不是「无损」，是「够看」）；升N=现档不够，该预置需升到 N。")
+    if ce:
+        print("      象限=密度判词 × 内容能量（DN/cm、平涂面积）：别动=密度够且内容空；可降档=密度够且内容密；"
+              "值得升档=密度不够但内容密；先重画=又不够又空。")
+
+
+def _print_waste(rows):
+    # 拆件共用整图集：coverage 反映的是"这一块占整张图的比例"，不是浪费，排除
+    good = [r for r in rows if "error" not in r and r.get("waste_mtexel") is not None
+            and "split_parts" not in r["path"] and "_split" not in Path(r["path"]).stem]
+    print(f"\n{'资产':<30}{'贴图':>10}{'覆盖':>7}{'有效边长':>10}{'空像素 M':>10}")
+    for r in sorted(good, key=lambda r: -r["waste_mtexel"]):
+        rel = _dist_rel(r["path"])
+        flag = " ←降档" if (r["coverage_geo"] < 0.60 and r["tex_size"][0] >= 2048) else ""
+        print(f"  {rel:<30}{str(r['tex_size'][0])+'²':>10}{r['coverage']:>7.2f}"
+              f"{r['effective_px']:>10}{r['waste_mtexel']:>10.1f}{flag}")
+    print(f"\n空像素合计 {sum(r['waste_mtexel'] for r in good):.1f} M texel（RGBA8 ≈ "
+          f"{sum(r['waste_mtexel'] for r in good)*4:.0f} MB 显存空转）")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("glb", nargs="?")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--json-out")
+    ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
+    ap.add_argument("--content", action="store_true",
+                    help="给 --plan 表加内容能量轴（DN/cm、平涂面积）与四象限判词")
+    ap.add_argument("--plan", nargs="?", const="full_1440", help="按观看条件给出「降到哪一档为止」")
+    ap.add_argument("--ladder", action="store_true", help="贴图细节阶梯：逐档减半的 RMS（单文件）")
+    ap.add_argument("--usage", nargs="?", const="full_1440",
+                    help="按使用方式登记给降档建议（未登记一律不降，fail-closed）")
+    a = ap.parse_args(argv)
+    paths = _collect_paths(ap, a)
+    rows = _print_probe_table(paths)
     if a.ladder:
-        import trimesh
-        sc = trimesh.load(paths[0], process=False)
-        imgs = [getattr(getattr(g.visual, "material", None), "baseColorTexture", None)
-                for g in sc.geometry.values()]
-        img = max([i for i in imgs if i is not None], key=lambda i: i.size[0] * i.size[1])
-        print(f"\n细节阶梯 {Path(paths[0]).name}  原生 {img.size[0]}²")
-        for row in detail_ladder(img):
-            print(f"  降到 {row['size']}²（÷{row['factor']}）  RMS {row['rms_dn']:>5.2f} DN   p99 {row['p99_dn']:>5.1f}")
-        print("  参考：JPEG q90 自身噪声约 1–2 DN；RMS 在这条线以下 = 该档信息在编码噪声底下。")
+        _print_ladder(paths[0])
     if a.usage:
-        from core import viewing_conditions as vc
-        uc = vc.load_usage()
-        print(f"\n使用方式登记（默认 {uc['_default']['usage']}）：{a.usage} 预置要求 {vc.px_per_m(a.usage):.0f} px/m")
-        print(f"  {'资产':<30}{'使用方式':>12}{'现档':>7}{'建议档':>8}{'可省texelM':>11}{'可省MB':>9}")
-        tot_m = tot_tex = 0.0
-        for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
-                         and "_split" not in Path(x["path"]).stem],
-                        key=lambda x: -x["waste_mtexel"]):
-            rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
-            u = vc.usage_for(r["path"], uc)
-            sug = vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"], a.usage,
-                          usage="minify_only")["can_drop_to"]
-            sug = sug or r["tex_size"][0]
-            saved_tex = (r["tex_size"][0] ** 2 - sug ** 2) / 1e6
-            note = "" if vc.can_downgrade(u) else "  ←未登记/需1:1"
-            if sug < r["tex_size"][0]:
-                tot_m += saved_tex * 4
-                tot_tex += saved_tex
-            print(f"  {rel:<30}{u:>12}{r['tex_size'][0]:>7}{sug:>8}{saved_tex:>11.1f}"
-                  f"{saved_tex*4:>9.1f}{note}")
-        reg = sum(1 for _ in (uc.get("assets") or {}))
-        print(f"\n若全部登记为 minify_only：可省 {tot_tex:.1f} M texel / ≈{tot_m:.0f} MB；"
-              f"当前已登记 {reg} 件 → 实际可省 0（fail-closed）。")
-        print("  注：未登记的代价是显存，误登记的代价是删掉的信息——后者删了就回不来，所以默认不降。")
+        _print_usage(rows, a.usage)
     if a.plan:
-        from core import viewing_conditions as vc
-        ce = None
-        if a.content:
-            from core import content_energy_probe as ce
-        print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
-              f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}"
-              + (f"{'DN/cm':>7}{'象限':>8}" if ce else ""))
-        for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
-                         and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
-            rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
-            st = (r.get("starved_frac") or {}).get(a.plan)
-            pl = vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"], a.plan,
-                         usage=vc.usage_for(r["path"]), starved_frac=st)
-            st = (r.get("starved_frac") or {}).get(a.plan)
-            p5 = r.get("density_p5")
-            p5v = "—"
-            if p5:
-                need = vc.px_per_m(a.plan)
-                p5v = "OK" if p5 >= need else "LOW"
-            if pl["can_drop_to"]:
-                tail = str(pl["can_drop_to"])
-            elif pl.get("blocked_by_usage"):
-                tail = "不可降*"
-            else:
-                tail = f"升{pl['upgrade_to']}"
-            mark = " ←低" if pl["verdict"] == "LOW" else ""
-            extra = ""
-            if ce is not None:
-                cm = ce.measure(r["path"])
-                if cm:
-                    dn, flat = cm["dn_per_cm_p50"], cm["flat_area"]
-                    q = quadrant(pl["verdict"], dn, flat)
-                    extra = f"{dn:>7.1f}{q:>8}"
-            print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
-                  f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}"
-                  f"{(str(round(st*100))+'%') if st is not None else '—':>7}{tail:>9}{mark}{extra}")
-        print("\n读法：判词 LOW=该预置下密度不足（有效边长够不够由密度算，不看 coverage）；")
-        print("      可降到=保住该预置密度的最大档位（不是「无损」，是「够看」）；升N=现档不够，该预置需升到 N。")
-        if ce:
-            print("      象限=密度判词 × 内容能量（DN/cm、平涂面积）：别动=密度够且内容空；可降档=密度够且内容密；"
-                  "值得升档=密度不够但内容密；先重画=又不够又空。")
+        _print_plan(rows, a.plan, a.content)
     if a.json_out:
         write_json(Path(a.json_out), rows, indent=1)
     if a.waste:
-        # 拆件共用整图集：coverage 反映的是"这一块占整张图的比例"，不是浪费，排除
-        good = [r for r in rows if "error" not in r and r.get("waste_mtexel") is not None
-                and "split_parts" not in r["path"] and "_split" not in Path(r["path"]).stem]
-        print(f"\n{'资产':<30}{'贴图':>10}{'覆盖':>7}{'有效边长':>10}{'空像素 M':>10}")
-        for r in sorted(good, key=lambda r: -r["waste_mtexel"]):
-            rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
-            flag = " ←降档" if (r["coverage_geo"] < 0.60 and r["tex_size"][0] >= 2048) else ""
-            print(f"  {rel:<30}{str(r['tex_size'][0])+'²':>10}{r['coverage']:>7.2f}"
-                  f"{r['effective_px']:>10}{r['waste_mtexel']:>10.1f}{flag}")
-        print(f"\n空像素合计 {sum(r['waste_mtexel'] for r in good):.1f} M texel（RGBA8 ≈ "
-              f"{sum(r['waste_mtexel'] for r in good)*4:.0f} MB 显存空转）")
+        _print_waste(rows)
     print("\n读法：覆盖=0–1 图集被用到的格子比例（1−覆盖=空贴图）；重叠=被两个以上岛争用的格子比例；")
     print("      退化=UV 面积≈0 的面占比（重打包压线的证据）。采样估计，不作闸。")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
