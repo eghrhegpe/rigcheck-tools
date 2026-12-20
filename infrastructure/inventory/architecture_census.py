@@ -569,14 +569,18 @@ def check_audit(aud: dict, baseline: dict) -> dict:
             violations.append({"kind": key, "item": item})
         for item in sorted(base - cur):
             stale.append({"kind": key, "item": item})
-    # 同名组分裂：按 token 比较
-    cur_dup = {d["token"]: d["groups"] for d in f["duplicate_group_names"]}
-    base_dup = {d["token"]: d["groups"] for d in baseline.get("duplicate_group_names", [])}
-    for token in sorted(set(cur_dup) - set(base_dup)):
-        violations.append({"kind": "duplicate_group_names",
-                           "item": token, "groups": cur_dup[token]})
-    for token in sorted(set(base_dup) - set(cur_dup)):
-        stale.append({"kind": "duplicate_group_names", "item": token})
+    # 已知同名组只豁免基线成员；同一 token 新增路径仍是新债。
+    cur_dup = {d["token"]: set(d["groups"]) for d in f["duplicate_group_names"]}
+    base_dup = {d["token"]: set(d["groups"]) for d in baseline.get("duplicate_group_names", [])}
+    for token in sorted(cur_dup.keys() | base_dup.keys()):
+        cur = cur_dup.get(token, set())
+        base = base_dup.get(token, set())
+        added = sorted(cur - base)
+        if added:
+            violations.append({"kind": "duplicate_group_names",
+                               "item": token, "groups": added})
+        if base - cur:
+            stale.append({"kind": "duplicate_group_names", "item": token})
     return {
         "ok": not violations,
         "violations": violations,
@@ -637,6 +641,8 @@ def main(argv=None) -> int:
             print(f"arch check: violations={len(res['violations'])} stale={len(res['stale'])}")
             for v in res["violations"][:20]:
                 print(f"  NEW {v['kind']}: {v['item']}")
+                for group in v.get("groups", ()):
+                    print(f"    + {group}")
         return 0 if res["ok"] else 1
 
     if a.cmd == "baseline":

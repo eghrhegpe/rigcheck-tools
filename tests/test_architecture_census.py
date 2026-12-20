@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """architecture_census 测绘/体检/治理回归：临时假仓 + 活仓基线。"""
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
@@ -86,6 +89,51 @@ class ArchitectureCensusTest(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertTrue(any(v["kind"] == "missing_rule_layer" and v["item"] == "newfam"
                                 for v in res["violations"]))
+
+    @staticmethod
+    def _same_name_map(*paths):
+        return {"groups": {
+            path: {"kind": "layer-subgroup" if "/" in path else "family",
+                   "files_count": 1, "canonical_count": 1,
+                   "rule_layer": {"exists": True, "gates": [], "standards": []}}
+            for path in paths}}
+
+    def test_existing_duplicate_group_watches_members_not_only_its_name(self):
+        fixtures = (
+            (("uv",), ("uv", "tools/uv"), ["tools/uv", "uv"], False),
+            (("uv", "tools/uv"), ("uv", "tools/uv", "workflows/uv"), ["workflows/uv"], False),
+            (("uv", "tools/uv"), ("uv", "workflows/uv"), ["workflows/uv"], True),
+            (("uv", "tools/uv", "workflows/uv"), ("uv", "tools/uv"), [], True),
+            (("uv", "tools/uv"), ("tools/uv", "uv"), [], False),
+            (("uv", "tools/uv"), ("uv",), [], True),
+        )
+        for before, after, new, retired in fixtures:
+            with self.subTest(before=before, after=after):
+                old = ac.audit_map(self._same_name_map(*before))
+                new_audit = ac.audit_map(self._same_name_map(*after))
+                result = ac.check_audit(new_audit, old["findings"])
+                self.assertEqual(result["ok"], not new)
+                self.assertEqual(result["violations"], [
+                    {"kind": "duplicate_group_names", "item": "uv", "groups": new}
+                ] if new else [])
+                self.assertEqual(result["stale"], [
+                    {"kind": "duplicate_group_names", "item": "uv"}
+                ] if retired else [])
+
+    def test_check_command_names_the_new_member_without_rescanning(self):
+        before = ac.audit_map(self._same_name_map("uv", "tools/uv"))
+        after = self._same_name_map("uv", "tools/uv", "workflows/uv")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            baseline = root / "baseline.json"
+            ac.write_baseline(baseline, before)
+            out = io.StringIO()
+            with patch.object(ac, "build_map", return_value=after) as scan, redirect_stdout(out):
+                rc = ac.main(["check", "--root", str(root), "--baseline", str(baseline)])
+            self.assertEqual(rc, 1, out.getvalue())
+            self.assertIn("NEW duplicate_group_names: uv", out.getvalue())
+            self.assertIn("workflows/uv", out.getvalue())
+            scan.assert_called_once_with(root)
 
     def test_live_baseline_is_green(self):
         mp = ac.build_map(HERE)
