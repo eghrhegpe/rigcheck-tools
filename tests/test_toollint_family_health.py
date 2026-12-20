@@ -8,6 +8,7 @@
 为什么值得单测：这条规则此前在 `rulebench` 里**没有负控**——判据写错、永远不命中，
 读数也照绿。造一棵 tmp 树是唯一能证伪它的方式。
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -130,6 +131,73 @@ class FamilyHealthIncompleteF821Test(unittest.TestCase):
                     "check_family_health", dict(defaults, **{field: ["fam/example.py"]}))[0], 1)
         self.assertEqual(toollint._tier_verdict(
             "check_family_health", dict(defaults, error="registry unreadable"))[0], 2)
+
+
+class SharedFullF821Test(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.family = _family(self.root, "fam", {
+            "bad.py": '"""x."""\ndef one():\n    sibling = 1\ndef two():\n    return sibling\n',
+            "ok.py": '"""x."""\nvalue = 1\n',
+        })
+        (self.family / "__init__.py").write_text("print(init_only_name)\n", encoding="utf-8")
+        tests = self.root / "tests"
+        tests.mkdir()
+        self.other = tests / "other.py"
+        self.other.write_text("print(all_only_name)\n", encoding="utf-8")
+        get = mock.patch.object(toollint, "_facts_get", return_value=None)
+        put = mock.patch.object(toollint, "_facts_put")
+        get.start()
+        put.start()
+        self.addCleanup(get.stop)
+        self.addCleanup(put.stop)
+
+    @unittest.skipUnless(os.name != "nt" and find_spec("flake8"), "requires real POSIX Flake8")
+    def test_real_full_batch_keeps_independent_scopes_and_findings(self):
+        old_family = toollint.check_family_health(self.root)
+        old_all = toollint.check_unbound_names(self.root, scope="all")
+        self.assertFalse(old_family["skipped"], old_family)
+        self.assertEqual(len(old_family["f821"]), 1, old_family)
+        self.assertIn("sibling", old_family["f821"][0])
+        self.assertEqual(len(old_all), 3, old_all)
+
+        shared = toollint._FullF821Batch(self.root)
+        with mock.patch.object(toollint, "run_capture", wraps=toollint.run_capture) as run:
+            self.assertEqual(toollint.check_family_health(self.root, full_f821=shared), old_family)
+            self.assertEqual(toollint.check_unbound_names(self.root, scope="all", full_f821=shared),
+                             old_all)
+        run.assert_called_once()
+
+    @unittest.skipUnless(os.name != "nt" and find_spec("flake8"), "requires real POSIX Flake8")
+    def test_incomplete_batch_retries_original_scopes(self):
+        capture = toollint.run_capture
+
+        def failed_only_if_widened(argv, *args, **kwargs):
+            if str(self.other) in argv:
+                return subprocess.CompletedProcess(argv, 1, "", "failed combined attempt")
+            return capture(argv, *args, **kwargs)
+
+        shared = toollint._FullF821Batch(self.root)
+        with mock.patch.object(toollint, "run_capture", side_effect=failed_only_if_widened) as run:
+            family = toollint.check_family_health(self.root, full_f821=shared)
+            all_hits = toollint.check_unbound_names(self.root, scope="all", full_f821=shared)
+        self.assertFalse(family["skipped"], family)
+        self.assertEqual(len(family["f821"]), 1, family)  # legacy fallback alone would miss sibling
+        self.assertEqual(len(all_hits), 3, all_hits)
+        self.assertEqual(run.call_count, 3)  # aborted shared attempt + two original scans
+
+    @unittest.skipUnless(os.name != "nt" and find_spec("flake8"), "requires real POSIX Flake8")
+    def test_changed_source_is_rescanned_before_all_scope_verdict(self):
+        shared = toollint._FullF821Batch(self.root)
+        with mock.patch.object(toollint, "run_capture", wraps=toollint.run_capture) as run:
+            toollint.check_family_health(self.root, full_f821=shared)
+            self.other.write_text("print(replacement_undefined_name)\n", encoding="utf-8")
+            hits = toollint.check_unbound_names(self.root, scope="all", full_f821=shared)
+        self.assertTrue(any("replacement_undefined_name" in hit[2] for hit in hits), hits)
+        self.assertFalse(any("all_only_name" in hit[2] for hit in hits), hits)
+        self.assertEqual(run.call_count, 2)
 
 
 if __name__ == "__main__":

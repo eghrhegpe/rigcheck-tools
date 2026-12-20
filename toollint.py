@@ -1371,7 +1371,7 @@ def _self_spawns_blender(path: Path) -> bool:
     return False
 
 
-def check_family_health(here: Path):
+def check_family_health(here: Path, *, full_f821=None):
     """规则 35：族目录件的「迁移卫生」+ 未定义名（硬）。
 
     三条判据，全部来自 2026-12-12 的真实事故，不是假想：
@@ -1484,7 +1484,10 @@ def check_family_health(here: Path):
             metas.append((p, rel, st, key, sig, rec))
         # ③ F821：一次子进程跑这批（逐文件起 flake8 会把秒级门禁拖成分钟级）
         try:
-            cp = run_capture(py_argv("-m", "flake8", "--select=F821", "--isolated", "--max-line-length=200", *[str(m[0]) for m in metas]), timeout=180)
+            cp = full_f821.for_family(metas) if full_f821 is not None else None
+            if cp is None:
+                cp = run_capture(py_argv("-m", "flake8", "--select=F821", "--isolated",
+                                         "--max-line-length=200", *[str(m[0]) for m in metas]), timeout=180)
         except (OSError, subprocess.SubprocessError):
             res["skipped"] = "flake8 不可用：未定义名判据跳过"
             return res
@@ -2361,6 +2364,92 @@ def _flake8_f821(here: Path, rels):
     return sorted(hits), ""
 
 
+def _unbound_candidates(here: Path, scope, only):
+    if scope == "all":
+        _it = here.rglob("*.py")
+    elif scope == "root":
+        _it = here.glob("*.py")
+    else:
+        _it = _canonical_py(here)
+    cand = []
+    for p in sorted(q for q in _it if ".git" not in q.parts and q.is_file()):
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            rel = p.name
+        if only is not None and p.name not in only and rel not in only:
+            continue
+        cand.append((p, rel))
+    return cand
+
+
+class _FullF821Batch:
+    """One evidence snapshot for the two F821 readers in a full run, never a persistent cache."""
+
+    def __init__(self, here: Path):
+        self.here = here
+        self.evidence = None
+
+    @staticmethod
+    def _stamp(st):
+        return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size
+
+    def _snapshot(self, cand):
+        try:
+            return {str(p): self._stamp(p.stat()) for p, _ in cand}
+        except OSError:
+            return None
+
+    def for_family(self, metas):
+        # Keep the original argument and diagnostics paths on Windows/aliased trees.
+        if os.name != "posix" or not self.here.is_absolute() or self.here.resolve() != self.here:
+            return None
+        cand = _unbound_candidates(self.here, "all", None)
+        requested = {str(p): self._stamp(st) for p, _, st, *_ in metas}
+        paths = {str(p): rel for p, rel in cand}
+        if not requested.keys() <= paths.keys():
+            return None
+        try:
+            if any(p.resolve() != p for p, _ in cand):
+                return None
+        except OSError:
+            return None
+        stamps = self._snapshot(cand)
+        if stamps is None or any(stamps.get(path) != sig for path, sig in requested.items()):
+            return None
+        try:
+            cp = run_capture(py_argv("-m", "flake8", "--select=F821", "--isolated",
+                                     "--max-line-length=200", *paths), cwd=str(self.here), timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if cp.returncode not in (0, 1) or "No module named" in (cp.stderr or ""):
+            return None
+        family_lines, all_hits = [], []
+        for raw in (cp.stdout or "").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            match = _F821_RE.fullmatch(line)
+            if not match or match[1] not in paths:
+                return None
+            path = match[1]
+            all_hits.append((paths[path], int(match[2]), int(match[3]), match[4]))
+            if path in requested:
+                family_lines.append(line)
+        if bool(cp.returncode) != bool(all_hits) or self._snapshot(cand) != stamps:
+            return None
+        self.evidence = (cand, stamps, sorted(all_hits))
+        return subprocess.CompletedProcess(cp.args, int(bool(family_lines)), "\n".join(family_lines), "")
+
+    def for_unbound(self, cand):
+        if self.evidence is None:
+            return None
+        expected, stamps, hits = self.evidence
+        if cand == expected and self._snapshot(cand) == stamps:
+            return hits
+        return None
+
+
 def _snippet_of(here: Path, rel: str, ln: int, cache: dict) -> str:
     if rel not in cache:
         try:
@@ -2371,7 +2460,7 @@ def _snippet_of(here: Path, rel: str, ln: int, cache: dict) -> str:
     return lines[ln - 1].strip()[:90] if 0 < ln <= len(lines) else ""
 
 
-def check_unbound_names(here: Path, only=None, scope=None):
+def check_unbound_names(here: Path, only=None, scope=None, *, full_f821=None):
     """规则 12：静态抓「只读、从未绑定」的名字（NameError 类回归）。
 
     动因（2026-12-02 实测）：`e85b670`（R16 重复收敛，11-30）把 `tripo_move_to_sym.py` 的挂轨
@@ -2391,24 +2480,13 @@ def check_unbound_names(here: Path, only=None, scope=None):
     """
     import os
     _scope = (scope or os.environ.get("TOOLLINT_SCOPE") or "").strip().lower()
-    if _scope == "all":
-        _it = here.rglob("*.py")
-    elif _scope == "root":
-        _it = here.glob("*.py")
-    else:
-        _it = _canonical_py(here)
-    cand = []
-    for p in sorted(q for q in _it if ".git" not in q.parts and q.is_file()):
-        try:
-            rel = p.relative_to(here).as_posix()
-        except ValueError:
-            rel = p.name
-        if only is not None and p.name not in only and rel not in only:
-            continue
-        cand.append((p, rel))
+    cand = _unbound_candidates(here, _scope, only)
     if not cand:
         return []
-    raw, _why = _flake8_f821(here, [rel for _, rel in cand])
+    raw = (full_f821.for_unbound(cand)
+           if full_f821 is not None and _scope == "all" and only is None else None)
+    if raw is None:
+        raw, _why = _flake8_f821(here, [rel for _, rel in cand])
     if raw is None:
         from diagnostics.probes import unbound_scan
         hits, seen = [], set()
@@ -3079,7 +3157,8 @@ def run(root: Path, here: Path) -> int:
               f"存量未收编 {len(sinc['stock_unregistered'])} / 名单缺项 {len(sinc['dropped'])}")
 
     # ── 规则 35：族目录件迁移卫生 + 未定义名（硬）──
-    fh = check_family_health(here)
+    full_f821 = _FullF821Batch(here)
+    fh = check_family_health(here, full_f821=full_f821)
     if fh["error"]:
         rc = 2
         refused = True
@@ -3357,7 +3436,7 @@ def run(root: Path, here: Path) -> int:
         rc = max(rc, _trc)
         print(f"toollint/{_tag}：{_tmsg}")
 
-    unbound = check_unbound_names(here, scope="all")
+    unbound = check_unbound_names(here, scope="all", full_f821=full_f821)
     if unbound:
         rc = 1
         print(f"× 脚本里读到从未绑定的名字 {len(unbound)} 处（跑到该行必 NameError，语法检查看不见，`215` §五）：")
