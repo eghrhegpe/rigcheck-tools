@@ -6,7 +6,7 @@
   "anim/anim_min.py": [
    291
   ],
-  "asset/asset_precheck.py": [
+  "tools/asset/asset_precheck.py": [
    86
   ],
   "bind/bind_flow.py": [

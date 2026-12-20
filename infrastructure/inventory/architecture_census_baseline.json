@@ -33,13 +33,6 @@
  ],
  "duplicate_group_names": [
   {
-   "token": "asset",
-   "groups": [
-    "asset",
-    "tools/asset"
-   ]
-  },
-  {
    "token": "body",
    "groups": [
     "body",

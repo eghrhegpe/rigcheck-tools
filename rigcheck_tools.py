@@ -389,7 +389,7 @@ TOOLS = {
         "purpose": "一次性修复：单面碎屑岛 + 零面积面（FACES 删除、不并点、不并距离），另存不覆盖源件（docs/1137）",
     },
     "asset_contract": {
-        "file": "asset/asset_contract.py", "runner": "blender_file", "digest": ("CONTRACT", "FAIL"),
+        "file": "tools/asset/asset_contract.py", "runner": "blender_file", "digest": ("CONTRACT", "FAIL"),
         "entry": None,
         "purpose": "资产卫生契约五项：变换/枢轴/零面积面/缺材质/微小孤岛，一次全出（docs/1137）",
     },

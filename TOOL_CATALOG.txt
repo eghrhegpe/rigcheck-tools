@@ -37,12 +37,6 @@ anim/anim_rtt_tripo.py
 anim/anim_shots.py
 anim/anim_verdict.py
 anim/anim_walkgen.py
-asset/asset_contract.py
-asset/asset_index.py
-asset/asset_perf.py
-asset/asset_precheck.py
-asset/asset_profile.py
-asset/asset_rig_frame.py
 bind/bind_attribute_deform.py
 bind/bind_audit.py
 bind/bind_check.py
@@ -768,6 +762,12 @@ tools/animation/clip_util.py
 tools/animation/fastast.py
 tools/animation/spring_add_thigh_colliders.py
 tools/asset/analysis_manifest.py
+tools/asset/asset_contract.py
+tools/asset/asset_index.py
+tools/asset/asset_perf.py
+tools/asset/asset_precheck.py
+tools/asset/asset_profile.py
+tools/asset/asset_rig_frame.py
 tools/asset/gen_into_outfit.py
 tools/asset/genintake.py
 tools/asset/intake_watch.py
