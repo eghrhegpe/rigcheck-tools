@@ -6,9 +6,9 @@
 
 统计口径：`uv/*.py`（不含 `__init__.py`），由 `python3 infrastructure/lint/uv_arch_audit.py --json <out>` 现算；快照基线存于 `uv/architecture_baseline.json`。
 
-- 规模：**70 个模块，26,475 物理行**（L0 `uv_params.py` 统一参数归一化；`relax_self_overlaps`/`search_pack_target_uvarea`/`estimate_pack_target_range`/`body_exchange`/`find_overlaps`/`multi_arap`/`texel_metrics` 已拆阶段 helper）；>600 行文件 7 个（最大 `uv_island_coarsen.py` 2,899 行）。
+- 规模：**70 个模块，26,153 物理行**（L0 `uv_params.py` 统一参数归一化；`relax_self_overlaps`/`search_pack_target_uvarea`/`estimate_pack_target_range`/`body_exchange`/`find_overlaps`/`multi_arap`/`merge`/`texel_metrics` 已拆阶段 helper）；>600 行文件 7 个（最大 `uv_island_coarsen.py` 3,014 行）。
 - 入口：**44 个模块带 CLI `main`**；其中 10 个 `main` 超过 80 行。
-- 函数：**840 个函数/方法**（含嵌套与类方法）；参数 ≥6 的 159 个（≥10 的 43 个），>120 行的 19 个（>150 行的 9 个）。
+- 函数：**835 个函数/方法**（含嵌套与类方法）；参数 ≥6 的 158 个（≥10 的 42 个），>120 行的 17 个（>150 行的 7 个）。
 - 依赖：uv 内部 import 边 **82** 条，涉及 35 个模块（Round3n 把旧裸 `import uv_*` 改为显式 `from uv import ...` 后计入）；核心汇点 `uv_semantic_core`、`uv_injectivity`、`uv_legalize`，以及新 L0 `uv_geom` / `uv_obj_io` 的高扇入；**import 环 0 个**（`uv_merge_engine` 已改为直接复用 L0 `uv_injectivity.exact_legal`）。
 - 调用形态：58/70 在模块内做 `sys.path.insert`；24 个文件仍含裸 `import uv_*`；38 个文件用 argparse，另有 17 个手写 argv 解析候选。
 
@@ -65,7 +65,7 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 | 函数 | 行数 | 参数 | 问题 |
 |---|---:|---:|---|
 | `uv_incremental_weld._incremental_seam_weld_impl` | 118 | 6 | 已收口为 `_WeldOptions` 配置对象 + 阶段 helper（初始守卫、零切缝对照、预对齐闭合、线搜索、无接受/最终拒绝回退、最终闭合选择） |
-| `uv_island_coarsen.merge` | 298 | 33 | 33 个参数把策略/几何/优化开关全暴露；depth 6 / 92 分支 |
+| `uv_island_coarsen.merge` | 23 | 9 | 33 参已收口为 params 映射 + 关键字覆盖；298 行拆为状态/范围重展开/轮次选对/候选批/试解/接受/收尾/后处理/打包 9 个 helper（最大 helper 72 行 / 4 参） |
 | `uv_island_coarsen.body_exchange` | 9 | 15 | 165 行已拆为 `_init_body_exchange_state` / `_queue_body_exchange_options` / `_run_body_exchange_trials` 三个 helper；参数签名保持兼容 |
 | `uv_minimal_repair.relax_self_overlaps` | 37 | 5 | 258 行/11 参已收口为 `params` 映射 + 状态装配/单节点最优位移/sweep/收尾 4 个 helper（最大 helper 92 行 / 3 参） |
 | `uv_injectivity.find_overlaps` | 28 | 7 | 243 行已拆为 `_prefetch_overlap_data` / `_build_overlap_grid` / `_scan_overlap_rows` + 网格候选/插入 helper；内层热循环保持内联 |
@@ -76,7 +76,7 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 | `uv_minimal_repair.minimal_repair_uv` | 81 | 5 | 17 参/149 行已收口为 `params` 映射 + `_repair_local_bad_faces` / `_repair_unknown_cross_overlaps` 两阶段 helper |
 | `uv_area_budget.main` / `uv_peek.main` / `uv_island_coarsen.main` | 189 / 170 / 162 | 0 | CLI 编排与业务逻辑/IO 混合 |
 
-全模块：参数 ≥6 共 159 个函数、≥10 共 43 个；>120 行函数 19 个、>150 行函数 9 个；10 个 `main` >80 行。
+全模块：参数 ≥6 共 158 个函数、≥10 共 42 个；>120 行函数 17 个、>150 行函数 7 个；9 个 `main` >80 行。
 
 ### 2.3 调用难度 / 编排理解难度
 
@@ -156,10 +156,10 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 
 | 指标 | 基线 | 说明/下一治目标 |
 |---|---:|---|
-| 模块 / 行数 | 70 / 26,475 | L0 `uv_params.py`；`uv_terms.py` 已下沉 core；>600 行文件 7 |
+| 模块 / 行数 | 70 / 26,153 | L0 `uv_params.py`；`uv_terms.py` 已下沉 core；>600 行文件 7 |
 | >600 行文件 | 7 | 优先拆 `uv_island_coarsen`、`uv_incremental_weld`、`uv_legalize` |
-| 参数 ≥6 / ≥10 函数 | 159 / 43 | 新函数 >6 参数必须用配置对象；存量从 33 参 `merge` 收口，`legalize_atlas_pipeline` / `minimal_repair_uv` / `relax_self_overlaps` / `search_pack_target_uvarea` / `estimate_pack_target_range` / `incremental_seam_weld` / `slim_optimize` / `repair_to_uv` / 纹素四入口已收口为 ≤5 参 |
-| >120 />150 行函数 | 19 / 9 | 优先拆 `merge`(298)；`multi_arap` 已拆至 69 行；`_incremental_seam_weld_impl` 118 行 / 6 参，`minimal_repair_uv` 81 行 / 5 参，`relax_self_overlaps` 37 行 / 5 参，`search_pack_target_uvarea` 43 行 / 5 参，`estimate_pack_target_range` 43 行 / 5 参，`body_exchange` 已拆至 9 行，`find_overlaps` 已拆至 28 行，`multi_arap` 已拆至 69 行；`uv_diag_viz.render` 已拆 `_GeomBundle` + 栏绘制 helper（191 行 → 编排 45 行） |
+| 参数 ≥6 / ≥10 函数 | 158 / 42 | 新函数 >6 参数必须用配置对象；`merge` 33 参已收口为 9 参（params 映射），`legalize_atlas_pipeline` / `minimal_repair_uv` / `relax_self_overlaps` / `search_pack_target_uvarea` / `estimate_pack_target_range` / `incremental_seam_weld` / `slim_optimize` / `repair_to_uv` / 纹素四入口已收口为 ≤5 参 |
+| >120 />150 行函数 | 17 / 7 | `merge` 已拆至 23 行，`multi_arap` 已拆至 69 行；`_incremental_seam_weld_impl` 118 行 / 6 参，`minimal_repair_uv` 81 行 / 5 参，`relax_self_overlaps` 37 行 / 5 参，`search_pack_target_uvarea` 43 行 / 5 参，`estimate_pack_target_range` 43 行 / 5 参，`body_exchange` 已拆至 9 行，`find_overlaps` 已拆至 28 行，`multi_arap` 已拆至 69 行，`merge` 已拆至 23 行；`uv_diag_viz.render` 已拆 `_GeomBundle` + 栏绘制 helper（191 行 → 编排 45 行） |
 | main >80 行 | 10 | 首拆 `uv_area_budget`(189)、`uv_island_coarsen`(185)、`uv_peek`(170) |
 | `sys.path.insert` 文件 | 58 | 新模块禁止；存量按目录逐步改包导入 |
 | 裸 `uv_*` import 文件 | 24 | 新代码禁止；触碰旧文件顺手迁 `from uv import` |
@@ -167,4 +167,4 @@ DAG 不允许出现 import 环；`uv/architecture_baseline.json` 的 `allowed_cy
 | 归一化重复组 / 冗余份 | 0 / 0 | 已清零；新重复直接失败 |
 | import 环 | 0 | 原 `uv_legalize ↔ uv_merge_engine` 已拆除，`allowed_cycles` 为空 |
 
-**下一轮治理顺序建议**：① ~~归并 `_weld`/`corner_uv`/`_signed_area` 与 OBJ 读取 adapter~~（Round3n 已完成，重复组 4→0、手写 parser 1→0）；② ~~统一闭缝候选搜索为 `_try_exact_closure_modes` + `_ClosureContext`，并共享 `_audit_closure_candidate`~~（已完成）；③ ~~拆 `uv_legalize ↔ uv_merge_engine` 环~~（已完成，`exact_legal` 下沉 L0，`allowed_cycles` 清零）；④ ~~拆 `_incremental_seam_weld_impl` 的参数对象/阶段函数~~（已完成，315 行/15 参 → 118 行/6 参，>120 行计数 27→26）；⑤ ~~收口 `legalize_atlas_pipeline` 的 24 参透传~~（已完成，24 参 → `params` 映射 + 关键字覆盖，5 参）；⑥ ~~收口 `minimal_repair_uv` 参数与两阶段 helper~~（已完成，17 参/149 行 → 5 参/81 行，抽取共享 `uv_params.merge_pipeline_params` 参数归一化）；⑦ ~~拆 `uv_minimal_repair.relax_self_overlaps` 参数与阶段 helper~~（已完成，258 行/11 参 → 37 行/5 参，拆出状态装配/单节点最优位移/sweep/收尾 helper，最大 92 行/3 参）；⑧ ~~拆 `uv_global_pack.search_pack_target_uvarea` 参数与搜索策略 helper~~（已完成，188 行/17 参 → 43 行/5 参，拆出目标校验、单次尝试、候选搜索、自动区间下探/精修、二分搜索 helper）；⑨ ~~拆 `uv_island_coarsen.body_exchange` 阶段 helper~~（已完成，165 行/15 参 → 9 行入口 + 32/66/91 行三个 helper，保持原参数签名兼容）；⑩ ~~拆 `uv_injectivity.find_overlaps` 热循环外层与宽相 helper~~（已完成，243 行 → 28 行入口 + 预取/网格/扫描 helper，最大 helper 114 行，热循环保持内联）；⑪ ~~收口 `uv_global_pack.estimate_pack_target_range` 参数与估计 helper~~（已完成，96 行/13 参 → 43 行/5 参，拆出配置校验、掩膜统计与占用率求解 helper）；⑫ ~~拆冷门 `uv_disk_param` 的建盘与 SLIM 阶段 helper，收口 `slim_optimize`/`repair_to_uv` 选项~~（已完成，89+102 行入口拆为建盘/标架/打包/目标/优化 9 个 helper，参数 ≥6 再降 2）；⑬ ~~拆 `uv_island_coarsen.multi_arap` 阶段 helper~~（已完成，227 行 → 69 行入口 + 8 个 helper，最大 helper 47 行 / 5 参，216 组多分支快照无差异）；⑭ ~~治冷门 `uv_texel_metrics`：合并重复采样循环，四个入口选项收口~~（已完成，参数 ≥6 再降 4，全量输出逐值一致）；继续拆 `uv_island_coarsen.merge` 并收口 `multi_arap` 参数；每完成一步用 `--write-baseline` 收紧基线并保留旧/新回归证据。
+**下一轮治理顺序建议**：① ~~归并 `_weld`/`corner_uv`/`_signed_area` 与 OBJ 读取 adapter~~（Round3n 已完成，重复组 4→0、手写 parser 1→0）；② ~~统一闭缝候选搜索为 `_try_exact_closure_modes` + `_ClosureContext`，并共享 `_audit_closure_candidate`~~（已完成）；③ ~~拆 `uv_legalize ↔ uv_merge_engine` 环~~（已完成，`exact_legal` 下沉 L0，`allowed_cycles` 清零）；④ ~~拆 `_incremental_seam_weld_impl` 的参数对象/阶段函数~~（已完成，315 行/15 参 → 118 行/6 参，>120 行计数 27→26）；⑤ ~~收口 `legalize_atlas_pipeline` 的 24 参透传~~（已完成，24 参 → `params` 映射 + 关键字覆盖，5 参）；⑥ ~~收口 `minimal_repair_uv` 参数与两阶段 helper~~（已完成，17 参/149 行 → 5 参/81 行，抽取共享 `uv_params.merge_pipeline_params` 参数归一化）；⑦ ~~拆 `uv_minimal_repair.relax_self_overlaps` 参数与阶段 helper~~（已完成，258 行/11 参 → 37 行/5 参，拆出状态装配/单节点最优位移/sweep/收尾 helper，最大 92 行/3 参）；⑧ ~~拆 `uv_global_pack.search_pack_target_uvarea` 参数与搜索策略 helper~~（已完成，188 行/17 参 → 43 行/5 参，拆出目标校验、单次尝试、候选搜索、自动区间下探/精修、二分搜索 helper）；⑨ ~~拆 `uv_island_coarsen.body_exchange` 阶段 helper~~（已完成，165 行/15 参 → 9 行入口 + 32/66/91 行三个 helper，保持原参数签名兼容）；⑩ ~~拆 `uv_injectivity.find_overlaps` 热循环外层与宽相 helper~~（已完成，243 行 → 28 行入口 + 预取/网格/扫描 helper，最大 helper 114 行，热循环保持内联）；⑪ ~~收口 `uv_global_pack.estimate_pack_target_range` 参数与估计 helper~~（已完成，96 行/13 参 → 43 行/5 参，拆出配置校验、掩膜统计与占用率求解 helper）；⑫ ~~拆冷门 `uv_disk_param` 的建盘与 SLIM 阶段 helper，收口 `slim_optimize`/`repair_to_uv` 选项~~（已完成，89+102 行入口拆为建盘/标架/打包/目标/优化 9 个 helper，参数 ≥6 再降 2）；⑬ ~~拆 `uv_island_coarsen.multi_arap` 阶段 helper~~（已完成，227 行 → 69 行入口 + 8 个 helper，最大 helper 47 行 / 5 参，216 组多分支快照无差异）；⑭ ~~治冷门 `uv_texel_metrics`：合并重复采样循环，四个入口选项收口~~（已完成，参数 ≥6 再降 4，全量输出逐值一致）；⑮ ~~收口 `uv_island_coarsen.merge` 33 参并拆阶段 helper~~（已完成，298 行/33 参 → 23 行/9 参 + 9 个 helper，8 组 mock 场景快照无差异）；⑯ 继续收口 `multi_arap` 参数；每完成一步用 `--write-baseline` 收紧基线并保留旧/新回归证据。

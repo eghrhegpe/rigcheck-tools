@@ -483,6 +483,22 @@ class CoarsenTests(unittest.TestCase):
         np.testing.assert_array_equal(mesh[2, :2], mesh[3, 1::-1])
         self.assertFalse(set(mesh[0]) & set(mesh[2]))
 
+    def test_normalize_merge_params_defaults_overrides_and_unknown(self):
+        base = tool.normalize_merge_params()
+        self.assertEqual(base['scope'], 'body')
+        self.assertEqual(base['group_size'], 2)
+        self.assertEqual(base['multi'], 0)
+        self.assertIs(base['pair_nonmanifold'], False)
+        self.assertIs(base['body_exchange_summary'], False)
+        cfg = tool.normalize_merge_params({'scope': 'cap', 'multi': 2}, scope='hair', delta=.05)
+        self.assertEqual(cfg['scope'], 'hair')
+        self.assertEqual(cfg['multi'], 2)
+        self.assertEqual(cfg['delta'], .05)
+        with self.assertRaises(ValueError):
+            tool.normalize_merge_params({'not_a_param': 1})
+        with self.assertRaises(TypeError):
+            tool.normalize_merge_params(not_a_param=1)
+
     def test_edge_fit_keeps_shape(self):
         original = self.t[:2].copy()
         trial = tool.edge_fit(self.f[:2], original, 1, [1, 2])
