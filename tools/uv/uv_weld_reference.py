@@ -37,6 +37,7 @@ for _p in (_REPO, _HERE):
 from core import uv_semantic_core as core  # noqa: E402
 from core import uv_peek  # noqa: E402
 from core.mesh_io import weld_key  # noqa: E402
+from core import uv_params as _uv_params  # noqa: E402
 import paths_hash  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
@@ -204,7 +205,22 @@ def canonicalize_uv_corners(V, VT, F, FT):
     return np.asarray(out_vt, float), out_ft
 
 
-def extract_patch(V, VT, F, FT, islands, target_cut_mm=None):
+_EXTRACT_PATCH_DEFAULTS = {"target_cut_mm": None}
+_EXTRACT_PATCH_LEGACY_KEYS = ("target_cut_mm",)
+normalize_extract_patch_params = _uv_params.make_param_normalizer(
+    _EXTRACT_PATCH_DEFAULTS, "extract_patch")
+
+
+def extract_patch(V, VT, F, FT, islands, *legacy, **options):
+    bad = [key for key in options if key != "params" and key not in _EXTRACT_PATCH_LEGACY_KEYS]
+    if bad:
+        raise TypeError("extract_patch() got an unexpected keyword argument '%s'" % bad[0])
+    if len(legacy) > len(_EXTRACT_PATCH_LEGACY_KEYS):
+        raise TypeError("extract_patch() takes from 5 to 6 positional arguments but %d were given"
+                        % (len(legacy) + 5))
+    cfg = _uv_params.bind_legacy_options(
+        normalize_extract_patch_params, _EXTRACT_PATCH_LEGACY_KEYS, legacy, options, "extract_patch")
+    target_cut_mm = cfg["target_cut_mm"]
     """抽离指定 UV 岛集合为独立 (V2, VT2, F2, FT2, cut_edges, info)。"""
     V = np.asarray(V, float)
     VT = np.asarray(VT, float)

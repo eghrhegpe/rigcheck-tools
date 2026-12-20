@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+import numpy as np
 import paths
 from tools.uv import uv_weld_reference as R
 from tools.uv import uv_weld_matrix as M
@@ -157,6 +158,44 @@ class TestReferenceFixture(unittest.TestCase):
             self.assertEqual(s["reference"]["kind"], "local_reference_fixture")
             self.assertFalse(s["reference"]["is_original_target"])
             self.assertEqual(s["input"], s["reference"]["manifest"].replace("manifest.json", "ref.obj"))
+
+
+    def test_extract_patch_options_and_call_modes(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "src.obj")
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write(TWO_QUADS_OBJ)
+            V, VT, F, FT = core.load_obj(src)
+        self.assertEqual(R.normalize_extract_patch_params(), {"target_cut_mm": None})
+        base = R.extract_patch(V, VT, F, FT, [0, 1])
+        pos = R.extract_patch(V, VT, F, FT, [0, 1], 0.5)
+        kw = R.extract_patch(V, VT, F, FT, [0, 1], target_cut_mm=0.5)
+        par = R.extract_patch(V, VT, F, FT, [0, 1], params={"target_cut_mm": 0.5})
+        for got in (pos, kw, par):
+            self.assertEqual(got[5], pos[5])
+            self.assertEqual(got[4], pos[4])
+            np.testing.assert_array_equal(got[0], pos[0])
+        np.testing.assert_array_equal(base[0], pos[0])
+        self.assertEqual(base[5], pos[5])
+        par_none = R.extract_patch(V, VT, F, FT, [0, 1], params={"target_cut_mm": None})
+        np.testing.assert_array_equal(par_none[0], base[0])
+        self.assertEqual(par_none[5], base[5])
+        par_override = R.extract_patch(V, VT, F, FT, [0, 1],
+                                       params={"target_cut_mm": 0.0}, target_cut_mm=None)
+        np.testing.assert_array_equal(par_override[0], base[0])
+        self.assertEqual(par_override[5], base[5])
+        for bad_call, error in (
+            (lambda: R.normalize_extract_patch_params({"nope": 1}), ValueError),
+            (lambda: R.normalize_extract_patch_params(nope=1), TypeError),
+            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5,
+                                     target_cut_mm=0.5), TypeError),
+            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5,
+                                     params={"target_cut_mm": 0.5}), TypeError),
+            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], foo=1), TypeError),
+            (lambda: R.extract_patch(V, VT, F, FT, [0, 1], 0.5, 1), TypeError),
+        ):
+            with self.assertRaises(error):
+                bad_call()
 
 
 if __name__ == "__main__":
