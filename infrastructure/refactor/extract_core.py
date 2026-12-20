@@ -24,7 +24,6 @@ import argparse
 import ast
 import builtins
 import dataclasses
-import os
 import sys
 import symtable
 from pathlib import Path
@@ -444,9 +443,8 @@ def _plan_move(root: Path, source_arg: str, dest_arg: str, symbols: list[str]) -
 
 
 def _write_text_atomic(path: Path, text: str) -> None:
-    root = Path(__file__).resolve().parents[2]
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
+    if str(Path(__file__).resolve().parents[2]) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from proc_io import atomic_write_text
     atomic_write_text(path, text)
 

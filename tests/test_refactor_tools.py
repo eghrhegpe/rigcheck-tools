@@ -2,6 +2,8 @@
 """test_refactor_tools.py — 机械下沉与旧/新快照对比工具的回归。"""
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -150,3 +152,32 @@ def test_snapshot_compare_equal_and_diff(tmp_path):
     (new / "value.txt").write_text("2", encoding="utf-8")
     rc2 = sc.main(["--old-root", str(old), "--new-root", str(new), "--script", str(script)])
     assert rc2 == 1
+
+
+class TestRefactorTools(unittest.TestCase):
+    """pytest tmp_path 风格函数在 testrun 下无法直接执行，补标准 unittest 入口。"""
+
+    def _run_with_tmp(self, fn):
+        with tempfile.TemporaryDirectory() as d:
+            fn(Path(d))
+
+    def test_extract_dry_run_does_not_write(self):
+        self._run_with_tmp(test_extract_dry_run_does_not_write)
+
+    def test_extract_moves_functions_imports_reexports_and_preserves_behavior(self):
+        self._run_with_tmp(test_extract_moves_functions_imports_reexports_and_preserves_behavior)
+
+    def test_extract_refuses_unresolved_module_global_without_writes(self):
+        self._run_with_tmp(test_extract_refuses_unresolved_module_global_without_writes)
+
+    def test_extract_refuses_global_assignment_and_dynamic_scope(self):
+        self._run_with_tmp(test_extract_refuses_global_assignment_and_dynamic_scope)
+
+    def test_extract_refuses_non_function_missing_symbol_and_non_core_dest(self):
+        self._run_with_tmp(test_extract_refuses_non_function_missing_symbol_and_non_core_dest)
+
+    def test_extract_appends_existing_dest_without_duplicate_import_and_refuses_collision(self):
+        self._run_with_tmp(test_extract_appends_existing_dest_without_duplicate_import_and_refuses_collision)
+
+    def test_snapshot_compare_equal_and_diff(self):
+        self._run_with_tmp(test_snapshot_compare_equal_and_diff)

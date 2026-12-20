@@ -58,6 +58,10 @@ BASELINE_ENV = {
     "test_chain_gap_blender.py", "test_skirt_guard_blender.py",
     "test_weight_geodesic_bind_blender.py", "test_uv_pipeline_params.py",
     "test_p1_blender.py",
+    # 2026-12-21 CI #1254 实测：同样是无 blender 可执行文件或本机缺输入的 ENV。
+    "test_chain_p1_blender.py", "test_limb_probe_blender.py", "test_p0_blender.py",
+    "test_pmx_fit_blender.py", "test_skirt_zero_cross_nomeasure.py",
+    "test_uv_ledger_probe.py",
 }
 BASELINE_BPY = {
     "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",
@@ -65,7 +69,7 @@ BASELINE_BPY = {
     # 函数内 import bpy 后要开 REF blend：回归分片环境不装 bpy → SKIP(needs bpy)。
     "test_reference_green.py",
     # 2026-12-21 CI #1244：模块顶层 import bpy，纯 Python 分片环境 SKIP(needs bpy)。
-    "test_hand_phase4_smoke.py",
+    "test_hand_phase4_smoke.py", "test_hand_finger_bones_smoke.py", "test_hand_web_smoke.py",
 }
 
 
