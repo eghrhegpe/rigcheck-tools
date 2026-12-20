@@ -61,7 +61,14 @@ with tempfile.TemporaryDirectory() as td:
     with open(os.path.join(repo, ".session_paths"), "w", encoding="utf-8") as f:
         f.write("# 本会话\nin.py\n")
     os.environ.pop("SKIP_PRECOMMIT", None)
-    ok("有越界 → rc=1", P.main(repo) == 1)
+    utf8_calls = []
+    _orig_utf8 = P.ensure_utf8_stdio
+    P.ensure_utf8_stdio = lambda: utf8_calls.append(1)
+    try:
+        ok("有越界 → rc=1", P.main(repo) == 1)
+    finally:
+        P.ensure_utf8_stdio = _orig_utf8
+    ok("main 启动统一 UTF-8 输出", len(utf8_calls) == 1)
     os.environ["SKIP_PRECOMMIT"] = "1"
     ok("SKIP=1 放行 → rc=0", P.main(repo) == 0)
     os.environ.pop("SKIP_PRECOMMIT")

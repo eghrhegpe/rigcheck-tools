@@ -18,7 +18,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
-from proc_io import read_jsonl, run_capture, git_argv, py_argv  # noqa: E402
+from proc_io import read_jsonl, run_capture, git_argv, py_argv, ensure_utf8_stdio  # noqa: E402
 from paths_hash import text_digest, tool_repo_root  # noqa: E402  摘要唯一实现
 import datetime
 import json
@@ -502,6 +502,8 @@ def branch_note(repo: str) -> str:
 
 
 def main(repo: str = ".") -> int:
+    # Windows GBK 控制台打印 diff/路径里的 −、✓ 等字符会 UnicodeEncodeError；统一切 UTF-8。
+    ensure_utf8_stdio()
     note = branch_note(repo)
     if note:
         print(note)
