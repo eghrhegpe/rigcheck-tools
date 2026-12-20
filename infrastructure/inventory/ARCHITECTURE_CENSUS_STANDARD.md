@@ -24,7 +24,9 @@ python3 -m unittest tests.test_architecture_census
 ## 组口径
 
 - **分层组**：`architecture.json` 的 `layers` 声明的顶层目录；其一级子目录为 `layer/subdir` 组。
-- **族组**：未进入 `layers` 的顶层包/目录（如 `anim`、`core`、`probes`）。
+- **共享库组**：`architecture.json` 的 `libraries` 显式声明的顶层包（`core`、`parts`、`b1probe`、`probe`）。它们是供规范脚本 import 的库，不进入 `TOOLS` 台账，也不按“非规范脚本组”计债；仍必须有规则层和标准文档。
+- **辅助组**：`architecture.json` 的 `auxiliary` 显式声明的非产品主链目录（基准、研究、运维、钩子、playground 等）。只允许存量目录显式登记，仍必须有规则层；不得被产品层新的硬依赖绑定。
+- **族组**：未进入 `layers`/`libraries`/`auxiliary` 的顶层包/目录。它们默认按“非规范脚本组”计债。
 - **根级组**：`(root)`。
 - 测试、归档、报告、离线剪枝件不进入组文件集。
 - 规范脚本以 `registry.script_paths()` 为准；同组中出现非规范脚本会在测绘中显形。
@@ -45,6 +47,7 @@ python3 -m unittest tests.test_architecture_census
    存量分裂冻结，迁移时只允许减少。
 6. **分层根目录只放包骨架**：不得在 `layer/` 根新增业务脚本，应放入声明过的子目录；存量已冻结。
 7. **声明子目录不为空**：`architecture.json` 声明的 `subdirs` 必须有脚本；删除目录时同步删声明。
+8. **库组/辅助组显式声明**：`libraries`、`auxiliary` 的每一项必须是带非空 `purpose` 的对象且目录存在；新增顶层目录不得直接挂入这两类来规避规范脚本口径，先证明其为共享库或非产品辅助组。
 
 ## 基线纪律
 

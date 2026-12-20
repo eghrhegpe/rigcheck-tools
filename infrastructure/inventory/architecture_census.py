@@ -70,8 +70,15 @@ def _layers(root: Path) -> dict:
     return layers if isinstance(layers, dict) else {}
 
 
-def _group_of(rel: str, layers: dict) -> tuple[str, str, str]:
-    """返回 (组名, 类型, 归属层)。组 = 分层子目录 / 分层自身 / 顶层族目录 / 根级。"""
+def _declared_kind(root: Path, kind: str) -> dict:
+    """architecture.json 中显式声明的共享库组 / 辅助组（值必须是带 purpose 的对象）。"""
+    data = _manifest(root).get(kind, {})
+    return data if isinstance(data, dict) else {}
+
+
+def _group_of(rel: str, layers: dict, libraries: dict | None = None,
+              auxiliary: dict | None = None) -> tuple[str, str, str]:
+    """返回 (组名, 类型, 归属层)。组 = 分层子目录 / 分层自身 / 顶层族目录 / 库组 / 辅助组 / 根级。"""
     parts = rel.split("/")
     if len(parts) == 1:
         return "(root)", "root", ""
@@ -80,6 +87,10 @@ def _group_of(rel: str, layers: dict) -> tuple[str, str, str]:
         if len(parts) >= 3:
             return f"{top}/{parts[1]}", "layer-subgroup", top
         return top, "layer", top
+    if libraries and top in libraries:
+        return top, "library", ""
+    if auxiliary and top in auxiliary:
+        return top, "auxiliary", ""
     return top, "family", ""
 
 
@@ -280,6 +291,8 @@ def _filename_test_tokens(stem: str, wanted: set[str]):
 def build_map(root: Path) -> dict:
     root = Path(root).resolve()
     layers = _layers(root)
+    libraries = _declared_kind(root, "libraries")
+    auxiliary = _declared_kind(root, "auxiliary")
     canonical = set(_canonical_scripts(root))
     registered_tools = _registered_tool_files(root, canonical)
     imported_by = _imported_module_importers(root, sorted(canonical))
@@ -287,7 +300,7 @@ def build_map(root: Path) -> dict:
     grouped = defaultdict(list)
     meta = {}
     for rel in scripts:
-        g, kind, layer = _group_of(rel, layers)
+        g, kind, layer = _group_of(rel, layers, libraries, auxiliary)
         grouped[g].append(rel)
         meta[g] = (kind, layer)
 
@@ -355,7 +368,7 @@ def build_map(root: Path) -> dict:
         group_basenames = {Path(f).name for f in files}
         if name != "(root)":
             group_dots.add(name.replace("/", "."))
-            if "/" not in name and kind == "family":
+            if "/" not in name and kind in ("family", "library", "auxiliary"):
                 group_dots.add(name)
             for key in group_name_tokens[name]:
                 matched_tests |= name_token_tests.get(key, set())
@@ -397,7 +410,7 @@ def build_map(root: Path) -> dict:
         if name == "(root)":
             gbaselines = []
         else:
-            prefix = name + "/" if kind in ("layer", "layer-subgroup", "family") else ""
+            prefix = name + "/" if kind in ("layer", "layer-subgroup", "family", "library", "auxiliary") else ""
             gbaselines = [b for b in baselines
                           if (prefix and b.startswith(prefix))
                           or ("baseline" in Path(b).stem.lower()
@@ -527,6 +540,7 @@ def audit_map(mp: dict) -> dict:
         "noncanonical_groups": sorted(
             name for name, g in groups.items()
             if g["files_count"] and g["canonical_count"] == 0 and name != "(root)"
+            and g.get("kind") not in ("library", "auxiliary")
         ),
         "empty_declared_subdirs": mp.get("empty_declared_subdirs", []),
     }
@@ -537,7 +551,8 @@ def audit_map(mp: dict) -> dict:
         "large_groups_without_standard": len(no_standard),
         "layer_root_files": len(layer_root_files),
         "noncanonical_groups": sum(1 for n, g in groups.items()
-                                    if g["files_count"] and g["canonical_count"] == 0 and n != "(root)"),
+                                    if g["files_count"] and g["canonical_count"] == 0 and n != "(root)"
+                                    and g.get("kind") not in ("library", "auxiliary")),
         "empty_declared_subdirs": len(mp.get("empty_declared_subdirs", [])),
     }
     return {"schema": SCHEMA_AUDIT, "summary": summary, "findings": findings}

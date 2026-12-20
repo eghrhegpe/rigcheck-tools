@@ -91,6 +91,44 @@ class ArchitectureCensusTest(unittest.TestCase):
             self.assertTrue(any(v["kind"] == "missing_rule_layer" and v["item"] == "newfam"
                                 for v in res["violations"]))
 
+    def test_declared_library_and_auxiliary_groups_are_not_noncanonical_debt(self):
+        from registry import invalidate
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _fixture(root)
+            _write(root, "architecture.json", json.dumps({
+                "schema": 1,
+                "layers": {"tools": {"scripts": True, "subdirs": ["gate", "uv"]}},
+                "libraries": {"sharedlib": {"purpose": "共享库测试"}},
+                "auxiliary": {"scratch": {"purpose": "辅助目录测试"}},
+            }))
+            _write(root, "sharedlib/__init__.py", "")
+            _write(root, "sharedlib/lib_x.py", "X = 1\n")
+            _write(root, "scratch/one_off.py", "X = 1\n")
+            invalidate()
+            mp = ac.build_map(root)
+            self.assertEqual(mp["groups"]["sharedlib"]["kind"], "library")
+            self.assertEqual(mp["groups"]["scratch"]["kind"], "auxiliary")
+            aud = ac.audit_map(mp)
+            self.assertNotIn("sharedlib", aud["findings"]["noncanonical_groups"])
+            self.assertNotIn("scratch", aud["findings"]["noncanonical_groups"])
+            # 未声明的同形目录仍按新债处理
+            _write(root, "undeclared_x.py", "X = 1\n")
+            _write(root, "undeclared/one.py", "X = 1\n")
+            invalidate()
+            aud2 = ac.audit_map(ac.build_map(root))
+            self.assertIn("undeclared", aud2["findings"]["noncanonical_groups"])
+
+    def test_live_manifest_declares_purpose_for_library_and_auxiliary(self):
+        manifest = json.loads((HERE / "architecture.json").read_text(encoding="utf-8"))
+        for kind in ("libraries", "auxiliary"):
+            declared = manifest.get(kind, {})
+            self.assertTrue(declared, kind)
+            for name, spec in declared.items():
+                self.assertIsInstance(spec, dict, f"{kind}/{name}")
+                self.assertTrue(str(spec.get("purpose", "")).strip(), f"{kind}/{name}")
+                self.assertTrue((HERE / name).is_dir(), f"{kind}/{name}")
+
     @staticmethod
     def _same_name_map(*paths):
         return {"groups": {

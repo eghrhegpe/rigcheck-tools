@@ -65,5 +65,42 @@
         ]
       }
     }
+  },
+  "libraries": {
+    "core": {
+      "purpose": "跨层共享基础库：只依赖标准库，供 infrastructure/domain/tools/diagnostics/workflows 复用；不作为 TOOLS 脚本分发。"
+    },
+    "parts": {
+      "purpose": "人体/服装部位语义共享库（arm/base/hair/headneck/leg/skirt/torso/reframe）：供工具与领域模块复用，不直接作为 CLI 脚本。"
+    },
+    "b1probe": {
+      "purpose": "B1 资产探针共享库（atlas/mask/render/repack/eye_width）：供 diagnostics/probes 与回归测试复用，不进入 TOOLS 台账。"
+    },
+    "probe": {
+      "purpose": "探针旧体基线辅助库（oldext.py）：供 diagnostics/probes 复用历史函数体取回逻辑；存量冻结，不再扩充。"
+    }
+  },
+  "auxiliary": {
+    "baselines": {
+      "purpose": "离线基线数据构建脚本（g1/build_strata.py），不进入产品脚本台账。"
+    },
+    "bench_round2_b": {
+      "purpose": "round2_b 基准实验编排（gradient/pair/sheets/pareto）；自带测试，不作为生产工具分发。"
+    },
+    "hooks": {
+      "purpose": "Git 钩子及其后门留痕辅助（bypass_log.py），由 hooks/pre-commit 等直接调用，不进入 TOOLS 台账。"
+    },
+    "papers": {
+      "purpose": "论文/可行性探针与证据快照（probe 脚本、实验 JSON/MD、参考论文 HTML）；只读研究资料，不被产品代码 import。"
+    },
+    "playground": {
+      "purpose": "本地 playground 预览服务脚本（loopback 静态预览）；独立入口，不进入 TOOLS 台账。"
+    },
+    "ren_film": {
+      "purpose": "渲染影片编排脚本（章节/分集/宣传/姿态源）；独立创作流程，不进入产品工具台账。"
+    },
+    "scripts": {
+      "purpose": "运维/资源处理辅助脚本（归档、手臂轮廓、比例、渲染区域、台账）；独立执行，不进入 TOOLS 台账。"
+    }
   }
 }

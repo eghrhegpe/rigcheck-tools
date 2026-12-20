@@ -6,10 +6,8 @@
  "large_groups_without_standard": [
   "(root)",
   "anim",
-  "bench_round2_b",
   "bind",
   "bone",
-  "core",
   "hair",
   "hand",
   "head",
@@ -19,8 +17,6 @@
   "infrastructure/registry",
   "infrastructure/reports",
   "mesh",
-  "papers",
-  "parts",
   "pose",
   "seam",
   "shell",
@@ -32,19 +28,7 @@
   "tools/geometry",
   "workflows/binding"
  ],
- "noncanonical_groups": [
-  "b1probe",
-  "baselines",
-  "bench_round2_b",
-  "core",
-  "hooks",
-  "papers",
-  "parts",
-  "playground",
-  "probe",
-  "ren_film",
-  "scripts"
- ],
+ "noncanonical_groups": [],
  "layer_root_files": [],
  "empty_declared_subdirs": []
 }
