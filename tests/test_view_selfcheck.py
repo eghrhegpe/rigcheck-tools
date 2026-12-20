@@ -10,6 +10,7 @@
   ⑥ 纯背景图               → 前景为空、rc=2
   ⑦ 色域偏色               → C6；warn 不改 rc，--strict 才判红
 """
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -80,6 +81,16 @@ def run(shots):
     return V.main(["--shots", str(shots)])
 
 
+def check_cli(shots, expected_rc, check_id, level, cause, label):
+    """同一次 CLI 执行验退出码和具体判据，不让别的红灯代替目标判据。"""
+    report_path = shots / "selfcheck.json"
+    rc = V.main(["--shots", str(shots), "--json", str(report_path)])
+    ok(f"{label} rc={expected_rc}", rc == expected_rc, f"rc={rc}")
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+    actual = [(c.get("level"), c.get("cause")) for c in report.get("checks", ()) if c.get("id") == check_id]
+    ok(f"{label} {check_id}/{cause}", actual == [(level, cause)], str(actual))
+
+
 def main():
     d = Path(tempfile.mkdtemp(prefix="vsc_"))
 
@@ -103,19 +114,19 @@ def main():
     img = body()
     save(d2 / "b_front.png", img); save(d2 / "b_back.png", img)
     save(d2 / "b_right.png", body(narrow=True)[:, ::-1])
-    ok("复制背面 rc=1", run(d2) == 1)
+    check_cli(d2, 1, "C5", "fail", "duplicate_views", "复制背面")
 
     # ③ 反例：side 缩 0.9（取景不一致）
     d3 = d / "scale"; d3.mkdir()
     save(d3 / "c_front.png", body()); save(d3 / "c_back.png", body(head=HAIR))
     save(d3 / "c_right.png", shrink(body(narrow=True)[:, ::-1], 0.9))
-    ok("换取景 rc=1", run(d3) == 1)
+    check_cli(d3, 1, "C1", "fail", "ortho_drift", "换取景")
 
     # ④ 反例：某视图多一块碎片
     d4 = d / "blob"; d4.mkdir()
     save(d4 / "d_front.png", body()); save(d4 / "d_back.png", body(head=HAIR))
     save(d4 / "d_right.png", body(narrow=True, blob=True)[:, ::-1])
-    ok("碎片 rc=1", run(d4) == 1)
+    check_cli(d4, 1, "C4", "fail", "far_debris", "碎片")
 
     # ④b 顶部小远端块 = 发饰，降 warn 且 strict 不升红
     M = body(); M[8:20, 8:20] = HAIR
@@ -144,8 +155,7 @@ def main():
     save(d5 / "e_front.png", body()); save(d5 / "e_back.png", body(head=HAIR))
     save(d5 / "e_left.png", body(narrow=True, dx=12))
     save(d5 / "e_right.png", body(narrow=True)[:, ::-1])
-    rc = run(d5)
-    ok("左右错位 rc=1", rc == 1, f"rc={rc}")
+    check_cli(d5, 1, "C3", "fail", "mirror_asym", "左右错位")
 
     # ⑤b 头发天然不对称：全身 IoU 掉下 0.9，但身体仍镜像 → C3 应 pass
     L = body(narrow=True); L[0:80, 150:190] = HAIR
@@ -198,12 +208,7 @@ def main():
     side[b[1] + 120:b[1] + 160, x0:b[0] - 8] = SKIN
     save(d9 / "i_front.png", body()); save(d9 / "i_back.png", body(head=HAIR))
     save(d9 / "i_right.png", side)
-    rep9 = V.check({k: V.load_mask(d9 / f"i_{k}.png") for k in ("front", "back", "right")},
-                   {k: np.asarray(Image.open(d9 / f"i_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
-    c4n = [c for c in rep9["checks"] if c["id"] == "C4"][0]
-    ok("贴身断开件 C4 不判红", c4n["level"] == "pass", c4n["msg"])
-    rc9 = run(d9)
-    ok("贴身断开件 rc=0", rc9 == 0, f"rc={rc9}")
+    check_cli(d9, 0, "C4", "pass", "ok", "贴身断开件")
 
     # ⑩ 视图歧义：`*_diff_front` 与 `*_pose_front` 都会冒充 front → 不猜，rc=2 并提示 --map
     d10 = d / "amb"; d10.mkdir()
@@ -226,22 +231,14 @@ def main():
     inner = body(); inner[470:485, 250:270] = (250, 250, 250)  # 裙摆下 30px、两腿间 40px 的空白
     save(d11 / "l_front.png", inner); save(d11 / "l_back.png", body(head=HAIR))
     save(d11 / "l_right.png", body(narrow=True)[:, ::-1])
-    rep11 = V.check({k: V.load_mask(d11 / f"l_{k}.png") for k in ("front", "back", "right")},
-                    {k: np.asarray(Image.open(d11 / f"l_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
-    c4i = [c for c in rep11["checks"] if c["id"] == "C4"][0]
-    ok("bbox 内碎块 C4 判红", c4i["level"] == "fail", c4i["msg"])
-    ok("bbox 内碎块 rc=1", run(d11) == 1)
+    check_cli(d11, 1, "C4", "fail", "far_debris", "bbox 内碎块")
 
     # ⑫ 断体（横切一刀）：主体块 <60% 前景 → 硬红
     d12 = d / "split"; d12.mkdir()
     cut = body(); cut[250:300, :] = BG
     save(d12 / "n_front.png", cut); save(d12 / "n_back.png", body(head=HAIR))
     save(d12 / "n_right.png", body(narrow=True)[:, ::-1])
-    rep12 = V.check({k: V.load_mask(d12 / f"n_{k}.png") for k in ("front", "back", "right")},
-                    {k: np.asarray(Image.open(d12 / f"n_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
-    c4s = [c for c in rep12["checks"] if c["id"] == "C4"][0]
-    ok("断体 C4 判红", c4s["level"] == "fail", c4s["msg"])
-    ok("断体 rc=1", run(d12) == 1)
+    check_cli(d12, 1, "C4", "fail", "broken_body", "断体")
 
     # ⑬ _side 与 _right 同目录：同一视角两个名字，取 right 并记说明（不判歧义）
     d13 = d / "sideright"; d13.mkdir()
