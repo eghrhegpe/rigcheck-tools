@@ -284,3 +284,27 @@ class CutTests(unittest.TestCase):
         log = {}
         self.assertIsNone(cut.c.progressive_weld(top,old,axis,axis,log))
         self.assertTrue(all(p['progress']<1 and p['max_turn']<15 for p in log['path']))
+
+    def test_area_floor_first_contact(self):
+        eye = np.eye(2)[None]
+        self.assertAlmostEqual(cut.c.positive_step(eye,-2*eye,.25),.225)
+        with self.assertRaises(ValueError):
+            cut.c.positive_step(eye,eye,1.)
+
+    def test_sliding_weld_bounds(self):
+        top = np.array([[0,1,2],[0,2,3]])
+        uv = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])[top]
+        axis = np.array([[0.,-1.],[0.,-1.]])
+        for scale in (.01,1.,5.):
+            old = uv.copy()
+            old[1] += [.05,.1]
+            log = {}
+            seed = cut.c.sliding_weld(top,old*scale,axis,axis,log,np.array([31,42]))
+            self.assertIsNotNone(seed,log)
+            path = log['runs'][0]['path']
+            self.assertTrue(all(x['min_ratio']>=.16 and x['max_turn']<14.5 and
+                                x['weakest_face'] in (31,42) for x in path))
+            self.assertAlmostEqual(path[-1]['worst_gap'],0.)
+            self.assertTrue(all(x['worst_gap']<=1-x['progress']+1e-6 for x in path))
+        with self.assertRaises(ValueError):
+            cut.c.progressive_weld(top,old,axis,axis,{},area_floor=-.2)

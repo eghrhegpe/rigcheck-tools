@@ -394,13 +394,13 @@ def untangle_seed(mesh, old, trial):
     return start
 
 
-def positive_step(edges, delta):
+def positive_step(edges, delta, floor=0.):
     """Limit motion before the first zero of any triangle, including double roots."""
     def cross(u, v):
         return u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]
     a, b = edges[:, 0], edges[:, 1]
     u, w = delta[:, 0], delta[:, 1]
-    c = cross(a, b)
+    c = cross(a, b)-floor
     if not np.all(c > 0):
         raise ValueError('invalid start orientation')
     # Reciprocal roots of c + linear*t + quadratic*t**2.
@@ -716,10 +716,12 @@ def crown_moves(v, faces, old, paid, budget, depth=0):
         yield float(gain), top, kind
 
 
-def progressive_weld(top, old, axis, forward, log, steps=12):
+def progressive_weld(top, old, axis, forward, log, steps=12, area_floor=0., tangent=0., independent=False):
     """Keep old UV copies distinct until their gaps reach zero on a safe path."""
     from scipy.optimize import linprog
-    from scipy.sparse import coo_matrix, vstack
+    from scipy.sparse import coo_matrix, vstack, eye, hstack
+    if not (0 <= area_floor < 1 and 0 <= tangent < 1):
+        raise ValueError('invalid continuation bounds')
     keys = np.column_stack((top.ravel(),old.reshape(-1,2)))
     unique, flat = np.unique(keys,axis=0,return_inverse=True)
     mesh = flat.reshape(top.shape)
@@ -767,16 +769,29 @@ def progressive_weld(top, old, axis, forward, log, steps=12):
         a,b,c,d = jac.reshape(-1,4).T
         derivative = matrix(np.stack((d,-c,-b,a),axis=1).reshape(jac.shape))
         # Maximise simultaneous progress with an L1 displacement tie-break.
-        from scipy.sparse import eye, hstack
         eye_n = eye(n,format='csr')
         constraints = vstack((cone,-derivative,derivative)).tocsr()
         A = vstack((hstack((constraints,coo_matrix((constraints.shape[0],n+1)))),
                     hstack((eye_n,-eye_n,coo_matrix((n,1)))),
                     hstack((-eye_n,-eye_n,coo_matrix((n,1))))))
-        rhs = np.r_[slack*.95,det*.6,det*.8,np.zeros(2*n)]
+        # Within the active band forbid outward normal motion, leaving tangent
+        # and inward displacements free. Reserve area relative to each rest face.
+        normal_budget = np.minimum(slack*.95,np.maximum(0.,slack-tangent))
+        reserve = min(.025,area_floor*.2,(1-area_floor)*.5)
+        rhs = np.r_[normal_budget,(det-area_floor-reserve)*.6,det*.8,np.zeros(2*n)]
         eq = hstack((equality,coo_matrix((len(cols),n)),gap.reshape(-1,1)))
+        beq = np.zeros(len(cols))
+        if independent:
+            # Bound the remaining L-infinity gap per pair. Corners may slide
+            # laterally or finish early, but all copies coincide at progress 1.
+            radius = np.repeat(np.max(abs(gap),axis=1),2)
+            residual = equality @ pos.ravel()
+            block = hstack((equality,coo_matrix((len(cols),n))))
+            A = vstack([A]+[hstack((sign*block,radius[:,None])) for sign in (-1,1)])
+            rhs = np.r_[rhs,radius*(1-progress)+residual,radius*(1-progress)-residual]
+            eq = beq = None
         res = linprog(np.r_[np.zeros(n),np.full(n,1e-5/n),-1.],A_ub=A,b_ub=rhs,
-                      A_eq=eq,b_eq=np.zeros(len(cols)),method='highs',
+                      A_eq=eq,b_eq=beq,method='highs',
                       bounds=[(-2.,2.)]*n+[(0,None)]*n+[(0,min(.25,1-progress))])
         if not res.success or res.x[-1]<1e-7:
             log['stop'] = 'stalled'
@@ -785,7 +800,11 @@ def progressive_weld(top, old, axis, forward, log, steps=12):
         closing = progress+res.x[-1]>=1-1e-10
         if closing:
             move[duplicate] = pos[target]+move[target]-pos[duplicate]
-        step = min(positive_step(e,edges(move)),cone_step(slack,-(cone@move.ravel())))
+        step = min(positive_step(jac, inv@edges(move),area_floor) if area_floor else positive_step(e,edges(move)),
+                   cone_step(slack,-(cone@move.ravel())))
+        if area_floor and step*res.x[-1]<1e-7:
+            log['stop'] = 'area boundary'
+            return None
         pos += step*move
         progress += step*res.x[-1]
         if closing and step==1:
@@ -794,10 +813,15 @@ def progressive_weld(top, old, axis, forward, log, steps=12):
         turn = np.einsum('fi,fij->fj',axis,inv@q)
         angle = np.abs(np.arctan2(np.sum(turn*normal,axis=1),np.sum(turn*axis,axis=1)))
         minimum = float(np.linalg.det(q).min()*scale**2)
-        if minimum<=1e-14 or np.any(cone@pos.ravel()>=0) or angle.max()>np.deg2rad(14.5):
+        ratio = float(np.linalg.det(inv@q).min())
+        if minimum<=1e-14 or ratio<=area_floor or np.any(cone@pos.ravel()>=0) or angle.max()>np.deg2rad(14.5):
             log['stop'] = 'numerical guard'
             return None
         log['path'].append(dict(progress=float(progress),min_area2=minimum,max_turn=float(np.degrees(angle.max()))))
+        if tangent or area_floor:
+            log['path'][-1].update(min_ratio=ratio,active=int(np.sum(slack<=tangent+1e-9)),
+                worst_gap=float(np.max(abs(equality@pos.ravel())/np.repeat(np.max(abs(gap),axis=1),2))),
+                weakest=int(np.argmin(np.linalg.det(inv@q))))
         if closing and step==1:
             log['stop'] = 'closed'
             return pos[first]*scale+old[0,0]
@@ -861,7 +885,26 @@ def cone_releases(v, faces, old, mesh, paid, hit, gain, report):
                     open=list(map(int,edges[j])), close=list(map(int,edges[k])))
 
 
-def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, steps, relocate=0, depth=0, init=None):
+def sliding_weld(mesh, old, axis, forward, trace, ids):
+    """Compare synchronous and sliding paths. Only a fully closed path can seed ARAP."""
+    trace['runs'] = []
+    for floor, band, free in ((.16,.002,True),(.05,.002,True),(.01,.002,True),
+                              (.01,.002,False),(.01,0.,True),(.005,.001,True),(.002,.0005,True),
+                              (.001,.0005,True)):
+        run = dict(area_floor=floor, tangent=band, independent=free)
+        trace['runs'].append(run)
+        seed = progressive_weld(mesh,old,axis,forward,run,steps=64 if floor<=.002 else 32,area_floor=floor,
+                                tangent=band,independent=free)
+        for step in run['path']:
+            step['weakest_face'] = int(ids[step.pop('weakest')])
+        if seed is not None:
+            trace['stop'] = 'closed'
+            return seed
+    trace['stop'] = 'no closure'
+    return None
+
+
+def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, steps, relocate=0, depth=0, init=None, candidate_id=None):
     """Greedy best feasible prefix per chart, rebuilding remaining paths after each weld."""
     paid = {tuple(sorted(e)) for e, p in zip(edges, adjacent) if len(p) == 2}
     owner = np.full(len(f), -1)
@@ -909,10 +952,17 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                     row[kind] = row.get(kind, 0) + 1
                 row['trials'] += 1
                 seed = None
-                if init == 'progressive':
+                if candidate_id is not None and row['trials'] != candidate_id:
+                    row['skipped'] = row.get('skipped',0)+1
+                    continue
+                continuing = init in ('progressive','sliding')
+                if continuing:
                     trace = dict(candidate=row['trials'],gain_mm=float(gain*1000))
                     row.setdefault('progressive',[]).append(trace)
-                    seed = progressive_weld(mesh,old,turn_flow,flow,trace)
+                    if init == 'sliding':
+                        seed = sliding_weld(mesh,old,turn_flow,flow,trace,ids)
+                    else:
+                        seed = progressive_weld(mesh,old,turn_flow,flow,trace)
                     if seed is None:
                         row['rejected']['continuation'] += 1
                         continue
@@ -929,8 +979,8 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                     if strength:
                         row['direction_retries'] = row.get('direction_retries', 0) + 1
                     trial = local_weld(mesh, old, 16, True, growth_uv=flow, straighten=strength,
-                                       turn_flow=turn_flow, seed=seed, safe=init=='progressive',
-                                       hard_cone=init=='progressive')
+                                       turn_flow=turn_flow, seed=seed, safe=continuing,
+                                       hard_cone=continuing)
                     reason = panels.rejection_reason(weights[ids], trial, limit)
                     if init in ('safe','safe-area','safe-tail','safe-cone') and reason == 'orientation_or_zero_area':
                         counts = row.setdefault('safe_steps', defaultdict(int))
@@ -985,7 +1035,7 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                     else:
                         try:
                             prev = hair.stats(*hair.angles(v, f, ids, layout, field)[1:])
-                            trial, stats = cap_fit(v, f, ids, trial, field, prev, initial if record is not None or init == 'progressive' else None)
+                            trial, stats = cap_fit(v, f, ids, trial, field, prev, initial if record is not None or continuing else None)
                             indices, current, _ = hair.angles(v, f[ids], np.arange(len(ids)), trial, local)
                             if record is not None and current.shape == initial.shape:
                                 turn = abs(np.angle(np.exp(1j*(current-initial))))
@@ -1059,6 +1109,8 @@ def multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, d
                 break
             else:
                 break
+    if candidate_id is not None and not row.get('progressive'):
+        raise ValueError('requested candidate not found in this search')
     print(row['trials'], row['accepted'], dict(row['rejected']), flush=True)
     return row
 
@@ -1800,7 +1852,7 @@ def replan_face(v, f, ids, layout, work, blender, limit):
 
 def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2, small_first=False,
           scope='body', edge_only=False, pair_nonmanifold=False, long_first=False, slit_rounds=0,
-          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0, init=None):
+          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False, face_seed=None, forward_cluster=False, relocate=0, elastic=False, depth=0, init=None, candidate_id=None):
     edges, adjacent = panels.metrics.build_edges(f)
     if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'face'):
         # Preserve existing joins on multi-face edges when processing a saved atlas.
@@ -2070,7 +2122,7 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
         locked = ~np.isin(np.arange(len(f)), tail)
         tail_growth = plan.cut.hair.field(v, f, tail)
     if multi:
-        history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init))
+        history.append(multi_arap(v, f, layout, labels, weights, edges, adjacent, regions, limit, delta, multi, relocate, depth, init, candidate_id))
     if local_slit:
         history.append(shorten_longest(v, f, layout, labels, ~locked, weights, limit, delta, arap))
     for _ in range(slit_rounds):
@@ -2124,9 +2176,13 @@ def main():
     parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
     parser.add_argument('--elastic-cap', action='store_true', help='guard and relax joined crown charts')
     parser.add_argument('--crease-path', type=int, default=0, help='release 2 to N connected crease edges')
-    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive'),
-                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), progressive closes slits from the input UV')
+    parser.add_argument('--path-init', choices=('rigid','tutte','slim','safe','safe-area','safe-tail','safe-cone','progressive','sliding'),
+                        help='safe modes retry invalid crease moves with positive ARAP steps, optionally targeting 3D area or p95/p99 (safe-tail), sliding adds area floors and tangential motion to progressive closure')
+    parser.add_argument('--path-candidate',type=int,help='one-based candidate in the deterministic first pass')
     args = parser.parse_args()
+    if args.path_candidate is not None and (args.path_candidate<1 or args.path_init not in ('progressive','sliding')
+                                             or args.arap_multi!=1 or args.rounds!=0):
+        parser.error('--path-candidate requires progressive/sliding, --arap-multi 1 and --rounds 0')
     if args.path_init and not args.crease_path:
         parser.error('--path-init requires --crease-path')
     if args.crease_path and (not args.crown_relocate or not 2 <= args.crease_path <= 8):
@@ -2197,7 +2253,7 @@ def main():
             packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                       args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                       args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.crown_relocate, args.elastic_cap, args.crease_path, args.path_init)
+                                      args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown, args.face_seed, args.forward_cluster, args.crown_relocate, args.elastic_cap, args.crease_path, args.path_init, args.path_candidate)
     except NoCandidate as error:
         # A rejected re-unwrap is evidence, not a crash: keep the candidate ledger on disk.
         args.output.parent.mkdir(exist_ok=True, parents=True)
@@ -2229,6 +2285,8 @@ def main():
                 report['crease_path'] = args.crease_path
                 if args.path_init:
                     report['path_init'] = args.path_init
+                    if args.path_candidate is not None:
+                        report['path_candidate'] = args.path_candidate
         report['arap_multi'] = args.arap_multi
         report['arap'] = True
     if args.elastic_cap:
