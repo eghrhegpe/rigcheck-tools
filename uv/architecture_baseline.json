@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "description": "uv/ARCHITECTURE.md 修改标准的棘轮基线；只允许通过治理评审后用 --write-baseline 刷新",
+ "ratchet_keys": [
+  "files_gt_600",
+  "func_args_ge_6",
+  "func_args_ge_10",
+  "funcs_gt_120",
+  "funcs_gt_150",
+  "main_gt_80",
+  "obj_reader_funcs",
+  "manual_obj_parsers",
+  "sys_path_insert_files",
+  "bare_uv_import_files",
+  "dup_groups",
+  "dup_excess"
+ ],
+ "baseline": {
+  "files_gt_600": 8,
+  "func_args_ge_6": 171,
+  "func_args_ge_10": 49,
+  "funcs_gt_120": 27,
+  "funcs_gt_150": 15,
+  "main_gt_80": 10,
+  "obj_reader_funcs": 8,
+  "manual_obj_parsers": 1,
+  "sys_path_insert_files": 58,
+  "bare_uv_import_files": 24,
+  "dup_groups": 4,
+  "dup_excess": 5
+ },
+ "allowed_cycles": [
+  [
+   "uv_legalize",
+   "uv_merge_engine"
+  ]
+ ]
+}

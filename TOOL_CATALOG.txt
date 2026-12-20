@@ -299,6 +299,7 @@ infrastructure/lint/style_census.py
 infrastructure/lint/term_lint.py
 infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
+infrastructure/lint/uv_arch_audit.py
 infrastructure/registry/archive.py
 infrastructure/registry/blender_path.py
 infrastructure/registry/cli_parser.py
