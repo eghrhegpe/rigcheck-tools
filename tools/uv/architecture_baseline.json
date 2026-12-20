@@ -40,7 +40,7 @@
   "bare_uv_import_files": 24,
   "dup_groups": 0,
   "dup_excess": 0,
-  "core_files_gt_600": 1,
+  "core_files_gt_600": 0,
   "core_func_args_ge_6": 55,
   "core_func_args_ge_10": 0,
   "core_funcs_gt_120": 0,
