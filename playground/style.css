@@ -1,10 +1,10 @@
 [hidden]{display:none!important}
 html,body{height:auto;overflow:visible}
-body{min-height:100vh;background:var(--bg);font-size:14px}
+body{min-height:100vh;background:#f3f6fa;font-size:14px}
 .wrap{width:min(1320px,93%);margin:auto}
 header{border-bottom:1px solid var(--line);background:var(--bg-soft)}
 .bar,.intro,.actions,.filebar,.row,.after,button,.tools{display:flex;align-items:center;gap:12px}
-.bar{height:68px}
+.bar{height:62px}
 .bar svg,a,.tag,summary{color:var(--accent)}
 .bar strong{font-size:21px;letter-spacing:-.7px}
 .brand{font-size:16px;color:var(--muted);padding-left:14px;border-left:1px solid var(--line)}
@@ -14,8 +14,8 @@ a:hover{text-decoration:underline}
 .bar a{color:var(--tx);margin-left:6px}
 h1,h2,h3,p{margin:0}
 .intro,.after{justify-content:space-between}
-.intro{margin:clamp(22px,4vh,48px) 0 24px}
-h1{font-size:clamp(26px,3vw,38px);letter-spacing:-1px;line-height:1.22}
+.intro{margin:24px 0 20px}
+h1{font-size:clamp(25px,3vw,32px);letter-spacing:-1px;line-height:1.22}
 p,.after,label,#size,#count,details{color:var(--muted);font-size:13px}
 p{margin-top:8px}
 button,select{background:var(--panel-2);color:var(--tx);border:1px solid var(--line);border-radius:var(--radius-sm);padding:9px 15px;font-weight:600;justify-content:center;transition:var(--ease-ui)}
@@ -25,7 +25,7 @@ button.primary{background:var(--grad-primary);border-color:var(--accent-2);color
 #lang,.tools button,select{padding:6px 12px;font-size:13px}
 .desk{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(375px,1fr);gap:18px}
 .stage,.report{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden;min-width:0;display:flex;flex-direction:column}
-.filebar{padding:15px 20px;border-bottom:1px solid var(--line)}
+.filebar{padding:15px 20px;min-width:0;flex:0 1 43%}
 #name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #size{margin-left:auto;white-space:nowrap}
 .tag{letter-spacing:1px;font:600 11px monospace;background:var(--accent-soft);padding:4px 6px;border-radius:var(--radius-xs)}
@@ -43,7 +43,7 @@ button[aria-pressed=true]{color:var(--accent);background:var(--accent-soft);bord
 #legend{bottom:20px;left:18px;color:var(--muted);font-size:12px;max-width:76%;background:#0d1117c9;padding:5px 9px;border-radius:var(--radius-xs);pointer-events:none}
 #legend.marked:before{content:'●';color:var(--red);margin-right:7px}
 #drop:not([hidden]){display:grid;place-items:center;background:#15313be8;color:var(--accent);border:2px dashed;font-size:20px;pointer-events:none}
-.stats{display:flex;border-top:1px solid var(--line);padding:15px 0}
+.stats{display:flex;flex:1;padding:16px 0}
 .stats div{flex:1;text-align:center;border-right:1px solid var(--line);color:var(--muted);font-size:12px}
 .stats div:last-child{border:none}
 .stats b{display:block;font-size:19px;color:var(--tx);font-variant-numeric:tabular-nums}
@@ -93,3 +93,33 @@ summary{cursor:pointer}
 #scaleTicks span:first-child{text-align:left}
 #scaleTicks span:last-child{text-align:right}
 #faceReading{color:var(--muted)}
+
+/* Keep the shared dark viewer palette inside the 3D stage. */
+header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334b60}
+.overview{display:flex;align-items:center;margin-bottom:18px;border-radius:var(--radius);
+  background:linear-gradient(110deg,#11263a,#123942);--line:#365260}
+.overview #stats{margin:0;padding:14px 0;background:transparent;border:0}
+.overview .tag{background:#204954}
+.overview .stats b{font-size:22px}
+.intro,.report,.after,details,#error{
+  --tx:#15263a;--muted:#506278;--line:#d5dfe8;--panel:#fff;--panel-2:#fff;
+  --bg-soft:#f1f5f9;--accent:#006e66;--accent-2:#006e66;--accent-soft:#e1f6f1;
+  --grad-primary:#00776e;--row-hover:#eff8f7;--focus-ring:#006e66;
+  --warn-tx:#945100;--amber:#945100;--red:#b3263c;color:var(--tx)
+}
+#error{color:var(--red)}
+.report,.stage{box-shadow:0 4px 14px #1020360a}
+.report .row,.actions,.tools{flex-wrap:wrap}
+#items small{background:var(--bg-soft);padding:3px 5px;border-radius:var(--radius-xs);text-align:center}
+#items button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+#count:not(:empty){background:var(--bg-soft);padding:2px 10px;border-radius:var(--radius-pill)}
+#save{color:var(--accent);border-color:currentColor}
+@media(max-width:880px){
+  .overview{display:block;margin-bottom:12px}
+  .filebar{border-bottom:1px solid var(--line);padding:10px 14px}
+  .overview #stats{padding:10px 0}
+  .overview .stats b{font-size:clamp(14px,4vw,20px)}
+  .tools{right:12px;left:12px}
+  .tools button,.actions button{padding-inline:9px}
+  .intro{margin:16px 0}
+}

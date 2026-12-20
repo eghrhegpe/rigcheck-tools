@@ -19,7 +19,7 @@ const words = {
   noOverlap:['Overlap skipped','重叠已跳过'],gray:['Gray indicates missing UVs or texture','灰色表示缺少 UV 或贴图'],
   decoding:['Loading base color…','正在读取底色图…'],pickHint:['Choose the OBJ base color','请选择 OBJ 底色图'],
 
-  title:['Inspect a GLB, VRM or OBJ','检查 GLB/VRM/OBJ 模型'],
+  title:['3D asset inspection','3D 资产体检'],
   privacy:['Drop a GLB, VRM or OBJ into the viewport or open a file. Your model stays in this browser.','拖入 GLB、VRM 或 OBJ，或打开文件。模型只在浏览器本地处理。'],
   demo:['Load demo','载入示例'],open:['Open GLB/VRM/OBJ','打开 GLB/VRM/OBJ'],drop:['Drop one GLB, VRM or OBJ','松开以检查 GLB、VRM 或 OBJ'],
   wire:['Wireframe','线框'],bend:['Illustrative bend','弯曲示意'],report:['Inspection','检查报告'],

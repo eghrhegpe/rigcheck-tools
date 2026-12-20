@@ -28,9 +28,12 @@
     <button id="open" class="primary"><svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M10 14V2m-5 5 5-5 5 5M3 12v5h14v-5"/></svg><span data-t="open"></span></button></div>
   </div>
   <div id="error" role="alert" hidden></div>
+  <div class="overview">
+      <div class="filebar"><span class="tag" id="fmt">GLB</span><strong id="name">…</strong><span id="size"></span></div>
+      <div class="stats" id="stats"></div>
+  </div>
   <div class="desk">
     <section class="stage">
-      <div class="filebar"><span class="tag" id="fmt">GLB</span><strong id="name">…</strong><span id="size"></span></div>
       <div class="shading">
         <label for="shading" data-t="shading"></label>
         <select id="shading" disabled>
@@ -57,7 +60,6 @@
         <div class="zoom"><button id="plus">＋</button><button id="minus">−</button><button id="home">⌂</button></div>
         <div id="legend"></div><div id="drop" data-t="drop" hidden></div>
       </div>
-      <div class="stats" id="stats"></div>
     </section>
     <section class="report">
       <div class="row"><h2 data-t="report"></h2><span class="spacer"></span><label for="preset" data-t="preset"></label><select id="preset"></select></div>
