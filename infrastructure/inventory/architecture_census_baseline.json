@@ -1,0 +1,163 @@
+{
+ "schema": "architecture-census-baseline/v1",
+ "missing_rule_layer": [
+  "papers",
+  "ren_film",
+  "workflows"
+ ],
+ "unwired_rule_scripts": [
+  "hand/hand_gate.py",
+  "ik/ik_cross_audit.py",
+  "mesh/mesh_shape_gate.py",
+  "mesh/mesh_topo_gate.py",
+  "mesh/mesh_verify_weld_mapping.py",
+  "part/part_audit.py",
+  "probes/probe_b24_bind_audit_ab.py",
+  "rig/rig_audit.py",
+  "rig/rig_gate.py",
+  "seam/seam_audit.py",
+  "seam/seam_bone_audit.py",
+  "shell/shell_list_audit.py",
+  "skirt/skirt_audit_chain.py",
+  "skirt/skirt_audit_normals.py",
+  "skirt/skirt_audit_props.py",
+  "skirt/skirt_event_cluster_audit.py",
+  "skirt/skirt_hit_audit.py",
+  "skirt/skirt_proxy_audit.py",
+  "skirt/skirt_truth_semantics_audit.py",
+  "tools/asset/manifest_check.py",
+  "tools/gate/dual_evidence_audit.py",
+  "tools/gate/importability_audit.py",
+  "tools/gate/semantic_bind_audit.py",
+  "tools/gate/side_audit.py",
+  "uv/uv_tex_check.py",
+  "weight/weight_format_check.py",
+  "weight/weight_group_audit.py",
+  "weight/weight_influence_audit.py"
+ ],
+ "duplicate_group_names": [
+  {
+   "token": "asset",
+   "groups": [
+    "asset",
+    "tools/asset"
+   ]
+  },
+  {
+   "token": "body",
+   "groups": [
+    "body",
+    "tools/body"
+   ]
+  },
+  {
+   "token": "glb",
+   "groups": [
+    "glb",
+    "tools/glb"
+   ]
+  },
+  {
+   "token": "part",
+   "groups": [
+    "part",
+    "tools/part"
+   ]
+  },
+  {
+   "token": "probes",
+   "groups": [
+    "diagnostics/probes",
+    "probes"
+   ]
+  },
+  {
+   "token": "rig",
+   "groups": [
+    "rig",
+    "tools/rig"
+   ]
+  },
+  {
+   "token": "uv",
+   "groups": [
+    "tools/uv",
+    "uv"
+   ]
+  },
+  {
+   "token": "viewer",
+   "groups": [
+    "tools/viewer",
+    "viewer"
+   ]
+  },
+  {
+   "token": "weight",
+   "groups": [
+    "tools/weight",
+    "weight"
+   ]
+  }
+ ],
+ "large_groups_without_standard": [
+  "(root)",
+  "anim",
+  "bench_round2_b",
+  "bind",
+  "body",
+  "bone",
+  "core",
+  "diagnostics/probes",
+  "glb",
+  "hair",
+  "hand",
+  "head",
+  "infrastructure/ci",
+  "infrastructure/docs",
+  "infrastructure/lint",
+  "infrastructure/registry",
+  "infrastructure/reports",
+  "mesh",
+  "papers",
+  "part",
+  "parts",
+  "pose",
+  "probes",
+  "rig",
+  "seam",
+  "shell",
+  "shot",
+  "skirt",
+  "split",
+  "tex",
+  "tools/asset",
+  "tools/gate",
+  "tools/geometry",
+  "tools/part",
+  "tools/rig",
+  "tools/uv",
+  "tools/viewer",
+  "uv",
+  "weight",
+  "workflows/binding"
+ ],
+ "noncanonical_groups": [
+  "b1probe",
+  "baselines",
+  "bench_round2_b",
+  "core",
+  "hooks",
+  "papers",
+  "parts",
+  "playground",
+  "probe",
+  "probes",
+  "ren_film",
+  "scripts"
+ ],
+ "layer_root_files": [
+  "workflows"
+ ],
+ "empty_declared_subdirs": []
+}

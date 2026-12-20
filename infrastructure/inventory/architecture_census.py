@@ -1,0 +1,643 @@
+# -*- coding: utf-8 -*-
+"""architecture_census.py — 仓库各组「规则层」测绘 / 体检 / 可执行治理。
+
+与 path_architecture.py 互补：那边量**路径解析与依赖边**，这里量**分组所有权 + 规则层**：
+每个组有哪些脚本、有没有测试/门禁/基线/标准、这些规则接在哪个运行入口、是否只是
+散落脚本（unwired）。三个阶段对应三个子命令：
+
+    map      测绘：各组文件清单、规则层现状、运行入口、组间定位重叠
+    audit    体检：缺规则层、规则未接线、同名组分裂、大组无标准、声明空目录
+    check    治理：按 architecture_census_baseline.json 做增量 ratchet，新债 rc=1
+
+标准文档：同目录 ARCHITECTURE_CENSUS_STANDARD.md。
+输出默认落在 reports_root()/architecture/；均为仓内相对口径，不写本机绝对路径。
+"""
+from __future__ import annotations
+
+import os as _os
+import sys as _sys
+
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from proc_io import atomic_write_text, write_json, run_capture, git_argv  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from paths_hash import reports_root  # noqa: E402
+
+HERE = Path(__file__).resolve().parents[2]
+DEFAULT_BASELINE = Path(__file__).resolve().parent / "architecture_census_baseline.json"
+SCHEMA_MAP = "architecture-census-map/v1"
+SCHEMA_AUDIT = "architecture-census-audit/v1"
+SCHEMA_BASELINE = "architecture-census-baseline/v1"
+
+RULE_WORD = re.compile(
+    r"(^|_)(gate|check|lint|audit|census|contract|standard|policy|validate|verify|guard)(_|$)",
+    re.I,
+)
+STANDARD_DOC = re.compile(r"(STANDARD|README|CONTRACT|ARCHITECTURE).*\.md$", re.I)
+WIRING_FILES = (
+    "hooks/pre-commit",
+    "hooks/pre-push",
+    "toollint.py",
+    "run.py",
+    "infrastructure/ci/testrun.py",
+    "infrastructure/ci/smoke_start.py",
+)
+
+
+def _manifest(root: Path) -> dict:
+    p = Path(root) / "architecture.json"
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _layers(root: Path) -> dict:
+    layers = _manifest(root).get("layers", {})
+    return layers if isinstance(layers, dict) else {}
+
+
+def _group_of(rel: str, layers: dict) -> tuple[str, str, str]:
+    """返回 (组名, 类型, 归属层)。组 = 分层子目录 / 分层自身 / 顶层族目录 / 根级。"""
+    parts = rel.split("/")
+    if len(parts) == 1:
+        return "(root)", "root", ""
+    top = parts[0]
+    if top in layers:
+        if len(parts) >= 3:
+            return f"{top}/{parts[1]}", "layer-subgroup", top
+        return top, "layer", top
+    return top, "family", ""
+
+
+SKIP_TOP = {"tests", "archive", "reports", "legacy", "fixtures", "testdata",
+            ".git", ".work", "__pycache__", "node_modules", "vendor", "fixtures"}
+
+
+def _canonical_scripts(root: Path) -> list[str]:
+    root = Path(root).resolve()
+    try:
+        import registry
+        paths = registry.script_paths(root)
+    except Exception:  # noqa: BLE001
+        paths = []
+    out = []
+    for p in paths:
+        try:
+            out.append(Path(p).resolve().relative_to(root).as_posix())
+        except ValueError:
+            continue
+    return sorted(set(out))
+
+
+def _all_py(root: Path) -> list[str]:
+    """仓内产品 .py（git tracked 优先，回退 rglob）；排除测试/归档/读数等非架构组。"""
+    root = Path(root).resolve()
+    rels = []
+    try:
+        cp = run_capture(git_argv(str(root), "ls-files", "-z", "--", "*.py"), text=False)
+        if cp.returncode == 0:
+            rels = [x.decode("utf-8", "replace") for x in cp.stdout.split(b"\0") if x]
+    except Exception:  # noqa: BLE001
+        rels = []
+    if not rels:
+        rels = [p.relative_to(root).as_posix() for p in root.rglob("*.py")]
+    out = []
+    for rel in rels:
+        parts = rel.split("/")
+        if parts[-1] == "__init__.py":
+            continue
+        if parts[0] in SKIP_TOP or any(x in {".git", ".work", "__pycache__"} for x in parts[:-1]):
+            continue
+        out.append(rel)
+    return sorted(set(out))
+
+
+def _rule_scripts(files: list[str]) -> list[str]:
+    return [f for f in files if RULE_WORD.search(Path(f).stem)]
+
+
+def _entry_kind(src: str) -> str:
+    has_main = "__main__" in src
+    has_arg = "argparse" in src
+    if has_arg and has_main:
+        return "cli"
+    if has_main:
+        return "script"
+    if has_arg:
+        return "module-cli"
+    return "module"
+
+
+def _wiring_corpus(root: Path) -> dict[str, str]:
+    out = {}
+    for rel in WIRING_FILES:
+        p = Path(root) / rel
+        if p.is_file():
+            try:
+                out[rel] = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+    return out
+
+
+def _walk_suffixes(root: Path, suffixes: tuple) -> list[str]:
+    """仓内指定后缀文件（git ls-files 优先；回退 os.walk 并剪掉测试/归档等目录）。"""
+    root = Path(root).resolve()
+    rels = []
+    try:
+        cp = run_capture(git_argv(str(root), "ls-files", "-z"), text=False)
+        if cp.returncode == 0 and cp.stdout:
+            rels = [x.decode("utf-8", "replace") for x in cp.stdout.split(b"\0") if x]
+    except Exception:  # noqa: BLE001
+        rels = []
+    if not rels:
+        for dirpath, dirnames, filenames in _os.walk(root):
+            if Path(dirpath) == root:
+                dirnames[:] = [d for d in dirnames
+                               if d not in SKIP_TOP and not d.startswith(".")]
+            else:
+                dirnames[:] = [d for d in dirnames
+                               if d not in {".git", ".work", "__pycache__", "node_modules", "vendor"}]
+            for fn in filenames:
+                rels.append((Path(dirpath) / fn).relative_to(root).as_posix())
+    out = []
+    for rel in rels:
+        if rel.split("/")[0] in SKIP_TOP:
+            continue
+        if rel.endswith(suffixes):
+            out.append(rel)
+    return sorted(set(out))
+
+
+def _baseline_files(root: Path) -> list[str]:
+    return [r for r in _walk_suffixes(root, (".py", ".json"))
+            if "baseline" in Path(r).stem.lower()]
+
+
+def _standard_docs(root: Path) -> list[str]:
+    return [r for r in _walk_suffixes(root, (".md",))
+            if STANDARD_DOC.search(Path(r).name)]
+
+
+def _global_rules() -> list[dict]:
+    try:
+        from infrastructure.lint import rule_contract
+        return [{"name": k, "tier": v[1], "dep": v[3]}
+                for k, v in rule_contract.RULES.items()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _test_match(stem: str, group_name: str, rel_token: str) -> bool:
+    low = stem.lower()
+    if group_name == "(root)":
+        return False
+    tokens = {group_name.lower(), rel_token.lower(), group_name.split("/")[-1].lower()}
+    for t in tokens:
+        if not t or len(t) < 2:
+            continue
+        if re.search(rf"(^|_){re.escape(t)}(_|$)", low):
+            return True
+    return False
+
+
+def build_map(root: Path) -> dict:
+    root = Path(root).resolve()
+    layers = _layers(root)
+    canonical = set(_canonical_scripts(root))
+    scripts = _all_py(root)
+    grouped = defaultdict(list)
+    meta = {}
+    for rel in scripts:
+        g, kind, layer = _group_of(rel, layers)
+        grouped[g].append(rel)
+        meta[g] = (kind, layer)
+
+    test_files = sorted(p.relative_to(root).as_posix()
+                        for p in (root / "tests").glob("test_*.py"))
+    test_stems = {Path(t).stem: t for t in test_files}
+    baselines = _baseline_files(root)
+    standards = _standard_docs(root)
+    rules = _global_rules()
+    wiring = _wiring_corpus(root)
+    src_cache = {}
+    test_corpus = {}
+    test_imports = {}
+    test_paths = {}
+    import_re = re.compile(r"(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))")
+    path_re = re.compile(r"[A-Za-z0-9_][\w./-]*/")
+    for t in test_files:
+        try:
+            body = (root / t).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            body = ""
+        test_corpus[t] = body
+        toks = set()
+        for m in import_re.finditer(body):
+            mod = m.group(1) or m.group(2) or ""
+            for tok in re.findall(r"[\w.]+", mod):
+                toks.add(tok)
+                toks.add(tok.split(".")[0])
+        test_imports[t] = toks
+        test_paths[t] = set(path_re.findall(body))
+
+    def src(rel: str) -> str:
+        if rel not in src_cache:
+            try:
+                src_cache[rel] = (root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                src_cache[rel] = ""
+        return src_cache[rel]
+
+    groups = {}
+    for name in sorted(grouped):
+        files = sorted(grouped[name])
+        kind, layer = meta[name]
+        token = name.split("/")[-1]
+        rel_token = name.replace("/", "_")
+        tests, test_srcs = [], []
+        group_dots = set()
+        group_stems = {Path(f).stem for f in files}
+        if name != "(root)":
+            group_dots.add(name.replace("/", "."))
+            if "/" not in name and kind == "family":
+                group_dots.add(name)
+        for stem, tpath in test_stems.items():
+            if _test_match(stem, name, rel_token):
+                tests.append(tpath)
+                test_srcs.append(stem)
+        # 源码导入补充：只认真正 import 到该组包/模块的测试，不用普通单词命中
+        path_prefix = name + "/" if "/" in name else None
+        for stem, tpath in test_stems.items():
+            if tpath in tests:
+                continue
+            hit = bool(path_prefix and any(p.startswith(path_prefix)
+                                           for p in test_paths.get(tpath, ())))
+            if not hit:
+                toks = test_imports.get(tpath, set())
+                for tok in toks:
+                    if any(tok == gd or tok.startswith(gd + ".") for gd in group_dots):
+                        hit = True
+                        break
+                    if tok.split(".")[0] in group_stems:
+                        hit = True
+                        break
+            if hit:
+                tests.append(tpath)
+        tests = sorted(set(tests))
+
+        gates = []
+        for f in _rule_scripts(files):
+            body = src(f)
+            wired = []
+            stem = Path(f).stem
+            for wrel, wtext in wiring.items():
+                if re.search(rf"\b{re.escape(stem)}\b", wtext) or f in wtext:
+                    wired.append(wrel)
+            for trel, ttext in test_corpus.items():
+                if re.search(rf"\b{re.escape(stem)}\b", ttext):
+                    wired.append(trel)
+                    break
+            gates.append({
+                "path": f,
+                "entry": _entry_kind(body),
+                "wired_to": sorted(set(wired)),
+            })
+
+        tok_re = re.compile(rf"(^|_){re.escape(token.lower())}(_|$)")
+        if name == "(root)":
+            gbaselines = []
+        else:
+            prefix = name + "/" if kind in ("layer", "layer-subgroup", "family") else ""
+            gbaselines = [b for b in baselines
+                          if (prefix and b.startswith(prefix))
+                          or ("baseline" in Path(b).stem.lower()
+                              and tok_re.search(Path(b).stem.lower()))]
+            gbaselines = sorted(set(gbaselines))
+        if name == "(root)":
+            gstandards = []
+        else:
+            gstandards = [d for d in standards
+                          if d.startswith(name + "/")
+                          or re.search(rf"(^|_){re.escape(token.lower())}(_|$|\.)",
+                                       Path(d).stem.lower())]
+        grules = []
+        for r in rules:
+            dep = r["dep"]
+            if name == "(root)":
+                if "根级" in dep:
+                    grules.append(r)
+                continue
+            if name + "/" in dep or dep.startswith(name):
+                grules.append(r)
+            elif "/" not in name and tok_re.search(dep.lower().replace("/", "_")):
+                grules.append(r)
+
+        has_rule = bool(tests or gates or gbaselines or grules)
+        commands = []
+        if tests:
+            commands.append("python3 -m unittest discover -s tests -p 'test_*.py'")
+        for g in gates:
+            if g["entry"] in ("cli", "script", "module-cli"):
+                commands.append(f"python3 {g['path']} --help" if "arg" in g["entry"] else f"python3 {g['path']}")
+        for r in grules:
+            commands.append(f"python3 toollint.py --tier {r['tier']}  # {r['name']}")
+        wired_flags = []
+        if tests:
+            wired_flags.append("tests/unittest")
+        if any(g["wired_to"] for g in gates):
+            wired_flags.append("gate-wired")
+        if grules:
+            wired_flags.append("toollint-contract")
+        groups[name] = {
+            "group": name,
+            "kind": kind,
+            "layer": layer,
+            "files_count": len(files),
+            "canonical_count": sum(1 for f in files if f in canonical),
+            "noncanonical_files": [f for f in files if f not in canonical],
+            "files": files,
+            "rule_layer": {
+                "exists": has_rule,
+                "tests": tests,
+                "gates": gates,
+                "baselines": gbaselines,
+                "standards": gstandards,
+                "global_rules": grules,
+            },
+            "runtime": {
+                "commands": commands,
+                "wired": wired_flags,
+            },
+        }
+
+    # 声明但为空的层子目录
+    empty_declared = []
+    for lname, spec in sorted(layers.items()):
+        subs = spec.get("subdirs", []) if isinstance(spec, dict) else []
+        for sub in subs if isinstance(subs, list) else []:
+            gname = f"{lname}/{sub}"
+            if gname not in groups:
+                empty_declared.append(gname)
+
+    summary = {
+        "groups": len(groups),
+        "groups_with_rules": sum(1 for g in groups.values() if g["rule_layer"]["exists"]),
+        "groups_without_rules": sum(1 for g in groups.values() if not g["rule_layer"]["exists"]),
+        "scripts": len(scripts),
+        "canonical_scripts": len(canonical),
+        "noncanonical_scripts": sum(1 for f in scripts if f not in canonical),
+        "tests_indexed": len(test_files),
+        "baselines_indexed": len(baselines),
+        "standards_indexed": len(standards),
+    }
+    return {
+        "schema": SCHEMA_MAP,
+        "summary": summary,
+        "groups": groups,
+        "empty_declared_subdirs": sorted(empty_declared),
+    }
+
+
+def audit_map(mp: dict) -> dict:
+    groups = mp.get("groups", {})
+    missing = []
+    unwired = []
+    no_standard = []
+    duplicate_groups = []
+    layer_root_files = []
+    for name, g in sorted(groups.items()):
+        rl = g["rule_layer"]
+        if g["files_count"] and not rl["exists"]:
+            missing.append(name)
+        for gate in rl["gates"]:
+            if not gate["wired_to"]:
+                unwired.append(gate["path"])
+        if g["files_count"] >= 10 and not rl["standards"]:
+            no_standard.append(name)
+        if g["kind"] == "layer" and g["files_count"]:
+            layer_root_files.append(name)
+    # 同名组分裂：tools/uv 与 uv、tools/rig 与 rig 等
+    by_token = defaultdict(list)
+    for name, g in groups.items():
+        if name == "(root)":
+            continue
+        tok = name.split("/")[-1]
+        if g["kind"] in ("family", "layer-subgroup"):
+            by_token[tok].append(name)
+    for tok, names in sorted(by_token.items()):
+        if len(names) > 1:
+            duplicate_groups.append({"token": tok, "groups": sorted(names)})
+
+    findings = {
+        "missing_rule_layer": sorted(missing),
+        "unwired_rule_scripts": sorted(unwired),
+        "duplicate_group_names": duplicate_groups,
+        "large_groups_without_standard": sorted(no_standard),
+        "layer_root_files": sorted(layer_root_files),
+        "noncanonical_groups": sorted(
+            name for name, g in groups.items()
+            if g["files_count"] and g["canonical_count"] == 0 and name != "(root)"
+        ),
+        "empty_declared_subdirs": mp.get("empty_declared_subdirs", []),
+    }
+    summary = {
+        "missing_rule_layer": len(missing),
+        "unwired_rule_scripts": len(unwired),
+        "duplicate_group_names": len(duplicate_groups),
+        "large_groups_without_standard": len(no_standard),
+        "layer_root_files": len(layer_root_files),
+        "noncanonical_groups": sum(1 for n, g in groups.items()
+                                    if g["files_count"] and g["canonical_count"] == 0 and n != "(root)"),
+        "empty_declared_subdirs": len(mp.get("empty_declared_subdirs", [])),
+    }
+    return {"schema": SCHEMA_AUDIT, "summary": summary, "findings": findings}
+
+
+def render_map_md(mp: dict) -> str:
+    lines = ["# 架构测绘（architecture_census map）", "",
+             f"- 组数：{mp['summary']['groups']}（有规则层 {mp['summary']['groups_with_rules']} / "
+             f"无规则层 {mp['summary']['groups_without_rules']}）",
+             f"- 规范脚本：{mp['summary']['scripts']}；测试索引：{mp['summary']['tests_indexed']}",
+             "", "| 组 | 类型 | 文件 | 规则层 | 测试 | 门禁脚本 | 基线 | 全局规则 | 标准 | 运行接线 |",
+             "|---|---|---:|---|---:|---:|---:|---:|---:|---|"]
+    for name, g in sorted(mp["groups"].items()):
+        rl = g["rule_layer"]
+        lines.append(
+            f"| `{name}` | {g['kind']} | {g['files_count']} | "
+            f"{'YES' if rl['exists'] else 'NO'} | {len(rl['tests'])} | "
+            f"{len(rl['gates'])} | {len(rl['baselines'])} | "
+            f"{len(rl['global_rules'])} | {len(rl['standards'])} | "
+            f"{', '.join(g['runtime']['wired']) or '-'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def render_audit_md(aud: dict) -> str:
+    f = aud["findings"]
+    lines = ["# 架构体检（architecture_census audit）", "", "## 汇总", ""]
+    for k, v in aud["summary"].items():
+        lines.append(f"- {k}: {v}")
+    lines += ["", "## 缺规则层的组", "",
+              ", ".join(f"`{x}`" for x in f["missing_rule_layer"]) or "（无）", "",
+              "## 未接线的规则脚本", "",
+              ", ".join(f"`{x}`" for x in f["unwired_rule_scripts"]) or "（无）", "",
+              "## 同名组分裂（独立性/定位问题）", ""]
+    for d in f["duplicate_group_names"]:
+        lines.append(f"- `{d['token']}`: " + " ↔ ".join(f"`{x}`" for x in d["groups"]))
+    if not f["duplicate_group_names"]:
+        lines.append("（无）")
+    lines += ["", "## 大组无标准文档", "",
+              ", ".join(f"`{x}`" for x in f["large_groups_without_standard"]) or "（无）", "",
+              "## 非规范脚本口径的组（独立性/纳管问题）", "",
+              ", ".join(f"`{x}`" for x in f.get("noncanonical_groups", [])) or "（无）", "",
+              "## 声明但为空的分层子目录", "",
+              ", ".join(f"`{x}`" for x in f["empty_declared_subdirs"]) or "（无）"]
+    return "\n".join(lines) + "\n"
+
+
+def write_baseline(path: Path, aud: dict) -> dict:
+    f = aud["findings"]
+    data = {
+        "schema": SCHEMA_BASELINE,
+        "missing_rule_layer": f["missing_rule_layer"],
+        "unwired_rule_scripts": f["unwired_rule_scripts"],
+        "duplicate_group_names": f["duplicate_group_names"],
+        "large_groups_without_standard": f["large_groups_without_standard"],
+        "noncanonical_groups": f.get("noncanonical_groups", []),
+        "layer_root_files": f.get("layer_root_files", []),
+        "empty_declared_subdirs": f.get("empty_declared_subdirs", []),
+    }
+    Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return data
+
+
+def _load_baseline(path: Path) -> dict:
+    p = Path(path)
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def check_audit(aud: dict, baseline: dict) -> dict:
+    f = aud["findings"]
+    checks = {
+        "missing_rule_layer": (set(f["missing_rule_layer"]), set(baseline.get("missing_rule_layer", []))),
+        "unwired_rule_scripts": (set(f["unwired_rule_scripts"]), set(baseline.get("unwired_rule_scripts", []))),
+        "large_groups_without_standard": (set(f["large_groups_without_standard"]),
+                                          set(baseline.get("large_groups_without_standard", []))),
+        "noncanonical_groups": (set(f.get("noncanonical_groups", [])),
+                                set(baseline.get("noncanonical_groups", []))),
+        "layer_root_files": (set(f.get("layer_root_files", [])),
+                             set(baseline.get("layer_root_files", []))),
+        "empty_declared_subdirs": (set(f.get("empty_declared_subdirs", [])),
+                                   set(baseline.get("empty_declared_subdirs", []))),
+    }
+    violations, stale = [], []
+    for key, (cur, base) in checks.items():
+        for item in sorted(cur - base):
+            violations.append({"kind": key, "item": item})
+        for item in sorted(base - cur):
+            stale.append({"kind": key, "item": item})
+    # 同名组分裂：按 token 比较
+    cur_dup = {d["token"]: d["groups"] for d in f["duplicate_group_names"]}
+    base_dup = {d["token"]: d["groups"] for d in baseline.get("duplicate_group_names", [])}
+    for token in sorted(set(cur_dup) - set(base_dup)):
+        violations.append({"kind": "duplicate_group_names",
+                           "item": token, "groups": cur_dup[token]})
+    for token in sorted(set(base_dup) - set(cur_dup)):
+        stale.append({"kind": "duplicate_group_names", "item": token})
+    return {
+        "ok": not violations,
+        "violations": violations,
+        "stale": stale,
+        "current": aud["summary"],
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="仓库分组架构测绘 / 体检 / 增量治理")
+    ap.add_argument("cmd", choices=["map", "audit", "check", "baseline"])
+    ap.add_argument("--root", default=str(HERE))
+    ap.add_argument("--out")
+    ap.add_argument("--md")
+    ap.add_argument("--baseline", default=str(DEFAULT_BASELINE))
+    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    a = ap.parse_args(argv)
+    root = Path(a.root).resolve()
+    arch_dir = reports_root() / "architecture"
+
+    if a.cmd == "map":
+        mp = build_map(root)
+        out = Path(a.out) if a.out else arch_dir / "group_architecture_map.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_json(out, mp, indent=1, newline=True)
+        if a.md:
+            md_path = Path(a.md)
+            md_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(md_path, render_map_md(mp))
+        if not a.quiet:
+            s = mp["summary"]
+            print(f"arch map: groups={s['groups']} with_rules={s['groups_with_rules']} "
+                  f"without_rules={s['groups_without_rules']} scripts={s['scripts']} -> {out}")
+        return 0
+
+    if a.cmd == "audit":
+        mp = build_map(root)
+        aud = audit_map(mp)
+        out = Path(a.out) if a.out else arch_dir / "group_architecture_audit.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_json(out, aud, indent=1, newline=True)
+        if a.md:
+            md_path = Path(a.md)
+            md_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(md_path, render_audit_md(aud))
+        if not a.quiet:
+            print(f"arch audit: missing_rule_layer={aud['summary']['missing_rule_layer']} "
+                  f"unwired={aud['summary']['unwired_rule_scripts']} "
+                  f"dup_groups={aud['summary']['duplicate_group_names']} -> {out}")
+        return 0
+
+    if a.cmd == "check":
+        mp = build_map(root)
+        aud = audit_map(mp)
+        res = check_audit(aud, _load_baseline(Path(a.baseline)))
+        if not a.quiet:
+            print(f"arch check: violations={len(res['violations'])} stale={len(res['stale'])}")
+            for v in res["violations"][:20]:
+                print(f"  NEW {v['kind']}: {v['item']}")
+        return 0 if res["ok"] else 1
+
+    if a.cmd == "baseline":
+        if Path(a.out or DEFAULT_BASELINE).resolve() == DEFAULT_BASELINE.resolve() \
+                and DEFAULT_BASELINE.exists() and not a.force:
+            print("refuse: refreshing the default baseline requires --force")
+            return 2
+        mp = build_map(root)
+        aud = audit_map(mp)
+        data = write_baseline(Path(a.out or DEFAULT_BASELINE), aud)
+        print(f"arch baseline: {len(data)} sections -> {a.out or DEFAULT_BASELINE}")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    raise SystemExit(main())
