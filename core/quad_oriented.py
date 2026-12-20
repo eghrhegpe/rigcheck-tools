@@ -76,23 +76,15 @@ def _edge_dir(poly, edge):
     return None
 
 
-def analyze(V, faces, ring=DEFAULT_RING):
-    """→ dict：朝向传播、组件符号、参考方向可信度、逐四边面有向 sj 采样。
-
-    `V` 为 (nv,3) 坐标，`faces` 为 0-based 多边形索引列表（可混三角/四边）。
-    """
-    V = np.asarray(V, dtype=float)
-    faces = [[int(i) for i in f] for f in faces]
-    nf = len(faces)
-
-    # ---- 边 → 面；只让「恰好 2 面共享」的边参与朝向传播与 2 环 ----
+def _build_edge_map(faces):
+    """边→面映射 + 面邻接；只有恰 2 面共享的边参与朝向传播与参考环。"""
     e2f = defaultdict(list)
     for fi, f in enumerate(faces):
         k = len(f)
         for i in range(k):
             a, b = f[i], f[(i + 1) % k]
             e2f[(a, b) if a < b else (b, a)].append(fi)
-    adj = [[] for _ in range(nf)]
+    adj = [[] for _ in range(len(faces))]
     boundary_edges = nm_edges = 0
     for e, fs in e2f.items():
         if len(fs) == 2:
@@ -102,8 +94,12 @@ def analyze(V, faces, ring=DEFAULT_RING):
             boundary_edges += 1
         else:
             nm_edges += 1
+    return e2f, adj, boundary_edges, nm_edges
 
-    # ---- 朝向传播：相邻面沿共享边必须反向行走 ----
+
+def _propagate_orientation(faces, adj):
+    """按共享边反向行走传播绕向；返回 (flip, comp, conflicts, cid)。"""
+    nf = len(faces)
     flip = np.zeros(nf, dtype=bool)
     seen = np.zeros(nf, dtype=bool)
     comp = np.full(nf, -1, dtype=np.int64)
@@ -133,15 +129,11 @@ def analyze(V, faces, ring=DEFAULT_RING):
                     comp[g] = cid
                     stack.append(g)
         cid += 1
+    return flip, comp, conflicts, cid
 
-    A = np.zeros((nf, 3))
-    for fi, f in enumerate(faces):
-        A[fi] = _newell_area(V[f]) * (-1.0 if flip[fi] else 1.0)
 
-    # ---- 组件：闭合判定 + 有向体积定整体符号 ----
-    comp_of_edge = {}
-    for e, fs in e2f.items():
-        comp_of_edge[e] = comp[fs[0]]
+def _resolve_components(V, faces, flip, A, e2f, comp, cid):
+    """闭合组件用有向体积定整体朝向（朝内则整件翻转）；返回 (closed, inverted) 字典。"""
     open_comps = set()
     for e, fs in e2f.items():
         if len(fs) != 2:
@@ -162,37 +154,12 @@ def analyze(V, faces, ring=DEFAULT_RING):
                 A[idx] = -A[idx]
         else:
             comp_inverted[int(c)] = None     # 开口件：整体方向无定义
+    return comp_closed, comp_inverted
 
-    # ---- 参考方向：逐顶点「除自己以外」的有向面积和（角点法向） ----
-    #
-    # 为什么不用「环内面法向求和」：闭合凸面（立方体）上，除自己之外的面法向和恰好等于
-    # −A_i（闭合面 ΣA=0），参考方向直接反号，整件被误判成倒置（构造样本踩过）。
-    # 逐顶点法向是局部的、不会整面闭合相消；立方体角点给出 45° 方向（sj=0.707>0），
-    # 折叠面给出邻域方向（负值被抓到），两类形状符号都对。
-    #
-    # 面级「四角参考的均值」在对称形状上会相消（立方体一面四角恰好抵消），所以：
-    #   · 角点采样各用自己的角点参考；
-    #   · 中心采样用四角均值，均值相消时**跳过该样本**（记 NaN），不拿自己的法向补位。
-    # 碰过非流形边的面：环境朝向本身没定义，一律判参考不可信（不强行给结论）
-    nm_faces = np.zeros(nf, dtype=bool)
-    for e, fs in e2f.items():
-        if len(fs) > 2:
-            for fi in fs:
-                nm_faces[fi] = True
 
-    Anorm = np.linalg.norm(A, axis=1)
-    vsum = np.zeros((V.shape[0], 3))
-    vabs = np.zeros(V.shape[0])
-    vcnt = np.zeros(V.shape[0], dtype=np.int64)
-    for fi, f in enumerate(faces):
-        for vi in f:
-            vsum[vi] += A[fi]
-            vabs[vi] += Anorm[fi]
-            vcnt[vi] += 1
-
-    # 「双层面」检测：同一顶点上挂着朝向相反（dot < −0.7）的两组面，说明这里是薄片
-    # 正反两层在接缝处被焊在一起（Tripo 白模的常见形态）。此时顶点法向被两侧抵消，
-    # 参考方向即便过了 AGREE_MIN 也是**偏的**——这些面单独标记，不混进倒置统计。
+def _double_layer_faces(faces, A, Anorm):
+    """同一顶点挂正反两层（dot<−0.7）且命中 ≥2 角的面 → 标记为双层面。"""
+    nf = len(faces)
     unit_n = np.zeros((nf, 3))
     for fi in range(nf):
         m = Anorm[fi]
@@ -212,6 +179,40 @@ def analyze(V, faces, ring=DEFAULT_RING):
             if others and float((unit_n[others] @ unit_n[fi]).min()) < -0.7:
                 hits += 1
         double_layer[fi] = hits >= 2
+    return double_layer
+
+
+def _nonmanifold_faces(e2f, nf):
+    """碰到 >2 面共享边的面（环境朝向未定义，参考一律不可信）。"""
+    nm_faces = np.zeros(nf, dtype=bool)
+    for e, fs in e2f.items():
+        if len(fs) > 2:
+            for fi in fs:
+                nm_faces[fi] = True
+    return nm_faces
+
+
+def _compute_reference(V, faces, A, Anorm, nm_faces):
+    """逐角参考法向、可信度分级与原因码。
+
+    返回 (ref, anti, ref_class, agree, ring_n, valid, trust, reason, corner_ref)。
+    为什么不用「环内面法向求和」：闭合凸面（立方体）上，除自己之外的面法向和恰好等于
+    −A_i（闭合面 ΣA=0），参考方向直接反号，整件被误判成倒置（构造样本踩过）。
+    逐顶点法向是局部的、不会整面闭合相消；立方体角点给出 45° 方向（sj=0.707>0），
+    折叠面给出邻域方向（负值被抓到），两类形状符号都对。
+    面级「四角参考的均值」在对称形状上会相消（立方体一面四角恰好抵消），所以：
+      · 角点采样各用自己的角点参考；
+      · 中心采样用四角均值，均值相消时**跳过该样本**（记 NaN），不拿自己的法向补位。
+    """
+    nf = len(faces)
+    vsum = np.zeros((V.shape[0], 3))
+    vabs = np.zeros(V.shape[0])
+    vcnt = np.zeros(V.shape[0], dtype=np.int64)
+    for fi, f in enumerate(faces):
+        for vi in f:
+            vsum[vi] += A[fi]
+            vabs[vi] += Anorm[fi]
+            vcnt[vi] += 1
 
     ref = np.zeros((nf, 3))
     anti = np.full(nf, -1, dtype=np.int64)     # 四角参考中与面反向的角数
@@ -283,8 +284,51 @@ def analyze(V, faces, ring=DEFAULT_RING):
         else:
             ref_class[fi] = REF_MINOR if k == 1 else REF_MAJOR
             reason[fi] = REASON_MIXED
+    return ref, anti, ref_class, agree, ring_n, valid, trust, reason, corner_ref
 
-    # ---- 逐四边面采样 ----
+
+def _quad_partials(p00, p10, p11, p01, u, v):
+    """双线性面在参数 (u,v) 的两个偏导与面积微元分母。"""
+    du = (1.0 - v) * (p10 - p00) + v * (p11 - p01)
+    dv = (1.0 - u) * (p01 - p00) + u * (p11 - p10)
+    den = float(np.linalg.norm(du) * np.linalg.norm(dv))
+    return du, dv, den
+
+
+def _sample_quad_legacy(p00, p10, p11, p01, poly, cref, ref_vec):
+    """历史 5 点口径（四角各用角点参考 + 中心用四角均值），返回 [(sj, 权重)]。"""
+    samp = []
+    for k, (u, v) in enumerate(SAMPLES):
+        du, dv, den = _quad_partials(p00, p10, p11, p01, u, v)
+        if den <= 1e-30:
+            continue
+        if k < 4:
+            n_ref = cref.get(poly[k])
+            if n_ref is None:
+                continue
+        else:
+            if float(np.linalg.norm(ref_vec)) <= 1e-12:
+                continue             # 四角均值相消：不拿自身法向补位
+            n_ref = ref_vec
+        sj = float(np.dot(np.cross(du, dv), n_ref) / den)
+        samp.append((sj, den / 4.0))  # 采样格面积权重
+    return samp
+
+
+def _sample_quad_g9(p00, p10, p11, p01, ref_vec):
+    """契约口径：3×3 高斯内点，统一用四角均值参考；返回 (vals, wts)。"""
+    vals, wts = [], []
+    for u, v in SAMPLES_G9:
+        du, dv, den = _quad_partials(p00, p10, p11, p01, u, v)
+        if den <= 1e-30:
+            continue
+        vals.append(float(np.dot(np.cross(du, dv), ref_vec) / den))
+        wts.append(den / 4.0)
+    return vals, wts
+
+
+def _sample_quads(V, faces, flip, valid, trust, ref, corner_ref):
+    """逐四边面采样（历史 5 点 + g9 契约）；返回各读数数组与汇总样本。"""
     qidx = [fi for fi, f in enumerate(faces) if len(f) == 4]
     quad_id = np.array(qidx, dtype=np.int64)
     sj_min = np.full(len(qidx), np.nan)
@@ -309,25 +353,7 @@ def analyze(V, faces, ring=DEFAULT_RING):
             # 「几何倒置」（实测单面反绕 sj_min=−1）。绕向错误由 `winding_flipped_faces` 单列。
             poly = [poly[0], poly[3], poly[2], poly[1]]
         p00, p10, p11, p01 = V[poly]
-        cref = corner_ref[fi]
-        samp = []
-        for k, (u, v) in enumerate(SAMPLES):
-            du = (1.0 - v) * (p10 - p00) + v * (p11 - p01)
-            dv = (1.0 - u) * (p01 - p00) + u * (p11 - p10)
-            den = float(np.linalg.norm(du) * np.linalg.norm(dv))
-            if den <= 1e-30:
-                continue
-            if k < 4:
-                n_ref = cref.get(poly[k])
-                if n_ref is None:
-                    continue
-            else:
-                if float(np.linalg.norm(ref[fi])) <= 1e-12:
-                    continue             # 四角均值相消：不拿自身法向补位
-                n_ref = ref[fi]
-            sj = float(np.dot(np.cross(du, dv), n_ref) / den)
-            samp.append((sj, den / 4.0))  # 采样格面积权重
-
+        samp = _sample_quad_legacy(p00, p10, p11, p01, poly, corner_ref[fi], ref[fi])
         if samp:
             vals = np.array([x[0] for x in samp], dtype=float)
             wts = np.array([x[1] for x in samp], dtype=float)
@@ -344,16 +370,7 @@ def analyze(V, faces, ring=DEFAULT_RING):
 
         # ---- 契约口径：3×3 高斯内点 ----
         if trust[fi] and float(np.linalg.norm(ref[fi])) > 1e-12:
-            vals9 = []
-            wts9 = []
-            for u, v in SAMPLES_G9:
-                du = (1.0 - v) * (p10 - p00) + v * (p11 - p01)
-                dv = (1.0 - u) * (p01 - p00) + u * (p11 - p10)
-                den = float(np.linalg.norm(du) * np.linalg.norm(dv))
-                if den <= 1e-30:
-                    continue
-                vals9.append(float(np.dot(np.cross(du, dv), ref[fi]) / den))
-                wts9.append(den / 4.0)
+            vals9, wts9 = _sample_quad_g9(p00, p10, p11, p01, ref[fi])
             if vals9:
                 v9 = np.array(vals9)
                 w9 = np.array(wts9)
@@ -361,16 +378,55 @@ def analyze(V, faces, ring=DEFAULT_RING):
                 if float(w9.sum()) > 0:
                     nar_g9[j] = float(w9[v9 <= 0].sum() / w9.sum())
                 all_pairs.append((v9, w9))
+    return (qidx, quad_id, sj_min, neg_cnt, neg_area_ratio, sj_area_mean,
+            nar_p5, sjmin_p5, neg_p5, nar_g9, sjmin_g9, all_vals, all_pairs)
+
+
+def _weighted_p1(all_pairs):
+    """g9 样本按面积权重求 1% 分位；无样本返回 None。"""
+    if not all_pairs:
+        return None
+    vv = np.concatenate([a for a, _ in all_pairs])
+    ww = np.concatenate([b for _, b in all_pairs])
+    order = np.argsort(vv)
+    cw = np.cumsum(ww[order]) / float(ww.sum())
+    return float(vv[order][int(np.searchsorted(cw, 0.01))]) if ww.sum() > 0 else None
+
+
+def analyze(V, faces, ring=DEFAULT_RING):
+    """→ dict：朝向传播、组件符号、参考方向可信度、逐四边面有向 sj 采样。
+
+    `V` 为 (nv,3) 坐标，`faces` 为 0-based 多边形索引列表（可混三角/四边）。
+    """
+    V = np.asarray(V, dtype=float)
+    faces = [[int(i) for i in f] for f in faces]
+    nf = len(faces)
+
+    # ---- 边 → 面、朝向传播 ----
+    e2f, adj, boundary_edges, nm_edges = _build_edge_map(faces)
+    flip, comp, conflicts, cid = _propagate_orientation(faces, adj)
+
+    A = np.zeros((nf, 3))
+    for fi, f in enumerate(faces):
+        A[fi] = _newell_area(V[f]) * (-1.0 if flip[fi] else 1.0)
+
+    # ---- 组件：闭合判定 + 有向体积定整体符号 ----
+    comp_closed, comp_inverted = _resolve_components(V, faces, flip, A, e2f, comp, cid)
+
+    # ---- 参考方向：逐顶点「除自己以外」的有向面积和（角点法向） ----
+    nm_faces = _nonmanifold_faces(e2f, nf)
+    Anorm = np.linalg.norm(A, axis=1)
+    double_layer = _double_layer_faces(faces, A, Anorm)
+    (ref, anti, ref_class, agree, ring_n, valid, trust,
+     reason, corner_ref) = _compute_reference(V, faces, A, Anorm, nm_faces)
+
+    # ---- 逐四边面采样 ----
+    (qidx, quad_id, sj_min, neg_cnt, neg_area_ratio, sj_area_mean,
+     nar_p5, sjmin_p5, neg_p5, nar_g9, sjmin_g9,
+     all_vals, all_pairs) = _sample_quads(V, faces, flip, valid, trust, ref, corner_ref)
 
     pop = np.concatenate(all_vals) if all_vals else np.zeros(0)
-    if all_pairs:
-        vv = np.concatenate([a for a, _ in all_pairs])
-        ww = np.concatenate([b for _, b in all_pairs])
-        order = np.argsort(vv)
-        cw = np.cumsum(ww[order]) / float(ww.sum())
-        p1_g9 = float(vv[order][int(np.searchsorted(cw, 0.01))]) if ww.sum() > 0 else None
-    else:
-        p1_g9 = None
+    p1_g9 = _weighted_p1(all_pairs)
     return {
         "faces": nf, "quads": len(qidx), "quad_face_ids": quad_id,
         "flip": flip, "winding_flipped_faces": int(flip.sum()),
