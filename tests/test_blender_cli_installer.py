@@ -65,5 +65,30 @@ cp -- "$SOURCE" "$2"
             self.assertEqual(calls.read_text().splitlines(), ["."])
 
 
+    def test_rejects_ambiguous_lock_before_creating_cache_or_work(self):
+        valid = b"5.2.5 " + b"a" * 64
+        other = b"5.2.6 " + b"b" * 64
+        for payload in (valid + b"\n" + other + b"\n", valid + b"\n" + other,
+                        valid + b"\n\n", valid, b"", valid + b"\r\n",
+                        valid + b"\0\n", b"<<<<<<< HEAD\n" + valid + b"\n"):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                lock = root / "runtime.lock"
+                lock.write_bytes(payload)
+                cache, work = root / "cache", root / "work"
+                fake = root / "curl"
+                fake.write_text("#!/bin/sh\nexit 77\n", encoding="utf-8")
+                fake.chmod(0o755)
+                env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
+                argv = ["bash", str(ROOT / "infrastructure/ci/install_blender_cli.sh"),
+                        str(lock), str(cache), str(work)]
+                p = run_capture(argv, env=env, timeout=10)
+                self.assertEqual(p.returncode, 2, p.stderr)
+                self.assertIn("invalid Blender Linux x64 lock", p.stderr)
+                self.assertEqual(p.stdout, "")
+                self.assertFalse(cache.exists())
+                self.assertFalse(work.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

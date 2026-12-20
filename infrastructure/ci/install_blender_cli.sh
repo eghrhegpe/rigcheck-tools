@@ -9,8 +9,13 @@ fi
 lock=$1
 cache=$2
 work=$3
-read -r version sha extra < "$lock"
-if [[ ! $version =~ ^([0-9]+\.[0-9]+)\.[0-9]+$ || ! $sha =~ ^[0-9a-f]{64}$ || -n $extra ]]; then
+# Read to EOF; a successful NUL-delimited read means the lock contains NUL.
+# Exactly one LF-terminated record is allowed, even if a second row looks valid.
+record=
+if IFS= read -r -d '' record < "$lock" ||
+    [[ $record != *$'\n' || ${record%$'\n'} == *$'\n'* ]] ||
+    ! read -r version sha extra <<< "${record%$'\n'}" ||
+    [[ ! $version =~ ^([0-9]+\.[0-9]+)\.[0-9]+$ || ! $sha =~ ^[0-9a-f]{64}$ || -n $extra ]]; then
     echo "invalid Blender Linux x64 lock: $lock" >&2
     exit 2
 fi

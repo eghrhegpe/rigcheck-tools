@@ -75,6 +75,8 @@ python _rigcheck/run.py table . --check --staged --only docs-index
 
 `--only` 不顺带重写散文指针、资产事实值或其他自动块。暂存检查不用工作树判词缓存；全量门禁照常运行。不同块的数据源不一定都有暂存视图，不要把 `--staged` 当成已核验所有外仓证据。
 
+UV 架构基线合并后用 `python infrastructure/lint/uv_arch_audit.py --check` 验证；缺失、重复或不合法的额度属于拒判（退出 2），合法基线上的超标仍是退出 1。Blender Linux 锁只保留一条经核验的版本与摘要记录，不用 `union` 保留两行，也不要拆开两侧的版本和摘要重配。
+
 ## 阶段输出物
 
 - 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、依赖边）

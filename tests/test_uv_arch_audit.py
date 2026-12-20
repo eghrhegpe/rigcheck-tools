@@ -3,7 +3,7 @@
 import io
 import json
 import sys
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -57,3 +57,50 @@ def test_new_import_cycle_rejected(tmp_path):
     rc, out = _run(["--root", str(root), "--baseline", str(baseline), "--check"])
     assert rc == 1, out
     assert "新增 import 环" in out and "uv_a" in out and "uv_b" in out
+
+
+def test_incomplete_or_ambiguous_baseline_is_refused(tmp_path):
+    root = tmp_path / "repo"
+    uv_dir = root / "uv"
+    uv_dir.mkdir(parents=True)
+    (uv_dir / "uv_a.py").write_text(
+        "def f(a,b,c,d,e,f):\n    return a + b + c + d + e + f\n", encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    args = ["--root", str(root), "--baseline", str(baseline), "--check"]
+    valid = {k: 0 for k in audit.RATCHET_KEYS}
+    for updates, missing, suffix, why in (
+        ({}, {"func_args_ge_6"}, "", "func_args_ge_6"),
+        ({"typo": 0}, set(), "", "typo"),
+        ({"func_args_ge_6": True}, set(), "", "func_args_ge_6"),
+        ({"func_args_ge_6": "100"}, set(), "", "func_args_ge_6"),
+        ({"func_args_ge_6": 99.5}, set(), "", "func_args_ge_6"),
+        ({"func_args_ge_6": -1}, set(), "", "func_args_ge_6"),
+        ({}, set(), ', "func_args_ge_6": 100', "func_args_ge_6"),
+    ):
+        caps = {k: v for k, v in (valid | updates).items() if k not in missing}
+        doc = '{"baseline": ' + json.dumps(caps)[:-1] + suffix + '}, "allowed_cycles": []}'
+        baseline.write_text(doc, encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc, out = _run(args)
+        assert rc == 2, (rc, out, err.getvalue())
+        assert "CHECK OK" not in out and why in err.getvalue(), err.getvalue()
+        assert baseline.read_text(encoding="utf-8") == doc
+
+
+def test_baseline_metadata_cannot_disagree_with_the_current_schema(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    args = ["--root", str(tmp_path), "--baseline", str(baseline), "--check"]
+    caps = {k: 0 for k in audit.RATCHET_KEYS}
+    valid = {"version": 1, "ratchet_keys": list(audit.RATCHET_KEYS),
+             "baseline": caps, "allowed_cycles": [["uv_a", "uv_b"]]}
+    baseline.write_text(json.dumps(valid), encoding="utf-8")
+    assert _run(args)[0] == 0
+    for update in ({"version": 2}, {"ratchet_keys": []},
+                   {"allowed_cycles": ["uv_a"]}, {"allowed_cycles": [[""]]}):
+        baseline.write_text(json.dumps(valid | update), encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc, out = _run(args)
+        assert rc == 2, (rc, out, err.getvalue())
+        assert next(iter(update)) in err.getvalue()

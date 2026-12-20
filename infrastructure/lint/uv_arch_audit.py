@@ -181,14 +181,50 @@ def audit_tree(root):
     return dict(metrics), details, graph
 
 
+def _unique_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError(f"重复字段: {key}")
+        fields[key] = value
+    return fields
+
+
+def _baseline_policy(baseline):
+    if not isinstance(baseline, dict) or not isinstance(baseline.get("baseline"), dict):
+        raise ValueError("baseline 必须是额度对象")
+    version = baseline.get("version", 1)
+    if type(version) is not int or version != 1:
+        raise ValueError(f"不支持的 version: {version!r}")
+    expected = set(RATCHET_KEYS)
+    base = baseline["baseline"]
+    missing, unknown = expected - base.keys(), base.keys() - expected
+    if missing or unknown:
+        raise ValueError(f"额度键不匹配；缺少 {sorted(missing)}，未知 {sorted(unknown)}")
+    for key in RATCHET_KEYS:
+        if type(base[key]) is not int or base[key] < 0:
+            raise ValueError(f"{key} 的额度必须是非负整数")
+    if "ratchet_keys" in baseline:
+        keys = baseline["ratchet_keys"]
+        if (not isinstance(keys, list) or len(keys) != len(RATCHET_KEYS)
+                or any(not isinstance(key, str) for key in keys) or set(keys) != expected):
+            raise ValueError("ratchet_keys 与当前门禁不同")
+    cycles = baseline.get("allowed_cycles", [])
+    if (not isinstance(cycles, list) or any(
+            not isinstance(cycle, list) or not cycle
+            or any(not isinstance(module, str) or not module for module in cycle)
+            for cycle in cycles)):
+        raise ValueError("allowed_cycles 必须是非空模块名列表组成的列表")
+    return base, {tuple(sorted(cycle)) for cycle in cycles}
+
+
 def check_baseline(metrics, details, baseline):
-    """对比基线，返回违规描述列表（空 = 通过）。"""
-    allowed_cycles = {tuple(sorted(c)) for c in baseline.get("allowed_cycles", [])}
-    base = baseline.get("baseline", {})
+    """返回违规列表；基线不合法则拒判，而非跳过对应规则。"""
+    base, allowed_cycles = _baseline_policy(baseline)
     violations = []
     for key in RATCHET_KEYS:
-        if key in base and metrics.get(key, 0) > int(base[key]):
-            violations.append("%s: %d > 基线 %d" % (key, metrics.get(key, 0), int(base[key])))
+        if metrics.get(key, 0) > base[key]:
+            violations.append("%s: %d > 基线 %d" % (key, metrics.get(key, 0), base[key]))
     for cycle in details.get("import_cycles", []):
         if tuple(sorted(cycle)) not in allowed_cycles:
             violations.append("新增 import 环（未登记允许清单）: %s" % " -> ".join(cycle))
@@ -234,8 +270,12 @@ def main(argv=None):
         if not baseline_path.is_file():
             print("uv_arch_audit: 缺少基线 %s（先 --write-baseline）" % baseline_path, file=sys.stderr)
             return 2
-        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-        violations = check_baseline(metrics, details, baseline)
+        try:
+            baseline = json.loads(baseline_path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
+            violations = check_baseline(metrics, details, baseline)
+        except (OSError, ValueError) as err:
+            print(f"uv_arch_audit: 无法使用基线 {baseline_path}: {err}", file=sys.stderr)
+            return 2
         if violations:
             for item in violations:
                 print("VIOLATION: " + item)
