@@ -13,16 +13,16 @@
 
 口径：`hand/hand_*.py`，不含 `__init__.py`；由 `python3 infrastructure/lint/style_census.py --tree hand` 现算。
 
-- 规模：**20 个模块 / 2,486 行**；其中 **17 个业务/公共模块 + 3 个 core 兼容壳**（新增 `hand_chain_common.py`、`hand_web_common.py`、`hand_stub_common.py`）。
-- 函数：**101 个**；`main > 80 行` 仅剩 **1/11**（`hand_dead_probe` 97）；`hand_follow`、`hand_joint_ring`、`hand_closeup`、`hand_stub_mound`、`hand_stub_del` 的 `main` 已拆到 49–70 行（`hand_stub_mound` 60 行达目标，`hand_stub_del` 70/`hand_closeup` 69 在硬上限 80 内）。
-- 最大文件：`hand_finger_bones.py`(281 行，仍在 300 行预算内)、`hand_accept.py`(208)、`hand_follow.py`(188)、`hand_closeup.py`(178)、`hand_gate.py`(171)、`hand_pose.py`(169)。
-- 导入形态：10/14 业务模块可在无 bpy 的纯 Python 下 import；`hand_gate.py`、`hand_dead_probe.py`、`hand_fit.py` 在模块顶层直接 `import bpy`，`hand_region.py` 在顶层依赖 `mathutils`；这 4 个模块拆分前不能直接做纯 Python 单测。
+- 规模：**20 个模块 / 2,661 行**；其中 **17 个业务/公共模块 + 3 个 core 兼容壳**（`hand_chain_common.py`、`hand_web_common.py`、`hand_stub_common.py`）。
+- 函数：**135 个**；`main > 80 行` **0/12**（原 `hand_dead_probe` 97 行已拆到 66 行；`hand_gate` 已改造成 `main(argv=None)` + 阶段函数）。
+- 最大文件：`hand_finger_bones.py`(281 行，仍在 300 行预算内)、`hand_gate.py`(244)、`hand_dead_probe.py`(224)、`hand_accept.py`(208)、`hand_follow.py`(188)、`hand_closeup.py`(178)。
+- 导入形态：原 4 个阻塞模块 `hand_gate.py`、`hand_dead_probe.py`、`hand_fit.py`（`bpy`）与 `hand_region.py`（`mathutils`）已加导入守卫/延迟，可在无 bpy 的纯 Python 下 import 纯 helper；运行时向量/Blender 操作仍走真实 Blender。
 - 重复扫描：`style_census` 近重复函数体 0 组 / 0 函数；`dupe_audit` 只命中 CLI 引导、`ensure_utf8_stdio` 等短样板，无算法重复。
-- 特殊形态：`hand_gate.py` 没有 `main()`，在模块顶层读 `sys.argv` 并执行门禁；`hand_fit.py` 只有 `run()`；这两个文件拆分时必须先把“参数/加载/判据/输出”与顶层副作用分离。
+- 特殊形态：`hand_gate.py` 已消除 import 期执行并改为 `main(argv=None)`；`hand_fit.py` 保留 `run()` 入口，内部拆为 `side_record`/`side_weights`；`hand_dead_probe.py` 环境变量改为运行时 `parse_env`，不再在 import 期读 `SIDE/DISP/PAD`。
 
 ## 4. 测试体检
 
-基线验证：`testrun.py` hand 相关 17 文件 **14 PASS / 3 SKIP**（SKIP 为 `test_hand_views.py`、`test_hand_finger_bones_smoke.py`、`test_hand_web_smoke.py`；真实 Blender 均已跑通）；`test_snapshot.py` 需要外置参照 blend，本工作区实际跳过，不算覆盖。
+基线验证：`testrun.py` hand 相关 22 文件 **18 PASS / 4 SKIP**（SKIP 为 `test_hand_views.py`、`test_hand_finger_bones_smoke.py`、`test_hand_web_smoke.py`、`test_hand_phase4_smoke.py`；真实 Blender 均已跑通）；`test_snapshot.py` 需要外置参照 blend，本工作区实际跳过，不算覆盖。
 
 | 模块 | 现有测试 | 覆盖判断 | 拆分前还缺什么 |
 |---|---|---|---|
@@ -36,10 +36,10 @@
 | `hand_closeup.py` | `test_hand_closeup.py`（world_verts/axes_of/hand_center/选项解析/左右符号）、`test_family_ownership.py` | 纯取景函数已补 | 相机/出图/JSON 主流程无集成测试（需渲染夹具，留待实测） |
 | `hand_stub_mound.py` | `test_hand_stub_mound.py`（`mound`）、`test_hand_stub_common.py`、`test_hand_web_smoke.py`（真实 Blender 选管/写回/重数/JSON） | 纯仿射、选管与主流程冒烟已覆盖 | 真实六指资产阈值仍需实测；径向行为见 §8 |
 | `hand_stub_del.py` | `test_hand_stub_common.py`、`test_hand_web_smoke.py`（真实 Blender bmesh 删面 24/洞口环 8 点塌 1/重数） | 共享选管与主流程冒烟已覆盖 | 真实六指资产并指形态需实测 |
-| `hand_gate.py` | 无 | 顶层脚本、无 `main` | 五条门禁与 mask skew 判定无测试，且模块不可纯 import |
-| `hand_dead_probe.py` | 无 | 顶层 `import bpy` | `base()` 纯函数与归因主流程无测试 |
-| `hand_fit.py` | 无 | 顶层 `import bpy` | 错配读数主流程无测试 |
-| `hand_region.py` | 仅 `test_snapshot.py`（本工作区跳过） | MASK-v1 核心无纯单测 | `palm_frame`/`mask_indices`/`digest`/`palm_frame_v2` 需 Blender/mathutils 夹具 |
+| `hand_gate.py` | `test_hand_gate.py`（选骨/权重/指标/门禁边界/归属审计）、`test_hand_phase4_smoke.py`（真实 Blender 正常放行与缺参退出） | 纯 helper 与主流程冒烟已覆盖 | mask skew/commit 分支与 A0 判红主流程仍需真实异常资产夹具 |
+| `hand_dead_probe.py` | `test_hand_dead_probe.py`（命名/环境/控骨/盒选点/位移分类/权重归因）、`test_hand_phase4_smoke.py`（真实 Blender 正常归因 + EXCITATION_INERT） | 纯 helper 与主流程冒烟已覆盖 | 真实 rigify 控制骨与约束静音场景仍需实测 |
+| `hand_fit.py` | `test_hand_fit.py`（手组选择/阈值/权重读取）、`test_hand_phase4_smoke.py`（真实 Blender 读数与 NO_ARMATURE） | 纯 helper 与主流程冒烟已覆盖 | 真实资产左右手缺组/多网格选择仍需实测 |
+| `hand_region.py` | `test_hand_region.py`（常量/摘要/纯 import）、`test_hand_phase4_smoke.py`（真实 Blender palm_frame/mask_indices/v2/_jacobi） | MASK-v1 核心已有纯测与 Blender 夹具覆盖 | 真实资产 golden digest 回归仍需参照 blend |
 | `hand_finger_count`/`geo_guard`/`views` 转发壳 | `test_finger_count.py`、`test_mesh_guard.py`、`test_hand_views.py`、`test_core_shared_tools.py` | 核心实现有测试 | 转发壳只需单源别名断言，不需重复测逻辑 |
 
 结论：**纯判据层已基本补齐，主流程层和 3 个 bpy 顶层脚本明显不完善；在补 Blender 夹具/冒烟前不能直接大拆主流程。**
@@ -95,7 +95,7 @@
 2. **Phase 1（已完成，试点）**：`hand_finger_bones.py:main` 已拆为 `_parse_options` / `_build_tubes` / `tube_path` / `rank_tube_names` / `weights_for_f` / `bone_segments` / `_create_bones` / `_assign_weights` / `_verify_positions` / `_verify_pose_leak` / `_save_outputs`；顺带修复 `names` 与 `tubes` 下标错配（原按投影排序 append 后 zip 原 tubes）。`main` 48 行，纯 helper 已补单测，真实 Blender 合成夹具跑通建骨/权重/POS/POSE/JSON。
 3. **Phase 2（已完成）**：新增 `hand_chain_common.py`（纯指链/边统计/权重平滑）与 `hand_web_common.py`（bpy 上下文加载），拆 `hand_web_cut` / `hand_web_blend` / `hand_accept` 主流程；`hand_accept` 修复整身件重复追加 cross/coverage SKIP 行；`test_hand_web_smoke.py` 真实 Blender 跑通三脚本。
 4. **Phase 3（已完成）**：拆 `hand_follow.py`（`segment_regions`/`displacement_stats`/`apply_follow_metrics`/驱动 helper）、`hand_joint_ring.py`（`weighted_region`/`joint_planes`/细分/保存 helper）、`hand_closeup.py`（`_parse_options`/`side_signs`）、`hand_stub_mound.py`/`hand_stub_del.py`（共享 `hand_stub_common.py` 的选项与最瘦指管选择）；`hand_web_common.py` 增 `curl_fingers`/`evaluated_world` 并让 `hand_web_cut` 复用；`test_hand_web_smoke.py` 真实 Blender 覆盖扩展为 blend/cut/accept/joint_ring/follow/stub_mound/stub_del 七脚本；`hand_stub_mound` 文档与实现（基座环径向乘 `rad`）对齐。
-5. **Phase 4（高风险，后置）**：`hand_gate.py` 先改造成 `main(argv=None)` + 阶段函数并消除 import 期执行；`hand_dead_probe.py`、`hand_fit.py` 把 bpy import 延迟/加 guard；`hand_region.py` 待有 mathutils/bpy 夹具后再决定是否把纯 PCA 抽为可单测 helper（优先留原位）。
+5. **Phase 4（已完成）**：`hand_gate.py` 改为 `main(argv=None)` + 阶段函数（`precheck_a0`/`side_metrics`/`gate_checks`/`chain_mass`/`geometry_weight_audit` 等），消除 import 期执行；`hand_dead_probe.py` 加 bpy 守卫、环境变量改 `parse_env`、`main` 拆出命名/控制骨/盒/分类/权重 helper；`hand_fit.py` 加 bpy/mathutils 守卫并拆 `pick_hand_group`/`count_weight_thresholds`/`side_weights`/`side_record`；`hand_region.py` 加 mathutils 守卫并把两版 palm_frame 共用 `_region_points`/`_build_frame`；新增 4 个纯测文件与 `test_hand_phase4_smoke.py` 真实 Blender 冒烟。
 6. **暂不动**：`hand_views.py` / `hand_finger_count.py` / `hand_geo_guard.py` 转发壳；`hand_region.py` 的 MASK-v1 口径；所有既有入口文件名与报告路径。
 
 ## 7. 验证
@@ -104,7 +104,8 @@ export PYTHONPATH=/home/user/dev/_tools/pylib:$PWD
 python3 infrastructure/ci/testrun.py test_hand_accept test_hand_finger_bones test_hand_pose \
   test_hand_views test_hand_web_blend test_hand_web_cut test_hand_follow test_hand_joint_ring \
   test_hand_stub_mound test_hand_stub_common test_hand_closeup test_hand_chain_common \
-  test_hand_web_smoke test_hand_finger_bones_smoke test_finger_count test_run_hand test_mesh_guard
+  test_hand_web_smoke test_hand_finger_bones_smoke test_hand_gate test_hand_dead_probe \
+  test_hand_fit test_hand_region test_hand_phase4_smoke test_finger_count test_run_hand test_mesh_guard
 python3 infrastructure/lint/style_census.py --tree hand
 python3 infrastructure/lint/dupe_audit.py --dir hand --min 6 --mode both
 python3 tests/test_dep_direction.py
@@ -114,10 +115,11 @@ python3 toollint.py --tier fast
 blender -b --factory-startup --python-exit-code 1 -P tests/test_hand_views.py
 blender -b --factory-startup --python-exit-code 1 -P tests/test_hand_web_smoke.py
 blender -b --factory-startup --python-exit-code 1 -P tests/test_hand_finger_bones_smoke.py
+blender -b --factory-startup --python-exit-code 1 -P tests/test_hand_phase4_smoke.py
 ```
 
 ## 8. 已知风险（拆分前必须记住）
-- `hand_gate.py` / `hand_dead_probe.py` / `hand_fit.py` 顶层直接依赖 bpy，导入即失败；测试和拆分前先分离副作用。
+- `hand_gate.py` / `hand_dead_probe.py` / `hand_fit.py` 的 bpy 导入已守卫、可纯 import，但实际加载 blender 文件/姿态/网格仍需真实 Blender；`hand_region.py` 的 mathutils 已守卫，向量函数仍需 Blender mathutils。
 - `hand_stub_mound.mound` 的基座环轴向坐标不变但径向会乘 `rad`（1.35×），现已在 docstring 明示并由 `test_hand_stub_mound.py` 锁定；若产品语义要求基座环完全不动，需要单独改实现并同步测试。
 - `test_snapshot.py` 在本工作区没有参照 blend，打印 PASS 但实际跳过；不能把它算作 `hand_region` 覆盖。
-- 带 `main` 脚本中，`hand_finger_bones` / `hand_web_cut` / `hand_web_blend` / `hand_accept` / `hand_follow` / `hand_joint_ring` / `hand_stub_mound` / `hand_stub_del` 已有真实 Blender 合成夹具冒烟（`hand_pose` 被 accept 间接覆盖）；`hand_closeup` 相机/出图主流程与 `hand_dead_probe` 仍无真实 Blender 集成测试，`hand_gate`/`hand_fit`/`hand_region` 仍属 Phase 4 高风险后置。
+- 带 `main`/`run` 脚本中，`hand_finger_bones` / `hand_web_cut` / `hand_web_blend` / `hand_accept` / `hand_follow` / `hand_joint_ring` / `hand_stub_mound` / `hand_stub_del` / `hand_dead_probe` / `hand_fit` / `hand_gate` / `hand_region` 已有合成 Blender 夹具冒烟或纯测 + 真实 Blender 冒烟（`hand_pose` 被 accept 间接覆盖）；仅 `hand_closeup` 相机/出图主流程仍无真实 Blender 集成测试。

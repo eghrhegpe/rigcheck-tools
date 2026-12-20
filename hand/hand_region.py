@@ -13,7 +13,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import math, json
 from paths_hash import text_digest  # noqa: E402  摘要唯一实现
-from mathutils import Vector
+try:
+    from mathutils import Vector
+except ModuleNotFoundError:          # 纯 Python 可 import；调用向量函数需 Blender mathutils
+    Vector = None
 
 VERSION = "MASK-v1"
 VERSION2 = "MASK-v2"   # 候选：轴=前臂指向，尺度=掌长(head->中指骨根)；不改 v1
@@ -50,19 +53,20 @@ def _jacobi(M):
     return [vals[i] for i in idx], [vecs[i] for i in idx]
 
 
-def palm_frame(co, head, tail):
-    """返回 dict(origin, u, v, w, Lpalm, lam, n)。锚点/尺度即上面冻结的口径。"""
-    L = (tail - head).length
-    u0 = (tail - head) / L
+def _region_points(co, head, u0, L):
+    """取掌轴 t∈[TMIN,1] 且径向 ≤RAD_EST·L 的顶点（palm_frame 两版本共用）。"""
     pts = []
     for c in co:
         d = c - head
         tc = min(max(d.dot(u0), 0.0), L)
         if tc / L >= TMIN and (d - u0 * tc).length <= RAD_EST * L:
             pts.append(c)
+    return pts
+
+
+def _build_frame(pts, u0, extra=None):
+    """由掌区点云 PCA 细化掌轴并组装 frame（palm_frame 两版本共用）。"""
     n = len(pts)
-    if n < 20:
-        return None
     c0 = sum(pts, Vector((0, 0, 0))) / n
     M = [[0.0] * 3 for _ in range(3)]
     for q in pts:
@@ -79,7 +83,20 @@ def palm_frame(co, head, tail):
     proj = [(q - c0).dot(u) for q in pts]
     lo = min(proj)
     Lp = (max(proj) - lo) or 1e-6
-    return dict(origin=c0 + u * lo, u=u, v=v, w=w, Lpalm=Lp, lam=lam, n=n)
+    out = dict(origin=c0 + u * lo, u=u, v=v, w=w, Lpalm=Lp, lam=lam, n=n)
+    if extra:
+        out.update(extra)
+    return out
+
+
+def palm_frame(co, head, tail):
+    """返回 dict(origin, u, v, w, Lpalm, lam, n)。锚点/尺度即上面冻结的口径。"""
+    L = (tail - head).length
+    u0 = (tail - head) / L
+    pts = _region_points(co, head, u0, L)
+    if len(pts) < 20:
+        return None
+    return _build_frame(pts, u0)
 
 
 def mask_indices(co, fr):
@@ -111,30 +128,7 @@ def palm_frame_v2(co, head, axis, Lpalm_hint):
     L = float(Lpalm_hint)
     if L <= 1e-6:
         return None
-    pts = []
-    for c in co:
-        d = c - head
-        tc = min(max(d.dot(u0), 0.0), L)
-        if tc / L >= TMIN and (d - u0 * tc).length <= RAD_EST * L:
-            pts.append(c)
-    n = len(pts)
-    if n < 20:
+    pts = _region_points(co, head, u0, L)
+    if len(pts) < 20:
         return None
-    c0 = sum(pts, Vector((0, 0, 0))) / n
-    M = [[0.0] * 3 for _ in range(3)]
-    for q in pts:
-        d = q - c0
-        for a in range(3):
-            for b in range(3):
-                M[a][b] += d[a] * d[b] / n
-    lam, vecs = _jacobi(M)
-    u = vecs[0]
-    if u.dot(u0) < 0:
-        u = -u
-    v = vecs[1]
-    w = u.cross(v).normalized()
-    proj = [(q - c0).dot(u) for q in pts]
-    lo = min(proj)
-    Lp = (max(proj) - lo) or 1e-6
-    return dict(origin=c0 + u * lo, u=u, v=v, w=w, Lpalm=Lp, lam=lam, n=n,
-                version=VERSION2, axis_src="forearm")
+    return _build_frame(pts, u0, {"version": VERSION2, "axis_src": "forearm"})
