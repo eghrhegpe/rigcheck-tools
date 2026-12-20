@@ -43,6 +43,32 @@ def row(path, raw, revision):
                          for item in checks if str(item.get("code","")).startswith("STRUCT_")],
             "checks":selected}
 
+THEME_TOKENS = (
+    "--bg", "--bg-soft", "--panel", "--panel-2", "--line", "--tx", "--muted",
+    "--accent", "--accent-soft", "--grad-primary", "--green", "--amber", "--red",
+    "--warn-tx", "--warn-bg", "--warn-line", "--focus-ring", "--radius", "--radius-sm",
+    "--radius-pill",
+)
+
+def theme_css(viewer_css):
+    """Stage only the Viewer design variables; never import its page layout."""
+    clean = re.sub(r"/\*.*?\*/", "", viewer_css, flags=re.S)
+    root = re.match(r"\s*:root\s*\{([^{}]*)\}", clean)
+    pairs = re.findall(r"(--[a-z0-9-]+)\s*:\s*([^;{}]+);", root.group(1) if root else "")
+    owned = {}
+    for key, value in pairs:
+        if key in THEME_TOKENS:
+            if key in owned:
+                raise ValueError(f"重复 Viewer 变量: {key}")
+            owned[key] = value.strip()
+    missing = set(THEME_TOKENS) - owned.keys()
+    if missing:
+        raise ValueError("缺少 Viewer 变量: " + ", ".join(sorted(missing)))
+    return "/* Generated from defect_viewer/viewer.css */\n:root {\n" + "".join(
+        f"  {key}:{owned[key]};\n" for key in THEME_TOKENS
+    ) + "}\n"
+
+
 def build(reports, revision, output, preview=None):
     revision = git(reports, "rev-parse","--verify",revision+"^{commit}").decode().strip()
     paths = git(reports,"ls-tree","-rz","--name-only",revision,"gate").decode().split("\0")
@@ -51,8 +77,10 @@ def build(reports, revision, output, preview=None):
     if not cases or len(cases) != len({(r["asset"],r["name"],r["version"]) for r in cases}):
         raise ValueError("report catalog is empty or has duplicate case identities")
     output.mkdir(parents=True, exist_ok=True)
-    for p in ("index.html","app.mjs","style.css"):
+    for p in ("index.html","app.mjs","semantics.mjs","style.css"):
         shutil.copyfile(Path(__file__).with_name(p),output/p)
+    viewer = Path(__file__).resolve().parents[1] / "defect_viewer" / "viewer.css"
+    (output/"theme.css").write_text(theme_css(viewer.read_text(encoding="utf-8")),encoding="utf-8")
     if preview:
         images={Path(x["asset"]).name:x for x in json.loads(preview.read_text()) if x.get("image")}
         for r in cases:

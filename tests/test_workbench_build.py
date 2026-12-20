@@ -1,5 +1,6 @@
 import unittest
-from workbench.build import row
+from pathlib import Path
+from workbench.build import row, theme_css
 
 PATH = "gate/角色/角色-常服-v1_g1gate.json"
 PIN = "1" * 40
@@ -34,5 +35,22 @@ class SnapshotContract(unittest.TestCase):
     def test_traversal_not_accepted(self):
         with self.assertRaisesRegex(ValueError,"invalid report"):
             row("gate/../角色-常服-v1_g1gate.json",self.report(),PIN)
+class ThemeContract(unittest.TestCase):
+    def test_viewer_theme_exports_values_not_page_layout(self):
+        viewer = (Path(__file__).resolve().parents[1] / "defect_viewer" / "viewer.css").read_text(encoding="utf-8")
+        theme = theme_css(viewer)
+        self.assertIn("--panel:#151c26", theme)
+        self.assertIn("--grad-primary:linear-gradient", theme)
+        self.assertNotIn("overflow:hidden", theme)
+        self.assertNotIn("--rail-w", theme)
+
+    def test_missing_or_duplicate_token_refuses_drift(self):
+        viewer = (Path(__file__).resolve().parents[1] / "defect_viewer" / "viewer.css").read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "缺少"):
+            theme_css(viewer.replace("--focus-ring:", "--focus-missing:"))
+        with self.assertRaisesRegex(ValueError, "重复"):
+            theme_css(viewer.replace("--red:", "--red:#000; --red:"))
+
+
 if __name__=="__main__":
     unittest.main()

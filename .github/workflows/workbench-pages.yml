@@ -26,6 +26,7 @@ jobs:
           [[ "$REPORTS_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
           python3 -m unittest discover -s tests -p test_workbench_build.py
           node --check workbench/app.mjs
+          node --test workbench/semantics.test.mjs
           reports="$(mktemp -d)"
           git -C "$reports" init -q
           git -C "$reports" remote add origin https://github.com/eghrhegpe/rigcheck-data.git

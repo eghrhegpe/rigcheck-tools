@@ -1,12 +1,12 @@
+import {result, execution, strongest, finding as labelFinding} from "./semantics.mjs";
 const el=(id)=>document.getElementById(id);
 const txt=(id,value)=>{el(id).textContent=value};
-const labels={BLOCKED:"已阻断",PASS:"通过",PASS_WITH_LIMITS:"带限制通过",UNVERIFIED:"未验证"};
 const modes=["summary","compare","uv","evidence"];
 const routes=[["summaryLink","summary"],["compareLink","compare"],["uvLink","uv"]];
 let data,groups;
 const group=(r)=>r.asset+"｜"+r.name;
 const machine=(r,code)=>r.checks[code]?.exec==="OK"?r.checks[code]:null;
-const priority=(r)=>["SELF_INTERSECT","WELD_STUCK"].find(c=>machine(r,c)?.level==="BLOCKED") || "report";
+const priority=strongest;
 const depth=(r)=>{const c=machine(r,"SELF_INTERSECT");const v=c?.evidence?.[0]?.depth_mm;return typeof v==="number"&&Number.isFinite(v)?v.toFixed(2)+" mm": "未记录";};
 const href=(r,mode="summary",finding)=>"#"+new URLSearchParams({case:r.key,...(mode==="summary"?{}:{view:mode}),...(finding?{finding}:{})});
 function add(parent,tag,value,className){const n=document.createElement(tag);n.textContent=value;if(className)n.className=className;parent.append(n);return n;}
@@ -23,7 +23,7 @@ function panel(r,mode,finding){
   const ul=add(body,"ul","","list");
   for(const x of groups.get(group(r))){const li=add(ul,"li","","compare");
    link(li,x.version,href(x,"evidence",priority(x)));
-   add(li,"span","穿模 "+depth(x));add(li,"span","焊后 "+(x.readout.after??"未记录")+" · "+labels[x.verdict]);}
+   add(li,"span","穿模 "+depth(x));add(li,"span","焊后 "+(x.readout.after??"未记录")+" · "+result(x.verdict).text);}
  }else if(mode==="uv"){
   desc("UV 前置与核验状态");
   const u=r.checks.UV_ABSENT;
@@ -35,13 +35,12 @@ function panel(r,mode,finding){
   desc(finding==="SELF_INTERSECT"?"穿模证据":finding==="WELD_STUCK"?"焊接证据":"原始报告");
   const c=r.checks[finding]; const nav=add(body,"div","","split");
   for(const [code,title] of [["SELF_INTERSECT","穿模"],["WELD_STUCK","焊接"]])if(r.checks[code])link(nav,title,href(r,"evidence",code));
-  if(c){add(body,"p","分项："+(labels[c.level]??c.level??"未记录")+" · 执行："+(c.exec==="OK"?"已执行":c.exec==="SKIPPED"?"跳过":c.exec==="UNVERIFIED"?"未验证":"未记录"));
+  if(c){const badges=add(body,"div","","badges");badge(add(badges,"span","","status"),"报告分项",result(c.level));badge(add(badges,"span","","status"),"证据",execution(c.exec));
    add(body,"p",c.detail??"未记录详细读数");if(c.action)add(body,"p",c.action);
    if(Array.isArray(c.evidence)&&c.evidence.length){const ul=add(body,"ul","","list");for(const e of c.evidence.slice(0,5)){
     add(ul,"li","面 "+e.face_a+" / "+e.face_b+" · "+e.depth_mm+" mm"+(Array.isArray(e.position)?" · "+e.position.join(", "):""));
    }add(body,"p","仅展示报告保留的证据样本，不代表全部发现。","muted");}
   }
-  link(body,"查看 GitHub 原始报告",r.source).target="_blank";
   const d=add(body,"details","");add(d,"summary","在本机旧查看器打开此资产");
   add(d,"p","仅带入资产和变体页；服装、OBJ 版本需核对，网页不自动高亮。默认端口 8123。","muted");
   const viewer = new URL("http://127.0.0.1:8123/");
@@ -49,6 +48,29 @@ function panel(r,mode,finding){
   link(d,"打开本机查看器",viewer.href).target="_blank";
  }
  sourceNotes(body,r);
+}
+function badge(node,label,item){
+ node.textContent=label+"："+item.text;
+ node.dataset.tone=item.tone;
+}
+function renderPreview(r){
+ const previous=el("mesh");
+ const img=previous.cloneNode(false);
+ img.removeAttribute("src");img.alt="";img.hidden=true;previous.replaceWith(img);
+ const empty=el("noMesh");
+ empty.hidden=false;
+ empty.textContent=r.preview?"正在加载同版本白模预览…":"无已核验的同版本预览，可直接查看报告。";
+ if(!r.preview)return;
+ img.addEventListener("error",()=>{
+  if(el("mesh")!==img)return;
+  img.hidden=true;empty.hidden=false;empty.textContent="同版本预览不可用，可直接查看报告。";
+ },{once:true});
+ img.addEventListener("load",()=>{
+  if(el("mesh")!==img)return;
+  img.hidden=false;empty.hidden=true;
+ },{once:true});
+ img.alt=r.name+" "+r.version+" 白模预览";
+ img.src=new URL(r.preview,import.meta.url);
 }
 function render(){
  const q=route(),key=q.get("case"),mode=q.get("view")||"summary",finding=q.get("finding");
@@ -58,17 +80,18 @@ function render(){
  el("error").hidden=true;el("case").hidden=false;
  opts(el("group"),Array.from(groups,([k,v])=>[k,v[0].name]),group(r));
  opts(el("version"),groups.get(group(r)).map(x=>[x.key,x.version]),r.key);
- txt("verdict",labels[r.verdict]);el("verdict").dataset.blocked=String(r.verdict==="BLOCKED");
+ const next=priority(r), presentation=labelFinding(next);
+ badge(el("verdict"),"G1 判词",result(r.verdict));
+ badge(el("evidenceStatus"),"主项证据",execution(r.checks[next]?.exec));
  txt("name",r.name+" · "+r.version);
- const next=priority(r);
- txt("next",next==="SELF_INTERSECT"?"先核对深穿区域":next==="WELD_STUCK"?"先核对焊接不收敛":"回看原始验收判词");
- txt("summary",r.checks[next]?.detail?.split("；")[0]??"没有可安全推荐的故障项，以原报告为准。");
+ txt("next",presentation.title);
+ txt("summary",r.checks[next]?.detail?.split("；")[0]??"总判词来自原报告；当前摘要没有定位到可直接处理的实测项。");
  txt("depth",depth(r));txt("weld",r.readout.after??"未记录");
- txt("struct",r.structure.length?r.structure.filter(x=>x.exec!=="OK").length:"未记录");
- el("primary").href=href(r,"evidence",next);el("source").href=r.source;
- el("mesh").hidden=!r.preview;el("noMesh").hidden=!!r.preview;
- if(r.preview){el("mesh").src=new URL(r.preview,import.meta.url);el("mesh").alt=r.name+" "+r.version+" 白模预览";}
- else el("mesh").removeAttribute("src");
+ const markers = new Map();
+ for(const c of r.structure){const state=execution(c.exec).text;markers.set(state,(markers.get(state)??0)+1);}
+ txt("struct",markers.size?"结构分项："+Array.from(markers,([state,n])=>state+" "+n+" 项").join(" · "):"结构分项未记录");
+ txt("primary",presentation.cta);el("primary").href=href(r,"evidence",next);el("source").href=r.source;
+ renderPreview(r);
  for(const [id,m] of routes){const a=el(id);a.href=href(r,m);if(m===mode)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}
  panel(r,mode,finding);
 }
