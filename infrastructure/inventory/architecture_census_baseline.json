@@ -1,10 +1,6 @@
 {
  "schema": "architecture-census-baseline/v1",
- "missing_rule_layer": [
-  "papers",
-  "ren_film",
-  "workflows"
- ],
+ "missing_rule_layer": [],
  "unwired_rule_scripts": [
   "hand/hand_gate.py",
   "ik/ik_cross_audit.py",
@@ -138,7 +134,6 @@
   "tools/rig",
   "tools/uv",
   "tools/viewer",
-  "uv",
   "weight",
   "workflows/binding"
  ],

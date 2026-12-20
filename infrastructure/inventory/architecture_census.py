@@ -238,12 +238,14 @@ def build_map(root: Path) -> dict:
     test_paths = {}
     import_re = re.compile(r"(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))")
     path_re = re.compile(r"[A-Za-z0-9_][\w./-]*/")
+    test_quoted = {}
     for t in test_files:
         try:
             body = (root / t).read_text(encoding="utf-8", errors="replace")
         except OSError:
             body = ""
         test_corpus[t] = body
+        test_quoted[t] = set(re.findall(r"['\"]([A-Za-z0-9_.-]+\.py)['\"]", body))
         toks = set()
         for m in import_re.finditer(body):
             mod = m.group(1) or m.group(2) or ""
@@ -280,11 +282,14 @@ def build_map(root: Path) -> dict:
                 test_srcs.append(stem)
         # 源码导入补充：只认真正 import 到该组包/模块的测试，不用普通单词命中
         path_prefix = name + "/" if "/" in name else None
+        group_basenames = {Path(f).name for f in files}
         for stem, tpath in test_stems.items():
             if tpath in tests:
                 continue
             hit = bool(path_prefix and any(p.startswith(path_prefix)
                                            for p in test_paths.get(tpath, ())))
+            if not hit and group_basenames & test_quoted.get(tpath, set()):
+                hit = True
             if not hit:
                 toks = test_imports.get(tpath, set())
                 for tok in toks:

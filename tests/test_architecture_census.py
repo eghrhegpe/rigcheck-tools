@@ -39,6 +39,9 @@ def _fixture(root: Path):
     _write(root, "toollint.py", "RULES = ['gate_check']\n")
     _write(root, "tests/test_gate_check.py", "def test_x():\n    assert True\n")
     _write(root, "tests/test_anim_x.py", "import anim_x\ndef test_x():\n    assert anim_x\n")
+    _write(root, "flows/flow_x.py", "X = 1\n")
+    _write(root, "tests/test_flow_path.py",
+           "from pathlib import Path\nP = Path('flow_x.py')\n")
 
 
 class ArchitectureCensusTest(unittest.TestCase):
@@ -55,6 +58,7 @@ class ArchitectureCensusTest(unittest.TestCase):
             self.assertIn("anim", groups)
             self.assertIn("probes", groups)
             self.assertIn("(root)", groups)
+            self.assertTrue(groups["flows"]["rule_layer"]["tests"])
             gate = groups["tools/gate"]
             self.assertTrue(gate["rule_layer"]["exists"])
             self.assertTrue(any(t.endswith("test_gate_check.py")

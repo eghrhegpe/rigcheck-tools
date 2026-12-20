@@ -1,3 +1,4 @@
+"""ren_film/chapters.py — 为第一集成片写入章节元数据并生成预览拼图（离线媒体脚本）。"""
 from pathlib import Path
 import sys, wave, math
 
