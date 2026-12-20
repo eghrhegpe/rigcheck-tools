@@ -395,7 +395,7 @@ def main(argv=None) -> int:
     _base_reheat = reheat_path          # 段 2 产物基线名；后续自愈阶段各写各的版本化文件
     rigid_spec = str(o.get("rigid", "")).strip()
     if rigid_spec:
-        from tools.weight import weight_smooth as ws
+        from core import weight_smooth as ws
         _out = fs.versioned_path(_base_reheat, "rigid")
         rc = ws.main(["--", "--rigid", rigid_spec, "--out", _out])
         if rc != 0:
@@ -576,7 +576,7 @@ def main(argv=None) -> int:
                      if p in bpy.data.objects]
         if not _bad_skin:
             break
-        from tools.weight import weight_smooth as ws2
+        from core import weight_smooth as ws2
         _tag = "g6_smooth" if _r == 1 else f"g6_smooth_r{_r}"
         _out_s = fs.versioned_path(_base_reheat, _tag)
         sargs = ["--", "--whole", "1", "--piece", ",".join(_bad_skin),
@@ -628,7 +628,7 @@ def main(argv=None) -> int:
         _g6t_before = {"verdict": _g6t.get("verdict"), "worst": _g6t.get("worst")}
         before_gate, before_rep = gate, rep
         before_rc, before_grc = rc, grc
-        from tools.weight import weight_smooth as ws3
+        from core import weight_smooth as ws3
         _t_it = int(o.get("g6t-smooth-iters", 1))
         _out_s = fs.versioned_path(_base_reheat, "g6t_smooth")
         sargs = ["--", "--whole", "1", "--piece", str(_g6t_worst),

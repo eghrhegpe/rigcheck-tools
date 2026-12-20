@@ -2354,7 +2354,7 @@ def _exact_uv_faces(source, target, selected):
 
 def _uv_correspondence(g, stem):
     """Optional display hint only. Never transfer the source gate verdict."""
-    from tools.part.part_peek import load_mesh
+    from core.part_peek import load_mesh
 
     def read(path):
         _, xyz, polygons = load_mesh(str(path))

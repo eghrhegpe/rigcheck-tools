@@ -112,7 +112,7 @@ def tri_positive_overlap(t1, t2, eps=1e-12, area_tol=1e-12):
         return False, 0.0
     if _sat_separated(a, b, eps=eps):
         return False, 0.0
-    from uv_overlap import clip_area
+    from core.uv_overlap import clip_area
     flat = lambda p: (p[0,0], p[0,1], p[1,0], p[1,1], p[2,0], p[2,1])
     ar = float(clip_area(flat(a), flat(b)))
     return (ar > area_tol), ar
@@ -427,7 +427,7 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12,
         if second_tol is not None:
             return [], 0.0, collections.Counter(), [], 0.0, collections.Counter()
         return [], 0.0, collections.Counter()
-    from uv_overlap import clip_area_pre, clip_prep
+    from core.uv_overlap import clip_area_pre, clip_prep
     data = _prefetch_overlap_data(tris, area_tol, second_tol)
     grid = _build_overlap_grid(data["boxes"], data["order"], eps)
     cfg = dict(area_tol=area_tol, eps=eps, max_pairs=max_pairs, hard_cap=hard_cap,

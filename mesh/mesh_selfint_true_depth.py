@@ -626,7 +626,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             candidate_mode="all_cross", classify_visible=False, vis_dirs=64,
             boundary_near_mm=20.0, check_buried_sheets=False, buried_sheet_depth_fallback=False):
     from core import self_intersect as SI
-    from tools.part import part_peek
+    from core import part_peek
 
     if samples not in ("vertices", "full"):
         raise ValueError("samples 只认 vertices / full")

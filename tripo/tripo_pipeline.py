@@ -69,7 +69,7 @@ def drift(root=None) -> list:
     """
     keys = set(load(_config_path(root)))
     try:
-        from tools.part import target_pick
+        from core import target_pick
         dirs = {a.get("dir") for a in target_pick.load(root or REPO_ROOT)}
     except Exception:
         return []

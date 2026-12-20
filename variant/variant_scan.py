@@ -36,7 +36,7 @@ from pathlib import Path
 ROOT = REPO_ROOT
 from proc_io import write_json  # noqa: E402
 
-from tools.part import part_peek            # noqa: E402  analyze(path) -> dict
+from core import part_peek            # noqa: E402  analyze(path) -> dict
 from tools.geometry import obj_diff  # noqa: E402  diff_json(a, b) -> dict
 
 def diff_mode(ra: str, rb: str) -> str:

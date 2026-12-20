@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tools.viewer.cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json, py_argv  # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
-from tools.part import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
+from core import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 

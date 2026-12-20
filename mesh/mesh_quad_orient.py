@@ -43,7 +43,7 @@ REVISION = "qo_v1"
 
 
 def _load(path):
-    from tools.part import part_peek
+    from core import part_peek
     import numpy as np
 
     if path.lower().endswith(".glb"):
