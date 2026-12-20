@@ -16,8 +16,8 @@
   "dup_excess"
  ],
  "baseline": {
-  "files_gt_600": 5,
-  "func_args_ge_6": 51,
+  "files_gt_600": 4,
+  "func_args_ge_6": 50,
   "func_args_ge_10": 5,
   "funcs_gt_120": 0,
   "funcs_gt_150": 0,
