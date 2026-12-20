@@ -23,7 +23,7 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
     REPO_ROOT, TOOL_REPO_ROOT, main_repo_root, repo_rel, resolve, reports_root,
     effective_tool_root, auto_bind_root, asset_dir_candidates, ledger_path, dist_path,
     asset_path, sha256_of, file_digest, bytes_digest, text_digest, is_tool_repo_root,
-    tool_repo_root,
+    tool_repo_root, Roots, get_roots, ENV_TOOL_ROOT, ENV_MAIN_ROOT, ENV_REPORTS_ROOT,
 )
 
 from infrastructure.registry import slots
