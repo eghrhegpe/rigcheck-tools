@@ -251,6 +251,9 @@ def main(argv=None):
     ap.add_argument("--uv-digits", type=int, default=4)
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, "输入 OBJ"):
+        return 2
     r = weld_obj_file(a.obj, vertex_digits=a.vertex_digits, uv_digits=a.uv_digits)
     out = {k: r[k] for k in ("dup_vert_pct", "n_orig_verts", "n_welded_verts",
                              "n_orig_vt", "n_compact_vt", "n_charts")}

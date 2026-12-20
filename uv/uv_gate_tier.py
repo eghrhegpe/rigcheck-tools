@@ -547,6 +547,9 @@ def main(argv=None):
     ap.add_argument("--res", type=int, default=2048, help="图集边长（只影响密度/px 读数）")
     ap.add_argument("--json", default=None, help="写完整结果 JSON")
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, "输入 OBJ"):
+        return 2
     r = gate_tier_obj(a.obj, res=a.res)
     v = r["verdict"]
     print("UVGATE %-34s %-4s L0=%s L1=%s L2=%s L3=%s" % (

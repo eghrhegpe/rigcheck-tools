@@ -616,6 +616,9 @@ def main(argv=None):
     ap.add_argument("--max-relax-sweeps", type=int, default=8)
     ap.add_argument("--max-relax-move-px", type=float, default=2.0)
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, "输入 OBJ"):
+        return 2
     from uv import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(a.obj)
     ov = {}

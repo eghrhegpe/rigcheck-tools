@@ -25,13 +25,13 @@ import json
 import os
 import subprocess
 import sys
-import registry
 import time
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUN = os.path.join(HERE, "run.py")
 sys.path.insert(0, HERE)
+import registry  # noqa: E402
 from proc_io import write_json, run_capture, py_argv  # noqa: E402
 from infrastructure.registry import blender_path
 BLENDER = blender_path.find()

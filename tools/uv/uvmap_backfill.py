@@ -14,12 +14,12 @@ three 视图呈白剪影。reports 是账仓、PNG 是可重跑「料」不进 g
 + 缺同 stem uvmap。已有图一律跳过，不覆盖（账仓 mtime/内容不动）。
 """
 
-from proc_io import read_json  # noqa: E402
 import os, sys, glob, argparse
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （直跑件打印 ✓⚠→ 的 GBK 兜底，docs/143 #6）
 ensure_utf8_stdio()
 

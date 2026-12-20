@@ -24,11 +24,12 @@ import sys
 from collections import Counter
 
 import numpy as np
-from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO  # noqa: E402
 
 ensure_utf8_stdio()
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
 

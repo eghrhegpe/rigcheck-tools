@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from diagnostics.probes import fuzz_census  # noqa: E402
 from infrastructure.ci import cleanroom_audit, dir_hygiene  # noqa: E402
 from infrastructure.inventory import script_inventory  # noqa: E402
 from infrastructure.lint import dupe_audit, style_census  # noqa: E402
@@ -97,6 +98,20 @@ class GateScanScope(unittest.TestCase):
                                    return_value=[str(root / "tools" / "geometry" / "geo_x.py")]):
                 hits = cleanroom_audit.scan_test_bootstrap(root)
             self.assertEqual([h["file"] for h in hits], ["tests/test_a.py"], hits)
+
+
+    def test_fuzz_census_candidates_include_family_script(self):
+        import os
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "anim").mkdir()
+            (root / "anim" / "anim_x.py").write_text(
+                "import argparse\nparser = argparse.ArgumentParser()\n", encoding="utf-8")
+            from unittest import mock
+            with mock.patch.object(fuzz_census, "HERE", root):
+                names = [p.name for p in fuzz_census.candidates()]
+            self.assertIn("anim_x.py", names)
 
 
 if __name__ == "__main__":

@@ -47,6 +47,12 @@ class ThresholdJudgeTest(unittest.TestCase):
         self.assertEqual(rep["literal_total"], 1)
         self.assertTrue(any("字面量" in v for v in rep["violations"]))
 
+    def test_const_values_resolve_after_layout(self):
+        for meta in ct.THRESHOLDS.values():
+            name = meta.get("const")
+            if name:
+                self.assertIsNotNone(ct.const_value(name), name)
+
     def test_live_tree_has_no_failing_threshold(self):
         raw = ct.scan_all()
         rows = [ct.summarize(n, raw[n]) for n in ct.THRESHOLDS]

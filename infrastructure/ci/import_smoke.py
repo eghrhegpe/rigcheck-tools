@@ -73,6 +73,9 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
+    from core.cli import require_input_dir
+    if not require_input_dir(a.root, "扫描根目录"):
+        return 2
     rep = scan(a.root)
     if a.json:
         print(json.dumps(rep, ensure_ascii=False, indent=1))

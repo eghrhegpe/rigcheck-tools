@@ -8,6 +8,28 @@ Blender 自己的 `-b -P` 一律在前面。这里只放"读 `--` 之后那段"�
 import sys as _sys
 
 
+def require_input_file(path, label="输入文件", *, allow_empty=False):
+    """输入文件存在性/非空校验：失败打印一行并返回 False，调用方回 rc=2（不抛 traceback）。"""
+    from pathlib import Path
+    p = Path(path)
+    if not p.is_file():
+        print(f"× {label}不存在或不是文件：{path}", file=_sys.stderr)
+        return False
+    if not allow_empty and p.stat().st_size == 0:
+        print(f"× {label}为空：{path}", file=_sys.stderr)
+        return False
+    return True
+
+
+def require_input_dir(path, label="输入目录"):
+    """输入目录存在性校验：失败打印一行并返回 False。"""
+    from pathlib import Path
+    if not Path(path).is_dir():
+        print(f"× {label}不存在或不是目录：{path}", file=_sys.stderr)
+        return False
+    return True
+
+
 def payload(argv=None):
     """`--` 之后的参数列表；没有 `--` 时为空。"""
     a = list(_sys.argv if argv is None else argv)

@@ -398,6 +398,9 @@ def main() -> int:
     ap.add_argument("--write", action="store_true")
     a = ap.parse_args()
     root = Path(a.root).resolve()
+    from core.cli import require_input_dir
+    if not require_input_dir(root, "待审根目录"):
+        return 2
 
     ev = evaluate(root)
     if a.write:

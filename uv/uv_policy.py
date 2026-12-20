@@ -478,6 +478,9 @@ def main(argv=None):
     ap.add_argument("--zero-tol", type=float, default=1e-12)
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, "输入 OBJ"):
+        return 2
     from uv import uv_semantic_core as core
     V, VT, F, FT = core.load_obj(a.obj)
     out = evaluate_uv(V, VT, F, FT, policy=a.policy, res=a.res,

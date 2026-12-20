@@ -265,6 +265,9 @@ def main(argv=None):
     ap.add_argument('--no-roundtrip', action='store_true', help='跳过落盘回读（快，但 legal_stable=None）')
     ap.add_argument('--no-canvas', action='store_true', help='跳过 [0,1] 越界检查')
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, '输入 OBJ'):
+        return 2
     V, VT, F, FT = core.load_obj(a.obj)
     r = semantic_audit(V, VT, F, FT, res=a.res, flag_frac=a.flag_frac, area_tol=a.area_tol,
                        roundtrip=not a.no_roundtrip, canvas=not a.no_canvas)

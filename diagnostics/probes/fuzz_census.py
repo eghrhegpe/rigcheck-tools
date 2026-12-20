@@ -47,13 +47,19 @@ def _axes(tmpdir: Path):
 
 
 def candidates():
+    """全部规范脚本（根级 + 族目录 + 分层）中的非 bpy CLI 候选。"""
+    try:
+        import registry
+        paths = registry.script_paths(HERE)
+    except Exception:  # noqa: BLE001
+        paths = sorted(HERE.glob("*.py"))
     out = []
-    for f in sorted(HERE.glob("*.py")):
+    for f in sorted(paths):
         try:
-            head = f.read_text(encoding="utf-8", errors="replace")[:3000]
+            body = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if "import bpy" in head or "argparse" not in head:
+        if "import bpy" in body or "argparse" not in body[:3000]:
             continue
         out.append(f)
     return out

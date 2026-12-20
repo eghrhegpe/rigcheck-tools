@@ -143,7 +143,10 @@ def main(argv=None):
     ap.add_argument("meshes", nargs="*", help="没有清单时直接给 .obj")
     a = ap.parse_args(argv)
 
+    from core.cli import require_input_file
     if a.plan:
+        if not require_input_file(a.plan, "清单"):
+            return 2
         plan = read_json(a.plan)
         res = gate_plan(plan, a.tree)
         sm = [v.get("summary") for v in res.values() if v.get("summary")]
@@ -158,6 +161,8 @@ def main(argv=None):
     else:
         res = {}
         for m in a.meshes:
+            if not require_input_file(m, "输入 OBJ"):
+                return 2
             V, F, _ = _read_obj(m)
             snap = ag.snapshot(len(V), F)
             res[m] = {"snapshot": snap}

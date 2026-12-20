@@ -240,6 +240,9 @@ def main(argv=None):
     ap.add_argument("obj"); ap.add_argument("--out", default=""); ap.add_argument("--json", default="")
     ap.add_argument("--max-faces", type=int, default=2); ap.add_argument("--max-merges", type=int, default=None)
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.obj, "输入 OBJ"):
+        return 2
     from uv import uv_semantic_core as core, uv_legalize as LG
     V, VT, F, FT = core.load_obj(a.obj)
     VT2, FT2, groups, log = absorb_micro_charts(V, VT, F, FT, max_faces=a.max_faces, max_merges=a.max_merges)

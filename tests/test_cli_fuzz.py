@@ -22,6 +22,7 @@ WIDE = os.environ.get("FUZZ_ALL") == "1"
 CANDIDATES = [
     "asset/asset_index.py", "infrastructure/docs/claim_ledger.py", "pose/pose_deform_ledger.py", "infrastructure/docs/entry_check.py",
     "infrastructure/inventory/script_inventory.py", "infrastructure/registry/archive.py", "infrastructure/docs/docs_lint.py", "toollint.py",
+    "uv/uv_semantic_check.py", "tools/gate/action_gate.py",
 ]
 
 HOSTILE_ARGS = [
@@ -44,10 +45,10 @@ def _run(p: Path, args: list, timeout: int):
 
 def _no_bpy(p: Path) -> bool:
     try:
-        head = p.read_text(encoding="utf-8", errors="replace")[:4000]
+        body = p.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return "import bpy" not in head
+    return "import bpy" not in body
 
 
 class CliFuzz(unittest.TestCase):
@@ -56,8 +57,8 @@ class CliFuzz(unittest.TestCase):
         ran = 0
         cands = list(CANDIDATES)
         if WIDE:
-            pooled = [f.name for f in sorted(HERE.glob("*.py"))
-                      if "argparse" in f.read_text(encoding="utf-8", errors="replace")[:3000] and _no_bpy(f)]
+            from diagnostics.probes.fuzz_census import candidates
+            pooled = [str(f.relative_to(HERE)) for f in candidates()]
             step = max(1, len(pooled) // 17)
             cands = pooled[::step][:25]
         for name in cands:

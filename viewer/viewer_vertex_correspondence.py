@@ -355,6 +355,11 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--eps", type=float, default=EPS_REL)
     a = ap.parse_args(argv)
+    from core.cli import require_input_file
+    if not require_input_file(a.glb, "输入 GLB"):
+        return 2
+    if a.stage and not require_input_file(a.stage, "舞台源件"):
+        return 2
     rep = compare(a.glb, a.stage, eps_rel=a.eps)
     if a.out:
         write_json(Path(a.out), rep, indent=1)
