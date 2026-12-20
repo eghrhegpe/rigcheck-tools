@@ -6978,6 +6978,16 @@ class TestRuleContract(unittest.TestCase):
             if tier == "full" and cost >= 0.5:
                 self.assertTrue(why, f"{name}: 进 full 且不便宜，必须写清为什么不能进 fast")
 
+    def test_full_run_is_superset_of_contract(self):
+        """full 必须覆盖契约表全部规则；fast ⊆ full，不能出现 CI 比提交前少查。"""
+        import ast, inspect, textwrap, toollint
+        from infrastructure.lint import rule_contract as rc
+        tree = ast.parse(textwrap.dedent(inspect.getsource(toollint.run)))
+        called = {n.id for n in ast.walk(tree)
+                  if isinstance(n, ast.Name) and n.id.startswith("check_")}
+        self.assertEqual(set(), set(rc.RULES) - called,
+                         "full run() 漏跑契约里的规则")
+
     def test_fast_budget(self):
         from infrastructure.lint import rule_contract as rc
         self.assertLess(rc.fast_budget(), rc.FAST_BUDGET_S,

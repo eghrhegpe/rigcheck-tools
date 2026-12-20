@@ -3309,6 +3309,16 @@ def run(root: Path, here: Path) -> int:
 
     rc = _emit_stock_rules(here, rc)
 
+    # fast 层的两条元检查（hook / guard-wiring）也必须进 full：full 必须是 fast 的超集，
+    # 否则 CI 跑 --tier full 反而比提交前少查两条，且只看 full 的报告会以为全绿。
+    for _fn, _tag in ((check_hook_integrity, "hook-integrity"),
+                      (check_guard_wiring, "guard-wiring")):
+        try:
+            _trc, _tmsg = _tier_verdict(_fn.__name__, _fn(here))
+        except Exception as e:  # noqa: BLE001
+            _trc, _tmsg = 2, f"判不了（{type(e).__name__}: {e}）"
+        rc = max(rc, _trc)
+        print(f"toollint/{_tag}：{_tmsg}")
 
     unbound = check_unbound_names(here, scope="all")
     if unbound:
@@ -4289,10 +4299,10 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     rc：0 合格 / 1 有违规 / 2 没判成（含「契约登记了但没接上」）。
     """
     if tier == "full":
-        # 2026-12-19：契约表 30 条里只有 11 条接了 tier 判读分支，旧实现直接报 orphan rc=2，
-        # 与 README「--tier full 跑 30 条」不符。full 就是旧全量 run()（同 30 条、同报告），
-        # fast 才走契约子集；不再维护第二套 30 条 verdict 翻译。
-        print("[tier=full] 走全量 run()（契约 30 条；--tier fast 走契约子集）")
+        # full = 全量 run()（契约全部规则）；fast 才走契约子集。
+        # full 必须覆盖契约全部规则（fast ⊆ full），漏一条等于 CI 比提交前少查。
+        from infrastructure.lint import rule_contract as _rc
+        print(f"[tier=full] 走全量 run()（契约 {len(_rc.RULES)} 条；--tier fast 走契约子集）")
         return run(root, here)
     from infrastructure.lint import rule_contract
     names = sorted(rule_contract.fast_rules())
