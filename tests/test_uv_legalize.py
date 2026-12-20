@@ -168,6 +168,37 @@ def test_repair_does_not_shrink_into_an_unlisted_chart():
             assert not fixes and np.array_equal(output, VT), fixes
 
 
+def test_repair_keeps_uvs_owned_by_other_faces():
+    VT = np.array([[.2,.2], [.4,.2], [.2,.4], [.05,.2], [.2,.05],
+                   [.2,.2], [.4,.2], [.2,.4], [.35,.35], [.45,.35], [.45,.45]])
+    FT = np.array([[0,1,2], [0,3,4], [5,6,7], [8,9,10]])
+    F = np.arange(12).reshape(-1, 3)
+    V = np.zeros((12, 3))
+    for groups in ([[0], [1], [2,3]], [[0], [2,3]]):
+        out, fixes = LG.relocate_cross_uv_overlaps(
+            V, VT, F, FT, groups=groups, grid_res=128, pad_px=1, max_iters=1)
+        assert fixes and fixes[0]['target'] == len(groups) - 1, fixes
+        assert np.array_equal(out[FT[:2]], VT[FT[:2]])
+        assert not LG.find_cross_chart_overlaps(out, F, FT, groups=groups)
+        shrunk, fixes = LG.resolve_cross_uv_overlaps(V, VT, F, FT, groups=groups, max_iters=1)
+        assert np.array_equal(shrunk[FT[:2]], VT[FT[:2]])
+        assert all(x['target'] == len(groups) - 1 for x in fixes)
+
+
+def test_repair_and_reflection_leave_shared_indices_unmodified():
+    VT = np.array([[.2,.2], [.4,.2], [.2,.4], [.05,.2], [.2,.05],
+                   [.4,.2], [.2,.4], [.4,.05], [.55,.2]])
+    FT = np.array([[0,2,1], [0,3,4], [0,5,6], [5,7,8]])
+    F = np.arange(12).reshape(-1, 3)
+    V = np.zeros((12, 3))
+    groups = [[0], [1], [2], [3]]
+    assert LG.find_cross_chart_overlaps(VT, F, FT, groups)
+    for fn in (LG.relocate_cross_uv_overlaps, LG.resolve_cross_uv_overlaps,
+               LG.canonicalize_whole_negative_charts):
+        out, fixes = fn(V, VT, F, FT, groups=groups)
+        assert fixes == [] and np.array_equal(out, VT), (fn, fixes)
+
+
 def test_resolve_cross_overlaps_is_minimal_and_deduped():
     # A 为 [0,1]^2 两三角，B 为向右上平移 0.9 的 [0.9,1.9]^2 两三角；两 chart 各 2 面且多对三角相交。
     # 正确解析：只把较小（同面数取先）A 缩到约 0.8 即可，不能因三角对重复触发多次 0.95 回退。
@@ -937,7 +968,8 @@ def test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeat
     print('OK legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable', charts1, charts2)
 
 
-CASES = [test_repair_cross_query_prioritizes_cross_chart_candidates,
+CASES = [test_repair_keeps_uvs_owned_by_other_faces, test_repair_and_reflection_leave_shared_indices_unmodified,
+         test_repair_cross_query_prioritizes_cross_chart_candidates,
          test_repair_does_not_shrink_into_an_unlisted_chart, test_roundtrip_audit_empty_mesh_does_not_crash, test_dual_scan_handles_single_triangle_and_empty_scan, test_legalize_pipeline_precanonicalizes_whole_negative_chart, test_legalize_pipeline_repairs_mixed_flip_without_whole_mirror, test_legalize_pipeline_handles_overlap_created_by_precanonicalize_and_repeatable, test_dual_scan_matches_separate_scans_and_whole, test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,

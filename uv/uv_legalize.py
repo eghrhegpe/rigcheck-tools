@@ -507,13 +507,14 @@ def split_charts_to_seams(V, VT, F, FT, chart_faces):
 
 
 def canonicalize_whole_negative_charts(V, VT, F, FT, groups=None):
-    """把总 signed UV 面积为负的整 chart 在其 bbox 内镜像回正；返回 (VT2, mirrored_chart_ids)。"""
+    """在 bbox 内镜像回正独占 UV 索引的负向 chart；返回 (VT2, mirrored_chart_ids)。"""
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
+    _, movable = _chart_uv_ownership(F, FT, groups)
     mirrored = []
     for ci, faces in enumerate(groups):
-        if _chart_signed_uv_area(VT2, F, FT, faces) < 0.0:
+        if movable[ci] and _chart_signed_uv_area(VT2, F, FT, faces) < 0.0:
             VT2 = mirror_chart_uv(VT2, F, FT, faces, axis=0)
             mirrored.append(ci)
     return VT2, mirrored
@@ -694,6 +695,20 @@ def _chart_uv_ids(F, FT, faces):
     return sorted({int(t) for fi in faces for t in FT[int(fi)]})
 
 
+def _chart_uv_ownership(F, FT, groups):
+    ids_by_chart = [_chart_uv_ids(F, FT, faces) for faces in groups]
+    owners = collections.Counter(t for ids in ids_by_chart for t in ids)
+    covered = {int(fi) for faces in groups for fi in faces}
+    outside = {int(t) for fi, row in enumerate(FT) if fi not in covered for t in row}
+    movable = [all(t >= 0 and owners[t] == 1 and t not in outside for t in ids)
+               for ids in ids_by_chart]
+    return ids_by_chart, movable
+
+
+def _chart_repair_target(a, b, groups, movable):
+    return min((c for c in (a, b) if movable[c]), key=lambda c: (len(groups[c]), c), default=None)
+
+
 def _chart_bbox_from_ids(VT, ids):
     p = VT[ids]
     return p.min(0), p.max(0)
@@ -815,13 +830,14 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                                max_iters=30):
     """优先平移碰撞 chart 到空闲区域（保持尺寸/形状/畸变不变），放不下才最小缩放。
 
+    只移动独占 UV 索引的 chart；未修复的碰撞由最终审计判断。
     返回 (VT2, fixes)；fixes 每条含 action='relocate'（带 delta）或 'shrink' / 'both'。
     """
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
     fixes = []
-    ids_by_chart = [_chart_uv_ids(F, FT, g) for g in groups]
+    ids_by_chart, movable = _chart_uv_ownership(F, FT, groups)
     def _bboxes():
         return [_chart_bbox_from_ids(VT2, ids) if ids else (np.array([0.0, 0.0]), np.array([0.0, 0.0]))
                 for ids in ids_by_chart]
@@ -851,7 +867,9 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
         for (a, b), ar_pair in pairs:
             if a in seen or b in seen:
                 continue
-            tgt = a if len(groups[a]) <= len(groups[b]) else b
+            tgt = _chart_repair_target(a, b, groups, movable)
+            if tgt is None:
+                continue
             others = [oc for oc in colliders.get(tgt, {b}) if oc != tgt]
             handled = False
             # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置
@@ -885,7 +903,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             if ok:
                 fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
                 seen.add(tgt); progressed = True
-            elif not saturated:
+            elif not saturated and movable[a] and movable[b]:
                 _scale_chart(VT2, groups[a], F, FT, 0.95)
                 _scale_chart(VT2, groups[b], F, FT, 0.95)
                 bboxes[a] = _chart_bbox_from_ids(VT2, ids_by_chart[a])
@@ -899,7 +917,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
 
 def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
                               search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3)):
-    """收缩较小 chart 消解跨 chart 微小重叠；返回 (VT2, fixes)。
+    """收缩可独立移动的较小 chart 消解跨 chart 微小重叠；返回 (VT2, fixes)。
 
     2026-12-18 优化：按 chart 对去重（原实现按三角对循环，同一对在单轮内会被反复 0.95 回退，
     导致少数 chart 被过度缩小、A p99 抬升）；每对只选较小 chart，对全部当前碰撞对象做
@@ -910,6 +928,7 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
     fixes = []
+    ids_by_chart, movable = _chart_uv_ownership(F, FT, groups)
 
     def _collides_with(VTtmp, tgt, others):
         ta = _chart_tris(VTtmp, F, FT, groups[tgt])
@@ -925,7 +944,6 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
         if not cross:
             break
         if saturated:
-            ids_by_chart = [_chart_uv_ids(F, FT, g) for g in groups]
             bboxes = [_chart_bbox_from_ids(VT2, ids) if ids else (np.zeros(2), np.zeros(2))
                       for ids in ids_by_chart]
         pair_area = {}
@@ -940,7 +958,9 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
         for (a, b), _ar in pairs:
             if a in seen or b in seen:
                 continue
-            tgt = a if len(groups[a]) <= len(groups[b]) else b
+            tgt = _chart_repair_target(a, b, groups, movable)
+            if tgt is None:
+                continue
             others = colliders.get(tgt, {b})
             others = [oc for oc in others if oc != tgt]
             ok = False; chosen = None
@@ -959,7 +979,7 @@ def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
             if ok:
                 fixes.append(dict(step=it, target=tgt, factor=chosen, pair=(a, b), area=float(_ar)))
                 seen.add(tgt); progressed = True
-            elif not saturated:
+            elif not saturated and movable[a] and movable[b]:
                 # 单侧缩到 0.3 仍相交（多为近重合双层皮面）：双方各缩 0.95 一次，下一轮重算
                 _scale_chart(VT2, groups[a], F, FT, 0.95)
                 _scale_chart(VT2, groups[b], F, FT, 0.95)
