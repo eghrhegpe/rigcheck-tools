@@ -972,7 +972,7 @@ def open_without_with(here: Path, only=None):
     return hits
 
 
-def check_open_without_with(here: Path, only=None, frozen=None):
+def check_open_without_with(here: Path, only=None, frozen=None, raw=False):
     """按文件计数对账：new（超基线的调用点）/ debt（冻结总数）/ shrunk（清单该收紧的文件）。
 
     只拦增量：407 处一次改不完，硬红会把整道闸变成「所有人都学会 SKIP_PRECOMMIT」。
@@ -987,7 +987,8 @@ def check_open_without_with(here: Path, only=None, frozen=None):
     new = []
     for rel, lines in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln in sorted(lines)[allow:]:
+        picked = sorted(lines) if raw else sorted(lines)[allow:]
+        for ln in picked:
             new.append((rel, ln, f"open() 不在 with 里（该文件冻结 {allow} 处，本处超出）"))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1028,7 +1029,7 @@ def inline_json_dump(here: Path, only=None):
     return hits
 
 
-def check_inline_json_dump(here: Path, only=None, frozen=None):
+def check_inline_json_dump(here: Path, only=None, frozen=None, raw=False):
     """按文件计数冻结，只拦增量；降下来提示收紧（同规则 26）。"""
     if frozen is None:
         from infrastructure.lint import json_atomic_baseline
@@ -1040,7 +1041,8 @@ def check_inline_json_dump(here: Path, only=None, frozen=None):
     new = []
     for rel, lines in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln in sorted(lines)[allow:]:
+        picked = sorted(lines) if raw else sorted(lines)[allow:]
+        for ln in picked:
             new.append((rel, ln, f"json.dump 内联裸 open（该文件冻结 {allow} 处，本处超出）"))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1075,7 +1077,7 @@ def except_pass(here: Path, only=None):
     return hits
 
 
-def check_except_pass(here: Path, only=None, frozen=None):
+def check_except_pass(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import except_pass_baseline
         frozen = except_pass_baseline.FROZEN
@@ -1086,7 +1088,8 @@ def check_except_pass(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why + f"（该文件冻结 {allow} 处）"))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1171,7 +1174,7 @@ def open_no_encoding(here: Path, only=None):
     return hits
 
 
-def check_open_no_encoding(here: Path, only=None, frozen=None):
+def check_open_no_encoding(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.lint import open_encoding_baseline
         frozen = open_encoding_baseline.FROZEN
@@ -1182,7 +1185,8 @@ def check_open_no_encoding(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1229,7 +1233,7 @@ def mixed_return(here: Path, only=None):
     return hits
 
 
-def check_mixed_return(here: Path, only=None, frozen=None):
+def check_mixed_return(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import mixed_return_baseline
         frozen = mixed_return_baseline.FROZEN
@@ -1240,7 +1244,8 @@ def check_mixed_return(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
@@ -1274,6 +1279,19 @@ def exit_in_library(here: Path, only=None):
                 imported.update(a.name.split(".")[0] for a in n.names)
             elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
                 imported.add(n.module.split(".")[0])
+    if only is not None:
+        # fast/only 模式只扫了本次改动的少数文件；「是否被别的文件 import」不能只看这几个，
+        # 否则改了库模块却没同时改 importer 时 sys.exit 会漏判。用轻量文本扫描补全全树 imported。
+        imp_re = re.compile(r"^\s*(?:from\s+([A-Za-z_]\w*)[\w.]*\s+import|import\s+([A-Za-z_]\w*))", re.M)
+        for q in sorted(here.rglob("*.py")):
+            if q in trees:
+                continue
+            try:
+                t = q.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for m in imp_re.finditer(t):
+                imported.add(m.group(1) or m.group(2))
     hits = []
     for p, tree in trees.items():
         if p.stem not in imported:
@@ -1290,7 +1308,7 @@ def exit_in_library(here: Path, only=None):
     return hits
 
 
-def check_exit_in_library(here: Path, only=None, frozen=None):
+def check_exit_in_library(here: Path, only=None, frozen=None, raw=False):
     if frozen is None:
         from infrastructure.ci import exit_library_baseline
         frozen = exit_library_baseline.FROZEN
@@ -1301,7 +1319,8 @@ def check_exit_in_library(here: Path, only=None, frozen=None):
     new = []
     for rel, lst in sorted(per_file.items()):
         allow = int(frozen.get(rel, 0))
-        for ln, why in sorted(lst)[allow:]:
+        picked = sorted(lst) if raw else sorted(lst)[allow:]
+        for ln, why in picked:
             new.append((rel, ln, why))
     debt = sum(len(v) for v in per_file.values())
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)

@@ -134,5 +134,109 @@ class StagedSubdirRunFastTest(unittest.TestCase):
         self.assertIn("tools/x/mod.py:9", out)
 
 
+class BaselineRawAndStdioAllLevelTest(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.root = Path(self.td.name)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_baseline_rule_raw_returns_all_hits_for_added_line_filter(self):
+        _write(self.root, "tools/x/mod.py",
+               "def g(d):\n"
+               "    try:\n"
+               "        return d[\"b\"]\n"
+               "    except KeyError:\n"
+               "        pass\n"
+               "\n\n"
+               "def f(d):\n"
+               "    try:\n"
+               "        return d[\"a\"]\n"
+               "    except ValueError:\n"
+               "        pass\n")
+        frozen = {"tools/x/mod.py": 1}
+        old_style = T.check_except_pass(self.root, only={"tools/x/mod.py"}, frozen=frozen)["new"]
+        raw = T.check_except_pass(self.root, only={"tools/x/mod.py"}, frozen=frozen, raw=True)["new"]
+        self.assertEqual([h[1] for h in old_style], [11])
+        self.assertEqual([h[1] for h in raw], [4, 11])
+
+    def test_exit_in_library_only_uses_whole_tree_importers(self):
+        _write(self.root, "tools/x/lib.py", "import sys\n\nsys.exit(2)\n")
+        _write(self.root, "other.py", "import lib\n")
+        hits = T.exit_in_library(self.root, only={"tools/x/lib.py"})
+        self.assertEqual([(h[0], h[1]) for h in hits], [("tools/x/lib.py", 3)])
+
+    def test_stdio_guard_accepts_subdir_only_paths(self):
+        _write(self.root, "tools/x/run_tool.py",
+               "if __name__ == \"__main__\":\n    print(\"✓ ok\")\n")
+        self.assertEqual(toollint.check_stdio_guard(self.root, only=["tools/x/run_tool.py"]),
+                         ["tools/x/run_tool.py"])
+
+
+class StagedBaselineAndStdioTest(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.root = Path(self.td.name)
+        _git(self.root, "init", "-q")
+        _write(self.root, "diagnostics/probes/bootstrap_assets.py",
+               "def f(d):\n"
+               "    try:\n"
+               "        return d[\"a\"]\n"
+               "    except ValueError:\n"
+               "        pass\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _run_fast(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = toollint.run_fast(self.root, self.root)
+        return rc, buf.getvalue()
+
+    def test_new_violation_above_legacy_baseline_entry_is_not_swallowed(self):
+        _write(self.root, "diagnostics/probes/bootstrap_assets.py",
+               "def g(d):\n"
+               "    try:\n"
+               "        return d[\"b\"]\n"
+               "    except KeyError:\n"
+               "        pass\n"
+               "\n\n"
+               "def f(d):\n"
+               "    try:\n"
+               "        return d[\"a\"]\n"
+               "    except ValueError:\n"
+               "        pass\n")
+        _git(self.root, "add", "diagnostics/probes/bootstrap_assets.py")
+        rc, out = self._run_fast()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("except-pass：1", out)
+        self.assertIn("diagnostics/probes/bootstrap_assets.py:4", out)
+        self.assertNotIn("bootstrap_assets.py:11", out)
+
+    def test_new_subdir_main_script_without_stdio_guard_blocks(self):
+        _write(self.root, "tools/x/run_tool.py",
+               "if __name__ == \"__main__\":\n    print(\"✓ ok\")\n")
+        _git(self.root, "add", "tools/x/run_tool.py")
+        rc, out = self._run_fast()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("stdio-guard：1", out)
+        self.assertIn("tools/x/run_tool.py", out)
+
+    def test_new_subdir_guarded_main_script_passes(self):
+        _write(self.root, "tools/x/run_tool.py",
+               "if __name__ == \"__main__\":\n"
+               "    from rigcheck_util import ensure_utf8_stdio\n"
+               "    ensure_utf8_stdio()\n"
+               "    print(\"✓ ok\")\n")
+        _git(self.root, "add", "tools/x/run_tool.py")
+        rc, out = self._run_fast()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("stdio-guard：0", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

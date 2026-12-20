@@ -1010,7 +1010,15 @@ def check_stdio_guard(here: Path, only=None):
     # 2026-12-17：同 rc-wording，读全根级 591 件；按文件挂 racy 缓存，命中不读盘。
     from infrastructure.ci import gate_cache
     _dirty = False
-    for p in sorted(here.glob("*.py")):
+    if only is not None:
+        cand = []
+        for name in sorted(only):
+            q = here / name
+            if q.is_file() and q.suffix == ".py":
+                cand.append(q)
+    else:
+        cand = sorted(here.glob("*.py"))
+    for p in cand:
         if p.name == "toollint.py":
             continue
         try:
@@ -1036,7 +1044,11 @@ def check_stdio_guard(here: Path, only=None):
             _facts_put("stdio_guard_v2", key, sig, st.st_mtime_ns, got, gate_cache)
             _dirty = True
         if got:
-            hits.append(p.name)
+            try:
+                rel_hit = p.relative_to(here).as_posix()
+            except ValueError:
+                rel_hit = p.name
+            hits.append(rel_hit)
     if _dirty:
         gate_cache.facts_flush()
     return hits
@@ -3292,6 +3304,15 @@ def _diff_py(here: Path, since: str = ""):
     return files, newf, added
 
 
+def _new_py_all(here: Path, since: str = ""):
+    """本次新增（A）的全部 `.py` 相对路径（任意层级）；给 stdio-guard 等新件级规则用。"""
+    rng = ["--cached"] if not since else [f"{since}...HEAD"]
+    r = run_capture(git_argv(str(here), "diff", *rng,
+                             "--name-only", "-z", "--diff-filter=A"))
+    return sorted(p for p in (r.stdout or "").split("\0")
+                  if p.endswith(".py") and (here / p).is_file())
+
+
 def _diff_py_all(here: Path, since: str = ""):
     """本次改动的**全部** `.py`（任意层级，含根级）：(相对路径列表, {路径: 新增行号集合})。
 
@@ -3353,6 +3374,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     """
     files, newf, added = _diff_py(here, since)
     all_py, added_all = _diff_py_all(here, since)
+    new_all = _new_py_all(here, since)
     where = f"相对 {since}" if since else "本次"
     if not files and not all_py:
         print(f"toollint(fast)：{where}没有 .py 改动（跳）")
@@ -3389,13 +3411,15 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
             else:
                 print("toollint(fast)/scripts-increment：本次无新增根级脚本（跳）")
 
-        stdio = [n for n in check_stdio_guard(here, only=newf) if n in newf]
-        if stdio:
-            rc = 1
-            print(f"× 本次新增的直跑件打印 ✓⚠→ 却没有 stdio 兜底 {len(stdio)} 个（入口加 rigcheck_util.ensure_utf8_stdio()）：")
-            for s in stdio:
-                print("   - " + s)
-        print(f"toollint(fast)/stdio-guard：{len(stdio)}")
+    # 2026-12-20：stdio-guard 不再限根级新件；任意层级本次新增的 .py 只要有 __main__ 且打印
+    # GBK 外字符、无 ensure_utf8_stdio/reconfigure 就拦（子目录新脚本同样会 `python x.py | tail`）。
+    stdio = check_stdio_guard(here, only=new_all)
+    if stdio:
+        rc = 1
+        print(f"× 本次新增的直跑件打印 ✓⚠→ 却没有 stdio 兜底 {len(stdio)} 个（入口加 rigcheck_util.ensure_utf8_stdio()）：")
+        for s in stdio:
+            print("   - " + s)
+    print(f"toollint(fast)/stdio-guard：{len(stdio)}")
 
     from infrastructure.lint import toollint_rules as trules
     rules = [
@@ -3423,19 +3447,19 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
         ("banner-visible", "判词横幅前缀不在台账 digest（run.py keep 摘要会吞掉）",
          check_visible_banner(here, only=staged_only)),
         ("open-ww", "open() 不在 with 里（泄漏/半截文件；只拦超出冻结计数的）",
-         trules.check_open_without_with(here, only=staged_only)["new"]),
+         trules.check_open_without_with(here, only=staged_only, raw=True)["new"]),
         ("json-atomic", "json.dump(..., open(p,'w')) 未走 atomic 写（半截 JSON = 坏读数）",
-         trules.check_inline_json_dump(here, only=staged_only)["new"]),
+         trules.check_inline_json_dump(here, only=staged_only, raw=True)["new"]),
         ("except-pass", "except …: pass（失败被吞成静默继续）",
-         trules.check_except_pass(here, only=staged_only)["new"]),
+         trules.check_except_pass(here, only=staged_only, raw=True)["new"]),
         ("dead-defs", "重复 def 覆盖 / return 之后的死代码",
          trules.check_dead_defs(here, only=staged_only)["new"]),
         ("open-encoding", "文本 open 无 encoding（locale 依赖）",
-         trules.check_open_no_encoding(here, only=staged_only)["new"]),
+         trules.check_open_no_encoding(here, only=staged_only, raw=True)["new"]),
         ("mixed-return", "同函数裸 return 与返回值混用",
-         trules.check_mixed_return(here, only=staged_only)["new"]),
+         trules.check_mixed_return(here, only=staged_only, raw=True)["new"]),
         ("exit-in-library", "被 import 的模块里 sys.exit/input",
-         trules.check_exit_in_library(here, only=staged_only)["new"]),
+         trules.check_exit_in_library(here, only=staged_only, raw=True)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)
