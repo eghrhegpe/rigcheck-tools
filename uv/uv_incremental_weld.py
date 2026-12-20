@@ -476,7 +476,8 @@ def _snap_merge_seam(uv, FT, pairs2):
     return _snap_merge_seam_mode(uv, FT, pairs2, "mean")
 
 
-def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None):
+def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None,
+                                 quality_fn=None):
     """逐接缝组选择目标坐标，消除精确合并后的小面积翻转。
 
     全局 mean/median/first/last 让所有接缝组共用同一种代表点规则；这里允许每个
@@ -529,12 +530,13 @@ def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None):
             bad_count = int(invalid.sum())
             bad_mag = float(np.sum(np.clip(1e-5 - np.abs(ratio), 0.0, None)))
         overlap_count = int(overlap_fn(uv)) if overlap_fn is not None else 0
-        # 次目标：组目标不要离均值过远，避免无边界的无谓位移
+        # 次目标：在缺陷数相同的候选里优先选畸变预算比最低者；最后才用离均值的位移兜底。
+        quality = float(quality_fn(uv)) if quality_fn is not None else 0.0
         tie = 0.0
         for vs, p in zip(groups, targets):
             mean_p = cur_uv[vs].mean(axis=0)
             tie += float(np.sum((p - mean_p) ** 2))
-        return bad_count + overlap_count, bad_count, overlap_count, bad_mag, tie
+        return bad_count + overlap_count, bad_count, overlap_count, quality, bad_mag, tie
 
     group_candidates = []
     group_means = []
@@ -544,11 +546,18 @@ def _repair_merged_seam_targets(cur_uv, rest_uv, pairs2, tris, overlap_fn=None):
         cands = [mean_p, np.median(vals, axis=0), vals[0], vals[-1]]
         for v in vals:
             cands.append(np.asarray(v, float))
-        # 去重（1e-9 内视为同一点）
+        # 去重（1e-9 内视为同一点）；再在均值与结构性候选之间插入内部点，
+        # 让坐标下降可以选到“不压翻且畸变更小”的中间落位，而非只有端点/均值。
         uniq_cands = []
         for p in cands:
             if not any(float(np.linalg.norm(p - q)) < 1e-9 for q in uniq_cands):
                 uniq_cands.append(np.asarray(p, float))
+        base_cands = list(uniq_cands[:5])
+        for q in base_cands[1:]:
+            for t in (0.25, 0.5, 0.75):
+                p = mean_p + t * (q - mean_p)
+                if not any(float(np.linalg.norm(p - r)) < 1e-9 for r in uniq_cands):
+                    uniq_cands.append(np.asarray(p, float))
         group_candidates.append(uniq_cands)
         group_means.append(mean_p)
 
@@ -792,9 +801,54 @@ def _try_repair_exact_merge(V, base_uv, rest_uv, orig, F, FT, pairs, tris,
     options = []
     trials = [("per_group_repair", None),
               ("per_group_repair_overlap", _overlap_count)]
+    p99_lim = max(ref_dist["p99"] * (1.0 + distortion_tol), 1.15)
+    max_lim = max(ref_dist["max"] * (1.0 + 2.0 * distortion_tol), 1.8)
+    area_lim = max(ref_dist["area_p99"] * (1.0 + 2.0 * distortion_tol), 2.0)
+
+    # 与 _distortion 同口径的向量化预算比，供候选坐标下降排序使用；
+    # 最终是否通过仍只由完整 _distortion + 严格预算判定，不能用近似分替代审计。
+    tri_arr = np.asarray(tris, int)
+    if tri_arr.size:
+        r0 = rest_uv[tri_arr[:, 0]]
+        r1 = rest_uv[tri_arr[:, 1]]
+        r2 = rest_uv[tri_arr[:, 2]]
+        rest_area = np.abs((r1[:, 0] - r0[:, 0]) * (r2[:, 1] - r0[:, 1])
+                           - (r1[:, 1] - r0[:, 1]) * (r2[:, 0] - r0[:, 0]))
+        edge_a = np.concatenate([tri_arr[:, 0], tri_arr[:, 1], tri_arr[:, 2]])
+        edge_b = np.concatenate([tri_arr[:, 1], tri_arr[:, 2], tri_arr[:, 0]])
+        rest_len = np.linalg.norm(rest_uv[edge_a] - rest_uv[edge_b], axis=1)
+        valid_edge = rest_len >= 1e-12
+        edge_a = edge_a[valid_edge]
+        edge_b = edge_b[valid_edge]
+        rest_len = rest_len[valid_edge]
+        valid_area = rest_area > 1e-16
+    else:
+        rest_area = np.zeros((0,), float)
+        edge_a = edge_b = np.zeros((0,), int)
+        rest_len = np.zeros((0,), float)
+        valid_area = np.zeros((0,), bool)
+
+    def _quality(uv_try):
+        if len(rest_len) == 0 and not valid_area.any():
+            return 0.0
+        q = 0.0
+        if len(rest_len):
+            v = np.linalg.norm(uv_try[edge_a] - uv_try[edge_b], axis=1) / rest_len
+            q = max(q, float(np.quantile(v, 0.99)) / p99_lim, float(v.max()) / max_lim)
+        if valid_area.any():
+            p0 = uv_try[tri_arr[:, 0]]
+            p1 = uv_try[tri_arr[:, 1]]
+            p2 = uv_try[tri_arr[:, 2]]
+            ar = np.abs((p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1])
+                        - (p1[:, 1] - p0[:, 1]) * (p2[:, 0] - p0[:, 0]))
+            ar = ar[valid_area] / rest_area[valid_area]
+            q = max(q, float(np.quantile(ar, 0.99)) / area_lim)
+        return max(q, 0.0)
+
     for repair_mode, overlap_cb in trials:
         cand_uv, repair_info = _repair_merged_seam_targets(
-            base_uv, rest_uv, pairs, tris, overlap_fn=overlap_cb)
+            base_uv, rest_uv, pairs, tris, overlap_fn=overlap_cb,
+            quality_fn=_quality)
         ok_cand, info_cand = _legal_on_faces(
             V, cand_uv, F, repaired_FT, all_faces)
         dist_cand = _distortion(cand_uv, orig, tris)

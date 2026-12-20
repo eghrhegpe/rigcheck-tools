@@ -286,11 +286,26 @@ class TestPerGroupRepair(unittest.TestCase):
         tris = [(0, 2, 3), (5, 6, 7)]
         uv, info = W._repair_merged_seam_targets(cur, cur, pairs, tris)
         self.assertEqual(info["bad_triangles"], 0)
-        # 第一组选 first(0,0)，第二组选 last(0,1)
-        self.assertAlmostEqual(float(uv[0, 1]), 0.0)
-        self.assertAlmostEqual(float(uv[1, 1]), 0.0)
-        self.assertAlmostEqual(float(uv[4, 1]), 1.0)
-        self.assertAlmostEqual(float(uv[5, 1]), 1.0)
+        # 两组目标必须落在中位线的相反两侧，既消翻转又允许取更靠近均值的内部点
+        self.assertLess(float(uv[0, 1]), 0.5)
+        self.assertAlmostEqual(float(uv[0, 1]), float(uv[1, 1]))
+        self.assertGreater(float(uv[4, 1]), 0.5)
+        self.assertAlmostEqual(float(uv[4, 1]), float(uv[5, 1]))
+
+    def test_repair_targets_follow_quality_ranking_among_legal_candidates(self):
+        """所有候选都无翻转时，quality_fn 应能选中畸变更低的连续内部落位。"""
+        cur = np.array([
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+            [0.0, 0.0], [0.0, 1.0], [2.0, 0.5], [0.5, 0.5],
+        ], float)
+        pairs = [(0, 1), (4, 5)]
+        tris = [(0, 2, 3), (5, 6, 7)]
+        quality = lambda uv: abs(float(uv[0, 1]) - 0.25) + abs(float(uv[4, 1]) - 0.75)
+        uv, info = W._repair_merged_seam_targets(
+            cur, cur, pairs, tris, quality_fn=quality)
+        self.assertEqual(info["bad_triangles"], 0)
+        self.assertAlmostEqual(float(uv[0, 1]), 0.25)
+        self.assertAlmostEqual(float(uv[4, 1]), 0.75)
 
 
 class TestDecoupledExactClosure(unittest.TestCase):
