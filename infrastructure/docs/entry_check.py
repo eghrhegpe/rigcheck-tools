@@ -20,7 +20,7 @@ for _p in (str(_ROOT), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from core.fswalk import walk_md_files  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
+from rigcheck_util import REPO_ROOT, ensure_utf8_stdio, run_capture, git_argv  # noqa: E402
 from infrastructure.registry.blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
 ENTRY_REV = 18
@@ -433,7 +433,7 @@ def _selftest() -> int:
             if not want and got:
                 print(f"  [FAIL] {name}：应全绿，实际 {sorted(got)}")
                 return 1
-    codes = {r[0] for r in rows(Path(__file__).resolve().parents[3])}   # 覆盖率按仓库根算，与 cwd 无关
+    codes = {r[0] for r in rows(REPO_ROOT)}   # 覆盖率按主仓根算，与 cwd / worktree 目录名无关
     uncovered = sorted(codes - covered)
     print(f"  [{'OK' if not uncovered else 'FAIL'}] selftest：{len(_fixtures())} 例；"
           f"覆盖率 {len(codes & covered)}/{len(codes)} 码有红例" + (f"，缺：{uncovered}" if uncovered else ""))

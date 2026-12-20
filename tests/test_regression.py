@@ -5098,6 +5098,16 @@ class TestToolRepoRootLayout(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["records"], [])
 
+    def test_repo_root_consumers_share_paths_hash_constant(self):
+        import paths_hash
+        from infrastructure.docs import docs_meta
+        from infrastructure.registry import blender_path
+        from tools.part import target_pick
+        self.assertEqual(docs_meta.ROOT, paths_hash.REPO_ROOT)
+        self.assertEqual(target_pick.DEFAULT_ROOT, paths_hash.REPO_ROOT)
+        self.assertEqual(blender_path._WORKSPACE,
+                         paths_hash.REPO_ROOT / blender_path.WORKSPACE_RUNTIME_DIR)
+
     def test_backup_manifest_writes_renamed_worktree_reports_not_nested(self):
         import tempfile
         from infrastructure.reports import backup_manifest as bm

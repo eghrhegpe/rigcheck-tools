@@ -24,7 +24,7 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import append_jsonl, read_json  # noqa: E402
-from paths_hash import sha256_of  # noqa: E402
+from paths_hash import REPO_ROOT, sha256_of  # noqa: E402
 import argparse
 import os
 import sys
@@ -618,7 +618,7 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
     """
     from tools.viewer.sheet_usage import DEFAULT
     path = Path(os.environ.get("RIGCHECK_SHEET_USAGE") or DEFAULT)
-    root = Path(__file__).resolve().parents[3]
+    root = REPO_ROOT
     try:
         inside = Path(out).resolve().is_relative_to(root)
     except (OSError, ValueError):

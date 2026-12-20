@@ -47,13 +47,13 @@ import re
 import sys
 from pathlib import Path
 
-# 文件从 `_rigcheck/` 根下沉 3 层；ROOT 仍是「主仓根」（docs 在其下）。
-ROOT = Path(__file__).resolve().parents[3]
-DOCS = ROOT / "docs"
-# 工具仓根（`_rigcheck/`）仍需进 sys.path，供底部直跑时 import rigcheck_util。
+# 文件从 `_rigcheck/` 根下沉 3 层；ROOT 是主仓根（由 paths_hash 统一解析，兼容同级 worktree）。
 _TOOL_ROOT = str(Path(__file__).resolve().parents[2])
 if _TOOL_ROOT not in sys.path:
     sys.path.insert(0, _TOOL_ROOT)
+from paths_hash import REPO_ROOT  # noqa: E402
+ROOT = REPO_ROOT
+DOCS = ROOT / "docs"
 
 SERVICES = ("现役", "证据", "归档")
 KEYS = ("摘要", "服役", "来源", "状态")

@@ -27,12 +27,13 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
+from paths_hash import REPO_ROOT  # noqa: E402
 
 import json
 import os
 from pathlib import Path
 
-DEFAULT_ROOT = Path(__file__).resolve().parents[3]      # _rigcheck 的上一级 = 资产库根
+DEFAULT_ROOT = REPO_ROOT      # 统一解析主仓根（标准布局 / 同级 worktree）
 ENV_ROOT = "RIGCHECK_ROOT"                                 # 换工作目录/换工程时显式指定
 
 PROFILES = {

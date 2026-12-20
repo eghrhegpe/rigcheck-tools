@@ -7,25 +7,27 @@ Usage:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json, py_argv, run_capture  # noqa: E402
+from paths_hash import REPO_ROOT, tool_repo_root  # noqa: E402
 import argparse, csv, json, sys
 from pathlib import Path
 
 from infrastructure.registry.blender_path import find as _find_blender, blender_argv
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = REPO_ROOT
+TOOL_ROOT = tool_repo_root(ROOT)
 
 def run(cmd, cwd=ROOT):
     print("+ " + " ".join(map(str, cmd)), flush=True)
     return run_capture(cmd, cwd=cwd, check=False)
 
 def gate(glb, out):
-    rc = run(py_argv(ROOT/"_rigcheck"/"glb/glb_gate.py", glb, "--out", out))
+    rc = run(py_argv(TOOL_ROOT/"glb/glb_gate.py", glb, "--out", out))
     data = read_json(out)
     rec = data["records"][0]
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}
 
 def probe(glb, out):
-    rc = run(blender_argv(_find_blender(), str(ROOT/"_rigcheck"/"glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", factory_startup=True, exit_code="2", python_flag='--python'))
+    rc = run(blender_argv(_find_blender(), str(TOOL_ROOT/"glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", factory_startup=True, exit_code="2", python_flag='--python'))
     if not out.exists(): return {"probe_error": rc.returncode or "missing report"}
     d = read_json(out)
     base = [x for x in d["all_poses"] if "hair_chain" not in x["bone"]]

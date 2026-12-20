@@ -17,7 +17,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+_TOOL_ROOT = Path(__file__).resolve().parents[2]
+if str(_TOOL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_TOOL_ROOT))
+from paths_hash import REPO_ROOT  # noqa: E402
 
 #: 用户可指定的环境变量，按优先级。2026-12-11 补全后两个：此前各脚本自己
 #: `os.environ.get("BLENDER")` / `("RIG_BLENDER")` 再兜一个硬编码字面量，
@@ -36,7 +42,7 @@ _OPT_PATTERNS = ("blender*/blender", "opt/blender*/blender", "opt/Blender*/blend
 _DEV_PATTERNS = ("dev/_tools/blender*/blender", "dev/blender*/blender")
 _OPT_ROOTS = (Path("/opt"),)
 WORKSPACE_RUNTIME_DIR = ".rigcheck-runtime"
-_WORKSPACE = Path(__file__).resolve().parents[3] / WORKSPACE_RUNTIME_DIR
+_WORKSPACE = REPO_ROOT / WORKSPACE_RUNTIME_DIR
 MIN_ASSET_VERSION = (5, 2, 0)
 
 # 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。
