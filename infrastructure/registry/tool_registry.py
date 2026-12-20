@@ -421,7 +421,13 @@ def _family(stem: str) -> str:
 def tree(family: str = "", verbose: bool = False) -> int:
     """按职能族列脚本。只读，不改文件。"""
     here = _here(None)
-    roots = sorted(p.stem for p in here.glob("*.py"))
+    try:
+        import registry
+        paths = registry.script_paths(here)
+    except Exception:  # noqa: BLE001
+        paths = sorted(here.glob("*.py"))
+    by_stem = {p.stem: p for p in paths}
+    roots = sorted(by_stem)
     tests = sorted(p.stem for p in (here / "tests").glob("test_*.py"))
     buckets: dict[str, list[str]] = {}
     for s in roots:
@@ -439,13 +445,13 @@ def tree(family: str = "", verbose: bool = False) -> int:
         rows = buckets[family]
         print(f"── {family}：{len(rows)} 件 · {desc.get(family, '')} ──")
         for s in rows:
-            f = here / f"{s}.py"
+            f = by_stem.get(s) or (here / f"{s}.py")
             first = _docstring_first(f) if f.exists() else ""
             mark = "" if _family_by_name(s) else "  (按 docstring 兜底)"
             print(f"  {s:38s} {first[:70]}{mark}")
         return 0
 
-    print(f"根级脚本 {len(roots)} 个 · tests/ {len(tests)} 个 · 合计 {len(roots)+len(tests)}")
+    print(f"规范脚本 {len(roots)} 个 · tests/ {len(tests)} 个 · 合计 {len(roots)+len(tests)}")
     print(f"{'族':14s}{'件数':>6s}   说明")
     for name in order:
         rows = buckets.get(name, [])

@@ -177,6 +177,15 @@ def dedupe_covered(clusters):
     return keep
 
 
+def _source_files(here: Path) -> list[Path]:
+    """规范脚本（根级 + 族目录 + 分层）；无 registry 的普通目录退回根级 glob。"""
+    try:
+        import registry
+        return [p for p in registry.script_paths(here) if p.is_file()]
+    except Exception:  # noqa: BLE001
+        return sorted(here.glob("*.py"))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--min", type=int, default=6)
@@ -187,7 +196,7 @@ def main() -> int:
     a = ap.parse_args()
 
     here = Path(a.dir).resolve()
-    files = [p for p in sorted(here.glob("*.py"))
+    files = [p for p in _source_files(here)
              if p.name not in SKIP and not p.name.startswith("test_")]
 
     merged = {}
