@@ -139,7 +139,7 @@ def inspect_model(path) -> dict:
         # uv_overlap_sampled 供对照。实测丛雨-校服-v4：采样 0.9995 → 精确面积 0.0005。
         if feat["has_uv"]:
             try:
-                from tools.uv import uv_seam_metrics as _uv_sm, uv_injectivity as _uv_inj
+                from core import uv_seam_metrics as _uv_sm, uv_injectivity as _uv_inj
                 _V, _F, _FT, _VT = _uv_sm.load_obj(str(p))
                 _aud = _uv_inj.audit_faces(_V, _VT, _F, _FT)
                 _tri = max(int(_aud.get("triangles") or 0), 1)

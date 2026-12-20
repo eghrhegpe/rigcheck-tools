@@ -29,7 +29,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-from tools.uv import uv_seam_metrics as M
+from core import uv_seam_metrics as M
 from proc_io import write_json  # noqa: E402
 ZONES = ["眼周L", "眼周R", "眉骨", "鼻", "嘴", "发际", "耳侧L", "耳侧R",
          "头顶", "后脑", "面部其余", "下颌/颈"]
