@@ -29,7 +29,7 @@ import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 from eye.eye_diag_core import hull2d  # noqa: E402  单源：凸包不与工具各写一份
-from shot import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/判词/sha/rev/时间）
+from core import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/判词/sha/rev/时间；2026-12-20 下沉 core）
 
 FONT_CANDIDATES = (
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",

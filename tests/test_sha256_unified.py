@@ -38,7 +38,8 @@ SHA_NAMES = {
 HASHLIB_ALGOS = {"sha256", "sha1", "md5"}
 SKIP_DIRS = {".git", "__pycache__", "archive", "probes", "probe", "reports", "tests", ".gate_cache", "node_modules"}
 ALLOW = {
-    ("shot/shot_meta.py", "sha8"),   # 容忍语义公共 API：读不到给空串
+    ("shot/shot_meta.py", "sha8"),   # 容忍语义公共 API：读不到给空串（旧路径 shim）
+    ("core/shot_meta.py", "sha8"),   # 2026-12-20 下沉 core 后唯一实现；与上一行同一 API
 }
 SHA_SOURCE_MODULES = {"paths_hash", "rigcheck_util"}
 _HASHLIB_STR = re.compile(r"hashlib\s*\.|__import__\(\s*[\"']hashlib")

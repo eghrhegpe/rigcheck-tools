@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
 from skirt_guard import measure_guard  # noqa: E402
-from diagnostics.probes.dep_meta import rest_and_edge_hashes, write_dep  # noqa: E402
+from core.dep_meta import rest_and_edge_hashes, write_dep  # noqa: E402  （2026-12-20 下沉 core）
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _tag, KV = parse_argv(ARGV)
