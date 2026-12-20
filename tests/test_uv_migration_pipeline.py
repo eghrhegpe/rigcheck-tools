@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """test_uv_migration_pipeline.py — 单次调用 UV 迁移管线（源闸门 → 表面迁移 → 保向咬合）回归。"""
 import io
+import json
 import os
 import sys
 import tempfile
 from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -98,12 +101,35 @@ def t_obj_io_and_cli():
     print("OK obj_io_and_cli")
 
 
+def t_malformed_source_reports_block_even_with_override():
+    V, F, UV = _quad()
+    with tempfile.TemporaryDirectory(prefix="uvmig_bad_") as td:
+        root = Path(td)
+        high = root / "missing.obj"
+        low = root / "valid.obj"
+        report = root / "reports" / "blocked.json"
+        out = root / "must-not-exist.obj"
+        high.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        TS.write_transfer_obj(low, V, F, UV)
+        with patch.object(MP._ts, "transfer_surface", side_effect=AssertionError("invalid transfer")):
+            with redirect_stdout(io.StringIO()):
+                rc = MP.main(["--high", str(high), "--low", str(low), "--stage", "贴图生成",
+                              "--report", str(report), "--out", str(out), "--allow-blocked"])
+        assert rc == 1 and not out.exists(), rc
+        evidence = json.loads(report.read_text(encoding="utf-8"))
+        assert evidence["gate_action"] == "blocked", evidence
+        assert evidence["source_gate"]["audit"]["status"] == "NOT_RUN", evidence
+        assert evidence["source_gate"]["input_defects"], evidence
+
+
+
 def main():
     t_clean_quad_migrates_and_passes_gate()
     t_blocked_source_refuses_and_override()
     t_export_uncovered_policy()
     t_obj_io_and_cli()
-    print("4/4 PASS")
+    t_malformed_source_reports_block_even_with_override()
+    print("5/5 PASS")
 
 
 if __name__ == "__main__":

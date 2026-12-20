@@ -3,7 +3,7 @@
 
 把已验收的 Round3c final 路径产品化为一个入口：
   1) 源 UV 闸门（可选，传入 stage_group 即启用）：`source_gate_mesh` 给 DIRECT/REPAIR/BLOCK；
-     BLOCK 默认直接拒绝（SourceGateBlocked），allow_blocked=True 时放行并记录，
+     策略 BLOCK 默认拒绝（SourceGateBlocked），allow_blocked=True 可放行并记录；无效输入不可覆盖，
      REPAIR 放行但标记需要修复复核；
   2) 表面迁移：`uv_transfer_surface.transfer_surface`，参数读取 criteria/uv_migration.json；
   3) 保向咬合：`uv_transfer_surface.weld_corner_uvs`（edge_connected + preserve_orientation
@@ -27,7 +27,7 @@ from infrastructure.registry import limits as _LIM  # noqa: E402
 
 
 class SourceGateBlocked(RuntimeError):
-    """源 UV 闸门判 BLOCK 且调用方未 allow_blocked。"""
+    """源 UV 无效，或策略判 BLOCK 且调用方未 allow_blocked。"""
 
     def __init__(self, gate):
         self.gate = gate
@@ -67,7 +67,7 @@ def migrate_surface(Vh, Fh, UVh, Vl, Fl, stage_group=None, params=None,
     gate = None
     if stage_group:
         gate = source_gate_for_uvc(Vh, Fh, UVh, stage_group, res=gate_res)
-        if gate["verdict"] == "BLOCK" and not allow_blocked:
+        if gate["verdict"] == "BLOCK" and (not allow_blocked or gate.get("input_defects")):
             raise SourceGateBlocked(gate)
         if gate["verdict"] == "DIRECT":
             gate_action = "proceed"

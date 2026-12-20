@@ -118,6 +118,14 @@ def _coords(values, width):
     return arr.reshape(0, width) if arr.shape == (0,) else arr
 
 
+def _normalize_gate_inputs(V, VT, F, FT):
+    V, VT = _coords(V, 3), _coords(VT, 2)
+    F = np.asarray(F, dtype=object) if F is not None else np.empty((0,), dtype=object)
+    FT = np.asarray(FT, dtype=object) if FT is not None else np.empty((0,), dtype=object)
+    return V, VT, F, FT
+
+
+
 def _l0_checks(V, VT, F, FT):
     defects = []
     n_faces = len(F) if F.ndim else 0
@@ -526,7 +534,18 @@ def source_gate_from_audit(stage_group, audit):
 
 
 def source_gate_mesh(V, VT, F, FT, stage_group, res=2048, **audit_kw):
-    """对内存网格跑 semantic_audit 并直接返回源 UV 三档闸门结果。"""
+    """对已通过 L0 的三维网格跑源 UV 审计；坏输入阻断并保留缺陷。"""
+    V, VT, F, FT = _normalize_gate_inputs(V, VT, F, FT)
+    l0_defects, raw = _l0_checks(V, VT, F, FT)
+    if not l0_defects and (V is None or raw["faces"] == 0):
+        reason = "源 UV 审计需要 3D 顶点" if V is None else "源 UV 审计需要至少一个面"
+        l0_defects.append(_defect("invalid_face", [], [], None, None, {"reason": reason}))
+    if l0_defects:
+        return dict(verdict="BLOCK", states={"source_input_l0": "FAIL"}, metrics={},
+                    reasons=["source_input_l0=FAIL"] + [d["evidence"]["reason"] for d in l0_defects],
+                    audit={"status": "NOT_RUN"}, audit_summary={"faces": raw["faces"]},
+                    input_defects=l0_defects)
+
     audit = SC.semantic_audit(V, VT, F, FT, res=res, **audit_kw)
     r = source_gate_from_audit(stage_group, audit)
     r["audit"] = {k: audit.get(k) for k in (
@@ -622,9 +641,7 @@ def gate_tier(V, VT, F, FT, res=2048, whitelist_reuse=None, *, coverage_grid=Non
     if coverage_grid is not None:
         coverage_grid = _validated_coverage_grid(coverage_grid)
     rules, params = _thresholds()
-    V, VT = _coords(V, 3), _coords(VT, 2)
-    F = np.asarray(F, dtype=object) if F is not None else np.empty((0,), dtype=object)
-    FT = np.asarray(FT, dtype=object) if FT is not None else np.empty((0,), dtype=object)
+    V, VT, F, FT = _normalize_gate_inputs(V, VT, F, FT)
 
     l0_defects, l0_raw = _l0_checks(V, VT, F, FT)
     defects = list(l0_defects)
