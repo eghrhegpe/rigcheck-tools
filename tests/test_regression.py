@@ -66,7 +66,7 @@ from tools.viewer import viewer_serve  # noqa: E402
 from infrastructure.registry import status_scan  # noqa: E402
 from tools.asset import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
-from glb import glb_gate    # noqa: E402
+from tools.glb import glb_gate    # noqa: E402
 from infrastructure.registry import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
 from tools.asset import genintake  # noqa: E402
@@ -1286,7 +1286,7 @@ class TestObjUvEdgeCases(unittest.TestCase):
         """R38-F13：CUBICSPLINE 每帧 3 值（入切/值/出切），只取值；切线当四元数会报错帧。"""
         import contextlib
         import io
-        from glb import glb_anim_peek
+        from tools.glb import glb_anim_peek
         glb = self._cubic_glb()
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "cubic.glb"

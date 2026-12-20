@@ -22,17 +22,17 @@ R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 
 """
 
 import os as _rjo, sys as _rjs
-_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_json  # noqa: E402
 import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 from pathlib import Path
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import runpy
 import json
 
-HERE = str(Path(__file__).resolve().parent.parent)   # _rigcheck 根（本文件在 glb/ 族目录里，旧写法少剥了一层 → 拼出 glb/anim_probe.py）
+HERE = str(Path(__file__).resolve().parent.parent.parent)   # _rigcheck 根（本文件在 glb/ 族目录里，旧写法少剥了一层 → 拼出 glb/anim_probe.py）
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
 PROBES = {"deform": "bind/bind_probe_deform.py", "anim": "anim_probe.py"}
 # 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。

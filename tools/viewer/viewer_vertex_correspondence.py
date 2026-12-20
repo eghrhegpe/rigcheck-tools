@@ -40,7 +40,7 @@ SAMPLE_CAP = 64
 def glb_primitives(path):
     """按闸门遍历口径返回每个 primitive 的 {mesh, prim, count, offset, mode, readable}。
 
-    与 glb/glb_gate.py 的关键一致点：**有 POSITION 就计入顶点号，不管 mode、不管 sparse**
+    与 tools/glb/glb_gate.py 的关键一致点：**有 POSITION 就计入顶点号，不管 mode、不管 sparse**
     ——闸门的 vert_base 就是这么来的；换成 mesh_cloud 的口径（跳过非三角 / sparse）会让
     全局号整体前移，正是本模块要抓的错位。
     """

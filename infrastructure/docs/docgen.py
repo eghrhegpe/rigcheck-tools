@@ -141,7 +141,7 @@ def _source_tri(asset_dir: Path) -> int | None:
     if glbs:
         best = max(glbs, key=lambda f: _ver_rank(f.stem))
         try:
-            from glb import glb_gate
+            from tools.glb import glb_gate
             return glb_gate.gate(str(best)).get("triangles")
         except Exception:
             return None
@@ -610,7 +610,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     rev 列就是防线：不等于当前 `glb_uv_peek.REV` 的行标 ⚠，说明该件读数出自旧解析，须重跑。
     """
     import json as _json
-    from glb import glb_uv_peek
+    from tools.glb import glb_uv_peek
     base = reports_root(effective_tool_root(root)) / "uv"
 
     rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
@@ -712,7 +712,7 @@ def _usage_counts(root: Path) -> dict:
 def _index_pairs(here: Path):
     """→ [(真实路径, 相对路径)]：一个词干只出一行，族路径不再与根件撞成两行裸名。
 
-    2026-12-12 实测：`tracked_stems` 把 `glb/glb_probe.py` 折成 `glb_probe`，根件也在列
+    2026-12-12 实测：`tracked_stems` 把 `tools/glb/glb_probe.py` 折成 `glb_probe`，根件也在列
     → `docs/016` 每个 glb 件印两遍、且都是裸名（真实位置在 `glb/`）。
     优先**盘上还在**的那份；根件不存在时用族路径。
     """

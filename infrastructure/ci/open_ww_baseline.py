@@ -14,7 +14,7 @@ FROZEN = {
     'bind/bind_prebind_check.py': 1,
     'diagnostics/probes/bleed_diag.py': 1,
     'diagnostics/probes/obj_scan.py': 1,
-    'glb/glb_motion_probe.py': 1,
+    'tools/glb/glb_motion_probe.py': 1,
     'head/head_align_apply.py': 1,
     'infrastructure/docs/claim_ledger.py': 1,
     'shell/shell_key.py': 1,

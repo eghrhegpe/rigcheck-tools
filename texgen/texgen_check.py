@@ -14,7 +14,7 @@
 - 给了 --before 时对比上色前后结构：只准贴图变，不准换拓扑/UV/材质槽数
   （GEOMETRY_CHANGED / UV_CHANGED / MATERIAL_COUNT_CHANGED）。
 
-GLB 复用 glb/glb_texture_peek.py 的 probe_texture；OBJ 复用 tex/tex_audit.py 的 parse_mtl/image_size。
+GLB 复用 tools/glb/glb_texture_peek.py 的 probe_texture；OBJ 复用 tex/tex_audit.py 的 parse_mtl/image_size。
 末行统一 `RESULT {json}`（core.verdict）；退出码 0=pass/conditional pass，1=fail，2=输入错/未测。
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ def _check_sizes(issues, sizes, expect_res):
 
 
 def check_glb(path: Path, expect: str = "basecolor", res: int = POT_EXPECTED_DEFAULT) -> dict:
-    from glb import glb_texture_peek
+    from tools.glb import glb_texture_peek
     import rigcheck_util
     tr = glb_texture_peek.probe_texture(str(path))
     issues = []

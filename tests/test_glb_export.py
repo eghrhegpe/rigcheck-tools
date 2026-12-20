@@ -85,9 +85,9 @@ class GlbExport(unittest.TestCase):
         sys.modules["riglib"] = riglib
         sys.path.insert(0, str(HERE))
         try:
-            sys.modules.pop("glb.glb_export", None)
+            sys.modules.pop("tools.glb.glb_export", None)
             # 2026-12-13：根件 glb_export.py 已并入 glb/ 族（同名收口），按包路径导入
-            mod = importlib.import_module("glb.glb_export")
+            mod = importlib.import_module("tools.glb.glb_export")
             old = sys.argv
             sys.argv = ["glb_export.py", "--", str(tmp / "out.glb")] + argv
             buf = io.StringIO()
@@ -114,9 +114,9 @@ class GlbExport(unittest.TestCase):
         sys.modules["riglib"] = riglib
         sys.path.insert(0, str(HERE))
         try:
-            sys.modules.pop("glb.glb_export", None)
+            sys.modules.pop("tools.glb.glb_export", None)
             # 2026-12-13：根件 glb_export.py 已并入 glb/ 族（同名收口），按包路径导入
-            mod = importlib.import_module("glb.glb_export")
+            mod = importlib.import_module("tools.glb.glb_export")
             old = sys.argv
             sys.argv = ["glb_export.py", "--", str(tmp / "out.glb")] + argv
             buf = io.StringIO()
@@ -165,7 +165,7 @@ class GlbExport(unittest.TestCase):
         self.assertIn("arm=Many", out, "默认骨架应取 DEF- 骨最多那副")
 
     def test_export_uses_riglib_not_own_gltf(self):
-        src = (HERE / "glb/glb_export.py").read_text(encoding="utf-8")
+        src = (HERE / "tools/glb/glb_export.py").read_text(encoding="utf-8")
         self.assertIn("export_glb(str(out), def_bones=not a.keep_all_bones)", src)
         bad = [n for n in ast.walk(ast.parse(src))
                if isinstance(n, ast.Attribute) and n.attr == "export_scene"]

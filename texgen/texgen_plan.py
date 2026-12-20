@@ -14,7 +14,7 @@
 3. 哪些硬门禁没过去（如 UV 岛 > 200、零 UV、重叠过大、缺参考图）；
 4. 下一步跑什么命令、交付什么、怎么验收。
 
-复用既有读数：OBJ 走 uv/uv_peek.py，GLB 走 glb/glb_uv_peek.py + glb/glb_texture_peek.py；
+复用既有读数：OBJ 走 uv/uv_peek.py，GLB 走 tools/glb/glb_uv_peek.py + tools/glb/glb_texture_peek.py；
 本脚本不重写 UV/贴图解析，不开 Blender；.blend 只给路由与探针提示（UV/材质球由阶段 0 探针或外部 AI 读）。
 """
 from __future__ import annotations
@@ -169,7 +169,7 @@ def inspect_model(path) -> dict:
 
     if suf == ".glb":
         try:
-            from glb import glb_texture_peek, glb_uv_peek
+            from tools.glb import glb_texture_peek, glb_uv_peek
         except ImportError as exc:
             feat["probe_errors"].append(f"导入 GLB 探针失败: {exc}")
             return feat
@@ -275,8 +275,8 @@ def _next_commands(plan: dict, model: str, refs: list[str]) -> list[str]:
         cmds.append(f'python _rigcheck/texgen/texgen_check.py <上色后.glb> --expect {pbr} --res {res} --before "{model}"')
         cmds.append("python _rigcheck/run.py shots --glb <上色后.glb> --outdir <资产>/.work/shots")
     elif ch in ("A_TRIPO_PBR", "A_LOCAL_PAINT", "B_PROJECT_BAKE", "C_FIGURE_ALIGN", "D_ZERO_UV_BAKE"):
-        cmds.append("python _rigcheck/glb/glb_texture_peek.py <产物.glb> --json <读数.json>")
-        cmds.append("python _rigcheck/glb/glb_uv_peek.py <产物.glb> --json <读数.json>")
+        cmds.append("python _rigcheck/tools/glb/glb_texture_peek.py <产物.glb> --json <读数.json>")
+        cmds.append("python _rigcheck/tools/glb/glb_uv_peek.py <产物.glb> --json <读数.json>")
         cmds.append(f'python _rigcheck/texgen/texgen_check.py <产物.glb> --expect {pbr} --res {res} --before "{model}"')
     elif ch == "PATCH_EXISTING":
         cmds.append("python _rigcheck/run.py texaudit --root rigcheck-assets --only <资产>")

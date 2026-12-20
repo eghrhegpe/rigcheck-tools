@@ -10,8 +10,8 @@ if _ARCH_ROOT not in _arch_sys.path:
     _arch_sys.path.insert(0, _ARCH_ROOT)
 import argparse, os, sys, json, struct
 import numpy as np
-from glb import glb_skin_remap as B
 from core import glbchunk
+from tools.glb import glb_skin_remap as B
 
 
 def collect(js):

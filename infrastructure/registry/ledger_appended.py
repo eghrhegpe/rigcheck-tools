@@ -859,7 +859,7 @@ def apply(T):
                              "digest": ("RULER ", "JSON|"), "entry": None,
                              "purpose": "多参数判尺对比：min_edge × 量尺 × bbone × 姿势，出敏感度表（ADR §二十.45）"}
 
-    T["glb_ruler"] = {"file": "glb/glb_ruler.py", "runner": "blender_file",
+    T["glb_ruler"] = {"file": "tools/glb/glb_ruler.py", "runner": "blender_file",
                           "digest": ("GLB ", "JSON|"), "entry": None,
                           "purpose": "交付口径探针：导出 glb → 重导入 → 同姿势并列 blend/glb 读数（ADR §二十.45 方案 A）"}
 
@@ -1276,7 +1276,7 @@ def apply(T):
     T["importability_audit"] = {"file": "tools/gate/importability_audit.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "全仓脚本可 import 性审计：GUARDED/BARE_MAIN/RUNNER/LIBRARY/NOMAIN + 顶层裸取 argv 标记，只读"}
 
-    T["glb_rig_probe"] = {"file": "glb/glb_rig_probe.py", "runner": "py",
+    T["glb_rig_probe"] = {"file": "tools/glb/glb_rig_probe.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "同源带骨件关节实测（只解析 glb JSON，不起 Blender）：肩/肘/腕的 d 与上下臂占比，网格侧兜底的真值源"}
 

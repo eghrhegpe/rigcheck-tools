@@ -28,10 +28,10 @@
   "eye/eye_ruler.py": [
    169
   ],
-  "glb/glb_morph_peek.py": [
+  "tools/glb/glb_morph_peek.py": [
    162
   ],
-  "glb/glb_uv_peek.py": [
+  "tools/glb/glb_uv_peek.py": [
    216
   ],
   "hand/hand_finger_count.py": [

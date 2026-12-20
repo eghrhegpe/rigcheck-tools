@@ -287,7 +287,7 @@ TOOLS = {
                                   "权重/骨架/UV 零改动。替代已证伪的 4cm 权重过渡带",
     },
     "glb_gate": {
-        "file": "glb/glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
+        "file": "tools/glb/glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
     },
     "check_bind": {
@@ -299,11 +299,11 @@ TOOLS = {
         "entry": "deliver", "purpose": "单骨/复合姿态形变探针（deliver 第 3 步）",
     },
     "glb_probe": {
-        "file": "glb/glb_probe.py", "runner": "blender_script", "digest": None, "entry": "deliver",
+        "file": "tools/glb/glb_probe.py", "runner": "blender_script", "digest": None, "entry": "deliver",
         "purpose": "GLB 侧权威探针：deliver 链 deform/anim 环最终读数源（AGENTS 硬规矩「只认 GLB」）",
     },
     "glb_export": {
-        "file": "glb/glb_export.py", "runner": "blender_file", "digest": ("PACK|", "EXPORT|", "DONE|"),
+        "file": "tools/glb/glb_export.py", "runner": "blender_file", "digest": ("PACK|", "EXPORT|", "DONE|"),
         "entry": "glb_export",
         "purpose": "blend→glb 轻导出（12-04 新政策）：云端拿到 blend 后重建 glb 跑探针，不重跑 deliver、不洗 known_limits",
     },
@@ -312,7 +312,7 @@ TOOLS = {
         "entry": "deliver", "purpose": "自带动作逐帧形变探针（deliver 第 4 步）",
     },
     "glb_to_obj": {
-        "file": "glb/glb_to_obj.py", "runner": "blender_script", "digest": None, "entry": None,
+        "file": "tools/glb/glb_to_obj.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "交付 GLB → 开发 OBJ（保留 UV）补缺 OBJ 的三问件；人工 blender -P 调用，非 run.py 子命令（docs/750）",
     },
     "pack_textures": {
@@ -836,7 +836,7 @@ TOOLS = {
         "purpose": "单位/身高契约：骨锚点量 Head-脚身高（避开撑盒占位体），audit 出各骨 frac 表；1 单位/厘米制判死而非静默算错",
     },
     "minwarp_glb": {
-        "file": "glb/glb_minwarp.py", "runner": "blender", "digest": ("MWG|out", "MWG|"),
+        "file": "tools/glb/glb_minwarp.py", "runner": "blender", "digest": ("MWG|out", "MWG|"),
         "entry": "raw",
         "purpose": "obj→glb 前用 MIN_WARP 定死四边面对角线（导出器 calc_loop_triangles 近半选差），拆边后写回原顶点法线保住着色",
     },
@@ -885,7 +885,7 @@ TOOLS = {
         "purpose": "长裙裙骨环 8 链×3 节 + 腰口锁根骨 + 扇区权重（无碰撞/无解算，ADR-009 L0）",
     },
     "glb_unpack": {
-        "file": "glb/glb_unpack.py", "runner": "blender_file", "digest": ("UNPACK OK", "bytes="),
+        "file": "tools/glb/glb_unpack.py", "runner": "blender_file", "digest": ("UNPACK OK", "bytes="),
         "entry": "unpack",
         "purpose": "meshopt/draco 压缩 glb → 纯字节 glb（下游渲染器兼容；Blender 内置解码器，零新依赖）",
     },
@@ -934,7 +934,7 @@ TOOLS = {
         "doc": "docs/714", "what": "OBJ 焊接三数：顶点/边/碎块（技能包 s3 检查在直调）",
     "purpose": "不开 Blender 读 OBJ：面数/四边形占比/连通块/边界边/UV/材质"},
     "glb_uv_peek": {
-        "file": "glb/glb_uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
+        "file": "tools/glb/glb_uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
         "doc": "docs/751", "what": "GLB UV 岛/重叠/缩放（技能包在直调）",
     "purpose": "GLB 侧 UV/贴图检查（uv_peek 的 GLB 分身, 2026-11-29）."},
     "uv_peek": {
@@ -1059,7 +1059,7 @@ TOOLS = {
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 G2 网页 UV 在直调）",
     "purpose": "UV 面积预算表 + 连通件渲染图（给用户选版时看的那张图）。"},
     "glb_texture_peek": {
-        "file": "glb/glb_texture_peek.py", "runner": "python", "digest": ("贴图尺寸", "总 texel="),
+        "file": "tools/glb/glb_texture_peek.py", "runner": "python", "digest": ("贴图尺寸", "总 texel="),
         "doc": "docs/751", "what": "GLB 贴图槽位/尺寸/外链（技能包在直调）",
     "purpose": "GLB 侧贴图/材质结构检查（贴图审核第一刀，2026-12-01）."},
     "ref_audit": {
@@ -1282,7 +1282,7 @@ TOOLS = {
         "purpose": "让「脚骨主导脚」：把踝下区域的脚骨权重抬到下限，其余组按比例让位。"},
     "foot_roll_probe": {"file": "pose/pose_foot_roll_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "走路脚掌滚动（heel strike → flat → toe-off → swing）探针。"},
-    "glb_motion_probe": {"file": "glb/glb_motion_probe.py", "runner": "lib", "digest": None, "entry": None,
+    "glb_motion_probe": {"file": "tools/glb/glb_motion_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "glb 动作/蒙皮探针（§二十.160）：只读 JSON chunk，不起 Blender。"},
     "hair_motion_shot": {"file": "hair/hair_motion_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把＂真的会动＂渲染成一段视频（逐帧 workbench + ffmpeg）"},

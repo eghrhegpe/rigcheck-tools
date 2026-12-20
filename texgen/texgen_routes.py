@@ -79,8 +79,8 @@ ROUTES = {
         ],
         "tools": [
             "python _rigcheck/run.py texture <out.glb>",
-            "python _rigcheck/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
-            "python _rigcheck/glb/glb_uv_peek.py <out.glb> --json <读数.json>",
+            "python _rigcheck/tools/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
+            "python _rigcheck/tools/glb/glb_uv_peek.py <out.glb> --json <读数.json>",
         ],
         "acceptance": [
             "机器：glb_texture_peek 无 NO_IMAGE / EXTERNAL_IMG / NON_POT / BROKEN_TEXTURE_REF",
@@ -140,7 +140,7 @@ ROUTES = {
         ],
         "tools": [
             "python _rigcheck/run.py texture <out.glb>",
-            "python _rigcheck/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
+            "python _rigcheck/tools/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
         ],
         "acceptance": [
             "机器：texgen_check PASS（基色/POT/无外链/尺寸符合）",
@@ -168,7 +168,7 @@ ROUTES = {
         ],
         "tools": [
             "python _rigcheck/run.py texture <out.glb>",
-            "python _rigcheck/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
+            "python _rigcheck/tools/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
         ],
         "acceptance": [
             "机器：texgen_check PASS",
@@ -288,7 +288,7 @@ ROUTES = {
         ],
         "tools": [
             "python _rigcheck/run.py texaudit --root rigcheck-assets --only <资产>",
-            "python _rigcheck/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
+            "python _rigcheck/tools/glb/glb_texture_peek.py <out.glb> --json <读数.json>",
         ],
         "acceptance": [
             "机器：texgen_check PASS",

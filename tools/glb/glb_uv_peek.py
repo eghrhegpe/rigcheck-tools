@@ -21,7 +21,7 @@ REV 变更史：2026-12-01a 修 JPEG SOF 偏移（旧读法把「分量数<<8|�
 2026-12-01b 密度阈值/判词在新尺子上重定。旧 rev 的读数不可与新读数横比。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 import riglib
@@ -93,7 +93,7 @@ def acc(js, binb, i):
 
 def _rel_to_root(p):
     """落盘路径一律写「仓库相对」（AGENTS 硬规矩：绝对路径换机即废，docs/183 遗留项）。"""
-    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap = os.path.abspath(p)
     return ap[len(root) + 1:].replace("\\", "/") if ap.startswith(root) else p
 

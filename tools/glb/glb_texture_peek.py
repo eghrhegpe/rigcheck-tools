@@ -23,7 +23,7 @@ REV 变更史：
 - 2026-12-09a 读数补 `src_sha`（源 GLB 指纹，短 12）：契约 `src_sha* + *rev*` 双键，此前只有 rev。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 from core import glbchunk
@@ -31,7 +31,7 @@ import riglib
 import os
 import rigcheck_util  # noqa: E402
 from core.image_header import pot_dimensions, pot_summary  # noqa: E402
-from glb.glb_uv_peek import image_size  # noqa: E402  （共用贴图尺寸解析）
+from tools.glb.glb_uv_peek import image_size  # noqa: E402  （共用贴图尺寸解析）
 
 rigcheck_util.ensure_utf8_stdio()
 

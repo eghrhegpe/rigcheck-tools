@@ -18,7 +18,7 @@ calc_loop_triangles），之后 weld / bind / 再导出，下游再也见不到�
 import sys, os
 
 import bpy, bmesh, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.cli import payload as _argv  # noqa: E402
 from core.triangulate import min_warp_triangulate
 

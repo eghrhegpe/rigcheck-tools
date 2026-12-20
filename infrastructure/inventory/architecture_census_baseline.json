@@ -33,13 +33,6 @@
  ],
  "duplicate_group_names": [
   {
-   "token": "glb",
-   "groups": [
-    "glb",
-    "tools/glb"
-   ]
-  },
-  {
    "token": "part",
    "groups": [
     "part",
@@ -83,7 +76,6 @@
   "bone",
   "core",
   "diagnostics/probes",
-  "glb",
   "hair",
   "hand",
   "head",
@@ -107,10 +99,10 @@
   "tex",
   "tools/gate",
   "tools/geometry",
+  "tools/glb",
   "tools/part",
   "tools/rig",
   "tools/uv",
-  "tools/viewer",
   "weight",
   "workflows/binding"
  ],

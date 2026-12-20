@@ -31,7 +31,7 @@ from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO  # noqa: E402
 ensure_utf8_stdio()
 
 from proc_io import write_json  # noqa: E402
-from glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
+from tools.glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
 
 AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
 

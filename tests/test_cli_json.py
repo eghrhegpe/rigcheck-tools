@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory() as td:
 
     # ③b normal 槽认键名（R42-F4）：规范名 normalTexture 与旧别名 normalMap 都要认，
     # 否则带法线贴图的真件被报「假缺失」（百可花/静羽实测各 3 张图报 2 缺）。
-    from glb import glb_texture_peek as gtp
+    from tools.glb import glb_texture_peek as gtp
     for key in ("normalTexture", "normalMap"):
         g = d / f"normal_{key}.glb"
         g.write_bytes(_tex_glb(128, 128, normal_key=key))
@@ -204,7 +204,7 @@ with tempfile.TemporaryDirectory() as td:
     check("尺寸列表仍去重", r["unique_sizes"], [{"w": 1024, "h": 1024, "pot": True}])
     check("超限仍按尺寸种类", r.pop("tex_oversize", None),
           {"cap": 512, "max_side": 1024, "n_sizes": 1})
-    q = subprocess.run([PY, str(HERE / "glb/glb_texture_peek.py"), str(same_size), "--json", str(raw)],
+    q = subprocess.run([PY, str(HERE / "tools/glb/glb_texture_peek.py"), str(same_size), "--json", str(raw)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     check("独立入口 rc", q.returncode, 0)
     check("双入口共用同份读数", json.loads(raw.read_text(encoding="utf-8")), r)
@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory() as td:
               (report["pot_ok"], p.returncode, report["verdict"], report.get("unknown_size_images")),
               (pot, tex_rc, tex_verdict, int(malformed)))
         check(name + " texture known texels", report["total_texels"], 64 * side * (n - int(malformed)))
-        p = subprocess.run([PY, str(HERE / "glb/glb_uv_peek.py"), str(path), "--json", str(raw)],
+        p = subprocess.run([PY, str(HERE / "tools/glb/glb_uv_peek.py"), str(path), "--json", str(raw)],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         check(name + " UV CLI", p.returncode, 0)
         uv = json.loads(raw.read_text(encoding="utf-8"))

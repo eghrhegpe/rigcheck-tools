@@ -31,7 +31,7 @@ def _cel_artifacts(outdir: Path, stem: str, size: int):
     迭代图跳过 view_selfcheck（C6 跨视图配色会被 rim/硬色阶打成缺陷），但不能连
     「渲出来了没有」都不查——半张黑图被当成 cel 效果是最容易发生的假绿。
     """
-    from glb import glb_uv_peek
+    from tools.glb import glb_uv_peek
     bad = []
     for tag in ("front", "right", "back"):
         f = outdir / f"{stem}_{tag}.png"

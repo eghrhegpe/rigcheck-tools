@@ -214,7 +214,7 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
     gate_rep, bind_rep = paths["gate"], paths["bind"]
     deform_rep, anim_rep = paths["deform"], paths["anim"]
 
-    stub.run([sys.executable, "glb/glb_gate.py", str(a.glb), "--out", str(gate_rep), "--quiet"], "glb_gate")
+    stub.run([sys.executable, "tools/glb/glb_gate.py", str(a.glb), "--out", str(gate_rep), "--quiet"], "glb_gate")
     verdict, ok, bad = R.summarise_gate(gate_rep)
 
     stub.in_blender(a.blend, "bind/bind_check.py", ["--out", str(bind_rep)])
@@ -227,12 +227,12 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
         skipped = sum(1 for r in pd.get("named_poses", []) if r.get("skipped"))
         blocked = pd.get("poses_blocked", 0)
         if skipped or blocked:
-            stub.run([sys.executable, "glb/glb_probe.py", "--glb", str(a.glb),
+            stub.run([sys.executable, "tools/glb/glb_probe.py", "--glb", str(a.glb),
                       "--out", str(deform_rep)], "glb_probe")
     except (OSError, ValueError):
         pass
 
-    stub.run([sys.executable, "glb/glb_probe.py", "--glb", str(a.glb), "--out", str(anim_rep),
+    stub.run([sys.executable, "tools/glb/glb_probe.py", "--glb", str(a.glb), "--out", str(anim_rep),
               "--probe", "anim", "--step", "4"], "glb_probe")
 
     flag = {c["role"]: c["manifest_flag"] for c in R.DELIVER_CHAIN}

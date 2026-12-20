@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/asset/ledger_paths.py — 台账里的 `file` 字段必须指向提交树里真实存在的文件。
 
-为什么是闸：分层搬家把 `glb_probe.py` 挪到 `glb/glb_probe.py`，但 `rigcheck_tools.TOOLS`
+为什么是闸：分层搬家把 `glb_probe.py` 挪到 `tools/glb/glb_probe.py`，但 `rigcheck_tools.TOOLS`
 的 `file` 还写着旧路径。后果不是"少一条登记"，而是**生成物跟着错**：
 `run.py table` 按登记表吐 `docs/016 tool-index`，于是文档里重新长出 `glb_probe.py` 这种裸名，
 docs 指针闸刚修完又红——治标不治本。真源是登记表，先把 48 处旧路径对齐。

@@ -21,13 +21,13 @@ def run(cmd, cwd=ROOT):
     return run_capture(cmd, cwd=cwd, check=False)
 
 def gate(glb, out):
-    rc = run(py_argv(TOOL_ROOT/"glb/glb_gate.py", glb, "--out", out))
+    rc = run(py_argv(TOOL_ROOT/"tools/glb/glb_gate.py", glb, "--out", out))
     data = read_json(out)
     rec = data["records"][0]
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}
 
 def probe(glb, out):
-    rc = run(blender_argv(_find_blender(), str(TOOL_ROOT/"glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", factory_startup=True, exit_code="2", python_flag='--python'))
+    rc = run(blender_argv(_find_blender(), str(TOOL_ROOT/"tools/glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", factory_startup=True, exit_code="2", python_flag='--python'))
     if not out.exists(): return {"probe_error": rc.returncode or "missing report"}
     d = read_json(out)
     base = [x for x in d["all_poses"] if "hair_chain" not in x["bone"]]

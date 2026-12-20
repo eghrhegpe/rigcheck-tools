@@ -24,8 +24,8 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent.parent            # _rigcheck
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
-if str(TOOLS / "glb") not in sys.path:
-    sys.path.insert(0, str(TOOLS / "glb"))
+if str(TOOLS / "tools" / "glb") not in sys.path:
+    sys.path.insert(0, str(TOOLS / "tools" / "glb"))
 from proc_io import write_json  # noqa: E402
 
 from rigcheck_util import (BONES_MIN, BUDGET_TIERS, ensure_utf8_stdio,  # noqa: E402
@@ -84,7 +84,7 @@ def _fmt(n) -> str:
 
 def structure_probe(model: Path) -> dict:
     """GLB/VRM → glb_gate 的单件记录。判据不在这里，只换入口。"""
-    from glb_gate import gate            # 纯 Python；延迟导入避免 import 期副作用
+    from glb_gate import gate            # 纯 Python；延迟导入避免 import 期副作用（tools/glb 目录引导）
     return gate(str(model))
 
 

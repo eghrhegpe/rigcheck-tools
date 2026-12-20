@@ -138,7 +138,7 @@ def run_ours():
         print(f"[ours] {a['dir']}", flush=True)
         t0 = time.time()
         try:
-            cmd = blender_argv(BLENDER, str(HERE / "glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45", factory_startup=True, exit_code="1", python_flag='--python')
+            cmd = blender_argv(BLENDER, str(HERE / "tools/glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45", factory_startup=True, exit_code="1", python_flag='--python')
             run_capture(cmd, timeout=TIMEOUT_PROBE, encoding="utf-8", errors="replace")
             if out.exists():
                 done += 1

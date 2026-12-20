@@ -440,7 +440,7 @@ def cmd_gate(a) -> int:
     # 可选的形态键探针：结构闸门管不到 morph（丢 target / 默认权重非 0 都会静默退化成"点了没反应"），
     # 交付时并联跑一遍。不传 --morph-expect 就完全不影响老资产的老闸门行为。
     if a.morph_expect:
-        from glb.glb_morph_peek import probe_morphs, parse_expect, GlbError
+        from tools.glb.glb_morph_peek import probe_morphs, parse_expect, GlbError
         try:
             mr = probe_morphs(a.path, parse_expect(a.morph_expect))
         except (GlbError, ValueError) as e:
@@ -460,7 +460,7 @@ def cmd_gate(a) -> int:
 
 def cmd_morph(a) -> int:
     """形态键探针：把"点了没反应"这类退化挡在命令行上，不进结构闸门（morph 不属于绑定结构）。"""
-    from glb.glb_morph_peek import probe_morphs, parse_expect, GlbError, REV
+    from tools.glb.glb_morph_peek import probe_morphs, parse_expect, GlbError, REV
     path = Path(a.path)
     if not path.exists() or path.is_dir() or path.suffix.lower() != ".glb":
         print(f"用法错误：morph 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
@@ -740,7 +740,7 @@ def cmd_texture(a) -> int:
       1 = 结构硬伤（NO_IMAGE / EXTERNAL_IMG / NON_POT / BROKEN_TEXTURE_REF）
       2 = 未验证（用法错误 / 探针拒绝解析 / IMAGE_SIZE_UNKNOWN / TEXTURE_SOURCE_UNVERIFIED）
     """
-    from glb.glb_texture_peek import probe_texture, _verdict, print_texture_summary  # 延迟 import，避免拖慢 run.py 启动
+    from tools.glb.glb_texture_peek import probe_texture, _verdict, print_texture_summary  # 延迟 import，避免拖慢 run.py 启动
     path = Path(a.path)
     if path.is_dir():
         print(f"用法错误：texture 只接受单个 .glb 文件，收到目录 {path}。"

@@ -2701,7 +2701,7 @@ class Handler(SimpleHTTPRequestHandler):
             with _VCORR_LOCK:
                 hit = _GW_CACHE.get((gp, st.st_mtime_ns, st.st_size))
             if hit is None:
-                import glb.glb_gate as gg
+                import tools.glb.glb_gate as gg
                 rep = gg.gate(gp)
                 where = {}
                 for f in rep.get("findings") or []:

@@ -105,7 +105,7 @@ ATOMIC_ALLOW = {
     "infrastructure/registry/fsmemo.py",                  # 内存文件系统 monkeypatch 本体
     "run.py",                     # shutil.copy2 二进制产物安装（保留权限/元数据）
     "genintake.py",               # blender/FBX 转换器自己写出的 tmp 再接管
-    "glb/glb_to_obj.py",          # 外部导出器写 tmp，这里只做替换
+    "tools/glb/glb_to_obj.py",          # 外部导出器写 tmp，这里只做替换
     "mesh/mesh_hygiene.py",       # bpy save_as_mainfile 写 tmp，非 Python 写盘
     "hooks/bypass_log.py",        # mkstemp 占名额后 claim-rename，防并发抢名
     "toollint.py",                # 文件搬迁（git mv / 移动），不是写盘

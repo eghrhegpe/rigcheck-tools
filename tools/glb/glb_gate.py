@@ -16,7 +16,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import read_json  # noqa: E402
 from infrastructure.registry import limits as LIM
@@ -495,7 +495,7 @@ def main(argv=None):
         # 混进 8 条记录、4 个 FAIL，淹掉真闸门信号。判据直接复用 status_scan._is_asset_dir
         # （单源，别抄第二份）；仅当扫描根 == 仓库根时过滤——调用方显式指到子目录
         # 说明就是要看那块（--all 同义恢复）。单文件模式永不受影响。
-        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         roots = None
         if not args.all and os.path.samefile(os.path.abspath(args.path), repo_root):
             from pathlib import Path as _P

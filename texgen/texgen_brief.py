@@ -134,7 +134,7 @@ def render_brief(plan: dict) -> str:
     out.append("- 机器自检（在仓库根跑）：")
     out.append("```")
     out.append(f"python _rigcheck/texgen/texgen_check.py <上色后.glb> --expect {pbr} --res {res} --before <上色前模型> --json <读数.json>")
-    out.append("python _rigcheck/glb/glb_uv_peek.py <上色后.glb> --json <uv读数.json>")
+    out.append("python _rigcheck/tools/glb/glb_uv_peek.py <上色后.glb> --json <uv读数.json>")
     out.append("python _rigcheck/run.py shots --glb <上色后.glb> --outdir <资产>/.work/shots")
     out.append("```")
     out.append("- 机器判词要满足：`texgen_check` 为 pass / conditional pass；"

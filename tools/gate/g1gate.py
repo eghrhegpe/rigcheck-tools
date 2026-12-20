@@ -976,7 +976,7 @@ def gate_glb(path, intent="bind", *, buried_area_recheck=False):
          act or ("本地减面=丢 UV+贴图（docs/119 §二）" if lv != "OK" else ""))
 
     try:
-        from glb import glb_gate
+        from tools.glb import glb_gate
         g = glb_gate.gate(path)
         if g.get("skins") or g.get("joints"):
             _row(checks, "RIGGED_NOTE", "PASS_WITH_LIMITS",
@@ -990,7 +990,7 @@ def gate_glb(path, intent="bind", *, buried_area_recheck=False):
              "先跑 glb_probe / deliver 拿绑定事实再决定破坏性操作", exec="UNVERIFIED")
 
     try:
-        from glb import glb_uv_peek
+        from tools.glb import glb_uv_peek
         with tempfile.TemporaryDirectory(prefix="g1gate_uv_") as directory:
             tmp = os.path.join(directory, "uv.json")
             with contextlib.redirect_stdout(io.StringIO()):

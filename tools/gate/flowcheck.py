@@ -100,7 +100,7 @@ def _glb_gate_probe(glb_path):
     fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
     os.close(fd)
     try:
-        g = run_capture(py_argv(os.path.join(HERE, 'glb/glb_gate.py'), glb_path, '--out', gj_path), timeout=600, encoding='utf-8', errors='replace')
+        g = run_capture(py_argv(os.path.join(HERE, 'tools/glb/glb_gate.py'), glb_path, '--out', gj_path), timeout=600, encoding='utf-8', errors='replace')
         gate_rc = g.returncode
     except Exception:
         gate_rc = -1

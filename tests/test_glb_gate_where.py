@@ -27,7 +27,7 @@ class TestWhere(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from glb.glb_gate import gate
+        from tools.glb.glb_gate import gate
         cls.rec = gate(str(DEMO))
         cls.by_code = {}
         for f in cls.rec["findings"]:

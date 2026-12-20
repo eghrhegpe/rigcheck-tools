@@ -1,7 +1,7 @@
 // 判词白话表：把 glb_gate / rig_anatomy 的 code 翻成「出了什么事 + 下一步去哪做什么」。
 // 只做词条映射，不猜数据：码不在表里就返回 null，由调用方退回原始 msg（宁可不翻，不可译错）。
 //
-// 口径来源：glb/glb_gate.py 的 add(level, code, msg) 与 rig/rig_anatomy.py 的族判词。
+// 口径来源：tools/glb/glb_gate.py 的 add(level, code, msg) 与 rig/rig_anatomy.py 的族判词。
 // 词条只写「人话 + 动作」，数字留在 msg 里（8 个顶点、47.5% 这类读数不能被翻译吃掉）。
 
 export const FINDING_TEXT = {

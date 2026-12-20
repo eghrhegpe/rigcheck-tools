@@ -13,7 +13,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import registry  # noqa: E402
-from glb import glb_probe  # noqa: E402
+from tools.glb import glb_probe  # noqa: E402
 
 
 def test_probe_targets_exist_after_family_move():

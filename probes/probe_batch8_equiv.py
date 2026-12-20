@@ -151,7 +151,7 @@ def check_selftest():
         a = run_capture([sys.executable, str(tmp), "--selftest"], cwd=str(HERE)).stdout
     finally:
         tmp.unlink(missing_ok=True)
-    b = run_capture([sys.executable, str(HERE / "glb/glb_uv_overlap_peek.py"), "--selftest"], cwd=str(HERE)).stdout
+    b = run_capture([sys.executable, str(HERE / "tools/glb/glb_uv_overlap_peek.py"), "--selftest"], cwd=str(HERE)).stdout
     ok = a == b and "PASS" in b
     print("SELFTEST 输出逐行相同=%s（%d 行）  %s" % (a == b, len(b.splitlines()), "PASS" if ok else "FAIL"))
     if not ok:

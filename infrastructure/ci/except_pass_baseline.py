@@ -24,7 +24,7 @@ FROZEN = {
     'bone/bone_views.py': 1,
     'chain/chain_prune.py': 1,
     'deliver/deliver_shots.py': 1,
-    'glb/glb_skin_remap.py': 2,
+    'tools/glb/glb_skin_remap.py': 2,
     'hair/hair_motion_shot.py': 1,
     'infrastructure/ci/gate_cache.py': 1,
     'infrastructure/ci/precommit_paths.py': 2,

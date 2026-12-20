@@ -1,4 +1,4 @@
-// GLB 材质/贴图结构检查。口径对齐 glb/glb_texture_peek.py 与 glb/glb_uv_peek.py：
+// GLB 材质/贴图结构检查。口径对齐 tools/glb/glb_texture_peek.py 与 tools/glb/glb_uv_peek.py：
 // 只读容器里的 PNG/JPEG 头，不解码像素；外链、扩展来源和未验证尺寸都必须显式进 skipped。
 
 const SOF_MARKERS = new Set([0xC0,0xC1,0xC2,0xC3,0xC5,0xC6,0xC7,0xC9,0xCA,0xCB,0xCD,0xCE,0xCF]);
