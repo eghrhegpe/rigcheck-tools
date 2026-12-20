@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
-from tools.asset import manifest  # noqa: E402  （checks 提取口径唯一实现：_checks_from_probe）
+from core import manifest  # noqa: E402  （checks 提取口径唯一实现：_checks_from_probe）
 from core.verdict import emit  # noqa: E402
 
 # 分桶规则：骨名前缀/正则 → 桶名。顺序 = 匹配优先级。

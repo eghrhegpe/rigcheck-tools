@@ -60,3 +60,39 @@ def report(shoulder_head, elbow_tail, hand_head, thigh_head, thigh_tail):
     gap = seg_point_dist(hand_head, thigh_head, thigh_tail)
     return {"droop_deg": round(droop, 1), "bone_gap_mm": round(gap, 1),
             "verdict": verdict(droop, gap)}
+
+
+def prebind_guard(rig):
+    """骨架出口自检（§50）：本生成器只造手臂+手，所以只判能判的那一半——臂下垂角。
+
+    臂下垂角 > DROOP_OK 说明产出的不是 T 姿基座，下游绑定时手会贴着躯干，权重必串（批37/38/39）。
+    有腿骨时顺带判手→腿骨距（本生成器不造腿，通常拿不到）。
+    """
+    from core import limits as LIM
+
+    B = {b.name: b for b in rig.data.bones}
+
+    def pick(*keys):
+        cand = [(n, b) for n, b in B.items() if any(k in n.lower() for k in keys)]
+        cand.sort(key=lambda kv: (not kv[0].startswith("DEF-"), len(kv[0])))
+        return cand[0][1] if cand else None
+
+    def mm(b, which):
+        v = getattr(b, which + "_local")
+        return (v.x * 1000.0, v.y * 1000.0, v.z * 1000.0)
+
+    ua = pick("upper_arm", "upperarm")
+    thigh = pick("upleg", "thigh", "femur")
+    hand = pick("hand.")
+    if ua is None:
+        return {"scope": "arms", "verdict": "UNDECIDED", "note": "no upper_arm bone"}
+    d = round(droop_deg(mm(ua, "head"), mm(ua, "tail")), 1)
+    rec = {"scope": "arms", "droop_deg": d, "droop_limit": DROOP_OK, "bone_gap_mm": None}
+    if thigh is not None and hand is not None:
+        rec["bone_gap_mm"] = round(seg_point_dist(mm(hand, "head"), mm(thigh, "head"), mm(thigh, "tail")), 1)
+        rec["scope"] = "arms+legs"
+    if d > DROOP_OK:
+        rec["verdict"] = "FAIL"
+    else:
+        rec["verdict"] = "OK" if rec["bone_gap_mm"] is None or not LIM.over("rig_build_tpose", "bone_gap", rec["bone_gap_mm"]) else "WARN"
+    return rec
