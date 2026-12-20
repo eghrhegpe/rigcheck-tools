@@ -1,5 +1,5 @@
 import {imageSize} from './inspectMaterial.mjs';
-import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
+import {faceScale, UV_RAMP, UV_HEAT_HEX, uvProjection, pickUvFace, islandRows, rankIslands, islandDensity, islandScaleOverlay} from './inspectMesh.mjs';
 import {inspect, report, maxBytes} from './inspect.mjs';
 import {inspectObjText} from './inspectObj.mjs';
 import {viewer} from './view.mjs';
@@ -137,6 +137,88 @@ function meter(key,n,max) {
   return box;
 }
 // Left: sample locations in UV space. Right: the selected triangle(s), fitted together.
+function islandRanking(panel, session, selectIsland) {
+  const {model} = session;
+  const metrics = {
+    stretch:['Median stretch','拉伸中位数'], area:['UV area','UV 面积'],
+    density:['Density','纹素密度'], defects:['Defect faces','缺陷面数']
+  };
+  const box = node('section',undefined,'islandRank');
+  const title = node('h3',['UV island ranking','UV 岛排行榜'][lang]);
+  const bar = node('div',undefined,'uvControls');
+  const metric = node('select');
+  metric.setAttribute('aria-label',['Sort by','排序指标'][lang]);
+  for (const [key,names] of Object.entries(metrics)) metric.add(new Option(names[lang],key));
+  metric.value = session.sortKey ?? 'defects';
+  const direction = node('button'), locate = node('button');
+  const list = node('div',undefined,'rankList');
+  const foot = node('div',undefined,'uvControls');
+  const back = node('button',['Previous page','上一页'][lang]);
+  const more = node('button',['Next page','下一页'][lang]);
+  const count = node('span'), note = node('p');
+  bar.append(metric,direction,locate);
+  foot.append(back,count,more);
+  box.append(title,bar,list,foot,note);
+  panel.append(box);
+  const size = 6;
+  let page = 0, rows, sorted, pixels, selectedChart;
+  function render() {
+    const key = metric.value;
+    const start = page*size;
+    const unit = model.uvs===undefined ? ' px/m' : [' px/unit',' px/单位'][lang];
+    list.replaceChildren(...sorted.slice(start,start+size).map((row,i)=>{
+      const button = node('button');
+      const suffix = {stretch:'×',area:'',density:unit,defects:[' faces',' 面'][lang]}[key];
+      const value = row[key];
+      const text = Number.isFinite(value) ? (key==='defects' ? value : +value.toPrecision(4))+suffix : '—';
+      button.setAttribute('aria-pressed',row.chart===selectedChart);
+      button.append(node('span',start+i+1),node('b','#'+row.id),node('span',text));
+      button.onclick = () => {
+        selectIsland(row.chart[0]);
+        list.children[i]?.focus({preventScroll:true});
+        if (matchMedia("(max-width:880px)").matches) revealUV();
+      };
+      return button;
+    }));
+    const pages = Math.ceil(sorted.length/size);
+    count.textContent = (page+1)+' / '+pages;
+    back.disabled = !page;
+    more.disabled = page+1===pages;
+    foot.hidden = pages===1;
+    note.textContent = key==='defects' ? ['Unique faces marked on the heatmap','按热图标记的三角面去重计数'][lang] :
+      key==='density' && !Number.isFinite(sorted[0].density) ?
+        (model.uvs!==undefined ? t('pickHint') : t('noScale')) : '';
+  }
+  function sort() {
+    session.sortKey = metric.value;
+    sorted = rankIslands(rows,metric.value,session.sortAsc);
+    page = 0;
+    direction.textContent = session.sortAsc ? ['↑ Asc','↑ 升序'][lang] : ['↓ Desc','↓ 降序'][lang];
+    render();
+  }
+  function reveal() {
+    const rank = sorted.findIndex(row=>row.chart===selectedChart);
+    page = Math.floor(rank/size);
+    render();
+  }
+  locate.textContent = ['Selected','当前岛'][lang];
+  locate.onclick = reveal;
+  metric.onchange = sort;
+  direction.onclick = () => { session.sortAsc = !session.sortAsc; sort(); };
+  back.onclick = () => { page--; render(); };
+  more.onclick = () => { page++; render(); };
+  return chart => {
+    const changed = selectedChart && chart!==selectedChart;
+    selectedChart = chart;
+    if (!rows || pixels!==session.pixels) {
+      pixels = session.pixels;
+      rows = islandRows(model,pixels);
+      sort();
+    }
+    if (changed) reveal();
+  };
+}
+
 function uvNavigator(detail, samples, model, code) {
   const obj = model.uvs !== undefined;
   const session = current;
@@ -313,6 +395,7 @@ function uvNavigator(detail, samples, model, code) {
     picked = face;
     present([face]);
     session.activeCharts = [chart];
+    ranking?.(chart);
     updateShade();
     return true;
   }
@@ -410,7 +493,6 @@ function uvNavigator(detail, samples, model, code) {
   next.onclick = () => show(index+1);
   reset.onclick = () => view?.home();
   session.repaintUV = paint;
-  session.refreshStats = paintIslandInfo;
   const position = node('b');
   const captions = node('div',undefined,'uvCaptions');
   captions.append(node('span',['UV layout','UV 全图'][lang]),node('span',['Detail','局部放大'][lang]));
@@ -431,6 +513,11 @@ function uvNavigator(detail, samples, model, code) {
   if (view) controls.append(reset);
   controls.append(island,wire,texture);
   if (obj) controls.append(choose,file);
+  const ranking = free ? islandRanking(detail,session,selectIsland) : null;
+  session.refreshStats = () => {
+    paintIslandInfo();
+    ranking?.(charts[0]);
+  };
   if (free) selectIsland(session.freeFace ?? allCharts.reduce((a,b)=>a.length>=b.length?a:b)[0]);
   else show(session.sampleCode===code ? session.sampleIndex : 0);
 }
@@ -480,7 +567,10 @@ function filterFindings(items) {
 
 function revealUV() {
   const panel = $('uvPanel');
-  if (!panel.hidden) panel.scrollIntoView({block:matchMedia('(max-width:880px)').matches?'end':'start'});
+  if (panel.hidden) return;
+  const mobile = matchMedia('(max-width:880px)').matches;
+  const target = mobile && current.explore ? panel.querySelector('.uvLocator') : panel;
+  target.scrollIntoView({block:mobile?'end':'start'});
 }
 
 function draw() {

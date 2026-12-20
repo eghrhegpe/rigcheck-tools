@@ -477,6 +477,25 @@ export function islandDensity(stat, model, pixels=0) {
     ? pixels*Math.sqrt(stat.uvArea/stat.worldArea) : null;
 }
 
+// Count affected faces once even when several checks flag the same triangle.
+export function islandRows(model, pixels=0) {
+  return Array.from(model.uvScales.islandStats, ([chart,stat])=>({
+    chart, id:stat.id, stretch:stat.stretch, area:stat.uvArea,
+    density:islandDensity(stat,model,pixels),
+    defects:chart.reduce((n,f)=>n+Number(model.uvHeat.has(f.id)),0)
+  }));
+}
+
+export function rankIslands(rows, key, ascending=false) {
+  return [...rows].sort((a,b)=>{
+    const x=a[key], y=b[key];
+    // Missing measurements stay last in both directions.
+    if (!Number.isFinite(x) || !Number.isFinite(y))
+      return Number(Number.isFinite(y))-Number(Number.isFinite(x)) || a.id-b.id;
+    return (ascending ? x-y : y-x) || a.id-b.id;
+  });
+}
+
 export function islandScaleOverlay(scale, model, mode, charts, pixels=0) {
   if (!scale || !charts?.length) return scale;
   const byFace = new Map();

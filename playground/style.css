@@ -144,3 +144,11 @@ header,.overview{background:#102036;--accent:#69e3d3;--muted:#bccddb;--line:#334
   .tools button{padding:6px 2px}
   .desk:has(.uvLocator) #viewport{min-height:clamp(240px,36vh,380px)}
 }
+
+.islandRank{border-top:1px solid var(--line);margin-top:14px;padding-top:12px;font-variant-numeric:tabular-nums}
+.islandRank .uvControls{align-items:center;justify-content:space-between;font-size:12px}
+.islandRank select{flex:1;min-width:0;font-size:13px}
+.rankList{display:grid;gap:2px;margin-top:8px}
+.rankList button{display:grid;grid-template-columns:4em 1fr auto;text-align:left;border-color:transparent;padding:6px 8px;font-size:13px}
+.rankList button span:first-child{color:var(--muted)}
+.rankList button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}

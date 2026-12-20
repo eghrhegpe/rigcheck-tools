@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -222,4 +222,22 @@ test('continuous UV ramp is symmetric, clamps extremes and excludes unmeasured f
     [null,0,0.25,0.5,0.75,1,null]);
   assert.equal(rampPosition(2,1,0.5),1);
   assert.equal(rampPosition(1,0),null);
+});
+
+test('island ranks use full charts, stable ties and missing density last',()=>{
+  const islandStats = new Map([
+    [[{id:0},{id:1}],{id:1,stretch:2,uvArea:0.25,worldArea:1}],
+    [[{id:2}],{id:2,stretch:0.5,uvArea:1,worldArea:1}],
+    [[{id:3}],{id:3,stretch:null,uvArea:0,worldArea:0}]
+  ]);
+  const model = {uvs:6,uvScales:{islandStats},uvHeat:new Map([[0,3],[1,2]])};
+  assert.ok(islandRows(model).every(row=>row.density===null));
+  const rows = islandRows(model,1024);
+  const order = (key,asc)=>rankIslands(rows,key,asc).map(row=>row.id);
+  assert.deepEqual(order('stretch',true),[2,1,3]);
+  assert.deepEqual(order('density'),[2,1,3]);
+  assert.deepEqual(order('density',true),[1,2,3]);
+  assert.deepEqual(order('area',true),[3,1,2]);
+  assert.deepEqual(order('defects'),[1,2,3]);
+  assert.deepEqual(rows.map(r=>r.defects),[2,0,0]);
 });
