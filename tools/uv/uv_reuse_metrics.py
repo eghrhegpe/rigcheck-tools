@@ -44,6 +44,40 @@ _weld = _geom.weld_faces_by_position
 _face_areas3 = _geom.face_areas3
 
 
+def _transfer_to_low(high, low_V, low_F, bbox_diag, transfer):
+    """复用预计算 transfer，或对低模表面补一次投影查询。"""
+    if transfer is not None:
+        return transfer
+    high_V, high_F, high_UV = high
+    # The OBJ adapter can represent a face-less mesh as a flat empty face table.
+    transfer_faces = np.empty((0, 3), dtype=int) if len(low_F) == 0 else low_F
+    return _ts.transfer_surface(high_V, high_F, high_UV,
+                                low_V, transfer_faces, bbox_diag=bbox_diag)
+
+
+def _face_deviations(low_UVc, high_at_low, uncovered, res, alpha_texel):
+    """逐面求低模 UV 与高模插值 UV 的 texel 偏差及一致性掩码。"""
+    n = len(uncovered)
+    dev = np.full(n, np.nan)
+    consistent = np.zeros(n, bool)
+    for fi in range(n):
+        if np.any(uncovered[fi]):
+            continue
+        d = np.abs(low_UVc[fi] - high_at_low[fi]) * res  # texel 偏差
+        dev[fi] = float(d.max())
+        consistent[fi] = bool(d.max() < alpha_texel)
+    return dev, consistent
+
+
+def _dev_summary(dev, valid):
+    """返回偏差统计三元组；无有效面时全部为 None。"""
+    if not valid.any():
+        return None, None, None
+    return (float(np.nanmean(dev[valid])),
+            float(np.nanmedian(dev[valid])),
+            float(np.nanpercentile(dev[valid], 95)))
+
+
 def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,
                res=512, bbox_diag=None, transfer=None):
     """逐面 UV 复用率（角点 UV 口径）。
@@ -53,62 +87,51 @@ def face_reuse(high_V, high_F, high_UV, low_V, low_F, low_UVc, alpha_texel=1.0,
     alpha_texel           : 一致性容差（texel，@res）
     transfer              : 可选预计算的 transfer_surface 结果（避免重复 BVH 查询）
     """
-    if transfer is None:
-        # The OBJ adapter can represent a face-less mesh as a flat empty face table.
-        transfer_faces = np.empty((0, 3), dtype=int) if len(low_F) == 0 else low_F
-        transfer = _ts.transfer_surface(high_V, high_F, high_UV,
-                                        low_V, transfer_faces, bbox_diag=bbox_diag)
-    high_at_low = transfer["high_uvc"]
-    uncovered = transfer["uncovered"]
-    n = len(low_F)
-    dev = np.full(n, np.nan)
-    consistent = np.zeros(n, bool)
-    for fi, f in enumerate(low_F):
-        if np.any(uncovered[fi]):
-            continue
-        d = np.abs(low_UVc[fi] - high_at_low[fi]) * res  # texel 偏差
-        dev[fi] = float(d.max())
-        consistent[fi] = bool(d.max() < alpha_texel)
-
+    transfer = _transfer_to_low((high_V, high_F, high_UV), low_V, low_F,
+                                bbox_diag, transfer)
+    dev, consistent = _face_deviations(low_UVc, transfer["high_uvc"],
+                                       transfer["uncovered"], res, alpha_texel)
     area = _face_areas3(low_V, low_F)
     total = float(area.sum())
     area_w = float(area[consistent].sum() / total) if total > 1e-12 else 0.0
-    valid = ~np.isnan(dev)
+    dev_mean, dev_median, dev_p95 = _dev_summary(dev, ~np.isnan(dev))
+    n = len(consistent)
     return dict(
         face_reuse_frac=float(consistent.sum() / max(n, 1)),
         area_weighted_reuse=area_w,
         consistent=consistent,
-        uncovered=int(uncovered.any(axis=1).sum()),
+        uncovered=int(transfer["uncovered"].any(axis=1).sum()),
         cross_chart_faces=int(transfer["cross_chart_faces"].sum()),
-        dev_texel_mean=float(np.nanmean(dev[valid])) if valid.any() else None,
-        dev_texel_median=float(np.nanmedian(dev[valid])) if valid.any() else None,
-        dev_texel_p95=float(np.nanpercentile(dev[valid], 95)) if valid.any() else None,
+        dev_texel_mean=dev_mean,
+        dev_texel_median=dev_median,
+        dev_texel_p95=dev_p95,
         faces=n,
     )
 
 
+def _occupy_mask(F, UVc, res):
+    """保守占用：三角 UV 包围盒内的栅格标记 occupied（texel 面积代理口径）。"""
+    cnt = np.zeros((res, res), np.uint16)
+    for fi in range(len(F)):
+        uv = UVc[fi]
+        if not np.isfinite(uv).all() or np.any((uv < -1e-6) | (uv > 1 + 1e-6)):
+            continue
+        xs = np.clip(uv[:, 0], 0, 1) * res
+        ys = np.clip(uv[:, 1], 0, 1) * res
+        x0, x1 = int(np.floor(xs.min())), int(np.ceil(xs.max()))
+        y0, y1 = int(np.floor(ys.min())), int(np.ceil(ys.max()))
+        x0, y0 = max(0, x0), max(0, y0)
+        x1, y1 = min(res - 1, x1), min(res - 1, y1)
+        if x1 < x0 or y1 < y0:
+            continue
+        cnt[y0:y1 + 1, x0:x1 + 1] += 1
+    return cnt > 0
+
+
 def texel_reuse(low_F, low_UVc, high_F, high_UV, res=512):
     """texel 级有效命中：低模占用 texel 落在高模 occupied 区且在画布内的比例。"""
-    def occupy_corner(F, UVc):
-        """保守占用：三角 UV 包围盒内的栅格标记 occupied（texel 面积代理口径）。"""
-        cnt = np.zeros((res, res), np.uint16)
-        for fi, f in enumerate(F):
-            uv = UVc[fi]
-            if not np.isfinite(uv).all() or np.any((uv < -1e-6) | (uv > 1 + 1e-6)):
-                continue
-            xs = np.clip(uv[:, 0], 0, 1) * res
-            ys = np.clip(uv[:, 1], 0, 1) * res
-            x0, x1 = int(np.floor(xs.min())), int(np.ceil(xs.max()))
-            y0, y1 = int(np.floor(ys.min())), int(np.ceil(ys.max()))
-            x0, y0 = max(0, x0), max(0, y0)
-            x1, y1 = min(res - 1, x1), min(res - 1, y1)
-            if x1 < x0 or y1 < y0:
-                continue
-            cnt[y0:y1 + 1, x0:x1 + 1] += 1
-        return cnt > 0
-
-    low_mask = occupy_corner(low_F, low_UVc)
-    high_mask = occupy_corner(high_F, high_UV)
+    low_mask = _occupy_mask(low_F, low_UVc, res)
+    high_mask = _occupy_mask(high_F, high_UV, res)
     covered = low_mask.mean()
     hit = (low_mask & high_mask).sum() / max(low_mask.sum(), 1)
     return dict(covered_frac=float(covered),
@@ -133,6 +156,74 @@ def _face_edge_map(F, root):
     return seams
 
 
+def _low_uv_at(p, f, context):
+    """把表面点按重心插值回低模角点 UV；不在面内/非有限时返回 None。"""
+    Vl_w, Fl_w, low_UVc, position_tol = context
+    if not 0 <= f < len(Fl_w) or not np.isfinite(low_UVc[f]).all():
+        return None
+    vertices = Vl_w[Fl_w[f]]
+    bary = _ts._barycentric(p, *vertices)
+    if (bary is None or not np.isfinite(bary).all() or np.any(bary < -1e-7)
+            or np.any(bary > 1.0 + 1e-7)
+            or np.linalg.norm(bary @ vertices - p) > position_tol):
+        return None
+    uv = bary @ low_UVc[f]
+    return uv if np.isfinite(uv).all() else None
+
+
+def _classify_source_seams(mesh, h_seams, max_dist, uv_sep, position_tol):
+    """逐条源缝在低模上取两侧内点 UV，返回 (preserved, destroyed, unmatched)。"""
+    Vh_w, Fh_w, Vl_w, Fl_w, low_UVc = mesh
+    if not len(Fl_w):
+        return 0, 0, len(h_seams)
+    import trimesh
+    low_mesh = trimesh.Trimesh(vertices=Vl_w, faces=Fl_w, process=False)
+    lq = trimesh.proximity.ProximityQuery(low_mesh)
+    context = (Vl_w, Fl_w, low_UVc, position_tol)
+    preserved = destroyed = unmatched = 0
+    for (a, b, i, j) in h_seams:
+        pe = (Vh_w[a] + Vh_w[b]) / 2.0
+        ci = Vh_w[Fh_w[i]].mean(axis=0)
+        cj = Vh_w[Fh_w[j]].mean(axis=0)
+        pL = pe + 0.35 * (ci - pe)
+        pR = pe + 0.35 * (cj - pe)
+        # 内点只选左右低模面；两侧都在同一个低模投影点取 UV。
+        closest, dist, face = lq.on_surface(np.array([pL, pR, pe]))
+        if not np.isfinite(dist).all() or np.any(dist > max_dist):
+            unmatched += 1
+            continue
+        anchor = closest[2]
+        uL = _low_uv_at(anchor, int(face[0]), context)
+        uR = _low_uv_at(anchor, int(face[1]), context)
+        if uL is None or uR is None:
+            unmatched += 1
+            continue
+        if float(np.linalg.norm(uL - uR)) > uv_sep:
+            preserved += 1
+        else:
+            destroyed += 1
+    return preserved, destroyed, unmatched
+
+
+def _count_added_seams(Vh_w, Vl_w, h_seams, l_seams, max_dist):
+    """新增缝：低模缝边中点到最近源缝中点的 3D 距离超过阈值。"""
+    if not len(l_seams):
+        return 0
+    h_mids = np.array([(Vh_w[a] + Vh_w[b]) / 2.0 for a, b, _, _ in h_seams])
+    if not len(h_mids):
+        return len(l_seams)
+    from scipy.spatial import cKDTree
+    kd_h = cKDTree(h_mids)
+    added = 0
+    for a, b, _, _ in l_seams:
+        # l_seams 的 a/b 是低模焊接顶点索引，必须取低模坐标（曾误用 Vh_w）
+        mid = (Vl_w[a] + Vl_w[b]) / 2.0
+        d, _ = kd_h.query(mid)
+        if float(d) > max_dist:
+            added += 1
+    return added
+
+
 def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
                   bbox_diag=None, uv_sep=0.02, threed=0.01, atlas_new=False):
     """源缝保留 / 破坏 / 新增比例（两侧内点选面，在同一 3D 位置比较 UV）。
@@ -144,80 +235,26 @@ def seam_breakage(high_V, high_F, high_UV, low_V, low_F, low_UVc,
     atlas_new : True 时与原高模 chart 无对应（如 R5 新图集），preserved/destroyed
                 记 None（N/A），仅统计低模自身新增缝。
     """
-    import trimesh
-    from scipy.spatial import cKDTree
-
     Vh_w, Fh_w = _weld(high_V, high_F)
     Vl_w, Fl_w = _weld(low_V, low_F)
     h_root = _chart_root(Fh_w, high_UV)
     l_root = _chart_root(Fl_w, low_UVc)
-
     h_seams = _face_edge_map(Fh_w, h_root)
     l_seams = _face_edge_map(Fl_w, l_root)
 
     if bbox_diag is None:
         bbox_diag = float(np.linalg.norm(np.ptp(Vh_w, axis=0))) if len(Vh_w) else 1.0
-
     max_dist = threed * bbox_diag
     position_tol = max(1e-12, 1e-8 * bbox_diag)
 
-    def low_uv_at(p, f):
-        if not 0 <= f < len(Fl_w) or not np.isfinite(low_UVc[f]).all():
-            return None
-        vertices = Vl_w[Fl_w[f]]
-        bary = _ts._barycentric(p, *vertices)
-        if (bary is None or not np.isfinite(bary).all() or np.any(bary < -1e-7)
-                or np.any(bary > 1.0 + 1e-7)
-                or np.linalg.norm(bary @ vertices - p) > position_tol):
-            return None
-        uv = bary @ low_UVc[f]
-        return uv if np.isfinite(uv).all() else None
-
     preserved = destroyed = unmatched = 0
     if not atlas_new and h_seams:
-        if not len(Fl_w):
-            unmatched = len(h_seams)
-        else:
-            low_mesh = trimesh.Trimesh(vertices=Vl_w, faces=Fl_w, process=False)
-            lq = trimesh.proximity.ProximityQuery(low_mesh)
-            for (a, b, i, j) in h_seams:
-                pe = (Vh_w[a] + Vh_w[b]) / 2.0
-                ci = Vh_w[Fh_w[i]].mean(axis=0)
-                cj = Vh_w[Fh_w[j]].mean(axis=0)
-                pL = pe + 0.35 * (ci - pe)
-                pR = pe + 0.35 * (cj - pe)
-                # 内点只选左右低模面；两侧都在同一个低模投影点取 UV。
-                closest, dist, face = lq.on_surface(np.array([pL, pR, pe]))
-                if not np.isfinite(dist).all() or np.any(dist > max_dist):
-                    unmatched += 1
-                    continue
-                anchor = closest[2]
-                uL = low_uv_at(anchor, int(face[0]))
-                uR = low_uv_at(anchor, int(face[1]))
-                if uL is None or uR is None:
-                    unmatched += 1
-                    continue
-                if float(np.linalg.norm(uL - uR)) > uv_sep:
-                    preserved += 1
-                else:
-                    destroyed += 1
+        mesh = (Vh_w, Fh_w, Vl_w, Fl_w, low_UVc)
+        preserved, destroyed, unmatched = _classify_source_seams(
+            mesh, h_seams, max_dist, uv_sep, position_tol)
+    added = _count_added_seams(Vh_w, Vl_w, h_seams, l_seams, max_dist)
 
     source_n = max(len(h_seams), 1)
-    # 新增缝：低模缝边中点到最近源缝中点的 3D 距离
-    h_mids = np.array([(Vh_w[a] + Vh_w[b]) / 2.0 for a, b, _, _ in h_seams])
-    added = 0
-    if len(l_seams):
-        if len(h_mids):
-            kd_h = cKDTree(h_mids)
-            for a, b, _, _ in l_seams:
-                # l_seams 的 a/b 是低模焊接顶点索引，必须取低模坐标（曾误用 Vh_w）
-                mid = (Vl_w[a] + Vl_w[b]) / 2.0
-                d, _ = kd_h.query(mid)
-                if float(d) > threed * bbox_diag:
-                    added += 1
-        else:
-            added = len(l_seams)
-
     return dict(
         source_seams=len(h_seams),
         low_seams=len(l_seams),
