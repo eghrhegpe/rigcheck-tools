@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tools.part import part_peek as pp    # noqa: E402
+from core import part_peek as pp    # noqa: E402  （实现已下沉 core；tools.part.part_peek 是转发壳）
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

@@ -13,10 +13,10 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
-sys.path[:0] = [str(_ROOT), str(_ROOT / "tools" / "part")]
+sys.path.insert(0, str(_ROOT))
 
 import registry  # noqa: E402
-import part_roles  # noqa: E402
+from core import part_roles  # noqa: E402  （唯一实现已下沉 core；tools/part/part_roles.py 是转发壳）
 
 
 class FindScript(unittest.TestCase):
@@ -91,11 +91,17 @@ class FamilyDirIntegrity(unittest.TestCase):
         self.assertEqual(shadow, [], f"族目录包遮蔽了根级同名模块：{shadow}")
 
     def test_known_families_present(self):
-        """长期存在的族目录必须都在——防止某次改名把它们推出去。"""
+        """长期存在的族目录必须都在——防止某次改名把它们推出去。
+
+        2026-12-20：glb/part/uv/weight 已按 architecture.json 的 tools 层并入 tools/<组>/，
+        不再满足根级「文件全带 <目录名>_ 前缀」的严格族目录判据；两种合法位置都算在。
+        """
         fams = {d.name for d in registry.family_dirs(_ROOT)}
+        layered = {d.name for d in (_ROOT / "tools").iterdir() if d.is_dir()}
         for name in ("anim", "bone", "glb", "hair", "head", "part", "pose",
                      "seam", "shot", "uv", "weight"):
-            self.assertIn(name, fams, f"族目录 {name}/ 掉队了（检查文件名前缀）")
+            self.assertTrue(name in fams or name in layered,
+                            f"族目录 {name}/ 掉队了（根级族目录与 tools/{name}/ 均不存在）")
 
 
 class BoneSide(unittest.TestCase):

@@ -44,6 +44,16 @@ BASELINE_ENV = {
     "test_shell_bbox_match.py", "test_b1probe_repack.py",
     # 渲染复现性默认不跑（需 EYEDIAG_BLEND 指向真实 blend + 起两次 Blender 约 2 分钟）。
     "test_eyediag_render.py",
+    # 2026-12-20 第二轮排查：同样是环境/外部输入缺失（CI 分片没有真实 Blender 或本地归档料），
+    # 测试自报跳过或 unittest 全跳；不是在验证失败，但不登记会被汇总当成新 ENV 拒判。
+    "test_smoke_start.py",          # 需要真 blender 可执行文件（blender 不在本机）
+    "test_chain_gate_blender.py",   # 需要真 blender 可执行文件（native-blender lane 另跑）
+    "test_skirt_pen_core.py",       # 需要真 blender 可执行文件（unittest 全跳：blender not found）
+    "test_skirt_pen_baseline.py",   # 需要 _archive 本地资产（不入 git）
+    "test_reference_green.py",      # 参照 blend 只在成品区/本机，CI 缺输入时脚本自报跳过
+    "test_eyediag_snapshot.py",     # 默认不跑：需 EYEDIAG_BLEND + EYEDIAG_GOLDEN 快照输入
+    "test_resolution_plan.py",      # 校准件 lian_tri_atlas_animated.glb 已删除（§二十.151），缺料显式跳过
+    "test_skirt_pose_frames.py",    # miko card1_chain_skirt.blend 在 _archive（不入 git），CI 无料
 }
 BASELINE_BPY = {
     "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",

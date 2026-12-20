@@ -39,7 +39,6 @@ from infrastructure.registry.run_runtime import (  # noqa: E402
     find_blender, hand_block_state, in_blender,
     parse_bind_records, run, run_blender, run_py, summarise_gate, _resolve_script,
 )
-from core.shotlib import _FONT_CANDIDATES, _ui_font, annotate_cells  # noqa: E402  截图标注（2026-12-20 上移：PIL 画图+回写 manifest 属 viewer 域）
 from workflows.delivery import delivery as _delivery  # noqa: E402
 
 deform_needs_glb = _delivery.deform_needs_glb
@@ -2741,6 +2740,9 @@ def cmd_viewcompare(a) -> int:
         cells = []
         for i, name in enumerate(cols):
             cells.append((name, i / len(cols), (i + 1) / len(cols)))
+        # 截图标注依赖 core.shotlib（含 numpy/PIL 链路）：延迟到真正出图时再 import，
+        # 保证 run.py --help 等在无 numpy 的 stdlib 环境也能起（test_util_no_numpy 钉住）。
+        from core.shotlib import annotate_cells
         annotate_cells(grid, cells, note=note, pos="top")
     return min(p.returncode, 2)
 
@@ -3503,7 +3505,8 @@ def skill_xref_report(root: Path | None = None) -> dict:
     verdict_missing = sorted(v for v in verdicts if v not in s6t)
 
     evid = set(re.findall(r"checks\.([a-z][a-z0-9_]+)", text))
-    mf = (HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
+    from rigcheck_util import follow_compat_alias
+    mf = follow_compat_alias(HERE / "tools/asset/manifest.py").read_text(encoding="utf-8")
     prod = set(re.findall(r'add_argument\("--([a-z0-9_-]+)"', mf))
     # 2026-12-11：生产者判据补「代码里真的写了 out["<k>"]」，不再只认同名 CLI 旗标。
     # 反例：checks.deform_probe 由 tools/asset/manifest.py `out["deform_probe"] = {` 写入，旗标却叫 --probe-*，
@@ -3832,6 +3835,8 @@ def cmd_limbprobe(a) -> int:
                     verbose=a.verbose)
     if p.returncode == 0 and a.outdir:
         panels = sorted(Path(a.outdir).glob((a.tag or "*") + "_panel_*.png"))
+        if panels:
+            from core.shotlib import annotate_cells
         for pn in panels:
             annotate_cells(pn, [("静息", 0.0, 1 / 3), ("摆后", 1 / 3, 2 / 3), ("差异（热区）", 2 / 3, 1.0)],
                            note=f"{a.bone} · {a.axis} {a.deg:+.1f}° · {pn.parent.name}")

@@ -16,9 +16,9 @@ import unittest
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(_ROOT), str(_ROOT / "tools" / "rig")]
+sys.path.insert(0, str(_ROOT))
 
-from rig_families import family_of  # noqa: E402
+from core.rig_families import family_of  # noqa: E402  （唯一实现已下沉 core；tools/rig/rig_families.py 是转发壳）
 
 # (规范, 骨名, 期望族)
 CASES = [

@@ -10,7 +10,7 @@ dup_gate 的 3 对真分叉里，`skirt.py` 这对根本不是分叉：
   ① `core/skirt.py` 不存在，`core/skirt_bvh.py` 在；
   ② 全仓（提交树）没有 `core.skirt` 引用；
   ③ 五个公开函数仍在（改名不是重写）；
-  ④ `parts/skirt.py` 仍是 `Skirt(Part)`，没被误并。
+  ④ `parts/skirt.py`（兼容壳跟到 `core/parts/skirt.py`）仍是 `Skirt(Part)`，没被误并。
 
 用法: python3 tests/test_skirt_module_rename.py
 """
@@ -66,8 +66,10 @@ def main():
     check(not stale, "仍有 core.skirt 引用：%s" % stale[:5])
 
     part = HERE / "parts" / "skirt.py"
-    check(part.exists() and "class Skirt(Part)" in part.read_text(encoding="utf-8"),
-          "parts/skirt.py 的 Skirt(Part) 不见了")
+    from rigcheck_util import follow_compat_alias
+    impl = follow_compat_alias(part)
+    check(part.exists() and impl.exists() and "class Skirt(Part)" in impl.read_text(encoding="utf-8"),
+          "parts/skirt.py 的 Skirt(Part) 不见了（实际实现：%s）" % impl.relative_to(HERE))
 
     if fails:
         print("FAIL %d" % len(fails))

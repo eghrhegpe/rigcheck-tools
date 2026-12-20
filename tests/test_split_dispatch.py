@@ -78,6 +78,9 @@ def _install_fakes(zone_rc=2, shell_rc=0):
     sys.modules["tools.part.zone_split"] = zm
     sys.modules["part"] = pm
     sys.modules["part.part_split"] = psm
+    # part_split 唯一实现同样已下沉 core：split_dispatch 从 core 取，桩同步注入 core
+    _core_pkg.part_split = psm
+    sys.modules["core.part_split"] = psm
     return calls
 
 

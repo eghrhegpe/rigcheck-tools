@@ -3354,12 +3354,14 @@ console.log('abort-probe OK');
         self.assertIn("if (!isCurrent()) return;", refimg)
         for needle in (
             "let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
-            "let _previewSeq = 0;",
             "const seq = ++_partRenderSeq;",
             "const seq = ++_vRenderSeq;",
             "const seq = ++_vPickSeq;",
         ):
             self.assertIn(needle, app)
+        # 预览代次可能和其他同组状态合写在同一行（如 `let _previewSeq = 0, _quadSeq = 0;`），
+        # 只钉声明与初值本身，不钉整行排版。
+        self.assertRegex(app, r"\blet\s+_previewSeq\s*=\s*0\b")
         self.assertIn("const seq = ++_texRenderSeq;", tex)
         self.assertIn("if (!isCurrent()) return;", tex)
         self.assertIn("renderVariantDiff({ ...pm, variants: vs }, dbox, isCurrent)", app)
@@ -3379,7 +3381,7 @@ console.log('abort-probe OK');
         self.assertIn("请求超时", helper)
         # status 与 datasources 必须同时发起，不能等 status 回来才建 _metasP。
         self.assertLess(app.index("const _metasP = fetchJson('/api/datasources'"),
-                        app.index("const _stat0 = await _statP"))
+                        app.index("const _stat0 = checkedStatus(await _statP)"))
         for needle in (
             "fetchJson('/api/status', { timeout: 12000 })",
             "fetchJson('/api/datasources', { timeout: 12000 })",

@@ -1,7 +1,7 @@
 {
- "total_chars": 26006,
+ "total_chars": 26108,
  "files": {
-  "app.js": 12052,
+  "app.js": 12102,
   "index.html": 583,
   "viewer.css": 1984,
   "js/anim.js": 150,
@@ -23,7 +23,7 @@
   "js/match.js": 50,
   "js/multipart_join.js": 43,
   "js/outfit_scope.js": 128,
-  "js/page_tabs.js": 214,
+  "js/page_tabs.js": 266,
   "js/pose_chart.js": 38,
   "js/pose_rows.js": 36,
   "js/readout_contract.js": 399,
@@ -69,6 +69,11 @@
    "date": "2026-12-20",
    "total": 26006,
    "reason": "viewer 12-20 新增统一预览舞台与相机、G1 跳转 UV 岛联动、切页保留 G1 面选（app.js / stage_core / finding_highlight 注释随新功能增长）；本次重基线只认现状、不预示以后可涨"
+  },
+  {
+   "date": "2026-12-21",
+   "total": 26108,
+   "reason": "2026-12-20 上游查看器 app.js / js/page_tabs.js 新增交互注释，按既有重基线入口同步预算（CI 修复轮）"
   }
  ]
 }

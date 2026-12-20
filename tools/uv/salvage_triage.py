@@ -104,19 +104,18 @@ def cover_of(rec, ledger):
 
 
 def shared_stems(root):
-    """共享区 = 根级 + 各族目录的全部脚本 stem。
+    """共享区 = 根级 + 各族目录 + architecture.json 声明脚本层的全部脚本 stem。
 
     2026-12-13：原来只 glob(root/"*.py")。族目录化后 250 个脚本搬进 anim/ body/ …
     再按根级算，归档区里与族内工具同名的件会被判成一次性/CANDIDATE，
-    而实际"已上图"。这里走 registry.family_dirs，与 find_script 同一事实源。
+    而实际"已上图"。2026-12-20：根级族进一步并入 tools/ 等声明层后，
+    只扫 root + family_dirs 会漏掉 tools/body 等实现；统一走 registry.script_paths，
+    与 find_script / 台账的脚本口径同一事实源。
     """
     import registry
     from pathlib import Path
     R = Path(root)
-    out = {q.stem for q in R.glob("*.py")}
-    for d in registry.family_dirs(R):
-        out |= {q.stem for q in d.glob("*.py") if q.name != "__init__.py"}
-    return out
+    return {q.stem for q in registry.script_paths(R)}
 
 
 def classify(rec, ledger, shared_names):
