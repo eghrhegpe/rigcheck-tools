@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adaptiveJoin,joinRisk,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
+import {joinCategory,adaptiveJoin,joinRisk,compareJoins,seamChains,seamAlignment,uvBoundaries, boundarySelection, segmentDistance, partitionIslandCorners, filterIslands, islandRows, rankIslands, rampPosition, faceScale, uvProjection, topologyStats, createUvAnalyzer, overlapArea, clipArea, islandScaleOverlay} from './inspectMesh.mjs';
 
 test('topology counts boundary, non-manifold edges and degenerate faces', () => {
   const quad = {
@@ -365,4 +365,14 @@ test('adaptive join rejects unsafe trials, retains midpoint ties and falls back 
   assert.equal((await run({...snap,area:2},{...snap,area:1.1})).best,rigid);
   const r=await adaptiveJoin(rigid,snap,(passes,strength)=>({...snap,distortion:0.19+Math.abs(strength-0.5)+Math.abs(passes-2)}));
   assert.deepEqual([r.passes,r.strength],[2,0.5]);
+});
+
+test('batch only credits fully checked closed seams without residual overlap',()=>{
+  const rigid={area:0},best={area:0,degenerate:0};
+  assert.equal(joinCategory({best,unchecked:0},rigid),0);
+  assert.equal(joinCategory({best:{...best,area:0.001}},rigid),1);
+  assert.equal(joinCategory({best:{...best,degenerate:1}},rigid),1);
+  assert.equal(joinCategory({best:rigid},rigid),2);
+  assert.equal(joinCategory({best,unchecked:1},rigid),3);
+  assert.equal(joinCategory(null,rigid),3);
 });

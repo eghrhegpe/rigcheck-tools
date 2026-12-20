@@ -780,7 +780,7 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,m
   }
   const offsets=mode==='relax' ? [diffuse(a,key,targets[0],(x,y)=>[x,y],passes,strength),
     diffuse(b,key,targets[1],fit.transform,passes,strength)] : null;
-  const charts=mode?[[],[]]:null, mapped=mode?new Map():null;
+  const charts=mode && draw?[[],[]]:null, mapped=charts?new Map():null;
   let change=0;
   const signed=t=>((t[2]-t[0])*(t[5]-t[1])-(t[3]-t[1])*(t[4]-t[0]))/2;
   const bounds=[], polygons=draw?[]:null;
@@ -797,8 +797,8 @@ export function joinRisk(a,b,chain,fit,xyz,obj=false,draw=false,budget=2000000,m
     const before=signed(uv);
     if (mode) {
       if (mode!=='rigid') uv.splice(0,6,...snapped);
-      charts[bank].push({uv});
-      mapped.set(f,uv);
+      charts?.[bank].push({uv});
+      mapped?.set(f,uv);
     }
     const after=signed(mode?uv:snapped);
     if (Math.abs(before)<=UV_DEGENERATE_AREA) {degenerate++;continue;}
@@ -852,4 +852,11 @@ export async function adaptiveJoin(rigid,snap,trial) {
       Object.assign(result,{best:r,passes,strength});
   }
   return result;
+}
+
+// 0 trial, 1 residual risk, 2 no join, 3 incomplete. Never count a rigid fallback.
+export function joinCategory(result,rigid) {
+  if (!result || result.unchecked) return 3;
+  if (result.best===rigid) return 2;
+  return result.best.area>UV_DEGENERATE_AREA || result.best.degenerate ? 1 : 0;
 }
