@@ -1,7 +1,101 @@
 """OBJ 读取、焊接映射与网格坐标转换。NumPy 仅在需要数组运算时加载。"""
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
+
+
+@dataclass(frozen=True)
+class ObjFaceState:
+    """OBJ 逐面生效的原始指令行：对象 / 分组 / 材质 / 平滑组。"""
+    o: str | None = None
+    g: str | None = None
+    usemtl: str | None = None
+    s: str | None = None
+
+    @property
+    def is_empty(self) -> bool:
+        return self.o is None and self.g is None and self.usemtl is None and self.s is None
+
+
+@dataclass(frozen=True)
+class ObjMetadata:
+    """OBJ 非几何元数据：mtllib 行与逐面状态。"""
+    mtllibs: tuple[str, ...] = ()
+    face_states: tuple[ObjFaceState, ...] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "mtllibs", tuple(self.mtllibs))
+        states = tuple(self.face_states)
+        for st in states:
+            if not isinstance(st, ObjFaceState):
+                raise TypeError("face_states 项必须为 ObjFaceState")
+        object.__setattr__(self, "face_states", states)
+
+    @property
+    def has_content(self) -> bool:
+        return bool(self.mtllibs or any(not st.is_empty for st in self.face_states))
+
+
+@dataclass(frozen=True)
+class ObjAttributes:
+    """只改 UV 时可完整带回的 OBJ 属性值对象。
+
+    - normals 为空时 face_normals 必须为空；否则 face_normals 与面一一对应，
+      每项为逐面角 0-based vn 索引（None=该角无法线），且每面必须全有或全无。
+    - metadata.face_states 若非空，面数必须与 face_normals 一致。
+    """
+    normals: tuple[tuple[float, float, float], ...] = ()
+    face_normals: tuple[tuple[int | None, ...], ...] = ()
+    metadata: ObjMetadata = field(default_factory=ObjMetadata)
+
+    def __post_init__(self):
+        normals = tuple(tuple(float(x) for x in row) for row in self.normals)
+        if normals and not self.face_normals:
+            raise ValueError("normals 与 face_normals 必须同时提供或同时省略")
+        rows = []
+        for fi, row in enumerate(self.face_normals):
+            clean = []
+            for x in row:
+                if x is None:
+                    clean.append(None)
+                    continue
+                if isinstance(x, bool):
+                    raise ValueError("面角法线索引必须为非负整数或 None: face %d" % fi)
+                try:
+                    ix = int(x)
+                except (TypeError, ValueError):
+                    raise ValueError("面角法线索引必须为非负整数或 None: face %d" % fi)
+                if ix != x or ix < 0:
+                    raise ValueError("面角法线索引必须为非负整数或 None: face %d" % fi)
+                clean.append(ix)
+            present = [x is not None for x in clean]
+            if any(present) and not all(present):
+                raise ValueError("每面法线必须全有或全无: face %d" % fi)
+            rows.append(tuple(clean))
+        face_normals = tuple(rows)
+        if not normals and face_normals:
+            raise ValueError("normals 与 face_normals 必须同时提供或同时省略")
+        if not isinstance(self.metadata, ObjMetadata):
+            raise TypeError("metadata 必须为 ObjMetadata")
+        if (face_normals and self.metadata.face_states
+                and len(face_normals) != len(self.metadata.face_states)):
+            raise ValueError("face_normals 与 metadata.face_states 面数不一致")
+        object.__setattr__(self, "normals", normals)
+        object.__setattr__(self, "face_normals", face_normals)
+
+    @property
+    def has_normals(self) -> bool:
+        return bool(self.normals)
+
+    @property
+    def has_metadata(self) -> bool:
+        return self.metadata.has_content
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.has_normals and not self.has_metadata
 
 
 def weld_key(x: float, y: float, z: float) -> tuple[int, int, int]:
@@ -83,17 +177,16 @@ def load_obj_faces(path, with_meta=False):
 def load_obj_vtn(path, with_meta=False):
     """单遍读 OBJ 的 v / vt / vn / f（及可选元数据），避免三套解析器边界漂移。
 
-    返回 (verts, vts, vns, faces)；with_meta=True 时追加 meta：
+    返回 (verts, vts, vns, faces)；with_meta=True 时追加 ObjMetadata：
       - verts=[(x,y,z)...]、vts=[(u,v)...]、vns=[(nx,ny,nz)...] 按出现顺序；
       - faces=[(vi, ti, ni)]，三组索引均为 **0-based**，缺 vt/vn 的槽位为 None；
-        负索引在读到该 f 行时按当前元素数归一（OBJ 语义）。
-      - meta={"mtllibs": [原始 mtllib 行...], "face_states": [(o,g,usemtl,s)...]}，
-        face_states 与 faces 一一对应，每项为该面生效的四类原始指令行，未声明为 None。
+        负索引在读到该 f 行时按当前元素数归一（OBJ 语义）；
+      - meta.mtllibs 为原始 mtllib 行；meta.face_states 与 faces 一一对应。
     """
     verts, vts, vns, faces = [], [], [], []
     mtllibs = []
     face_states = [] if with_meta else None
-    state = [None, None, None, None]  # o / g / usemtl / s
+    state_o = state_g = state_usemtl = state_s = None
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             if line.startswith("v "):
@@ -124,7 +217,7 @@ def load_obj_vtn(path, with_meta=False):
                         ni.append(None)
                 faces.append((vi, ti, ni))
                 if with_meta:
-                    face_states.append(tuple(state))
+                    face_states.append(ObjFaceState(state_o, state_g, state_usemtl, state_s))
             elif with_meta:
                 s = line.strip()
                 if not s:
@@ -133,15 +226,16 @@ def load_obj_vtn(path, with_meta=False):
                 if kw == "mtllib":
                     mtllibs.append(s)
                 elif kw == "o":
-                    state[0] = s
+                    state_o = s
                 elif kw == "g":
-                    state[1] = s
+                    state_g = s
                 elif kw == "usemtl":
-                    state[2] = s
+                    state_usemtl = s
                 elif kw == "s":
-                    state[3] = s
+                    state_s = s
     if with_meta:
-        return verts, vts, vns, faces, {"mtllibs": mtllibs, "face_states": face_states}
+        meta = ObjMetadata(tuple(mtllibs), tuple(face_states))
+        return verts, vts, vns, faces, meta
     return verts, vts, vns, faces
 
 
@@ -167,6 +261,92 @@ def load_obj_vn(path):
     """
     _verts, _vts, vns, faces0 = load_obj_vtn(path)
     return vns, [list(fn) for _fv, _ft, fn in faces0]
+
+
+def _is_cyclic_rotation(a, b):
+    """a/b 顶点序列是否仅循环旋转（允许 UV 修复旋转面角起点，拒绝绕向翻转）。"""
+    if len(a) != len(b) or sorted(a) != sorted(b):
+        return False
+    if not a:
+        return True
+    doubled = list(a) + list(a)
+    n = len(a)
+    return any(doubled[k:k + n] == list(b) for k in range(n))
+
+
+def align_obj_attributes(src_path, V_src, F_src, V_out, F_out):
+    """按面角把源 OBJ 属性对齐到输出；无法安全对应时返回 None。
+
+    前置条件：几何逐点不变、面数不变、逐面顶点序列仅循环旋转（拒绝绕向翻转）。
+    满足时返回不可变 ObjAttributes：源法线每面须全有或全无（同面重复顶点法线冲突即拒绝），
+    源元数据按面序携带；某类属性不可靠时该类丢弃，两类都无可信属性则返回 None。
+    """
+    import numpy as np
+
+    _verts, _vts, vns, faces0, meta = load_obj_vtn(src_path, with_meta=True)
+    if len(faces0) != len(F_src) or len(F_out) != len(F_src):
+        return None
+    V_src = np.asarray(V_src, float); V_out = np.asarray(V_out, float)
+    if V_src.shape != V_out.shape or not np.allclose(V_src, V_out, atol=1e-9):
+        return None
+    pairs = []
+    for fi in range(len(F_out)):
+        fsv = [int(v) for v in F_src[fi]]
+        fov = [int(v) for v in F_out[fi]]
+        if not _is_cyclic_rotation(fsv, fov):
+            return None
+        pairs.append((fsv, fov, faces0[fi][2]))
+
+    normals = ()
+    face_normals = ()
+    if vns:
+        normals_ok = True
+        any_valid = False
+        rows = []
+        for fsv, fov, src_row in pairs:
+            present = [n is not None for n in src_row]
+            if any(present) and not all(present):
+                normals_ok = False
+                break
+            if not any(present):
+                rows.append(tuple([None] * len(fov)))
+                continue
+            mp = {}
+            for v, n in zip(fsv, src_row):
+                n = int(n)
+                if v in mp and mp[v] != n:
+                    normals_ok = False
+                    break
+                mp[v] = n
+            if not normals_ok:
+                break
+            row = tuple(mp.get(v) for v in fov)
+            if any(n is None for n in row):
+                normals_ok = False
+                break
+            any_valid = True
+            rows.append(row)
+        if normals_ok and any_valid:
+            normals = tuple(tuple(float(x) for x in vn) for vn in vns)
+            face_normals = tuple(rows)
+
+    attrs = ObjAttributes(
+        normals=normals,
+        face_normals=face_normals,
+        metadata=meta if meta.has_content else ObjMetadata(),
+    )
+    return None if attrs.is_empty else attrs
+
+
+def align_obj_normals(src_path, V_src, F_src, V_out, F_out):
+    """兼容入口：只返回旧格式 (VN ndarray, FN list[-1/索引])，实现委托 align_obj_attributes。"""
+    import numpy as np
+
+    attrs = align_obj_attributes(src_path, V_src, F_src, V_out, F_out)
+    if attrs is None or not attrs.has_normals:
+        return None, None
+    fn = [[(-1 if n is None else int(n)) for n in row] for row in attrs.face_normals]
+    return np.asarray(attrs.normals, float), fn
 
 
 def load_obj_uv_tri(path):

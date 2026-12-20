@@ -3,8 +3,8 @@
 
 抽入背景（2026-12-17）：v22/v23/v24 各轮各自拷贝 OBJ 读取、逐岛指标、翻转判定与
 逐岛刚体旋转，已经出现同一岛两套读数的风险。本模块只收「稳定、可 golden 回归」的原语：
-  - OBJ v/vt/vn/f 单次解析（委托 rigcheck_util.load_obj_vtn，唯一解析入口）、保行 vt 写回与
-    源 vn/材质/分组/平滑组属性按面角对齐；
+  - OBJ v/vt/vn/f 单次解析（委托 core.mesh_io，唯一解析入口）、保行 vt 写回；
+    属性模型/对齐实现位于 core.mesh_io（此处保留 align_obj_normals 兼容入口）；
   - 逐面 UV Jacobian / 方向投影；
   - 单一面集合（chart / semantic region）的畸变、方向、纹素宽度指标（含未舍入 raw 版）；
   - UV 绕序翻面统计（对象级 VT 与局部 vertex→uv 两种取 UV 方式）；
@@ -26,7 +26,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402
 
-from rigcheck_util import load_obj_vt, load_obj_vn, load_obj_vtn  # noqa: E402
+from rigcheck_util import (  # noqa: E402
+    load_obj_vt, load_obj_vn, load_obj_vtn, align_obj_attributes, align_obj_normals as _align_obj_normals,
+)
 
 
 def load_obj(path):
@@ -40,84 +42,9 @@ def load_obj(path):
     return V, VT, F, FT
 
 
-def _is_cyclic_rotation(a, b):
-    """a/b 顶点序列是否仅循环旋转（允许 UV 修复旋转面角起点，拒绝绕向翻转）。"""
-    if len(a) != len(b) or sorted(a) != sorted(b):
-        return False
-    if not a:
-        return True
-    doubled = list(a) + list(a)
-    n = len(a)
-    return any(doubled[k:k + n] == list(b) for k in range(n))
-
-
-def _meta_has_content(meta):
-    return bool(meta and (meta.get("mtllibs") or any(
-        any(x is not None for x in st) for st in meta.get("face_states") or ())))
-
-
-def align_obj_attributes(src_path, V_src, F_src, V_out, F_out, with_meta=True):
-    """源 OBJ 属性按面角映射到输出；返回 (VN, FN, META)，无法安全对应则对应项为 None。
-
-    严格前置条件：几何坐标逐点不变、面数不变、逐面顶点序列仅允许循环旋转（拒绝翻转绕向）。
-    满足时：
-      - 源 vn 完整（每面全有或全无；同一面同顶点重复且法线不同视为歧义）才返回 VN/FN；
-      - 源含 mtllib/o/g/usemtl/s 时返回 META，按面序携带原始指令行；
-      - 面序/拓扑不满足时三项全 None，宁可丢属性也不写错属性。
-    """
-    _verts, _vts, vns, faces0, meta = load_obj_vtn(src_path, with_meta=True)
-    if len(faces0) != len(F_src) or len(F_out) != len(F_src):
-        return None, None, None
-    V_src = np.asarray(V_src, float); V_out = np.asarray(V_out, float)
-    if V_src.shape != V_out.shape or not np.allclose(V_src, V_out, atol=1e-9):
-        return None, None, None
-    pairs = []
-    for fi in range(len(F_out)):
-        fsv = [int(v) for v in F_src[fi]]
-        fov = [int(v) for v in F_out[fi]]
-        if not _is_cyclic_rotation(fsv, fov):
-            return None, None, None
-        pairs.append((fsv, fov, faces0[fi][2]))
-
-    normals_ok = bool(vns)
-    fn_out = []
-    any_valid = False
-    for fsv, fov, src_row in pairs:
-        present = [n is not None for n in src_row]
-        if any(present) and not all(present):
-            normals_ok = False
-            break
-        if not any(present):
-            fn_out.append([-1] * len(fov))
-            continue
-        mp = {}
-        for v, n in zip(fsv, src_row):
-            n = int(n)
-            if v in mp and mp[v] != n:
-                normals_ok = False
-                break
-            mp[v] = n
-        if not normals_ok:
-            break
-        row = [mp.get(v, -1) for v in fov]
-        if any(n < 0 for n in row):
-            normals_ok = False
-            break
-        any_valid = True
-        fn_out.append(row)
-    if not normals_ok or not any_valid:
-        VN, FN = None, None
-    else:
-        VN, FN = np.asarray(vns, float), fn_out
-
-    meta_out = meta if with_meta and _meta_has_content(meta) else None
-    return VN, FN, meta_out
-
-
 def align_obj_normals(src_path, V_src, F_src, V_out, F_out):
-    """兼容入口：只返回 (VN, FN)，具体约束见 align_obj_attributes。"""
-    VN, FN, _meta = align_obj_attributes(src_path, V_src, F_src, V_out, F_out, with_meta=False)
-    return VN, FN
+    """兼容入口：只返回 (VN, FN)，实现委托 core.mesh_io.align_obj_normals。"""
+    return _align_obj_normals(src_path, V_src, F_src, V_out, F_out)
 
 
 def write_obj_vt(src, dst, vt):

@@ -9,7 +9,9 @@ from __future__ import annotations
 # Keep legacy imports working as consumers migrate to core.mesh_io.
 from core.mesh_io import (
     WELD_TOL_DIGITS, weld_key, weld_remap, uf_find, uf_union, components_from_faces,
+    ObjFaceState, ObjMetadata, ObjAttributes,
     load_obj_faces, load_obj_vtn, load_obj_vt, load_obj_vn, load_obj_uv_tri, components, to_gltf, stitch,
+    align_obj_attributes, align_obj_normals,
 )
 from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里 re-export，老调用点不改
     ensure_utf8_stdio, parse_kv_argv, argv_after_ddash, read_json, read_jsonl, write_json,

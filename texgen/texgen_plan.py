@@ -34,6 +34,7 @@ sys.path.insert(0, _R)
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import texgen_routes as routes  # noqa: E402
+from core.mesh_io import align_obj_attributes  # noqa: E402
 from proc_io import atomic_write_path, write_json  # noqa: E402
 
 REV = "texgen_plan=1"
@@ -416,15 +417,15 @@ def _accept_candidate(q_before: dict, q_after: dict, cost: dict) -> tuple[bool, 
     return (len(reasons) == 0), reasons
 
 
-def _write_candidate_atomic(out_path, V, VT, F, FT, VN=None, FN=None, META=None) -> str:
+def _write_candidate_atomic(out_path, V, VT, F, FT, attrs=None) -> str:
     from uv import uv_legalize as LG
     out = Path(out_path).expanduser().resolve()
-    if VN is None and FN is None and META is None:
+    if attrs is None or attrs.is_empty:
         return atomic_write_path(out, lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT),
                                  prefix=".auto_route_", suffix=".obj")
     return atomic_write_path(
         out,
-        lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT, VN=VN, FN=FN, META=META),
+        lambda tmp: LG.write_uv_obj(tmp, V, VT, F, FT, attrs=attrs),
         prefix=".auto_route_", suffix=".obj")
 
 
@@ -567,14 +568,10 @@ def decide_auto_route(model, out_path=None, *, res=2048, relax_ring=1,
         "reason": "候选通过硬约束且收益成立；已接受" + ("并原子写出" if out_p else "（未指定输出路径）"),
     })
     if out_p:
-        VN = FN = META = None
-        try:
-            VN, FN, META = core.align_obj_attributes(str(p), V, F, Va, Fa)
-        except Exception:
-            VN = FN = META = None
-        base["output"] = _write_candidate_atomic(out_p, Va, VTa, Fa, FTa, VN=VN, FN=FN, META=META)
-        base["normals_preserved"] = bool(VN is not None)
-        base["metadata_preserved"] = bool(META is not None)
+        attrs = align_obj_attributes(str(p), V, F, Va, Fa)
+        base["output"] = _write_candidate_atomic(out_p, Va, VTa, Fa, FTa, attrs=attrs)
+        base["normals_preserved"] = bool(attrs is not None and attrs.has_normals)
+        base["metadata_preserved"] = bool(attrs is not None and attrs.has_metadata)
         base["applied"] = True
     base["budget"]["stop_reason"] = "accepted"
     return base
