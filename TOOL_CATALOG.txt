@@ -958,6 +958,7 @@ uv/uv_auto_plan.py
 uv/uv_chart_merge.py
 uv/uv_chart_shape.py
 uv/uv_conncomp_probe.py
+uv/uv_crown_audit.py
 uv/uv_cut_relocation.py
 uv/uv_defect_probe.py
 uv/uv_diag_viz.py
