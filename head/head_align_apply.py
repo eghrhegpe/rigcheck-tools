@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
 
 ensure_utf8_stdio()
-from ref import ref_overlay as R  # noqa: E402
+from core import ref_overlay as R  # noqa: E402
 from head_anchor_core import anchors as _core_anchors  # 锚点唯一实现（2026-12-12 合并）
 
 FAIL = []

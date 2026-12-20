@@ -14,7 +14,7 @@ import os, sys, json, argparse
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+from core.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from core import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源

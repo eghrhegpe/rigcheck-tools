@@ -14,7 +14,7 @@ import asyncio
 import os, sys, json, argparse
 from urllib.parse import quote
 
-from tools.viewer.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+from core.cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

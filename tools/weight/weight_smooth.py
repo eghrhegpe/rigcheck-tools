@@ -6,6 +6,7 @@ for _rc_p in (_rc_os.path.dirname(_rc_os.path.abspath(__file__)), _rc_ROOT):
     if _rc_p in _rc_sys.path:
         _rc_sys.path.remove(_rc_p)
     _rc_sys.path.insert(0, _rc_p)
+from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 from core.weight_smooth import (  # noqa: F401  兼容转发（旧路径）
     SMOOTH_REV,
     adjacency,
@@ -20,4 +21,4 @@ from core.weight_smooth import (  # noqa: F401  兼容转发（旧路径）
 
 if __name__ == "__main__":
     import runpy
-    runpy.run_path(str(_rc_ROOT + "/core/weight_smooth.py"), run_name="__main__")
+    runpy.run_path(str(TOOL_REPO_ROOT / "core" / "weight_smooth.py"), run_name="__main__")

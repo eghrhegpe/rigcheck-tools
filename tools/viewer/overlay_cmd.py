@@ -131,7 +131,7 @@ def cmd_overlay(a) -> int:
 
     # ---- 只查新鲜度：不重渲，看现有读数还作不作废（纯读文件，不开 Blender）----
     if a.check:
-        from ref import ref_overlay as _ro
+        from core import ref_overlay as _ro
         cur_tool = _ro._tool_version()
         rows, seen = [], set()
         # 账本搬家（2026-12-03）：资产目录住 rigcheck-assets / rigcheck-dist，主仓根 iterdir
