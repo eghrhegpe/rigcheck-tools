@@ -104,6 +104,10 @@ DEFAULT_HEAVY = (
     "test_skirt_depth_frames_override.py",
 )
 
+# These enforce real repository contracts, not fixture behavior.
+# Even an external heavy profile must not put them back on the quick path.
+LIVE_TREE_TESTS = frozenset({"test_path_architecture_live.py", "test_toollint_family_live.py"})
+
 # 断言「墙钟耗时」的测试：它们验的是单次调用 <3s、2048 耗时 ≥ 2×512 这类时间关系。
 # 并行抢核时同一段代码会慢 2~4 倍，这类断言在 --jobs>1 下必然红，而且红得没有信息量
 # （不是被测逻辑变了，是机器被别的进程占着）。所以并行档直接不跑，并打印原因。
@@ -788,7 +792,7 @@ def main():
         paths = [p for p in paths if p.name not in slow]
     heavy_skipped = []
     if a.quick:
-        heavy = set(base.get("heavy") or DEFAULT_HEAVY)
+        heavy = set(base.get("heavy") or DEFAULT_HEAVY) | LIVE_TREE_TESTS
         heavy_skipped = [p for p in paths if p.name in heavy]
         paths = [p for p in paths if p.name not in heavy]
     wallclock_skipped = []
@@ -898,6 +902,9 @@ def main():
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")
     if heavy_skipped:
         print(f"HEAVY 未跑：{len(heavy_skipped)} 个（--quick；默认层与 CI 照跑，占全量约 66% 耗时）")
+        live = [p.name for p in heavy_skipped if p.name in LIVE_TREE_TESTS]
+        if live:
+            print("全树验收未跑（--quick）：", "、".join(live))
     if retried:
         _over = [r for r in retried if r.get("status") == "PASS_RETRY"]
         _still = [r for r in retried if r.get("status") == "TIMEOUT"]

@@ -1,5 +1,7 @@
 """Contracts for parallel CI coverage, with negative controls."""
+import contextlib
 import copy
+import io
 import json
 import sys
 import tempfile
@@ -27,6 +29,38 @@ class TestSharding(unittest.TestCase):
         paths = ["tests/test_xatlas_pack.py", "test_new_foo.py",
                  "tests/test_code_index.py", "tests/test_evidence_summary.py"]
         self.assertCountEqual(sum(ci.plan(ROOT, paths), []), paths)
+
+    def test_live_tree_checks_stay_in_exactly_one_required_ci_shard(self):
+        paths = ci.discover(ROOT)
+        groups, native = ci.lane_plan(ROOT, paths)
+        for name in ("test_path_architecture_live.py", "test_toollint_family_live.py"):
+            rel = f"tests/{name}"
+            self.assertNotIn(rel, native)
+            self.assertEqual(sum(group.count(rel) for group in groups), 1, rel)
+
+    def test_quick_only_runs_units_even_with_external_heavy_list(self):
+        units = "test_path_architecture.py"
+        live = ["test_path_architecture_live.py", "test_toollint_family_live.py"]
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tests = root / "tests"
+            tests.mkdir()
+            for name in [units, *live]:
+                (tests / name).write_text("def test_case(): assert True\n", encoding="utf-8")
+            baseline = root / "testrun_baseline.json"
+            baseline.write_text('{"heavy": ["test_unrelated.py"]}', encoding="utf-8")
+            def passed(path, _timeout):
+                return {"file": path.name, "status": "PASS", "n": 1}
+            for flags, wanted in (([], [units, *live]), (["--quick"], [units])):
+                out = io.StringIO()
+                with self.subTest(flags=flags), contextlib.redirect_stdout(out), \
+                        patch.object(testrun, "ROOT", root), patch.object(testrun, "BASELINE", baseline), \
+                        patch.object(sys, "argv", ["testrun.py", *flags, units, *live]), \
+                        patch.object(testrun, "_run_isolated", side_effect=passed) as runner:
+                    self.assertEqual(testrun.main(), 0)
+                    self.assertEqual([call.args[0].name for call in runner.call_args_list], wanted)
+                if flags:
+                    self.assertTrue(all(name in out.getvalue() for name in live), out.getvalue())
 
     def test_summary_fails_closed(self):
         paths = ["tests/test_a.py", "tests/test_b.py", "test_c.py"]

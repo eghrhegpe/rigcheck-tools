@@ -5480,12 +5480,13 @@ class TestToollintRefusal(unittest.TestCase):
         self.assertGreater(len(rigcheck_tools.TOOLS), 10)
 
     def test_standalone_uses_catalog_not_main_docs(self):
-        """保留一次真实仓集成；g04 只跑增量，不能替代这条。"""
-        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as out:
-            toollint.run(Path(d), HERE)
-        output = out.getvalue()
-        self.assertRegex(output, r"toollint/index-coverage：覆盖 [1-9][0-9]* / [1-9][0-9]*，缺 0")
-        self.assertNotIn("找不到 docs/016", output)
+        """规则 18 仍在真仓验收；完整 run() 的返回码和播报由下方小仓覆盖。"""
+        with tempfile.TemporaryDirectory() as d:
+            result = toollint.check_index_coverage(Path(d), HERE)
+        self.assertFalse(result.get("error"), result)
+        self.assertFalse(result.get("skipped"), result)
+        self.assertGreater(result["n_scripts"], 0, result)
+        self.assertEqual(result["missing"], [], result)
 
     def _run_catalog_fixture(self, catalog_state, *, later_violation=False):
         import registry

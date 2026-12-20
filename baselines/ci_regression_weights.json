@@ -1,7 +1,7 @@
 {
   "source_run": 50619685033,
   "source_files": 759,
-  "note": "Planning weights only. Overlay of the 20 slowest measured ordinary tests in CI #1065 on the #584 profile; timeout, skip and error samples excluded. CI #1066 per-file replay used for comparison, not a runtime guarantee. Unlisted or new files stay in the full plan.",
+  "note": "Planning weights only. Overlay of the 20 slowest measured ordinary tests in CI #1065 on the #584 profile; timeout, skip and error samples excluded. CI #1066 per-file replay used for comparison, not a runtime guarantee. Unlisted or new files stay in the full plan; these two whole-tree weights moved to the extracted live suites pending measurement.",
   "default_seconds": 0.14,
   "seconds": {
     "tests/test_asset_governance.py": 0.62,
@@ -42,7 +42,7 @@
     "tests/test_obj_facing_rc.py": 0.51,
     "tests/test_obj_parser_shared.py": 0.64,
     "tests/test_part_symmetry.py": 0.97,
-    "tests/test_path_architecture.py": 23.65,
+    "tests/test_path_architecture_live.py": 23.65,
     "tests/test_path_portability.py": 7.65,
     "tests/test_precommit_path_scope.py": 0.85,
     "tests/test_proc_io_git.py": 11.05,
@@ -70,7 +70,7 @@
     "tests/test_testrun_budget.py": 1.11,
     "tests/test_tool_draft.py": 0.86,
     "tests/test_toollint_dual_host.py": 7.68,
-    "tests/test_toollint_family_health.py": 30.76,
+    "tests/test_toollint_family_live.py": 30.76,
     "tests/test_toollint_scripts_increment.py": 0.74,
     "tests/test_uf_ledger.py": 4.21,
     "tests/test_uf_migrations.py": 14.25,

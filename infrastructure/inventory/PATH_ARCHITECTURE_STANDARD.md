@@ -34,7 +34,7 @@
    2. 跑 `audit` 看是否新增重复字面量、原始拼接、直读根环境变量或 `manual-root-derivation`（手工从 `__file__`/脚本目录向上推根）；
    3. 改代码，优先复用现有 `Roots`/`paths_hash`/`paths` API；
    4. 跑 `check`，要求 rc=0；有新增违规先改代码，不要把新增项塞进基线；
-   5. 跑相关测试（至少 `python3 tests/test_path_architecture.py` 与既有路径测试）。
+   5. 跑相关测试（快测 `python3 tests/test_path_architecture.py`，真仓验收 `python3 tests/test_path_architecture_live.py`）。
 
 5. **基线纪律**
    - 基线文件：`infrastructure/inventory/path_architecture_baseline.json`，键为 `文件::规则::签名` 的计数，不含行号，行漂移不会误报。
@@ -82,4 +82,4 @@ UV 架构基线合并后用 `python infrastructure/lint/uv_arch_audit.py --check
 
 - 架构测绘：`reports/architecture/path_dependencies.json`（模块导入、路径 API、根环境变量、原始拼接、布局字面量、手工根推导、依赖边）
 - 架构体检：`reports/architecture/path_audit.json` + `path_audit.md`（重复路径字面量、重复拼接签名、原始拼接站点优先级、绕过解析层的根环境变量、手工根推导）
-- 架构治理：本文件 + `path_architecture_baseline.json` + `path_architecture.py check` + `tests/test_path_architecture.py`
+- 架构治理：本文件 + `path_architecture_baseline.json` + `path_architecture.py check` + 快测 `tests/test_path_architecture.py` + 真仓验收 `tests/test_path_architecture_live.py`（默认回归与 CI 执行）
