@@ -86,6 +86,7 @@ function rowModel(x, i) {
     part: String(x.part || "—"), cls: String(x.class || "—"),
     p999: x.p999, bone: String(x.bone || "—"),
     deg: x.deg, spike: x.spike_rate,
+    target: x.target && typeof x.target === "object" ? x.target : null,
     label: `${x.class || "—"} · ${x.part || "—"} · p99.9 ${x.p999 ?? "—"}x · ${x.bone || "—"} ${x.deg ?? "—"}°`,
   };
   r.actionLabel = `查看候选姿态 · ${r.bone} ${r.deg ?? "—"}°`;

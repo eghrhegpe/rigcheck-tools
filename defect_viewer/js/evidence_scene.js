@@ -1,0 +1,80 @@
+/* 姿态证据 → 3D 场景的可核验状态：网格级 target 校验 + 骨骼/网格/总状态分离。 */
+const SCHEMA = "pose_localization_v1";
+const SPACE = "gltf_yup_world";
+
+const isInt = x => Number.isInteger(x);
+const arrInt = v => Array.isArray(v) && v.every(x => isInt(x) && x >= 0)
+  && new Set(v).size === v.length;
+
+export function validateMeshTarget(target, defect = {}) {
+  const unavailable = reason => ({state: "unavailable", reason});
+  if (!target || typeof target !== "object") return unavailable("target_missing");
+  if (target.schema !== SCHEMA) return unavailable("target_schema_mismatch");
+  if (target.space !== SPACE) return unavailable("target_space_mismatch");
+  if (typeof target.mesh_id !== "string" || !target.mesh_id) return unavailable("target_mesh_id_missing");
+  if (!isInt(target.vertex_offset) || target.vertex_offset < 0) return unavailable("target_vertex_offset_invalid");
+  if (!isInt(target.vertex_count) || target.vertex_count <= 0) return unavailable("target_vertex_count_invalid");
+  if (!arrInt(target.vertex_ids) || !target.vertex_ids.length) return unavailable("target_vertex_ids_invalid");
+  if (!arrInt(target.face_ids)) return unavailable("target_face_ids_invalid");
+  if (typeof target.mesh_source_hash !== "string" || !target.mesh_source_hash) {
+    return unavailable("target_mesh_source_hash_missing");
+  }
+  const meshes = Array.isArray(defect.meshes) ? defect.meshes : [];
+  const m = meshes.find(x => x && x.name === target.mesh_id);
+  if (!m) return unavailable("target_mesh_not_in_defect");
+  if (m.offset !== target.vertex_offset || m.count !== target.vertex_count) {
+    return unavailable("target_mesh_range_mismatch");
+  }
+  const lo = m.offset, hi = m.offset + m.count;
+  if (target.vertex_ids.some(v => v < lo || v >= hi)) return unavailable("target_vertex_out_of_mesh_range");
+  const positions = Array.isArray(defect.positions) ? defect.positions : null;
+  if (positions && positions.length) {
+    const nPos = positions.length === defect.n_verts ? positions.length : Math.floor(positions.length / 3);
+    if (target.vertex_ids.some(v => v >= nPos)) return unavailable("target_vertex_out_of_defect_bounds");
+  }
+  const tris = Array.isArray(defect.triangles) ? defect.triangles : [];
+  const nTri = Math.floor(tris.length / 3);
+  if (target.face_ids.some(f => f >= nTri)) return unavailable("target_face_out_of_defect_bounds");
+  for (const f of target.face_ids) {
+    const a = tris[f * 3], b = tris[f * 3 + 1], c = tris[f * 3 + 2];
+    if (![a, b, c].every(v => isInt(v) && v >= lo && v < hi)) {
+      return unavailable("target_face_outside_mesh");
+    }
+  }
+  if (target.face_ids.length) {
+    const fv = new Set();
+    for (const f of target.face_ids) {
+      fv.add(tris[f * 3]); fv.add(tris[f * 3 + 1]); fv.add(tris[f * 3 + 2]);
+    }
+    if (!target.vertex_ids.some(v => fv.has(v))) return unavailable("target_vertex_ids_do_not_touch_faces");
+  }
+  const scopeHash = defect.mesh_scope_source_hash || defect.mesh_scope?.source_hash || "";
+  if (!scopeHash) {
+    return {state: "candidate", reason: "mesh_scope_hash_unavailable",
+      meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
+  }
+  if (target.mesh_source_hash !== scopeHash) return unavailable("target_mesh_source_hash_mismatch");
+  return {state: "exact", reason: "",
+    meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
+}
+
+export function localizationStates({candidateFound, focusState, meshCheck, identity, sameReportVerified} = {}) {
+  const bone = focusState === "exact" || focusState === "fallback" || focusState === "unavailable"
+    ? focusState : "unavailable";
+  const mesh = meshCheck && ["exact", "candidate", "unavailable"].includes(meshCheck.state)
+    ? meshCheck.state : "unavailable";
+  const reasons = [];
+  if (meshCheck && meshCheck.reason) reasons.push(meshCheck.reason);
+  if (!candidateFound) {
+    return {overall: "UNAVAILABLE", bone, mesh, reasons: reasons.length ? reasons : ["candidate_not_found"]};
+  }
+  const identityExact = identity && identity.sameAsset === true && identity.versionMatch === true;
+  const exact = sameReportVerified === true && identityExact && bone === "exact" && mesh === "exact";
+  if (!exact) {
+    if (sameReportVerified !== true) reasons.push("report_not_verified_same_version");
+    if (!identityExact) reasons.push("asset_identity_not_exact");
+    if (bone !== "exact") reasons.push("bone_" + bone);
+    if (mesh !== "exact") reasons.push("mesh_" + mesh);
+  }
+  return {overall: exact ? "EXACT" : "CANDIDATE", bone, mesh, reasons};
+}

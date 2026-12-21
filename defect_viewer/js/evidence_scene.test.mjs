@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {validateMeshTarget, localizationStates} from "./evidence_scene.js";
+
+const defect = {
+  mesh_scope_source_hash: "scope-1",
+  meshes: [{name: "body", offset: 0, count: 4}, {name: "cloth", offset: 4, count: 3}],
+  positions: new Array(21).fill(0),
+  triangles: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 0, 1],
+};
+const target = {
+  schema: "pose_localization_v1", mesh_id: "cloth", mesh_part: "clothing",
+  mesh_source_hash: "scope-1", space: "gltf_yup_world",
+  vertex_offset: 4, vertex_count: 3, vertex_ids: [4, 5, 6],
+  face_ids: [2], bone: "DEF-thigh.R", pose_deg: 60, class: "cloth",
+};
+
+test("mesh target validates exact only with matching scope hash", () => {
+  const ok = validateMeshTarget(target, defect);
+  assert.equal(ok.state, "exact");
+  assert.deepEqual(ok.faceIds, [2]);
+  assert.equal(validateMeshTarget(null, defect).reason, "target_missing");
+  assert.equal(validateMeshTarget({...target, schema: "x"}, defect).reason, "target_schema_mismatch");
+  assert.equal(validateMeshTarget({...target, mesh_id: "hair"}, defect).reason, "target_mesh_not_in_defect");
+  assert.equal(validateMeshTarget({...target, vertex_offset: 0}, defect).reason, "target_mesh_range_mismatch");
+  assert.equal(validateMeshTarget({...target, vertex_ids: [0, 5]}, defect).reason, "target_vertex_out_of_mesh_range");
+  assert.equal(validateMeshTarget({...target, face_ids: [3]}, defect).reason, "target_face_outside_mesh");
+  assert.equal(validateMeshTarget({...target, face_ids: [99]}, defect).reason, "target_face_out_of_defect_bounds");
+  assert.equal(validateMeshTarget({...target, mesh_source_hash: "other"}, defect).reason,
+    "target_mesh_source_hash_mismatch");
+  const noHash = {...defect}; delete noHash.mesh_scope_source_hash;
+  assert.equal(validateMeshTarget(target, noHash).state, "candidate");
+  assert.equal(validateMeshTarget(target, noHash).reason, "mesh_scope_hash_unavailable");
+});
+
+test("bone, mesh and overall states stay separate", () => {
+  const exactMesh = {state: "exact", reason: "", meshId: "cloth", faceIds: [2], vertexIds: [4, 5, 6]};
+  const s = localizationStates({candidateFound: true, focusState: "exact", meshCheck: exactMesh,
+    identity: {sameAsset: true, versionMatch: true}, sameReportVerified: false});
+  assert.equal(s.bone, "exact");
+  assert.equal(s.mesh, "exact");
+  assert.equal(s.overall, "CANDIDATE");
+  assert.ok(s.reasons.includes("report_not_verified_same_version"));
+  const ex = localizationStates({candidateFound: true, focusState: "exact", meshCheck: exactMesh,
+    identity: {sameAsset: true, versionMatch: true}, sameReportVerified: true});
+  assert.equal(ex.overall, "EXACT");
+  const fallback = localizationStates({candidateFound: true, focusState: "fallback",
+    meshCheck: {state: "unavailable", reason: "target_missing"},
+    identity: {sameAsset: true, versionMatch: true}});
+  assert.equal(fallback.overall, "CANDIDATE");
+  assert.equal(fallback.bone, "fallback");
+  assert.equal(fallback.mesh, "unavailable");
+  const none = localizationStates({candidateFound: false});
+  assert.equal(none.overall, "UNAVAILABLE");
+  assert.equal(none.bone, "unavailable");
+  assert.equal(none.mesh, "unavailable");
+});

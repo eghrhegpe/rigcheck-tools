@@ -172,7 +172,12 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
                    "verdict_shadow": "FAIL CLOTH", "new_class_fail": [], "delta_p999": {},
                    "extra_poses": 12, "impact": "observation_only_never_changes_formal_verdict_or_exit_code"},
         "localization": [{"part": "body", "class": "cloth", "p999": 81.1,
-                          "bone": "upperarm_L", "deg": 45.0, "spike_rate": 0.1}],
+                          "bone": "upperarm_L", "deg": 45.0, "spike_rate": 0.1,
+                          "target": {"schema": "pose_localization_v1", "mesh_id": "body",
+                                     "mesh_part": "body", "mesh_source_hash": "fixture-scope",
+                                     "space": "gltf_yup_world", "vertex_offset": 0, "vertex_count": 8,
+                                     "vertex_ids": [4, 5, 6, 7], "face_ids": [2, 3],
+                                     "bone": "upperarm_L", "pose_deg": 45.0, "class": "cloth"}}],
         "shadow_localization": [],
         "isolation": {"formal_equal_when_shadow_on": True,
                       "shadow_never_changes_formal_verdict": True,
@@ -183,6 +188,7 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     raw = json.loads(src.read_text(encoding="utf-8"))
     raw["glb"] = f"{DIST_DIRNAME}/{viewer.assets['small']['asset']}/默认/{viewer.assets['small']['asset']}.glb"
     raw["outfit"] = "默认"
+    raw["mesh_scope_source_hash"] = "fixture-scope"
     dst = viewer.fixture / "defect" / viewer.assets["small"]["asset"]
     dst.mkdir(parents=True)
     fp = dst / f"defect_{viewer.assets['small']['asset']}.json"
@@ -402,6 +408,8 @@ async def task_open_failure_report(viewer, data_file, shots: Path):
         await _wait_mark(cdp, "defectReport")
         await asyncio.sleep(0.15)
         obs = await _obs(cdp)
+        obs["sceneDiag"] = await vb._eval_json(
+            cdp, "window.__V && window.__V.sceneDiag ? window.__V.sceneDiag() : null")
         marks = await _marks(cdp)
         shot = shots / f"{name}.png"
         await cdp.shot(str(shot))
@@ -482,12 +490,17 @@ async def task_locate_pose_evidence(viewer, shots: Path):
         await asyncio.sleep(0.35)
         t1 = await vb._eval_json(cdp, "performance.now()")
         obs = await _obs(cdp)
+        obs["sceneDiag"] = await vb._eval_json(
+            cdp, "window.__V && window.__V.sceneDiag ? window.__V.sceneDiag() : null")
         marks = await _marks(cdp)
         shot = shots / f"{name}.png"
         await cdp.shot(str(shot))
         loc = obs.get("evidenceLocate") or {}
         hud = obs.get("locateHud") or {}
         snap = obs.get("snap") or {}
+        diag = obs.get("sceneDiag") or {}
+        cov = diag.get("coverage") or {}
+        ndc = diag.get("model_ndc") or {}
         dur = (t1 - t0) if isinstance(t0, (int, float)) and isinstance(t1, (int, float)) else None
         checks = {
             "four_regions": before.get("regions") == [
@@ -508,10 +521,25 @@ async def task_locate_pose_evidence(viewer, shots: Path):
                                  and snap.get("tab") == "defect" and snap.get("dtab") == "3d"
                                  and snap.get("sel_pose") == 0),
             "focus_exact": loc.get("focus") is True and loc.get("focus_state") == "exact",
+            "states_split": (loc.get("overall_state") == "CANDIDATE"
+                             and loc.get("bone_state") == "exact"
+                             and loc.get("mesh_state") == "exact"),
+            "model_diag_ok": (diag.get("model_loaded") is True
+                              and diag.get("model_mesh_visible") is True
+                              and (diag.get("camera") or {}).get("inside_bounds") is False),
+            "model_full_in_view": (ndc.get("full_in_frustum") is True
+                                   and 0.25 <= float(cov.get("height_fraction") or 0) <= 0.95
+                                   and 0.08 <= float(cov.get("width_fraction") or 0) <= 0.95),
+            "target_bone_in_frustum": bool((diag.get("target_bone_point") or {}).get("in_frustum")),
+            "mesh_part_highlighted": ((diag.get("evidence_part_highlight") or {}).get("visible") is True
+                                      and (diag.get("evidence_part_highlight") or {}).get("faces") == 2
+                                      and (diag.get("evidence_part_highlight") or {}).get("vertices") == 4),
             "hud_visible": (hud.get("hidden") is False
                             and "候选姿态：upperarm_L 45°" in hud.get("text", "")
                             and "非同版定位" in hud.get("text", "")
-                            and "骨骼边：exact（已定位到目标骨骼）" in hud.get("text", "")
+                            and "定位状态：CANDIDATE" in hud.get("text", "")
+                            and "骨骼定位：EXACT" in hud.get("text", "")
+                            and "网格定位：EXACT" in hud.get("text", "")
                             and "资产目录：✓" in hud.get("text", "")
                             and "文件 SHA256（blend）：✓" in hud.get("text", "")
                             and "几何指纹：fixturegeo" in hud.get("text", "")),

@@ -9,7 +9,7 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { members, selectionKey } from './js/selection.js';
-import { aim, standardView } from './js/camera.js';
+import { aim, standardView, fitDistance } from './js/camera.js';
 import { createStage } from './js/stage3d.js';
 import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
@@ -39,6 +39,7 @@ import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView, poseMatches, matchEvidencePose, pickEvidenceEdge } from './js/pose_rows.js';
 import { evidenceIdentity } from './js/pose_evidence.js';
+import { validateMeshTarget, localizationStates } from './js/evidence_scene.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
@@ -88,6 +89,7 @@ window.addEventListener('unhandledrejection', ev => vlog('unhandledrejection', f
 let D = emptyD(), gate = 9, gateSrc = '缺省';
 let _switchSeq = 0, _poseLocateSeq = 0;
 let evidenceLocateState = null;
+let evidencePartHighlight = null, evidenceFocusPoint = null;
 // 2026-12-06：页面级代次号。switchData 只守 D/DATA；各 pane 自己的
 // refimgs/partmap/partjson/texture 请求仍可能在 await 后写旧 DOM。
 let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
@@ -2921,6 +2923,7 @@ function disposeObj(o) {
 }
 
 function dropDataObjects(keepUvSource = false) {
+  if (typeof clearEvidencePartHighlight === 'function') clearEvidencePartHighlight();
   for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints, edgeLines, hlPts]) {
     if (!o) continue;
     scene.remove(o);
@@ -3963,24 +3966,145 @@ function focusWorst(p) {
   aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
 }
 
+function clearEvidencePartHighlight() {
+  if (evidencePartHighlight) {
+    scene.remove(evidencePartHighlight);
+    disposeObj(evidencePartHighlight);
+    evidencePartHighlight = null;
+  }
+}
+
+function highlightEvidenceMeshTarget(check) {
+  clearEvidencePartHighlight();
+  if (!check || check.state !== 'exact' || !geo || !pos || !triIdx) return null;
+  const group = new THREE.Group();
+  group.name = 'evidencePartHighlight';
+  const faces = Array.isArray(check.faceIds) ? check.faceIds : [];
+  const verts = Array.isArray(check.vertexIds) ? check.vertexIds : [];
+  if (faces.length) {
+    const idx = [];
+    for (const f of faces) {
+      if (!Number.isInteger(f) || f < 0 || f * 3 + 2 >= triIdx.length) continue;
+      idx.push(triIdx[f * 3], triIdx[f * 3 + 1], triIdx[f * 3 + 2]);
+    }
+    if (idx.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color: 0xffc857, side: THREE.DoubleSide, transparent: true, opacity: .58,
+        depthTest: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+      m.renderOrder = 4;
+      group.add(m);
+    }
+  }
+  if (verts.length) {
+    const p = new Float32Array(verts.length * 3);
+    verts.forEach((v, i) => {
+      if (!Number.isInteger(v) || v < 0 || v * 3 + 2 >= pos.length) return;
+      p[i * 3] = pos[v * 3]; p[i * 3 + 1] = pos[v * 3 + 1]; p[i * 3 + 2] = pos[v * 3 + 2];
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({
+      color: 0xffe08a, size: 8, sizeAttenuation: false, transparent: true, opacity: .95, depthTest: false }));
+    pts.renderOrder = 5;
+    group.add(pts);
+  }
+  if (!group.children.length) return null;
+  scene.add(group);
+  evidencePartHighlight = group;
+  return {mesh_id: check.meshId, faces: faces.length, vertices: verts.length};
+}
+
 function clearPoseCandidate() {
   ++_poseLocateSeq;
   evidenceLocateState = null;
+  evidenceFocusPoint = null;
+  if (typeof clearEvidencePartHighlight === 'function') clearEvidencePartHighlight();
   const hud = $('evidenceLocateHud');
   if (hud) { hud.hidden = true; hud.textContent = ''; }
 }
 
-/* 姿态证据卡点击查看候选：同资产/同类型版本/几何指纹核对 → 切到本资产 defect 3D → 选匹配姿态并聚焦骨骼边。
-   这里只打开“候选姿态”，不宣称与原报告同版或同部件；骨骼边 exact/fallback/unavailable 单独披露。 */
+/* 诊断：当前 3D 舞台的网格/可见性/包围盒/相机覆盖/目标点是否在视锥内。 */
+function sceneDiag() {
+  if (!geo || !mesh || !geo.boundingBox) {
+    return {model_loaded: false, source_meshes: Array.isArray(D.meshes) ? D.meshes.length : 0,
+      model_mesh_visible: false, camera_inside_bounds: null, model_ndc: null,
+      coverage: null, target_bone_point: null, evidence_part_highlight: {visible: false, faces: 0, vertices: 0}};
+  }
+  camera.updateMatrixWorld();
+  camera.updateProjectionMatrix();
+  const bb = geo.boundingBox;
+  const corners = [];
+  for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y])
+    for (const z of [bb.min.z, bb.max.z]) corners.push(new THREE.Vector3(x, y, z));
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let full = true;
+  for (const c of corners) {
+    const cs = c.clone().applyMatrix4(camera.matrixWorldInverse);
+    const p = c.clone().project(camera);
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+    if (cs.z >= 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || Math.abs(p.z) > 1) full = false;
+  }
+  let target = null;
+  if (evidenceFocusPoint) {
+    const cs = evidenceFocusPoint.clone().applyMatrix4(camera.matrixWorldInverse);
+    const p = evidenceFocusPoint.clone().project(camera);
+    target = {ndc: [p.x, p.y, p.z], in_frustum: cs.z < 0 && Math.abs(p.x) <= 1
+      && Math.abs(p.y) <= 1 && Math.abs(p.z) <= 1};
+  }
+  const inside = camera.position.x >= bb.min.x && camera.position.x <= bb.max.x
+    && camera.position.y >= bb.min.y && camera.position.y <= bb.max.y
+    && camera.position.z >= bb.min.z && camera.position.z <= bb.max.z;
+  const size = bb.getSize(new THREE.Vector3());
+  const centerV = bb.getCenter(new THREE.Vector3());
+  const hlFaceCount = evidencePartHighlight
+    ? evidencePartHighlight.children.reduce((n, ch) => n + (ch.isMesh ? Math.max(0, (ch.geometry.index?.count || 0) / 3) : 0), 0) : 0;
+  const hlVertCount = evidencePartHighlight
+    ? evidencePartHighlight.children.reduce((n, ch) => n + (ch.isPoints ? (ch.geometry.getAttribute('position')?.count || 0) : 0), 0) : 0;
+  return {
+    model_loaded: true,
+    source_meshes: Array.isArray(D.meshes) && D.meshes.length ? D.meshes.length : 1,
+    model_mesh_visible: !!mesh.visible,
+    model_ndc: {min_x: minX, max_x: maxX, min_y: minY, max_y: maxY, min_z: minZ, max_z: maxZ,
+      full_in_frustum: full},
+    coverage: {width_fraction: (maxX - minX) / 2, height_fraction: (maxY - minY) / 2},
+    bounds: {min: [bb.min.x, bb.min.y, bb.min.z], max: [bb.max.x, bb.max.y, bb.max.z],
+      size: [size.x, size.y, size.z], center: [centerV.x, centerV.y, centerV.z]},
+    camera: {position: camera.position.toArray(), target: controls.target.toArray(),
+      distance: camera.position.distanceTo(controls.target), inside_bounds: inside},
+    target_bone_point: target,
+    evidence_part_highlight: {visible: !!(evidencePartHighlight && evidencePartHighlight.visible),
+      faces: hlFaceCount, vertices: hlVertCount},
+    overlays: {wire: !!wire?.visible, posed: !!posed?.visible, deform_lines: !!defLines?.visible,
+      evidence_part: !!(evidencePartHighlight && evidencePartHighlight.visible)},
+  };
+}
+
+/* 姿态证据卡点击查看候选：同资产/同类型版本/几何指纹核对 → 切到本资产 defect 3D → 选匹配姿态。
+   相机永远以“完整模型可见”为约束聚焦目标附近，不再把相机塞进包围盒；候选≠同版定位，状态分列。 */
 function focusEvidencePose(p, bone) {
   if (typeof pickEvidenceEdge !== 'function') return 'unavailable';
   const pick = pickEvidenceEdge(p && p.edges, bone);
   if (pick.state === 'unavailable' || typeof pos === 'undefined' || !pos || !pos.length) return 'unavailable';
   const rec = pick.edge;
-  const mid = new THREE.Vector3((pos[rec[0] * 3] + pos[rec[1] * 3]) / 2,
-    (pos[rec[0] * 3 + 1] + pos[rec[1] * 3 + 1]) / 2,
-    (pos[rec[0] * 3 + 2] + pos[rec[1] * 3 + 2]) / 2);
-  aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
+  const arr = (typeof linePosArr !== 'undefined' && linePosArr && linePosArr.length === pos.length) ? linePosArr : pos;
+  if (!rec || rec[0] * 3 + 2 >= arr.length || rec[1] * 3 + 2 >= arr.length) return 'unavailable';
+  const mid = new THREE.Vector3((arr[rec[0] * 3] + arr[rec[1] * 3]) / 2,
+    (arr[rec[0] * 3 + 1] + arr[rec[1] * 3 + 1]) / 2,
+    (arr[rec[0] * 3 + 2] + arr[rec[1] * 3 + 2]) / 2);
+  evidenceFocusPoint = mid.clone();
+  if (typeof fitDistance !== 'function' || typeof aim !== 'function') return pick.state;
+  const r = Math.max(radius || 0.001, 0.001);
+  const target = center.clone().lerp(mid, 0.22);
+  const dist = fitDistance(camera, r * 1.2, r * 2.6);
+  const dir = new THREE.Vector3(0.42, 0.16, 1);
+  camera.up.set(0, 1, 0);
+  aim(camera, controls, target, dist, dir);
   return pick.state;
 }
 
@@ -3998,9 +4122,18 @@ function showPoseCandidate(st) {
   hud.className = 'evidence-locate-hud warn';
   if (!st || !st.candidate_found) { hud.textContent = ''; return; }
   const yes = v => (v === true ? '✓' : (v === false ? '✗' : '未知'));
-  const focusText = st.focus_state === 'exact' ? 'exact（已定位到目标骨骼）'
-    : st.focus_state === 'fallback' ? 'fallback（仅聚焦其他边，未找到目标骨骼边）'
-    : 'unavailable（无可用几何）';
+  const states = st.localization || {overall: 'CANDIDATE', bone: st.focus_state || 'unavailable',
+    mesh: st.mesh_state || 'unavailable', reasons: []};
+  const focusText = states.bone === 'exact' ? 'EXACT（已找到目标骨骼边）'
+    : states.bone === 'fallback' ? 'FALLBACK（仅聚焦其他边，未找到目标骨骼边）'
+    : 'UNAVAILABLE（无可用骨骼几何）';
+  const meshText = states.mesh === 'exact'
+    ? `EXACT（${st.mesh_highlight?.mesh_id || '目标网格'} · ${st.mesh_highlight?.faces || 0} 面 / ${st.mesh_highlight?.vertices || 0} 顶点已高亮）`
+    : states.mesh === 'candidate' ? `CANDIDATE（${st.mesh_reason || '网格身份未完整核验'}）`
+    : `UNAVAILABLE（${st.mesh_reason === 'target_missing' ? '证据未提供网格级 target，不按 part 名称猜测' : (st.mesh_reason || '无网格级定位')}）`;
+  const overallText = states.overall === 'EXACT' ? 'EXACT（同版、同部件、精确定位）'
+    : states.overall === 'CANDIDATE' ? 'CANDIDATE（候选姿态，尚未证明与原报告同版）'
+    : 'UNAVAILABLE（无法可靠定位）';
   const verText = st.version_match === false ? '✗ 与当前登记不一致'
     : st.version_match === true ? '✓ 与当前登记一致'
     : `未知（${st.version_reason || '缺少同类型登记文件'}）`;
@@ -4008,7 +4141,9 @@ function showPoseCandidate(st) {
     : st.geo_match === true ? `✓ ${st.geo_hash}`
     : st.geo_hash ? `${st.geo_hash}（当前未登记，无法比对）` : '未知（证据未绑定）';
   hud.textContent = `候选姿态：${st.bone} ${st.deg ?? '—'}° · 姿态 #${st.candidate_pose}（非同版定位）\n`
-    + `骨骼边：${focusText}\n`
+    + `定位状态：${overallText}\n`
+    + `骨骼定位：${focusText}\n`
+    + `网格定位：${meshText}\n`
     + `资产目录：${yes(st.asset_match)} · 文件 SHA256（${st.version_kind || '?'}）：${verText} · 几何指纹：${geoText}`;
 }
 
@@ -4025,7 +4160,9 @@ async function locatePoseEvidence(ev, row) {
     deg: row?.deg, asset_match: id.sameAsset, version_match: id.versionMatch, version_kind: id.kind || '',
     version_reason: id.versionReason || '', source_file: id.sourceFile || '', source_sha: id.sourceSha || '',
     geo_hash: id.geoHash || '', geo_match: id.geoMatch, matched_pose: -1, candidate_pose: -1,
-    focus: false, focus_state: 'unavailable', asset: asset?.dir, version_checked: id.versionMatch !== null};
+    focus: false, focus_state: 'unavailable', overall_state: 'UNAVAILABLE', bone_state: 'unavailable',
+    mesh_state: 'unavailable', mesh_reason: '', mesh_highlight: null,
+    asset: asset?.dir, version_checked: id.versionMatch !== null};
   const refuse = (reason, text) => {
     locate.reason = reason;
     if (current()) { evidenceLocateState = locate; toast(text); }
@@ -4056,6 +4193,19 @@ async function locatePoseEvidence(ev, row) {
   locate.candidate_pose = index;
   locate.focus_state = focusEvidencePose(D.poses[index], row.bone);
   locate.focus = locate.focus_state === 'exact';
+  const meshCheck = typeof validateMeshTarget === 'function'
+    ? validateMeshTarget(row.target, D) : {state: 'unavailable', reason: 'validator_missing'};
+  const states = typeof localizationStates === 'function'
+    ? localizationStates({candidateFound: true, focusState: locate.focus_state, meshCheck,
+        identity: {sameAsset: id.sameAsset, versionMatch: id.versionMatch}, sameReportVerified: false})
+    : {overall: 'CANDIDATE', bone: locate.focus_state, mesh: meshCheck.state, reasons: []};
+  locate.localization = states;
+  locate.overall_state = states.overall;
+  locate.bone_state = states.bone;
+  locate.mesh_state = states.mesh;
+  locate.mesh_reason = meshCheck.reason || '';
+  locate.mesh_highlight = states.mesh === 'exact' && typeof highlightEvidenceMeshTarget === 'function'
+    ? highlightEvidenceMeshTarget(meshCheck) : null;
   evidenceLocateState = locate;
   showPoseCandidate(locate);
   toast('已打开候选姿态，未核验与原报告同版或同部件');
@@ -4416,6 +4566,7 @@ window.__V = {
     reason: D.g1_evidence.local_reason || D.g1_evidence.reason || '',
   } : null),
   evidenceLocate: () => (evidenceLocateState ? {...evidenceLocateState} : null),
+  sceneDiag: () => sceneDiag(),
 };
 
 /* 首屏：数据到了再建数据层，之后换读数走 switchData。 */
