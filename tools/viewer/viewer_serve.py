@@ -1340,10 +1340,15 @@ def _partmap(adir):
                 continue   # 跨源同名件：meta.in 只有裸文件名，归不到具体源，宁缺勿错
             if stem in stems:
                 rel = os.path.relpath(os.path.dirname(mp), HERE).replace("\\", "/")
+                pngs = m.get("pngs") or []
+                preview = None
+                if pngs and os.path.isfile(os.path.join(os.path.dirname(mp), pngs[0])):
+                    rdir = os.path.relpath(os.path.dirname(mp), REPORTS).replace(os.sep, "/")
+                    preview = _reports_url(rdir, pngs[0])
                 out["pngs"].append({"in": m["in"], "tag": m.get("tag"),
                                     "total_parts": m.get("total_parts"),
                                     "dir": _tool_url(rel) + "/",
-                                    "pngs": m.get("pngs") or []})
+                                    "pngs": pngs, "preview": preview})
         except Exception:
             pass
     return out

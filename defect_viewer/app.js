@@ -99,8 +99,31 @@ let _previewSeq = 0, _quadSeq = 0;
 const _stage = createStageMachine({ now: () => performance.now() });
 let _stageHold = null;
 let _stageStaged = [];
+let _stagePreviewSeq = null, _stagePreviewUrl = null;
 const _stageObjects = () => [mesh, wire, edgeLines, posed, defLines, seamLines, seamPoints].filter(Boolean);
+function _stageShowPreview(seq, url) {
+  const box = $('v3dCheapPreview'), img = $('v3dCheapPreviewImg');
+  if (!box || !img || !url) return false;
+  _stagePreviewSeq = seq;
+  _stagePreviewUrl = url;
+  img.src = url;
+  box.hidden = false;
+  return true;
+}
+function _stageHidePreview(seq) {
+  if (seq !== undefined && _stagePreviewSeq !== seq) return;
+  const box = $('v3dCheapPreview'), img = $('v3dCheapPreviewImg');
+  if (box) box.hidden = true;
+  if (img && img.getAttribute('src')) img.removeAttribute('src');
+  _stagePreviewSeq = null;
+  _stagePreviewUrl = null;
+}
+function _variantCheapPreview(pm, obj) {
+  const hit = ((pm && pm.pngs) || []).find(x => stemOf(x.in) === stemOf(obj) && x.preview);
+  return hit ? hit.preview : null;
+}
 function _stageStageRender(seq) {
+  _stageHidePreview();
   _stageHold = seq;
   _stageStaged = [...new Set(_stageObjects())];
   for (const o of _stageStaged) { o.visible = false; scene.remove(o); }
@@ -115,6 +138,7 @@ function _stageCommitRender(seq) {
   if (_stageHold === null) return true;
   if (_stageHold !== seq) return false;
   _stageHold = null;
+  _stageHidePreview(seq);
   const staged = _stageStaged;
   _stageStaged = [];
   for (const o of staged) if (!o.parent) scene.add(o);
@@ -128,15 +152,18 @@ function _stageDropRender(seq) {
   if (seq !== undefined && _stageHold !== seq) return;
   _stageHold = null;
   _stageStaged = [];
+  _stageHidePreview(seq);
 }
 function _stageAbandonPending() {
   if (_stageHold === null) return;
   const staged = _stageStaged;
   _stageHold = null;
   _stageStaged = [];
+  _stageHidePreview();
   for (const o of staged) if (!o.parent) scene.add(o);
   const st = _stage.snapshot().state;
-  if (st === 'FULL_GEOMETRY_PREPARING' || st === 'FULL_GEOMETRY_READY' || st === 'ATOMIC_COMMIT') {
+  if (st === 'FULL_GEOMETRY_PREPARING' || st === 'PREVIEW_VISIBLE'
+      || st === 'FULL_GEOMETRY_READY' || st === 'ATOMIC_COMMIT') {
     _stageMove('ERROR', {error: '舞台加载被切页中断'});
   }
   applyToggles();
@@ -495,7 +522,19 @@ async function openVariant3D(obj, dir, verified = null) {
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   if (!sameLoaded) stageMove('FULL_GEOMETRY_PREPARING', {seq});
-  const ok = await switchData(dataUrl, {force:!!verified || !reuseLoaded});
+  const pmPre = sameLoaded ? Promise.resolve(null) : partmap(dir).catch(() => null);
+  const dataPromise = switchData(dataUrl, {force:!!verified || !reuseLoaded});
+  let dataDone = false;
+  void dataPromise.then(() => { dataDone = true; }, () => { dataDone = true; });
+  if (!sameLoaded) {
+    pmPre.then(pm => {
+      if (!isCurrent() || dataDone) return;
+      if (_stageState().state !== 'FULL_GEOMETRY_PREPARING') return;
+      const pv = _variantCheapPreview(pm, obj);
+      if (pv && stageMove('PREVIEW_VISIBLE', {seq})) _stageShowPreview(seq, pv);
+    });
+  }
+  const ok = await dataPromise;
   // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
   // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
   if (!ok || !isCurrent() || D.load_error) {
@@ -530,7 +569,7 @@ async function openVariant3D(obj, dir, verified = null) {
   }
   if (!sameLoaded) stageMove('FULL_GEOMETRY_READY', {seq});
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
-  const pm = await partmap(dir);
+  const pm = sameLoaded ? await partmap(dir) : await pmPre;
   if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => verified ? x.model_ref === verified.model : x.name === obj) || {};
   const stageSourceHash = vv.src_sha || D.g1_evidence?.src_sha || verified?.report?.src_sha || null;
@@ -4661,7 +4700,9 @@ window.__V = {
       positions: Array.from(hlPts.geometry.attributes.position.array) };
   },
   evidenceLocate: () => (evidenceLocateState ? {...evidenceLocateState} : null),
-  stageState: () => ({..._stageState(), render_held: _stageHold !== null}),
+  stageState: () => ({..._stageState(), render_held: _stageHold !== null,
+    preview_visible: _stagePreviewSeq !== null && $('v3dCheapPreview')?.hidden === false,
+    preview_url: _stagePreviewUrl}),
   sceneDiag: () => sceneDiag(),
 };
 

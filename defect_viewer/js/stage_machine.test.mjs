@@ -58,11 +58,22 @@ test('同版复用：READY→READY 与 READY→ATOMIC_COMMIT→READY 合法', ()
   assert.deepEqual(m.snapshot().violations, []);
 });
 
-test('未知状态被拒绝', () => {
+test('低成本预览：仅准备中或保留身份可进，且不能跳过提交闸门', () => {
   const m = createStageMachine({ now: () => 1 });
   assert.equal(m.move('PREVIEW_VISIBLE', { seq: 1 }), false);
-  assert.equal(m.snapshot().state, 'EMPTY');
-  assert.equal(m.snapshot().violations[0].to, 'PREVIEW_VISIBLE');
+  m.move('IDENTITY_RESERVED', { seq: 1, asset_id: 'a', version_id: 'v' });
+  assert.equal(m.move('PREVIEW_VISIBLE', { seq: 1 }), false);
+  m.move('FULL_GEOMETRY_PREPARING', { seq: 1 });
+  assert.equal(m.move('PREVIEW_VISIBLE', { seq: 1 }), true);
+  assert.equal(m.move('ATOMIC_COMMIT', { seq: 1 }), false);
+  assert.equal(m.snapshot().state, 'PREVIEW_VISIBLE');
+  assert.equal(m.move('FULL_GEOMETRY_READY', { seq: 1 }), true);
+  assert.equal(m.move('ATOMIC_COMMIT', { seq: 1 }), true);
+  assert.equal(m.move('READY', { seq: 1 }), true);
+  assert.deepEqual(m.snapshot().history.map(h => h.state), [
+    'IDENTITY_RESERVED', 'FULL_GEOMETRY_PREPARING', 'PREVIEW_VISIBLE',
+    'FULL_GEOMETRY_READY', 'ATOMIC_COMMIT', 'READY']);
+  assert.deepEqual(m.snapshot().violations.map(v => v.to), ['PREVIEW_VISIBLE', 'PREVIEW_VISIBLE', 'ATOMIC_COMMIT']);
 });
 
 test('历史最多保留 64 条且快照不可回写内部状态', () => {

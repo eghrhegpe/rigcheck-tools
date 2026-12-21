@@ -195,6 +195,7 @@
     "vw-cmd-results": "命令面板结果列表（role=listbox；资产/工具/锐评分组）",
     "vw-uvcv": "UV 预览画布",
     "vw-variant-3d-host": "变体页就地 3D 宿主（hidden 切换；R21 并行会话接线）",
+    "vw-variant-cheap-preview": "3D 完整几何就绪前的低成本预览覆盖层（仅 PREVIEW_VISIBLE 态显示；ATOMIC_COMMIT 同帧撤下）",
     "vw-variant-3d-pick": "3D 舞台顶部模型切换器容器（静态；独立于概览卡/分件 chip，多模同框时隐藏）",
     "vw-quad-btn": "变体页多模同框 tab（取前 4 版 2×2 对比，再点退出）",
     "vw-quad-labels": "四版同看标签层（静态）",
@@ -388,7 +389,7 @@
       "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）",
       "g1Highlight": "读取当前 G1 高亮叠加层实际绘制的三角形坐标（isMesh/count/positions）",
       "evidenceLocate": "读取最近一次姿态证据定位结果；candidate_found/candidate_pose 单列，same_report_verified 仅在完整 64 位源 SHA 相等、源文件名、坐标空间、mesh scope、单网格来源与面序摘要全部核验后为 true，overall_state 才可能升级 EXACT",
-      "stageState": "读取渐进舞台状态机当前状态、目标身份四元组（asset_id/version_id/source_hash/evidence_id）、最近 64 次合法迁移历史（history）、非法迁移记录（violations）与渲染暂扣标志（render_held）；状态机只接受迁移表内的迁移，新几何仅在 ATOMIC_COMMIT 后由提交点同步接回场景",
+      "stageState": "读取渐进舞台状态机当前状态、目标身份四元组（asset_id/version_id/source_hash/evidence_id）、最近 64 次合法迁移历史（history）、非法迁移记录（violations）、渲染暂扣标志（render_held）与低成本预览态（preview_visible/preview_url）；状态机只接受迁移表内的迁移，新几何仅在 ATOMIC_COMMIT 后由提交点同步接回场景",
       "sceneDiag": "3D 场景诊断：加载/可见网格数、模型 NDC 与可见覆盖、相机是否在包围盒内、目标骨骼点视锥检验、目标部件高亮面/顶点数",
       "gpuInfo": "渲染器统计：调用次数/三角数/几何体数/贴图数，用于性能诊断"
     },

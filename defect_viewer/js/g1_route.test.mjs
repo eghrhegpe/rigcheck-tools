@@ -21,6 +21,10 @@ function stageGate(ctx) {
   ctx._stageDropRender = () => { ctx._stageHold = null; };
   ctx._stageCommitRender = () => true;
   ctx._stageMove = () => true;
+  ctx._stageShowPreview = () => true;
+  ctx._stageHidePreview = () => {};
+  ctx._variantCheapPreview = () => null;
+  ctx.partmap = async () => ({variants: []});
   return ctx;
 }
 const asset = {dir:'asset', outfits:[{name:'a'},{name:'b'}],

@@ -44,6 +44,7 @@ import struct
 import sys
 import tempfile
 import time
+import zlib
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -150,6 +151,15 @@ def _has_over(text: str) -> bool:
 def _fetch_json(url: str):
     with urllib.request.urlopen(url, timeout=20) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def _solid_png(rgba=(48, 120, 160, 255), w=96, h=96):
+    raw = b"".join(b"\x00" + bytes(rgba) * w for _ in range(h))
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
 def _setup_fixture(viewer: vb.TempViewer, repo: Path):
@@ -347,6 +357,12 @@ async def _obs(cdp):
         return n ? {hidden:n.hidden, text:(n.innerText || '').slice(0, 260)} : null; })(),
       cardHidden: (document.getElementById('v3dG1Card') || {}).hidden,
       v3dSummary: ((document.getElementById('v3dSummary') || {}).innerText || '').slice(0, 300),
+      cheapPreview: (() => { const e = document.getElementById('v3dCheapPreview');
+        const i = document.getElementById('v3dCheapPreviewImg');
+        return e ? {hidden: e.hidden, visible: !e.hidden && e.getClientRects().length > 0,
+                    text: (e.innerText || '').trim().slice(0, 120),
+                    imgSrc: i ? (i.getAttribute('src') || '') : '',
+                    imgReady: !!(i && i.complete && i.naturalWidth > 0)} : null; })(),
       meshVisible: (window.__V && window.__V.counts) ? window.__V.counts().meshVisible : null,
       edgeVisible: (window.__V && window.__V.counts) ? window.__V.counts().edgeVisible : null,
       picks: [...document.querySelectorAll('#v3dPick .chipbtn')].map(b => ({
@@ -906,6 +922,108 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
     return await _page(viewer, url, run)
 
 
+async def task_stage_preview_visible(viewer, shots: Path):
+    name = "stage_preview_visible"
+    a = viewer.assets["small"]
+    stem = (a["obj_name"].rsplit(".", 1)[0] if a["obj_name"].endswith(".obj")
+            else Path(a["obj_name"]).stem)
+    targets = [Path(r).stem for r in (a.get("obj_rels") or [])]
+    tstem = next((x for x in targets if x != stem), "")
+    pdir = viewer.reports / f"{a['asset']}_parts"
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "front.png").write_bytes(_solid_png())
+    target_rel = next((r for r in (a.get("obj_rels") or []) if Path(r).stem == tstem), "")
+    (pdir / f"{tstem}_meta.json").write_text(json.dumps({
+        "in": target_rel, "tag": f"{tstem}_p", "total_parts": 1, "pngs": ["front.png"]},
+        ensure_ascii=False), encoding="utf-8")
+    url = viewer.url("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        active = next((p.get("name") for p in picks if p.get("on") and p.get("name")), "")
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not active or not target:
+            marks = await _marks(cdp)
+            return _rec(name, False, ["延迟目标版本几何响应，确认先显低成本预览"], None, None,
+                        before, marks, [str(shot_before)], {"two_variants_listed": False})
+        await cdp.ev("""(() => {
+          const orig = window.fetch;
+          window.fetch = function(u, opts) {
+            const s = String(u);
+            const hit = s.includes('/api/obj-three') && s.includes(%s);
+            if (!hit) return orig.apply(this, arguments);
+            window.__acceptMarks.marks.previewAction = performance.now();
+            return new Promise((resolve, reject) => setTimeout(() => {
+              window.__acceptMarks.marks.previewReleased = performance.now();
+              orig.call(this, u, opts).then(resolve, reject);
+            }, 1500));
+          };
+        })()""" % json.dumps(tstem), await_promise=False, on_error="dict")
+        clicked = await _click_variant_chip(cdp, target)
+        seen_preview = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'PREVIEW_VISIBLE'"
+            " && window.__V.stageState().preview_visible === true)", 10000)
+        await asyncio.sleep(0.2)
+        mid = await _obs(cdp)
+        shot_preview = shots / f"{name}_preview.png"
+        await cdp.shot(str(shot_preview))
+        ready = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'READY'"
+            " && window.__V.counts && window.__V.counts().meshVisible === true)", 30000)
+        await asyncio.sleep(0.2)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        m = marks.get("marks") or {}
+        duration = ((m.get("previewReleased") - m.get("previewAction"))
+                    if m.get("previewReleased") is not None and m.get("previewAction") is not None else None)
+        st_mid = mid.get("stageState") or {}
+        st_ok = after.get("stageState") or {}
+        mid_path = [h.get("state") for h in st_mid.get("history") or [] if h.get("seq") == st_mid.get("seq")]
+        ok_path = [h.get("state") for h in st_ok.get("history") or [] if h.get("seq") == st_ok.get("seq")]
+        pv_mid = mid.get("cheapPreview") or {}
+        pv_ok = after.get("cheapPreview") or {}
+        checks = {
+            "two_variants_listed": bool(active) and bool(target),
+            "target_clicked": bool(clicked),
+            "preview_state_entered": bool(seen_preview) and st_mid.get("state") == "PREVIEW_VISIBLE",
+            "preview_render_held": st_mid.get("render_held") is True,
+            "preview_no_full_mesh_yet": mid.get("meshVisible") is not True and mid.get("edgeVisible") is not True,
+            "preview_overlay_visible": pv_mid.get("hidden") is False and pv_mid.get("visible") is True
+                and pv_mid.get("imgReady") is True and bool(pv_mid.get("imgSrc")),
+            "preview_state_exposes_url": bool(st_mid.get("preview_url"))
+                and st_mid.get("preview_url") == pv_mid.get("imgSrc")
+                and st_mid.get("preview_visible") is True,
+            "preview_transition_order": mid_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                     "PREVIEW_VISIBLE"],
+            "preview_no_illegal_transitions": not (st_mid.get("violations") or []),
+            "commit_reaches_ready": bool(ready) and st_ok.get("state") == "READY",
+            "commit_transition_order": ok_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                    "PREVIEW_VISIBLE", "FULL_GEOMETRY_READY",
+                                                    "ATOMIC_COMMIT", "READY"],
+            "commit_no_illegal_transitions": not (st_ok.get("violations") or []),
+            "commit_preview_removed": st_ok.get("preview_visible") is False
+                and pv_ok.get("hidden") is True and pv_ok.get("imgSrc") == "",
+            "commit_full_geometry_visible": after.get("meshVisible") is True and (after.get("verts") or 0) > 0
+                and st_ok.get("render_held") is False,
+            "target_identity_kept": st_ok.get("version_id") == target and bool(st_ok.get("source_hash")),
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["延迟目标版本几何响应，确认先显低成本预览",
+                                  "几何响应到达后确认同一帧撤预览并提交完整几何"],
+                       duration, duration, after, marks,
+                       [str(shot_before), str(shot_preview), str(shot_after)], checks),
+                "before": before, "preview": mid, "after": after}
+
+    return await _page(viewer, url, run)
+
+
 async def task_stale_evidence(viewer, data_file, shots: Path):
     name = "stale_evidence"
     url = viewer.url("small", stale_evidence=True)
@@ -1196,6 +1314,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                 ("rapid_variant_switch_late_response",
                  lambda: task_rapid_variant_switch_late_response(viewer, shots_dir)),
                 ("stage_load_failure_retry", lambda: task_stage_load_failure_retry(viewer, shots_dir)),
+                ("stage_preview_visible", lambda: task_stage_preview_visible(viewer, shots_dir)),
                 ("rapid_asset_switch", lambda: task_rapid_asset_switch(viewer, data_file, shots_dir)),
                 ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
                 ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
