@@ -174,7 +174,8 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
         "localization": [{"part": "body", "class": "cloth", "p999": 81.1,
                           "bone": "upperarm_L", "deg": 45.0, "spike_rate": 0.1,
                           "target": {"schema": "pose_localization_v1", "mesh_id": "body",
-                                     "mesh_part": "body", "mesh_source_hash": "fixture-scope",
+                                     "mesh_part": "body", "mesh_source_hash": "fixture-mesh",
+                                     "mesh_scope_source_hash": "fixture-scope",
                                      "space": "gltf_yup_world", "vertex_offset": 0, "vertex_count": 8,
                                      "vertex_ids": [4, 5, 6, 7], "face_ids": [2, 3],
                                      "bone": "upperarm_L", "pose_deg": 45.0, "class": "cloth"}}],
@@ -189,6 +190,7 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     raw["glb"] = f"{DIST_DIRNAME}/{viewer.assets['small']['asset']}/默认/{viewer.assets['small']['asset']}.glb"
     raw["outfit"] = "默认"
     raw["mesh_scope_source_hash"] = "fixture-scope"
+    raw["mesh_source_hashes"] = {"body": "fixture-mesh"}
     dst = viewer.fixture / "defect" / viewer.assets["small"]["asset"]
     dst.mkdir(parents=True)
     fp = dst / f"defect_{viewer.assets['small']['asset']}.json"

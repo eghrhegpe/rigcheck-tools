@@ -49,6 +49,27 @@ export function validateMeshTarget(target, defect = {}) {
     if (!target.vertex_ids.some(v => fv.has(v))) return unavailable("target_vertex_ids_do_not_touch_faces");
   }
   const scopeHash = defect.mesh_scope_source_hash || defect.mesh_scope?.source_hash || "";
+  const perHashes = defect.mesh_source_hashes && typeof defect.mesh_source_hashes === "object"
+    ? defect.mesh_source_hashes : null;
+  const meshHash = perHashes ? perHashes[target.mesh_id] : "";
+  if (typeof meshHash === "string" && meshHash) {
+    /* 新口径：mesh_source_hash 只认单网格摘要；scope 摘要独立核对，不能互相顶替。 */
+    if (target.mesh_source_hash !== meshHash) return unavailable("target_mesh_source_hash_mismatch");
+    if (typeof target.mesh_scope_source_hash !== "string" || !target.mesh_scope_source_hash) {
+      return {state: "candidate", reason: "target_mesh_scope_hash_missing",
+        meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
+    }
+    if (!scopeHash) {
+      return {state: "candidate", reason: "mesh_scope_hash_unavailable",
+        meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
+    }
+    if (target.mesh_scope_source_hash !== scopeHash) {
+      return unavailable("target_mesh_scope_source_hash_mismatch");
+    }
+    return {state: "exact", reason: "",
+      meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
+  }
+  /* 旧 defect 无逐网格摘要时保留 scope 摘要兼容路径。 */
   if (!scopeHash) {
     return {state: "candidate", reason: "mesh_scope_hash_unavailable",
       meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};

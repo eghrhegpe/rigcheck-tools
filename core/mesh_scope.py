@@ -426,7 +426,7 @@ class MeshScope:
 
     def __init__(self, armature, mode, meshes, all_meshes, profiles, mesh_groups,
                  dominant_bones, vertex_counts, material_regions, bounds, source_hash,
-                 unbound=None, other_arm=None, fingerprint=None):
+                 unbound=None, other_arm=None, fingerprint=None, mesh_source_hashes=None):
         self.armature = armature
         self.mode = mode
         self.meshes = list(meshes)
@@ -434,6 +434,7 @@ class MeshScope:
         self.mesh_groups = dict(mesh_groups)
         self.dominant_bones = dict(dominant_bones)
         self.vertex_counts = dict(vertex_counts)
+        self.mesh_source_hashes = dict(mesh_source_hashes or {})
         self.material_regions = dict(material_regions)
         self.bounds = bounds
         self.source_hash = source_hash
@@ -487,6 +488,7 @@ class MeshScope:
             "mesh_groups": {k: list(v) for k, v in self.mesh_groups.items()},
             "parts": self.parts_summary(),
             "vertex_counts": dict(sorted(self.vertex_counts.items())),
+            "mesh_source_hashes": dict(sorted(self.mesh_source_hashes.items())),
             "dominant_bones": {k: dict(v) for k, v in sorted(self.dominant_bones.items())},
             "material_regions": {k: list(v) for k, v in sorted(self.material_regions.items())},
             "bounds": self.bounds,
@@ -592,4 +594,5 @@ def build_mesh_scope(scene_or_objs, arm=None, mode=MODE_ALL_BOUND, tie_break=Non
         unbound=unbound_meshes(objs),
         other_arm=other_arm_meshes(objs, arm) if arm is not None else {},
         fingerprint=fingerprint,
+        mesh_source_hashes=dict(hashes),
     )

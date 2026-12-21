@@ -287,7 +287,9 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
             sp = int(((r > mm.SPIKE_RATIO) & (L - b0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
             i = int(r.argmax())
             mid = mid_all[lo + i]
+            we = e2[i]
             out.append({"bone": bone, "x": ax, "z": az, "part": n,
+                        "worst_edge": [int(we[0]), int(we[1])],
                         "class": klass(n), "ratio": round(float(r.max()), 3),
                         "p999": round(float(mm.quantile(r, mm.P999_Q)), 3),
                         "els": round(float(np.abs(r - 1.0).mean()), 4),
@@ -390,9 +392,10 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                     break
                 m += len(rr)
             j = i - m
-            mid = 0.5 * (rest[pw][edges[pw][keep[pw]][j, 0]]
-                         + rest[pw][edges[pw][keep[pw]][j, 1]])
+            we = edges[pw][keep[pw]][j]
+            mid = 0.5 * (rest[pw][we[0]] + rest[pw][we[1]])
             out.append({"part": "*union*", "class": c, "part_worst": pw,
+                        "worst_edge": [int(we[0]), int(we[1])],
                         "bone": bone, "x": ax, "z": az,
                         "ratio": round(float(flat.max()), 3),
                         "p999": round(u["p999"], 3),

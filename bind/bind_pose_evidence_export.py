@@ -20,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.evidence_version import version_kind  # noqa: E402
+from core.pose_targets import target_from_part_row  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 
@@ -31,16 +32,22 @@ def _read(path):
         return json.load(f)
 
 
-def _localization_from_parts(g6, limit=8):
+def _localization_from_parts(g6, limit=8, mesh_scope=None):
     rows = []
     for p in (g6.get("parts") or []):
         if not isinstance(p, dict):
             continue
-        rows.append({
+        row = {
             "part": p.get("part") or "", "class": p.get("class") or "cloth",
             "p999": p.get("p999"), "spike_rate": p.get("spike_rate"),
             "bone": p.get("worst_bone") or "", "deg": p.get("deg"),
-        })
+        }
+        if p.get("part") == "*union*" and p.get("part_worst"):
+            row["part"] = p.get("part_worst")
+        target, _why = target_from_part_row(p, mesh_scope)
+        if target is not None:
+            row["target"] = target
+        rows.append(row)
     rows.sort(key=lambda r: (-(r.get("p999") or 0.0), str(r.get("part"))))
     return rows[:limit]
 
@@ -106,12 +113,19 @@ def build_evidence(asset_id, label, gate_doc, shadow_doc=None, asset_dir=None,
         if geo_hash:
             version["geo_hash"] = geo_hash
         asset_meta["version"] = version
+    mesh_scope = gate_doc.get("mesh_scope") if isinstance(gate_doc, dict) else None
+    loc_rows = _localization_from_parts(base_g6, mesh_scope=mesh_scope)
+    with_target = sum(1 for r in loc_rows if isinstance(r.get("target"), dict))
     doc = {
         "schema": SCHEMA, "tool_rev": 2,
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "asset": asset_meta,
         "formal": formal, "shadow": shadow,
-        "localization": _localization_from_parts(base_g6),
+        "localization": loc_rows,
+        "localization_target_coverage": {
+            "rows": len(loc_rows), "with_target": with_target,
+            "rate": (round(with_target / len(loc_rows), 4) if loc_rows else 0.0),
+        },
         "shadow_localization": _shadow_localization(sh) if enabled else [],
         "isolation": isolation,
     }

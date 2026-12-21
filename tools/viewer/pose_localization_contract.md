@@ -12,7 +12,8 @@
 | `schema` | string | 是 | 固定 `"pose_localization_v1"` |
 | `mesh_id` | string | 是 | Blender 网格对象名，必须存在于同资产 `defect.json` 的 `meshes[].name` |
 | `mesh_part` | string | 否 | `core.mesh_scope.MeshScope` 分类（body/hair/clothing/accessory/other…）；给出时须与 MeshScope 的 `parts[].meshes` 归属一致 |
-| `mesh_source_hash` | string | 是 | 产生该映射的 `MeshScope.source_hash`，用于确认网格范围与部件归属来自同一次扫描 |
+| `mesh_source_hash` | string | 是 | **单个网格**的来源摘要 `MeshScope.mesh_source_hashes[mesh_id]`；用于确认该网格身份与范围来自同一次扫描 |
+| `mesh_scope_source_hash` | string | 否（新导出必填） | **整个角色**的 `MeshScope.source_hash` 聚合摘要；与单网格摘要分开核对，任一方不一致都拒绝 EXACT |
 | `space` | string | 是 | 固定 `"gltf_yup_world"`，与 `defect.json.space` 一致 |
 | `vertex_offset` / `vertex_count` | int | 是 | 等于 `defect.json.meshes[mesh_id]` 的 `offset` / `count`，用于自校验 |
 | `vertex_ids` | int[] | 是 | 非空、去重、非负；`defect.json.positions` 的**全局**顶点下标，全部落在本 mesh 区间内 |
@@ -22,17 +23,21 @@
 
 ## 生成端职责
 
-形变检测端在选定最坏姿态（最坏 `bone` × 角度）后，对该姿态下 `mesh_id` 内的顶点逐个量测形变读数，
-将超阈值或贡献 p99.9 的顶点全局下标写入 `vertex_ids`，取其所在三角面写入 `face_ids`；
-同时写入本次 `defect_export` 的 `meshes[]` 区间和 `MeshScope.source_hash`。
-不得由 Viewer 端从 `part` 名称反推范围。
+形变检测端在选定最坏姿态（最坏 `bone` × 角度）后，记录该件 p99.9 最坏边的本地顶点号
+（`worst_edge`）与相邻三角号（`worst_faces`）；导出时按 `mesh_order`（网格名排序，与
+`defect_export` 同一规范顺序）累加 offset，映射为全局 `vertex_ids` / `face_ids`。
+`mesh_source_hash` 写入单网格摘要 `mesh_source_hashes[mesh_id]`，
+`mesh_scope_source_hash` 写入整体 `MeshScope.source_hash`。
+不得由 Viewer 端从 `part` 名称反推范围；缺少本地边或摘要时导出端不写 `target`。
 
 ## Viewer 使用规则
 
 1. 只有 `target` 通过 `core.pose_localization.validate_target()` 时，才显示「定位到子网格」并高亮；
 2. 校验失败显示明确原因（`target_invalid:<reason>`），不得降级成近似高亮；
 3. 无 `target` 显示「无网格级定位（未知）」，但外层文本定位（骨骼/角度/姿态切换）仍可用；
-4. 高亮的 `vertex_ids` / `face_ids` 必须与当前 defect 数据同资产、同 `source_hash`。
+4. 高亮的 `vertex_ids` / `face_ids` 必须与当前 defect 数据同资产；新 defect 带
+   `mesh_source_hashes` 时，`mesh_source_hash` 只与单网格摘要比较，`mesh_scope_source_hash`
+   再与 `mesh_scope_source_hash` 聚合摘要比较；旧 defect 无逐网格摘要时才回退 scope 比较。
 
 ## 校验
 

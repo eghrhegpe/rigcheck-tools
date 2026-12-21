@@ -126,18 +126,50 @@ def _by_part(rows, probes=None, breadth=None):
     for r in rows:
         k = (r["part"], r["class"])
         cur = agg.get(k)
-        v = (r["p999"], r.get("spike_rate", 0.0), r["bone"], r["x"])
+        v = (r["p999"], r.get("spike_rate", 0.0), r["bone"], r["x"],
+             r.get("worst_edge"), r.get("worst_faces"), r.get("z"))
         if cur is None:
             agg[k] = v
             continue
+        take = v[0] > cur[0]
         agg[k] = (max(cur[0], v[0]), max(cur[1], v[1]),
-                  v[2] if v[0] > cur[0] else cur[2],
-                  v[3] if v[0] > cur[0] else cur[3])
-    return [{"part": p, "class": c, "p999": round(v[0], 3),
-             "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3],
-             "probes": sorted((probes or {}).get(p, [])),
-             "breadth": (breadth or {}).get(p)}
-            for (p, c), v in sorted(agg.items())]
+                  v[2] if take else cur[2], v[3] if take else cur[3],
+                  v[4] if take else cur[4], v[5] if take else cur[5],
+                  v[6] if take else cur[6])
+    out = []
+    for (p, c), v in sorted(agg.items()):
+        item = {"part": p, "class": c, "p999": round(v[0], 3),
+                "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3],
+                "probes": sorted((probes or {}).get(p, [])),
+                "breadth": (breadth or {}).get(p)}
+        if v[4] is not None:
+            item["worst_edge"] = list(v[4])
+            item["worst_faces"] = list(v[5] or [])
+            item["deg_z"] = v[6]
+        out.append(item)
+    return out
+
+
+def annotate_worst_faces(rows, meshes):
+    """给 G6 逐网格行补上最坏边相邻的本地三角号（与 defect_export 的 fetch_tris 同序）。"""
+    import riglib
+    dg = bpy.context.evaluated_depsgraph_get()
+    tris = riglib.fetch_tris(meshes, dg)
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        part = r.get("part")
+        if part == "*union*":
+            part = r.get("part_worst")
+        t = tris.get(part)
+        edge = r.get("worst_edge")
+        if t is None or not isinstance(edge, (list, tuple)) or len(edge) != 2:
+            continue
+        a, b = int(edge[0]), int(edge[1])
+        hit = ((t[:, 0] == a) | (t[:, 1] == a) | (t[:, 2] == a)) & \
+              ((t[:, 0] == b) | (t[:, 1] == b) | (t[:, 2] == b))
+        r["worst_faces"] = [int(i) for i in np.nonzero(hit)[0]]
+    return rows
 
 
 ARM_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R")
@@ -1705,6 +1737,8 @@ def build_gate_report(st):
                    "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}
                                  for nm, sh, n in sorted(dom_bad, key=lambda x: -x[2])[:10]]},
            "verdict": "FAIL" if fail else "OK"}
+    if (st._scope or {}).get("mesh_scope"):
+        doc["mesh_scope"] = dict(st._scope["mesh_scope"])
     if getattr(st, "shadow6", None):
         doc["g6"]["shadow"] = st.shadow6
     return doc
@@ -1969,6 +2003,20 @@ def resolve_gate_scope(o):
             arm = max(arms, key=lambda x: len(_deform_names(x)))
     scope = bs.scope_summary(_objs, arm=arm)
     meshes = scope["meshes"]
+    from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND
+    import riglib
+    ms = build_mesh_scope(_objs, arm=arm, mode=MODE_ALL_BOUND)
+    tris = riglib.fetch_tris(ms.meshes, bpy.context.evaluated_depsgraph_get())
+    scope["mesh_scope"] = {
+        "mode": ms.mode,
+        "source_hash": ms.source_hash,
+        "mesh_order": list(ms.mesh_names),
+        "vertex_counts": dict(sorted(ms.vertex_counts.items())),
+        "tri_counts": {n: int(len(tris.get(n, []))) for n in ms.mesh_names},
+        "mesh_source_hashes": dict(sorted(ms.mesh_source_hashes.items())),
+        "mesh_parts": ms.part_map(),
+        "parts": ms.parts_summary(),
+    }
     bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
     if not meshes:
         print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
@@ -2144,6 +2192,7 @@ def main(argv=None) -> int:
     )
     g6, g6_raw, g6_shot = deform.verdict, deform.verdict_raw, deform.auto_shot
     worst6, rows6 = deform.worst, deform.rows
+    annotate_worst_faces(rows6, meshes)
     union, union_all, union_class = deform.union, deform.union_all, deform.union_class
     torso = run_torso_gate(
         arm, meshes,

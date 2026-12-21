@@ -45,6 +45,26 @@ class TestPoseEvidenceExport(unittest.TestCase):
         self.assertEqual(ev["shadow"]["new_class_fail"], [])
         self.assertEqual(ev["formal"]["verdict"], "FAIL HAIR+CLOTH")
 
+    def test_real_mesh_scope_attaches_target_and_counts_coverage(self):
+        g = _gate()
+        g["g6"]["parts"][0].update({"worst_edge": [1, 2], "worst_faces": [0]})
+        g["mesh_scope"] = {
+            "source_hash": "scope-h", "mesh_order": ["other_03"],
+            "vertex_counts": {"other_03": 5}, "tri_counts": {"other_03": 3},
+            "mesh_source_hashes": {"other_03": "mesh-h"},
+            "mesh_parts": {"other_03": "clothing"},
+            "parts": {"clothing": {"meshes": ["other_03"]}},
+        }
+        ev = pe.build_evidence("congyu", "丛雨", g)
+        row = ev["localization"][0]
+        self.assertEqual(row["target"]["mesh_id"], "other_03")
+        self.assertEqual(row["target"]["mesh_source_hash"], "mesh-h")
+        self.assertEqual(row["target"]["mesh_scope_source_hash"], "scope-h")
+        self.assertEqual(row["target"]["vertex_ids"], [1, 2])
+        self.assertEqual(row["target"]["face_ids"], [0])
+        self.assertEqual(ev["localization_target_coverage"],
+                         {"rows": 1, "with_target": 1, "rate": 1.0})
+
     def test_formal_mismatch_is_rejected(self):
         with self.assertRaises(ValueError):
             pe.build_evidence("congyu", "丛雨", _gate("FAIL HAIR+CLOTH"), _shadow("FAIL SKIN"))

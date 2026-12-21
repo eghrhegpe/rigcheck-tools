@@ -77,7 +77,7 @@ def main():
             print("NO_ARMATURE_WITH_MESH")
             return 2
         arm = arms[0]
-        meshes = mesh_children(arm)
+        meshes = sorted(mesh_children(arm), key=lambda o: o.name)
         neutralize_double_deform(meshes)
     else:
         if a.blend:
@@ -314,6 +314,10 @@ def main():
     # 服装归属写进读数本体：显式 --outfit 优先，否则从源路径按同一判据推定。
     # 存量老路径（绑定成品/xxx.glb）会落到 primary + inferred=True，UI 上照实标「推定」。
     _src_rel = repo_rel(a.glb or a.obj or a.blend)
+    _ms = None
+    if arm is not None:
+        from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND
+        _ms = build_mesh_scope(bpy.data.objects, arm=arm, mode=MODE_ALL_BOUND)
     _idx = OS.status_index(OS.asset_from_outpath(a.out))
     _outfit, _inferred = OS.stamp_source(_idx, _src_rel, explicit=a.outfit or None)
     report = {
@@ -329,6 +333,8 @@ def main():
         "mode": mode,        "probe_ref": repo_rel(a.probe) if a.probe else "",
         "probe_poses": probe_stats, "poses_selected": len(sel), "skips": n_skip,
         "space": "gltf_yup_world",
+        "mesh_scope_source_hash": (_ms.source_hash if _ms is not None else ""),
+        "mesh_source_hashes": (dict(sorted(_ms.mesh_source_hashes.items())) if _ms is not None else {}),
         "armature": arm.name if arm else "",
         "height_m": round(height, 4),
         "gate_mm": round(gate, 2),

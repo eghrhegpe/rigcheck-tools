@@ -33,6 +33,23 @@ test("mesh target validates exact only with matching scope hash", () => {
   assert.equal(validateMeshTarget(target, noHash).reason, "mesh_scope_hash_unavailable");
 });
 
+test("per-mesh digest and scope digest are verified separately", () => {
+  const d2 = {...defect, mesh_source_hashes: {body: "mesh-body", cloth: "mesh-cloth"}};
+  const t2 = {...target, mesh_source_hash: "mesh-cloth", mesh_scope_source_hash: "scope-1"};
+  const ok = validateMeshTarget(t2, d2);
+  assert.equal(ok.state, "exact");
+  assert.equal(validateMeshTarget({...t2, mesh_source_hash: "scope-1"}, d2).reason,
+    "target_mesh_source_hash_mismatch");
+  assert.equal(validateMeshTarget({...t2, mesh_scope_source_hash: "scope-other"}, d2).reason,
+    "target_mesh_scope_source_hash_mismatch");
+  assert.equal(validateMeshTarget({...t2, mesh_scope_source_hash: ""}, d2).reason,
+    "target_mesh_scope_hash_missing");
+  assert.equal(validateMeshTarget(t2, {...d2, mesh_scope_source_hash: "scope-other"}).reason,
+    "target_mesh_scope_source_hash_mismatch");
+  assert.equal(validateMeshTarget({...t2, mesh_id: "body", vertex_offset: 0, vertex_count: 4,
+    vertex_ids: [0, 1, 2], face_ids: [0]}, d2).reason, "target_mesh_source_hash_mismatch");
+});
+
 test("bone, mesh and overall states stay separate", () => {
   const exactMesh = {state: "exact", reason: "", meshId: "cloth", faceIds: [2], vertexIds: [4, 5, 6]};
   const s = localizationStates({candidateFound: true, focusState: "exact", meshCheck: exactMesh,

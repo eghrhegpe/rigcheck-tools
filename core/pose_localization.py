@@ -65,6 +65,10 @@ def validate_target(target, defect=None, mesh_scope=None):
     fids = _id_list(target.get("face_ids"), "face_ids", issues, allow_empty=True)
     if "mesh_part" in target and (not isinstance(target["mesh_part"], str) or not target["mesh_part"]):
         issues.append("mesh_part_invalid")
+    if "mesh_scope_source_hash" in target:
+        msh = target.get("mesh_scope_source_hash")
+        if not isinstance(msh, str) or not msh.strip():
+            issues.append("mesh_scope_source_hash_invalid")
 
     if isinstance(defect, dict):
         meshes = {}
@@ -106,12 +110,29 @@ def validate_target(target, defect=None, mesh_scope=None):
                 if not (set(vids) & fv):
                     issues.append("vertex_ids_do_not_touch_face_ids")
     if isinstance(mesh_scope, dict):
-        if mesh_scope.get("source_hash") and target.get("mesh_source_hash") != mesh_scope["source_hash"]:
-            issues.append("mesh_source_hash_mismatch")
         vc = mesh_scope.get("vertex_counts") or {}
         mid = target.get("mesh_id")
         if isinstance(mid, str) and vc and mid not in vc:
             issues.append("mesh_id_not_in_mesh_scope")
+        scope_src = mesh_scope.get("source_hash") or ""
+        per_mesh = mesh_scope.get("mesh_source_hashes") or {}
+        if per_mesh:
+            # 新口径：target.mesh_source_hash 是单个网格摘要，scope 摘要是独立维度。
+            if isinstance(mid, str) and mid in per_mesh:
+                if target.get("mesh_source_hash") != per_mesh[mid]:
+                    issues.append("mesh_source_hash_mismatch")
+            elif isinstance(mid, str) and mid in vc:
+                issues.append("mesh_source_hash_unavailable")
+            if "mesh_scope_source_hash" in target and isinstance(
+                    target.get("mesh_scope_source_hash"), str):
+                if not scope_src:
+                    issues.append("mesh_scope_source_hash_unavailable")
+                elif target["mesh_scope_source_hash"] != scope_src:
+                    issues.append("mesh_scope_source_hash_mismatch")
+        else:
+            # 旧 scope 摘要兼容路径：旧 defect/旧证据没有逐网格摘要。
+            if scope_src and target.get("mesh_source_hash") != scope_src:
+                issues.append("mesh_source_hash_mismatch")
         mp = target.get("mesh_part")
         if isinstance(mp, str):
             parts = mesh_scope.get("parts") or {}
