@@ -15,6 +15,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from diagnostics.experiment import whitebox_candidate_shots as shots  # noqa: E402
+from proc_io import run_capture  # noqa: E402
 
 
 def _write_two_tets(path):
@@ -32,6 +33,11 @@ def _write_two_tets(path):
 
 
 class WhiteboxCandidateShots(unittest.TestCase):
+    def test_script_help_without_pythonpath(self):
+        with tempfile.TemporaryDirectory() as td:
+            result = run_capture([sys.executable, "-E", shots.__file__, "--help"], cwd=td)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--sheet", result.stdout)
     def test_render_manifest_template_and_index(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)

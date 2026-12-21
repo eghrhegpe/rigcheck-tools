@@ -27,11 +27,12 @@ import json
 import math
 import os as _boot_os, sys as _boot_sys  # noqa: E402
 from pathlib import Path
-from paths_hash import text_digest
 
 _ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
 if _ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _ROOT)
+
+from paths_hash import text_digest  # noqa: E402
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont

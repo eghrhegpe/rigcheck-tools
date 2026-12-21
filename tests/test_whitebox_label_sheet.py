@@ -98,7 +98,7 @@ class WhiteboxLabelSheet(unittest.TestCase):
         p3, _, _ = ls.choose_control_parts(parts, unflagged, "k1", seed=12)
         self.assertEqual(p1, p2)
         self.assertNotEqual(p1, p3)
-        self.assertAlmostEqual(prob1, 5 / 30)
+        self.assertAlmostEqual(prob1, 5 / 30 + (1 - 5 / 30) ** 30 / 30)
         self.assertEqual(sum(s["population"] for s in strata1), 30)
         self.assertEqual(sum(s["sample"] for s in strata1), len(p1))
         self.assertEqual(len(strata1), len(strata2))
@@ -153,6 +153,56 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertEqual(a_far["weld_stuck"]["seam_pairs"], 0)
         self.assertEqual(a_far["weld_stuck"]["components_after_0p5mm"], 2)
 
+    def test_current_weld_report_controls_candidates_only_for_same_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "two_boxes.obj"
+            _write_boxes(src, [(0.0, 0.0, 0.0), (0.1003, 0.0, 0.0)])
+            sha = ls._ph.sha256_of(src, short=16)
+            old_rep = root / "old/v1/box_g1gate.json"
+            new_rep = root / "new/v1/box_g1gate.json"
+            for rep in (old_rep, new_rep):
+                rep.parent.mkdir(parents=True)
+
+            def write(rep, code, level, digest=sha, execution="OK"):
+                rep.write_text(json.dumps({"file": src.name, "src_sha": digest,
+                                           "verdict": level, "checks": [
+                    {"code": code, "level": level, "exec": execution}]}),
+                    encoding="utf-8")
+
+            def build():
+                return ls.build_sheet(root / "old", root, self_intersect=False,
+                                      current_reports_dir=root / "new")["assets"][0]
+
+            write(old_rep, "WELD_OK", "PASS")
+            write(new_rep, "WELD_STUCK", "BLOCKED")
+            asset = build()
+            project = [it for it in asset["items"] if it["rule"] == "WELD_STUCK"]
+            self.assertEqual(len(project), 1)
+            self.assertEqual(asset["report_verdict"], "PASS")
+            self.assertEqual(project[0]["current_verdict"], "BLOCKED")
+            self.assertEqual(asset["weld_stuck"]["report_source"], "current")
+            self.assertEqual(project[0]["id"], f"{old_rep}#WELD#0-1")
+            duplicate = new_rep.parent.parent / "v2/box_g1gate.json"
+            duplicate.parent.mkdir()
+            duplicate.write_bytes(new_rep.read_bytes())
+            self.assertEqual(build()["weld_stuck"]["reason"], "duplicate_report")
+            duplicate.unlink()
+
+            write(old_rep, "WELD_STUCK", "BLOCKED")
+            write(new_rep, "WELD_OK", "PASS")
+            self.assertIs(build()["weld_stuck"]["triggered"], False)
+            write(new_rep, "WELD_STUCK", "BLOCKED", "0" * 16)
+            asset = build()
+            self.assertIsNone(asset["current_verdict"])
+            self.assertEqual(asset["weld_stuck"]["status"], "UNVERIFIED")
+            self.assertFalse(any(it["rule"] == "WELD_STUCK" for it in asset["items"]))
+
+            write(new_rep, "WELD_STUCK", "BLOCKED", execution="UNVERIFIED")
+            self.assertEqual(build()["weld_stuck"]["status"], "UNVERIFIED")
+            new_rep.unlink()
+            self.assertEqual(build()["weld_stuck"]["status"], "UNVERIFIED")
+
     def test_control_fallback_guarantees_one_pick_and_adjusts_probability(self):
         parts = [{"faces": 40, "topo": "closed", "verts": 8} for _ in range(100)]
         unflagged = list(range(100))
@@ -161,11 +211,11 @@ class WhiteboxLabelSheet(unittest.TestCase):
             picks, strata, prob = ls.choose_control_parts(
                 parts, unflagged, "k", seed=seed, budget=1)
             self.assertGreaterEqual(len(picks), 1)
+            expected = 0.01 + (0.99 ** 100) / 100.0
+            self.assertAlmostEqual(prob, expected)
             if any(s.get("fallback_draw") for s in strata):
                 seen_fallback = True
                 self.assertEqual(len(picks), 1)
-                expected = 0.01 + (0.99 ** 100) / 100.0
-                self.assertAlmostEqual(prob, expected)
                 self.assertAlmostEqual(strata[0]["sampling_probability"],
                                        round(expected, 6))
         self.assertTrue(seen_fallback)
@@ -181,7 +231,13 @@ class WhiteboxLabelSheet(unittest.TestCase):
         got = ls.score_alert_items(items, labels)
         self.assertEqual(got["CONTROL"]["stat_unit"], "part")
         self.assertEqual(got["CONTROL"]["missed_parts"], 1)
-        self.assertAlmostEqual(got["CONTROL"]["estimated_missed_parts"], 4.0)
+        self.assertIsNone(got["CONTROL"]["estimated_missed_parts"])
+        labels["c#CTRL#2"] = "?"
+        self.assertIsNone(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"])
+        labels["c#CTRL#2"] = "A"
+        self.assertAlmostEqual(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"], 4.0)
+        labels["c#CTRL#1"] = "A"
+        self.assertEqual(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"], 0.0)
         self.assertNotIn("recall_estimate", got["CONTROL"])
         self.assertIsNone(got["CONTROL"]["overall_recall_estimate"])
         self.assertEqual(got["PART_WARN"]["stat_unit"], "part")

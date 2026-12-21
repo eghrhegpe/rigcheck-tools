@@ -40,7 +40,8 @@
 - `--labels` 的 JSON 值为 `"T"|"A"|"?"`，或对象
   `{label, annotator, review_status, reviewed_at, evidence, basis}`（写入 `annotation`）。
 - 各提醒规则精确率 `T / (T + A)`（未标与 ? 不计），按规则附 `stat_unit`。
-- `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 匹配旧报告。
+- `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 和源件指纹核对。
+  指定后，WELD 候选只依赖已核对的当前焊接判据；旧判词仍保留。
 
 不改资产、reports/、生产常量与判词。
 """
@@ -115,8 +116,36 @@ def _report_index(reports_dir):
         d = _read_report(p)
         f = d.get("file")
         if f:
-            idx.setdefault(f, d)
+            idx[f] = d if f not in idx else None
     return idx
+
+
+def _matched_current_report(current_idx, file, src_path):
+    """G1 报告的 src_sha 口径为 SHA256 前 16 位，不代表面序已核验。"""
+    if file not in current_idx:
+        return None, "missing_report"
+    doc = current_idx[file]
+    if doc is None:
+        return None, "duplicate_report"
+    expected = doc.get("src_sha")
+    if not isinstance(expected, str) or len(expected) != 16:
+        return None, "missing_source_digest"
+    if _ph.sha256_of(src_path, short=16) != expected:
+        return None, "source_mismatch"
+    return doc, None
+
+
+def _current_weld_reason(report):
+    rows = [row for row in (report.get("checks") or [])
+            if isinstance(row, dict) and row.get("code") in
+            ("WELD_STUCK", "WELD_OK", "NEEDS_WELD")]
+    if len(rows) != 1 or rows[0].get("exec", "OK") != "OK":
+        return "weld_check_unverified"
+    row = rows[0]
+    if row.get("level") != {"WELD_STUCK": "BLOCKED", "WELD_OK": "PASS",
+                            "NEEDS_WELD": "PASS_WITH_LIMITS"}[row["code"]]:
+        return "weld_check_unverified"
+    return None
 
 
 def _rule_verdict(doc, rule):
@@ -181,6 +210,8 @@ def choose_control_parts(parts, unflagged, key, seed=DEFAULT_CONTROL_SEED,
     if not total:
         return [], [], None
     p = min(1.0, float(budget) / total)
+    # Same marginal probability whether this particular draw needed the fallback or not.
+    inclusion = p + (1.0 - p) ** total / total
     rng = random.Random((int(seed) * 1000003) ^ zlib.crc32(str(key).encode("utf-8")))
     strata = {}
     for i in unflagged:
@@ -202,17 +233,14 @@ def choose_control_parts(parts, unflagged, key, seed=DEFAULT_CONTROL_SEED,
             "topo": topo,
             "population": n_pop,
             "sample": len(chosen),
-            "sampling_probability": round(p, 6),
+            "sampling_probability": round(inclusion, 6),
         })
     if not picks and total > 0:
         # 空抽时补抽 1 件（固定种子均匀选）；该资产每件的总入选概率变为
         # p + (1-p)^N / N，仍可做 HT 加权，同时保证每个资产至少有 1 条对照。
-        p_zero = (1.0 - p) ** total if p < 1.0 else 0.0
-        p_final = p + p_zero / total
         chosen = rng.choice(unflagged)
         picks = [chosen]
         for s in strata_info:
-            s["sampling_probability"] = round(p_final, 6)
             s["fallback_draw"] = True
         # 把补抽件计入所属层
         p_dummy = parts[chosen] if chosen < len(parts) else {}
@@ -221,8 +249,7 @@ def choose_control_parts(parts, unflagged, key, seed=DEFAULT_CONTROL_SEED,
             if (s["size_bucket"], s["topo"]) == skey:
                 s["sample"] += 1
                 break
-        p = p_final
-    return sorted(picks), strata_info, p
+    return sorted(picks), strata_info, inclusion
 
 
 def _part_center(p):
@@ -491,7 +518,7 @@ def weld_seam_items(topo, pa, parts, key, report_doc=None, tol_mm=WELD_SEAM_MM):
 
 
 def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
-                  self_intersect=True):
+                  self_intersect=True, *, current_report=None, current_report_issue=None):
     """提取单资产当前会触发的逐件/逐对/逐处候选（只读）。"""
     from core import mesh_topology, part_peek, buried_sheet as bs
 
@@ -552,9 +579,19 @@ def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
             src_path, topo, pa, parts, key, report_doc)
         items.extend(si_items)
 
-    weld_items, weld_summary = weld_seam_items(
-        topo, pa, parts, key, report_doc)
-    items.extend(weld_items)
+    if current_report is not None:
+        current_report_issue = _current_weld_reason(current_report)
+    if current_report_issue:
+        weld_summary = {"triggered": None, "report_source": "current",
+                        "status": "UNVERIFIED", "reason": current_report_issue}
+    else:
+        weld_report = current_report if current_report is not None else report_doc
+        weld_key = key
+        if current_report is not None and report_doc.get("src_sha") != current_report["src_sha"]:
+            weld_key = f"{key}@src:{current_report['src_sha']}"
+        weld_items, weld_summary = weld_seam_items(topo, pa, parts, weld_key, weld_report)
+        weld_summary["report_source"] = "current" if current_report is not None else "archive"
+        items.extend(weld_items)
     annotate_report_fields(items, report_doc, None)
 
     return {
@@ -602,17 +639,16 @@ def score_alert_items(items, labels):
     # 不把不同单位（分件/面对/相交面事件/分件对）相加成整体召回率。
     if "CONTROL" in out:
         est = 0.0
-        can_est = True
+        control = out["CONTROL"]
+        can_est = not (control["?"] or control["unlabeled"])
         for it in items:
             if it.get("rule") != "CONTROL":
                 continue
-            if annotation_label(labels.get(it["id"])) != "T":
-                continue
             p = it.get("sampling_probability")
-            if isinstance(p, (int, float)) and p > 0:
-                est += 1.0 / float(p)
-            else:
+            if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 < p <= 1:
                 can_est = False
+            elif annotation_label(labels.get(it["id"])) == "T":
+                est += 1.0 / float(p)
         val = round(est, 3) if can_est else None
         out["CONTROL"]["estimated_missed_parts"] = val
         out["CONTROL"]["estimated_missed_defects"] = val
@@ -666,11 +702,12 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
         pairs = pairs[:limit]
     current_idx = _report_index(current_reports_dir) if current_reports_dir else {}
     for idx, (src, rep) in enumerate(pairs):
-        a = extract_asset(src, rep, control_seed=control_seed,
-                          self_intersect=self_intersect)
-        a.update(_read_report_context(rep))
         old_doc = _read_report(rep)
-        current_doc = current_idx.get(old_doc.get("file")) if current_idx else None
+        current_doc, issue = (_matched_current_report(current_idx, old_doc.get("file"), src)
+                              if current_reports_dir else (None, None))
+        a = extract_asset(src, rep, control_seed=control_seed, self_intersect=self_intersect,
+                          current_report=current_doc, current_report_issue=issue)
+        a.update(_read_report_context(rep, report_doc=old_doc))
         annotate_report_fields(a["items"], old_doc, current_doc)
         a["report_verdict"] = old_doc.get("verdict")
         a["current_verdict"] = current_doc.get("verdict") if current_doc else None
@@ -751,6 +788,8 @@ def to_markdown(doc):
                 extra = "漏检 %d" % rec.get("missed_parts", rec["T"])
                 if est is not None:
                     extra += "；HT 估计漏检（单位=分件）%s" % est
+                else:
+                    extra += "；HT 暂不发布（标注未决或入样率不可用）"
                 prec = extra
             elif rec["precision"] is None:
                 prec = "-"
@@ -780,13 +819,16 @@ def to_markdown(doc):
             extra.append("WELD 0.5mm 缝 %s 处，件数 %s→%s" % (
                 wd.get("seam_pairs", 0), wd.get("components_before"),
                 wd.get("components_after_0p5mm")))
+        if wd.get("status") == "UNVERIFIED":
+            extra.append("当前焊接判据未核验（%s）" % wd["reason"])
         lines.append("判词 %s%s；报告行 %s；候选 %d 条；未提醒件抽查 %s/%s（观测 %s，p=%s）；%s" % (
             a.get("verdict"),
             ("（旧 %s → 当前基线 %s，一致=%s）" % (
                 a.get("report_verdict"), a.get("current_verdict"), a.get("report_consistent")))
             if a.get("current_verdict") is not None else "",
             json.dumps(ctx, ensure_ascii=False), len(a["items"]),
-            len(a.get("control_parts") or []), a.get("parts_total", 0), frac_txt,
+            len(a.get("control_parts") or []),
+            a.get("parts_total", 0) - a.get("flagged_part_count", 0), frac_txt,
             ("%.3f" % a.get("control_sampling_probability")) if a.get("control_sampling_probability") is not None else "-",
             "；".join(extra) or "无额外判据摘要"))
         if not a["items"]:
