@@ -7,7 +7,8 @@ print+return"性质完全不同。前者是环境边界，后者是**报告里�
   environmental —— 环境缺失（无 bpy / Blender / Node / Pillow / trimesh / 单仓 checkout）。
                    按设计跳过，放行。
   temporary     —— 资产或外部依赖**暂时**缺。必须有 `# skip-until: YYYY-MM-DD`；
-                   没有 = 无法追踪（ERROR）；超期 = 该复查（WARNING）。
+                   没有 = 无法追踪（ERROR）；超期 = 复查（ERROR，期限到了还没人处理）。
+                   临期（EXPIRING_DAYS 天内）= WARNING，提前提醒续期或删测。
   obsolete      —— 依赖已永久消失（"已清"/"已迁走"/"不再存在"）。ERROR：
                    应删除、迁移或重写测试，不能留着当装饰。
   unclassified  —— 原因文本认不出。ERROR：要么补关键词，要么写 `# skip-until:`。
@@ -20,6 +21,9 @@ print+return"性质完全不同。前者是环境边界，后者是**报告里�
 
 首次上线用基线冻结（同 scripts_root_baseline / except_pass_baseline 的成熟先例）：
 存量登记进 baselines/skip_audit_baseline.json，只拦**新增**。
+
+期限不可被基线洗白（2026-12-21）：基线只豁免「无期限/未分类/obsolete/伪 skip」的存量，
+**过期项永远直接 ERROR**（当年被冻结的债到期也必须拦红）；`--freeze` 遇到过期项拒绝写基线。
 """
 from __future__ import annotations
 # path bootstrap: repo root + script dir (moved into tools/gate)
@@ -55,6 +59,7 @@ ENV_RX = re.compile(
     re.I)
 OBSOLETE_RX = re.compile(r"已清|已迁走|永久|不再存在|已删除|已退役")
 UNTIL_RX = re.compile(r"skip-until\s*:\s*(\d{4}-\d{2}-\d{2})")
+EXPIRING_DAYS = 14       # 临期预警窗口：到期前两周开始提醒
 
 
 def _text_of(node) -> str:
@@ -86,15 +91,16 @@ def _line_text(lines, ln: int) -> str:
     return lines[ln - 1] if 0 < ln <= len(lines) else ""
 
 
-def scan(root: Path | None = None) -> list:
+def scan(root: Path | None = None, today: date | None = None) -> list:
     """→ [{file, line, kind, reason, cls, deadline, verdict}]。
 
     verdict ∈ {"ok", "no-deadline", "expired", "obsolete", "unclassified", "pseudo-skip"}
     只有 "ok" 是干净；其余由 report() 决定 ERROR / WARNING。
+    today 可注入（模拟未来日期验收期限机制）。
     """
     root = Path(root or HERE)
     tests = root / "tests"
-    today = date.today()
+    today = today or date.today()
     out = []
     for p in sorted(tests.glob("test_*.py")):
         try:
@@ -142,9 +148,12 @@ def scan(root: Path | None = None) -> list:
                 verdict = "expired"
             else:
                 verdict = "ok"
-            out.append({"file": rel, "line": node.lineno, "kind": name,
-                        "reason": reason, "cls": cls,
-                        "deadline": str(dl) if dl else None, "verdict": verdict})
+            row = {"file": rel, "line": node.lineno, "kind": name,
+                   "reason": reason, "cls": cls,
+                   "deadline": str(dl) if dl else None, "verdict": verdict}
+            if verdict == "expired":
+                row["overdue_days"] = (today - dl).days
+            out.append(row)
 
         # ② print("[skip] …") 紧跟 return：伪 skip，报告里算通过
         for node in ast.walk(tree):
@@ -177,7 +186,15 @@ def load_baseline(path: Path | None = None) -> dict:
 
 
 def freeze(rows, path: Path | None = None) -> dict:
-    """把当前非 ok 项按 (file, reason) 计数冻结。"""
+    """把当前非 ok 项按 (file, reason) 计数冻结。
+
+    存在过期项时拒绝冻结（抛 ValueError）：把已过期的债写进基线等于永久洗白。
+    """
+    expired = [r for r in rows if r["verdict"] == "expired"]
+    if expired:
+        sample = "；".join(f"{r['file']}:{r['line']}（期限 {r['deadline']}）"
+                           for r in expired[:5])
+        raise ValueError(f"有 {len(expired)} 条 skip 已过期，先处理或续期再冻结基线：{sample}")
     base: dict = {}
     for r in rows:
         if r["verdict"] == "ok":
@@ -190,23 +207,39 @@ def freeze(rows, path: Path | None = None) -> dict:
 
 
 def report(rows, base: dict | None = None) -> tuple:
-    """→ (errors, warnings)。基线内的存量不报红，只报新增。"""
+    """→ (errors, warnings)。
+
+    - expired：过期 forever 直接 ERROR，不看基线（基线的 freeze 也拒绝收录过期项）；
+    - 其余非 ok：基线内的存量不报红，只报新增；
+    - ok 但带期限且落在临期窗口：WARNING，提醒续期或删测。
+    """
     base = base or {}
     errors, warns = [], []
     seen: dict = {}
     for r in rows:
         if r["verdict"] == "ok":
+            dl = r.get("deadline")
+            if dl and r.get("cls") == "temporary":
+                try:
+                    left = (date.fromisoformat(dl) - date.today()).days
+                except ValueError:
+                    left = None
+                if left is not None and 0 <= left <= EXPIRING_DAYS:
+                    warns.append(f"{r['file']}:{r['line']} [temporary/expiring] "
+                                 f"期限 {dl} 还剩 {left} 天（临期提醒，请续期或删测）：{r['reason'][:70]}")
+            continue
+        tag = f"{r['file']}:{r['line']}"
+        msg = f"{tag} [{r['cls']}/{r['verdict']}] {r['reason'][:70]}"
+        if r["verdict"] == "expired":
+            overdue = r.get("overdue_days")
+            tail = f"已过 {overdue} 天" if isinstance(overdue, int) else "已过"
+            errors.append(msg + f"  ← 期限 {r['deadline']} {tail}，复查是否还缺件（删测/续期/补回资产）")
             continue
         k = f"{r['file']}::{r['reason'][:60]}"
         seen[k] = seen.get(k, 0) + 1
         if seen[k] <= int(base.get(k, 0)):
             continue        # 基线内：存量债，不拦新增
-        tag = f"{r['file']}:{r['line']}"
-        msg = f"{tag} [{r['cls']}/{r['verdict']}] {r['reason'][:70]}"
-        if r["verdict"] == "expired":
-            warns.append(msg + f"  ← 期限 {r['deadline']} 已过，复查是否还缺件")
-        else:
-            errors.append(msg)
+        errors.append(msg)
     return errors, warns
 
 
@@ -222,7 +255,11 @@ def main(argv=None) -> int:
         parser.error(f"未找到 tests/test_*.py，无法审计：{root}")
     rows = scan(root)
     if options.freeze:
-        base = freeze(rows)
+        try:
+            base = freeze(rows)
+        except ValueError as exc:
+            print(f"× 拒绝冻结：{exc}")
+            return 1
         print(f"冻结 {len(base)} 条 skip 债 → {BASELINE}")
         return 0
     errors, warns = report(rows, load_baseline())
@@ -234,7 +271,8 @@ def main(argv=None) -> int:
         print(f"· WARN {w}")
     for e in errors:
         print(f"× {e}")
-    print(f"skip-audit：{'OK' if not errors else 'FAIL'}（新增 {len(errors)} / 超期 {len(warns)}）")
+    verdict = "FAIL" if errors else ("WARN" if warns else "OK")
+    print(f"skip-audit：{verdict}（错误 {len(errors)} / 预警 {len(warns)}）")
     # 基线自己报门牌：这份「OK」读的是 HEAD 里的基线，还是只在本机成立
     from diagnostics.probes import provenance as PR
     print("skip_audit/provenance：")

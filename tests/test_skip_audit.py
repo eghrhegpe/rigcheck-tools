@@ -6,7 +6,8 @@
 |---|---|
 | environmental 放行 | 别把 bpy / Node / 单仓 checkout 误判成死测试 |
 | temporary 无期限 → ERROR | 缺件必须可追踪（skip-until） |
-| 期限已过 → WARNING | 超期要有人复查，不是硬红 |
+| 期限已过 → ERROR | 期限到了还没复查 = 硬红，且永不被基线豁免 |
+| 临期 → WARNING | 到期前 14 天内提前提醒；窗口外不打扰 |
 | obsolete → ERROR | 依赖已永久消失，测试该删/迁/重写 |
 | print+return → ERROR | 伪 skip 在报告里是"通过"，比 skip 更隐蔽 |
 | 基线内不报 / 基线外必报 | 冻结只压存量，不放过新增 |
@@ -70,11 +71,32 @@ class Verdicts(unittest.TestCase):
         root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")  # skip-until: 2099-01-01\n'})
         self.assertEqual([r["verdict"] for r in S.scan(root)], ["ok"])
 
-    def test_deadline_passed_warns_not_errors(self):
+    def test_deadline_passed_errors_with_overdue_days(self):
         root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")  # skip-until: 2000-01-01\n'})
+        errors, warns = S.report(S.scan(root), {})
+        self.assertEqual(warns, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("temporary/expired", errors[0])
+        self.assertIn("已过", errors[0])
+
+    def test_expiring_soon_warns_with_days_left(self):
+        from datetime import date, timedelta
+        dl = (date.today() + timedelta(days=3)).isoformat()
+        root = _tree({"test_a.py": HEAD + f'        self.skipTest("交付件不在盘")  # skip-until: {dl}\n'})
         errors, warns = S.report(S.scan(root), {})
         self.assertEqual(errors, [])
         self.assertEqual(len(warns), 1)
+        self.assertIn("还剩 3 天", warns[0])
+        # 日期注入：把「今天」推到三个月后，同一条立刻变成过期 ERROR
+        rows = S.scan(root, today=date.today() + timedelta(days=90))
+        errors2, _ = S.report(rows, {})
+        self.assertEqual(len(errors2), 1)
+        self.assertIn("已过 87 天", errors2[0])
+
+    def test_deadline_outside_window_has_no_warning(self):
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")  # skip-until: 2099-01-01\n'})
+        errors, warns = S.report(S.scan(root), {})
+        self.assertEqual((errors, warns), ([], []))
 
     def test_obsolete_errors(self):
         root = _tree({"test_a.py": HEAD + '        self.skipTest("parts 数据已迁走")\n'})
@@ -100,6 +122,18 @@ class CommandLine(unittest.TestCase):
         self.assertIn("skip 总 1 处", out.getvalue())
         self.assertIn("no-deadline", out.getvalue())
 
+    def test_expiring_warning_keeps_exit_zero_until_deadline(self):
+        from datetime import date, timedelta
+        root = _tree({"test_a.py": HEAD +
+                      f'        self.skipTest("交付件不在盘")  # skip-until: {(date.today() + timedelta(days=10)).isoformat()}\n'})
+        out = io.StringIO()
+        with patch.object(S, "HERE", root), patch("diagnostics.probes.provenance.report", return_value=0), \
+                contextlib.redirect_stdout(out):
+            rc = S.main(["skip_audit.py", "--check"])
+        self.assertEqual(rc, 0)
+        self.assertIn("临期", out.getvalue())
+        self.assertIn("还剩 10 天", out.getvalue())
+
     def test_missing_test_root_is_not_a_clean_scan(self):
         with tempfile.TemporaryDirectory() as td, contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as raised:
@@ -120,6 +154,33 @@ class Baseline(unittest.TestCase):
         errors, _ = S.report(S.scan(root), base)
         self.assertEqual(len(errors), 1)
 
+    def test_expired_is_never_suppressed_by_baseline(self):
+        """曾经无期限被冻结的债，补了期限又过期 → 必须硬红，基线不可豁免。"""
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")\n'})
+        base = S.freeze(S.scan(root), Path(tempfile.mkdtemp()) / "b.json")
+        self.assertEqual(S.report(S.scan(root), base), ([], []))
+        (root / "tests" / "test_a.py").write_text(
+            HEAD + '        self.skipTest("交付件不在盘")  # skip-until: 2000-01-01\n',
+            encoding="utf-8")
+        errors, warns = S.report(S.scan(root), base)
+        self.assertEqual(warns, [])
+        self.assertEqual(len(errors), 1, "基线把过期项洗白了")
+        self.assertIn("expired", errors[0])
+
+    def test_freeze_refuses_expired_debt(self):
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")  # skip-until: 2000-01-01\n'})
+        out_path = Path(tempfile.mkdtemp()) / "b.json"
+        with self.assertRaises(ValueError) as ctx:
+            S.freeze(S.scan(root), out_path)
+        self.assertIn("拒绝冻结" if False else "已过期", str(ctx.exception))
+        self.assertFalse(out_path.exists())
+        out = io.StringIO()
+        with patch.object(S, "BASELINE", out_path), contextlib.redirect_stdout(out):
+            rc = S.main(["skip_audit.py", "--freeze", str(root)])
+        self.assertEqual(rc, 1)
+        self.assertIn("拒绝冻结", out.getvalue())
+        self.assertFalse(out_path.exists())
+
     def test_rewording_does_not_clear_alert(self):
         """改 skip 文案不能让存量债"自动解除"——基线 key 含原因文本。"""
         root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")\n'})
@@ -128,6 +189,24 @@ class Baseline(unittest.TestCase):
             HEAD + '        self.skipTest("交付件暂时不在盘")\n', encoding="utf-8")
         errors, _ = S.report(S.scan(root), base)
         self.assertEqual(len(errors), 1, "改个说法就把债洗掉了")
+
+
+class RealTreeDeadlineSimulation(unittest.TestCase):
+    """真实树验收：把日期拨到 2027-01-01，两条 skip-until 2026-12-31 的临时债必须拦红。"""
+
+    def test_2027_simulation_blocks_real_expired_skips(self):
+        from datetime import date
+        root = Path(__file__).resolve().parent.parent
+        rows = S.scan(root, today=date(2027, 1, 1))
+        errors, _warns = S.report(rows, S.load_baseline(root / "baselines" / "skip_audit_baseline.json"))
+        expired = [e for e in errors if "[temporary/expired]" in e]
+        self.assertGreaterEqual(len(expired), 2, errors)
+        self.assertTrue(any("test_g1gate_howto.py" in e for e in expired), expired)
+        # 2026-12-21 当天：两条 12-31 到期的债在临期窗口内 → 只预警不拦红
+        today_rows = S.scan(root, today=date(2026, 12, 21))
+        errs_today, warns_today = S.report(today_rows, S.load_baseline(root / "baselines" / "skip_audit_baseline.json"))
+        self.assertEqual(errs_today, [])
+        self.assertTrue(any("test_g1gate_howto.py" in w and "还剩 10 天" in w for w in warns_today), warns_today)
 
 
 if __name__ == "__main__":

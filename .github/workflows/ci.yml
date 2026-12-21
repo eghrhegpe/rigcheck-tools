@@ -57,7 +57,7 @@ jobs:
       dist: ${{ steps.plan.outputs.dist }}
       assets: ${{ steps.plan.outputs.assets }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: ${{ github.sha }}
       - name: Resolve one Git snapshot for the workflow
@@ -76,7 +76,7 @@ jobs:
     steps:
       - &checkout_docs
         name: 主仓（docs / 跨仓引用口径）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           repository: eghrhegpe/AI-3d-model-library
           ref: ${{ needs.checkout-refs.outputs.docs }}
@@ -84,7 +84,7 @@ jobs:
 
       - &checkout_tools
         name: 工具仓（本仓）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           path: main/_rigcheck
           ref: ${{ needs.checkout-refs.outputs.tools }}
@@ -94,7 +94,7 @@ jobs:
 
       - &checkout_reports
         name: 账仓（reports 读数与台账）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           repository: eghrhegpe/rigcheck-data
           ref: ${{ needs.checkout-refs.outputs.reports }}
@@ -102,7 +102,7 @@ jobs:
 
       - &checkout_dist
         name: 成品区（权威 asset.json + 绑定工程）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           repository: eghrhegpe/rigcheck-dist
           ref: ${{ needs.checkout-refs.outputs.dist }}
@@ -110,7 +110,7 @@ jobs:
 
       - &checkout_assets
         name: 资源区（只取索引，证据判据不读模型字节）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           repository: eghrhegpe/rigcheck-assets
           ref: ${{ needs.checkout-refs.outputs.assets }}
@@ -127,13 +127,13 @@ jobs:
           PIN_ASSETS: ${{ needs.checkout-refs.outputs.assets }}
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out gate-workspace.json
       - name: Publish gate input receipt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: gate-workspace-${{ github.run_attempt }}
           path: gate-workspace.json
           if-no-files-found: error
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
 
@@ -631,7 +631,7 @@ jobs:
       - name: Verify each shard's input checkout
         env: *checkout_pins
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -649,7 +649,7 @@ jobs:
         run: python -W ignore infrastructure/ci/testrun.py --shard "$SHARD" --json ../../regression.json --native-blender
       - name: Publish shard report and checkout receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           # artifact 名保留 attempt；gate 会下载全部 attempt 的报告，
           # 由 ci_regression.py 按「每个分片取不大于当前 attempt 的最大 attempt」合并，
@@ -674,12 +674,12 @@ jobs:
       - name: Verify native regression inputs
         env: *checkout_pins
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: main/_rigcheck/requirements-ci.txt
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         continue-on-error: true
         id: blender-archive
         with:
@@ -694,7 +694,7 @@ jobs:
             "$RUNNER_TEMP/rigcheck-blender-archive" "$RUNNER_TEMP")
           "$blender" --version
           echo "RIGCHECK_BLENDER=$blender" >> "$GITHUB_ENV"
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         continue-on-error: true
         if: steps.blender-archive.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master'
         with:
@@ -710,7 +710,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x1024x24" python -W ignore infrastructure/ci/testrun.py --native-blender --json ../../regression.json
       - name: Publish native regression and checkout receipts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: regression-${{ github.run_attempt }}-native-blender
           path: |
@@ -727,10 +727,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: ${{ needs.checkout-refs.outputs.tools }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           # 下载所有 attempt 的 regression 报告；由 ci_regression.py 每个分片取最新 attempt。
           pattern: regression-*
@@ -765,13 +765,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: 主仓（与 gate 同一提交）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           repository: eghrhegpe/AI-3d-model-library
           ref: ${{ needs.checkout-refs.outputs.docs }}
           path: main
       - name: 工具仓（本仓）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: ${{ needs.checkout-refs.outputs.tools }}
           path: main/_rigcheck
@@ -781,12 +781,12 @@ jobs:
           PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope binding --out binding-workspace.json
       - name: Publish binding input receipt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: binding-workspace-${{ github.run_attempt }}
           path: binding-workspace.json
           if-no-files-found: error
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.13"
           cache: pip
@@ -863,12 +863,12 @@ jobs:
         python-version: ["3.10", "3.12"]
     steps:
       - name: 工具仓（本仓）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: ${{ github.sha }}
           path: rigcheck
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
 

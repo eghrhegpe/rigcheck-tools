@@ -41,12 +41,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           # 对于 workflow_run，检出触发该事件的 CI 提交，保证期望测试清单与 changed diff 对得上。
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.11'
       - name: 下载真实 artifacts 并汇总测试历史
@@ -159,21 +159,21 @@ jobs:
           print("::notice title=Shadow Evaluation::" + msg)
           PY
       - name: 上传测试历史
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: ci-test-history
           path: ci-history-out/ci_test_history.json
           retention-days: 14
           if-no-files-found: error
       - name: 上传 verified 基准（仅存在时）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: ci-test-baseline
           path: ci-history-out/ci_test_baseline.json
           retention-days: 14
           if-no-files-found: ignore
       - name: 上传影子评估（仅存在时）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: ci-shadow-eval
           path: |

@@ -247,6 +247,26 @@ def main():
     for s in gated:
         if "steps.%s.outcome" % s["id"] not in str(tailstep.get("env", {}).get("GATE_OUTCOMES", "")):
             fails.append("汇总裁定没有盯 %s 的 outcome" % s["id"])
+    # 供应链：workflows 里的第三方 action 必须 pin 到 40 位提交 SHA（注释标版本号），
+    # 且同一 action 在所有 workflow 里只能指向同一个 SHA；本地 ./ 动作除外。
+    pinned = {}
+    for wf_path in sorted(WF.parent.glob("*.yml")):
+        for ln, line in enumerate(wf_path.read_text(encoding="utf-8").splitlines(), 1):
+            m = re.search(r"\buses:\s*([^\s#]+)(.*)$", line)
+            if not m or m.group(1).startswith("./"):
+                continue
+            ref, tail = m.group(1), m.group(2)
+            am = re.fullmatch(r"([\w.-]+/[\w.-]+(?:/[\w.-]+)?)@([0-9a-f]{40})", ref)
+            if not am:
+                fails.append(f"{wf_path.name}:{ln} action 未 pin 提交 SHA：{ref}")
+                continue
+            if not re.search(r"#\s*v\d+\.\d+\.\d+", tail):
+                fails.append(f"{wf_path.name}:{ln} pin 了 SHA 但缺 `# vX.Y.Z` 版本注释：{ref}")
+            prev = pinned.setdefault(am.group(1), (am.group(2), f"{wf_path.name}:{ln}"))
+            if prev[0] != am.group(2):
+                fails.append(f"{am.group(1)} 在 {prev[1]} 与 {wf_path.name}:{ln} 指向不同 SHA")
+    if not pinned:
+        fails.append("workflows 里没有任何 pinned action，解析逻辑可能失效")
     if fails:
         print("FAIL %d" % len(fails))
         for f in fails:
