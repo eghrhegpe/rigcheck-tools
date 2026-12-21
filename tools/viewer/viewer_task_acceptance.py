@@ -922,8 +922,7 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
     return await _page(viewer, url, run)
 
 
-async def task_stage_preview_visible(viewer, shots: Path):
-    name = "stage_preview_visible"
+def _write_synthetic_preview(viewer):
     a = viewer.assets["small"]
     stem = (a["obj_name"].rsplit(".", 1)[0] if a["obj_name"].endswith(".obj")
             else Path(a["obj_name"]).stem)
@@ -936,6 +935,12 @@ async def task_stage_preview_visible(viewer, shots: Path):
     (pdir / f"{tstem}_meta.json").write_text(json.dumps({
         "in": target_rel, "tag": f"{tstem}_p", "total_parts": 1, "pngs": ["front.png"]},
         ensure_ascii=False), encoding="utf-8")
+    return a, tstem
+
+
+async def task_stage_preview_visible(viewer, shots: Path):
+    name = "stage_preview_visible"
+    _a, tstem = _write_synthetic_preview(viewer)
     url = viewer.url("small")
 
     async def run(cdp):
@@ -1020,6 +1025,91 @@ async def task_stage_preview_visible(viewer, shots: Path):
                        duration, duration, after, marks,
                        [str(shot_before), str(shot_preview), str(shot_after)], checks),
                 "before": before, "preview": mid, "after": after}
+
+    return await _page(viewer, url, run)
+
+
+async def task_stage_preview_error_fallback(viewer, shots: Path):
+    name = "stage_preview_error_fallback"
+    _a, tstem = _write_synthetic_preview(viewer)
+    url = viewer.url("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        active = next((p.get("name") for p in picks if p.get("on") and p.get("name")), "")
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not active or not target:
+            marks = await _marks(cdp)
+            return _rec(name, False, ["预览图请求失败时确认回退准备态"], None, None,
+                        before, marks, [str(shot_before)], {"two_variants_listed": False})
+        await cdp.cmd("Network.setBlockedURLs", urls=["*front.png*"])
+        await cdp.ev("""(() => {
+          const orig = window.fetch;
+          window.fetch = function(u, opts) {
+            const s = String(u);
+            const hit = s.includes('/api/obj-three') && s.includes(%s);
+            if (!hit) return orig.apply(this, arguments);
+            return new Promise((resolve, reject) => setTimeout(() => {
+              orig.call(this, u, opts).then(resolve, reject);
+            }, 1500));
+          };
+        })()""" % json.dumps(tstem), await_promise=False, on_error="dict")
+        clicked = await _click_variant_chip(cdp, target)
+        previewed = await cdp.wait(
+            "(() => { const s = window.__V && window.__V.stageState && window.__V.stageState();"
+            " if (!s) return false; const hs = (s.history || []).filter(h => h.seq === s.seq).map(h => h.state);"
+            " return hs.includes('PREVIEW_VISIBLE'); })()", 10000)
+        await asyncio.sleep(0.2)
+        mid = await _obs(cdp)
+        shot_mid = shots / f"{name}_fallback.png"
+        await cdp.shot(str(shot_mid))
+        ready = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'READY'"
+            " && window.__V.counts && window.__V.counts().meshVisible === true)", 30000)
+        await asyncio.sleep(0.2)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        await cdp.cmd("Network.setBlockedURLs", urls=[])
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        st_mid = mid.get("stageState") or {}
+        st_ok = after.get("stageState") or {}
+        mid_path = [h.get("state") for h in st_mid.get("history") or [] if h.get("seq") == st_mid.get("seq")]
+        ok_path = [h.get("state") for h in st_ok.get("history") or [] if h.get("seq") == st_ok.get("seq")]
+        pv_mid = mid.get("cheapPreview") or {}
+        pv_ok = after.get("cheapPreview") or {}
+        checks = {
+            "two_variants_listed": bool(active) and bool(target),
+            "target_clicked": bool(clicked),
+            "preview_was_attempted": bool(previewed),
+            "fallback_state_is_preparing": st_mid.get("state") == "FULL_GEOMETRY_PREPARING",
+            "fallback_transition_order": mid_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                      "PREVIEW_VISIBLE", "FULL_GEOMETRY_PREPARING"],
+            "fallback_no_illegal_transitions": not (st_mid.get("violations") or []),
+            "fallback_overlay_removed": pv_mid.get("hidden") is True and pv_mid.get("imgSrc") == ""
+                and st_mid.get("preview_visible") is False,
+            "fallback_keeps_render_held": st_mid.get("render_held") is True
+                and mid.get("meshVisible") is not True,
+            "commit_reaches_ready": bool(ready) and st_ok.get("state") == "READY",
+            "commit_transition_order": ok_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                    "PREVIEW_VISIBLE", "FULL_GEOMETRY_PREPARING",
+                                                    "FULL_GEOMETRY_READY", "ATOMIC_COMMIT", "READY"],
+            "commit_no_illegal_transitions": not (st_ok.get("violations") or []),
+            "commit_preview_hidden": st_ok.get("preview_visible") is False and pv_ok.get("hidden") is True,
+            "commit_full_geometry_visible": after.get("meshVisible") is True and (after.get("verts") or 0) > 0
+                and st_ok.get("render_held") is False,
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["阻断预览图请求并延迟几何响应，确认预览失败时回退准备态",
+                                  "几何响应到达后确认仍能原子提交完整几何"],
+                       None, None, after, marks,
+                       [str(shot_before), str(shot_mid), str(shot_after)], checks),
+                "before": before, "fallback": mid, "after": after}
 
     return await _page(viewer, url, run)
 
@@ -1315,6 +1405,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                  lambda: task_rapid_variant_switch_late_response(viewer, shots_dir)),
                 ("stage_load_failure_retry", lambda: task_stage_load_failure_retry(viewer, shots_dir)),
                 ("stage_preview_visible", lambda: task_stage_preview_visible(viewer, shots_dir)),
+                ("stage_preview_error_fallback", lambda: task_stage_preview_error_fallback(viewer, shots_dir)),
                 ("rapid_asset_switch", lambda: task_rapid_asset_switch(viewer, data_file, shots_dir)),
                 ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
                 ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),

@@ -331,3 +331,20 @@ test('ordinary slow A never commits before or over fast B, even when A ignores a
   assert.equal(ctx.DATA, '/B.json');
   assert.deepEqual(events, [['data', 'B'], ['render', 'B', '/B.json'], ['stats', 'B'], ['url', '/B.json']]);
 });
+
+test('cheap preview only accepts files within byte and pixel budgets', () => {
+  const c0 = app.indexOf('const _PREVIEW_MAX_BYTES');
+  const c1 = app.indexOf('const _stageObjects', c0);
+  const f0 = app.indexOf('function _variantCheapPreview');
+  const f1 = app.indexOf('\n}', f0) + 2;
+  assert.ok(c0 >= 0 && c1 > c0 && f0 >= 0 && f1 > f0);
+  const ctx = {stemOf: x => String(x).split('/').pop().replace(/\.[^.]+$/, '')};
+  runInNewContext(app.slice(c0, c1) + '\n' + app.slice(f0, f1), ctx);
+  const row = {in: 'dir/v.obj', preview: '/p.png', preview_bytes: 1024, preview_w: 640, preview_h: 480};
+  const pick = p => ctx._variantCheapPreview({pngs: [p]}, 'v.obj');
+  assert.equal(pick(row), '/p.png');
+  assert.equal(pick({...row, preview_bytes: 4 * 1024 * 1024 + 1}), null);
+  assert.equal(pick({...row, preview_w: 5000, preview_h: 4000}), null);
+  assert.equal(pick({...row, preview: null}), null);
+  assert.equal(ctx._variantCheapPreview({pngs: [row]}, 'other.obj'), null);
+});

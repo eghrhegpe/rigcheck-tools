@@ -1342,13 +1342,27 @@ def _partmap(adir):
                 rel = os.path.relpath(os.path.dirname(mp), HERE).replace("\\", "/")
                 pngs = m.get("pngs") or []
                 preview = None
+                pbytes = 0
+                pw = ph = None
                 if pngs and os.path.isfile(os.path.join(os.path.dirname(mp), pngs[0])):
+                    fp = os.path.join(os.path.dirname(mp), pngs[0])
                     rdir = os.path.relpath(os.path.dirname(mp), REPORTS).replace(os.sep, "/")
                     preview = _reports_url(rdir, pngs[0])
+                    pbytes = os.path.getsize(fp)
+                    try:
+                        with open(fp, "rb") as fh:
+                            if fh.read(8) == b"\x89PNG\r\n\x1a\n":
+                                fh.seek(16)
+                                pw = int.from_bytes(fh.read(4), "big")
+                                ph = int.from_bytes(fh.read(4), "big")
+                    except OSError:
+                        pw = ph = None
                 out["pngs"].append({"in": m["in"], "tag": m.get("tag"),
                                     "total_parts": m.get("total_parts"),
                                     "dir": _tool_url(rel) + "/",
-                                    "pngs": pngs, "preview": preview})
+                                    "pngs": pngs, "preview": preview,
+                                    "preview_bytes": pbytes,
+                                    "preview_w": pw, "preview_h": ph})
         except Exception:
             pass
     return out

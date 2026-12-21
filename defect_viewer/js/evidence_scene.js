@@ -90,7 +90,8 @@ export function validateMeshTarget(target, defect = {}) {
     meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
 }
 
-export function verifySameReport({evidence, row, defect} = {}) {
+export function verifySameReport(arg) {
+  const {evidence, row, defect} = arg || {};
   const reasons = [];
   const ver = (evidence && evidence.asset && evidence.asset.version) || {};
   const evSha = String(ver.source_sha256 || "").toLowerCase();
@@ -139,7 +140,8 @@ export function verifySameReport({evidence, row, defect} = {}) {
   };
 }
 
-export function localizationStates({candidateFound, focusState, meshCheck, identity, sameReportVerified} = {}) {
+export function localizationStates(arg) {
+  const {candidateFound, focusState, meshCheck, identity, sameReportVerified} = arg || {};
   const bone = focusState === "exact" || focusState === "fallback" || focusState === "unavailable"
     ? focusState : "unavailable";
   const mesh = meshCheck && ["exact", "candidate", "unavailable"].includes(meshCheck.state)

@@ -66,12 +66,15 @@ test('低成本预览：仅准备中或保留身份可进，且不能跳过提�
   m.move('FULL_GEOMETRY_PREPARING', { seq: 1 });
   assert.equal(m.move('PREVIEW_VISIBLE', { seq: 1 }), true);
   assert.equal(m.move('ATOMIC_COMMIT', { seq: 1 }), false);
+  assert.equal(m.move('FULL_GEOMETRY_PREPARING', { seq: 1 }), true);
+  assert.equal(m.move('PREVIEW_VISIBLE', { seq: 1 }), true);
   assert.equal(m.snapshot().state, 'PREVIEW_VISIBLE');
   assert.equal(m.move('FULL_GEOMETRY_READY', { seq: 1 }), true);
   assert.equal(m.move('ATOMIC_COMMIT', { seq: 1 }), true);
   assert.equal(m.move('READY', { seq: 1 }), true);
   assert.deepEqual(m.snapshot().history.map(h => h.state), [
     'IDENTITY_RESERVED', 'FULL_GEOMETRY_PREPARING', 'PREVIEW_VISIBLE',
+    'FULL_GEOMETRY_PREPARING', 'PREVIEW_VISIBLE',
     'FULL_GEOMETRY_READY', 'ATOMIC_COMMIT', 'READY']);
   assert.deepEqual(m.snapshot().violations.map(v => v.to), ['PREVIEW_VISIBLE', 'PREVIEW_VISIBLE', 'ATOMIC_COMMIT']);
 });

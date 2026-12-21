@@ -100,12 +100,21 @@ const _stage = createStageMachine({ now: () => performance.now() });
 let _stageHold = null;
 let _stageStaged = [];
 let _stagePreviewSeq = null, _stagePreviewUrl = null;
+const _PREVIEW_MAX_BYTES = 4 * 1024 * 1024, _PREVIEW_MAX_PIXELS = 16000000;
 const _stageObjects = () => [mesh, wire, edgeLines, posed, defLines, seamLines, seamPoints].filter(Boolean);
+function _stagePreviewFallback(seq) {
+  if (_stagePreviewSeq !== seq) return;
+  const st = _stageState();
+  _stageHidePreview(seq);
+  if (st.state === 'PREVIEW_VISIBLE' && st.seq === seq) _stageMove('FULL_GEOMETRY_PREPARING', {seq});
+}
 function _stageShowPreview(seq, url) {
   const box = $('v3dCheapPreview'), img = $('v3dCheapPreviewImg');
   if (!box || !img || !url) return false;
   _stagePreviewSeq = seq;
   _stagePreviewUrl = url;
+  img.onload = () => { img.onload = null; img.onerror = null; };
+  img.onerror = () => _stagePreviewFallback(seq);
   img.src = url;
   box.hidden = false;
   return true;
@@ -114,13 +123,22 @@ function _stageHidePreview(seq) {
   if (seq !== undefined && _stagePreviewSeq !== seq) return;
   const box = $('v3dCheapPreview'), img = $('v3dCheapPreviewImg');
   if (box) box.hidden = true;
-  if (img && img.getAttribute('src')) img.removeAttribute('src');
+  if (img) {
+    img.onload = null;
+    img.onerror = null;
+    if (img.getAttribute('src')) img.removeAttribute('src');
+  }
   _stagePreviewSeq = null;
   _stagePreviewUrl = null;
 }
 function _variantCheapPreview(pm, obj) {
   const hit = ((pm && pm.pngs) || []).find(x => stemOf(x.in) === stemOf(obj) && x.preview);
-  return hit ? hit.preview : null;
+  if (!hit) return null;
+  const bytes = Number(hit.preview_bytes) || 0;
+  const w = Number(hit.preview_w) || 0, h = Number(hit.preview_h) || 0;
+  if (bytes > _PREVIEW_MAX_BYTES) return null;
+  if (w > 0 && h > 0 && w * h > _PREVIEW_MAX_PIXELS) return null;
+  return hit.preview;
 }
 function _stageStageRender(seq) {
   _stageHidePreview();
