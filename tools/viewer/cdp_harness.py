@@ -33,6 +33,6 @@ from core.cdp_harness import (  # noqa: F401  兼容转发（旧路径）
 
 import core.cdp_harness as _cdp_impl  # noqa: E402
 
-
-def wait_http(url, pred, limit, *, exited=None):  # noqa: D103  兼容：旧路径单测可 monkeypatch 本模块 http_json
-    return _cdp_impl.wait_http(url, pred, limit, exited=exited, http_get=http_json)
+# 兼容旧路径单测 patch 本模块 http_json：用单行转发而不是 def/class，保持薄壳可识别。
+wait_http = lambda url, pred, limit, *, exited=None: _cdp_impl.wait_http(  # noqa: E731
+    url, pred, limit, exited=exited, http_get=http_json)

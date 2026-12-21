@@ -4,6 +4,7 @@
 
 ## 边界与命名
 - `viewer_serve.py` 是 HTTP 预览入口，`viewer_contract_check.py` / `viewer_a11y_check.py` 是独立 CLI 校验入口，公共 CDP / 浏览器夹具走 `cdp_harness.py`。
+- 姿态证据的网格级定位契约见 [`pose_localization_contract.md`](pose_localization_contract.md)（`target` 可选字段与 Viewer 使用规则）。
 - 所有脚本保持仓库根 + 族内互引引导（以 `tools/viewer` 深度为基准），新增模块从 `tools.viewer` 导入。
 - 入口登记保持与 `rigcheck_tools.py`、`infrastructure/registry/ledger_appended.py`、`TOOL_CATALOG.txt` 同步。
 

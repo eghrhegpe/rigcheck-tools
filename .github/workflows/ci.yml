@@ -701,7 +701,10 @@ jobs:
         working-directory: main/_rigcheck
         run: |
           python -m pip install -q -r requirements-ci.txt -e .
-          python -W ignore infrastructure/ci/testrun.py --native-blender --json ../../regression.json
+          # Workbench 出图套件（bind_views/pose_state/pose_shot）需要可用的 GL 显示；
+          # GitHub runner 默认无 X server，用 Xvfb 提供软件 GL 上下文。
+          command -v xvfb-run >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb)
+          xvfb-run -a -s "-screen 0 1280x1024x24" python -W ignore infrastructure/ci/testrun.py --native-blender --json ../../regression.json
       - name: Publish native regression and checkout receipts
         if: always()
         uses: actions/upload-artifact@v4
