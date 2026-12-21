@@ -313,6 +313,8 @@ final_same, final_diff = tolerant_equal(snapshot_all(), baseline_direct_back)
 result = {
     "nla_effect": nla_effect,
     "euler_all_xyz_baseline": all(m == "XYZ" for m in baseline_direct["euler"]["modes"].values()),
+    "euler_modes_baseline": baseline_direct["euler"]["modes"],
+    "mixed_anim_baseline": baseline_direct["mixed"]["anim"],
     "mixed_modes_baseline": {
         "DEF-upper_arm.L": baseline_direct["mixed"]["modes"]["DEF-upper_arm.L"],
         "DEF-spine.003": baseline_direct["mixed"]["modes"]["DEF-spine.003"],
@@ -322,6 +324,7 @@ result = {
     "mixed_ik_fk": baseline_direct["mixed"]["ik_fk"],
     "euler_direct_anim": baseline_direct["euler"]["anim"],
     "action_switch_back_equal": tolerant_equal(baseline_direct_back, baseline_direct)[0],
+    "action_switch_back_diff": tolerant_equal(baseline_direct_back, baseline_direct)[1],
     "baseline_alt_anim": baseline_alt["euler"]["anim"],
     "baseline_nla_only_anim": baseline_nla_only["euler"]["anim"],
     "mixed_no_animation_data": baseline_direct["mixed"]["anim"] is None,

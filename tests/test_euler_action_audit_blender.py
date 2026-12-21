@@ -56,7 +56,7 @@ class TestEulerActionAuditBlender(unittest.TestCase):
             self.assertIn("EULER_ACTION_PROBE OK", log)
 
             res = json.loads((Path(td) / "euler_action_result.json").read_text(encoding="utf-8"))
-            self.assertTrue(res["euler_all_xyz_baseline"])
+            self.assertTrue(res["euler_all_xyz_baseline"], res.get("euler_modes_baseline"))
             self.assertEqual(res["mixed_modes_baseline"],
                              {"DEF-upper_arm.L": "QUATERNION",
                               "DEF-spine.003": "XYZ",
@@ -65,7 +65,7 @@ class TestEulerActionAuditBlender(unittest.TestCase):
                              [["M_ACTIVE", False], ["M_MUTED", True]])
             self.assertEqual(res["mixed_ik_fk"],
                              {"DEF-upper_arm.L": 0.35, "DEF-thigh.L": 0.8})
-            self.assertTrue(res["mixed_no_animation_data"])
+            self.assertTrue(res["mixed_no_animation_data"], res.get("mixed_anim_baseline"))
 
             anim = res["euler_direct_anim"]
             self.assertEqual(anim["action"], "euler_direct")
@@ -86,7 +86,7 @@ class TestEulerActionAuditBlender(unittest.TestCase):
                               strip["extrapolation"], strip["use_reverse"], strip["influence"]),
                              (1.0, 1.0, "REPLACE", "HOLD", False, 1.0))
 
-            self.assertTrue(res["action_switch_back_equal"])
+            self.assertTrue(res["action_switch_back_equal"], res.get("action_switch_back_diff"))
             self.assertEqual(res["baseline_alt_anim"]["action"], "euler_alt")
             self.assertTrue(res["baseline_alt_anim"]["use_nla"])
             self.assertEqual(res["baseline_alt_anim"]["tracks"][0]["mute"], False)
@@ -95,8 +95,8 @@ class TestEulerActionAuditBlender(unittest.TestCase):
             self.assertTrue(res["baseline_nla_only_anim"]["use_nla"])
             self.assertEqual(res["baseline_nla_only_anim"]["tracks"][0]["mute"], False)
 
-            self.assertTrue(res["nla_effect"]["muted_world_differs"])
-            self.assertTrue(res["nla_effect"]["nla_only_non_rest"])
+            self.assertTrue(res["nla_effect"]["muted_world_differs"], res["nla_effect"])
+            self.assertTrue(res["nla_effect"]["nla_only_non_rest"], res["nla_effect"])
             self.assertEqual(res["nla_effect"]["strip_influence"], 1.0)
             self.assertTrue(res["final_matches_direct_back"], res.get("final_diff"))
 
