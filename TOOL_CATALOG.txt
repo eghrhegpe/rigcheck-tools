@@ -285,6 +285,7 @@ infrastructure/ci/repo_hygiene.py
 infrastructure/ci/reports_root_baseline.py
 infrastructure/ci/rulebench.py
 infrastructure/ci/scripts_root_baseline.py
+infrastructure/ci/shadow_scheduler.py
 infrastructure/ci/smoke_start.py
 infrastructure/ci/testkit.py
 infrastructure/ci/testrun.py
