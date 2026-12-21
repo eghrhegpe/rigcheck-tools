@@ -394,13 +394,13 @@ python3 toollint.py --tier fast
   - **与 Animated Strip Time 叠加**：低轨 cyclic 曲线 `strip_time 11→16`、高轨非 cyclic `2→7`，帧 8..13 映射 Action 帧低 `[10,11,0,1,2,3]`、高 `[2,3,4,5,6,7]`；低轨仅在 `strip_time≥13` 进入 cyclic 回卷（映射 0/1 时源 Action 值恰为 0，权重比值不可反推，但姿态与加权参考一致），高轨始终线性映射；6 帧全部匹配、姿态指纹两两不同。
   - 组合链验证后恢复默认状态，`final` 全摘要仍等于默认状态（无状态污染）。
 - 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS` 两项新回归（清单 23 项），并刷新 `TOOL_CATALOG.txt`。
-- Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `PYTHON_GROWTH_AUDIT_20261221.md` / `.json`（已刷新至 `ebcf7f6a`）：
-  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `ebcf7f6a`：树级 diff 净增 **379,154 行**（+399,763 / -20,609，2,668 个文件）；非 merge 提交逐条累加净增 383,968 行，比树级多 4,814 行（1.3%），差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
-  - 树级净增分类：production 236,682 行（62.4%，1,566 变更文件）；tests 113,694 行（30.0%，904）；diagnostics 17,540 行（4.6%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（0.9%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
-  - 当前 Python 2610 个 / 469,521 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3090 文件 / 48.1MB；工作树 `rglob('*.py')` 2610 条 / 2.611s、`rglob('*')` 3489 条 / 3.593s。
+- Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `PYTHON_GROWTH_AUDIT_20261221.md` / `.json`（已刷新至 `d442e6d1`）：
+  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `d442e6d1`：树级 diff 净增 **379,647 行**（+400,256 / -20,609，2,668 个文件）；非 merge 提交逐条累加净增 384,461 行，比树级多 4,814 行（1.3%），差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
+  - 树级净增分类：production 236,671 行（62.3%，1,566 变更文件）；tests 114,159 行（30.1%，904）；diagnostics 17,540 行（4.6%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（0.9%，34）；fixtures 2,048 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
+  - 当前 Python 2610 个 / 470,014 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3090 文件 / 48.1MB；工作树 `rglob('*.py')` 2610 条 / 2.609s、`rglob('*')` 3489 条 / 3.597s。
 - 审计脚本已统一走 `proc_io`：`git_run`/`run_capture`/`write_json`/`atomic_write_text`，不手拼 git argv、不直接 `subprocess`/`hashlib`、无重复路径字面量；审计报告文档从 `README.md` 与 `bind/REFACTOR_PLAN.md` 可达。
 - viewer 守卫同步：`tools/viewer/evidence_identity.py`、`evidence_sha_closure.py`、`asset_admission.py`、`viewer_task_acceptance.py` 分别改用 `git_argv`/`run_capture`、`paths_hash.sha256_file`、`write_json`，消除 CI #1433 中遗留的 `subprocess.run`/手拼 git argv/`import hashlib`/薄封装/`write_text(json.dumps)` 违规；并同步修复上游后续新增的 `delivery_acceptance.py` 直接 `hashlib`、`core/ci_regression.py` `write_text(json.dumps)` 与 `viewer_serve.py` 自造 `os.replace`（改走 `atomic_write_bytes`）。
-- 残余风险：`Animated Strip Time` 单次切帧一帧滞后要求采样侧维持同帧双刷；Rigify 上 ADD 四元数与直接 Action 不可直接对照；Rigify IK 约束恢复存在 float32 级世界矩阵抖动；统一状态哈希将控制语义摘要与姿态数值容差分开，姿态快照 4 位量化使 Rigify 退出 world max 显示为 `1e-4`（raw ≤`2.29e-5`）；`use_animated_influence=False` 时 `strip.influence` 回读可能是旧曲线值，读取方必须按开关选择曲线/Auto Blend 斜坡而非回读值；`use_auto_blend` 斜坡在清零 `blend_in/out` 后需 False→True 重触发，批量改配置的工具需遵守该时序；Auto Blend × Animated Influence × Cyclic/非 Cyclic Strip Time 已在 ComboArm 帧 8..13 验证，但尚未在真实 Rigify 混合资产和任意 N 轨重叠窗上穷举。
+- 残余风险：`Animated Strip Time` 单次切帧一帧滞后要求采样侧维持同帧双刷；Rigify 上 ADD 四元数与直接 Action 不可直接对照；Rigify IK 约束恢复存在 float32 级世界矩阵抖动；统一状态哈希将控制语义摘要与姿态数值容差分开，姿态快照 4 位量化使 Rigify 退出 world max 显示为 `1e-4`（raw ≤`2.29e-5`）；`use_animated_influence=False` 时 `strip.influence` 回读可能是旧曲线值，读取方必须按开关选择曲线/Auto Blend 斜坡而非回读值；`use_auto_blend` 斜坡在清零 `blend_in/out` 后需 False→True 重触发，批量改配置的工具需遵守该时序；Auto Blend × Animated Influence × Cyclic/非 Cyclic Strip Time 已在 ComboArm 帧 8..13 与真实 Rigify 706 骨帧 108..113 验证，但任意 N 轨/多重叠区仍未穷举。
 
 复现命令：
 ```bash
@@ -412,7 +412,36 @@ env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-
   xvfb-run -a python3 -W ignore infrastructure/ci/testrun.py \
   --single tests/test_rigify_nla_blender.py --json /tmp/rigify_nla.json
 env -u PYTHONPATH python3 -m pytest -q tests/test_scene_state_hash.py tests/test_anim_action_contract.py tests/test_bind_audit.py tests/test_python_growth_audit.py tests/test_ci_regression.py
-python3 diagnostics/experiment/python_growth_audit.py --repo . --end ebcf7f6a --end-date 2026-12-21 --days 15 \
+python3 diagnostics/experiment/python_growth_audit.py --repo . --end d442e6d1 --end-date 2026-12-21 --days 15 \
   --json bind/PYTHON_GROWTH_AUDIT_20261221.json --md bind/PYTHON_GROWTH_AUDIT_20261221.md
 python3 toollint.py --tier fast
+```
+
+## 2026-12-21 真实 Rigify 混合资产 Auto Blend × Animated Influence/Time 组合验收
+
+- 扩展夹具 `fixtures/make_rigify_nla_fixture.py`：真实 706 骨 `RIG-Metarig` 上新增 2 条默认静音 Auto Blend 轨道（总计 6 Action / 5 NLA Track / 4 条 strip_time 驱动曲线）：
+  - `rig_auto_low_track/rig_auto_low_strip`：动作 `rig_auto_low`，REPLACE，101..113 / action 1..25 / scale 0.5，`use_animated_time=True` + cyclic，预置 influence 曲线 `0.2→0.8`，开关默认关闭；
+  - `rig_auto_high_track/rig_auto_high_strip`：动作 `rig_auto_high`，ADD，108..120 / action 1..25 / scale 0.5，非 cyclic Animated Strip Time，预置 influence 曲线 `0.9→0.1`，开关默认关闭；
+  - 重叠窗 108..113，Blender 重触发后 `blend_out_low=5 / blend_in_high=5`。
+- 探针 `tests/rigify_nla_probe.py` 新增第 5 节（`auto_anim`）并写入断言，全部按 706 骨世界矩阵验收：
+  - **Auto 时间映射**：低轨 `strip_time [25..30]` cyclic 映射 `[0,1,2,3,4,5]`（直接 Action 钳制到 `[1,1,2,3,4,5]`），高轨 `strip_time [4..9]` 线性映射 `[4..9]`；12 个采样行 vs 直接 Action 的矩阵 mean/P95/P99/max 全 0，位移全 0，`n_numeric=135,552`。
+  - **计划/上下文**：`build_action_plan` 识别两条 Auto 轨道为 `in_nla=True`、`domain=nla_animated_scene`，窗口低轨 101..113 / 高轨 108..120；`ActionEvaluationContext` 12 个采样帧 vs 隔离 NLA 全 706 骨世界矩阵 max=0，退出完整状态一致。
+  - **曲线覆盖斜坡**：两侧 Animated Influence 开启时，6 帧 vs 常量曲线参考 `world_vs_curve_max` ≤`1e-8`，vs Auto Blend 斜坡参考 `min=0.00763609 / max=3.015903`；6 个姿态摘要两两不同。
+  - **单侧开关与回读陷阱**：低轨 constant 0.8、高轨开关关闭时，实际姿态 vs Auto Blend 斜坡参考 `world_vs_expected_max=0`；vs 高轨 `strip.influence` 回读值（`.9/.74/.58/.42/.26/.1`）参考差 `0.007636~0.069994`，证明真实 Rigify 上回读值同样不可用于权重判断。
+  - **时间+影响叠加**：两侧 Animated Strip Time 与 Animated Influence 同时开启，低轨 cyclic / 高轨非 cyclic 全部 6 帧 vs 同时间映射常量权重参考 `world_vs_ref_max` ≤`1e-8`；恢复 Auto 轨道初始配置后完整状态 `full_equal=True`、语义/姿态摘要一致、姿态最大残差 0，最终 `final.diff=[]`。
+- 回归 `tests/test_rigify_nla_blender.py` 更新夹具清单（6 Action/5 Track/4 驱动曲线）并新增 `auto_anim` 全量断言；既有 Rigify 默认影响/上下文/RIG-Metarig 与 Metarig 审计/异常恢复断言继续全部通过。
+- 残余风险：真实 Rigify 只覆盖固定的 108..113 双轨重叠窗；任意 N 轨/多重叠区、外部工具错误清零 `blend_in/out` 或漏掉 `use_auto_blend` 重触发时序仍未自动检测；`strip.influence` 回读非有效权重的约定仍需调用方共同遵守。
+
+
+复现命令（真实 Rigify Auto Blend 组合）：
+```bash
+cd /home/user/dev/_wt_nla_combo
+BL=/home/user/dev/AI-3d-model-library/.rigcheck-runtime/blender-5.2.5-linux-x64/blender
+rm -rf /tmp/rig_auto && mkdir -p /tmp/rig_auto
+"$BL" -b --factory-startup --python-exit-code 1 \
+  -P fixtures/make_rigify_nla_fixture.py -- --out /tmp/rig_auto/rigify_nla.blend
+"$BL" -b /tmp/rig_auto/rigify_nla.blend --python-exit-code 1 \
+  -P tests/rigify_nla_probe.py -- --root "$PWD" --work /tmp/rig_auto
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 RIGCHECK_BLENDER="$BL" \
+  xvfb-run -a python3 -W ignore -m unittest tests.test_rigify_nla_blender -v
 ```

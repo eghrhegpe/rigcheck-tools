@@ -13,46 +13,46 @@
     "before": "2026-12-07 00:00:00"
   },
   "end": {
-    "sha": "ebcf7f6a354f6a975c07598d04e5042b7a6b9cc3",
-    "short": "ebcf7f6a",
-    "time": "2026-12-21T19:29:20+08:00",
-    "subject": "feat(nla): 补齐 Auto Blend 与 Animated Influence/Time 交互求值回归"
+    "sha": "d442e6d1245619faddfc0553b0801604f829218e",
+    "short": "d442e6d1",
+    "time": "2026-12-21T19:48:37+08:00",
+    "subject": "feat(nla): 在真实 Rigify 混合资产上验收 Auto Blend 组合求值"
   },
   "tree_diff": {
     "base": "aac010c2aff5aff883557bfe15e053b6738fbbd3",
-    "end": "ebcf7f6a354f6a975c07598d04e5042b7a6b9cc3",
+    "end": "d442e6d1245619faddfc0553b0801604f829218e",
     "files": 2668,
-    "added": 399763,
+    "added": 400256,
     "deleted": 20609,
-    "net": 379154,
+    "net": 379647,
     "by_category": {
       "production": {
-        "added": 256157,
+        "added": 256146,
         "deleted": 19475,
-        "net": 236682,
+        "net": 236671,
         "files": 1566,
         "base_lines": 89120,
-        "end_lines": 304349,
+        "end_lines": 304338,
         "base_files": 373,
         "end_files": 1507
       },
       "tests": {
-        "added": 114640,
+        "added": 115105,
         "deleted": 946,
-        "net": 113694,
+        "net": 114159,
         "files": 904,
         "base_lines": 0,
-        "end_lines": 133894,
+        "end_lines": 134359,
         "base_files": 0,
         "end_files": 904
       },
       "fixtures": {
-        "added": 2009,
+        "added": 2048,
         "deleted": 0,
-        "net": 2009,
+        "net": 2048,
         "files": 14,
         "base_lines": 0,
-        "end_lines": 2009,
+        "end_lines": 2048,
         "base_files": 0,
         "end_files": 14
       },
@@ -99,11 +99,11 @@
     }
   },
   "commit_accum": {
-    "non_merge_commits_total": 3099,
-    "py_commits": 2820,
-    "added": 624951,
-    "deleted": 240983,
-    "net": 383968,
+    "non_merge_commits_total": 3102,
+    "py_commits": 2822,
+    "added": 625504,
+    "deleted": 241043,
+    "net": 384461,
     "top_churn_commits": [
       {
         "sha": "a8dd195d274e7be391d348b827c18bfbe4ce54ad",
@@ -172,8 +172,8 @@
     ]
   },
   "reconciliation": {
-    "tree_net": 379154,
-    "accum_net": 383968,
+    "tree_net": 379647,
+    "accum_net": 384461,
     "accum_minus_tree_net": 4814,
     "pct_over_tree": 1.27
   },
@@ -215,20 +215,20 @@
     },
     "end": {
       "files": 2610,
-      "lines": 469521,
-      "bytes": 21569924,
+      "lines": 470014,
+      "bytes": 21594945,
       "by_category": {
         "production": {
           "files": 1507,
-          "lines": 304349
+          "lines": 304338
         },
         "tests": {
           "files": 904,
-          "lines": 133894
+          "lines": 134359
         },
         "fixtures": {
           "files": 14,
-          "lines": 2009
+          "lines": 2048
         },
         "diagnostics": {
           "files": 92,
@@ -271,15 +271,15 @@
   },
   "tracked": {
     "files": 3090,
-    "bytes": 50420831,
+    "bytes": 50447714,
     "py_files": 2610,
-    "py_lines": 469521
+    "py_lines": 470014
   },
   "scan_cost_worktree": {
     "rglob_py_count": 2610,
-    "rglob_py_seconds": 2.611,
+    "rglob_py_seconds": 2.609,
     "rglob_all_count": 3489,
-    "rglob_all_seconds": 3.593
+    "rglob_all_seconds": 3.597
   },
   "method_notes": [
     "树级净增来自 git diff --numstat -M base..end -- '*.py'，已合并重命名；",
