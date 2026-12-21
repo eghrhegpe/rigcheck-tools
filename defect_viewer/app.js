@@ -39,7 +39,7 @@ import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView, poseMatches, matchEvidencePose, pickEvidenceEdge } from './js/pose_rows.js';
 import { evidenceIdentity } from './js/pose_evidence.js';
-import { validateMeshTarget, localizationStates } from './js/evidence_scene.js';
+import { validateMeshTarget, localizationStates, verifySameReport } from './js/evidence_scene.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
@@ -4163,7 +4163,8 @@ function showPoseCandidate(st) {
   const geoText = st.geo_match === false ? `✗ 与当前不一致（证据 ${st.geo_hash}）`
     : st.geo_match === true ? `✓ ${st.geo_hash}`
     : st.geo_hash ? `${st.geo_hash}（当前未登记，无法比对）` : '未知（证据未绑定）';
-  hud.textContent = `候选姿态：${st.bone} ${st.deg ?? '—'}° · 姿态 #${st.candidate_pose}（非同版定位）\n`
+  const sameVersion = states.overall === 'EXACT';
+  hud.textContent = `${sameVersion ? '定位姿态' : '候选姿态'}：${st.bone} ${st.deg ?? '—'}° · 姿态 #${st.candidate_pose}（${sameVersion ? '同版报告定位' : '非同版定位'}）\n`
     + `定位状态：${overallText}\n`
     + `骨骼定位：${focusText}\n`
     + `网格定位：${meshText}\n`
@@ -4218,10 +4219,17 @@ async function locatePoseEvidence(ev, row) {
   locate.focus = locate.focus_state === 'exact';
   const meshCheck = typeof validateMeshTarget === 'function'
     ? validateMeshTarget(row.target, D) : {state: 'unavailable', reason: 'validator_missing'};
+  const sameReport = typeof verifySameReport === 'function'
+    ? verifySameReport({evidence: ev, row, defect: D})
+    : {verified: false, reasons: ['same_report_verifier_missing']};
   const states = typeof localizationStates === 'function'
     ? localizationStates({candidateFound: true, focusState: locate.focus_state, meshCheck,
-        identity: {sameAsset: id.sameAsset, versionMatch: id.versionMatch}, sameReportVerified: false})
+        identity: {sameAsset: id.sameAsset, versionMatch: id.versionMatch},
+        sameReportVerified: sameReport.verified === true})
     : {overall: 'CANDIDATE', bone: locate.focus_state, mesh: meshCheck.state, reasons: []};
+  locate.same_report_verified = sameReport.verified === true;
+  locate.same_report_reasons = sameReport.reasons || [];
+  locate.same_report_binding = sameReport.binding || '';
   locate.localization = states;
   locate.overall_state = states.overall;
   locate.bone_state = states.bone;
@@ -4231,7 +4239,7 @@ async function locatePoseEvidence(ev, row) {
     ? highlightEvidenceMeshTarget(meshCheck) : null;
   evidenceLocateState = locate;
   showPoseCandidate(locate);
-  toast('已打开候选姿态，未核验与原报告同版或同部件');
+  toast(states.overall === 'EXACT' ? '已打开同版报告定位（源 SHA / 网格范围 / 三角序 / 骨骼与目标面均已核验）' : '已打开候选姿态，未核验与原报告同版或同部件');
   return locate;
 }
 

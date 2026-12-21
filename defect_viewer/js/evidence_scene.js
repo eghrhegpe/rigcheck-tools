@@ -90,6 +90,55 @@ export function validateMeshTarget(target, defect = {}) {
     meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};
 }
 
+export function verifySameReport({evidence, row, defect} = {}) {
+  const reasons = [];
+  const ver = (evidence && evidence.asset && evidence.asset.version) || {};
+  const evSha = String(ver.source_sha256 || "").toLowerCase();
+  const evFile = String(ver.source_file || "");
+  const defSha = String((defect && defect.src_sha256) || "").toLowerCase();
+  const defSource = String((defect && defect.source) || "");
+  const target = (row && row.target) || {};
+  if (!/^[0-9a-f]{64}$/.test(evSha)) reasons.push("evidence_source_sha_missing");
+  if (!/^[0-9a-f]{16,64}$/.test(defSha)) reasons.push("defect_source_sha_missing");
+  if (evSha && defSha && /^[0-9a-f]{16,64}$/.test(defSha) && !evSha.startsWith(defSha)) {
+    reasons.push("report_source_sha_mismatch");
+  }
+  if (!evFile) reasons.push("evidence_source_file_missing");
+  const defBase = defSource.split(/[\\/]/).pop();
+  if (!defBase) reasons.push("defect_source_missing");
+  else if (evFile && defBase !== evFile) reasons.push("report_source_file_mismatch");
+  if (!defect || defect.space !== target.space || !target.space) reasons.push("report_space_mismatch");
+  if (typeof target.mesh_scope_source_hash !== "string" || !target.mesh_scope_source_hash) {
+    reasons.push("target_mesh_scope_hash_missing");
+  }
+  if (!defect || typeof defect.mesh_scope_source_hash !== "string" || !defect.mesh_scope_source_hash) {
+    reasons.push("defect_mesh_scope_hash_missing");
+  } else if (target.mesh_scope_source_hash && target.mesh_scope_source_hash !== defect.mesh_scope_source_hash) {
+    reasons.push("report_mesh_scope_mismatch");
+  }
+  if (typeof target.mesh_id !== "string" || !target.mesh_id) reasons.push("target_mesh_id_missing");
+  if (typeof target.mesh_source_hash !== "string" || !target.mesh_source_hash) {
+    reasons.push("target_mesh_source_hash_missing");
+  }
+  const per = (defect && defect.mesh_source_hashes) || {};
+  if (target.mesh_id && target.mesh_source_hash && per[target.mesh_id] !== target.mesh_source_hash) {
+    reasons.push("report_mesh_source_hash_mismatch");
+  }
+  if (typeof target.face_order_hash !== "string" || !target.face_order_hash) {
+    reasons.push("target_face_order_hash_missing");
+  } else {
+    const fh = (defect && defect.mesh_face_order_hashes && defect.mesh_face_order_hashes[target.mesh_id]) || "";
+    if (!fh || fh !== target.face_order_hash) reasons.push("report_face_order_mismatch");
+  }
+  return {
+    verified: reasons.length === 0,
+    reasons,
+    binding: "defect_src_sha256_prefix_of_evidence_source_sha256+mesh_scope+mesh_source+face_order+source_file+space",
+    evidence_source_sha256: evSha,
+    defect_src_sha256: defSha,
+  };
+}
+
 export function localizationStates({candidateFound, focusState, meshCheck, identity, sameReportVerified} = {}) {
   const bone = focusState === "exact" || focusState === "fallback" || focusState === "unavailable"
     ? focusState : "unavailable";

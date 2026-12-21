@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validateMeshTarget, localizationStates} from "./evidence_scene.js";
+import {validateMeshTarget, localizationStates, verifySameReport} from "./evidence_scene.js";
 
 const defect = {
   mesh_scope_source_hash: "scope-1",
@@ -90,4 +90,52 @@ test("bone, mesh and overall states stay separate", () => {
   assert.equal(none.overall, "UNAVAILABLE");
   assert.equal(none.bone, "unavailable");
   assert.equal(none.mesh, "unavailable");
+});
+
+const reportEvidence = {
+  asset: {version: {source_file: "hero.blend", source_sha256: "a".repeat(64), source_kind: "blend"}},
+};
+const reportRow = {target: {
+  schema: "pose_localization_v1", space: "gltf_yup_world",
+  mesh_id: "cloth", mesh_source_hash: "mesh-cloth", mesh_scope_source_hash: "scope-1",
+  face_order_hash: "tri-order-1",
+}};
+const reportDefect = {
+  src_sha256: "a".repeat(16), source: "rigcheck-dist/角色/hero.blend",
+  space: "gltf_yup_world", mesh_scope_source_hash: "scope-1",
+  mesh_source_hashes: {cloth: "mesh-cloth"},
+  mesh_face_order_hashes: {cloth: "tri-order-1"},
+};
+
+test("same report verifies strict source SHA prefix, filename and topology bindings", () => {
+  const ok = verifySameReport({evidence: reportEvidence, row: reportRow, defect: reportDefect});
+  assert.equal(ok.verified, true);
+  assert.deepEqual(ok.reasons, []);
+  const badSha = verifySameReport({evidence: reportEvidence, row: reportRow,
+    defect: {...reportDefect, src_sha256: "b".repeat(16)}});
+  assert.equal(badSha.verified, false);
+  assert.ok(badSha.reasons.includes("report_source_sha_mismatch"));
+  const badFile = verifySameReport({evidence: reportEvidence, row: reportRow,
+    defect: {...reportDefect, source: "rigcheck-dist/角色/other.blend"}});
+  assert.ok(badFile.reasons.includes("report_source_file_mismatch"));
+  const badScope = verifySameReport({evidence: reportEvidence, row: reportRow,
+    defect: {...reportDefect, mesh_scope_source_hash: "scope-2"}});
+  assert.ok(badScope.reasons.includes("report_mesh_scope_mismatch"));
+  const badMesh = verifySameReport({evidence: reportEvidence, row: reportRow,
+    defect: {...reportDefect, mesh_source_hashes: {cloth: "mesh-other"}}});
+  assert.ok(badMesh.reasons.includes("report_mesh_source_hash_mismatch"));
+  const badOrder = verifySameReport({evidence: reportEvidence, row: reportRow,
+    defect: {...reportDefect, mesh_face_order_hashes: {cloth: "tri-order-2"}}});
+  assert.ok(badOrder.reasons.includes("report_face_order_mismatch"));
+  const badSpace = verifySameReport({evidence: reportEvidence, row: reportRow,
+    defect: {...reportDefect, space: "blender_zup"}});
+  assert.ok(badSpace.reasons.includes("report_space_mismatch"));
+  const legacyTarget = {target: {...reportRow.target}};
+  delete legacyTarget.target.face_order_hash;
+  const badTarget = verifySameReport({evidence: reportEvidence, row: legacyTarget, defect: reportDefect});
+  assert.ok(badTarget.reasons.includes("target_face_order_hash_missing"));
+  const missingDefect = verifySameReport({evidence: reportEvidence, row: reportRow, defect: {}});
+  assert.equal(missingDefect.verified, false);
+  assert.ok(missingDefect.reasons.includes("defect_source_sha_missing"));
+  assert.ok(missingDefect.reasons.includes("defect_mesh_scope_hash_missing"));
 });
