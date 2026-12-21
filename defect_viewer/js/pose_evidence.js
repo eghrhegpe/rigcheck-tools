@@ -4,7 +4,7 @@ const LAYERS = ["formal", "shadow", "samples", "localization", "shadow_localizat
 const POSE_EVIDENCE_NEXT_TESTID = "vw-pose-next";
 const POSE_EVIDENCE_LOC_TESTID = "vw-pose-loc-btn";
 
-function evidenceIdentity(ev, opts = {}) {
+export function evidenceIdentity(ev, opts = {}) {
   const a = (ev && ev.asset) || {};
   const ver = a.version || {};
   const ctxDir = opts.assetDir || "";
@@ -16,15 +16,17 @@ function evidenceIdentity(ev, opts = {}) {
   const sourceSha = typeof ver.source_sha256 === "string" ? ver.source_sha256 : "";
   const curSha = typeof opts.blendSha === "string" ? opts.blendSha : "";
   let versionMatch = null;
-  if (sourceSha && curSha) versionMatch = sourceSha === curSha;
+  if (/\.blend$/i.test(ver.source_file || "") && /^[0-9a-f]{64}$/i.test(sourceSha) && /^[0-9a-f]{64}$/i.test(curSha)) {
+    versionMatch = sourceSha.toLowerCase() === curSha.toLowerCase();
+  }
   const assetText = sameAsset === true ? `同资产：✓ ${a.dir || a.id}`
     : sameAsset === false ? `同资产：✗ 证据属于 ${a.dir || a.id || "未知"}，当前为 ${ctxDir || ctxId || "未知"}`
     : "同资产：未知（证据或当前资产未绑定目录 ID）";
   const sha8 = s => (s ? String(s).slice(0, 8) : "");
-  const versionText = versionMatch === true ? `版本：✓ sha256 ${sha8(sourceSha)}`
-    : versionMatch === false ? `版本：✗ 证据源 ${sha8(sourceSha)} ≠ 当前登记 ${sha8(curSha)}`
-    : sourceSha ? `版本：未知（当前资产无登记 sha，证据源 ${sha8(sourceSha)}）`
-    : "版本：未知（证据未绑定来源版本）";
+  const versionText = versionMatch === true ? `登记源件：✓ sha256 ${sha8(sourceSha)}`
+    : versionMatch === false ? `登记源件：✗ 证据源 ${sha8(sourceSha)} ≠ 当前登记 ${sha8(curSha)}`
+    : sourceSha ? `登记源件：未知（欠缺完整摘要，证据源 ${sha8(sourceSha)}）`
+    : "登记源件：未知（证据未绑定来源版本）";
   return {
     sameAsset, versionMatch, sourceFile: ver.source_file || "", sourceSha,
     geoHash: ver.geo_hash || "", assetText, versionText,
@@ -47,7 +49,7 @@ function rowModel(x, i) {
     deg: x.deg, spike: x.spike_rate,
     label: `${x.class || "—"} · ${x.part || "—"} · p99.9 ${x.p999 ?? "—"}x · ${x.bone || "—"} ${x.deg ?? "—"}°`,
   };
-  r.actionLabel = `定位 ${r.part} · ${r.bone} ${r.deg ?? "—"}°`;
+  r.actionLabel = `查看候选姿态 · ${r.bone} ${r.deg ?? "—"}°`;
   return r;
 }
 
@@ -70,8 +72,8 @@ export function poseEvidenceModel(ev, opts = {}) {
   const first = localization[0] || null;
   const failing = /^FAIL/i.test(verdict);
   const nextAction = first
-    ? (failing ? `下一步操作：定位最坏部位并复测修复（${first.part} · ${first.bone}）`
-      : `下一步操作：抽查定位读数（${first.part} · ${first.bone}）`)
+    ? (failing ? `下一步操作：查看候选姿态并复核最坏部位（${first.part} · ${first.bone}）`
+      : `下一步操作：抽查候选姿态（${first.part} · ${first.bone}）`)
     : `下一步：补跑定位证据后再${failing ? "复测修复" : "复验"}`;
   return {
     ok: true,
@@ -193,11 +195,11 @@ export function renderPoseEvidence(root, ev, opts = {}) {
   }
   card.append(samples);
 
-  /* ③ 可定位证据：每条正式定位都是按钮，点击进入 3D 定位；影子定位只读 */
+  /* ③ 报告定位读数保持可读，3D 候选不是原报告证据。 */
   const loc = el(doc, "div", null, "pose-evidence-layer");
   loc.dataset.testid = "vw-pose-localization";
   loc.dataset.layer = "localization";
-  loc.append(el(doc, "h4", "可定位证据（点击在 3D 中定位）"));
+  loc.append(el(doc, "h4", "报告定位读数（可在 3D 查看候选，不是同版定位）"));
   const ul = el(doc, "ul", null, "pose-evidence-list");
   m.localization.forEach((r, i) => {
     const li = el(doc, "li");

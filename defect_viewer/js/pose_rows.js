@@ -42,20 +42,14 @@ export function poseMatches(hay, over, q, overOnly = false) {
 
 
 export function matchEvidencePose(poses, row) {
-  const bone = String((row && row.bone) || '');
-  if (!bone || !Array.isArray(poses) || !poses.length) return -1;
-  const deg = row && typeof row.deg === 'number' ? row.deg : null;
-  const candidates = [];
-  poses.forEach((p, i) => {
-    if (!p) return;
-    const bones = Array.isArray(p.bones) ? p.bones : [];
-    if (!bones.includes(bone) && p.bone !== bone) return;
-    const pd = typeof p.deg === 'number' ? p.deg : null;
-    const exact = deg == null || pd == null || Math.abs(pd - deg) < 1e-6;
-    const abs = deg != null && pd != null && Math.abs(Math.abs(pd) - Math.abs(deg)) < 1e-6;
-    if (exact || abs) candidates.push({ i, exact, mm: p.max_mm || 0 });
-  });
-  if (!candidates.length) return -1;
-  candidates.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.mm - a.mm) || (a.i - b.i));
-  return candidates[0].i;
+  const bone = row?.bone, deg = row?.deg;
+  if (!bone || bone === '—' || !Number.isFinite(deg) || !Array.isArray(poses)) return -1;
+  let candidate = -1;
+  for (const [i, p] of poses.entries()) {
+    const bones = new Set([p?.bone, ...(Array.isArray(p?.bones) ? p.bones : [])].filter(Boolean));
+    if (bones.size !== 1 || !bones.has(bone) || !Number.isFinite(p?.deg) || Math.abs(p.deg - deg) >= 1e-6) continue;
+    if (candidate >= 0) return -1;
+    candidate = i;
+  }
+  return candidate;
 }

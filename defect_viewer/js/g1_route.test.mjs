@@ -127,7 +127,7 @@ test('a late exact stage body that ignores abort cannot commit data', async t =>
     const events=[], noop=()=>{}, previous={data:'existing'};
     const ctx={AbortController,_strictG1:{},_previewSeq:1,_switchSeq:0,_dataCtrl:null,
       DATA:'prior-url',D:previous,curTab:'variant',curAsset:asset,metas:[],window:{__viewerReady:true},
-      clearFindingHighlight:noop,$:()=>({replaceChildren:noop}),vlog:noop,recomputeGate:noop,loadMappingGate:noop,
+      clearFindingHighlight:noop,clearPoseCandidate:noop,$:()=>({replaceChildren:noop}),vlog:noop,recomputeGate:noop,loadMappingGate:noop,
       renderStats:noop,renderSourcesHook:noop,emitState:noop,showPane:noop,console:{log:noop},
       applyData:()=>events.push('apply'),syncUrl:()=>events.push('url')};
     ctx.loadJson=createDataLoader({$:ctx.$,statsEmpty:()=>null,getToken:()=>ctx._switchSeq,

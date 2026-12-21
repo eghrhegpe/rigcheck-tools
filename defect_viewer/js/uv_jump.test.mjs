@@ -15,7 +15,7 @@ function body(name) {
 function setup() {
   const noop = () => {};
   const ctx = {
-    _previewSeq:0, _switchSeq:0, _dataCtrl:null, AbortController,
+    _previewSeq:0, _switchSeq:0, _dataCtrl:null, AbortController, clearPoseCandidate:noop,
     curAsset:{dir:'asset'}, curOutfit:'a', curTab:'uv', DATA:'source', D:{},
     uvFaceSelection:{dir:'asset', obj:'original.obj', faces:[1], sha:'a'.repeat(16),
       indices:[0,1,2,2,3,0], vertices:4},

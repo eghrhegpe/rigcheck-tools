@@ -448,7 +448,7 @@ async def task_locate_pose_evidence(viewer, shots: Path):
         clicked = await _click(cdp, '[data-testid="vw-pose-loc-btn"]')
         located = await cdp.wait(
             "(() => { const s = window.__V && window.__V.evidenceLocate && window.__V.evidenceLocate();"
-            " return !!(s && s.matched); })()", 20000)
+            " return !!(s && s.candidate_found); })()", 20000)
         await asyncio.sleep(0.35)
         t1 = await vb._eval_json(cdp, "performance.now()")
         obs = await _obs(cdp)
@@ -466,7 +466,9 @@ async def task_locate_pose_evidence(viewer, shots: Path):
             "identity_same_asset_version": (before.get("sameAsset") == "true"
                                            and before.get("versionMatch") == "true"),
             "clicked": bool(clicked),
-            "locate_matched": bool(located) and loc.get("matched") is True and loc.get("matched_pose") == 0,
+            "candidate_not_exact": (bool(located) and loc.get("candidate_found") is True
+                                    and loc.get("candidate_pose") == 0 and loc.get("matched") is False
+                                    and loc.get("ok") is False),
             "same_bone_part_deg": (loc.get("bone") == "upperarm_L" and loc.get("part") == "body"
                                    and loc.get("deg") == 45.0),
             "same_asset_version_verified": (loc.get("asset_match") is True
@@ -474,13 +476,12 @@ async def task_locate_pose_evidence(viewer, shots: Path):
             "entered_3d_stage": (obs.get("stageHidden") is False and obs.get("tab3dOn") is True
                                  and snap.get("tab") == "defect" and snap.get("dtab") == "3d"
                                  and snap.get("sel_pose") == 0),
-            "camera_focused": loc.get("focus") is True,
-            "hud_visible": (hud.get("hidden") is False and "证据定位：body" in hud.get("text", "")
-                            and "同资产：✓" in hud.get("text", "") and "版本：✓" in hud.get("text", "")),
+            "hud_visible": (hud.get("hidden") is False and "候选姿态：upperarm_L 45°" in hud.get("text", "")
+                            and "非同版定位" in hud.get("text", "")),
             "deform_overlay_present": ((snap.get("visible") or {}).get("deform", 0) > 0),
         }
         ok = all(checks.values()) and not (marks.get("errors") or [])
-        return _rec(name, ok, ["在概览四区证据卡点击可定位证据", "进入同资产同版本 3D 并聚焦匹配姿态"],
+        return _rec(name, ok, ["在概览四区证据卡点击查看候选姿态", "进入 3D 候选，不标为同版定位"],
                     dur, dur, obs, marks, [str(shot_before), str(shot)], checks)
 
     return await _page(viewer, url, run)

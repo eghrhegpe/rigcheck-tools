@@ -78,7 +78,11 @@ const pose = (o = {}) => ({ label: 'p', max_mm: 10, over: 3, seam: [], bones: []
   ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R', deg: 60 }) === 1, '同骨同号角度命中且优先正号');
   ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R', deg: -60 }) === 0, '负角度命中对应姿态');
   ok(matchEvidencePose(poses, { bone: 'DEF-spine', deg: 60 }) === -1, '骨不匹配返回 -1，不蹭其他骨');
-  ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R' }) === 1, '证据缺角度时取该骨最大形变姿态');
+  ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R' }) === -1, '证据缺角度不自动选姿态');
+  ok(matchEvidencePose([poses[0]], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '只有反号角度不自动选姿态');
+  ok(matchEvidencePose([{...poses[1], deg: undefined, max_mm: 900}, poses[1]], { bone: 'DEF-thigh.R', deg: 60 }) === 1, '缺角度的高读数不能压过正确姿态');
+  ok(matchEvidencePose([poses[1], {...poses[1], axis: 'Z'}], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '没有唯一的同骨同号姿态不自动选');
+  ok(matchEvidencePose([poses[1], {...poses[1], bones: ['DEF-thigh.R', 'DEF-spine']}], { bone: 'DEF-thigh.R', deg: 60 }) === 0, '排除多骨联动的近似姿态');
   ok(matchEvidencePose([], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '空姿态表返回 -1');
 }
 

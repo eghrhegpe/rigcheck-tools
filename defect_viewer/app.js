@@ -38,6 +38,7 @@ import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView, poseMatches, matchEvidencePose } from './js/pose_rows.js';
+import { evidenceIdentity } from './js/pose_evidence.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
@@ -85,7 +86,7 @@ window.addEventListener('error', ev => vlog('uncaught ' + (ev.message || ''), fa
 window.addEventListener('unhandledrejection', ev => vlog('unhandledrejection', false, ev.reason));
 
 let D = emptyD(), gate = 9, gateSrc = '缺省';
-let _switchSeq = 0;
+let _switchSeq = 0, _poseLocateSeq = 0;
 // 2026-12-06：页面级代次号。switchData 只守 D/DATA；各 pane 自己的
 // refimgs/partmap/partjson/texture 请求仍可能在 await 后写旧 DOM。
 let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
@@ -158,6 +159,7 @@ function pauseStrictEvidence() {
   if (_strictG1 && !_strictG1.invalid) evidenceRefNotice('已离开证据定位。返回 3D 可重新核验。');
 }
 function showPane(k) {
+  if (k !== curTab) clearPoseCandidate();
   const leavingVariant = curTab === 'variant' && k !== 'variant';
   const leavingBorrowed = k !== curTab && (curTab === 'uv' || curTab === 'anim');
   curTab = k;
@@ -1023,6 +1025,7 @@ function renderDimPicker() {
 }
 function setOutfit(name) {
     if (_strictG1) return;
+    if (name !== curOutfit) clearPoseCandidate();
     const stageBefore = curTab === 'variant'
       ? (vTab === 'quad' || vTab === '3d' ? vTab : null)
       : null;
@@ -1054,6 +1057,7 @@ function bindDimPicker() {
   $('outfitSel')?.addEventListener('change', e => setOutfit(e.target.value));
   $('genSel')?.addEventListener('change', e => {
     if (_strictG1) return;
+    if (e.target.value !== curGen) clearPoseCandidate();
     curGen = e.target.value;
     _vActiveObj = null;
     _vPicked = null;   // 同源族：换生成源换了 parts 清单，旧拾取下标同样失效
@@ -2463,6 +2467,7 @@ if (apiOK) {
   }
 
   setAsset = (dir, jump) => {
+    clearPoseCandidate();
     const prevDir = curAsset?.dir;
     curAsset = findAsset(dir);
     if (!curAsset) return;
@@ -3391,6 +3396,7 @@ function applyToggles() {
 function selectPose(i) {
   const p = D.poses[i];
   if (!p) return;
+  if (evidenceLocateState?.candidate_found && i !== evidenceLocateState.candidate_pose) clearPoseCandidate();
   selPose = i; markSel();
   renderPoseBar();
   if ($('tAll').checked) $('tAll').checked = false;
@@ -3611,6 +3617,7 @@ function drawUV() {
 async function switchData(url, opts = {}) {
   const next = url || '';
   const seq = ++_switchSeq;
+  const current = () => seq === _switchSeq && (opts.preview?.current?.() ?? true);
   // 上次取数失败（D.load_error）时，同 URL 不能算“已经在看这一份”：
   // 否则重选同一版会命中 2858 的短路，永远不再重试。
   const same = next === DATA && !opts.force && !D.load_error;
@@ -3621,16 +3628,18 @@ async function switchData(url, opts = {}) {
   try {
   if (opts.fresh) {   // 刚跑完 defect 导出：新文件要先进数据源，否则下拉与归属都对不上
     await metasFresh();
-    if (seq !== _switchSeq) return false;
+    if (!current()) return false;
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
   }
   if (next === DATA && !opts.force && !D.load_error) {
+    if (!current() || (opts.preview?.accept && !opts.preview.accept(D))) return false;
     if (opts.tab) showPane(opts.tab);
     return true;
   }
-  const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);
+  const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal, opts.preview);
 // 旧请求晚到就丢弃，避免把 A 的数据画到 B 上。
-  if (seq !== _switchSeq || !ok) return false;
+  if (!current() || !ok) return false;
+  if (!opts.preview) clearPoseCandidate();
   DATA = next;
   // 新载荷到达后先撤掉上一份载荷的 G1 证据。异步证据请求仍由 modelD/代次校验
   // 防旧响应；这里同步清空可避免新 D 首屏短暂显示旧来源状态。
@@ -3649,7 +3658,7 @@ async function switchData(url, opts = {}) {
   vlog('switchData.done tab=' + (opts.tab || curTab), true);
   return true;
   } catch (e) {
-    if (seq !== _switchSeq) return false;
+    if (!current()) return false;
     vlog('switchData FAILED at ' + (DATA || next), false, e);
     if (opts.tab && !D.load_error) { try { showPane(opts.tab); } catch (_) {} }
     return false;
@@ -3952,35 +3961,14 @@ function focusWorst(p) {
   aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
 }
 
-/* 姿态证据卡点击定位：同资产/版本核对 → 切到本资产 defect 3D → 选匹配姿态并聚焦主骨边。 */
-function evidenceAssetMatch(ev, asset) {
-  const ea = (ev && ev.asset) || {};
-  if (ea.dir && asset && asset.dir) return ea.dir === asset.dir;
-  const id = ea.id || '';
-  if (!id) return null;
-  if (asset && asset.asset_id) return id === asset.asset_id;
-  if (asset && asset.dir) return id === asset.dir;
-  return null;
+function clearPoseCandidate() {
+  ++_poseLocateSeq;
+  evidenceLocateState = null;
+  const hud = $('evidenceLocateHud');
+  if (hud) { hud.hidden = true; hud.textContent = ''; }
 }
-function evidenceVersionMatch(ev, asset) {
-  const sha = (ev && ev.asset && ev.asset.version && ev.asset.version.source_sha256) || '';
-  const cur = (asset && asset.files && ((asset.files.blend && asset.files.blend.freeze_sha)
-    || (asset.files.glb && asset.files.glb.freeze_sha))) || '';
-  if (!sha || !cur) return null;
-  return sha === cur;
-}
-function focusEvidencePose(p, bone) {
-  const edges = Array.isArray(p && p.edges) ? p.edges : [];
-  const pick = edges.find(r => Array.isArray(r) && (r[3] === bone
-    || (typeof r[4] === 'string' && r[4] === bone))) || edges[0];
-  if (!pick || !pos || !pos.length) return false;
-  const mid = new THREE.Vector3((pos[pick[0] * 3] + pos[pick[1] * 3]) / 2,
-    (pos[pick[0] * 3 + 1] + pos[pick[1] * 3 + 1]) / 2,
-    (pos[pick[0] * 3 + 2] + pos[pick[1] * 3 + 2]) / 2);
-  aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
-  return true;
-}
-function updateEvidenceLocateHud(st) {
+
+function showPoseCandidate(bone, deg, index) {
   const vp = $('viewport');
   if (!vp) return;
   let hud = $('evidenceLocateHud');
@@ -3990,50 +3978,51 @@ function updateEvidenceLocateHud(st) {
     hud.setAttribute('role', 'status');
     vp.append(hud);
   }
-  hud.hidden = !(st && st.matched);
-  hud.className = 'evidence-locate-hud' + (st && st.version_match === false ? ' warn' : '');
-  if (!st || !st.matched) { hud.textContent = ''; return; }
-  const yes = v => (v === true ? '✓' : (v === false ? '✗' : '未知'));
-  hud.textContent = `证据定位：${st.part} · ${st.bone} ${st.deg ?? '—'}° · 姿态 #${st.matched_pose}\n`
-    + `同资产：${yes(st.asset_match)} · 版本：${st.version_match === false ? '✗ 不一致' : yes(st.version_match)}`;
+  hud.hidden = false;
+  hud.className = 'evidence-locate-hud warn';
+  hud.textContent = `候选姿态：${bone} ${deg}° · 姿态 #${index}（非同版定位）`;
 }
+
 async function locatePoseEvidence(ev, row) {
-  if (!curAsset || !row) return {ok: false, reason: 'no_asset_or_row', matched: false};
-  const assetMatch = evidenceAssetMatch(ev, curAsset);
-  const versionMatch = evidenceVersionMatch(ev, curAsset);
-  const locate = {ok: false, matched: false, part: row.part, bone: row.bone, deg: row.deg,
-    asset_match: assetMatch, version_match: versionMatch, matched_pose: -1, focus: false,
-    asset: curAsset.dir, version_checked: !!versionMatch || versionMatch === false};
-  evidenceLocateState = locate;
-  if (assetMatch === false) {
-    locate.reason = 'asset_mismatch';
-    updateEvidenceLocateHud(locate);
-    toast('证据不属于当前资产，拒绝定位');
+  clearPoseCandidate();
+  const asset = curAsset, outfit = curOutfit, tab = curTab, intent = _poseLocateSeq;
+  const current = () => intent === _poseLocateSeq && asset === curAsset && outfit === curOutfit && tab === curTab;
+  const id = evidenceIdentity(ev, {
+    assetDir: asset?.dir, assetId: asset?.asset_id, blendSha: asset?.files?.blend?.freeze_sha,
+  });
+  const locate = {ok: false, matched: false, candidate_found: false, part: row?.part, bone: row?.bone,
+    deg: row?.deg, asset_match: id.sameAsset, version_match: id.versionMatch, matched_pose: -1,
+    focus: false, asset: asset?.dir, version_checked: id.versionMatch !== null};
+  const refuse = (reason, text) => {
+    locate.reason = reason;
+    if (current()) { evidenceLocateState = locate; toast(text); }
     return locate;
-  }
+  };
+  if (!id.ok || !row) return refuse('unverified_identity', id.sameAsset === false ? '证据不属于当前资产，未跳转'
+    : id.versionMatch === false ? '证据与当前登记源件版本不一致，未跳转'
+    : '资产或登记源件身份未核对，未跳转；可继续阅读报告');
+  const hit = matchAssetDefect(asset, 'defect_').meta;
+  const owns = meta => meta?.asset === asset.dir && (!outfit || !meta.outfit || meta.outfit === outfit);
   const meta = (metas || []).find(m => m.file === DATA);
-  if (!DATA || !meta || meta.asset !== curAsset.dir || !D.poses || !D.poses.length) {
-    const hit = matchAssetDefect(curAsset, 'defect_');
-    if (hit.meta) await switchData(hit.meta.file, { tab: 'defect' });
-  }
+  const ownLoaded = !!DATA && owns(meta) && !D.load_error && (D.poses || []).length > 0;
+  if (!ownLoaded && !owns(hit)) return refuse('no_owned_report', '当前资产无匹配的形变读数，未跳转');
+  let index = -1;
+  const accept = doc => {
+    if (!doc || doc.load_error || (outfit && doc.outfit && doc.outfit !== outfit)) return false;
+    index = matchEvidencePose(doc.poses, row);
+    return index >= 0;
+  };
+  const ok = ownLoaded ? accept(D) : await switchData(hit.file, {preview: {current, accept}});
+  if (!current()) return refuse('stale_intent', '');
+  if (!ok) return refuse('candidate_unavailable', '未找到唯一同骨同号姿态，或读数不可用；未跳转');
   showPane('defect');
   setDefectTab('3d');
-  const idx = matchEvidencePose(D.poses, row);
-  locate.matched_pose = idx;
-  if (idx < 0) {
-    locate.reason = 'pose_not_found';
-    updateEvidenceLocateHud(locate);
-    toast(`未在形变读数中找到匹配姿态：${row.bone} ${row.deg ?? '—'}°`);
-    return locate;
-  }
-  selectPose(idx);
-  locate.focus = focusEvidencePose(D.poses[idx], row.bone);
-  locate.matched = true;
-  locate.ok = true;
+  selectPose(index);
+  locate.candidate_found = true;
+  locate.candidate_pose = index;
   evidenceLocateState = locate;
-  updateEvidenceLocateHud(locate);
-  toast(`证据定位：${row.part} · ${row.bone} ${row.deg ?? '—'}°，姿态 #${idx}`
-    + (versionMatch === false ? '（版本未与当前登记件对齐）' : ''));
+  showPoseCandidate(row.bone, row.deg, index);
+  toast('已打开候选姿态，未核验与原报告同版或同部件');
   return locate;
 }
 

@@ -41,6 +41,12 @@ test("model keeps formal and shadow verdicts isolated and binds identity", () =>
   assert.equal(mismatch.identity.sameAsset, false);
   assert.equal(mismatch.identity.versionMatch, false);
   assert.equal(mismatch.identity.ok, false);
+  for (const version of [undefined, {...sample.asset.version, source_sha256: SHA.slice(0, 16)},
+    {...sample.asset.version, source_file: "source.glb"}]) {
+    const identity = poseEvidenceModel({...sample, asset: {...sample.asset, version}}, opts).identity;
+    assert.equal(identity.versionMatch, null);
+    assert.equal(identity.ok, false);
+  }
 });
 
 test("render has four regions, separate samples, and working locate callbacks", () => {
@@ -63,14 +69,14 @@ test("render has four regions, separate samples, and working locate callbacks", 
   const loc = card.children[4];
   const btn = loc.children[1].children[0].children[0];
   assert.equal(btn.dataset.testid, "vw-pose-loc-btn");
-  assert.match(btn.textContent, /定位 other_03 · DEF-thigh.R 60°/);
+  assert.match(btn.textContent, /查看候选姿态 · DEF-thigh.R 60°/);
   btn.onclick();
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0].bone, "DEF-thigh.R");
   const next = card.children[5];
   assert.equal(next.dataset.testid, "vw-pose-next");
   assert.equal(next.tag, "button");
-  assert.match(next.textContent, /下一步操作：定位最坏部位并复测修复/);
+  assert.match(next.textContent, /下一步操作：查看候选姿态并复核最坏部位/);
   next.onclick();
   assert.equal(calls.length, 2);
   assert.equal(calls[1][1], 0);
