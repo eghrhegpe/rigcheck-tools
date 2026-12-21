@@ -53,13 +53,32 @@ jobs:
       - name: 尝试生成 verified 完整基准（不完整不落盘）
         continue-on-error: true
         run: |
+          set -o pipefail
+          rc=0
           python3 infrastructure/ci/ci_history.py \
             --artifacts ci-history-out/artifacts \
             --expected-from-repo --root . \
-            --baseline-out ci-history-out/ci_test_baseline.json
-      - uses: actions/upload-artifact@v4
+            --baseline-out ci-history-out/ci_test_baseline.json \
+            2>&1 | tee ci-history-out/baseline.log || rc=$?
+          {
+            echo "## CI History"
+            echo "- baseline_rc: $rc"
+            echo ""
+            echo "```text"
+            cat ci-history-out/baseline.log
+            echo "```"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: 上传测试历史
+        uses: actions/upload-artifact@v4
         with:
           name: ci-test-history
-          path: ci-history-out/
+          path: ci-history-out/ci_test_history.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: 上传 verified 基准（仅存在时）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-test-baseline
+          path: ci-history-out/ci_test_baseline.json
           retention-days: 14
           if-no-files-found: ignore
