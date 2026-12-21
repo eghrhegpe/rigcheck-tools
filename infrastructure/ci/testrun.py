@@ -43,6 +43,7 @@ import time
 import inspect
 import io
 import json
+import math
 import re
 import sys
 import traceback
@@ -779,6 +780,34 @@ def _single(path):
 
 CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 
+
+def _parallel_order(paths, weights=None, default=0.14):
+    """并行档按既有 CI 耗时权重降序派发（LPT），输出顺序仍由调用方保留。
+
+    权重来自 `baselines/ci_regression_weights.json`（与 CI 分片同一份实测权重），
+    只影响提交顺序，不改变测试集合、判据或报告顺序。权重缺失/非法时按 default 排。
+    """
+    if weights is None:
+        try:
+            profile = read_json(ROOT / "baselines" / "ci_regression_weights.json")
+            weights = profile.get("seconds") or {}
+            d = profile.get("default_seconds", default)
+            default = float(d) if isinstance(d, (int, float)) and math.isfinite(d) and d > 0 else 0.14
+        except (OSError, ValueError, TypeError):
+            weights, default = {}, 0.14
+
+    def _cost(p):
+        try:
+            rel = p.relative_to(ROOT).as_posix()
+        except ValueError:
+            rel = p.as_posix() if not p.is_absolute() else p.name
+        w = weights.get(rel, weights.get(p.name, default))
+        if not isinstance(w, (int, float)) or not math.isfinite(w) or w <= 0:
+            w = default
+        return (-float(w), p.name)
+
+    return sorted(paths, key=_cost)
+
 # 单文件超时覆盖：慢但会结束的测试。不要塞进 DEFAULT_SLOW——那是「整文件不跑」，
 # 等于又变成看不见（test_side 25 条判据就是这么被藏起来的）。
 # 串行时 240s 够用；--jobs 4 下这两件因抢核翻倍（实测 240.5s 双双踩线），单独放宽到 600。
@@ -996,9 +1025,13 @@ def main():
     if a.jobs > 1:
         # 每个测试都是独立子进程 + 唯一 mkstemp（见 _run_isolated），并行不需要锁。
         submitted = time.monotonic()
+        order = _parallel_order(paths)
+        by_id = {id(p): i for i, p in enumerate(paths)}
         with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as ex:
-            futures = [ex.submit(_one, p, submitted) for p in paths]
-            report = [f.result() for f in futures]
+            futures = [(by_id[id(p)], ex.submit(_one, p, submitted)) for p in order]
+            report = [None] * len(paths)
+            for idx, fut in futures:
+                report[idx] = fut.result()
     else:
         for p in paths:
             if deadline and time.time() > deadline:
