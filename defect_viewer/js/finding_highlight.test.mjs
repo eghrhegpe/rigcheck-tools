@@ -55,6 +55,7 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
   ok(h.includes('mono-num">32') && !h.includes('实际异常数量</dt>'), 'KPI 取 where.count，且不重复出第二行');
   ok(h.includes('未固化'), '缺省映射判据明写未固化');
   ok(h.includes('hud-close') && h.includes('取消高亮 (Esc)'), '可取消提示：关闭按钮 + Esc');
+  ok(h.includes('vw-hl-fold') && h.includes('折叠 / 展开追溯卡'), '追溯卡可折叠：折叠按钮 + 提示');
   const h2 = traceHtml({ code: 'UNWEIGHTED_VERTS', where: { verts: [1], count: 1 } },
                        { mappingSafe: true });
   ok(h2.includes('映射已固化 · SAFE') && h2.includes('全部 1 个'), '全样本 + SAFE 胶囊');

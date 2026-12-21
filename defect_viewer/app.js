@@ -1728,6 +1728,7 @@ let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, su
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
 let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding → 顶点/面高亮叠加层（独立对象，不碰原网格）
+let hlFolded = false;   // 追溯卡折叠态：折叠时只露色点/码/名称，收起读数与证据
 let triIdx = null;   // 舞台三角形索引表（D.triangles.flat() 同引用），面定位高亮用
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
@@ -2900,6 +2901,17 @@ function clearFindingHighlight() {
   const t = $('hlTrace'); if (t) { t.hidden = true; t.innerHTML = ''; }
 }
 
+/* 折叠只收读数/证据，高亮本身不动；随时可展开或取消。 */
+function setHlFolded(folded) {
+  hlFolded = !!folded;
+  const t = $('hlTrace');
+  if (t) {
+    t.classList.toggle('folded', hlFolded);
+    const fold = t.querySelector('.hud-fold');
+    if (fold) fold.setAttribute('aria-expanded', hlFolded ? 'false' : 'true');
+  }
+}
+
 /* 姿态胶囊并入 HUD 底边栏：同一个 DOM 节点搬过去，renderPoseBar 不用改两套。 */
 function attachPoseBar() {
   const pb = $('poseBar'), foot = document.querySelector('#hlTrace .hud-pose-bar');
@@ -2912,7 +2924,14 @@ function detachPoseBar() {
   const vp = $('viewport'); if (vp) vp.appendChild(pb);
 }
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && (hlPts || hlKey)) { clearFindingHighlight(); }
+  if (e.key === 'Escape' && (hlPts || hlKey)) { clearFindingHighlight(); return; }
+  // F 折叠/展开追溯卡；不在输入框时才接管，避免打断键入。
+  const tag = (e.target && e.target.tagName) || '';
+  if ((e.key === 'f' || e.key === 'F') && !/INPUT|TEXTAREA|SELECT/.test(tag)
+    && !e.ctrlKey && !e.metaKey && (hlPts || hlKey)) {
+    e.preventDefault();
+    setHlFolded(!hlFolded);
+  }
 });
 
 function toggleFindingHighlight(f) {
@@ -2966,6 +2985,8 @@ function toggleFindingHighlight(f) {
       clearFindingHighlight();
       if (traceMeta.compactEvidence) $('v3dG1Card')?.querySelector('button')?.focus();
     };
+    const fold = t.querySelector('.hud-fold');
+    if (fold) fold.onclick = () => setHlFolded(!hlFolded);
     if (r.ok && isG1 && uvFaceSelection) {
       const jump = document.createElement('button');
       jump.type = 'button';
@@ -2979,6 +3000,7 @@ function toggleFindingHighlight(f) {
       t.append(jump);
     }
     if (!traceMeta.compactEvidence) attachPoseBar();
+    t.classList.toggle('folded', hlFolded);
     t.hidden = false;
   };
   if (!r.ok) { paint(); return; }

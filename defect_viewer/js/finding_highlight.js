@@ -252,6 +252,7 @@ export function traceHtml(finding, meta = {}) {
   }).join('<br>');
   const compact = meta.compactEvidence;
   return `<header class="hud-head">`
+    + `<button class="hud-fold" data-testid="vw-hl-fold" title="折叠 / 展开追溯卡 (F)" aria-expanded="true" aria-label="折叠或展开追溯卡">⤢</button>`
     + `<span class="hud-dot"></span>` + (compact ? "" : `<code class="hud-code">${escLite(f.code || '?')}</code>`)
     + `<span class="hud-title">${escLite(meta.label || style.name)}</span>`
     + `<button class="hud-close" data-testid="vw-hl-close" title="取消高亮 (Esc)">×</button></header>`

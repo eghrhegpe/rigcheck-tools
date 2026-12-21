@@ -1227,6 +1227,9 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
 .hud-close { background:none; border:none; color:#64748b; cursor:pointer; font-size:15px;
   line-height:1; padding:0 2px; }
 .hud-close:hover { color:#f8fafc; }
+.hud-fold { background:none; border:none; color:#64748b; cursor:pointer; font-size:13px;
+  line-height:1; padding:0 2px; margin-right:2px; }
+.hud-fold:hover { color:#f8fafc; }
 .hud-kpi-row { display:flex; align-items:baseline; justify-content:space-between; gap:8px;
   padding:10px 12px 6px; }
 .hud-kpi { display:flex; align-items:baseline; gap:3px; min-width:0; }
@@ -1253,6 +1256,14 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
   padding:0; display:block; white-space:normal; }
 .hl-trace:not([hidden]) { animation:hudIn .16s ease-out both; }
 @keyframes hudIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+/* 折叠：只留头部（色点/码/名称），收起 KPI、读数、证据、姿态条，避免盖住模型左下角。 */
+.hl-trace.folded { width:auto; max-width:260px; }
+.hl-trace.folded .hud-kpi-row,
+.hl-trace.folded .hud-meta-grid,
+.hl-trace.folded .hud-pose-bar,
+.hl-trace.folded .hl-t-bad,
+.hl-trace.folded .sum-link { display:none; }
+.hl-trace.folded .hud-head { padding:8px 10px; }
 tr.hl-row { cursor: pointer; }
 tr.hl-row:hover td, tr.hl-row:focus td { background: rgba(89,195,255,.10); }
 
