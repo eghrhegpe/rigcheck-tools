@@ -168,6 +168,10 @@ def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=No
     # runner 回收（2026-12-21 实测：Python 3.12 的 run 不会挂死，但孙进程确定存活）。
     import signal
     input_data = opts.pop("input", None)
+    if input_data is not None:
+        if kwargs.get("stdin") is not None:
+            raise ValueError("stdin and input arguments may not both be used.")
+        kwargs["stdin"] = subprocess.PIPE
     check = opts.pop("check", False)
     opts.pop("timeout", None)
     if opts.pop("capture_output", False):

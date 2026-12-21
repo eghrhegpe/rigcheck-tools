@@ -53,6 +53,24 @@ quiet = run_capture([sys.executable, "-c", "print('x')"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 assert quiet.stdout is None and quiet.stderr is None
 
+# 带超时的 Popen 分支也必须像 subprocess.run 一样连接输入管道。
+timed_binary = [sys.executable, "-c",
+                "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()[::-1])"]
+timed_text = [sys.executable, "-c",
+              "import sys; sys.stdout.write(sys.stdin.read()[::-1])"]
+for timeout in (None, 5):
+    for command, payload, as_text in ((timed_binary, b"\x00\xffabc", False),
+                                       (timed_binary, b"", False),
+                                       (timed_text, "裙摆", True),
+                                       (timed_text, "", True)):
+        echoed = run_capture(command, timeout=timeout, input=payload, text=as_text)
+        assert echoed.returncode == 0 and echoed.stdout == payload[::-1], echoed
+    try:
+        run_capture(timed_binary, timeout=timeout, input=b"x", stdin=subprocess.DEVNULL, text=False)
+        raise AssertionError("explicit stdin and input must conflict")
+    except ValueError as exc:
+        assert "stdin" in str(exc) and "input" in str(exc), exc
+
 # inherit=True：继承当前 stdio（终端直出），等效旧 `subprocess.run(cmd)`，返回里没有捕获流
 inh = run_capture([sys.executable, "-c", "import sys; sys.exit(5)"], inherit=True)
 assert inh.returncode == 5 and inh.stdout is None and inh.stderr is None, inh
