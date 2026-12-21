@@ -412,6 +412,8 @@ async function openVariant3D(obj, dir, verified = null) {
     return;
   }
   const seq = ++_previewSeq;
+  const stageMove = (state, patch = {}) => { if (typeof _stageMove === 'function') _stageMove(state, patch); };
+  const prevStage = (typeof _stageState === 'object' && _stageState) ? _stageState : {};
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && _vActiveObj === obj;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
   const prevObj = _vActiveObj;
@@ -422,9 +424,9 @@ async function openVariant3D(obj, dir, verified = null) {
   const sameLoaded = !verified && prevObj === obj && dataUrl === DATA && !D.load_error;
   const sid = {seq, asset_id: dir, version_id: obj, evidence_id: verified?.report?.evidence_ref_id || null, error: null};
   if (sameLoaded) {
-    _stageMove('READY', {...sid, source_hash: _stageState.asset_id === dir && _stageState.version_id === obj ? _stageState.source_hash : null});
+    stageMove('READY', {...sid, source_hash: prevStage.asset_id === dir && prevStage.version_id === obj ? prevStage.source_hash : null});
   } else {
-    _stageMove('IDENTITY_RESERVED', {...sid, source_hash: null});
+    stageMove('IDENTITY_RESERVED', {...sid, source_hash: null});
     if (mesh) mesh.visible = false;
     if (wire) wire.visible = false;
     if (edgeLines) edgeLines.visible = false;   // 旧缺陷管别留在空舞台上
@@ -438,7 +440,7 @@ async function openVariant3D(obj, dir, verified = null) {
   _vModeByStage.variant = want;
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
-  if (!sameLoaded) _stageMove('FULL_GEOMETRY_PREPARING', {seq});
+  if (!sameLoaded) stageMove('FULL_GEOMETRY_PREPARING', {seq});
   const ok = await switchData(dataUrl, {force:!!verified});
   // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
   // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
@@ -449,7 +451,7 @@ async function openVariant3D(obj, dir, verified = null) {
       if (mesh) mesh.visible = false;
       if (wire) wire.visible = false;
       const err = D.load_error ? String(D.load_error) : '未返回本版数据';
-      _stageMove('ERROR', {seq, error: err});
+      stageMove('ERROR', {seq, error: err});
       $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
         + '<span style="color:#e5484d">读数加载失败：' + esc(err) + '（画面已清空，不代表空模型）</span><br>'
         + (verified ? '' : '<span style="color:var(--dim)">可重试：重选同一版会强制重取，不用刷新页面</span>');
@@ -466,13 +468,13 @@ async function openVariant3D(obj, dir, verified = null) {
     return;
   }
   if (!borrow3DToVariant()) return;
-  if (!sameLoaded) _stageMove('FULL_GEOMETRY_READY', {seq});
+  if (!sameLoaded) stageMove('FULL_GEOMETRY_READY', {seq});
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => verified ? x.model_ref === verified.model : x.name === obj) || {};
   const stageSourceHash = vv.src_sha || D.g1_evidence?.src_sha || verified?.report?.src_sha || null;
-  _stageMove('ATOMIC_COMMIT', {seq, source_hash: stageSourceHash});
+  stageMove('ATOMIC_COMMIT', {seq, source_hash: stageSourceHash});
   // 未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
   // 不能把「没跑探针」显示成绿色 0 可疑；用现算 parts 兜底并标注未登记。
   const calcParts = !vv.registered && Array.isArray(D.parts) ? D.parts : null;
@@ -502,7 +504,7 @@ async function openVariant3D(obj, dir, verified = null) {
   _vPicked = null;             // 换版后旧选中件失效
   renderVariantGuide();        // 指导栏按当前模式重算
   loadG1EvidenceCard(obj, dir, D, isCurrent, verified);
-  _stageMove('READY', {seq, source_hash: stageSourceHash});
+  stageMove('READY', {seq, source_hash: stageSourceHash});
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
   requestAnimationFrame(resize);
   // 深链直达 vtab=3d 时，首帧 resize 可能早于 v3d-open 布局生效（canvas 停在 300×150 → 空白舞台）。
