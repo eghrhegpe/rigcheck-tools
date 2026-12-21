@@ -339,3 +339,32 @@ env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-
 env -u PYTHONPATH python3 -m pytest -q tests/test_bind_audit.py
 python3 toollint.py --tier fast
 ```
+
+
+## 2026-12-21 NLA 混合模式 / influence（静态、blend 斜坡、Animated Influence）矩阵（真实 Blender 回归）
+
+- 新增独立夹具 `fixtures/make_nla_blend_fixture.py`（`BlendArm`，1 套非 Rigify 全 XYZ 18 骨、7 网格、2 个 Action、2 条 NLA Track）：
+  - `blend_base`（amp 0.30、phase 1，覆盖 `DEF-upper_arm.L`/`DEF-forearm.L`/`DEF-thigh.L`/`DEF-shin.L`/`DEF-foot.L`）挂 `base_track/base_strip`（REPLACE，`use_animated_influence=False`）；
+  - `blend_mod`（amp 0.15、phase 3，覆盖左臂重叠骨 + `DEF-upper_arm.R`/`DEF-forearm.R`/`DEF-hand.R`）挂 `mod_track/mod_strip`（默认 ADD，`use_animated_influence=True`，Strip 本地 `fcurves["influence"]` 为 LINEAR 键 `(1,0.15),(9,0.85),(17,0.30),(25,0.70)`）；场景帧 1..25，默认帧 9，无 active Action。
+  - 生成输出：`armatures=1 meshes=7 bones=18 actions=2 nla_tracks=2 animated_influence=True`。
+- Blender 5.2.5 实测语义（已写入探针断言锁定）：
+  - 混合模式（帧 9、影响 1.0）：REPLACE→mod；ADD→base+mod；SUBTRACT→base-mod（mod-only 骨为负）；MULTIPLY→base*mod（mod-only 骨为 0，base-only 未被 mod 触达的通道保持 base）；COMBINE 在 euler/location 通道上等于 ADD（文档 default 分支 `lower+(value-default)*infl`，default=0）。
+  - 影响开关互斥：`use_animated_influence=True` 时权重取 `strip.fcurves["influence"]` 曲线值，`blend_in/blend_out` 斜坡被忽略；`use_animated_influence=False` 时影响曲线被忽略、权重恒 1.0（`strip.influence` 属性只读回显示值），`blend_in/blend_out` 斜坡生效（`blend_in=blend_out=6` 时帧 1/4/7/13/19/22/25 有效影响 = 0/0.5/1/1/1/0.5/0）。直接写 `strip.influence` 属性不会进入求值；静态影响需 `use_animated_influence=True` + 单键 CONSTANT 曲线。
+  - 斜坡 REPLACE 姿态 = `base + w*(mod-base)`；Animated Influence 拟合 `base + w*(mod-base)`（REPLACE）与 `base + w*mod`（ADD），非均匀键下各帧 `strip.influence` 回读与曲线值一致（0.15/0.5/0.85/0.575/0.3/0.5/0.7）。
+- 生产代码最小改动：`core/anim_action_eval.py::_strip_timing` 新增 `blend_in/blend_out/use_auto_blend/influence/use_animated_influence` 五字段，使 `build_action_plan()["timing"]` 完整记录影响语义，且只差影响参数的多引用会触发 `timing_differs`；`tests/test_anim_action_contract.py` 新增同名纯逻辑契约并登记 CASES（11 passed）。
+- 新增探针与回归 `tests/nla_blend_probe.py` + `tests/test_nla_blend_blender.py`：
+  - 语义/影响矩阵：5 种混合模式、静态影响 0/0.25/0.5/1.0、斜坡 7 帧、Animated Influence 2 模式 × 7 帧全部与直接 Action 参考逐通道公式一致；并锁定 `flag_off_ignores_curve`/`flag_on_ignores_ramp`（帧 4 权重取曲线 0.4125 而非斜坡 0.5）及模式两两姿态摘要互异（COMBINE 与 ADD 同摘要）。
+  - 求值链：`build_action_plan("blend_mod")` 解析 `domain=nla_scene`、`timing.use_animated_influence=True`、`influence≈0.85`；`ActionEvaluationContext` 在 base 轨静音（lower=rest）下按 step=4 采样帧 1/5/9/13/17/21/25，姿态等于 `w*blend_mod(f)`，退出后完整快照与进入前一致。
+  - 审计隔离矩阵：默认 Animated ADD 帧9、Animated REPLACE 帧13、静态影响 0.5 帧9、MULTIPLY 帧9、blend 斜坡帧4 五种状态分别运行 `bind_audit --arm BlendArm`；进入/退出完整快照（姿态 mode/basis/世界矩阵、Action/slot/NLA/Track/Strip 全部参数含 `blend_in/out/use_auto_blend/influence/use_animated_influence` 与 Strip 本地 F-Curve 键签名、帧、活动对象）完全一致，审计后跨帧回刷再比对基线；6 次正常审计读数摘要一致、5 种状态基线姿态摘要两两不同；`audit_hair` 异常注入后完整恢复，异常后再审计摘要一致。
+  - 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS`（现 21 项）；未修改 G1–G10 阈值/判词，未扩充 `core/pose_state.py` API。
+- 残余风险（未覆盖）：`use_auto_blend=True` 且存在相邻重叠 Strip 的自动斜坡（无相邻 Strip 时实测不产生斜坡，仅记录参数）；Animated Influence 与 `blend_in/out` 原生不可叠加（开关互斥，已锁定实测语义）；多 Track 多条 Animated Strip Time 曲线与 `use_animated_time_cyclic`；Rigify/Metarig 资产下的 NLA 混合组合；场景级副作用清理与检测链统一状态哈希（P2 暂缓）。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_nla_blend
+env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-runtime/blender-5.2.5-linux-x64/blender \\
+  xvfb-run -a python3 -W ignore infrastructure/ci/testrun.py \\
+  --single tests/test_nla_blend_blender.py --json /tmp/nla_blend.json
+env -u PYTHONPATH python3 -m pytest -q tests/test_anim_action_contract.py
+python3 toollint.py --tier fast
+```

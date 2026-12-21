@@ -331,11 +331,41 @@ def test_all_anim_tools_import_without_scene_or_cli_side_effects():
     assert not bad, bad[:10]
 
 
+def test_strip_timing_records_blend_and_influence_metadata():
+    """Strip 混合/影响参数必须进入计划 timing；只差影响参数的两次引用也要标记 timing_differs。"""
+    act = _Act("walk_ik", rng=(1, 25))
+
+    def _mk(name, influence, animated):
+        s = _Strip(act, name=name, frame_start=1, frame_end=25,
+                   action_frame_start=1, action_frame_end=25)
+        s.blend_type = "MULTIPLY"
+        s.blend_in = 6.0
+        s.blend_out = 4.0
+        s.use_auto_blend = False
+        s.influence = influence
+        s.use_animated_influence = animated
+        return s
+
+    s1 = _mk("s1", 0.5, True)
+    plan = build_action_plan(_Arm([_Track("track_a", [s1])]), [act])[0]
+    t = plan["timing"]
+    assert t["blend_type"] == "MULTIPLY"
+    assert t["blend_in"] == 6.0 and t["blend_out"] == 4.0
+    assert t["use_auto_blend"] is False
+    assert t["influence"] == 0.5 and t["use_animated_influence"] is True
+    # 默认采样域仍是可解析的 nla_scene：Animated Influence 只改权重，不改时间映射。
+    assert plan_sampling_domain(plan) == SAMPLING_NLA_SCENE
+    s2 = _mk("s2", 1.0, False)
+    plan2 = build_action_plan(_Arm([_Track("ta", [s1]), _Track("tb", [s2])]), [act])[0]
+    assert plan2["ambiguous"] is True and plan2["timing_differs"] is True
+
+
 CASES = [("动作帧窗取整与步长", test_action_window_rounds_and_steps),
          ("NLA 多引用保留与歧义标记", test_build_action_plan_keeps_all_nla_refs_and_flags_ambiguity),
          ("NLA 多引用/时间偏移/Slot 归属", test_nla_multiref_same_action_timing_and_slot_ownership),
          ("NLA 实际时间映射采样域", test_plan_sampling_window_maps_nla_scene_and_preserves_action_local),
          ("NLA repeat 与 animated strip time", test_nla_repeat_and_animated_strip_time_domain),
+         ("Strip 混合/影响参数进计划", test_strip_timing_records_blend_and_influence_metadata),
          ("采样迭代不偷改场景帧", test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly),
          ("形变度量单源与压缩口径", test_measure_edge_deform_shared_metrics),
          ("三探针共用动作执行/度量层", test_three_probes_use_shared_action_and_metric_layer),
