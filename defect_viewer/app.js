@@ -131,14 +131,17 @@ function _stageHidePreview(seq) {
   _stagePreviewSeq = null;
   _stagePreviewUrl = null;
 }
-function _variantCheapPreview(pm, obj) {
-  const hit = ((pm && pm.pngs) || []).find(x => stemOf(x.in) === stemOf(obj) && x.preview);
-  if (!hit) return null;
-  const bytes = Number(hit.preview_bytes) || 0;
-  const w = Number(hit.preview_w) || 0, h = Number(hit.preview_h) || 0;
-  if (bytes > _PREVIEW_MAX_BYTES) return null;
-  if (w > 0 && h > 0 && w * h > _PREVIEW_MAX_PIXELS) return null;
-  return hit.preview;
+function _variantCheapPreview(pm, obj, path) {
+  const key = stemOf(obj);
+  const hit = ((pm && pm.pngs) || []).find(x => stemOf(x.in) === key && x.preview);
+  if (hit) {
+    const bytes = Number(hit.preview_bytes) || 0;
+    const w = Number(hit.preview_w) || 0, h = Number(hit.preview_h) || 0;
+    if (bytes <= _PREVIEW_MAX_BYTES && !(w > 0 && h > 0 && w * h > _PREVIEW_MAX_PIXELS)) return hit.preview;
+  }
+  const row = ((pm && pm.variants) || []).find(v => v.preview_url
+    && (v.name === obj || v.model_ref === obj || v.model_ref === path || stemOf(v.name) === key));
+  return row ? row.preview_url : null;
 }
 function _stageStageRender(seq) {
   _stageHidePreview();
@@ -548,7 +551,7 @@ async function openVariant3D(obj, dir, verified = null) {
     pmPre.then(pm => {
       if (!isCurrent() || dataDone) return;
       if (_stageState().state !== 'FULL_GEOMETRY_PREPARING') return;
-      const pv = _variantCheapPreview(pm, obj);
+      const pv = _variantCheapPreview(pm, obj, path);
       if (pv && stageMove('PREVIEW_VISIBLE', {seq})) _stageShowPreview(seq, pv);
     });
   }

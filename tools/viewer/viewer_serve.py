@@ -1096,6 +1096,31 @@ def _viewer_three_cache(adir, canonical, *, reports=None):
     return str(_viewer_three_cache_dir(adir, reports=reports) / (text_digest(canonical) + "_three.json"))
 
 
+def _obj_preview_png(adir, canonical, src):
+    """低成本 OBJ 速写预览：按源件 mtime/size 落盘缓存，纯 Python 渲染 PNG。"""
+    st = os.stat(src)
+    sig = f"{st.st_mtime_ns}_{st.st_size}"
+    d = os.path.join(REPORTS, "part", adir, ".obj-preview")
+    fp = os.path.join(d, text_digest(canonical) + "_" + text_digest(sig) + ".png")
+    try:
+        if os.path.isfile(fp):
+            with open(fp, "rb") as fh:
+                return fh.read()
+    except OSError:
+        pass
+    from tools.viewer.obj_preview import render_obj_preview
+    body = render_obj_preview(src)
+    try:
+        os.makedirs(d, exist_ok=True)
+        tmp = fp + f".{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(body)
+        os.replace(tmp, fp)
+    except OSError as e:
+        _oplog("obj-preview cache write failed: %s", e)
+    return body
+
+
 def _stage_parts_snapshot(pj):
     try:
         body = Path(pj).read_bytes()
@@ -1289,6 +1314,9 @@ def _partmap(adir):
                  "format": os.path.splitext(n)[1].lower().lstrip("."),
                  "url_md": "/" + quote(md["dir"] + "/" + n),
                  "src_sha": _src_sha(_asset_file("", os.path.join(md["dir"], n)) or "")}
+            if e["format"] == "obj" and e.get("model_ref"):
+                e["preview_url"] = ("/api/obj-preview?dir=" + quote(adir)
+                                    + "&obj=" + quote(e["model_ref"]) + "&exact=1")
             jp = os.path.join(pdir, read_stem + "_parts.json")
             if os.path.isfile(jp):
                 try:
@@ -2645,6 +2673,7 @@ _GET_ROUTES = {
     '/api/critique': '_get_critique',
     '/api/partmap': '_get_partmap',
     '/api/obj-three': '_get_obj_three',
+    '/api/obj-preview': '_get_obj_preview',
     '/api/area3d': '_get_area3d',
     '/api/uv': '_get_uv',
     '/api/uvmesh': '_get_uvmesh',
@@ -2951,6 +2980,33 @@ class Handler(SimpleHTTPRequestHandler):
     def _get_partmap(self):
         qs = parse_qs(urlparse(self.path).query)
         return self._json(_partmap(qs.get("dir", [""])[0]))
+
+    def _get_obj_preview(self):
+        qs = parse_qs(urlparse(self.path).query)
+        adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
+        err = _asset_dir_ok(adir)
+        if err:
+            return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+        rec = _status_asset(adir)
+        if rec is None:
+            return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+        match = _registered_model(rec, rel, strict=qs.get("exact") == ["1"])
+        if match is None:
+            return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+        src, _md, _name, canonical = match
+        if os.path.splitext(src)[1].lower() != ".obj":
+            return self._json({"error": "速写预览仅支持 OBJ"}, 415)
+        try:
+            body = _obj_preview_png(adir, canonical, src)
+        except Exception as e:
+            return self._json({"error": f"OBJ 预览生成失败: {type(e).__name__}: {e}"}, 500)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+        return
 
     def _get_obj_three(self):
         qs = parse_qs(urlparse(self.path).query)

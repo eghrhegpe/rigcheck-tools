@@ -831,6 +831,18 @@ async def task_switch_variant(viewer, shots: Path):
     return await _page(viewer, url, run)
 
 
+def _stage_path_matches(path, base):
+    """核心迁移序列比对：允许在 PREPARING 与 READY/ERROR 之间多出低成本预览态。"""
+    seq = list(path)
+    if "PREVIEW_VISIBLE" in seq:
+        i = seq.index("PREVIEW_VISIBLE")
+        if (i == 0 or seq[i - 1] != "FULL_GEOMETRY_PREPARING" or i + 1 >= len(seq)
+                or seq[i + 1] not in ("FULL_GEOMETRY_READY", "ERROR")):
+            return False
+        seq.pop(i)
+    return seq == list(base)
+
+
 async def task_stage_load_failure_retry(viewer, shots: Path):
     name = "stage_load_failure_retry"
     url = viewer.url("small")
@@ -886,7 +898,8 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
             "two_variants_listed": bool(active) and bool(target),
             "target_clicked": bool(clicked),
             "failure_state_entered": bool(err_seen) and st_err.get("state") == "ERROR",
-            "failure_transition_order": err_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "ERROR"],
+            "failure_transition_order": _stage_path_matches(
+                err_path, ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "ERROR"]),
             "failure_no_illegal_transitions": not (st_err.get("violations") or []),
             "failure_render_not_held": st_err.get("render_held") is False,
             "failure_keeps_target_identity": st_err.get("asset_id") == (before.get("stageState") or {}).get("asset_id")
@@ -900,8 +913,9 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
                 and (old_stem in new_stem or old_stem not in failed.get("v3dSummary", "")),
             "retry_clicked": bool(clicked_retry),
             "retry_reaches_ready": bool(ready_seen) and st_ok.get("state") == "READY" and st_ok.get("error") is None,
-            "retry_transition_order": ok_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
-                                                  "FULL_GEOMETRY_READY", "ATOMIC_COMMIT", "READY"],
+            "retry_transition_order": _stage_path_matches(
+                ok_path, ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                          "FULL_GEOMETRY_READY", "ATOMIC_COMMIT", "READY"]),
             "retry_no_illegal_transitions": not (st_ok.get("violations") or []),
             "retry_render_committed": st_ok.get("render_held") is False,
             "retry_same_target_identity": st_ok.get("asset_id") == st_err.get("asset_id")
@@ -936,6 +950,112 @@ def _write_synthetic_preview(viewer):
         "in": target_rel, "tag": f"{tstem}_p", "total_parts": 1, "pngs": ["front.png"]},
         ensure_ascii=False), encoding="utf-8")
     return a, tstem
+
+
+def _clear_synthetic_preview(viewer):
+    import glob as _glob
+    a = viewer.assets["small"]
+    pdir = viewer.reports / f"{a['asset']}_parts"
+    for fp in _glob.glob(str(pdir / "*.png")) + _glob.glob(str(pdir / "*_meta.json")):
+        try:
+            Path(fp).unlink()
+        except OSError:
+            pass
+    return a
+
+
+def _target_stem(a):
+    stem = Path(a["obj_name"]).stem
+    targets = [Path(r).stem for r in (a.get("obj_rels") or [])]
+    return next((x for x in targets if x != stem), "")
+
+
+async def task_stage_preview_generated_obj(viewer, shots: Path):
+    name = "stage_preview_generated_obj"
+    a = _clear_synthetic_preview(viewer)
+    tstem = _target_stem(a)
+    url = viewer.url("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        active = next((p.get("name") for p in picks if p.get("on") and p.get("name")), "")
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not active or not target:
+            marks = await _marks(cdp)
+            return _rec(name, False, ["无分色 PNG 时延迟几何响应，确认 OBJ 速写预览先显"], None, None,
+                        before, marks, [str(shot_before)], {"two_variants_listed": False})
+        await cdp.ev("""(() => {
+          const orig = window.fetch;
+          window.fetch = function(u, opts) {
+            const s = String(u);
+            const hit = s.includes('/api/obj-three') && s.includes(%s);
+            if (!hit) return orig.apply(this, arguments);
+            window.__acceptMarks.marks.previewAction = performance.now();
+            return new Promise((resolve, reject) => setTimeout(() => {
+              window.__acceptMarks.marks.previewReleased = performance.now();
+              orig.call(this, u, opts).then(resolve, reject);
+            }, 1800));
+          };
+        })()""" % json.dumps(tstem), await_promise=False, on_error="dict")
+        clicked = await _click_variant_chip(cdp, target)
+        seen_preview = await cdp.wait(
+            "(() => { const s = window.__V && window.__V.stageState && window.__V.stageState();"
+            " if (!s || s.state !== 'PREVIEW_VISIBLE' || s.preview_visible !== true) return false;"
+            " if (!String(s.preview_url || '').includes('/api/obj-preview')) return false;"
+            " const im = document.querySelector('#v3dCheapPreview img');"
+            " return !!(im && im.complete && im.naturalWidth > 0); })()", 12000)
+        mid = await _obs(cdp)
+        shot_preview = shots / f"{name}_preview.png"
+        await cdp.shot(str(shot_preview))
+        ready = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'READY'"
+            " && window.__V.counts && window.__V.counts().meshVisible === true)", 30000)
+        await asyncio.sleep(0.2)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        m = marks.get("marks") or {}
+        duration = ((m.get("previewReleased") - m.get("previewAction"))
+                    if m.get("previewReleased") is not None and m.get("previewAction") is not None else None)
+        st_mid = mid.get("stageState") or {}
+        st_ok = after.get("stageState") or {}
+        mid_path = [h.get("state") for h in st_mid.get("history") or [] if h.get("seq") == st_mid.get("seq")]
+        ok_path = [h.get("state") for h in st_ok.get("history") or [] if h.get("seq") == st_ok.get("seq")]
+        pv_mid = mid.get("cheapPreview") or {}
+        pv_ok = after.get("cheapPreview") or {}
+        checks = {
+            "two_variants_listed": bool(active) and bool(target),
+            "target_clicked": bool(clicked),
+            "generated_preview_state_entered": bool(seen_preview) and st_mid.get("state") == "PREVIEW_VISIBLE",
+            "generated_preview_is_obj_endpoint": "/api/obj-preview" in str(st_mid.get("preview_url") or ""),
+            "generated_preview_image_decoded": pv_mid.get("imgReady") is True and pv_mid.get("hidden") is False,
+            "generated_preview_render_held": st_mid.get("render_held") is True
+                and mid.get("meshVisible") is not True,
+            "generated_preview_transition_order": mid_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                               "PREVIEW_VISIBLE"],
+            "generated_preview_no_illegal_transitions": not (st_mid.get("violations") or []),
+            "commit_reaches_ready": bool(ready) and st_ok.get("state") == "READY",
+            "commit_transition_order": ok_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                    "PREVIEW_VISIBLE", "FULL_GEOMETRY_READY",
+                                                    "ATOMIC_COMMIT", "READY"],
+            "commit_preview_removed": st_ok.get("preview_visible") is False and pv_ok.get("hidden") is True,
+            "commit_full_geometry_visible": after.get("meshVisible") is True and (after.get("verts") or 0) > 0,
+            "target_identity_kept": st_ok.get("version_id") == target and bool(st_ok.get("source_hash")),
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["无分色 PNG 的 OBJ 版本：延迟几何响应，确认先显示 /api/obj-preview 速写预览",
+                                  "完整几何返回后同帧撤预览并进入 READY"],
+                       duration, duration, after, marks,
+                       [str(shot_before), str(shot_preview), str(shot_after)], checks),
+                "before": before, "preview": mid, "after": after}
+
+    return await _page(viewer, url, run)
 
 
 async def task_stage_preview_visible(viewer, shots: Path):
@@ -1238,10 +1358,11 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
             "stage_identity_bound": bool(page_stage.get("asset_id") and page_stage.get("version_id")
                                          and page_stage.get("source_hash")),
             "stage_evidence_bound": page_stage.get("evidence_id") == g1.get("ref_id"),
-            "stage_transition_path_ordered": [h.get("state") for h in page_stage.get("history") or []
-                                              if h.get("seq") == page_stage.get("seq")]
-                == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "FULL_GEOMETRY_READY",
-                    "ATOMIC_COMMIT", "READY"],
+            "stage_transition_path_ordered": _stage_path_matches(
+                [h.get("state") for h in page_stage.get("history") or []
+                 if h.get("seq") == page_stage.get("seq")],
+                ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "FULL_GEOMETRY_READY",
+                 "ATOMIC_COMMIT", "READY"]),
             "stage_no_illegal_transitions": not (page_stage.get("violations") or []),
             "stage_render_committed": page_stage.get("render_held") is False,
         }
@@ -1404,6 +1525,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                 ("rapid_variant_switch_late_response",
                  lambda: task_rapid_variant_switch_late_response(viewer, shots_dir)),
                 ("stage_load_failure_retry", lambda: task_stage_load_failure_retry(viewer, shots_dir)),
+                ("stage_preview_generated_obj", lambda: task_stage_preview_generated_obj(viewer, shots_dir)),
                 ("stage_preview_visible", lambda: task_stage_preview_visible(viewer, shots_dir)),
                 ("stage_preview_error_fallback", lambda: task_stage_preview_error_fallback(viewer, shots_dir)),
                 ("rapid_asset_switch", lambda: task_rapid_asset_switch(viewer, data_file, shots_dir)),

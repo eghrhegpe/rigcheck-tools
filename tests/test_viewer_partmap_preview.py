@@ -14,6 +14,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from tools.viewer import viewer_serve as vs  # noqa: E402
+from tools.viewer.obj_preview import render_obj_preview  # noqa: E402
 
 
 def _png(w=4, h=3):
@@ -45,20 +46,32 @@ class PartmapPreviewTest(unittest.TestCase):
                  mock.patch.object(vs, "_asset_file", side_effect=lambda _a, p: str(root / p)):
                 out = vs._partmap("角色")
             row = next(r for r in out["pngs"] if r.get("tag") == "v1_p")
-            return row
+            return row, out
 
     def test_existing_png_exposes_preview_url_and_dimensions(self):
-        row = self._run(True)
+        row, out = self._run(True)
         self.assertEqual(row["preview"], "/_rigcheck/reports/角色_parts/front.png")
         self.assertEqual(row["preview_bytes"], len(_png()))
         self.assertEqual((row["preview_w"], row["preview_h"]), (4, 3))
+        vrow = out["variants"][0]
+        self.assertEqual(vrow["preview_url"], "/api/obj-preview?dir=%E8%A7%92%E8%89%B2&obj=v1.obj&exact=1")
 
     def test_missing_png_returns_null_preview_without_fake_url(self):
-        row = self._run(False)
+        row, out = self._run(False)
         self.assertIsNone(row["preview"])
         self.assertEqual(row["preview_bytes"], 0)
         self.assertIsNone(row["preview_w"])
         self.assertIsNone(row["preview_h"])
+        self.assertTrue(out["variants"][0]["preview_url"].startswith("/api/obj-preview?"))
+
+    def test_obj_preview_renders_png_without_blender(self):
+        with tempfile.TemporaryDirectory() as td:
+            fp = Path(td) / "tri.obj"
+            fp.write_text("v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n", encoding="ascii")
+            body = render_obj_preview(str(fp), width=64, height=48)
+        self.assertTrue(body.startswith(b"\x89PNG\r\n\x1a\n"))
+        w, h = struct.unpack(">II", body[16:24])
+        self.assertEqual((w, h), (64, 48))
 
 
 if __name__ == "__main__":
