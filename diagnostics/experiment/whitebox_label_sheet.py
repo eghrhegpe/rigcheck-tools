@@ -17,8 +17,10 @@
     label = "A"  合理建模结构，规则误报
     label = "?"  证据不足，暂时无法判断
 
-`--labels` 可传入 `{id: "T"|"A"|"?"}`（JSON）计算各规则的精确率
-`T / (T + A)`（未标与 ? 不计）；召回率仍需抽查未触发分件，本工具不伪造。
+每个资产另等距抽取至多 5 个**未触发提醒的分件**作为抽查对照（rule=CONTROL）：
+若对照分件被标成 T，就是一次漏检样本。`--labels` 可传入 `{id: "T"|"A"|"?"}`
+（JSON）计算各提醒规则的精确率 `T / (T + A)`（未标与 ? 不计），并统计对照分件里
+的漏检个数；召回率需按抽样比例加权，本工具只给出各资产的抽样比例，不伪造总召回。
 不改资产、reports/、生产常量与判词。
 """
 
@@ -37,6 +39,7 @@ EXPERIMENT = "whitebox_label_sheet"
 DEFAULT_REPORTS = "/home/user/dev/rigcheck-reports/gate"
 DEFAULT_ASSET_ROOT = "/home/user/dev/AI-3d-model-library"
 VALID_LABELS = ("T", "A", "?")
+CONTROL_PARTS_PER_ASSET = 5
 
 
 def extract_asset(src_path, report_path=None):
@@ -48,30 +51,57 @@ def extract_asset(src_path, report_path=None):
     pa = part_peek.analyze(src_path, vertex_maps=True, topo=topo, with_bowtie=False)
     parts = pa.get("parts") or []
     key = str(report_path) if report_path else Path(src_path).name
+    def part_fields(idx, p2):
+        bbox = p2.get("bbox") or []
+        center = None
+        if len(bbox) == 6:
+            center = [round((bbox[k] + bbox[k + 1]) / 2.0, 3) for k in (0, 2, 4)]
+        return {
+            "part": idx,
+            "severity": p2.get("severity"),
+            "reason": p2.get("severity_reason") or p2.get("suspect") or "",
+            "faces": p2.get("faces"),
+            "verts": p2.get("verts"),
+            "topo": p2.get("topo"),
+            "hole_ratio": p2.get("hole_ratio"),
+            "nm_ratio": p2.get("nm_ratio"),
+            "bbox": bbox,
+            "center": center,
+            "label": None,
+        }
+
     items = []
+    flagged = set()
     for idx, p in enumerate(parts):
         sev = p.get("severity")
         if sev not in ("ERR", "WARN"):
             continue
-        bbox = p.get("bbox") or []
-        center = None
-        if len(bbox) == 6:
-            center = [round((bbox[k] + bbox[k + 1]) / 2.0, 3) for k in (0, 2, 4)]
-        items.append({
-            "id": f"{key}#PART#{idx}",
-            "rule": "PART_SUSPECT" if sev == "ERR" else "PART_WARN",
-            "part": idx,
-            "severity": sev,
-            "reason": p.get("severity_reason") or p.get("suspect") or "",
-            "faces": p.get("faces"),
-            "verts": p.get("verts"),
-            "topo": p.get("topo"),
-            "hole_ratio": p.get("hole_ratio"),
-            "nm_ratio": p.get("nm_ratio"),
-            "bbox": bbox,
-            "center": center,
-            "label": None,
-        })
+        flagged.add(idx)
+        it = {"id": f"{key}#PART#{idx}",
+              "rule": "PART_SUSPECT" if sev == "ERR" else "PART_WARN"}
+        it.update(part_fields(idx, p))
+        items.append(it)
+    # 未触发提醒分件的等距抽查（覆盖件号范围；不是随机抽样，不据此直接报无偏召回）。
+    unflagged = [i for i in range(len(parts)) if i not in flagged]
+    n_ctrl = min(CONTROL_PARTS_PER_ASSET, len(unflagged))
+    controls = []
+    if n_ctrl:
+        if n_ctrl == 1:
+            picks = [unflagged[len(unflagged) // 2]]
+        else:
+            picks = []
+            for k in range(n_ctrl):
+                pos = round((k + 0.5) * len(unflagged) / n_ctrl - 0.5)
+                pos = max(0, min(len(unflagged) - 1, pos))
+                while pos in picks:
+                    pos = (pos + 1) % len(unflagged)
+                picks.append(pos)
+            picks = [unflagged[pos] for pos in picks]
+        for idx in sorted(picks):
+            it = {"id": f"{key}#CTRL#{idx}", "rule": "CONTROL", "control": True}
+            it.update(part_fields(idx, parts[idx]))
+            items.append(it)
+            controls.append(idx)
     mp = bs._mesh_parts(pa, topo.faces)
     checks = []
     rows = bs.buried_sheet_rows(mp, checks) or []
@@ -90,7 +120,10 @@ def extract_asset(src_path, report_path=None):
             "target_faces": (parts[i].get("faces") if i < len(parts) else None),
             "label": None,
         })
-    return {"asset": src_path, "key": key, "parts_total": len(parts), "items": items}
+    return {"asset": src_path, "key": key, "parts_total": len(parts),
+            "flagged_part_count": len(flagged), "control_parts": controls,
+            "control_sampling_fraction": (len(controls) / len(unflagged)) if unflagged else None,
+            "items": items}
 
 
 def score_alert_items(items, labels):
@@ -108,6 +141,9 @@ def score_alert_items(items, labels):
             rec[lbl] += 1
     out = {}
     for rule, rec in sorted(by_rule.items()):
+        if rule == "CONTROL":
+            out[rule] = dict(rec, precision=None, missed_defects=rec["T"])
+            continue
         decided = rec["T"] + rec["A"]
         out[rule] = dict(rec, precision=(rec["T"] / decided) if decided else None)
     return out
@@ -171,6 +207,7 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0):
                 "assets": len(assets),
                 "part_alerts": sum(1 for it in items if it["rule"].startswith("PART_")),
                 "buried_alerts": sum(1 for it in items if it["rule"] == "BURIED_SHEET"),
+                "control_parts": sum(1 for it in items if it["rule"] == "CONTROL"),
             },
             "label_summary": score_alert_items(items, labels) if labels else None}
 
@@ -179,25 +216,34 @@ def to_markdown(doc):
     c = doc["counts"]
     lines = ["# 白模候选证据标注表（逐件/逐对）", "",
              "- 入口：`diagnostics/experiment/whitebox_label_sheet.py`（只读）",
-             "- 资产 %d；逐件提醒候选 %d 条；埋入对候选 %d 条" % (
-                 c["assets"], c["part_alerts"], c["buried_alerts"]),
+             "- 资产 %d；逐件提醒候选 %d 条；埋入对候选 %d 条；未提醒抽查对照 %d 条" % (
+                 c["assets"], c["part_alerts"], c["buried_alerts"], c.get("control_parts", 0)),
              "- 标注口径：`T` = 确认目标缺陷；`A` = 合理结构（规则误报）；`?` = 证据不足。"
              "标签写入 JSON 的 `labels` 或外部 labels 文件后用 `--labels` 计分。",
-             "- 召回率不在本表内：它需要抽查未触发提醒的分件；本表只支持计算已触发项的精确率。",
+             "- 召回率需要按对照抽样比例加权：各资产的 `control_sampling_fraction` 记在 JSON 中；"
+             "本表只给出对照分件里的漏检计数与提醒项精确率。",
              ""]
     if doc.get("label_summary"):
         lines += ["## 标注计分（T / (T+A)）", "",
                   "| 规则 | T | A | ? | 未标 | 精确率 |", "|---|---|---|---|---|---|"]
         for rule, rec in doc["label_summary"].items():
-            prec = "-" if rec["precision"] is None else "%.1f%%" % (rec["precision"] * 100)
+            if rule == "CONTROL":
+                prec = "漏检 %d" % rec.get("missed_defects", rec["T"])
+            elif rec["precision"] is None:
+                prec = "-"
+            else:
+                prec = "%.1f%%" % (rec["precision"] * 100)
             lines.append("| %s | %d | %d | %d | %d | %s |" % (
                 rule, rec["T"], rec["A"], rec["?"], rec["unlabeled"], prec))
         lines.append("")
     for a in doc["assets"]:
         lines.append("## %s" % a["key"])
         ctx = a.get("report_levels") or {}
-        lines.append("判词 %s；报告行 %s；候选 %d 条" % (
-            a.get("verdict"), json.dumps(ctx, ensure_ascii=False), len(a["items"])))
+        frac = a.get("control_sampling_fraction")
+        frac_txt = "-" if frac is None else "%.0f%%" % (frac * 100)
+        lines.append("判词 %s；报告行 %s；候选 %d 条；未提醒件抽查 %s/%s（%s）" % (
+            a.get("verdict"), json.dumps(ctx, ensure_ascii=False), len(a["items"]),
+            len(a.get("control_parts") or []), a.get("parts_total", 0), frac_txt))
         if not a["items"]:
             lines.append("（无当前提醒候选）")
             lines.append("")
@@ -205,7 +251,12 @@ def to_markdown(doc):
         lines += ["", "| 标注 | 编号 | 规则 | 分件/对 | 读数 | 位置 |",
                   "|---|---|---|---|---|---|"]
         for it in a["items"]:
-            if it["rule"] == "BURIED_SHEET":
+            if it["rule"] == "CONTROL":
+                who = "#%s" % it["part"]
+                reading = "未提醒抽查；%s；%s 面/%s 顶点" % (
+                    it.get("reason") or it.get("severity"), it.get("faces"), it.get("verts"))
+                pos = "@(%s)" % ",".join(str(x) for x in (it.get("center") or [])) if it.get("center") else "-"
+            elif it["rule"] == "BURIED_SHEET":
                 who = "#%s→#%s" % (it["source_part"], it["target_shell"])
                 reading = "埋入 %.0f%%，源 %s 三角" % (
                     it["fraction"] * 100, it.get("source_triangles"))
@@ -243,11 +294,15 @@ def main(argv=None):
     if a.md:
         Path(a.md).write_text(to_markdown(doc), encoding="utf-8")
         print("md → %s" % a.md)
-    print("assets=%d part_alerts=%d buried_alerts=%d" % (
-        doc["counts"]["assets"], doc["counts"]["part_alerts"], doc["counts"]["buried_alerts"]))
+    print("assets=%d part_alerts=%d buried_alerts=%d control_parts=%d" % (
+        doc["counts"]["assets"], doc["counts"]["part_alerts"],
+        doc["counts"]["buried_alerts"], doc["counts"]["control_parts"]))
     if doc.get("label_summary"):
         for rule, rec in doc["label_summary"].items():
-            prec = "-" if rec["precision"] is None else "%.1f%%" % (rec["precision"] * 100)
+            if rule == "CONTROL":
+                prec = "missed=%d" % rec.get("missed_defects", rec["T"])
+            else:
+                prec = "-" if rec["precision"] is None else "%.1f%%" % (rec["precision"] * 100)
             print("%-14s T=%d A=%d ?=%d 未标=%d precision=%s" % (
                 rule, rec["T"], rec["A"], rec["?"], rec["unlabeled"], prec))
     return 0

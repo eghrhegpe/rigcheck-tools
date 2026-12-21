@@ -1634,7 +1634,7 @@ def apply(T):
     # 2026-12-21：白模逐候选证据标注表与精确率计分（只读）
     T["whitebox_label_sheet"] = {
         "file": "diagnostics/experiment/whitebox_label_sheet.py", "runner": "python", "digest": None, "entry": "raw",
-        "purpose": "白模候选证据标注表（只读）：读取 rigcheck-reports/gate 引用资产，重跑 part_peek + buried_sheet_rows，展开 PART_WARN/PART_SUSPECT 逐件与 BURIED_SHEET 逐对候选（稳定 id、分件号、面数、读数、包围盒中心）生成 T/A/? 标注表；--labels 计算各规则精确率 T/(T+A)（未标与?不计），召回率需抽查未触发分件故不输出；不改资产/reports/生产常量，退出码不表 pass/fail",
+        "purpose": "白模候选证据标注表（只读）：读取 rigcheck-reports/gate 引用资产，重跑 part_peek + buried_sheet_rows，展开 PART_WARN/PART_SUSPECT 逐件与 BURIED_SHEET 逐对候选（稳定 id、分件号、面数、读数、包围盒中心），并每资产等距抽取至多 5 个未提醒分件作漏检抽查对照（CONTROL，记抽样比例），生成 T/A/? 标注表；--labels 计算各提醒规则精确率 T/(T+A)（未标与?不计）并统计对照漏检数，不伪造加权召回；不改资产/reports/生产常量，退出码不表 pass/fail",
     }
 
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。

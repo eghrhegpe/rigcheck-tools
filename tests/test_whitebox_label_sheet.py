@@ -44,6 +44,11 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertIsNone(it["label"])
         ids = [x["id"] for x in a["items"]]
         self.assertEqual(len(ids), len(set(ids)))
+        ctrl = [it for it in a["items"] if it["rule"] == "CONTROL"]
+        self.assertEqual(len(ctrl), 2)  # 两个未提醒件全部抽中
+        self.assertTrue(all(it["id"].endswith(tuple(f"#CTRL#{i}" for i in (0, 1)))
+                            or "#CTRL#" in it["id"] for it in ctrl))
+        self.assertEqual(a["control_sampling_fraction"], 1.0)
 
     def test_score_labels_computes_precision_and_rejects_bad_label(self):
         items = [
@@ -51,6 +56,7 @@ class WhiteboxLabelSheet(unittest.TestCase):
             {"id": "b#PART#1", "rule": "PART_WARN"},
             {"id": "c#PART#2", "rule": "PART_WARN"},
             {"id": "d#BURIED#0-1", "rule": "BURIED_SHEET"},
+            {"id": "e#CTRL#9", "rule": "CONTROL"},
         ]
         labels = {"a#PART#0": "T", "b#PART#1": "A", "c#PART#2": "?"}
         got = ls.score_alert_items(items, labels)
@@ -60,6 +66,9 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertEqual(got["PART_WARN"]["precision"], 0.5)
         self.assertEqual(got["BURIED_SHEET"]["unlabeled"], 1)
         self.assertIsNone(got["BURIED_SHEET"]["precision"])
+        got2 = ls.score_alert_items(items, {"e#CTRL#9": "T"})
+        self.assertEqual(got2["CONTROL"]["missed_defects"], 1)
+        self.assertIsNone(got2["CONTROL"]["precision"])
         with self.assertRaises(ValueError):
             ls.score_alert_items(items, {"a#PART#0": "X"})
 
