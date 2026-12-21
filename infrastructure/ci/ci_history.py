@@ -196,6 +196,27 @@ def _quantile(values: list[float], q: float):
     return round(vals[lo] * (1.0 - frac) + vals[hi] * frac, 4)
 
 
+def _duration_trend(by_run: dict) -> tuple[float | None, str]:
+    """按 run_id 时间顺序比较最早/最新运行的平均耗时，识别持续漂移。"""
+    if not isinstance(by_run, dict) or len(by_run) < 2:
+        return None, "unknown"
+    runs = sorted(int(k) for k in by_run)
+    first = [float(x) for x in by_run[runs[0]] if isinstance(x, (int, float)) and x >= 0]
+    last = [float(x) for x in by_run[runs[-1]] if isinstance(x, (int, float)) and x >= 0]
+    if not first or not last:
+        return None, "unknown"
+    first_avg = sum(first) / len(first)
+    last_avg = sum(last) / len(last)
+    if first_avg <= 0:
+        return None, "unknown"
+    ratio = round(last_avg / first_avg, 4)
+    if ratio >= 1.5:
+        return ratio, "growing"
+    if ratio <= 0.67:
+        return ratio, "shrinking"
+    return ratio, "stable"
+
+
 def aggregate_history(records: list[dict]) -> dict:
     """按测试聚合真实执行样本；同 run/attempt/shard/test 重复记录只计一次。"""
     seen = set()
@@ -226,6 +247,7 @@ def aggregate_history(records: list[dict]) -> dict:
                 "executed": 0, "duration_samples": [], "failed": 0,
                 "skipped": 0, "unknown": 0, "notest": 0,
                 "last_success": None, "sources": {},
+                "duration_by_run": {},
             })
             status = str(row.get("status") or "")
             kind = classify_status(status)
@@ -243,6 +265,8 @@ def aggregate_history(records: list[dict]) -> dict:
                 if (isinstance(secs, (int, float)) and not isinstance(secs, bool)
                         and secs >= 0 and secs == secs):
                     entry["duration_samples"].append(float(secs))
+                    if run_id is not None:
+                        entry["duration_by_run"].setdefault(run_id, []).append(float(secs))
             elif kind == "skipped":
                 entry["skipped"] += 1
             elif kind == "notest":
@@ -257,6 +281,7 @@ def aggregate_history(records: list[dict]) -> dict:
         durations = e["duration_samples"]
         sources = sorted(e["sources"].values(),
                          key=lambda s: (str(s["run_id"]), str(s["attempt"]), str(s["shard"])))
+        trend_ratio, trend = _duration_trend(e["duration_by_run"])
         tests[test] = {
             "sample_count": executed,
             "duration_sample_count": len(durations),
@@ -266,6 +291,8 @@ def aggregate_history(records: list[dict]) -> dict:
             "notest_count": e["notest"],
             "duration_p50": _quantile(durations, 0.5),
             "duration_p95": _quantile(durations, 0.95),
+            "duration_drift_ratio": trend_ratio,
+            "duration_trend": trend,
             "failure_rate": round(e["failed"] / executed, 4) if executed else None,
             "last_success": e["last_success"],
             "source_runs": sources,

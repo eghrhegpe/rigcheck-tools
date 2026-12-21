@@ -144,6 +144,33 @@ class CiHistoryTest(unittest.TestCase):
         self.assertEqual(notest["sample_count"], 0)
         self.assertEqual(notest["notest_count"], 1)
 
+    def test_aggregate_history_detects_duration_drift_across_runs(self):
+        recs = []
+        for run_id, secs in ((9101, 1.0), (9102, 1.1), (9103, 2.5)):
+            recs.append({
+                "payload": _payload([_row("tests/test_grow.py", "PASS", secs)]),
+                "meta": {"run_id": run_id, "attempt": 1, "shard": "1"},
+            })
+        for run_id, secs in ((9201, 4.0), (9202, 1.0)):
+            recs.append({
+                "payload": _payload([_row("tests/test_shrink.py", "PASS", secs)]),
+                "meta": {"run_id": run_id, "attempt": 1, "shard": "1"},
+            })
+        hist = CH.aggregate_history(recs)
+        grow = hist["tests"]["tests/test_grow.py"]
+        self.assertEqual(grow["duration_trend"], "growing")
+        self.assertGreaterEqual(grow["duration_drift_ratio"], 1.5)
+        shrink = hist["tests"]["tests/test_shrink.py"]
+        self.assertEqual(shrink["duration_trend"], "shrinking")
+        self.assertLessEqual(shrink["duration_drift_ratio"], 0.67)
+        one_run = {
+            "payload": _payload([_row("tests/test_one.py", "PASS", 1.0)]),
+            "meta": {"run_id": 9301, "attempt": 1, "shard": "1"},
+        }
+        hist2 = CH.aggregate_history([one_run])
+        self.assertEqual(hist2["tests"]["tests/test_one.py"]["duration_trend"], "unknown")
+        self.assertIsNone(hist2["tests"]["tests/test_one.py"]["duration_drift_ratio"])
+
     def test_complete_baseline_verified_from_all_shards_and_native(self):
         reports, expected = _complete_shards()
         for artifact, payload in reports.items():

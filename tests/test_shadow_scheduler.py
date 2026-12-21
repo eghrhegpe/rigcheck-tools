@@ -66,6 +66,37 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertFalse(pb["history_backed"])
         self.assertEqual(pb["resource_class"], "heavy")
 
+    def test_resource_profiles_mark_history_confidence_and_drift(self):
+        hist = {"tests": {
+            "tests/test_a.py": {
+                "duration_p50": 1.0, "duration_p95": 1.2, "failure_rate": 0.0,
+                "sample_count": 8, "duration_drift_ratio": 1.05,
+                "duration_trend": "stable",
+            },
+            "tests/test_b.py": {
+                "duration_p50": 5.0, "duration_p95": 5.2, "failure_rate": 0.0,
+                "sample_count": 8, "duration_drift_ratio": 1.8,
+                "duration_trend": "growing",
+            },
+            "tests/test_slow.py": {
+                "duration_p50": 4.0, "duration_p95": 4.2, "failure_rate": 0.0,
+                "sample_count": 2, "duration_drift_ratio": 1.0,
+                "duration_trend": "stable",
+            },
+        }}
+        profiles = SS.build_resource_profiles(self.snap, hist)
+        a = profiles["tests/test_a.py"]
+        b = profiles["tests/test_b.py"]
+        c = profiles["tests/test_slow.py"]
+        self.assertEqual(a["history_confidence"], "high")
+        self.assertEqual(a["history_sample_count"], 8)
+        self.assertEqual(a["duration_drift_ratio"], 1.05)
+        self.assertEqual(b["history_confidence"], "low")
+        self.assertEqual(b["duration_trend"], "growing")
+        self.assertEqual(c["history_confidence"], "low")
+        self.assertEqual(SS._confidence_counts(profiles),
+                         {"high": 1, "medium": 0, "low": 2, "none": 0})
+
     def test_shadow_layers_and_no_official_coverage_change(self):
         schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
         self.assertTrue(schedule["shadow_only"])
@@ -165,8 +196,10 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(cmp["actual"]["failed_count"], 1)
         self.assertEqual(cmp["actual"]["unknown_count"], 0)
         self.assertEqual(cmp["actual"]["skipped_count"], 0)
-        self.assertEqual(cmp["profile_summary"],
-                         {"total": 3, "history_backed": 0, "history_duration": 0})
+        self.assertEqual(cmp["profile_summary"], {
+            "total": 3, "history_backed": 0, "history_duration": 0,
+            "history_confidence": {"high": 0, "medium": 0, "low": 0, "none": 3},
+        })
 
     def test_combine_actual_records_filters_baseline_run_and_dedupes(self):
         records = [

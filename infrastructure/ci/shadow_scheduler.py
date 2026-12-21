@@ -34,6 +34,36 @@ def _num(value):
     return value
 
 
+def _history_confidence(*, backed: bool, p50, p95, sample_count, drift_ratio,
+                        trend) -> str:
+    """基于样本数、p95/p50 离散度与跨运行漂移给历史耗时标注可信度。"""
+    if not backed:
+        return "none"
+    if p50 is None:
+        return "low"
+    if sample_count is not None and sample_count < 3:
+        return "low"
+    if trend == "growing" or (drift_ratio is not None and drift_ratio >= 1.5):
+        return "low"
+    if p50 > 0 and p95 is not None and p95 / p50 >= 2.5:
+        return "low"
+    if sample_count is None or sample_count < 5:
+        return "medium"
+    if p50 > 0 and p95 is not None and p95 / p50 >= 1.5:
+        return "medium"
+    return "high"
+
+
+def _confidence_counts(profiles: dict) -> dict:
+    counts = {"high": 0, "medium": 0, "low": 0, "none": 0}
+    for prof in profiles.values():
+        label = prof.get("history_confidence") if isinstance(prof, dict) else None
+        if label not in counts:
+            label = "none"
+        counts[label] += 1
+    return counts
+
+
 def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict:
     """合并快照资源画像与可选历史样本，返回按测试文件可查询的资源画像。
 
@@ -57,6 +87,16 @@ def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict
         if failure_rate is not None and failure_rate > 1.0:
             failure_rate = failure_rate / 100.0
         timeout = _num(h.get("timeout_seconds"))
+        sample_count = _num(h.get("sample_count"))
+        drift_ratio = _num(h.get("duration_drift_ratio"))
+        trend = h.get("duration_trend") or "unknown"
+        if trend not in ("growing", "shrinking", "stable", "unknown"):
+            trend = "unknown"
+        backed = bool(h)
+        confidence = _history_confidence(
+            backed=backed, p50=p50, p95=p95,
+            sample_count=int(sample_count) if sample_count is not None else None,
+            drift_ratio=drift_ratio, trend=trend)
         tinfo = test_catalog.get(test) if isinstance(test_catalog.get(test), dict) else {}
         requires_blender = bool(base.get("requires_blender") or tinfo.get("requires_blender"))
         resource_class = h.get("resource_class") or base.get("resource_class")
@@ -73,7 +113,11 @@ def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict
             "requires_blender": requires_blender,
             "resource_class": resource_class,
             "timeout_seconds": int(timeout) if timeout is not None else None,
-            "history_backed": bool(h),
+            "history_backed": backed,
+            "history_sample_count": int(sample_count) if sample_count is not None else None,
+            "duration_drift_ratio": round(drift_ratio, 4) if drift_ratio is not None else None,
+            "duration_trend": trend,
+            "history_confidence": confidence,
         }
     return out
 
@@ -387,6 +431,7 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "history_duration": sum(
                 1 for p in profiles.values()
                 if isinstance(p, dict) and p.get("duration_source") == "history"),
+            "history_confidence": _confidence_counts(profiles),
         },
         "actual": {
             "selected_count": len(act["selected"]),
@@ -423,6 +468,11 @@ def render_summary_markdown(payload: dict) -> str:
         f"- confidence: **{payload.get('coverage_confidence')}**；baseline verified: {actual.get('baseline_verified')}；"
         f"history backed: {ps.get('history_backed', 0)}/{ps.get('total', 0)}"
         f"（历史耗时 {ps.get('history_duration', 0)}）")
+    hc = ps.get("history_confidence")
+    if isinstance(hc, dict):
+        lines.append(
+            f"- history confidence: high={hc.get('high', 0)} medium={hc.get('medium', 0)} "
+            f"low={hc.get('low', 0)} none={hc.get('none', 0)}")
     lines.append(
         f"- actual: executed={actual.get('executed_count')} / required={actual.get('required_count')}；"
         f"failed={actual.get('failed_count')}；skipped={actual.get('skipped_count')}；"
