@@ -23,11 +23,11 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import os as _boot_os, sys as _boot_sys  # noqa: E402
 from pathlib import Path
+from paths_hash import text_digest
 
 _ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.abspath(__file__))))
 if _ROOT not in _boot_sys.path:
@@ -56,7 +56,7 @@ def _font(size=18, bold=False):
 
 
 def safe_base(candidate_id, rule):
-    h = hashlib.sha1(str(candidate_id).encode("utf-8")).hexdigest()[:12]
+    h = text_digest(str(candidate_id), "sha1", short=12)
     return "%s_%s" % (str(rule or "CAND").lower(), h)
 
 
