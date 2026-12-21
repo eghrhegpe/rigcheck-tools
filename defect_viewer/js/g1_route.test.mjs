@@ -271,3 +271,43 @@ test('G1 action reveals only a successfully displayed highlight on the still-cur
   assert.equal(toggles, 2);
   assert.equal(reveals, 1);
 });
+
+test('ordinary slow A never commits before or over fast B, even when A ignores abort', async t => {
+  const oldFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = oldFetch; });
+  const waiting = new Map(), events = [], noop = () => {};
+  globalThis.fetch = async (url, {signal}) => new Promise(resolve => {
+    waiting.set(url, {signal, reply: data => resolve({ok: true, json: async () => data})});
+  });
+  const prior = {name: 'previous'}, next = {name: 'B'};
+  const ctx = {
+    AbortController, _switchSeq: 0, _dataCtrl: null, D: prior, DATA: '/previous.json', curTab: 'defect',
+    curAsset: {dir: 'asset'}, clearPoseCandidate: noop, showPane: noop, vlog: noop, recomputeGate: noop,
+    loadMappingGate: noop, renderSourcesHook: noop, emitState: noop, console: {log: noop},
+    applyData: () => events.push(['render', ctx.D.name, ctx.DATA]),
+    renderStats: () => events.push(['stats', ctx.D.name]),
+    syncUrl: () => events.push(['url', ctx.DATA]),
+  };
+  ctx.loadJson = createDataLoader({
+    $: () => ({}), statsEmpty: () => null, getToken: () => ctx._switchSeq,
+    getAsset: () => ctx.curAsset, getMetas: () => [], getD: () => ctx.D,
+    setD: value => { events.push(['data', value.name]); ctx.D = value; },
+    normalizeD: x => x, emptyD: () => ({}),
+  });
+  const start = app.indexOf('async function switchData(');
+  runInNewContext(app.slice(start, app.indexOf('\n}', start) + 2), ctx);
+  const a = ctx.switchData('/A.json');
+  const b = ctx.switchData('/B.json');
+  assert.equal(ctx.D, prior);
+  assert.equal(ctx.DATA, '/previous.json');
+  assert.deepEqual(events, []);
+  assert.equal(waiting.get('/A.json').signal.aborted, true);
+  assert.equal(waiting.get('/B.json').signal.aborted, false);
+  waiting.get('/B.json').reply(next);
+  assert.equal(await b, true);
+  waiting.get('/A.json').reply({name: 'A'});
+  assert.equal(await a, false);
+  assert.equal(ctx.D, next);
+  assert.equal(ctx.DATA, '/B.json');
+  assert.deepEqual(events, [['data', 'B'], ['render', 'B', '/B.json'], ['stats', 'B'], ['url', '/B.json']]);
+});

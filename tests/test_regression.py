@@ -3284,37 +3284,7 @@ class TestViewerContractFixture(unittest.TestCase):
 
 
 class TestViewerSwitchRaceGuard(unittest.TestCase):
-    """切读数代次守卫（2026-12-06）。
-
-    GUI 的慢 A/快 B 竞态不是「白屏」而是「资产名 B + 读数 A」，比白屏更难发现。
-    契约里的活页检查负责行为，这里守源码入口不退回「先写 DATA 再 await」。
-    """
-
-    def test_switch_data_commits_only_after_current_load(self):
-        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
-        loader = (HERE / "defect_viewer" / "js" / "data_loader.js").read_text(encoding="utf-8")
-        self.assertIn("let _switchSeq = 0;", src)
-        # loadJson 已拆到 js/data_loader.js（app.js 只保留代次守卫与调用点）。
-        self.assertIn("function loadJson(url, token = null, signal = null)", loader)
-        self.assertIn("const seq = ++_switchSeq;", src)
-        self.assertIn("const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);", src)
-        self.assertIn("if (seq !== _switchSeq || !ok) return false;", src)
-        self.assertRegex(loader, r"return true;\s+\} catch \(e\) \{")
-        self.assertGreaterEqual(src.count("const ok = await switchData("), 4)
-        # 每个 switchData 调用点都必须在附近查代次；第 4 处（renderV3dPick）条件更严：
-        # `!ok || !isCurrent() || D.load_error` 且分支里清画面，不是一行 return，
-        # 所以逐个调用点看后面 800 字符里有没有 isCurrent()，而不是数某一行字面量。
-        sites = [m.start() for m in __import__("re").finditer(r"const ok = await switchData\(", src)]
-        self.assertGreaterEqual(len(sites), 4)
-        unguarded = [i for i in sites if "isCurrent()" not in src[i:i + 800]]
-        self.assertEqual(unguarded, [], "有 switchData 调用点没查代次（旧数据会覆盖新页面）")
-        self.assertIn("let _dataCtrl = null;", src)
-        self.assertIn("_dataCtrl?.abort();", src)
-        self.assertIn("请求已取消", (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8"))
-        # 旧写法：await 前就占 DATA；慢 A 晚到会把 A 的 D 铺到 B 的上下文。
-        self.assertNotIn("DATA = next;\n  await loadJson(DATA);", src)
-        contract = read_src("viewer_contract_check.py")
-        self.assertIn("慢 A 晚到不覆盖快 B（switchData 代次）", contract)
+    """外部请求取消探针；切读数事务由 g03 Node 和 g02 浏览器验证。"""
 
     def test_fetch_json_honors_external_abort(self):
         """外部 AbortController 必须能取消请求，且报“已取消”而不是误报超时。"""

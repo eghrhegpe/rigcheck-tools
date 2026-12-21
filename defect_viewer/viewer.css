@@ -88,6 +88,11 @@
   .top-button.kbd:hover { color:var(--tx); }
 
   #topActions { display:contents; }
+  #topbar:not(.is-compact) #btnRailRefresh { flex:none; }
+  #topbar:not(.is-compact) .asset-picker { min-width:156px; }
+  #topbar:not(.is-compact) #dimPick,
+  #topbar:not(.is-compact) #dimPick .dim { flex:0 1 auto; min-width:0; }
+  #topbar:not(.is-compact) #dimPick select { min-width:44px; }
   #btnTopActions,.cmd-search-icon,#compactAssetLabel,#topAssetName { display:none; }
   @media (max-width:1450px) {
     #topbar { gap:10px; }

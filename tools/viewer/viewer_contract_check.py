@@ -56,6 +56,7 @@ TOPBAR_LAYOUT = r"""(() => {
   const byId = id => document.getElementById(id);
   const header = byId('topbar'), box = header.getBoundingClientRect();
   const visible = e => !!e?.getClientRects().length;
+  const refresh = byId('btnRailRefresh').getBoundingClientRect();
   const controls = [...header.querySelectorAll('select, button, .brand, .top-verdict, #stepper')]
     .filter(visible);
   return {
@@ -68,6 +69,7 @@ TOPBAR_LAYOUT = r"""(() => {
     }).map(e => e.id || e.className),
     workspaceY: byId('workspace').getBoundingClientRect().top,
     shellOverflow: header.scrollWidth > header.clientWidth,
+    refreshBox: {left: refresh.left, right: refresh.right, width: refresh.width},
   };
 })()"""
 
@@ -227,7 +229,8 @@ def main():
                         layout = await cdp.ev(TOPBAR_LAYOUT, on_error="raise")
                         check(f"{width}px 顶栏无溢出且保留资产、判决、搜索和操作",
                               not layout["overflow"] and not layout["shellOverflow"]
-                              and layout["required"] and layout["workspaceY"] == 60,
+                              and layout["required"] and layout["workspaceY"] == 60
+                              and (width <= 1180 or layout["refreshBox"]["width"] >= 34),
                               layout)
                     await cdp.cmd("Emulation.setDeviceMetricsOverride", width=390, height=844,
                                   deviceScaleFactor=1, mobile=False)
