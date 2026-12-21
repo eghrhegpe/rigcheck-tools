@@ -4,9 +4,11 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -316,7 +318,7 @@ class CiHistoryTest(unittest.TestCase):
             def read(self):
                 return self.data
 
-        def fake_urlopen(req, timeout=None):
+        def fake_open(req, timeout=None):
             requests.append(req)
             url = req.full_url
             if url.endswith("/actions/runs/50732401698"):
@@ -330,7 +332,7 @@ class CiHistoryTest(unittest.TestCase):
             raise AssertionError(f"unexpected URL {url}")
 
         out = self.base / "fetched"
-        with mock.patch.object(CH, "urlopen", side_effect=fake_urlopen):
+        with mock.patch.object(CH, "_open_request", side_effect=fake_open):
             fetched = CH.fetch_github_artifacts("o/r", "tok-123", out, run_id=50732401698)
             # 已解压的同一 artifact 不重复下载
             CH.fetch_github_artifacts("o/r", "tok-123", out, run_id=50732401698)
@@ -352,6 +354,82 @@ class CiHistoryTest(unittest.TestCase):
         self.assertIsNotNone(first["duration_p50"])
         with self.assertRaises(RuntimeError):
             CH.fetch_github_artifacts("o/r", "", out)
+
+    def test_cross_origin_redirect_strips_authorization_but_same_origin_keeps_it(self):
+        state = {}
+
+        class SignedHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                state["signed_auth"] = self.headers.get("Authorization")
+                if self.headers.get("Authorization") is not None:
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                body = b"signed-artifact-bytes"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        signed_srv = ThreadingHTTPServer(("127.0.0.1", 0), SignedHandler)
+        signed_thread = threading.Thread(target=signed_srv.serve_forever, daemon=True)
+        signed_thread.start()
+        signed_url = f"http://127.0.0.1:{signed_srv.server_port}/signed.zip"
+
+        class ApiHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/zip":
+                    state["api_auth"] = self.headers.get("Authorization")
+                    if self.headers.get("Authorization") != "Bearer top-secret":
+                        self.send_response(401)
+                        self.end_headers()
+                        return
+                    self.send_response(302)
+                    self.send_header("Location", signed_url)
+                    self.end_headers()
+                    return
+                if self.path == "/same":
+                    self.send_response(302)
+                    self.send_header("Location", "/check")
+                    self.end_headers()
+                    return
+                if self.path == "/check":
+                    state["same_auth"] = self.headers.get("Authorization")
+                    body = b"same-origin-ok"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        api_srv = ThreadingHTTPServer(("127.0.0.1", 0), ApiHandler)
+        api_thread = threading.Thread(target=api_srv.serve_forever, daemon=True)
+        api_thread.start()
+        try:
+            data = CH._download_artifact_zip(
+                f"http://127.0.0.1:{api_srv.server_port}/zip", "top-secret")
+            self.assertEqual(data, b"signed-artifact-bytes")
+            self.assertEqual(state.get("api_auth"), "Bearer top-secret")
+            self.assertIsNone(state.get("signed_auth"))
+            with CH._github_open(
+                    f"http://127.0.0.1:{api_srv.server_port}/same", "top-secret") as resp:
+                self.assertEqual(resp.read(), b"same-origin-ok")
+            self.assertEqual(state.get("same_auth"), "Bearer top-secret")
+        finally:
+            api_srv.shutdown()
+            api_srv.server_close()
+            signed_srv.shutdown()
+            signed_srv.server_close()
+            api_thread.join(timeout=2)
+            signed_thread.join(timeout=2)
 
     def test_safe_extract_rejects_zip_traversal(self):
         bio = io.BytesIO()

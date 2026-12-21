@@ -28,7 +28,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from core import ci_regression as CR
 from core.ci_regression import SHARDS
@@ -441,6 +442,41 @@ def build_complete_baseline(records: list[dict], expected_tests, *,
     return last
 
 
+def _url_origin(url: str) -> tuple:
+    parts = urlsplit(url)
+    scheme = (parts.scheme or "").lower()
+    host = (parts.hostname or "").lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if port is None:
+        if scheme == "https":
+            port = 443
+        elif scheme == "http":
+            port = 80
+    return scheme, host, port
+
+
+class _StripAuthOnCrossOriginRedirect(HTTPRedirectHandler):
+    """GitHub artifact ZIP 会 302 到外部签名存储；跨域时不能转发 Authorization。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        if _url_origin(req.full_url) != _url_origin(new.full_url):
+            new.remove_header("Authorization")
+        return new
+
+
+_OPENER = build_opener(_StripAuthOnCrossOriginRedirect())
+
+
+def _open_request(req: Request, timeout: int = 60):
+    return _OPENER.open(req, timeout=timeout)
+
+
 def _github_open(url: str, token: str, timeout: int = 60):
     req = Request(url, headers={
         "Authorization": f"Bearer {token}",
@@ -449,7 +485,7 @@ def _github_open(url: str, token: str, timeout: int = 60):
         "User-Agent": "rigcheck-ci-history",
     })
     try:
-        return urlopen(req, timeout=timeout)
+        return _open_request(req, timeout=timeout)
     except HTTPError as exc:
         raise RuntimeError(f"GitHub artifact 请求失败 HTTP {exc.code}: {url}") from exc
 
