@@ -334,8 +334,8 @@ class TimeoutDiagnostics(unittest.TestCase):
             self.assertGreater(max(r["_queue_s"] for r in rows), 0.03, rows)
 
     def test_parallel_order_longest_weight_first_then_name(self):
-        paths = [Path("tests/test_fast.py"), Path("tests/test_slow.py"),
-                 Path("tests/test_tie_a.py"), Path("tests/test_tie_b.py")]
+        paths = [T.ROOT / "tests" / "test_fast.py", T.ROOT / "tests" / "test_slow.py",
+                 T.ROOT / "tests" / "test_tie_a.py", T.ROOT / "tests" / "test_tie_b.py"]
         got = T._parallel_order(paths, weights={
             "tests/test_fast.py": 0.5, "tests/test_slow.py": 9.0,
             "tests/test_tie_a.py": 2.0, "tests/test_tie_b.py": 2.0})
@@ -343,7 +343,7 @@ class TimeoutDiagnostics(unittest.TestCase):
                          ["test_slow.py", "test_tie_a.py", "test_tie_b.py", "test_fast.py"])
 
     def test_parallel_order_tolerates_missing_or_invalid_weights(self):
-        paths = [Path("tests/test_b.py"), Path("tests/test_a.py")]
+        paths = [T.ROOT / "tests" / "test_b.py", T.ROOT / "tests" / "test_a.py"]
         got = T._parallel_order(paths, weights={"tests/test_b.py": -1, "tests/test_a.py": "bad"})
         self.assertEqual([p.name for p in got], ["test_a.py", "test_b.py"])
 
