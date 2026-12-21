@@ -602,11 +602,13 @@ def fetch_github_artifacts(repo: str, token: str, out_dir: Path, *,
         run = _github_json(f"{api_base}/repos/{repo}/actions/runs/{int(run_id)}", token)
         runs = [run]
     else:
+        page_size = max(int(limit), 1)
         if workflow:
             runs_url = (f"{api_base}/repos/{repo}/actions/workflows/"
-                        f"{quote(workflow, safe='')}/runs?per_page={max(int(limit), 1)}")
+                        f"{quote(workflow, safe='')}/runs?status=completed&per_page={page_size}")
         else:
-            runs_url = f"{api_base}/repos/{repo}/actions/runs?per_page={max(int(limit), 1)}"
+            runs_url = (f"{api_base}/repos/{repo}/actions/runs?"
+                        f"status=completed&per_page={page_size}")
         data = _github_json(runs_url, token)
         runs = [r for r in (data.get("workflow_runs") or [])
                 if isinstance(r, dict) and r.get("status") == "completed"][:max(int(limit), 1)]

@@ -394,7 +394,8 @@ class CiHistoryTest(unittest.TestCase):
                 "o/r", "tok", self.base / "wf", limit=3, workflow="ci.yml")
         self.assertEqual(out, [])
         self.assertEqual(urls, [
-            "https://api.github.com/repos/o/r/actions/workflows/ci.yml/runs?per_page=3"])
+            "https://api.github.com/repos/o/r/actions/workflows/ci.yml/runs?"
+            "status=completed&per_page=3"])
 
     def test_cross_origin_redirect_strips_authorization_but_same_origin_keeps_it(self):
         state = {}
