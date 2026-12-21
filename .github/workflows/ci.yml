@@ -57,7 +57,7 @@ jobs:
       dist: ${{ steps.plan.outputs.dist }}
       assets: ${{ steps.plan.outputs.assets }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
       - name: Resolve one Git snapshot for the workflow
@@ -77,7 +77,7 @@ jobs:
     steps:
       - &checkout_docs
         name: 主仓（docs / 跨仓引用口径）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: eghrhegpe/AI-3d-model-library
           ref: ${{ needs.checkout-refs.outputs.docs }}
@@ -85,7 +85,7 @@ jobs:
 
       - &checkout_tools
         name: 工具仓（本仓）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: main/_rigcheck
           ref: ${{ needs.checkout-refs.outputs.tools }}
@@ -95,7 +95,7 @@ jobs:
 
       - &checkout_reports
         name: 账仓（reports 读数与台账）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: eghrhegpe/rigcheck-data
           ref: ${{ needs.checkout-refs.outputs.reports }}
@@ -103,7 +103,7 @@ jobs:
 
       - &checkout_dist
         name: 成品区（权威 asset.json + 绑定工程）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: eghrhegpe/rigcheck-dist
           ref: ${{ needs.checkout-refs.outputs.dist }}
@@ -111,7 +111,7 @@ jobs:
 
       - &checkout_assets
         name: 资源区（只取索引，证据判据不读模型字节）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: eghrhegpe/rigcheck-assets
           ref: ${{ needs.checkout-refs.outputs.assets }}
@@ -775,7 +775,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ needs.checkout-refs.outputs.tools }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
@@ -814,13 +814,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: 主仓（与 gate 同一提交）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: eghrhegpe/AI-3d-model-library
           ref: ${{ needs.checkout-refs.outputs.docs }}
           path: main
       - name: 工具仓（本仓）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ needs.checkout-refs.outputs.tools }}
           path: main/_rigcheck
@@ -917,7 +917,7 @@ jobs:
         python-version: ["3.10", "3.12"]
     steps:
       - name: 工具仓（本仓）
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: rigcheck
