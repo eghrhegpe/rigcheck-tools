@@ -251,9 +251,11 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
   - 切换 active Action（`euler_direct` → `euler_alt` → NLA-only → 切回 `euler_direct`），验证 Action/slot/use_nla/NLA track+strip、场景帧、活动对象与两套骨架完整姿态（mode/basis/约束/IK_FK/逐骨世界矩阵）保持/恢复；
   - 对 `audit_hair` 注入中途异常后验证恢复，并再次审计；
   - 每步用数值容差比较完整状态；正常/切换/混合/异常后审计的判词与读数摘要（`verdict/warnings/xtalk/stretch/weights/leaks` SHA256）一致；
-  - 额外证明 NLA 确实影响求值：静音 NLA track 后逐骨世界矩阵变化、仅 NLA 姿态非静止、strip `influence=1.0`；
+  - 额外证明 NLA 确实影响求值：从干净姿态基线分别求值“直接 Action+NLA”与“仅直接 Action”，NLA 驱动骨的世界矩阵明显变化；仅 NLA 姿态非静止、strip `influence=1.0`；
+  - 测试内部跨帧强制重算（避免同帧 `frame_set` 早退导致 NLA mute 求值滞后），并给所有无消息断言补充失败上下文；
   - 已登记 `NATIVE_BLENDER_TESTS`（现 17 项）。
 - 未修改 G1–G10 阈值/判词；未做场景级副作用清理/状态哈希。
+- CI 诊断：`core/ci_regression.py::native_errors` 的 gate 判词会附带失败详情（unittest 末行），避免只看到 `FAIL n=1` 无法定位；本次据此修复了欧拉回归里由浮点舍入噪声造成的 `muted_world_differs` 假阳性。
 
 复现命令：
 ```bash

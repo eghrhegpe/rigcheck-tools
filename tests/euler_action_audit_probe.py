@@ -33,6 +33,15 @@ def flush():
         bpy.context.evaluated_depsgraph_get().update()
 
 
+def eval_at(frame):
+    """跨帧强制重算：Blender 对同一帧 frame_set 可能早退，NLA mute 等改动的求值会滞后。"""
+    sc = bpy.context.scene
+    sc.frame_set(int(frame) - 1)
+    flush()
+    sc.frame_set(int(frame))
+    flush()
+
+
 euler = bpy.data.objects["EulerArm"]
 mixed = bpy.data.objects["MixedArm"]
 
@@ -155,8 +164,7 @@ def set_state(action_name, track_mute=False):
     track.mute = bool(track_mute)
     for st in track.strips:
         st.mute = False
-    bpy.context.scene.frame_set(9)
-    flush()
+    eval_at(9)
 
 
 def clear_pose(arm):
@@ -164,6 +172,16 @@ def clear_pose(arm):
         pb.matrix_basis.identity()
         pb.rotation_mode = "XYZ"
         pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.location = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+
+
+def reset_pose(arm):
+    """只清姿态通道，不改 rotation_mode / 约束 / IK_FK，再让动画从干净基线重算。"""
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         pb.location = (0.0, 0.0, 0.0)
         pb.scale = (1.0, 1.0, 1.0)
 
@@ -288,18 +306,22 @@ checks.append(exc_check)
 # 7) 异常后再审计（直接 Action + NLA），读数摘要应与正常审计一致
 checks.append(audit_call("after_exception", "EulerArm"))
 
-# 8) 证明 NLA 确实参与当前混合姿态：只静音 NLA track 不应再得到同一姿态
-track = euler.animation_data.nla_tracks["euler_nla_track"]
-track.mute = True
-bpy.context.scene.frame_set(9)
-flush()
-muted_snap = rig_snapshot(euler)
-# 再看直接 Action 被切走后仅 NLA 的姿态确实非静止
-set_state(None, track_mute=False)
-nla_only_pose = rig_snapshot(euler)
+# 8) 证明 NLA 确实参与当前混合姿态：
+# 从干净姿态基线分别求值“直接 Action + NLA”与“仅直接 Action”，NLA 驱动的骨骼应明显变化；
+# 切到仅 NLA 时，NLA 骨骼也应非静止（不能靠上一种状态残留的姿态冒充 NLA 求值）。
+def eval_from_rest(action_name, track_mute):
+    set_state(action_name, track_mute=track_mute)
+    reset_pose(euler)
+    eval_at(9)
+    return rig_snapshot(euler)
+
+
+mixed_unmuted = eval_from_rest("euler_direct", False)
+mixed_muted = eval_from_rest("euler_direct", True)
+nla_only_pose = eval_from_rest(None, False)
 nla_effect = {
-    "muted_world_differs": any(muted_snap["world"][n] != baseline_direct_back["euler"]["world"][n]
-                               for n in muted_snap["world"]),
+    "muted_world_differs": any(mixed_muted["world"][n] != mixed_unmuted["world"][n]
+                               for n in mixed_muted["world"]),
     "nla_only_non_rest": any(
         any(abs(basis[i * 4 + j] - (1.0 if i == j else 0.0)) > 1e-4
             for i in range(4) for j in range(4))
