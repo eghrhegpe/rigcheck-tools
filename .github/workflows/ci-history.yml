@@ -40,12 +40,12 @@ jobs:
           RUN_ID_INPUT: ${{ inputs.run_id }}
           LIMIT_INPUT: ${{ inputs.limit || '5' }}
         run: |
-          mkdir -p .ci-history
+          mkdir -p ci-history-out
           args=(infrastructure/ci/ci_history.py
             --fetch-repo "${{ github.repository }}"
-            --fetch-dir .ci-history/artifacts
+            --fetch-dir ci-history-out/artifacts
             --fetch-limit "$LIMIT_INPUT"
-            --history-out .ci-history/ci_test_history.json)
+            --history-out ci-history-out/ci_test_history.json)
           if [ -n "$RUN_ID_INPUT" ]; then
             args+=(--fetch-run-id "$RUN_ID_INPUT")
           fi
@@ -54,12 +54,12 @@ jobs:
         continue-on-error: true
         run: |
           python3 infrastructure/ci/ci_history.py \
-            --artifacts .ci-history/artifacts \
+            --artifacts ci-history-out/artifacts \
             --expected-from-repo --root . \
-            --baseline-out .ci-history/ci_test_baseline.json
+            --baseline-out ci-history-out/ci_test_baseline.json
       - uses: actions/upload-artifact@v4
         with:
           name: ci-test-history
-          path: .ci-history/
+          path: ci-history-out/
           retention-days: 14
           if-no-files-found: ignore
