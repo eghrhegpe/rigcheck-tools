@@ -163,7 +163,7 @@ def _in_tri(pt, tri, eps=1e-12):
 
     不能用 `_bary_min` 判：它对子三角形面积取**绝对值**，所以「离边界多远」
     是对的，「在不在里面」是错的——外部的点三块面积和大于总面积，最小值仍可能为正。
-    这里用 2D 有符号叉积：三点同号才在内。
+    这里用有符号边距：投影点在每条定向边的内侧，或只超出长度容差。
     """
     v0, v1, v2 = tri
     px, py, pz = float(pt[0]), float(pt[1]), float(pt[2])
@@ -178,23 +178,17 @@ def _in_tri(pt, tri, eps=1e-12):
     ln = (nx * nx + ny * ny + nz * nz) ** 0.5
     if ln <= 0:
         return False
-    ax, ay, az = abs(nx), abs(ny), abs(nz)
-    if ax >= ay and ax >= az:                 # 与 np.argmax 同：并列取先出现的最大分量
-        p2 = (py, pz)
-        t2 = ((v0y, v0z), (v1y, v1z), (v2y, v2z))
-    elif ay >= az:
-        p2 = (px, pz)
-        t2 = ((v0x, v0z), (v1x, v1z), (v2x, v2z))
-    else:
-        p2 = (px, py)
-        t2 = ((v0x, v0y), (v1x, v1y), (v2x, v2y))
-
-    def c2(a, b, c):
-        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-
-    s = [c2(t2[i], t2[(i + 1) % 3], p2) for i in range(3)]
-    tol = eps * max(ln, 1.0)
-    return all(x >= -tol for x in s) or all(x <= tol for x in s)
+    # n·(edge×offset) / (|n|·|edge|) 是面内到该边的有符号距离。
+    # 直接给面积叉积加长度 eps 会把小三角形的范围放大。
+    for a, b in ((v0, v1), (v1, v2), (v2, v0)):
+        x, y, z = float(a[0]), float(a[1]), float(a[2])
+        ex, ey, ez = float(b[0]) - x, float(b[1]) - y, float(b[2]) - z
+        dx, dy, dz = px - x, py - y, pz - z
+        signed = nx * (ey * dz - ez * dy) + ny * (ez * dx - ex * dz) + nz * (ex * dy - ey * dx)
+        edge_length = (ex * ex + ey * ey + ez * ez) ** 0.5
+        if signed < -eps * ln * edge_length:
+            return False
+    return True
 
 
 def _penetration_components(pa, pb, eps):

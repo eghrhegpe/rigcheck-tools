@@ -54,6 +54,36 @@ def cat(*parts):
 
 
 class T(unittest.TestCase):
+    def test_point_projection_tolerance_is_edge_distance(self):
+        from core.self_intersect import _in_tri
+
+        # A sloped 2 mm face, and points just inside/outside the permitted distance.
+        e, q = np.array([1., 0., 0.]), np.array([0., 0.6, 0.8])
+        for scale in (1e-3, 1., 1e3):
+            a = np.array([e * 0, e * .002, q * .002]) * scale
+            eps = 1e-6 * scale
+            # Test both winding directions with the same points.
+            for face in (a, a[::-1]):
+                self.assertTrue(_in_tri((e * .001 - q * .99e-6) * scale, face, eps))
+                self.assertFalse(_in_tri((e * .001 - q * 1.01e-6) * scale, face, eps))
+
+    def test_small_face_does_not_borrow_depth_from_outside_projection(self):
+        from core.self_intersect import _pair_kind
+
+        # Same two faces as one real G1 blocker, compacted to six vertices.
+        # Preserve the real transverse cut; reject the distant off-face foot.
+        a = np.array([[-.021739, .599902, -.025159],
+                      [-.015388, .604787, -.036883],
+                      [-.032975, .585735, -.05105]])
+        b = np.array([[-.027113, .590132, -.046165],
+                      [-.02809, .59062, -.045677],
+                      [-.027601, .592086, -.047631]])
+        kind, _, row = _pair_kind(a, b, 1.32e-6)
+        self.assertEqual(kind, "TRANSVERSE")
+        self.assertAlmostEqual(row["line_len"] * 1000, .272, places=3)
+        self.assertAlmostEqual(row["pen_depth"] * 1000, 1.398, places=3)
+        self.assertAlmostEqual(row["out_depth"] * 1000, 8.743, places=3)
+
     # ── 不误报 ────────────────────────────────────────────────────────
     def test_closed_cube_passes(self):
         v, f = box()
