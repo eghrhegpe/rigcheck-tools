@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""pose_source_recover.py — 从资产库 git 历史对象精确恢复缺失的登记 blend。
+r"""pose_source_recover.py — 从资产库 git 历史对象精确恢复缺失的登记 blend。
 
     # 默认 dry-run：只出计划，不写任何文件
     python3 tools/viewer/pose_source_recover.py \
@@ -20,24 +20,20 @@
 """
 import argparse
 import glob
-import hashlib
 import json
 import os
 import subprocess
 import sys
+from functools import partial
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
-from proc_io import write_json  # noqa: E402
+from paths_hash import (  # noqa: E402
+    ASSETS_DIRNAME, BINDING_DIRNAME, DIST_DIRNAME, chunks_digest, sha256_file)
+from proc_io import atomic_write_path, git_run, git_stdout, write_json  # noqa: E402
 
-
-def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+CHUNK_BYTES = 1 << 20
 
 
 def _resolve_registered(library_root, rel):
@@ -89,10 +85,8 @@ def _collect_registered_blends(library_root):
 
 def _git_blobs_by_basename(library_root):
     try:
-        raw = subprocess.check_output(
-            ["git", "-c", "core.quotepath=false", "-C", library_root,
-             "rev-list", "--objects", "--all"],
-            text=True, encoding="utf-8", errors="replace", stderr=subprocess.DEVNULL)
+        raw = git_run(library_root, "rev-list", "--objects", "--all", quote_path=True,
+                      stderr=subprocess.DEVNULL, check=True).stdout
     except (OSError, subprocess.SubprocessError):
         return {}
     out = {}
@@ -110,15 +104,20 @@ def _git_blobs_by_basename(library_root):
 def _blob_sha256(library_root, sha1, cache):
     if sha1 in cache:
         return cache[sha1]
-    h = hashlib.sha256()
     n = 0
-    p = subprocess.Popen(["git", "-C", library_root, "cat-file", "blob", sha1],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    for chunk in iter(lambda: p.stdout.read(1024 * 1024), b""):
-        h.update(chunk)
-        n += len(chunk)
-    rc = p.wait()
-    val = (h.hexdigest() if rc == 0 else "", n)
+
+    def counted_chunks(stream):
+        nonlocal n
+        for chunk in iter(lambda: stream.read(CHUNK_BYTES), b""):
+            n += len(chunk)
+            yield chunk
+
+    try:
+        with git_stdout(library_root, "cat-file", "blob", sha1) as stream:
+            digest = chunks_digest(counted_chunks(stream))
+    except subprocess.CalledProcessError:
+        digest = ""
+    val = (digest, n)
     cache[sha1] = val
     return val
 
@@ -131,10 +130,10 @@ def _find_archive_match(archive_roots, rel, declared_sha):
         if not os.path.isdir(root):
             continue
         cands = [os.path.join(root, rel_norm)]
-        for sub in ("rigcheck-dist", "rigcheck-assets", "rigcheck-binding"):
+        for sub in (DIST_DIRNAME, ASSETS_DIRNAME, BINDING_DIRNAME):
             cands.append(os.path.join(root, sub, rel_norm))
         for cand in cands:
-            if os.path.isfile(cand) and _sha256_file(cand) == declared_sha:
+            if os.path.isfile(cand) and sha256_file(cand) == declared_sha:
                 return cand, os.path.getsize(cand)
     return "", 0
 
@@ -154,7 +153,7 @@ def plan_recovery(library_root, archive_roots=None):
                "blob_sha1": "", "source_path": "", "bytes": 0,
                "recovery_method": ""}
         if row["exists"]:
-            actual = _sha256_file(cand)
+            actual = sha256_file(cand)
             row["actual_sha"] = actual
             row["status"] = "ok" if actual == declared else "conflict"
             rows.append(row)
@@ -180,47 +179,31 @@ def plan_recovery(library_root, archive_roots=None):
             "summary": summary, "rows": rows}
 
 
-def _write_blob(library_root, blob_sha1, target, declared_sha):
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    tmp = "%s.recover.%d.tmp" % (target, os.getpid())
-    h = hashlib.sha256()
-    proc = subprocess.Popen(["git", "-C", library_root, "cat-file", "blob", blob_sha1],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    with open(tmp, "wb") as f:
-        for chunk in iter(lambda: proc.stdout.read(1024 * 1024), b""):
-            f.write(chunk)
-            h.update(chunk)
-    rc = proc.wait()
-    actual = h.hexdigest()
-    if rc != 0 or actual != declared_sha:
-        try:
-            os.remove(tmp)
-        except OSError as exc:
-            print("[pose_source_recover] 清理临时文件失败 %s: %s" % (tmp, exc), file=sys.stderr)
-        raise ValueError("blob verify failed: %s actual=%s declared=%s" % (blob_sha1, actual, declared_sha))
-    os.replace(tmp, target)
-    if _sha256_file(target) != declared_sha:
+def _publish_exact(open_source, target, declared_sha, source_label):
+    def writer(tmp):
+        with open_source() as stream, open(tmp, "wb") as dst:
+            def copied_chunks():
+                for chunk in iter(lambda: stream.read(CHUNK_BYTES), b""):
+                    dst.write(chunk)
+                    yield chunk
+
+            actual = chunks_digest(copied_chunks())
+        if actual != declared_sha:
+            raise ValueError("source verify failed: %s actual=%s declared=%s" %
+                             (source_label, actual, declared_sha))
+
+    atomic_write_path(target, writer, replace=False)
+    if sha256_file(target) != declared_sha:
         raise ValueError("post-write verify failed: %s" % target)
+
+
+def _write_blob(library_root, blob_sha1, target, declared_sha):
+    _publish_exact(partial(git_stdout, library_root, "cat-file", "blob", blob_sha1),
+                   target, declared_sha, blob_sha1)
 
 
 def _write_from_archive(src, target, declared_sha):
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    tmp = "%s.recover.%d.tmp" % (target, os.getpid())
-    h = hashlib.sha256()
-    with open(src, "rb") as fin, open(tmp, "wb") as fout:
-        for chunk in iter(lambda: fin.read(1024 * 1024), b""):
-            fout.write(chunk)
-            h.update(chunk)
-    actual = h.hexdigest()
-    if actual != declared_sha:
-        try:
-            os.remove(tmp)
-        except OSError as exc:
-            print("[pose_source_recover] 清理临时文件失败 %s: %s" % (tmp, exc), file=sys.stderr)
-        raise ValueError("archive verify failed: %s actual=%s declared=%s" % (src, actual, declared_sha))
-    os.replace(tmp, target)
-    if _sha256_file(target) != declared_sha:
-        raise ValueError("post-write verify failed: %s" % target)
+    _publish_exact(partial(open, src, "rb"), target, declared_sha, src)
 
 
 def apply_recovery(plan):

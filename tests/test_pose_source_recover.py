@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -43,7 +44,7 @@ def test_recover_missing_exact_blob_and_refuse_conflict():
         rel = "角色A/私服/绑定工作区/hero.blend"
         target = root / rel
         target.parent.mkdir(parents=True)
-        data = b"BLENDER-EXACT-SOURCE"
+        data = b"BLENDER-EXACT-SOURCE" * 100000
         target.write_bytes(data)
         _git(root, "add", ".")
         _git(root, "commit", "-q", "-m", "add source")
@@ -131,8 +132,60 @@ def test_recover_from_archive_mirror_only_when_sha_matches():
         assert not (root / rel2).exists()
 
 
+def test_verified_archive_publishes_without_overwrite_or_temp_leak():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        source = root / "backup.blend"
+        target = root / "restored.blend"
+        source.write_bytes(b"fresh exact source" * 100000)
+        sha = hashlib.sha256(source.read_bytes()).hexdigest()
+        publish = rec.atomic_write_path
+
+        def inject_race(path, writer, **opts):
+            def write_then_race(tmp):
+                writer(tmp)
+                target.write_bytes(b"concurrent writer")
+            return publish(path, write_then_race, **opts)
+
+        with patch.object(rec, "atomic_write_path", side_effect=inject_race):
+            try:
+                rec._write_from_archive(str(source), str(target), sha)
+            except FileExistsError as exc:
+                assert str(target) in str(exc)
+            else:
+                raise AssertionError("restoration overwrote a concurrent target")
+        assert target.read_bytes() == b"concurrent writer"
+        assert sorted(p.name for p in root.iterdir()) == ["backup.blend", "restored.blend"]
+
+        target.unlink()
+        try:
+            rec._write_from_archive(str(source), str(target), "0" * 64)
+        except ValueError as exc:
+            assert 'source verify failed' in str(exc)
+        else:
+            raise AssertionError("changed source was published")
+        assert sorted(p.name for p in root.iterdir()) == ["backup.blend"]
+
+
+def test_failed_git_object_does_not_publish_or_leak():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _init_repo(root)
+        target = root / "missing.blend"
+        bad = "0" * 40
+        try:
+            rec._write_blob(str(root), bad, str(target), "0" * 64)
+        except subprocess.CalledProcessError as exc:
+            assert exc.returncode != 0
+        else:
+            raise AssertionError("failed cat-file published a source")
+        assert sorted(x.name for x in root.iterdir()) == [".git"]
+
+
 if __name__ == "__main__":
     test_recover_missing_exact_blob_and_refuse_conflict()
     test_missing_without_exact_blob_stays_unrecovered()
     test_recover_from_archive_mirror_only_when_sha_matches()
-    print("pose_source_recover 3 项全过")
+    test_verified_archive_publishes_without_overwrite_or_temp_leak()
+    test_failed_git_object_does_not_publish_or_leak()
+    print("pose_source_recover 5 项全过")

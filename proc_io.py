@@ -504,10 +504,11 @@ def atomic_write_bytes(path, data: bytes) -> str:
     return os.fspath(path)
 
 
-def atomic_write_path(path, writer, *, prefix=".atomic_", suffix=".tmp") -> str:
+def atomic_write_path(path, writer, *, prefix=".atomic_", suffix=".tmp", replace=True) -> str:
     """原子发布只接受路径的写入器；writer 返回前须关闭临时件。
 
     临时件与目标同目录，写入成功才替换目标；失败保留原目标和异常。
+    replace=False 以同目录硬链接原子创建，目标存在或文件系统不支持时失败，不回退覆盖。
     只保证命名原子性，不承诺掉电持久化。调用方可指定格式后缀。
     """
     from tempfile import mkstemp
@@ -519,11 +520,13 @@ def atomic_write_path(path, writer, *, prefix=".atomic_", suffix=".tmp") -> str:
     try:
         os.close(fd)
         writer(tmp)
-        os.replace(tmp, target)
-    except Exception:
+        if replace:
+            os.replace(tmp, target)
+        else:
+            os.link(tmp, target)
+    finally:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
-        raise
     return target
 
 
@@ -610,6 +613,24 @@ def git_run(repo, *args, text=True, timeout=None, check=False, env=None, quote_p
     """git 子进程的唯一执行入口（argv 由 git_argv 构造，捕获口径同 run_capture）。"""
     return run_capture(git_argv(repo, *args, quote_path=quote_path),
                        timeout=timeout, check=check, env=env, text=text, **kwargs)
+
+
+@contextlib.contextmanager
+def git_stdout(repo, *args):
+    """Yield a binary Git stdout stream. Drain to EOF; nonzero exit is an error."""
+    import subprocess
+
+    argv = git_argv(repo, *args)
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        try:
+            yield proc.stdout
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            raise
+        rc = proc.wait()
+        if rc:
+            raise subprocess.CalledProcessError(rc, argv)
 
 
 def git_text(repo, *args, default=None, strip=True, timeout=None, env=None, quote_path=False):
