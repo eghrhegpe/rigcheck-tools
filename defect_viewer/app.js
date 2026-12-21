@@ -435,6 +435,8 @@ async function openVariant3D(obj, dir, verified = null) {
     delete D.g1_finding;
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
       + '<span style="color:var(--dim)">正在加载新版读数…</span>';
+    const staleRes = $('vResTag');
+    if (staleRes) { staleRes.style.display = 'none'; staleRes.innerHTML = ''; }
   }
   const want = vModeAllowed('variant', _vModeByStage.variant) ? _vModeByStage.variant : V_MODE_HOME.variant;
   _vModeByStage.variant = want;

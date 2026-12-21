@@ -102,6 +102,9 @@ ACCEPT_INIT = r"""
       if (on.length === 1 && on[0] === targetName && txt(sum).includes(base))
         M.marks.switchVariantDone = performance.now();
     }
+    if (M.marks.stageRetryReady == null && window.__V && window.__V.stageState
+        && window.__V.stageState().state === 'READY' && vc && vc.meshVisible === true && (vc.verts || 0) > 0)
+      M.marks.stageRetryReady = performance.now();
     const notice = document.getElementById('evidenceRefNotice');
     mark('notice', visible(notice) && txt(notice).length > 0);
     const card = document.getElementById('v3dG1Card');
@@ -349,6 +352,10 @@ async def _obs(cdp):
       picks: [...document.querySelectorAll('#v3dPick .chipbtn')].map(b => ({
         name: b.dataset.n || '', on: b.classList.contains('on')})),
       verts: (window.__V && window.__V.counts) ? (window.__V.counts().verts || 0) : 0,
+      stageState: (window.__V && window.__V.stageState) ? window.__V.stageState() : null,
+      vResTag: (() => { const e = document.getElementById('vResTag');
+        return e ? {hidden: e.style.display === 'none' || e.hidden,
+                    text: (e.innerText || '').trim().slice(0, 160)} : null; })(),
     })""") or {}
     v["occlusion_pct"] = await vb._eval_json(cdp, _OCCLUSION_JS)
     return v
@@ -719,6 +726,88 @@ async def task_switch_variant(viewer, shots: Path):
     return await _page(viewer, url, run)
 
 
+async def task_stage_load_failure_retry(viewer, shots: Path):
+    name = "stage_load_failure_retry"
+    url = viewer.url("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        active = next((p.get("name") for p in picks if p.get("on") and p.get("name")), "")
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not active or not target:
+            marks = await _marks(cdp)
+            return _rec(name, False, ["加载目标版本失败后重试"], None, None, before, marks,
+                        [str(shot_before)], {"two_variants_listed": False})
+        old_stem = active.split("/")[-1].rsplit(".", 1)[0]
+        new_stem = target.split("/")[-1].rsplit(".", 1)[0]
+        await cdp.cmd("Network.enable")
+        await cdp.cmd("Network.setBlockedURLs", urls=["*/api/obj-three*"])
+        await cdp.ev("window.__acceptMarks.marks.action = performance.now()",
+                     await_promise=False, on_error="dict")
+        clicked = await _click_variant_chip(cdp, target)
+        err_seen = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'ERROR')", 20000)
+        await asyncio.sleep(0.15)
+        failed = await _obs(cdp)
+        shot_failed = shots / f"{name}_error.png"
+        await cdp.shot(str(shot_failed))
+        await cdp.cmd("Network.setBlockedURLs", urls=[])
+        await cdp.ev("window.__acceptMarks.marks.stageRetryReady = null;"
+                     "window.__acceptMarks.marks.retryAction = performance.now()",
+                     await_promise=False, on_error="dict")
+        clicked_retry = await _click_variant_chip(cdp, target)
+        ready_seen = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'READY'"
+            " && window.__V.counts && window.__V.counts().meshVisible === true"
+            " && (window.__V.counts().verts || 0) > 0)", 30000)
+        await asyncio.sleep(0.2)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        m = marks.get("marks") or {}
+        duration = ((m.get("stageRetryReady") - m.get("retryAction"))
+                    if m.get("stageRetryReady") is not None and m.get("retryAction") is not None else None)
+        st_err = failed.get("stageState") or {}
+        st_ok = after.get("stageState") or {}
+        checks = {
+            "two_variants_listed": bool(active) and bool(target),
+            "target_clicked": bool(clicked),
+            "failure_state_entered": bool(err_seen) and st_err.get("state") == "ERROR",
+            "failure_keeps_target_identity": st_err.get("asset_id") == (before.get("stageState") or {}).get("asset_id")
+                and st_err.get("version_id") == target and bool(st_err.get("error")),
+            "failure_hides_old_mesh": failed.get("meshVisible") is not True
+                and (failed.get("verts") or 0) == 0,
+            "failure_hides_old_resolution": bool(failed.get("vResTag"))
+                and failed["vResTag"].get("hidden") is True and failed["vResTag"].get("text") == "",
+            "failure_explains_without_old_reading": "读数加载失败" in failed.get("v3dSummary", "")
+                and new_stem in failed.get("v3dSummary", "")
+                and (old_stem in new_stem or old_stem not in failed.get("v3dSummary", "")),
+            "retry_clicked": bool(clicked_retry),
+            "retry_reaches_ready": bool(ready_seen) and st_ok.get("state") == "READY" and st_ok.get("error") is None,
+            "retry_same_target_identity": st_ok.get("asset_id") == st_err.get("asset_id")
+                and st_ok.get("version_id") == target and bool(st_ok.get("source_hash")),
+            "retry_shows_target_mesh": after.get("meshVisible") is True and (after.get("verts") or 0) > 0
+                and "读数加载失败" not in after.get("v3dSummary", "") and new_stem in after.get("v3dSummary", ""),
+            "retry_old_reading_gone": old_stem in new_stem or old_stem not in after.get("v3dSummary", ""),
+            "retry_resolution_restored": bool(after.get("vResTag"))
+                and after["vResTag"].get("hidden") is False and bool(after["vResTag"].get("text"))
+                and after["vResTag"].get("text") != (before.get("vResTag") or {}).get("text"),
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["阻断目标版本舞台请求，确认进入 ERROR 且清场", "解除阻断并重选同一版，确认回到 READY"],
+                       duration, duration, after, marks,
+                       [str(shot_before), str(shot_failed), str(shot_after)], checks),
+                "before": before, "failed": failed, "after": after}
+
+    return await _page(viewer, url, run)
+
+
 async def task_stale_evidence(viewer, data_file, shots: Path):
     name = "stale_evidence"
     url = viewer.url("small", stale_evidence=True)
@@ -1000,6 +1089,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                 ("locate_pose_evidence", lambda: task_locate_pose_evidence(viewer, shots_dir)),
                 ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
                 ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
+                ("stage_load_failure_retry", lambda: task_stage_load_failure_retry(viewer, shots_dir)),
                 ("rapid_asset_switch", lambda: task_rapid_asset_switch(viewer, data_file, shots_dir)),
                 ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
                 ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
