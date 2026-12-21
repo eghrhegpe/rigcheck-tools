@@ -390,10 +390,11 @@ python3 toollint.py --tier fast
   - 数值细节：真实 Rigify 的 IK/约束链上，上下文/审计退出恢复后骨骼 basis 与基线相差 ≤`5.96e-8`、世界矩阵相差 ≤`2.29e-5`（float32 约束放大）；因此状态快照对 NLA/曲线/约束/帧/清单要求严格相等，仅对 pose basis/world 留 `5e-4` 容差；再次 `reset_pose + steady` 后为精确 0。**场景级统一状态哈希（P2）尚未实现**，当前是字段级快照对比。
 - 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS` 两项新回归（清单 23 项），并刷新 `TOOL_CATALOG.txt`。
 - Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `PYTHON_GROWTH_AUDIT_20261221.md` / `.json`：
-  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `c3c1a15c`：树级 diff 净增 **377,454 行**（+398,063 / -20,609，2,665 个文件）；非 merge 提交逐条累加净增 382,268 行，比树级多 4,814 行（1.3%），但累计毛新增/毛删除分别多计 224,750 / 219,936 行，差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
-  - 树级净增分类：production 235,786 行（62.5%，1,564 文件）；tests 112,890 行（29.9%，903）；diagnostics 17,540 行（4.7%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（1.0%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
-  - 当前 Python 2607 个 / 467,821 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3086 文件 / 48.0MB；工作树 `rglob('*.py')` 2607 条 / 2.590s、`rglob('*')` 3452 条 / 3.583s。
+  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `84ee4c4b`：树级 diff 净增 **377,965 行**（+398,574 / -20,609，2,665 个文件）；非 merge 提交逐条累加净增 382,779 行，比树级多 4,814 行（1.3%），但累计毛新增/毛删除分别多计 224,790 / 219,976 行，差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
+  - 树级净增分类：production 236,098 行（62.5%，1,564 文件）；tests 113,089 行（29.9%，903）；diagnostics 17,540 行（4.7%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（1.0%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
+  - 当前 Python 2607 个 / 468,332 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3086 文件 / 48.0MB；工作树 `rglob('*.py')` 2607 条 / 2.588s、`rglob('*')` 3466 条 / 3.582s。
 - 审计脚本已统一走 `proc_io`：`git_run`/`run_capture`/`write_json`/`atomic_write_text`，不手拼 git argv、不直接 `subprocess`/`hashlib`、无重复路径字面量；审计报告文档从 `README.md` 与 `bind/REFACTOR_PLAN.md` 可达。
+- viewer 守卫同步：`tools/viewer/evidence_identity.py`、`evidence_sha_closure.py`、`asset_admission.py`、`viewer_task_acceptance.py` 分别改用 `git_argv`/`run_capture`、`paths_hash.sha256_file`、`write_json`，消除 CI #1433 中遗留的 `subprocess.run`/手拼 git argv/`import hashlib`/薄封装/`write_text(json.dumps)` 违规。
 - 残余风险：`Animated Strip Time` 单次切帧一帧滞后要求采样侧维持同帧双刷；Rigify 上 ADD 四元数与直接 Action 不可直接对照；Rigify IK 约束恢复存在 float32 级世界矩阵抖动，统一状态哈希需明确量化口径；多轨 Animated Influence + Auto Blend + Cyclic 的组合目前按逐轨/全栈已验证范围覆盖，未穷举任意 N 轨组合。
 
 复现命令：
