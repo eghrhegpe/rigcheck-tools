@@ -263,3 +263,28 @@ cd /home/user/dev/_wt_archgov
 env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
   tests.test_euler_action_audit_blender -v
 ```
+
+
+## 2026-12-21 多 Track NLA + Strip 参数组合矩阵（真实 Blender 回归）
+
+- 新增独立夹具 `fixtures/make_nla_matrix_fixture.py`（`NlaArm`，1 套非 Rigify 全 XYZ 18 骨、7 网格、4 个纯欧拉 Action、3 条 NLA Track）：
+  - 直接 Action `nla_active` 驱动脊柱 `DEF-spine.002..005`；
+  - `base_track`：`nla_base`，REPLACE，驱动左臂/左腿；
+  - `add_track`：`nla_add`，ADD，与 base 在左臂重叠，并驱动 `DEF-spine.006`；
+  - `time_track`：`nla_time`，REPLACE，action_frame 1..9，`repeat=2.0`、`scale=2.0`，驱动右侧肢体。
+- 新增探针与回归 `tests/nla_matrix_probe.py` + `tests/test_nla_matrix_blender.py`，独立矩阵包括：
+  - 语义矩阵：默认帧 9 的合成姿态分别与四路直接 Action 参考逐骨局部通道比较；ADD 重叠骨验证 `base+add` 逐通道加法，切到 REPLACE 后验证覆盖为 add-only；base-only/active/time 各层同时非零；
+  - 时间矩阵：`repeat=2, scale=2` 下场景帧 1/5/9/17/21/25/33 映射 Action 帧 1/3/5/1/3/5/9，周期重启与首尾一致；临时 `scale=1`（帧5→Action5）与 `repeat=1`（帧17→Action9）验证参数确实改变真实求值；
+  - 审计矩阵：默认组合、周期边界帧17、REPLACE 混合、仅 NLA、scale 中帧5 五种状态分别运行 `bind_audit --arm NlaArm`；每次比较进入/退出完整快照（姿态 mode/basis/世界矩阵、Action/NLA/Strip 全部参数、帧、活动对象），并在审计后跨帧回刷再比对基线；6 次正常审计读数摘要一致，5 种状态基线姿态摘要两两不同；异常注入与异常后重跑也完全恢复。
+- 生产代码零修改：`bind/bind_audit.py` 与 `core/pose_state.py` 无需改动即通过复杂多 Track 组合；未修改 G1–G10 阈值/判词，未扩充姿态 API。
+- 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS`（现 18 项）。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
+  tests.test_nla_matrix_blender tests.test_euler_action_audit_blender \
+  tests.test_multi_arm_audit_blender -v
+python3 tests/test_ci_regression.py
+python3 toollint.py --tier fast
+```
