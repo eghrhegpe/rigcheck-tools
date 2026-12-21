@@ -18,7 +18,8 @@
   * model_painted   模型就绪后再经过 2 帧（真正提交到屏幕）
   * interactive     模型绘制后连续 3 帧耗时 < 40ms（主线程可响应）
   * drag_changed    交互复核：CDP 真实鼠标拖拽后截图与拖拽前不同（模型确实能转）
-  * js_heap_peak/end、long_task_*、fps_after_model（1.2s 观测窗）、gpu_info（calls/triangles/geometries）
+  * js_heap_peak/end、long_task_*、fps_after_model（默认 1.2s 观测窗，可用 --observe-ms 调大）、
+    gpu_info（calls/triangles/geometries）；百万面软渲染慢帧可用 --paint-timeout-ms/--observe-ms 延长观察
 - 可选 `--stale-evidence`：打开一条格式合法但本机不存在的 G1 证据深链，测量拒绝提示出现时间。
 - 真实百万面压力基线（默认护栏不变，仅临时子进程放开顶点上限）：
     RIGCHECK_REPORTS_ROOT=/home/user/dev/rigcheck-reports \
@@ -276,7 +277,8 @@ async def vb_eval_now(cdp):
 
 
 async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: int,
-                       timeout=None, stale_evidence=False):
+                       timeout=None, stale_evidence=False, paint_timeout_ms=3000,
+                       observe_ms=1200):
     timeout = MEASURE_TIMEOUT_S if timeout is None else timeout
     url = viewer.url(label, stale_evidence=stale_evidence)
     print(f"[bench] {label} {mode}#{run_id} -> {url[:90]}", file=sys.stderr, flush=True)
@@ -296,9 +298,9 @@ async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: i
             except Exception:
                 m = None
             pnow = await vb_eval_now(cdp) if m and m.get("model") is not None else None
-            painted_timeout = pnow is not None and pnow - m["model"] > 3000
+            painted_timeout = pnow is not None and pnow - m["model"] > paint_timeout_ms
             observe_done = (m and m.get("paintEnd") is not None and m.get("paintStart") is not None
-                            and m["paintEnd"] - m["paintStart"] >= 1200)
+                            and m["paintEnd"] - m["paintStart"] >= observe_ms)
             if m and (observe_done or m.get("modelError") is not None
                       or painted_timeout or (stale_evidence and m.get("notice") is not None)):
                 marks = m
@@ -306,7 +308,8 @@ async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: i
         await asyncio.sleep(0.05)
     print(f"[bench] {label} {mode}#{run_id} marks_ok={marks is not None}", file=sys.stderr, flush=True)
     rec = {"run_id": run_id, "mode": mode, "label": label, "url": url,
-           "ok": marks is not None, "stale_evidence": stale_evidence}
+           "ok": marks is not None, "stale_evidence": stale_evidence,
+           "paint_timeout_ms": paint_timeout_ms, "observe_ms": observe_ms}
     if marks is None:
         tail = await _eval_json(cdp, "({href: location.href, rs: document.readyState, "
                                     "boot: !!window.__viewerReady, v: !!window.__V, "
@@ -387,7 +390,7 @@ async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: i
 
 
 async def _measure_fresh(viewer: TempViewer, label: str, mode: str, run_id: int,
-                         stale_evidence=False):
+                         stale_evidence=False, paint_timeout_ms=3000, observe_ms=1200):
     """每轮一个全新无头浏览器进程：连续导航会累积 WebGL 上下文/渲染线程残留，
     十几轮后偶发页面不再完成启动（空壳/空舞台），进程级隔离把环境泄漏与页面指标分开。"""
     viewer.touch_status()
@@ -397,7 +400,8 @@ async def _measure_fresh(viewer: TempViewer, label: str, mode: str, run_id: int,
         await cdp.cmd("Network.enable")
         await cdp.cmd("Network.setCacheDisabled", cacheDisabled=True)
         await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", source=INIT_SCRIPT)
-        return await measure_once(cdp, viewer, label, mode, run_id, stale_evidence=stale_evidence)
+        return await measure_once(cdp, viewer, label, mode, run_id, stale_evidence=stale_evidence,
+                                  paint_timeout_ms=paint_timeout_ms, observe_ms=observe_ms)
 
 
 def _prebuild_stage(viewer, label: str, timeout=300.0):
@@ -427,14 +431,16 @@ def _prebuild_stage(viewer, label: str, timeout=300.0):
 
 
 async def run_bench(models, repo: Path, cold=3, warm=5, stale_evidence=False,
-                    allow_heavy_stage=False, prebuild_stage=False):
+                    allow_heavy_stage=False, prebuild_stage=False,
+                    paint_timeout_ms=3000, observe_ms=1200):
     viewer = TempViewer(repo)
     viewer.allow_heavy_stage = allow_heavy_stage
     viewer.port = free_port()
     serve_cmd = py_argv("-W", "ignore", repo / "tools/viewer/viewer_serve.py", "--port", viewer.port)
     out = {"schema": SCHEMA, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
            "python": sys.version.split()[0], "cold": cold, "warm": warm,
-           "viewport": "1500x1150", "fresh_browser_per_run": True, "models": []}
+           "viewport": "1500x1150", "fresh_browser_per_run": True,
+           "paint_timeout_ms": paint_timeout_ms, "observe_ms": observe_ms, "models": []}
     try:
         for label, src in models:
             viewer.add_model(label, Path(src))
@@ -453,14 +459,20 @@ async def run_bench(models, repo: Path, cold=3, warm=5, stale_evidence=False,
                 for i in range(cold):
                     viewer.clear_stage_cache(label)
                     rid += 1
-                    m["cold_runs"].append(await _measure_fresh(viewer, label, "cold", rid))
+                    m["cold_runs"].append(await _measure_fresh(viewer, label, "cold", rid,
+                                                              paint_timeout_ms=paint_timeout_ms,
+                                                              observe_ms=observe_ms))
                 for i in range(warm):
                     rid += 1
-                    m["warm_runs"].append(await _measure_fresh(viewer, label, "warm", rid))
+                    m["warm_runs"].append(await _measure_fresh(viewer, label, "warm", rid,
+                                                              paint_timeout_ms=paint_timeout_ms,
+                                                              observe_ms=observe_ms))
                 if stale_evidence:
                     rid += 1
                     m["stale_evidence"] = await _measure_fresh(viewer, label, "stale-evidence", rid,
-                                                              stale_evidence=True)
+                                                              stale_evidence=True,
+                                                              paint_timeout_ms=paint_timeout_ms,
+                                                              observe_ms=observe_ms)
                 out["models"].append(m)
     finally:
         shutil.rmtree(viewer.tmp, ignore_errors=True)
@@ -494,6 +506,10 @@ def main(argv=None):
                     help="仅基准用：临时服务放开 obj_three 顶点上限，测量真实百万面舞台代价")
     ap.add_argument("--prebuild-stage", action="store_true",
                     help="仅基准用：浏览器测量前直接预热舞台缓存并记录后端构建耗时/字节数")
+    ap.add_argument("--paint-timeout-ms", type=int, default=3000,
+                    help="模型就绪后等待首帧提交的上限（毫秒，默认 3000；百万面软渲染可调大）")
+    ap.add_argument("--observe-ms", type=int, default=1200,
+                    help="绘制后帧率观测窗（毫秒，默认 1200；慢帧资产可调大）")
     ap.add_argument("--json", default="", help="结果 JSON 落点")
     args = ap.parse_args(argv)
     models = []
@@ -507,7 +523,9 @@ def main(argv=None):
     report = asyncio.run(run_bench(models, TOOL_REPO_ROOT, cold=args.cold, warm=args.warm,
                                    stale_evidence=args.stale_evidence,
                                    allow_heavy_stage=args.allow_heavy_stage,
-                                   prebuild_stage=args.prebuild_stage))
+                                   prebuild_stage=args.prebuild_stage,
+                                   paint_timeout_ms=args.paint_timeout_ms,
+                                   observe_ms=args.observe_ms))
     for m in report["models"]:
         ok_cold = [r for r in m["cold_runs"] if r.get("ok")]
         ok_warm = [r for r in m["warm_runs"] if r.get("ok")]
