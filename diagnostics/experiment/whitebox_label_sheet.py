@@ -155,6 +155,28 @@ def classify_annotation(rec):
     return "VERIFIED"
 
 
+BURIAL_SCAN_CODES = ("BURIED_SHEET", "BURIED_SHEET_READ")
+BURIAL_SCAN_GAP_NOTE = "0 条候选不等于没有埋入。以下是资产级扫描缺口，不计作候选或人工真值。"
+
+
+def _buried_scan_gap(asset):
+    checks = [r for r in asset.get("buried_scan_checks") or []
+              if isinstance(r, dict) and r.get("code") in BURIAL_SCAN_CODES]
+    missing = not checks or not any(
+        r.get("code") == "BURIED_SHEET" and r.get("exec") == "OK" for r in checks)
+    incomplete = [r for r in checks if r.get("exec") == "UNVERIFIED"]
+    if not missing and not incomplete:
+        return None
+    return {"asset": asset.get("key") or asset.get("asset") or "未命名资产",
+            "status": "UNVERIFIED" if incomplete else "UNKNOWN",
+            "details": [r.get("detail") or "本次读取未验证" for r in incomplete]
+            if incomplete else ["本次埋入扫描结果未记录"]}
+
+
+def buried_scan_gaps(sheet):
+    return [gap for a in sheet.get("assets") or [] if (gap := _buried_scan_gap(a))]
+
+
 def target_shell_review_issue(item):
     """Return the reason an experimental burial measurement cannot be scored."""
     if item.get("rule") != "BURIED_SHEET":
@@ -763,6 +785,7 @@ def _extract_snapshot(src_path, snapshot, report_path, control_seed, self_inters
         "control_seed": int(control_seed),
         "control_strata": control_strata,
         "self_intersect": si_summary,
+        "buried_scan_checks": [r for r in checks if r.get("code") in BURIAL_SCAN_CODES],
         "weld_stuck": weld_summary,
         "items": items,
     }
@@ -1031,6 +1054,13 @@ def to_markdown(doc):
             a.get("parts_total", 0) - a.get("flagged_part_count", 0), frac_txt,
             ("%.3f" % a.get("control_sampling_probability")) if a.get("control_sampling_probability") is not None else "-",
             "；".join(extra) or "无额外判据摘要"))
+        gap = _buried_scan_gap(a)
+        if gap:
+            lines.append("埋入扫描未覆盖或未记录：%s。%s" %
+                         ("；".join(gap["details"]), BURIAL_SCAN_GAP_NOTE))
+        elif not any(it["rule"] == "BURIED_SHEET" for it in a["items"]):
+            lines.extend("埋入扫描：%s" % r["detail"] for r in a["buried_scan_checks"]
+                         if r.get("code") == "BURIED_SHEET" and r.get("detail"))
         if not a["items"]:
             lines.append("（无当前提醒候选）")
             lines.append("")

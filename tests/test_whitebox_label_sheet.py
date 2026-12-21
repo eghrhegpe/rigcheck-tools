@@ -46,6 +46,7 @@ class WhiteboxLabelSheet(unittest.TestCase):
             a = ls.extract_asset(src, "report/v1_g1gate.json")
         buried = [it for it in a["items"] if it["rule"] == "BURIED_SHEET"]
         self.assertEqual(len(buried), 1)
+        self.assertEqual(ls.buried_scan_gaps({"assets": [a]}), [])
         it = buried[0]
         self.assertTrue(it["id"].startswith("report/v1_g1gate.json#BURIED#"))
         self.assertEqual((it["source_part"], it["target_shell"]), (1, 0))
@@ -63,6 +64,56 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertTrue(all(it["id"].endswith(tuple(f"#CTRL#{i}" for i in (0, 1)))
                             or "#CTRL#" in it["id"] for it in ctrl))
         self.assertEqual(a["control_sampling_fraction"], 1.0)
+
+    def test_zero_buried_rows_keep_current_scan_gap(self):
+        from diagnostics.experiment import whitebox_p2_audit as p2
+
+        def blocked(_mesh, checks):
+            checks.append({"code": "BURIED_SHEET", "exec": "UNVERIFIED",
+                           "detail": "闭壳 #31 非流形，未验证埋入面积"})
+            return []
+
+        with tempfile.TemporaryDirectory() as td:
+            src = _box_with_sheet(Path(td) / "asset.obj")
+            with patch("core.buried_sheet.buried_sheet_rows", side_effect=blocked):
+                a = ls.extract_asset(src, self_intersect=False)
+        self.assertFalse(any(it["rule"] == "BURIED_SHEET" for it in a["items"]))
+        sheet = {"assets": [a, {"asset": "legacy", "items": []}]}
+        gap, old = ls.buried_scan_gaps(sheet)
+        self.assertEqual(gap["status"], "UNVERIFIED")
+        self.assertIn("#31", gap["details"][0])
+        self.assertEqual(old["status"], "UNKNOWN")
+        audit = p2.build_audit(sheet)
+        self.assertEqual(audit["buried_scan_gaps"], [gap, old])
+        self.assertEqual(audit["buried_target_coverage"]["candidate_pairs"]["total"], 0)
+        self.assertNotIn("BURIED_SHEET", audit["rules"])
+        self.assertIn("0 条候选不等于没有埋入", p2.to_markdown(audit))
+
+    def test_no_applicable_pair_keeps_its_own_scan_detail(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(_box_with_sheet(Path(td) / "asset.obj"))
+            vertices = 0
+            lines = []
+            for line in src.read_text().splitlines():
+                if line.startswith("v "):
+                    vertices += 1
+                    if vertices > 8:
+                        _, x, y, z = line.split()
+                        line = f"v {x} 1.0 {z}"
+                lines.append(line)
+            src.write_text("\n".join(lines) + "\n")
+            asset = ls.extract_asset(src, self_intersect=False)
+        self.assertEqual(ls.buried_scan_gaps({"assets": [asset]}), [])
+        self.assertIn("无可测", asset["buried_scan_checks"][0]["detail"])
+        self.assertFalse(any(it["rule"] == "BURIED_SHEET" for it in asset["items"]))
+
+    def test_buried_read_gap_coexists_with_positive_scan(self):
+        asset = {"key": "case", "buried_scan_checks": [
+            {"code": "BURIED_SHEET_READ", "exec": "UNVERIFIED", "detail": "#7 不可信"},
+            {"code": "BURIED_SHEET", "exec": "OK", "detail": "1 对超线"}]}
+        self.assertEqual(ls.buried_scan_gaps({"assets": [asset]})[0]["details"], ["#7 不可信"])
+        self.assertEqual(ls.buried_scan_gaps({"assets": [dict(
+            asset, buried_scan_checks=asset["buried_scan_checks"][1:])]}), [])
 
     def test_bad_buried_shell_preserves_readout_but_cannot_score(self):
         err = {"exec": "UNVERIFIED", "reason": "target_self_intersection_evidence",

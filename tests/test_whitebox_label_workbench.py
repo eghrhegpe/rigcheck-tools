@@ -74,6 +74,16 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         self.server.server_close()
         self._td.cleanup()
 
+    def test_scan_gaps_come_from_sheet_even_without_any_screenshots(self):
+        self.sheet_path.write_text(json.dumps({"assets": [{"key": "v1", "items": [],
+            "buried_scan_checks": [{"code": "BURIED_SHEET", "exec": "UNVERIFIED",
+                                    "detail": "#31 非流形"}]}]}), encoding="utf-8")
+        self.manifest.write_text(json.dumps({"candidates": [], "buried_scan_gaps": []}),
+                                 encoding="utf-8")
+        state, _ = wb.load_workbench(self.sheet_path, self.manifest, self.out)
+        self.assertEqual(state["candidates"], [])
+        self.assertEqual(wb.state_payload(state)["buried_scan_gaps"][0]["details"], ["#31 非流形"])
+
     def test_unchecked_shell_cannot_be_reviewed_but_can_save_notes(self):
         state, images = wb.load_workbench(self.sheet_path, self.manifest, self.out)
         row = state["candidates"][0]

@@ -35,7 +35,8 @@ if _ROOT not in _boot_sys.path:
 
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
 from diagnostics.experiment.whitebox_label_sheet import (  # noqa: E402
-    buried_readout, candidate_annotation_state, target_shell_review_issue)
+    BURIAL_SCAN_GAP_NOTE, buried_readout, buried_scan_gaps, candidate_annotation_state,
+    target_shell_review_issue)
 
 VALID_LABELS = ("T", "A", "?")
 REVIEW_STATUSES = ("pending", "reviewed", "needs_recheck")
@@ -126,6 +127,7 @@ def load_workbench(sheet_path, manifest_path, out_path):
         "sheet": str(sheet_path), "manifest": str(manifest_path),
         "out": str(out_path), "triangulation_rev": sheet.get("triangulation_rev"),
         "candidates": candidates, "annotations": annotations,
+        "buried_scan_gaps": buried_scan_gaps(sheet), "buried_scan_gap_note": BURIAL_SCAN_GAP_NOTE,
     }, images
 
 
@@ -279,7 +281,7 @@ textarea{min-height:72px;resize:vertical}.row{display:flex;gap:8px}.row>div{flex
 .msg{font-size:12px;margin-top:6px;color:#18794e;min-height:18px}.msg.err{color:#b42318}
 @media(max-width:1000px){main{grid-template-columns:1fr;height:auto}}
 </style></head><body>
-<header><div><h1>白模候选人工标注工作台</h1><div class="meta" id="headmeta"></div></div><div class="meta" id="counts"></div></header>
+<header><div><h1>白模候选人工标注工作台</h1><div class="meta" id="headmeta"></div><details id="buriedscan" hidden><summary id="buriedscan-label"></summary><pre class="meta" id="buriedscan-detail" style="white-space:pre-wrap"></pre></details></div><div class="meta" id="counts"></div></header>
 <main>
   <aside class="panel"><div class="filters" id="filters"></div><div class="list" id="list"></div></aside>
   <section class="panel center"><div class="reading" id="reading">请选择左侧候选</div><div class="tabs" id="tabs"></div><div class="shotbox"><img id="shot" alt="candidate shot"></div></section>
@@ -301,6 +303,10 @@ function cands(){const a=S.state?.candidates||[];return a.filter(c=>{if(S.rule!=
 function render(){
  const st=S.state;if(!st)return;
  $("headmeta").textContent=`${st.sheet} · 三角化 ${st.triangulation_rev||"-"} · 输出 ${st.out}`;
+ const gaps=st.buried_scan_gaps||[];
+ $("buriedscan").hidden=!gaps.length;
+ $("buriedscan-label").textContent=`埋入扫描未验证或未记录：${gaps.length} 个资产（0 条候选不代表无埋入）`;
+ $("buriedscan-detail").textContent=[st.buried_scan_gap_note,...gaps.map(g=>`${g.asset}：${g.details.join("；")}`)].join("\n");
  const cnt=st.counts||{};
  $("counts").innerHTML=`<span class="pill">总 ${cnt.total??st.candidates.length}</span><span class="pill">已复核 ${cnt.verified??0}</span><span class="pill">pending ${cnt.pending??0}</span><span class="pill">待复核 ${cnt.needs_recheck??0}</span><span class="pill">未核验 ${cnt.unverified??0}</span><span class="pill">未标 ${cnt.unlabeled??0}</span><br><span class="pill">已复核 T ${cnt.T??0}</span><span class="pill">A ${cnt.A??0}</span><span class="pill">? ${cnt["?"]??0}</span>`;
  const rules=["ALL",...Array.from(new Set(st.candidates.map(x=>x.rule)))];

@@ -40,7 +40,7 @@ if _ROOT not in _boot_sys.path:
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
 from diagnostics.experiment.whitebox_label_sheet import (  # noqa: E402
     STAT_UNITS, VALID_LABELS, classify_annotation, annotation_label, target_shell_review_issue,
-    score_alert_items)
+    BURIAL_SCAN_GAP_NOTE, buried_scan_gaps, score_alert_items)
 
 EXPERIMENT = "whitebox_p2_audit"
 ACTIVE_SAMPLING_NOTE = (
@@ -809,6 +809,7 @@ def build_audit(sheet, labels=None, second_labels=None, arbitration=None,
         "version": 1,
         "thresholds_readonly": thresholds,
         "buried_target_coverage": _buried_target_coverage(rows),
+        "buried_scan_gaps": buried_scan_gaps(sheet),
         "frame": frame,
         "label_merge": merge_stats,
         "rules": rules,
@@ -992,6 +993,11 @@ def to_markdown(doc):
             lines.append("- `%s`（%s）：%s / %s" % (
                 a["id"], a["rule"], a.get("annotator_label") or "—",
                 a.get("reviewer_label") or "—"))
+    if doc.get("buried_scan_gaps"):
+        lines += ["", "## 埋入扫描缺口（资产级）", "", BURIAL_SCAN_GAP_NOTE,
+                  "候选复核完成仅适用于已生成的候选，不代表扫描覆盖完整。", ""]
+        lines.extend("- %s（%s）：%s" % (gap["asset"], gap["status"], "；".join(gap["details"]))
+                     for gap in doc["buried_scan_gaps"])
     if "buried_target_coverage" in doc:
         lines += _buried_coverage_lines(doc["buried_target_coverage"])
     lines += ["", "## 7. 边界声明", ""]
@@ -1040,7 +1046,8 @@ def main(argv=None):
               f["unlabeled"], act["queued"], len(act["selected"])))
     if not a.json_out and not a.md_out:
         print(json.dumps({"frame": f, "rules": doc["rules"],
-                          "buried_target_coverage": doc["buried_target_coverage"]},
+                          "buried_target_coverage": doc["buried_target_coverage"],
+                          "buried_scan_gaps": doc["buried_scan_gaps"]},
                          ensure_ascii=False, indent=1))
     return 0
 
