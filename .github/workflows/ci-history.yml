@@ -4,6 +4,11 @@
 name: ci-history
 
 on:
+  # 正式 ci.yml 成功结束后自动采集，确保刚完成的 run 已进入历史窗口并匹配当前测试清单。
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+    branches: [master]
   push:
     branches: [master]
     paths:
@@ -28,6 +33,7 @@ permissions:
 
 jobs:
   history:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
