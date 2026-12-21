@@ -1,0 +1,58 @@
+# 跨仓输入锁漂移巡检（2026-12-21 建）。
+# 日常 push/PR 只认 .github/ci_inputs.lock（保证 CI 可复现）；本 workflow 每天比对锁与
+# 四个兄弟仓远端 HEAD，有漂移就开一条 issue（或更新已有 issue 的正文）提醒刷新。
+# 边界：只读锁、不自动改锁、不推送提交——刷新必须经过人工确认后提交
+# `python3 core/ci_checkout_refs.py lock --write` 的结果。
+name: ci-lock-drift
+
+on:
+  schedule:
+    - cron: '15 18 * * *'   # 每晚 02:15 CST，紧跟 ci.yml 夜间运行
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ci-lock-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Compare lock with sibling remote heads
+        id: check
+        run: |
+          set +e
+          python3 core/ci_checkout_refs.py lock --check --markdown > /tmp/drift.md 2>&1
+          rc=$?
+          cat /tmp/drift.md
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat /tmp/drift.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case "$rc" in
+            0|1) exit 0 ;;   # 0=一致，1=有漂移（下一步开 issue）
+            *) echo "::error::lock --check 失败（rc=$rc），既不是一致也不是漂移，不自动开 issue"; exit "$rc" ;;
+          esac
+      - name: Open or update drift issue
+        if: steps.check.outputs.rc == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 按标题前缀去重：已有 open issue 就更新正文（不每天刷评论），没有才新建。
+          existing=$(gh issue list --state open --limit 5 --search "in:title 跨仓输入锁漂移" \
+            --json number -q '.[0].number' | head -1)
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file /tmp/drift.md
+            echo "已更新 issue #$existing 的漂移明细"
+          else
+            gh issue create \
+              --title "跨仓输入锁漂移：需刷新 .github/ci_inputs.lock" \
+              --body-file /tmp/drift.md
+          fi

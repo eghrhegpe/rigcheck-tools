@@ -292,6 +292,17 @@ def main():
                          f"{tv_path.read_text(encoding='utf-8').strip()} 漂移")
     if "three.lock" not in text or "sha512sum -c" not in text:
         fails.append("ci.yml 的 three 依赖步骤未按 three.lock 校验 sha512")
+    # 跨仓输入锁巡检：必须有每日漂移检查工作流，且它只报警不改锁（刷新走人工确认）。
+    drift_wf = WF.parent / "ci-lock-drift.yml"
+    if not drift_wf.is_file():
+        fails.append("缺少 .github/workflows/ci-lock-drift.yml（跨仓输入锁漂移巡检）")
+    else:
+        dtxt = "\n".join(ln for ln in drift_wf.read_text(encoding="utf-8").splitlines()
+                          if not ln.strip().startswith("#"))
+        if "lock --check" not in dtxt:
+            fails.append("ci-lock-drift 未调用 core/ci_checkout_refs.py lock --check")
+        if "lock --write" in dtxt or "contents: write" in dtxt:
+            fails.append("ci-lock-drift 不得自动改写或提交跨仓输入锁（巡检只报警）")
     if fails:
         print("FAIL %d" % len(fails))
         for f in fails:

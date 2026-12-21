@@ -206,5 +206,95 @@ class LintBaseline(unittest.TestCase):
         self.assertTrue(capture.call_args.kwargs["check"])
 
 
+class LockDriftCheck(unittest.TestCase):
+    """`lock --check`：锁与远端 HEAD 漂移巡检（供 ci-lock-drift 工作流使用）。"""
+
+    def setUp(self):
+        self.manual = dict(zip(ci.EXTERNAL, (x * 40 for x in "abcd")))
+        self._tmp = tempfile.TemporaryDirectory()
+        self.lock = ci.write_lock(self.manual, Path(self._tmp.name) / "ci_inputs.lock")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _run(self, argv, remote):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["ci_checkout_refs.py", *argv]), \
+                patch.object(ci, "remote_head", side_effect=lambda role: remote[role]), \
+                contextlib.redirect_stdout(buf):
+            rc = ci.main()
+        return rc, buf.getvalue()
+
+    def test_consistent_lock_returns_zero(self):
+        rc, out = self._run(["lock", "--check", "--out", str(self.lock)], self.manual)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("一致", out)
+        rc_md, md = self._run(["lock", "--check", "--markdown", "--out", str(self.lock)], self.manual)
+        self.assertEqual(rc_md, 0)
+        self.assertIn("无漂移", md)
+
+    def test_drift_returns_one_and_lists_roles(self):
+        import json
+        moved = {**self.manual, "docs": "f" * 40, "assets": "9" * 40}
+        rc, out = self._run(["lock", "--check", "--out", str(self.lock)], moved)
+        self.assertEqual(rc, 1)
+        self.assertIn("drift docs lock=aaaa", out)
+        self.assertIn("remote=ffff", out)
+        self.assertIn("drift assets lock=dddd", out)
+        self.assertNotIn("drift tools", out)
+        rc_j, js = self._run(["lock", "--check", "--json", "--out", str(self.lock)], moved)
+        self.assertEqual(rc_j, 1)
+        doc = json.loads(js)
+        self.assertEqual([d["role"] for d in doc["drift"]], ["docs", "assets"])
+        self.assertEqual(doc["roles"]["reports"]["remote"], "b" * 40)
+        self.assertEqual(doc["roles"]["dist"]["remote"], "c" * 40)
+        rc_m, md = self._run(["lock", "--check", "--markdown", "--out", str(self.lock)], moved)
+        self.assertEqual(rc_m, 1)
+        self.assertIn("| docs | `" + "a" * 12 + "` | `" + "f" * 12 + "` |", md)
+        self.assertIn("lock --write", md)
+
+    def test_missing_lock_and_remote_failure_have_distinct_rc(self):
+        rc, out = self._run(["lock", "--check", "--out", str(Path(self._tmp.name) / "absent.lock")],
+                            self.manual)
+        self.assertEqual(rc, 2)
+        self.assertIn("未找到跨仓输入锁", out)
+
+        def boom(role):
+            raise ValueError(f"{role}: 远端 HEAD 解析失败")
+
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["ci_checkout_refs.py", "lock", "--check",
+                                       "--out", str(self.lock)]), \
+                patch.object(ci, "remote_head", side_effect=boom), \
+                contextlib.redirect_stdout(buf):
+            rc3 = ci.main()
+        self.assertEqual(rc3, 3)
+        self.assertIn("无法解析远端 HEAD", buf.getvalue())
+
+    def test_write_and_check_are_mutually_exclusive(self):
+        with patch.object(sys, "argv", ["ci_checkout_refs.py", "lock", "--write", "--check"]):
+            with self.assertRaises(SystemExit) as raised:
+                ci.main()
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_schedule_plan_writes_step_summary_and_warning(self):
+        moved = {**self.manual, "docs": "f" * 40}
+        summary = Path(self._tmp.name) / "summary.md"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+            with patch.object(ci, "remote_head", side_effect=lambda role: moved[role]):
+                with patch("builtins.print") as pr:
+                    ci.plan({}, "e" * 40, event="schedule", lock_path=self.lock)
+                    printed = " ".join(str(c.args[0]) for c in pr.call_args_list if c.args)
+        self.assertIn("::warning title=ci-inputs-drift::", printed)
+        md = summary.read_text(encoding="utf-8")
+        self.assertIn("## 跨仓输入锁漂移", md)
+        self.assertIn("docs", md)
+        self.assertNotIn("reports", md)
+
+
 if __name__ == "__main__":
     unittest.main()

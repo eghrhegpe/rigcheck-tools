@@ -14,6 +14,7 @@ from paths_hash import (  # noqa: E402
 )
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -87,6 +88,34 @@ def write_lock(refs: dict, path=None) -> Path:
     return p
 
 
+def lock_drift(lock: dict, remote: dict) -> list:
+    """→ [{"role", "lock", "remote"}]：按 EXTERNAL 顺序列出锁与远端 HEAD 不一致的角色。"""
+    return [{"role": role, "lock": lock[role], "remote": remote[role]}
+            for role in EXTERNAL if lock.get(role) != remote.get(role)]
+
+
+def drift_markdown(drift: list, lock_present: bool = True) -> str:
+    """漂移结果 → GitHub Step Summary / issue 正文用的 Markdown。"""
+    if not lock_present:
+        return "## 跨仓输入锁\n\n未找到 `.github/ci_inputs.lock`，无法比对。\n"
+    if not drift:
+        return "## 跨仓输入锁\n\n与远端 HEAD 一致，无漂移。\n"
+    lines = ["## 跨仓输入锁漂移", "",
+             "| 角色 | 锁（.github/ci_inputs.lock） | 远端 HEAD |", "| --- | --- | --- |"]
+    for d in drift:
+        lines.append(f"| {d['role']} | `{d['lock'][:12]}` | `{d['remote'][:12]}` |")
+    lines += ["", "刷新：`python3 core/ci_checkout_refs.py lock --write` 并提交 `.github/ci_inputs.lock`。"]
+    return "\n".join(lines) + "\n"
+
+
+def _append_step_summary(md: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as fp:
+        fp.write(md)
+
+
 def plan(manual, tools, *, event="push", lock_path=None):
     """Resolve the external inputs once.
 
@@ -109,11 +138,16 @@ def plan(manual, tools, *, event="push", lock_path=None):
             lock = None
             print(f"::warning title=ci-inputs-lock::跨仓输入锁不可读：{exc}")
         if lock:
-            drift = [f"{role} lock={lock[role][:12]} remote={remote[role][:12]}"
-                     for role in EXTERNAL if lock[role] != remote[role]]
-            print("跨仓漂移：" + ("；".join(drift) if drift else "无（远端 HEAD 与锁一致）"))
+            drift = lock_drift(lock, remote)
+            detail = "；".join(f"{d['role']} lock={d['lock'][:12]} remote={d['remote'][:12]}"
+                              for d in drift)
+            print("跨仓漂移：" + (detail or "无（远端 HEAD 与锁一致）"))
+            if drift:
+                print(f"::warning title=ci-inputs-drift::跨仓输入锁落后于远端 HEAD：{detail}")
+            _append_step_summary(drift_markdown(drift))
         else:
             print("跨仓漂移：未找到跨仓输入锁，无法比较")
+            _append_step_summary(drift_markdown([], lock_present=False))
         checked.update(remote)
         return checked
     try:
@@ -184,6 +218,11 @@ def main():
     sub.add_parser("lint-base")
     lock_cmd = sub.add_parser("lock")
     lock_cmd.add_argument("--write", action="store_true", help="解析四个远端 HEAD 并写入跨仓输入锁")
+    lock_cmd.add_argument("--check", action="store_true",
+                          help="比对远端 HEAD 与锁：一致退出 0，有漂移退出 1，锁缺失 2，远端解析失败 3")
+    lock_cmd.add_argument("--json", action="store_true", help="配合 --check：输出机器可读 JSON")
+    lock_cmd.add_argument("--markdown", action="store_true",
+                          help="配合 --check：输出 Step Summary / issue 正文用 Markdown")
     lock_cmd.add_argument("--out", type=Path, default=None, help="锁文件路径（默认 .github/ci_inputs.lock）")
     record = sub.add_parser("record")
     record.add_argument("--scope", choices=["gate", "binding"], required=True)
@@ -199,6 +238,32 @@ def main():
     elif a.mode == "lint-base":
         return exit_cli(_print_lint_base)
     elif a.mode == "lock":
+        if a.write and a.check:
+            parser.error("--write 与 --check 不能同时使用")
+        if a.check:
+            lock = load_lock(a.out)
+            if lock is None:
+                print(f"未找到跨仓输入锁：{a.out or LOCK_PATH}")
+                return 2
+            try:
+                remote = {role: remote_head(role) for role in EXTERNAL}
+            except (OSError, ValueError) as exc:
+                print(f"::error title=ci-lock-drift::无法解析远端 HEAD：{exc}")
+                return 3
+            drift = lock_drift(lock, remote)
+            if a.json:
+                print(json.dumps({
+                    "lock_present": True, "drift": drift,
+                    "roles": {r: {"lock": lock[r], "remote": remote[r]} for r in EXTERNAL},
+                }, ensure_ascii=False, sort_keys=True))
+            elif a.markdown:
+                print(drift_markdown(drift), end="")
+            elif drift:
+                for d in drift:
+                    print(f"drift {d['role']} lock={d['lock'][:12]} remote={d['remote'][:12]}")
+            else:
+                print("跨仓输入锁：与远端 HEAD 一致")
+            return 1 if drift else 0
         if not a.write:
             lock = load_lock(a.out)
             if lock is None:
