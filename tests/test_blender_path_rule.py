@@ -111,6 +111,25 @@ with mock.patch.dict(os.environ, {"RIGCHECK_BLENDER": "/nope/not-here"}, clear=F
     ok("失效环境变量被跳过", got2 != "/nope/not-here", str(got2))
 
 
+# ---- 7) RIGCHECK_NO_SYSTEM_BLENDER=1：分片车道禁用系统自动探测，只认显式环境变量 ----
+off_env = {"RIGCHECK_NO_SYSTEM_BLENDER": "1"}
+for k in ("RIGCHECK_BLENDER", "BLENDER_EXE", "RIG_BLENDER", "BLENDER"):
+    off_env[k] = ""
+with mock.patch.dict(os.environ, off_env, clear=False):
+    for k in ("RIGCHECK_BLENDER", "BLENDER_EXE", "RIG_BLENDER", "BLENDER"):
+        os.environ.pop(k, None)
+    ok("NO_SYSTEM_BLENDER 下 try_find 不探测系统路径", blender_path.try_find() is None,
+       str(blender_path.try_find()))
+    _exe, _why = blender_path.asset_runtime()
+    ok("NO_SYSTEM_BLENDER 下 asset_runtime 拒判并带开关名",
+       _exe is None and "RIGCHECK_NO_SYSTEM_BLENDER" in _why, _why)
+with mock.patch.dict(os.environ, {"RIGCHECK_NO_SYSTEM_BLENDER": "1", "RIGCHECK_BLENDER": probe}, clear=False):
+    ok("NO_SYSTEM_BLENDER 仍尊重显式 RIGCHECK_BLENDER",
+       blender_path.try_find() == probe, str(blender_path.try_find()))
+with mock.patch.dict(os.environ, {"RIGCHECK_NO_SYSTEM_BLENDER": "0"}, clear=False):
+    ok("NO_SYSTEM_BLENDER=0 视为未开启", blender_path.auto_discovery_disabled() is False)
+
+
 if FAIL:
     print(f"FAIL {len(FAIL)}/{N[0]}")
     for f in FAIL:

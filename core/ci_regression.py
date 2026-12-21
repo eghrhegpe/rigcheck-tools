@@ -37,6 +37,9 @@ NATIVE_BLENDER_TESTS = (
     "tests/test_nla_blend_blender.py",
     "tests/test_nla_combo_blender.py",
     "tests/test_rigify_nla_blender.py",
+    # 2026-12-21 第二轮细化：含真实 Blender LSCM 重摊断言（以前分片车道无 CLI 时裸 return
+    # 假装通过；本机 5.2.5 实测 12.7s 通过）。native 车道提供锁版 CLI，分片车道禁系统探测。
+    "tests/test_uv_semantic_seam.py",
 )
 
 # Existing unavailable cases from the serial baseline (Actions #582).
@@ -52,7 +55,8 @@ BASELINE_ENV = {
     # CI 克隆里读数在盘但 GLB 不在 → 测试自报跳过，testrun 记 ENV（2026-12-18 run #644 实测）。
     "test_nested_rigcheck_guard.py",
     # 需要真 blender 可执行文件（bpy 模块不够）：回归分片环境不装 Blender → 自报 ENV。
-    "test_uv_regen_read_obj.py", "test_uv_semantic_seam.py",
+    # （test_uv_semantic_seam.py 已移入 NATIVE_BLENDER_TESTS，不再靠基线豁免。）
+    "test_uv_regen_read_obj.py",
     # 2026-12-20 排查：同样要真 Blender 可执行文件（分片回归环境没有；native-blender lane 另跑）。
     "test_skirt_depth_frames_override.py", "test_chain_p0_blender.py",
     "test_export_assert_blender.py",
@@ -224,6 +228,50 @@ def verify(expected, pins, reports, *, native=None):
     return tally
 
 
+def weight_drift(profile, measured, *, ratio=3.0, min_missing_secs=1.0, min_abs=0.25):
+    """实测耗时 vs 权重表：返回 (path, prev, now) 列表，按 now 降序。
+
+    两类要人看一眼（2026-12-21：表覆盖 73/879、meta.source_files=759 已落后 120 个新文件）：
+    - 已登记但实测 > prev*ratio 且绝对增量 > min_abs（表值严重低估，超时余量守卫会失真）；
+    - 未登记但实测 >= min_missing_secs（新重测试被 default_seconds=0.14 吞掉）。
+    """
+    old = profile.get("seconds") or {}
+    default = float(profile.get("default_seconds", 0.14))
+    rows = []
+    for path, secs in measured.items():
+        if not isinstance(secs, (int, float)) or secs <= 0:
+            continue
+        prev = old.get(path)
+        if prev is None:
+            if secs >= max(min_missing_secs, default * ratio):
+                rows.append((path, None, round(float(secs), 2)))
+        elif secs > prev * ratio and secs - prev >= min_abs:
+            rows.append((path, prev, round(float(secs), 2)))
+    return sorted(rows, key=lambda r: (-r[2], r[0]))
+
+
+def weight_candidate(profile, measured, *, expected=None, source_run=None):
+    """把一轮完整实测（三分片 + native）折成新的权重表候选（纯函数，不写盘）。
+
+    - 本轮实测到的文件用实测值；
+    - 没实测到的旧条目在给定 expected 时按清单裁掉（防陈旧键），否则保留旧值。
+    """
+    old = dict(profile.get("seconds") or {})
+    expected_set = set(expected) if expected is not None else None
+    merged = {k: v for k, v in old.items() if expected_set is None or k in expected_set}
+    measured_hit = 0
+    for path, secs in measured.items():
+        if isinstance(secs, (int, float)) and secs > 0:
+            merged[path] = round(float(secs), 2)
+            measured_hit += 1
+    meta = dict(profile.get("meta") or {})
+    if source_run is not None:
+        meta["source_run"] = str(source_run)
+    meta["source_files"] = measured_hit
+    return {"meta": meta, "default_seconds": profile.get("default_seconds", 0.14),
+            "seconds": dict(sorted(merged.items()))}
+
+
 SHARD_DIR_RX = re.compile(r"^regression-(\d+)-(\d+|native-blender)$")
 
 
@@ -265,6 +313,8 @@ def main():
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--native-blender", action="store_true",
                    help="同时验收独立 Blender CLI 的执行报告与五仓凭据")
+    p.add_argument("--weights-out", type=Path, default=None,
+                   help="把本轮实测耗时折成权重表候选写到该路径（仅候选，不自动入库）")
     a = p.parse_args()
     import os
     pins = {key: os.environ[f"PIN_{key.upper()}"] for key in ROLES}
@@ -272,6 +322,7 @@ def main():
     if not found:
         raise ValueError(f"{a.reports} 下没有任何 regression-<attempt>-<shard> 报告目录")
     reports = {}
+    measured = {}
     for n in range(1, SHARDS + 1):
         hit = found.get(str(n))
         if hit is None:
@@ -280,6 +331,9 @@ def main():
         payload = read_json(d / "regression.json")
         receipt = read_json(d / "workspace.json")
         reports[n] = (payload, {key: row["sha"] for key, row in receipt["repositories"].items()})
+        for row in payload.get("report") or []:
+            if isinstance(row.get("path"), str) and isinstance(row.get("_secs"), (int, float)):
+                measured[row["path"]] = row["_secs"]
         pool = sorted(payload.get("report", []), key=lambda row: -row.get("_secs", 0))
         print(f"shard {n} (attempt {att}): {len(pool)} 文件 / 净运行 {payload.get('elapsed_s')}s，"
               + "最慢 " + ", ".join(f"{row.get('path')} {row.get('_secs', 0)}s" for row in pool[:4]))
@@ -290,9 +344,44 @@ def main():
             raise ValueError("缺少 native-blender 的报告目录（已找到：" + str(sorted(found)) + "）")
         att, d = hit
         receipt = read_json(d / "workspace.json")
-        native = (read_json(d / "regression.json"),
+        native_payload = read_json(d / "regression.json")
+        native = (native_payload,
                   {key: row["sha"] for key, row in receipt["repositories"].items()})
+        for row in native_payload.get("report") or []:
+            if isinstance(row.get("path"), str) and isinstance(row.get("_secs"), (int, float)):
+                measured[row["path"]] = row["_secs"]
         print(f"native-blender (attempt {att}) 报告已读取")
+    # 实测耗时 vs 权重表漂移：写进日志和 GitHub Step Summary（不改仓库，刷新走人工/PR）。
+    try:
+        profile = read_json(Path(a.root) / "baselines" / "ci_regression_weights.json")
+    except (OSError, ValueError):
+        profile = {}
+    drift = weight_drift(profile, measured)
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        lines = ["### 回归权重漂移（实测 vs baselines/ci_regression_weights.json）", ""]
+        if drift:
+            lines += [f"- `{p}`：表值 {'无' if prev is None else str(prev) + 's'} → 实测 {now}s"
+                      for p, prev, now in drift[:10]]
+            if len(drift) > 10:
+                lines.append(f"- ……另有 {len(drift) - 10} 条")
+        else:
+            lines.append(f"- 无漂移（实测 {len(measured)} 个文件）")
+        try:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+        except OSError as exc:
+            print(f"权重漂移摘要未写入 GITHUB_STEP_SUMMARY：{exc}")
+    if drift:
+        print(f"权重漂移 {len(drift)} 条（实测 > 3x 表值 或 未登记且 >=1s）：")
+        for p, prev, now in drift[:10]:
+            print(f"  {p}: 表值 {'无' if prev is None else str(prev) + 's'} → 实测 {now}s")
+    if a.weights_out:
+        cand = weight_candidate(profile, measured, expected=discover(a.root),
+                                source_run=os.environ.get("GITHUB_RUN_ID"))
+        a.weights_out.write_text(json.dumps(cand, ensure_ascii=False, indent=2) + "\n",
+                                 encoding="utf-8")
+        print(f"权重候选已写 {a.weights_out}（{len(cand['seconds'])} 条）")
     tally = verify(discover(a.root), pins, reports, native=native)
     print(f"TESTRUN MERGED {sum(tally.values())} 文件 | " +
           " ".join(f"{key}={val}" for key, val in sorted(tally.items())))

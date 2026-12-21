@@ -247,6 +247,29 @@ def main():
     for s in gated:
         if "steps.%s.outcome" % s["id"] not in str(tailstep.get("env", {}).get("GATE_OUTCOMES", "")):
             fails.append("汇总裁定没有盯 %s 的 outcome" % s["id"])
+    # 步骤级超时：每个 run 步骤都要有 timeout-minutes，且不超过所在 job 的 timeout。
+    # 2026-12-21 实测：80 个 step 里 0 个步骤级超时，单道闸挂死会烧满整个 job 上限。
+    for jn, cfg in jobs.items():
+        jt = cfg.get("timeout-minutes")
+        for step in cfg.get("steps", []):
+            if "run" not in step:
+                continue
+            tm = step.get("timeout-minutes")
+            label = step.get("name") or step.get("id") or "run"
+            if not (isinstance(tm, int) and tm > 0):
+                fails.append(f"{jn} 步骤缺步骤级 timeout-minutes：{label}")
+            elif isinstance(jt, int) and tm > jt:
+                fails.append(f"{jn} 步骤 timeout({tm}) 超过 job timeout({jt})：{label}")
+    # 分片车道禁用系统 Blender 自动探测（只认显式 RIGCHECK_BLENDER 或明确没有）；
+    # native 车道靠锁定 CLI 注入 RIGCHECK_BLENDER，不得禁用。
+    shard_step = next((s for s in shard.get("steps", [])
+                       if "testrun.py --shard" in s.get("run", "")), {})
+    if (shard_step.get("env") or {}).get("RIGCHECK_NO_SYSTEM_BLENDER") != "1":
+        fails.append("回归分片车道必须设 RIGCHECK_NO_SYSTEM_BLENDER=1，防 runner 自带 Blender 污染")
+    native_env_blob = "\n".join(str(s.get("env") or "") + "\n" + str(s.get("run") or "")
+                                 for s in native_steps)
+    if "RIGCHECK_NO_SYSTEM_BLENDER" in native_env_blob:
+        fails.append("native Blender 车道不得设 RIGCHECK_NO_SYSTEM_BLENDER（它用锁版 CLI）")
     # 供应链：workflows 里的第三方 action 必须 pin 到 40 位提交 SHA（注释标版本号），
     # 且同一 action 在所有 workflow 里只能指向同一个 SHA；本地 ./ 动作除外。
     pinned = {}

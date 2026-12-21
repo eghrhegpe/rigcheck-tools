@@ -222,5 +222,65 @@ class TimeoutHeadroom(unittest.TestCase):
             self.assertGreaterEqual(to, 90, f"{name} 的超时 {to}s 低于 90s 底线")
 
 
+class BlenderLaneHygiene(unittest.TestCase):
+    """2026-12-21 第二轮：分片车道没有锁版 Blender 时，可选 Blender 用例必须显式 SKIP。"""
+
+    def test_optional_blender_test_lives_in_native_lane(self):
+        self.assertIn("tests/test_uv_semantic_seam.py", ci.NATIVE_BLENDER_TESTS)
+        self.assertNotIn("test_uv_semantic_seam.py", ci.BASELINE_ENV)
+
+    def test_no_test_function_silently_returns_before_any_assertion(self):
+        hits = []
+        for path in sorted((ROOT / "tests").glob("test_*.py")):
+            src = path.read_text(encoding="utf-8", errors="replace")
+            hits.extend((path.name, fn, ln) for fn, ln in testrun.vacuous_return_sites(src))
+        self.assertEqual(hits, [], f"测试函数首层条件裸 return 会静默空过：{hits[:5]}")
+
+    def test_vacuous_return_is_recorded_as_skip_and_not_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "test_vacuous_contract.py"
+            src.write_text(
+                "def test_optional_thing():\n"
+                "    if True:\n"
+                "        return\n"
+                "    assert False, 'never reached'\n"
+                "def test_real():\n"
+                "    assert 1 == 1\n",
+                encoding="utf-8")
+            rows = []
+            status = testrun.run_file(src, rows)
+            self.assertEqual(status, "PASS")
+            self.assertEqual(rows[0]["n"], 1)
+            self.assertTrue(any("vacuous" in str(s) for s in (rows[0]["skipped"] or [])), rows)
+
+
+class WeightProfile(unittest.TestCase):
+    """实测耗时 → 漂移告警与权重候选；不许把未测到的旧键或小噪声当漂移。"""
+
+    def test_drift_flags_underestimated_and_unlisted_heavy_files(self):
+        profile = {"default_seconds": 0.14, "seconds": {
+            "tests/test_fast.py": 0.5, "tests/test_slow.py": 10.0}}
+        measured = {"tests/test_fast.py": 0.6,          # 正常波动，忽略
+                    "tests/test_slow.py": 40.0,         # 4x 且增量 30s → 漂移
+                    "tests/test_new_heavy.py": 2.5,     # 未登记且 ≥1s → 漂移
+                    "tests/test_new_tiny.py": 0.2}      # 未登记但很小 → 忽略
+        rows = ci.weight_drift(profile, measured)
+        self.assertEqual([(r[0], r[1], r[2]) for r in rows],
+                         [("tests/test_slow.py", 10.0, 40.0),
+                          ("tests/test_new_heavy.py", None, 2.5)])
+
+    def test_candidate_merges_measured_prunes_stale_and_updates_meta(self):
+        profile = {"meta": {"source_run": "1", "source_files": 2},
+                   "default_seconds": 0.14,
+                   "seconds": {"tests/test_a.py": 1.0, "tests/test_gone.py": 3.0}}
+        cand = ci.weight_candidate(profile, {"tests/test_a.py": 1.234, "tests/test_b.py": 0.4},
+                                   expected=["tests/test_a.py", "tests/test_b.py"],
+                                   source_run="99")
+        self.assertEqual(cand["seconds"], {"tests/test_a.py": 1.23, "tests/test_b.py": 0.4})
+        self.assertNotIn("tests/test_gone.py", cand["seconds"])
+        self.assertEqual(cand["meta"], {"source_run": "99", "source_files": 2})
+        self.assertEqual(ci.plan(ROOT, ["tests/test_a.py"]), [["tests/test_a.py"], [], []])
+
+
 if __name__ == "__main__":
     unittest.main()

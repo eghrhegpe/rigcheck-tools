@@ -8,6 +8,7 @@ import math
 import os
 import sys
 import tempfile
+import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -161,14 +162,16 @@ def test_write_submesh_obj_roundtrip_with_new_uv():
 
 
 def test_run_blender_lscm_unwrap_tube_optional():
-    """真实 Blender LSCM 重摊：有 Blender 才跑（无则静默跳过）。"""
-    try:
-        from infrastructure.registry import blender_path
-        blender = blender_path.find()
-    except Exception:
-        blender = None
+    """真实 Blender LSCM 重摊：native-blender 车道（锁 5.2.5 CLI）真跑；没有 Blender 时显式 SKIP。
+
+    历史上这里 `if not blender: return` 裸返回——testrun 把正常返回计入 ran，于是没装
+    Blender 的分片车道里它以「通过」计费却一条断言都没执行（判词里看不到）。改走
+    try_find() + SkipTest，让缺件在报告的 skipped 明细里现形。
+    """
+    from infrastructure.registry import blender_path
+    blender = blender_path.try_find()
     if not blender:
-        return
+        raise unittest.SkipTest("blender_path.try_find() 没找到 Blender（需真 CLI；native-blender 车道）")
     nt, ny = 12, 5
     V, F = _tube(nt=nt, ny=ny, tilt=0.0, y0=0.0, dy=0.25, zshift=0.0)   # 直圆管：LSCM 应展成矩形长条（斜管会陷局部极小，不作钉桩）
     verts, faces, vmap = SS.build_local_mesh(V, F, list(range(len(F))))

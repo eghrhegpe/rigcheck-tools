@@ -30,6 +30,11 @@ from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 #: `os.environ.get("BLENDER")` / `("RIG_BLENDER")` 再兜一个硬编码字面量，
 #: 等于「唯一实现之外还有三套变量名 + 一份默认值」，换机器就崩。
 _ENV = ("RIGCHECK_BLENDER", "BLENDER_EXE", "RIG_BLENDER", "BLENDER")
+#: 分片回归车道（CI 的 regression job）没有装定版 Blender：设 `RIGCHECK_NO_SYSTEM_BLENDER=1`
+#: 后只认上面四个显式环境变量，不再探测 PATH / /opt / ~/blender* / /usr/bin。
+#: 这样 runner 镜像自带或以后新带系统 blender 都不会把「分片里本应跳过」的用例变成
+#: 拿未锁版本真跑（或把空过洗成 PASS）。native 车道用 RIGCHECK_BLENDER 显式配置，不受影响。
+NO_SYSTEM_ENV = "RIGCHECK_NO_SYSTEM_BLENDER"
 _WIN_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
               Path(r"C:\Program Files\Blender"))
 # 用户自解压位（2026-12-06 加）：云主机/无 root 的机器常把 Blender 解到 ~/opt，
@@ -114,12 +119,19 @@ def _auto_cands():
     yield from (p for p in _OTHER if p.exists())
 
 
+def auto_discovery_disabled() -> bool:
+    """`RIGCHECK_NO_SYSTEM_BLENDER=1` 时禁掉系统自动探测（CI 分片车道用）。"""
+    return os.environ.get(NO_SYSTEM_ENV, "").strip().lower() not in ("", "0", "false", "no")
+
+
 def try_find():
     """既有轻量探测：只找路径，不检查版本；交付命令用 asset_runtime。"""
     for key in _ENV:
         v = os.environ.get(key)
         if v and Path(v).exists():
             return str(v)
+    if auto_discovery_disabled():
+        return None
     return next((str(p) for p in _auto_cands()), None)
 
 
@@ -138,7 +150,12 @@ def _probe_version(exe):
 def asset_runtime():
     """返回 (可用路径或 None, 说明)。显式配置失败时不替用户改选另一版。"""
     override = next(((key, os.environ[key]) for key in _ENV if os.environ.get(key)), None)
-    candidates = [override[1]] if override else _auto_cands()
+    if override:
+        candidates = [override[1]]
+    elif auto_discovery_disabled():
+        candidates = []
+    else:
+        candidates = list(_auto_cands())
     seen, rejected = set(), []
     for p in candidates:
         exe = str(p)
@@ -154,6 +171,8 @@ def asset_runtime():
     why = "；".join(rejected) if rejected else "未找到候选"
     if override:
         why = f"{override[0]} 指定项不可用：{why}"
+    elif auto_discovery_disabled():
+        why = f"{NO_SYSTEM_ENV}=1 已禁用系统 Blender 自动探测，且未设置 {'/'.join(_ENV)}"
     return None, f"{why}；需要 Blender {minimum}+ 可执行文件，请设置 RIGCHECK_BLENDER（bpy 不替代 CLI）"
 
 

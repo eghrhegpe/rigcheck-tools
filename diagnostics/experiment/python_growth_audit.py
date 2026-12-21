@@ -33,6 +33,11 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+_ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+from proc_io import run_capture  # noqa: E402  子进程唯一入口（test_proc_io_run_capture AST 守卫）
+
 CATEGORIES = (
     "production", "tests", "fixtures", "diagnostics",
     "reports_scripts", "research_probes", "archive_history",
@@ -48,8 +53,7 @@ GEN_PATTERNS = (
 
 
 def _run(repo, args, *, text=True, check=True):
-    p = subprocess.run(["git", "-C", str(repo)] + list(args),
-                       capture_output=True, text=text, check=False)
+    p = run_capture(["git", "-C", str(repo)] + list(args), text=text)
     if check and p.returncode != 0:
         err = p.stderr if text else (p.stderr or b"").decode("utf-8", "replace")
         raise RuntimeError("git %s failed: %s" % (" ".join(args), err[:500]))
@@ -105,10 +109,9 @@ def _read_blobs(repo, shas):
     uniq = sorted(set(shas))
     if not uniq:
         return {}
-    proc = subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE)
-    data, err = proc.communicate(("\n".join(uniq) + "\n").encode("ascii"))
+    proc = run_capture(["git", "-C", str(repo), "cat-file", "--batch"],
+                       input=("\n".join(uniq) + "\n").encode("ascii"), text=False)
+    data, err = proc.stdout, proc.stderr
     if proc.returncode != 0:
         raise RuntimeError("git cat-file --batch failed: %s" %
                            err.decode("utf-8", "replace")[:300])

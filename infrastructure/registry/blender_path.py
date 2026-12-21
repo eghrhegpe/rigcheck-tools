@@ -4,6 +4,7 @@ import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from core.blender_path import (  # noqa: F401  兼容转发（旧路径）
     MIN_ASSET_VERSION,
+    NO_SYSTEM_ENV,
     WORKSPACE_RUNTIME_DIR,
     _DEV_PATTERNS,
     _ENV,
@@ -21,6 +22,7 @@ from core.blender_path import (  # noqa: F401  兼容转发（旧路径）
     _ver_key,
     _workspace_cands,
     asset_runtime,
+    auto_discovery_disabled,
     blender_argv,
     bundled_python,
     find,

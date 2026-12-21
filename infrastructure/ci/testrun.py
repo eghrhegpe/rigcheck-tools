@@ -40,6 +40,7 @@ import importlib.util
 import os
 import subprocess
 import tempfile
+import textwrap
 import time
 import inspect
 import io
@@ -502,6 +503,65 @@ def _run_main(path, report, n, timeout=60):
     return "FAIL"
 
 
+def _is_bare_early_return(stmt):
+    """`if <cond>: return`（无 else、无返回值）——测试函数里最典型的静默空过形态。"""
+    return (isinstance(stmt, ast.If) and not stmt.orelse and bool(stmt.body)
+            and all(isinstance(b, ast.Return) and b.value is None for b in stmt.body))
+
+
+def vacuous_return_sites(src):
+    """AST 扫描：测试函数（顶层函数或类方法）首层出现条件裸 return 的位置（相对行号）。
+
+    2026-12-21 实测：全仓 5339 个测试函数里仅 `test_uv_semantic_seam.py` 一处，
+    `if not blender: return` 被 run_file 计成 ran+=1、skipped=None，报告里像真跑过。
+    守卫测试要求全仓 0 处；运行期由 run_file 的 trace 判定实际是否只走了早退分支。
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    out = []
+
+    def _scan(fn):
+        for stmt in fn.body:
+            if _is_bare_early_return(stmt):
+                out.append((fn.name, stmt.lineno))
+
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test"):
+            _scan(n)
+        elif isinstance(n, ast.ClassDef):
+            for m in n.body:
+                if (isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and m.name.startswith("test")):
+                    _scan(m)
+    return out
+
+
+def _guard_branch_lines(fn):
+    """函数首层条件裸 return 的头行/return 行绝对行号集合；供 trace 判定空过。"""
+    try:
+        src = textwrap.dedent(inspect.getsource(fn))
+        tree = ast.parse(src)
+        first = fn.__code__.co_firstlineno
+    except (OSError, TypeError, SyntaxError):
+        return set()
+    fn_node = next((n for n in tree.body
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))), None)
+    if fn_node is None:
+        return set()
+    shift = first - fn_node.lineno
+    allowed = set()
+    for stmt in fn_node.body:
+        if not _is_bare_early_return(stmt):
+            continue
+        for ln in range(stmt.lineno, (stmt.test.end_lineno or stmt.lineno) + 1):
+            allowed.add(ln + shift)
+        for b in stmt.body:
+            allowed.add(b.lineno + shift)
+    return allowed
+
+
 def run_file(path, report):
     """返回 'PASS' / 'FAIL' / 'ERROR' / 'SKIP'。"""
     timeout = SLOW_TIMEOUT.get(path.name, 300)   # --blender 档要用；blender 起进程本身就 10s+
@@ -593,9 +653,29 @@ def run_file(path, report):
             bad.append((n, "needs fixture"))
             continue
         out, err = io.StringIO(), io.StringIO()
+        guard_lines = _guard_branch_lines(f)
+        hit = set()
+
+        def _vac_trace(frame, event, arg, _code=f.__code__, _hit=hit):
+            if event == "line" and frame.f_code is _code:
+                _hit.add(frame.f_lineno)
+            return _vac_trace
+
+        prev_trace = sys.gettrace()
         try:
-            with redirect_stdout(out), redirect_stderr(err):
-                f()
+            if guard_lines:
+                sys.settrace(_vac_trace)
+            try:
+                with redirect_stdout(out), redirect_stderr(err):
+                    f()
+            finally:
+                if guard_lines:
+                    sys.settrace(prev_trace)
+            # 只走到首层「条件裸 return」分支：一条判据都没执行，不许计 ran（也就不会
+            # 让 n 虚增或静默算 PASS）。记 skip，让报告 skipped 明细与汇总点名。
+            if guard_lines and hit and hit <= guard_lines:
+                bad.append((n, "skip: vacuous：条件不满足即裸 return，未执行任何判据"))
+                continue
             ran += 1
         except unittest.SkipTest as e:
             # 测试自己说「这机器没有料」：记 skip，不是 FAIL。以前它落进下面的

@@ -161,7 +161,42 @@ def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=No
         opts.update(text=True, encoding=encoding, errors=errors)
     else:
         opts.update(text=False)
-    return subprocess.run(argv, **opts, **kwargs)
+    if timeout is None:
+        return subprocess.run(argv, **opts, **kwargs)
+    # 带超时：独立进程组 + 超时杀整组。subprocess.run 超时只 kill 直接子进程，
+    # 像 Blender / node / git 这类会再 fork 的孙进程会变成孤儿继续占 CPU/端口直到
+    # runner 回收（2026-12-21 实测：Python 3.12 的 run 不会挂死，但孙进程确定存活）。
+    import signal
+    input_data = opts.pop("input", None)
+    check = opts.pop("check", False)
+    opts.pop("timeout", None)
+    if opts.pop("capture_output", False):
+        opts["stdout"] = subprocess.PIPE
+        opts["stderr"] = subprocess.PIPE
+    if os.name == "posix":
+        opts.setdefault("start_new_session", True)
+    proc = subprocess.Popen(argv, **opts, **kwargs)
+    try:
+        out, err = proc.communicate(input=input_data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name == "posix":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                # 进程组已消失（子进程先退）或无权限：退回只杀直接子进程。
+                if proc.poll() is None:
+                    proc.kill()
+        else:
+            proc.kill()
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            out, err = None, None
+        raise subprocess.TimeoutExpired(argv, timeout, output=out, stderr=err)
+    rc = proc.returncode
+    if check and rc:
+        raise subprocess.CalledProcessError(rc, argv, output=out, stderr=err)
+    return subprocess.CompletedProcess(argv, rc, out, err)
 
 
 def exit_cli(fn, *args, **kwargs):

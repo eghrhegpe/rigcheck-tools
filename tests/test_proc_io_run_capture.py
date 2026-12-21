@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,6 +66,50 @@ try:
     raise AssertionError("inherit + stdout redirect should raise ValueError")
 except ValueError:
     pass
+
+# 超时必须杀掉整个进程组：孙进程（Blender/node 之类再 fork 的）不许变成孤儿继续占 CPU/端口。
+if os.name == "posix":
+    with tempfile.TemporaryDirectory() as td:
+        pidfile = Path(td) / "grandchild.pid"
+        child_code = (
+            "import subprocess, sys, time\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open({str(pidfile)!r}, 'w').write(str(p.pid))\n"
+            "time.sleep(60)\n"
+        )
+        timed_out = False
+        try:
+            run_capture([sys.executable, "-c", child_code], timeout=1.5)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        assert timed_out, "超时应当抛 TimeoutExpired"
+
+        def _alive(pid):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            stat = Path(f"/proc/{pid}/status")
+            if stat.is_file() and "\nState:\tZ" in stat.read_text(errors="replace"):
+                return False
+            return True
+
+        deadline = time.monotonic() + 2.0
+        while not pidfile.is_file() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        gpid = int(pidfile.read_text().strip())
+        deadline = time.monotonic() + 3.0
+        while _alive(gpid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        killed = not _alive(gpid)
+        if not killed:
+            try:
+                os.kill(gpid, 9)
+            except OSError as exc:
+                print(f"清理孙进程 {gpid} 失败：{exc}", file=sys.stderr)
+        assert killed, f"孙进程 {gpid} 超时后仍存活（孤儿泄漏）"
 
 print("run_capture 全过")
 
