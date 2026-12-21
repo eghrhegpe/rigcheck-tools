@@ -94,7 +94,45 @@ def test_missing_without_exact_blob_stays_unrecovered():
         assert not ghost.exists()
 
 
+def test_recover_from_archive_mirror_only_when_sha_matches():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "rigcheck-dist"
+        root.mkdir()
+        _init_repo(root)
+        rel = "角色A/制服/.work/noWeld/final14_walk.blend"
+        data = b"ARCHIVE-EXACT-SOURCE"
+        sha = hashlib.sha256(data).hexdigest()
+        _asset(root, rel, sha)
+        archive_root = Path(td) / "work-2026-12-10"
+        mirror = archive_root / "rigcheck-assets" / rel
+        mirror.parent.mkdir(parents=True)
+        mirror.write_bytes(data)
+        plan = rec.plan_recovery(str(root), archive_roots=[str(archive_root)])
+        row = next(r for r in plan["rows"] if r["path"] == rel)
+        assert row["status"] == "recoverable", row
+        assert row["recovery_method"] == "archive_copy", row
+        assert row["source_path"] == str(mirror), row
+        rec.apply_recovery(plan)
+        target = root / rel
+        assert target.read_bytes() == data
+        row = next(r for r in plan["rows"] if r["path"] == rel)
+        assert row["status"] == "restored" and row["exists"] is True
+
+        # 同名归档文件 SHA 不符：绝不允许恢复
+        rel2 = "角色A/制服/.work/noWeld/ghost.blend"
+        _asset(root, rel2, "e" * 64)
+        ghost_mirror = archive_root / "rigcheck-assets" / rel2
+        ghost_mirror.parent.mkdir(parents=True, exist_ok=True)
+        ghost_mirror.write_bytes(b"WRONG-ARCHIVE-BYTES")
+        plan2 = rec.plan_recovery(str(root), archive_roots=[str(archive_root)])
+        row2 = next(r for r in plan2["rows"] if r["path"] == rel2)
+        assert row2["status"] == "missing_no_exact_blob", row2
+        rec.apply_recovery(plan2)
+        assert not (root / rel2).exists()
+
+
 if __name__ == "__main__":
     test_recover_missing_exact_blob_and_refuse_conflict()
     test_missing_without_exact_blob_stays_unrecovered()
-    print("pose_source_recover 2 项全过")
+    test_recover_from_archive_mirror_only_when_sha_matches()
+    print("pose_source_recover 3 项全过")

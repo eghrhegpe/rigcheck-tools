@@ -310,14 +310,16 @@ def registered_source_provenance(asset_doc, library_root, kind):
 
 
 def provenance_warnings(asset_doc, library_root, kind):
+    """逐文件核对登记源件；只要有一条缺失或 SHA 不符就必须提示，不能被其他匹配条目掩盖。"""
     prov = registered_source_provenance(asset_doc, library_root, kind)
     if not prov:
         return []
-    if any(x["matches"] for x in prov):
-        return []
-    if any(x["exists"] for x in prov):
-        return ["registered_source_file_sha_mismatch:" + kind]
-    return ["registered_source_file_missing:" + kind]
+    warns = []
+    if any(x["exists"] and not x["matches"] for x in prov):
+        warns.append("registered_source_file_sha_mismatch:" + kind)
+    if any(not x["exists"] for x in prov):
+        warns.append("registered_source_file_missing:" + kind)
+    return warns
 
 
 def status_source_issue(srec, ev):
@@ -362,10 +364,22 @@ def audit_three_way(ev_by_id, library_root="", status_path=""):
         kind = version_kind(((viewer_ev or {}).get("asset") or {}).get("version") or {})
         prov = registered_source_provenance(asset_doc, library_root, kind) if asset_doc is not None else []
         warns = provenance_warnings(asset_doc, library_root, kind) if asset_doc is not None else []
+        unknown_reasons = []
+        if verdict == "UNKNOWN":
+            if asset_doc is None:
+                unknown_reasons.append("asset_dir_unregistered")
+            if not srec:
+                unknown_reasons.append("status_dir_missing")
+            elif status_ev is None:
+                unknown_reasons.append("status_evidence_missing")
+            if asset_doc is not None and asset_ev is None:
+                unknown_reasons.append("asset_evidence_missing")
         rows.append({"asset_id": aid, "asset_dir": adir, "verdict": verdict,
                      "states": r["states"], "problems": problems,
+                     "unknown_reasons": unknown_reasons,
                      "registered_source_ok": (not reg_issue) if asset_doc is not None and asset_doc.get("files") else None,
                      "registered_dir": asset_doc is not None,
+                     "status_registered": bool(srec),
                      "registered_source_files": prov,
                      "provenance_warnings": warns})
     counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("CONSISTENT", "UNKNOWN", "MISMATCH")}

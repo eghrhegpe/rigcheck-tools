@@ -6,10 +6,15 @@
         --library-root /home/user/dev/AI-3d-model-library/rigcheck-dist \
         --out raw/source_recovery.json
     # 确认后加 --apply：只写缺失且 blob SHA256 与声明完全一致的目标，绝不覆盖现有文件
+    # 可选从归档镜像恢复（同样只认 SHA256 精确匹配）：
+    python3 tools/viewer/pose_source_recover.py --library-root ... \
+        --archive-root /path/_archive/work-2026-12-10 --out ...
 
 恢复原则：
   1. 只认 asset.json `files`（含 outfits.*）里声明的 blend 路径与 blend_sha；
-  2. 只从同一个 library-root 的 git 对象库找同名历史 blob，并现场计算 SHA256；
+  2. 优先从同一个 library-root 的 git 对象库找同名历史 blob；找不到时再从
+     显式传入的 --archive-root 镜像目录（含 rigcheck-dist / rigcheck-assets 等子目录）
+     找同后缀路径文件，并现场计算 SHA256；
   3. 只有 SHA256 精确等于声明值才允许写出，且目标不存在（不覆盖、不强改）；
   4. 写后用同一 SHA256 复核；任何冲突/无精确匹配保持报告，绝不猜测。
 """
@@ -118,7 +123,23 @@ def _blob_sha256(library_root, sha1, cache):
     return val
 
 
-def plan_recovery(library_root):
+def _find_archive_match(archive_roots, rel, declared_sha):
+    """在显式归档镜像里找与声明 SHA256 精确一致的同一相对路径文件。"""
+    rel_norm = rel.replace("\\", "/").lstrip("/")
+    for root in archive_roots or []:
+        root = os.path.abspath(root)
+        if not os.path.isdir(root):
+            continue
+        cands = [os.path.join(root, rel_norm)]
+        for sub in ("rigcheck-dist", "rigcheck-assets", "rigcheck-binding"):
+            cands.append(os.path.join(root, sub, rel_norm))
+        for cand in cands:
+            if os.path.isfile(cand) and _sha256_file(cand) == declared_sha:
+                return cand, os.path.getsize(cand)
+    return "", 0
+
+
+def plan_recovery(library_root, archive_roots=None):
     library_root = os.path.abspath(library_root)
     entries = _collect_registered_blends(library_root)
     blobs = _git_blobs_by_basename(library_root)
@@ -130,7 +151,8 @@ def plan_recovery(library_root):
         row = {"path": rel, "resolved_path": cand, "declared_sha": declared,
                "asset_dirs": e["asset_dirs"], "exists": os.path.isfile(cand),
                "actual_sha": "", "status": "missing_no_exact_blob",
-               "blob_sha1": "", "source_path": "", "bytes": 0}
+               "blob_sha1": "", "source_path": "", "bytes": 0,
+               "recovery_method": ""}
         if row["exists"]:
             actual = _sha256_file(cand)
             row["actual_sha"] = actual
@@ -142,8 +164,14 @@ def plan_recovery(library_root):
             sha256, size = _blob_sha256(library_root, sha1, hash_cache)
             if sha256 == declared:
                 row.update({"status": "recoverable", "blob_sha1": sha1,
-                            "source_path": src_path, "bytes": size})
+                            "source_path": src_path, "bytes": size,
+                            "recovery_method": "git_blob"})
                 break
+        if row["status"] != "recoverable":
+            arch_path, size = _find_archive_match(archive_roots, rel, declared)
+            if arch_path:
+                row.update({"status": "recoverable", "source_path": arch_path,
+                            "bytes": size, "recovery_method": "archive_copy"})
         rows.append(row)
     summary = {}
     for r in rows:
@@ -175,6 +203,26 @@ def _write_blob(library_root, blob_sha1, target, declared_sha):
         raise ValueError("post-write verify failed: %s" % target)
 
 
+def _write_from_archive(src, target, declared_sha):
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    tmp = "%s.recover.%d.tmp" % (target, os.getpid())
+    h = hashlib.sha256()
+    with open(src, "rb") as fin, open(tmp, "wb") as fout:
+        for chunk in iter(lambda: fin.read(1024 * 1024), b""):
+            fout.write(chunk)
+            h.update(chunk)
+    actual = h.hexdigest()
+    if actual != declared_sha:
+        try:
+            os.remove(tmp)
+        except OSError as exc:
+            print("[pose_source_recover] 清理临时文件失败 %s: %s" % (tmp, exc), file=sys.stderr)
+        raise ValueError("archive verify failed: %s actual=%s declared=%s" % (src, actual, declared_sha))
+    os.replace(tmp, target)
+    if _sha256_file(target) != declared_sha:
+        raise ValueError("post-write verify failed: %s" % target)
+
+
 def apply_recovery(plan):
     library_root = plan["library_root"]
     applied = []
@@ -184,12 +232,18 @@ def apply_recovery(plan):
         target = r["resolved_path"]
         if os.path.exists(target) or os.path.islink(target):
             raise ValueError("refuse to overwrite existing path: %s" % target)
-        _write_blob(library_root, r["blob_sha1"], target, r["declared_sha"])
+        method = r.get("recovery_method") or "git_blob"
+        if method == "archive_copy":
+            _write_from_archive(r["source_path"], target, r["declared_sha"])
+        else:
+            _write_blob(library_root, r["blob_sha1"], target, r["declared_sha"])
         r["status"] = "restored"
         r["actual_sha"] = r["declared_sha"]
         r["exists"] = True
         applied.append({"path": r["path"], "resolved_path": target,
-                        "blob_sha1": r["blob_sha1"], "sha256": r["declared_sha"]})
+                        "blob_sha1": r["blob_sha1"], "method": method,
+                        "source_path": r["source_path"],
+                        "sha256": r["declared_sha"]})
     plan["applied"] = applied
     plan["summary"] = {}
     for r in plan["rows"]:
@@ -200,10 +254,12 @@ def apply_recovery(plan):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--library-root", required=True)
+    ap.add_argument("--archive-root", action="append", default=[],
+                    help="可选：归档镜像根（可多次；含 rigcheck-dist/rigcheck-assets 子目录）")
     ap.add_argument("--out", default="")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv if argv is not None else sys.argv[1:])
-    plan = plan_recovery(a.library_root)
+    plan = plan_recovery(a.library_root, archive_roots=a.archive_root)
     plan["mode"] = "apply" if a.apply else "dry-run"
     if a.apply:
         apply_recovery(plan)

@@ -112,6 +112,22 @@ class TestEvidenceChainAudit(unittest.TestCase):
             self.assertFalse(prov[0]["exists"])
             self.assertEqual(au.provenance_warnings(doc, root, "blend"),
                              ["registered_source_file_missing:blend"])
+            # 同文件多登记：一条匹配不能掩盖另一条缺失/不符
+            fp2 = os.path.join(root, "blend", "b.blend")
+            with open(fp2, "wb") as f:
+                f.write(b"def")
+            good2 = hashlib.sha256(b"def").hexdigest()
+            with open(fp, "wb") as f:
+                f.write(b"abc")
+            doc2 = {"files": {
+                "blend": "blend/a.blend", "blend_sha": good,
+                "outfits": {"制服": {"blend": "blend/b.blend", "blend_sha": "c" * 64}},
+            }}
+            self.assertEqual(au.provenance_warnings(doc2, root, "blend"),
+                             ["registered_source_file_sha_mismatch:blend"])
+            os.unlink(fp2)
+            self.assertEqual(au.provenance_warnings(doc2, root, "blend"),
+                             ["registered_source_file_missing:blend"])
 
     def test_three_way_refuses_consistent_when_status_files_missing_or_stale(self):
         with tempfile.TemporaryDirectory() as td:
