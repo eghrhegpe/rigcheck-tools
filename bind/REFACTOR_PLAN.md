@@ -116,3 +116,7 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 ### 补充：跨朝向步态回归（2026-12-21）
 
 `fixtures/make_gait_fixture.py` 新增 `--facing neg_x`（整角色面向 -X：脚/趾骨与脚掌几何同步镜像）；`tests/test_anim_gait_blender.py` 断言自动前向解析为 `-X`、无冲突且 `walk` 真跑 `VERDICT PASS`，防止前向、膝脚侧别或 ground 计算再次写死 `+X`。
+
+### 补充：滑步真实负控（2026-12-21）
+
+`fixtures/make_gait_fixture.py` 新增 `--fault slide`：把脚骨/脚掌整体沿前向偏离踝关节 80mm（模拟小腿-脚骨关节错位），单支撑脚底读数仍 ≤2mm，但真实 `walk` 测得 `slide_max_mm=3.78 > 2.0` 并报 `VERDICT FAIL / GATE_FAIL slide_mm=3.78>2.0`；`tests/test_anim_gait_blender.py` 已加负控回归。

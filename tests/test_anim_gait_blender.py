@@ -172,5 +172,26 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
             self.assertLessEqual(d["slide_max_mm"], 2.0)
 
 
+    def test_fault_injection_rejects_slide(self):
+        """负控：脚骨偏离踝关节 80mm，真实 walk 必须报滑步超线并拒判。"""
+        with tempfile.TemporaryDirectory() as td:
+            bad_glb = os.path.join(td, "bad_slide.glb")
+            gen = self._run(MAKE, "--out", bad_glb, "--fault", "slide")
+            self.assertEqual(gen.returncode, 0, (gen.stdout + gen.stderr)[-2000:])
+            out_glb = os.path.join(td, "walk.glb")
+            outdir = os.path.join(td, "out")
+            r = self._run(ROOT / "anim" / "anim_ik_walk.py", bad_glb, out_glb,
+                          "--out", outdir)
+            log = (r.stdout or "") + "\n" + (r.stderr or "")
+            self.assertNotEqual(r.returncode, 0, log[-3000:])
+            self.assertIn("VERDICT FAIL", log)
+            self.assertIn("GATE_FAIL", log)
+            d = json.loads((Path(outdir) / "walk_ik.json").read_text(encoding="utf-8"))
+            self.assertEqual(d["verdict"], "FAIL")
+            self.assertGreater(d["slide_max_mm"], 2.0)
+            self.assertTrue(any("slide_mm" in x for x in d["fail_reasons"]), d["fail_reasons"])
+            self.assertLessEqual(d["sole_max_mm"], 2.0)
+
+
 if __name__ == "__main__":
     unittest.main()

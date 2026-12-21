@@ -28,6 +28,7 @@ def _box(verts, faces, c, h):
 def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
     knee_z = 0.68 if leg_profile == "short_thigh" else 0.52
     fx = -1.0 if facing == "neg_x" else 1.0
+    foot_off = 0.08 if fault == "slide" else 0.0
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ad = bpy.data.armatures.new("gait_rig")
     rig = bpy.data.objects.new("gait_rig", ad)
@@ -52,8 +53,8 @@ def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
         y = 0.12 * sy
         bone("DEF-thigh." + s, (0, y, 0.90), (0, y, knee_z), "DEF-pelvis")
         bone("DEF-shin." + s, (0, y, knee_z), (0, y, 0.12), "DEF-thigh." + s)
-        bone("DEF-foot." + s, (0, y, 0.12), (0.14 * fx, y, 0.06), "DEF-shin." + s)
-        bone("DEF-toe." + s, (0.14 * fx, y, 0.06), (0.22 * fx, y, 0.04), "DEF-foot." + s)
+        bone("DEF-foot." + s, (foot_off * fx, y, 0.12), ((0.14 + foot_off) * fx, y, 0.06), "DEF-shin." + s)
+        bone("DEF-toe." + s, ((0.14 + foot_off) * fx, y, 0.06), ((0.22 + foot_off) * fx, y, 0.04), "DEF-foot." + s)
         ay = 0.22 * sy
         bone("DEF-upper_arm." + s, (0, ay, 1.38), (0, ay + 0.20 * sy, 1.38), "DEF-chest")
         bone("DEF-forearm." + s, (0, ay + 0.20 * sy, 1.38),
@@ -79,8 +80,8 @@ def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
         shin_h = 0.19 if leg_profile == "equal" else (knee_z - 0.12) / 2.0 - 0.01
         part("DEF-thigh." + s, (0, y, thigh_c), (0.055, 0.055, thigh_h))
         part("DEF-shin." + s, (0, y, shin_c), (0.045, 0.045, shin_h))
-        part("DEF-foot." + s, (0.055 * fx, y, 0.055), (0.085, 0.05, 0.055))
-        part("DEF-toe." + s, (0.19 * fx, y, 0.035), (0.035, 0.045, 0.035))
+        part("DEF-foot." + s, ((0.055 + foot_off) * fx, y, 0.055), (0.085, 0.05, 0.055))
+        part("DEF-toe." + s, ((0.19 + foot_off) * fx, y, 0.035), (0.035, 0.045, 0.035))
         ay = 0.22 * sy
         part("DEF-upper_arm." + s, (0, ay + 0.10 * sy, 1.38), (0.04, 0.10, 0.04))
         part("DEF-forearm." + s, (0, ay + 0.30 * sy, 1.38), (0.035, 0.10, 0.035))
@@ -143,8 +144,8 @@ def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--fault", choices=("", "stretch"), default="",
-                    help="仅负控测试：stretch=膝部硬切权重制造异常拉伸")
+    ap.add_argument("--fault", choices=("", "stretch", "slide"), default="",
+                    help="仅负控测试：stretch=膝部硬切权重；slide=脚骨偏离踝关节")
     ap.add_argument("--leg-profile", choices=("equal", "short_thigh"), default="equal",
                     help="体型变体：short_thigh 缩短大腿/加长小腿（总腿长不变）")
     ap.add_argument("--facing", choices=("pos_x", "neg_x"), default="pos_x",
