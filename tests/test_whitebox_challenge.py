@@ -64,6 +64,9 @@ class WhiteboxChallenge(unittest.TestCase):
                          base["self_intersect_deep"])
         self.assertGreater(m("si_defect")["self_intersect_deep"],
                            base["self_intersect_deep"])
+        self.assertEqual(m("weld_normal")["weld_stuck_flag"], base["weld_stuck_flag"])
+        self.assertGreater(m("weld_defect")["weld_stuck_flag"],
+                           base["weld_stuck_flag"])
 
     def test_summarize_and_cli_contract(self):
         with tempfile.TemporaryDirectory() as td:
@@ -73,6 +76,9 @@ class WhiteboxChallenge(unittest.TestCase):
             rows = {r["case"]: r for r in wc.summarize([res])}
             self.assertEqual(rows["duplicate_faces"]["expected_count"], 1)
             self.assertEqual(rows["buried_defect"]["expected_count"], 1)
+            self.assertEqual(rows["weld_normal"]["expected_count"], 1)
+            self.assertEqual(rows["weld_defect"]["tested"], 1)
+            self.assertEqual(rows["weld_defect"]["expected_count"], 1)
             self.assertEqual(rows["si_normal"]["tested"], 0)
             j, md = str(Path(td) / "o.json"), str(Path(td) / "o.md")
             # 通过内部函数生成报告，避免 CLI 扫描真实 report 目录

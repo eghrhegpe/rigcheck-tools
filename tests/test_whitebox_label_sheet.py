@@ -85,6 +85,132 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertIn("#BURIED#", md)
         self.assertIn("精确率", md)
 
+    def test_stratified_control_sampling_records_population_and_is_reproducible(self):
+        parts = []
+        for i in range(30):
+            parts.append({"faces": [8, 40, 100, 400][i % 4],
+                          "topo": ["closed", "disc", "tube"][i % 3],
+                          "verts": 8})
+        unflagged = list(range(30))
+        p1, strata1, prob1 = ls.choose_control_parts(parts, unflagged, "k1", seed=11)
+        p2, strata2, _ = ls.choose_control_parts(parts, unflagged, "k1", seed=11)
+        p3, _, _ = ls.choose_control_parts(parts, unflagged, "k1", seed=12)
+        self.assertEqual(p1, p2)
+        self.assertNotEqual(p1, p3)
+        self.assertAlmostEqual(prob1, 5 / 30)
+        self.assertEqual(sum(s["population"] for s in strata1), 30)
+        self.assertEqual(sum(s["sample"] for s in strata1), len(p1))
+        self.assertEqual(len(strata1), len(strata2))
+        self.assertTrue(all(s["sampling_probability"] == round(prob1, 6) for s in strata1))
+        self.assertEqual(len(set(p1)), len(p1))
+        self.assertTrue(all(0 <= i < 30 for i in p1))
+
+    def test_self_intersect_candidates_have_faces_parts_and_position(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "overlap.obj"
+            _write_rotated_pair(src)
+            a = ls.extract_asset(src, "overlap_g1gate.json")
+        si = [it for it in a["items"] if it["rule"] == "SELF_INTERSECT"]
+        self.assertGreaterEqual(len(si), 1)
+        self.assertGreaterEqual(a["self_intersect"]["bands"]["deep"], 1)
+        for it in si:
+            self.assertEqual(len(it["parts"]), 2)
+            self.assertEqual(sorted(it["parts"]), [0, 1])
+            self.assertEqual(it["band"], "deep")
+            self.assertGreaterEqual(it["pen_mm"], 20.0)
+            self.assertIsNotNone(it["position"])
+            self.assertIsInstance(it["face_a"], int)
+            self.assertIsInstance(it["face_b"], int)
+            self.assertIsNone(it["label"])
+            self.assertEqual(it["part_a"]["part"], it["parts"][0])
+        ids = [it["id"] for it in a["items"]]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_weld_stuck_seam_pairs_and_far_control(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = Path(td) / "rep.json"
+            rep.write_text('{"checks":[{"code":"WELD_STUCK","level":"BLOCKED","detail":"x"}]}',
+                           encoding="utf-8")
+            near = Path(td) / "near.obj"
+            _write_boxes(near, [(0.0, 0.0, 0.0), (0.1003, 0.0, 0.0)], edge=0.1)
+            a_near = ls.extract_asset(near, rep)
+            far = Path(td) / "far.obj"
+            _write_boxes(far, [(0.0, 0.0, 0.0), (0.105, 0.0, 0.0)], edge=0.1)
+            a_far = ls.extract_asset(far, rep)
+        weld = [it for it in a_near["items"] if it["rule"] == "WELD_STUCK"]
+        self.assertEqual(len(weld), 1)
+        it = weld[0]
+        self.assertEqual((it["part_a"], it["part_b"]), (0, 1))
+        self.assertGreater(it["gap_mm"], 0.2)
+        self.assertLessEqual(it["gap_mm"], 0.5)
+        self.assertEqual(len(it["position"]), 3)
+        self.assertIsNone(it["label"])
+        self.assertEqual(a_near["weld_stuck"]["components_before"], 2)
+        self.assertEqual(a_near["weld_stuck"]["components_after_0p5mm"], 1)
+        self.assertTrue(a_near["weld_stuck"]["triggered"])
+        self.assertEqual([x for x in a_far["items"] if x["rule"] == "WELD_STUCK"], [])
+        self.assertEqual(a_far["weld_stuck"]["seam_pairs"], 0)
+        self.assertEqual(a_far["weld_stuck"]["components_after_0p5mm"], 2)
+
+    def test_control_fallback_guarantees_one_pick_and_adjusts_probability(self):
+        parts = [{"faces": 40, "topo": "closed", "verts": 8} for _ in range(100)]
+        unflagged = list(range(100))
+        seen_fallback = False
+        for seed in range(80):
+            picks, strata, prob = ls.choose_control_parts(
+                parts, unflagged, "k", seed=seed, budget=1)
+            self.assertGreaterEqual(len(picks), 1)
+            if any(s.get("fallback_draw") for s in strata):
+                seen_fallback = True
+                self.assertEqual(len(picks), 1)
+                expected = 0.01 + (0.99 ** 100) / 100.0
+                self.assertAlmostEqual(prob, expected)
+                self.assertAlmostEqual(strata[0]["sampling_probability"],
+                                       round(expected, 6))
+        self.assertTrue(seen_fallback)
+
+    def test_weighted_missed_estimate_and_recall(self):
+        items = [
+            {"id": "a#PART#0", "rule": "PART_WARN"},
+            {"id": "b#PART#1", "rule": "PART_WARN"},
+            {"id": "c#CTRL#1", "rule": "CONTROL", "sampling_probability": 0.25},
+            {"id": "c#CTRL#2", "rule": "CONTROL", "sampling_probability": 0.25},
+        ]
+        got = ls.score_alert_items(items, {"a#PART#0": "T", "b#PART#1": "T",
+                                           "c#CTRL#1": "T"})
+        self.assertEqual(got["CONTROL"]["missed_defects"], 1)
+        self.assertAlmostEqual(got["CONTROL"]["estimated_missed_defects"], 4.0)
+        self.assertAlmostEqual(got["CONTROL"]["recall_estimate"], round(2 / 6, 4))
+        missing_p = ls.score_alert_items(
+            [{"id": "c#CTRL#1", "rule": "CONTROL"}, {"id": "a#PART#0", "rule": "PART_WARN"}],
+            {"c#CTRL#1": "T", "a#PART#0": "T"})
+        self.assertIsNone(missing_p["CONTROL"]["estimated_missed_defects"])
+        self.assertIsNone(missing_p["CONTROL"]["recall_estimate"])
+
+
+def _write_rotated_pair(path):
+    lines = []
+    for cx, cy, cz, rot in [(0.0, 0.0, 0.0, 0.0), (0.05, 0.02, 0.01, 0.3)]:
+        verts, faces = wc._box((cx, cy, cz), 0.1, rot=rot)
+        base = sum(1 for ln in lines if ln.startswith("v ")) + 1
+        for v in verts:
+            lines.append("v %.6f %.6f %.6f" % v)
+        for q in faces:
+            lines.append("f " + " ".join(str(base + i - 1) for i in q))
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _write_boxes(path, centers, edge=0.1):
+    h = edge / 2.0
+    lines = []
+    for cx, cy, cz in centers:
+        base = sum(1 for ln in lines if ln.startswith("v ")) + 1
+        for x, y, z in wc.BOX_V:
+            lines.append("v %.6f %.6f %.6f" % (cx + x * h, cy + y * h, cz + z * h))
+        for q in wc.BOX_F:
+            lines.append("f " + " ".join(str(base + i - 1) for i in q))
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

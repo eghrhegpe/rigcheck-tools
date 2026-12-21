@@ -604,6 +604,16 @@
    "output_policy": "ra→rb",
    "compatibility": "ra→rb",
    "status": "exception"
+  },
+  "diagnostics/experiment/whitebox_label_sheet.py::weld_seam_items.find": {
+   "key_space": "part(0.1mm量化焊后)",
+   "semantic": "跨分件顶点空间哈希近邻配对（≤0.5mm）+ 并查集，统计0.5mm距离焊分组数并取每组最近缝位置",
+   "target_api": "none",
+   "root_policy": "路径压缩，不按秩；只做分组计数与分件对收集",
+   "output_policy": "只输出组数与逐缝证据；不改生产焊接口径",
+   "compatibility": "实验诊断只读，不落盘标签；分组数已与 mesh_topology.weld_components_within 实测一致",
+   "status": "exception",
+   "exception_reason": "并查集联合过程需要同时保留最近顶点对位置与分件对，core.topo.components 只返回分组，不适用"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",

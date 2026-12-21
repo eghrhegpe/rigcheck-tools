@@ -20,6 +20,8 @@
   inner_shell_defect    小盒移入大盒内（单一改动）       → 期望 +1 个候选
   self_intersect_normal 两个旋转盒分离（阴性对照）       → 期望深穿数不增加（全量自交，慢）
   self_intersect_defect 两盒重叠（单一改动）             → 期望深穿数增加
+  weld_normal           追加 2 个独立微盒（阴性对照）     → 期望 WELD_STUCK 阻断状态不变
+  weld_defect           追加 110 个独立微盒              → 干净基线期望 WELD_STUCK 翻 BLOCKED
 
 只改临时副本，不改原资产、reports/ 或生产常量；除指定目标判据外，其余行只作旁证记录。
 """
@@ -150,6 +152,13 @@ def variant_blocks(bbox, ext):
     ovl = _box((c1[0] + 0.3 * L, cy, cz), L, rot=0.4)
     family["si_normal"] = [_box(c1, L), sep]
     family["si_defect"] = [_box(c1, L), ovl]
+    # WELD_STUCK：追加独立、互不接触（间距 >0.5mm）的微盒，改变连通块数量。
+    e = max(0.004 * ext, 0.002)
+    step = 2.2 * e
+    def _micro_boxes(n):
+        return [_box((right + e / 2.0 + k * step, cy, cz), e) for k in range(n)]
+    family["weld_normal"] = _micro_boxes(2)
+    family["weld_defect"] = _micro_boxes(110)
     return family
 
 
@@ -180,8 +189,11 @@ def parse_metrics(result):
     dup = int(m.group(1)) if m else 0
     m = re.search(r"深穿\s*(\d+)\s*处", det("SELF_INTERSECT"))
     si_deep = int(m.group(1)) if m else 0
+    wrow = _check_map(result).get("WELD_STUCK") or {}
+    weld_flag = 1 if wrow.get("level") == "BLOCKED" else 0
     return {"buried_pairs": buried_pairs, "buried_significant": buried_sig,
-            "inner_candidates": inner, "duplicate_faces": dup, "self_intersect_deep": si_deep}
+            "inner_candidates": inner, "duplicate_faces": dup,
+            "self_intersect_deep": si_deep, "weld_stuck_flag": weld_flag}
 
 
 @contextlib.contextmanager
@@ -257,6 +269,8 @@ def summarize(assets):
         "inner_defect": ("base", "inner_defect", "inner_candidates", "positive"),
         "si_normal": ("base_si", "si_normal", "self_intersect_deep", "negative"),
         "si_defect": ("base_si", "si_defect", "self_intersect_deep", "positive"),
+        "weld_normal": ("base", "weld_normal", "weld_stuck_flag", "negative"),
+        "weld_defect": ("base", "weld_defect", "weld_stuck_flag", "positive"),
     }
     rows = []
     for name, (bkey, vkey, metric, expect) in checks.items():
@@ -267,6 +281,9 @@ def summarize(assets):
             v = a["variants"].get(vkey)
             b = a.get(bkey)
             if v is None or b is None:
+                continue
+            # weld_defect 只在基线未阻断的资产上评价（已阻断资产无法再"翻红"）。
+            if name == "weld_defect" and b["metrics"].get(metric, 0) != 0:
                 continue
             tested += 1
             d = v["metrics"][metric] - b["metrics"][metric]
@@ -301,6 +318,8 @@ def to_markdown(doc):
     lines += ["", "- 阳性=delta>0（判据对注入缺陷有反应）；阴性=delta==0（对照不引入额外命中）。",
               "- `buried_defect` 统计显著对数增量；`buried_normal`/阈值 4% 统计超线对数增量；"
               "阈值 6% 统计超线对数增量。",
+              "- `weld_normal` 在全部 22 个资产上评价；`weld_defect` 只在基线 WELD_STUCK "
+              "未阻断的 11 个资产上评价（已阻断基线无法再翻红）。",
               "- 只读副本上目标判据的增量，不等同真实资产人工真值标注。", ""]
     return "\n".join(lines) + "\n"
 
