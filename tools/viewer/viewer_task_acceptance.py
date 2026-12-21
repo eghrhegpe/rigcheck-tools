@@ -809,6 +809,7 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
         })()""") or {}
         page_g1 = await vb._eval_json(cdp, "window.__V && window.__V.g1Evidence ? window.__V.g1Evidence() : null") or {}
         page_hl = await vb._eval_json(cdp, "window.__V && window.__V.g1Highlight ? window.__V.g1Highlight() : null")
+        page_stage = await vb._eval_json(cdp, "window.__V && window.__V.stageState ? window.__V.stageState() : null") or {}
         stage = json.loads(Path(g1["stage_path"]).read_text(encoding="utf-8"))
         hl_geometry = verify_highlight(page_hl, stage, g1.get("faces") or [])
         shot_after = shots / f"{name}_after.png"
@@ -838,6 +839,10 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
             "geometry_identity_proven_before_render": bool((g1.get("geometry_proof") or {}).get("ok")),
             "highlight_geometry_matches_real_defect_faces": bool(hl_geometry.get("ok")),
             "model_present": (after.get("verts") or 0) > 0,
+            "stage_state_ready": page_stage.get("state") == "READY",
+            "stage_identity_bound": bool(page_stage.get("asset_id") and page_stage.get("version_id")
+                                         and page_stage.get("source_hash")),
+            "stage_evidence_bound": page_stage.get("evidence_id") == g1.get("ref_id"),
         }
         shot_switch = None
         target = next((p.get("name") for p in after.get("picks") or [] if not p.get("on") and p.get("name")), "")
@@ -874,7 +879,7 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
         ok = all(checks.values()) and not (marks.get("errors") or [])
         return {**_rec(name, ok, steps, duration, interaction, after, marks, shot_list, checks),
                 "card": card, "trace": trace, "highlight_geometry": hl_geometry,
-                "geometry_proof": g1.get("geometry_proof")}
+                "stage_state": page_stage, "geometry_proof": g1.get("geometry_proof")}
 
     return await _page(viewer, g1["url"], run)
 
