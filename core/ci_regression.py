@@ -145,10 +145,23 @@ def native_errors(payload):
     expected = list(NATIVE_BLENDER_TESTS)
     if payload.get("expected") != expected or [r.get("path") for r in rows] != expected:
         return ["Blender CLI 执行清单不一致"]
-    return [f"{r['path']}: Blender CLI 未实际全过（{r.get('status')}, "
-            f"n={r.get('n')}, unittest_skips={r.get('unittest_skips', 0)}）"
-            for r in rows if r.get("status") != "PASS" or type(r.get("n")) is not int
-            or r["n"] <= 0 or r.get("unittest_skips", 0) != 0]
+    errors = []
+    for r in rows:
+        if (r.get("status") == "PASS" and type(r.get("n")) is int
+                and r["n"] > 0 and r.get("unittest_skips", 0) == 0):
+            continue
+        why = r.get("detail") or r.get("why")
+        if isinstance(why, (list, tuple)):
+            parts = []
+            for item in why:
+                if isinstance(item, (list, tuple)):
+                    item = ": ".join(str(x) for x in item)
+                parts.append(str(item))
+            why = "；".join(parts)
+        suffix = f"；{str(why)[:300]}" if why else ""
+        errors.append(f"{r['path']}: Blender CLI 未实际全过（{r.get('status')}, "
+                      f"n={r.get('n')}, unittest_skips={r.get('unittest_skips', 0)}）{suffix}")
+    return errors
 
 
 def verify(expected, pins, reports, *, native=None):
