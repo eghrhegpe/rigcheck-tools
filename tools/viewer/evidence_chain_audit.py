@@ -20,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.evidence_version import version_issue, version_kind  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 
@@ -268,15 +269,6 @@ def _collect_status_shas(srec, kind):
     return out
 
 
-def _file_sha256(path):
-    import hashlib
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def registered_source_provenance(asset_doc, library_root, kind):
     """核对 asset.json 登记源件路径：文件是否真在库内、实际字节 SHA 是否等于登记 SHA。
 
@@ -311,7 +303,7 @@ def registered_source_provenance(asset_doc, library_root, kind):
             if rel.startswith(head):
                 cand = os.path.join(root, rel[len(head):])
         exists = os.path.isfile(cand)
-        actual = _file_sha256(cand) if exists else ""
+        actual = sha256_file(cand) if exists else ""
         out.append({"path": rel, "declared_sha": declared, "exists": exists,
                     "actual_sha": actual, "matches": bool(exists and actual == declared)})
     return out
