@@ -388,7 +388,7 @@
       "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）",
       "g1Highlight": "读取当前 G1 高亮叠加层实际绘制的三角形坐标（isMesh/count/positions）",
       "evidenceLocate": "读取最近一次姿态证据候选跳转结果；matched 不表示候选，候选单列 candidate_found/candidate_pose",
-      "stageState": "读取渐进舞台状态机当前状态及目标身份四元组（asset_id/version_id/source_hash/evidence_id）",
+      "stageState": "读取渐进舞台状态机当前状态、目标身份四元组（asset_id/version_id/source_hash/evidence_id）及最近 64 次状态迁移历史（history）",
       "sceneDiag": "3D 场景诊断：加载/可见网格数、模型 NDC 与可见覆盖、相机是否在包围盒内、目标骨骼点视锥检验、目标部件高亮面/顶点数",
       "gpuInfo": "渲染器统计：调用次数/三角数/几何体数/贴图数，用于性能诊断"
     },

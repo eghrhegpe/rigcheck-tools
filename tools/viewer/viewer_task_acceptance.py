@@ -864,10 +864,13 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
                     if m.get("stageRetryReady") is not None and m.get("retryAction") is not None else None)
         st_err = failed.get("stageState") or {}
         st_ok = after.get("stageState") or {}
+        err_path = [h.get("state") for h in st_err.get("history") or [] if h.get("seq") == st_err.get("seq")]
+        ok_path = [h.get("state") for h in st_ok.get("history") or [] if h.get("seq") == st_ok.get("seq")]
         checks = {
             "two_variants_listed": bool(active) and bool(target),
             "target_clicked": bool(clicked),
             "failure_state_entered": bool(err_seen) and st_err.get("state") == "ERROR",
+            "failure_transition_order": err_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "ERROR"],
             "failure_keeps_target_identity": st_err.get("asset_id") == (before.get("stageState") or {}).get("asset_id")
                 and st_err.get("version_id") == target and bool(st_err.get("error")),
             "failure_hides_old_mesh": failed.get("meshVisible") is not True
@@ -879,6 +882,8 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
                 and (old_stem in new_stem or old_stem not in failed.get("v3dSummary", "")),
             "retry_clicked": bool(clicked_retry),
             "retry_reaches_ready": bool(ready_seen) and st_ok.get("state") == "READY" and st_ok.get("error") is None,
+            "retry_transition_order": ok_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
+                                                  "FULL_GEOMETRY_READY", "ATOMIC_COMMIT", "READY"],
             "retry_same_target_identity": st_ok.get("asset_id") == st_err.get("asset_id")
                 and st_ok.get("version_id") == target and bool(st_ok.get("source_hash")),
             "retry_shows_target_mesh": after.get("meshVisible") is True and (after.get("verts") or 0) > 0
@@ -1021,6 +1026,10 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
             "stage_identity_bound": bool(page_stage.get("asset_id") and page_stage.get("version_id")
                                          and page_stage.get("source_hash")),
             "stage_evidence_bound": page_stage.get("evidence_id") == g1.get("ref_id"),
+            "stage_transition_path_ordered": [h.get("state") for h in page_stage.get("history") or []
+                                              if h.get("seq") == page_stage.get("seq")]
+                == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "FULL_GEOMETRY_READY",
+                    "ATOMIC_COMMIT", "READY"],
         }
         shot_switch = None
         target = next((p.get("name") for p in after.get("picks") or [] if not p.get("on") and p.get("name")), "")

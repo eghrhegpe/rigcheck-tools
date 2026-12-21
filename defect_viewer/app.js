@@ -95,8 +95,15 @@ let evidencePartHighlight = null, evidenceFocusPoint = null;
 let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
 // 3D 预览共用 #viewport，所有 open* 共用一个意图代次。
 let _previewSeq = 0, _quadSeq = 0;
-let _stageState = {state: 'EMPTY', seq: 0, asset_id: null, version_id: null, source_hash: null, evidence_id: null, error: null};
-const _stageMove = (state, patch = {}) => { _stageState = {..._stageState, ...patch, state}; };
+let _stageState = {state: 'EMPTY', seq: 0, asset_id: null, version_id: null, source_hash: null, evidence_id: null, error: null, history: []};
+const _stageMove = (state, patch = {}) => {
+  _stageState = {..._stageState, ...patch, state};
+  _stageState.history.push({state, seq: _stageState.seq, asset_id: _stageState.asset_id,
+    version_id: _stageState.version_id, source_hash: _stageState.source_hash,
+    evidence_id: _stageState.evidence_id, error: _stageState.error,
+    t: Math.round(performance.now() * 10) / 10});
+  if (_stageState.history.length > 64) _stageState.history.splice(0, _stageState.history.length - 64);
+};
 let _statRefreshSeq = 0, _metasSeq = 0;
 let _dataCtrl = null;   // switchData 的旧大 JSON 请求：新切换直接 abort，不靠 seq 空跑
 
@@ -4587,7 +4594,7 @@ window.__V = {
       positions: Array.from(hlPts.geometry.attributes.position.array) };
   },
   evidenceLocate: () => (evidenceLocateState ? {...evidenceLocateState} : null),
-  stageState: () => ({..._stageState}),
+  stageState: () => ({..._stageState, history: (_stageState.history || []).map(x => ({...x}))}),
   sceneDiag: () => sceneDiag(),
 };
 
