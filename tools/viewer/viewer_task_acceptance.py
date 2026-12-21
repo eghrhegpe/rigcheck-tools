@@ -946,9 +946,8 @@ def _write_synthetic_preview(viewer):
     pdir.mkdir(parents=True, exist_ok=True)
     (pdir / "front.png").write_bytes(_solid_png())
     target_rel = next((r for r in (a.get("obj_rels") or []) if Path(r).stem == tstem), "")
-    (pdir / f"{tstem}_meta.json").write_text(json.dumps({
-        "in": target_rel, "tag": f"{tstem}_p", "total_parts": 1, "pngs": ["front.png"]},
-        ensure_ascii=False), encoding="utf-8")
+    write_json(pdir / f"{tstem}_meta.json", {
+        "in": target_rel, "tag": f"{tstem}_p", "total_parts": 1, "pngs": ["front.png"]})
     return a, tstem
 
 

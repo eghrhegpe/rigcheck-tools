@@ -15,7 +15,6 @@
   4. 逐资产输出 registration_readiness，未正式登记资产只报告真实缺口，不伪造资产身份。
 """
 import argparse
-import hashlib
 import os
 import re
 import sys
@@ -24,18 +23,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.pose_localization import validate_target  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 FULL_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
-def sha256_file_full(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def is_full_sha(value):
@@ -128,7 +120,7 @@ def audit_asset(manifest_row, evidence, reports_root, library_root):
     source_path, source_exists = resolve_source_path(
         defect.get("source") or (manifest_row or {}).get("path") or "",
         library_root, (manifest_row or {}).get("path") or "")
-    actual_sha = sha256_file_full(source_path) if source_exists else ""
+    actual_sha = sha256_file(source_path) if source_exists else ""
     rows_total, rows_target, rows_ok, row_problems = defect_binding(evidence, defect) if defect else (0, 0, 0, ["defect_missing"])
     checks = {
         "evidence_sha256_full": bool(FULL_SHA_RE.match(ev_sha)),

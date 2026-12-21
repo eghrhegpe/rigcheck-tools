@@ -48,7 +48,7 @@ def _asset_meta(asset_doc, ev, library_root):
     rel_blend = chosen.get("blend") if chosen else ""
     declared_sha = str(chosen.get("blend_sha") or "").lower() if chosen else ""
     source_path, inside_library = resolve_registered_source(rel_blend, library_root)
-    actual_sha = esc.sha256_file_full(source_path) if source_path and os.path.isfile(source_path) else ""
+    actual_sha = esc.sha256_file(source_path) if source_path and os.path.isfile(source_path) else ""
     return {
         "asset_id": aid, "asset_dir": adir, "ev_file": ev_file, "ev_sha": ev_sha,
         "rel_blend": rel_blend, "declared_sha": declared_sha,

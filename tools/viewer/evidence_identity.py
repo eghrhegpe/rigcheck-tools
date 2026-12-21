@@ -7,7 +7,7 @@ asset.json 源件登记解析与 git 跟踪检查，避免跨模块调用私有�
 import os
 import subprocess
 
-from proc_io import read_json_dict, run_capture  # noqa: F401  （对外导出统一容错读取入口）
+from proc_io import git_argv, read_json_dict, run_capture  # noqa: F401  （对外导出统一容错读取入口）
 
 
 def source_tracked_in_git(library_root, source_path):
@@ -19,8 +19,7 @@ def source_tracked_in_git(library_root, source_path):
         return False
     try:
         r = run_capture(
-            ["git", "-C", library_root, "ls-files", "--error-unmatch", "--", rel],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=20)
+            git_argv(library_root, "ls-files", "--error-unmatch", "--", rel), timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode == 0:
