@@ -62,6 +62,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 from core import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 from core import rig_profile as rp                          # noqa: E402
+from core import bind_scope as _bs                            # noqa: E402
 
 # 2026-12-11 修复：批23 把 mm/MIN_EDGE 搬进 core.metrics、SWEEP_REV 在重构里丢了，
 # 但下方 8 处仍在读旧名 → 跑到就是 NameError（toollint/unbound-name 只报数不修）。
@@ -79,6 +80,21 @@ CONTROL = _pc.CONTROL
 def parse_range(s, default):
     """`"lo,hi,step"` → 等距列表；坏值静默退回 default（唯一实现：core.cli.parse_range）。"""
     return _cli.parse_range(s, default)
+
+
+def select_arm_meshes(objs=None):
+    """选主骨架与其绑定网格：多骨架文件（Metarig + Rig）不再盲取第一条 ARMATURE。
+
+    优先 core.bind_scope.pick_targets（按 Armature modifier 实际绑定顶点数，忽略 WGT- 等辅助体）；
+    没有任何绑定关系时退回旧口径（第一条 ARMATURE + 全部 MESH），保持单骨架历史资产行为。
+    """
+    objs = list(objs if objs is not None else bpy.data.objects)
+    arm, meshes = _bs.pick_targets(objs)
+    if arm is not None and meshes:
+        return arm, meshes
+    arm = next(x for x in objs if x.type == "ARMATURE")
+    meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    return arm, meshes
 
 
 def enable_role_classification(meshes, arm, *, tag="SWEEP"):
@@ -498,8 +514,7 @@ def main(argv=None) -> int:
     bones = [b for b in str(o.get("bone", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b]
     xs = parse_range(o.get("x", "-60,60,30"), (-60, 60, 30))
     zs = parse_range(o.get("z", "-60,60,30"), (-60, 60, 30))
-    arm = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
-    meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    arm, meshes = select_arm_meshes(bpy.data.objects)
     role_diff = []
     if o.get("roles"):
         role_diff = enable_role_classification(meshes, arm)

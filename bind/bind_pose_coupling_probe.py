@@ -214,8 +214,7 @@ def _worst_class(rows, limits, spike_limits):
 
 def main():
     o = _parse()
-    arm = next(x for x in bpy.data.objects if x.type == "ARMATURE")
-    meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    arm, meshes = ps.select_arm_meshes(bpy.data.objects)
     limits = {"skin": rp.ACCEPT_STRETCH_SKIN, "hair": rp.ACCEPT_STRETCH_HAIR,
               "cloth": rp.ACCEPT_STRETCH_CLOTH}
     spikes = {"skin": 0.005, "hair": 0.005, "cloth": 0.005}

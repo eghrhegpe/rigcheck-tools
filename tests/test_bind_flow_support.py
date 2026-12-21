@@ -140,6 +140,14 @@ class TestGateCliArgs(unittest.TestCase):
         self.assertNotIn("--deform-bones", args)
         self.assertNotIn("--max-owner", args)
 
+    def test_gate_cli_forwards_g6_shadow_options(self):
+        args = fs.gate_cli_args(
+            {"g6-shadow-refine": "36", "g6-shadow-mode": "sobol"}, "/w/g.json")
+        self.assertIn("--g6-shadow-refine", args)
+        self.assertIn("--g6-shadow-mode", args)
+        self.assertEqual(args[args.index("--g6-shadow-refine") + 1], "36")
+        self.assertEqual(args[args.index("--g6-shadow-mode") + 1], "sobol")
+
 
 class TestP1Convergence(unittest.TestCase):
     def test_copy_source_snapshot_creates_00_src(self):

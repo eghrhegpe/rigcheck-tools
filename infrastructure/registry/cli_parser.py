@@ -167,6 +167,11 @@ def _parse_gate(sub, common, commands):
                     help="G7：长发件与臂骨无权重往来时，手臂格的 hair 变号记为姿势碰撞（默认不启用）")
     pg.add_argument("--probe-empty", dest="probe_empty", default=None,
                     help="G3 资产级豁免：这些探针骨本来就没几何（如半身像无手臂），记 SKIP 不判死")
+    pg.add_argument("--g6-shadow-refine", dest="g6_shadow_refine", type=int, default=None,
+                    help="G6 影子验证：固定网格外额外补点预算（默认 0 关闭；只写 g6.shadow，不改正式判词）")
+    pg.add_argument("--g6-shadow-mode", dest="g6_shadow_mode", default=None,
+                    choices=["legacy", "v1", "risk", "v2", "uniform", "sobol", "direct"],
+                    help="G6 影子补点策略（默认 risk）")
     pg.add_argument("--torso-skin", dest="torso_skin", default=None, choices=["warn", "fail"],
                     help="G6t 里 skin 越线：warn=打印读数但不影响判词（默认），fail=判红")
     pg.add_argument("--torso-classes", dest="torso_classes", default=None,

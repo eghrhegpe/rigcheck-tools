@@ -989,12 +989,19 @@ def shadow_g6_compare(fixed_rows, extra_rows, limits, abs_floor=8.0):
             "extra_cells": len(extra_rows or []), "extra_poses": len(poses)}
 
 
+G6_SHADOW_MODES = ("legacy", "v1", "risk", "v2", "uniform", "sobol", "direct")
+
+
 def run_deform_gate(arm, meshes, *, enabled=True, union="0", union_class="cloth",
                     deform_bones=DEFAULT_DEFORM_BONES, x_range="-60,60,60",
                     z_range="-60,60", skin_limit=None, hair_limit=None,
                     cloth_limit=None, abs_floor=8.0, shadow_refine=0,
                     shadow_mode="risk"):
-    """G6 合成姿态抽检阶段（打印保持旧顺序，结果显式返回）。"""
+    """G6 合成姿态抽检阶段（打印保持旧顺序，结果显式返回）。
+
+    shadow_refine>0 时只在正式固定网格之外补点，结果写入 shadow 字段；
+    正式 verdict 始终只由固定网格 rows6 计算。未开启时不产生 shadow 字段。
+    """
     union_flag = str(union).lower() in ("1", "true", "yes", "on", "auto", "all")
     union_all = str(union).lower() == "all"
     if not enabled:
@@ -1010,9 +1017,13 @@ def run_deform_gate(arm, meshes, *, enabled=True, union="0", union_class="cloth"
     }
     shadow = {}
     try:
-        shadow_refine = int(shadow_refine or 0)
+        shadow_refine = max(0, int(shadow_refine or 0))
     except (TypeError, ValueError):
         shadow_refine = 0
+    shadow_mode = str(shadow_mode or "risk").lower()
+    if shadow_mode not in G6_SHADOW_MODES:
+        print("GATE G6 shadow mode=%s 不支持，回退 risk" % shadow_mode)
+        shadow_mode = "risk"
     if shadow_refine > 0:
         stats = {}
         if union_flag:

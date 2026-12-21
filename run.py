@@ -4057,6 +4057,10 @@ def cmd_bindgate(a) -> int:
         argv += ["--section-matrix", str(a.section_matrix)]
     if getattr(a, "hair_arm_exempt", None):
         argv += ["--hair-arm-exempt", str(a.hair_arm_exempt)]
+    if getattr(a, "g6_shadow_refine", None) is not None:
+        argv += ["--g6-shadow-refine", str(a.g6_shadow_refine)]
+    if getattr(a, "g6_shadow_mode", None):
+        argv += ["--g6-shadow-mode", str(a.g6_shadow_mode)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
     _compose_gate_matrix(a)
     reg = getattr(a, "register", None)

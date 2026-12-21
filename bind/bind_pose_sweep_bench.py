@@ -82,8 +82,7 @@ def _summary(runs):
 
 def main():
     o = _parse()
-    arm = next(x for x in bpy.data.objects if x.type == "ARMATURE")
-    meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    arm, meshes = ps.select_arm_meshes(bpy.data.objects)
     xs = ps.parse_range(o.x, (-60, 60, 30))
     zs = ps.parse_range(o.z, (-60, 60, 30))
     budgets = [int(v) for v in o.budgets.split(",") if str(v).strip()]

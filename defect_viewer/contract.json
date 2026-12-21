@@ -302,9 +302,8 @@
     "vw-g2-pbr": "阶段概览：PBR 散图存在性扫描（动态；POST /api/g2-pbr-scan，只报散图，不冒充 GLB 槽位）",
     "vw-g2-preview": "S3.5 桥接检查：人工登记的权威源预览图（动态；仅卡内 authoritative_preview 与 outfit 归属都对上时渲染，缺登记/错服装一律不挂图）",
     "vw-g2-preview-bad": "S3.5 桥接检查：登记路径首段指向另一套已知服装时的挡图理由条（动态，配文本说明；不挂图，等人工改路径）",
-    "vw-uv-stage-g2": "阶段概览卡阶段来源标签「G2 网页 UV→b 人工桥」（动态，未登记/服装不符/正常三态都挂）",
-    "vw-uv-stage-s5": "UV 检查页顶部 verdict 条阶段标签「S5 本地判据」（动态，只在顶部保留一枚）",
     "vw-uv-stage-g2": "S5 贴图 tab 阶段来源标签「S5 贴图 · 结构读数」（动态，有读数/空态都挂）",
+    "vw-uv-stage-s5": "UV 检查页顶部 verdict 条阶段标签「S5 本地判据」（动态，只在顶部保留一枚）",
     "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
     "vw-uv-map-absent": "UV 岛分色图缺失时的短提示（动态；只说明这版没有图，不给出图命令）",
     "vw-uv-table": "UV GLB 三问读数件选版表（动态；在源选版）",
@@ -335,7 +334,11 @@
     "vw-tools-kpis": "工具页 KPI 行（清单行数 / docs≥4 / docs1–3 / 新件 / 回归网）",
     "vw-tools-count": "工具页当前筛选命中行数 + 数据源时刻",
     "vw-tools-q": "工具页搜索框（文件名/用途，不分大小写）",
-    "vw-tools-table": "工具页清单表（文件/形态/能力域/文档热度/用途）"
+    "vw-tools-table": "工具页清单表（文件/形态/能力域/文档热度/用途）",
+    "vw-pose-evidence": "概览页姿态证据三层卡片（仅 asset.json 带 pose_evidence 时渲染；正式判词/影子观察/定位证据隔离）",
+    "vw-pose-formal": "姿态证据：正式判词层（门禁权威）",
+    "vw-pose-shadow": "姿态证据：影子观察层（observation only，不改正式判词）",
+    "vw-pose-localization": "姿态证据：定位证据层（最坏部位/骨/角度）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",

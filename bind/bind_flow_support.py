@@ -82,6 +82,7 @@ GATE_PASSTHROUGH = (
     "rigid-accessory-ext", "rigid-warn", "rigid-fail", "rigid-exempt-distal", "rigid-part-min",
     "deform-bones", "deform-check", "deform-x", "deform-z", "deform-model",
     "limit-skin", "limit-hair", "limit-cloth", "g6-abs-mm",
+    "g6-shadow-refine", "g6-shadow-mode",
     "torso-check", "torso-bones", "torso-classes", "torso-deg", "torso-skin",
     "torso-abs-floor", "torso-spike-rate",
     "chain-mode", "finger-mode", "finger-expect", "finger-geo-ref", "finger-geo-tol",

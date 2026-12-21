@@ -27,3 +27,13 @@
   display:flex; flex-wrap:wrap; gap:.2rem .75rem; list-style:none;
   padding:0; margin:.25rem 0 0; font-size:.8rem; color:var(--tx);
 }
+
+/* 姿态证据三层卡片：正式判词 / 影子观察 / 定位证据 */
+.home-pose-evidence { margin: 12px 0; }
+.pose-evidence { display: block; }
+.pose-evidence-title { margin: 0 0 .5rem; font-size: 1rem; }
+.pose-evidence-layer { margin-top: .65rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.pose-evidence-layer h4 { margin: 0 0 .3rem; font-size: .85rem; color: var(--muted); }
+.pose-evidence-verdict { font-weight: 700; margin: .2rem 0; }
+.pose-evidence-note { color: var(--muted); font-size: .8rem; }
+.pose-evidence-list { margin: .25rem 0 0; padding-left: 1.1rem; font-size: .82rem; }

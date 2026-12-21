@@ -1681,6 +1681,12 @@ def apply(T):
         "purpose": "实验入口：真实网格内存副本注入可控局部权重缺陷，比较粗网格与风险/Sobol/DIRECT 搜索捕获率。"}
     T["bind_pose_search_fields_bench"] = {"file": "bind/bind_pose_search_fields_bench.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "实验入口：纯 Python 合成风险场对照（粗网格/Uniform/Legacy/Risk V2/Sobol/DIRECT/消融）。"}
+    T["bind_pose_asset_inventory"] = {"file": "bind/bind_pose_asset_inventory.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "真实资产姿态扫描准入、几何去重、train/dev/blind 划分与 manifest 生成。"}
+    T["pose_evidence_export"] = {"file": "bind/pose_evidence_export.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "把 G6 正式判词/影子观察/定位证据导出为 Viewer 三层隔离证据 JSON。"}
+    T["pose_evidence_check"] = {"file": "tools/viewer/pose_evidence_check.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "校验姿态证据 JSON 的正式/影子/定位三层隔离契约（离线）。"}
     # —— 2026-12-21：Viewer 缓存专项收尾，补后端/浏览器两套可复现基准 ——
     T["viewer_perf_bench"] = {"file": "tools/viewer/viewer_perf_bench.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "Viewer 舞台缓存后端基准：同一次请求内绑定分段耗时（冷/热/touch/parts 更新/并发 single-flight）"}

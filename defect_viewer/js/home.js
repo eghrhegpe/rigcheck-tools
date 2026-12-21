@@ -3,6 +3,7 @@ import { esc, RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel,
   deformOver, deformPeak, overLinePoses, flagsBy, flagLevel, groupFlags } from './util.js';
 import { matchNote } from './configs.js';
 import { stageLanes, stageLabel } from './stage_lanes.js';
+import { renderPoseEvidence } from './pose_evidence.js';
 
 export function createHomePane(ctx) {
   const { $, getAsset, getOutfit, getTab, matchAssetDefect, assetVisual,
@@ -166,6 +167,12 @@ export function createHomePane(ctx) {
         <div class="limit-list">${limits.length ? limits.slice(0, 4).map(l => `<div class="limit-item">${esc(l)}</div>`).join('') : '<div style="color:var(--dim);font-size:12px;">asset.json 未登记 known_limits。</div>'}</div>
       </div>
     </div>`;
+    if (a.pose_evidence && typeof a.pose_evidence === 'object') {
+      const host = document.createElement('div');
+      host.className = 'home-pose-evidence';
+      body.append(host);
+      renderPoseEvidence(host, a.pose_evidence);
+    }
     if (pointerOff && !canSwitch) $('homeSource').onclick = ctx.openSources;
     if (canSwitch) $('homeSwitch').onclick = () => ctx.setOutfit(pointerOutfit);
     $('homeRef').onclick = () => showPane('refimg');

@@ -20,6 +20,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 from core import pose_sweep as ps  # noqa: E402
+from core import bind_scope as _bs  # noqa: E402
 from core import rig_profile as rp  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
@@ -118,8 +119,10 @@ def _worst_p999(rows, limits):
 
 def main():
     o = _parse()
-    arm = bpy.data.objects.get(o.arm) if o.arm else next(x for x in bpy.data.objects if x.type == "ARMATURE")
-    meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    arm, meshes = ps.select_arm_meshes(bpy.data.objects)
+    if o.arm:
+        arm = bpy.data.objects[o.arm]
+        meshes = _bs.meshes_for_arm(list(bpy.data.objects), arm) or meshes
     ob = bpy.data.objects.get(o.mesh) if o.mesh else max(meshes, key=lambda x: len(x.data.vertices))
     adj = _neighbors(ob)
     old_w = _weights(ob)

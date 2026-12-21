@@ -57,6 +57,31 @@ class ShadowGateTest(unittest.TestCase):
         self.assertIn('o.get("g6-shadow-refine", 0)', src)
         self.assertIn('if shadow:', src)
 
+    def test_parse_gate_options_reads_shadow_flags(self):
+        o, _cfg = bg.parse_gate_options(
+            ["--", "--g6-shadow-refine", "36", "--g6-shadow-mode", "sobol"])
+        self.assertEqual(o.get("g6-shadow-refine"), "36")
+        self.assertEqual(o.get("g6-shadow-mode"), "sobol")
+
+    def test_shadow_flag_controls_block_and_formal_isolated(self):
+        import inspect
+        sig = inspect.signature(bg.run_deform_gate)
+        self.assertEqual(sig.parameters["shadow_refine"].default, 0)
+        self.assertEqual(sig.parameters["shadow_mode"].default, "risk")
+        src = (ROOT / "bind/bind_gate.py").read_text(encoding="utf-8")
+        # 正式 verdict 只从 fixed rows（rows6）计算；影子不参与。
+        self.assertIn("worst6, g6 = ps.verdict(rows6, lim6)", src)
+        self.assertIn("if shadow_refine > 0:", src)
+        self.assertIn('shadow.update({"mode": str(shadow_mode)', src)
+
+    def test_cli_parser_exposes_shadow_flags(self):
+        from infrastructure.registry import cli_parser
+        ap = cli_parser.build_parser(__import__("collections").defaultdict(lambda: (lambda *_: 0)))
+        a = ap.parse_args(["bindgate", "--blend", "x.blend",
+                           "--g6-shadow-refine", "36", "--g6-shadow-mode", "sobol"])
+        self.assertEqual(a.g6_shadow_refine, 36)
+        self.assertEqual(a.g6_shadow_mode, "sobol")
+
 
 if __name__ == "__main__":
     unittest.main()
