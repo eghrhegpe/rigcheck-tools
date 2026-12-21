@@ -61,7 +61,7 @@ def main():
     arm = sc._main_armature()
     png = out / ("snap_%s.png" % tag)
     if arm is not None:
-        with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+        with pose_state.preserve_rotation_modes(arm, clear=ps._clear, flush=ps._flush):
             z, n_hot = sc.hottest_z(part, bone, deg)
             if z is None:
                 print("SNAPSHOT 找不到 %s/%s" % (part, bone), file=sys.stderr)

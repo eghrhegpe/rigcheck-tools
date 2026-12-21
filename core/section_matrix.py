@@ -42,7 +42,7 @@ def render_cells(part, bones, degs, outdir, px=240, scale=0.34, z_default=None):
     if arm is None or tgt is None:
         return []
     res = []
-    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+    with pose_state.preserve_rotation_modes(arm, clear=ps._clear, flush=ps._flush):
         for b in bones:
             for d in degs:
                 tag = "%s_%+.0f" % (b.replace("DEF-", "").replace(".", "-"), d)

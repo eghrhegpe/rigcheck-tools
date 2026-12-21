@@ -677,7 +677,7 @@ def _g6_closeup(arm, row, out_png, scale=0.14):
     _eng = sc.render.engine
     old_cam = sc.camera
     cam = None
-    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+    with pose_state.preserve_rotation_modes(arm, clear=ps._clear, flush=ps._flush):
         try:
             ps._pose2(arm, bone, x, z)
             for ob in bpy.data.objects:
@@ -1780,7 +1780,7 @@ def auto_section(o, part, bone, deg, out_png, hot_edges=False, arm=None):
     if arm is None:
         return _auto_section_now(_sc, o, part, bone, deg, out_png, hot_edges)
     from core import pose_sweep as ps
-    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+    with pose_state.preserve_rotation_modes(arm, clear=ps._clear, flush=ps._flush):
         return _auto_section_now(_sc, o, part, bone, deg, out_png, hot_edges)
 
 

@@ -182,6 +182,23 @@ def test_semantic_cli_uses_parsed_kv_not_sys_argv():
     assert 'if "--semantic" in sys.argv' not in src
 
 
+def test_no_module_level_pose_state_globals():
+    """审计姿态上下文全部局部持有：禁止把 modes/arm/skipped/noop 藏回模块全局。"""
+    for name in ("_ORIG_ROT_MODES", "_AUDIT_ARM", "SKIPPED", "NOOP"):
+        assert not hasattr(b, name), name
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "bind/bind_audit.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    for name in ("_ORIG_ROT_MODES", "_AUDIT_ARM", "global SKIPPED", "global NOOP"):
+        assert name not in src, name
+    import inspect
+    for fn in (b.audit_xtalk, b.audit_stretch, b.audit_hair):
+        sig = inspect.signature(fn)
+        assert "modes" in sig.parameters, fn.__name__
+    assert "modes" in inspect.signature(b._clear).parameters
+    assert "modes" in inspect.signature(b._pose).parameters
+
+
 from infrastructure.ci import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

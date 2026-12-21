@@ -124,7 +124,7 @@ def _preserve_pose(fn):
     """扫描/取证退出（含异常）时统一清姿态、恢复 rotation_mode、刷新依赖图。"""
     @functools.wraps(fn)
     def wrapper(arm, *args, **kwargs):
-        with _pose_state.preserve_pose_state(arm, clear=_clear, flush=_flush):
+        with _pose_state.preserve_rotation_modes(arm, clear=_clear, flush=_flush):
             return fn(arm, *args, **kwargs)
     return wrapper
 
@@ -474,7 +474,7 @@ def tear_marks(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
 
 def render_tear(arm, meshes, bone, ax, az, path, views="front", limit=2.75):
     """把超线边打成红点，灰模 X-Ray 出图（顶点色在 Workbench 上不可靠，改画几何）。"""
-    with _pose_state.preserve_pose_state(arm, clear=_clear, flush=_flush):
+    with _pose_state.preserve_rotation_modes(arm, clear=_clear, flush=_flush):
         return _render_tear_now(arm, meshes, bone, ax, az, path, views, limit)
 
 
@@ -600,7 +600,7 @@ def main(argv=None) -> int:
     if shotdir and int(o.get("shots", 0) or 0) > 0:
         os.makedirs(str(shotdir), exist_ok=True)
         for i, r in enumerate(top[:int(o["shots"])]):
-            with _pose_state.preserve_pose_state(arm, clear=_clear, flush=_flush):
+            with _pose_state.preserve_rotation_modes(arm, clear=_clear, flush=_flush):
                 if not _pose2(arm, r["bone"], r["x"], r["z"]):
                     continue
                 from core.bone_render import _shoot as shoot_bones   # noqa: E402

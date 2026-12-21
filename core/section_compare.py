@@ -363,7 +363,7 @@ def main():
         print("SECTION collapse B-Bone %d 根" % n)
     from core import pose_sweep as ps
     from core import pose_state
-    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+    with pose_state.preserve_rotation_modes(arm, clear=ps._clear, flush=ps._flush):
         if bone:
             pose_util.unmute_all()
             pb = arm.pose.bones.get(bone)

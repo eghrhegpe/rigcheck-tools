@@ -35,7 +35,8 @@ import riglib  # noqa: E402
 from core import rig_profile as rp
 from core import palette_util as pu  # noqa: E402
 from proc_io import write_json  # noqa: E402
-from core import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
+from core import pose_util  # noqa: E402
+from core import pose_state  # noqa: E402  姿态/场景状态事务保护  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 AXIS = {"x": 0, "y": 1, "z": 2}
@@ -228,6 +229,94 @@ def _flat_mat(rgb):
     m.use_nodes = False
     return m
 
+
+def _warn(msg, exc):
+    sys.stderr.write("WARN pose_shot %s: %s\n" % (msg, exc))
+
+
+def _snapshot_data_blocks():
+    """记录当前 bpy.data 各类数据块名字，退出时据此清理本次新建的临时对象/数据。"""
+    out = {}
+    for attr in ("objects", "cameras", "curves", "meshes", "materials", "images"):
+        coll = getattr(bpy.data, attr, None)
+        if coll is not None:
+            try:
+                out[attr] = set(coll.keys())
+            except Exception:  # noqa: BLE001
+                out[attr] = {d.name for d in coll}
+    return out
+
+
+def _cleanup_new_data_blocks(before):
+    """移除本次调用新建的临时对象/数据块（输出 PNG/JSON 文件不在此列）。"""
+    keep = (before or {}).get("objects", set())
+    for ob in list(bpy.data.objects):
+        if ob.name not in keep:
+            try:
+                bpy.data.objects.remove(ob, do_unlink=True)
+            except Exception as e:  # noqa: BLE001
+                _warn("remove temp object %s failed" % ob.name, e)
+    for attr in ("cameras", "curves", "meshes", "materials", "images"):
+        coll = getattr(bpy.data, attr, None)
+        if coll is None:
+            continue
+        keep_n = (before or {}).get(attr, set())
+        for name in list(coll.keys()):
+            if name not in keep_n:
+                try:
+                    coll.remove(coll[name])
+                except Exception as e:  # noqa: BLE001
+                    _warn("remove temp %s %s failed" % (attr, name), e)
+
+
+def _capture_heat_attrs(meshes):
+    """备份现有 heat 顶点色属性（存在则存数据，不存在则记 had=False 供退出删除）。"""
+    out = {}
+    for ob in meshes:
+        me = ob.data
+        ca = me.color_attributes
+        active = getattr(ca, "active_color", None)
+        active_name = getattr(active, "name", None)
+        attr = ca.get("heat")
+        if attr is None:
+            out[ob.name] = {"had": False, "active_name": active_name}
+        else:
+            buf = np.empty(len(attr.data) * 4, dtype=np.float32)
+            attr.data.foreach_get("color", buf)
+            out[ob.name] = {"had": True, "data": buf.copy(), "type": attr.data_type,
+                            "domain": attr.domain, "active_name": active_name}
+    return out
+
+
+def _restore_heat_attrs(meshes, backup):
+    """恢复原有 heat 顶点色（没有则删除），并还原 active_color。"""
+    for ob in meshes:
+        st = (backup or {}).get(ob.name)
+        if not st:
+            continue
+        ca = ob.data.color_attributes
+        attr = ca.get("heat")
+        if not st.get("had"):
+            if attr is not None:
+                ca.remove(attr)
+        else:
+            if attr is None:
+                attr = ca.new(name="heat", type=st.get("type", "FLOAT_COLOR"),
+                              domain=st.get("domain", "POINT"))
+            attr.data.foreach_set("color", st["data"])
+            try:
+                ca.active_color = attr
+            except Exception as e:  # noqa: BLE001
+                _warn("restore heat active_color failed", e)
+        if st.get("active_name"):
+            cur = ca.get(st["active_name"])
+            if cur is not None:
+                try:
+                    ca.active_color = cur
+                except Exception as e:  # noqa: BLE001
+                    _warn("restore previous active_color failed", e)
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     outdir = o.get("outdir")
@@ -263,193 +352,210 @@ def main(argv=None) -> int:
         print("NO_ARMATURE_WITH_MESH")
         return 2
     sc = bpy.context.scene
-    for ob in meshes:
-        key = next((k for k in colors if ob.name.startswith(k)), None)
-        ob.color = colors[key] if key else (0.82, 0.82, 0.85, 1.0)
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sc.display.shading.light = "STUDIO"
-    sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
-    sc.display.shading.show_cavity = True
-    sc.display.shading.background_type = "VIEWPORT"
-    sc.display.shading.background_color = (1.0, 1.0, 1.0)
-    sc.render.image_settings.file_format = "PNG"
-    sc.render.resolution_x, sc.render.resolution_y = rw, rh
-    sc.render.film_transparent = False
-
-    cam, cam_data = RC.create_ortho_cam(sc, "POSESHOT")
+    before_blocks = _snapshot_data_blocks()
+    heat_meshes = list(meshes)
+    heat_backup = _capture_heat_attrs(heat_meshes)
 
     def flush(n=2):
         for _ in range(n):
             bpy.context.view_layer.update()
             bpy.context.evaluated_depsgraph_get().update()
 
-    def clear():
-        pose_util.unmute_all()
-        for pb in arm.pose.bones:
-            pb.matrix_basis.identity()
-        flush()
+    scene_snap = pose_state.capture_scene_state(
+        sc, arm=arm, objects=list(bpy.data.objects))
+    try:
+        sc = bpy.context.scene
+        for ob in meshes:
+            key = next((k for k in colors if ob.name.startswith(k)), None)
+            ob.color = colors[key] if key else (0.82, 0.82, 0.85, 1.0)
+        sc.render.engine = "BLENDER_WORKBENCH"
+        sc.display.shading.light = "STUDIO"
+        sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
+        sc.display.shading.show_cavity = True
+        sc.display.shading.background_type = "VIEWPORT"
+        sc.display.shading.background_color = (1.0, 1.0, 1.0)
+        sc.render.image_settings.file_format = "PNG"
+        sc.render.resolution_x, sc.render.resolution_y = rw, rh
+        sc.render.resolution_percentage = 100   # 明确按 --res 出图，不受资产 50%/77% 缩放影响
+        sc.render.film_transparent = False
 
-    _exprs_raw = [e.strip() for e in (o.get("poses") or "").split(";") if e.strip()]
-    # 摆 `*_fk.*` 控件前必须切 FK，否则 DEF 由 IK 链驱动、摆 FK 一点形变都没有（实测 0.0 mm）
-    if any("_fk" in e for e in _exprs_raw) or o.get("fk"):
-        try:
-            riglib.fk_mode(arm)
+        cam, cam_data = RC.create_ortho_cam(sc, "POSESHOT")
+
+        def clear():
+            pose_util.unmute_all()
+            for pb in arm.pose.bones:
+                pb.matrix_basis.identity()
             flush()
-            print("FK 模式已切（IK_FK 全 0）")
-        except Exception as e:
-            print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
 
-    iso = o.get("isolate")
-    if iso:
-        prefs = tuple(p.strip() for p in iso.split(",") if p.strip())
-        keep = [m for m in meshes if m.name.startswith(prefs)]
-        if keep:
-            for m in meshes:
-                m.hide_render = m not in keep
-            meshes = keep
-            print(f"ISOLATE {len(keep)} 件：" + ", ".join(m.name for m in keep[:6]))
-
-    close = o.get("close")
-    frame_objs = meshes
-    if close:
-        prefs = tuple(p.strip() for p in close.split(",") if p.strip())
-        frame_objs = [m for m in meshes if m.name.startswith(prefs)] or meshes
-    clear()
-    rest = dict(_eval_coords(meshes)) if heat else {}
-    lo, hi = riglib.depsgraph_bbox(frame_objs, bpy.context.evaluated_depsgraph_get())
-    center = (lo + hi) / 2.0
-    cam_data.ortho_scale = (max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
-                            * rp.SHOT_ORTHO_MARGIN)
-
-    axis_frame = (o.get("axis-frame") or "local").strip().lower()
-    if axis_frame not in ("local", "world"):
-        print(f"WARN --axis-frame 只认 local/world，收到 {axis_frame!r}，按 local 跑", file=sys.stderr)
-        axis_frame = "local"
-
-    def apply_pose(expr):
-        for part in expr.split("+"):
-            bone, axis, deg = part.strip().split(":")
-            pb = arm.pose.bones.get(bone)
-            if pb is None:
-                print(f"WARN 找不到骨 {bone}，跳过", file=sys.stderr)
-                continue
-            pose_util.mute(pb)
-            if axis_frame == "world":
-                # 世界轴：与 pose_proof 同语义（`upper_arm.L:y:-90` = 真侧举）。
-                # 前提是父骨在 rest；多骨同一链时按顺序摆，读数会偏，只适合单骨探针。
-                pose_util.set_world(pb, axis, deg)
-                continue
-            pb.rotation_mode = "XYZ"
-            e = list(pb.rotation_euler)
-            e[AXIS[axis.strip().lower()]] += float(deg) * 3.141592653589793 / 180.0
-            pb.rotation_euler = e
-
-    def aim(view):
-        ax, sign = VIEWS[view]
-        d = 3.0 * sign
-        if ax == "y":
-            cam.location = (center[0], center[1] + d, center[2])
-            cam.rotation_euler = (1.5707963, 0.0, 3.1415927 if sign > 0 else 0.0)
-        else:
-            cam.location = (center[0] + d, center[1], center[2])
-            cam.rotation_euler = (1.5707963, 0.0, 1.5707963 if sign > 0 else -1.5707963)
-
-    exprs = [e.strip() for e in (o.get("poses") or "").split(";") if e.strip()]
-
-    states = [("rest", None)] + [(_state_name(e, i + 1), e) for i, e in enumerate(exprs)]
-    files = {}
-    heat_json = {}
-    _lv = str(o.get("label", "")).lower()
-    label = heat if not _lv else _lv not in ("0", "false", "off", "no")
-    lbl_mat = _flat_mat((0.06, 0.06, 0.08))
-    for name, expr in states:
-        clear()
-        if expr:
-            apply_pose(expr)
-            flush()
-        labels = []
-        if heat:
-            st, amax = _paint_heat(meshes, rest, thresh, fixed_max)
-            line = " · ".join(f"{k}:{v['max']:.1f}/{v['p95']:.1f}"
-                              for k, v in sorted(st.items(), key=lambda t: -t[1]["max"])[:3])
-            n_gt = sum(v["n_gt"] or 0 for v in st.values())
-            print(f"HEAT {name} max={amax:.1f}mm"
-                  + (f" ≥{thresh:g}mm 顶点 {n_gt}" if thresh else "") + f" | {line}")
-            heat_json[name] = {"max_mm": round(amax, 2), "thresh_mm": thresh, "parts": st}
-            if label:
-                S = cam_data.ortho_scale
-                n_gt = sum(v["n_gt"] or 0 for v in st.values())
-                top = next(iter(sorted(st.items(), key=lambda t: -t[1]["max"])), ("-", {}))
-                lines = [name if name != "rest" else "rest",
-                         f"max {amax:.1f}mm  " + (f">={thresh:g}mm: {n_gt}v" if thresh else ""),
-                         f"worst {top[0]} {top[1].get('max', 0):.1f}"]
-                half_w = 0.5 * S * (rw / rh if rw < rh else 1.0)
-                half_h = 0.5 * S * (rh / rw if rh < rw else 1.0)
-                for i, ln in enumerate(lines):
-                    labels.append(_text(cam, ln, 0.026 * S, -0.94 * half_w,
-                                        0.92 * half_h - i * 0.045 * S, lbl_mat))
-        for view in views:
-            aim(view)
-            path = os.path.join(outdir, f"{tag}_{name}_{view}.png")
-            RC.render_to(sc, path, guard=False)
+        _exprs_raw = [e.strip() for e in (o.get("poses") or "").split(";") if e.strip()]
+        # 摆 `*_fk.*` 控件前必须切 FK，否则 DEF 由 IK 链驱动、摆 FK 一点形变都没有（实测 0.0 mm）
+        if any("_fk" in e for e in _exprs_raw) or o.get("fk"):
             try:
-                SL.stamp(outdir, [path], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
-                         view=view, pose=name, res=(rw, rh),
-                         extra={"tag": tag, "close": close})
+                riglib.fk_mode(arm)
+                flush()
+                print("FK 模式已切（IK_FK 全 0）")
             except Exception as e:
-                print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
-            files[(name, view)] = path
-        for ob in labels:
-            cu = ob.data
-            bpy.data.objects.remove(ob, do_unlink=True)
-            bpy.data.curves.remove(cu)
-        print(f"SHOT {name}（{len(views)} 视图）")
+                print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
 
-    if auto:
-        jp = os.path.join(outdir, f"{tag}_colors.json")
-        _vc = {m.name: len(m.data.vertices) for m in meshes}
-        write_json(jp, {k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
-                        for k, v in sorted(colors.items())}, indent=1)
-        print(f"JSON {jp}（{len(colors)} 件颜色）")
-        # 图例工具 `legend_render.py` 已于 2026-12-08 退役（零调用方）；本工具的 bpy 文字版照旧可用
-        if str(o.get("legend", "0")).strip().lower() not in ("0", "off", "false", "no"):
-            _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh)
+        iso = o.get("isolate")
+        if iso:
+            prefs = tuple(p.strip() for p in iso.split(",") if p.strip())
+            keep = [m for m in meshes if m.name.startswith(prefs)]
+            if keep:
+                for m in meshes:
+                    m.hide_render = m not in keep
+                meshes = keep
+                print(f"ISOLATE {len(keep)} 件：" + ", ".join(m.name for m in keep[:6]))
 
-    if len(states) * len(views) <= 1:
+        close = o.get("close")
+        frame_objs = meshes
+        if close:
+            prefs = tuple(p.strip() for p in close.split(",") if p.strip())
+            frame_objs = [m for m in meshes if m.name.startswith(prefs)] or meshes
+        clear()
+        rest = dict(_eval_coords(meshes)) if heat else {}
+        lo, hi = riglib.depsgraph_bbox(frame_objs, bpy.context.evaluated_depsgraph_get())
+        center = (lo + hi) / 2.0
+        cam_data.ortho_scale = (max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+                                * rp.SHOT_ORTHO_MARGIN)
+
+        axis_frame = (o.get("axis-frame") or "local").strip().lower()
+        if axis_frame not in ("local", "world"):
+            print(f"WARN --axis-frame 只认 local/world，收到 {axis_frame!r}，按 local 跑", file=sys.stderr)
+            axis_frame = "local"
+
+        def apply_pose(expr):
+            for part in expr.split("+"):
+                bone, axis, deg = part.strip().split(":")
+                pb = arm.pose.bones.get(bone)
+                if pb is None:
+                    print(f"WARN 找不到骨 {bone}，跳过", file=sys.stderr)
+                    continue
+                pose_util.mute(pb)
+                if axis_frame == "world":
+                    # 世界轴：与 pose_proof 同语义（`upper_arm.L:y:-90` = 真侧举）。
+                    # 前提是父骨在 rest；多骨同一链时按顺序摆，读数会偏，只适合单骨探针。
+                    pose_util.set_world(pb, axis, deg)
+                    continue
+                pb.rotation_mode = "XYZ"
+                e = list(pb.rotation_euler)
+                e[AXIS[axis.strip().lower()]] += float(deg) * 3.141592653589793 / 180.0
+                pb.rotation_euler = e
+
+        def aim(view):
+            ax, sign = VIEWS[view]
+            d = 3.0 * sign
+            if ax == "y":
+                cam.location = (center[0], center[1] + d, center[2])
+                cam.rotation_euler = (1.5707963, 0.0, 3.1415927 if sign > 0 else 0.0)
+            else:
+                cam.location = (center[0] + d, center[1], center[2])
+                cam.rotation_euler = (1.5707963, 0.0, 1.5707963 if sign > 0 else -1.5707963)
+
+        exprs = [e.strip() for e in (o.get("poses") or "").split(";") if e.strip()]
+
+        states = [("rest", None)] + [(_state_name(e, i + 1), e) for i, e in enumerate(exprs)]
+        files = {}
+        heat_json = {}
+        _lv = str(o.get("label", "")).lower()
+        label = heat if not _lv else _lv not in ("0", "false", "off", "no")
+        lbl_mat = _flat_mat((0.06, 0.06, 0.08))
+        for name, expr in states:
+            clear()
+            if expr:
+                apply_pose(expr)
+                flush()
+            labels = []
+            if heat:
+                st, amax = _paint_heat(meshes, rest, thresh, fixed_max)
+                line = " · ".join(f"{k}:{v['max']:.1f}/{v['p95']:.1f}"
+                                  for k, v in sorted(st.items(), key=lambda t: -t[1]["max"])[:3])
+                n_gt = sum(v["n_gt"] or 0 for v in st.values())
+                print(f"HEAT {name} max={amax:.1f}mm"
+                      + (f" ≥{thresh:g}mm 顶点 {n_gt}" if thresh else "") + f" | {line}")
+                heat_json[name] = {"max_mm": round(amax, 2), "thresh_mm": thresh, "parts": st}
+                if label:
+                    S = cam_data.ortho_scale
+                    n_gt = sum(v["n_gt"] or 0 for v in st.values())
+                    top = next(iter(sorted(st.items(), key=lambda t: -t[1]["max"])), ("-", {}))
+                    lines = [name if name != "rest" else "rest",
+                             f"max {amax:.1f}mm  " + (f">={thresh:g}mm: {n_gt}v" if thresh else ""),
+                             f"worst {top[0]} {top[1].get('max', 0):.1f}"]
+                    half_w = 0.5 * S * (rw / rh if rw < rh else 1.0)
+                    half_h = 0.5 * S * (rh / rw if rh < rw else 1.0)
+                    for i, ln in enumerate(lines):
+                        labels.append(_text(cam, ln, 0.026 * S, -0.94 * half_w,
+                                            0.92 * half_h - i * 0.045 * S, lbl_mat))
+            for view in views:
+                aim(view)
+                path = os.path.join(outdir, f"{tag}_{name}_{view}.png")
+                RC.render_to(sc, path, guard=False)
+                try:
+                    SL.stamp(outdir, [path], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
+                             view=view, pose=name, res=(rw, rh),
+                             extra={"tag": tag, "close": close})
+                except Exception as e:
+                    print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
+                files[(name, view)] = path
+            for ob in labels:
+                cu = ob.data
+                bpy.data.objects.remove(ob, do_unlink=True)
+                bpy.data.curves.remove(cu)
+            print(f"SHOT {name}（{len(views)} 视图）")
+
+        if auto:
+            jp = os.path.join(outdir, f"{tag}_colors.json")
+            _vc = {m.name: len(m.data.vertices) for m in meshes}
+            write_json(jp, {k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
+                            for k, v in sorted(colors.items())}, indent=1)
+            print(f"JSON {jp}（{len(colors)} 件颜色）")
+            # 图例工具 `legend_render.py` 已于 2026-12-08 退役（零调用方）；本工具的 bpy 文字版照旧可用
+            if str(o.get("legend", "0")).strip().lower() not in ("0", "off", "false", "no"):
+                _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh)
+
+        if len(states) * len(views) <= 1:
+            if heat and heat_json:
+                _dump_heat(outdir, tag, heat_json)
+                _drop_heat(meshes)
+            return 0
+        W, H = rw * len(states), rh * len(views)          # Blender 图原点在左下 → 行序倒着拼
+        sheet = bpy.data.images.new(f"{tag}_sheet", W, H, alpha=False)
+        buf = np.zeros((H, W, 4), dtype=np.float32)
+        for ci, (name, _) in enumerate(states):
+            for ri, view in enumerate(views):
+                img = bpy.data.images.load(files[(name, view)])
+                px = np.empty(rw * rh * 4, dtype=np.float32)
+                img.pixels.foreach_get(px)
+                bpy.data.images.remove(img)
+                row = len(views) - 1 - ri
+                buf[row * rh:(row + 1) * rh, ci * rw:(ci + 1) * rw] = px.reshape(rh, rw, 4)
+        sheet.pixels.foreach_set(buf.ravel())
+        out = os.path.join(outdir, f"{tag}_sheet.png")
+        sheet.filepath_raw = out
+        sheet.file_format = "PNG"
+        sheet.save()
+        try:
+            SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=None, view="sheet",
+                     pose=",".join(n for n, _ in states), res=None,
+                     extra={"grid": True, "derived_from": list(files.values())})
+        except Exception as e:
+            print("STAMP_ERROR %s" % e)
+        print(f"SHEET {out}（{len(states)} 状态 × {len(views)} 视角，行=视角 列=状态）")
         if heat and heat_json:
             _dump_heat(outdir, tag, heat_json)
+        if heat:
             _drop_heat(meshes)
+            sc.display.shading.color_type = "OBJECT"   # 工具只读：别让下一个人接着用到热力着色
         return 0
-    W, H = rw * len(states), rh * len(views)          # Blender 图原点在左下 → 行序倒着拼
-    sheet = bpy.data.images.new(f"{tag}_sheet", W, H, alpha=False)
-    buf = np.zeros((H, W, 4), dtype=np.float32)
-    for ci, (name, _) in enumerate(states):
-        for ri, view in enumerate(views):
-            img = bpy.data.images.load(files[(name, view)])
-            px = np.empty(rw * rh * 4, dtype=np.float32)
-            img.pixels.foreach_get(px)
-            bpy.data.images.remove(img)
-            row = len(views) - 1 - ri
-            buf[row * rh:(row + 1) * rh, ci * rw:(ci + 1) * rw] = px.reshape(rh, rw, 4)
-    sheet.pixels.foreach_set(buf.ravel())
-    out = os.path.join(outdir, f"{tag}_sheet.png")
-    sheet.filepath_raw = out
-    sheet.file_format = "PNG"
-    sheet.save()
-    try:
-        SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=None, view="sheet",
-                 pose=",".join(n for n, _ in states), res=None,
-                 extra={"grid": True, "derived_from": list(files.values())})
-    except Exception as e:
-        print("STAMP_ERROR %s" % e)
-    print(f"SHEET {out}（{len(states)} 状态 × {len(views)} 视角，行=视角 列=状态）")
-    if heat and heat_json:
-        _dump_heat(outdir, tag, heat_json)
-    if heat:
-        _drop_heat(meshes)
-        sc.display.shading.color_type = "OBJECT"   # 工具只读：别让下一个人接着用到热力着色
-    return 0
 
+    finally:
+        try:
+            pose_state.restore_scene_state(sc, scene_snap, flush=flush)
+        finally:
+            try:
+                _restore_heat_attrs(heat_meshes, heat_backup)
+            finally:
+                _cleanup_new_data_blocks(before_blocks)
 
 if __name__ == "__main__":
     ensure_utf8_stdio()

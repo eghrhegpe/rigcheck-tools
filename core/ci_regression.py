@@ -27,6 +27,7 @@ NATIVE_BLENDER_TESTS = (
     "tests/test_bind_flow_blender.py",
     "tests/test_bind_views_blender.py",
     "tests/test_pose_state_blender.py",
+    "tests/test_pose_shot_blender.py",
 )
 
 # Existing unavailable cases from the serial baseline (Actions #582).

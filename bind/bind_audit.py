@@ -124,28 +124,18 @@ def resolve_pose_bone(arm, bone):
     return alt if alt and alt in arm.pose.bones else None
 
 
-_ORIG_ROT_MODES = {}
-_AUDIT_ARM = None
+def _clear(arm, modes=None):
+    """清临时姿态；传入本次审计局部捕获的 modes 时同时恢复四元数旋转模式。
+
+    若先把四元数骨改成 XYZ，后续 bind_gate G8 读 rotation_quaternion Action 会静默全 0。
+    """
+    if modes:
+        pose_state.restore_rotation_modes(arm, modes)
+    riglib.clear_pose(arm, keep_mode=bool(modes), flush=_flush)
 
 
-def _capture_rotation_modes(arm):
-    """审计前记住各骨旋转模式：体检只该临时摆姿态，不能把动画骨永久改成 XYZ。"""
-    global _AUDIT_ARM
-    _ORIG_ROT_MODES.clear()
-    _ORIG_ROT_MODES.update(pose_state.capture_rotation_modes(arm))
-    _AUDIT_ARM = arm
-
-
-def _clear(arm):
-    # 若先把四元数骨改成 XYZ，后续 bind_gate G8 读 rotation_quaternion Action 会静默全 0。
-    # 清姿态前恢复原模式；未经过 main 场景初始化时退回旧行为。
-    if _ORIG_ROT_MODES:
-        pose_state.restore_rotation_modes(arm, _ORIG_ROT_MODES)
-    riglib.clear_pose(arm, keep_mode=bool(_ORIG_ROT_MODES), flush=_flush)
-
-
-def _pose(arm, bone, axis, deg):
-    _clear(arm)
+def _pose(arm, bone, axis, deg, modes=None):
+    _clear(arm, modes)
     pb = arm.pose.bones.get(bone)
     if pb is None:
         return False
@@ -207,8 +197,6 @@ def audit_weights(arm, meshes):
     return st
 
 
-SKIPPED = []      # 这套骨架上根本没有这根骨
-NOOP = []         # 骨在、也转了，但一个顶点都没带动（glTF 把约束烘焙掉了）——不许读成 1.0×
 POSE_MIN_MM = 0.5  # 位移小于这个值就当"没动"：0.5mm 在 1.6m 角色上小于半个像素
 
 
@@ -231,28 +219,31 @@ def audit_leaks(arm, meshes, dist_m=0.12):
             "by_part": doc["meshes"]}
 
 
-def audit_xtalk(arm, meshes):
+def audit_xtalk(arm, meshes, modes=None, skipped=None):
+    if modes is None:
+        modes = pose_state.capture_rotation_modes(arm)
+    skipped = [] if skipped is None else skipped
     groups = {k: _big(meshes, k) for k in GROUPS}
     groups = {k: v for k, v in groups.items() if v}
-    _clear(arm)
+    _clear(arm, modes)
     rest = {k: _co(o) for k, o in groups.items()}
     rows = []
     for bone, axis, deg in TESTS:
         real = resolve_pose_bone(arm, bone)
-        if real is None or not _pose(arm, real, axis, deg):
-            SKIPPED.append(bone)
+        if real is None or not _pose(arm, real, axis, deg, modes):
+            skipped.append(bone)
             continue
         cur = {k: _co(o) for k, o in groups.items()}
         cells = {k: round(float(np.linalg.norm(cur[k] - rest[k], axis=1).max()) * 1000.0, 1)
                  for k in groups}
         rows.append({"bone": bone, "deg": deg, "displacement_mm": cells})
-    _clear(arm)
+    _clear(arm, modes)
     return rows
 
 
-def _pose_move(arm, bone, axis, deg, rest, meshes):
+def _pose_move(arm, bone, axis, deg, rest, meshes, modes=None):
     """转一根骨，返回 ({网格: 顶点坐标}, 最大绝对位移 mm)；骨不存在/转不了返回 (None, 0)。"""
-    if not _pose(arm, bone, axis, deg):
+    if not _pose(arm, bone, axis, deg, modes):
         return None, 0.0
     cur = {o.name: _co(o) for o in meshes}
     move = max(float(np.abs(np.asarray(cur[n]) - np.asarray(rest[n])).max())
@@ -260,7 +251,7 @@ def _pose_move(arm, bone, axis, deg, rest, meshes):
     return cur, move
 
 
-def audit_stretch(arm, meshes):
+def audit_stretch(arm, meshes, modes=None, skipped=None, noop=None):
     """逐骨姿态下的边长拉伸。**先问"这一步到底动没动肉"，再谈拉伸**：
 
     2026-12-11 实测两件 rigify 导出件（matsuri / koharu）：6 个姿态里 5 个最大顶点
@@ -274,7 +265,11 @@ def audit_stretch(arm, meshes):
       3. 两个都空转 → NOOP（不出 ratio 行、不计入 worst），且 `SKIPPED ∪ NOOP` 占满即 REFUSED。
     `RIGCHECK_POSE_NO_FALLBACK=1` 关掉第 2 步，供批24 那种"只验证分类改动"的 A/B 使用。
     """
-    _clear(arm)
+    if modes is None:
+        modes = pose_state.capture_rotation_modes(arm)
+    skipped = [] if skipped is None else skipped
+    noop = [] if noop is None else noop
+    _clear(arm, modes)
     rest = {o.name: _co(o) for o in meshes}
     edges = {o.name: np.array([e.vertices[:] for e in o.data.edges])
              for o in meshes if len(o.data.edges)}
@@ -291,19 +286,19 @@ def audit_stretch(arm, meshes):
                 cands.append(alt)
         cands = [c for c in cands if c]
         if not cands:
-            SKIPPED.append(bone)
+            skipped.append(bone)
             continue
         cur, move, used = None, 0.0, cands[0]
         for cand in cands:
-            cur_c, move_c = _pose_move(arm, cand, axis, deg, rest, meshes)
+            cur_c, move_c = _pose_move(arm, cand, axis, deg, rest, meshes, modes)
             if cur_c is not None and move_c > move:
                 cur, move, used = cur_c, move_c, cand
             if move_c >= POSE_MIN_MM:
                 cur, move, used = cur_c, move_c, cand
                 break
         if cur is None or move < POSE_MIN_MM:
-            NOOP.append((bone, used, round(move, 3)))
-            _clear(arm)
+            noop.append((bone, used, round(move, 3)))
+            _clear(arm, modes)
             continue
         per = []
         for n, e in edges.items():
@@ -321,20 +316,22 @@ def audit_stretch(arm, meshes):
         rows.append({"bone": label, "used": used, "move_mm": round(move, 2),
                      "worst": [{"part": p, "ratio": round(r, 2), "edges_gt_1_5": c}
                                for r, p, c in per[:3]]})
-    _clear(arm)
+    _clear(arm, modes)
     return rows, worst
 
 
-def audit_hair(arm, meshes):
+def audit_hair(arm, meshes, modes=None):
+    if modes is None:
+        modes = pose_state.capture_rotation_modes(arm)
     hair = [o for o in meshes if o.name.startswith("hair_long")]
     head = _big(meshes, "head")
     if not hair or head is None:
         return None
-    _clear(arm)
+    _clear(arm, modes)
     R = {o.name: _co(o) for o in hair}
     RH = _co(head)
     out = {"parts": [o.name for o in hair], "neck": {}, "slip": {}, "sway": {}}
-    if _pose(arm, resolve_pose_bone(arm, "neck") or "neck", 0, 30):
+    if _pose(arm, resolve_pose_bone(arm, "neck") or "neck", 0, 30, modes):
         Q = {o.name: _co(o) for o in hair}
         QH = _co(head)
         out["neck"] = {"head_angle": round(_ang(RH, QH), 1),
@@ -353,7 +350,7 @@ def audit_hair(arm, meshes):
             slip = np.linalg.norm((q - r)[m] - dH[idx], axis=1) * 1000
             out["slip"][o.name] = {"max": round(float(slip.max()), 1),
                                    "mean": round(float(slip.mean()), 1)}
-    _clear(arm)
+    _clear(arm, modes)
     for b in arm.pose.bones:
         if b.name.endswith("_02") and "hair" in b.name:
             b.rotation_mode = "XYZ"
@@ -367,7 +364,7 @@ def audit_hair(arm, meshes):
             m = (u >= a) & (u < b)
             bands.append(round(float(np.linalg.norm(q[m] - r[m], axis=1).max()) * 1000, 1) if m.any() else 0.0)
         out["sway"][o.name] = bands
-    _clear(arm)
+    _clear(arm, modes)
     return out
 
 
@@ -529,8 +526,6 @@ def run_semantic(meshes):
 
 def _main_impl(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
-    SKIPPED.clear()
-    NOOP.clear()
     strict = bool(o.get("strict"))
     a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
          "leak_dist": float(o.get("leak-dist", 0.12)),
@@ -549,145 +544,149 @@ def _main_impl(argv=None) -> int:
     if arm is None or not meshes:
         print("NO_ARMATURE_WITH_MESH")
         return 2
-    _capture_rotation_modes(arm)
-    if unbound:
-        print("AUDIT 未绑定网格（无 Armature modifier）：" + ", ".join(unbound))
-    if other:
-        print("AUDIT 其他骨架网格未体检：" + "; ".join(
-            "%s(%s)" % (k, ",".join(v)) for k, v in other.items()))
+    modes = pose_state.capture_rotation_modes(arm)
+    ik_fk = {pb.name: float(pb["IK_FK"]) for pb in arm.pose.bones if "IK_FK" in pb.keys()}
+    skipped, noop = [], []
     try:
-        riglib.fk_mode(arm)
-    except Exception as e:                     # 非 rigify 骨不需要切
-        print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
-    _flush()
+        if unbound:
+            print("AUDIT 未绑定网格（无 Armature modifier）：" + ", ".join(unbound))
+        if other:
+            print("AUDIT 其他骨架网格未体检：" + "; ".join(
+                "%s(%s)" % (k, ",".join(v)) for k, v in other.items()))
+        try:
+            riglib.fk_mode(arm)
+        except Exception as e:                     # 非 rigify 骨不需要切
+            print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
+        _flush()
 
-    role_diff = []
-    if o.get("roles"):
-        role_diff = enable_role_classification(meshes, arm)
+        role_diff = []
+        if o.get("roles"):
+            role_diff = enable_role_classification(meshes, arm)
 
-    _sem_opt = semantic_cli_options(o)
-    if _sem_opt["requested"]:
-        global CUFF_Z, CUFF_X, SEMANTIC
-        from core import assetrules
-        _r = assetrules.load(_sem_opt["rules"])
-        if _r:
-            SEMANTIC = _r["semantic"]
-            _c = _r["regions"]["cuff"]
-            CUFF_Z, CUFF_X = tuple(_c["z"]), _c["abs_x"]
-        sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
-        from core import reportlib
-        reportlib.emit("BIND_AUDIT", sem, _sem_opt["out"], limit=None)
-        return 0 if sem["verdict"] == "OK" else 2
+        _sem_opt = semantic_cli_options(o)
+        if _sem_opt["requested"]:
+            global CUFF_Z, CUFF_X, SEMANTIC
+            from core import assetrules
+            _r = assetrules.load(_sem_opt["rules"])
+            if _r:
+                SEMANTIC = _r["semantic"]
+                _c = _r["regions"]["cuff"]
+                CUFF_Z, CUFF_X = tuple(_c["z"]), _c["abs_x"]
+            sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
+            from core import reportlib
+            reportlib.emit("BIND_AUDIT", sem, _sem_opt["out"], limit=None)
+            return 0 if sem["verdict"] == "OK" else 2
 
-    print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "
-          f"parts={len(meshes)} bones={len(arm.data.bones)}")
-    st = audit_weights(arm, meshes)
-    print(f"AUDIT weights sums<0.9 {st['lt_090']}% min {st['min']} | 越区件 {st['off_zone_verts']} 顶点"
-          + (f"（{st['off_zone_parts'][0]['part']} 最多）" if st["off_zone_parts"] else ""))
+        print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "
+              f"parts={len(meshes)} bones={len(arm.data.bones)}")
+        st = audit_weights(arm, meshes)
+        print(f"AUDIT weights sums<0.9 {st['lt_090']}% min {st['min']} | 越区件 {st['off_zone_verts']} 顶点"
+              + (f"（{st['off_zone_parts'][0]['part']} 最多）" if st["off_zone_parts"] else ""))
 
-    leaks = audit_leaks(arm, meshes, a["leak_dist"])
-    def _zone(b):
-        z = b.get("zones") or {}
-        return "/".join(f"{k}{v}" for k, v in z.items() if v)
-    lk = " | ".join(f"{b['bone']} {b['n']} max{b['max_mm']:.0f}mm"
-                    + (f" {_zone(b)}" if _zone(b) else "")
-                    for b in leaks["by_bone"][:3])
-    print(f"AUDIT leak 离肢端骨>{a['leak_dist'] * 1000:.0f}mm 仍主导 {leaks['verts']} 顶点"
-          + (f" | {lk}" if lk else ""))
+        leaks = audit_leaks(arm, meshes, a["leak_dist"])
+        def _zone(b):
+            z = b.get("zones") or {}
+            return "/".join(f"{k}{v}" for k, v in z.items() if v)
+        lk = " | ".join(f"{b['bone']} {b['n']} max{b['max_mm']:.0f}mm"
+                        + (f" {_zone(b)}" if _zone(b) else "")
+                        for b in leaks["by_bone"][:3])
+        print(f"AUDIT leak 离肢端骨>{a['leak_dist'] * 1000:.0f}mm 仍主导 {leaks['verts']} 顶点"
+              + (f" | {lk}" if lk else ""))
 
-    xtalk = audit_xtalk(arm, meshes)
-    hits = xtalk_hits(xtalk, a)
-    xt = max((max(r["displacement_mm"].values(), default=0.0) for r in xtalk), default=0.0)
-    if not any(r["displacement_mm"] for r in xtalk):
-        print("AUDIT xtalk -（没有 GROUPS 前缀件：整模 Body 这类单件资产无从分组，只跳过不判）")
-    print(f"AUDIT xtalk max {xt:.1f}mm（全矩阵）/ 越线格 {len(hits)}")
-    for r in xtalk:
-        cells = " ".join(f"{k}:{v:.1f}" for k, v in r["displacement_mm"].items())
-        print(f"AUDIT   {r['bone']:16s}{r['deg']:3d}°  {cells}")
+        xtalk = audit_xtalk(arm, meshes, modes, skipped)
+        hits = xtalk_hits(xtalk, a)
+        xt = max((max(r["displacement_mm"].values(), default=0.0) for r in xtalk), default=0.0)
+        if not any(r["displacement_mm"] for r in xtalk):
+            print("AUDIT xtalk -（没有 GROUPS 前缀件：整模 Body 这类单件资产无从分组，只跳过不判）")
+        print(f"AUDIT xtalk max {xt:.1f}mm（全矩阵）/ 越线格 {len(hits)}")
+        for r in xtalk:
+            cells = " ".join(f"{k}:{v:.1f}" for k, v in r["displacement_mm"].items())
+            print(f"AUDIT   {r['bone']:16s}{r['deg']:3d}°  {cells}")
 
-    stretch, worst = audit_stretch(arm, meshes)
-    print(f"AUDIT stretch skin {worst['skin']['ratio']}x @{worst['skin']['part']}"
-          f" | hair {worst['hair']['ratio']}x @{worst['hair']['part']}"
-          f" | cloth {worst['cloth']['ratio']}x @{worst['cloth']['part']}")
+        stretch, worst = audit_stretch(arm, meshes, modes, skipped, noop)
+        print(f"AUDIT stretch skin {worst['skin']['ratio']}x @{worst['skin']['part']}"
+              f" | hair {worst['hair']['ratio']}x @{worst['hair']['part']}"
+              f" | cloth {worst['cloth']['ratio']}x @{worst['cloth']['part']}")
 
-    hair = audit_hair(arm, meshes)
-    if hair:
-        slip = max((v["max"] for v in hair["slip"].values()), default=0.0)
-        ang = {k: v["angle"] for k, v in hair["neck"].get("parts", {}).items()}
-        print(f"AUDIT hair {len(hair['parts'])} 件 颈30° 转角 "
-              + " ".join(f"{k.replace('hair_long_', '')}:{v}°" for k, v in ang.items())
-              + f" | 滑移 max {slip:.1f}mm")
-    else:
-        print("AUDIT hair -（无 hair_long 件）")
+        hair = audit_hair(arm, meshes, modes)
+        if hair:
+            slip = max((v["max"] for v in hair["slip"].values()), default=0.0)
+            ang = {k: v["angle"] for k, v in hair["neck"].get("parts", {}).items()}
+            print(f"AUDIT hair {len(hair['parts'])} 件 颈30° 转角 "
+                  + " ".join(f"{k.replace('hair_long_', '')}:{v}°" for k, v in ang.items())
+                  + f" | 滑移 max {slip:.1f}mm")
+        else:
+            print("AUDIT hair -（无 hair_long 件）")
 
-    cls = audit_classify(meshes)
-    if cls["near"]:
-        print("AUDIT near-threshold " + " ".join(
-            f"{d['part']}(span{d['span']}/top{d['top']}/gap{d['gap']})" for d in cls["near"]))
+        cls = audit_classify(meshes)
+        if cls["near"]:
+            print("AUDIT near-threshold " + " ".join(
+                f"{d['part']}(span{d['span']}/top{d['top']}/gap{d['gap']})" for d in cls["near"]))
 
-    if NOOP:
-        print("AUDIT stretch noop %d/%d " % (len({n[0] for n in NOOP}), len(TESTS))
-              + " ".join("%s(%.2fmm)" % (n[0], n[2]) for n in NOOP)
-              + "（骨在、转不动肉：约束已被 glTF 烘焙掉，这些姿态没被测过）")
-    if SKIPPED:
-        print("AUDIT skipped " + " ".join(sorted(set(SKIPPED))) + "（这套骨架没有这些控制骨）")
-        if len(set(SKIPPED) | {n[0] for n in NOOP}) >= len(TESTS):
-            print("VERDICT REFUSED 姿态表一根骨都对不上/全线空转，0.0mm 只是没动，不是没事")
-            return 2
+        if noop:
+            print("AUDIT stretch noop %d/%d " % (len({n[0] for n in noop}), len(TESTS))
+                  + " ".join("%s(%.2fmm)" % (n[0], n[2]) for n in noop)
+                  + "（骨在、转不动肉：约束已被 glTF 烘焙掉，这些姿态没被测过）")
+        if skipped:
+            print("AUDIT skipped " + " ".join(sorted(set(skipped))) + "（这套骨架没有这些控制骨）")
+            if len(set(skipped) | {n[0] for n in noop}) >= len(TESTS):
+                print("VERDICT REFUSED 姿态表一根骨都对不上/全线空转，0.0mm 只是没动，不是没事")
+                return 2
 
-    bad, warn = verdict(st, hits, worst, hair, cls, a, strict,
-                        unbound=unbound, other=other)
-    if NOOP:
-        warn.append("POSE_NOOP(%d/%d)" % (len({n[0] for n in NOOP}), len(TESTS)))
-    if leaks["verts"] >= a["leak_min"]:
-        warn.append("WEIGHT_LEAK")
-    print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
-          + (" | WARN " + " ".join(warn) if warn else ""))
-    for h in hits:
-        print(f"AUDIT   XTALK {h['bone']}:{h['deg']} -> {h['group']} {h['mm']:.1f}mm")
+        bad, warn = verdict(st, hits, worst, hair, cls, a, strict,
+                            unbound=unbound, other=other)
+        if noop:
+            warn.append("POSE_NOOP(%d/%d)" % (len({n[0] for n in noop}), len(TESTS)))
+        if leaks["verts"] >= a["leak_min"]:
+            warn.append("WEIGHT_LEAK")
+        print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
+              + (" | WARN " + " ".join(warn) if warn else ""))
+        for h in hits:
+            print(f"AUDIT   XTALK {h['bone']}:{h['deg']} -> {h['group']} {h['mm']:.1f}mm")
 
-    rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
-           "pose_noop": [{"bone": n[0], "real": n[1], "move_mm": n[2]} for n in NOOP],
-           "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
-           "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
-           "unbound_meshes": unbound, "other_armatures": other,
-           "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff},
-           "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
-    if o.get("out"):
-        # 非有限 float（如退化短边 L0=0 的 stretch 比值 inf）→ null：严格 JSON 落盘不许炸
-        # （2026-12-17 莲 103 件 Tripo 分件实测：AUDIT 算出 inf，write_json allow_nan=False 直接抛错）
-        write_json(o["out"], _finite_json(rep))
-        print(f"JSON {o['out']}")
+        rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
+               "pose_noop": [{"bone": n[0], "real": n[1], "move_mm": n[2]} for n in noop],
+               "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
+               "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
+               "unbound_meshes": unbound, "other_armatures": other,
+               "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff},
+               "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
+        if o.get("out"):
+            # 非有限 float（如退化短边 L0=0 的 stretch 比值 inf）→ null：严格 JSON 落盘不许炸
+            # （2026-12-17 莲 103 件 Tripo 分件实测：AUDIT 算出 inf，write_json allow_nan=False 直接抛错）
+            write_json(o["out"], _finite_json(rep))
+            print(f"JSON {o['out']}")
 
-    shots = o.get("shots")
-    if shots and bad:
-        from core import pose_shot
-        need = [r for r in xtalk if any(
-            g in FORBID.get(r["bone"], set()) and mm > a["xtalk"]
-            for g, mm in r["displacement_mm"].items())]
-        axis_of = {t[0]: "xyz"[t[1]] for t in TESTS}
-        for r in need:
-            tag = f"xtalk_{r['bone'].replace('.', '_')}_{r['deg']}"
-            pose_shot.main(["--", "--outdir", shots, "--tag", tag,
-                            "--poses", f"{r['bone']}:{axis_of.get(r['bone'], 'x')}:{r['deg']}",
-                            "--views", "front,side", "--res", rp.SHOT_GATE_RES,
-                            "--heat", "--heat-thresh", str(a["xtalk"])])
-        print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
-    return 0 if not bad else 3
+        shots = o.get("shots")
+        if shots and bad:
+            from core import pose_shot
+            need = [r for r in xtalk if any(
+                g in FORBID.get(r["bone"], set()) and mm > a["xtalk"]
+                for g, mm in r["displacement_mm"].items())]
+            axis_of = {t[0]: "xyz"[t[1]] for t in TESTS}
+            for r in need:
+                tag = f"xtalk_{r['bone'].replace('.', '_')}_{r['deg']}"
+                pose_shot.main(["--", "--outdir", shots, "--tag", tag,
+                                "--poses", f"{r['bone']}:{axis_of.get(r['bone'], 'x')}:{r['deg']}",
+                                "--views", "front,side", "--res", rp.SHOT_GATE_RES,
+                                "--heat", "--heat-thresh", str(a["xtalk"])])
+            print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
+        return 0 if not bad else 3
+    finally:
+        try:
+            riglib.clear_pose(arm, keep_mode=True, flush=_flush)
+        finally:
+            pose_state.restore_rotation_modes(arm, modes, flush=_flush)
+            for name, val in ik_fk.items():
+                pb = arm.pose.bones.get(name) if hasattr(arm.pose.bones, "get") else None
+                if pb is not None and "IK_FK" in pb.keys():
+                    pb["IK_FK"] = val
+            _flush()
 
 
 def main(argv=None) -> int:
-    """入口包装：体检无论正常返回还是中途抛异常，都清姿态并恢复原始旋转模式。"""
-    global _AUDIT_ARM
-    try:
-        return _main_impl(argv)
-    finally:
-        arm, _AUDIT_ARM = _AUDIT_ARM, None
-        if arm is not None and _ORIG_ROT_MODES:
-            try:
-                riglib.clear_pose(arm, keep_mode=True, flush=_flush)
-            finally:
-                pose_state.restore_rotation_modes(arm, _ORIG_ROT_MODES, flush=_flush)
+    """入口：审计状态全部局部持有；无论正常返回还是中途抛异常，退出都恢复姿态/旋转模式/IK_FK。"""
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

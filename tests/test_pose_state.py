@@ -89,5 +89,162 @@ class PoseStateGuardTest(unittest.TestCase):
         self.assertEqual(arm.modes(), {"A": "QUATERNION"})
 
 
+class _Mat:
+    def __init__(self, x):
+        self.x = x
+
+    def copy(self):
+        return _Mat(self.x)
+
+
+class _Con:
+    def __init__(self, mute):
+        self.mute = mute
+
+
+class _FullPB:
+    def __init__(self, name, mode, x, mute, ik):
+        self.name = name
+        self.rotation_mode = mode
+        self.matrix_basis = _Mat(x)
+        self.constraints = [_Con(mute)]
+        self._ik = ik
+
+    def keys(self):
+        return ["IK_FK"] if self._ik is not None else []
+
+    def __getitem__(self, k):
+        if k == "IK_FK":
+            return self._ik
+        raise KeyError(k)
+
+    def __setitem__(self, k, v):
+        if k == "IK_FK":
+            self._ik = v
+
+
+class _Render:
+    def __init__(self):
+        self.engine = "BLENDER_EEVEE_NEXT"
+        self.resolution_x = 1920
+        self.resolution_y = 1080
+        self.resolution_percentage = 100
+        self.film_transparent = False
+        self.filepath = "/tmp/orig"
+        self.image_settings = type("I", (), {"file_format": "PNG"})()
+
+
+class _Shading:
+    def __init__(self):
+        self.light = "STUDIO"
+        self.color_type = "MATERIAL"
+        self.show_cavity = False
+        self.cavity_type = "WORLD"
+        self.background_type = "THEME"
+        self.background_color = (0.1, 0.2, 0.3)
+        self.show_xray = False
+        self.xray_alpha = 0.5
+
+
+class _Scene:
+    def __init__(self):
+        self.render = _Render()
+        self.display = type("D", (), {"shading": _Shading()})()
+        self.camera = object()
+        self.objects = []
+
+
+class _Obj:
+    def __init__(self, name, hide, color):
+        self.name = name
+        self.hide_render = hide
+        self.color = color
+
+
+class PoseTransformAndSceneTest(unittest.TestCase):
+    def _arm(self):
+        pbs = [_FullPB("A", "QUATERNION", 1.0, False, 0.0),
+               _FullPB("B", "XYZ", 2.0, True, None)]
+        return type("A", (), {"pose": type("P", (), {"bones": pbs})()})()
+
+    def test_pose_transform_restores_mode_basis_constraints_and_ik(self):
+        arm = self._arm()
+        order = []
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            with pose_state.preserve_pose_transform(
+                    arm, flush=lambda: order.append("flush")):
+                a, b = arm.pose.bones
+                a.rotation_mode = "XYZ"
+                a.matrix_basis = _Mat(9.0)
+                a.constraints[0].mute = True
+                a["IK_FK"] = 1.0
+                b.rotation_mode = "QUATERNION"
+                b.matrix_basis = _Mat(8.0)
+                b.constraints[0].mute = False
+                raise RuntimeError("boom")
+        a, b = arm.pose.bones
+        self.assertEqual((a.rotation_mode, a.matrix_basis.x), ("QUATERNION", 1.0))
+        self.assertEqual((b.rotation_mode, b.matrix_basis.x), ("XYZ", 2.0))
+        self.assertEqual((a.constraints[0].mute, b.constraints[0].mute), (False, True))
+        self.assertEqual(a["IK_FK"], 0.0)
+        self.assertEqual(order, ["flush"])
+
+    def test_scene_state_restores_render_camera_shading_and_objects(self):
+        sc = _Scene()
+        ob = _Obj("Body", False, (1.0, 0.0, 0.0, 1.0))
+        sc.objects = [ob]
+        old_cam = sc.camera
+        with self.assertRaisesRegex(ValueError, "render failed"):
+            with pose_state.preserve_scene_state(sc, objects=[ob]):
+                sc.render.engine = "BLENDER_WORKBENCH"
+                sc.render.resolution_x = 512
+                sc.render.resolution_y = 512
+                sc.render.resolution_percentage = 50
+                sc.render.film_transparent = True
+                sc.render.filepath = "/tmp/new"
+                sc.render.image_settings.file_format = "JPEG"
+                sc.camera = object()
+                sh = sc.display.shading
+                sh.light = "FLAT"
+                sh.color_type = "VERTEX"
+                sh.show_cavity = True
+                sh.background_type = "VIEWPORT"
+                sh.background_color = (1.0, 1.0, 1.0)
+                sh.show_xray = True
+                sh.xray_alpha = 0.1
+                ob.hide_render = True
+                ob.color = (0.0, 1.0, 0.0, 1.0)
+                raise ValueError("render failed")
+        self.assertEqual(sc.render.engine, "BLENDER_EEVEE_NEXT")
+        self.assertEqual((sc.render.resolution_x, sc.render.resolution_y,
+                          sc.render.resolution_percentage), (1920, 1080, 100))
+        self.assertIs(sc.render.film_transparent, False)
+        self.assertEqual(sc.render.filepath, "/tmp/orig")
+        self.assertEqual(sc.render.image_settings.file_format, "PNG")
+        self.assertIs(sc.camera, old_cam)
+        sh = sc.display.shading
+        self.assertEqual((sh.light, sh.color_type, sh.show_cavity,
+                          sh.background_type, tuple(sh.background_color),
+                          sh.show_xray, sh.xray_alpha),
+                         ("STUDIO", "MATERIAL", False, "THEME", (0.1, 0.2, 0.3),
+                          False, 0.5))
+        self.assertIs(ob.hide_render, False)
+        self.assertEqual(tuple(ob.color), (1.0, 0.0, 0.0, 1.0))
+
+    def test_scene_state_restores_pose_when_body_event_raises(self):
+        sc = _Scene()
+        arm = self._arm()
+        pb = arm.pose.bones[0]
+        with self.assertRaises(RuntimeError):
+            with pose_state.preserve_scene_state(sc, arm=arm, objects=[]):
+                pb.rotation_mode = "XYZ"
+                pb.matrix_basis = _Mat(7.0)
+                pb.constraints[0].mute = True
+                raise RuntimeError("x")
+        self.assertEqual(pb.rotation_mode, "QUATERNION")
+        self.assertEqual(pb.matrix_basis.x, 1.0)
+        self.assertIs(pb.constraints[0].mute, False)
+
+
 if __name__ == "__main__":
     unittest.main()

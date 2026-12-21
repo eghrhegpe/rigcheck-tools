@@ -140,3 +140,33 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 - 统一实现：新增 `core/pose_state.py`，提供唯一 `capture_rotation_modes` / `restore_rotation_modes` / `preserve_pose_state` 上下文管理器；退出时无条件 `clear -> restore -> flush`，清姿态或业务代码抛异常都继续恢复。
 - 接入点：`core/pose_sweep.py`（`sweep`/`sweep_union`/`tear_marks`/`render_tear`/CLI 截图）、`bind/bind_audit.py`（各姿态体检及入口异常兜底）、`bind/bind_gate.py`（G3 探针、G6 特写、G6t 自动切面）、`core/section_matrix.py`、`core/section_compare.py`、`section/section_snapshot.py`。
 - 真实 Blender 回归：`tests/test_pose_state_blender.py` + `tests/pose_state_gate_probe.py` 在四元数 `walk_fixture` 夹具上压阈值触发 G6/G6t FAIL → 特写 PNG + 自动切面 PNG → G8 仍 OK；执行前后 rotation_mode 全一致、Action 逐帧姿态矩阵一致、重复执行判词一致、`--no-section` 判词/G8 不变；并注入扫描/清姿态/切面/特写/audit 异常验证退出恢复。`tests/test_pose_state.py` 纯单测覆盖上下文异常语义；已登记 `NATIVE_BLENDER_TESTS`。
+
+## 2026-12-21 检测无副作用事务：pose_shot 完整场景保护 + bind_audit 去全局状态
+
+- `core/pose_state.py` 明确拆分职责：
+  - `preserve_rotation_modes`（旧名 `preserve_pose_state` 保留兼容别名）：只保护 `rotation_mode` + 通过 `clear` 清临时姿态，**不恢复原 `matrix_basis`**；
+  - `capture/restore/preserve_pose_transform`：保护完整姿态（`rotation_mode`、`matrix_basis`、约束 `mute`、`IK_FK`）；
+  - `capture/restore/preserve_scene_state`：保护渲染引擎/分辨率/百分比/透明/输出路径/格式、相机、display shading、对象 `hide_render`/颜色与完整姿态。恢复使用嵌套 `finally`，渲染/相机/着色/对象/姿态任一子块失败都不会跳过其余恢复。
+- `core/pose_shot.py` 整个主流程进入 `preserve_scene_state` 事务：
+  - 保护/恢复 `rotation_mode`、`matrix_basis`、约束 `mute`、`IK_FK`、`render.engine`、分辨率与百分比、相机、shading、对象颜色与 `hide_render`；
+  - 备份并恢复每个网格原有 `heat` color attribute（执行前没有则退出删除，有则恢复数据与 active_color）；
+  - 记录进入前 `bpy.data` 的 objects/cameras/curves/meshes/materials/images 名单，退出统一删除本次新建的临时相机、字体对象、图例材质/对象与 `*_sheet` 图片，避免跨次调用累加；
+  - 修复隐藏缺陷：`--res` 出图时显式设置 `resolution_percentage=100`，否则资产自带 77% 等缩放会让图集拼接尺寸与实际渲染不符并崩溃；退出恢复原百分比。
+- `bind/bind_audit.py` 移除 `_ORIG_ROT_MODES`、`_AUDIT_ARM`、`SKIPPED`、`NOOP` 等模块全局：`modes/ik_fk/skipped/noop` 在主入口局部创建并显式传入各 audit 函数，`_main_impl` 整体 `try/finally` 恢复清理；直接调用 `audit_xtalk/audit_stretch/audit_hair` 且不传 modes 的旧诊断探针会在函数内局部捕获并恢复 rotation_mode，兼容不污染。未改动任何 G1–G10 阈值/判词。
+- 其余检测链调用点统一改用语义准确的 `preserve_rotation_modes`。
+- 新增真实 Blender 回归 `tests/test_pose_shot_blender.py` + `tests/pose_shot_state_probe.py`：带真实四元数 `walk_fixture` Action 的 PassRig 夹具上，基线故意设成 CYCLES / 321×456 / 77% / 非默认着色 / 原相机 / 对象色 / hide_render / 双约束一静音一启用 / 全部骨 IK_FK=0；运行会切 XYZ、`--fk 1`、`--isolate`、`--heat`、`--legend 1`、多状态图集的 pose_shot。断言正常两次 + 异常注入 + 异常后再跑：`rotation_mode` / `matrix_basis` / 约束 mute / IK_FK / 四元数 Action 逐帧矩阵、全部场景设置与对象显示完全恢复，bpy.data 无任何新增对象/相机/曲线/材质/图片，图集 480×440 与单图 160×220 产出正确，异常退出也全部恢复。已登记 `NATIVE_BLENDER_TESTS`（现 14 项）。
+- `tests/test_pose_state.py` 新增完整姿态/场景快照纯单测（mode/basis/约束/IK_FK、渲染/相机/着色/对象、异常退出），`tests/test_bind_audit.py` 新增无全局姿态状态契约测试（现 17 项）。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+python3 tests/test_bind_audit.py
+python3 -m unittest tests.test_pose_state -v
+python3 tests/test_anim_gait_contract.py
+python3 tests/test_dep_direction.py
+python3 toollint.py --tier fast
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
+  tests.test_pose_state tests.test_pose_state_blender tests.test_pose_shot_blender \
+  tests.test_bind_flow_blender tests.test_bind_views_blender tests.test_anim_gait_blender \
+  tests.test_bind_gate_blender tests.test_bind_probe_deform tests.test_ci_regression -v
+```
