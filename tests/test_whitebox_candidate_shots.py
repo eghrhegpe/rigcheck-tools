@@ -91,6 +91,9 @@ class WhiteboxCandidateShots(unittest.TestCase):
             zoomed = [c for c in manifest["candidates"] if c["rule"] == "SELF_INTERSECT"][0]
             self.assertIn("zoom_a", zoomed["available_views"])
             self.assertIn("zoom_b", zoomed["available_views"])
+            for c in manifest["candidates"]:
+                self.assertEqual("zoom_a" in c["available_views"], bool(c.get("zoom_a_png")))
+                self.assertEqual("zoom_b" in c["available_views"], bool(c.get("zoom_b_png")))
             self.assertTrue((out / zoomed["zoom_a_png"]).is_file())
             self.assertTrue((out / zoomed["zoom_b_png"]).is_file())
             self.assertNotEqual((out / zoomed["zoom_a_png"]).read_bytes(),

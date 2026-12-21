@@ -533,7 +533,9 @@ def render_candidate(ctx, asset, item, out_dir, source_sha, zoom=False):
     if local_a_png:
         views += ["local_a", "local_b"]
     if zoom_a_png:
-        views += ["zoom_a", "zoom_b"]
+        views.append("zoom_a")
+    if zoom_b_png:
+        views.append("zoom_b")
     return {
         "id": cid,
         "candidate_ref": item.get("candidate_ref"),
