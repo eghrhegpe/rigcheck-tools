@@ -106,38 +106,72 @@ def defect_binding(evidence, defect):
     return len(loc), with_target, ok_rows, problems
 
 
-def audit_asset(manifest_row, evidence, reports_root, library_root):
-    aid = (manifest_row or {}).get("asset_id") or ""
+def _closure_context(manifest_row, evidence, reports_root, library_root):
+    """收集单资产闭环审计所需的清单、证据、报告与源件事实。"""
+    row = manifest_row or {}
+    aid = row.get("asset_id") or ""
     asset = (evidence or {}).get("asset") or {}
     ver = asset.get("version") or {}
-    adir = asset.get("dir") or (manifest_row or {}).get("dir") or ""
-    label = asset.get("label") or (manifest_row or {}).get("label") or ""
-    ev_sha = str(ver.get("source_sha256") or "").lower()
-    ev_file = str(ver.get("source_file") or "")
+    adir = asset.get("dir") or row.get("dir") or ""
     defect_path = os.path.join(reports_root, "defect", adir, "defect_%s.json" % aid)
     defect = read_json_dict(defect_path) or {}
-    def_sha = str(defect.get("src_sha256") or "").lower()
     source_path, source_exists = resolve_source_path(
-        defect.get("source") or (manifest_row or {}).get("path") or "",
-        library_root, (manifest_row or {}).get("path") or "")
-    actual_sha = sha256_file(source_path) if source_exists else ""
-    rows_total, rows_target, rows_ok, row_problems = defect_binding(evidence, defect) if defect else (0, 0, 0, ["defect_missing"])
+        defect.get("source") or row.get("path") or "", library_root, row.get("path") or "")
+    if defect:
+        bind = defect_binding(evidence, defect)
+    else:
+        bind = (0, 0, 0, ["defect_missing"])
+    return {
+        "aid": aid,
+        "adir": adir,
+        "label": asset.get("label") or row.get("label") or "",
+        "evidence": evidence,
+        "ver": ver,
+        "ev_sha": str(ver.get("source_sha256") or "").lower(),
+        "ev_file": str(ver.get("source_file") or ""),
+        "defect_path": defect_path,
+        "defect": defect,
+        "def_sha": str(defect.get("src_sha256") or "").lower(),
+        "source_path": source_path,
+        "source_exists": source_exists,
+        "actual_sha": sha256_file(source_path) if source_exists else "",
+        "rows_total": bind[0], "rows_target": bind[1], "rows_ok": bind[2], "row_problems": bind[3],
+        "library_root": library_root,
+    }
+
+
+def _closure_checks(ctx):
+    """按固定顺序计算闭环 9 项检查、失败项与 same_report_ready。"""
+    defect = ctx["defect"]
+    ev_sha = ctx["ev_sha"]
+    def_sha = ctx["def_sha"]
+    source_path = ctx["source_path"]
+    source_exists = ctx["source_exists"]
     checks = {
         "evidence_sha256_full": bool(FULL_SHA_RE.match(ev_sha)),
         "source_file_exists": source_exists,
-        "source_sha256_matches_evidence": bool(source_exists and ev_sha and actual_sha == ev_sha),
+        "source_sha256_matches_evidence": bool(source_exists and ev_sha and ctx["actual_sha"] == ev_sha),
         "defect_present": bool(defect),
         "defect_sha256_full": bool(FULL_SHA_RE.match(def_sha)),
         "defect_sha256_matches_evidence": bool(def_sha and ev_sha and def_sha == ev_sha),
-        "source_file_matches_evidence": bool(ev_file and os.path.basename(str(defect.get("source") or source_path)) == ev_file),
+        "source_file_matches_evidence": bool(
+            ctx["ev_file"] and os.path.basename(str(defect.get("source") or source_path)) == ctx["ev_file"]),
         "defect_rev_ge_2": isinstance(defect.get("defect_rev"), int) and defect.get("defect_rev") >= 2,
-        "all_rows_target_bound": bool(rows_total) and rows_target == rows_total and rows_ok == rows_total,
+        "all_rows_target_bound": bool(ctx["rows_total"]) and ctx["rows_target"] == ctx["rows_total"]
+        and ctx["rows_ok"] == ctx["rows_total"],
     }
-    failures = [k for k, ok in checks.items() if not ok] + row_problems
-    same_report_ready = not failures
-    identity_graph = {
-        "asset": {"id": aid, "dir": adir, "label": label},
-        "source": {"file": ev_file, "path": source_path, "sha256": actual_sha},
+    failures = [k for k, ok in checks.items() if not ok] + ctx["row_problems"]
+    return checks, failures, not failures
+
+
+def _identity_graph(ctx):
+    """生成统一身份图：资产→源件→几何→证据→报告→定位。"""
+    evidence = ctx["evidence"]
+    defect = ctx["defect"]
+    ver = ctx["ver"]
+    return {
+        "asset": {"id": ctx["aid"], "dir": ctx["adir"], "label": ctx["label"]},
+        "source": {"file": ctx["ev_file"], "path": ctx["source_path"], "sha256": ctx["actual_sha"]},
         "geometry": {
             "geo_hash": ver.get("geo_hash") or "",
             "mesh_scope_source_hash": defect.get("mesh_scope_source_hash") or "",
@@ -146,24 +180,33 @@ def audit_asset(manifest_row, evidence, reports_root, library_root):
         },
         "evidence": {
             "schema": (evidence or {}).get("schema") or "",
-            "source_sha256": ev_sha,
+            "source_sha256": ctx["ev_sha"],
             "formal_verdict": ((evidence or {}).get("formal") or {}).get("verdict") or "",
         },
         "report": {
-            "path": defect_path,
-            "src_sha256": def_sha,
+            "path": ctx["defect_path"],
+            "src_sha256": ctx["def_sha"],
             "defect_rev": defect.get("defect_rev"),
             "space": defect.get("space") or "",
             "pose_count": len(defect.get("poses") or []),
         },
-        "localization": {"rows": rows_total, "with_target": rows_target, "binding_ok": rows_ok},
+        "localization": {"rows": ctx["rows_total"], "with_target": ctx["rows_target"],
+                         "binding_ok": ctx["rows_ok"]},
     }
-    asset_json = os.path.join(library_root, adir, "asset.json") if adir else ""
+
+
+def _registration_readiness(ctx, checks):
+    """只报告正式登记缺口，不在这里创建任何资产目录或登记文件。"""
+    adir = ctx["adir"]
+    evidence = ctx["evidence"] or {}
+    asset_json = os.path.join(ctx["library_root"], adir, "asset.json") if adir else ""
     asset_registered = bool(asset_json and os.path.isfile(asset_json))
-    evidence_complete = bool((evidence or {}).get("schema") == "pose_evidence_v1"
-                             and ((evidence or {}).get("formal") or {}).get("verdict")
-                             and ((evidence or {}).get("shadow") or {}).get("observation_only") is True
-                             and isinstance((evidence or {}).get("localization"), list))
+    evidence_complete = bool(evidence.get("schema") == "pose_evidence_v1"
+                             and (evidence.get("formal") or {}).get("verdict")
+                             and (evidence.get("shadow") or {}).get("observation_only") is True
+                             and isinstance(evidence.get("localization"), list))
+    source_exists = ctx["source_exists"]
+    source_bound = bool(source_exists and checks["source_sha256_matches_evidence"])
     blocking = []
     if not asset_registered:
         blocking.append("asset_identity_unconfirmed")
@@ -174,27 +217,30 @@ def audit_asset(manifest_row, evidence, reports_root, library_root):
         blocking.append("source_sha256_mismatch")
     if not evidence_complete:
         blocking.append("evidence_incomplete")
-    registration_readiness = {
+    return {
         "asset_registered": asset_registered,
         "evidence_complete": evidence_complete,
-        "source_integrity_ok": bool(source_exists and checks["source_sha256_matches_evidence"]),
-        "ready_for_registration_after_identity_confirmed": bool(
-            evidence_complete and source_exists and checks["source_sha256_matches_evidence"]),
+        "source_integrity_ok": source_bound,
+        "ready_for_registration_after_identity_confirmed": bool(evidence_complete and source_bound),
         "blocking_reasons": blocking,
     }
+
+
+def audit_asset(manifest_row, evidence, reports_root, library_root):
+    ctx = _closure_context(manifest_row, evidence, reports_root, library_root)
+    checks, failures, same_report_ready = _closure_checks(ctx)
     return {
-        "asset_id": aid, "asset_dir": adir, "label": label,
-        "evidence_path": "", "defect_path": defect_path, "source_path": source_path,
-        "evidence_source_sha256": ev_sha, "defect_src_sha256": def_sha,
-        "source_sha256_actual": actual_sha,
-        "defect_rev": defect.get("defect_rev"),
+        "asset_id": ctx["aid"], "asset_dir": ctx["adir"], "label": ctx["label"],
+        "evidence_path": "", "defect_path": ctx["defect_path"], "source_path": ctx["source_path"],
+        "evidence_source_sha256": ctx["ev_sha"], "defect_src_sha256": ctx["def_sha"],
+        "source_sha256_actual": ctx["actual_sha"],
+        "defect_rev": ctx["defect"].get("defect_rev"),
         "checks": checks, "failures": failures,
         "same_report_ready": same_report_ready,
-        "target_rows": rows_total, "target_bound_rows": rows_ok,
-        "identity_graph": identity_graph,
-        "registration_readiness": registration_readiness,
+        "target_rows": ctx["rows_total"], "target_bound_rows": ctx["rows_ok"],
+        "identity_graph": _identity_graph(ctx),
+        "registration_readiness": _registration_readiness(ctx, checks),
     }
-
 
 def audit(manifest, evidence_dir, reports_root, library_root):
     assets = manifest.get("assets") or []

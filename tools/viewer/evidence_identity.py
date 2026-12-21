@@ -29,15 +29,18 @@ def source_tracked_in_git(library_root, source_path):
     return False
 
 
-def registered_blend_entries(asset_doc):
-    """收集 asset.json.files（含 outfits.*）中所有同时声明 blend 路径与 blend_sha 的条目。"""
+def registered_source_entries(asset_doc, kind):
+    """按深度优先收集 asset.json.files（含 outfits.*）中声明 kind 路径与完整 sha 的条目。"""
+    if kind not in ("blend", "glb"):
+        return []
+    path_key, sha_key = kind, kind + "_sha"
     out = []
 
     def walk(x):
         if isinstance(x, dict):
-            b, sh = x.get("blend"), x.get("blend_sha")
-            if isinstance(b, str) and b and isinstance(sh, str) and len(sh) == 64:
-                out.append({"blend": b, "blend_sha": sh.lower()})
+            path, sha = x.get(path_key), x.get(sha_key)
+            if isinstance(path, str) and path and isinstance(sha, str) and len(sha) == 64:
+                out.append({"kind": kind, "path": path, "sha": sha.lower()})
             for v in x.values():
                 walk(v)
         elif isinstance(x, list):
@@ -47,6 +50,12 @@ def registered_blend_entries(asset_doc):
     if isinstance(asset_doc, dict):
         walk(asset_doc.get("files"))
     return out
+
+
+def registered_blend_entries(asset_doc):
+    """收集 asset.json.files（含 outfits.*）中所有同时声明 blend 路径与 blend_sha 的条目。"""
+    return [{"blend": e["path"], "blend_sha": e["sha"]}
+            for e in registered_source_entries(asset_doc, "blend")]
 
 
 def choose_registered_entry(entries, ev_sha, ev_file):

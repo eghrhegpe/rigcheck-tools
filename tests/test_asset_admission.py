@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from tools.viewer import asset_admission as aa
-from tools.viewer.evidence_identity import evidence_roles
+from tools.viewer.evidence_identity import evidence_roles, registered_source_entries
 
 HASH_A = "a" * 64
 HASH_B = "b" * 64
@@ -143,6 +143,21 @@ class TestAssetAdmission(unittest.TestCase):
         doc = self._run()
         self.assertTrue(doc["ready_to_register"], doc["blocking"])
         self.assertTrue(doc["source_path"].endswith("other.blend"))
+
+    def test_registered_source_entries_supports_blend_and_glb(self):
+        doc = {"files": {
+            "blend": "a.blend", "blend_sha": "A" * 64,
+            "glb": "a.glb", "glb_sha": "b" * 64,
+            "outfits": {"Other": {"blend": "b.blend", "blend_sha": "c" * 64}},
+            "ignore": {"blend": "x.blend", "blend_sha": "short"},
+        }}
+        blend = registered_source_entries(doc, "blend")
+        self.assertEqual([(e["path"], e["sha"]) for e in blend],
+                         [("a.blend", "a" * 64), ("b.blend", "c" * 64)])
+        glb = registered_source_entries(doc, "glb")
+        self.assertEqual([(e["path"], e["sha"]) for e in glb], [("a.glb", "b" * 64)])
+        self.assertEqual(registered_source_entries(doc, "obj"), [])
+        self.assertEqual(registered_source_entries(None, "blend"), [])
 
     def test_evidence_roles_shared_policy_handles_malformed(self):
         roles = evidence_roles(None)

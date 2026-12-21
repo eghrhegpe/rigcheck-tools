@@ -21,7 +21,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.evidence_version import version_issue, version_kind  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
-from tools.viewer.evidence_identity import evidence_roles  # noqa: E402
+from tools.viewer.evidence_identity import evidence_roles, registered_source_entries  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 
@@ -298,21 +298,7 @@ def registered_source_provenance(asset_doc, library_root, kind):
     """
     if not isinstance(asset_doc, dict) or not library_root or kind not in ("blend", "glb"):
         return []
-    key, sha_key = kind, kind + "_sha"
-    found = []
-
-    def walk(x):
-        if isinstance(x, dict):
-            p, s = x.get(key), x.get(sha_key)
-            if isinstance(p, str) and p and isinstance(s, str) and len(s) == 64:
-                found.append((p, s.lower()))
-            for v in x.values():
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-
-    walk(asset_doc.get("files"))
+    found = [(e["path"], e["sha"]) for e in registered_source_entries(asset_doc, kind)]
     seen, out = set(), []
     root = os.path.abspath(library_root)
     for rel, declared in found:
