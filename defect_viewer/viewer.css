@@ -1256,7 +1256,6 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
   padding:0; display:block; white-space:normal; }
 .hl-trace:not([hidden]) { animation:hudIn .16s ease-out both; }
 @keyframes hudIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-/* 折叠：只留头部（色点/码/名称），收起 KPI、读数、证据、姿态条，避免盖住模型左下角。 */
 .hl-trace.folded { width:auto; max-width:260px; }
 .hl-trace.folded .hud-kpi-row,
 .hl-trace.folded .hud-meta-grid,

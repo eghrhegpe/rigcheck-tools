@@ -1728,7 +1728,7 @@ let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, su
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
 let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding → 顶点/面高亮叠加层（独立对象，不碰原网格）
-let hlFolded = false;   // 追溯卡折叠态：折叠时只露色点/码/名称，收起读数与证据
+let hlFolded = false;
 let triIdx = null;   // 舞台三角形索引表（D.triangles.flat() 同引用），面定位高亮用
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
@@ -2467,8 +2467,6 @@ if (apiOK) {
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
     renderStepper(); applyGating(); renderPageHeader();
     renderSources();
-    // 换资产时旧资产的形变读数/高亮不能带过来：若 DATA 明确归属另一资产，
-    // 同步清空 D/DATA/叠加层，再在下面按新资产自己的读数（如有）重新加载。
     let staleForeignData = false;
     if (assetChanged && DATA) {
       const dm = (metas || []).find(m => m.file === DATA) || {};
@@ -2901,7 +2899,6 @@ function clearFindingHighlight() {
   const t = $('hlTrace'); if (t) { t.hidden = true; t.innerHTML = ''; }
 }
 
-/* 折叠只收读数/证据，高亮本身不动；随时可展开或取消。 */
 function setHlFolded(folded) {
   hlFolded = !!folded;
   const t = $('hlTrace');
