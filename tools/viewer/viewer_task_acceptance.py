@@ -135,7 +135,7 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     st = json.loads(sp.read_text(encoding="utf-8"))
     for a in st["assets"]:
         a["files"] = {"glb": {"raw": f"rigcheck-dist/{a['dir']}/默认/{a['dir']}.glb"}}
-    sp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    write_json(sp, st)
     src = repo / "testdata" / "viewer_fixture" / "defect" / "千恋万花-丛雨" / "defect_congyu_sym_animated.json"
     raw = json.loads(src.read_text(encoding="utf-8"))
     raw["glb"] = f"rigcheck-dist/{viewer.assets['small']['asset']}/默认/{viewer.assets['small']['asset']}.glb"
@@ -143,7 +143,7 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     dst = viewer.fixture / "defect" / viewer.assets["small"]["asset"]
     dst.mkdir(parents=True)
     fp = dst / f"defect_{viewer.assets['small']['asset']}.json"
-    fp.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    write_json(fp, raw)
     return fp, raw
 
 
@@ -392,7 +392,7 @@ async def task_retest_after_fix(viewer, fixture_path: Path, raw: dict, shots: Pa
         before = await _obs(cdp)
         shot_before = shots / f"{name}_before.png"
         await cdp.shot(str(shot_before))
-        fixture_path.write_text(json.dumps(_fixed_report(raw), ensure_ascii=False), encoding="utf-8")
+        write_json(fixture_path, _fixed_report(raw))
         await cdp.go(url)
         await _wait_mark(cdp, "defectReport")
         await asyncio.sleep(0.15)
