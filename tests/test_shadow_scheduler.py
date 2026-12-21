@@ -144,6 +144,102 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(cmp["layers"]["L1"]["extra_vs_executed"],
                          ["tests/test_slow.py"])
 
+    def test_compare_classifies_pass_retry_inline_and_known_as_executed(self):
+        schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
+        cmp = SS.compare_shadow_and_actual(schedule, {"report": [
+            {"file": "test_a.py", "status": "PASS_RETRY"},
+            {"file": "test_b.py", "status": "PASS_INLINE"},
+            {"file": "test_slow.py", "status": "KNOWN"},
+        ]}, root=self.root)
+        self.assertEqual(cmp["actual"]["executed_count"], 3)
+        self.assertEqual(cmp["actual"]["failed_count"], 1)
+        self.assertEqual(cmp["actual"]["unknown_count"], 0)
+        self.assertEqual(cmp["actual"]["skipped_count"], 0)
+        self.assertEqual(cmp["profile_summary"],
+                         {"total": 3, "history_backed": 0, "history_duration": 0})
+
+    def test_combine_actual_records_filters_baseline_run_and_dedupes(self):
+        records = [
+            {"meta": {"run_id": 1001, "attempt": 1, "shard": "1"},
+             "payload": {"report": [
+                 {"path": "tests/test_a.py", "status": "PASS_RETRY", "_secs": 1.5},
+                 {"path": "tests/test_a.py", "status": "PASS_RETRY", "_secs": 1.5},
+                 {"path": "tests/test_b.py", "status": "SKIP", "_secs": 99.0},
+                 {"path": "tests/test_slow.py", "status": "TIMEOUT", "_secs": 88.0},
+             ]}},
+            {"meta": {"run_id": 1001, "attempt": 1, "shard": "2"},
+             "payload": {"report": [
+                 {"path": "tests/test_slow.py", "status": "PASS_INLINE", "_secs": 2.25},
+                 {"path": "tests/test_b.py", "status": "KNOWN", "_secs": 3.0},
+             ]}},
+            {"meta": {"run_id": 1002, "attempt": 1, "shard": "1"},
+             "payload": {"report": [
+                 {"path": "tests/test_a.py", "status": "PASS", "_secs": 50.0},
+             ]}},
+        ]
+        actual = SS.combine_actual_records(records, run_id=1001, attempt=1)
+        self.assertEqual(actual["selected"],
+                         ["tests/test_a.py", "tests/test_b.py", "tests/test_slow.py"])
+        self.assertEqual(actual["executed"], actual["selected"])
+        self.assertEqual(actual["failed"], ["tests/test_b.py"])
+        self.assertEqual(actual["skipped"], [])
+        self.assertEqual(actual["unknown"], [])  # test_slow TIMEOUT 被后续分片执行覆盖为集合语义
+        self.assertEqual(actual["duration_s"], 6.75)
+
+    def test_combine_actual_records_preserves_unknown_only_when_never_executed(self):
+        records = [
+            {"meta": {"run_id": 2001, "attempt": 1, "shard": "1"},
+             "payload": {"report": [
+                 {"path": "tests/test_a.py", "status": "PASS", "_secs": 1.0},
+                 {"path": "tests/test_slow.py", "status": "TIMEOUT", "_secs": 50.0},
+             ]}},
+        ]
+        actual = SS.combine_actual_records(records, run_id=2001, attempt=1)
+        self.assertEqual(actual["executed"], ["tests/test_a.py"])
+        self.assertEqual(actual["unknown"], ["tests/test_slow.py"])
+        self.assertEqual(actual["duration_s"], 1.0)
+
+    def test_cli_evaluates_combined_real_artifact_reports_with_history_and_baseline(self):
+        art = self.root / "run-500" / "attempt-1" / "regression-1-1" / "regression.json"
+        art.parent.mkdir(parents=True, exist_ok=True)
+        art.write_text(json.dumps({"report": [
+            {"path": "tests/test_a.py", "file": "test_a.py", "status": "PASS", "_secs": 0.2},
+            {"path": "tests/test_b.py", "file": "test_b.py", "status": "PASS_RETRY", "_secs": 5.0},
+            {"path": "tests/test_slow.py", "file": "test_slow.py", "status": "PASS_INLINE", "_secs": 4.0},
+        ]}), encoding="utf-8")
+        hist_path = self.root / "history.json"
+        hist_path.write_text(json.dumps({"schema": "ci-test-history/v1", "tests": {
+            "tests/test_a.py": {"duration_p50": 0.19, "duration_p95": 0.3,
+                                "failure_rate": 0.0, "last_success": "2026-12-21T06:00:00Z"},
+            "tests/test_b.py": {"duration_p50": 4.9, "duration_p95": 6.0,
+                                "failure_rate": 0.1, "last_success": "2026-12-21T06:00:00Z"},
+            "tests/test_slow.py": {"duration_p50": 3.8, "duration_p95": 4.5,
+                                   "failure_rate": 0.0, "last_success": "2026-12-21T06:00:00Z"},
+        }}), encoding="utf-8")
+        baseline_path = self.root / "baseline.json"
+        baseline_path.write_text(json.dumps({
+            "schema": "ci-test-baseline/v1", "verified": True, "run_id": 500, "attempt": 1,
+            "required_tests": ["tests/test_a.py", "tests/test_b.py", "tests/test_slow.py"],
+        }), encoding="utf-8")
+        out = self.root / "shadow_eval.json"
+        with mock.patch("builtins.print") as pr:
+            rc = SS.main([
+                "--root", str(self.root), "--changed", "core/a.py",
+                "--history", str(hist_path), "--baseline", str(baseline_path),
+                "--artifacts", str(self.root / "run-500"),
+                "--out", str(out),
+            ])
+        self.assertEqual(rc, 0)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(doc["schema"], "shadow-comparison/v1")
+        self.assertEqual(doc["coverage_confidence"], "VERIFIED")
+        self.assertEqual(doc["coverage_recall"]["L4"], 1.0)
+        self.assertEqual(doc["actual"]["executed_count"], 3)
+        self.assertEqual(doc["profile_summary"]["total"], 3)
+        self.assertEqual(doc["profile_summary"]["history_backed"], 3)
+        self.assertEqual(doc["profile_summary"]["history_duration"], 3)
+        self.assertIn("confidence=VERIFIED", pr.call_args.args[0])
+
     def test_cli_writes_shadow_report(self):
         snap_path = RF.save_snapshot(self.snap, self.root / ".gate_cache" / "rf.json")
         out = self.root / "shadow.json"

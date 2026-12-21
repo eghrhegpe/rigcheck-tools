@@ -93,6 +93,11 @@ def _row_path(row: dict, *, strict: bool = False) -> str | None:
     return txt
 
 
+def row_test_path(row: dict, *, strict: bool = False) -> str | None:
+    """公开测试路径归一化 helper，供影子评估合并真实分片报告复用。"""
+    return _row_path(row, strict=strict)
+
+
 def _to_int(value):
     if isinstance(value, bool):
         return None

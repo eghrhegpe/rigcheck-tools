@@ -232,9 +232,10 @@ def normalize_actual(actual, snapshot: dict | None = None, root=None,
             test = _test_rel(row["file"])
             selected.add(test)
             status = str(row.get("status") or "").upper()
-            if status in ("PASS", "FAIL", "ERROR"):
+            if status in ("PASS", "PASS_INLINE", "PASS_RETRY",
+                          "FAIL", "ERROR", "KNOWN"):
                 executed.add(test)
-                if status in ("FAIL", "ERROR"):
+                if status in ("FAIL", "ERROR", "KNOWN"):
                     failed.add(test)
             elif status in ("SKIP", "ENV"):
                 skipped.add(test)
@@ -258,6 +259,64 @@ def normalize_actual(actual, snapshot: dict | None = None, root=None,
         "required": required,
         "baseline_verified": verified,
         "duration_s": _num(actual.get("duration_s")),
+    }
+
+
+def combine_actual_records(records, *, run_id=None, attempt=None) -> dict:
+    """把同一 run/attempt 的多个分片 testrun 报告合并成影子对照的实际集合。"""
+    from infrastructure.ci import ci_history as CH
+
+    selected, executed, skipped, unknown, failed = set(), set(), set(), set(), set()
+    seen = set()
+    total = 0.0
+    for rec in records or []:
+        if not isinstance(rec, dict):
+            continue
+        meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
+        rid = CH._to_int(meta.get("run_id"))
+        att = CH._to_int(meta.get("attempt")) or 1
+        if run_id is not None and rid != CH._to_int(run_id):
+            continue
+        if attempt is not None and att != CH._to_int(attempt):
+            continue
+        payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+        shard = str(meta.get("shard") or "")
+        for row in payload.get("report") or []:
+            if not isinstance(row, dict):
+                continue
+            test = CH.row_test_path(row)
+            if not test:
+                continue
+            key = (shard, test)
+            if key in seen:
+                continue
+            seen.add(key)
+            selected.add(test)
+            status = str(row.get("status") or "").upper()
+            kind = CH.classify_status(status)
+            if kind == "executed":
+                executed.add(test)
+                skipped.discard(test)
+                unknown.discard(test)
+                if status in CH.FAILED:
+                    failed.add(test)
+                secs = row.get("_secs")
+                if (isinstance(secs, (int, float)) and not isinstance(secs, bool)
+                        and secs >= 0 and secs == secs):
+                    total += float(secs)
+            elif test not in executed:
+                if kind == "skipped":
+                    skipped.add(test)
+                else:
+                    skipped.discard(test)
+                    unknown.add(test)
+    return {
+        "selected": sorted(selected),
+        "executed": sorted(executed),
+        "skipped": sorted(skipped),
+        "unknown": sorted(unknown),
+        "failed": sorted(failed),
+        "duration_s": round(total, 4),
     }
 
 
@@ -293,6 +352,7 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "failure_misses": sorted(failed - pred),
             "covered_failures": sorted(failed & pred),
         }
+    profiles = schedule.get("resource_profiles") or {}
     return {
         "schema": "shadow-comparison/v1",
         "shadow_only": True,
@@ -300,6 +360,14 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
         "snapshot_id": schedule.get("snapshot_id"),
         "changed": schedule.get("changed") or [],
         "coverage_confidence": confidence,
+        "profile_summary": {
+            "total": len(profiles),
+            "history_backed": sum(1 for p in profiles.values()
+                                  if isinstance(p, dict) and p.get("history_backed")),
+            "history_duration": sum(
+                1 for p in profiles.values()
+                if isinstance(p, dict) and p.get("duration_source") == "history"),
+        },
         "actual": {
             "selected_count": len(act["selected"]),
             "executed_count": len(executed),
@@ -324,6 +392,7 @@ def main(argv=None) -> int:
     ap.add_argument("--changed", action="append", default=[], help="变更文件相对路径，可重复")
     ap.add_argument("--history", help="可选历史画像 JSON 文件")
     ap.add_argument("--actual-json", help="可选 testrun 报告 JSON（用于预测/实际对照）")
+    ap.add_argument("--artifacts", nargs="+", help="已下载的 CI 报告目录/JSON（按 baseline 的 run/attempt 合并对照）")
     ap.add_argument("--baseline", help="可选完整基准 JSON（需 verified=true 与 required_tests）")
     ap.add_argument("--out", help="输出对照 JSON 路径")
     ap.add_argument("--fast-threshold", type=float, default=FAST_THRESHOLD_S)
@@ -334,17 +403,30 @@ def main(argv=None) -> int:
     schedule = build_shadow_schedule(snapshot, args.changed, history,
                                      fast_threshold_s=args.fast_threshold)
     payload = schedule
-    if args.actual_json:
+    if args.artifacts or args.actual_json:
         baseline = read_json(Path(args.baseline)) if args.baseline else None
+        if args.artifacts:
+            if not isinstance(baseline, dict) or not baseline.get("verified"):
+                raise ValueError("--artifacts 对照需要 verified=true 的 --baseline")
+            from infrastructure.ci import ci_history as CH
+            records = CH.load_report_records(args.artifacts)
+            actual = combine_actual_records(
+                records, run_id=baseline.get("run_id"), attempt=baseline.get("attempt"))
+        else:
+            actual = read_json(Path(args.actual_json))
         payload = compare_shadow_and_actual(
-            schedule, read_json(Path(args.actual_json)), root=root,
-            complete_baseline=baseline,
+            schedule, actual, root=root, complete_baseline=baseline,
         )
     if args.out:
         write_json(Path(args.out), payload, indent=1)
     layers = (payload.get("layers") or {})
     summary = " ".join(f"{k}={v.get('count', v.get('covered_required'))}" for k, v in layers.items())
-    print(f"SHADOW snapshot={schedule.get('snapshot_id')} changed={len(schedule.get('changed') or [])} {summary}")
+    extra = ""
+    if payload.get("coverage_confidence"):
+        ps = payload.get("profile_summary") or {}
+        extra = (f" confidence={payload.get('coverage_confidence')}"
+                 f" history_backed={ps.get('history_backed', 0)}/{ps.get('total', 0)}")
+    print(f"SHADOW snapshot={schedule.get('snapshot_id')} changed={len(schedule.get('changed') or [])} {summary}{extra}")
     return 0
 
 

@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/ci-history.yml'
       - 'infrastructure/ci/ci_history.py'
+      - 'infrastructure/ci/shadow_scheduler.py'
   workflow_dispatch:
     inputs:
       run_id:
@@ -31,6 +32,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -69,6 +72,32 @@ jobs:
             cat ci-history-out/baseline.log
             echo "```"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: 用真实历史做 L0–L4 影子对照（不影响正式 CI）
+        run: |
+          set -o pipefail
+          if [ ! -f ci-history-out/ci_test_baseline.json ]; then
+            echo "baseline unverified; skip shadow evaluation"
+            exit 0
+          fi
+          changed=()
+          if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            while IFS= read -r f; do
+              if [ -n "$f" ]; then changed+=(--changed "$f"); fi
+            done < <(git diff --name-only HEAD^ HEAD)
+          fi
+          python3 infrastructure/ci/shadow_scheduler.py \
+            --root . \
+            --history ci-history-out/ci_test_history.json \
+            --baseline ci-history-out/ci_test_baseline.json \
+            --artifacts ci-history-out/artifacts \
+            --out ci-history-out/shadow_eval.json \
+            "${changed[@]}" 2>&1 | tee ci-history-out/shadow_eval.log
+          {
+            echo "## Shadow Evaluation"
+            echo '```text'
+            cat ci-history-out/shadow_eval.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: 上传测试历史
         uses: actions/upload-artifact@v4
         with:
@@ -81,5 +110,12 @@ jobs:
         with:
           name: ci-test-baseline
           path: ci-history-out/ci_test_baseline.json
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: 上传影子评估（仅存在时）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-shadow-eval
+          path: ci-history-out/shadow_eval.json
           retention-days: 14
           if-no-files-found: ignore
