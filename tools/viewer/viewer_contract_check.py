@@ -71,6 +71,18 @@ TOPBAR_LAYOUT = r"""(() => {
   };
 })()"""
 
+async def wait_topbar_layout(cdp, width):
+    """Wait for both media-query state and DOM migration before measuring."""
+    predicate = f"""(() => {{
+      const compact = {width} <= 1180;
+      return innerWidth === {width}
+        && document.getElementById('topbar')?.classList.contains('is-compact') === compact
+        && document.getElementById('dimPick')?.parentElement?.id === (compact ? 'topActions' : 'topbar');
+    }})()"""
+    if not await cdp.wait(predicate, 3):
+        raise TimeoutError(f"{width}px 顶栏布局未就绪（尺寸、模式或控件宿主）")
+
+
 TOPBAR_DISCLOSURE = r"""(() => {
   const toggle = document.getElementById('btnTopActions');
   if (!toggle) return { disclosure: false };
@@ -211,7 +223,7 @@ def main():
                     for width in (320, 390, 920, 1180, 1181, 1280, 1440, 1451):
                         await cdp.cmd("Emulation.setDeviceMetricsOverride", width=width, height=844,
                                       deviceScaleFactor=1, mobile=False)
-                        await cdp.wait(f"innerWidth === {width}", 3)
+                        await wait_topbar_layout(cdp, width)
                         layout = await cdp.ev(TOPBAR_LAYOUT, on_error="raise")
                         check(f"{width}px 顶栏无溢出且保留资产、判决、搜索和操作",
                               not layout["overflow"] and not layout["shellOverflow"]
@@ -219,7 +231,7 @@ def main():
                               layout)
                     await cdp.cmd("Emulation.setDeviceMetricsOverride", width=390, height=844,
                                   deviceScaleFactor=1, mobile=False)
-                    await cdp.wait("innerWidth === 390", 3)
+                    await wait_topbar_layout(cdp, 390)
                     behavior = await cdp.ev(TOPBAR_DISCLOSURE, on_error="raise")
                     check("窄屏操作展开后原控件可达，Escape 关闭并交还焦点",
                           all(behavior.values()), behavior)

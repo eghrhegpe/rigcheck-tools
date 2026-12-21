@@ -242,3 +242,32 @@ test('failed exact stage offers a fresh same-version check, never a model switch
     }
   }
 });
+
+test('G1 action reveals only a successfully displayed highlight on the still-current verified stage', async () => {
+  const card = {hidden: true, replaceChildren() {}}, finding = {where: {faces: [1, 6]}, evidence: []};
+  const attrs = new Map(), action = {dataset: {}, setAttribute: (k, v) => attrs.set(k, v)};
+  let current = true, shown, toggles = 0, reveals = 0;
+  const modelD = {};
+  const ctx = {
+    $: () => card, D: modelD, triIdx: [0, 1, 2],
+    resolveG1Stage: async () => ({ok: true, finding}),
+    evidenceRefNotice() {}, g1CardView: () => ({ui: {action: '定位'}, readout: {}, metrics: {}}),
+    stemOf: x => x, document: {createElement: () => action}, renderEvidenceCard() {},
+    toggleFindingHighlight: () => { toggles++; return shown; },
+    viewport: {revealVariantViewport: () => { reveals++; }},
+  };
+  const start = app.indexOf('async function loadG1EvidenceCard(');
+  runInNewContext(app.slice(start, app.indexOf('\n}', start) + 2), ctx);
+  await ctx.loadG1EvidenceCard('fixture', 'asset', modelD, () => current, {report: {}});
+  action.onclick(); // failed construction or toggle-off never scrolls
+  assert.equal(attrs.get('aria-pressed'), 'false');
+  assert.equal(reveals, 0);
+  shown = true;
+  action.onclick();
+  assert.equal(attrs.get('aria-pressed'), 'true');
+  assert.equal(reveals, 1);
+  current = false;
+  action.onclick();
+  assert.equal(toggles, 2);
+  assert.equal(reveals, 1);
+});

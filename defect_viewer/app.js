@@ -87,6 +87,7 @@ window.addEventListener('unhandledrejection', ev => vlog('unhandledrejection', f
 
 let D = emptyD(), gate = 9, gateSrc = '缺省';
 let _switchSeq = 0, _poseLocateSeq = 0;
+let evidenceLocateState = null;
 // 2026-12-06：页面级代次号。switchData 只守 D/DATA；各 pane 自己的
 // refimgs/partmap/partjson/texture 请求仍可能在 await 后写旧 DOM。
 let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
@@ -387,8 +388,9 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) 
     action.setAttribute('aria-pressed', 'false');
     action.onclick = () => {
       if (currentStage() && D.g1_finding === g.finding) {
-        toggleFindingHighlight(g.finding);
-        action.setAttribute('aria-pressed', String(!!hlKey));
+        const shown = toggleFindingHighlight(g.finding) === true;
+        action.setAttribute('aria-pressed', String(shown));
+        if (shown && currentStage()) viewport.revealVariantViewport();
       }
     };
     renderEvidenceCard(card, view.ui, action, view.readout.report, view.metrics);
@@ -1217,7 +1219,6 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
 }
 
 let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath = () => {};
-let evidenceLocateState = null;
 let renderUVPane, renderTexturePane;
 let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let renderSourcesHook = () => {};   // 同上：renderSources 定义在 if (apiOK) {} 块里，块作用域，模块级 switchData 够不着
@@ -3095,7 +3096,8 @@ function toggleFindingHighlight(f) {
   paint();
   // 行在「概览」、画布在「3D 定位」：点高亮后直接切过去，否则涂了也看不见
   const tab3d = $('dTab3D');
-  if (tab3d && $('dViewStage') && $('dViewStage').hidden) tab3d.click();
+  if (!isG1 && tab3d && $('dViewStage') && $('dViewStage').hidden) tab3d.click();
+  return true;
 }
 
 /* 叠加层：超线边画线、接缝画点，需要时才建。 */

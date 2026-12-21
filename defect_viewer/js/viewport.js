@@ -62,9 +62,27 @@ export function createViewportController({ $, getTab, getVtab }) {
     setStageHint(null);   // 还回形变页：提示跟回家
   }
 
+  function revealVariantViewport() {
+    const pane = $('pane-variant'), vp = $('viewport');
+    if (!pane || !vp || borrower !== 'variant' || vp.parentElement !== $('v3dHost')
+        || getTab() !== 'variant' || getVtab() !== '3d'
+        || pane.ownerDocument.defaultView.getComputedStyle(pane).overflowY !== 'auto') return false;
+    const r = vp.getBoundingClientRect(), height = pane.clientHeight;
+    if (!r.height || !height) return false;
+    const top = pane.getBoundingClientRect().top + pane.clientTop;
+    const bottom = top + height;
+    if ((r.top >= top && r.bottom <= bottom) || (r.top <= top && r.bottom >= bottom)) return false;
+    const delta = r.top < top || r.height > height ? r.top - top : r.bottom - bottom;
+    const next = Math.max(0, Math.min(pane.scrollHeight - height, Math.round(pane.scrollTop + delta)));
+    if (next === pane.scrollTop) return false;
+    pane.scrollTop = next;
+    return true;
+  }
+
   return {
     borrowViewport,
     borrow3DToVariant,
+    revealVariantViewport,
     releaseViewport,
     return3DToDefect: releaseViewport,
     whiteStageActive,

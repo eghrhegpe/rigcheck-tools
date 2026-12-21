@@ -67,3 +67,43 @@ test('returning the borrowed viewport restores it above the review strip', () =>
   assert.deepEqual(stageCol.children, [viewport, reviewStrip]);
   assert.equal(variantHost.hidden, true);
 });
+
+function revealFixture({top = 540, height = 414, paneHeight = 600, overflowY = 'auto', tab = 'variant'} = {}) {
+  const pane = element('pane-variant'), host = element('v3dHost'), vp = element('viewport');
+  pane.appendChild(host);
+  pane.ownerDocument = {defaultView: {getComputedStyle: () => ({overflowY})}};
+  pane.clientTop = 1;
+  pane.clientHeight = paneHeight;
+  pane.scrollHeight = 1500;
+  pane.scrollTop = 0;
+  pane.scrollLeft = 23;
+  pane.getBoundingClientRect = () => ({top: 100});
+  vp.getBoundingClientRect = () => ({top: top - pane.scrollTop, bottom: top + height - pane.scrollTop, height});
+  const nodes = new Map([[pane.id, pane], [host.id, host], [vp.id, vp]]);
+  const ctrl = createViewportController({$: id => nodes.get(id), getTab: () => tab, getVtab: () => '3d'});
+  ctrl.borrow3DToVariant();
+  return {ctrl, pane};
+}
+
+test('reveal scrolls only the white-model pane by the amount needed', () => {
+  const {ctrl, pane} = revealFixture();
+  assert.equal(ctrl.revealVariantViewport(), true);
+  assert.equal(pane.scrollTop, 253);
+  assert.equal(pane.scrollLeft, 23);
+  assert.equal(ctrl.revealVariantViewport(), false);
+});
+
+test('desktop, an already-visible model, and other tabs do not scroll', () => {
+  for (const opts of [{overflowY: 'hidden'}, {top: 130}, {tab: 'uv'}]) {
+    const {ctrl, pane} = revealFixture(opts);
+    assert.equal(ctrl.revealVariantViewport(), false);
+    assert.equal(pane.scrollTop, 0);
+  }
+});
+
+test('a viewport taller than its pane fills the visible region without overscrolling', () => {
+  const {ctrl, pane} = revealFixture({paneHeight: 220});
+  assert.equal(ctrl.revealVariantViewport(), true);
+  assert.equal(pane.scrollTop, 439);
+  assert.equal(ctrl.revealVariantViewport(), false);
+});
