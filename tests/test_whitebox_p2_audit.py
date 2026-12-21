@@ -85,6 +85,45 @@ def _rec(item, label, **kw):
 
 
 class WhiteboxP2Audit(unittest.TestCase):
+    def test_buried_target_coverage_is_separate_from_labels(self):
+        def row(cid, target, fraction, audit=None):
+            return _item("BURIED_SHEET", cid, target_shell=target, fraction=fraction,
+                         target_shell_audit=audit)
+
+        ok = {"exec": "OK"}
+        skipped = {"exec": "UNVERIFIED", "reason": "target_audit_asset_budget"}
+        failed = {"exec": "UNVERIFIED", "reason": "target_self_intersection_evidence"}
+        a = row("a", 21, 0.05, ok)
+        sheet = {"assets": [
+            {"key": "A", "items": [a, row("b", 21, 0.30, ok),
+                                   row("c", 22, 0.0999, skipped),
+                                   row("d", None, float("nan"))]},
+            {"key": "B", "items": [row("e", 21, 0.10, failed), row("f", 22, 0.11),
+                                   row("g", 23, 0.29, ok), row("h", 23, 0.25, failed)]},
+        ]}
+        doc = p2.build_audit(sheet, active_limit=0)
+        cov = doc["buried_target_coverage"]
+        self.assertEqual(cov["candidate_pairs"], {"total": 8, "passed": 3, "reasons": {
+            "target_audit_asset_budget": 1, "target_audit_missing": 2,
+            "target_self_intersection_evidence": 2}})
+        self.assertEqual(cov["referenced_shells"], {"total": 5, "passed": 1, "reasons": {
+            "target_audit_asset_budget": 1, "target_audit_missing": 1,
+            "target_self_intersection_evidence": 1, "conflicting_shell_audit": 1}})
+        self.assertEqual(cov["candidates_without_shell_id"], 1)
+        self.assertEqual(cov["bands"]["below_10pct"]["candidate_pairs"]["total"], 2)
+        self.assertEqual(cov["bands"]["below_10pct"]["referenced_shells"]["passed"], 0)
+        self.assertEqual(cov["bands"]["at_least_30pct"]["referenced_shells"]["passed"], 1)
+        self.assertEqual(cov["bands"]["unknown"]["candidate_pairs"]["total"], 1)
+        self.assertEqual(cov, p2.build_audit(sheet, {a["id"]: _rec(a, "A")},
+                                             active_limit=0)["buried_target_coverage"])
+        self.assertIsNone(doc["rules"]["BURIED_SHEET"]["precision"])
+        self.assertIn("不代表全资产", p2.to_markdown(doc))
+
+    def test_no_buried_coverage_does_not_imply_complete_audit(self):
+        doc = p2.build_audit({"assets": []})
+        self.assertEqual(doc["buried_target_coverage"]["referenced_shells"]["total"], 0)
+        self.assertIn("不适用", p2.to_markdown(doc))
+
     def test_unchecked_target_cannot_enter_p2_precision(self):
         item = _item("BURIED_SHEET", "bad-shell", fraction=0.99,
                      target_shell_audit={"exec": "UNVERIFIED",

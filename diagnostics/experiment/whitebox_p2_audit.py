@@ -75,14 +75,14 @@ def _thresholds():
 
 def _sheet_items(sheet):
     rows = []
-    for asset in sheet.get("assets") or []:
+    for asset_index, asset in enumerate(sheet.get("assets") or []):
         key = asset.get("key") or asset.get("asset") or ""
         asset_sha = (asset.get("source_mesh_sha256")
                      or (asset.get("face_order") or {}).get("source_sha256"))
         for item in asset.get("items") or []:
             if item.get("id"):
                 rows.append({"asset_key": key, "asset": asset,
-                             "asset_sha": asset_sha, "item": item})
+                             "asset_sha": asset_sha, "asset_index": asset_index, "item": item})
     return rows
 
 
@@ -682,6 +682,62 @@ def apply_arbitrations(sheet, states, raw):
     return list(updated.values()), stats
 
 
+def _buried_target_coverage(rows):
+    """Describe the current candidate frame, independently of human labels."""
+    def reading(item):
+        value = item.get("fraction")
+        if type(value) in (int, float) and 0 <= value <= 1:
+            return value
+        return None
+
+    def band(frac):
+        if frac is None:
+            return "unknown"
+        if frac < 0.10:
+            return "below_10pct"
+        return "below_30pct" if frac < 0.30 else "at_least_30pct"
+
+    def counts(values):
+        tally = Counter(values)
+        passed = tally.pop(None, 0)
+        return {"total": passed + sum(tally.values()), "passed": passed,
+                "reasons": dict(sorted(tally.items()))}
+
+    candidates = defaultdict(list)
+    shells = defaultdict(list)
+    missing = 0
+    for row in rows:
+        item = row["item"]
+        if item.get("rule") != "BURIED_SHEET":
+            continue
+        frac = reading(item)
+        issue = target_shell_review_issue(item)
+        candidates[band(frac)].append(issue)
+        target = item.get("target_shell")
+        item_sha = item.get("source_mesh_sha256")
+        if (type(target) is not int or target < 0
+                or (row["asset_sha"] and item_sha and row["asset_sha"] != item_sha)):
+            missing += 1
+            continue
+        shells[row["asset_index"], item_sha or row["asset_sha"], target].append((frac, issue))
+
+    shell_bands = defaultdict(list)
+    for members in shells.values():
+        readings = [frac for frac, _ in members if frac is not None]
+        issues = {issue for _, issue in members}
+        shell_bands[band(max(readings, default=None))].append(
+            next(iter(issues)) if len(issues) == 1 else "conflicting_shell_audit")
+
+    return {
+        "candidate_pairs": counts(v for group in candidates.values() for v in group),
+        "referenced_shells": counts(v for group in shell_bands.values() for v in group),
+        "candidates_without_shell_id": missing,
+        "bands": {key: {"candidate_pairs": counts(candidates[key]),
+                        "referenced_shells": counts(shell_bands[key])}
+                  for key in ("below_10pct", "below_30pct", "at_least_30pct", "unknown")},
+    }
+
+
 def build_audit(sheet, labels=None, second_labels=None, arbitration=None,
                 active_limit=30, seed="20261221"):
     labels, merge_stats = merge_pass_labels(sheet, labels or {}, second_labels or {})
@@ -736,6 +792,7 @@ def build_audit(sheet, labels=None, second_labels=None, arbitration=None,
         "experiment": EXPERIMENT,
         "version": 1,
         "thresholds_readonly": thresholds,
+        "buried_target_coverage": _buried_target_coverage(rows),
         "frame": frame,
         "label_merge": merge_stats,
         "rules": rules,
@@ -756,6 +813,41 @@ def build_audit(sheet, labels=None, second_labels=None, arbitration=None,
 
 def _fmt_pct(v):
     return "—" if v is None else "%.1f%%" % (v * 100.0)
+
+
+def _buried_coverage_lines(coverage):
+    def rate(cell):
+        n, total = cell["passed"], cell["total"]
+        return f"{n}/{total}（{n / total:.1%}）" if total else "不适用（0 条）"
+
+    sides = ("candidate_pairs", "referenced_shells")
+    lines = ["", "## 埋入候选参考壳核验覆盖", "",
+             "只统计本表已报候选。按存档采样比例分带；同一资产记录内复用壳编号，"
+             "同一壳按其候选的最大存档比例入带。高比例壳优先获核验额度。",
+             "通过仅代表参考壳局部自交检查通过，不代表全资产、闭壳证明或检测准确率。", "",
+             "| 存档采样比例 | 候选对通过/总数 | 可识别参考壳通过/总数 |",
+             "|---|---|---|"]
+    labels = {"below_10pct": "<10%", "below_30pct": "10%–<30%",
+              "at_least_30pct": "≥30%", "unknown": "不明"}
+    for key, cells in [("合计", coverage), *coverage["bands"].items()]:
+        lines.append("| %s | %s | %s |" % (labels.get(key, key), *(rate(cells[k]) for k in sides)))
+    lines += ["", "- 壳身份缺失或冲突的候选：%d（仍计入候选对）。" %
+              coverage["candidates_without_shell_id"]]
+    reason_labels = {
+        "target_audit_asset_budget": "资产额度已用完（未查）",
+        "target_triangle_limit": "超过规模上限（未查）",
+        "target_audit_budget": "局部检查未完成（超预算）",
+        "target_audit_missing": "旧表缺核验结果",
+        "target_self_intersection_evidence": "发现自交、接触或退化证据",
+        "conflicting_shell_audit": "同壳核验结果不一致",
+    }
+    for key, title in zip(sides, ("候选对", "参考壳")):
+        reasons = coverage[key]["reasons"]
+        if reasons:
+            lines.append(f"- {title}未通过或未核验原因：" +
+                         "；".join(f"{reason_labels.get(reason, reason)}={n}"
+                                  for reason, n in reasons.items()) + "。")
+    return lines
 
 
 def to_markdown(doc):
@@ -877,6 +969,8 @@ def to_markdown(doc):
             lines.append("- `%s`（%s）：%s / %s" % (
                 a["id"], a["rule"], a.get("annotator_label") or "—",
                 a.get("reviewer_label") or "—"))
+    if "buried_target_coverage" in doc:
+        lines += _buried_coverage_lines(doc["buried_target_coverage"])
     lines += ["", "## 7. 边界声明", ""]
     lines += ["- %s" % b for b in doc["boundaries"]]
     return "\n".join(lines).rstrip() + "\n"
@@ -922,7 +1016,8 @@ def main(argv=None):
               f["candidates"], f["verified"], f["pending"], f["needs_recheck"],
               f["unlabeled"], act["queued"], len(act["selected"])))
     if not a.json_out and not a.md_out:
-        print(json.dumps({"frame": f, "rules": doc["rules"]},
+        print(json.dumps({"frame": f, "rules": doc["rules"],
+                          "buried_target_coverage": doc["buried_target_coverage"]},
                          ensure_ascii=False, indent=1))
     return 0
 
