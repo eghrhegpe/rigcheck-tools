@@ -82,6 +82,16 @@ def _profile_lane_summary(profiles: dict) -> dict:
     return lanes
 
 
+def _int_or_none(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
 def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict:
     """合并快照资源画像与可选历史样本，返回按测试文件可查询的资源画像。
 
@@ -281,6 +291,7 @@ def normalize_actual(actual, snapshot: dict | None = None, root=None,
             "selected": list(executed), "executed": executed, "skipped": [],
             "unknown": [], "failed": [], "required": required,
             "baseline_verified": verified, "duration_s": None,
+            "run_id": None, "attempt": None,
         }
     if not isinstance(actual, dict):
         raise ValueError("actual 必须是测试列表或报告字典")
@@ -321,6 +332,8 @@ def normalize_actual(actual, snapshot: dict | None = None, root=None,
         "required": required,
         "baseline_verified": verified,
         "duration_s": _num(actual.get("duration_s")),
+        "run_id": _int_or_none(actual.get("run_id")),
+        "attempt": _int_or_none(actual.get("attempt")),
     }
 
 
@@ -379,7 +392,21 @@ def combine_actual_records(records, *, run_id=None, attempt=None) -> dict:
         "unknown": sorted(unknown),
         "failed": sorted(failed),
         "duration_s": round(total, 4),
+        "run_id": _int_or_none(run_id),
+        "attempt": _int_or_none(attempt),
     }
+
+
+def _same_run(act: dict, complete_baseline) -> bool | None:
+    if not isinstance(complete_baseline, dict):
+        return None
+    a_rid = _int_or_none(act.get("run_id"))
+    b_rid = _int_or_none(complete_baseline.get("run_id"))
+    if a_rid is None or b_rid is None:
+        return None
+    a_att = _int_or_none(act.get("attempt")) or 1
+    b_att = _int_or_none(complete_baseline.get("attempt")) or 1
+    return a_rid == b_rid and a_att == b_att
 
 
 def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseline=None) -> dict:
@@ -467,6 +494,13 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "failed_count": len(failed),
             "duration_s": actual_duration,
             "baseline_verified": verified,
+            "run_id": act.get("run_id"),
+            "attempt": act.get("attempt"),
+            "baseline_run_id": (_int_or_none(complete_baseline.get("run_id"))
+                                if isinstance(complete_baseline, dict) else None),
+            "baseline_attempt": (_int_or_none(complete_baseline.get("attempt"))
+                                 if isinstance(complete_baseline, dict) else None),
+            "matches_baseline_run": _same_run(act, complete_baseline),
         },
         "cost_summary": {
             "predicted_full_test_s": predicted_full,
@@ -517,10 +551,15 @@ def render_summary_markdown(payload: dict) -> str:
         lines.append(
             f"- predicted cost by lane: python={cost_lanes.get('python', 0)}s"
             f"；blender={cost_lanes.get('blender', 0)}s")
+    run_note = ""
+    if actual.get("run_id") is not None:
+        run_note = (f"；actual run={actual.get('run_id')}/{actual.get('attempt')}"
+                    f" baseline run={actual.get('baseline_run_id')}/{actual.get('baseline_attempt')}"
+                    f" same_run={actual.get('matches_baseline_run')}")
     lines.append(
         f"- actual: executed={actual.get('executed_count')} / required={actual.get('required_count')}；"
         f"failed={actual.get('failed_count')}；skipped={actual.get('skipped_count')}；"
-        f"unknown={actual.get('unknown_count')}；duration={actual.get('duration_s')}s")
+        f"unknown={actual.get('unknown_count')}；duration={actual.get('duration_s')}s{run_note}")
     ratio = cost.get("actual_over_predicted_ratio")
     lines.append(
         f"- cost calibration: L4 预测 {cost.get('predicted_full_test_s')}s，"
@@ -563,7 +602,11 @@ def main(argv=None) -> int:
     ap.add_argument("--changed", action="append", default=[], help="变更文件相对路径，可重复")
     ap.add_argument("--history", help="可选历史画像 JSON 文件")
     ap.add_argument("--actual-json", help="可选 testrun 报告 JSON（用于预测/实际对照）")
-    ap.add_argument("--artifacts", nargs="+", help="已下载的 CI 报告目录/JSON（按 baseline 的 run/attempt 合并对照）")
+    ap.add_argument("--artifacts", nargs="+", help="已下载的 CI 报告目录/JSON（按 run/attempt 合并对照）")
+    ap.add_argument("--actual-run-id", type=int,
+                    help="可选：用指定 run 的实际报告对照 baseline 的 required_tests（用于验证失败漏检）")
+    ap.add_argument("--actual-attempt", type=int,
+                    help="可选：指定 actual run 的 attempt；缺省取该 run 最大 attempt")
     ap.add_argument("--baseline", help="可选完整基准 JSON（需 verified=true 与 required_tests）")
     ap.add_argument("--out", help="输出对照 JSON 路径")
     ap.add_argument("--summary-md", help="可选：输出可读 Markdown 摘要（适合 GITHUB_STEP_SUMMARY）")
@@ -582,8 +625,23 @@ def main(argv=None) -> int:
                 raise ValueError("--artifacts 对照需要 verified=true 的 --baseline")
             from infrastructure.ci import ci_history as CH
             records = CH.load_report_records(args.artifacts)
-            actual = combine_actual_records(
-                records, run_id=baseline.get("run_id"), attempt=baseline.get("attempt"))
+            if args.actual_run_id is not None:
+                rid = args.actual_run_id
+                att = args.actual_attempt
+                if att is None:
+                    attempts = []
+                    for rec in records:
+                        meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
+                        if CH._to_int(meta.get("run_id")) == rid:
+                            attempts.append(CH._to_int(meta.get("attempt")) or 1)
+                    if not attempts:
+                        raise ValueError(f"artifacts 中没有 run {rid} 的报告")
+                    att = max(attempts)
+            else:
+                rid = baseline.get("run_id")
+                att = (args.actual_attempt if args.actual_attempt is not None
+                       else baseline.get("attempt"))
+            actual = combine_actual_records(records, run_id=rid, attempt=att)
         else:
             actual = read_json(Path(args.actual_json))
         payload = compare_shadow_and_actual(

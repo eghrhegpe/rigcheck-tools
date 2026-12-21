@@ -318,6 +318,57 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertIn("正式 CI 仍全量执行", md)
         self.assertIn("confidence=VERIFIED", pr.call_args.args[0])
 
+    def test_cli_compares_failed_actual_run_against_baseline_required_tests(self):
+        def write_run(run_id, rows):
+            art = (self.root / f"run-{run_id}" / "attempt-1" /
+                   "regression-1-1" / "regression.json")
+            art.parent.mkdir(parents=True, exist_ok=True)
+            art.write_text(json.dumps({"report": rows}), encoding="utf-8")
+            art2 = (self.root / f"run-{run_id}" / "attempt-1" /
+                    "regression-1-2" / "regression.json")
+            art2.parent.mkdir(parents=True, exist_ok=True)
+            art2.write_text(json.dumps({"report": []}), encoding="utf-8")
+
+        write_run(600, [
+            {"path": "tests/test_a.py", "status": "PASS", "_secs": 0.2},
+            {"path": "tests/test_b.py", "status": "PASS", "_secs": 5.0},
+            {"path": "tests/test_slow.py", "status": "PASS", "_secs": 4.0},
+        ])
+        write_run(601, [
+            {"path": "tests/test_a.py", "status": "PASS", "_secs": 0.2},
+            {"path": "tests/test_b.py", "status": "FAIL", "_secs": 5.1},
+            {"path": "tests/test_slow.py", "status": "PASS", "_secs": 4.1},
+        ])
+        baseline_path = self.root / "baseline.json"
+        baseline_path.write_text(json.dumps({
+            "schema": "ci-test-baseline/v1", "verified": True,
+            "run_id": 600, "attempt": 1,
+            "required_tests": ["tests/test_a.py", "tests/test_b.py", "tests/test_slow.py"],
+        }), encoding="utf-8")
+        out = self.root / "failed_shadow_eval.json"
+        summary_md = self.root / "failed_shadow_summary.md"
+        with mock.patch("builtins.print"):
+            rc = SS.main([
+                "--root", str(self.root), "--changed", "core/a.py",
+                "--baseline", str(baseline_path),
+                "--artifacts", str(self.root),
+                "--actual-run-id", "601",
+                "--out", str(out), "--summary-md", str(summary_md),
+            ])
+        self.assertEqual(rc, 0)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(doc["coverage_confidence"], "VERIFIED")
+        self.assertEqual(doc["actual"]["run_id"], 601)
+        self.assertEqual(doc["actual"]["baseline_run_id"], 600)
+        self.assertFalse(doc["actual"]["matches_baseline_run"])
+        self.assertEqual(doc["actual"]["failed_count"], 1)
+        self.assertEqual(doc["layers"]["L0"]["failure_misses"], ["tests/test_b.py"])
+        self.assertEqual(doc["layers"]["L0"]["failure_miss_rate"], 1.0)
+        self.assertEqual(doc["layers"]["L2"]["failure_misses"], [])
+        self.assertEqual(doc["layers"]["L2"]["failure_miss_rate"], 0.0)
+        self.assertIn("actual run=601/1 baseline run=600/1 same_run=False",
+                      summary_md.read_text(encoding="utf-8"))
+
     def test_cli_writes_shadow_report(self):
         snap_path = RF.save_snapshot(self.snap, self.root / ".gate_cache" / "rf.json")
         out = self.root / "shadow.json"

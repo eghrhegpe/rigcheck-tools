@@ -24,6 +24,10 @@ on:
         description: "最近完成的运行数量"
         type: string
         default: "5"
+      actual_run_id:
+        description: "可选：用指定 run 的实际报告对照 verified baseline（用于验证失败漏检）"
+        type: string
+        default: ""
   schedule:
     - cron: '30 18 * * *'
 
@@ -79,6 +83,8 @@ jobs:
             echo "```"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: 用真实历史做 L0–L4 影子对照（不影响正式 CI）
+        env:
+          ACTUAL_RUN_ID: ${{ inputs.actual_run_id }}
         run: |
           set -o pipefail
           if [ ! -f ci-history-out/ci_test_baseline.json ]; then
@@ -91,11 +97,16 @@ jobs:
               if [ -n "$f" ]; then changed+=(--changed "$f"); fi
             done < <(git diff --name-only HEAD^ HEAD)
           fi
+          actual_args=()
+          if [ -n "$ACTUAL_RUN_ID" ]; then
+            actual_args+=(--actual-run-id "$ACTUAL_RUN_ID")
+          fi
           python3 infrastructure/ci/shadow_scheduler.py \
             --root . \
             --history ci-history-out/ci_test_history.json \
             --baseline ci-history-out/ci_test_baseline.json \
             --artifacts ci-history-out/artifacts \
+            "${actual_args[@]}" \
             --out ci-history-out/shadow_eval.json \
             --summary-md ci-history-out/shadow_summary.md \
             "${changed[@]}" 2>&1 | tee ci-history-out/shadow_eval.log
@@ -110,9 +121,11 @@ jobs:
           rec = " ".join(f"{k}={recall.get(k)}" for k in ("L0", "L1", "L2", "L3", "L4"))
           msg = (f"confidence={doc.get('coverage_confidence')} {rec} "
                  f"executed={act.get('executed_count')}/{act.get('required_count')} "
-                 f"failed={act.get('failed_count')} "
+                 f"failed={act.get('failed_count')} skipped={act.get('skipped_count')} "
+                 f"unknown={act.get('unknown_count')} "
                  f"duration={act.get('duration_s')}s "
-                 f"ratio={cost.get('actual_over_predicted_ratio')}")
+                 f"ratio={cost.get('actual_over_predicted_ratio')} "
+                 f"actual_run={act.get('run_id')} baseline_run={act.get('baseline_run_id')}")
           print("::notice title=Shadow Evaluation::" + msg)
           PY
       - name: 上传测试历史
