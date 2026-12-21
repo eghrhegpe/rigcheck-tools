@@ -344,6 +344,54 @@ class TestNlaComboBlender(unittest.TestCase):
             self.assertTrue(res["final"]["state"]["equal"], res["final"]["state"])
             self.assertEqual(res["final"]["state_digest"], res["default_state_digest"])
 
+            aa = res["auto_anim"]
+            self.assertEqual([r["frame"] for r in aa["rows_influence"]], list(range(8, 14)))
+            self.assertEqual([r["frame"] for r in aa["rows_one_side"]], list(range(8, 14)))
+            self.assertEqual([r["frame"] for r in aa["rows_time"]], list(range(8, 14)))
+            for r in aa["rows_influence"]:
+                self.assertTrue(r["match"], r)
+                self.assertEqual(r["diff"], [], r)
+                self.assertTrue(r["curve_overrides_auto"], r)
+                self.assertAlmostEqual(r["eff_low"], r["curve_low"], places=4)
+                if r["eff_high"] is not None:
+                    self.assertAlmostEqual(r["eff_high"], r["curve_high"], places=4)
+                self.assertAlmostEqual(r["strip_infl_low"], r["curve_low"], places=4)
+                self.assertAlmostEqual(r["strip_infl_high"], r["curve_high"], places=4)
+            self.assertEqual(len({r["pose_digest"] for r in aa["rows_influence"]}), 6)
+
+            for r in aa["rows_one_side"]:
+                self.assertTrue(r["match"], r)
+                self.assertEqual(r["diff"], [], r)
+                self.assertAlmostEqual(r["eff_low"], 0.8, places=4)
+                if r["eff_high"] is not None:
+                    self.assertAlmostEqual(r["eff_high"], r["auto_ramp_high"], places=4)
+                self.assertAlmostEqual(r["strip_infl_high"], r["high_curve_readback"],
+                                       places=4)
+            self.assertTrue(any(
+                r["eff_high"] is not None
+                and abs(r["eff_high"] - r["high_curve_readback"]) > 1e-3
+                for r in aa["rows_one_side"]))
+
+            time_rows = aa["rows_time"]
+            self.assertEqual([r["mapped_low"] for r in time_rows],
+                             [10.0, 11.0, 0.0, 1.0, 2.0, 3.0])
+            self.assertEqual([r["mapped_high"] for r in time_rows],
+                             [2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+            self.assertEqual([r["time_cycles"] for r in time_rows],
+                             [False, False, True, True, True, True])
+            for r in time_rows:
+                self.assertTrue(r["match"], r)
+                self.assertEqual(r["diff"], [], r)
+                if r["eff_low"] is not None:
+                    self.assertAlmostEqual(r["eff_low"], r["curve_low"], places=4)
+                else:
+                    self.assertIn(r["mapped_low"], (0.0, 1.0), r)
+                if r["eff_high"] is not None:
+                    self.assertAlmostEqual(r["eff_high"], r["curve_high"], places=4)
+                self.assertAlmostEqual(r["strip_infl_low"], r["curve_low"], places=4)
+                self.assertAlmostEqual(r["strip_infl_high"], r["curve_high"], places=4)
+            self.assertEqual(len({r["pose_digest"] for r in time_rows}), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

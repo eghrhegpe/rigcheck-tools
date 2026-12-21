@@ -886,6 +886,191 @@ final_snap = snapshot_all()
 final_same, final_diff = tolerant_equal(default_snap, final_snap)
 final_state = compare_states(default_snap, final_snap, pose_tol=1e-4)
 
+# ---------- 7) Auto Blend + Animated Influence + Animated Strip Time 组合 ----------
+# Blender 5.2 实测：use_animated_influence=True 时该 Strip 的有效权重取 influence 曲线，
+# 覆盖 Auto Blend 自动斜坡；同轨另一条 Strip 仍按自己的开关使用 Auto Blend 斜坡。
+AUTO_ANIM_FRAMES = list(range(8, 14))
+AUTO_ANIM_INFL_LOW = ((1.0, 0.2), (8.0, 0.2), (13.0, 0.8), (20.0, 0.8))
+AUTO_ANIM_INFL_HIGH = ((1.0, 0.9), (8.0, 0.9), (13.0, 0.1), (20.0, 0.1))
+AUTO_ANIM_LOW_CONST = ((1.0, 0.8), (20.0, 0.8))
+AUTO_ANIM_TIME_LOW = ((8.0, 11.0), (13.0, 16.0))
+AUTO_ANIM_TIME_HIGH = ((8.0, 2.0), (13.0, 7.0))
+
+
+def auto_ramp_weights(f):
+    w_low = 1.0 if f <= 8 else (max(0.0, (13.0 - f) / 5.0) if f < 13 else 0.0)
+    w_high = 0.0 if f <= 8 else (min(1.0, (f - 8.0) / 5.0) if f < 13 else
+                                 (1.0 if f <= 18 else 0.0))
+    return w_low, w_high
+
+
+def write_auto_influence(strip, keys):
+    strip.use_animated_influence = True
+    fc = strip.fcurves.find("influence")
+    if fc is None:
+        raise RuntimeError("strip.fcurves['influence'] missing after enabling animated influence")
+    fc.keyframe_points.clear()
+    for frame, value in keys:
+        kp = fc.keyframe_points.insert(float(frame), float(value))
+        kp.interpolation = "LINEAR"
+    fc.update()
+
+
+def configure_auto_anim(frame, low_time=False, high_time=False):
+    ad.action = DRIVER
+    ad.action_slot = DRIVER_SLOT
+    ad.use_nla = True
+    for t in ad.nla_tracks:
+        t.mute = t.name not in ("auto_low_track", "auto_high_track")
+        for st in t.strips:
+            st.mute = False
+    # use_auto_blend False→True 需重新触发，否则 blend_in/out 被清零后不再计算斜坡。
+    for st in (AUTO_LOW, AUTO_HIGH):
+        st.use_auto_blend = False
+        st.blend_in = 0.0
+        st.blend_out = 0.0
+        st.use_animated_time = bool(low_time if st is AUTO_LOW else high_time)
+    reset_pose()
+    eval_at(5)
+    AUTO_LOW.use_auto_blend = True
+    AUTO_HIGH.use_auto_blend = True
+    reset_pose()
+    steady(frame)
+
+
+_auto_direct_cache = {}
+
+
+def auto_direct_capture(action_name, action_frame):
+    key = (action_name, round(float(action_frame), 5))
+    if key in _auto_direct_cache:
+        return _auto_direct_cache[key]
+    act = bpy.data.actions[action_name]
+    ad.action = act
+    ad.action_slot = slot_for(act)
+    ad.use_nla = False
+    for t in ad.nla_tracks:
+        t.mute = True
+    reset_pose()
+    f = float(action_frame)
+    if abs(f - round(f)) < 1e-8 and f >= 1.0:
+        eval_at(int(round(f)))
+    else:
+        eval_fraction(f)
+    cap = capture()
+    _auto_direct_cache[key] = cap
+    return cap
+
+
+def _auto_exp_row(f, low_act_frame, high_act_frame, w_low, w_high,
+                  low_time=False, high_time=False):
+    configure_auto_anim(f, low_time=low_time, high_time=high_time)
+    snap = snapshot_all()
+    raw_cap = capture()
+    low_cap = auto_direct_capture("combo_auto_low", low_act_frame)
+    high_cap = auto_direct_capture("combo_auto_high", high_act_frame)
+    expected = expected_auto_pose(f, low_cap, high_cap, w_low, w_high)
+    observed = local_subset({"local": {b: (tuple(snap["euler"][b]), tuple(snap["location"][b]))
+                                       for b in CHECK_BONES}})
+    same, diff = tolerant_equal(observed, expected)
+    low_raw = low_cap["local"]["DEF-thigh.L"][0][0]
+    high_raw = high_cap["local"]["DEF-upper_arm.R"][0][0]
+    low_obs = raw_cap["local"]["DEF-thigh.L"][0][0]
+    high_obs = raw_cap["local"]["DEF-upper_arm.R"][0][0]
+    eff_low = (low_obs / low_raw) if abs(low_raw) > 1e-9 else None
+    eff_high = (high_obs / high_raw) if abs(high_raw) > 1e-9 else None
+    return {
+        "frame": f, "low_action_frame": low_act_frame, "high_action_frame": high_act_frame,
+        "w_low": round(float(w_low), 5), "w_high": round(float(w_high), 5),
+        "eff_low": None if eff_low is None else round(float(eff_low), 5),
+        "eff_high": None if eff_high is None else round(float(eff_high), 5),
+        "strip_infl_low": round(float(AUTO_LOW.influence), 5),
+        "strip_infl_high": round(float(AUTO_HIGH.influence), 5),
+        "match": same, "diff": diff,
+        "pose_digest": pose_digest(snap),
+    }
+
+
+# 7a) 两侧 Animated Influence：曲线覆盖 Auto Blend 斜坡
+write_auto_influence(AUTO_LOW, AUTO_ANIM_INFL_LOW)
+write_auto_influence(AUTO_HIGH, AUTO_ANIM_INFL_HIGH)
+AUTO_LOW.use_animated_time_cyclic = False
+AUTO_HIGH.use_animated_time_cyclic = False
+rows_auto_anim_infl = []
+for f in AUTO_ANIM_FRAMES:
+    w_low = curve_value(AUTO_ANIM_INFL_LOW, f)
+    w_high = curve_value(AUTO_ANIM_INFL_HIGH, f)
+    ramp_low, ramp_high = auto_ramp_weights(f)
+    row = _auto_exp_row(f, f, f - 7, w_low, w_high)
+    row.update({
+        "curve_low": round(w_low, 5), "curve_high": round(w_high, 5),
+        "auto_ramp_low": round(ramp_low, 5), "auto_ramp_high": round(ramp_high, 5),
+        "curve_overrides_auto": bool(
+            row["match"]
+            and not ((row["eff_low"] is None or abs(row["eff_low"] - ramp_low) <= 1e-4)
+                     and (row["eff_high"] is None
+                          or abs(row["eff_high"] - ramp_high) <= 1e-4))),
+    })
+    rows_auto_anim_infl.append(row)
+
+# 7b) 单侧 Animated Influence：低轨曲线覆盖，高轨关闭开关仍走 Auto Blend 斜坡
+write_auto_influence(AUTO_LOW, AUTO_ANIM_LOW_CONST)
+AUTO_HIGH.use_animated_influence = False
+AUTO_LOW.use_animated_time = False
+AUTO_HIGH.use_animated_time = False
+rows_auto_anim_one_side = []
+for f in AUTO_ANIM_FRAMES:
+    ramp_low, ramp_high = auto_ramp_weights(f)
+    row = _auto_exp_row(f, f, f - 7, curve_value(AUTO_ANIM_LOW_CONST, f), ramp_high)
+    row.update({
+        "curve_low": round(curve_value(AUTO_ANIM_LOW_CONST, f), 5),
+        "auto_ramp_high": round(ramp_high, 5),
+        "high_curve_readback": round(curve_value(AUTO_ANIM_INFL_HIGH, f), 5),
+    })
+    rows_auto_anim_one_side.append(row)
+
+# 7c) 两侧 Animated Influence + 低轨 Cyclic / 高轨非 Cyclic Animated Strip Time
+write_auto_influence(AUTO_LOW, AUTO_ANIM_INFL_LOW)
+write_auto_influence(AUTO_HIGH, AUTO_ANIM_INFL_HIGH)
+AUTO_LOW.use_animated_time = True
+AUTO_LOW.use_animated_time_cyclic = True
+AUTO_HIGH.use_animated_time = True
+AUTO_HIGH.use_animated_time_cyclic = False
+for strip, trk, stp, keys in (
+        (AUTO_LOW, "auto_low_track", "auto_low_strip", AUTO_ANIM_TIME_LOW),
+        (AUTO_HIGH, "auto_high_track", "auto_high_strip", AUTO_ANIM_TIME_HIGH)):
+    path = 'animation_data.nla_tracks["%s"].strips["%s"].strip_time' % (trk, stp)
+    ad.action = DRIVER
+    ad.action_slot = DRIVER_SLOT
+    ad.use_nla = True
+    for frame, value in keys:
+        strip.strip_time = float(value)
+        if not arm.keyframe_insert(data_path=path, frame=float(frame)):
+            raise RuntimeError("strip_time keyframe insert failed: %s" % path)
+for layer in DRIVER.layers:
+    for st in layer.strips:
+        for cb in st.channelbags:
+            for fc in cb.fcurves:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "LINEAR"
+rows_auto_anim_time = []
+for f in AUTO_ANIM_FRAMES:
+    t_low = curve_value(AUTO_ANIM_TIME_LOW, f)
+    t_high = curve_value(AUTO_ANIM_TIME_HIGH, f)
+    mapped_low = wrap_cyclic(t_low, 1.0, 13.0)
+    mapped_high = float(t_high)
+    w_low = curve_value(AUTO_ANIM_INFL_LOW, f)
+    w_high = curve_value(AUTO_ANIM_INFL_HIGH, f)
+    row = _auto_exp_row(f, mapped_low, mapped_high, w_low, w_high,
+                        low_time=True, high_time=True)
+    row.update({
+        "strip_time_low": round(t_low, 5), "strip_time_high": round(t_high, 5),
+        "mapped_low": round(mapped_low, 5), "mapped_high": round(mapped_high, 5),
+        "curve_low": round(w_low, 5), "curve_high": round(w_high, 5),
+        "time_cycles": t_low >= 13.0,
+    })
+    rows_auto_anim_time.append(row)
+
 result = {
     "fixture": fixture_info,
     "default_anim": default_anim,
@@ -915,6 +1100,18 @@ result = {
     "mid_naive_rows": mid_naive_rows,
     "composite_rows": comp_rows,
     "audit_rows": audit_rows,
+    "auto_anim": {
+        "curves": {
+            "influence_low": [list(k) for k in AUTO_ANIM_INFL_LOW],
+            "influence_high": [list(k) for k in AUTO_ANIM_INFL_HIGH],
+            "low_const": [list(k) for k in AUTO_ANIM_LOW_CONST],
+            "time_low": [list(k) for k in AUTO_ANIM_TIME_LOW],
+            "time_high": [list(k) for k in AUTO_ANIM_TIME_HIGH],
+        },
+        "rows_influence": rows_auto_anim_infl,
+        "rows_one_side": rows_auto_anim_one_side,
+        "rows_time": rows_auto_anim_time,
+    },
     "final": {"equal": final_same, "diff": final_diff,
               "state_digest": full_digest(final_snap, short=16),
               "state": final_state},
