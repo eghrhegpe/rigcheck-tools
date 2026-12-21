@@ -37,12 +37,14 @@ permissions:
 
 jobs:
   history:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # 成功 run 生成 verified 基准并做完整对照；失败 run 仍采集历史，并用其实际报告做失败漏检诊断。
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          # 对于 workflow_run，检出触发该事件的 CI 提交，保证期望测试清单与 changed diff 对得上。
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
@@ -85,11 +87,26 @@ jobs:
       - name: 用真实历史做 L0–L4 影子对照（不影响正式 CI）
         env:
           ACTUAL_RUN_ID: ${{ inputs.actual_run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -o pipefail
-          if [ ! -f ci-history-out/ci_test_baseline.json ]; then
+          baseline_args=()
+          if [ -f ci-history-out/ci_test_baseline.json ]; then
+            baseline_args+=(--baseline ci-history-out/ci_test_baseline.json)
+          fi
+          actual_args=()
+          if [ -n "$ACTUAL_RUN_ID" ]; then
+            actual_args+=(--actual-run-id "$ACTUAL_RUN_ID")
+          elif [ "$EVENT_CONCLUSION" = "failure" ] && [ -n "$EVENT_RUN_ID" ]; then
+            actual_args+=(--actual-run-id "$EVENT_RUN_ID")
+          fi
+          if [ ${#baseline_args[@]} -eq 0 ] && [ ${#actual_args[@]} -eq 0 ]; then
             echo "baseline unverified; skip shadow evaluation"
             exit 0
+          fi
+          if [ ${#baseline_args[@]} -eq 0 ]; then
+            echo "baseline unverified; run failure diagnostic against actual run only"
           fi
           changed=()
           if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
@@ -97,15 +114,11 @@ jobs:
               if [ -n "$f" ]; then changed+=(--changed "$f"); fi
             done < <(git diff --name-only HEAD^ HEAD)
           fi
-          actual_args=()
-          if [ -n "$ACTUAL_RUN_ID" ]; then
-            actual_args+=(--actual-run-id "$ACTUAL_RUN_ID")
-          fi
           python3 infrastructure/ci/shadow_scheduler.py \
             --root . \
             --history ci-history-out/ci_test_history.json \
-            --baseline ci-history-out/ci_test_baseline.json \
             --artifacts ci-history-out/artifacts \
+            "${baseline_args[@]}" \
             "${actual_args[@]}" \
             --out ci-history-out/shadow_eval.json \
             --summary-md ci-history-out/shadow_summary.md \
@@ -122,10 +135,13 @@ jobs:
           layers = doc.get("layers") or {}
           l0 = layers.get("L0") or {}
           fail_eval = "yes" if act.get("failure_miss_evaluable") else "no"
+          miss = " ".join(
+              f"{k}={len((layers.get(k) or {}).get('failure_misses') or [])}"
+              for k in ("L0", "L1", "L2", "L3"))
           msg = (f"confidence={doc.get('coverage_confidence')} {rec} "
                  f"L0_exec={l0.get('executed_recall')} "
                  f"executed={act.get('executed_count')}/{act.get('required_count')} "
-                 f"failed={act.get('failed_count')} fail_eval={fail_eval} "
+                 f"failed={act.get('failed_count')} fail_eval={fail_eval} misses[{miss}] "
                  f"skipped={act.get('skipped_count')} unknown={act.get('unknown_count')} "
                  f"duration={act.get('duration_s')}s "
                  f"ratio={cost.get('actual_over_predicted_ratio')} "

@@ -632,8 +632,6 @@ def main(argv=None) -> int:
     if args.artifacts or args.actual_json:
         baseline = read_json(Path(args.baseline)) if args.baseline else None
         if args.artifacts:
-            if not isinstance(baseline, dict) or not baseline.get("verified"):
-                raise ValueError("--artifacts 对照需要 verified=true 的 --baseline")
             from infrastructure.ci import ci_history as CH
             records = CH.load_report_records(args.artifacts)
             if args.actual_run_id is not None:
@@ -649,6 +647,9 @@ def main(argv=None) -> int:
                         raise ValueError(f"artifacts 中没有 run {rid} 的报告")
                     att = max(attempts)
             else:
+                if not isinstance(baseline, dict) or not baseline.get("verified"):
+                    raise ValueError("--artifacts 对照需要 verified=true 的 --baseline，"
+                                     "或显式提供 --actual-run-id 做失败诊断")
                 rid = baseline.get("run_id")
                 att = (args.actual_attempt if args.actual_attempt is not None
                        else baseline.get("attempt"))
