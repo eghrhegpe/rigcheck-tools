@@ -119,8 +119,8 @@ window.addEventListener("error", function (ev) {
         <div id="vViewStage" role="tabpanel" tabindex="0" hidden>
           <section id="v3dG1Card" class="evidence-card" aria-label="缺陷证据" hidden></section>
           <div id="v3dPick" class="segmented v3dpick" data-testid="vw-variant-3d-pick" role="group" aria-label="3D 显示变体" hidden></div>
-          <div id="v3dHost" class="v3d-host" data-testid="vw-variant-3d-host" hidden>
-            <div id="vPanel" class="vpanel" data-testid="vw-variant-3d-panel">
+          <div id="v3dHost" class="v3d-host workbench" data-testid="vw-variant-3d-host" hidden>
+            <div id="vPanel" class="vpanel workbench-side" data-testid="vw-variant-3d-panel">
               <div id="v3dG1TraceHost"></div>
               <div id="v3dSummary" class="vsummary">—</div>
               <div id="vResTag" data-testid="vw-variant-res" style="display:none;margin:-2px 0 7px;font-size:12px;line-height:1.5"></div>
@@ -139,32 +139,54 @@ window.addEventListener("error", function (ev) {
 <!-- 统一的「拖动 · 缩放 · 点选」提示。 -->
               <div class="vhint">拖动旋转 · 滚轮缩放 · 点连通块看判据</div>
             </div>
-<!-- 白模和形变共用右侧检查器，左栏只放对象与提示。 -->
-            <div id="vDock" class="d3d-dock" data-testid="vw-variant-dock">
-              <div class="d3d-pillbox"><div id="vModes" class="dmode d3d-modes" role="radiogroup" aria-label="白模诊断模式">
-                <label><input type="radio" name="vMode" value="clay" data-testid="vw-vmode-clay"><span>素模</span></label>
-                <label><input type="radio" name="vMode" value="edge" data-testid="vw-vmode-edge"><span>缺陷边</span></label>
-                <label><input type="radio" name="vMode" value="comp" data-testid="vw-vmode-comp"><span>连通块</span></label>
-                <label><input type="radio" name="vMode" value="sus" data-testid="vw-vmode-sus" title="整件按分级上色，不是缺陷位置"><span>分级总览</span></label>
-                <label><input type="radio" name="vMode" value="flags" data-testid="vw-vmode-flags"><span>判据分色</span></label>
-                <label><input type="radio" name="vMode" value="band" data-testid="vw-vmode-band"><span>高度带</span></label>
-              </div></div>
-              <button type="button" id="vFoldBtn" class="d3d-dock-btn d3d-fold" data-testid="vw-variant-fold"
-                aria-pressed="false" aria-controls="vPanel" title="收起诊断面板，为模型让出空间；再点展开">收起诊断 ⟨</button>
-              <button type="button" id="vDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="vDockBody">图层 / 图例 ▾</button>
-              <div id="vDockBody" class="d3d-dock-body" hidden>
-                <details class="layer-section" open><summary>颜色与判读图例</summary>
-                  <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div></details>
-                <details class="layer-section" open><summary>显示与视角</summary>
-                  <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
-                    <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
-                    <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
-                  </div>
-                  <div id="vViews" class="seg-modes" role="group" aria-label="白模视角" style="margin-top:7px">
-                    <button class="vview" data-view="front">正视图</button>
-                    <button class="vview" data-view="side">侧视图</button>
-                    <button class="vview" data-view="back">背视图</button>
-                  </div></details>
+<!-- 白模与形变共用同一套工作台原语：左栏只放对象与提示，右侧是 40/250px 工具轨。 -->
+            <div id="vDock" class="d3d-dock workbench-rail" role="complementary" aria-label="白模工具轨"
+              data-testid="vw-variant-dock">
+              <div class="workbench-rail-head">
+                <span class="workbench-rail-title">工具</span>
+                <button type="button" id="vRailToggle" class="d3d-rail-toggle" data-testid="vw-variant-rail-toggle"
+                  aria-expanded="false" aria-controls="vRailBody" aria-label="展开工具轨" title="展开工具轨">‹</button>
+              </div>
+              <div class="workbench-rail-icons" role="group" aria-label="工具轨快捷入口">
+                <button type="button" class="workbench-rail-icon" data-rail-action="mode" aria-label="展开诊断模式" title="诊断模式">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="fill" d="M12 4a8 8 0 0 1 0 16z"/></svg>
+                </button>
+                <button type="button" class="workbench-rail-icon" data-rail-action="layers" aria-label="展开显示与视角" title="显示与视角">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3-9 5 9 5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+                </button>
+                <button type="button" class="workbench-rail-icon" data-rail-action="legend" aria-label="展开颜色与判读图例" title="图例">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle class="fill" cx="8" cy="7" r="2"/><circle class="fill" cx="15" cy="12" r="2"/><circle class="fill" cx="10" cy="17" r="2"/></svg>
+                </button>
+                <button type="button" class="workbench-rail-icon" data-rail-action="panel" aria-label="切换诊断栏显示" title="切换诊断栏">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+                </button>
+              </div>
+              <div id="vRailBody" class="workbench-rail-body">
+                <div class="d3d-pillbox"><div id="vModes" class="dmode d3d-modes" role="radiogroup" aria-label="白模诊断模式">
+                  <label><input type="radio" name="vMode" value="clay" data-testid="vw-vmode-clay"><span>素模</span></label>
+                  <label><input type="radio" name="vMode" value="edge" data-testid="vw-vmode-edge"><span>缺陷边</span></label>
+                  <label><input type="radio" name="vMode" value="comp" data-testid="vw-vmode-comp"><span>连通块</span></label>
+                  <label><input type="radio" name="vMode" value="sus" data-testid="vw-vmode-sus" title="整件按分级上色，不是缺陷位置"><span>分级总览</span></label>
+                  <label><input type="radio" name="vMode" value="flags" data-testid="vw-vmode-flags"><span>判据分色</span></label>
+                  <label><input type="radio" name="vMode" value="band" data-testid="vw-vmode-band"><span>高度带</span></label>
+                </div></div>
+                <button type="button" id="vFoldBtn" class="d3d-dock-btn d3d-fold" data-testid="vw-variant-fold"
+                  aria-pressed="false" aria-controls="vPanel" title="收起诊断面板，为模型让出空间；再点展开">收起诊断 ⟨</button>
+                <button type="button" id="vDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="vDockBody">图层 / 图例 ▾</button>
+                <div id="vDockBody" class="d3d-dock-body" hidden>
+                  <details class="layer-section" open><summary>颜色与判读图例</summary>
+                    <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div></details>
+                  <details class="layer-section" open><summary>显示与视角</summary>
+                    <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
+                      <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
+                      <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
+                    </div>
+                    <div id="vViews" class="seg-modes" role="group" aria-label="白模视角" style="margin-top:7px">
+                      <button class="vview" data-view="front">正视图</button>
+                      <button class="vview" data-view="side">侧视图</button>
+                      <button class="vview" data-view="back">背视图</button>
+                    </div></details>
+                </div>
               </div>
             </div>
           </div>
@@ -206,8 +228,8 @@ window.addEventListener("error", function (ev) {
           <div id="dPoseTable" data-testid="vw-defect-pose-table"></div>
         </div>
 
-        <div id="dViewStage" class="dview dstage" role="tabpanel" tabindex="0" hidden data-testid="vw-defect-stage">
-          <div id="panel" data-testid="vw-defect-panel">
+        <div id="dViewStage" class="dview dstage workbench" role="tabpanel" tabindex="0" hidden data-testid="vw-defect-stage">
+          <div id="panel" class="workbench-side" data-testid="vw-defect-panel">
             <div class="list-heading"><span>姿态序列 · 按最坏形变排序</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
             <div class="pose-filter">
               <input id="poseSearch" type="search" data-testid="vw-pose-search" placeholder="筛姿态 / 主骨" aria-label="筛选姿态（名称或主骨）">
@@ -216,28 +238,48 @@ window.addEventListener("error", function (ev) {
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
           </div>
 <!-- 工作台三栏：姿态序列 | 画布 + 底部审查条 | 工具轨（40px 收起 / 250px 展开，宽度计入视口）。 -->
-          <div id="dDock" class="d3d-dock d-toolrail" role="complementary" aria-label="3D 工具轨"
+          <div id="dStageCol" class="dstage-col workbench-main">
+          <div id="viewport" class="workbench-stage" data-testid="vw-viewport">
+            <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 视图（读数加载中）"></canvas>
+            <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
+            <div class="viewport-hint" data-stage="defect">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
+<!-- UV 密度模式下，2D 岛分布与 3D 联动。 -->
+            <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
+              <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>
+              <canvas id="uv2dCanvas" data-testid="vw-uv2d-canvas" width="280" height="280"
+                      role="img" aria-label="UV 岛分布，按密度着色，悬停高亮对应 3D 面"></canvas>
+              <div id="uv2dInfo" class="uv2d-info" data-testid="vw-uv2d-info">—</div>
+            </div>
+            <div id="tip" aria-hidden="true"></div>
+          </div>
+          <div id="dReviewStrip" class="d-review-strip workbench-review" role="region" aria-label="姿态与缺陷审查"
+            data-testid="vw-defect-reviewstrip">
+            <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
+            <div id="hlTrace" class="hl-trace" data-testid="vw-hl-trace" hidden></div>
+          </div>
+          </div>
+          <div id="dDock" class="d3d-dock workbench-rail" role="complementary" aria-label="3D 工具轨"
             data-testid="vw-defect-dock">
-            <div class="d-toolrail-head">
-              <span class="d-toolrail-title">工具</span>
+            <div class="workbench-rail-head">
+              <span class="workbench-rail-title">工具</span>
               <button type="button" id="dRailToggle" class="d3d-rail-toggle" data-testid="vw-defect-rail-toggle"
                 aria-expanded="false" aria-controls="dRailBody" aria-label="展开工具轨" title="展开工具轨">‹</button>
             </div>
-            <div class="d-rail-icons" role="group" aria-label="工具轨快捷入口">
-              <button type="button" class="d-rail-icon" data-rail-action="mode" aria-label="展开着色工具" title="着色">
+            <div class="workbench-rail-icons" role="group" aria-label="工具轨快捷入口">
+              <button type="button" class="workbench-rail-icon" data-rail-action="mode" aria-label="展开着色工具" title="着色">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="fill" d="M12 4a8 8 0 0 1 0 16z"/></svg>
               </button>
-              <button type="button" class="d-rail-icon" data-rail-action="layers" aria-label="展开显示图层" title="显示图层">
+              <button type="button" class="workbench-rail-icon" data-rail-action="layers" aria-label="展开显示图层" title="显示图层">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3-9 5 9 5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
               </button>
-              <button type="button" class="d-rail-icon" data-rail-action="legend" aria-label="展开颜色与判读图例" title="图例">
+              <button type="button" class="workbench-rail-icon" data-rail-action="legend" aria-label="展开颜色与判读图例" title="图例">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle class="fill" cx="8" cy="7" r="2"/><circle class="fill" cx="15" cy="12" r="2"/><circle class="fill" cx="10" cy="17" r="2"/></svg>
               </button>
-              <button type="button" class="d-rail-icon" data-rail-action="panel" aria-label="切换姿态栏显示" title="切换姿态栏">
+              <button type="button" class="workbench-rail-icon" data-rail-action="panel" aria-label="切换姿态栏显示" title="切换姿态栏">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
               </button>
             </div>
-            <div id="dRailBody" class="d-toolrail-body">
+            <div id="dRailBody" class="workbench-rail-body">
             <div class="dmode d3d-modes" role="radiogroup" aria-label="着色" data-testid="vw-dmode-group">
               <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
               <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"><span>热力</span></label>
@@ -268,26 +310,6 @@ window.addEventListener("error", function (ev) {
               </div></details>
             </div>
             </div>
-          </div>
-          <div id="dStageCol" class="dstage-col">
-          <div id="viewport" data-testid="vw-viewport">
-            <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 视图（读数加载中）"></canvas>
-            <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
-            <div class="viewport-hint" data-stage="defect">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
-<!-- UV 密度模式下，2D 岛分布与 3D 联动。 -->
-            <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
-              <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>
-              <canvas id="uv2dCanvas" data-testid="vw-uv2d-canvas" width="280" height="280"
-                      role="img" aria-label="UV 岛分布，按密度着色，悬停高亮对应 3D 面"></canvas>
-              <div id="uv2dInfo" class="uv2d-info" data-testid="vw-uv2d-info">—</div>
-            </div>
-            <div id="tip" aria-hidden="true"></div>
-          </div>
-          <div id="dReviewStrip" class="d-review-strip" role="region" aria-label="姿态与缺陷审查"
-            data-testid="vw-defect-reviewstrip">
-            <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
-            <div id="hlTrace" class="hl-trace" data-testid="vw-hl-trace" hidden></div>
-          </div>
           </div>
         </div>
 
@@ -331,8 +353,8 @@ window.addEventListener("error", function (ev) {
         <div id="uvViewRead" data-testid="vw-uv-view-read" class="uv-vpane" role="tabpanel">
           <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
 <!-- UV 判读就地 3D，借形变页的视口。 -->
-          <div id="uv3dHost" class="uv3d-host" data-testid="vw-uv-3d-host" hidden>
-            <div class="uv3d-bar">
+          <div id="uv3dHost" class="uv3d-host workbench workbench--stack" data-testid="vw-uv-3d-host" hidden>
+            <div class="uv3d-bar workbench-review">
               <b id="uv3dName">—</b><span id="uv3dMeta" class="uv3d-meta"></span>
               <span class="uv3d-spacer"></span>
               <span class="uv3d-modes" role="radiogroup" aria-label="UV 判读 3D 模式">
@@ -350,8 +372,8 @@ window.addEventListener("error", function (ev) {
           <div id="uvBridgeBody" data-testid="vw-uv-bridge-body"></div>
         </div>
         <div id="uvViewArea" data-testid="vw-uv-view-area" class="uv-vpane" role="tabpanel" hidden>
-          <div id="uvArea3dHost" class="uv3d-host" data-testid="vw-uv-area3d-host" hidden>
-            <div class="uv3d-bar">
+          <div id="uvArea3dHost" class="uv3d-host workbench workbench--stack" data-testid="vw-uv-area3d-host" hidden>
+            <div class="uv3d-bar workbench-review">
               <b id="uvArea3dName">—</b><span id="uvArea3dMeta" class="uv3d-meta"></span>
               <span class="uv3d-spacer"></span>
               <button type="button" id="uvAreaFront" data-testid="vw-uv-area3d-front" title="按面积图例的正视看">正视</button>

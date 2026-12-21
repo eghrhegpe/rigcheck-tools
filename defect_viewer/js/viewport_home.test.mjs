@@ -29,8 +29,19 @@ function element(id) {
       child.parentElement = this;
       this.children.unshift(child);
     },
-    querySelector() {
-      return null;
+    insertBefore(child, before) {
+      if (child.parentElement) {
+        child.parentElement.children = child.parentElement.children.filter(x => x !== child);
+      }
+      child.parentElement = this;
+      const at = this.children.indexOf(before);
+      if (at < 0) this.children.push(child);
+      else this.children.splice(at, 0, child);
+      return child;
+    },
+    querySelector(selector) {
+      const names = selector.split(',').map(s => s.trim().replace(/^\./, ''));
+      return this.children.find(child => names.some(name => child.classList.contains(name))) || null;
     },
   };
 }
@@ -106,4 +117,51 @@ test('a viewport taller than its pane fills the visible region without overscrol
   assert.equal(ctrl.revealVariantViewport(), true);
   assert.equal(pane.scrollTop, 439);
   assert.equal(ctrl.revealVariantViewport(), false);
+});
+
+test('borrowing the viewport inserts it before a workbench rail', () => {
+  const viewport = element('viewport');
+  const variantHost = element('v3dHost');
+  const rail = element('vDock');
+  rail.classList.add('workbench-rail');
+  variantHost.hidden = true;
+  variantHost.appendChild(rail);
+  const pane = element('pane-variant');
+
+  const nodes = new Map([
+    ['viewport', viewport],
+    ['v3dHost', variantHost],
+    ['vDock', rail],
+    ['pane-variant', pane],
+  ]);
+  const controller = createViewportController({
+    $: id => nodes.get(id),
+    getTab: () => 'variant',
+    getVtab: () => '3d',
+  });
+
+  assert.equal(controller.borrow3DToVariant(), true);
+  assert.deepEqual(variantHost.children, [viewport, rail]);
+});
+
+test('borrowing the viewport into a stack inserts it above the review bar', () => {
+  const viewport = element('viewport');
+  const uvHost = element('uv3dHost');
+  const bar = element('uvbar');
+  bar.classList.add('workbench-review');
+  uvHost.hidden = true;
+  uvHost.appendChild(bar);
+
+  const nodes = new Map([
+    ['viewport', viewport],
+    ['uv3dHost', uvHost],
+  ]);
+  const controller = createViewportController({
+    $: id => nodes.get(id),
+    getTab: () => 'uv',
+    getVtab: () => 'read',
+  });
+
+  assert.equal(controller.borrowViewport(uvHost, 'uv'), true);
+  assert.deepEqual(uvHost.children, [viewport, bar]);
 });

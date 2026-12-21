@@ -4221,7 +4221,6 @@ function exitQuad() {
   if (!quadOn) return;
   quadOn = false;
   $('viewport').classList.remove('quad-on');
-  $('v3dHost').classList.remove('quad-dock');   // dock 回右上角
   $('v3dSummary').innerHTML = quadMeta.length ? '已退出对比。点「3D」tab 看单版。' : '—';
   const rb = resBadge(D?.resolution);            // 单版分辨率行随单版视图回来
   $('vResTag').style.display = rb.hidden ? 'none' : '';
@@ -4273,7 +4272,6 @@ async function toggleQuad() {
     quadOn = true;
     borrow3DToVariant();
     $('viewport').classList.add('quad-on');
-    $('v3dHost').classList.add('quad-dock');     // dock 挪到底部，别压右上象限（720p 实测挡 38%）
     $('vResTag').style.display = 'none';         // 单版分辨率行不属于四版对比，退出时恢复
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">多模同框</b><br>${vs.length} 版并排 · 同步转/缩<br>
       <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}；分辨率/面数判词只随单版看，点「3D」回单版。</span>`;
@@ -4463,10 +4461,10 @@ function wire3DFold(btnId, hostId, label = '左栏') {
 }
 wire3DFold('dFoldBtn', 'dViewStage');
 wire3DFold('vFoldBtn', 'v3dHost', '诊断');
-function wireToolRail() {
-  const dock = $('dDock'), btn = $('dRailToggle');
+function wireWorkbenchRail({ dockId, toggleId, bodyId, panelBtnId, modeName, layersBtnId }) {
+  const dock = $(dockId), btn = $(toggleId);
   if (!dock || !btn) return;
-  const body = $('dRailBody');
+  const body = $(bodyId);
   const apply = open => {
     dock.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
@@ -4484,18 +4482,23 @@ function wireToolRail() {
     actionBtn.onclick = () => {
       const action = actionBtn.dataset.railAction;
       if (action === 'panel') {
-        $('dFoldBtn')?.click();
+        $(panelBtnId)?.click();
         requestAnimationFrame(resize);
         return;
       }
       apply(true);
       if (action === 'mode') {
-        dock.querySelector('input[name="dmode"]:checked')?.focus();
+        const modes = dock.querySelectorAll(`input[name="${modeName}"]`);
+        ([...modes].find(m => m.checked) || modes[0])?.focus();
         return;
       }
-      const layerBtn = $('dDockBtn'), layerBody = $('dDockBody');
+      const layerBtn = $(layersBtnId);
+      const layerBody = layerBtn?.getAttribute('aria-controls') ? $(layerBtn.getAttribute('aria-controls')) : null;
       if (layerBody?.hidden) layerBtn?.click();
-      const section = dock.querySelectorAll('details')[action === 'legend' ? 1 : 0];
+      const section = [...dock.querySelectorAll('details')].find(d => {
+        const title = d.querySelector('summary')?.textContent || '';
+        return action === 'legend' ? title.includes('图例') : (title.includes('显示') || title.includes('图层'));
+      });
       if (section) {
         section.open = true;
         section.scrollIntoView({ block: 'nearest' });
@@ -4514,7 +4517,10 @@ function wireToolRail() {
   });
   apply(false);
 }
-wireToolRail();
+wireWorkbenchRail({ dockId: 'dDock', toggleId: 'dRailToggle', bodyId: 'dRailBody',
+  panelBtnId: 'dFoldBtn', modeName: 'dmode', layersBtnId: 'dDockBtn' });
+wireWorkbenchRail({ dockId: 'vDock', toggleId: 'vRailToggle', bodyId: 'vRailBody',
+  panelBtnId: 'vFoldBtn', modeName: 'vMode', layersBtnId: 'vDockBtn' });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && curAsset?.dir) cacheDel('partmap', curAsset.dir);
 });

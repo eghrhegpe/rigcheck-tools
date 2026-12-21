@@ -19,6 +19,13 @@ export function createViewportController({ $, getTab, getVtab }) {
 
   const whiteStageActive = () => (getTab() === 'variant' && getVtab() === '3d') || borrower === 'uv';
 
+  // 工作台里视口排在审查条/工具轨之前；无标记的宿主保持旧的追加行为。
+  function mountViewport(host, vp) {
+    const before = host.querySelector?.('.workbench-review, .workbench-rail');
+    if (before) host.insertBefore(vp, before);
+    else host.appendChild(vp);
+  }
+
   function borrowViewport(host, who) {
     const vp = $('viewport');
     if (!host || !vp) return false;
@@ -27,7 +34,7 @@ export function createViewportController({ $, getTab, getVtab }) {
       const old = $(hostId);
       if (old) old.hidden = true;
     }
-    host.appendChild(vp);
+    mountViewport(host, vp);
     host.hidden = false;
     hostId = host.id;
     borrower = who;

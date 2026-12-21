@@ -69,11 +69,11 @@
     "vw-uv-view-area": "UV 源选版 tabpanel 容器",
     "vw-uv-view-locate": "UV 定位 tabpanel 容器",
     "vw-uv-view-texture": "UV 贴图材质 tabpanel 容器",
-    "vw-uv-3d-host": "UV 检查就地 3D 宿主（12-04 P0，静态 DOM；借形变页单例 #viewport 挂在此，默认 hidden）",
+    "vw-uv-3d-host": "UV 检查就地 3D 工作台（stack：画布在上、控制审查条在下；借形变页单例 #viewport，默认 hidden）",
     "vw-uv-3d-clay": "就地 3D 工具条：素模按钮（与变体页 vMode 同源）",
     "vw-uv-3d-density": "就地 3D 工具条：UV 密度热力按钮（与 2D 岛联动）",
     "vw-uv-3d-close": "就地 3D 工具条：收起按钮（按 borrower 归还单例视口）",
-    "vw-uv-area3d-host": "UV 源选版就地 3D 宿主（12-04 P1，静态 DOM；面积预算壳色模型，默认 hidden）",
+    "vw-uv-area3d-host": "UV 源选版就地 3D 工作台（stack：画布在上、视角控制条在下；默认 hidden）",
     "vw-uv-area3d-front": "面积预算 3D：正视按钮",
     "vw-uv-area3d-side": "面积预算 3D：侧视按钮",
     "vw-uv-area3d-top": "面积预算 3D：顶视按钮",
@@ -199,7 +199,8 @@
     "vw-quad-btn": "变体页多模同框 tab（取前 4 版 2×2 对比，再点退出）",
     "vw-quad-labels": "四版同看标签层（静态）",
     "vw-variant-3d-panel": "变体 3D 左栏（摘要/对照/横评/提示；着色已上浮 dock）",
-    "vw-variant-dock": "变体 3D 右上角检查器：着色常驻 + 图层/视角/图例抽屉",
+    "vw-variant-dock": "变体 3D 右侧工具轨：默认 40px，展开 250px 真实分栏，承载诊断模式/图层/图例",
+    "vw-variant-rail-toggle": "变体页工具轨展开/收起开关（aria-expanded / aria-controls）",
     "vw-variant-fold": "变体 3D 诊断面板收起/展开；宽屏位于左栏，窄屏位于画布下方",
     "vw-vlayer-mesh": "变体 3D：网格开关（静态）",
     "vw-vlayer-wire": "变体 3D：线框开关（静态）",
@@ -521,6 +522,15 @@
     ],
     "vw-defect-reviewstrip": [
       "role=region",
+      "aria-label"
+    ],
+    "vw-variant-rail-toggle": [
+      "aria-label",
+      "aria-expanded",
+      "aria-controls"
+    ],
+    "vw-variant-dock": [
+      "role=complementary",
       "aria-label"
     ],
       "vw-drawer-search": [

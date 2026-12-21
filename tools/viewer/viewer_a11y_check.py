@@ -271,6 +271,45 @@ def main():
                   and icon_rail.get("bodyInert") is False and icon_rail.get("focusMode") is True
                   and icon_rail.get("expanded") == "true", icon_rail)
 
+            # 8c. 变体页复用同一工具轨原语：ARIA/焦点/Escape 行为必须与形变页一致
+            variant_rail_raw = await ev("""(function(){
+              const pane=document.getElementById('pane-variant');
+              const host=document.getElementById('v3dHost'),dock=document.getElementById('vDock');
+              const vp=document.getElementById('viewport'),body=document.getElementById('vRailBody');
+              const t=document.getElementById('vRailToggle');
+              if(!pane||!host||!dock||!body||!t) return JSON.stringify({missing:true});
+              pane.style.display='flex'; pane.classList.add('v3d-open');
+              document.getElementById('vViewStage').hidden=false; host.hidden=false;
+              host.insertBefore(vp,dock); window.dispatchEvent(new Event('resize'));
+              t.focus();
+              const before=t.getAttribute('aria-expanded');
+              t.click();
+              const opened={exp:t.getAttribute('aria-expanded'),open:dock.classList.contains('open'),
+                            inert:body.inert,hidden:body.getAttribute('aria-hidden')};
+              dock.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+              const after={exp:t.getAttribute('aria-expanded'),focus:document.activeElement===t};
+              const icon=dock.querySelector('[data-rail-action="mode"]');
+              icon.focus(); icon.click();
+              const active=document.activeElement;
+              const iconFocus=!!(active&&active.name==='vMode');
+              dock.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+              host.hidden=true; pane.style.display='none'; pane.classList.remove('v3d-open');
+              document.getElementById('vViewStage').hidden=true;
+              document.getElementById('dStageCol').prepend(vp);
+              window.dispatchEvent(new Event('resize'));
+              return JSON.stringify({before,opened,after,iconFocus});
+            })()""")
+            variant_rail = json.loads(variant_rail_raw) if isinstance(variant_rail_raw, str) else (variant_rail_raw or {})
+            check("变体工具轨 aria-expanded/inert/Escape 与形变页一致",
+                  variant_rail.get("before") == "false"
+                  and (variant_rail.get("opened") or {}).get("exp") == "true"
+                  and (variant_rail.get("opened") or {}).get("open") is True
+                  and (variant_rail.get("opened") or {}).get("inert") is False
+                  and (variant_rail.get("opened") or {}).get("hidden") == "false"
+                  and (variant_rail.get("after") or {}).get("exp") == "false"
+                  and (variant_rail.get("after") or {}).get("focus") is True
+                  and variant_rail.get("iconFocus") is True, variant_rail)
+
             # 9. skip link 可见（默认藏在屏外，focus 才滑入；.15s 过渡要等走完再量）+ 接缝形状冗余
             misc = await ev("""(async () => {
               const sl=document.querySelector('a.skip-link');

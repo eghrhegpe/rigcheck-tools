@@ -572,7 +572,13 @@
   .dview.dstage { padding:0; overflow:hidden; display:flex; position:relative; }
   .dstage #panel { width:250px; }
   .dstage #viewport { flex:1; min-width:0; }
-  /* 形变工作台：姿态序列 | 画布 + 底部审查条 | 工具轨（真实分栏，不覆盖画布）。 */
+  /* 工作台原语：左栏 | 主区（画布 + 审查条）| 40/250px 工具轨；形变/变体/UV 共用。 */
+  .workbench { display:flex; min-width:0; min-height:0; position:relative; overflow:hidden; }
+  .workbench--stack { flex-direction:column; }
+  .workbench-side { flex:none; min-width:0; }
+  .workbench-main { flex:1 1 auto; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  .workbench-stage { flex:1 1 auto; min-width:0; min-height:0; }
+  .workbench-review { flex:none; }
   .dstage #dStageCol { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
   .dstage #dStageCol > #viewport { flex:1 1 auto; min-height:0; }
   .d-review-strip { flex:none; display:flex; flex-direction:column; gap:6px; max-height:42vh; overflow:auto;
@@ -582,45 +588,38 @@
     border-radius:var(--radius-sm); box-shadow:none; }
   .d-review-strip .hl-trace.folded { max-width:none; }
   /* 工具轨：默认 40px 图标轨，展开 250px；宽度计入视口，不绝对定位。 */
-  #dViewStage > #dDock.d-toolrail { position:static; top:auto; right:auto; z-index:auto; width:40px; flex:none;
+  .workbench > .workbench-rail { position:static; top:auto; right:auto; z-index:auto; width:40px; flex:none;
     align-items:stretch; gap:6px; padding:8px 5px; border-left:1px solid var(--line); background:var(--bg-soft);
-    overflow:hidden; }
-  #dViewStage > #dDock.d-toolrail.open { width:250px; padding:10px; }
-  #dViewStage > #dDock.d-toolrail:not(.open) { align-items:center; }
-  #dViewStage > #dDock.d-toolrail:not(.open) .d-toolrail-title,
-  #dViewStage > #dDock.d-toolrail:not(.open) #dRailBody { display:none; }
-  #dViewStage > #dDock.d-toolrail .d-toolrail-head { display:flex; align-items:center; justify-content:space-between;
+    overflow:hidden; pointer-events:auto; }
+  .workbench > .workbench-rail.open { width:250px; padding:10px; }
+  .workbench > .workbench-rail:not(.open) { align-items:center; }
+  .workbench > .workbench-rail:not(.open) .workbench-rail-title,
+  .workbench > .workbench-rail:not(.open) .workbench-rail-body { display:none; }
+  .workbench > .workbench-rail .workbench-rail-head { display:flex; align-items:center; justify-content:space-between;
     gap:6px; width:100%; }
-  #dViewStage > #dDock.d-toolrail:not(.open) .d-toolrail-head { justify-content:center; }
-  #dViewStage > #dDock.d-toolrail.open .d-rail-icons { display:none; }
-  #dViewStage > #dDock.d-toolrail .d-toolrail-title { color:var(--dim); font-size:10px; letter-spacing:.08em; }
-  #dViewStage > #dDock.d-toolrail .d-toolrail-body { display:flex; flex-direction:column; gap:6px; min-width:0; }
-  #dViewStage > #dDock.d-toolrail .d3d-modes { justify-content:flex-start; background:transparent; border:none;
+  .workbench > .workbench-rail:not(.open) .workbench-rail-head { justify-content:center; }
+  .workbench > .workbench-rail.open .workbench-rail-icons { display:none; }
+  .workbench > .workbench-rail .workbench-rail-title { color:var(--dim); font-size:10px; letter-spacing:.08em; }
+  .workbench > .workbench-rail .workbench-rail-body { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .workbench > .workbench-rail .d3d-modes { justify-content:flex-start; background:transparent; border:none;
     padding:0; backdrop-filter:none; }
-  #dViewStage > #dDock.d-toolrail .d3d-dock-btn { text-align:left; backdrop-filter:none; }
-  #dViewStage > #dDock.d-toolrail .d3d-dock-body { background:transparent; }
-  #dViewStage > #dDock.d-toolrail .layer-section { background:var(--bg); backdrop-filter:none; }
+  .workbench > .workbench-rail .d3d-pillbox { padding:0; border:none; background:transparent; backdrop-filter:none; }
+  .workbench > .workbench-rail .d3d-dock-btn { text-align:left; backdrop-filter:none; }
+  .workbench > .workbench-rail .d3d-dock-body { background:transparent; }
+  .workbench > .workbench-rail .layer-section { background:var(--bg); backdrop-filter:none; }
   .d3d-rail-toggle { width:28px; height:28px; flex:none; border:1px solid var(--line); border-radius:var(--radius-sm);
     background:var(--bg); color:var(--tx); cursor:pointer; font-size:14px; line-height:1; padding:0; }
   .d3d-rail-toggle:hover { border-color:var(--muted); color:var(--tx); }
   .d3d-rail-toggle[aria-expanded="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--tx); }
-  .d-rail-icons { display:flex; flex-direction:column; align-items:center; gap:5px; width:100%; margin-top:7px; }
-  .d-rail-icon { width:30px; height:30px; display:grid; place-items:center; padding:0; cursor:pointer;
+  .workbench-rail-icons { display:flex; flex-direction:column; align-items:center; gap:5px; width:100%; margin-top:7px; }
+  .workbench-rail-icon { width:30px; height:30px; display:grid; place-items:center; padding:0; cursor:pointer;
     color:var(--dim); background:transparent; border:1px solid transparent; border-radius:var(--radius-sm); }
-  .d-rail-icon svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6;
+  .workbench-rail-icon svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6;
     stroke-linecap:round; stroke-linejoin:round; }
-  .d-rail-icon svg .fill { fill:currentColor; stroke:none; }
-  .d-rail-icon:hover, .d-rail-icon:focus-visible { color:var(--tx); background:var(--panel-2); border-color:var(--line); }
+  .workbench-rail-icon svg .fill { fill:currentColor; stroke:none; }
+  .workbench-rail-icon:hover, .workbench-rail-icon:focus-visible { color:var(--tx); background:var(--panel-2); border-color:var(--line); }
   .d3d-dock { position:absolute; top:12px; right:12px; z-index:4; width:250px;
     display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none; }
-  /* 多模同框时 dock 改底部横条（单行模式 pill + 按钮，图例向上弹）——
-     右上角 250×144 浮层实测压掉 720p 下右上象限 38%，底部只压各格脚部。 */
-  .v3d-host.quad-dock .d3d-dock { top:auto; bottom:8px; left:8px; right:8px; width:auto;
-    flex-direction:row; align-items:center; justify-content:center; }
-  .v3d-host.quad-dock .d3d-pillbox { width:auto; flex:0 1 auto; min-width:0; }
-  .v3d-host.quad-dock .d3d-pillbox .d3d-modes { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
-  .v3d-host.quad-dock .d3d-dock-btn { flex:none; }
-  .v3d-host.quad-dock .d3d-dock-body { position:absolute; bottom:calc(100% + 6px); right:0; width:250px; }
   .d3d-dock > * { pointer-events:auto; }
   .dmode.d3d-modes { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; grid-column:auto;
     padding:4px; border:1px solid #33415588; border-radius:var(--radius-sm); background:#0b1018cc; backdrop-filter:blur(8px); }
@@ -797,6 +796,8 @@
       position:static; width:auto; padding:8px; border-top:1px solid var(--line);
       flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:flex-start;
     }
+    #v3dHost > #vDock .workbench-rail-head,
+    #v3dHost > #vDock .workbench-rail-body { flex:1 1 100%; }
     #v3dHost > #vDock .d3d-pillbox { flex:0 0 100%; }
     #v3dHost > #vDock .d3d-modes { justify-content:flex-start; }
     #v3dHost > #vDock .d3d-dock-body { position:static; width:100%; }
@@ -1054,6 +1055,7 @@
   .uv3d-host[hidden] { display:none !important; }
   .uv3d-bar { display:flex; align-items:center; gap:7px; flex:0 0 auto; padding:6px 10px;
     background:var(--panel); border-bottom:1px solid var(--line); font-size:11px; }
+  .uv3d-bar.workbench-review { background:var(--bg-soft); border-top:1px solid var(--line); border-bottom:none; }
   .uv3d-bar b { color:var(--tx); font-weight:600; }
   .uv3d-meta { color:var(--dim); font-size:10px; }
   .uv3d-spacer { flex:1; }
@@ -1252,9 +1254,9 @@
     .d3d-dock { width:190px; }
     .home-lower { grid-template-columns:1fr; }
   }
-  /* ≤860 画布已不足再让 210px：展开态改右侧抽屉；默认仍是 40px 真分栏。 */
+  /* ≤860 画布已不足再让 250px：展开态改右侧抽屉；默认仍是 40px 真分栏。 */
   @media (max-width:860px) {
-    #dViewStage > #dDock.d-toolrail.open { position:absolute; top:0; right:0; bottom:0; z-index:8;
+    .workbench > .workbench-rail.open { position:absolute; top:0; right:0; bottom:0; z-index:8;
       width:min(250px, calc(100vw - 96px)); box-shadow:var(--shadow); }
   }
 

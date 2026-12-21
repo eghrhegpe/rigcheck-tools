@@ -385,6 +385,13 @@ def main():
                 "return {dockPos:dock?getComputedStyle(dock).position:null,dock:dr,canvas:cr,overlap:ov,"
                 "  narrow:innerWidth <= 860,"
                 "  toggle:!!document.getElementById('dRailToggle'),"
+                "  classes:document.getElementById('dViewStage').classList.contains('workbench')"
+                "    &&document.getElementById('panel').classList.contains('workbench-side')"
+                "    &&document.getElementById('dStageCol').classList.contains('workbench-main')"
+                "    &&document.getElementById('viewport').classList.contains('workbench-stage')"
+                "    &&document.getElementById('dReviewStrip').classList.contains('workbench-review')"
+                "    &&dock.classList.contains('workbench-rail'),"
+                "  rightOfCanvas:!!(dr&&cr&&dr.x>=cr.right-1),"
                 "  traceInStrip:!!document.querySelector('#dReviewStrip #hlTrace'),"
                 "  poseInStrip:!!document.querySelector('#dReviewStrip #poseBar'),"
                 "  traceInViewport:!!document.querySelector('#viewport #hlTrace')};"
@@ -395,6 +402,9 @@ def main():
                   and (layout.get("dock") or {}).get("w", 0) <= 64,
                   f"dockPos={layout.get('dockPos')} dockW={(layout.get('dock') or {}).get('w')} "
                   f"overlap={layout.get('overlap')}")
+            check("形变页使用公共 workbench 原语，工具轨位于画布右侧",
+                  layout.get("classes") is True and layout.get("rightOfCanvas") is True,
+                  f"classes={layout.get('classes')} rightOfCanvas={layout.get('rightOfCanvas')}")
             check("审查条承载 hlTrace/poseBar（画布不再被浮层盖住）",
                   layout.get("traceInStrip") and layout.get("poseInStrip")
                   and not layout.get("traceInViewport"),
@@ -467,6 +477,117 @@ def main():
             await ev("document.getElementById('dRailToggle').click()")
             await cdp.emulate(1024, 720)
             await asyncio.sleep(0.25)
+
+            # P2：三个页面共用一个 workbench 原语；变体页复用 40/250px 真分栏工具轨。
+            await ev("""(function(){
+              var host=document.getElementById('v3dHost'), dock=document.getElementById('vDock');
+              var vp=document.getElementById('viewport'), pane=document.getElementById('pane-variant');
+              pane.style.display='flex'; pane.classList.add('v3d-open');
+              document.getElementById('vViewStage').hidden=false; host.hidden=false;
+              host.insertBefore(vp, dock); window.dispatchEvent(new Event('resize'));
+            })()""")
+            await asyncio.sleep(0.35)
+            variant_workbench = json.loads(await ev("JSON.stringify((function(){"
+                "var host=document.getElementById('v3dHost'),dock=document.getElementById('vDock');"
+                "var c=document.getElementById('c'),dr=dock.getBoundingClientRect(),cr=c.getBoundingClientRect();"
+                "var visible=e=>!!(e&&e.getClientRects().length);"
+                "return {classes:{host:host.classList.contains('workbench'),"
+                "  side:document.getElementById('vPanel').classList.contains('workbench-side'),"
+                "  stage:document.getElementById('viewport').classList.contains('workbench-stage'),"
+                "  rail:dock.classList.contains('workbench-rail')},"
+                "  dockPos:getComputedStyle(dock).position,dockW:Math.round(dr.width),"
+                "  canvasW:Math.round(cr.width),overlap:dr.left<cr.right&&dr.right>cr.left,"
+                "  toggle:!!document.querySelector('[data-testid=\"vw-variant-rail-toggle\"]'),"
+                "  icons:[...dock.querySelectorAll('.workbench-rail-icon')].filter(visible).length};"
+                "})())"))
+            check("变体页复用 workbench 原语与 40px 右侧工具轨",
+                  all(variant_workbench.get("classes", {}).values())
+                  and variant_workbench.get("dockPos") != "absolute"
+                  and variant_workbench.get("dockW", 99) <= 64
+                  and variant_workbench.get("overlap") is False
+                  and variant_workbench.get("toggle") is True
+                  and variant_workbench.get("icons", 0) >= 4, variant_workbench)
+            vw0 = variant_workbench.get("canvasW") or 0
+            variant_open = json.loads(await ev("JSON.stringify((function(){"
+                "var t=document.querySelector('[data-testid=\"vw-variant-rail-toggle\"]');"
+                "var body=document.getElementById('vRailBody');"
+                "if(!t)return {missing:true};t.click();"
+                "var d=document.getElementById('vDock').getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width),"
+                "  exp:t.getAttribute('aria-expanded'),inert:body?body.inert:null};"
+                "})())"))
+            check("变体工具轨展开为 250px 真分栏并同步 ARIA",
+                  variant_open.get("exp") == "true" and variant_open.get("dockW", 0) >= 200
+                  and variant_open.get("inert") is False and (vw0 - variant_open.get("canvasW", 0)) >= 150,
+                  f"canvas {vw0}→{variant_open.get('canvasW')} {variant_open}")
+            await ev("document.querySelector('[data-testid=\"vw-variant-rail-toggle\"]').click()")
+            await cdp.emulate(760, 720)
+            await asyncio.sleep(0.25)
+            variant_narrow0 = json.loads(await ev("JSON.stringify((function(){"
+                "var d=document.getElementById('vDock').getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width)};"
+                "})())"))
+            await ev("document.querySelector('[data-testid=\"vw-variant-rail-toggle\"]').click()")
+            await asyncio.sleep(0.2)
+            variant_narrow = json.loads(await ev("JSON.stringify((function(){"
+                "var dEl=document.getElementById('vDock'),d=dEl.getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width),"
+                "  pos:getComputedStyle(dEl).position};"
+                "})())"))
+            check("760px 变体工具轨同样转抽屉，不挤窄画布",
+                  variant_narrow.get("dockW", 0) >= 200
+                  and variant_narrow.get("pos") == "absolute"
+                  and variant_narrow.get("canvasW", 0) >= variant_narrow0.get("canvasW", 0) - 4,
+                  f"canvas {variant_narrow0.get('canvasW')}→{variant_narrow.get('canvasW')} "
+                  f"pos={variant_narrow.get('pos')}")
+            await ev("document.querySelector('[data-testid=\"vw-variant-rail-toggle\"]').click()")
+            await ev("""(function(){
+              var host=document.getElementById('v3dHost'), pane=document.getElementById('pane-variant');
+              host.hidden=true; pane.style.display='none'; pane.classList.remove('v3d-open');
+              document.getElementById('vViewStage').hidden=true;
+              document.getElementById('dStageCol').prepend(document.getElementById('viewport'));
+              window.dispatchEvent(new Event('resize'));
+            })()""")
+            await cdp.emulate(1024, 720)
+            await asyncio.sleep(0.25)
+
+            # UV 3D 不硬塞左右栏：使用同一 workbench 的 stack 变体，把工具条固定在画布下方。
+            await ev("""(function(){
+              var host=document.getElementById('uv3dHost'),bar=host.querySelector('.uv3d-bar');
+              document.getElementById('pane-uv').style.display='block'; host.hidden=false;
+              host.insertBefore(document.getElementById('viewport'),bar);
+              window.dispatchEvent(new Event('resize'));
+            })()""")
+            await asyncio.sleep(0.35)
+            uv_workbench = json.loads(await ev("JSON.stringify((function(){"
+                "var host=document.getElementById('uv3dHost'),bar=host.querySelector('.uv3d-bar');"
+                "var vp=document.getElementById('viewport'),hr=host.getBoundingClientRect(),"
+                "  vr=vp.getBoundingClientRect(),br=bar.getBoundingClientRect();"
+                "var visible=e=>!!(e&&e.getClientRects().length);"
+                "return {classes:{host:host.classList.contains('workbench'),"
+                "  stack:host.classList.contains('workbench--stack'),"
+                "  stage:vp.classList.contains('workbench-stage'),"
+                "  review:bar.classList.contains('workbench-review')},"
+                "  stage:[Math.round(vr.width),Math.round(vr.height)],"
+                "  review:[Math.round(br.width),Math.round(br.height)],"
+                "  below:vr.bottom<=br.top+0.5,inside:br.bottom<=hr.bottom+1,"
+                "  controls:[...bar.querySelectorAll('button,input,label')].filter(visible).length};"
+                "})())"))
+            check("UV 3D 复用 workbench 堆叠原语，控制条位于画布下方",
+                  all(uv_workbench.get("classes", {}).values())
+                  and uv_workbench.get("below") is True and uv_workbench.get("inside") is True
+                  and abs(uv_workbench.get("stage", [0])[0] - uv_workbench.get("review", [0])[0]) <= 2
+                  and uv_workbench.get("controls", 0) >= 4, uv_workbench)
+            await ev("""(function(){
+              var host=document.getElementById('uv3dHost'); host.hidden=true;
+              document.getElementById('pane-uv').style.display='none';
+              document.getElementById('dStageCol').prepend(document.getElementById('viewport'));
+              window.dispatchEvent(new Event('resize'));
+            })()""")
+            await asyncio.sleep(0.2)
 
             # ── UV 页（139 五轮）：三问块是进页才渲染的生成式 DOM，静态清单只证明源码在，
             #    这里证明「页面上真找得到 + 岛分色图真取得到 + 点行真会换读数」。
