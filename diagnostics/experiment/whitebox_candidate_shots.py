@@ -8,15 +8,23 @@
 ## 做什么
 
 - 按候选 ID 读取标注表，打开对应资产（只读），用与 g1gate/标注表相同的
-  `mesh_topology` + `self_intersect.triangulate` 面号，渲染两张 PNG：
-  - `<base>_local.png`：以缺陷位置为中心的局部特写；
+  `mesh_topology` + `self_intersect.triangulate` 面号，渲染：
+  - `<base>_local.png`：A+B 同时高亮的局部特写；
+  - `<base>_local_a.png` / `<base>_local_b.png`：A/B 单显（双方分组都有映射时生成）；
   - `<base>_context.png`：整模上下文。
 - 高亮实际涉及的几何：SELF_INTERSECT 的 face_a（红）/ face_b（青），
-  WELD_STUCK 最近的双方分件缝（红/青），BURIED_SHEET 源片（红）/目标壳（青），
-  PART/CONTROL 的目标分件（红）。高亮叠画在最上层，避免被包裹遮挡。
+  WELD_STUCK / BURIED_SHEET 双方分组（红/青，位置近邻三角，非精确接触面），
+  PART/CONTROL 按候选中心选分件局部邻域（保留淡琥珀完整分件轮廓）。
+- 证据身份硬校验：资产 SHA256 + 三角化面序摘要 + `candidate_ref` 先由快照校验；
+  render 前再校验 `source_mesh_sha256`，SELF_INTERSECT 另校验 `triangulation_rev`、
+  `face_a/b_vertex_ids` 与 `face_a/b_geometry_sha256`。任一不匹配即 IDENTITY_REJECTED，
+  不生成/覆盖可信定位图。
+- 证据等级写入 manifest：EXACT（精确面号）/ APPROX（位置近邻三角，非精确面）/
+  PART_ONLY（仅分件或局部邻域）/ UNLOCATED。
 - 输出 `manifest.json`、`index.md`（候选 ID 可点击跳到截图）和
-  `labels_template.json`（含 `label/annotator/review_status/reviewed_at/evidence/basis`），
-  填好后可传给 `whitebox_label_sheet.py --labels`。
+  `labels_template.json`（含 candidate_ref/candidate_id/source_mesh_sha256/evidence_grade
+  及 label/annotator/review_status/reviewed_at/evidence/basis），填好后可传给
+  `whitebox_label_sheet.py --labels`。
 - 不修改资产、旧报告、生产 if 规则与阈值；不改现有标注表。
 """
 
@@ -43,6 +51,10 @@ C_A = (229, 57, 53)      # face_a / part_a / source
 C_B = (0, 172, 193)      # face_b / part_b / target
 
 
+class IdentityError(ValueError):
+    """候选几何身份与当前资产/三角化不一致：拒绝生成可信定位图。"""
+
+
 def _font(size=18, bold=False):
     name = "NotoSansCJK-Bold.ttc" if bold else "NotoSansCJK-Regular.ttc"
     for path in ("/usr/share/fonts/opentype/noto/" + name,
@@ -54,6 +66,55 @@ def _font(size=18, bold=False):
             except OSError:
                 continue
     return ImageFont.load_default()
+
+
+def _verify_source_identity(item, source_sha):
+    from core.evidence_version import sha256_problem
+    rule = item.get("rule")
+    stored = item.get("source_mesh_sha256")
+    if stored is None:
+        if rule == "SELF_INTERSECT":
+            raise IdentityError("source_mesh_sha256_missing")
+        return {"verified": False, "source_mesh_sha256": source_sha}
+    problem = sha256_problem(stored)
+    if problem:
+        raise IdentityError("source_mesh_sha256_invalid:" + problem)
+    if stored != source_sha:
+        raise IdentityError("source_mesh_sha256_mismatch")
+    return {"verified": True, "source_mesh_sha256": source_sha}
+
+
+def _verify_face_identity(item, coords, tri, source_sha):
+    from diagnostics.experiment.whitebox_label_sheet import (
+        TRIANGULATION_REV, triangle_geometry_sha256)
+    info = _verify_source_identity(item, source_sha)
+    if item.get("rule") != "SELF_INTERSECT":
+        return info
+    if item.get("triangulation_rev") != TRIANGULATION_REV:
+        raise IdentityError("triangulation_rev_mismatch")
+    if coords is None or tri is None:
+        raise IdentityError("mesh_not_loaded")
+    face_sha = {}
+    for role in ("a", "b"):
+        fi = item.get("face_" + role)
+        vids = item.get("face_%s_vertex_ids" % role)
+        want_sha = item.get("face_%s_geometry_sha256" % role)
+        if (not isinstance(fi, int) or isinstance(fi, bool)
+                or fi < 0 or fi >= len(tri)):
+            raise IdentityError("face_%s_index_invalid" % role)
+        actual_vids = [int(v) for v in tri[fi]]
+        if vids != actual_vids:
+            raise IdentityError("face_%s_vertex_ids_mismatch" % role)
+        actual_sha = triangle_geometry_sha256(coords, actual_vids)
+        if not want_sha or want_sha != actual_sha:
+            raise IdentityError("face_%s_geometry_sha256_mismatch" % role)
+        face_sha[role] = actual_sha
+    info.update({"triangulation_rev": TRIANGULATION_REV, "face_sha256": face_sha})
+    return info
+
+
+def _verify_identity(item, coords, tri, source_sha):
+    return _verify_face_identity(item, coords, tri, source_sha)
 
 
 def safe_base(candidate_id, rule):
@@ -84,12 +145,14 @@ def _tri_centers(coords, tri):
 
 
 def _select_highlight(item, coords, tri, tri_parts):
-    """返回 (face_a 集合, face_b 集合, 锚点, 局部半径, 说明行)。"""
+    """返回 {a_idx, b_idx, faint_idx, anchor, local_r, desc, grade, grade_detail}。"""
     rule = item.get("rule")
     n = len(tri)
-    a_idx, b_idx = set(), set()
+    a_idx, b_idx, faint_idx = set(), set(), set()
     pos = None
     desc = []
+    grade = "UNLOCATED"
+    grade_detail = ""
     if rule == "SELF_INTERSECT":
         fa, fb = item.get("face_a"), item.get("face_b")
         if isinstance(fa, int) and 0 <= fa < n:
@@ -109,6 +172,15 @@ def _select_highlight(item, coords, tri, tri_parts):
             fa, fb, item.get("type") or ""))
         desc.append("pen=%s mm  out=%s mm  parts=%s" % (
             item.get("pen_mm"), item.get("out_mm"), item.get("parts")))
+        if a_idx and b_idx:
+            grade = "EXACT"
+            grade_detail = "exact face_a/face_b triangle indices (contract-verified)"
+        elif a_idx or b_idx or item.get("parts"):
+            grade = "PART_ONLY"
+            grade_detail = "face index invalid; only part mapping available"
+        else:
+            grade = "UNLOCATED"
+            grade_detail = "no face or part mapping"
     elif rule == "WELD_STUCK":
         pa_i, pb_i = item.get("part_a"), item.get("part_b")
         pos = item.get("position")
@@ -124,6 +196,15 @@ def _select_highlight(item, coords, tri, tri_parts):
         local_r = 0.06
         desc.append("gap=%s mm  part_a=%s  part_b=%s" % (
             item.get("gap_mm"), item.get("part_a"), item.get("part_b")))
+        if a_idx and b_idx:
+            grade = "APPROX"
+            grade_detail = "seam position + nearest 60 triangles per part (not exact contact faces)"
+        elif a_idx or b_idx:
+            grade = "PART_ONLY"
+            grade_detail = "only one side's triangles mapped from seam position"
+        else:
+            grade = "UNLOCATED"
+            grade_detail = "no triangles mapped"
     elif rule == "BURIED_SHEET":
         pa_i, pb_i = item.get("source_part"), item.get("target_shell")
         pos = item.get("center")
@@ -142,27 +223,61 @@ def _select_highlight(item, coords, tri, tri_parts):
         desc.append("buried=%s%%  source=#%s  target=#%s  src_tris=%s" % (
             round(float(item.get("fraction", 0)) * 100, 1), pa_i, pb_i,
             item.get("source_triangles")))
+        if a_idx and b_idx:
+            grade = "APPROX"
+            grade_detail = "buried center + nearest 80 triangles per part (not exact buried triangles)"
+        elif a_idx or b_idx:
+            grade = "PART_ONLY"
+            grade_detail = "only one side's triangles mapped from buried center"
+        else:
+            grade = "UNLOCATED"
+            grade_detail = "no triangles mapped"
     else:
         pid = item.get("part")
         pos = item.get("center")
+        local_r = 0.15
         if pid is not None:
             cand = np.flatnonzero(tri_parts == int(pid))
             if len(cand):
-                take = cand[:1500]
-                a_idx.update(int(x) for x in take)
-                bb = coords[tri[take]].reshape(-1, 3)
+                cen = _tri_centers(coords, tri)
+                anchor = (np.asarray(pos, dtype=float) if pos is not None
+                          else cen[cand].mean(axis=0))
+                bb = coords[tri[cand]].reshape(-1, 3)
                 diag = float(np.linalg.norm(bb.max(axis=0) - bb.min(axis=0)))
-                local_r = min(0.4, max(0.05, diag * 0.7))
+                local_r = min(0.35, max(0.06, diag * 0.18))
+                d = np.linalg.norm(cen[cand] - anchor, axis=1)
+                near = cand[d <= local_r]
+                if len(near) < 24:
+                    near = cand[np.argsort(d)[:min(80, len(cand))]]
+                elif len(near) > 350:
+                    near = cand[np.argsort(d)[:350]]
+                a_idx.update(int(x) for x in near)
+                faint_idx.update(int(x) for x in cand)
+                if pos is None:
+                    pos = anchor.tolist()
+                grade = "PART_ONLY"
+                grade_detail = "part-local neighborhood %d/%d triangles within %.3f m; full part outline tinted" % (
+                    len(a_idx), len(cand), local_r)
+                desc.append("part=#%s local %d/%d tris  %s" % (
+                    pid, len(a_idx), len(cand),
+                    item.get("reason") or item.get("severity") or rule))
             else:
-                local_r = 0.15
+                grade = "UNLOCATED"
+                grade_detail = "part has no triangles mapped"
+                desc.append("part=#%s  no triangles mapped" % pid)
         else:
-            local_r = 0.2
-        desc.append("part=#%s  %s" % (pid, item.get("reason") or item.get("severity") or rule))
+            grade = "UNLOCATED"
+            grade_detail = "candidate has no part index"
+            desc.append("part=None")
     if pos is None:
         pos = [float(x) for x in coords.mean(axis=0)]
     else:
         pos = [float(x) for x in pos]
-    return a_idx, b_idx, np.asarray(pos, dtype=float), local_r, desc
+    return {
+        "a_idx": a_idx, "b_idx": b_idx, "faint_idx": faint_idx,
+        "anchor": np.asarray(pos, dtype=float), "local_r": local_r,
+        "desc": desc, "grade": grade, "grade_detail": grade_detail,
+    }
 
 
 def _camera(coords, target, radius, margin=0.88):
@@ -190,8 +305,10 @@ def _camera(coords, target, radius, margin=0.88):
 
 def _render(coords, tri, tri_parts, a_idx, b_idx, anchor, radius,
             title, lines, out_path, label_a="A", label_b="B",
-            draw_b_first=False):
+            draw_b_first=False, faint_idx=None, show_a=True, show_b=True,
+            view_label=None):
     """软件光栅化：画家算法 + 高亮面顶层叠画；radius=None 为整模上下文。"""
+    faint_idx = faint_idx or set()
     target = anchor if radius is not None else coords.mean(axis=0)
     # 局部视图按锚点取景；上下文按全模型取景。
     if radius is None:
@@ -238,19 +355,33 @@ def _render(coords, tri, tri_parts, a_idx, b_idx, anchor, radius,
 
     order = np.argsort(-pz[tri].mean(axis=1))
     order = order[:200000]
+    hidden = set()
+    if show_a:
+        hidden.update(a_idx)
+    if show_b:
+        hidden.update(b_idx)
     for ti in order:
         xs = vx[tri[ti]]
         ys = vy[tri[ti]]
         if xs.max() < 0 or xs.min() > W or ys.max() < 0 or ys.min() > H:
             continue
-        if ti in a_idx or ti in b_idx:
+        if ti in hidden:
             continue
-        g = int(200 * float(shade[ti]))
+        if faint_idx and ti in faint_idx:
+            k = 0.55 + 0.45 * float(shade[ti])
+            fill = (int(255 * k), int(205 * k), int(150 * k))
+        else:
+            g = int(200 * float(shade[ti]))
+            fill = (g, g + 2, g + 5)
         pts = [(float(xs[0]), float(ys[0])), (float(xs[1]), float(ys[1])),
                (float(xs[2]), float(ys[2]))]
-        draw.polygon(pts, fill=(g, g + 2, g + 5))
+        draw.polygon(pts, fill=fill)
     # 高亮面顶层叠画（红色 a / 青色 b），确保被包裹的相交面也能看到。
-    groups = [(a_idx, C_A), (b_idx, C_B)]
+    groups = []
+    if show_a:
+        groups.append((a_idx, C_A))
+    if show_b:
+        groups.append((b_idx, C_B))
     if draw_b_first:
         groups.reverse()
     for idxs, color in groups:
@@ -279,14 +410,14 @@ def _render(coords, tri, tri_parts, a_idx, b_idx, anchor, radius,
         draw.rectangle([x0, y0, x0 + tw, y0 + 28], fill=bg)
         draw.text((x0 + 7, y0 + 3), text, fill=(255, 255, 255), font=f)
         draw.line([(x0 + tw / 2, y0 + 28), (pt[0], pt[1])], fill=bg, width=2)
-    if a_idx:
+    if a_idx and show_a:
         ids = sorted(a_idx)
         c = coords[tri[ids]].reshape(-1, 3).mean(axis=0)
         pa2 = (W * 0.5 + float((c - target) @ right) * scale,
                H * 0.52 - float((c - target) @ up) * scale)
         _callout("%s (%d tris)" % (label_a, len(ids)) if len(ids) != 1 else label_a,
                  pa2, (200, 35, 32), -120, -80)
-    if b_idx:
+    if b_idx and show_b:
         ids = sorted(b_idx)
         c = coords[tri[ids]].reshape(-1, 3).mean(axis=0)
         pb2 = (W * 0.5 + float((c - target) @ right) * scale,
@@ -298,8 +429,12 @@ def _render(coords, tri, tri_parts, a_idx, b_idx, anchor, radius,
     f_mid = _font(17)
     draw.rectangle([16, 14, W - 16, 96], fill=(255, 255, 255), outline=(205, 210, 216))
     draw.text((28, 22), title[:150], fill=(25, 28, 33), font=f_big)
-    legend = "red=face_a/part_a/source   cyan=face_b/part_b/target   amber ring=anchor   %s" % (
-        "LOCAL" if radius is not None else "CONTEXT")
+    shown_txt = "A+B" if (show_a and show_b) else ("A only" if show_a else "B only")
+    if view_label is None:
+        view_label = "LOCAL" if radius is not None else "CONTEXT"
+    legend = "red=A   cyan=B   amber ring=anchor   %s [%s]" % (view_label, shown_txt)
+    if faint_idx:
+        legend += "   pale amber=full part outline"
     draw.text((28, 56), legend, fill=(70, 75, 84), font=f_mid)
     y0 = H - 28 * (len(lines) + 1) - 12
     draw.rectangle([16, y0, W - 16, H - 12], fill=(255, 255, 255), outline=(205, 210, 216))
@@ -311,10 +446,17 @@ def _render(coords, tri, tri_parts, a_idx, b_idx, anchor, radius,
     return str(out_path)
 
 
-def render_candidate(ctx, asset, item, out_dir):
+def render_candidate(ctx, asset, item, out_dir, source_sha):
     topo, pa, coords, tri, tri_parts = ctx
-    a_idx, b_idx, anchor, local_r, desc = _select_highlight(
-        item, coords, tri, tri_parts)
+    identity = _verify_identity(item, coords, tri, source_sha)
+    sel = _select_highlight(item, coords, tri, tri_parts)
+    a_idx, b_idx = sel["a_idx"], sel["b_idx"]
+    faint_idx = sel["faint_idx"]
+    anchor = sel["anchor"]
+    local_r = sel["local_r"]
+    grade = sel["grade"]
+    grade_detail = sel["grade_detail"]
+    desc = ["grade: %s - %s" % (grade, grade_detail)] + sel["desc"]
     cid = item.get("id")
     rule = item.get("rule")
     base = safe_base(item["candidate_ref"], rule)
@@ -324,7 +466,7 @@ def render_candidate(ctx, asset, item, out_dir):
     title = "%s  |  %s  |  %s" % (
         rule, Path(asset).stem, cand_tail)
     lines = [
-        "asset: %s" % Path(asset).name,
+        "asset: %s  sha256: %s..." % (Path(asset).name, source_sha[:16]),
         "anchor: (%.4f, %.4f, %.4f)  local_radius: %.3f m" % (
             anchor[0], anchor[1], anchor[2], local_r),
     ] + desc
@@ -336,15 +478,33 @@ def render_candidate(ctx, asset, item, out_dir):
         la, lb, b_first = "A source", "B target", True
     else:
         la, lb, b_first = "A part", "B part", False
-    local_png = _render(coords, tri, tri_parts, a_idx, b_idx, anchor, local_r,
-                        title + "  [local]", lines,
-                        shots_dir / (base + "_local.png"), la, lb, b_first)
-    ctx_png = _render(coords, tri, tri_parts, a_idx, b_idx, anchor, None,
-                      title + "  [context]", lines,
-                      shots_dir / (base + "_context.png"), la, lb, b_first)
+    local_png = _render(
+        coords, tri, tri_parts, a_idx, b_idx, anchor, local_r,
+        title + "  [local]", lines, shots_dir / (base + "_local.png"),
+        la, lb, b_first, faint_idx=faint_idx, view_label="LOCAL A+B")
+    ctx_png = _render(
+        coords, tri, tri_parts, a_idx, b_idx, anchor, None,
+        title + "  [context]", lines, shots_dir / (base + "_context.png"),
+        la, lb, b_first, faint_idx=faint_idx, view_label="CONTEXT A+B")
+    local_a_png = None
+    local_b_png = None
+    if a_idx and b_idx:
+        local_a_png = _render(
+            coords, tri, tri_parts, a_idx, b_idx, anchor, local_r,
+            title + "  [local A]", lines, shots_dir / (base + "_local_a.png"),
+            la, lb, b_first, faint_idx=faint_idx, show_a=True, show_b=False,
+            view_label="LOCAL A only")
+        local_b_png = _render(
+            coords, tri, tri_parts, a_idx, b_idx, anchor, local_r,
+            title + "  [local B]", lines, shots_dir / (base + "_local_b.png"),
+            la, lb, b_first, faint_idx=faint_idx, show_a=False, show_b=True,
+            view_label="LOCAL B only")
+    views = ["local", "context"]
+    if local_a_png:
+        views += ["local_a", "local_b"]
     return {
         "id": cid,
-        "candidate_ref": item["candidate_ref"],
+        "candidate_ref": item.get("candidate_ref"),
         "rule": rule,
         "asset": asset,
         "base": base,
@@ -363,8 +523,17 @@ def render_candidate(ctx, asset, item, out_dir):
         "out_mm": item.get("out_mm"),
         "gap_mm": item.get("gap_mm"),
         "fraction": item.get("fraction"),
-        "highlighted_triangles": {"a": len(a_idx), "b": len(b_idx)},
+        "source_mesh_sha256": source_sha,
+        "identity_verified": bool(identity.get("verified")),
+        "triangulation_rev": identity.get("triangulation_rev"),
+        "evidence_grade": grade,
+        "evidence_grade_detail": grade_detail,
+        "highlighted_triangles": {
+            "a": len(a_idx), "b": len(b_idx), "faint": len(faint_idx)},
+        "available_views": views,
         "local_png": "shots/%s_local.png" % base,
+        "local_a_png": ("shots/%s_local_a.png" % base) if local_a_png else None,
+        "local_b_png": ("shots/%s_local_b.png" % base) if local_b_png else None,
         "context_png": "shots/%s_context.png" % base,
         "description": desc,
     }
@@ -389,11 +558,12 @@ def select_items(sheet, ids=None, rules=None, limit=0):
 def build_index(manifest, out_dir, sheet_path):
     lines = ["# 白模候选局部几何截图索引", "",
              "- 标注表：`%s`" % sheet_path,
-             "- 候选截图 %d 条；每条含 `local`（局部特写）与 `context`（整模上下文）。" % len(manifest["candidates"]),
-             "- 颜色：红 = face_a / part_a / source；青 = face_b / part_b / target；琥珀圈 = 候选位置锚点。",
-             "- 缺少来源证明、源件换版或面序不同的旧表不会生成截图，请重新跑标注表。",
+             "- 候选截图 %d 条；每条含 local (A+B) / local_a / local_b / context（无双方分组时省略 A/B 单显）。" % len(manifest["candidates"]),
+             "- 证据等级：EXACT=精确面号；APPROX=位置近邻三角（非精确接触面）；PART_ONLY=仅分件/局部邻域；UNLOCATED=未映射。",
+             "- 颜色：红 = A（face_a / part_a / source）；青 = B（face_b / part_b / target）；淡琥珀 = 分件完整轮廓；琥珀圈 = 锚点。",
              "- 高亮面叠画在最上层，用于确认「检测器指向哪个几何」，不代表真值判词。", "",
-             "| 候选 | 规则 | 读数 | 局部 | 上下文 |", "|---|---|---|---|---|"]
+             "| 候选 | 规则 | 证据等级 | 读数 | A+B | A 单显 | B 单显 | 上下文 |",
+             "|---|---|---|---|---|---|---|---|"]
     for c in manifest["candidates"]:
         if c["rule"] == "SELF_INTERSECT":
             reading = "面 %s×%s；pen %s；out %s" % (
@@ -407,18 +577,29 @@ def build_index(manifest, out_dir, sheet_path):
                 c.get("source_part"), c.get("target_shell"))
         else:
             reading = "分件 #%s" % (c.get("part") if c.get("part") is not None else "-")
-        lines.append("| `%s` | %s | %s | [local](%s) | [context](%s) |" % (
-            c["id"], c["rule"], reading, c["local_png"], c["context_png"]))
+        a_cell = ("[A](%s)" % c["local_a_png"]) if c.get("local_a_png") else "-"
+        b_cell = ("[B](%s)" % c["local_b_png"]) if c.get("local_b_png") else "-"
+        lines.append("| `%s` | %s | %s | %s | [A+B](%s) | %s | %s | [context](%s) |" % (
+            c["id"], c["rule"], c.get("evidence_grade", "UNLOCATED"), reading,
+            c["local_png"], a_cell, b_cell, c["context_png"]))
     lines += ["", "## 逐候选", ""]
     for c in manifest["candidates"]:
         lines += ["### `%s`" % c["id"], "",
                   "- 资产：`%s`" % c["asset"],
-                  "- 锚点：%s；局部半径 %.3f m；高亮三角 a=%d / b=%d" % (
+                  "- 资产 SHA256：`%s`（identity_verified=%s）" % (
+                      c.get("source_mesh_sha256"), c.get("identity_verified")),
+                  "- 证据等级：**%s** — %s" % (
+                      c.get("evidence_grade"), c.get("evidence_grade_detail")),
+                  "- 锚点：%s；局部半径 %.3f m；高亮三角 a=%d / b=%d / 分件轮廓=%d" % (
                       c["anchor"], c["local_radius"],
-                      c["highlighted_triangles"]["a"], c["highlighted_triangles"]["b"]),
+                      c["highlighted_triangles"]["a"], c["highlighted_triangles"]["b"],
+                      c["highlighted_triangles"].get("faint", 0)),
                   "- 读数：%s" % "；".join(c.get("description") or []), "",
-                  "![context](%s)" % c["context_png"], "",
-                  "![local](%s)" % c["local_png"], ""]
+                  "![A+B](%s)" % c["local_png"], "",
+                  "![context](%s)" % c["context_png"], ""]
+        if c.get("local_a_png"):
+            lines += ["![A only](%s)" % c["local_a_png"], "",
+                      "![B only](%s)" % c["local_b_png"], ""]
     p = Path(out_dir) / "index.md"
     p.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return str(p)
@@ -427,13 +608,19 @@ def build_index(manifest, out_dir, sheet_path):
 def build_label_template(manifest):
     out = {}
     for c in manifest["candidates"]:
+        evidence = [c["local_png"], c["context_png"]]
+        if c.get("local_a_png"):
+            evidence += [c["local_a_png"], c["local_b_png"]]
         out[c["id"]] = {
             "label": None,
-            "candidate_ref": c["candidate_ref"],
+            "candidate_ref": c.get("candidate_ref"),
+            "candidate_id": c["id"],
+            "source_mesh_sha256": c.get("source_mesh_sha256"),
+            "evidence_grade": c.get("evidence_grade"),
             "annotator": "",
             "review_status": "pending",
             "reviewed_at": "",
-            "evidence": [c["local_png"], c["context_png"]],
+            "evidence": evidence,
             "basis": "",
         }
     return out
@@ -480,7 +667,8 @@ def main(argv=None):
     out_dir = Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     contexts, invalid_sources = {}, {}
-    manifest = {"sheet": str(sheet_path), "candidates": [], "errors": []}
+    manifest = {"sheet": str(sheet_path), "candidates": [], "errors": [],
+                "identity_rejected": 0}
     for idx, (asset, item) in enumerate(pairs):
         try:
             doc = assets[id(item)]
@@ -502,11 +690,20 @@ def main(argv=None):
                     type(item.get(k)) is not int or not 0 <= item[k] < len(ctx[3])
                     for k in ("face_a", "face_b")):
                 raise ValueError("candidate_face_out_of_bounds")
-            rec = render_candidate(ctx, asset, item, out_dir)
+            rec = render_candidate(ctx, asset, item, out_dir,
+                                   proof["source_sha256"])
             rec["face_order"] = proof
             manifest["candidates"].append(rec)
-            print("[%d/%d] %s → %s" % (idx + 1, len(pairs), rec["id"], rec["base"]))
-        except Exception as exc:  # 单候选渲染失败不拖垮整批
+            print("[%d/%d] %s → %s [%s]" % (
+                idx + 1, len(pairs), rec["id"], rec["base"], rec["evidence_grade"]))
+        except IdentityError as exc:
+            manifest["identity_rejected"] += 1
+            manifest["errors"].append({
+                "id": item.get("id"), "error_code": str(exc),
+                "error": "IDENTITY_REJECTED: %s" % exc})
+            print("[%d/%d] IDENTITY_REJECTED %s: %s" % (
+                idx + 1, len(pairs), item.get("id"), exc))
+        except Exception as exc:  # noqa: BLE001 单候选渲染失败不拖垮整批
             manifest["errors"].append({"id": item.get("id"), "error": repr(exc)})
             print("[%d/%d] ERROR %s: %r" % (idx + 1, len(pairs), item.get("id"), exc))
     manifest["rendered"] = len(manifest["candidates"])
@@ -517,7 +714,8 @@ def main(argv=None):
     tpl_path = Path(a.write_template) if a.write_template else out_dir / "labels_template.json"
     write_json(tpl_path, template, indent=1)
     idx_md = build_index(manifest, out_dir, sheet_path)
-    print("rendered=%d failed=%d" % (manifest["rendered"], manifest["failed"]))
+    print("rendered=%d failed=%d identity_rejected=%d" % (
+        manifest["rendered"], manifest["failed"], manifest["identity_rejected"]))
     print("manifest → %s" % (out_dir / "manifest.json"))
     print("template → %s" % tpl_path)
     print("index → %s" % idx_md)

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent.parent
@@ -16,6 +17,7 @@ if str(HERE) not in sys.path:
 
 from diagnostics.experiment import whitebox_candidate_shots as shots  # noqa: E402
 from diagnostics.experiment import whitebox_label_sheet as ls  # noqa: E402
+from diagnostics.experiment import whitebox_challenge as wc  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 
@@ -60,6 +62,22 @@ class WhiteboxCandidateShots(unittest.TestCase):
             }
             asset = sheet["assets"][0]
             asset["face_order"] = ls.extract_asset(obj, self_intersect=False)["face_order"]
+            asset["source_mesh_sha256"] = asset["face_order"]["source_sha256"]
+            for item in asset["items"]:
+                item["source_mesh_sha256"] = asset["source_mesh_sha256"]
+            from core import mesh_topology
+            from core import self_intersect as SI
+            topo = mesh_topology.build(str(obj))
+            tri = SI.triangulate(topo.faces)
+            si = asset["items"][0]
+            si["evidence_grade"] = "EXACT"
+            si["triangulation_rev"] = ls.TRIANGULATION_REV
+            for role, fi in (("a", 0), ("b", 4)):
+                vids = [int(v) for v in tri[fi]]
+                si["face_%s_vertex_ids" % role] = vids
+                si["face_%s_geometry_sha256" % role] = (
+                    ls.triangle_geometry_sha256(topo.coords, vids))
+            asset["items"][1]["evidence_grade"] = "PART_ONLY"
             for item in asset["items"]:
                 item["candidate_ref"] = ls.candidate_ref(asset["face_order"], item)
             sp = td / "sheet.json"
@@ -71,7 +89,10 @@ class WhiteboxCandidateShots(unittest.TestCase):
             self.assertEqual(manifest["rendered"], 2)
             self.assertEqual(manifest["failed"], 0)
             for c in manifest["candidates"]:
-                for rel in (c["local_png"], c["context_png"]):
+                rels = [c["local_png"], c["context_png"]]
+                if c.get("local_a_png"):
+                    rels += [c["local_a_png"], c["local_b_png"]]
+                for rel in rels:
                     p = out / rel
                     self.assertTrue(p.exists())
                     with Image.open(p) as im:
@@ -81,8 +102,13 @@ class WhiteboxCandidateShots(unittest.TestCase):
             self.assertIn(sid, tpl)
             self.assertIsNone(tpl[sid]["label"])
             self.assertEqual(tpl[sid]["candidate_ref"], asset["items"][0]["candidate_ref"])
+            self.assertEqual(tpl[sid]["candidate_id"], sid)
+            self.assertEqual(tpl[sid]["source_mesh_sha256"], asset["source_mesh_sha256"])
+            self.assertEqual(tpl[sid]["evidence_grade"], "EXACT")
             self.assertEqual(manifest["candidates"][0]["face_order"], asset["face_order"])
-            self.assertEqual(len(tpl[sid]["evidence"]), 2)
+            self.assertTrue(manifest["candidates"][0]["identity_verified"])
+            self.assertEqual(manifest["candidates"][0]["evidence_grade"], "EXACT")
+            self.assertEqual(len(tpl[sid]["evidence"]), 4)
             for field in ("annotator", "review_status", "reviewed_at", "basis"):
                 self.assertIn(field, tpl[sid])
             self.assertIn("index.md", [p.name for p in out.iterdir()])
@@ -138,6 +164,68 @@ class WhiteboxCandidateShots(unittest.TestCase):
             manifest = json.loads((out / "manifest.json").read_text())
             self.assertIn("missing_source_proof", manifest["errors"][0]["error"])
 
+    def test_si_face_identity_tamper_rejected_even_with_new_ref(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            obj = root / "overlap.obj"
+            _write_rotated_pair(obj)
+            asset = ls.extract_asset(obj, self_intersect=True)
+            si = next(i for i in asset["items"] if i["rule"] == "SELF_INTERSECT")
+            sheet = {"assets": [asset]}
+            sp = root / "sheet.json"
+            out = root / "out"
+            sp.write_text(json.dumps(sheet), encoding="utf-8")
+            self.assertEqual(shots.main(["--sheet", str(sp), "--out-dir", str(out),
+                                         "--ids", si["id"]]), 0)
+            si["face_a_vertex_ids"] = [0, 1, 7]
+            si["candidate_ref"] = ls.candidate_ref(asset["face_order"], si)
+            sp.write_text(json.dumps(sheet), encoding="utf-8")
+            self.assertEqual(shots.main(["--sheet", str(sp), "--out-dir", str(out),
+                                         "--ids", si["id"]]), 1)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(manifest["identity_rejected"], 1)
+            self.assertIn("face_a_vertex_ids_mismatch",
+                          manifest["errors"][0]["error_code"])
+            # 恢复顶点 ID，篡改几何指纹并重算 ref → 仍拒绝
+            from core import mesh_topology
+            from core import self_intersect as SI
+            topo = mesh_topology.build(str(obj))
+            tri = SI.triangulate(topo.faces)
+            si["face_a_vertex_ids"] = [int(v) for v in tri[si["face_a"]]]
+            si["face_a_geometry_sha256"] = "0" * 64
+            si["candidate_ref"] = ls.candidate_ref(asset["face_order"], si)
+            sp.write_text(json.dumps(sheet), encoding="utf-8")
+            self.assertEqual(shots.main(["--sheet", str(sp), "--out-dir", str(out),
+                                         "--ids", si["id"]]), 1)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertIn("face_a_geometry_sha256_mismatch",
+                          manifest["errors"][0]["error_code"])
+
+    def test_large_part_selects_local_neighborhood_not_first_1500(self):
+        n_far, n_near = 1500, 500
+        n = n_far + n_near
+        coords = np.zeros((n * 3, 3), dtype=float)
+        for i in range(n_far):
+            x = 10.0 + i * 1e-4
+            coords[3 * i:3 * i + 3] = [[x, 0.0, 0.0], [x + 1e-4, 0.0, 0.0],
+                                       [x, 1e-4, 0.0]]
+        for j in range(n_near):
+            k = n_far + j
+            y = (j % 50) * 1e-4
+            coords[3 * k:3 * k + 3] = [[0.0, y, 0.0], [1e-4, y, 0.0],
+                                       [0.0, y + 1e-4, 0.0]]
+        tri = np.arange(n * 3, dtype=np.int32).reshape(n, 3)
+        tri_parts = np.zeros(n, dtype=np.int32)
+        sel = shots._select_highlight(
+            {"rule": "PART_WARN", "part": 0, "center": [0.0, 0.0, 0.0]},
+            coords, tri, tri_parts)
+        self.assertEqual(sel["grade"], "PART_ONLY")
+        self.assertTrue(sel["a_idx"])
+        self.assertTrue(all(ti >= n_far for ti in sel["a_idx"]))
+        self.assertEqual(sel["faint_idx"], set(range(n)))
+        self.assertLessEqual(sel["local_r"], 0.35)
+        self.assertLessEqual(len(sel["a_idx"]), 350)
+
     def test_select_items_filters_rule_and_ids(self):
         sheet = {"assets": [{"asset": "a.obj", "items": [
             {"id": "a#SI#1-2", "rule": "SELF_INTERSECT"},
@@ -150,6 +238,18 @@ class WhiteboxCandidateShots(unittest.TestCase):
         self.assertEqual([it["id"] for _, it in got], ["a#WELD#0-1"])
         got = shots.select_items(sheet, rules="CONTROL", limit=1)
         self.assertEqual(len(got), 1)
+
+
+def _write_rotated_pair(path):
+    lines = []
+    for cx, cy, cz, rot in [(0.0, 0.0, 0.0, 0.0), (0.05, 0.02, 0.01, 0.3)]:
+        verts, faces = wc._box((cx, cy, cz), 0.1, rot=rot)
+        base = sum(1 for ln in lines if ln.startswith("v ")) + 1
+        for v in verts:
+            lines.append("v %.6f %.6f %.6f" % v)
+        for q in faces:
+            lines.append("f " + " ".join(str(base + i - 1) for i in q))
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

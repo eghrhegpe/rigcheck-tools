@@ -44,6 +44,12 @@
 - `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 和源件指纹核对。
   指定后，WELD 候选只依赖已核对的当前焊接判据；旧判词仍保留。
 
+身份绑定（version=4）：每条候选保留 `candidate_ref`（资产 SHA256 + 三角化面序摘要 +
+字段快照）、`source_mesh_sha256` 与 `evidence_grade`（EXACT/APPROX/PART_ONLY/UNLOCATED）；
+SELF_INTERSECT 另存 `triangulation_rev`、`face_a/b_vertex_ids`、`face_a/b_geometry_sha256`。
+`--labels` 对象须带与候选一致的 `candidate_ref`（以及可选的 candidate_id/source_mesh_sha256）；
+不一致或旧格式标签计入 `unverified_labels`，不参与精确率/漏检估计。
+
 不改资产、reports/、生产常量与判词。
 """
 
@@ -67,6 +73,7 @@ _ROOTS = _ph.get_roots()
 DEFAULT_REPORTS = str(_ROOTS.reports_root / "gate")
 DEFAULT_ASSET_ROOT = str(_ROOTS.assets_root)
 VALID_LABELS = ("T", "A", "?")
+TRIANGULATION_REV = "fan_v1"
 CONTROL_PARTS_PER_ASSET = 5
 DEFAULT_CONTROL_SEED = 20261221
 SIZE_BUCKETS = (("tiny", 16), ("small", 64), ("medium", 256), ("large", 10 ** 9))
@@ -80,7 +87,9 @@ STAT_UNITS = {
     "WELD_STUCK": "part_pair_seam",
     "CONTROL": "part",
 }
-ANNOTATION_FIELDS = ("candidate_ref", "annotator", "review_status", "reviewed_at", "evidence", "basis")
+ANNOTATION_FIELDS = ("candidate_ref", "candidate_id", "source_mesh_sha256",
+                     "evidence_grade", "annotator", "review_status",
+                     "reviewed_at", "evidence", "basis")
 
 
 def mesh_face_order(source_sha256, triangles):
@@ -90,6 +99,15 @@ def mesh_face_order(source_sha256, triangles):
     return {"source_sha256": source_sha256, "source_snapshot": MESH_SNAPSHOT_VERSION,
             "encoding": "u32le-v1",
             "indices_sha256": _ph.bytes_digest(triangles.astype("<u4", copy=False).tobytes())}
+
+
+def triangle_geometry_sha256(coords, vertex_ids):
+    """规范化三角顶点坐标的指纹（6 位小数），用于逐候选面几何身份校验。"""
+    rows = []
+    for i in vertex_ids:
+        x, y, z = (float(v) for v in coords[int(i)])
+        rows.append("%.6f,%.6f,%.6f" % (x, y, z))
+    return _ph.text_digest(";".join(rows))
 
 
 def candidate_ref(face_order, item):
@@ -293,7 +311,7 @@ def _part_fields(idx, p2):
 
 
 def self_intersect_items(src_path, pa, parts, key, report_doc=None,
-                         limit_mid=SI_MID_TOP, *, tri, face_order):
+                         limit_mid=SI_MID_TOP, *, tri, face_order, coords):
     """把 SELF_INTERSECT 展开成逐面事件的候选，并映射到 part_peek 分件号。"""
     from tools.geometry import self_intersect as SI
     from tools.gate import g1gate
@@ -416,6 +434,10 @@ def self_intersect_items(src_path, pa, parts, key, report_doc=None,
                     "center": _part_center(parts[i])}
 
         involved = [x for x in (pa_i, pb_i) if x >= 0]
+        vids_a = [int(v) for v in tri[fa]]
+        vids_b = [int(v) for v in tri[fb]]
+        geo_a = triangle_geometry_sha256(coords, vids_a)
+        geo_b = triangle_geometry_sha256(coords, vids_b)
         item = {
             "id": cid,
             "rule": "SELF_INTERSECT",
@@ -423,6 +445,12 @@ def self_intersect_items(src_path, pa, parts, key, report_doc=None,
             "type": hit.get("type"),
             "face_a": fa,
             "face_b": fb,
+            "triangulation_rev": TRIANGULATION_REV,
+            "face_a_vertex_ids": vids_a,
+            "face_b_vertex_ids": vids_b,
+            "face_a_geometry_sha256": geo_a,
+            "face_b_geometry_sha256": geo_b,
+            "evidence_grade": "EXACT" if (geo_a and geo_b) else "PART_ONLY",
             "parts": sorted(set(involved)),
             "part_a": pdesc(pa_i),
             "part_b": pdesc(pb_i),
@@ -609,7 +637,8 @@ def _extract_snapshot(src_path, snapshot, report_path, control_seed, self_inters
     si_summary = None
     if self_intersect:
         si_items, si_summary = self_intersect_items(
-            snapshot, pa, parts, key, report_doc, tri=tri, face_order=order)
+            snapshot, pa, parts, key, report_doc, tri=tri, face_order=order,
+            coords=topo.coords)
         items.extend(si_items)
 
     if current_report is not None:
@@ -628,11 +657,23 @@ def _extract_snapshot(src_path, snapshot, report_path, control_seed, self_inters
         weld_summary["report_source"] = "current" if current_report is not None else "archive"
         items.extend(weld_items)
     annotate_report_fields(items, report_doc, None)
+    grade_defaults = {
+        "SELF_INTERSECT": "EXACT",
+        "BURIED_SHEET": "APPROX",
+        "WELD_STUCK": "APPROX",
+        "PART_WARN": "PART_ONLY",
+        "PART_SUSPECT": "PART_ONLY",
+        "CONTROL": "PART_ONLY",
+    }
+    source_sha = order["source_sha256"]
     for item in items:
+        item["source_mesh_sha256"] = source_sha
+        item.setdefault("evidence_grade", grade_defaults.get(item.get("rule"), "UNLOCATED"))
         item["candidate_ref"] = candidate_ref(order, item)
 
     return {
         "face_order": order,
+        "source_mesh_sha256": source_sha,
         "asset": src_path,
         "key": key,
         "parts_total": len(parts),
@@ -777,10 +818,20 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
             if not isinstance(rec, dict) or rec.get("candidate_ref") != it["candidate_ref"]:
                 unverified_labels += 1
                 continue
+            if (rec.get("candidate_id") not in (None, it["id"])
+                    or rec.get("source_mesh_sha256") not in
+                    (None, it.get("source_mesh_sha256"))):
+                unverified_labels += 1
+                continue
+            rec = dict(rec)
+            rec.setdefault("candidate_id", it["id"])
+            rec.setdefault("source_mesh_sha256", it.get("source_mesh_sha256"))
+            rec.setdefault("evidence_grade", it.get("evidence_grade"))
             it["label"] = lbl
             it["annotation"] = annotation_payload(rec, lbl)
             accepted_labels[it["id"]] = rec
     return {"experiment": EXPERIMENT, "version": 4, "assets": assets,
+            "triangulation_rev": TRIANGULATION_REV,
             "control_seed": int(control_seed),
             "control_design": "stratified_bernoulli(size_bucket,topo)",
             "current_reports_dir": str(current_reports_dir) if current_reports_dir else None,
@@ -823,6 +874,9 @@ def to_markdown(doc):
              "WELD_STUCK=分件对；精确率按规则分别统计，待统一真值对象 ID 后再合并。",
              "- SELF_INTERSECT 为全量重跑后的深穿事件（无深穿资产列中档前 %d 条）；"
              "WELD_STUCK 仅对报告判 BLOCKED 的资产列 0.5mm 距离焊可合并的分件缝对。" % SI_MID_TOP,
+             "- 证据身份：每条候选绑定 `candidate_ref`（资产 SHA256 + 三角化面序摘要 + 字段快照）、"
+             "`source_mesh_sha256` 与 `evidence_grade`（EXACT/APPROX/PART_ONLY/UNLOCATED）；"
+             "SELF_INTERSECT 另带 `triangulation_rev=%s`、面顶点 ID 与几何指纹。" % doc.get("triangulation_rev", TRIANGULATION_REV),
              ""]
     if c.get("unverified_labels"):
         lines += ["- 版本未核验的旧标注：%d 条未计分。请用新截图模板复审。"
@@ -884,8 +938,8 @@ def to_markdown(doc):
             lines.append("（无当前提醒候选）")
             lines.append("")
             continue
-        lines += ["", "| 标注 | 编号 | 规则 | 分件/对/面 | 读数 | 位置 |",
-                  "|---|---|---|---|---|---|"]
+        lines += ["", "| 标注 | 编号 | 规则 | 证据等级 | 分件/对/面 | 读数 | 位置 |",
+                  "|---|---|---|---|---|---|---|"]
         for it in a["items"]:
             rule = it["rule"]
             if rule == "CONTROL":
@@ -917,8 +971,9 @@ def to_markdown(doc):
                 reading = "%s；%s 面/%s 顶点；%s" % (
                     it["reason"], it.get("faces"), it.get("verts"), it.get("topo"))
                 pos = "@(%s)" % ",".join(str(x) for x in (it.get("center") or [])) if it.get("center") else "-"
-            lines.append("| %s | `%s` | %s | %s | %s | %s |" % (
-                it.get("label") or "T/A/?", it["id"], rule, who, reading, pos))
+            lines.append("| %s | `%s` | %s | %s | %s | %s | %s |" % (
+                it.get("label") or "T/A/?", it["id"], rule,
+                it.get("evidence_grade", "-"), who, reading, pos))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

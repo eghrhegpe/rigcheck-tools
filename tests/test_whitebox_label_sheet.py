@@ -44,9 +44,12 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertGreater(it["fraction"], 0.9)
         self.assertEqual(len(it["center"]), 3)
         self.assertIsNone(it["label"])
+        self.assertEqual(it["evidence_grade"], "APPROX")
+        self.assertEqual(len(it["source_mesh_sha256"]), 64)
         ids = [x["id"] for x in a["items"]]
         self.assertEqual(len(ids), len(set(ids)))
         ctrl = [it for it in a["items"] if it["rule"] == "CONTROL"]
+        self.assertTrue(all(it["evidence_grade"] == "PART_ONLY" for it in ctrl))
         self.assertEqual(len(ctrl), 2)  # 两个未提醒件全部抽中
         self.assertTrue(all(it["id"].endswith(tuple(f"#CTRL#{i}" for i in (0, 1)))
                             or "#CTRL#" in it["id"] for it in ctrl))
@@ -125,6 +128,13 @@ class WhiteboxLabelSheet(unittest.TestCase):
             self.assertIsInstance(it["face_b"], int)
             self.assertIsNone(it["label"])
             self.assertEqual(it["part_a"]["part"], it["parts"][0])
+            self.assertEqual(it["triangulation_rev"], ls.TRIANGULATION_REV)
+            self.assertEqual(len(it["face_a_vertex_ids"]), 3)
+            self.assertEqual(len(it["face_b_vertex_ids"]), 3)
+            self.assertEqual(len(it["face_a_geometry_sha256"]), 64)
+            self.assertEqual(it["evidence_grade"], "EXACT")
+            self.assertEqual(it["source_mesh_sha256"], a["source_mesh_sha256"])
+        self.assertEqual(a["source_mesh_sha256"], a["face_order"]["source_sha256"])
         ids = [it["id"] for it in a["items"]]
         self.assertEqual(len(ids), len(set(ids)))
 
@@ -172,6 +182,22 @@ class WhiteboxLabelSheet(unittest.TestCase):
             record = {old["id"]: {"candidate_ref": old["candidate_ref"], "label": "T"}}
             self.assertEqual(build(record)["label_summary"]["CONTROL"]["T"], 1)
             self.assertEqual(build({old["id"]: "T"})["counts"]["unverified_labels"], 1)
+            full = {old["id"]: {"candidate_ref": old["candidate_ref"],
+                                "candidate_id": old["id"],
+                                "source_mesh_sha256": old["source_mesh_sha256"],
+                                "evidence_grade": "PART_ONLY", "label": "A"}}
+            full_doc = build(full)
+            ann = next(i for i in full_doc["assets"][0]["items"]
+                       if i["id"] == old["id"])["annotation"]
+            self.assertEqual(ann["candidate_id"], old["id"])
+            self.assertEqual(ann["source_mesh_sha256"], old["source_mesh_sha256"])
+            self.assertEqual(ann["evidence_grade"], "PART_ONLY")
+            wrong_sha = {old["id"]: dict(full[old["id"]], source_mesh_sha256="0" * 64)}
+            bad_doc = build(wrong_sha)
+            self.assertEqual(bad_doc["counts"]["unverified_labels"], 1)
+            self.assertEqual(bad_doc["label_summary"]["CONTROL"]["A"], 0)
+            wrong_id = {old["id"]: dict(full[old["id"]], candidate_id="other#CTRL#99")}
+            self.assertEqual(build(wrong_id)["counts"]["unverified_labels"], 1)
             lines = src.read_text().splitlines()
             src.write_text("\n".join(lines[:8] + list(reversed(lines[8:]))) + "\n")
             after = build(record)
