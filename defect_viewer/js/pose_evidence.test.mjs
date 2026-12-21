@@ -28,7 +28,8 @@ test("model keeps formal and shadow verdicts isolated", () => {
   assert.deepEqual(m.shadow.newClassFail, ["skin"]);
   const bad = poseEvidenceModel({schema: "x"});
   assert.equal(bad.ok, false);
-  assert.equal(bad.error, "不支持的姿态证据格式");
+  assert.equal(bad.state, "missing");
+  assert.match(bad.error, /未知（证据缺失/);
 });
 
 test("render separates three layers and labels shadow as observation only", () => {
@@ -38,12 +39,15 @@ test("render separates three layers and labels shadow as observation only", () =
   assert.equal(card.dataset.testid, "vw-pose-evidence");
   assert.equal(card.attrs.role, "region");
   const ids = card.children.map(c => c.dataset.testid).filter(Boolean);
-  assert.deepEqual(ids, ["vw-pose-formal", "vw-pose-shadow", "vw-pose-localization"]);
+  assert.deepEqual(ids, ["vw-pose-formal", "vw-pose-shadow", "vw-pose-localization", "vw-pose-next"]);
   const formal = card.children[1];
   assert.equal(formal.children[1].textContent, "正式判词：FAIL HAIR+CLOTH");
   const shadow = card.children[2];
   assert.match(shadow.children[2].textContent, /新增失败类别（仅观察）：skin/);
   assert.match(shadow.children[3].textContent, /不改正式判词或退出码/);
+  assert.equal(card.children.at(-1).dataset.testid, "vw-pose-next");
+  assert.match(card.children.at(-1).textContent, /下一步：查看定位证据/);
+  assert.match(card.children[3].children.find(c => c.className === "pose-evidence-note").textContent, /保留样本：未提供/);
 });
 
 test("shadow off does not invent failure and unsafe text stays plain", () => {
@@ -53,4 +57,11 @@ test("shadow off does not invent failure and unsafe text stays plain", () => {
   assert.equal(card.children[0].textContent, "<b>x</b> · 姿态证据");
   assert.equal(card.children[2].children[1].textContent, "影子模式未开启（默认关闭）");
   assert.equal(poseEvidenceModel(ev).shadow.newClassFail.length, 0);
+  const partial = poseEvidenceModel({schema: "pose_evidence_v1", formal: {verdict: "OK"}});
+  assert.equal(partial.state, "partial");
+  renderPoseEvidence(root, {schema: "pose_evidence_v1", formal: {verdict: "OK"}});
+  assert.match(root.children[0].children.at(-1).textContent, /下一步：抽查定位读数/);
+  const miss = poseEvidenceModel(null);
+  assert.equal(miss.state, "missing");
+  assert.match(miss.nextAction, /补录/);
 });

@@ -1,17 +1,28 @@
 /* 姿态证据三层展示：正式判词 / 影子观察 / 定位证据。纯 DOM 文本，不拼 innerHTML。 */
 const LAYERS = ["formal", "shadow", "localization", "shadow_localization"];
 
+const POSE_EVIDENCE_NEXT_TESTID = "vw-pose-next";
+
 export function poseEvidenceModel(ev) {
-  if (!ev || ev.schema !== "pose_evidence_v1") return {ok: false, error: "不支持的姿态证据格式", layers: []};
+  if (!ev || ev.schema !== "pose_evidence_v1") {
+    return {ok: false, state: "missing", error: "未知（证据缺失或格式不支持）",
+      nextAction: "下一步：补录或重新导出姿态证据", layers: []};
+  }
   const formal = ev.formal || {};
-  if (!formal.verdict) return {ok: false, error: "姿态证据缺正式判词", layers: []};
+  if (!formal.verdict) {
+    return {ok: false, state: "partial", error: "未知（证据不完整：缺正式判词）",
+      nextAction: "下一步：补跑正式门禁并重新导出证据", layers: []};
+  }
   const sh = ev.shadow || {};
   const loc = Array.isArray(ev.localization) ? ev.localization : [];
   const shLoc = Array.isArray(ev.shadow_localization) ? ev.shadow_localization : [];
+  const complete = !!sh.observation_only && loc.length > 0;
+  const verdict = String(formal.verdict);
   return {
     ok: true,
+    state: complete ? "complete" : "partial",
     title: `${(ev.asset && (ev.asset.label || ev.asset.id)) || "未命名资产"} · 姿态证据`,
-    formal: {verdict: String(formal.verdict), worst: formal.worst || {}, isFormal: true},
+    formal: {verdict, worst: formal.worst || {}, isFormal: true, label: "检测结果（正式判词）"},
     shadow: {
       enabled: !!sh.enabled,
       observationOnly: true,
@@ -31,6 +42,9 @@ export function poseEvidenceModel(ev) {
       part: String(x.part || "—"), cls: String(x.class || "—"),
       p999: x.p999, bone: String(x.bone || "—"), x: x.x, z: x.z,
     })) : [],
+    samples: "保留样本：未提供（未知）",
+    nextAction: /^FAIL/i.test(verdict)
+      ? "下一步：查看定位证据并复测修复" : "下一步：抽查定位读数并复验",
     layers: LAYERS,
   };
 }
@@ -67,13 +81,16 @@ export function renderPoseEvidence(root, ev) {
   root.replaceChildren(card);
   if (!m.ok) {
     card.append(el(doc, "p", m.error, "pose-evidence-error"));
-    return {ok: false, error: m.error};
+    const nx = el(doc, "p", m.nextAction, "pose-evidence-next");
+    nx.dataset.testid = POSE_EVIDENCE_NEXT_TESTID;
+    card.append(nx);
+    return {ok: false, state: m.state, error: m.error};
   }
   card.append(el(doc, "h3", m.title, "pose-evidence-title"));
   const formal = el(doc, "div", null, "pose-evidence-layer");
   formal.dataset.testid = "vw-pose-formal";
   formal.dataset.layer = "formal";
-  formal.append(el(doc, "h4", "正式判词（门禁权威）"));
+  formal.append(el(doc, "h4", m.formal.label || "正式判词（门禁权威）"));
   formal.append(el(doc, "p", `正式判词：${m.formal.verdict}`, "pose-evidence-verdict"));
   appendWorst(doc, formal, m.formal.worst);
   card.append(formal);
@@ -99,8 +116,9 @@ export function renderPoseEvidence(root, ev) {
   for (const r of m.localization) {
     ul.append(el(doc, "li", `${r.cls} · ${r.part} · p99.9 ${r.p999 ?? "—"}x · ${r.bone} ${r.deg ?? "—"}°`));
   }
-  if (!m.localization.length) ul.append(el(doc, "li", "无定位读数"));
+  if (!m.localization.length) ul.append(el(doc, "li", "未知（证据缺失：无定位读数）"));
   loc.append(ul);
+  loc.append(el(doc, "p", m.samples, "pose-evidence-note"));
   if (m.shadowLocalization.length) {
     loc.append(el(doc, "p", "影子定位（仅观察）："));
     const ul2 = el(doc, "ul", null, "pose-evidence-list");
@@ -110,5 +128,8 @@ export function renderPoseEvidence(root, ev) {
     loc.append(ul2);
   }
   card.append(loc);
-  return {ok: true, model: m};
+  const nx = el(doc, "p", m.nextAction, "pose-evidence-next");
+  nx.dataset.testid = POSE_EVIDENCE_NEXT_TESTID;
+  card.append(nx);
+  return {ok: true, state: m.state, model: m};
 }

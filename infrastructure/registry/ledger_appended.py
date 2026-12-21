@@ -1693,6 +1693,8 @@ def apply(T):
         "purpose": "把 G6 正式判词/影子观察/定位证据导出为 Viewer 三层隔离证据 JSON。"}
     T["pose_evidence_check"] = {"file": "tools/viewer/pose_evidence_check.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "校验姿态证据 JSON 的正式/影子/定位三层隔离契约（离线）。"}
+    T["evidence_chain_audit"] = {"file": "tools/viewer/evidence_chain_audit.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "真实资产姿态证据覆盖（missing/partial/complete）与 asset/status/Viewer 三层读数一致性审计。"}
     # —— 2026-12-21：Viewer 缓存专项收尾，补后端/浏览器两套可复现基准 ——
     T["viewer_perf_bench"] = {"file": "tools/viewer/viewer_perf_bench.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "Viewer 舞台缓存后端基准：同一次请求内绑定分段耗时（冷/热/touch/parts 更新/并发 single-flight）"}

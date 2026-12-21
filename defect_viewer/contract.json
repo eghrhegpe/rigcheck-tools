@@ -339,7 +339,8 @@
     "vw-pose-evidence": "概览页姿态证据三层卡片（仅 asset.json 带 pose_evidence 时渲染；正式判词/影子观察/定位证据隔离）",
     "vw-pose-formal": "姿态证据：正式判词层（门禁权威）",
     "vw-pose-shadow": "姿态证据：影子观察层（observation only，不改正式判词）",
-    "vw-pose-localization": "姿态证据：定位证据层（最坏部位/骨/角度）"
+    "vw-pose-localization": "姿态证据：定位证据层（最坏部位/骨/角度）",
+    "vw-pose-next": "姿态证据卡片下一步操作提示（缺失/部分/完整三态）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",
