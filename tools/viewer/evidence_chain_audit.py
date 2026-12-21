@@ -22,7 +22,7 @@ from core.evidence_version import version_issue, version_kind  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 from proc_io import read_json_dict  # noqa: E402
 from tools.viewer.evidence_identity import (  # noqa: E402
-    evidence_roles, load_evidence_by_id, registered_source_entries,
+    evidence_roles, load_evidence_by_id, registered_source_entries, registered_source_shas,
 )
 from rigcheck_util import write_json  # noqa: E402
 
@@ -232,27 +232,6 @@ def evidence_for_asset(doc, asset_id):
     return None
 
 
-def _collect_registered_shas(doc, kind):
-    """从 asset.json.files（含 outfits.*）收集该来源类型的登记 SHA。"""
-    key = {"blend": "blend_sha", "glb": "glb_sha"}.get(kind or "")
-    if not key or not isinstance(doc, dict):
-        return set()
-    out = set()
-
-    def walk(x):
-        if isinstance(x, dict):
-            for k, v in x.items():
-                if k == key and isinstance(v, str) and len(v) == 64:
-                    out.add(v.lower())
-                else:
-                    walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-
-    walk(doc.get("files"))
-    return out
-
 
 def registered_source_issue(asset_doc, ev):
     """三方证据副本一致后，再核对证据源件 SHA 是否真属于 asset.json 登记的源件。"""
@@ -260,7 +239,7 @@ def registered_source_issue(asset_doc, ev):
         return ""
     ver = (ev.get("asset") or {}).get("version") or {}
     kind = version_kind(ver)
-    shas = _collect_registered_shas(asset_doc, kind)
+    shas = registered_source_shas(asset_doc, kind)
     if not shas:
         return ""
     sha = str(ver.get("source_sha256") or "").lower()

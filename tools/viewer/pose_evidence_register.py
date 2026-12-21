@@ -20,7 +20,6 @@
      单资产目录同时保留 `pose_evidence` 供现有首页证据卡读取。
 """
 import argparse
-import json
 import os
 import shutil
 import sys
@@ -28,16 +27,14 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
-from proc_io import parse_kv_argv, write_json  # noqa: E402
+from proc_io import parse_kv_argv, read_json_dict, write_json  # noqa: E402
 from tools.viewer import evidence_chain_audit as audit  # noqa: E402
 from tools.viewer import pose_evidence_check as pe_check  # noqa: E402
+from tools.viewer.evidence_identity import registered_source_shas  # noqa: E402
 
 
 def plan_registration(evidence_dir, library_root, status_path):
-    status_doc = {}
-    if status_path and os.path.isfile(status_path):
-        with open(status_path, encoding="utf-8") as f:
-            status_doc = json.load(f)
+    status_doc = read_json_dict(status_path) if status_path and os.path.isfile(status_path) else {}
     status_map = {str(a.get("dir") or ""): a for a in (status_doc.get("assets") or [])
                   if isinstance(a, dict)}
     rows = []
@@ -45,8 +42,7 @@ def plan_registration(evidence_dir, library_root, status_path):
         if not (name.startswith("pose_evidence_") and name.endswith(".json")):
             continue
         fp = os.path.join(evidence_dir, name)
-        with open(fp, encoding="utf-8") as f:
-            ev = json.load(f)
+        ev = read_json_dict(fp)
         asset = ev.get("asset") if isinstance(ev, dict) else {}
         aid = str((asset or {}).get("id") or "")
         adir = str((asset or {}).get("dir") or "")
@@ -70,9 +66,8 @@ def plan_registration(evidence_dir, library_root, status_path):
         if not ap or not os.path.isfile(ap):
             row["reasons"] = ["unregistered_asset_dir"]
             continue
-        with open(ap, encoding="utf-8") as f:
-            asset_doc = json.load(f)
-        allowed = sorted(audit._collect_registered_shas(asset_doc, kind))
+        asset_doc = read_json_dict(ap)
+        allowed = sorted(registered_source_shas(asset_doc, kind))
         row["registered_shas"] = allowed
         row["registered_source_files"] = audit.registered_source_provenance(
             asset_doc, library_root, kind)
@@ -117,11 +112,9 @@ def apply_registration(rows, library_root, status_path, backup_dir=""):
         adir, aid = r["asset_dir"], r["asset_id"]
         fp = os.path.join(library_root, adir, "asset.json")
         if adir not in asset_docs:
-            with open(fp, encoding="utf-8") as f:
-                asset_docs[adir] = (fp, json.load(f))
+            asset_docs[adir] = (fp, read_json_dict(fp))
         _, doc = asset_docs[adir]
-        with open(os.path.join(r["_evidence_dir"], r["file"]), encoding="utf-8") as f:
-            ev = json.load(f)
+        ev = read_json_dict(os.path.join(r["_evidence_dir"], r["file"]))
         mp = doc.get("pose_evidences") if isinstance(doc.get("pose_evidences"), dict) else {}
         mp = dict(mp); mp[aid] = ev; doc["pose_evidences"] = mp
         eligible_evs.setdefault(adir, {})[aid] = ev
@@ -158,15 +151,13 @@ def apply_registration(rows, library_root, status_path, backup_dir=""):
         write_json(fp, doc)
     # 写 status.json
     if applied and status_path and os.path.isfile(status_path):
-        with open(status_path, encoding="utf-8") as f:
-            st = json.load(f)
+        st = read_json_dict(status_path)
         by_dir = {str(a.get("dir") or ""): a for a in (st.get("assets") or []) if isinstance(a, dict)}
         for adir, (fp, _doc_written) in asset_docs.items():
             rec = by_dir.get(adir)
             if rec is None:
                 continue
-            with open(fp, encoding="utf-8") as f:
-                adoc = json.load(f)
+            adoc = read_json_dict(fp)
             if isinstance(adoc.get("pose_evidences"), dict):
                 rec["pose_evidences"] = dict(adoc["pose_evidences"])
             if isinstance(adoc.get("pose_evidence"), dict):

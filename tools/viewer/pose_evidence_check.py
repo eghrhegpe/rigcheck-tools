@@ -4,14 +4,13 @@
     python3 tools/viewer/pose_evidence_check.py --in raw/pose_evidence_congyu.json
 """
 import argparse
-import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
-from proc_io import parse_kv_argv
+from proc_io import parse_kv_argv, read_json_dict
 from core.evidence_version import version_issue
 from core.pose_localization import validate_localization_row  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
@@ -80,8 +79,7 @@ def main(argv=None):
     ap.add_argument("--in", dest="inp", required=True)
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv if argv is not None else sys.argv[1:])
-    with open(a.inp, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc = read_json_dict(a.inp)
     problems = validate(doc)
     rep = {"ok": not problems, "file": a.inp, "problems": problems,
            "formal": (doc.get("formal") or {}).get("verdict") if isinstance(doc, dict) else None,

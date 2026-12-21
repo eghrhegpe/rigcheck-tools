@@ -7,7 +7,7 @@ import unittest
 
 from tools.viewer import asset_admission as aa
 from tools.viewer.evidence_identity import (
-    evidence_roles, load_evidence_by_id, registered_source_entries,
+    evidence_roles, load_evidence_by_id, registered_source_entries, registered_source_shas,
 )
 
 HASH_A = "a" * 64
@@ -170,6 +170,20 @@ class TestAssetAdmission(unittest.TestCase):
                 [{"asset_id": "a"}, {"asset_id": "b"}, {"asset_id": "c"}, None], td)
             self.assertEqual(list(out), ["a"])
             self.assertEqual(out["a"]["schema"], "pose_evidence_v1")
+
+    def test_registered_source_shas_public_semantics(self):
+        doc = {"files": {
+            "blend_sha": "A" * 64,
+            "glb_sha": "b" * 64,
+            "outfits": {"Other": {"blend_sha": "c" * 64}},
+            "bad": {"blend_sha": "short"},
+        }}
+        self.assertEqual(registered_source_shas(doc, "blend"), {"a" * 64, "c" * 64})
+        self.assertEqual(registered_source_shas(doc, "glb"), {"b" * 64})
+        self.assertEqual(registered_source_shas(doc, "obj"), set())
+        self.assertEqual(registered_source_shas({"files": {"blend_sha": "d" * 64}}, "blend"),
+                         {"d" * 64})
+        self.assertEqual(registered_source_shas(None, "blend"), set())
 
     def test_evidence_roles_shared_policy_handles_malformed(self):
         roles = evidence_roles(None)

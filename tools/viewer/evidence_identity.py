@@ -130,3 +130,24 @@ def load_evidence_by_id(assets, evidence_dir):
                 out[aid] = doc
     return out
 
+def registered_source_shas(asset_doc, kind):
+    """从 asset.json.files（含 outfits.*）收集该来源类型的登记 SHA（不要求同时声明路径）。"""
+    key = {"blend": "blend_sha", "glb": "glb_sha"}.get(kind or "")
+    if not key or not isinstance(asset_doc, dict):
+        return set()
+    out = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == key and isinstance(v, str) and len(v) == 64:
+                    out.add(v.lower())
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(asset_doc.get("files"))
+    return out
+
