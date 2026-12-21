@@ -123,5 +123,29 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
             self.assertLessEqual(d["sole_max_mm"], 2.0)
 
 
+    def test_unequal_leg_lengths_use_geometric_knee_offset(self):
+        """体型变体：大腿 220mm / 小腿 560mm，正常步态不得被膝前向读数误拒。"""
+        with tempfile.TemporaryDirectory() as td:
+            glb = os.path.join(td, "short_thigh.glb")
+            gen = self._run(MAKE, "--out", glb, "--leg-profile", "short_thigh")
+            self.assertEqual(gen.returncode, 0, (gen.stdout + gen.stderr)[-2000:])
+            self.assertIn("profile=short_thigh", gen.stdout)
+            out_glb = os.path.join(td, "walk.glb")
+            outdir = os.path.join(td, "out")
+            r = self._run(ROOT / "anim" / "anim_ik_walk.py", glb, out_glb,
+                          "--out", outdir, "--edge-metric")
+            log = (r.stdout or "") + "\n" + (r.stderr or "")
+            self.assertEqual(r.returncode, 0, log[-3000:])
+            self.assertIn("VERDICT PASS", log)
+            self.assertNotIn("GATE_FAIL", log)
+            d = json.loads((Path(outdir) / "walk_ik.json").read_text(encoding="utf-8"))
+            self.assertEqual(d["verdict"], "PASS")
+            self.assertEqual(d["fail_reasons"], [])
+            # 旧「膝-髋踝中点」投影会因大腿短而读出约 -24mm；几何不变量应接近 0。
+            self.assertGreater(d["knee_forward_min_mm"], -5.0)
+            self.assertLessEqual(d["sole_max_mm"], 2.0)
+            self.assertLessEqual(d["slide_max_mm"], 2.0)
+
+
 if __name__ == "__main__":
     unittest.main()

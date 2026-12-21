@@ -25,7 +25,8 @@ def _box(verts, faces, c, h):
         faces.append(tuple(i0 + x for x in q))
 
 
-def build(out_path, fault=""):
+def build(out_path, fault="", leg_profile="equal"):
+    knee_z = 0.68 if leg_profile == "short_thigh" else 0.52
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ad = bpy.data.armatures.new("gait_rig")
     rig = bpy.data.objects.new("gait_rig", ad)
@@ -48,8 +49,8 @@ def build(out_path, fault=""):
     bone("DEF-head", (0, 0, 1.50), (0, 0, 1.70), "DEF-neck")
     for s, sy in (("L", 1.0), ("R", -1.0)):
         y = 0.12 * sy
-        bone("DEF-thigh." + s, (0, y, 0.90), (0, y, 0.52), "DEF-pelvis")
-        bone("DEF-shin." + s, (0, y, 0.52), (0, y, 0.12), "DEF-thigh." + s)
+        bone("DEF-thigh." + s, (0, y, 0.90), (0, y, knee_z), "DEF-pelvis")
+        bone("DEF-shin." + s, (0, y, knee_z), (0, y, 0.12), "DEF-thigh." + s)
         bone("DEF-foot." + s, (0, y, 0.12), (0.14, y, 0.06), "DEF-shin." + s)
         bone("DEF-toe." + s, (0.14, y, 0.06), (0.22, y, 0.04), "DEF-foot." + s)
         ay = 0.22 * sy
@@ -71,8 +72,12 @@ def build(out_path, fault=""):
     part("DEF-head", (0, 0, 1.60), (0.10, 0.10, 0.10))
     for s, sy in (("L", 1.0), ("R", -1.0)):
         y = 0.12 * sy
-        part("DEF-thigh." + s, (0, y, 0.71), (0.055, 0.055, 0.18))
-        part("DEF-shin." + s, (0, y, 0.32), (0.045, 0.045, 0.19))
+        thigh_c = 0.71 if leg_profile == "equal" else (0.90 + knee_z) / 2.0
+        thigh_h = 0.18 if leg_profile == "equal" else (0.90 - knee_z) / 2.0 - 0.01
+        shin_c = 0.32 if leg_profile == "equal" else (knee_z + 0.12) / 2.0
+        shin_h = 0.19 if leg_profile == "equal" else (knee_z - 0.12) / 2.0 - 0.01
+        part("DEF-thigh." + s, (0, y, thigh_c), (0.055, 0.055, thigh_h))
+        part("DEF-shin." + s, (0, y, shin_c), (0.045, 0.045, shin_h))
         part("DEF-foot." + s, (0.055, y, 0.055), (0.085, 0.05, 0.055))
         part("DEF-toe." + s, (0.19, y, 0.035), (0.035, 0.045, 0.035))
         ay = 0.22 * sy
@@ -99,13 +104,17 @@ def build(out_path, fault=""):
         mid_w = {"DEF-thigh." + s_: 0.5, "DEF-shin." + s_: 0.5}
         low_w = ({"DEF-pelvis": 1.0} if fault == "stretch"
                  else {"DEF-shin." + s_: 1.0})
-        blend_column(y, [
-            (0.90, {"DEF-thigh." + s_: 1.0}),
-            (0.70, {"DEF-thigh." + s_: 1.0}),
-            (0.52, mid_w),
-            (0.32, {"DEF-shin." + s_: 1.0}),
-            (0.12, low_w),
-        ])
+        rings = ([(0.90, {"DEF-thigh." + s_: 1.0}),
+                  (0.70, {"DEF-thigh." + s_: 1.0}),
+                  (0.52, mid_w),
+                  (0.32, {"DEF-shin." + s_: 1.0}),
+                  (0.12, low_w)] if leg_profile == "equal" else [
+                     (0.90, {"DEF-thigh." + s_: 1.0}),
+                     (0.5 * (0.90 + knee_z), {"DEF-thigh." + s_: 1.0}),
+                     (knee_z, mid_w),
+                     (0.5 * (knee_z + 0.12), {"DEF-shin." + s_: 1.0}),
+                     (0.12, low_w)])
+        blend_column(y, rings)
     # arms blended column (along y) is omitted; legs are the gait stretch baseline.
     me = bpy.data.meshes.new("gait_body")
     me.from_pydata(verts, [], faces)
@@ -126,8 +135,8 @@ def build(out_path, fault=""):
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=out_path, export_format="GLB", use_selection=True,
                               export_animations=False, export_apply=False)
-    print("GAIT_FIXTURE verts=%d faces=%d bones=%d out=%s" %
-          (len(verts), len(faces), len(ad.bones), out_path))
+    print("GAIT_FIXTURE verts=%d faces=%d bones=%d knee_z=%.2f profile=%s out=%s" %
+          (len(verts), len(faces), len(ad.bones), knee_z, leg_profile, out_path))
 
 
 if __name__ == "__main__":
@@ -135,5 +144,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--fault", choices=("", "stretch"), default="",
                     help="仅负控测试：stretch=膝部硬切权重制造异常拉伸")
+    ap.add_argument("--leg-profile", choices=("equal", "short_thigh"), default="equal",
+                    help="体型变体：short_thigh 缩短大腿/加长小腿（总腿长不变）")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
-    build(args.out, args.fault)
+    build(args.out, args.fault, args.leg_profile)

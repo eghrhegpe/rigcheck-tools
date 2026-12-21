@@ -26,7 +26,7 @@ from core.contact_solver import solve_contact_plan  # noqa: E402  （足部接�
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from anim_ik_math import (GAIT_SPECS, ankle_target, derive_pole, solve_knee,  # noqa: E402
                            resolve_forward, collect_forward_candidates,
-                           evaluate_gait_verdict)
+                           evaluate_gait_verdict, knee_forward_offset)
 
 import os
 import sys
@@ -592,7 +592,8 @@ def run_gait(mode):
             _H = wmat(ao, "DEF-thigh." + _s).to_translation()
             _K = wmat(ao, "DEF-shin." + _s).to_translation()
             _A = wmat(ao, "DEF-foot." + _s).to_translation()
-            knee_fwd_mm.append((_K - 0.5 * (_H + _A)).dot(FWD3) * 1000.0)
+            knee_fwd_mm.append(knee_forward_offset(tuple(_H), tuple(_K), tuple(_A),
+                                                   tuple(FWD3)) * 1000.0)
 
     act.use_fake_user = True
     ad.action = None
