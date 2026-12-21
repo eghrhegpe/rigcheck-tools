@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import os
 import re
@@ -52,6 +51,7 @@ for _p in (str(_ROOT), str(_ROOT / "tools" / "viewer")):
         sys.path.insert(0, _p)
 
 from core.cdp_harness import cdp_session, free_port, wait_http  # noqa: E402
+from paths_hash import bytes_digest  # noqa: E402
 from proc_io import write_json  # noqa: E402
 import viewer_browser_bench as vb  # noqa: E402
 
@@ -173,7 +173,7 @@ def _setup_g1_fixture(viewer: vb.TempViewer):
         raise RuntimeError("临时舞台缺 triangles/stage_source_sha256，无法构造 G1 证据夹具")
     short_sha = full_sha[:16]
     face_count = len(tris) // 3          # obj_three 的 n_tris 是 flat 索引长度，G1 面数口径是三角形数
-    idx_sha = hashlib.sha256(struct.pack("<%dI" % len(tris), *tris)).hexdigest()
+    idx_sha = bytes_digest(struct.pack("<%dI" % len(tris), *tris))
     faces = [0, 1] if face_count >= 2 else [0]
     row = {
         "code": "SELF_INTERSECT", "level": "BLOCKED", "exec": "OK",

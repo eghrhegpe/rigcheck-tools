@@ -11,10 +11,11 @@
 可选粗扫 worst；重复几何只保留第一条并记 duplicate_of；准入资产稳定分 train/dev/blind。
 不修改任何 .blend；只读打开。
 """
-import os, sys, json, hashlib, datetime
+import os, sys, json, datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+from paths_hash import bytes_digest
 try:
     import bpy
 except ModuleNotFoundError:  # 纯逻辑单测可 import
@@ -103,7 +104,7 @@ def _inspect_one(aid, label, fp, sweep_bones, xs, zs):
     all_vg = set()
     vcount = ecount = 0
     mods_ok = True
-    h = hashlib.sha1()
+    h_parts = []
     for m in sorted(meshes, key=lambda x: x.name):
         mv, me = len(m.data.vertices), len(m.data.edges)
         vcount += mv
@@ -115,11 +116,11 @@ def _inspect_one(aid, label, fp, sweep_bones, xs, zs):
         mesh_recs.append({"name": m.name, "v": mv, "e": me,
                           "class": ps.klass(m.name),
                           "mods": [md.type for md in m.modifiers]})
-        h.update(m.name.encode("utf-8"))
-        h.update(str(mv).encode())
+        h_parts.append(m.name.encode("utf-8"))
+        h_parts.append(str(mv).encode())
         coords = sorted((round(v.co.x, 3), round(v.co.y, 3), round(v.co.z, 3))
                         for v in m.data.vertices[:4000])
-        h.update(repr(coords).encode("utf-8"))
+        h_parts.append(repr(coords).encode("utf-8"))
     bones = [b.name for b in arm.data.bones] if arm is not None else []
     defb = [b for b in bones if b.startswith("DEF-")]
     rec.update({
@@ -132,7 +133,7 @@ def _inspect_one(aid, label, fp, sweep_bones, xs, zs):
         "vertices": vcount,
         "edges": ecount,
         "mods_ok": bool(mesh_recs) and mods_ok,
-        "geo_hash": h.hexdigest()[:16],
+        "geo_hash": bytes_digest(b"".join(h_parts), "sha1", short=16),
         "mesh_parts": mesh_recs[:12],
     })
     ok, reasons = qualify_asset(rec)
