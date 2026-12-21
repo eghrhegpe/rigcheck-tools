@@ -237,3 +237,27 @@ python3 toollint.py --tier fast
 env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
   tests.test_multi_arm_audit_blender tests.test_pose_transaction_blender -v
 ```
+
+
+## 2026-12-21 非 Rigify 欧拉 Action + NLA 混合审计隔离（真实 Blender 回归）
+
+- 本轮先以真实 Blender 场景验证，不扩充 `core/pose_state.py` API；现有完整姿态事务在纯欧拉 Action/NLA 下无需生产代码改动即通过。
+- 新增夹具 `fixtures/make_euler_action_fixture.py`：
+  - `EulerArm`：非 Rigify、18 骨全部 `rotation_mode=XYZ`；3 个纯欧拉 Action（`euler_direct` / `euler_nla` / `euler_alt`），`euler_direct`（上半身/左手/左腿）与 `euler_nla`（脚/右侧肢体）分骨，避免 active Action 全通道覆盖 NLA；
+  - 当前状态为 active `euler_direct` + 未静音 NLA Track `euler_nla_track`（`influence=1.0`）；
+  - `MixedArm`：同骨名混合 `QUATERNION`/`XYZ` 姿态骨架（无 Action），与 `EulerArm` 交替审计。
+- 新增真实 Blender 探针与回归 `tests/euler_action_audit_probe.py` + `tests/test_euler_action_audit_blender.py`：
+  - 纯欧拉 Action+NLA 混合连续两次 `bind_audit --arm EulerArm`，再交替审计 `MixedArm` 与 `EulerArm`；
+  - 切换 active Action（`euler_direct` → `euler_alt` → NLA-only → 切回 `euler_direct`），验证 Action/slot/use_nla/NLA track+strip、场景帧、活动对象与两套骨架完整姿态（mode/basis/约束/IK_FK/逐骨世界矩阵）保持/恢复；
+  - 对 `audit_hair` 注入中途异常后验证恢复，并再次审计；
+  - 每步用数值容差比较完整状态；正常/切换/混合/异常后审计的判词与读数摘要（`verdict/warnings/xtalk/stretch/weights/leaks` SHA256）一致；
+  - 额外证明 NLA 确实影响求值：静音 NLA track 后逐骨世界矩阵变化、仅 NLA 姿态非静止、strip `influence=1.0`；
+  - 已登记 `NATIVE_BLENDER_TESTS`（现 17 项）。
+- 未修改 G1–G10 阈值/判词；未做场景级副作用清理/状态哈希。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
+  tests.test_euler_action_audit_blender -v
+```
