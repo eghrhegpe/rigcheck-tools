@@ -51,11 +51,16 @@ class ShadowSchedulerTest(unittest.TestCase):
         pa = profiles["tests/test_a.py"]
         self.assertEqual(pa["duration_p50"], 0.18)
         self.assertEqual(pa["duration_p95"], 0.4)
+        self.assertEqual(pa["duration_estimate_s"], 0.2)
+        self.assertEqual(pa["duration_source"], "history")
         self.assertEqual(pa["failure_rate"], 0.25)
         self.assertEqual(pa["timeout_seconds"], 30)
         self.assertTrue(pa["history_backed"])
         pb = profiles["tests/test_b.py"]
-        self.assertEqual(pb["duration_p50"], 5.0)
+        self.assertIsNone(pb["duration_p50"])
+        self.assertIsNone(pb["duration_p95"])
+        self.assertEqual(pb["duration_estimate_s"], 5.0)
+        self.assertEqual(pb["duration_source"], "weight_estimate")
         self.assertIsNone(pb["failure_rate"])
         self.assertIsNone(pb["timeout_seconds"])
         self.assertFalse(pb["history_backed"])
@@ -89,27 +94,55 @@ class ShadowSchedulerTest(unittest.TestCase):
         schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
         actual = {
             "executed": ["tests/test_a.py", "tests/test_slow.py"],
-            "required": ["tests/test_a.py", "tests/test_slow.py"],
             "failed": ["tests/test_slow.py"],
             "duration_s": 6.2,
         }
-        cmp = SS.compare_shadow_and_actual(schedule, actual, root=self.root)
+        baseline = {"verified": True,
+                    "required_tests": ["tests/test_a.py", "tests/test_slow.py"]}
+        cmp = SS.compare_shadow_and_actual(schedule, actual, root=self.root,
+                                           complete_baseline=baseline)
         self.assertTrue(cmp["official_coverage_unchanged"])
+        self.assertEqual(cmp["coverage_confidence"], "VERIFIED")
         self.assertEqual(cmp["coverage_recall"]["L2"], 1.0)
         self.assertEqual(cmp["coverage_recall"]["L0"], 0.5)
         self.assertEqual(cmp["layers"]["L0"]["failure_misses"], ["tests/test_slow.py"])
         self.assertEqual(cmp["layers"]["L2"]["missing_required"], [])
         self.assertEqual(cmp["actual"]["failed_count"], 1)
 
-    def test_compare_accepts_testrun_report_basenames(self):
+    def test_without_verified_baseline_recall_is_unknown_not_executed_copy(self):
+        schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
+        actual = {"executed": ["tests/test_a.py"], "failed": []}
+        cmp = SS.compare_shadow_and_actual(schedule, actual, root=self.root)
+        self.assertEqual(cmp["coverage_confidence"], "UNKNOWN")
+        self.assertIsNone(cmp["coverage_recall"]["L2"])
+        self.assertIsNone(cmp["layers"]["L2"]["missing_required"])
+        self.assertIsNone(cmp["layers"]["L2"]["coverage_recall"])
+        self.assertIsNone(cmp["actual"]["required_count"])
+        unverified = {"executed": ["tests/test_a.py"],
+                      "required_tests": ["tests/test_a.py"], "verified": False}
+        cmp2 = SS.compare_shadow_and_actual(schedule, unverified, root=self.root)
+        self.assertEqual(cmp2["coverage_confidence"], "UNKNOWN")
+        self.assertIsNone(cmp2["coverage_recall"]["L0"])
+
+    def test_compare_accepts_testrun_report_and_classifies_statuses(self):
         schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
         cmp = SS.compare_shadow_and_actual(schedule, {"report": [
             {"file": "test_a.py", "status": "PASS"},
             {"file": "test_b.py", "status": "FAIL"},
+            {"file": "test_slow.py", "status": "SKIP"},
+            {"file": "test_slow.py", "status": "ENV"},
+            {"file": "test_b.py", "status": "TIMEOUT"},
         ]}, root=self.root)
+        self.assertEqual(cmp["actual"]["selected_count"], 3)
         self.assertEqual(cmp["actual"]["executed_count"], 2)
+        self.assertEqual(cmp["actual"]["skipped_count"], 1)
+        self.assertEqual(cmp["actual"]["unknown_count"], 1)
         self.assertEqual(cmp["actual"]["failed_count"], 1)
+        self.assertEqual(cmp["coverage_confidence"], "UNKNOWN")
+        self.assertIsNone(cmp["coverage_recall"]["L1"])
         self.assertEqual(cmp["layers"]["L1"]["failure_misses"], ["tests/test_b.py"])
+        self.assertEqual(cmp["layers"]["L1"]["extra_vs_executed"],
+                         ["tests/test_slow.py"])
 
     def test_cli_writes_shadow_report(self):
         snap_path = RF.save_snapshot(self.snap, self.root / ".gate_cache" / "rf.json")

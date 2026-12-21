@@ -51,11 +51,8 @@ def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict
         h = hist.get(test) if isinstance(hist, dict) and isinstance(hist.get(test), dict) else {}
         weight = _num(base.get("duration_weight")) or 0.0
         p50 = _num(h.get("duration_p50"))
-        if p50 is None:
-            p50 = weight
         p95 = _num(h.get("duration_p95"))
-        if p95 is None:
-            p95 = p50
+        duration_source = "history" if (p50 is not None or p95 is not None) else "weight_estimate"
         failure_rate = _num(h.get("failure_rate"))
         if failure_rate is not None and failure_rate > 1.0:
             failure_rate = failure_rate / 100.0
@@ -67,9 +64,10 @@ def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict
             resource_class = "heavy" if requires_blender else "light"
         out[test] = {
             "test": test,
-            "duration_p50": round(p50, 4),
-            "duration_p95": round(p95, 4),
-            "duration_weight": round(weight, 4),
+            "duration_estimate_s": round(weight, 4),
+            "duration_p50": round(p50, 4) if p50 is not None else None,
+            "duration_p95": round(p95, 4) if p95 is not None else None,
+            "duration_source": duration_source,
             "failure_rate": round(failure_rate, 4) if failure_rate is not None else None,
             "last_success": h.get("last_success"),
             "requires_blender": requires_blender,
@@ -99,9 +97,17 @@ def _profile(profiles: dict, test: str) -> dict:
     return p if isinstance(p, dict) else {}
 
 
+def _estimated_duration(profiles: dict, test: str) -> float:
+    prof = _profile(profiles, test)
+    p50 = _num(prof.get("duration_p50"))
+    if p50 is not None:
+        return p50
+    return _num(prof.get("duration_estimate_s")) or 0.0
+
+
 def _layer(profiles: dict, tests: list[str]) -> dict:
     ordered = sorted(set(tests))
-    cost = sum((_profile(profiles, t).get("duration_p50") or 0.0) for t in ordered)
+    cost = sum(_estimated_duration(profiles, t) for t in ordered)
     return {
         "tests": ordered,
         "count": len(ordered),
@@ -124,7 +130,7 @@ def build_shadow_schedule(snapshot: dict, changed_paths, history: dict | None = 
     l0 = [t for t in all_tests
           if profiles[t]["resource_class"] == "light"
           and not profiles[t]["requires_blender"]
-          and profiles[t]["duration_p50"] <= float(fast_threshold_s)]
+          and _estimated_duration(profiles, t) <= float(fast_threshold_s)]
     l1 = all_tests if fallback else direct
     l2 = list(impact.get("affected_tests") or [])
     l3 = [t for t in all_tests if not profiles[t]["requires_blender"]]
@@ -160,8 +166,25 @@ def build_shadow_schedule(snapshot: dict, changed_paths, history: dict | None = 
     }
 
 
-def normalize_actual(actual, snapshot: dict | None = None, root=None) -> dict:
-    """兼容 testrun JSON 报告与简化 {'executed': [...], 'failed': [...]} 输入。"""
+def _complete_baseline(source) -> tuple[bool, list[str] | None]:
+    """只接受显式标记 verified/is_verified=True 的完整测试基准。"""
+    if not isinstance(source, dict):
+        return False, None
+    verified = bool(source.get("verified", source.get("is_verified", False)))
+    required = source.get("required_tests", source.get("required"))
+    if not isinstance(required, list) or not verified:
+        return False, None
+    return True, [str(x) for x in required]
+
+
+def normalize_actual(actual, snapshot: dict | None = None, root=None,
+                     complete_baseline=None) -> dict:
+    """解析实际执行记录，严格区分 executed / skipped / unknown / failed。
+
+    testrun 报告中的 PASS/FAIL/ERROR 才算 executed；SKIP/ENV 记 skipped，
+    其余状态（如 TIMEOUT）记 unknown。没有经过确认的完整基准时 required 为 None，
+    不会用本次 executed 冒充必要测试全集。
+    """
     profiles = snapshot.get("resource_profile") if isinstance(snapshot, dict) else {}
     known = set(profiles or {})
     by_name = {}
@@ -179,51 +202,93 @@ def normalize_actual(actual, snapshot: dict | None = None, root=None) -> dict:
             return f"tests/{txt}"
         return txt
 
+    def _baseline_from(doc):
+        if complete_baseline is not None:
+            return _complete_baseline(complete_baseline)
+        if isinstance(doc, dict):
+            if doc.get("complete_baseline") is not None:
+                return _complete_baseline(doc.get("complete_baseline"))
+            if doc.get("baseline_verified") or doc.get("is_verified"):
+                return _complete_baseline(doc)
+        return False, None
+
     if isinstance(actual, (list, tuple, set)):
         executed = sorted({_test_rel(x) for x in actual})
-        return {"executed": executed, "required": list(executed), "failed": [], "duration_s": None}
+        verified, required = _baseline_from({})
+        return {
+            "selected": list(executed), "executed": executed, "skipped": [],
+            "unknown": [], "failed": [], "required": required,
+            "baseline_verified": verified, "duration_s": None,
+        }
     if not isinstance(actual, dict):
         raise ValueError("actual 必须是测试列表或报告字典")
-    executed = actual.get("executed")
-    failed = actual.get("failed")
-    if executed is None and isinstance(actual.get("report"), list):
-        rows = [r for r in actual["report"] if isinstance(r, dict) and r.get("file")]
-        executed = [_test_rel(r["file"]) for r in rows]
-        failed = [_test_rel(r["file"]) for r in rows
-                  if str(r.get("status") or "").upper() in ("FAIL", "ERROR")]
-    executed = sorted({_test_rel(x) for x in (executed or [])})
-    failed = sorted({_test_rel(x) for x in (failed or [])})
-    required = actual.get("required")
-    required = sorted({_test_rel(x) for x in required}) if required is not None else list(executed)
+    selected, executed, skipped, unknown = set(), set(), set(), set()
+    failed = set()
+    rows = actual.get("report")
+    if isinstance(rows, list) and actual.get("executed") is None:
+        for row in rows:
+            if not isinstance(row, dict) or not row.get("file"):
+                continue
+            test = _test_rel(row["file"])
+            selected.add(test)
+            status = str(row.get("status") or "").upper()
+            if status in ("PASS", "FAIL", "ERROR"):
+                executed.add(test)
+                if status in ("FAIL", "ERROR"):
+                    failed.add(test)
+            elif status in ("SKIP", "ENV"):
+                skipped.add(test)
+            else:
+                unknown.add(test)
+    else:
+        executed = {_test_rel(x) for x in (actual.get("executed") or [])}
+        skipped = {_test_rel(x) for x in (actual.get("skipped") or [])}
+        unknown = {_test_rel(x) for x in (actual.get("unknown") or [])}
+        selected = {_test_rel(x) for x in (actual.get("selected") or [])} | executed | skipped | unknown
+        failed = {_test_rel(x) for x in (actual.get("failed") or [])}
+        failed &= executed
+    verified, required = _baseline_from(actual)
+    required = sorted({_test_rel(x) for x in required}) if required is not None else None
     return {
-        "executed": executed,
+        "selected": sorted(selected),
+        "executed": sorted(executed),
+        "skipped": sorted(skipped),
+        "unknown": sorted(unknown),
+        "failed": sorted(failed),
         "required": required,
-        "failed": failed,
+        "baseline_verified": verified,
         "duration_s": _num(actual.get("duration_s")),
     }
 
 
-def compare_shadow_and_actual(schedule: dict, actual, root=None) -> dict:
-    """对照影子预测与实际完整执行结果；coverage_recall 以完整执行必要测试为分母。"""
+def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseline=None) -> dict:
+    """对照影子预测与实际执行；只有显式 verified 的完整基准才计算 coverage_recall。"""
     snap = {"resource_profile": schedule.get("resource_profiles") or {}, "root": schedule.get("root")}
-    act = normalize_actual(actual, snap, root=root)
-    required = set(act["required"])
+    act = normalize_actual(actual, snap, root=root, complete_baseline=complete_baseline)
+    verified = bool(act["baseline_verified"]) and act["required"] is not None
+    required = set(act["required"] or []) if verified else set()
     executed = set(act["executed"])
     failed = set(act["failed"])
-    layers = {}
-    recall = {}
+    confidence = "VERIFIED" if verified else "UNKNOWN"
+    layers, recall = {}, {}
     for name, layer in (schedule.get("layers") or {}).items():
         pred = set(layer.get("tests") or [])
-        covered = pred & required
-        rec = round(len(covered) / len(required), 4) if required else None
+        if verified:
+            covered = pred & required
+            rec = round(len(covered) / len(required), 4) if required else None
+            covered_count = len(covered)
+            required_count = len(required)
+            missing = sorted(required - pred)
+        else:
+            rec, covered_count, required_count, missing = None, None, None, None
         recall[name] = rec
         layers[name] = {
             "count": len(pred),
             "predicted_cost_s": layer.get("predicted_cost_s"),
-            "covered_required": len(covered),
-            "required_count": len(required),
+            "covered_required": covered_count,
+            "required_count": required_count,
             "coverage_recall": rec,
-            "missing_required": sorted(required - pred),
+            "missing_required": missing,
             "extra_vs_executed": sorted(pred - executed),
             "failure_misses": sorted(failed - pred),
             "covered_failures": sorted(failed & pred),
@@ -234,11 +299,16 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None) -> dict:
         "official_coverage_unchanged": True,
         "snapshot_id": schedule.get("snapshot_id"),
         "changed": schedule.get("changed") or [],
+        "coverage_confidence": confidence,
         "actual": {
+            "selected_count": len(act["selected"]),
             "executed_count": len(executed),
-            "required_count": len(required),
+            "skipped_count": len(act["skipped"]),
+            "unknown_count": len(act["unknown"]),
+            "required_count": len(required) if verified else None,
             "failed_count": len(failed),
             "duration_s": act.get("duration_s"),
+            "baseline_verified": verified,
         },
         "layers": layers,
         "coverage_recall": recall,
@@ -254,6 +324,7 @@ def main(argv=None) -> int:
     ap.add_argument("--changed", action="append", default=[], help="变更文件相对路径，可重复")
     ap.add_argument("--history", help="可选历史画像 JSON 文件")
     ap.add_argument("--actual-json", help="可选 testrun 报告 JSON（用于预测/实际对照）")
+    ap.add_argument("--baseline", help="可选完整基准 JSON（需 verified=true 与 required_tests）")
     ap.add_argument("--out", help="输出对照 JSON 路径")
     ap.add_argument("--fast-threshold", type=float, default=FAST_THRESHOLD_S)
     args = ap.parse_args(argv)
@@ -264,7 +335,11 @@ def main(argv=None) -> int:
                                      fast_threshold_s=args.fast_threshold)
     payload = schedule
     if args.actual_json:
-        payload = compare_shadow_and_actual(schedule, read_json(Path(args.actual_json)), root=root)
+        baseline = read_json(Path(args.baseline)) if args.baseline else None
+        payload = compare_shadow_and_actual(
+            schedule, read_json(Path(args.actual_json)), root=root,
+            complete_baseline=baseline,
+        )
     if args.out:
         write_json(Path(args.out), payload, indent=1)
     layers = (payload.get("layers") or {})
