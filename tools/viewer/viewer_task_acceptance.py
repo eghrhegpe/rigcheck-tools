@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""viewer_task_acceptance.py — Viewer 五类真实用户任务验收（CDP + 无头 Chromium）。
+"""viewer_task_acceptance.py — Viewer 五类真实用户任务验收 + 有效 G1 证据卡（CDP + 无头 Chromium）。
 
     python3 tools/viewer/viewer_task_acceptance.py \
         --model small=/path/a.obj --model large=/path/b.obj \
@@ -11,7 +11,8 @@
 2. 定位具体缺陷：点姿态排行中的超线姿态，进入 3D 定位并产出叠加线；
 3. 切换不同资产：在已高亮旧资产缺陷时切到另一资产，检查旧读数/旧高亮无残留；
 4. 打开失效证据：打开一条格式合法但本机不存在的 G1 证据深链，检查拒绝提示；
-5. 修复后重新检测：把同一份夹具改为过闸读数并重载，检查页面显示新结论且旧失败读数消失。
+5. 修复后重新检测：把同一份夹具改为过闸读数并重载，检查页面显示新结论且旧失败读数消失；
+6. 有效 G1 证据卡（补充）：打开本机同版核验通过的真实 G1 深链，检查共享证据卡与「定位」高亮。
 
 每个任务记录：完成耗时（页面 performance.now 毫秒，导航类从文档起点算）、交互耗时
 （动作到可见结果）、逻辑操作步数（steps）、模型遮挡面积占比（视口 canvas 采样网格被
@@ -22,22 +23,27 @@ DOM 浮层覆盖的比例 %）、页面错误数、验收判据与结果文本�
 - 夹具形变报告是 testdata/viewer_fixture 的合成读数（8 顶点/12 面），任务 1/2/3/5 的
   “定位/高亮”验证的是 Viewer 交互与状态清理，不是真实资产几何质量。
 - 模型使用 --model 传入的真实 OBJ（只复制到临时目录）；任务 3 需要至少两个模型。
+- 补充场景 6 会在真实小模型上现算舞台三角序并写入临时 asset.json，源件摘要与面序真实；
+  但 evidence 面号（0/1）是构造的，用来验证共享证据卡与定位链路，不代表真实深穿几何。
 - 无头 Chromium 软件渲染的绝对耗时仅作为可重复的相对回归基线。
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 _HERE = Path(__file__).resolve()
 _ROOT = _HERE.parents[2]
@@ -87,6 +93,8 @@ ACCEPT_INIT = r"""
     const card = document.getElementById('v3dG1Card');
     mark('card', visible(card) && !!card.querySelector('.evidence-card-body'));
     mark('cardAction', visible(card) && !!card.querySelector('.evidence-card-action'));
+    mark('highlighted', visible(card) && !!card.querySelector('.evidence-card-action[aria-pressed="true"]')
+      && visible(document.getElementById('hlTrace')));
     const target = M.switchTarget;
     const sel = document.getElementById('gasset');
     if (target && !M.marks.switchDone && window.__V && window.__V.snapshot
@@ -145,6 +153,47 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     fp = dst / f"defect_{viewer.assets['small']['asset']}.json"
     write_json(fp, raw)
     return fp, raw
+
+
+def _setup_g1_fixture(viewer: vb.TempViewer):
+    """构造本机可核验的真实 G1 证据：取 /api/obj-three 产的三角序摘要写进临时 asset.json。"""
+    from core.gate_codes import g1_finding_ref
+    from core.mesh_io import MESH_SNAPSHOT_VERSION
+    asset = viewer.assets["small"]["asset"]
+    pm = _fetch_json(f"http://127.0.0.1:{viewer.port}/api/partmap?dir={quote(asset)}")
+    variant = next((v for v in (pm.get("variants") or []) if v.get("registered")), None)
+    if not variant or not variant.get("model_ref"):
+        raise RuntimeError("临时模型未登记到 partmap，无法构造 G1 证据夹具")
+    model_ref = variant["model_ref"]
+    q = urlencode({"dir": asset, "obj": model_ref, "exact": "1"})
+    stage = _fetch_json(f"http://127.0.0.1:{viewer.port}/api/obj-three?{q}")
+    tris = stage.get("triangles")
+    full_sha = stage.get("stage_source_sha256")
+    if not tris or not full_sha:
+        raise RuntimeError("临时舞台缺 triangles/stage_source_sha256，无法构造 G1 证据夹具")
+    short_sha = full_sha[:16]
+    face_count = len(tris) // 3          # obj_three 的 n_tris 是 flat 索引长度，G1 面数口径是三角形数
+    idx_sha = hashlib.sha256(struct.pack("<%dI" % len(tris), *tris)).hexdigest()
+    faces = [0, 1] if face_count >= 2 else [0]
+    row = {
+        "code": "SELF_INTERSECT", "level": "BLOCKED", "exec": "OK",
+        "face_order": {"encoding": "u32le-v1", "source_sha256": full_sha,
+                       "indices_sha256": idx_sha, "source_snapshot": MESH_SNAPSHOT_VERSION},
+        "detail": "深穿 1 处（真扎入 pen_depth ≥20mm，最深 12.4mm）；分档：省略",
+        "action": "修深穿",
+        "evidence": [{"face_a": faces[0], "face_b": faces[-1], "type": "TRANSVERSE",
+                      "position": [0, 0, 0], "depth_mm": 12.4, "pen_mm": 12.4, "out_mm": 6.0}],
+    }
+    g1 = {"verdict": "BLOCKED", "tool_rev": 9, "src_file": variant["name"],
+          "src_sha256": short_sha, "readouts": {"tri_equiv": face_count},
+          "checks": [row], "source_ref": {"asset": asset, "model": model_ref}}
+    ref = g1_finding_ref({"asset": asset, "model": model_ref}, short_sha, 9, "BLOCKED", [row])
+    if not ref:
+        raise RuntimeError("G1 证据引用计算失败")
+    write_json(viewer.main / asset / "asset.json", {"checks": {"g1gate": g1}})
+    url = (f"http://127.0.0.1:{viewer.port}/_rigcheck/defect_viewer/?g1ref={ref['id']}"
+           f"&asset={quote(asset)}&model_ref={quote(model_ref)}&tab=variant&vtab=3d")
+    return {"url": url, "ref_id": ref["id"], "model_ref": model_ref, "faces": faces}
 
 
 def _fixed_report(raw: dict):
@@ -249,7 +298,6 @@ async def _click(cdp, sel: str):
 
 
 def _defect_url(viewer: vb.TempViewer, data_file: str) -> str:
-    from urllib.parse import quote
     a = viewer.assets["small"]["asset"]
     q = f"?asset={a}&tab=defect&data={data_file}&dtab=overview"
     return f"http://127.0.0.1:{viewer.port}/_rigcheck/defect_viewer/" + quote(q, safe="?&=/%")
@@ -415,6 +463,58 @@ async def task_retest_after_fix(viewer, fixture_path: Path, raw: dict, shots: Pa
     return await _page(viewer, url, run)
 
 
+async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
+    name = "valid_evidence_card"
+
+    async def run(cdp):
+        await _wait_mark(cdp, "cardAction")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        card = await vb._eval_json(cdp, """(() => {
+          const c = document.getElementById('v3dG1Card');
+          if (!c) return null;
+          return {hidden: c.hidden,
+            title: (c.querySelector('.evidence-card-title') || {}).innerText || '',
+            badges: [...c.querySelectorAll('.evidence-card-badge')].map(x => x.innerText),
+            summary: (c.querySelector('.evidence-card-summary') || {}).innerText || '',
+            counts: [...c.querySelectorAll('.evidence-card-counts li')].map(x => x.innerText),
+            action: (c.querySelector('.evidence-card-action') || {}).innerText || ''};
+        })()""") or {}
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        await cdp.ev("window.__acceptMarks.marks.action = performance.now()", await_promise=False, on_error="dict")
+        clicked = await _click(cdp, "#v3dG1Card .evidence-card-action")
+        await _wait_mark(cdp, "highlighted")
+        await asyncio.sleep(0.15)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        trace = await vb._eval_json(cdp, """(() => {
+          const t = document.getElementById('hlTrace');
+          return t ? {hidden: t.hidden, text: (t.innerText || '').slice(0, 180)} : null;
+        })()""") or {}
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        m = marks.get("marks") or {}
+        duration = m.get("cardAction")
+        interaction = (m.get("highlighted") - m.get("action")) if m.get("action") is not None and m.get("highlighted") is not None else None
+        checks = {
+            "card_visible": card.get("hidden") is False and bool(card.get("title")),
+            "shared_title_uses_finding_label": "深穿" in card.get("title", ""),
+            "three_shared_badges": card.get("badges") == ["报告分项：已阻断", "报告检测：已执行", "本机定位：同版已核验"],
+            "report_readout_shown": card.get("summary", "").startswith("报告读数：深穿 1 处") and bool(card.get("counts")),
+            "depth_readout_shown": any("样本最深真穿：12.4 mm" in x for x in card.get("counts") or []),
+            "action_text_matches_faces": card.get("action") == f"定位 {len(g1.get('faces') or [])} 个涉及面",
+            "action_locates_highlight": bool(clicked) and bool(trace.get("text")) and trace.get("hidden") is False,
+            "model_present": (after.get("verts") or 0) > 0,
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["打开同版 G1 证据深链", "点击证据卡「定位」按钮"],
+                       duration, interaction, after, marks, [str(shot_before), str(shot_after)], checks),
+                "card": card, "trace": trace}
+
+    return await _page(viewer, g1["url"], run)
+
+
 async def _warm(viewer: vb.TempViewer, label: str):
     async def run(cdp):
         await _wait_mark(cdp, "variantPainted")
@@ -458,6 +558,9 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
         data_file = hit["file"]
         out["fixture"] = {"asset": viewer.assets["small"]["asset"], "data_file": data_file,
                           "path": str(fixture_path), "synthetic": True}
+        g1_fixture = _setup_g1_fixture(viewer)
+        out["g1_fixture"] = {"ref_id": g1_fixture["ref_id"], "model_ref": g1_fixture["model_ref"],
+                             "faces": g1_fixture["faces"], "synthetic": True}
         for label, _ in models[:2]:
             await _warm(viewer, label)
         tasks = [
@@ -466,6 +569,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
             ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
             ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
             ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
+            ("valid_evidence_card", lambda: task_valid_evidence_card(viewer, g1_fixture, shots_dir)),
         ]
         for name, fn in tasks:
             print(f"[task] {name} ...", file=sys.stderr, flush=True)
