@@ -188,6 +188,7 @@ class TestDeliveryAcceptance(unittest.TestCase):
         self.assertNotIn("source_path", l1["assets"][0])
         self.assertEqual(l1["assets"][0]["source"]["sha256"], self.sha)
         self.assertEqual(l1["assets"][0]["report"]["defect_rev"], 2)
+        self.assertEqual(len(l1["assets"][0]["evidence"]["payload_sha256"]), 64)
 
     def test_cli_check_ledger_match_and_tamper(self):
         manifest_path = os.path.join(self.tmp.name, "manifest.json")

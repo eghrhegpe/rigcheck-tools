@@ -71,6 +71,24 @@ class TestEvidenceChainAudit(unittest.TestCase):
                             for p in au.compare_three(a, a, bad_geo)["problems"]))
 
 
+    def test_compare_three_detects_deep_payload_tamper(self):
+        a = _ev()
+        deep = json.loads(json.dumps(a))
+        deep["localization"][0]["p999"] = 9.9
+        r = au.compare_three(a, deep, a)
+        self.assertEqual(r["verdict"], "MISMATCH")
+        self.assertTrue(any(p.startswith("evidence_payload_mismatch:")
+                            and "localization" in p for p in r["problems"]))
+        # 深层 target 字段例如 face_ids 变化同样必须被拒绝，不能被摘要字段掩盖
+        with_target = json.loads(json.dumps(a))
+        with_target["localization"][0]["target"] = {"face_ids": [1, 2]}
+        tampered = json.loads(json.dumps(with_target))
+        tampered["localization"][0]["target"]["face_ids"] = [1, 3]
+        self.assertTrue(any(p.startswith("evidence_payload_mismatch:")
+                            for p in au.compare_three(with_target, tampered, with_target)["problems"]))
+        # 双层比较同样升级为全量 payload 比较
+        self.assertFalse(au.compare_layers(a, deep)["consistent"])
+
     def test_audit_three_way_registered_source_must_match_asset_files(self):
         with tempfile.TemporaryDirectory() as td:
             root = os.path.join(td, "dist"); os.makedirs(os.path.join(root, "角色甲"))

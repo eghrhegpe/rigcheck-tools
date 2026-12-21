@@ -153,6 +153,7 @@ def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
             "source_sha256_actual": row.get("source_sha256_actual") or "",
             "source_tracked_in_library_git": tracked,
             "geometry": ig.get("geometry") or {},
+            "evidence_payload_sha256": canonical_digest(ev) if ev else "",
             "report": {
                 "src_sha256": row.get("defect_src_sha256") or "",
                 "defect_rev": row.get("defect_rev"),
@@ -227,6 +228,7 @@ def build_identity_ledger(doc):
                 "bound_source_sha256": vb.get("bound_source_sha256") or "",
                 "bound_geo_hash": vb.get("bound_geo_hash") or "",
                 "bound_defect_rev": vb.get("bound_defect_rev"),
+                "payload_sha256": a.get("evidence_payload_sha256") or "",
             },
             "report": a.get("report") or {},
             "localization": {

@@ -85,6 +85,23 @@ def audit_coverage(manifest, evidence_by_id):
     }
 
 
+_MISSING = object()
+
+
+def _payload_diff_keys(*docs):
+    """返回多份证据副本中内容不完全相同的顶层键；用于防止只核摘要漏掉深层篡改。"""
+    keys = set()
+    for d in docs:
+        if isinstance(d, dict):
+            keys.update(d.keys())
+    out = []
+    for k in sorted(keys):
+        vals = [d.get(k, _MISSING) for d in docs]
+        if any(v != vals[0] for v in vals[1:]):
+            out.append(str(k))
+    return out
+
+
 def compare_layers(asset_ev, status_ev):
     """核对 asset.json / status.json（或 Viewer 输入）读数；缺证据必须 unknown，不得默认通过。"""
     sa, ra = classify_pose_evidence(asset_ev)
@@ -114,6 +131,9 @@ def compare_layers(asset_ev, status_ev):
     lb = [x.get("part") for x in (status_ev.get("localization") or []) if isinstance(x, dict)]
     if la != lb:
         problems.append("localization_parts_mismatch")
+    deep_keys = _payload_diff_keys(asset_ev, status_ev)
+    if deep_keys:
+        problems.append("evidence_payload_mismatch:" + ",".join(deep_keys))
     if sa == "missing" or sb == "missing":
         display = "未知（证据缺失）"
     elif va:
@@ -172,6 +192,9 @@ def compare_three(asset_ev, status_ev, viewer_ev):
         vals = {k: sums[k].get(key) for k in ("asset", "status", "viewer")}
         if len({repr(v) for v in vals.values()}) > 1:
             mismatches.append("%s:%s" % (key, vals))
+    deep_keys = _payload_diff_keys(asset_ev, status_ev, viewer_ev)
+    if deep_keys:
+        mismatches.append("evidence_payload_mismatch:" + ",".join(deep_keys))
     if mismatches:
         return {"verdict": "MISMATCH", "states": states, "problems": mismatches, "summaries": sums}
     return {"verdict": "CONSISTENT", "states": states, "problems": [], "summaries": sums}
