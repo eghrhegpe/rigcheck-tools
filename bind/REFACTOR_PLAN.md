@@ -288,3 +288,29 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 python3 tests/test_ci_regression.py
 python3 toollint.py --tier fast
 ```
+
+## 2026-12-21 Animated Strip Time 非线性时间映射 + 审计隔离（真实 Blender 回归）
+
+- 新增独立夹具 `fixtures/make_animated_time_fixture.py`（`AstArm`，1 套非 Rigify 全 XYZ 18 骨、7 网格、2 个 Action、1 条 NLA Track）：
+  - `ast_walk` 覆盖 17 根运动骨（场景 101..149 对应 Action 帧 1..25）；
+  - `ast_driver` 为 active Action，仅含一条驱动 F-Curve：`animation_data.nla_tracks["ast_time_track"].strips["ast_time_strip"].strip_time`，LINEAR 键 101→1、113→3、125→9、137→21、149→25；场景 101/107/113/119/125/131/137/143/149 对应 Action 帧 1/2/3/6/9/15/21/23/25（非均匀步长 `[1,1,3,3,6,6,2,2]`）；
+  - Strip 明确 `use_animated_time=True`、`use_animated_time_cyclic=False`、`blend=REPLACE`、`extrapolation=HOLD`、`scale=1`、`repeat=1`，保存前确认帧区间 101..149。
+- 新增真实 Blender 探针与回归 `tests/animated_time_audit_probe.py` + `tests/test_animated_time_audit_blender.py`：
+  - 9 个时间点逐帧校验 `strip_time` 属性与完整骨架姿态（局部欧拉/location/scale、matrix_basis、逐骨世界矩阵）等于对应 Action 帧的直接 Action 求值；并对照证明 107 帧不等于线性映射的 Action 帧 4、关闭 Animated Strip Time 后姿态变化、驱动 F-Curve 路径/slot/5 个 LINEAR 键完整；
+  - 场景帧 101/119/131/149 分别运行 `bind_audit --arm AstArm`：进入/退出完整快照（姿态、Action/Slot/use_nla、Track/Strip 全部参数含 animated time/cyclic、驱动 F-Curve 签名、帧、活动对象）完全一致；审计后跨帧回刷再比对基线；4 种状态姿态摘要两两不同，5 次正常审计读数摘要一致；`audit_hair` 异常注入后完整恢复，异常后再审计摘要一致；
+  - 额外覆盖现有 `core.anim_action_eval` 真实求值链路：plan 识别 `nla_animated_scene`、`iter_plan_frames` 保留 `action_frame=None`、`action_evaluation_context` 保留 strip_time 驱动 Action+slot、5 个采样帧姿态与独立直接 Action 参考一致、退出上下文完整恢复 active Action/slot/NLA/姿态/驱动曲线；
+  - 修复 `core/anim_action_eval.py` 三处真实缺陷（最小改动，不扩充 `core/pose_state.py` API）：`iter_plan_frames` 对 `None` action_frame 不再 `int(None)`；`prepare_action` 仅在普通 NLA 采样清 active Action，Animated Strip Time 保留驱动 Action/slot 并在绑定结果标记 `animated_time_driver_kept`；`ActionEvaluationContext.set_frame` 对 animated-time plan 同帧二次 `frame_set` 强制刷新（绕过 Blender 5.2 同帧求值缓存一帧滞后）。
+  - 同时修正旧探针 `tests/blender_nla_semantics.py` 第 6 步的假阳性：此前 `strip.keyframe_insert("strip_time")` 在无 active Action/slot 时返回 True 但不建 F-Curve；现显式创建驱动 Action+slot、通过 armature 数据路径打键并校验 F-Curve 存在，再逐帧比较真实姿态与参考。
+- 未修改任何 G1–G10 阈值/判词；未做场景级副作用清理或状态哈希。
+- 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS`（现 19 项）。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 xvfb-run -a python3 -m unittest \
+  tests.test_animated_time_audit_blender tests.test_anim_blender_semantics \
+  tests.test_nla_matrix_blender tests.test_euler_action_audit_blender \
+  tests.test_multi_arm_audit_blender -v
+env -u PYTHONPATH python3 -m pytest -q tests/test_anim_action_contract.py
+python3 toollint.py --tier fast
+```

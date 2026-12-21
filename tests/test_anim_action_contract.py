@@ -201,6 +201,15 @@ def test_iter_plan_frames_is_pure_and_callers_set_frame_explicitly():
     recs = list(iter_plan_frames(plan, step=2))
     assert len(recs) == 13
     assert recs[0] == {"scene_frame": 101, "action_frame": 1, "domain": SAMPLING_NLA_SCENE}
+    # Animated Strip Time 没有解析 action_frame，iter 必须保留 None 而不是 int(None)
+    astrip = _Strip(act, frame_start=101, frame_end=149,
+                    action_frame_start=1, action_frame_end=25, scale=1.0)
+    astrip.use_animated_time = True
+    aplan = build_action_plan(_Arm([_Track("track_a", [astrip])]), [act])[0]
+    arecs = list(iter_plan_frames(aplan, step=12))
+    assert [r["scene_frame"] for r in arecs] == [101, 113, 125, 137, 149]
+    assert [r["action_frame"] for r in arecs] == [None] * 5
+    assert all(r["domain"] == SAMPLING_NLA_ANIMATED for r in arecs)
     # iter_plan_frames 不得内部 set_frame：list() 会提前把场景推到末帧，导致全帧测同一姿态
     mod_src = (HERE / "core" / "anim_action_eval.py").read_text(encoding="utf-8")
     tree = ast.parse(mod_src)

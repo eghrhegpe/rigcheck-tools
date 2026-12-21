@@ -167,7 +167,13 @@ def prepare_action(arm, plan):
     ad = arm.animation_data
     tracks = list(getattr(ad, "nla_tracks", []) or [])
     if plan.get("in_nla"):
-        ad.action = None
+        # Animated Strip Time 由当前 active Action 的 F-Curve 驱动 strip_time；
+        # 此时清除 active Action 会让时间曲线停摆。只在普通 NLA 采样时清掉它，
+        # 并保留原 slot，保证 Blender 5.x 分层 Action 仍能求值该驱动曲线。
+        timing = plan.get("timing") or {}
+        keep_driver = bool(timing.get("use_animated_time")) and ad.action is not None
+        if not keep_driver:
+            ad.action = None
         want_idx = plan.get("track_index")
         want_name = plan.get("track")
         chosen_track = None
@@ -187,7 +193,8 @@ def prepare_action(arm, plan):
                 "strip": plan.get("strip"), "slot_matches_arm": slot_ok,
                 "skip": not slot_ok, "skip_reason": None if slot_ok else "slot_not_for_arm",
                 "ambiguous": bool(plan.get("ambiguous")),
-                "timing_differs": bool(plan.get("timing_differs"))}
+                "timing_differs": bool(plan.get("timing_differs")),
+                "animated_time_driver_kept": keep_driver}
     for t in tracks:
         t.mute = True
     act = plan["action"]
@@ -305,7 +312,9 @@ def iter_plan_frames(plan, step=1, domain=None):
     """
     scene_frames, action_frames, domain = plan_sampling_window(plan, step=step, domain=domain)
     for sf, af in zip(scene_frames, action_frames):
-        yield {"scene_frame": int(sf), "action_frame": int(af), "domain": domain}
+        yield {"scene_frame": int(sf),
+               "action_frame": None if af is None else int(af),
+               "domain": domain}
 
 
 def set_frame(frame):
@@ -361,6 +370,10 @@ class ActionEvaluationContext:
 
     def set_frame(self, frame):
         set_frame(frame)
+        # Animated Strip Time：strip_time 曲线同帧更新后，NLA 求值仍可能沿用上一帧
+        # 缓存的 strip_time；同一帧再 frame_set 一次强制依赖图重算（Blender 5.2 实测）。
+        if self.plan and plan_sampling_domain(self.plan) == SAMPLING_NLA_ANIMATED:
+            set_frame(frame)
 
     def samples(self, step=1, domain=None):
         for fr in iter_plan_frames(self.plan, step=step, domain=domain):

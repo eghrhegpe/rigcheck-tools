@@ -230,35 +230,69 @@ def main():
     tr.mute = False
     st_b.mute = False
 
-    # 6) Animated Strip Time：若当前 Blender 可对 strip_time 打键则验证实际求值
+    # 6) Animated Strip Time：必须实际写入 strip_time F-Curve 并核对真实求值。
+    # Blender 5.2 中无 active Action/slot 时 st.keyframe_insert 会返回 True 但不建曲线，
+    # 因此显式创建 driver Action + slot，并通过 armature 数据路径打键后校验曲线存在。
     animated_checked = False
+    driver = None
     try:
+        if hasattr(st, "use_sync_length"):
+            st.use_sync_length = False
+        st.action_frame_start = 1.0
+        st.action_frame_end = 25.0
+        st.scale = 1.0
+        st.repeat = 1.0
+        st.frame_start = 101.0
+        st.frame_end = 149.0
         st.use_animated_time = True
         st.use_animated_time_cyclic = False
-        st.strip_time = 1.0
-        ok1 = st.keyframe_insert("strip_time", frame=101)
-        st.strip_time = 13.0
-        ok2 = st.keyframe_insert("strip_time", frame=125)
-        st.strip_time = 25.0
-        ok3 = st.keyframe_insert("strip_time", frame=149)
-        if ok1 and ok2 and ok3:
-            plan = build_action_plan(arm, [act])[0]
-            assert plan_sampling_domain(plan) == SAMPLING_NLA_ANIMATED, plan_sampling_domain(plan)
-            sf, af, dom = plan_sampling_window(plan, step=12)
-            assert dom == SAMPLING_NLA_ANIMATED and af and all(x is None for x in af), (dom, af)
-            assert sf == [101, 113, 125, 137, 149], sf
-            # 实际求值：strip_time 曲线驱动下各 scene 帧姿态应跟随曲线，而不是固定不变
-            angs = []
-            with action_evaluation_context(arm, plan) as ctx:
-                for s in sf:
-                    ctx.set_frame(s)
-                    angs.append(angle_of(pb))
-            assert max(angs) - min(angs) > 0.05, ("animated strip time 姿态无变化", angs)
-            animated_checked = True
+
+        plan = build_action_plan(arm, [act])[0]
+        assert plan_sampling_domain(plan) == SAMPLING_NLA_ANIMATED, plan_sampling_domain(plan)
+        sf, af, dom = plan_sampling_window(plan, step=12)
+        assert dom == SAMPLING_NLA_ANIMATED and af and all(x is None for x in af), (dom, af)
+        assert sf == [101, 113, 125, 137, 149], sf
+        scene_to_action = {101: 1, 113: 7, 125: 13, 137: 19, 149: 25}
+        # direct_angles 会切 active Action 并静音全部 NLA track，先取参考再恢复现场
+        direct_ext = direct_angles(arm, pb, act, sorted(set(scene_to_action.values())))
+        tr.mute = False
+        st_b.mute = True
+        driver = bpy.data.actions.new("animated_time_driver")
+        dslot = driver.slots.new(id_type="OBJECT", name=arm.name)
+        ad.action = driver
+        ad.action_slot = dslot
+        strip_path = 'animation_data.nla_tracks["track_a"].strips["s"].strip_time'
+        for frame, value in ((101, 1.0), (125, 13.0), (149, 25.0)):
+            st.strip_time = value
+            assert arm.keyframe_insert(data_path=strip_path, frame=frame)
+        fcurves = [fc for layer in driver.layers for lst in layer.strips
+                   for cb in lst.channelbags for fc in cb.fcurves]
+        assert len(fcurves) == 1 and fcurves[0].data_path == strip_path, \
+            [(fc.data_path, len(fc.keyframe_points)) for fc in fcurves]
+        assert len(fcurves[0].keyframe_points) == 3, len(fcurves[0].keyframe_points)
+        for kp in fcurves[0].keyframe_points:
+            kp.interpolation = "LINEAR"
+        fcurves[0].update()
+
+        angs, strip_times = [], []
+        with action_evaluation_context(arm, plan) as ctx:
+            for fr in ctx.samples(step=12):
+                frame = int(fr["scene_frame"])
+                assert fr["action_frame"] is None, fr
+                angs.append(angle_of(pb))
+                strip_times.append(float(st.strip_time))
+                assert close(angs[-1], direct_ext[scene_to_action[frame]]), \
+                    ("animated strip time", frame, angs[-1], direct_ext[scene_to_action[frame]])
+                assert close(strip_times[-1], float(scene_to_action[frame])), \
+                    ("animated strip time strip_time", frame, strip_times[-1])
+        assert max(angs) - min(angs) > 0.05, ("animated strip time 姿态无变化", angs)
+        animated_checked = True
     except Exception as e:
         print("ANIMATED_STRIP_TIME_SKIP", type(e).__name__, e)
     finally:
         try:
+            ad.action = None
+            ad.action_slot = None
             st.use_animated_time = False
         except Exception:
             pass

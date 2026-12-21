@@ -32,6 +32,7 @@ NATIVE_BLENDER_TESTS = (
     "tests/test_multi_arm_audit_blender.py",
     "tests/test_euler_action_audit_blender.py",
     "tests/test_nla_matrix_blender.py",
+    "tests/test_animated_time_audit_blender.py",
 )
 
 # Existing unavailable cases from the serial baseline (Actions #582).
