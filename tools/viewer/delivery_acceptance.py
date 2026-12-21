@@ -19,7 +19,6 @@
   - PASS：所有资产均已登记且全部核验通过。
 """
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -29,6 +28,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from infrastructure.registry import status_schema  # noqa: E402
+from paths_hash import bytes_digest  # noqa: E402
 from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from tools.viewer import evidence_chain_audit as eca  # noqa: E402
@@ -197,7 +197,7 @@ def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
 
 def canonical_digest(obj):
     raw = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    return bytes_digest(raw)
 
 
 def build_identity_ledger(doc):

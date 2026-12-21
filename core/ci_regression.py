@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import json
@@ -379,8 +379,7 @@ def main():
     if a.weights_out:
         cand = weight_candidate(profile, measured, expected=discover(a.root),
                                 source_run=os.environ.get("GITHUB_RUN_ID"))
-        a.weights_out.write_text(json.dumps(cand, ensure_ascii=False, indent=2) + "\n",
-                                 encoding="utf-8")
+        write_json(a.weights_out, cand)
         print(f"权重候选已写 {a.weights_out}（{len(cand['seconds'])} 条）")
     tally = verify(discover(a.root), pins, reports, native=native)
     print(f"TESTRUN MERGED {sum(tally.values())} 文件 | " +
