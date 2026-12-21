@@ -124,3 +124,7 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 ### 补充：反关节真实负控（2026-12-21）
 
 `fixtures/make_gait_fixture.py` 新增 `--fault reverse_knee`：小腿骨 head 相对大腿尾后偏 50mm，同时重算踝高保持大腿 380mm / 小腿 400mm 骨长不变，网格几何与权重完全不动。真实 Blender `walk --edge-metric` 测得 `knee_forward_min_mm=-50.0`，仅 `knee_forward_min_mm` 一项超线，脚底/双支撑/滑步/边长比均正常，证明反关节被独立拒判；`tests/test_anim_gait_blender.py` 已加负控回归。
+
+### 补充：bind_flow 正常资产完整成功链（2026-12-21）
+
+新增 `fixtures/make_bind_flow_pass_fixture.py`：最小 7 件/518 顶点/18 骨真实 Blender 资产，部件名落在 zone 白名单、6 个 audit 回退骨与 9 个 G3 探针骨均有真实权重、带真实 `walk_fixture` Action（XYZ 欧拉键，避免 `clear_pose` 切回 XYZ 后四元数通道失效）。`tests/test_bind_flow_blender.py` 新增成功链测试：`reheat → audit(VERDICT OK, warnings=[], xtalk_hits=[], pose_noop=[]) → gate(verdict OK, G1/G2/G2b/G3/G4/G6/G6r/G8/G9 OK) → manifest(stages=reheat,audit,gate)`；逐项校验阶段文件存在、SHA256 与磁盘一致，并重复执行两次断言判词/阶段完全一致。
