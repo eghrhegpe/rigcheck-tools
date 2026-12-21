@@ -1079,6 +1079,7 @@ tools/viewer/loc_budget.py
 tools/viewer/make_pen_sheet.py
 tools/viewer/overlay_cmd.py
 tools/viewer/pose_evidence_check.py
+tools/viewer/pose_evidence_register.py
 tools/viewer/preflight.py
 tools/viewer/real_geometry_evidence_verify.py
 tools/viewer/redraw_candidates.py

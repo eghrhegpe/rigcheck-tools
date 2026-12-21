@@ -7,7 +7,9 @@
 只读审计，不改资产：
   1. 覆盖：资产清单里骨架族/角色/证据状态（missing / partial / complete）；
   2. 一致性：asset.json / status.json / Viewer model 输入证据的判词、影子、定位是否一致；
-     缺失证据必须是 unknown/missing，不能当作 OK。
+     同目录多资产按 `pose_evidences[asset_id]` 精确取，不拿另一资产顶替；
+     三份副本一致后还要核对证据源 SHA 是否属于 asset.json.files 登记的 blend/glb；
+     缺失证据必须是 unknown/missing，不能当作 OK，登记源版本不符判 MISMATCH。
 """
 import argparse
 import json
@@ -182,29 +184,92 @@ def _load_status_map(path):
     return {str(a.get("dir") or ""): a for a in (doc.get("assets") or []) if isinstance(a, dict)}
 
 
-def _asset_json_evidence(library_root, asset_dir):
+def _load_asset_doc(library_root, asset_dir):
     if not library_root or not asset_dir:
         return None
     fp = os.path.join(library_root, asset_dir, "asset.json")
     if not os.path.isfile(fp):
         return None
     with open(fp, encoding="utf-8") as f:
-        doc = json.load(f)
-    ev = doc.get("pose_evidence")
-    return ev if isinstance(ev, dict) else None
+        return json.load(f)
+
+
+def _evidence_for_asset(doc, asset_id):
+    """按 asset_id 精确取证据；同目录多资产时禁止拿另一资产的 pose_evidence 顶替。"""
+    if not isinstance(doc, dict):
+        return None
+    mp = doc.get("pose_evidences")
+    if isinstance(mp, dict) and isinstance(mp.get(asset_id), dict):
+        return mp[asset_id]
+    single = doc.get("pose_evidence")
+    if isinstance(single, dict):
+        sid = (single.get("asset") or {}).get("id") or ""
+        if not sid or sid == asset_id:
+            return single
+    return None
+
+
+def _collect_registered_shas(doc, kind):
+    """从 asset.json.files（含 outfits.*）收集该来源类型的登记 SHA。"""
+    key = {"blend": "blend_sha", "glb": "glb_sha"}.get(kind or "")
+    if not key or not isinstance(doc, dict):
+        return set()
+    out = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == key and isinstance(v, str) and len(v) == 64:
+                    out.add(v.lower())
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(doc.get("files"))
+    return out
+
+
+def registered_source_issue(asset_doc, ev):
+    """三方证据副本一致后，再核对证据源件 SHA 是否真属于 asset.json 登记的源件。"""
+    if not isinstance(asset_doc, dict) or not isinstance(ev, dict):
+        return ""
+    ver = (ev.get("asset") or {}).get("version") or {}
+    kind = version_kind(ver)
+    shas = _collect_registered_shas(asset_doc, kind)
+    if not shas:
+        return ""
+    sha = str(ver.get("source_sha256") or "").lower()
+    if sha and sha in shas:
+        return ""
+    return "registered_source_mismatch:%s:%s_not_in_asset_files" % (kind, sha[:12] or "missing")
 
 
 def audit_three_way(ev_by_id, library_root="", status_path=""):
     status_map = _load_status_map(status_path)
+    asset_docs = {}
     rows = []
     for aid, viewer_ev in ev_by_id.items():
         adir = ((viewer_ev or {}).get("asset") or {}).get("dir") or ""
-        asset_ev = _asset_json_evidence(library_root, adir)
+        if adir not in asset_docs:
+            asset_docs[adir] = _load_asset_doc(library_root, adir)
+        asset_doc = asset_docs[adir]
+        asset_ev = _evidence_for_asset(asset_doc, aid) if asset_doc is not None else None
         srec = status_map.get(adir) or {}
-        status_ev = srec.get("pose_evidence") if isinstance(srec.get("pose_evidence"), dict) else None
+        status_ev = _evidence_for_asset(srec, aid)
         r = compare_three(asset_ev, status_ev, viewer_ev)
-        rows.append({"asset_id": aid, "asset_dir": adir, "verdict": r["verdict"],
-                     "states": r["states"], "problems": r["problems"]})
+        reg_issue = registered_source_issue(asset_doc, viewer_ev)
+        verdict = r["verdict"]
+        problems = list(r["problems"])
+        if reg_issue:
+            problems.append(reg_issue)
+            if verdict == "CONSISTENT":
+                verdict = "MISMATCH"
+        rows.append({"asset_id": aid, "asset_dir": adir, "verdict": verdict,
+                     "states": r["states"], "problems": problems,
+                     "registered_source_ok": (not reg_issue) if asset_doc is not None and asset_doc.get("files") else None,
+                     "registered_dir": asset_doc is not None})
     counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("CONSISTENT", "UNKNOWN", "MISMATCH")}
     return {"rows": rows, "summary": counts}
 

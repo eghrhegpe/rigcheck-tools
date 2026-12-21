@@ -1764,6 +1764,9 @@ def _collect_card(ctx):
     # 可选姿态证据摘要：只在 asset.json 显式登记 pose_evidence 时透传，旧件不新增字段。
     if isinstance(data, dict) and isinstance(data.get("pose_evidence"), dict):
         rec["pose_evidence"] = data["pose_evidence"]
+    if isinstance(data, dict) and isinstance(data.get("pose_evidences"), dict):
+        rec["pose_evidences"] = {str(k): v for k, v in data["pose_evidences"].items()
+                                 if isinstance(v, dict)}
     dp = checks.get("deform_probe") or {}
     if dp:
         worst = dp.get("worst") or []

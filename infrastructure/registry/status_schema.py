@@ -127,6 +127,7 @@ ASSET = {
     "evidence": ("list", None),
     "known_limits": ("list", None),
     "pose_evidence": _opt("dict"),   # 仅登记了三层姿态证据的资产才出现
+    "pose_evidences": _opt("dict"),  # 同目录多资产：asset_id → 三层姿态证据（精确匹配，不互相顶替）
     "deform_summary": _opt(("obj", {
         "failed_poses": "int",
         # 2026-12-06 新口径（可选：只有重跑过新探针的件才有）

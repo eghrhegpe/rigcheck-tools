@@ -70,6 +70,32 @@ class TestEvidenceChainAudit(unittest.TestCase):
         self.assertTrue(any(p.startswith("geo_hash:")
                             for p in au.compare_three(a, a, bad_geo)["problems"]))
 
+
+    def test_audit_three_way_registered_source_must_match_asset_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "dist"); os.makedirs(os.path.join(root, "角色甲"))
+            ev = _ev()
+            with open(os.path.join(root, "角色甲", "asset.json"), "w", encoding="utf-8") as f:
+                json.dump({"files": {"blend_sha": "b" * 64}, "pose_evidence": ev}, f)
+            st = os.path.join(td, "status.json")
+            with open(st, "w", encoding="utf-8") as f:
+                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev}]}, f)
+            rep = au.audit_three_way({"a": ev}, root, st)
+            row = rep["rows"][0]
+            self.assertEqual(row["verdict"], "MISMATCH")
+            self.assertFalse(row["registered_source_ok"])
+            self.assertTrue(any(p.startswith("registered_source_mismatch:")
+                                for p in row["problems"]))
+
+    def test_multi_asset_dir_uses_id_map_without_cross_leak(self):
+        a = _ev()
+        b = _ev(); b["asset"] = {**b["asset"], "id": "b"}
+        doc = {"files": {"blend_sha": "a" * 64}, "pose_evidences": {"a": a}}
+        self.assertIs(au._evidence_for_asset(doc, "a"), a)
+        self.assertIsNone(au._evidence_for_asset(doc, "b"))
+        doc2 = {"pose_evidences": {"a": a, "b": b}}
+        self.assertIs(au._evidence_for_asset(doc2, "b"), b)
+
     def test_audit_three_way_reads_real_files(self):
         with tempfile.TemporaryDirectory() as td:
             root = os.path.join(td, "dist"); os.makedirs(os.path.join(root, "角色甲"))
