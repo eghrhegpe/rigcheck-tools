@@ -514,6 +514,8 @@ def _buried_area_recheck_report(candidates, triangles_for, base_exec):
     return dict(version=1, mode="sampling_only", source_exec=base_exec,
                 exec="UNVERIFIED" if incomplete else "OK",
                 baseline_range=[BURIED_RECHECK_MIN_FRAC, BURIED_MIN_FRAC],
+                interval_policy=dict(alpha=br.ALPHA, stage_alpha=br.STAGE_ALPHA,
+                                     policy=br.INTERVAL_POLICY),
                 candidates=len(candidates), pair_budget=cap, omitted_pairs=omitted,
                 budget_skipped=budget_skipped, work_used=work_used,
                 work_limit=BURIED_RECHECK_MAX_WORK, target_audits=len(target_audits), pairs=rows)

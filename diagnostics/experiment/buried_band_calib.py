@@ -83,9 +83,11 @@ def _patched_environment(bound, seed, density):
     br.STAGE1_POINTS = orig[3] * d
     br.STAGE2_POINTS = orig[4] * d
     if seed is not None:
-        def estimate(src, tri, occupancy, n=2400, seed=66137, *, prefilter=True,
-                     _seed=int(seed), _orig=orig[5]):
-            return _orig(src, tri, occupancy, n=n, seed=_seed, prefilter=prefilter)
+        def estimate(src, tri, occupancy, n=2400, seed=br.SEED, *, prefilter=True,
+                     _seed=int(seed), _orig=orig[5], **kw):
+            delta = int(seed) - int(br.SEED)
+            return _orig(src, tri, occupancy, n=n, seed=_seed + delta,
+                         prefilter=prefilter, **kw)
         br.estimate = estimate
     try:
         yield

@@ -32,13 +32,16 @@ class BuriedRecheckCoverage(unittest.TestCase):
     def test_audit_row_is_complete_and_counts_close(self):
         row = cov.audit(0.05, trials=8)
         for key in ("p", "statuses", "stage1_coverage", "final_coverage",
-                    "stage2_conditional", "single_stage", "mean_samples"):
+                    "stage2_conditional", "single_stage", "mean_samples",
+                    "wrong_decisive", "wrong_decisive_rate"):
             self.assertIn(key, row)
         self.assertEqual(sum(row["statuses"].values()), 8)
         self.assertGreaterEqual(row["stage1_coverage"], 0.0)
         self.assertLessEqual(row["stage1_coverage"], 1.0)
         self.assertLessEqual(row["stage2_conditional"]["reached"], 8)
         self.assertIn("coverage", row["single_stage"])
+        self.assertIn("wrong_decisive", row["single_stage"])
+        self.assertLessEqual(row["wrong_decisive"], 8)
         self.assertGreater(row["mean_samples"], 0.0)
 
     def test_cli_writes_json_and_markdown(self):

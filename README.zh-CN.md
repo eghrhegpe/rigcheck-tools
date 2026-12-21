@@ -67,7 +67,7 @@ GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记
 仅复采旧读数在 [3%, 5%) 的件对，优先接近 5% 的候选，每模型最多 8 对，绕数预算按实际送入的点×目标三角形计。
 JSON 只新增 `buried_area_recheck`，不改检查行、门禁判词或退出码；`above` 须经目标壳局部自交检查后才保留，仍不是几何确证。
 跨线区间、未可信壳和预算限制都不能作干净结论，不以本报告替代独立几何复测或目检。
-两段抽样各自只给名义二项区间，合起来没有联合覆盖保证；候选带下沿 3%（`BURIED_RECHECK_MIN_FRAC`）是诊断范围常量，尚未做真实资产标定。
+每段用双侧 97.5% Wilson（α/2），两段按 union bound 给出家族 95% 置信；第二段使用独立随机种子，其条件覆盖率不单独承诺。合成几何 400 种子在 5% 真值处实测错判 20/400（=5%，压线），4.5%/5.5% 处 0 错判；详见 `diagnostics/experiment/buried_recheck_coverage.py`。候选带下沿 3%（`BURIED_RECHECK_MIN_FRAC`）是诊断范围常量，尚未做真实资产标定。
 
 ## 快速开始
 

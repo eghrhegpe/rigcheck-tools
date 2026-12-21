@@ -11,11 +11,13 @@
 重复 trials 个随机种子跑生产 `core.buried_recheck.recheck`，统计：
 
 - above / below / uncertain 三态频率；
-- 第一段 Wilson 区间的实测覆盖率（名义 95%）；
+- 第一段 Wilson 区间的实测覆盖率（名义 1 - STAGE_ALPHA = 97.5%）；
 - 最终采用区间（第一段定论用 first，跨线后用 second）的覆盖率；
 - 仅看「第一段跨线才进第二段」的子集，第二段区间的条件覆盖率
-  —— 选择机制是否引入偏差，看这一列和 nominal 95% 的差；
-- 同样本量（7200 点）单段估计的覆盖率与三态频率，作为不提前停的对照。
+  —— 选择机制是否引入偏差，看这一列和 nominal 97.5% 的差；
+- 同样本量（7200 点）单段估计（95% Wilson）的覆盖率与三态频率，作为不提前停的对照；
+- wrong_decisive：真值 p<line 却判 above、p>line 却判 below、p=line 却作任何定论
+  —— 这是两段 union bound 真正约束的量（<= ALPHA=5%）。
 
 只跑合成几何与生产函数，不改生产常量、不写 reports/，precision/recall 不在此处计算。
 """
@@ -66,9 +68,11 @@ def _seed_into(seed):
     """临时把 br.recheck 内部默认种子换成指定种子；退出恢复。"""
     orig = br.estimate
 
-    def estimate(src, tri, occupancy, n=2400, seed=66137, *, prefilter=True,
-                 _orig=orig, _seed=int(seed)):
-        return _orig(src, tri, occupancy, n=n, seed=_seed, prefilter=prefilter)
+    def estimate(src, tri, occupancy, n=2400, seed=br.SEED, *, prefilter=True,
+                 _orig=orig, _seed=int(seed), **kw):
+        delta = int(seed) - int(br.SEED)
+        return _orig(src, tri, occupancy, n=n, seed=_seed + delta,
+                     prefilter=prefilter, **kw)
 
     br.estimate = estimate
     try:
@@ -85,13 +89,17 @@ def audit(p, trials, *, line=0.05, seed0=1):
     s1_ok = s1_n = final_ok = 0
     reached = s2_ok = 0
     samples = 0
+    wrong = single_wrong = 0
     single_status = Counter()
     single_ok = 0
     for i in range(int(trials)):
         seed = seed0 + i
         with _seed_into(seed):
             res = br.recheck(sheet, box, occ, line)
-        statuses[res.get("status", "missing")] += 1
+        status = res.get("status", "missing")
+        statuses[status] += 1
+        if (status == "above" and p <= line) or (status == "below" and p >= line):
+            wrong += 1
         first = res.get("first")
         if first is not None:
             s1_n += 1
@@ -106,17 +114,23 @@ def audit(p, trials, *, line=0.05, seed0=1):
             final_ok += int(used["low"] <= p <= used["high"])
         samples += int(br.STAGE1_POINTS) + (int(br.STAGE2_POINTS) if "second" in res else 0)
         one = br.estimate(sheet, box, occ, n=SINGLE_STAGE_N, seed=seed, prefilter=False)
-        single_status[br.interval_side(one["low"], one["high"], line)] += 1
+        one_status = br.interval_side(one["low"], one["high"], line)
+        single_status[one_status] += 1
+        if (one_status == "above" and p <= line) or (one_status == "below" and p >= line):
+            single_wrong += 1
         single_ok += int(one["low"] <= p <= one["high"])
     return {
         "p": p, "trials": int(trials),
         "statuses": dict(sorted(statuses.items())),
         "stage1_coverage": (s1_ok / s1_n) if s1_n else None,
         "final_coverage": (final_ok / int(trials)) if trials else None,
+        "wrong_decisive": wrong,
+        "wrong_decisive_rate": (wrong / int(trials)) if trials else None,
         "stage2_conditional": {"reached": reached,
                                "coverage": (s2_ok / reached) if reached else None},
         "single_stage": {"n": SINGLE_STAGE_N,
                          "coverage": (single_ok / int(trials)) if trials else None,
+                         "wrong_decisive": single_wrong,
                          "statuses": dict(sorted(single_status.items()))},
         "mean_samples": (samples / int(trials)) if trials else None,
     }
@@ -125,21 +139,23 @@ def audit(p, trials, *, line=0.05, seed0=1):
 def to_markdown(doc):
     lines = ["# 埋入复采两段区间覆盖率审计（合成几何）", "",
              "- 实验入口：`diagnostics/experiment/buried_recheck_coverage.py`（只读，调用生产 `core.buried_recheck.recheck`）",
-             "- 名义置信水平：每个 Wilson 区间 95%%；判定线 %.3g；每档 %d 个种子" % (doc["line"], doc["trials"]),
-             "- 单段对照组：同样本量 n=%d（= STAGE1 2400 + STAGE2 4800）" % SINGLE_STAGE_N,
-             "", "| 真值 p | above/below/uncertain | 第一段覆盖 | 最终覆盖 | 进第二段 | 第二段条件覆盖 | 单段 7200 覆盖 | 平均样点 |",
-             "|---|---|---|---|---|---|---|---|"]
+             "- 每段 Wilson 名义置信 %.1f%%（α=%.3g，两段 union bound 家族 95%%）；判定线 %.3g；每档 %d 个种子" % (
+                 (1 - br.STAGE_ALPHA) * 100, br.STAGE_ALPHA, doc["line"], doc["trials"]),
+             "- 单段对照组：同样本量 n=%d（= STAGE1 2400 + STAGE2 4800），95%% Wilson" % SINGLE_STAGE_N,
+             "", "| 真值 p | above/below/uncertain | 错判(wrong_decisive) | 第一段覆盖 | 最终覆盖 | 进第二段 | 第二段条件覆盖 | 单段 7200 覆盖/错判 | 平均样点 |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for row in doc["rows"]:
         st = row["statuses"]
         fmt = lambda v: "-" if v is None else "%.1f%%" % (v * 100)
-        lines.append("| %g%% | %d/%d/%d | %s | %s | %d | %s | %s | %.0f |" % (
+        lines.append("| %g%% | %d/%d/%d | %d | %s | %s | %d | %s | %s / %d | %.0f |" % (
             row["p"] * 100, st.get("above", 0), st.get("below", 0), st.get("uncertain", 0),
-            fmt(row["stage1_coverage"]), fmt(row["final_coverage"]),
+            row["wrong_decisive"], fmt(row["stage1_coverage"]), fmt(row["final_coverage"]),
             row["stage2_conditional"]["reached"], fmt(row["stage2_conditional"]["coverage"]),
-            fmt(row["single_stage"]["coverage"]), row["mean_samples"] or 0))
+            fmt(row["single_stage"]["coverage"]), row["single_stage"]["wrong_decisive"],
+            row["mean_samples"] or 0))
     lines += ["", "- 三态由 `br.recheck` 的最终判词给出；above/below 各自可能来自第一段或第二段。",
-              "- 第二段条件覆盖 = 只统计第一段跨线（进入第二段）的种子，看名义 95% 是否仍成立；选择机制若引入偏差，这一列会明显低于 95%。",
-              "- 单段 7200 是不提前停的对照：同样本量下不存在选择偏差。", ""]
+              "- 第二段条件覆盖 = 只统计第一段跨线（进入第二段）的种子，看名义 97.5% 是否仍成立；这一列不是复采性能保证，真正的保证是错判率 ≤ 5%。",
+              "- 单段 7200 是不提前停的对照：同样本量下不存在选择偏差，95% Wilson。", ""]
     return "\n".join(lines) + "\n"
 
 
@@ -156,7 +172,9 @@ def main(argv=None):
     grid = [float(x) for x in a.grid.split(",") if x.strip()]
     rows = [audit(p, a.trials, line=a.line) for p in grid]
     doc = {"experiment": EXPERIMENT, "version": 1, "line": a.line, "trials": a.trials,
-           "nominal": 0.95, "single_stage_n": SINGLE_STAGE_N, "rows": rows}
+           "nominal": 1 - br.STAGE_ALPHA, "familywise": 1 - br.ALPHA,
+           "error_bound": br.ALPHA, "policy": br.INTERVAL_POLICY,
+           "single_stage_n": SINGLE_STAGE_N, "rows": rows}
     if a.json:
         from proc_io import write_json
         write_json(a.json, doc, indent=1)
@@ -165,8 +183,8 @@ def main(argv=None):
         Path(a.md).write_text(to_markdown(doc), encoding="utf-8")
         print("md → %s" % a.md)
     for r in rows:
-        print("p=%-5g %s s1=%.2f final=%.2f cond=%s single=%.2f" % (
-            r["p"], r["statuses"], r["stage1_coverage"] or 0, r["final_coverage"] or 0,
+        print("p=%-5g %s wrong=%d s1=%.2f final=%.2f cond=%s single=%.2f" % (
+            r["p"], r["statuses"], r["wrong_decisive"], r["stage1_coverage"] or 0, r["final_coverage"] or 0,
             "-" if r["stage2_conditional"]["coverage"] is None else "%.2f" % r["stage2_conditional"]["coverage"],
             r["single_stage"]["coverage"] or 0))
     return 0
