@@ -15,6 +15,7 @@ import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
 import { createHomePane } from './js/home.js';
 import { stageLanes, pageUnlockedByU, U_PAGE_MIN } from './js/stage_lanes.js';
+import { topVerdict } from './js/top_verdict.js';
 import { renderTools } from './js/tools.js';
 import { createRefImgPane } from './js/refimg.js';
 import { createDataLoader } from './js/data_loader.js';
@@ -1142,6 +1143,7 @@ function applyGating() {
 }
 function renderStepper() {
   const a = curAsset;
+  renderTopVerdict();
   if (!a) { $('stepper').innerHTML = ''; return; }
   // 取值逻辑在 js/stage_lanes.js（纯函数，单测钉住）；这里只管铺 DOM。
   const { gen, led } = stageLanes(a);
@@ -1150,6 +1152,18 @@ function renderStepper() {
   $('stepper').innerHTML =
     lane('生成', gen, '生成侧 G0–G4：asset.json files.stage_gen（）')
     + lane('台账', led, '绑定侧阶段：asset.json files.stage（新号 U1–U5；旧件仍可能是 S4–S6）');
+}
+
+/* 顶栏常驻资产级判决胶囊：六档状态 + 素材态，与首页徽标同口径。 */
+function renderTopVerdict() {
+  const el = $('topVerdict');
+  if (!el) return;
+  const v = topVerdict(curAsset);
+  el.hidden = v.hidden;
+  if (v.hidden) { el.textContent = ''; return; }
+  el.className = `status-badge top-verdict ${v.cls}`;
+  el.textContent = v.label;
+  el.title = v.title;
 }
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
   anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); },

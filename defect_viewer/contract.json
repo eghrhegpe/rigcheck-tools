@@ -12,6 +12,7 @@
     "vw-bottombar": "底栏",
     "vw-asset-select": "当前资产下拉",
     "vw-stepper": "阶段指针条",
+    "vw-top-verdict": "顶栏资产级判决胶囊（六档状态 + 素材态，常驻可见）",
     "vw-rail-group-data": "阶段轴分组标签：数据（台账区，docs/743）",
     "vw-rail-refresh": "重跑 status 刷新",
     "vw-drawer-toggle": "抽屉开合（纯资产库，203 删检查器 tab）",
