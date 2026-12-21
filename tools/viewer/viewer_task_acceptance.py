@@ -879,6 +879,65 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
     return await _page(viewer, g1["url"], run)
 
 
+async def task_g1_highlight_clears_on_variant_switch(viewer, shots: Path):
+    name = "g1_highlight_clears_on_switch"
+    url = viewer.url("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await _wait_mark(cdp, "cardAction")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not target:
+            marks = await _marks(cdp)
+            return _rec(name, False, ["本机 G1 高亮后切换另一版本"], None, None, before, marks,
+                        [str(shot_before)], {"two_variants_listed": False})
+        await cdp.ev("window.__acceptMarks.marks.variantAction = performance.now()", await_promise=False, on_error="dict")
+        await _click(cdp, "#v3dG1Card .evidence-card-action")
+        await _wait_mark(cdp, "highlighted")
+        await asyncio.sleep(0.15)
+        lit = await _obs(cdp)
+        page_g1 = await vb._eval_json(cdp, "window.__V && window.__V.g1Evidence ? window.__V.g1Evidence() : null") or {}
+        page_hl = await vb._eval_json(cdp, "window.__V && window.__V.g1Highlight ? window.__V.g1Highlight() : null")
+        shot_lit = shots / f"{name}_lit.png"
+        await cdp.shot(str(shot_lit))
+        await cdp.ev("window.__acceptMarks.switchVariantTarget = " + json.dumps(target)
+                     + "; window.__acceptMarks.marks.switchVariantDone = null",
+                     await_promise=False, on_error="dict")
+        clicked = await _click_variant_chip(cdp, target)
+        if clicked:
+            await _wait_mark(cdp, "switchVariantDone")
+            await asyncio.sleep(0.2)
+        after = await _obs(cdp)
+        page_g1_after = await vb._eval_json(cdp, "window.__V && window.__V.g1Evidence ? window.__V.g1Evidence() : null") or {}
+        page_hl_after = await vb._eval_json(cdp, "window.__V && window.__V.g1Highlight ? window.__V.g1Highlight() : null")
+        marks = await _marks(cdp)
+        m = marks.get("marks") or {}
+        duration = ((m.get("switchVariantDone") - m.get("variantAction"))
+                    if m.get("switchVariantDone") is not None and m.get("variantAction") is not None else None)
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        checks = {
+            "g1_highlight_was_active": (lit.get("hlTraceHidden") is False and bool(page_hl)
+                                        and bool(page_g1.get("faces"))),
+            "new_variant_selected": any(p.get("on") and p.get("name") == target
+                                        for p in after.get("picks") or []),
+            "highlight_trace_hidden_after_switch": after.get("hlTraceHidden") is True,
+            "highlight_mesh_gone_after_switch": page_hl_after is None,
+            "old_g1_faces_gone_after_switch": not (page_g1_after.get("faces") or []),
+        }
+        ok = bool(clicked) and all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["本机 G1 证据卡定位高亮", f"切到另一版本 {target}，确认旧高亮清场"],
+                       duration, duration, after, marks, [str(shot_before), str(shot_lit), str(shot_after)], checks),
+                "lit_faces": page_g1.get("faces"), "target_variant": target}
+
+    return await _page(viewer, url, run)
+
+
 async def _warm(viewer: vb.TempViewer, label: str):
     async def run(cdp):
         await _wait_mark(cdp, "variantPainted")
@@ -940,6 +999,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                 ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
                 ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
                 ("valid_evidence_card", run_valid_evidence),
+                ("g1_highlight_clears_on_switch", lambda: task_g1_highlight_clears_on_variant_switch(viewer, shots_dir)),
             ]
             for name, fn in tasks:
                 print(f"[task] {name} ...", file=sys.stderr, flush=True)
