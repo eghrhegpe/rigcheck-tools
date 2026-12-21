@@ -682,6 +682,12 @@ def apply_arbitrations(sheet, states, raw):
     return list(updated.values()), stats
 
 
+def _shell_outcomes(total, passed, reasons):
+    anomaly = reasons.get("target_self_intersection_evidence", 0)
+    return {"conclusive": passed + anomaly, "anomaly": anomaly,
+            "inconclusive": total - passed - anomaly}
+
+
 def _buried_target_coverage(rows):
     """Describe the current candidate frame, independently of human labels."""
     def reading(item):
@@ -700,8 +706,9 @@ def _buried_target_coverage(rows):
     def counts(values):
         tally = Counter(values)
         passed = tally.pop(None, 0)
-        return {"total": passed + sum(tally.values()), "passed": passed,
-                "reasons": dict(sorted(tally.items()))}
+        total = passed + sum(tally.values())
+        return {"total": total, "passed": passed, "reasons": dict(sorted(tally.items())),
+                **_shell_outcomes(total, passed, tally)}
 
     candidates = defaultdict(list)
     shells = defaultdict(list)
@@ -712,14 +719,23 @@ def _buried_target_coverage(rows):
             continue
         frac = reading(item)
         issue = target_shell_review_issue(item)
-        candidates[band(frac)].append(issue)
         target = item.get("target_shell")
         item_sha = item.get("source_mesh_sha256")
-        if (type(target) is not int or target < 0
-                or (row["asset_sha"] and item_sha and row["asset_sha"] != item_sha)):
+        asset_sha = row["asset_sha"]
+        source_sha = item_sha or asset_sha
+        identity_conflict = asset_sha and item_sha and asset_sha != item_sha
+        if identity_conflict:
+            issue = "target_shell_identity_mismatch"
+        identifiable = (type(target) is int and target >= 0
+                        and isinstance(source_sha, str) and bool(source_sha)
+                        and not identity_conflict)
+        if not identifiable and issue is None:
+            issue = "target_shell_identity_missing"
+        candidates[band(frac)].append(issue)
+        if not identifiable:
             missing += 1
             continue
-        shells[row["asset_index"], item_sha or row["asset_sha"], target].append((frac, issue))
+        shells[row["asset_index"], source_sha, target].append((frac, issue))
 
     shell_bands = defaultdict(list)
     for members in shells.values():
@@ -816,21 +832,26 @@ def _fmt_pct(v):
 
 
 def _buried_coverage_lines(coverage):
-    def rate(cell):
-        n, total = cell["passed"], cell["total"]
-        return f"{n}/{total}（{n / total:.1%}）" if total else "不适用（0 条）"
+    def readout(cell):
+        passed, total = cell["passed"], cell["total"]
+        if not total:
+            return "不适用（0 条）"
+        result = _shell_outcomes(total, passed, cell["reasons"])
+        return ("有结论 %d/%d；通过 %d；异常 %d；无结论 %d" %
+                (result["conclusive"], total, passed, result["anomaly"], result["inconclusive"]))
 
     sides = ("candidate_pairs", "referenced_shells")
     lines = ["", "## 埋入候选参考壳核验覆盖", "",
              "只统计本表已报候选。按存档采样比例分带；同一资产记录内复用壳编号，"
              "同一壳按其候选的最大存档比例入带。高比例壳优先获核验额度。",
              "通过仅代表参考壳局部自交检查通过，不代表全资产、闭壳证明或检测准确率。", "",
-             "| 存档采样比例 | 候选对通过/总数 | 可识别参考壳通过/总数 |",
+             "有结论 = 局部通过或查出异常；查出异常并不表示已穷尽扫描。旧表无记录不等于未执行。", "",
+             "| 存档采样比例 | 候选对（按自身比例） | 引用参考壳（按最大候选比例） |",
              "|---|---|---|"]
     labels = {"below_10pct": "<10%", "below_30pct": "10%–<30%",
               "at_least_30pct": "≥30%", "unknown": "不明"}
     for key, cells in [("合计", coverage), *coverage["bands"].items()]:
-        lines.append("| %s | %s | %s |" % (labels.get(key, key), *(rate(cells[k]) for k in sides)))
+        lines.append("| %s | %s | %s |" % (labels.get(key, key), *(readout(cells[k]) for k in sides)))
     lines += ["", "- 壳身份缺失或冲突的候选：%d（仍计入候选对）。" %
               coverage["candidates_without_shell_id"]]
     reason_labels = {
@@ -840,6 +861,8 @@ def _buried_coverage_lines(coverage):
         "target_audit_missing": "旧表缺核验结果",
         "target_self_intersection_evidence": "发现自交、接触或退化证据",
         "conflicting_shell_audit": "同壳核验结果不一致",
+        "target_shell_identity_missing": "缺少壳定位或来源标识",
+        "target_shell_identity_mismatch": "候选与资产的来源标识冲突",
     }
     for key, title in zip(sides, ("候选对", "参考壳")):
         reasons = coverage[key]["reasons"]

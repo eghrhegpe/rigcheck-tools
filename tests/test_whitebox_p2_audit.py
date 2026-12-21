@@ -103,10 +103,12 @@ class WhiteboxP2Audit(unittest.TestCase):
         ]}
         doc = p2.build_audit(sheet, active_limit=0)
         cov = doc["buried_target_coverage"]
-        self.assertEqual(cov["candidate_pairs"], {"total": 8, "passed": 3, "reasons": {
+        self.assertEqual(cov["candidate_pairs"], {"total": 8, "passed": 3, "conclusive": 5,
+                                              "anomaly": 2, "inconclusive": 3, "reasons": {
             "target_audit_asset_budget": 1, "target_audit_missing": 2,
             "target_self_intersection_evidence": 2}})
-        self.assertEqual(cov["referenced_shells"], {"total": 5, "passed": 1, "reasons": {
+        self.assertEqual(cov["referenced_shells"], {"total": 5, "passed": 1, "conclusive": 2,
+                                                "anomaly": 1, "inconclusive": 3, "reasons": {
             "target_audit_asset_budget": 1, "target_audit_missing": 1,
             "target_self_intersection_evidence": 1, "conflicting_shell_audit": 1}})
         self.assertEqual(cov["candidates_without_shell_id"], 1)
@@ -118,6 +120,49 @@ class WhiteboxP2Audit(unittest.TestCase):
                                              active_limit=0)["buried_target_coverage"])
         self.assertIsNone(doc["rules"]["BURIED_SHEET"]["precision"])
         self.assertIn("不代表全资产", p2.to_markdown(doc))
+
+    def test_buried_coverage_distinguishes_conclusions_from_legacy_and_budget(self):
+        def row(cid, frac, target, reason):
+            audit = (None if reason == "missing" else
+                     {"exec": "UNVERIFIED", "reason": reason} if reason else {"exec": "OK"})
+            return _item("BURIED_SHEET", cid, fraction=frac, target_shell=target,
+                         target_shell_audit=audit)
+
+        anomaly = "target_self_intersection_evidence"
+        bad_identity = row("wrong-src", .8, 5, None)
+        bad_identity["source_mesh_sha256"] = "b" * 64
+        sheet = {"assets": [{"key": "A", "source_mesh_sha256": SHA, "items": [
+            row("anomaly", .08, 1, anomaly), row("no-scan", .19, 2, "target_triangle_limit"),
+            row("legacy", .9, 3, "missing"), row("incomplete", .6, 4, "target_audit_budget"),
+            bad_identity,
+        ]}]}
+        doc = p2.build_audit(sheet)
+        cov = doc["buried_target_coverage"]
+        self.assertEqual(cov["candidate_pairs"]["reasons"]["target_shell_identity_mismatch"], 1)
+        self.assertEqual(cov["referenced_shells"]["total"], 4)
+        for side in ("candidate_pairs", "referenced_shells"):
+            low = cov["bands"]["below_10pct"][side]
+            self.assertEqual((low["conclusive"], low["passed"], low["anomaly"]), (1, 0, 1))
+            self.assertEqual(cov["bands"]["at_least_30pct"][side]["conclusive"], 0)
+            overall = cov[side]
+            self.assertEqual(overall["conclusive"] + overall["inconclusive"], overall["total"])
+            self.assertEqual(sum(b[side]["inconclusive"] for b in cov["bands"].values()),
+                             overall["inconclusive"])
+        md = p2.to_markdown(doc)
+        self.assertIn("有结论 1/1；通过 0；异常 1；无结论 0", md)
+        self.assertIn("有结论 0/1；通过 0；异常 0；无结论 1", md)
+        self.assertIn("并不表示已穷尽扫描", md)
+
+    def test_buried_coverage_does_not_count_unidentified_or_malformed_results(self):
+        a = _item("BURIED_SHEET", "legacy-ok", target_shell=2,
+                  source_mesh_sha256=None, target_shell_audit={"exec": "OK"})
+        b = _item("BURIED_SHEET", "bad-reason", target_shell=3,
+                  target_shell_audit={"exec": "UNVERIFIED", "reason": ["old"]})
+        cov = p2.build_audit({"assets": [{"items": [a, b]}]})["buried_target_coverage"]
+        self.assertEqual(cov["referenced_shells"]["total"], 1)
+        self.assertEqual(cov["candidate_pairs"]["conclusive"], 0)
+        self.assertEqual(cov["candidate_pairs"]["reasons"], {
+            "target_shell_identity_missing": 1, "target_audit_incomplete": 1})
 
     def test_no_buried_coverage_does_not_imply_complete_audit(self):
         doc = p2.build_audit({"assets": []})

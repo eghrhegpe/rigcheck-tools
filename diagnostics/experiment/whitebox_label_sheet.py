@@ -162,7 +162,10 @@ def target_shell_review_issue(item):
     audit = item.get("target_shell_audit")
     if not isinstance(audit, dict):
         return "target_audit_missing"
-    return None if audit.get("exec") == "OK" else (audit.get("reason") or "target_audit_incomplete")
+    if audit.get("exec") == "OK":
+        return None
+    reason = audit.get("reason")
+    return reason if isinstance(reason, str) and reason else "target_audit_incomplete"
 
 
 def candidate_annotation_state(item, rec):
