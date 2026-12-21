@@ -248,6 +248,32 @@ def wait_http(url, pred, limit, *, exited=None, http_get=None):
     return False
 
 
+@contextlib.contextmanager
+def serve_process(cmd, cwd, port, *, prefix="serve_", env=None, timeout=30):
+    """起长驻临时 viewer_serve 并等 /api/status 就绪；长驻进程不宜走 run_capture，故封装在此。"""
+    log = tempfile.NamedTemporaryFile(prefix=prefix, suffix=".log", delete=False)
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        if not wait_http(f"http://127.0.0.1:{port}/api/status",
+                         lambda d: isinstance(d, dict) and "assets" in d, timeout,
+                         exited=lambda: proc.poll() is not None):
+            raise RuntimeError("临时 viewer_serve 未就绪："
+                               + Path(log.name).read_text(errors="replace")[-400:])
+        yield proc, log.name
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        try:
+            log.close()
+            os.unlink(log.name)
+        except OSError as exc:
+            print(f"[serve] 清理临时日志失败: {exc}", file=sys.stderr)
+
+
 class Cdp:
     """一条已连上的 page 会话（Page/Runtime 已 enable）。"""
 

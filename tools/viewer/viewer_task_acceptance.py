@@ -40,7 +40,6 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import time
@@ -54,9 +53,9 @@ for _p in (str(_ROOT), str(_ROOT / "tools" / "viewer")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from core.cdp_harness import cdp_session, free_port, wait_http  # noqa: E402
+from core.cdp_harness import cdp_session, free_port, serve_process  # noqa: E402
 from paths_hash import (DIST_DIRNAME, LOGICAL_TOOL_PREFIX, REPO_ROOT, bytes_digest)  # noqa: E402
-from proc_io import write_json  # noqa: E402
+from proc_io import py_argv, write_json  # noqa: E402
 import viewer_browser_bench as vb  # noqa: E402
 
 SCHEMA = 1
@@ -719,9 +718,6 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
     shots_dir.mkdir(parents=True, exist_ok=True)
     viewer = vb.TempViewer(repo)
     viewer.port = free_port()
-    old_env = {}
-    serve = None
-    serve_log = None
     out = {
         "schema": SCHEMA, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "python": sys.version.split()[0], "viewport": "1500x1150",
@@ -735,65 +731,48 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
         variant_rel = viewer.add_variant("small", Path(by_label.get("large") or models[1][1]))
         out["variant_fixture"] = {"asset": viewer.assets["small"]["asset"], "added": variant_rel}
         fixture_path, raw = _setup_fixture(viewer, repo)
-        old_env = viewer.env()
-        serve_log = tempfile.NamedTemporaryFile(prefix="vta_serve_", suffix=".log", delete=False)
-        serve = subprocess.Popen(
-            [sys.executable, "-W", "ignore", str(repo / "tools/viewer/viewer_serve.py"),
-             "--port", str(viewer.port)], cwd=str(repo), stdout=serve_log, stderr=subprocess.STDOUT)
-        if not wait_http(f"http://127.0.0.1:{viewer.port}/api/status",
-                         lambda d: isinstance(d, dict) and "assets" in d, 30,
-                         exited=lambda: serve.poll() is not None):
-            raise RuntimeError("临时 viewer_serve 未就绪：" + Path(serve_log.name).read_text(errors="replace")[-400:])
-        entries = _fetch_json(f"http://127.0.0.1:{viewer.port}/api/datasources")
-        hit = next((e for e in entries if e.get("asset") == viewer.assets["small"]["asset"]), None)
-        if not hit:
-            raise RuntimeError("临时夹具未出现在 /api/datasources：" + repr(entries)[:400])
-        data_file = hit["file"]
-        out["fixture"] = {"asset": viewer.assets["small"]["asset"], "data_file": data_file,
-                          "path": str(fixture_path), "synthetic": True}
-        for label, _ in models[:2]:
-            await _warm(viewer, label)
+        serve_cmd = py_argv("-W", "ignore", repo / "tools/viewer/viewer_serve.py", "--port", viewer.port)
+        with serve_process(serve_cmd, repo, viewer.port, prefix="vta_serve_",
+                           env=viewer.serve_env()) as (_serve, _log):
+            entries = _fetch_json(f"http://127.0.0.1:{viewer.port}/api/datasources")
+            hit = next((e for e in entries if e.get("asset") == viewer.assets["small"]["asset"]), None)
+            if not hit:
+                raise RuntimeError("临时夹具未出现在 /api/datasources：" + repr(entries)[:400])
+            data_file = hit["file"]
+            out["fixture"] = {"asset": viewer.assets["small"]["asset"], "data_file": data_file,
+                              "path": str(fixture_path), "synthetic": True}
+            for label, _ in models[:2]:
+                await _warm(viewer, label)
 
-        async def run_valid_evidence():
-            # 只在最后这个场景前写 asset.json：避免 G1 证据卡/不一致提示干扰前面的普通版本切换场景。
-            g1 = _setup_g1_fixture(viewer)
-            out["g1_fixture"] = {"ref_id": g1["ref_id"], "model_ref": g1["model_ref"],
-                                 "faces": g1["faces"], "synthetic": True}
-            return await task_valid_evidence_card(viewer, g1, shots_dir)
+            async def run_valid_evidence():
+                # 只在最后这个场景前写 asset.json：避免 G1 证据卡/不一致提示干扰前面的普通版本切换场景。
+                g1 = _setup_g1_fixture(viewer)
+                out["g1_fixture"] = {"ref_id": g1["ref_id"], "model_ref": g1["model_ref"],
+                                     "faces": g1["faces"], "synthetic": True}
+                return await task_valid_evidence_card(viewer, g1, shots_dir)
 
-        tasks = [
-            ("open_failure_report", lambda: task_open_failure_report(viewer, data_file, shots_dir)),
-            ("locate_defect", lambda: task_locate_defect(viewer, data_file, shots_dir)),
-            ("locate_pose_evidence", lambda: task_locate_pose_evidence(viewer, shots_dir)),
-            ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
-            ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
-            ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
-            ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
-            ("valid_evidence_card", run_valid_evidence),
-        ]
-        for name, fn in tasks:
-            print(f"[task] {name} ...", file=sys.stderr, flush=True)
-            try:
-                rec = await fn()
-            except Exception as exc:
-                rec = {"task": name, "ok": False, "error": f"{type(exc).__name__}: {exc}",
-                       "steps": [], "step_count": 0}
-            out["tasks"].append(rec)
-            print(f"[task] {name} ok={rec.get('ok')} duration_ms={rec.get('duration_ms')} "
-                  f"steps={rec.get('step_count')} occlusion={rec.get('occlusion_pct')}", file=sys.stderr, flush=True)
-        return out
+            tasks = [
+                ("open_failure_report", lambda: task_open_failure_report(viewer, data_file, shots_dir)),
+                ("locate_defect", lambda: task_locate_defect(viewer, data_file, shots_dir)),
+                ("locate_pose_evidence", lambda: task_locate_pose_evidence(viewer, shots_dir)),
+                ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
+                ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
+                ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
+                ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
+                ("valid_evidence_card", run_valid_evidence),
+            ]
+            for name, fn in tasks:
+                print(f"[task] {name} ...", file=sys.stderr, flush=True)
+                try:
+                    rec = await fn()
+                except Exception as exc:
+                    rec = {"task": name, "ok": False, "error": f"{type(exc).__name__}: {exc}",
+                           "steps": [], "step_count": 0}
+                out["tasks"].append(rec)
+                print(f"[task] {name} ok={rec.get('ok')} duration_ms={rec.get('duration_ms')} "
+                      f"steps={rec.get('step_count')} occlusion={rec.get('occlusion_pct')}", file=sys.stderr, flush=True)
+            return out
     finally:
-        if serve is not None:
-            serve.terminate()
-            try:
-                serve.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                serve.kill()
-        for k, val in old_env.items():
-            if val is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = val
         shutil.rmtree(viewer.tmp, ignore_errors=True)
 
 

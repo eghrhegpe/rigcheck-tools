@@ -29,7 +29,6 @@ import asyncio
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -40,10 +39,10 @@ _ROOT = _HERE.parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core.cdp_harness import cdp_session, free_port, wait_http  # noqa: E402
+from core.cdp_harness import cdp_session, free_port, serve_process  # noqa: E402
 from paths_hash import (ENV_MAIN_ROOT, ENV_REPORTS_ROOT, LOGICAL_TOOL_PREFIX,
                         REPORTS_DIRNAME, REPO_ROOT, reports_root)  # noqa: E402
-from proc_io import write_json  # noqa: E402
+from proc_io import py_argv, write_json  # noqa: E402
 
 SCHEMA = 1
 MEASURE_TIMEOUT_S = float(os.environ.get("VB_TIMEOUT", "90"))
@@ -162,13 +161,12 @@ class TempViewer:
             })
         write_json(self.reports / "status.json", {"generated": "2026-12-21", "assets": assets})
 
-    def env(self):
-        old = {k: os.environ.get(k) for k in (
-            ENV_MAIN_ROOT, ENV_REPORTS_ROOT, "RIGCHECK_FIXTURE_DATASOURCES")}
-        os.environ[ENV_MAIN_ROOT] = str(self.main)
-        os.environ[ENV_REPORTS_ROOT] = str(self.reports)
-        os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = str(self.fixture)
-        return old
+    def serve_env(self):
+        env = dict(os.environ)
+        env[ENV_MAIN_ROOT] = str(self.main)
+        env[ENV_REPORTS_ROOT] = str(self.reports)
+        env["RIGCHECK_FIXTURE_DATASOURCES"] = str(self.fixture)
+        return env
 
     def touch_status(self):
         """status.json 的 ttl 是 60s；基准跨分钟运行时若不刷新 mtime，serve 会后台跑
@@ -335,59 +333,35 @@ async def _measure_fresh(viewer: TempViewer, label: str, mode: str, run_id: int,
 
 async def run_bench(models, repo: Path, cold=3, warm=5, stale_evidence=False):
     viewer = TempViewer(repo)
-    old_env = viewer.env()
     viewer.port = free_port()
-    serve_cmd = [sys.executable, "-W", "ignore", str(repo / "tools/viewer/viewer_serve.py"),
-                 "--port", str(viewer.port)]
+    serve_cmd = py_argv("-W", "ignore", repo / "tools/viewer/viewer_serve.py", "--port", viewer.port)
     out = {"schema": SCHEMA, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
            "python": sys.version.split()[0], "cold": cold, "warm": warm,
            "viewport": "1500x1150", "fresh_browser_per_run": True, "models": []}
-    serve = None
-    serve_log = None
     try:
         for label, src in models:
             viewer.add_model(label, Path(src))
         # 同一临时 serve 贯穿全程（保留后端进程内缓存，冷/热只由舞台缓存目录决定）。
-        serve_log = tempfile.NamedTemporaryFile(prefix="vb_serve_", suffix=".log", delete=False)
-        serve = subprocess.Popen(serve_cmd, cwd=str(repo), stdout=serve_log, stderr=subprocess.STDOUT)
-        viewer.serve_log_path = serve_log.name
-        if not wait_http(f"http://127.0.0.1:{viewer.port}/api/status",
-                         lambda d: isinstance(d, dict) and "assets" in d, 30, exited=lambda: serve.poll() is not None):
-            raise RuntimeError("临时 viewer_serve 未就绪：" + Path(serve_log.name).read_text(errors="replace")[-400:])
-        for label, src in models:
-            m = {"label": label, "asset": viewer.assets[label]["asset"],
-                 "src_bytes": Path(src).stat().st_size, "cold_runs": [], "warm_runs": []}
-            rid = 0
-            for i in range(cold):
-                viewer.clear_stage_cache(label)
-                rid += 1
-                m["cold_runs"].append(await _measure_fresh(viewer, label, "cold", rid))
-            for i in range(warm):
-                rid += 1
-                m["warm_runs"].append(await _measure_fresh(viewer, label, "warm", rid))
-            if stale_evidence:
-                rid += 1
-                m["stale_evidence"] = await _measure_fresh(viewer, label, "stale-evidence", rid,
-                                                          stale_evidence=True)
-            out["models"].append(m)
+        with serve_process(serve_cmd, repo, viewer.port, prefix="vb_serve_",
+                           env=viewer.serve_env()) as (_serve, log_path):
+            viewer.serve_log_path = log_path
+            for label, src in models:
+                m = {"label": label, "asset": viewer.assets[label]["asset"],
+                     "src_bytes": Path(src).stat().st_size, "cold_runs": [], "warm_runs": []}
+                rid = 0
+                for i in range(cold):
+                    viewer.clear_stage_cache(label)
+                    rid += 1
+                    m["cold_runs"].append(await _measure_fresh(viewer, label, "cold", rid))
+                for i in range(warm):
+                    rid += 1
+                    m["warm_runs"].append(await _measure_fresh(viewer, label, "warm", rid))
+                if stale_evidence:
+                    rid += 1
+                    m["stale_evidence"] = await _measure_fresh(viewer, label, "stale-evidence", rid,
+                                                              stale_evidence=True)
+                out["models"].append(m)
     finally:
-        if serve is not None:
-            serve.terminate()
-            try:
-                serve.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                serve.kill()
-        if serve_log is not None:
-            try:
-                serve_log.close()
-                os.unlink(serve_log.name)
-            except OSError as exc:
-                print(f"[bench] 清理临时 serve 日志失败: {exc}", file=sys.stderr, flush=True)
-        for k, v in old_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
         shutil.rmtree(viewer.tmp, ignore_errors=True)
     return out
 

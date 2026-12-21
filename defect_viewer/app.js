@@ -415,7 +415,7 @@ async function openVariant3D(obj, dir, verified = null) {
   if (!sameLoaded) {
     if (mesh) mesh.visible = false;
     if (wire) wire.visible = false;
-    if (edgeLines) edgeLines.visible = false;   // 白模缺陷管也是上一版的，留在空舞台上会像高亮残影
+    if (edgeLines) edgeLines.visible = false;   // 旧缺陷管别留在空舞台上
     _vPicked = null;
     clearFindingHighlight();
     delete D.g1_finding;
@@ -1758,7 +1758,7 @@ let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, su
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
-let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding → 顶点/面高亮叠加层（独立对象，不碰原网格）
+let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding 高亮叠加层（独立对象）
 let hlFolded = false;
 let triIdx = null;   // 舞台三角形索引表（D.triangles.flat() 同引用），面定位高亮用
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
@@ -2195,7 +2195,7 @@ if (apiOK) {
     const el = $('critSearch');
     if (!el) return;
     let t = 0;
-    el.oninput = () => { clearTimeout(t); t = setTimeout(() => critRender(), 150); };   // R14 同款防抖（IME 组合过程别逐键重排 200 行）
+    el.oninput = () => { clearTimeout(t); t = setTimeout(() => critRender(), 150); };   // 防抖（含 IME 组合）
   })();
   const crf = $('critRefresh');
   if (crf) crf.onclick = () => critFetch(true);
@@ -2244,8 +2244,8 @@ if (apiOK) {
     $('bbNext').textContent = curNext ||
       (acts.length ? '' : (curAsset.status || '').startsWith('PASS') ? '（PASS：无待办命令）' : '（无 actions）');
     $('bbNext').dataset.more = acts.length > 1 ? `+${acts.length - 1} 条` : '';
-    // 颜色即状态（借 wem-mv 的 palette-state 思路）：底栏上沿窄色条随资产状态变色，
-    // PASS 绿 / 超标黄 / 阻断缺件红；无资产回灰。CSS 里 data-state 出样式。
+    // 颜色即状态：底栏窄色条随资产状态变色，
+    // CSS 里 data-state 出样式。
     const st = String(curAsset.status || '');
     const state = st === 'PASS' ? 'ok'
       : (st === 'BLOCKED' || st === 'FAIL' || st === 'MISSING') ? 'bad' : 'warn';
@@ -2468,7 +2468,7 @@ if (apiOK) {
     if (!curAsset) return;
     const assetChanged = !!prevDir && prevDir !== dir;
     cancelStrictStageLoad();
-    // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
+    // 首屏不能用 quadOn：其 let 在后面初始化（TDZ）。
     const _wasQuad = $('viewport')?.classList.contains('quad-on');
     const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
     const stageBefore = _wasQuad ? 'quad' : (_relay3d ? vTab : null);
@@ -4043,7 +4043,7 @@ document.querySelectorAll('input[name="dmode"]').forEach(r => r.onchange = () =>
 $('tWire').onchange = e => { if (wire) wire.visible = e.target.checked; };
 $('tDef').onchange = () => { if (defLines) defLines.visible = $('tDef').checked; renderDefLegend(); };
 $('tSeam').onchange = () => { const on = $('tSeam').checked;
-  if (seamLines) seamLines.visible = on; if (seamPoints) seamPoints.visible = on;   // 154 §六：同壳线与跨件点同属「接缝」图层，开关要管住两个
+  if (seamLines) seamLines.visible = on; if (seamPoints) seamPoints.visible = on;   // 接缝图层开关同时管同壳线与跨件点
   renderDefLegend();
 };
 $('tAll').onchange = () => rebuildOverlay();
