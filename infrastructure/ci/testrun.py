@@ -858,7 +858,9 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 # chain_*_blender 同样起多次真 Blender：gap 单跑 54s，并发/慢盘下 90s 会误判 TIMEOUT。
                 "test_chain_gap_blender.py": 180, "test_chain_gate_blender.py": 180,
                 "test_chain_p0_blender.py": 180, "test_chain_p1_blender.py": 180,
-                "test_p0_blender.py": 180, "test_p1_blender.py": 180}
+                "test_p0_blender.py": 180, "test_p1_blender.py": 180,
+                # 2026-12-21：步态基线 7 用例各起真 Blender 生成/跑 walk+run，本机实测 99s，默认 90s 必 TIMEOUT。
+                "test_anim_gait_blender.py": 240}
 
 
 def staged_tests():
