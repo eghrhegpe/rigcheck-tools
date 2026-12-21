@@ -871,6 +871,8 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
             "target_clicked": bool(clicked),
             "failure_state_entered": bool(err_seen) and st_err.get("state") == "ERROR",
             "failure_transition_order": err_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "ERROR"],
+            "failure_no_illegal_transitions": not (st_err.get("violations") or []),
+            "failure_render_not_held": st_err.get("render_held") is False,
             "failure_keeps_target_identity": st_err.get("asset_id") == (before.get("stageState") or {}).get("asset_id")
                 and st_err.get("version_id") == target and bool(st_err.get("error")),
             "failure_hides_old_mesh": failed.get("meshVisible") is not True
@@ -884,6 +886,8 @@ async def task_stage_load_failure_retry(viewer, shots: Path):
             "retry_reaches_ready": bool(ready_seen) and st_ok.get("state") == "READY" and st_ok.get("error") is None,
             "retry_transition_order": ok_path == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING",
                                                   "FULL_GEOMETRY_READY", "ATOMIC_COMMIT", "READY"],
+            "retry_no_illegal_transitions": not (st_ok.get("violations") or []),
+            "retry_render_committed": st_ok.get("render_held") is False,
             "retry_same_target_identity": st_ok.get("asset_id") == st_err.get("asset_id")
                 and st_ok.get("version_id") == target and bool(st_ok.get("source_hash")),
             "retry_shows_target_mesh": after.get("meshVisible") is True and (after.get("verts") or 0) > 0
@@ -1030,6 +1034,8 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
                                               if h.get("seq") == page_stage.get("seq")]
                 == ["IDENTITY_RESERVED", "FULL_GEOMETRY_PREPARING", "FULL_GEOMETRY_READY",
                     "ATOMIC_COMMIT", "READY"],
+            "stage_no_illegal_transitions": not (page_stage.get("violations") or []),
+            "stage_render_committed": page_stage.get("render_held") is False,
         }
         shot_switch = None
         target = next((p.get("name") for p in after.get("picks") or [] if not p.get("on") and p.get("name")), "")

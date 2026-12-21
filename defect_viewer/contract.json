@@ -388,7 +388,7 @@
       "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）",
       "g1Highlight": "读取当前 G1 高亮叠加层实际绘制的三角形坐标（isMesh/count/positions）",
       "evidenceLocate": "读取最近一次姿态证据定位结果；candidate_found/candidate_pose 单列，same_report_verified 仅在源 SHA 前缀、源文件名、坐标空间、mesh scope、单网格来源与面序摘要全部核验后为 true，overall_state 才可能升级 EXACT",
-      "stageState": "读取渐进舞台状态机当前状态、目标身份四元组（asset_id/version_id/source_hash/evidence_id）及最近 64 次状态迁移历史（history）",
+      "stageState": "读取渐进舞台状态机当前状态、目标身份四元组（asset_id/version_id/source_hash/evidence_id）、最近 64 次合法迁移历史（history）、非法迁移记录（violations）与渲染暂扣标志（render_held）；状态机只接受迁移表内的迁移，新几何仅在 ATOMIC_COMMIT 后由提交点同步接回场景",
       "sceneDiag": "3D 场景诊断：加载/可见网格数、模型 NDC 与可见覆盖、相机是否在包围盒内、目标骨骼点视锥检验、目标部件高亮面/顶点数",
       "gpuInfo": "渲染器统计：调用次数/三角数/几何体数/贴图数，用于性能诊断"
     },

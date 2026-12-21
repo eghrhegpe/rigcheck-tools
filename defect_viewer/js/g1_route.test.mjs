@@ -8,6 +8,21 @@ import {createDataLoader} from './data_loader.js';
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const exact = {name:'same.glb', dir:'asset/b/db', model_ref:'b/db/same.glb', registered:true};
 const fallback = {...exact, dir:'asset/a/da', model_ref:'a/da/same.glb'};
+// openVariant3D 的舞台闸门依赖：单测里按真实语义打桩（提交前摘隐、错误/回退释放暂扣）。
+function stageGate(ctx) {
+  ctx.scene = {};
+  ctx.DATA = ctx.DATA ?? '';
+  ctx._stageHold = null;
+  ctx._stageState = () => ({state:'READY', asset_id:'asset', version_id:'new.glb', source_hash:null});
+  ctx._stageStageRender = seq => {
+    ctx._stageHold = seq;
+    for (const o of [ctx.mesh, ctx.wire, ctx.edgeLines]) if (o) o.visible = false;
+  };
+  ctx._stageDropRender = () => { ctx._stageHold = null; };
+  ctx._stageCommitRender = () => true;
+  ctx._stageMove = () => true;
+  return ctx;
+}
 const asset = {dir:'asset', outfits:[{name:'a'},{name:'b'}],
   generations:[{name:'a·da', outfit:'a', dir:fallback.dir},{name:'b·db',outfit:'b',dir:exact.dir}]};
 function setup(variants=[fallback,exact], strict=true) {
@@ -157,12 +172,12 @@ test('a late exact stage body that ignores abort cannot commit data', async t =>
 test('switching variants clears the previous stage and readings before the new data arrives', () => {
   const noop = () => {}, summary = {}, elements = {v3dSummary: summary};
   let request;
-  const ctx = {_strictG1:null, _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset,
+  const ctx = stageGate({_strictG1:null, _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset,
     quadOn:false, _vActiveObj:'old.glb', _vModeByStage:{variant:'home'}, vModeAllowed:()=>true,
     syncVariantFocus:noop, clearFindingHighlight:()=>{ctx.cleared=true;}, mesh:{visible:true},
     wire:{visible:true}, edgeLines:{visible:true}, _vPicked:'keep', D:{g1_finding:{},g1_evidence:{},load_error:null},
     $:id=>elements[id], esc:x=>x, stemOf:x=>x, toast:noop,
-    switchData:async (...args)=>{ request=args; return new Promise(()=>{}); }};
+    switchData:async (...args)=>{ request=args; return new Promise(()=>{}); }});
   const start=app.indexOf('async function openVariant3D(');
   runInNewContext(app.slice(start,app.indexOf('\n}',start)+2),ctx);
   ctx.openVariant3D('new.glb', asset.dir);
@@ -181,13 +196,14 @@ test('re-clicking the already loaded variant keeps the stage instead of clearing
   const noop = () => {}, summary = {innerHTML:'<b>new.glb</b><br>读数：obj_three'};
   const elements = {v3dSummary: summary};
   let request;
-  const ctx = {_strictG1:null, _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset,
+  const ctx = stageGate({_strictG1:null, _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset,
     quadOn:false, _vActiveObj:'new.glb', _vModeByStage:{variant:'home'}, vModeAllowed:()=>true,
-    syncVariantFocus:noop, clearFindingHighlight:()=>{ctx.cleared=true;}, mesh:{visible:true},
+    syncVariantFocus:noop, clearFindingHighlight:()=>{ctx.cleared=true;}, mesh:{visible:true, parent:null},
     wire:{visible:true}, edgeLines:{visible:true}, _vPicked:'keep',
     DATA:'/api/obj-three?dir=asset&obj=new.glb', D:{load_error:null}, $:id=>elements[id],
     esc:x=>x, stemOf:x=>x, toast:noop, borrow3DToVariant:()=>false,
-    switchData:async (...args)=>{ request=args; return true; }};
+    switchData:async (...args)=>{ request=args; return true; }});
+  ctx.mesh.parent = ctx.scene;
   const start=app.indexOf('async function openVariant3D(');
   runInNewContext(app.slice(start,app.indexOf('\n}',start)+2),ctx);
   await ctx.openVariant3D('new.glb', asset.dir);
@@ -207,14 +223,14 @@ test('failed exact stage offers a fresh same-version check, never a model switch
     const elements = {v3dSummary:summary, evidenceRefNotice:banner,
       evidenceRefMessage:message, evidenceRefRetry:button};
     let request;
-    const ctx = {_strictG1:strict ? {asset:'asset', id:'match'} : null,
+    const ctx = stageGate({_strictG1:strict ? {asset:'asset', id:'match'} : null,
       _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset, quadOn:false, _vActiveObj:null,
       _vModeByStage:{variant:'home'}, vModeAllowed:()=>true, syncVariantFocus:noop,
       clearFindingHighlight:noop,
       switchData:async (...args)=>{ request = args; return true; },
       D:{load_error:'HTTP 503'}, mesh:{visible:true}, wire:{visible:true}, edgeLines:null, $:id=>elements[id],
       esc:x=>x, stemOf:x=>x, toast:noop,
-      setVariantTab:t=>retries.push(t)};
+      setVariantTab:t=>retries.push(t)});
     const noticeStart=app.indexOf('function evidenceRefNotice(');
     runInNewContext(app.slice(noticeStart,app.indexOf('\n}',noticeStart)+2) + '\n'
       + app.slice(start,app.indexOf('\n}',start)+2),ctx);

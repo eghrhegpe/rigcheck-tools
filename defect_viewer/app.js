@@ -12,6 +12,7 @@ import { members, selectionKey } from './js/selection.js';
 import { aim, standardView, fitDistance } from './js/camera.js';
 import { createStage } from './js/stage3d.js';
 import { createViewportController } from './js/viewport.js';
+import { createStageMachine } from './js/stage_machine.mjs';
 import { createAnimPane } from './js/anim.js';
 import { createHomePane } from './js/home.js';
 import { stageLanes, pageUnlockedByU, U_PAGE_MIN } from './js/stage_lanes.js';
@@ -95,15 +96,60 @@ let evidencePartHighlight = null, evidenceFocusPoint = null;
 let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
 // 3D 预览共用 #viewport，所有 open* 共用一个意图代次。
 let _previewSeq = 0, _quadSeq = 0;
-let _stageState = {state: 'EMPTY', seq: 0, asset_id: null, version_id: null, source_hash: null, evidence_id: null, error: null, history: []};
+const _stage = createStageMachine({ now: () => performance.now() });
+let _stageHold = null;
+let _stageStaged = [];
+const _stageObjects = () => [mesh, wire, edgeLines, posed, defLines, seamLines, seamPoints].filter(Boolean);
+function _stageStageRender(seq) {
+  _stageHold = seq;
+  _stageStaged = [...new Set(_stageObjects())];
+  for (const o of _stageStaged) { o.visible = false; scene.remove(o); }
+}
+function _stageDetachStaged() {
+  if (_stageHold === null) return;
+  _stageStaged = [...new Set(_stageObjects())];
+  for (const o of _stageStaged) { o.visible = false; scene.remove(o); }
+}
+function _stageCommitRender(seq) {
+  if (_stage.snapshot().state !== 'ATOMIC_COMMIT') return false;
+  if (_stageHold === null) return true;
+  if (_stageHold !== seq) return false;
+  _stageHold = null;
+  const staged = _stageStaged;
+  _stageStaged = [];
+  for (const o of staged) if (!o.parent) scene.add(o);
+  applyToggles();
+  if (defLines) defLines.visible = !!$('tDef')?.checked;
+  if (seamLines) seamLines.visible = !!$('tSeam')?.checked;
+  if (seamPoints) seamPoints.visible = !!$('tSeam')?.checked;
+  return true;
+}
+function _stageDropRender(seq) {
+  if (seq !== undefined && _stageHold !== seq) return;
+  _stageHold = null;
+  _stageStaged = [];
+}
+function _stageAbandonPending() {
+  if (_stageHold === null) return;
+  const staged = _stageStaged;
+  _stageHold = null;
+  _stageStaged = [];
+  for (const o of staged) if (!o.parent) scene.add(o);
+  const st = _stage.snapshot().state;
+  if (st === 'FULL_GEOMETRY_PREPARING' || st === 'FULL_GEOMETRY_READY' || st === 'ATOMIC_COMMIT') {
+    _stageMove('ERROR', {error: '舞台加载被切页中断'});
+  }
+  applyToggles();
+}
 const _stageMove = (state, patch = {}) => {
-  _stageState = {..._stageState, ...patch, state};
-  _stageState.history.push({state, seq: _stageState.seq, asset_id: _stageState.asset_id,
-    version_id: _stageState.version_id, source_hash: _stageState.source_hash,
-    evidence_id: _stageState.evidence_id, error: _stageState.error,
-    t: Math.round(performance.now() * 10) / 10});
-  if (_stageState.history.length > 64) _stageState.history.splice(0, _stageState.history.length - 64);
+  const ok = _stage.move(state, patch);
+  if (!ok) {
+    const cur = _stage.snapshot();
+    vlog(`stage illegal transition ${cur.state} -> ${state}`, false);
+  }
+  return ok;
 };
+const _stageState = () => _stage.snapshot();
 let _statRefreshSeq = 0, _metasSeq = 0;
 let _dataCtrl = null;   // switchData 的旧大 JSON 请求：新切换直接 abort，不靠 seq 空跑
 
@@ -419,8 +465,8 @@ async function openVariant3D(obj, dir, verified = null) {
     return;
   }
   const seq = ++_previewSeq;
-  const stageMove = (state, patch = {}) => { if (typeof _stageMove === 'function') _stageMove(state, patch); };
-  const prevStage = (typeof _stageState === 'object' && _stageState) ? _stageState : {};
+  const stageMove = (state, patch = {}) => (typeof _stageMove === 'function' ? _stageMove(state, patch) : false);
+  const prevStage = _stageState();
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && _vActiveObj === obj;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
   const prevObj = _vActiveObj;
@@ -428,15 +474,14 @@ async function openVariant3D(obj, dir, verified = null) {
   const path = verified?.model ?? obj;
   const dataUrl = `/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(path)}`
     + (verified ? "&exact=1" : "");
-  const sameLoaded = !verified && prevObj === obj && dataUrl === DATA && !D.load_error;
+  const reuseLoaded = !verified && dataUrl === DATA && !D.load_error && !!mesh;
+  const sameLoaded = reuseLoaded && prevObj === obj && prevStage.state === 'READY' && mesh.parent === scene;
   const sid = {seq, asset_id: dir, version_id: obj, evidence_id: verified?.report?.evidence_ref_id || null, error: null};
   if (sameLoaded) {
     stageMove('READY', {...sid, source_hash: prevStage.asset_id === dir && prevStage.version_id === obj ? prevStage.source_hash : null});
   } else {
     stageMove('IDENTITY_RESERVED', {...sid, source_hash: null});
-    if (mesh) mesh.visible = false;
-    if (wire) wire.visible = false;
-    if (edgeLines) edgeLines.visible = false;   // 旧缺陷管别留在空舞台上
+    _stageStageRender(seq);
     _vPicked = null;
     clearFindingHighlight();
     delete D.g1_finding;
@@ -450,15 +495,15 @@ async function openVariant3D(obj, dir, verified = null) {
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   if (!sameLoaded) stageMove('FULL_GEOMETRY_PREPARING', {seq});
-  const ok = await switchData(dataUrl, {force:!!verified});
+  const ok = await switchData(dataUrl, {force:!!verified || !reuseLoaded});
   // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
   // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
   if (!ok || !isCurrent() || D.load_error) {
-    // 失败时旧网格还在场景里、旧摘要也还挂着，只有 chip 高亮换成了新版：
-    // 不处理就是「选中 A、画面和读数还是 B」的假一致。这里清画面并把摘要改成失败态。
+    // 失败清场：旧网格已摘出场景，摘要改成失败态。
     if (isCurrent()) {
       if (mesh) mesh.visible = false;
       if (wire) wire.visible = false;
+      _stageDropRender(seq);
       const err = D.load_error ? String(D.load_error) : '未返回本版数据';
       stageMove('ERROR', {seq, error: err});
       $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
@@ -476,14 +521,19 @@ async function openVariant3D(obj, dir, verified = null) {
     }
     return;
   }
-  if (!borrow3DToVariant()) return;
+  if (!borrow3DToVariant()) {
+    if (isCurrent() && !sameLoaded) {
+      stageMove('ERROR', {seq, error: '舞台视口不可用'});
+      _stageDropRender(seq);
+    }
+    return;
+  }
   if (!sameLoaded) stageMove('FULL_GEOMETRY_READY', {seq});
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => verified ? x.model_ref === verified.model : x.name === obj) || {};
   const stageSourceHash = vv.src_sha || D.g1_evidence?.src_sha || verified?.report?.src_sha || null;
-  stageMove('ATOMIC_COMMIT', {seq, source_hash: stageSourceHash});
   // 未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
   // 不能把「没跑探针」显示成绿色 0 可疑；用现算 parts 兜底并标注未登记。
   const calcParts = !vv.registered && Array.isArray(D.parts) ? D.parts : null;
@@ -491,7 +541,7 @@ async function openVariant3D(obj, dir, verified = null) {
     : (calcParts ? calcParts.filter(p => p.suspect).length : null);
   const nParts = vv.n_parts ?? (calcParts ? calcParts.length : null);
   const nSem = vv.multipart?.summary?.n_parts;
-  $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
+  const summaryHtml = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
     ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${nParts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus == null ? 'var(--dim)' : sus ? '#ff8c42' : '#7bd88f'}">${sus ?? '—'}</b>${calcParts ? '<span style="color:var(--dim)">（未登记，3D 现算）</span>' : ''}<br>
     ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；G2 拆分补全（G2 拆分→补全）节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${((vv.verts ?? D.verts ?? 0)).toLocaleString()}<br>
     ${(() => { const f = D.facing || {};
@@ -500,6 +550,14 @@ async function openVariant3D(obj, dir, verified = null) {
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
     ${verified ? "" : '<span style="color:var(--dim)">读数：obj_three（纯 Python）</span>'}
     ${!verified && vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
+  setStageLayers('variant');
+  setVariantView('front');
+  _vPicked = null;             // 换版后旧选中件失效
+  renderVariantGuide();        // 指导栏按当前模式重算
+  // 原子提交：身份与源件 sha 已核完，接回场景、落摘要、置 READY 在同一同步任务内完成。
+  if (!stageMove('ATOMIC_COMMIT', {seq, source_hash: stageSourceHash})) return;
+  if (!_stageCommitRender(seq)) return;
+  $('v3dSummary').innerHTML = summaryHtml;
   $('vSumSus').onclick = () => setVariantTab('parts');
   const semEl = $('vSumSem');
   if (semEl) {
@@ -508,10 +566,6 @@ async function openVariant3D(obj, dir, verified = null) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gotoPartSemantic(); }
     };
   }
-  setStageLayers('variant');   // S1：铺白模图层（vMode 单独管着色）
-  setVariantView('front');
-  _vPicked = null;             // 换版后旧选中件失效
-  renderVariantGuide();        // 指导栏按当前模式重算
   loadG1EvidenceCard(obj, dir, D, isCurrent, verified);
   stageMove('READY', {seq, source_hash: stageSourceHash});
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
@@ -526,6 +580,7 @@ function setVariantTab(tab) {
   if (tab === 'quad' && (_strictG1 || $('quadBtn')?.disabled)) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
   ++_variantScopeSeq;
+  _stageAbandonPending();
   ++_previewSeq;
   cancelStrictStageLoad();
   if (vTab === '3d' && tab !== '3d') pauseStrictEvidence();
@@ -3411,12 +3466,15 @@ function uv2dSync() {
 }
 
 function applyToggles() {
-  if (mesh) mesh.visible = $('tMesh').checked;
-  if (wire) wire.visible = $('tWire').checked;
+  const held = _stageHold !== null;
+  if (mesh) mesh.visible = !held && $('tMesh').checked;
+  if (wire) wire.visible = !held && $('tWire').checked;
   const canPosed = !!(posed && D.poses.some(p => p.posed_positions));
-  if (posed) posed.visible = $('tPosed').checked && canPosed;
-  setPosed(posed && posed.visible && D.poses[selPose]?.posed_positions ? selPose : -1);
+  if (posed) posed.visible = !held && $('tPosed').checked && canPosed;
+  setPosed(posed && !held && posed.visible && D.poses[selPose]?.posed_positions ? selPose : -1);
   applySurface();
+  if (held) _stageDetachStaged();
+  else if (edgeLines) syncEdgeLines();
   renderDefLegend();
 }
 
@@ -3948,6 +4006,7 @@ function applyData(keepUvSource = false) {
   renderEdgeTable();
   frameCamera();
   drawUV();
+  if (_stageHold !== null) _stageDetachStaged();
 }
 
 /* 动作模式的姿态标签来自导出文件。 */
@@ -4602,7 +4661,7 @@ window.__V = {
       positions: Array.from(hlPts.geometry.attributes.position.array) };
   },
   evidenceLocate: () => (evidenceLocateState ? {...evidenceLocateState} : null),
-  stageState: () => ({..._stageState, history: (_stageState.history || []).map(x => ({...x}))}),
+  stageState: () => ({..._stageState(), render_held: _stageHold !== null}),
   sceneDiag: () => sceneDiag(),
 };
 
