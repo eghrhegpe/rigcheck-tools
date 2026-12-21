@@ -162,6 +162,11 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(cmp["layers"]["L2"]["failure_miss_rate"], 0.0)
         self.assertEqual(cmp["layers"]["L2"]["missing_required"], [])
         self.assertEqual(cmp["actual"]["failed_count"], 1)
+        self.assertTrue(cmp["actual"]["failure_miss_evaluable"])
+        self.assertEqual(cmp["layers"]["L0"]["executed_recall"], 0.5)
+        self.assertEqual(cmp["layers"]["L0"]["missing_executed"], ["tests/test_slow.py"])
+        self.assertEqual(cmp["layers"]["L2"]["executed_recall"], 1.0)
+        self.assertEqual(cmp["layers"]["L2"]["missing_executed"], [])
         cost = cmp["cost_summary"]
         self.assertEqual(cost["actual_executed_test_s"], 6.2)
         self.assertEqual(cost["predicted_full_test_s"],
@@ -214,6 +219,7 @@ class ShadowSchedulerTest(unittest.TestCase):
         ]}, root=self.root)
         self.assertEqual(cmp["actual"]["executed_count"], 3)
         self.assertEqual(cmp["actual"]["failed_count"], 1)
+        self.assertTrue(cmp["actual"]["failure_miss_evaluable"])
         self.assertEqual(cmp["actual"]["unknown_count"], 0)
         self.assertEqual(cmp["actual"]["skipped_count"], 0)
         self.assertEqual(cmp["profile_summary"], {
@@ -307,6 +313,8 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(doc["profile_summary"]["history_backed"], 3)
         self.assertEqual(doc["profile_summary"]["history_duration"], 3)
         self.assertEqual(doc["actual"]["duration_s"], 9.2)
+        self.assertFalse(doc["actual"]["failure_miss_evaluable"])
+        self.assertEqual(doc["layers"]["L0"]["executed_recall"], round(1 / 3, 4))
         self.assertEqual(doc["cost_summary"]["actual_executed_test_s"], 9.2)
         self.assertEqual(doc["cost_summary"]["actual_over_predicted_ratio"],
                          round(9.2 / doc["cost_summary"]["predicted_full_test_s"], 4))
@@ -316,6 +324,7 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertIn("actual: executed=3 / required=3", md)
         self.assertIn("| L4 | 3 |", md)
         self.assertIn("正式 CI 仍全量执行", md)
+        self.assertIn("失败漏检暂不可评估", md)
         self.assertIn("confidence=VERIFIED", pr.call_args.args[0])
 
     def test_cli_compares_failed_actual_run_against_baseline_required_tests(self):
@@ -362,6 +371,7 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(doc["actual"]["baseline_run_id"], 600)
         self.assertFalse(doc["actual"]["matches_baseline_run"])
         self.assertEqual(doc["actual"]["failed_count"], 1)
+        self.assertTrue(doc["actual"]["failure_miss_evaluable"])
         self.assertEqual(doc["layers"]["L0"]["failure_misses"], ["tests/test_b.py"])
         self.assertEqual(doc["layers"]["L0"]["failure_miss_rate"], 1.0)
         self.assertEqual(doc["layers"]["L2"]["failure_misses"], [])

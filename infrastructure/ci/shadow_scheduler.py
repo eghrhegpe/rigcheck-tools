@@ -431,6 +431,7 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             rec, covered_count, required_count, missing = None, None, None, None
         recall[name] = rec
         failure_misses = sorted(failed - pred)
+        executed_hits = pred & executed
         layers[name] = {
             "count": len(pred),
             "predicted_cost_s": layer.get("predicted_cost_s"),
@@ -438,6 +439,11 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "required_count": required_count,
             "coverage_recall": rec,
             "missing_required": missing,
+            "covered_executed": len(executed_hits),
+            "executed_count": len(executed),
+            "executed_recall": (round(len(executed_hits) / len(executed), 4)
+                                if executed else None),
+            "missing_executed": sorted(executed - pred),
             "extra_vs_executed": sorted(pred - executed),
             "failure_misses": failure_misses,
             "covered_failures": sorted(failed & pred),
@@ -492,6 +498,7 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "unknown_count": len(act["unknown"]),
             "required_count": len(required) if verified else None,
             "failed_count": len(failed),
+            "failure_miss_evaluable": bool(failed),
             "duration_s": actual_duration,
             "baseline_verified": verified,
             "run_id": act.get("run_id"),
@@ -565,8 +572,8 @@ def render_summary_markdown(payload: dict) -> str:
         f"- cost calibration: L4 预测 {cost.get('predicted_full_test_s')}s，"
         f"实际执行测试耗时合计 {cost.get('actual_executed_test_s')}s，"
         f"实际/预测={'—' if ratio is None else ratio}")
-    lines.extend(["", "| 层 | 测试数 | 预测耗时(s) | 完整基准覆盖 | 失败漏检 | 较实际节省(s) |",
-                  "|---|---:|---:|---:|---:|---:|"])
+    lines.extend(["", "| 层 | 测试数 | 预测耗时(s) | 完整基准覆盖 | 实际执行覆盖 | 失败漏检 | 较实际节省(s) |",
+                  "|---|---:|---:|---:|---:|---:|---:|"])
     cost_layers = cost.get("layers") or {}
     for name in ("L0", "L1", "L2", "L3", "L4"):
         item = (payload.get("layers") or {}).get(name)
@@ -575,9 +582,11 @@ def render_summary_markdown(payload: dict) -> str:
         rec = item.get("coverage_recall")
         miss = item.get("failure_misses") or []
         saving = (cost_layers.get(name) or {}).get("predicted_saving_vs_actual_s")
+        exec_rec = item.get("executed_recall")
         lines.append(
             f"| {name} | {item.get('count')} | {item.get('predicted_cost_s')} | "
-            f"{'—' if rec is None else f'{rec:.4f}'} | {len(miss)} | "
+            f"{'—' if rec is None else f'{rec:.4f}'} | "
+            f"{'—' if exec_rec is None else f'{exec_rec:.4f}'} | {len(miss)} | "
             f"{'—' if saving is None else saving} |")
     misses = []
     for name in ("L0", "L1", "L2", "L3"):
@@ -589,6 +598,8 @@ def render_summary_markdown(payload: dict) -> str:
         shown = ", ".join(f"`{t}`" for t in misses[:10])
         suffix = f" 等 {len(misses)} 项" if len(misses) > 10 else ""
         lines.extend(["", f"- L0–L3 漏检失败测试：{shown}{suffix}"])
+    if not actual.get("failure_miss_evaluable"):
+        lines.extend(["", "- 本轮实际运行无失败样本，失败漏检暂不可评估。"])
     lines.extend(["", "- 正式 CI 仍全量执行；影子调度不改变正式覆盖范围。"])
     return "\n".join(lines) + "\n"
 

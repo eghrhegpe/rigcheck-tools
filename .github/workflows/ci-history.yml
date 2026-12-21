@@ -119,10 +119,14 @@ jobs:
           cost = doc.get("cost_summary") or {}
           recall = doc.get("coverage_recall") or {}
           rec = " ".join(f"{k}={recall.get(k)}" for k in ("L0", "L1", "L2", "L3", "L4"))
+          layers = doc.get("layers") or {}
+          l0 = layers.get("L0") or {}
+          fail_eval = "yes" if act.get("failure_miss_evaluable") else "no"
           msg = (f"confidence={doc.get('coverage_confidence')} {rec} "
+                 f"L0_exec={l0.get('executed_recall')} "
                  f"executed={act.get('executed_count')}/{act.get('required_count')} "
-                 f"failed={act.get('failed_count')} skipped={act.get('skipped_count')} "
-                 f"unknown={act.get('unknown_count')} "
+                 f"failed={act.get('failed_count')} fail_eval={fail_eval} "
+                 f"skipped={act.get('skipped_count')} unknown={act.get('unknown_count')} "
                  f"duration={act.get('duration_s')}s "
                  f"ratio={cost.get('actual_over_predicted_ratio')} "
                  f"actual_run={act.get('run_id')} baseline_run={act.get('baseline_run_id')}")
