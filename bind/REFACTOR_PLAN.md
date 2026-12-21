@@ -94,3 +94,17 @@ python3 toollint.py --tier fast
 - `bind_gate.main` 里有 Blender 依赖与 `try/finally` 恢复约束/相机状态；阶段提取后必须用真实 Blender 冒烟覆盖至少一条正常路径和一条 FAIL 路径（若本机有可用 `.blend`/合成夹具）。
 - `bind_flow` 的 `_PENDING_MANIFEST` 是全局状态，拆 stage 后不能改变异常/早退时的 flush 时机。
 - 新增脚本或测试文件需登记 `TOOL_CATALOG.txt`，并重新跑 `script_inventory.py --write-catalog`。
+## 真实资产闭环（2026-12-21）
+
+按审核意见冻结大规模拆分后，直接用仓库内真实资产跑 `bind_flow` / `bind_views`，抓到并修复两处只有端到端真跑才会暴露的问题：
+
+- `bind/bind_flow.py::stage_contract` 仍写 `import assetrules`，模块早已下沉到 `core/assetrules`；真实入口一进契约段就 `ModuleNotFoundError`。改为 `from core import assetrules`，并新增 `tests/test_bind_flow_blender.py`（真实 `fixtures/foot_rigid.blend` + `rules/unicorn.json`，走 reheat→audit→gate→manifest，断言无 Traceback、manifest 阶段/判词/路径）。
+- `bind/bind_views.py` 用包围盒最大边乘 margin 充当 `ortho_scale`，竖幅里横向可见宽度=跨度×aspect，2m 立方体真实资产一渲就被 `assert_framed` 判裁边。新增纯函数 `view_framing_span`（按各视角像平面投影求并集）并显式 `sensor_fit='VERTICAL'`；`tests/test_bind_views.py` 增竖幅/横幅/q34 取景断言，新增 `tests/test_bind_views_blender.py` 真渲两视角并校验汇总表与 manifest。
+
+两个新测试已登记入 `NATIVE_BLENDER_TESTS`（现 12 项），由 native 车道强制真实 Blender 执行。复现：
+```bash
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
+  tests.test_bind_flow_blender tests.test_bind_views_blender \
+  tests.test_anim_gait_blender tests.test_bind_gate_blender \
+  tests.test_bind_probe_deform tests.test_ci_regression -v
+```

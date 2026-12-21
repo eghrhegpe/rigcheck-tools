@@ -94,6 +94,38 @@ def view_angle(view):
     return VIEW_ANGLES.get(view, (0, 0))
 
 
+def view_framing_span(points, views, rw, rh, margin=1.18):
+    """返回保证所有视角都不裁边的正交竖向跨度（配合 sensor_fit='VERTICAL'）。
+
+    旧实现直接拿世界包围盒最大边乘 margin 当 ortho_scale：竖幅里横向可见宽度
+    = 跨度×aspect，宽件会被裁掉两成；偏航/俯仰视角的投影还会再放大。
+    这里把点投到每个视角的像平面，按竖向跨度=max(高, 宽/aspect) 取并集。
+    """
+    P = np.asarray(points, dtype=np.float64)
+    if P.ndim != 2 or P.shape[0] == 0 or len(views) == 0:
+        return 0.05
+    center = (P.min(axis=0) + P.max(axis=0)) / 2.0
+    Q = P - center
+    aspect = float(rw) / max(1.0, float(rh))
+    need = 0.0
+    for view in views:
+        yaw, pitch = np.radians(view_angle(view))
+        off = np.array([np.sin(yaw) * np.cos(pitch),
+                        np.cos(yaw) * np.cos(pitch),
+                        np.sin(pitch)], dtype=np.float64)
+        up_hint = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        if abs(float(np.dot(off, up_hint))) > 0.99:
+            up_hint = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        right = np.cross(off, up_hint)
+        right /= max(1e-9, float(np.linalg.norm(right)))
+        up = np.cross(right, off)
+        up /= max(1e-9, float(np.linalg.norm(up)))
+        u = Q @ right
+        v = Q @ up
+        need = max(need, float(v.max() - v.min()), float(u.max() - u.min()) / aspect)
+    return max(float(margin) * need, 0.05)
+
+
 def _pts(objs, dg=None):
     """按件全量世界坐标（唯一实现在 shotlib.points_each；`dg` 保留只为旧签名）。"""
     return S.points_each(objs, None)
@@ -902,6 +934,7 @@ def main(argv=None) -> int:
     sc = bpy.context.scene
     configure_view_scene(o, sc, meshes, opts.rw, opts.rh, opts.heat, wnames, cross)
     cam, cam_data, _ = S.ortho(sc, "BINDVIEWS")
+    cam_data.sensor_fit = "VERTICAL"
     dg = bpy.context.evaluated_depsgraph_get()
     rest = _pts(meshes, dg)
     base = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
@@ -909,8 +942,8 @@ def main(argv=None) -> int:
     lo, hi = P.min(0), P.max(0)
     center = (lo + hi) / 2.0
     margin = float(o.get("margin", 1.18))
-    cam_data.ortho_scale = float(max(hi - lo)) * margin
-    dist = float(max(hi - lo)) * 3.0
+    cam_data.ortho_scale = view_framing_span(P, opts.views, opts.rw, opts.rh, margin)
+    dist = max(float(max(hi - lo)) * 3.0, float(cam_data.ortho_scale) * 3.0)
     hmode = str(o.get("heat-mode", "stretch") or "stretch")
     H_m = float(hi[2] - lo[2])
     gate_mm = float(o.get("gate-mm", 0) or 0) or 9.0 * max(1e-6, H_m)

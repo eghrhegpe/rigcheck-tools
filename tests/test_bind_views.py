@@ -66,6 +66,16 @@ check("left/right 相反", bv.view_angle("left")[0] == -bv.view_angle("right")[0
 check("q34 有偏航", bv.view_angle("q34")[0] == 35)
 check("未知视角退回 front", bv.view_angle("nope") == (0, 0))
 
+# 2b 取景跨度：正方形/宽件在竖幅、横幅与斜视角下都不得裁边
+cube = [(x, y, z) for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)]
+for label, views, rw, rh in (("竖幅三视", ["front", "right", "back"], 420, 600),
+                             ("横幅三视", ["front", "right", "back"], 600, 420),
+                             ("斜视角 q34", ["front", "q34"], 420, 600)):
+    span = bv.view_framing_span(cube, views, rw, rh, margin=1.18)
+    aspect = rw / rh
+    fits = span * aspect >= 2.0 * 1.18 - 1e-6 and span >= 2.0 * 1.18 - 1e-6
+    check("取景跨度 %s 不裁边" % label, fits, "span=%.3f aspect=%.3f" % (span, aspect))
+
 # 3 图/表布局
 W, H, pos = cs.layout_grid(3, 2, 420, 600, 40, 12, 74)
 check("布局给出 6 格", len(pos) == 6)

@@ -463,7 +463,8 @@ def stage_clav(o, reheat_path, base_reheat, manifest):
 
 def stage_contract(o, work, manifest):
     """段 2.9：形变契约；非通过态按 rc=2（未测）/1（不达标）中止。"""
-    import bind_contract as bc, assetrules
+    import bind_contract as bc
+    from core import assetrules
     rules = assetrules.load(o.get("rules")) if o.get("rules") else None
     objs = list(bpy.data.objects)
     rig = bs.pick_primary_armature(objs) or pick_largest_armature(default=None)
