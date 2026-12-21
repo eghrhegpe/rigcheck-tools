@@ -122,6 +122,7 @@ diagnostics/experiment/fuzz_baseline.py
 diagnostics/experiment/hy31_bind_lab.py
 diagnostics/experiment/param_sweep.py
 diagnostics/experiment/plot_sweep.py
+diagnostics/experiment/python_growth_audit.py
 diagnostics/experiment/selection_atlas.py
 diagnostics/experiment/whitebox_baseline_refresh.py
 diagnostics/experiment/whitebox_candidate_shots.py

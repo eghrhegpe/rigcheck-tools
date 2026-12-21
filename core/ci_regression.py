@@ -35,6 +35,8 @@ NATIVE_BLENDER_TESTS = (
     "tests/test_animated_time_audit_blender.py",
     "tests/test_rigify_mixed_blender.py",
     "tests/test_nla_blend_blender.py",
+    "tests/test_nla_combo_blender.py",
+    "tests/test_rigify_nla_blender.py",
 )
 
 # Existing unavailable cases from the serial baseline (Actions #582).
