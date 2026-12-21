@@ -14,7 +14,12 @@ export function createUi(deps) {
     d.setAttribute('aria-hidden', open ? 'false' : 'true');
     $('btnDrawer').setAttribute('aria-expanded', open ? 'true' : 'false');
     $('btnDrawer').textContent = open ? '收起面板' : '资产库';
-    if (open) focusablesIn(d)[0]?.focus(); else $('btnDrawer').focus();
+    if (open) focusablesIn(d)[0]?.focus();
+    else {
+      const toggle = $('btnTopActions');
+      const drawerButton = $('btnDrawer');
+      (drawerButton.getClientRects().length ? drawerButton : toggle || drawerButton).focus();
+    }
   }
 
   function openPanel() { setDrawer(true); }

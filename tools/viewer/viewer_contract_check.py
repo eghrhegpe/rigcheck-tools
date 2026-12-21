@@ -39,6 +39,77 @@ from core import target_pick  # 默认查哪一件从 status.json 派生（docs/
 ensure_utf8_stdio()
 
 
+TOPBAR_FIXTURE = r"""(() => {
+  for (const id of ['gasset', 'outfitSel', 'genSel']) {
+    const field = document.getElementById(id);
+    field.append(new Option('长名字压力测试：永不枯萎的世界与终焉之花-春琉', 'fixture', true, true));
+    field.closest('label').hidden = false;
+  }
+  const badge = document.getElementById('topVerdict');
+  badge.textContent = '超标带限制';
+  badge.hidden = false;
+  document.getElementById('stepper').innerHTML = [5, 6].map(n =>
+    '<span class="slane"><em>阶段</em>' + '<i>U11</i>'.repeat(n) + '</span>').join('');
+})()"""
+
+TOPBAR_LAYOUT = r"""(() => {
+  const byId = id => document.getElementById(id);
+  const header = byId('topbar'), box = header.getBoundingClientRect();
+  const visible = e => !!e?.getClientRects().length;
+  const controls = [...header.querySelectorAll('select, button, .brand, .top-verdict, #stepper')]
+    .filter(visible);
+  return {
+    width: innerWidth,
+    required: ['gasset', 'topVerdict', 'btnCmd'].every(id => visible(byId(id)))
+      && (visible(byId('btnTopActions')) || ['btnRailRefresh', 'btnDrawer'].every(id => visible(byId(id)))),
+    overflow: controls.filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.left < box.left || r.right > box.right + 0.5 || r.width < 24;
+    }).map(e => e.id || e.className),
+    workspaceY: byId('workspace').getBoundingClientRect().top,
+    shellOverflow: header.scrollWidth > header.clientWidth,
+  };
+})()"""
+
+TOPBAR_DISCLOSURE = r"""(() => {
+  const toggle = document.getElementById('btnTopActions');
+  if (!toggle) return { disclosure: false };
+  const targets = ['outfitSel', 'genSel', 'btnRailRefresh', 'btnDrawer']
+    .map(id => document.getElementById(id));
+  const initiallyClosed = targets.every(e => !e.getClientRects().length);
+  toggle.click();
+  const opened = targets.every(e => e.getClientRects().length && e.getBoundingClientRect().right <= innerWidth)
+    && toggle.getAttribute('aria-expanded') === 'true';
+  targets[1].focus();
+  targets[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  return { initiallyClosed, opened, closed: targets.every(e => !e.getClientRects().length),
+           focus: document.activeElement === toggle, collapsed: toggle.getAttribute('aria-expanded') === 'false' };
+})()"""
+
+
+VARIANT_STAGE_FIXTURE = r"""(() => {
+  const byId = id => document.getElementById(id);
+  const pane = byId('pane-variant');
+  pane.style.display = 'flex';
+  pane.classList.add('v3d-open');
+  byId('vViewStage').hidden = false;
+  const host = byId('v3dHost');
+  host.hidden = false;
+  host.append(byId('viewport'));
+})()"""
+
+VARIANT_STAGE_LAYOUT = r"""(() => {
+  const rect = id => document.getElementById(id).getBoundingClientRect();
+  const host = rect('v3dHost'), canvas = rect('c');
+  return {
+    canvas: [canvas.width, canvas.height], hostWidth: host.width,
+    canvasFullWidth: canvas.width >= host.width - 3 && canvas.width >= 200,
+    diagnosticsBelow: rect('vPanel').top >= canvas.bottom - 0.5,
+    toolsBelow: rect('vDock').top >= canvas.bottom - 0.5,
+  };
+})()"""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", default=None, help="资产目录名；省略时按 status.json 派生")
@@ -134,6 +205,33 @@ def main():
                 body = await cdp.ev("(document.body.innerText||'').length",
                                     await_promise=False, on_error="dict")
                 check("页面有可见文本（不是空白壳）", (body or 0) > 0, f"innerText={body}")
+                if ready:
+                    # 独立于资产库的布局压力夹具：最长常见判词、长资产名、两级选择器都在。
+                    await cdp.ev(TOPBAR_FIXTURE, on_error="raise")
+                    for width in (320, 390, 920, 1180, 1181, 1280, 1440, 1451):
+                        await cdp.cmd("Emulation.setDeviceMetricsOverride", width=width, height=844,
+                                      deviceScaleFactor=1, mobile=False)
+                        await cdp.wait(f"innerWidth === {width}", 3)
+                        layout = await cdp.ev(TOPBAR_LAYOUT, on_error="raise")
+                        check(f"{width}px 顶栏无溢出且保留资产、判决、搜索和操作",
+                              not layout["overflow"] and not layout["shellOverflow"]
+                              and layout["required"] and layout["workspaceY"] == 60,
+                              layout)
+                    await cdp.cmd("Emulation.setDeviceMetricsOverride", width=390, height=844,
+                                  deviceScaleFactor=1, mobile=False)
+                    await cdp.wait("innerWidth === 390", 3)
+                    behavior = await cdp.ev(TOPBAR_DISCLOSURE, on_error="raise")
+                    check("窄屏操作展开后原控件可达，Escape 关闭并交还焦点",
+                          all(behavior.values()), behavior)
+                    await cdp.ev(VARIANT_STAGE_FIXTURE, on_error="raise")
+                    for width in (320, 390):
+                        await cdp.cmd("Emulation.setDeviceMetricsOverride", width=width, height=844,
+                                      deviceScaleFactor=1, mobile=False)
+                        await cdp.wait(f"innerWidth === {width}", 3)
+                        stage = await cdp.ev(VARIANT_STAGE_LAYOUT, on_error="raise")
+                        check(f"{width}px 白模画布铺满舞台，诊断与工具不遮挡",
+                              stage["canvasFullWidth"] and stage["canvas"][1] >= 240
+                              and stage["diagnosticsBelow"] and stage["toolsBelow"], stage)
                 report["url"] = f"http://127.0.0.1:{a.serve_port}/"
                 return True
             # 挑一份有姿态的 defect 读数（没有读数就没什么可验的）。

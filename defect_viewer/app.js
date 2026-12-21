@@ -15,7 +15,7 @@ import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
 import { createHomePane } from './js/home.js';
 import { stageLanes, pageUnlockedByU, U_PAGE_MIN } from './js/stage_lanes.js';
-import { topVerdict } from './js/top_verdict.js';
+import { compactAssetLabel, topVerdict } from './js/top_verdict.js';
 import { renderTools } from './js/tools.js';
 import { createRefImgPane } from './js/refimg.js';
 import { createDataLoader } from './js/data_loader.js';
@@ -1175,6 +1175,9 @@ function renderTopVerdict() {
   const el = $('topVerdict');
   if (!el) return;
   const v = topVerdict(curAsset);
+  $('gasset').title = curAsset?.dir || '选择资产';
+  $('compactAssetLabel').textContent = compactAssetLabel(curAsset?.dir);
+  $('topAssetName').textContent = curAsset?.dir || '';
   el.hidden = v.hidden;
   if (v.hidden) { el.textContent = ''; return; }
   el.className = `status-badge top-verdict ${v.cls}`;
@@ -2233,8 +2236,6 @@ if (apiOK) {
 
   const ag = $('assetGrid');
   const findAsset = dir => (stat?.assets || []).find(a => a.dir === dir);
-  const shrink = s => { s = s.replace('千恋万花-', '').replace('永不枯萎的世界与终焉之花-', '');
-    return s.length > 12 ? s.slice(0, 7) + '…' + s.slice(-4) : s; };
 
   function paintBottomBar() {
     if (!curAsset) return;
@@ -2369,7 +2370,7 @@ if (apiOK) {
     }).join('');
     if (!stat.assets.length) $('drawerGrid').textContent = stat.status_boot
       ? '正在生成资产列表…' : '资产库为空，请在素材页新建资产。';
-    $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
+    $('gasset').innerHTML = '<option value="" disabled selected>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
     // 重填 options 会把 value 打回占位：curAsset 已定时回填，否则深链/刷新后顶栏显示「— 选择资产 —」而数据已加载
     if (curAsset) $('gasset').value = curAsset.dir;
@@ -2570,7 +2571,7 @@ if (apiOK) {
     showPane('refimg');
     renderRefImg();
   };
-  $('btnDrawer').onclick = () => togglePanel();
+  $('btnDrawer').onclick = () => { closeTopActions(); togglePanel(); };
   $('drawerToggle').onclick = () => setDrawer(false);
   $('btnCopy').onclick = async () => {
     if (!curNext) { toast('该资产暂无下一步命令'); return; }
@@ -2595,7 +2596,7 @@ if (apiOK) {
       _statusPollTries = 0;
       _statusForcePending = force;
       $('btnRailRefresh').disabled = true;
-      $('btnRailRefresh').textContent = '⟳…';
+      $('btnRailRefresh').textContent = compactTopbar.matches ? '正在刷新…' : '⟳…';
     }
     try {
       const url = '/api/status' + (force ? '?force=1' : '');
@@ -2640,7 +2641,7 @@ if (apiOK) {
     } finally {
       if (!poll) {
         $('btnRailRefresh').disabled = false;
-        $('btnRailRefresh').textContent = '⟳';
+        $('btnRailRefresh').textContent = compactTopbar.matches ? '刷新读数' : '⟳';
       }
     }
   }
@@ -2679,13 +2680,14 @@ if (apiOK) {
     let _items = [], _sel = 0, _toolsCache = null, _critCache = null;
 
     const open = () => {
+      closeTopActions();
       pal.setAttribute('aria-hidden', 'false'); pal.removeAttribute('inert');
       input.value = ''; _items = []; _sel = 0; renderResults('');
       input.focus();
     };
     const close = () => {
       pal.setAttribute('aria-hidden', 'true'); pal.setAttribute('inert', '');
-      $('btnDrawer')?.focus();
+      $('btnCmd')?.focus();
     };
     const hl = (text, q) => {
       if (!q) return esc(text);
@@ -2776,7 +2778,7 @@ if (apiOK) {
     // 点击背景关闭
     pal.querySelector('[data-cmd-close]')?.addEventListener('click', close);
     // 顶栏可见入口（ discoverability：不只靠快捷键）
-    if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('btnCmd').textContent = 'Ctrl K';
+    if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('cmdShortcut').textContent = 'Ctrl K';
     $('btnCmd')?.addEventListener('click', open);
   })();
 } else {
@@ -2788,6 +2790,46 @@ const ui = createUi({ $, escapeTail: e => {
     const t = $('tip');
     if (t && t.style.display === 'block') { t.style.display = 'none'; e.preventDefault(); }
   } });
+/* 原控件随宽度切换宿主；服装、生成源与已核验禁用态不做副本。 */
+const topbar = $('topbar'), topActionToggle = $('btnTopActions'), topActions = $('topActions');
+const compactTopbar = matchMedia('(max-width: 1180px)');
+function closeTopActions(restoreFocus = false) {
+  if (topActionToggle.getAttribute('aria-expanded') !== 'true') return;
+  topActionToggle.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) topActionToggle.focus();
+}
+function syncTopbarWidth() {
+  const compact = compactTopbar.matches;
+  const selected = document.activeElement;
+  closeTopActions();
+  const dimPick = $('dimPick');
+  topbar.classList.toggle('is-compact', compact);
+  if (compact) topActions.insertBefore(dimPick, $('btnRailRefresh'));
+  else topbar.insertBefore(dimPick, $('topVerdict'));
+  const refresh = $('btnRailRefresh');
+  refresh.textContent = compact ? (refresh.disabled ? '正在刷新…' : '刷新读数') : (refresh.disabled ? '⟳…' : '⟳');
+  if (compact && topActions.contains(selected)) topActionToggle.focus();
+  else if (!compact && selected === topActionToggle) $('btnCmd').focus();
+  else if (!compact && dimPick.contains(selected)) selected.focus();
+}
+compactTopbar.addEventListener('change', syncTopbarWidth);
+syncTopbarWidth();
+topActionToggle.addEventListener('click', () => {
+  if (topActionToggle.getAttribute('aria-expanded') === 'true') closeTopActions();
+  else topActionToggle.setAttribute('aria-expanded', 'true');
+});
+document.addEventListener('pointerdown', event => {
+  if (!topActionToggle.contains(event.target) && !topActions.contains(event.target)) closeTopActions();
+});
+document.addEventListener('focusin', event => {
+  if (!topActionToggle.contains(event.target) && !topActions.contains(event.target)) closeTopActions();
+});
+topbar.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || topActionToggle.getAttribute('aria-expanded') !== 'true') return;
+  event.stopPropagation();
+  closeTopActions(true);
+});
+
 const { setDrawer, openPanel, togglePanel, focusablesIn } = ui;
 
 $('rail').addEventListener('keydown', e => {
@@ -4297,19 +4339,19 @@ function wire3DDock(btnId, bodyId) {
 }
 wire3DDock('dDockBtn', 'dDockBody');
 wire3DDock('vDockBtn', 'vDockBody');
-function wire3DFold(btnId, hostId) {
+function wire3DFold(btnId, hostId, label = '左栏') {
   const btn = $(btnId), host = $(hostId);
   if (!btn || !host) return;
   const apply = fold => {
     host.classList.toggle('d3d-folded', fold);
-    btn.textContent = fold ? '展开左栏 ⟩' : '收起左栏 ⟨';
+    btn.textContent = fold ? `展开${label} ⟩` : `收起${label} ⟨`;
     btn.setAttribute('aria-pressed', String(fold));
   };
   btn.onclick = () => apply(!host.classList.contains('d3d-folded'));
   apply(false);
 }
 wire3DFold('dFoldBtn', 'dViewStage');
-wire3DFold('vFoldBtn', 'v3dHost');
+wire3DFold('vFoldBtn', 'v3dHost', '诊断');
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && curAsset?.dir) cacheDel('partmap', curAsset.dir);
 });

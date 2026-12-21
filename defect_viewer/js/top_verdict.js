@@ -17,3 +17,13 @@ export function topVerdict(a) {
     title: `资产状态 ${st}${gate}`,
   };
 }
+
+/* 窄屏只缩短显示，不改 select 的实际资产目录、无障碍名称或证据身份。 */
+export function compactAssetLabel(dir) {
+  const full = String(dir || '').trim();
+  const separator = full.indexOf('-');
+  const name = (separator > 0 ? full.slice(separator + 1).trim() : full) || full;
+  const chars = [...name];
+  if (chars.length <= 7) return name || '选择资产';
+  return `…${chars.slice(-6).join('')}`;
+}
