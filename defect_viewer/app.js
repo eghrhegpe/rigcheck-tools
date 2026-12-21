@@ -4386,6 +4386,8 @@ window.__V = {
       pa: [...pos.slice(r.a * 3, r.a * 3 + 3)], pb: [...pos.slice(r.b * 3, r.b * 3 + 3)] })),
   switchData,
   renderCalls: () => (renderer ? renderer.info.render.calls : 0),
+  gpuInfo: () => (renderer ? {calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures} : null),
 /* window.__V 是给脚本和测试的结构化出口，别删。 */
   snapshot,
   json: () => JSON.stringify(snapshot()),

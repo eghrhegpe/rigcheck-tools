@@ -27,8 +27,9 @@ DOM 浮层覆盖的比例 %）、页面错误数、验收判据与结果文本�
 - 模型使用 --model 传入的真实 OBJ（只复制到临时目录）；任务 3 需要至少两个模型。
 - 场景 7 会把第二个真实模型追加为 small 资产的第二版，并清掉该资产舞台磁盘缓存以暴露
   加载态；它验证版本切换时的清场与落定顺序，不衡量多版本渲染质量。
-- 补充场景 6 会在真实小模型上现算舞台三角序并写入临时 asset.json，源件摘要与面序真实；
-  但 evidence 面号（0/1）是构造的，用来验证共享证据卡与定位链路，不代表真实深穿几何。
+- 补充场景 6 在真实小模型上现跑 g1gate（或读取 --g1gate-json 的真实报告），把真实 SELF_INTERSECT
+  face_a/face_b 证据写入临时 asset.json；校验真实面序摘要与舞台三角索引一致，点击定位后页面面集合
+  必须逐项等于报告证据面号，不再使用构造面号。
 - 无头 Chromium 软件渲染的绝对耗时仅作为可重复的相对回归基线。
 """
 from __future__ import annotations
@@ -54,8 +55,8 @@ for _p in (str(_ROOT), str(_ROOT / "tools" / "viewer")):
         sys.path.insert(0, _p)
 
 from core.cdp_harness import cdp_session, free_port, serve_process  # noqa: E402
-from paths_hash import (DIST_DIRNAME, LOGICAL_TOOL_PREFIX, REPO_ROOT, bytes_digest)  # noqa: E402
-from proc_io import py_argv, write_json  # noqa: E402
+from paths_hash import (DIST_DIRNAME, LOGICAL_TOOL_PREFIX, TOOL_REPO_ROOT, bytes_digest, sha256_file)  # noqa: E402
+from proc_io import py_argv, run_capture, write_json  # noqa: E402
 import viewer_browser_bench as vb  # noqa: E402
 
 SCHEMA = 1
@@ -189,12 +190,32 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     return fp, raw
 
 
-def _setup_g1_fixture(viewer: vb.TempViewer):
-    """构造本机可核验的真实 G1 证据：取 /api/obj-three 产的三角序摘要写进临时 asset.json。"""
+def _setup_g1_fixture(viewer: vb.TempViewer, repo: Path, g1gate_json: str = ""):
+    """用真实 g1gate 深穿报告构造本机可核验的 G1 证据（面号来自真实检测，不是构造值）。"""
     from core.gate_codes import g1_finding_ref
-    from core.mesh_io import MESH_SNAPSHOT_VERSION
     asset = viewer.assets["small"]["asset"]
-    primary_rel = viewer.assets["small"]["obj_rel"].replace("\\", "/")
+    a = viewer.assets["small"]
+    primary_rel = a["obj_rel"].replace("\\", "/")
+    model_path = viewer.main / a["genrel"] / primary_rel
+    if not model_path.is_file():
+        raise RuntimeError(f"临时小模型不存在：{model_path}")
+    report_path = Path(g1gate_json) if g1gate_json else viewer.tmp / "real_g1gate.json"
+    if not g1gate_json:
+        g1gate_script = repo / "tools" / "gate" / "g1gate.py"
+        cp = run_capture(py_argv("-W", "ignore", g1gate_script, model_path, "--json", report_path),
+                         cwd=repo, timeout=240)
+        if not report_path.is_file():
+            tail = ((cp.stdout or "") + "\n" + (cp.stderr or ""))[-1200:]
+            raise RuntimeError(f"真实 g1gate 未产出报告（rc={cp.returncode}）：{tail}")
+    rep = json.loads(report_path.read_text(encoding="utf-8"))
+    rows = [c for c in (rep.get("checks") or [])
+            if isinstance(c, dict) and c.get("code") == "SELF_INTERSECT"]
+    if len(rows) != 1:
+        raise RuntimeError(f"真实 g1gate 报告缺唯一 SELF_INTERSECT 行（{len(rows)} 行）")
+    row = rows[0]
+    if row.get("exec") != "OK" or row.get("level") not in ("BLOCKED", "WARN") or not row.get("evidence"):
+        raise RuntimeError("真实 g1gate SELF_INTERSECT 未给出可定位 evidence（需 BLOCKED/WARN + exec=OK）")
+
     pm = _fetch_json(f"http://127.0.0.1:{viewer.port}/api/partmap?dir={quote(asset)}")
     variant = next((v for v in (pm.get("variants") or []) if v.get("registered")
                     and str(v.get("name") or "").replace("\\", "/").endswith(primary_rel)), None)
@@ -206,30 +227,39 @@ def _setup_g1_fixture(viewer: vb.TempViewer):
     tris = stage.get("triangles")
     full_sha = stage.get("stage_source_sha256")
     if not tris or not full_sha:
-        raise RuntimeError("临时舞台缺 triangles/stage_source_sha256，无法构造 G1 证据夹具")
+        raise RuntimeError("临时舞台缺 triangles/stage_source_sha256，无法核对 G1 证据")
     short_sha = full_sha[:16]
-    face_count = len(tris) // 3          # obj_three 的 n_tris 是 flat 索引长度，G1 面数口径是三角形数
+    face_count = len(tris) // 3
     idx_sha = bytes_digest(struct.pack("<%dI" % len(tris), *tris))
-    faces = [0, 1] if face_count >= 2 else [0]
-    row = {
-        "code": "SELF_INTERSECT", "level": "BLOCKED", "exec": "OK",
-        "face_order": {"encoding": "u32le-v1", "source_sha256": full_sha,
-                       "indices_sha256": idx_sha, "source_snapshot": MESH_SNAPSHOT_VERSION},
-        "detail": "深穿 1 处（真扎入 pen_depth ≥20mm，最深 12.4mm）；分档：省略",
-        "action": "修深穿",
-        "evidence": [{"face_a": faces[0], "face_b": faces[-1], "type": "TRANSVERSE",
-                      "position": [0, 0, 0], "depth_mm": 12.4, "pen_mm": 12.4, "out_mm": 6.0}],
-    }
-    g1 = {"verdict": "BLOCKED", "tool_rev": 9, "src_file": variant["name"],
-          "src_sha256": short_sha, "readouts": {"tri_equiv": face_count},
+    order = row.get("face_order") or {}
+    if rep.get("src_sha") != short_sha or order.get("source_sha256") != full_sha:
+        raise RuntimeError("真实 g1gate 源件摘要与当前小模型不一致，禁止套用旧面号")
+    if order.get("indices_sha256") != idx_sha:
+        raise RuntimeError("真实 g1gate 三角面序与当前舞台不一致，禁止套用面号")
+    if (rep.get("readouts") or {}).get("tri_equiv") != face_count:
+        raise RuntimeError("真实 g1gate 三角面数与当前舞台不一致")
+    faces = sorted({int(f) for e in row["evidence"]
+                    for f in (e.get("face_a"), e.get("face_b")) if isinstance(f, int)})
+    if not faces or any(f < 0 or f >= face_count for f in faces):
+        raise RuntimeError(f"真实 g1gate 证据面号越界：{faces} / {face_count}")
+    tool_rev = rep.get("g1gate_rev") or rep.get("tool_rev") or 9
+    g1 = {"verdict": rep.get("verdict"), "tool_rev": tool_rev, "src_file": variant["name"],
+          "src_sha256": short_sha, "readouts": rep.get("readouts") or {},
           "checks": [row], "source_ref": {"asset": asset, "model": model_ref}}
-    ref = g1_finding_ref({"asset": asset, "model": model_ref}, short_sha, 9, "BLOCKED", [row])
+    ref = g1_finding_ref({"asset": asset, "model": model_ref}, short_sha, tool_rev,
+                         g1["verdict"], [row])
     if not ref:
         raise RuntimeError("G1 证据引用计算失败")
     write_json(viewer.main / asset / "asset.json", {"checks": {"g1gate": g1}})
     url = (f"http://127.0.0.1:{viewer.port}/{LOGICAL_TOOL_PREFIX}/defect_viewer/?g1ref={ref['id']}"
            f"&asset={quote(asset)}&model_ref={quote(model_ref)}&tab=variant&vtab=3d")
-    return {"url": url, "ref_id": ref["id"], "model_ref": model_ref, "faces": faces}
+    pens = [float(e.get("pen_mm") if e.get("pen_mm") is not None else e.get("depth_mm") or 0)
+            for e in row["evidence"]]
+    return {"url": url, "ref_id": ref["id"], "model_ref": model_ref, "faces": faces,
+            "face_count": face_count, "detail": row.get("detail") or "",
+            "evidence_count": len(row["evidence"]), "max_pen_mm": max(pens) if pens else None,
+            "g1gate_rc": None if g1gate_json else cp.returncode,
+            "report_path": str(report_path)}
 
 
 def _fixed_report(raw: dict):
@@ -689,24 +719,67 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
           const t = document.getElementById('hlTrace');
           return t ? {hidden: t.hidden, text: (t.innerText || '').slice(0, 180)} : null;
         })()""") or {}
+        page_g1 = await vb._eval_json(cdp, "window.__V && window.__V.g1Evidence ? window.__V.g1Evidence() : null") or {}
         shot_after = shots / f"{name}_after.png"
         await cdp.shot(str(shot_after))
         m = marks.get("marks") or {}
         duration = m.get("cardAction")
         interaction = (m.get("highlighted") - m.get("action")) if m.get("action") is not None and m.get("highlighted") is not None else None
+        max_pen = g1.get("max_pen_mm")
+        depth_ok = False
+        if isinstance(max_pen, (int, float)):
+            for line in card.get("counts") or []:
+                mm = re.search(r"样本最深真穿：\s*([0-9.]+)\s*mm", line)
+                if mm and abs(float(mm.group(1)) - max_pen) <= 0.051:
+                    depth_ok = True
+                    break
         checks = {
             "card_visible": card.get("hidden") is False and bool(card.get("title")),
             "shared_title_uses_finding_label": "深穿" in card.get("title", ""),
             "three_shared_badges": card.get("badges") == ["报告分项：已阻断", "报告检测：已执行", "本机定位：同版已核验"],
-            "report_readout_shown": card.get("summary", "").startswith("报告读数：深穿 1 处") and bool(card.get("counts")),
-            "depth_readout_shown": any("样本最深真穿：12.4 mm" in x for x in card.get("counts") or []),
+            "report_readout_shown": card.get("summary", "").startswith("报告读数：深穿 ") and bool(card.get("counts")),
+            "depth_readout_shown": depth_ok,
             "action_text_matches_faces": card.get("action") == f"定位 {len(g1.get('faces') or [])} 个涉及面",
             "action_locates_highlight": bool(clicked) and bool(trace.get("text")) and trace.get("hidden") is False,
+            "located_faces_match_report": sorted((page_g1 or {}).get("faces") or []) == sorted(g1.get("faces") or []),
+            "real_faces_inside_stage": all(0 <= int(f) < int(g1.get("face_count") or 0)
+                                           for f in g1.get("faces") or []),
             "model_present": (after.get("verts") or 0) > 0,
         }
+        shot_switch = None
+        target = next((p.get("name") for p in after.get("picks") or [] if not p.get("on") and p.get("name")), "")
+        if not target:
+            # 同版 G1 深链是严格锁定态：选择器只展示当前版，从入口上防误切版。
+            picks = after.get("picks") or []
+            notice_text = (after.get("notice") or {}).get("text") or ""
+            checks["strict_g1_variant_locked"] = (
+                len(picks) == 1 and bool(picks[0].get("on")) and "同版 G1 证据已核验" in notice_text)
+        if target:
+            await cdp.ev("window.__acceptMarks.switchVariantTarget = " + json.dumps(target)
+                         + "; window.__acceptMarks.marks.switchVariantDone = null",
+                         await_promise=False, on_error="dict")
+            switched = await _click_variant_chip(cdp, target)
+            if switched:
+                await _wait_mark(cdp, "switchVariantDone")
+                await asyncio.sleep(0.15)
+                switched_obs = await _obs(cdp)
+                g1_after = await vb._eval_json(cdp, "window.__V && window.__V.g1Evidence ? window.__V.g1Evidence() : null") or {}
+                trace_after = await vb._eval_json(cdp, "(() => { const t = document.getElementById('hlTrace'); return t ? {hidden: t.hidden, text: (t.innerText || '').slice(0, 120)} : null; })()") or {}
+                shot_switch = shots / f"{name}_after_switch.png"
+                await cdp.shot(str(shot_switch))
+                checks["switch_variant_clears_highlight"] = (
+                    switched_obs.get("hlTraceHidden") is True and trace_after.get("hidden") is True
+                    and not (g1_after.get("faces") or []))
+            else:
+                checks["switch_variant_clears_highlight"] = False
+        steps = ["打开同版 G1 证据深链", "点击证据卡「定位」按钮"]
+        shot_list = [str(shot_before), str(shot_after)]
+        if target:
+            steps.append("切到另一版本，确认旧高亮清场")
+        if shot_switch:
+            shot_list.append(str(shot_switch))
         ok = all(checks.values()) and not (marks.get("errors") or [])
-        return {**_rec(name, ok, ["打开同版 G1 证据深链", "点击证据卡「定位」按钮"],
-                       duration, interaction, after, marks, [str(shot_before), str(shot_after)], checks),
+        return {**_rec(name, ok, steps, duration, interaction, after, marks, shot_list, checks),
                 "card": card, "trace": trace}
 
     return await _page(viewer, g1["url"], run)
@@ -720,7 +793,7 @@ async def _warm(viewer: vb.TempViewer, label: str):
     return await _page(viewer, viewer.url(label), run)
 
 
-async def run_acceptance(models, repo: Path, shots_dir: Path):
+async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str = ""):
     if len(models) < 2:
         raise ValueError("任务验收需要至少两个 --model（small=... large=...）用于切换资产场景")
     shots_dir.mkdir(parents=True, exist_ok=True)
@@ -754,9 +827,12 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
 
             async def run_valid_evidence():
                 # 只在最后这个场景前写 asset.json：避免 G1 证据卡/不一致提示干扰前面的普通版本切换场景。
-                g1 = _setup_g1_fixture(viewer)
+                g1 = _setup_g1_fixture(viewer, repo, g1gate_json)
                 out["g1_fixture"] = {"ref_id": g1["ref_id"], "model_ref": g1["model_ref"],
-                                     "faces": g1["faces"], "synthetic": True}
+                                     "faces": g1["faces"], "face_count": g1["face_count"],
+                                     "detail": g1["detail"], "evidence_count": g1["evidence_count"],
+                                     "max_pen_mm": g1["max_pen_mm"], "synthetic": False,
+                                     "report": g1["report_path"]}
                 return await task_valid_evidence_card(viewer, g1, shots_dir)
 
             tasks = [
@@ -790,6 +866,7 @@ def main(argv=None):
                     help="真实 OBJ 模型，可重复；任务 3 需要至少两个（如 small=... large=...）")
     ap.add_argument("--shots-dir", default=str(Path(tempfile.gettempdir()) / "viewer_task_shots"),
                     help="截图输出目录")
+    ap.add_argument("--g1gate-json", default="", help="可选：复用已生成的真实 g1gate JSON（需与小模型同源）")
     ap.add_argument("--json", default="", help="可选：完整结果写入 JSON")
     a = ap.parse_args(argv)
     models = []
@@ -802,8 +879,8 @@ def main(argv=None):
         models.append((label, Path(path)))
     if len(models) < 2:
         ap.error("至少传两个 --model（small=... large=...）")
-    repo = REPO_ROOT
-    res = asyncio.run(run_acceptance(models, repo, Path(a.shots_dir)))
+    repo = TOOL_REPO_ROOT
+    res = asyncio.run(run_acceptance(models, repo, Path(a.shots_dir), a.g1gate_json))
     if a.json:
         write_json(Path(a.json), res)
     for t in res["tasks"]:

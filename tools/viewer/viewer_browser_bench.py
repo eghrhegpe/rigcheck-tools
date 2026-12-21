@@ -18,9 +18,15 @@
   * model_painted   模型就绪后再经过 2 帧（真正提交到屏幕）
   * interactive     模型绘制后连续 3 帧耗时 < 40ms（主线程可响应）
   * drag_changed    交互复核：CDP 真实鼠标拖拽后截图与拖拽前不同（模型确实能转）
+  * js_heap_peak/end、long_task_*、fps_after_model（1.2s 观测窗）、gpu_info（calls/triangles/geometries）
 - 可选 `--stale-evidence`：打开一条格式合法但本机不存在的 G1 证据深链，测量拒绝提示出现时间。
-- 只测单资产、单变体、单页面冷/热导航；百万面模型、快速切换模型、连续打开证据、
-  有效 G1 证据的「证据就绪时间」尚未纳入本脚本（后续场景扩展）。
+- 真实百万面压力基线（默认护栏不变，仅临时子进程放开顶点上限）：
+    RIGCHECK_REPORTS_ROOT=/home/user/dev/rigcheck-reports \
+    python3 tools/viewer/viewer_browser_bench.py --model huge=/path/real_1.4m.glb \
+      --cold 0 --warm 1 --allow-heavy-stage --prebuild-stage --json out.json
+  `prebuild` 记录后端完整构建耗时与载荷字节；浏览器 warm 运行记录解析/建网格/首帧/交互。
+  真实库目前只有 5.4万/9万/143万/149万面档位，20万/50万/100万/200万原生档位缺样本。
+- 快速跨资产切换、连续证据打开与有效 G1「证据就绪时间」在 viewer_task_acceptance.py 与后续扩展中。
 """
 from __future__ import annotations
 
@@ -32,6 +38,8 @@ import shutil
 import sys
 import tempfile
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 _HERE = Path(__file__).resolve()
@@ -41,7 +49,7 @@ if str(_ROOT) not in sys.path:
 
 from core.cdp_harness import cdp_session, free_port, serve_process  # noqa: E402
 from paths_hash import (ENV_MAIN_ROOT, ENV_REPORTS_ROOT, LOGICAL_TOOL_PREFIX,
-                        REPORTS_DIRNAME, REPO_ROOT, reports_root)  # noqa: E402
+                        REPORTS_DIRNAME, TOOL_REPO_ROOT, reports_root)  # noqa: E402
 from proc_io import py_argv, write_json  # noqa: E402
 
 SCHEMA = 1
@@ -51,15 +59,28 @@ PARTS_ROOT = reports_root() / "part"
 INIT_SCRIPT = r"""
 (() => {
   const M = window.__benchMarks = {
-    navStart: performance.now(), boot: null, report: null, model: null,
+    navStart: performance.now(), boot: null, report: null, model: null, modelError: null,
     modelPainted: null, idle: null, notice: null, errors: [], framesAfterModel: 0,
-    minFrameMs: null, maxFrameMs: null,
+    minFrameMs: null, maxFrameMs: null, frameDtSum: 0, heapPeak: 0, heapEnd: 0,
+    paintStart: null, paintEnd: null, paintFrames: 0, longTasks: [], longTaskSupported: false,
   };
   addEventListener('error', e => M.errors.push(String(e.message || e)));
   addEventListener('unhandledrejection', e => M.errors.push('rej:' + String(e.reason)));
+  try {
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries()) M.longTasks.push({start: e.startTime, dur: e.duration});
+    }).observe({entryTypes: ['longtask']});
+    M.longTaskSupported = true;
+  } catch (e) {}
   let lastT = performance.now(), idleRun = 0;
   const tick = (t) => {
     const dt = t - lastT; lastT = t;
+    try {
+      if (performance.memory) {
+        M.heapPeak = Math.max(M.heapPeak, performance.memory.usedJSHeapSize || 0);
+        M.heapEnd = performance.memory.usedJSHeapSize || 0;
+      }
+    } catch (e) {}
     if (M.boot == null && window.__viewerReady && window.__V) M.boot = performance.now();
     const pick = document.getElementById('v3dPick');
     if (M.report == null && window.__viewerReady && pick && !pick.hidden && pick.querySelector('.chipbtn'))
@@ -69,13 +90,25 @@ INIT_SCRIPT = r"""
     const verts = (window.__V && window.__V.counts) ? (window.__V.counts().verts || 0) : 0;
     if (M.model == null && verts > 0 && /读数：obj_three|已核验|源件 sha/.test(sumTxt))
       M.model = performance.now();
+    if (M.model == null && M.modelError == null && window.__viewerReady
+        && /obj_three 生成失败|超过上限|加载失败|load_error/.test(sumTxt))
+      M.modelError = performance.now();
     if (M.model != null) {
       M.framesAfterModel++;
-      if (M.framesAfterModel >= 2 && M.modelPainted == null) M.modelPainted = t;
+      M.frameDtSum += dt;
+      let drawn = true;
+      try { const gi = window.__V && window.__V.gpuInfo ? window.__V.gpuInfo() : null;
+        if (gi) drawn = (gi.calls || 0) > 0 && (gi.geometries || 0) > 0; } catch (e) {}
+      if (drawn && M.framesAfterModel >= 2 && M.modelPainted == null) M.modelPainted = t;
       if (M.minFrameMs == null || dt < M.minFrameMs) M.minFrameMs = dt;
       if (M.maxFrameMs == null || dt > M.maxFrameMs) M.maxFrameMs = dt;
       if (dt < 40) idleRun++; else idleRun = 0;
       if (M.idle == null && M.modelPainted != null && idleRun >= 3) M.idle = t;
+      if (M.modelPainted != null) {
+        if (M.paintStart == null) M.paintStart = t;
+        M.paintFrames++;
+        M.paintEnd = t;
+      }
     }
     const notice = document.getElementById('evidenceRefNotice');
     if (M.notice == null && notice && !notice.hidden && (notice.innerText || '').trim().length > 0)
@@ -106,6 +139,7 @@ class TempViewer:
         os.symlink(str(repo), str(self.main / LOGICAL_TOOL_PREFIX))
         self.assets: dict[str, dict] = {}
         self.port = 0
+        self.allow_heavy_stage = False
 
     def _register_obj(self, a: dict, src: Path):
         """把一个 OBJ 放进已有资产的生成源，并补对应分件读数（仅用于登记状态）。"""
@@ -122,7 +156,14 @@ class TempViewer:
         if parts_src.is_file():
             shutil.copyfile(parts_src, parts_dst)
         else:
-            write_json(parts_dst, {"parts": [], "verts": 0, "faces": 0})
+            # 无既有分件读数就按当前模型现算一份；与舞台同一 build 口径，超上限模型得到空 parts
+            # （partmap 仍登记；后续 obj_three 请求会如实返回顶点上限错误）。
+            from tools.part.obj_three import build as build_three
+            pr = build_three(str(src))
+            write_json(parts_dst, {"parts": pr.get("parts") or [], "verts": pr.get("verts"),
+                                   "faces": pr.get("faces"),
+                                   "raw_components": pr.get("raw_components"),
+                                   "tool": "obj_three.build"})
         return obj_rel, parts_src
 
     def add_model(self, label: str, src: Path):
@@ -166,6 +207,8 @@ class TempViewer:
         env[ENV_MAIN_ROOT] = str(self.main)
         env[ENV_REPORTS_ROOT] = str(self.reports)
         env["RIGCHECK_FIXTURE_DATASOURCES"] = str(self.fixture)
+        if self.allow_heavy_stage:
+            env["RIGCHECK_STAGE_MAX_VERTS"] = "2500000"
         return env
 
     def touch_status(self):
@@ -227,6 +270,11 @@ async def _drag_changes_image(cdp):
     return changed, ("changed" if changed else "identical"), after_ms
 
 
+async def vb_eval_now(cdp):
+    v = await cdp.ev("performance.now()", await_promise=False, on_error="value")
+    return float(v) if isinstance(v, (int, float)) else None
+
+
 async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: int,
                        timeout=None, stale_evidence=False):
     timeout = MEASURE_TIMEOUT_S if timeout is None else timeout
@@ -247,7 +295,12 @@ async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: i
                 m = json.loads(raw)
             except Exception:
                 m = None
-            if m and (m.get("modelPainted") is not None or (stale_evidence and m.get("notice") is not None)):
+            pnow = await vb_eval_now(cdp) if m and m.get("model") is not None else None
+            painted_timeout = pnow is not None and pnow - m["model"] > 3000
+            observe_done = (m and m.get("paintEnd") is not None and m.get("paintStart") is not None
+                            and m["paintEnd"] - m["paintStart"] >= 1200)
+            if m and (observe_done or m.get("modelError") is not None
+                      or painted_timeout or (stale_evidence and m.get("notice") is not None)):
                 marks = m
                 break
         await asyncio.sleep(0.05)
@@ -281,6 +334,8 @@ async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: i
               objThree: res};
     })()""") or {}
     paint = marks.get("modelPainted")
+    page_now = await vb_eval_now(cdp)
+    gpu_info = await _eval_json(cdp, "window.__V && window.__V.gpuInfo ? window.__V.gpuInfo() : null")
     rec.update({
         "ttfb_ms": round(nav.get("responseStart", 0.0), 3),
         "nav_response_end_ms": round(nav.get("responseEnd", 0.0), 3),
@@ -294,6 +349,20 @@ async def measure_once(cdp, viewer: TempViewer, label: str, mode: str, run_id: i
         "notice_ms": round(marks["notice"], 3) if marks.get("notice") is not None else None,
         "obj_three_requests": nav.get("objThree") or [],
         "errors": marks.get("errors") or [],
+        "model_error_ms": round(marks["modelError"], 3) if marks.get("modelError") is not None else None,
+        "long_task_count": len(marks.get("longTasks") or []),
+        "long_task_max_ms": round(max((x.get("dur") or 0 for x in marks.get("longTasks") or []), default=0.0), 3),
+        "long_task_total_ms": round(sum((x.get("dur") or 0 for x in marks.get("longTasks") or []), 0.0), 3),
+        "js_heap_peak_mb": round((marks.get("heapPeak") or 0) / 1048576.0, 3),
+        "js_heap_end_mb": round((marks.get("heapEnd") or 0) / 1048576.0, 3),
+        "frames_after_model": marks.get("framesAfterModel") or 0,
+        "elapsed_after_model_ms": (round(max(1e-6, page_now - marks["model"]), 3)
+                                   if marks.get("model") is not None and page_now is not None else None),
+        "fps_after_model": (round((marks.get("paintFrames") or 0) * 1000.0
+                                  / max(1e-6, (marks.get("paintEnd") or 0) - (marks.get("paintStart") or 0)), 2)
+                            if marks.get("paintFrames") and marks.get("paintEnd") is not None
+                            and marks.get("paintStart") is not None else None),
+        "gpu_info": gpu_info,
     })
     if not stale_evidence:
         print(f"[bench] {label} {mode}#{run_id} drag begin", file=sys.stderr, flush=True)
@@ -331,8 +400,36 @@ async def _measure_fresh(viewer: TempViewer, label: str, mode: str, run_id: int,
         return await measure_once(cdp, viewer, label, mode, run_id, stale_evidence=stale_evidence)
 
 
-async def run_bench(models, repo: Path, cold=3, warm=5, stale_evidence=False):
+def _prebuild_stage(viewer, label: str, timeout=300.0):
+    """基准专用：直接请求一次舞台接口，记录后端完整构建耗时与响应字节数（不计入浏览器指标）。"""
+    import urllib.parse as up
+    a = viewer.assets[label]
+    url = (f"http://127.0.0.1:{viewer.port}/api/obj-three?"
+           + up.urlencode({"dir": a["asset"], "obj": a["obj_rel"]}))
+    t0 = time.perf_counter()
+    rec = {"label": label, "url": url}
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            body = r.read()
+            rec.update(status=r.status, bytes=len(body),
+                       seconds=round(time.perf_counter() - t0, 3))
+            try:
+                d = json.loads(body)
+                rec.update(has_positions=bool(d.get("positions")), n_verts=d.get("n_verts"),
+                           n_tris=d.get("n_tris"), error=d.get("error"))
+            except Exception as exc:
+                rec["parse_error"] = f"{type(exc).__name__}: {exc}"
+    except Exception as exc:
+        rec.update(error=f"{type(exc).__name__}: {exc}",
+                   seconds=round(time.perf_counter() - t0, 3))
+    print(f"[bench] prebuild {label} {rec}", file=sys.stderr, flush=True)
+    return rec
+
+
+async def run_bench(models, repo: Path, cold=3, warm=5, stale_evidence=False,
+                    allow_heavy_stage=False, prebuild_stage=False):
     viewer = TempViewer(repo)
+    viewer.allow_heavy_stage = allow_heavy_stage
     viewer.port = free_port()
     serve_cmd = py_argv("-W", "ignore", repo / "tools/viewer/viewer_serve.py", "--port", viewer.port)
     out = {"schema": SCHEMA, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -345,6 +442,10 @@ async def run_bench(models, repo: Path, cold=3, warm=5, stale_evidence=False):
         with serve_process(serve_cmd, repo, viewer.port, prefix="vb_serve_",
                            env=viewer.serve_env()) as (_serve, log_path):
             viewer.serve_log_path = log_path
+            if prebuild_stage:
+                out["prebuild"] = {}
+                for label, _src in models:
+                    out["prebuild"][label] = await asyncio.to_thread(_prebuild_stage, viewer, label)
             for label, src in models:
                 m = {"label": label, "asset": viewer.assets[label]["asset"],
                      "src_bytes": Path(src).stat().st_size, "cold_runs": [], "warm_runs": []}
@@ -389,6 +490,10 @@ def main(argv=None):
     ap.add_argument("--cold", type=int, default=3, help="冷启动重复次数")
     ap.add_argument("--warm", type=int, default=5, help="热缓存重复次数")
     ap.add_argument("--stale-evidence", action="store_true", help="额外测一条本机失效 G1 证据深链")
+    ap.add_argument("--allow-heavy-stage", action="store_true",
+                    help="仅基准用：临时服务放开 obj_three 顶点上限，测量真实百万面舞台代价")
+    ap.add_argument("--prebuild-stage", action="store_true",
+                    help="仅基准用：浏览器测量前直接预热舞台缓存并记录后端构建耗时/字节数")
     ap.add_argument("--json", default="", help="结果 JSON 落点")
     args = ap.parse_args(argv)
     models = []
@@ -399,8 +504,10 @@ def main(argv=None):
         models.append((label, path))
     if not models:
         ap.error("至少给一个 --model LABEL=PATH")
-    report = asyncio.run(run_bench(models, REPO_ROOT, cold=args.cold, warm=args.warm,
-                                   stale_evidence=args.stale_evidence))
+    report = asyncio.run(run_bench(models, TOOL_REPO_ROOT, cold=args.cold, warm=args.warm,
+                                   stale_evidence=args.stale_evidence,
+                                   allow_heavy_stage=args.allow_heavy_stage,
+                                   prebuild_stage=args.prebuild_stage))
     for m in report["models"]:
         ok_cold = [r for r in m["cold_runs"] if r.get("ok")]
         ok_warm = [r for r in m["warm_runs"] if r.get("ok")]

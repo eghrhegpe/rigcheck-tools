@@ -2958,7 +2958,14 @@ class Handler(SimpleHTTPRequestHandler):
                     override = parts_report.get("parts")
                 with mesh_source_snapshot(src) as snapshot:
                     built_sha256 = sha256_file(snapshot)
-                    r = build(snapshot, parts_override=override, source_label=src)
+                    extra = {}
+                    try:
+                        heavy = int(os.environ.get("RIGCHECK_STAGE_MAX_VERTS", "") or 0)
+                    except ValueError:
+                        heavy = 0
+                    if heavy > 0:
+                        extra["max_verts"] = heavy
+                    r = build(snapshot, parts_override=override, source_label=src, **extra)
                     if "error" in r:
                         return {"error": str(r["error"]).replace(str(snapshot), rel)}, 500
                 r["stage_source_sha256"] = built_sha256

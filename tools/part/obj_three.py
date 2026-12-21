@@ -352,7 +352,7 @@ def uv_per_vertex(path, nv, polys, coords):
     return uvs, density, ({**meta, "n_vt": n_vt} if meta else {"reason": "no-valid-face", "n_vt": n_vt})
 
 
-def build(path, parts_override=None, *, source_label=None):
+def build(path, parts_override=None, *, source_label=None, max_verts=None):
     """源 .obj|.glb → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。
 
     R28-F9：服务端必须把对应 *_parts.json 的 parts 传进来（parts_override），不要自己重跑
@@ -366,8 +366,9 @@ def build(path, parts_override=None, *, source_label=None):
     # 性能护栏：白模页每次「现读现生成」几何，positions 是嵌套 list、前端还要 positions.flat()
     # 全量拷贝（app.js）。存量有 143 万面级网格（AGENTS 死路表），无上限时 build 分钟级 +
     # JSON 数百 MB + 主线程卡死。超上限直接拒（且避开后面 part_peek 的重活），给可执行出路。
-    if nv > MAX_VERTS:
-        return {"error": f"白模顶点 {nv:,} 超过上限 {MAX_VERTS:,}：直接生成 three 几何会卡死前端。"
+    limit = MAX_VERTS if max_verts is None else int(max_verts)
+    if nv > limit:
+        return {"error": f"白模顶点 {nv:,} 超过上限 {limit:,}：直接生成 three 几何会卡死前端。"
                          f"先回生成端出低面数网格（docs/119 §二：减面会丢 UV，别本地硬减）再进白模页。"}
     r = analyze(path, vertex_maps=True)
     if "error" in r:
