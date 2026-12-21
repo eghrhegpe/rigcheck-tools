@@ -41,11 +41,13 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core.cdp_harness import cdp_session, free_port, wait_http  # noqa: E402
+from paths_hash import (ENV_MAIN_ROOT, ENV_REPORTS_ROOT, LOGICAL_TOOL_PREFIX,
+                        REPORTS_DIRNAME, REPO_ROOT, reports_root)  # noqa: E402
 from proc_io import write_json  # noqa: E402
 
 SCHEMA = 1
 MEASURE_TIMEOUT_S = float(os.environ.get("VB_TIMEOUT", "90"))
-PARTS_ROOT = Path("/home/user/dev/rigcheck-reports/part")
+PARTS_ROOT = reports_root() / "part"
 
 INIT_SCRIPT = r"""
 (() => {
@@ -97,12 +99,12 @@ class TempViewer:
         self.repo = repo
         self.tmp = Path(tempfile.mkdtemp(prefix="viewer-browser-bench-"))
         self.main = self.tmp / "main"
-        self.reports = self.tmp / "reports"
+        self.reports = self.tmp / REPORTS_DIRNAME
         self.fixture = self.tmp / "fixture"
         self.main.mkdir()
         self.reports.mkdir()
         # 页面静态件走 /_rigcheck/defect_viewer/：临时主根下放 _rigcheck 链接指向本仓库。
-        os.symlink(str(repo), str(self.main / "_rigcheck"))
+        os.symlink(str(repo), str(self.main / LOGICAL_TOOL_PREFIX))
         self.assets: dict[str, dict] = {}
         self.port = 0
 
@@ -162,9 +164,9 @@ class TempViewer:
 
     def env(self):
         old = {k: os.environ.get(k) for k in (
-            "RIGCHECK_MAIN_ROOT", "RIGCHECK_REPORTS_ROOT", "RIGCHECK_FIXTURE_DATASOURCES")}
-        os.environ["RIGCHECK_MAIN_ROOT"] = str(self.main)
-        os.environ["RIGCHECK_REPORTS_ROOT"] = str(self.reports)
+            ENV_MAIN_ROOT, ENV_REPORTS_ROOT, "RIGCHECK_FIXTURE_DATASOURCES")}
+        os.environ[ENV_MAIN_ROOT] = str(self.main)
+        os.environ[ENV_REPORTS_ROOT] = str(self.reports)
         os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = str(self.fixture)
         return old
 
@@ -188,7 +190,7 @@ class TempViewer:
         else:
             q = (f"?asset={a['asset']}&tab=variant&vtab=3d&obj={a['obj_name']}")
         from urllib.parse import quote
-        return f"http://127.0.0.1:{self.port}/_rigcheck/defect_viewer/" + quote(q, safe="?&=/")
+        return f"http://127.0.0.1:{self.port}/{LOGICAL_TOOL_PREFIX}/defect_viewer/" + quote(q, safe="?&=/")
 
 
 async def _eval_json(cdp, expr):
@@ -423,7 +425,7 @@ def main(argv=None):
         models.append((label, path))
     if not models:
         ap.error("至少给一个 --model LABEL=PATH")
-    report = asyncio.run(run_bench(models, _ROOT, cold=args.cold, warm=args.warm,
+    report = asyncio.run(run_bench(models, REPO_ROOT, cold=args.cold, warm=args.warm,
                                    stale_evidence=args.stale_evidence))
     for m in report["models"]:
         ok_cold = [r for r in m["cold_runs"] if r.get("ok")]

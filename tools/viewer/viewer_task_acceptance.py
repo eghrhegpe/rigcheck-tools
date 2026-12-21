@@ -55,7 +55,7 @@ for _p in (str(_ROOT), str(_ROOT / "tools" / "viewer")):
         sys.path.insert(0, _p)
 
 from core.cdp_harness import cdp_session, free_port, wait_http  # noqa: E402
-from paths_hash import bytes_digest  # noqa: E402
+from paths_hash import (DIST_DIRNAME, LOGICAL_TOOL_PREFIX, REPO_ROOT, bytes_digest)  # noqa: E402
 from proc_io import write_json  # noqa: E402
 import viewer_browser_bench as vb  # noqa: E402
 
@@ -156,7 +156,7 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     st = json.loads(sp.read_text(encoding="utf-8"))
     fixture_sha = "e" * 64
     for a in st["assets"]:
-        a["files"] = {"glb": {"raw": f"rigcheck-dist/{a['dir']}/默认/{a['dir']}.glb"}}
+        a["files"] = {"glb": {"raw": f"{DIST_DIRNAME}/{a['dir']}/默认/{a['dir']}.glb"}}
     small = viewer.assets["small"]["asset"]
     srec = next(a for a in st["assets"] if a["dir"] == small)
     srec["asset_id"] = small
@@ -181,7 +181,7 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     write_json(sp, st)
     src = repo / "testdata" / "viewer_fixture" / "defect" / "千恋万花-丛雨" / "defect_congyu_sym_animated.json"
     raw = json.loads(src.read_text(encoding="utf-8"))
-    raw["glb"] = f"rigcheck-dist/{viewer.assets['small']['asset']}/默认/{viewer.assets['small']['asset']}.glb"
+    raw["glb"] = f"{DIST_DIRNAME}/{viewer.assets['small']['asset']}/默认/{viewer.assets['small']['asset']}.glb"
     raw["outfit"] = "默认"
     dst = viewer.fixture / "defect" / viewer.assets["small"]["asset"]
     dst.mkdir(parents=True)
@@ -228,7 +228,7 @@ def _setup_g1_fixture(viewer: vb.TempViewer):
     if not ref:
         raise RuntimeError("G1 证据引用计算失败")
     write_json(viewer.main / asset / "asset.json", {"checks": {"g1gate": g1}})
-    url = (f"http://127.0.0.1:{viewer.port}/_rigcheck/defect_viewer/?g1ref={ref['id']}"
+    url = (f"http://127.0.0.1:{viewer.port}/{LOGICAL_TOOL_PREFIX}/defect_viewer/?g1ref={ref['id']}"
            f"&asset={quote(asset)}&model_ref={quote(model_ref)}&tab=variant&vtab=3d")
     return {"url": url, "ref_id": ref["id"], "model_ref": model_ref, "faces": faces}
 
@@ -362,7 +362,7 @@ async def _click_variant_chip(cdp, target_name: str):
 def _defect_url(viewer: vb.TempViewer, data_file: str) -> str:
     a = viewer.assets["small"]["asset"]
     q = f"?asset={a}&tab=defect&data={data_file}&dtab=overview"
-    return f"http://127.0.0.1:{viewer.port}/_rigcheck/defect_viewer/" + quote(q, safe="?&=/%")
+    return f"http://127.0.0.1:{viewer.port}/{LOGICAL_TOOL_PREFIX}/defect_viewer/" + quote(q, safe="?&=/%")
 
 
 async def task_open_failure_report(viewer, data_file, shots: Path):
@@ -426,7 +426,7 @@ async def task_locate_defect(viewer, data_file, shots: Path):
 async def task_locate_pose_evidence(viewer, shots: Path):
     name = "locate_pose_evidence"
     asset = viewer.assets["small"]["asset"]
-    url = f"http://127.0.0.1:{viewer.port}/_rigcheck/defect_viewer/?asset={quote(asset)}"
+    url = f"http://127.0.0.1:{viewer.port}/{LOGICAL_TOOL_PREFIX}/defect_viewer/?asset={quote(asset)}"
 
     async def run(cdp):
         await _wait_mark(cdp, "boot")
@@ -801,7 +801,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Viewer 五类真实用户任务验收 + 有效 G1 证据卡 + 版本切换（CDP 无头浏览器）")
     ap.add_argument("--model", action="append", default=[], metavar="LABEL=PATH",
                     help="真实 OBJ 模型，可重复；任务 3 需要至少两个（如 small=... large=...）")
-    ap.add_argument("--shots-dir", default="/tmp/viewer_task_shots", help="截图输出目录")
+    ap.add_argument("--shots-dir", default=str(Path(tempfile.gettempdir()) / "viewer_task_shots"),
+                    help="截图输出目录")
     ap.add_argument("--json", default="", help="可选：完整结果写入 JSON")
     a = ap.parse_args(argv)
     models = []
@@ -814,7 +815,7 @@ def main(argv=None):
         models.append((label, Path(path)))
     if len(models) < 2:
         ap.error("至少传两个 --model（small=... large=...）")
-    repo = Path(__file__).resolve().parents[2]
+    repo = REPO_ROOT
     res = asyncio.run(run_acceptance(models, repo, Path(a.shots_dir)))
     if a.json:
         write_json(Path(a.json), res)
