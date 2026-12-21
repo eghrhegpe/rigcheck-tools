@@ -13,26 +13,26 @@
     "before": "2026-12-07 00:00:00"
   },
   "end": {
-    "sha": "84ee4c4b8b8166e2cb5b536ec7dae6a5ac59969c",
-    "short": "84ee4c4b",
-    "time": "2026-12-21T18:36:30+08:00",
-    "subject": "fix(viewer): 证据身份/摘要/验收/入库统一走 proc_io 与 paths_hash 守卫入口"
+    "sha": "4bc0a72e07a9feacded7f56ee02fe9890238f57f",
+    "short": "4bc0a72e",
+    "time": "2026-12-21T18:39:52+08:00",
+    "subject": "fix(viewer,ci): 摘要与 JSON 落盘走 paths_hash/proc_io 统一入口"
   },
   "tree_diff": {
     "base": "aac010c2aff5aff883557bfe15e053b6738fbbd3",
-    "end": "84ee4c4b8b8166e2cb5b536ec7dae6a5ac59969c",
+    "end": "4bc0a72e07a9feacded7f56ee02fe9890238f57f",
     "files": 2665,
-    "added": 398574,
+    "added": 398573,
     "deleted": 20609,
-    "net": 377965,
+    "net": 377964,
     "by_category": {
       "production": {
-        "added": 255573,
+        "added": 255572,
         "deleted": 19475,
-        "net": 236098,
+        "net": 236097,
         "files": 1564,
         "base_lines": 89120,
-        "end_lines": 303765,
+        "end_lines": 303764,
         "base_files": 373,
         "end_files": 1505
       },
@@ -99,11 +99,11 @@
     }
   },
   "commit_accum": {
-    "non_merge_commits_total": 3083,
-    "py_commits": 2809,
-    "added": 623364,
-    "deleted": 240585,
-    "net": 382779,
+    "non_merge_commits_total": 3084,
+    "py_commits": 2810,
+    "added": 623368,
+    "deleted": 240590,
+    "net": 382778,
     "top_churn_commits": [
       {
         "sha": "a8dd195d274e7be391d348b827c18bfbe4ce54ad",
@@ -172,8 +172,8 @@
     ]
   },
   "reconciliation": {
-    "tree_net": 377965,
-    "accum_net": 382779,
+    "tree_net": 377964,
+    "accum_net": 382778,
     "accum_minus_tree_net": 4814,
     "pct_over_tree": 1.27
   },
@@ -215,12 +215,12 @@
     },
     "end": {
       "files": 2607,
-      "lines": 468332,
-      "bytes": 21514711,
+      "lines": 468331,
+      "bytes": 21514645,
       "by_category": {
         "production": {
           "files": 1505,
-          "lines": 303765
+          "lines": 303764
         },
         "tests": {
           "files": 903,
@@ -271,15 +271,15 @@
   },
   "tracked": {
     "files": 3086,
-    "bytes": 50358886,
+    "bytes": 50359182,
     "py_files": 2607,
-    "py_lines": 468332
+    "py_lines": 468331
   },
   "scan_cost_worktree": {
     "rglob_py_count": 2607,
-    "rglob_py_seconds": 2.588,
-    "rglob_all_count": 3466,
-    "rglob_all_seconds": 3.582
+    "rglob_py_seconds": 2.59,
+    "rglob_all_count": 3470,
+    "rglob_all_seconds": 3.579
   },
   "method_notes": [
     "树级净增来自 git diff --numstat -M base..end -- '*.py'，已合并重命名；",
