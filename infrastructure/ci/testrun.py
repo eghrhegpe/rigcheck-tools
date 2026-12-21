@@ -34,6 +34,7 @@ from proc_io import append_jsonl  # noqa: E402
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
 import argparse
 import ast
+import atexit
 import concurrent.futures
 import importlib.util
 import os
@@ -781,6 +782,20 @@ def _single(path):
 CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 
 
+def _prepare_repo_facts(root=ROOT):
+    """父进程构建一次不可变仓库事实快照，并通过环境变量交给 Worker 只读消费。"""
+    from infrastructure.ci import repo_facts as rf
+    t0 = time.monotonic()
+    snap, path = rf.build_and_write(root)
+    _CHILD_ENV[rf.SNAPSHOT_ENV] = str(path)
+    return {
+        "snapshot_id": snap["snapshot_id"],
+        "stats": snap["stats"],
+        "build_s": round(time.monotonic() - t0, 2),
+        "path": str(path),
+    }
+
+
 def _parallel_order(paths, weights=None, default=0.14):
     """并行档按既有 CI 耗时权重降序派发（LPT），输出顺序仍由调用方保留。
 
@@ -917,6 +932,8 @@ def main():
     ap.add_argument("--staged", action="store_true",
                     help="只跑与 staged .py 同名的 test_*.py + 三个核心（提交期用，快）")
     ap.add_argument("--json")
+    ap.add_argument("--no-repo-facts", action="store_true",
+                    help="不构建 RepoFactsSnapshot；默认父进程本轮采集一次，Worker 只读共享")
     ap.add_argument("--shard", type=int, choices=(1, 2, 3),
                     help="CI：同一全量列表按预计耗时分为三份，独立工作区内串行执行")
     ap.add_argument("--native-blender", action="store_true",
@@ -990,6 +1007,14 @@ def main():
     if a.list:
         print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")
         return 0
+
+    repo_facts_meta = None
+    if not a.no_repo_facts:
+        try:
+            repo_facts_meta = _prepare_repo_facts(ROOT)
+            atexit.register(lambda p=repo_facts_meta["path"]: Path(p).unlink(missing_ok=True))
+        except Exception as e:  # noqa: BLE001 - 快照失败只降级，不阻断测试执行
+            print(f"TESTRUN RepoFacts 构建失败，本轮 Worker 不用共享快照：{e}", file=sys.stderr)
 
     base = {"slow": list(DEFAULT_SLOW), "known_fail": list(DEFAULT_KNOWN)}
     if BASELINE.exists():
@@ -1160,6 +1185,8 @@ def main():
             print(f"  - {n}：加 assert/check，或改名（它不是测试）")
     if a.json:
         payload = {"tally": tally, "report": report, "notest_new": new_notest}
+        if repo_facts_meta:
+            payload["repo_facts"] = {k: v for k, v in repo_facts_meta.items() if k != "path"}
         if a.shard:
             payload.update(shard=a.shard, count=ci_regression.SHARDS, expected=inventory,
                            elapsed_s=round(time.monotonic() - started, 2))

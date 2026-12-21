@@ -279,10 +279,45 @@ def cached(name: str, fn) -> int:
 # 本仓没有这种写法；真要防，删掉 `.gate_cache/facts_*.json` 即可让缓存从零建。
 _FACTS: dict[str, dict] = {}
 _FACTS_DIRTY: set[str] = set()
+# 每个 tag 里**本进程真正改过**的键。落盘时只把这些键合并进磁盘当前内容，
+# 不能整表覆盖：两个进程各自读到旧表，只改了自己的键，整表写会丢掉对方刚写的项。
+_FACTS_DIRTY_KEYS: dict[str, set[str]] = {}
 
 
 def _facts_path(tag: str):
     return CACHE_DIR / f"facts_{tag}.json"
+
+
+def _flock(fh, unlock: bool = False) -> bool:
+    """尽量取文件锁；没有 fcntl 或加锁失败返回 False（调用方退化处理）。"""
+    try:
+        import fcntl
+    except ImportError:
+        return False
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN if unlock else fcntl.LOCK_EX)
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def _facts_lock(dst: Path):
+    """跨进程互斥（fcntl.flock）；没有 fcntl 的平台退化为仅原子替换。"""
+    lock = dst.with_name(dst.name + ".lock")
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fh = lock.open("a+", encoding="utf-8")
+    except OSError:
+        yield
+        return
+    locked = _flock(fh)
+    try:
+        yield
+    finally:
+        if locked:
+            _flock(fh, unlock=True)
+        fh.close()
 
 
 def facts_load(tag: str) -> dict:
@@ -307,15 +342,37 @@ def facts_get(tag: str, rel: str, sig: tuple):
 def facts_put(tag: str, rel: str, sig: tuple, value) -> None:
     facts_load(tag)[rel] = {"sig": list(sig), "v": value}
     _FACTS_DIRTY.add(tag)
+    _FACTS_DIRTY_KEYS.setdefault(tag, set()).add(rel)
 
 
 def facts_flush() -> None:
-    """落盘。原子替换：提交期多条闸并行，同一 tag 可能被两个进程同时写。"""
+    """落盘。锁内读盘 + 按脏键合并 + 原子替换。
+
+    原子替换只防半文件，防不了丢更新：提交期多条闸/多进程同时改同一 tag，
+    各自持有启动时读到的旧表，整表覆盖会把对方刚写入的键抹掉。这里只合并
+    本进程 facts_put 过的键，读-合并-写全程在同一把文件锁里。
+    """
     for tag in list(_FACTS_DIRTY):
         try:
             dst = _facts_path(tag)
-            write_json(dst, _FACTS[tag])
+            local = _FACTS.get(tag, {})
+            keys = _FACTS_DIRTY_KEYS.get(tag)
+            if keys is None:
+                keys = set(local)
+            with _facts_lock(dst):
+                try:
+                    disk = read_json(dst)
+                    if not isinstance(disk, dict):
+                        disk = {}
+                except (OSError, ValueError):
+                    disk = {}
+                for k in keys:
+                    if k in local:
+                        disk[k] = local[k]
+                write_json(dst, disk)
+            _FACTS[tag] = disk
             _FACTS_DIRTY.discard(tag)
+            _FACTS_DIRTY_KEYS.pop(tag, None)
         except OSError as e:
             # 写不进去只是「下次重算」，但要说出来——静默失败会让缓存永远建不起来还没人知道
             print(f"gate_cache/facts_{tag}：缓存写不进去（{e}），本轮结果照用", file=sys.stderr)

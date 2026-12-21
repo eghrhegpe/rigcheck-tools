@@ -33,15 +33,18 @@ if _ROOT not in _boot_sys.path:
 
 import argparse
 import contextlib
-import hashlib
 import io
 import json
 import subprocess
 from pathlib import Path
 
+from paths_hash import TOOL_REPO_ROOT, sha256_file
+
 EXPERIMENT = "whitebox_baseline_refresh"
-DEFAULT_REPORTS = "/home/user/dev/rigcheck-reports/gate"
-DEFAULT_ASSET_ROOT = "/home/user/dev/AI-3d-model-library"
+import paths_hash as _ph
+_ROOTS = _ph.get_roots()
+DEFAULT_REPORTS = str(_ROOTS.reports_root / "gate")
+DEFAULT_ASSET_ROOT = str(_ROOTS.assets_root)
 TARGET_RULES = ("SELF_INTERSECT", "WELD_STUCK")
 DETECTOR_FILES = (
     "tools/gate/g1gate.py",
@@ -50,14 +53,6 @@ DETECTOR_FILES = (
     "core/part_peek.py",
     "core/mesh_topology.py",
 )
-
-
-def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _git_output(root, *args):
@@ -71,14 +66,14 @@ def _git_output(root, *args):
 
 def detector_provenance(repo_root=None, g1gate_rev=None):
     """当前检测器版本指纹（git + 关键检测文件 SHA256）。"""
-    root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[2]
+    root = Path(repo_root) if repo_root else Path(TOOL_REPO_ROOT)
     commit = _git_output(root, "rev-parse", "HEAD") or ""
     st = _git_output(root, "status", "--porcelain")
     dirty = bool(st.strip()) if st is not None else None
     hashes = {}
     for rel in DETECTOR_FILES:
         p = root / rel
-        hashes[rel] = _sha256_file(p) if p.exists() else None
+        hashes[rel] = sha256_file(p) if p.exists() else None
     return {
         "repo_root": str(root),
         "git_commit": commit or None,
@@ -246,7 +241,7 @@ def refresh_baseline(reports_dir, asset_root, out_reports, *, limit=0,
             progress("[%d/%d] MISSING %s" % (idx + 1, len(pairs), rel_file))
             continue
         try:
-            sha256 = _sha256_file(asset_path)
+            sha256 = sha256_file(asset_path)
             new_doc = refresh_one(asset_path, new_path, g1gate=g1gate)
             ent = compare_docs(
                 old_doc, new_doc, asset_sha256=sha256,

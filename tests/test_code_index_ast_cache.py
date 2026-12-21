@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """code_index AST 事实缓存的失效契约。
 
-缓存只复用「文件内容 sha1 + 大小 + 相对路径」相同的 AST 派生事实；任何内容变化、
-删除、重命名或语法错误都必须得到当次扫描的真实结果，不能返回旧判词。
+缓存只复用「相对路径 + 内容 sha1」相同的 AST 派生事实；任何内容变化（包括同大小 +
+保留 mtime 的替换）、删除、重命名或语法错误都必须得到当次扫描的真实结果，不能返回旧判词。
 """
 import ast
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -63,6 +64,21 @@ class CodeIndexAstCacheTest(unittest.TestCase):
         self.assertEqual(parse.call_count, 1)
         self.assertEqual([d["name"] for d in warm["alpha"]["defs"]], ["alpha_two"])
 
+    def test_same_size_preserved_mtime_change_invalidates(self):
+        self._scan()
+        GC._FACTS.clear()
+        GC._FACTS_DIRTY.clear()
+        st = self.src.stat()
+        old = self.src.read_text(encoding="utf-8")
+        new = old.replace("alpha_one", "alpha_two")
+        self.assertEqual(len(old), len(new))
+        self.src.write_text(new, encoding="utf-8")
+        os.utime(self.src, ns=(st.st_atime_ns, st.st_mtime_ns))
+        with mock.patch.object(code_index.ast, "parse", wraps=ast.parse) as parse:
+            warm = self._scan()
+        self.assertEqual(parse.call_count, 1)
+        self.assertEqual([d["name"] for d in warm["alpha"]["defs"]], ["alpha_two"])
+
     def test_delete_and_rename_do_not_return_old_entry(self):
         self._scan()
         self.src.unlink()
@@ -89,7 +105,7 @@ class CodeIndexAstCacheTest(unittest.TestCase):
 
     def test_cache_payload_roundtrips_text(self):
         cold = self._scan()
-        payload = json.loads((GC.CACHE_DIR / "facts_code_index_ast_v2.json").read_text(encoding="utf-8"))
+        payload = json.loads((GC.CACHE_DIR / "facts_code_index_ast_v3.json").read_text(encoding="utf-8"))
         entry = payload["alpha.py"]["v"]
         self.assertEqual(entry["text"], cold["alpha"]["text"])
         self.assertIn("alpha_one", entry["text"])

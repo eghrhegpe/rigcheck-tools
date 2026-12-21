@@ -29,7 +29,7 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
-from paths_hash import TOOL_REPO_ROOT  # noqa: E402
+from paths_hash import TOOL_REPO_ROOT, bytes_digest  # noqa: E402
 HERE = TOOL_REPO_ROOT
 
 # 工具族目录：分层后的真源位置（2026-12-12）。
@@ -85,9 +85,9 @@ def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
     第二套目录遍历口径；否则族/分层规则演进时这里会静默漏脚本。
     解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
 
-    仓内正式扫描复用 `gate_cache.facts_*`：以「相对路径 + (mtime_ns, size)」为键
-    缓存 AST 派生事实与源码文本，避免每个测试进程重复打开/解析全仓；文件一旦写入
-    大小或 mtime 改变即失效，临时 fixture / 被 patch 的目录不缓存。
+    仓内正式扫描复用 `gate_cache.facts_*`：以「相对路径 + (size, mtime_ns, ctime_ns)」为键
+    缓存 AST 派生事实与源码文本，避免每个测试进程重复解析全仓；增加 ctime_ns 后，
+    同大小 + 保留 mtime 的替换也不会返回旧事实，临时 fixture / 被 patch 的目录不缓存。
     """
     return _scan_module_paths(_module_paths(here, include_tests),
                               cache_root=here if here.resolve() == Path(TOOL_REPO_ROOT).resolve() else None)
@@ -104,7 +104,7 @@ def _module_paths(here, include_tests):
 
 def _scan_module_paths(files, cache_root=None):
     from infrastructure.ci import gate_cache as _gc
-    cache_tag = "code_index_ast_v2"
+    cache_tag = "code_index_ast_v3"
     if cache_root is not None:
         _gc.facts_load(cache_tag)
     mods, errors = {}, []
@@ -117,7 +117,9 @@ def _scan_module_paths(files, cache_root=None):
             try:
                 rel = p.relative_to(cache_root).as_posix()
                 st = p.stat()
-                sig = (st.st_mtime_ns, st.st_size)
+                # 不只 (mtime_ns, size)：加 ctime_ns 后，同大小 + utime 保留 mtime 的
+                # 内容替换也会变签名（写文件/改时间戳都会推进 ctime）。
+                sig = (st.st_size, st.st_mtime_ns, st.st_ctime_ns)
             except (ValueError, OSError):
                 rel = None
         hit = _gc.facts_get(cache_tag, rel, sig) if rel is not None else None
@@ -134,10 +136,11 @@ def _scan_module_paths(files, cache_root=None):
             }
             continue
         try:
-            src = p.read_text(encoding="utf-8", errors="replace")
+            raw = p.read_bytes()
         except OSError as e:
             errors.append(f"{p.name}: {e}")
             continue
+        src = raw.decode("utf-8", "replace")
         try:
             # 存量脚本里有非法转义串（Path 字面量），ast.parse 会往 stderr 喷 SyntaxWarning
             with warnings.catch_warnings():
@@ -146,7 +149,7 @@ def _scan_module_paths(files, cache_root=None):
         except (SyntaxError, ValueError) as e:
             errors.append(f"{p.name}: {e}")
             if rel is not None:
-                _gc.facts_put(cache_tag, rel, sig, {"error": str(e)})
+                _gc.facts_put(cache_tag, rel, sig, {"error": str(e), "sha1": bytes_digest(raw, "sha1")})
             continue
         imports = set()
         for n in ast.walk(tree):
@@ -166,7 +169,7 @@ def _scan_module_paths(files, cache_root=None):
                              "line": n.lineno, "doc": _first_doc_line(n)})
         doc = _first_doc_line(tree)
         facts = {"doc": doc, "imports": sorted(i for i in imports if i != stem),
-                 "defs": defs, "text": src}
+                 "defs": defs, "text": src, "sha1": bytes_digest(raw, "sha1")}
         if rel is not None:
             _gc.facts_put(cache_tag, rel, sig, facts)
         mods[stem] = {

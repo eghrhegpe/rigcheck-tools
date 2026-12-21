@@ -279,6 +279,7 @@ infrastructure/ci/mixed_return_baseline.py
 infrastructure/ci/open_ww_baseline.py
 infrastructure/ci/precommit_paths.py
 infrastructure/ci/prune_compat_links.py
+infrastructure/ci/repo_facts.py
 infrastructure/ci/repo_hygiene.py
 infrastructure/ci/reports_root_baseline.py
 infrastructure/ci/rulebench.py
