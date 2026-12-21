@@ -606,6 +606,55 @@ async def task_switch_asset(viewer, data_file, shots: Path):
     return await _page(viewer, url, run)
 
 
+async def task_rapid_asset_switch(viewer, data_file, shots: Path):
+    name = "rapid_asset_switch"
+    url = _defect_url(viewer, data_file)
+    small = viewer.assets["small"]["asset"]
+    target = viewer.assets["large"]["asset"]
+
+    async def run(cdp):
+        await _wait_mark(cdp, "poseRow")
+        await _click(cdp, "#dPoseTable button.pc-row")
+        await _wait_mark(cdp, "defectPainted")
+        before = await _obs(cdp)
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        await cdp.ev("window.__acceptMarks.switchTarget = " + json.dumps(target)
+                     + "; window.__acceptMarks.marks.switchDone = null", await_promise=False, on_error="dict")
+        seq = [target, small, target, small, target]
+        await cdp.ev("""(() => {
+          const seq = %s;
+          const s = document.getElementById('gasset');
+          window.__acceptMarks.marks.action = performance.now();
+          seq.forEach((v, i) => setTimeout(() => {
+            s.value = v;
+            s.dispatchEvent(new Event('change', {bubbles: true}));
+          }, i * 20));
+        })()""" % json.dumps(seq), await_promise=False, on_error="dict")
+        await _wait_mark(cdp, "switchDone")
+        await asyncio.sleep(0.25)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        m = marks.get("marks") or {}
+        duration = (m.get("switchDone") - m.get("action")) if m.get("switchDone") is not None and m.get("action") is not None else None
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        checks = {
+            "sequence_dispatched": seq[-1] == target and len(seq) >= 5,
+            "final_asset_selected": after.get("asset") == target and (after.get("snap") or {}).get("asset") == target,
+            "old_failure_text_gone": "24.5" not in after.get("dSummary", "") and "thigh_R" not in after.get("dSummary", ""),
+            "old_rows_gone": not after.get("dRows"),
+            "old_stage_hidden": after.get("stageHidden") is True,
+            "old_trace_hidden": after.get("hlTraceHidden") is True,
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, [f"激活旧高亮后 20ms 间隔快速交替切换资产 {len(seq)} 次（落点 {target}）"],
+                       duration, duration, after, marks, [str(shot_before), str(shot_after)], checks),
+                "sequence": seq, "before": before, "after": after}
+
+    return await _page(viewer, url, run)
+
+
 async def task_switch_variant(viewer, shots: Path):
     name = "switch_variant"
     url = viewer.url("small")
@@ -887,6 +936,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                 ("locate_pose_evidence", lambda: task_locate_pose_evidence(viewer, shots_dir)),
                 ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
                 ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
+                ("rapid_asset_switch", lambda: task_rapid_asset_switch(viewer, data_file, shots_dir)),
                 ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
                 ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
                 ("valid_evidence_card", run_valid_evidence),

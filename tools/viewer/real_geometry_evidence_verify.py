@@ -8,7 +8,6 @@
   · 舞台三角坐标、浏览器实际叠加层三角形坐标与 OBJ 推导出的缺陷面一致。
 """
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -21,6 +20,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core.mesh_io import load_obj_faces  # noqa: E402
+from paths_hash import bytes_digest, sha256_file  # noqa: E402
 from core.self_intersect import triangulate  # noqa: E402
 
 UNIT_MM = 1000.0
@@ -33,17 +33,9 @@ def _load_obj(path):
     return coords, triangulate(faces).astype(np.int64)
 
 
-def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _faces_sha(triangles):
     flat = np.asarray(triangles, dtype="<u4").reshape(-1)
-    return hashlib.sha256(flat.tobytes()).hexdigest()
+    return bytes_digest(flat.tobytes())
 
 
 def _pt_in_tri(pt, tri, eps):
@@ -162,7 +154,7 @@ def verify_geometry(obj_path, report, stage=None):
     """返回带逐 evidence 明细的复核结果；任何身份/几何不一致都写进 errors。"""
     errors = []
     obj_path = Path(obj_path)
-    full_sha = _sha256_file(obj_path)
+    full_sha = sha256_file(str(obj_path))
     report_sha = str(report.get("src_sha") or "")
     row = next((c for c in (report.get("checks") or [])
                 if isinstance(c, dict) and c.get("code") == "SELF_INTERSECT"), None)
