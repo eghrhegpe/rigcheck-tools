@@ -33,6 +33,7 @@ sys.path.insert(0, str(root))
 
 from bind import bind_audit as ba  # noqa: E402
 from core import anim_action_eval as aae  # noqa: E402
+from core.scene_state_hash import compare_states, full_digest  # noqa: E402
 
 RIG_NAME = "RIG-Metarig"
 META_NAME = "Metarig"
@@ -294,8 +295,7 @@ def snapshot_diff(a, b):
 
 
 def snapshot_digest(snap):
-    raw = json.dumps(snap, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
+    return full_digest(snap, short=16)
 
 
 def pose_digest(world):
@@ -462,7 +462,13 @@ for key, (track, strip_name, action_name) in PLAN_TRACKS.items():
                 ctx_world[key][f] = world_of(rig)
     after = full_snapshot()
     diff = snapshot_diff(before, after)
-    ctx_restored.append({"plan": key, "equal": not diff, "diff": diff[:20]})
+    state_cmp = compare_states(before, after, pose_tol=5e-4)
+    ctx_restored.append({
+        "plan": key, "equal": not diff, "diff": diff[:20],
+        "state_digest_before": snapshot_digest(before),
+        "state_digest_after": snapshot_digest(after),
+        "state": state_cmp,
+    })
 
 ctx_raw_pairs = []
 ctx_raw_by_group = {g: [] for g in GROUPS}
@@ -534,12 +540,14 @@ def audit_call(label, want_arm, frame, inject):
     if out.is_file():
         doc = json.loads(out.read_text(encoding="utf-8"))
     after = full_snapshot()
+    state_after = compare_states(pre, after, pose_tol=5e-4)
     other = 125 if frame != 125 else 149
     steady(other)
     steady(frame)
     scrubbed = full_snapshot()
     diff_after = snapshot_diff(pre, after)
     diff_scrub = snapshot_diff(pre, scrubbed)
+    state_scrub = compare_states(pre, scrubbed, pose_tol=5e-4)
     xtalk = (doc or {}).get("xtalk") or []
     stretch = (doc or {}).get("stretch") or []
     return {
@@ -555,6 +563,11 @@ def audit_call(label, want_arm, frame, inject):
         "skipped_stdout": "AUDIT skipped" in buf.getvalue(),
         "unchanged": not diff_after, "diff": diff_after[:24],
         "scrub_equal": not diff_scrub, "scrub_diff": diff_scrub[:24],
+        "state_digest_before": snapshot_digest(pre),
+        "state_digest_after": snapshot_digest(after),
+        "state_digest_scrubbed": snapshot_digest(scrubbed),
+        "state_after": state_after,
+        "state_scrubbed": state_scrub,
         "pose_digest": pose_digest(world_of(rig)),
         "stdout_tail": buf.getvalue()[-1000:],
     }
@@ -563,7 +576,10 @@ def audit_call(label, want_arm, frame, inject):
 audit_rows = [audit_call(*sc) for sc in SCENARIOS]
 
 configure_rig(tracks=ALL_TRACKS, frame=113)
-final_diff = snapshot_diff(baseline, full_snapshot())
+final_snap = full_snapshot()
+final_diff = snapshot_diff(baseline, final_snap)
+final_state = compare_states(baseline, final_snap, pose_tol=5e-4)
+baseline_digest = snapshot_digest(baseline)
 
 digests = {r["frame"]: r["pose_digest"] for r in full_rows}
 result = {
@@ -585,7 +601,10 @@ result = {
     "fullstack_rows": full_rows,
     "fullstack_distinct_digests": len(set(digests.values())),
     "audit_rows": audit_rows,
-    "final": {"equal": not final_diff, "diff": final_diff[:24]},
+    "baseline_state_digest": baseline_digest,
+    "final": {"equal": not final_diff, "diff": final_diff[:24],
+              "state_digest": snapshot_digest(final_snap),
+              "state": final_state},
 }
 (work / "rigify_nla_result.json").write_text(
     json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

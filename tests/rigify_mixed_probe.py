@@ -25,6 +25,7 @@ work = Path(argv[argv.index("--work") + 1]).resolve()
 sys.path.insert(0, str(root))
 
 from bind import bind_audit as ba  # noqa: E402
+from core.scene_state_hash import full_digest  # noqa: E402
 
 RIG_NAME = "RIG-Metarig"
 META_NAME = "Metarig"
@@ -155,8 +156,7 @@ def snapshot_diff(a, b, tol=1e-4):
 
 
 def snapshot_digest(snap):
-    raw = json.dumps(snap, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
+    return full_digest(snap, short=16)
 
 
 def report_digest(doc):

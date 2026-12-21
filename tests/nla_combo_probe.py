@@ -35,6 +35,7 @@ sys.path.insert(0, str(root))
 
 from bind import bind_audit as ba  # noqa: E402
 from core import anim_action_eval as aae  # noqa: E402
+from core.scene_state_hash import compare_states, full_digest  # noqa: E402
 
 ARM_NAME = "ComboArm"
 OVERLAP = ("DEF-upper_arm.L", "DEF-forearm.L")
@@ -540,7 +541,13 @@ for key in ("base", "mid", "top"):
             }
     after = snapshot_all()
     ok, diff = tolerant_equal(before, after)
-    ctx_restored.append({"plan": key, "equal": ok, "diff": diff})
+    state_cmp = compare_states(before, after, pose_tol=1e-4)
+    ctx_restored.append({
+        "plan": key, "equal": ok, "diff": diff,
+        "state_digest_before": full_digest(before, short=16),
+        "state_digest_after": full_digest(after, short=16),
+        "state": state_cmp,
+    })
 
 # ---------- 4) 直接 Action 参考 ----------
 direct_cache = {}
@@ -832,11 +839,13 @@ def audit_call(label, inject):
         doc = json.loads(out.read_text(encoding="utf-8"))
     after = snapshot_all()
     same, diff = tolerant_equal(snap_base, after)
+    state_after = compare_states(snap_base, after, pose_tol=1e-4)
     other = 137 if frame != 137 else 113
     eval_at(other)
     eval_at(frame)
     scrubbed = snapshot_all()
     scrub_same, scrub_diff = tolerant_equal(snap_base, scrubbed)
+    state_scrub = compare_states(snap_base, scrubbed, pose_tol=1e-4)
     return {
         "label": label, "frame": frame, "inject": inject,
         "rc": rc, "raised": raised, "report_exists": out.is_file(),
@@ -846,6 +855,11 @@ def audit_call(label, inject):
         "digest": digest_report(doc) if doc is not None else None,
         "xtalk_rows": len((doc or {}).get("xtalk") or []),
         "pose_digest": pose_digest(snap_base),
+        "state_digest_before": full_digest(snap_base, short=16),
+        "state_digest_after": full_digest(after, short=16),
+        "state_digest_scrubbed": full_digest(scrubbed, short=16),
+        "state_after": state_after,
+        "state_scrubbed": state_scrub,
         "unchanged": same, "diff": diff,
         "scrub_equal": scrub_same, "scrub_diff": scrub_diff,
         "stdout_tail": buf.getvalue()[-1000:],
@@ -868,11 +882,14 @@ for s in (AUTO_LOW, AUTO_HIGH):
     s.blend_out = 0.0
 reset_pose()
 steady(113)
-final_same, final_diff = tolerant_equal(default_snap, snapshot_all())
+final_snap = snapshot_all()
+final_same, final_diff = tolerant_equal(default_snap, final_snap)
+final_state = compare_states(default_snap, final_snap, pose_tol=1e-4)
 
 result = {
     "fixture": fixture_info,
     "default_anim": default_anim,
+    "default_state_digest": full_digest(default_snap, short=16),
     "auto": {
         "rows": auto_rows,
         "flag_rows": auto_flag_rows,
@@ -898,7 +915,9 @@ result = {
     "mid_naive_rows": mid_naive_rows,
     "composite_rows": comp_rows,
     "audit_rows": audit_rows,
-    "final": {"equal": final_same, "diff": final_diff},
+    "final": {"equal": final_same, "diff": final_diff,
+              "state_digest": full_digest(final_snap, short=16),
+              "state": final_state},
 }
 (work / "nla_combo_result.json").write_text(
     json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

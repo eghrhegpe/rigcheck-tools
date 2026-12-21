@@ -145,6 +145,16 @@ class TestRigifyNlaBlender(unittest.TestCase):
                 self.assertTrue(b["animated_time_driver_kept"], key)
             for rec in res["ctx_restored"]:
                 self.assertTrue(rec["equal"], (rec["plan"], rec["diff"]))
+                st = rec["state"]
+                self.assertTrue(st["equal"] and st["semantic_equal"] and st["pose_equal"],
+                                (rec["plan"], st))
+                self.assertEqual(st["semantic_diff"], [], rec["plan"])
+                self.assertEqual(st["pose_diff"], [], rec["plan"])
+                self.assertEqual(st["semantic_digest_before"],
+                                 st["semantic_digest_after"], rec["plan"])
+                for axis in ("basis", "world"):
+                    self.assertLessEqual(st["pose_max_abs"].get(axis, 0.0), 5e-4,
+                                         (rec["plan"], axis))
 
             st = res["stats"]
             for name in ("timeonly_raw_vs_direct", "context_vs_raw"):
@@ -206,6 +216,16 @@ class TestRigifyNlaBlender(unittest.TestCase):
                 self.assertEqual(c["diff"], [], tag)
                 self.assertTrue(c["scrub_equal"], (tag, c["scrub_diff"]))
                 self.assertEqual(c["scrub_diff"], [], tag)
+                for st in (c["state_after"], c["state_scrubbed"]):
+                    self.assertTrue(st["equal"] and st["semantic_equal"]
+                                    and st["pose_equal"], (tag, st))
+                    self.assertEqual(st["semantic_diff"], [], tag)
+                    self.assertEqual(st["pose_diff"], [], tag)
+                    self.assertEqual(st["semantic_digest_before"],
+                                     st["semantic_digest_after"], tag)
+                    for axis in ("basis", "world"):
+                        self.assertLessEqual(st["pose_max_abs"].get(axis, 0.0), 5e-4,
+                                             (tag, axis))
 
             self.assertEqual(calls["meta_default_113"]["pose_digest"], dig_by_frame[113])
             self.assertEqual(calls["rig_cyclic_125"]["pose_digest"], dig_by_frame[125])
@@ -223,9 +243,16 @@ class TestRigifyNlaBlender(unittest.TestCase):
             self.assertTrue(exc["unchanged"], exc["diff"])
             self.assertEqual(exc["diff"], [])
             self.assertTrue(exc["scrub_equal"], exc["scrub_diff"])
+            for st in (exc["state_after"], exc["state_scrubbed"]):
+                self.assertTrue(st["equal"] and st["semantic_equal"] and st["pose_equal"], st)
+                self.assertEqual(st["semantic_diff"], [])
+                self.assertEqual(st["pose_diff"], [])
 
             self.assertTrue(res["final"]["equal"], res["final"]["diff"])
             self.assertEqual(res["final"]["diff"], [])
+            self.assertTrue(res["final"]["state"]["equal"], res["final"]["state"])
+            self.assertEqual(res["final"]["state"]["semantic_digest_before"],
+                             res["final"]["state"]["semantic_digest_after"])
 
 
 if __name__ == "__main__":

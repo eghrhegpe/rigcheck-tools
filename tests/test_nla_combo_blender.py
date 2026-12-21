@@ -205,6 +205,14 @@ class TestNlaComboBlender(unittest.TestCase):
             for row in res["ctx_restored"]:
                 self.assertTrue(row["equal"], (row["plan"], row["diff"]))
                 self.assertEqual(row["diff"], [], row["plan"])
+                st = row["state"]
+                self.assertTrue(st["equal"] and st["semantic_equal"] and st["pose_equal"],
+                                (row["plan"], st))
+                self.assertEqual(st["semantic_diff"], [], row["plan"])
+                self.assertEqual(st["pose_diff"], [], row["plan"])
+                self.assertEqual(st["semantic_digest_before"],
+                                 st["semantic_digest_after"], row["plan"])
+                self.assertLessEqual(max(st["pose_max_abs"].values()), 1e-4, row["plan"])
 
             srows = res["sampling_rows"]
             self.assertEqual(len(srows), 147)
@@ -299,6 +307,16 @@ class TestNlaComboBlender(unittest.TestCase):
                 self.assertEqual(row["diff"], [], tag)
                 self.assertTrue(row["scrub_equal"], (tag, row["scrub_diff"]))
                 self.assertEqual(row["scrub_diff"], [], tag)
+                for st in (row["state_after"], row["state_scrubbed"]):
+                    self.assertTrue(st["equal"] and st["semantic_equal"]
+                                    and st["pose_equal"], (tag, st))
+                    self.assertEqual(st["semantic_diff"], [], tag)
+                    self.assertEqual(st["pose_diff"], [], tag)
+                    self.assertEqual(st["semantic_digest_before"],
+                                     st["semantic_digest_after"], tag)
+                    self.assertLessEqual(max(st["pose_max_abs"].values()), 1e-4, tag)
+                self.assertEqual(row["state_after"]["semantic_digest_after"],
+                                 row["state_scrubbed"]["semantic_digest_after"], tag)
             self.assertEqual(len({r["digest"] for r in normal}), 1)
             by_label = {r["label"]: r for r in rows}
             varying = ("default_time_f113", "boundary_f149", "cyclic_wrap_f125",
@@ -316,9 +334,15 @@ class TestNlaComboBlender(unittest.TestCase):
             self.assertEqual(exc["diff"], [])
             self.assertTrue(exc["scrub_equal"], exc["scrub_diff"])
             self.assertEqual(exc["scrub_diff"], [])
+            for st in (exc["state_after"], exc["state_scrubbed"]):
+                self.assertTrue(st["equal"] and st["semantic_equal"] and st["pose_equal"], st)
+                self.assertEqual(st["semantic_diff"], [])
+                self.assertEqual(st["pose_diff"], [])
 
             self.assertTrue(res["final"]["equal"], res["final"]["diff"])
             self.assertEqual(res["final"]["diff"], [])
+            self.assertTrue(res["final"]["state"]["equal"], res["final"]["state"])
+            self.assertEqual(res["final"]["state_digest"], res["default_state_digest"])
 
 
 if __name__ == "__main__":
