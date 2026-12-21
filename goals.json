@@ -129,7 +129,7 @@
         "infrastructure/registry/cli_parser.py",
         "core/pose_sweep.py",
         "bind/bind_pose_asset_inventory.py",
-        "bind/pose_evidence_export.py",
+        "bind/bind_pose_evidence_export.py",
         "tools/viewer/pose_evidence_check.py",
         "defect_viewer/js/pose_evidence.js",
         "defect_viewer/js/home.js",

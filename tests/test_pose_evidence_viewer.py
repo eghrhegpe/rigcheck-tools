@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import unittest
-from bind import pose_evidence_export as pe
+from bind import bind_pose_evidence_export as pose_evidence_export as pe
 from tools.viewer import pose_evidence_check as chk
 
 

@@ -53,6 +53,7 @@ bind/bind_lab.py
 bind/bind_pair_scan.py
 bind/bind_pose_asset_inventory.py
 bind/bind_pose_coupling_probe.py
+bind/bind_pose_evidence_export.py
 bind/bind_pose_repair_probe.py
 bind/bind_pose_search_fields_bench.py
 bind/bind_pose_sweep_bench.py
@@ -70,7 +71,6 @@ bind/bind_views.py
 bind/bind_weight_candidate.py
 bind/bind_weight_repair.py
 bind/bind_weight_select.py
-bind/pose_evidence_export.py
 bone/bone_align_audit.py
 bone/bone_census.py
 bone/bone_cover.py

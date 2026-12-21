@@ -1683,7 +1683,7 @@ def apply(T):
         "purpose": "实验入口：纯 Python 合成风险场对照（粗网格/Uniform/Legacy/Risk V2/Sobol/DIRECT/消融）。"}
     T["bind_pose_asset_inventory"] = {"file": "bind/bind_pose_asset_inventory.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "真实资产姿态扫描准入、几何去重、train/dev/blind 划分与 manifest 生成。"}
-    T["pose_evidence_export"] = {"file": "bind/pose_evidence_export.py", "runner": "py", "digest": None, "entry": "raw",
+    T["pose_evidence_export"] = {"file": "bind/bind_pose_evidence_export.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "把 G6 正式判词/影子观察/定位证据导出为 Viewer 三层隔离证据 JSON。"}
     T["pose_evidence_check"] = {"file": "tools/viewer/pose_evidence_check.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "校验姿态证据 JSON 的正式/影子/定位三层隔离契约（离线）。"}
