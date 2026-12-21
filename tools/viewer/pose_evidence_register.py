@@ -74,6 +74,8 @@ def plan_registration(evidence_dir, library_root, status_path):
             asset_doc = json.load(f)
         allowed = sorted(audit._collect_registered_shas(asset_doc, kind))
         row["registered_shas"] = allowed
+        row["registered_source_files"] = audit.registered_source_provenance(
+            asset_doc, library_root, kind)
         if not allowed:
             row["reasons"] = ["registered_source_sha_missing:" + (kind or "unknown")]
             continue

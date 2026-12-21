@@ -246,6 +246,102 @@ def registered_source_issue(asset_doc, ev):
     return "registered_source_mismatch:%s:%s_not_in_asset_files" % (kind, sha[:12] or "missing")
 
 
+def _collect_status_shas(srec, kind):
+    """从 status 记录 files.*.freeze_sha（含 outfits）收集 Viewer 实际用于身份条的 SHA。"""
+    if not isinstance(srec, dict) or not isinstance(srec.get("files"), dict):
+        return set()
+    out = set()
+
+    def walk(node, ctx):
+        if not isinstance(node, dict):
+            return
+        for k, v in node.items():
+            if not isinstance(v, dict):
+                continue
+            child_ctx = k if k in ("blend", "glb") else ctx
+            sha = v.get("freeze_sha")
+            if child_ctx == kind and isinstance(sha, str) and len(sha) == 64:
+                out.add(sha.lower())
+            walk(v, child_ctx)
+
+    walk(srec["files"], "")
+    return out
+
+
+def _file_sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def registered_source_provenance(asset_doc, library_root, kind):
+    """核对 asset.json 登记源件路径：文件是否真在库内、实际字节 SHA 是否等于登记 SHA。
+
+    只读诊断，不改变证据判词；rigcheck-dist 可能只留元数据/冻结点，绑定成品需归档恢复。
+    """
+    if not isinstance(asset_doc, dict) or not library_root or kind not in ("blend", "glb"):
+        return []
+    key, sha_key = kind, kind + "_sha"
+    found = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            p, s = x.get(key), x.get(sha_key)
+            if isinstance(p, str) and p and isinstance(s, str) and len(s) == 64:
+                found.append((p, s.lower()))
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(asset_doc.get("files"))
+    seen, out = set(), []
+    root = os.path.abspath(library_root)
+    for rel, declared in found:
+        if (rel, declared) in seen:
+            continue
+        seen.add((rel, declared))
+        cand = os.path.join(root, rel)
+        if not os.path.isfile(cand):
+            head = os.path.basename(root) + "/"
+            if rel.startswith(head):
+                cand = os.path.join(root, rel[len(head):])
+        exists = os.path.isfile(cand)
+        actual = _file_sha256(cand) if exists else ""
+        out.append({"path": rel, "declared_sha": declared, "exists": exists,
+                    "actual_sha": actual, "matches": bool(exists and actual == declared)})
+    return out
+
+
+def provenance_warnings(asset_doc, library_root, kind):
+    prov = registered_source_provenance(asset_doc, library_root, kind)
+    if not prov:
+        return []
+    if any(x["matches"] for x in prov):
+        return []
+    if any(x["exists"] for x in prov):
+        return ["registered_source_file_sha_mismatch:" + kind]
+    return ["registered_source_file_missing:" + kind]
+
+
+def status_source_issue(srec, ev):
+    """Viewer 首页身份条读 status 记录的 files.freeze_sha；为空/不符时不能算三方一致。"""
+    if not isinstance(srec, dict) or not isinstance(ev, dict):
+        return ""
+    kind = version_kind(((ev.get("asset") or {}).get("version") or {}))
+    shas = _collect_status_shas(srec, kind)
+    if not shas:
+        return "status_source_sha_missing:%s" % (kind or "unknown")
+    sha = str(((ev.get("asset") or {}).get("version") or {}).get("source_sha256") or "").lower()
+    if sha and sha in shas:
+        return ""
+    return "status_source_mismatch:%s:%s_not_in_status_files" % (kind, sha[:12] or "missing")
+
+
 def audit_three_way(ev_by_id, library_root="", status_path=""):
     status_map = _load_status_map(status_path)
     asset_docs = {}
@@ -260,18 +356,29 @@ def audit_three_way(ev_by_id, library_root="", status_path=""):
         status_ev = _evidence_for_asset(srec, aid)
         r = compare_three(asset_ev, status_ev, viewer_ev)
         reg_issue = registered_source_issue(asset_doc, viewer_ev)
+        st_issue = status_source_issue(srec, viewer_ev) if status_ev is not None else ""
         verdict = r["verdict"]
         problems = list(r["problems"])
         if reg_issue:
             problems.append(reg_issue)
             if verdict == "CONSISTENT":
                 verdict = "MISMATCH"
+        if st_issue:
+            problems.append(st_issue)
+            if verdict == "CONSISTENT":
+                verdict = "MISMATCH" if st_issue.startswith("status_source_mismatch") else "UNKNOWN"
+        kind = version_kind(((viewer_ev or {}).get("asset") or {}).get("version") or {})
+        prov = registered_source_provenance(asset_doc, library_root, kind) if asset_doc is not None else []
+        warns = provenance_warnings(asset_doc, library_root, kind) if asset_doc is not None else []
         rows.append({"asset_id": aid, "asset_dir": adir, "verdict": verdict,
                      "states": r["states"], "problems": problems,
                      "registered_source_ok": (not reg_issue) if asset_doc is not None and asset_doc.get("files") else None,
-                     "registered_dir": asset_doc is not None})
+                     "registered_dir": asset_doc is not None,
+                     "registered_source_files": prov,
+                     "provenance_warnings": warns})
     counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("CONSISTENT", "UNKNOWN", "MISMATCH")}
-    return {"rows": rows, "summary": counts}
+    return {"rows": rows, "summary": counts,
+            "provenance_warning_rows": sum(1 for r in rows if r.get("provenance_warnings"))}
 
 
 def _load_evidence_dir(path, assets):

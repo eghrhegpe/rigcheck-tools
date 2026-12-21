@@ -468,12 +468,23 @@ def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None 
     reports = reports_root(tool_root)
     out = []
 
-    def add(stage, role, label, rel=None, note=None, base=None):
+    def _report_logical(hit: Path) -> str:
+        """磁盘报告可能不在 tool_root/reports 下（RIGCHECK_REPORTS_ROOT 外置根）→ 仍输出逻辑路径。"""
+        try:
+            return hit.relative_to(tool_root).as_posix()
+        except ValueError:
+            try:
+                return reports_logical(*hit.relative_to(reports).parts)
+            except ValueError:
+                return hit.as_posix()
+
+    def add(stage, role, label, rel=None, note=None, base=None, actual=None):
         # rel 有两种口径：仓库根相对（`_rigcheck/reports/...` → 工具根）、资产相对
         # （`<资产>/三视图/...` → 资产根）。六仓分治后两者不再是同一个根，按 base 选。
+        # actual：外部 reports 根下文件的真实磁盘路径，避免拿逻辑路径去 tool_root 下误判不存在。
         p = Path(rel) if rel else None
         b = Path(base) if base else root
-        exists = bool(p and (b / p).is_file())
+        exists = bool(actual.is_file()) if actual is not None else bool(p and (b / p).is_file())
         out.append({"stage": stage, "role": role, "label": label,
                     "path": (p.as_posix() if p else None),
                     "url": ("/" + p.as_posix() if exists else None),
@@ -503,6 +514,7 @@ def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None 
     pdir = reports / f"{adir}_parts"
     cover_rel = None
     views = []
+    cover_actual = None
     if pdir.is_dir():
         for mp in sorted(pdir.glob("*_meta.json")):
             try:
@@ -513,13 +525,14 @@ def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None 
             front = next((x for x in pngs if str(x).endswith("_front.png")), None)
             if front and cover_rel is None:
                 cover_rel = reports_logical(f"{adir}_parts", front)
+                cover_actual = pdir / front
             for x in pngs:
                 if (pdir / x).is_file():
                     views.append({"tag": meta.get("tag"), "view": Path(x).stem.split("_")[-1],
                                   "path": reports_logical(f"{adir}_parts", x)})
     add("S1", "cover", "3D 分色正面（封面主图）", cover_rel,
         None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）",
-        base=tool_root)
+        base=tool_root, actual=cover_actual)
     out[-1]["views"] = views[:8]
 
     # ── S1–S2 / S2–S3 / S5：严格 reports/<stage>/<adir>/ ──
@@ -530,8 +543,8 @@ def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None 
     ):
         sub = reports / role / adir
         hit = next((p for p in sorted(sub.glob(pat))), None) if sub.is_dir() else None
-        add(stage, role, label, hit.relative_to(tool_root).as_posix() if hit else None,
-            None if hit else f"无 {role} 读数：{role} 目录为空", base=tool_root)
+        add(stage, role, label, _report_logical(hit) if hit else None,
+            None if hit else f"无 {role} 读数：{role} 目录为空", base=tool_root, actual=hit)
         if hit:
             out[-1]["count"] = len(list(sub.glob(count_pat)))
 

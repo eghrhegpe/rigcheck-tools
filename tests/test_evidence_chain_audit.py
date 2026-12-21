@@ -79,12 +79,58 @@ class TestEvidenceChainAudit(unittest.TestCase):
                 json.dump({"files": {"blend_sha": "b" * 64}, "pose_evidence": ev}, f)
             st = os.path.join(td, "status.json")
             with open(st, "w", encoding="utf-8") as f:
-                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev}]}, f)
+                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev,
+                                       "files": {"blend": {"freeze_sha": "a" * 64}}}]}, f)
             rep = au.audit_three_way({"a": ev}, root, st)
             row = rep["rows"][0]
             self.assertEqual(row["verdict"], "MISMATCH")
             self.assertFalse(row["registered_source_ok"])
             self.assertTrue(any(p.startswith("registered_source_mismatch:")
+                                for p in row["problems"]))
+
+    def test_registered_source_provenance_existing_missing_and_mismatch(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "dist")
+            os.makedirs(os.path.join(root, "blend"))
+            fp = os.path.join(root, "blend", "a.blend")
+            with open(fp, "wb") as f:
+                f.write(b"abc")
+            import hashlib
+            good = hashlib.sha256(b"abc").hexdigest()
+            doc = {"files": {"blend": "blend/a.blend", "blend_sha": good}}
+            prov = au.registered_source_provenance(doc, root, "blend")
+            self.assertEqual(len(prov), 1)
+            self.assertTrue(prov[0]["exists"] and prov[0]["matches"])
+            self.assertEqual(au.provenance_warnings(doc, root, "blend"), [])
+            doc["files"]["blend_sha"] = "b" * 64
+            prov = au.registered_source_provenance(doc, root, "blend")
+            self.assertFalse(prov[0]["matches"])
+            self.assertEqual(au.provenance_warnings(doc, root, "blend"),
+                             ["registered_source_file_sha_mismatch:blend"])
+            os.unlink(fp)
+            prov = au.registered_source_provenance(doc, root, "blend")
+            self.assertFalse(prov[0]["exists"])
+            self.assertEqual(au.provenance_warnings(doc, root, "blend"),
+                             ["registered_source_file_missing:blend"])
+
+    def test_three_way_refuses_consistent_when_status_files_missing_or_stale(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "dist"); os.makedirs(os.path.join(root, "角色甲"))
+            ev = _ev()
+            with open(os.path.join(root, "角色甲", "asset.json"), "w", encoding="utf-8") as f:
+                json.dump({"files": {"blend_sha": "a" * 64}, "pose_evidence": ev}, f)
+            st = os.path.join(td, "status.json")
+            with open(st, "w", encoding="utf-8") as f:
+                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev}]}, f)
+            row = au.audit_three_way({"a": ev}, root, st)["rows"][0]
+            self.assertEqual(row["verdict"], "UNKNOWN")
+            self.assertTrue(any(p == "status_source_sha_missing:blend" for p in row["problems"]))
+            with open(st, "w", encoding="utf-8") as f:
+                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev,
+                                       "files": {"blend": {"freeze_sha": "b" * 64}}}]}, f)
+            row = au.audit_three_way({"a": ev}, root, st)["rows"][0]
+            self.assertEqual(row["verdict"], "MISMATCH")
+            self.assertTrue(any(p.startswith("status_source_mismatch:")
                                 for p in row["problems"]))
 
     def test_multi_asset_dir_uses_id_map_without_cross_leak(self):
@@ -104,7 +150,8 @@ class TestEvidenceChainAudit(unittest.TestCase):
                 json.dump({"pose_evidence": ev}, f)
             st = os.path.join(td, "status.json")
             with open(st, "w", encoding="utf-8") as f:
-                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev}]}, f)
+                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev,
+                                       "files": {"blend": {"freeze_sha": "a" * 64}}}]}, f)
             ok = au.audit_three_way({"a": ev}, library_root=root, status_path=st)
             self.assertEqual(ok["summary"]["CONSISTENT"], 1)
             with open(os.path.join(root, "角色甲", "asset.json"), "w", encoding="utf-8") as f:

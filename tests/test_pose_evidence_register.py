@@ -48,6 +48,7 @@ class TestPoseEvidenceRegister(unittest.TestCase):
             self.assertIn("unregistered_asset_dir", by["bing"]["reasons"])
             self.assertFalse(os.path.exists(os.path.join(root, "角色丙")))
             self.assertEqual(by["yi"]["status"], "eligible")
+            self.assertEqual(by["yi"]["registered_source_files"], [])
             for r in rows:
                 r["_evidence_dir"] = evd
             ar = reg.apply_registration(rows, root, st)
