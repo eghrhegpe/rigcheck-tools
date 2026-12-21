@@ -283,6 +283,122 @@ class WhiteboxP2Audit(unittest.TestCase):
         md = p2.to_markdown(doc)
         self.assertIn("双路独立盲标合并", md)
 
+    def test_third_party_arbitration_resolves_dispute_without_overwriting_labels(self):
+        sheet = _sheet()
+        its = _items_by_cid(sheet)
+
+        def pending(item, label, who):
+            return _rec(item, label, annotator=who, reviewer="",
+                        review_status="pending", annotator_label=label)
+
+        pass_a = {
+            its["PART#0"]["id"]: pending(its["PART#0"], "T", "alice"),
+            its["PART#1"]["id"]: pending(its["PART#1"], "A", "alice"),
+            its["PART#2"]["id"]: pending(its["PART#2"], "T", "alice"),
+            its["PART#3"]["id"]: pending(its["PART#3"], "T", "alice"),
+        }
+        pass_b = {
+            its["PART#0"]["id"]: pending(its["PART#0"], "T", "bob"),
+            its["PART#1"]["id"]: pending(its["PART#1"], "A", "bob"),
+            its["PART#2"]["id"]: pending(its["PART#2"], "T", "bob"),
+            its["PART#3"]["id"]: pending(its["PART#3"], "A", "bob"),
+        }
+        arbitration = {
+            its["PART#3"]["id"]: {
+                "candidate_ref": its["PART#3"]["candidate_ref"],
+                "annotator_label": "T",
+                "reviewer_label": "A",
+                "arbitrator": "carol",
+                "final_label": "A",
+                "reason": "复核后确认该面片属于合理结构",
+                "timestamp": "2026-12-21T10:00:00+08:00",
+            }
+        }
+        doc = p2.build_audit(sheet, pass_a, second_labels=pass_b,
+                             arbitration=arbitration, active_limit=0)
+        part = doc["rules"]["PART_WARN"]
+        self.assertEqual(part["complete_frame"], True)
+        self.assertAlmostEqual(part["precision"], 0.5)
+        self.assertEqual((part["T"], part["A"], part["needs_recheck"]), (2, 2, 0))
+        arb = doc["arbitration"]
+        self.assertEqual((arb["submitted"], arb["applied"], arb["rejected"]), (1, 1, 0))
+        self.assertEqual(arb["adopted_reviewer"], 1)
+        self.assertEqual(arb["adopted_annotator"], 0)
+        self.assertEqual(arb["third_label"], 0)
+        self.assertEqual((arb["changed_vs_annotator"], arb["changed_vs_reviewer"]), (1, 0))
+        self.assertEqual(arb["disagreements_total"], 1)
+        self.assertEqual(arb["arbitration_rate"], 1.0)
+        applied = arb["applied_records"][0]
+        self.assertEqual((applied["annotator_label"], applied["reviewer_label"],
+                          applied["arbitrator"], applied["final_label"]),
+                         ("T", "A", "carol", "A"))
+        dis = doc["agreement"]["disagreements"][0]
+        self.assertEqual((dis["annotator_label"], dis["reviewer_label"],
+                          dis["final_label"], dis["arbitrated"]),
+                         ("T", "A", "A", True))
+        md = p2.to_markdown(doc)
+        self.assertIn("第三人仲裁记录", md)
+        self.assertIn("carol", md)
+
+    def test_arbitration_rejects_non_independent_or_inconsistent_records(self):
+        sheet = _sheet()
+        its = _items_by_cid(sheet)
+
+        def pending(item, label, who):
+            return _rec(item, label, annotator=who, reviewer="",
+                        review_status="pending", annotator_label=label)
+
+        its["BURIED#0-1"]["target_shell_audit"] = {
+            "exec": "UNVERIFIED", "reason": "target_audit_budget"}
+        pass_a = {
+            its["PART#1"]["id"]: pending(its["PART#1"], "T", "alice"),
+            its["PART#2"]["id"]: pending(its["PART#2"], "T", "alice"),
+            its["PART#3"]["id"]: pending(its["PART#3"], "T", "alice"),
+            its["BURIED#0-1"]["id"]: pending(its["BURIED#0-1"], "T", "alice"),
+        }
+        pass_b = {
+            its["PART#1"]["id"]: pending(its["PART#1"], "A", "bob"),
+            its["PART#2"]["id"]: pending(its["PART#2"], "T", "bob"),
+            its["PART#3"]["id"]: pending(its["PART#3"], "A", "bob"),
+            its["BURIED#0-1"]["id"]: pending(its["BURIED#0-1"], "A", "bob"),
+        }
+        base3 = {
+            "candidate_ref": its["PART#3"]["candidate_ref"],
+            "annotator_label": "T",
+            "reviewer_label": "A",
+            "arbitrator": "carol",
+            "final_label": "A",
+            "reason": "确认",
+            "timestamp": "2026-12-21T10:00:00+08:00",
+        }
+        bad = [
+            dict(base3, arbitrator="bob"),  # 仲裁人 = 复核人
+            dict(base3, reviewer_label="?"),  # 与原始两路标签不一致
+            dict(base3, candidate_id=its["PART#3"]["id"],
+                 candidate_ref="tampered-ref"),
+            dict(base3, reason=""),
+            dict(base3, candidate_id=its["PART#2"]["id"],
+                 candidate_ref=its["PART#2"]["candidate_ref"]),  # 一致样本不应仲裁
+            dict(base3, candidate_id=its["BURIED#0-1"]["id"],
+                 candidate_ref=its["BURIED#0-1"]["candidate_ref"]),  # 参考壳未核验
+        ]
+        doc = p2.build_audit(sheet, pass_a, second_labels=pass_b,
+                             arbitration=bad, active_limit=0)
+        arb = doc["arbitration"]
+        self.assertEqual((arb["submitted"], arb["applied"], arb["rejected"]), (6, 0, 6))
+        self.assertEqual(
+            [e["reason"] for e in arb["errors"]],
+            ["arbitrator_must_be_third_party", "labels_mismatch_with_source",
+             "candidate_ref_mismatch", "missing_reason_or_timestamp",
+             "not_needs_recheck", "target_shell_unverified"])
+        self.assertEqual(doc["rules"]["BURIED_SHEET"]["verified"], 0)
+        self.assertEqual(doc["rules"]["BURIED_SHEET"]["needs_recheck"], 1)
+        part = doc["rules"]["PART_WARN"]
+        self.assertEqual(part["needs_recheck"], 2)
+        self.assertEqual(part["verified"], 1)
+        self.assertFalse(part["complete_frame"])
+        self.assertIsNone(part["precision"])
+
     def test_active_queue_coverage_gap_and_adjudication_queue(self):
         sheet = _sheet()
         its = _items_by_cid(sheet)

@@ -14,6 +14,9 @@
   没有真实人工真值时，precision / recall 均为 null。
 - 支持 `--labels passA.json --second-labels passB.json` 合并两路独立盲标：
   两人标签一致→reviewed VERIFIED；不一致→needs_recheck（保留双方标签供仲裁/一致性分析）。
+- 支持 `--arbitration arbitration.json`：独立第三人记录，字段为
+  `{candidate_ref, annotator_label, reviewer_label, arbitrator, final_label, reason, timestamp}`；
+  不覆盖原始两路标签，只把有效仲裁合并为最终 VERIFIED 并统计仲裁率/采纳/改判。
 - 主动抽样队列只用于发现高信息量样本与误差归因，**不得**直接用于估计总体精确率/患病率；
   CONTROL 是固定概率样本，必须整套复核，不能挑选高信息量子集做 HT 估计。
 - 不修改资产、报告、生产检测规则与阈值。
@@ -255,7 +258,9 @@ def _agreement(states):
         row = {"id": s["id"], "rule": s["row"]["item"].get("rule"),
                "candidate_ref": rec.get("candidate_ref"),
                "annotator_label": a, "reviewer_label": b,
-               "review_status": rec.get("review_status")}
+               "review_status": rec.get("review_status"),
+               "arbitrated": bool(rec.get("arbitration")),
+               "final_label": rec.get("label") if rec.get("arbitration") else None}
         pairs.append((a, b, row))
         if a != b:
             disagreements.append(row)
@@ -538,12 +543,152 @@ def merge_pass_labels(sheet, pass_a, pass_b):
     return out, stats
 
 
-def build_audit(sheet, labels=None, second_labels=None,
+ARBITRATION_FIELDS = ("candidate_ref", "annotator_label", "reviewer_label",
+                      "arbitrator", "final_label", "reason", "timestamp")
+
+
+def _iter_arbitrations(raw):
+    """接受 list[record] 或 {candidate_id: record}；也接受单条记录。"""
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        if "candidate_ref" in raw or "final_label" in raw:
+            return [raw]
+        out = []
+        for key, val in raw.items():
+            if isinstance(val, dict):
+                rec = dict(val)
+                rec.setdefault("candidate_id", key)
+                out.append(rec)
+            else:
+                out.append(val)
+        return out
+    if isinstance(raw, list):
+        return list(raw)
+    return [raw]
+
+
+def apply_arbitrations(sheet, states, raw):
+    """将独立第三方仲裁记录合并到两路分歧样本；不覆盖原始两路标签。"""
+    rows = {s["id"]: s["row"] for s in states}
+    by_ref = defaultdict(list)
+    for s in states:
+        ref = s["row"]["item"].get("candidate_ref")
+        if ref:
+            by_ref[ref].append(s["id"])
+    by_id = {s["id"]: s for s in states}
+    updated = {s["id"]: dict(s) for s in states}
+    stats = {"submitted": 0, "applied": 0, "rejected": 0,
+             "adopted_annotator": 0, "adopted_reviewer": 0, "third_label": 0,
+             "changed_vs_annotator": 0, "changed_vs_reviewer": 0,
+             "applied_records": [], "errors": []}
+    seen = set()
+    if raw is None:
+        stats["not_submitted"] = True
+        return list(updated.values()), stats
+    for idx, arb in enumerate(_iter_arbitrations(raw)):
+        stats["submitted"] += 1
+
+        def _reject(reason, cid=None, ref=None):
+            stats["rejected"] += 1
+            stats["errors"].append({"index": idx, "candidate_id": cid,
+                                    "candidate_ref": ref, "reason": reason})
+
+        if not isinstance(arb, dict):
+            _reject("not_object")
+            continue
+        cref = arb.get("candidate_ref")
+        cid = arb.get("candidate_id") or arb.get("id")
+        if cid not in rows and cref:
+            matches = by_ref.get(cref) or []
+            if len(matches) == 1:
+                cid = matches[0]
+        if cid not in rows:
+            _reject("unknown_candidate", cid, cref)
+            continue
+        row = rows[cid]
+        item = row["item"]
+        if not cref or cref != item.get("candidate_ref"):
+            _reject("candidate_ref_mismatch", cid, cref)
+            continue
+        if cid in seen:
+            _reject("duplicate_arbitration", cid, cref)
+            continue
+        state = by_id[cid]
+        if state["state"] != "NEEDS_RECHECK":
+            _reject("not_needs_recheck", cid, cref)
+            continue
+        if target_shell_review_issue(item):
+            _reject("target_shell_unverified", cid, cref)
+            continue
+        rec = state["rec"] if isinstance(state["rec"], dict) else {}
+        a = arb.get("annotator_label")
+        b = arb.get("reviewer_label")
+        final = arb.get("final_label")
+        if a not in VALID_LABELS or b not in VALID_LABELS or final not in VALID_LABELS:
+            _reject("invalid_label", cid, cref)
+            continue
+        if a == b:
+            _reject("not_a_disagreement", cid, cref)
+            continue
+        if rec.get("annotator_label") != a or rec.get("reviewer_label") != b:
+            _reject("labels_mismatch_with_source", cid, cref)
+            continue
+        ann = str(rec.get("annotator") or "").strip()
+        rev = str(rec.get("reviewer") or "").strip()
+        arbiter = str(arb.get("arbitrator") or "").strip()
+        if (not ann or not rev or ann.casefold() == rev.casefold()
+                or not arbiter
+                or arbiter.casefold() in (ann.casefold(), rev.casefold())):
+            _reject("arbitrator_must_be_third_party", cid, cref)
+            continue
+        reason = str(arb.get("reason") or "").strip()
+        timestamp = str(arb.get("timestamp") or "").strip()
+        if not reason or not timestamp:
+            _reject("missing_reason_or_timestamp", cid, cref)
+            continue
+        record = {
+            "candidate_ref": cref,
+            "annotator_label": a,
+            "reviewer_label": b,
+            "arbitrator": arbiter,
+            "final_label": final,
+            "reason": reason,
+            "timestamp": timestamp,
+        }
+        resolved = dict(rec)
+        resolved.update({
+            "label": final,
+            "review_status": "reviewed",
+            "label_source": "arbitration",
+            "arbitration": record,
+        })
+        updated[cid] = {"row": row, "id": cid, "rec": resolved,
+                        "state": "VERIFIED", "reason": "arbitrated"}
+        seen.add(cid)
+        stats["applied"] += 1
+        if final == a:
+            stats["adopted_annotator"] += 1
+        elif final == b:
+            stats["adopted_reviewer"] += 1
+        else:
+            stats["third_label"] += 1
+        if final != a:
+            stats["changed_vs_annotator"] += 1
+        if final != b:
+            stats["changed_vs_reviewer"] += 1
+        stats["applied_records"].append(dict(
+            record, candidate_id=cid, rule=item.get("rule")))
+    return list(updated.values()), stats
+
+
+def build_audit(sheet, labels=None, second_labels=None, arbitration=None,
                 active_limit=30, seed="20261221"):
     labels, merge_stats = merge_pass_labels(sheet, labels or {}, second_labels or {})
     thresholds = _thresholds()
     rows = _sheet_items(sheet)
     states = _audit_frame(rows, labels)
+    states, arbitration_stats = apply_arbitrations(sheet, states, arbitration)
     rules = _rule_audit(states, thresholds)
     # 只有身份/引用一致且仍属 VERIFIED/PENDING/NEEDS_RECHECK 的记录交给 score_alert_items；
     # 身份拒绝/未核验记录故意省略，让 CONTROL HT 因 unlabeled 而保持 null。
@@ -571,6 +716,11 @@ def build_audit(sheet, labels=None, second_labels=None,
             "ht_withheld_reason": control_score.get("overall_recall_withheld_reason"),
         })
     recall = _category_recall(rules, control_score or {})
+    agreement = _agreement(states)
+    disputes = len(agreement.get("disagreements") or [])
+    arbitration_stats["disagreements_total"] = disputes
+    arbitration_stats["arbitration_rate"] = (
+        round(arbitration_stats["applied"] / float(disputes), 4) if disputes else None)
     frame = {
         "candidates": len(states),
         "verified": sum(1 for s in states if s["state"] == "VERIFIED"),
@@ -590,7 +740,8 @@ def build_audit(sheet, labels=None, second_labels=None,
         "label_merge": merge_stats,
         "rules": rules,
         "category_recall": {"part": recall},
-        "agreement": _agreement(states),
+        "agreement": agreement,
+        "arbitration": arbitration_stats,
         "error_attribution": _error_attribution(states, thresholds),
         "active_sampling": _active_queue(states, thresholds,
                                          limit=active_limit, seed=seed),
@@ -664,7 +815,37 @@ def to_markdown(doc):
         for d in ag["disagreements"][:50]:
             lines.append("| `%s` | %s | %s | %s |" % (
                 d["id"], d["rule"], d["annotator_label"], d["reviewer_label"]))
-    lines += ["", "## 4. 误差归因（已复核样本，按几何分层）", ""]
+    arb = doc.get("arbitration") or {}
+    lines += ["", "## 4. 第三人仲裁记录", ""]
+    if arb.get("submitted"):
+        lines += [
+            "- 提交 %d；生效 %d；驳回 %d；双人分歧 %d；仲裁覆盖率 %s" % (
+                arb.get("submitted", 0), arb.get("applied", 0),
+                arb.get("rejected", 0), arb.get("disagreements_total", 0),
+                _fmt_pct(arb.get("arbitration_rate"))),
+            "- 采纳标注人 %d；采纳复核人 %d；第三方新标签 %d；改判（相对标注人 %d / 相对复核人 %d）" % (
+                arb.get("adopted_annotator", 0), arb.get("adopted_reviewer", 0),
+                arb.get("third_label", 0), arb.get("changed_vs_annotator", 0),
+                arb.get("changed_vs_reviewer", 0)),
+        ]
+        if arb.get("applied_records"):
+            lines += ["", "| 候选 | 规则 | 标注人 | 复核人 | 仲裁人 | 最终标签 | 理由 | 时间 |",
+                      "|---|---|---|---|---|---|---|---|"]
+            for rec in arb["applied_records"][:50]:
+                lines.append("| `%s` | %s | %s | %s | %s | %s | %s | %s |" % (
+                    rec.get("candidate_id"), rec.get("rule"),
+                    rec.get("annotator_label"), rec.get("reviewer_label"),
+                    rec.get("arbitrator"), rec.get("final_label"),
+                    rec.get("reason"), rec.get("timestamp")))
+        if arb.get("errors"):
+            lines += ["", "**被驳回的仲裁记录**："]
+            for e in arb["errors"][:20]:
+                lines.append("- `%s`：%s" % (
+                    e.get("candidate_id") or e.get("candidate_ref") or "?",
+                    e.get("reason")))
+    else:
+        lines.append("暂无仲裁记录（分歧保留在原两路标签与 needs_recheck 队列中）。")
+    lines += ["", "## 5. 误差归因（已复核样本，按几何分层）", ""]
     if doc["error_attribution"]:
         lines += ["| 规则 | 分层 | T | A | ? | 已决定 | 观测误报率 |",
                   "|---|---|---|---|---|---|---|"]
@@ -675,7 +856,7 @@ def to_markdown(doc):
     else:
         lines.append("暂无已双人复核样本，无法归因。")
     act = doc["active_sampling"]
-    lines += ["", "## 5. 下一批主动复核队列（仅用于误差发现）", "",
+    lines += ["", "## 6. 下一批主动复核队列（仅用于误差发现）", "",
               "- %s" % act["note"], "- %s" % act["control_sampling"]["note"],
               "- CONTROL 进度：%d/%d 已复核" % (
                   act["control_sampling"]["verified"], act["control_sampling"]["total"]),
@@ -696,7 +877,7 @@ def to_markdown(doc):
             lines.append("- `%s`（%s）：%s / %s" % (
                 a["id"], a["rule"], a.get("annotator_label") or "—",
                 a.get("reviewer_label") or "—"))
-    lines += ["", "## 6. 边界声明", ""]
+    lines += ["", "## 7. 边界声明", ""]
     lines += ["- %s" % b for b in doc["boundaries"]]
     return "\n".join(lines).rstrip() + "\n"
 
@@ -708,6 +889,8 @@ def main(argv=None):
     ap.add_argument("--labels", default=None, help="工作台导出的标注 JSON（可选）")
     ap.add_argument("--second-labels", default=None,
                     help="第二路独立盲标 export（各自 --out 导出）；合并为 reviewed/needs_recheck")
+    ap.add_argument("--arbitration", default=None,
+                    help="独立第三人仲裁 JSON（list 或 {candidate_id: record}）")
     ap.add_argument("--active-limit", type=int, default=30,
                     help="主动复核队列条数（0=不生成队列）")
     ap.add_argument("--seed", default="20261221", help="主动队列同分时的稳定排序种子")
@@ -721,7 +904,10 @@ def main(argv=None):
     second = {}
     if a.second_labels:
         second = json.loads(Path(a.second_labels).read_text(encoding="utf-8"))
-    doc = build_audit(sheet, labels, second_labels=second,
+    arbitration = None
+    if a.arbitration:
+        arbitration = json.loads(Path(a.arbitration).read_text(encoding="utf-8"))
+    doc = build_audit(sheet, labels, second_labels=second, arbitration=arbitration,
                       active_limit=a.active_limit, seed=a.seed)
     if a.json_out:
         write_json(a.json_out, doc, indent=1)
