@@ -119,6 +119,43 @@
         "tests.test_bind_gate",
         "tests.test_dep_direction"
       ]
+    },
+    "G8": {
+      "title": "G6 影子验证正式透传、12 资产真实清单扩展与 Viewer 三层姿态证据展示",
+      "files": [
+        "bind/bind_flow_support.py",
+        "bind/bind_gate.py",
+        "run.py",
+        "infrastructure/registry/cli_parser.py",
+        "core/pose_sweep.py",
+        "bind/bind_pose_asset_inventory.py",
+        "bind/pose_evidence_export.py",
+        "tools/viewer/pose_evidence_check.py",
+        "defect_viewer/js/pose_evidence.js",
+        "defect_viewer/js/home.js",
+        "tests/test_bind_flow_support.py",
+        "tests/test_bind_gate_shadow.py",
+        "tests/test_bind_pose_asset_inventory.py",
+        "tests/test_pose_evidence_export.py",
+        "tests/test_pose_evidence_viewer.py"
+      ],
+      "evidence": "26d9d27d",
+      "tests": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_bind_flow_support",
+        "tests.test_bind_gate_shadow",
+        "tests.test_bind_pose_asset_inventory",
+        "tests.test_pose_evidence_export",
+        "tests.test_pose_evidence_viewer",
+        "tests.test_pose_sweep_search",
+        "tests.test_bind_gate",
+        "tests.test_pose_sweep_adaptive",
+        "tests.test_pose_sweep_risk",
+        "tests.test_pose_sweep_risk_fields",
+        "tests.test_dep_direction"
+      ]
     }
   }
 }
