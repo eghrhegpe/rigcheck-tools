@@ -116,3 +116,17 @@ def evidence_roles(evidence):
         "shadow_never_changes_formal": iso.get("shadow_never_changes_formal_verdict") is True,
     }
 
+def load_evidence_by_id(assets, evidence_dir):
+    """按资产清单逐项读取 pose_evidence_<id>.json；缺失或坏文件不写入映射。"""
+    out = {}
+    for a in assets or []:
+        if not isinstance(a, dict):
+            continue
+        aid = a.get("asset_id") or ""
+        p = os.path.join(evidence_dir, "pose_evidence_%s.json" % aid) if evidence_dir else ""
+        if p and os.path.isfile(p):
+            doc = read_json_dict(p)
+            if doc:
+                out[aid] = doc
+    return out
+

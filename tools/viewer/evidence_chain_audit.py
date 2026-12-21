@@ -12,7 +12,6 @@
      缺失证据必须是 unknown/missing，不能当作 OK，登记源版本不符判 MISMATCH。
 """
 import argparse
-import json
 import os
 import sys
 
@@ -21,7 +20,10 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.evidence_version import version_issue, version_kind  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
-from tools.viewer.evidence_identity import evidence_roles, registered_source_entries  # noqa: E402
+from proc_io import read_json_dict  # noqa: E402
+from tools.viewer.evidence_identity import (  # noqa: E402
+    evidence_roles, load_evidence_by_id, registered_source_entries,
+)
 from rigcheck_util import write_json  # noqa: E402
 
 
@@ -202,8 +204,7 @@ def compare_three(asset_ev, status_ev, viewer_ev):
 def _load_status_map(path):
     if not path or not os.path.isfile(path):
         return {}
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc = read_json_dict(path)
     return {str(a.get("dir") or ""): a for a in (doc.get("assets") or []) if isinstance(a, dict)}
 
 
@@ -213,8 +214,7 @@ def _load_asset_doc(library_root, asset_dir):
     fp = os.path.join(library_root, asset_dir, "asset.json")
     if not os.path.isfile(fp):
         return None
-    with open(fp, encoding="utf-8") as f:
-        return json.load(f)
+    return read_json_dict(fp)
 
 
 def evidence_for_asset(doc, asset_id):
@@ -399,19 +399,6 @@ def audit_three_way(ev_by_id, library_root="", status_path=""):
     return {"rows": rows, "summary": counts,
             "provenance_warning_rows": sum(1 for r in rows if r.get("provenance_warnings"))}
 
-def _load_evidence_dir(path, assets):
-    out = {}
-    if not path or not os.path.isdir(path):
-        return out
-    for a in assets:
-        aid = a.get("asset_id") or ""
-        fp = os.path.join(path, "pose_evidence_%s.json" % aid)
-        if os.path.isfile(fp):
-            with open(fp, encoding="utf-8") as f:
-                out[aid] = json.load(f)
-    return out
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
@@ -420,9 +407,8 @@ def main(argv=None):
     ap.add_argument("--status", default="", help="可选：status.json，按 dir 核对 status.json 的 pose_evidence")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
-    with open(a.manifest, encoding="utf-8") as f:
-        manifest = json.load(f)
-    ev = _load_evidence_dir(a.evidence_dir, manifest.get("assets") or [])
+    manifest = read_json_dict(a.manifest)
+    ev = load_evidence_by_id(manifest.get("assets") or [], a.evidence_dir)
     cov = audit_coverage(manifest, ev)
     # 三来源一致性：以 evidence 同时充当登记/状态快照做基线自检；有差异用例由单测覆盖。
     consistency = []

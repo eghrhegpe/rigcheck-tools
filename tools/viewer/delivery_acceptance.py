@@ -33,7 +33,9 @@ from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from tools.viewer import evidence_chain_audit as eca  # noqa: E402
 from tools.viewer import evidence_sha_closure as esc  # noqa: E402
-from tools.viewer.evidence_identity import evidence_roles, source_tracked_in_git  # noqa: E402
+from tools.viewer.evidence_identity import (  # noqa: E402
+    evidence_roles, load_evidence_by_id, source_tracked_in_git,
+)
 
 
 def verdict_binding(evidence, closure_row):
@@ -77,16 +79,6 @@ def verdict_binding(evidence, closure_row):
         "bound_to_source": bool(source_bound and formal_authority and formal_verdict),
         "problems": problems,
     }
-
-
-def _load_evidence_by_id(manifest, evidence_dir):
-    ev_by_id = {}
-    for a in manifest.get("assets") or []:
-        aid = a.get("asset_id") or ""
-        p = os.path.join(evidence_dir, "pose_evidence_%s.json" % aid) if evidence_dir else ""
-        if p and os.path.isfile(p):
-            ev_by_id[aid] = read_json_dict(p)
-    return ev_by_id
 
 
 def _evaluate_asset(row, ev, three_row, library_root):
@@ -151,7 +143,7 @@ def _evaluate_asset(row, ev, three_row, library_root):
 
 def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
     closure = esc.audit(manifest, evidence_dir, reports_root, library_root)
-    ev_by_id = _load_evidence_by_id(manifest, evidence_dir)
+    ev_by_id = load_evidence_by_id(manifest.get("assets") or [], evidence_dir)
     three = eca.audit_three_way(ev_by_id, library_root=library_root, status_path=status_path)
     three_by_id = {r.get("asset_id"): r for r in three.get("rows") or []}
     status_doc = read_json_dict(status_path) if status_path else {}

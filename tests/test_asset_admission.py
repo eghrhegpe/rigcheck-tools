@@ -6,7 +6,9 @@ import tempfile
 import unittest
 
 from tools.viewer import asset_admission as aa
-from tools.viewer.evidence_identity import evidence_roles, registered_source_entries
+from tools.viewer.evidence_identity import (
+    evidence_roles, load_evidence_by_id, registered_source_entries,
+)
 
 HASH_A = "a" * 64
 HASH_B = "b" * 64
@@ -158,6 +160,16 @@ class TestAssetAdmission(unittest.TestCase):
         self.assertEqual([(e["path"], e["sha"]) for e in glb], [("a.glb", "b" * 64)])
         self.assertEqual(registered_source_entries(doc, "obj"), [])
         self.assertEqual(registered_source_entries(None, "blend"), [])
+
+    def test_load_evidence_by_id_skips_missing_bad_and_non_mapping(self):
+        with tempfile.TemporaryDirectory() as td:
+            _write(os.path.join(td, "pose_evidence_a.json"), {"schema": "pose_evidence_v1"})
+            with open(os.path.join(td, "pose_evidence_b.json"), "w", encoding="utf-8") as fh:
+                fh.write("{broken")
+            out = load_evidence_by_id(
+                [{"asset_id": "a"}, {"asset_id": "b"}, {"asset_id": "c"}, None], td)
+            self.assertEqual(list(out), ["a"])
+            self.assertEqual(out["a"]["schema"], "pose_evidence_v1")
 
     def test_evidence_roles_shared_policy_handles_malformed(self):
         roles = evidence_roles(None)
