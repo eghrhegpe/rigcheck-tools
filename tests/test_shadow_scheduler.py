@@ -97,6 +97,26 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(SS._confidence_counts(profiles),
                          {"high": 1, "medium": 0, "low": 2, "none": 0})
 
+    def test_history_backed_requires_real_numeric_history_and_splits_lanes(self):
+        hist = {"tests": {"tests/test_a.py": {
+            "sample_count": 0, "skipped_count": 2, "notest_count": 1,
+            "duration_p50": None, "duration_p95": None, "failure_rate": None,
+        }}}
+        profiles = SS.build_resource_profiles(self.snap, hist)
+        pa = profiles["tests/test_a.py"]
+        self.assertFalse(pa["history_backed"])
+        self.assertEqual(pa["history_confidence"], "none")
+        lane = SS._profile_lane_summary({
+            "a": {"requires_blender": False, "history_backed": True,
+                  "duration_source": "history"},
+            "b": {"requires_blender": True, "history_backed": False,
+                  "duration_source": "weight_estimate"},
+        })
+        self.assertEqual(lane["python"],
+                         {"total": 1, "history_backed": 1, "history_duration": 1})
+        self.assertEqual(lane["blender"],
+                         {"total": 1, "history_backed": 0, "history_duration": 0})
+
     def test_shadow_layers_and_no_official_coverage_change(self):
         schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
         self.assertTrue(schedule["shadow_only"])
@@ -199,6 +219,10 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(cmp["profile_summary"], {
             "total": 3, "history_backed": 0, "history_duration": 0,
             "history_confidence": {"high": 0, "medium": 0, "low": 0, "none": 3},
+            "by_lane": {
+                "python": {"total": 3, "history_backed": 0, "history_duration": 0},
+                "blender": {"total": 0, "history_backed": 0, "history_duration": 0},
+            },
         })
 
     def test_combine_actual_records_filters_baseline_run_and_dedupes(self):

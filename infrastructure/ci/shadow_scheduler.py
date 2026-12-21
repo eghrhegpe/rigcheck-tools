@@ -64,6 +64,24 @@ def _confidence_counts(profiles: dict) -> dict:
     return counts
 
 
+def _profile_lane_summary(profiles: dict) -> dict:
+    lanes = {
+        "python": {"total": 0, "history_backed": 0, "history_duration": 0},
+        "blender": {"total": 0, "history_backed": 0, "history_duration": 0},
+    }
+    for prof in profiles.values():
+        if not isinstance(prof, dict):
+            continue
+        lane = "blender" if prof.get("requires_blender") else "python"
+        item = lanes[lane]
+        item["total"] += 1
+        if prof.get("history_backed"):
+            item["history_backed"] += 1
+        if prof.get("duration_source") == "history":
+            item["history_duration"] += 1
+    return lanes
+
+
 def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict:
     """合并快照资源画像与可选历史样本，返回按测试文件可查询的资源画像。
 
@@ -92,7 +110,7 @@ def build_resource_profiles(snapshot: dict, history: dict | None = None) -> dict
         trend = h.get("duration_trend") or "unknown"
         if trend not in ("growing", "shrinking", "stable", "unknown"):
             trend = "unknown"
-        backed = bool(h)
+        backed = any(v is not None for v in (p50, p95, failure_rate))
         confidence = _history_confidence(
             backed=backed, p50=p50, p95=p95,
             sample_count=int(sample_count) if sample_count is not None else None,
@@ -417,6 +435,12 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
     calibration = (round(actual_duration / predicted_full, 4)
                    if actual_duration is not None and predicted_full and predicted_full > 0
                    else None)
+    predicted_by_lane = {"python": 0.0, "blender": 0.0}
+    for test, prof in profiles.items():
+        if not isinstance(prof, dict):
+            continue
+        lane = "blender" if prof.get("requires_blender") else "python"
+        predicted_by_lane[lane] += _estimated_duration(profiles, test)
     return {
         "schema": "shadow-comparison/v1",
         "shadow_only": True,
@@ -432,6 +456,7 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
                 1 for p in profiles.values()
                 if isinstance(p, dict) and p.get("duration_source") == "history"),
             "history_confidence": _confidence_counts(profiles),
+            "by_lane": _profile_lane_summary(profiles),
         },
         "actual": {
             "selected_count": len(act["selected"]),
@@ -447,6 +472,10 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "predicted_full_test_s": predicted_full,
             "actual_executed_test_s": actual_duration,
             "actual_over_predicted_ratio": calibration,
+            "predicted_by_lane_s": {
+                "python": round(predicted_by_lane["python"], 3),
+                "blender": round(predicted_by_lane["blender"], 3),
+            },
             "layers": cost_layers,
         },
         "layers": layers,
@@ -473,6 +502,21 @@ def render_summary_markdown(payload: dict) -> str:
         lines.append(
             f"- history confidence: high={hc.get('high', 0)} medium={hc.get('medium', 0)} "
             f"low={hc.get('low', 0)} none={hc.get('none', 0)}")
+    lanes = ps.get("by_lane")
+    if isinstance(lanes, dict):
+        parts = []
+        for lane in ("python", "blender"):
+            item = lanes.get(lane)
+            if isinstance(item, dict):
+                parts.append(f"{lane}={item.get('history_backed', 0)}/{item.get('total', 0)}"
+                             f"（耗时历史 {item.get('history_duration', 0)}）")
+        if parts:
+            lines.append("- history by lane: " + "；".join(parts))
+    cost_lanes = (payload.get("cost_summary") or {}).get("predicted_by_lane_s")
+    if isinstance(cost_lanes, dict):
+        lines.append(
+            f"- predicted cost by lane: python={cost_lanes.get('python', 0)}s"
+            f"；blender={cost_lanes.get('blender', 0)}s")
     lines.append(
         f"- actual: executed={actual.get('executed_count')} / required={actual.get('required_count')}；"
         f"failed={actual.get('failed_count')}；skipped={actual.get('skipped_count')}；"

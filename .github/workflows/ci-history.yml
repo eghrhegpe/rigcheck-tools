@@ -94,6 +94,21 @@ jobs:
             --summary-md ci-history-out/shadow_summary.md \
             "${changed[@]}" 2>&1 | tee ci-history-out/shadow_eval.log
           cat ci-history-out/shadow_summary.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          doc = json.loads(Path("ci-history-out/shadow_eval.json").read_text(encoding="utf-8"))
+          act = doc.get("actual") or {}
+          cost = doc.get("cost_summary") or {}
+          recall = doc.get("coverage_recall") or {}
+          rec = " ".join(f"{k}={recall.get(k)}" for k in ("L0", "L1", "L2", "L3", "L4"))
+          msg = (f"confidence={doc.get('coverage_confidence')} {rec} "
+                 f"executed={act.get('executed_count')}/{act.get('required_count')} "
+                 f"failed={act.get('failed_count')} "
+                 f"duration={act.get('duration_s')}s "
+                 f"ratio={cost.get('actual_over_predicted_ratio')}")
+          print("::notice title=Shadow Evaluation::" + msg)
+          PY
       - name: 上传测试历史
         uses: actions/upload-artifact@v4
         with:
