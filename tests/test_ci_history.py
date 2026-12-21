@@ -355,6 +355,20 @@ class CiHistoryTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             CH.fetch_github_artifacts("o/r", "", out)
 
+    def test_fetch_github_artifacts_filters_ci_workflow_runs(self):
+        urls = []
+
+        def fake_json(url, token):
+            urls.append(url)
+            return {"workflow_runs": []}
+
+        with mock.patch.object(CH, "_github_json", side_effect=fake_json):
+            out = CH.fetch_github_artifacts(
+                "o/r", "tok", self.base / "wf", limit=3, workflow="ci.yml")
+        self.assertEqual(out, [])
+        self.assertEqual(urls, [
+            "https://api.github.com/repos/o/r/actions/workflows/ci.yml/runs?per_page=3"])
+
     def test_cross_origin_redirect_strips_authorization_but_same_origin_keeps_it(self):
         state = {}
 

@@ -28,7 +28,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from core import ci_regression as CR
@@ -558,6 +558,7 @@ def _fetch_run_artifacts(repo: str, token: str, run: dict, out_dir: Path,
 
 def fetch_github_artifacts(repo: str, token: str, out_dir: Path, *,
                            run_id: int | None = None, limit: int = 5,
+                           workflow: str | None = None,
                            api_base: str = "https://api.github.com") -> list[Path]:
     """用 GITHUB_TOKEN 下载 regression-* artifact ZIP 并解到 out_dir。"""
     if not token:
@@ -569,8 +570,12 @@ def fetch_github_artifacts(repo: str, token: str, out_dir: Path, *,
         run = _github_json(f"{api_base}/repos/{repo}/actions/runs/{int(run_id)}", token)
         runs = [run]
     else:
-        data = _github_json(
-            f"{api_base}/repos/{repo}/actions/runs?per_page={max(int(limit), 1)}", token)
+        if workflow:
+            runs_url = (f"{api_base}/repos/{repo}/actions/workflows/"
+                        f"{quote(workflow, safe='')}/runs?per_page={max(int(limit), 1)}")
+        else:
+            runs_url = f"{api_base}/repos/{repo}/actions/runs?per_page={max(int(limit), 1)}"
+        data = _github_json(runs_url, token)
         runs = [r for r in (data.get("workflow_runs") or [])
                 if isinstance(r, dict) and r.get("status") == "completed"][:max(int(limit), 1)]
     result = []
@@ -617,6 +622,7 @@ def main(argv=None) -> int:
     ap.add_argument("--fetch-repo", help="owner/repo：用 GITHUB_TOKEN 下载真实 Actions artifacts")
     ap.add_argument("--fetch-run-id", type=int, help="只下载指定 run 的 artifacts")
     ap.add_argument("--fetch-limit", type=int, default=5, help="未指定 run 时下载最近 N 个已完成运行")
+    ap.add_argument("--fetch-workflow", help="只列出该 workflow 的运行（如 ci.yml）")
     ap.add_argument("--fetch-dir", help="artifact 下载解压目录（默认临时目录）")
     ap.add_argument("--token-env", default="GITHUB_TOKEN", help="读取 token 的环境变量名")
     ap.add_argument("--run-id", type=int)
@@ -633,7 +639,7 @@ def main(argv=None) -> int:
             tempfile.mkdtemp(prefix="ci-history-"))
         fetched = fetch_github_artifacts(
             args.fetch_repo, token, fetch_dir, run_id=args.fetch_run_id,
-            limit=args.fetch_limit)
+            limit=args.fetch_limit, workflow=args.fetch_workflow)
         artifact_paths.extend(str(p) for p in fetched)
     if not artifact_paths:
         ap.error("需要 --artifacts 或 --fetch-repo")
