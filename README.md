@@ -122,6 +122,8 @@ python run.py pkgcheck
 
 The [package check](core/pkgcheck.py) verifies the CLI entry point, sample integrity and README commands. See the [CI workflow](.github/workflows/ci.yml) for the wider regression suite.
 
+Engineering governance: [Python source growth audit (2026-12-21)](bind/PYTHON_GROWTH_AUDIT_20261221.md).
+
 ## License
 
 The code and generated demo are available under the [MIT License](LICENSE). Character models and textures in companion projects have separate rights and permissions.

@@ -16,27 +16,25 @@
 用法：
     python3 diagnostics/experiment/python_growth_audit.py \
         --repo . --end-date 2026-12-21 --days 15 \
-        --json reports/python_source_growth_audit_20261221.json \
-        --md reports/python_source_growth_audit_20261221.md
+        --json bind/PYTHON_GROWTH_AUDIT_20261221.json \
+        --md bind/PYTHON_GROWTH_AUDIT_20261221.md
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
-_ROOT_DIR = Path(__file__).resolve().parents[2]
-if str(_ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(_ROOT_DIR))
-from proc_io import run_capture  # noqa: E402  子进程唯一入口（test_proc_io_run_capture AST 守卫）
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from proc_io import atomic_write_text, git_argv, git_run, run_capture, write_json  # noqa: E402
 
 CATEGORIES = (
     "production", "tests", "fixtures", "diagnostics",
@@ -53,7 +51,7 @@ GEN_PATTERNS = (
 
 
 def _run(repo, args, *, text=True, check=True):
-    p = run_capture(["git", "-C", str(repo)] + list(args), text=text)
+    p = git_run(repo, *args, text=text)
     if check and p.returncode != 0:
         err = p.stderr if text else (p.stderr or b"").decode("utf-8", "replace")
         raise RuntimeError("git %s failed: %s" % (" ".join(args), err[:500]))
@@ -72,7 +70,7 @@ def classify(path):
         return "fixtures"
     if p.startswith("diagnostics/"):
         return "diagnostics"
-    if p.startswith("reports/"):
+    if p.split("/", 1)[0] == "reports":
         return "reports_scripts"
     if p.startswith(RESEARCH_PREFIXES):
         return "research_probes"
@@ -109,12 +107,12 @@ def _read_blobs(repo, shas):
     uniq = sorted(set(shas))
     if not uniq:
         return {}
-    proc = run_capture(["git", "-C", str(repo), "cat-file", "--batch"],
-                       input=("\n".join(uniq) + "\n").encode("ascii"), text=False)
-    data, err = proc.stdout, proc.stderr
-    if proc.returncode != 0:
+    cp = run_capture(git_argv(repo, "cat-file", "--batch"),
+                     input=("\n".join(uniq) + "\n").encode("ascii"), text=False)
+    if cp.returncode != 0:
         raise RuntimeError("git cat-file --batch failed: %s" %
-                           err.decode("utf-8", "replace")[:300])
+                           (cp.stderr or b"").decode("utf-8", "replace")[:300])
+    data = cp.stdout or b""
     res, pos, n = {}, 0, len(data)
     while pos < n:
         nl = data.find(b"\n", pos)
@@ -425,11 +423,10 @@ def main(argv=None):
                 days=args.days, base=args.base)
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=2),
-                                   encoding="utf-8")
+        write_json(args.json, res, indent=2, ensure_ascii=False)
     if args.md:
         Path(args.md).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.md).write_text(render_md(res), encoding="utf-8")
+        atomic_write_text(args.md, render_md(res))
     if not args.json and not args.md:
         print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0

@@ -389,7 +389,7 @@ python3 toollint.py --tier fast
   - 全栈 11 个采样帧姿态指纹全部两两不同；5 次审计（RIG 默认帧113、Metarig 帧113、RIG cyclic 帧125、RIG 异常注入、RIG 异常后）均通过：正常 4 次 `rc=0`、判词 `OK`、仅告警 `WEIGHT_LEAK`、6 项 xtalk/stretch、无 `POSE_NOOP`；进入/退出/跨帧回刷完整状态（NLA/strip/曲线/约束/IK_FK/姿态/清单/帧/活动对象）一致，异常后恢复，最终基线一致。
   - 数值细节：真实 Rigify 的 IK/约束链上，上下文/审计退出恢复后骨骼 basis 与基线相差 ≤`5.96e-8`、世界矩阵相差 ≤`2.29e-5`（float32 约束放大）；因此状态快照对 NLA/曲线/约束/帧/清单要求严格相等，仅对 pose basis/world 留 `5e-4` 容差；再次 `reset_pose + steady` 后为精确 0。**场景级统一状态哈希（P2）尚未实现**，当前是字段级快照对比。
 - 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS` 两项新回归（清单 23 项），并刷新 `TOOL_CATALOG.txt`。
-- Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `bind/PYTHON_GROWTH_AUDIT_20261221.md` / `.json`：
+- Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `PYTHON_GROWTH_AUDIT_20261221.md` / `.json`：
   - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `9de026c8`：树级 diff 净增 **376,909 行**（+397,518 / -20,609，2,661 个文件）；非 merge 提交逐条累加净增 381,723 行，比树级多 4,814 行（1.3%），但累计毛新增/毛删除分别多计 224,615 / 219,801 行，差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
   - 树级净增分类：production 235,480 行（62.5%，1,562 文件）；tests 112,651 行（29.9%，901）；diagnostics 17,540 行（4.7%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（1.0%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
   - 当前 Python 2603 个 / 467,276 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3080 文件 / 48.0MB；工作树 `rglob('*.py')` 2603 条 / 2.412s、`rglob('*')` 3401 条 / 3.453s。
