@@ -375,7 +375,8 @@
       "snapshot": "结构化状态快照（JSON 可序列化）",
       "json": "snapshot 的 JSON 字符串",
       "setPose": "程序化选姿态并写回 URL",
-      "testids": "活 DOM 全部 testid 列表"
+      "testids": "活 DOM 全部 testid 列表",
+      "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）"
     },
     "globals": {
       "__viewerReady": "首屏完成标志（boolean）",
@@ -419,7 +420,8 @@
       "crit": "锐评台账页状态 {loaded,error,sha12,rounds,findings,open,shown,view,filters}（194/196；view=当前视图，shown=销账队列命中行数）",
       "url": "当前查询串",
       "vlog_tail": "最近 5 条前端日志",
-      "dmode": "形变页表面着色生效态（含回落：选 comp/sus 无数据 → heat；非 defect 页为 null）"
+      "dmode": "形变页表面着色生效态（含回落：选 comp/sus 无数据 → heat；非 defect 页为 null）",
+      "g1_evidence": "当前模型 G1 证据摘要（verdict/src_sha/face_count/reason）"
     }
   },
   "dom_ids": {

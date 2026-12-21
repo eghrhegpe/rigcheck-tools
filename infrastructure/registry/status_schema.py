@@ -126,6 +126,7 @@ ASSET = {
     "height_m": _opt("float"),
     "evidence": ("list", None),
     "known_limits": ("list", None),
+    "pose_evidence": _opt("dict"),   # 仅登记了三层姿态证据的资产才出现
     "deform_summary": _opt(("obj", {
         "failed_poses": "int",
         # 2026-12-06 新口径（可选：只有重跑过新探针的件才有）

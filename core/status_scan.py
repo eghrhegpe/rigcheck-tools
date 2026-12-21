@@ -1761,6 +1761,9 @@ def _collect_card(ctx):
     # 三层隐式契约（改一处页面静默出 undefined）。挪到这里后 status.json 即权威，
     # viewer 只管界面专属件（立绘启发式 art / shots 目录名）。数值仍只来自探针产物。
     rec["known_limits"] = kl if isinstance(kl, list) else []
+    # 可选姿态证据摘要：只在 asset.json 显式登记 pose_evidence 时透传，旧件不新增字段。
+    if isinstance(data, dict) and isinstance(data.get("pose_evidence"), dict):
+        rec["pose_evidence"] = data["pose_evidence"]
     dp = checks.get("deform_probe") or {}
     if dp:
         worst = dp.get("worst") or []

@@ -30,7 +30,7 @@ _RE_PY_ROUTE_DICT = re.compile(r"""["']/api/([a-z0-9\-]+)["']\s*:\s*_post_""")
 # 只认 `p == '/api/x'` 会把 15 个 GET 端点全判成「后端无此端点」。字典键 + `'_get_*'` 值一起认。
 _RE_PY_ROUTE_GET_DICT = re.compile(r"""["']/api/([a-z0-9\-]+)["']\s*:\s*["']_get_""")
 _RE_TESTID = re.compile(r"""data-testid=["']([^"']+)["']|setAttribute\(\s*['"]data-testid['"]\s*,\s*['"]([^"']+)['"]""")
-_RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z_]+)['"]""")
+_RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z0-9_]+)['"]""")
 
 
 def _testids(text: str) -> list:
