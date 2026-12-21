@@ -147,5 +147,30 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
             self.assertLessEqual(d["slide_max_mm"], 2.0)
 
 
+    def test_neg_x_facing_resolves_forward_and_passes(self):
+        """朝向变体：整角色面向 -X，前向解析与膝/脚侧别不得写死 +X。"""
+        with tempfile.TemporaryDirectory() as td:
+            glb = os.path.join(td, "neg_x.glb")
+            gen = self._run(MAKE, "--out", glb, "--facing", "neg_x")
+            self.assertEqual(gen.returncode, 0, (gen.stdout + gen.stderr)[-2000:])
+            self.assertIn("facing=neg_x", gen.stdout)
+            out_glb = os.path.join(td, "walk.glb")
+            outdir = os.path.join(td, "out")
+            r = self._run(ROOT / "anim" / "anim_ik_walk.py", glb, out_glb,
+                          "--out", outdir, "--edge-metric")
+            log = (r.stdout or "") + "\n" + (r.stderr or "")
+            self.assertEqual(r.returncode, 0, log[-3000:])
+            self.assertIn("FORWARD (-1.000", log)
+            self.assertIn("conflicts=[]", log)
+            self.assertIn("VERDICT PASS", log)
+            d = json.loads((Path(outdir) / "walk_ik.json").read_text(encoding="utf-8"))
+            self.assertEqual(d["verdict"], "PASS")
+            self.assertEqual(d["fail_reasons"], [])
+            self.assertGreater(d["knee_forward_min_mm"], -5.0)
+            self.assertLessEqual(d["sole_max_mm"], 2.0)
+            self.assertLessEqual(d["sole_dual_max_mm"], 12.0)
+            self.assertLessEqual(d["slide_max_mm"], 2.0)
+
+
 if __name__ == "__main__":
     unittest.main()

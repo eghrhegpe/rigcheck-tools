@@ -112,3 +112,7 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 ### 补充：跨体型膝前向量法（2026-12-21）
 
 `anim/anim_ik_gait.py` 原本用 `膝 - 髋踝中点` 直接点乘前向。对不等长腿（如大腿 220mm / 小腿 560mm），正常前迈腿也会被读成约 `-23.8mm` 反关节并误判 FAIL。现改用已在 `core/anim_ik_math.py::knee_forward_offset` 实现的「膝到髋-踝连线垂足」几何不变量；`fixtures/make_gait_fixture.py` 新增 `--leg-profile short_thigh`，`tests/test_anim_gait_blender.py` 增加正常短大腿夹具必须 `VERDICT PASS` 的回归。复跑：`python3 -m unittest tests.test_anim_gait_blender -v`。
+
+### 补充：跨朝向步态回归（2026-12-21）
+
+`fixtures/make_gait_fixture.py` 新增 `--facing neg_x`（整角色面向 -X：脚/趾骨与脚掌几何同步镜像）；`tests/test_anim_gait_blender.py` 断言自动前向解析为 `-X`、无冲突且 `walk` 真跑 `VERDICT PASS`，防止前向、膝脚侧别或 ground 计算再次写死 `+X`。
