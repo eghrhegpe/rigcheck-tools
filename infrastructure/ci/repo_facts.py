@@ -409,8 +409,10 @@ def save_snapshot(snapshot: dict, path: Path | str) -> Path:
 def verify_snapshot(snapshot: dict, root: Path | str) -> tuple[bool, list[str]]:
     """核对快照是否仍对应当前仓库；返回 (是否有效, 原因列表)。
 
-    校验内容 id、仓库 HEAD/状态摘要、文件清单与内容 sha1；任何一项无法确认都
-    按失效处理。调用方在失效时应重建快照，而不是继续消费旧事实。
+    校验快照结构、snapshot_id、仓库根、HEAD/branch/状态摘要、文件清单与
+    (size, mtime_ns, ctime_ns) 元数据签名；不逐个重算文件内容 sha1
+    （sha1 仅记录与 AST 缓存失效辅助）。任何一项无法确认都按失效处理；
+    调用方在失效时应重建快照，而不是继续消费旧事实。
     """
     root = Path(root).resolve()
     reasons: list[str] = []
