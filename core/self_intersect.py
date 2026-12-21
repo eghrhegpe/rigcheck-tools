@@ -870,7 +870,7 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
         evidence_defect_count=len(ev_problems),
         evidence_problems=ev_problems[:5],
         evidence=(degen_ev + hits)[:max_report],
-        evidence_truncated=(len(degen_ev) + len(hits)) > max_report,
+        evidence_truncated=(n_bad + len(hits)) > max_report,
     )
     # 只对确有需要的内部调用给全量分档。不改默认 CLI 报告，也不在候选断档时补假统计。
     if depth_summary_spec is not None and status == "FAIL" and not overflow and report["evidence_truncated"]:

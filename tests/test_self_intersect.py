@@ -292,6 +292,18 @@ class T(unittest.TestCase):
         r = SI.check_mesh(v, f)
         self.assertEqual(0, r["degenerate_faces"], r.get("evidence")[:2])
 
+    def test_degenerate_evidence_cap_reports_truncation(self):
+        v, f = cat(tri((0, 0, 0), (1, 0, 0), (2, 0, 0)),
+                   tri((0, 1, 0), (1, 1, 0), (2, 1, 0)))
+        for cap in (0, 1, 2):
+            with self.subTest(cap=cap):
+                r = SI.check_mesh(v, f, max_report=cap)
+                self.assertEqual(r["status"], "WARN")
+                self.assertEqual(r["degenerate_faces"], 2)
+                self.assertEqual(r["contact_pairs"], 0)
+                self.assertEqual(len(r["evidence"]), cap)
+                self.assertEqual(r["evidence_truncated"], cap < 2)
+
     def test_degenerate_does_not_mask_transverse(self):
         """退化面和真穿模并存：穿模仍然 FAIL，退化单独计数，互不覆盖。"""
         flat = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))
