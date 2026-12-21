@@ -159,9 +159,61 @@ def _iter_scripts(root: Path) -> list[Path]:
     return [p for p, _ in sorted(uniq.items(), key=lambda kv: kv[1])]
 
 
-def _package_index(root: Path) -> dict:
+def _snapshot_py_rels(root: Path) -> list[str] | None:
+    """从当前 Worker 的 RepoFacts 快照取 Python 文件清单；不可用/根不符返回 None。"""
+    from core.repo_facts import repo_facts_for_current_worker
+    snap = repo_facts_for_current_worker()
+    if not isinstance(snap, dict) or not snap.get("root"):
+        return None
+    try:
+        snap_root = Path(snap["root"]).resolve()
+    except (OSError, ValueError):
+        return None
+    if snap_root != Path(root).resolve():
+        return None
+    inv = snap.get("inventory")
+    entries = inv.get("files") if isinstance(inv, dict) else None
+    if not isinstance(entries, list):
+        return None
+    rels = []
+    for ent in entries:
+        rel = ent.get("path") if isinstance(ent, dict) else None
+        if not isinstance(rel, str) or not rel.endswith(".py"):
+            continue
+        parts = Path(rel).parts
+        if any(part in SKIP_DIRS for part in parts):
+            continue
+        rels.append(rel)
+    return sorted(set(rels))
+
+
+def _iter_scripts_from_rels(root: Path, rels: list[str]) -> list[Path]:
+    """与 `_iter_scripts` 同口径：快照 inventory 的非跳过 Python 脚本 ∪ registry 收编脚本。"""
+    root = Path(root).resolve()
+    paths = []
+    for rel in rels:
+        if Path(rel).name == "__init__.py":
+            continue
+        p = (root / rel).resolve()
+        if p.is_file() and p.is_relative_to(root):
+            paths.append(p)
+    try:
+        import registry
+        paths.extend(Path(p).resolve() for p in registry.script_paths(root))
+    except (ImportError, OSError, ValueError):
+        return []
+    paths = [p for p in paths if p.suffix == ".py" and p.name != "__init__.py" and p.is_file()]
+    uniq = {p: p.relative_to(root).as_posix() for p in paths if p.is_relative_to(root)}
+    return [p for p, _ in sorted(uniq.items(), key=lambda kv: kv[1])]
+
+
+def _package_index(root: Path, snapshot_rels: list[str] | None = None) -> dict:
     out = {}
-    for p in _walk_py_files(root, only_init=True):
+    if snapshot_rels is not None:
+        files = [(root / rel) for rel in snapshot_rels if Path(rel).name == "__init__.py"]
+    else:
+        files = _walk_py_files(root, only_init=True)
+    for p in files:
         rel = p.relative_to(root)
         pkg = rel.parent.as_posix().replace("/", ".")
         if pkg:
@@ -169,13 +221,13 @@ def _package_index(root: Path) -> dict:
     return out
 
 
-def _build_index(scripts: list[Path], root: Path):
+def _build_index(scripts: list[Path], root: Path, snapshot_rels: list[str] | None = None):
     dotted, stems = {}, defaultdict(list)
     for p in scripts:
         rel = p.relative_to(root).as_posix()
         dotted[rel[:-3].replace("/", ".")] = _module_id(rel)
         stems[p.stem].append(_module_id(rel))
-    return dotted, _package_index(root), stems
+    return dotted, _package_index(root, snapshot_rels), stems
 
 
 def _resolve_module(dotted_name, dotted, packages, stems):
@@ -729,8 +781,14 @@ def build_map(here=HERE, roots=None) -> dict:
     root = Path(here).resolve()
     snap = _snapshot(root, roots)
     sanitize = _make_sanitizer(snap)
-    scripts = _iter_scripts(root)
-    dotted, packages, stems = _build_index(scripts, root)
+    snapshot_rels = _snapshot_py_rels(root)
+    if snapshot_rels is not None:
+        scripts = _iter_scripts_from_rels(root, snapshot_rels)
+        inventory_source = "snapshot"
+    else:
+        scripts = _iter_scripts(root)
+        inventory_source = "walk"
+    dotted, packages, stems = _build_index(scripts, root, snapshot_rels)
     modules = {}
     parse_errors = []
     for p in scripts:
@@ -786,6 +844,7 @@ def build_map(here=HERE, roots=None) -> dict:
     lit_count = sum(len(m["path_literals"]) for m in modules.values())
     root_deriv_count = sum(len(m.get("manual_root_derivations") or []) for m in modules.values())
     summary = {
+        "inventory_source": inventory_source,
         "scripts": len(scripts),
         "parsed": len(modules),
         "parse_errors": len(parse_errors),
