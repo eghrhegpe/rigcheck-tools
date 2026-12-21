@@ -1631,6 +1631,12 @@ def apply(T):
         "purpose": "白模判据可控缺陷挑战集（只读）：对 rigcheck-reports/gate 引用的真实 OBJ 临时副本追加几十面可控几何或重复 2 片真实面，成对运行 g1gate 检查 DUP_SHELL / BURIED_SHEET（盒内片、4%/6% 阈值跨面片）/ INNER_SHELL / SELF_INTERSECT 的阳性检出与阴性对照增量；不改原资产、生产常量与 reports/ 读数，退出码不表 pass/fail",
     }
 
+    # 2026-12-21：白模逐候选证据标注表与精确率计分（只读）
+    T["whitebox_label_sheet"] = {
+        "file": "diagnostics/experiment/whitebox_label_sheet.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "白模候选证据标注表（只读）：读取 rigcheck-reports/gate 引用资产，重跑 part_peek + buried_sheet_rows，展开 PART_WARN/PART_SUSPECT 逐件与 BURIED_SHEET 逐对候选（稳定 id、分件号、面数、读数、包围盒中心）生成 T/A/? 标注表；--labels 计算各规则精确率 T/(T+A)（未标与?不计），召回率需抽查未触发分件故不输出；不改资产/reports/生产常量，退出码不表 pass/fail",
+    }
+
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。
     T["part_select_apply"] = {
         "file": "tools/part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
