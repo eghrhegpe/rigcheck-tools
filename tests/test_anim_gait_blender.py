@@ -114,6 +114,7 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
                           "--out", outdir, "--edge-metric")
             log = (r.stdout or "") + "\n" + (r.stderr or "")
             self.assertNotEqual(r.returncode, 0, log[-3000:])
+            self.assertIn("L1=380.0 L2=400.0", log)
             self.assertIn("VERDICT FAIL", log)
             self.assertIn("GATE_FAIL", log)
             d = json.loads((Path(outdir) / "run_ik.json").read_text(encoding="utf-8"))
@@ -191,6 +192,33 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
             self.assertGreater(d["slide_max_mm"], 2.0)
             self.assertTrue(any("slide_mm" in x for x in d["fail_reasons"]), d["fail_reasons"])
             self.assertLessEqual(d["sole_max_mm"], 2.0)
+
+
+    def test_fault_injection_rejects_reverse_knee_independently(self):
+        """负控：小腿骨 head 后偏 50mm（骨长/权重不变），仅反关节项拒判。"""
+        with tempfile.TemporaryDirectory() as td:
+            bad_glb = os.path.join(td, "bad_knee.glb")
+            gen = self._run(MAKE, "--out", bad_glb, "--fault", "reverse_knee")
+            self.assertEqual(gen.returncode, 0, (gen.stdout + gen.stderr)[-2000:])
+            self.assertIn("fault=reverse_knee", gen.stdout)
+            out_glb = os.path.join(td, "walk.glb")
+            outdir = os.path.join(td, "out")
+            r = self._run(ROOT / "anim" / "anim_ik_walk.py", bad_glb, out_glb,
+                          "--out", outdir, "--edge-metric")
+            log = (r.stdout or "") + "\n" + (r.stderr or "")
+            self.assertNotEqual(r.returncode, 0, log[-3000:])
+            self.assertIn("VERDICT FAIL", log)
+            self.assertIn("GATE_FAIL", log)
+            d = json.loads((Path(outdir) / "walk_ik.json").read_text(encoding="utf-8"))
+            self.assertEqual(d["verdict"], "FAIL")
+            self.assertEqual(len(d["fail_reasons"]), 1, d["fail_reasons"])
+            self.assertIn("knee_forward_min_mm", d["fail_reasons"][0])
+            self.assertLess(d["knee_forward_min_mm"], -5.0)
+            # 其余指标不得连带超线：证明拒判来自反关节本身，而非脚底/滑步/拉伸。
+            self.assertLessEqual(d["sole_max_mm"], 2.0)
+            self.assertLessEqual(d["sole_dual_max_mm"], 12.0)
+            self.assertLessEqual(d["slide_max_mm"], 2.0)
+            self.assertLessEqual(d["max_edge_ratio"], 1.5)
 
 
 if __name__ == "__main__":

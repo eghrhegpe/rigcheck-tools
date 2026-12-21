@@ -8,6 +8,7 @@
   blender -b --factory-startup --python-exit-code 1 -P fixtures/make_gait_fixture.py -- --out /tmp/gait.glb
 """
 import argparse
+import math
 import os
 import sys
 
@@ -29,6 +30,14 @@ def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
     knee_z = 0.68 if leg_profile == "short_thigh" else 0.52
     fx = -1.0 if facing == "neg_x" else 1.0
     foot_off = 0.08 if fault == "slide" else 0.0
+    # 反关节负控：小腿骨 head 相对大腿尾后偏 50mm（保持大腿/小腿骨长不变），
+    # 正常权重与网格不动，让真实 IK/求值后的膝落在髋-踝连线后方。
+    rev = fault == "reverse_knee"
+    thigh_len, shin_len = 0.90 - knee_z, knee_z - 0.12
+    knee_x = -0.05 * fx if rev else 0.0
+    shin_head_z = (0.90 - math.sqrt(thigh_len ** 2 - 0.05 ** 2)) if rev else knee_z
+    ankle_z = ((0.90 - math.sqrt(thigh_len ** 2 - 0.05 ** 2)
+                - math.sqrt(shin_len ** 2 - 0.05 ** 2)) if rev else 0.12)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ad = bpy.data.armatures.new("gait_rig")
     rig = bpy.data.objects.new("gait_rig", ad)
@@ -52,9 +61,11 @@ def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
     for s, sy in (("L", 1.0), ("R", -1.0)):
         y = 0.12 * sy
         bone("DEF-thigh." + s, (0, y, 0.90), (0, y, knee_z), "DEF-pelvis")
-        bone("DEF-shin." + s, (0, y, knee_z), (0, y, 0.12), "DEF-thigh." + s)
-        bone("DEF-foot." + s, (foot_off * fx, y, 0.12), ((0.14 + foot_off) * fx, y, 0.06), "DEF-shin." + s)
-        bone("DEF-toe." + s, ((0.14 + foot_off) * fx, y, 0.06), ((0.22 + foot_off) * fx, y, 0.04), "DEF-foot." + s)
+        bone("DEF-shin." + s, (knee_x, y, shin_head_z), (0, y, ankle_z), "DEF-thigh." + s)
+        bone("DEF-foot." + s, (foot_off * fx, y, ankle_z),
+             ((0.14 + foot_off) * fx, y, ankle_z - 0.06), "DEF-shin." + s)
+        bone("DEF-toe." + s, ((0.14 + foot_off) * fx, y, ankle_z - 0.06),
+             ((0.22 + foot_off) * fx, y, ankle_z - 0.08), "DEF-foot." + s)
         ay = 0.22 * sy
         bone("DEF-upper_arm." + s, (0, ay, 1.38), (0, ay + 0.20 * sy, 1.38), "DEF-chest")
         bone("DEF-forearm." + s, (0, ay + 0.20 * sy, 1.38),
@@ -137,15 +148,17 @@ def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=out_path, export_format="GLB", use_selection=True,
                               export_animations=False, export_apply=False)
-    print("GAIT_FIXTURE verts=%d faces=%d bones=%d knee_z=%.2f profile=%s facing=%s out=%s" %
-          (len(verts), len(faces), len(ad.bones), knee_z, leg_profile, facing, out_path))
+    print("GAIT_FIXTURE verts=%d faces=%d bones=%d knee_z=%.2f profile=%s facing=%s fault=%s out=%s" %
+          (len(verts), len(faces), len(ad.bones), knee_z, leg_profile, facing,
+           fault or "none", out_path))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--fault", choices=("", "stretch", "slide"), default="",
-                    help="仅负控测试：stretch=膝部硬切权重；slide=脚骨偏离踝关节")
+    ap.add_argument("--fault", choices=("", "stretch", "slide", "reverse_knee"), default="",
+                    help="仅负控测试：stretch=膝部硬切权重；slide=脚骨偏离踝关节；"
+                         "reverse_knee=小腿骨 head 后偏 50mm（骨长/权重不变）")
     ap.add_argument("--leg-profile", choices=("equal", "short_thigh"), default="equal",
                     help="体型变体：short_thigh 缩短大腿/加长小腿（总腿长不变）")
     ap.add_argument("--facing", choices=("pos_x", "neg_x"), default="pos_x",

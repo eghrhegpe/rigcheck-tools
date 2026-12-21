@@ -120,3 +120,7 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 ### 补充：滑步真实负控（2026-12-21）
 
 `fixtures/make_gait_fixture.py` 新增 `--fault slide`：把脚骨/脚掌整体沿前向偏离踝关节 80mm（模拟小腿-脚骨关节错位），单支撑脚底读数仍 ≤2mm，但真实 `walk` 测得 `slide_max_mm=3.78 > 2.0` 并报 `VERDICT FAIL / GATE_FAIL slide_mm=3.78>2.0`；`tests/test_anim_gait_blender.py` 已加负控回归。
+
+### 补充：反关节真实负控（2026-12-21）
+
+`fixtures/make_gait_fixture.py` 新增 `--fault reverse_knee`：小腿骨 head 相对大腿尾后偏 50mm，同时重算踝高保持大腿 380mm / 小腿 400mm 骨长不变，网格几何与权重完全不动。真实 Blender `walk --edge-metric` 测得 `knee_forward_min_mm=-50.0`，仅 `knee_forward_min_mm` 一项超线，脚底/双支撑/滑步/边长比均正常，证明反关节被独立拒判；`tests/test_anim_gait_blender.py` 已加负控回归。
