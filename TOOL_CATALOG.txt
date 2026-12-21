@@ -1082,6 +1082,7 @@ tools/viewer/inspect_koharu.py
 tools/viewer/jobs.py
 tools/viewer/loc_budget.py
 tools/viewer/make_pen_sheet.py
+tools/viewer/obj_preview.py
 tools/viewer/overlay_cmd.py
 tools/viewer/pose_evidence_check.py
 tools/viewer/pose_evidence_register.py
