@@ -1637,6 +1637,12 @@ def apply(T):
         "purpose": "白模候选证据标注表（只读）：读取 rigcheck-reports/gate 引用资产，重跑 part_peek + buried_sheet_rows，展开 PART_WARN/PART_SUSPECT 逐件与 BURIED_SHEET 逐对候选（稳定 id、分件号、面数、读数、包围盒中心），并每资产等距抽取至多 5 个未提醒分件作漏检抽查对照（CONTROL，记抽样比例），生成 T/A/? 标注表；--labels 计算各提醒规则精确率 T/(T+A)（未标与?不计）并统计对照漏检数，不伪造加权召回；不改资产/reports/生产常量，退出码不表 pass/fail",
     }
 
+    # 2026-12-21：历史白模报告刷新与新旧判词对照（只读旧报告）
+    T["whitebox_baseline_refresh"] = {
+        "file": "diagnostics/experiment/whitebox_baseline_refresh.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "白模历史报告刷新与新旧判词对照（只读旧报告）：读取 rigcheck-reports/gate 的旧 *_g1gate.json，用当前 g1gate.gate（--require-structure 严格模式）重跑并写入独立新目录，保留旧报告；记录当前检测器版本（G1GATE_REV/git commit/关键源码 SHA256）与资产完整 SHA256，逐资产对比总判词及 SELF_INTERSECT/WELD_STUCK 的 level/exec/detail，标记漂移原因；不改生产规则与旧报告，退出码不表 pass/fail",
+    }
+
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。
     T["part_select_apply"] = {
         "file": "tools/part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
