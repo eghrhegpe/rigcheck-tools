@@ -11,7 +11,7 @@ const sample = {
   shadow: {enabled: true, mode: "risk", verdict_shadow: "FAIL HAIR+CLOTH",
     extra_poses: 12, new_class_fail: ["skin"], delta_p999: {skin: 0.5},
     observation_only: true, impact: "observation_only_never_changes_formal_verdict_or_exit_code"},
-  localization: [{part: "other_03", class: "cloth", p999: 81.1, bone: "DEF-thigh.R", deg: 60, spike_rate: 0.07}],
+  localization: [{part: "other_03", class: "cloth", p999: 81.1, bone: "DEF-thigh.R", deg: 60, deg_z: -60, spike_rate: 0.07}],
   shadow_localization: [{part: "body", class: "skin", p999: 2.5, bone: "DEF-upper_arm.L", x: -60, z: 60}],
 };
 const opts = {assetId: "tripo_x", assetDir: "千恋万花-丛雨",
@@ -32,6 +32,7 @@ test("model keeps formal and shadow verdicts isolated and binds identity", () =>
   assert.equal(m.shadow.observationOnly, true);
   assert.deepEqual(m.shadow.newClassFail, ["skin"]);
   assert.equal(m.identity.ok, true);
+  assert.equal(m.localization[0].deg_z, -60);
   assert.equal(m.identity.sameAsset, true);
   assert.equal(m.identity.versionMatch, true);
   assert.equal(m.identity.kind, "blend");

@@ -48,6 +48,7 @@ export function matchEvidencePose(poses, row) {
   for (const [i, p] of poses.entries()) {
     const bones = new Set([p?.bone, ...(Array.isArray(p?.bones) ? p.bones : [])].filter(Boolean));
     if (bones.size !== 1 || !bones.has(bone) || !Number.isFinite(p?.deg) || Math.abs(p.deg - deg) >= 1e-6) continue;
+    if (Number.isFinite(row?.deg_z) && Number.isFinite(p?.z) && Math.abs(p.z - row.deg_z) >= 1e-6) continue;
     if (candidate >= 0) return -1;
     candidate = i;
   }

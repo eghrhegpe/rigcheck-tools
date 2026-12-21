@@ -2004,6 +2004,7 @@ def resolve_gate_scope(o):
     scope = bs.scope_summary(_objs, arm=arm)
     meshes = scope["meshes"]
     from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND
+    from core.pose_targets import tri_order_digest
     import riglib
     ms = build_mesh_scope(_objs, arm=arm, mode=MODE_ALL_BOUND)
     tris = riglib.fetch_tris(ms.meshes, bpy.context.evaluated_depsgraph_get())
@@ -2014,6 +2015,7 @@ def resolve_gate_scope(o):
         "vertex_counts": dict(sorted(ms.vertex_counts.items())),
         "tri_counts": {n: int(len(tris.get(n, []))) for n in ms.mesh_names},
         "mesh_source_hashes": dict(sorted(ms.mesh_source_hashes.items())),
+        "face_order_hashes": {n: tri_order_digest(tris[n]) for n in ms.mesh_names if n in tris},
         "mesh_parts": ms.part_map(),
         "parts": ms.parts_summary(),
     }

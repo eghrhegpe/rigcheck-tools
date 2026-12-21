@@ -50,6 +50,25 @@ test("per-mesh digest and scope digest are verified separately", () => {
     vertex_ids: [0, 1, 2], face_ids: [0]}, d2).reason, "target_mesh_source_hash_mismatch");
 });
 
+test("face order digest protects triangle index identity", () => {
+  const d3 = {...defect, mesh_source_hashes: {cloth: "mesh-cloth"},
+    mesh_face_order_hashes: {cloth: "tri-order-1"}};
+  const t3 = {...target, mesh_source_hash: "mesh-cloth", mesh_scope_source_hash: "scope-1",
+    face_order_hash: "tri-order-1"};
+  assert.equal(validateMeshTarget(t3, d3).state, "exact");
+  assert.equal(validateMeshTarget({...t3, face_order_hash: "tri-order-2"}, d3).reason,
+    "face_order_mismatch");
+  assert.equal(validateMeshTarget({...t3, face_order_hash: ""}, d3).reason,
+    "face_order_hash_missing");
+  assert.equal(validateMeshTarget(t3, d3).state, "exact");
+  const noOrder = {...t3, mesh_face_order_hashes: {}}; delete noOrder.face_order_hash;
+  assert.equal(validateMeshTarget(noOrder, d3).reason, "face_order_hash_missing");
+  const oldDefect = {...defect, mesh_source_hashes: {cloth: "mesh-cloth"}};
+  assert.equal(validateMeshTarget(t3, oldDefect).reason, "face_order_hash_unavailable");
+  const legacyTarget = {...t3}; delete legacyTarget.face_order_hash;
+  assert.equal(validateMeshTarget(legacyTarget, oldDefect).state, "exact");
+});
+
 test("bone, mesh and overall states stay separate", () => {
   const exactMesh = {state: "exact", reason: "", meshId: "cloth", faceIds: [2], vertexIds: [4, 5, 6]};
   const s = localizationStates({candidateFound: true, focusState: "exact", meshCheck: exactMesh,

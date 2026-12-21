@@ -84,6 +84,8 @@ const pose = (o = {}) => ({ label: 'p', max_mm: 10, over: 3, seam: [], bones: []
   ok(matchEvidencePose([poses[1], {...poses[1], axis: 'Z'}], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '没有唯一的同骨同号姿态不自动选');
   ok(matchEvidencePose([poses[1], {...poses[1], bones: ['DEF-thigh.R', 'DEF-spine']}], { bone: 'DEF-thigh.R', deg: 60 }) === 0, '排除多骨联动的近似姿态');
   ok(matchEvidencePose([], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '空姿态表返回 -1');
+  ok(matchEvidencePose([{bones:['DEF-thigh.R'],bone:'DEF-thigh.R',deg:60,z:60}, {bones:['DEF-thigh.R'],bone:'DEF-thigh.R',deg:60,z:-60}],
+    { bone: 'DEF-thigh.R', deg: 60, deg_z: -60 }) === 1, '同骨同号不同 Z 轴时用 deg_z 唯一命中');
 }
 
 // ---- ⑥ 证据边聚焦：exact / fallback / unavailable 三态 ----

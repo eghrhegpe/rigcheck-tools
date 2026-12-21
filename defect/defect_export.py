@@ -4,7 +4,8 @@
     # 形变模式（GLB 交付件，超线边 + 接缝 + 顶点热力）
     blender -b --python _rigcheck/defect_export.py -- --glb x.glb --probe probe.json --out _rigcheck/reports/defect/<资产>/defect_x.json
     # 结构模式（.blend / OBJ：真拓扑线框 + 连通块着色，无姿态——glTF 不装四边面，
-    # 四边布线只能在 blend/obj 源上看；.blend 的形变不量（约束挡摆位是已知墙），数字永远走 GLB 路径）
+    # 四边布线只能在 blend/obj 源上看）；真实 blend 形变：--blend x.blend --deform --gate-json g6.json
+    # （gate-json 给最坏 (bone, deg, deg_z) 姿态，约束按 core.pose.apply_deg 静音并与 gate 同口径）
     blender -b --python _rigcheck/defect_export.py -- --blend x.blend --out _rigcheck/reports/defect/<资产>/defect_x.json
     blender -b --python _rigcheck/defect_export.py -- --obj x.obj --out _rigcheck/reports/defect/<资产>/defect_x.json
     形变模式可选：--top-poses 10 --top-edges 400 --top-seam 200 --named 3 --bones a,b（无 probe 报告时手动点名）
@@ -50,7 +51,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--glb", default="", help="形变模式源：GLB 交付件（探针姿态重跑 + 接缝 + 热力）")
     ap.add_argument("--obj", default="", help="结构模式源：OBJ（真拓扑线框 + 连通块，无姿态）")
-    ap.add_argument("--blend", default="", help="结构模式源：.blend（同 obj，读工程四边拓扑）")
+    ap.add_argument("--blend", default="", help="结构模式源：.blend（同 obj，读工程四边拓扑）；配合 --deform 可做真实骨架形变")
+    ap.add_argument("--deform", action="store_true", help="配合 --blend：按真实骨架做形变模式（需 --gate-json 或 --bones）")
+    ap.add_argument("--gate-json", default="", help="从 bind_gate 的 g6.parts 读取最坏 (bone, deg, deg_z) 姿态")
     ap.add_argument("--probe", default="", help="现成 probe_deform/glb_probe 报告，取其最坏姿态清单")
     ap.add_argument("--out", required=True)
     ap.add_argument("--top-poses", type=int, default=10)
@@ -79,6 +82,15 @@ def main():
         arm = arms[0]
         meshes = sorted(mesh_children(arm), key=lambda o: o.name)
         neutralize_double_deform(meshes)
+    elif a.blend and a.deform:
+        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+        src = a.blend
+        from core import bind_scope as _bs
+        arm, meshes = _bs.pick_targets(list(bpy.context.view_layer.objects))
+        if arm is None or not meshes:
+            print("NO_ARMATURE_WITH_MESH")
+            return 2
+        meshes = sorted(meshes, key=lambda o: o.name)
     else:
         if a.blend:
             bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
@@ -149,6 +161,21 @@ def main():
                            "armature": rep.get("armature"), "height_m": rep.get("height_m"),
                            "single": len(singles), "named": len(named)}
             print(f"POSES_FROM_PROBE single={len(singles)} named={len(named)} ({a.probe})")
+        if a.gate_json and os.path.exists(a.gate_json):
+            _rep = read_json(a.gate_json)
+            _rows = ((_rep.get("g6") or {}).get("parts") or [])
+            for _r in _rows:
+                if not _r.get("worst_bone") or _r.get("deg") is None:
+                    continue
+                _pn = _r.get("part_worst") if _r.get("part") == "*union*" else _r.get("part")
+                _we = _r.get("worst_edge") or []
+                _wg = ([voff[_pn] + int(_we[0]), voff[_pn] + int(_we[1])]
+                       if _pn in voff and len(_we) == 2 else None)
+                sel.append({"bone": _r["worst_bone"], "bones": [_r["worst_bone"]],
+                            "axis": "X", "deg": float(_r["deg"]),
+                            "z": float(_r.get("deg_z") or 0.0), "src": "gate",
+                            "part": _r.get("part", ""), "we_globals": ([_wg] if _wg else [])})
+            print(f"POSES_FROM_GATE rows={len(sel)} ({a.gate_json})")
         if not sel and a.bones:
             for bn in [x.strip() for x in a.bones.split(",") if x.strip()]:
                 for axis in "XYZ":
@@ -159,28 +186,37 @@ def main():
         if not sel:
             print("NO_POSES_SELECTED — 传 --probe 报告或 --bones 骨名清单")
             return 2
-        seen, uniq = set(), []
+        seen, uniq = {}, []
         for s in sel:
-            key = (tuple(s["bones"]), s["axis"], s["deg"])
+            key = (tuple(s["bones"]), s["axis"], s["deg"], s.get("z"))
             if key not in seen:
-                seen.add(key)
+                seen[key] = s
                 uniq.append(s)
+            else:
+                seen[key].setdefault("we_globals", []).extend(s.get("we_globals") or [])
         sel = uniq
 
     sev = np.zeros(nv)  # 顶点级严重度：导出姿态里的最大边长增量
     poses_out = []
     n_skip = 0
+    from core import pose as _cp, pose_util as _pu
     for item in sel:
+        if item.get("src") == "gate":
+            _pu.unmute_all()
         clear_pose(arm)
         ok = True
-        for bn in item["bones"]:
-            pb = arm.pose.bones.get(bn)
-            if pb is None:
-                ok = False
-                break
-            e = [0.0, 0.0, 0.0]
-            e["XYZ".index(item["axis"])] = np.deg2rad(item["deg"])
-            pb.rotation_euler = Euler(e, "XYZ")
+        if item.get("src") == "gate":
+            ok = _cp.apply_deg(arm, item["bones"][0], item["deg"], 0.0,
+                               float(item.get("z") or 0.0), mute_fn=_pu.mute)
+        else:
+            for bn in item["bones"]:
+                pb = arm.pose.bones.get(bn)
+                if pb is None:
+                    ok = False
+                    break
+                e = [0.0, 0.0, 0.0]
+                e["XYZ".index(item["axis"])] = np.deg2rad(item["deg"])
+                pb.rotation_euler = Euler(e, "XYZ")
         if not ok:
             n_skip += 1
             print(f"  SKIP {item.get('bone') or item.get('pose')}（骨不存在）")
@@ -208,6 +244,22 @@ def main():
                     edge_recs.append([ea, eb, round(float(d[oi]), 1),
                                       str(dom[ea]), str(dom[eb])])
 
+        _bone = str(item.get("bone") or "")
+        for _wg in item.get("we_globals") or []:
+            _key = frozenset(_wg)
+            if any(frozenset((int(e[0]), int(e[1]))) == _key and (e[3] == _bone or e[4] == _bone)
+                   for e in edge_recs):
+                continue
+            for n in names:
+                lo, hi = voff[n], voff[n] + len(rest[n][0])
+                if lo <= _wg[0] < hi and lo <= _wg[1] < hi:
+                    _ia, _ib = _wg[0] - lo, _wg[1] - lo
+                    w = posed[n][0]
+                    _mm = abs(float(np.linalg.norm(w[_ia] - w[_ib]) -
+                                    np.linalg.norm(rest[n][0][_ia] - rest[n][0][_ib])) * 1000.0)
+                    edge_recs.append([int(_wg[0]), int(_wg[1]), round(_mm, 1), _bone, _bone])
+                    break
+
         seam_recs = []
         seam_over = seam_p95 = 0
         if len(pi):
@@ -228,7 +280,7 @@ def main():
                 seam_recs.append([ia, ib, round(float(slip[i]), 1), bool(same[k]),
                                   str(dom[ia]), str(dom[ib])])
 
-        rec = {k: item[k] for k in ("bone", "pose", "bones", "axis", "deg", "src") if k in item}
+        rec = {k: item[k] for k in ("bone", "pose", "bones", "axis", "deg", "src", "z", "part") if k in item}
         rec.update({"max_mm": round(pose_max, 2), "over": over_total,
                     "edges": edge_recs, "seam": seam_recs,
                     "seam_over": seam_over, "seam_p95_mm": seam_p95})
@@ -251,7 +303,9 @@ def main():
         for r in poses_out[a.posed_poses:]:
             r.pop("posed_positions", None)
     if arm:
+        _pu.unmute_all()
         clear_pose(arm)
+        bpy.context.view_layer.update()
     comp_id, n_comp = components(nv, edges_g)
     print(f"COMPONENTS {n_comp}")
 
@@ -315,9 +369,13 @@ def main():
     # 存量老路径（绑定成品/xxx.glb）会落到 primary + inferred=True，UI 上照实标「推定」。
     _src_rel = repo_rel(a.glb or a.obj or a.blend)
     _ms = None
+    _face_order_hashes = {}
     if arm is not None:
         from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND
+        from core.pose_targets import tri_order_digest
         _ms = build_mesh_scope(bpy.data.objects, arm=arm, mode=MODE_ALL_BOUND)
+        _tri_map = fetch_tris(meshes, bpy.context.evaluated_depsgraph_get())
+        _face_order_hashes = {n: tri_order_digest(_tri_map[n]) for n in names if n in _tri_map}
     _idx = OS.status_index(OS.asset_from_outpath(a.out))
     _outfit, _inferred = OS.stamp_source(_idx, _src_rel, explicit=a.outfit or None)
     report = {
@@ -335,13 +393,14 @@ def main():
         "space": "gltf_yup_world",
         "mesh_scope_source_hash": (_ms.source_hash if _ms is not None else ""),
         "mesh_source_hashes": (dict(sorted(_ms.mesh_source_hashes.items())) if _ms is not None else {}),
+        "mesh_face_order_hashes": _face_order_hashes,
         "armature": arm.name if arm else "",
         "height_m": round(height, 4),
         "gate_mm": round(gate, 2),
         "n_verts": nv, "n_edges": ne, "n_tris": int(len(tris_flat)),
         "meshes": [{"name": n, "offset": voff[n], "count": len(rest[n][0])} for n in names],
         "positions": pos.round(4).tolist(),
-        "triangles": tris_flat.tolist(),
+        "triangles": tris_flat.reshape(-1).tolist(),
         "edges": edges_g.tolist(),
         "severity": sev.round(1).tolist(),
         "seam_pairs_total": int(len(pi)),

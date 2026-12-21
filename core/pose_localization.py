@@ -69,6 +69,10 @@ def validate_target(target, defect=None, mesh_scope=None):
         msh = target.get("mesh_scope_source_hash")
         if not isinstance(msh, str) or not msh.strip():
             issues.append("mesh_scope_source_hash_invalid")
+    if "face_order_hash" in target:
+        foh = target.get("face_order_hash")
+        if not isinstance(foh, str) or not foh.strip():
+            issues.append("face_order_hash_invalid")
 
     if isinstance(defect, dict):
         meshes = {}
@@ -93,6 +97,8 @@ def validate_target(target, defect=None, mesh_scope=None):
                 if len(positions) and max(vids or [off]) >= len(positions):
                     issues.append("vertex_out_of_defect_bounds")
             tris = defect.get("triangles") or []
+            if tris and isinstance(tris[0], (list, tuple)):
+                tris = [v for tri in tris for v in tri]
             n_tri = len(tris) // 3
             for fid in fids:
                 if fid >= n_tri:
@@ -129,6 +135,17 @@ def validate_target(target, defect=None, mesh_scope=None):
                     issues.append("mesh_scope_source_hash_unavailable")
                 elif target["mesh_scope_source_hash"] != scope_src:
                     issues.append("mesh_scope_source_hash_mismatch")
+            face_hashes = mesh_scope.get("face_order_hashes") or {}
+            if face_hashes:
+                want_foh = face_hashes.get(mid) if isinstance(mid, str) else None
+                if not want_foh:
+                    issues.append("face_order_hash_unavailable")
+                elif not isinstance(target.get("face_order_hash"), str) or not target.get("face_order_hash"):
+                    issues.append("face_order_hash_missing")
+                elif target["face_order_hash"] != want_foh:
+                    issues.append("face_order_hash_mismatch")
+            elif target.get("face_order_hash"):
+                issues.append("face_order_hash_unavailable")
         else:
             # 旧 scope 摘要兼容路径：旧 defect/旧证据没有逐网格摘要。
             if scope_src and target.get("mesh_source_hash") != scope_src:

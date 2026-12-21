@@ -11,6 +11,7 @@ def _scope():
         "vertex_counts": {"body": 4, "coat": 3},
         "tri_counts": {"body": 2, "coat": 1},
         "mesh_source_hashes": {"body": "mesh-body", "coat": "mesh-coat"},
+        "face_order_hashes": {"body": "fo-body", "coat": "fo-coat"},
         "mesh_parts": {"body": "body", "coat": "clothing"},
         "parts": {"body": {"meshes": ["body"]}, "clothing": {"meshes": ["coat"]}},
     }
@@ -33,6 +34,7 @@ class PoseTargetProductionTest(unittest.TestCase):
         self.assertEqual(t["face_ids"], [2])
         self.assertEqual(t["mesh_source_hash"], "mesh-coat")
         self.assertEqual(t["mesh_scope_source_hash"], "scope-abc")
+        self.assertEqual(t["face_order_hash"], "fo-coat")
         self.assertEqual(t["mesh_part"], "clothing")
         self.assertEqual(t["bone"], "DEF-thigh.R")
         self.assertEqual(t["pose_deg"], 60.0)
@@ -82,6 +84,27 @@ class PoseTargetProductionTest(unittest.TestCase):
         self.assertEqual(t1["face_ids"], [0])
         self.assertEqual(t2["face_ids"], [1])
         self.assertEqual(t1["mesh_source_hash"], t2["mesh_source_hash"])
+        self.assertEqual(t1["face_order_hash"], t2["face_order_hash"])
+
+    def test_face_order_digest_binds_triangle_sequence(self):
+        from core.pose_targets import tri_order_digest
+        a = tri_order_digest([0, 1, 2, 2, 3, 0])
+        b = tri_order_digest([2, 3, 0, 0, 1, 2])
+        c = tri_order_digest([0, 2, 1, 2, 3, 0])
+        self.assertEqual(len(a), 64)
+        self.assertNotEqual(a, b, "三角重排必须改变 face_order_hash")
+        self.assertNotEqual(a, c, "面内顶点序改变也必须改变 face_order_hash")
+        s = _scope(); s["face_order_hashes"] = {"coat": b}
+        self.assertIn("face_order_hash_mismatch",
+                      validate_target({**target_from_part_row(_row(), _scope())[0],
+                                       "face_order_hash": a}, mesh_scope=s))
+        s2 = _scope(); del s2["face_order_hashes"]["coat"]
+        t, why = target_from_part_row(_row(), s2)
+        self.assertIsNone(t)
+        self.assertEqual(why, "face_order_hash_missing")
+        s3 = _scope(); del s3["face_order_hashes"]
+        self.assertIn("face_order_hash_unavailable",
+                      validate_target(target_from_part_row(_row(), _scope())[0], mesh_scope=s3))
 
 
 if __name__ == "__main__":

@@ -32,7 +32,8 @@ export function validateMeshTarget(target, defect = {}) {
     const nPos = positions.length === defect.n_verts ? positions.length : Math.floor(positions.length / 3);
     if (target.vertex_ids.some(v => v >= nPos)) return unavailable("target_vertex_out_of_defect_bounds");
   }
-  const tris = Array.isArray(defect.triangles) ? defect.triangles : [];
+  const rawTris = Array.isArray(defect.triangles) ? defect.triangles : [];
+  const tris = Array.isArray(rawTris[0]) ? rawTris.flat() : rawTris;
   const nTri = Math.floor(tris.length / 3);
   if (target.face_ids.some(f => f >= nTri)) return unavailable("target_face_out_of_defect_bounds");
   for (const f of target.face_ids) {
@@ -64,6 +65,18 @@ export function validateMeshTarget(target, defect = {}) {
     }
     if (target.mesh_scope_source_hash !== scopeHash) {
       return unavailable("target_mesh_scope_source_hash_mismatch");
+    }
+    const faceHashes = defect.mesh_face_order_hashes && typeof defect.mesh_face_order_hashes === "object"
+      ? defect.mesh_face_order_hashes : null;
+    if (faceHashes) {
+      const fh = faceHashes[target.mesh_id];
+      if (typeof fh !== "string" || !fh) return unavailable("face_order_hash_unavailable");
+      if (typeof target.face_order_hash !== "string" || !target.face_order_hash) {
+        return unavailable("face_order_hash_missing");
+      }
+      if (target.face_order_hash !== fh) return unavailable("face_order_mismatch");
+    } else if (target.face_order_hash) {
+      return unavailable("face_order_hash_unavailable");
     }
     return {state: "exact", reason: "",
       meshId: target.mesh_id, vertexIds: target.vertex_ids, faceIds: target.face_ids};

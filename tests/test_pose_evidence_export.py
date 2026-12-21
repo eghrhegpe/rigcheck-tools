@@ -52,6 +52,7 @@ class TestPoseEvidenceExport(unittest.TestCase):
             "source_hash": "scope-h", "mesh_order": ["other_03"],
             "vertex_counts": {"other_03": 5}, "tri_counts": {"other_03": 3},
             "mesh_source_hashes": {"other_03": "mesh-h"},
+            "face_order_hashes": {"other_03": "fo-h"},
             "mesh_parts": {"other_03": "clothing"},
             "parts": {"clothing": {"meshes": ["other_03"]}},
         }
@@ -62,6 +63,7 @@ class TestPoseEvidenceExport(unittest.TestCase):
         self.assertEqual(row["target"]["mesh_scope_source_hash"], "scope-h")
         self.assertEqual(row["target"]["vertex_ids"], [1, 2])
         self.assertEqual(row["target"]["face_ids"], [0])
+        self.assertEqual(row["target"]["face_order_hash"], "fo-h")
         self.assertEqual(ev["localization_target_coverage"],
                          {"rows": 1, "with_target": 1, "rate": 1.0})
 

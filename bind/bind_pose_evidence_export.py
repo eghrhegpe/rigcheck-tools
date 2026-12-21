@@ -41,6 +41,7 @@ def _localization_from_parts(g6, limit=8, mesh_scope=None):
             "part": p.get("part") or "", "class": p.get("class") or "cloth",
             "p999": p.get("p999"), "spike_rate": p.get("spike_rate"),
             "bone": p.get("worst_bone") or "", "deg": p.get("deg"),
+            "deg_z": p.get("deg_z"),
         }
         if p.get("part") == "*union*" and p.get("part_worst"):
             row["part"] = p.get("part_worst")

@@ -12,6 +12,8 @@
       "description": "单个 mesh 的几何来源摘要（MeshScope.mesh_source_hashes[mesh_id]）"},
     "mesh_scope_source_hash": {"type": "string", "minLength": 1,
       "description": "整个角色 MeshScope 的聚合摘要（MeshScope.source_hash）；与单网格摘要分开核对"},
+    "face_order_hash": {"type": "string", "minLength": 1,
+      "description": "该网格 fetch_tris 最终三角序列的顺序摘要，绑定 face_ids 的本地三角号语义"},
     "space": {"const": "gltf_yup_world"},
     "vertex_offset": {"type": "integer", "minimum": 0},
     "vertex_count": {"type": "integer", "minimum": 1},
@@ -19,6 +21,7 @@
     "face_ids": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
     "bone": {"type": "string", "minLength": 1},
     "pose_deg": {"type": "number"},
+    "pose_z": {"type": "number", "description": "可选二轴 Z 角度；与 pose_deg 一起唯一确定 gate 姿态"},
     "class": {"enum": ["skin", "hair", "cloth"]}
   },
   "additionalProperties": true

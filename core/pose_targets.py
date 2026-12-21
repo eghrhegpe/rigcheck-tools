@@ -13,7 +13,20 @@ from __future__ import annotations
 
 import math
 
+from paths_hash import bytes_digest
+
 from core.pose_localization import SCHEMA, SPACE, validate_target
+
+
+def tri_order_digest(tris):
+    """最终三角序摘要：逐三角记录 (a,b,c) 的顺序，绑定 fetch_tris 的本地三角编号。"""
+    vals = [int(x) for x in (tris.reshape(-1).tolist() if hasattr(tris, "reshape") else (tris or []))]
+    if len(vals) % 3:
+        return ""
+    parts = []
+    for i in range(0, len(vals), 3):
+        parts.append("%d:%d,%d,%d;" % (i // 3, vals[i], vals[i + 1], vals[i + 2]))
+    return bytes_digest("".join(parts).encode("utf-8"))
 
 
 def mesh_offsets(mesh_scope):
@@ -48,10 +61,13 @@ def target_from_part_row(row, mesh_scope):
     vc = ms.get("vertex_counts") or {}
     tc = ms.get("tri_counts") or {}
     hashes = ms.get("mesh_source_hashes") or {}
+    face_hashes = ms.get("face_order_hashes") or {}
     if mesh_id not in vc or mesh_id not in tc:
         return None, "mesh_not_in_scope"
     if not hashes.get(mesh_id):
         return None, "mesh_source_hash_missing"
+    if not face_hashes.get(mesh_id):
+        return None, "face_order_hash_missing"
     if not ms.get("source_hash"):
         return None, "mesh_scope_source_hash_missing"
     edge = row.get("worst_edge")
@@ -85,6 +101,7 @@ def target_from_part_row(row, mesh_scope):
         "mesh_id": mesh_id,
         "mesh_source_hash": hashes[mesh_id],
         "mesh_scope_source_hash": ms["source_hash"],
+        "face_order_hash": face_hashes[mesh_id],
         "vertex_offset": int(voff[mesh_id]),
         "vertex_count": n_v,
         "vertex_ids": sorted({int(voff[mesh_id]) + x for x in edge}),
