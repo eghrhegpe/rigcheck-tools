@@ -104,6 +104,8 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         self.assertEqual(code, 200)
         resp = json.loads(body)
         self.assertEqual(resp["annotation"]["review_status"], "pending")
+        self.assertEqual(resp["annotation"]["annotator_label"], "T")
+        self.assertEqual(resp["annotation"]["reviewer_label"], "")
         self.assertEqual(resp["classification"], "PENDING")
         self.assertEqual(resp["counts"]["T"], 0)
         self.assertEqual(resp["counts"]["pending"], 1)
@@ -119,19 +121,30 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         self.assertEqual(code, 200)
         resp = json.loads(body)
         self.assertEqual(resp["classification"], "NEEDS_RECHECK")
+        self.assertEqual(resp["annotation"]["annotator_label"], "T")
+        self.assertEqual(resp["annotation"]["reviewer_label"], "A")
         self.assertEqual(resp["counts"]["A"], 0)
         self.assertEqual(resp["counts"]["needs_recheck"], 1)
-        # reviewed 必须有独立复核人
-        code, body = _request(self.base + "/api/annotate", {
+        # 两人判读不一致时禁止直接改为 reviewed（避免复核覆盖首轮标签）
+        code, _ = _request(self.base + "/api/annotate", {
             "id": cand["id"], "label": "A", "annotator": "alice",
             "reviewer": "bob", "review_status": "reviewed",
-            "basis": "复核通过"})
+            "basis": "强行复核通过"})
+        self.assertEqual(code, 409)
+        # 复核人确认与首轮相同标签后才进入 VERIFIED
+        code, body = _request(self.base + "/api/annotate", {
+            "id": cand["id"], "label": "T", "annotator": "alice",
+            "reviewer": "bob", "review_status": "reviewed",
+            "basis": "复核确认"})
         self.assertEqual(code, 200)
         resp = json.loads(body)
         self.assertEqual(resp["classification"], "VERIFIED")
-        self.assertEqual(resp["counts"]["A"], 1)
+        self.assertEqual(resp["counts"]["T"], 1)
+        self.assertEqual(resp["counts"]["A"], 0)
         self.assertEqual(resp["counts"]["verified"], 1)
         self.assertEqual(resp["counts"]["unlabeled"], 0)
+        self.assertEqual(resp["annotation"]["annotator_label"], "T")
+        self.assertEqual(resp["annotation"]["reviewer_label"], "T")
         ann = resp["annotation"]
         self.assertEqual(ann["candidate_ref"], cand["candidate_ref"])
         self.assertEqual(ann["source_mesh_sha256"], cand["source_mesh_sha256"])
@@ -140,23 +153,24 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         self.assertEqual(ann["reviewer"], "bob")
         self.assertEqual(ann["evidence"], list(cand["views"].values()))
         saved = json.loads(self.out.read_text(encoding="utf-8"))
-        self.assertEqual(saved[cand["id"]]["label"], "A")
+        self.assertEqual(saved[cand["id"]]["label"], "T")
         code, body = _request(self.base + "/api/export")
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(body)[cand["id"]]["label"], "A")
+        self.assertEqual(json.loads(body)[cand["id"]]["label"], "T")
         scored = ls.score_alert_items(self.asset["items"], json.loads(body))
-        self.assertEqual(scored["SELF_INTERSECT"]["A"], 1)
-        self.assertEqual(scored["SELF_INTERSECT"]["precision"], 0.0)
+        self.assertEqual(scored["SELF_INTERSECT"]["T"], 1)
+        self.assertEqual(scored["SELF_INTERSECT"]["precision"], 1.0)
         code, body = _request(self.base + "/api/state")
         state_after = json.loads(body)
         self.assertEqual(state_after["candidates"][0]["classification"], "VERIFIED")
         self.assertEqual(state_after["counts"]["verified"], 1)
         # 重开工作台能载入既有标注，且 label_sheet 能接受该记录
         state2, _ = wb.load_workbench(self.sheet_path, self.manifest, self.out)
-        self.assertEqual(state2["annotations"][cand["id"]]["label"], "A")
-        payload = ls.annotation_payload(ann, "A")
+        self.assertEqual(state2["annotations"][cand["id"]]["label"], "T")
+        payload = ls.annotation_payload(ann, "T")
         for field in ("candidate_ref", "candidate_id", "source_mesh_sha256",
-                      "evidence_grade", "reviewer", "basis"):
+                      "evidence_grade", "reviewer", "annotator_label",
+                      "reviewer_label", "basis"):
             self.assertEqual(payload[field], ann[field])
 
     def test_rejects_invalid_label_unknown_id_and_unsafe_path(self):
@@ -190,6 +204,18 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
             "reviewer": "bob", "review_status": "reviewed"}, {})
         self.assertEqual(code, 409)
         self.assertFalse(resp["ok"])
+
+    def test_direct_reviewed_does_not_invent_independent_first_label(self):
+        state, images = wb.load_workbench(
+            self.sheet_path, self.manifest, self.root / "direct_out.json")
+        cid = state["candidates"][0]["id"]
+        code, resp = wb.apply_annotation(state, {
+            "id": cid, "label": "T", "annotator": "alice",
+            "reviewer": "bob", "review_status": "reviewed"}, images)
+        self.assertEqual(code, 200)
+        self.assertEqual(resp["classification"], "VERIFIED")
+        self.assertEqual(resp["annotation"]["annotator_label"], "")
+        self.assertEqual(resp["annotation"]["reviewer_label"], "T")
 
     def test_manifest_sheet_identity_mismatch_marks_rejected_but_keeps_views(self):
         raw_manifest = json.loads(self.manifest.read_text(encoding="utf-8"))

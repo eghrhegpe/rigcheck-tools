@@ -11,6 +11,8 @@
 - 右侧 T/A/?、标注依据、标注人、复核人、复核状态；保存即写 `--out` JSON；
 - 导出 JSON 与 `whitebox_label_sheet.py --labels` 直接兼容，保留 candidate_ref、
   candidate_id、source_mesh_sha256、evidence_grade，旧资产/旧面序的旧标注不会被误计分。
+- 独立复核：首轮 pending 的判读保存为 `annotator_label`；复核人判读不同时禁止直接
+  `reviewed`（返回 409），必须记 `needs_recheck` 保留双方标签，供 P2 一致性与仲裁使用。
 
 只读标注表、manifest 与截图；只写 --out；不修改资产、生产规则与阈值。
 """
@@ -178,6 +180,23 @@ def apply_annotation(state, payload, images):
             return 400, {"ok": False, "error": "reviewed requires independent reviewer"}
         if annotator.casefold() == reviewer.casefold():
             return 400, {"ok": False, "error": "reviewer must differ from annotator"}
+    prev = state["annotations"].get(cid)
+    prev = prev if isinstance(prev, dict) else {}
+    prev_same_annotator = (str(prev.get("annotator") or "").strip().casefold()
+                           == annotator.casefold())
+    annotator_label = ""
+    if prev_same_annotator:
+        if prev.get("annotator_label") in VALID_LABELS:
+            annotator_label = prev["annotator_label"]
+        elif (prev.get("label") in VALID_LABELS
+              and prev.get("review_status") in ("pending", "needs_recheck")):
+            annotator_label = prev["label"]
+    if status == "pending" and not reviewer:
+        annotator_label = label
+    reviewer_label = label if reviewer and status in ("reviewed", "needs_recheck") else ""
+    if status == "reviewed" and annotator_label and annotator_label != label:
+        return 409, {"ok": False,
+                     "error": "annotator_label 与 reviewer 判读不一致；请保存为 needs_recheck 或走仲裁"}
     evidence = payload.get("evidence")
     if evidence is None:
         evidence = list(cand["views"].values())
@@ -192,6 +211,8 @@ def apply_annotation(state, payload, images):
         "annotator": annotator,
         "reviewer": reviewer,
         "review_status": status,
+        "annotator_label": annotator_label,
+        "reviewer_label": reviewer_label,
         "reviewed_at": _now(),
         "evidence": evidence,
         "basis": str(payload.get("basis") or ""),

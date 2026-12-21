@@ -41,6 +41,7 @@
   `{label, candidate_ref, annotator, reviewer, review_status, reviewed_at, evidence, basis}`。
   **只有 `review_status=reviewed` 且 annotator/reviewer 非空且互不相同的 `VERIFIED` 记录
   进入正式统计**；pending / needs_recheck / 缺复核人 / 同人复核 / 缺 candidate_ref 均不计分。
+  `annotator_label` / `reviewer_label` 保留双方独立判读，供 P2 一致性与分歧分析。
 - 各提醒规则精确率 `T / (T + A)`（只统计 VERIFIED 的 T/A，`?` 保留为已复核但证据不足，不计入
   精确率），按规则附 `stat_unit`；存在未决/未核验标签时不发布 CONTROL 的 HT 估计。
 - `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 和源件指纹核对。
@@ -91,6 +92,7 @@ STAT_UNITS = {
 }
 ANNOTATION_FIELDS = ("candidate_ref", "candidate_id", "source_mesh_sha256",
                      "evidence_grade", "annotator", "reviewer", "review_status",
+                     "annotator_label", "reviewer_label",
                      "reviewed_at", "evidence", "basis")
 
 

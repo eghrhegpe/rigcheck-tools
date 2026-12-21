@@ -667,6 +667,8 @@ def build_label_template(manifest):
             "annotator": "",
             "reviewer": "",
             "review_status": "pending",
+            "annotator_label": "",
+            "reviewer_label": "",
             "reviewed_at": "",
             "evidence": evidence,
             "basis": "",

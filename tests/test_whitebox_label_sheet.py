@@ -380,9 +380,12 @@ class WhiteboxLabelSheet(unittest.TestCase):
             got = ls.score_alert_items(items, {"x#CONTROL#0": rec})
             self.assertEqual(got["CONTROL"]["A"], 1)
             self.assertEqual(got["CONTROL"]["verified"], 1)
+            rec.update({"annotator_label": "A", "reviewer_label": "A"})
             payload = ls.annotation_payload(rec, "A")
             self.assertEqual(payload["annotator"], "alice")
             self.assertEqual(payload["reviewer"], "bob")
+            self.assertEqual(payload["annotator_label"], "A")
+            self.assertEqual(payload["reviewer_label"], "A")
             self.assertEqual(payload["evidence"], ["shots/a.png"])
             with self.assertRaises(ValueError):
                 ls.score_alert_items(items, {"x#CONTROL#0": {"label": "X"}})

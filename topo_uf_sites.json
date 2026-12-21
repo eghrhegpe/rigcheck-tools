@@ -43,7 +43,7 @@
   {
    "site": "diagnostics/experiment/whitebox_label_sheet.py",
    "func": "weld_seam_items.find",
-   "line": 529
+   "line": 531
   },
   {
    "site": "diagnostics/probes/bleed_diag.py",
