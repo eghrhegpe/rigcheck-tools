@@ -503,6 +503,30 @@
   {
    "action": "_StoreAction",
    "choices": [
+    "legacy",
+    "v1",
+    "risk",
+    "v2",
+    "uniform",
+    "sobol",
+    "direct"
+   ],
+   "dest": "g6_shadow_mode",
+   "flags": [
+    "--g6-shadow-mode"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "g6_shadow_refine",
+   "flags": [
+    "--g6-shadow-refine"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
     "auto",
     "0",
     "1"
