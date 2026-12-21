@@ -608,7 +608,7 @@
   .dmetric .k { color:var(--dim); font-size:10px; }
   .dmetric .v { color:var(--tx); font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.25; }
   .dmetric .v small { font-size:10px; color:var(--dim); font-weight:400; margin-left:3px; }
-  .dmetric .s { color:var(--dim); font-size:10px; margin-top:4px; white-space:normal; overflow-wrap:anywhere; }   /* nowrap+ellipsis 拦腰砍「合计 9,975」类决策数，改自然换行 */
+  .dmetric .s { color:var(--dim); font-size:10px; margin-top:4px; white-space:normal; overflow-wrap:anywhere; }
   .dguide { margin-bottom:8px; }
   .dstep-quick { background:#0d131b; border:1px solid var(--line-soft); border-radius:var(--radius-md); padding:8px 12px;
     color:var(--muted); font-size:11px; line-height:1.6; }
@@ -939,7 +939,7 @@
   .uv-area-legend { font-size:11px; line-height:1.5; color:#9fc0e8; margin:6px 0 0; }
   .uv-area-img { display:block; margin:8px 0 4px; border:1px solid var(--line); border-radius:var(--radius-sm);
     image-rendering:auto; max-width:100%; height:auto; }
-  .uv-area-hint { margin:6px 0; }   /* 勿写 display:block——会盖掉 hidden 属性，图在盘时提示条也常亮 */
+  .uv-area-hint { margin:6px 0; }
   .uv-area-frag { margin-top:8px; font-size:11px; color:var(--amber); line-height:1.5; }
   .uv-area-pick { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin:0 0 8px; }
   .uv-area-pick .dim { font-size:10px; margin-left:6px; }

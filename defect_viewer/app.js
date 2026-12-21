@@ -331,7 +331,6 @@ function applyVariantTabGate(nVariants, genName) {
   }
   _vGateNote = blocked;
   if (g[vTab] === false) {
-    // 当前停在多模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
     const fallback = vTab === 'quad' ? '3d' : 'overview';
     setVariantTab(fallback);
   }
@@ -412,10 +411,7 @@ async function openVariant3D(obj, dir, verified = null) {
   const path = verified?.model ?? obj;
   const dataUrl = `/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(path)}`
     + (verified ? "&exact=1" : "");
-  // 再次点已加载的当前版：switchData 会命中 same 短路，不能先把画面清掉再等不来的回填。
   const sameLoaded = !verified && prevObj === obj && dataUrl === DATA && !D.load_error;
-  // 新 chip 已经选中，旧舞台必须同步撤下：否则加载新版的 1.8–3.4 秒里
-  // 画面和读数仍是上一版，等于“选 B 看 A”。明确显示加载态，失败态再覆盖它。
   if (!sameLoaded) {
     if (mesh) mesh.visible = false;
     if (wire) wire.visible = false;
@@ -485,7 +481,7 @@ async function openVariant3D(obj, dir, verified = null) {
     };
   }
   setStageLayers('variant');   // S1：铺白模图层（vMode 单独管着色）
-  setVariantView('front');     // 载入即按朝向判据摆正面相机（D.facing 随 obj_three 读数来；Tripo 实测面朝 ±X，不摆=默认 +Z 斜着看）
+  setVariantView('front');
   _vPicked = null;             // 换版后旧选中件失效
   renderVariantGuide();        // 指导栏按当前模式重算
   loadG1EvidenceCard(obj, dir, D, isCurrent, verified);
@@ -527,7 +523,7 @@ function setVariantTab(tab) {
     renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
     const scope = _variantScopeSeq;
     renderV3dPick().then(() => {
-      if (scope !== _variantScopeSeq || curTab !== 'variant' || vTab !== '3d') return;   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
+      if (scope !== _variantScopeSeq || curTab !== 'variant' || vTab !== '3d') return;
       const pend = takeDeepObj();
       if (pend) ensureVariant3D(pend);            // 深链指定版优先，别被 _vActiveObj 回填抢跑
       else if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
