@@ -234,6 +234,7 @@ def build_shadow_schedule(snapshot: dict, changed_paths, history: dict | None = 
         "resource_profiles": profiles,
         "layers": layers,
         "risk": risk,
+        "params": {"fast_threshold_s": float(fast_threshold_s)},
         "reasons": list(impact.get("reasons") or []),
     }
 
@@ -409,6 +410,119 @@ def _same_run(act: dict, complete_baseline) -> bool | None:
     return a_rid == b_rid and a_att == b_att
 
 
+MISS_REASON_TEXT = {
+    "missing_profile": "缺少资源画像",
+    "requires_blender": "需要 Blender 原生环境",
+    "heavy_resource_class": "资源等级为 heavy",
+    "above_fast_threshold": "估算耗时超过快测阈值",
+    "not_selected": "其他条件未入选",
+    "not_direct_dependency": "变更文件不是该测试的直接依赖",
+    "not_in_affected_tests": "静态影响分析未波及该测试",
+}
+
+
+def _l0_membership(profiles: dict, test: str, threshold: float) -> tuple[bool, str | None]:
+    """判断测试在给定快测阈值下能否进入 L0，并给出未入选原因。"""
+    prof = _profile(profiles, test)
+    if not prof:
+        return False, "missing_profile"
+    if prof.get("requires_blender"):
+        return False, "requires_blender"
+    if prof.get("resource_class") != "light":
+        return False, "heavy_resource_class"
+    if _estimated_duration(profiles, test) > float(threshold):
+        return False, "above_fast_threshold"
+    return True, None
+
+
+def _tests_cost(profiles: dict, tests) -> float:
+    return round(sum(_estimated_duration(profiles, t) for t in tests), 3)
+
+
+def _failure_miss_attribution(schedule: dict, failed: set[str], threshold: float) -> dict:
+    """给每个失败测试做漏检归因：哪一层最先覆盖它，更低层为什么没覆盖。
+
+    只解释已有影子层的集合差异，不改变任何层的定义。
+    """
+    order = ("L0", "L1", "L2", "L3", "L4")
+    raw_layers = schedule.get("layers") or {}
+    sets = {n: set((raw_layers.get(n) or {}).get("tests") or []) for n in order}
+    profiles = schedule.get("resource_profiles") or {}
+    tests = []
+    reason_counts = {n: {} for n in order[:4]}
+    for test in sorted(failed):
+        catching = [n for n in order if test in sets[n]]
+        prof = _profile(profiles, test)
+        reasons: dict[str, str] = {}
+        if test not in sets["L0"]:
+            _, why = _l0_membership(profiles, test, threshold)
+            reasons["L0"] = why or "not_selected"
+        if test not in sets["L1"]:
+            reasons["L1"] = "not_direct_dependency"
+        if test not in sets["L2"]:
+            reasons["L2"] = "not_in_affected_tests"
+        if test not in sets["L3"]:
+            reasons["L3"] = "requires_blender" if prof.get("requires_blender") else "not_selected"
+        for layer, why in reasons.items():
+            bucket = reason_counts[layer]
+            bucket[why] = bucket.get(why, 0) + 1
+        tests.append({
+            "test": test,
+            "first_catching_layer": catching[0] if catching else None,
+            "catching_layers": catching,
+            "missed_layers": [n for n in order[:4] if test not in sets[n]],
+            "miss_reasons": reasons,
+            "miss_reason_text": {k: MISS_REASON_TEXT.get(v, v) for k, v in reasons.items()},
+            "estimated_duration_s": round(_estimated_duration(profiles, test), 4),
+            "requires_blender": bool(prof.get("requires_blender")),
+            "resource_class": prof.get("resource_class"),
+        })
+    return {"tests": tests, "reason_counts": reason_counts}
+
+
+def _l0_threshold_sensitivity(schedule: dict, failed: set[str], threshold: float) -> dict:
+    """模拟只调高 L0 快测阈值时，覆盖失败测试需要付出多少测试数与耗时。"""
+    profiles = schedule.get("resource_profiles") or {}
+    raw_layers = schedule.get("layers") or {}
+    all_tests = sorted((raw_layers.get("L4") or {}).get("tests") or [])
+    cur = round(float(threshold), 4)
+    cur_members = {t for t in all_tests if _l0_membership(profiles, t, cur)[0]}
+    cur_cost = _tests_cost(profiles, cur_members)
+    candidates = {cur}
+    blocking = []
+    for test in sorted(failed):
+        ok, why = _l0_membership(profiles, test, cur)
+        if ok:
+            continue
+        if why == "above_fast_threshold":
+            candidates.add(round(_estimated_duration(profiles, test), 4))
+        else:
+            blocking.append({"test": test, "reason": why})
+    rows = []
+    for thr in sorted(candidates):
+        members = {t for t in all_tests if _l0_membership(profiles, t, thr)[0]}
+        cost = _tests_cost(profiles, members)
+        covered = sorted(failed & members)
+        rows.append({
+            "fast_threshold_s": thr,
+            "test_count": len(members),
+            "predicted_cost_s": cost,
+            "covered_failures": len(covered),
+            "failure_misses": sorted(failed - members),
+            "covers_all_failures": not (failed - members),
+            "added_tests_vs_current": len(members) - len(cur_members),
+            "added_cost_s_vs_current": round(cost - cur_cost, 3),
+        })
+    return {
+        "current_fast_threshold_s": cur,
+        "candidates": rows,
+        "blocking_tests": blocking,
+        "min_threshold_to_cover_all_failures_s": (
+            None if blocking else max(
+                [cur] + [round(_estimated_duration(profiles, t), 4) for t in failed])),
+    }
+
+
 def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseline=None) -> dict:
     """对照影子预测与实际执行；只有显式 verified 的完整基准才计算 coverage_recall。"""
     snap = {"resource_profile": schedule.get("resource_profiles") or {}, "root": schedule.get("root")}
@@ -451,6 +565,19 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
                                   if failed else None),
         }
     profiles = schedule.get("resource_profiles") or {}
+    threshold = _num((schedule.get("params") or {}).get("fast_threshold_s"))
+    if threshold is None:
+        threshold = FAST_THRESHOLD_S
+    attribution = {"tests": [], "reason_counts": {n: {} for n in ("L0", "L1", "L2", "L3")}}
+    sensitivity = None
+    if failed:
+        attribution = _failure_miss_attribution(schedule, failed, threshold)
+        sensitivity = _l0_threshold_sensitivity(schedule, failed, threshold)
+        for name in ("L0", "L1", "L2", "L3"):
+            if name in layers:
+                layers[name]["failure_miss_reasons"] = attribution["reason_counts"].get(name) or {}
+    for name, item in layers.items():
+        item.setdefault("failure_miss_reasons", {})
     actual_duration = _num(act.get("duration_s"))
     raw_layers = schedule.get("layers")
     l4_layer = raw_layers.get("L4") if isinstance(raw_layers, dict) else None
@@ -521,6 +648,13 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
         },
         "layers": layers,
         "coverage_recall": recall,
+        "failure_attribution": {
+            "evaluable": bool(failed),
+            "failed_count": len(failed),
+            "tests": attribution["tests"] if failed else [],
+            "reason_counts": attribution["reason_counts"] if failed else {},
+            "l0_threshold_sensitivity": sensitivity,
+        },
     }
 
 
@@ -600,6 +734,34 @@ def render_summary_markdown(payload: dict) -> str:
         lines.extend(["", f"- L0–L3 漏检失败测试：{shown}{suffix}"])
     if not actual.get("failure_miss_evaluable"):
         lines.extend(["", "- 本轮实际运行无失败样本，失败漏检暂不可评估。"])
+    attr = payload.get("failure_attribution") or {}
+    if attr.get("evaluable") and attr.get("tests"):
+        lines.extend(["", "### 失败漏检归因", ""])
+        for item in attr["tests"][:10]:
+            why = "；".join(
+                f"{k}={v}（{MISS_REASON_TEXT.get(v, v)}）"
+                for k, v in (item.get("miss_reasons") or {}).items()) or "—"
+            lines.append(
+                f"- `{item.get('test')}`（估算 {item.get('estimated_duration_s')}s）："
+                f"首次命中 {item.get('first_catching_layer')}；低层漏检：{why}")
+        sens = attr.get("l0_threshold_sensitivity")
+        if isinstance(sens, dict) and sens.get("candidates"):
+            lines.extend(["", "L0 快测阈值敏感性（仅模拟，不改正式调度）：", "",
+                          "| 阈值(s) | L0 测试数 | 预测耗时(s) | 覆盖失败 | 较当前新增测试 | 较当前新增耗时(s) |",
+                          "|---:|---:|---:|---:|---:|---:|"])
+            for row in sens["candidates"]:
+                lines.append(
+                    f"| {row.get('fast_threshold_s')} | {row.get('test_count')} | "
+                    f"{row.get('predicted_cost_s')} | {row.get('covered_failures')}/{attr.get('failed_count')} | "
+                    f"+{row.get('added_tests_vs_current')} | +{row.get('added_cost_s_vs_current')} |")
+            if sens.get("min_threshold_to_cover_all_failures_s") is not None:
+                lines.append(
+                    f"- 仅靠提高阈值覆盖全部失败测试的最小阈值："
+                    f"{sens['min_threshold_to_cover_all_failures_s']}s")
+            for blk in sens.get("blocking_tests") or []:
+                lines.append(
+                    f"- `{blk.get('test')}` 无法靠提高阈值进入 L0："
+                    f"{blk.get('reason')}（{MISS_REASON_TEXT.get(blk.get('reason'), blk.get('reason'))}）")
     lines.extend(["", "- 正式 CI 仍全量执行；影子调度不改变正式覆盖范围。"])
     return "\n".join(lines) + "\n"
 

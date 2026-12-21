@@ -421,5 +421,167 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertTrue(doc["official_coverage_unchanged"])
 
 
+class FailureMissAttributionTest(unittest.TestCase):
+    """失败漏检归因：哪些层最先捕获失败，低层为什么漏，L0 阈值提高的代价。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        _write(self.root, "core/a.py", "def a():\n    return 1\n")
+        _write(self.root, "core/b.py", "from core.a import a\n\ndef b():\n    return a()\n")
+        _write(self.root, "tests/test_a.py", "from core.a import a\nassert a() == 1\n")
+        _write(self.root, "tests/test_b.py", "from core.b import b\nassert b() == 1\n")
+        _write(self.root, "tests/test_mid.py", "from core.b import b\nassert b() == 1\n")
+        _write(self.root, "tests/test_native.py", "import bpy\nassert bpy is not None\n")
+        _write(self.root, "baselines/ci_regression_weights.json", json.dumps({
+            "default_seconds": 0.14,
+            "seconds": {"tests/test_a.py": 0.2, "tests/test_b.py": 5.0,
+                        "tests/test_mid.py": 1.5, "tests/test_native.py": 0.1},
+        }))
+        self.snap = RF.build_snapshot(self.root, use_cache=False)
+        self.schedule = SS.build_shadow_schedule(self.snap, ["core/b.py"])
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_schedule_records_fast_threshold_param(self):
+        self.assertEqual(self.schedule["params"]["fast_threshold_s"], SS.FAST_THRESHOLD_S)
+        self.assertEqual(self.schedule["layers"]["L0"]["tests"], ["tests/test_a.py"])
+        self.assertEqual(self.schedule["layers"]["L1"]["tests"],
+                         ["tests/test_b.py", "tests/test_mid.py"])
+        self.assertEqual(self.schedule["layers"]["L3"]["tests"],
+                         ["tests/test_a.py", "tests/test_b.py", "tests/test_mid.py"])
+
+    def test_attribution_explains_each_layer_miss_and_first_catching_layer(self):
+        actual = {
+            "executed": ["tests/test_a.py", "tests/test_b.py", "tests/test_mid.py",
+                         "tests/test_native.py"],
+            "failed": ["tests/test_b.py", "tests/test_mid.py", "tests/test_native.py"],
+            "duration_s": 7.0,
+        }
+        doc = SS.compare_shadow_and_actual(self.schedule, actual)
+        attr = doc["failure_attribution"]
+        self.assertTrue(attr["evaluable"])
+        self.assertEqual(attr["failed_count"], 3)
+        by_test = {item["test"]: item for item in attr["tests"]}
+        # 重型测试：L0 因资源分级漏检，L1 直接依赖命中
+        b = by_test["tests/test_b.py"]
+        self.assertEqual(b["first_catching_layer"], "L1")
+        self.assertEqual(b["miss_reasons"], {"L0": "heavy_resource_class"})
+        self.assertEqual(b["miss_reason_text"], {"L0": "资源等级为 heavy"})
+        self.assertEqual(b["resource_class"], "heavy")
+        # 轻量但慢于快测阈值：L0 仅因阈值漏检，提高阈值即可覆盖
+        mid = by_test["tests/test_mid.py"]
+        self.assertEqual(mid["first_catching_layer"], "L1")
+        self.assertEqual(mid["miss_reasons"], {"L0": "above_fast_threshold"})
+        self.assertEqual(mid["estimated_duration_s"], 1.5)
+        # 原生 Blender 测试：L0/L3 因环境漏检，L1/L2 因未依赖变更漏检，仅 L4 覆盖
+        native = by_test["tests/test_native.py"]
+        self.assertEqual(native["first_catching_layer"], "L4")
+        self.assertEqual(native["catching_layers"], ["L4"])
+        self.assertEqual(native["miss_reasons"], {
+            "L0": "requires_blender", "L1": "not_direct_dependency",
+            "L2": "not_in_affected_tests", "L3": "requires_blender",
+        })
+        self.assertTrue(native["requires_blender"])
+        # 各层漏检原因计数落到层与汇总两处
+        self.assertEqual(doc["layers"]["L0"]["failure_miss_reasons"], {
+            "heavy_resource_class": 1, "above_fast_threshold": 1, "requires_blender": 1})
+        self.assertEqual(doc["layers"]["L1"]["failure_miss_reasons"],
+                         {"not_direct_dependency": 1})
+        self.assertEqual(doc["layers"]["L3"]["failure_miss_reasons"],
+                         {"requires_blender": 1})
+        self.assertEqual(attr["reason_counts"]["L2"], {"not_in_affected_tests": 1})
+
+    def test_l0_threshold_sensitivity_simulates_cost_without_changing_layers(self):
+        actual = {
+            "executed": ["tests/test_a.py", "tests/test_b.py", "tests/test_mid.py",
+                         "tests/test_native.py"],
+            "failed": ["tests/test_b.py", "tests/test_mid.py", "tests/test_native.py"],
+            "duration_s": 7.0,
+        }
+        doc = SS.compare_shadow_and_actual(self.schedule, actual)
+        sens = doc["failure_attribution"]["l0_threshold_sensitivity"]
+        self.assertEqual(sens["current_fast_threshold_s"], 0.75)
+        rows = {row["fast_threshold_s"]: row for row in sens["candidates"]}
+        self.assertEqual(sorted(rows), [0.75, 1.5])
+        cur = rows[0.75]
+        self.assertEqual(cur["test_count"], 1)
+        self.assertEqual(cur["covered_failures"], 0)
+        self.assertEqual(cur["added_tests_vs_current"], 0)
+        self.assertEqual(cur["added_cost_s_vs_current"], 0.0)
+        raised = rows[1.5]
+        self.assertEqual(raised["test_count"], 2)
+        self.assertEqual(raised["covered_failures"], 1)
+        self.assertEqual(raised["failure_misses"],
+                         ["tests/test_b.py", "tests/test_native.py"])
+        self.assertFalse(raised["covers_all_failures"])
+        self.assertEqual(raised["added_tests_vs_current"], 1)
+        self.assertEqual(raised["added_cost_s_vs_current"], 1.5)
+        # 重型与需 Blender 的失败测试无法靠阈值覆盖
+        self.assertIsNone(sens["min_threshold_to_cover_all_failures_s"])
+        self.assertEqual(sens["blocking_tests"], [
+            {"test": "tests/test_b.py", "reason": "heavy_resource_class"},
+            {"test": "tests/test_native.py", "reason": "requires_blender"},
+        ])
+        # 只是模拟：原层集合与计数没有变化
+        self.assertEqual(doc["layers"]["L0"]["count"], 1)
+        self.assertEqual(doc["layers"]["L0"]["tests"] if "tests" in doc["layers"]["L0"]
+                         else self.schedule["layers"]["L0"]["tests"], ["tests/test_a.py"])
+
+    def test_threshold_sensitivity_reports_min_threshold_when_only_light_slow_failed(self):
+        actual = {
+            "executed": ["tests/test_a.py", "tests/test_b.py", "tests/test_mid.py",
+                         "tests/test_native.py"],
+            "failed": ["tests/test_mid.py"],
+            "duration_s": 7.0,
+        }
+        doc = SS.compare_shadow_and_actual(self.schedule, actual)
+        sens = doc["failure_attribution"]["l0_threshold_sensitivity"]
+        self.assertEqual(sens["min_threshold_to_cover_all_failures_s"], 1.5)
+        self.assertEqual(sens["blocking_tests"], [])
+        raised = [r for r in sens["candidates"] if r["fast_threshold_s"] == 1.5][0]
+        self.assertTrue(raised["covers_all_failures"])
+        self.assertEqual(raised["failure_misses"], [])
+
+    def test_no_failures_marks_attribution_not_evaluable(self):
+        actual = {
+            "executed": ["tests/test_a.py", "tests/test_b.py", "tests/test_mid.py",
+                         "tests/test_native.py"],
+            "failed": [],
+            "duration_s": 7.0,
+        }
+        doc = SS.compare_shadow_and_actual(self.schedule, actual)
+        attr = doc["failure_attribution"]
+        self.assertFalse(attr["evaluable"])
+        self.assertEqual(attr["tests"], [])
+        self.assertIsNone(attr["l0_threshold_sensitivity"])
+        self.assertEqual(doc["layers"]["L0"]["failure_miss_reasons"], {})
+
+    def test_summary_markdown_renders_attribution_and_sensitivity(self):
+        actual = {
+            "executed": ["tests/test_a.py", "tests/test_b.py", "tests/test_mid.py",
+                         "tests/test_native.py"],
+            "failed": ["tests/test_b.py", "tests/test_mid.py"],
+            "duration_s": 7.0,
+        }
+        doc = SS.compare_shadow_and_actual(self.schedule, actual)
+        md = SS.render_summary_markdown(doc)
+        self.assertIn("### 失败漏检归因", md)
+        self.assertIn("`tests/test_b.py`（估算 5.0s）：首次命中 L1；"
+                      "低层漏检：L0=heavy_resource_class（资源等级为 heavy）", md)
+        self.assertIn("L0=above_fast_threshold（估算耗时超过快测阈值）", md)
+        self.assertIn("L0 快测阈值敏感性", md)
+        self.assertIn("| 1.5 | 2 | 1.7 | 1/2 | +1 | +1.5 |", md)
+        self.assertIn("无法靠提高阈值进入 L0：heavy_resource_class", md)
+        partial = SS.compare_shadow_and_actual(self.schedule, {
+            "executed": actual["executed"], "failed": ["tests/test_mid.py"],
+            "duration_s": 7.0,
+        })
+        md2 = SS.render_summary_markdown(partial)
+        self.assertIn("| 1.5 | 2 | 1.7 | 1/1 | +1 | +1.5 |", md2)
+        self.assertIn("最小阈值：1.5s", md2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -138,10 +138,19 @@ jobs:
           miss = " ".join(
               f"{k}={len((layers.get(k) or {}).get('failure_misses') or [])}"
               for k in ("L0", "L1", "L2", "L3"))
+          attr = doc.get("failure_attribution") or {}
+          first = {}
+          for item in attr.get("tests") or []:
+              key = item.get("first_catching_layer") or "none"
+              first[key] = first.get(key, 0) + 1
+          first_txt = ",".join(f"{k}:{v}" for k, v in sorted(first.items())) or "-"
+          sens = attr.get("l0_threshold_sensitivity") or {}
+          min_thr = sens.get("min_threshold_to_cover_all_failures_s")
           msg = (f"confidence={doc.get('coverage_confidence')} {rec} "
                  f"L0_exec={l0.get('executed_recall')} "
                  f"executed={act.get('executed_count')}/{act.get('required_count')} "
                  f"failed={act.get('failed_count')} fail_eval={fail_eval} misses[{miss}] "
+                 f"first_catch[{first_txt}] l0_min_thr={min_thr} "
                  f"skipped={act.get('skipped_count')} unknown={act.get('unknown_count')} "
                  f"duration={act.get('duration_s')}s "
                  f"ratio={cost.get('actual_over_predicted_ratio')} "
