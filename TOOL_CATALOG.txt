@@ -1065,6 +1065,7 @@ tools/viewer/apply_align_card.py
 tools/viewer/cdp_harness.py
 tools/viewer/clayqa.py
 tools/viewer/composite_verdict.py
+tools/viewer/delivery_acceptance.py
 tools/viewer/dojo.py
 tools/viewer/dojo_render.py
 tools/viewer/edge_diff.py
