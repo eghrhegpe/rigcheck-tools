@@ -387,15 +387,15 @@ python3 toollint.py --tier fast
   - 原 `rigify_wave` 移入底层 `rig_wave_track/rig_wave_strip`（101..149，action1..25，scale=2，REPLACE）；上层 `rig_nla_swing_track`（REPLACE + cyclic Animated Strip Time + Animated Influence）与 `rig_nla_add_track`（ADD + Animated Strip Time + Animated Influence）；active `rig_nla_driver` **仅含 2 条 strip_time 曲线**（不放骨骼曲线，避免隔离采样被 active Action 姿态污染）；RIG 384 根带约束骨 + 4 个 IK_FK 属性保持不变。
   - 时间映射验收：ADD 对控制骨四元数是叠加合成，与直接 Action 覆盖写入本不等价；探针临时切 REPLACE + 关闭 influence 做时间映射对照，11 个采样帧 × 两计划、全部 706 骨世界矩阵（248,512 数值/指标）误差 mean/P95/P99/max 全 0，覆盖 cyclic 回卷帧 125/137、边界帧 101/149 与小数 `strip_time`；默认 influence 下 `ActionEvaluationContext` 采样 vs 隔离 NLA 同样全 0，退出完整快照一致。
   - 全栈 11 个采样帧姿态指纹全部两两不同；5 次审计（RIG 默认帧113、Metarig 帧113、RIG cyclic 帧125、RIG 异常注入、RIG 异常后）均通过：正常 4 次 `rc=0`、判词 `OK`、仅告警 `WEIGHT_LEAK`、6 项 xtalk/stretch、无 `POSE_NOOP`；进入/退出/跨帧回刷完整状态（NLA/strip/曲线/约束/IK_FK/姿态/清单/帧/活动对象）一致，异常后恢复，最终基线一致。
-  - 数值细节：真实 Rigify 的 IK/约束链上，上下文/审计退出恢复后骨骼 basis 与基线相差 ≤`5.96e-8`、世界矩阵相差 ≤`2.29e-5`（float32 约束放大）；因此状态快照对 NLA/曲线/约束/帧/清单要求严格相等，仅对 pose basis/world 留 `5e-4` 容差；再次 `reset_pose + steady` 后为精确 0。**场景级统一状态哈希（P2）尚未实现**，当前是字段级快照对比。
+  - 数值细节：真实 Rigify 的 IK/约束链上，上下文/审计退出恢复后骨骼 basis 与基线相差 ≤`5.96e-8`、世界矩阵相差 ≤`2.29e-5`（float32 约束放大）；因此状态快照对 NLA/曲线/约束/帧/清单要求严格相等，仅对 pose basis/world 留 `5e-4` 容差；再次 `reset_pose + steady` 后为精确 0。**场景级统一状态哈希（P2）已实现**：新增 `core/scene_state_hash.py` + `tests/test_scene_state_hash.py`，统一 `full_digest`（全字段规范化摘要/状态指纹）、`split_state`（剥离姿态数值字段，保留 NLA/曲线/约束/IK_FK/模式/帧/活动对象/清单为语义状态）与 `compare_states`（语义摘要严格一致 + 姿态数值 max abs ≤ 容差）；两个 NLA 探针与 `tests/rigify_mixed_probe.py` 均已接入。实测 ComboArm 上下文与 7 个审计场景语义摘要全部一致，`default/final` 全摘要 `44b53d3d215c236c`，姿态最大残差为 boundary world `1.0e-5`、auto_blend euler `1.0e-5`（其余 0）；Rigify 上下文与 5 个审计场景语义摘要均一致，`baseline/final` 全摘要 `69c2e90f0a8e8f83` 且 full_equal=True，退出姿态 world 最大 `1.0e-4`（4 位快照量化口径；raw 约束链 ≤`2.29e-5`），全部在 `5e-4` 容差内。
 - 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS` 两项新回归（清单 23 项），并刷新 `TOOL_CATALOG.txt`。
 - Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `PYTHON_GROWTH_AUDIT_20261221.md` / `.json`：
-  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `ac5151cc`：树级 diff 净增 **378,377 行**（+398,986 / -20,609，2,666 个文件）；非 merge 提交逐条累加净增 383,191 行，比树级多 4,814 行（1.3%），但累计毛新增/毛删除分别多计 224,863 / 220,049 行，差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
-  - 树级净增分类：production 236,477 行（62.5%，1,565 文件）；tests 113,122 行（29.9%，903）；diagnostics 17,540 行（4.7%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（1.0%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
-  - 当前 Python 2608 个 / 468,744 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3087 文件 / 48.0MB；工作树 `rglob('*.py')` 2608 条 / 2.610s、`rglob('*')` 3481 条 / 3.599s。
+  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `07c418da`：树级 diff 净增 **378,905 行**（+399,514 / -20,609，2,668 个文件）；非 merge 提交逐条累加净增 383,719 行，比树级多 4,814 行（1.3%），但累计毛新增/毛删除分别多计 225,153 / 220,339 行，差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
+  - 树级净增分类：production 236,690 行（62.5%，1,566 文件）；tests 113,437 行（29.9%，904）；diagnostics 17,540 行（4.7%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（1.0%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
+  - 当前 Python 2610 个 / 469,272 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3090 文件 / 48.1MB；工作树 `rglob('*.py')` 2610 条 / 2.608s、`rglob('*')` 3489 条 / 3.598s。
 - 审计脚本已统一走 `proc_io`：`git_run`/`run_capture`/`write_json`/`atomic_write_text`，不手拼 git argv、不直接 `subprocess`/`hashlib`、无重复路径字面量；审计报告文档从 `README.md` 与 `bind/REFACTOR_PLAN.md` 可达。
 - viewer 守卫同步：`tools/viewer/evidence_identity.py`、`evidence_sha_closure.py`、`asset_admission.py`、`viewer_task_acceptance.py` 分别改用 `git_argv`/`run_capture`、`paths_hash.sha256_file`、`write_json`，消除 CI #1433 中遗留的 `subprocess.run`/手拼 git argv/`import hashlib`/薄封装/`write_text(json.dumps)` 违规；并同步修复上游后续新增的 `delivery_acceptance.py` 直接 `hashlib`、`core/ci_regression.py` `write_text(json.dumps)` 与 `viewer_serve.py` 自造 `os.replace`（改走 `atomic_write_bytes`）。
-- 残余风险：`Animated Strip Time` 单次切帧一帧滞后要求采样侧维持同帧双刷；Rigify 上 ADD 四元数与直接 Action 不可直接对照；Rigify IK 约束恢复存在 float32 级世界矩阵抖动，统一状态哈希需明确量化口径；多轨 Animated Influence + Auto Blend + Cyclic 的组合目前按逐轨/全栈已验证范围覆盖，未穷举任意 N 轨组合。
+- 残余风险：`Animated Strip Time` 单次切帧一帧滞后要求采样侧维持同帧双刷；Rigify 上 ADD 四元数与直接 Action 不可直接对照；Rigify IK 约束恢复存在 float32 级世界矩阵抖动；统一状态哈希将控制语义摘要与姿态数值容差分开，姿态快照 4 位量化使 Rigify 退出 world max 显示为 `1e-4`（raw ≤`2.29e-5`）；多轨 Animated Influence + Auto Blend + Cyclic 的组合目前按逐轨/全栈已验证范围覆盖，未穷举任意 N 轨组合。
 
 复现命令：
 ```bash
@@ -406,8 +406,8 @@ env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-
 env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-runtime/blender-5.2.5-linux-x64/blender \
   xvfb-run -a python3 -W ignore infrastructure/ci/testrun.py \
   --single tests/test_rigify_nla_blender.py --json /tmp/rigify_nla.json
-env -u PYTHONPATH python3 -m pytest -q tests/test_anim_action_contract.py tests/test_bind_audit.py tests/test_python_growth_audit.py tests/test_ci_regression.py
-python3 diagnostics/experiment/python_growth_audit.py --repo . --end 9c044ebd --end-date 2026-12-21 --days 15 \
+env -u PYTHONPATH python3 -m pytest -q tests/test_scene_state_hash.py tests/test_anim_action_contract.py tests/test_bind_audit.py tests/test_python_growth_audit.py tests/test_ci_regression.py
+python3 diagnostics/experiment/python_growth_audit.py --repo . --end 07c418da --end-date 2026-12-21 --days 15 \
   --json bind/PYTHON_GROWTH_AUDIT_20261221.json --md bind/PYTHON_GROWTH_AUDIT_20261221.md
 python3 toollint.py --tier fast
 ```
