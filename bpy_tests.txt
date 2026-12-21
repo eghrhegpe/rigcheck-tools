@@ -7,3 +7,6 @@ test_bone_inside
 test_foot_rigid
 test_hand_views
 test_repose
+test_hand_finger_bones_smoke
+test_hand_phase4_smoke
+test_hand_web_smoke

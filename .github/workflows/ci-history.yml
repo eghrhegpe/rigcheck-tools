@@ -61,6 +61,7 @@ jobs:
             --fetch-dir ci-history-out/artifacts
             --fetch-limit "$LIMIT_INPUT"
             --fetch-workflow ci.yml
+            --fetch-branch master
             --history-out ci-history-out/ci_test_history.json)
           if [ -n "$RUN_ID_INPUT" ]; then
             args+=(--fetch-run-id "$RUN_ID_INPUT")

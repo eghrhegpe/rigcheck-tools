@@ -222,31 +222,75 @@ def verify(expected, pins, reports, *, native=None):
     return tally
 
 
+SHARD_DIR_RX = re.compile(r"^regression-(\d+)-(\d+|native-blender)$")
+
+
+def select_shard_dirs(reports: Path, attempt=None) -> dict:
+    """按 artifact 目录名给每个分片选报告目录。
+
+    「Re-run failed jobs」只重跑失败 job：未重跑的分片仍留在较小 attempt 的 artifact 里，
+    所以同一分片出现多个 attempt 目录时取「不大于当前 attempt 的最大 attempt」；
+    当前 attempt 的分片报告一旦存在就优先于旧 attempt（失败也会被选中，不拿旧绿盖新红）。
+    """
+    found = {}
+    root = Path(reports)
+    if not root.is_dir():
+        return {}
+    cap = int(attempt) if attempt is not None else None
+    for d in sorted(root.iterdir()):
+        if not d.is_dir():
+            continue
+        m = SHARD_DIR_RX.match(d.name)
+        if not m:
+            continue
+        att = int(m.group(1))
+        shard = m.group(2)
+        if shard != "native-blender" and not (1 <= int(shard) <= SHARDS):
+            continue
+        if cap is not None and att > cap:
+            continue
+        cur = found.get(shard)
+        if cur is None or att > cur[0]:
+            found[shard] = (att, d)
+    return found
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--reports", type=Path, required=True)
-    p.add_argument("--attempt", required=True)
+    p.add_argument("--attempt", default=None,
+                   help="当前 run attempt（可选）：只接受不大于它的分片报告；缺省取各分片最大 attempt")
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--native-blender", action="store_true",
                    help="同时验收独立 Blender CLI 的执行报告与五仓凭据")
     a = p.parse_args()
     import os
     pins = {key: os.environ[f"PIN_{key.upper()}"] for key in ROLES}
+    found = select_shard_dirs(a.reports, a.attempt)
+    if not found:
+        raise ValueError(f"{a.reports} 下没有任何 regression-<attempt>-<shard> 报告目录")
     reports = {}
     for n in range(1, SHARDS + 1):
-        d = a.reports / f"regression-{a.attempt}-{n}"
+        hit = found.get(str(n))
+        if hit is None:
+            raise ValueError(f"缺少分片 {n} 的报告目录（已找到：{sorted(found)}）")
+        att, d = hit
         payload = read_json(d / "regression.json")
         receipt = read_json(d / "workspace.json")
         reports[n] = (payload, {key: row["sha"] for key, row in receipt["repositories"].items()})
         pool = sorted(payload.get("report", []), key=lambda row: -row.get("_secs", 0))
-        print(f"shard {n}: {len(pool)} 文件 / 净运行 {payload.get('elapsed_s')}s，"
+        print(f"shard {n} (attempt {att}): {len(pool)} 文件 / 净运行 {payload.get('elapsed_s')}s，"
               + "最慢 " + ", ".join(f"{row.get('path')} {row.get('_secs', 0)}s" for row in pool[:4]))
     native = None
     if a.native_blender:
-        d = a.reports / f"regression-{a.attempt}-native-blender"
+        hit = found.get("native-blender")
+        if hit is None:
+            raise ValueError("缺少 native-blender 的报告目录（已找到：" + str(sorted(found)) + "）")
+        att, d = hit
         receipt = read_json(d / "workspace.json")
         native = (read_json(d / "regression.json"),
                   {key: row["sha"] for key, row in receipt["repositories"].items()})
+        print(f"native-blender (attempt {att}) 报告已读取")
     tally = verify(discover(a.root), pins, reports, native=native)
     print(f"TESTRUN MERGED {sum(tally.values())} 文件 | " +
           " ".join(f"{key}={val}" for key, val in sorted(tally.items())))

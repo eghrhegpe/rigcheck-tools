@@ -651,6 +651,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          # artifact 名保留 attempt；gate 会下载全部 attempt 的报告，
+          # 由 ci_regression.py 按「每个分片取不大于当前 attempt 的最大 attempt」合并，
+          # 这样「Re-run failed jobs」只重跑失败分片也能对账。
           name: regression-${{ github.run_attempt }}-${{ matrix.shard }}
           path: |
             regression.json
@@ -719,7 +722,8 @@ jobs:
   # gate-checks by itself, and a missing/skipped shard cannot turn gate green.
   gate:
     if: always()
-    needs: [checkout-refs, gate-checks, regression, regression-native-blender]
+    # required check 必须覆盖所有执行车道：bpy-bind 与 pkg 失败也要拦住 gate。
+    needs: [checkout-refs, gate-checks, regression, regression-native-blender, bpy-bind, pkg]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -728,9 +732,10 @@ jobs:
           ref: ${{ needs.checkout-refs.outputs.tools }}
       - uses: actions/download-artifact@v4
         with:
-          pattern: regression-${{ github.run_attempt }}-*
+          # 下载所有 attempt 的 regression 报告；由 ci_regression.py 每个分片取最新 attempt。
+          pattern: regression-*
           path: shard-results
-      - name: Reconcile all 25 gates
+      - name: Reconcile all gates
         env:
           PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
           PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
@@ -740,17 +745,19 @@ jobs:
           CHECKS_RESULT: ${{ needs.gate-checks.result }}
           REGRESSION_RESULT: ${{ needs.regression.result }}
           NATIVE_RESULT: ${{ needs.regression-native-blender.result }}
+          BPY_RESULT: ${{ needs.bpy-bind.result }}
+          PKG_RESULT: ${{ needs.pkg.result }}
           ATTEMPT: ${{ github.run_attempt }}
         run: |
           set +e
           python3 core/ci_regression.py --root . --reports shard-results --attempt "$ATTEMPT" --native-blender
           coverage_rc=$?
-          echo "gate-checks=$CHECKS_RESULT regression=$REGRESSION_RESULT native_blender=$NATIVE_RESULT coverage_rc=$coverage_rc"
-          if [ "$CHECKS_RESULT" != success ] || [ "$REGRESSION_RESULT" != success ] || [ "$NATIVE_RESULT" != success ] || [ "$coverage_rc" -ne 0 ]; then
-            echo "::error::Gate failed: check gate-checks, the three regression shards and native Blender CLI"
+          echo "gate-checks=$CHECKS_RESULT regression=$REGRESSION_RESULT native_blender=$NATIVE_RESULT bpy_bind=$BPY_RESULT pkg=$PKG_RESULT coverage_rc=$coverage_rc"
+          if [ "$CHECKS_RESULT" != success ] || [ "$REGRESSION_RESULT" != success ] || [ "$NATIVE_RESULT" != success ] || [ "$BPY_RESULT" != success ] || [ "$PKG_RESULT" != success ] || [ "$coverage_rc" -ne 0 ]; then
+            echo "::error::Gate failed: check gate-checks, the three regression shards, native Blender CLI, bpy-bind and pkg"
             exit 1
           fi
-          echo "全量报告：25 道闸全部绿（含三分片与 Blender CLI 覆盖对账）"
+          echo "全量报告：25 道闸 + 三分片 + Blender CLI + bpy-bind + pkg 全部绿"
 
   bpy-bind:
     needs: checkout-refs
@@ -804,14 +811,18 @@ jobs:
           fi
           exit "$rc"
 
-      - name: 绑定/视图测试（7 个，约 10s；known-fail 单列见 bpy_known_fail.txt）
+      - name: 绑定/视图测试（清单见 bpy_tests.txt；known-fail 单列见 bpy_known_fail.txt）
         run: |
           set +e
           cd main/_rigcheck
           known=$(awk '!/^#/ && NF {print $1}' bpy_known_fail.txt)
           fails=0
-          while read -r f; do
-            case "$f" in \#*|"") continue;; esac
+          mapfile -t bpy_entries < <(awk '!/^#/ && NF {print $1}' bpy_tests.txt)
+          if [ "${#bpy_entries[@]}" -eq 0 ]; then
+            echo "::error::bpy_tests.txt 没有任何测试条目——bpy 车道空跑不算绿"
+            exit 1
+          fi
+          for f in "${bpy_entries[@]}"; do
             # 清单写模块名，路径按「根 → tests/」两处找：12-11 测试件整体搬进 tests/ 后，
             # 旧写法只认根，7 个 bpy 测试里 test_repose 直接 rc=2（No such file），
             # 报出来是「测试失败」，其实是路径没了——判词必须分清这两件事。
@@ -835,7 +846,7 @@ jobs:
             else
               echo "OK $f"
             fi
-          done < bpy_tests.txt
+          done
           exit $fails
 
   # 「按 README 装一遍」的独立证据（12-13 建）。gate 里跑的是源码树 PYTHONPATH，

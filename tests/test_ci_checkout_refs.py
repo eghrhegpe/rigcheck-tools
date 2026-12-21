@@ -17,7 +17,10 @@ class CheckoutRefs(unittest.TestCase):
     def test_floating_inputs_resolve_once_and_manual_refs_do_not_resolve(self):
         manual = dict(zip(ci.EXTERNAL, (x * 40 for x in "abcd")))
         with patch.object(ci, "remote_head", side_effect=lambda role: manual[role]) as lookup:
-            self.assertEqual(ci.plan({}, "e" * 40), {**manual, "tools": "e" * 40})
+            with tempfile.TemporaryDirectory() as t:
+                with patch("builtins.print"):
+                    self.assertEqual(ci.plan({}, "e" * 40, lock_path=Path(t) / "absent.lock"),
+                                     {**manual, "tools": "e" * 40})
             self.assertEqual(lookup.call_count, 4)
         with patch.object(ci, "remote_head", side_effect=AssertionError) as lookup:
             self.assertEqual(ci.plan(manual, "e" * 40), {**manual, "tools": "e" * 40})
@@ -27,6 +30,62 @@ class CheckoutRefs(unittest.TestCase):
             smaller = {**manual, "assets": "refs/heads/master"}
             with self.assertRaisesRegex(ValueError, "assets"):
                 ci.plan(smaller, "e" * 40)
+
+    def test_locked_inputs_never_touch_the_network(self):
+        manual = dict(zip(ci.EXTERNAL, (x * 40 for x in "abcd")))
+        with tempfile.TemporaryDirectory() as t:
+            lock = ci.write_lock(manual, Path(t) / "ci_inputs.lock")
+            with patch.object(ci, "remote_head", side_effect=AssertionError) as lookup:
+                self.assertEqual(ci.plan({}, "e" * 40, lock_path=lock),
+                                 {**manual, "tools": "e" * 40})
+                lookup.assert_not_called()
+            self.assertEqual(ci.load_lock(lock), manual)
+
+    def test_schedule_floats_remote_heads_and_reports_drift_against_lock(self):
+        manual = dict(zip(ci.EXTERNAL, (x * 40 for x in "abcd")))
+        moved = {**manual, "docs": "f" * 40}
+        with tempfile.TemporaryDirectory() as t:
+            lock = ci.write_lock(manual, Path(t) / "ci_inputs.lock")
+            with patch.object(ci, "remote_head", side_effect=lambda role: moved[role]) as lookup:
+                with patch("builtins.print") as pr:
+                    refs = ci.plan({}, "e" * 40, event="schedule", lock_path=lock)
+                    printed = " ".join(str(c.args[0]) for c in pr.call_args_list if c.args)
+            self.assertEqual(refs, {**moved, "tools": "e" * 40})
+            self.assertEqual(lookup.call_count, 4)
+            self.assertIn("跨仓漂移", printed)
+            self.assertIn("docs lock=aaaa", printed)
+            self.assertIn("remote=ffff", printed)
+            self.assertNotIn("reports lock=", printed)
+
+    def test_invalid_lock_is_rejected_instead_of_silently_floating(self):
+        import json
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "ci_inputs.lock"
+            p.write_text(json.dumps({"schema": ci.LOCK_SCHEMA, "docs": "a" * 40}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "reports"):
+                ci.load_lock(p)
+            p.write_text(json.dumps({"schema": "other/v0",
+                                     **{r: "a" * 40 for r in ci.EXTERNAL}}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "schema"):
+                ci.load_lock(p)
+
+    def test_remote_head_retries_transient_failure(self):
+        import subprocess
+        calls = []
+
+        def flaky(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired("git", 45)
+            return "a" * 40 + "\tHEAD"
+
+        with patch.object(ci, "git", side_effect=flaky), patch("time.sleep"):
+            self.assertEqual(ci.remote_head("docs"), "a" * 40)
+        self.assertEqual(len(calls), 2)
+        with patch.object(ci, "git", side_effect=subprocess.TimeoutExpired("git", 45)), \
+                patch("time.sleep"):
+            with self.assertRaisesRegex(ValueError, "已尝试 3 次"):
+                ci.remote_head("docs")
 
     def test_record_rejects_wrong_sha_and_missing_nested_repo(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

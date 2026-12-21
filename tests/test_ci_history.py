@@ -511,5 +511,115 @@ class CiHistoryTest(unittest.TestCase):
         self.assertTrue(profile["history_backed"])
 
 
+    def test_baseline_merges_latest_attempt_per_shard_after_rerun_failed_jobs(self):
+        """Re-run failed jobs：attempt1 全量绿、attempt2 只重跑了分片 2 → 分片级合并后仍 verified。"""
+        reports, expected = _complete_shards()
+        root = self.base / "rerun_ok"
+        for artifact in ("1", "2", "3", "native-blender"):
+            _write_report(root, 9100, 1, f"regression-1-{artifact}", reports[artifact])
+        _write_report(root, 9100, 2, "regression-2-2", reports["2"])
+        recs = CH.load_report_records([root])
+        baseline = CH.build_complete_baseline(recs, expected)
+        self.assertTrue(baseline["verified"], baseline.get("reasons"))
+        self.assertEqual(baseline["run_id"], 9100)
+        self.assertEqual(baseline["attempt"], 2)
+        self.assertEqual(baseline["shard_attempts"],
+                         {"1": 1, "2": 2, "3": 1, "native-blender": 1})
+        src = {(x["shard"], x["attempt"]) for x in baseline["sources"]}
+        self.assertEqual(src, {("1", 1), ("2", 2), ("3", 1), ("native-blender", 1)})
+
+        # 反向：attempt2 重跑分片 2 仍失败 → 不能用 attempt1 的旧绿盖住新红
+        reports_bad = json.loads(json.dumps(reports))
+        reports_bad["2"]["report"][0]["status"] = "FAIL"
+        root_bad = self.base / "rerun_red"
+        for artifact in ("1", "2", "3", "native-blender"):
+            _write_report(root_bad, 9101, 1, f"regression-1-{artifact}", reports[artifact])
+        _write_report(root_bad, 9101, 2, "regression-2-2", reports_bad["2"])
+        bad = CH.build_complete_baseline(CH.load_report_records([root_bad]), expected)
+        self.assertFalse(bad["verified"])
+        self.assertEqual(bad["run_id"], 9101)
+        self.assertEqual(bad["coverage"].get("failed", 0), 1)
+        # 指定 attempt=1 时只看初次尝试，仍可验收（审计历史用）
+        first = CH.build_complete_baseline(CH.load_report_records([root_bad]), expected, attempt=1)
+        self.assertTrue(first["verified"], first.get("reasons"))
+        self.assertEqual(first["shard_attempts"]["2"], 1)
+
+    def test_baseline_older_run_still_usable_when_newest_run_red(self):
+        reports, expected = _complete_shards()
+        reports_bad = json.loads(json.dumps(reports))
+        reports_bad["2"]["report"][0]["status"] = "FAIL"
+        root = self.base / "two_runs"
+        for artifact in ("1", "2", "3", "native-blender"):
+            _write_report(root, 9200, 1, f"regression-1-{artifact}", reports[artifact])
+            _write_report(root, 9201, 1, f"regression-1-{artifact}", reports_bad[artifact])
+        base = CH.build_complete_baseline(CH.load_report_records([root]), expected)
+        self.assertTrue(base["verified"], base.get("reasons"))
+        self.assertEqual(base["run_id"], 9200)
+        named = CH.build_complete_baseline(CH.load_report_records([root]), expected, run_id=9201)
+        self.assertFalse(named["verified"])
+
+    def test_fetch_github_artifacts_branch_filter(self):
+        urls = []
+
+        def fake_json(url, token):
+            urls.append(url)
+            return {"workflow_runs": []}
+
+        with mock.patch.object(CH, "_github_json", side_effect=fake_json):
+            CH.fetch_github_artifacts("o/r", "tok", self.base / "wf2", limit=3,
+                                      workflow="ci.yml", branch="master")
+        self.assertEqual(len(urls), 1)
+        self.assertIn("status=completed&per_page=3&branch=master", urls[0])
+        seen = {}
+
+        def fake_fetch(repo, token, out_dir, **kw):
+            seen.update(kw)
+            return []
+
+        with mock.patch.object(CH, "fetch_github_artifacts", side_effect=fake_fetch), \
+                mock.patch.dict("os.environ", {"GITHUB_TOKEN": "tok"}):
+            with self.assertRaises(SystemExit):
+                CH.main(["--fetch-repo", "o/r", "--fetch-workflow", "ci.yml",
+                         "--fetch-branch", "master", "--fetch-limit", "1",
+                         "--fetch-dir", str(self.base / "unused")])
+        self.assertEqual(seen.get("branch"), "master")
+        self.assertEqual(seen.get("workflow"), "ci.yml")
+
+    def test_github_open_retries_transient_failures(self):
+        from urllib.error import HTTPError, URLError
+        sentinel = object()
+        calls = []
+
+        def fake_open(req, timeout=None):
+            calls.append(req.full_url)
+            if len(calls) < 3:
+                raise HTTPError(req.full_url, 502, "bad gateway", None, None)
+            return sentinel
+
+        with mock.patch.object(CH, "_open_request", side_effect=fake_open), \
+                mock.patch("time.sleep", lambda *_: None):
+            self.assertIs(CH._github_open("https://api.github.test/x", "tok", attempts=3),
+                          sentinel)
+        self.assertEqual(len(calls), 3)
+
+        def fake_404(req, timeout=None):
+            raise HTTPError(req.full_url, 404, "not found", None, None)
+
+        with mock.patch.object(CH, "_open_request", side_effect=fake_404), \
+                mock.patch("time.sleep", lambda *_: None):
+            with self.assertRaises(RuntimeError) as ctx:
+                CH._github_open("https://api.github.test/y", "tok", attempts=3)
+        self.assertIn("HTTP 404", str(ctx.exception))
+
+        def fake_net(req, timeout=None):
+            raise URLError("boom")
+
+        with mock.patch.object(CH, "_open_request", side_effect=fake_net), \
+                mock.patch("time.sleep", lambda *_: None):
+            with self.assertRaises(RuntimeError) as ctx2:
+                CH._github_open("https://api.github.test/z", "tok", attempts=2)
+        self.assertIn("已重试 2 次", str(ctx2.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

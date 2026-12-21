@@ -7,9 +7,10 @@
 输出：
 1. ci-test-history/v1：按测试文件汇总真实执行样本的 p50/p95、失败率、最近成功时间
    与来源身份（run_id / attempt / shard）。SKIP/ENV/TIMEOUT 不计入执行样本。
-2. ci-test-baseline/v1：仅当同一 run/attempt 的 3 个 regression 分片与 native Blender
-   分片齐全、身份与执行清单一致、且与本仓期望测试清单逐项核对一致时，
-   才生成 verified=true 的完整测试基准；否则拒绝生成，不用部分运行冒充全量。
+2. ci-test-baseline/v1：仅当同一 run 的 3 个 regression 分片与 native Blender
+   分片齐全（同分片多 attempt 取最新，兼容「Re-run failed jobs」）、身份与执行清单一致、
+   且与本仓期望测试清单逐项核对一致时，才生成 verified=true 的完整测试基准；
+   否则拒绝生成，不用部分运行冒充全量。
 
 不改变正式 CI 测试范围；影子评估只读取这里生成的历史与基准。
 """
@@ -311,9 +312,12 @@ def _group_key(rec: dict):
     return _to_int(meta.get("run_id")), _to_int(meta.get("attempt")) or 1
 
 
-def _evaluate_run_group(records: list[dict], expected_tests) -> tuple[bool, dict]:
+def _evaluate_run_group(records: list[dict], expected_tests, attempt=None) -> tuple[bool, dict]:
     meta0 = (records[0].get("meta") if isinstance(records[0], dict) else {}) or {}
-    run_id, attempt = _group_key(records[0])
+    run_id = _group_key(records[0])[0]
+    seen_attempts = sorted({(_to_int((r.get("meta") or {}).get("attempt")) or 1)
+                            for r in records if isinstance(r, dict)})
+    attempt = _to_int(attempt) if attempt is not None else (max(seen_attempts) if seen_attempts else 1)
     reasons = []
     if run_id is None:
         reasons.append("缺少 run_id，运行身份不明确")
@@ -341,11 +345,14 @@ def _evaluate_run_group(records: list[dict], expected_tests) -> tuple[bool, dict
     observed = []
     executed = skipped = unknown = failed = notest = 0
     sources = []
+    shard_attempts = {}
     for shard in sorted(expected_shards & set(shards)):
         rec = shards[shard]
         payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
         meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
-        sources.append({"run_id": run_id, "attempt": attempt, "shard": shard})
+        rec_attempt = _to_int(meta.get("attempt")) or 1
+        shard_attempts[shard] = rec_attempt
+        sources.append({"run_id": run_id, "attempt": rec_attempt, "shard": shard})
         if payload.get("shard") != _to_int(shard) or payload.get("count") != SHARDS:
             reasons.append(f"shard {shard}: 分片身份不一致")
         if payload.get("notest_new"):
@@ -381,7 +388,9 @@ def _evaluate_run_group(records: list[dict], expected_tests) -> tuple[bool, dict
         rec = native[0]
         payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
         meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
-        sources.append({"run_id": run_id, "attempt": attempt, "shard": "native-blender"})
+        native_attempt = _to_int(meta.get("attempt")) or 1
+        shard_attempts["native-blender"] = native_attempt
+        sources.append({"run_id": run_id, "attempt": native_attempt, "shard": "native-blender"})
         reasons.extend(f"native Blender: {e}" for e in CR.native_errors(payload))
         rows = payload.get("report") or []
         paths = []
@@ -439,35 +448,71 @@ def _evaluate_run_group(records: list[dict], expected_tests) -> tuple[bool, dict
             "notest": notest,
         },
         "sources": sources,
+        "shard_attempts": shard_attempts,
         "reasons": reasons,
         "run_started_at": meta0.get("run_started_at"),
     }
     return not reasons, doc
 
 
+def _group_records_by_run(records: list[dict]) -> dict:
+    """同一次 run 内每个分片只取最大 attempt 的报告。
+
+    「Re-run failed jobs」之后，未重跑的分片留在旧 attempt，重跑的分片写新 attempt；
+    按 attempt 整组比较会永远凑不齐完整基准。这里按分片收敛到最新 attempt：
+    重跑失败的新报告会覆盖旧绿（不拿旧绿盖新红）。
+    """
+    grouped: dict = {}
+    for rec in records or []:
+        if not isinstance(rec, dict):
+            continue
+        rid, att = _group_key(rec)
+        meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
+        payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+        shard = _shard_id(meta.get("shard")) or "unknown"
+        if shard == "native-blender" or payload.get("lane") == "native-blender":
+            shard = "native-blender"
+        slots = grouped.setdefault(rid, {})
+        cur = slots.get(shard)
+        if cur is None or att > cur[0]:
+            slots[shard] = (att, [rec])
+        elif att == cur[0]:
+            cur[1].append(rec)     # 同分片同 attempt 重复，留给 _evaluate_run_group 判“分片重复”
+    return grouped
+
+
 def build_complete_baseline(records: list[dict], expected_tests, *,
                             run_id=None, attempt=None) -> dict:
-    """只有完整、身份明确且与 expected_tests 逐项一致的运行才 verified=true。"""
+    """只有完整、身份明确且与 expected_tests 逐项一致的运行才 verified=true。
+
+    同一 run 的多个 attempt 按分片取最新（不大于 attempt 上限）合并后再验收。
+    """
     expected = sorted({str(x).strip() for x in (expected_tests or []) if str(x).strip()})
-    groups: dict[tuple, list[dict]] = {}
+    cap = _to_int(attempt) if attempt is not None else None
+    filtered = []
     for rec in records:
         if not isinstance(rec, dict):
             continue
         key = _group_key(rec)
         if run_id is not None and key[0] != _to_int(run_id):
             continue
-        if attempt is not None and key[1] != _to_int(attempt):
+        if cap is not None and key[1] > cap:
             continue
-        groups.setdefault(key, []).append(rec)
-    if not groups:
+        filtered.append(rec)
+    grouped = _group_records_by_run(filtered)
+    if not grouped:
         return {
             "schema": BASELINE_SCHEMA, "verified": False, "run_id": _to_int(run_id),
             "attempt": _to_int(attempt), "required_tests": [],
             "coverage": {}, "sources": [], "reasons": ["没有匹配的运行报告"],
         }
     last = None
-    for key in sorted(groups, key=lambda k: (k[0] if k[0] is not None else -1, k[1]), reverse=True):
-        ok, doc = _evaluate_run_group(groups[key], expected)
+    for rid in sorted(grouped, key=lambda k: (k if k is not None else -1), reverse=True):
+        slots = grouped[rid]
+        chosen = []
+        for shard in sorted(slots, key=str):
+            chosen.extend(slots[shard][1])
+        ok, doc = _evaluate_run_group(chosen, expected)
         if ok:
             return doc
         last = doc
@@ -509,17 +554,31 @@ def _open_request(req: Request, timeout: int = 60):
     return _OPENER.open(req, timeout=timeout)
 
 
-def _github_open(url: str, token: str, timeout: int = 60):
-    req = Request(url, headers={
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "rigcheck-ci-history",
-    })
-    try:
-        return _open_request(req, timeout=timeout)
-    except HTTPError as exc:
-        raise RuntimeError(f"GitHub artifact 请求失败 HTTP {exc.code}: {url}") from exc
+_RETRY_HTTP = {429, 500, 502, 503, 504}
+
+
+def _github_open(url: str, token: str, timeout: int = 60, attempts: int = 3):
+    """GitHub API/artifact 请求：瞬时 5xx/429 与网络错误重试，4xx 立即失败。"""
+    import time
+    last = None
+    for i in range(max(int(attempts), 1)):
+        req = Request(url, headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "rigcheck-ci-history",
+        })
+        try:
+            return _open_request(req, timeout=timeout)
+        except HTTPError as exc:
+            if exc.code not in _RETRY_HTTP:
+                raise RuntimeError(f"GitHub artifact 请求失败 HTTP {exc.code}: {url}") from exc
+            last = f"HTTP {exc.code}"
+        except (TimeoutError, OSError) as exc:
+            last = f"{type(exc).__name__}: {exc}"
+        if i + 1 < attempts:
+            time.sleep(2 ** i)
+    raise RuntimeError(f"GitHub 请求失败（已重试 {attempts} 次，最后：{last}）：{url}")
 
 
 def _github_json(url: str, token: str) -> dict:
@@ -590,7 +649,7 @@ def _fetch_run_artifacts(repo: str, token: str, run: dict, out_dir: Path,
 
 def fetch_github_artifacts(repo: str, token: str, out_dir: Path, *,
                            run_id: int | None = None, limit: int = 5,
-                           workflow: str | None = None,
+                           workflow: str | None = None, branch: str | None = None,
                            api_base: str = "https://api.github.com") -> list[Path]:
     """用 GITHUB_TOKEN 下载 regression-* artifact ZIP 并解到 out_dir。"""
     if not token:
@@ -603,12 +662,13 @@ def fetch_github_artifacts(repo: str, token: str, out_dir: Path, *,
         runs = [run]
     else:
         page_size = max(int(limit), 1)
+        branch_q = f"&branch={quote(branch, safe='')}" if branch else ""
         if workflow:
             runs_url = (f"{api_base}/repos/{repo}/actions/workflows/"
-                        f"{quote(workflow, safe='')}/runs?status=completed&per_page={page_size}")
+                        f"{quote(workflow, safe='')}/runs?status=completed&per_page={page_size}{branch_q}")
         else:
             runs_url = (f"{api_base}/repos/{repo}/actions/runs?"
-                        f"status=completed&per_page={page_size}")
+                        f"status=completed&per_page={page_size}{branch_q}")
         data = _github_json(runs_url, token)
         runs = [r for r in (data.get("workflow_runs") or [])
                 if isinstance(r, dict) and r.get("status") == "completed"][:max(int(limit), 1)]
@@ -657,6 +717,7 @@ def main(argv=None) -> int:
     ap.add_argument("--fetch-run-id", type=int, help="只下载指定 run 的 artifacts")
     ap.add_argument("--fetch-limit", type=int, default=5, help="未指定 run 时下载最近 N 个已完成运行")
     ap.add_argument("--fetch-workflow", help="只列出该 workflow 的运行（如 ci.yml）")
+    ap.add_argument("--fetch-branch", help="只看该分支的已完成运行（如 master），避免 PR run 混入历史")
     ap.add_argument("--fetch-dir", help="artifact 下载解压目录（默认临时目录）")
     ap.add_argument("--token-env", default="GITHUB_TOKEN", help="读取 token 的环境变量名")
     ap.add_argument("--run-id", type=int)
@@ -673,7 +734,8 @@ def main(argv=None) -> int:
             tempfile.mkdtemp(prefix="ci-history-"))
         fetched = fetch_github_artifacts(
             args.fetch_repo, token, fetch_dir, run_id=args.fetch_run_id,
-            limit=args.fetch_limit, workflow=args.fetch_workflow)
+            limit=args.fetch_limit, workflow=args.fetch_workflow,
+            branch=args.fetch_branch)
         artifact_paths.extend(str(p) for p in fetched)
     if not artifact_paths:
         ap.error("需要 --artifacts 或 --fetch-repo")

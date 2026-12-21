@@ -28,10 +28,15 @@ REPOSITORIES = {
 }
 EXTERNAL = tuple(role for role in REPOSITORIES if role != "tools")
 SHA_RE = re.compile(r"[0-9a-fA-F]{40}")
+LOCK_SCHEMA = "ci-inputs-lock/v1"
+# 跨仓输入锁：日常 push / pull_request 只认这份快照，兄弟仓 HEAD 漂移只在
+# schedule（或显式 replay）时才解析远端。没有锁时保留旧的浮动行为并告警，
+# 避免老分支/独立 worktree 因为缺文件直接卡死。
+LOCK_PATH = _RIGCHECK_ROOT / ".github" / "ci_inputs.lock"
 
 
 def sha(value, role):
-    if not SHA_RE.fullmatch(value):
+    if not isinstance(value, str) or not SHA_RE.fullmatch(value):
         raise ValueError(f"{role}: expected a full 40-digit Git SHA")
     return value.lower()
 
@@ -40,24 +45,88 @@ def git(*args):
     return run_capture(git_argv(None, *map(str, args)), timeout=45, check=True).stdout.strip()
 
 
-def remote_head(role):
+def remote_head(role, attempts=3):
+    """解析远端 HEAD；网络抖动/超时重试，三次都失败才报错（附最后一次原因）。"""
+    import subprocess
+    import time
     repository, _ = REPOSITORIES[role]
-    fields = git("ls-remote", "--exit-code", f"https://github.com/{OWNER}/{repository}.git", "HEAD").split()
-    if len(fields) != 2 or fields[1] != "HEAD":
-        raise ValueError(f"{role}: exactly one remote HEAD is required")
-    return sha(fields[0], role)
+    url = f"https://github.com/{OWNER}/{repository}.git"
+    last = None
+    for i in range(max(int(attempts), 1)):
+        try:
+            fields = git("ls-remote", "--exit-code", url, "HEAD").split()
+            if len(fields) != 2 or fields[1] != "HEAD":
+                raise ValueError(f"{role}: exactly one remote HEAD is required")
+            return sha(fields[0], role)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
+            last = exc
+            if i + 1 < attempts:
+                time.sleep(2 * (i + 1))
+    raise ValueError(f"{role}: 远端 HEAD 解析失败（已尝试 {attempts} 次）：{last}")
 
 
-def plan(manual, tools):
-    """Either resolve every external SHA or demand an entire exact replay tuple."""
+def load_lock(path=None):
+    """读取跨仓输入锁；不存在返回 None，存在但格式不对直接报错（不静默降级）。"""
+    p = Path(path) if path is not None else LOCK_PATH
+    if not p.is_file():
+        return None
+    doc = read_json(p)
+    if not isinstance(doc, dict):
+        raise ValueError(f"{p}: 跨仓输入锁必须是 JSON 对象")
+    schema = doc.get("schema")
+    if schema is not None and schema != LOCK_SCHEMA:
+        raise ValueError(f"{p}: 不支持的跨仓输入锁 schema {schema!r}（应为 {LOCK_SCHEMA!r}）")
+    return {role: sha(doc.get(role), f"lock.{role}") for role in EXTERNAL}
+
+
+def write_lock(refs: dict, path=None) -> Path:
+    p = Path(path) if path is not None else LOCK_PATH
+    doc = {"schema": LOCK_SCHEMA}
+    doc.update({role: sha(refs[role], f"lock.{role}") for role in EXTERNAL})
+    write_json(p, doc, indent=1, sort_keys=True, newline=True)
+    return p
+
+
+def plan(manual, tools, *, event="push", lock_path=None):
+    """Resolve the external inputs once.
+
+    - 显式给全四个 replay SHA → 原样使用（重放历史运行）；
+    - schedule → 解析远端 HEAD（漂移探测），并与锁对比打印漂移；
+    - 其余事件 → 读 .github/ci_inputs.lock；锁缺失才回退远端 HEAD 并告警。
+    """
     checked = {"tools": sha(tools, "tools")}
     supplied = {role: manual[role] for role in EXTERNAL if manual.get(role)}
     if supplied and supplied.keys() != set(EXTERNAL):
         raise ValueError("Provide all four external SHAs to replay a previous run")
     if supplied:
         checked.update({role: sha(supplied[role], role) for role in EXTERNAL})
-    else:
+        return checked
+    if event == "schedule":
+        remote = {role: remote_head(role) for role in EXTERNAL}
+        try:
+            lock = load_lock(lock_path)
+        except (OSError, ValueError) as exc:
+            lock = None
+            print(f"::warning title=ci-inputs-lock::跨仓输入锁不可读：{exc}")
+        if lock:
+            drift = [f"{role} lock={lock[role][:12]} remote={remote[role][:12]}"
+                     for role in EXTERNAL if lock[role] != remote[role]]
+            print("跨仓漂移：" + ("；".join(drift) if drift else "无（远端 HEAD 与锁一致）"))
+        else:
+            print("跨仓漂移：未找到跨仓输入锁，无法比较")
+        checked.update(remote)
+        return checked
+    try:
+        lock = load_lock(lock_path)
+    except (OSError, ValueError) as exc:
+        print(f"::warning title=ci-inputs-lock::跨仓输入锁不可读，回退为远端 HEAD：{exc}")
+        lock = None
+    if lock is None:
+        print("::warning title=ci-inputs-lock::缺少跨仓输入锁，回退为浮动远端 HEAD；"
+              "请运行 python3 core/ci_checkout_refs.py lock --write 锁定")
         checked.update({role: remote_head(role) for role in EXTERNAL})
+    else:
+        checked.update(lock)
     return checked
 
 
@@ -113,6 +182,9 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("plan")
     sub.add_parser("lint-base")
+    lock_cmd = sub.add_parser("lock")
+    lock_cmd.add_argument("--write", action="store_true", help="解析四个远端 HEAD 并写入跨仓输入锁")
+    lock_cmd.add_argument("--out", type=Path, default=None, help="锁文件路径（默认 .github/ci_inputs.lock）")
     record = sub.add_parser("record")
     record.add_argument("--scope", choices=["gate", "binding"], required=True)
     record.add_argument("--root", type=Path, default=Path.cwd())
@@ -120,11 +192,24 @@ def main():
     a = parser.parse_args()
     if a.mode == "plan":
         refs = plan({r: os.environ.get(f"REPLAY_{r.upper()}", "") for r in EXTERNAL},
-                    os.environ["GITHUB_SHA"])
+                    os.environ["GITHUB_SHA"],
+                    event=os.environ.get("GITHUB_EVENT_NAME", "push"))
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
             fp.writelines(f"{k}={v}\n" for k, v in refs.items())
     elif a.mode == "lint-base":
         return exit_cli(_print_lint_base)
+    elif a.mode == "lock":
+        if not a.write:
+            lock = load_lock(a.out)
+            if lock is None:
+                print(f"未找到跨仓输入锁：{a.out or LOCK_PATH}")
+                return 1
+            for role in EXTERNAL:
+                print(f"{role}={lock[role]}")
+            return 0
+        refs = {role: remote_head(role) for role in EXTERNAL}
+        path = write_lock(refs, a.out)
+        print(f"已写入跨仓输入锁 {path}：" + " ".join(f"{role}={refs[role][:12]}" for role in EXTERNAL))
     else:
         roles = REPOSITORIES if a.scope == "gate" else ("docs", "tools")
         payload = attest(a.root, {r: os.environ[f"PIN_{r.upper()}"] for r in roles})

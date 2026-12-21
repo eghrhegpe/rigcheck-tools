@@ -860,7 +860,10 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 "test_chain_p0_blender.py": 180, "test_chain_p1_blender.py": 180,
                 "test_p0_blender.py": 180, "test_p1_blender.py": 180,
                 # 2026-12-21：步态基线 7 用例各起真 Blender 生成/跑 walk+run，本机实测 99s，默认 90s 必 TIMEOUT。
-                "test_anim_gait_blender.py": 240}
+                "test_anim_gait_blender.py": 240,
+                # 2026-12-21：CI 脆弱性实测，两件 live 测试权重 30.76s / 23.65s，
+                # 并发默认 60s 只有 ~2x 余量，机器抖动就会误判 TIMEOUT；抬高到 3x 以上。
+                "test_toollint_family_live.py": 180, "test_path_architecture_live.py": 150}
 
 
 def staged_tests():

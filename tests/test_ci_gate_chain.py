@@ -151,17 +151,39 @@ def main():
     if any("requirements-bpy.txt" in cmd for cmd in native_commands):
         fails.append("独立 Blender CLI 不得再装 bpy wheel")
     final = jobs["gate"]
-    if final.get("if") != "always()" or set(final.get("needs", [])) != {"checkout-refs", "gate-checks", "regression", "regression-native-blender"}:
-        fails.append("required gate 必须总是汇总常规门禁、三分片与独立 Blender CLI")
+    if final.get("if") != "always()" or set(final.get("needs", [])) != {
+            "checkout-refs", "gate-checks", "regression", "regression-native-blender",
+            "bpy-bind", "pkg"}:
+        fails.append("required gate 必须总是汇总常规门禁、三分片、独立 Blender CLI、bpy-bind 与 pkg")
     judge = final["steps"][-1]
+    jenv = judge.get("env", {})
     if ("ci_regression.py" not in judge.get("run", "")
             or "--native-blender" not in judge.get("run", "")
             or '"$NATIVE_RESULT" != success' not in judge.get("run", "")
-            or judge.get("env", {}).get("NATIVE_RESULT") != "${{ needs.regression-native-blender.result }}"
-            or judge.get("env", {}).get("REGRESSION_RESULT") != "${{ needs.regression.result }}"
-            or judge.get("env", {}).get("CHECKS_RESULT") != "${{ needs.gate-checks.result }}"
+            or '"$BPY_RESULT" != success' not in judge.get("run", "")
+            or '"$PKG_RESULT" != success' not in judge.get("run", "")
+            or jenv.get("NATIVE_RESULT") != "${{ needs.regression-native-blender.result }}"
+            or jenv.get("REGRESSION_RESULT") != "${{ needs.regression.result }}"
+            or jenv.get("CHECKS_RESULT") != "${{ needs.gate-checks.result }}"
+            or jenv.get("BPY_RESULT") != "${{ needs.bpy-bind.result }}"
+            or jenv.get("PKG_RESULT") != "${{ needs.pkg.result }}"
             or judge.get("continue-on-error")):
-        fails.append("required gate 未强制核对三分片、独立 Blender CLI 和常规门禁")
+        fails.append("required gate 未强制核对三分片、独立 Blender CLI、bpy-bind、pkg 和常规门禁")
+    # 重跑语义：artifact 名保留 attempt（ci_history 靠它识别尝试号），
+    # gate 下载全部 attempt 的报告，由 ci_regression.py 每分片取最新 attempt。
+    dl = next((step.get("with", {}) for step in final.get("steps", [])
+               if step.get("uses", "").startswith("actions/download-artifact@")), {})
+    if dl.get("pattern") != "regression-*" or dl.get("path") != "shard-results":
+        fails.append("gate 必须下载全部 attempt 的 regression-* 报告供分片级合并")
+    shard_up = [step.get("with", {}) for step in shard.get("steps", [])
+                if step.get("uses", "").startswith("actions/upload-artifact@")]
+    if not any(x.get("name") == "regression-${{ github.run_attempt }}-${{ matrix.shard }}"
+               for x in shard_up):
+        fails.append("分片 artifact 名须带 run_attempt（ci_history 依赖它区分重跑尝试）")
+    # bpy 车道空清单不算绿：清单为空时必须显式报错退出。
+    bpy_steps_bash = "\n".join(str(step.get("run", "")) for step in jobs["bpy-bind"].get("steps", []))
+    if "bpy_tests.txt 没有任何测试条目" not in bpy_steps_bash or "exit 1" not in bpy_steps_bash:
+        fails.append("bpy_bind 车道在 bpy_tests.txt 为空时必须失败，不得空跑绿")
     gsteps = jobs["gate-checks"]["steps"]
     # 查 workflow 的实际命令及目标文件，脚本迁移时不维护第二套路径。
     by_id = {step.get("id"): step for step in gsteps}
@@ -214,6 +236,7 @@ def main():
         for preflight_result, first_gate, expected_rc in cases:
             outcomes = [f"g{n:02d}={first_gate if n == 1 else 'success'}" for n in range(1, 25)]
             env = dict(os.environ, DEVCHECK_OUTCOME=preflight_result,
+                       BPY_RESULT="success", PKG_RESULT="success",
                        GATE_OUTCOMES=" ".join(outcomes), GATE_NAMES="g01=test")
             proc = subprocess.run([bash, "-e", "-c", tailstep["run"]], capture_output=True,
                                   text=True, encoding="utf-8", env=env, timeout=10)

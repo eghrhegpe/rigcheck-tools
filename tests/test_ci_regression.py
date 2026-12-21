@@ -158,5 +158,48 @@ class TestSharding(unittest.TestCase):
             self.assertEqual(json.loads(result.read_text())["tally"]["TIMEOUT"], 1)
 
 
+class TestSelectShardDirs(unittest.TestCase):
+    def _mk(self, root: Path, names):
+        for n in names:
+            (root / n).mkdir(parents=True)
+        (root / "not-a-dir.txt").write_text("x", encoding="utf-8")
+        (root / "regression-1-9").mkdir(parents=True)   # 非法分片号，忽略
+
+    def test_rerun_picks_latest_attempt_not_above_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._mk(root, ["regression-1-1", "regression-1-2", "regression-1-3",
+                            "regression-1-native-blender",
+                            "regression-2-2", "regression-9-2"])
+            got = ci.select_shard_dirs(root, attempt=2)
+            self.assertEqual(set(got), {"1", "2", "3", "native-blender"})
+            self.assertEqual(got["2"][0], 2)
+            self.assertEqual(got["2"][1].name, "regression-2-2")
+            self.assertEqual(got["1"][1].name, "regression-1-1")
+            self.assertEqual(got["native-blender"][1].name, "regression-1-native-blender")
+            # 当前 attempt=1：attempt 2 的报告不可见，回落到 attempt 1 的同分片报告
+            got1 = ci.select_shard_dirs(root, attempt=1)
+            self.assertEqual(got1["2"][1].name, "regression-1-2")
+            # 未指定上限：取所有目录里的最大 attempt（attempt 9 属于另一轮未来尝试）
+            (root / "regression-9-2").rmdir()
+            got_any = ci.select_shard_dirs(root)
+            self.assertEqual(got_any["2"][1].name, "regression-2-2")
+        # 分片只在更大 attempt 出现时，小 attempt 视角下必须判缺失，不得越权取用
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "regression-2-2").mkdir(parents=True)
+            self.assertEqual(ci.select_shard_dirs(root, attempt=1), {})
+
+    def test_first_attempt_run_and_missing_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._mk(root, ["regression-1-1", "regression-1-2", "regression-1-3",
+                            "regression-1-native-blender"])
+            got = ci.select_shard_dirs(root, attempt=1)
+            self.assertEqual({k: v[0] for k, v in got.items()},
+                             {"1": 1, "2": 1, "3": 1, "native-blender": 1})
+        self.assertEqual(ci.select_shard_dirs(Path("/nonexistent/ci-reports-xyz")), {})
+
+
 if __name__ == "__main__":
     unittest.main()
