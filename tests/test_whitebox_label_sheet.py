@@ -2,6 +2,7 @@
 """test_whitebox_label_sheet.py — 逐候选证据标注表与精确率计分的契约测试。"""
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -169,23 +170,54 @@ class WhiteboxLabelSheet(unittest.TestCase):
                                        round(expected, 6))
         self.assertTrue(seen_fallback)
 
-    def test_weighted_missed_estimate_and_recall(self):
+    def test_weighted_missed_parts_and_no_cross_unit_recall(self):
         items = [
             {"id": "a#PART#0", "rule": "PART_WARN"},
             {"id": "b#PART#1", "rule": "PART_WARN"},
             {"id": "c#CTRL#1", "rule": "CONTROL", "sampling_probability": 0.25},
             {"id": "c#CTRL#2", "rule": "CONTROL", "sampling_probability": 0.25},
         ]
-        got = ls.score_alert_items(items, {"a#PART#0": "T", "b#PART#1": "T",
-                                           "c#CTRL#1": "T"})
-        self.assertEqual(got["CONTROL"]["missed_defects"], 1)
-        self.assertAlmostEqual(got["CONTROL"]["estimated_missed_defects"], 4.0)
-        self.assertAlmostEqual(got["CONTROL"]["recall_estimate"], round(2 / 6, 4))
+        labels = {"a#PART#0": "T", "b#PART#1": "T", "c#CTRL#1": "T"}
+        got = ls.score_alert_items(items, labels)
+        self.assertEqual(got["CONTROL"]["stat_unit"], "part")
+        self.assertEqual(got["CONTROL"]["missed_parts"], 1)
+        self.assertAlmostEqual(got["CONTROL"]["estimated_missed_parts"], 4.0)
+        self.assertNotIn("recall_estimate", got["CONTROL"])
+        self.assertIsNone(got["CONTROL"]["overall_recall_estimate"])
+        self.assertEqual(got["PART_WARN"]["stat_unit"], "part")
+        self.assertAlmostEqual(got["PART_WARN"]["precision"], 1.0)
         missing_p = ls.score_alert_items(
             [{"id": "c#CTRL#1", "rule": "CONTROL"}, {"id": "a#PART#0", "rule": "PART_WARN"}],
             {"c#CTRL#1": "T", "a#PART#0": "T"})
-        self.assertIsNone(missing_p["CONTROL"]["estimated_missed_defects"])
-        self.assertIsNone(missing_p["CONTROL"]["recall_estimate"])
+        self.assertIsNone(missing_p["CONTROL"]["estimated_missed_parts"])
+        self.assertIsNone(missing_p["CONTROL"]["overall_recall_estimate"])
+
+    def test_annotation_record_fields_and_report_verdicts(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "box.obj"
+            _write_boxes(src, [(0.0, 0.0, 0.0)], edge=0.1)
+            old = {"file": "box.obj", "verdict": "BLOCKED", "checks": [
+                {"code": "SELF_INTERSECT", "level": "BLOCKED", "exec": "OK", "detail": "x"}]}
+            new = {"file": "box.obj", "verdict": "PASS_WITH_LIMITS", "checks": [
+                {"code": "SELF_INTERSECT", "level": "PASS_WITH_LIMITS", "exec": "OK", "detail": "y"}]}
+            rep = Path(td) / "old_g1gate.json"
+            rep.write_text(json.dumps(old), encoding="utf-8")
+            a = ls.extract_asset(src, rep, self_intersect=False)
+            ls.annotate_report_fields(a["items"], old, new)
+            self.assertEqual(a["items"][0]["report_verdict"], "BLOCKED")
+            self.assertEqual(a["items"][0]["current_verdict"], "PASS_WITH_LIMITS")
+            self.assertFalse(a["items"][0]["report_consistent"])
+            rec = {"label": "A", "annotator": "alice", "review_status": "reviewed",
+                   "reviewed_at": "2026-12-21T10:00:00+08:00",
+                   "evidence": ["shots/a.png"], "basis": "合理附件"}
+            items = [{"id": "x#CONTROL#0", "rule": "CONTROL", "sampling_probability": 0.5}]
+            got = ls.score_alert_items(items, {"x#CONTROL#0": rec})
+            self.assertEqual(got["CONTROL"]["A"], 1)
+            payload = ls.annotation_payload(rec, "A")
+            self.assertEqual(payload["annotator"], "alice")
+            self.assertEqual(payload["evidence"], ["shots/a.png"])
+            with self.assertRaises(ValueError):
+                ls.score_alert_items(items, {"x#CONTROL#0": {"label": "X"}})
 
 
 def _write_rotated_pair(path):

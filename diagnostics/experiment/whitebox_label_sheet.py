@@ -28,11 +28,21 @@
   分件对逐缝列出（最近缝距、接触点、双方分件/面数/中心）。只列可定位的缝合处，
   不改生产 0.1mm/0.5mm 阈值。
 - CONTROL：固定随机种子的分层随机抽查（按分件面数档位 × 拓扑类型分层），记录每层
-  总体数量、抽中数量与抽样概率；给了 `--labels` 时可计算 Horvitz–Thompson 加权漏检
-  估计与近似召回率（不是严格置信区间，未区分标注缺失）。
+  总体数量、抽中数量与抽样概率；给了 `--labels` 时按「分件」单位计算 Horvitz–Thompson
+  加权漏检估计 `estimated_missed_parts`。分层不等于每层样本充分，且各规则统计单位不同
+  （PART/CONTROL=分件、BURIED_SHEET=面对、SELF_INTERSECT=相交面事件、WELD_STUCK=分件对），
+  因此只按规则分别计分，**不跨单位合并发布整体召回率**（待统一真值对象 ID）。
 
-`--labels` 可传入 `{id: "T"|"A"|"?"}`（JSON）计算各提醒规则的精确率 `T / (T + A)`
-（未标与 ? 不计）及 CONTROL 加权漏检估计。不改资产、reports/、生产常量与判词。
+标注与基线字段：
+
+- 候选保留 `report_verdict`（旧报告总判词）、`current_verdict`（当前基线，由
+  `--current-reports` 对照，不覆盖历史）、`report_consistent` 与 `annotation`。
+- `--labels` 的 JSON 值为 `"T"|"A"|"?"`，或对象
+  `{label, annotator, review_status, reviewed_at, evidence, basis}`（写入 `annotation`）。
+- 各提醒规则精确率 `T / (T + A)`（未标与 ? 不计），按规则附 `stat_unit`。
+- `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 匹配旧报告。
+
+不改资产、reports/、生产常量与判词。
 """
 
 from __future__ import annotations
@@ -60,6 +70,81 @@ DEFAULT_CONTROL_SEED = 20261221
 SIZE_BUCKETS = (("tiny", 16), ("small", 64), ("medium", 256), ("large", 10 ** 9))
 WELD_SEAM_MM = 0.5
 SI_MID_TOP = 5
+STAT_UNITS = {
+    "PART_WARN": "part",
+    "PART_SUSPECT": "part",
+    "BURIED_SHEET": "pair(open_sheet,closed_shell)",
+    "SELF_INTERSECT": "face_intersection_event",
+    "WELD_STUCK": "part_pair_seam",
+    "CONTROL": "part",
+}
+ANNOTATION_FIELDS = ("annotator", "review_status", "reviewed_at", "evidence", "basis")
+
+
+def annotation_label(rec):
+    """标签记录兼容 'T' 字符串或 {label, annotator, review_status, evidence, basis} 对象。"""
+    if rec is None:
+        return None
+    if isinstance(rec, str):
+        return rec
+    if isinstance(rec, dict):
+        return rec.get("label")
+    raise ValueError("标注记录必须是 'T'|'A'|'?' 字符串或含 label 的对象")
+
+
+def annotation_payload(rec, label):
+    if not isinstance(rec, dict):
+        return None
+    out = {"label": label}
+    for k in ANNOTATION_FIELDS:
+        v = rec.get(k)
+        if k == "evidence":
+            out[k] = list(v or []) if not isinstance(v, str) else [v]
+        elif k == "basis":
+            out[k] = v or ""
+        else:
+            out[k] = v
+    return out
+
+
+def _report_index(reports_dir):
+    idx = {}
+    if not reports_dir:
+        return idx
+    for p in sorted(Path(reports_dir).glob("*/*_g1gate.json")):
+        d = _read_report(p)
+        f = d.get("file")
+        if f:
+            idx.setdefault(f, d)
+    return idx
+
+
+def _rule_verdict(doc, rule):
+    cm = _check_map(doc)
+    code = rule
+    if code not in cm and rule.startswith("PART_"):
+        code = "PART_WARN"
+    if code in cm:
+        return cm[code].get("level")
+    if rule == "CONTROL":
+        return (doc or {}).get("verdict")
+    return None
+
+
+def annotate_report_fields(asset_items, old_doc, current_doc):
+    """给每个候选补 report_verdict / current_verdict / report_consistent（不覆盖旧报告）。"""
+    for it in asset_items:
+        rule = it.get("rule")
+        if rule == "CONTROL":
+            rv = (old_doc or {}).get("verdict")
+            cv = (current_doc or {}).get("verdict") if current_doc else None
+        else:
+            rv = _rule_verdict(old_doc, rule)
+            cv = _rule_verdict(current_doc, rule) if current_doc else None
+        it["report_verdict"] = rv
+        it["current_verdict"] = cv
+        it["report_consistent"] = (rv == cv) if (current_doc and rv is not None) else None
+        it.setdefault("annotation", None)
 
 
 def _size_bucket(faces):
@@ -470,6 +555,7 @@ def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
     weld_items, weld_summary = weld_seam_items(
         topo, pa, parts, key, report_doc)
     items.extend(weld_items)
+    annotate_report_fields(items, report_doc, None)
 
     return {
         "asset": src_path,
@@ -488,11 +574,12 @@ def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
 
 
 def score_alert_items(items, labels):
-    """按规则计算精确率；CONTROL 额外给 HT 加权漏检估计与近似召回率。"""
+    """按规则/统计单位分别计算精确率；CONTROL 只给分件单位的 HT 漏检估计，不发布整体召回。"""
     labels = labels or {}
     by_rule = {}
     for it in items:
-        lbl = labels.get(it["id"])
+        rec_in = labels.get(it["id"])
+        lbl = annotation_label(rec_in)
         if lbl is not None and lbl not in VALID_LABELS:
             raise ValueError(f"未知标注 {lbl!r}（id={it['id']}）；只认 T / A / ?")
         rec = by_rule.setdefault(it["rule"], {"T": 0, "A": 0, "?": 0, "unlabeled": 0})
@@ -502,31 +589,36 @@ def score_alert_items(items, labels):
             rec[lbl] += 1
     out = {}
     for rule, rec in sorted(by_rule.items()):
+        unit = STAT_UNITS.get(rule, "unknown")
         if rule == "CONTROL":
-            out[rule] = dict(rec, precision=None, missed_defects=rec["T"])
+            out[rule] = dict(rec, stat_unit=unit, precision=None,
+                             missed_parts=rec["T"], missed_defects=rec["T"])
             continue
         decided = rec["T"] + rec["A"]
-        out[rule] = dict(rec, precision=(rec["T"] / decided) if decided else None)
+        out[rule] = dict(rec, stat_unit=unit,
+                         precision=(rec["T"] / decided) if decided else None)
 
-    # HT 估计：CONTROL 每个 T 样本代表 1/p 个未提醒分件中的缺陷。
+    # HT 估计：CONTROL 每个 T 样本代表 1/p 个未提醒分件；统计单位为「分件」。
+    # 不把不同单位（分件/面对/相交面事件/分件对）相加成整体召回率。
     if "CONTROL" in out:
         est = 0.0
         can_est = True
         for it in items:
-            if it.get("rule") != "CONTROL" or labels.get(it["id"]) != "T":
+            if it.get("rule") != "CONTROL":
+                continue
+            if annotation_label(labels.get(it["id"])) != "T":
                 continue
             p = it.get("sampling_probability")
             if isinstance(p, (int, float)) and p > 0:
                 est += 1.0 / float(p)
             else:
                 can_est = False
-        alert_tp = sum(v.get("T", 0) for k, v in out.items() if k != "CONTROL")
-        out["CONTROL"]["estimated_missed_defects"] = round(est, 3) if can_est else None
-        if can_est and (alert_tp + est) > 0:
-            out["CONTROL"]["recall_estimate"] = round(alert_tp / (alert_tp + est), 4)
-            out["CONTROL"]["recall_estimate_note"] = "HT 加权近似；未标/? 不计，无严格置信区间"
-        else:
-            out["CONTROL"]["recall_estimate"] = None
+        val = round(est, 3) if can_est else None
+        out["CONTROL"]["estimated_missed_parts"] = val
+        out["CONTROL"]["estimated_missed_defects"] = val
+        out["CONTROL"]["overall_recall_estimate"] = None
+        out["CONTROL"]["overall_recall_withheld_reason"] = (
+            "跨规则统计单位未统一（分件/面对/相交面事件/分件对）；仅按规则/单位分别统计")
     return out
 
 
@@ -566,15 +658,27 @@ def find_report_assets(reports_dir, asset_root):
 
 
 def build_sheet(reports_dir, asset_root, labels=None, limit=0,
-                control_seed=DEFAULT_CONTROL_SEED, self_intersect=True):
+                control_seed=DEFAULT_CONTROL_SEED, self_intersect=True,
+                current_reports_dir=None):
     assets = []
     pairs = find_report_assets(reports_dir, asset_root)
     if limit:
         pairs = pairs[:limit]
+    current_idx = _report_index(current_reports_dir) if current_reports_dir else {}
     for idx, (src, rep) in enumerate(pairs):
         a = extract_asset(src, rep, control_seed=control_seed,
                           self_intersect=self_intersect)
         a.update(_read_report_context(rep))
+        old_doc = _read_report(rep)
+        current_doc = current_idx.get(old_doc.get("file")) if current_idx else None
+        annotate_report_fields(a["items"], old_doc, current_doc)
+        a["report_verdict"] = old_doc.get("verdict")
+        a["current_verdict"] = current_doc.get("verdict") if current_doc else None
+        a["report_consistent"] = (
+            (a["report_verdict"] == a["current_verdict"]) if current_doc else None)
+        if current_doc:
+            a["current_report_levels"] = _read_report_context(
+                rep, report_doc=current_doc).get("report_levels")
         si = a.get("self_intersect") or {}
         lv = (a.get("report_levels") or {}).get("SELF_INTERSECT")
         if si.get("source") == "rerun" and lv is not None:
@@ -587,14 +691,17 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
     items = _all_items(assets)
     labels = labels or {}
     for it in items:
-        lbl = labels.get(it["id"])
+        rec = labels.get(it["id"])
+        lbl = annotation_label(rec)
         if lbl is not None:
             if lbl not in VALID_LABELS:
                 raise ValueError(f"未知标注 {lbl!r}（id={it['id']}）")
             it["label"] = lbl
-    return {"experiment": EXPERIMENT, "version": 2, "assets": assets,
+            it["annotation"] = annotation_payload(rec, lbl)
+    return {"experiment": EXPERIMENT, "version": 3, "assets": assets,
             "control_seed": int(control_seed),
             "control_design": "stratified_bernoulli(size_bucket,topo)",
+            "current_reports_dir": str(current_reports_dir) if current_reports_dir else None,
             "counts": {
                 "assets": len(assets),
                 "part_alerts": sum(1 for it in items if it["rule"].startswith("PART_")),
@@ -605,6 +712,10 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
                 "control_parts": sum(1 for it in items if it["rule"] == "CONTROL"),
                 "si_report_disagreements": sum(
                     1 for a in assets if a.get("si_report_consistent") is False),
+                "report_compared_assets": sum(
+                    1 for a in assets if a.get("current_verdict") is not None),
+                "report_mismatch_assets": sum(
+                    1 for a in assets if a.get("report_consistent") is False),
             },
             "label_summary": score_alert_items(items, labels) if labels else None}
 
@@ -614,38 +725,41 @@ def to_markdown(doc):
     lines = ["# 白模候选证据标注表（逐件/逐对/逐处）", "",
              "- 入口：`diagnostics/experiment/whitebox_label_sheet.py`（只读）",
              "- 资产 %d；逐件提醒 %d；埋入对 %d；自交事件 %d；焊接缝对 %d；未提醒对照 %d；"
-             "自交重跑与旧报告判级不一致 %d 个资产" % (
+             "自交重跑与旧报告判级不一致 %d 个资产；已对照当前基线 %d 个（总判词不一致 %d）" % (
                  c["assets"], c["part_alerts"], c["buried_alerts"],
                  c.get("self_intersect_alerts", 0), c.get("weld_alerts", 0),
-                 c.get("control_parts", 0), c.get("si_report_disagreements", 0)),
+                 c.get("control_parts", 0), c.get("si_report_disagreements", 0),
+                 c.get("report_compared_assets", 0), c.get("report_mismatch_assets", 0)),
              "- 标注口径：`T` = 确认目标缺陷；`A` = 合理结构（规则误报）；`?` = 证据不足。"
-             "标签写入 JSON 或外部 labels 文件后用 `--labels` 计分。",
-             "- CONTROL：固定种子 `%s`，按「面数档位 × 拓扑类型」分层 Bernoulli 随机抽查；"
-             "每层总体/抽中/抽样概率见 JSON `control_strata`。加权漏检为 HT 估计，非严格置信区间。" % (
-                 doc.get("control_seed")),
+             "labels JSON 值可为字符串或对象：`{label, annotator, review_status, reviewed_at, evidence, basis}`。"
+             "所有候选保留 `report_verdict`（旧报告）/`current_verdict`（当前基线）/`report_consistent`（不覆盖旧记录）。",
+             "- CONTROL：固定种子 `%s`，按「面数档位 × 拓扑类型」分层 Bernoulli 随机抽查（空抽补抽并修正概率）；"
+             "每层总体/抽中/抽样概率见 JSON `control_strata`。`estimated_missed_parts` 为 HT 估计（单位=分件），"
+             "不与其他规则跨单位相加发布整体召回。" % doc.get("control_seed"),
+             "- 各规则统计单位：PART/CONTROL=分件，BURIED_SHEET=面对，SELF_INTERSECT=相交面事件，"
+             "WELD_STUCK=分件对；精确率按规则分别统计，待统一真值对象 ID 后再合并。",
              "- SELF_INTERSECT 为全量重跑后的深穿事件（无深穿资产列中档前 %d 条）；"
              "WELD_STUCK 仅对报告判 BLOCKED 的资产列 0.5mm 距离焊可合并的分件缝对。" % SI_MID_TOP,
              ""]
     if doc.get("label_summary"):
-        lines += ["## 标注计分（T / (T+A)）", "",
-                  "| 规则 | T | A | ? | 未标 | 精确率 |", "|---|---|---|---|---|---|"]
+        lines += ["## 标注计分（按规则/统计单位分开）", "",
+                  "| 规则 | 统计单位 | T | A | ? | 未标 | 精确率/分件漏检估计 |",
+                  "|---|---|---|---|---|---|---|"]
         for rule, rec in doc["label_summary"].items():
             if rule == "CONTROL":
-                est = rec.get("estimated_missed_defects")
-                recall = rec.get("recall_estimate")
-                extra = "漏检 %d" % rec.get("missed_defects", rec["T"])
+                est = rec.get("estimated_missed_parts")
+                extra = "漏检 %d" % rec.get("missed_parts", rec["T"])
                 if est is not None:
-                    extra += "；估计漏检 %s" % est
-                if recall is not None:
-                    extra += "；召回≈%.1f%%" % (recall * 100)
+                    extra += "；HT 估计漏检（单位=分件）%s" % est
                 prec = extra
             elif rec["precision"] is None:
                 prec = "-"
             else:
                 prec = "%.1f%%" % (rec["precision"] * 100)
-            lines.append("| %s | %d | %d | %d | %d | %s |" % (
-                rule, rec["T"], rec["A"], rec["?"], rec["unlabeled"], prec))
-        lines.append("")
+            lines.append("| %s | %s | %d | %d | %d | %d | %s |" % (
+                rule, rec.get("stat_unit", "-"), rec["T"], rec["A"], rec["?"],
+                rec["unlabeled"], prec))
+        lines += ["", "- 整体召回率：暂不发布（跨规则统计单位未统一；仅 CONTROL 分件加权漏检估计）。", ""]
     for a in doc["assets"]:
         lines.append("## %s" % a["key"])
         ctx = a.get("report_levels") or {}
@@ -666,8 +780,12 @@ def to_markdown(doc):
             extra.append("WELD 0.5mm 缝 %s 处，件数 %s→%s" % (
                 wd.get("seam_pairs", 0), wd.get("components_before"),
                 wd.get("components_after_0p5mm")))
-        lines.append("判词 %s；报告行 %s；候选 %d 条；未提醒件抽查 %s/%s（观测 %s，p=%s）；%s" % (
-            a.get("verdict"), json.dumps(ctx, ensure_ascii=False), len(a["items"]),
+        lines.append("判词 %s%s；报告行 %s；候选 %d 条；未提醒件抽查 %s/%s（观测 %s，p=%s）；%s" % (
+            a.get("verdict"),
+            ("（旧 %s → 当前基线 %s，一致=%s）" % (
+                a.get("report_verdict"), a.get("current_verdict"), a.get("report_consistent")))
+            if a.get("current_verdict") is not None else "",
+            json.dumps(ctx, ensure_ascii=False), len(a["items"]),
             len(a.get("control_parts") or []), a.get("parts_total", 0), frac_txt,
             ("%.3f" % a.get("control_sampling_probability")) if a.get("control_sampling_probability") is not None else "-",
             "；".join(extra) or "无额外判据摘要"))
@@ -720,7 +838,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="白模候选证据标注表与精确率计分（只读）")
     ap.add_argument("--reports", default=DEFAULT_REPORTS)
     ap.add_argument("--asset-root", default=DEFAULT_ASSET_ROOT)
-    ap.add_argument("--labels", default=None, help="JSON: {candidate_id: 'T'|'A'|'?'}")
+    ap.add_argument("--labels", default=None,
+                    help="JSON: {candidate_id: 'T'|'A'|'?' 或 {label, annotator, review_status, reviewed_at, evidence, basis}}")
+    ap.add_argument("--current-reports", default=None,
+                    help="当前版本 g1gate 报告目录（与 --reports 旧报告对照，不覆盖历史）")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--control-seed", type=int, default=DEFAULT_CONTROL_SEED,
                     help="CONTROL 分层随机抽查种子")
@@ -734,7 +855,8 @@ def main(argv=None):
         labels = json.loads(Path(a.labels).read_text(encoding="utf-8"))
     doc = build_sheet(a.reports, a.asset_root, labels=labels, limit=a.limit,
                       control_seed=a.control_seed,
-                      self_intersect=not a.no_self_intersect)
+                      self_intersect=not a.no_self_intersect,
+                      current_reports_dir=a.current_reports)
     if a.json:
         from proc_io import write_json
         write_json(a.json, doc, indent=1)
@@ -751,13 +873,14 @@ def main(argv=None):
     if doc.get("label_summary"):
         for rule, rec in doc["label_summary"].items():
             if rule == "CONTROL":
-                prec = "missed=%d est=%s recall=%s" % (
-                    rec.get("missed_defects", rec["T"]),
-                    rec.get("estimated_missed_defects"), rec.get("recall_estimate"))
+                prec = "missed_parts=%d HT_est=%s (unit=part; 不发布整体召回)" % (
+                    rec.get("missed_parts", rec["T"]),
+                    rec.get("estimated_missed_parts"))
             else:
                 prec = "-" if rec["precision"] is None else "%.1f%%" % (rec["precision"] * 100)
-            print("%-14s T=%d A=%d ?=%d 未标=%d precision=%s" % (
-                rule, rec["T"], rec["A"], rec["?"], rec["unlabeled"], prec))
+            print("%-14s [%s] T=%d A=%d ?=%d 未标=%d precision=%s" % (
+                rule, rec.get("stat_unit", "-"), rec["T"], rec["A"], rec["?"],
+                rec["unlabeled"], prec))
     return 0
 
 
