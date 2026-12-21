@@ -149,7 +149,10 @@ class RepoFactsSnapshotTest(unittest.TestCase):
         p = self.tmp / "worker.json"
         RF.save_snapshot(snap, p)
         with mock.patch.object(RF, "build_snapshot", side_effect=AssertionError("worker 不得重建快照")):
-            with mock.patch.dict(os.environ, {RF.SNAPSHOT_ENV: str(p)}):
+            # testrun 父进程会同时注入真实仓库的 SNAPSHOT_ID_ENV，这里必须换成夹具自己的 id，
+            # 否则 id 校验必然把它当作旧快照拒掉（本地裸跑无该变量，掩盖了此依赖）。
+            with mock.patch.dict(os.environ, {RF.SNAPSHOT_ENV: str(p),
+                                             RF.SNAPSHOT_ID_ENV: snap["snapshot_id"]}):
                 got = RF.snapshot_from_env()
         self.assertEqual(got["snapshot_id"], snap["snapshot_id"])
 
