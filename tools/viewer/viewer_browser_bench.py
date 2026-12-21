@@ -122,8 +122,7 @@ class TempViewer:
         if parts_src.is_file():
             shutil.copyfile(parts_src, parts_dst)
         else:
-            parts_dst.write_text(json.dumps({"parts": [], "verts": 0, "faces": 0}, ensure_ascii=False),
-                                 encoding="utf-8")
+            write_json(parts_dst, {"parts": [], "verts": 0, "faces": 0})
         self.assets[label] = {
             "asset": asset, "genrel": genrel, "obj_rel": obj_rel, "obj_name": src.name,
             "src_bytes": src.stat().st_size, "src_path": src, "parts_src": str(parts_src),
@@ -141,8 +140,7 @@ class TempViewer:
                              "delivered": False, "source": "derived:refs"}],
                 "generations": [{"name": "默认·生成源", "dir": genrel, "outfit": "默认", "obj_count": 1}],
             })
-        (self.reports / "status.json").write_text(
-            json.dumps({"generated": "2026-12-21", "assets": assets}, ensure_ascii=False), encoding="utf-8")
+        write_json(self.reports / "status.json", {"generated": "2026-12-21", "assets": assets})
 
     def env(self):
         old = {k: os.environ.get(k) for k in (

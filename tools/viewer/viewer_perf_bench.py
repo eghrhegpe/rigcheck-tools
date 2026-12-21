@@ -244,7 +244,7 @@ class ModelBench:
         stage = json.loads(first["payload"]) if isinstance(first["payload"], bytes) else first["payload"]
         pj = Path(vs._parts_json_for(self.rec, self.md, "model.obj"))
         pj.parent.mkdir(parents=True, exist_ok=True)
-        pj.write_text(json.dumps({"parts": stage["parts"]}), encoding="utf-8")
+        write_json(pj, {"parts": stage["parts"]})
         before = len(build_calls)
         res = self._one_request(collector)
         spans = res["spans_ms"]
