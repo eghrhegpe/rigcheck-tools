@@ -20,7 +20,6 @@
 """
 import argparse
 import os
-import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -28,33 +27,11 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from infrastructure.registry import status_schema  # noqa: E402
+from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from tools.viewer import evidence_chain_audit as eca  # noqa: E402
 from tools.viewer import evidence_sha_closure as esc  # noqa: E402
-
-
-def _read_json(path):
-    return esc._read_json(path) or {}
-
-
-def source_tracked_in_git(library_root, source_path):
-    """判断已登记源件是否被库仓 git 跟踪；不在库仓内返回 False，无法判定返回 None。"""
-    if not library_root or not source_path:
-        return False
-    rel = os.path.relpath(os.path.abspath(source_path), os.path.abspath(library_root))
-    if rel.startswith(".." + os.sep) or rel == "..":
-        return False
-    try:
-        r = subprocess.run(
-            ["git", "-C", library_root, "ls-files", "--error-unmatch", "--", rel],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if r.returncode == 0:
-        return True
-    if "not a git repository" in (r.stderr or "").lower():
-        return None
-    return False
+from tools.viewer.evidence_identity import source_tracked_in_git  # noqa: E402
 
 
 def verdict_binding(evidence, closure_row):
@@ -109,10 +86,10 @@ def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
         aid = a.get("asset_id") or ""
         p = os.path.join(evidence_dir, "pose_evidence_%s.json" % aid) if evidence_dir else ""
         if p and os.path.isfile(p):
-            ev_by_id[aid] = _read_json(p)
+            ev_by_id[aid] = read_json_dict(p)
     three = eca.audit_three_way(ev_by_id, library_root=library_root, status_path=status_path)
     three_by_id = {r.get("asset_id"): r for r in three.get("rows") or []}
-    status_doc = _read_json(status_path) if status_path else {}
+    status_doc = read_json_dict(status_path) if status_path else {}
     schema_errors = status_schema.validate(status_doc, strict=True, require_all=True) if status_doc else ["status_missing"]
 
     blocking = []
@@ -218,7 +195,7 @@ def main(argv=None):
     ap.add_argument("--status", required=True)
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
-    manifest = _read_json(a.manifest)
+    manifest = read_json_dict(a.manifest)
     doc = evaluate(manifest, a.evidence_dir, a.reports_root, a.library_root, a.status)
     doc["inputs"] = {
         "manifest": os.path.abspath(a.manifest),

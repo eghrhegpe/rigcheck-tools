@@ -153,10 +153,10 @@ class TestEvidenceChainAudit(unittest.TestCase):
         a = _ev()
         b = _ev(); b["asset"] = {**b["asset"], "id": "b"}
         doc = {"files": {"blend_sha": "a" * 64}, "pose_evidences": {"a": a}}
-        self.assertIs(au._evidence_for_asset(doc, "a"), a)
-        self.assertIsNone(au._evidence_for_asset(doc, "b"))
+        self.assertIs(au.evidence_for_asset(doc, "a"), a)
+        self.assertIsNone(au.evidence_for_asset(doc, "b"))
         doc2 = {"pose_evidences": {"a": a, "b": b}}
-        self.assertIs(au._evidence_for_asset(doc2, "b"), b)
+        self.assertIs(au.evidence_for_asset(doc2, "b"), b)
 
     def test_audit_three_way_reads_real_files(self):
         with tempfile.TemporaryDirectory() as td:

@@ -16,7 +16,6 @@
 """
 import argparse
 import hashlib
-import json
 import os
 import re
 import sys
@@ -25,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.pose_localization import validate_target  # noqa: E402
+from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 FULL_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -40,14 +40,6 @@ def sha256_file_full(path):
 
 def is_full_sha(value):
     return isinstance(value, str) and bool(FULL_SHA_RE.match(value))
-
-
-def _read_json(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
 
 
 def resolve_source_path(source, library_root, manifest_path=""):
@@ -74,7 +66,7 @@ def resolve_source_path(source, library_root, manifest_path=""):
     return (os.path.abspath(cands[0]) if cands else ""), False
 
 
-def _defect_binding(evidence, defect):
+def defect_binding(evidence, defect):
     """逐定位行核对 Viewer 同版绑定关键项；返回 (rows_total, rows_with_target, binding_ok, problems)。"""
     loc = evidence.get("localization") if isinstance(evidence, dict) else None
     if not isinstance(loc, list):
@@ -131,13 +123,13 @@ def audit_asset(manifest_row, evidence, reports_root, library_root):
     ev_sha = str(ver.get("source_sha256") or "").lower()
     ev_file = str(ver.get("source_file") or "")
     defect_path = os.path.join(reports_root, "defect", adir, "defect_%s.json" % aid)
-    defect = _read_json(defect_path) or {}
+    defect = read_json_dict(defect_path) or {}
     def_sha = str(defect.get("src_sha256") or "").lower()
     source_path, source_exists = resolve_source_path(
         defect.get("source") or (manifest_row or {}).get("path") or "",
         library_root, (manifest_row or {}).get("path") or "")
     actual_sha = sha256_file_full(source_path) if source_exists else ""
-    rows_total, rows_target, rows_ok, row_problems = _defect_binding(evidence, defect) if defect else (0, 0, 0, ["defect_missing"])
+    rows_total, rows_target, rows_ok, row_problems = defect_binding(evidence, defect) if defect else (0, 0, 0, ["defect_missing"])
     checks = {
         "evidence_sha256_full": bool(FULL_SHA_RE.match(ev_sha)),
         "source_file_exists": source_exists,
@@ -218,7 +210,7 @@ def audit(manifest, evidence_dir, reports_root, library_root):
     for a in assets:
         aid = a.get("asset_id") or ""
         evp = os.path.join(evidence_dir, "pose_evidence_%s.json" % aid) if evidence_dir else ""
-        ev = _read_json(evp) if evp and os.path.isfile(evp) else None
+        ev = (read_json_dict(evp) or None) if evp and os.path.isfile(evp) else None
         row = audit_asset(a, ev, reports_root, library_root)
         row["evidence_path"] = evp
         if ev is None:
@@ -250,7 +242,7 @@ def main(argv=None):
     ap.add_argument("--library-root", required=True)
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
-    manifest = _read_json(a.manifest) or {}
+    manifest = read_json_dict(a.manifest) or {}
     doc = audit(manifest, a.evidence_dir, a.reports_root, a.library_root)
     if a.out:
         write_json(a.out, doc)

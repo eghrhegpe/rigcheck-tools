@@ -24,43 +24,43 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
-from tools.viewer import delivery_acceptance as da  # noqa: E402
 from tools.viewer import evidence_chain_audit as eca  # noqa: E402
 from tools.viewer import evidence_sha_closure as esc  # noqa: E402
 from tools.viewer import pose_evidence_check as pec  # noqa: E402
-
-
-def _read_json(path):
-    return esc._read_json(path) or {}
+from tools.viewer.evidence_identity import (  # noqa: E402
+    choose_registered_entry, registered_blend_entries, resolve_registered_source,
+    source_tracked_in_git,
+)
 
 
 def admission_check(asset_json_path, library_root, evidence_path, defect_path, target_dir_name=""):
-    asset_doc = _read_json(asset_json_path) if asset_json_path else {}
-    ev = _read_json(evidence_path) if evidence_path else {}
-    defect = _read_json(defect_path) if defect_path else {}
+    asset_doc = read_json_dict(asset_json_path) if asset_json_path else {}
+    ev = read_json_dict(evidence_path) if evidence_path else {}
+    defect = read_json_dict(defect_path) if defect_path else {}
     asset = ev.get("asset") if isinstance(ev, dict) else {}
     ver = (asset or {}).get("version") or {}
     aid = str((asset or {}).get("id") or "")
     adir = str((asset or {}).get("dir") or "")
     ev_file = str(ver.get("source_file") or "")
     ev_sha = str(ver.get("source_sha256") or "").lower()
-    entries = _registered_blend_entries(asset_doc)
-    chosen = _choose_registered_entry(entries, ev_sha, ev_file)
+    entries = registered_blend_entries(asset_doc)
+    chosen = choose_registered_entry(entries, ev_sha, ev_file)
     rel_blend = chosen.get("blend") if chosen else ""
     declared_sha = str(chosen.get("blend_sha") or "").lower() if chosen else ""
-    source_path, inside_library = _resolve_registered_source(rel_blend, library_root)
+    source_path, inside_library = resolve_registered_source(rel_blend, library_root)
     actual_sha = esc.sha256_file_full(source_path) if source_path and os.path.isfile(source_path) else ""
     def_sha = str(defect.get("src_sha256") or "").lower() if isinstance(defect, dict) else ""
 
-    asset_ev = eca._evidence_for_asset(asset_doc, aid) if aid else None
+    asset_ev = eca.evidence_for_asset(asset_doc, aid) if aid else None
     ev_copy_compare = eca.compare_three(asset_ev, asset_ev, ev) if asset_ev else {
         "verdict": "UNKNOWN", "problems": ["asset_evidence_copy_missing"]}
     problems = list(pec.validate(ev)) if ev else ["evidence_missing"]
     rows_total = rows_target = rows_ok = 0
     row_problems = []
     if defect:
-        rows_total, rows_target, rows_ok, row_problems = esc._defect_binding(ev, defect)
+        rows_total, rows_target, rows_ok, row_problems = esc.defect_binding(ev, defect)
     else:
         row_problems = ["defect_missing"]
     formal = (ev.get("formal") or {}) if isinstance(ev, dict) else {}
@@ -105,7 +105,7 @@ def admission_check(asset_json_path, library_root, evidence_path, defect_path, t
         "evidence_path": os.path.abspath(evidence_path) if evidence_path else "",
         "defect_path": os.path.abspath(defect_path) if defect_path else "",
         "asset_json_path": os.path.abspath(asset_json_path) if asset_json_path else "",
-        "source_tracked_in_library_git": da.source_tracked_in_git(library_root, source_path)
+        "source_tracked_in_library_git": source_tracked_in_git(library_root, source_path)
         if ready else None,
         "checks": checks,
         "blocking": blocking,
@@ -114,59 +114,6 @@ def admission_check(asset_json_path, library_root, evidence_path, defect_path, t
             "补齐上述阻断项；在资产身份与交付归属确认前不得写入 rigcheck-dist 正式目录",
         ]),
     }
-
-
-def _registered_blend_entries(asset_doc):
-    """收集 asset.json.files（含 outfits.*）中所有同时声明 blend 路径与 blend_sha 的条目。"""
-    out = []
-
-    def walk(x):
-        if isinstance(x, dict):
-            b, sh = x.get("blend"), x.get("blend_sha")
-            if isinstance(b, str) and b and isinstance(sh, str) and len(sh) == 64:
-                out.append({"blend": b, "blend_sha": sh.lower()})
-            for v in x.values():
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-
-    if isinstance(asset_doc, dict):
-        walk(asset_doc.get("files"))
-    return out
-
-
-def _choose_registered_entry(entries, ev_sha, ev_file):
-    if not entries:
-        return None
-    for e in entries:
-        if ev_sha and e["blend_sha"] == ev_sha:
-            return e
-    for e in entries:
-        if ev_file and os.path.basename(e["blend"]) == ev_file:
-            return e
-    return entries[0]
-
-
-def _resolve_registered_source(rel_blend, library_root):
-    if not rel_blend or not library_root:
-        return "", False
-    root = os.path.abspath(library_root)
-    cands = []
-    if os.path.isabs(rel_blend):
-        cands.append(os.path.abspath(rel_blend))
-    else:
-        cands.append(os.path.abspath(os.path.join(root, rel_blend)))
-        head = os.path.basename(root) + "/"
-        if rel_blend.startswith(head):
-            cands.append(os.path.abspath(os.path.join(root, rel_blend[len(head):])))
-    for p in cands:
-        if os.path.isfile(p):
-            inside = not os.path.relpath(p, root).startswith(".." + os.sep)
-            return p, inside
-    first = cands[0]
-    inside = not os.path.relpath(first, root).startswith(".." + os.sep)
-    return first, inside
 
 
 def _next_steps():

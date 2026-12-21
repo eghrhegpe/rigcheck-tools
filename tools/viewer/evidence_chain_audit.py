@@ -195,7 +195,7 @@ def _load_asset_doc(library_root, asset_dir):
         return json.load(f)
 
 
-def _evidence_for_asset(doc, asset_id):
+def evidence_for_asset(doc, asset_id):
     """按 asset_id 精确取证据；同目录多资产时禁止拿另一资产的 pose_evidence 顶替。"""
     if not isinstance(doc, dict):
         return None
@@ -345,9 +345,9 @@ def audit_three_way(ev_by_id, library_root="", status_path=""):
         if adir not in asset_docs:
             asset_docs[adir] = _load_asset_doc(library_root, adir)
         asset_doc = asset_docs[adir]
-        asset_ev = _evidence_for_asset(asset_doc, aid) if asset_doc is not None else None
+        asset_ev = evidence_for_asset(asset_doc, aid) if asset_doc is not None else None
         srec = status_map.get(adir) or {}
-        status_ev = _evidence_for_asset(srec, aid)
+        status_ev = evidence_for_asset(srec, aid)
         r = compare_three(asset_ev, status_ev, viewer_ev)
         reg_issue = registered_source_issue(asset_doc, viewer_ev)
         st_issue = status_source_issue(srec, viewer_ev) if status_ev is not None else ""

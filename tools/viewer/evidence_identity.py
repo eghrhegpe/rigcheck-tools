@@ -1,0 +1,85 @@
+# -*- coding: utf-8 -*-
+"""evidence_identity.py — 证据链共享的只读身份解析辅助。
+
+收拢 delivery_acceptance / asset_admission 之前重复的 JSON 容错读取、
+asset.json 源件登记解析与 git 跟踪检查，避免跨模块调用私有函数。
+"""
+import os
+import subprocess
+
+from proc_io import read_json_dict  # noqa: F401  （对外导出统一容错读取入口）
+
+
+def source_tracked_in_git(library_root, source_path):
+    """判断已登记源件是否被库仓 git 跟踪；不在库仓内返回 False，无法判定返回 None。"""
+    if not library_root or not source_path:
+        return False
+    rel = os.path.relpath(os.path.abspath(source_path), os.path.abspath(library_root))
+    if rel.startswith(".." + os.sep) or rel == "..":
+        return False
+    try:
+        r = subprocess.run(
+            ["git", "-C", library_root, "ls-files", "--error-unmatch", "--", rel],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode == 0:
+        return True
+    if "not a git repository" in (r.stderr or "").lower():
+        return None
+    return False
+
+
+def registered_blend_entries(asset_doc):
+    """收集 asset.json.files（含 outfits.*）中所有同时声明 blend 路径与 blend_sha 的条目。"""
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            b, sh = x.get("blend"), x.get("blend_sha")
+            if isinstance(b, str) and b and isinstance(sh, str) and len(sh) == 64:
+                out.append({"blend": b, "blend_sha": sh.lower()})
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    if isinstance(asset_doc, dict):
+        walk(asset_doc.get("files"))
+    return out
+
+
+def choose_registered_entry(entries, ev_sha, ev_file):
+    """优先按 evidence 完整 SHA 匹配登记条目，其次按源文件名，最后退回首个登记项。"""
+    if not entries:
+        return None
+    for e in entries:
+        if ev_sha and e["blend_sha"] == ev_sha:
+            return e
+    for e in entries:
+        if ev_file and os.path.basename(e["blend"]) == ev_file:
+            return e
+    return entries[0]
+
+
+def resolve_registered_source(rel_blend, library_root):
+    """解析 asset.json 登记的 blend 路径；返回 (绝对路径, 是否位于库仓根内)。"""
+    if not rel_blend or not library_root:
+        return "", False
+    root = os.path.abspath(library_root)
+    cands = []
+    if os.path.isabs(rel_blend):
+        cands.append(os.path.abspath(rel_blend))
+    else:
+        cands.append(os.path.abspath(os.path.join(root, rel_blend)))
+        head = os.path.basename(root) + "/"
+        if rel_blend.startswith(head):
+            cands.append(os.path.abspath(os.path.join(root, rel_blend[len(head):])))
+    for p in cands:
+        if os.path.isfile(p):
+            inside = not os.path.relpath(p, root).startswith(".." + os.sep)
+            return p, inside
+    first = cands[0]
+    inside = not os.path.relpath(first, root).startswith(".." + os.sep)
+    return first, inside
