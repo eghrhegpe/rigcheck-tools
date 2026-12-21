@@ -58,6 +58,7 @@ from core.cdp_harness import cdp_session, free_port, serve_process  # noqa: E402
 from paths_hash import (DIST_DIRNAME, LOGICAL_TOOL_PREFIX, TOOL_REPO_ROOT, bytes_digest, sha256_file)  # noqa: E402
 from proc_io import py_argv, run_capture, write_json  # noqa: E402
 import viewer_browser_bench as vb  # noqa: E402
+from real_geometry_evidence_verify import verify_geometry, verify_highlight  # noqa: E402
 
 SCHEMA = 1
 MEASURE_TIMEOUT_S = float(os.environ.get("VTA_TIMEOUT", "60"))
@@ -250,6 +251,11 @@ def _setup_g1_fixture(viewer: vb.TempViewer, repo: Path, g1gate_json: str = ""):
                     for f in (e.get("face_a"), e.get("face_b")) if isinstance(f, int)})
     if not faces or any(f < 0 or f >= face_count for f in faces):
         raise RuntimeError(f"真实 g1gate 证据面号越界：{faces} / {face_count}")
+    proof = verify_geometry(str(model_path), rep, stage)
+    if not proof.get("ok"):
+        raise RuntimeError(f"真实 G1 几何身份复核失败：{proof.get('errors')}")
+    stage_path = viewer.tmp / "real_g1_stage.json"
+    write_json(stage_path, stage)
     tool_rev = rep.get("g1gate_rev") or rep.get("tool_rev") or 9
     g1 = {"verdict": rep.get("verdict"), "tool_rev": tool_rev, "src_file": variant["name"],
           "src_sha256": short_sha, "readouts": rep.get("readouts") or {},
@@ -267,7 +273,8 @@ def _setup_g1_fixture(viewer: vb.TempViewer, repo: Path, g1gate_json: str = ""):
             "face_count": face_count, "detail": row.get("detail") or "",
             "evidence_count": len(row["evidence"]), "max_pen_mm": max(pens) if pens else None,
             "g1gate_rc": None if g1gate_json else cp.returncode,
-            "report_path": str(report_path)}
+            "report_path": str(report_path), "stage_path": str(stage_path),
+            "geometry_proof": proof}
 
 
 def _fixed_report(raw: dict):
@@ -750,6 +757,9 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
           return t ? {hidden: t.hidden, text: (t.innerText || '').slice(0, 180)} : null;
         })()""") or {}
         page_g1 = await vb._eval_json(cdp, "window.__V && window.__V.g1Evidence ? window.__V.g1Evidence() : null") or {}
+        page_hl = await vb._eval_json(cdp, "window.__V && window.__V.g1Highlight ? window.__V.g1Highlight() : null")
+        stage = json.loads(Path(g1["stage_path"]).read_text(encoding="utf-8"))
+        hl_geometry = verify_highlight(page_hl, stage, g1.get("faces") or [])
         shot_after = shots / f"{name}_after.png"
         await cdp.shot(str(shot_after))
         m = marks.get("marks") or {}
@@ -774,6 +784,8 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
             "located_faces_match_report": sorted((page_g1 or {}).get("faces") or []) == sorted(g1.get("faces") or []),
             "real_faces_inside_stage": all(0 <= int(f) < int(g1.get("face_count") or 0)
                                            for f in g1.get("faces") or []),
+            "geometry_identity_proven_before_render": bool((g1.get("geometry_proof") or {}).get("ok")),
+            "highlight_geometry_matches_real_defect_faces": bool(hl_geometry.get("ok")),
             "model_present": (after.get("verts") or 0) > 0,
         }
         shot_switch = None
@@ -810,7 +822,8 @@ async def task_valid_evidence_card(viewer, g1: dict, shots: Path):
             shot_list.append(str(shot_switch))
         ok = all(checks.values()) and not (marks.get("errors") or [])
         return {**_rec(name, ok, steps, duration, interaction, after, marks, shot_list, checks),
-                "card": card, "trace": trace}
+                "card": card, "trace": trace, "highlight_geometry": hl_geometry,
+                "geometry_proof": g1.get("geometry_proof")}
 
     return await _page(viewer, g1["url"], run)
 
@@ -862,7 +875,8 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                                      "faces": g1["faces"], "face_count": g1["face_count"],
                                      "detail": g1["detail"], "evidence_count": g1["evidence_count"],
                                      "max_pen_mm": g1["max_pen_mm"], "synthetic": False,
-                                     "report": g1["report_path"]}
+                                     "report": g1["report_path"],
+                                     "geometry_proof": g1["geometry_proof"]}
                 return await task_valid_evidence_card(viewer, g1, shots_dir)
 
             tasks = [

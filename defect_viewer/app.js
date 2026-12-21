@@ -4565,6 +4565,11 @@ window.__V = {
     faces: D.g1_finding ? D.g1_finding.where.faces : [],
     reason: D.g1_evidence.local_reason || D.g1_evidence.reason || '',
   } : null),
+  g1Highlight: () => {
+    if (!hlPts || !hlPts.geometry || !hlPts.geometry.attributes.position) return null;
+    return { isMesh: hlPts.isMesh === true, count: hlPts.geometry.attributes.position.count,
+      positions: Array.from(hlPts.geometry.attributes.position.array) };
+  },
   evidenceLocate: () => (evidenceLocateState ? {...evidenceLocateState} : null),
   sceneDiag: () => sceneDiag(),
 };

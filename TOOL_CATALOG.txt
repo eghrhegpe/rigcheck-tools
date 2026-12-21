@@ -1079,6 +1079,7 @@ tools/viewer/make_pen_sheet.py
 tools/viewer/overlay_cmd.py
 tools/viewer/pose_evidence_check.py
 tools/viewer/preflight.py
+tools/viewer/real_geometry_evidence_verify.py
 tools/viewer/redraw_candidates.py
 tools/viewer/render_common.py
 tools/viewer/render_matrix.py

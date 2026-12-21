@@ -386,6 +386,7 @@
       "setPose": "程序化选姿态并写回 URL",
       "testids": "活 DOM 全部 testid 列表",
       "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）",
+      "g1Highlight": "读取当前 G1 高亮叠加层实际绘制的三角形坐标（isMesh/count/positions）",
       "evidenceLocate": "读取最近一次姿态证据候选跳转结果；matched 不表示候选，候选单列 candidate_found/candidate_pose",
       "sceneDiag": "3D 场景诊断：加载/可见网格数、模型 NDC 与可见覆盖、相机是否在包围盒内、目标骨骼点视锥检验、目标部件高亮面/顶点数",
       "gpuInfo": "渲染器统计：调用次数/三角数/几何体数/贴图数，用于性能诊断"
