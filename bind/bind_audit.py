@@ -123,8 +123,24 @@ def resolve_pose_bone(arm, bone):
     return alt if alt and alt in arm.pose.bones else None
 
 
+_ORIG_ROT_MODES = {}
+
+
+def _capture_rotation_modes(arm):
+    """审计前记住各骨旋转模式：体检只该临时摆姿态，不能把动画骨永久改成 XYZ。"""
+    _ORIG_ROT_MODES.clear()
+    _ORIG_ROT_MODES.update({pb.name: pb.rotation_mode for pb in arm.pose.bones})
+
+
 def _clear(arm):
-    riglib.clear_pose(arm, flush=_flush)
+    # 若先把四元数骨改成 XYZ，后续 bind_gate G8 读 rotation_quaternion Action 会静默全 0。
+    # 清姿态前恢复原模式；未经过 main 场景初始化时退回旧行为。
+    if _ORIG_ROT_MODES:
+        for pb in arm.pose.bones:
+            mode = _ORIG_ROT_MODES.get(pb.name)
+            if mode and pb.rotation_mode != mode:
+                pb.rotation_mode = mode
+    riglib.clear_pose(arm, keep_mode=bool(_ORIG_ROT_MODES), flush=_flush)
 
 
 def _pose(arm, bone, axis, deg):
@@ -532,6 +548,7 @@ def main(argv=None) -> int:
     if arm is None or not meshes:
         print("NO_ARMATURE_WITH_MESH")
         return 2
+    _capture_rotation_modes(arm)
     if unbound:
         print("AUDIT 未绑定网格（无 Armature modifier）：" + ", ".join(unbound))
     if other:

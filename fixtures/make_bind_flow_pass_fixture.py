@@ -131,12 +131,10 @@ def build(out_path):
     moving = [b.name for b in ad.bones if b.name != "root"]
     for name in moving:
         pb = rig.pose.bones[name]
-        # 用 XYZ 欧拉键：bind_audit 的 clear_pose 会把骨旋转模式设回 XYZ，
-        # 四元数通道在 audit 之后就失效，G8 会假 SKIP/误报 SUSPECT。
-        pb.rotation_mode = "XYZ"
+        pb.rotation_mode = "QUATERNION"
         for frame, angle in ((1, 0.0), (9, 0.22), (17, 0.0), (25, -0.22), (33, 0.0)):
-            pb.rotation_euler = (angle, 0.0, 0.0)
-            pb.keyframe_insert("rotation_euler", frame=frame)
+            pb.rotation_quaternion = (math.cos(angle / 2.0), math.sin(angle / 2.0), 0.0, 0.0)
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
     slots = list(getattr(act, "slots", []) or [])
     adan.action_slot = next((s for s in slots
                              if getattr(s, "identifier", "") == "OBPassRig"), None)

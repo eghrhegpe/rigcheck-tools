@@ -118,6 +118,18 @@ def verdict(rows, limits, spike_limits=None):
 
 
 # ---------------- bpy 侧 ----------------
+def _capture_rotation_modes(arm):
+    """记录原始 rotation_mode：合成探针会临时改成 XYZ，不能把四元数 Action 通道永久弄失效。"""
+    return {pb.name: pb.rotation_mode for pb in arm.pose.bones}
+
+
+def _restore_rotation_modes(arm, modes):
+    for pb in arm.pose.bones:
+        mode = modes.get(pb.name)
+        if mode and pb.rotation_mode != mode:
+            pb.rotation_mode = mode
+
+
 
 
 
@@ -212,6 +224,7 @@ def _refine_measure_loop(arm, rows, measure, bones, xs, zs, refine, refine_top,
 
 def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_top=3,
           refine_mode="v1", limits=None, spike_limits=None, stats=None, ablate=None):
+    orig_modes = _capture_rotation_modes(arm)
     t0 = time.perf_counter()
     _clear(arm)
     if BASE:
@@ -317,6 +330,8 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
         stats["duplicate_eval_count"] = max(0, poses_n - stats["unique_poses"])
         stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
     _clear(arm)
+    _restore_rotation_modes(arm, orig_modes)
+    _flush()
     return rows
 
 
@@ -332,6 +347,7 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
     返回行形如 {"part": "*union*", "class": c, "part_worst": 件名, ...}；
     `part_worst` 是全局最坏边所在件，留给判红自动切面/矩阵定位用。
     """
+    orig_modes = _capture_rotation_modes(arm)
     t0 = time.perf_counter()
     _clear(arm)
     if BASE:
@@ -423,6 +439,8 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
         stats["duplicate_eval_count"] = max(0, poses_n - stats["unique_poses"])
         stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
     _clear(arm)
+    _restore_rotation_modes(arm, orig_modes)
+    _flush()
     return rows
 
 

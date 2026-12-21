@@ -127,7 +127,7 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 
 ### 补充：bind_flow 正常资产完整成功链（2026-12-21）
 
-新增 `fixtures/make_bind_flow_pass_fixture.py`：最小 7 件/518 顶点/18 骨真实 Blender 资产，部件名落在 zone 白名单、6 个 audit 回退骨与 9 个 G3 探针骨均有真实权重、带真实 `walk_fixture` Action（XYZ 欧拉键，避免 `clear_pose` 切回 XYZ 后四元数通道失效）。`tests/test_bind_flow_blender.py` 新增成功链测试：`reheat → audit(VERDICT OK, warnings=[], xtalk_hits=[], pose_noop=[]) → gate(verdict OK, G1/G2/G2b/G3/G4/G6/G6r/G8/G9 OK) → manifest(stages=reheat,audit,gate)`；逐项校验阶段文件存在、SHA256 与磁盘一致，并重复执行两次断言判词/阶段完全一致。
+新增 `fixtures/make_bind_flow_pass_fixture.py`：最小 7 件/518 顶点/18 骨真实 Blender 资产，部件名落在 zone 白名单、6 个 audit 回退骨与 9 个 G3 探针骨均有真实权重、带真实四元数 `walk_fixture` Action。该测试先暴露了真实缺陷：`bind_audit._pose`/`core.pose_sweep.sweep` 会把骨骼 rotation_mode 永久改成 XYZ，导致后续 `bind_gate` G8 读取四元数 Action 通道静默全 0（先 SKIP NO_MOTION，随后误判 SUSPECT/FAIL）；已在 bind_audit `_clear` 与 pose_sweep `_capture/_restore_rotation_modes` 修复为“体检/扫描结束恢复原始旋转模式”。`tests/test_bind_flow_blender.py` 成功链测试断言：`reheat → audit(VERDICT OK, warnings=[], xtalk_hits=[], pose_noop=[]) → gate(verdict OK, G1/G2/G2b/G3/G4/G6/G6r/G8 OK) → manifest(stages=reheat,audit,gate)`；逐项校验阶段文件存在、SHA256 与磁盘一致，并重复执行两次断言判词/阶段完全一致。
 
 ### 补充：检测器阈值边界证据（2026-12-21）
 
