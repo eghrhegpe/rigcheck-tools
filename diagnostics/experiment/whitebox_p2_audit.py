@@ -36,7 +36,7 @@ if _ROOT not in _boot_sys.path:
 
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
 from diagnostics.experiment.whitebox_label_sheet import (  # noqa: E402
-    STAT_UNITS, VALID_LABELS, classify_annotation, annotation_label,
+    STAT_UNITS, VALID_LABELS, classify_annotation, annotation_label, target_shell_review_issue,
     score_alert_items)
 
 EXPERIMENT = "whitebox_p2_audit"
@@ -105,7 +105,8 @@ def _bind_state(row, rec):
         return "UNVERIFIED", "invalid_label"
     if state == "VERIFIED" and lbl is None:
         return "UNVERIFIED", "missing_label"
-    return state, ""
+    issue = target_shell_review_issue(item)
+    return ("NEEDS_RECHECK", issue) if state == "VERIFIED" and issue else (state, "")
 
 
 def _wilson(k, n, z=1.96):
@@ -279,6 +280,8 @@ def _stratum(item, thresholds):
         return "SELF_INTERSECT/%s/%s" % (
             item.get("type") or "UNKNOWN", item.get("band") or "UNKNOWN")
     if rule == "BURIED_SHEET":
+        if target_shell_review_issue(item):
+            return "BURIED_SHEET/target_unverified"
         frac = item.get("fraction")
         if not isinstance(frac, (int, float)):
             return "BURIED_SHEET/UNKNOWN"
@@ -329,6 +332,9 @@ def _boundary_score(item, thresholds):
         score = min(1.0, math.exp(-6.0 * rel) + (0.08 if item.get("band") == "deep" else 0.0))
         return score, "pen %.2fmm 距阈值 %.1fmm（相对差 %.2f）" % (pen, near, rel)
     if rule == "BURIED_SHEET":
+        issue = target_shell_review_issue(item)
+        if issue:
+            return 1.0, "先核验参考壳：" + issue
         frac = item.get("fraction")
         if not isinstance(frac, (int, float)):
             return 0.3, "缺少 fraction"
@@ -376,7 +382,7 @@ def _active_queue(states, thresholds, limit=30, seed="20261221"):
                 "candidate_ref": item.get("candidate_ref"),
                 "annotator_label": rec.get("annotator_label"),
                 "reviewer_label": rec.get("reviewer_label"),
-                "reason": "needs_recheck：标注人与复核人未一致或证据不足",
+                "reason": s["reason"] or "needs_recheck：标注人与复核人未一致或证据不足",
             })
             continue
         if s["state"] != "UNLABELED" or rule == "CONTROL":

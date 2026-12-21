@@ -155,6 +155,54 @@ def classify_annotation(rec):
     return "VERIFIED"
 
 
+def target_shell_review_issue(item):
+    """Return the reason an experimental burial measurement cannot be scored."""
+    if item.get("rule") != "BURIED_SHEET":
+        return None
+    audit = item.get("target_shell_audit")
+    if not isinstance(audit, dict):
+        return "target_audit_missing"
+    return None if audit.get("exec") == "OK" else (audit.get("reason") or "target_audit_incomplete")
+
+
+def candidate_annotation_state(item, rec):
+    state = classify_annotation(rec)
+    return "NEEDS_RECHECK" if state == "VERIFIED" and target_shell_review_issue(item) else state
+
+
+def buried_readout(item):
+    frac = item.get("fraction")
+    estimate = f"{frac:.1%}" if isinstance(frac, (int, float)) else "—"
+    issue = target_shell_review_issue(item)
+    reason = {
+        "target_audit_missing": "旧表缺核验结果",
+        "target_audit_asset_budget": "本资产核验额度已用完",
+        "target_triangle_limit": "参考壳超出可检查规模",
+        "target_audit_budget": "局部自交检查超预算",
+        "target_self_intersection_evidence": "发现自交、接触或退化证据",
+    }.get(issue, issue)
+    shell = f"参考壳未核验（{reason}）" if issue else "参考壳局部自交检查通过"
+    return f"原始采样 {estimate}；{shell}"
+
+
+def _audit_buried_targets(rows, mp):
+    """Audit proportion-ranked candidate shells once per asset, with the existing caps."""
+    from core.buried_sheet import BURIED_RECHECK_MAX_PAIRS, _part_tris
+    from tools.gate.g1gate import _buried_target_audit
+
+    coords, vc, _, faces, _ = mp
+    targets = dict.fromkeys(row[2] for row in sorted(rows, key=lambda r: (-r[0], r[2], r[1])))
+    audits = {}
+    for index, target in enumerate(targets):
+        if index >= BURIED_RECHECK_MAX_PAIRS:
+            audits[target] = {"exec": "UNVERIFIED", "reason": "target_audit_asset_budget"}
+            continue
+        tris = _part_tris(faces, coords, vc, target)
+        audits[target] = (_buried_target_audit(tris) if tris is not None else
+                          {"exec": "UNVERIFIED", "reason": "target_mesh_missing"})
+    return audits
+
+
 def annotation_payload(rec, label):
     if not isinstance(rec, dict):
         return None
@@ -644,12 +692,14 @@ def _extract_snapshot(src_path, snapshot, report_path, control_seed, self_inters
     mp = bs._mesh_parts(pa, topo.faces)
     checks = []
     rows = bs.buried_sheet_rows(mp, checks) or []
+    target_audits = _audit_buried_targets(rows, mp) if rows else {}
     for frac, j, i, ntri, center in rows:
         items.append({
             "id": f"{key}#BURIED#{j}-{i}",
             "rule": "BURIED_SHEET",
             "source_part": j,
             "target_shell": i,
+            "target_shell_audit": target_audits[i],
             "fraction": round(float(frac), 4),
             "source_triangles": ntri,
             "center": list(center),
@@ -730,7 +780,7 @@ def score_alert_items(items, labels):
         if lbl is None:
             rec["unlabeled"] += 1
             continue
-        state = classify_annotation(rec_in)
+        state = candidate_annotation_state(it, rec_in)
         if state == "VERIFIED":
             rec[lbl] += 1
             rec["verified"] += 1
@@ -868,7 +918,7 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
             rec.setdefault("source_mesh_sha256", it.get("source_mesh_sha256"))
             rec.setdefault("evidence_grade", it.get("evidence_grade"))
             it["label"] = lbl
-            it["annotation_state"] = classify_annotation(rec)
+            it["annotation_state"] = candidate_annotation_state(it, rec)
             it["annotation"] = annotation_payload(rec, lbl)
             accepted_labels[it["id"]] = rec
     return {"experiment": EXPERIMENT, "version": 4, "assets": assets,
@@ -916,6 +966,7 @@ def to_markdown(doc):
              "WELD_STUCK=分件对；精确率按规则分别统计，待统一真值对象 ID 后再合并。",
              "- SELF_INTERSECT 为全量重跑后的深穿事件（无深穿资产列中档前 %d 条）；"
              "WELD_STUCK 仅对报告判 BLOCKED 的资产列 0.5mm 距离焊可合并的分件缝对。" % SI_MID_TOP,
+             "- 埋入比例是原始采样读数。参考壳未做或未通过局部自交核验，仍保留候选，但不进入已核验标注计分。",
              "- 证据身份：每条候选绑定 `candidate_ref`（资产 SHA256 + 三角化面序摘要 + 字段快照）、"
              "`source_mesh_sha256` 与 `evidence_grade`（EXACT/APPROX/PART_ONLY/UNLOCATED）；"
              "SELF_INTERSECT 另带 `triangulation_rev=%s`、面顶点 ID 与几何指纹。" % doc.get("triangulation_rev", TRIANGULATION_REV),
@@ -993,8 +1044,7 @@ def to_markdown(doc):
                 pos = "@(%s)" % ",".join(str(x) for x in (it.get("center") or [])) if it.get("center") else "-"
             elif rule == "BURIED_SHEET":
                 who = "#%s→#%s" % (it["source_part"], it["target_shell"])
-                reading = "埋入 %.0f%%，源 %s 三角" % (
-                    it["fraction"] * 100, it.get("source_triangles"))
+                reading = "%s；源 %s 三角" % (buried_readout(it), it.get("source_triangles"))
                 pos = "@(%s)" % ",".join(str(x) for x in it["center"])
             elif rule == "SELF_INTERSECT":
                 parts = it.get("parts") or []
@@ -1039,7 +1089,7 @@ def main(argv=None):
     ap.add_argument("--control-seed", type=int, default=DEFAULT_CONTROL_SEED,
                     help="CONTROL 分层随机抽查种子")
     ap.add_argument("--no-self-intersect", action="store_true",
-                    help="跳过全量自交重跑（仅保留其它规则，生成速度更快）")
+                    help="跳过整模自交重跑；埋入候选仍做局部参考壳核验")
     ap.add_argument("--json", default=None)
     ap.add_argument("--md", default=None)
     a = ap.parse_args(argv)

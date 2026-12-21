@@ -85,6 +85,15 @@ def _rec(item, label, **kw):
 
 
 class WhiteboxP2Audit(unittest.TestCase):
+    def test_unchecked_target_cannot_enter_p2_precision(self):
+        item = _item("BURIED_SHEET", "bad-shell", fraction=0.99,
+                     target_shell_audit={"exec": "UNVERIFIED",
+                                         "reason": "target_self_intersection_evidence"})
+        row = {"item": item, "asset_sha": item.get("source_mesh_sha256")}
+        rec = _rec(item, "A")
+        self.assertEqual(p2._bind_state(row, rec),
+                         ("NEEDS_RECHECK", "target_self_intersection_evidence"))
+
     def test_zero_truth_withholds_metrics_and_builds_deterministic_active_queue(self):
         sheet = _sheet()
         doc = p2.build_audit(sheet, {}, active_limit=4, seed="fixed")

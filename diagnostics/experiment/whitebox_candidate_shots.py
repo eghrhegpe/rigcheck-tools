@@ -220,9 +220,10 @@ def _select_highlight(item, coords, tri, tri_parts):
                     near = cand[np.argsort(d)[:80]]
                     bucket.update(int(x) for x in near)
         local_r = 0.09
-        desc.append("buried=%s%%  source=#%s  target=#%s  src_tris=%s" % (
-            round(float(item.get("fraction", 0)) * 100, 1), pa_i, pb_i,
-            item.get("source_triangles")))
+        from diagnostics.experiment.whitebox_label_sheet import buried_readout
+        desc.append(buried_readout(item))
+        desc.append("source=#%s  target=#%s  src_tris=%s" % (
+            pa_i, pb_i, item.get("source_triangles")))
         if a_idx and b_idx:
             grade = "APPROX"
             grade_detail = "buried center + nearest 80 triangles per part (not exact buried triangles)"
@@ -557,6 +558,7 @@ def render_candidate(ctx, asset, item, out_dir, source_sha, zoom=False):
         "out_mm": item.get("out_mm"),
         "gap_mm": item.get("gap_mm"),
         "fraction": item.get("fraction"),
+        **({"target_shell_audit": item.get("target_shell_audit")} if rule == "BURIED_SHEET" else {}),
         "source_mesh_sha256": source_sha,
         "identity_verified": bool(identity.get("verified")),
         "triangulation_rev": identity.get("triangulation_rev"),
@@ -609,9 +611,9 @@ def build_index(manifest, out_dir, sheet_path):
             reading = "gap %s mm；#%s↔#%s" % (
                 c.get("gap_mm"), c.get("part_a"), c.get("part_b"))
         elif c["rule"] == "BURIED_SHEET":
-            reading = "埋入 %s%%；源 #%s → 壳 #%s" % (
-                round(float(c.get("fraction") or 0) * 100, 1),
-                c.get("source_part"), c.get("target_shell"))
+            from diagnostics.experiment.whitebox_label_sheet import buried_readout
+            reading = "%s；源 #%s → 壳 #%s" % (
+                buried_readout(c), c.get("source_part"), c.get("target_shell"))
         else:
             reading = "分件 #%s" % (c.get("part") if c.get("part") is not None else "-")
         a_cell = ("[A](%s)" % c["local_a_png"]) if c.get("local_a_png") else "-"

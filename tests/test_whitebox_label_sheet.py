@@ -50,6 +50,7 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertTrue(it["id"].startswith("report/v1_g1gate.json#BURIED#"))
         self.assertEqual((it["source_part"], it["target_shell"]), (1, 0))
         self.assertGreater(it["fraction"], 0.9)
+        self.assertEqual(it["target_shell_audit"]["exec"], "OK")
         self.assertEqual(len(it["center"]), 3)
         self.assertIsNone(it["label"])
         self.assertEqual(it["evidence_grade"], "APPROX")
@@ -62,6 +63,38 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertTrue(all(it["id"].endswith(tuple(f"#CTRL#{i}" for i in (0, 1)))
                             or "#CTRL#" in it["id"] for it in ctrl))
         self.assertEqual(a["control_sampling_fraction"], 1.0)
+
+    def test_bad_buried_shell_preserves_readout_but_cannot_score(self):
+        err = {"exec": "UNVERIFIED", "reason": "target_self_intersection_evidence",
+               "intersection_pairs": 22}
+        with tempfile.TemporaryDirectory() as td:
+            src = _box_with_sheet(Path(td) / "asset.obj")
+            with patch("tools.gate.g1gate._buried_target_audit", return_value=err) as audit:
+                asset = ls.extract_asset(src, self_intersect=False)
+        item = next(i for i in asset["items"] if i["rule"] == "BURIED_SHEET")
+        self.assertGreater(item["fraction"], 0.9)
+        self.assertEqual(item["target_shell_audit"], err)
+        audit.assert_called_once()
+        labels = {item["id"]: _verified(item["id"], "T", ref=item["candidate_ref"])}
+        result = ls.score_alert_items([item], labels)["BURIED_SHEET"]
+        self.assertEqual((result["T"], result["needs_recheck"], result["precision"]), (0, 1, None))
+        legacy = {k: v for k, v in item.items() if k != "target_shell_audit"}
+        self.assertEqual(ls.score_alert_items([legacy], labels)["BURIED_SHEET"]["T"], 0)
+        clean = dict(item, target_shell_audit={"exec": "OK"})
+        self.assertEqual(ls.score_alert_items([clean], labels)["BURIED_SHEET"]["T"], 1)
+
+    def test_buried_target_audit_reuses_target_and_respects_asset_budget(self):
+        from core.buried_sheet import BURIED_RECHECK_MAX_PAIRS
+        cap = BURIED_RECHECK_MAX_PAIRS
+        rows = [(0.98, 100, 0, 3, (0, 0, 0)), (0.99, 101, 0, 3, (0, 0, 0))]
+        rows.extend((0.9, i + 100, i, 3, (0, 0, 0)) for i in range(1, cap + 1))
+        with (patch("core.buried_sheet._part_tris", return_value=[1, 2, 3, 4]),
+              patch("tools.gate.g1gate._buried_target_audit", return_value={"exec": "OK"}) as audit):
+            out = ls._audit_buried_targets(rows, (None,) * 5)
+        self.assertEqual(audit.call_count, cap)
+        self.assertEqual(out[0]["exec"], "OK")
+        self.assertEqual(out[cap]["reason"], "target_audit_asset_budget")
+        self.assertIn("原始采样 —", ls.buried_readout({"rule": "BURIED_SHEET"}))
 
     def test_score_labels_computes_precision_and_rejects_bad_label(self):
         items = [

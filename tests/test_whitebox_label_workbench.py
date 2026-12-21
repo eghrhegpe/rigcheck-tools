@@ -74,6 +74,26 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         self.server.server_close()
         self._td.cleanup()
 
+    def test_unchecked_shell_cannot_be_reviewed_but_can_save_notes(self):
+        state, images = wb.load_workbench(self.sheet_path, self.manifest, self.out)
+        row = state["candidates"][0]
+        row.update(rule="BURIED_SHEET", target_shell_audit={
+            "exec": "UNVERIFIED", "reason": "target_self_intersection_evidence"})
+        rec = {"id": row["id"], "label": "T", "annotator": "alice",
+               "reviewer": "bob", "review_status": "reviewed"}
+        response, _ = wb.apply_annotation(state, rec, images)
+        self.assertEqual(response, 409)
+        response, _ = wb.apply_annotation(state, dict(rec, review_status="needs_recheck"), images)
+        self.assertEqual(response, 200)
+
+        loaded = dict(state["annotations"][row["id"]], review_status="reviewed")
+        state["annotations"][row["id"]] = loaded
+        self.assertEqual(wb.state_payload(state)["counts"]["verified"], 0)
+        self.assertEqual(wb.state_payload(state)["candidates"][0]["classification"], "NEEDS_RECHECK")
+        row["target_shell_audit"] = {"exec": "OK"}
+        loaded["candidate_ref"] = "previous-reference"
+        self.assertEqual(wb.state_payload(state)["candidates"][0]["classification"], "UNVERIFIED")
+
     def test_state_page_and_annotate_export_roundtrip(self):
         code, body = _request(self.base + "/")
         self.assertEqual(code, 200)

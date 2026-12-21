@@ -34,7 +34,8 @@ if _ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _ROOT)
 
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
-from diagnostics.experiment.whitebox_label_sheet import classify_annotation  # noqa: E402
+from diagnostics.experiment.whitebox_label_sheet import (  # noqa: E402
+    buried_readout, candidate_annotation_state, target_shell_review_issue)
 
 VALID_LABELS = ("T", "A", "?")
 REVIEW_STATUSES = ("pending", "reviewed", "needs_recheck")
@@ -98,6 +99,11 @@ def load_workbench(sheet_path, manifest_path, out_path):
                 continue
             images[rel] = path
             views[key] = "shots/" + rel
+        description = list(c.get("description") or [])
+        if c.get("rule") == "BURIED_SHEET":
+            reading = buried_readout({**src, "rule": "BURIED_SHEET"})
+            if reading not in description:
+                description.insert(0, reading)
         candidates.append({
             "id": cid, "rule": c.get("rule"), "asset": c.get("asset"),
             "candidate_ref": cref, "source_mesh_sha256": sha,
@@ -110,7 +116,8 @@ def load_workbench(sheet_path, manifest_path, out_path):
             "target_shell": c.get("target_shell"), "parts": c.get("parts"),
             "pen_mm": c.get("pen_mm"), "out_mm": c.get("out_mm"),
             "gap_mm": c.get("gap_mm"), "fraction": c.get("fraction"),
-            "description": c.get("description") or [],
+            "target_shell_audit": src.get("target_shell_audit"),
+            "description": description,
             "views": views, "identity_verified": bool(c.get("identity_verified")),
             "identity_state": identity_state, "identity_reasons": reasons,
         })
@@ -120,6 +127,16 @@ def load_workbench(sheet_path, manifest_path, out_path):
         "out": str(out_path), "triangulation_rev": sheet.get("triangulation_rev"),
         "candidates": candidates, "annotations": annotations,
     }, images
+
+
+def _annotation_state(cand, rec):
+    if rec is None:
+        return "UNLABELED"
+    if (cand.get("identity_state") != "VERIFIED" or not isinstance(rec, dict)
+            or rec.get("candidate_ref") != cand.get("candidate_ref")
+            or rec.get("source_mesh_sha256") not in (None, cand.get("source_mesh_sha256"))):
+        return "UNVERIFIED"
+    return candidate_annotation_state(cand, rec)
 
 
 def _summary(state):
@@ -132,7 +149,7 @@ def _summary(state):
         if rec is None:
             counts["unlabeled"] += 1
             continue
-        state_name = classify_annotation(rec)
+        state_name = _annotation_state(c, rec)
         key = {"VERIFIED": "verified", "PENDING": "pending",
                "NEEDS_RECHECK": "needs_recheck"}.get(state_name, "unverified")
         counts[key] += 1
@@ -149,7 +166,7 @@ def state_payload(state):
     candidates = []
     for c in state["candidates"]:
         rec = ann.get(c["id"])
-        cls = "UNLABELED" if rec is None else classify_annotation(rec)
+        cls = _annotation_state(c, rec)
         candidates.append(dict(c, classification=cls, annotation=rec))
     return dict(state, candidates=candidates, counts=_summary(state))
 
@@ -176,12 +193,15 @@ def apply_annotation(state, payload, images):
     if not annotator:
         return 400, {"ok": False, "error": "annotator required"}
     if status == "reviewed":
+        issue = target_shell_review_issue(cand)
+        if issue:
+            return 409, {"ok": False, "error": "参考壳未核验；请保存为待复核：" + issue}
         if not reviewer:
             return 400, {"ok": False, "error": "reviewed requires independent reviewer"}
         if annotator.casefold() == reviewer.casefold():
             return 400, {"ok": False, "error": "reviewer must differ from annotator"}
     prev = state["annotations"].get(cid)
-    prev = prev if isinstance(prev, dict) else {}
+    prev = prev if (isinstance(prev, dict) and prev.get("candidate_ref") == cand["candidate_ref"]) else {}
     prev_same_annotator = (str(prev.get("annotator") or "").strip().casefold()
                            == annotator.casefold())
     annotator_label = ""
@@ -219,7 +239,7 @@ def apply_annotation(state, payload, images):
     }
     state["annotations"][cid] = rec
     write_json(state["out"], state["annotations"], indent=1)
-    return 200, {"ok": True, "annotation": rec, "classification": classify_annotation(rec),
+    return 200, {"ok": True, "annotation": rec, "classification": candidate_annotation_state(cand, rec),
                  "counts": _summary(state)}
 
 
