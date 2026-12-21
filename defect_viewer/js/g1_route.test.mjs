@@ -341,14 +341,14 @@ test('cheap preview only accepts files within byte and pixel budgets', () => {
   const ctx = {stemOf: x => String(x).split('/').pop().replace(/\.[^.]+$/, '')};
   runInNewContext(app.slice(c0, c1) + '\n' + app.slice(f0, f1), ctx);
   const row = {in: 'dir/v.obj', preview: '/p.png', preview_bytes: 1024, preview_w: 640, preview_h: 480};
-  const gen = {name: 'dir/v.obj', model_ref: 'dir/v.obj', preview_url: '/api/obj-preview?x'};
+  const gen = {name: 'dir/v.obj', model_ref: 'dir/v.obj', preview_url: '/api/mesh-preview?x'};
   const pick = p => ctx._variantCheapPreview({pngs: [p]}, 'v.obj');
   assert.equal(pick(row), '/p.png');
   assert.equal(pick({...row, preview_bytes: 4 * 1024 * 1024 + 1}), null);
   assert.equal(pick({...row, preview_w: 5000, preview_h: 4000}), null);
   assert.equal(pick({...row, preview: null}), null);
   assert.equal(ctx._variantCheapPreview({pngs: [row]}, 'other.obj'), null);
-  assert.equal(ctx._variantCheapPreview({pngs: [], variants: [gen]}, 'v.obj'), '/api/obj-preview?x');
+  assert.equal(ctx._variantCheapPreview({pngs: [], variants: [gen]}, 'v.obj'), '/api/mesh-preview?x');
   assert.equal(ctx._variantCheapPreview({pngs: [{...row, preview_bytes: 9e9}], variants: [gen]}, 'v.obj'),
-    '/api/obj-preview?x');
+    '/api/mesh-preview?x');
 });

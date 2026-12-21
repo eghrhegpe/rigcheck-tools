@@ -14,7 +14,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from tools.viewer import viewer_serve as vs  # noqa: E402
-from tools.viewer.obj_preview import render_obj_preview  # noqa: E402
+from tools.viewer.mesh_preview import render_preview  # noqa: E402
 
 
 def _png(w=4, h=3):
@@ -24,6 +24,33 @@ def _png(w=4, h=3):
     return (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def _glb_triangle():
+    xyz = struct.pack("<9f", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0)
+    idx = struct.pack("<3H", 0, 1, 2)
+    body = xyz + idx + b"\x00\x00"
+    doc = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "translation": [1.0, 0.0, 0.0]}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+             "min": [0.0, 0.0, 0.0], "max": [1.0, 2.0, 0.0]},
+            {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"},
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+            {"buffer": 0, "byteOffset": 36, "byteLength": 6},
+        ],
+        "buffers": [{"byteLength": 42}],
+    }
+    raw = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    raw += b" " * ((4 - len(raw) % 4) % 4)
+    total = 12 + 8 + len(raw) + 8 + len(body)
+    return (struct.pack("<4sII", b"glTF", 2, total)
+            + struct.pack("<I4s", len(raw), b"JSON") + raw
+            + struct.pack("<I4s", len(body), b"BIN\x00") + body)
 
 
 class PartmapPreviewTest(unittest.TestCase):
@@ -54,7 +81,7 @@ class PartmapPreviewTest(unittest.TestCase):
         self.assertEqual(row["preview_bytes"], len(_png()))
         self.assertEqual((row["preview_w"], row["preview_h"]), (4, 3))
         vrow = out["variants"][0]
-        self.assertEqual(vrow["preview_url"], "/api/obj-preview?dir=%E8%A7%92%E8%89%B2&obj=v1.obj&exact=1")
+        self.assertEqual(vrow["preview_url"], "/api/mesh-preview?dir=%E8%A7%92%E8%89%B2&obj=v1.obj&exact=1")
 
     def test_missing_png_returns_null_preview_without_fake_url(self):
         row, out = self._run(False)
@@ -62,16 +89,19 @@ class PartmapPreviewTest(unittest.TestCase):
         self.assertEqual(row["preview_bytes"], 0)
         self.assertIsNone(row["preview_w"])
         self.assertIsNone(row["preview_h"])
-        self.assertTrue(out["variants"][0]["preview_url"].startswith("/api/obj-preview?"))
+        self.assertTrue(out["variants"][0]["preview_url"].startswith("/api/mesh-preview?"))
 
-    def test_obj_preview_renders_png_without_blender(self):
+    def test_mesh_preview_renders_obj_and_glb_png_without_blender(self):
         with tempfile.TemporaryDirectory() as td:
             fp = Path(td) / "tri.obj"
-            fp.write_text("v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n", encoding="ascii")
-            body = render_obj_preview(str(fp), width=64, height=48)
-        self.assertTrue(body.startswith(b"\x89PNG\r\n\x1a\n"))
-        w, h = struct.unpack(">II", body[16:24])
-        self.assertEqual((w, h), (64, 48))
+            fp.write_text("v 0 0 0\nv 1 0 0\nv 0 2 0\nv 1 2 0\nf 1 2 4 3\n", encoding="ascii")
+            body = render_preview(str(fp), width=64, height=48)
+            glbp = Path(td) / "tri.glb"
+            glbp.write_bytes(_glb_triangle())
+            gbody = render_preview(str(glbp), width=64, height=48)
+        for b in (body, gbody):
+            self.assertTrue(b.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(struct.unpack(">II", b[16:24]), (64, 48))
 
 
 if __name__ == "__main__":

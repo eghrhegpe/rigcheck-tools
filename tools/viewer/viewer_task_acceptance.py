@@ -1005,7 +1005,7 @@ async def task_stage_preview_generated_obj(viewer, shots: Path):
         seen_preview = await cdp.wait(
             "(() => { const s = window.__V && window.__V.stageState && window.__V.stageState();"
             " if (!s || s.state !== 'PREVIEW_VISIBLE' || s.preview_visible !== true) return false;"
-            " if (!String(s.preview_url || '').includes('/api/obj-preview')) return false;"
+            " if (!String(s.preview_url || '').includes('/api/mesh-preview')) return false;"
             " const im = document.querySelector('#v3dCheapPreview img');"
             " return !!(im && im.complete && im.naturalWidth > 0); })()", 12000)
         mid = await _obs(cdp)
@@ -1032,7 +1032,7 @@ async def task_stage_preview_generated_obj(viewer, shots: Path):
             "two_variants_listed": bool(active) and bool(target),
             "target_clicked": bool(clicked),
             "generated_preview_state_entered": bool(seen_preview) and st_mid.get("state") == "PREVIEW_VISIBLE",
-            "generated_preview_is_obj_endpoint": "/api/obj-preview" in str(st_mid.get("preview_url") or ""),
+            "generated_preview_is_mesh_endpoint": "/api/mesh-preview" in str(st_mid.get("preview_url") or ""),
             "generated_preview_image_decoded": pv_mid.get("imgReady") is True and pv_mid.get("hidden") is False,
             "generated_preview_render_held": st_mid.get("render_held") is True
                 and mid.get("meshVisible") is not True,
@@ -1048,7 +1048,7 @@ async def task_stage_preview_generated_obj(viewer, shots: Path):
             "target_identity_kept": st_ok.get("version_id") == target and bool(st_ok.get("source_hash")),
         }
         ok = all(checks.values()) and not (marks.get("errors") or [])
-        return {**_rec(name, ok, ["无分色 PNG 的 OBJ 版本：延迟几何响应，确认先显示 /api/obj-preview 速写预览",
+        return {**_rec(name, ok, ["无分色 PNG 的 OBJ 版本：延迟几何响应，确认先显示 /api/mesh-preview 通用网格速写预览",
                                   "完整几何返回后同帧撤预览并进入 READY"],
                        duration, duration, after, marks,
                        [str(shot_before), str(shot_preview), str(shot_after)], checks),

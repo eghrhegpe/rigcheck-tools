@@ -1096,11 +1096,11 @@ def _viewer_three_cache(adir, canonical, *, reports=None):
     return str(_viewer_three_cache_dir(adir, reports=reports) / (text_digest(canonical) + "_three.json"))
 
 
-def _obj_preview_png(adir, canonical, src):
-    """低成本 OBJ 速写预览：按源件 mtime/size 落盘缓存，纯 Python 渲染 PNG。"""
+def _mesh_preview_png(adir, canonical, src):
+    """低成本 OBJ/GLB 速写预览：按源件 mtime/size 落盘缓存，纯 Python 渲染 PNG。"""
     st = os.stat(src)
     sig = f"{st.st_mtime_ns}_{st.st_size}"
-    d = os.path.join(REPORTS, "part", adir, ".obj-preview")
+    d = os.path.join(REPORTS, "part", adir, ".mesh-preview")
     fp = os.path.join(d, text_digest(canonical) + "_" + text_digest(sig) + ".png")
     try:
         if os.path.isfile(fp):
@@ -1108,13 +1108,13 @@ def _obj_preview_png(adir, canonical, src):
                 return fh.read()
     except OSError:
         pass
-    from tools.viewer.obj_preview import render_obj_preview
-    body = render_obj_preview(src)
+    from tools.viewer.mesh_preview import render_preview
+    body = render_preview(src)
     try:
         os.makedirs(d, exist_ok=True)
         atomic_write_bytes(fp, body)
     except OSError as e:
-        _oplog("obj-preview cache write failed: %s", e)
+        _oplog("mesh-preview cache write failed: %s", e)
     return body
 
 
@@ -1311,8 +1311,8 @@ def _partmap(adir):
                  "format": os.path.splitext(n)[1].lower().lstrip("."),
                  "url_md": "/" + quote(md["dir"] + "/" + n),
                  "src_sha": _src_sha(_asset_file("", os.path.join(md["dir"], n)) or "")}
-            if e["format"] == "obj" and e.get("model_ref"):
-                e["preview_url"] = ("/api/obj-preview?dir=" + quote(adir)
+            if e["format"] in ("obj", "glb") and e.get("model_ref"):
+                e["preview_url"] = ("/api/mesh-preview?dir=" + quote(adir)
                                     + "&obj=" + quote(e["model_ref"]) + "&exact=1")
             jp = os.path.join(pdir, read_stem + "_parts.json")
             if os.path.isfile(jp):
@@ -2670,7 +2670,7 @@ _GET_ROUTES = {
     '/api/critique': '_get_critique',
     '/api/partmap': '_get_partmap',
     '/api/obj-three': '_get_obj_three',
-    '/api/obj-preview': '_get_obj_preview',
+    '/api/mesh-preview': '_get_mesh_preview',
     '/api/area3d': '_get_area3d',
     '/api/uv': '_get_uv',
     '/api/uvmesh': '_get_uvmesh',
@@ -2978,7 +2978,7 @@ class Handler(SimpleHTTPRequestHandler):
         qs = parse_qs(urlparse(self.path).query)
         return self._json(_partmap(qs.get("dir", [""])[0]))
 
-    def _get_obj_preview(self):
+    def _get_mesh_preview(self):
         qs = parse_qs(urlparse(self.path).query)
         adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
         err = _asset_dir_ok(adir)
@@ -2991,12 +2991,12 @@ class Handler(SimpleHTTPRequestHandler):
         if match is None:
             return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
         src, _md, _name, canonical = match
-        if os.path.splitext(src)[1].lower() != ".obj":
-            return self._json({"error": "速写预览仅支持 OBJ"}, 415)
+        if os.path.splitext(src)[1].lower() not in (".obj", ".glb"):
+            return self._json({"error": "速写预览仅支持 OBJ/GLB"}, 415)
         try:
-            body = _obj_preview_png(adir, canonical, src)
+            body = _mesh_preview_png(adir, canonical, src)
         except Exception as e:
-            return self._json({"error": f"OBJ 预览生成失败: {type(e).__name__}: {e}"}, 500)
+            return self._json({"error": f"网格预览生成失败: {type(e).__name__}: {e}"}, 500)
         self.send_response(200)
         self.send_header("Content-Type", "image/png")
         self.send_header("Content-Length", str(len(body)))
