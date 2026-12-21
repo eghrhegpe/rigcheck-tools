@@ -407,14 +407,30 @@ async function openVariant3D(obj, dir, verified = null) {
   const seq = ++_previewSeq;
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && _vActiveObj === obj;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
+  const prevObj = _vActiveObj;
   _vActiveObj = obj;
+  const path = verified?.model ?? obj;
+  const dataUrl = `/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(path)}`
+    + (verified ? "&exact=1" : "");
+  // 再次点已加载的当前版：switchData 会命中 same 短路，不能先把画面清掉再等不来的回填。
+  const sameLoaded = !verified && prevObj === obj && dataUrl === DATA && !D.load_error;
+  // 新 chip 已经选中，旧舞台必须同步撤下：否则加载新版的 1.8–3.4 秒里
+  // 画面和读数仍是上一版，等于“选 B 看 A”。明确显示加载态，失败态再覆盖它。
+  if (!sameLoaded) {
+    if (mesh) mesh.visible = false;
+    if (wire) wire.visible = false;
+    if (edgeLines) edgeLines.visible = false;   // 白模缺陷管也是上一版的，留在空舞台上会像高亮残影
+    _vPicked = null;
+    clearFindingHighlight();
+    delete D.g1_finding;
+    $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
+      + '<span style="color:var(--dim)">正在加载新版读数…</span>';
+  }
   const want = vModeAllowed('variant', _vModeByStage.variant) ? _vModeByStage.variant : V_MODE_HOME.variant;
   _vModeByStage.variant = want;
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
-  const path = verified?.model ?? obj;
-  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(path)}`
-                              + (verified ? "&exact=1" : ""), {force:!!verified});
+  const ok = await switchData(dataUrl, {force:!!verified});
   // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
   // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
   if (!ok || !isCurrent() || D.load_error) {
@@ -4211,6 +4227,8 @@ window.__V = {
     seamCross: seamPoints ? seamPoints.geometry.attributes.position.count / 2 : 0,
     defVisible: defLines ? defLines.visible : null,
     seamVisible: seamLines ? seamLines.visible : null,
+    meshVisible: mesh ? !!mesh.visible : null,
+    edgeVisible: edgeLines ? !!edgeLines.visible : null,
     data: DATA, verts: D.n_verts || 0, gate,
   }),
   sampleDef: () => current.filter(r => r.type === 'deform').slice(0, 3)

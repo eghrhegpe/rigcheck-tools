@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
-"""viewer_task_acceptance.py — Viewer 五类真实用户任务验收 + 有效 G1 证据卡（CDP + 无头 Chromium）。
+"""viewer_task_acceptance.py — Viewer 五类真实用户任务验收 + 有效 G1 证据卡 + 同资产版本切换（CDP + 无头 Chromium）。
 
     python3 tools/viewer/viewer_task_acceptance.py \
         --model small=/path/a.obj --model large=/path/b.obj \
         --shots-dir /tmp/viewer_task_shots --json /tmp/viewer_task_acceptance.json
 
-覆盖的五个操作任务（每个任务新建无头浏览器进程，浏览器缓存关闭，临时主根/报告根/夹具根，
-不写真实 reports，不改真实模型）：
+覆盖的七个操作场景（五个历史任务 + 两项补充，每个场景新建无头浏览器进程，浏览器缓存关闭，
+临时主根/报告根/夹具根，不写真实 reports，不改真实模型）：
 1. 打开失败形变报告：从深链打开到首屏出现最坏形变/超线姿态行；
 2. 定位具体缺陷：点姿态排行中的超线姿态，进入 3D 定位并产出叠加线；
 3. 切换不同资产：在已高亮旧资产缺陷时切到另一资产，检查旧读数/旧高亮无残留；
 4. 打开失效证据：打开一条格式合法但本机不存在的 G1 证据深链，检查拒绝提示；
 5. 修复后重新检测：把同一份夹具改为过闸读数并重载，检查页面显示新结论且旧失败读数消失；
-6. 有效 G1 证据卡（补充）：打开本机同版核验通过的真实 G1 深链，检查共享证据卡与「定位」高亮。
+6. 有效 G1 证据卡（补充）：打开本机同版核验通过的真实 G1 深链，检查共享证据卡与「定位」高亮；
+7. 同资产切换版本（补充）：同一资产追加第二版 OBJ，点击另一版 chip 的紧邻帧必须撤下旧网格/
+   旧读数并显示加载态，加载完成后再落定新版（防止“选 B 看 A”）。
 
 每个任务记录：完成耗时（页面 performance.now 毫秒，导航类从文档起点算）、交互耗时
 （动作到可见结果）、逻辑操作步数（steps）、模型遮挡面积占比（视口 canvas 采样网格被
@@ -23,6 +25,8 @@ DOM 浮层覆盖的比例 %）、页面错误数、验收判据与结果文本�
 - 夹具形变报告是 testdata/viewer_fixture 的合成读数（8 顶点/12 面），任务 1/2/3/5 的
   “定位/高亮”验证的是 Viewer 交互与状态清理，不是真实资产几何质量。
 - 模型使用 --model 传入的真实 OBJ（只复制到临时目录）；任务 3 需要至少两个模型。
+- 场景 7 会把第二个真实模型追加为 small 资产的第二版，并清掉该资产舞台磁盘缓存以暴露
+  加载态；它验证版本切换时的清场与落定顺序，不衡量多版本渲染质量。
 - 补充场景 6 会在真实小模型上现算舞台三角序并写入临时 asset.json，源件摘要与面序真实；
   但 evidence 面号（0/1）是构造的，用来验证共享证据卡与定位链路，不代表真实深穿几何。
 - 无头 Chromium 软件渲染的绝对耗时仅作为可重复的相对回归基线。
@@ -60,7 +64,7 @@ MEASURE_TIMEOUT_S = float(os.environ.get("VTA_TIMEOUT", "60"))
 
 ACCEPT_INIT = r"""
 (() => {
-  const M = window.__acceptMarks = {marks: {}, errors: [], switchTarget: null};
+  const M = window.__acceptMarks = {marks: {}, errors: [], switchTarget: null, switchVariantTarget: null};
   addEventListener('error', e => M.errors.push(String(e.message || e)));
   addEventListener('unhandledrejection', e => M.errors.push('rej:' + String(e.reason)));
   const txt = el => ((el && (el.innerText || el.textContent)) || '').trim();
@@ -87,6 +91,15 @@ ACCEPT_INIT = r"""
     if (verts > 0) {
       frames++;
       mark('variantPainted', frames >= 3);
+    }
+    const vc = (window.__V && window.__V.counts) ? window.__V.counts() : null;
+    const targetName = M.switchVariantTarget;
+    if (targetName && M.marks.switchVariantDone == null && vc && vc.meshVisible === true
+        && (vc.verts || 0) > 0 && /读数：obj_three|已核验|源件 sha/.test(txt(sum))) {
+      const on = [...document.querySelectorAll('#v3dPick .chipbtn.on')].map(b => b.dataset.n);
+      const base = String(targetName).split('/').pop().replace(/\.[^.]+$/, '');
+      if (on.length === 1 && on[0] === targetName && txt(sum).includes(base))
+        M.marks.switchVariantDone = performance.now();
     }
     const notice = document.getElementById('evidenceRefNotice');
     mark('notice', visible(notice) && txt(notice).length > 0);
@@ -160,8 +173,10 @@ def _setup_g1_fixture(viewer: vb.TempViewer):
     from core.gate_codes import g1_finding_ref
     from core.mesh_io import MESH_SNAPSHOT_VERSION
     asset = viewer.assets["small"]["asset"]
+    primary_rel = viewer.assets["small"]["obj_rel"].replace("\\", "/")
     pm = _fetch_json(f"http://127.0.0.1:{viewer.port}/api/partmap?dir={quote(asset)}")
-    variant = next((v for v in (pm.get("variants") or []) if v.get("registered")), None)
+    variant = next((v for v in (pm.get("variants") or []) if v.get("registered")
+                    and str(v.get("name") or "").replace("\\", "/").endswith(primary_rel)), None)
     if not variant or not variant.get("model_ref"):
         raise RuntimeError("临时模型未登记到 partmap，无法构造 G1 证据夹具")
     model_ref = variant["model_ref"]
@@ -257,6 +272,11 @@ async def _obs(cdp):
       notice: (() => { const n = document.getElementById('evidenceRefNotice');
         return n ? {hidden:n.hidden, text:(n.innerText || '').slice(0, 260)} : null; })(),
       cardHidden: (document.getElementById('v3dG1Card') || {}).hidden,
+      v3dSummary: ((document.getElementById('v3dSummary') || {}).innerText || '').slice(0, 300),
+      meshVisible: (window.__V && window.__V.counts) ? window.__V.counts().meshVisible : null,
+      edgeVisible: (window.__V && window.__V.counts) ? window.__V.counts().edgeVisible : null,
+      picks: [...document.querySelectorAll('#v3dPick .chipbtn')].map(b => ({
+        name: b.dataset.n || '', on: b.classList.contains('on')})),
       verts: (window.__V && window.__V.counts) ? (window.__V.counts().verts || 0) : 0,
     })""") or {}
     v["occlusion_pct"] = await vb._eval_json(cdp, _OCCLUSION_JS)
@@ -290,6 +310,23 @@ def _click_js(cdp, sel: str):
 
 async def _click(cdp, sel: str):
     p = await _click_js(cdp, sel)
+    if not p:
+        return False
+    for typ in ("mousePressed", "mouseReleased"):
+        await cdp.cmd("Input.dispatchMouseEvent", type=typ, x=p["x"], y=p["y"], button="left", clickCount=1)
+    return True
+
+
+async def _click_variant_chip(cdp, target_name: str):
+    """按 dataset.n 精确找版本 chip 再真实点击（避免把中文名拼进 CSS 选择器转义出错）。"""
+    p = await vb._eval_json(cdp, """(() => {
+      const b = [...document.querySelectorAll('#v3dPick .chipbtn')]
+        .find(x => x.dataset.n === %s);
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return null;
+      return {x: r.left + r.width / 2, y: r.top + r.height / 2};
+    })()""" % json.dumps(target_name))
     if not p:
         return False
     for typ in ("mousePressed", "mouseReleased"):
@@ -400,6 +437,70 @@ async def task_switch_asset(viewer, data_file, shots: Path):
         return {**_rec(name, ok, ["在失败报告点姿态行激活高亮", f"在顶栏切换到另一资产 {target}"],
                        duration, duration, after, marks, [str(shot_before), str(shot_after)], checks),
                 "before": before, "after": after}
+
+    return await _page(viewer, url, run)
+
+
+async def task_switch_variant(viewer, shots: Path):
+    name = "switch_variant"
+    url = viewer.url("small")
+    # 清掉该资产的舞台磁盘缓存，保证点另一版后有一段可观察的加载等待，而不是瞬间命中热缓存。
+    viewer.clear_stage_cache("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        active = next((p.get("name") for p in picks if p.get("on") and p.get("name")), "")
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not active or not target:
+            marks = await _marks(cdp)
+            checks = {"two_variants_listed": len(picks) >= 2 and bool(active) and bool(target)}
+            return _rec(name, False, ["在 3D 页点击另一版本 chip"], None, None, before, marks,
+                        [str(shot_before)], checks)
+        await cdp.ev("window.__acceptMarks.switchVariantTarget = " + json.dumps(target)
+                     + "; window.__acceptMarks.marks.action = performance.now()",
+                     await_promise=False, on_error="dict")
+        clicked = await _click_variant_chip(cdp, target)
+        await asyncio.sleep(0.03)
+        loading = await _obs(cdp)
+        shot_loading = shots / f"{name}_loading.png"
+        await cdp.shot(str(shot_loading))
+        await _wait_mark(cdp, "switchVariantDone")
+        await asyncio.sleep(0.2)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        shot_after = shots / f"{name}_after.png"
+        await cdp.shot(str(shot_after))
+        m = marks.get("marks") or {}
+        duration = ((m.get("switchVariantDone") - m.get("action"))
+                    if m.get("switchVariantDone") is not None and m.get("action") is not None else None)
+        old_stem = active.split("/")[-1].rsplit(".", 1)[0]
+        new_stem = target.split("/")[-1].rsplit(".", 1)[0]
+        checks = {
+            "two_variants_listed": len(picks) >= 2 and bool(active) and bool(target),
+            "old_stage_was_visible": before.get("meshVisible") is True and old_stem in before.get("v3dSummary", ""),
+            "old_edges_were_visible": before.get("edgeVisible") is True,
+            "loading_clears_old_mesh": loading.get("meshVisible") is False,
+            "loading_clears_old_edges": loading.get("edgeVisible") is False,
+            "loading_replaces_old_readout": "正在加载新版读数" in loading.get("v3dSummary", ""),
+            "loading_shows_target_not_old": new_stem in loading.get("v3dSummary", "")
+                and (old_stem in new_stem or old_stem not in loading.get("v3dSummary", "")),
+            "new_variant_selected": any(p.get("on") and p.get("name") == target
+                                        for p in after.get("picks") or []),
+            "new_variant_loaded": after.get("meshVisible") is True and (after.get("verts") or 0) > 0
+                and new_stem in after.get("v3dSummary", ""),
+            "new_variant_edges_loaded": after.get("edgeVisible") is True,
+            "old_reading_gone": old_stem in new_stem or old_stem not in after.get("v3dSummary", ""),
+        }
+        ok = bool(clicked) and all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, [f"在 3D 页点击另一版本 chip（{new_stem}）"],
+                       duration, duration, after, marks,
+                       [str(shot_before), str(shot_loading), str(shot_after)], checks),
+                "before": before, "loading": loading, "after": after}
 
     return await _page(viewer, url, run)
 
@@ -541,6 +642,9 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
     try:
         for label, src in models:
             viewer.add_model(label, Path(src))
+        by_label = dict(models)
+        variant_rel = viewer.add_variant("small", Path(by_label.get("large") or models[1][1]))
+        out["variant_fixture"] = {"asset": viewer.assets["small"]["asset"], "added": variant_rel}
         fixture_path, raw = _setup_fixture(viewer, repo)
         old_env = viewer.env()
         serve_log = tempfile.NamedTemporaryFile(prefix="vta_serve_", suffix=".log", delete=False)
@@ -558,18 +662,24 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
         data_file = hit["file"]
         out["fixture"] = {"asset": viewer.assets["small"]["asset"], "data_file": data_file,
                           "path": str(fixture_path), "synthetic": True}
-        g1_fixture = _setup_g1_fixture(viewer)
-        out["g1_fixture"] = {"ref_id": g1_fixture["ref_id"], "model_ref": g1_fixture["model_ref"],
-                             "faces": g1_fixture["faces"], "synthetic": True}
         for label, _ in models[:2]:
             await _warm(viewer, label)
+
+        async def run_valid_evidence():
+            # 只在最后这个场景前写 asset.json：避免 G1 证据卡/不一致提示干扰前面的普通版本切换场景。
+            g1 = _setup_g1_fixture(viewer)
+            out["g1_fixture"] = {"ref_id": g1["ref_id"], "model_ref": g1["model_ref"],
+                                 "faces": g1["faces"], "synthetic": True}
+            return await task_valid_evidence_card(viewer, g1, shots_dir)
+
         tasks = [
             ("open_failure_report", lambda: task_open_failure_report(viewer, data_file, shots_dir)),
             ("locate_defect", lambda: task_locate_defect(viewer, data_file, shots_dir)),
             ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
+            ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
             ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
             ("retest_after_fix", lambda: task_retest_after_fix(viewer, fixture_path, raw, shots_dir)),
-            ("valid_evidence_card", lambda: task_valid_evidence_card(viewer, g1_fixture, shots_dir)),
+            ("valid_evidence_card", run_valid_evidence),
         ]
         for name, fn in tasks:
             print(f"[task] {name} ...", file=sys.stderr, flush=True)
@@ -598,7 +708,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Viewer 五类真实用户任务验收（CDP 无头浏览器）")
+    ap = argparse.ArgumentParser(description="Viewer 五类真实用户任务验收 + 有效 G1 证据卡 + 版本切换（CDP 无头浏览器）")
     ap.add_argument("--model", action="append", default=[], metavar="LABEL=PATH",
                     help="真实 OBJ 模型，可重复；任务 3 需要至少两个（如 small=... large=...）")
     ap.add_argument("--shots-dir", default="/tmp/viewer_task_shots", help="截图输出目录")

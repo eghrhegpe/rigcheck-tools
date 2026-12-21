@@ -154,6 +154,52 @@ test('a late exact stage body that ignores abort cannot commit data', async t =>
   }
 });
 
+test('switching variants clears the previous stage and readings before the new data arrives', () => {
+  const noop = () => {}, summary = {}, elements = {v3dSummary: summary};
+  let request;
+  const ctx = {_strictG1:null, _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset,
+    quadOn:false, _vActiveObj:'old.glb', _vModeByStage:{variant:'home'}, vModeAllowed:()=>true,
+    syncVariantFocus:noop, clearFindingHighlight:()=>{ctx.cleared=true;}, mesh:{visible:true},
+    wire:{visible:true}, edgeLines:{visible:true}, _vPicked:'keep', D:{g1_finding:{},g1_evidence:{},load_error:null},
+    $:id=>elements[id], esc:x=>x, stemOf:x=>x, toast:noop,
+    switchData:async (...args)=>{ request=args; return new Promise(()=>{}); }};
+  const start=app.indexOf('async function openVariant3D(');
+  runInNewContext(app.slice(start,app.indexOf('\n}',start)+2),ctx);
+  ctx.openVariant3D('new.glb', asset.dir);
+  assert.equal(request[0].includes('obj=new.glb'),true);
+  assert.equal(ctx.mesh.visible,false);
+  assert.equal(ctx.wire.visible,false);
+  assert.equal(ctx.edgeLines.visible,false);
+  assert.equal(ctx.cleared,true);
+  assert.equal(ctx._vPicked,null);
+  assert.equal(ctx.D.g1_finding,undefined);
+  assert.match(summary.innerHTML,/new\.glb/);
+  assert.match(summary.innerHTML,/正在加载新版读数/);
+});
+
+test('re-clicking the already loaded variant keeps the stage instead of clearing it', async () => {
+  const noop = () => {}, summary = {innerHTML:'<b>new.glb</b><br>读数：obj_three'};
+  const elements = {v3dSummary: summary};
+  let request;
+  const ctx = {_strictG1:null, _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset,
+    quadOn:false, _vActiveObj:'new.glb', _vModeByStage:{variant:'home'}, vModeAllowed:()=>true,
+    syncVariantFocus:noop, clearFindingHighlight:()=>{ctx.cleared=true;}, mesh:{visible:true},
+    wire:{visible:true}, edgeLines:{visible:true}, _vPicked:'keep',
+    DATA:'/api/obj-three?dir=asset&obj=new.glb', D:{load_error:null}, $:id=>elements[id],
+    esc:x=>x, stemOf:x=>x, toast:noop, borrow3DToVariant:()=>false,
+    switchData:async (...args)=>{ request=args; return true; }};
+  const start=app.indexOf('async function openVariant3D(');
+  runInNewContext(app.slice(start,app.indexOf('\n}',start)+2),ctx);
+  await ctx.openVariant3D('new.glb', asset.dir);
+  assert.equal(request[0],'/api/obj-three?dir=asset&obj=new.glb');
+  assert.equal(ctx.mesh.visible,true);
+  assert.equal(ctx.wire.visible,true);
+  assert.equal(ctx.edgeLines.visible,true);
+  assert.equal(ctx.cleared,undefined);
+  assert.equal(ctx._vPicked,'keep');
+  assert.match(summary.innerHTML,/读数：obj_three/);
+});
+
 test('failed exact stage offers a fresh same-version check, never a model switch', async () => {
   const start = app.indexOf('async function openVariant3D(');
   for (const strict of [true, false]) {
@@ -164,8 +210,9 @@ test('failed exact stage offers a fresh same-version check, never a model switch
     const ctx = {_strictG1:strict ? {asset:'asset', id:'match'} : null,
       _previewSeq:0, curTab:'variant', vTab:'3d', curAsset:asset, quadOn:false, _vActiveObj:null,
       _vModeByStage:{variant:'home'}, vModeAllowed:()=>true, syncVariantFocus:noop,
+      clearFindingHighlight:noop,
       switchData:async (...args)=>{ request = args; return true; },
-      D:{load_error:'HTTP 503'}, mesh:{visible:true}, wire:{visible:true}, $:id=>elements[id],
+      D:{load_error:'HTTP 503'}, mesh:{visible:true}, wire:{visible:true}, edgeLines:null, $:id=>elements[id],
       esc:x=>x, stemOf:x=>x, toast:noop,
       setVariantTab:t=>retries.push(t)};
     const noticeStart=app.indexOf('function evidenceRefNotice(');

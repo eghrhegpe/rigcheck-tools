@@ -106,39 +106,57 @@ class TempViewer:
         self.assets: dict[str, dict] = {}
         self.port = 0
 
-    def add_model(self, label: str, src: Path):
-        asset = f"bench-{label}"
-        genrel = f"{asset}/生成源"
+    def _register_obj(self, a: dict, src: Path):
+        """把一个 OBJ 放进已有资产的生成源，并补对应分件读数（仅用于登记状态）。"""
         obj_rel = f"智能网格/{src.name}"
-        dst = self.main / genrel / obj_rel
-        dst.parent.mkdir(parents=True)
+        dst = self.main / a["genrel"] / obj_rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
         stem = _readout_stem(obj_rel)
         # 复用真实分件读数（仅用于让前端把该版当成“已登记”，不参与模型几何）。
         parts_candidates = sorted(PARTS_ROOT.glob(f"*/{stem}_parts.json"))
         parts_src = parts_candidates[0] if parts_candidates else Path("")
-        parts_dst = self.reports / "part" / asset / f"{stem}_parts.json"
-        parts_dst.parent.mkdir(parents=True)
+        parts_dst = self.reports / "part" / a["asset"] / f"{stem}_parts.json"
+        parts_dst.parent.mkdir(parents=True, exist_ok=True)
         if parts_src.is_file():
             shutil.copyfile(parts_src, parts_dst)
         else:
             write_json(parts_dst, {"parts": [], "verts": 0, "faces": 0})
-        self.assets[label] = {
-            "asset": asset, "genrel": genrel, "obj_rel": obj_rel, "obj_name": src.name,
-            "src_bytes": src.stat().st_size, "src_path": src, "parts_src": str(parts_src),
-        }
+        return obj_rel, parts_src
+
+    def add_model(self, label: str, src: Path):
+        asset = f"bench-{label}"
+        genrel = f"{asset}/生成源"
+        a = {"asset": asset, "genrel": genrel, "obj_rel": "", "obj_rels": [],
+             "obj_name": src.name, "src_bytes": src.stat().st_size, "src_path": src}
+        obj_rel, parts_src = self._register_obj(a, src)
+        a.update(obj_rel=obj_rel, obj_rels=[obj_rel], parts_src=str(parts_src))
+        self.assets[label] = a
         self._write_status()
+
+    def add_variant(self, label: str, src: Path):
+        """往已有临时资产追加第二版 OBJ，用于真实浏览器里的版本切换场景。"""
+        a = self.assets[label]
+        obj_rel, _ = self._register_obj(a, src)
+        rels = a.setdefault("obj_rels", [a["obj_rel"]])
+        if obj_rel == a["obj_rel"] or obj_rel in rels:
+            raise ValueError(f"临时资产已有同名版本：{obj_rel}")
+        rels.append(obj_rel)
+        self._write_status()
+        return obj_rel
 
     def _write_status(self):
         assets = []
         for a in self.assets.values():
             asset, genrel, obj_rel = a["asset"], a["genrel"], a["obj_rel"]
+            objs = list(a.get("obj_rels") or [obj_rel])
             assets.append({
                 "dir": asset, "flags": [], "status": "ok", "tri": 0, "joints": 0,
-                "model_dirs": [{"dir": genrel, "objs": [obj_rel], "glbs": []}],
+                "model_dirs": [{"dir": genrel, "objs": objs, "glbs": []}],
                 "outfits": [{"name": "默认", "art": None, "url": None, "has_art": False,
                              "delivered": False, "source": "derived:refs"}],
-                "generations": [{"name": "默认·生成源", "dir": genrel, "outfit": "默认", "obj_count": 1}],
+                "generations": [{"name": "默认·生成源", "dir": genrel, "outfit": "默认",
+                                 "obj_count": len(objs)}],
             })
         write_json(self.reports / "status.json", {"generated": "2026-12-21", "assets": assets})
 
