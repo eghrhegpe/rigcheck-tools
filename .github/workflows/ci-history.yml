@@ -91,13 +91,9 @@ jobs:
             --baseline ci-history-out/ci_test_baseline.json \
             --artifacts ci-history-out/artifacts \
             --out ci-history-out/shadow_eval.json \
+            --summary-md ci-history-out/shadow_summary.md \
             "${changed[@]}" 2>&1 | tee ci-history-out/shadow_eval.log
-          {
-            echo "## Shadow Evaluation"
-            echo '```text'
-            cat ci-history-out/shadow_eval.log
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat ci-history-out/shadow_summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: 上传测试历史
         uses: actions/upload-artifact@v4
         with:
@@ -116,6 +112,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ci-shadow-eval
-          path: ci-history-out/shadow_eval.json
+          path: |
+            ci-history-out/shadow_eval.json
+            ci-history-out/shadow_summary.md
           retention-days: 14
           if-no-files-found: ignore

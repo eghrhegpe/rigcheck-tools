@@ -341,6 +341,7 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
         else:
             rec, covered_count, required_count, missing = None, None, None, None
         recall[name] = rec
+        failure_misses = sorted(failed - pred)
         layers[name] = {
             "count": len(pred),
             "predicted_cost_s": layer.get("predicted_cost_s"),
@@ -349,10 +350,29 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "coverage_recall": rec,
             "missing_required": missing,
             "extra_vs_executed": sorted(pred - executed),
-            "failure_misses": sorted(failed - pred),
+            "failure_misses": failure_misses,
             "covered_failures": sorted(failed & pred),
+            "failure_miss_rate": (round(len(failure_misses) / len(failed), 4)
+                                  if failed else None),
         }
     profiles = schedule.get("resource_profiles") or {}
+    actual_duration = _num(act.get("duration_s"))
+    raw_layers = schedule.get("layers")
+    l4_layer = raw_layers.get("L4") if isinstance(raw_layers, dict) else None
+    predicted_full = (_num(l4_layer.get("predicted_cost_s"))
+                      if isinstance(l4_layer, dict) else None)
+    cost_layers = {}
+    for name, item in layers.items():
+        pred_cost = _num(item.get("predicted_cost_s"))
+        saving = (round(actual_duration - pred_cost, 3)
+                  if actual_duration is not None and pred_cost is not None else None)
+        cost_layers[name] = {
+            "predicted_test_s": pred_cost,
+            "predicted_saving_vs_actual_s": saving,
+        }
+    calibration = (round(actual_duration / predicted_full, 4)
+                   if actual_duration is not None and predicted_full and predicted_full > 0
+                   else None)
     return {
         "schema": "shadow-comparison/v1",
         "shadow_only": True,
@@ -375,12 +395,69 @@ def compare_shadow_and_actual(schedule: dict, actual, root=None, complete_baseli
             "unknown_count": len(act["unknown"]),
             "required_count": len(required) if verified else None,
             "failed_count": len(failed),
-            "duration_s": act.get("duration_s"),
+            "duration_s": actual_duration,
             "baseline_verified": verified,
+        },
+        "cost_summary": {
+            "predicted_full_test_s": predicted_full,
+            "actual_executed_test_s": actual_duration,
+            "actual_over_predicted_ratio": calibration,
+            "layers": cost_layers,
         },
         "layers": layers,
         "coverage_recall": recall,
     }
+
+
+def render_summary_markdown(payload: dict) -> str:
+    """生成可直接放进 GITHUB_STEP_SUMMARY 的紧凑可读影子评估摘要。"""
+    lines = ["## Shadow Evaluation", ""]
+    if not isinstance(payload, dict) or payload.get("schema") != "shadow-comparison/v1":
+        lines.append(f"- 仅生成预测快照：`{payload.get('schema') if isinstance(payload, dict) else None}`，未执行实际对照。")
+        return "\n".join(lines) + "\n"
+    actual = payload.get("actual") or {}
+    ps = payload.get("profile_summary") or {}
+    cost = payload.get("cost_summary") or {}
+    lines.append(f"- snapshot: `{payload.get('snapshot_id')}`；changed files: {len(payload.get('changed') or [])}")
+    lines.append(
+        f"- confidence: **{payload.get('coverage_confidence')}**；baseline verified: {actual.get('baseline_verified')}；"
+        f"history backed: {ps.get('history_backed', 0)}/{ps.get('total', 0)}"
+        f"（历史耗时 {ps.get('history_duration', 0)}）")
+    lines.append(
+        f"- actual: executed={actual.get('executed_count')} / required={actual.get('required_count')}；"
+        f"failed={actual.get('failed_count')}；skipped={actual.get('skipped_count')}；"
+        f"unknown={actual.get('unknown_count')}；duration={actual.get('duration_s')}s")
+    ratio = cost.get("actual_over_predicted_ratio")
+    lines.append(
+        f"- cost calibration: L4 预测 {cost.get('predicted_full_test_s')}s，"
+        f"实际执行测试耗时合计 {cost.get('actual_executed_test_s')}s，"
+        f"实际/预测={'—' if ratio is None else ratio}")
+    lines.extend(["", "| 层 | 测试数 | 预测耗时(s) | 完整基准覆盖 | 失败漏检 | 较实际节省(s) |",
+                  "|---|---:|---:|---:|---:|---:|"])
+    cost_layers = cost.get("layers") or {}
+    for name in ("L0", "L1", "L2", "L3", "L4"):
+        item = (payload.get("layers") or {}).get(name)
+        if not isinstance(item, dict):
+            continue
+        rec = item.get("coverage_recall")
+        miss = item.get("failure_misses") or []
+        saving = (cost_layers.get(name) or {}).get("predicted_saving_vs_actual_s")
+        lines.append(
+            f"| {name} | {item.get('count')} | {item.get('predicted_cost_s')} | "
+            f"{'—' if rec is None else f'{rec:.4f}'} | {len(miss)} | "
+            f"{'—' if saving is None else saving} |")
+    misses = []
+    for name in ("L0", "L1", "L2", "L3"):
+        item = (payload.get("layers") or {}).get(name) or {}
+        for test in item.get("failure_misses") or []:
+            if test not in misses:
+                misses.append(test)
+    if misses:
+        shown = ", ".join(f"`{t}`" for t in misses[:10])
+        suffix = f" 等 {len(misses)} 项" if len(misses) > 10 else ""
+        lines.extend(["", f"- L0–L3 漏检失败测试：{shown}{suffix}"])
+    lines.extend(["", "- 正式 CI 仍全量执行；影子调度不改变正式覆盖范围。"])
+    return "\n".join(lines) + "\n"
 
 
 def main(argv=None) -> int:
@@ -395,6 +472,7 @@ def main(argv=None) -> int:
     ap.add_argument("--artifacts", nargs="+", help="已下载的 CI 报告目录/JSON（按 baseline 的 run/attempt 合并对照）")
     ap.add_argument("--baseline", help="可选完整基准 JSON（需 verified=true 与 required_tests）")
     ap.add_argument("--out", help="输出对照 JSON 路径")
+    ap.add_argument("--summary-md", help="可选：输出可读 Markdown 摘要（适合 GITHUB_STEP_SUMMARY）")
     ap.add_argument("--fast-threshold", type=float, default=FAST_THRESHOLD_S)
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
@@ -419,6 +497,10 @@ def main(argv=None) -> int:
         )
     if args.out:
         write_json(Path(args.out), payload, indent=1)
+    if args.summary_md:
+        md = Path(args.summary_md)
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text(render_summary_markdown(payload), encoding="utf-8")
     layers = (payload.get("layers") or {})
     summary = " ".join(f"{k}={v.get('count', v.get('covered_required'))}" for k, v in layers.items())
     extra = ""

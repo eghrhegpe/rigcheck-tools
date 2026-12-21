@@ -106,8 +106,18 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(cmp["coverage_recall"]["L2"], 1.0)
         self.assertEqual(cmp["coverage_recall"]["L0"], 0.5)
         self.assertEqual(cmp["layers"]["L0"]["failure_misses"], ["tests/test_slow.py"])
+        self.assertEqual(cmp["layers"]["L0"]["failure_miss_rate"], 1.0)
+        self.assertEqual(cmp["layers"]["L2"]["failure_misses"], [])
+        self.assertEqual(cmp["layers"]["L2"]["failure_miss_rate"], 0.0)
         self.assertEqual(cmp["layers"]["L2"]["missing_required"], [])
         self.assertEqual(cmp["actual"]["failed_count"], 1)
+        cost = cmp["cost_summary"]
+        self.assertEqual(cost["actual_executed_test_s"], 6.2)
+        self.assertEqual(cost["predicted_full_test_s"],
+                         cmp["layers"]["L4"]["predicted_cost_s"])
+        self.assertEqual(cost["actual_over_predicted_ratio"], round(6.2 / 9.2, 4))
+        self.assertEqual(cost["layers"]["L2"]["predicted_saving_vs_actual_s"], -3.0)
+        self.assertEqual(cost["layers"]["L0"]["predicted_saving_vs_actual_s"], 6.0)
 
     def test_without_verified_baseline_recall_is_unknown_not_executed_copy(self):
         schedule = SS.build_shadow_schedule(self.snap, ["core/a.py"])
@@ -222,12 +232,13 @@ class ShadowSchedulerTest(unittest.TestCase):
             "required_tests": ["tests/test_a.py", "tests/test_b.py", "tests/test_slow.py"],
         }), encoding="utf-8")
         out = self.root / "shadow_eval.json"
+        summary_md = self.root / "shadow_summary.md"
         with mock.patch("builtins.print") as pr:
             rc = SS.main([
                 "--root", str(self.root), "--changed", "core/a.py",
                 "--history", str(hist_path), "--baseline", str(baseline_path),
                 "--artifacts", str(self.root / "run-500"),
-                "--out", str(out),
+                "--out", str(out), "--summary-md", str(summary_md),
             ])
         self.assertEqual(rc, 0)
         doc = json.loads(out.read_text(encoding="utf-8"))
@@ -238,6 +249,16 @@ class ShadowSchedulerTest(unittest.TestCase):
         self.assertEqual(doc["profile_summary"]["total"], 3)
         self.assertEqual(doc["profile_summary"]["history_backed"], 3)
         self.assertEqual(doc["profile_summary"]["history_duration"], 3)
+        self.assertEqual(doc["actual"]["duration_s"], 9.2)
+        self.assertEqual(doc["cost_summary"]["actual_executed_test_s"], 9.2)
+        self.assertEqual(doc["cost_summary"]["actual_over_predicted_ratio"],
+                         round(9.2 / doc["cost_summary"]["predicted_full_test_s"], 4))
+        md = summary_md.read_text(encoding="utf-8")
+        self.assertIn("## Shadow Evaluation", md)
+        self.assertIn("confidence: **VERIFIED**", md)
+        self.assertIn("actual: executed=3 / required=3", md)
+        self.assertIn("| L4 | 3 |", md)
+        self.assertIn("正式 CI 仍全量执行", md)
         self.assertIn("confidence=VERIFIED", pr.call_args.args[0])
 
     def test_cli_writes_shadow_report(self):
