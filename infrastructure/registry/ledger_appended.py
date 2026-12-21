@@ -1680,6 +1680,9 @@ def apply(T):
         "purpose": "Viewer 舞台缓存后端基准：同一次请求内绑定分段耗时（冷/热/touch/parts 更新/并发 single-flight）"}
     T["viewer_browser_bench"] = {"file": "tools/viewer/viewer_browser_bench.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "Viewer 真实浏览器基准（CDP）：TTFB/启动/报告可见/模型首帧/可交互/失效证据提示，每轮独立无头浏览器"}
+    # —— 2026-12-21：Viewer 五类真实用户任务验收（操作步数/耗时/遮挡/错误动作） ——
+    T["viewer_task_acceptance"] = {"file": "tools/viewer/viewer_task_acceptance.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "Viewer 真实用户任务验收（CDP）：打开失败报告/定位缺陷/切换资产/失效证据/修复后复测，输出耗时与截图"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

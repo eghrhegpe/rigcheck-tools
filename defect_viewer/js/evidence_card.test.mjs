@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {evidenceCardModel, renderEvidenceCard} from "./evidence_semantics.mjs";
+import {evidenceCardModel, renderEvidenceCard, g1CardView} from "./evidence_semantics.mjs";
 
 test("the same blocked report has independent execution and location states", () => {
   const report={code:"SELF_INTERSECT",level:"BLOCKED",exec:"OK",asset:"春琉常服 v1"};
@@ -52,4 +52,23 @@ test("partial and old report readouts do not manufacture zero or a complete coun
   assert.deepEqual(g1CardReadout({detail,exec:"UNVERIFIED",evidence:[{}],verifiedFaces:[0]}),{
     report:"报告读数：证据被截断；至少确认深穿 2 处",samples:null,faces:null,
   });
+});
+
+test("direct and handoff-verified G1 evidence share one card model and readout", () => {
+  const report={level:"PASS_WITH_LIMITS",checked:"OK",msg:"深穿 1 处；分档：省略"};
+  const evidence=[{face_a:0,face_b:1,pen_mm:12.4},{face_a:2,face_b:3,pen_mm:6.1},{face_a:4,face_b:5}];
+  const faces=[0,1,2,3,4,5];
+  for (const verifiedFaces of [null, faces]) {
+    const view=g1CardView({asset:"丛雨",report,evidence,verifiedFaces});
+    assert.deepEqual(view.ui, evidenceCardModel({asset:"丛雨",code:"SELF_INTERSECT",
+      level:"PASS_WITH_LIMITS",exec:"OK",location:"verified"}));
+    assert.equal(view.ui.action,"定位");
+    assert.equal(view.readout.report,"报告读数：深穿 1 处");
+    assert.equal(view.readout.samples,"报告保留样本：3 条");
+    assert.deepEqual(view.metrics.filter(Boolean).at(-1),"样本最深真穿：12.4 mm");
+  }
+  const bad=g1CardView({asset:"丛雨",report:{level:"BLOCKED",checked:"UNVERIFIED",msg:"x"},
+    evidence:[{pen_mm:12.4}],verifiedFaces:faces});
+  assert.equal(bad.ui.fields[1].text,"报告检测：未验证");
+  assert.deepEqual(bad.metrics.filter(Boolean),[]);
 });

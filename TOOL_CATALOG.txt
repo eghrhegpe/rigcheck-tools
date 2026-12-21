@@ -1091,6 +1091,7 @@ tools/viewer/viewer_checks.py
 tools/viewer/viewer_contract_check.py
 tools/viewer/viewer_perf_bench.py
 tools/viewer/viewer_serve.py
+tools/viewer/viewer_task_acceptance.py
 tools/viewer/viewer_vertex_correspondence.py
 tools/viewer/vrt_calib.py
 tools/viewer/vrt_report.py

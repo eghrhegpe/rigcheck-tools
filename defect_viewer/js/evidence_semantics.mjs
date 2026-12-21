@@ -86,6 +86,20 @@ export function g1CardReadout({detail,evidence,exec,verifiedFaces=null}){
   };
 }
 
+// 直接打开本机 G1 证据与从 Workbench 带 g1ref 深链核验通过，展示的是同一张共享证据卡。
+// 两条入口只允许提示语不同，不允许信息层级/状态语义各写一套。
+export function g1CardView({asset,report,evidence,verifiedFaces=null}){
+  const exec=report?.checked??null;
+  const ui=evidenceCardModel({asset,code:"SELF_INTERSECT",level:report?.level,exec,location:"verified"});
+  const readout=g1CardReadout({detail:report?.msg,evidence,exec,verifiedFaces});
+  const pens=exec==="OK"&&Array.isArray(evidence)?evidence.map(e=>e?.pen_mm).filter(Number.isFinite):[];
+  const depth=pens.length?Math.max(...pens):null;
+  return {
+    ui,readout,depth,
+    metrics:[readout.samples,readout.faces,depth==null?null:"样本最深真穿："+depth+" mm"],
+  };
+}
+
 export function renderEvidenceCard(slot,model,action=null,summary="",metrics=[]){
   const add=(parent,tag,value,className)=>{
     const n=slot.ownerDocument.createElement(tag);

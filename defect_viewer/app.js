@@ -1,5 +1,5 @@
 /* 控制台前端：把 /api 读数铺成阶段轴与各页视图，维护 3D 视口。 */
-import {finding as g1Label, result as g1Result, readViewerRef, evidenceCardModel, renderEvidenceCard, g1CardReadout} from "./js/evidence_semantics.mjs";
+import {finding as g1Label, readViewerRef, renderEvidenceCard, g1CardView} from "./js/evidence_semantics.mjs";
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
@@ -346,10 +346,10 @@ function evidenceRefNotice(message, onRetry = null) {
   retry.onclick = onRetry;
 }
 async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) {
-  const slot = $('v3dG1Evidence');
-  if (!slot) return;
-  slot.hidden = true;
-  slot.textContent = '';
+  const card = $('v3dG1Card');
+  if (!card) return;
+  card.hidden = true;
+  card.replaceChildren();
   const stageIndices = triIdx;
   const currentStage = () => D === modelD && triIdx === stageIndices && isCurrent();
   try {
@@ -368,46 +368,31 @@ async function loadG1EvidenceCard(obj, dir, modelD, isCurrent, verified = null) 
     D.g1_finding = g.ok ? g.finding : null;
     if (!g.ok) {
       if (verified) evidenceRefNotice("本机舞台未通过同版校验：" + g.reason + "。请回 Workbench 查看原报告。");
-      if (r && (r.ok === true || r.verdict === 'REJECT' || r.msg)) {
-        slot.hidden = false;
-        slot.textContent = `G1 证据不可用于本版：${g.reason}` + (r.msg ? `｜原报告：${r.msg}` : '');
+      else if (r && (r.ok === true || r.verdict === 'REJECT' || r.msg)) {
+        evidenceRefNotice("G1 证据不可用于本版：" + g.reason + (r.msg ? `｜原报告：${r.msg}` : ''));
       }
       return;
     }
     if (verified) evidenceRefNotice("同版 G1 证据已核验。点击「定位」查看涉及面。");
     const ev = g.finding.evidence;
-    if (verified) {
-      const card = $('v3dG1Card');
-      const ui = evidenceCardModel({asset:stemOf(obj),code:"SELF_INTERSECT",level:r.level,
-        exec:"OK",location:"verified"});
-      const action = document.createElement('button');
-      action.type = 'button';
-      action.dataset.testid = 'vw-g1-evidence';
-      action.textContent = ui.action + ' ' + g.finding.where.faces.length + ' 个涉及面';
-      action.setAttribute('aria-pressed', 'false');
-      action.onclick = () => {
-        if (currentStage() && D.g1_finding === g.finding) {
-          toggleFindingHighlight(g.finding);
-          action.setAttribute('aria-pressed', String(!!hlKey));
-        }
-      };
-      const readout = g1CardReadout({detail:r.msg,evidence:ev,exec:r.checked,verifiedFaces:g.finding.where.faces});
-      renderEvidenceCard(card,ui,action,readout.report,[readout.samples,readout.faces]);
-      return;
-    }
-    const penetration = ev.map(e => e.pen_mm).filter(Number.isFinite);
-    const depth = penetration.length ? Math.max(...penetration) : null;
-    slot.hidden = false;
-    slot.innerHTML = `<span>G1 ${esc(g1Label("SELF_INTERSECT").label)} · 报告分项：${esc(g1Result(r.level).text)}</span> `
-      + `<button type="button" class="sum-link" data-testid="vw-g1-evidence" `
-      + `title="按 G1 evidence 的真实面号定位；完整源件指纹与面序已核验">定位 ${g.finding.where.faces.length} 个涉及面</button>`
-      + `<span> · 证据 ${ev.length} 条${depth == null ? '' : ` · 样本最深真穿 ${esc(depth)} mm`}</span>`;
-    const btn = slot.querySelector('[data-testid="vw-g1-evidence"]');
-    if (btn) btn.onclick = () => {
-      if (currentStage() && D.g1_finding === g.finding) toggleFindingHighlight(g.finding);
+    const view = g1CardView({asset:stemOf(obj), report:r, evidence:ev,
+      verifiedFaces:g.finding.where.faces});
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.dataset.testid = 'vw-g1-evidence';
+    action.textContent = view.ui.action + ' ' + g.finding.where.faces.length + ' 个涉及面';
+    action.title = '按 G1 evidence 的真实面号定位；完整源件指纹与面序已核验';
+    action.setAttribute('aria-pressed', 'false');
+    action.onclick = () => {
+      if (currentStage() && D.g1_finding === g.finding) {
+        toggleFindingHighlight(g.finding);
+        action.setAttribute('aria-pressed', String(!!hlKey));
+      }
     };
+    renderEvidenceCard(card, view.ui, action, view.readout.report, view.metrics);
   } catch (_) {
-    if (verified && currentStage()) evidenceRefNotice("证据核验未完成；请回 Workbench 查看原报告。");
+    if (currentStage()) evidenceRefNotice(verified ? "证据核验未完成；请回 Workbench 查看原报告。"
+      : "G1 证据核验未完成；辅助定位暂不可用（模型照常显示）。");
     // 辅助定位端点失败不挡模型显示；不把未知当 SAFE。
   }
 }
@@ -473,8 +458,7 @@ async function openVariant3D(obj, dir, verified = null) {
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
     ${verified ? "" : '<span style="color:var(--dim)">读数：obj_three（纯 Python）</span>'}
-    ${!verified && vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}
-    <div id="v3dG1Evidence" data-testid="vw-g1-evidence-box" class="dlvl-note" hidden></div>`;
+    ${!verified && vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
   $('vSumSus').onclick = () => setVariantTab('parts');
   const semEl = $('vSumSem');
   if (semEl) {
@@ -2449,8 +2433,10 @@ if (apiOK) {
   }
 
   setAsset = (dir, jump) => {
+    const prevDir = curAsset?.dir;
     curAsset = findAsset(dir);
     if (!curAsset) return;
+    const assetChanged = !!prevDir && prevDir !== dir;
     cancelStrictStageLoad();
     // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
     const _wasQuad = $('viewport')?.classList.contains('quad-on');
@@ -2480,6 +2466,22 @@ if (apiOK) {
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
     renderStepper(); applyGating(); renderPageHeader();
     renderSources();
+    // 换资产时旧资产的形变读数/高亮不能带过来：若 DATA 明确归属另一资产，
+    // 同步清空 D/DATA/叠加层，再在下面按新资产自己的读数（如有）重新加载。
+    let staleForeignData = false;
+    if (assetChanged && DATA) {
+      const dm = (metas || []).find(m => m.file === DATA) || {};
+      if (dm.asset && dm.asset !== curAsset.dir) staleForeignData = true;
+    }
+    if (staleForeignData) {
+      DATA = '';
+      D = Object.assign(emptyD(), { no_source: true });
+      selPose = 0;
+      _d3dAutoFocused = false;
+      clearFindingHighlight();
+      if (curTab === 'defect') setDefectTab('overview');
+      applyData();
+    }
     // 切资产时 3D 舞台还是旧资产的模型/摘要/chip：先清画面和摘要，再让统一事务重新取新版。
     if (_relay3d && vTab === '3d') {
       if (mesh) mesh.visible = false;
@@ -2503,6 +2505,8 @@ if (apiOK) {
       recomputeGate();
       if (!_relay3d) applyData();   // 3D/四模要换新资产自己的读数；先把旧 DATA 画回舞台就是旧模型借新标题
       renderStats(); syncUrl({ dir });
+      if (staleForeignData && hit.meta)
+        switchData(hit.meta.file, { tab: curTab === 'defect' ? 'defect' : undefined, dir });
     }
     emitStateHook();
   };
